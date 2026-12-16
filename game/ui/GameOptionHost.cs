@@ -223,7 +223,7 @@ public sealed class GameOptionHost : IGameOptionDialogHost
 
     public (int Width, int Height) ScreenSize
     {
-        get { var s = DisplayServer.ScreenGetSize(); return (s.X, s.Y); }
+        get { var s = DisplayServer.ScreenGetSize(ScreenMode.Screen); return (s.X, s.Y); }
     }
 
     public void ApplyWindow(WindowRequest request) => ScreenMode.ApplyRequest(request);
@@ -331,17 +331,9 @@ public sealed class GameOptionHost : IGameOptionDialogHost
     /// (<see cref="Ms2.Ui.PadKinds.IsXInputName"/>), every other connected pad as the DirectInput8 (dual) one.</summary>
     public int GetPadKind() => DetectPadKind(IsFeatureEnabled(0xb5));
 
-    /// <summary><see cref="GetPadKind"/> without a host: <paramref name="padFeature"/> is feature 0xb5.</summary>
-    public static int DetectPadKind(bool padFeature)
-    {
-        bool xinput = false, other = false;
-        foreach (int id in Input.GetConnectedJoypads())
-        {
-            if (Ms2.Ui.PadKinds.IsXInputName(Input.GetJoyName(id))) xinput = true; else other = true;
-        }
-        // the pad switch: the option, or the --gamepad switch that reads the pad as the option does (PadPoll.Enabled)
-        return Ms2.Ui.PadKinds.Detect(Ms2Godot.Movement.PadPoll.Enabled, padFeature, xinput, other);
-    }
+    /// <summary><see cref="GetPadKind"/> without a host: <paramref name="padFeature"/> is feature 0xb5. Follows the single
+    /// active joypad chosen by <see cref="Ms2Godot.Movement.PadPoll"/> so HUD icons and button reads always agree.</summary>
+    public static int DetectPadKind(bool padFeature) => Ms2Godot.Movement.PadPoll.DetectedKind(padFeature);
 
     public void ResetMessageBox(string padArg, Func<int, string, bool> callback)
     {

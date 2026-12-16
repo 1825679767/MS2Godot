@@ -60,7 +60,7 @@ public sealed partial class PipelineWarmup : Node
     readonly FlushState flush = new();
     Variant saveChunk;
     CanvasLayer cover;
-    Label label;
+    StartupBackdrop backdrop;
 
     PipelineWarmup(string next, string key, bool tracing)
     {
@@ -122,16 +122,22 @@ public sealed partial class PipelineWarmup : Node
         inputDisabled = GetTree().Root.GuiDisableInput;
         GetTree().Root.GuiDisableInput = true;
         cover = new CanvasLayer { Layer = 128 };
-        var back = new ColorRect { Color = Colors.Black, MouseFilter = Control.MouseFilterEnum.Stop };
-        back.SetAnchorsPreset(Control.LayoutPreset.FullRect);
-        cover.AddChild(back);
-        label = new Label
+        backdrop = new StartupBackdrop(showProgress: true, continueCubeMotion: true);
+        backdrop.ShowProgress(LabelText + "\nLoading the field", indeterminate: true);
+        if (Settings.Ready)
         {
-            Text = LabelText + "\nLoading the field",
-            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-        };
-        label.SetAnchorsPreset(Control.LayoutPreset.FullRect);
-        back.AddChild(label);
+            Ms2.Formats.Pack.PackSet packs = null;
+            try { packs = Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir); }
+            catch (System.Exception e) { GD.PushWarning("pipeline warm-up tips: " + e.Message); }
+            backdrop.SetTipPacks(packs);
+        }
+        if (Settings.ReadableFont || Settings.TextSize > Ms2.Ui.Accessibility.TextSizePolicy.DefaultPercent)
+        {
+            var theme = new Theme { DefaultFontSize = Ui.UiAssets.ScaledControlSize(16) };
+            if (Ui.UiAssets.ControlReadableFont() is { } rf) theme.DefaultFont = rf;
+            backdrop.Theme = theme;
+        }
+        cover.AddChild(backdrop);
         AddChild(cover);
         since = System.Diagnostics.Stopwatch.GetTimestamp();
         GD.Print("pipeline warm-up: loading the start field" + (tracing ? " (path tracing)" : ""));
@@ -148,6 +154,7 @@ public sealed partial class PipelineWarmup : Node
             // the frame after the scene change: the field's audio left at it and carried its music to the next field's
             // audio (FieldAudio.CarryMusic); no field of play follows the warm-up's, so that music stops here, still muted
             FieldAudio.DropCarriedMusic();
+            AmbientSounds.DropFading();
             AudioServer.SetBusMute(0, masterMuted);
             GetTree().Root.GuiDisableInput = inputDisabled;
             QueueFree();   // the cover with it, now over the next scene
@@ -231,7 +238,7 @@ public sealed partial class PipelineWarmup : Node
         if (labelAt != 0 && System.Diagnostics.Stopwatch.GetElapsedTime(labelAt).TotalMilliseconds < LabelEveryMs) return;
         labelAt = System.Diagnostics.Stopwatch.GetTimestamp();
         double s = System.Diagnostics.Stopwatch.GetElapsedTime(since).TotalSeconds;
-        label.Text = $"{LabelText} {s:0} s\n" + (field ? $"Compiling the field's graphics: {wait.Compiling} frames so far" : "Loading the field");
+        backdrop.SetPhase($"{LabelText} {s:0} s\n" + (field ? $"Compiling the field's graphics: {wait.Compiling} frames so far" : "Loading the field"));
     }
 
     /// <summary>The flush pipelines' shader, used on the render thread only.</summary>

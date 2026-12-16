@@ -28,6 +28,8 @@ public partial class As3View : Node2D
     HashSet<AsDisplayObject> masks = noMasks;                 // their mask objects (not drawn)
     Transform2D viewXf;
     bool full = true;
+    int fontRev = Settings.UiFontRevision;                    // Settings.UiFontRevision at the last sync
+    bool fontChangedPass;                                     // true during the single sync pass after UiFontRevision bumps
     long marksSeen = -1;                                      // Player.RT.DisplayMarks after the last sync
     int gen;
     double frameTime, caretTime;
@@ -54,7 +56,18 @@ public partial class As3View : Node2D
         }
         else if (what == NotificationEnterTree) { inTree.Add(this); imeOwner ??= this; }
         else if (what == NotificationExitTree) LeaveTree();
-        else if (what == (int)NotificationApplicationFocusIn || what == (int)NotificationApplicationFocusOut) ime.WindowFocusChanged();
+        else if (what == NotificationVisibilityChanged && !IsVisibleInTree()) { MouseOverUi = false; hitResult = false; hitMarks = -1; }
+        else if (what == (int)NotificationApplicationFocusIn || what == (int)NotificationApplicationFocusOut)
+        {
+            ime.WindowFocusChanged();
+            ClearActiveIme();
+        }
+        else if (what == NotificationOsImeUpdate && imeOwner == this)
+        {
+            string t = DisplayServer.ImeGetText();
+            var sel = DisplayServer.ImeGetSelection();
+            imeComp.Update(t, sel.X, sel.Y);
+        }
     }
     /// <summary>Advance the movie's frames in _Process (off for scripted captures that tick by hand).</summary>
     public bool AutoPlay = true;
@@ -108,8 +121,25 @@ public partial class As3View : Node2D
         };
     }
 
-    /// <summary>Scale from stage units to this node's units (set by the host to fit the viewport).</summary>
-    public float StageScale { get => Scale.X; set => Scale = new Vector2(value, value); }
+    /// <summary>Scale from stage units to this node's units (set by the host to fit the viewport). Rescales built static text
+    /// rasters above 1x so static SWF text stays crisp when UI scale rises (e.g. 1440p/4K 150-200%) while keeping 1x parity
+    /// at or below 1.0 (e.g. 720p/1080p default).</summary>
+    public float StageScale
+    {
+        get => Scale.X;
+        set
+        {
+            float prev = MathF.Max(1f, MathF.Abs(Scale.X));
+            float next = MathF.Max(1f, MathF.Abs(value));
+            Scale = new Vector2(value, value);
+            if (MathF.Abs(prev - next) > 1e-4f)
+            {
+                float factor = next / prev;
+                foreach (var e in entries)
+                    if (e.Content is TextNode tn && IsInstanceValid(tn)) tn.RescaleBy(factor);
+            }
+        }
+    }
 
     /// <summary>Milliseconds all movie views spent in _Process (ticks and display-list sync), and in the ticks alone, since the last reset (frame-time runs).</summary>
     public static double SpentMs, TickMs;
@@ -125,11 +155,17 @@ public partial class As3View : Node2D
     /// <summary>MS2_PERF: called once with the time of the next _Process (ticks and display-list sync), then cleared.</summary>
     public Action<double> NextProcessMs;
 
+    /// <summary>Optional per-frame real-time step cap in seconds (0 = unclamped). Used by LoadingMovie during its
+    /// reveal fade-out so a heavy preceding frame cannot snap the fade halfway through on frame 1.</summary>
+    public double MaxAdvanceDelta;
+
     public override void _Process(double delta)
     {
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         if (imeOwner == this) SyncIme();
-        Advance(Ms2Godot.GameClock.Real(delta));   // the UI runs on the real clock
+        double step = Ms2Godot.GameClock.Real(delta);
+        if (MaxAdvanceDelta > 0) step = Ms2.Ui.LoadingProgressController.ClampRevealDelta(step, MaxAdvanceDelta);
+        Advance(step);   // the UI runs on the real clock
         double ms = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
         SpentMs += ms;
         if (NextProcessMs is { } report) { NextProcessMs = null; report(ms); }
@@ -170,7 +206,10 @@ public partial class As3View : Node2D
         gen++;
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         var gx = IsInsideTree() ? GetGlobalTransform() : Transform;
-        bool deep = full || gx.X != viewXf.X || gx.Y != viewXf.Y;
+        int rev = Settings.UiFontRevision;
+        fontChangedPass = rev != fontRev;
+        if (fontChangedPass) fontRev = rev;
+        bool deep = full || fontChangedPass || gx.X != viewXf.X || gx.Y != viewXf.Y;
         full = false; viewXf = gx;
         if (deep) moves++;
         // a script mask's polygons are mapped through the mask's and the masked object's ancestors, which mark neither
@@ -197,12 +236,22 @@ public partial class As3View : Node2D
         // a parked holder whose object stopped waiting (removed under the hidden container, whose marks stop below the
         // stage) is freed on the first sync after any mark in this movie, not only on one that marks the stage
         else if (parked.Count > 0 && Player.RT.DisplayMarks != marksSeen) Sweep();
+        fontChangedPass = false;
         marksSeen = Player.RT.DisplayMarks;
         SyncMs += System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
         var focus = Player.Focus as AsTextField;
         var fe = focus?.Tag as Entry;
+        var activeComp = focus != null && ReferenceEquals(focus, imeField) && imeComp.Active ? imeComp : null;
+        if (fe?.Content is FieldText ft && (activeComp != null || ft.HasIme)) ft.SyncIme(activeComp);
+        else if (fe?.Content is FieldNode fn && (activeComp != null || fn.HasIme)) fn.SetIme(activeComp);
         ShowSelection(focus, fe?.Content as FieldText);
-        caret.Update(focus, fe?.Holder, fe?.Content, caretTime);
+        caret.Update(focus, fe?.Holder, fe?.Content, caretTime, activeComp);
+        if (focus != null && ReferenceEquals(focus, imeField) && caret.TryGetScreenRect(out var sr))
+        {
+            var win = DisplayServer.WindowGetSize();
+            var (ix, iy, iw, ih) = Ms2.Ui.ImeComposition.ClampImeRect(sr.Position.X, sr.Position.Y, sr.Size.X, sr.Size.Y, win.X, win.Y);
+            ime.SyncRect(ix, iy, iw, ih, SetImePos, SetImeRect);
+        }
         caretTime = 0;
         if (Checks) Check();
     }
@@ -748,6 +797,8 @@ public partial class As3View : Node2D
         // the key and the node are picked by the same cases (ContentKey, MakeContent); the node is made only when the key
         // changed, so a frame with nothing new allocates nothing here
         object key = ContentKey(o, nine, e, out var sn);
+        // static timeline text nodes (AsStaticText) cache their font at build time: rebuild on the single sync after a font swap
+        if (fontChangedPass && o is AsStaticText && e.Content is TextNode) e.ContentKey = null;
         if (!Equals(key, e.ContentKey))
         {
             Checked(true, "content", e);
@@ -800,8 +851,10 @@ public partial class As3View : Node2D
             case AsShape sh when sh.GraphicsOrNull is { HasDrawing: true } g: return new GraphicsNode(g, BitmapFill);
             case AsShape or AsMorphShape when o.Symbol != null && o.Scope != null: return new ShapeNode(Scope(o.Scope), o.Symbol, sn);
             case AsTextField tf when (tf.Symbol?["text"] is JsonObject) && o.Scope != null: return new FieldText(tf, Scope(o.Scope), textPool);
-            case AsTextField tf: return new FieldNode(tf, assets);
-            case AsStaticText when (o.Symbol?["text"]) != null && o.Scope != null: return new TextNode(Scope(o.Scope), o.Symbol, 1, 1);
+            case AsTextField tf: return new FieldNode(tf, assets, Player.Main.Key);
+            case AsStaticText when (o.Symbol?["text"]) != null && o.Scope != null:
+                float st = MathF.Max(1f, MathF.Abs(Scale.X));
+                return new TextNode(Scope(o.Scope), StaticSymbol(o.Symbol, Scope(o.Scope), o.name), st, st);
             case AsBitmap bm when bm.bitmapData?.Source is string url:
                 return ResolveImage(url) is { } t ? new Sprite2D { Texture = t, Centered = false, Scale = Fit(t, bm.bitmapData) } : null;
             case AsBitmap ib when ib.bitmapData?.ImageScope is { } isc:
@@ -811,6 +864,35 @@ public partial class As3View : Node2D
             case AsSprite sp when sp.GraphicsOrNull is { HasDrawing: true } g2: return new GraphicsNode(g2, BitmapFill);
             default: return null;
         }
+    }
+
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<JsonObject, Dictionary<int, JsonObject>> scaledStaticSymbols = new();
+
+    static JsonObject StaticSymbol(JsonObject sym, UiScope scope, string name)
+    {
+        int pct = Settings.TextSize;
+        if (pct <= Ms2.Ui.Accessibility.TextSizePolicy.DefaultPercent) return sym;
+        var textObj = sym["text"];
+        if (textObj == null) return sym;
+        float baseSize = UiBuilder.F(textObj["size"], 12);
+        string fontClass = (string)textObj["fontClass"];
+        var bounds = UiBuilder.Rc(sym["bounds"]);
+        bool wordWrap = (bool)(textObj["wordWrap"] ?? false);
+        bool multiline = (bool)(textObj["multiline"] ?? false);
+        bool autoSize = (bool?)textObj["autoSize"] == true;
+        float scale = Ms2.Ui.Accessibility.TextSizePolicy.ComputeScale(pct, baseSize, bounds.Size.X, bounds.Size.Y,
+            scope.Assets.LineRatios(fontClass).Height, multiline, wordWrap, autoSize, false, name, scope.RootKey, 1);
+        if (scale <= 1.001f) return sym;
+        int key = (int)MathF.Round(scale * 1000f);
+        var map = scaledStaticSymbols.GetOrCreateValue(sym);
+        if (map.TryGetValue(key, out var cached)) return cached;
+        var clone = (JsonObject)sym.DeepClone();
+        if (clone["text"] is JsonObject ct)
+        {
+            ct["size"] = (double)(baseSize * scale);
+            ct["textScale"] = (double)scale;
+        }
+        return map[key] = clone;
     }
 
     static readonly Dictionary<string, Material> blends = new();
@@ -944,31 +1026,19 @@ public partial class As3View : Node2D
         if (now - lastMouseTest <= 50) return;
         lastMouseTest = now;
         // a view leaving the tree (a scene change) has no viewport: no sample
-        if (!IsInsideTree() || GetViewport() is not { } vp) { MouseOverUi = false; hitMarks = -1; return; }
-        var p = StagePoint(MousePosition(vp));
-        if (!IsVisibleInTree()) { MouseOverUi = false; hitMarks = -1; }
-        else
-        {
-            // the answer is the display list's at the point: with the point, the marks (and the point-test changes that are
-            // not marks) and the view's place all as at the last test, it is the last test's answer
-            var rt = Player.RT;
-            long marks = rt.DisplayMarks, other = rt.HitMarks;
-            if (p != hitPoint || marks != hitMarks || other != hitOther || moves != hitMoves || rt != hitRuntime)
-            {
-                hitPoint = p; hitMarks = marks; hitOther = other; hitMoves = moves; hitRuntime = rt;
-                HitTests++;
-                long h0 = System.Diagnostics.Stopwatch.GetTimestamp();
-                MouseOverUi = Player.HitTestShapes(p.X, p.Y);
-                HitMs += System.Diagnostics.Stopwatch.GetElapsedTime(h0).TotalMilliseconds;
-            }
-        }
+        if (!IsInsideTree() || GetViewport() is not { } vp) { MouseOverUi = false; hitResult = false; hitMarks = -1; return; }
+        var mp = MousePosition(vp);
+        bool inClip = InClip(mp);
+        var p = StagePoint(mp);
+        if (!IsVisibleInTree() || !inClip) { MouseOverUi = false; hitResult = false; hitMarks = -1; }
+        else MouseOverUi = CachedHitShapes(p);
         // Flag_NeedMouseUpdate (set after each advanced frame, sfr_gfx_01i.cpp:4107): the mouse's top-most entity is found
         // again at its last position (a drag keeps its own). The answer can only differ when this movie's display objects
         // were marked (its runtime's DisplayMarks; the script-mask re-marks after other movies' marks are not counted), an
         // object's hit-test disable or a bitmap's size changed (HitMarks: the top-most search reads both), the view moved on
         // screen, or another movie's object came over the mouse or left it, so only then is it searched again.
         if (Player.Dragging || !Player.MouseActivated) return;
-        bool covered = Covered(vp);
+        bool covered = !inClip || Covered(vp);
         long seen = Player.RT.DisplayMarks, seenOther = Player.RT.HitMarks;
         if (seen == retestMarks && seenOther == retestOther && moves == retestMoves && covered == retestCovered) return;
         retestMarks = seen; retestOther = seenOther; retestMoves = moves; retestCovered = covered;
@@ -992,45 +1062,86 @@ public partial class As3View : Node2D
     static readonly HashSet<As3View> inTree = new();
 
     // the window's IME (Ms2.Ui.WindowIme): on while a shown view's focus is an input field the IME may write into, synced once a frame by one
-    // view in the tree
+    // view in the tree, with inline preedit (Ms2.Ui.ImeComposition) and OS candidate popup rect positioned under the caret
     static readonly Ms2.Ui.WindowIme ime = new(on => DisplayServer.WindowSetImeActive(on));
+    static readonly Ms2.Ui.ImeComposition imeComp = new();
+    static readonly Action<int, int> SetImePos = (x, y) => DisplayServer.WindowSetImePosition(new Vector2I(x, y));
+    static readonly Action<int, int, int, int> SetImeRect = (x, y, w, h) => DisplayServer.WindowSetImeRect(new Rect2I(x, y, w, h));
     static As3View imeOwner;
+    static AsTextField imeField;
     static readonly Func<bool> Typing = () => UiFocus.IsTyping;
     static MouseButtonMask imeButtons;                      // the mouse buttons down at the last sync
+
+    /// <summary>True while an uncommitted OS IME composition string is active in a focused AS3 text field
+    /// (GFxManager::UpdateJapaneseImeComposition, uiswfentitymanager.cpp:301, :317).</summary>
+    public static bool ImeComposing => imeComp.Active && imeField != null;
+
+    static void ClearActiveIme()
+    {
+        if (imeField?.Tag is Entry e)
+        {
+            if (e.Content is FieldText ft && IsInstanceValid(ft)) ft.ClearIme();
+            else if (e.Content is FieldNode fn && IsInstanceValid(fn)) fn.ClearIme();
+        }
+        imeComp.Clear();
+        imeField = null;
+    }
 
     static void SyncIme()
     {
         var b = Input.GetMouseButtonMask();
         bool pressed = (b & ~imeButtons) != 0;
         imeButtons = b;
-        ime.Sync(ImeFieldFocused, Typing, pressed);
+        var active = FocusedImeField();
+        if (!ReferenceEquals(active, imeField))
+        {
+            ClearActiveIme();
+            imeField = active;
+        }
+        ime.Sync(active != null, Typing, pressed);
     }
 
-    /// <summary>Whether a shown view that takes keys has a field focused that takes the window's IME (no password field).</summary>
-    static bool ImeFieldFocused
+    /// <summary>The focused input field that takes the window's IME (no password or IME-disabled field), or null.</summary>
+    static AsTextField FocusedImeField()
     {
-        get
-        {
-            foreach (var v in inTree)
-                if (Ms2.Ui.WindowIme.WantsIme(v.Player?.Focus) && v.TakesKeys?.Invoke() != false
-                    && v.IsVisibleInTree() && v.IsProcessingUnhandledInput())
-                    return true;
-            return false;
-        }
+        if (UiFocus.IsTyping) return null;
+        foreach (var v in inTree)
+            if (v.Player?.Focus is AsTextField tf && Ms2.Ui.WindowIme.WantsIme(tf) && v.TakesKeys?.Invoke() != false
+                && v.IsVisibleInTree() && v.IsProcessingUnhandledInput())
+                return tf;
+        return null;
     }
 
     /// <summary>Whether a shown view that takes keys has an input field focused (a C# test first: the engine is asked
     /// only about such a view).</summary>
-    static bool InputFieldFocused
+    static bool InputFieldFocused => FocusedInputField(out _) != null;
+
+    /// <summary>
+    /// The focused editable AS3 <see cref="AsTextField"/> across all visible key-taking views (including password fields),
+    /// or null when none is focused. 0 B.
+    /// </summary>
+    internal static AsTextField FocusedInputField(out As3View ownerView)
     {
-        get
-        {
-            foreach (var v in inTree)
-                if (Ms2.Ui.WindowIme.TakesText(v.Player?.Focus) && v.TakesKeys?.Invoke() != false
-                    && v.IsVisibleInTree() && v.IsProcessingUnhandledInput())
-                    return true;
-            return false;
-        }
+        foreach (var v in inTree)
+            if (Ms2.Ui.WindowIme.TakesText(v.Player?.Focus) && v.TakesKeys?.Invoke() != false
+                && v.IsVisibleInTree() && v.IsProcessingUnhandledInput())
+            {
+                ownerView = v;
+                return (AsTextField)v.Player.Focus;
+            }
+        ownerView = null;
+        return null;
+    }
+
+    /// <summary>Viewport-space bounding rectangle of <paramref name="tf"/> (for virtual keyboard placement on focus).</summary>
+    internal Rect2 FieldScreenRect(AsTextField tf)
+    {
+        if (tf == null || !IsInsideTree()) return default;
+        var b = tf.GetBounds(null);
+        var xf = GetGlobalTransformWithCanvas();
+        var tl = xf * new Vector2((float)b.X, (float)b.Y);
+        var br = xf * new Vector2((float)(b.X + b.W), (float)(b.Y + b.H));
+        return new Rect2(tl, (br - tl).Abs());
     }
 
     static readonly List<As3View> focusLosers = new();
@@ -1054,16 +1165,20 @@ public partial class As3View : Node2D
     void LeaveTree()
     {
         inTree.Remove(this);
+        MouseOverUi = false;
+        hitResult = false;
+        hitMarks = -1;
         if (imeOwner != this) return;
         imeOwner = null;
         foreach (var v in inTree) { imeOwner = v; break; }
-        if (imeOwner == null) ime.Sync(false, Typing);      // the last view goes: its field's IME with it
+        if (imeOwner == null) { ClearActiveIme(); ime.Sync(false, Typing); }      // the last view goes: its field's IME with it
     }
 
     long moves;                                             // the syncs that found the view moved on screen (a deep sync)
     long retestMarks = -1, retestOther, retestMoves;        // DisplayMarks, HitMarks and moves at the last retest
     Vector2 hitPoint;                                       // the stage point, DisplayMarks, HitMarks and moves at the last
     long hitMarks = -1, hitOther, hitMoves;                 // mouse-over shape test (hitMarks -1: none to reuse), and the
+    bool hitResult;                                         // cached shape hit answer at hitPoint (immediate occlusion & 50 ms sample)
     Ms2.Avm2.Runtime hitRuntime;                            // runtime they were read from
     /// <summary>The mouse retests all movie views made since the start, and the milliseconds they took (frame-time runs).</summary>
     public static long Retests;
@@ -1084,14 +1199,32 @@ public partial class As3View : Node2D
         return a != b ? a > b : IsGreaterThan(other);
     }
 
-    /// <summary>Whether another view drawn over this one had its shapes under the mouse at its last 50 ms sample
-    /// (<see cref="MouseOverUi"/>, CUIService's hit test): no hit test of its own, so a view that covers nothing costs a
-    /// flag read.</summary>
+    /// <summary>Whether another view drawn over this one has its shapes under the mouse at its latest cached shape test
+    /// (refreshed at the frame's mouse position via <see cref="CachedHitShapes"/> so a previously covered intermediate view
+    /// cannot report a 50 ms-stale hitResult; O(1) cache hit when unchanged, 0 B alloc).</summary>
     bool Covered(Viewport vp)
     {
+        var mp = MousePosition(vp);
         foreach (var v in inTree)
-            if (v != this && v.MouseOverUi && v.TakesMouse && v.GetViewport() == vp && v.DrawnOver(this)) return true;
+            if (v != this && v.TakesMouse && v.GetViewport() == vp && v.DrawnOver(this) && v.CachedHitShapes(v.StagePoint(mp))) return true;
         return false;
+    }
+
+    /// <summary>Cached shape hit test at a stage point (MovieImpl::HitTest, HitTest_ShapesNoInvisible): reuses the last
+    /// answer while the stage point, DisplayMarks, HitMarks, view moves and runtime are unchanged (0 B/call).</summary>
+    bool CachedHitShapes(Vector2 stagePoint)
+    {
+        var rt = Player.RT;
+        long marks = rt.DisplayMarks, other = rt.HitMarks;
+        if (stagePoint != hitPoint || marks != hitMarks || other != hitOther || moves != hitMoves || rt != hitRuntime)
+        {
+            hitPoint = stagePoint; hitMarks = marks; hitOther = other; hitMoves = moves; hitRuntime = rt;
+            HitTests++;
+            long h0 = System.Diagnostics.Stopwatch.GetTimestamp();
+            hitResult = Player.HitTestShapes(stagePoint.X, stagePoint.Y);
+            HitMs += System.Diagnostics.Stopwatch.GetElapsedTime(h0).TotalMilliseconds;
+        }
+        return hitResult;
     }
 
     /// <summary>A mouse move this view takes (its shapes are under the mouse): the views it is drawn over do not see the
@@ -1109,14 +1242,18 @@ public partial class As3View : Node2D
             }
     }
 
+    /// <summary>Optional viewport-pixel clip rect when the movie is confined to an ultrawide HUD safe-zone; null means full viewport.</summary>
+    public Rect2? ClipRect;
+
+    bool InClip(Vector2 viewport) => ClipRect is not { } r || r.HasPoint(viewport);
+
     /// <summary>A viewport point in stage units (through the canvas layer the view is drawn in).</summary>
     /// <summary>Whether a viewport point is over this movie's shapes (MovieImpl::HitTest, HitTest_ShapesNoInvisible), tested at the
     /// point itself, not at the last 50 ms sample of <see cref="MouseOverUi"/>.</summary>
     public bool HitsShapesAt(Vector2 viewport)
     {
-        if (!IsInsideTree() || !IsVisibleInTree()) return false;
-        var p = StagePoint(viewport);
-        return Player.HitTestShapes(p.X, p.Y);
+        if (!IsInsideTree() || !IsVisibleInTree() || !InClip(viewport)) { hitResult = false; hitMarks = -1; return false; }
+        return CachedHitShapes(StagePoint(viewport));
     }
 
     Vector2 StagePoint(Vector2 viewport) => GetGlobalTransformWithCanvas().AffineInverse() * viewport;
@@ -1203,25 +1340,57 @@ public partial class As3View : Node2D
         {
             case InputEventMouseMotion mm:
             {
+                if (!IsVisibleInTree()) { hitResult = false; hitMarks = -1; return; }
                 long m0 = System.Diagnostics.Stopwatch.GetTimestamp();
                 var p = StagePoint(mm.Position);
+                if (!InClip(mm.Position))
+                {
+                    Player.MouseMove(p.X, p.Y, covered: true);
+                    MouseMs += System.Diagnostics.Stopwatch.GetElapsedTime(m0).TotalMilliseconds;
+                    return;
+                }
+                // Inter-dialog occlusion inside main.gfx is immediate on every WM_MOUSEMOVE; the 50 ms MouseOverUi cadence
+                // (CUIService::FUN_141aec760, uiservice.cpp:2896-2910) only gates 3D world input (AnyMouseOverUi).
+                bool over = CachedHitShapes(p);
                 Player.MouseMove(p.X, p.Y);
-                if (MouseOverUi) CoverBelow(mm);
+                if (over) CoverBelow(mm);
                 MouseMs += System.Diagnostics.Stopwatch.GetElapsedTime(m0).TotalMilliseconds;
-                if (!MouseOverUi) return;
+                if (!over) return;
                 break;
             }
             case InputEventMouseButton mb:
             {
+                // Gate presses and wheel notches to ClipRect; always deliver releases so controls dragged outside the
+                // safe-zone (e.g. CLIK Slider/ScrollBar thumbs) receive MOUSE_UP cleanly and never stick pressed.
+                if (mb.Pressed && !InClip(mb.Position)) return;
                 bool over = HitsShapesAt(mb.Position);   // before the dispatch, which can take this view out of the tree
+                if (mb.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown)
+                {
+                    if (!over)
+                    {
+                        // Stage-level wheel-to-close listeners (PopupMenu, ServerListDialog) expect wheel events outside
+                        // their shapes to reach stage without consuming the wheel for views or the 3D camera below.
+                        if (mb.Pressed && IsVisibleInTree() && Player.Stage.hasEventListener("mouseWheel"))
+                        {
+                            var wp = StagePoint(mb.Position);
+                            Player.MouseMove(wp.X, wp.Y, covered: true);
+                            Player.WheelStage(mb.ButtonIndex == MouseButton.WheelUp ? 1 : -1);
+                        }
+                        return;
+                    }
+                    if (!mb.Pressed) break;
+                    var wp2 = StagePoint(mb.Position);
+                    Player.MouseMove(wp2.X, wp2.Y);
+                    // GFxMovieEventHandler (gfxmovieeventhandler.cpp:190-199, 447-452), GFxMovieMain::vfunc_30
+                    // (gfxmoviemain.cpp:240-245), InputEventsQueue::AddMouseWheel (sfr_gfx_06f.cpp:104): ±1 per notch.
+                    Player.Wheel(mb.ButtonIndex == MouseButton.WheelUp ? 1 : -1);
+                    break;
+                }
                 var p = StagePoint(mb.Position);
                 Player.MouseMove(p.X, p.Y);
                 if (mb.ButtonIndex == MouseButton.Left) Player.MouseButton(mb.Pressed);
                 else if (mb.ButtonIndex == MouseButton.Right) Player.MouseButton(mb.Pressed, FlashPlayer.RightButton);    // WM_RBUTTONDOWN/UP
                 else if (mb.ButtonIndex == MouseButton.Middle) Player.MouseButton(mb.Pressed, FlashPlayer.MiddleButton);
-                // INFERRED: 3 lines per notch (the Windows default); the client's background movie sends 1 per notch (gfxmoviebackground.cpp:614), no source gives the UI movies' step
-                else if (mb.Pressed && mb.ButtonIndex == MouseButton.WheelUp) Player.Wheel(3);
-                else if (mb.Pressed && mb.ButtonIndex == MouseButton.WheelDown) Player.Wheel(-3);
                 // `over`: whether the press is on this movie's shapes is asked at the press, not read from the 50 ms sample: the client's
                 // dialogs are clips of one movie, whose hit test finds the entity under the press, so a press next to a dialog the cursor
                 // left a moment ago reaches the dialog under it. Only the dialogs among themselves are decided here; what the game takes
@@ -1733,12 +1902,28 @@ public partial class FieldNode : Node2D
 {
     readonly AsTextField tf;
     readonly UiAssets assets;
+    readonly string rootMovieKey;
     readonly TextClip clip = new();
     readonly Node2D face = new() { Name = "Face" };
+    Ms2.Ui.ImeComposition imeComp;
+    int imeVersion;
 
-    public FieldNode(AsTextField tf, UiAssets assets)
+    public bool HasIme => imeVersion != 0;
+
+    public void SetIme(Ms2.Ui.ImeComposition comp)
     {
-        this.tf = tf; this.assets = assets;
+        int cv = comp is { Active: true } ? comp.Version : 0;
+        if (cv == imeVersion) return;
+        imeComp = cv != 0 ? comp : null;
+        imeVersion = cv;
+        face.QueueRedraw();
+    }
+
+    public void ClearIme() => SetIme(null);
+
+    public FieldNode(AsTextField tf, UiAssets assets, string rootMovieKey = null)
+    {
+        this.tf = tf; this.assets = assets; this.rootMovieKey = rootMovieKey;
         AddChild(clip);
         clip.Inner.AddChild(face);
         face.Draw += DrawFace;
@@ -1755,22 +1940,31 @@ public partial class FieldNode : Node2D
     void DrawFace()
     {
         var font = assets.FontFor(tf.FontClass);
-        var (lines, fit) = tf.Fitted();
+        var (fittedLines, fit) = tf.Fitted();
+        IReadOnlyList<string> lines = imeComp is { Active: true }
+            ? imeComp.Compose(tf.Text, tf.SelBegin, tf.SelEnd, out _, out _, out _, out _, out _).Split('\n')
+            : fittedLines;
+        var box = tf.Box;
         var gs = GetGlobalTransform().Scale;
         float screen = Math.Max(0.01f, Math.Abs(gs.Y));
-        float size = (float)(tf.FontSize * fit);
+        int textPct = Settings.TextSize;
+        float textScale = textPct > Ms2.Ui.Accessibility.TextSizePolicy.DefaultPercent
+            ? Ms2.Ui.Accessibility.TextSizePolicy.ComputeScale(textPct, (float)tf.FontSize,
+                (float)box.W, (float)box.H, assets.LineRatios(tf.FontClass).Height,
+                tf.multiline, tf.wordWrap, tf.autoSizeMode != "none", tf.type == "input", tf.name, rootMovieKey ?? tf.Scope?.Key, lines.Count)
+            : 1f;
+        float size = (float)(tf.FontSize * fit) * textScale;
         // Scaleform's glyph cache rasterizes at the ramp size of the screen size (SnapFontSizeToRamp) and draws that raster
         // scaled to the exact screen size, as TextNode does: px is the raster size, k the raster's scale to field units
         int px = (int)TextNode.RampSize(size * screen);
         float k = size / px;
         var col = tf.Format?.color is { } cv && !Rt.IsNullish(cv) ? Rt.ToUint32(cv) : 0u;
         var color = new Color(((col >> 16) & 255) / 255f, ((col >> 8) & 255) / 255f, (col & 255) / 255f);
-        var box = tf.Box;
         // lines advance by the line height plus the field's leading; the baseline is the font's ascent below the line top
         float lineH = (float)TextMeasure.LineHeight(tf.FontClass, size, tf.Leading);
         float ascent = assets.AscentRatio(tf.FontClass) * size;
         face.DrawSetTransform(Vector2.Zero, 0, new Vector2(k, k));
-        float y = (float)tf.FirstLineTop(lines.Count), width = 0;
+        float y = textScale > 1.001f ? (float)tf.FirstLineTop(lines.Count, textScale) : (float)tf.FirstLineTop(lines.Count), width = 0;
         foreach (var line in lines)
         {
             float w = TextWidths.Of(font, line, px) * k;
@@ -1809,7 +2003,8 @@ public partial class FieldText : Node2D
 
     /// <summary>What the text node is built from, less its box.</summary>
     internal readonly record struct Look(object Font, object Size, object Color, object Align, object Leading, bool WordWrap, bool Multiline,
-        int Sx, int Sy, string Filters, string AntiAlias, string AutoSize, string Type, string AutoSizeMode, double MarginLeft, double MarginRight);
+        int Sx, int Sy, string Filters, string AntiAlias, string AutoSize, string Type, string AutoSizeMode, double MarginLeft, double MarginRight,
+        int FontRev, float TextScale);
 
     Look built;
     bool hasBuilt;
@@ -1818,9 +2013,60 @@ public partial class FieldText : Node2D
     /// <summary>The text node the field is drawn with, null until it is built.</summary>
     public TextNode Node => node;
 
+    /// <summary>Diagnostic summary of the field's box, flags and applied text scale (tests).</summary>
+    internal string DebugScaleInfo() =>
+        $"name='{tf.name}' box=({tf.Box.W:0.#}x{tf.Box.H:0.#}) ml={tf.multiline} ww={tf.wordWrap} auto={tf.autoSizeMode} type={tf.type} scale={built.TextScale:0.##} rev={built.FontRev}";
+
     /// <summary>The text node was built (a field made in a sync pass builds once it is in the tree).</summary>
     public bool Built => hasBuilt;
-    int version = -1;
+    int version = -1, imeVersion;
+
+    public bool HasIme => imeVersion != 0;
+
+    /// <summary>Applies or clears an inline OS IME preedit string on the rendered TextNode without mutating
+    /// <see cref="AsTextField.Text"/>. Zero work when idle.</summary>
+    public void SyncIme(Ms2.Ui.ImeComposition comp)
+    {
+        if (comp == null || !comp.Active) { if (imeVersion != 0) ClearIme(); return; }
+        if (!hasBuilt || node == null) return;
+        if (imeVersion == comp.Version && version == tf.TextVersion) return;
+        imeVersion = comp.Version;
+        version = tf.TextVersion;
+        node.Text = comp.Compose(tf.Text, tf.SelBegin, tf.SelEnd, out _, out _, out _, out _, out _);
+        ApplyTextScale();
+        node.RefreshClip();
+    }
+
+    /// <summary>Restores the committed text on <see cref="node"/> after IME composition ends or focus leaves.</summary>
+    public void ClearIme()
+    {
+        if (imeVersion == 0) return;
+        imeVersion = 0;
+        if (!hasBuilt || node == null) return;
+        version = tf.TextVersion;
+        if (Ms2.Ui.FieldTextSource.Html(tf) is { } html) node.SetHtml(html);
+        else node.Text = tf.Text;
+        ApplyTextScale();
+        node.RefreshClip();
+    }
+
+    void ApplyTextScale()
+    {
+        // TextFieldEx.setTextAutoSize(SHRINK / FIT): LineBuffer::Scale (sfr_render_04d.cpp:394) scales every line's offsets and
+        // sizes and every glyph from the text rect's origin, keeping the lines' breaks. When global text size enlarges a
+        // single-line fixed-box field, shrink horizontally if needed (never below 1 / TextScale, i.e. never below 1.0x original
+        // size) so button and tab labels do not clip past their box.
+        bool nativeAuto = tf.TextAutoSize is "shrink" or "fit";
+        bool policyShrink = !nativeAuto && Ms2.Ui.Accessibility.TextSizePolicy.ShouldAutoShrink(
+            built.TextScale, tf.multiline, tf.wordWrap, tf.autoSizeMode != "none", tf.type == "input", node.NumLines);
+        string autoMode = nativeAuto ? tf.TextAutoSize : policyShrink ? "shrink" : null;
+        float scale = autoMode != null ? node.TextAutoSizeScale(autoMode) : 1;
+        if (policyShrink) scale = Math.Clamp(scale, 1f / built.TextScale, 1f);
+        var origin = new Vector2((float)tf.Box.X + 2, (float)tf.Box.Y + 2);
+        node.Scale = new Vector2(scale, scale);
+        node.RecenterScaled(scale);
+        node.Position = origin - origin * scale + new Vector2(0, (float)(tf.FirstLineTop(node.NumLines, scale) - (tf.Box.Y + 2)));
+    }
 
     public FieldText(AsTextField tf, UiScope scope, Pool pool = null)
     {
@@ -1835,14 +2081,25 @@ public partial class FieldText : Node2D
         if (!IsInsideTree()) return false;
         var gs = GetGlobalTransform().Scale;
         float sx = Math.Max(0.001f, Math.Abs(gs.X)), sy = Math.Max(0.001f, Math.Abs(gs.Y));
+        var box = tf.Box;
         var f = tf.Format;
         object N(object v) => v == null || Rt.IsNullish(v) ? null : v;
+        int textPct = Settings.TextSize;
+        float baseSize = 0f, textScale = 1f;
+        string fontClass = null;
+        if (textPct > Ms2.Ui.Accessibility.TextSizePolicy.DefaultPercent)
+        {
+            baseSize = N(f?.size) is { } sv ? (float)Rt.ToNumber(sv) : UiBuilder.F(tf.Symbol?["text"]?["size"], 12);
+            fontClass = N(f?.font) as string ?? (string)tf.Symbol?["text"]?["fontClass"];
+            textScale = Ms2.Ui.Accessibility.TextSizePolicy.ComputeScale(textPct, baseSize,
+                (float)box.W, (float)box.H, scope.Assets.LineRatios(fontClass).Height,
+                tf.multiline, tf.wordWrap, tf.autoSizeMode != "none", tf.type == "input", tf.name, scope.RootKey ?? tf.Scope?.Key, CountLines(tf.Text));
+        }
         // what the node is built from; the box is not in it: a box that changed moves and resizes the node
         var key = new Look(N(f?.font), N(f?.size), N(f?.color), N(f?.align), N(f?.leading), tf.wordWrap, tf.multiline,
             (int)MathF.Round(sx * 1000), (int)MathF.Round(sy * 1000), FiltersKey(), tf.antiAliasType, tf.TextAutoSize,
-            tf.type, tf.autoSizeMode, tf.MarginLeft, tf.MarginRight);
+            tf.type, tf.autoSizeMode, tf.MarginLeft, tf.MarginRight, Settings.UiFontRevision, textScale);
         bool rebuilt = !hasBuilt || key != built;
-        var box = tf.Box;
         bool moved = false;
         // only the accumulated scale changed (a clip's timeline scales the field in or out): the node takes the new scale's
         // raster and keeps its text and layout (TextNode.Rescale)
@@ -1859,7 +2116,7 @@ public partial class FieldText : Node2D
             if (node != null && !Keep()) node.QueueFree();
             node = null;
             var def = Def(tf, key);
-            var rect = new Rect2((float)box.X, (float)box.Y, (float)box.W, (float)box.H);
+            var rect = new Rect2((float)box.X, (float)box.Y, (float)box.W, ScaledRectHeight(box, baseSize, key.TextScale, fontClass));
             string drawHtml = Ms2.Ui.FieldTextSource.Html(tf);
             bool html = drawHtml != null;
             string source = html ? drawHtml : tf.Text;
@@ -1897,7 +2154,7 @@ public partial class FieldText : Node2D
         {
             // the script set the box: the client formats the text it holds in the new view rect, it does not parse it again
             builtBox = box;
-            node.Resize(new Rect2((float)box.X, (float)box.Y, (float)box.W, (float)box.H));
+            node.Resize(new Rect2((float)box.X, (float)box.Y, (float)box.W, ScaledRectHeight(box, baseSize, built.TextScale, fontClass)));
             moved = true;
         }
         // a scroll (TextField.scrollV, DocView::SetVScrollOffset) sets the first line the text is drawn from: it neither
@@ -1908,21 +2165,21 @@ public partial class FieldText : Node2D
             if (textChanged)
             {
                 version = tf.TextVersion;
-                if (Ms2.Ui.FieldTextSource.Html(tf) is { } html) node.SetHtml(html);
-                else node.Text = tf.Text;
+                if (imeVersion == 0)
+                {
+                    if (Ms2.Ui.FieldTextSource.Html(tf) is { } html) node.SetHtml(html);
+                    else node.Text = tf.Text;
+                }
             }
-            // TextFieldEx.setTextAutoSize(SHRINK / FIT): LineBuffer::Scale (sfr_render_04d.cpp:394) scales every line's offsets and
-            // sizes and every glyph from the text rect's origin, keeping the lines' breaks
-            float scale = tf.TextAutoSize is "shrink" or "fit" ? node.TextAutoSizeScale(tf.TextAutoSize) : 1;
-            var origin = new Vector2((float)tf.Box.X + 2, (float)tf.Box.Y + 2);
-            node.Scale = new Vector2(scale, scale);
-            node.RecenterScaled(scale);
-            node.Position = origin - origin * scale + new Vector2(0, (float)(tf.FirstLineTop(node.NumLines, scale) - (tf.Box.Y + 2)));
+            ApplyTextScale();
         }
         else if (tf.FirstShownLine == shownLine && tf.AtScrollEnd == shownAtEnd) return rebuilt;
-        // the script's first line is its own wrap's: the label draws from the line that holds its character (TextNode.FirstLineFor)
+        // the script's first line is its own wrap's: the label draws from the line that holds its character (TextNode.FirstLineFor).
+        // When global text scaling enlarges the font (> 1.0x), map the script's scroll range proportionally onto the scaled
+        // layout's [0 .. LastPosition] so manual scrolling reaches the final lines smoothly without bottom clipping.
         shownLine = tf.FirstShownLine; shownAtEnd = tf.AtScrollEnd;
         if (shownLine == 0) node.FirstLine = 0;
+        else if (built.TextScale > 1.001f) node.FirstLine = node.ScaledFirstLine(shownLine, Math.Max(1, tf.maxScrollV - 1), shownAtEnd);
         else node.FirstLine = node.FirstLineFor(tf.Text, tf.FirstShownChar, shownAtEnd);
         node.RefreshClip();
         return true;
@@ -1930,6 +2187,32 @@ public partial class FieldText : Node2D
 
     /// <summary>How many fields took a new scale's raster without a new text node (tests).</summary>
     public static int Rescaled;
+
+    static int CountLines(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return 1;
+        int n = 1;
+        for (int i = 0; i < text.Length; i++) if (text[i] == '\n' || text[i] == '\r') n++;
+        return n;
+    }
+
+    float ScaledRectHeight(RectD box, float baseSize, float textScale, string fontClass)
+    {
+        float rectH = (float)box.H;
+        // Wide wrapping multiline body fields (e.g. uitalkcinematic typingText at 980x35) are often sized by AS3 to their
+        // unscaled 1x textHeight; enlarging font size by S both scales line height by S and can wrap text onto ~S times as
+        // many lines (needing up to S*S height when the original box held only 1-2 lines).
+        if (textScale > 1.001f && tf.multiline && tf.wordWrap && tf.autoSizeMode == "none" && box.W > 200.0 && rectH > 0f)
+        {
+            float baseLine = MathF.Max(1f, baseSize * MathF.Max(1f, scope.Assets.LineRatios(fontClass).Height));
+            if (rectH < baseLine * 2.5f)
+            {
+                float scaledLine = baseLine * textScale;
+                rectH = MathF.Max(rectH * textScale * textScale, scaledLine * 2.4f + 4f);
+            }
+        }
+        return rectH;
+    }
 
     int shownLine;
     bool shownAtEnd;
@@ -2007,7 +2290,7 @@ public partial class FieldText : Node2D
 
     /// <summary>What a field's text definition is made from besides the layout's own definition.</summary>
     readonly record struct DefKey(object Font, object Size, object Color, object Align, object Leading, bool WordWrap, bool Multiline,
-        bool Readable, bool ReadOnly, bool AutoSize, double MarginLeft, double MarginRight);
+        bool Readable, bool ReadOnly, bool AutoSize, double MarginLeft, double MarginRight, float TextScale);
 
     // the text definitions made from each layout definition, by format. A hover builds a new tooltip and every field of it
     // again with the same formats; cloning and filling the definition per field was 24 MB of a 26 s hover sweep. The node
@@ -2025,13 +2308,19 @@ public partial class FieldText : Node2D
     {
         var src = tf.Symbol["text"];
         var key = new DefKey(look.Font, look.Size, look.Color, look.Align, look.Leading, look.WordWrap, look.Multiline,
-            tf.antiAliasType == "advanced", tf.type != "input", tf.autoSizeMode != "none", look.MarginLeft, look.MarginRight);
+            tf.antiAliasType == "advanced", tf.type != "input", tf.autoSizeMode != "none", look.MarginLeft, look.MarginRight, look.TextScale);
         var made = defs.GetOrCreateValue(src);
         if (made.TryGetValue(key, out var def)) return def;
         DefsMade++;
         def = (JsonObject)src.DeepClone();
         if (key.Font is string font) def["fontClass"] = font;
         if (key.Size is { } size) def["size"] = Rt.ToNumber(size);
+        if (key.TextScale > 1.001f)
+        {
+            double cur = def["size"] != null ? (double)def["size"] : 12.0;
+            def["size"] = cur * key.TextScale;
+            def["textScale"] = (double)key.TextScale;
+        }
         if (key.Color is { } c) def["color"] = $"#{Rt.ToUint32(c) & 0xffffff:x6}";
         if (key.Align is string align) def["align"] = align;
         if (key.Leading is { } l) def["leading"] = Rt.ToNumber(l);

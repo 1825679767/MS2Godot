@@ -118,7 +118,8 @@ public sealed class ClubDialogController : UiController
         {
             if (Book?.GetClub(clubId) is { } club)
             {
-                var box = MessageBoxQueue.CreateWithCallback(ClientFormat.Format(Common(0x363), club.Name), 1, WithdrawAnswer);
+                var box = MessageBoxQueue.CreateWithCallback(
+                    ClientFormat.Format(Common(0x363), Ms2.Formats.Options.StreamerMode.ClubName(club.Name, IsStreamerMode)), 1, WithdrawAnswer);
                 box.SetButtonPreset(2);
                 ShowBox(box);
             }
@@ -224,13 +225,14 @@ public sealed class ClubDialogController : UiController
             Host.Set(list, "selectedIndex", -1);
             var dp = NewProvider();
             string me = MyName();
+            bool sm = IsStreamerMode;
             foreach (var c in clubs)
             {
                 var row = new List<(string, object)>
                 {
                     ("clubSN", c.Id.ToString(System.Globalization.CultureInfo.InvariantCulture)),
                     ("master", c.IsLeaderName(me) ? 1 : 0),
-                    ("label", c.Name),
+                    ("label", Ms2.Formats.Options.StreamerMode.ClubName(c.Name, sm)),
                     ("memberCount", ClientFormat.Format(Common(0x367), c.MemberCount, ClubInfo.MaxMembers)),
                 };
                 if (BuffIcon(c.BuffId, c.BuffLevel) is { } icon) row.Add(("buffIcon", icon));
@@ -270,6 +272,8 @@ public sealed class ClubDialogController : UiController
     (string, object)[] MemberRow(ClubMember m, bool master)
     {
         var info = m.Info;
+        bool sm = IsStreamerMode;
+        bool isMe = string.Equals(info.Name, MyName(), StringComparison.Ordinal);
         string location;
         if (m.Offline != 0)
         {
@@ -280,17 +284,22 @@ public sealed class ClubDialogController : UiController
                 : minutes > 0 ? ClientFormat.Format(Common(0x35b), minutes) : Common(0x35c);
             location = ClientFormat.Format(Common(0x35e), t);
         }
-        else if (info.Channel == 0) location = MapName(info.MapId);
+        else if (info.Channel == 0 || sm) location = MapName(info.MapId);
         else location = ClientFormat.Format(Common(0x3d8), info.Channel, MapName(info.MapId));
         return new (string, object)[]
         {
             ("master", master),
-            ("name", info.Name),
+            ("name", Ms2.Formats.Options.StreamerMode.PlayerName(info.Name, isMe, sm)),
             ("info", ClientFormat.Format(Common(0x360), (ushort)info.Level, JobName(info.Job))),
             ("location", location),
             ("profileImage", ProfileImagePath(info.CharacterId, info.Picture)),
             ("offline", (int)m.Offline),
         };
+    }
+
+    public override void OnStreamerModeChanged()
+    {
+        if (!NoMovie && Book != null) RefreshData();
     }
 
     /// <summary>The string of a key (GetStringByKey).</summary>

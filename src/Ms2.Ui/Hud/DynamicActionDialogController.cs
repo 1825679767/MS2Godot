@@ -21,6 +21,7 @@ public sealed class DynamicActionDialogController : UiController, IMessageBoxLis
     public override string Movie => "uidynamicaction";
     protected override string EntityMethod => "buildActions";
     public override string TypeName => "DynamicAction";
+    public override bool KeysWhileTextFocused => true;   // m_5c = 1 in the ctor (uidynamicactiondialog.cpp:116)
 
     /// <summary>The skill main type the list keeps (FUN_14192c6b0: GetMainType() != 0xe is skipped).</summary>
     public const int DynamicActionMainType = 0xe;

@@ -314,6 +314,10 @@ public sealed class ModelMesh
     /// <summary>An NiTextureTransformController on the texturing property drives the glow slot (any flags): a chaoslight
     /// part puts no layer on such a mesh when it has a glow map (ChaosLightEffect::AddLayers).</summary>
     public bool GlowMapDriven;
+    /// <summary>A manager-controlled NiTextureTransformController (flag 0x20) sits on the mesh's NiTexturingProperty,
+    /// driven by KF sequence evaluators (<see cref="KfAnimation.TextureTransforms"/>; NiTextureTransformController::Update,
+    /// NiTextureTransformController.cpp:110).</summary>
+    public bool HasSeqUv;
 
     /// <summary>The static transform the field shaders draw a map with (ModelBuilder.SetUvTransforms), or null for none:
     /// the map's own NiTextureTransform, or the controller default one (NiTextureTransformController.cpp:146-151,
@@ -1032,6 +1036,13 @@ public sealed class ModelData
                     var sources = cb.Ints("Sources").Select(x => x >= 0 ? nif.StrField(B[(int)x], "File Name") : null).ToArray();
                     if (sources.Length > 0) (mesh.FlipMaps ??= new())[(int)cb.IntOr("Texture Slot", -1)] = sources;
                     continue;
+                }
+                // any NiTextureTransformController on the property can be targeted by a KF sequence (NiMultiTargetPoseHandler::FillInfo);
+                // a manager-controlled one (flag 0x20) returns immediately in NiTextureTransformController::Update (:110) so it never free-runs
+                if (cb.Type == "NiTextureTransformController")
+                {
+                    mesh.HasSeqUv = true;
+                    if ((cb.IntOr("Flags", 0) & 0x20) != 0) continue;
                 }
                 long flags = cb.IntOr("Flags", 0);
                 int cycle = (int)((flags >> 1) & 3);

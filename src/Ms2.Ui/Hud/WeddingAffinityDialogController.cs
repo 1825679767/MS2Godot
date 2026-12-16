@@ -19,6 +19,7 @@ public sealed class WeddingAffinityDialogController : UiController
     protected override string EntityMethod => "setHistory";
     /// <summary>GetTypeName (@0x140fc2150).</summary>
     public override string TypeName => "WeddingAffinityDialog";
+    public override bool KeysWhileTextFocused => true;   // FUN_1422dc3b0(1) in the ctor (uiweddingaffinitydialog.cpp:43)
 
     /// <summary>WeddingManager's proxy (GetWeddingProxy).</summary>
     public Func<WeddingProxyState> ProxyOf = () => null;

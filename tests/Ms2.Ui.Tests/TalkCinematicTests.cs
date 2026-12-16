@@ -8,7 +8,7 @@ namespace Ms2.Ui.Tests;
 
 /// <summary>The npc talk window (uitalkcinematic) run by its own ActionScript with UITalkCinematic's C++ side (needs MS2_DATA).</summary>
 [DataFixture]
-public class TalkCinematicTests
+public partial class TalkCinematicTests
 {
     static PackSet packs { get => packsBySet.Value; set => packsBySet.Value = value; }
     static readonly PerDataSet<PackSet> packsBySet = new();

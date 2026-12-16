@@ -97,6 +97,7 @@ public sealed partial class NpcLayer
         public Ms2.Net.Replay.NpcStepGround Step; // the ground under a climbing or falling block's line, made at the first such block
         public float Lifted;                      // how far the root is drawn over the block's line (Step), 0 on the line
         public Godot.Vector3 LiftedAt;            // the root's point when Lifted was set: a root moved by anything else is back on its line
+        public Ms2.Net.Replay.SmoothOffset Smooth; // a block's small step drawn away over a tenth of a second (NpcPlayout), client space
         public bool Eases;                        // a dead body: eased toward the block position, no velocity
         public bool HeldForTalk;                  // the own pc asked this npc to talk: no walk until the next block (NpcTalkRange.Step)
         public readonly Ms2.Net.Replay.NpcJumpArc Arc = new();   // m_unkDB0: the jump arc a -2/-3 block starts
@@ -341,8 +342,17 @@ public sealed partial class NpcLayer
     StepProbe stepProbe;
 
     /// <summary>The npc's point on its block's line: the root less the step lift drawn over it.</summary>
-    static Godot.Vector3 OnLine(Inst i) =>
-        i.Lifted != 0f && i.Root.Position == i.LiftedAt ? i.Root.Position - new Godot.Vector3(0, i.Lifted, 0) : i.Root.Position;
+    static Godot.Vector3 OnLine(Inst i)
+    {
+        var at = Base(i);
+        return i.Lifted != 0f && at == i.LiftedAt ? at - new Godot.Vector3(0, i.Lifted, 0) : at;
+    }
+
+    /// <summary>The npc's own point: the root less the step drawn away (<see cref="Inst.Smooth"/>).</summary>
+    static Godot.Vector3 Base(Inst i) => i.Smooth.Offset == System.Numerics.Vector3.Zero ? i.Root.Position : i.Root.Position - G(i.Smooth.Offset);
+
+    /// <summary>A placing block's step is drawn away while the playout runs, for a block that only moves the npc.</summary>
+    bool Smooths(Inst i, Ms2.Net.Packets.NpcSync b) => playout != null && playout.Clock.Delay > 0 && PlayoutEligible(i, b);
 
     /// <summary>
     /// Where the client puts an npc from a packet position: CSceneStateGame::OnFieldAddNpc (@0x141718cf0) and
@@ -543,6 +553,7 @@ public sealed partial class NpcLayer
 
     public void Add(Ms2.Net.Replay.NpcAddedEvent e)
     {
+        playout?.Forget(e.Npc.ObjectId);   // a new npc on the id: the old one's waiting blocks are not its
         var n = e.Npc;
         // OnFieldAddNpc for a present object id: WorldService::OnObjectCreated only SetAt's the id maps over the old
         // object (@0x141718cf0); here the old npc is freed, so its id is dropped first like OnFieldRemoveNpc's
@@ -794,6 +805,7 @@ public sealed partial class NpcLayer
     /// </summary>
     public void HoldForTalk(int objectId)
     {
+        FlushMoves(objectId);
         if (inst.TryGetValue(objectId, out var i)) i.HeldForTalk = true;
     }
 
@@ -812,8 +824,14 @@ public sealed partial class NpcLayer
     /// </summary>
     public void Remove(int id, bool dead)
     {
+        if (!dead) playout?.Forget(id);
         if (dead) { Die(id, true); return; }
         if (!inst.Remove(id, out var i)) return;
+        if (i.Vibrate.Active)
+        {
+            i.Vibrate.Active = false;
+            if (i.Visual != null && GodotObject.IsInstanceValid(i.Visual)) i.Visual.Position = i.VisualBase;
+        }
         // the client keeps the push box until the timed release (vfunc_14, :616) but the removed body is no longer moved here:
         // it stays where it is
         ReleasePushBody(i);
@@ -1648,6 +1666,9 @@ public sealed partial class NpcLayer
 
     static readonly NodePath HoldSkeletonPath = "Model/" + ModelBuilder.SkeletonName;
 
+    /// <summary>The npcs <see cref="NearestHold"/> settled and posed, since the start (each has a hold node).</summary>
+    public static int HoldSettles;
+
     /// <summary>
     /// WorldService::FindNearestActor (@0x141bc9830, worldservice_1.cpp:5143) over the field's npcs: m_0e8 holds every
     /// object OnObjectCreated registers (worldservice_1.cpp:3149), and CNpc keeps PCBase::vfunc_119, so its body's
@@ -1661,8 +1682,13 @@ public sealed partial class NpcLayer
         foreach (var (objectId, i) in inst)
         {
             if (i.Dead || i.Placeholder || i.Visual == null || !GodotObject.IsInstanceValid(i.Visual)) continue;
+            // a body without a hold node has no distance (float.MaxValue): it is passed before its owed time is paid
+            // (Settle advances a player the off-screen gate stopped) and before its bake is posed
+            var sk = i.Visual.GetNodeOrNull<Skeleton3D>(HoldSkeletonPath);
+            if (!RemoteLayer.HasHoldPoints(sk)) continue;
+            HoldSettles++;
             Settle(i);
-            float d = RemoteLayer.NearestHoldNode(i.Visual.GetNodeOrNull<Skeleton3D>(HoldSkeletonPath), null, from, out string n);
+            float d = RemoteLayer.NearestHoldNode(sk, null, from, out string n);
             if (d > maxDist || !RemoteLayer.Nearer(d, objectId, best, id)) continue;
             best = d;
             id = objectId;
@@ -1771,6 +1797,7 @@ public sealed partial class NpcLayer
     /// Returns the animation's name on the body, null when it did not play.</summary>
     public string PlaySequence(int id, string name)
     {
+        FlushMoves(id);   // the blocks sent before this play first
         if (!inst.TryGetValue(id, out var i) || i.Model == null || i.Dead) return null;
         var seq = i.Model.Kfm.ByName(name);
         if (seq == null) { i.LiftDropped = true; LiftSet(i); return null; }   // animationmanager.cpp:266-271: the height is 0 first
@@ -1792,6 +1819,7 @@ public sealed partial class NpcLayer
     /// </summary>
     public string PlayCastSequence(int id, Ms2.Formats.World.SkillMotion motion, bool immediateActive)
     {
+        FlushMoves(id);   // the blocks sent before this play first
         if (!inst.TryGetValue(id, out var i) || i.Model == null || i.Dead || motion == null) return null;
         string name = motion.SequenceName;
         bool force = motion.StartsForced(i.LastCastSequence, immediateActive);
@@ -1879,20 +1907,31 @@ public sealed partial class NpcLayer
     ///   GfxDebug.m2d, not in the retail KMS2 or GMS2 data; the GMS2 x64 client has neither class.
     /// </summary>
     public bool Hit(int id, NpcHitKind kind, long totalDamage, bool byLocalPlayer, Ms2.Ui.Skills.HitOwner owner,
-        Ms2.Ui.Skills.SkillAttackDamage attack, in Ms2.Ui.Skills.NpcHitPush push = default, bool ownerBoss = false, int ownerWeapon = -1)
+        Ms2.Ui.Skills.SkillAttackDamage attack, in Ms2.Ui.Skills.NpcHitPush push = default, bool ownerBoss = false, int ownerWeapon = -1,
+        bool predicted = false)
     {
+        FlushMoves(id);   // the blocks sent before this play first
         if (!inst.TryGetValue(id, out var i)) return false;
         var row = table.Find(i.NpcId);
         bool cast = kind == NpcHitKind.Cast;
         // nOwnerRel 1 (FUN_141bd19d0, :1846): the own PC's hit or the own ridee's (Ridee::vfunc_58 takes its rider's kind)
         bool ownRel = Ms2.Ui.Skills.CombatVoice.ObjectKind(owner, byLocalPlayer, ownerBoss) == 1;
         if (row != null && row.IsBoss && ownRel) BossTargeted?.Invoke(id);   // vfunc_33/34/35 (:1851, :1919, :1971)
-        if (kind != NpcHitKind.Dot && totalDamage < 0) { PlayNpcEffect(i, row, row?.DamageEffect); CorpseHitSequence(i, row); }
-        if (cast && row != null && totalDamage < 0 && ownRel) i.Boost.Add(Now, row.DamagedColorScale, DamagedBoostDuration, DamagedBoostAccumRatio);
+        // predicted: the own hit's effect, flash and shake played at its hit check (PredictHit); the reply keeps the rest
+        if (kind != NpcHitKind.Dot && totalDamage < 0) { if (!predicted) PlayNpcEffect(i, row, row?.DamageEffect); CorpseHitSequence(i, row); }
+        if (cast && row != null && totalDamage < 0 && ownRel && !predicted)
+        {
+            i.Boost.Add(Now, row.DamagedColorScale, DamagedBoostDuration, DamagedBoostAccumRatio);
+            if (byLocalPlayer) HitLatencyTrace.Row("flash", 0, 0, id);
+        }
         if (cast && row != null && totalDamage < 0 && ownRel && row.IsBoss) bossHits.Add(id);   // MyPC::FUN_14152e240 (:1871)
-        bool armed = cast && row != null
+        bool armed = cast && row != null && !predicted
             && i.Vibrate.OnHit(Now, totalDamage, ownRel, row.DamagedVibrateDuration, row.DamagedVibrateAmp, attack);
-        if (row != null && totalDamage < 0 && (kind == NpcHitKind.Splash || (cast && !byLocalPlayer))) PlayHitSound(i, row, byLocalPlayer, owner, attack, ownerBoss, ownerWeapon);
+        if (row != null && totalDamage < 0 && (kind == NpcHitKind.Splash || (cast && !byLocalPlayer)))
+        {
+            PlayHitSound(i, row, byLocalPlayer, owner, attack, ownerBoss, ownerWeapon);
+            if (byLocalPlayer) HitLatencyTrace.Row("rsound", 0, 0, id);
+        }
         if (kind != NpcHitKind.Dot && totalDamage < 0)
         {
             i.PushSkill = push.Skill;
@@ -1906,6 +1945,23 @@ public sealed partial class NpcLayer
         }
         if (i.HpCur == 0) PlayBossDeathVoice(id, i, row, owner, byLocalPlayer);
         return armed;
+    }
+
+    /// <summary>
+    /// The own cast's hit feedback on a living npc at the local hit check ("Instant hit feedback", not in the original client):
+    /// the part of <see cref="Hit"/> a cast record of the own PC below 0 plays on its target (the damageEffect, the damaged
+    /// colour flash, the shake from the row and <paramref name="attack"/>), before the server's SkillDamage; that record then
+    /// comes with <c>predicted</c> and plays the rest (boss set, push, death, sounds). False when the npc is not here or dead.
+    /// </summary>
+    public bool PredictHit(int id, Ms2.Ui.Skills.SkillAttackDamage attack)
+    {
+        if (!inst.TryGetValue(id, out var i) || i.Dead || i.HpCur == 0) return false;
+        var row = table.Find(i.NpcId);
+        if (row == null) return false;
+        PlayNpcEffect(i, row, row.DamageEffect);
+        i.Boost.Add(Now, row.DamagedColorScale, DamagedBoostDuration, DamagedBoostAccumRatio);
+        i.Vibrate.OnHit(Now, -1, true, row.DamagedVibrateDuration, row.DamagedVibrateAmp, attack);
+        return true;
     }
 
     /// <summary>
@@ -2616,6 +2672,7 @@ public sealed partial class NpcLayer
     /// </summary>
     public void Die(int id, bool show)
     {
+        FlushMoves(id);   // the blocks sent before this play first
         if (!inst.TryGetValue(id, out var i) || i.Dead) return;
         i.Dead = true; Deaths++;
         SyncTargetBar(id, i);
@@ -2722,6 +2779,39 @@ public sealed partial class NpcLayer
     {
         var b = e.Sync;
         if (!inst.TryGetValue(b.ObjectId, out var i)) return;
+        if (LiveSession.NoPlayout) { MoveNow(e, 0f); return; }   // a live run's before: each block as it is read
+        playout ??= new(PlayBlock);
+        playout.Push(b.ObjectId, e, b.Position.ToVector3(), b.Velocity.ToVector3(), PlayoutEligible(i, b), Now);
+    }
+
+    /// <summary>
+    /// The playout of the npc blocks (<see cref="Ms2.Net.Replay.NpcPlayout{T}"/>): a block that only moves a standing or walking
+    /// npc waits out the connection's measured jitter; anything else plays at once after the npc's waiting blocks. A deliberate
+    /// departure from the client, which plays each block as it is read (CNpc::ApplySyncBlock): on a steady connection the
+    /// delay is 0 and every block still plays at once.
+    /// </summary>
+    Ms2.Net.Replay.NpcPlayout<Ms2.Net.Replay.NpcMovedEvent> playout;
+
+    /// <summary>The playout's delay now, in seconds (0 on a steady connection).</summary>
+    public double PlayoutDelay => playout?.Clock.Delay ?? 0;
+
+    /// <summary>Npc blocks played after a wait, and npc steps drawn away instead of snapped (counts).</summary>
+    public long PlayoutHeld => playout?.Held ?? 0;
+    public long SmoothedSteps { get; private set; }
+
+    /// <summary>A block that only moves a standing or walking npc (<see cref="Ms2.Net.Replay.NpcBlockPlayout.Eligible"/>).</summary>
+    static bool PlayoutEligible(Inst i, Ms2.Net.Packets.NpcSync b) =>
+        Ms2.Net.Replay.NpcBlockPlayout.Eligible(b.State, b.Sequence, i.State, i.Dead, i.Pushed, i.Arc.Moving, i.Eases, i.RideOwner);
+
+    void PlayBlock(Ms2.Net.Replay.NpcMovedEvent e, float late) => MoveNow(e, late);
+
+    /// <summary>Plays the npc's waiting blocks now: another event about it came (a hit, a cast, a death).</summary>
+    void FlushMoves(int id) => playout?.Flush(id);
+
+    void MoveNow(Ms2.Net.Replay.NpcMovedEvent e, float late)
+    {
+        var b = e.Sync;
+        if (!inst.TryGetValue(b.ObjectId, out var i)) return;
         i.Target = Placed(b.Position.ToVector3());
         i.Moves++;
         i.AnimKey = b.Sequence;                     // CNpc::ApplySyncBlock (:899): m_nDE8, read whatever the state
@@ -2781,8 +2871,16 @@ public sealed partial class NpcLayer
             && i.State == Ms2.Net.Replay.NpcTalkFacing.TalkState) EnterTalk(i);
         if (!i.Arc.Moving)
         {
-            if (hitHeld) i.Target.Y = i.Root.Position.Y;
-            if (place) { i.Root.Position = i.Target; i.Lifted = 0f; }
+            if (hitHeld) i.Target.Y = Base(i).Y;
+            if (place)
+            {
+                // the playout's late block is drawn as far along its velocity as it is late; while the playout runs (a jittery
+                // connection) a small step is drawn away over SmoothOffset.Tau instead of in one frame
+                var to = late > 0f ? i.Target + vel * late : i.Target;
+                if (Smooths(i, b) && i.Smooth.Place(P(i.Root.Position), P(to))) { SmoothedSteps++; i.Root.Position = to + G(i.Smooth.Offset); }
+                else { i.Smooth.Clear(); i.Root.Position = to; }
+                i.Lifted = 0f;
+            }
             // a deliberate departure from the client (no ground resolve between blocks, PCBase::vfunc_19, pcbase.cpp:1344): the
             // line this block draws along, from the block's point (or, catching up, the npc's own point on its line), gets the
             // ground under it so the npc is drawn on stair steps, not through them (Ms2.Net.Replay.NpcStepGround)
@@ -2797,7 +2895,7 @@ public sealed partial class NpcLayer
         // vfunc_59(0xd, StateHitData, 0, 1) after the place (:1014-1023): forced, so a hit while in the state enters it anew
         if (fresh && b.State == 0xd && i.State == 0xd)
         {
-            i.Hit.Enter(b.HitData, Now, i.Root.Position.Y);
+            i.Hit.Enter(b.HitData, Now, Base(i).Y);
             if (LiveSession.LiveCheck) GD.Print($"live: npc {b.ObjectId} hit state, stay {i.Hit.Data.Delay}, push {i.Hit.Data.PushTime}, lift {i.Hit.Data.Lift}, down {i.Hit.Data.Down}");
         }
         // the talk branch's LookAtPoint(local player, 0) comes after the block's SetTargetYaw (:966, :1003): the npc turns
@@ -3076,6 +3174,7 @@ public sealed partial class NpcLayer
     /// </summary>
     public bool BuffStun(int id, int stun, int sub, string animation)
     {
+        FlushMoves(id);   // the blocks sent before this play first
         if (!inst.TryGetValue(id, out var i) || i.Dead) return false;
         i.StunAnimation = animation;
         var s = i.Stun ??= new Ms2.Net.Replay.StunState { Rand = crtRand };
@@ -3254,6 +3353,7 @@ public sealed partial class NpcLayer
     public bool BeginCast(int id, long castUid, int motionIndex, bool last, Ms2.Formats.World.SkillMotion motion, string anim,
         float? rotZ = null, bool chargingSkill = false, bool battle = false)
     {
+        FlushMoves(id);   // the blocks sent before this play first
         if (!inst.TryGetValue(id, out var i) || i.Dead || motion == null || string.IsNullOrEmpty(motion.SequenceName)) return false;
         if (HasCast(i, castUid, motionIndex)) return false;
         i.Cast = motion; i.CastUid = castUid; i.CastMotion = motionIndex; i.CastSeq = anim != null ? i.Sequence : -1; i.CastLast = last; i.CastEnded = -1;
@@ -3286,6 +3386,7 @@ public sealed partial class NpcLayer
     /// </summary>
     public bool CancelCast(int id, long castUid)
     {
+        FlushMoves(id);   // the blocks sent before this play first
         if (!inst.TryGetValue(id, out var i) || i.State != 0x10 || i.Cast == null || i.CastUid != castUid) return false;
         i.CastEnded = Now;   // no CastLoopStep round from here
         i.CastLoop.Loop.Reset();
@@ -3619,6 +3720,7 @@ public sealed partial class NpcLayer
         if (resync.Count > 0) Resync();
         if (pendingBake.Count > 0) MoveToBake();
         Now += dt;
+        playout?.Update(Now, dt);
         AnimClock.Tick(dt);
         long nowMs = NowMs;
         Vector3? me = null; bool viewerRead = false;
@@ -3644,7 +3746,12 @@ public sealed partial class NpcLayer
             }
             // the root is written only when the point changes: each write moves the capsule body in the physics server and
             // every model node under it, and a standing npc's point (velocity 0, or a corpse eased onto its block) stays
-            var pos = i.Root.Position;
+            if (i.Smooth.Offset != System.Numerics.Vector3.Zero && (i.Pushed || i.Eases || i.Arc.Moving || i.RideOwner != 0))
+            {
+                i.Root.Position = Base(i);                    // a push, a body, an arc or a ride places the npc itself
+                i.Smooth.Clear();
+            }
+            var pos = Base(i);
             if (i.Lifted != 0f && pos != i.LiftedAt) i.Lifted = 0f;   // moved by something else (a ride, a pull): on its line again
             Godot.Vector3 next;
             if (i.Pushed)                                     // CNpc::vfunc_53 (:2360-2373): no move of its own, the push box places it
@@ -3681,7 +3788,12 @@ public sealed partial class NpcLayer
             }
             // StateHitNPC::FUN_1417cb7b0 (statehit.cpp:330-343): the state sets the height, the lift arc or the entry's
             if (i.State == 0xd && !i.Eases) { next.Y = i.Hit.Height(Now); i.Lifted = 0f; }
-            if (next != pos) i.Root.Position = next;
+            if (i.Smooth.Offset != System.Numerics.Vector3.Zero)
+            {
+                var drawn = next + G(i.Smooth.Step(dt));
+                if (drawn != i.Root.Position) i.Root.Position = drawn;
+            }
+            else if (next != pos) i.Root.Position = next;
             if (!i.Placeholder) Turn(i, dt);
             if (i.EffectUi != null) PlaceEffectUi(i);
             if (i.State == 0x10) { CastLoopStep(i); SkillEnd(i); }
@@ -3704,7 +3816,7 @@ public sealed partial class NpcLayer
             if (i.Vibrate.Active)
             {
                 var off = System.Numerics.Vector3.Zero;
-                i.Visual.Position = i.Vibrate.Update(Now, ref off, Rand) ? i.VisualBase + G(off) : i.VisualBase;
+                i.Visual.Position = i.Vibrate.Update(Now, ref off, Rand, Settings.OriginalHitShake) ? i.VisualBase + G(off) : i.VisualBase;
             }
             // the CNpc update's ride (:2425): at the owner's Ride_A node each frame, after the shake
             if (i.RideOwner != 0) RideStep(i);
@@ -3717,6 +3829,16 @@ public sealed partial class NpcLayer
         }
         // the world update after the actors' (worldservice_1.cpp:9717-9731): the field's music again once no boss is in range
         BossTrackerTick();
+        if (pathTraceOn && LivePathTrace.On) TracePaths();
+    }
+
+    static readonly bool pathTraceOn = !string.IsNullOrEmpty(TestHooks.Env(Hook.LIVE_PATH_TRACE));
+    /// <summary>MS2_LIVE_PATH_TRACE: every npc as drawn this frame (<see cref="LivePathTrace"/>).</summary>
+    void TracePaths()
+    {
+        LivePathTrace.Frame();
+        foreach (var (id, i) in inst)
+            if (i.Root != null && GodotObject.IsInstanceValid(i.Root) && !i.Dead) LivePathTrace.Row(2, id, i.Root.GlobalPosition, i.Placeholder ? Mathf.DegToRad(i.TargetYaw) : i.Visual.Rotation.Y);
     }
 
     /// <summary>

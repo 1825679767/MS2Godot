@@ -51,16 +51,19 @@ public static class RideOff
 
     /// <summary>MyPC::TryUseChairOrBed (@0x1415248d0, mypc.cpp:1734-1759) type constants for ladder and rope (RideOffTakeLR m_n2c).</summary>
     public const int LadderType = unchecked((int)0xbadf0a13), RopeType = unchecked((int)0xc13e30c8);
+    /// <summary>RideOffActionAutoClimb m_nType (0x12 = 18, commonfiles/rideonaction.cpp:470, mypc.cpp:3522-3528).</summary>
+    public const byte AutoClimbActionType = 18;
 
     /// <summary>
-    /// MyPC::vfunc_121 (@0x141529f80, mypc.cpp:3370-3445) follow-up dispatch for cases 1 (RideOffUseSkill),
-    /// 0x19 (RideOffUseGlideItem) and 6 (RideOffTakeLR): runs only when the action carries its non-zero target
-    /// (m_n28 != 0 for skill/glide, m_n2c != 0 for ladder/rope). Zero allocations.
+    /// MyPC::vfunc_121 (@0x141529f80, mypc.cpp:3370-3528) follow-up dispatch for cases 1 (RideOffUseSkill),
+    /// 0x19 (RideOffUseGlideItem), 6 (RideOffTakeLR) and 0x12 (RideOffActionAutoClimb): runs only when the action carries
+    /// its non-zero target (m_n28 != 0 for skill/glide, m_n2c != 0 for ladder/rope). Zero allocations.
     /// </summary>
     public static bool DispatchFollowUp(Ms2.Net.Packets.RideOffAction action,
         Action<Ms2.Net.Packets.RideOffUseSkill> onSkill,
         Action<Ms2.Net.Packets.RideOffUseGlideItem> onGlide,
-        Action<Ms2.Net.Packets.RideOffTakeLR> onTakeLr)
+        Action<Ms2.Net.Packets.RideOffTakeLR> onTakeLr,
+        Action onAutoClimb = null)
     {
         switch (action)
         {
@@ -73,6 +76,9 @@ public static class RideOff
             case Ms2.Net.Packets.RideOffTakeLR lr when lr.Value2C != 0:
                 onTakeLr?.Invoke(lr);
                 return onTakeLr != null;
+            case { Type: AutoClimbActionType }:
+                onAutoClimb?.Invoke();
+                return onAutoClimb != null;
             default:
                 return false;
         }

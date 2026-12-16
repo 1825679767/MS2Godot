@@ -49,8 +49,8 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     public override string Movie => "uimyinfodialog";
     protected override string EntityMethod => "setTodayMemo";
     public override string TypeName => "MyInfoDialog";
-    /// <summary>m_5c: UIPCInfoDialog's ctor sets it (FUN_1422dc3b0(1), uipcinfodialog.cpp:238); the own info dialog's does not.</summary>
-    public override bool KeysWhileTextFocused => PcInfoDialog;
+    /// <summary>m_5c: UIPCInfoDialog's ctor sets it (FUN_1422dc3b0(1), uipcinfodialog.cpp:238) and UIMyInfoDialog inherits UIPCInfoDialog (uimyinfodialog.h:32).</summary>
+    public override bool KeysWhileTextFocused => true;
 
     /// <summary>UIMyInfoDialog's m_strGemBag / m_strEquipBag (its constructor, uimyinfodialog.cpp:203).</summary>
     public const string GemBag = "MyPcInfoDialog.Gem", EquipBag = "MyPcInfoDialog.Equip";
@@ -315,7 +315,7 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
         if (info == null) { ClearProfile(); return; }
         JobText(info.SubJob);
         if (Child("m_level") is { } level) Host.Set(level, "text", info.Level.ToString(CultureInfo.InvariantCulture));
-        Host.Invoke(Host.Entity, "setName", info.Name);
+        Host.Invoke(Host.Entity, "setName", Ms2.Formats.Options.StreamerMode.PlayerName(info.Name, info.IsLocal, IsStreamerMode));
         Trophy();
         Address(info.HomeAddress);
         if (Child("m_interior_point") is { } interior)            // vfunc_102(m_3d8, m_3dc): FormatStringId(0x25, nRank, nPoint)
@@ -372,8 +372,9 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     void Address(string address)
     {
         if (Child("m_address") is not { } a) return;
-        Host.Set(a, "enabled", address.Length > 0);
-        Host.Set(a, "text", info.IsLocal && address.Length == 0 ? Common("s_char_info_ugcmap") : address);
+        string shown = Ms2.Formats.Options.StreamerMode.MemoOrAddress(address, IsStreamerMode);
+        Host.Set(a, "enabled", shown.Length > 0);
+        Host.Set(a, "text", info.IsLocal && shown.Length == 0 ? Common("s_char_info_ugcmap") : shown);
     }
 
     /// <summary>vfunc_103 (@0x141334120): FormatStringId(0x24, guild, grade); no guild: GetStringCommon(0x21) for the local
@@ -381,11 +382,17 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     void Guild()
     {
         if (Child("m_guild") is not { } g) return;
+        string guildName = Ms2.Formats.Options.StreamerMode.GuildName(info.GuildName, IsStreamerMode);
         string text = "";
-        if (info.GuildName.Length == 0) { if (info.IsLocal) text = Common("s_char_info_guild"); }
-        else text = Format(Common("s_char_info_guild_name"), info.GuildName, info.GuildGrade);
-        Host.Set(g, "enabled", info.GuildName.Length > 0);
+        if (guildName.Length == 0) { if (info.IsLocal) text = Common("s_char_info_guild"); }
+        else text = Format(Common("s_char_info_guild_name"), guildName, info.GuildGrade);
+        Host.Set(g, "enabled", guildName.Length > 0);
         Host.Set(g, "text", text);
+    }
+
+    public override void OnStreamerModeChanged()
+    {
+        if (!IsClosed && Host?.Entity != null) Profile();
     }
 
     /// <summary>vfunc_105 (@0x141334390): m_adventureLevel's text, it and its icon hidden for 0.</summary>

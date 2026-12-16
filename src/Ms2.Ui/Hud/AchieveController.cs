@@ -24,6 +24,7 @@ public sealed class AchieveController : UiController
     protected override string EntityMethod => "setCategory";
     /// <summary>GetTypeName (:206).</summary>
     public override string TypeName => "AchieveDialog";
+    public override bool KeysWhileTextFocused => true;   // m_5c = 1 in the ctor (uiachievedialog.cpp:188)
 
     /// <summary>GetAchieveManager(): the player's trophies.</summary>
     public AchieveBook Book;

@@ -1,6 +1,7 @@
 using Godot;
 using Ms2.Formats.Model;
 using Ms2.Formats.Nif;
+using Ms2.Formats.Options;
 using Ms2.Formats.Pack;
 using Ms2.Formats.World;
 using Ms2.Net.Packets;
@@ -41,6 +42,8 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     /// <summary>The field's hold on the effect scenes played here (NifCache); null holds nothing.</summary>
     public NifCache.Lease Lease;
     readonly Dictionary<int, List<Node3D>> kept = new();
+    // kept handles belonging to another PC or pet (kind 3 or 4), so mid-fight party join/leave updates fx_opacity_group in place
+    readonly Dictionary<int, (int OwnerId, int Kind, bool Support)> keptOpacityOwners = new();
     // the sounds of each kept effect: stopped with it (CSoundEventEffect::vfunc_5), left to play on when it is released
     readonly Dictionary<int, List<(int Voice, bool DoNotStop)>> keptSounds = new();
     readonly HashSet<int> looping = new();   // kept effects with a part whose param loops (CEffect m_b2c, the "loop" attribute)
@@ -100,7 +103,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     public override void _ExitTree()
     {
         Settings.CombatOptionsChanged -= OnCombatOptionsChanged;
-        TearDownProjector();
+        if (projector != null) TearDownProjector();
         if (LiveSession.Instance is { } ls)
         {
             if (ls.FieldEffects == this) ls.FieldEffects = null;
@@ -208,7 +211,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
                 var pts = a.Points.Select(p => new Vec3(p.X, p.Y, p.Z)).ToArray();
                 uint tick = CurrentServerTick;
                 var o = RegionSkillObject.Init(a.Id, a.OwnerId, pts, Skills.RegionMotion(a.SkillId, a.Level), a.RotX, a.RotY,
-                    (uint)a.StartTick, !OptimalHidden(a.OwnerId), tick, this);   // CRegionSkillObject::Init (:104): COptimizer::FUN_14161ce60(owner) == 0
+                    (uint)a.StartTick, !OptimalHidden(a.OwnerId), tick, this, support: Skills.IsSupportRegion(a.SkillId, a.Level));   // CRegionSkillObject::Init (:104): COptimizer::FUN_14161ce60(owner) == 0
                 if (o != null && Objects.Add(o))
                 {
                     if (Settings.AoeTelegraphProjection) TryProjectRegion(o, tick);
@@ -278,8 +281,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     public void Insert(string effect, Xform at, bool always, int randomIndex) => Play(effect, at, false, 0, randomIndex: (uint)randomIndex);
 
     /// <summary>The view distance table of the graphic quality (FieldAudio's, read once per data).</summary>
-    Ms2.Formats.World.EffectSkipTable Skip => skip ??= FieldAudio.EffectSkip(packs);
-    Ms2.Formats.World.EffectSkipTable skip;
+    Ms2.Formats.World.EffectSkipTable Skip => FieldAudio.EffectSkip(packs);
 
     /// <summary>The camera actor's place the view tests measure from (EffectView.Viewer); a check gives its own.</summary>
     internal Func<System.Numerics.Vector3?> ViewerOf;
@@ -314,10 +316,14 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
         Spawn(effect, at, always, randomIndex, casterKind, danger: false);
 
     /// <summary>A region skill's kept effect with its owner's object kind and hostility flag.</summary>
-    public int Spawn(string effect, Xform at, bool always, int randomIndex, int casterKind, bool danger)
+    public int Spawn(string effect, Xform at, bool always, int randomIndex, int casterKind, bool danger) =>
+        Spawn(effect, at, always, randomIndex, casterKind, danger, EffectOpacityGroup.Full);
+
+    /// <summary>A region skill's kept effect with its owner's object kind, hostility flag and opacity group.</summary>
+    public int Spawn(string effect, Xform at, bool always, int randomIndex, int casterKind, bool danger, EffectOpacityGroup opacityGroup)
     {
         int h = nextHandle;
-        var nodes = Play(effect, at, true, h, null, casterKind, (uint)randomIndex, danger: danger);
+        var nodes = Play(effect, at, true, h, null, casterKind, (uint)randomIndex, danger: danger, opacityGroup: opacityGroup);
         if (nodes == null) return 0;
         nextHandle++;
         kept[h] = nodes;
@@ -331,6 +337,10 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     /// <summary>A region skill's one-shot effect with its owner's object kind and hostility flag.</summary>
     public void Insert(string effect, Xform at, bool always, int randomIndex, int casterKind, bool danger) =>
         Play(effect, at, false, 0, null, casterKind, (uint)randomIndex, danger: danger);
+
+    /// <summary>A region skill's one-shot effect with its owner's object kind, hostility flag and opacity group.</summary>
+    public void Insert(string effect, Xform at, bool always, int randomIndex, int casterKind, bool danger, EffectOpacityGroup opacityGroup) =>
+        Play(effect, at, false, 0, null, casterKind, (uint)randomIndex, danger: danger, opacityGroup: opacityGroup);
 
     /// <summary>The object kind of an object id in the live field (<see cref="LiveSession.ObjectKind"/>), 0 offline; a check gives its own.</summary>
     internal Func<int, int> ObjectKindOf;
@@ -346,6 +356,9 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     /// <summary>Whether the optimizer hides <paramref name="objectId"/> (COptimizer::FUN_14161ce60, optimizer.cpp:559-573).</summary>
     public bool OptimalHidden(int objectId) => OptimalHiddenOf != null ? OptimalHiddenOf(objectId) : LiveSession.Instance?.OptimalHidden(objectId) == true;
 
+    /// <summary>Party / other-player opacity group for <paramref name="ownerId"/> in the live field (<see cref="LiveSession.EffectOpacityGroup"/>), Full offline.</summary>
+    public EffectOpacityGroup OpacityGroup(int ownerId, bool support) => LiveSession.Instance?.EffectOpacityGroup(ownerId, support) ?? EffectOpacityGroup.Full;
+
     /// <summary>FUN_1411a49c0 with an actor target (m_nKind 0, SetActor): a kept effect on the actor; its handle, or 0 when it
     /// did not spawn. Its nif parts follow the actor except attach type 0 ones, which start at its node in the world
     /// (CombatLayer.ActorPlace); soundMusic parts play for <paramref name="casterKind"/> (SoundMusicEffectState).
@@ -358,11 +371,11 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     /// <paramref name="points"/> is the request's point list (m_pIds): only with one are lightning parts made
     /// (<see cref="LightningEffect"/>).
     /// Its light parts follow the node they hang under (<see cref="LightFollow"/>).</summary>
-    public int SpawnOn(string effect, Node3D actor, int casterKind, bool noCull = false, LightningPoints points = null, bool ownerHidden = false, bool danger = false)
+    public int SpawnOn(string effect, Node3D actor, int casterKind, bool noCull = false, LightningPoints points = null, bool ownerHidden = false, bool danger = false, EffectOpacityGroup opacityGroup = EffectOpacityGroup.Full)
     {
         if (actor == null || !IsInstanceValid(actor)) return 0;
         int h = nextHandle;
-        var nodes = Play(effect, Identity, true, h, actor, casterKind, noCull: noCull, points: points, ownerHidden: ownerHidden, danger: danger);
+        var nodes = Play(effect, Identity, true, h, actor, casterKind, noCull: noCull, points: points, ownerHidden: ownerHidden, danger: danger, opacityGroup: opacityGroup);
         if (nodes == null) return 0;
         nextHandle++;
         kept[h] = nodes;
@@ -397,6 +410,44 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     /// <summary>Whether a kept effect's handle still names live parts (for the live checks).</summary>
     public bool IsKept(int handle) => kept.ContainsKey(handle);
 
+    /// <summary>Whether a kept effect's handle has a looping part (CEffect m_b2c), including 0%-skipped visual loops.</summary>
+    internal bool IsLooping(int handle) => looping.Contains(handle);
+
+    /// <summary>Tags a kept handle with its remote owner (kind 3 or 4) so mid-fight party join/leave updates its
+    /// <c>fx_opacity_group</c> in place with zero per-frame work and zero material duplication.</summary>
+    public void TagOpacityOwner(int handle, int ownerId, int kind, bool support)
+    {
+        if (handle != 0 && ownerId != 0 && kind is 3 or 4 && kept.ContainsKey(handle))
+            keptOpacityOwners[handle] = (ownerId, kind, support);
+    }
+
+    /// <summary>Updates the opacity group of every active visual node under <paramref name="handle"/> in place (zero
+    /// material duplication, zero allocations).</summary>
+    public void SetOpacityGroup(int handle, EffectOpacityGroup opacityGroup)
+    {
+        if (!kept.TryGetValue(handle, out var nodes)) return;
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            var n = nodes[i];
+            if (!IsInstanceValid(n)) continue;
+            if (n is EffectInstance fx) fx.SetOpacityGroup(opacityGroup);
+            else if (n is SwooshEffect sw) sw.SetOpacityGroup(opacityGroup);
+            else if (n is BeamEffect be) be.SetOpacityGroup(opacityGroup);
+            else if (n is LightningEffect le) le.SetOpacityGroup(opacityGroup);
+        }
+    }
+
+    /// <summary>Re-evaluates opacity groups on all active region skills and remote-owned kept effects when party membership
+    /// changes mid-fight. Event-driven only (0 per-frame work, 0 material duplication).</summary>
+    public int RefreshPartyOpacity(Func<int, int, bool, EffectOpacityGroup> classify)
+    {
+        int changed = Objects.RefreshOpacityGroups(this);
+        if (classify != null && keptOpacityOwners.Count > 0)
+            foreach (var (h, info) in keptOpacityOwners)
+                SetOpacityGroup(h, classify(info.OwnerId, info.Kind, info.Support));
+        return changed;
+    }
+
     /// <summary>
     /// A kept effect let go of with no release, as the client's InsertEffect keeps no id (the spawn-then-release inserts):
     /// its parts play to their own ends where they are, those on the actor on it. A looping part stops the whole effect at
@@ -406,6 +457,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     {
         if (looping.Contains(handle)) { FadeOut(handle, 0); return; }
         kept.Remove(handle);
+        keptOpacityOwners.Remove(handle);
         keptSounds.Remove(handle);
         onNode.Remove(handle);
     }
@@ -428,6 +480,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
                 if (IsInstanceValid(fx) && !fx.Finished && fx.IsInsideTree() && fx.GetParent() is { } host && host != this)
                     fx.MoveUnder(this);   // its world place kept; an onGround root's snap goes on from there
         kept.Remove(handle);
+        keptOpacityOwners.Remove(handle);
         keptSounds.Remove(handle);
     }
 
@@ -465,6 +518,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     {
         looping.Remove(handle);
         onNode.Remove(handle);
+        keptOpacityOwners.Remove(handle);
         if (keptSounds.Remove(handle, out var sounds))
             foreach (var (voice, doNotStop) in sounds) FieldAudio.Instance?.StopEffectSound(voice, doNotStop);
         // CLightEffect does not override vfunc_6: both stop and fade end it at once (CEffect::vfunc_6 -> vfunc_5)
@@ -520,10 +574,11 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     /// false without one, so CreateEffect makes nothing and the part does not count); it has no view test.</summary>
     List<Node3D> Play(string xml, Xform at, bool keep, int handle, Node3D actor = null,
         int casterKind = Ms2.Audio.SoundMusicEffectState.CasterSystem, uint randomIndex = 0, bool noCull = false,
-        LightningPoints points = null, bool ownerHidden = false, bool danger = false)
+        LightningPoints points = null, bool ownerHidden = false, bool danger = false, EffectOpacityGroup opacityGroup = EffectOpacityGroup.Full)
     {
         var all = table.Get(xml);
         if (all == null) return null;
+        bool skipVisual = EffectOpacityOptions.ShouldSkipVisualSpawn(opacityGroup, Settings.PartyEffectOpacity, Settings.OtherEffectOpacity, Settings.KeepPartySupportZones);
         var owner = EffectOwners.Of(casterKind, actor);
         if (ownerHidden) owner = owner with { OptimalHidden = true };
         var parts = Ms2.Formats.World.EffectRandom.PlayList(all, randomIndex, Ms2.Formats.World.EffectRandom.Tick, playParts, owner);
@@ -583,6 +638,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
             }
             if (part.Type == "light" && part.Light != null)
             {
+                if (skipVisual) { if (keep && part.Loop) looping.Add(handle); continue; }
                 // on an actor: under its named node, else its model root, followed each frame (CLightEffect::vfunc_3 @0x14144a2d0,
                 // lighteffectparam.cpp:338-347); else at the part's place in the effect's space
                 var follow = actor != null ? LightFollow.On(actor, part) : null;
@@ -604,6 +660,13 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
                 CameraShakes.Play(all, part, owner);   // the camera shake (CVibrateEffect::vfunc_3)
                 continue;
             }
+            if (part.TypeId == Ms2.Formats.World.EffectSkipTable.TypeCameraMove)
+            {
+                // the camera nif path on the field camera (CCameraMoveEffect::vfunc_3 @0x140afec50); no node of its own
+                CameraMoveEffect.Play(part, owner);
+                continue;
+            }
+            if (skipVisual) { if (keep && part.Loop) looping.Add(handle); continue; }
             if (part.TypeId == Ms2.Formats.World.EffectSkipTable.TypeChaosLight)
             {
                 // the rim light on the actor's character meshes (ChaosLightEffect::vfunc_3: none without an owner)
@@ -624,19 +687,13 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
                 Spawned++;
                 continue;
             }
-            if (part.TypeId == Ms2.Formats.World.EffectSkipTable.TypeCameraMove)
-            {
-                // the camera nif path on the field camera (CCameraMoveEffect::vfunc_3 @0x140afec50); no node of its own
-                CameraMoveEffect.Play(part, owner);
-                continue;
-            }
             bool isDanger = Ms2.Formats.Options.ReadabilityOptions.IsEnemyDanger(casterKind, danger);
             if (part.TypeId == Ms2.Formats.World.EffectSkipTable.TypeSwoosh)
             {
                 // CSwooshEffect on the actor (none on a place, swoosheffectparam.cpp:293-295), tested once made on the swoosh
                 // row (effectservice.cpp:335-343); a loop keeps it until the effect is stopped
                 if (actor == null || SwooshOutOfView(part, actor, casterKind, eye)) continue;
-                if (SwooshEffect.Make(all, part, actor, casterKind, builder, Scene, danger: isDanger) is not { } sw) continue;
+                if (SwooshEffect.Make(all, part, actor, casterKind, builder, Scene, danger: isDanger, opacityGroup: opacityGroup) is not { } sw) continue;
                 actor.AddChild(sw);
                 if (keep) nodes.Add(sw);
                 if (keep && part.Loop) looping.Add(handle);
@@ -646,7 +703,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
             if (part.TypeId == Ms2.Formats.World.EffectSkipTable.TypeLightning)
             {
                 // the strip in the world on the request's points; the scene node (the actor here) must be there (:183)
-                if (actor == null || LightningEffect.Make(all, part, points, builder, danger: isDanger) is not { } le) continue;
+                if (actor == null || LightningEffect.Make(all, part, points, builder, danger: isDanger, opacityGroup: opacityGroup) is not { } le) continue;
                 actor.AddChild(le);
                 if (keep) nodes.Add(le);
                 if (keep && part.Loop) looping.Add(handle);
@@ -657,7 +714,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
             {
                 // the strip in the world on the request's points, bent by the scene node's rotation (the actor here: a
                 // path segment's holder posed at the magic's scene); without the node the client makes none (vfunc_3)
-                if (actor == null || BeamEffect.Make(all, part, points, actor, builder, danger: isDanger) is not { } be) continue;
+                if (actor == null || BeamEffect.Make(all, part, points, actor, builder, danger: isDanger, opacityGroup: opacityGroup) is not { } be) continue;
                 actor.AddChild(be);
                 if (keep) nodes.Add(be);
                 if (keep && part.Loop) looping.Add(handle);
@@ -668,10 +725,12 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
             {
                 // the post effect's full-screen mask (CPostEffect::vfunc_3 type 0x12); a loop holds it until the effect is stopped
                 if (part.ScreenMask == null) continue;
-                var mask = new ScreenMaskEffectNode(part.ScreenMask, packs);
                 // one mask at a time: ApplyEffect::AddEffect (applyeffect.cpp:237) keys its map by the post type (0x12 for
                 // every mask), so a new mask drops the one before at once, held or fading, with no fade out; that one's
-                // later remove finds another effect in the slot and does nothing (FUN_1409a3f80's type test, :297)
+                // later remove finds another effect in the slot and does nothing (FUN_1409a3f80's type test, :297).
+                // When ReduceFlashing is on, carry the outgoing limiter state across to avoid a 1-frame snap to 0.
+                Ms2.Ui.Accessibility.FlashLimiter.ScreenMaskLimiter? carry = Settings.ReduceFlashing && IsInstanceValid(screenMask) ? screenMask.LimiterState : null;
+                var mask = new ScreenMaskEffectNode(part.ScreenMask, packs, carry);
                 if (IsInstanceValid(screenMask)) screenMask.QueueFree();
                 screenMask = mask;
                 AddChild(mask);
@@ -724,7 +783,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
                 ObjectsSpawned++;
                 if (sc == null) { Spawned++; continue; }
             }
-            var fx = new EffectInstance(sc, builder, duration, seed++, part.UseLighting, true, part.Duration <= 0, danger: isDanger)
+            var fx = new EffectInstance(sc, builder, duration, seed++, part.UseLighting, true, part.Duration <= 0, danger: isDanger, opacityGroup: opacityGroup)
             {
                 Delay = part.StartDelay,
                 NotForceStop = part.NotForceStop,

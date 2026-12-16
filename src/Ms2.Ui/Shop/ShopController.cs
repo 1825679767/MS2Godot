@@ -11,8 +11,8 @@ namespace Ms2.Ui.Shop;
 /// the tab bar, the category list, the product list and the restock bar. This feeds it Inbound 0x51 (commands 0, 1, 2, 4,
 /// 6, 7, 8, 9, 11, 12, 13, 14, 15), the tabs and category tree (CShopCategoryTable), the product rows, tooltips (vfunc_49),
 /// vfunc_28 callbacks, and the buy, buyback, sell, restock and new-items flows over Outbound 0x28 (<see cref="Send"/>).
-/// <para>STILL-OPEN: the merat bill dialog's unported parts (see MarketBillDialogController), the avatar's unported previews (see ShopAvatarPreview),
-/// search ban-word check (vfunc_80) and give-point event.</para>
+/// <para>STILL-OPEN: the merat bill dialog's unported parts (see MarketBillDialogController), the avatar's unported previews (see ShopAvatarPreview)
+/// and give-point event.</para>
 /// </summary>
 public sealed partial class ShopController : UiController, Hud.IMessageBoxListener
 {
@@ -684,6 +684,31 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     }
 
     /// <summary>
+    /// UIDialog::vfunc_43 (@0x1419257b0, uidialog.cpp:822) for UIShopDialog: one dialog class (GetTypeName "ShopDialog",
+    /// uishopdialog.cpp:606) serves five movie variants of different heights under one ShopDialog.xml. A position saved by a
+    /// shorter shop (UIShopDialog height ~641..691 -> y ~171..196 at 1280x720, stage 1837x1034) passes vfunc_43's top-left
+    /// check yet puts taller variants (UIShopDialogGacha panel bottom 988 with pose bar m_actionList at y 817..869 and outfit
+    /// buttons at y 877, UIShopDialogWander 910, UIShopDialogPSSB 939) past stageH. Re-align through ShopDialogProxy.alignment()
+    /// when a non-default variant's panel bottom would run past the stage.
+    /// </summary>
+    public override void Layout(double stageW, double stageH)
+    {
+        if (info.ShopType != 0 && KeepsPlace(stageW, stageH) && ShopBottomPastStage(stageH))
+            MarkRealign();
+        base.Layout(stageW, stageH);
+    }
+
+    bool ShopBottomPastStage(double stageH)
+    {
+        if (shop == null || Host?.Entity is not Ms2.Avm2.Flash.AsDisplayObject entity) return false;
+        if (Host.Get(shop, "m_panel") is not Ms2.Avm2.Flash.AsDisplayObject panel) return false;
+        var r = panel.GetBounds(entity);
+        if (r.IsEmpty) return false;
+        double y = Rt.ToNumber(Host.Get(entity, "y"));
+        return y + r.Y + r.H > stageH;
+    }
+
+    /// <summary>
     /// OnLoadComplete (@0x141af3820) after initShop (<see cref="OnLoadCompleteBeforeBase"/>; none closes the dialog):
     /// UIDialog's, then initData
     /// (iconName: the header's icon, else the npc's shop icon, else its icon; strGender; checkEnableItems; the title:
@@ -843,6 +868,25 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         }
         if (info.ShopType == 4) PlaceSideBySide(this, place, inventory, (0f, 0f), (0f, 180f));
         else PlaceSideBySide(this, place, inventory);
+    }
+
+    /// <summary>UIShopDialog::ArrangeInventory (@0x141b03620, uishopdialog.cpp:3262-3269): while this dialog and the
+    /// inventory (0x4e2d) are both loaded and open (not closing mid-tween), places them side by side (FUN_141275c30 with zero offsets).</summary>
+    public void ArrangeInventory()
+    {
+        if (Host?.Entity == null || CloseAsked || IsClosed || OpenInventoryState == null) return;
+        var (inv, open) = OpenInventoryState();
+        if (inv?.Host?.Entity != null && open && !inv.CloseAsked && !inv.IsClosed)
+            PlaceSideBySide(this, OpenPosition(), inv);
+    }
+
+    /// <summary>UIShopDialog::vfunc_18 (@0x141af7cc0, uishopdialog.cpp:1356-1361): UIDialog::vfunc_18, then
+    /// <see cref="ArrangeInventory"/> while the dialog is loaded and open (not closing mid-tween).</summary>
+    public override void Resize(double oldW, double oldH, double newW, double newH)
+    {
+        base.Resize(oldW, oldH, newW, newH);
+        if (Host?.Entity != null && !CloseAsked && !IsClosed)
+            ArrangeInventory();
     }
 
     /// <summary>MyPC::FUN_141527e60 (@0x141527e60, mypc.cpp:2086): the player is talking to an npc (UITalkManager::GetTalking), or the
@@ -1760,18 +1804,53 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         else if (p.ProductKind == 2) LinkPlainItem?.Invoke(p.Item.ItemId, p.Item.Rarity);
     }
 
-    /// <summary>PreviewProduct (@0x141afee80, uishopdialog.cpp:2630) / PreviewNormalItem (:2592).</summary>
+    /// <summary>CItemExtraData::InitColorsFromPalette (@0x140599ab0, itemextradata.cpp:299-309) /
+    /// CItemDataTable::GetPaletteColorOrRandom (@0x140558b90, itemdatatable.cpp:830-843): initialises slot 0 of
+    /// <paramref name="item"/>'s equip colour from its model's colour palette (or a random row when defaultColorIndex is -1
+    /// or past the palette). Does nothing when the item has no palette or no palette rows.</summary>
+    public static bool InitColorsFromPalette(Item item, GameTables tables, Func<int, int> nextRandom = null)
+    {
+        if (item?.Data == null || tables == null) return false;
+        var head = tables.ItemModels.ForItem(item.Data);
+        if (head == null || head.Palette == 0 || head.DefaultColors.Count == 0) return false;
+        var rows = tables.ColorPalettes.Rows(head.Palette);
+        if (rows.Count == 0) return false;
+        int idx = head.DefaultColor(0);
+        int sel = idx >= 0 && idx < rows.Count
+            ? idx
+            : (nextRandom != null ? nextRandom(rows.Count) : Random.Shared.Next(rows.Count));
+        if ((uint)sel >= (uint)rows.Count) sel = 0;
+        var c = rows[sel];
+        item.Record ??= new EquipItem { Id = item.ItemId, Uid = item.Uid, Rarity = item.Rarity, Amount = (int)Math.Max(1u, item.Count) };
+        item.Record.Color = new EquipColor(FromArgb(c.Ch0), FromArgb(c.Ch1), FromArgb(c.Ch2), c.ColorSN, c.PaletteId);
+        return true;
+    }
+
+    static Rgba FromArgb(uint v) => new((byte)v, (byte)(v >> 8), (byte)(v >> 16), (byte)(v >> 24));
+
+    /// <summary>PreviewProduct (@0x141afee80, uishopdialog.cpp:2630) / PreviewNormalItem (@0x141afeb80, :2592) /
+    /// PreviewMeratItem (@0x141afece0, :2610): initialises palette colours before ItemPreviewMgr::OpenPreview(item, 1).</summary>
     void PreviewProduct(int serial, int productType, bool force)
     {
-        if (productType == 1) { Request?.Invoke("previewMerat", new object[] { serial }); return; }
+        if (productType == 1)
+        {
+            if (Model?.Tables is not { } tables) return;
+            if (FindMeratItem(serial) is not { Product: { } prem } m) return;
+            var preview = m.Preview ??= Item.Create(tables.Items, prem.ItemId, prem.Grade);
+            if (preview != null && IsPreviewHudOn())
+            {
+                InitColorsFromPalette(preview, tables);
+                PreviewItem?.Invoke(preview);
+            }
+            return;
+        }
         var p = FindCurrentProduct(serial);
         if (p?.Item == null) return;
-        // PreviewItem is set by the HUD (HudScene.Shop.cs: ItemPreviewMgr::OpenPreview); IsPreviewHudOn stays unset there, so
-        // only force opens the window and the HUD-preview redirects never fire.
-        // STILL-OPEN: PreviewNormalItem (uishopdialog.cpp:2592) first calls InitColorsFromPalette (CItemExtraData) on the item's
-        // proxy before OpenPreview; the item's palette colours are not initialised here (only the makeup decal takes the palette
-        // default for an item with no uid, EquipApplier.ApplySkinDecal).
-        if (IsPreviewHudOn() || force) PreviewItem?.Invoke(p.Item);
+        if (IsPreviewHudOn() || force)
+        {
+            InitColorsFromPalette(p.Item, Model?.Tables);
+            PreviewItem?.Invoke(p.Item);
+        }
     }
 
     /// <summary>CanPreviewItem (@0x141b03f70, uishopdialog.cpp:3434): a local player, the item's gender allowed, then
@@ -2349,12 +2428,27 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     static object Arg(object[] a, int i) => a != null && i < a.Length ? a[i] : null;
     static int ToInt(object v) => v switch { int i => i, uint u => (int)u, double d => (int)d, _ => Convert.ToInt32(v, CultureInfo.InvariantCulture) };
 
-    /// <summary>Search (@0x141afb590): not in buy back; nothing for an empty text on an empty search; a text is listed once
-    /// the ban-word check passes (CClientPlatform vfunc_37, not ported: taken as passed).</summary>
+    /// <summary>Platform text-filter check for <see cref="Search"/> (UIShopDialog::Search calls IClientPlatform::vfunc_37,
+    /// uishopdialog.cpp:2044; vfunc_80 @0x141af6920, :1196 handles rejection). On KMS/GMS2 (CClientPlatformNexonKorea) and
+    /// Tencent, CClientPlatformBase::vfunc_37 (@0x140c75bb0, ms2clientplatformbase.cpp:311) returns 1 unconditionally, so the
+    /// default passes every text (returns null). Return non-null to reject and trigger vfunc_80's box 0x8b7 + input clear.</summary>
+    public Func<string, string> BanText = _ => null;
+
+    /// <summary>Search (@0x141afb590, uishopdialog.cpp:2034) and vfunc_80 (@0x141af6920, :1196): not in buy back; nothing for
+    /// an empty text on an empty search; non-empty text runs <see cref="BanText"/> (IClientPlatform::vfunc_37, which returns 1
+    /// on KMS via CClientPlatformBase::vfunc_37 @0x140c75bb0, ms2clientplatformbase.cpp:311) — on rejection shows message box
+    /// 0x8b7 and clears m_inputSearch without refreshing the list.</summary>
     void Search(string text)
     {
         if (group == 1) return;
         if (search.Length == 0 && text.Length == 0) return;
+        if (text.Length > 0 && BanText?.Invoke(text) != null)
+        {
+            ShowSimpleBox(Common(0x8b7));
+            if (shop != null && Host?.Child("m_inputSearch", shop) is { } input)
+                Host.Set(input, "text", "");
+            return;
+        }
         RefreshItems(text);
     }
 

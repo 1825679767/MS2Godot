@@ -213,6 +213,24 @@ uniform bool lighting_e = false;
 uniform float alpha_ref = 0.5;
 // clip above / below / equal to alpha_ref (SCM_DEF_ALPHA_TEST_FUNC, D3D11ShaderConstantMap.cpp:3630-3687)
 uniform vec3 alpha_clip = vec3(0.0, 1.0, 0.0);
+#ifdef SEQ_UV
+// Per-instance 2x3 texture transform rows driven by a playing KF sequence's NiTextureTransformController evaluators
+// (ModelBuilder.SeqUvForm, ActorSeqEffects): bit 0 base, bit 1 glow, bit 2 normal, bit 3 gloss, bit 4 detail.
+// Evaluated in fragment() so this form adds zero varying slots and zero instance uniforms, and composes cleanly
+// with MAP_UV (falling back to BASE_UV / GLOW_UV / detail_uv when a map's bit is 0).
+uniform vec3 seq_base_r0 = vec3(1.0, 0.0, 0.0);
+uniform vec3 seq_base_r1 = vec3(0.0, 1.0, 0.0);
+uniform vec3 seq_glow_r0 = vec3(1.0, 0.0, 0.0);
+uniform vec3 seq_glow_r1 = vec3(0.0, 1.0, 0.0);
+uniform vec3 seq_normal_r0 = vec3(1.0, 0.0, 0.0);
+uniform vec3 seq_normal_r1 = vec3(0.0, 1.0, 0.0);
+uniform vec3 seq_gloss_r0 = vec3(1.0, 0.0, 0.0);
+uniform vec3 seq_gloss_r1 = vec3(0.0, 1.0, 0.0);
+uniform vec3 seq_detail_r0 = vec3(1.0, 0.0, 0.0);
+uniform vec3 seq_detail_r1 = vec3(0.0, 1.0, 0.0);
+uniform int seq_uv_mask = 0;
+vec2 seq_uv(vec2 uv, vec3 r0, vec3 r1) { return vec2(dot(r0, vec3(uv, 1.0)), dot(r1, vec3(uv, 1.0))); }
+#endif
 
 varying vec3 world_normal;
 varying vec3 world_pos;
@@ -421,10 +439,21 @@ vec3 ms2_rt_lin(vec3 c) {
 #endif
 
 void fragment() {
-#ifdef HAS_SEQ_FLIP
-	vec4 t = !has_tex ? vec4(1.0) : seq_flip_base >= 0.0 && (flip_maps & 1) != 0 ? texture(flip_base_tex, vec3(BASE_UV, seq_flip_base)) : texture(base_tex, BASE_UV);
+#ifdef SEQ_UV
+	vec2 b_uv = (seq_uv_mask & 1) != 0 ? seq_uv(UV, seq_base_r0, seq_base_r1) : BASE_UV;
+	vec2 g_uv = (seq_uv_mask & 2) != 0 ? seq_uv(UV, seq_glow_r0, seq_glow_r1) : GLOW_UV;
+	vec2 n_uv = (seq_uv_mask & 4) != 0 ? seq_uv(UV, seq_normal_r0, seq_normal_r1) : UV;
+	vec2 gl_uv = (seq_uv_mask & 8) != 0 ? seq_uv(UV, seq_gloss_r0, seq_gloss_r1) : UV;
 #else
-	vec4 t = !has_tex ? vec4(1.0) : texture(base_tex, BASE_UV);
+	vec2 b_uv = BASE_UV;
+	vec2 g_uv = GLOW_UV;
+	vec2 n_uv = UV;
+	vec2 gl_uv = UV;
+#endif
+#ifdef HAS_SEQ_FLIP
+	vec4 t = !has_tex ? vec4(1.0) : seq_flip_base >= 0.0 && (flip_maps & 1) != 0 ? texture(flip_base_tex, vec3(b_uv, seq_flip_base)) : texture(base_tex, b_uv);
+#else
+	vec4 t = !has_tex ? vec4(1.0) : texture(base_tex, b_uv);
 #endif
 #ifdef MAP_UV
 	// NiStandardMaterial::HandlePreLightTextureApplication (NiStandardMaterial.cpp:5469-5560) applies the detail map after the
@@ -432,7 +461,12 @@ void fragment() {
 	// multiplies the opacity by the detail alpha (MS2StandardMaterial::HandleDetailMap, ms2standardmaterial.cpp:681-694, the
 	// opacity at :342-343), as field_lit's. A detail map without a base map works on white.
 	if (has_detail) {
-		vec4 dt = texture(detail_tex, detail_uv);
+#ifdef SEQ_UV
+		vec2 d_uv = (seq_uv_mask & 16) != 0 ? seq_uv(detail_uv2 ? UV2 : UV, seq_detail_r0, seq_detail_r1) : detail_uv;
+#else
+		vec2 d_uv = detail_uv;
+#endif
+		vec4 dt = texture(detail_tex, d_uv);
 		t.rgb *= dt.rgb * 2.0;
 		if (detail_opacity) {
 			t.a *= dt.a;
@@ -472,7 +506,7 @@ void fragment() {
 	vec3 tg = normalize(world_tangent);
 	vec3 bn = normalize(world_binormal);
 	if (has_normal) {
-		vec3 m = texture(normal_tex, UV).rgb * 2.0 - 1.0;
+		vec3 m = texture(normal_tex, n_uv).rgb * 2.0 - 1.0;
 		n = normalize(tg * m.x + bn * m.y + n * m.z);
 	}
 	vec3 cam_pos = INV_VIEW_MATRIX[3].xyz;
@@ -586,7 +620,7 @@ void fragment() {
 
 	vec3 spec = vec3(0.0);
 	if (specular_on) {
-		vec3 g = has_gloss ? texture(gloss_tex, UV).rgb : vec3(1.0);
+		vec3 g = has_gloss ? texture(gloss_tex, gl_uv).rgb : vec3(1.0);
 		spec = spec_light * mat_specular * g;
 	}
 
@@ -605,7 +639,7 @@ void fragment() {
 	vec3 alb = lighting_e ? vec3(0.0) : dif_m * boost * t.rgb;
 	vec3 extra = spec;
 	if (has_glow && !(chaos_on > 0.5)) {
-		extra += texture(glow_tex, GLOW_UV).rgb * glow_scale;
+		extra += texture(glow_tex, g_uv).rgb * glow_scale;
 	}
 	vec3 full = (chr && !lighting_e ? emi + ambient * amb_m + diffuse * dif_m : emi) * boost * t.rgb;
 	vec3 sky = chr && !lighting_e ? (ambient * amb_m + sun_ambient * (1.0 - chr_i) * dif_m) * boost * t.rgb : vec3(0.0);
@@ -635,9 +669,9 @@ void fragment() {
 	// a chaos material applies no glow map (GLOWMAPCOUNT && !m_bChaos)
 	if (has_glow && !chaos) {
 #ifdef HAS_SEQ_FLIP
-		c += (seq_flip_glow >= 0.0 && (flip_maps & 2) != 0 ? texture(flip_glow_tex, vec3(GLOW_UV, seq_flip_glow)).rgb : texture(glow_tex, GLOW_UV).rgb) * glow_scale;
+		c += (seq_flip_glow >= 0.0 && (flip_maps & 2) != 0 ? texture(flip_glow_tex, vec3(g_uv, seq_flip_glow)).rgb : texture(glow_tex, g_uv).rgb) * glow_scale;
 #else
-		c += texture(glow_tex, GLOW_UV).rgb * glow_scale;
+		c += texture(glow_tex, g_uv).rgb * glow_scale;
 #endif
 	}
 	c += spec;
@@ -651,7 +685,7 @@ void fragment() {
 	// ms2standardmaterial.cpp:242, calls NiStandardMaterial's first, so HEIGHTFOG is off on a dest-ONE mesh: height_fog),
 	// then the depth fog (ms2_fog.gdshaderinc). Both only through a field camera (FOG_LAYER); the UI views draw neither.
 	if ((CAMERA_VISIBLE_LAYERS & FOG_LAYER) != 0u && height_fog) {
-		float hf = ms2_hfog.z * (1.0 - clamp((world_pos.y - ms2_hfog.y) / (ms2_hfog.x - ms2_hfog.y), 0.0, 1.0));
+		float hf = ms2_hfog_share(world_pos.y, ms2_hfog);
 		c = mix(c, ms2_hfog_color, hf);
 	}
 	// MS2AlphaBoostMaterial multiplies the fogged colour by an opacity above 1 (header), the depth fog's colour with it.

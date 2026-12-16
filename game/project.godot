@@ -9,6 +9,9 @@ config/project_settings_override.editor=""
 run/main_scene="res://setup.tscn"
 run/flush_stdout_on_print=true
 config/features=PackedStringArray("4.8", "C#", "Forward Plus")
+boot_splash/bg_color=Color(0.866667, 0.462745, 0.164706, 1)
+boot_splash/image="res://branding/ms2-cover.png"
+boot_splash/stretch_mode=4
 
 [autoload]
 
@@ -57,6 +60,10 @@ ms2_anim_clock={
 ms2_cb_mode={
 "type": "int",
 "value": 0
+}
+ms2_fx_opacity={
+"type": "vec4",
+"value": Vector4(1, 1, 1, 1)
 }
 ms2_shimmer={
 "type": "vec4",
@@ -825,4 +832,8 @@ ms2_fog={
 ms2_fog_color={
 "type": "vec3",
 "value": Vector3(0.78039217, 0.92941177, 1)
+}
+ms2_hdr_2d={
+"type": "float",
+"value": 0.0
 }

@@ -15,6 +15,7 @@ namespace Ms2Godot.Ui.Create;
 public sealed class CharacterCreateController : UiController
 {
     public override string Movie => "uicharactercreatedialog";
+    public override bool KeysWhileTextFocused => true;   // FUN_1422dc3b0(1) in the ctor (uicameraeditdialog.cpp:1248)
     protected override string EntityMethod => "onChangeGenderComplete";
 
     /// <summary>The constructor leaves the tween off (UIDialog m_c4 stays 0): no startOpen; the movie's popup opens it.</summary>

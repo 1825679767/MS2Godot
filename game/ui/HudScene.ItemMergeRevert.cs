@@ -31,7 +31,8 @@ public partial class HudScene
             Send = p => live.SendItemMerge(p),
             Find = uid => ItemOf(live.Items.Get(uid)),
             Notice = SystemNoticeText,
-            DoneNotice = SystemNoticeText,
+            // UIItemMergeRevertDialog (@0x140e4cda0, uiitemmergerevertdialog.cpp:216): ShowSystemNotice(..., 3, 1)
+            DoneNotice = text => SystemNoticeText(text, SystemTextController.Info),
             RevertMeso = ItemMergeRevertDialogController.CalcRevertMeso,
             Text = key => tables.Common(key) ?? key,
             ItemName = item => ItemTooltip.FormatName(tables, item),

@@ -12,8 +12,10 @@ namespace Ms2.Ui.Hud;
 public sealed partial class InventoryController
 {
     /// <summary>m_1d8: the search's text form (<see cref="JamoSearchText"/>), "" when none; cleared by OnLoadComplete and
-    /// every bag rebuild (FUN_14199ba10).</summary>
+    /// every manual bag rebuild (FUN_14199ba10).</summary>
     string searchText = "";
+    /// <summary>Preserves <see cref="searchText"/> across the programmatic tab switch performed by cross-tab search.</summary>
+    bool keepSearchOnRebuild;
 
     /// <summary>GetSearchText @0x14199abe0.</summary>
     public string SearchText => searchText;
@@ -58,22 +60,36 @@ public sealed partial class InventoryController
         Host.Invoke(input, "setCandidates", DataProvider(names.Select(n => Host.Obj(("label", n)))));
     }
 
-    /// <summary>FindMatchingItemNames @0x14199c610: the shown tab's items in slot order (GetItemsInCategory), each name
-    /// (CItem::FUN_140527b10) whose lower-cased text form holds the lower-cased search; a name once.</summary>
+    /// <summary>FindMatchingItemNames @0x14199c610 (uiinventorydialog.cpp:1645): intentional QoL extension over the client,
+    /// which only scans the current tab (GetItemsInCategory(m_194)). Scans the shown tab first in slot order (using
+    /// <see cref="ShownItemAt"/> for waiting moves), then every other visible bag tab in button order, collecting each
+    /// unique item name whose lower-cased text form holds the search.</summary>
     public List<string> FindMatchingItemNames(string form)
     {
         var names = new List<string>();
         if (View == null || Model == null) return names;
         string key = JamoSearchText.Lower(form);
         var t = new ItemTooltip(Model, 0);
-        foreach (var cell in View.Cells(View.Tab))
+        CollectMatchingNames(View.Tab, key, t, names);
+        for (int i = 0; i < tabs.Count; i++)
         {
-            if (cell.Empty || FindItem(cell.Uid) is not { } item) continue;
-            string name = t.Name(item) ?? "";
+            int tab = tabs[i].Tab;
+            if (tab != View.Tab) CollectMatchingNames(tab, key, t, names);
+        }
+        return names;
+    }
+
+    void CollectMatchingNames(int tab, string key, ItemTooltip tooltip, List<string> names)
+    {
+        var cells = View.Cells(tab);
+        for (int i = 0; i < cells.Count; i++)
+        {
+            long uid = tab == View.Tab ? (ShownItemAt(i)?.Uid ?? 0) : (cells[i].Empty ? 0 : cells[i].Uid);
+            if (uid == 0 || FindItem(uid) is not { } item) continue;
+            string name = tooltip.Name(item) ?? "";
             if (JamoSearchText.Lower(JamoSearchText.Of(name)).Contains(key, StringComparison.Ordinal) && !names.Contains(name))
                 names.Add(name);
         }
-        return names;
     }
 
     /// <summary>
@@ -89,10 +105,11 @@ public sealed partial class InventoryController
     }
 
     /// <summary>
-    /// FUN_14199c2b0 (:1609): m_1d8 = the text; the bag's FindSlotBySearch; a slot found scrolls m_itemBagEx to its row
-    /// (SetScrollPosition(slot / 6)); none (an empty search too) takes the focus off the input, empties it (SetHtmlTextW,
-    /// vfunc_24(1)) and shows box 0x937 whose OK (OnSearchNotFoundConfirm) makes this dialog the top one and gives the
-    /// input the focus back.
+    /// FUN_14199c2b0 (:1609): m_1d8 = the text; the bag's FindSlotBySearch on the current tab first. Intentional QoL
+    /// extension over the client: when the current tab has no match and the search is non-empty, scans every other visible
+    /// bag tab in button order; if one holds a matching item, switches to that tab (keeping the search highlight), refreshes
+    /// its slots and scrolls to the first matching row instead of showing box 0x937. When no visible tab holds a match (or
+    /// on an empty search), takes the focus off the input, empties it and shows box 0x937 as in the client.
     /// </summary>
     public void ApplySearch(string form)
     {
@@ -103,6 +120,16 @@ public sealed partial class InventoryController
         {
             // the GMS2 movie's m_itemBag (an ItemBag, a TileCacheList) has the same scrollPosition setter; INFERRED (no GMS2 C++)
             if (SlotList() is { } list) Host.Set(list, "scrollPosition", slot / 6);
+            return;
+        }
+        if (searchText.Length > 0 && FindMatchInOtherTab(searchText, out int targetTab, out int targetSlot) && ShowTab(targetTab))
+        {
+            keepSearchOnRebuild = true;
+            try { View?.Update(); }
+            finally { keepSearchOnRebuild = false; }
+            int found = FindSlotBySearch(searchText);
+            if (found < 0) found = targetSlot;
+            if (SlotList() is { } list) Host.Set(list, "scrollPosition", found / 6);
             return;
         }
         if (Host.Child("m_inputSearch") is { } input)
@@ -117,6 +144,33 @@ public sealed partial class InventoryController
         ShowBox(box);
     }
 
+    /// <summary>Scans every visible bag tab other than the current one in button order for the first slot matching
+    /// <paramref name="form"/>.</summary>
+    bool FindMatchInOtherTab(string form, out int foundTab, out int foundSlot)
+    {
+        foundTab = -1;
+        foundSlot = -1;
+        if (View == null || Model == null || form.Length == 0) return false;
+        var t = new ItemTooltip(Model, 0);
+        for (int i = 0; i < tabs.Count; i++)
+        {
+            int tab = tabs[i].Tab;
+            if (tab == View.Tab) continue;
+            var cells = View.Cells(tab);
+            for (int slot = 0; slot < cells.Count; slot++)
+            {
+                if (cells[slot].Empty || FindItem(cells[slot].Uid) is not { } item) continue;
+                if (NameMatches(t.Name(item), form))
+                {
+                    foundTab = tab;
+                    foundSlot = slot;
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     /// <summary>OnSearchNotFoundConfirm @0x14199c7b0: OK (0) makes this dialog the top one (FUN_1422d4dd0) and focuses the input.</summary>
     void OnSearchNotFoundConfirm(int result)
     {
@@ -129,17 +183,17 @@ public sealed partial class InventoryController
     /// InventorySlotBag::FindSlotBySearch @0x14140f620: every slot with an item has MatchSearchName run, which calls the
     /// slot's updateIconSearchOn with "its name's text form equals the search" (false for an empty search); here the
     /// slot's binding is pushed again, whose updateIconSearchOn member the slot sets the same way. The lowest matching
-    /// slot, -1 for none.
+    /// slot, -1 for none. The slots are read as they draw (<see cref="ShownItemAt"/>, ours with a waiting move).
     /// </summary>
     public int FindSlotBySearch(string form)
     {
         int found = -1;
         if (View == null || Model == null) return found;
         var t = new ItemTooltip(Model, 0);
-        var cells = View.Cells(View.Tab);
-        for (int i = 0; i < cells.Count && i < slotCount; i++)
+        int n = View.Cells(View.Tab).Count;
+        for (int i = 0; i < n && i < slotCount; i++)
         {
-            if (cells[i].Empty || FindItem(cells[i].Uid) is not { } item) continue;
+            if (ShownItemAt(i) is not { } cell || FindItem(cell.Uid) is not { } item) continue;
             Host.Push(SlotName(i));
             if (found < 0 && form.Length > 0 && NameMatches(t.Name(item), form)) found = i;
         }

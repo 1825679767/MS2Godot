@@ -8,9 +8,8 @@ namespace Ms2.Ui.Shop;
 /// StartPendingPurchases (@0x140d58650), OnPendingPurchaseResult (@0x140d58810) and FinishPendingPurchases (@0x140d589f0).
 /// The bill dialog queues one <see cref="MeretMarketBuy"/> per row and starts them; each is sent after the answer of the one
 /// before (the answer's echoed index is the queue index); after the last one the bill dialog closes and one message box lists
-/// the bought and the failed products. STILL-OPEN: the basket lines (MarkBasketLineBought / ClearPendingPurchases' basket
-/// pass), the shop refresh after a shop buy (GetShopDialogIfShopBuy), the level-limit text of error 0xb4, the errors 0xb6 and
-/// 0xbd, and the scene test of the box (the field scene, 0x620000c).
+/// the bought and the failed products. STILL-OPEN: the shop refresh after a shop buy (GetShopDialogIfShopBuy), the
+/// level-limit text of error 0xb4, the errors 0xb6 and 0xbd, and the scene test of the box (the field scene, 0x620000c).
 /// </summary>
 public sealed class MeratPurchaseQueue
 {
@@ -23,6 +22,7 @@ public sealed class MeratPurchaseQueue
         public int Premium;         // vfunc_5: a premium (shop) product
         public int PayType;         // vfunc_3
         public int State;           // m_nState
+        public int BasketIndex = -1; // CMeratMarketBuy::GetBasketIndex (@0x140d60ef0, meratmarketman.cpp:1903)
     }
 
     /// <summary>The packet is sent (CMeratMarketBuy::vfunc_4); false when nothing could be sent (no game connection).</summary>
@@ -38,6 +38,12 @@ public sealed class MeratPurchaseQueue
     public Action<string, string, bool> ShowResult = (_, _, _) => { };
     /// <summary>CloseDialog(0x4f17).</summary>
     public Action CloseBill = () => { };
+    /// <summary>CMeratMarketMan::MarkBasketLineBought (@0x140d583d0, meratmarketman.cpp:1281): marks a basket line bought
+    /// when a buy of kind 2 (basket) is answered.</summary>
+    public Action<int> MarkBasketLineBought = _ => { };
+    /// <summary>CMeratMarketMan::ClearPendingPurchases' basket pass (@0x140d595b0, meratmarketman.cpp:1457-1477): drops
+    /// every basket line marked bought after the queue finishes or cancels.</summary>
+    public Action ClearBoughtBasketLines = () => { };
     /// <summary>A purchase was answered (success, the answer): the caller updates the product's counts.</summary>
     public event Action<MeretMarketPacket> Answered;
 
@@ -97,6 +103,9 @@ public sealed class MeratPurchaseQueue
         if (index < 0 || index >= pending.Count) { Finish(true); return; }                     // not a row of this run: it ends
         if (index != sentIndex || p.Buy.PremiumId != pending[index].Buy.PremiumId) return;   // a repeat or a late answer of another row
         pending[index].State = p.Succeeded ? 0 : p.Error;
+        // OnPendingPurchaseResult (@0x140d58810, meratmarketman.cpp:1343-1349): buy type 2 (basket) marks the basket line bought.
+        if (buyType == 2 && pending[index].BasketIndex >= 0)
+            MarkBasketLineBought?.Invoke(pending[index].BasketIndex);
         if (index + 1 < pending.Count) SendRow(index + 1);
         else Finish(false);
     }
@@ -150,11 +159,13 @@ public sealed class MeratPurchaseQueue
         Clear();
     }
 
-    /// <summary>ClearPendingPurchases (without the basket pass).</summary>
+    /// <summary>ClearPendingPurchases (@0x140d595b0, meratmarketman.cpp:1452-1478): drops pending buys and any basket
+    /// lines marked bought during the run.</summary>
     void Clear()
     {
         buyType = 0;
         pending.Clear();
+        ClearBoughtBasketLines?.Invoke();
     }
 
     /// <summary>GetPurchaseErrorText (@0x140d5a330): the text of an error; 0 for the ones not ported (empty).</summary>

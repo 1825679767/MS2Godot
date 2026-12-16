@@ -30,6 +30,8 @@ namespace Ms2Godot.Ui;
 public sealed class NameTagSymbolLine
 {
     const string Library = "commonNameTag";
+    /// <summary>NameTag.setSymbol (uinametag.gfx): m_symbol.y over a guild line (-88) and without one (-66).</summary>
+    public const float GuildY = -88, PlainY = -66;
     string markClass;
     ushort markSymbol;
     (ushort Id, bool Shown, int Level, int AdventureLevel, int? Trophy, bool GuildLine, bool Visible, string Special, (int Level, int Rarity)? Best)? last;
@@ -140,7 +142,12 @@ public sealed class NameTagSymbolLine
                 markClass = cls; markSymbol = special != null ? (ushort)0 : id;
             }
         }
+        float y = guildLine ? GuildY : PlainY;
         node.SetNamedVisible("m_symbol", visible);
-        symbol.Position = new Vector2(symbol.Position.X, guildLine ? -88 : -66);
+        // Update m_symbol's timeline Child.Base (SetChildY), not symbol.Position alone: any later GotoFrame on the
+        // NameTag (e.g. NameTagSkin.Set showing, resizing or clearing m_bgSkin) restores every child from Child.Base,
+        // which uinametag.gfx authors at y = -88.
+        if (node.Direct("m_symbol") is { } symbolChild) node.SetChildY(symbolChild, y);
+        else symbol.Position = new Vector2(symbol.Position.X, y);
     }
 }

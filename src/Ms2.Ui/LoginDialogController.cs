@@ -8,6 +8,7 @@ namespace Ms2.Ui;
 public sealed class LoginDialogController : UiController
 {
     public override string Movie => "uilogindialog";
+    public override bool KeysWhileTextFocused => true;   // FUN_1422dc3b0(1) in the ctor (uilogindialog.cpp:170)
 
     /// <summary>UILoginDialog's ctor sets the flag 0 (uilogindialog.cpp:171): vfunc_56, an always-on one.</summary>
     public override bool AlwaysOn => true;

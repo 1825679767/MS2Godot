@@ -160,6 +160,8 @@ public sealed class TradeBook
     public event Action<int> CloseDialog;
     /// <summary>The item event dispatcher's vfunc_17 (added, true) and vfunc_18 (removed, false) of my item.</summary>
     public event Action<Item, bool> ItemEvent;
+    /// <summary>An incoming trade request prompt was shown (CTradeManagerEx::OnTradeRequest @0x14185bec0, trademanagerex_1.cpp:384), with the requester's name.</summary>
+    public event Action<string> TradeRequested;
 
     /// <summary>m_bConfirmed: my side is locked.</summary>
     public bool Confirmed { get; private set; }
@@ -311,6 +313,7 @@ public sealed class TradeBook
         box.Modaless = true;
         box.EnterAllowed = false;           // FUN_141a024a0(false)
         ShowBox(box);
+        TradeRequested?.Invoke(name ?? "");
         Send(TradeRequest.Shown(id));
     }
 

@@ -11,7 +11,7 @@ namespace Ms2Godot;
 /// MusicController drives the cue's segment graph (intro, loop, bridge/intermission transitions via parameter 5, one-shots)
 /// and boss combat BGM switching. Voice banks follow GameOptions.Voice (CSoundService @0x1417aea70, soundservice.cpp:418-433).
 /// </summary>
-public partial class FieldAudio : Node, World.ITriggerSounds
+public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicReceiver
 {
     public const string UiClickWave = "System_Button_click_01";   // MS2Sound_System.fsb, the client's button click
 
@@ -35,6 +35,7 @@ public partial class FieldAudio : Node, World.ITriggerSounds
         playedFirst.Clear();
         PlayDecodes.Report("field leave");
         CarryMusic();
+        musicSink.Close();
         UnchainAll();
         if (Instance == this) Instance = null;
         // the field's voices free with it, looping ones too: none outlives its field
@@ -53,7 +54,7 @@ public partial class FieldAudio : Node, World.ITriggerSounds
     EventSoundTable eventSounds;
     PitchSoundTable pitchSounds;
     TriggerVoiceTable triggerVoices;
-    Ms2.Formats.World.EffectSkipTable effectSkip;
+    Ms2.Formats.World.EffectSkipTable effectSkip => dataPacks != null ? EffectSkip(dataPacks) : null;
     Ms2.Formats.World.CooltimeTable cooltimes;
     float volumeOtherPc = Ms2.Formats.World.EffectSkipTable.VolumeOtherPcDefine;
     public SoundLibrary Library => library;
@@ -66,8 +67,33 @@ public partial class FieldAudio : Node, World.ITriggerSounds
     MusicCrossfade crossfade = new();
     MusicPlaybackGuard playbackGuard = new();
     /// <summary>The music segments decoded and built on the pool threads, as the main thread's steps (run first in
-    /// <see cref="_Process"/>): the cue map and the play stay on the main thread.</summary>
-    readonly System.Collections.Concurrent.ConcurrentQueue<Action> decodedSegments = new();
+    /// <see cref="_Process"/>): the cue map and the play stay on the main thread. Lives on a shared sink so in-flight
+    /// decodes transfer cleanly across <see cref="CarryMusic"/> / <see cref="AdoptMusic"/> without capturing a leaving
+    /// <see cref="FieldAudio"/> instance.</summary>
+    interface IMusicReceiver
+    {
+        void OnSegmentDecoded(int gen, MusicCue cue, MusicSegment seg, SegmentAudio entry, int crossfadeMs, ulong promptUsec);
+        void OnAdvanceDecodeFailed(int gen);
+        void OnPredecoded(int gen, int segmentId, SegmentAudio entry);
+        void OnOutgoingDecoded(int slot, int slotGen, MusicSegment seg, SegmentAudio entry);
+        void OnOutgoingDecodeFailed(int slot, int slotGen);
+    }
+
+    sealed class MusicDecodeSink
+    {
+        public readonly object Gate = new();
+        public bool Closed;
+        public int Running;
+        public readonly System.Collections.Concurrent.ConcurrentQueue<Action<IMusicReceiver>> Ready = new();
+
+        public void Close()
+        {
+            lock (Gate) Closed = true;
+            while (Ready.TryDequeue(out _)) { }
+        }
+    }
+
+    MusicDecodeSink musicSink = new();
     /// <summary>Guards every engine call a pool thread makes (the stream build, the decode warning): it runs under this lock
     /// only while <see cref="poolClosed"/> is false, and <see cref="_ExitTree"/> sets the flag under the same lock. A decode
     /// still running at the quit then never reaches the engine: before this, one finished into the engine's teardown and
@@ -76,7 +102,7 @@ public partial class FieldAudio : Node, World.ITriggerSounds
     /// the flag is set no pool call can follow them.</summary>
     readonly object poolGate = new();
     bool poolClosed;
-    readonly SoundMusicEffectState soundMusicFade = new();
+    SoundMusicEffectState soundMusicFade = new();
     /// <summary>Per music slot: the FEV volume of the segment it plays (one per <see cref="MusicCrossfade.SlotCount"/>).</summary>
     float[] slotSegmentVolume = System.Linq.Enumerable.Repeat(1f, MusicCrossfade.SlotCount).ToArray();
     /// <summary>The session's UI players (<see cref="UiAudio"/>), bound to this field's bank in <see cref="Open"/>.</summary>
@@ -133,9 +159,6 @@ public partial class FieldAudio : Node, World.ITriggerSounds
     int[] slotGeneration = new int[MusicCrossfade.SlotCount];
     /// <summary>Per music slot: the decoded segment its player plays (null once the slot is stopped).</summary>
     SegmentAudio[] slotAudio = new SegmentAudio[MusicCrossfade.SlotCount];
-    /// <summary>The music decodes on the pool threads not yet finished (<see cref="DecodeSegment"/>): music with one on the way
-    /// stays with its field (<see cref="CarryMusic"/>), as the decode's steps go to that field's audio.</summary>
-    int decodesRunning;
 
     /// <summary>Music category volume, the client's CSoundEventMgr::m_fNowMusicVolume, multiplied onto the FEV-authored cue
     /// volume. The client sets it from the sound options (FUN_14125fe20, gameoptionstruct.cpp:2727: SetCategoryVolume(2,
@@ -149,6 +172,7 @@ public partial class FieldAudio : Node, World.ITriggerSounds
     /// sounds at once; SetCategoryVolume(2) also sets the music system's volume, applied to the playing cue here.</summary>
     public static void ApplyVolumes(Ms2.Formats.Options.SoundVolumes v)
     {
+        Fades.Cancel(1);
         Fades.Cancel(2);
         Ms2.Formats.Options.SoundMix.Shared.Apply(v);
         SoundBuses.Sync();
@@ -167,6 +191,22 @@ public partial class FieldAudio : Node, World.ITriggerSounds
     /// <summary>CSoundEventMgr's volume fades (m_mapFades), advanced each frame by <see cref="_Process"/> (CSoundEventMgr::Update
     /// -> UpdateFades, soundeventmgr.cpp:1055-1057).</summary>
     public static readonly Ms2.Formats.Options.SoundFades Fades = new(Ms2.Formats.Options.SoundMix.Shared, Ms2.Formats.Options.SoundFades.SystemClockMs);
+
+    /// <summary>
+    /// CSoundEventMgr::FadeInEnvironmentSounds (@0x14177b900, soundeventmgr.cpp:1004-1009, called from WorldService
+    /// field load complete at worldservice_1.cpp:6929): ramps category 1 (environment) from 0 to the saved option
+    /// volume over 1000 ms so map ambient sounds enter smoothly with no full-volume pop.
+    /// </summary>
+    public static void FadeInEnvironmentSounds()
+    {
+        var mix = Ms2.Formats.Options.SoundMix.Shared;
+        var saved = Ms2.Formats.Options.SoundVolumes.From(GameOptions.Current.SoundOption, false, mix.AppActive);
+        float target = saved.Category[Ms2.Formats.Options.SoundFades.EnvironmentCategory];
+        Fades.FadeInEnvironment(target, Ms2.Formats.Options.SoundFades.EnvironmentFadeInMs);
+        SoundBuses.Sync();
+        if (Ms2Godot.Net.LiveSession.LiveCheck)
+            GD.Print($"audio: environment fade in started (target {target:F2}, 1000 ms): {SoundBuses.Describe()}");
+    }
 
     /// <summary>UICutSceneMovie::SetSoundFade's body (@0x14190f270, uicutscenemovie.cpp:197-213): the sound options are applied
     /// again (FUN_14125fe20 of the saved options), then categories 2 (bgm) and 1 (environment) fade out or in over 1000 ms.</summary>
@@ -283,7 +323,7 @@ public partial class FieldAudio : Node, World.ITriggerSounds
             eventSounds = EventSounds(packs);
             pitchSounds = PitchSounds(packs);
             triggerVoices = TriggerVoices(packs);
-            effectSkip = EffectSkip(packs);
+            _ = EffectSkip(packs);
             cooltimes = Cooltimes(packs);
             try { volumeOtherPc = World.FieldContents.Constants(packs).Float("VolumeOtherPc", Ms2.Formats.World.EffectSkipTable.VolumeOtherPcDefine); }
             catch (Exception ex) { GD.PushWarning("audio: constants: " + ex.Message); }
@@ -328,12 +368,356 @@ public partial class FieldAudio : Node, World.ITriggerSounds
         public string BgmName;
         public int BgmCue;
         public bool GateHold;
+        public MusicDecodeSink Sink;
+        public SoundLibrary Library;
+        public MusicController MusicState;
+        public SoundMusicEffectState SoundMusicFade;
+        public double AudioClock;
+        public float CategoryMusicVolume;
+        public float MusicVolume;
     }
     static CarriedMusic carriedMusic;
+
+    /// <summary>
+    /// Persistent root node that hosts carried music voices while no field is open (during field loads and scene
+    /// transitions). Mirrors CSoundEventMgr's process-wide music system (soundeventmgr.cpp:1151-1203, 1369-1386):
+    /// steps active crossfades, triggers predecodes within the end lead, drains in-flight decodes, and chains
+    /// finished non-looping intro segments into their loops while parked. Zero per-frame allocations.
+    /// </summary>
+    sealed partial class MusicCarrier : Node, IMusicReceiver
+    {
+        readonly Action[] slotFinished = new Action[MusicCrossfade.SlotCount];
+        readonly bool[] slotChained = new bool[MusicCrossfade.SlotCount];
+
+        public MusicCarrier()
+        {
+            Name = "MusicVoices";
+            for (int i = 0; i < slotFinished.Length; i++)
+            {
+                int slot = i;
+                slotFinished[i] = () => OnSlotFinished(slot);
+            }
+        }
+
+        public void Attach(CarriedMusic c)
+        {
+            for (int i = 0; i < c.Players.Length; i++)
+            {
+                if ((c.ChainedMask & (1 << i)) == 0) continue;
+                Chain(c, i);
+            }
+        }
+
+        public void Detach(CarriedMusic c)
+        {
+            for (int i = 0; i < slotChained.Length; i++) Unchain(c, i);
+        }
+
+        public override void _EnterTree()
+        {
+            musicVoicesQueued = false;
+            musicVoicesExited = false;
+            DetachMusicRootExit();
+        }
+
+        public override void _ExitTree()
+        {
+            musicVoicesQueued = false;
+            musicVoicesExited = true;
+            DetachMusicRootExit();
+            DropCarriedMusic();
+        }
+
+        public override void _Process(double delta)
+        {
+            if (carriedMusic is not { } c) return;
+            while (c.Sink.Ready.TryDequeue(out var step)) step(this);
+            // Re-check in case a queued callback or AdoptMusic cleared carriedMusic
+            if (carriedMusic != c) return;
+            c.AudioClock += delta;
+            bool gainDirty = false;
+            float mixVol = Ms2.Formats.Options.SoundMix.Shared.MusicVolume;
+            if (mixVol != c.CategoryMusicVolume)
+            {
+                c.CategoryMusicVolume = mixVol;
+                if (!c.SoundMusicFade.IsFading)
+                {
+                    c.MusicVolume = mixVol;
+                    gainDirty = true;
+                }
+            }
+            if (c.SoundMusicFade.IsFading)
+            {
+                c.SoundMusicFade.Tick(c.AudioClock, c.CategoryMusicVolume, out float fadedVol);
+                c.MusicVolume = fadedVol;
+                gainDirty = true;
+            }
+            var ap = c.Players[c.Crossfade.ActiveSlot];
+            bool activePlaying = ap != null && IsInstanceValid(ap) && ap.Playing;
+            double activePos = activePlaying ? ap.Position : 0.0;
+            var tick = MusicCarryState.TickParked(c.Crossfade, c.Guard, (float)delta, activePos, activePlaying, c.GateHold);
+            if (tick.StopMask != 0)
+            {
+                StopPlayers(c, tick.StopMask);
+                if (!c.Crossfade.IsFading) { c.OutgoingSegments.Clear(); c.OutgoingGeneration = -1; }
+            }
+            if (tick.GainsDirty || gainDirty) ApplyGains(c);
+            if (tick.RewindGateHold && activePlaying) ap.PlayFrom(0);
+            else if (tick.PredecodeNext) PredecodeNext(c);
+            if (c.GateHold && (c.Crossfade.HasOutgoing || !c.Guard.IsSegmentActive)) HoldUntracked(c);
+        }
+
+        void Chain(CarriedMusic c, int slot)
+        {
+            if (slotChained[slot] || c.Players[slot] is not { } p || !IsInstanceValid(p)) return;
+            p.Ended += slotFinished[slot];
+            slotChained[slot] = true;
+            c.ChainedMask |= 1 << slot;
+        }
+
+        void Unchain(CarriedMusic c, int slot)
+        {
+            if (!slotChained[slot]) return;
+            slotChained[slot] = false;
+            if (c.Players[slot] is { } p && IsInstanceValid(p)) p.Ended -= slotFinished[slot];
+        }
+
+        void ApplyGains(CarriedMusic c)
+        {
+            for (int i = 0; i < c.Players.Length; i++)
+                if (c.Crossfade.Busy(i)) ApplyGain(c, i);
+        }
+
+        static void ApplyGain(CarriedMusic c, int slot)
+        {
+            var p = c.Players[slot];
+            if (p == null || !IsInstanceValid(p)) return;
+            float linear = c.Volume[slot] * c.MusicVolume * c.Crossfade.Gain(slot);
+            p.VolumeDb = linear <= 1e-6f ? -80f : Mathf.LinearToDb(linear);
+        }
+
+        void StopPlayers(CarriedMusic c, int mask)
+        {
+            for (int i = 0; i < c.Players.Length; i++)
+            {
+                if ((mask & (1 << i)) == 0) continue;
+                Unchain(c, i);
+                c.ChainedMask &= ~(1 << i);
+                c.Segment[i] = null;
+                c.CurrentCue[i] = false;
+                c.Audio[i] = null;
+                c.Generation[i]++;
+                if (c.Players[i] is { } p && IsInstanceValid(p)) p.StopVoice();
+            }
+        }
+
+        void ReleaseSlot(CarriedMusic c, int slot)
+        {
+            c.Crossfade.Release(slot);
+            StopPlayers(c, 1 << slot);
+        }
+
+        void HoldUntracked(CarriedMusic c)
+        {
+            bool holdActive = !c.Guard.IsSegmentActive;
+            for (int i = 0; i < c.Players.Length; i++)
+            {
+                if ((i == c.Crossfade.ActiveSlot && !holdActive) || !c.Crossfade.Busy(i)) continue;
+                var p = c.Players[i];
+                if (p == null || !IsInstanceValid(p) || !p.Playing || p.Stream == null) continue;
+                double length = c.Audio[i]?.Seconds ?? p.Stream.GetLength();
+                if (length > MusicPlaybackGuard.PredecodeLeadSeconds && p.Position >= length - MusicPlaybackGuard.PredecodeLeadSeconds)
+                    p.PlayFrom(0);
+            }
+        }
+
+        void OnSlotFinished(int slot)
+        {
+            if (carriedMusic is not { } c) return;
+            Unchain(c, slot);
+            c.ChainedMask &= ~(1 << slot);
+            var action = MusicCarryState.OnParkedSlotFinished(c.CurrentCue[slot], c.Guard);
+            if (action == MusicCarryState.ParkedAction.ChainOutgoing)
+            {
+                if (!ChainOutgoing(c, slot)) ReleaseSlot(c, slot);
+                return;
+            }
+            if (action != MusicCarryState.ParkedAction.AdvanceActive) return;
+            if (c.MusicState == null) return;
+            var next = c.MusicState.AdvanceSegment();
+            if (next == null) { c.ActiveSegment = null; ReleaseSlot(c, c.Crossfade.ActiveSlot); return; }
+            if (c.CueSegments.ContainsKey(next.Id))
+            {
+                PlaySegment(c, c.MusicState.CurrentCue, next, 0);
+                return;
+            }
+            var clip = c.Library?.ResolveSegment(next);
+            if (clip == null) { c.ActiveSegment = null; ReleaseSlot(c, c.Crossfade.ActiveSlot); return; }
+            int gen = c.Guard.Generation;
+            var cue = c.MusicState.CurrentCue;
+            DecodeSegmentInto(c.Sink, clip, MusicController.IsUnconditionalSelfLoop(next),
+                entry => r => r.OnSegmentDecoded(gen, cue, next, entry, 0, 0),
+                () => r => r.OnAdvanceDecodeFailed(gen));
+        }
+
+        void PredecodeNext(CarriedMusic c)
+        {
+            if (c.MusicState == null || c.Library == null) return;
+            var next = c.MusicState.PeekNextSegment();
+            if (next == null || c.CueSegments.ContainsKey(next.Id)) return;
+            var clip = c.Library.ResolveSegment(next);
+            if (clip == null) return;
+            int gen = c.Guard.Generation;
+            DecodeSegmentInto(c.Sink, clip, MusicController.IsUnconditionalSelfLoop(next),
+                entry => r => r.OnPredecoded(gen, next.Id, entry), null);
+        }
+
+        bool ChainOutgoing(CarriedMusic c, int slot)
+        {
+            if (c.MusicState == null || c.Library == null || !c.Crossfade.Busy(slot)) return false;
+            var next = c.MusicState.NextSegmentOf(c.Segment[slot]);
+            if (next == null) return false;
+            if (c.OutgoingSegments.TryGetValue(next.Id, out var entry) || c.CueSegments.TryGetValue(next.Id, out entry))
+            {
+                PlayOutgoing(c, slot, next, entry);
+                return true;
+            }
+            var clip = c.Library.ResolveSegment(next);
+            if (clip == null) return false;
+            int sg = ++c.Generation[slot];
+            DecodeSegmentInto(c.Sink, clip, MusicController.IsUnconditionalSelfLoop(next),
+                decoded => r => r.OnOutgoingDecoded(slot, sg, next, decoded),
+                () => r => r.OnOutgoingDecodeFailed(slot, sg));
+            return true;
+        }
+
+        void PlayOutgoing(CarriedMusic c, int slot, MusicSegment seg, SegmentAudio entry)
+        {
+            var p = c.Players[slot];
+            if (p == null || !IsInstanceValid(p)) return;
+            c.Generation[slot]++;
+            c.Segment[slot] = seg;
+            c.Volume[slot] = entry.Clip.Volume;
+            c.Audio[slot] = entry;
+            ApplyGain(c, slot);
+            c.MusicState.OnSegmentStarted();
+            if (!MusicController.IsUnconditionalSelfLoop(seg)) Chain(c, slot);
+            entry.Play(p);
+            GD.Print($"audio: bgm parked outgoing slot {slot} seg {seg.Id} -> {entry.Clip.Name} at gain {c.Crossfade.Gain(slot):F3}{StreamNote(entry)}");
+        }
+
+        void PlaySegment(CarriedMusic c, MusicCue cue, MusicSegment seg, int crossfadeMs, ulong promptUsec = 0)
+        {
+            if (seg == null || !c.CueSegments.TryGetValue(seg.Id, out var entry)) return;
+            bool hasActive = c.Crossfade.Busy(c.Crossfade.ActiveSlot);
+            var (inSlot, stopMask, isCrossfading) = c.Crossfade.BeginTransition(crossfadeMs, hasActive);
+            StopPlayers(c, stopMask);
+            if (!isCrossfading) { c.OutgoingSegments.Clear(); c.OutgoingGeneration = -1; }
+            if (inSlot < 0) { c.ActiveSegment = null; return; }
+            c.ActiveSegment = seg;
+            bool selfLoop = MusicController.IsUnconditionalSelfLoop(seg);
+            c.Guard.OnSegmentPlaying(entry.Seconds, selfLoop);
+            c.Volume[inSlot] = entry.Clip.Volume;
+            c.BgmName = entry.Clip.Name;
+            c.MusicState.OnSegmentStarted();
+            var player = c.Players[inSlot];
+            if (player == null || !IsInstanceValid(player)) return;
+            Unchain(c, inSlot);
+            c.ChainedMask &= ~(1 << inSlot);
+            c.Generation[inSlot]++;
+            c.Segment[inSlot] = seg;
+            c.CurrentCue[inSlot] = true;
+            c.Audio[inSlot] = entry;
+            ApplyGains(c);
+            if (!selfLoop) Chain(c, inSlot);
+            entry.Play(player);
+            GD.Print($"audio: bgm parked cue {cue.Id} seg {seg.Id} -> {entry.Clip.Name} ({entry.Seconds:F1} s, {entry.Rate} Hz, {entry.Channels} ch, loop={selfLoop}, xfade={crossfadeMs} ms, fading={isCrossfading}), playing={player.Playing}{StartDelay(promptUsec)}{StreamNote(entry)}");
+        }
+
+        public void OnSegmentDecoded(int gen, MusicCue cue, MusicSegment seg, SegmentAudio entry, int crossfadeMs, ulong promptUsec)
+        {
+            if (carriedMusic is not { } c) return;
+            if (!c.Guard.AcceptDecode(gen)) return;
+            c.CueSegments[seg.Id] = entry;
+            PlaySegment(c, cue, seg, crossfadeMs, promptUsec);
+        }
+
+        public void OnAdvanceDecodeFailed(int gen)
+        {
+            if (carriedMusic is not { } c) return;
+            if (c.Guard.AcceptDecode(gen)) { c.ActiveSegment = null; ReleaseSlot(c, c.Crossfade.ActiveSlot); }
+        }
+
+        public void OnPredecoded(int gen, int segmentId, SegmentAudio entry)
+        {
+            if (carriedMusic is not { } c) return;
+            var route = MusicCarryState.RoutePredecode(c.Guard, gen, c.OutgoingGeneration);
+            if (route == MusicCarryState.DecodeRoute.Current) c.CueSegments[segmentId] = entry;
+            else if (route == MusicCarryState.DecodeRoute.Outgoing) c.OutgoingSegments[segmentId] = entry;
+        }
+
+        public void OnOutgoingDecoded(int slot, int slotGen, MusicSegment seg, SegmentAudio entry)
+        {
+            if (carriedMusic is not { } c) return;
+            if (c.Generation[slot] != slotGen || c.CurrentCue[slot] || !c.Crossfade.Busy(slot)) return;
+            c.OutgoingSegments[seg.Id] = entry;
+            PlayOutgoing(c, slot, seg, entry);
+        }
+
+        public void OnOutgoingDecodeFailed(int slot, int slotGen)
+        {
+            if (carriedMusic is not { } c) return;
+            if (c.Generation[slot] == slotGen && !c.CurrentCue[slot]) ReleaseSlot(c, slot);
+        }
+    }
+
     /// <summary>Where the carried music voices play between two fields' audio: a node at the tree root that no scene
-    /// change frees (made at the first field's audio).</summary>
-    static Node musicVoices;
-    static Node MusicVoices => musicVoices != null && IsInstanceValid(musicVoices) && musicVoices.IsInsideTree() ? musicVoices : null;
+    /// change frees (created lazily on the first park in <see cref="CarryMusic"/>).</summary>
+    static MusicCarrier musicVoices;
+    static bool musicVoicesQueued;
+    static bool musicVoicesExited;
+    static Window musicVoicesRoot;
+
+    static void DetachMusicRootExit()
+    {
+        if (musicVoicesRoot != null && IsInstanceValid(musicVoicesRoot))
+            musicVoicesRoot.TreeExiting -= OnMusicRootExiting;
+        musicVoicesRoot = null;
+    }
+
+    static void OnMusicRootExiting()
+    {
+        DetachMusicRootExit();
+        if (!musicVoicesQueued || musicVoices == null || !IsInstanceValid(musicVoices) || musicVoices.IsInsideTree()) return;
+        musicVoicesQueued = false;
+        var carrier = musicVoices;
+        musicVoices = null;
+        if (carriedMusic is { } c)
+        {
+            carriedMusic = null;
+            carrier.Detach(c);
+            c.Sink?.Close();
+        }
+        carrier.Free();
+    }
+
+    MusicCarrier EnsureMusicVoices()
+    {
+        if (GetTree()?.Root is not { } root || !root.IsInsideTree()) return null;
+        if (musicVoices != null && IsInstanceValid(musicVoices))
+        {
+            if (musicVoices.IsInsideTree() || musicVoicesQueued) return musicVoices;
+            if (musicVoicesExited) return null;   // carrier already exited with root on quit
+        }
+        musicVoices = new MusicCarrier();
+        musicVoicesQueued = true;
+        musicVoicesExited = false;
+        DetachMusicRootExit();
+        musicVoicesRoot = root;
+        root.TreeExiting += OnMusicRootExiting;
+        root.CallDeferred(Node.MethodName.AddChild, musicVoices);
+        return musicVoices;
+    }
 
     /// <summary>
     /// The leave's half of the hand-over at once, while this audio is still in the tree, for the scene changes where the next
@@ -352,25 +736,29 @@ public partial class FieldAudio : Node, World.ITriggerSounds
         if (IsInsideTree()) CarryMusic();
     }
 
-    /// <summary>The leave's half of the hand-over (<see cref="CarriedMusic"/>), from <see cref="_ExitTree"/>. The music stays
-    /// here when nothing plays, when a segment is still decoding (its steps come back to this field's audio), or when
-    /// there is no voice node (the quit: the root's children leave last-first).</summary>
+    /// <summary>The leave's half of the hand-over (<see cref="CarriedMusic"/>), from <see cref="_ExitTree"/>. Carries active
+    /// music voices and any in-flight segment decode sink onto <see cref="MusicVoices"/> so playback, predecode and
+    /// intro-to-loop chaining continue uninterrupted while the next field loads. Only stays behind when nothing is active
+    /// or when there is no voice host (quit).</summary>
     void CarryMusic()
     {
-        // a newer audio already holds the music (the login screen's opens before the old scene leaves, GameFlow.Go, and
-        // HandOverMusic left the voices here: a decode was running): this field's voices free with it, else they would go
-        // on under the voice node beside the new cue
+        // a newer audio already holds the music (the login screen's opens before the old scene leaves, GameFlow.Go):
+        // this field's voices free with it, else they would go on under the voice node beside the new cue
         if (Instance != this) return;
         // the players left the tree before this node: Godot pauses a player that leaves (StreamPaused), so Playing is false.
         // From HandOverMusic they are still in the tree and playing.
         bool held = false;
         foreach (var p in musicPlayers)
             if (p != null && IsInstanceValid(p) && (p.Playing || p.StreamPaused)) held = true;
-        if (!held) return;
-        int decoding = System.Threading.Volatile.Read(ref decodesRunning);
-        if (MusicVoices is not { } voices || decoding != 0 || !decodedSegments.IsEmpty)
+        int decoding = System.Threading.Volatile.Read(ref musicSink.Running);
+        int queued = musicSink.Ready.Count;
+        if (!MusicCarryState.CanCarry(held, crossfade.Busy(crossfade.ActiveSlot), decoding, queued, hasVoiceHost: true))
+            return;
+        var voices = EnsureMusicVoices();
+        if (!MusicCarryState.CanCarry(held, crossfade.Busy(crossfade.ActiveSlot), decoding, queued, voices != null))
         {
-            GD.Print($"audio: bgm cue {BgmCue} stays with its field: {(MusicVoices == null ? "no voice node" : $"{decoding} decodes running, {decodedSegments.Count} decoded steps waiting")}");
+            if (held && voices == null)
+                GD.Print($"audio: bgm cue {BgmCue} stays with its field: no voice node");
             return;
         }
         int chained = 0;
@@ -383,18 +771,23 @@ public partial class FieldAudio : Node, World.ITriggerSounds
             Generation = slotGeneration, Audio = slotAudio, Volume = slotSegmentVolume, ChainedMask = chained,
             CueSegments = cueSegments, OutgoingSegments = outgoingSegments, OutgoingGeneration = outgoingGeneration,
             ActiveSegment = activeSegment, BgmName = bgmName, BgmCue = BgmCue, GateHold = gateHold,
+            Sink = musicSink, Library = library, MusicState = MusicState, SoundMusicFade = soundMusicFade,
+            AudioClock = audioClock, CategoryMusicVolume = categoryMusicVolume, MusicVolume = MusicVolume,
         };
         // the players left the tree with this node (paused, at their position), or leave it here (HandOverMusic); under the
-        // voice node they play on from that position
+        // voice carrier they play on from that position and keep chaining if a segment ends during the load
         foreach (var p in musicPlayers)
         {
             if (p == null || !IsInstanceValid(p)) continue;
             RemoveChild(p);
             voices.AddChild(p);
         }
+        voices.Attach(carriedMusic);
+        musicSink = new MusicDecodeSink();
         musicPlayers = new MusicVoice[MusicCrossfade.SlotCount];
         crossfade = new MusicCrossfade();
         playbackGuard = new MusicPlaybackGuard();
+        soundMusicFade = new SoundMusicEffectState();
         slotSegment = new MusicSegment[MusicCrossfade.SlotCount];
         slotCurrentCue = new bool[MusicCrossfade.SlotCount];
         slotGeneration = new int[MusicCrossfade.SlotCount];
@@ -406,17 +799,13 @@ public partial class FieldAudio : Node, World.ITriggerSounds
     }
 
     /// <summary>The open's half of the hand-over (<see cref="CarriedMusic"/>): the voices the last field's audio carried
-    /// take this node's music slots, their players move here, and a segment that ended while they were parked goes on
-    /// to its next one. The music then follows this field's bgm as PlayMusic does (<see cref="PlayBgm"/>).</summary>
+    /// take this node's music slots, their players move here, and any in-flight decodes and active chains continue
+    /// seamlessly. The music then follows this field's bgm as PlayMusic does (<see cref="PlayBgm"/>).</summary>
     void AdoptMusic()
     {
-        if ((musicVoices == null || !IsInstanceValid(musicVoices)) && IsInsideTree())
-        {
-            musicVoices = new Node { Name = "MusicVoices" };
-            GetTree().Root.CallDeferred(Node.MethodName.AddChild, musicVoices);
-        }
         if (carriedMusic is not { } c) return;
         carriedMusic = null;
+        if (musicVoices != null && IsInstanceValid(musicVoices)) musicVoices.Detach(c);
         for (int i = 0; i < musicPlayers.Length; i++)
         {
             var own = musicPlayers[i];
@@ -428,8 +817,12 @@ public partial class FieldAudio : Node, World.ITriggerSounds
             AddChild(p);
             musicPlayers[i] = p;
         }
+        musicSink.Close();
+        musicSink = c.Sink;
         crossfade = c.Crossfade;
         playbackGuard = c.Guard;
+        soundMusicFade = c.SoundMusicFade;
+        audioClock = c.AudioClock;
         slotSegment = c.Segment;
         slotCurrentCue = c.CurrentCue;
         slotGeneration = c.Generation;
@@ -442,6 +835,7 @@ public partial class FieldAudio : Node, World.ITriggerSounds
         bgmName = c.BgmName;
         BgmCue = c.BgmCue;
         if (c.GateHold) gateHold = true;
+        if (soundMusicFade.IsFading) MusicVolume = c.MusicVolume;
         ApplyPlayerGains();
         for (int i = 0; i < musicPlayers.Length; i++)
         {
@@ -457,6 +851,8 @@ public partial class FieldAudio : Node, World.ITriggerSounds
     {
         if (carriedMusic is not { } c) return;
         carriedMusic = null;
+        if (musicVoices != null && IsInstanceValid(musicVoices)) musicVoices.Detach(c);
+        c.Sink?.Close();
         foreach (var p in c.Players)
             if (p != null && IsInstanceValid(p)) p.QueueFree();
     }
@@ -528,7 +924,9 @@ public partial class FieldAudio : Node, World.ITriggerSounds
         return t;
     }
 
-    static readonly PackCache<Ms2.Formats.World.EffectSkipTable> effectSkipTables = new();
+    // Per-packSet cache of EffectSkipTables indexed by graphic quality (0..7) so live quality changes reload immediately.
+    static readonly PackCache<Ms2.Formats.World.EffectSkipTable[]> effectSkipTables = new();
+    static readonly PackCache<string> effectOptionXmls = new();
 
     /// <summary>Table/effectOption.xml for the graphic quality (EffectSkipMgr::LoadOption, effectskipmgr.cpp:181), read once per
     /// pack set as the client reads it once. Null when the table cannot be read (warned once): nothing is skipped by view.</summary>
@@ -550,10 +948,30 @@ public partial class FieldAudio : Node, World.ITriggerSounds
 
     public static Ms2.Formats.World.EffectSkipTable EffectSkip(PackSet packs)
     {
-        if (effectSkipTables.TryGetValue(packs, out var t)) return t;
-        try { t = Ms2.Formats.World.EffectSkipTable.Parse(System.Text.Encoding.UTF8.GetString(packs.Read("Xml", "table/effectoption.xml")), GameOptions.Current.GraphicOption.Quality); }
-        catch (Exception ex) { GD.PushWarning("audio: effectOption.xml: " + ex.Message); }
-        effectSkipTables.AddOrUpdate(packs, t);
+        if (packs == null) return null;
+        int q = System.Math.Clamp(GameOptions.Current.GraphicOption.Quality, 0, 7);
+        if (!effectSkipTables.TryGetValue(packs, out var byQuality) || byQuality == null)
+        {
+            byQuality = new Ms2.Formats.World.EffectSkipTable[8];
+            effectSkipTables.AddOrUpdate(packs, byQuality);
+        }
+        var t = byQuality[q];
+        if (t == null)
+        {
+            if (!effectOptionXmls.TryGetValue(packs, out var xml))
+            {
+                try { xml = System.Text.Encoding.UTF8.GetString(packs.Read("Xml", "table/effectoption.xml")); }
+                catch (Exception ex) { GD.PushWarning("audio: effectOption.xml: " + ex.Message); }
+                effectOptionXmls.AddOrUpdate(packs, xml);
+            }
+            if (xml != null)
+            {
+                try { t = Ms2.Formats.World.EffectSkipTable.Parse(xml, q); }
+                catch (Exception ex) { GD.PushWarning("audio: effectOption.xml: " + ex.Message); }
+            }
+            byQuality[q] = t;
+        }
+        if (t != null) t.DistanceScale = Ms2.Formats.Options.ViewDistanceOptions.EffectDistanceScale(Settings.ViewDistance);
         return t;
     }
 
@@ -817,7 +1235,7 @@ public partial class FieldAudio : Node, World.ITriggerSounds
 
     public override void _Process(double delta)
     {
-        while (decodedSegments.TryDequeue(out var decoded)) decoded();
+        while (musicSink.Ready.TryDequeue(out var step)) step(this);
         while (predecoded.TryDequeue(out var built)) built();
         if (following3d > 0) FollowVoices();
         RollOff();
@@ -946,17 +1364,9 @@ public partial class FieldAudio : Node, World.ITriggerSounds
     /// voice started.</param>
     void DecodeAndPlaySegment(int gen, MusicCue cue, MusicSegment seg, SoundClip clip, int crossfadeMs, bool advance = false, ulong promptUsec = 0)
     {
-        DecodeSegment(clip, MusicController.IsUnconditionalSelfLoop(seg), entry =>
-        {
-            if (!playbackGuard.AcceptDecode(gen))
-            {
-                GD.Print($"audio: bgm cue {cue.Id} seg {seg.Id}: decoded after a newer cue, dropped");
-                return false;
-            }
-            cueSegments[seg.Id] = entry;
-            PlaySegment(cue, seg, crossfadeMs, promptUsec);
-            return true;
-        }, advance ? () => { if (playbackGuard.AcceptDecode(gen)) EndActiveVoice(); } : null);
+        DecodeSegmentInto(musicSink, clip, MusicController.IsUnconditionalSelfLoop(seg),
+            entry => r => r.OnSegmentDecoded(gen, cue, seg, entry, crossfadeMs, promptUsec),
+            advance ? () => r => r.OnAdvanceDecodeFailed(gen) : null);
     }
 
     void PredecodeNextSegment()
@@ -967,26 +1377,19 @@ public partial class FieldAudio : Node, World.ITriggerSounds
         var clip = library.ResolveSegment(next);
         if (clip == null) return;
         int gen = playbackGuard.Generation;
-        DecodeSegment(clip, MusicController.IsUnconditionalSelfLoop(next), entry =>
-        {
-            // a predecode that lands after the cue changed is the outgoing voice's next segment
-            if (playbackGuard.AcceptDecode(gen)) cueSegments[next.Id] = entry;
-            else if (gen == outgoingGeneration) outgoingSegments[next.Id] = entry;
-            else return false;
-            return true;
-        }, null);
+        DecodeSegmentInto(musicSink, clip, MusicController.IsUnconditionalSelfLoop(next),
+            entry => r => r.OnPredecoded(gen, next.Id, entry), null);
     }
 
     /// <summary>
-    /// Makes a music segment ready on a pool thread: a bank payload longer than <see cref="StreamOverSeconds"/> as its
-    /// frames (<see cref="MpegStream.Open"/>: the frame offsets, no decode; the voice decodes as it plays), anything else
-    /// decoded whole. <paramref name="onReady"/> runs with it on the main thread and says whether it took the segment (a
-    /// newer cue may have come first). <paramref name="onFail"/> (if any) runs on the main thread when nothing could be
-    /// decoded.
+    /// Makes a music segment ready on a pool thread into <paramref name="sink"/>: a bank payload longer than
+    /// <see cref="StreamOverSeconds"/> as its frames (<see cref="MpegStream.Open"/>: the frame offsets, no decode; the
+    /// voice decodes as it plays), anything else decoded whole. Delivered on the main thread to whichever receiver
+    /// (<see cref="FieldAudio"/> or <see cref="MusicCarrier"/>) currently owns <paramref name="sink"/>.
     /// </summary>
-    void DecodeSegment(SoundClip clip, bool selfLoop, Func<SegmentAudio, bool> onReady, Action onFail)
+    static void DecodeSegmentInto(MusicDecodeSink sink, SoundClip clip, bool selfLoop, Func<SegmentAudio, Action<IMusicReceiver>> onReady, Func<Action<IMusicReceiver>> onFail)
     {
-        System.Threading.Interlocked.Increment(ref decodesRunning);
+        System.Threading.Interlocked.Increment(ref sink.Running);
         System.Threading.Tasks.Task.Run(() =>
         {
             try
@@ -994,14 +1397,14 @@ public partial class FieldAudio : Node, World.ITriggerSounds
                 var stream = SafeDecode.Try(clip, () => MpegStream.Open(clip.Mp3), out var failure);
                 if (failure == null && stream != null && stream.Seconds > StreamOverSeconds)
                 {
-                    lock (poolGate)
+                    lock (sink.Gate)
                     {
-                        if (poolClosed) return;
+                        if (sink.Closed) return;
                         var entry = new SegmentAudio
                         {
                             Clip = clip, Mpeg = stream, SelfLoop = selfLoop, Seconds = stream.Seconds, Rate = stream.Rate, Channels = stream.Channels,
                         };
-                        decodedSegments.Enqueue(() => onReady(entry));
+                        sink.Ready.Enqueue(onReady(entry));
                     }
                     return;
                 }
@@ -1021,13 +1424,13 @@ public partial class FieldAudio : Node, World.ITriggerSounds
                     rate = pcm?.Rate ?? 0;
                     channels = pcm?.Channels ?? 0;
                 }
-                lock (poolGate)
+                lock (sink.Gate)
                 {
-                    if (poolClosed) return;
+                    if (sink.Closed) return;
                     if (failure != null) GD.PushWarning(failure);
                     if (data == null || data.Length == 0)   // undecodable segment stays silent
                     {
-                        if (onFail != null) decodedSegments.Enqueue(onFail);
+                        if (onFail != null) sink.Ready.Enqueue(onFail());
                         return;
                     }
                     double seconds = (double)data.Length / (2 * channels * rate);
@@ -1035,14 +1438,49 @@ public partial class FieldAudio : Node, World.ITriggerSounds
                     {
                         Clip = clip, Wav = Stream(rate, channels, data, selfLoop), SelfLoop = selfLoop, Seconds = seconds, Rate = rate, Channels = channels,
                     };
-                    decodedSegments.Enqueue(() => onReady(whole));
+                    sink.Ready.Enqueue(onReady(whole));
                 }
             }
             finally
             {
-                System.Threading.Interlocked.Decrement(ref decodesRunning);
+                System.Threading.Interlocked.Decrement(ref sink.Running);
             }
         });
+    }
+
+    void IMusicReceiver.OnSegmentDecoded(int gen, MusicCue cue, MusicSegment seg, SegmentAudio entry, int crossfadeMs, ulong promptUsec)
+    {
+        if (!playbackGuard.AcceptDecode(gen))
+        {
+            GD.Print($"audio: bgm cue {cue.Id} seg {seg.Id}: decoded after a newer cue, dropped");
+            return;
+        }
+        cueSegments[seg.Id] = entry;
+        PlaySegment(cue, seg, crossfadeMs, promptUsec);
+    }
+
+    void IMusicReceiver.OnAdvanceDecodeFailed(int gen)
+    {
+        if (playbackGuard.AcceptDecode(gen)) EndActiveVoice();
+    }
+
+    void IMusicReceiver.OnPredecoded(int gen, int segmentId, SegmentAudio entry)
+    {
+        var route = MusicCarryState.RoutePredecode(playbackGuard, gen, outgoingGeneration);
+        if (route == MusicCarryState.DecodeRoute.Current) cueSegments[segmentId] = entry;
+        else if (route == MusicCarryState.DecodeRoute.Outgoing) outgoingSegments[segmentId] = entry;
+    }
+
+    void IMusicReceiver.OnOutgoingDecoded(int slot, int slotGen, MusicSegment seg, SegmentAudio entry)
+    {
+        if (slotGeneration[slot] != slotGen || slotCurrentCue[slot] || !crossfade.Busy(slot)) return;
+        outgoingSegments[seg.Id] = entry;
+        PlayOutgoing(slot, seg, entry);
+    }
+
+    void IMusicReceiver.OnOutgoingDecodeFailed(int slot, int slotGen)
+    {
+        if (slotGeneration[slot] == slotGen && !slotCurrentCue[slot]) ReleaseSlot(slot);
     }
 
     void PlaySegment(MusicCue cue, MusicSegment seg, int crossfadeMs, ulong promptUsec = 0)
@@ -1143,17 +1581,9 @@ public partial class FieldAudio : Node, World.ITriggerSounds
         var clip = library.ResolveSegment(next);
         if (clip == null) return false;
         int sg = ++slotGeneration[slot];
-        DecodeSegment(clip, MusicController.IsUnconditionalSelfLoop(next), decoded =>
-        {
-            if (slotGeneration[slot] != sg || slotCurrentCue[slot] || !crossfade.Busy(slot)) return false;
-            outgoingSegments[next.Id] = decoded;
-            PlayOutgoing(slot, next, decoded);
-            return true;
-        }, () =>
-        {
-            // the voice ends where its segment did, as one with nothing to follow
-            if (slotGeneration[slot] == sg && !slotCurrentCue[slot]) ReleaseSlot(slot);
-        });
+        DecodeSegmentInto(musicSink, clip, MusicController.IsUnconditionalSelfLoop(next),
+            decoded => r => r.OnOutgoingDecoded(slot, sg, next, decoded),
+            () => r => r.OnOutgoingDecodeFailed(slot, sg));
         return true;
     }
 
@@ -1288,6 +1718,7 @@ public partial class FieldAudio : Node, World.ITriggerSounds
             if (!a.Open(dataDir, packs)) return a;
             if (a.Footsteps != null) a.Footsteps.Library = a.library;
             a.PlayFieldBgm(FieldBgm(packs, fieldName));
+            FadeInEnvironmentSounds();
             a.Ambient = new AmbientSounds(a.library);
             a.AddChild(a.Ambient);
             a.Ambient.Build(map);

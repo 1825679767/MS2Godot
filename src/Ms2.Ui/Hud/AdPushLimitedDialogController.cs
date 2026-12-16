@@ -23,6 +23,7 @@ public sealed class AdPushLimitedDialogController : UiController
     public override string Movie => "uiadpushlimiteddialog";
     protected override string EntityMethod => "initData";
     public override string TypeName => "AdPushLimitedDialog";     // GetTypeName @0x140e020f0 (:115)
+    public override bool KeysWhileTextFocused => true;   // FUN_1422dc3b0(1) in the ctor (uiadpushlimiteddialog.cpp:103)
     public override int LoadLayer => CommonDepth.Dialog;          // m_2c = 0x19 (:105)
 
     /// <summary>Owning limited bundle entity (m_spOwner).</summary>

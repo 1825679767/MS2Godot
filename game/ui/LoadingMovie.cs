@@ -21,7 +21,9 @@ public partial class LoadingMovie : Node2D
 {
     public readonly LoadingProgressController Controller = new();
     public MovieDialog Dialog { get; }
+    readonly As3View view;
     Vector2I window;
+    int stopGen;
 
     public LoadingMovie(UiAssets assets, Vector2I windowSize)
     {
@@ -31,9 +33,14 @@ public partial class LoadingMovie : Node2D
         window = windowSize;
         Dialog = new MovieDialog(assets, Controller, model, window);
         AddChild(Dialog);
-        foreach (var n in Dialog.GetChildren())
-            if (n is As3View v) v.ImageLookup = Lookup;
-        Controller.FadeInComplete += () => { Active = false; Stopping = false; };
+        view = Dialog.View;
+        if (view != null) view.ImageLookup = Lookup;
+        Controller.FadeInComplete += () =>
+        {
+            Active = false;
+            Stopping = false;
+            if (view != null) view.MaxAdvanceDelta = 0;
+        };
     }
 
     /// <summary>Between StartProgress and the movie's OnFadeInComplete.</summary>
@@ -51,6 +58,8 @@ public partial class LoadingMovie : Node2D
     /// </summary>
     public void Start(string picture, Texture2D screenShot, string tip, bool showGuide, bool showFrame, bool showMove = false)
     {
+        stopGen++;
+        if (view != null) view.MaxAdvanceDelta = 0;
         ScreenShot = picture == null ? screenShot : null;
         Active = true;
         Stopping = false;
@@ -68,12 +77,28 @@ public partial class LoadingMovie : Node2D
     }
 
     /// <summary>StopProgress (uiloadingprogress.cpp:115-122): stopProgress(GetFadeOutFlag); the movie fades out (or not) and
-    /// answers OnFadeInComplete.</summary>
+    /// answers OnFadeInComplete. When fading out, waits for one clean drawn frame and caps per-frame delta so heavy
+    /// load/settle frames never snap the reveal halfway faded on frame 1.</summary>
     public void Stop(bool fade)
     {
-        if (!Active) return;
+        if (!Active || (Stopping && fade)) return;
         Stopping = true;
-        Controller.StopProgress(fade ? 1 : 0);
+        int gen = ++stopGen;
+        if (!fade)
+        {
+            if (view != null) view.MaxAdvanceDelta = 0;
+            Controller.StopProgress(0);
+            return;
+        }
+        if (view != null) view.MaxAdvanceDelta = LoadingProgressController.MaxRevealStepSeconds;
+        StartFadeOutAfterFrame(gen);
+    }
+
+    async void StartFadeOutAfterFrame(int gen)
+    {
+        if (IsInsideTree()) await DrawnFrame.Next(GetTree());
+        if (gen != stopGen || !IsInstanceValid(this) || !IsInsideTree() || !Active || !Stopping) return;
+        Controller.StopProgress(1);
     }
 
     /// <summary>

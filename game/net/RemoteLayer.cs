@@ -1164,14 +1164,15 @@ public sealed partial class RemoteLayer : Node3D
 
     /// <summary>A record's hit effects, then its numbers (they show at its tag 0x11 npcs' aimed points); <paramref name="late"/>
     /// frames after it came (<see cref="PickCarry{T}"/>): the objects then are filled again.</summary>
-    void RunDamageHits((SkillDamage D, bool Filled) r, int late)
+    void RunDamageHits((SkillDamage D, bool Filled, ulong Played) r, int late)
     {
-        OnDamageHitEffects(r.D, r.Filled && late == 0);
+        if (HitLatencyTrace.On && r.D.OwnerId == Tracker.SelfObjectId) HitLatencyTrace.Row($"spark late{late}", r.D.CastUid, r.D.AttackPoint, r.D.Targets.Count);
+        OnDamageHitEffects(r.D, r.Filled && late == 0, r.Played);
         if (Numbered != null) ShowNumbers(r.D);
     }
 
-    PickCarry<(SkillDamage D, bool Filled)> damageCarry;
-    Action<(SkillDamage D, bool Filled), int> runDamageHits;
+    PickCarry<(SkillDamage D, bool Filled, ulong Played)> damageCarry;
+    Action<(SkillDamage D, bool Filled, ulong Played), int> runDamageHits;
 
     /// <summary>The aimed hit points of the last mode 1 packet's tag 0x11 npcs, client space (<see cref="OnDamageHitEffects"/>).</summary>
     readonly Dictionary<int, System.Numerics.Vector3> damageHitPoints = new();
@@ -1270,6 +1271,39 @@ public sealed partial class RemoteLayer : Node3D
     /// <summary>Whether a remote object id is a hostile NPC (Friendly == 0, not a pet or player).</summary>
     public bool IsHostileOwner(int objectId) =>
         !users.ContainsKey(objectId) && npcs.IsHostileNpc(objectId);
+
+    /// <summary>Whether <paramref name="objectId"/> is a remote PC in the local player's party (or a pet owned by one).</summary>
+    public bool IsPartyMember(int objectId)
+    {
+        if (LiveSession.Instance?.Party is not { PartyId: not 0 } party) return false;
+        if (users.TryGetValue(objectId, out var r)) return party.Find(r.CharacterId) != null;
+        if (HeldAdd(objectId) is { } held) return party.Find(held.User.CharacterId) != null;
+        if (npcs.PetOwnerOrNone(objectId) is int ownerId and > 0)
+        {
+            if (users.TryGetValue(ownerId, out var owner)) return party.Find(owner.CharacterId) != null;
+            if (HeldAdd(ownerId) is { } heldOwner) return party.Find(heldOwner.User.CharacterId) != null;
+        }
+        return false;
+    }
+
+    /// <summary>Opacity group for an effect owned by <paramref name="ownerId"/> with <paramref name="casterKind"/>.</summary>
+    public Ms2.Formats.Options.EffectOpacityGroup OpacityGroupOf(int ownerId, int casterKind, bool support = false) =>
+        Ms2.Formats.Options.EffectOpacityOptions.Classify(casterKind, IsPartyMember(ownerId), support);
+
+    /// <summary>Re-evaluates opacity groups for all active region skills, kept buffs/casts, and running pet casts when
+    /// party membership changes mid-fight (event-driven from <see cref="LiveSession"/>, 0 per-frame work).</summary>
+    public void RefreshPartyOpacity()
+    {
+        RegionFx?.RefreshPartyOpacity(OpacityGroupOf);
+        foreach (var (id, e) in npcSkillEffects)
+            if (e.Kind == 4)   // CPet::vfunc_58: another player's pet
+                e.OpacityGroup = OpacityGroupOf(id, e.Kind, e.Support);
+    }
+
+    /// <summary>Whether <paramref name="skillId"/> (at <paramref name="level"/>, or its first level when 0) is a friendly
+    /// heal or party buff support skill (<see cref="Ms2.Formats.World.SkillTable.IsSupportSkill"/>).</summary>
+    public bool IsSupportSkill(int skillId, int level = 0) =>
+        skillId != 0 && (skillMotions ??= Ms2.Formats.World.SkillTable.For(packs)).IsSupportSkill(skillId, level);
 
     /// <summary>An effect xml played at a point (CombatLayer.PlayEffect), the own cast's motion effect.</summary>
     public void PlayEffect(string effect, Vector3 at, float yawRadians, int casterKind)
@@ -1881,11 +1915,13 @@ public sealed partial class RemoteLayer : Node3D
                 var to = mv.Ride ? r.Ridee : r.Pc;
                 if (to == null) break;
                 var rec = SyncRecord.From(mv.Record, Tracker.Profile);
-                to.States.Push(rec);
+                if (!LiveSession.NoPlayout) to.States.Playout ??= pcPlayout;
+                to.States.Receive(rec);
+                if (pathTraceOn && LivePathTrace.On) LivePathTrace.Event(3, mv.ObjectId, new Vector3(rec.Time, rec.State, rec.Move == System.Numerics.Vector2.Zero ? 0 : 1), (float)pcPlayout.Delay);
                 if (rec.State == RemotePcStates.StateFallDamage && LiveSession.LiveCheck)
                     GD.Print($"live: other player {r.Name} fall damage state at {mv.Position}");
                 if (++movedSeen <= 3 || movedSeen % 100 == 0) if (LiveSession.LiveCheck)
-                    GD.Print($"live: other player {r.Name} moved #{movedSeen} to {mv.Position} yaw {mv.YawDegrees}, state {to.States.Cur}, {to.States.Snaps} snap(s) (last {to.States.LastSnap:0})");
+                    GD.Print($"live: other player {r.Name} moved #{movedSeen} to {mv.Position} yaw {mv.YawDegrees}, state {to.States.Cur}, {to.States.Snaps} snap(s) (last {to.States.LastSnap:0}), {to.States.Smoothed} smoothed, playout {pcPlayout.Delay * 1000:0} ms");
                 break;
             case UserStatEvent st:
                 // OnStat (vfunc_74 -> FUN_141992230): an hp change shows the member's bar
@@ -1949,6 +1985,7 @@ public sealed partial class RemoteLayer : Node3D
                 // (FUN_141671c20 pcbase.cpp:3922, OnDotDamageRecord :3958, OnSplashDamageRecord :3970: vfunc_112, the
                 // kill count) needs the attack's HasDamage and a hit; the gates are Ms2.Ui.Skills.HitRecordGate's.
                 bool byLocal = dmg.Damage.OwnerId == Tracker.SelfObjectId;
+                if (HitLatencyTrace.On && byLocal) HitLatencyTrace.Row($"dmg{dmg.Damage.Mode}", dmg.Damage.CastUid, dmg.Damage.AttackPoint, dmg.Damage.Targets.Count > 0 ? dmg.Damage.Targets[0].TargetId : 0);
                 bool objectsFilled = false;   // magicObjects filled for this packet (HitPushOf, OnDamageHitEffects)
                 // what the owner id finds (WorldService::FUN_141bd1200, FindObjectById + DynamicCast<PCBase>): the hit
                 // sound's attack material and relation (CDamageRecord::GetAttackMaterial, skillrecord.cpp:580-602; the
@@ -1967,6 +2004,9 @@ public sealed partial class RemoteLayer : Node3D
                 if (dmg.Damage.Mode == 7) { ReleaseGrabbed(dmg.Damage.TargetId, dmg.Damage.Released); break; }   // no records, numbers or magics
                 if (dmg.Damage.Mode == 8) { OnLinkMagic(dmg.Damage); break; }   // FUN_14171e9a0: the link magics only
                 int mode = dmg.Damage.Mode;
+                // the own hits whose spark, flash and shake played at the hit check ("Instant hit feedback"); with none
+                // kept (the option off) the reply reads no clock and scans nothing
+                ulong played = byLocal && mode == 1 && !predictedHits.IsEmpty ? PredictedOf(dmg.Damage) : 0;
                 if (mode is 1 or 3 or 5 or 6 && Ms2.Ui.Skills.HitRecordGate.Built(dmg.Damage, RegionSkillOf, hasLevel ??= HasSkillLevel))
                 {
                     attackOf ??= (s, l, m, a) => SkillDamage?.Get(s, l, m, a);
@@ -2001,7 +2041,7 @@ public sealed partial class RemoteLayer : Node3D
                         var push = kind != NpcHitKind.Dot && npcs.Contains(t.TargetId)
                             ? HitPushOf(dmg.Damage, t.TargetId, ref objectsFilled) : default;
                         npcs.Hit(t.TargetId, kind, Ms2.Ui.Skills.NpcVibrate.TotalDamage(t.Hits), byLocal, owner,
-                            recordAttack, push, ownerBoss, ownerWeapon);
+                            recordAttack, push, ownerBoss, ownerWeapon, ti < 64 && (played & (1UL << ti)) != 0);
                         // PC::vfunc_33 / 34 / 35 end with vfunc_113 (pc.cpp:963, :1006, :1086): the bush fade delay
                         if (users.TryGetValue(t.TargetId, out var hit)) hit.HitTick = Math.Max(1u, (uint)Time.GetTicksMsec());
                         else if (t.TargetId == Tracker.SelfObjectId) OwnHit((uint)Time.GetTicksMsec());   // MyPC::vfunc_113
@@ -2012,8 +2052,8 @@ public sealed partial class RemoteLayer : Node3D
                 Ms2.Ui.Hud.DamageNumbers.InvokeBuff(dmg.Damage, isObject ??= Tracker.HasObject, buffsOf ??= BuffsOf);
                 // the hit effects aim first: a tag 0x11 npc's aimed point is its record's number point (FUN_14171cdf0)
                 // a mode 1 record's picks may wait for a later frame's pick budget, its numbers with it (PickCarry)
-                if (dmg.Damage.Mode == 1) (damageCarry ??= new(runDamageHits ??= RunDamageHits)).Add((dmg.Damage, objectsFilled));
-                else RunDamageHits((dmg.Damage, false), 0);
+                if (dmg.Damage.Mode == 1) (damageCarry ??= new(runDamageHits ??= RunDamageHits)).Add((dmg.Damage, objectsFilled, played));
+                else RunDamageHits((dmg.Damage, false, 0), 0);
                 PlayTamingMisses(dmg.Damage);
                 OnRemoteMagics(dmg.Damage);
                 break;
@@ -2037,6 +2077,7 @@ public sealed partial class RemoteLayer : Node3D
                 if (LiveSession.LiveCheck) GD.Print($"live: npc {st.ObjectId} emotion {(st.Battle ? 1 : 0)}");
                 break;
             case NpcAddedEvent na:
+                if (npcs.Placed(na.Npc.ObjectId) != null) hitEffects.Remove(na.Npc.ObjectId);
                 npcs.Add(na); NpcsAdded++;
                 AddNpcBuffs(na.Npc);
                 // the talkable byte FieldAddNpc reads (FUN_14174a560, scenestategame.cpp:3561) for InteractNpcAction
@@ -2186,6 +2227,24 @@ public sealed partial class RemoteLayer : Node3D
 
     const double MaxFrameDt = 0.25;
 
+    /// <summary>The playout clock of the other PCs' sync records (<see cref="RemotePcStates.Playout"/>), one for the field's
+    /// connection: a deliberate departure from the client, which pushes each record as it is read; 0 delay on a steady
+    /// connection, so the records then play as in the client.</summary>
+    readonly PlayoutClock pcPlayout = new();
+
+    static readonly bool pathTraceOn = !string.IsNullOrEmpty(TestHooks.Env(Hook.LIVE_PATH_TRACE));
+    /// <summary>MS2_LIVE_PATH_TRACE: the own player and the other players as drawn this frame (<see cref="LivePathTrace"/>).</summary>
+    void TracePaths()
+    {
+        LivePathTrace.Frame();
+        if (LiveSession.Instance?.OwnPlayer is { } me && IsInstanceValid(me)) LivePathTrace.Row(0, 0, me.GlobalPosition, (me.Mount?.Visual ?? me.Visual).Rotation.Y);
+        foreach (var (id, a) in users)
+            if (a.Visual != null && IsInstanceValid(a.Visual)) LivePathTrace.Row(1, id, a.Visual.GlobalPosition, a.Visual.Rotation.Y);
+    }
+
+    /// <summary>The PC playout's delay now, in seconds.</summary>
+    public double PcPlayoutDelay => pcPlayout.Delay;
+
     public override void _Process(double delta)
     {
         // WorldService::OnTick (worldservice_1.cpp:9679-9703) passes the delta uncut; as the own player's Step, only a frame
@@ -2202,6 +2261,7 @@ public sealed partial class RemoteLayer : Node3D
         // step and ride them (the actor loop, gameobject.cpp:307-312); done already when the field's MarkerStep ran first
         LiveSession.Instance?.Breakables.UpdateOnce(Engine.GetProcessFrames(), now, unchecked((int)tick));
         var forceRegions = ForceRegionsOf();
+        pcPlayout.Tick(dt);
         foreach (var a in users.Values)
         {
             GiveForceZones(a, forceRegions);   // FUN_141bc8420's zones, read in each PC's move (pcbase.cpp:1771-1775)
@@ -2210,6 +2270,7 @@ public sealed partial class RemoteLayer : Node3D
             if (a.Invincible.Blink.Active && a.Invincible.Tick(now, a.Visual)) a.Invincible.End(a.Visual, RegionFx);
             a.Death.Revival.Expire(tick);
         }
+        if (pathTraceOn && LivePathTrace.On) TracePaths();
         TickOptimizer(dt);   // COptimizer::Update (optimizer.cpp:158), the world tick's
         TickBuffEffects(dt);
         TickRemoteMagics(now);

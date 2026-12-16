@@ -43,9 +43,8 @@ public partial class GameFlow : Node
     LoginBgBgmTable loginBgBgm;
     FieldAudio loginAudio;
     int loadingFrames = -1;
-    /// <summary>The cancel of the loading screenshot not yet taken (BeginLoading) and the canvas layers hidden for it.</summary>
+    /// <summary>The cancel of the loading screenshot not yet taken (BeginLoading).</summary>
     Action pendingCapture;
-    List<CanvasLayer> captureHidden;
     /// <summary>The move <see cref="BeginLoading"/> set for the login entry's field, until that field is built or the load is given up.</summary>
     Travel.Move loadingMove;
     string shotDir;
@@ -84,6 +83,7 @@ public partial class GameFlow : Node
         Ui.MessageBoxLayer.Ensure(this);   // CUIService::CreateAllDialogs registers the one message box layer (uiservice.cpp:2345)
         Ui.TooltipLayer.Ensure(this);      // GFxManager's init loads the one tooltip movie (LoadTooltipMovie, gfxmanager.cpp:135)
         Ui.MouseCursorLayer.Ensure(this);  // and then the cursor movie (LoadMouseCursorMovie, gfxmanager.cpp:137)
+        Ui.StreamerModeBadge.Ensure(this); // corner badge when Streamer mode is on (Experimental options)
         UiAudio.Ensure(this);              // the UI sounds' players, which outlive every field (PlaySystemSound's FMOD channels)
         Session.Reset();
         Session.GameScene = GameScene;
@@ -205,6 +205,7 @@ public partial class GameFlow : Node
     /// <summary>WM_DESTROY (windowservice.cpp:786-791): restore the display mode and post the quit message; no packet.</summary>
     void QuitWithoutSend()
     {
+        GameTts.Stop();
         DisplayNative.RestoreDisplayMode();
         GetTree().Quit(0);
     }
@@ -226,8 +227,15 @@ public partial class GameFlow : Node
         {
             DisplayNative.RestoreDisplayMode();
         }
-        else if (what == NotificationApplicationFocusIn || what == NotificationApplicationFocusOut)
-            SoundBuses.AppFocus(what == NotificationApplicationFocusIn);   // WM_ACTIVATEAPP's sound side (windowservice.cpp:801-831)
+        else if (what == NotificationApplicationFocusIn || what == NotificationApplicationFocusOut
+            || what == NotificationWMWindowFocusIn || what == NotificationWMWindowFocusOut)
+        {
+            bool focused = what == NotificationApplicationFocusIn || what == NotificationWMWindowFocusIn;
+            bool minimized = DisplayServer.GetName() != "headless" && DisplayServer.WindowGetMode() == DisplayServer.WindowMode.Minimized;
+            TabOutAlertHost.SetFocused(focused && !minimized);
+            RendererSettings.SetWindowActivity(focused, minimized);
+            SoundBuses.AppFocus(focused && !minimized);   // WM_ACTIVATEAPP's sound side (windowservice.cpp:801-831)
+        }
     }
 
     public override void _ExitTree()
@@ -258,8 +266,11 @@ public partial class GameFlow : Node
 
     // ---- transitions -------------------------------------------------------------------------------------------
 
+    int transitionGen;
+
     public void Go(State next)
     {
+        int gen = ++transitionGen;
         GD.Print($"flow: {Current} -> {next}");
         if (next != State.Loading) AbandonLoading();
         if (Current == State.Game && next != State.Game)
@@ -273,8 +284,12 @@ public partial class GameFlow : Node
         Current = next;
         switch (next)
         {
-            case State.Launcher: Change(LauncherScene); break;
+            case State.Launcher:
+                DiscordPresence.SetMenus();
+                Change(LauncherScene);
+                break;
             case State.Login:
+                DiscordPresence.SetMenus();
                 // the music the scene's audio holds (the select map's, a field's) goes on into the login audio, which opens
                 // before the old scene leaves: PlayMusic then crossfades to the login cue or goes on with the same cue
                 if (FieldAudio.Instance is { } held && IsInstanceValid(held) && held != loginAudio) held.HandOverMusic();
@@ -282,11 +297,20 @@ public partial class GameFlow : Node
                 Change(LoginScene);
                 break;
             case State.Lobby:
+                DiscordPresence.SetMenus();
                 Ui.HudScene.ChatLog.Clear();                 // CSceneStateMulti::OnEnter -> FUN_141275500 (scenestatemulti.cpp:345)
-                if (GetTree().CurrentScene is Ui.LoginScene login) EnterLobbyFrom(login);
+                if (GetTree().CurrentScene is Ui.LoginScene login) EnterLobbyFrom(login, gen);
+                else if (GetTree().CurrentScene is Node fromScene && fromScene.GetViewport()?.GetCamera3D() != null) EnterLobbyFromScene(fromScene, gen);
                 else Change(LobbyScene);
                 break;
-            case State.Create: CharacterCreateScene.Enter(GetTree(), int.TryParse(TestHooks.Env(Hook.LIVE_CREATE_JOB), out int scriptedJob) ? scriptedJob : 0); break;   // scripted runs: the job page opens on this job code
+            case State.Create:
+            {
+                DiscordPresence.SetMenus();
+                int scriptedJob = int.TryParse(TestHooks.Env(Hook.LIVE_CREATE_JOB), out int j) ? j : 0;   // scripted runs: the job page opens on this job code
+                if (GetTree().CurrentScene is Node fromScene && fromScene.GetViewport()?.GetCamera3D() != null) EnterCreateFromScene(fromScene, scriptedJob, gen);
+                else CharacterCreateScene.Enter(GetTree(), scriptedJob);
+                break;
+            }
             case State.Loading: BeginLoading(); break;
         }
     }
@@ -350,16 +374,43 @@ public partial class GameFlow : Node
     }
 
     /// <summary>From the login screen: its background is kept for the select scene to crossfade from (CharacterListScene.EnterFrom).</summary>
-    async void EnterLobbyFrom(Ui.LoginScene login)
+    async void EnterLobbyFrom(Ui.LoginScene login, int gen)
     {
         var backdrop = await login.CaptureBackdrop();
-        if (Current != State.Lobby) return;
+        if (gen != transitionGen || Current != State.Lobby || !IsInstanceValid(this) || !IsInsideTree()) return;
         Ui.CharacterListScene.EnterFrom = backdrop;
         Change(LobbyScene);
     }
 
+    async void EnterLobbyFromScene(Node fromScene, int gen)
+    {
+        ImageTexture tex = null;
+        if (World.FieldContents.CoverUp && DisplayServer.WindowCanDraw())
+        {
+            var img = fromScene.GetViewport()?.GetTexture()?.GetImage();
+            if (img != null) tex = ImageTexture.CreateFromImage(img);
+        }
+        else
+        {
+            var img = await Ui.CharacterListScene.CaptureField(this);
+            if (img != null) tex = ImageTexture.CreateFromImage(img);
+        }
+        if (gen != transitionGen || Current != State.Lobby || !IsInstanceValid(this) || !IsInsideTree()) return;
+        Ui.CharacterListScene.EnterFrom = tex;
+        Change(LobbyScene);
+    }
+
+    async void EnterCreateFromScene(Node fromScene, int startJob, int gen)
+    {
+        var img = await Ui.CharacterListScene.CaptureField(this);
+        if (gen != transitionGen || Current != State.Create || !IsInstanceValid(this) || !IsInsideTree()) return;
+        CharacterCreateScene.EnterFrom = img != null ? ImageTexture.CreateFromImage(img) : null;
+        CharacterCreateScene.Enter(GetTree(), startJob);
+    }
+
     void Change(string path)
     {
+        GameTts.Stop();
         GetTree().ChangeSceneToFile(path);
     }
 
@@ -817,43 +868,32 @@ public partial class GameFlow : Node
         Travel.Pending = Net.LiveSession.Decorate(Travel.Pending);
         loadingMove = Travel.Pending;
         GD.Print($"flow: loading map {map} ({xblock ?? "default field"}), screenshot of the select scene");
-        // the screenshot is the scene without the UI (GetScreenshotBuffer(1), uiloadingprogress.cpp:304-325): the canvas
-        // layers are hidden for the one frame captured
-        // a capture still pending (a second load start before it ran) is cancelled first and its layers come back,
-        // so one capture runs and no layer stays hidden
+        // the screenshot is the 3D scene without the UI (GetScreenshotBuffer(1), uiloadingprogress.cpp:304-325): rendered
+        // into an offscreen SubViewport (CharacterListScene.CaptureField) so live UI canvas layers never blink out
         if (pendingCapture != null)
         {
             pendingCapture();
             pendingCapture = null;
-            if (captureHidden != null) foreach (var c in captureHidden) if (IsInstanceValid(c)) c.Visible = true;
-            captureHidden = null;
         }
-        var hidden = new List<CanvasLayer>();
-        void Hide(Node n)
-        {
-            if (n is CanvasLayer c && c.Layer >= 0 && c.Visible) { c.Visible = false; hidden.Add(c); }
-            foreach (var ch in n.GetChildren()) Hide(ch);
-        }
-        Hide(GetTree().Root);
-        void Captured(bool drawn)
-        {
-            pendingCapture = null;
-            captureHidden = null;
-            // a frame without the layers (DrawnFrame: the next post-draw signal can be a frame from before they were hidden)
-            var image = drawn ? GetViewport().GetTexture().GetImage() : null;
-            var shot = image != null ? ImageTexture.CreateFromImage(image) : null;
-            foreach (var c in hidden) if (IsInstanceValid(c)) c.Visible = true;
-            if (Travel.Pending != null) World.FieldContents.CoverLoad(PackSet.Shared(Settings.DataDir), this, shot);
-            loadingFrames = 0;                       // the cover draws for a few frames before the scene change blocks
-        }
-        captureHidden = hidden;
-        pendingCapture = DrawnFrame.After(GetTree(), Captured);
+        bool cancelled = false;
+        pendingCapture = () => cancelled = true;
+        CaptureLoadingScreenshot(() => cancelled);
+    }
+
+    async void CaptureLoadingScreenshot(Func<bool> isCancelled)
+    {
+        var image = await Ui.CharacterListScene.CaptureField(this);
+        if (isCancelled() || !IsInstanceValid(this) || !IsInsideTree()) return;
+        pendingCapture = null;
+        var shot = image != null ? ImageTexture.CreateFromImage(image) : null;
+        if (Travel.Pending != null) World.FieldContents.CoverLoad(PackSet.Shared(Settings.DataDir), this, shot);
+        loadingFrames = 0;                       // the cover draws for a few frames before the scene change blocks
     }
 
     /// <summary>
     /// A state change while the login entry's load is still on its way to the game scene (a disconnect box during the load
-    /// sends the session to the login scene): the screenshot not taken is dropped and its hidden layers come back, no
-    /// game scene change follows, and the loading screen GameFlow started (not yet the field's) comes down with its move.
+    /// sends the session to the login scene): the screenshot not taken is dropped, no game scene change follows, and the
+    /// loading screen GameFlow started (not yet the field's) comes down with its move.
     /// </summary>
     void AbandonLoading()
     {
@@ -864,8 +904,6 @@ public partial class GameFlow : Node
         {
             pendingCapture();   // the capture's cancel
             pendingCapture = null;
-            if (captureHidden != null) foreach (var c in captureHidden) if (IsInstanceValid(c)) c.Visible = true;
-            captureHidden = null;
         }
         if (!capturing && loadingFrames < 0) return;
         loadingFrames = -1;

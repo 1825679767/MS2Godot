@@ -1,3 +1,4 @@
+using Ms2.Formats.Options;
 using Ms2.Formats.Pack;
 using Ms2.Ui.Hud;
 using NUnit.Framework;
@@ -157,8 +158,10 @@ public class DamageTextRulesTests
     }
 
     [Test]
-    public void InsertAfterDropsTheTailButCountsTheNewOwner()
+    public void InsertAfterDropsTheTailAndDecrementsRemovedOwner()
     {
+        // Intentional fix over InsertDamageInfo (@0x141914da0, uidamagetext.cpp:1023): evicting the tail on !append
+        // overflow decrements removed.Owner (b), not info.Owner (a), so evicted owners never leak stale counters.
         var l = new DamageList<Info>();
         object a = new(), b = new();
         var x0 = new Info(a); var x1 = new Info(b); var x2 = new Info(b); var x3 = new Info(a);
@@ -168,12 +171,12 @@ public class DamageTextRulesTests
         Assert.That(Order(l, ids), Is.EqualTo(new[] { 0, 1 }), "after the last position");
         Assert.That(l.Insert(false, x2, 1), Is.SameAs(x1), "the tail leaves");
         Assert.That(Order(l, ids), Is.EqualTo(new[] { 0, 2 }));
-        l.TryCounter(b, out var cb);
+        l.TryCounter(b, false, out var cb);
         Assert.That(cb.Count, Is.EqualTo(1), "b's counter dropped to 0 and left, then a new one for the new entry");
-        l.Insert(false, x3, 1);
-        Assert.That(Order(l, ids), Is.EqualTo(new[] { 0, 3 }), "b's entry was the tail");
-        Assert.That(l.TryCounter(a, out var ca) ? ca.Count : -1, Is.EqualTo(1), "a's count dropped instead of b's: 1 - 1, then 1");
-        Assert.That(l.TryCounter(b, out var cb2) ? cb2.Count : -1, Is.EqualTo(1), "b keeps a count with no entry left");
+        Assert.That(l.Insert(false, x3, 1), Is.SameAs(x2), "b's entry was the tail");
+        Assert.That(Order(l, ids), Is.EqualTo(new[] { 0, 3 }));
+        Assert.That(l.TryCounter(a, false, out var ca) ? ca.Count : -1, Is.EqualTo(2), "a keeps both of its live entries");
+        Assert.That(l.TryCounter(b, false, out _), Is.False, "b's counter is removed cleanly when its last entry leaves");
     }
 
     [Test]
@@ -255,23 +258,151 @@ public class DamageTextRulesTests
         Assert.That(lifts100, Is.EqualTo(new[] { 0f, 0f, 30f }), "100% keeps client stacking");
         Assert.That(lifts200, Is.EqualTo(new[] { 0f, 60f, 120f }), "200% gives every simultaneous hit its own line");
 
-        // 2. Two stacked crits followed by a normal: at 100% both crits share lift 60; at 200% they step 120 -> 240
-        // (two full lines so the second crit's "CRITICAL!" banner never obscures the earlier crit's digits).
+        // 2. Two stacked crits followed by a normal: P3 cascades crits vertically at all scales (60 -> 120 at 100%,
+        // 120 -> 240 at 200% so the second crit's "CRITICAL!" banner never obscures the earlier crit's digits).
         var mixed = new DamageList<Info>();
         mixed.Insert(true, new Info(a) { Mine = true }, 35);
         mixed.Insert(true, new Info(a, grade: 1) { Mine = true }, 35);
         mixed.Insert(true, new Info(a, grade: 1) { Mine = true }, 35);
-        var mp100 = new DamageNormalsPass(Layout, 100, 0);
-        var mp200 = new DamageNormalsPass(Layout, 200, 0);
+        var mp100 = new DamageNormalsPass(Layout, 100, 0, passId: mixed.NextPass());
         var ml100 = new List<float>();
+        for (var n = mixed.First; n != null; n = n.Next)
+            if (!mp100.Hidden(n.Value, mixed)) ml100.Add(mp100.Place(n.Value, mixed).Lift);
+        var mp200 = new DamageNormalsPass(Layout, 200, 0, passId: mixed.NextPass());
         var ml200 = new List<float>();
         for (var n = mixed.First; n != null; n = n.Next)
-        {
-            if (!mp100.Hidden(n.Value, mixed)) ml100.Add(mp100.Place(n.Value).Lift);
-            if (!mp200.Hidden(n.Value, mixed)) ml200.Add(mp200.Place(n.Value).Lift);
-        }
-        Assert.That(ml100, Is.EqualTo(new[] { 60f, 60f, 0f }));
+            if (!mp200.Hidden(n.Value, mixed)) ml200.Add(mp200.Place(n.Value, mixed).Lift);
+        Assert.That(ml100, Is.EqualTo(new[] { 60f, 120f, 0f }));
         Assert.That(ml200, Is.EqualTo(new[] { 120f, 240f, 0f }));
+    }
+
+    /// <summary>
+    /// P3(a): Own and party hits on the same boss use independent counter buckets so 3+ party hits arriving right after
+    /// an own hit never push the own hit outside DamageRenderCount (3) or hide it.
+    /// </summary>
+    [Test]
+    public void PartyHitsNeverHideOwnDamageNumbersOnSameBoss()
+    {
+        var l = new DamageList<Info>();
+        var boss = new object();
+        var ownHit = new Info(boss) { Mine = true };
+        l.Insert(true, ownHit, 35);
+        // 5 party hits arrive on the same boss (DamageRenderCount = 3)
+        var partyHits = Enumerable.Range(0, 5).Select(_ => new Info(boss) { Mine = false }).ToArray();
+        foreach (var p in partyHits) l.Insert(false, p, 35);
+
+        var pass = new DamageNormalsPass(Layout, 100, 0, passId: l.NextPass());
+        Assert.That(pass.Hidden(ownHit, l), Is.False, "own hit stays visible in its own budget despite 5 party hits");
+        int partyVisible = 0;
+        for (var n = l.First; n != null; n = n.Next)
+        {
+            if (pass.Hidden(n.Value, l)) continue;
+            pass.Place(n.Value, l);
+            if (!n.Value.Mine) partyVisible++;
+        }
+        Assert.That(partyVisible, Is.EqualTo(Layout.JumpCount), "party hits still respect their own JumpCount (3)");
+    }
+
+    /// <summary>
+    /// P3(b): Consecutive crits on a boss cascade vertically with distinct Y lifts (60, 120, 180, 240 at 100% scale)
+    /// independently per target, cycling cleanly so long crit chains stay on screen.
+    /// </summary>
+    [Test]
+    public void ConsecutiveCritsCascadeVerticallyPerTarget()
+    {
+        var l = new DamageList<Info>();
+        var bossA = new object();
+        var mobB = new object();
+        for (int i = 0; i < 4; i++) l.Insert(true, new Info(bossA, grade: 1) { Mine = true }, 35);
+        l.Insert(true, new Info(mobB, grade: 1) { Mine = true }, 35);
+
+        var pass = new DamageNormalsPass(Layout, 100, 0, passId: l.NextPass());
+        var liftsA = new List<float>();
+        var liftsB = new List<float>();
+        for (var n = l.First; n != null; n = n.Next)
+        {
+            Assert.That(pass.Hidden(n.Value, l), Is.False);
+            float lift = pass.Place(n.Value, l).Lift;
+            if (ReferenceEquals(n.Value.Owner, bossA)) liftsA.Add(lift);
+            else liftsB.Add(lift);
+        }
+        Assert.That(liftsA, Is.EqualTo(new[] { 60f, 120f, 180f, 240f }), "4 consecutive crits get 4 distinct non-overlapping Y lifts");
+        Assert.That(liftsB, Is.EqualTo(new[] { 60f }), "second target starts its own independent crit stack");
+    }
+
+    [Test]
+    public void LargeScaleConsecutiveCritsCycleThreeSlotsBelowBossBar()
+    {
+        var l = new DamageList<Info>();
+        var boss = new object();
+        for (int i = 0; i < 4; i++) l.Insert(true, new Info(boss, grade: 1) { Mine = true }, 35);
+
+        var pass200 = new DamageNormalsPass(Layout, 200, 0, passId: l.NextPass());
+        var lifts = new List<float>();
+        for (var n = l.First; n != null; n = n.Next)
+        {
+            Assert.That(pass200.Hidden(n.Value, l), Is.False);
+            lifts.Add(pass200.Place(n.Value, l).Lift);
+        }
+        Assert.That(lifts, Is.EqualTo(new[] { 120f, 240f, 360f, 120f }),
+            "at 200% scale, crits cycle 3 slots (120/240/360) instead of climbing to 480 behind the upper boss HP bar");
+    }
+
+    /// <summary>
+    /// P3(f): Other-player crits are throttled per target (JumpCount) and under DamageRenderTotalCount so raid crit
+    /// bursts cannot flood the screen, while all own crits remain visible.
+    /// </summary>
+    [Test]
+    public void OtherPlayerCritsAreCappedWhileOwnCritsAlwaysShow()
+    {
+        var l = new DamageList<Info>();
+        var boss = new object();
+        for (int i = 0; i < 4; i++) l.Insert(true, new Info(boss, grade: 1) { Mine = true }, 50);
+        for (int i = 0; i < 10; i++) l.Insert(false, new Info(boss, grade: 1) { Mine = false }, 50);
+
+        var pass = new DamageNormalsPass(Layout, 100, 0, passId: l.NextPass());
+        int ownShown = 0, otherShown = 0;
+        for (var n = l.First; n != null; n = n.Next)
+        {
+            if (pass.Hidden(n.Value, l)) continue;
+            pass.Place(n.Value, l);
+            if (n.Value.Mine) ownShown++;
+            else otherShown++;
+        }
+        Assert.That(ownShown, Is.EqualTo(4), "all own crits show");
+        Assert.That(otherShown, Is.EqualTo(Layout.JumpCount), "other-player crits capped at JumpCount per target");
+    }
+
+    /// <summary>
+    /// P3(d)-(e): Horizontal spread defaults off (0 offset), alternates deterministically by hit index when enabled,
+    /// and ValueChars with Grouped/Compact formats allocates 0 bytes per hit.
+    /// </summary>
+    [Test]
+    public void HorizontalSpreadAndFormattedValueCharsAllocateNothing()
+    {
+        for (int i = 0; i < 8; i++)
+            Assert.That(DamageTextNames.HorizontalSpread(i, 0, 0, 100, enabled: false), Is.EqualTo(0f), "default off");
+
+        var offsets = Enumerable.Range(0, 4).Select(i => DamageTextNames.HorizontalSpread(i, 0, 0, 100, enabled: true)).ToArray();
+        Assert.That(offsets, Is.EqualTo(new[] { -18f, 18f, -10f, 10f }), "alternates left/right by index");
+        Assert.That(DamageTextNames.HorizontalSpread(0, 1, 1, 100, enabled: true), Is.EqualTo(0f), "gains never spread");
+
+        System.Span<char> buf = stackalloc char[32];
+        Assert.That(new string(buf[..DamageTextNames.ValueChars(1_482_935, 0, buf, DamageNumberFormat.Grouped)]), Is.EqualTo("1,482,935"));
+        Assert.That(new string(buf[..DamageTextNames.ValueChars(1_482_935, 1, buf, DamageNumberFormat.Compact)]), Is.EqualTo("1.48M"));
+        Assert.That(new string(buf[..DamageTextNames.ValueChars(450_000, 5, buf, DamageNumberFormat.Compact)]), Is.EqualTo("+450K"));
+        Assert.That(new string(buf[..DamageTextNames.ValueChars(0, 2, buf, DamageNumberFormat.Compact)]), Is.EqualTo("Miss"));
+
+        long bytes = Alloc.Least(() =>
+        {
+            System.Span<char> b = stackalloc char[32];
+            for (int i = 0; i < 1000; i++)
+            {
+                DamageTextNames.ValueChars(1_482_935 + i * 37, i % 6, b, DamageNumberFormat.Grouped);
+                DamageTextNames.ValueChars(1_482_935 + i * 37, i % 6, b, DamageNumberFormat.Compact);
+            }
+        });
+        Assert.That(bytes, Is.EqualTo(0), "formatted ValueChars must allocate 0 bytes");
     }
 
     [Test]

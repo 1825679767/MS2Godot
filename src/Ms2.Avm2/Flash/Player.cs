@@ -2283,6 +2283,12 @@ namespace Ms2.Avm2.Flash
         }
 
         /// <summary>
+        /// Dispatches a mouseWheel event to Stage only (without scrolling a TextField or hitting display objects), for
+        /// movies whose open popup or dropdown listens on Stage to dismiss on outside wheel (PopupMenu, ServerListDialog).
+        /// </summary>
+        public void WheelStage(int delta) => MouseEv(Stage, "mouseWheel", null, delta);
+
+        /// <summary>
         /// The Shift, Control and Alt keys held now, from the host. The client's dialogs are clips of one movie, whose keyboard
         /// state sees every key the host passes on (GFxMovieEventHandler::ProcessKey @0x1422DAB20); here a key goes to one view
         /// at most, so the host gives each mouse event's modifier keys before it (the state GetKeyState reads,

@@ -2,12 +2,16 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
+using Ms2.Formats.Model;
+using Ms2.Formats.Nif;
 using Ms2.Formats.Pack;
+using Ms2.Formats.Text;
 using Ms2.Formats.World;
 using Ms2.Net.Packets;
 using Ms2.Net.Wire;
 using Ms2.Ui;
 using Ms2.Ui.Hud;
+using Ms2Godot.Net;
 using Ms2Godot.World;
 
 namespace Ms2Godot.Tests;
@@ -93,6 +97,8 @@ public partial class InteractDrawsCheck : Node
                  {
                      ("drawn apart", CheckDrawnApart), ("no twin collision", CheckNoTwinCollision), ("collision", CheckCollisionSwap), ("fade", CheckFade), ("hidden at the load", CheckHiddenAtLoad),
                      ("spawned chests", CheckSpawnedChests), ("outline of every interact kind", CheckOutlineEveryKind),
+                     ("noOutline on interact actors and meshes", CheckInteractNoOutline),
+                     ("outline skips effects", CheckOutlineSkipsEffects), ("spawned mesh and swap outline", CheckSpawnedMeshAndSwapOutline),
                  })
         {
             try { check(); }
@@ -371,6 +377,589 @@ public partial class InteractDrawsCheck : Node
         foreach (var kind in new[] { InteractObjectMessage.KindDisplayImage, InteractObjectMessage.KindGuildPoster })
             if (!kinds.ContainsKey(kind)) fails.Add($"outline: no object of kind {kind} on the checked fields");
         GD.Print("interact draws check: outlined kinds " + string.Join(", ", kinds.Select(kv => $"{kv.Key}x{kv.Value}")));
+    }
+
+    /// <summary>
+    /// GitHub issue #176: Dance Dance Stop floor lights (ke_in_funct_light_a02.kfm on 61000008_me / 61000022_me) and other
+    /// interact actors and meshes with "noOutline" UserPropBuffer subtrees (FUN_141b71f20 @0x141b71f20, util.cpp:1407-1409):
+    /// highlighting a lit floor light must outline only its ground puck (ke_in_prop_light_A02), skipping the 5.4x-scaled
+    /// Cone03 glow disc (Editable Poly, tagged noOutline). Also checks every distinct interact actor model on 61000022_me
+    /// and a MultiMesh MS2InteractMesh with a noOutline subtree (02020301_bf, ks_quest_detonator_a02.nif).
+    /// </summary>
+    void CheckInteractNoOutline()
+    {
+        var packs = PackSet.Shared(Settings.DataDir);
+        var flats = new FlatLibrary(packs);
+        var assets = AssetIndex.For(packs);
+        var table = InteractObjectTable.Shared(packs);
+
+        static void AuditActorOutlines(Node root, out int drawnRegular, out int drawnNoOutline, out int outlinedRegular, out int outlinedNoOutline,
+            List<(string Name, bool NoOutline, int Copies)> details = null)
+        {
+            int reg = 0, noOut = 0, outReg = 0, outNoOut = 0;
+            void Walk(Node n)
+            {
+                if (n is MeshInstance3D mi && mi.Mesh != null
+                    && (mi.Layers & (GlowPass.Bit | OutlinePass.Bit | Field.ShimmerLayer)) == 0
+                    && mi.CastShadow != GeometryInstance3D.ShadowCastingSetting.ShadowsOnly)
+                {
+                    int copies = 0;
+                    for (int i = 0; i < mi.GetChildCount(); i++)
+                        if (mi.GetChild(i) is MeshInstance3D { Layers: OutlinePass.Bit } c && !c.IsQueuedForDeletion()) copies++;
+                    bool isNoOut = ModelBuilder.IsNoOutline(mi.Mesh);
+                    details?.Add((mi.Name.ToString(), isNoOut, copies));
+                    if (isNoOut) { noOut++; outNoOut += copies; }
+                    else { reg++; outReg += copies; }
+                }
+                for (int i = 0; i < n.GetChildCount(); i++) Walk(n.GetChild(i));
+            }
+            Walk(root);
+            drawnRegular = reg; drawnNoOutline = noOut; outlinedRegular = outReg; outlinedNoOutline = outNoOut;
+        }
+
+        int ddsLightsChecked = 0, actorModelsChecked = 0, actorNoOutlineSkipped = 0;
+        var details = new List<(string Name, bool NoOutline, int Copies)>();
+        foreach (var xblock in new[] { "61000008_me", "61000022_me" })
+        {
+            var map = FieldMap.Load(packs, flats, xblock);
+            var people = new Node3D { Name = "NoOutline_" + xblock };
+            AddChild(people);
+            var anpcs = new FieldNpcs(packs, assets, builder);
+            anpcs.PlaceActors(people, map);
+            var adraws = new FieldInteractDraws(new Dictionary<FieldEntity, List<(MultiMesh Mm, int Index)>>(), null);
+            AddChild(adraws.Fader);
+            var cam = new Camera3D();
+            AddChild(cam);
+            adraws.Outline = OutlinePass.Attach(this, cam);
+            var alive = new LiveInteractObjects(new Host { Draws = adraws }, table);
+            alive.Attach(map.Entities);
+            adraws.Bind(alive, anpcs.InteractActors);
+
+            var seenKfm = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var o in alive.All)
+            {
+                if (o.Entity == null || o.AssetType != 2 || !anpcs.InteractActors.TryGetValue(o.Entity, out var actor)) continue;
+                var kfm = o.Entity.Get("KfmAsset") ?? "";
+                if (!seenKfm.Add(kfm)) continue;
+
+                // state 1 plays the reactable sequence (e.g. ke_in_funct_light_A02_on where Cone03 scales 5.403x)
+                alive.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeState, Name = o.Name, State = 1, Kind = o.Kind });
+                int before = adraws.OutlineCopies;
+                adraws.Highlight(o, true);
+                details.Clear();
+                AuditActorOutlines(actor.Root, out int reg, out int noOut, out int outReg, out int outNoOut, details);
+                int added = adraws.OutlineCopies - before;
+                if (outNoOut != 0)
+                    fails.Add($"noOutline: {xblock} {o.Name} outlined {outNoOut} of {noOut} noOutline meshes");
+                if (outReg != reg || added != reg)
+                    fails.Add($"noOutline: {xblock} {o.Name} outlined {outReg}/{reg} regular meshes (copies added {added})");
+                var (_, kfmEntry) = assets.Resolve(kfm);
+                if (kfmEntry != null && kfmEntry.Contains("ke_in_funct_light_a02", StringComparison.OrdinalIgnoreCase))
+                {
+                    var puck = details.Where(d => d.Name == "ke_in_prop_light_A02").ToList();
+                    var glow = details.Where(d => d.Name == "Editable Poly").ToList();
+                    if (puck.Count != 1 || puck[0].NoOutline || puck[0].Copies != 1)
+                        fails.Add($"noOutline: {xblock} {o.Name} expected ke_in_prop_light_A02 outlined (1 copy, noOutline=false), got {puck.Count} matches");
+                    if (glow.Count != 1 || !glow[0].NoOutline || glow[0].Copies != 0)
+                        fails.Add($"noOutline: {xblock} {o.Name} expected Editable Poly skipped (0 copies, noOutline=true), got {glow.Count} matches");
+                    ddsLightsChecked++;
+                }
+                adraws.Highlight(o, false);
+                if (adraws.OutlineCopies != before)
+                    fails.Add($"noOutline: {xblock} {o.Name} kept outline copies after highlight off");
+                actorModelsChecked++;
+                actorNoOutlineSkipped += noOut;
+            }
+        }
+        if (ddsLightsChecked < 2) fails.Add($"noOutline: expected ke_in_funct_light_a02 checked on 61000008_me and 61000022_me, got {ddsLightsChecked}");
+
+        // MultiMesh MS2InteractMesh with a noOutline subtree (02020301_bf, ks_quest_detonator_a02.nif: 2 of 5 meshes noOutline)
+        var mb = BuildField("02020301_bf");
+        var mcam = new Camera3D();
+        AddChild(mcam);
+        mb.Draws.OutlineParent = mb.Fb.Visuals;
+        mb.Draws.Outline = OutlinePass.Attach(this, mcam);
+        mb.Draws.OutlineOnlyDraws = mb.Fb.InteractOutlineDraws;
+        int meshChecked = 0, meshSkipped = 0;
+        foreach (var o in mb.Live.All)
+        {
+            if (o.Entity == null || o.AssetType != 1 || !mb.Fb.InteractMeshDraws.TryGetValue(o.Entity, out var list)) continue;
+            int noOut = list.Count(d => ModelBuilder.IsNoOutline(d.Mm.Mesh));
+            if (noOut == 0) continue;
+            int reg = list.Count - noOut;
+            mb.State(o, 0);
+            int before = mb.Draws.OutlineCopies;
+            mb.Draws.Highlight(o, true);
+            int added = mb.Draws.OutlineCopies - before;
+            int visualCopies = 0, leakedNoOutline = 0;
+            for (int i = 0; i < mb.Fb.Visuals.GetChildCount(); i++)
+            {
+                if (mb.Fb.Visuals.GetChild(i) is MeshInstance3D { Layers: OutlinePass.Bit } c && !c.IsQueuedForDeletion())
+                {
+                    visualCopies++;
+                    if (ModelBuilder.IsNoOutline(c.Mesh)) leakedNoOutline++;
+                }
+            }
+            if (added != reg || visualCopies != reg)
+                fails.Add($"noOutline: 02020301_bf {o.Name} added {added} outline copies ({visualCopies} under Visuals), want {reg} (skipping {noOut} noOutline)");
+            if (leakedNoOutline != 0)
+                fails.Add($"noOutline: 02020301_bf {o.Name} added {leakedNoOutline} noOutline copies under Visuals");
+            mb.Draws.Highlight(o, false);
+            if (mb.Draws.OutlineCopies != before)
+                fails.Add($"noOutline: 02020301_bf {o.Name} kept outline copies after highlight off");
+            meshChecked++;
+            meshSkipped += noOut;
+            break;
+        }
+        if (meshChecked == 0) fails.Add("noOutline: 02020301_bf had no MultiMesh MS2InteractMesh with a noOutline mesh");
+        GD.Print($"interact draws check: noOutline verified on {actorModelsChecked} actor models ({ddsLightsChecked} Dance Dance Stop lights, {actorNoOutlineSkipped} noOutline skipped) and {meshChecked} MultiMesh interact mesh ({meshSkipped} noOutline skipped)");
+    }
+
+    static int CountOutlines(Node n)
+    {
+        if (n == null || !GodotObject.IsInstanceValid(n)) return 0;
+        int total = n is MeshInstance3D { Layers: OutlinePass.Bit } && !n.IsQueuedForDeletion() ? 1 : 0;
+        for (int i = 0, c = n.GetChildCount(); i < c; i++) total += CountOutlines(n.GetChild(i));
+        return total;
+    }
+
+    static int CountMeshes(Node n)
+    {
+        if (n == null || !GodotObject.IsInstanceValid(n)) return 0;
+        int total = n is MeshInstance3D { Mesh: not null } mi && (mi.Layers & (GlowPass.Bit | OutlinePass.Bit | Field.ShimmerLayer)) == 0
+            && mi.CastShadow != GeometryInstance3D.ShadowCastingSetting.ShadowsOnly && !n.IsQueuedForDeletion() ? 1 : 0;
+        for (int i = 0, c = n.GetChildCount(); i < c; i++) total += CountMeshes(n.GetChild(i));
+        return total;
+    }
+
+    /// <summary>
+    /// CollectOutlineTargets (@0x1414d39a0, ms2outlinepreprocessor.cpp:229-254) walks only the local player's own entity scene
+    /// graph and skips EffectNode (weapon enchant glows, mantle/equip idle effects, swooshes, buff/skill effects, effect dummies)
+    /// and NiPSParticleSystem; CObjectShadow (unit_14160fb10.cpp:412-413), Ridee (ridee.cpp:411-536) and CEffectObject
+    /// (nifeffectparam.cpp:685-693) are not under the player's entity scene graph at all. Other outlined owners sharing
+    /// CopyMeshes / CopyInstances (placed function cubes, interact actors) must skip the same subtrees.
+    /// </summary>
+    void CheckOutlineSkipsEffects()
+    {
+        var packs = PackSet.Shared(Settings.DataDir);
+        var mb = new ModelBuilder(ModelBuilder.SharedSpec(Settings.NifXml), packs);
+        var md = mb.LoadModel("male/m_body.nif");
+        var visual = mb.Build(md, "Male");
+        var anim = visual.GetNode<AnimationPlayer>("Model/AnimationPlayer");
+        var pc = Player.Create(visual, anim, new Movement.NxController.FaceGrids());
+        AddChild(pc);
+
+        // dress with a real +15 glowing weapon (itemenchant_RH_*) and a real mantle with idle NIF effects (itemfx_*)
+        var applier = new EquipApplier(packs, mb) { EnchantGlow = true };
+        var prevEnchantShown = EquipApplier.EnchantEffectShown;
+        EquipApplier.EnchantEffectShown = () => true;
+        try
+        {
+            int weaponId = 0;
+            foreach (int prefix in Enumerable.Range(130, 30))
+            {
+                string entry = $"itemmodel/{prefix}.xml";
+                IEnumerable<int> ids = packs.Exists("Xml", entry)
+                    ? PackXml.Parse(packs.Read("Xml", entry)).Descendants("ItemModel").Select(e => (int)e.Attribute("id"))
+                    : PerFileTable.ItemModels(packs, prefix)?.Descendants("ItemModel").Select(e => (int)e.Attribute("id")) ?? Enumerable.Empty<int>();
+                foreach (int id in ids.Where(i => i / 100000 == prefix).Take(4))
+                {
+                    var probe = mb.Build(md, "Probe"); AddChild(probe);
+                    applier.Apply(probe, md, 0, new[] { new EquipItem { Id = id, Uid = id, Slot = EquipSlot.RH, Enchant = new ItemEnchant { Level = 15 } } });
+                    if (applier.GlowNodes(probe) > 0) { weaponId = id; probe.Free(); break; }
+                    probe.Free();
+                }
+                if (weaponId != 0) break;
+            }
+            if (weaponId == 0) { fails.Add("outline effects: no glowing weapon found in data"); pc.QueueFree(); return; }
+            const int MantleNif = 11850083;    // floria fairy mantle (slot 1 idle effect NIFs on wing bones, both KMS2 and GMS2)
+            const int MantleSwoosh = 11850165; // moon rabbit cape (slot 1 idle swoosh, both KMS2 and GMS2)
+            var weaponItem = new EquipItem { Id = weaponId, Uid = weaponId, Slot = EquipSlot.RH, Enchant = new ItemEnchant { Level = 15 } };
+            var mantleItem = new EquipItem { Id = MantleNif, Uid = MantleNif, Slot = EquipSlot.MT };
+
+            static List<MeshInstance3D> NonEffectMeshes(Node root)
+            {
+                var result = new List<MeshInstance3D>();
+                void Walk(Node n)
+                {
+                    if (n == null || !GodotObject.IsInstanceValid(n) || n.IsQueuedForDeletion()) return;
+                    if (ModelBuilder.IsEffectNode(n) || n is EffectInstance or EffectObjectNode or EffectDummyNode3D or EffectBoneNode3D or Ui.SeparateNode3D or SwooshEffect or BeamEffect or LightningEffect or BlobShadow or GpuParticles3D or CpuParticles3D) return;
+                    if (n is MeshInstance3D { Mesh: not null } mi && (mi.Layers & (GlowPass.Bit | OutlinePass.Bit | Field.ShimmerLayer)) == 0
+                        && mi.CastShadow != GeometryInstance3D.ShadowCastingSetting.ShadowsOnly && !ModelBuilder.IsNoOutline(mi.Mesh))
+                        result.Add(mi);
+                    for (int i = 0, c = n.GetChildCount(); i < c; i++) Walk(n.GetChild(i));
+                }
+                Walk(root);
+                return result;
+            }
+
+            var bodyMeshes = new HashSet<MeshInstance3D>(NonEffectMeshes(visual));
+            applier.Apply(visual, md, 0, new[] { weaponItem });
+            var weaponMeshes = NonEffectMeshes(visual).Where(m => !bodyMeshes.Contains(m)).ToList();
+            applier.Reapply(visual, new[] { weaponItem, mantleItem });
+            var weaponSet = new HashSet<MeshInstance3D>(weaponMeshes);
+            var mantleMeshes = NonEffectMeshes(visual).Where(m => !bodyMeshes.Contains(m) && !weaponSet.Contains(m)).ToList();
+            if (weaponMeshes.Count == 0) fails.Add($"outline effects: weapon {weaponId} added no own meshes");
+            if (mantleMeshes.Count == 0) fails.Add($"outline effects: mantle {MantleNif} added no own meshes");
+
+            var enchantNodes = visual.FindChildren("itemenchant_*", "", true, false).ToList();
+            var mantleFxNodes = visual.FindChildren($"itemfx_{MantleNif}_*", "", true, false).ToList();
+            int enchantMeshes = enchantNodes.Sum(CountMeshes);
+            int mantleFxMeshes = mantleFxNodes.Sum(CountMeshes);
+            if (enchantMeshes == 0) fails.Add($"outline effects: weapon {weaponId} +15 produced no enchant effect meshes");
+            if (mantleFxMeshes == 0) fails.Add($"outline effects: mantle {MantleNif} produced no idle effect meshes");
+
+            // also attach a CarriedModel on Extra_Point01 (non-skipped), a 0x400 particle-flagged mesh (skipped),
+            // plus buff EffectInstance, EffectDummyNode3D, EffectBoneNode3D, SeparateNode3D, EffectObjectNode,
+            // BlobShadow, GpuParticles3D, CpuParticles3D, and a Mount under pc
+            var skel = visual.GetNode<Skeleton3D>("Model/" + ModelBuilder.SkeletonName);
+            var box = new BoxMesh { Size = Vector3.One };
+
+            int carryBone = skel.FindBone(Look.CarriedModel.Point);
+            if (carryBone < 0) fails.Add($"outline effects: body skeleton lacks {Look.CarriedModel.Point}");
+            var carryAtt = new BoneAttachment3D { Name = "CubeGuide2_attach", BoneName = Look.CarriedModel.Point };
+            var carryModel = new Node3D { Name = "CubeGuide2" };
+            var carryMesh = new MeshInstance3D { Name = "CarryMesh", Mesh = box };
+            carryModel.AddChild(carryMesh);
+            carryAtt.AddChild(carryModel);
+            skel.AddChild(carryAtt);
+
+            var flag400Mesh = new ArrayMesh();
+            ModelBuilder.TagMaterialType(flag400Mesh, new ModelMesh { Flags = 0x400 });
+            var flag400Mi = new MeshInstance3D { Name = "Flag400Mesh", Mesh = flag400Mesh };
+            skel.AddChild(flag400Mi);
+            if (!ModelBuilder.IsNoOutline(flag400Mesh)) fails.Add("outline effects: 0x400-flag mesh was not tagged NoOutlineMeta");
+
+            // buff/skill EffectInstance attached under visual
+            string fxNif = packs.List("Resource/Model/Effect").First(e => e.EndsWith(".nif", StringComparison.OrdinalIgnoreCase));
+            var fxScene = EffectScene.Load(NifFile.Load(mb.Spec, packs.Read("Resource/Model/Effect", fxNif)));
+            var buffFx = new EffectInstance(fxScene, mb, 100f, 1) { Name = "BuffFx" };
+            buffFx.AddChild(new MeshInstance3D { Name = "BuffPlane", Mesh = box });
+            var fxBone = new EffectBoneNode3D { Name = "fx_Bip01", BoneName = skel.GetBoneName(0), Bone = 0 };
+            fxBone.AddChild(buffFx);
+            skel.AddChild(fxBone);
+
+            var fxDummy = new EffectDummyNode3D { Name = "fxd_Eff_Body" };
+            fxDummy.AddChild(new MeshInstance3D { Name = "DummyPlane", Mesh = box });
+            skel.AddChild(fxDummy);
+
+            var sep = new Ui.SeparateNode3D(true, false, false) { Name = "SeparateFx" };
+            sep.AddChild(new MeshInstance3D { Name = "SepPlane", Mesh = box });
+            skel.AddChild(sep);
+
+            var eoModel = EffectObjectModel.Get(packs, mb, "11001560_M_Vision");
+            var eo = eoModel != null ? new EffectObjectNode(packs, mb, eoModel, new EffectPart(), null, -1f) { Name = "SkillEffectObj" } : null;
+            if (eo != null)
+            {
+                eo.AddChild(new MeshInstance3D { Name = "EoMesh", Mesh = box });
+                skel.AddChild(eo);
+            }
+
+            var gpuP = new GpuParticles3D { Name = "GpuParticles" };
+            gpuP.AddChild(new MeshInstance3D { Name = "GpuChild", Mesh = box });
+            skel.AddChild(gpuP);
+
+            var cpuP = new CpuParticles3D { Name = "CpuParticles" };
+            cpuP.AddChild(new MeshInstance3D { Name = "CpuChild", Mesh = box });
+            skel.AddChild(cpuP);
+
+            // BlobShadow under pc (as FieldShadows.Character adds it)
+            BlobShadow.Load(packs);
+            var shadow = BlobShadow.Add(pc, 100f, 3f);
+            if (shadow == null) fails.Add("outline effects: BlobShadow.Add returned null");
+
+            // Mount under pc (as Player.RideOn adds Mount.Visual + its BlobShadow + loop EffectInstance)
+            Mount mount = null;
+            try { mount = Mount.Load(packs, mb, 20910003); } catch { }
+            if (mount != null)
+            {
+                pc.AddChild(mount.Visual);
+                BlobShadow.Add(mount.Visual, 100f, 1f);
+                var mfx = new EffectInstance(fxScene, mb, 100f, 2) { Name = "MountLoopFx" };
+                mfx.AddChild(new MeshInstance3D { Name = "MountFxPlane", Mesh = box });
+                mount.Visual.AddChild(mfx);
+            }
+
+            // check with Player = () => pc.Visual (matching Field.cs and client CollectOutlineTargets walking MyPC's entity only)
+            var cam = new Camera3D();
+            AddChild(cam);
+            var targetMesh = new MeshInstance3D { Name = "PlacedTarget", Mesh = box };
+            var placedRoot = new Node3D { Name = "PlacedCube" };
+            placedRoot.AddChild(targetMesh);
+            var placedFx = new EffectInstance(fxScene, mb, 100f, 3) { Name = "PlacedFx" };
+            placedFx.AddChild(new MeshInstance3D { Name = "PlacedFxPlane", Mesh = box });
+            placedRoot.AddChild(placedFx);
+            var placedShadow = BlobShadow.Add(placedRoot, 80f, 1f);
+            var placedMm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = box, InstanceCount = 1 };
+            InstanceRows.SetTransform(placedMm, 0, Transform3D.Identity);
+            placedRoot.AddChild(new MultiMeshInstance3D { Name = "PlacedMmi", Multimesh = placedMm });
+            var placedFxMmi = new EffectInstance(fxScene, mb, 100f, 4) { Name = "PlacedFxMmiHolder" };
+            placedFxMmi.AddChild(new MultiMeshInstance3D { Name = "PlacedFxMmi", Multimesh = placedMm });
+            placedRoot.AddChild(placedFxMmi);
+            AddChild(placedRoot);
+
+            var testDraws = new FieldInteractDraws(new Dictionary<FieldEntity, List<(MultiMesh Mm, int Index)>>(), null)
+            {
+                OutlineParent = placedRoot,
+                Outline = OutlinePass.Attach(this, cam),
+                Player = () => pc.Visual,
+                PlacedNode = k => k == 1 ? placedRoot : null,
+            };
+            testDraws.HighlightPlaced(1, true);
+
+            static int OwnOutline(MeshInstance3D mi)
+            {
+                int n = 0;
+                for (int i = 0, c = mi.GetChildCount(); i < c; i++)
+                    if (mi.GetChild(i) is MeshInstance3D { Layers: OutlinePass.Bit } ch && !ch.IsQueuedForDeletion()) n++;
+                return n;
+            }
+
+            int visualOutlines = CountOutlines(visual);
+            int weaponOwnOutlines = weaponMeshes.Sum(OwnOutline);
+            int mantleOwnOutlines = mantleMeshes.Sum(OwnOutline);
+            int carryOutlines = CountOutlines(carryModel);
+            int flag400Outlines = CountOutlines(flag400Mi);
+            int enchantOutlines = enchantNodes.Sum(CountOutlines);
+            int mantleFxOutlines = mantleFxNodes.Sum(CountOutlines);
+            int buffOutlines = CountOutlines(fxBone) + CountOutlines(fxDummy) + CountOutlines(sep) + CountOutlines(eo) + CountOutlines(gpuP) + CountOutlines(cpuP);
+            int shadowOutlines = CountOutlines(shadow);
+            int mountOutlines = mount != null ? CountOutlines(mount.Visual) : 0;
+            int placedOutlines = CountOutlines(targetMesh) + CountOutlines(placedRoot.GetNode("PlacedMmi"));
+            int placedLeaked = CountOutlines(placedFx) + CountOutlines(placedShadow) + CountOutlines(placedFxMmi);
+
+            if (visualOutlines <= 0) fails.Add("outline effects: player body/equips got no black outline occluder copies");
+            if (weaponOwnOutlines != weaponMeshes.Count) fails.Add($"outline effects: weapon own meshes got {weaponOwnOutlines} outline copies, want {weaponMeshes.Count}");
+            if (mantleOwnOutlines != mantleMeshes.Count) fails.Add($"outline effects: mantle own meshes got {mantleOwnOutlines} outline copies, want {mantleMeshes.Count}");
+            if (carryOutlines != 1) fails.Add($"outline effects: CarriedModel on {Look.CarriedModel.Point} got {carryOutlines} outline copies, want 1");
+            if (flag400Outlines != 0) fails.Add($"outline effects: 0x400-flag mesh leaked {flag400Outlines} outline copies");
+            if (enchantOutlines != 0) fails.Add($"outline effects: weapon enchant effect planes leaked {enchantOutlines} outline copies (of {enchantMeshes} meshes)");
+            if (mantleFxOutlines != 0) fails.Add($"outline effects: mantle idle effect planes leaked {mantleFxOutlines} outline copies (of {mantleFxMeshes} meshes)");
+            if (buffOutlines != 0) fails.Add($"outline effects: attached buff/dummy/separate/effectObject/particle nodes leaked {buffOutlines} outline copies");
+            if (shadowOutlines != 0) fails.Add($"outline effects: BlobShadow leaked {shadowOutlines} outline copies");
+            if (mountOutlines != 0) fails.Add($"outline effects: Mount.Visual leaked {mountOutlines} outline copies under Player = () => pc.Visual");
+            if (placedOutlines != 2) fails.Add($"outline effects: placed cube real meshes got {placedOutlines} outline copies, want 2");
+            if (placedLeaked != 0) fails.Add($"outline effects: placed cube effect/shadow subtrees leaked {placedLeaked} outline copies");
+
+            // also test passing pc directly (covering BlobShadow and Mount loopEffect even if root is Player) and a real mantle swoosh
+            testDraws.HighlightPlaced(1, false);
+            var swooshVisual = mb.Build(md, "SwooshPc"); AddChild(swooshVisual);
+            var swApplier = new EquipApplier(packs, mb);
+            swApplier.Apply(swooshVisual, md, 0, new[] { new EquipItem { Id = MantleSwoosh, Uid = MantleSwoosh, Slot = EquipSlot.MT } });
+            var swooshes = swooshVisual.FindChildren($"itemfx_{MantleSwoosh}_*", "", true, false).OfType<SwooshEffect>().ToList();
+            if (swooshes.Count == 0) fails.Add($"outline effects: mantle {MantleSwoosh} made no SwooshEffect");
+            testDraws.Player = () => pc;
+            testDraws.HighlightPlaced(1, true);
+            if (CountOutlines(shadow) != 0) fails.Add($"outline effects: direct Player root leaked {CountOutlines(shadow)} BlobShadow outline copies");
+            if (mount != null && CountOutlines(mount.Visual.GetNodeOrNull("MountLoopFx")) != 0)
+                fails.Add("outline effects: direct Player root leaked Mount loop EffectInstance outline copies");
+            testDraws.HighlightPlaced(1, false);
+            testDraws.Player = () => swooshVisual;
+            testDraws.HighlightPlaced(1, true);
+            int swooshOutlines = swooshes.Sum(CountOutlines);
+            if (swooshOutlines != 0) fails.Add($"outline effects: mantle SwooshEffect leaked {swooshOutlines} outline copies");
+
+            // steady-state UpdateOutline path allocates 0 bytes when nothing changes
+            testDraws.HighlightPlaced(1, false);
+            testDraws.HighlightPlaced(999, false);
+            long alloc0 = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 10; i++) testDraws.HighlightPlaced(999, false);
+            long alloc = GC.GetAllocatedBytesForCurrentThread() - alloc0;
+            if (alloc != 0) fails.Add($"outline effects: idle UpdateOutline path allocated {alloc} B over 10 calls");
+
+            GD.Print($"interact draws check: outline skips effects (weapon {weaponId} own {weaponOwnOutlines}/{weaponMeshes.Count} enchant {enchantMeshes}, mantle {MantleNif} own {mantleOwnOutlines}/{mantleMeshes.Count} fx {mantleFxMeshes}, carry {carryOutlines}, flag400 {flag400Outlines}, swooshes {swooshes.Count}, player outlines {visualOutlines}, leaked 0, idle alloc {alloc} B)");
+            swooshVisual.QueueFree();
+            placedRoot.QueueFree();
+            pc.QueueFree();
+        }
+        finally { EquipApplier.EnchantEffectShown = prevEnchantShown; }
+        if (!ReferenceEquals(EquipApplier.EnchantEffectShown, prevEnchantShown))
+            fails.Add("outline effects: EquipApplier.EnchantEffectShown was not restored");
+    }
+
+    /// <summary>
+    /// Spawned MS2InteractMesh asset/visibility swaps while highlighted (CInteractObject::SetVisible @0x1413fdca0,
+    /// interactobject.cpp:485-494 -> SetEntityHighlight, called on every InteractAction::vfunc_1 poll at
+    /// actionkeyobject.cpp:1470), plus sweep of FieldProps interact meshes and placed/spawned interact actors.
+    /// </summary>
+    void CheckSpawnedMeshAndSwapOutline()
+    {
+        var packs = PackSet.Shared(Settings.DataDir);
+        var assets = AssetIndex.For(packs);
+        // find two distinct scenegraph NIF stems from the loaded field's interact meshes (AssetA / AssetB, present on both KMS2 and GMS2)
+        var stems = new List<string>();
+        foreach (var o in live.All.Where(o => o.AssetType == 1))
+        {
+            foreach (var asset in new[] { o.AssetA, o.AssetB })
+            {
+                if (string.IsNullOrEmpty(asset)) continue;
+                var (_, entry) = assets.Resolve(asset);
+                if (string.IsNullOrEmpty(entry)) continue;
+                string stem = System.IO.Path.GetFileNameWithoutExtension(entry);
+                if (fb.ScenegraphModel("urn:gamebryo-scenegraph:" + stem) != null && !stems.Contains(stem, StringComparer.OrdinalIgnoreCase))
+                {
+                    stems.Add(stem);
+                    if (stems.Count == 2) break;
+                }
+            }
+            if (stems.Count == 2) break;
+        }
+        if (stems.Count < 2) { fails.Add($"spawned mesh outline: found only {stems.Count} scenegraph stems"); return; }
+
+        var cam = new Camera3D();
+        AddChild(cam);
+        var spawnRoot = new Node3D { Name = "SpawnedMeshOutlineRoot" };
+        AddChild(spawnRoot);
+        var sDraws = new FieldInteractDraws(new Dictionary<FieldEntity, List<(MultiMesh Mm, int Index)>>(), null)
+        {
+            OutlineParent = spawnRoot,
+            Outline = OutlinePass.Attach(this, cam),
+        };
+        AddChild(sDraws.Fader);
+        var sLive = new LiveInteractObjects(new Host { Draws = sDraws }, InteractObjectTable.Shared(packs));
+        sLive.Attach(Array.Empty<FieldEntity>());
+        sDraws.SpawnWith(fnpcs, spawnRoot, fb);
+        sDraws.Bind(sLive, null);
+
+        const string Name = "EventCreate_SpawnMeshOutline";
+        string assetA = "urn:gamebryo-scenegraph:" + stems[0];
+        string assetB = "urn:gamebryo-scenegraph:" + stems[1];
+        sLive.Apply(new InteractObjectMessage
+        {
+            Mode = InteractObjectMessage.ModeAdd, Name = Name, State = 0, Kind = InteractObjectMessage.KindMesh, RowId = 11000004,
+            Position = new System.Numerics.Vector3(0, 0, 0), Rotation = System.Numerics.Vector3.Zero,
+            Model = "MS2InteractMesh", AssetA = stems[0], AssetB = stems[1], Scale = 1,
+        });
+        var spawned = sLive.ByName(Name);
+        var nodeA = spawnRoot.GetNodeOrNull<Node3D>(Name + "_A");
+        var nodeB = spawnRoot.GetNodeOrNull<Node3D>(Name + "_B");
+        if (spawned == null || nodeA == null || nodeB == null)
+        {
+            fails.Add($"spawned mesh outline: failed to spawn NodeA/NodeB ({stems[0]}, {stems[1]})");
+            spawnRoot.QueueFree();
+            return;
+        }
+        void SetS(byte st) => sLive.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeState, Name = Name, State = st, Kind = InteractObjectMessage.KindMesh });
+
+        sDraws.Highlight(spawned, true);
+        int outA0 = CountOutlines(nodeA), outB0 = CountOutlines(nodeB);
+        if (outA0 <= 0 || outB0 != 0 || sDraws.OutlineCopies != outA0 || !sDraws.Outline.Active)
+            fails.Add($"spawned mesh outline state 0: NodeA={outA0}, NodeB={outB0}, total={sDraws.OutlineCopies}, active={sDraws.Outline.Active}");
+
+        // state 0 -> 1 while highlighted: NodeA hides, NodeB shows -> outline must move to NodeB
+        SetS(1);
+        int outA1 = CountOutlines(nodeA), outB1 = CountOutlines(nodeB);
+        if (outA1 != 0 || outB1 <= 0 || sDraws.OutlineCopies != outB1 || !sDraws.Outline.Active)
+            fails.Add($"spawned mesh outline state 1 (swap A->B): NodeA={outA1}, NodeB={outB1}, total={sDraws.OutlineCopies}, active={sDraws.Outline.Active}");
+
+        // state 1 -> 2 while highlighted: both hidden -> outline copies must clear and pass go idle
+        SetS(2);
+        int outA2 = CountOutlines(nodeA), outB2 = CountOutlines(nodeB);
+        if (outA2 != 0 || outB2 != 0 || sDraws.OutlineCopies != 0 || sDraws.Outline.Active)
+            fails.Add($"spawned mesh outline state 2 (hidden): NodeA={outA2}, NodeB={outB2}, total={sDraws.OutlineCopies}, active={sDraws.Outline.Active}");
+
+        // state 2 -> 0 while highlighted: NodeA shows again -> outline must return to NodeA
+        SetS(0);
+        int outA3 = CountOutlines(nodeA), outB3 = CountOutlines(nodeB);
+        if (outA3 <= 0 || outB3 != 0 || sDraws.OutlineCopies != outA3 || !sDraws.Outline.Active)
+            fails.Add($"spawned mesh outline state 0 (from 2): NodeA={outA3}, NodeB={outB3}, total={sDraws.OutlineCopies}, active={sDraws.Outline.Active}");
+
+        // ReactObjectAni swap while highlighted
+        sDraws.ReactObjectAni(spawned, assetB);
+        if (CountOutlines(nodeA) != 0 || CountOutlines(nodeB) <= 0)
+            fails.Add($"spawned mesh outline ReactObjectAni->B: NodeA={CountOutlines(nodeA)}, NodeB={CountOutlines(nodeB)}");
+        sDraws.ReactObjectAni(spawned, assetA);
+        if (CountOutlines(nodeA) <= 0 || CountOutlines(nodeB) != 0)
+            fails.Add($"spawned mesh outline ReactObjectAni->A: NodeA={CountOutlines(nodeA)}, NodeB={CountOutlines(nodeB)}");
+        sDraws.Highlight(spawned, false);
+
+        // ownless spawned mesh (unresolved AssetA, valid AssetB): state 0 -> 1 -> 0 while highlighted
+        const string OwnlessName = "EventCreate_SpawnOwnless";
+        sLive.Apply(new InteractObjectMessage
+        {
+            Mode = InteractObjectMessage.ModeAdd, Name = OwnlessName, State = 0, Kind = InteractObjectMessage.KindMesh, RowId = 11000004,
+            Position = new System.Numerics.Vector3(300, 0, 0), Rotation = System.Numerics.Vector3.Zero,
+            Model = "MS2InteractMesh", AssetA = "no_such_nif_asset_a", AssetB = stems[1], Scale = 1,
+        });
+        var ownless = sLive.ByName(OwnlessName);
+        var ownlessB = spawnRoot.GetNodeOrNull<Node3D>(OwnlessName + "_B");
+        sDraws.Highlight(ownless, true);
+        if (sDraws.OutlineCopies != 0 || sDraws.Outline.Active)
+            fails.Add($"ownless spawned mesh state 0: copies={sDraws.OutlineCopies}, active={sDraws.Outline.Active}");
+        sLive.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeState, Name = OwnlessName, State = 1, Kind = InteractObjectMessage.KindMesh });
+        if (CountOutlines(ownlessB) <= 0 || !sDraws.Outline.Active)
+            fails.Add($"ownless spawned mesh state 1: NodeB={CountOutlines(ownlessB)}, active={sDraws.Outline.Active}");
+        sDraws.Highlight(ownless, false);
+
+        // sweep 2: FieldProps interact mesh swap while highlighted (02000332_bf has ownProps; 02000312_bf has reactable twins)
+        foreach (var (px, wantOwn, wantTwin) in new[] { ("02000332_bf", true, false), ("02000312_bf", false, true) })
+        {
+            var bp = BuildField(px);
+            bp.Draws.OutlineParent = bp.Fb.Visuals;
+            bp.Draws.Outline = OutlinePass.Attach(this, cam);
+            var propObj = bp.Live.All.FirstOrDefault(o => o.AssetType == 1 && (wantOwn ? bp.Fb.DrawnElsewhere.Contains(o.Entity) : bp.Draws.ReactableProp(o.Entity) != null));
+            if (propObj == null) { fails.Add($"FieldProps outline ({px}): no target object found"); continue; }
+            var ownNode = bp.Fb.DrawnElsewhere.Contains(propObj.Entity) ? bp.Props.NodeOf(propObj.Entity) : null;
+            var twinNode = bp.Draws.ReactableProp(propObj.Entity) is { } tw ? bp.Props.NodeOf(tw) : null;
+            bp.Draws.Highlight(propObj, true);
+            if (ownNode != null && CountOutlines(ownNode) <= 0)
+                fails.Add($"FieldProps outline ({px}) state 0: own={CountOutlines(ownNode)}, want >0");
+            if (twinNode != null && CountOutlines(twinNode) != 0)
+                fails.Add($"FieldProps outline ({px}) state 0: hidden twin leaked {CountOutlines(twinNode)} outline copies");
+            bp.State(propObj, 1);
+            if (ownNode != null && CountOutlines(ownNode) != 0)
+                fails.Add($"FieldProps outline ({px}) state 1: hidden own leaked {CountOutlines(ownNode)} outline copies");
+            if (twinNode != null && CountOutlines(twinNode) <= 0)
+                fails.Add($"FieldProps outline ({px}) state 1: twin={CountOutlines(twinNode)}, want >0");
+            bp.State(propObj, 2);
+            if (bp.Draws.OutlineCopies != 0 || bp.Draws.Outline.Active)
+                fails.Add($"FieldProps outline ({px}) state 2 (hidden): copies={bp.Draws.OutlineCopies}, active={bp.Draws.Outline.Active}");
+            bp.State(propObj, 0);
+            if (ownNode != null && CountOutlines(ownNode) <= 0)
+                fails.Add($"FieldProps outline ({px}) state 0 (restored): own={CountOutlines(ownNode)}, want >0");
+            if (twinNode != null && CountOutlines(twinNode) != 0)
+                fails.Add($"FieldProps outline ({px}) state 0 (restored): hidden twin leaked {CountOutlines(twinNode)} outline copies");
+            bp.Draws.Highlight(propObj, false);
+        }
+
+        // sweep 3: spawned interact actor visibility swap while highlighted (state 1 -> 2 -> 0)
+        const string ActorName = "EventCreate_ActorOutline";
+        sLive.Apply(new InteractObjectMessage
+        {
+            Mode = InteractObjectMessage.ModeAdd, Name = ActorName, State = 1, Kind = InteractObjectMessage.KindMesh, RowId = 11000004,
+            Position = new System.Numerics.Vector3(600, 0, 0), Rotation = System.Numerics.Vector3.Zero,
+            Model = "MS2InteractActor", Anim = "interaction_chestA_01", AssetA = "Opened_A", AssetB = "Idle_A", Scale = 1,
+        });
+        var actObj = sLive.ByName(ActorName);
+        var actNode = sDraws.Actor(actObj)?.Root;
+        if (actObj != null && actNode != null)
+        {
+            sDraws.Highlight(actObj, true);
+            if (CountOutlines(actNode) <= 0 || !sDraws.Outline.Active)
+                fails.Add($"actor outline state 1: copies={CountOutlines(actNode)}, active={sDraws.Outline.Active}");
+            sLive.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeState, Name = ActorName, State = 2, Kind = InteractObjectMessage.KindMesh });
+            if (CountOutlines(actNode) != 0 || sDraws.OutlineCopies != 0 || sDraws.Outline.Active)
+                fails.Add($"actor outline state 2 (hidden): copies={CountOutlines(actNode)}, total={sDraws.OutlineCopies}, active={sDraws.Outline.Active}");
+            sLive.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeState, Name = ActorName, State = 0, Kind = InteractObjectMessage.KindMesh });
+            if (CountOutlines(actNode) <= 0 || !sDraws.Outline.Active)
+                fails.Add($"actor outline state 0 (shown): copies={CountOutlines(actNode)}, active={sDraws.Outline.Active}");
+
+            // freed actor root: Highlight, SetVisible (via state toggle), and Drawn must not throw ObjectDisposedException
+            actNode.Free();
+            sDraws.Highlight(actObj, true);
+            if (sDraws.OutlineCopies != 0 || sDraws.Outline.Active)
+                fails.Add($"freed actor outline Highlight: copies={sDraws.OutlineCopies}, active={sDraws.Outline.Active}");
+            sLive.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeState, Name = ActorName, State = 2, Kind = InteractObjectMessage.KindMesh });
+            sLive.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeState, Name = ActorName, State = 1, Kind = InteractObjectMessage.KindMesh });
+            sLive.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeState, Name = ActorName, State = 0, Kind = InteractObjectMessage.KindMesh });
+            if (sDraws.Drawn(actObj) != false)
+                fails.Add($"freed actor Drawn: {sDraws.Drawn(actObj)}, want false");
+            sDraws.Highlight(actObj, false);
+        }
+
+        GD.Print($"interact draws check: spawned mesh ({stems[0]} <-> {stems[1]}), FieldProps and actor swap outlines verified");
+        sDraws.Detach();
+        spawnRoot.QueueFree();
     }
 
     /// <summary>02000348_bf: an interact mesh hidden at the load, drawn once registered.</summary>

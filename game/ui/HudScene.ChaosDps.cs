@@ -24,10 +24,23 @@ public partial class HudScene
     /// <summary>IsChaosDamageMeterOn (@0x14125bba0 family): the switch and the allowed flag of the saved interface option.</summary>
     static bool ChaosMeterOn() => GameOptions.Current.InterfaceOption is { EnableChaosDamageMeter: true, ChaosDamageMeterAllowed: true };
 
-    /// <summary>The game scene's open list (uiservice.cpp:751-754): the meter on and in a party.</summary>
+    /// <summary>The game scene's open list (uiservice.cpp:751-754): the meter on and in a party, with opt-in saved state.</summary>
     void ChaosDpsOnEntry()
     {
-        if (ChaosMeterOn() && partyBook?.IsInParty == true)
+        if (partyBook?.IsInParty != true) return;
+        if (Settings.RememberUtilityPanels
+            && UtilityPanelState.ReadOpen(CharacterFolder.ForChosen(), "ChaosDPSDialog") is bool savedOpen)
+        {
+            bool allowed = GameOptions.Current.InterfaceOption is { ChaosDamageMeterAllowed: true };
+            if (savedOpen && allowed)
+            {
+                if (GameOptions.Current.InterfaceOption is { } o) o.EnableChaosDamageMeter = true;
+                if (ChaosDpsOpen) chaosDps.RestartAtFieldEntry();
+                else OpenChaosDps();
+            }
+            return;
+        }
+        if (ChaosMeterOn())
         {
             if (ChaosDpsOpen) chaosDps.RestartAtFieldEntry();   // the client loads the dialog anew here: OnLoadComplete starts the group
             else OpenChaosDps();
@@ -38,12 +51,25 @@ public partial class HudScene
     /// under IsChaosDamageMeterOn.</summary>
     void ChaosDpsOnPartyOpen()
     {
+        if (Settings.RememberUtilityPanels
+            && UtilityPanelState.ReadOpen(CharacterFolder.ForChosen(), "ChaosDPSDialog") is bool savedOpen)
+        {
+            bool allowed = GameOptions.Current.InterfaceOption is { ChaosDamageMeterAllowed: true };
+            if (savedOpen && allowed)
+            {
+                if (GameOptions.Current.InterfaceOption is { } o) o.EnableChaosDamageMeter = true;
+                OpenChaosDps();
+            }
+            return;
+        }
         if (ChaosMeterOn()) OpenChaosDps();
     }
 
     /// <summary>The options' Apply (gameoptionstruct.cpp:376-384): OpenDialog(0x4f23) while the meter is on and in a party; CloseDialog when it is off.</summary>
     void ShowChaosDps(bool on)
     {
+        if (Settings.RememberUtilityPanels)
+            UtilityPanelState.WriteOpen(CharacterFolder.ForChosen(), "ChaosDPSDialog", on);
         if (on) { if (partyBook?.IsInParty == true) OpenChaosDps(); }
         else if (ChaosDpsOpen) chaosDps.CloseKeepingTheGroup();
     }
@@ -64,6 +90,7 @@ public partial class HudScene
             FeatureEnabled = () => hudModel.IsFeatureEnabled(0xbe),
             ClearMeterOption = () => { if (GameOptions.Current.InterfaceOption is { } o) o.EnableChaosDamageMeter = false; },
             PartyChat = text => ChatLog.SendUserChat(new UserChatRequest(7, text, "", 0)),
+            RememberState = Settings.RememberUtilityPanels,
         };
         if (live.GameSession is { } gs) c.ServerNow = () => gs.ServerTime;
         var m = new MovieDialog(assets, c, menuModel, ScreenMode.PixelSize(GetWindow()));

@@ -19,10 +19,10 @@ public class PoolThreadEngineCallTests
 
     static readonly Site[] Reviewed =
     {
-        new("audio/FieldAudio.cs", "SafeDecode.Try(clip, () => MpegStream.Open(clip.Mp3), out var failure)", "poolGate",
-            "DecodeSegment, every music segment made ready (the cue's, the next one's, an outgoing voice's): MpegStream, MpegFrameRun, " +
-            "SafeDecode and ToBytes are Ms2.Audio (no engine); the warnings and the stream builds run under poolGate while " +
-            "poolClosed is unset (_ExitTree sets it); the segment goes to the main thread"),
+        new("audio/FieldAudio.cs", "SafeDecode.Try(clip, () => MpegStream.Open(clip.Mp3), out var failure)", "sink.Gate",
+            "DecodeSegmentInto, every music segment made ready (the cue's, the next one's, an outgoing voice's): MpegStream, MpegFrameRun, " +
+            "SafeDecode and ToBytes are Ms2.Audio (no engine); the warnings and the stream builds run under sink.Gate while " +
+            "sink.Closed is unset (closed on uncarried _ExitTree, DropCarriedMusic, and MusicCarrier._ExitTree); the segment goes to the main thread"),
         new("audio/FieldAudio.cs", "if (!System.Threading.Volatile.Read(ref poolClosed)) result = work();", null,
             "OnPool, PredecodeHitSounds' attack materials read ahead (SkillDamageTable.AttackMaterials, Ms2.Ui, its load under " +
             "the table's lock), no engine; skipped once _ExitTree sets poolClosed; the warning goes through EngineCalls and the " +
@@ -53,6 +53,10 @@ public class PoolThreadEngineCallTests
             "Precompiled.AssemblyDirs) and its log lines go through EngineCalls (DataCache, UiCode, Precompiled.Compile too)"),
         new("scripts/world/FieldContents.cs", "Npcs(packs); Regions(packs);", null,
             "src tables; the options (whose first load calls the engine) are read on the main thread first"),
+        new("scripts/Field.cs", "FieldMap.Load(packs, f, fieldName)", null,
+            "staged field load off-thread parse: UiCode.RootPath is initialized on the main thread first; AssetIndex.For, FlatLibrary, and FieldMap.Load are pure Ms2.Formats reads over PackSet with no engine calls; awaited on the main thread while polling NextFrame"),
+        new("scripts/Field.cs", ".ContinueWith(static t => _ = t.Exception", null,
+            "observes exceptions on an abandoned off-thread FieldMap load if the field exits the tree before awaiting loadTask; no engine call"),
         new("scripts/world/NpcTalk.cs", "Task.Run(() => NewScripts(packs, language))", null,
             "PrefetchScripts, the npc script table read ahead of the first talk check: NpcScriptTable, GameStrings and " +
             "FeatureElements (Ms2.Formats, PackSet reads: no engine); the string language (an options read) is taken on the " +
@@ -199,14 +203,16 @@ public class PoolThreadEngineCallTests
             "the same read the prep's ReadModel makes (KfAnimation, NifFile and the companion keys from PackSet reads, " +
             "OffscreenAnimation.Reach over the model's bones and meshes, which nothing changes after the load; Ms2.Formats, no " +
             "engine); its warnings are kept in the result and pushed by the main thread when it takes the clips (TakeClipRead)"),
-        new("net/EquipApplier.Prep.cs", "Task.Run(() => ReadGear(p))", null,
-            "an entering player's worn models ahead of the dress: KfmFile, NifFile and ModelData from PackSet reads (ModelBuilder." +
-            "ReadModelOff, Ms2.Formats, no engine; the load warnings are kept in the prep and pushed by the main thread in Take) and " +
-            "ModelBuilder.FindQuiet (PackSet lookups, no warning); the main thread only reads the prep after the task ends"),
-        new("net/EquipApplier.Prep.cs", "Task.Run(() => DecodeGear(p))", null,
-            "an entering player's texture pixels ahead of the dress: ModelBuilder.DecodeOffThread reads the entry, then builds and " +
-            "loads the Image under EngineCalls.Gate while the quit has not closed it; a prep dropped meanwhile (the layer left) has " +
-            "the worker dispose its images under the same gate; the textures are made on the main thread (ModelBuilder.Dds)"),
+        new("net/EquipApplier.Prep.cs", "Task.Run(() => ReadGear(batch))", null,
+            "entering players' worn models ahead of the dress, each model once for every prep that lists it: KfmFile, NifFile and " +
+            "ModelData from PackSet reads (ModelBuilder.ReadModelOff, Ms2.Formats, no engine; the load warnings are kept in the " +
+            "model and pushed by the main thread in its first Take) and ModelBuilder.FindQuiet (PackSet lookups, no warning); the " +
+            "main thread only reads a model after the task ends"),
+        new("net/EquipApplier.Prep.cs", "Task.Run(() => DecodeGear(decode))", null,
+            "entering players' texture pixels ahead of the dress, each texture once for every prep that needs it: ModelBuilder." +
+            "DecodeOffThread reads the entry, then builds and loads the Image under EngineCalls.Gate while the quit has not closed " +
+            "it, and sets it on the texture under the same gate; a texture every prep let go meanwhile (its players or the layer " +
+            "left) has the worker dispose its image under that gate; the textures are made on the main thread (ModelBuilder.Dds)"),
         new("net/NpcLayer.Prep.cs", "Task.Run(() => ReadModel(p))", null,
             "a field npc's model ahead of its prep step or spawn: KfmFile, NifFile and ModelData from PackSet reads (Ms2.Formats, " +
             "no engine; the load warnings are pushed by the main thread when it takes the model) and ModelBuilder.FindQuiet (PackSet " +
@@ -245,6 +251,8 @@ public class PoolThreadEngineCallTests
             "SkySight.Release on a bake still running: disposes the cancel source once the bake ends (no engine call)"),
         new("scripts/StallRecorder.cs", "new Thread(sampler.Run)", null,
             "the stall recorder's sampler (off unless MS2_STALL is set): reads /proc and writes its TSV, no engine call; the recorder stops and joins it when it leaves the tree"),
+        new("scripts/UpdateCheckHost.cs", "Task.Run(() => RunCheckOffThread(", null,
+            "daily GitHub release update check: plain HTTPS GET and JSON/cache read/write in Ms2.Formats outside the gate, then stores result in a volatile holder and runs CallDeferred back to CheckCompleted under EngineCalls.Gate while EngineCalls.Closed is unset"),
         new("tests/ShaderCompileCheck.cs", "Thread.Sleep((int)((LimitSeconds + 60) * 1000))", null,
             "the shader compile check scene's watchdog: sleeps past the scene's own time limit, then ends the process if the scene has not finished; no engine call"),
         new("tests/ShaderCompileCheck.cs", "Thread.Sleep(20000)", null,

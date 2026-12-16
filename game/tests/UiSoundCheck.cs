@@ -19,6 +19,8 @@ namespace Ms2Godot.Tests;
 /// - a click burst decodes nothing after the first click and keeps to the UI players made at open; its bytes per click
 ///   are printed beside the old path's (resolve, decode and a new stream per click);
 /// - a long row (a 10 s jingle) plays without its stream being kept for the session, while the click's is kept;
+/// - a field's sound asked ahead (the sale sign popup's) and played before its pool decode has landed takes that decode: the
+///   wave is decoded once, not again at the play;
 /// - a field move: the dialog_close asked while the old field is freed (HudScene.SwapField: CloseClosableDialogs, then the
 ///   field scene's RemoveChild and QueueFree) keeps playing after the field is gone, and a click between two fields plays,
 ///   since the UI players live on the session's node (<see cref="UiAudio"/>; this check stands in for the flow).
@@ -123,6 +125,20 @@ public partial class UiSoundCheck : Node
         if (!longPlayed) fails.Add($"{LongRow}: nothing played");
         if (players.DecodedStreams != keptBefore) fails.Add($"{LongRow}: its {players.DecodedStreams - keptBefore} stream(s) kept for the session");
         if (keptBefore == 0) fails.Add("button_click's stream was not kept");
+
+        // a field's sound asked ahead (the sale sign popup's, on a field with a sale post) and played at once, before its pool
+        // decode has landed (the results land on the main thread): the play takes that decode, the wave is decoded once
+        int atPlayBefore = players.StreamsDecodedAtPlay, takenBefore = players.StreamsTaken;
+        players.PredecodeSounds(new[] { Ms2.Ui.Hud.HouseMarkController.PopupSound });
+        bool popupPlayed = UiSound.Play(Ms2.Ui.Hud.HouseMarkController.PopupSound);
+        int popupKept = players.DecodedStreams;
+        UiSound.Play(Ms2.Ui.Hud.HouseMarkController.PopupSound);
+        GD.Print($"ui sound: sale sign popup predecoded and played at once: played {popupPlayed}, took the pool's decode " +
+                 $"{players.StreamsTaken - takenBefore}, decoded at the play {players.StreamsDecodedAtPlay - atPlayBefore}");
+        if (!popupPlayed) fails.Add("sale sign popup: nothing played");
+        if (players.StreamsTaken - takenBefore != 1) fails.Add($"sale sign popup: the play took {players.StreamsTaken - takenBefore} pool decodes, not 1");
+        if (players.StreamsDecodedAtPlay != atPlayBefore) fails.Add($"sale sign popup: {players.StreamsDecodedAtPlay - atPlayBefore} wave(s) decoded again at the play");
+        if (players.DecodedStreams != popupKept) fails.Add("sale sign popup: the second play decoded");
 
         // the old path for the numbers: every click resolved, decoded and made a new stream
         var library = audio.Library;

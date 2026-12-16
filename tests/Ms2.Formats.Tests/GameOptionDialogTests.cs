@@ -157,16 +157,38 @@ public class GameOptionDialogTests
     sealed class Store : IExperimentalStore
     {
         public readonly Dictionary<string, bool> Values = new();
+        public readonly Dictionary<string, float> Numbers = new();
+        public readonly Dictionary<string, int> ChoiceIndices = new();
+        public readonly Dictionary<string, string> ChoiceValues = new();
+        public readonly Dictionary<string, IReadOnlyList<(string Value, string Label)>> ChoiceItems = new();
         public readonly Dictionary<string, string> Locks = new();
         public readonly List<string> Saves = new();
+        public readonly List<string> NumberSaves = new();
         public readonly HashSet<string> Hidden = new();
         public int Reads;
-        public bool Get(string key) { Reads++; return Values.GetValueOrDefault(key); }
+        public bool Get(string key) { Reads++; return Values.TryGetValue(key, out var v) ? v : ExperimentalOptionPage.DefaultOf(key); }
+        public float GetNumber(string key) { Reads++; return Numbers.TryGetValue(key, out var v) ? v : ExperimentalOptionPage.DefaultNumber(key); }
         public string Lock(string key) => Locks.GetValueOrDefault(key);
         public bool Shown(string key) => !Hidden.Contains(key);
         public void Save(IReadOnlyList<KeyValuePair<string, bool>> values)
         {
             foreach (var (k, v) in values) { Values[k] = v; Saves.Add($"{k}={v}"); }
+        }
+        public void SaveNumbers(IReadOnlyList<KeyValuePair<string, float>> values)
+        {
+            foreach (var (k, v) in values) { Numbers[k] = v; NumberSaves.Add($"{k}={v:0}"); }
+        }
+        public int GetChoice(string key) { Reads++; return ChoiceIndices.GetValueOrDefault(key); }
+        public void SaveChoices(IReadOnlyList<KeyValuePair<string, int>> values)
+        {
+            foreach (var (k, v) in values) { ChoiceIndices[k] = v; Saves.Add($"{k}={v}"); }
+        }
+        public string GetChoiceValue(string key) { Reads++; return ChoiceValues.GetValueOrDefault(key) ?? ""; }
+        public IReadOnlyList<(string Value, string Label)> ChoicesOf(string key) =>
+            ChoiceItems.TryGetValue(key, out var list) ? list : Array.Empty<(string, string)>();
+        public void SaveChoiceValues(IReadOnlyList<KeyValuePair<string, string>> values)
+        {
+            foreach (var (k, v) in values) { ChoiceValues[k] = v; Saves.Add($"{k}={v}"); }
         }
     }
 
@@ -240,8 +262,16 @@ public class GameOptionDialogTests
         foreach (var o in ExperimentalOptionPage.Options)
             Assert.That(o.Note, Does.EndWith(o.Key switch
             {
-                "path_tracing" => "Applies after a restart.",
-                "fsr" or "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file" or "screenshot_png" or "aoe_telegraph_projection" => "Applies at once.",
+                "path_tracing" or "update_check" => "Applies after a restart.",
+                "fsr" or "hdr_output" or "remember_utility_panels" or "streamer_mode"
+                    or "bg_frame_limit_on"
+                    or "tts" or "tts_notices" or "tts_chat" or "readable_font" or "reduce_flashing"
+                    or "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file"
+                    or "screenshot_png" or "original_hit_shake" or "instant_hit_feedback" or "buff_expiring_pulse" or "damage_number_spread"
+                    or "aoe_telegraph_projection"
+                    or CombatOptions.QuickslotUnusableCuesKey or CombatOptions.InactiveBarCooldownsKey
+                    or "discord_presence" or "discord_hide_map" => "Applies at once.",
+                var k when k.StartsWith("alert_", StringComparison.Ordinal) => "Applies at once.",
                 _ => "Applies on the next map.",
             }), o.Key);
 
@@ -313,6 +343,189 @@ public class GameOptionDialogTests
         Assert.That(store.Values["pt_ray_reconstruction"], Is.True);
     }
 
+    /// <summary>The Experimental page's HDR toggle and peak/paper-white sliders fill, snap, save, drop on Cancel,
+    /// respect locks and reset to defaults.</summary>
+    [Test]
+    public void ExperimentalPageHdrSlidersFillSaveDropAndReset()
+    {
+        var store = new Store
+        {
+            Values = { ["hdr_output"] = true },
+            Numbers = { ["hdr_peak_nits"] = 1400f, ["hdr_paper_white_nits"] = 250f },
+            Locks = { ["hdr_paper_white_nits"] = "Set by the environment (MS2_HDR_PAPER_WHITE_NITS)." },
+        };
+        var (d, h, page, _) = OpenWithOwn(13, store);
+        var t = h.T;
+        d.Call("OnOpenTab", 13);
+        d.Call("OnTabInit", 13);
+        Assert.That(t.Selected["m_hdrOutput"], Is.True);
+        Assert.That(t.Values["m_hdrPeakNits"], Is.EqualTo(1400f));
+        Assert.That(t.Values["m_hdrPaperWhiteNits"], Is.EqualTo(250f));
+        Assert.That(t.Enabled["m_hdrPeakNits"], Is.True);
+        Assert.That(t.Enabled["m_hdrPaperWhiteNits"], Is.False);
+        Assert.That(t.Text["m_hdrPeakNitsNote"], Does.StartWith("1400 nits."));
+        Assert.That(t.Text["m_hdrPaperWhiteNitsNote"], Is.EqualTo("Set by the environment (MS2_HDR_PAPER_WHITE_NITS)."));
+
+        // Live drag updates note text via Update() before OnCloseTab / OnSave
+        t.Values["m_hdrPeakNits"] = 1524f;   // snaps to 1500
+        d.Update();
+        Assert.That(t.Text["m_hdrPeakNitsNote"], Does.StartWith("1500 nits."), "slider note refreshes live while dragging");
+        t.Values["m_hdrPeakNits"] = 1400f;
+        d.Update();
+        Assert.That(t.Text["m_hdrPeakNitsNote"], Does.StartWith("1400 nits."));
+
+        // Cancel drops slider edit
+        t.Values["m_hdrPeakNits"] = 1600f;
+        t.Values["m_hdrPaperWhiteNits"] = 100f;   // locked: ignored
+        d.Call("OnCloseTab");
+        Assert.That(d.IsNoPageChanged(), Is.False);
+        d.DropAllChanges();
+        Assert.That(page.SliderValue("hdr_peak_nits"), Is.EqualTo(1400f));
+        Assert.That(store.NumberSaves, Is.Empty);
+
+        // Save snaps and persists free slider only
+        d.Call("OnOpenTab", 13);
+        t.Values["m_hdrPeakNits"] = 1626f;   // snaps to 1650 (step 50)
+        t.Values["m_hdrPaperWhiteNits"] = 120f;
+        d.Call("OnSave");
+        Assert.That(store.NumberSaves, Is.EqualTo(new[] { "hdr_peak_nits=1650" }));
+        Assert.That(page.SliderValue("hdr_peak_nits"), Is.EqualTo(1650f));
+        Assert.That(page.SliderValue("hdr_paper_white_nits"), Is.EqualTo(250f));
+
+        // Reset restores free slider to default (1000), leaves locked slider at 250
+        store.NumberSaves.Clear();
+        store.Saves.Clear();
+        d.ResetPages(1);
+        Assert.That(t.Selected["m_hdrOutput"], Is.False);
+        Assert.That(t.Values["m_hdrPeakNits"], Is.EqualTo(HdrDisplay.DefaultPeakNits));
+        Assert.That(t.Values["m_hdrPaperWhiteNits"], Is.EqualTo(250f));
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EqualTo(new[] { "hdr_output=False" }));
+        Assert.That(store.NumberSaves, Is.EqualTo(new[] { "hdr_peak_nits=1000" }));
+    }
+
+    /// <summary>The client's Graphics page HDR option (GameOption displayHdr: bloom/glow + light dimmer) and the
+    /// Experimental page's HDR monitor output toggle are completely independent across all four combinations.</summary>
+    [TestCase(false, true)]
+    [TestCase(true, false)]
+    [TestCase(true, true)]
+    [TestCase(false, false)]
+    public void GraphicHdrAndExperimentalHdrMonitorOutputAreIndependent(bool graphicHdr, bool monitorHdr)
+    {
+        var store = new Store { Values = { ["hdr_output"] = !monitorHdr } };
+        var (d, h, page, _) = OpenWithOwn(13, store);
+        h.Opt.GraphicOption.DisplayHdr = !graphicHdr;
+        d.OnLoadComplete();
+
+        // Set Graphics -> m_hdr
+        d.Call("OnOpenTab", 6);
+        d.Call("OnTabInit", 6);
+        h.T.Selected["m_hdr"] = graphicHdr;
+        d.Call("OnCloseTab");
+
+        // Set Experimental -> m_hdrOutput
+        d.Call("OnOpenTab", 13);
+        d.Call("OnTabInit", 13);
+        h.T.Selected["m_hdrOutput"] = monitorHdr;
+        d.Call("OnSave");
+
+        Assert.That(h.Opt.GraphicOption.DisplayHdr, Is.EqualTo(graphicHdr), "GameOption displayHdr reflects Graphics m_hdr only");
+        Assert.That(store.Values["hdr_output"], Is.EqualTo(monitorHdr), "settings.cfg hdr_output reflects Experimental toggle only");
+        Assert.That(page.Value("hdr_output"), Is.EqualTo(monitorHdr));
+    }
+
+    /// <summary>Dropdown choices on the Experimental page fill, save changed values only, drop changes on Cancel,
+    /// reset to defaults, and grey with their reason when locked (e.g. TTS unavailable).</summary>
+    [Test]
+    public void ExperimentalPageChoicesFillSaveCancelResetAndLock()
+    {
+        var store = new Store
+        {
+            ChoiceItems =
+            {
+                ["tts_voice"] = new[] { ("auto", "Auto"), ("en-1", "English"), ("ko-1", "Korean") },
+                ["tts_rate"] = new[] { ("0.75", "0.75x"), ("1.0", "1.0x"), ("1.5", "1.5x") },
+            },
+            ChoiceValues = { ["tts_voice"] = "auto", ["tts_rate"] = "1.0" },
+        };
+        var (d, h, page, _) = OpenWithOwn(13, store);
+        var t = h.T;
+        d.Call("OnOpenTab", 13);
+        d.Call("OnTabInit", 13);
+        Assert.That(t.Index["m_ttsVoice"], Is.EqualTo(0));
+        Assert.That(t.Index["m_ttsRate"], Is.EqualTo(1));
+        Assert.That(t.Enabled["m_ttsVoice"], Is.True);
+        Assert.That(t.Enabled["m_ttsRate"], Is.True);
+
+        // Cancel drops choice edits
+        t.Index["m_ttsRate"] = 2;
+        d.Call("OnCloseTab");
+        Assert.That(d.IsNoPageChanged(), Is.False);
+        d.DropAllChanges();
+        Assert.That(page.ChoiceStringValue("tts_rate"), Is.EqualTo("1.0"));
+        Assert.That(store.Saves, Is.Empty);
+
+        // OK saves changed dropdown choices
+        d.Call("OnOpenTab", 13);
+        t.Index["m_ttsVoice"] = 2;
+        t.Index["m_ttsRate"] = 2;
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EquivalentTo(new[] { "tts_voice=ko-1", "tts_rate=1.5" }));
+
+        // Reset puts choices back to defaults
+        store.Saves.Clear();
+        d.ResetPages(1);
+        Assert.That(t.Index["m_ttsVoice"], Is.EqualTo(0));
+        Assert.That(t.Index["m_ttsRate"], Is.EqualTo(1));
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EquivalentTo(new[] { "tts_voice=auto", "tts_rate=1.0" }));
+
+        // Locked TTS rows (unavailable system TTS) are greyed with the reason
+        var locked = new Store
+        {
+            Locks =
+            {
+                ["tts"] = "No system text-to-speech voices found.",
+                ["tts_voice"] = "No system text-to-speech voices found.",
+            },
+        };
+        var (d2, h2, _, _) = OpenWithOwn(13, locked);
+        d2.Call("OnOpenTab", 13);
+        d2.Call("OnTabInit", 13);
+        Assert.That(h2.T.Enabled["m_tts"], Is.False);
+        Assert.That(h2.T.Enabled["m_ttsVoice"], Is.False);
+        Assert.That(h2.T.Text["m_ttsNote"], Is.EqualTo("No system text-to-speech voices found."));
+        Assert.That(h2.T.Text["m_ttsVoiceNote"], Is.EqualTo("No system text-to-speech voices found."));
+    }
+
+    /// <summary>The Discord Rich Presence rows live on the Experimental page, default to off, and when locked
+    /// (empty application ID) stay greyed with the reason and are not written on OK.</summary>
+    [Test]
+    public void ExperimentalPageDiscordRowsRespectLockAndSave()
+    {
+        const string noAppId = "Needs [discord] app_id in settings.cfg.";
+        var store = new Store { Locks = { ["discord_presence"] = noAppId } };
+        var (d, h, page, _) = OpenWithOwn(13, store);
+        var t = h.T;
+        d.Call("OnOpenTab", 13);
+        d.Call("OnTabInit", 13);
+
+        Assert.That(page.Has("discord_presence"), Is.True);
+        Assert.That(page.Has("discord_hide_map"), Is.True);
+        Assert.That(t.Selected["m_discordPresence"], Is.False);
+        Assert.That(t.Selected["m_discordHideMap"], Is.False);
+        Assert.That(t.Enabled["m_discordPresence"], Is.False);
+        Assert.That(t.Enabled["m_discordHideMap"], Is.True);
+        Assert.That(t.Text["m_discordPresenceNote"], Is.EqualTo(noAppId));
+
+        t.Selected["m_discordPresence"] = true;   // greyed: ignored on save
+        t.Selected["m_discordHideMap"] = true;
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EqualTo(new[] { "discord_hide_map=True" }));
+        Assert.That(page.Value("discord_presence"), Is.False);
+        Assert.That(page.Value("discord_hide_map"), Is.True);
+    }
+
     [Test]
     public void ExperimentalPageIncludesLosslessPngScreenshotOptionDefaultOff()
     {
@@ -331,6 +544,65 @@ public class GameOptionDialogTests
         d.ResetPages(1);
         d.Call("OnSave");
         Assert.That(store.Saves, Is.EqualTo(new[] { "screenshot_png=False" }));
+    }
+
+    [Test]
+    public void ExperimentalPageIncludesOriginalHitShakeInCombatGroupDefaultOff()
+    {
+        var store = new Store();
+        var (d, h, page, _) = OpenWithOwn(13, store);
+        d.Call("OnOpenTab", 13);
+        d.Call("OnTabInit", 13);
+        Assert.That(ExperimentalOptionPage.Sections.Any(s => s.Header == "Combat" && s.Options.Any(o => o.Key == "original_hit_shake")), Is.True);
+        Assert.That(page.Has("original_hit_shake"), Is.True);
+        Assert.That(page.Value("original_hit_shake"), Is.False, "default off = framerate-independent damped shake on");
+        Assert.That(h.T.Selected["m_originalHitShake"], Is.False);
+        h.T.Selected["m_originalHitShake"] = true;
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EqualTo(new[] { "original_hit_shake=True" }));
+        Assert.That(page.Value("original_hit_shake"), Is.True);
+        store.Saves.Clear();
+        d.ResetPages(1);
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EqualTo(new[] { "original_hit_shake=False" }));
+    }
+
+    [Test]
+    public void ExperimentalPageIncludesInstantHitFeedbackInCombatGroupDefaultOff()
+    {
+        var store = new Store();
+        var (d, h, page, _) = OpenWithOwn(13, store);
+        d.Call("OnOpenTab", 13);
+        d.Call("OnTabInit", 13);
+        Assert.That(ExperimentalOptionPage.Sections.Any(s => s.Header == "Combat" && s.Options.Any(o => o.Key == "instant_hit_feedback")), Is.True);
+        Assert.That(page.Has("instant_hit_feedback"), Is.True);
+        Assert.That(page.Value("instant_hit_feedback"), Is.False, "default off = the hit feedback waits for the server's reply, as in the original");
+        Assert.That(h.T.Selected["m_instantHitFeedback"], Is.False);
+        h.T.Selected["m_instantHitFeedback"] = true;
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EqualTo(new[] { "instant_hit_feedback=True" }));
+        Assert.That(page.Value("instant_hit_feedback"), Is.True);
+        store.Saves.Clear();
+        d.ResetPages(1);
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EqualTo(new[] { "instant_hit_feedback=False" }));
+    }
+
+    [Test]
+    public void ExperimentalPageIncludesCombatQuickslotCuesOptionDefaultOff()
+    {
+        var store = new Store();
+        var (d, h, page, _) = OpenWithOwn(13, store);
+        d.Call("OnOpenTab", 13);
+        d.Call("OnTabInit", 13);
+        Assert.That(page.Has(CombatOptions.QuickslotUnusableCuesKey), Is.True);
+        Assert.That(page.Value(CombatOptions.QuickslotUnusableCuesKey), Is.False, "default is original flat gray");
+        Assert.That(h.T.Selected["m_quickslotUnusableCues"], Is.False);
+        Assert.That(page.Rows.Any(r => r.Kind == OwnRowKind.Header && r.Text == "Combat"), Is.True);
+        h.T.Selected["m_quickslotUnusableCues"] = true;
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EqualTo(new[] { $"{CombatOptions.QuickslotUnusableCuesKey}=True" }));
+        Assert.That(page.Value(CombatOptions.QuickslotUnusableCuesKey), Is.True);
     }
 
     static (GameOptionDialog, FakeHost) Open(FakeHost h = null)
@@ -1243,7 +1515,8 @@ public class GameOptionDialogTests
             { gameDir = System.IO.Path.Combine(d.FullName, "game"); break; }
         if (gameDir == null) Assert.Ignore("source tree not found");
         string src = System.IO.File.ReadAllText(System.IO.Path.Combine(gameDir, file));
-        Assert.That(src, Does.Contain("UiScale.MovieScale(size.X)"));
+        Assert.That(src, Does.Contain("UiScale.MovieScale(size)"));
+        Assert.That(src, Does.Not.Contain("UiScale.MovieScale(size.X)"), "must pass full size for height-aware ultrawide floor");
         Assert.That(src, Does.Not.Contain("UiScale.ViewportFactor(size.X)"), "no movie scale without the option");
     }
 
@@ -1488,5 +1761,353 @@ public class GameOptionDialogTests
         Assert.That(page.HasChanges(), Is.EqualTo(1));
         page.Save();
         Assert.That(page.HasChanges(), Is.Zero);
+    }
+
+    [Test]
+    public void StatusTabTogglesDisplayMyHpGaugeOnSave()
+    {
+        var h = new FakeHost();
+        var d = new GameOptionDialog(h);
+        var page = (StatusOptionPage)d.Page(3);
+        Assert.That(h.Opt.StatusOption.DisplayMyHpGauge, Is.False, "default is false (FUN_14125bdd0)");
+
+        page.Open(1);
+        page.OnTabInit();
+        Assert.That(h.T.Selected["m_displayMyHpGauge"], Is.False);
+
+        h.T.Selected["m_displayMyHpGauge"] = true;
+        page.ReadControls();
+        Assert.That(page.HasChanges(), Is.EqualTo(1));
+        page.Save();
+        Assert.That(h.Opt.StatusOption.DisplayMyHpGauge, Is.True);
+        Assert.That(page.HasChanges(), Is.Zero);
+
+        h.T.Selected["m_displayMyHpGauge"] = false;
+        page.ReadControls();
+        page.Save();
+        Assert.That(h.Opt.StatusOption.DisplayMyHpGauge, Is.False);
+    }
+
+    sealed class FilterAndClearKeys : IKeyTable
+    {
+        public const long Jump = 200001, Sit = 200002, Locked = 200003, PadOnly = 200004, Shoulder = 0xc3501;
+        public readonly Dictionary<int, (long Action, int Priority)> Bound = new()
+        {
+            [0x39] = (Jump, 0),
+            [0x26] = (Jump, 1),
+            [0x9a] = (Jump, 2),
+            [0x1f] = (Sit, 0),
+            [0x9b] = (Sit, 2),
+            [0x10] = (Locked, 0),
+            [0x9c] = (PadOnly, 2),
+            [0x96] = (Shoulder, 2),
+        };
+        public IReadOnlyList<KeySetting> GetSettingList(int c) => c switch
+        {
+            9 => new[]
+            {
+                new KeySetting(Jump, 2, 0, 0, 0),
+                new KeySetting(Sit, 2, 0, 0, 0),
+                new KeySetting(Locked, 2, 1, 1, 1),
+                new KeySetting(Shoulder, 2, 1, 1, 0),
+            },
+            12 => new[] { new KeySetting(PadOnly, 2, 1, 1, 0) },
+            _ => null,
+        };
+        public KeySetting FindSettingParam(long a)
+        {
+            foreach (int c in new[] { 9, 12 })
+                foreach (var s in GetSettingList(c))
+                    if (s.Action == a) return s;
+            return null;
+        }
+        public int FindKeyByActionAndPriority(long a, int p)
+        {
+            foreach (var (k, v) in Bound) if (v.Action == a && v.Priority == p) return k;
+            return 0;
+        }
+        public string GetKeyName(int k) => k switch
+        {
+            0x39 => "Space",
+            0x26 => "L",
+            0x1f => "S",
+            0x10 => "Q",
+            0x9a => "PadA",
+            0x9b => "PadB",
+            0x9c => "PadX",
+            0x96 => "PadLB",
+            _ => "",
+        };
+        public string ActionName(long a) => a switch
+        {
+            Jump => "Jump",
+            Sit => "Sit Down",
+            Locked => "Fixed Action",
+            PadOnly => "Pad Interact",
+            Shoulder => "Combo Prefix",
+            _ => "",
+        };
+        public bool IsPrefixOnlyAction(long a) => a == Shoulder;
+        public bool BindEdited(int key, int type, long action, int priority, int oldKey)
+        {
+            if (action == 0) { Bound.Remove(key); return true; }
+            Bound[key] = (action, priority);
+            return true;
+        }
+    }
+
+    [Test]
+    public void InputPageFiltersByActionOrBindingAndClearsKeyboardAndPadRows()
+    {
+        var keys = new FilterAndClearKeys();
+        var h = new FakeHost { Keys = keys };
+        h.Features.Add(0xb5);   // gamepad enabled
+        var (d, _) = Open(h);
+        // With 0xb5: page 8 is GamePad, page 9 is Action (tab 9), page 12 is Gamepad keys (tab 12).
+        d.Call("OnOpenTab", 9);
+        d.Call("OnTabInit", 9);
+        var actionPage = (InputOptionPage)d.GetPageByIndex(9);
+        Assert.That(h.T.KeyRows[9].Count, Is.EqualTo(4));
+        Assert.That(h.T.KeyRows[9][0].IsClearable(), Is.True, "Jump has unlocked bindings");
+        Assert.That(h.T.KeyRows[9][2].IsClearable(), Is.False, "Locked row cannot be cleared");
+        Assert.That(h.T.KeyRows[9][3].IsClearable(), Is.False, "Prefix-only shoulder row cannot be cleared");
+
+        // Filter by action name (case-insensitive)
+        d.Call("onKeyFilter", "sit");
+        Assert.That(h.T.KeyRows[9].Select(r => r.Label), Is.EqualTo(new[] { "Sit Down" }));
+        // Filter by keyboard binding name
+        d.Call("onKeyFilter", "space");
+        Assert.That(h.T.KeyRows[9].Select(r => r.Label), Is.EqualTo(new[] { "Jump" }));
+        // Filter by gamepad binding name
+        d.Call("onKeyFilter", "padb");
+        Assert.That(h.T.KeyRows[9].Select(r => r.Label), Is.EqualTo(new[] { "Sit Down" }));
+        // Clear filter restores all rows
+        d.Call("onKeyFilter", "");
+        Assert.That(h.T.KeyRows[9].Count, Is.EqualTo(4));
+
+        // Clear single keyboard primary slot via onClearKey
+        d.Call("onClearKey", FilterAndClearKeys.Jump.ToString(), 0);
+        Assert.That(keys.FindKeyByActionAndPriority(FilterAndClearKeys.Jump, 0), Is.Zero);
+        Assert.That(keys.FindKeyByActionAndPriority(FilterAndClearKeys.Jump, 1), Is.EqualTo(0x26), "secondary kept");
+        Assert.That(keys.FindKeyByActionAndPriority(FilterAndClearKeys.Jump, 2), Is.EqualTo(0x9a), "pad kept");
+        Assert.That(actionPage.HasChanges(), Is.EqualTo(1));
+        Assert.That(h.Log, Does.Contain("apply True"));
+
+        // Clear entire row (remaining secondary + pad) via onClearRow
+        d.Call("onClearRow", FilterAndClearKeys.Jump.ToString());
+        Assert.That(keys.FindKeyByActionAndPriority(FilterAndClearKeys.Jump, 1), Is.Zero);
+        Assert.That(keys.FindKeyByActionAndPriority(FilterAndClearKeys.Jump, 2), Is.Zero);
+        Assert.That(h.T.KeyRows[9][0].IsClearable(), Is.False, "no bound unlocked keys remain");
+
+        // Locked row and prefix-only shoulder row refuse clear
+        Assert.That(actionPage.ClearRow(FilterAndClearKeys.Locked.ToString()), Is.False);
+        Assert.That(keys.FindKeyByActionAndPriority(FilterAndClearKeys.Locked, 0), Is.EqualTo(0x10));
+        Assert.That(actionPage.ClearRow(FilterAndClearKeys.Shoulder.ToString()), Is.False);
+        Assert.That(keys.FindKeyByActionAndPriority(FilterAndClearKeys.Shoulder, 2), Is.EqualTo(0x96));
+
+        // Gamepad category tab (category 12, tab index 12) also filters and clears pad rows
+        d.Call("OnOpenTab", 12);
+        d.Call("OnTabInit", 12);
+        Assert.That(h.T.KeyRows[12].Count, Is.EqualTo(1));
+        Assert.That(h.T.KeyRows[12][0].IsClearable(), Is.True);
+        d.Call("onKeyFilter", "padx");
+        Assert.That(h.T.KeyRows[12].Count, Is.EqualTo(1));
+        d.Call("onKeyFilter", "nomatch");
+        Assert.That(h.T.KeyRows[12].Count, Is.Zero);
+        d.Call("onKeyFilter", "");
+        d.Call("onClearRow", FilterAndClearKeys.PadOnly.ToString());
+        Assert.That(keys.FindKeyByActionAndPriority(FilterAndClearKeys.PadOnly, 2), Is.Zero);
+        Assert.That(h.T.KeyRows[12][0].IsClearable(), Is.False);
+    }
+
+    sealed class DisconnectedMonitorStore : IExperimentalStore
+    {
+        public int Monitor = 1;   // saved Monitor 2, now unplugged (only monitor 0 is connected)
+        public readonly List<string> Saved = new();
+        public bool Get(string key) => false;
+        public string Lock(string key) => null;
+        public void Save(IReadOnlyList<KeyValuePair<string, bool>> values) { }
+        public IReadOnlyList<(string Label, int Index)> Choices(string key) => key == "monitor"
+            ? MonitorChoice.BuildRows(new[] { new MonitorInfo(0, 1920, 1080, true) })
+            : null;
+        public int GetChoice(string key) => key == "monitor" ? Monitor : MonitorChoice.Primary;
+        public void SaveChoices(IReadOnlyList<KeyValuePair<string, int>> values)
+        {
+            foreach (var (k, v) in values) { if (k == "monitor") Monitor = v; Saved.Add($"{k}={v}"); }
+        }
+    }
+
+    [Test]
+    public void DisconnectedSavedMonitorKeepsExperimentalPageCleanOnOpen()
+    {
+        var store = new DisconnectedMonitorStore { Monitor = 1 };
+        var h = new FakeHost { OwnTabIndex = 13 };
+        var d = new GameOptionDialog(h);
+        var page = new ExperimentalOptionPage(store);
+        d.AddOwnPage(page);
+        d.OnLoadComplete();
+        d.Call("OnOpenTab", 13);
+        d.Call("OnTabInit", 13);
+        Assert.That(d.IsNoPageChanged(), Is.True, "opening Experimental with a disconnected saved monitor must not mark the page dirty");
+        Assert.That(page.HasChanges(), Is.Zero);
+        Assert.That(h.T.GetSelectedItemIndex("m_monitor"), Is.EqualTo(1), "disconnected saved monitor remains selected");
+
+        // Explicitly switching to Primary (row 0 -> Index -1) marks the page dirty and saves -1.
+        h.T.SetSelectedIndex("m_monitor", 0);
+        Assert.That(d.IsNoPageChanged(), Is.False);
+        Assert.That(page.HasChanges(), Is.EqualTo(1));
+        d.Call("OnSave");
+        Assert.That(store.Saved, Is.EqualTo(new[] { "monitor=-1" }));
+        Assert.That(store.Monitor, Is.EqualTo(MonitorChoice.Primary));
+    }
+
+    [Test]
+    public void ClearKeyAndClearRowIgnoreCallsWhileConflictConfirmIsActive()
+    {
+        var (d, h, page, keys) = OpenKeyEdit();
+        keys.Bound[0x27] = (EditKeys.Jump, 1);
+
+        // Begin editing Jump primary (0x26), then press Sit's bound key (0x1f) to trigger the 0x84f conflict confirm box.
+        d.Call("onFocusInPrimary", "200001");
+        Assert.That(d.OnKeyId(0x1f), Is.True);
+        Assert.That(h.TextBoxes.Count, Is.EqualTo(1), "conflict confirmation box is active");
+
+        // Programmatic ClearKey / ClearRow must refuse while confirm is active so the pending edit is not cancelled.
+        Assert.That(page.ClearKey("200001", 1), Is.False);
+        Assert.That(page.ClearRow("200002"), Is.False);
+        Assert.That(keys.FindKeyByActionAndPriority(EditKeys.Jump, 1), Is.EqualTo(0x27), "secondary untouched during confirm");
+        Assert.That(keys.FindKeyByActionAndPriority(EditKeys.Sit, 0), Is.EqualTo(0x1f), "conflicting row untouched during confirm");
+
+        // Answering YES on the still-active conflict box completes the swap as intended.
+        page.OnMessage("31", 0);
+        Assert.That(keys.FindKeyByActionAndPriority(EditKeys.Jump, 0), Is.EqualTo(0x1f));
+        Assert.That(keys.FindKeyByActionAndPriority(EditKeys.Sit, 0), Is.Zero);
+    }
+
+    static string FindGameDir()
+    {
+        for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)
+            if (Directory.Exists(Path.Combine(d.FullName, "src", "Ms2.Formats")) && File.Exists(Path.Combine(d.FullName, "game", "project.godot")))
+                return Path.Combine(d.FullName, "game");
+        Assert.Ignore("source tree not found");
+        return null;
+    }
+
+    static string ExtractMethodBody(string source, string signature)
+    {
+        int start = source.IndexOf(signature, StringComparison.Ordinal);
+        Assert.That(start, Is.GreaterThanOrEqualTo(0), $"signature not found: {signature}");
+        int open = source.IndexOf('{', start);
+        Assert.That(open, Is.GreaterThanOrEqualTo(0), $"opening brace not found for: {signature}");
+        int depth = 0;
+        for (int i = open; i < source.Length; i++)
+        {
+            if (source[i] == '{') depth++;
+            else if (source[i] == '}' && --depth == 0)
+                return source[open..(i + 1)];
+        }
+        Assert.Fail($"unterminated method body for: {signature}");
+        return null;
+    }
+
+    [Test]
+    public void HudFocusNotificationMatchesGameFlowMinimizedAndRendererActivity()
+    {
+        string gameDir = FindGameDir();
+        string flowBody = ExtractMethodBody(File.ReadAllText(Path.Combine(gameDir, "flow", "GameFlow.cs")), "public override void _Notification(int what)");
+        string hudBody = ExtractMethodBody(File.ReadAllText(Path.Combine(gameDir, "ui", "HudScene.FieldShortcuts.cs")), "public override void _Notification(int what)");
+
+        Assert.That(flowBody, Does.Contain("DisplayServer.WindowMode.Minimized"));
+        Assert.That(flowBody, Does.Contain("TabOutAlertHost.SetFocused(focused && !minimized)"));
+        Assert.That(flowBody, Does.Contain("RendererSettings.SetWindowActivity(focused, minimized)"));
+        Assert.That(flowBody, Does.Contain("SoundBuses.AppFocus(focused && !minimized)"));
+
+        // HudScene._Notification runs after autoload GameFlow and must not overwrite its !minimized state on FocusIn.
+        Assert.That(hudBody, Does.Contain("DisplayServer.GetName() != \"headless\""), "HudScene focus handler checks headless before WindowGetMode");
+        Assert.That(hudBody, Does.Contain("DisplayServer.WindowGetMode() == DisplayServer.WindowMode.Minimized"), "HudScene focus handler checks Minimized");
+        Assert.That(hudBody, Does.Not.Contain("TabOutAlertHost.SetFocused(true)"), "HudScene must not set TabOutAlertHost focused unconditionally");
+        Assert.That(hudBody, Does.Not.Contain("SoundBuses.AppFocus(true)"), "HudScene must not set SoundBuses focused unconditionally");
+        Assert.That(hudBody, Does.Contain("RendererSettings.SetWindowActivity(true, minimized)"), "HudScene focus-in updates RendererSettings window activity");
+        Assert.That(hudBody, Does.Contain("RendererSettings.SetWindowActivity(false, minimized)"), "HudScene focus-out updates RendererSettings window activity");
+        Assert.That(hudBody, Does.Contain("TabOutAlertHost.SetFocused(active)").Or.Contain("TabOutAlertHost.SetFocused(!minimized)"));
+        Assert.That(hudBody, Does.Contain("SoundBuses.AppFocus(active)").Or.Contain("SoundBuses.AppFocus(!minimized)"));
+    }
+
+    [Test]
+    public void SettingsReloadFromDiskReappliesAllLiveOptionsAtOnce()
+    {
+        string gameDir = FindGameDir();
+        string settingsSrc = File.ReadAllText(Path.Combine(gameDir, "scripts", "Settings.cs"));
+        string reloadBody = ExtractMethodBody(settingsSrc, "public static void ReloadFromDisk()");
+        string backupHostSrc = File.ReadAllText(Path.Combine(gameDir, "scripts", "SettingsBackupHost.cs"));
+        string importBody = ExtractMethodBody(backupHostSrc, "public static SettingsImportResult ImportNow(");
+
+        // ImportNow invokes Settings.ReloadFromDisk() once on import (event-driven, no per-frame polling).
+        Assert.That(importBody, Does.Contain("Settings.ReloadFromDisk();"));
+
+        // Every live Experimental option host must be re-applied inside Settings.ReloadFromDisk().
+        string[] requiredLiveApplies =
+        {
+            "StreamerModeChanged?.Invoke(",
+            "RendererSettings.ApplyFsr();",
+            "RendererSettings.ApplyAnisotropic();",
+            "RendererSettings.ApplyScreenAa();",
+            "RendererSettings.ApplyFrameLimit();",
+            "RendererSettings.ApplyColourBlind();",
+            "RendererSettings.ApplyEffectOpacity();",
+            "HdrOutput.Apply();",
+            "GameTts.ApplySettings();",
+            "SoundBuses.ApplyBackgroundAudio();",
+            "Ui.UiScale.SetExtraScale(UiScale);",
+            "Ui.UiScale.SetHudMaxAspect(HudMaxAspect);",
+            "Field.Active?.ApplyExperimentalCamera();",
+            "Field.Active?.ApplyViewDistance();",
+            "ScreenMode.SetMonitor(",
+            "NotifyChatOptionsChanged();",
+            "NotifyCombatOptionsChanged();",
+            "DiscordPresence.ApplySettings();",
+        };
+        foreach (string call in requiredLiveApplies)
+            Assert.That(reloadBody, Does.Contain(call), $"Settings.ReloadFromDisk() must re-apply live option via {call}");
+
+        // Monitor switch only runs when the imported value actually changed Monitor.
+        Assert.That(reloadBody, Does.Contain("prevMonitor"), "ReloadFromDisk captures previous Monitor before clearing cache");
+        Assert.That(reloadBody, Does.Contain("prevMonitor != nextMonitor"), "ReloadFromDisk calls ScreenMode.SetMonitor only when Monitor changed");
+    }
+
+    sealed class CountingStore : IExperimentalStore
+    {
+        public int ShownCalls, ChoicesCalls;
+        public bool Get(string key) => false;
+        public string Lock(string key) => null;
+        public void Save(IReadOnlyList<KeyValuePair<string, bool>> values) { }
+        public bool Shown(string key) { ShownCalls++; return true; }
+        public IReadOnlyList<(string Label, int Index)> Choices(string key) { ChoicesCalls++; return null; }
+    }
+
+    [Test]
+    public void ExperimentalOptionPageDefersStoreQueriesUntilFirstOpenOrRowsRead()
+    {
+        var store = new CountingStore();
+        var h = new FakeHost { OwnTabIndex = 13 };
+        var d = new GameOptionDialog(h);
+        var page = new ExperimentalOptionPage(store);
+        d.AddOwnPage(page);
+        d.OnLoadComplete();
+        // Opening the dialog (default Graphics tab) must not touch Experimental tab Shown/Choices or layout.
+        Assert.That(store.ShownCalls, Is.Zero, "Shown is not queried before Experimental tab is opened");
+        Assert.That(store.ChoicesCalls, Is.Zero, "dynamic Choices (monitor list) is not queried before Experimental tab is opened");
+        Assert.That(page.HasChanges(), Is.Zero);
+        Assert.That(store.ShownCalls, Is.Zero, "HasChanges on unopened Experimental tab does not trigger layout");
+
+        // Accessing Rows or opening the Experimental tab builds the layout and queries the store once.
+        Assert.That(page.Rows.Count, Is.GreaterThan(0));
+        Assert.That(store.ShownCalls, Is.GreaterThan(0));
+        Assert.That(store.ChoicesCalls, Is.EqualTo(1));
+        int shownAfterFirst = store.ShownCalls;
+        int choicesAfterFirst = store.ChoicesCalls;
+        Assert.That(page.Has("instant_hit_feedback"), Is.True);
+        Assert.That(store.ShownCalls, Is.EqualTo(shownAfterFirst), "layout is cached after first build");
+        Assert.That(store.ChoicesCalls, Is.EqualTo(choicesAfterFirst));
     }
 }

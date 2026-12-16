@@ -62,6 +62,16 @@ public sealed partial class FrontEndOptions : Node
         layer.AddChild(m);
     }
 
+    public override void _EnterTree() => UiScale.Changed += OnUiScaleChanged;
+
+    public override void _ExitTree() => UiScale.Changed -= OnUiScaleChanged;
+
+    void OnUiScaleChanged()
+    {
+        if (movie != null && IsInstanceValid(movie) && IsInsideTree())
+            movie.Relayout(ScreenMode.PixelSize(GetWindow()));
+    }
+
     /// <summary>CUIService::CloseDialog(0x4ef3) (uiserverlistdialog.cpp:739).</summary>
     public void Close() => host.Movie?.Close();
 

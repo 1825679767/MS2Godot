@@ -29,6 +29,10 @@ namespace Ms2Godot.Tests;
 /// - a lookup of a held player changes nothing: a shown player's per-frame state asking for it gets the add's place with no
 ///   dress, a pet whose owner is held finds the owner (its summon sound plays once) and its per-frame option check dresses
 ///   nobody;
+/// - players entering together in the same gear share one read of each model and one decode of each texture; players in
+///   different gear prepared right after each other get their own files' pixels; a player leaving before its dress
+///   leaves the shared reads to the others in the same gear, and pixels a first sharer's dress did not take go to the next;
+/// - a hold ended by a handler of another dress in the same pass is dressed once;
 /// - a layer freed with a prep running lets it go.
 /// Quits with 0 when all hold, else 1.
 /// </summary>
@@ -299,6 +303,108 @@ public partial class RemoteGearPrepCheck : Node3D
             $"skill state / trigger effect on held players: shown {layer.HasUser(86)} {layer.HasUser(87)}, held {layer.HeldUsers}, forced {RemoteLayer.GearForcedTakes - forced0}");
         Check(node87 != null, "the trigger effect found no node for held player 87");
         await Settle(layer);
+
+        // three players entering together in the same new gear: each model is read and each texture decoded once, by one
+        // worker, for all three; all three draw the same meshes, and nothing is read on the main thread
+        int wReads0 = EquipApplier.GearWorkerReads, wDec0 = EquipApplier.GearWorkerDecodes;
+        reads0 = EquipApplier.GearMainReads; off0 = EquipApplier.GearReadOff; decOff0 = EquipApplier.GearDecodedOff;
+        mb.DecodedKeys = new();
+        foreach (int id in new[] { 90, 91, 92 }) layer.Tracker.AddUser(new UserAddedEvent(0, User(id, 1, 60), false));
+        await Settle(layer);
+        int wReads = EquipApplier.GearWorkerReads - wReads0, wDec = EquipApplier.GearWorkerDecodes - wDec0;
+        readOff = EquipApplier.GearReadOff - off0; decOff = EquipApplier.GearDecodedOff - decOff0;
+        reads = EquipApplier.GearMainReads - reads0; decodes = GearDecodes(mb);
+        GD.Print($"remote gear prep: 3 players in the same gear: workers read {wReads} models ({readOff} taken) and decoded {wDec} textures ({decOff} taken); main thread {reads} gear reads, {decodes} decodes");
+        Check(layer.HasUser(90) && layer.HasUser(91) && layer.HasUser(92), "players 90-92 (same gear) were not all shown");
+        Check(readOff > 0 && wReads == readOff, $"same gear: workers read {wReads} models for {readOff} distinct ones (each once expected)");
+        Check(decOff > 0 && wDec == decOff, $"same gear: workers decoded {wDec} textures for {decOff} distinct ones (each once expected)");
+        Check(reads == 0 && decodes == 0, $"same gear: {reads} gear model reads and {decodes} texture decodes on the main thread (0 expected)");
+        var d90 = Drawn(layer.NodeOf(90));
+        Check(d90.Count > 0 && d90.SequenceEqual(Drawn(layer.NodeOf(91))) && d90.SequenceEqual(Drawn(layer.NodeOf(92))), "players 90-92 in the same gear draw differently");
+        RemoteLayer.GearPrepOff = true;
+        plain.Tracker.AddUser(new UserAddedEvent(0, User(90, 1, 60), false));
+        await Settle(plain);
+        RemoteLayer.GearPrepOff = false;
+        Check(d90.SequenceEqual(Drawn(plain.NodeOf(90))), "player 90 (gear shared with 91 and 92) draws differently with and without the prep");
+        Check(mb.StagedCount == 0, $"{mb.StagedCount} worker pixels left staged after the shared dresses");
+
+        // two players in different new gear prepared right after each other: every texture's pixels are its own file's (a
+        // fresh decode), so no read or decode buffer is shared between them; then both dress as without the prep
+        var applier = (EquipApplier)typeof(RemoteLayer).GetField("equip", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(layer);
+        var u93 = User(93, 0, 70); var u94 = User(94, 1, 80);
+        var p93 = applier.Prepare(u93.Equips, 0, null); var p94 = applier.Prepare(u94.Equips, 1, null);
+        applier.Advance(p93, true); applier.Advance(p94, true);
+        int pixels = 0, wrong = 0, models = p93.Models.Count + p94.Models.Count;
+        foreach (var t in p93.Textures.Concat(p94.Textures))
+        {
+            if (t.Img == null) continue;
+            pixels++;
+            using var fresh = mb.DecodeOffThread(t.Archive, t.Entry);
+            if (fresh == null || !t.Img.GetData().AsSpan().SequenceEqual(fresh.GetData())) wrong++;
+        }
+        var shared = p93.Textures.Intersect(p94.Textures).Count();
+        GD.Print($"remote gear prep: different gear back to back: {models} models, {pixels} textures decoded ({shared} shared), {wrong} differ from a fresh decode");
+        Check(pixels > 0 && wrong == 0, $"different gear back to back: {wrong} of {pixels} decoded textures differ from their file's fresh decode");
+        applier.Drop(p93); applier.Drop(p94);
+        Check(p93.Models.Count == 0 && p94.Textures.Count == 0, "dropped preps kept their models or textures");
+        layer.Tracker.AddUser(new UserAddedEvent(0, u93, false));
+        layer.Tracker.AddUser(new UserAddedEvent(0, u94, false));
+        await Settle(layer);
+        RemoteLayer.GearPrepOff = true;
+        plain.Tracker.AddUser(new UserAddedEvent(0, User(93, 0, 70), false));
+        plain.Tracker.AddUser(new UserAddedEvent(0, User(94, 1, 80), false));
+        await Settle(plain);
+        RemoteLayer.GearPrepOff = false;
+        foreach (int id in new[] { 93, 94 })
+        {
+            var x = Drawn(layer.NodeOf(id)); var y = Drawn(plain.NodeOf(id));
+            Check(x.Count > 0 && x.SequenceEqual(y), $"player {id} (different gear back to back) draws differently with and without the prep: {x.Count} vs {y.Count} meshes");
+        }
+
+        // a player who leaves while another in the same gear still waits: the other's prep keeps the shared reads
+        RemoteLayer.GearPrepPaused = true;
+        wReads0 = EquipApplier.GearWorkerReads; reads0 = EquipApplier.GearMainReads;
+        layer.Tracker.AddUser(new UserAddedEvent(0, User(95, 0, 90), false));
+        layer.Tracker.AddUser(new UserAddedEvent(0, User(96, 0, 90), false));
+        await Frame(); await Frame();
+        layer.Tracker.Events.Enqueue(new UserRemovedEvent(0, 95));
+        await Frame(); await Frame();
+        RemoteLayer.GearPrepPaused = false;
+        await Settle(layer);
+        reads = EquipApplier.GearMainReads - reads0;
+        Check(!layer.HasUser(95) && layer.HasUser(96) && reads == 0, $"a sharer left: 95 shown {layer.HasUser(95)}, 96 shown {layer.HasUser(96)}, {reads} gear reads on the main thread (0 expected)");
+        Check(mb.StagedCount == 0, $"{mb.StagedCount} worker pixels left staged after a sharer left");
+
+        // a first sharer whose dress takes none of its staged pixels (it threw, or no longer wears the item) hands them back
+        // to the next prep in the same gear: that take stages them again, so its dress decodes nothing on the main thread
+        var u97 = User(97, 1, 100);
+        var q1 = applier.Prepare(u97.Equips, 1, null); var q2 = applier.Prepare(u97.Equips, 1, null);
+        applier.Advance(q1, true); applier.Advance(q2, true);
+        int staged0 = mb.StagedCount;
+        applier.Take(q1); int stagedFirst = mb.StagedCount - staged0;
+        applier.Release(q1); int stagedReleased = mb.StagedCount - staged0;
+        applier.Take(q2); int stagedSecond = mb.StagedCount - staged0;
+        applier.Release(q2);
+        GD.Print($"remote gear prep: first sharer's dress took nothing: {stagedFirst} staged, {stagedReleased} left after its release, {stagedSecond} staged by the second sharer");
+        Check(stagedFirst > 0 && stagedReleased == 0 && stagedSecond == stagedFirst && mb.StagedCount == staged0,
+            $"pixels a first sharer's dress did not take: {stagedFirst} staged, {stagedReleased} left, the second sharer staged {stagedSecond} (all expected), {mb.StagedCount - staged0} left at the end");
+
+        // a handler of one dress that ends another hold in the same pass (the shown event of 98 dressing held 99): 99 is
+        // dressed once, not again by the pass
+        RemoteLayer.GearPrepPaused = true;
+        layer.Tracker.AddUser(new UserAddedEvent(0, User(98, 0, 90), false));
+        layer.Tracker.AddUser(new UserAddedEvent(0, User(99, 0, 90), false));
+        await Frame(); await Frame();
+        int held98 = layer.HeldUsers, spawned98 = layer.UsersSpawned, shown99 = 0, left99 = 0;
+        var takeHeldId = typeof(RemoteLayer).GetMethod("TakeHeldId", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+        Action<RemoteLayer.ShownPc> onShown = s => { if (s.ObjectId == 98) takeHeldId.Invoke(layer, new object[] { 99 }); else if (s.ObjectId == 99) shown99++; };
+        Action<int> onLeft = id => { if (id == 99) left99++; };
+        layer.PcShown += onShown; layer.PcLeft += onLeft;
+        RemoteLayer.GearPrepPaused = false;
+        await Settle(layer);
+        layer.PcShown -= onShown; layer.PcLeft -= onLeft;
+        Check(held98 == 2 && layer.HasUser(98) && layer.HasUser(99) && shown99 == 1 && left99 == 0 && layer.UsersSpawned == spawned98 + 2,
+            $"a hold ended inside another dress: held {held98}, 99 shown {shown99} time(s), left {left99} time(s), spawned {layer.UsersSpawned - spawned98} (2 expected)");
 
         // a layer freed while its prep runs lets the prep go
         plain.Tracker.AddUser(new UserAddedEvent(0, User(70, 0, 40), false));

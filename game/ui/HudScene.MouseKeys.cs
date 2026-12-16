@@ -50,6 +50,7 @@ public partial class HudScene
     bool MouseKeyInput(InputEvent e)
     {
         if (Ms2.Ui.FieldMoveCover.Up || e is not InputEventMouseButton b) return false;   // no hotkey runs under the loading cover
+        if (b.Pressed && !Ms2Godot.Movement.MoveInput.IsAppActive) return false;
         using var k = MouseKeyEvent(b);
         if (k == null) return false;
         _Input(k);

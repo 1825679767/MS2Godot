@@ -58,17 +58,17 @@ public sealed partial class RemoteLayer
                     if (pose == null) npcMagics.Remove(id);
                     continue;
                 }
+                int kind = npcs.CasterKind(id);
                 var owner = pose is { } p
-                    ? new MagicOwner(p.Pos, p.RotZ, false, npcs.IsDead(id), NpcBuffStunned(id), Sight: sight, Pc: false, MyPcId: Tracker.SelfObjectId)
-                    : new MagicOwner(default, 0, false, true, false, Sight: sight, Pc: false, MyPcId: Tracker.SelfObjectId);
+                    ? new MagicOwner(p.Pos, p.RotZ, false, npcs.IsDead(id), NpcBuffStunned(id), Sight: sight, Pc: false, MyPcId: Tracker.SelfObjectId, OwnPet: kind == 2)
+                    : new MagicOwner(default, 0, false, true, false, Sight: sight, Pc: false, MyPcId: Tracker.SelfObjectId, OwnPet: kind == 2);
                 magicEndEffects.Clear();
                 npcMagics.Tick(id, npcs.StateOf(id) == 0x10, (int)now, owner, OwnerObjects(id, HitKind.Npc), magicRand,
                     remoteMagicRayCast, magicEndEffects);
-                int kind = npcs.CasterKind(id);
                 bool hostile = npcs.IsHostileNpc(id);
                 foreach (var fx in magicEndEffects)
                 {
-                    combat.PlayEffect(fx.File, new Vector3(fx.At.X, fx.At.Z, -fx.At.Y), MagicEffectBasis(fx), kind, danger: hostile);
+                    combat.PlayEffect(fx.File, new Vector3(fx.At.X, fx.At.Z, -fx.At.Y), MagicEffectBasis(fx), kind, danger: hostile, opacityGroup: OpacityGroupOf(id, kind, IsSupportSkill(fx.SkillId)));
                     NpcMagicEndEffects++;
                     if (FxTrace) GD.Print($"fx: npc magic end {fx.File} of {id} kind {kind} at {Time.GetTicksMsec()}");
                 }
@@ -84,8 +84,8 @@ public sealed partial class RemoteLayer
         }
         foreach (var (scene, rays) in npcMagicEffects.Values)
         {
-            if (scene.Now.Count != 0 || scene.Count != 0) scene.Sync(RegionFx);
-            if (rays.Now.Count != 0 || rays.Count != 0) rays.Sync(RegionFx);
+            if (scene.Now.Count != 0 || scene.Count != 0) scene.Sync(RegionFx, this);
+            if (rays.Now.Count != 0 || rays.Count != 0) rays.Sync(RegionFx, this);
         }
         foreach (var keep in npcTargetKeepEffects.Values)
             if (keep.Now.Count != 0 || keep.Count != 0) keep.Sync(RegionFx, this);

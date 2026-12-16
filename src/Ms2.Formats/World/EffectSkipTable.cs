@@ -17,6 +17,10 @@ public sealed class EffectSkipTable
 
     readonly float[] dist = new float[Rows * Casters];
 
+    /// <summary>Experimental view-distance multiplier: 1 = original client distances, &gt;1 extends all non-zero culling
+    /// distances proportionally, &lt;= 0 (or +Infinity) disables distance skipping (Max/Unlimited).</summary>
+    public float DistanceScale = 1f;
+
     /// <summary>The row's distance for the caster (Unk_SkipRow::m_dist, 0 when not read).</summary>
     public float ViewDistance(int row, int caster) => dist[row * Casters + caster];
 
@@ -74,9 +78,12 @@ public sealed class EffectSkipTable
     public bool IsOutOfView(int row, int caster, Vector3 at, Vector3? viewer, float viewDistance = -1)
     {
         if (caster == 0 || viewer is not { } eye) return false;
+        if (DistanceScale <= 0f || float.IsPositiveInfinity(DistanceScale)) return false;
         float d = Vector3.Distance(at, eye);
         float view = IsNearlyEqual(viewDistance, -1) ? ViewDistance(row, caster) : viewDistance;
-        return !(IsNearlyEqual(view, 0) || d < view);
+        if (IsNearlyEqual(view, 0)) return false;
+        if (DistanceScale != 1f) view *= DistanceScale;
+        return !(d < view);
     }
 
     /// <summary>

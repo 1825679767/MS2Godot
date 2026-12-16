@@ -9,9 +9,7 @@ namespace Ms2.Ui.Hud;
 /// and fades each line; this side picks the AS method by the message type and parks a message shown before the movie
 /// is loaded.
 /// vfunc_3's own part runs at a field unload (<see cref="ForgetParked"/>). STILL-OPEN: CUIService::HideWorldUI /
-/// ShowWorldUI's calls of vfunc_2 / vfunc_3 (uiservice.cpp:960, :995) are not ported: this HUD has no world UI hide. The field name line
-/// (CUIService::FUN_141adba40, uiservice.cpp:1346: ShowMessage(the field's name, 7, 0) on field entry when
-/// GetFieldNameId != 0) is not fed.
+/// ShowWorldUI's calls of vfunc_2 / vfunc_3 (uiservice.cpp:960, :995) are not ported: this HUD has no world UI hide.
 /// </summary>
 public sealed class SystemTextController : UiController
 {
@@ -32,6 +30,8 @@ public sealed class SystemTextController : UiController
     public UiController UpperHpBar;
     /// <summary>PlaySystemSound(key, ""): the emergency line plays "emergency_notice" (s_emergencyNotice, :160).</summary>
     public event Action<string> SystemSound;
+    /// <summary>Raised whenever a system message (including timed AI warnings) is shown on screen, with its resolved text.</summary>
+    public event Action<string> MessageShown;
 
     int parkedType;             // m_70: the parked message's type, 0 = none
     string parkedText = "";     // m_78
@@ -113,9 +113,31 @@ public sealed class SystemTextController : UiController
     }
 
     /// <summary>
+    /// GFxSceneService::FUN_1422b9ea0 (@0x1422B9EA0, gfxsceneservice.cpp:91-99): true while a cutscene (0x6200041) or
+    /// in-game cinematic play (0x620007f) sub-scene is active, which makes CUIService::GetFieldNameId return 0.
+    /// </summary>
+    public static bool SuppressesFieldNameSubScene(int subSceneId) => subSceneId is 0x6200041 or 0x620007f;
+
+    /// <summary>
+    /// CUIService::FUN_141adba40 (@0x141adba40, uiservice.cpp:1346-1360) and CUIService::GetFieldNameId (@0x141aec350,
+    /// uiservice.cpp:1484-1492): on field entry, when no cinematic sub-scene is active and the field's &lt;ui fieldName&gt;
+    /// (<paramref name="fieldNameId"/>) is non-zero, feeds <see cref="FieldName"/> (7) with
+    /// CubeMapInformationService::FUN_1410c3330 (cubemapinformationservice_3.cpp:1602: the house name if non-empty, else
+    /// the map name). Returns true when ShowMessage was called.
+    /// </summary>
+    public bool ShowFieldNameOnEntry(int fieldNameId, int subSceneId, string houseName, string mapName)
+    {
+        if (fieldNameId == 0 || SuppressesFieldNameSubScene(subSceneId)) return false;
+        string text = !string.IsNullOrEmpty(houseName) ? houseName : (mapName ?? "");
+        ShowMessage(text, FieldName, 0);
+        return true;
+    }
+
+    /// <summary>
     /// ShowMessage (@0x141b15ec0): with the movie loaded, the AS method of the type gets the text after
     /// ReplaceValueWords; the emergency line (9) also gets the option and plays "emergency_notice". A type with no method
-    /// invokes the empty name, which the movie does not have. Without the movie the type and text are parked.
+    /// (e.g. 0) returns silently without invoking AS, matching Scaleform Invoke("", ...). Without the movie the type and
+    /// text are parked.
     /// </summary>
     public void ShowMessage(string text, int type, int option)
     {
@@ -135,6 +157,8 @@ public sealed class SystemTextController : UiController
             Interact => "appendInteractMessage", GuildMegaphone => "appendGuildMegaphone",
             _ => "",
         };
+        // Scaleform's Invoke("", ...) returns false silently (chatemoticoncli.cpp:235, scenestategame.cpp:9340 pass type 0 for chat-only notices).
+        if (method.Length == 0) return;
         string filtered = ReplaceValueWords(text);
         if (type == Emergency)
         {
@@ -142,6 +166,7 @@ public sealed class SystemTextController : UiController
             SystemSound?.Invoke("emergency_notice");
         }
         else Host.Invoke(Host.Entity, method, filtered);
+        if (filtered.Length > 0) MessageShown?.Invoke(filtered);
     }
 
     /// <summary>
@@ -161,7 +186,9 @@ public sealed class SystemTextController : UiController
             return;
         }
         if (type != AiWarning) return;
-        Host.Invoke(Host.Entity, "appendAiWarningMessage", ReplaceValueWords(text));
+        string filtered = ReplaceValueWords(text);
+        Host.Invoke(Host.Entity, "appendAiWarningMessage", filtered);
+        if (filtered.Length > 0) MessageShown?.Invoke(filtered);
         if (timed.ContainsKey(type))
         {
             Host.Invoke("onAiWarningMessage");      // it->first == 0xc

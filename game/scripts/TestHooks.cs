@@ -40,11 +40,14 @@ public static class Hook
 {
 #if MS2_TESTHOOKS
     public const string GC_GEN0SIZE = "DOTNET_GCgen0size";
+    public const string ALERT_LOG = "MS2_ALERT_LOG";
+    public const string ALERT_SIM_UNFOCUSED = "MS2_ALERT_SIM_UNFOCUSED";
     public const string ANIM_BAKE_WAIT = "MS2_ANIM_BAKE_WAIT";
     public const string BREAKABLE_STATE = "MS2_BREAKABLE_STATE";
     public const string CHATGM_TEXT = "MS2_CHATGM_TEXT";
     public const string CHECK_SCENE = "MS2_CHECK_SCENE";
     public const string DAY_NIGHT_TIME = "MS2_DAY_NIGHT_TIME";
+    public const string DISCORD_IPC_PATH = "MS2_DISCORD_IPC_PATH";
     public const string DSWEEP_ENTER = "MS2_DSWEEP_ENTER";
     public const string DSWEEP_OUT = "MS2_DSWEEP_OUT";
     public const string FIRSTUSE = "MS2_FIRSTUSE";
@@ -108,6 +111,11 @@ public static class Hook
     public const string LIVE_LOOT_KILLS = "MS2_LIVE_LOOT_KILLS";
     public const string LIVE_LOOT_NO_REFUSAL = "MS2_LIVE_LOOT_NO_REFUSAL";
     public const string LIVE_MAIL_SHOTS = "MS2_LIVE_MAIL_SHOTS";
+    public const string LIVE_NET_DELAY_MS = "MS2_LIVE_NET_DELAY_MS";
+    public const string LIVE_NET_JITTER_MS = "MS2_LIVE_NET_JITTER_MS";
+    public const string LIVE_NET_BUNCH_PCT = "MS2_LIVE_NET_BUNCH_PCT";
+    public const string LIVE_NET_NO_PLAYOUT = "MS2_LIVE_NET_NO_PLAYOUT";
+    public const string LIVE_PATH_TRACE = "MS2_LIVE_PATH_TRACE";
     public const string LIVE_MAIL_STEPS = "MS2_LIVE_MAIL_STEPS";
     public const string LIVE_MAIL_TABS = "MS2_LIVE_MAIL_TABS";
     public const string LIVE_MAIL_WARP = "MS2_LIVE_MAIL_WARP";
@@ -178,15 +186,20 @@ public static class Hook
     public const string STALL = "MS2_STALL";
     public const string STALL_MS = "MS2_STALL_MS";
     public const string STALL_SAMPLE_MS = "MS2_STALL_SAMPLE_MS";
+    public const string TTS_LOG = "MS2_TTS_LOG";
+    public const string UPDATE_FEED_URL = "MS2_UPDATE_FEED_URL";
     public const string WEB_PAGES_LOG = "MS2_WEB_PAGES_LOG";
     public const string WEBVIEW_DIR = "MS2_WEBVIEW_DIR";
 #else
     public const string GC_GEN0SIZE = null;
+    public const string ALERT_LOG = null;
+    public const string ALERT_SIM_UNFOCUSED = null;
     public const string ANIM_BAKE_WAIT = null;
     public const string BREAKABLE_STATE = null;
     public const string CHATGM_TEXT = null;
     public const string CHECK_SCENE = null;
     public const string DAY_NIGHT_TIME = null;
+    public const string DISCORD_IPC_PATH = null;
     public const string DSWEEP_ENTER = null;
     public const string DSWEEP_OUT = null;
     public const string FIRSTUSE = null;
@@ -250,6 +263,11 @@ public static class Hook
     public const string LIVE_LOOT_KILLS = null;
     public const string LIVE_LOOT_NO_REFUSAL = null;
     public const string LIVE_MAIL_SHOTS = null;
+    public const string LIVE_NET_DELAY_MS = null;
+    public const string LIVE_NET_JITTER_MS = null;
+    public const string LIVE_NET_BUNCH_PCT = null;
+    public const string LIVE_NET_NO_PLAYOUT = null;
+    public const string LIVE_PATH_TRACE = null;
     public const string LIVE_MAIL_STEPS = null;
     public const string LIVE_MAIL_TABS = null;
     public const string LIVE_MAIL_WARP = null;
@@ -320,6 +338,8 @@ public static class Hook
     public const string STALL = null;
     public const string STALL_MS = null;
     public const string STALL_SAMPLE_MS = null;
+    public const string TTS_LOG = null;
+    public const string UPDATE_FEED_URL = null;
     public const string WEB_PAGES_LOG = null;
     public const string WEBVIEW_DIR = null;
 #endif

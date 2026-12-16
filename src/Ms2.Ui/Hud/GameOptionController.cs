@@ -77,6 +77,9 @@ public sealed class GameOptionController : UiController, IOptionTab
     IOwnOptionTab own;
     int ownGroup = -1, ownIndex;
     AsObject ownTab;
+    readonly Dictionary<string, object> ownChildren = new();
+    bool ownSliderDirty;
+    Func<object[], object> sliderChanged;
 
     /// <summary>Our own page list entry: one more button after the movie's own, with one category, whose tab is built from
     /// the Graphics tab's parts only when it is first opened (<see cref="BuildOwnTab"/>). The movie's own entries, groups
@@ -85,7 +88,7 @@ public sealed class GameOptionController : UiController, IOptionTab
     /// movie counts every tab of every group from 1), 0 when the movie is not as expected.</summary>
     public int AddOwnTab(IOwnOptionTab tab)
     {
-        own = null; ownGroup = -1; ownIndex = 0; ownTab = null;
+        own = null; ownGroup = -1; ownIndex = 0; ownTab = null; ownChildren.Clear(); ownSliderDirty = false;
         if (Host?.Entity == null) return 0;
         var e = Host.Entity;
         var option = Host.Get(e, "m_option");
@@ -132,33 +135,61 @@ public sealed class GameOptionController : UiController, IOptionTab
     public AsObject OwnTab => ownTab;
 
     // Placement in the tab, from the Graphics tab: section headers at x 16 (its header texts), section lines at its line's
-    // x and scale, check boxes at its check boxes' x and scale, dropdowns at DropdownX alongside their label. The steps
-    // follow its spacing: line to header 9, header to control 29 (header 93, check 143 less the slider row), control to
-    // control 32, last control to line 31.
-    const double FirstHeaderY = 14, LineToHeader = 9, HeaderToCheck = 29, CheckToNote = 27, ChoiceToNote = 32,
-        NoteToCheck = 30, LastRowToLine = 31, NoteX = 46, DropdownX = 220;
+    // x and scale, check boxes at its check boxes' x and scale, dropdowns at DropdownX alongside their label. Dropdowns
+    // and sliders follow the Graphics tab's templates; the steps follow its spacing.
+    const double FirstHeaderY = 14, LineToHeader = 9, HeaderToCheck = 29, CheckToNote = 27, ChoiceToNote = 34,
+        ButtonToNote = 34, NoteToCheck = 30, LabelToSlider = 22, SliderToNote = 28, LastRowToLine = 31, NoteX = 46,
+        DropdownX = 220, ControlRightX = 185, CustomInputX = 395, SliderValueX = 390;
+
+    static readonly string[] DropdownTemplateProps =
+    {
+        "dropdown", "itemRenderer", "scrollBar", "menuWrapping", "menuDirection", "menuWidth",
+        "menuMargin", "menuRowCount", "menuRowsFixed", "menuRendererMargin", "menuPadding",
+        "menuOffset", "thumbOffsetTop", "thumbOffsetBottom", "_soundClick", "_soundOver", "_soundOut",
+    };
+
+    /// <summary>Opens dropdown menus upward when placed in the lower half of the tab so the list stays inside the
+    /// viewport, and downward when placed in the upper half.</summary>
+    internal static string DropdownMenuDirection(double rowY) => rowY > 300 ? "up" : "down";
 
     /// <summary>Builds our own tab: a GameOptionTab (the class every page of the dialog has) with the Graphics tab's section
-    /// header text, section line, check box and dropdown, placed as that tab places them, then shows it (updateTab), which
-    /// runs the tab's OnTabInit.</summary>
+    /// header text, section line, check box, dropdown, slider, text input and button, placed as that tab places them, then
+    /// shows it (updateTab), which runs the tab's OnTabInit.</summary>
     void BuildOwnTab()
     {
         var e = Host.Entity;
         if (own == null || Host.Get(e, "m_tabInstance") is not AsArray tabs || ownGroup >= tabs.Items.Count
             || tabs.Items[ownGroup] is not AsArray group || group.Items.Count == 0)
             return;
-        // the Graphics group's tab: its parts are the templates
+        // the Graphics group's tab: its parts are the templates; the Interface tab's reset button (or dialog's m_apply) is the button template
         var graphic = (tabs.Items.ElementAtOrDefault(1) as AsArray)?.Items.ElementAtOrDefault(0) as AsDisplayObject;
-        AsTextField header = null; AsDisplayObject line = null, check = null, dropdown = null;
+        AsTextField header = null; AsDisplayObject line = null, check = null, slider = null, dropdown = null, input = null, button = null;
         if (graphic != null)
             for (int i = 0, n = Rt.ToInt32(Host.Get(graphic, "numChildren")); i < n; i++)
             {
                 var c = Host.Invoke(graphic, "getChildAt", (double)i) as AsDisplayObject;
                 if (c is AsTextField t && (string)(t.Symbol?["text"] as System.Text.Json.Nodes.JsonObject)?["initial"] == "$s_gameoption_effectStep") header = t;
                 else if (c?.Class.Name == "bg_inven_line" && line == null) line = c;
-                else if (c != null && Rt.ToString(Host.Get(c, "name")) == "m_vsync") check = c;
-                else if (c != null && Rt.ToString(Host.Get(c, "name")) == "m_shadow") dropdown = c;
+                else if (c != null)
+                {
+                    var nm = Rt.ToString(Host.Get(c, "name"));
+                    if (nm == "m_vsync") check = c;
+                    else if (nm == "m_shadow") dropdown = c;
+                    else if (nm == "m_effectStep") slider = c;
+                    else if (nm == "m_quality" && slider == null) slider = c;
+                    else if (nm == "m_customInput") input = c;
+                }
             }
+        if (tabs.Items.ElementAtOrDefault(0) is AsArray gameGroup)
+        {
+            for (int g = 0; g < gameGroup.Items.Count && button == null; g++)
+            {
+                if (gameGroup.Items[g] is not AsDisplayObject gt) continue;
+                var candidate = Host.Invoke(gt, "getChildByName", "m_resetUILayout") as AsDisplayObject;
+                if (candidate != null) button = candidate;
+            }
+        }
+        button ??= Host.Child("m_apply") as AsDisplayObject;
         if (header == null || line == null || check == null) { Host.RT.NoteMissing("options: graphics tab parts"); return; }
         AsObject New(string cls)
         {
@@ -168,13 +199,19 @@ public sealed class GameOptionController : UiController, IOptionTab
         }
         var tab = New("scaleform.ms2.controls.dialog.GameOption.GameOptionTab");
         if (tab == null) return;
-        AsTextField Text(string name, string text, double y)
+        ownChildren.Clear();
+        ownSliderDirty = false;
+        AsTextField Text(string name, string text, double y, double? x = null)
         {
             if (New("flash.text.TextField") is not AsTextField f) return null;
             f.FromSymbol(header.Symbol);
-            if (name != null) Host.Set(f, "name", name);
+            if (name != null)
+            {
+                Host.Set(f, "name", name);
+                ownChildren[name] = f;
+            }
             Host.Set(f, "text", text ?? "");
-            Host.Set(f, "x", Rt.ToNumber(Host.Get(header, "x")));
+            Host.Set(f, "x", x ?? Rt.ToNumber(Host.Get(header, "x")));
             Host.Set(f, "y", y);
             Host.Invoke(tab, "addChild", f);
             return f;
@@ -203,6 +240,7 @@ public sealed class GameOptionController : UiController, IOptionTab
                     if (New(check.Class.Name) is { } c)
                     {
                         Host.Set(c, "name", row.Name);
+                        ownChildren[row.Name] = c;
                         Host.Set(c, "x", lastX);
                         Host.Set(c, "y", y);
                         Host.Set(c, "scaleX", Rt.ToNumber(Host.Get(check, "scaleX")));
@@ -212,35 +250,109 @@ public sealed class GameOptionController : UiController, IOptionTab
                     }
                     y += CheckToNote;
                     break;
+                case OwnRowKind.Slider:
+                    Text(ExperimentalOptionPage.LabelName(row.Name), row.Text, y, lastX);
+                    Text(ExperimentalOptionPage.ValueName(row.Name), "", y, SliderValueX);
+                    y += LabelToSlider;
+                    if (slider != null && New(slider.Class.Name) is { } s)
+                    {
+                        Host.Set(s, "name", row.Name);
+                        ownChildren[row.Name] = s;
+                        Host.Set(s, "x", Rt.ToNumber(Host.Get(slider, "x")));
+                        Host.Set(s, "y", y);
+                        Host.Set(s, "scaleX", Rt.ToNumber(Host.Get(slider, "scaleX")));
+                        Host.Set(s, "scaleY", Rt.ToNumber(Host.Get(slider, "scaleY")));
+                        foreach (var prop in new[] { "offsetLeft", "offsetRight", "showSnapping", "snapping", "snappingObject" })
+                            if (Host.Get(slider, prop) is { } sv && !Rt.IsNullish(sv)) Host.Set(s, prop, sv);
+                        Host.Set(s, "maximum", (double)row.Max);
+                        Host.Set(s, "minimum", (double)row.Min);
+                        if (row.Step > 0f)
+                        {
+                            Host.Set(s, "snapInterval", (double)row.Step);
+                            Host.Set(s, "snapping", true);
+                        }
+                        Host.Set(s, "liveDragging", true);
+                        sliderChanged ??= _ => { ownSliderDirty = true; return null; };
+                        Host.Invoke(s, "addEventListener", "valueChange", sliderChanged, false, 0, false);
+                        Host.Invoke(s, "addEventListener", "change", sliderChanged, false, 0, false);
+                        Host.Invoke(tab, "addChild", s);
+                    }
+                    y += SliderToNote;
+                    break;
+                case OwnRowKind.Button:
+                    if (button != null && New(button.Class.Name) is { } b)
+                    {
+                        string actionName = row.Name;
+                        Host.Set(b, "name", actionName);
+                        ownChildren[actionName] = b;
+                        Host.Set(b, "x", lastX);
+                        Host.Set(b, "y", y);
+                        double bw = Rt.ToNumber(Host.Get(button, "width"));
+                        if (bw < 190) Host.Set(b, "width", 190.0);
+                        Host.Set(b, "label", row.Text);
+                        Host.Invoke(b, "addEventListener", "buttonClick",
+                            (Func<object[], object>)(_ => { Dialog.Call("OnOwnAction", actionName); return null; }), false, 0, false);
+                        Host.Invoke(tab, "addChild", b);
+                    }
+                    y += ButtonToNote;
+                    break;
                 case OwnRowKind.Choice:
-                    if (Text(null, row.Text, y + 4) is { } lbl) Host.Set(lbl, "x", lastX);
+                    bool hasSecondary = !string.IsNullOrEmpty(row.SecondaryName);
+                    double ddX = hasSecondary ? ControlRightX : DropdownX;
+                    if (Text(ExperimentalOptionPage.LabelName(row.Name), row.Text, y + 4, lastX) is { } lbl && !hasSecondary)
+                    {
+                        double tw = Rt.ToNumber(Host.Get(lbl, "textWidth"));
+                        if (!double.IsNaN(tw) && tw > 0) ddX = Math.Max(ddX, lastX + Math.Ceiling(tw) + 16);
+                    }
                     if (dropdown != null && New(dropdown.Class.Name) is { } dd)
                     {
                         Host.Set(dd, "name", row.Name);
-                        Host.Set(dd, "x", DropdownX);
+                        ownChildren[row.Name] = dd;
+                        Host.Set(dd, "x", ddX);
                         Host.Set(dd, "y", y);
                         Host.Set(dd, "scaleX", Rt.ToNumber(Host.Get(dropdown, "scaleX")));
                         Host.Set(dd, "scaleY", Rt.ToNumber(Host.Get(dropdown, "scaleY")));
                         Host.Set(dd, "allowDeselect", true);
                         Host.Set(dd, "autoSize", "none");
-                        Host.Set(dd, "dropdown", Host.Get(dropdown, "dropdown"));
-                        Host.Set(dd, "itemRenderer", Host.Get(dropdown, "itemRenderer"));
-                        Host.Set(dd, "menuDirection", "down");
+                        foreach (var prop in DropdownTemplateProps)
+                        {
+                            var val = Host.Get(dropdown, prop);
+                            if (!Rt.IsNullish(val)) Host.Set(dd, prop, val);
+                        }
+                        if (Host.Get(dropdown, "m_dropdownAni") is AsObject ani && !string.IsNullOrEmpty(ani.Class?.Name))
+                            Host.Set(dd, "dropdownAni", ani.Class.Name);
+                        Host.Set(dd, "menuDirection", DropdownMenuDirection(y));
                         Host.Set(dd, "menuMargin", 1);
-                        Host.Set(dd, "menuRowCount", (uint)Math.Max(1, row.Items?.Length ?? 1));
+                        if (!hasSecondary)
+                        {
+                            double ddW = Rt.ToNumber(Host.Get(dropdown, "width"));
+                            Host.Set(dd, "width", Math.Max(double.IsNaN(ddW) ? 0 : ddW, 210));
+                        }
+                        Host.Set(dd, "menuRowCount", (uint)Math.Clamp(row.Items?.Length ?? 1, 1, 8));
                         Host.Set(dd, "enabled", true);
                         Host.Set(dd, "visible", true);
                         var dpTpl = Host.Get(dropdown, "dataProvider") as AsObject;
-                        if (dpTpl != null && New(dpTpl.Class.Name) is { } dp)
+                        if (row.Items != null && New(dpTpl?.Class.Name ?? "scaleform.clik.data.DataProvider") is { } dp)
                         {
-                            if (row.Items != null)
-                                for (int idx = 0; idx < row.Items.Length; idx++)
-                                    Host.Invoke(dp, "push", new Dictionary<string, object> { ["label"] = row.Items[idx], ["index"] = idx });
+                            for (int idx = 0; idx < row.Items.Length; idx++)
+                                Host.Invoke(dp, "push", new Dictionary<string, object> { ["label"] = row.Items[idx], ["index"] = idx });
                             Host.Set(dd, "dataProvider", dp);
                         }
                         Host.Set(dd, "selectedIndex", 0);
                         Host.Invoke(tab, "addChild", dd);
                         Host.Invoke(dd, "validateNow");
+                    }
+                    if (hasSecondary && input != null && New(input.Class.Name) is { } ti)
+                    {
+                        Host.Set(ti, "name", row.SecondaryName);
+                        ownChildren[row.SecondaryName] = ti;
+                        Host.Set(ti, "x", CustomInputX);
+                        Host.Set(ti, "y", y);
+                        Host.Set(ti, "scaleX", Rt.ToNumber(Host.Get(input, "scaleX")));
+                        Host.Set(ti, "scaleY", Rt.ToNumber(Host.Get(input, "scaleY")));
+                        Host.Set(ti, "maxChars", 4);
+                        Host.Set(ti, "restrict", "0-9");
+                        Host.Invoke(tab, "addChild", ti);
                     }
                     y += ChoiceToNote;
                     break;
@@ -280,14 +392,37 @@ public sealed class GameOptionController : UiController, IOptionTab
     // ---- IOptionTab: the current page's controls ---------------------------------------------------------------------
 
     /// <summary>"getTabChild"(name, -1): the control on the current page (CommonFinder.traverseByName on m_container). A
-    /// child of a clip is "clip.child" (ASDisplayObject's child getter on the clip found).</summary>
+    /// child of a clip is "clip.child" (ASDisplayObject's child getter on the clip found). Controls built by
+    /// <see cref="BuildOwnTab"/> are returned directly from cache without invoking AVM2.</summary>
     object Child(string name)
     {
         if (Host?.Entity == null) return null;
-        var parts = name.Split('.');
-        var o = Host.Invoke(Host.Entity, "getTabChild", parts[0], -1);
-        for (int i = 1; i < parts.Length && !Rt.IsNullish(o); i++) o = Host.Invoke(o, "getChildByName", parts[i]);
+        if (ownTab != null && Dialog?.Tab == ownIndex && ownChildren.TryGetValue(name, out var ownChild))
+            return ownChild;
+        int dot = name.IndexOf('.');
+        if (dot < 0)
+        {
+            var single = Host.Invoke(Host.Entity, "getTabChild", name, -1);
+            return Rt.IsNullish(single) ? null : single;
+        }
+        var o = Host.Invoke(Host.Entity, "getTabChild", name[..dot], -1);
+        int pos = dot + 1;
+        while (pos <= name.Length && !Rt.IsNullish(o))
+        {
+            int next = name.IndexOf('.', pos);
+            string part = next < 0 ? name[pos..] : name[pos..next];
+            o = Host.Invoke(o, "getChildByName", part);
+            if (next < 0) break;
+            pos = next + 1;
+        }
         return Rt.IsNullish(o) ? null : o;
+    }
+
+    public bool TakeOwnSliderChanged()
+    {
+        if (!ownSliderDirty) return false;
+        ownSliderDirty = false;
+        return true;
     }
 
     /// <summary>ASButton::IsSelected @0x1422ce0e0 ("selected").</summary>
@@ -305,7 +440,11 @@ public sealed class GameOptionController : UiController, IOptionTab
     /// <summary>ASSlider::SetValue.</summary>
     public void SetValue(string name, float value)
     {
-        if (Child(name) is { } c) Host.Set(c, "value", (double)value);
+        if (Child(name) is { } c)
+        {
+            Host.Set(c, "value", (double)value);
+            if (ownTab != null && Dialog?.Tab == ownIndex && ownChildren.ContainsKey(name)) ownSliderDirty = true;
+        }
     }
 
     /// <summary>ASSlider minimum and maximum (the maximum first, so a value above the movie's own range is kept).</summary>
@@ -372,7 +511,11 @@ public sealed class GameOptionController : UiController, IOptionTab
         var dp = Host.Get(c, "dataProvider");
         if (Rt.IsNullish(dp)) return true;
         Host.Invoke(dp, "cleanUp");
+        bool own = ownTab != null && c is AsDisplayObject dobj && dobj.Parent == ownTab;
+        if (own && rows.Count > 6) Host.Set(c, "scrollBar", "export_scroll");
         foreach (var r in rows) Host.Invoke(dp, "push", new Dictionary<string, object> { ["label"] = r.Label, ["index"] = r.Index });
+        Host.Invoke(c, "invalidate");
+        Host.Invoke(c, "validateNow");
         return true;
     }
 
@@ -392,13 +535,17 @@ public sealed class GameOptionController : UiController, IOptionTab
         return Rt.IsNullish(item) ? null : Rt.ToInt32(Host.Get(item, "index"));
     }
 
-    /// <summary>RefreshKeyList's list calls (@0x141250cc0) on getTabChild("m_keyList", category).</summary>
+    /// <summary>RefreshKeyList's list calls (@0x141250cc0) on getTabChild("m_keyList", category).
+    /// Intentional QoL extension: adds a native filter input above the list and a clear/unbind button (plus right-click
+    /// unbind per key button) on each key row, for both keyboard and gamepad rows.</summary>
     public bool SetKeyRows(int category, int tabType, IReadOnlyList<KeyRow> rows)
     {
         if (Host?.Entity == null) return false;
         var list = Host.Invoke(Host.Entity, "getTabChild", "m_keyList", category);
         if (Rt.IsNullish(list)) return false;
-        var scroll = Host.Get(list, "scrollPosition");
+        var tab = Host.Invoke(Host.Entity, "getTabComponent", tabType);
+        EnsureKeyFilter(tab, list);
+        double scroll = Rt.ToNumber(Host.Get(list, "scrollPosition"));
         var dp = Host.Get(list, "dataProvider");
         if (!Rt.IsNullish(dp))
         {
@@ -408,15 +555,242 @@ public sealed class GameOptionController : UiController, IOptionTab
                 {
                     ["label"] = r.Label, ["keyGUID"] = r.KeyGuid, ["secondaryKey"] = r.SecondaryKey, ["primaryKey"] = r.PrimaryKey,
                     ["thirdlyKey"] = r.ThirdlyKey, ["primaryEnable"] = r.PrimaryEnable, ["secondaryEnable"] = r.SecondaryEnable,
-                    ["thirdlyEnable"] = r.ThirdlyEnable, ["isGamePad"] = r.IsGamePad,
+                    ["thirdlyEnable"] = r.ThirdlyEnable, ["isGamePad"] = r.IsGamePad, ["canClear"] = r.IsClearable(),
                 });
         }
-        Host.Set(list, "scrollPosition", Rt.ToNumber(scroll));
+        double nextScroll = rows.Count == 0 ? 0 : Math.Min(scroll, Math.Max(0, rows.Count - 1));
+        Host.Set(list, "scrollPosition", nextScroll);
         Host.Invoke(list, "invalidate");
         Host.Invoke(list, "validateNow");
-        var tab = Host.Invoke(Host.Entity, "getTabComponent", tabType);
         if (!Rt.IsNullish(tab)) Host.Invoke(tab, "refreshScrollBar");
+        EnsureKeyRowClearButtons(list);
         return true;
+    }
+
+    /// <summary>Intentional QoL extension: sets the key-filter input text on an input tab.</summary>
+    public void SetKeyFilter(int tabType, string text)
+    {
+        if (Host?.Entity == null) return;
+        var tab = Host.Invoke(Host.Entity, "getTabComponent", tabType);
+        if (Rt.IsNullish(tab)) return;
+        var filter = Host.Invoke(tab, "getChildByName", "m_keyFilter");
+        if (Rt.IsNullish(filter)) return;
+        suppressFilterEvent = true;
+        try { Host.Set(filter, "text", text ?? ""); }
+        finally { suppressFilterEvent = false; }
+    }
+
+    readonly HashSet<object> hookedKeyLists = new();
+    bool suppressFilterEvent;
+
+    AsObject NewMovieControl(string cls)
+    {
+        object o = null;
+        Host.RT.Guard("options control " + cls, () => o = Host.RT.Construct(Host.RT.GetClass(cls), Array.Empty<object>()));
+        return o as AsObject;
+    }
+
+    void ExcludeFromApply(string controlName)
+    {
+        var apply = Host?.Get(Host.Entity, "m_apply");
+        if (!Rt.IsNullish(apply)) Host.Invoke(apply, "addExceptControl", controlName);
+    }
+
+    void EnsureKeyFilter(object tab, object list)
+    {
+        if (Rt.IsNullish(tab) || Rt.IsNullish(list)) return;
+        if (!Rt.IsNullish(Host.Invoke(tab, "getChildByName", "m_keyFilter"))) return;
+        var filter = NewMovieControl("gameoption_input");
+        if (filter == null) return;
+
+        double listX = Rt.ToNumber(Host.Get(list, "x"));
+        double listY = Rt.ToNumber(Host.Get(list, "y"));
+        double listW = Rt.ToNumber(Host.Get(list, "width"));
+        double listH = Rt.ToNumber(Host.Get(list, "height"));
+        double barH = 26;
+        double clearW = 26;
+        double gap = 6;
+        double filterW = listW > 120 ? listW - clearW - gap : 260;
+
+        ExcludeFromApply("m_keyFilter");
+        ExcludeFromApply("m_keyFilterClear");
+
+        Host.Set(filter, "name", "m_keyFilter");
+        Host.Set(filter, "x", listX);
+        Host.Set(filter, "y", listY);
+        Host.Set(filter, "width", filterW);
+        Host.Set(filter, "height", barH);
+        Host.Set(filter, "defaultText", "Filter keys...");
+        Host.Invoke(tab, "addChild", filter);
+        Host.Invoke(filter, "validateNow");
+
+        Func<object[], object> onChange = _ =>
+        {
+            if (suppressFilterEvent) return null;
+            Host.RT.Guard("options key filter", () =>
+            {
+                string text = Rt.ToString(Host.Get(filter, "text")) ?? "";
+                Dialog?.Call("onKeyFilter", text);
+            });
+            return null;
+        };
+        Func<object[], object> onFocusIn = _ =>
+        {
+            Host.RT.Guard("options key filter focus", () => Dialog?.Call("onCancelKeyEdit"));
+            return null;
+        };
+        Host.Invoke(filter, "addEventListener", "change", onChange, false, 0, false);
+        Host.Invoke(filter, "addEventListener", "focusIn", onFocusIn, false, 0, false);
+
+        if (NewMovieControl("gameoption_btn_input") is { } clearBtn)
+        {
+            Host.Set(clearBtn, "name", "m_keyFilterClear");
+            Host.Set(clearBtn, "x", listX + filterW + gap);
+            Host.Set(clearBtn, "y", listY);
+            Host.Set(clearBtn, "width", clearW);
+            Host.Set(clearBtn, "height", barH);
+            Host.Set(clearBtn, "focusable", false);
+            Host.Set(clearBtn, "label", "X");
+            Host.Set(clearBtn, "tooltipData", Host.Obj(
+                ("className", "export_common_tooltip_tooltipText"), ("id", "Clear filter"), ("align", "topLeft")));
+            Host.Invoke(tab, "addChild", clearBtn);
+            Host.Invoke(clearBtn, "validateNow");
+            Func<object[], object> onClearFilter = _ =>
+            {
+                Host.RT.Guard("options key filter clear", () =>
+                {
+                    suppressFilterEvent = true;
+                    try { Host.Set(filter, "text", ""); }
+                    finally { suppressFilterEvent = false; }
+                    Dialog?.Call("onCancelKeyEdit");
+                    Dialog?.Call("onKeyFilter", "");
+                });
+                return null;
+            };
+            Host.Invoke(clearBtn, "addEventListener", "click", onClearFilter, false, 0, false);
+        }
+
+        double shift = barH + gap;
+        Host.Set(list, "y", listY + shift);
+        if (listH > shift + 64) Host.Set(list, "height", listH - shift);
+    }
+
+    void EnsureKeyRowClearButtons(object list)
+    {
+        if (Rt.IsNullish(list)) return;
+        if (hookedKeyLists.Add(list))
+        {
+            Func<object[], object> onScroll = _ => { Host.RT.Guard("options key scroll", () => SyncKeyRowClearButtons(list)); return null; };
+            Host.Invoke(list, "addEventListener", "scroll", onScroll, false, 0, false);
+        }
+        SyncKeyRowClearButtons(list);
+    }
+
+    void SyncKeyRowClearButtons(object list)
+    {
+        if (Rt.IsNullish(list) || Host?.Entity == null) return;
+        double listW = Rt.ToNumber(Host.Get(list, "width"));
+        for (int i = 0; i < 64; i++)
+        {
+            if (Host.Invoke(list, "getRendererAt", i) is not AsObject r) break;
+            var clearBtn = Host.Invoke(r, "getChildByName", "m_clear");
+            if (Rt.IsNullish(clearBtn))
+            {
+                clearBtn = AddKeyRowClearButton(r, listW);
+                HookKeySlotRightClicks(r);
+            }
+            if (Rt.IsNullish(clearBtn)) continue;
+            var data = Host.Get(r, "data");
+            bool hasData = !Rt.IsNullish(data);
+            Host.SetVisible(clearBtn, hasData);
+            if (hasData) Host.Set(clearBtn, "enabled", Rt.ToBoolean(Host.Get(data, "canClear")));
+        }
+    }
+
+    object AddKeyRowClearButton(AsObject renderer, double listWidth)
+    {
+        var btn = NewMovieControl("gameoption_btn_input");
+        if (btn == null) return null;
+        var primary = Host.Get(renderer, "m_primary");
+        var secondary = Host.Get(renderer, "m_secondary");
+        var thirdly = Host.Get(renderer, "m_thirdly");
+        double py = !Rt.IsNullish(primary) ? Rt.ToNumber(Host.Get(primary, "y")) : 2;
+        double ph = !Rt.IsNullish(primary) ? Rt.ToNumber(Host.Get(primary, "height")) : 24;
+        double rightEdge = 0;
+        foreach (var col in new[] { primary, secondary, thirdly })
+        {
+            if (Rt.IsNullish(col)) continue;
+            double end = Rt.ToNumber(Host.Get(col, "x")) + Rt.ToNumber(Host.Get(col, "width"));
+            if (end > rightEdge) rightEdge = end;
+        }
+        double scaleX = Rt.ToNumber(Host.Get(renderer, "scaleX"));
+        double localLimit = listWidth > 0
+            ? (scaleX > 0 && !double.IsNaN(scaleX) ? listWidth / scaleX : listWidth)
+            : 0;
+        double maxRight = localLimit > 2 ? localLimit - 2 : localLimit;
+        double btnW = 24;
+        double btnX = rightEdge > 0 ? rightEdge + 4 : Math.Max(0, maxRight - btnW);
+        if (maxRight > 0 && btnX + btnW > maxRight)
+        {
+            // Keep the clear button inside the scaled renderer's visible bounds without overlapping m_thirdly:
+            // divide listWidth by renderer.scaleX so the right edge stays inside the list clip.
+            double overflow = btnX + btnW - maxRight;
+            if (!Rt.IsNullish(thirdly))
+            {
+                double tw = Rt.ToNumber(Host.Get(thirdly, "width"));
+                if (tw > overflow + 40)
+                {
+                    Host.Set(thirdly, "width", tw - overflow);
+                    btnX -= overflow;
+                }
+            }
+            if (btnX + btnW > maxRight) btnX = Math.Max(0, maxRight - btnW);
+        }
+        Host.Set(btn, "name", "m_clear");
+        Host.Set(btn, "x", btnX);
+        Host.Set(btn, "y", py);
+        Host.Set(btn, "width", btnW);
+        Host.Set(btn, "height", ph > 0 ? ph : 24);
+        Host.Set(btn, "focusable", false);
+        Host.Set(btn, "label", "X");
+        Host.Set(btn, "tooltipData", Host.Obj(
+            ("className", "export_common_tooltip_tooltipText"), ("id", "Unbind"), ("align", "topLeft")));
+        Host.Invoke(renderer, "addChild", btn);
+        Host.Invoke(btn, "validateNow");
+        var row = renderer;
+        Func<object[], object> onClick = _ =>
+        {
+            Host.RT.Guard("options key clear row", () =>
+            {
+                var guid = Host.Get(row, "keyGUID");
+                if (!Rt.IsNullish(guid)) Dialog?.Call("onClearRow", guid);
+            });
+            return null;
+        };
+        Host.Invoke(btn, "addEventListener", "click", onClick, false, 0, false);
+        return btn;
+    }
+
+    void HookKeySlotRightClicks(AsObject renderer)
+    {
+        var row = renderer;
+        string[] names = { "m_primary", "m_secondary", "m_thirdly" };
+        for (int p = 0; p < names.Length; p++)
+        {
+            var btn = Host.Get(row, names[p]);
+            if (Rt.IsNullish(btn)) continue;
+            int priority = p;
+            Func<object[], object> onRightClick = _ =>
+            {
+                Host.RT.Guard("options key clear slot", () =>
+                {
+                    var guid = Host.Get(row, "keyGUID");
+                    if (!Rt.IsNullish(guid)) Dialog?.Call("onClearKey", guid, priority);
+                });
+                return null;
+            };
+            Host.Invoke(btn, "addEventListener", "rightClick", onRightClick, false, 0, false);
+        }
     }
 
     /// <summary>GetTabComponent(type)->Invoke("getResolution") (@0x14124bf20).</summary>

@@ -119,6 +119,22 @@ public partial class CharacterListScene : LobbyFieldScene
         h.Set(list, "selectedIndex", row);
     }
 
+    /// <summary>Steps the selected character row by <paramref name="delta"/> (-1 up, +1 down), including the empty create slot.</summary>
+    public bool PadStepRow(int delta)
+    {
+        if (!ListReady || delta == 0) return false;
+        int slots = controller.Characters.Count < controller.CharacterLimit
+            ? controller.Characters.Count + 1
+            : controller.Characters.Count;
+        int maxRow = Math.Min(controller.CharacterRows, slots) - 1;
+        if (maxRow < 0) return false;
+        int cur = ListIndex;
+        int next = cur < 0 ? 0 : Math.Clamp(cur + delta, 0, maxRow);
+        if (next == cur) return false;
+        SelectRow(next);
+        return true;
+    }
+
     /// <summary>The window point at the middle of row <paramref name="row"/>'s renderer (stage origin at UiScale.MovieOrigin, the
     /// stage at UiScale.For of the window), for a scripted mouse click; null without that row.</summary>
     public Vector2? RowPoint(int row)
@@ -140,15 +156,31 @@ public partial class CharacterListScene : LobbyFieldScene
     {
         base._EnterTree();
         LobbyLayout.UseWindowPixels(this);
+        FrontEndPadWatch.Attach(this);
         Net.ProfileImageService.Images.Ready += ProfileImageReady;
+        Settings.StreamerModeChanged += OnStreamerModeChanged;
+        StreamerModeBadge.Ensure(this);
     }
 
     public override void _ExitTree()
     {
+        Settings.StreamerModeChanged -= OnStreamerModeChanged;
         if (controller != null && carried != controller) SaveOrder(controller);
-        if (layer != null) GetViewport().SizeChanged -= QueueRelayout;
+        if (layer != null)
+        {
+            GetViewport().SizeChanged -= QueueRelayout;
+            UiScale.Changed -= QueueRelayout;
+        }
         Net.ProfileImageService.Images.Ready -= ProfileImageReady;
         base._ExitTree();
+    }
+
+    void OnStreamerModeChanged(bool _)
+    {
+        if (!IsInsideTree() || layer == null || controller == null) return;
+        dialog?.QueueFree();
+        BuildList(false, false);
+        controller.FadeInComplete();
     }
 
     /// <summary>UICharacterListDialog's UIUGCEventDispatcher listener (<see cref="CharacterListController.OnProfileImage"/>):
@@ -208,6 +240,7 @@ public partial class CharacterListScene : LobbyFieldScene
         // the client sizes every movie to the back buffer: on a window resize the open dialogs align again
         // (UIDialog::vfunc_43 -> alignment), as on the login screen
         GetViewport().SizeChanged += QueueRelayout;
+        UiScale.Changed += QueueRelayout;
     }
 
     bool relayoutQueued;
@@ -359,11 +392,12 @@ public partial class CharacterListScene : LobbyFieldScene
     public static CharacterListController NewController(UiAssets assets, PackSet features, LobbyCharacterData data, IEnumerable<CharacterEntry> characters, int? limit = null)
     {
         var info = Flow.Session.ServerInfo(assets);
+        bool sm = Settings.StreamerMode;
         var c = new CharacterListController
         {
             CharacterLimit = Net.LiveSession.Instance is { CharacterLimit: > 0 } live ? live.CharacterLimit : limit ?? 6,
             CharacterRows = Net.LiveSession.Instance is { CharacterRows: > 0 } liveRows ? liveRows.CharacterRows : 8,
-            Server = (info.Name, info.IconPath),
+            Server = sm ? (Ms2.Formats.Options.StreamerMode.HiddenServerLabel, "") : (info.Name, info.IconPath),
             // UICharacterListDialog::OnLoadComplete: feature 0x112; feature.xml has DeleteAccount at KR level 100, over the
             // Live server level (feature_setting.xml Live KR 78)
             DeleteAccountEnabled = LobbyFeatures.IsEnabled(features, "DeleteAccount"),
@@ -378,7 +412,14 @@ public partial class CharacterListScene : LobbyFieldScene
         c.CheckName = name => (names ??= Ms2.Formats.Text.BanTextChecker.FromPacks(assets.Packs, assets.Language)).CheckCharacterName(name, out _, true);
         int lang = Array.IndexOf(new[] { "KR", "JP", "EN", "CN", "FR", "DE", "PT", "ES" }, (assets.Language ?? "").ToUpperInvariant());
         c.DateText = unix => Ms2.Ui.MailTexts.DateString(unix, Math.Max(0, lang));   // FUN_14083bdc0(CMsTime(t), true, "/", ":")
-        foreach (var e in characters) c.Characters.Add(data.Row(e));
+        int idx = 0;
+        foreach (var e in characters)
+        {
+            var row = data.Row(e);
+            if (sm) row = row with { CharName = Ms2.Formats.Options.StreamerMode.LobbyCharacterName(row.CharName, idx, true) };
+            c.Characters.Add(row);
+            idx++;
+        }
         return c;
     }
 
@@ -550,6 +591,7 @@ public partial class CharacterListScene : LobbyFieldScene
     /// <summary>UICharacterListDialog::vfunc_13 (uicharacterlistdialog.cpp:787-800): Enter -> onEnterKey, ahead of the movie.</summary>
     public override void _Input(InputEvent e)
     {
+        FrontEndPadWatch.OnInput(this, e);
         if (controller == null) return;
         TurnPreviewInput(e);   // GitHub issue #54
         // the answer may change the scene at once (OnCreatePC / OnGameStart): this one is then out of the tree

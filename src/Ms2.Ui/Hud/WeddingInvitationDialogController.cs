@@ -31,6 +31,7 @@ public sealed class WeddingInvitationDialogController : UiController
     public override AsObject FindEntity() => FindByClass(EntityClass);
     /// <summary>GetTypeName (@0x140fe5860).</summary>
     public override string TypeName => "WeddingInvitationDialog";
+    public override bool KeysWhileTextFocused => true;   // FUN_1422dc3b0(1) in the ctor (uiweddinginvitationdialog.cpp:103)
 
     public WeddingManagerState Manager = new();
     public WeddingHallTable Halls = new();

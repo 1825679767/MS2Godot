@@ -33,7 +33,7 @@ public sealed class LinkMagics
     public sealed class Link
     {
         public long Tag;
-        public int Key, Owner, Caster;
+        public int Key, Owner, Caster, SkillId;
         /// <summary>The owner's object kind (FUN_141bd19d0), the effect's caster kind (the caller's).</summary>
         public int Kind;
         /// <summary>Whether the owner is a hostile enemy (never a friendly NPC).</summary>
@@ -110,7 +110,7 @@ public sealed class LinkMagics
         if (attack == null) return null;
         var row = (paths ?? MagicPathTable.Empty).Get(attack.MagicPathId, 0);
         if (row == null || !ownerThere(ownerId)) return null;
-        var link = new Link { Tag = tag, Key = ++nextKey, Owner = ownerId, Caster = casterId, Attack = attack, Row = row };
+        var link = new Link { Tag = tag, Key = ++nextKey, Owner = ownerId, Caster = casterId, SkillId = (int)skill.Id, Attack = attack, Row = row };
         links.Add(link);
         return link;
     }
@@ -148,7 +148,7 @@ public sealed class LinkMagics
         Vector3 x = Turn(yaw, Vector3.UnitX), y = Turn(yaw, Vector3.UnitY);
         foreach (var l in links)
             if (l.Spawned && (kind < 0 || l.Kind == kind) && (danger == null || l.Danger == danger.Value))
-                into.Add(new MagicRaySegment(l.Key, 0, l.Attack.ChainEffect, l.HasPoints ? l.From : l.To, l.To, l.From, x, y, Vector3.UnitZ));
+                into.Add(new MagicRaySegment(l.Key, 0, l.Attack.ChainEffect, l.HasPoints ? l.From : l.To, l.To, l.From, x, y, Vector3.UnitZ, l.Owner, l.SkillId));
     }
 
     /// <summary>CMagic::FUN_141463960.</summary>

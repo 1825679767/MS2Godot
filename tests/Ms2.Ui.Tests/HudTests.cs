@@ -710,7 +710,8 @@ public partial class HudTests
                 new[] { (3, new QuickSlotEntry(10500003, 0, 0)) } })));
         m.Keys = new KeyTable(packs, "en"); m.ServerKeys = t; m.Keys.Apply(t);
         bool skillSet = true;
-        var c = new MainPlayerInfoController { SlotWorld = () => new Ms2.Ui.Skills.SlotWorld { Tables = m.Tables.Skills, HasPc = true, SkillSetActive = skillSet } };
+        long now = 0;
+        var c = new MainPlayerInfoController { SlotWorld = () => new Ms2.Ui.Skills.SlotWorld { Tables = m.Tables.Skills, HasPc = true, SkillSetActive = skillSet }, NowMs = () => now };
         var sent = new List<Ms2.Net.Wire.IOutPacket>();
         c.Send = sent.Add;
         Load(c, m);
@@ -727,7 +728,11 @@ public partial class HudTests
         Assert.That((c.ShownEntry(3), c.ShownEntry(5)), Is.EqualTo((new QuickSlotEntry(10500001, 0, 0), new QuickSlotEntry(10500002, 0, 0))));
         Assert.That((t.Entry(0, 3), t.Entry(0, 5)), Is.EqualTo((new QuickSlotEntry(10500002, 0, 0), new QuickSlotEntry(10500001, 0, 0))));
 
-        c.OnShortkeyPageNotify(0, 0);                                         // the same page: the slots take the page again
+        c.OnShortkeyPageNotify(0, 0);                                         // the same page: the client takes the page again;
+        Assert.That((c.ShownEntry(3), c.ShownEntry(5)),                       // ours keeps the swap until its answer or timeout
+            Is.EqualTo((new QuickSlotEntry(10500001, 0, 0), new QuickSlotEntry(10500002, 0, 0))));
+        now += Ms2.Ui.Skills.QuickSlotPrediction.TimeoutMs;
+        c.ExpirePredictions();                                                // no answer: the page shows
         Assert.That((c.ShownEntry(3), c.ShownEntry(5)), Is.EqualTo((new QuickSlotEntry(10500002, 0, 0), new QuickSlotEntry(10500001, 0, 0))));
 
         t.Apply(new Maple2.PacketLib.Tools.ByteReader(ServerKeyTable.Write(7, false, null, 1,
@@ -4431,9 +4436,9 @@ public partial class HudTests
         Assert.That(log.Pending, Is.Empty);
         log.Clear();
         Assert.That(log.Logs, Is.Empty);
-        // UIMessenger::ReplaceFontSize: only size='12' .. size='18'
-        Assert.That(MessengerBrowser.ReplaceFontSize(14, "size='12' size='18' size='19' size='17'"),
-            Is.EqualTo("size='14' size='14' size='19' size='14'"));
+        // UIMessenger::ReplaceFontSize replaces size='12' .. size='18'; ours extends the range to MaxFontSize (24)
+        Assert.That(MessengerBrowser.ReplaceFontSize(14, "size='12' size='18' size='19' size='25'"),
+            Is.EqualTo("size='14' size='14' size='14' size='25'"));
     }
 
     [Test]
@@ -4622,6 +4627,37 @@ public partial class HudTests
         // type 9: appendEmergencyMessage(text, option) and PlaySystemSound("emergency_notice")
         c.ShowMessage("emergency", SystemTextController.Emergency, 0);
         Assert.That(sounds, Is.EqualTo(new[] { "emergency_notice" }));
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+
+    [Test]
+    [GameData]
+    public void FieldEntryFeedsTheFieldNameBannerWhenEnabled()
+    {
+        // CUIService::FUN_141adba40 (uiservice.cpp:1346-1360) + GetFieldNameId (:1484-1492) + CubeMapInformationService::FUN_1410c3330
+        var m = Model();
+        string tria = m.Tables.MapName(2000001);
+        Assert.That(tria, Is.Not.Null.And.Not.Empty);
+
+        var c = new SystemTextController();
+        var h = Load(c, m);
+        var fm = (AsDisplayObject)h.Child("m_fieldMessage");
+        Assert.That(Rt.ToNumber(h.Get(fm, "currentFrame")), Is.EqualTo(1), "idle before field entry");
+
+        // fieldName == 0 or cinematic sub-scenes (0x6200041, 0x620007f) suppress the banner
+        Assert.That(c.ShowFieldNameOnEntry(0, SubSceneId.Field, "", tria), Is.False);
+        Assert.That(c.ShowFieldNameOnEntry(1, SubSceneId.CutScene, "", tria), Is.False);
+        Assert.That(c.ShowFieldNameOnEntry(1, 0x620007f, "", tria), Is.False);
+        Assert.That(Rt.ToNumber(h.Get(fm, "currentFrame")), Is.EqualTo(1), "suppressed entry leaves banner idle");
+
+        // non-zero fieldName in the field sub-scene plays m_fieldMessage with the map name
+        Assert.That(c.ShowFieldNameOnEntry(1, SubSceneId.Field, "", tria), Is.True);
+        Assert.That(Rt.ToNumber(h.Get(fm, "currentFrame")), Is.GreaterThan(1), "banner starts playing");
+        Assert.That(Text(h, "fieldName", fm), Is.EqualTo(tria));
+
+        // house name wins over map name when non-empty (CubeMapInformationService::FUN_1410c3330)
+        Assert.That(c.ShowFieldNameOnEntry(1, SubSceneId.Field, "Test House", tria), Is.True);
+        Assert.That(Text(h, "fieldName", fm), Is.EqualTo("Test House"));
         Assert.That(h.RT.Errors, Is.Empty);
     }
 

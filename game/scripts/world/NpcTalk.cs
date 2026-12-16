@@ -207,6 +207,9 @@ public sealed partial class NpcTalk : Node
     {
         if (Current == this) Current = null;
         talkVoice?.StopAll();                // a field change: the talk's voice goes with it
+        GameTts.SetGameVoiceGate(null);
+        talkTts?.Stop();
+        talkTts = null;
         liveTalking = null;                  // a field left with the talk open: the talk state goes with it
         if (window != null) { window = null; MovieLayerHost.Layers.LeaveTalk(); }   // a field left with the talk open
         ClosePopupMovie();
@@ -677,6 +680,8 @@ public sealed partial class NpcTalk : Node
             TalkNpcId = row.Id,
             Content = ContentOf(script.Contents[page]),
             ButtonSet = buttonSet,
+            ScriptId = script.Id,
+            Page = page,
             Flags = flags,
             QuestOf = q => ClientQuests(packs).Quest(q) is { } d ? new(ClientQuests(packs).QuestName(q), d.Level, NpcQuestMarks.Suffix(d)) : null,
             QuestStateString = q => StateString(q, row.Id),
@@ -695,11 +700,15 @@ public sealed partial class NpcTalk : Node
             PlayerIllustName = PlayerIllustName,
             ClientWidth = (int)size.X,
             ClientHeight = (int)size.Y,
-            MovieScale = UiScale.MovieScale(size.X),
+            MovieScale = UiScale.MovieScale(size),
+            ReduceFlashing = () => Settings.ReduceFlashing,
         };
         // made before the sends below are wired, so a press stops the page's voice before the answer's page can start one; a
         // DELIBERATE DEPARTURE from uitalkcinematic.cpp, which never stops a page's voice (TalkVoice)
         talkVoice = new TalkVoice(side, StartTalkVoice, StopTalkVoice);
+        Func<bool> voicePlaying = () => talkVoice is { Count: > 0 };
+        GameTts.SetGameVoiceGate(voicePlaying);
+        talkTts = GameTts.BindTalk(side, voicePlaying);
         side.QuestIds.AddRange(quests);
         if (live != null)
         {
@@ -717,6 +726,11 @@ public sealed partial class NpcTalk : Node
                 // FUN_141b213c0 is tested at the send (:1445, :1668): a mode 10 page makes this talk the client's own
                 side.SendNext += pick => { if (withoutNpc) NextPageWithoutNpc(); else live.SendTalk(new NpcTalkNextRequest(pick)); };
                 side.SendEnd += () => { liveTalking = null; if (!withoutNpc) live.SendTalk(new NpcTalkEndRequest()); };
+                // DELIBERATE DEPARTURE (TalkCinematicController.PredictNext): a plain next within the server's script shows its page
+                // before the answer; a talk turned the client's own (mode 10) pages itself
+                side.PredictNext = (sid, pg) => !withoutNpc && script is { } s && s.Id == sid && s.NextPageIsPlain(pg, flags, questId)
+                    ? new TalkCinematicController.PagePrediction(ContentOf(s.Contents[pg + 1]), ButtonsOf(pg + 1), sid, pg + 1, flags)
+                    : null;
             }
             side.SendQuestAccept += (q, _) => { GD.Print($"talk: quest {q} accept sent"); live.SendTalk(new QuestAcceptRequest(q, obj)); };
             side.SendQuestComplete += (q, _, choice) => { GD.Print($"talk: quest {q} complete sent"); live.SendTalk(new QuestCompleteRequest(q, obj, choice)); };
@@ -1184,7 +1198,7 @@ public sealed partial class NpcTalk : Node
         }
         side.Flags = flags;
         side.QuestIds.Clear(); side.QuestIds.AddRange(talkQuests);
-        side.OnServerPage(ContentOf(script.Contents[page]), buttonSet);
+        side.OnServerPage(ContentOf(script.Contents[page]), buttonSet, script.Id, page);
     }
 
     /// <summary>
@@ -1272,6 +1286,7 @@ public sealed partial class NpcTalk : Node
     }
 
     TalkVoice talkVoice;
+    Ms2.Ui.Accessibility.TalkTts talkTts;
 
     /// <summary>ShowPage's PlayVoiceAt (uitalkcinematic.cpp:455-469): at the talk npc's position, or the local player's for a talk
     /// without an npc (UITalkManager::FUN_141b213c0), where the client plays it at WorldService::GetLocalPlayer().</summary>
@@ -1321,6 +1336,9 @@ public sealed partial class NpcTalk : Node
     void Teardown()
     {
         talkVoice?.StopAll();
+        GameTts.SetGameVoiceGate(null);
+        talkTts?.Stop();
+        talkTts = null;
         if (window == null) return;
         ReleaseTalkLoaded();
         interval.TalkEnded(NowMs);                     // ResetTalk: m_nLastTick = GetTickCountMs2() (uitalkcinematic.cpp:1536)

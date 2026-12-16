@@ -27,7 +27,12 @@ public partial class HudScene
         var live = Ms2Godot.Net.LiveSession.Instance;
         if (live != revivalLive) { RevivalUnwatch(); if (live != null) { revivalLive = live; live.AutoReviveStarted = OpenAutoRevive; live.Me.Died += OnOwnDied; live.BuffsDisableRevival = () => ownBuffs?.IsDisableRevivalHere == true; } }
         if (RevivalOpen && !(live?.Me.Dead ?? false)) revival.Close();
-        if (RevivalOpen) revival.Update((uint)Time.GetTicksMsec());
+        if (RevivalOpen)
+        {
+            revival.SyncBossBarPlacement();
+            revival.Update((uint)Time.GetTicksMsec());
+        }
+        DungeonReviveCounterTick();
         if (autoRevive is { IsClosed: false }) autoRevive.Update((uint)Time.GetTicksMsec());     // UIAutoReviveCountDownDialog::vfunc_72
     }
 
@@ -48,7 +53,11 @@ public partial class HudScene
         if (live == null) return;
         if (!RevivalWiring.OpensDialog(RevivalFieldData(live))) return;
         ClosePopupMenuOnDeath();
-        if (!RevivalOpen) OpenRevival(live);
+        if (!RevivalOpen)
+        {
+            OpenRevival(live);
+            TabOutAlertHost.Notify(Ms2.Formats.Options.TabOutAlertEvent.OwnDeath);
+        }
     }
 
     /// <summary>ClosePopupMenu of MyPC::vfunc_137's dead branch (mypc.cpp:1354). The popup menu is no dialog (UiController.Close
@@ -81,6 +90,7 @@ public partial class HudScene
             uiRoot.AddChild(autoReviveMovie);
         }
         autoRevive.Arm((uint)Time.GetTicksMsec(), durationMs);
+        TabOutAlertHost.Notify(Ms2.Formats.Options.TabOutAlertEvent.OwnDeath);
     }
 
     void OpenRevival(Ms2Godot.Net.LiveSession live)
@@ -91,6 +101,9 @@ public partial class HudScene
         RevivalWiring.Connect(e, live.Me, () => live.FieldId, _ => RevivalFieldData(live),
             live.SendRevival, text => SystemNoticeText(text), id => hudModel.Tables.Common(id),
             id => hudModel.Tables.MapName(id), PaidInputs(live), RoomInputs(live));
+        e.BossBarShown = () => TargetBar?.BossBarShown == true;
+        e.BossBarBottom = () => TargetBar?.BossBarBottom ?? 0;
+        e.BossBarVersion = () => TargetBar?.BossLayoutVersion ?? 0;
         c.Unloaded += () => { revivalMovie?.Host.Unload(); revivalMovie?.QueueFree(); revivalMovie = null; };
         revival = c;
         revivalMovie = new MovieDialog(assets, revival, hudModel, ScreenMode.PixelSize(GetWindow()));

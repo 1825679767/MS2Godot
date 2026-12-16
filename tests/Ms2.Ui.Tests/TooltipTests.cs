@@ -198,4 +198,106 @@ public class TooltipTests
         Assert.That(tips.Count("createTooltip"), Is.EqualTo(2), "the next entry's roll over creates the next tooltip");
         Assert.That(tips.Calls.IndexOf("destroyTooltip"), Is.InRange(1, tips.Calls.LastIndexOf("createTooltip") - 1), "the roll out destroyed the first one before");
     }
+
+    /// <summary>
+    /// Cross-movie tooltip ID isolation: each UiHost runs its own TooltipManager whose m_tooltipID starts at 0, whereas the
+    /// client shares one TooltipManager in main.gfx (GFxMovieMain::vfunc_4 -> GFxMovieTooltip::vfunc_3, gfxmoviemain.cpp:130,
+    /// gfxmovietooltip.cpp:54). Two hosts both allocating local ID 1 must map to distinct IDs in CommonTooltip so destroying
+    /// host B's tooltip neither closes host A's nor orphans host B's, and unloading host A cleans up its remaining tooltips.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void TwoMoviesWithCollidingLocalTooltipIdsDoNotClobberOrOrphanEachOther()
+    {
+        Packs();
+        var (th, tc) = Open(new TooltipController(), 5);
+        UiHost.Tooltips = tc;
+
+        var (hostA, _) = Open(new GameMenuController(), 10);
+        var (hostB, _) = Open(new GameMenuController(), 10);
+        var rectA = hostA.ToAs(new Dictionary<string, object> { ["x"] = 100.0, ["y"] = 100.0, ["width"] = 40.0, ["height"] = 20.0 });
+        var rectB = hostB.ToAs(new Dictionary<string, object> { ["x"] = 300.0, ["y"] = 100.0, ["width"] = 40.0, ["height"] = 20.0 });
+        var dataA = hostA.ToAs(new Dictionary<string, object> { ["tooltip"] = "export_common_tooltip_tooltipText", ["text"] = "FromA", ["onDelay"] = 0 });
+        var dataB = hostB.ToAs(new Dictionary<string, object> { ["tooltip"] = "export_common_tooltip_tooltipText", ["text"] = "FromB", ["onDelay"] = 0 });
+
+        var root = (AsContainer)th.Entity;
+        int baseChildren = root.Children.Count;
+
+        // Both hosts emit createTooltip with local ID 1 (as two fresh TooltipManagers do)
+        hostA.Player.External("Tooltip", new object[] { "createTooltip", 1, dataA, rectA });
+        hostB.Player.External("Tooltip", new object[] { "createTooltip", 1, dataB, rectB });
+        th.Player.Tick();
+
+        Assert.That(tc.Open, Has.Count.EqualTo(2), "two hosts' local ID 1 must map to two distinct open IDs");
+        Assert.That(root.Children, Has.Count.EqualTo(baseChildren + 2), "CommonTooltip holds both tooltips");
+
+        // Host B rolls out and destroys its local ID 1: Host A's tooltip must survive, and Host B's must be gone
+        hostB.Player.External("Tooltip", new object[] { "destroyTooltip", 1 });
+        th.Player.Tick();
+
+        Assert.That(tc.Open, Has.Count.EqualTo(1), "only host B's tooltip was removed");
+        Assert.That(root.Children, Has.Count.EqualTo(baseChildren + 1), "no orphaned tooltip left on CommonTooltip");
+        var remainingTexts = AllTexts(root).ToList();
+        Assert.That(remainingTexts, Does.Contain("FromA"), "host A's tooltip survived");
+        Assert.That(remainingTexts, Does.Not.Contain("FromB"), "host B's tooltip was destroyed");
+
+        // Unloading host A cleans up its still-open tooltip
+        hostA.Unload();
+        th.Player.Tick();
+        Assert.That(tc.Open, Is.Empty, "unloading host A destroyed its remaining tooltip");
+        Assert.That(root.Children, Has.Count.EqualTo(baseChildren), "CommonTooltip returns to baseline after unload");
+        Assert.That(th.RT.Errors, Is.Empty);
+    }
+
+    /// <summary>
+    /// On a scene change, MovieDialog._ExitTree runs without Host.Unload(), while TooltipLayer stays under GetTree().Root.
+    /// Calling DestroyOwnedTooltips() directly must remove only that host's tooltips from CommonTooltip and be idempotent.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void DestroyOwnedTooltipsCleansUpWithoutUnload()
+    {
+        Packs();
+        var (th, tc) = Open(new TooltipController(), 5);
+        UiHost.Tooltips = tc;
+
+        var (hostA, _) = Open(new GameMenuController(), 10);
+        var (hostB, _) = Open(new GameMenuController(), 10);
+        var rect = hostA.ToAs(new Dictionary<string, object> { ["x"] = 100.0, ["y"] = 100.0, ["width"] = 40.0, ["height"] = 20.0 });
+        var dataA = hostA.ToAs(new Dictionary<string, object> { ["tooltip"] = "export_common_tooltip_tooltipText", ["text"] = "SceneA", ["onDelay"] = 0 });
+        var dataB = hostB.ToAs(new Dictionary<string, object> { ["tooltip"] = "export_common_tooltip_tooltipText", ["text"] = "SceneB", ["onDelay"] = 0 });
+
+        var root = (AsContainer)th.Entity;
+        int baseChildren = root.Children.Count;
+
+        hostA.Player.External("Tooltip", new object[] { "createTooltip", 1, dataA, rect });
+        hostB.Player.External("Tooltip", new object[] { "createTooltip", 1, dataB, rect });
+        th.Player.Tick();
+        Assert.That(tc.Open, Has.Count.EqualTo(2));
+
+        // Simulate scene exit without Host.Unload()
+        hostA.DestroyOwnedTooltips();
+        th.Player.Tick();
+        Assert.That(tc.Open, Has.Count.EqualTo(1), "only host A's tooltip was removed");
+        Assert.That(root.Children, Has.Count.EqualTo(baseChildren + 1));
+        var remaining = AllTexts(root).ToList();
+        Assert.That(remaining, Does.Not.Contain("SceneA"));
+        Assert.That(remaining, Does.Contain("SceneB"));
+
+        // Second call is a no-op; cleaning up host B empties CommonTooltip
+        hostA.DestroyOwnedTooltips();
+        hostB.DestroyOwnedTooltips();
+        th.Player.Tick();
+        Assert.That(tc.Open, Is.Empty);
+        Assert.That(root.Children, Has.Count.EqualTo(baseChildren));
+        Assert.That(th.RT.Errors, Is.Empty);
+    }
+
+    static IEnumerable<string> AllTexts(AsDisplayObject o)
+    {
+        if (o is AsTextField tf && !string.IsNullOrEmpty(tf.Text)) yield return tf.Text;
+        if (o is AsContainer c)
+            foreach (var ch in c.Children)
+                foreach (var s in AllTexts(ch)) yield return s;
+    }
 }

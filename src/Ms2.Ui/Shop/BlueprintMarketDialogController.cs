@@ -21,7 +21,7 @@ namespace Ms2.Ui.Shop;
 /// </list>
 /// The opener checks feature 0xec (vfunc_75 @0x140bbb150); Enter in the focused search input searches (vfunc_13 @0x140bbad70).
 /// Calculate sends RequestCube 0x42 (<see cref="BlueprintBillRequest"/>, FUN_140ec0b50), Buy validates UGC state/ownership/funds
-/// and opens MarketBillDialog 0x4f17 (FUN_140ec0c70), Report skips self-reports (ReportProduct), SavedId sends MeretMarketFindRequest
+/// and opens MarketBillDialog 0x4f17 (FUN_140ec0c70), Report refuses self-reports with notice 0x8ae (ReportProduct, uimeratmarketcommon.cpp:1254), SavedId sends MeretMarketFindRequest
 /// 0x1d, GetTooltip implements vfunc_49, and OnBlindTarget refreshes a reported row.
 /// </summary>
 public sealed class BlueprintMarketDialogController : UiController
@@ -36,6 +36,7 @@ public sealed class BlueprintMarketDialogController : UiController
     protected override string EntityMethod => "";
     const string EntityClass = "scaleform.ms2.controls.dialog.BlueprintMarketDialog";
     public override string TypeName => "BlueprintMarketDialog";
+    public override bool KeysWhileTextFocused => true;   // FUN_1422dc3b0(1) in the ctor (uiblueprintmarketdialog.cpp:183)
     /// <summary>The ctor's SetFlag(0, 1) (uiblueprintmarketdialog.cpp:184): always on (UIDialog::vfunc_56), so the Esc key, the field Esc's
     /// open-dialog test and CloseAllDialogs pass it by (UIDialog::vfunc_13, uidialog.cpp:846; CUIService::IsDialogClosable,
     /// uiservice.cpp:1005).</summary>
@@ -81,11 +82,11 @@ public sealed class BlueprintMarketDialogController : UiController
     /// <summary>OnClickBuy observer; when <see cref="OpenMarketBill"/> is set, Buy opens the bill dialog first.</summary>
     public Action<MeratProduct> Buy = _ => { };
     /// <summary>OnClickReport (uiblueprintmarketdialog.cpp:255, uimeratmarketcommon.cpp:1223): (productKey, targetId, itemName,
-    /// sellerName); the key is the row's productOID (args[0], ParseOid).</summary>
+    /// sellerName); the key is the row's productOID (args[0], ParseOid). Own-seller rows show notice 0x8ae instead.</summary>
     public Action<MeratKey, long, string, string> Report;
     /// <summary>OnClickCalculate observer (FUN_140ec0b50 sends BlueprintBillRequest 0x42 first).</summary>
     public Action<MeratProduct> Calculate = _ => { };
-    /// <summary>Host hooks for bill opening, ownership check, affordability, bag room and self-report skip.</summary>
+    /// <summary>Host hooks for bill opening, ownership check, affordability, bag room and self-report check.</summary>
     public Action<MarketBillParam> OpenMarketBill;
     public Func<string> PlayerName = () => "";
     public Func<long> AccountId = () => 0;
@@ -531,8 +532,12 @@ public sealed class BlueprintMarketDialogController : UiController
             case "onclickreport":
                 if (args.Length >= 4)
                 {
+                    string local = PlayerName();
+                    if (string.IsNullOrEmpty(local)) return true;   // ReportProduct (uimeratmarketcommon.cpp:1225): no local player
                     string seller = Rt.ToString(args[3]) ?? "";
-                    if (!string.Equals(PlayerName(), seller, StringComparison.OrdinalIgnoreCase))
+                    if (string.Equals(local, seller, StringComparison.OrdinalIgnoreCase))
+                        Notice(Ms2.Formats.Text.CommonStringIds.Key(UserReportData.SelfProductNotice) ?? "");
+                    else
                         Report?.Invoke(MeratMarketRows.ParseKey(Rt.ToString(args[0]) ?? ""), NumberText.ParseInt64W(Rt.ToString(args[1])),
                             Rt.ToString(args[2]) ?? "", seller);
                 }

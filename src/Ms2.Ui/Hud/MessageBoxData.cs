@@ -22,6 +22,10 @@ public interface IMessageBoxGroupListener
     void OnGroupMessage(MessageBoxController sender, string group, int button, object movieBox);
 }
 
+/// <summary>The remembered modaless box position (top-left corner) and stage size (Unk_MessageBoxStatic
+/// g_messageBoxState @0x143af3df8, uimessageboxdata.h:31-42).</summary>
+public readonly record struct ModalessPosition(float PosX, float PosY, float StageWidth, float StageHeight);
+
 /// <summary>
 /// CMsgBoxData (client/ms2/uimessageboxdata.h; ctor and setters unit_141a00db0.cpp, FillObj uimessageboxdata.cpp): the
 /// record of one message box: its type, texts, buttons, tag, listener or callback, arguments, item uid, first item entry,
@@ -31,6 +35,18 @@ public interface IMessageBoxGroupListener
 public sealed class MessageBoxData
 {
     static uint lastId;
+
+    /// <summary>g_messageBoxState (@0x143af3df8, uimessagebox.cpp:136): the remembered position of the last closed modaless
+    /// message box, null before any modaless box has closed.</summary>
+    public static ModalessPosition? SavedModalessPosition { get; private set; }
+
+    /// <summary>CMsgBoxData::SaveModalessPosition (@0x141a04f80, uimessageboxdata.cpp:337-349): remembers the box's
+    /// top-left corner and stage size so the next modaless box opens at the same place.</summary>
+    public static void SaveModalessPosition(float posX, float posY, float stageWidth, float stageHeight) =>
+        SavedModalessPosition = new ModalessPosition(posX, posY, stageWidth, stageHeight);
+
+    /// <summary>Clears the remembered modaless position (for test isolation).</summary>
+    public static void ClearModalessPosition() => SavedModalessPosition = null;
 
     public readonly int Type;
     public readonly uint Id;
@@ -404,6 +420,14 @@ public sealed class MessageBoxData
             ["showModaless"] = showModaless && Modaless ? 1 : 0, ["strikeStr"] = Strike,
         };
         if (Align != 4) o["textAlign"] = AlignNames[Align];
+        if (Modaless && SavedModalessPosition is { } pos)          // uimessageboxdata.cpp:120-128
+            o["modalessPosData"] = new Dictionary<string, object>
+            {
+                ["posX"] = pos.PosX,
+                ["posY"] = pos.PosY,
+                ["stageWidth"] = pos.StageWidth,
+                ["stageHeight"] = pos.StageHeight,
+            };
         if (Extra.Length > 0) o["extra"] = Extra;
         if (HasTimer)                                   // :131: a re-armed box shows its seconds left
         {

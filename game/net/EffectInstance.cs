@@ -1,5 +1,6 @@
 using Godot;
 using Ms2.Formats.Model;
+using Ms2.Formats.Options;
 using Ms2.Formats.World;
 
 namespace Ms2Godot.Net;
@@ -16,7 +17,7 @@ static class FxParam
         HoEmi = "ho_emi", HoSpec = "ho_spec", HoPower = "ho_power", AlphaTest = "alpha_test", AlphaRef = "alpha_ref",
         HasDark = "has_dark", DarkTex = "dark_tex", DarkR0 = "dark_r0", DarkR1 = "dark_r1", DarkUv2 = "dark_uv2", DarkClamp = "dark_clamp", DarkFilter = "dark_filter",
         HasDecal = "has_decal", DecalTex = "decal_tex", DecalR0 = "decal_r0", DecalR1 = "decal_r1", DecalUv2 = "decal_uv2", DecalClamp = "decal_clamp", DecalFilter = "decal_filter",
-        CbDanger = "cb_danger";
+        CbDanger = "cb_danger", OpacityGroup = "fx_opacity_group";
 }
 
 /// <summary>
@@ -96,6 +97,12 @@ public sealed partial class EffectInstance : Node3D
         // drawn at copies (SetCopies): the copies' culling box, the MultiMesh's CustomAabb (DrawCopies); the key's bound, the
         // merged sphere of the system's bound at every copy (HasCopyKey once one is made, in this effect's space)
         public Aabb CopyBox; public bool HasCopyBox, HasCopyKey; public Vector3 CopyKeyC; public float CopyKeyR;
+        // sequence-driven KFM actor particle overrides (EffectInstance.Sequence.cs): allocated once on BindSequence, null for regular effects
+        public KfParticleEmit[] SeqEmits;
+        public KfForceActive[] SeqForces;
+        public bool[] SeqForceState;
+        public Func<double, double>[][] SeqEmitFloats;
+        public List<KfTextureTransform> SeqSystemUv;
     }
 
     /// <summary>One particle's clone of a master particle (NiPSMeshParticleSystem::InitializeParticle,
@@ -117,7 +124,7 @@ public sealed partial class EffectInstance : Node3D
     readonly Transform3D[] world; readonly bool[] done;
     // each node's file transform in Godot form, with its orthonormal basis and X scale (the animated pose's rest parts)
     readonly Transform3D[] rest; readonly Basis[] restBasis; readonly float[] restScale;
-    readonly int[] dynNodes;             // the nodes whose world transform changes over time (an animated or billboard node on the way to the root)
+    int[] dynNodes;                      // the nodes whose world transform changes over time (an animated, billboard, or actor-skeleton node on the way to the root)
     // each node's hidden state on this frame (Hidden) and whether it is worked out yet; visDyn: a node has a vis track, so
     // the states are worked out again each frame (else once)
     readonly bool[] hidden, hidDone; readonly bool visDyn;
@@ -133,6 +140,50 @@ public sealed partial class EffectInstance : Node3D
     readonly bool danger;                // enemy danger marker (RegionSkills / enemy cast effect, OwnerKind 5/6): colour-blind remapped when ms2_cb_mode != 0
     /// <summary>Whether this effect is marked as an enemy danger marker (OwnerKind 5/6) for colour-blind remapping.</summary>
     public bool IsDanger => danger;
+    EffectOpacityGroup opacityGroup;   // party / other-player opacity group (ms2_fx_opacity); Full for own, bosses, NPCs, scenery
+    /// <summary>The opacity group driving this effect's shader parameter <c>fx_opacity_group</c>.</summary>
+    public EffectOpacityGroup OpacityGroup => opacityGroup;
+    /// <summary>Updates <c>fx_opacity_group</c> in place on every existing shader material (meshes, glow twins, particles,
+    /// and mesh-particle clones) with zero material duplication and zero allocations (e.g. on mid-fight party join/leave).</summary>
+    public void SetOpacityGroup(EffectOpacityGroup group)
+    {
+        if (opacityGroup == group) return;
+        opacityGroup = group;
+        int v = (int)group;
+        for (int i = 0; i < meshes.Count; i++)
+        {
+            var ms = meshes[i];
+            ms.Mat?.SetShaderParameter(FxParam.OpacityGroup, v);
+            ms.Glow?.SetShaderParameter(FxParam.OpacityGroup, v);
+        }
+        for (int i = 0; i < systems.Count; i++)
+        {
+            var ps = systems[i];
+            ps.Mat?.SetShaderParameter(FxParam.OpacityGroup, v);
+            if (ps.SharedMat != null)
+                for (int g = 0; g < ps.SharedMat.Length; g++)
+                {
+                    var sm = ps.SharedMat[g];
+                    if (sm != null)
+                        for (int j = 0; j < sm.Length; j++) sm[j]?.SetShaderParameter(FxParam.OpacityGroup, v);
+                    var sg = ps.SharedGlow?[g];
+                    if (sg != null)
+                        for (int j = 0; j < sg.Length; j++) sg[j]?.SetShaderParameter(FxParam.OpacityGroup, v);
+                }
+            if (ps.Clones != null)
+                for (int c = 0; c < ps.Clones.Length; c++)
+                {
+                    var cl = ps.Clones[c];
+                    if (cl?.Meshes == null) continue;
+                    for (int j = 0; j < cl.Meshes.Length; j++)
+                    {
+                        var cm = cl.Meshes[j];
+                        cm.Mat?.SetShaderParameter(FxParam.OpacityGroup, v);
+                        cm.Glow?.SetShaderParameter(FxParam.OpacityGroup, v);
+                    }
+                }
+        }
+    }
     /// <summary>Distinct ShaderMaterials currently owned by this effect's meshes and particle systems (for material-count verification).</summary>
     public int MaterialCount
     {
@@ -150,6 +201,7 @@ public sealed partial class EffectInstance : Node3D
         }
     }
     Vector3 worldX = new(1, 0, 0), worldZ = new(0, 0, 1);
+    Basis lastAxesBasis; bool haveAxes;
     bool inTree, shown = true;           // shown: z's Visible as last set (a new node is visible)
     readonly Random rng;
     readonly float emitUntil, life;
@@ -602,13 +654,21 @@ void fragment() {
 #endif
     if (!alpha_pass(a)) discard;
     if (cb_danger && ms2_cb_mode != 0) col = ms2_cb_remap(col, ms2_cb_mode);
+    float fx_oa = ms2_fx_owner_alpha();
+    if (fx_oa <= 0.001) discard;
     // the depth fog, then the target's saturation (SceneTargetOut)
     FOG = vec4(0.0);
     ALBEDO = clamp(mix(col, ms2_fog_color, fog_share), 0.0, 1.0);
 #if defined(ONE)
+    ALBEDO *= fx_oa;
     ALPHA = 0.0;
-#elif defined(WRITE_ALPHA)
+#elif defined(ADD)
+    ALBEDO *= fx_oa;
     ALPHA = a;
+#elif defined(WRITE_ALPHA)
+    ALPHA = a * fx_oa;
+#else
+    if (fx_oa < 0.999) ALPHA = fx_oa;
 #endif
 }";
     static readonly Dictionary<string, Shader> hoShaders = new();
@@ -628,7 +688,7 @@ void fragment() {
         var defs = new System.Text.StringBuilder();
         void Def(bool on, string name) { if (on) defs.Append("#define ").Append(name).Append('\n'); }
         Def(h.Dissolve, "DISSOLVE"); Def(h.Glow, "GLOW"); Def(h.Wrap, "WRAP"); Def(h.VertexColor, "VC"); Def(h.GlowVertexColor, "GLOWVC");
-        Def(particle, "PARTICLE"); Def(blendOn, "WRITE_ALPHA"); Def(unweighted, "ONE");
+        Def(particle, "PARTICLE"); Def(blendOn, "WRITE_ALPHA"); Def(unweighted, "ONE"); Def(blendOn && add && !unweighted, "ADD");
         string code = WithFog(HoCode).Replace("DEFINES", defs.ToString()).Replace("MESHSTATE", state).Replace("BLEND", unweighted ? "blend_premul_alpha" : add ? "blend_add" : "blend_mix");
         return WithMorph(code, morphTargets);
     }
@@ -660,6 +720,15 @@ global uniform vec3 ms2_hfog_color;
 global uniform vec3 ms2_hfog;
 global uniform int ms2_cb_mode;
 uniform bool cb_danger = false;
+global uniform vec4 ms2_fx_opacity;
+uniform int fx_opacity_group = 0;
+float ms2_fx_owner_alpha() {
+    if (fx_opacity_group == 1) return ms2_fx_opacity.x;
+    if (fx_opacity_group == 2) return ms2_fx_opacity.y;
+    if (fx_opacity_group == 3) return ms2_fx_opacity.z;
+    if (fx_opacity_group == 4) return ms2_fx_opacity.w;
+    return 1.0;
+}
 vec3 ms2_cb_remap(vec3 c, int mode) {
     if (mode == 1) return vec3(c.r + 0.05 * c.g + 0.10 * c.b, 0.80 * c.r + 0.70 * c.g + 0.16 * c.b, 0.04 * c.r + 0.95 * c.g + c.b);
     if (mode == 2) return vec3(c.r + 0.08 * c.g + 0.34 * c.b, 0.62 * c.r + 0.76 * c.g + 0.20 * c.b, 0.04 * c.r + 0.98 * c.g + c.b);
@@ -672,7 +741,7 @@ uniform bool no_fog = false;
 varying vec3 fog_world;
 vec3 ms2_fog_apply(vec3 c, uint layers) {
     if ((layers & FOG_LAYER) != 0u && height_fog) {
-        float hf = ms2_hfog.z * (1.0 - clamp((fog_world.y - ms2_hfog.y) / (ms2_hfog.x - ms2_hfog.y), 0.0, 1.0));
+        float hf = ms2_hfog_share(fog_world.y, ms2_hfog);
         c = mix(c, ms2_hfog_color, hf);
     }
     return c;
@@ -878,8 +947,10 @@ vec4 map_tex(sampler2D s, vec2 o, int cl, int fl) {
                 ? "#include \"res://shaders/ms2_shimmer.gdshaderinc\"\ninstance uniform float shimmer_outside;\nvoid vertex() { shimmer_far = ms2_shimmer.x == 1.0 ? shimmer_outside : 0.0;"
                 : "#include \"res://shaders/ms2_shimmer.gdshaderinc\"\nvoid vertex() { shimmer_far = ms2_shimmer_far(MODEL_MATRIX[3].xyz);")
             .Replace(SceneTail, @"    if (shimmer_far > 0.5 || ms2_shimmer_hidden(VERTEX, INV_VIEW_MATRIX)) discard;
+    float fx_oa = ms2_fx_owner_alpha();
+    if (fx_oa <= 0.001) discard;
     ALBEDO = clamp(col, 0.0, 1.0);
-    ALPHA = clamp(a, 0.0, 1.0);
+    ALPHA = clamp(a, 0.0, 1.0) * fx_oa;
 }");
     }
 
@@ -911,9 +982,12 @@ vec4 map_tex(sampler2D s, vec2 o, int cl, int fl) {
     }
     static string WithBlend(string code, bool add, bool unweighted)
     {
-        if (!unweighted) return code.Replace("BLEND", add ? "blend_add" : "blend_mix");
         if (!code.Contains(AlphaOut)) throw new InvalidOperationException("the effect shader lost its alpha out");
-        return code.Replace("BLEND", "blend_premul_alpha").Replace(AlphaOut, "    ALPHA = 0.0;\n}");
+        if (unweighted)
+            return code.Replace("BLEND", "blend_premul_alpha").Replace(AlphaOut, "    float fx_oa = ms2_fx_owner_alpha();\n    if (fx_oa <= 0.001) discard;\n    ALBEDO *= fx_oa;\n    ALPHA = 0.0;\n}");
+        if (add)
+            return code.Replace("BLEND", "blend_add").Replace(AlphaOut, "    float fx_oa = ms2_fx_owner_alpha();\n    if (fx_oa <= 0.001) discard;\n    ALBEDO *= fx_oa;\n    ALPHA = clamp(a, 0.0, 1.0);\n}");
+        return code.Replace("BLEND", "blend_mix").Replace(AlphaOut, "    float fx_oa = ms2_fx_owner_alpha();\n    if (fx_oa <= 0.001) discard;\n    ALPHA = clamp(a, 0.0, 1.0) * fx_oa;\n}");
     }
 
     // The glow mask an effect mesh draws into the glow target (GlowPass), the client's MS2GlowMaterial over the same mesh:
@@ -948,6 +1022,15 @@ uniform int glow_filter = 1;
 uniform int detail_filter = 1;
 uniform float alpha = 1.0;
 uniform bool vc_opacity = false;
+global uniform vec4 ms2_fx_opacity;
+uniform int fx_opacity_group = 0;
+float ms2_fx_owner_alpha() {
+    if (fx_opacity_group == 1) return ms2_fx_opacity.x;
+    if (fx_opacity_group == 2) return ms2_fx_opacity.y;
+    if (fx_opacity_group == 3) return ms2_fx_opacity.z;
+    if (fx_opacity_group == 4) return ms2_fx_opacity.w;
+    return 1.0;
+}
 global uniform vec3 ms2_hfog_color;
 global uniform vec3 ms2_hfog;
 varying vec3 fog_world;
@@ -955,9 +1038,16 @@ MORPHDECL
 void vertex() { MORPHVERT fog_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 MAPDECL
 void fragment() {
-    float g = map_tex(glow_tex, map_uv(glow_uv2 ? UV2 : UV, glow_r0, glow_r1), glow_clamp, glow_filter).a;
+    float fx_oa = ms2_fx_owner_alpha();
+    if (fx_oa <= 0.001) discard;
+    float g = map_tex(glow_tex, map_uv(glow_uv2 ? UV2 : UV, glow_r0, glow_r1), glow_clamp, glow_filter).a * fx_oa;
     if (has_detail) g *= map_tex(detail_tex, map_uv(detail_uv2 ? UV2 : UV, detail_r0, detail_r1), detail_clamp, detail_filter).a;
-    float hf = ms2_hfog.z * (1.0 - clamp((fog_world.y - ms2_hfog.y) / (ms2_hfog.x - ms2_hfog.y), 0.0, 1.0));
+    float hf = ms2_hfog.z;
+    if (fog_world.y > ms2_hfog.x) {
+        hf = 0.0;
+    } else if (fog_world.y > ms2_hfog.y) {
+        hf = ms2_hfog.z * (1.0 - (fog_world.y - ms2_hfog.y) / (ms2_hfog.x - ms2_hfog.y));
+    }
     ALBEDO = mix(vec3(g), ms2_hfog_color, hf);
     MASKALPHA
 }";
@@ -977,7 +1067,7 @@ void fragment() {
     static string MaskFormCode(string state, bool blend, int morphTargets) =>
         WithMorph(MaskCode.Replace("MAPDECL", MapDecl), morphTargets).Replace("MESHSTATE", state)
             .Replace(", MASKBLEND", blend ? ", blend_mix" : "")
-            .Replace("MASKALPHA", blend ? "ALPHA = clamp((has_tex ? map_tex(tex, map_uv(base_uv2 ? UV2 : UV, base_r0, base_r1), base_clamp, base_filter).a : 1.0) * (vc_opacity ? COLOR.a : alpha), 0.0, 1.0);" : "");
+            .Replace("MASKALPHA", blend ? "ALPHA = clamp((has_tex ? map_tex(tex, map_uv(base_uv2 ? UV2 : UV, base_r0, base_r1), base_clamp, base_filter).a : 1.0) * (vc_opacity ? COLOR.a : alpha), 0.0, 1.0) * fx_oa;" : "");
 
     /// <summary>
     /// Every shader form the effect meshes and particle systems can be drawn in, by the code the builders above make (the
@@ -1075,9 +1165,11 @@ void fragment() {
     /// weather); otherwise the effect keeps the field's own light colours while the cycle runs (LightDecl).</param>
     /// <param name="danger">Enemy danger marker (RegionSkills telegraph or enemy-owned cast effect, OwnerKind 5/6): sets
     /// the shader's <c>cb_danger</c> parameter once so colour-blind presets remap it live via <c>ms2_cb_mode</c>.</param>
-    public EffectInstance(EffectScene scene, ModelBuilder mb, float duration, int seed, bool useLighting = true, bool effectLod = false, bool partDuration0 = false, bool cycleLit = false, bool danger = false)
+    /// <param name="opacityGroup">Party / other-player opacity group (<see cref="EffectOpacityOptions"/>): sets the shader's
+    /// <c>fx_opacity_group</c> parameter once so <c>ms2_fx_opacity</c> dims it live without extra materials.</param>
+    public EffectInstance(EffectScene scene, ModelBuilder mb, float duration, int seed, bool useLighting = true, bool effectLod = false, bool partDuration0 = false, bool cycleLit = false, bool danger = false, EffectOpacityGroup opacityGroup = EffectOpacityGroup.Full)
     {
-        this.scene = scene; this.mb = mb; this.useLighting = useLighting; this.cycleLit = cycleLit; this.danger = danger; rng = new Random(seed);
+        this.scene = scene; this.mb = mb; this.useLighting = useLighting; this.cycleLit = cycleLit; this.danger = danger; this.opacityGroup = opacityGroup; rng = new Random(seed);
         // The client removes an effect once the game time passes start + duration (CEffect::vfunc_9, OnTick), with no tail
         // and no fade: a fade-out runs only when the effect is faded on request. A zero duration takes the longest
         // controller end time of the loaded nif (CNifEffect::vfunc_3).
@@ -1098,7 +1190,7 @@ void fragment() {
         var dyn = new bool?[scene.Nodes.Count];
         bool Dyn(int i) => i >= 0 && (dyn[i] ??= scene.Nodes[i].Anim != null || scene.Nodes[i].Billboard || Dyn(scene.Nodes[i].Parent));
         dynNodes = Enumerable.Range(0, scene.Nodes.Count).Where(Dyn).ToArray();
-        needCam = scene.Nodes.Any(n => n.Billboard) || scene.Systems.Any(d => d.Emitters.Count > 0);
+        needCam = scene.Nodes.Any(n => n.Billboard) || scene.Systems.Any(d => d.Emitters.Count > 0 && !d.MeshParticles);
         needAxes = scene.Systems.Any(d => d.Aligned || (d.MeshParticles && d.WorldSpace));
         anyWorld = scene.Systems.Any(d => d.WorldSpace && d.Emitters.Count > 0);
         AddChild(z);
@@ -1150,6 +1242,7 @@ void fragment() {
             var ho = d.Material.Ho;
             var mat = Own(new ShaderMaterial { Shader = PartShader(d, mirrored) });
             if (danger) mat.SetShaderParameter(FxParam.CbDanger, true);
+            if (opacityGroup != EffectOpacityGroup.Full) mat.SetShaderParameter(FxParam.OpacityGroup, (int)opacityGroup);
             if (d.Material.Mesh.NoFog) mat.SetShaderParameter(FxParam.NoFog, true);
             // a SORTING_OFF system (an NiSortAdjustNode above it, ReadDrawState) goes to the no-sort list with the meshes
             // (BuildMeshState); the others are keyed in the alpha list (AlphaKeys, QuadBound)
@@ -1264,7 +1357,7 @@ void fragment() {
     {
         if (lodCulled != null) { Array.Clear(lodCulled); lodLevel = 0; ApplyLod(); }   // a new CNifEffect: the walk runs afresh
         bool wasFading = fade.Active;
-        t = 0; Finished = false; Delay = delay; ParticlesEmitted = 0; haveZg = false;
+        t = 0; Finished = false; Delay = delay; ParticlesEmitted = 0; haveZg = false; haveAxes = false;
         fade.Reset();
         bird?.Reset();
         worldX = new Vector3(1, 0, 0); worldZ = new Vector3(0, 0, 1);
@@ -1318,6 +1411,7 @@ void fragment() {
         ms.Ho = em.Ho;
         var mat = Own(new ShaderMaterial { Shader = ShaderOf(em, add, mirrored, ms.MorphTargets) });
         if (danger) mat.SetShaderParameter(FxParam.CbDanger, true);
+        if (opacityGroup != EffectOpacityGroup.Full) mat.SetShaderParameter(FxParam.OpacityGroup, (int)opacityGroup);
         if (m.NoFog) mat.SetShaderParameter(FxParam.NoFog, true);
         // SORTING_OFF meshes are drawn unsorted after the opaque buckets and before the depth-sorted alpha list
         // (NoSortPriority): ahead of the field's other transparent objects, the fluid's depth and colour passes included.
@@ -2122,6 +2216,13 @@ void fragment() {
         if (i < 0) return Transform3D.Identity;
         if (done[i]) return world[i];
         var n = scene.Nodes[i];
+        if (actorSkel != null && nodeBone[i] >= 0)
+        {
+            var bw = actorRootLocal * actorSkel.GetBoneGlobalPose(nodeBone[i]);
+            if (n.Billboard) bw = Face(i, bw, camLocal);
+            done[i] = true; world[i] = bw;
+            return bw;
+        }
         var l = Local(i, t);
         var p = n.Parent >= 0 ? World(n.Parent, t, camLocal) : Transform3D.Identity;
         var w = p * l;
@@ -2192,7 +2293,7 @@ void fragment() {
         long q0 = ProbeOn ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         var cam = needCam ? FrameCamera() : null;
         // the effect's world transform, fetched once for the camera and the aligned quads below
-        bool zIn = (needAxes || anyWorld || shimmerSystems && ShimmerPass.NearTest) && z.IsInsideTree();
+        bool zIn = (needAxes || anyWorld || shimmerSystems && ShimmerPass.NearTest) && inTree;
         var zg = cam != null || zIn ? z.GlobalTransform : Transform3D.Identity;
         if (anyWorld && zIn) KeepWorld(zg);
         var camLocal = cam != null ? zg.AffineInverse() * cam.GlobalPosition : new Vector3(0, -1000, 300);
@@ -2212,8 +2313,12 @@ void fragment() {
         {
             // (the first step runs in the constructor, before the effect is in the tree: its own transform until then)
             var zb = zIn ? zg.Basis : Transform.Basis * z.Transform.Basis;
-            var zi = zb.Inverse();
-            worldX = (zi * Vector3.Right).Normalized(); worldZ = (zi * Vector3.Up).Normalized();
+            if (!haveAxes || zb != lastAxesBasis)
+            {
+                lastAxesBasis = zb; haveAxes = true;
+                var zi = zb.Inverse();
+                worldX = (zi * Vector3.Right).Normalized(); worldZ = (zi * Vector3.Up).Normalized();
+            }
         }
         // a static node's world transform depends on neither the time nor the camera: it is kept from the first frame
         foreach (int i in dynNodes) done[i] = false;
@@ -2244,6 +2349,7 @@ void fragment() {
                     if (sm.Def.Alpha != null || fade.Active) { float a = (float)sm.Def.Opacity(t, false) * fade.Scale; if (a != sm.LastAlpha) sm.Mat.SetShaderParameter(FxParam.Alpha, sm.LastAlpha = a); }
                 }
                 if (sm.Def.Uv.Count > 0) AnimateUv(sm, t, false);
+                if (ps.SeqSystemUv is { Count: > 0 }) AnimateSeqSystemUv(ps);
                 if (sm.Flips != null) StepFlips(sm, t, false);
             }
             // NiPSResetOnLoopCtlr::Update (NiPSResetOnLoopCtlr.cpp:29-50): when its scaled time goes back (the loop wrapped)
@@ -2402,6 +2508,32 @@ void fragment() {
         MapModes(mat, map, clamp, filter);
     }
 
+    /// <summary>
+    /// Replaces the base map texture of the first mesh named <paramref name="meshName"/> whose NiTexturingProperty carries a
+    /// base map (CPortal::ApplyMinimapTexture @0x14169ba90, portal.cpp:210-231: GetObjectByName, exact NiMesh, GetBaseMap,
+    /// SetTexture). Returns true when the mesh was found and updated.
+    /// </summary>
+    public bool SetMeshBaseTexture(string meshName, Texture2D texture)
+    {
+        if (string.IsNullOrEmpty(meshName) || texture == null) return false;
+        for (int i = 0; i < meshes.Count; i++)
+        {
+            var ms = meshes[i];
+            if (!string.Equals(ms.Def.Mesh.Name, meshName, StringComparison.Ordinal)) continue;
+            if (ms.BaseMap == null || ms.BaseKey != "base" || ms.Mat == null) return false;
+            ms.Base = texture;
+            if (ms.Ho == null) ms.Mat.SetShaderParameter(FxParam.HasTex, true);
+            SetTexture(ms.Mat, FxParam.Tex, texture);
+            if (ms.Glow != null)
+            {
+                if (ms.Ho == null) ms.Glow.SetShaderParameter(FxParam.HasTex, true);
+                SetTexture(ms.Glow, FxParam.Tex, texture);
+            }
+            return true;
+        }
+        return false;
+    }
+
     // a map's clamp and filter modes (MapDecl)
     /// <summary>Sets a texture parameter through a Variant disposed at once: the implicit conversion's Variant registers a
     /// disposer with GodotSharp's tracker that stays until a GC, several per effect built (the material keeps its own reference).</summary>
@@ -2429,12 +2561,55 @@ void fragment() {
     void Step(PSys ps, float dt, bool hide, Vector3 camLocal, Vector3 camRight, Vector3 camUp)
     {
         var d = ps.Def;
+        Transform3D sysWorld = default;
+        float psScale = 1f;
+        // Fast path when no particles are alive before emission: skip World(d.Node), forces, colliders, and simulation
+        // loop; run emitters first and only fetch sysWorld if particles are actually born (or if previous frame's
+        // clones/quads still need hiding).
+        if (ps.Count == 0)
+        {
+            bool haveSys = false;
+            if (t <= emitUntil)
+                for (int ei = 0; ei < d.Emitters.Count; ei++)
+                {
+                    var e = d.Emitters[ei];
+                    if (!StepEmitter(ps, ei, e, dt)) continue;
+                    if (ps.Accum[ei] >= 1 && ps.Count < ps.Pos.Length)
+                    {
+                        if (!haveSys)
+                        {
+                            sysWorld = World(d.Node, t, camLocal);
+                            psScale = sysWorld.Basis.Scale.X;
+                            if (ps.FollowNode && Usable(sysWorld)) { ps.LastSys = sysWorld; ps.HaveSys = true; }
+                            haveSys = true;
+                        }
+                        var ev = EmitterValuesAt(ps, ei, e);
+                        while (ps.Accum[ei] >= 1 && ps.Count < ps.Pos.Length) { ps.Accum[ei] -= 1; Emit(ps, e, in ev, camLocal, psScale); }
+                    }
+                    if (ps.Count >= ps.Pos.Length) ps.Accum[ei] = 0;
+                }
+            if (ps.Count == 0 && ps.LastCount == 0 && copies == null)
+            {
+                ps.HaveSys = false;
+                return;
+            }
+            if (ps.Clones != null) { DrawClones(ps, sysWorld, psScale, hide, camLocal); return; }
+            if (ps.Count == 0 && copies == null)
+            {
+                ps.MM.VisibleInstanceCount = 0;
+                ps.LastCount = 0;
+                ps.HaveSys = false;
+                return;
+            }
+            if (!haveSys) { sysWorld = World(d.Node, t, camLocal); psScale = sysWorld.Basis.Scale.X; }
+            goto drawQuads;
+        }
         // The particles live in the system's model space and the system's world transform, its scale too, is applied when
         // they are drawn (NiPSParticleSystem::UpdateWorldData keeps the scale of a world-space system, NiPSParticleSystem.cpp:
         // 510-520); an emitter only rotates the velocity into that space (NiPSBoxEmitter.cpp:100-103). Here the particles
         // are kept in the effect's space, so the system node's scale multiplies their size, emitted speed and the forces.
-        var sysWorld = World(d.Node, t, camLocal);
-        float psScale = sysWorld.Basis.Scale.X;
+        sysWorld = World(d.Node, t, camLocal);
+        psScale = sysWorld.Basis.Scale.X;
         // A local-space system's particles live in the system node's space (NiPSParticleSystem with "World Space" off is drawn
         // with its world transform, UpdateWorldData NiPSParticleSystem.cpp:509-520), so a node keyframed in the file carries
         // the live particles with it; kept in this effect's space here, they are moved by the node's change since the last step.
@@ -2456,11 +2631,10 @@ void fragment() {
         // (ForceDef.StrengthAt). All three run in the list's order.
         // STILL-OPEN: gravity turbulence (random, NiPSForceHelpers.inl:786-800) is not read or applied.
         forcesNow.Clear();
-        foreach (var f in d.Forces)
+        for (int fi = 0; fi < d.Forces.Count; fi++)
         {
-            bool on = f.Active;
-            if (f.On != null) on = f.On(f.OnCtl.Local(t)) > 0.5;
-            if (!on) continue;
+            var f = d.Forces[fi];
+            if (!ForceActive(ps, fi, f)) continue;
             if (f.Kind == ForceKind.Drag || f.Kind == ForceKind.Bomb || f.Kind == ForceKind.Gravity)
             {
                 if (f.Node < 0 || (f.Kind == ForceKind.Drag && f.Percentage <= 0)) continue;
@@ -2541,30 +2715,17 @@ void fragment() {
             for (int ei = 0; ei < d.Emitters.Count; ei++)
             {
                 var e = d.Emitters[ei];
-                if (e.OnKeys != null)
-                {
-                    // keyed on/off: the births over this step's span of scaled time (EmitterDef.Births), so an on span
-                    // shorter than a step still emits; those past the system's maximum are dropped below
-                    int born = e.Births(e.OnCtl.Local(t - dt), e.OnCtl.Local(t));
-                    if (born <= 0) continue;
-                    ps.Accum[ei] += born;
-                }
-                else
-                {
-                    double rate = e.Rate != null ? e.Rate(e.RateCtl.Local(t)) : 0;
-                    bool on = e.On == null || e.On(e.OnCtl.Local(t)) > 0.5;
-                    if (!on || rate <= 0) continue;
-                    ps.Accum[ei] += rate * dt;
-                }
+                if (!StepEmitter(ps, ei, e, dt)) continue;
                 if (ps.Accum[ei] >= 1 && ps.Count < ps.Pos.Length)
                 {
                     // the emitter's values at this time, its float controllers' values in place of the stored ones (EmitterDef.At)
-                    var ev = e.At(t);
+                    var ev = EmitterValuesAt(ps, ei, e);
                     while (ps.Accum[ei] >= 1 && ps.Count < ps.Pos.Length) { ps.Accum[ei] -= 1; Emit(ps, e, in ev, camLocal, psScale); }
                 }
                 if (ps.Count >= ps.Pos.Length) ps.Accum[ei] = 0;
             }
         if (ps.Clones != null) { DrawClones(ps, sysWorld, psScale, hide, camLocal); return; }
+        drawQuads:
         long qd = ProbeOn ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         // draw
         // The MultiMesh holds Cap instances, not the system's full capacity: multimesh_set_buffer takes exactly Cap * 20 floats
@@ -3061,7 +3222,7 @@ void fragment() {
     void DrawClones(PSys ps, in Transform3D sysWorld, float psScale, bool hide, Vector3 camLocal)
     {
         var d = ps.Def;
-        if (ps.ClonesOk)
+        if (ps.ClonesOk && ps.Count > 0)
         {
             var r = sysWorld.Basis.Orthonormalized();
             var frame = d.WorldSpace ? new Basis(worldX, worldZ.Cross(worldX), worldZ) : r;

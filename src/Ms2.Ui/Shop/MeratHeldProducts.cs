@@ -77,11 +77,12 @@ public sealed class MeratHeldProducts
     public event Action<MeratRandomPick> RandomPickArrived;
     /// <summary>AddBasketLine / RemoveBasketLine (meratmarketman.cpp): the basket changed.</summary>
     public event Action<MeratBasketEntry, int> BasketAdded;
-    public event Action<int> BasketRemoved;
+    public event Action<MeratKey, int> BasketRemoved;
 
     readonly List<MeratProduct> premium = new(), second = new(), searchProducts = new();
     readonly List<MeratSeller> sellers = new();
     readonly List<MeratBasketEntry> basket = new();
+    bool hasBoughtBasketLines; // m_b1f0 (MarkBasketLineBought / ClearPendingPurchases, meratmarketman.cpp:1290, 1457)
     /// <summary>m_228: the home page's products (its three groups, then the flagged ones) or a category page's, or the ugc
     /// products of home category 1 (0x66).</summary>
     public IReadOnlyList<MeratProduct> Premium => premium;
@@ -111,17 +112,45 @@ public sealed class MeratHeldProducts
         return true;
     }
 
-    /// <summary>RemoveBasketLine (meratmarketman.cpp): removes the basket entry at <paramref name="index"/>.</summary>
+    /// <summary>RemoveBasketLine (@0x140d584c0, meratmarketman.cpp:1296): removes the basket entry at <paramref name="index"/>.</summary>
     public bool RemoveBasketLine(int index)
     {
         if (index < 0 || index >= basket.Count) return false;
+        var key = basket[index]?.Product?.Key ?? default;
         basket.RemoveAt(index);
-        BasketRemoved?.Invoke(index);
+        BasketRemoved?.Invoke(key, index);
         return true;
     }
 
     /// <summary>GetBasketLine (meratmarketman.cpp): the basket line at <paramref name="index"/>, null when out of range.</summary>
     public MeratBasketEntry GetBasketLine(int index) => index >= 0 && index < basket.Count ? basket[index] : null;
+
+    /// <summary>MarkBasketLineBought (@0x140d583d0, meratmarketman.cpp:1281-1292): marks basket line
+    /// <paramref name="index"/> as bought and sets m_b1f0 so ClearPendingPurchases drops it.</summary>
+    public void MarkBasketLineBought(int index)
+    {
+        if (index < 0 || index >= basket.Count) return;
+        if (basket[index] is { } line)
+        {
+            line.Bought = true;
+            hasBoughtBasketLines = true;
+        }
+    }
+
+    /// <summary>ClearPendingPurchases' basket pass (@0x140d595b0, meratmarketman.cpp:1457-1477): drops every basket line
+    /// marked bought in reverse index order and notifies the open market dialog (RemoveBasket).</summary>
+    public void ClearBoughtBasketLines()
+    {
+        if (!hasBoughtBasketLines) return;
+        for (int i = basket.Count - 1; i >= 0; i--)
+        {
+            if (basket[i] is not { Bought: true } line) continue;
+            var key = line.Product?.Key ?? default;
+            basket.RemoveAt(i);
+            BasketRemoved?.Invoke(key, i);
+        }
+        hasBoughtBasketLines = false;
+    }
 
     /// <summary>m_n1c4 (OnSettleSettings, meratmarketman.cpp:2476): days until a sale is collectable.</summary>
     public int SettleDays => SettleSettings.Length >= 4 ? SettleSettings[3] : 0;
@@ -299,7 +328,7 @@ public sealed class MeratHeldProducts
     {
         products.Clear(); bookMarks.Clear(); bookMarkEntries.Clear(); SalesTotal = 0; SettledTotal = 0;
         ClearAdProducts(); AdFlags = 0; SellerState = 0;
-        sellers.Clear(); basket.Clear(); SettleSettings = Array.Empty<int>();
+        sellers.Clear(); basket.Clear(); hasBoughtBasketLines = false; SettleSettings = Array.Empty<int>();
         ClearLists();
     }
 
@@ -532,4 +561,6 @@ public sealed class MeratBasketEntry
     public long SellerId;
     public int Currency = 1;
     public int Option;
+    /// <summary>CMeratMarketBasket::m_b34 (SetBought / IsBought, meratmarketman.cpp:1289, 1463).</summary>
+    public bool Bought;
 }

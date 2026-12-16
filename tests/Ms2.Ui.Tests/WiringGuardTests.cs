@@ -77,6 +77,89 @@ public class WiringGuardTests
     }
 
     [Test]
+    public void HudFeedsFieldNameBannerOnFieldEntry()
+    {
+        // CUIService::FUN_141adba40 (uiservice.cpp:1346-1360), WorldService::LoadMap (worldservice_1.cpp:3301, 3317):
+        // field entry resolves FieldData and map name by map ID (not shared xblock), waits for FieldEntryAnswered on a
+        // live session so LoadUgcMap populates the house name, and feeds UISystemText::ShowMessage(name, 7, 0).
+        var hud = Source("game/ui/HudScene.cs");
+        var fc = Source("game/scripts/world/FieldContents.cs");
+        int show = hud.IndexOf("internal void ShowFieldNameOnEntry()", StringComparison.Ordinal);
+        int mapName = hud.IndexOf("string MapName()", show, StringComparison.Ordinal);
+        Assert.That(show, Is.GreaterThan(-1));
+        Assert.That(mapName, Is.GreaterThan(show));
+        string body = hud.Substring(show, mapName - show);
+        Assert.That(body, Does.Contain("if (live != null && !live.FieldEntryAnswered) return;"), "live field entry waits for ResponseFieldEnter / LoadUgcMap so house names arrive");
+        Assert.That(body, Does.Contain("FieldData.FindById(assets.Packs, fid)"), "resolves FieldData by live.FieldId before falling back to xblock");
+        Assert.That(body, Does.Contain(".MapName(fd.Id)"), "resolves map name directly from fd.Id without a second xblock lookup");
+        Assert.That(body, Does.Contain("SystemText.ShowFieldNameOnEntry("));
+        Assert.That(hud, Does.Contain("fieldNamePending = true;"));
+        Assert.That(fc, Does.Contain("ShowFieldNameOnEntry();"));
+    }
+
+    [Test]
+    public void MovieDialogDestroysOwnedTooltipsOnExitTree()
+    {
+        // TooltipLayer sits under GetTree().Root and outlives scene changes; leaving the tree without Host.Unload()
+        // must still destroy any tooltips this MovieDialog's UiHost created in CommonTooltip.
+        var md = Source("game/ui/MovieDialog.cs");
+        int exitTree = md.IndexOf("public override void _ExitTree()", StringComparison.Ordinal);
+        Assert.That(exitTree, Is.GreaterThan(-1));
+        int nextField = md.IndexOf("UiStage stage;", exitTree, StringComparison.Ordinal);
+        Assert.That(nextField, Is.GreaterThan(exitTree));
+        string body = md.Substring(exitTree, nextField - exitTree);
+        Assert.That(body, Does.Contain("Host?.DestroyOwnedTooltips();"), "MovieDialog._ExitTree must release host-owned tooltips");
+    }
+
+    [Test]
+    public void As3ViewGatesWheelBehindHitTestAndSendsUnitDelta()
+    {
+        // GFxMovieEventHandler (gfxmovieeventhandler.cpp:190-199, 447-452), GFxMovieMain::vfunc_30 (gfxmoviemain.cpp:240-245),
+        // InputEventsQueue::AddMouseWheel (sfr_gfx_06f.cpp:104): every wheel notch is ±1 and hits only the view under the pointer.
+        var s = Source("game/ui/As3View.cs");
+        Assert.That(s, Does.Not.Contain("Player.Wheel(3)"), "UI wheel notch must be ±1, not 3");
+        Assert.That(s, Does.Not.Contain("Player.Wheel(-3)"), "UI wheel notch must be ±1, not -3");
+        int wheelBranch = s.IndexOf("mb.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown", StringComparison.Ordinal);
+        Assert.That(wheelBranch, Is.GreaterThan(0), "wheel branch handles WheelUp/WheelDown together");
+        int guard = s.IndexOf("if (!over)", wheelBranch, StringComparison.Ordinal);
+        Assert.That(guard, Is.GreaterThan(wheelBranch), "wheel branch must check !over");
+        int stageWheel = s.IndexOf("Player.WheelStage(", guard, StringComparison.Ordinal);
+        Assert.That(stageWheel, Is.GreaterThan(guard), "outside wheel forwards stage-only wheel to stage listeners (PopupMenu, ServerListDialog)");
+        int nonConsumeReturn = s.IndexOf("return;", stageWheel, StringComparison.Ordinal);
+        int dispatch = s.IndexOf("Player.Wheel(", wheelBranch, StringComparison.Ordinal);
+        Assert.That(s.Substring(guard, nonConsumeReturn - guard), Does.Contain("mb.Pressed && IsVisibleInTree() && Player.Stage.hasEventListener(\"mouseWheel\")"),
+            "stage wheel forwarding is gated on visible view with a stage mouseWheel listener");
+        Assert.That(dispatch, Is.GreaterThan(nonConsumeReturn), "Player.Wheel must run only when over, after the !over return");
+    }
+
+    [Test]
+    public void As3ViewUsesImmediateCachedHitForMotionOcclusion()
+    {
+        // CUIService::FUN_141aec760 (uiservice.cpp:2896-2910) polls HitTest every 50 ms only for 3D world input gating
+        // (AnyMouseOverUi); inter-dialog occlusion inside main.gfx is immediate on every WM_MOUSEMOVE.
+        var s = Source("game/ui/As3View.cs");
+        int unhandled = s.IndexOf("public override void _UnhandledInput(InputEvent ev)", StringComparison.Ordinal);
+        int motion = s.IndexOf("case InputEventMouseMotion mm:", unhandled, StringComparison.Ordinal);
+        int button = s.IndexOf("case InputEventMouseButton mb:", motion, StringComparison.Ordinal);
+        Assert.That(unhandled, Is.GreaterThan(0));
+        Assert.That(motion, Is.GreaterThan(unhandled));
+        Assert.That(button, Is.GreaterThan(motion));
+        string block = s.Substring(motion, button - motion);
+        int visGuard = block.IndexOf("if (!IsVisibleInTree()) { hitResult = false; hitMarks = -1; return; }", StringComparison.Ordinal);
+        int cachedHit = block.IndexOf("bool over = CachedHitShapes(p);", StringComparison.Ordinal);
+        Assert.That(visGuard, Is.GreaterThan(-1), "hidden As3Views must not hit-test or occlude visible dialogs below");
+        Assert.That(cachedHit, Is.GreaterThan(visGuard), "visibility guard must run before CachedHitShapes(p)");
+        Assert.That(block, Does.Contain("if (over) CoverBelow(mm);"), "CoverBelow uses immediate hit result");
+        Assert.That(block, Does.Contain("if (!over) return;"), "input-handled gate uses immediate hit result");
+        Assert.That(block, Does.Not.Contain("if (MouseOverUi)"), "motion occlusion must not depend on the 50 ms-stale MouseOverUi");
+        Assert.That(block, Does.Not.Contain("if (!MouseOverUi)"), "motion handled gate must not depend on the 50 ms-stale MouseOverUi");
+        Assert.That(s, Does.Contain("if (now - lastMouseTest <= 50) return;"), "50 ms cadence stays for MouseOverUi / AnyMouseOverUi");
+        Assert.That(s, Does.Contain("what == NotificationVisibilityChanged && !IsVisibleInTree()"), "hiding a view clears MouseOverUi and hitResult immediately");
+        Assert.That(s, Does.Contain("if (!IsInsideTree() || !IsVisibleInTree()) { hitResult = false; hitMarks = -1; return false; }"), "HitsShapesAt clears cached hitResult when hidden");
+        Assert.That(s, Does.Contain("v.CachedHitShapes(v.StagePoint(mp))"), "Covered refreshes the cached shape test rather than reading a 50 ms-stale hitResult");
+    }
+
+    [Test]
     public void DummyAnchorAsksTheMemoBeforeTheMatricesAndStoresTheAnswer()
     {
         var s = Source("game/scripts/world/DummyAnchor.cs");
@@ -246,5 +329,25 @@ public class WiringGuardTests
         Assert.That(f, Does.Contain("local.SetFov(Ms2.Ui.CameraAngleToggle.ModeFov(cameraAngleOn, fov))"), "the local mode's inherited vfunc_11");
         Assert.That(f, Does.Contain("if (cameraAngleOn) local.SetFov(Ms2.Ui.CameraAngleToggle.Fov);"), "the option save on the local mode");
         Assert.That(f, Does.Contain("modeFov = Ms2.Ui.CameraAngleToggle.ModeFov(cameraAngleOn, Ms2.Formats.Options.CameraOptions.FieldFov(fieldData, camOption, MouseMode));"), "the field load (FUN_140aeb070)");
+    }
+
+    /// <summary>Leaving a field or character between FieldAddUser and TryBindPlayer must clear selfAddAt alongside
+    /// bindPending in DropOwnPc so OwnMs2Position never leaks the previous field's position; and ConstructUgcDistance
+    /// must read through SalePosts.ReadConstructUgcDistance so a null Constants() does not latch 0f.</summary>
+    [Test]
+    public void DropOwnPcClearsPendingAddUserPositionAndConstructUgcDistanceDoesNotLatchZero()
+    {
+        var live = Source("game/net/LiveSession.cs");
+        int start = live.IndexOf("void DropOwnPc()", StringComparison.Ordinal);
+        Assert.That(start, Is.GreaterThan(-1));
+        int end = live.IndexOf("void OnRequestFieldEnter(", start, StringComparison.Ordinal);
+        Assert.That(end, Is.GreaterThan(start));
+        string dropBody = live[start..end];
+        Assert.That(dropBody, Does.Contain("bindPending = false;"), "DropOwnPc clears bindPending");
+        Assert.That(dropBody, Does.Contain("selfAddAt = null;"), "DropOwnPc must clear selfAddAt so a leave before bind does not leak the old field position into OwnMs2Position");
+
+        var interact = Source("game/net/LiveSession.Interact.cs");
+        Assert.That(interact, Does.Contain("float ConstructUgcDistance() => Ms2.Ui.SalePosts.ReadConstructUgcDistance(ref constructUgcDistance, Constants);"),
+            "ConstructUgcDistance must use ReadConstructUgcDistance so null Constants() does not permanently latch 0f");
     }
 }

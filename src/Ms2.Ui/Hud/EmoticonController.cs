@@ -45,6 +45,7 @@ namespace Ms2.Ui.Hud;
 public sealed class EmoticonController : UiController
 {
     public override string Movie => "uiemoticon";
+    public override bool FullViewportOverlay => true;
     protected override string EntityMethod => "createEntity";
     protected override bool IsDialog => false;          // a UIHudEntity (UIHeadUpDisplay)
     public override int LoadLayer => CommonDepth.Emoticon;   // LoadSwf(4) (uiservice.cpp:948)

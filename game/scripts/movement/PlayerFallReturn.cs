@@ -189,10 +189,13 @@ public partial class Player
         };
     }
 
-    /// <summary>The server's MoveByPortal (live): the warp runs at the next frame through UserMoveByPortal.</summary>
-    /// <summary>The last MoveByPortal's IsPortal: the client's bFlyCamera (mypc.cpp:2774-2788 plays the camera fly-by to the new position
-    /// when the camera is in mode 2 and it is set). The fly-by itself is not built yet; the flag is kept for it.</summary>
+    /// <summary>The last MoveByPortal's IsPortal: the client's bFlyCamera (mypc.cpp:2773-2788 plays the camera fly-by to the
+    /// new position when the camera is in mode 2 and it is set). Cleared when UserMoveByPortal consumes it.</summary>
     public bool PortalFlyCamera { get; private set; }
+    /// <summary>MyPC::FUN_141528e50 (@0x141528e50, mypc.cpp:2773-2788): called with (oldPosMs2, newPosMs2) when a
+    /// same-field portal warp runs with <see cref="PortalFlyCamera"/> set, so the field starts the linear camera fly-by.</summary>
+    public Action<Vector3, Vector3> PortalCameraFlyBy;
+    /// <summary>The server's MoveByPortal (live): the warp runs at the next frame through UserMoveByPortal.</summary>
     public void ServerMoveByPortal(Vector3 pos, float rotZ, bool isPortal = false) { portal = pos; portalRot = rotZ; PortalFlyCamera = isPortal; }
 
     /// <summary>CNetworkService::OnSyncNumber: the local controller's records are cleared (the number itself lives in the session).
@@ -598,6 +601,10 @@ public partial class Player
     /// </summary>
     void UserMoveByPortal(Vector3 pos, float rotZ)
     {
+        var oldGodot = GlobalPosition;
+        var oldMs2 = new Vector3(oldGodot.X, -oldGodot.Z, oldGodot.Y);               // kOldPos (mypc.cpp:2741, :2779)
+        bool flyCamera = PortalFlyCamera;
+        PortalFlyCamera = false;
         current = null; queued.Clear();                                             // ClearRecords / Ridee::ResetStateController
         fallMarked = false;                                                         // m_b15d6 = false / the ridee's m_nDE0 = 0
         footFallMarked = false;                                                     // m_b15d6 = false also while riding (mypc.cpp:2745)
@@ -624,6 +631,7 @@ public partial class Player
         fallTimerRunning = false;
         ClearHitReport();                                                           // GetHitReport()->FUN_140cfaf30()
         Push.Reset();                                                               // m_pushControl.Reset() (mypc.cpp:2758)
+        if (flyCamera) PortalCameraFlyBy?.Invoke(oldMs2, pos);                      // mypc.cpp:2773-2788
         CoupleTeleport();                                                           // FUN_14166ccb0()->vfunc_24() (mypc.cpp:2789-2790)
         // CSceneStateGame::OnUserMoveByPortal (@0x141721a30, scenestategame.cpp:5789-5794) ->
         // UISceneGameBeautyShop::FUN_141ac9270 (@0x141ac9270, uiscenegame.cpp:690-696):

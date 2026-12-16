@@ -1,5 +1,6 @@
 using System.Xml.Linq;
 using Ms2.Formats.Model;
+using Ms2.Formats.Options;
 using Ms2.Formats.Pack;
 using Ms2.Formats.Text;
 
@@ -32,16 +33,24 @@ public interface IRegionSkillEffects
     /// <summary>COptimizer::FUN_14161ce60 (@0x14161ce60, optimizer.cpp:559-573): true when the optimizer hides the
     /// owner PC (m_bLocal in CRegionSkillObject::Init is <c>!OptimalHidden(ownerId)</c>).</summary>
     bool OptimalHidden(int objectId) => false;
+    /// <summary>Party / other-player opacity group for a region skill owned by <paramref name="ownerId"/> (<see cref="EffectOpacityOptions"/>).</summary>
+    EffectOpacityGroup OpacityGroup(int ownerId, bool support) => EffectOpacityGroup.Full;
+    /// <summary>Updates the opacity group of an already-spawned kept effect in place (e.g. on mid-fight party join/leave).</summary>
+    void SetOpacityGroup(int handle, EffectOpacityGroup opacityGroup) { }
     /// <summary><see cref="Spawn(string, Xform, bool, int)"/> with the effect target's object kind (m_nKind). It returns 0 when
     /// no part is made (InsertEffect @0x1411a4a00, effectservice.cpp:1265-1298): a part out of view of the camera's actor for
     /// that kind is not made. Kind 0 is never out of view.</summary>
     int Spawn(string effect, Xform at, bool always, int randomIndex, int casterKind) => Spawn(effect, at, always, randomIndex);
     /// <summary><see cref="Spawn(string, Xform, bool, int, int)"/> tagged with whether the owner is a hostile enemy.</summary>
     int Spawn(string effect, Xform at, bool always, int randomIndex, int casterKind, bool danger) => Spawn(effect, at, always, randomIndex, casterKind);
+    /// <summary><see cref="Spawn(string, Xform, bool, int, int, bool)"/> tagged with its party/other-player opacity group.</summary>
+    int Spawn(string effect, Xform at, bool always, int randomIndex, int casterKind, bool danger, EffectOpacityGroup opacityGroup) => Spawn(effect, at, always, randomIndex, casterKind, danger);
     /// <summary><see cref="Insert(string, Xform, bool, int)"/> with the effect target's object kind (m_nKind).</summary>
     void Insert(string effect, Xform at, bool always, int randomIndex, int casterKind) => Insert(effect, at, always, randomIndex);
     /// <summary><see cref="Insert(string, Xform, bool, int, int)"/> tagged with whether the owner is a hostile enemy.</summary>
     void Insert(string effect, Xform at, bool always, int randomIndex, int casterKind, bool danger) => Insert(effect, at, always, randomIndex, casterKind);
+    /// <summary><see cref="Insert(string, Xform, bool, int, int, bool)"/> tagged with its party/other-player opacity group.</summary>
+    void Insert(string effect, Xform at, bool always, int randomIndex, int casterKind, bool danger, EffectOpacityGroup opacityGroup) => Insert(effect, at, always, randomIndex, casterKind, danger);
 }
 
 /// <summary>
@@ -73,6 +82,10 @@ public sealed class RegionSkillObject
     public int OwnerKind;
     /// <summary>Whether this region skill is owned by a hostile monster or boss (never a friendly NPC).</summary>
     public bool IsEnemyDanger;
+    /// <summary>Whether this region skill is a friendly heal or party buff support zone (kept at full opacity when protected).</summary>
+    public bool Support;
+    /// <summary>Party / other-player opacity group for this region skill (<see cref="EffectOpacityOptions"/>).</summary>
+    public EffectOpacityGroup OpacityGroup;
     public uint StartTick;
     /// <summary>Server tick (ms) at Init, used to derive a known detonation fill window when StartTick &gt; SpawnTick.</summary>
     public uint SpawnTick;
@@ -109,16 +122,18 @@ public sealed class RegionSkillObject
     /// when SplashCastEffectStartDelay (:105-135). Then StopLoopEffects and PlayLateEffect (:171-172).
     /// </summary>
     public static RegionSkillObject Init(int id, int ownerId, Vec3[] points, SkillMotion attr, float rotX, float rotY, uint startTick,
-        bool local, uint serverTick, IRegionSkillEffects fx)
+        bool local, uint serverTick, IRegionSkillEffects fx, bool support = false)
     {
         if (attr == null) return null;
         int ownerKind = fx.ObjectKind(ownerId);
+        bool isSupport = support || attr.IgnoreOptimalHideCastEffect;
         var o = new RegionSkillObject
         {
             Id = id, OwnerId = ownerId, Points = points, Attr = attr, RotX = rotX, RotY = rotY, StartTick = startTick,
             SpawnTick = serverTick,
-            Local = local, OwnerKind = ownerKind,
+            Local = local, OwnerKind = ownerKind, Support = isSupport,
             IsEnemyDanger = Ms2.Formats.Options.ReadabilityOptions.IsEnemyDanger(ownerKind, fx.IsHostileOwner(ownerId)),
+            OpacityGroup = fx.OpacityGroup(ownerId, isSupport),
         };
         if (!string.IsNullOrEmpty(attr.MotionEffect) && fx.Has(attr.MotionEffect))
         {
@@ -126,7 +141,7 @@ public sealed class RegionSkillObject
             {
                 int e = 0;
                 if ((local || attr.IgnoreOptimalHideCastEffect) && !attr.SplashCastEffectStartDelay)
-                    e = fx.Spawn(attr.MotionEffect, PointTransform(p, rotX, rotY), attr.IgnoreOptimalHideCastEffect, id, o.OwnerKind, o.IsEnemyDanger);
+                    e = fx.Spawn(attr.MotionEffect, PointTransform(p, rotX, rotY), attr.IgnoreOptimalHideCastEffect, id, o.OwnerKind, o.IsEnemyDanger, o.OpacityGroup);
                 if (e != 0) o.Effects.Add(e);
                 else o.Pending.Add((p, attr.SplashCastEffectStartDelay ? startTick : serverTick));
             }
@@ -137,7 +152,7 @@ public sealed class RegionSkillObject
         {
             foreach (var p in points)
             {
-                int e = local ? fx.Spawn(attr.LoopEffect, PointTransform(p, rotX, rotY), false, id, o.OwnerKind, o.IsEnemyDanger) : 0;
+                int e = local ? fx.Spawn(attr.LoopEffect, PointTransform(p, rotX, rotY), false, id, o.OwnerKind, o.IsEnemyDanger, o.OpacityGroup) : 0;
                 if (e != 0)
                 {
                     o.Effects.Add(e);
@@ -158,7 +173,7 @@ public sealed class RegionSkillObject
     {
         if (lateDone || string.IsNullOrEmpty(Attr.SplashDurationCastEffect) || StartTick > serverTick) return;
         if (Local || Attr.IgnoreOptimalHideCastEffect)
-            foreach (var p in Points) fx.Insert(Attr.SplashDurationCastEffect, PointTransform(p, RotX, RotY), Attr.IgnoreOptimalHideCastEffect, Id, OwnerKind, IsEnemyDanger);
+            foreach (var p in Points) fx.Insert(Attr.SplashDurationCastEffect, PointTransform(p, RotX, RotY), Attr.IgnoreOptimalHideCastEffect, Id, OwnerKind, IsEnemyDanger, OpacityGroup);
         lateDone = true;
     }
 
@@ -184,7 +199,7 @@ public sealed class RegionSkillObject
                 var (pt, time) = Pending[i];
                 if (serverTick < time) continue;
                 if (fx.ShouldSkipByView(Attr.MotionEffect, OwnerKind, pt) || !(Local || Attr.IgnoreOptimalHideCastEffect)) continue;
-                int e = fx.Spawn(Attr.MotionEffect, PointTransform(pt, RotX, RotY), Attr.IgnoreOptimalHideCastEffect, Id, OwnerKind, IsEnemyDanger);
+                int e = fx.Spawn(Attr.MotionEffect, PointTransform(pt, RotX, RotY), Attr.IgnoreOptimalHideCastEffect, Id, OwnerKind, IsEnemyDanger, OpacityGroup);
                 if (e == 0) continue;
                 Effects.Add(e);
                 spawned.Add(pt);
@@ -200,7 +215,7 @@ public sealed class RegionSkillObject
             {
                 var pt = Waiting[i];
                 if (fx.ShouldSkipByView(Attr.LoopEffect, OwnerKind, pt) || !Local) continue;
-                int e = fx.Spawn(Attr.LoopEffect, PointTransform(pt, RotX, RotY), false, Id, OwnerKind, IsEnemyDanger);
+                int e = fx.Spawn(Attr.LoopEffect, PointTransform(pt, RotX, RotY), false, Id, OwnerKind, IsEnemyDanger, OpacityGroup);
                 if (e == 0) continue;
                 Effects.Add(e);
                 LoopEffects.Add(e);
@@ -226,7 +241,7 @@ public sealed class RegionSkillObject
         foreach (int e in LoopEffects) fx.SetVisible(e, false);
         if (string.IsNullOrEmpty(Attr.SplashInvokeEffect)) return;
         if (Local || Attr.IgnoreOptimalHideCastEffect)
-            foreach (var p in Points) fx.Insert(Attr.SplashInvokeEffect, PointTransform(p, RotX, RotY), Attr.IgnoreOptimalHideCastEffect, Id, OwnerKind, IsEnemyDanger);
+            foreach (var p in Points) fx.Insert(Attr.SplashInvokeEffect, PointTransform(p, RotX, RotY), Attr.IgnoreOptimalHideCastEffect, Id, OwnerKind, IsEnemyDanger, OpacityGroup);
     }
 
     /// <summary>StopLoopEffects (@0x1416f6e40, :294-298), Init's last spawn step and OnRegionSkill mode 2: every loop effect
@@ -243,13 +258,24 @@ public sealed class RegionSkillObject
     {
         if (string.IsNullOrEmpty(Attr.SplashEndEffect)) return;
         if (Local || Attr.IgnoreOptimalHideCastEffect)
-            foreach (var p in Points) fx.Insert(Attr.SplashEndEffect, PointTransform(p, RotX, RotY), Attr.IgnoreOptimalHideCastEffect, Id, OwnerKind, IsEnemyDanger);
+            foreach (var p in Points) fx.Insert(Attr.SplashEndEffect, PointTransform(p, RotX, RotY), Attr.IgnoreOptimalHideCastEffect, Id, OwnerKind, IsEnemyDanger, OpacityGroup);
     }
 
     /// <summary>FadeOutEffects (@0x1416f6860, :217-221): every kept effect fades over RegionSkillFadeOutDuration.</summary>
     public void FadeOutEffects(float fadeSeconds, IRegionSkillEffects fx)
     {
         foreach (int e in Effects) fx.FadeOut(e, fadeSeconds);
+    }
+
+    /// <summary>Re-evaluates <see cref="OpacityGroup"/> for <see cref="OwnerId"/> (e.g. when a player joins or leaves the
+    /// local player's party mid-fight) and updates every active kept effect in place. Returns true when the group changed.</summary>
+    public bool RefreshOpacityGroup(IRegionSkillEffects fx)
+    {
+        var next = fx.OpacityGroup(OwnerId, Support);
+        if (next == OpacityGroup) return false;
+        OpacityGroup = next;
+        for (int i = 0; i < Effects.Count; i++) fx.SetOpacityGroup(Effects[i], next);
+        return true;
     }
 }
 
@@ -285,6 +311,16 @@ public sealed class RegionSkillObjects
     public void Update(uint serverTick, IRegionSkillEffects fx)
     {
         foreach (var o in objects.Values) o.UpdateEffects(serverTick, fx);
+    }
+
+    /// <summary>Re-evaluates <see cref="RegionSkillObject.OpacityGroup"/> on every active region skill object (e.g. on
+    /// mid-fight party join/leave) and returns how many objects changed group. 0 B allocated.</summary>
+    public int RefreshOpacityGroups(IRegionSkillEffects fx)
+    {
+        int changed = 0;
+        foreach (var o in objects.Values)
+            if (o.RefreshOpacityGroup(fx)) changed++;
+        return changed;
     }
 
     public void Clear() => objects.Clear();

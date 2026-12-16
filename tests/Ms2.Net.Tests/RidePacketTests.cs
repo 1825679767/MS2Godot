@@ -204,5 +204,10 @@ public class RidePacketTests
         // the home bank / doctor call's RideOffActionHomeConvenient(0) (mypc.cpp:2218, :2255): type 11, the kind (u8, vfunc_1
         // @0x140780110, rideonaction.cpp:577-581)
         Assert.That(Bytes(new RideOffSkillRequest(new RideOffHomeConvenient(0, 3))), Is.EqualTo(new byte[] { 1, 11, 0, 3 }));
+        // RideOffActionTakeLR(1) (statewalk.cpp:299, rideonaction.cpp:429-434): type 6, arg 1, side u8, ladder/rope i32
+        Assert.That(Bytes(new RideOffSkillRequest(new RideOffTakeLR(1, 1, unchecked((int)0xbadf0a13)))),
+            Is.EqualTo(new byte[] { 1, 6, 1, 1, 0x13, 0x0a, 0xdf, 0xba }));
+        // RideOffActionAutoClimb(1) (statejump.cpp:260, rideonaction.cpp:477-480): type 18, arg 1
+        Assert.That(Bytes(new RideOffSkillRequest(new RideOffAction(18, 1))), Is.EqualTo(new byte[] { 1, 18, 1 }));
     }
 }

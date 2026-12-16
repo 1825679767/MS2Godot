@@ -44,7 +44,7 @@ vec3 encode(vec3 c) {
 	return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
 }
 
-" + PtTone.Glsl + @"
+" + PtTone.Glsl + PtTone.HdrGlsl + @"
 #endif
 
 void main() {
@@ -98,9 +98,15 @@ void main() {
 	imageStore(hist_out, p, vec4(avg, n + 1.0));
 	imageStore(dist_out, p, vec4(length(v.xyz)));
 	// the camera (exposure, then the filmic curve) on the linear light; the fog after it, in gamma
-	vec3 g = encode(f.tone.x > 0.0 ? agx(avg * f.tone.x, f.tone.y, f.tone.z, f.tone.w, f.tone_w.x) : avg);
+	vec3 g = encode(f.tone.x > 0.0 ? agx_hdr(avg * f.tone.x, f.tone.y, f.tone.z, f.tone.w, f.tone_w.x, f.tone_w.y) : avg);
 	if (f.hfog.z > 0.0) {
-		g = mix(g, f.hfog_color.rgb, f.hfog.z * (1.0 - clamp((w.y - f.hfog.y) / (f.hfog.x - f.hfog.y), 0.0, 1.0)));
+		float hf = f.hfog.z;
+		if (w.y > f.hfog.x) {
+			hf = 0.0;
+		} else if (w.y > f.hfog.y) {
+			hf = f.hfog.z * (1.0 - (w.y - f.hfog.y) / (f.hfog.x - f.hfog.y));
+		}
+		g = mix(g, f.hfog_color.rgb, hf);
 	}
 	if (f.fog.w == 0.0) {
 		float range = f.fog.y - f.fog.x, left = f.fog.y + f.fog.z + v.z;
@@ -363,7 +369,12 @@ void main() {
         // the tracer makes the buffer (it writes it each traced frame)
         var velocity = buffers.GetVelocityTexture(false);
         frame[75] = velocity.IsValid ? MovingFrames : 0;
-        (frame[77], frame[78], frame[79], frame[80]) = curve;
+        float hdrMax = HdrOutput.MaxLinear;
+        if (hdrMax > 1f)
+            (frame[77], frame[78], frame[79], frame[80]) = PtTone.Curve(PtTone.Contrast, PtTone.White * hdrMax, hdrMax);
+        else
+            (frame[77], frame[78], frame[79], frame[80]) = curve;
+        frame[81] = hdrMax;
         Buffer.BlockCopy(frame, 0, frameBytes, 0, frameBytes.Length);
         rd.BufferUpdate(ubo, 0, (uint)frameBytes.Length, frameBytes);
         Run(1, size, UniformSet(1, color, buffers.GetDepthLayer(0, false), velocity));

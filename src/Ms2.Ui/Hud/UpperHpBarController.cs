@@ -1,5 +1,6 @@
 using System.Globalization;
 using Ms2.Avm2.Flash;
+using Ms2.Formats.Options;
 
 namespace Ms2.Ui.Hud;
 
@@ -150,6 +151,17 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
     /// <summary>CGameOption status m_buff (DisplayOnlyMyEffectToMonster, +9): an npc's strip shows only the effects
     /// IsOwnerAlive passes (ASEffectManager::SetFilter). Set before the load; <see cref="SetBuffFilter"/> after it.</summary>
     public bool BuffFilter;
+    /// <summary>Optional 3-way boss debuff filter override (Experimental -> Combat, Default follows <see cref="BuffFilter"/>).</summary>
+    public CombatOptions.BossDebuffFilterMode BuffFilterOverride;
+    /// <summary>Optional expiring buff/debuff icon pulse under 3s remaining (Experimental -> Combat, off by default).</summary>
+    public bool ExpiringPulse;
+    /// <summary>Upper HP number formatting mode (Experimental Combat option). Intentional improvement over the original
+    /// client's raw-digit <c>GetHpBarValues</c> (@0x141b4a150, uiupperhpbar.cpp:67,79,84): defaults to
+    /// <see cref="BossHpFormat.CompactPercent"/>; switchable live via <see cref="SetHpFormat"/>.</summary>
+    public BossHpFormat HpFormat = BossHpFormat.CompactPercent;
+    /// <summary>Client language id for thousands/decimal separators (<see cref="NumberText"/>); defaults to
+    /// <see cref="NumberText.DefaultLanguage"/> ("," thousands, "." decimal, matching both KMS KR and GMS2 EN).</summary>
+    public int NumberLanguage = NumberText.DefaultLanguage;
 
     /// <summary>UpperHpBarEntity (uiupperhpbar.cpp:85-200): m_id, m_hp, m_kind, m_visible, m_name, m_clip, m_gauge, m_pending
     /// (the buffs given before the clip, by key) and m_buffs (one ASEffectManager per actor id).</summary>
@@ -158,7 +170,8 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
         public string Name; public int Kind;
         public int Id; public long Hp;
         public bool Visible;
-        public object Clip, Gauge;
+        public object Clip, Gauge, HpField, NameField, TypeField;
+        public double HpBaseX, HpBaseW, HpCurW;
         public readonly Dictionary<int, Skills.AdditionalBuff> Pending = new();
         public readonly Dictionary<int, Strip> Buffs = new();
     }
@@ -168,6 +181,7 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
     {
         public BuffEffectManager Manager;
         public object Clip;
+        public int LastIcons;
     }
 
     // the constructor (:203): FUN_141b4c4c0 per slot, by kind
@@ -195,6 +209,27 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
         foreach (var e in entities)
             foreach (var (id, s) in e.Buffs)
                 if (FindActor(id) is { IsNpc: true }) s.Manager.SetFilter(filter);
+        BossLayoutVersion++;
+    }
+
+    /// <summary>Applies the optional 3-way boss debuff filter override live to every NPC strip.</summary>
+    public void SetBuffFilterOverride(CombatOptions.BossDebuffFilterMode mode)
+    {
+        BuffFilterOverride = mode;
+        if (Host?.Entity == null) return;
+        foreach (var e in entities)
+            foreach (var (id, s) in e.Buffs)
+                if (FindActor(id) is { IsNpc: true }) s.Manager.SetFilterOverride(mode);
+    }
+
+    /// <summary>Applies the optional expiring buff/debuff pulse live to every strip.</summary>
+    public void SetExpiringPulse(bool on)
+    {
+        ExpiringPulse = on;
+        if (Host?.Entity == null) return;
+        foreach (var e in entities)
+            foreach (var s in e.Buffs.Values)
+                s.Manager.SetExpiringPulse(on);
     }
 
     /// <summary>vfunc_43 (:269): the root aligned top centre (vfunc_2(1, 0, 0)) and shown through vfunc_4, the display
@@ -220,15 +255,16 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
     static string IdText(int id) => id.ToString(CultureInfo.InvariantCulture);   // FUN_141b4d690
 
     /// <summary>
-    /// GetHpBarValues (:47): max and current HP (0 when dead) with the current as plain digits; for the accumulated-damage
-    /// slot a tag-5 npc shows the damage past one bar (or what is left of the first) and its stage.
+    /// GetHpBarValues (:47): max and current HP (0 when dead) with formatted HP text (<see cref="HpFormat"/>; original
+    /// client emits raw digits via <c>StringFormat(L"{0}", *cur)</c> at uiupperhpbar.cpp:67,79,84); for the
+    /// accumulated-damage slot a tag-5 npc shows the damage past one bar (or what is left of the first) and its stage.
     /// </summary>
     (int Stage, long Cur, long Max, string HpText, string Shield) Values(Actor a, bool accum)
     {
         // the same values as CurOf; the texts are made only here, when the bar is set or its HP changed
         // *max = FUN_141670a60(4) (uiupperhpbar.cpp:61): the HP before its last change, what setHP gets as "prev"
         long max = a.PrevHp, cur = a.Dead ? 0 : a.Hp;
-        string hp = IdText64(cur), shield = "";
+        string hp = FormatHp(cur, a.MaxHp, showPercent: true), shield = "";
         int stage = 0;
         if (accum && a.IsNpc && a.Tag5)
         {
@@ -238,18 +274,69 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
             {
                 long over = total - unit;
                 cur = unit == 0 ? 0 : over % unit;
-                hp = IdText64(over);
+                hp = FormatHp(over, unit, showPercent: false);
                 shield = Format("s_upper_hp_bar_accum_damage", AccumTag(a.NpcId));
             }
             else
             {
                 cur = unit - total;
-                hp = IdText64(cur);
+                hp = FormatHp(cur, unit, showPercent: true);
                 shield = Format("s_upper_hp_bar_accum_damage_shield", AccumTag(a.NpcId));
             }
             max = cur;
         }
         return (stage, cur, max, hp, shield);
+    }
+
+    string FormatHp(long cur, long max, bool showPercent) =>
+        CombatNumberOptions.FormatUpperHp(cur, max, HpFormat, showPercent,
+            NumberText.ThousandsSeparator(NumberLanguage), NumberText.DecimalSeparator(NumberLanguage));
+
+    /// <summary>Updates <see cref="HpFormat"/> live and refreshes any currently displayed upper HP bar immediately.</summary>
+    public void SetHpFormat(BossHpFormat format)
+    {
+        if (HpFormat == format) return;
+        HpFormat = format;
+        if (Host?.Entity == null) return;
+        foreach (var e in entities)
+        {
+            if (e.Clip == null || e.Id == 0 || !e.Visible) continue;
+            if (FindActor(e.Id) is not { } a) continue;
+            var (stage, cur, _, hp, shield) = Values(a, e.Kind == 0);
+            Host.Invoke(e.Clip, "update", (double)cur, hp, stage, shield);
+            FitHpField(e);
+            e.Hp = cur;
+        }
+    }
+
+    /// <summary>Widens a right-aligned <c>m_hp</c> text field to the left (keeping its right edge fixed) whenever a
+    /// formatted HP string such as 13-digit <c>Commas + %</c> exceeds the movie's default box width, capped cleanly
+    /// clear of live <c>m_name</c>/<c>m_type</c> text so HP digits never paint over the target name or race label, and
+    /// restores the movie's original bounds when it fits. Runs only when HP text is written (0 cost when idle).</summary>
+    void FitHpField(Entity e)
+    {
+        if (e.HpField == null || e.HpBaseW <= 0) return;
+        double tw = Ms2.Avm2.Rt.ToNumber(Host.Get(e.HpField, "textWidth"));
+        double maxW = e.Kind switch
+        {
+            0 => Math.Max(e.HpBaseW, 520),   // m_accumDamage (base 400 at x=344)
+            1 => Math.Max(e.HpBaseW, 460),   // m_boss (base 305.4 at x=412.6, right edge 718)
+            2 => Math.Max(e.HpBaseW, 280),   // m_elite (base 173 at x=318.25)
+            _ => Math.Max(e.HpBaseW, 240),   // m_normal (base 180 at x=166.25)
+        };
+        double rightEdge = e.HpBaseX + e.HpBaseW;
+        double nameRight = 0;
+        if (e.NameField != null && !string.IsNullOrEmpty(Ms2.Avm2.Rt.ToString(Host.Get(e.NameField, "text"))))
+            nameRight = Math.Max(nameRight, Ms2.Avm2.Rt.ToNumber(Host.Get(e.NameField, "x")) + Ms2.Avm2.Rt.ToNumber(Host.Get(e.NameField, "textWidth")));
+        if (e.TypeField != null && !string.IsNullOrEmpty(Ms2.Avm2.Rt.ToString(Host.Get(e.TypeField, "text"))))
+            nameRight = Math.Max(nameRight, Ms2.Avm2.Rt.ToNumber(Host.Get(e.TypeField, "x")) + Ms2.Avm2.Rt.ToNumber(Host.Get(e.TypeField, "textWidth")));
+        double availW = nameRight > 0 ? Math.Max(e.HpBaseW, rightEdge - nameRight - 8) : maxW;
+        double cappedMax = Math.Min(maxW, availW);
+        double want = tw > e.HpBaseW - 6 ? Math.Min(cappedMax, Math.Ceiling(tw) + 12) : e.HpBaseW;
+        if (want == e.HpCurW) return;
+        e.HpCurW = want;
+        Host.Set(e.HpField, "width", want);
+        Host.Set(e.HpField, "x", rightEdge - want);
     }
 
     /// <summary>GetHpBarValues' current value alone (no text), what UpdateHp compares with the slot's m_hp.</summary>
@@ -274,7 +361,6 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
 
     string AccumTag(int npcId) => AccumTagName != null ? AccumTagName(npcId) : Model.Tables.NpcNameWithTitle(npcId);
 
-    static string IdText64(long v) => v.ToString(CultureInfo.InvariantCulture);
     string Format(string key, string arg) => (Model.Tables.Common(key) ?? "").Replace("{0}", arg);
 
     /// <summary>
@@ -296,11 +382,19 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
             {
                 // SetClip (:92): the clip's visibility and its show / hide events
                 e.Visible = Host.Get(clip, "visible") is bool v && v;
-                Func<object[], object> onShow = _ => { e.Visible = true; return null; };
-                Func<object[], object> onHide = _ => { e.Visible = false; return null; };
+                Func<object[], object> onShow = _ => { e.Visible = true; BossLayoutVersion++; return null; };
+                Func<object[], object> onHide = _ => { e.Visible = false; BossLayoutVersion++; return null; };
                 Host.Invoke(clip, "addEventListener", "show", onShow, false, 0, false);
                 Host.Invoke(clip, "addEventListener", "hide", onHide, false, 0, false);
                 e.Gauge = Host.Get(clip, "m_gauge");
+                e.HpField = e.Gauge != null ? Host.Get(e.Gauge, "m_hp") : null;
+                e.NameField = e.Gauge != null ? Host.Get(e.Gauge, "m_name") : null;
+                e.TypeField = e.Gauge != null ? Host.Get(e.Gauge, "m_type") : null;
+                if (e.HpField != null)
+                {
+                    e.HpBaseX = Ms2.Avm2.Rt.ToNumber(Host.Get(e.HpField, "x"));
+                    e.HpBaseW = e.HpCurW = Ms2.Avm2.Rt.ToNumber(Host.Get(e.HpField, "width"));
+                }
                 foreach (var b in e.Pending.Values.ToList()) AddBuff(e, b);
                 e.Pending.Clear();
             }
@@ -315,10 +409,12 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
         if (e.Clip != null)
         {
             Host.Invoke(e.Clip, "setHP", args);
+            FitHpField(e);
             ShowStripOf(e);
         }
         LapenshardOf(a.ObjectId);
         current = e;
+        BossLayoutVersion++;
     }
 
     /// <summary>
@@ -356,7 +452,11 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
     void SetVisible(Entity e, bool show)
     {
         if (e.Clip == null) return;
-        if (e.Visible != show) Host.SetDisplayVisible(e.Clip, show);
+        if (e.Visible != show)
+        {
+            Host.SetDisplayVisible(e.Clip, show);
+            BossLayoutVersion++;
+        }
         e.Visible = show;
     }
 
@@ -370,6 +470,7 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
     public void Unloaded()
     {
         current = null;
+        BossLayoutVersion++;
         if (Host?.Entity == null) return;
         foreach (var e in entities)
         {
@@ -389,6 +490,7 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
         e.Id = 0; e.Hp = 0;
         if (e.Clip != null) Host.Invoke(e.Clip, "destroyEntity", IdText(a.ObjectId));
         current = null;
+        BossLayoutVersion++;
     }
 
     /// <summary>vfunc_15 (:219) every frame: UpdateHp (:153) per shown slot, update(cur, hpText, stage, tag) when the HP changed.</summary>
@@ -400,7 +502,16 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
             if (e.Clip == null || e.Id == 0 || !e.Visible) continue;
             var a = FindActor(e.Id);
             if (a == null) { e.Id = 0; e.Hp = 0; continue; }
-            if (e.Buffs.TryGetValue(e.Id, out var strip)) strip.Manager.Update();
+            if (e.Buffs.TryGetValue(e.Id, out var strip))
+            {
+                strip.Manager.Update();
+                int icons = IconCount(strip.Manager);
+                if (icons != strip.LastIcons)
+                {
+                    strip.LastIcons = icons;
+                    BossLayoutVersion++;
+                }
+            }
             long now = CurOf(a, e.Kind == 0);
             if (e.Hp == now)
             {
@@ -409,6 +520,7 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
             }
             var (stage, cur, _, hp, shield) = Values(a, e.Kind == 0);
             Host.Invoke(e.Clip, "update", (double)cur, hp, stage, shield);
+            FitHpField(e);
             e.Hp = cur;
         }
     }
@@ -441,7 +553,7 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
         {
             // UpperHpBarEntity::RemoveBuff (:155): before the clip the pending buff goes; else the owner's strip removes it
             if (e.Clip == null) { e.Pending.Remove(key); return; }
-            if (e.Buffs.TryGetValue(ownerId, out var s)) s.Manager.RemoveEffect(key);
+            if (e.Buffs.TryGetValue(ownerId, out var s)) { s.Manager.RemoveEffect(key); BossLayoutVersion++; }
         }
         else if (Lapenshard?.Buff?.OwnerId != ownerId)
         {
@@ -489,7 +601,12 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
             if (Host.RT.GetClass("flash.display.MovieClip") is { } cls)
                 Host.RT.Guard("create MovieClip", () => clip = Host.RT.Construct(cls, Array.Empty<object>()));
             if (clip == null) return;
-            var m = new BuffEffectManager(Host, Model, clip) { TickMs = () => TickMs(), IsUpperTargetId = id => id == LocalTargetId };
+            var m = new BuffEffectManager(Host, Model, clip)
+            {
+                TickMs = () => TickMs(),
+                IsUpperTargetId = id => id == LocalTargetId,
+                IsPcCaster = id => FindActor(id) is { IsPc: true },
+            };
             switch (e.Kind)
             {
                 case 0: m.SetPosA(0x5c, 0x5a); m.SetPosB(0x1a6, 0x5a); m.Columns = 7; break;
@@ -497,11 +614,17 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
                 default: m.SetPosA(0x2e, -42); m.SetPosB(0x2e, 0x34); break;
             }
             m.Max = 0xf;
-            if (FindActor(ownerId) is { IsNpc: true }) m.SetFilter(BuffFilter);
+            m.SetExpiringPulse(ExpiringPulse);
+            if (FindActor(ownerId) is { IsNpc: true })
+            {
+                m.SetFilter(BuffFilter);
+                m.SetFilterOverride(BuffFilterOverride);
+            }
             if (e.Gauge != null) Host.Invoke(e.Gauge, "addChild", clip);
             e.Buffs[ownerId] = s = new Strip { Manager = m, Clip = clip };
         }
         s.Manager.AddEffect(buff);
+        BossLayoutVersion++;
     }
 
     /// <summary>UpperHpBarEntity::FUN_141b4b860 (:203), after setHP: only the shown actor's strip is visible (vfunc_4, the
@@ -516,6 +639,7 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
     {
         if (e.Gauge == null) return;
         foreach (var s in e.Buffs.Values) Host.Invoke(e.Gauge, "removeChild", s.Clip);
+        BossLayoutVersion++;
     }
 
     /// <summary>FUN_141b4d0a0 (:367), the field move (CUIService FUN_141adb900): each entity's RemoveBuffDisplays.</summary>
@@ -545,4 +669,31 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
     public int Shown => current is { Visible: true } c ? c.Id : 0;
     /// <summary>The shown entry's movie entity (UpperHPBarEntity), or null.</summary>
     public object ShownClip => current is { Visible: true } c ? c.Clip : null;
+
+    /// <summary>True while an upper HP bar for a boss (accumulated-damage slot, or boss/elite NPC slot) is visible.</summary>
+    public bool BossBarShown => current is { Visible: true, Id: not 0 } c
+        && (c.Kind == 0 || (c.Kind is 1 or 2 && FindActor(c.Id) is { IsNpc: true, IsBoss: true }));
+
+    /// <summary>Monotonic managed counter bumped whenever the shown slot or its buff/debuff strip changes (0 B/frame).</summary>
+    public int BossLayoutVersion { get; private set; }
+
+    static int IconCount(BuffEffectManager m)
+    {
+        int n = 0;
+        if (m.ContainerA is AsContainer ca) n += ca.Children.Count;
+        if (m.ContainerB is AsContainer cb) n += cb.Children.Count;
+        return n;
+    }
+
+    /// <summary>Stage-space bottom Y of the visible boss upper HP bar, or 0 when no boss bar is shown.</summary>
+    public double BossBarBottom
+    {
+        get
+        {
+            if (!BossBarShown) return 0;
+            if (current.Clip is AsDisplayObject d && d.GetBounds(null) is { H: > 0 } b)
+                return b.Y + b.H;
+            return RevivalDialogController.DefaultBossBarBottom;
+        }
+    }
 }

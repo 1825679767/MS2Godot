@@ -132,6 +132,7 @@ public class MessageBoxTests
         foreach (var e in errors ?? Array.Empty<object>()) TestContext.WriteLine("  error: " + e);
         MessageBoxQueue.Clear(0);
         MessageBoxQueue.Layer = null;
+        MessageBoxData.ClearModalessPosition();
         KeyInput.ReleaseAll();
     }
 
@@ -1222,5 +1223,221 @@ public class MessageBoxTests
             c.CloseBox();
         }
         finally { layers.LeaveCutScene(); }
+    }
+
+    /// <summary>
+    /// UIMessageBox::vfunc_13 (@0x1419f7560, uimessagebox.cpp:435-480) + CInputKeyHandler::IsEnterPressed (@0x14116d890)
+    /// + CMsgBoxData::HasDefaultButton (@0x141a030b0): sweeps all 43 box kinds (0..0x2a). The 38 kinds with a default button
+    /// accept Interact (0x493e2, Space) as Enter when no text field is focused; the 5 free-text input kinds (5, 6, 10, 11, 15)
+    /// ignore it. Confirm (0x49408) always enters, Cancel (0x49409) always escapes, and move actions (0x30d41..0x30d44)
+    /// navigate when no text field is focused.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void ActionKeysConfirmDefaultButtonBoxesAndNavigateEveryBoxKind()
+    {
+        var (h, c) = Load();
+        int withDefault = 0, withoutDefault = 0;
+        for (int type = 0; type <= 0x2a; type++)
+        {
+            bool expectedDefault = type is not (5 or 6 or 10 or 11 or 15);
+            var box = MessageBoxQueue.Create(type, "kind " + type, null, "");
+            if (type is 5 or 6 or 10 or 11 or 15) box.SetInput(0, "", 16, 0, 0);
+            if (type == 6) box.Values["inputList"] = new object[] { "opt" };
+            if (type == 0x24)
+            {
+                box.Values["packageCount"] = 1;
+                box.Values["autoActionMinute0"] = 60;
+                box.Values["autoActionMerat0"] = 0;
+                box.Values["autoActionMeso0"] = 1000;
+                box.Values["saleRate"] = 0;
+                box.Values["actionName"] = "auto";
+            }
+            Assert.That(box.HasDefaultButton, Is.EqualTo(expectedDefault), $"type 0x{type:x} HasDefaultButton");
+            MessageBoxQueue.Show(box);
+            h.Player.Tick();
+            if (expectedDefault) withDefault++; else withoutDefault++;
+
+            Assert.That(c.ActionKeyName(KeyTable.InteractAction, textFieldFocused: false),
+                Is.EqualTo(expectedDefault ? "enter" : null), $"type 0x{type:x} InteractAction without text focus");
+            Assert.That(c.ActionKeyName(KeyTable.InteractAction, textFieldFocused: true),
+                Is.Null, $"type 0x{type:x} InteractAction with text focus");
+            Assert.That(c.ActionKeyName(KeyTable.ConfirmAction, textFieldFocused: false), Is.EqualTo("enter"),
+                $"type 0x{type:x} ConfirmAction");
+            Assert.That(c.ActionKeyName(KeyTable.CancelAction, textFieldFocused: false), Is.EqualTo("escape"),
+                $"type 0x{type:x} CancelAction");
+            Assert.That(c.ActionKeyName(KeyTable.MoveUpAction, textFieldFocused: false), Is.EqualTo("up"));
+            Assert.That(c.ActionKeyName(KeyTable.MoveLeftAction, textFieldFocused: false), Is.EqualTo("left"));
+            Assert.That(c.ActionKeyName(KeyTable.MoveDownAction, textFieldFocused: false), Is.EqualTo("down"));
+            Assert.That(c.ActionKeyName(KeyTable.MoveRightAction, textFieldFocused: false), Is.EqualTo("right"));
+            Assert.That(c.ActionKeyName(KeyTable.MoveUpAction, textFieldFocused: true), Is.Null);
+            Assert.That(c.ActionKeyName(KeyTable.MoveLeftAction, textFieldFocused: true), Is.Null);
+            Assert.That(c.ActionKeyName(KeyTable.MoveDownAction, textFieldFocused: true), Is.Null);
+            Assert.That(c.ActionKeyName(KeyTable.MoveRightAction, textFieldFocused: true), Is.Null);
+            MessageBoxQueue.Clear(0);
+        }
+        Assert.That((withDefault, withoutDefault), Is.EqualTo((38, 5)), "all 43 message box kinds swept");
+        Assert.That(h.RT.Errors, Is.Empty, "no AS3 errors across all 43 box kinds");
+
+        // Type 1 (Yes/No confirm): InteractAction (Space) confirms button 0 and closes the box
+        var l = new Listener { OnAnswer = MessageBoxQueue.Next };
+        var confirm = MessageBoxQueue.Create(1, "Confirm travel?", l, "confirm");
+        MessageBoxQueue.Show(confirm);
+        for (int i = 0; i < 3; i++) h.Player.Tick();
+        Assert.That(c.ProcessAction(KeyTable.MoveUpAction), Is.True, "move up handled");
+        Assert.That(c.ProcessAction(KeyTable.MoveLeftAction), Is.True, "move left handled");
+        Assert.That(c.ProcessAction(KeyTable.MoveDownAction), Is.True, "move down handled");
+        Assert.That(c.ProcessAction(KeyTable.MoveRightAction), Is.True, "move right handled");
+        Assert.That(c.IsIdle, Is.False, "directional actions keep box open");
+        Assert.That(c.ProcessAction(KeyTable.InteractAction), Is.True, "InteractAction confirms type-1 box");
+        for (int i = 0; i < 5; i++) h.Player.Tick();
+        Assert.That(l.Answers, Is.EqualTo(new[] { (0, "confirm") }), "Space confirms button 0");
+        Assert.That(c.IsIdle, Is.True);
+
+        // EnterAllowed = false: InteractAction is consumed without submitting (vfunc_13 returns 1)
+        l.Answers.Clear();
+        var blocked = MessageBoxQueue.Create(1, "No enter", l, "noenter");
+        blocked.EnterAllowed = false;
+        MessageBoxQueue.Show(blocked);
+        for (int i = 0; i < 3; i++) h.Player.Tick();
+        Assert.That(c.ProcessAction(KeyTable.InteractAction), Is.True, "EnterAllowed=false consumes InteractAction");
+        for (int i = 0; i < 3; i++) h.Player.Tick();
+        Assert.That(l.Answers, Is.Empty, "EnterAllowed=false does not submit on InteractAction");
+        Assert.That(c.IsIdle, Is.False);
+        Assert.That(c.ProcessAction(KeyTable.CancelAction), Is.True, "CancelAction escapes");
+        for (int i = 0; i < 5; i++) h.Player.Tick();
+        Assert.That(l.Answers, Is.EqualTo(new[] { (1, "noenter") }));
+        Assert.That(c.IsIdle, Is.True);
+
+        // Type 5 (text input, HasDefaultButton=false): InteractAction is ignored so Space types into the field
+        l.Answers.Clear();
+        var inputBox = MessageBoxQueue.Create(5, "Type here", l, "txt");
+        inputBox.SetInput(0, "", 20, 0, 0);
+        MessageBoxQueue.Show(inputBox);
+        for (int i = 0; i < 3; i++) h.Player.Tick();
+        Assert.That(c.ProcessAction(KeyTable.InteractAction), Is.False, "type-5 box does not submit on Space");
+        Assert.That(c.IsIdle, Is.False);
+        Assert.That(l.Answers, Is.Empty);
+        MessageBoxQueue.Clear(0);
+
+        // Global text focus (InputBlock.TextFieldFocused, e.g. chat/search input while a modaless box is shown):
+        // InteractAction and Move*Action are suppressed even when the box itself has no focused text field; Confirm/Cancel still work.
+        l.Answers.Clear();
+        var modaless = MessageBoxQueue.Create(1, "Party invite?", l, "invite");
+        modaless.Modaless = true;
+        MessageBoxQueue.Show(modaless);
+        for (int i = 0; i < 3; i++) h.Player.Tick();
+        var savedFocus = InputBlock.TextFieldFocused;
+        try
+        {
+            InputBlock.TextFieldFocused = () => true;
+            Assert.That(c.ActionKeyName(KeyTable.InteractAction, textFieldFocused: false), Is.Null, "global text focus blocks InteractAction");
+            Assert.That(c.ProcessAction(KeyTable.InteractAction, textFieldFocused: false), Is.False, "Space does not confirm modaless box while typing in chat/search");
+            Assert.That(c.ProcessAction(KeyTable.MoveUpAction, textFieldFocused: false), Is.False, "WASD/move up not swallowed while typing");
+            Assert.That(c.ProcessAction(KeyTable.MoveLeftAction, textFieldFocused: false), Is.False, "WASD/move left not swallowed while typing");
+            Assert.That(c.ProcessAction(KeyTable.MoveDownAction, textFieldFocused: false), Is.False, "WASD/move down not swallowed while typing");
+            Assert.That(c.ProcessAction(KeyTable.MoveRightAction, textFieldFocused: false), Is.False, "WASD/move right not swallowed while typing");
+            Assert.That(c.IsIdle, Is.False);
+            Assert.That(l.Answers, Is.Empty);
+            Assert.That(c.ActionKeyName(KeyTable.ConfirmAction, textFieldFocused: false), Is.EqualTo("enter"), "ConfirmAction still maps to enter");
+            Assert.That(c.ActionKeyName(KeyTable.CancelAction, textFieldFocused: false), Is.EqualTo("escape"), "CancelAction still maps to escape");
+        }
+        finally { InputBlock.TextFieldFocused = savedFocus; }
+        MessageBoxQueue.Clear(0);
+    }
+
+    /// <summary>
+    /// Source-wiring guard for MessageBoxLayer and FieldContents:
+    /// - MessageBoxLayer._Input checks MoveInput.IsAppActive (g_bAppActive) and As3View.ImeComposing (UISwfEntityManager bInput) before ResolveKey;
+    /// - MessageBoxLayer checks InputBlock.TextFieldFocused() (CUIService::IsTextFieldFocused) and UiFocus.IsTyping alongside the box movie focus;
+    /// - MessageBoxLayer latches ConsumedInteract on InteractAction and FieldContents routes action-key polling through ActionKeyGate.
+    /// </summary>
+    [Test]
+    public void MessageBoxLayerAndFieldContentsGuardFocusImeAndInteractLeak()
+    {
+        var dir = new DirectoryInfo(TestContext.CurrentContext.TestDirectory);
+        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "MS2Godot.sln"))) dir = dir.Parent;
+        Assert.That(dir, Is.Not.Null, "repo root");
+
+        string layer = File.ReadAllText(Path.Combine(dir.FullName, "game", "ui", "MessageBoxLayer.cs"));
+        int inputStart = layer.IndexOf("public override void _Input(InputEvent e)", StringComparison.Ordinal);
+        int resolveCall = layer.IndexOf("ResolveKey(", inputStart, StringComparison.Ordinal);
+        Assert.That(inputStart, Is.GreaterThan(0));
+        Assert.That(resolveCall, Is.GreaterThan(inputStart));
+        string inputHead = layer[inputStart..resolveCall];
+        Assert.That(inputHead, Does.Contain("MoveInput.IsAppActive"), "MessageBoxLayer._Input gates on IsAppActive");
+        Assert.That(inputHead, Does.Contain("As3View.ImeComposing"), "MessageBoxLayer._Input gates on ImeComposing");
+        Assert.That(layer, Does.Contain("InputBlock.TextFieldFocused()"), "MessageBoxLayer checks global AS3 text focus");
+        Assert.That(layer, Does.Contain("UiFocus.IsTyping"), "MessageBoxLayer checks Godot LineEdit/TextEdit focus");
+        Assert.That(layer, Does.Contain("ConsumedInteract = true"), "MessageBoxLayer latches consumed InteractAction");
+
+        string field = File.ReadAllText(Path.Combine(dir.FullName, "game", "scripts", "world", "FieldContents.cs"));
+        Assert.That(field, Does.Contain("actionKeyGate.Step("), "FieldContents polls action key through ActionKeyGate");
+        Assert.That(field, Does.Contain("actionKeyGate.Reset("), "FieldContents seeds ActionKeyGate on field start");
+        Assert.That(field, Does.Contain("MessageBoxLayer.ConsumedInteract"), "FieldContents passes box-consumed latch to ActionKeyGate");
+    }
+
+    /// <summary>UIMessageBox::FUN_1419f9250 (uimessagebox.cpp:793-797) + CMsgBoxData::SaveModalessPosition / FillObj
+    /// (uimessageboxdata.cpp:120-128, 337-349): closing a modaless box remembers its (x, y) and stage size so the next
+    /// modaless box reopens there (scaling proportionally when the stage size changes); modal boxes neither save nor read it.</summary>
+    [Test]
+    [GameData]
+    public void ModalessBoxSavesAndRestoresPositionAcrossOpens()
+    {
+        var (h, c) = Load();
+        // Advance the player clock enough for OpenCloseTween (160 ms + 80 ms) to finish so y is at its resting position
+        void Settle()
+        {
+            for (int i = 0; i < 20; i++) { h.Player.AdvanceTime(34); h.Player.Tick(); }
+        }
+
+        // Open modaless box 1, move it to (240, 130) on 1280x720, and close it
+        var box1 = MessageBoxQueue.Create(0, "modaless 1", null, "m1");
+        box1.Modaless = true;
+        MessageBoxQueue.Show(box1);
+        Settle();
+        var clip1 = Box(h);
+        Assert.That(clip1, Is.Not.Null);
+        h.Set(clip1, "x", 240.0);
+        h.Set(clip1, "y", 130.0);
+        c.CloseBox();
+        Assert.That(c.IsIdle, Is.True);
+
+        // A modal box must not get modalessPosData and closing it must not overwrite the saved modaless position
+        var modal = MessageBoxQueue.Create(0, "modal", null, "mod");
+        Assert.That(modal.FillObj(true).ContainsKey("modalessPosData"), Is.False);
+        MessageBoxQueue.Show(modal);
+        Settle();
+        var clipModal = Box(h);
+        Assert.That(clipModal, Is.Not.Null);
+        h.Set(clipModal, "x", 50.0);
+        h.Set(clipModal, "y", 60.0);
+        c.CloseBox();
+
+        // Next modaless box on the same stage (1280x720) reopens at (240, 130)
+        var box2 = MessageBoxQueue.Create(0, "modaless 2", null, "m2");
+        box2.Modaless = true;
+        Assert.That(box2.FillObj(true).ContainsKey("modalessPosData"), Is.True);
+        MessageBoxQueue.Show(box2);
+        Settle();
+        var clip2 = Box(h);
+        Assert.That(clip2, Is.Not.Null);
+        Assert.That(Rt.ToNumber(h.Get(clip2, "x")), Is.EqualTo(240.0).Within(1.0));
+        Assert.That(Rt.ToNumber(h.Get(clip2, "y")), Is.EqualTo(130.0).Within(1.0));
+        c.CloseBox();
+
+        // Resized stage (1920x1080 = 1.5x) scales the saved position proportionally: (360, 195)
+        h.Player.StageW = 1920;
+        h.Player.StageH = 1080;
+        var box3 = MessageBoxQueue.Create(0, "modaless 3", null, "m3");
+        box3.Modaless = true;
+        MessageBoxQueue.Show(box3);
+        Settle();
+        var clip3 = Box(h);
+        Assert.That(clip3, Is.Not.Null);
+        Assert.That(Rt.ToNumber(h.Get(clip3, "x")), Is.EqualTo(360.0).Within(1.0));
+        Assert.That(Rt.ToNumber(h.Get(clip3, "y")), Is.EqualTo(195.0).Within(1.0));
+        c.CloseBox();
+        Assert.That(errors, Is.Empty);
     }
 }

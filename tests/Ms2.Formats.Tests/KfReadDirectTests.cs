@@ -139,7 +139,48 @@ public class KfReadDirectTests
             foreach (var t in times) if (Bits(fa(t)) != Bits(b.MaterialAlpha[node](t))) return $"{node} alpha at {t}";
         foreach (var (key, fa) in a.TextureFlip)
             foreach (var t in times) if (Bits(fa(t)) != Bits(b.TextureFlip[key](t))) return $"{key} flip at {t}";
+        if (a.TextureTransforms.Count != b.TextureTransforms.Count) return $"tt count {a.TextureTransforms.Count} vs {b.TextureTransforms.Count}";
+        for (int i = 0; i < a.TextureTransforms.Count; i++)
+        {
+            var ta = a.TextureTransforms[i]; var tb = b.TextureTransforms[i];
+            if (ta.Node != tb.Node || ta.ShaderMap != tb.ShaderMap || ta.Map != tb.Map || ta.Operation != tb.Operation || ta.Constant != tb.Constant)
+                return $"tt[{i}] meta";
+            foreach (var t in times) if (Bits(ta.Curve(t)) != Bits(tb.Curve(t))) return $"tt[{i}] {ta.Node} at {t}";
+        }
+        if (a.ParticleEmits.Count != b.ParticleEmits.Count) return $"emit count {a.ParticleEmits.Count} vs {b.ParticleEmits.Count}";
+        for (int i = 0; i < a.ParticleEmits.Count; i++)
+        {
+            var ea = a.ParticleEmits[i]; var eb = b.ParticleEmits[i];
+            if (ea.System != eb.System || ea.Emitter != eb.Emitter || ea.RatePosed != eb.RatePosed
+                || Bits(ea.RateBegin) != Bits(eb.RateBegin) || Bits(ea.RateEnd) != Bits(eb.RateEnd)
+                || (ea.Rate == null) != (eb.Rate == null) || !SameBool(ea.Active, eb.Active))
+                return $"emit[{i}] {ea.System}/{ea.Emitter}";
+            if (ea.Rate != null) foreach (var t in times) if (Bits(ea.Rate(t)) != Bits(eb.Rate(t))) return $"emit[{i}] rate at {t}";
+        }
+        if (a.ParticleForceActives.Count != b.ParticleForceActives.Count) return $"force count {a.ParticleForceActives.Count} vs {b.ParticleForceActives.Count}";
+        for (int i = 0; i < a.ParticleForceActives.Count; i++)
+        {
+            var fa = a.ParticleForceActives[i]; var fb = b.ParticleForceActives[i];
+            if (fa.System != fb.System || fa.Force != fb.Force || !SameBool(fa.Active, fb.Active)) return $"force[{i}] {fa.System}/{fa.Force}";
+        }
+        if (a.ParticleEmitterFloats.Count != b.ParticleEmitterFloats.Count) return $"emitFloat count {a.ParticleEmitterFloats.Count} vs {b.ParticleEmitterFloats.Count}";
+        for (int i = 0; i < a.ParticleEmitterFloats.Count; i++)
+        {
+            var fa = a.ParticleEmitterFloats[i]; var fb = b.ParticleEmitterFloats[i];
+            if (fa.System != fb.System || fa.Emitter != fb.Emitter || fa.Field != fb.Field) return $"emitFloat[{i}]";
+            foreach (var t in times) if (Bits(fa.Curve(t)) != Bits(fb.Curve(t))) return $"emitFloat[{i}] at {t}";
+        }
         return null;
+    }
+
+    static bool SameBool(BoolTrack a, BoolTrack b)
+    {
+        if (a == null && b == null) return true;
+        if (a == null || b == null) return false;
+        if (a.Pose != b.Pose || a.KeyType != b.KeyType || a.Times.Length != b.Times.Length) return false;
+        for (int i = 0; i < a.Times.Length; i++)
+            if (Bits(a.Times[i]) != Bits(b.Times[i]) || a.Values[i] != b.Values[i]) return false;
+        return true;
     }
 
     static double[] Times(double duration)

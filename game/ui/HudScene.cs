@@ -107,6 +107,7 @@ public partial class HudScene : Node, IUiStageHost
         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == Flag.FRAMETIME) frameCase = args[i + 1];
         if (System.Array.IndexOf(args, Flag.ORACLE) >= 0) Ms2.Avm2.Interp.UseOracle = true;
         if (frameCase != null) DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
+        RendererSettings.ApplyFrameLimit();
         PerfLog.ApplyFpsCap();
         toggleDynamicAction = ToggleDynamicAction;
         // Unk_PCMove::IsActionKeyDown: the own pc's move, jump and walk keys (and the action key) are the ones this model's key table
@@ -123,6 +124,13 @@ public partial class HudScene : Node, IUiStageHost
         ChatLog.ChatPenalty = ChatPenalty;
         ChatLog.IsBlockedBuddy = (name, id) => CommunityBook() is { } buddies && (buddies.IsBlockedName(name) || (id != 0 && buddies.IsBlocked(id)));
         ChatLog.RefuseWhispers = () => GameOptions.AccountCommunity.DisableWhisperNotify;
+        ChatLog.StreamerMode = static () => Settings.StreamerMode;
+        Settings.StreamerModeChanged -= OnStreamerModeChanged;
+        Settings.StreamerModeChanged += OnStreamerModeChanged;
+        SettingsBackupHost.LayoutImported -= ReloadLayoutAfterImport;
+        SettingsBackupHost.LayoutImported += ReloadLayoutAfterImport;
+        StreamerModeBadge.Ensure(this);
+        ChatLog.UserChatReceived += GameTts.SpeakChat;
         chatEmoticonFixture = args.Contains(Flag.CHATEMOTICON_FIXTURE);
         // FUN_14116d7a0's mask 2, CUIService::IsTextFieldFocused (@0x141adbb00, uiservice.cpp:1364): a field of the dialogs'
         // stage (main.gfx) takes typing, a Godot text control does, or a web page's editable node has the focus
@@ -181,6 +189,7 @@ public partial class HudScene : Node, IUiStageHost
         if (Ms2Godot.Net.LiveSession.Instance is { } livePortals)
         {
             livePortals.SystemNoticeSink = SystemNoticeText;
+            livePortals.SystemNoticeTypedSink = SystemNoticeText;
             livePortals.LackMeratAskSink = LackMeratAsk;
             livePortals.ChannelNoticeSink = ChannelNotice;
             livePortals.ChannelsChanged += ChannelsChanged;
@@ -196,7 +205,8 @@ public partial class HudScene : Node, IUiStageHost
             livePortals.GuildPosterUpload = OpenGuildPosterUpload;
             livePortals.InteractFlagTooltipHide = HideGuildFlagTooltip;
             livePortals.InteractFlagTooltipShow = ShowGuildFlagTooltip;
-            sinks.Own(v => livePortals.TaskEventSink = v, () => livePortals.TaskEventSink, (Action<Ms2.Net.Packets.TaskEventMessage, string>)((m, title) => TaskEventNotices.Show(m, title, EnsureRewardNotify(), key => hudModel.Tables.Common(key), hudModel.Tables.ItemName, SystemNoticeText)));
+            // CSceneStateGame::FUN_141736240 (@0x141736240, scenestategame.cpp:9340): ShowSystemNotice(strText, 0, 1) (type 0: chat copy only, no warning banner)
+            sinks.Own(v => livePortals.TaskEventSink = v, () => livePortals.TaskEventSink, (Action<Ms2.Net.Packets.TaskEventMessage, string>)((m, title) => TaskEventNotices.Show(m, title, EnsureRewardNotify(), key => hudModel.Tables.Common(key), hudModel.Tables.ItemName, text => SystemNoticeText(text, 0, true))));
             sinks.Own(v => livePortals.ReactorRewardSink = v, () => livePortals.ReactorRewardSink, (Action<int, int>)((id, grade) => EnsureRewardNotify()?.ShowItemReward(id, grade)));
             sinks.Own(v => livePortals.PickupRewardSink = v, () => livePortals.PickupRewardSink, (Action<int, int>)((id, grade) => EnsureRewardNotify()?.ShowPickedItem(id, grade)));
             sinks.Own(v => livePortals.TalkRewardSink = v, () => livePortals.TalkRewardSink, (Action<int, int>)((id, grade) => EnsureRewardNotify()?.ShowPickedItem(id, grade)));
@@ -206,7 +216,11 @@ public partial class HudScene : Node, IUiStageHost
             sinks.Own(v => livePortals.PetItemSlotRefresh = v, () => livePortals.PetItemSlotRefresh, (Action<long>)(uid => inventory?.RefreshItemSlot(uid)));   // petmanager.cpp:807, :833: the 0x4e2d dialog when open
             sinks.Own(v => livePortals.PetInfoInit = v, () => livePortals.PetInfoInit, (Action<bool, bool, int>)((up, attack, auto) => gameMenu?.InitPetInfo(up, attack, auto)));   // :810, :836: the 0x4e28 dialog when open
             WatchReconnect(livePortals);
+            Action<int, long> onFieldEnteredDiscord = (_, _) => UpdateDiscordPresence();
+            livePortals.FieldEntered += onFieldEnteredDiscord;
+            unwatchDiscordField = () => livePortals.FieldEntered -= onFieldEnteredDiscord;
         }
+        UpdateDiscordPresence();
         sizeSource = GetViewport();
         sizeSource.SizeChanged += QueueRelayout;
     }
@@ -267,6 +281,7 @@ public partial class HudScene : Node, IUiStageHost
 
     void OnJoyConnection(long device, bool connected)
     {
+        if (connected) FrontEndPadLayer.Ensure(this);
         if (Ms2Godot.Movement.PadPoll.Enabled) hudModel?.Keys?.LoadDefaultPadKeysIfUnset(GameOptionHost.DetectPadKind(PadFeature()));
     }
 
@@ -274,9 +289,20 @@ public partial class HudScene : Node, IUiStageHost
     void OnGamepadEnabled(bool use)
     {
         // MS2InputService::SetGamePadEnabled runs first (@0x140d8b900): with the pad on and no pad key set, the pad file loads
-        if (use) hudModel?.Keys?.LoadDefaultPadKeysIfUnset(GameOptionHost.DetectPadKind(PadFeature()));
+        if (use)
+        {
+            FrontEndPadLayer.Ensure(this);
+            hudModel?.Keys?.LoadDefaultPadKeysIfUnset(GameOptionHost.DetectPadKind(PadFeature()));
+        }
         playerInfo?.SetGamePadMode(use);
         upperHudSide?.SetGamePadMode(use);
+    }
+
+    void OnStreamerModeChanged(bool on)
+    {
+        ChatLog.RefreshStreamerMode();
+        if (whisperNotifyMovie != null && IsInstanceValid(whisperNotifyMovie)) whisperNotifyMovie.Visible = !on;
+        for (int i = 0; i < MovieDialog.Live.Count; i++) MovieDialog.Live[i].OnStreamerModeChanged();
     }
 
     /// <summary>
@@ -285,6 +311,8 @@ public partial class HudScene : Node, IUiStageHost
     /// </summary>
     public override void _ExitTree()
     {
+        Settings.StreamerModeChanged -= OnStreamerModeChanged;
+        SettingsBackupHost.LayoutImported -= ReloadLayoutAfterImport;
         GameOptions.GamepadEnabledChanged -= OnGamepadEnabled;
         GameOptions.GamepadSearchNotice -= OnGamepadSearchNotice;
         if (joyConnectionHooked) { Input.JoyConnectionChanged -= OnJoyConnection; joyConnectionHooked = false; }
@@ -293,6 +321,9 @@ public partial class HudScene : Node, IUiStageHost
         // back here, or the next login starts with the action keys off and the next modal leaves the own pc frozen
         KeyInput.ReleaseAll();
         keySides.Clear();
+        Ms2Godot.Movement.MoveInput.WindowFocused = true;
+        ClearHeldActionKeys();
+        keyFishingHeld = false;
         if (Ms2Godot.Movement.MoveInput.ActionKeyDown == moveActionKeyDown) Ms2Godot.Movement.MoveInput.ActionKeyDown = null;
         if (hudModel != null && KeyTable.Game == hudModel.Keys) KeyTable.Game = null;
         if (Ms2Godot.Movement.MoveInput.ActionKeyPressed == moveActionKeyPressed) Ms2Godot.Movement.MoveInput.ActionKeyPressed = null;
@@ -301,6 +332,7 @@ public partial class HudScene : Node, IUiStageHost
         // the same for the mini game sub scene (0x6200022) Mapleopoly or card reverse holds while open
         blueMarble?.LeaveSceneAtHudExit();
         cardReverse?.LeaveSceneAtHudExit();
+        questGuideSide?.SavePageIndex(persist: false);   // UIQuestGuideDialog::vfunc_67 (@0x141aa9cb0): persist tracker page per character; UnwatchSessionLeftovers owns SaveTransform
         CleanupAdPush();
         UnhookCubePalette();             // the build palette's movie goes with the scene; the session's hooks into it go here
         // the same for the world map's tile reads: a map still open here has no close to drop the ones no frame took, and the
@@ -309,6 +341,7 @@ public partial class HudScene : Node, IUiStageHost
         if (Ms2Godot.Net.LiveSession.Instance is { } livePortals)
         {
             if (livePortals.SystemNoticeSink == (Action<string>)SystemNoticeText) livePortals.SystemNoticeSink = null;
+            if (livePortals.SystemNoticeTypedSink == (Action<string, int>)SystemNoticeText) livePortals.SystemNoticeTypedSink = null;
             if (livePortals.LackMeratAskSink == (Action)LackMeratAsk) livePortals.LackMeratAskSink = null;
             if (livePortals.CastingBar == CastingBar) livePortals.CastingBar = null;
             if (livePortals.TaxiKey == (Action)TaxiKey) livePortals.TaxiKey = null;
@@ -371,6 +404,7 @@ public partial class HudScene : Node, IUiStageHost
         if (Ms2Godot.Net.LiveSession.Instance is { } liveChannel) { liveChannel.ChannelsChanged -= ChannelsChanged; liveChannel.GameToGameFailed -= OnGameToGameFailed; if (liveChannel.ChannelNoticeSink == (Action<int, int>)ChannelNotice) liveChannel.ChannelNoticeSink = null; }
         UnwatchReconnect();
         RevivalUnwatch();
+        UnwatchDungeonReviveCounter();
         unwatchQuickSlotState?.Invoke();
         unwatchBuffs?.Invoke();
         unwatchQuickSlotState = null;
@@ -425,6 +459,8 @@ public partial class HudScene : Node, IUiStageHost
         StanceBar?.Hide();                  // (uiservice.cpp:898): UIStanceBar::vfunc_3
         KillCount?.Reset();                 // UIKillCount::vfunc_3 (@0x1419df1f0): nothing shown
         GuideEvent?.Hide();                 // UIGuideEvent::vfunc_3 (:877): the tips are dropped with the scene
+        unwatchDiscordField?.Invoke();
+        unwatchDiscordField = null;
         if (Ms2Godot.Net.LiveSession.Instance is { } liveSession) { liveSession.GuidePane = null; liveSession.FindDialogOf = null; liveSession.OpenDialogById = null; liveSession.StateSkillPet = null; liveSession.OpenDialogByName = null; liveSession.SetVisibleUiOf -= ApplySetVisibleUi; liveSession.DungeonRoomOf = null; liveSession.LimitAchieveName = null; liveSession.LimitEffectName = null; liveSession.DungeonRecords.Rooms = null;
             liveSession.GuideKeysOf = null; liveSession.GuideKeyDownOf = null; if (liveSession.GuideHud == this) liveSession.GuideHud = null; if (liveSession.TargetBar == TargetBar) liveSession.TargetBar = null; if (liveSession.StanceBar == StanceBar) liveSession.StanceBar = null; if (liveSession.KillCount == KillCount) liveSession.KillCount = null; }
         unwatchNotices?.Invoke();
@@ -436,6 +472,7 @@ public partial class HudScene : Node, IUiStageHost
         ChatLog.FileLogger?.Dispose();
         ChatLog.FileLogger = null;
         Settings.ChatOptionsChanged -= ApplyChatOptions;
+        Settings.CombatOptionsChanged -= ApplyCombatOptions;
         unwatchCommunityPopup?.Invoke();
         unwatchCommunityPopup = null;
         unwatchNewItems?.Invoke();
@@ -514,6 +551,9 @@ public partial class HudScene : Node, IUiStageHost
         unwatchTaxiFound?.Invoke();
         unwatchTaxiFound = null;
         foreach (var (_, c) in messengers) ChatLog.Windows.Remove(c);
+        ChatLog.UserChatReceived -= GameTts.SpeakChat;
+        if (SystemText != null) SystemText.MessageShown -= GameTts.SpeakNotice;
+        GameTts.Stop();
         ChatLog.WindowCreated -= OnMessengerCreated;
         ChatLog.WindowClosed -= OnMessengerClosed;
         if (ReferenceEquals(ChatLog.ToggleDynamicAction, toggleDynamicAction)) ChatLog.ToggleDynamicAction = null;
@@ -534,6 +574,7 @@ public partial class HudScene : Node, IUiStageHost
         UnwatchGameRanking();
         Ms2Godot.Net.ProfileImageService.Images.Ready -= ProfileImageReady;
         if (sizeSource != null) { sizeSource.SizeChanged -= QueueRelayout; sizeSource = null; }
+        UiScale.Changed -= QueueRelayout;
         if (MovieDialog.SceneResizer == this) MovieDialog.SceneResizer = null;
         restoreScale?.Invoke();
         restoreScale = null;
@@ -582,6 +623,7 @@ public partial class HudScene : Node, IUiStageHost
         if (!IsInsideTree()) return;     // queued before the scene left the tree
         var window = ScreenMode.PixelSize(GetWindow());
         u = UiScale.For(window);
+        LayoutDungeonReviveCounter(u);
         resizing.Clear();
         CollectMovies(this, resizing);
         foreach (var m in new[] { MessageBoxLayer.LayerMovie, TooltipLayer.LayerMovie })     // the root's message box and tooltip layers
@@ -598,6 +640,7 @@ public partial class HudScene : Node, IUiStageHost
             if (n is IMovieLayer layer) layer.Resize(window);
         for (int i = 0; i < resizing.Count; i++) resizing[i].RestoreDevice(before[i]);            // vfunc_5: each vfunc_17
         for (int i = 0; i < resizing.Count; i++) resizing[i].LayoutLoaded();                      // vfunc_1: each layout
+        if (ShopOpen) shop.ArrangeInventory();                                                    // UIShopDialog::vfunc_18 (uishopdialog.cpp:1356)
         resizing.Clear();
     }
 
@@ -620,6 +663,46 @@ public partial class HudScene : Node, IUiStageHost
         playerBar?.Resize(window);
         epGauge?.Resize(window);
         damageText?.Resize(window);
+    }
+
+    /// <summary>Reloads dialog positions, chat windows/tabs, and key captions after a settings import.</summary>
+    public void ReloadLayoutAfterImport()
+    {
+        if (!IsInsideTree() || assets == null || hudModel == null) return;
+        resizing.Clear();
+        CollectMovies(this, resizing);
+        for (int i = 0; i < resizing.Count; i++)
+        {
+            var c = resizing[i].Host?.Controller;
+            if (c != null && c is not Ms2.Ui.Hud.MessengerController)
+                c.LoadTransform();
+        }
+        resizing.Clear();
+
+        if (messengers.Count > 0)
+        {
+            var parent = messengers[0].Movie.GetParent();
+            var window = ScreenMode.PixelSize(GetWindow());
+            foreach (var (m, c) in messengers)
+            {
+                ChatLog.Windows.Remove(c);
+                m.Host?.Unload();
+                m.QueueFree();
+            }
+            messengers.Clear();
+            var saved = Ms2.Ui.Hud.MessengerBrowser.SavedWindows(CharacterFolder.ForChosen());
+            var docs = saved.Count > 0 ? saved : DefaultMessengerFiles(hudModel.Tables.DefaultMessengers);
+            foreach (var (doc, file) in docs)
+            {
+                var c = new MessengerController(doc, file, true, ChatLog);
+                WireMessengerItemPreview(c);
+                var m = new MovieDialog(assets, c, hudModel, window);
+                messengers.Add((m, c));
+                parent?.AddChild(m);
+            }
+        }
+
+        playerInfo?.OnKeyTable();
     }
 
     /// <summary>The scene's loaded movies (GFxManager's m_mapMovies), in tree order. The field's own movies follow its
@@ -650,15 +733,22 @@ public partial class HudScene : Node, IUiStageHost
         layer.AddChild(uiRoot);
         var window = GetViewport().GetVisibleRect().Size;
         UiScale.SetOptionScale(GameOptions.Current.InterfaceOption.UIScale);
+        UiScale.SetExtraScale(Settings.UiScale);
+        UiScale.SetHudMaxAspect(Settings.HudMaxAspect);
+        UiScale.Changed -= QueueRelayout;
+        UiScale.Changed += QueueRelayout;
         u = UiScale.For(window);
         layer.Offset = UiScale.MovieOrigin;                                  // the movies' viewport (GFxMovie::vfunc_7)
         var constants = Ms2.Ui.FeatureElements.Constants(assets.Packs);
-        AddChild(damageEffect = new DamageEffect(assets, constants, window, GameOptions.Current.InterfaceOption.DamageEffectAlpha));                             // UIDamageEffect
+        AddChild(damageEffect = new DamageEffect(assets, constants, window, GameOptions.Current.InterfaceOption.DamageEffectAlpha)
+        {
+            PlayAudio = key => FieldAudio.Instance?.PlayUi(key),
+        });                             // UIDamageEffect
         damageEffect.Hp(data.Player.HpCurrent, data.Player.HpMax);
         var nameTag = playerNameTag = new PlayerNameTag(assets, constants, data.Player.Name, window);     // the own PC's UINameTag
         AddChild(nameTag);
         AddChild(playerBar = new PlayerHpBar(assets, constants, nameTag, window));                        // and its UIHpBar
-        playerBar.Spawn(data.Player.HpCurrent, data.Player.HpMax);
+        if (Ms2Godot.Net.LiveSession.Instance == null) playerBar.Spawn(data.Player.HpCurrent, data.Player.HpMax);
         AddChild(tombBar = new TombGaugeBar(assets, constants, () => nameTag.Anchor, window)                          // UITombStoneBar (0x4e64)
         {
             Tomb = () => Ms2Godot.Net.LiveSession.Instance?.Tomb,
@@ -687,12 +777,14 @@ public partial class HudScene : Node, IUiStageHost
         PerformanceOnEntry();                                              // the open list's 0x4e7d (uiservice.cpp:744)
         IndividualDpsOnEntry();                                            // the open list's 0x4edf (uiservice.cpp:749)
         ChaosDpsOnEntry();                                                 // the open list's 0x4f23 (uiservice.cpp:751)
+        PartyDpsOnEntry();                                                 // opt-in remember utility panel state
         QuestNavigationSlot(uiRoot);
         SmartPushStrip(uiRoot);
         Minimap(uiRoot);
         UpperHud(uiRoot);
         TargetHpBar(uiRoot);
         LapenshardShieldBarPane();      // under the target bar, fed by its hits
+        DungeonReviveCounterPane(uiRoot);
         KillCounter(uiRoot);
         ActionTooltipPane(uiRoot, constants);
         GuildFlagTooltipPane(uiRoot);
@@ -1061,7 +1153,16 @@ public partial class HudScene : Node, IUiStageHost
         if (hudModel?.Keys is { } k && !k.IsEmpty) optionHost.Keys = k;
         optionHost.QuickSlots = new OptionQuickSlots(this);
         optionDialog = optionHost.Dialog = new Ms2.Formats.Options.GameOptionDialog(optionHost);
-        optionDialog.AddOwnPage(new Ms2.Formats.Options.ExperimentalOptionPage(new ExperimentalOptions()));
+        optionDialog.AddOwnPage(new Ms2.Formats.Options.ExperimentalOptionPage(new ExperimentalOptions { RememberUtilityPanelsChanged = ApplyRememberUtilityPanels }));
+    }
+
+    void ApplyRememberUtilityPanels(bool on)
+    {
+        if (minimapSide != null) { minimapSide.RememberState = on; if (on) minimapSide.SaveTransform(); }
+        if (questGuideSide != null) { questGuideSide.RememberState = on; if (on) questGuideSide.SaveTransform(); }
+        if (individualDps != null) { individualDps.RememberState = on; if (on) individualDps.SaveTransform(); }
+        if (partyDps != null) { partyDps.RememberState = on; if (on) partyDps.SaveTransform(); }
+        if (chaosDps != null) { chaosDps.RememberState = on; if (on) chaosDps.SaveTransform(); }
     }
 
     Ms2.Ui.Hud.HouseVisitQuestion houseVisit;
@@ -1172,6 +1273,8 @@ public partial class HudScene : Node, IUiStageHost
         // a Godot signal, not a C# event: dropping a handler that was never connected logs an error, so the flag guards both ways
         if (!joyConnectionHooked) { Input.JoyConnectionChanged += OnJoyConnection; joyConnectionHooked = true; }
         Ms2Godot.Movement.PadPoll.Watch();   // the pads' mapping and connect lines, also with the pad option off
+        if (Ms2Godot.Movement.PadPoll.Enabled || Ms2Godot.Movement.PadPoll.HasConnectedPad)
+            FrontEndPadLayer.Ensure(this);   // virtual keyboard sync on text field focus while pad is in use
         upperHudSide.ToggleDictionary += ToggleGameDictionary;
         upperHudSide.ToggleFishingBook += ToggleFishingBook;
         upperHudSide.ToggleTokenPocket += ToggleTokenPocket;
@@ -1193,8 +1296,13 @@ public partial class HudScene : Node, IUiStageHost
         {
             DisplayHpValue = GameOptions.Current?.StatusOption?.DisplayMonsterGaugeValue ?? true,
             BuffFilter = GameOptions.Current?.StatusOption?.DisplayOnlyMyEffectToMonster ?? false,
+            BuffFilterOverride = Settings.BossDebuffFilter,
+            ExpiringPulse = Settings.BuffExpiringPulse,
+            HpFormat = Settings.BossHpFormat,
             TickMs = () => (uint)Time.GetTicksMsec(),
         };
+        Settings.CombatOptionsChanged -= ApplyCombatOptions;
+        Settings.CombatOptionsChanged += ApplyCombatOptions;
         if (Ms2Godot.Net.LiveSession.Instance is { } live) live.TargetBar = TargetBar;   // the field's npcs and players feed it
         targetBar = new MovieDialog(assets, TargetBar, NewModel(), ScreenMode.PixelSize(GetWindow()));
         ui.AddChild(targetBar);
@@ -1538,6 +1646,7 @@ public partial class HudScene : Node, IUiStageHost
         if (SystemText != null) return;     // unloaded by a field move: loaded again at the new field's load complete
         SystemText = new Ms2.Ui.Hud.SystemTextController { UpperHpBar = TargetBar, TickMs = () => (uint)Time.GetTicksMsec() };
         SystemText.SystemSound += Ms2.Ui.UiSound.PlayName;   // PlaySystemSound (the emergency line's "emergency_notice")
+        SystemText.MessageShown += GameTts.SpeakNotice;      // opt-in accessibility TTS across all system notice paths
         LoadSystemText();
         // OnBadgeEquip mode 4 (scenestategame.cpp:11075): the gem error's system notice, whatever window is open
         if (Ms2Godot.Net.LiveSession.Instance is { } live)
@@ -1871,6 +1980,7 @@ public partial class HudScene : Node, IUiStageHost
             HomePosition = MinimapHomePosition,
             HomeAddress = () => Ms2Godot.Net.LiveSession.Instance is { } hl
                 ? AddressTable.HomeAddress(hl.Home, hl.UgcMaps(), id => hudModel.Tables.MapName(id)) : "",
+            RememberState = Settings.RememberUtilityPanels,
         };
         WireMinimapDungeons(c);
         c.DepthLayerSwapped += MinimapDepthLayer;
@@ -2195,6 +2305,7 @@ public partial class HudScene : Node, IUiStageHost
     }
     Node fieldScene;                        // field.tscn's instance, this scene's child
     bool worldLoadPending;                  // a move's field is loading: WorldLoadComplete runs at its load complete
+    bool fieldNamePending = true;           // the first field, then each move's (SwapField): CUIService::FUN_141adba40 field-name banner
     QuestButtonInputs questGuideInputs;
 
     /// <summary>The number of field moves this scene has run, for checks.</summary>
@@ -2267,7 +2378,7 @@ public partial class HudScene : Node, IUiStageHost
         minimapOpened = false;
         unwatchMinimapTriggers?.Invoke();           // the trigger marks go with the minimap
         unwatchMinimapTriggers = null;
-        slotField = null; slotFieldId = null;       // the quick slots' field facts (FieldData of the field)
+        slotField = null; slotFieldId = null; slotRefreshWorld = null; slotRefreshStamp.Clear();       // the quick slots' field facts (FieldData of the field)
         communityFieldId = null;
         if (questGuideSide != null)
         {
@@ -2282,6 +2393,7 @@ public partial class HudScene : Node, IUiStageHost
         if (questLogSide?.Detail != null) questLogSide.Detail.FieldId = xblockFieldId;
         StubHudData.Instance.LoadedFields.Add(xblockFieldId);      // FUN_141bd7bf0's candidates, tested when the tiles are read
         fieldEnterMoviePending = true;
+        fieldNamePending = true;
         houseMarkEntry.FieldMoved();
         if (worldMapSide != null) { worldMapSide.FieldId = xblockFieldId; worldMapSide.VisitedFields = VisitedFieldIds(); }
         SystemMenuFacts();
@@ -2383,6 +2495,35 @@ public partial class HudScene : Node, IUiStageHost
         OpenHomeResizeOnEntry();
         PartyOnFieldEntry();        // the open list's 0x4e45 (uiservice.cpp:747): the kept party window refreshes and registers again
         ChaosDpsOnEntry();          // the open list's 0x4f23 runs at every field entry (uiservice.cpp:751-754)
+        PartyDpsOnEntry();          // opt-in remember utility panel state
+        UpdateDiscordPresence();
+    }
+
+    Action unwatchDiscordField;
+
+    /// <summary>Updates opt-in Discord Rich Presence on field entry, field swap, or dungeon party change (never per frame).</summary>
+    void UpdateDiscordPresence()
+    {
+        var live = Ms2Godot.Net.LiveSession.Instance;
+        int mapId = live?.FieldId is int fid and not 0 ? fid : xblockFieldId;
+        int dungeonRoomId = live?.DungeonRoomId ?? 0;
+        var tables = hudModel?.Tables ?? (assets != null ? GameTables.Shared(assets.Packs, assets.Language) : null);
+        string mapName = mapId != 0 && tables != null ? tables.MapName(mapId) ?? "" : MapName();
+        string dungeonName = dungeonRoomId > 0 && tables != null ? tables.FieldEnteranceName(dungeonRoomId) ?? mapName : "";
+        var user = live?.Me.User ?? Flow.Session.Chosen?.User;
+        int level = user?.Level ?? (hudModel?.HasLocalPlayer == true ? hudModel.Player.Level : 0);
+        int subJob = user != null ? (user.Job != 0 ? user.Job : user.JobCode * 10) : (hudModel?.HasLocalPlayer == true ? hudModel.Player.SubJob : 0);
+        string jobName = subJob != 0 && tables != null ? tables.JobNameOrEmpty(subJob) : "";
+        int partySize = 0, partyMax = 0;
+        if (dungeonRoomId > 0)
+        {
+            var activeParty = partyBook ?? live?.Party;
+            partySize = activeParty is { IsInParty: true } p && p.Members.Count > 0 ? p.Members.Count : 1;
+            var room = tables?.DungeonRooms?.GetRoom((uint)dungeonRoomId);
+            partyMax = room != null ? (int)room.GetMaxUserCount((uint)partySize) : Math.Max(partySize, 4);
+            if (partyMax < partySize) partyMax = partySize;
+        }
+        DiscordPresence.SetField(mapId, mapName, dungeonRoomId, dungeonName, level, jobName, partySize, partyMax);
     }
 
     static string ArgField()
@@ -2390,6 +2531,35 @@ public partial class HudScene : Node, IUiStageHost
         var args = TestHooks.Args();
         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == Flag.FIELD) return args[i + 1];
         return null;
+    }
+
+    /// <summary>
+    /// CUIService::FUN_141adba40 (@0x141adba40, uiservice.cpp:1346-1360): on field entry, feeds UISystemText::ShowMessage
+    /// with type 7 (<see cref="Ms2.Ui.Hud.SystemTextController.FieldName"/>) when the field's &lt;ui fieldName&gt; is
+    /// non-zero and no cinematic sub-scene (0x6200041 / 0x620007f) is active, using the house name if non-empty else the
+    /// map name (CubeMapInformationService::FUN_1410c3330, cubemapinformationservice_3.cpp:1602).
+    /// </summary>
+    internal void ShowFieldNameOnEntry()
+    {
+        if (!fieldNamePending) return;
+        var live = Ms2Godot.Net.LiveSession.Instance;
+        if (live != null && !live.FieldEntryAnswered) return;
+        fieldNamePending = false;
+        if (SystemText == null || assets == null) return;
+        FieldData fd = null;
+        try
+        {
+            fd = live?.FieldId is int fid && fid != 0
+                ? FieldData.FindById(assets.Packs, fid)
+                : FieldData.FindByXBlock(assets.Packs, xblock);
+        }
+        catch (Exception e) { GD.PushWarning("field name data: " + e.Message); }
+        int fieldNameId = fd?.FieldNameId ?? 0;   // CUIService::GetFieldNameId returns 0 when !spField (uiservice.cpp:1489)
+        string mapName = fd != null ? (GameTables.Shared(assets.Packs, assets.Language).MapName(fd.Id) ?? "") : "";
+        int subScene = MovieLayerHost.Layers.CurrentSubScene;
+        if (live?.Guide?.World.SubSceneId is int gs && Ms2.Ui.Hud.SystemTextController.SuppressesFieldNameSubScene(gs))
+            subScene = gs;
+        SystemText.ShowFieldNameOnEntry(fieldNameId, subScene, live?.CubeMap.Name, mapName);
     }
 
     /// <summary>
@@ -2476,6 +2646,15 @@ public partial class HudScene : Node, IUiStageHost
     /// (scenestategame.cpp:2836) the item's name (FUN_140529500, only read for a score's title) and MyPC's cube gate
     /// (FUN_141527eb0: m_15e4, set by the cube responses 0x20 / 0x21, not ported) are left out.
     /// </summary>
+    void ApplyCombatOptions()
+    {
+        playerInfo?.SetExpiringPulse(Settings.BuffExpiringPulse);
+        TargetBar?.SetExpiringPulse(Settings.BuffExpiringPulse);
+        TargetBar?.SetBuffFilterOverride(Settings.BossDebuffFilter);
+        TargetBar?.SetHpFormat(Settings.BossHpFormat);
+        EnsureQuickSlotFeedback();
+    }
+
     void ApplyChatOptions()
     {
         ChatLog.SetTimestampMode(Settings.ChatTimestamps);
@@ -2745,6 +2924,7 @@ public partial class HudScene : Node, IUiStageHost
     void TrackPickupKey(InputEvent e)
     {
         if (e is not InputEventKey { Echo: false } k) return;
+        if (k.Pressed && !Ms2Godot.Movement.MoveInput.IsAppActive) return;
         if (Ms2Godot.Net.LiveSession.Instance is not { } live) return;
         foreach (int dik in hudModel.Keys.KeysOfAction(PickupAction))
             if (EventIsKey(k, dik)) { keyPickupHeld = k.Pressed; live.PickupKeyHeld = k.Pressed || padPickupHeld; break; }
@@ -2763,6 +2943,17 @@ public partial class HudScene : Node, IUiStageHost
     public override void _Input(InputEvent e)
     {
         var vp = GetViewport();   // taken before the dispatches, which can change the scene
+        bool padActive = e is InputEventJoypadButton { Pressed: true }
+            || (e is InputEventJoypadMotion jm && (jm.Axis is JoyAxis.TriggerLeft or JoyAxis.TriggerRight
+                ? Ms2.Ui.GamePadKeys.AnalogDown(jm.AxisValue)
+                : Mathf.Abs(jm.AxisValue) >= Ms2.Ui.PadInput.DeadZone));
+        if (padActive && Ms2Godot.Movement.MoveInput.IsAppActive)
+        {
+            if (!FrontEndPadLayer.InTree && FrontEndPadLayer.Instance == null)
+                FrontEndPadLayer.Ensure(this);
+            if (Ms2Godot.Movement.PadPoll.Enabled && Ms2Godot.Movement.PadPoll.NoteActivity(e.Device))
+                hudModel?.Keys?.LoadDefaultPadKeysIfUnset(GameOptionHost.DetectPadKind(PadFeature()));
+        }
         if (MouseKeyInput(e)) return;   // a mouse key button (the middle and side buttons) reads as a key first (HudScene.MouseKeys)
         ScriptedInput?.Invoke(e);
         // the held-state trackers see every key, also while the debug item browser is open: a release that arrives then
@@ -2775,6 +2966,7 @@ public partial class HudScene : Node, IUiStageHost
             // fishing, pickup, camera edit, pad menu, or cast handler. Mouse motion/wheel stay unhandled for Field.
             if (e is InputEventKey pmKey)
             {
+                if (pmKey.Pressed && !Ms2Godot.Movement.MoveInput.IsAppActive) return;
                 bool sceneHandled = pmKey.Pressed && !pmKey.Echo && SceneGameHotkey(pmKey);
                 var action = Ms2.Ui.Hud.PhotoModeState.DecideKeyInput(true, pmKey.Pressed, pmKey.Echo,
                     pmKey.Keycode == Key.Escape, sceneHandled);
@@ -2788,6 +2980,9 @@ public partial class HudScene : Node, IUiStageHost
         MinimapKey(e);        // UIMinimapDialog::vfunc_13: the held minimapExtendView action (Tab)
         TriggerEditorKey(e);  // UITriggerEditorDialog::vfunc_13: Tab folds/unfolds the trigger editor
         CameraEditInput(e);   // UICameraEditDialog's mouse slots (the beauty shop's turn); leaves the event unhandled
+        // Unfocused key presses do not trigger hotkeys/dialogs/casts (MS2InputService g_bAppActive == 0);
+        // key releases already passed through the held-state trackers above.
+        if (e is InputEventKey { Pressed: true } && !Ms2Godot.Movement.MoveInput.IsAppActive) return;
         if (DebugInfoKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }
 #if MS2_DEVTOOLS
         // The debug item browser: Pause/Break toggles it, and while it is open the HUD's hotkeys stay out of its way (typing
@@ -2810,6 +3005,11 @@ public partial class HudScene : Node, IUiStageHost
         }
         if (GamePadMenuInput(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // UIGamePadMenuDialog::vfunc_13
         if (TalkPanelSettingKeys(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // UITalkPanelSettingDialog::vfunc_13
+        if (e is InputEventKey { Pressed: true } imeKey && As3View.ImeComposing && !(imeKey.Keycode == Key.None && imeKey.Unicode != 0))
+        {
+            if (IsInstanceValid(vp)) vp.SetInputAsHandled();
+            return;
+        }
         if (CubePaletteEnterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // ahead of the chat's Return (HudScene.CubePalette)
         if (ChatKeys(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }
         if (CartoonKeys(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // the story book's page keys (HudScene.CartoonBook)
@@ -2902,6 +3102,8 @@ public partial class HudScene : Node, IUiStageHost
     {
         InstrumentKeyEvent(e);
         if (e is not InputEventKey { Pressed: true, Echo: false } k) return false;
+        // UISwfEntityManager::FUN_1422d1c20 (uiswfentitymanager.cpp:301, :317): skip dialog keys while OS IME composition is active
+        if (As3View.ImeComposing) return true;
         // a Godot text control has the focus: only the walk runs, over the dialogs with m_5c (uiswfentitymanager.cpp:296)
         if (UiFocus.IsTyping) return k.Keycode == Key.Escape && Ms2.Ui.Hud.DialogGates.EscapeKey(MovieDialog.Live, true);
         // the NPC talk scene (0x6200031) holds the field's scene keys: the entity manager's key walk (FUN_1422d1c20,
@@ -2952,6 +3154,7 @@ public partial class HudScene : Node, IUiStageHost
 
     // ---- quest guide: uiquestguidedialog run by its own ActionScript, UIQuestGuideDialog's C++ side as QuestGuideController --
 
+    static readonly Dictionary<long, int> questGuidePages = new();   // UIQuestGuideDialog::m_pageIndex (+0x1d0, uiquesteventlistener.h:123)
     MovieDialog questGuide;
     Ms2.Ui.Hud.QuestGuideController questGuideSide;
 
@@ -2987,6 +3190,8 @@ public partial class HudScene : Node, IUiStageHost
             Missions = fieldMissions,
             ParentField = f => meta.ParentFields.TryGetValue(f, out int p) ? p : null,
             FieldId = xblockFieldId,
+            CharacterId = () => Ms2Godot.Net.LiveSession.Instance?.CharacterId ?? 0,
+            SavedPages = questGuidePages,
             GotoButtons = (d, q) => QuestCommon.Buttons(d, q, QuestInputs(), meta, log.State, hudModel.Tables.DungeonRooms),
             FeatureOn = id => id >= 1 && id <= Ms2.Ui.FeatureTable.Names.Length && Ms2.Ui.LobbyFeatures.IsEnabledByName(assets.Packs, Ms2.Ui.FeatureTable.Names[id - 1]),
             PageCount = constants.Int("QuestGuidePageCount", 4),
@@ -3006,6 +3211,7 @@ public partial class HudScene : Node, IUiStageHost
             DungeonGoal = id => hudModel.Tables.DungeonGoal(id),
             CommonText = key => hudModel.Tables.Common(key),
             AllianceSymbol = alliance => hudModel.Tables.Fame.GetSymbol(alliance),
+            RememberState = Settings.RememberUtilityPanels,
         };
         questGuideSide.Notice = id => SystemNotice(Ms2.Formats.Text.CommonStringIds.Key(id) ?? "");
         var guideGoto = QuestGoto(() => log.State);
@@ -4116,6 +4322,8 @@ public partial class HudScene : Node, IUiStageHost
         (id, level) => hudModel.Tables.AdditionalDescription((uint)id, level, "name") ?? "")
     {
         SystemNotice = SystemNoticeText,
+        // CSmartPushAutoInteraction::vfunc_4 (smartpush.cpp:1101): ShowSystemNotice(..., 3, 1)
+        MasteryNotice = text => SystemNoticeText(text, Ms2.Ui.Hud.SystemTextController.Info),
         ShowBox = MessageBoxQueue.Show,
         ChargeFeature = () => hudModel?.IsFeatureEnabled(0xc2) == true,
         SendAnswer = (id, n1c, accept) => Ms2Godot.Net.LiveSession.Instance?.SendTalk(new Ms2.Net.Packets.SmartPushAnswer(id, n1c, accept)),
@@ -4234,6 +4442,8 @@ public partial class HudScene : Node, IUiStageHost
     UiModel hudModel;
     AlignWidgetManager alignWidgets;
     MovieDialog playerInfoMovie, expBarMovie, adventureBarMovie;
+    Ms2.Ui.Skills.CooldownFeedbackTracker cooldownFeedbackTracker;
+    QuickSlotFeedbackOverlay quickSlotFeedbackOverlay;
 
     /// <summary>
     /// A model for the field's movies: the tables, and the features as the client runs them (CFeatureManager by id and by
@@ -4361,6 +4571,7 @@ public partial class HudScene : Node, IUiStageHost
         };
         // UIAlignWidgetManager::LoadWidgets (uiservice.cpp:1941): table/alignwidget.xml, one manager for the scene
         hudModel.AlignWidgets = alignWidgets ??= AlignWidgetManager.Load(assets.Table("table/alignwidget.xml")?.Root);
+        hudModel.StreamerMode = static () => Settings.StreamerMode;
         hudModel.Keys = new KeyTable(assets.Packs, assets.Language)
         {
             // CKeyTable::GetKeySkillId (keytable.cpp:1418): type 2 keys list by korDynamicAction.xml, type 1 keys go quiet
@@ -4391,6 +4602,7 @@ public partial class HudScene : Node, IUiStageHost
             hudModel.Keys.SetPhotoModeKeys(pmPrimary, pmSecondary);
         hudModel.Keys.LocalKeysSaved += Settings.SavePhotoModeKeys;
         hudModel.Keys.ApplyInScene(hudModel.ServerKeys, PadDefaultsKind(), ScenePadKind());
+        SettingsBackupHost.ConsumePendingKeybinds(hudModel.Keys);
         // the own skill system's skill sets live with the session's own pc (a mount's set outlasts a HUD rebuild)
         if (Ms2Godot.Net.LiveSession.Instance is { } setOwner) hudModel.SkillSets = setOwner.OwnSkillSets;
         var p = hudModel.Player;
@@ -4502,10 +4714,8 @@ public partial class HudScene : Node, IUiStageHost
                     live.Me.ProxyTrophySum(live.Me.ObjectId), bestEnchant);
             }
             if (changed.Contains(Ms2.Ui.StatusEvent.Hp))
-            {
-                damageEffect?.Hp(model.Player.HpCur, model.Player.HpMax);
-                playerBar?.Stat(model.Player.HpCur, model.Player.HpMax);
-            }
+                damageEffect?.Hp(model.Player.HpCur, model.Player.HpMax, live.Me.Dead);
+            playerBar?.Died(live.Me.Dead);
         }
         Sync();
         if (model == hudModel)
@@ -4530,6 +4740,31 @@ public partial class HudScene : Node, IUiStageHost
         unwatchLivePlayer += () => live.OwnRideChanged -= OnOwnRide;
         live.OwnEpBallPicked += OnOwnEpBall;            // scenestategame.cpp:2445: MyPC::vfunc_88()->SetEp
         unwatchLivePlayer += () => live.OwnEpBallPicked -= OnOwnEpBall;
+        // Own head HP bar (UIHpBar::Entity via MyPC::vfunc_80, mypc.cpp:1271-1278): hurt spawn (PC::vfunc_10), battle stance
+        // change (PC::vfunc_66 -> UpdateHpBar), every own Stat packet (OnStat -> PCBase::vfunc_74), dead/revive, and PvP point.
+        void OnOwnPcSpawn()
+        {
+            long cur = live.Me.Stats0[Ms2.Net.Packets.PlayerStat.Health] > 0 ? live.Me.Stats2[Ms2.Net.Packets.PlayerStat.Health] : live.Me.User?.HpCurrent ?? 0;
+            long max = live.Me.Stats0[Ms2.Net.Packets.PlayerStat.Health] > 0 ? live.Me.Stats0[Ms2.Net.Packets.PlayerStat.Health] : live.Me.User?.HpMax ?? 0;
+            playerBar?.Spawn(cur, max, live.SelfInBattle, live.Me.Dead);
+        }
+        void OnOwnStat(long cur, long max) => playerBar?.Stat(cur, max);
+        void OnOwnBattleStance(int objectId, int emotion)
+        {
+            if (objectId == live.SelfObjectId) playerBar?.Stance(emotion != 0);
+        }
+        if (playerBar != null) playerBar.HasPvpPoint = () => live.OwnPvp.HasPoint;
+        if (live.SelfObjectId >= 0) OnOwnPcSpawn();
+        live.OwnPcCreated += OnOwnPcSpawn;
+        live.OwnStatReceived += OnOwnStat;
+        live.BattleStanceChanged += OnOwnBattleStance;
+        unwatchLivePlayer += () =>
+        {
+            live.OwnPcCreated -= OnOwnPcSpawn;
+            live.OwnStatReceived -= OnOwnStat;
+            live.BattleStanceChanged -= OnOwnBattleStance;
+            if (playerBar != null) playerBar.HasPvpPoint = null;
+        };
     }
 
     /// <summary>
@@ -4559,7 +4794,8 @@ public partial class HudScene : Node, IUiStageHost
         var window = ScreenMode.PixelSize(GetWindow());
         playerInfo = new Ms2.Ui.Hud.MainPlayerInfoController
         {
-            SlotWorld = QuickSlotWorld,
+            StreamerMode = static () => Settings.StreamerMode,
+            SlotWorld = RefreshSlotWorld,
             SlotExpand = GameOptions.GamePad.Use,
             PadKind = () => optionHost?.GetPadKind() ?? 0,
             ShowSkillName = () => GameOptions.GamePad.ShowSkillName,
@@ -4577,14 +4813,23 @@ public partial class HudScene : Node, IUiStageHost
             PressKey = ClickedSlotKey,
             UseSkill = ClickedSlotSkill,
             UseUgcOxSlotItem = data => ExecuteUgcOxSlotItem(data),
+            TickMs = () => (uint)Time.GetTicksMsec(),
         };
-        playerInfo.SkillSetModeChanged += mode => upperHudSide?.OnSkillSetMode(mode);   // NotifySkillSetMode's other listener
+        playerInfo.SetExpiringPulse(Settings.BuffExpiringPulse);
+        playerInfo.SkillSetModeChanged += mode =>
+        {
+            upperHudSide?.OnSkillSetMode(mode);   // NotifySkillSetMode's other listener
+            cooldownFeedbackTracker?.OnQuickSlotsChanged();
+        };
+        playerInfo.QuickSlotPageChanged += _ => cooldownFeedbackTracker?.OnQuickSlotsChanged();
         PadInput.Shared.ModifiedKeySelect -= PadModifiedKeySelect;
         PadInput.Shared.ModifiedKeySelect += PadModifiedKeySelect;   // MS2InputService::WasKeyPressedGated's UIMainPlayerInfo::ShowModifiedKeySelect
         OwnBuffs();
         playerInfoMovie = new MovieDialog(assets, playerInfo, hudModel, window);
+        SyncOwnCustomBuffs();
         RideeAvatarLookup(playerInfoMovie);
         ui.AddChild(playerInfoMovie);
+        EnsureQuickSlotFeedback();
         WatchQuickSlotState();
         var expBarCtrl = new Ms2.Ui.Hud.ExpBarController { ShowPoint = GameOptions.Current.StatusOption.DisplayExpValue };
         ui.AddChild(expBarMovie = new MovieDialog(assets, expBarCtrl, hudModel, window));
@@ -4597,6 +4842,42 @@ public partial class HudScene : Node, IUiStageHost
             ToggleAdventureLevel();
         };
         ui.AddChild(adventureBarMovie = new MovieDialog(assets, adventureBar, hudModel, window));
+    }
+
+    /// <summary>Defers <see cref="QuickSlotFeedbackOverlay"/> and <see cref="Ms2.Ui.Skills.CooldownFeedbackTracker"/>
+    /// creation until at least one opt-in quickslot feedback option is enabled.</summary>
+    void EnsureQuickSlotFeedback()
+    {
+        if (quickSlotFeedbackOverlay != null || playerInfo == null || playerInfoMovie == null) return;
+        if (!Settings.QuickslotUnusableCues && Settings.CooldownReadyAlertSeconds <= 0 && !Settings.InactiveBarCooldowns)
+            return;
+        CreateQuickSlotFeedback();
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    void CreateQuickSlotFeedback()
+    {
+        cooldownFeedbackTracker = new Ms2.Ui.Skills.CooldownFeedbackTracker(
+            id => hudModel.Tables.Skills.GetSkillData(id),
+            id => EnsureSlotJobs()?.LevelData(id)?.Cooldown,
+            id => hudModel.Tables.SkillName(id),
+            () => Ms2Godot.Net.LiveSession.Instance?.Cooltimes,
+            () => hudModel.ServerKeys,
+            () => unchecked((uint)Ms2Godot.Net.LiveSession.CastTick()),
+            () => unchecked((uint)Time.GetTicksMsec()),
+            key => FieldAudio.Instance?.PlayUi(key))
+        {
+            ReadyThresholdSeconds = Settings.CooldownReadyAlertSeconds,
+            InactiveBarEnabled = Settings.InactiveBarCooldowns,
+        };
+        if (cooltimesWired != null)
+        {
+            cooltimesWired.Started += cooldownFeedbackTracker.OnCooldownStarted;
+            cooltimesWired.Ended += cooldownFeedbackTracker.OnCooldownEnded;
+            cooldownFeedbackTracker.OnQuickSlotsChanged();
+        }
+        quickSlotFeedbackOverlay = new QuickSlotFeedbackOverlay(playerInfo, playerInfoMovie, cooldownFeedbackTracker, assets);
+        playerInfoMovie.AddChild(quickSlotFeedbackOverlay);
     }
 
     RideeAvatarView rideeAvatar;
@@ -4615,8 +4896,7 @@ public partial class HudScene : Node, IUiStageHost
         {
             if (rideeAvatar != null && rideeAvatar.Row != row) { rideeAvatar.QueueFree(); rideeAvatar = null; }
         };
-        foreach (var n in movie.GetChildren())
-            if (n is As3View v) v.ImageLookup = url =>
+        if (movie.View is { } v) v.ImageLookup = url =>
             {
                 if (!url.StartsWith(face, StringComparison.OrdinalIgnoreCase) || playerInfo.AvatarRidee is not { } row) return null;
                 if (rideeAvatar == null && RideeAvatarView.SizeOf(url) is { } size
@@ -4720,8 +5000,7 @@ public partial class HudScene : Node, IUiStageHost
         // AddChild, not slot.AddSibling: add_sibling moves the node after it is parented, undoing the layer insert (DialogLayerOrder.Added).
         slot.GetParent().AddChild(gameMenuMovie = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow())));
         string face = "img://" + gameMenuMovie.Host.Id + ":faceView/";
-        foreach (var n in gameMenuMovie.GetChildren())
-            if (n is As3View v) v.ImageLookup = url => url.StartsWith(face, StringComparison.OrdinalIgnoreCase) ? portrait?.Image : null;
+        if (gameMenuMovie.View is { } v) v.ImageLookup = url => url.StartsWith(face, StringComparison.OrdinalIgnoreCase) ? portrait?.Image : null;
         if (Ms2Godot.Net.LiveSession.LiveCheck) GD.Print($"game menu: opened, jobchange {(c.Listed.Contains(54) ? "listed" : "not listed")}");
     }
 
@@ -4951,8 +5230,7 @@ public partial class HudScene : Node, IUiStageHost
         c.RotateLimit = avatarLimit ??= Ms2.Ui.Hud.AvatarRotateLimit.FromConstants(assets.Packs);
         string avatar = "img://" + m.Host.Id + ":avatar/";
         AvatarView view = null;
-        foreach (var n in m.GetChildren())
-            if (n is As3View v) v.ImageLookup = url =>
+        if (m.View is { } v) v.ImageLookup = url =>
             {
                 if (!url.StartsWith(avatar, StringComparison.OrdinalIgnoreCase) || c.Avatar == null) return null;
                 if (view == null && AvatarView.SizeOf(url) is { } size
@@ -5000,8 +5278,9 @@ public partial class HudScene : Node, IUiStageHost
         {
             Mode = () => Ms2Godot.Net.ProfileImageService.Images.Mode,
             BannerBlinded = uid => GameOptions.Blind.IsBlockedId(2, uid),               // ugcmanager_4.cpp:2319
-            CommonNotice = id => ShowSystemText(Ms2.Ui.Hud.MessageBoxData.Common(id)),     // FUN_141275260(id, 1, 1)
-            Notice = ShowSystemText,                                                         // ShowSystemNotice(text, 1, 1)
+            // ugcmanager_4.cpp:697 passes FUN_141275260(0x2e6, 1, 0); all other UGC CommonNotice/Notice calls pass (1, 1)
+            CommonNotice = id => SystemNoticeText(Ms2.Ui.Hud.MessageBoxData.Common(id), Ms2.Ui.Hud.SystemTextController.Warning, id != 0x2e6),
+            Notice = SystemNoticeText,                                                         // ShowSystemNotice(text, 1, 1)
             LackMeratAsk = () => SmartPushNotices.ShowLackMeratAsk(),                         // CUIService::FUN_141add1f0
             Box = (id, listener, tag) => Ms2.Ui.Hud.MessageBoxQueue.ShowCommon(id, 0, listener, tag),   // FUN_140d73bc0(id, 0, ..)
             TextBox = text => Ms2.Ui.Hud.MessageBoxQueue.ShowMessageBox(text, 0, null, ""),
@@ -5279,9 +5558,9 @@ public partial class HudScene : Node, IUiStageHost
     {
         switch (currency)
         {
-            case 1: ShowSystemText(MessageBoxData.Common(0x34)); break;   // FUN_141275260(0x34, 1, 1)
+            case 1: SystemNoticeText(MessageBoxData.Common(0x34)); break;   // uicommon.cpp:1074: FUN_141275260(0x34, 1, 1)
             case 3: case 10: SmartPushNotices.ShowLackMeratAsk(); break;   // CUIService::ShowLackMeratAsk
-            case 9: ShowSystemText(hudModel.Tables.Common("s_err_lack_redmerat")); break;
+            case 9: SystemNotice("s_err_lack_redmerat"); break;             // uicommon.cpp:1106: ShowSystemNotice(..., 1, 1)
         }
     }
     /// <summary>The item design dialog's 5-model preview, for the live check: the drawn view, null before one is made.</summary>
@@ -5297,8 +5576,7 @@ public partial class HudScene : Node, IUiStageHost
     {
         string avatar = "img://" + m.Host.Id + ":avatar/";
         UgcItemEditPreview view = null;
-        foreach (var n in m.Kids())
-            if (n is As3View v) v.ImageLookup = url =>
+        if (m.View is { } v) v.ImageLookup = url =>
             {
                 if (!url.StartsWith(avatar, StringComparison.OrdinalIgnoreCase)) return null;
                 if (view == null && AvatarView.SizeOf(url) is { } size
@@ -5578,7 +5856,8 @@ public partial class HudScene : Node, IUiStageHost
     /// <summary>A key event that names its side (InputEventKey.Location) sets that side's held flag (<see cref="IdOfKey"/>).</summary>
     static void TrackKeySides(InputEvent e)
     {
-        if (e is InputEventKey { Echo: false } k && k.Location != KeyLocation.Unspecified) keySides.Set(IdOfKey(k), k.Pressed);
+        if (e is InputEventKey { Echo: false } k && k.Location != KeyLocation.Unspecified && (!k.Pressed || Ms2Godot.Movement.MoveInput.IsAppActive))
+            keySides.Set(IdOfKey(k), k.Pressed);
     }
 
     /// <summary>
@@ -5588,9 +5867,9 @@ public partial class HudScene : Node, IUiStageHost
     /// IsKeyDownGated: a button under a held modifier is up); false for any other id. A clicked quick slot's key is down
     /// from its injected press to its release (<see cref="TickClickedKeys"/>).
     /// </summary>
-    static bool KeyIdDown(int id) => clickedKeys.Down(id) || (MouseButtonOfId(id) is { } mb ? Input.IsMouseButtonPressed(mb)   // IsKeyDown of a mouse key id (ms2inputservice.cpp:415)
+    static bool KeyIdDown(int id) => Ms2Godot.Movement.MoveInput.IsAppActive && (clickedKeys.Down(id) || (MouseButtonOfId(id) is { } mb ? Input.IsMouseButtonPressed(mb)   // IsKeyDown of a mouse key id (ms2inputservice.cpp:415)
         : GodotKeyOfId(id) is { } g ? keySides.IsDown(id, Input.IsPhysicalKeyPressed(g))
-        : id > 0x91 && Ms2.Ui.PadInput.Shared.IsKeyDownGated(id));   // a pad key or combo: MS2InputService::IsKeyDownGated
+        : id > 0x91 && Ms2.Ui.PadInput.Shared.IsKeyDownGated(id)));   // a pad key or combo: MS2InputService::IsKeyDownGated
 
     /// <summary>A key event is the press or release of client key <paramref name="id"/>: its physical key, and its side when
     /// the event names one.</summary>
@@ -5953,7 +6232,57 @@ public partial class HudScene : Node, IUiStageHost
     Ms2.Ui.Skills.JobSystem slotJobs;
     object slotJobsBook;
     Ms2.Ui.Hud.MainPlayerInfoController playerInfo;
-    ulong slotRefreshTick;
+    Ms2.Ui.Skills.SlotWorld slotRefreshWorld;
+    Ms2.Ui.Skills.SlotWorldStamp slotRefreshStamp;
+    long quickSlotRefreshCount;
+    double quickSlotRefreshUsTotal, quickSlotRefreshMaxUs;
+
+    /// <summary>Cached <see cref="Ms2.Ui.Skills.SlotWorld"/> for quickslot refreshes: built once per field/book/job/worn
+    /// change (<see cref="Ms2.Ui.Skills.SlotWorldStamp"/>) and updated in-place for mutable stats so flushing on every
+    /// dirty frame allocates 0 B.</summary>
+    Ms2.Ui.Skills.SlotWorld RefreshSlotWorld()
+    {
+        var live = Ms2Godot.Net.LiveSession.Instance;
+        var jobs = EnsureSlotJobs();
+        int? fieldId = live?.FieldId;
+        var worn = (live != null ? live.Me : OfflineMe())?.Equips;
+        if (slotRefreshStamp.Take(live?.SkillBook, hudModel.Player.SubJob, fieldId, worn)
+            || slotRefreshWorld == null || !ReferenceEquals(slotRefreshWorld.Jobs, jobs) || slotField == null)
+        {
+            slotRefreshWorld = QuickSlotWorld();
+            return slotRefreshWorld;
+        }
+        var p = hudModel.Player;
+        slotRefreshWorld.HasPc = hudModel.HasLocalPlayer;
+        slotRefreshWorld.Level = p.Level;
+        slotRefreshWorld.Hp = p.HpCur;
+        slotRefreshWorld.Sp = p.SpCur;
+        slotRefreshWorld.Ep = p.EpCur;
+        slotRefreshWorld.Meso = p.Mesos;
+        slotRefreshWorld.MaxHp = p.HpMax;
+        slotRefreshWorld.MaxSp = p.SpMax;
+        slotRefreshWorld.MaxEp = p.EpMax;
+        slotRefreshWorld.Inventory = live != null ? live.Items.All : (OfflineInventory() != null ? offlineBook.All : Array.Empty<Ms2.Net.Packets.EquipItem>());
+        slotRefreshWorld.SkillSetActive = hudModel.SkillSets.Current != null;
+        slotRefreshWorld.GmLevel = ChatLog?.GmLevel() ?? 0;
+        slotRefreshWorld.BuffSkillMask = ownBuffs?.SkillUseDisableMask ?? 0;
+        Ms2.Ui.Skills.SkillCast.OwnDead(slotRefreshWorld, live?.Me);
+        SetSlotWorldRide(slotRefreshWorld);
+        SlotWorldLive(slotRefreshWorld, live);
+        return slotRefreshWorld;
+    }
+
+    /// <summary>Flushes queued quickslot refreshes on the next dirty frame and records timing stats (0 B).</summary>
+    void FlushQuickSlotsTimed()
+    {
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        playerInfo.FlushSlotRefresh();
+        double us = (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1e6 / System.Diagnostics.Stopwatch.Frequency;
+        quickSlotRefreshCount++;
+        quickSlotRefreshUsTotal += us;
+        if (us > quickSlotRefreshMaxUs) quickSlotRefreshMaxUs = us;
+        quickSlotFeedbackOverlay?.RecordQuickSlotRefresh(us);
+    }
     /// <summary>The local player's AdditionalCliList (its buff strip part).</summary>
     Ms2.Ui.Skills.AdditionalBuffList ownBuffs;
     Action unwatchBuffs;
@@ -5962,6 +6291,13 @@ public partial class HudScene : Node, IUiStageHost
     /// The local player's buffs onto the main player info panel (AddBuffUI / UpdateBuffUI / RemoveBuffUI): live, the session's
     /// own FieldAddUser list and OnBuff packets on the server tick; offline, <see cref="StubHudData.Buffs"/> on the local tick.
     /// </summary>
+    void SyncOwnCustomBuffs()
+    {
+        if (playerInfo == null || Ms2Godot.Net.LiveSession.Instance is not { } live) return;
+        if (live.Invincible.Active) playerInfo.InvincibleBuff(0, live.Invincible.TimerId, live.InvincibleBuffEnd);
+        if (live.Me.RevivalEndTick != 0) playerInfo.RevivalPenaltyBuff(live.Me.RevivalEndTick);
+    }
+
     void OwnBuffs()
     {
         var live = Ms2Godot.Net.LiveSession.Instance;
@@ -6039,15 +6375,14 @@ public partial class HudScene : Node, IUiStageHost
         };
         foreach (var b in live.TakeBuffs()) onBuff(b);
         live.BuffReceived += onBuff;
-        // PC::FUN_141661370's custom buff icon of the invincible time (pc.cpp:3388-3406); one started before the HUD shows now
+        // PC::FUN_141661370's custom buff icon of the invincible time (pc.cpp:3388-3406); initial sync runs once playerInfoMovie binds Model
         playerInfo.OwnBuffs = ownBuffs;
+        playerInfo.Invincible = live.Invincible;
         playerInfo.LocalObjectId = () => live.SelfObjectId;
         Action<int, int, int> onInvincibleBuff = playerInfo.InvincibleBuff;
-        if (live.Invincible.Active) playerInfo.InvincibleBuff(0, live.Invincible.TimerId, live.InvincibleBuffEnd);
         live.InvincibleBuffChanged += onInvincibleBuff;
-        // PC::FUN_1416619d0's revival penalty icon (pc.cpp:2021-2030); a penalty set before the HUD shows now
+        // PC::FUN_1416619d0's revival penalty icon (pc.cpp:2021-2030); initial sync runs once playerInfoMovie binds Model
         Action<uint> onRevivalEnd = playerInfo.RevivalPenaltyBuff;
-        if (live.Me.RevivalEndTick != 0) playerInfo.RevivalPenaltyBuff(live.Me.RevivalEndTick);
         live.Me.RevivalEndTickSet += onRevivalEnd;
         unwatchBuffs = () =>
         {
@@ -6161,7 +6496,7 @@ public partial class HudScene : Node, IUiStageHost
     {
         var live = Ms2Godot.Net.LiveSession.Instance;
         if (live == null) return;
-        Action<int> onBook = _ => playerInfo.RebindSlots();
+        Action<int> onBook = _ => { slotRefreshWorld = null; playerInfo.RebindSlots(); };
         Action<long> onBag = _ => playerInfo.QueueSlotRefresh(Ms2.Ui.Hud.MainPlayerInfoController.RefreshGray | Ms2.Ui.Hud.MainPlayerInfoController.RefreshItemCount);
         // CKeyTable::OnKeyTable (keytable.cpp:285-375): mode 0 loads bindings + quick-slot pages; mode 7 updates pages.
         // Only mode 0 / 7's SetQuickSlotPage posts NotifyShortkeyPage, for a page in range (keytable.cpp:2547): the slots reload
@@ -6169,20 +6504,25 @@ public partial class HudScene : Node, IUiStageHost
         // Client OnKeyTable never calls UIGameOptionDialog::ReopenCurrentTab (its only caller is uikeysettingselectdialog.cpp:117).
         Action<int> onKeys = mode =>
         {
+            slotRefreshWorld = null;
             hudModel.ServerKeys = live.KeyTable;
             hudModel.Keys.Locked = live.KeyTable.Locked;
             // the scene's pad check follows each mode 0 as at the build (a late table with the other kind's untouched pad rows)
             if (mode == 0) hudModel.Keys.ApplyInScene(live.KeyTable, PadDefaultsKind(), ScenePadKind());
             if (mode == 0 || mode == 7) playerInfo.OnKeyTable();
             playerInfo.RebindSlots();
+            cooldownFeedbackTracker?.OnQuickSlotsChanged();
         };
         Action<Ms2.Net.Packets.KeyBinding> onBind = live.SendKeyTableBind;
         Action<int> onPageChanged = live.SendKeyTableSetPage;
-        Action onSkillSet = playerInfo.ApplySkillSet;                            // CSkillSystem::ApplySkillSet after Add / Remove
+        Action onSkillSet = () => { slotRefreshWorld = null; playerInfo.ApplySkillSet(); }; // CSkillSystem::ApplySkillSet after Add / Remove
         // PC::FUN_14165f1f0 (pc.cpp:3447, :3457): MyPC holding or letting go an item queues FUN_1419f37f0(1), the gray state.
         // vfunc_127 / vfunc_128 change the layer 5 hands, so PC::UpdateWeaponAction and GetNormalAttackSkillId answer for the
         // new hands at once; an own put-on / put-off of a worn item does the same (EquipChanged, OwnHandsChanged)
         Action onHeld = OwnHandsChanged;
+        // ours: a field move drops the quick slot edits and bag moves still waiting for their answer (their slots show the
+        // server's page and bag)
+        Action<Ms2.Net.Packets.RequestFieldEnter> onFieldMove = _ => { playerInfo.DropPredictions(); inventory?.DropMoves(); };
         live.SkillBookChanged += onBook;
         live.Items.Changed += onBag;
         live.KeyTableChanged += onKeys;
@@ -6191,6 +6531,7 @@ public partial class HudScene : Node, IUiStageHost
         live.OwnSkillSetApplied += onSkillSet;
         live.HeldItem.Changed += onHeld;
         live.Me.EquipChanged += onHeld;
+        live.FieldMoveStarted += onFieldMove;
         live.OwnSkillSets.SaveKeySetting = playerInfo.SaveKeySetting;           // CKeyTable::SaveKeySetting of an open set
         unwatchQuickSlotState = () =>
         {
@@ -6204,6 +6545,7 @@ public partial class HudScene : Node, IUiStageHost
             live.OwnSkillSetApplied -= onSkillSet;
             live.HeldItem.Changed -= onHeld;
             live.Me.EquipChanged -= onHeld;
+            live.FieldMoveStarted -= onFieldMove;
             live.OwnSkillSets.SaveKeySetting = null;
         };
     }
@@ -6290,6 +6632,7 @@ public partial class HudScene : Node, IUiStageHost
             CanUseItem = live?.CanUseOwnItem,
         };
         SetSlotWorldRide(world);
+        Ms2.Ui.Skills.SkillCast.OwnDead(world, live?.Me);
         slotConstants ??= Ms2.Ui.FeatureElements.Constants(assets.Packs);
         world.SummonRideSkill = slotConstants.Int("SummonRideSkillID", world.SummonRideSkill);
         world.GlideItemSkill = slotConstants.Int("GlideItemSkillID", world.GlideItemSkill);
@@ -6674,6 +7017,8 @@ public partial class HudScene : Node, IUiStageHost
         TickCutSceneSwf(movie);
     }
 
+    ulong slotRefreshTick;
+
     public override void _Process(double delta)
     {
         PerfLog.Frame(perfState);
@@ -6771,16 +7116,21 @@ public partial class HudScene : Node, IUiStageHost
         if (guild is { IsClosed: false }) guild.Tick();     // UIGuildDialog::vfunc_72 (@0x1419614e0): UpdateSkillInfo, PurgeExpiredRequests
         alignWidgets?.ProcessPendingLayout();      // the end of UISwfEntityManager::UpdateEntities
         playerInfo?.UpdateEffects();      // UIMainPlayerInfo::vfunc_15 (uimainplayerinfo.cpp:625): m_effectManager->Update()
-        // UIMainPlayerInfo::vfunc_15 (uimainplayerinfo.cpp:639): the queued slot refresh, when its 200 ms timer fires
+        // Deliberate improvement over UIMainPlayerInfo::vfunc_15 (uimainplayerinfo.cpp:639), which polled on a 200 ms
+        // timer: flush queued slot refreshes on the very next frame whenever dirty (0 work when nothing changed).
+        if (playerInfo != null && playerInfo.HasPendingSlotRefresh)
+            FlushQuickSlotsTimed();
         if (playerInfo != null && Time.GetTicksMsec() - slotRefreshTick >= 200)
         {
             slotRefreshTick = Time.GetTicksMsec();
-            playerInfo.FlushSlotRefresh();
+            playerInfo.ExpirePredictions();         // quick slot edits without an answer show the server's page again (ours)
+            inventory?.ExpireMoves();               // bag moves without an answer show the bag again (ours)
         }
         if (!Field.LoadComplete) return;            // the field builds over several frames behind the loading screen
         if (worldLoadPending) WorldLoadComplete();
         if (houseMarkEntry.Due(Field.LoadComplete)) HouseMarksOnEntry();   // the first field's and each move's (HouseMarkEntry)
         if (fieldEnterMoviePending) FieldEnterMovie();
+        if (fieldNamePending && !Ms2.Ui.FieldMoveCover.Up) ShowFieldNameOnEntry();
         if (!minimapOpened && minimap == null && minimapSlot != null && GetTree().GetFirstNodeInGroup(World.FieldContents.Group) is World.FieldContents { Portals: not null } mfc) OpenMinimap(mfc);
         if (!questNavigationOpened && questNavigationSlot != null && GetTree().GetFirstNodeInGroup(World.FieldContents.Group) is World.FieldContents { Portals: not null } qfc) OpenQuestNavigation(qfc);
         QuestNavigationTick();               // CQuestNavigator FUN_140c99ee0, then UIQuestNavigation::vfunc_15
@@ -7102,7 +7452,7 @@ public partial class HudScene : Node, IUiStageHost
             var movie = FindMovies(GetTree().Root).FirstOrDefault(m => m.Host.Id == parts[0]);
             if (movie == null) { GD.PushWarning("hover: no movie " + parts[0]); return; }
             var xy = parts[1][1..].Split(',').Select(float.Parse).ToArray();
-            var view = movie.GetChildren().OfType<As3View>().FirstOrDefault();
+            var view = movie.View;
             var p = view != null ? view.GetGlobalTransformWithCanvas().AffineInverse() * new Vector2(xy[0], xy[1]) : new Vector2(xy[0], xy[1]);
             movie.Player.MouseMove(p.X, p.Y);
             return;
@@ -7228,7 +7578,7 @@ public partial class HudScene : Node, IUiStageHost
     /// when it hits there, else the first hit on a 2-pixel grid; null when none does.</summary>
     static Vector2? WindowPoint(MovieDialog movie, Ms2.Avm2.Flash.AsDisplayObject target)
     {
-        var view = movie.GetChildren().OfType<As3View>().FirstOrDefault();
+        var view = movie.View;
         var r = target.GetBounds(null);
         for (double y = r.Y + 2; y < r.Y + r.H; y += 2)
             for (double x = r.X + 2; x < r.X + r.W; x += 2)

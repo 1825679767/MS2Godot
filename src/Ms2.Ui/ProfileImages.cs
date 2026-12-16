@@ -117,8 +117,11 @@ public sealed class ProfileImages
     public void Downloaded(string key, bool ok)
     {
         if (key == null || !pending.Remove(key, out var ids)) return;
-        Version++;      // a failed one too: a caller that keeps its answer asks again, and so starts it again
+        // a failed one leaves Version: the answer stays the no-profile picture, and a caller that asks on every Version move
+        // (the PC balloons, each frame) would start the same failing download again at once, round trip after round trip.
+        // The client asks again only when a model loads or a window refreshes (CUgcDownloadDown::Finish drops the key).
         if (!ok) return;
+        Version++;
         foreach (var id in ids) { Arrived?.Invoke(id, key); Ready?.Invoke(id, key); }
     }
 

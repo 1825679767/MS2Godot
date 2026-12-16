@@ -274,6 +274,42 @@ public sealed class KeyTable : IKeyTable
         return list;
     }
 
+    /// <summary>Exports all keyboard and gamepad bindings in key-code order for settings backup/export.</summary>
+    public List<KeyBindEntry> ExportBindings()
+    {
+        var list = new List<KeyBindEntry>(keys.Count);
+        foreach (var (k, v) in keys)
+            list.Add(new KeyBindEntry(k, v.Type, v.Code, v.Slot, v.Priority));
+        return list;
+    }
+
+    /// <summary>
+    /// Replaces all keyboard and gamepad bindings from an imported settings archive, rebuilds action lookup maps,
+    /// refreshes the backup snapshot, and optionally syncs mode 2 to the server.
+    /// </summary>
+    public int ApplyImportedBindings(IReadOnlyList<KeyBindEntry> imported, bool sendToServer = true)
+    {
+        if (imported == null || imported.Count == 0) return 0;
+        ClearAllBindings();
+        int applied = 0;
+        for (int i = 0; i < imported.Count; i++)
+        {
+            var b = imported[i];
+            if (!byId.TryGetValue(b.Key, out var k)) continue;
+            int slot = b.Code >= FirstQuickSlotAction && b.Code < FirstQuickSlotAction + QuickSlotActionCount ? 0 : b.Slot;
+            k.Type = b.Type;
+            k.Code = b.Code;
+            k.Slot = slot;
+            k.Priority = b.Priority;
+            applied++;
+        }
+        IsDirty = true;
+        RebuildActionKeyMaps();
+        BackupKeys();
+        if (sendToServer) SendKeysToServer();
+        return applied;
+    }
+
     public bool TryGetBinding(int key, out KeyBinding binding)
     {
         if (byId.TryGetValue(key, out var k))
@@ -794,10 +830,11 @@ public sealed class KeyTable : IKeyTable
 
     /// <summary>The move actions Unk_PCMove::GetMoveDirection asks for (guideentity moveUp .. ; GetMoveDirection reads
     /// 0x30d41-0x30d48: up, down, left, right, then up-left, up-right, down-left, down-right), the jump (0x493e1), the walk hold
-    /// (walkPress 0x493ea) and the action key (interact, talk, portal: 0x493e2, FieldContents' action poll).</summary>
+    /// (walkPress 0x493ea), the action key (interact, talk, portal: 0x493e2, FieldContents' action poll), and the confirm/cancel
+    /// actions (CInputKeyHandler::IsEnterPressed 0x49408 @0x14116d890, IsEscapePressed 0x49409 @0x14116d840).</summary>
     public const long MoveUpAction = 0x30d41, MoveDownAction = 0x30d42, MoveLeftAction = 0x30d43, MoveRightAction = 0x30d44,
         MoveUpLeftAction = 0x30d45, MoveUpRightAction = 0x30d46, MoveDownLeftAction = 0x30d47, MoveDownRightAction = 0x30d48,
-        JumpAction = 0x493e1, WalkAction = 0x493ea, InteractAction = 0x493e2, CancelAction = 0x49409;
+        JumpAction = 0x493e1, WalkAction = 0x493ea, InteractAction = 0x493e2, ConfirmAction = 0x49408, CancelAction = 0x49409;
 
     /// <summary>
     /// Unk_PCMove::GetMoveDirection's key part (@0x141683290, unit_141682f80.cpp:313-338): the direction is the move actions'
