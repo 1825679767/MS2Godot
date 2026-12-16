@@ -80,21 +80,12 @@ public partial class SettingsBackupDriver : Node
         await Frames(15);
         if (frontOpts.Host.Movie.OwnTab is { } ownTab)
         {
-            // Scroll to the bottom so the Settings backup Export/Import buttons are clearly visible.
+            // Scroll to the bottom via the native m_scrollBar (clamped to max position by CLIK ScrollBar).
             var sb = frontOpts.Host.Movie.Host.Get(optEntity, "m_scrollBar");
             if (!Rt.IsNullish(sb))
             {
-                double maxPos = Rt.ToNumber(frontOpts.Host.Movie.Host.Get(sb, "maxPosition"));
-                if (maxPos > 0)
-                {
-                    frontOpts.Host.Movie.Host.Set(sb, "position", maxPos);
-                    frontOpts.Host.Movie.Host.Invoke(ownTab, "handleScroll", (object)null);
-                }
+                frontOpts.Host.Movie.Host.Set(sb, "position", 1000.0);
             }
-            // Also move the tab directly if handleScroll did not reposition (e.g. direct scrollBar.position set).
-            double tabY = Rt.ToNumber(frontOpts.Host.Movie.Host.Get(ownTab, "y"));
-            double tabH = Rt.ToNumber(frontOpts.Host.Movie.Host.Get(ownTab, "height"));
-            if (tabY >= 0 && tabH > 524) frontOpts.Host.Movie.Host.Set(ownTab, "y", -(tabH - 524));
         }
         await Frames(10);
         Shot("d_options_backup.png");

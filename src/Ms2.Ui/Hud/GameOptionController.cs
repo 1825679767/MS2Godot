@@ -241,11 +241,9 @@ public sealed class GameOptionController : UiController, IOptionTab
                     y += NoteToCheck;
                     break;
             }
-        // GameOptionTab.scrollBarEnable checks UIComponent.height > 524 and setupScrollBar computes maxPosition from it;
-        // a freshly constructed GameOptionTab has _height 0, so size it to the placed rows before addChild runs handleAddedToStage.
-        double tabW = Rt.ToNumber(Host.Get(graphic, "width"));
-        if (tabW > 0) Host.Set(tab, "width", tabW);
-        Host.Set(tab, "height", y + 16);
+        // Size the dynamic UIComponent tab to its built content height so GameOptionTab.scrollBarEnable()
+        // (height > 524) activates m_scrollBar when rows extend below the viewport.
+        Host.Invoke(tab, "setSize", Math.Max(490.0, Rt.ToNumber(Host.Get(graphic, "width"))), y);
         group.Items[0] = tab;
         ownTab = tab;
         // the movie's updateTab (not public) found no tab for the entry and left the container empty: the tab goes in
