@@ -595,12 +595,14 @@ public class BuffBarGuardTests
     {
         var t = Tables();
         var list = new AdditionalBuffList(t.Additional.GetLevel);
+        int nextKey = 1;
         AdditionalBuff Make(uint id, int caster, int owner)
         {
             var lv = t.Additional.GetLevel(id, 1);
             Assert.That(lv, Is.Not.Null, $"{DataSets.Name}: effect {id} missing");
-            list.Apply(new BuffPacket(BuffPacket.Add, owner, (int)id, caster, 0, new BuffState(0, 60000, id, 1, 1, 1), 0));
-            return list.Buffs.First(x => x.Key == (int)id);
+            int key = nextKey++;
+            list.Apply(new BuffPacket(BuffPacket.Add, owner, key, caster, 0, new BuffState(0, 60000, id, 1, 1, 1), 0));
+            return list.Buffs.First(x => x.Key == key);
         }
         // Other player (caster 2) on boss (owner 100)
         // Shield Toss (10100071), Smiting Aura (10400122), Static Flash (11100131): raid/shared defense/damage-taken debuffs
