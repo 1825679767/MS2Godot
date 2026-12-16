@@ -119,15 +119,6 @@ public partial class HudKeyVisibilityDriver : Node
         if (!chatDownBefore && chatDownAfter) Fail("As3View._UnhandledInput delivered mouse-button press to hidden chat view");
         else Pass("As3View._UnhandledInput ignores mouse-button press on hidden chat view");
 
-        // Non-Enter key with hidden chat view must NOT be consumed by hidden As3View._UnhandledInput
-        int probeBeforeChat = unhandledProbe.Count;
-        Input.ParseInputEvent(new InputEventKey { Keycode = Key.A, PhysicalKeycode = Key.A, Unicode = 'a', Pressed = true });
-        await Frames(2);
-        Input.ParseInputEvent(new InputEventKey { Keycode = Key.A, PhysicalKeycode = Key.A, Pressed = false });
-        await Frames(2);
-        if (unhandledProbe.Count <= probeBeforeChat) Fail("As3View._UnhandledInput consumed Key.A on hidden chat view during EnterTalk");
-        else Pass("As3View._UnhandledInput leaves Key.A unhandled with hidden chat view");
-
         var (_, shownUnderTalk) = hud.MoviePointScripted("uimessenger", "m_textInput");
         if (shownUnderTalk.Contains("uimessenger")) Fail($"MoviePointScripted listed hidden chat movie during EnterTalk: {shownUnderTalk}");
         else Pass("MoviePointScripted excludes hidden movies during EnterTalk");
@@ -150,12 +141,28 @@ public partial class HudKeyVisibilityDriver : Node
         await Tap(Key.Escape);
         await Frames(2);
 
-        // 2. MinimapKey during EnterUiHidden (InFieldScene stays true while View is hidden)
+        // 2. MinimapKey + hidden As3View._UnhandledInput (all HUD views hidden, incl. chat) during EnterUiHidden
         var minimapSide = Get(hud, "minimapSide") as MinimapController;
         if (minimapSide != null)
         {
             MovieLayerHost.Layers.EnterUiHidden();
             await Frames(2);
+            // Non-Enter key with all HUD views hidden (incl. chat) must NOT be consumed by hidden As3View._UnhandledInput
+            GetTree().Root.MoveChild(unhandledProbe, 0);
+            int probeBeforeUiHidden = unhandledProbe.Count;
+            Input.ParseInputEvent(new InputEventKey { Keycode = Key.A, PhysicalKeycode = Key.A, Unicode = 'a', Pressed = true });
+            await Frames(2);
+            Input.ParseInputEvent(new InputEventKey { Keycode = Key.A, PhysicalKeycode = Key.A, Pressed = false });
+            await Frames(2);
+            if (unhandledProbe.Count <= probeBeforeUiHidden)
+            {
+                var vis = new List<string>();
+                void Scan(Node n) { if (n is As3View v && v.IsVisibleInTree() && v.IsProcessingUnhandledInput()) vis.Add($"{v.GetParent()?.Name}:{v.Player?.Main?.Key}"); foreach (var c in n.GetChildren()) Scan(c); }
+                Scan(GetTree().Root);
+                Fail($"As3View._UnhandledInput consumed Key.A on hidden HUD/chat view during EnterUiHidden (vis=[{string.Join(",", vis)}] chatActive={chatSide.InputActive})");
+            }
+            else Pass("As3View._UnhandledInput leaves Key.A unhandled when HUD/chat views are hidden");
+
             Input.ParseInputEvent(KeyDown(Key.Tab));
             await Frames(2);
             if (minimapSide.TabHeld) Fail("MinimapKey opened large map on Tab during EnterUiHidden");
@@ -237,7 +244,12 @@ public partial class HudKeyVisibilityDriver : Node
         else if (boxLayer.PadAction(KeyTable.ConfirmAction)) Fail("MessageBoxLayer.PadAction accepted Confirm on modaless box hidden under EnterTalk");
         else Pass("MessageBoxLayer._Input and PadAction ignore modaless box hidden under EnterTalk");
 
-        // Non-Enter key with a hidden modaless box must NOT be consumed by MessageBoxLayer's hidden As3View._UnhandledInput
+        // Non-Enter key with a hidden modaless box must NOT be consumed by MessageBoxLayer's hidden As3View._UnhandledInput.
+        // Place the probe right before boxLayer on Root so only boxLayer's _UnhandledInput runs ahead of it (before any
+        // talk-layer views that stay visible inside HudScene during EnterTalk).
+        int rootLast = GetTree().Root.GetChildCount() - 1;
+        GetTree().Root.MoveChild(unhandledProbe, rootLast);
+        GetTree().Root.MoveChild(boxLayer, rootLast);
         int probeBeforeBox = unhandledProbe.Count;
         Input.ParseInputEvent(new InputEventKey { Keycode = Key.A, PhysicalKeycode = Key.A, Unicode = 'a', Pressed = true });
         await Frames(2);

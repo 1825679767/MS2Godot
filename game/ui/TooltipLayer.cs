@@ -48,6 +48,9 @@ public partial class TooltipLayer : CanvasLayer
         UiHost.Tooltips = controller;
     }
 
+    // Godot re-enables _UnhandledInput on C# nodes when they finish _Ready; disable it here after view is ready.
+    public override void _Ready() => view?.SetProcessUnhandledInput(false);
+
     public override void _EnterTree()
     {
         sizeSource = GetViewport();
