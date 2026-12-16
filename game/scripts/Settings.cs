@@ -202,10 +202,35 @@ public static class Settings
     /// The anisotropic filtering of the world's textures (the root viewport's level; the field shaders sample with the
     /// anisotropic filter): [render] anisotropic = 0 (off), 2, 4, 8 or 16 in res://local.cfg or user://settings.cfg, or
     /// MS2_ANISOTROPIC (a trailing x and any case are accepted: 16x, Off); 4 (the engine's own level) otherwise, and an
-    /// unknown value prints one settings line and keeps 4. Read once at startup.
+    /// unknown value prints one settings line and keeps 4. The Experimental options page updates it live via
+    /// <see cref="RendererSettings.ApplyAnisotropic"/>.
     /// </summary>
-    public static Viewport.AnisotropicFiltering Anisotropic =>
-        anisotropic ??= ParseAnisotropic(Text("MS2_ANISOTROPIC", "render", "anisotropic"));
+    public static Viewport.AnisotropicFiltering Anisotropic
+    {
+        get => anisotropic ??= ParseAnisotropic(Text("MS2_ANISOTROPIC", "render", "anisotropic"));
+        set => anisotropic = value;
+    }
+
+    /// <summary>Anisotropic tap count (0, 2, 4, 8, 16) matching <see cref="Anisotropic"/>.</summary>
+    public static int AnisotropicLevel
+    {
+        get => Anisotropic switch
+        {
+            Viewport.AnisotropicFiltering.Disabled => 0,
+            Viewport.AnisotropicFiltering.Anisotropy2X => 2,
+            Viewport.AnisotropicFiltering.Anisotropy8X => 8,
+            Viewport.AnisotropicFiltering.Anisotropy16X => 16,
+            _ => 4,
+        };
+        set => Anisotropic = Ms2.Formats.Options.RenderFilterOptions.NormalizeAnisotropic(value) switch
+        {
+            0 => Viewport.AnisotropicFiltering.Disabled,
+            2 => Viewport.AnisotropicFiltering.Anisotropy2X,
+            8 => Viewport.AnisotropicFiltering.Anisotropy8X,
+            16 => Viewport.AnisotropicFiltering.Anisotropy16X,
+            _ => Viewport.AnisotropicFiltering.Anisotropy4X,
+        };
+    }
     static Viewport.AnisotropicFiltering ParseAnisotropic(string v) => v?.ToLowerInvariant().TrimEnd('x') switch
     {
         null or "" or "4" => Viewport.AnisotropicFiltering.Anisotropy4X,
@@ -221,11 +246,31 @@ public static class Settings
     /// A screen-space antialiasing pass over the world's 3D image, beside the options' multisampling: [render] screen_aa =
     /// smaa (sharp edges, the textures keep their detail), fxaa (softer, blurs texture detail too) or off, in
     /// res://local.cfg or user://settings.cfg, or MS2_SCREEN_AA, in any case; off otherwise (an unknown value prints one
-    /// settings line). The 2D layers (the HUD, names, damage
-    /// numbers) are drawn after it and keep their pixels. Read once at startup.
+    /// settings line). The 2D layers (the HUD, names, damage numbers) are drawn after it and keep their pixels.
+    /// The Experimental options page updates it live via <see cref="RendererSettings.ApplyScreenAa"/>.
     /// </summary>
-    public static Viewport.ScreenSpaceAAEnum ScreenAa =>
-        screenAa ??= ParseScreenAa(Text("MS2_SCREEN_AA", "render", "screen_aa"));
+    public static Viewport.ScreenSpaceAAEnum ScreenAa
+    {
+        get => screenAa ??= ParseScreenAa(Text("MS2_SCREEN_AA", "render", "screen_aa"));
+        set => screenAa = value;
+    }
+
+    /// <summary>Screen-space AA mode index (0 off, 1 smaa, 2 fxaa) matching <see cref="ScreenAa"/>.</summary>
+    public static int ScreenAaMode
+    {
+        get => ScreenAa switch
+        {
+            Viewport.ScreenSpaceAAEnum.Smaa => Ms2.Formats.Options.RenderFilterOptions.ScreenAaSmaa,
+            Viewport.ScreenSpaceAAEnum.Fxaa => Ms2.Formats.Options.RenderFilterOptions.ScreenAaFxaa,
+            _ => Ms2.Formats.Options.RenderFilterOptions.ScreenAaOff,
+        };
+        set => ScreenAa = Ms2.Formats.Options.RenderFilterOptions.NormalizeScreenAa(value) switch
+        {
+            Ms2.Formats.Options.RenderFilterOptions.ScreenAaSmaa => Viewport.ScreenSpaceAAEnum.Smaa,
+            Ms2.Formats.Options.RenderFilterOptions.ScreenAaFxaa => Viewport.ScreenSpaceAAEnum.Fxaa,
+            _ => Viewport.ScreenSpaceAAEnum.Disabled,
+        };
+    }
     static Viewport.ScreenSpaceAAEnum ParseScreenAa(string v) => v?.ToLowerInvariant() switch
     {
         null or "" or "off" or "none" => Viewport.ScreenSpaceAAEnum.Disabled,
@@ -256,8 +301,11 @@ public static class Settings
 
     /// <summary>The FSR 1 sharpening, 0 (sharpest) to 2 (the engine's scale; halves with every whole number): [render]
     /// fsr_sharpness or MS2_FSR_SHARPNESS; 0.2 (AMD's default) otherwise, and an unknown value prints one settings line.</summary>
-    public static float FsrSharpness =>
-        fsrSharpness ??= ParseFsrSharpness(Text("MS2_FSR_SHARPNESS", "render", "fsr_sharpness"));
+    public static float FsrSharpness
+    {
+        get => fsrSharpness ??= ParseFsrSharpness(Text("MS2_FSR_SHARPNESS", "render", "fsr_sharpness"));
+        set => fsrSharpness = System.Math.Clamp(value, 0f, Ms2.Formats.Options.FsrScaling.MaxSharpness);
+    }
     internal static float ParseFsrSharpness(string v)
     {
         var s = Ms2.Formats.Options.FsrScaling.ParseSharpness(v, out var known);
@@ -480,6 +528,9 @@ public static class Settings
         "rt_shadows" => "MS2_RT_SHADOWS",
         "rt_ao" => "MS2_RT_AO",
         "fsr" => "MS2_FSR",
+        "fsr_sharpness" => "MS2_FSR_SHARPNESS",
+        "anisotropic" => "MS2_ANISOTROPIC",
+        "screen_aa" => "MS2_SCREEN_AA",
         "pt_ray_reconstruction" => "MS2_PT_RAY_RECONSTRUCTION",
         "pt_rr_upscale" => "MS2_PT_RR_UPSCALE",
         "pt_effect_glow" => "MS2_PT_EFFECT_GLOW",

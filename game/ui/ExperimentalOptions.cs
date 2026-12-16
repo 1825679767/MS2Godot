@@ -54,6 +54,9 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "hud_max_aspect" => Settings.HudMaxAspect,
         "camera_fov" => Settings.CameraFovOffset,
         "camera_zoom_max" => Settings.CameraZoomMax,
+        "fsr_sharpness" => RenderFilterOptions.FsrSharpnessToSteps(Settings.FsrSharpness),
+        "anisotropic" => Settings.AnisotropicLevel,
+        "screen_aa" => Settings.ScreenAaMode,
         "view_distance" => Settings.ViewDistance,
         _ => throw new ArgumentException("no experimental int option " + key),
     };
@@ -112,6 +115,18 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 Settings.CameraZoomMax = value;
                 Field.Active?.ApplyExperimentalCamera();
                 break;
+            case "fsr_sharpness":
+                Settings.FsrSharpness = RenderFilterOptions.StepsToFsrSharpness(value);
+                RendererSettings.ApplyFsr();
+                break;
+            case "anisotropic":
+                Settings.AnisotropicLevel = value;
+                RendererSettings.ApplyAnisotropic();
+                break;
+            case "screen_aa":
+                Settings.ScreenAaMode = value;
+                RendererSettings.ApplyScreenAa();
+                break;
             case "view_distance":
                 Settings.ViewDistance = value;
                 Field.Active?.ApplyViewDistance();
@@ -130,7 +145,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         {
             "path_tracing" when !PathTracingDevice() => "Needs an NVIDIA GPU with ray tracing.",
             "rt_shadows" or "rt_ao" when !RayQueryDevice() => "Needs a GPU with ray queries.",
-            "fsr" when PathTracer.Active => "Off while path tracing runs.",
+            "fsr" or "fsr_sharpness" when PathTracer.Active => "Off while path tracing runs.",
             _ => null,
         };
     }
@@ -172,6 +187,9 @@ public sealed class ExperimentalOptions : IExperimentalStore
         {
             string section = Settings.SectionOfKey(key);
             if (key == "frame_limit") cfg.SetValue(section, key, value <= 0 ? "off" : value.ToString());
+            else if (key == "anisotropic") cfg.SetValue(section, key, RenderFilterOptions.AnisotropicConfigText(value));
+            else if (key == "screen_aa") cfg.SetValue(section, key, RenderFilterOptions.ScreenAaConfigName(value));
+            else if (key == "fsr_sharpness") cfg.SetValue(section, key, RenderFilterOptions.FsrSharpnessConfigText(value));
             else cfg.SetValue(section, key, value);
             SetInt(key, value);
             GD.Print($"options: experimental {key} {value}");

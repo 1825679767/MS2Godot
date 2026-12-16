@@ -113,6 +113,16 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         {
             B("fsr", "m_fsr", "Render the 3D world smaller (FSR 1)",
                 "Draws the world smaller and upscales it. Applies at once."),
+            Slide("fsr_sharpness", "m_fsrSharpness", "FSR 1 sharpness",
+                "0.0 sharpest to 2.0 softest (0.2 default). Applies at once.",
+                RenderFilterOptions.DefaultFsrSharpnessSteps,
+                RenderFilterOptions.MinFsrSharpnessSteps, RenderFilterOptions.MaxFsrSharpnessSteps, 1, "0.1"),
+            Drop("anisotropic", "m_anisotropic", "Anisotropic filtering",
+                "Texture filtering at shallow angles. Applies at once.",
+                RenderFilterOptions.DefaultAnisotropic, RenderFilterOptions.AnisotropicLabels, RenderFilterOptions.AnisotropicValues),
+            Drop("screen_aa", "m_screenAa", "Screen-space AA",
+                "Post-process antialiasing on the 3D view. Applies at once.",
+                RenderFilterOptions.DefaultScreenAa, RenderFilterOptions.ScreenAaLabels, RenderFilterOptions.ScreenAaValues),
             Drop("view_distance", "m_viewDistance", "View distance",
                 "Draws effects, tags and shadows further. Applies at once.",
                 ViewDistanceOptions.DefaultPercent, ViewDistanceOptions.Labels, ViewDistanceOptions.Values),
@@ -330,6 +340,7 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
 
     static string FormatSliderValue(in IntOption o, int value) =>
         o.Unit == "deg" ? (value == 0 ? "Default" : (value > 0 ? "+" + value + " deg" : value + " deg"))
+        : o.Unit == "0.1" ? RenderFilterOptions.FsrSharpnessConfigText(value)
         : string.IsNullOrEmpty(o.Unit) ? value.ToString() : value + o.Unit;
 
     public override void FillControls()

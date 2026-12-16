@@ -56,6 +56,9 @@ public partial class ExperimentalOptionsDriver : Node
         ("hud_max_aspect", 16, 0),
         ("camera_fov", 20, CameraOptions.DefaultExtraFovDeg),
         ("camera_zoom_max", 175, CameraOptions.DefaultZoomMaxPercent),
+        ("fsr_sharpness", 7, RenderFilterOptions.DefaultFsrSharpnessSteps),
+        ("anisotropic", 16, RenderFilterOptions.DefaultAnisotropic),
+        ("screen_aa", RenderFilterOptions.ScreenAaSmaa, RenderFilterOptions.DefaultScreenAa),
         ("view_distance", 0, ViewDistanceOptions.DefaultPercent),
     };
     string shotDir;
@@ -104,6 +107,9 @@ public partial class ExperimentalOptionsDriver : Node
         if (cfg.Load(Settings.UserConfig) != Error.Ok || !cfg.HasSectionKey(section, key)) return false;
         var v = cfg.GetValue(section, key);
         if (key == "frame_limit") { value = FrameLimiter.ParseForeground(v.AsString(), out _); return true; }
+        if (key == "anisotropic") { var s = v.AsString().Trim().ToLowerInvariant().TrimEnd('x'); value = s is "off" or "0" ? 0 : int.TryParse(s, out int n) ? RenderFilterOptions.NormalizeAnisotropic(n) : RenderFilterOptions.DefaultAnisotropic; return true; }
+        if (key == "screen_aa") { value = v.AsString().Trim().ToLowerInvariant() switch { "smaa" => RenderFilterOptions.ScreenAaSmaa, "fxaa" => RenderFilterOptions.ScreenAaFxaa, _ => RenderFilterOptions.ScreenAaOff }; return true; }
+        if (key == "fsr_sharpness") { value = RenderFilterOptions.FsrSharpnessToSteps(FsrScaling.ParseSharpness(v.AsString(), out _)); return true; }
         value = v.AsInt32();
         return true;
     }
@@ -127,6 +133,9 @@ public partial class ExperimentalOptionsDriver : Node
         "hud_max_aspect" => Settings.HudMaxAspect,
         "camera_fov" => Settings.CameraFovOffset,
         "camera_zoom_max" => Settings.CameraZoomMax,
+        "fsr_sharpness" => RenderFilterOptions.FsrSharpnessToSteps(Settings.FsrSharpness),
+        "anisotropic" => Settings.AnisotropicLevel,
+        "screen_aa" => Settings.ScreenAaMode,
         "view_distance" => Settings.ViewDistance,
         _ => 0,
     };
@@ -208,6 +217,12 @@ public partial class ExperimentalOptionsDriver : Node
         }
         int wantFps = changed ? 60 : 0;
         if (Engine.MaxFps != wantFps) Fail($"{where}: Engine.MaxFps is {Engine.MaxFps}, not {wantFps}");
+        var vp = GetTree().Root;
+        var wantAniso = changed ? Viewport.AnisotropicFiltering.Anisotropy16X : Viewport.AnisotropicFiltering.Anisotropy4X;
+        if (vp.AnisotropicFilteringLevel != wantAniso) Fail($"{where}: AnisotropicFilteringLevel is {vp.AnisotropicFilteringLevel}, not {wantAniso}");
+        var wantAa = changed ? Viewport.ScreenSpaceAAEnum.Smaa : Viewport.ScreenSpaceAAEnum.Disabled;
+        if (vp.ScreenSpaceAA != wantAa) Fail($"{where}: ScreenSpaceAA is {vp.ScreenSpaceAA}, not {wantAa}");
+        if (changed && !Mathf.IsEqualApprox(vp.FsrSharpness, 0.7f)) Fail($"{where}: FsrSharpness is {vp.FsrSharpness}, not 0.7");
     }
 
     static void SetInts(Ms2.Ui.Hud.GameOptionController c)
@@ -218,6 +233,9 @@ public partial class ExperimentalOptionsDriver : Node
         c.SetSelectedIndex(Control("hud_max_aspect"), 2);
         c.SetValue(Control("camera_fov"), 20f);
         c.SetValue(Control("camera_zoom_max"), 175f);
+        c.SetValue(Control("fsr_sharpness"), 7f);
+        c.SetSelectedIndex(Control("anisotropic"), 4);
+        c.SetSelectedIndex(Control("screen_aa"), 1);
         c.SetSelectedIndex(Control("view_distance"), 4);
     }
 
@@ -231,6 +249,9 @@ public partial class ExperimentalOptionsDriver : Node
         Eq("hud_max_aspect", c.GetSelectedIndex(Control("hud_max_aspect")), changed ? 2 : 0);
         Eq("camera_fov", (int?)System.MathF.Round(c.GetValue(Control("camera_fov")) ?? -999f), changed ? 20 : 0);
         Eq("camera_zoom_max", (int?)System.MathF.Round(c.GetValue(Control("camera_zoom_max")) ?? -1f), changed ? 175 : 100);
+        Eq("fsr_sharpness", (int?)System.MathF.Round(c.GetValue(Control("fsr_sharpness")) ?? -1f), changed ? 7 : RenderFilterOptions.DefaultFsrSharpnessSteps);
+        Eq("anisotropic", c.GetSelectedIndex(Control("anisotropic")), changed ? 4 : 2);
+        Eq("screen_aa", c.GetSelectedIndex(Control("screen_aa")), changed ? 1 : 0);
         Eq("view_distance", c.GetSelectedIndex(Control("view_distance")), changed ? 4 : 0);
     }
 

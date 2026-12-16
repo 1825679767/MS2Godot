@@ -114,6 +114,20 @@ public static class RendererSettings
     }
     static bool fsrIgnoredLogged;
 
+    /// <summary>Applies <see cref="Settings.Anisotropic"/> to the world viewport at once.</summary>
+    public static void ApplyAnisotropic(Viewport vp = null)
+    {
+        vp ??= Root;
+        if (vp != null) vp.AnisotropicFilteringLevel = Settings.Anisotropic;
+    }
+
+    /// <summary>Applies <see cref="Settings.ScreenAa"/> to the world viewport at once.</summary>
+    public static void ApplyScreenAa(Viewport vp = null)
+    {
+        vp ??= Root;
+        if (vp != null) vp.ScreenSpaceAA = Settings.ScreenAa;
+    }
+
     /// <summary>CreateRendererSized at startup: the saved option's multisampling on the root viewport and its vsync.</summary>
     public static void ApplyAtStartup()
     {
