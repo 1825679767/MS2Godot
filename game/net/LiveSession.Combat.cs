@@ -2023,6 +2023,84 @@ public partial class LiveSession
                 await frames(120);
                 continue;
             }
+            if (step == "movefeel")   // movefeel: the movement feel options, each off (the default) then on, through the keys and the pad's stick as a player presses them, with the player's moves and facing in the field (Experimental -> Movement)
+            {
+                if (live.player == null || !GodotObject.IsInstanceValid(live.player)) continue;
+                hud.DriveEnd();
+                var pc = live.player;
+                var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+                var diagHoldField = typeof(Player).GetField("diagHold", flags);
+                void Key1(Key k, bool down) => Input.ParseInputEvent(new InputEventKey { Keycode = k, PhysicalKeycode = k, Pressed = down });
+                void Stick(float h, float v)
+                {
+                    Input.ParseInputEvent(new InputEventJoypadMotion { Device = 0, Axis = JoyAxis.LeftX, AxisValue = h });
+                    Input.ParseInputEvent(new InputEventJoypadMotion { Device = 0, Axis = JoyAxis.LeftY, AxisValue = v });
+                }
+                Vector2 Flat() => new(pc.GlobalPosition.X, pc.GlobalPosition.Z);
+                static float Turn(float a, float b) => Mathf.Abs(Mathf.Wrap(a - b, -180f, 180f));
+                bool prevOpp = Settings.OppositeKeysLastWins, prevCrisp = Settings.CrispDiagonalRelease, prevStick = Settings.OriginalStickDeadzone;
+                bool prevUse = GameOptions.GamePad.Use;
+                foreach (bool on in new[] { false, true })
+                {
+                    // opposite keys: left alone, then right pressed too, then right let go
+                    Settings.OppositeKeysLastWins = on;
+                    var p0 = Flat();
+                    Key1(Key.Left, true); await frames(30);
+                    var p1 = Flat();
+                    float yawLeft = pc.FacingRotZ;
+                    Key1(Key.Right, true); await frames(15);
+                    var both = Movement.MoveInput.Read().Move; await frames(15);
+                    var p2 = Flat();
+                    float yawBoth = pc.FacingRotZ;
+                    Key1(Key.Right, false); await frames(30);
+                    var p3 = Flat();
+                    float yawBack = pc.FacingRotZ;
+                    Key1(Key.Left, false); await frames(20);
+                    GD.Print($"live: combat movefeel: opposite keys last wins {on}: left then right held: move {both}, facing turned {Turn(yawBoth, yawLeft):0} deg ({(p1 - p0).Length():0} then {(p2 - p1).Length():0} moved); right let go: facing {Turn(yawBack, yawLeft):0} deg off left ({(p3 - p2).Length():0} moved)");
+                    Settings.OppositeKeysLastWins = prevOpp;
+
+                    // diagonal release: right, up and right, up let go (right held), then both let go a frame apart
+                    Settings.CrispDiagonalRelease = on;
+                    Key1(Key.Right, true); await frames(20);
+                    float yawRight = pc.FacingRotZ;
+                    Key1(Key.Up, true); await frames(30);
+                    float yawDiag = pc.FacingRotZ;
+                    Key1(Key.Up, false);
+                    int held = 0;
+                    for (int f = 0; f < 20; f++) { await frames(1); if (diagHoldField?.GetValue(pc) is float h && h > 0) held++; }
+                    Key1(Key.Up, true); await frames(30);
+                    Key1(Key.Up, false); await frames(1);
+                    Key1(Key.Right, false); await frames(20);
+                    float yawEnd = pc.FacingRotZ;
+                    GD.Print($"live: combat movefeel: crisp diagonal release {on}: diagonal {Turn(yawDiag, yawRight):0} deg off right; up let go: diagonal hold {held} frames ({held * 1000.0 / Engine.GetFramesPerSecond():0} ms at {Engine.GetFramesPerSecond():0} fps); both let go a frame apart: ends {Turn(yawEnd, yawRight):0} deg off right");
+                    Settings.CrispDiagonalRelease = prevCrisp;
+
+                    // the stick: straight up, then up a little right, back down to about the start, then a corner just past the
+                    // dead zone from a standstill
+                    Settings.OriginalStickDeadzone = !on;
+                    GameOptions.GamePad.Use = true;
+                    var s0 = Flat();
+                    Stick(0f, -0.9f); await frames(20);
+                    var s1 = Flat();
+                    float yawUp = pc.FacingRotZ;
+                    Stick(0.15f, -0.9f); await frames(10);
+                    var near = Movement.MoveInput.Read().Move; await frames(10);
+                    var s2 = Flat();
+                    float yawNear = pc.FacingRotZ;
+                    Stick(0f, 0.9f); await frames(40);
+                    Stick(0f, 0f); await frames(20);
+                    var s3 = Flat();
+                    Stick(0.16f, 0.16f); await frames(15);
+                    var corner = Movement.MoveInput.Read().Move; await frames(15);
+                    var s4 = Flat();
+                    Stick(0f, 0f); await frames(20);
+                    GameOptions.GamePad.Use = prevUse;
+                    GD.Print($"live: combat movefeel: round stick dead zone {on}: (0.15, -0.9): move {near}, facing {Turn(yawNear, yawUp):0.0} deg off straight up ({(s1 - s0).Length():0} then {(s2 - s1).Length():0} moved); (0.16, 0.16) from a standstill: move {corner}, moves {(s4 - s3).Length():0}");
+                    Settings.OriginalStickDeadzone = prevStick;
+                }
+                GD.Print($"live: combat movefeel: done, at {FieldPortals.ToMs2(pc.GlobalPosition)}");
+                continue;
+            }
             if (step.StartsWith("keymove:"))   // keymove:<left|right|up|down>:<frames>: a physical arrow key held for that many frames, as a player presses it (MoveInput reads the key), then released; logs the move and the holds
             {
                 var a = step.Split(':');
