@@ -2986,7 +2986,7 @@ public partial class LiveSession : Node
         RandomTargetEffects.Stop(0);   // WorldService::LoadMap (worldservice_1.cpp:3324): new CRandomTargetEffectController on every map load
         randomTargetHost?.Clear();
         randomTargetHost = new RandomTargetEffectHost(
-            id => id == selfObject && player != null && IsInstanceValid(player) ? player : remote?.NodeOf(id),
+            id => id == selfObject && player != null && IsInstanceValid(player) ? player : remote?.NodeOfTaken(id),
             SpawnKeptEffect, StopKeptEffect);
         RandomTargetEffects.Host = randomTargetHost;
         expOrbs = BuildExpOrbs(field);

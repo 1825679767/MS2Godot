@@ -24,6 +24,8 @@ namespace Ms2Godot.Tests;
 /// - a not-ready add holds only its own player: other players', npc and skill events behind it still drain, the player's
 ///   own events wait and run after its dress in their order, and a damage naming the player (a projectile's bounce too)
 ///   dresses it at once;
+/// - an item update for a held player dresses it first and the updated item is worn; a skill state (type 6) and a
+///   random-target trigger effect for a held player dress it first too;
 /// - a lookup of a held player changes nothing: a shown player's per-frame state asking for it gets the add's place with no
 ///   dress, a pet whose owner is held finds the owner (its summon sound plays once) and its per-frame option check dresses
 ///   nobody;
@@ -261,6 +263,41 @@ public partial class RemoteGearPrepCheck : Node3D
         RemoteLayer.GearPrepPaused = false;
         Check(layer.HasUser(84) && layer.HeldUsers == 0 && RemoteLayer.GearForcedTakes == forced0 + 1,
             $"a bounce onto held player 84: shown {layer.HasUser(84)}, held {layer.HeldUsers}, forced {RemoteLayer.GearForcedTakes - forced0}");
+        await Settle(layer);
+
+        // an item update for a held player (its dye): read into the worn item like LiveSession's ItemUpdate handler, then
+        // redressed; the player is dressed first and the new dye is worn
+        RemoteLayer.GearPrepPaused = true;
+        forced0 = RemoteLayer.GearForcedTakes;
+        var add85 = User(85, 0, 30);
+        long uid85 = add85.Equips[0].Uid;
+        layer.Tracker.AddUser(new UserAddedEvent(0, add85, false));
+        await Frame(); await Frame();
+        Check(layer.HeldUsers == 1 && !layer.HasUser(85), $"player 85 was not held: held {layer.HeldUsers}, shown {layer.HasUser(85)}");
+        var dye = new EquipColor(new Rgba(10, 20, 30, 255), new Rgba(40, 50, 60, 255), new Rgba(70, 80, 90, 255), 7, 3);
+        var (known85, eq85) = layer.EquipOf(85, uid85);
+        if (known85 && eq85 != null) eq85.Color = dye;
+        layer.ItemUpdated(85, layer.EquipOf(85, uid85).Equip);
+        RemoteLayer.GearPrepPaused = false;
+        Check(known85 && eq85 != null, $"an item update for held player 85 found {(known85 ? "the player" : "no player")} and {(eq85 != null ? "the item" : "no item")}");
+        Check(layer.HasUser(85) && layer.HeldUsers == 0 && RemoteLayer.GearForcedTakes == forced0 + 1,
+            $"an item update for held player 85: shown {layer.HasUser(85)}, held {layer.HeldUsers}, forced {RemoteLayer.GearForcedTakes - forced0}");
+        Check(layer.EquipOf(85, uid85).Equip?.Color == dye, $"held player 85 does not wear the updated item (dye {layer.EquipOf(85, uid85).Equip?.Color})");
+        await Settle(layer);
+
+        // a skill state (type 6) and a random-target trigger effect for a held player dress it first, so they land on it
+        RemoteLayer.GearPrepPaused = true;
+        forced0 = RemoteLayer.GearForcedTakes;
+        layer.Tracker.AddUser(new UserAddedEvent(0, User(86, 1, 10), false));
+        layer.Tracker.AddUser(new UserAddedEvent(0, User(87, 0, 20), false));
+        await Frame(); await Frame();
+        Check(layer.HeldUsers == 2 && !layer.HasUser(86) && !layer.HasUser(87), $"players 86, 87 were not held: held {layer.HeldUsers}");
+        layer.TakeRecordsAgain(86);
+        var node87 = layer.NodeOfTaken(87);
+        RemoteLayer.GearPrepPaused = false;
+        Check(layer.HasUser(86) && layer.HasUser(87) && layer.HeldUsers == 0 && RemoteLayer.GearForcedTakes == forced0 + 2,
+            $"skill state / trigger effect on held players: shown {layer.HasUser(86)} {layer.HasUser(87)}, held {layer.HeldUsers}, forced {RemoteLayer.GearForcedTakes - forced0}");
+        Check(node87 != null, "the trigger effect found no node for held player 87");
         await Settle(layer);
 
         // a layer freed while its prep runs lets the prep go

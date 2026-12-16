@@ -569,10 +569,25 @@ public sealed partial class RemoteLayer : Node3D
         objectId == Tracker.SelfObjectId ? LiveSession.Instance?.OwnPlayer
         : users.TryGetValue(objectId, out var r) && r.Pc != null ? r.Pc.Body : npcs.RootOf(objectId);
 
+    /// <summary>NodeOf for a packet that puts something on the player: a held player is dressed first so it is found.</summary>
+    public Node3D NodeOfTaken(int objectId)
+    {
+        if (objectId != Tracker.SelfObjectId) TakeHeldId(objectId);
+        return NodeOf(objectId);
+    }
+
+    /// <summary>StateSkill type 6 on another player: its hit state takes records again. A held player is dressed
+    /// first so the flag lands on its states.</summary>
+    public void TakeRecordsAgain(int objectId)
+    {
+        if (TakeUser(objectId, out var r)) r.Pc?.States.SetTakesRecords(true);
+    }
+
     /// <summary>WorldService::FindPCById then GetEquipByUid (OnItemUpdate): whether the player is here, and its worn equip of the uid (null when none).</summary>
     public (bool PcKnown, Ms2.Net.Packets.EquipItem Equip) EquipOf(int objectId, long uid)
     {
-        if (!users.TryGetValue(objectId, out var r)) return (false, null);
+        // the update is read into the worn item in place, so a held player is dressed first
+        if (!TakeUser(objectId, out var r)) return (false, null);
         // CEquipment::FindItemByUid (equipment.cpp:789) looks through every equip layer
         for (int i = 0; i < r.Equips.Count; i++) if (r.Equips[i].Uid == uid) return (true, r.Equips[i]);
         for (int i = 0; i < r.Outfit2.Count; i++) if (r.Outfit2[i].Uid == uid) return (true, r.Outfit2[i]);

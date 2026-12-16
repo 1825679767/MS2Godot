@@ -329,7 +329,7 @@ public partial class LiveSession
             {
                 if (LogPackets) GD.Print($"live: state skill 6, skill {st.SkillId} level {st.Level}");
             }
-            else remote?.PcOf(st.ActorId)?.States.SetTakesRecords(true);
+            else remote?.TakeRecordsAgain(st.ActorId);
             return false;
         }
         else return false;
