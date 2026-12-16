@@ -137,6 +137,13 @@ public sealed class GameOptionController : UiController, IOptionTab
     const double FirstHeaderY = 14, LineToHeader = 9, HeaderToCheck = 29, CheckToNote = 27, NoteToCheck = 30,
         LastRowToLine = 31, NoteX = 46;
 
+    static readonly string[] DropdownTemplateProps =
+    {
+        "dropdown", "itemRenderer", "scrollBar", "menuWrapping", "menuDirection", "menuWidth",
+        "menuMargin", "menuRowCount", "menuRowsFixed", "menuRendererMargin", "menuPadding",
+        "menuOffset", "thumbOffsetTop", "thumbOffsetBottom", "_soundClick", "_soundOver", "_soundOut",
+    };
+
     /// <summary>Builds our own tab: a GameOptionTab (the class every page of the dialog has) with the Graphics tab's section
     /// header text, section line and check box, placed as that tab places them, then shows it (updateTab), which runs the
     /// tab's OnTabInit.</summary>
@@ -212,14 +219,32 @@ public sealed class GameOptionController : UiController, IOptionTab
                     y += CheckToNote;
                     break;
                 case OwnRowKind.Dropdown:
-                    if (Text(null, row.Text, y + 3) is { } dlabel) Host.Set(dlabel, "x", lastX);
+                    double ddX = dropdown != null ? Rt.ToNumber(Host.Get(dropdown, "x")) : lastX + 120;
+                    if (Text(row.Name + "Label", row.Text, y + 3) is { } dlabel)
+                    {
+                        Host.Set(dlabel, "x", lastX);
+                        double tw = Rt.ToNumber(Host.Get(dlabel, "textWidth"));
+                        if (!double.IsNaN(tw) && tw > 0) ddX = Math.Max(ddX, lastX + Math.Ceiling(tw) + 16);
+                    }
                     if (dropdown != null && New(dropdown.Class.Name) is { } dd)
                     {
                         Host.Set(dd, "name", row.Name);
-                        Host.Set(dd, "x", Rt.ToNumber(Host.Get(dropdown, "x")));
+                        Host.Set(dd, "x", ddX);
                         Host.Set(dd, "y", y);
                         Host.Set(dd, "scaleX", Rt.ToNumber(Host.Get(dropdown, "scaleX")));
                         Host.Set(dd, "scaleY", Rt.ToNumber(Host.Get(dropdown, "scaleY")));
+                        // Copy CLIK DropDownMenu inspectable template properties from m_resolution so open() constructs
+                        // the movie's real list and item renderer symbols instead of the non-existent CLIK defaults.
+                        foreach (var prop in DropdownTemplateProps)
+                        {
+                            var val = Host.Get(dropdown, prop);
+                            if (!Rt.IsNullish(val)) Host.Set(dd, prop, val);
+                        }
+                        if (Host.Get(dropdown, "m_dropdownAni") is AsObject ani && !string.IsNullOrEmpty(ani.Class?.Name))
+                            Host.Set(dd, "dropdownAni", ani.Class.Name);
+                        Host.Set(dd, "menuDirection", "up");
+                        double ddW = Rt.ToNumber(Host.Get(dropdown, "width"));
+                        Host.Set(dd, "width", Math.Max(double.IsNaN(ddW) ? 0 : ddW, 210));
                         Host.Invoke(tab, "addChild", dd);
                     }
                     y += CheckToNote + 6;

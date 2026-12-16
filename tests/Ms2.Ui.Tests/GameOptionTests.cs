@@ -837,8 +837,22 @@ public class GameOptionTests
         Assert.That(c.GetSelectedItemIndex("m_monitor"), Is.EqualTo(1));
 
         // The Experimental tab has more rows than the 524px viewport: its GameOptionTab must report height > 524
-        // so m_scrollBar enables and scrolls down to Display monitor at the bottom.
+        // so m_scrollBar enables and scrolls down to Display monitor at the bottom, and the monitor label must not
+        // overlap the dropdown box.
         Assert.That(Rt.ToNumber(h.Get(c.OwnTab, "height")), Is.GreaterThan(524));
+        var monLabel = h.Invoke(h.Entity, "getTabChild", "m_monitorLabel", -1);
+        var monDd = h.Invoke(h.Entity, "getTabChild", "m_monitor", -1);
+        double labelRight = Rt.ToNumber(h.Get(monLabel, "x")) + Rt.ToNumber(h.Get(monLabel, "textWidth"));
+        double monX = Rt.ToNumber(h.Get(monDd, "x"));
+        Assert.That(monX, Is.GreaterThanOrEqualTo(labelRight + 8), "m_monitor dropdown clears its label");
+        // Opening m_monitor must construct its real popup list (copied from m_resolution's inspectable properties).
+        h.Invoke(monDd, "open");
+        for (int i = 0; i < 2; i++) h.Player.Tick();
+        var ani = h.Get(monDd, "m_dropdownAni");
+        Assert.That(Rt.IsNullish(ani), Is.False, "m_monitor created m_dropdownAni");
+        var dummy = h.Get(ani, "m_dummy");
+        Assert.That(Rt.ToInt32(h.Get(dummy, "numChildren")), Is.GreaterThanOrEqualTo(1), "m_monitor opens a real dropdown list");
+        h.Invoke(monDd, "close");
         var sb = h.Get(h.Entity, "m_scrollBar");
         Assert.That(Rt.ToBoolean(h.Get(sb, "enabled")), Is.True, "m_scrollBar enabled on Experimental tab");
         h.Set(sb, "position", 15);
