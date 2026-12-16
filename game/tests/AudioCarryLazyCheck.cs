@@ -54,7 +54,7 @@ public partial class AudioCarryLazyCheck : Node
         var audio1 = new FieldAudio();
         AddChild(audio1);
         Check(audio1.Open(Settings.DataDir, packs), "first FieldAudio opened");
-        if (bgm != null) audio1.PlayFieldBgm(bgm);
+        audio1.PlayFieldBgm(bgm);
 
         var amb1 = new AmbientSounds(audio1.Library);
         audio1.Ambient = amb1;
@@ -97,7 +97,7 @@ public partial class AudioCarryLazyCheck : Node
         var audio2 = new FieldAudio();
         AddChild(audio2);
         Check(audio2.Open(Settings.DataDir, packs), "second FieldAudio opened");
-        if (bgm != null) audio2.PlayFieldBgm(bgm);
+        audio2.PlayFieldBgm(bgm);
         await Frames(5);
 
         bool adoptedSame = false;
