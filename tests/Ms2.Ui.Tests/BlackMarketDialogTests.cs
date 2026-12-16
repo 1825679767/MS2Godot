@@ -626,4 +626,167 @@ public class BlackMarketDialogTests
         r.C.OnCallback("OnClickListItem", new object[] { "9" });
         Assert.That(r.Boxes, Has.Count.EqualTo(1), "verified state 7 opens the Yes/No buy confirm box");
     }
+
+    sealed class RecordingTooltips : ITooltipMovie
+    {
+        public readonly List<(string Method, int Id, object Data)> Calls = new();
+        public readonly HashSet<int> Open = new();
+        public void Call(string method, object[] args)
+        {
+            int id = args.Length > 0 ? (int)Rt.ToInt32(args[0]) : 0;
+            object data = args.Length > 1 ? args[1] : null;
+            Calls.Add((method, id, data));
+            if (method == "createTooltip" && id > 0) Open.Add(id);
+            else if (method == "destroyTooltip") Open.Remove(id);
+        }
+    }
+
+    static List<ItemData> FindDualWieldWeapons(ItemDataTable table, int need)
+    {
+        var found = new List<ItemData>();
+        for (int id = 13100001; id <= 13100500 && found.Count < need; id++)
+            if (table.Get(id) is { EquipSubtype: 0x1f or 0x22, HasSkinType: false } d) found.Add(d);
+        return found;
+    }
+
+    /// <summary>
+    /// UIBlackMarketDialog::vfunc_45 (@0x1418d0270, uiblackmarketdialog.cpp:299-325) and FUN_1413490b0 / FUN_141349210
+    /// (@0x1413490b0, unit_141347b10.cpp:379-457): getEquipmentItemTooltip returns an equipped-gear compare tooltip
+    /// (with Shift toggling RH/LH on dual-wield weapons, right-click buy caption 0x758 on search page only, and preview hint),
+    /// getRegisterItemTooltip returns the bag item's tooltip, and hovering in/out of both search rows and the register slot
+    /// opens and cleanly closes tooltips via TooltipManager.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void HoverTooltipsBuildCompareLayoutAndCloseCleanlyOnHoverOut()
+    {
+        var r = new Rig();
+        long ms = 10_000;
+        r.C.Milliseconds = () => ms;
+        r.C.Model.HasLocalPlayer = true;
+        var weapons = FindDualWieldWeapons(items, 3);
+        Assert.That(weapons, Has.Count.EqualTo(3), "three dual-wield weapons in item table");
+        var listed = weapons[0];
+        var wornRh = weapons[1];
+        var wornLh = weapons[2];
+
+        bool shift = false;
+        PcInfo wearer = null;
+        r.C.Wearer = () => wearer;
+        r.C.ShiftHeld = () => shift;
+
+        var searchProduct = new BlackMarketProduct
+        {
+            Id = 501, Count = 1, UnitPrice = 5000, ListedTime = 10, ExpireTime = 200, ItemId = listed.Id, SellerAccountId = 5,
+            Item = new EquipItem { Id = listed.Id, Uid = 5010, Rarity = 3, Amount = 1 },
+        };
+        r.Search(searchProduct);
+        for (int i = 0; i < 6; i++) r.H.Player.Tick();
+
+        // Without worn gear: single item tooltip with search-page buy caption (#758)
+        var single = r.C.GetUserData("getEquipmentItemTooltip", new object[] { "501" });
+        Assert.That(single, Is.Not.Null);
+        Assert.That(single["tooltip"], Is.Not.EqualTo("export_common_tooltip_tooltipCompare"));
+        Assert.That(single["enablePuton"], Is.EqualTo("#758"));
+
+        // With worn RH + LH weapons: compare tooltip with lhsTooltip = worn RH and rhsTooltip = listing
+        wearer = new PcInfo
+        {
+            IsLocal = true, CharacterId = 42, Name = "Hero", Level = 50,
+            Equips = new[]
+            {
+                new EquipItem { Id = wornRh.Id, Uid = 9001, Rarity = 2, Amount = 1, Slot = EquipSlot.RH },
+                new EquipItem { Id = wornLh.Id, Uid = 9002, Rarity = 4, Amount = 1, Slot = EquipSlot.LH },
+            },
+        };
+        var cmpRh = r.C.GetUserData("getEquipmentItemTooltip", new object[] { "501" });
+        Assert.That(cmpRh, Is.Not.Null);
+        Assert.That(cmpRh["tooltip"], Is.EqualTo("export_common_tooltip_tooltipCompare"));
+        var lhsRh = cmpRh["lhsTooltip"] as IDictionary<string, object>;
+        var rhsRh = cmpRh["rhsTooltip"] as IDictionary<string, object>;
+        Assert.That(lhsRh, Is.Not.Null, "lhsTooltip (worn RH)");
+        Assert.That(rhsRh, Is.Not.Null, "rhsTooltip (listing)");
+        Assert.That(lhsRh["itemGrade"], Is.EqualTo(2));
+        Assert.That(rhsRh["itemGrade"], Is.EqualTo(3));
+        Assert.That(lhsRh["enablePuton"], Is.EqualTo(""));
+        Assert.That(rhsRh["enablePuton"], Is.EqualTo("#758"), "search page sets right-click buy caption 0x758");
+
+        // Shift switches dual-wield comparison to LH
+        shift = true;
+        var cmpLh = r.C.GetUserData("getEquipmentItemTooltip", new object[] { "501" });
+        var lhsLh = cmpLh?["lhsTooltip"] as IDictionary<string, object>;
+        Assert.That(lhsLh?["itemGrade"], Is.EqualTo(4), "Shift compares left-hand weapon");
+        shift = false;
+
+        // Register/manage page (curPage 1): own listing compare omits search buy caption (bCaption = false), and getRegisterItemTooltip reads bag item
+        var bagItem = Item.Create(items, listed.Id, 3);
+        bagItem.Uid = 7777;
+        r.Book.FindItem = uid => uid == 7777 ? bagItem : null;
+        var ownProduct = new BlackMarketProduct
+        {
+            Id = 601, Count = 1, UnitPrice = 9000, ListedTime = 10, ExpireTime = 200, ItemId = listed.Id, SellerAccountId = 77,
+            Item = new EquipItem { Id = listed.Id, Uid = 6010, Rarity = 3, Amount = 1 },
+        };
+        r.Book.OnBlackMarket(new BlackMarketMessage.OwnList(new[] { ownProduct }));
+        r.H.Set(r.H.Child("m_buttonBar"), "selectedIndex", 1);
+        for (int i = 0; i < 6; i++) r.H.Player.Tick();
+
+        var ownTip = r.C.GetUserData("getEquipmentItemTooltip", new object[] { "601" });
+        Assert.That(ownTip?["tooltip"], Is.EqualTo("export_common_tooltip_tooltipCompare"));
+        var ownRhs = ownTip?["rhsTooltip"] as IDictionary<string, object>;
+        Assert.That(ownRhs?.TryGetValue("enablePuton", out var puton) == true ? puton : null, Is.Not.EqualTo("#758"),
+            "register/manage page omits search buy caption");
+        var regTip = r.C.GetUserData("getRegisterItemTooltip", new object[] { "7777" });
+        Assert.That(regTip, Is.Not.Null);
+        Assert.That(regTip["itemGrade"], Is.EqualTo(3));
+        Assert.That(r.C.GetUserData("getRegisterItemTooltip", new object[] { "999999" }), Is.Null);
+
+        // Movie hover-in / hover-out end-to-end: search row slot and register slot open and destroy tooltips cleanly
+        var tips = new RecordingTooltips();
+        UiHost.Tooltips = tips;
+        try
+        {
+            r.H.Set(r.H.Child("m_buttonBar"), "selectedIndex", 0);
+            for (int i = 0; i < 4; i++) r.H.Player.Tick();
+            ms += 1000;
+            r.C.OnCallback("onChangePage", new object[] { 0, 7, new AsObject() });
+            for (int i = 0; i < 4; i++) r.H.Player.Tick();
+            var list = r.H.Child("m_itemList", r.H.Child("m_searchPage"));
+            var row = r.H.Invoke(list, "getRendererAt", 0) as AsDisplayObject;
+            Assert.That(row, Is.Not.Null, "visible search row renderer");
+            var rowSlot = r.H.Get(row, "m_slot") as AsDisplayObject;
+            Assert.That(rowSlot, Is.Not.Null, "row m_slot");
+            var b = rowSlot.GetBounds(null);
+            r.H.Player.MouseMove(b.X + b.W * 0.5, b.Y + b.H * 0.5);
+            for (int i = 0; i < 4; i++) r.H.Player.Tick();
+            Assert.That(tips.Open, Has.Count.EqualTo(1), "hovering search listing slot opens one tooltip");
+            var created = tips.Calls.Last(c => c.Method == "createTooltip").Data as IDictionary<string, object>;
+            Assert.That(created, Is.Not.Null);
+            Assert.That(created["tooltip"], Is.EqualTo("export_common_tooltip_tooltipCompare"));
+            Assert.That(created.ContainsKey("lhsTooltip"), Is.True);
+            Assert.That(created.ContainsKey("rhsTooltip"), Is.True);
+
+            // Hover-out destroys the tooltip cleanly
+            r.H.Player.MouseMove(2, 2);
+            for (int i = 0; i < 4; i++) r.H.Player.Tick();
+            Assert.That(tips.Open, Is.Empty, "hovering out of search listing slot closes tooltip cleanly");
+
+            // Register page slot hover-in / hover-out
+            r.H.Set(r.H.Child("m_buttonBar"), "selectedIndex", 1);
+            for (int i = 0; i < 6; i++) r.H.Player.Tick();
+            r.C.RegisterFromBag(bagItem, "InventoryDialog.1");
+            for (int i = 0; i < 4; i++) r.H.Player.Tick();
+            var regSlot = r.H.Invoke(r.H.Child("m_registerPage"), "getSlot") as AsDisplayObject;
+            Assert.That(regSlot, Is.Not.Null, "register m_slot");
+            var rb = regSlot.GetBounds(null);
+            r.H.Player.MouseMove(rb.X + rb.W * 0.5, rb.Y + rb.H * 0.5);
+            for (int i = 0; i < 4; i++) r.H.Player.Tick();
+            Assert.That(tips.Open, Has.Count.EqualTo(1), "hovering register slot opens one tooltip");
+            r.H.Player.MouseMove(2, 2);
+            for (int i = 0; i < 4; i++) r.H.Player.Tick();
+            Assert.That(tips.Open, Is.Empty, "hovering out of register slot closes tooltip cleanly");
+            Assert.That(r.H.RT.Errors, Is.Empty, "no AS3 errors during hover-in/hover-out");
+        }
+        finally { UiHost.Tooltips = null; }
+    }
 }

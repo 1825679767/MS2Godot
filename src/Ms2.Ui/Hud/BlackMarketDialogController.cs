@@ -13,7 +13,7 @@ namespace Ms2.Ui.Hud;
 /// (uiblackmarketpagemeso.cpp: 2 and 4 BlackMarketPageMesoSearch, 4 the one-unit page of feature 0xf4, 3
 /// BlackMarketPageMesoRegister) whose sends go through <see cref="MesoMarketBook"/>.
 /// Every item send goes through <see cref="BlackMarketBook"/>; nothing local changes before the server answers.
-/// STILL-OPEN: mode 6 is not ported; vfunc_45's tooltips (getRegisterItemTooltip, getEquipmentItemTooltip) and its OnRightClick
+/// STILL-OPEN: mode 6 is not ported; vfunc_45's OnRightClick
 /// with the preview HUD on (OpenPreview), and the name candidates of vfunc_74; the trade-limited buy text (s_msg_blackmarket_ask_buy_limit_tradecount) has no
 /// trade-count source (<see cref="TradeCount"/>); the register page's total price text (FUN_141275860, feature 0xc5) and
 /// its changeTotalPrice listener; the fee event dates of box 0x949 and the meso limits of the terms text 0x9d9.
@@ -95,6 +95,10 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
     /// <summary>A unix time as the client shows it (the period text of the own rows): CMsTime, the server's zone, not the
     /// PC's (uiblackmarketpage.cpp:1720-1722 CMsTime tEnd(m_nExpire); mesomarketproductcli.cpp:93 -> util.cpp:1099-1108).</summary>
     public Func<long, DateTime> LocalTime = Ms2.Net.MsTime.LocalTm;
+    /// <summary>The local player's character and worn equipment for tooltip comparison (FUN_141349210, unit_141347b10.cpp:395-413).</summary>
+    public Func<PcInfo> Wearer;
+    /// <summary>CUIService::FUN_141adcb40: Shift held compares the left-hand slot for dual-wield weapons (unit_141347b10.cpp:402).</summary>
+    public Func<bool> ShiftHeld = () => false;
 
     // ---- the dialog -------------------------------------------------------------------------------------------------
 
@@ -277,15 +281,22 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
     public Action<long, Item> LinkItemRef;
 
     /// <summary>
-    /// vfunc_45 (@0x1418d0270, uiblackmarketdialog.cpp:295): nothing without a current page. "OnSlotShiftClick" (:352), a
-    /// row's Shift+click: "ItemGUID" (the register page's slot) links the bag item of that uid (FindItemByUid), "MarketSN" (a
-    /// listed row) links the current page's product of that number (vfunc_6: the search page's FindSearchProduct, the
-    /// register page's FindOwnProduct, none on the meso pages) by its number. "OnRightClick" (:326) with the preview HUD off
-    /// is <see cref="RightClick"/>. No answer either way.
+    /// vfunc_45 (@0x1418d0270, uiblackmarketdialog.cpp:295): nothing without a current page.
+    /// "getRegisterItemTooltip" (:301) builds an item tooltip (flags 0x80) with SetEnablePreview for the bag item of that uid;
+    /// "getEquipmentItemTooltip" (:313) builds the listed product's compare tooltip via FUN_1413490b0 (@0x1413490b0,
+    /// unit_141347b10.cpp:379-457, flags 0x400, right-click buy caption 0x758 on the search page) with SetEnablePreviewBoth;
+    /// "OnSlotShiftClick" (:352), a row's Shift+click: "ItemGUID" (the register page's slot) links the bag item of that uid
+    /// (FindItemByUid), "MarketSN" (a listed row) links the current page's product of that number (vfunc_6: the search page's
+    /// FindSearchProduct, the register page's FindOwnProduct, none on the meso pages) by its number. "OnRightClick" (:326)
+    /// with the preview HUD off is <see cref="RightClick"/>.
     /// </summary>
     public override IDictionary<string, object> GetUserData(string name, object[] args)
     {
         if (curPage < 0) return null;
+        if (name.Equals("getRegisterItemTooltip", StringComparison.OrdinalIgnoreCase))
+            return RegisterItemTooltip(ParseInt64(Str(args, 0)));
+        if (name.Equals("getEquipmentItemTooltip", StringComparison.OrdinalIgnoreCase))
+            return EquipmentItemTooltip(ParseInt64(Str(args, 0)));
         if (name.Equals("OnSlotShiftClick", StringComparison.OrdinalIgnoreCase))
         {
             string kind = Str(args, 0);
@@ -301,6 +312,62 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
         }
         else if (name.Equals("OnRightClick", StringComparison.OrdinalIgnoreCase)) RightClick();
         return null;
+    }
+
+    ItemTooltip NewTooltip(int flags, PcInfo record, WornEquipment equipment) => new(Model, flags)
+    {
+        Owner = record != null ? (record.CharacterId, record.Name) : null,
+        Localize = Localize,
+        OwnerWearsUid = uid => equipment?.Wears(uid) == true,
+        OwnerEquipment = equipment,
+        OwnerGender = record?.Gender ?? 2,
+        ShiftHeld = ShiftHeld,
+    };
+
+    /// <summary>UIBlackMarketDialog::vfunc_45 "getRegisterItemTooltip" (@0x1418d0270, uiblackmarketdialog.cpp:301-312).</summary>
+    IDictionary<string, object> RegisterItemTooltip(long uid)
+    {
+        if (Model == null || Book.FindItem(uid) is not { } item) return null;
+        var record = Wearer?.Invoke();
+        var equipment = WornEquipment.Of(record, Model.Tables.Items);
+        var tip = NewTooltip(0x80, record, equipment);
+        if (!tip.Fill(item)) return null;
+        tip.SetEnablePreview(item);
+        return tip.Data;
+    }
+
+    /// <summary>
+    /// UIBlackMarketDialog::vfunc_45 "getEquipmentItemTooltip" (@0x1418d0270, uiblackmarketdialog.cpp:313-325) and
+    /// FUN_1413490b0 / FUN_141349210 (@0x1413490b0 / @0x141349210, unit_141347b10.cpp:379-457): side-by-side compare
+    /// tooltip against worn gear (or exchange result for ItemExchangeScroll), flags 0x400, right-click buy caption
+    /// (common 0x758) on the search page only, and SetEnablePreviewBoth(null, item).
+    /// </summary>
+    IDictionary<string, object> EquipmentItemTooltip(long sn)
+    {
+        if (Model == null || PageProduct(sn)?.Item is not { } item || item.Data == null) return null;
+        bool onSearch = curPage == 0;
+        var record = Wearer?.Invoke();
+        var equipment = WornEquipment.Of(record, Model.Tables.Items);
+        if (string.Equals(item.Data.FunctionName, "ItemExchangeScroll", StringComparison.Ordinal))
+        {
+            var info = Model.Tables.ExchangeScroll(item.ItemId);
+            if (info == null) return null;
+            var result = Item.Create(Model.Tables.Items, info.Exchange.Id, info.Exchange.Rank);
+            if (result == null) return null;
+            var scrollTip = NewTooltip(0x400, record, equipment);
+            if (!scrollTip.FillCompare(result, item, 0x800, 0x80)) return null;
+            scrollTip.SetEnableUseDbClickBoth("", "");
+            scrollTip.SetItemEquipBoth(Model.Tables.Common("s_word_compose_result") ?? "", "");
+            if (onSearch) scrollTip.SetEnablePutonBoth("", Common(0x758));
+            scrollTip.SetEnablePreviewBoth(null, item);
+            return scrollTip.Data;
+        }
+        var worn = equipment?.ForCompare(item, Model.Tables.ItemModels, ShiftHeld());
+        var tip = NewTooltip(0x400, record, equipment);
+        if (!tip.FillCompare(worn, item, 0x400, 0x400)) return null;
+        if (onSearch) tip.SetEnablePutonBoth("", Common(0x758));
+        tip.SetEnablePreviewBoth(null, item);
+        return tip.Data;
     }
 
     /// <summary>The current page's vfunc_6: its product of the number, or null.</summary>
