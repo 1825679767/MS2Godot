@@ -229,14 +229,21 @@ public class GameOptionTests
     sealed class Store : IExperimentalStore
     {
         public readonly Dictionary<string, bool> Values = new();
+        public readonly Dictionary<string, float> Numbers = new();
         public readonly Dictionary<string, string> Locks = new();
         public readonly List<string> Saves = new();
+        public readonly List<string> NumberSaves = new();
         public int Reads;
         public bool Get(string key) { Reads++; return Values.GetValueOrDefault(key); }
+        public float GetNumber(string key) { Reads++; return Numbers.TryGetValue(key, out var v) ? v : ExperimentalOptionPage.DefaultNumber(key); }
         public string Lock(string key) => Locks.GetValueOrDefault(key);
         public void Save(IReadOnlyList<KeyValuePair<string, bool>> values)
         {
             foreach (var (k, v) in values) { Values[k] = v; Saves.Add($"{k}={v}"); }
+        }
+        public void SaveNumbers(IReadOnlyList<KeyValuePair<string, float>> values)
+        {
+            foreach (var (k, v) in values) { Numbers[k] = v; NumberSaves.Add($"{k}={v:0}"); }
         }
     }
 
@@ -277,6 +284,28 @@ public class GameOptionTests
         Assert.That(host.Dialog.Tab, Is.EqualTo(13));
         Assert.That(c.OwnTab, Is.Not.Null, "built on open");
         Assert.That(page.Active, Is.True, "the tab's OnTabInit reached the page");
+        // Content extends below the 524 px viewport, so OwnTab.height > 524 and m_scrollBar is enabled and reaches m_rtAo
+        Assert.That(Rt.ToNumber(h.Get(c.OwnTab, "height")), Is.GreaterThan(524.0), "OwnTab sized to built content height");
+        var scrollBar = h.Get(h.Entity, "m_scrollBar");
+        Assert.That(Rt.ToBoolean(h.Get(scrollBar, "enabled")), Is.True, "scrollbar enabled when rows extend past 524 px");
+        var rtAo = h.Invoke(h.Entity, "getTabChild", "m_rtAo", -1) as AsDisplayObject;
+        Assert.That(rtAo, Is.Not.Null);
+        var container = h.Get(h.Entity, "m_container") as AsDisplayObject;
+        Assert.That(container, Is.Not.Null);
+        double tabHeight = Rt.ToNumber(h.Get(c.OwnTab, "height"));
+        double topY = container.LocalToGlobal(0, 0).Y;
+        double beforeY = rtAo.LocalToGlobal(0, 0).Y - topY;
+        Assert.That(beforeY, Is.GreaterThan(500.0), "m_rtAo starts below the 524 px viewport");
+        h.Set(scrollBar, "position", 10000.0);
+        double maxPos = Rt.ToNumber(h.Get(scrollBar, "position"));
+        Assert.That(maxPos, Is.GreaterThan(0.0), "scrollbar advances past 0");
+        double targetPos = Math.Round(Math.Clamp((beforeY - 250.0) / Math.Max(1.0, tabHeight - 524.0), 0.0, 1.0) * maxPos);
+        h.Set(scrollBar, "position", targetPos);
+        for (int i = 0; i < 3; i++) h.Player.Tick();
+        double afterY = rtAo.LocalToGlobal(0, 0).Y - topY;
+        Assert.That(afterY, Is.InRange(0.0, 500.0), "scrolling m_scrollBar brings m_rtAo into the visible viewport");
+        h.Set(scrollBar, "position", 0.0);
+        for (int i = 0; i < 3; i++) h.Player.Tick();
         Assert.That(c.IsSelected("m_dayNight"), Is.False);
         Assert.That(c.IsSelected("m_rtAo"), Is.True);
         Assert.That(Rt.ToBoolean(h.Get(h.Invoke(h.Entity, "getTabChild", "m_pathTracing", -1), "enabled")), Is.False, "greyed");
@@ -288,6 +317,13 @@ public class GameOptionTests
             var note = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName(o.Control), -1);
             Assert.That(Rt.ToNumber(h.Get(note, "textWidth")), Is.LessThan(Rt.ToNumber(h.Get(note, "width")) - 4), o.Key + " note fits");
             Assert.That(Rt.ToString(h.Get(h.Invoke(h.Entity, "getTabChild", o.Control, -1), "label")), Is.EqualTo(o.Label));
+        }
+        foreach (var s in ExperimentalOptionPage.Sliders)
+        {
+            var note = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName(s.Control), -1);
+            Assert.That(Rt.ToNumber(h.Get(note, "textWidth")), Is.LessThan(Rt.ToNumber(h.Get(note, "width")) - 4), s.Key + " note fits");
+            Assert.That(c.GetText(ExperimentalOptionPage.LabelName(s.Control)), Is.EqualTo(s.Label));
+            Assert.That(c.GetValue(s.Control), Is.EqualTo(s.Default));
         }
         foreach (var ch in ExperimentalOptionPage.Choices)
         {
@@ -332,6 +368,50 @@ public class GameOptionTests
         Assert.That(c.GetText("m_devicename"), Is.EqualTo("Test GPU"));
     }
 
+    [Test]
+    [GameData]
+    public void ExperimentalPageIdleUpdateAllocatesZeroBytesAndSliderUpdatesLive()
+    {
+        var store = new Store();
+        ExperimentalOptionPage page = null;
+        var (h, host) = Load(0, setup: x => x.Dialog.AddOwnPage(page = new ExperimentalOptionPage(store)));
+        var c = host.Movie;
+        var option = h.Get(h.Entity, "m_option");
+        h.Set(option, "selectedIndex", 5);
+        h.Invoke(h.Entity, "onOption", (object)null);
+        for (int i = 0; i < 5; i++) h.Player.Tick();
+        Assert.That(page.Active, Is.True);
+
+        // Idle Update() on the open Experimental tab must allocate 0 bytes
+        for (int i = 0; i < 4; i++) host.Dialog.Update();
+        long idleBytes = Ms2Godot.Tests.Alloc.Least(() => { for (int i = 0; i < 16; i++) host.Dialog.Update(); });
+        Assert.That(idleBytes, Is.Zero, "idle Update() on the open Experimental tab allocates 0 bytes");
+
+        // Dragging the real Flash slider thumb fires its change event and refreshes the note live
+        var slider = h.Invoke(h.Entity, "getTabChild", "m_hdrPeakNits", -1) as AsDisplayObject;
+        Assert.That(slider, Is.Not.Null);
+        var thumb = h.Get(slider, "thumb") as AsDisplayObject;
+        Assert.That(thumb, Is.Not.Null);
+        var tb = h.Invoke(thumb, "getBounds", h.Player.Stage);
+        double tx = Rt.ToNumber(h.Get(tb, "x")) + Rt.ToNumber(h.Get(tb, "width")) * 0.5;
+        double ty = Rt.ToNumber(h.Get(tb, "y")) + Rt.ToNumber(h.Get(tb, "height")) * 0.5;
+        h.Player.MouseMove(tx, ty);
+        h.Player.MouseButton(true);
+        h.Player.MouseMove(tx + 80, ty);
+        h.Player.Tick();
+        h.Player.MouseButton(false);
+        for (int i = 0; i < 3; i++) h.Player.Tick();
+        float draggedVal = c.GetValue("m_hdrPeakNits") ?? 0f;
+        Assert.That(draggedVal, Is.GreaterThan(HdrDisplay.DefaultPeakNits), "dragging thumb moved slider value");
+        host.Dialog.Update();
+        float snapped = HdrDisplay.Snap(draggedVal, HdrDisplay.PeakMinNits, HdrDisplay.PeakMaxNits, HdrDisplay.PeakStepNits, HdrDisplay.DefaultPeakNits);
+        Assert.That(c.GetText("m_hdrPeakNitsNote"), Does.StartWith($"{(int)snapped} nits."), "live slider note refreshed on Flash event");
+
+        // Once settled, idle Update() returns to 0 bytes
+        long settledBytes = Ms2Godot.Tests.Alloc.Least(() => { for (int i = 0; i < 16; i++) host.Dialog.Update(); });
+        Assert.That(settledBytes, Is.Zero, "idle Update() stays 0 bytes after slider settles");
+    }
+
     /// <summary>When the Experimental page grows past 524px, BuildOwnTab sizes the dynamic GameOptionTab so
     /// GameOptionTab.scrollBarEnable() activates m_scrollBar and scrolling reaches the bottom Combat readability dropdowns
     /// (and any later section).</summary>
@@ -352,7 +432,7 @@ public class GameOptionTests
         Assert.That(Rt.ToNumber(h.Get(tab, "height")), Is.GreaterThan(524), "tab height exceeds 524px");
         var sb = h.Get(h.Entity, "m_scrollBar");
         Assert.That(Rt.ToBoolean(h.Get(sb, "enabled")), Is.True, "m_scrollBar enabled for overflowing Experimental tab");
-        h.Set(sb, "position", 1000.0);
+        h.Set(sb, "position", 10000.0);
         double maxPos = Rt.ToNumber(h.Get(sb, "position"));
         Assert.That(maxPos, Is.GreaterThan(0), "m_scrollBar has positive scroll range");
         for (int i = 0; i < 3; i++) h.Player.Tick();
@@ -365,7 +445,7 @@ public class GameOptionTests
         Assert.That(tabY + Rt.ToNumber(h.Get(scaleDd, "y")), Is.InRange(0, 500), "scrolling brings m_damageTextScale inside viewport");
         Assert.That(tabY + Rt.ToNumber(h.Get(cbDd, "y")), Is.InRange(0, 500), "scrolling brings m_colourBlind inside viewport");
         // Verify the bottom-most interactive control on ExperimentalOptionPage also scrolls into view
-        var lastCtrlName = page.Rows.Last(r => r.Kind is OwnRowKind.Check or OwnRowKind.Choice).Name;
+        var lastCtrlName = page.Rows.Last(r => r.Kind is OwnRowKind.Check or OwnRowKind.Choice or OwnRowKind.Slider).Name;
         var lastCtrl = h.Invoke(h.Entity, "getTabChild", lastCtrlName, -1);
         Assert.That(tabY + Rt.ToNumber(h.Get(lastCtrl, "y")), Is.InRange(0, 500), $"scrolling brings {lastCtrlName} inside viewport");
         // Selecting a choice via the movie dropdown updates the page and saves cleanly

@@ -40,6 +40,7 @@ public sealed class WeddingBillboardDialogController : UiController
     }
     /// <summary>GetTypeName (@0x140fc2d40).</summary>
     public override string TypeName => "WeddingBillboardDialog";
+    public override bool KeysWhileTextFocused => true;   // FUN_1422dc3b0(1) in the ctor (uiweddingbillboarddialog.cpp:122)
 
     /// <summary>SendOp::WeddingBillboard through FUN_140710590.</summary>
     public Action<IOutPacket> Send = _ => { };

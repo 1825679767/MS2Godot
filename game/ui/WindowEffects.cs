@@ -102,7 +102,7 @@ public sealed partial class WindowEffects : Node3D, ITailEffects
             if (IsInstanceValid(n)) n.Visible = visible;
     }
 
-    /// <summary>FUN_1411a6060 / FUN_1411a67f0: a kept effect stopped (at once for 0 seconds, else after them).</summary>
+    /// <summary>FUN_1411a6060 / FUN_1411a67f0: a kept effect stopped (at once for 0 seconds, else faded over seconds).</summary>
     public void FadeOut(int handle, float seconds)
     {
         if (!kept.Remove(handle, out var nodes)) return;
@@ -110,7 +110,8 @@ public sealed partial class WindowEffects : Node3D, ITailEffects
         {
             if (!IsInstanceValid(n)) continue;
             if (seconds <= 0 || !IsInsideTree()) { n.QueueFree(); continue; }
-            GetTree().CreateTimer(seconds).Timeout += () => { if (IsInstanceValid(n)) n.QueueFree(); };
+            if (n is EffectInstance fx) { fx.StartFadeOut(seconds); continue; }
+            n.QueueFree();
         }
     }
 
@@ -144,7 +145,12 @@ public sealed partial class WindowEffects : Node3D, ITailEffects
             var local = new Xform(new Vec3(part.Translate[0], part.Translate[1], part.Translate[2]),
                 DummyWorld.EulerXyz(part.Rotation[0], part.Rotation[1], part.Rotation[2]), part.Scale <= 0 ? 1 : part.Scale);
             float duration = part.Loop ? 1e7f : part.Duration;
-            var fx = new EffectInstance(sc, builder, duration, seed++, part.UseLighting, true, part.Duration <= 0) { Name = "WindowEffect_" + seed, Delay = part.StartDelay };
+            var fx = new EffectInstance(sc, builder, duration, seed++, part.UseLighting, true, part.Duration <= 0)
+            {
+                Name = "WindowEffect_" + seed,
+                Delay = part.StartDelay,
+                OffFadeOut = part.OffFadeOut,
+            };
             fx.Bird = BirdMovement.For(part);
             if (actor != null && part.AttachKind == 0)
             {

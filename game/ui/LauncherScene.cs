@@ -71,6 +71,7 @@ public partial class LauncherScene : Control
         Build();
         RebuildRows();
         single.GrabFocus();
+        FrontEndPadLayer.Ensure(this);
         if (shotDir != null) { DirAccess.MakeDirRecursiveAbsolute(shotDir); _ = ShotScript(); }
     }
 
@@ -366,7 +367,11 @@ public partial class LauncherScene : Control
         nameEdit.GrabFocus();
     }
 
-    void CloseDialog() => overlay.Visible = false;
+    void CloseDialog()
+    {
+        overlay.Visible = false;
+        if (IsInstanceValid(add)) add.GrabFocus();
+    }
 
     void OnDialogOk()
     {

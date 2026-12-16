@@ -163,29 +163,39 @@ public sealed partial class NpcPresence : CanvasLayer, IMovieLayer
 
     public void Build(IEnumerable<FieldNpcs.Placed> npcs, UiAssets ui)
     {
+        foreach (var _ in BuildSteps(npcs, ui)) { }
+    }
+
+    /// <summary>Time-sliced step iterator for <see cref="Build"/>, yielding once per npc body/tag and once per hp bar.</summary>
+    public IEnumerable<int> BuildSteps(IEnumerable<FieldNpcs.Placed> npcs, UiAssets ui)
+    {
         tagOffset = constants.Float("OffsetNpcNametag", 260);   // the defaults are the client's constants block
         barOffset = constants.Float("OffsetNpcHpbar", 120);
         if (IsInsideTree()) u = UiScale.For(GetViewport().GetVisibleRect().Size);
         UiMovie movie = null, barMovie = null;
         try { movie = new UiMovie(ui, "uinametag"); } catch (Exception e) { GD.PushWarning("name tag movie: " + e.Message); }
         try { barMovie = new UiMovie(ui, "uihpbar"); } catch (Exception e) { GD.PushWarning("hp bar movie: " + e.Message); }
-        foreach (var n in npcs)
+        var list = npcs as IList<FieldNpcs.Placed> ?? npcs.ToList();
+        int step = 0;
+        foreach (var n in list)
         {
             if (!n.Row.CapsuleIgnore) AddBody(n);
             // CNpc::BuildCollision ends with NxTerrainPhsyx (:1688) whatever the capsule ignore; the terrain actor stays where
             // the npc was made (an actor, not a child of the model)
             if (TerrainBody(n.Row, n.Root.Position, n.Body?.Rotation.Y ?? 0) is { } box) n.Root.GetParent()?.AddChild(box);
             if (n.Row.Nametag && movie != null && !string.IsNullOrEmpty(n.Row.Name)) AddTag(n, movie, TagColor(constants, n.Row, false));
+            yield return ++step;
         }
         // the bars after the tags: which of the two the client draws on top is not known (both are separate movies)
-        foreach (var n in npcs)
+        foreach (var n in list)
             if (n.Row.HpBar && barMovie != null)
             {
                 bars[n] = new NpcHpBar(n, barMovie, u, this, pool: barPool);
                 // the point is memoized per model while the npc stands still (DummyMemo)
                 barAnchor[n] = () => Dummy(n, "Eff_UI") ?? n.Root.GlobalPosition;
+                yield return ++step;
             }
-        Npcs = npcs.ToList();
+        Npcs = list is List<FieldNpcs.Placed> l ? l : list.ToList();
     }
 
     void AddBody(FieldNpcs.Placed n)

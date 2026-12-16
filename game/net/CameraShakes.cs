@@ -5,8 +5,8 @@ namespace Ms2Godot.Net;
 
 /// <summary>
 /// The vibrate parts' camera shakes (CVibrateEffect, vibrateeffectparam.cpp) on the one camera manager's effect queue
-/// (<see cref="Effects"/>); the field runs the queue on its follow camera each frame.
-/// STILL-OPEN: the gamepad rumble (feature 0xc3, StartRumbleFor) is not made.
+/// (<see cref="Effects"/>); the field runs the queue on its follow camera each frame and triggers gamepad vibration
+/// (feature 0xc3, StartRumbleFor) for the part's duration.
 /// </summary>
 public static class CameraShakes
 {
@@ -35,6 +35,7 @@ public static class CameraShakes
     {
         if (!Makes(parts, part, owner)) return false;
         if (Field.Active != null) Effects.Add(CameraVibrate.For(part, Now), Option);
+        Movement.PadPoll.StartSkillShakeRumble(part.Duration);
         Played++;
         return true;
     }

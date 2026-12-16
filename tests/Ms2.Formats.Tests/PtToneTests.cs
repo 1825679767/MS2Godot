@@ -212,5 +212,33 @@ public class PtToneTests
         Assert.That(a, Does.Contain("if (pc.traced < 0.5) return s + b;"), "the raster add");
         Assert.That(a, Does.Contain("vec3 e = to_srgb(agx_inverse(to_linear(s), PT_CURVE));"), "the traced value under the curve");
         Assert.That(a, Does.Contain("return s + curve_srgb(e + b) - curve_srgb(e);"), "the curve's change kept");
+        Assert.That(a, Does.Contain("agx_inverse_hdr(to_linear(s), PT_CURVE_3, pc.pt_w, pc.hdr_max)"), "HDR path-traced bloom inverse");
+    }
+
+    /// <summary>Path tracing in HDR: agx_hdr reaches outMax without clipping at 1.0, Uncurve inverts it across
+    /// [0, outMax), and AddBeforeCurve adds positive bloom on HDR highlights above 1.0.</summary>
+    [Test]
+    public void HdrAgxReachesHeadroomAndInverseAddWorkAboveOne()
+    {
+        const float outMax = 5f;
+        float whiteHdr = PtTone.White * outMax;
+        // Toe below crossover matches SDR identically
+        Assert.That(PtTone.Grey(0.08f, PtTone.Contrast, whiteHdr, outMax), Is.EqualTo(PtTone.Grey(0.08f)).Within(1e-6f));
+        // Bright traced radiance reaches outMax (5.0), not capped at SDR 1.0 or double-compressed to 3.0
+        Assert.That(PtTone.Grey(whiteHdr, PtTone.Contrast, whiteHdr, outMax), Is.EqualTo(outMax).Within(1e-4f));
+
+        // Uncurve inverts Grey across SDR and HDR outputs
+        foreach (float y in new[] { 0.05f, 0.18f, 0.5f, 1.0f, 2.5f, 4.5f })
+        {
+            float x = PtTone.Uncurve(y, outMax);
+            float back = PtTone.Grey(x, PtTone.Contrast, whiteHdr, outMax);
+            Assert.That(back, Is.EqualTo(y).Within(1e-4f), $"HDR roundtrip at y={y}");
+        }
+
+        // Bloom on an HDR highlight (linear 2.5) adds strictly positive bloom (does not collapse to 0 as SDR clamp did)
+        float enc = PtTone.Encode(2.5f);
+        float withBloom = PtTone.AddBeforeCurve(enc, 0.25f, outMax);
+        Assert.That(withBloom, Is.GreaterThan(enc + 0.01f), "HDR traced bloom stays visible above 1.0");
+        Assert.That(PtTone.Decode(withBloom), Is.LessThanOrEqualTo(outMax + 1e-4f));
     }
 }

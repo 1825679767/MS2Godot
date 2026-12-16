@@ -177,6 +177,67 @@ public sealed class ServerListDialogController : UiController
         return true;
     }
 
+    /// <summary>
+    /// Steps the selected server by <paramref name="delta"/> (-1 up, +1 down) for gamepad navigation (improvement over
+    /// UIServerListDialog, which only accepts mouse clicks on server rows). When the live movie is loaded, updates
+    /// <c>m_serverlist.selectedIndex</c> so AS3 dispatches <c>INDEX_CHANGE -&gt; onChangeServer -&gt; OnSelectServer</c>
+    /// without re-invoking <c>buildServerList</c>/<c>startPopup</c> (which disables mouseState and locks Confirm/clicks).
+    /// </summary>
+    public bool StepServer(int delta)
+    {
+        if (IsClosed || Connecting || orderedServers.Count == 0 || delta == 0) return false;
+        int cur = orderedServers.FindIndex(s => s.Name == ServerName);
+        int next = cur < 0 ? 0 : Math.Clamp(cur + delta, 0, orderedServers.Count - 1);
+        if (next == cur) return false;
+        if (Host?.Entity != null && Host.Get(Host.Entity, "m_serverlist") is { } list)
+        {
+            Host.Set(list, "selectedIndex", next);
+            Host.Invoke(list, "validateNow");
+            return true;
+        }
+        var chosen = orderedServers[next];
+        ServerName = chosen.Name;
+        ServerId = Math.Max(chosen.ServerId, 1);
+        Channel = DefaultChannelFor(chosen);
+        var (rows, selectedIndex) = BuildChannelListArray(chosen, Channel);
+        if (Host?.Entity != null) Host.Invoke("buildChannelList", new AsArray(Host.RT, rows), selectedIndex);
+        return true;
+    }
+
+    int DefaultChannelFor(ServerListChannelEntry server)
+    {
+        var ids = ChannelList.Build(server.Channels.Select(c => (int)c), 1, ChannelLimit(), GmGrade());
+        if (ids.Count == 0) return 1;
+        return ids.Contains(1) ? 1 : ids[0];
+    }
+
+    /// <summary>
+    /// Steps the selected channel on the current server by <paramref name="delta"/> (-1 prev, +1 next) for gamepad
+    /// navigation (improvement over UIServerListDialog, which only accepts mouse clicks on channels).
+    /// </summary>
+    public bool StepChannel(int delta)
+    {
+        if (IsClosed || Connecting || delta == 0 || string.IsNullOrEmpty(ServerName) || !servers.TryGetValue(ServerName, out var server)) return false;
+        var ids = ChannelList.Build(server.Channels.Select(c => (int)c), Channel, ChannelLimit(), GmGrade());
+        if (ids.Count == 0) return false;
+        int cur = ids.IndexOf(Channel);
+        int next = cur < 0 ? 0 : Math.Clamp(cur + delta, 0, ids.Count - 1);
+        if (next == cur) return false;
+        SetChannel(ids[next]);
+        var (rows, selectedIndex) = BuildChannelListArray(server, Channel);
+        if (Host?.Entity != null) Host.Invoke("buildChannelList", new AsArray(Host.RT, rows), selectedIndex);
+        return true;
+    }
+
+    /// <summary>Triggers the dialog's Back-to-Login popdown (OnSceneLogin, uiserverlistdialog.cpp:414-418) for pad Cancel.</summary>
+    public bool BackToLogin()
+    {
+        if (IsClosed || Connecting) return false;
+        SceneId = SceneLoginId;
+        TriggerPopdown();
+        return true;
+    }
+
     /// <summary>BuildServerList (@0x141ad1d20, uiserverlistdialog.cpp:452-499).</summary>
     public void BuildServerList()
     {
@@ -222,7 +283,7 @@ public sealed class ServerListDialogController : UiController
     public void OnSelectServer(string name)
     {
         if (string.IsNullOrEmpty(name) || !servers.TryGetValue(name, out var server)) return;
-        if (ServerName != name) Channel = 1;
+        if (ServerName != name) Channel = DefaultChannelFor(server);
         ServerName = name;
         ServerId = Math.Max(server.ServerId, 1);
         var (rows, selectedIndex) = BuildChannelListArray(server, Channel);

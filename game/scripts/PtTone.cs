@@ -92,20 +92,47 @@ vec3 agx_inverse(vec3 y, float contrast, float toe_a, float slope, float w) {
 }
 ";
 
+    /// <summary>The HDR form of <see cref="InverseGlsl"/> for Ms2Bloom under path tracing when <c>out_max &gt; 1.0</c>.</summary>
+    public const string InverseHdrGlsl = @"
+vec3 agx_inverse_hdr(vec3 y, float contrast, float toe_a, float slope, float w, float out_max) {
+	const mat3 outset_inv = mat3(
+			0.5707745178532908, 0.1306190070366902, 0.08906698119795099,
+			0.3776159222958601, 0.8429606366341003, 0.18740466521564192,
+			0.051609559850847045, 0.026420356329208382, 0.7235283535864075);
+	const mat3 inset_inv = mat3(
+			2.11447339468633, -0.3705042684740934, -0.1659313978259856,
+			-1.0273784699880248, 1.5529261843707014, -0.2547155279624588,
+			-0.08709492469830649, -0.18242191589660633, 1.4206469257884449);
+	float smax = max(out_max, 1.0) - 0.18;
+	y = clamp(outset_inv * y, vec3(0.0), vec3(max(out_max, 1.0) * 0.999999));
+	vec3 t = pow(toe_a * y / max(1.0 - y, vec3(1e-6)), vec3(1.0 / contrast));
+	vec3 u = y - 0.18;
+	vec3 q = slope * (1.0 - u / smax);
+	vec3 s = 2.0 * u / (q + sqrt(q * q + 4.0 * slope * u / w)) + 0.18;
+	return inset_inv * mix(s, t, lessThan(y, vec3(0.18)));
+}
+";
+
     /// <summary>
-    /// Ms2Bloom's final add (MODE 2, after <see cref="Glsl"/> and <see cref="InverseGlsl"/>; it uses that pass's to_linear and
-    /// push constants): on a raster frame the client's add in the 8-bit target, on a path traced frame (pc.traced) the add
-    /// before the camera's curve, as <see cref="AddBeforeCurve"/> does on a grey value.
+    /// Ms2Bloom's final add (MODE 2, after <see cref="Glsl"/>, <see cref="HdrGlsl"/>, <see cref="InverseGlsl"/> and
+    /// <see cref="InverseHdrGlsl"/>; it uses that pass's to_linear and push constants): on a raster frame the client's
+    /// add in the 8-bit target, on a path traced frame (pc.traced) the add before the camera's curve, as
+    /// <see cref="AddBeforeCurve"/> does on a grey value.
     /// </summary>
     public const string AddGlsl = @"
 vec3 to_srgb(vec3 c) { c = max(c, vec3(0.0)); return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)); }
 vec3 curve_srgb(vec3 e) { return to_srgb(agx(to_linear(e), PT_CURVE)); }
+vec3 curve_srgb_hdr(vec3 e) { return to_srgb(agx_hdr(to_linear(e), PT_CURVE_3, pc.pt_w, pc.hdr_max)); }
 // the bloom on the scene: the client's add in the 8-bit target, or under path tracing (pc.traced) the add before the
 // camera's curve (PtTone.AddBeforeCurve): the traced value found under the curve, the bloom added to its encode, the
 // curve's change kept (a colour the curve cannot give back exactly, fog or a blended surface over it, keeps its own value
 // where the bloom is 0)
 vec3 add_bloom(vec3 s, vec3 b) {
 	if (pc.traced < 0.5) return s + b;
+	if (pc.hdr_max > 1.0) {
+		vec3 e = to_srgb(agx_inverse_hdr(to_linear(s), PT_CURVE_3, pc.pt_w, pc.hdr_max));
+		return s + curve_srgb_hdr(e + b) - curve_srgb_hdr(e);
+	}
 	vec3 e = to_srgb(agx_inverse(to_linear(s), PT_CURVE));
 	return s + curve_srgb(e + b) - curve_srgb(e);
 }
@@ -118,12 +145,34 @@ vec3 add_bloom(vec3 s, vec3 b) {
     // Curve() worked out once: Grey and Uncurve take it on every call
     static readonly (float Contrast, float ToeA, float Slope, float W) Params = Curve(Contrast, White);
 
-    /// <summary>The curve's parameters at any contrast and white, as environment_get_tonemap_parameters works them out:
-    /// toe_a puts the toe through the crossover, slope is the toe's derivative there, w sets where the shoulder reaches
-    /// white.</summary>
-    public static (float Contrast, float ToeA, float Slope, float W) Curve(float contrast, float white)
+    /// <summary>The HDR form of <see cref="Glsl"/> with a configurable linear output ceiling <c>out_max</c> (&gt;= 1.0):
+    /// matches <see cref="Glsl"/> identically when <c>out_max == 1.0</c>, and extends the shoulder into [1.0, out_max] when
+    /// HDR display output is active (matching Godot 4.8's AgX HDR output scaling).</summary>
+    public const string HdrGlsl = @"
+vec3 agx_hdr(vec3 x, float contrast, float toe_a, float slope, float w, float out_max) {
+	if (out_max <= 1.0) return agx(x, contrast, toe_a, slope, w);
+	const mat3 inset = mat3(
+			0.544814746488245, 0.140416948464053, 0.0888104196149096,
+			0.373787398372697, 0.754137554567394, 0.178871756420858,
+			0.0813978551390581, 0.105445496968552, 0.732317823964232);
+	const mat3 outset = mat3(
+			1.96488741169489, -0.299313364904742, -0.164352742528393,
+			-0.855988495690215, 1.32639796461980, -0.238183969428088,
+			-0.108898916004672, -0.0270845997150571, 1.40253671195648);
+	x = inset * max(x, vec3(0.0));
+	vec3 s = x - 0.18;
+	vec3 ss = slope * s;
+	s = ss * (1.0 + s / w) / (1.0 + ss / (out_max - 0.18)) + 0.18;
+	vec3 t = pow(x, vec3(contrast));
+	t = t / (t + toe_a);
+	return outset * min(mix(s, t, lessThan(x, vec3(0.18))), vec3(out_max));
+}
+";
+
+    /// <summary>The curve's parameters at any contrast, white and output maximum (SDR uses outputMax = 1).</summary>
+    public static (float Contrast, float ToeA, float Slope, float W) Curve(float contrast, float white, float outputMax)
     {
-        float c = contrast, shoulderMax = OutputMax - Crossover;
+        float c = contrast, shoulderMax = MathF.Max(outputMax, 1f) - Crossover;
         float toeA = (1f / Crossover - 1f) * MathF.Pow(Crossover, c);
         float denom = MathF.Pow(Crossover, c) + toeA;
         float slope = c * MathF.Pow(Crossover, c - 1f) * toeA / (denom * denom);
@@ -131,14 +180,24 @@ vec3 add_bloom(vec3 s, vec3 b) {
         return (c, toeA, slope, w);
     }
 
+    /// <summary>The curve's parameters at any contrast and white, as environment_get_tonemap_parameters works them out:
+    /// toe_a puts the toe through the crossover, slope is the toe's derivative there, w sets where the shoulder reaches
+    /// white.</summary>
+    public static (float Contrast, float ToeA, float Slope, float W) Curve(float contrast, float white) =>
+        Curve(contrast, white, OutputMax);
+
     /// <summary>The curve on a grey value: AgX's inset and outset matrices keep grey grey (their rows sum to 1), so a grey
     /// input goes through the curve alone.</summary>
     public static float Grey(float x) => Grey(x, Params);
 
-    /// <summary>The curve on a grey value at any contrast and white (allenwp_curve with the output clamp).</summary>
-    public static float Grey(float x, float contrast, float white) => Grey(x, Curve(contrast, white));
+    /// <summary>The curve on a grey value at any contrast, white and output maximum (SDR uses outputMax = 1).</summary>
+    public static float Grey(float x, float contrast, float white, float outputMax) =>
+        Grey(x, Curve(contrast, white, outputMax), MathF.Max(outputMax, 1f));
 
-    static float Grey(float x, (float Contrast, float ToeA, float Slope, float W) curve)
+    /// <summary>The curve on a grey value at any contrast and white (allenwp_curve with the output clamp).</summary>
+    public static float Grey(float x, float contrast, float white) => Grey(x, Curve(contrast, white), OutputMax);
+
+    static float Grey(float x, (float Contrast, float ToeA, float Slope, float W) curve, float outputMax = OutputMax)
     {
         var (c, toeA, slope, w) = curve;
         x = MathF.Max(x, 0f);
@@ -148,19 +207,32 @@ vec3 add_bloom(vec3 s, vec3 b) {
             return t / (t + toeA);
         }
         float s = x - Crossover, ss = slope * s;
-        return MathF.Min(ss * (1f + s / w) / (1f + ss / (OutputMax - Crossover)) + Crossover, OutputMax);
+        return MathF.Min(ss * (1f + s / w) / (1f + ss / (outputMax - Crossover)) + Crossover, outputMax);
+    }
+
+    /// <summary>The curve solved for its input at output maximum <paramref name="outputMax"/> (SDR uses 1).</summary>
+    public static float Uncurve(float y, float outputMax)
+    {
+        float outMax = MathF.Max(outputMax, 1f);
+        var (c, toeA, slope, w) = outMax > 1f ? Curve(Contrast, White * outMax, outMax) : Params;
+        y = Math.Clamp(y, 0f, outMax * 0.999999f);
+        if (y < Crossover) return MathF.Pow(toeA * y / (1f - y), 1f / c);
+        float u = y - Crossover, q = slope * (1f - u / (outMax - Crossover));
+        return 2f * u / (q + MathF.Sqrt(q * q + 4f * slope * u / w)) + Crossover;
     }
 
     /// <summary>The curve solved for its input, as <see cref="InverseGlsl"/> does per channel: the toe's t = toe_a y / (1 - y)
     /// raised to 1 / contrast, the shoulder's quadratic (slope / w) s^2 + slope (1 - u / 0.82) s - u = 0 with u = y - 0.18
     /// (its root written without the cancelling difference). Outputs at or past white clamp to just under it.</summary>
-    public static float Uncurve(float y)
+    public static float Uncurve(float y) => Uncurve(y, OutputMax);
+
+    /// <summary>Ms2Bloom's add under path tracing on a grey value at output maximum <paramref name="outputMax"/>.</summary>
+    public static float AddBeforeCurve(float encoded, float bloom, float outputMax)
     {
-        var (c, toeA, slope, w) = Params;
-        y = Math.Clamp(y, 0f, 0.999999f);
-        if (y < Crossover) return MathF.Pow(toeA * y / (1f - y), 1f / c);
-        float u = y - Crossover, q = slope * (1f - u / (OutputMax - Crossover));
-        return 2f * u / (q + MathF.Sqrt(q * q + 4f * slope * u / w)) + Crossover;
+        float outMax = MathF.Max(outputMax, 1f);
+        var curve = outMax > 1f ? Curve(Contrast, White * outMax, outMax) : Params;
+        float e = Encode(Uncurve(Decode(encoded), outMax));
+        return encoded + Encode(Grey(Decode(e + bloom), curve, outMax)) - Encode(Grey(Decode(e), curve, outMax));
     }
 
     /// <summary>Ms2Bloom's add under path tracing on a grey value: <paramref name="encoded"/> is the frame's sRGB value (the
@@ -168,11 +240,7 @@ vec3 add_bloom(vec3 s, vec3 b) {
     /// encoded value and clips at 1). The traced value is found under the curve, the bloom added to its encoded form, and
     /// the sum goes back through the curve and the encode; the curve's change is what is added (a colour the curve cannot
     /// give back exactly keeps its value where the bloom is 0).</summary>
-    public static float AddBeforeCurve(float encoded, float bloom)
-    {
-        float e = Encode(Uncurve(Decode(encoded)));
-        return encoded + Encode(Grey(Decode(e + bloom))) - Encode(Grey(Decode(e)));
-    }
+    public static float AddBeforeCurve(float encoded, float bloom) => AddBeforeCurve(encoded, bloom, OutputMax);
 
     /// <summary>The sRGB encode and decode the shaders use (Ms2Bloom's to_linear and to_srgb), unbounded above.</summary>
     public static float Encode(float x) => x < 0.0031308f ? MathF.Max(x, 0f) * 12.92f : 1.055f * MathF.Pow(x, 1f / 2.4f) - 0.055f;

@@ -9,9 +9,7 @@ namespace Ms2.Ui.Hud;
 /// and fades each line; this side picks the AS method by the message type and parks a message shown before the movie
 /// is loaded.
 /// vfunc_3's own part runs at a field unload (<see cref="ForgetParked"/>). STILL-OPEN: CUIService::HideWorldUI /
-/// ShowWorldUI's calls of vfunc_2 / vfunc_3 (uiservice.cpp:960, :995) are not ported: this HUD has no world UI hide. The field name line
-/// (CUIService::FUN_141adba40, uiservice.cpp:1346: ShowMessage(the field's name, 7, 0) on field entry when
-/// GetFieldNameId != 0) is not fed.
+/// ShowWorldUI's calls of vfunc_2 / vfunc_3 (uiservice.cpp:960, :995) are not ported: this HUD has no world UI hide.
 /// </summary>
 public sealed class SystemTextController : UiController
 {
@@ -110,6 +108,27 @@ public sealed class SystemTextController : UiController
             top = (int)(y + (float)h + 10.0f);
         }
         Host.Align(Host.Entity, 1, 0, top);
+    }
+
+    /// <summary>
+    /// GFxSceneService::FUN_1422b9ea0 (@0x1422B9EA0, gfxsceneservice.cpp:91-99): true while a cutscene (0x6200041) or
+    /// in-game cinematic play (0x620007f) sub-scene is active, which makes CUIService::GetFieldNameId return 0.
+    /// </summary>
+    public static bool SuppressesFieldNameSubScene(int subSceneId) => subSceneId is 0x6200041 or 0x620007f;
+
+    /// <summary>
+    /// CUIService::FUN_141adba40 (@0x141adba40, uiservice.cpp:1346-1360) and CUIService::GetFieldNameId (@0x141aec350,
+    /// uiservice.cpp:1484-1492): on field entry, when no cinematic sub-scene is active and the field's &lt;ui fieldName&gt;
+    /// (<paramref name="fieldNameId"/>) is non-zero, feeds <see cref="FieldName"/> (7) with
+    /// CubeMapInformationService::FUN_1410c3330 (cubemapinformationservice_3.cpp:1602: the house name if non-empty, else
+    /// the map name). Returns true when ShowMessage was called.
+    /// </summary>
+    public bool ShowFieldNameOnEntry(int fieldNameId, int subSceneId, string houseName, string mapName)
+    {
+        if (fieldNameId == 0 || SuppressesFieldNameSubScene(subSceneId)) return false;
+        string text = !string.IsNullOrEmpty(houseName) ? houseName : (mapName ?? "");
+        ShowMessage(text, FieldName, 0);
+        return true;
     }
 
     /// <summary>

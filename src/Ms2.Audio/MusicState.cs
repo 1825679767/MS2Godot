@@ -750,6 +750,89 @@ public static class MusicSegmentHead
 }
 
 /// <summary>
+/// Carry and parked-playback rules for session music across field changes, matching the process-wide
+/// CSoundEventMgr singleton (<c>PlayMusic</c> @0x14177c100, <c>soundeventmgr.cpp:1151-1203</c>;
+/// <c>OnMusicCallback</c> @0x14177caf0, <c>soundeventmgr.cpp:1369-1386</c>):
+/// <list type="bullet">
+/// <item>Playing music (or an active slot whose next segment is mid-decode) is carried across field loads even while
+/// worker decodes are in flight or queued, so rapid warps and boundary warps never hard-cut.</item>
+/// <item>While parked between fields, the carrier continues stepping crossfades, predecoding within the end lead,
+/// and chaining finished non-looping segments (such as a login intro into its loop) so the next field crossfades
+/// out of live music instead of silence.</item>
+/// </list>
+/// Zero per-frame allocations.
+/// </summary>
+public static class MusicCarryState
+{
+    public enum ParkedAction
+    {
+        None,
+        AdvanceActive,
+        ChainOutgoing,
+    }
+
+    public enum DecodeRoute
+    {
+        Drop,
+        Current,
+        Outgoing,
+    }
+
+    public readonly record struct ParkedTick(int StopMask, bool PredecodeNext, bool RewindGateHold, bool GainsDirty);
+
+    /// <summary>True when the field's music voices and decode sink should move to the persistent carrier.</summary>
+    public static bool CanCarry(bool anyVoiceHeld, bool activeSlotBusy, int decodesRunning, int queuedDecodes, bool hasVoiceHost) =>
+        hasVoiceHost && (anyVoiceHeld || (activeSlotBusy && (decodesRunning > 0 || queuedDecodes > 0)));
+
+    /// <summary>Per-frame step for parked music voices while a field loads. Zero allocations.</summary>
+    public static ParkedTick TickParked(
+        MusicCrossfade crossfade,
+        MusicPlaybackGuard guard,
+        float deltaSeconds,
+        double activePosition,
+        bool activePlaying,
+        bool gateHold)
+    {
+        int stopMask = 0;
+        bool gainsDirty = false;
+        if (crossfade.IsFading)
+        {
+            stopMask = crossfade.Step(deltaSeconds);
+            gainsDirty = true;
+        }
+        bool predecode = false;
+        bool rewind = false;
+        if (guard.IsSegmentActive && activePlaying)
+        {
+            if (gateHold)
+            {
+                if (guard.InEndLead(activePosition)) rewind = true;
+            }
+            else if (guard.TryBeginPredecode(activePosition))
+            {
+                predecode = true;
+            }
+        }
+        return new ParkedTick(stopMask, predecode, rewind, gainsDirty);
+    }
+
+    /// <summary>Action when a parked music voice finishes its segment while between fields.</summary>
+    public static ParkedAction OnParkedSlotFinished(bool currentCue, MusicPlaybackGuard guard)
+    {
+        if (!currentCue) return ParkedAction.ChainOutgoing;
+        return guard.TryAdvanceOnFinished() ? ParkedAction.AdvanceActive : ParkedAction.None;
+    }
+
+    /// <summary>Where a completed predecode belongs once its worker finishes (possibly after a carry or cue change).</summary>
+    public static DecodeRoute RoutePredecode(MusicPlaybackGuard guard, int decodeGeneration, int outgoingGeneration)
+    {
+        if (guard.AcceptDecode(decodeGeneration)) return DecodeRoute.Current;
+        if (decodeGeneration == outgoingGeneration) return DecodeRoute.Outgoing;
+        return DecodeRoute.Drop;
+    }
+}
+
+/// <summary>
 /// Parameters of a SoundMusic effect (kEffectSoundMusic = 3, CSoundMusicEffectParam @0x14178fd20,
 /// vfunc_1 @0x14178fdb0, soundmusiceffectparam.cpp:69-84).
 /// </summary>

@@ -35,6 +35,7 @@ public sealed class MaidDialogController : UiController, IMessageBoxListener
     public MaidDialogController() { Unloaded += keys.Give; }
 
     public override string TypeName => "MaidDialog";
+    public override bool KeysWhileTextFocused => true;   // FUN_1422dc3b0(1) in the ctor (uimaiddialog.cpp:112)
     public override int LoadLayer => CommonDepth.Scene;     // m_2c = 0xc (uimaiddialog.cpp:111), visible during NpcTalk
 
     /// <summary>m_nMaidId: the npc's object id (SetMaid's first argument).</summary>

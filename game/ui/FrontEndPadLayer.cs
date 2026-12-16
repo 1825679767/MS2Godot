@@ -1,0 +1,376 @@
+using System;
+using Godot;
+using Ms2.Ui;
+using Ms2Godot.Movement;
+using Ms2Godot.Ui.Create;
+
+namespace Ms2Godot.Ui;
+
+/// <summary>
+/// Persistent root-level gamepad host for front-end scenes (Launcher, Login, Server List, Character Select, Character
+/// Create) and their modal overlays (<see cref="MessageBoxLayer"/>, <see cref="FrontEndOptions"/>).
+/// <para>Original client: MS2InputService::OnTick (@0x140d8a880, ms2inputservice.cpp:153-210) is only enabled after a
+/// character's CharacterOption.xml loads, and in this port <see cref="HudScene.TickPad"/> only runs inside a field.</para>
+/// <para>Intentional improvement over original: activates when <see cref="PadPoll.Enabled"/> is true or when any joypad
+/// button/stick input arrives on pad 0 in a front-end scene, yields completely to <see cref="HudScene"/> once in a field,
+/// and does nothing (0 B/frame) for keyboard/mouse-only sessions.</para>
+/// </summary>
+public partial class FrontEndPadLayer : Node
+{
+    const int PadCursorKind = 10;   // ToggleCursorMode @0x140d8bd00
+
+    static FrontEndPadLayer instance;
+    static readonly bool Headless = DisplayServer.GetName() == "headless";
+    static readonly bool HasVirtualKeyboard = DisplayServer.HasFeature(DisplayServer.Feature.VirtualKeyboard);
+
+    readonly FrontEndPad frontEnd = new();
+    readonly PadVirtualKeyboard osk;
+    bool padSeen;
+    bool activeInFrontEnd;
+    bool cursorShown;
+    As3View oskView;
+    Control oskControl;
+    Func<PadVirtualKeyboard.Target> readOskTarget;
+
+    public FrontEndPadLayer()
+    {
+        osk = new PadVirtualKeyboard(ShowVirtualKeyboard, HideVirtualKeyboard);
+        readOskTarget = ReadOskTarget;
+    }
+
+    /// <summary>True once joypad input has been observed in a front-end scene during this session.</summary>
+    public static bool PadSeenInFrontEnd => instance is { padSeen: true };
+
+    /// <summary>Whether the OS virtual keyboard is currently requested shown for a focused text field in pad mode.</summary>
+    public static bool VirtualKeyboardShown => instance is { osk.Shown: true };
+
+    /// <summary>Count of VirtualKeyboardShow / VirtualKeyboardHide calls made by this host (for scene checks).</summary>
+    public int VirtualKeyboardShowCount { get; private set; }
+    public int VirtualKeyboardHideCount { get; private set; }
+
+    /// <summary>The live front-end pad host instance, or null before ensured.</summary>
+    public static FrontEndPadLayer Instance => instance;
+
+    /// <summary>Ensures the persistent front-end pad host exists under the scene tree root.</summary>
+    public static FrontEndPadLayer Ensure(Node any)
+    {
+        if (instance != null && IsInstanceValid(instance)) return instance;
+        if (any?.GetTree()?.Root is not { } root) return null;
+        instance = new FrontEndPadLayer { Name = "FrontEndPadLayer", ProcessMode = ProcessModeEnum.Always };
+        root.CallDeferred(Node.MethodName.AddChild, instance);
+        return instance;
+    }
+
+    public override void _ExitTree()
+    {
+        osk.Sync(false, null, readOskTarget);
+        oskView = null;
+        oskControl = null;
+        if (cursorShown) ShowPadCursor(false);
+        ReleaseHeldClicks();
+        if (instance == this) instance = null;
+    }
+
+    public override void _Input(InputEvent e)
+    {
+        if (e is InputEventJoypadButton { Device: 0 } jb)
+        {
+            if (jb.Pressed) ActivateOnPadInput();
+            ConsumeOnLauncher();
+        }
+        else if (e is InputEventJoypadMotion { Device: 0 } jm)
+        {
+            bool active = jm.Axis is JoyAxis.TriggerLeft or JoyAxis.TriggerRight
+                ? GamePadKeys.AnalogDown(jm.AxisValue)
+                : MathF.Abs(jm.AxisValue) >= PadInput.DeadZone;
+            if (active) ActivateOnPadInput();
+            ConsumeOnLauncher();
+        }
+    }
+
+    void ActivateOnPadInput()
+    {
+        if (!padSeen)
+        {
+            padSeen = true;
+            PadPoll.Watch();
+        }
+    }
+
+    // On LauncherScene (native Godot Controls), Godot's default ui_up/down/left/right bindings react to joypad D-pad
+    // directly while ui_accept does not bind JoyButton.A; consume joypad events here so FrontEndPadLayer is the single
+    // driver of both native focus navigation and virtual cursor mode without double-stepping.
+    void ConsumeOnLauncher()
+    {
+        if (GetTree().CurrentScene is LauncherScene && GetViewport() is { } vp)
+            vp.SetInputAsHandled();
+    }
+
+    public override void _Process(double delta)
+    {
+        var scene = GetTree().CurrentScene;
+        if (scene is HudScene)
+        {
+            if (activeInFrontEnd) LeaveFrontEnd();
+            SyncVirtualKeyboard(PadPoll.Enabled && PadInput.Shared.Present);
+            return;
+        }
+        bool isFrontEnd = scene is LauncherScene or LoginScene or CharacterListScene or CharacterCreateScene;
+        bool loadingCoverUp = Ms2.Ui.FieldMoveCover.Up;
+        bool loadingOrGame = Flow.GameFlow.CurrentSceneId == Ms2.Ui.Hud.QuitFlow.LoadingSceneId
+            || Flow.GameFlow.CurrentSceneId == Ms2.Ui.Hud.QuitFlow.GameSceneId;
+        if (FrontEndPad.ShouldLeaveFrontEnd(activeInFrontEnd, isFrontEnd, scene == null, loadingCoverUp, loadingOrGame))
+        {
+            LeaveFrontEnd();
+            if (osk.Shown) SyncVirtualKeyboard(false);
+            return;
+        }
+        // Only run front-end pad polling on actual front-end scenes while not transitioning into Loading/Game;
+        // never during scene-change null frames (e.g. HudScene -> HudScene must preserve PadInput.Shared.CursorMode)
+        // or the loading-cover frames while CharacterListScene is still current.
+        if (!FrontEndPad.ShouldPollFrontEnd(isFrontEnd, loadingCoverUp, loadingOrGame))
+        {
+            if (activeInFrontEnd) ReleaseHeldClicks();
+            if (osk.Shown) SyncVirtualKeyboard(false);
+            return;
+        }
+
+        if (!PadPoll.Enabled && !padSeen && !cursorShown && !frontEnd.HasHeldClick && !osk.Shown) return;
+
+        var pad = PadPoll.Poll(null, forcePoll: true);
+        activeInFrontEnd = true;
+
+        var gp = GameOptions.GamePad;
+        var step = frontEnd.Tick(pad, PadPoll.Kind, gp.SensitivityH, gp.SensitivityV, (float)(delta * 60.0));
+        if (!pad.Present) ReleasePadClicks(pad);
+
+        bool cursor = pad.Present && pad.CursorMode;
+        if (cursor != cursorShown) ShowPadCursor(cursor);
+
+        ApplyCursor(step.Cursor);
+        ApplyNavigation(scene, step);
+        SyncVirtualKeyboard(pad.Present);
+    }
+
+    void SyncVirtualKeyboard(bool padInUse)
+    {
+        if (!padInUse && !osk.Shown) return;
+        object focusOwner = null;
+        oskView = null;
+        oskControl = null;
+        if (padInUse)
+        {
+            if (As3View.FocusedInputField(out var view) is { } tf)
+            {
+                focusOwner = tf;
+                oskView = view;
+            }
+            else if (GetViewport()?.GuiGetFocusOwner() is Control ctrl && ctrl is LineEdit or TextEdit)
+            {
+                focusOwner = ctrl;
+                oskControl = ctrl;
+            }
+        }
+        osk.Sync(padInUse, focusOwner, readOskTarget);
+        oskView = null;
+        oskControl = null;
+    }
+
+    PadVirtualKeyboard.Target ReadOskTarget()
+    {
+        if (oskView != null && oskView.Player?.Focus is Ms2.Avm2.Flash.AsTextField tf)
+            return PadVirtualKeyboard.ForTextField(tf);
+        if (oskControl is LineEdit le)
+            return new PadVirtualKeyboard.Target(le, le.Text ?? "", le.Secret, false, le.MaxLength > 0 ? le.MaxLength : -1,
+                le.HasSelection() ? le.GetSelectionFromColumn() : le.CaretColumn,
+                le.HasSelection() ? le.GetSelectionToColumn() : le.CaretColumn);
+        if (oskControl is TextEdit te)
+            return new PadVirtualKeyboard.Target(te, te.Text ?? "", false, true, -1, -1, -1);
+        return default;
+    }
+
+    void ShowVirtualKeyboard(PadVirtualKeyboard.Target target)
+    {
+        VirtualKeyboardShowCount++;
+        if (!HasVirtualKeyboard) return;
+        Rect2 rect = oskView != null && target.Owner is Ms2.Avm2.Flash.AsTextField tf
+            ? oskView.FieldScreenRect(tf)
+            : oskControl != null && IsInstanceValid(oskControl) ? oskControl.GetGlobalRect() : default;
+        var kind = target.Password ? DisplayServer.VirtualKeyboardType.Password
+            : target.Multiline ? DisplayServer.VirtualKeyboardType.Multiline
+            : DisplayServer.VirtualKeyboardType.Default;
+        DisplayServer.VirtualKeyboardShow(target.Text, rect, kind, target.MaxLength, target.SelectionStart, target.SelectionEnd);
+    }
+
+    void HideVirtualKeyboard()
+    {
+        VirtualKeyboardHideCount++;
+        if (!HasVirtualKeyboard) return;
+        DisplayServer.VirtualKeyboardHide();
+    }
+
+    void LeaveFrontEnd()
+    {
+        activeInFrontEnd = false;
+        ReleaseHeldClicks();
+        if (cursorShown) ShowPadCursor(false);
+        var shared = PadInput.Shared;
+        if (shared.CursorMode || !PadPoll.Enabled) shared.Clear();
+    }
+
+    void ReleaseHeldClicks()
+    {
+        bool confirmLeft = frontEnd.Reset();
+        var pad = PadInput.Shared;
+        pad.LetGoClicks();
+        bool left = confirmLeft, right = false;
+        if (pad.TakeClickRelease(out bool pl, out bool pr)) { left |= pl; right |= pr; }
+        if (!left && !right) return;
+        var at = CursorPos();
+        if (left) SendMouseButton(MouseButton.Left, false, at);
+        if (right) SendMouseButton(MouseButton.Right, false, at);
+    }
+
+    void ReleasePadClicks(PadInput pad)
+    {
+        if (!pad.TakeClickRelease(out bool left, out bool right)) return;
+        var at = CursorPos();
+        if (left) SendMouseButton(MouseButton.Left, false, at);
+        if (right) SendMouseButton(MouseButton.Right, false, at);
+    }
+
+    void ApplyCursor(in PadInput.CursorStep s)
+    {
+        if (s.Dx == 0 && s.Dy == 0 && !s.LeftDown && !s.LeftUp && !s.RightDown && !s.RightUp && s.Wheel == 0) return;
+        var size = Headless ? (Vector2I)GetViewport().GetVisibleRect().Size : DisplayServer.WindowGetSize();
+        var at = CursorPos();
+        if (s.Dx != 0 || s.Dy != 0)
+        {
+            at = new Vector2I(Mathf.Clamp(at.X + s.Dx, 0, Mathf.Max(0, size.X - 1)), Mathf.Clamp(at.Y + s.Dy, 0, Mathf.Max(0, size.Y - 1)));
+            if (Headless)
+                Input.ParseInputEvent(new InputEventMouseMotion { Position = at, GlobalPosition = at });
+            else
+                Input.WarpMouse(at);
+        }
+        if (s.LeftDown || s.LeftUp) SendMouseButton(MouseButton.Left, s.LeftDown, at);
+        if (s.RightDown || s.RightUp) SendMouseButton(MouseButton.Right, s.RightDown, at);
+        if (s.Wheel != 0) SendWheel(s.Wheel, at);
+    }
+
+    void ApplyNavigation(Node scene, in FrontEndPad.Step s)
+    {
+        if (!s.Confirm && !s.Cancel && !s.TabNext && s.NavX == 0 && s.NavY == 0) return;
+
+        // 1. Modal message box always has top priority (UIMessageBox::vfunc_13).
+        if (MessageBoxLayer.Instance?.Shown == true)
+        {
+            if (s.NavX < 0) SendKey(Key.Left);
+            else if (s.NavX > 0) SendKey(Key.Right);
+            if (s.NavY < 0) SendKey(Key.Up);
+            else if (s.NavY > 0) SendKey(Key.Down);
+            if (s.TabNext) SendKey(Key.Tab);
+            if (s.Confirm) SendKey(Key.Enter);
+            if (s.Cancel) SendKey(Key.Escape);
+            return;
+        }
+
+        // 2. Front-end options dialog (Login / Character Select).
+        if ((scene is LoginScene { Options.IsOpen: true }) || (scene is CharacterListScene { Options.IsOpen: true }))
+        {
+            if (s.Cancel) SendKey(Key.Escape);
+            return;
+        }
+
+        // 3. Scene-specific front-end navigation.
+        switch (scene)
+        {
+            case LauncherScene:
+                if (s.NavX < 0) SendKey(Key.Left);
+                else if (s.NavX > 0) SendKey(Key.Right);
+                if (s.NavY < 0) SendKey(Key.Up);
+                else if (s.NavY > 0) SendKey(Key.Down);
+                if (s.Confirm) SendKey(Key.Enter);
+                else if (s.Cancel) SendKey(Key.Escape);
+                else if (s.TabNext) SendKey(Key.Tab);
+                break;
+
+            case LoginScene login:
+                if (login.ServerListOpen)
+                {
+                    if (s.NavY != 0) login.ServerList.StepServer(s.NavY);
+                    if (s.NavX != 0) login.ServerList.StepChannel(s.NavX);
+                    if (s.Confirm) SendKey(Key.Enter);
+                    else if (s.Cancel) login.ServerList.BackToLogin();
+                }
+                else
+                {
+                    if (s.Confirm) SendKey(Key.Enter);
+                    else if (s.Cancel) SendKey(Key.Escape);
+                    else if (s.TabNext || s.NavY != 0) SendKey(Key.Tab);
+                }
+                break;
+
+            case CharacterListScene list:
+                if (s.NavY != 0) list.PadStepRow(s.NavY);
+                if (s.Confirm) SendKey(Key.Enter);
+                else if (s.Cancel) SendKey(Key.Escape);
+                break;
+
+            case CharacterCreateScene create:
+                if (create.GuideMovieOpen)
+                {
+                    if (s.Confirm) SendKey(Key.Enter);
+                    else if (s.Cancel) SendKey(Key.Escape);
+                }
+                else if (CharacterCreateScene.OnCreatePage)
+                {
+                    if (s.NavX != 0) create.PadStepCategory(s.NavX);
+                    if (s.Confirm) SendKey(Key.Enter);
+                    else if (s.Cancel) create.PadCancel();
+                }
+                else
+                {
+                    if (s.NavX != 0) create.PadStepJob(s.NavX);
+                    else if (s.NavY != 0) create.PadStepJob(s.NavY);
+                    if (s.Confirm) create.PadConfirm();
+                    else if (s.Cancel) create.PadCancel();
+                }
+                break;
+        }
+    }
+
+    Vector2I CursorPos() => Headless
+        ? (Vector2I)GetViewport().GetMousePosition()
+        : DisplayServer.MouseGetPosition() - DisplayServer.WindowGetPosition();
+
+    void ShowPadCursor(bool on)
+    {
+        cursorShown = on;
+        if (MouseCursorLayer.Cursor is not { } c) return;
+        if (on) { c.ChangeType(PadCursorKind); c.Lock(); }
+        else { c.Unlock(); c.ChangeType(MouseCursorController.Hand); }
+    }
+
+    static void SendKey(Key k)
+    {
+        Input.ParseInputEvent(new InputEventKey { Keycode = k, PhysicalKeycode = k, Pressed = true });
+        Input.ParseInputEvent(new InputEventKey { Keycode = k, PhysicalKeycode = k, Pressed = false });
+    }
+
+    static void SendMouseButton(MouseButton b, bool down, Vector2 at)
+    {
+        var mask = !down ? 0 : b == MouseButton.Left ? MouseButtonMask.Left : MouseButtonMask.Right;
+        Input.ParseInputEvent(new InputEventMouseButton { ButtonIndex = b, Pressed = down, Position = at, GlobalPosition = at, ButtonMask = mask });
+    }
+
+    static void SendWheel(int wheel, Vector2 at)
+    {
+        var b = wheel > 0 ? MouseButton.WheelUp : MouseButton.WheelDown;
+        int count = Math.Abs(wheel);
+        for (int i = 0; i < count; i++)
+        {
+            Input.ParseInputEvent(new InputEventMouseButton { ButtonIndex = b, Pressed = true, Factor = 1f, Position = at, GlobalPosition = at });
+            Input.ParseInputEvent(new InputEventMouseButton { ButtonIndex = b, Pressed = false, Factor = 1f, Position = at, GlobalPosition = at });
+        }
+    }
+}

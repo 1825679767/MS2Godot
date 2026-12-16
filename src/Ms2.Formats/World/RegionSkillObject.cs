@@ -29,6 +29,9 @@ public interface IRegionSkillEffects
     int ObjectKind(int objectId) => 0;
     /// <summary>Whether the object id is a hostile NPC (CNpc::vfunc_116 / Friendly == 0, not a pet).</summary>
     bool IsHostileOwner(int objectId) => false;
+    /// <summary>COptimizer::FUN_14161ce60 (@0x14161ce60, optimizer.cpp:559-573): true when the optimizer hides the
+    /// owner PC (m_bLocal in CRegionSkillObject::Init is <c>!OptimalHidden(ownerId)</c>).</summary>
+    bool OptimalHidden(int objectId) => false;
     /// <summary><see cref="Spawn(string, Xform, bool, int)"/> with the effect target's object kind (m_nKind). It returns 0 when
     /// no part is made (InsertEffect @0x1411a4a00, effectservice.cpp:1265-1298): a part out of view of the camera's actor for
     /// that kind is not made. Kind 0 is never out of view.</summary>
@@ -59,8 +62,8 @@ public interface IRegionSkillEffects
 /// made only while DAT_143ae95e0 / DAT_143ae95e1 are set, which only UIRangePreviewDialog's OnCheckSkillRange sets
 /// (uirangepreviewdialog.cpp:109-113); that dialog opens only from the debug center menu (uidialogcenterdialog.cpp:228), and
 /// neither movie is in the retail data (AdditionalControlMovieTests), so the list stays empty and is not kept.
-/// STILL-OPEN: m_bLocal is COptimizer::FUN_14161ce60(owner) == 0 (optimizer.cpp:559-573), nonzero only in the optimizer's
-/// preload mode for a PC; that mode has no port, so the caller passes true.
+/// m_bLocal is COptimizer::FUN_14161ce60(owner) == 0 (regionskillobject.cpp:104, optimizer.cpp:559-573), passed as
+/// <c>!OptimalHidden(ownerId)</c>.
 /// </summary>
 public sealed class RegionSkillObject
 {

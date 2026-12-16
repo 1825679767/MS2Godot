@@ -140,6 +140,8 @@ public sealed partial class EffectObjectNode : Node3D, IEffectObjectClips
     readonly IEffectObjectOwner owner;
     readonly EffectObjectWorld world;
     float delay, life;
+    NifEffectFade fade;
+    bool reparenting;
     EffectObject obj;
     Node3D actor;
     AnimationPlayer player;
@@ -149,6 +151,34 @@ public sealed partial class EffectObjectNode : Node3D, IEffectObjectClips
     public EffectObject Object => obj;
     /// <summary>The kfm actor, null before the object is made.</summary>
     public Node3D Actor => actor;
+    public bool NotForceStop => part.NotForceStop;
+    public bool OffFadeOut => part.OffFadeOut;
+    public bool LoopPart => part.Loop;
+    public bool AttachNode => part.AttachKind == 1;
+    public bool Finished { get; private set; }
+
+    /// <summary>CNifEffect::vfunc_6 (@0x14154af40, nifeffectparam.cpp:899-918): ends the object when the fade time ends
+    /// (ignored when <see cref="OffFadeOut"/> is set).</summary>
+    public void StartFadeOut(float seconds)
+    {
+        if (Finished || OffFadeOut) return;
+        fade.Start(seconds, false);
+        if (fade.Duration <= 1e-6f) { Finished = true; Leave(); QueueFree(); }
+    }
+
+    /// <summary>Moves the node under <paramref name="parent"/> keeping its world placement (CNifEffect::vfunc_11).</summary>
+    public void MoveUnder(Node3D parent)
+    {
+        var worldPlace = GlobalTransform;
+        reparenting = true;
+        try
+        {
+            GetParent()?.RemoveChild(this);
+            Transform = parent.GlobalTransform.AffineInverse() * worldPlace;
+            parent.AddChild(this);
+        }
+        finally { reparenting = false; }
+    }
 
     /// <summary>Placement of the root in file space (Z up), as <see cref="EffectInstance.FileSpace"/>.</summary>
     public Transform3D FileSpace { set => z.Transform = ZUp * value; }
@@ -174,12 +204,14 @@ public sealed partial class EffectObjectNode : Node3D, IEffectObjectClips
     /// No data part has a delay (the one effect object part in every data set has 0).</summary>
     public void Step(float dt)
     {
+        if (Finished) return;
+        if (fade.Active && fade.Step(dt)) { Finished = true; Leave(); QueueFree(); return; }
         if (delay > 0) { delay -= dt; return; }
         if (obj == null && !Make()) return;
         if (life >= 0)
         {
             life -= dt;
-            if (life <= 0) { Leave(); QueueFree(); return; }
+            if (life <= 0) { Finished = true; Leave(); QueueFree(); return; }
         }
         if (!z.IsInsideTree()) return;
         StepHold(dt);
@@ -215,7 +247,7 @@ public sealed partial class EffectObjectNode : Node3D, IEffectObjectClips
         world.Destroy(obj);
     }
 
-    public override void _ExitTree() => Leave();
+    public override void _ExitTree() { if (!reparenting) Leave(); }
 
     // ---- IEffectObjectClips -------------------------------------------------------------------------------------------
 

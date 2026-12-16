@@ -15,8 +15,9 @@ namespace Ms2.Ui;
 /// back to the main window on a mouse press and once shortly after it first maps that child, so the window is asked
 /// again after a switch on and after each mouse press (asking while it holds the focus changes nothing).
 /// STILL-OPEN: with the window's IME off a password or IME-disabled field gets no dead-key composition on X11 (the
-/// client's Windows composes it with the IME off). The composition string is not drawn in the field (the client's candidate list
-/// and inline composition), only its committed characters arrive.
+/// client's Windows composes it with the IME off). Godot's X11 display server (platform/linuxbsd/x11/display_server_x11.cpp)
+/// couples X11 Compose dead-key lookup to the XIM XIC toggled by WindowSetImeActive and delivers XK_dead_* with Keycode = 0
+/// and Unicode = 0 when IME is off; fixing this requires an engine change to separate dead-key compose from XIM IME.
 /// </summary>
 public sealed class WindowIme
 {
@@ -27,6 +28,8 @@ public sealed class WindowIme
     readonly Action<bool> set;
     bool on;                    // what the window was last asked
     int confirm;                // frames until it is asked again, 0: not
+    bool hasRect;
+    int lastX, lastY, lastW, lastH;
 
     /// <param name="set">Switches the window's IME (DisplayServer.WindowSetImeActive).</param>
     public WindowIme(Action<bool> set) => this.set = set;
@@ -50,17 +53,32 @@ public sealed class WindowIme
         {
             on = want;
             confirm = want ? ConfirmFrames : 0;
+            if (!want) hasRect = false;
             if (want || !otherOwnsIt()) set(want);
             return;
         }
         if (!on) return;
         if (mousePressed) confirm = 1;
-        if (confirm > 0 && --confirm == 0) set(true);
+        if (confirm > 0 && --confirm == 0) { hasRect = false; set(true); }
+    }
+
+    /// <summary>
+    /// Updates the OS IME candidate popup position and exclusion rect when the focused field's caret rect changes.
+    /// Zero DisplayServer calls when unchanged or while IME is inactive.
+    /// </summary>
+    public void SyncRect(int x, int y, int w, int h, Action<int, int> setPos, Action<int, int, int, int> setRect)
+    {
+        if (!on) return;
+        if (hasRect && x == lastX && y == lastY && w == lastW && h == lastH) return;
+        hasRect = true;
+        lastX = x; lastY = y; lastW = w; lastH = h;
+        setPos?.Invoke(x, y + h);
+        setRect?.Invoke(x, y, w, h);
     }
 
     /// <summary>
     /// The window gained or lost the focus: a lost focus turns the window's IME off, and one asked for while the
     /// window had no focus was not taken, so the next <see cref="Sync"/> asks again.
     /// </summary>
-    public void WindowFocusChanged() => on = false;
+    public void WindowFocusChanged() { on = false; hasRect = false; }
 }

@@ -200,6 +200,7 @@ public partial class LiveSession
         if (Ms2.Ui.InputBlock.PhotoModeActive) return;
         if (e is not InputEventMouseButton mb || !CubeCraft.InCubeMode) return;
         bool wheel = mb.Pressed && mb.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown;
+        if (wheel && Ms2Godot.Ui.HudScene.PadWheelSending) return;
         bool click = !mb.Pressed && mb.ButtonIndex == MouseButton.Left;
         bool place = mb.Pressed && mb.ButtonIndex == MouseButton.Right;
         if (!(wheel || click || place)) return;

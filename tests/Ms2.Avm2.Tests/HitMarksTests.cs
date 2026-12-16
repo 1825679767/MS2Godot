@@ -127,4 +127,39 @@ public class HitMarksTests
         Assert.That(seen, Is.EqualTo(new[] { "rollOver", "rollOut" }));
         Assert.That(rt.Errors, Is.Empty);
     }
+
+    /// <summary>As3View calls Player.HitTestShapes on every uncached mouse move for immediate inter-dialog occlusion;
+    /// verify the call allocates 0 bytes on both hit and miss paths after warm-up (Debug and Release).</summary>
+    [Test]
+    public void HitTestShapesAllocatesZeroBytesAfterWarmup()
+    {
+        static JsonObject Square() => new()
+        {
+            ["kind"] = "shape", ["bounds"] = new JsonObject { ["x"] = 0, ["y"] = 0, ["w"] = 100, ["h"] = 100 },
+            ["paths"] = new JsonArray(new JsonObject { ["pts"] = new JsonArray(0.0, 0.0, 100.0, 0.0, 100.0, 100.0, 0.0, 100.0) }),
+        };
+        var layout = new JsonObject
+        {
+            ["movie"] = "t", ["stage"] = new JsonObject { ["width"] = 800, ["height"] = 600 },
+            ["symbols"] = new JsonObject
+            {
+                ["1"] = Square(),
+                ["2"] = new JsonObject { ["kind"] = "sprite", ["timeline"] = new JsonObject { ["frames"] = 1, ["children"] = new JsonArray(new JsonObject { ["id"] = 1, ["depth"] = 1, ["first"] = 0 }) } },
+            },
+            ["root"] = new JsonObject { ["frames"] = 1, ["children"] = new JsonArray(new JsonObject { ["id"] = 2, ["depth"] = 1, ["first"] = 0, ["name"] = "panel" }) },
+        };
+        var rt = new Runtime();
+        var p = new Player(rt, layout);
+        Assert.That(p.Start(), Is.True);
+        for (int i = 0; i < 64; i++) { _ = p.HitTestShapes(50, 50); _ = p.HitTestShapes(250, 50); }
+        long alloc = Alloc.Least(() =>
+        {
+            for (int i = 0; i < 200; i++)
+            {
+                if (!p.HitTestShapes(50, 50)) Assert.Fail("expected hit");
+                if (p.HitTestShapes(250, 50)) Assert.Fail("expected miss");
+            }
+        });
+        Assert.That(alloc, Is.EqualTo(0), "Player.HitTestShapes must allocate 0 bytes on mouse-motion occlusion");
+    }
 }
