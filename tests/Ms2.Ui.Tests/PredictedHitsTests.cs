@@ -26,7 +26,7 @@ public class PredictedHitsTests
     };
     static bool Find(int id, out DamageHitObject o) => Field.TryGetValue(id, out o);
 
-    static SkillAttackDamage Attack() => new() { EffectHit = "Hit.xml", EffectRemain = "Remain.xml" };
+    static SkillAttackDamage Attack() => new() { EffectHit = "Hit.xml", EffectRemain = "Remain.xml", Rate = 1f };
 
     // the reply the server writes for a hit send: its serial as the cast uid, its start as the position, its rotation as the direction
     static readonly Vector3 Start = new(10.6f, 20.2f, 30.9f), Rotation = new(0, 0, 90.4f);
@@ -90,6 +90,66 @@ public class PredictedHitsTests
         r.Add(Serial, 0, Mob, 1000);
         r.Clear();
         Assert.That(r.Pending(1000), Is.Zero);
+    }
+
+    [Test]
+    public void TheRingIsEmptyOnlyWithNoLiveEntry()
+    {
+        // the reply reads no clock and scans nothing while it is empty (the option off), so it must not read empty with a
+        // live entry, nor stay non-empty once every entry is gone
+        var r = new PredictedHits();
+        Assert.That(r.IsEmpty, Is.True);
+        r.Add(Serial, 0, Mob, 1000);
+        r.Add(Serial, 1, Mob, 1000);
+        Assert.That(r.IsEmpty, Is.False);
+        Assert.That(r.Take(Serial, 0, Mob, 1010), Is.True);
+        Assert.That(r.IsEmpty, Is.False, "one still in flight");
+        Assert.That(r.Take(Serial, 1, Mob, 1020), Is.True);
+        Assert.That(r.IsEmpty, Is.True, "both taken");
+        r.Add(Serial, 0, Mob, 1000);
+        Assert.That(r.Take(Serial + 9, 0, Mob, 1001 + PredictedHits.TtlMs), Is.False);
+        Assert.That(r.IsEmpty, Is.True, "the expired entry dropped on the way");
+        for (int i = 0; i < PredictedHits.Capacity * 2; i++) r.Add(Serial + i, 0, Mob, 5000);
+        for (int i = PredictedHits.Capacity; i < PredictedHits.Capacity * 2; i++) Assert.That(r.Take(Serial + i, 0, Mob, 5000), Is.True);
+        Assert.That(r.IsEmpty, Is.True, "overwritten slots counted once");
+        r.Add(Serial, 0, Mob, 5000);
+        r.Clear();
+        Assert.That(r.IsEmpty, Is.True, "cleared");
+    }
+
+    [Test]
+    public void AnAttackWithoutDamageIsNotPredicted()
+    {
+        // the reply plays no record, flash or shake for a debuff, pull or taunt (HasDamage), so the hit check plays none either
+        Assert.That(PredictedHits.Predicts(Attack()), Is.True);
+        Assert.That(PredictedHits.Predicts(SkillAttackDamage.None), Is.False);
+        Assert.That(PredictedHits.Predicts(null), Is.False);
+        var noDamage = new SkillAttackDamage { EffectHit = "Hit.xml", EffectRemain = "Remain.xml" };
+        var into = new List<DamageHitEffect>();
+        Assert.That(DamageHitEffects.Predicted(Self, Mob, Start, Rotation, noDamage, false, 3, 0f, Find, new HitEffectThrottle(), 5000,
+            RandMax, into), Is.Zero);
+        Assert.That(into, Is.Empty);
+    }
+
+    [Test]
+    public void AMarkedRecordAimsAgainOnlyForAFixedBigNumberPoint()
+    {
+        // the aim's rand draws and model pick ran at the hit check; a played record repeats them only where its number needs
+        // the point (a fixed big target)
+        int picks = 0, draws = 0;
+        DamageHitTrace trace = (id, dir, pos, range) => { picks++; return pos; };
+        Func<int> rand = () => { draws++; return 16000; };
+        int Run(int target, ulong played, Dictionary<int, Vector3> points)
+        {
+            picks = draws = 0;
+            DamageHitEffects.Records(Reply(0, target), Attack(), false, 3, 0f, Find, new HitEffectThrottle(), 5000, rand,
+                new List<DamageHitEffect>(), hitPoints: points, trace: trace, played: played);
+            return picks + draws;
+        }
+        Assert.That(Run(Mob, 0, new()), Is.EqualTo(2), "unmarked: one draw, one pick, as before");
+        Assert.That(Run(Mob, 1, new()), Is.Zero, "marked: no second aim");
+        Assert.That(Run(Big, 1, new()), Is.EqualTo(2), "marked fixed big: aimed for its number's point");
+        Assert.That(Run(Big, 1, null), Is.Zero, "no number points asked: nothing to aim for");
     }
 
     [Test]

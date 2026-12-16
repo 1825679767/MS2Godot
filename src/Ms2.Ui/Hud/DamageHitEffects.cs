@@ -116,7 +116,7 @@ public static class DamageHitEffects
         int direction, float moveDistance, DamageHitFind find, HitEffectThrottle throttle, uint nowMs, Func<int> rand,
         List<DamageHitEffect> into, FieldSight sight = default, HitEffectSwitches switches = default, DamageHitTrace trace = null)
     {
-        if (damage == null) return 0;
+        if (!PredictedHits.Predicts(damage)) return 0;
         int n = into.Count;
         Target(ownerId, targetId, true, Whole(start), Whole(rotation), damage, arrowRecord, direction, moveDistance, find, throttle,
             nowMs, rand, into, sight, null, switches, trace, true);
@@ -133,6 +133,9 @@ public static class DamageHitEffects
         bool effects)
     {
         if (!find(targetId, out var target)) return;
+        // a played record keeps only a fixed big target's number point: no second aim (its rand draws and model pick ran at
+        // the hit check)
+        if (!effects && (!target.FixedBig || hitPoints == null)) return;
         var pos = packetPos;
         var dir = packetDir;
         bool hasOwner = find(ownerId, out var owner);

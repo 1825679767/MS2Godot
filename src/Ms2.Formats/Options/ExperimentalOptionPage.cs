@@ -115,7 +115,7 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             new Option("original_hit_shake", "m_originalHitShake", "Original enemy hit-shake",
                 "Original per-frame enemy jitter. Applies at once."),
             new Option("instant_hit_feedback", "m_instantHitFeedback", "Instant hit feedback",
-                "Your hit's sound, spark, flash and shake play at the hit, before the server answers. Applies at once."),
+                "Cosmetic only: your hit's spark, flash and shake play at the hit; server numbers still decide. Applies at once."),
         }),
     };
 

@@ -626,7 +626,7 @@ public sealed partial class RemoteLayer
     {
         if (req.Targets.Count == 0 || npcs == null) return;
         var attack = AttackDamage(tag.SkillId, tag.Level, tag.Motion, req.Attack);
-        if (attack == null) return;
+        if (!Ms2.Ui.Skills.PredictedHits.Predicts(attack)) return;   // no damage: the reply plays no flash, shake or record
         var tables = Ms2.Ui.GameTables.Shared(packs, Ms2Godot.GameOptions.StringLanguage);
         var motions = tables.Skills.GetSkillData((uint)tag.SkillId)?.GetLevelData(tag.Level)?.Motions;
         var motion = motions != null && tag.Motion < motions.Count ? motions[tag.Motion] : null;

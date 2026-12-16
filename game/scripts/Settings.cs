@@ -646,9 +646,10 @@ public static class Settings
     }
     static bool? originalHitShake;
 
-    /// <summary>When true, an own hit's sound, spark, flash and shake play at the local hit check on a living enemy instead
-    /// of when the server's SkillDamage comes back (not in the original client); the reply then shows only the numbers, HP and
-    /// kill. False (default) is the original timing. [combat] instant_hit_feedback in local.cfg or user://settings.cfg.</summary>
+    /// <summary>When true, an own hit's spark, flash and shake play at the local hit check on a living enemy instead of when
+    /// the server's SkillDamage comes back (not in the original client; cosmetic only, the server's numbers still decide, and
+    /// the hit sound plays at the check in both); the reply then shows only the numbers, HP and kill. False (default) is the
+    /// original timing. [combat] instant_hit_feedback in local.cfg or user://settings.cfg.</summary>
     public static bool InstantHitFeedback
     {
         get => instantHitFeedback ??= CfgBool("combat", "instant_hit_feedback", false);

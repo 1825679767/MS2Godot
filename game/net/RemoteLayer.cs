@@ -1940,8 +1940,9 @@ public sealed partial class RemoteLayer : Node3D
                     if (dmg.Damage.Mode == 7) { ReleaseGrabbed(dmg.Damage.TargetId, dmg.Damage.Released); break; }   // no records, numbers or magics
                     if (dmg.Damage.Mode == 8) { OnLinkMagic(dmg.Damage); break; }   // FUN_14171e9a0: the link magics only
                     int mode = dmg.Damage.Mode;
-                    // the own hits whose sound, spark, flash and shake played at the hit check ("Instant hit feedback")
-                    ulong played = byLocal && mode == 1 ? PredictedOf(dmg.Damage) : 0;
+                    // the own hits whose spark, flash and shake played at the hit check ("Instant hit feedback"); with none
+                    // kept (the option off) the reply reads no clock and scans nothing
+                    ulong played = byLocal && mode == 1 && !predictedHits.IsEmpty ? PredictedOf(dmg.Damage) : 0;
                     if (mode is 1 or 3 or 5 or 6 && Ms2.Ui.Skills.HitRecordGate.Built(dmg.Damage, RegionSkillOf, hasLevel ??= HasSkillLevel))
                     {
                         attackOf ??= (s, l, m, a) => SkillDamage?.Get(s, l, m, a);

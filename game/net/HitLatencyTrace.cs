@@ -12,7 +12,6 @@ public static class HitLatencyTrace
 {
     public static readonly bool On = TestHooks.Env(Hook.LIVE_FX_TRACE) == "1";
 
-
     public static void Row(string what, long cast, int attack, long target)
     {
         if (!On) return;
