@@ -429,7 +429,7 @@ public partial class HudScene
             Send = p => live?.SendTalk(p),
             IsBlindProduct = BlindProduct,
             BanText = BanMarketSearchOrNull,
-            Notice = ShowSystemText,
+            Notice = key => SystemNoticeText(hudModel.Tables.Common(key) ?? key),
             PreviewCooldownMs = () => (live?.BlueprintPreviewCooldownSeconds ?? 0) * 1000L,
             HomeItemInfo = (name, seller) => { if (HomeInfoOpen) homeInfo.SetItemInfo(name, seller); },
             Report = OpenReportDesignItem,

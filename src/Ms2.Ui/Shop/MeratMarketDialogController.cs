@@ -92,7 +92,7 @@ public sealed partial class MeratMarketDialogController : UiController
     public Action BuyMerat = () => { }, StarShop = () => { };
     public Action<int> RefreshMerat = _ => { };
     /// <summary>OnClickReport (uimeratmarketdialog.cpp:813, uimeratmarketcommon.cpp:1223): (productKey, targetId, itemName,
-    /// sellerName); the key is the row's productOID (args[0], ParseOid).</summary>
+    /// sellerName); the key is the row's productOID (args[0], ParseOid). Own-seller rows show notice 0x8ae instead.</summary>
     public Action<MeratKey, long, string, string> Report;
     /// <summary>The call-backs the client answers with a flow of its own (a row's buy, recipe, preview, basket, bookmark, the
     /// avatar and my shop / basket / bookmark / limited commands): the method name and the arguments.</summary>
@@ -1158,8 +1158,11 @@ public sealed partial class MeratMarketDialogController : UiController
             case "onclickreport":
                 if (args.Length >= 4)
                 {
+                    string local = PlayerName();
                     string seller = Rt.ToString(args[3]) ?? "";
-                    if (!string.Equals(PlayerName(), seller, StringComparison.OrdinalIgnoreCase))
+                    if (!string.IsNullOrEmpty(local) && string.Equals(local, seller, StringComparison.OrdinalIgnoreCase))
+                        Notice(Common(Ms2.Ui.Hud.UserReportData.SelfProductNotice));
+                    else
                         Report?.Invoke(MeratMarketRows.ParseKey(Rt.ToString(args[0]) ?? ""), NumberText.ParseInt64W(Rt.ToString(args[1])),
                             Rt.ToString(args[2]) ?? "", seller);
                 }

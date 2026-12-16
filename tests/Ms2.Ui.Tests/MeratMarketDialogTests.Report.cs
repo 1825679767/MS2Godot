@@ -150,4 +150,57 @@ public partial class MeratMarketDialogTests
         Assert.That(previewChanges, Is.EqualTo(2));
         Assert.That(errs, Is.Empty);
     }
+
+    /// <summary>ReportProduct (@0x140ec1340, uimeratmarketcommon.cpp:1223-1256): reporting one's own listing in either the
+    /// merat market or the blueprint market refuses the report and shows system notice 0x8ae instead of silently dropping it.</summary>
+    [Test, GameData]
+    public void SelfReportShowsNotice0x8aeInBothMarkets()
+    {
+        var (_, model) = Tables();
+        string expected = model.Tables.Common(UserReportData.SelfProductNotice);
+        Assert.That(expected, Is.Not.Null.And.Not.Empty, "common string 0x8ae exists on both data sets");
+
+        var meratNotices = new List<string>();
+        var meratReports = new List<(MeratKey Key, long Id, string Item, string Seller)>();
+        var merat = new MeratMarketDialogController
+        {
+            OpenTab = 4,
+            Send = _ => { },
+            CloseRegisterDialog = () => { },
+            PlayerName = () => "Hero",
+            Notice = meratNotices.Add,
+            Report = (k, id, item, seller) => meratReports.Add((k, id, item, seller)),
+        };
+        var (_, merrs, _) = Load(merat, model);
+
+        Assert.That(merat.OnCallback("onClickReport", new object[] { "U_50", "50", "Coat", "hero" }), Is.True);
+        Assert.That(meratReports, Is.Empty, "own-seller report does not open report dialog");
+        Assert.That(meratNotices, Is.EqualTo(new[] { expected }), "merat market shows notice 0x8ae on self-report");
+
+        Assert.That(merat.OnCallback("onClickReport", new object[] { "U_51", "51", "Coat", "Other" }), Is.True);
+        Assert.That(meratReports, Has.Count.EqualTo(1));
+        Assert.That(meratNotices, Has.Count.EqualTo(1));
+
+        var bpNotices = new List<string>();
+        var bpReports = new List<(MeratKey Key, long Id, string Item, string Seller)>();
+        var bp = new BlueprintMarketDialogController
+        {
+            Send = _ => { },
+            PlayerName = () => "Hero",
+            Notice = bpNotices.Add,
+            Report = (k, id, item, seller) => bpReports.Add((k, id, item, seller)),
+        };
+        var (_, bperrs, _) = Load(bp, model);
+
+        Assert.That(bp.OnCallback("onClickReport", new object[] { "U_60", "60", "Villa", "HERO" }), Is.True);
+        Assert.That(bpReports, Is.Empty, "own-seller blueprint report does not open report dialog");
+        Assert.That(bpNotices, Is.EqualTo(new[] { expected }), "blueprint market shows notice 0x8ae on self-report");
+
+        Assert.That(bp.OnCallback("onClickReport", new object[] { "U_61", "61", "Villa", "Architect" }), Is.True);
+        Assert.That(bpReports, Has.Count.EqualTo(1));
+        Assert.That(bpNotices, Has.Count.EqualTo(1));
+
+        Assert.That(merrs, Is.Empty);
+        Assert.That(bperrs, Is.Empty);
+    }
 }
