@@ -240,7 +240,7 @@ public class GameOptionDialogTests
             Assert.That(o.Note, Does.EndWith(o.Key switch
             {
                 "path_tracing" => "Applies after a restart.",
-                "fsr" => "Applies at once.",
+                "fsr" or "screenshot_png" => "Applies at once.",
                 _ => "Applies on the next map.",
             }), o.Key);
 
@@ -310,6 +310,26 @@ public class GameOptionDialogTests
         d.Call("OnSave");
         Assert.That(store.Saves, Is.EqualTo(new[] { "rt_ao=False" }));
         Assert.That(store.Values["pt_ray_reconstruction"], Is.True);
+    }
+
+    [Test]
+    public void ExperimentalPageIncludesLosslessPngScreenshotOptionDefaultOff()
+    {
+        var store = new Store();
+        var (d, h, page, _) = OpenWithOwn(13, store);
+        d.Call("OnOpenTab", 13);
+        d.Call("OnTabInit", 13);
+        Assert.That(page.Has("screenshot_png"), Is.True);
+        Assert.That(page.Value("screenshot_png"), Is.False, "default is JPEG (off)");
+        Assert.That(h.T.Selected["m_screenshotPng"], Is.False);
+        h.T.Selected["m_screenshotPng"] = true;
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EqualTo(new[] { "screenshot_png=True" }));
+        Assert.That(page.Value("screenshot_png"), Is.True);
+        store.Saves.Clear();
+        d.ResetPages(1);
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EqualTo(new[] { "screenshot_png=False" }));
     }
 
     static (GameOptionDialog, FakeHost) Open(FakeHost h = null)

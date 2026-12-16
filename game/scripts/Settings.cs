@@ -287,6 +287,18 @@ public static class Settings
     }
 
     /// <summary>
+    /// Lossless PNG screenshots beside retail's JPEG (TakeScreenshotJpg @0x141850100, textureutil.cpp:1025-1068): off by
+    /// default (JPEG as in the original client); MS2_SCREENSHOT_PNG=1, or [render] screenshot_png=true in res://local.cfg
+    /// or user://settings.cfg, writes lossless PNG instead. Applies at once.
+    /// </summary>
+    public static bool ScreenshotPng
+    {
+        get => screenshotPng ??= RenderFlag("screenshot_png", false);
+        set => screenshotPng = value;
+    }
+    static bool? screenshotPng;
+
+    /// <summary>
     /// The day and night cycle (Field.DayNight): on an outdoor town or field the lights, fog, sky and sun direction follow
     /// the UTC time of day over a 2 hour cycle, and the lamps rise at night. Off by default (the fields keep their own
     /// light); MS2_DAY_NIGHT=1, or [render] day_night=true in res://local.cfg or user://settings.cfg, turns it on. Each field
@@ -348,6 +360,7 @@ public static class Settings
         "pt_ray_reconstruction" => "MS2_PT_RAY_RECONSTRUCTION",
         "pt_rr_upscale" => "MS2_PT_RR_UPSCALE",
         "pt_effect_glow" => "MS2_PT_EFFECT_GLOW",
+        "screenshot_png" => "MS2_SCREENSHOT_PNG",
         "baked_npc_animation" => "MS2_ANIM_BAKE",
         _ => null,
     };

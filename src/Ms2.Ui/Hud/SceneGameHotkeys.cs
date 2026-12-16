@@ -87,7 +87,11 @@ public static class SceneGameHotkeys
         return false;
     }
 
-    /// <summary>GetTimestampFileName(D3DXIFF_JPG) (textureutil.cpp:940): YYYYMMDD_HHMMSS_NN.jpg.</summary>
-    public static string FormatScreenshotFileName(DateTime localTime, int counter) =>
-        string.Format(CultureInfo.InvariantCulture, "{0:yyyyMMdd_HHmmss}_{1:D2}.jpg", localTime, counter);
+    /// <summary>
+    /// GetTimestampFileName (@0x14184fb20, textureutil.cpp:920-943): YYYYMMDD_HHMMSS_NN.jpg by default (D3DXIFF_JPG,
+    /// matching TakeScreenshotJpg @0x141850100), or .png when the optional lossless PNG screenshot setting is enabled
+    /// (D3DXIFF_PNG, textureutil.cpp:920-921).
+    /// </summary>
+    public static string FormatScreenshotFileName(DateTime localTime, int counter, bool png = false) =>
+        string.Format(CultureInfo.InvariantCulture, "{0:yyyyMMdd_HHmmss}_{1:D2}.{2}", localTime, counter, png ? "png" : "jpg");
 }

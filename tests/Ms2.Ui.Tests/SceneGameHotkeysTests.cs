@@ -134,8 +134,10 @@ public sealed class SceneGameHotkeysTests
     [Test]
     public void FormatScreenshotFileName_MatchesClientTimestamp()
     {
-        string name = SceneGameHotkeys.FormatScreenshotFileName(new DateTime(2026, 12, 7, 9, 5, 3), 4);
-        Assert.That(name, Is.EqualTo("20261207_090503_04.jpg"));
+        string jpg = SceneGameHotkeys.FormatScreenshotFileName(new DateTime(2026, 12, 7, 9, 5, 3), 4);
+        Assert.That(jpg, Is.EqualTo("20261207_090503_04.jpg"));
+        string png = SceneGameHotkeys.FormatScreenshotFileName(new DateTime(2026, 12, 7, 9, 5, 3), 4, png: true);
+        Assert.That(png, Is.EqualTo("20261207_090503_04.png"));
     }
 
     [Test]

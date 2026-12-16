@@ -79,10 +79,12 @@ public partial class HudScene
         if (vp == null) return;
         using var img = vp.GetTexture()?.GetImage();
         if (img == null) return;
+        bool png = Settings.ScreenshotPng;
         string dir = ProjectSettings.GlobalizePath("user://screenshots");
         DirAccess.MakeDirRecursiveAbsolute(dir);
-        string path = System.IO.Path.Combine(dir, $"ms2_{DateTime.UtcNow:yyyyMMdd_HHmmss}.jpg");
-        img.SaveJpg(path);
+        string path = System.IO.Path.Combine(dir, $"ms2_{DateTime.UtcNow:yyyyMMdd_HHmmss}.{(png ? "png" : "jpg")}");
+        if (png) img.SavePng(path);
+        else img.SaveJpg(path);
         GD.Print($"photo studio: screenshot saved to {path}");
     }
 }
