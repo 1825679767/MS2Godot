@@ -32,6 +32,56 @@ public sealed class CastSequenceMemory
 }
 
 /// <summary>One motion of a skill level: the animation sequence it plays, its effect file and what the attack points name.</summary>
+/// <summary>
+/// The first attack's &lt;range&gt; shape on a motion (Unk_RangeShape::Load @0x1408003b0,
+/// unit_1408001f0_skillrangeandtarget.cpp:67; CSkillCollisionManager::Create @0x1417551b0,
+/// skillcollisionmanager.cpp:239-287): box 1, cylinder 2, frustum 3, hole_cylinder 4, none 0.
+/// </summary>
+public readonly record struct SkillRegionRange(
+    int Shape, float Distance, float Width, float EndWidth, float Height,
+    float AddX, float AddY, float AddZ,
+    float OffsetX, float OffsetY, float OffsetZ,
+    float ZRotateDegree)
+{
+    public bool Valid => Shape is >= 1 and <= 4;
+
+    internal static SkillRegionRange Parse(XElement attack)
+    {
+        var r = attack?.Element("range");
+        if (r == null) return default;
+        int shape = ((string)r.Attribute("rangeType")) switch
+        {
+            "box" => 1,
+            "cylinder" => 2,
+            "frustum" => 3,
+            "hole_cylinder" => 4,
+            _ => 0,
+        };
+        if (shape == 0) return default;
+        ParseVec3((string)r.Attribute("rangeAdd"), out float ax, out float ay, out float az);
+        ParseVec3((string)r.Attribute("rangeOffset"), out float ox, out float oy, out float oz);
+        return new SkillRegionRange(
+            shape,
+            SkillTable.FloatAttr(r, "distance"),
+            SkillTable.FloatAttr(r, "width"),
+            SkillTable.FloatAttr(r, "endWidth"),
+            SkillTable.FloatAttr(r, "height"),
+            ax, ay, az, ox, oy, oz,
+            SkillTable.FloatAttr(r, "rangeZRotateDegree"));
+    }
+
+    static void ParseVec3(string raw, out float x, out float y, out float z)
+    {
+        x = y = z = 0f;
+        if (string.IsNullOrEmpty(raw)) return;
+        var p = raw.Split(',');
+        if (p.Length != 3) return;
+        float.TryParse(p[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out x);
+        float.TryParse(p[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out y);
+        float.TryParse(p[2], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out z);
+    }
+}
+
 public sealed class SkillMotion
 {
     public string SequenceName;          // e.g. Attack_01_A; the sequence of the actor's kfm / the player's kf
@@ -114,6 +164,9 @@ public sealed class SkillMotion
     /// <summary>The motion's push cylinder (SkillMotionData::Load, skillleveldata.cpp:1197-1201), the force zone
     /// <see cref="ForceZone"/> reads; all 0 without the attributes.</summary>
     public PushCylinder PushCylinder;
+    /// <summary>The motion's first attack &lt;range&gt; shape (CRegionSkillObject::Init calls
+    /// CSkillCollisionManager::Create(m_spSkill, 0, 0, ...) at regionskillobject.cpp:181,196). All 0 when absent.</summary>
+    public SkillRegionRange AttackRange;
     /// <summary>SkillMotionData's "holdWeapon" and "faceTarget" (skillleveldata.cpp:1196, :1202; m_nHoldWeapon +0xc4,
     /// m_nFaceTarget +0xec), both 1 without the attribute (the constructor @0x1408073a0, :1009, :1018). StateSkill::vfunc_15
     /// @0x1417e92c0 (stateskill.cpp:1095-1102) answers HoldWeapon for the skill state (1 with no motion).</summary>
@@ -238,6 +291,12 @@ public sealed class SkillMotion
             && x.EndEffect == y.EndEffect && x.LoopKeepEffect == y.LoopKeepEffect && x.LoopEndEffect == y.LoopEndEffect
             && F(x.PushCylinder.VelH, y.PushCylinder.VelH) && F(x.PushCylinder.VelV, y.PushCylinder.VelV) && F(x.PushCylinder.Outer, y.PushCylinder.Outer)
             && F(x.PushCylinder.Inner, y.PushCylinder.Inner) && F(x.PushCylinder.Height, y.PushCylinder.Height)
+            && x.AttackRange.Shape == y.AttackRange.Shape && F(x.AttackRange.Distance, y.AttackRange.Distance)
+            && F(x.AttackRange.Width, y.AttackRange.Width) && F(x.AttackRange.EndWidth, y.AttackRange.EndWidth)
+            && F(x.AttackRange.Height, y.AttackRange.Height)
+            && F(x.AttackRange.AddX, y.AttackRange.AddX) && F(x.AttackRange.AddY, y.AttackRange.AddY) && F(x.AttackRange.AddZ, y.AttackRange.AddZ)
+            && F(x.AttackRange.OffsetX, y.AttackRange.OffsetX) && F(x.AttackRange.OffsetY, y.AttackRange.OffsetY) && F(x.AttackRange.OffsetZ, y.AttackRange.OffsetZ)
+            && F(x.AttackRange.ZRotateDegree, y.AttackRange.ZRotateDegree)
             && x.HoldWeapon == y.HoldWeapon && x.FaceTarget == y.FaceTarget && x.WeaponSequenceName == y.WeaponSequenceName
             && x.AttackEffects.AsSpan().SequenceEqual(y.AttackEffects) && x.ActionSkills.AsSpan().SequenceEqual(y.ActionSkills)
             && x.ActionAdditionals.AsSpan().SequenceEqual(y.ActionAdditionals);
@@ -483,6 +542,7 @@ public sealed class SkillTable
                 List<(int, int)> actionSkills = null, actionAdditionals = null;
                 foreach (var a in m.Elements("attack"))
                 {
+                    if (!mo.AttackRange.Valid) mo.AttackRange = SkillRegionRange.Parse(a);
                     mo.AttackPoints.Add((string)a.Attribute("point") ?? "");
                     SkillMotion.AttackEffectRows(a, ref attackEffects);
                     SkillMotion.ChainRows(a, true, ref actionSkills, ref actionAdditionals);
@@ -563,6 +623,8 @@ public sealed class SkillTable
     public SkillStateMove StateMove(int skillId) => stateMoves.TryGetValue(skillId, out var m) ? m : default;
 
     static int Int(XElement e, string name) => e != null && int.TryParse((string)e.Attribute(name), out int v) ? v : 0;
+
+    internal static float FloatAttr(XElement e, string name) => Float(e, name);
 
     static float Float(XElement e, string name) =>
         e != null && float.TryParse((string)e.Attribute(name), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float v) ? v : 0f;

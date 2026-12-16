@@ -96,6 +96,11 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             new Option("chat_log_file", "m_chatLogFile", "Save chat log to file",
                 "Write chat to disk (user://chatlogs). Applies at once."),
         }),
+        ("Combat", new[]
+        {
+            new Option("aoe_telegraph_projection", "m_aoeTelegraphProjection", "Projected enemy AoE telegraphs",
+                "Project enemy AoEs on terrain. Applies at once."),
+        }),
     };
 
     /// <summary>A multi-value choice of the page: its settings key, dropdown control, label, note and item labels (index 0 = default).</summary>

@@ -74,6 +74,8 @@ public sealed class RegionSkillObject
     /// <summary>Whether this region skill is owned by a hostile monster or boss (never a friendly NPC).</summary>
     public bool IsEnemyDanger;
     public uint StartTick;
+    /// <summary>Server tick (ms) at Init, used to derive a known detonation fill window when StartTick &gt; SpawnTick.</summary>
+    public uint SpawnTick;
     public float RotX, RotY;
     public Vec3[] Points;
     public SkillMotion Attr;
@@ -114,6 +116,7 @@ public sealed class RegionSkillObject
         var o = new RegionSkillObject
         {
             Id = id, OwnerId = ownerId, Points = points, Attr = attr, RotX = rotX, RotY = rotY, StartTick = startTick,
+            SpawnTick = serverTick,
             Local = local, OwnerKind = ownerKind,
             IsEnemyDanger = Ms2.Formats.Options.ReadabilityOptions.IsEnemyDanger(ownerKind, fx.IsHostileOwner(ownerId)),
         };
