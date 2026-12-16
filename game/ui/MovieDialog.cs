@@ -93,6 +93,8 @@ public partial class MovieDialog : Node2D
             if (shown || controller.VisibleOnLoad && controller.LoadSetsVisibility)
                 atlasReads = assets.ReadAtlases(view.DrawnAtlases(shown ? null : Host.Entity), controller.Movie);
             if (!shown) atlasWaits = AtlasShowFrames;
+            readAheadClasses = controller.ReadAheadClasses;
+            if (readAheadClasses != null) readAssets = assets;
         }
         foreach (var e in rt.Errors) GD.PushWarning($"[{controller.Movie}] {e}");
         if (perf != null) { openPerf = perf; openedAt = System.Diagnostics.Stopwatch.GetTimestamp(); }
@@ -105,8 +107,10 @@ public partial class MovieDialog : Node2D
     PerfLog.Steps openPerf;
     long openedAt;
 
-    // processed only while an open is being timed (MS2_PERF) or its atlases read ahead wait (the first two shown frames): no per-frame call otherwise
-    public override void _Ready() => SetProcess(openPerf != null || atlasReads != null);
+    // processed only while an open is being timed (MS2_PERF), its atlases read ahead wait (the first two shown frames) or the
+    // read-ahead of its play-time clips' atlases waits (for the loading screen to go, then for the first show): no per-frame
+    // call otherwise
+    public override void _Ready() => SetProcess(openPerf != null || atlasReads != null || readAheadClasses != null);
 
     // the atlases the open reads ahead; the ones the first sync of the shown dialog (the view, a child, processes after
     // this node) did not take are let go at the next frame, or when the dialog leaves the tree first. A dialog shown later
@@ -119,16 +123,38 @@ public partial class MovieDialog : Node2D
     /// two seconds at 30 fps, past a server reply's round trip (the skill book's tab packet).</summary>
     public const int AtlasShowFrames = 60;
 
+    // UiController.ReadAheadClasses: the atlases of the clips the movie makes during play, read ahead once no loading screen
+    // covers the field (off the load's readers and disk) and kept for the first clip's show; the ones it did not take (another
+    // state's: a frame no first show reached) are let go AtlasShowFrames after it, or when the movie leaves the tree first
+    IReadOnlyList<string> readAheadClasses;
+    UiAssets readAssets;
+    UiAssets.AtlasReads classReads;
+    int classWaits = AtlasShowFrames;
+
+    /// <summary>The atlases the clips of <paramref name="classes"/> can draw (<see cref="As3View.ClassAtlases"/>).</summary>
+    public List<string> ClassAtlases(IEnumerable<string> classes) => view.ClassAtlases(classes);
+
+    /// <summary>The read-ahead of <see cref="UiController.ReadAheadClasses"/>'s atlases (null before it starts and once let
+    /// go): the check's view.</summary>
+    internal UiAssets.AtlasReads ClassAtlasReads => classReads;
+
     public override void _Process(double delta)
     {
         if (resizePending) DeliverResize();         // the parent processes before its view, which advances the movie
+        if (readAheadClasses != null && !World.FieldContents.CoverUp)
+        {
+            classReads = readAssets.ReadAtlases(view.ClassAtlases(readAheadClasses), stageController.Movie);
+            readAheadClasses = null;
+            readAssets = null;
+        }
+        else if (classReads != null && classReads.Taken > 0 && --classWaits == 0) { UiAssets.DropAtlasReads(classReads); classReads = null; }
         if (atlasReads != null)
         {
             bool hidden = !atlasFrame && atlasWaits > 0 && !As3View.Shows(Host.Entity);
             if (atlasFrame || hidden && --atlasWaits == 0) { UiAssets.DropAtlasReads(atlasReads); atlasReads = null; }
             else if (!hidden) atlasFrame = true;
         }
-        SetProcess(atlasReads != null);
+        SetProcess(atlasReads != null || readAheadClasses != null || classReads != null);
         if (openPerf == null) return;
         // the first frame after the open: the time until this node is processed; the view (a child, processed after it)
         // then ticks and syncs its display list ("first-sync"), and the frame is drawn ("to-drawn": from the end of that
@@ -242,6 +268,8 @@ public partial class MovieDialog : Node2D
     {
         UiAssets.DropAtlasReads(atlasReads);
         atlasReads = null;
+        UiAssets.DropAtlasReads(classReads);
+        classReads = null;
         Player.CancelDrag();             // closed mid-drag: no capture left behind
         stage?.Remove(Host);
         stage = null;

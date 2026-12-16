@@ -299,6 +299,56 @@ public partial class As3View : Node2D
     }
 
     /// <summary>
+    /// The atlas files a clip of each of <paramref name="classes"/> can draw, without making one: the bitmap fills of the
+    /// shapes its symbol reaches through every frame of its timelines, its buttons' states and the classes placed in them, as
+    /// <see cref="DrawnAtlases"/> names a made clip's. The ones its first frames place come first (each timeline's children
+    /// placed on frame 1, through all of them), then the later frames' (a balloon background's other state): the readers keep
+    /// only <see cref="UiAssets.AtlasesWaiting"/> ahead. The read-ahead of a HUD movie whose first clip comes on an event during
+    /// play (<see cref="Ms2.Ui.UiController.ReadAheadClasses"/>, MovieDialog). A class the movie does not define names none.
+    /// </summary>
+    public List<string> ClassAtlases(IEnumerable<string> classes)
+    {
+        var files = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var main = Player.Main;
+        if (main?.Symbols == null) return files;
+        var sc = Scope(main);
+        var walked = new HashSet<int>();
+        bool firstFrames = true;
+        void Walk(int id)
+        {
+            if (!walked.Add(id)) return;
+            if (main.Get(id) is not JsonObject s)
+            {
+                if (sc.AtlasFile(id) is { Length: > 0 } f && seen.Add(f)) files.Add(f);   // a placed bitmap
+                return;
+            }
+            if (s["bitmaps"] is JsonArray fills)
+                foreach (var b in fills)
+                    if (b?["id"] is JsonValue v && v.TryGetValue<int>(out var bid) && sc.AtlasFile(bid) is { Length: > 0 } f && seen.Add(f)) files.Add(f);
+            if (s["timeline"]?["children"] is JsonArray kids)
+                foreach (var k in kids)
+                    if (!firstFrames || (int?)k?["first"] is null or 0) Child(k);
+            if (s["states"] is JsonArray states)
+                foreach (var k in states) Child(k);
+        }
+        void Child(JsonNode k)
+        {
+            if (k?["id"] is JsonValue v && v.TryGetValue<int>(out var cid)) Walk(cid);
+            else if (k?["class"] is JsonValue c && c.TryGetValue<string>(out var cls)) Class(cls);
+        }
+        void Class(string cls)
+        {
+            if (main.Symbols.OfClass(cls, out int id) != null) Walk(id);
+        }
+        foreach (var cls in classes) Class(cls);
+        firstFrames = false;
+        walked.Clear();
+        foreach (var cls in classes) Class(cls);
+        return files;
+    }
+
+    /// <summary>
     /// The focused field's selection on its text node, in the active colours, black behind white text
     /// (GFX_ACTIVE_SEL_BKCOLOR / GFX_ACTIVE_SEL_TEXTCOLOR); the field that lost the focus is shown once more, in the inactive
     /// colours, grey behind white (the client's EditorKit constructor, sfr_gfx_07.cpp:52), when it kept its selection

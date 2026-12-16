@@ -24,6 +24,9 @@ public sealed class HouseMarkController : UiController
     protected override string EntityMethod => "createEntity";
     protected override bool IsDialog => false;              // a UIHeadUpDisplay
     public override int LoadLayer => CommonDepth.ChatBalloon;   // m_2c = 7
+    public override IReadOnlyList<string> ReadAheadClasses => [MarkClass];   // the first mark shows as the pc comes near a plot
+    /// <summary>The class of each mark's clip, the one createEntity attaches.</summary>
+    public const string MarkClass = "House_Mark";
 
     /// <summary>HouseMarkShowDistance (constants +0x1240, int 2000, constantsblocks.cpp:783).</summary>
     public float ShowDistance = 2000;
