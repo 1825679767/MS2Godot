@@ -232,6 +232,44 @@ public sealed class GameOption
             return DefaultExperimentalScale;
         }
 
+        /// <summary>
+        /// Suggested Experimental UI scale percent on a fresh install for a display's pixel size and OS DPI scale:
+        /// 100% up to 1080p (including 21:9 2560x1080), 130% on 1440p (2560x1440 / 3440x1440 / 5120x1440, matching the
+        /// Experimental slider's 10% step), and 150% on 4K (3840x2160+). Also honours OS DPI scale (>= 1.25x -> 130%,
+        /// >= 1.5x -> 150%) while ensuring the resulting stage stays at least 1280x720.
+        /// </summary>
+        public static int SuggestedFirstRunScale(int displayWidth, int displayHeight, float osScale = 1f)
+        {
+            if (displayWidth < (int)DesignWidth || displayHeight < (int)DesignHeight) return DefaultExperimentalScale;
+            int byRes = displayWidth >= 3840 && displayHeight >= 2160 ? 150
+                : displayWidth >= 2560 && displayHeight >= 1440 ? 130
+                : DefaultExperimentalScale;
+            int byDpi = !float.IsFinite(osScale) ? DefaultExperimentalScale
+                : osScale >= 1.5f ? 150
+                : osScale >= 1.25f ? 130
+                : DefaultExperimentalScale;
+            int want = Math.Max(byRes, byDpi);
+            while (want > DefaultExperimentalScale)
+            {
+                float f = ScaledViewportFactor(displayWidth, displayHeight, 1f, want);
+                if (displayWidth * f >= 1280f - 1f && displayHeight * f >= 720f - 1f) break;
+                want -= 10;
+            }
+            return ClampExperimentalScale(want);
+        }
+
+        /// <summary>
+        /// Resolves whether a fresh-install UI scale should be initialized. Returns null whenever a settings file, an
+        /// existing GameOption.xml, or an explicit env/local.cfg override already exists, or when the display stays at 100%.
+        /// </summary>
+        public static int? ResolveFirstRunScale(bool hasSettingsFile, bool hasGameOptionFile, bool hasOverride,
+            int displayWidth, int displayHeight, float osScale = 1f)
+        {
+            if (hasSettingsFile || hasGameOptionFile || hasOverride) return null;
+            int suggested = SuggestedFirstRunScale(displayWidth, displayHeight, osScale);
+            return suggested > DefaultExperimentalScale ? suggested : null;
+        }
+
         /// <summary>The smallest option a window this wide applies: 0.8 up to 2400 wide, then the one that keeps the stage
         /// <see cref="DesignWidth"/> wide (0.75 at 2560, 0.5 at 3840 and wider).</summary>
         public static float MinScaleFor(float windowWidth) =>

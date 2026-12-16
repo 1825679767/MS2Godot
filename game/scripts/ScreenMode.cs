@@ -103,6 +103,12 @@ public static class ScreenMode
     /// </summary>
     public static void ApplyAtStartup()
     {
+        if (!Headless && Root != null)
+        {
+            var desk0 = Desktop();
+            Settings.ApplyFirstRunUiScale(desk0.Width, desk0.Height, DisplayServer.ScreenGetScale(Screen),
+                hasGameOptionFile: !GameOptions.FromDefault);
+        }
         Ui.UiScale.SetExtraScale(Settings.UiScale);
         Ui.UiScale.SetHudMaxAspect(Settings.HudMaxAspect);
         if (Headless || Root == null) return;

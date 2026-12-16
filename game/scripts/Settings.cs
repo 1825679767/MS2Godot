@@ -1061,6 +1061,47 @@ public static class Settings
     }
     static int? uiScale;
 
+    /// <summary>When non-zero, the first-run UI scale percent suggested on this fresh install for a 1440p/4K display.</summary>
+    public static int FirstRunUiScaleSuggested { get; set; }
+
+    /// <summary>
+    /// On a fresh install (no <c>user://settings.cfg</c>, no <c>GameOption.xml</c>, and no env/local.cfg override),
+    /// initializes <see cref="UiScale"/> to a readable step on 1440p/4K or HiDPI displays and persists it to
+    /// <c>user://settings.cfg</c> when <paramref name="persist"/> is true. Never alters an existing player's scale.
+    /// </summary>
+    public static int ApplyFirstRunUiScale(int displayWidth, int displayHeight, float osScale, bool hasGameOptionFile, bool persist = true)
+    {
+        bool hasSettings = Godot.FileAccess.FileExists(UserConfig);
+        bool hasOverride = SourceOfRenderFlag("ui_scale") != Source.Player;
+        int? suggested = Ms2.Formats.Options.GameOption.Interface.ResolveFirstRunScale(
+            hasSettings, hasGameOptionFile, hasOverride, displayWidth, displayHeight, osScale);
+        if (suggested is not int pct) return 0;
+        UiScale = pct;
+        Ui.UiScale.SetExtraScale(pct);
+        FirstRunUiScaleSuggested = pct;
+        if (persist)
+        {
+            var cfg = new ConfigFile();
+            cfg.Load(UserConfig);
+            cfg.SetValue("render", "ui_scale", pct);
+            var err = cfg.Save(UserConfig);
+            if (err != Error.Ok) GD.PushWarning($"options: {UserConfig} first-run ui_scale not saved ({err})");
+        }
+        GD.Print($"options: first-run UI scale {pct}% for {displayWidth}x{displayHeight} (dpi {osScale:F2})");
+        return pct;
+    }
+
+    /// <summary>Sets <see cref="UiScale"/>, applies it live, and writes <c>[render] ui_scale</c> to <c>user://settings.cfg</c>.</summary>
+    public static Error SaveUiScale(int percent)
+    {
+        UiScale = percent;
+        Ui.UiScale.SetExtraScale(UiScale);
+        var cfg = new ConfigFile();
+        cfg.Load(UserConfig);
+        cfg.SetValue("render", "ui_scale", UiScale);
+        return cfg.Save(UserConfig);
+    }
+
     /// <summary>
     /// Experimental field camera FOV offset in degrees (-15..+45; default 0 = original field FOV).
     /// [game] camera_fov in res://local.cfg or user://settings.cfg, MS2_CAMERA_FOV overrides.

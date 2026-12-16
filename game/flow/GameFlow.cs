@@ -87,6 +87,7 @@ public partial class GameFlow : Node
         Ui.TooltipLayer.Ensure(this);      // GFxManager's init loads the one tooltip movie (LoadTooltipMovie, gfxmanager.cpp:135)
         Ui.MouseCursorLayer.Ensure(this);  // and then the cursor movie (LoadMouseCursorMovie, gfxmanager.cpp:137)
         Ui.StreamerModeBadge.Ensure(this); // corner badge when Streamer mode is on (Experimental options)
+        Ui.FirstRunScaleBanner.Ensure(this); // one-time banner only when a fresh 1440p/4K install picked a readable UI scale
         UiAudio.Ensure(this);              // the UI sounds' players, which outlive every field (PlaySystemSound's FMOD channels)
         Session.Reset();
         Session.GameScene = GameScene;

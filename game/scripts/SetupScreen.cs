@@ -175,6 +175,13 @@ public partial class SetupScreen : Control
 
     void OnStart()
     {
+        if (DisplayServer.GetName() != "headless")
+        {
+            int scr = ScreenMode.Screen;
+            var desk = DisplayServer.ScreenGetSize(scr);
+            Settings.ApplyFirstRunUiScale(desk.X, desk.Y, DisplayServer.ScreenGetScale(scr),
+                hasGameOptionFile: System.IO.File.Exists(GameOptions.FilePath));
+        }
         var err = Settings.Save(dataDir, showNifRow ? nifPath : null);
         if (err != Error.Ok) { status.Text = "Could not save the settings: " + err; return; }
         GameOptions.Load();

@@ -736,6 +736,7 @@ public partial class HudScene : Node, IUiStageHost
         UiScale.SetOptionScale(GameOptions.Current.InterfaceOption.UIScale);
         UiScale.SetExtraScale(Settings.UiScale);
         UiScale.SetHudMaxAspect(Settings.HudMaxAspect);
+        FirstRunScaleBanner.Ensure(this);
         UiScale.Changed -= QueueRelayout;
         UiScale.Changed += QueueRelayout;
         u = UiScale.For(window);
