@@ -264,6 +264,7 @@ void fragment() {
             float s = !own || part.Scale <= 0 ? 1 : part.Scale;
             root.Scale = new Godot.Vector3(s, s, s);
             var holder = new Node3D { Transform = place, Visible = part.StartDelay <= 0 };
+            holder.SetMeta(ModelBuilder.EffectNodeMeta, true);
             root.Position = ownAt;
             holder.AddChild(root);
             host.AddChild(holder);

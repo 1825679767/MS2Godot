@@ -56,17 +56,27 @@ public sealed class ModelBuilder
 
     /// <summary>The meta on a built mesh whose NIF subtree carries a "noOutline" UserPropBuffer tag
     /// (<see cref="ModelMesh.NoOutline"/>; SetHighlight util.cpp:1383-1385, FUN_141b71f20 :1407-1409,
-    /// CollectOutlineTargets ms2outlinepreprocessor.cpp:237-240). The outline pass skips it.</summary>
+    /// CollectOutlineTargets ms2outlinepreprocessor.cpp:237-240) or NiAVObject flag 0x400 (IS_PARTICLE_SYSTEM,
+    /// FUN_14098dfc0 skipped by MS2OutlinePreProcessor::PreRenderProcessList ms2outlinepreprocessor.cpp:116-117).
+    /// The outline pass skips it.</summary>
     public static readonly StringName NoOutlineMeta = "ms2_no_outline";
 
-    /// <summary>Whether <paramref name="mesh"/> came from a "noOutline"-tagged NIF subtree.</summary>
+    /// <summary>Whether <paramref name="mesh"/> came from a "noOutline"-tagged or particle-flagged NIF subtree.</summary>
     public static bool IsNoOutline(Mesh mesh) => mesh != null && mesh.HasMeta(NoOutlineMeta);
+
+    /// <summary>Node meta set on effect roots built as plain models (<see cref="BuildEffect"/>, equivalent to the client's
+    /// EffectNode::ms_RTTI): skipped with their whole subtree by CollectOutlineTargets (@0x1414d39a0,
+    /// ms2outlinepreprocessor.cpp:242-243).</summary>
+    public static readonly StringName EffectNodeMeta = "ms2_effect_node";
+
+    /// <summary>Whether <paramref name="node"/> is a plain-model effect root (<see cref="EffectNodeMeta"/>).</summary>
+    public static bool IsEffectNode(Node node) => node != null && node.HasMeta(EffectNodeMeta);
 
     internal static void TagMaterialType(ArrayMesh mesh, ModelMesh m)
     {
         int type = ModelData.StandardMaterialType(m.Material);
         if (type is >= 1 and <= 3) mesh.SetMeta(MaterialTypeMeta, type);
-        if (m.NoOutline) mesh.SetMeta(NoOutlineMeta, true);
+        if (m.NoOutline || (m.Flags & 0x400) != 0) mesh.SetMeta(NoOutlineMeta, true);
     }
 
     readonly NifSpec spec;
@@ -334,7 +344,12 @@ public sealed class ModelBuilder
         var was = effectNifDir;
         int slash = nifEntry.Replace('\\', '/').LastIndexOf('/');
         effectNifDir = slash < 0 ? "" : nifEntry[..(slash + 1)].Replace('\\', '/').ToLowerInvariant();
-        try { return Build(md, name); }
+        try
+        {
+            var root = Build(md, name);
+            root.SetMeta(EffectNodeMeta, true);
+            return root;
+        }
         finally { effectNifDir = was; }
     }
 
