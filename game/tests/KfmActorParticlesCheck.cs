@@ -228,7 +228,25 @@ public partial class KfmActorParticlesCheck : Node
         if (fx1.IsProcessing()) fails.Add("disco: off (constant UV) should disable _Process");
         if (fx1.MaterialCopies != copiesAfterStart) fails.Add($"disco: off created extra copies ({copiesAfterStart} -> {fx1.MaterialCopies})");
 
-        GD.Print($"kfm actor check: disco shared->copy={copiesAfterStart} (d2={fx2.MaterialCopies}, mask={mask1}), baseR0 {r0Start.Z:F3}->{r0Mid.Z:F3}->{r0End.Z:F3}, steady60f={bytes} B");
+        // Mid-playback replacement (e.g. UseInstanceParams / NodeFade / TextureOverrideEffect) followed by a 1-map update
+        // must preserve both active seq_uv_mask bits (base + glow = 3) on both mesh and glow twin instead of writing a partial mask.
+        using (var replacedM1 = MaterialCopy.Of((ShaderMaterial)m1.GetSurfaceOverrideMaterial(0)))
+        using (var replacedG1 = g1 != null ? MaterialCopy.Of((ShaderMaterial)g1.MaterialOverride) : null)
+        {
+            m1.SetSurfaceOverrideMaterial(0, replacedM1);
+            if (g1 != null) g1.MaterialOverride = replacedG1;
+            var baseOnly = new KfAnimation { Name = "BaseOnly", Duration = 1.0 };
+            baseOnly.TextureTransforms.Add(new KfTextureTransform { Node = "Editable Poly", Map = 0, Operation = 0, Curve = t => 0.35 + 0.5 * t });
+            StringName baseOnlyName = "BaseOnly";
+            fx1.Register(baseOnlyName, baseOnly);
+            fx1.NotifyPlay(baseOnlyName, forceRestart: true);
+        }
+        int meshMaskAfterSwap = (m1.GetSurfaceOverrideMaterial(0) as ShaderMaterial)?.GetShaderParameter(ShaderParam.SeqUvMask).AsInt32() ?? 0;
+        int glowMaskAfterSwap = (g1?.MaterialOverride as ShaderMaterial)?.GetShaderParameter(ShaderParam.SeqUvMask).AsInt32() ?? 0;
+        if (meshMaskAfterSwap != 3) fails.Add($"disco: mid-playback material replacement dropped mesh seq_uv_mask to {meshMaskAfterSwap}, want 3");
+        if (g1 != null && glowMaskAfterSwap != 3) fails.Add($"disco: mid-playback material replacement dropped glow seq_uv_mask to {glowMaskAfterSwap}, want 3");
+
+        GD.Print($"kfm actor check: disco shared->copy={copiesAfterStart} (d2={fx2.MaterialCopies}, mask={mask1}, postSwapMask={meshMaskAfterSwap}/{glowMaskAfterSwap}), baseR0 {r0Start.Z:F3}->{r0Mid.Z:F3}->{r0End.Z:F3}, steady60f={bytes} B");
         holder.Free();
     }
 

@@ -421,6 +421,26 @@ public sealed partial class ActorSeqEffects : Node
         }
     }
 
+    static int PreserveSeqUvMask(ShaderMaterial copy, UvMeshSlot slot, int prevMask, int[] maskBits)
+    {
+        if (prevMask == 0) return 0;
+        using var mv = copy.GetShaderParameter(ShaderParam.SeqUvMask);
+        int copiedMask = mv.VariantType == Variant.Type.Int ? mv.AsInt32() : 0;
+        int merged = prevMask | copiedMask;
+        if ((prevMask & ~copiedMask) != 0)
+        {
+            for (int cm = 0; cm < 5; cm++)
+            {
+                int bit = maskBits[cm];
+                if (bit == 0 || (prevMask & bit) == 0) continue;
+                copy.SetShaderParameter(ParamR0[cm], slot.LastR0[cm]);
+                copy.SetShaderParameter(ParamR1[cm], slot.LastR1[cm]);
+            }
+            copy.SetShaderParameter(ShaderParam.SeqUvMask, merged);
+        }
+        return merged;
+    }
+
     ShaderMaterial EnsureMeshMat(UvMeshSlot slot)
     {
         if (slot.Mesh == null || !IsInstanceValid(slot.Mesh)) return null;
@@ -433,9 +453,10 @@ public sealed partial class ActorSeqEffects : Node
         var copy = MaterialCopy.Of(src);
         copy.Shader = form;
         slot.Mesh.SetSurfaceOverrideMaterial(0, copy);
+        int prevMask = slot.OwnMat != null ? slot.MeshMask : 0;
         if (slot.OwnMat != null) slot.OwnMat.Dispose();
         slot.OwnMat = copy;
-        slot.MeshMask = 0;
+        slot.MeshMask = PreserveSeqUvMask(copy, slot, prevMask, MeshMaskBit);
         MaterialCopies++;
         return copy;
     }
@@ -451,9 +472,10 @@ public sealed partial class ActorSeqEffects : Node
         var copy = MaterialCopy.Of(cur);
         copy.Shader = form;
         slot.GlowMesh.MaterialOverride = copy;
+        int prevMask = slot.OwnGlowMat != null ? slot.GlowMask : 0;
         if (slot.OwnGlowMat != null) slot.OwnGlowMat.Dispose();
         slot.OwnGlowMat = copy;
-        slot.GlowMask = 0;
+        slot.GlowMask = PreserveSeqUvMask(copy, slot, prevMask, GlowMaskBit);
         MaterialCopies++;
         return copy;
     }
