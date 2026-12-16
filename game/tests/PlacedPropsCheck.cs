@@ -41,6 +41,26 @@ public partial class PlacedPropsCheck : Node3D
     // DarkWind (KFM function cube with EffectUVDistortionMaskWrap_HO detail slot), Tree (copies-drawn Transparency cube) — all in both data sets
     const int Notice = 50400242, Toilet = 50400054, DarkWind = 50710013, Tree = 50200005;
 
+    sealed partial class ErrorCapture : Logger
+    {
+        readonly object sync = new();
+        readonly List<string> errors = new();
+
+        public int Count { get { lock (sync) return errors.Count; } }
+
+        public string Summary() { lock (sync) return string.Join("; ", errors); }
+
+        public override void _LogError(string function, string file, int line, string code, string rationale, bool editorNotify, int errorType,
+            Godot.Collections.Array<ScriptBacktrace> scriptBacktraces)
+        {
+            if (errorType == (int)ErrorType.Warning) return;
+            var text = !string.IsNullOrWhiteSpace(rationale) ? rationale : code;
+            var first = (text ?? "").Trim().Split('\n')[0];
+            lock (sync) errors.Add(string.IsNullOrEmpty(file) ? first : $"{first} ({System.IO.Path.GetFileName(file)}:{line})");
+        }
+    }
+
+    ErrorCapture errorLog;
     readonly List<string> fails = new();
     readonly List<(string Name, Action Act, Action Verify)> steps = new();
     FieldBuilder fb;
@@ -61,6 +81,8 @@ public partial class PlacedPropsCheck : Node3D
 
     public override void _Ready()
     {
+        errorLog = new ErrorCapture();
+        OS.AddLogger(errorLog);
         old = System.Environment.GetEnvironmentVariable("MS2_PLACED_OLD") != null;
         var packs = PackSet.Shared(Settings.DataDir);
         var builder = new ModelBuilder(ModelBuilder.SharedSpec(Settings.NifXml), packs);
@@ -135,19 +157,32 @@ public partial class PlacedPropsCheck : Node3D
             Expect(fade.Holds(e), "the placed fence is held by its fade");
             Expect(fade.FadingProps(e).Count > 0, $"the placed fence's prop meshes draw the fade ({fade.FadingProps(e).Count})");
         }));
-        int gateBeforeRemove = 0;
-        steps.Add(("remove", () => { gateBeforeRemove = gate.Count; earlyEntity = cubes.EntityAt(early); cells.RemoveCube(early, true); }, () =>
+        int gateBeforeRemove = 0, gateAfterRemove = 0, gateAfterRemoveFaded = 0;
+        steps.Add(("remove", () =>
+        {
+            gateBeforeRemove = gate.Count;
+            earlyEntity = cubes.EntityAt(early);
+            cells.RemoveCube(early, true);
+            gateAfterRemove = gate.Count;
+        }, () =>
         {
             Expect(cubes.NodeAt(early) == null, "the removed fence has no node");
             Expect(!fade.IsTarget(earlyEntity), "the removed fence left the fade");
             Expect(props.NodeOf(earlyEntity) == null && props.MeshesOf(earlyEntity).Count == 0, "the removed fence left the props");
-            Expect(gate.Count == gateBeforeRemove - 1, $"the removed fence left OffscreenAnimation immediately ({gateBeforeRemove} -> {gate.Count})");
+            Expect(gateAfterRemove == gateBeforeRemove - 1 && gate.Count == gateBeforeRemove - 1,
+                $"the removed fence left OffscreenAnimation immediately ({gateBeforeRemove} -> {gateAfterRemove} immediately, {gate.Count} after)");
         }));
-        steps.Add(("remove faded", () => { earlyEntity = cubes.EntityAt(late); cells.RemoveCube(late, true); }, () =>
+        steps.Add(("remove faded", () =>
+        {
+            earlyEntity = cubes.EntityAt(late);
+            cells.RemoveCube(late, true);
+            gateAfterRemoveFaded = gate.Count;
+        }, () =>
         {
             Expect(!fade.IsTarget(earlyEntity) && !fade.Holds(earlyEntity), "the removed faded fence left the fade");
             Expect(fade.Faded == 0, $"no fade left running ({fade.Faded})");
-            Expect(gate.Count == 0, $"no placed prop left in OffscreenAnimation ({gate.Count})");
+            Expect(gateAfterRemoveFaded == 0 && gate.Count == 0,
+                $"no placed prop left in OffscreenAnimation ({gateAfterRemoveFaded} immediately, {gate.Count} after)");
         }));
         int speaker = Key(-5, -9, 1), disco = Key(-9, -9, 1), fence = Key(-5, -5, 1), notice = Key(-7, -9, 1), toilet = Key(-7, -7, 1), darkWind = Key(-9, -7, 1), tree = Key(-5, -7, 1);
         steps.Add(("outline", () =>
@@ -332,9 +367,25 @@ public partial class PlacedPropsCheck : Node3D
         wait = 3;
     }
 
+    public override void _ExitTree()
+    {
+        if (errorLog != null) { OS.RemoveLogger(errorLog); errorLog.Dispose(); errorLog = null; }
+    }
+
     void Finish()
     {
         SetProcess(false);
+        int errCount = 0;
+        string errText = "";
+        if (errorLog != null)
+        {
+            OS.RemoveLogger(errorLog);
+            errCount = errorLog.Count;
+            if (errCount > 0) errText = ": " + errorLog.Summary();
+            errorLog.Dispose();
+            errorLog = null;
+        }
+        Expect(errCount == 0, $"no engine errors logged ({errCount}{errText})");
         GD.Print($"placed props: {(fails.Count == 0 ? "ok" : "FAIL\n  " + string.Join("\n  ", fails))}");
         GetTree().Quit(fails.Count == 0 ? 0 : 1);
     }
