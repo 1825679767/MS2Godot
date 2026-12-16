@@ -71,7 +71,7 @@ public partial class LiveSession
     public bool LeaveSkillHeldItem(int skillId, int heldSkill) => HeldItem.LeaveSkill(skillId, heldSkill, Send);
 
     /// <summary>A target id for the packet log, with what it is here: the own pc, another pc or an npc.</summary>
-    string TargetTag(int id) => id == selfObject ? $"{id}(own)" : remote?.HasUserOrHeld(id) == true ? $"{id}(pc)" : remote?.HasNpc(id) == true ? $"{id}(npc)" : $"{id}";
+    string TargetTag(int id) => id == selfObject ? $"{id}(own)" : remote?.HasUser(id) == true ? $"{id}(pc)" : remote?.HasNpc(id) == true ? $"{id}(npc)" : $"{id}";
 
     /// <summary>The mode 1 sub-mode 0 send of an own attack's targets (StateSkill::FUN_1417ecce0, stateskill.cpp:1370). False offline.</summary>
     public bool SendDamage(Ms2.Net.Packets.SkillDamageRequest req)
@@ -335,7 +335,7 @@ public partial class LiveSession
             {
                 if (LogPackets) GD.Print($"live: state skill 6, skill {st.SkillId} level {st.Level}");
             }
-            else remote?.TakeRecordsAgain(st.ActorId);
+            else remote?.PcOf(st.ActorId)?.States.SetTakesRecords(true);
             return false;
         }
         else return false;

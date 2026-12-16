@@ -232,7 +232,7 @@ public partial class LiveSession
 
         bool Self(int objectId) => objectId != 0 && objectId == s.selfObject && s.player != null && IsInstanceValid(s.player);
 
-        public bool PcExists(int objectId) => Self(objectId) || (s.remote?.HasUserOrHeld(objectId) ?? false);
+        public bool PcExists(int objectId) => Self(objectId) || (s.remote?.HasUser(objectId) ?? false);
         public bool IsLocalPc(int objectId) => Self(objectId);
 
         /// <summary>The own pc's pet fields; another pc's pet item and pet object id are kept by the remote layer (the pet

@@ -101,16 +101,6 @@ public sealed class FieldTracker {
     public IReadOnlyList<NpcState> NpcSnapshot() { lock (gate) return npcs.Values.Select(n => new NpcState { ObjectId = n.ObjectId, NpcId = n.NpcId, Moves = n.Moves, Position = n.Position, YawDegrees = n.YawDegrees }).ToList(); }
     readonly Dictionary<int, Actor> actors = new();
     public ConcurrentQueue<ReplayEvent> Events { get; } = new();
-    /// <summary>Runs as a player's add is queued (on the thread that read it), before the queue's consumer reaches it: a
-    /// consumer starts its slow work for the player there (the dress's model reads).</summary>
-    public Action<UserAddedEvent> UserAdded;
-
-    /// <summary>Queues a player's add and tells <see cref="UserAdded"/>.</summary>
-    public void AddUser(UserAddedEvent e)
-    {
-        Events.Enqueue(e);
-        UserAdded?.Invoke(e);
-    }
     public int SelfObjectId { get; private set; }
     /// <summary>The own object id from a ServerEnter the tracker did not see (a live connection takes it at the entry, before
     /// the field's tracker is made): the own add, the own damage records (owner id) and the own syncs read it.</summary>
@@ -161,7 +151,7 @@ public sealed class FieldTracker {
                 var u = FieldAddUser.Read(p.Reader(), Profile);
                 bool self = u.ObjectId == SelfObjectId;
                 lock (gate) actors[u.ObjectId] = new Actor { ObjectId = u.ObjectId, Name = u.User.Name, Gender = u.User.Gender, IsSelf = self, Position = u.Position, YawDegrees = u.Rotation.Z, Add = u };
-                AddUser(new UserAddedEvent(Time, u, self));
+                Events.Enqueue(new UserAddedEvent(Time, u, self));
                 break;
             }
             case Ms2.Net.Inbound.FieldRemoveUser: {
