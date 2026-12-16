@@ -1,6 +1,11 @@
+using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Numerics;
+using System.Xml.Linq;
 using Maple2.PacketLib.Tools;
+using Ms2.Formats.Model;
+using Ms2.Formats.World;
 using Ms2.Net.Packets;
 using Ms2.Ui.Items;
 using NUnit.Framework;
@@ -554,5 +559,165 @@ public class ConfirmPlacementTests
         Assert.That(Confirm(c, out var s0, new ItemData()), Is.EqualTo(CubeCraftState.PlacementStop.Send));
         Assert.That(Confirm(c, out var s1, new ItemData { InstallStaticAngle = 90f }), Is.EqualTo(CubeCraftState.PlacementStop.Send));
         Assert.That(s1.Yaw, Is.EqualTo(s0.Yaw));
+    }
+
+    [Test]
+    public void IsAdminOnlyOnEnterResolvesOutdoorMixedMapIndoorHomeGuildHouseAndStops()
+    {
+        // Outdoor map with mixed adminOnly groups (like 2000062: group 2 adminOnly, group 13 normal)
+        var table = new UgcMapTable(new Dictionary<int, XDocument>
+        {
+            [2000062] = XDocument.Parse("<ugcmap><group no=\"2\" adminOnly=\"true\"/><group no=\"13\" adminOnly=\"false\"/></ugcmap>"),
+            [2000064] = XDocument.Parse("<ugcmap><group no=\"1\" adminOnly=\"false\"/></ugcmap>"),
+        });
+        var postFlat = new FlatModel { Name = "MS2SalePost", Mixins = { "MS2SalePost", "MS2CubeProp" } };
+        FieldEntity Post(int group, float x, float y, float z) => new()
+        {
+            Raw = new XEntity { Id = "p" + group, ModelName = postFlat.Name, Name = "p" + group, Props = { ["Position"] = $"{x}, {y}, {z}", ["CubeSalableGroup"] = group.ToString() } },
+            Flat = postFlat,
+        };
+        var posts = new SalePosts(new[] { Post(13, 3224f, 1125f, 1800f), Post(2, 5000f, 5000f, 1800f) });
+
+        // Old AdminOnlyOfEveryGroup returned null on 2000062; IsAdminOnlyOnEnter resolves every build-mode path
+        Assert.That(table.AdminOnlyOfEveryGroup(2000062), Is.Null);
+
+        // 1) Outdoor plot near non-admin sale post (own plot / bought-now plot / after re-enter or channel change)
+        Assert.That(CubeCraftState.IsAdminOnlyOnEnter(table, false, 2000062, 0, 0, posts, new Vector3(3101f, 1125f, 1801f), 150f), Is.False);
+        // 2) Outdoor plot far from any sale post (> 255): FUN_1408a18d0 returns 0 -> IsAdminOnly(2000062, 0) = false
+        Assert.That(CubeCraftState.IsAdminOnlyOnEnter(table, false, 2000062, 0, 0, posts, new Vector3(1500f, 3300f, 750f), 150f), Is.False);
+        // 3) Outdoor near adminOnly sale post -> true
+        Assert.That(CubeCraftState.IsAdminOnlyOnEnter(table, false, 2000062, 0, 0, posts, new Vector3(5100f, 5000f, 1800f), 150f), Is.True);
+        // 3b) Leaving before player bind clears pending position (null) so old position near adminOnly post cannot leak
+        Assert.That(CubeCraftState.IsAdminOnlyOnEnter(table, false, 2000062, 0, 0, posts, null, 150f), Is.False);
+        // 4) House interior: reads (homeUgcMap, homeUgcGroup) regardless of outdoor posts
+        Assert.That(CubeCraftState.IsAdminOnlyOnEnter(table, true, 62000000, 2000062, 13, null, null, 150f), Is.False);
+        Assert.That(CubeCraftState.IsAdminOnlyOnEnter(table, true, 62000000, 2000062, 2, null, null, 150f), Is.True);
+        // 5) Guild house (indoor, no ugcmap for 61000001, homeUgcMap/Group = 0) -> false
+        Assert.That(CubeCraftState.IsAdminOnlyOnEnter(table, true, 61000001, 0, 0, null, null, 150f), Is.False);
+        // 6) Keep stop when table or field data is missing
+        Assert.That(CubeCraftState.IsAdminOnlyOnEnter(null, false, 2000062, 0, 0, posts, new Vector3(3101f, 1125f, 1801f), 150f), Is.Null);
+        Assert.That(CubeCraftState.IsAdminOnlyOnEnter(table, null, 2000062, 0, 0, posts, new Vector3(3101f, 1125f, 1801f), 150f), Is.Null);
+
+        // End-to-end ConfirmPlacement + locked-item stop preserved
+        var housingState = new HousingState();
+        housingState.Apply(new ResponseCubeHousingGrade(true, 0, 1, 0, Array.Empty<int>()));
+        var locks = new CubeLock
+        {
+            Housing = new HousingTable(XDocument.Parse($"<ms2><housing id=\"{ItemId}\" interiorLevel=\"1\"/><housing id=\"{ItemId + 1}\" interiorLevel=\"5\"/></ms2>")),
+            State = housingState,
+            IsFeatureEnabled = id => id == CubeLock.HousingLevelFeature,
+        };
+        var craft = new CubeCraftState
+        {
+            Owner = new Owner(),
+            Locks = locks,
+            ConstructionUnlockOnEnter = () => CubeCraftState.ConstructionUnlock(
+                CubeCraftState.IsAdminOnlyOnEnter(table, false, 2000062, 0, 0, posts, new Vector3(3101f, 1125f, 1801f), 150f),
+                massiveConstruction: false, ignoredLock: false),
+        };
+        craft.NewPc();
+        craft.ModelAttached();
+        craft.Set(1, 0, Cube, dead: false);
+        craft.CreateGuide(1, 5, new Vector3(1500f, 3300f, 750f), Vector3.Zero, ItemId);
+        Assert.That(craft.ConstructionUnlocked, Is.False);
+        Assert.That(Confirm(craft, out var sent), Is.EqualTo(CubeCraftState.PlacementStop.Send));
+        Assert.That(sent, Is.Not.Null);
+        // Locked item still stops with PlacementStop.Locked (MyPC::FUN_1415302e0)
+        craft.SetCraftItem(new CubeItemInfo { ItemId = ItemId + 1, InstanceId = 78, Count = 1 });
+        Assert.That(craft.ConfirmPlacement(false, _ => new ItemData(), out var blocked), Is.EqualTo(CubeCraftState.PlacementStop.Locked));
+        Assert.That(blocked, Is.Null);
+    }
+}
+
+/// <summary>Whole-list sweep of every UGC map on KMS and GMS2 data: <see cref="CubeCraftState.IsAdminOnlyOnEnter"/> never
+/// leaves <see cref="CubeCraftState.ConstructionUnlocked"/> unknown on any map, including mixed-adminOnly map 2000062, and
+/// lets the guide check recover from red (0) to blue (1) and ConfirmPlacement send.</summary>
+[DataFixture]
+public class ConstructionUnlockDataTests
+{
+    [GameData]
+    [DataCase("MS2_DATA")]
+    [DataCase("MS2_GMS2_DATA")]
+    public void EveryUgcMapAndMixedMap2000062ResolvesUnlockAndGuideCheck(string env)
+    {
+        var packs = TestData.Packs(DataSets.Dir());
+        var ugc = new UgcMapTable(packs);
+        var consts = new ClientConstants(packs, r => r.Elements("v"));
+        float constructDist = consts.Float("ConstructUgcDistance", 0f);
+        Assert.That(constructDist, Is.GreaterThan(0f), $"{env}: ConstructUgcDistance");
+        Assert.That(SalePosts.ConstructSearchRadius(constructDist), Is.EqualTo(255f), $"{env}: search radius");
+
+        // Whole-list sweep over every ugcmap/*.xml in this data set
+        int totalMaps = 0, resolvedMaps = 0, mixedMaps = 0, noFieldData = 0;
+        foreach (var entry in packs.List("Xml"))
+        {
+            if (!entry.StartsWith("ugcmap/", StringComparison.OrdinalIgnoreCase)
+                || !entry.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)) continue;
+            if (!int.TryParse(Path.GetFileNameWithoutExtension(entry), out int mapId)) continue;
+            totalMaps++;
+            if (ugc.AdminOnlyOfEveryGroup(mapId) == null) mixedMaps++;
+            var fd = FieldData.FindById(packs, mapId);
+            if (fd == null) { noFieldData++; continue; }
+            bool? ans = CubeCraftState.IsAdminOnlyOnEnter(ugc, fd.IsIndoor, mapId, 0, 0, null, Vector3.Zero, constructDist);
+            Assert.That(ans, Is.Not.Null, $"{env}: map {mapId} (indoor={fd.IsIndoor}) must resolve without returning null");
+            resolvedMaps++;
+        }
+        TestContext.Out.WriteLine($"{env}: ugcmap sweep total={totalMaps}, resolved={resolvedMaps}, noFieldData={noFieldData}, mixedAdminOnly={mixedMaps}");
+        Assert.That(totalMaps, Is.GreaterThan(100));
+        Assert.That(mixedMaps, Is.GreaterThanOrEqualTo(1), $"{env}: map 2000062 has mixed adminOnly groups");
+
+        // Real map 2000062 (Lith Harbor): mixed adminOnly groups, 6 sale posts, plot 13 near (3101.5, 1125.8, 1801.0)
+        var fdLith = FieldData.FindById(packs, 2000062);
+        Assert.That(fdLith, Is.Not.Null);
+        Assert.That(fdLith.IsIndoor, Is.False);
+        Assert.That(ugc.AdminOnlyOfEveryGroup(2000062), Is.Null, $"{env}: confirms old shortcut returned null on 2000062");
+        var flats = new FlatLibrary(packs);
+        var map = FieldMap.Load(packs, flats, fdLith.XBlock);
+        var posts = new SalePosts(map.Entities);
+        Assert.That(posts.Count, Is.GreaterThan(0));
+
+        var nearPlot13 = new Vector3(3101.5f, 1125.8f, 1801.0f);
+        Assert.That(posts.NearestGroup(nearPlot13, SalePosts.ConstructSearchRadius(constructDist)), Is.EqualTo(13));
+        bool? adminNear = CubeCraftState.IsAdminOnlyOnEnter(ugc, fdLith.IsIndoor, 2000062, 0, 0, posts, nearPlot13, constructDist);
+        bool? adminFar = CubeCraftState.IsAdminOnlyOnEnter(ugc, fdLith.IsIndoor, 2000062, 0, 0, posts, new Vector3(1500f, 3300f, 750f), constructDist);
+        Assert.That(adminNear, Is.False);
+        Assert.That(adminFar, Is.False);
+
+        // Verify CubeBuildValidator recovers from Check=0 (red) to Check=1 (blue) on a valid plot cell of 2000062
+        var housing = new HousingTable(packs);
+        var interiors = new CubeInteriorTable(packs);
+        var tables = GameTables.Shared(packs, "en");
+        const int itemId = 50200418;
+        var cubes = new CubeCellMap();
+        cubes.AddMapCube((10, 22, 4), new Vector3(1500f, 3300f, 600f),
+            new CubeTraits { Kind = 1, Group = 13, Floor = 0, Stackable = 0xff });
+        cubes.Plots.SetOwner(13, 0, "owner", 42L);
+        var state = new HousingState();
+        state.Apply(new ResponseCubeHousingGrade(true, 0, 1, 0, Array.Empty<int>()));
+        var ctx = new CubeBuildContext
+        {
+            HasLocalPc = true,
+            AccountId = 42L,
+            HasCraft = true,
+            CraftMode = 0,
+            Cubes = cubes,
+            ItemDataOf = id => tables.Items.Get(id),
+            ObjectDataOf = id => tables.ObjectDataOf(id),
+            HasField = true,
+            IndoorMask = fdLith.IndoorMask,
+            FieldIsHome = fdLith.MapType == 3,
+            Housing = state,
+            Table = housing,
+            UgcMaps = ugc,
+            FieldId = 2000062,
+            Locks = new CubeLock { Housing = housing, Interiors = interiors, State = state },
+        };
+        // With old null unlock, Build() returned Open and Check() returned null (leaving Check=0 stuck red)
+        ctx.ConstructionUnlocked = null;
+        Assert.That(CubeBuildValidator.Check(ctx, (10, 22, 5), new CubeItemInfo { ItemId = itemId }), Is.Null);
+        // With resolved unlock (false), Build() passes and Check() returns 1 (blue)
+        ctx.ConstructionUnlocked = CubeCraftState.ConstructionUnlock(adminNear, false, false);
+        Assert.That(ctx.ConstructionUnlocked, Is.False);
+        Assert.That(CubeBuildValidator.Check(ctx, (10, 22, 5), new CubeItemInfo { ItemId = itemId }), Is.EqualTo(1));
     }
 }

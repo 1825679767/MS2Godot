@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using Ms2.Formats.World;
 using Ms2.Net.Packets;
 using Ms2.Net.Wire;
 using Ms2.Ui.Items;
@@ -182,15 +183,31 @@ public sealed class CubeCraftState
     /// is there and (a) its FUN_1410d55d0(field id, block) is true, or (b) FUN_1408a07b0(field id, current channel, own
     /// account) (<see cref="ConstructionEvents.IsMassiveConstruction"/>, ugcmapdata_1.cpp:158-161), or (c) the own account
     /// is on the ignored construction lock list (<see cref="ConstructionEvents.IsIgnoredConstructionLock"/>); else 0.
-    /// <paramref name="adminOnlyMap"/> is (a), null while unknown: then only a true (b) or (c) gives an answer.
-    /// <para>(a) is FUN_1410d55d0 with FUN_1408a18d0's block (<see cref="CubeBuildContext.IsAdminOnlyGroup"/>): indoors the
-    /// house's pair, else the field's group the block names. STILL-OPEN: the block, the group property of the cube the entity
-    /// search near the pc finds (ugcmapdata_1.cpp:335-351); outdoors the caller answers only when the field's groups agree.</para>
+    /// <paramref name="adminOnlyMap"/> is (a) (<see cref="IsAdminOnlyOnEnter"/>), null while unknown: then only a true (b)
+    /// or (c) gives an answer.
     /// </summary>
     public static bool? ConstructionUnlock(bool? adminOnlyMap, bool massiveConstruction, bool ignoredLock)
     {
         if (adminOnlyMap == true || massiveConstruction || ignoredLock) return true;
         return adminOnlyMap == false ? false : null;
+    }
+
+    /// <summary>
+    /// CubeMapInformationService::FUN_1410d55d0 (@0x1410d55d0, cubemapinformationservice_3.cpp:1176-1184) with
+    /// FUN_1408a18d0 (@0x1408a18d0, ugcmapdata_1.cpp:335-351): indoors returns <c>FUN_1408a06a0(f1b8, f1b4)</c>
+    /// (<paramref name="homeUgcMap"/>, <paramref name="homeUgcGroup"/>); outdoors finds the nearest MS2SalePost group
+    /// within <see cref="SalePosts.ConstructSearchRadius"/> of <paramref name="playerPos"/> (0 when none or no posts) and
+    /// returns <c>FUN_1408a06a0(fieldId, group)</c>. Returns null only when the UGC map table or field data is unavailable.
+    /// </summary>
+    public static bool? IsAdminOnlyOnEnter(UgcMapTable table, bool? isIndoor, int fieldId, int homeUgcMap, int homeUgcGroup,
+        SalePosts posts, Vector3? playerPos, float constructUgcDistance)
+    {
+        if (table == null || isIndoor is not { } indoor) return null;
+        if (indoor) return table.IsAdminOnly(homeUgcMap, homeUgcGroup);
+        int block = posts != null && playerPos is { } pos
+            ? posts.NearestGroup(pos, SalePosts.ConstructSearchRadius(constructUgcDistance))
+            : 0;
+        return table.IsAdminOnly(fieldId, block);
     }
 
     /// <summary>
@@ -800,8 +817,8 @@ public sealed class CubeCraftState
         /// <summary>FUN_14053f870 (the item data table) has no row for the craft's item.</summary>
         NoItemData,
         /// <summary>A craft mode other than 2 while the pc's construction unlock (MyPC m_b15d4, an input of the lock check
-        /// <see cref="CubeLock"/>) is unknown: <see cref="ConstructionUnlocked"/> null or no <see cref="Locks"/>.
-        /// STILL-OPEN: m_b15d4's setter (mypc.cpp:1365-1395) is not ported, so nothing is sent.</summary>
+        /// <see cref="CubeLock"/>) is unknown: <see cref="ConstructionUnlocked"/> null or no <see cref="Locks"/> (for example,
+        /// when the UGC map or housing tables failed to load), so nothing is sent.</summary>
         InventoryCheckOpen,
         /// <summary>A craft mode other than 2 and MyPC::FUN_1415302e0 says the item is locked (cubecraft_2.cpp:955-959):
         /// build notice <see cref="CubeLock.LockedNotice"/>.</summary>
@@ -985,8 +1002,8 @@ public sealed class CubeCraftState
     /// PutDownLiftableAction::vfunc_2 (@0x14095ad50, actionkeyobject.cpp) through GetActiveCubeCraft, then
     /// Unk_PCCubeCraft::ConfirmPlacement (@0x1410aad50, cubecraft_2.cpp:936-1063), in its order: in cube mode 1 it returns
     /// without the pc's construction guide; in craft mode 1 it shows build notice 0x39; it returns without its guide cube
-    /// or the item's data; outside craft mode 2 the lock check comes next (build notice 0x58; it needs the pc's construction unlock, STILL-OPEN until
-    /// its setter is ported); a texture-mesh item needs
+    /// or the item's data; outside craft mode 2 the lock check comes next (build notice 0x58; stops at
+    /// <see cref="PlacementStop.InventoryCheckOpen"/> if the unlock or lock tables are unavailable); a texture-mesh item needs
     /// the craft's uploaded look (notice 0x62); craft mode 2 with an attachable item takes the attach path (<see cref="Attach"/>).
     /// With the cell free it gives RequestCube 10 with the cell's key, a copy of the craft's item and
     /// <see cref="PlacementYaw"/> of the guide's yaw in <paramref name="send"/>. A cube in the cell holding another item

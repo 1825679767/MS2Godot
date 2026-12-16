@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Numerics;
 using Ms2.Formats.World;
 
 namespace Ms2.Ui;
@@ -38,6 +40,57 @@ public sealed class SalePosts
 
     /// <summary>The plot's post (ff8.find), or null.</summary>
     public FieldEntity Of(int group) => byGroup.TryGetValue(group, out var e) ? e : null;
+
+    /// <summary>
+    /// Reads <c>ConstructUgcDistance</c> once constants are available without latching 0 when
+    /// <paramref name="constants"/> returns null (unit_1402ab440_constantsblocks.cpp:777).
+    /// </summary>
+    public static float ReadConstructUgcDistance(ref float? cached, Func<ClientConstants> constants)
+    {
+        if (cached is { } d) return d;
+        if (constants?.Invoke() is not { } c) return 0f;
+        return (cached = c.Float("ConstructUgcDistance", 0f)).Value;
+    }
+
+    /// <summary>
+    /// FUN_1408a18d0's search radius (@0x1408a18d0, ugcmapdata_1.cpp:342-343):
+    /// <c>(float)(unsigned)(GetClientConstants()-&gt;ConstructUgcDistance.Read() * MS2Color(3))</c> (ms2color.h:6-25).
+    /// MS2Color(3) sets b = 3 * 0.003921569f (r = g = a = 0); multiplying by ConstructUgcDistance (150 in both KMS and GMS2)
+    /// clamps b &gt;= 1.0f to 255, giving 255.0f.
+    /// </summary>
+    public static float ConstructSearchRadius(float constructUgcDistance)
+    {
+        float b = constructUgcDistance * (0.003921569f * 3f);
+        uint blue = b >= 1f ? 255u : b <= 0f ? 0u : (uint)(long)(b * 255f + 0.5f);
+        return blue;
+    }
+
+    /// <summary>
+    /// FUN_1408a18d0 (@0x1408a18d0, ugcmapdata_1.cpp:335-351) through CMIS::FUN_1410bb610(3, player, radius, &amp;hits)
+    /// (@0x1410bb610, cubemapinformationservice_3.cpp:3291-3322) and Unk_DkNearer (@0x14112cbc0,
+    /// unit_14112ab60_mapiteratordecrementglue.cpp:178-190): walks ff8 (mask 3 matches both owned via bit 1 and unowned via
+    /// bit 2), keeps every MS2SalePost whose 3D Euclidean distance from <paramref name="playerPos"/> is strictly less than
+    /// <paramref name="radius"/>, and returns the CubeSalableGroup (0x85ef19e7) of the nearest one, or 0 when none is in
+    /// range. No allocation.
+    /// </summary>
+    public int NearestGroup(Vector3 playerPos, float radius)
+    {
+        float bestDist = radius;
+        int bestGroup = 0;
+        bool found = false;
+        foreach (var (group, post) in byGroup)
+        {
+            var p = post.Position;
+            float d = Vector3.Distance(playerPos, new Vector3((float)p.X, (float)p.Y, (float)p.Z));
+            if (d < bestDist || (found && d == bestDist && group < bestGroup))
+            {
+                bestDist = d;
+                bestGroup = group;
+                found = true;
+            }
+        }
+        return bestGroup;
+    }
 
     /// <summary>
     /// The post a plot owner change plays the sale effect at, or null: FUN_1410c4240 plays it after a new owner was set (a

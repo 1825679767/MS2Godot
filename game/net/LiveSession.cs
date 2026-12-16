@@ -3156,6 +3156,7 @@ public partial class LiveSession : Node
         ownTails = null;
         ownTailsAgain = false;
         bindPending = false;
+        selfAddAt = null;
     }
 
     /// <summary>
@@ -3234,6 +3235,7 @@ public partial class LiveSession : Node
         // StateUseFurniture::vfunc_5 runs before the old field's effects are cleared (its end effect, its kept start effect)
         if (player != null && IsInstanceValid(player)) player.LeaveUseFurniture();
         regionSkills.Clear(); RegionSkillLog.Clear(); ClearFieldEffects(); pendingTriggers.Clear(); triggerField = null; ClearGuideCamera();
+        homeUgcMap = 0; homeUgcGroup = 0; cubeLocksTriedThisField = false;
         ResetOwnGems();            // the old MyPC's gem effects go with it
         EffectNifs.Clear();        // the field's load empties m_848 (WorldService::FUN_141bcda90, worldservice_1.cpp:6950)
         FieldProperties.Clear();   // ClearFieldProperties on field leave (worldservice_1.cpp:5368)
@@ -3336,7 +3338,7 @@ public partial class LiveSession : Node
         // MyPC::FUN_1415302e0's tables, loaded with the field rather than at the first placement, after the answer so the
         // field entry does not wait on them; a failed load stays null (ConfirmPlacement stops at InventoryCheckOpen) and is
         // tried again at the next field
-        CubeCraft.Locks ??= CubeLocks();
+        EnsureCubeLocks();
         long ms = moveClock.IsRunning ? moveClock.ElapsedMilliseconds : 0;
         moveClock.Reset();
         GD.Print($"live: ResponseFieldEnter sent, portal {answer.Portal}, map {fieldEntry.Current.MapId}{(ms > 0 ? $", {ms} ms after the move's RequestFieldEnter" : "")}");
@@ -3612,12 +3614,15 @@ public partial class LiveSession : Node
                     SeedHomeCooldowns(u.User.StorageCooldown, u.User.DoctorCooldown);   // PC m_n1184 / m_n1188 (scenestategame.cpp:11152-11153)
                     selfObject = u.ObjectId; SelfInBattle = u.InBattle; selfEmotion = u.InBattle ? 1 : 0; Me.Apply(u); OwnMoveSpeed.Apply(Me.Stats2); player?.SetBattleStance(u.InBattle);
                     NewOwnSetName();   // the new MyPC's CEquipment, then its worn models load
-                    // a new MyPC, then its cube mode (PC::vfunc_135, scenestategame.cpp:11189-11192) before its model is in (vfunc_12)
+                    // Record selfAddAt before CubeCraft.Set so pre-bind OnSetCraftMode and spawn-in-cube-mode reads see the
+                    // unsnapped spawn position (client sets position at scenestategame.cpp:11146-11181 before vfunc_135 at
+                    // :11192, though SetMyPC is in OnObjectCreated at :11214).
+                    selfAddAt = (u.Position, u.Rotation.Z, u.StandCell);
                     CubeCraft.ConstructionUnlockOnEnter ??= ConstructionUnlockOnEnter;
                     CubeCraft.CraftChanged ??= SyncCarriedModel;
+                    if (u.CubeMode != 0) EnsureCubeLocks();
                     CubeCraft.NewPc(); if (CubeCraft.Set(u.CubeMode, u.CraftMode, u.CubeItem, Me.Dead) is { } modeSound) FieldAudio.Instance?.PlayUi(modeSound);
                     BuildGuidesAfterMode(u.CubeMode, u.CraftMode);
-                    selfAddAt = (u.Position, u.Rotation.Z, u.StandCell);
                     bindPending = true; TryBindPlayer();   // OnAddUser builds the MyPC
                     // NotifyCompleteMyPC: CQuestManager FUN_1416ca7a0 (questmanager_2.cpp:749) once the own PC is in (MyPC::vfunc_10,
                     // mypc.cpp:1004); the field answer comes before it, when the level every start check reads is not known yet
