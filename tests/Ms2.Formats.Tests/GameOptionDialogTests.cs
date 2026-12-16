@@ -1489,4 +1489,29 @@ public class GameOptionDialogTests
         page.Save();
         Assert.That(page.HasChanges(), Is.Zero);
     }
+
+    [Test]
+    public void StatusTabTogglesDisplayMyHpGaugeOnSave()
+    {
+        var h = new FakeHost();
+        var d = new GameOptionDialog(h);
+        var page = (StatusOptionPage)d.Page(3);
+        Assert.That(h.Opt.StatusOption.DisplayMyHpGauge, Is.False, "default is false (FUN_14125bdd0)");
+
+        page.Open(1);
+        page.OnTabInit();
+        Assert.That(h.T.Selected["m_displayMyHpGauge"], Is.False);
+
+        h.T.Selected["m_displayMyHpGauge"] = true;
+        page.ReadControls();
+        Assert.That(page.HasChanges(), Is.EqualTo(1));
+        page.Save();
+        Assert.That(h.Opt.StatusOption.DisplayMyHpGauge, Is.True);
+        Assert.That(page.HasChanges(), Is.Zero);
+
+        h.T.Selected["m_displayMyHpGauge"] = false;
+        page.ReadControls();
+        page.Save();
+        Assert.That(h.Opt.StatusOption.DisplayMyHpGauge, Is.False);
+    }
 }

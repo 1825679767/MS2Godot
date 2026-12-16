@@ -831,6 +831,9 @@ public partial class LiveSession : Node
     /// <summary>The own PC picked an EP ball (scenestategame.cpp:2438-2446): its EP plus the ball's, and its max, for the own
     /// EP gauge's SetEp.</summary>
     public event Action<long, long> OwnEpBallPicked;
+    /// <summary>CSceneStateGame::OnStat (@0x1417176b0, scenestategame.cpp:9440-9442) on every own Stat (0x2E) packet:
+    /// calls MyPC::vfunc_74(hp, maxHp) unconditionally, even when HP itself did not change.</summary>
+    public event Action<long, long> OwnStatReceived;
     /// <summary>The skill point state of OnSkillPoint (0x44, scenestategame.cpp:4241).</summary>
     public readonly Ms2.Ui.Skills.SkillPoints SkillPoints = new();
     /// <summary>A SkillBookTree (0x10C) packet, for the skill window's vfunc_79.</summary>
@@ -3595,7 +3598,7 @@ public partial class LiveSession : Node
         try
         {
             bool own = game.Is(p, Inbound.Stat) && p.Body.Length >= 4 && BitConverter.ToInt32(p.Body, 0) == selfObject;
-            if (own) { var st = PlayerStat.Read(p.Reader()); ApplyStat(st); Me.Apply(st); OwnMoveSpeed.Apply(Me.Stats2); }
+            if (own) { var st = PlayerStat.Read(p.Reader()); ApplyStat(st); Me.Apply(st); OwnMoveSpeed.Apply(Me.Stats2); OwnStatReceived?.Invoke(Me.Stats2[PlayerStat.Health], Me.Stats0[PlayerStat.Health]); }
             else remote?.Tracker.Inbound(p);     // others' users and npcs (FieldTracker keeps the rest)
             if (own) { }
             else if (game.Is(p, Inbound.FieldAddUser))

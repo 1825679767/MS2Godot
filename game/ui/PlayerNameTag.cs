@@ -217,6 +217,16 @@ public sealed partial class PlayerNameTag : CanvasLayer
     /// <summary>m_f174 of the own PC (the emotion states' offsetNameTag, 0 otherwise), for the HP bar (FUN_141670390).</summary>
     public float HpBarOffset => player?.HpBarOffset ?? 0;
 
+    /// <summary>UIHudEntity::Entity::vfunc_8 (uihudentity.cpp:200-210): true while the own PC is culled by a hide reason
+    /// without a visible ridee (matching <see cref="Player.HidesNameTag"/>).</summary>
+    public bool BarCulled => player != null && IsInstanceValid(player) && player.Visual is { Visible: false } && player.Mount?.Visual is not { Visible: true };
+
+    /// <summary>PCBase::FUN_141674bc0 (uihpbar.cpp:215-218, uihudentity.cpp:211-212): the own buff list's IsHidden.</summary>
+    public bool BuffHidden => player != null && IsInstanceValid(player) && player.BuffHidden;
+
+    /// <summary>UIHudEntity::Entity::vfunc_8 (uihudentity.cpp:195-198): the own PC is in StateObserver (action state 0x3f).</summary>
+    public bool InObserver => player != null && IsInstanceValid(player) && player.ClientStateId == 0x3f;
+
     /// <summary>The own PC's Eff_UI point this frame (its position when the dummy is missing), null before the player is found.</summary>
     public Vector3? Anchor { get; private set; }
 
