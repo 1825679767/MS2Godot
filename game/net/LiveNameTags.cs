@@ -83,7 +83,7 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
     public LiveNameTags(PackSet packs)
     {
         Name = "LiveNameTags";
-        Layer = 5;                       // with the npcs' and the own tag, under the HUD
+        Layer = MovieLayerHost.WorldCanvasLayer(CommonDepth.NameTag);
         Offset = UiScale.MovieOrigin;
         MovieLayerHost.Bind(this, CommonDepth.NameTag);   // CUIService::HideWorldUI loads the name tag (0x4e5a) into layer 2
         this.packs = packs;

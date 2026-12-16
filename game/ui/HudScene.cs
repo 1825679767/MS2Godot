@@ -82,7 +82,7 @@ public partial class HudScene : Node, IUiStageHost
     long partyMenuShot;                     // --uigen-party-menu ID: the party slot menu of that member
     string hoverShot;                       // --uigen-hover MOVIE:a.b.c (or MOVIE:@x,y): the pointer on that child of a hosted movie, or at that point (its tooltip shows)
     int msgboxShot = -1;                    // --uigen-msgbox KIND: 1 the exit box (Esc, Exit Game); with --uigen-options, 2 the reset box, 3 the unsaved changes box
-    int worldMapShot = -1;                  // --worldmap STEP: the shot opens the world map (M); 1 searches "Henesys", 2 clicks the result; 3 and 4 close it (3 by the key, 4 by its close button) after hovering a tile and the air taxi icon, three open/hover/close cycles
+    int worldMapShot = -1;                  // --worldmap STEP: the shot opens the world map (M); 1 searches "Henesys", 2 clicks the result; 3 and 4 close it (3 by the key, 4 by its close button) after hovering a tile and the air taxi icon, three open/hover/close cycles; 5 zooms it out by the wheel
     int sysmenuShot = -1;                   // --uigen-sysmenu STATE: the shot opens the system menu with Esc; 1 shows the channel combo, 2 opens its list
     string openShot;                        // --uigen-open inventory|myinfo|levelupguide|gamedictionary[:tab:text]|achieve|chatscroll|meratmarket|famepoint|chapterbook:ID[:prologue]|changejob|randomcoupon: the shot opens that window, as I, P or Y does
     string guideShot;                       // --uigen-guide summary:TEXTID|tip:TEXTID|tutorial:TEXTID: the guide pane shows that text
@@ -432,6 +432,10 @@ public partial class HudScene : Node, IUiStageHost
         if (liveHome != null) { liveHome.HomeOptions = null; liveHome.HomeInfoApplied -= OnHomeInfoApplied; liveHome.SaveSlotsUpdated -= OnSaveSlotsUpdated; UnbindCubeBill(liveHome); UnbindHomeInfo(); UnbindRealEstate(); liveHome = null; }
         unwatchChat?.Invoke();
         unwatchChat = null;
+        ChatLog.OpenCopyMenu = null;
+        ChatLog.FileLogger?.Dispose();
+        ChatLog.FileLogger = null;
+        Settings.ChatOptionsChanged -= ApplyChatOptions;
         unwatchCommunityPopup?.Invoke();
         unwatchCommunityPopup = null;
         unwatchNewItems?.Invoke();
@@ -444,6 +448,8 @@ public partial class HudScene : Node, IUiStageHost
         unwatchEventWidgets = null;
         unwatchItemMerge?.Invoke();
         unwatchItemMerge = null;
+        UnwatchPhotoMode();
+        if (hudModel?.Keys != null) hudModel.Keys.LocalKeysSaved -= Settings.SavePhotoModeKeys;
         unwatchPhotoStudio?.Invoke();
         unwatchPhotoStudio = null;
         unwatchItemRemake?.Invoke();
@@ -732,6 +738,7 @@ public partial class HudScene : Node, IUiStageHost
         if (unwatchSidePopup == null) SidePopupPane();
         if (unwatchDuelBar == null) NpcDuelHpBarPane();
         if (unwatchPhotoStudio == null) WatchPhotoStudio();
+        if (unwatchPhotoMode == null) WatchPhotoMode();
         MessageBoxLayer.Ensure(this);       // the client's one message box layer (CUIService::CreateAllDialogs)
         BindBoxAnswers();
         TooltipLayer.Ensure(this);          // and its one tooltip movie (GFxManager LoadTooltipMovie)
@@ -943,6 +950,7 @@ public partial class HudScene : Node, IUiStageHost
     public void Escape()
     {
         if (assets == null) return;
+        if (ExitPhotoModeOnEscape()) return;
         ExitItemPreviewHud();
         if (Ms2.Ui.Hud.FieldEsc.CutScenePanesKey(                                       // the movie pane's layer (2) is asked before the cinematic's (4)
                 () => Ms2Godot.Net.LiveSession.Instance?.Movie.AskExitOnEsc() == true,  // UICutSceneMovie::vfunc_13: box 0x88c
@@ -1669,7 +1677,8 @@ public partial class HudScene : Node, IUiStageHost
         ChatLog.BindGuild(live.Guilds);
         ChatLog.UrlFilterShutdown = () => live.ContentShutdown.IsShutdown(0x3a);
         ChatLog.OpenUserMenu = (x, y, account, character, name, history) =>
-            EnsurePopupMenu().OpenForChatUser(x, y, account, character, name, history, hudModel.HasLocalPlayer ? hudModel.Player : null);
+            EnsurePopupMenu().OpenForChatUser(x, y, account, character, name, history, hudModel.HasLocalPlayer ? hudModel.Player : null,
+                ChatLog.CopyEnabled ? ChatLog.LastMenuLineText : null);
         ChatLog.MoveToHome = RequestChatHomeVisit;
         ChatLog.Wedding = live.Wedding;
         ChatLog.WeddingFacts = BuildHomeVisitState;
@@ -2221,6 +2230,7 @@ public partial class HudScene : Node, IUiStageHost
     /// </summary>
     public void SwapField()
     {
+        ExitPhotoMode(PhotoModeExitReason.FieldChange);
         ExitStateObserverCleanly();                  // StateObserver::vfunc_5 on field unload
         RestoreHideAndSeekHud();                     // HideAndSeek mode 2/3 & hidden props cleanup on field leave
         ResetPvpObserverForFieldExit();              // UIPvPObserverDialog::vfunc_67: clear UIDamageText observer mode on field leave
@@ -2466,9 +2476,30 @@ public partial class HudScene : Node, IUiStageHost
     /// (scenestategame.cpp:2836) the item's name (FUN_140529500, only read for a score's title) and MyPC's cube gate
     /// (FUN_141527eb0: m_15e4, set by the cube responses 0x20 / 0x21, not ported) are left out.
     /// </summary>
+    void ApplyChatOptions()
+    {
+        ChatLog.SetTimestampMode(Settings.ChatTimestamps);
+        ChatLog.CopyEnabled = Settings.ChatCopy;
+        EnsureChatFileLogger();
+    }
+
+    void EnsureChatFileLogger()
+    {
+        if (ChatLog.FileLogger == null && Settings.ChatLogFile)
+            ChatLog.FileLogger = new Ms2.Ui.Hud.ChatFileLogger(ProjectSettings.GlobalizePath("user://chatlogs"));
+        if (ChatLog.FileLogger != null)
+            ChatLog.FileLogger.Enabled = Settings.ChatLogFile;
+    }
+
     void Chat(Control ui)
     {
         var window = ScreenMode.PixelSize(GetWindow());
+        ChatLog.TimestampMode = Settings.ChatTimestamps;
+        ChatLog.CopyEnabled = Settings.ChatCopy;
+        EnsureChatFileLogger();
+        ChatLog.OpenCopyMenu = (x, y, line) => EnsurePopupMenu().OpenForCopyLine(x, y, line);
+        Settings.ChatOptionsChanged -= ApplyChatOptions;
+        Settings.ChatOptionsChanged += ApplyChatOptions;
         if (messengers.Count == 0)
         {
             ChatLog.Model = hudModel;
@@ -2737,6 +2768,21 @@ public partial class HudScene : Node, IUiStageHost
         // the held-state trackers see every key, also while the debug item browser is open: a release that arrives then
         // must not leave the pickup or the left Ctrl held after the window closes
         TrackKeySides(e);     // first: the held reads below and in the frame read the sides it keeps
+        if (PhotoModeActive || Ms2.Ui.InputBlock.PhotoModeActive)
+        {
+            // Single keyboard choke point while Photo Mode is active: only scene hotkeys (Photo Mode toggle, Ctrl+T,
+            // Ctrl+U, Ctrl+Alt+U, screenshot) and Escape exit run, ahead of any hidden open dialog, chat, minimap,
+            // fishing, pickup, camera edit, pad menu, or cast handler. Mouse motion/wheel stay unhandled for Field.
+            if (e is InputEventKey pmKey)
+            {
+                bool sceneHandled = pmKey.Pressed && !pmKey.Echo && SceneGameHotkey(pmKey);
+                var action = Ms2.Ui.Hud.PhotoModeState.DecideKeyInput(true, pmKey.Pressed, pmKey.Echo,
+                    pmKey.Keycode == Key.Escape, sceneHandled);
+                if (action == Ms2.Ui.Hud.PhotoModeKeyAction.ExitOnEscape) ExitPhotoModeOnEscape();
+                if (action != Ms2.Ui.Hud.PhotoModeKeyAction.PassThrough && IsInstanceValid(vp)) vp.SetInputAsHandled();
+            }
+            return;
+        }
         TrackPickupKey(e);
         TrackFishingKey(e);   // UIFishingFloatDialog::vfunc_13: the float game's action key
         MinimapKey(e);        // UIMinimapDialog::vfunc_13: the held minimapExtendView action (Tab)
@@ -2764,6 +2810,7 @@ public partial class HudScene : Node, IUiStageHost
         }
         if (GamePadMenuInput(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // UIGamePadMenuDialog::vfunc_13
         if (TalkPanelSettingKeys(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // UITalkPanelSettingDialog::vfunc_13
+        if (CubePaletteEnterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // ahead of the chat's Return (HudScene.CubePalette)
         if (ChatKeys(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }
         if (CartoonKeys(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // the story book's page keys (HudScene.CartoonBook)
         if (DialogKeys(e))
@@ -2872,7 +2919,8 @@ public partial class HudScene : Node, IUiStageHost
         if (DynamicActionKeys(k)) return true;
         if (CoupleActionKeys(k)) return true;
         PerformanceKeys(k);                                   // CUIService::FUN_141aec690: left Ctrl+P, the key goes on
-        if (SceneGameHotkey(k)) return true;                  // UISceneGame::vfunc_13: left Ctrl+T / Ctrl+U / Ctrl+Alt+U / screenshot 0x493ef
+        if (SceneGameHotkey(k)) return true;                  // UISceneGame::vfunc_13: left Ctrl+T / Ctrl+U / Ctrl+Alt+U / screenshot 0x493ef / photo mode
+        if (k.Keycode == Key.Escape && ExitPhotoModeOnEscape()) return true;
         if (MovieLayerHost.Layers.CurrentSubScene == SubSceneId.UiHidden) return false;   // UISceneGameScreenShot::vfunc_13
         if (field && PartyDpsKeys(k)) return true;
         if (ItemOptionCreateKeys(k, field)) return true;          // UIItemOptionCreateDialog::vfunc_13 Enter/Tab, HandleDebugHotkeys left Ctrl+O
@@ -4339,6 +4387,9 @@ public partial class HudScene : Node, IUiStageHost
             if (keysSentHandler != null) hudModel.Keys.KeysSentToServer -= keysSentHandler;
             hudModel.Keys.KeysSentToServer += keysSentHandler = keySender.SendKeyTableSaveAll;
         }
+        if (Settings.ReadPhotoModeKeys(out int pmPrimary, out int pmSecondary))
+            hudModel.Keys.SetPhotoModeKeys(pmPrimary, pmSecondary);
+        hudModel.Keys.LocalKeysSaved += Settings.SavePhotoModeKeys;
         hudModel.Keys.ApplyInScene(hudModel.ServerKeys, PadDefaultsKind(), ScenePadKind());
         // the own skill system's skill sets live with the session's own pc (a mount's set outlasts a HUD rebuild)
         if (Ms2Godot.Net.LiveSession.Instance is { } setOwner) hudModel.SkillSets = setOwner.OwnSkillSets;
@@ -5016,7 +5067,21 @@ public partial class HudScene : Node, IUiStageHost
             LobbyProfile = (id, key) => GD.Print($"ugc: the lobby's profile key for {id} is not in the field"),
             SaveBuffer = SaveBackBuffer,
         };
+        WireBannerPictures(m.BannerPictures);
         return ugc = m;
+    }
+
+    /// <summary>The banners' pictures to the downloads, the field and the session (CUgcManager's banner map and its draw).</summary>
+    static void WireBannerPictures(Ms2.Ui.Hud.UgcBannerPictures pictures)
+    {
+        pictures.Exists = Ms2Godot.Net.ProfileImageService.FieldBannerExists;                    // FUN_141887dc0's PathFileExistsW
+        pictures.HasEntity = id => Ms2Godot.Net.LiveSession.Instance?.BannerRegistry.Find((uint)id) != null;
+        pictures.FieldId = () => Ms2Godot.Net.LiveSession.Instance?.FieldId ?? 0;
+        pictures.HasDefault = () => Ms2Godot.World.FieldBannerPictures.DefaultPicture != null;   // m_spDefaultTexture
+        pictures.DownloadRequested += (kind, key, name) =>                                         // DownloadBannerImage
+            Ms2Godot.Net.ProfileImageService.FetchFieldBanner(kind, key, name, ok => pictures.Downloaded(kind, key, ok));
+        if (Ms2Godot.Net.LiveSession.Instance is { } live) live.BannerPictures = pictures;
+        Field.Active?.BannerPictures?.Bind(pictures);
     }
 
     /// <summary>CInteractGuildPosterObject::vfunc_10's CUgcManager::OpenGuildPosterUpload(name, house poster id).</summary>
@@ -5843,6 +5908,8 @@ public partial class HudScene : Node, IUiStageHost
         c.DonationDialogOpen = () => ItemBreakOpen && itemBreak.Id == ItemBreakDialogController.DonationUiId;
         c.BreakCanBreak = item => itemBreak?.Mgr?.CanBreakItem(item) ?? false;
         c.BreakAdd = item => itemBreak?.AddFromInventory(item);
+        c.BreakCanAdd = item => itemBreak?.Mgr?.CanAddItem(item) ?? false;                    // the seal's CItemBreakManager::CanAddItem
+        c.LockCanAdd = item => live?.LockBook.CanAdd(item.Record) ?? false;                   // the seal's CItemLockManager::CanAddItem
         c.BreakSlotDropped = (uid, mine) => itemBreak?.DroppedOnInventory(uid, mine);
         c.ItemSound += item => PlayItemSound(item?.Data);
         c.DestroySound += PlayDestroySound;
@@ -6655,6 +6722,7 @@ public partial class HudScene : Node, IUiStageHost
         TickPetAutoPotion();                                  // StateIdlePet::vfunc_3: CPet::FUN_140b11180, the pet's auto potion
         TickObserving();                                      // MyPC's per-frame spectate check (mypc.cpp:2982-2988)
         TickStateObserver();                                  // StateObserver::vfunc_3 (stateobserver.cpp:304-316)
+        TickPhotoMode();                                      // client-only Photo Mode exit guards
         ChatLog.Process();                                    // UIMessengerBrowser::vfunc_15
         if (CommunityPopup is { IsOpen: true }) CommunityPopup.Tick(delta);   // UICommunityPopup::vfunc_15
         foreach (var (_, c) in messengers) c.Process();      // UIMessenger::vfunc_15
@@ -6932,6 +7000,7 @@ public partial class HudScene : Node, IUiStageHost
         if (worldMapShot is 1 or 2 && frames == 240) worldMapSide?.SetPendingSearch("Henesys");
         if (worldMapShot == 2 && frames == 260) worldMapSide?.OnCallback("onClickSearchInfo", new object[] { 2000076u });
         if (worldMapShot is 3 or 4 && frames >= 200) MapTipCycles(frames - 200, worldMapShot == 4);
+        if (worldMapShot == 5 && frames is 240 or 250) WorldMapZoomOut(frames == 240);
         if (windowShot != null)
             foreach (var w in windowShot)
                 if (frames == w[3]) global::Ms2Godot.ScreenMode.ApplyRequest(new Ms2.Formats.Options.WindowRequest(w[0] == 1, false, w[1], w[2]));
@@ -7039,6 +7108,18 @@ public partial class HudScene : Node, IUiStageHost
             return;
         }
         if (!TryHover(parts[0], parts[1])) GD.PushWarning("hover: no hit on " + spec);
+    }
+
+    /// <summary>The --worldmap 5 shot's zoomed-out map: the pointer onto the map, then the wheel down (handleScroll's
+    /// zoomout).</summary>
+    void WorldMapZoomOut(bool pointer)
+    {
+        MovieDialog movie = null;
+        foreach (var m in FindMovies(GetTree().Root))
+            if (m.Host.Id == "uiworldmapdialog") { movie = m; break; }
+        if (movie == null) GD.PushWarning("worldmap: not open for the zoom-out");
+        else if (pointer) movie.Player.MouseMove(640, 380);
+        else movie.Player.Wheel(-3);
     }
 
     /// <summary>The named descendant of the hosted movie with that id, the pointer at the first point of its art the movie's

@@ -10,7 +10,8 @@ namespace Ms2.Ui.Hud;
 /// <list type="bullet">
 /// <item>Left Ctrl+Alt+U: toggle mouse cursor visibility (FUN_141b91b20, windowservice.cpp:416-422).</item>
 /// <item>Left Ctrl+U: cycle UI visibility step 0..3 (CUIService::CycleCursor @0x141adbb40, uiservice.cpp:1798-1804;
-/// on region 2 / NA gated on GM level &gt;= 0x34).</item>
+/// the original client gated region 2 / NA on GM level &gt;= 0x34 at uiscenegame.cpp:259, which we intentionally drop
+/// so every player on every region can cycle).</item>
 /// <item>Left Ctrl+T: toggle between field sub scene 0x620001d and UI-hidden sub scene 0x6200020
 /// (UISceneGameScreenShot, uiscenegame.cpp:1689-1765).</item>
 /// <item>Action 0x493ef (screenShot) without Left Ctrl: take a JPEG screenshot (TakeScreenshotJpg @0x141850100,
@@ -49,7 +50,9 @@ public static class SceneGameHotkeys
         Func<int, long, bool> isKeyBoundToAction,
         MovieLayers layers,
         Action toggleCursor,
-        Action takeScreenshot)
+        Action takeScreenshot,
+        Action togglePhotoMode = null,
+        Func<bool> isPhotoModeActive = null)
     {
         if (inputBlocked) return false;
         if (leftCtrlDown)
@@ -61,8 +64,9 @@ public static class SceneGameHotkeys
                     toggleCursor?.Invoke();
                     return true;
                 }
-                bool allow = region != NaRegion || gmLevel >= NaCycleMinGmLevel;
-                if (allow) layers?.CycleVisibleStep();
+                // Intentional divergence from UISceneGame::vfunc_13 (uiscenegame.cpp:258-260): drop the region 2 (NA)
+                // GM-level >= 0x34 gate so every player on every region can cycle UI visibility steps 0..3.
+                layers?.CycleVisibleStep();
                 return true;
             }
             if (key == ToggleUiKey)
@@ -82,10 +86,19 @@ public static class SceneGameHotkeys
             takeScreenshot?.Invoke();
             return true;
         }
+        if (togglePhotoMode != null && isKeyBoundToAction != null && isKeyBoundToAction(key, KeyTable.PhotoModeAction))
+        {
+            togglePhotoMode();
+            return true;
+        }
         return false;
     }
 
-    /// <summary>GetTimestampFileName(D3DXIFF_JPG) (textureutil.cpp:940): YYYYMMDD_HHMMSS_NN.jpg.</summary>
-    public static string FormatScreenshotFileName(DateTime localTime, int counter) =>
-        string.Format(CultureInfo.InvariantCulture, "{0:yyyyMMdd_HHmmss}_{1:D2}.jpg", localTime, counter);
+    /// <summary>
+    /// GetTimestampFileName (@0x14184fb20, textureutil.cpp:920-943): YYYYMMDD_HHMMSS_NN.jpg by default (D3DXIFF_JPG,
+    /// matching TakeScreenshotJpg @0x141850100), or .png when the optional lossless PNG screenshot setting is enabled
+    /// (D3DXIFF_PNG, textureutil.cpp:920-921).
+    /// </summary>
+    public static string FormatScreenshotFileName(DateTime localTime, int counter, bool png = false) =>
+        string.Format(CultureInfo.InvariantCulture, "{0:yyyyMMdd_HHmmss}_{1:D2}.{2}", localTime, counter, png ? "png" : "jpg");
 }

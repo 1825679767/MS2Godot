@@ -1467,7 +1467,7 @@ public sealed class EffectScene
         // the fog-off subtrees as a mesh's (ModelMesh.NoFog): PrepareLoadedNif runs FUN_141567b60 on every loaded nif, effects
         // too (CNifLoadingService::CreateCachedNif, nifeffectparam.cpp:2338), and its walk tests a particle system as any object;
         // LoadBinary has set its flag 0x400 (NiPSParticleSystem.cpp:1282), so the walk always finds it fog-off
-        (_, mat.NoFog, mat.Shimmer) = ModelData.SubtreeTags(n, parent, n.Roots[0], blk);
+        (_, mat.NoFog, mat.Shimmer, mat.NoOutline) = ModelData.SubtreeTags(n, parent, n.Roots[0], blk);
         d.Material = new EffectMesh { Mesh = mat, Node = node, AlphaBoost = ModelData.AlphaBoost(n, blk) };
         // The quads' culled side comes down the scene graph as a mesh's does (ModelData.ReadDrawState): the client draws a
         // system through the same NiDX9RenderState::ApplyStencil as a mesh, and with no NiStencilProperty on it or above it

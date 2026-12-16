@@ -127,10 +127,21 @@ public static class PlayerLook
         IReadOnlyList<EquipItem> tagged = null) =>
         Dress(player, items, force, held, true, tagged) >= 0;
 
+    /// <summary>A window avatar's body (built by <see cref="Build"/>) dressed in <paramref name="items"/> with <paramref name="held"/>
+    /// on layer 5, or back without it for null: PC::vfunc_127 / vfunc_128 of StatePlayInstrument's item (pc.cpp:1400-1426,
+    /// EquipApplier.Reapply; only the changed slots are rebuilt). False when this body was not built here.</summary>
+    public static bool HoldOn(Node3D visual, IEnumerable<EquipItem> items, EquipItem held) =>
+        visual != null && GodotObject.IsInstanceValid(visual) && items != null && dressers.TryGetValue(visual, out var d)
+        && d.Equip.Reapply(visual, items, null, held);
+
 #if MS2_TESTHOOKS
     /// <summary>The item whose model is built in a slot of the body <see cref="Build"/> dressed, else 0.</summary>
     public static int BuiltItem(Player player, EquipSlot slot) =>
         player?.Visual is { } v && dressers.TryGetValue(v, out var d) ? d.Equip.BuiltItem(v, slot) : 0;
+
+    /// <summary>The item whose model is built in a slot of a body <see cref="Build"/> dressed (a window avatar's), else 0.</summary>
+    public static int BuiltItemOn(Node3D visual, EquipSlot slot) =>
+        visual != null && dressers.TryGetValue(visual, out var d) ? d.Equip.BuiltItem(visual, slot) : 0;
 
     /// <summary>The model name built in a slot of the body <see cref="Build"/> dressed (the variant the worn cap picked), else null.</summary>
     public static string BuiltModelName(Player player, EquipSlot slot) =>

@@ -52,11 +52,13 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     /// <summary>An effect xml's light part (CLightEffect, lighteffectparam.cpp:363-377): it adds its light at its start delay
     /// and the effect's end destroys it (FieldLights.Start / End), as CombatLayer's lights. The light entity is added at Init
     /// (lighteffectparam.cpp:382, AddEntity) and attached only after m_fStartDelay (:384, :401-411); whether the added but
-    /// unattached entity already lights is STILL-OPEN, so here the light starts at the delay.</summary>
+    /// unattached entity already lights is STILL-OPEN, so here the light starts at the delay. On an actor it follows the
+    /// node it hangs under (<see cref="LightFollow"/>): it starts at that node's place and moves with it each frame.</summary>
     sealed class LiveLight
     {
         public EffectLightParam Param; public Vec3 Pos; public float Born, Start, End; public FieldLight Light; public int Handle;
         public bool Hidden;   // CLightEffect::vfunc_10(false): the dimmer 0 (lighteffectparam.cpp:451-456)
+        public LightFollow Follow;
     }
     readonly List<LiveLight> lights = new();
     public readonly RegionSkillObjects Objects = new();
@@ -68,6 +70,9 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     public RegionSkills(PackSet packs, ModelBuilder builder)
     {
         this.packs = packs; this.builder = builder;
+        // the models it hangs are Effect pack nifs, whose textures the client finds under the Effect pack's textures
+        // (CFileSystem::FindTexturePath, filesystem.cpp:708-747, over FUN_14039ee50's list, :1354-1363) on any builder
+        if (Array.IndexOf(builder.TextureArchives, EffectArchive) < 0) builder.TextureArchives = [.. builder.TextureArchives, EffectArchive];
         table = EffectTable.For(packs);
         fadeSeconds = RegionSkillObjects.FadeOutDuration(packs);
         Name = "RegionSkills";
@@ -107,11 +112,17 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     public override void _Process(double delta)
     {
         if (Objects.Objects.Count > 0) Objects.Update(ServerTick, this);
-        for (int i = lights.Count - 1; i >= 0; i--)   // only a start or an end touches the light data
+        for (int i = lights.Count - 1; i >= 0; i--)   // a start, an end and a following light's move touch the light data
         {
             var l = lights[i];
             l.Born += (float)delta;
-            if (l.Light == null && l.Born >= l.Start && l.Born < l.End)
+            bool due = l.Born >= l.Start && l.Born < l.End;
+            if (due && l.Follow != null && l.Follow.Place(out var at))   // FUN_14144b0d0 @0x14144b0d0: the node's world translate
+            {
+                l.Pos = at;
+                if (l.Light != null) FieldLights.Move(l.Light, at);
+            }
+            if (l.Light == null && due)
             {
                 l.Light = FieldLights.Start(l.Param, l.Pos);
                 if (l.Hidden) FieldLights.SetDimmer(l.Light, 0);
@@ -270,10 +281,14 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     readonly List<Ms2.Formats.World.EffectPart> playParts = new();
 
     /// <summary>A region skill's kept effect with its owner's object kind (regionskillobject.cpp:118-124).</summary>
-    public int Spawn(string effect, Xform at, bool always, int randomIndex, int casterKind)
+    public int Spawn(string effect, Xform at, bool always, int randomIndex, int casterKind) =>
+        Spawn(effect, at, always, randomIndex, casterKind, danger: false);
+
+    /// <summary>A region skill's kept effect with its owner's object kind and hostility flag.</summary>
+    public int Spawn(string effect, Xform at, bool always, int randomIndex, int casterKind, bool danger)
     {
         int h = nextHandle;
-        var nodes = Play(effect, at, true, h, null, casterKind, (uint)randomIndex);
+        var nodes = Play(effect, at, true, h, null, casterKind, (uint)randomIndex, danger: danger);
         if (nodes == null) return 0;
         nextHandle++;
         kept[h] = nodes;
@@ -281,10 +296,18 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     }
 
     /// <summary>A region skill's one-shot effect with its owner's object kind (regionskillobject.cpp:238-249).</summary>
-    public void Insert(string effect, Xform at, bool always, int randomIndex, int casterKind) => Play(effect, at, false, 0, null, casterKind, (uint)randomIndex);
+    public void Insert(string effect, Xform at, bool always, int randomIndex, int casterKind) =>
+        Play(effect, at, false, 0, null, casterKind, (uint)randomIndex);
+
+    /// <summary>A region skill's one-shot effect with its owner's object kind and hostility flag.</summary>
+    public void Insert(string effect, Xform at, bool always, int randomIndex, int casterKind, bool danger) =>
+        Play(effect, at, false, 0, null, casterKind, (uint)randomIndex, danger: danger);
 
     /// <summary>The object kind of an object id in the live field (<see cref="LiveSession.ObjectKind"/>), 0 offline.</summary>
     public int ObjectKind(int objectId) => LiveSession.Instance?.ObjectKind(objectId) ?? 0;
+
+    /// <summary>Whether the object id is a hostile NPC in the live field (<see cref="LiveSession.IsHostileOwner"/>), false offline.</summary>
+    public bool IsHostileOwner(int objectId) => LiveSession.Instance?.IsHostileOwner(objectId) ?? false;
 
     /// <summary>FUN_1411a49c0 with an actor target (m_nKind 0, SetActor): a kept effect on the actor; its handle, or 0 when it
     /// did not spawn. Its nif parts follow the actor except attach type 0 ones, which start at its node in the world
@@ -297,16 +320,34 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     /// (stateidle.cpp:720), which is not ported.
     /// <paramref name="points"/> is the request's point list (m_pIds): only with one are lightning parts made
     /// (<see cref="LightningEffect"/>).
-    /// STILL-OPEN: the light parts of such an effect stay where the actor was at the spawn; the following parts hang on the
-    /// actor's root, not on their named node.</summary>
-    public int SpawnOn(string effect, Node3D actor, int casterKind, bool noCull = false, LightningPoints points = null, bool ownerHidden = false)
+    /// Its light parts follow the node they hang under (<see cref="LightFollow"/>).</summary>
+    public int SpawnOn(string effect, Node3D actor, int casterKind, bool noCull = false, LightningPoints points = null, bool ownerHidden = false, bool danger = false)
     {
         if (actor == null || !IsInstanceValid(actor)) return 0;
         int h = nextHandle;
-        var nodes = Play(effect, Identity, true, h, actor, casterKind, noCull: noCull, points: points, ownerHidden: ownerHidden);
+        var nodes = Play(effect, Identity, true, h, actor, casterKind, noCull: noCull, points: points, ownerHidden: ownerHidden, danger: danger);
         if (nodes == null) return 0;
         nextHandle++;
         kept[h] = nodes;
+        return h;
+    }
+
+    /// <summary>A model nif of the Effect archive (<paramref name="asset"/>, a row asset path) hung on <paramref name="actor"/>'s
+    /// own root and kept (its handle, 0 when the file is missing) until <see cref="FadeOut"/>: the instrument row's asset of
+    /// StatePlayInstrument (CNifLoadingService::Load of FUN_140cc2ba0("Effect", asset), AttachChild under the owner entity's
+    /// scene root and Update(0), stateplayinstrumentdata.cpp:282-298). It is no effect part: no effect xml, no lod tags; its
+    /// controllers loop while it hangs. The scene is the field's (one load per file); the instance is made once per hang.</summary>
+    public int HangModel(string asset, Node3D actor)
+    {
+        if (string.IsNullOrEmpty(asset) || actor == null || !IsInstanceValid(actor) || !IsInsideTree()) return 0;
+        var sc = Scene(asset);
+        if (sc == null) return 0;
+        var fx = new EffectInstance(sc, builder, 1e7f, seed++);
+        using (var fxName = new StringName("InstrumentModel_" + seed)) fx.Name = fxName;
+        actor.AddChild(fx);
+        int h = nextHandle++;
+        kept[h] = new List<Node3D> { fx };
+        Spawned++;
         return h;
     }
 
@@ -417,7 +458,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     /// false without one, so CreateEffect makes nothing and the part does not count); it has no view test.</summary>
     List<Node3D> Play(string xml, Xform at, bool keep, int handle, Node3D actor = null,
         int casterKind = Ms2.Audio.SoundMusicEffectState.CasterSystem, uint randomIndex = 0, bool noCull = false,
-        LightningPoints points = null, bool ownerHidden = false)
+        LightningPoints points = null, bool ownerHidden = false, bool danger = false)
     {
         var all = table.Get(xml);
         if (all == null) return null;
@@ -428,7 +469,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
         var skipTable = casterKind != 0 ? Skip : null;   // kind 0 is never out of view (IsOutOfView, effectskipmgr.cpp:136)
         System.Numerics.Vector3? eye = skipTable != null ? Viewer : null;
         // an effect on an actor: the nif parts but attach type 0 ones are its children (they follow it), at in the actor's
-        // own space; sounds and lights take its place at the spawn
+        // own space; sounds take its place at the spawn, lights follow their node (LightFollow)
         Xform world = at;
         if (actor != null)
         {
@@ -480,9 +521,12 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
             }
             if (part.Type == "light" && part.Light != null)
             {
-                var pos = world.Apply(new Vec3(part.Translate[0], part.Translate[1], part.Translate[2]));   // the part's place in the effect's space
+                // on an actor: under its named node, else its model root, followed each frame (CLightEffect::vfunc_3 @0x14144a2d0,
+                // lighteffectparam.cpp:338-347); else at the part's place in the effect's space
+                var follow = actor != null ? LightFollow.On(actor, part) : null;
+                if (follow == null || !follow.Place(out var pos)) pos = world.Apply(new Vec3(part.Translate[0], part.Translate[1], part.Translate[2]));
                 float dur = part.Loop ? 1e7f : part.Duration > 0 ? part.Duration : 0.6f;
-                lights.Add(new LiveLight { Param = part.Light, Pos = pos, Start = part.StartDelay, End = part.StartDelay + dur, Handle = keep ? handle : 0 });
+                lights.Add(new LiveLight { Param = part.Light, Pos = pos, Start = part.StartDelay, End = part.StartDelay + dur, Handle = keep ? handle : 0, Follow = follow });
                 if (keep && part.Loop) looping.Add(handle);
                 continue;
             }
@@ -524,12 +568,13 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
                 CameraMoveEffect.Play(part, owner);
                 continue;
             }
+            bool isDanger = Ms2.Formats.Options.ReadabilityOptions.IsEnemyDanger(casterKind, danger);
             if (part.TypeId == Ms2.Formats.World.EffectSkipTable.TypeSwoosh)
             {
                 // CSwooshEffect on the actor (none on a place, swoosheffectparam.cpp:293-295), tested once made on the swoosh
                 // row (effectservice.cpp:335-343); a loop keeps it until the effect is stopped
                 if (actor == null || SwooshOutOfView(part, actor, casterKind, eye)) continue;
-                if (SwooshEffect.Make(all, part, actor, casterKind, builder, Scene) is not { } sw) continue;
+                if (SwooshEffect.Make(all, part, actor, casterKind, builder, Scene, danger: isDanger) is not { } sw) continue;
                 actor.AddChild(sw);
                 if (keep) nodes.Add(sw);
                 if (keep && part.Loop) looping.Add(handle);
@@ -539,7 +584,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
             if (part.TypeId == Ms2.Formats.World.EffectSkipTable.TypeLightning)
             {
                 // the strip in the world on the request's points; the scene node (the actor here) must be there (:183)
-                if (actor == null || LightningEffect.Make(all, part, points, builder) is not { } le) continue;
+                if (actor == null || LightningEffect.Make(all, part, points, builder, danger: isDanger) is not { } le) continue;
                 actor.AddChild(le);
                 if (keep) nodes.Add(le);
                 if (keep && part.Loop) looping.Add(handle);
@@ -550,7 +595,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
             {
                 // the strip in the world on the request's points, bent by the scene node's rotation (the actor here: a
                 // path segment's holder posed at the magic's scene); without the node the client makes none (vfunc_3)
-                if (actor == null || BeamEffect.Make(all, part, points, actor, builder) is not { } be) continue;
+                if (actor == null || BeamEffect.Make(all, part, points, actor, builder, danger: isDanger) is not { } be) continue;
                 actor.AddChild(be);
                 if (keep) nodes.Add(be);
                 if (keep && part.Loop) looping.Add(handle);
@@ -617,7 +662,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
                 ObjectsSpawned++;
                 if (sc == null) { Spawned++; continue; }
             }
-            var fx = new EffectInstance(sc, builder, duration, seed++, part.UseLighting, true, part.Duration <= 0) { Delay = part.StartDelay };
+            var fx = new EffectInstance(sc, builder, duration, seed++, part.UseLighting, true, part.Duration <= 0, danger: isDanger) { Delay = part.StartDelay };
             using (var fxName = new StringName("RegionSkill_" + seed)) fx.Name = fxName;
             fx.Bird = Ms2.Formats.World.BirdMovement.For(part);   // the part's lerp (nifeffectparam.cpp:693-702)
             fx.GlowLights = true; fx.GlowOwnLight = ownLight;   // a skill effect: its glow lights under the tracer

@@ -182,6 +182,27 @@ uniform bool has_glow = false;
 uniform float glow_scale = 1.0;
 uniform bool alpha_test = false;
 uniform float mat_alpha = 1.0;   // the NiMaterialProperty alpha (1 without a material)
+// The MAP_UV form (ModelBuilder.CharacterForm: a mesh with a detail map, or a texture transform or running uv controller on
+// its base, glow or detail map): the base and glow maps drawn through their NiTextureTransform and uv controllers (field_uv,
+// as the field shaders draw them), and the detail map NiStandardMaterial::HandlePreLightTextureApplication applies after the
+// base map (see fragment()). The controllers run on the scene time (frozen_time stays -1: an actor is dynamic), and the
+// alpha controller with them, as before.
+#ifdef MAP_UV
+#include "res://shaders/field_uv.gdshaderinc"
+#define ALPHA_ANIM_TIME anim_time()
+uniform sampler2D detail_tex : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform bool has_detail = false;
+uniform bool detail_opacity = false;
+uniform bool detail_uv2 = false;
+varying vec2 base_uv;
+varying vec2 glow_uv;
+varying vec2 detail_uv;
+#define BASE_UV base_uv
+#define GLOW_UV glow_uv
+#else
+#define BASE_UV UV
+#define GLOW_UV UV
+#endif
 #include "res://shaders/ms2_alpha_anim.gdshaderinc"
 // the terms the vertex colour (COLOR) stands in for (ModelMesh.VertexColors), and LIGHTING_E (ModelMesh.LightingE)
 uniform bool vc_emissive = false;
@@ -194,8 +215,9 @@ uniform float alpha_ref = 0.5;
 uniform vec3 alpha_clip = vec3(0.0, 1.0, 0.0);
 #ifdef SEQ_UV
 // Per-instance 2x3 texture transform rows driven by a playing KF sequence's NiTextureTransformController evaluators
-// (ModelBuilder.SeqUvForm, ActorSeqEffects): base, glow, normal and gloss maps. Evaluated in fragment() so this form
-// adds zero varying slots and zero instance uniforms.
+// (ModelBuilder.SeqUvForm, ActorSeqEffects): bit 0 base, bit 1 glow, bit 2 normal, bit 3 gloss, bit 4 detail.
+// Evaluated in fragment() so this form adds zero varying slots and zero instance uniforms, and composes cleanly
+// with MAP_UV (falling back to BASE_UV / GLOW_UV / detail_uv when a map's bit is 0).
 uniform vec3 seq_base_r0 = vec3(1.0, 0.0, 0.0);
 uniform vec3 seq_base_r1 = vec3(0.0, 1.0, 0.0);
 uniform vec3 seq_glow_r0 = vec3(1.0, 0.0, 0.0);
@@ -204,6 +226,9 @@ uniform vec3 seq_normal_r0 = vec3(1.0, 0.0, 0.0);
 uniform vec3 seq_normal_r1 = vec3(0.0, 1.0, 0.0);
 uniform vec3 seq_gloss_r0 = vec3(1.0, 0.0, 0.0);
 uniform vec3 seq_gloss_r1 = vec3(0.0, 1.0, 0.0);
+uniform vec3 seq_detail_r0 = vec3(1.0, 0.0, 0.0);
+uniform vec3 seq_detail_r1 = vec3(0.0, 1.0, 0.0);
+uniform int seq_uv_mask = 0;
 vec2 seq_uv(vec2 uv, vec3 r0, vec3 r1) { return vec2(dot(r0, vec3(uv, 1.0)), dot(r1, vec3(uv, 1.0))); }
 #endif
 
@@ -232,6 +257,12 @@ void vertex() {
 	world_binormal = (MODEL_MATRIX * vec4(BINORMAL, 0.0)).xyz;
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	fog_share = no_fog ? 0.0 : ms2_fog_share(VIEW_MATRIX, world_pos, CAMERA_VISIBLE_LAYERS);
+#ifdef MAP_UV
+	// map indices as field_uv's: 0 base, 2 glow, 4 detail (the detail map on its own uv set, NifModel TexMap.UvSet)
+	base_uv = map_uv(0, UV);
+	glow_uv = map_uv(2, UV);
+	detail_uv = map_uv(4, detail_uv2 ? UV2 : UV);
+#endif
 }
 
 // One light's specular intensity: Blinn-Phong with the material glossiness as the power, cut where the light's half-lambert
@@ -409,20 +440,38 @@ vec3 ms2_rt_lin(vec3 c) {
 
 void fragment() {
 #ifdef SEQ_UV
-	vec2 base_uv = seq_uv(UV, seq_base_r0, seq_base_r1);
-	vec2 glow_uv = seq_uv(UV, seq_glow_r0, seq_glow_r1);
-	vec2 normal_uv = seq_uv(UV, seq_normal_r0, seq_normal_r1);
-	vec2 gloss_uv = seq_uv(UV, seq_gloss_r0, seq_gloss_r1);
+	vec2 b_uv = (seq_uv_mask & 1) != 0 ? seq_uv(UV, seq_base_r0, seq_base_r1) : BASE_UV;
+	vec2 g_uv = (seq_uv_mask & 2) != 0 ? seq_uv(UV, seq_glow_r0, seq_glow_r1) : GLOW_UV;
+	vec2 n_uv = (seq_uv_mask & 4) != 0 ? seq_uv(UV, seq_normal_r0, seq_normal_r1) : UV;
+	vec2 gl_uv = (seq_uv_mask & 8) != 0 ? seq_uv(UV, seq_gloss_r0, seq_gloss_r1) : UV;
 #else
-	vec2 base_uv = UV;
-	vec2 glow_uv = UV;
-	vec2 normal_uv = UV;
-	vec2 gloss_uv = UV;
+	vec2 b_uv = BASE_UV;
+	vec2 g_uv = GLOW_UV;
+	vec2 n_uv = UV;
+	vec2 gl_uv = UV;
 #endif
 #ifdef HAS_SEQ_FLIP
-	vec4 t = !has_tex ? vec4(1.0) : seq_flip_base >= 0.0 && (flip_maps & 1) != 0 ? texture(flip_base_tex, vec3(base_uv, seq_flip_base)) : texture(base_tex, base_uv);
+	vec4 t = !has_tex ? vec4(1.0) : seq_flip_base >= 0.0 && (flip_maps & 1) != 0 ? texture(flip_base_tex, vec3(b_uv, seq_flip_base)) : texture(base_tex, b_uv);
 #else
-	vec4 t = !has_tex ? vec4(1.0) : texture(base_tex, base_uv);
+	vec4 t = !has_tex ? vec4(1.0) : texture(base_tex, b_uv);
+#endif
+#ifdef MAP_UV
+	// NiStandardMaterial::HandlePreLightTextureApplication (NiStandardMaterial.cpp:5469-5560) applies the detail map after the
+	// base map: the colour times twice the detail colour (HandleDetailMap, :4765-4774); an MS2StandardMaterial of any type also
+	// multiplies the opacity by the detail alpha (MS2StandardMaterial::HandleDetailMap, ms2standardmaterial.cpp:681-694, the
+	// opacity at :342-343), as field_lit's. A detail map without a base map works on white.
+	if (has_detail) {
+#ifdef SEQ_UV
+		vec2 d_uv = (seq_uv_mask & 16) != 0 ? seq_uv(detail_uv2 ? UV2 : UV, seq_detail_r0, seq_detail_r1) : detail_uv;
+#else
+		vec2 d_uv = detail_uv;
+#endif
+		vec4 dt = texture(detail_tex, d_uv);
+		t.rgb *= dt.rgb * 2.0;
+		if (detail_opacity) {
+			t.a *= dt.a;
+		}
+	}
 #endif
 	// The opacity (ModelMesh.Opacity): the material alpha, or the NiAlphaController's value in its place, or the vertex alpha
 	// where the vertex colour is the term the opacity is split from (NiStandardMaterial.cpp:4436-4450), times the base map's
@@ -457,7 +506,7 @@ void fragment() {
 	vec3 tg = normalize(world_tangent);
 	vec3 bn = normalize(world_binormal);
 	if (has_normal) {
-		vec3 m = texture(normal_tex, normal_uv).rgb * 2.0 - 1.0;
+		vec3 m = texture(normal_tex, n_uv).rgb * 2.0 - 1.0;
 		n = normalize(tg * m.x + bn * m.y + n * m.z);
 	}
 	vec3 cam_pos = INV_VIEW_MATRIX[3].xyz;
@@ -571,7 +620,7 @@ void fragment() {
 
 	vec3 spec = vec3(0.0);
 	if (specular_on) {
-		vec3 g = has_gloss ? texture(gloss_tex, gloss_uv).rgb : vec3(1.0);
+		vec3 g = has_gloss ? texture(gloss_tex, gl_uv).rgb : vec3(1.0);
 		spec = spec_light * mat_specular * g;
 	}
 
@@ -590,7 +639,7 @@ void fragment() {
 	vec3 alb = lighting_e ? vec3(0.0) : dif_m * boost * t.rgb;
 	vec3 extra = spec;
 	if (has_glow && !(chaos_on > 0.5)) {
-		extra += texture(glow_tex, glow_uv).rgb * glow_scale;
+		extra += texture(glow_tex, g_uv).rgb * glow_scale;
 	}
 	vec3 full = (chr && !lighting_e ? emi + ambient * amb_m + diffuse * dif_m : emi) * boost * t.rgb;
 	vec3 sky = chr && !lighting_e ? (ambient * amb_m + sun_ambient * (1.0 - chr_i) * dif_m) * boost * t.rgb : vec3(0.0);
@@ -620,9 +669,9 @@ void fragment() {
 	// a chaos material applies no glow map (GLOWMAPCOUNT && !m_bChaos)
 	if (has_glow && !chaos) {
 #ifdef HAS_SEQ_FLIP
-		c += (seq_flip_glow >= 0.0 && (flip_maps & 2) != 0 ? texture(flip_glow_tex, vec3(glow_uv, seq_flip_glow)).rgb : texture(glow_tex, glow_uv).rgb) * glow_scale;
+		c += (seq_flip_glow >= 0.0 && (flip_maps & 2) != 0 ? texture(flip_glow_tex, vec3(g_uv, seq_flip_glow)).rgb : texture(glow_tex, g_uv).rgb) * glow_scale;
 #else
-		c += texture(glow_tex, glow_uv).rgb * glow_scale;
+		c += texture(glow_tex, g_uv).rgb * glow_scale;
 #endif
 	}
 	c += spec;

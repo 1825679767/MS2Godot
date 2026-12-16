@@ -173,6 +173,12 @@ public sealed class GameOption
         /// check boxes by them and IsIndividualDamageMeterOn / IsChaosDamageMeterOn test them, :1268-1280).</summary>
         public bool IndividualDamageMeterAllowed = true, ChaosDamageMeterAllowed = true;
 
+        /// <summary>The client clamps DamageTextScaleStep to 50..150 (gameoptionstruct.cpp:1225, uigameoptiondialog
+        /// m_damageTextScaleStep). GameOption.xml always loads and saves strictly within this retail range so retail option
+        /// files stay compatible; readability scaling up to <see cref="MaxDamageTextScaleStep"/> (200%) is stored solely in
+        /// user://settings.cfg ([readability] damage_text_scale).</summary>
+        public const int MinDamageTextScaleStep = 50, ClientMaxDamageTextScaleStep = 150, MaxDamageTextScaleStep = 200;
+
         /// <param name="partyDamageMeter">feature 0xbe: without it the chaos damage meter is forced off (:1238-1239)</param>
         public void Load(XDocument d, bool partyDamageMeter)
         {
@@ -185,7 +191,7 @@ public sealed class GameOption
             Xml.ReadInt(d, "interface", "DamageTextScaleStep", ref DamageTextScaleStep);
             Xml.ReadInt(d, "interface", "damageEffectAlpha", ref DamageEffectAlpha);
             UIScale = UIScale <= 0f ? ClientMinScale : Math.Clamp(UIScale, MinScale, MaxScale);   // 0: an unparsable value, as the client's clamp has it
-            DamageTextScaleStep = Math.Clamp(DamageTextScaleStep, 50, 150);
+            DamageTextScaleStep = Math.Clamp(DamageTextScaleStep, MinDamageTextScaleStep, ClientMaxDamageTextScaleStep);
             DamageEffectAlpha = Math.Clamp(DamageEffectAlpha, 0, 100);
             if (!partyDamageMeter) EnableChaosDamageMeter = false;
         }
@@ -251,7 +257,7 @@ public sealed class GameOption
             Xml.WriteBool(d, "interface", "EnableIndividualDamageMeter", EnableIndividualDamageMeter);
             Xml.WriteBool(d, "interface", "EnableChaosDamageMeter", EnableChaosDamageMeter);
             Xml.WriteFloat(d, "interface", "UIScale", UIScale);
-            Xml.WriteInt(d, "interface", "DamageTextScaleStep", DamageTextScaleStep);
+            Xml.WriteInt(d, "interface", "DamageTextScaleStep", Math.Clamp(DamageTextScaleStep, MinDamageTextScaleStep, ClientMaxDamageTextScaleStep));
             Xml.WriteInt(d, "interface", "damageEffectAlpha", DamageEffectAlpha);
         }
     }

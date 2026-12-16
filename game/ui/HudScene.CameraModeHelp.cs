@@ -28,6 +28,7 @@ public partial class HudScene
         }
         var c = cameraModeHelp = new CameraModeHelpDialogController();
         var m = cameraModeHelpMovie = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
+        m.View.AllowInPhotoMode = true;
         c.Unloaded += () =>
         {
             m.Host.Unload();

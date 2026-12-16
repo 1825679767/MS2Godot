@@ -300,13 +300,26 @@ public sealed partial class FieldBuilder
     /// (CInteractGuildPosterObject::UpdatePoster and FUN_141403180, interactobject.cpp:1616-1651; Ms2.Ui.GuildPosterObjects).
     /// </summary>
     public readonly Dictionary<FieldEntity, MultiMeshInstance3D> RankingBoardDecals = new();
-    // the board picture meshes' MultiMeshes by board, until their colour draw is made (NoteBoardDecal)
+
+    /// <summary>
+    /// The picture mesh of every ugc banner (<see cref="IsUgcBanner"/>): the colour draw of the mesh its Index00MeshName names,
+    /// which CUgcManager::FUN_141888770 gives the registered or rolling picture as decal map 0 (ugcmanager_4.cpp:2409-2436),
+    /// and whose own decal CacheBannerObjectTextures keeps (:2594-2634) to put back. A banner's picture mesh draws in a group
+    /// of its own (<see cref="BatchKey"/>); world/FieldBannerPictures sets its material.
+    /// </summary>
+    public readonly Dictionary<FieldEntity, MultiMeshInstance3D> BannerDecals = new();
+    // the board and banner picture meshes' MultiMeshes by entity, until their colour draw is made (NoteBoardDecal)
     readonly Dictionary<MultiMesh, FieldEntity> boardDecalOf = new();
 
     void NoteBoardDecal(MultiMesh mm, MultiMeshInstance3D node)
     {
-        if (boardDecalOf.Count != 0 && boardDecalOf.Remove(mm, out var e)) RankingBoardDecals[e] = node;
+        if (boardDecalOf.Count == 0 || !boardDecalOf.Remove(mm, out var e)) return;
+        if (IsUgcBanner(e)) BannerDecals[e] = node;
+        else RankingBoardDecals[e] = node;
     }
+
+    /// <summary>A placed entity whose Index00MeshName mesh takes a picture: a ranking board or a ugc banner.</summary>
+    static bool HasPictureMesh(FieldEntity e) => Ms2.Ui.InteractDisplayRanking.IsBoard(e) || IsUgcBanner(e);
 
     /// <summary>A ugc banner entity (the MS2UccProp mixin, model 0xc7f9dd65).</summary>
     public static bool IsUgcBanner(FieldEntity e) => e.HasMixin(Ms2.Ui.MouseInteract.UgcBannerMixin);
@@ -413,7 +426,7 @@ public sealed partial class FieldBuilder
             if (!InteractOutlineDraws.TryGetValue(e, out var outline)) InteractOutlineDraws[e] = outline = new List<(MultiMesh, int, Transform3D)>();
             outline.Add((mm, index, xf));
         }
-        if (Ms2.Ui.InteractDisplayRanking.IsBoard(e)
+        if (HasPictureMesh(e)
             && string.Equals(mesh?.FileName, e.Get(Ms2.Ui.InteractDisplayRanking.DecalMeshProperty), StringComparison.Ordinal))
             boardDecalOf[mm] = e;
         if (reactableOf.TryGetValue(e, out var of))
@@ -505,6 +518,7 @@ public sealed partial class FieldBuilder
 
     internal sealed class ModelEntry
     {
+        public string Key;               // the models cache key (an llid, PlacedKey + the pack path, "sg:" + a stem), as DrawsInstance took it
         public ModelData Data;
         public List<(ModelMesh mesh, Transform3D local)> Meshes;
         public List<(ModelMesh mesh, Transform3D local)> Lines;    // the line list meshes (ModelData.Lines), placed as Meshes
@@ -1097,7 +1111,7 @@ public sealed partial class FieldBuilder
             if (asset != null)
             {
                 if (asset.ControllersError != null) GD.PushWarning($"controllers {llid}: {asset.ControllersError}");
-                me = new ModelEntry { Data = asset.Data, Meshes = asset.Meshes, Lines = asset.Lines, Bounds = asset.Bounds, Collision = asset.Collision,
+                me = new ModelEntry { Key = llid, Data = asset.Data, Meshes = asset.Meshes, Lines = asset.Lines, Bounds = asset.Bounds, Collision = asset.Collision,
                                       Overlap = asset.Overlap, Elsewhere = DrawsInstance?.Invoke(llid, asset.Data, asset.Controllers) == true,
                                       AnimatesMaterial = asset.Data.Meshes.Any(m => m.AnimatesMaterial), Particles = asset.Particles };
                 (me.SphereCenter, me.SphereRadius) = ModelSphere(asset.Meshes);
@@ -2198,7 +2212,7 @@ public sealed partial class FieldBuilder
     /// batches too; the light-mask suffix of the group key (LightOff) does that where the lit sets differ.
     /// </summary>
     static string BatchKey(string llid, FieldEntity e) => ShellKey(llid, e)
-        + (Ms2.Ui.InteractDisplayRanking.IsBoard(e) ? "\nboard\n" + e.Raw?.Id : "");   // its own picture (RankingBoardDecals)
+        + (HasPictureMesh(e) ? "\nboard\n" + e.Raw?.Id : "");   // its own picture (RankingBoardDecals, BannerDecals)
 
     static string ShellKey(string llid, FieldEntity e) => ShellOf(e) switch
     {

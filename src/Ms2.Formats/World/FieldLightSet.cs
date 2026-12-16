@@ -94,16 +94,17 @@ public sealed class FieldLightSet
 
     /// <summary>
     /// The effect lights (CLightEffect "EffectPointLight", lighteffectparam.cpp:361-381), the slots after the field's lights up to
-    /// <see cref="MaskBits"/>. Null: a free slot. <see cref="EffectVersion"/> changes when one starts or ends, which is the only time
-    /// the light data changes.
+    /// <see cref="MaskBits"/>. Null: a free slot. <see cref="EffectVersion"/> changes when one starts or ends, the only time a
+    /// slot is taken or freed.
     /// <para>Reach: the effect's entity enters the world after the field's relight; LightService::HandleEntityAddedMessage
     /// (LightService.cpp:380-463) attaches a light of a field without automatic relighting to every scene graph, with no range
     /// test and no priority or MaxPointLights limit, and CEffectService::AttachEntityLight (effectservice.cpp:1780-1815) puts it on
     /// the effect root; removal detaches it from all (LightService.cpp:482-564) when CLightEffect::vfunc_7 destroys the entity. So
     /// the light reaches every receiver, and its only limit is the draw's 8 lights: it is attached last, so a draw that already
     /// holds 8 of the field's lights does not get it (<see cref="EffectUnlit"/>).
-    /// STILL-OPEN: a field with automatic relighting would relight by range and limit; an effect light that follows its parent node
-    /// moves (FUN_14144b0d0) and here it stays where it started.</para>
+    /// An effect light on an actor follows its parent node (FUN_14144b0d0 @0x14144b0d0): its <see cref="FieldLight.Position"/>
+    /// moves with no start or end, so no version change (the game's FieldLights.Move rewrites its place row).
+    /// STILL-OPEN: a field with automatic relighting would relight by range and limit.</para>
     /// </summary>
     public FieldLight[] Effects = Array.Empty<FieldLight>();
     public int EffectVersion;

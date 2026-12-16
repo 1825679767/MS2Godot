@@ -1284,6 +1284,7 @@ public sealed partial class RemotePc : IRemotePc
         States.FreeStateEffects();                    // ~State (state.h:104): the kept state effects stop
         FreeFace();                                   // ~PCBase: ClearEffects (pcbase.cpp:830)
         InstrumentFx.Drop();                          // ~StatePlayInstrument: the kept instrument effects stop
+        InstrumentModels.Drop();                      // its models and held item too (the body goes)
         EffectKeys.Clear();                           // ~PCBase: FUN_141679e90 (pcbase.cpp:831)
         DyeCycles = null;
         Anim.AnimationFinished -= OnAnimationFinished;

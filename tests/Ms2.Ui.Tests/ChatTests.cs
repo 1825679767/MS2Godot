@@ -126,7 +126,7 @@ public class ChatTests
         Assert.That(ChatHtml.Kind(0), Is.EqualTo(1));
         Assert.That(ChatHtml.FixColor("<FONT COLOR=\"#FFFFFE\">", 0xabc), Is.EqualTo("<FONT COLOR='#ABC'>"));
         Assert.That(ChatHtml.FixColor("color=\"#fffffe\"", 0xabc), Is.EqualTo("color=\"#fffffe\""));
-        Assert.That(ChatHtml.ReplaceFontSize(20, "size='12' SIZE=\"18\" size='19'"), Is.EqualTo("size='20' SIZE=\"20\" size='19'"));
+        Assert.That(ChatHtml.ReplaceFontSize(20, "size='12' SIZE=\"18\" size='24' size='25'"), Is.EqualTo("size='20' SIZE=\"20\" size='20' size='25'"));
         Assert.That(ChatHtml.Wcstoi64Hex(" 0xff"), Is.EqualTo(255));
         Assert.That(ChatHtml.Wcstoi64Hex("-10"), Is.EqualTo(-16));
         Assert.That(ChatHtml.Wcstoi64Hex("zz"), Is.EqualTo(0));

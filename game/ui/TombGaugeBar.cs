@@ -46,7 +46,7 @@ public sealed partial class TombGaugeBar : CanvasLayer, IMovieLayer
     public TombGaugeBar(UiAssets ui, ClientConstants constants, Func<Vector3?> anchor, Vector2 window)
     {
         Name = "TombGaugeBar";
-        Layer = 5;
+        Layer = MovieLayerHost.WorldCanvasLayer(Ms2.Ui.CommonDepth.HpBar);
         MovieLayerHost.Bind(this, Ms2.Ui.CommonDepth.HpBar);
         Offset = UiScale.MovieOrigin;
         this.anchor = anchor;

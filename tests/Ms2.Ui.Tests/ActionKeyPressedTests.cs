@@ -51,6 +51,34 @@ public class ActionKeyPressedTests
         Assert.That(Pressed(keys, KeyTable.MoveDownAction, KeyS), Is.False);
     }
 
+    /// <summary>
+    /// The key walk asks the open talk before the build palette (GitHub issue #165): every key the talk's vfunc_13 reads stays
+    /// with the talk, every other palette key goes on. The talk's keys are read as NpcTalk.TalkKeyOf does (Esc, the cancel
+    /// action, the fixed arrows, the move up and down actions) plus the next key (action 0x493e2); the palette's keys are
+    /// FUN_140eee630's (Space 0x39, E, R, C, A, F, W, S, PgUp, PgDn, the digits).
+    /// </summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    [GameData]
+    public void AnOpenTalkKeepsItsKeysFromTheBuildPalette(bool mouse)
+    {
+        var keys = Preset(mouse);
+        TalkCinematicController.TalkKey? TalkKey(int id) =>
+            id == KeyEsc || Pressed(keys, KeyTable.CancelAction, id) ? TalkCinematicController.TalkKey.End
+            : id == KeyUp || Pressed(keys, KeyTable.MoveUpAction, id) ? TalkCinematicController.TalkKey.Up
+            : id == KeyDown || Pressed(keys, KeyTable.MoveDownAction, id) ? TalkCinematicController.TalkKey.Down : null;
+        bool Taken(bool open, int id) =>
+            TalkCinematicController.TakesKeyBeforePalette(open, Pressed(keys, KeyTable.InteractAction, id), TalkKey(id));
+
+        int[] paletteKeys = { 0x39, 0x12, 0x13, 0x2e, 0x1e, 0x21, 0x11, 0x1f, 0x7a, 0x7f, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 };
+        var taken = paletteKeys.Where(id => Taken(true, id)).ToArray();
+        // the keyboard table binds the next key to Space, the mouse table to F (Space jumps) and focus up/down to W and S
+        Assert.That(taken, Is.EquivalentTo(mouse ? new[] { 0x21, 0x11, 0x1f } : new[] { 0x39 }),
+            "the talk keeps its next and focus keys, the palette gets the rest");
+        Assert.That(paletteKeys.Where(id => Taken(false, id)), Is.Empty, "no talk: every key goes to the palette");
+        Assert.That(Taken(true, KeyEsc), Is.True, "Esc ends the talk before it leaves the build mode");
+    }
+
     [Test]
     [GameData]
     public void TheMouseTablesCancelActionIsEsc()

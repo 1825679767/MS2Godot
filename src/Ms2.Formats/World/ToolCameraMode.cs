@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Numerics;
 
 namespace Ms2.Formats.World;
@@ -53,11 +54,30 @@ public sealed class ToolCameraMode
     public const float TurnDegrees = 90f;
     /// <summary>:154-155 the mouse units of that turn.</summary>
     public const float TurnUnits = 512f;
+    /// <summary>Minimum allowed Photo Mode camera radius (MS2 units / cm).</summary>
+    public const float MinPhotoModeRadius = 100f;
+    /// <summary>Small margin (1 cube width, 150 cm) above the retail normal follow camera's max zoom distance.</summary>
+    public const float PhotoModeZoomMargin = 150f;
+    /// <summary>Default client-side Photo Mode maximum distance (MS2 units / cm): retail standard field
+    /// <see cref="FieldCamera.Distance"/> (1100) + <see cref="TargetCameraZoom.DefaultExtraDistance"/> (200) = 1300 cm
+    /// max normal zoom, plus <see cref="PhotoModeZoomMargin"/> (150 cm) = 1450 cm.</summary>
+    public const float DefaultPhotoModeRadius = 1100f + TargetCameraZoom.DefaultExtraDistance + PhotoModeZoomMargin;
+    /// <summary>Hard upper cap (MS2 units / cm) on client-side Photo Mode camera radius.</summary>
+    public const float MaxPhotoModeRadius = DefaultPhotoModeRadius;
+    /// <summary>Player head height above feet (cm) used as the Photo Mode wall-collision sphere-cast origin
+    /// (matches <see cref="FieldCamera.ZoomInHeightOffset"/> = 95 cm inside the 105 cm character capsule).</summary>
+    public const float PhotoModeHeadHeight = 95f;
+    /// <summary>Sphere-cast radius (cm) for client-side Photo Mode wall/geometry collision so the camera never clips
+    /// through terrain, cubes, walls, closed doors, floors, or ceilings.</summary>
+    public const float PhotoModeCollisionRadius = 20f;
 
     /// <summary>The camera setting's position (m_c), MS2 axes.</summary>
     public Vector3 Position;
     /// <summary>The camera setting's rotation (m_18), degrees.</summary>
     public Vector3 Rotation;
+    /// <summary>When &gt; 0, clamps <see cref="Position"/> within this radius (MS2 units) of the target each frame
+    /// (Photo Mode bound; 0 keeps housing / photo studio free camera unbounded).</summary>
+    public float MaxRadius;
     /// <summary>m_78: the move axes, x along the view direction and y along the matrix's column 2.</summary>
     public Vector2 Move;
     /// <summary>m_84: the first framing was done.</summary>
@@ -93,11 +113,60 @@ public sealed class ToolCameraMode
         Axis(Rotation, 0, out var forward);
         float back = n == 0 ? 600f : 200f;
         var pos = target - forward * back;
-        Position = pos;
+        Position = ClampToRadius(pos, target, MaxRadius);
         if (bound is not { } b) return;
         float height = MathF.Max(b.CenterZ - pos.Z, 0f);
-        if (n != 0) Position = pos - forward * b.Radius + new Vector3(0, 0, height);
+        if (n != 0) Position = ClampToRadius(pos - forward * b.Radius + new Vector3(0, 0, height), target, MaxRadius);
         FramePending = false;
+    }
+
+    /// <summary>Clamps a configured Photo Mode radius into [<see cref="MinPhotoModeRadius"/>, <see cref="MaxPhotoModeRadius"/>],
+    /// rejecting non-finite values (NaN, Infinity) back to <see cref="DefaultPhotoModeRadius"/>.</summary>
+    public static float ClampPhotoModeRadius(float radius) =>
+        float.IsFinite(radius) ? Math.Clamp(radius, MinPhotoModeRadius, MaxPhotoModeRadius) : DefaultPhotoModeRadius;
+
+    /// <summary>Parses a configured Photo Mode radius string into [<see cref="MinPhotoModeRadius"/>, <see cref="MaxPhotoModeRadius"/>],
+    /// falling back to <see cref="DefaultPhotoModeRadius"/> for invalid, NaN, or infinite values.</summary>
+    public static float ParsePhotoModeRadius(string value) =>
+        float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out float r) && float.IsFinite(r)
+            ? ClampPhotoModeRadius(r)
+            : DefaultPhotoModeRadius;
+
+    /// <summary>Maximum allowed client-side Photo Mode radius for a field whose normal follow camera zooms to
+    /// <paramref name="fieldCameraDistance"/> + <paramref name="extraDistance"/>: tightens on indoor/close-camera
+    /// fields and never exceeds <see cref="MaxPhotoModeRadius"/> (1450 cm).</summary>
+    public static float PhotoModeMaxRadiusForField(float fieldCameraDistance, float extraDistance = TargetCameraZoom.DefaultExtraDistance)
+    {
+        float dist = float.IsFinite(fieldCameraDistance) && fieldCameraDistance > 0f ? fieldCameraDistance : 1100f;
+        float extra = float.IsFinite(extraDistance) && extraDistance >= 0f ? extraDistance : TargetCameraZoom.DefaultExtraDistance;
+        return ClampPhotoModeRadius(dist + extra + PhotoModeZoomMargin);
+    }
+
+    /// <summary>Effective client-side Photo Mode radius for a field: the configured radius clamped against both
+    /// [<see cref="MinPhotoModeRadius"/>, <see cref="MaxPhotoModeRadius"/>] and the field's normal zoom limit.</summary>
+    public static float EffectivePhotoModeRadius(float configuredRadius, float fieldCameraDistance, float extraDistance = TargetCameraZoom.DefaultExtraDistance) =>
+        MathF.Min(ClampPhotoModeRadius(configuredRadius), PhotoModeMaxRadiusForField(fieldCameraDistance, extraDistance));
+
+    /// <summary>Resolves a wall/geometry sphere-cast from <paramref name="headOrigin"/> to <paramref name="desiredPosition"/>
+    /// with safe travel fraction <paramref name="safeFraction"/> in [0, 1] (1 = unobstructed). Stops the camera at the
+    /// first hit so it cannot pass through terrain, cubes, walls, closed doors, floors, or ceilings. Zero allocation.</summary>
+    public static Vector3 ResolveCollision(Vector3 headOrigin, Vector3 desiredPosition, float safeFraction)
+    {
+        if (!float.IsFinite(safeFraction) || safeFraction >= 1f) return desiredPosition;
+        float f = Math.Clamp(safeFraction, 0f, 1f);
+        return headOrigin + (desiredPosition - headOrigin) * f;
+    }
+
+    /// <summary>Clamps <paramref name="position"/> within a sphere of radius <paramref name="maxRadius"/> centered at
+    /// <paramref name="origin"/> (no-op when <paramref name="maxRadius"/> &lt;= 0 or non-finite). Zero allocation.</summary>
+    public static Vector3 ClampToRadius(Vector3 position, Vector3 origin, float maxRadius)
+    {
+        if (!float.IsFinite(maxRadius) || maxRadius <= 0f) return position;
+        var delta = position - origin;
+        float distSq = delta.LengthSquared();
+        float limitSq = maxRadius * maxRadius;
+        if (distSq <= limitSq || distSq <= 1e-12f) return position;
+        return origin + delta * (maxRadius / MathF.Sqrt(distSq));
     }
 
     /// <summary>
@@ -139,6 +208,7 @@ public sealed class ToolCameraMode
             Axis(Rotation, 2, out var forward);
             Position += (right * move.X + forward * move.Y) * Speed * dt;
         }
+        if (MaxRadius > 0f) Position = ClampToRadius(Position, target, MaxRadius);
     }
 
     /// <summary>The unit column of Matrix3::FromEulerAnglesXYZ of the degrees as plain radians (the matrix is the right-handed

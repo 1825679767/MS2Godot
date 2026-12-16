@@ -56,6 +56,13 @@ public sealed partial class FieldCubes
         foreach (var p in placed.Values)
         {
             if (p.Node == null || !p.Shown || p.Away || !p.Node.Visible) continue;
+            if (p.ByProps)
+            {
+                // a model FieldProps built (FieldProps.BuildPlaced): its meshes as posed now, in the global frame
+                foreach (var m in Props.MeshesOf(p.Entity))
+                    if (GodotObject.IsInstanceValid(m.Node) && m.Node.IsVisibleInTree()) Record(m.Node.Mesh, m.Node.GlobalTransform, toWorld, from, dir);
+                continue;
+            }
             if (p.Node.GetParent() != parent)
             {
                 // a KFM function cube's actor root under the Y-up actor parent: its model meshes in the global frame

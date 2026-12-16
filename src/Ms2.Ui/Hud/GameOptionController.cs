@@ -132,14 +132,15 @@ public sealed class GameOptionController : UiController, IOptionTab
     public AsObject OwnTab => ownTab;
 
     // Placement in the tab, from the Graphics tab: section headers at x 16 (its header texts), section lines at its line's
-    // x and scale, check boxes at its check boxes' x and scale. The steps follow its spacing: line to header 9, header to
-    // control 29 (header 93, check 143 less the slider row), control to control 32, last control to line 31.
-    const double FirstHeaderY = 14, LineToHeader = 9, HeaderToCheck = 29, CheckToNote = 27, NoteToCheck = 30,
-        LastRowToLine = 31, NoteX = 46;
+    // x and scale, check boxes at its check boxes' x and scale, dropdowns at DropdownX alongside their label. The steps
+    // follow its spacing: line to header 9, header to control 29 (header 93, check 143 less the slider row), control to
+    // control 32, last control to line 31.
+    const double FirstHeaderY = 14, LineToHeader = 9, HeaderToCheck = 29, CheckToNote = 27, ChoiceToNote = 32,
+        NoteToCheck = 30, LastRowToLine = 31, NoteX = 46, DropdownX = 220;
 
     /// <summary>Builds our own tab: a GameOptionTab (the class every page of the dialog has) with the Graphics tab's section
-    /// header text, section line and check box, placed as that tab places them, then shows it (updateTab), which runs the
-    /// tab's OnTabInit.</summary>
+    /// header text, section line, check box and dropdown, placed as that tab places them, then shows it (updateTab), which
+    /// runs the tab's OnTabInit.</summary>
     void BuildOwnTab()
     {
         var e = Host.Entity;
@@ -148,7 +149,7 @@ public sealed class GameOptionController : UiController, IOptionTab
             return;
         // the Graphics group's tab: its parts are the templates
         var graphic = (tabs.Items.ElementAtOrDefault(1) as AsArray)?.Items.ElementAtOrDefault(0) as AsDisplayObject;
-        AsTextField header = null; AsDisplayObject line = null, check = null;
+        AsTextField header = null; AsDisplayObject line = null, check = null, dropdown = null;
         if (graphic != null)
             for (int i = 0, n = Rt.ToInt32(Host.Get(graphic, "numChildren")); i < n; i++)
             {
@@ -156,6 +157,7 @@ public sealed class GameOptionController : UiController, IOptionTab
                 if (c is AsTextField t && (string)(t.Symbol?["text"] as System.Text.Json.Nodes.JsonObject)?["initial"] == "$s_gameoption_effectStep") header = t;
                 else if (c?.Class.Name == "bg_inven_line" && line == null) line = c;
                 else if (c != null && Rt.ToString(Host.Get(c, "name")) == "m_vsync") check = c;
+                else if (c != null && Rt.ToString(Host.Get(c, "name")) == "m_shadow") dropdown = c;
             }
         if (header == null || line == null || check == null) { Host.RT.NoteMissing("options: graphics tab parts"); return; }
         AsObject New(string cls)
@@ -210,11 +212,46 @@ public sealed class GameOptionController : UiController, IOptionTab
                     }
                     y += CheckToNote;
                     break;
+                case OwnRowKind.Choice:
+                    if (Text(null, row.Text, y + 4) is { } lbl) Host.Set(lbl, "x", lastX);
+                    if (dropdown != null && New(dropdown.Class.Name) is { } dd)
+                    {
+                        Host.Set(dd, "name", row.Name);
+                        Host.Set(dd, "x", DropdownX);
+                        Host.Set(dd, "y", y);
+                        Host.Set(dd, "scaleX", Rt.ToNumber(Host.Get(dropdown, "scaleX")));
+                        Host.Set(dd, "scaleY", Rt.ToNumber(Host.Get(dropdown, "scaleY")));
+                        Host.Set(dd, "allowDeselect", true);
+                        Host.Set(dd, "autoSize", "none");
+                        Host.Set(dd, "dropdown", Host.Get(dropdown, "dropdown"));
+                        Host.Set(dd, "itemRenderer", Host.Get(dropdown, "itemRenderer"));
+                        Host.Set(dd, "menuDirection", "down");
+                        Host.Set(dd, "menuMargin", 1);
+                        Host.Set(dd, "menuRowCount", (uint)Math.Max(1, row.Items?.Length ?? 1));
+                        Host.Set(dd, "enabled", true);
+                        Host.Set(dd, "visible", true);
+                        var dpTpl = Host.Get(dropdown, "dataProvider") as AsObject;
+                        if (dpTpl != null && New(dpTpl.Class.Name) is { } dp)
+                        {
+                            if (row.Items != null)
+                                for (int idx = 0; idx < row.Items.Length; idx++)
+                                    Host.Invoke(dp, "push", new Dictionary<string, object> { ["label"] = row.Items[idx], ["index"] = idx });
+                            Host.Set(dd, "dataProvider", dp);
+                        }
+                        Host.Set(dd, "selectedIndex", 0);
+                        Host.Invoke(tab, "addChild", dd);
+                        Host.Invoke(dd, "validateNow");
+                    }
+                    y += ChoiceToNote;
+                    break;
                 case OwnRowKind.Note:
                     if (Text(row.Name, row.Text, y) is { } note) Host.Set(note, "x", NoteX);
                     y += NoteToCheck;
                     break;
             }
+        // Size the dynamic UIComponent tab to its built content height so GameOptionTab.scrollBarEnable()
+        // (height > 524) activates m_scrollBar when rows extend below the viewport.
+        Host.Invoke(tab, "setSize", Math.Max(490.0, Rt.ToNumber(Host.Get(graphic, "width"))), y);
         group.Items[0] = tab;
         ownTab = tab;
         // the movie's updateTab (not public) found no tab for the entry and left the container empty: the tab goes in

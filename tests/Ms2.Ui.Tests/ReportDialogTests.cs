@@ -147,7 +147,7 @@ public class ReportDialogTests
         Assert.That((p2.Kind, p2.Target, p2.Id, p2.Url), Is.EqualTo((ReportKind.WallPoster, "PosterOwner", 901L, "ugc/banner.png")));
 
         // Case 3: design item (ms2clientplatformbase.cpp:383)
-        Assert.That(c.ApplyReport(UserReportData.DesignItem(7002, "Shirt", "Designer")), Is.True);
+        Assert.That(c.ApplyReport(UserReportData.DesignItem(new MeratKey(0, 10), 7002, "Shirt", "Designer")), Is.True);
         Assert.That(c.Mode, Is.EqualTo("OnSelectDesignItem"));
         var p3 = c.Build("OnSelectDesignItem", 4, "copyright");
         Assert.That((p3.Kind, p3.Target, p3.Id), Is.EqualTo((ReportKind.DesignItem, "Designer", 7002L)));
@@ -170,10 +170,10 @@ public class ReportDialogTests
         Assert.That(c.ApplyReport(null), Is.False);
 
         // ReportProduct self-report refusal (uimeratmarketcommon.cpp:1233)
-        Assert.That(UserReportData.TryDesignItem("Hero", 1, "Hat", "hero", out var selfRep), Is.False);
+        Assert.That(UserReportData.TryDesignItem("Hero", new MeratKey(0, 1), 1, "Hat", "hero", out var selfRep), Is.False);
         Assert.That(selfRep, Is.Null);
-        Assert.That(UserReportData.TryDesignItem("Hero", 1, "Hat", "Other", out var otherRep), Is.True);
-        Assert.That((otherRep.Type, otherRep.Id, otherRep.Extra, otherRep.Target), Is.EqualTo((3, 1L, "Hat", "Other")));
+        Assert.That(UserReportData.TryDesignItem("Hero", new MeratKey(0, 1), 1, "Hat", "Other", out var otherRep), Is.True);
+        Assert.That((otherRep.Type, otherRep.ProductKey, otherRep.Id, otherRep.Extra, otherRep.Target), Is.EqualTo((3, new MeratKey(0, 1), 1L, "Hat", "Other")));
     }
 
     [Test, GameData]
@@ -217,17 +217,17 @@ public class ReportDialogTests
     [Test]
     public void MarketOnClickReportParsesFourStringArgs()
     {
-        var meratCalls = new List<(long Id, string Item, string Seller)>();
-        var merat = new MeratMarketDialogController { Report = (id, item, seller) => meratCalls.Add((id, item, seller)) };
+        var meratCalls = new List<(MeratKey Key, long Id, string Item, string Seller)>();
+        var merat = new MeratMarketDialogController { Report = (key, id, item, seller) => meratCalls.Add((key, id, item, seller)) };
         Assert.That(merat.OnCallback("onClickReport", new object[] { "U_10", "7002", "Villa", "Architect" }), Is.True);
-        Assert.That(meratCalls, Is.EqualTo(new[] { (7002L, "Villa", "Architect") }));
+        Assert.That(meratCalls, Is.EqualTo(new[] { (new MeratKey(0, 10), 7002L, "Villa", "Architect") }), "args[0] is the product key");
         Assert.That(merat.OnCallback("onClickReport", new object[] { "U_10", "7002" }), Is.True);
         Assert.That(meratCalls, Has.Count.EqualTo(1));
 
-        var bpCalls = new List<(long Id, string Item, string Seller)>();
-        var bp = new BlueprintMarketDialogController { Report = (id, item, seller) => bpCalls.Add((id, item, seller)) };
+        var bpCalls = new List<(MeratKey Key, long Id, string Item, string Seller)>();
+        var bp = new BlueprintMarketDialogController { Report = (key, id, item, seller) => bpCalls.Add((key, id, item, seller)) };
         Assert.That(bp.OnCallback("onClickReport", new object[] { "U_10", "7002", "Villa", "Architect" }), Is.True);
-        Assert.That(bpCalls, Is.EqualTo(new[] { (7002L, "Villa", "Architect") }));
+        Assert.That(bpCalls, Is.EqualTo(new[] { (new MeratKey(0, 10), 7002L, "Villa", "Architect") }));
         Assert.That(bp.OnCallback("onClickReport", new object[] { "U_10", "7002" }), Is.True);
         Assert.That(bpCalls, Has.Count.EqualTo(1));
     }

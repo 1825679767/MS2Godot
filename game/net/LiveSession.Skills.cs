@@ -71,13 +71,14 @@ public partial class LiveSession
     public bool LeaveSkillHeldItem(int skillId, int heldSkill) => HeldItem.LeaveSkill(skillId, heldSkill, Send);
 
     /// <summary>A target id for the packet log, with what it is here: the own pc, another pc or an npc.</summary>
-    string TargetTag(int id) => id == selfObject ? $"{id}(own)" : remote?.HasUser(id) == true ? $"{id}(pc)" : remote?.HasNpc(id) == true ? $"{id}(npc)" : $"{id}";
+    string TargetTag(int id) => id == selfObject ? $"{id}(own)" : remote?.HasUserOrHeld(id) == true ? $"{id}(pc)" : remote?.HasNpc(id) == true ? $"{id}(npc)" : $"{id}";
 
     /// <summary>The mode 1 sub-mode 0 send of an own attack's targets (StateSkill::FUN_1417ecce0, stateskill.cpp:1370). False offline.</summary>
     public bool SendDamage(Ms2.Net.Packets.SkillDamageRequest req)
     {
         if (game == null) return false;
         Send(req); DamagesSent++;
+        if (req.Targets.Count > 0) MarkCombatNow();
         if (LogPackets)
             GD.Print($"live: Skill 1/0 sent, cast {req.CastId} attack {req.Attack} targets [{string.Join(' ', req.Targets.Select(t => TargetTag(t.TargetId)))}]");
         return true;
@@ -88,6 +89,7 @@ public partial class LiveSession
     {
         if (game == null) return false;
         Send(req); HitsSent++;
+        if (req.Targets.Count > 0) MarkCombatNow();
         if (LogPackets)
             GD.Print($"live: Skill 1/1 sent, cast {req.CastId} serial {req.Serial} attack {req.Attack} targets [{string.Join(' ', req.Targets.Select(t => TargetTag(t.Id)))}]");
         return true;
@@ -152,6 +154,10 @@ public partial class LiveSession
     /// (mypc.cpp:1247), PCBase::vfunc_58 3 for another (pcbase.cpp:1092), an npc's 5 or 6 for a boss; 0 for no object.</summary>
     public int ObjectKind(int objectId) =>
         objectId != 0 && objectId == SelfObjectId ? Ms2.Audio.SoundMusicEffectState.CasterMyPc : remote?.ObjectKind(objectId) ?? 0;
+
+    /// <summary>Whether an object id is a hostile NPC (Friendly == 0, not a pet or player).</summary>
+    public bool IsHostileOwner(int objectId) =>
+        objectId != 0 && objectId != SelfObjectId && (remote?.IsHostileOwner(objectId) ?? false);
 
     /// <summary>A kept effect on <paramref name="actor"/> (FUN_1411a49c0, SetActor) in the field's region skill node: its id,
     /// 0 when it did not spawn.</summary>
@@ -329,7 +335,7 @@ public partial class LiveSession
             {
                 if (LogPackets) GD.Print($"live: state skill 6, skill {st.SkillId} level {st.Level}");
             }
-            else remote?.PcOf(st.ActorId)?.States.SetTakesRecords(true);
+            else remote?.TakeRecordsAgain(st.ActorId);
             return false;
         }
         else return false;
