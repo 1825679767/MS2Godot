@@ -1883,6 +1883,7 @@ public sealed partial class RemoteLayer : Node3D
                 var rec = SyncRecord.From(mv.Record, Tracker.Profile);
                 if (!LiveSession.NoPlayout) to.States.Playout ??= pcPlayout;
                 to.States.Receive(rec);
+                if (LivePathTrace.On) LivePathTrace.Event(3, mv.ObjectId, new Vector3(rec.Time, rec.State, rec.Move == System.Numerics.Vector2.Zero ? 0 : 1), (float)pcPlayout.Delay);
                 if (rec.State == RemotePcStates.StateFallDamage && LiveSession.LiveCheck)
                     GD.Print($"live: other player {r.Name} fall damage state at {mv.Position}");
                 if (++movedSeen <= 3 || movedSeen % 100 == 0) if (LiveSession.LiveCheck)
@@ -2192,6 +2193,15 @@ public sealed partial class RemoteLayer : Node3D
     /// connection, so the records then play as in the client.</summary>
     readonly PlayoutClock pcPlayout = new();
 
+    /// <summary>MS2_LIVE_PATH_TRACE: the own player and the other players as drawn this frame (<see cref="LivePathTrace"/>).</summary>
+    void TracePaths()
+    {
+        LivePathTrace.Frame();
+        if (LiveSession.Instance?.OwnPlayer is { } me && IsInstanceValid(me)) LivePathTrace.Row(0, 0, me.GlobalPosition, (me.Mount?.Visual ?? me.Visual).Rotation.Y);
+        foreach (var (id, a) in users)
+            if (a.Visual != null && IsInstanceValid(a.Visual)) LivePathTrace.Row(1, id, a.Visual.GlobalPosition, a.Visual.Rotation.Y);
+    }
+
     /// <summary>The PC playout's delay now, in seconds.</summary>
     public double PcPlayoutDelay => pcPlayout.Delay;
 
@@ -2220,6 +2230,7 @@ public sealed partial class RemoteLayer : Node3D
             if (a.Invincible.Blink.Active && a.Invincible.Tick(now, a.Visual)) a.Invincible.End(a.Visual, RegionFx);
             a.Death.Revival.Expire(tick);
         }
+        if (LivePathTrace.On) TracePaths();
         TickOptimizer(dt);   // COptimizer::Update (optimizer.cpp:158), the world tick's
         TickBuffEffects(dt);
         TickRemoteMagics(now);

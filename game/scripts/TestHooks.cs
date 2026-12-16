@@ -112,6 +112,7 @@ public static class Hook
     public const string LIVE_NET_JITTER_MS = "MS2_LIVE_NET_JITTER_MS";
     public const string LIVE_NET_BUNCH_PCT = "MS2_LIVE_NET_BUNCH_PCT";
     public const string LIVE_NET_NO_PLAYOUT = "MS2_LIVE_NET_NO_PLAYOUT";
+    public const string LIVE_PATH_TRACE = "MS2_LIVE_PATH_TRACE";
     public const string LIVE_MAIL_STEPS = "MS2_LIVE_MAIL_STEPS";
     public const string LIVE_MAIL_TABS = "MS2_LIVE_MAIL_TABS";
     public const string LIVE_MAIL_WARP = "MS2_LIVE_MAIL_WARP";
@@ -258,6 +259,7 @@ public static class Hook
     public const string LIVE_NET_JITTER_MS = null;
     public const string LIVE_NET_BUNCH_PCT = null;
     public const string LIVE_NET_NO_PLAYOUT = null;
+    public const string LIVE_PATH_TRACE = null;
     public const string LIVE_MAIL_STEPS = null;
     public const string LIVE_MAIL_TABS = null;
     public const string LIVE_MAIL_WARP = null;

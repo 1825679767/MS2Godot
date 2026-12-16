@@ -3791,6 +3791,15 @@ public sealed partial class NpcLayer
         }
         // the world update after the actors' (worldservice_1.cpp:9717-9731): the field's music again once no boss is in range
         BossTrackerTick();
+        if (LivePathTrace.On) TracePaths();
+    }
+
+    /// <summary>MS2_LIVE_PATH_TRACE: every npc as drawn this frame (<see cref="LivePathTrace"/>).</summary>
+    void TracePaths()
+    {
+        LivePathTrace.Frame();
+        foreach (var (id, i) in inst)
+            if (i.Root != null && GodotObject.IsInstanceValid(i.Root) && !i.Dead) LivePathTrace.Row(2, id, i.Root.GlobalPosition, i.Placeholder ? Mathf.DegToRad(i.TargetYaw) : i.Visual.Rotation.Y);
     }
 
     /// <summary>
