@@ -15,6 +15,7 @@ namespace Ms2Godot.Ui;
 public partial class HudScene
 {
     readonly DungeonReviveCounterState dungeonReviveState = new();
+    Control dungeonReviveHost;
     PanelContainer dungeonRevivePanel;
     Label dungeonReviveLabel;
     LabelSettings dungeonReviveLabelSettings;
@@ -33,9 +34,23 @@ public partial class HudScene
     /// <summary>Current dungeon revive counter state (for diagnostics and tests).</summary>
     public DungeonReviveCounterState DungeonReviveCounter => dungeonReviveState;
 
+    /// <summary>Records the HUD host for the dungeon revive badge; the PanelContainer/StyleBoxFlat/LabelSettings are
+    /// built lazily in <see cref="EnsureDungeonRevivePanel"/> only when entering a room with a revive limit &gt; 0.</summary>
     void DungeonReviveCounterPane(Control ui)
     {
-        UnwatchDungeonReviveCounter();
+        if (unwatchDungeonReviveLayer != null || dungeonRevivePanel != null) UnwatchDungeonReviveCounter();
+        dungeonReviveHost = ui;
+        dungeonReviveLastRoomId = -1;
+        dungeonReviveLastLimit = 0;
+        dungeonReviveLastUsed = -1;
+        dungeonReviveState.Reset();
+        if (Ms2Godot.Net.LiveSession.Instance != null) DungeonReviveCounterTick();
+    }
+
+    bool EnsureDungeonRevivePanel()
+    {
+        if (dungeonRevivePanel != null && IsInstanceValid(dungeonRevivePanel)) return true;
+        if (dungeonReviveHost == null || !IsInstanceValid(dungeonReviveHost)) return false;
         dungeonReviveStyle = new StyleBoxFlat
         {
             BgColor = new Color(0.08f, 0.09f, 0.13f, 0.84f),
@@ -74,14 +89,11 @@ public partial class HudScene
         };
         dungeonRevivePanel.AddThemeStyleboxOverride(PanelStyleName, dungeonReviveStyle);
         dungeonRevivePanel.AddChild(dungeonReviveLabel);
-        ui.AddChild(dungeonRevivePanel);
+        dungeonReviveHost.AddChild(dungeonRevivePanel);
         LayoutDungeonReviveCounter(u);
-        dungeonReviveLastRoomId = -1;
-        dungeonReviveLastLimit = 0;
-        dungeonReviveLastUsed = -1;
-        dungeonReviveState.Reset();
+        unwatchDungeonReviveLayer?.Invoke();
         unwatchDungeonReviveLayer = dungeonReviveState.WatchLayer(MovieLayerHost.Layers, _ => SyncDungeonRevivePanelVisible());
-        DungeonReviveCounterTick();
+        return true;
     }
 
     void SyncDungeonRevivePanelVisible()
@@ -96,6 +108,10 @@ public partial class HudScene
         unwatchDungeonReviveLayer?.Invoke();
         unwatchDungeonReviveLayer = null;
         dungeonRevivePanel = null;
+        dungeonReviveLabel = null;
+        dungeonReviveLabelSettings = null;
+        dungeonReviveStyle = null;
+        dungeonReviveHost = null;
     }
 
     void LayoutDungeonReviveCounter(float scale)
@@ -109,7 +125,7 @@ public partial class HudScene
     /// <summary>Updates the dungeon revive badge when room id or revives used changes (0 allocations and 0 Godot interop on steady frames).</summary>
     void DungeonReviveCounterTick()
     {
-        if (dungeonRevivePanel == null) return;
+        if (dungeonReviveHost == null) return;
         var live = Ms2Godot.Net.LiveSession.Instance;
         if (live == null)
         {
@@ -124,7 +140,6 @@ public partial class HudScene
         int roomId = live.DungeonRoomId;
         int used = live.Me.DungeonRevivalsUsed;
         if (roomId == dungeonReviveLastRoomId && used == dungeonReviveLastUsed) return;
-        if (!IsInstanceValid(dungeonRevivePanel)) { dungeonRevivePanel = null; return; }
         if (roomId != dungeonReviveLastRoomId)
         {
             dungeonReviveLastRoomId = roomId;
@@ -133,9 +148,19 @@ public partial class HudScene
                 : 0;
         }
         dungeonReviveLastUsed = used;
-        if (!dungeonReviveState.Update(dungeonReviveLastLimit, used)) return;
+        ApplyDungeonReviveCount(dungeonReviveLastLimit, used);
+    }
+
+    internal void ApplyDungeonReviveCount(int limit, int used)
+    {
+        if (!dungeonReviveState.Update(limit, used)) return;
+        if (!dungeonReviveState.Visible)
+        {
+            SyncDungeonRevivePanelVisible();
+            return;
+        }
+        if (!EnsureDungeonRevivePanel()) return;
         dungeonRevivePanel.Visible = dungeonReviveState.EffectiveVisible;
-        if (!dungeonReviveState.Visible) return;
         dungeonReviveLabel.Text = dungeonReviveState.Text;
         bool empty = dungeonReviveState.Exhausted;
         dungeonReviveLabelSettings.FontColor = empty ? ReviveTextEmpty : ReviveTextNormal;

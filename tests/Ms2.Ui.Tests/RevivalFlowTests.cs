@@ -539,6 +539,16 @@ public class RevivalFlowTests
         string beforeFastPath = tickBody[..fastPathIdx];
         Assert.That(beforeFastPath, Does.Not.Contain("IsInstanceValid("),
             "DungeonReviveCounterTick must not call Godot IsInstanceValid on steady frames before the fast-path return");
+
+        // DungeonReviveCounterPane must not eagerly construct PanelContainer / StyleBoxFlat / LabelSettings on field load
+        int paneIdx = counterSrc.IndexOf("void DungeonReviveCounterPane(", StringComparison.Ordinal);
+        int ensureIdx = counterSrc.IndexOf("bool EnsureDungeonRevivePanel()", StringComparison.Ordinal);
+        Assert.That(paneIdx, Is.GreaterThan(0));
+        Assert.That(ensureIdx, Is.GreaterThan(paneIdx));
+        string paneBody = counterSrc[paneIdx..ensureIdx];
+        Assert.That(paneBody, Does.Not.Contain("new StyleBoxFlat"), "pane init must defer StyleBoxFlat creation");
+        Assert.That(paneBody, Does.Not.Contain("new PanelContainer"), "pane init must defer PanelContainer creation");
+        Assert.That(paneBody, Does.Not.Contain("new LabelSettings"), "pane init must defer LabelSettings creation");
     }
 
     [Test]
