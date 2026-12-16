@@ -98,6 +98,9 @@ public class CameraMoveRelativeSweepTests
     [Test, GameData]
     public void EveryTriggerAndLocalCameraMapsKeysToScreenDirections()
     {
+        Assert.That(CameraMath.UsesTriggerCameraYaw(2), Is.False, "follow mode 2 uses follow camera");
+        foreach (int m in new[] { 3, 4, 5, 0x10, 0x12, 0x13 })
+            Assert.That(CameraMath.UsesTriggerCameraYaw(m), Is.True, $"trigger mode {m} must drive movement yaw");
         using var packs = new PackSet(DataSets.Dir());
         var flats = new FlatLibrary(packs);
         var doc = FieldData.Document(packs);

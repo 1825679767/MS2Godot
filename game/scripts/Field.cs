@@ -1724,7 +1724,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     /// matching MyPC::vfunc_67 (@0x141522CE0, mypc.cpp:1254-1258) -> CameraMgr::FUN_140af8290 (camera.h:262) ->
     /// CCameraMode::FUN_140af8260 (cameramode.h:191).</summary>
     internal static bool UsesTriggerCameraYaw(World.TriggerCamera tc) =>
-        tc != null && tc.ModeType != World.TriggerCamera.Target;
+        tc != null && Ms2.Net.CameraMath.UsesTriggerCameraYaw(tc.ModeType);
 
     /// <summary>WorldService::GetPlayerHeight as a camera mode is made or re-targeted (<see cref="Ms2.Formats.World.TargetCameraZoom.ExtraDistanceOf"/>).</summary>
     float ExtraDistance() => Ms2.Formats.World.TargetCameraZoom.ExtraDistanceOf(extraDistanceConst, fieldData, InCubeMode?.Invoke() ?? false);
@@ -1907,8 +1907,8 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         shownCam = shown;
         if (!photoModeOn)
         {
-            if (Ms2.Net.CameraMath.TryMoveYaw(-shown.Basis.Z.X, -shown.Basis.Z.Z, out float freeYaw))
-                player.CameraYaw = freeYaw;   // movement is camera relative
+            player.CameraYawValid = Ms2.Net.CameraMath.TryMoveYaw(-shown.Basis.Z.X, -shown.Basis.Z.Z, out float freeYaw);
+            if (player.CameraYawValid) player.CameraYaw = freeYaw;   // movement is camera relative
             player.CameraEuler = setting.Rotation;
         }
         SetFogBias(DefaultFogBias);
@@ -2002,14 +2002,17 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     /// set, and the shown camera eases to the placed one; returns whether its near plane is blocked.</summary>
     bool ITargetCameraView.Show(System.Numerics.Vector3 placed, System.Numerics.Vector3 at, System.Numerics.Vector3 offset, float dt)
     {
-        player.CameraYaw = Mathf.Atan2(offset.X, offset.Z);   // movement is camera relative
+        player.CameraYaw = Mathf.Atan2(offset.X, offset.Z);   // movement is camera relative (home top view 0,0 -> 0 matches pcbase.cpp:1335)
+        player.CameraYawValid = true;
         var look = new Vector3(at.X, at.Y, at.Z);
         var e = new Vector3(placed.X, placed.Y, placed.Z);
         // the home mode's rotation takes the option row's up axis (FUN_140afdd40 with m_10c, homecameramode.cpp:392): the top view looks straight down
         var up = homeCameraOn ? new Vector3(homeCamera.Up.X, homeCamera.Up.Y, homeCamera.Up.Z) : Vector3.Up;
         {   // the sync record's camera field: FUN_140afdd40 over the placed eye, look and up, in MS2 axes (x, -z, y); the top view's up is UNIT_Y
             var (ex, ey, ez) = Ms2.Net.CameraMath.Euler(e.X, -e.Z, e.Y, look.X, -look.Z, look.Y, up.X, -up.Z, up.Y);
-            player.CameraEuler = new Vector3(ex, ey, ez);
+            var euler = new Vector3(ex, ey, ez);
+            player.CameraEuler = euler;
+            if (!homeCameraOn) followCameraEuler = euler;
             if (!eulerLogged) { eulerLogged = true; GD.Print($"field: camera hAngle {cam.HAngleDeg} vAngle {cam.VAngleDeg} eye {e} look {look} -> CameraEuler ({ex:F2}, {ey:F2}, {ez:F2})"); }
         }
         var ideal = Transform3D.Identity.LookingAt(look - e, up);
@@ -2189,13 +2192,15 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     bool triggerCameraShown;   // the trigger camera placed the camera last frame
     bool cameraMoveShown;      // a camera path placed the camera and has not given the fov back
 
+    Vector3 followCameraEuler;   // CTargetCameraMode::m_setting.m_18, kept separate from active mode's player.CameraEuler (MyPC::m_posBF4)
+
     /// <summary>The follow mode's setting as CameraMgr reads it: the camera's fov, the CCameraMode near and far
-    /// (cameramode.cpp:305-307), the placed eye and the camera's euler, in MS2 axes.</summary>
+    /// (cameramode.cpp:305-307), the placed eye and the follow camera's euler, in MS2 axes.</summary>
     World.CameraSetting World.ITargetCamera.Setting => new()
     {
         Fov = modeFov, DofNear = 250, DofFar = 18000,
         Position = zoom.PlacedEye is { } e ? new Vector3(e.X, -e.Z, e.Y) : default,
-        Rotation = player?.CameraEuler ?? default,
+        Rotation = followCameraEuler,
     };
 
     /// <summary>CameraMgr::SetMode (camera.cpp:2076-2081): the target's current position raised by vfunc_27 plus the
@@ -2251,7 +2256,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         get
         {
             var shown = PoseOf(shownCam ?? camera.GlobalTransform);
-            var euler = player?.CameraEuler ?? default;
+            var euler = followCameraEuler;
             return new Ms2.Ui.LocalCameraPrev
             {
                 Type = World.TriggerCamera.Target,
@@ -2775,7 +2780,8 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
                 // before CameraMgr::Update (:9734-9735): the move takes the last frame's rotation, as ours, whose player steps
                 // before the field (priority -1).
                 var f = -shownBasis.Z;
-                if (Ms2.Net.CameraMath.TryMoveYaw(f.X, f.Z, out float moveYaw)) player.CameraYaw = moveYaw;
+                player.CameraYawValid = Ms2.Net.CameraMath.TryMoveYaw(f.X, f.Z, out float moveYaw);
+                if (player.CameraYawValid) player.CameraYaw = moveYaw;
             }
             // the listener at the camera target, turned as the camera (soundservice.cpp:975-999); without a target the client
             // leaves the listener where it was

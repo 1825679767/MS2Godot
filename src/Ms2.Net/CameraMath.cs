@@ -129,8 +129,13 @@ public static class CameraMath
     }
 
     /// <summary>
-    /// MyPC::vfunc_67 (@0x141522CE0, mypc.cpp:1254-1258) -> PCBase::vfunc_67 (@0x14166cf40, pcbase.cpp:1321-1335):
-    /// derives the Godot movement yaw directly from a camera mode's Euler rotation (m_setting.m_18, degrees) on the stack.
+    /// Extracts the Godot movement yaw from a camera mode's Euler rotation (<c>m_setting.m_18</c>, degrees) on the stack
+    /// using <see cref="FromEuler"/> (the rendered camera basis from <c>cameramode.cpp:339</c>, column 0 = view direction).
+    /// For every unrolled camera (<c>right.z == 0</c>, so <c>cos(x) * sin(z) == 0</c>), this is identical to
+    /// <c>MyPC::vfunc_67</c> (@0x141522CE0, mypc.cpp:1254-1258) -> <c>PCBase::vfunc_67</c> (@0x14166cf40, pcbase.cpp:1321-1335).
+    /// Note: <c>PCBase::vfunc_67</c> passes unnegated angles to Gamebryo's <c>FromEulerAnglesXYZ</c> (which flips the
+    /// <c>cos(x) * sin(z)</c> term on rolled cutscene cameras; <c>RemotePcStates.MoveDirection</c> preserves that sign for
+    /// sync replay), whereas using the rendered camera basis here keeps keys aligned with the drawn view.
     /// Returns false when the view direction has no horizontal component (e.g. straight-down view).
     /// </summary>
     public static bool TryMoveYawFromEuler(float x, float y, float z, out float yawRad)
@@ -140,6 +145,13 @@ public static class CameraMath
         // column 0 in MS2 axes is (m[0], m[3], m[6]); Godot axes (x, z, -y) give flat forward (m[0], -m[3])
         return TryMoveYaw((float)m[0], (float)-m[3], out yawRad);
     }
+
+    /// <summary>
+    /// Whether a trigger camera mode id drives movement yaw (every mode other than follow mode 2: FlyBy 3, Lock 4, Action 5,
+    /// LocalTarget 0x10, BossTarget 0x12, LookCenter 0x13), matching MyPC::vfunc_67 (@0x141522CE0, mypc.cpp:1254-1258) ->
+    /// CameraMgr::FUN_140af8290 (camera.h:262) -> CCameraMode::FUN_140af8260 (cameramode.h:191).
+    /// </summary>
+    public static bool UsesTriggerCameraYaw(int modeType) => modeType != 2;
 
     /// <summary>
     /// PCBase::CalcMoveDirection (@0x141674a10, pcbase.cpp:2828-2840): maps camera-relative move input (inputX = right,

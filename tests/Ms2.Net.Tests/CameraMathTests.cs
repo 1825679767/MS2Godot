@@ -155,6 +155,11 @@ public class CameraMathTests {
         Assert.That(CameraMath.TryMoveYaw(0.0005f, -0.0005f, out _), Is.False);
         Assert.That(CameraMath.TryMoveYaw(1f, 0.0005f, out float snapped), Is.True);
         Assert.That(snapped, Is.EqualTo(-MathF.PI / 2f).Within(1e-6f));
+
+        // Every non-follow camera mode drives movement yaw (MyPC::vfunc_67 -> CameraMgr::FUN_140af8290)
+        Assert.That(CameraMath.UsesTriggerCameraYaw(2), Is.False);
+        foreach (int mode in new[] { 3, 4, 5, 0x10, 0x12, 0x13 })
+            Assert.That(CameraMath.UsesTriggerCameraYaw(mode), Is.True, $"mode {mode}");
     }
 
     [Test] public void MoveYawHelpersAllocateNothing() {
