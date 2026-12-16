@@ -115,6 +115,84 @@ public class UgcCubePaletteDialogTests
         Assert.That((shopCloses, offs), Is.EqualTo((1, 1)));
     }
 
+    [Test]
+    [GameData]
+    public void EnterInTheSearchBoxFiltersTheListAndEnterOutsideFocusesTheBox()
+    {
+        // vfunc_13's Enter (uiugccubepalettedialog.cpp:892-923), GitHub issue #171
+        var r = Open();
+        var h = r.Host;
+        var edit = h.Child("m_cubeSearch");
+        Assert.That(edit, Is.Not.Null);
+        Assert.That(h.Model.TopLayer, Is.EqualTo(h.Id), "the open makes the palette the top-most dialog");
+
+        // the box without the focus: the dialog gives the focus to the box and takes the key
+        h.Set(edit, "focused", 0);
+        Assert.That(r.C.EnterKey(), Is.True, "the palette takes Enter in cube mode 1");
+        Assert.That(Rt.ToNumber(h.Get(edit, "focused")), Is.EqualTo(1), "Enter outside the box focuses the box (SetFocused(1))");
+        Assert.That(Rt.ToNumber(h.Get(h.Entity, "focused")), Is.EqualTo(0), "and the dialog lets the focus go (SetFocused(0))");
+        Assert.That(r.C.Filter.Text ?? "", Is.Empty, "no search before the text is entered");
+
+        // the box with the focus: its text becomes the list's search text
+        h.Set(edit, "text", "1");
+        Assert.That(r.C.EnterKey(), Is.True);
+        Assert.That(r.C.Filter.Text, Is.EqualTo("1"), "Enter in the box runs SetSearchText with the box's text");
+        Assert.That(Rt.ToNumber(h.Get(edit, "focused")), Is.EqualTo(0), "the box lets the focus go (SetFocused(0), :917)");
+        Assert.That(r.P.Focus, Is.Null, "losing the focus clears the stage focus (asuicomponent.cpp:123-128), so the build keys read again");
+
+        // another dialog on top (FUN_1422d4e20 of m_20 false): Enter goes on
+        h.Model.TopLayer = h.Id + "-other";
+        h.Set(edit, "text", "2");
+        Assert.That(r.C.EnterKey(), Is.False, "not the top-most dialog: not taken");
+        Assert.That(r.C.Filter.Text, Is.EqualTo("1"));
+        h.Model.TopLayer = h.Id;
+
+        // a held lift (craft mode 2) reads only the place keys; out of the cube mode nothing
+        r.Craft.Set(1, 2, new CubeItemInfo(), dead: false);
+        r.C.Building = () => r.Craft.Current is { HoldsLift: true };
+        Assert.That(r.C.EnterKey(), Is.False, "craft mode 2 leaves Enter to the others");
+        r.C.Building = () => false;
+        r.Craft.Set(0, 0, new CubeItemInfo(), dead: false);
+        Assert.That(r.C.EnterKey(), Is.False, "no cube mode, no Enter");
+        Assert.That(r.C.Filter.Text, Is.EqualTo("1"));
+    }
+
+    sealed class OtherDialog : UiController
+    {
+        public override string Movie => "uilearningquestdialog";
+        protected override string EntityMethod => "setData";
+    }
+
+    /// <summary>
+    /// The HUD's Enter (GitHub issue #171): the palette reads it only as the tail of layer 4 over every live dialog (GetTopEntity,
+    /// a world map or party search opened over it keeps its Enter, whatever UI model it uses), only while shown (a talk hides the
+    /// dialog layer) and only while no chat input has the focus (the whisper key focuses it without raising its window).
+    /// </summary>
+    [Test]
+    [GameData]
+    public void EnterIsLeftToADialogAboveAFocusedChatInputAndUnderATalk()
+    {
+        var r = Open();
+        var h = r.Host;
+        var edit = h.Child("m_cubeSearch");
+        h.Set(edit, "focused", 0);
+        var other = new OtherDialog();
+        var live = new List<UiController> { r.C, other };
+        Assert.That(DialogGates.IsTop(live, r.C), Is.True, "the open put the palette at its layer's tail");
+
+        Assert.That(r.C.EnterKey(live, shown: true, chatTyping: true), Is.False, "a focused chat input keeps Enter");
+        Assert.That(r.C.EnterKey(live, shown: false, chatTyping: false), Is.False, "a palette hidden under a talk reads no Enter");
+        other.AddToLayer();          // a dialog of another UI model opened over the palette (its model's top layer unchanged)
+        Assert.That(h.Model.TopLayer, Is.EqualTo(h.Id));
+        Assert.That(r.C.EnterKey(live, shown: true, chatTyping: false), Is.False, "the dialog above keeps its Enter");
+        Assert.That(Rt.ToNumber(h.Get(edit, "focused")), Is.EqualTo(0), "the box did not take the focus");
+        Assert.That(r.C.EnterKeyLeftBy(live, true, false), Is.EqualTo("not the top of its layer"));
+
+        r.C.BringToFront();          // a click on the palette (OnTopMostLayer) makes it the tail again
+        Assert.That(r.C.EnterKey(live, shown: true, chatTyping: false), Is.True, "shown, on top, no chat input: taken");
+        Assert.That(Rt.ToNumber(h.Get(edit, "focused")), Is.EqualTo(1));
+    }
+
     [TestCaseSource(nameof(Sets))]
     [GameData]
     public void TheLoadFillsTheControlsAndTheFirstTickListsSelectsAndAsksForTheFirstCube(string set)

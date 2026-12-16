@@ -205,7 +205,7 @@ public sealed partial class NpcEmoticons : CanvasLayer
     {
         this.assets = assets; this.constants = constants; this.talk = talk;
         Name = "NpcEmoticons";
-        Layer = 5;          // the npc name tags' layer; added after them, so drawn above (CommonDepth Emoticon 4 > NameTag 2)
+        Layer = MovieLayerHost.WorldCanvasLayer(CommonDepth.ChatBalloon);   // the emoticons (4) and the chat balloons (7)
         marks = NpcTalk.QuestMarks(assets.Packs);
         live = spawned == null;
         Build();

@@ -38,7 +38,7 @@ public sealed partial class LiveMasteryMarks : CanvasLayer, IMovieLayer
     public LiveMasteryMarks(Ms2.Formats.Pack.PackSet packs)
     {
         Name = "LiveMasteryMarks";
-        Layer = 5;
+        Layer = MovieLayerHost.WorldCanvasLayer(CommonDepth.ChatBalloon);
         Offset = UiScale.MovieOrigin;
         MovieLayerHost.Bind(this, CommonDepth.ChatBalloon);     // m_2c = 7
         var constants = FieldContents.Constants(packs);

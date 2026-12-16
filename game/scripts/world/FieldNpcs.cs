@@ -237,6 +237,14 @@ public sealed class FieldNpcs
 
         public bool Visible { get => Root.Visible; set => Root.Visible = value; }
 
+        /// <summary>The rate its sequences play at (the speed AnimSvc PlayAnimation passes, e.g. StatePlayInstrument::FUN_140de0780's
+        /// PC speed, stateplayinstrumentdata.cpp:669); 1 when it has no animation player.</summary>
+        public float Speed
+        {
+            get => player == null ? 1f : (float)player.SpeedScale;
+            set { if (player != null && player.SpeedScale != value) player.SpeedScale = value; }
+        }
+
         /// <summary>
         /// Puts the actor at its entity's Position and z Rotation now, as <see cref="Place"/> did at the load: the scene graph
         /// node follows the entity's Position and Rotation properties (ecr SceneGraphService::OnPropertyUpdate,
@@ -404,6 +412,9 @@ public sealed class FieldNpcs
         var (archive, entry) = kfmName.StartsWith(LlidPrefix, StringComparison.OrdinalIgnoreCase)
             ? assets.Resolve(kfmName)
             : Mount.FindModel(packs, kfmName.ToLowerInvariant() + ".kfm");
+        // the kfm's own pack has its textures (an instrument's, Effect: FindTexturePath, filesystem.cpp:708-747), on a
+        // builder that has not looked there yet
+        if (archive != null && Array.IndexOf(builder.TextureArchives, archive) < 0) builder.TextureArchives = [.. builder.TextureArchives, archive];
         var m = archive == null ? null : Model(archive, entry);
         if (m == null) { Missing++; return null; }
         var root = Place(parent, m.Value, e.Name ?? "Actor", e, (float)e.Scale, Array.Empty<string>());

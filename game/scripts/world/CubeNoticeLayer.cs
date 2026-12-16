@@ -31,7 +31,8 @@ public sealed partial class CubeNoticeLayer : CanvasLayer
         this.assets = assets;
         tables = GameTables.Shared(assets.Packs, GameOptions.StringLanguage);
         Name = "CubeNotices";
-        Layer = 7;
+        Layer = MovieLayerHost.WorldCanvasLayer(CommonDepth.ChatBalloon);
+        MovieLayerHost.Bind(this, CommonDepth.ChatBalloon);   // UIUGCCubeNoticePopup ctor (uiugccubenoticepopup.cpp:62): LoadSwf(7, 0, 0)
         project = Project;
     }
     public CubeNoticeLayer() { project = Project; }

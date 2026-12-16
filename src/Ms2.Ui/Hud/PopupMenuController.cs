@@ -514,18 +514,54 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
         if (!OpenFromCharName(x, y, accountId, characterId, name, GroupMemberFlags)) ResetState();
     }
 
+    /// <summary>MS2Godot QoL popup menu id (outside retail's 100..999 ids): copies the clicked chat line to the clipboard.</summary>
+    public const int CopyMessage = 0x10001;
+    /// <summary>Label shown for <see cref="CopyMessage"/> in the popup menu.</summary>
+    public const string CopyLabel = "Copy";
+    /// <summary>Optional sink for <see cref="CopyMessage"/>; when null, writes to the active movie clipboard / SharedClipboard.</summary>
+    public Action<string> CopyText;
+    string copyLineText;
+
     /// <summary>
     /// UIMessenger::vfunc_45 "menu" (@0x141a0a900, uimessenger.cpp:4674-4698) -> UIPopUpMenu::OpenForCharacter
     /// (@0x141a805f0, uipartydialog.cpp:2317): info (x, y, mode 3, flags 0x635e, type 0, ""), chat history (m_108), menu type 4.
+    /// When <paramref name="copyText"/> is non-empty (chat copy option enabled), appends a Copy entry for that chat line.
     /// </summary>
-    public void OpenForChatUser(float x, float y, long accountId, long characterId, string name, string history, PlayerState self)
+    public void OpenForChatUser(float x, float y, long accountId, long characterId, string name, string history, PlayerState self, string copyText = null)
     {
         ClosePopup();
         if (self == null) return;
         ApplyMenuInfo(PartySlotMode, 0, "");
         ReportHistory = history ?? "";
+        copyLineText = string.IsNullOrEmpty(copyText) ? null : copyText;
         MenuKind = ChatUserMenuKind;                                    // m_110 = 4 (uimessenger.cpp:4695)
         if (!OpenFromCharName(x, y, accountId, characterId, name, ChatUserFlags)) ResetState();
+    }
+
+    /// <summary>Opens a minimal popup menu at (<paramref name="x"/>, <paramref name="y"/>) with a single Copy entry
+    /// for <paramref name="lineText"/> (used when right-clicking a chat line body, own name, or system line).</summary>
+    public bool OpenForCopyLine(float x, float y, string lineText)
+    {
+        ClosePopup();
+        if (Host?.Entity == null || string.IsNullOrEmpty(lineText)) return false;
+        copyLineText = lineText;
+        items.Clear();
+        items.Add(CopyMessage);
+        var menu = new List<object>
+        {
+            new Dictionary<string, object> { ["id"] = (uint)CopyMessage, ["label"] = CopyLabel },
+        };
+        var obj = new Dictionary<string, object>
+        {
+            ["type"] = 0, ["menu"] = menu, ["posx"] = x, ["posy"] = y, ["name"] = "Chat", ["dirx"] = 1.0f, ["diry"] = 1,
+        };
+        var result = Host.Invoke(Host.Entity, "open", obj);
+        if (result is not Avm2.AsObject) { ResetState(); return false; }
+        closed = false;
+        keys.Take();
+        list = result;
+        Host.SetVisible(Host.Entity, true);
+        return true;
     }
 
     /// <summary>
@@ -619,10 +655,15 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
         var t = new PopupMenuTarget { X = x, Y = y, Name = name, CharacterId = characterId, Alive = true, Online = true, ByName = true };
         items.Clear();
         BuildItems(flags, kind, t);
+        if (!string.IsNullOrEmpty(copyLineText)) items.Add(CopyMessage);
         if (items.Count == 0) return false;
         var menu = new List<object>();
         foreach (int id in items)
-            menu.Add(new Dictionary<string, object> { ["id"] = (uint)id, ["label"] = Model.Tables.PopupMenuName(id) });
+            menu.Add(new Dictionary<string, object>
+            {
+                ["id"] = (uint)id,
+                ["label"] = id == CopyMessage ? CopyLabel : Model.Tables.PopupMenuName(id),
+            });
         var obj = new Dictionary<string, object>
         {
             ["type"] = menuType, ["menu"] = menu, ["posx"] = x, ["posy"] = y, ["name"] = name, ["dirx"] = 1.0f, ["diry"] = 1,
@@ -930,7 +971,7 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
     static readonly HashSet<int> Handled = new()
     {
         100, 0x65, 0x66, 200, 0xc9, 0xca, 0xcb, 0xcc, 0xcd, 300, 0x12d, 400, 0x191, 0x192, 500, 0x1f5, 0x1f6, 0x1f7, 0x1f8,
-        0x1f9, 0x1fa, 0x1fb, 0x1fc, 600, 0x259, 0x25a, 0x2bd, 0x321, 0x385, 0x386, 0x387,
+        0x1f9, 0x1fa, 0x1fb, 0x1fc, 600, 0x259, 0x25a, 0x2bd, 0x321, 0x385, 0x386, 0x387, CopyMessage,
     };
     bool Registered(int id) => Handled.Contains(id) && (id != GrantFurnishingRights || Model.IsFeatureEnabled(0x100));
 
@@ -966,6 +1007,7 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
         bannerUploadName = "";
         bannerIndex = 0;
         bannerUrl = "";
+        copyLineText = null;
         items.Clear();
     }
 
@@ -1130,6 +1172,13 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
                 break;
             case UnsummonPet:                                           // FUN_141a86b80 (:3413)
                 UnsummonOwnPet?.Invoke();
+                break;
+            case CopyMessage:
+                if (!string.IsNullOrEmpty(copyLineText))
+                {
+                    if (CopyText != null) CopyText(copyLineText);
+                    else (Host?.Player?.Clipboard ?? Avm2.Flash.Player.SharedClipboard)?.SetText(copyLineText);
+                }
                 break;
             default:
                 ItemClicked?.Invoke(id, target);

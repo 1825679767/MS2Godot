@@ -23,6 +23,12 @@ namespace Ms2Godot.Net;
 /// trigger:camera:id:on|off | trigger:cameras:id;id:end | trigger:actor:id:show|hide[:anim]  a Trigger packet of the field's trigger
 ///              object (id, or first of the kind) built as the server sends it and given to the packet handler (OnTrigger);
 ///              logs the camera effect state and the minimap trigger mark; checks: the event was applied.
+///              trigger:summary:id:show|hide[:text id[:ms]] the Ui type's guide summary (a trigger's ShowGuideSummary / HideGuideSummary);
+///              checks: the guide pane's summary panel is drawn (show) or not (hide).
+/// dismantle:itemId  the item made by the GM item command when the bag has none, the dismantle dialog and the bag open, the item's slot right clicked (the add the dialog takes);
+///              logs its red seal mark and the system notice (the chat line) the refusal shows; checks: a sealed item is refused
+///              with the notice, an unsealed one is not. A shot.
+/// guidesummary:shown|gone  the guide pane's summary panel is drawn or not now (whatever its frame); a shot.
 /// </summary>
 public partial class LiveSession
 {
@@ -37,6 +43,16 @@ public partial class LiveSession
         if (step.StartsWith("sysshop:", StringComparison.Ordinal)) { await SysShopStep(step, hud, frames, until, shot, check); return true; }
         if (step.StartsWith("displayimage:", StringComparison.Ordinal)) { await DisplayImageStep(step, hud, frames, until, shot, check); return true; }
         if (step.StartsWith("trigger:", StringComparison.Ordinal)) { await TriggerStep(step, hud, frames, until, shot, check); return true; }
+        if (step.StartsWith("guidesummary:", StringComparison.Ordinal))
+        {
+            bool want = step == "guidesummary:shown";
+            bool up = GuideSummaryDrawn(hud);
+            GD.Print($"live: {step}: summary panel drawn {up}, field {FieldId}");
+            check($"{step}: the guide summary panel is {(want ? "drawn" : "not drawn")}", up == want);
+            shot($"guidesummary_{(want ? "shown" : "gone")}.png");
+            return true;
+        }
+        if (step.StartsWith("dismantle:", StringComparison.Ordinal)) { await DismantleStep(step, hud, frames, until, shot, check); return true; }
         if (step.StartsWith("labx:", StringComparison.Ordinal)) return await LabRefusalStep(step, hud, frames, until, shot, check);
         if (step.StartsWith("cashpremium", StringComparison.Ordinal)) { await CashPremiumStep(step, hud, frames, until, shot, check); return true; }
         return false;
@@ -120,6 +136,37 @@ public partial class LiveSession
         shot($"displayimage_{o.Name}.png");
     }
 
+    async Task DismantleStep(string step, Ui.HudScene hud, Func<int, Task> frames, Func<Func<bool>, int, Task> until,
+        Action<string> shot, Action<string, bool> check)
+    {
+        int id = int.Parse(step["dismantle:".Length..]);
+        if (!Items.All.Any(e => e.Id == id))
+        {
+            GD.Print($"live: {step}: item {(hud.SubmitChatLine(HarnessSteps.ItemLine(id, "")) ? "sent" : "no chat window")}");
+            await until(() => Items.All.Any(e => e.Id == id), 60 * 10);
+            await frames(30);
+        }
+        bool open = hud.OpenItemBreakScripted();
+        await frames(30);
+        string slot = hud.BagSlotScripted(id, Items.TabOf(id));
+        await frames(20);
+        check($"{step}: the dismantle dialog is open and the bag shows the item", open && slot != null);
+        if (slot == null) return;
+        bool sealedMark = hud.BagSlotSealedScripted(slot);
+        int before = hud.SystemNoticesScripted.Count;
+        bool clicked = hud.BagRightClickScripted(slot);
+        await frames(30);
+        var (after, last) = hud.SystemNoticesScripted;
+        GD.Print($"live: {step}: slot {slot} sealed {sealedMark}, right click {clicked}, notices {after - before}, last \"{last}\"");
+        check($"{step}: {(sealedMark ? "the sealed item is refused with the notice" : "the unsealed item gets no notice")}",
+            sealedMark == (after > before));
+        shot($"dismantle_{id}.png");
+    }
+
+    /// <summary>The guide pane's summary panel is drawn: its movie clip visible, whatever its frame (its isShowing is only the opening's label).</summary>
+    static bool GuideSummaryDrawn(Ui.HudScene hud) =>
+        hud?.GuideEvent is { Loaded: true, Host: { } h } && Ms2.Avm2.Rt.ToBoolean(h.Get(h.Child("guideSummary"), "visible"));
+
     async Task TriggerStep(string step, Ui.HudScene hud, Func<int, Task> frames, Func<Func<bool>, int, Task> until,
         Action<string> shot, Action<string, bool> check)
     {
@@ -129,7 +176,7 @@ public partial class LiveSession
         check($"{step}: the field holds trigger objects ({triggers?.Count})", triggers != null);
         if (triggers == null) return;
         int First(string kind) => (kind == "actor" ? triggers.IdsOf(TriggerObjectKind.Actor) : triggers.IdsOf(TriggerObjectKind.Camera)).DefaultIfEmpty(-1).First();
-        var body = HarnessSteps.TriggerBody(arg, First);
+        var body = HarnessSteps.TriggerBody(arg, First, game.Profile?.IsGms2 == true);
         check($"{step}: the step names a known kind and id", body != null);
         if (body == null) return;
         var before = triggers.CameraEffects;
@@ -147,7 +194,12 @@ public partial class LiveSession
             int id = parts[1] == "first" ? First("actor") : int.Parse(parts[1]);
             GD.Print($"live: trigger {arg}: minimap mark of {id}: {(hud.MinimapTriggerMarkScripted(id)?.ToString() ?? "no mark")}");
         }
-        check($"{step}: the packet handler applied the event", TriggerEventsApplied > applied);
+        if (parts[0] == "summary")
+        {
+            bool want = parts.Length > 2 && parts[2] == "show";
+            check($"{step}: the guide summary panel is {(want ? "drawn" : "not drawn")}", GuideSummaryDrawn(hud) == want);
+        }
+        else check($"{step}: the packet handler applied the event", TriggerEventsApplied > applied);
         shot($"trigger_{arg.Replace(':', '_').Replace(';', '-')}.png");
     }
 }

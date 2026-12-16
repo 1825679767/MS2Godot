@@ -47,7 +47,7 @@ public partial class ExperimentalOptionsCheck : Node
 /// <summary>The check's driver, at the tree root.</summary>
 public partial class ExperimentalOptionsDriver : Node
 {
-    static readonly string[] Keys = { "day_night", "hdr_output", "path_tracing", "rt_shadows", "rt_ao", "fsr" };
+    static readonly string[] Keys = { "day_night", "hdr_output", "path_tracing", "rt_shadows", "rt_ao", "fsr", "screenshot_png" };
     string shotDir;
     int failures;
     UiAssets assets;
@@ -92,6 +92,7 @@ public partial class ExperimentalOptionsDriver : Node
         "path_tracing" => Settings.PathTracingNextStart,   // the run keeps its own (PathTracingStays)
         "rt_shadows" => Settings.RtShadows,
         "fsr" => FsrScaling.IsOn(Settings.Fsr),
+        "screenshot_png" => Settings.ScreenshotPng,
         _ => Settings.RtAo,
     };
 
@@ -219,8 +220,15 @@ public partial class ExperimentalOptionsDriver : Node
         await Select(o, 5);
         Shot("11_experimental.png");
         if (c.OwnTab == null || !page.Active || d.Tab != d.OwnIndex) { Done($"our tab did not open (built {c.OwnTab != null}, active {page.Active}, tab {d.Tab})"); return; }
-        bool scrollEnabled = Ms2.Avm2.Rt.ToBoolean(h.Get(h.Get(h.Entity, "m_scrollBar"), "enabled"));
-        if (!scrollEnabled) Fail("m_scrollBar is disabled on Experimental tab");
+        // Verify scrollbar activates for overflowing Experimental sections and scrolls bottom Combat readability rows into view
+        var sb = h.Get(h.Entity, "m_scrollBar");
+        if (!Ms2.Avm2.Rt.ToBoolean(h.Get(sb, "enabled"))) Fail("Experimental tab scrollbar is disabled despite overflowing rows");
+        h.Set(sb, "position", 10000.0);
+        await Frames(3);
+        if (Ms2.Avm2.Rt.ToNumber(h.Get(sb, "position")) <= 0) Fail("Experimental tab scrollbar position did not advance");
+        Shot("11b_experimental_scrolled.png");
+        h.Set(sb, "position", 0.0);
+        await Frames(2);
         bool rrPlugin = PathTracer.RayReconstructionReady;
         bool rrUpscale = rrPlugin && PathTracer.Denoiser.Upscale;
         foreach (var (key, want) in new[] { ("pt_ray_reconstruction", rrPlugin), ("pt_rr_upscale", rrUpscale) })

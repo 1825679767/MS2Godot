@@ -81,7 +81,7 @@ public sealed partial class AvatarView : Node
     public bool ModelShown
     {
         get => !modelHidden;
-        set { modelHidden = !value; if (copy != null) copy.Visible = value; }
+        set { modelHidden = !value; if (copy != null) copy.Visible = value && !tombHides; }
     }
 
     /// <summary>The drawn copy's turn (its basis); null before the model is made.</summary>
@@ -159,10 +159,12 @@ public sealed partial class AvatarView : Node
     void Dress(PackSet packs, string nifXml)
     {
         builder = ModelBuilder.Ui(packs, nifXml);
-        (var visual, anim, md, bodyDir) = Look.PlayerLook.Build(builder, packs, dress, otherLook, skinOverride);
+        dressedItems = null;
+        var listed = dress;
+        (var visual, anim, md, bodyDir) = Look.PlayerLook.Build(builder, packs, items => dressedItems = listed != null ? listed(items) : items, otherLook, skinOverride);
         copy = visual;
         copy.Visible = !modelHidden;
-        emotion = null; anims = null; face = null; faceGroup = null; playing = null; instrument.Exit(); instrumentFx.Drop();
+        emotion = null; anims = null; face = null; faceGroup = null; playing = null; instrument.Exit(); instrumentFxBacking?.Drop(); DropInstrumentModels(false); DropGem(false);
         view.AddChild(copy);
         // the face item's rest face at once, as the client puts the group on with the face item (CEquipItem::FUN_1411dd150,
         // equipitem.cpp:472-480: PCBase::FUN_14166f380 for the avatar pc too); without it the face mesh shows its own default
@@ -288,6 +290,9 @@ public sealed partial class AvatarView : Node
     public void PlayEmotion(SkillData row)
     {
         if (copy == null || anim == null || row == null) return;
+        EndItemActions();              // the emotion's state change leaves the ride and the glide (vfunc_59)
+        DropGem(true);
+        LeaveInstrument();
         if (emotion == null)
         {
             anims ??= Movement.ActionAnims.Body(packs, builder, md, anim, bodyDir);
@@ -316,12 +321,16 @@ public sealed partial class AvatarView : Node
     {
         if (copy == null || anim == null || row is not { } d) return;
         if (instrument.Active && instrument.InstrumentId == d.Id) return;
+        EndItemActions();              // the instrument's state change leaves the ride and the glide
+        DropGem(true);
+        emotion = null;                // the state change leaves the emotion it played
         instrumentFx.Drop();
         anims ??= Movement.ActionAnims.Body(packs, builder, md, anim, bodyDir);
         EnsureFace(false);
         string first = instrument.Enter(itemId, d.Id,
             new Ms2.Net.Replay.InstrumentAnimations(d.AnimationReady, d.AnimationPlayIdle, d.AnimationPlayLevel1, d.AnimationPlayLevel2, d.AnimationPlayLevel3, d.AnimationPlayLevel4),
             System.Numerics.Vector3.Zero);
+        EnterInstrumentModels(itemId, d.EquipItemId, d.Asset);
         // the enter starts START_MUSIC (CommonResource +0x588; kept here, the preview has no fire and forget), then FUN_140ddfc00 runs for sub 0x7d
         // and again for 0x7f (its state effect and the row's effect; the ready effect of 0x7d is replaced at once, so only the 0x7f pair stays)
         instrumentFx.CommonResource = commonResource;
@@ -330,6 +339,74 @@ public sealed partial class AvatarView : Node
         instrumentFx.SubChanged(Ms2.Net.Replay.PlayInstrumentState.SubScore);
         PlaySequence(string.IsNullOrEmpty(sub) ? first : sub, true);
     }
+
+    IReadOnlyList<Ms2.Net.Packets.EquipItem> dressedItems;   // the items the model was dressed in (Build's list after the dress callback)
+    int heldInstrument;                                       // the instrument item worn on layer 5 now, 0 for none
+    int instrumentModel;                                      // the row's asset model in the effect layer, 0 for none
+
+    /// <summary>
+    /// The instrument's own models of StatePlayInstrument::vfunc_4 (@0x140dde460, stateplayinstrumentdata.cpp:247-316), after
+    /// the last instrument's are taken off as its exit does (vfunc_5 @0x140ddf110, :337-354: the asset model detached, the item
+    /// taken off by PC::vfunc_128). An item with an ItemPreset (the guitar 34000002's tool itemPreset 19100001) is put on as a
+    /// Variant 5 item, PC::vfunc_127 (:302-316): the held item's model in its first group's slot in place of the worn weapon
+    /// (EquipApplier's held item); data whose instrument items name no preset holds the row's equipItemId (<see cref="Net.HeldTool"/>).
+    /// A row asset that is a nif hangs under the avatar's own root (:282-298). A kfm asset (the harps) is an entity of its own in
+    /// the field world, which an AvatarPC owner leaves hidden (property 0xa0b6b179 set false, :262-266): none in the window.
+    /// </summary>
+    void EnterInstrumentModels(int itemId, int equipItemId, string asset)
+    {
+        DropInstrumentModels(true);
+        if (copy == null) return;
+        // the held item: the item with a preset, else the row's equipItemId (data whose items name no preset, Net.HeldTool)
+        var (heldId, heldSlot) = Net.HeldTool.Instrument(Net.HeldTool.Tables(packs), itemId, equipItemId);
+        if (heldId != 0 && dressedItems != null && Look.PlayerLook.HoldOn(copy, dressedItems,
+                new Ms2.Net.Packets.EquipItem { Id = heldId, Slot = heldSlot, Amount = 1, Variant = 5 }))
+            heldInstrument = heldId;
+        if (!string.IsNullOrEmpty(asset) && !asset.EndsWith(".kfm", StringComparison.OrdinalIgnoreCase))
+        {
+            try { instrumentModel = EffectLayer().HangModel(asset.Replace('\\', '/').ToLowerInvariant(), copy); }
+            catch (Exception ex) { GD.PushWarning($"avatar view: instrument model {asset}: {ex.Message}"); }
+        }
+    }
+
+    /// <summary>The instrument state left for another state (vfunc_5): its held item, row model and kept effects go.</summary>
+    void LeaveInstrument()
+    {
+        instrument.Exit();
+        instrumentFxBacking?.Drop();
+        DropInstrumentModels(true);
+    }
+
+    /// <summary>StatePlayInstrument::vfunc_5's take-off (stateplayinstrumentdata.cpp:337-354): the asset model goes and the
+    /// held instrument item comes off (<paramref name="redress"/>; a model built again has neither).</summary>
+    void DropInstrumentModels(bool redress)
+    {
+        if (instrumentModel != 0) { effects?.FadeOut(instrumentModel, 0); instrumentModel = 0; }
+        if (heldInstrument != 0 && redress && copy != null && dressedItems != null) Look.PlayerLook.HoldOn(copy, dressedItems, null);
+        heldInstrument = 0;
+    }
+
+#if MS2_TESTHOOKS
+    /// <summary>The item whose model the avatar's right hand has built now, 0 for none (for the checks).</summary>
+    public int RightHandItem => Look.PlayerLook.BuiltItemOn(copy, Ms2.Net.Packets.EquipSlot.RH);
+    /// <summary>The item whose model the avatar has built in <paramref name="slot"/> now, 0 for none (for the checks).</summary>
+    public int BuiltItemIn(Ms2.Net.Packets.EquipSlot slot) => Look.PlayerLook.BuiltItemOn(copy, slot);
+    /// <summary>The instrument state's held item put on now, 0 for none (for the checks).</summary>
+    public int HeldInstrument => heldInstrument;
+    /// <summary>Whether the instrument row's asset model hangs on the avatar now (for the checks).</summary>
+    public bool InstrumentModelShown => instrumentModel != 0 && effects != null && effects.IsKept(instrumentModel);
+    /// <summary>The sequences started so far and the length of the one playing (for the checks).</summary>
+    public (int Plays, double Length) Sequences => (sequencePlays, playingLength);
+    /// <summary>Whether an emotion plays, whether a glide is previewed or its effect kept, and the avatar's own transform
+    /// (for the checks).</summary>
+    public bool EmotionActive => emotion != null;
+    public bool GlideActive => skin?.Gliding != null || glideEffect != 0;
+    public Transform3D CopyTransform => copy?.Transform ?? Transform3D.Identity;
+    /// <summary>The texture names the view's builders (the shared UI builder of the look, the effects' own of the hung
+    /// models) have looked up so far and those found in no archive (for the checks: read before and after).</summary>
+    public (int Looked, int Missed) TextureCounts =>
+        (builder.TextureLookups + (effects?.Builder.TextureLookups ?? 0), builder.TextureMisses + (effects?.Builder.TextureMisses ?? 0));
+#endif
 
     Ms2.Net.Replay.PlayInstrumentEffects instrumentFx => instrumentFxBacking ??= InstrumentFxInit();
     Ms2.Net.Replay.PlayInstrumentEffects instrumentFxBacking;
@@ -360,11 +437,12 @@ public sealed partial class AvatarView : Node
     }
 
     /// <summary>The state's effects stop (StatePlayInstrument exit).</summary>
-    internal void StopInstrumentEffects(bool leaving = true) => instrumentFx.Drop();
+    internal void StopInstrumentEffects(bool leaving = true) => instrumentFxBacking?.Drop();
 
     static readonly Func<int, int, int> InstrumentLevel = static (range, baseValue) => baseValue + (range <= 0 ? 0 : Random.Shared.Next(range));
     bool playingLoops;
     double playingLength;
+    int sequencePlays;
 
     /// <summary>StatePlayInstrument::EndOfSequence (stateplayinstrumentdata.cpp:457-461): the next sequence once the playing one
     /// stopped or went into its next pass.</summary>
@@ -434,12 +512,18 @@ public sealed partial class AvatarView : Node
     {
         if (pose < 0) return;
         currentPose = pose;
+        // the pose's state change (FUN_1418bc790 / FUN_1418bca60: vfunc_59 when the state differs, :1354-1373, :1416-1424) ends
+        // the instrument, the emotion and the glide; a ride stays (the rider's pose)
+        LeaveInstrument();
+        emotion = null;
+        if (skin is { Riding: false }) { skin.Tail(); StopGlideEffect(); }
         ApplyPose(pose);
     }
 
     void ApplyPose(int pose)
     {
         if (copy == null || anim == null) return;
+        if (gemKind is FishingRods.GemType or SwimGems.GemType) DropGem(true);   // the pose's state change leaves the gem's state
         if (pose == 2) { PlayWinPose(); return; }
         var rig = Ms2Godot.Net.EquipApplier.RigOf(copy);
         rig?.SetState(false, false);
@@ -469,6 +553,7 @@ public sealed partial class AvatarView : Node
         playingLoops = played.LoopMode == Godot.Animation.LoopModeEnum.Linear;
         playingLength = played.Length;
         instrumentPos = 0;
+        sequencePlays++;
         return (played.Length, kf?.Cycle ?? 0);
     }
 
@@ -494,19 +579,20 @@ public sealed partial class AvatarView : Node
     {
         if (camera != null && zoom.Update((float)delta)) Place();
         TickSkinPreview();
-        if (emotion == null && face == null && !instrument.Active) return;
+        if (emotion == null && face == null && !instrument.Active && gemKind == 0) return;
         clock += delta * 1000;
         face?.Tick(Ms);                // the face before the states, as PCBase::vfunc_53
         emotion?.Tick(delta);
         FaceKeys();
         TickInstrument();
+        TickGem();
     }
 
     public override void _ExitTree()
     {
         if (me != null) { me.Changed -= Redress; me = null; }
         EndSkinPreview();
-        instrument.Exit(); instrumentFx.Drop();   // the avatar leaves the tree playing: its state and kept effects end with it
+        instrument.Exit(); instrumentFxBacking?.Drop(); DropInstrumentModels(false); DropGem(false);   // the avatar leaves the tree playing: its state and kept effects end with it
         if (control == null) return;
         control.Turned -= Turn;
         control.Zoom -= StartZoom;

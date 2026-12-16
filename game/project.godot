@@ -3,6 +3,7 @@ config_version=5
 [application]
 
 config/name="MS2Godot"
+config/icon="res://icon.svg"
 config/project_settings_override="user://startup_display.cfg"
 config/project_settings_override.editor=""
 run/main_scene="res://setup.tscn"
@@ -52,6 +53,10 @@ pathtracing/world_unit_scale=0.01
 ms2_anim_clock={
 "type": "float",
 "value": 0.0
+}
+ms2_cb_mode={
+"type": "int",
+"value": 0
 }
 ms2_shimmer={
 "type": "vec4",

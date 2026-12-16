@@ -177,6 +177,9 @@ public interface IGameOptionDialogHost
     /// <summary>Enables our own page's tab button. The movie's setLobbyTab (simple mode) keeps only buttons 1, 2 and 4
     /// usable, a rule written for the client's own buttons; our page holds graphics settings, so it stays usable there.</summary>
     void EnableOwnTab() { }
+    /// <summary>True when the Experimental Combat readability damage_text_scale override (user://settings.cfg) is active,
+    /// so the retail Interface slider (50..150%) is disabled to maintain a single active source of truth.</summary>
+    bool IsDamageTextScaleOverridden => false;
     /// <summary>FUN_140651390, the locale passed to initData.</summary>
     string Locale { get; }
     /// <summary>GFxSceneService::GetSceneId.</summary>
@@ -937,6 +940,7 @@ public sealed class InterfaceOptionPage : OptionPage
         SetScaleRange();
         Tab.SetValue("m_sliderUI", 200.0f - State.UIScale * 100.0f);
         shownSlider = Tab.GetValue("m_sliderUI") is float shown ? shown : float.NaN;
+        Tab.SetEnabled("m_damageTextScaleStep", !Host.IsDamageTextScaleOverridden);
         Tab.SetValue("m_damageTextScaleStep", State.DamageTextScaleStep);
         Tab.SetValue("m_damageEffectAlphaStep", State.DamageEffectAlpha);
     }
@@ -953,7 +957,8 @@ public sealed class InterfaceOptionPage : OptionPage
         // an untouched slider keeps the stored option: a value outside the slider's range (0.5 chosen on a wide window, read
         // on a narrower one) is cut by the movie, and reading the cut value back would replace it
         if (Tab.GetValue("m_sliderUI") is float s && s != shownSlider) State.UIScale = (200 - (int)s) / 100.0f;
-        if (Tab.GetValue("m_damageTextScaleStep") is float ds) State.DamageTextScaleStep = (int)ds;
+        if (!Host.IsDamageTextScaleOverridden && Tab.GetValue("m_damageTextScaleStep") is float ds)
+            State.DamageTextScaleStep = Math.Clamp((int)ds, GameOption.Interface.MinDamageTextScaleStep, GameOption.Interface.ClientMaxDamageTextScaleStep);
         if (Tab.GetValue("m_damageEffectAlphaStep") is float da) State.DamageEffectAlpha = (int)da;
     }
 

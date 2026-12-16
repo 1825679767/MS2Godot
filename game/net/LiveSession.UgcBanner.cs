@@ -14,6 +14,9 @@ namespace Ms2Godot.Net;
 public partial class LiveSession
 {
     public readonly UgcBannerRegistry BannerRegistry = new();
+
+    /// <summary>The banners' pictures (CUgcManager's banner map, m_mapBanner): set by the HUD's ugc manager; the field draws them.</summary>
+    public Ms2.Ui.Hud.UgcBannerPictures BannerPictures { get; set; }
     RegistUgcActionState registUgcAction;
 
     /// <summary>RegistUgcAction (action key 0x10).</summary>
@@ -51,13 +54,18 @@ public partial class LiveSession
 
     /// <summary>
     /// The field's banners go with it: WorldService's field teardown FUN_141bbc580 empties m_708 (worldservice_1.cpp:10084)
-    /// on a field leave and on the game state's leave, so no poll or FieldBanner state reaches the old field's objects.
+    /// on a field leave and on the game state's leave, so no poll or FieldBanner state reaches the old field's objects. The
+    /// banners' object textures go too (FUN_1418894d0, ugcmanager_4.cpp:2639, called from the same teardown at
+    /// worldservice_1.cpp:10100): the shown pictures and the decoded banner textures are released; the registrations stay
+    /// (m_mapBanner is only emptied by the manager's dtor) and the server resends them on the next field's load.
     /// </summary>
     void ClearUgcBanners()
     {
         RegistUgcAction.Leave();
         UgcBanners.Clear();
         BannerRegistry.Clear();
+        BannerPictures?.FieldLeft();
+        ProfileImageService.ReleaseFieldBanners();
     }
 
     /// <summary>Inbound FieldBanner (RecvOp 0x113 KMS / 0x115 GMS2): WorldService::FUN_141bd9c20.</summary>

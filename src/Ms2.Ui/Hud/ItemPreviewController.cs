@@ -124,6 +124,12 @@ public sealed class ItemPreviewController : UiController
     /// (FUN_1418bced0) with <see cref="GlideItemId"/> (CItemData::GetGlideItemId, itemdata.cpp:1189), its Table/glideData.xml row.</summary>
     public bool IsGlideItem { get; private set; }
     public int GlideItemId { get; private set; }
+    /// <summary>ApplyItemToAvatar's gem branch (itempreview.cpp:613-620): a gem of subtype 5, 8 or 6 (FUN_14053e900) is put on the
+    /// PC avatar (UIAvatarPC::FUN_1418bc110 -> AvatarPC::EquipItem, avatarpc.cpp:611): the gem kind (5 tomb, 8 fishing, 6 swim), its
+    /// item and the gem's data id (the preview item's CreateGem(subtype, Param1), itempreview.cpp:246-251); 0 for no gem.</summary>
+    public int GemKind { get; private set; }
+    public int GemItemId { get; private set; }
+    public int GemDataId { get; private set; }
     /// <summary>Pet preview state for Pet views (reuses PetAvatarView).</summary>
     public PetPreviewAvatar PetAvatar { get; private set; }
     /// <summary>The message the window shows (m_message), "" before the movie is up.</summary>
@@ -154,7 +160,7 @@ public sealed class ItemPreviewController : UiController
     public bool IsExpired(Item item) => item.ExpiryTime > 0 && item.ExpiryTime <= Now();
 
     /// <summary>IsPackageItem (@0x141b49b50, uiugcitemeditdialog.cpp:2538): Type == 0x19 and not UGCMapPackage.</summary>
-    public static bool IsPackageItem(ItemData d) => d != null && d.Type == 0x19 && d.FunctionName != "UGCMapPackage";
+    public static bool IsPackageItem(ItemData d) => ItemPackagePreview.IsPackageItem(d);
 
     /// <summary>
     /// ItemPreview::InitWithItem (@0x140d3bc90, itempreview.cpp:116-163): resolves package items (ResolvePackage),
@@ -176,6 +182,7 @@ public sealed class ItemPreviewController : UiController
         InstrumentItemId = 0;
         IsGlideItem = false;
         GlideItemId = 0;
+        GemKind = GemItemId = GemDataId = 0;
         StepsDone = 0;
 
         if (IsPackageItem(itemData))
@@ -227,97 +234,33 @@ public sealed class ItemPreviewController : UiController
             PetAvatar = new PetPreviewAvatar(petRow);
         }
 
+        // ApplyItemToAvatar on the preview item: the action branches come first, then the gem's (itempreview.cpp:604-620)
+        if (Avatar == AvatarKind.Pc && !IsActionItem(preview.Data) && preview.Data.GemSubtype is 5 or 8 or 6)
+        {
+            GemKind = preview.Data.GemSubtype;
+            GemItemId = preview.Data.Id;
+            GemDataId = preview.Record is { GemId: not 0 } r ? r.GemId : preview.Data.GemParam;
+        }
         Source = item;
         Shown = preview;
         return true;
     }
 
-    /// <summary>FUN_1418bf430 / FUN_1418bf500 (uiavatarbase.cpp:2199-2243): recursively walks a package item's drop box
-    /// (up to depth 3) via unfiltered ItemDropTable::GetBoxItems(nGroup, kDrops), splitting drops into equip items
-    /// (FUN_14053cbc0) and other items.</summary>
-    void CollectPackageDrops(int depth, ItemData d, List<ItemData> equips, List<ItemData> others)
-    {
-        if (depth > 3 || d == null) return;
-        int boxId = ItemTooltip.BoxId(d, model.Tables);
-        if (boxId == 0) return;
-        var drops = new List<(ItemDropEntry Entry, bool ShowIconOnGachaUI)>();
-        model.Tables.IndividualDrops.GetBoxItems(boxId, drops);
-        for (int i = 0; i < drops.Count; i++)
-        {
-            int id = drops[i].Entry.ItemId;
-            if (id == d.Id) continue;
-            var child = model.Tables.Items.Get(id);
-            if (child == null) continue;
-            if (child.Type != 0x19)
-            {
-                if (child.IsEquip) equips.Add(child);
-                else others.Add(child);
-            }
-            else
-            {
-                CollectPackageDrops(depth + 1, child, equips, others);
-            }
-        }
-    }
-
-    /// <summary>ResolvePackage (@0x141b48f90, uiugcitemeditdialog.cpp:2431-2483): collects package drops, filters equip
-    /// items by the player's gender and job (matched vs others), and selects previewable package action/pet items via
-    /// FindPreviewablePackageItem (@0x141b49860, :2513).</summary>
+    /// <summary>ResolvePackage (@0x141b48f90, uiugcitemeditdialog.cpp:2431-2483) through <see cref="ItemPackagePreview.Resolve"/>
+    /// with the player's gender and job: m_packageItems, m_spData, m_spPackageData and the default-avatar flag.</summary>
     bool ResolvePackage(ItemData data)
     {
-        var equips = new List<ItemData>();
-        var others = new List<ItemData>();
-        CollectPackageDrops(0, data, equips, others);
-        if (equips.Count == 0 && others.Count == 0) return false;
-
-        int gender = model.Player.Gender;
-        int job = model.Player.JobGroup;
-        var matched = new List<ItemData>();
-        var unmatched = new List<ItemData>();
-        for (int i = 0; i < equips.Count; i++)
-        {
-            var e = equips[i];
-            if (e.IsGenderAllowed(gender) && e.IsJobAllowed(job)) matched.Add(e);
-            else unmatched.Add(e);
-        }
-
-        if (matched.Count > 0 || unmatched.Count > 0)
-        {
-            UseDefaultAvatar = matched.Count == 0;
-            var selected = UseDefaultAvatar ? unmatched : matched;
-            packageItems.AddRange(selected);
-            if (selected.Count > 0) resolvedData = selected[0];
-            if (others.Count > 0 && !UseDefaultAvatar)
-            {
-                var pkg = FindPreviewablePackageItem(others, skipPet: true);
-                if (pkg != null) { resolvedData = pkg; PackageActionData = pkg; }
-            }
-        }
-        else
-        {
-            var pkg = FindPreviewablePackageItem(others, skipPet: false);
-            if (pkg != null)
-            {
-                if (IsActionItem(pkg)) PackageActionData = pkg;
-                resolvedData = pkg;
-            }
-        }
+        var r = ItemPackagePreview.Resolve(model.Tables, data, model.Player.Gender, model.Player.JobGroup);
+        if (r == null) return false;
+        packageItems.AddRange(r.Items);
+        resolvedData = r.Data;
+        PackageActionData = r.PackageData;
+        UseDefaultAvatar = r.UseDefault;
         return true;
     }
 
-    /// <summary>FindPreviewablePackageItem (@0x141b49860, uiugcitemeditdialog.cpp:2513-2534): first previewable emotion,
-    /// ride, type-0x17, skill, or (when !skipPet) pet item in the package's non-equip drops.</summary>
-    internal static ItemData FindPreviewablePackageItem(List<ItemData> others, bool skipPet)
-    {
-        for (int i = 0; i < others.Count; i++)
-        {
-            var d = others[i];
-            if (d == null || d.DoNotPreview != 0) continue;
-            if (d.IsEmotionItem || d.IsRideItem || ItemPreviewCamera.IsInstrumentItem(d) || d.IsSkillItem) return d;
-            if (!skipPet && d.IsPetItem) return d;
-        }
-        return null;
-    }
+    /// <summary>FindPreviewablePackageItem (@0x141b49860): <see cref="ItemPackagePreview.FindPreviewable"/>.</summary>
+    internal static ItemData FindPreviewablePackageItem(List<ItemData> others, bool skipPet) => ItemPackagePreview.FindPreviewable(others, skipPet);
 
     /// <summary>FUN_141b494f0 (@0x141b494f0, uiugcitemeditdialog.cpp:2487-2509): for a pet-skin gem (type 11), looks up
     /// the pet in CPetDataTable and returns the pet's ItemData row so InitWithItem opens a Pet avatar.</summary>
@@ -362,7 +305,7 @@ public sealed class ItemPreviewController : UiController
             if (copy == null) return null;
             copy.Uid = item.Uid;
             copy.Record = item.Record != null ? item.Record.Clone() : new EquipItem { Id = d.Id, Uid = item.Uid, Rarity = item.Rarity, Amount = 1 };
-            if (copy.Record.GemType == 0) { copy.Record.GemType = (byte)d.GemSubtype; copy.Record.GemId = d.Param1; }
+            if (copy.Record.GemType == 0) { copy.Record.GemType = (byte)d.GemSubtype; copy.Record.GemId = d.GemParam; }
             return copy;
         }
         return item;
@@ -436,7 +379,7 @@ public sealed class ItemPreviewController : UiController
     }
 
     /// <summary>FUN_141b48710 (uiugcitemeditdialog.cpp:2300): type 0x18, a skill item, type 0x17 or a ride item.</summary>
-    static bool IsActionItem(ItemData d) => d.IsEmotionItem || d.IsSkillItem || ItemPreviewCamera.IsInstrumentItem(d) || d.IsRideItem;
+    static bool IsActionItem(ItemData d) => ItemPackagePreview.IsActionItem(d);
 
     /// <summary>FUN_141b487f0 (uiugcitemeditdialog.cpp:2311): no action list for FUN_141b48710's kinds or a gem of subtype 5, 8
     /// or 6; true for anything else.</summary>
@@ -552,6 +495,7 @@ public sealed class ItemPreviewController : UiController
         InstrumentItemId = 0;
         IsGlideItem = false;
         GlideItemId = 0;
+        GemKind = GemItemId = GemDataId = 0;
         StepsDone = 0;
         base.Close();
         Closed?.Invoke();

@@ -1112,7 +1112,7 @@ public partial class LiveSession : Node
         if (Me.ReplaceWornItem(item))
         {
             if (player != null && GodotObject.IsInstanceValid(player)
-                && Look.PlayerLook.RefreshWorn(player, OwnWornWithGear(), HeldItem.WornEquip(WornLayer), OwnTagged()) > 0)
+                && Look.PlayerLook.RefreshWorn(player, OwnWornWithGear(), OwnHeld(), OwnTagged()) > 0)
                 OwnBuffList?.ApplyAlphaBlending();
         }
         else Items.Apply(new ItemMessage.Update(item.Uid, item));
@@ -1124,9 +1124,13 @@ public partial class LiveSession : Node
     void RedressOwn(EquipSlot? force = null)
     {
         if (player == null || !GodotObject.IsInstanceValid(player)) return;
-        Look.PlayerLook.Redress(player, OwnWornWithGear(), force, HeldItem.WornEquip(WornLayer), OwnTagged());
+        Look.PlayerLook.Redress(player, OwnWornWithGear(), force, OwnHeld(), OwnTagged());
         OwnBuffList?.ApplyAlphaBlending();   // PC::vfunc_127 / vfunc_128's FUN_141656710 (pc.cpp:1410, :1425): the new models take the buff alpha
     }
+
+    /// <summary>The item worn on layer 5: the instrument state's preset item while it plays (StatePlayInstrument::vfunc_4's
+    /// vfunc_127, stateplayinstrumentdata.cpp:300-316), else the held object's weapon, which comes back at the state's end.</summary>
+    EquipItem OwnHeld() => player?.InstrumentModels.Held ?? HeldItem.WornEquip(WornLayer);
 
     void RedressOwnFromPreview() => RedressOwn();
 
@@ -1193,6 +1197,21 @@ public partial class LiveSession : Node
     /// <summary>A hit on the own player (OnSkillDamage 0x3D): the damage record's total (negative when the player is the
     /// victim), one per target record (MyPC::vfunc_113 posts NotifyDamagedMyPC of each, mypc.cpp:1265).</summary>
     public event Action<long> SelfDamaged;
+
+    /// <summary>Monotonic client clock time (seconds) when the own player last took damage, dealt damage, or held boss
+    /// aggro; negative before any combat event on this field.</summary>
+    public double LastCombatTime { get; private set; } = -1;
+
+    /// <summary>True while the own player took damage, dealt damage, or held boss aggro within the Photo Mode combat cooldown.</summary>
+    public bool InCombatCooldown => Ms2.Ui.Hud.PhotoModeState.IsInCombatCooldown(Godot.Time.GetTicksMsec() / 1000.0, LastCombatTime);
+
+    /// <summary>Records a combat event on the monotonic clock for client-side Photo Mode combat gating.</summary>
+    public void MarkCombatNow() => LastCombatTime = Godot.Time.GetTicksMsec() / 1000.0;
+
+    internal void NoteBossAggro(int ownerActor)
+    {
+        if (ownerActor != 0 && ownerActor == selfObject) MarkCombatNow();
+    }
     /// <summary>A damage number the field's skill damage records show (RemoteLayer, UIDamageText's show test passed): the
     /// number and the npc it is on (null when the target is not an npc).</summary>
     public event Action<Ms2.Ui.Hud.DamageNumber, FieldNpcs.Placed, Ui.DamageTarget> DamageNumbered;
@@ -1402,7 +1421,7 @@ public partial class LiveSession : Node
         Send = packet => { if (game != null) Send(packet); },
         Common = key => Ms2.Ui.Hud.MessageBoxData.CommonByKey(key) ?? "",
         ServerTime = () => ServerTime,
-        FindPlayer = id => id == selfObject || (remote?.HasUser(id) ?? false),
+        FindPlayer = id => id == selfObject || (remote?.HasUserOrHeld(id) ?? false),
         SelfObject = () => selfObject,
     };
     Ms2.Ui.MentoringBook mentoring;
@@ -1926,6 +1945,7 @@ public partial class LiveSession : Node
         ProfileImageService.CancelRankings();
         ProfileImageService.CancelUploads();
         ProfileImageService.ReleaseProductIcons();
+        ProfileImageService.ReleaseFieldBanners();
         BannerImageService.ReleaseAll();
         AdBanners.Clear();
         gameRanking?.Clear();
@@ -2972,7 +2992,7 @@ public partial class LiveSession : Node
         RandomTargetEffects.Stop(0);   // WorldService::LoadMap (worldservice_1.cpp:3324): new CRandomTargetEffectController on every map load
         randomTargetHost?.Clear();
         randomTargetHost = new RandomTargetEffectHost(
-            id => id == selfObject && player != null && IsInstanceValid(player) ? player : remote?.NodeOf(id),
+            id => id == selfObject && player != null && IsInstanceValid(player) ? player : remote?.NodeOfTaken(id),
             SpawnKeptEffect, StopKeptEffect);
         RandomTargetEffects.Host = randomTargetHost;
         expOrbs = BuildExpOrbs(field);
@@ -3113,6 +3133,7 @@ public partial class LiveSession : Node
             player.SwimEffectsFree();
             player.StateEffects.StopAll();   // ~State (@0x1417b7dc0, state.cpp:574-577): FUN_1417b9310, the kept state effects stop
             player.PlayInstrumentFx.Drop();   // the StatePlayInstrument kept effects too, without STOP_MUSIC (pcbase.cpp:855-866); Player._ExitTree repeats it as a fallback
+            player.InstrumentModels.Drop();   // its models and held item too (vfunc_5 does not run)
             player.Live = false; player.DeadFlag = false;
         }
         // ~PC (pc.cpp:761) runs for the own PC too: its team PvP row goes offline (FUN_14101c0b0)
@@ -3187,6 +3208,7 @@ public partial class LiveSession : Node
         NewFieldMaids();
         guide?.QueueOccurrence(GuideOccurrence.FieldId, f.MapId);   // OnRequestFieldEnter after LoadMap (scenestategame.cpp:2353)
         GD.Print($"live: RequestFieldEnter in game: map {f.MapId} type {f.FieldType} instance {f.InstanceType}/{f.InstanceId} dungeon {f.DungeonId} pos {f.Position} portal {f.Portal}");
+        LastCombatTime = -1;
         FieldMoveStarted?.Invoke(f);
         Ms2Godot.World.FieldContents.ServerMove(GetTree(), f.MapId);
         EnterInstanceSubScene(f);
@@ -4727,7 +4749,15 @@ public partial class LiveSession : Node
                 foreach (var total in Ms2.Ui.Hud.MasteryEvents.SelfRecords(d, selfObject,
                              id => remote?.Tracker.HasObject(id) ?? (id == selfObject),
                              id => remote?.Tracker.HasObject(id) ?? (id == selfObject), regionSkills.ContainsKey, reached))
+                {
+                    MarkCombatNow();
                     SelfDamaged?.Invoke(total);
+                }
+                if (d.OwnerId == selfObject && selfObject != 0)
+                {
+                    for (int ti = 0; ti < reached; ti++)
+                        if (d.Targets[ti].TargetId != selfObject) { MarkCombatNow(); break; }
+                }
                 ReactToHits(d);   // PC::vfunc_33 and vfunc_35 on the own PC (LiveSession.Hits.cs)
                 // CSceneStateGame::FUN_14171e860 (scenestategame.cpp:7127-7143), mode 7: the own pc lets go of the grabber
                 if (d.Mode == 7 && d.Released != null && d.Released.Contains(selfObject) && player != null)
@@ -5101,6 +5131,7 @@ public partial class LiveSession : Node
             player.SwimEffectsFree();
             player.StateEffects.StopAll();
             player.PlayInstrumentFx.Drop();
+            player.InstrumentModels.Drop();
             player.Live = false; player.DeadFlag = false;
         }
         player = null;
@@ -5108,6 +5139,7 @@ public partial class LiveSession : Node
         ProfileImageService.CancelRankings();
         ProfileImageService.CancelUploads();
         ProfileImageService.ReleaseProductIcons();
+        ProfileImageService.ReleaseFieldBanners();
         BannerImageService.ReleaseAll();
         AdBanners.Clear();
         gameRanking?.Clear();

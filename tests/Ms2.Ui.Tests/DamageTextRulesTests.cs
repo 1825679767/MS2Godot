@@ -221,6 +221,57 @@ public class DamageTextRulesTests
         Assert.That(Layout.Lines(100, 0), Is.EqualTo((30, 30)));
         Assert.That(Layout.Lines(150, 2), Is.EqualTo((45, 45)));
         Assert.That(Layout.Lines(50, 3), Is.EqualTo((15, 24)));
+        // Above the client's 150% cap: both mine and shrunken other-player line heights scale up proportionally.
+        Assert.That(Layout.Lines(200, 0), Is.EqualTo((60, 60)));
+        Assert.That(Layout.Lines(200, 1), Is.EqualTo((60, 48)));
+        Assert.That(DamageTextNames.EffectiveScaleStep(100, 0), Is.EqualTo(100));
+        Assert.That(DamageTextNames.EffectiveScaleStep(180, 0), Is.EqualTo(180));
+        Assert.That(DamageTextNames.EffectiveScaleStep(100, 200), Is.EqualTo(200));
+        Assert.That(DamageTextNames.EffectiveScaleStep(250, 0), Is.EqualTo(200));
+    }
+
+    /// <summary>
+    /// Above the client's 150% cap (e.g. 200%), simultaneous normal hits and stacked critical hits each receive distinct
+    /// vertical lift so enlarged numbers stay readable instead of colliding on the exact same pixel; at 100..150% the
+    /// client's exact stacking rule is unchanged.
+    /// </summary>
+    [Test]
+    public void LargeScaleStackingSeparatesSimultaneousHitsAndStackedCrits()
+    {
+        var a = new object();
+
+        // 1. Three simultaneous normals (within JumpCount = 3): at 100% the two newest share lift 0; at 200% each gets its own 60px step.
+        var normals = new DamageList<Info>();
+        for (int i = 0; i < 3; i++) normals.Insert(true, new Info(a) { Mine = true }, 35);
+        var pass100 = new DamageNormalsPass(Layout, 100, 0);
+        var pass200 = new DamageNormalsPass(Layout, 200, 0);
+        var lifts100 = new List<float>();
+        var lifts200 = new List<float>();
+        for (var n = normals.First; n != null; n = n.Next)
+        {
+            if (!pass100.Hidden(n.Value, normals)) lifts100.Add(pass100.Place(n.Value).Lift);
+            if (!pass200.Hidden(n.Value, normals)) lifts200.Add(pass200.Place(n.Value).Lift);
+        }
+        Assert.That(lifts100, Is.EqualTo(new[] { 0f, 0f, 30f }), "100% keeps client stacking");
+        Assert.That(lifts200, Is.EqualTo(new[] { 0f, 60f, 120f }), "200% gives every simultaneous hit its own line");
+
+        // 2. Two stacked crits followed by a normal: at 100% both crits share lift 60; at 200% they step 120 -> 240
+        // (two full lines so the second crit's "CRITICAL!" banner never obscures the earlier crit's digits).
+        var mixed = new DamageList<Info>();
+        mixed.Insert(true, new Info(a) { Mine = true }, 35);
+        mixed.Insert(true, new Info(a, grade: 1) { Mine = true }, 35);
+        mixed.Insert(true, new Info(a, grade: 1) { Mine = true }, 35);
+        var mp100 = new DamageNormalsPass(Layout, 100, 0);
+        var mp200 = new DamageNormalsPass(Layout, 200, 0);
+        var ml100 = new List<float>();
+        var ml200 = new List<float>();
+        for (var n = mixed.First; n != null; n = n.Next)
+        {
+            if (!mp100.Hidden(n.Value, mixed)) ml100.Add(mp100.Place(n.Value).Lift);
+            if (!mp200.Hidden(n.Value, mixed)) ml200.Add(mp200.Place(n.Value).Lift);
+        }
+        Assert.That(ml100, Is.EqualTo(new[] { 60f, 60f, 0f }));
+        Assert.That(ml200, Is.EqualTo(new[] { 120f, 240f, 0f }));
     }
 
     [Test]
