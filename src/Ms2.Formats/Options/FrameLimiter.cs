@@ -3,7 +3,7 @@ namespace Ms2.Formats.Options;
 /// <summary>
 /// Frame rate cap and background throttling rules (MS2Godot improvement over the client's hidden COptimizer::SetFrameLimit,
 /// optimizer.cpp:359-371, and WM_ACTIVATEAPP audio mute, windowservice.cpp:801-831). Default values keep today's behaviour:
-/// foreground cap off (0), background cap off (rate 30 when enabled), and background forced mute off.
+/// foreground cap off (0), background cap off (rate 30 when enabled), and background volume 100% (unchanged while PlayAll is on).
 /// </summary>
 public static class FrameLimiter
 {

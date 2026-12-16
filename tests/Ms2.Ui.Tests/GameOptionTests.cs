@@ -277,6 +277,8 @@ public class GameOptionTests
         Assert.That(host.Dialog.Tab, Is.EqualTo(13));
         Assert.That(c.OwnTab, Is.Not.Null, "built on open");
         Assert.That(page.Active, Is.True, "the tab's OnTabInit reached the page");
+        Assert.That(Rt.ToNumber(h.Get(c.OwnTab, "height")), Is.GreaterThan(524), "built Experimental tab height exceeds viewport so scrollbar activates");
+        Assert.That(Rt.ToBoolean(h.Get(h.Get(h.Entity, "m_scrollBar"), "enabled")), Is.True, "m_scrollBar must be enabled when Experimental rows overflow");
         Assert.That(c.IsSelected("m_dayNight"), Is.False);
         Assert.That(c.IsSelected("m_rtAo"), Is.True);
         Assert.That(Rt.ToBoolean(h.Get(h.Invoke(h.Entity, "getTabChild", "m_pathTracing", -1), "enabled")), Is.False, "greyed");
