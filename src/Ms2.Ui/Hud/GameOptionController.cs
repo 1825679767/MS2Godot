@@ -132,14 +132,15 @@ public sealed class GameOptionController : UiController, IOptionTab
     public AsObject OwnTab => ownTab;
 
     // Placement in the tab, from the Graphics tab: section headers at x 16 (its header texts), section lines at its line's
-    // x and scale, check boxes at its check boxes' x and scale. The steps follow its spacing: line to header 9, header to
-    // control 29 (header 93, check 143 less the slider row), control to control 32, last control to line 31.
+    // x and scale, check boxes at its check boxes' x and scale. Dropdowns and sliders follow the Graphics tab's m_shadow
+    // and m_quality templates; the steps follow its spacing.
     const double FirstHeaderY = 14, LineToHeader = 9, HeaderToCheck = 29, CheckToNote = 27, NoteToCheck = 30,
-        LastRowToLine = 31, NoteX = 46;
+        LastRowToLine = 31, NoteX = 46, ControlRightX = 185, CustomInputX = 395, DropdownToNote = 34, SliderToNote = 46,
+        SliderValueX = 390;
 
     /// <summary>Builds our own tab: a GameOptionTab (the class every page of the dialog has) with the Graphics tab's section
-    /// header text, section line and check box, placed as that tab places them, then shows it (updateTab), which runs the
-    /// tab's OnTabInit.</summary>
+    /// header text, section line, check box, dropdown, slider and text input, placed as that tab places them, then shows it
+    /// (updateTab), which runs the tab's OnTabInit.</summary>
     void BuildOwnTab()
     {
         var e = Host.Entity;
@@ -148,14 +149,21 @@ public sealed class GameOptionController : UiController, IOptionTab
             return;
         // the Graphics group's tab: its parts are the templates
         var graphic = (tabs.Items.ElementAtOrDefault(1) as AsArray)?.Items.ElementAtOrDefault(0) as AsDisplayObject;
-        AsTextField header = null; AsDisplayObject line = null, check = null;
+        AsTextField header = null; AsDisplayObject line = null, check = null, dropdown = null, slider = null, input = null;
         if (graphic != null)
             for (int i = 0, n = Rt.ToInt32(Host.Get(graphic, "numChildren")); i < n; i++)
             {
                 var c = Host.Invoke(graphic, "getChildAt", (double)i) as AsDisplayObject;
                 if (c is AsTextField t && (string)(t.Symbol?["text"] as System.Text.Json.Nodes.JsonObject)?["initial"] == "$s_gameoption_effectStep") header = t;
                 else if (c?.Class.Name == "bg_inven_line" && line == null) line = c;
-                else if (c != null && Rt.ToString(Host.Get(c, "name")) == "m_vsync") check = c;
+                else if (c != null)
+                {
+                    var nm = Rt.ToString(Host.Get(c, "name"));
+                    if (nm == "m_vsync") check = c;
+                    else if (nm == "m_shadow") dropdown = c;
+                    else if (nm == "m_quality") slider = c;
+                    else if (nm == "m_customInput") input = c;
+                }
             }
         if (header == null || line == null || check == null) { Host.RT.NoteMissing("options: graphics tab parts"); return; }
         AsObject New(string cls)
@@ -166,13 +174,13 @@ public sealed class GameOptionController : UiController, IOptionTab
         }
         var tab = New("scaleform.ms2.controls.dialog.GameOption.GameOptionTab");
         if (tab == null) return;
-        AsTextField Text(string name, string text, double y)
+        AsTextField Text(string name, string text, double y, double? x = null)
         {
             if (New("flash.text.TextField") is not AsTextField f) return null;
             f.FromSymbol(header.Symbol);
             if (name != null) Host.Set(f, "name", name);
             Host.Set(f, "text", text ?? "");
-            Host.Set(f, "x", Rt.ToNumber(Host.Get(header, "x")));
+            Host.Set(f, "x", x ?? Rt.ToNumber(Host.Get(header, "x")));
             Host.Set(f, "y", y);
             Host.Invoke(tab, "addChild", f);
             return f;
@@ -209,6 +217,59 @@ public sealed class GameOptionController : UiController, IOptionTab
                         Host.Invoke(tab, "addChild", c);
                     }
                     y += CheckToNote;
+                    break;
+                case OwnRowKind.Dropdown:
+                    Text(ExperimentalOptionPage.LabelName(row.Name), row.Text, y + 4);
+                    if (dropdown != null && New(dropdown.Class.Name) is { } dd)
+                    {
+                        Host.Set(dd, "name", row.Name);
+                        Host.Set(dd, "x", ControlRightX);
+                        Host.Set(dd, "y", y);
+                        Host.Set(dd, "scaleX", Rt.ToNumber(Host.Get(dropdown, "scaleX")));
+                        Host.Set(dd, "scaleY", Rt.ToNumber(Host.Get(dropdown, "scaleY")));
+                        foreach (var prop in new[] { "dropdown", "dropdownAni", "itemRenderer", "menuDirection", "menuMargin", "menuWidth", "menuWrapping" })
+                            if (Host.Get(dropdown, prop) is { } pv && !Rt.IsNullish(pv)) Host.Set(dd, prop, pv);
+                        if (row.Choices != null && New("scaleform.clik.data.DataProvider") is { } dp)
+                        {
+                            foreach (var choice in row.Choices)
+                                Host.Invoke(dp, "push", new Dictionary<string, object> { ["label"] = choice });
+                            Host.Set(dd, "menuRowCount", (uint)Math.Min(row.Choices.Length, 8));
+                            Host.Set(dd, "dataProvider", dp);
+                            Host.Set(dd, "selectedIndex", 0);
+                        }
+                        Host.Invoke(tab, "addChild", dd);
+                    }
+                    if (!string.IsNullOrEmpty(row.SecondaryName) && input != null && New(input.Class.Name) is { } ti)
+                    {
+                        Host.Set(ti, "name", row.SecondaryName);
+                        Host.Set(ti, "x", CustomInputX);
+                        Host.Set(ti, "y", y);
+                        Host.Set(ti, "scaleX", Rt.ToNumber(Host.Get(input, "scaleX")));
+                        Host.Set(ti, "scaleY", Rt.ToNumber(Host.Get(input, "scaleY")));
+                        Host.Set(ti, "maxChars", 4);
+                        Host.Set(ti, "restrict", "0-9");
+                        Host.Invoke(tab, "addChild", ti);
+                    }
+                    y += DropdownToNote;
+                    break;
+                case OwnRowKind.Slider:
+                    Text(ExperimentalOptionPage.LabelName(row.Name), row.Text, y);
+                    Text(ExperimentalOptionPage.ValueName(row.Name), "", y, SliderValueX);
+                    if (slider != null && New(slider.Class.Name) is { } sl)
+                    {
+                        Host.Set(sl, "name", row.Name);
+                        Host.Set(sl, "x", Rt.ToNumber(Host.Get(slider, "x")));
+                        Host.Set(sl, "y", y + 19);
+                        Host.Set(sl, "scaleX", Rt.ToNumber(Host.Get(slider, "scaleX")));
+                        Host.Set(sl, "scaleY", Rt.ToNumber(Host.Get(slider, "scaleY")));
+                        foreach (var prop in new[] { "liveDragging", "offsetLeft", "offsetRight", "showSnapping", "snapping", "snappingObject" })
+                            if (Host.Get(slider, prop) is { } sv && !Rt.IsNullish(sv)) Host.Set(sl, prop, sv);
+                        Host.Set(sl, "maximum", (double)row.Max);
+                        Host.Set(sl, "minimum", (double)row.Min);
+                        Host.Set(sl, "snapInterval", (double)row.Step);
+                        Host.Invoke(tab, "addChild", sl);
+                    }
+                    y += SliderToNote;
                     break;
                 case OwnRowKind.Note:
                     if (Text(row.Name, row.Text, y) is { } note) Host.Set(note, "x", NoteX);

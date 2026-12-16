@@ -67,16 +67,29 @@ public static class SoundBuses
     public static Action<bool> InstrumentMuteChanged;
 
     /// <summary>The window's focus (WM_ACTIVATEAPP, windowservice.cpp:801-831, from GameFlow's notification): the categories
-    /// mute or come back unless "play in the background" is on (<see cref="SoundMix.AppActivated"/>).</summary>
+    /// mute or come back unless "play in the background" is on (and Experimental bg_mute is off) (<see cref="SoundMix.AppActivated"/>).</summary>
     public static void AppFocus(bool active)
     {
         var mix = SoundMix.Shared;
         if (active == mix.AppActive) return;
         var options = GameOptions.Current?.SoundOption;
-        if (active) mix.AppActivated(options); else mix.AppDeactivated(options);
-        InstrumentMuteChanged?.Invoke(!active && options is { PlayAll: false });
+        bool forceBgMute = Settings.BgMute;
+        if (active) mix.AppActivated(options); else mix.AppDeactivated(options, forceBgMute);
+        InstrumentMuteChanged?.Invoke(!active && (forceBgMute || options is { PlayAll: false }));
         Sync();
         if (Ms2Godot.Net.LiveSession.LiveCheck) GD.Print($"audio: app {(active ? "active" : "inactive")}: {Describe()}");
+    }
+
+    /// <summary>Applies a changed <see cref="Settings.BgMute"/> immediately if the window is currently unfocused/minimized.</summary>
+    public static void ApplyBackgroundMute()
+    {
+        var mix = SoundMix.Shared;
+        if (mix.AppActive) return;
+        var options = GameOptions.Current?.SoundOption;
+        bool forceBgMute = Settings.BgMute;
+        mix.SyncBackgroundMute(options, forceBgMute);
+        InstrumentMuteChanged?.Invoke(forceBgMute || options is { PlayAll: false });
+        Sync();
     }
 
     /// <summary>The gain a bus applies now (0 when muted): for the live check's log.</summary>

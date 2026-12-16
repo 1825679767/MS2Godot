@@ -336,8 +336,61 @@ public static class Settings
         return cfg.Save(UserConfig);
     }
 
-    /// <summary>The environment variable that overrides the [render] flag <paramref name="key"/> (the flags' getters read
-    /// it through <see cref="RenderFlag"/>); null when <paramref name="key"/> is not one (fsr is a value, not a flag, but is locked the same way).</summary>
+    /// <summary>
+    /// Foreground frame rate cap in FPS (Engine.MaxFps; 0 = unlimited/off, else 10..1000). [render] frame_limit in
+    /// res://local.cfg or user://settings.cfg, MS2_FRAME_LIMIT overrides. Default 0 (today's unlimited behaviour).
+    /// </summary>
+    public static int FrameLimit
+    {
+        get => frameLimit ??= ParseFrameLimit(Text("MS2_FRAME_LIMIT", "render", "frame_limit"));
+        set => frameLimit = Ms2.Formats.Options.FrameLimiter.ClampForeground(value);
+    }
+    static int ParseFrameLimit(string v)
+    {
+        int fps = Ms2.Formats.Options.FrameLimiter.ParseForeground(v, out bool known);
+        return known ? fps : Unknown("frame_limit", v, "off or 10..1000", "off", fps);
+    }
+    static int? frameLimit;
+
+    /// <summary>
+    /// Whether to cap the frame rate when the window is unfocused or minimized. Off by default (today's behaviour);
+    /// [render] bg_frame_limit_on=true or MS2_BG_FRAME_LIMIT_ON=1 turns it on.
+    /// </summary>
+    public static bool BgFrameLimitOn
+    {
+        get => bgFrameLimitOn ??= RenderFlag("bg_frame_limit_on", false);
+        set => bgFrameLimitOn = value;
+    }
+    static bool? bgFrameLimitOn;
+
+    /// <summary>
+    /// Frame rate cap while unfocused or minimized (10..1000, default 30 FPS) when <see cref="BgFrameLimitOn"/> is on.
+    /// [render] bg_frame_limit in res://local.cfg or user://settings.cfg, MS2_BG_FRAME_LIMIT overrides.
+    /// </summary>
+    public static int BgFrameLimit
+    {
+        get => bgFrameLimit ??= ParseBgFrameLimit(Text("MS2_BG_FRAME_LIMIT", "render", "bg_frame_limit"));
+        set => bgFrameLimit = Ms2.Formats.Options.FrameLimiter.ClampBackground(value);
+    }
+    static int ParseBgFrameLimit(string v)
+    {
+        int fps = Ms2.Formats.Options.FrameLimiter.ParseBackground(v, out bool known);
+        return known ? fps : Unknown("bg_frame_limit", v, "10..1000", Ms2.Formats.Options.FrameLimiter.DefaultBgFps, fps);
+    }
+    static int? bgFrameLimit;
+
+    /// <summary>
+    /// Force-mutes all audio (even when the client's Sound option PlayAll is checked) while the window is unfocused or
+    /// minimized, restoring on focus. Off by default (today's behaviour); [render] bg_mute=true or MS2_BG_MUTE=1 turns it on.
+    /// </summary>
+    public static bool BgMute
+    {
+        get => bgMute ??= RenderFlag("bg_mute", false);
+        set => bgMute = value;
+    }
+    static bool? bgMute;
+
+    /// <summary>The environment variable that overrides the [render]/[game] option <paramref name="key"/>; null when unknown.</summary>
     public static string RenderFlagEnv(string key) => key switch
     {
         "day_night" => "MS2_DAY_NIGHT",
@@ -349,14 +402,21 @@ public static class Settings
         "pt_rr_upscale" => "MS2_PT_RR_UPSCALE",
         "pt_effect_glow" => "MS2_PT_EFFECT_GLOW",
         "baked_npc_animation" => "MS2_ANIM_BAKE",
+        "frame_limit" => "MS2_FRAME_LIMIT",
+        "bg_frame_limit_on" => "MS2_BG_FRAME_LIMIT_ON",
+        "bg_frame_limit" => "MS2_BG_FRAME_LIMIT",
+        "bg_mute" => "MS2_BG_MUTE",
         _ => null,
     };
+
+    /// <summary>The settings file section ([render] or [game]) that stores <paramref name="key"/>.</summary>
+    public static string SectionOfKey(string key) => "render";
 
     /// <summary>Where a [render] flag's value in force comes from: the environment variable, then res://local.cfg, then
     /// the player's own (user://settings.cfg or the default), in the order <see cref="Flag"/> reads them.</summary>
     public enum Source { Player, Environment, LocalCfg }
 
-    /// <summary>The <see cref="Source"/> of the [render] flag <paramref name="key"/>: Environment when its variable is set,
+    /// <summary>The <see cref="Source"/> of the settings key <paramref name="key"/>: Environment when its variable is set,
     /// LocalCfg when res://local.cfg has the key, else Player, so the player's value is the one in force only for
     /// Player.</summary>
     public static Source SourceOfRenderFlag(string key)
@@ -364,7 +424,7 @@ public static class Settings
         var env = RenderFlagEnv(key) ?? throw new System.ArgumentException("no [render] flag " + key);
         if (!string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable(env))) return Source.Environment;
         var local = new ConfigFile();
-        return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("render", key) ? Source.LocalCfg : Source.Player;
+        return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey(SectionOfKey(key), key) ? Source.LocalCfg : Source.Player;
     }
 
     static bool RenderFlag(string key, bool otherwise) =>

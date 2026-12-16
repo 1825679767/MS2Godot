@@ -31,6 +31,7 @@ public sealed class SoundMix
     public float MovieVolume { get; private set; } = 1f;
     /// <summary>The app has the focus (g_bAppActive, windowservice.cpp:801-831).</summary>
     public bool AppActive { get; private set; } = true;
+    bool mutedByBackground;
 
     public float Volume(int category) => (uint)category < CategoryCount ? volume[category] : 1f;
     public bool Muted(int category) => (uint)category < CategoryCount && mute[category];
@@ -75,21 +76,46 @@ public sealed class SoundMix
     }
 
     /// <summary>The window got the focus (WM_ACTIVATEAPP, windowservice.cpp:801-811): unless "play in the background" is
-    /// on, CSoundService::FUN_1417ae840(0) (soundservice.cpp:370-391) sets every category's mute to the mute-all option.</summary>
+    /// on and the background mute option did not mute it, CSoundService::FUN_1417ae840(0) (soundservice.cpp:370-391) sets
+    /// every category's mute to the mute-all option and restores movie mute (which SetAllMute muted on deactivate).</summary>
     public void AppActivated(GameOption.Sound options)
     {
         AppActive = true;
-        if (options == null || options.PlayAll) return;
-        foreach (int c in RestoreOrder) SetCategoryMute(c, options.MuteAll);
+        bool wasBgMuted = mutedByBackground;
+        mutedByBackground = false;
+        if (!wasBgMuted && (options == null || options.PlayAll)) return;
+        bool muteAll = options?.MuteAll ?? false;
+        foreach (int c in RestoreOrder) SetCategoryMute(c, muteAll);
+        MovieMuted = muteAll;
     }
 
-    /// <summary>The window lost the focus (windowservice.cpp:819-831): unless "play in the background" is on,
-    /// CSoundService::FUN_1417ae840(1) mutes all.</summary>
-    public void AppDeactivated(GameOption.Sound options)
+    /// <summary>The window lost the focus (windowservice.cpp:819-831): unless "play in the background" is on (and
+    /// <paramref name="forceBgMute"/> is off), CSoundService::FUN_1417ae840(1) mutes all.</summary>
+    public void AppDeactivated(GameOption.Sound options, bool forceBgMute = false)
     {
         AppActive = false;
-        if (options == null || options.PlayAll) return;
+        if (!forceBgMute && (options == null || options.PlayAll)) return;
+        mutedByBackground = true;
         SetAllMute(true);
+    }
+
+    /// <summary>Applies a changed background mute option while the window is inactive.</summary>
+    public void SyncBackgroundMute(GameOption.Sound options, bool forceBgMute)
+    {
+        if (AppActive) return;
+        bool want = forceBgMute || (options != null && !options.PlayAll);
+        if (want)
+        {
+            mutedByBackground = true;
+            SetAllMute(true);
+        }
+        else if (mutedByBackground)
+        {
+            mutedByBackground = false;
+            bool muteAll = options?.MuteAll ?? false;
+            foreach (int c in RestoreOrder) SetCategoryMute(c, muteAll);
+            MovieMuted = muteAll;
+        }
     }
 
     /// <summary>The order FUN_1417ae840(0) unmutes in (soundservice.cpp:378-388).</summary>

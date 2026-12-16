@@ -33,6 +33,8 @@ public sealed class ExperimentalOptions : IExperimentalStore
 
     public bool Get(string key) => key switch
     {
+        "bg_frame_limit_on" => Settings.BgFrameLimitOn,
+        "bg_mute" => Settings.BgMute,
         "day_night" => Settings.DayNight,
         "path_tracing" => Settings.PathTracingNextStart,   // the stored value; the run keeps the one it started with
         "rt_shadows" => Settings.RtShadows,
@@ -44,10 +46,25 @@ public sealed class ExperimentalOptions : IExperimentalStore
         _ => throw new ArgumentException("no experimental option " + key),
     };
 
+    public int GetInt(string key) => key switch
+    {
+        "frame_limit" => Settings.FrameLimit,
+        "bg_frame_limit" => Settings.BgFrameLimit,
+        _ => throw new ArgumentException("no experimental int option " + key),
+    };
+
     void Set(string key, bool on)
     {
         switch (key)
         {
+            case "bg_frame_limit_on":
+                Settings.BgFrameLimitOn = on;
+                RendererSettings.ApplyFrameLimit();
+                break;
+            case "bg_mute":
+                Settings.BgMute = on;
+                SoundBuses.ApplyBackgroundMute();
+                break;
             case "day_night": Settings.DayNight = on; break;
             case "path_tracing": Settings.PathTracingNextStart = on; break;   // next start only (Settings.PathTracingNextStart)
             case "rt_shadows": Settings.RtShadows = on; break;
@@ -59,6 +76,21 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "pt_ray_reconstruction": Settings.PtRayReconstruction = on; break;
             case "pt_rr_upscale": Settings.PtRrUpscale = on; break;
             case "pt_effect_glow": Settings.PtEffectGlow = on; break;
+        }
+    }
+
+    void SetInt(string key, int value)
+    {
+        switch (key)
+        {
+            case "frame_limit":
+                Settings.FrameLimit = value;
+                RendererSettings.ApplyFrameLimit();
+                break;
+            case "bg_frame_limit":
+                Settings.BgFrameLimit = value;
+                RendererSettings.ApplyFrameLimit();
+                break;
         }
     }
 
@@ -97,10 +129,27 @@ public sealed class ExperimentalOptions : IExperimentalStore
         {
             // fsr stores a mode, not a flag. Only a switched row is saved: switched on writes quality, switched off writes off.
             // A row that stays checked is not written, so a mode the file names (performance...) is kept.
-            if (key == "fsr") cfg.SetValue("render", key, on ? FsrScaling.Name(FsrScaling.Quality) : "off");
-            else cfg.SetValue("render", key, on);
+            string section = Settings.SectionOfKey(key);
+            if (key == "fsr") cfg.SetValue(section, key, on ? FsrScaling.Name(FsrScaling.Quality) : "off");
+            else cfg.SetValue(section, key, on);
             Set(key, on);
             GD.Print($"options: experimental {key} {(on ? "on" : "off")}");
+        }
+        var err = cfg.Save(Settings.UserConfig);
+        if (err != Error.Ok) GD.PushWarning($"options: {Settings.UserConfig} not saved ({err})");
+    }
+
+    public void SaveInts(IReadOnlyList<KeyValuePair<string, int>> values)
+    {
+        var cfg = new ConfigFile();
+        cfg.Load(Settings.UserConfig);
+        foreach (var (key, value) in values)
+        {
+            string section = Settings.SectionOfKey(key);
+            if (key == "frame_limit") cfg.SetValue(section, key, value <= 0 ? "off" : value.ToString());
+            else cfg.SetValue(section, key, value);
+            SetInt(key, value);
+            GD.Print($"options: experimental {key} {value}");
         }
         var err = cfg.Save(Settings.UserConfig);
         if (err != Error.Ok) GD.PushWarning($"options: {Settings.UserConfig} not saved ({err})");

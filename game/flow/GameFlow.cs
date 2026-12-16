@@ -226,8 +226,14 @@ public partial class GameFlow : Node
         {
             DisplayNative.RestoreDisplayMode();
         }
-        else if (what == NotificationApplicationFocusIn || what == NotificationApplicationFocusOut)
-            SoundBuses.AppFocus(what == NotificationApplicationFocusIn);   // WM_ACTIVATEAPP's sound side (windowservice.cpp:801-831)
+        else if (what == NotificationApplicationFocusIn || what == NotificationApplicationFocusOut
+            || what == NotificationWMWindowFocusIn || what == NotificationWMWindowFocusOut)
+        {
+            bool focused = what == NotificationApplicationFocusIn || what == NotificationWMWindowFocusIn;
+            bool minimized = DisplayServer.GetName() != "headless" && DisplayServer.WindowGetMode() == DisplayServer.WindowMode.Minimized;
+            RendererSettings.SetWindowActivity(focused, minimized);
+            SoundBuses.AppFocus(focused && !minimized);   // WM_ACTIVATEAPP's sound side (windowservice.cpp:801-831)
+        }
     }
 
     public override void _ExitTree()
