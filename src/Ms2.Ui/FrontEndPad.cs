@@ -58,6 +58,15 @@ public sealed class FrontEndPad
     }
 
     /// <summary>
+    /// Whether the front-end pad host should poll the pad on this frame. False outside front-end scenes, during
+    /// scene-change null frames, or once field loading has begun (<paramref name="loadingCoverUp"/> or
+    /// <paramref name="loadingOrGameState"/>), so teardown runs once on the first loading frame and polling stays off
+    /// while the outgoing front-end scene remains current under the loading cover.
+    /// </summary>
+    public static bool ShouldPollFrontEnd(bool isFrontEndScene, bool loadingCoverUp, bool loadingOrGameState) =>
+        isFrontEndScene && !loadingCoverUp && !loadingOrGameState;
+
+    /// <summary>
     /// Next appearance category index when stepping by <paramref name="delta"/>, starting from the controller's current
     /// category when known (&gt;= 0) so mouse-selected categories stay in sync with pad stepping.
     /// </summary>

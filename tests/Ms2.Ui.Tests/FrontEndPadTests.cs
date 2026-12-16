@@ -129,6 +129,40 @@ public class FrontEndPadTests
     }
 
     [Test]
+    public void LoadingCoverFramesWhileFrontEndSceneMountedLeaveOnceAndKeepPadPollOff()
+    {
+        // Active in CharacterListScene before loading starts
+        bool activeInFrontEnd = true;
+        int leaveCalls = 0;
+        int pollCalls = 0;
+
+        // Step 6 frames under Loading cover while CharacterListScene stays CurrentScene (isFrontEndScene == true)
+        for (int frame = 0; frame < 6; frame++)
+        {
+            bool coverUp = frame >= 1;   // frame 0: loadingOrGame set first; frames 1..5: cover also up
+            bool loadingOrGame = true;
+            if (FrontEndPad.ShouldLeaveFrontEnd(activeInFrontEnd, isFrontEndScene: true, isNullScene: false, coverUp, loadingOrGame))
+            {
+                leaveCalls++;
+                activeInFrontEnd = false;
+                continue;
+            }
+            if (!FrontEndPad.ShouldPollFrontEnd(isFrontEndScene: true, coverUp, loadingOrGame))
+                continue;
+            pollCalls++;
+            activeInFrontEnd = true;
+        }
+
+        Assert.That(leaveCalls, Is.EqualTo(1), "LeaveFrontEnd must run exactly once on the first loading frame");
+        Assert.That(pollCalls, Is.EqualTo(0), "PadPoll must stay off on every loading frame while CharacterListScene is still mounted");
+        Assert.That(activeInFrontEnd, Is.False);
+        // Normal front-end frame (no loading cover, not loading/game) still polls
+        Assert.That(FrontEndPad.ShouldPollFrontEnd(isFrontEndScene: true, loadingCoverUp: false, loadingOrGameState: false), Is.True);
+        // Loading cover alone (even before scene id switches) also keeps polling off
+        Assert.That(FrontEndPad.ShouldPollFrontEnd(isFrontEndScene: true, loadingCoverUp: true, loadingOrGameState: false), Is.False);
+    }
+
+    [Test]
     public void StepCategoryIndexFollowsMouseSelectedCategory()
     {
         // Mouse clicked category 4, pad fallback was still 0 -> D-pad Right goes to 5 (not 1)
