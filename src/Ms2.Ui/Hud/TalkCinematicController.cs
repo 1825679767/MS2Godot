@@ -1,4 +1,5 @@
 using Ms2.Avm2;
+using Ms2.Avm2.Flash;
 using Ms2.Formats.World;
 using Ms2.Ui.Items;
 
@@ -392,7 +393,31 @@ public sealed class TalkCinematicController : UiController
         if (Host.Entity == null) return;
         Host.Align(Host.Entity, 5, 0, 0);
         Host.Invoke("setStageSize", ClientWidth, ClientHeight, MovieScale);
+        FitLetterbox(stageW);
     }
+
+    /// <summary>
+    /// The letterbox bars on a window 2:1 or wider. TalkCinematic.setStageSize's height branch (h/w &lt;= 0.5 with h*1.6 &lt; w)
+    /// moves the movie right by l8 = (w - h*1.6)/2*scale and gives the bars width w*scale at x -l8, both in the bars'
+    /// own units, which are the stage's divided by m_scale: at 2560x1080 (m_scale 0.9) the bars cover only 41..2347 of the
+    /// 2560 px, and at a larger m_scale they reach past the edges. Here the two bars are laid over the whole stage in their
+    /// own units. An improvement over the original (whose movie leaves the gaps); 16:9, 16:10 and 4:3 take the other
+    /// branch and are left as they are.
+    /// </summary>
+    void FitLetterbox(double stageW)
+    {
+        if (!(ClientHeight * 1.6 < ClientWidth && (double)ClientHeight / ClientWidth <= 0.5)) return;
+        var container = Host.Get(Host.Entity, "m_container");
+        foreach (var name in LetterboxBars)
+        {
+            if (Host.Get(Host.Get(container, name), "instance") is not AsDisplayObject bar || bar.Parent is not { } parent) continue;
+            var (left, _) = parent.GlobalToLocal(0, 0);
+            var (right, _) = parent.GlobalToLocal(stageW, 0);
+            Host.Set(bar, "x", left);
+            Host.Set(bar, "width", right - left);
+        }
+    }
+    static readonly string[] LetterboxBars = { "m_upperCut", "m_lowerCut" };
 
     /// <summary>vfunc_28 (:269).</summary>
     public override bool OnCallback(string name, object[] args)
