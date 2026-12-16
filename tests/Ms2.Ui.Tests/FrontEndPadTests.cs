@@ -194,4 +194,33 @@ public class FrontEndPadTests
         Assert.That(sum, Is.Not.EqualTo(0));
         Assert.That(bytes, Is.EqualTo(0), "FrontEndPad.Tick must allocate 0 B/frame");
     }
+
+    [Test]
+    public void FrontEndPadLayerIsAttachedLazilyAcrossHudAndFrontEndScenes()
+    {
+        var dir = new System.IO.DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "MS2Godot.sln"))) dir = dir.Parent;
+        Assert.That(dir, Is.Not.Null, "MS2Godot.sln not found");
+        string root = dir!.FullName;
+
+        string hud = System.IO.File.ReadAllText(System.IO.Path.Combine(root, "game", "ui", "HudScene.cs"));
+        Assert.That(hud, Does.Contain("if (Ms2Godot.Movement.PadPoll.Enabled || Ms2Godot.Movement.PadPoll.HasConnectedPad)"),
+            "HudScene must gate FrontEndPadLayer.Ensure on pad enabled or connected");
+        Assert.That(hud, Does.Contain("if (connected) FrontEndPadLayer.Ensure(this);"),
+            "HudScene.OnJoyConnection must lazily create FrontEndPadLayer on pad connect");
+
+        foreach (string rel in new[]
+        {
+            System.IO.Path.Combine("game", "ui", "LauncherScene.cs"),
+            System.IO.Path.Combine("game", "ui", "LoginScene.cs"),
+            System.IO.Path.Combine("game", "ui", "CharacterListScene.cs"),
+            System.IO.Path.Combine("game", "ui", "create", "CharacterCreateScene.cs"),
+        })
+        {
+            string src = System.IO.File.ReadAllText(System.IO.Path.Combine(root, rel));
+            Assert.That(src, Does.Not.Contain("FrontEndPadLayer.Ensure("), $"{rel} must use FrontEndPadWatch instead of eager Ensure");
+            Assert.That(src, Does.Contain("FrontEndPadWatch.Attach(this)"), $"{rel} must attach FrontEndPadWatch");
+            Assert.That(src, Does.Contain("FrontEndPadWatch.OnInput(this, e)"), $"{rel} must forward _Input to FrontEndPadWatch");
+        }
+    }
 }
