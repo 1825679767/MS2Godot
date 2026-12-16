@@ -744,4 +744,29 @@ public class UgcUploadTests
         var z = UgcUploadFormat.CompressZlib(dds);
         Assert.That(UgcUploadFormat.IsZlib(z), Is.True);
     }
+
+    [Test]
+    public void Dxt5EncodedTextureRoundTripsThroughM2uAndLookDds()
+    {
+        const int size = 256;
+        var rgba = new byte[size * size * 4];
+        for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                int q = (y * size + x) * 4;
+                rgba[q] = (byte)x;
+                rgba[q + 1] = (byte)y;
+                rgba[q + 2] = (byte)((x ^ y) & 0xff);
+                rgba[q + 3] = 255;
+            }
+        int mips = UgcUploadFormat.GetMipLevels(size, size);
+        var surface = Ms2.Formats.Pixels.Dxt5Encoder.EncodeMipChain(rgba, size, size, mipmaps: mips > 1);
+        var dds = UgcUploadFormat.BuildDds(size, size, mips, dxt5: true, surface);
+        var m2u = UgcUploadFormat.CompressZlib(dds);
+        Assert.That(UgcUploadFormat.IsZlib(m2u), Is.True);
+        var back = CubeLooks.LookDds(m2u);
+        Assert.That(back, Is.EqualTo(dds));
+        Assert.That(Ms2.Formats.Pixels.DdsPixels.IsBlockCompressed(back), Is.True);
+        Assert.That(Ms2.Formats.Pixels.DdsMipChain.IsShort(back), Is.False);
+    }
 }

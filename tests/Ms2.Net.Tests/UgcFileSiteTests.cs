@@ -90,6 +90,38 @@ public class UgcFileSiteTests
         Assert.That(svc, Does.Contain("Ms2.Ui.UgcPaths.FileUnder(dir, name) == null"));
     }
 
+    /// <summary>
+    /// Godot's BC/S3TC/BPTC/ETC/ASTC image compressors (CVTT, <c>_image_compress_bc_func</c>) are editor-only modules
+    /// and are absent from export templates (<c>template_release</c>), so runtime calls to <c>Image.Compress</c> or
+    /// <c>Image.CompressFromChannels</c> fail in exported builds (GitHub issue #137: UGC upload returned error 73).
+    /// No runtime source in game/ or src/ may call Godot's image compressor; DXT5 encoding uses <c>Dxt5Encoder</c>.
+    /// </summary>
+    [Test]
+    public void NoRuntimeCodeCallsGodotImageCompressors()
+    {
+        var root = Path.GetDirectoryName(GameDir())!;
+        var bad = new List<string>();
+        var callPattern = new Regex(@"\.(Compress|CompressFromChannels)\s*\(|Image\.CompressMode\b");
+        foreach (var dir in new[] { Path.Combine(root, "game"), Path.Combine(root, "src") })
+        {
+            foreach (var path in Directory.EnumerateFiles(dir, "*.cs", SearchOption.AllDirectories))
+            {
+                var rel = Path.GetRelativePath(root, path).Replace(Path.DirectorySeparatorChar, '/');
+                if (rel.StartsWith("game/.godot/", StringComparison.Ordinal) || rel.Contains("/obj/") || rel.Contains("/bin/")) continue;
+                var lines = File.ReadAllLines(path);
+                for (int i = 0; i < lines.Length; i++)
+                {
+                    var code = lines[i];
+                    int slash = code.IndexOf("//", StringComparison.Ordinal);
+                    if (slash >= 0) code = code[..slash];
+                    if (callPattern.IsMatch(code))
+                        bad.Add($"{rel}:{i + 1}: {lines[i].Trim()}");
+                }
+            }
+        }
+        Assert.That(bad, Is.Empty, "Godot Image.Compress/CompressFromChannels fails in exported builds: " + string.Join("; ", bad));
+    }
+
     /// <summary>The text from <paramref name="header"/> to the end of its brace block.</summary>
     static string Block(string text, string header)
     {
