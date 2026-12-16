@@ -1293,6 +1293,19 @@ public static class Settings
     static int? cameraZoomMax;
 
     /// <summary>
+    /// Smooth camera collision (Ms2.Formats.World.CameraPullIn), off by default: the client's blocked view zooms the camera
+    /// out by 10 a pass, which moves the player's zoom and can throw the camera past a wall or roof; with this on the field keeps
+    /// the zoom and draws the camera nearer, in front of the obstacle, and back once the way is clear. [game]
+    /// camera_smooth_collision in res://local.cfg or user://settings.cfg, MS2_CAMERA_SMOOTH_COLLISION overrides. Live.
+    /// </summary>
+    public static bool CameraSmoothCollision
+    {
+        get => cameraSmoothCollision ??= Flag("MS2_CAMERA_SMOOTH_COLLISION", "game", "camera_smooth_collision", false);
+        set => cameraSmoothCollision = value;
+    }
+    static bool? cameraSmoothCollision;
+
+    /// <summary>
     /// Ultrawide HUD horizontal safe-zone aspect cap (0 = full width default, 21 = 21:9, 16 = 16:9).
     /// [game] hud_max_aspect in res://local.cfg or user://settings.cfg, MS2_HUD_MAX_ASPECT overrides.
     /// </summary>
@@ -1352,6 +1365,7 @@ public static class Settings
         "ui_scale" => "MS2_UI_SCALE",
         "camera_fov" => "MS2_CAMERA_FOV",
         "camera_zoom_max" => "MS2_CAMERA_ZOOM_MAX",
+        "camera_smooth_collision" => "MS2_CAMERA_SMOOTH_COLLISION",
         "hud_max_aspect" => "MS2_HUD_MAX_ASPECT",
         "view_distance" => "MS2_VIEW_DISTANCE",
         _ => null,
@@ -1360,7 +1374,7 @@ public static class Settings
     /// <summary>The settings file section ([render] or [game]) that stores <paramref name="key"/>.</summary>
     public static string SectionOfKey(string key) => key switch
     {
-        "camera_fov" or "camera_zoom_max" or "hud_max_aspect" => "game",
+        "camera_fov" or "camera_zoom_max" or "camera_smooth_collision" or "hud_max_aspect" => "game",
         _ => "render",
     };
 

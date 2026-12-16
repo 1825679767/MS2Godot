@@ -848,6 +848,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 "Wider view on tall mounts and gliding. Applies at once."),
             B("void_fall_fade", "m_voidFallFade", "Void fall fade",
                 "Fade out over a fall off the map. Applies at once."),
+            B("camera_smooth_collision", "m_cameraSmoothCollision", "Smooth wall collision",
+                "Camera moves in at walls; keeps your zoom. Live."),
         }),
         (OwnOptionTab.Camera, "Movement", new[]
         {

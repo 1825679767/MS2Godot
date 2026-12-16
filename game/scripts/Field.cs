@@ -2090,13 +2090,22 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         }
         var ideal = Transform3D.Identity.LookingAt(look - e, up);
         ideal.Origin = e;
+        if (shownCam == null) pullIn.Reset();   // a new mode, a cut, a warp: the pull starts again from the full arm
         var eased = EaseCamera(ideal, dt);
+        // the smooth camera collision option: the shown eye comes in front of an obstacle and the view is never blocked, so
+        // the client's zoom-out passes do not run and the player's zoom stays (a deviation, Ms2.Formats.World.CameraPullIn)
+        bool smooth = Settings.CameraSmoothCollision;
+        bool pullMoved = false;
+        var pulled = eased;
+        if (smooth) pulled = PullIn(eased, look, dt, out pullMoved);
+        else pullIn.Reset();
         // the smooth_camera_cuts blend is drawn only: the near plane test (the zoom's pull in) takes the follow camera's own pose
         bool blend = followPass && cutting;
-        var shown = blend ? CutBlend(eased, cutWeight) : eased;
-        CameraAtPlacedView = !blend && shown == ideal;
+        var shown = blend ? CutBlend(pulled, cutWeight) : pulled;
+        CameraAtPlacedView = !blend && eased == ideal && !pullMoved;
+        ShownArm = shown.Origin.DistanceTo(look);
         camera.GlobalTransform = shown;
-        bool blocked = NearPlaneBlocked(eased, look);
+        bool blocked = !smooth && NearPlaneBlocked(eased, look);
 #if MS2_TESTHOOKS
         if (followPass && ForceBlockedPasses > 0) { ForceBlockedPasses--; blocked = true; }   // scene checks: extra zoom passes
 #endif
@@ -2145,6 +2154,68 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     {
         var q = cutFrom.Basis.GetRotationQuaternion().Slerp(to.Basis.GetRotationQuaternion(), w);
         return new Transform3D(new Basis(q), cutFrom.Origin.Lerp(to.Origin, w));
+    }
+
+    /// <summary>The shown eye's distance from the look point, the last time the follow or home mode showed the camera.</summary>
+    public float ShownArm { get; private set; }
+
+    /// <summary>The smooth camera collision option's arm (<see cref="CameraPullIn"/>) and the arm it drew last.</summary>
+    CameraPullIn pullIn;
+    float pullArm;
+    /// <summary>The arm rests this far in front of an obstacle, and starts to come in this far before one.</summary>
+    const float PullInPad = 30f;
+    /// <summary>The shortest arm the pull leaves (the eye stays out of the player's head).</summary>
+    const float PullInMinArm = 20f;
+    /// <summary>A cast that meets a prop the field fades goes on past it this many times at most.</summary>
+    const int PullInFadePasses = 3;
+
+    /// <summary>
+    /// The smooth camera collision option: five casts (the near plane's centre and corners at the drawn FOV, each lengthened
+    /// by <see cref="PullInPad"/>) from the look point outward give the free arm; the shown eye moves along the arm to it through
+    /// <see cref="CameraPullIn"/>. A prop BGTransparencyMgr fades (world/FieldFade) does not stop a cast: it fades, as it does
+    /// in the client. <paramref name="moved"/>: the pulled arm changed this frame.
+    /// </summary>
+    Transform3D PullIn(Transform3D shown, Vector3 look, float dt, out bool moved)
+    {
+        moved = false;
+        var arm = shown.Origin - look;
+        float full = arm.Length();
+        if (full < 1e-3f) { pullIn.Reset(); return shown; }
+        var dir = arm / full;
+        var fwd = -shown.Basis.Z.Normalized();
+        float near = camera.Near;
+        float hh = near * Mathf.Tan(Mathf.DegToRad(camera.Fov) * 0.5f);   // the camera keeps its height: Fov is vertical
+        var vp = GetViewport().GetVisibleRect().Size;
+        float hw = hh * (vp.Y > 0 ? vp.X / vp.Y : 1f);
+        var c = shown.Origin + fwd * near;
+        Vector3 hx = shown.Basis.X.Normalized() * hw, hy = shown.Basis.Y.Normalized() * hh;
+        float stretch = (full + PullInPad) / full;
+        var skip = player.GetRid();
+        float hit = float.MaxValue;   // the nearest obstacle, as a length on the arm
+        for (int k = 0; k < 5; k++)
+        {
+            var p = k switch { 0 => c, 1 => c - hx + hy, 2 => c + hx + hy, 3 => c - hx - hy, _ => c + hx - hy };
+            var to = look + (p - look) * stretch;
+            float len = to.DistanceTo(look);
+            if (len < 1e-3f) continue;
+            var rd = (to - look) / len;
+            var from = look;
+            for (int pass = 0; pass <= PullInFadePasses; pass++)
+            {
+                if (!occRay.Cast(this, from, to, skip, out var at)) break;
+                if (pass < PullInFadePasses && Fade != null && Fade.Holds(at)) { from = at + rd; continue; }
+                hit = Mathf.Min(hit, at.DistanceTo(look) / len * (full + PullInPad));
+                break;
+            }
+        }
+        float rest = hit == float.MaxValue ? float.MaxValue : Mathf.Max(hit - PullInPad, PullInMinArm);
+        float clear = hit == float.MaxValue ? float.MaxValue : Mathf.Max(hit, PullInMinArm);
+        float a = pullIn.Step(full, rest, clear, dt);
+        moved = pullIn.Held && Mathf.Abs(a - pullArm) > 1e-3f;
+        pullArm = a;
+        if (a >= full) return shown;
+        shown.Origin = look + dir * a;
+        return shown;
     }
 
     /// <summary>The shown camera is the placed one, not on its way to it: the follow ease (vfunc_39's loose and its 3 s blend) has
