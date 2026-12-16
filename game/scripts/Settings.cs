@@ -109,6 +109,19 @@ public static class Settings
     public static string ServerType =>
         Ms2.Ui.LobbyFeatures.EnvArg(OS.GetCmdlineArgs().Concat(OS.GetCmdlineUserArgs())) ?? CfgText("game", "env");
 
+    /// <summary>The first [section] key value in res://local.cfg, then user://settings.cfg (converted via ToString so
+    /// bare numbers and empty strings in local.cfg still stop fallback to user://settings.cfg); else null.</summary>
+    static string CfgSectionValue(string section, string key)
+    {
+        foreach (var path in new[] { "res://local.cfg", UserConfig })
+        {
+            var cfg = new ConfigFile();
+            if (cfg.Load(path) != Error.Ok || !cfg.HasSectionKey(section, key)) continue;
+            return cfg.GetValue(section, key).ToString();
+        }
+        return null;
+    }
+
     /// <summary>The first non-empty [section] key text in res://local.cfg, then user://settings.cfg; else null.</summary>
     static string CfgText(string section, string key)
     {
@@ -271,9 +284,12 @@ public static class Settings
     /// <summary>A [render] value none of the choices name: says so once (the property is read once) and uses the default.</summary>
     static T Unknown<T>(string key, string value, string allowed, T otherwise) => Unknown(key, value, allowed, otherwise, otherwise);
 
-    static T Unknown<T, S>(string key, string value, string allowed, S shown, T otherwise)
+    static T Unknown<T, S>(string key, string value, string allowed, S shown, T otherwise) =>
+        Unknown("render", key, value, allowed, shown, otherwise);
+
+    static T Unknown<T, S>(string section, string key, string value, string allowed, S shown, T otherwise)
     {
-        LastUnknownLine = $"settings: [render] {key} '{value}' is not {allowed}; using {shown}";
+        LastUnknownLine = $"settings: [{section}] {key} '{value}' is not {allowed}; using {shown}";
         GD.Print(LastUnknownLine);
         return otherwise;
     }
@@ -1074,17 +1090,54 @@ public static class Settings
     }
     static bool? damageNumberSpread;
 
+    /// <summary>Whether unusable quickslots show distinct visual cues (SP / EP / missing buff / locked) instead of the
+    /// original flat gray ([combat] quickslot_unusable_cues in local.cfg or user://settings.cfg; off by default).</summary>
+    public static bool QuickslotUnusableCues
+    {
+        get => quickslotUnusableCues ??= CfgBool("combat", Ms2.Formats.Options.CombatOptions.QuickslotUnusableCuesKey, false);
+        set => quickslotUnusableCues = value;
+    }
+    static bool? quickslotUnusableCues, inactiveBarCooldowns;
+    static int? cooldownReadyAlertSeconds;
+
+    /// <summary>Minimum base cooldown in seconds for the cooldown-ready chime and icon pop (0 = off, default; else 5..30;
+    /// [combat] cooldown_ready_alert in local.cfg or user://settings.cfg).</summary>
+    public static int CooldownReadyAlertSeconds
+    {
+        get => cooldownReadyAlertSeconds ??= ParseCooldownReadyAlert(CfgSectionValue("combat", Ms2.Formats.Options.CombatOptions.CooldownReadyAlertKey));
+        set => cooldownReadyAlertSeconds = value <= 0 ? 0 : System.Math.Clamp(value, Ms2.Formats.Options.CombatOptions.MinCooldownReadySeconds, Ms2.Formats.Options.CombatOptions.MaxCooldownReadySeconds);
+    }
+
+    internal static int ParseCooldownReadyAlert(string v)
+    {
+        int s = Ms2.Formats.Options.CombatOptions.ParseCooldownReadySeconds(v, out var known);
+        return known ? s : Unknown("combat", Ms2.Formats.Options.CombatOptions.CooldownReadyAlertKey, v, "off or 5..30", "off", s);
+    }
+
+    /// <summary>Whether a compact strip displays ticking cooldowns for skills bound on inactive quickslot pages
+    /// ([combat] inactive_bar_cooldowns in local.cfg or user://settings.cfg; off by default).</summary>
+    public static bool InactiveBarCooldowns
+    {
+        get => inactiveBarCooldowns ??= CfgBool("combat", Ms2.Formats.Options.CombatOptions.InactiveBarCooldownsKey, false);
+        set => inactiveBarCooldowns = value;
+    }
+
     /// <summary>Whether <paramref name="key"/> is a [combat] option on the Experimental page.</summary>
     public static bool IsCombatOption(string key) =>
         key is "original_hit_shake" or "low_hp_urgency" or "buff_expiring_pulse" or "boss_debuff_filter"
-            or "boss_hp_format" or "damage_number_format" or "damage_number_spread";
+            or "boss_hp_format" or "damage_number_format" or "damage_number_spread"
+            or Ms2.Formats.Options.CombatOptions.QuickslotUnusableCuesKey
+            or Ms2.Formats.Options.CombatOptions.CooldownReadyAlertKey
+            or Ms2.Formats.Options.CombatOptions.InactiveBarCooldownsKey;
 
     /// <summary>Where a [combat] option comes from: LocalCfg when res://local.cfg sets it, else Player.</summary>
     public static Source SourceOfCombatOption(string key)
     {
         var local = new ConfigFile();
+        if (!IsCombatOption(key)) throw new System.ArgumentException("no [combat] option " + key);
         return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("combat", key) ? Source.LocalCfg : Source.Player;
     }
+
     /// <summary>Clears cached [combat] values so the next read reloads from user://settings.cfg (used by reload checks).</summary>
     internal static void ReloadCombatOptions()
     {
@@ -1095,5 +1148,8 @@ public static class Settings
         bossHpFormat = null;
         damageNumberFormat = null;
         damageNumberSpread = null;
+        quickslotUnusableCues = null;
+        cooldownReadyAlertSeconds = null;
+        inactiveBarCooldowns = null;
     }
 }

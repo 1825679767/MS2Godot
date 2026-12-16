@@ -80,8 +80,16 @@ public partial class HudScene
             cooltimesWired.Started -= BagCooldownStarted;
             cooltimesWired.Ended -= BagCooldownEnded;
             cooltimesWired.SlotRefresh -= playerInfo.QueueSlotRefresh;
+            if (cooldownFeedbackTracker != null)
+            {
+                cooltimesWired.Started -= cooldownFeedbackTracker.OnCooldownStarted;
+                cooltimesWired.Ended -= cooldownFeedbackTracker.OnCooldownEnded;
+            }
         }
+        cooldownFeedbackTracker?.Clear();
         cooltimesWired = null;
         bagCooldownWorld = null;
+        slotRefreshWorld = null;
+        slotRefreshStamp.Clear();
     }
 }

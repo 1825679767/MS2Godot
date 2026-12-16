@@ -39,6 +39,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     /// there is no separate load-init hook to move it to. Also unlike the client, which writes m_nEP only while m_playerInfo
     /// exists and skips a setEP when both values are unchanged, this is updated on every EP event (the model notifies only on a change).</summary>
     long prevEp;
+    bool prevHpZero;
 
     /// <summary>DAT_1439f8cd0: the adventure level bar's height, the second bottom bar (feature 0xbd).</summary>
     public int AdventureBarHeight = 21;
@@ -78,6 +79,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         if (Model.ServerKeys is { Loaded: true } t) ShortkeyPage = t.CurrentPage + 1;   // SetShortkeyPageNumber(m_nQuickSlotPage + 1)
         Host.Invoke("setShortkeyPageNumber", ShortkeyPage);
         prevEp = Pc.EpCur;
+        prevHpZero = Pc.HpCur <= 0;
     }
 
     /// <summary>SetGamepadEnabled's call (gameoptionstruct.cpp:2594-2595): the slot mode follows the pad switch; nothing before the load (m_30 is null).</summary>
@@ -493,9 +495,18 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
             case StatusEvent.Level: Host.Invoke(pi, "setLevel", (uint)Pc.Level); break;
             case StatusEvent.Riding: OnRiding(Pc.Riding); break;
         }
-        // :717-763; an HP change refreshes only while the own buffs' spConsumeChangeHpRate is not nearly 0 (vfunc_oa0_3, :733)
+        bool hpZeroFlip = false;
+        if (e is StatusEvent.Hp)
+        {
+            bool zero = Pc.HpCur <= 0;
+            hpZeroFlip = zero != prevHpZero;
+            prevHpZero = zero;
+        }
+        // :717-763; an HP change refreshes only while the own buffs' spConsumeChangeHpRate is not nearly 0 (vfunc_oa0_3, :733);
+        // deliberate improvement: also refresh on an HP 0 <-> >0 flip so death/revive updates slots on the next frame
+        // even when no SP/buff/revival-penalty packet accompanies it.
         if (e is StatusEvent.Sp or StatusEvent.Ep or StatusEvent.Level
-            || (e is StatusEvent.Hp && Model.HasLocalPlayer && MathF.Abs(OwnBuffs?.SpConsumeChangeHpRate ?? 0f) > 1e-6f))
+            || (e is StatusEvent.Hp && (hpZeroFlip || (Model.HasLocalPlayer && MathF.Abs(OwnBuffs?.SpConsumeChangeHpRate ?? 0f) > 1e-6f))))
             QueueSlotRefresh(RefreshGray);
     }
 
@@ -503,6 +514,13 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     /// named "&lt;bag&gt;.&lt;i&gt;" (FUN_1422cc860).</summary>
     public const string SlotBag = "SlotInfo.skill.0";
     public const int SlotCount = 0x19;
+    static readonly string[] SlotBindingNames = BuildSlotBindingNames();
+    static string[] BuildSlotBindingNames()
+    {
+        var names = new string[SlotCount];
+        for (int i = 0; i < SlotCount; i++) names[i] = SlotBag + "." + i;
+        return names;
+    }
     /// <summary>The SkillSlot ctor's m_kKeys (skillslot.cpp:310): slots 22..24 follow actions 300003, 300033, 300001 instead
     /// of their quick slot action.</summary>
     static readonly Dictionary<int, long> SlotKeys = new() { [0x16] = 0x493e3, [0x17] = 0x49401, [0x18] = 0x493e1 };
@@ -515,8 +533,12 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     /// state beyond the model's tables and level.</summary>
     public Func<Skills.SlotWorld> SlotWorld;
 
+    /// <summary>The world kept for the duration of a single <see cref="FlushSlotRefresh"/> pass so any synchronous
+    /// <see cref="GetBinding"/> rebind reuses it without rebuilding the world.</summary>
+    Skills.SlotWorld activeFlushWorld;
+
     /// <summary>The fed player state, else one with only the model's tables and level.</summary>
-    Skills.SlotWorld World() => SlotWorld?.Invoke()
+    Skills.SlotWorld World() => activeFlushWorld ?? SlotWorld?.Invoke()
         ?? new Skills.SlotWorld { Tables = Model.Tables.Skills, ItemData = Model.Tables.Items.Get, ItemIcon = e => Items.Item.GetIconPath(e, Model.Tables.Items.Get(e.Id), Model.Tables), Level = Model.Player.Level, HasPc = Model.HasLocalPlayer };
 
     /// <summary>Each quick slot's own AS object, the data its binding was made with (SkillSlot::m_value18); null = not bound.</summary>
@@ -532,6 +554,16 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
 
     /// <summary>The AS object quick slot <paramref name="i"/> was bound with; null = not bound.</summary>
     public object SlotObject(int i) => i >= 0 && i < SlotCount ? slotObjects[i] : null;
+
+    /// <summary>25-bit mask of quick slots whose Flash display object is currently effectively visible (0 B).</summary>
+    public uint VisibleSlotMask()
+    {
+        uint mask = 0;
+        for (int i = 0; i < SlotCount; i++)
+            if (slotObjects[i] is Ms2.Avm2.Flash.AsDisplayObject d && d.EffectivelyVisible)
+                mask |= 1u << i;
+        return mask;
+    }
 
     /// <summary>CInputKeyHandler::FUN_14116d7a0(0xf), <see cref="InputBlock"/>.</summary>
     public Func<bool> InputBlocked = () => InputBlock.Active;
@@ -584,6 +616,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         shownIcon[i] = icon;                                                    // m_strIcon = GetIconName() (:817)
         cooling[i] = remain > 0f;                                               // m_bCooling (:860)
         if (s.Replacement() is { } r && r.Icon.Length != 0) icon = r.Icon;    // FUN_141761530: the replacement's own icon
+        slotHasIcon[i] = !string.IsNullOrEmpty(icon);
         if (Model.IsFeatureEnabled(PetRankFeature))
         {
             if (item != null && w.ItemData(item.Id) is { IsPetItem: true })
@@ -594,11 +627,13 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         }
         else d.Add(("itemPet", s.IsPetItem ? 1 : 0));
         d.Add(("iconPath", icon));
-        bool gray = s.IsDisabled(hotkey);
+        var reason = e.IsEmpty ? Skills.SlotDisableReason.None : s.DisableReason(hotkey);
+        bool gray = e.IsEmpty ? s.IsDisabled(hotkey) : reason != Skills.SlotDisableReason.None;
         int count = s.ItemCount(false);
         d.Add(("grayColor", gray ? 1 : 0));
         d.Add(("itemCount", count));
         shown[i] = (gray, count, s.RechargeRemaining);
+        SetSlotReason(i, slotHasIcon[i] ? reason : Skills.SlotDisableReason.None);
         d.Add(("itemPcBang", s.IsPcBangItem ? 1 : 0));
         d.Add(("itemLock", 0));                                                 // FUN_14175cc60 returns 0
         d.Add(("shortcutKey", Model.Keys.GetKeyName(hotkey)));
@@ -688,17 +723,32 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         _ => "",
     };
 
-    // ---- the slot refresh: queued flags flushed every 200 ms ----
+    // ---- the slot refresh: queued flags flushed on the next dirty frame (deliberate improvement over uimainplayerinfo.cpp:639's 200 ms poll) ----
 
     public const int RefreshGray = 1, RefreshItemCount = 2, RefreshRecharge = 4, RefreshElement = 8;
     /// <summary>The icon each slot last showed (SkillSlot m_strIcon), whether its element effect is cleared (m_bUsable, false
     /// until the first clear) and whether it shows a cooldown (m_bCooling).</summary>
     readonly string[] shownIcon = new string[SlotCount];
-    readonly bool[] elementCleared = new bool[SlotCount], cooling = new bool[SlotCount];
+    readonly bool[] elementCleared = new bool[SlotCount], cooling = new bool[SlotCount], slotHasIcon = new bool[SlotCount];
     /// <summary>The gray state, item count and recharge count each slot last showed (SkillSlot m_nDisabled, m_nItemCount,
     /// m_nRecharge).</summary>
     readonly (bool Gray, int ItemCount, int Recharge)[] shown = new (bool, int, int)[SlotCount];
+    /// <summary>The distinct unusable reason of each non-empty quick slot (empty slots always stay <see cref="Skills.SlotDisableReason.None"/>).</summary>
+    readonly Skills.SlotDisableReason[] slotReasons = new Skills.SlotDisableReason[SlotCount];
     int pendingRefresh;
+
+    /// <summary>Bumped whenever any quick slot's <see cref="Skills.SlotDisableReason"/> changes so an overlay can redraw on change only.</summary>
+    public int SlotReasonsVersion { get; private set; }
+
+    /// <summary>The current unusable reason of quick slot <paramref name="i"/> (<see cref="Skills.SlotDisableReason.None"/> when usable or empty).</summary>
+    public Skills.SlotDisableReason SlotReason(int i) => i >= 0 && i < SlotCount ? slotReasons[i] : Skills.SlotDisableReason.None;
+
+    void SetSlotReason(int i, Skills.SlotDisableReason reason)
+    {
+        if (slotReasons[i] == reason) return;
+        slotReasons[i] = reason;
+        SlotReasonsVersion++;
+    }
 
     /// <summary>FUN_1419f37f0 (uimainplayerinfo.cpp:1527): queue a refresh of every slot. The client queues
     /// <see cref="RefreshGray"/> on a level, HP, SP or EP change (vfunc_oa0_9/3/4/5, :713-763) and on a bag item added or removed
@@ -707,13 +757,14 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     public void QueueSlotRefresh(int flags) => pendingRefresh |= flags;
     /// <summary>The refresh flags queued for the next frame.</summary>
     internal int PendingSlotRefresh => pendingRefresh;
+    /// <summary>True when at least one refresh flag is queued for the next frame.</summary>
+    public bool HasPendingSlotRefresh => pendingRefresh != 0;
 
     /// <summary>
-    /// UIMainPlayerInfo::FUN_1419f3590 (uimainplayerinfo.cpp:1476), which the panel's vfunc_15 runs when its 200 ms timer fires
-    /// (:640): SkillSlotBag::RefreshAllSlots (skillslot.cpp:1590) gives each slot SkillSlot::FUN_14175f280 (:912) with the queued
-    /// flags, and a slot whose gray state, item count or recharge count changed is updated. The client passes only the
-    /// changed members to the slot's updateData; here the slot's whole vfunc_8 object is pushed again (its other members
-    /// read the same state), and as vfunc_8 ends with FUN_14175f510 (:869) the push stands for flag 8's call too.
+    /// UIMainPlayerInfo::FUN_1419f3590 (uimainplayerinfo.cpp:1476), flushed on the next dirty frame instead of the
+    /// original client's 200 ms timer (:639): SkillSlotBag::RefreshAllSlots (skillslot.cpp:1590) gives each slot
+    /// SkillSlot::FUN_14175f280 (:912) with the queued flags, and a slot whose gray state, item count or recharge count
+    /// changed is updated. Allocation-free when no slot pushes a rebind.
     /// </summary>
     public void FlushSlotRefresh()
     {
@@ -721,17 +772,45 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         if (flags == 0) return;
         pendingRefresh = 0;
         var w = World();
-        for (int i = 0; i < SlotCount; i++)
+        activeFlushWorld = w;
+        try
         {
-            var e = Shown(i);
-            var s = new Skills.SkillSlotState(w, (uint)e.SkillId, e.ItemId, e.ItemUid);
-            var was = shown[i];
-            bool changed = ((flags & RefreshGray) != 0 && s.IsDisabled(Hotkey(i)) != was.Gray)
-                || ((flags & RefreshItemCount) != 0 && s.ItemCount(false) != was.ItemCount)
-                || ((flags & RefreshRecharge) != 0 && s.RechargeRemaining != was.Recharge);
-            if (changed) Host.Push(SlotBag + "." + i);
-            // flag 8 runs FUN_14175f510 once (:959); a pushed slot already ran it in its vfunc_8 build (GetBinding, :869)
-            else if ((flags & RefreshElement) != 0 && slotObjects[i] is { } o) ElementRefresh(i, o, s);
+            for (int i = 0; i < SlotCount; i++)
+            {
+                var e = Shown(i);
+                var was = shown[i];
+                bool changed = false;
+                if ((flags & RefreshGray) != 0)
+                {
+                    if (e.IsEmpty)
+                    {
+                        SetSlotReason(i, Skills.SlotDisableReason.None);
+                        if (Skills.SkillSlotState.DisableReasonOf(w, 0, 0, 0, Hotkey(i)) != Skills.SlotDisableReason.None != was.Gray)
+                            changed = true;
+                    }
+                    else
+                    {
+                        var reason = Skills.SkillSlotState.DisableReasonOf(w, (uint)e.SkillId, e.ItemId, e.ItemUid, Hotkey(i));
+                        SetSlotReason(i, slotHasIcon[i] ? reason : Skills.SlotDisableReason.None);
+                        if ((reason != Skills.SlotDisableReason.None) != was.Gray)
+                            changed = true;
+                    }
+                }
+                if (!changed && (flags & RefreshItemCount) != 0
+                    && Skills.SkillSlotState.ItemCountOf(w, (uint)e.SkillId, e.ItemId, e.ItemUid, false) != was.ItemCount)
+                    changed = true;
+                if (!changed && (flags & RefreshRecharge) != 0
+                    && Skills.SkillSlotState.RechargeRemainingOf(w, (uint)e.SkillId) != was.Recharge)
+                    changed = true;
+                if (changed) Host.Push(SlotBindingNames[i]);
+                // flag 8 runs FUN_14175f510 once (:959); a pushed slot already ran it in its vfunc_8 build (GetBinding, :869)
+                else if ((flags & RefreshElement) != 0 && slotObjects[i] is { } o)
+                    ElementRefresh(i, o, new Skills.SkillSlotState(w, (uint)e.SkillId, e.ItemId, e.ItemUid));
+            }
+        }
+        finally
+        {
+            activeFlushWorld = null;
         }
     }
 
@@ -749,15 +828,19 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     /// </summary>
     void ElementRefresh(int i, object o, Skills.SkillSlotState s)
     {
-        bool gray = s.IsDisabled(Hotkey(i));
+        var e = Shown(i);
+        var reason = e.IsEmpty ? Skills.SlotDisableReason.None : s.DisableReason(Hotkey(i));
+        bool gray = e.IsEmpty ? s.IsDisabled(Hotkey(i)) : reason != Skills.SlotDisableReason.None;
         bool changed = gray != shown[i].Gray;
         shown[i].Gray = gray;
         ulong key = s.SkillId;
         var own = s.SkillId != 0 ? s.W.Tables.GetSkillData(s.SkillId) : null;
+        string effectiveIcon;
         if (s.Replacement() is { } r)
         {
             changed = true;
             string icon = r.Icon ?? "";
+            effectiveIcon = icon;
             if (r.DisableChangeSkillIconEffect)
             {
                 Host?.Invoke(o, "clearElementEffectV2", icon, gray, true);
@@ -774,6 +857,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         else
         {
             string icon = s.IconName();
+            effectiveIcon = icon;
             if (shownIcon[i] != icon) { shownIcon[i] = icon; changed = true; }
             if (changed || !elementCleared[i])
             {
@@ -782,6 +866,8 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
             }
             if (own != null) key = own.CooldownKey;
         }
+        slotHasIcon[i] = !string.IsNullOrEmpty(effectiveIcon);
+        SetSlotReason(i, slotHasIcon[i] ? reason : Skills.SlotDisableReason.None);
         if (s.NotifyCooldownStart(key, out float remain, out float total))
         {
             Host?.Invoke(o, "onCooldownStart", (double)remain, (double)total);
@@ -1234,6 +1320,8 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     {
         slotFields[i] = default;
         fixedSlots[i] = false;
+        slotHasIcon[i] = false;
+        SetSlotReason(i, Skills.SlotDisableReason.None);
     }
 
     /// <summary>A SkillSlot of the bar.</summary>

@@ -266,7 +266,8 @@ public class GameOptionDialogTests
                 "fsr" or "hdr_output" or "remember_utility_panels" or "streamer_mode"
                     or "tts" or "tts_notices" or "tts_chat" or "readable_font" or "reduce_flashing"
                     or "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file"
-                    or "screenshot_png" or "original_hit_shake" or "buff_expiring_pulse" or "damage_number_spread" => "Applies at once.",
+                    or "screenshot_png" or "original_hit_shake" or "buff_expiring_pulse" or "damage_number_spread"
+                    or CombatOptions.QuickslotUnusableCuesKey or CombatOptions.InactiveBarCooldownsKey => "Applies at once.",
                 var k when k.StartsWith("alert_", StringComparison.Ordinal) => "Applies at once.",
                 _ => "Applies on the next map.",
             }), o.Key);
@@ -533,6 +534,23 @@ public class GameOptionDialogTests
         d.ResetPages(1);
         d.Call("OnSave");
         Assert.That(store.Saves, Is.EqualTo(new[] { "original_hit_shake=False" }));
+    }
+
+    [Test]
+    public void ExperimentalPageIncludesCombatQuickslotCuesOptionDefaultOff()
+    {
+        var store = new Store();
+        var (d, h, page, _) = OpenWithOwn(13, store);
+        d.Call("OnOpenTab", 13);
+        d.Call("OnTabInit", 13);
+        Assert.That(page.Has(CombatOptions.QuickslotUnusableCuesKey), Is.True);
+        Assert.That(page.Value(CombatOptions.QuickslotUnusableCuesKey), Is.False, "default is original flat gray");
+        Assert.That(h.T.Selected["m_quickslotUnusableCues"], Is.False);
+        Assert.That(page.Rows.Any(r => r.Kind == OwnRowKind.Header && r.Text == "Combat"), Is.True);
+        h.T.Selected["m_quickslotUnusableCues"] = true;
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EqualTo(new[] { $"{CombatOptions.QuickslotUnusableCuesKey}=True" }));
+        Assert.That(page.Value(CombatOptions.QuickslotUnusableCuesKey), Is.True);
     }
 
     static (GameOptionDialog, FakeHost) Open(FakeHost h = null)

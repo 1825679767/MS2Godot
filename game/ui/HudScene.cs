@@ -2355,7 +2355,7 @@ public partial class HudScene : Node, IUiStageHost
         minimapOpened = false;
         unwatchMinimapTriggers?.Invoke();           // the trigger marks go with the minimap
         unwatchMinimapTriggers = null;
-        slotField = null; slotFieldId = null;       // the quick slots' field facts (FieldData of the field)
+        slotField = null; slotFieldId = null; slotRefreshWorld = null; slotRefreshStamp.Clear();       // the quick slots' field facts (FieldData of the field)
         communityFieldId = null;
         if (questGuideSide != null)
         {
@@ -4379,6 +4379,8 @@ public partial class HudScene : Node, IUiStageHost
     UiModel hudModel;
     AlignWidgetManager alignWidgets;
     MovieDialog playerInfoMovie, expBarMovie, adventureBarMovie;
+    Ms2.Ui.Skills.CooldownFeedbackTracker cooldownFeedbackTracker;
+    QuickSlotFeedbackOverlay quickSlotFeedbackOverlay;
 
     /// <summary>
     /// A model for the field's movies: the tables, and the features as the client runs them (CFeatureManager by id and by
@@ -4707,7 +4709,7 @@ public partial class HudScene : Node, IUiStageHost
         playerInfo = new Ms2.Ui.Hud.MainPlayerInfoController
         {
             StreamerMode = static () => Settings.StreamerMode,
-            SlotWorld = QuickSlotWorld,
+            SlotWorld = RefreshSlotWorld,
             SlotExpand = GameOptions.GamePad.Use,
             PadKind = () => optionHost?.GetPadKind() ?? 0,
             ShowSkillName = () => GameOptions.GamePad.ShowSkillName,
@@ -4728,7 +4730,12 @@ public partial class HudScene : Node, IUiStageHost
             TickMs = () => (uint)Time.GetTicksMsec(),
         };
         playerInfo.SetExpiringPulse(Settings.BuffExpiringPulse);
-        playerInfo.SkillSetModeChanged += mode => upperHudSide?.OnSkillSetMode(mode);   // NotifySkillSetMode's other listener
+        playerInfo.SkillSetModeChanged += mode =>
+        {
+            upperHudSide?.OnSkillSetMode(mode);   // NotifySkillSetMode's other listener
+            cooldownFeedbackTracker?.OnQuickSlotsChanged();
+        };
+        playerInfo.QuickSlotPageChanged += _ => cooldownFeedbackTracker?.OnQuickSlotsChanged();
         PadInput.Shared.ModifiedKeySelect -= PadModifiedKeySelect;
         PadInput.Shared.ModifiedKeySelect += PadModifiedKeySelect;   // MS2InputService::WasKeyPressedGated's UIMainPlayerInfo::ShowModifiedKeySelect
         OwnBuffs();
@@ -4736,6 +4743,21 @@ public partial class HudScene : Node, IUiStageHost
         SyncOwnCustomBuffs();
         RideeAvatarLookup(playerInfoMovie);
         ui.AddChild(playerInfoMovie);
+        cooldownFeedbackTracker = new Ms2.Ui.Skills.CooldownFeedbackTracker(
+            id => hudModel.Tables.Skills.GetSkillData(id),
+            id => EnsureSlotJobs()?.LevelData(id)?.Cooldown,
+            id => hudModel.Tables.SkillName(id),
+            () => Ms2Godot.Net.LiveSession.Instance?.Cooltimes,
+            () => hudModel.ServerKeys,
+            () => unchecked((uint)Ms2Godot.Net.LiveSession.CastTick()),
+            () => unchecked((uint)Time.GetTicksMsec()),
+            key => FieldAudio.Instance?.PlayUi(key))
+        {
+            ReadyThresholdSeconds = Settings.CooldownReadyAlertSeconds,
+            InactiveBarEnabled = Settings.InactiveBarCooldowns,
+        };
+        quickSlotFeedbackOverlay = new QuickSlotFeedbackOverlay(playerInfo, playerInfoMovie, cooldownFeedbackTracker, assets);
+        playerInfoMovie.AddChild(quickSlotFeedbackOverlay);
         WatchQuickSlotState();
         var expBarCtrl = new Ms2.Ui.Hud.ExpBarController { ShowPoint = GameOptions.Current.StatusOption.DisplayExpValue };
         ui.AddChild(expBarMovie = new MovieDialog(assets, expBarCtrl, hudModel, window));
@@ -6105,7 +6127,57 @@ public partial class HudScene : Node, IUiStageHost
     Ms2.Ui.Skills.JobSystem slotJobs;
     object slotJobsBook;
     Ms2.Ui.Hud.MainPlayerInfoController playerInfo;
-    ulong slotRefreshTick;
+    Ms2.Ui.Skills.SlotWorld slotRefreshWorld;
+    Ms2.Ui.Skills.SlotWorldStamp slotRefreshStamp;
+    long quickSlotRefreshCount;
+    double quickSlotRefreshUsTotal, quickSlotRefreshMaxUs;
+
+    /// <summary>Cached <see cref="Ms2.Ui.Skills.SlotWorld"/> for quickslot refreshes: built once per field/book/job/worn
+    /// change (<see cref="Ms2.Ui.Skills.SlotWorldStamp"/>) and updated in-place for mutable stats so flushing on every
+    /// dirty frame allocates 0 B.</summary>
+    Ms2.Ui.Skills.SlotWorld RefreshSlotWorld()
+    {
+        var live = Ms2Godot.Net.LiveSession.Instance;
+        var jobs = EnsureSlotJobs();
+        int? fieldId = live?.FieldId;
+        var worn = (live != null ? live.Me : OfflineMe())?.Equips;
+        if (slotRefreshStamp.Take(live?.SkillBook, hudModel.Player.SubJob, fieldId, worn)
+            | slotRefreshWorld == null | !ReferenceEquals(slotRefreshWorld.Jobs, jobs) | slotField == null)
+        {
+            slotRefreshWorld = QuickSlotWorld();
+            return slotRefreshWorld;
+        }
+        var p = hudModel.Player;
+        slotRefreshWorld.HasPc = hudModel.HasLocalPlayer;
+        slotRefreshWorld.Level = p.Level;
+        slotRefreshWorld.Hp = p.HpCur;
+        slotRefreshWorld.Sp = p.SpCur;
+        slotRefreshWorld.Ep = p.EpCur;
+        slotRefreshWorld.Meso = p.Mesos;
+        slotRefreshWorld.MaxHp = p.HpMax;
+        slotRefreshWorld.MaxSp = p.SpMax;
+        slotRefreshWorld.MaxEp = p.EpMax;
+        slotRefreshWorld.Inventory = live != null ? live.Items.All : (OfflineInventory() != null ? offlineBook.All : Array.Empty<Ms2.Net.Packets.EquipItem>());
+        slotRefreshWorld.SkillSetActive = hudModel.SkillSets.Current != null;
+        slotRefreshWorld.GmLevel = ChatLog?.GmLevel() ?? 0;
+        slotRefreshWorld.BuffSkillMask = ownBuffs?.SkillUseDisableMask ?? 0;
+        Ms2.Ui.Skills.SkillCast.OwnDead(slotRefreshWorld, live?.Me);
+        SetSlotWorldRide(slotRefreshWorld);
+        SlotWorldLive(slotRefreshWorld, live);
+        return slotRefreshWorld;
+    }
+
+    /// <summary>Flushes queued quickslot refreshes on the next dirty frame and records timing stats (0 B).</summary>
+    void FlushQuickSlotsTimed()
+    {
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        playerInfo.FlushSlotRefresh();
+        double us = (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1e6 / System.Diagnostics.Stopwatch.Frequency;
+        quickSlotRefreshCount++;
+        quickSlotRefreshUsTotal += us;
+        if (us > quickSlotRefreshMaxUs) quickSlotRefreshMaxUs = us;
+        quickSlotFeedbackOverlay?.RecordQuickSlotRefresh(us);
+    }
     /// <summary>The local player's AdditionalCliList (its buff strip part).</summary>
     Ms2.Ui.Skills.AdditionalBuffList ownBuffs;
     Action unwatchBuffs;
@@ -6319,7 +6391,7 @@ public partial class HudScene : Node, IUiStageHost
     {
         var live = Ms2Godot.Net.LiveSession.Instance;
         if (live == null) return;
-        Action<int> onBook = _ => playerInfo.RebindSlots();
+        Action<int> onBook = _ => { slotRefreshWorld = null; playerInfo.RebindSlots(); };
         Action<long> onBag = _ => playerInfo.QueueSlotRefresh(Ms2.Ui.Hud.MainPlayerInfoController.RefreshGray | Ms2.Ui.Hud.MainPlayerInfoController.RefreshItemCount);
         // CKeyTable::OnKeyTable (keytable.cpp:285-375): mode 0 loads bindings + quick-slot pages; mode 7 updates pages.
         // Only mode 0 / 7's SetQuickSlotPage posts NotifyShortkeyPage, for a page in range (keytable.cpp:2547): the slots reload
@@ -6327,16 +6399,18 @@ public partial class HudScene : Node, IUiStageHost
         // Client OnKeyTable never calls UIGameOptionDialog::ReopenCurrentTab (its only caller is uikeysettingselectdialog.cpp:117).
         Action<int> onKeys = mode =>
         {
+            slotRefreshWorld = null;
             hudModel.ServerKeys = live.KeyTable;
             hudModel.Keys.Locked = live.KeyTable.Locked;
             // the scene's pad check follows each mode 0 as at the build (a late table with the other kind's untouched pad rows)
             if (mode == 0) hudModel.Keys.ApplyInScene(live.KeyTable, PadDefaultsKind(), ScenePadKind());
             if (mode == 0 || mode == 7) playerInfo.OnKeyTable();
             playerInfo.RebindSlots();
+            cooldownFeedbackTracker?.OnQuickSlotsChanged();
         };
         Action<Ms2.Net.Packets.KeyBinding> onBind = live.SendKeyTableBind;
         Action<int> onPageChanged = live.SendKeyTableSetPage;
-        Action onSkillSet = playerInfo.ApplySkillSet;                            // CSkillSystem::ApplySkillSet after Add / Remove
+        Action onSkillSet = () => { slotRefreshWorld = null; playerInfo.ApplySkillSet(); }; // CSkillSystem::ApplySkillSet after Add / Remove
         // PC::FUN_14165f1f0 (pc.cpp:3447, :3457): MyPC holding or letting go an item queues FUN_1419f37f0(1), the gray state.
         // vfunc_127 / vfunc_128 change the layer 5 hands, so PC::UpdateWeaponAction and GetNormalAttackSkillId answer for the
         // new hands at once; an own put-on / put-off of a worn item does the same (EquipChanged, OwnHandsChanged)
@@ -6453,6 +6527,7 @@ public partial class HudScene : Node, IUiStageHost
             CanUseItem = live?.CanUseOwnItem,
         };
         SetSlotWorldRide(world);
+        Ms2.Ui.Skills.SkillCast.OwnDead(world, live?.Me);
         slotConstants ??= Ms2.Ui.FeatureElements.Constants(assets.Packs);
         world.SummonRideSkill = slotConstants.Int("SummonRideSkillID", world.SummonRideSkill);
         world.GlideItemSkill = slotConstants.Int("GlideItemSkillID", world.GlideItemSkill);
@@ -6934,11 +7009,13 @@ public partial class HudScene : Node, IUiStageHost
         if (guild is { IsClosed: false }) guild.Tick();     // UIGuildDialog::vfunc_72 (@0x1419614e0): UpdateSkillInfo, PurgeExpiredRequests
         alignWidgets?.ProcessPendingLayout();      // the end of UISwfEntityManager::UpdateEntities
         playerInfo?.UpdateEffects();      // UIMainPlayerInfo::vfunc_15 (uimainplayerinfo.cpp:625): m_effectManager->Update()
-        // UIMainPlayerInfo::vfunc_15 (uimainplayerinfo.cpp:639): the queued slot refresh, when its 200 ms timer fires
+        // Deliberate improvement over UIMainPlayerInfo::vfunc_15 (uimainplayerinfo.cpp:639), which polled on a 200 ms
+        // timer: flush queued slot refreshes on the very next frame whenever dirty (0 work when nothing changed).
+        if (playerInfo != null && playerInfo.HasPendingSlotRefresh)
+            FlushQuickSlotsTimed();
         if (playerInfo != null && Time.GetTicksMsec() - slotRefreshTick >= 200)
         {
             slotRefreshTick = Time.GetTicksMsec();
-            playerInfo.FlushSlotRefresh();
             playerInfo.ExpirePredictions();         // quick slot edits without an answer show the server's page again (ours)
             inventory?.ExpireMoves();               // bag moves without an answer show the bag again (ours)
         }

@@ -79,6 +79,8 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "buff_expiring_pulse" => Settings.BuffExpiringPulse,
         "screenshot_png" => Settings.ScreenshotPng,
         "damage_number_spread" => Settings.DamageNumberSpread,
+        CombatOptions.QuickslotUnusableCuesKey => Settings.QuickslotUnusableCues,
+        CombatOptions.InactiveBarCooldownsKey => Settings.InactiveBarCooldowns,
         _ => throw new ArgumentException("no experimental option " + key),
     };
 
@@ -135,6 +137,8 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "buff_expiring_pulse": Settings.BuffExpiringPulse = on; break;
             case "screenshot_png": Settings.ScreenshotPng = on; break;
             case "damage_number_spread": Settings.DamageNumberSpread = on; break;
+            case CombatOptions.QuickslotUnusableCuesKey: Settings.QuickslotUnusableCues = on; break;
+            case CombatOptions.InactiveBarCooldownsKey: Settings.InactiveBarCooldowns = on; break;
         }
     }
 
@@ -229,6 +233,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "damage_number_format" => (int)Settings.DamageNumberFormat,
         "damage_text_scale" => ReadabilityOptions.DamageTextScaleToIndex(Settings.DamageTextScale),
         "colour_blind" => (int)Settings.ColourBlind,
+        CombatOptions.CooldownReadyAlertKey => CombatOptions.CooldownReadyToIndex(Settings.CooldownReadyAlertSeconds),
         _ => throw new ArgumentException("no experimental choice " + key),
     };
 
@@ -292,6 +297,14 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 Settings.ColourBlind = mode;
                 RendererSettings.ApplyColourBlind();
                 GD.Print($"options: experimental {key} {ReadabilityOptions.ColourBlindName(mode)}");
+            }
+            else if (key == CombatOptions.CooldownReadyAlertKey)
+            {
+                int seconds = CombatOptions.CooldownReadyFromIndex(index);
+                cfg.SetValue("combat", key, CombatOptions.CooldownReadyName(seconds));
+                Settings.CooldownReadyAlertSeconds = seconds;
+                combatChanged = true;
+                GD.Print($"options: experimental {key} {CombatOptions.CooldownReadyName(seconds)}");
             }
         }
         var err = cfg.Save(Settings.UserConfig);

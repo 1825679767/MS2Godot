@@ -163,6 +163,10 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 "Gently pulses icons under 3s left. Applies at once."),
             new Option("damage_number_spread", "m_damageNumberSpread", "Spread rapid damage numbers",
                 "Alternates rapid hits left and right. Applies at once."),
+            new Option(CombatOptions.QuickslotUnusableCuesKey, "m_quickslotUnusableCues", "Distinct unusable quickslot cues",
+                "Tints unusable slots by reason. Applies at once."),
+            new Option(CombatOptions.InactiveBarCooldownsKey, "m_inactiveBarCooldowns", "Off-bar cooldown tracker",
+                "Shows cooldowns from other pages. Applies at once."),
         }),
         ("Tab-out alerts", new[]
         {
@@ -222,6 +226,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 "Formats upper HP bar with units and %. Applies at once.", CombatNumberOptions.BossHpFormatLabels),
             new ChoiceOption("damage_number_format", "m_damageNumberFormat", "Damage number format",
                 "Groups digits or compacts to K/M/B. Applies at once.", CombatNumberOptions.DamageNumberFormatLabels),
+            new ChoiceOption(CombatOptions.CooldownReadyAlertKey, "m_cooldownReadyAlert", "Cooldown-ready alert",
+                "Chime and icon on ready skills. Applies at once.", CombatOptions.CooldownReadyLabels),
         }),
         ("Accessibility", new[]
         {
