@@ -106,6 +106,46 @@ public class ChatQolTests
             if (Directory.Exists(dir)) Directory.Delete(dir, true);
         }
     }
+
+    [Test]
+    public void ChatHtmlReplaceFontSizeAndSteadyStateLoggerAllocateZeroBytes()
+    {
+        const string sample = "<P><FONT color='#ffffff' size='17'>Alice: hello world</FONT></P>";
+        // Warm up JIT and static arrays
+        Assert.That(ChatHtml.ReplaceFontSize(17, sample), Is.SameAs(sample));
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 200; i++)
+            _ = ChatHtml.ReplaceFontSize(17, sample);
+        long replaceAlloc = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.That(replaceAlloc, Is.EqualTo(0), "ChatHtml.ReplaceFontSize allocates 0 B when line already uses the target size");
+
+        // Steady-state ChatFileLogger main-thread allocation: 0 B/msg when OFF and when ON after queue capacity is primed
+        string dir = Path.Combine(Path.GetTempPath(), "ms2-chatlog-alloc-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            using var logger = new ChatFileLogger(dir, maxFileBytes: 1024 * 1024);
+            long offBefore = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 200; i++) logger.Enqueue(SampleTime, sample);
+            long offAlloc = GC.GetAllocatedBytesForCurrentThread() - offBefore;
+            Assert.That(offAlloc, Is.EqualTo(0), "disabled ChatFileLogger allocates 0 B on main thread");
+
+            logger.Enabled = true;
+            // Prime worker thread + queue backing array capacity once
+            for (int i = 0; i < 256; i++) logger.Enqueue(SampleTime, sample);
+            logger.Flush();
+
+            long onBefore = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 200; i++) logger.Enqueue(SampleTime, sample);
+            long onAlloc = GC.GetAllocatedBytesForCurrentThread() - onBefore;
+            logger.Flush();
+            Assert.That(onAlloc, Is.EqualTo(0), "steady-state enabled ChatFileLogger allocates 0 B/msg on main thread");
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, true);
+        }
+    }
 }
 
 /// <summary>Chat QoL tests over the real UI movies and game data (KMS restore and GMS2).</summary>

@@ -33,4 +33,33 @@ public class ChatTimestampFormatTests
         Assert.That(ChatTimestampFormat.FormatPrefix(t, ChatTimestampMode.HourMinute), Is.EqualTo("[09:05] "));
         Assert.That(ChatTimestampFormat.FormatPrefix(t, ChatTimestampMode.HourMinuteSecond), Is.EqualTo("[09:05:07] "));
     }
+
+    [Test]
+    public void ResolveLocalTimestampsPinWinsOverUserTimestampSeconds()
+    {
+        // local.cfg pins timestamps="hh:mm" (no timestamp_seconds), while user settings.cfg sets timestamp_seconds=true:
+        // the local pin must win and keep seconds off.
+        ChatTimestampFormat.Resolve("hh:mm", null, "hh:mm:ss", true, out bool on, out bool sec);
+        Assert.That(on, Is.True);
+        Assert.That(sec, Is.False, "local.cfg timestamps='hh:mm' pin must not fall through to user timestamp_seconds");
+
+        // local.cfg pins timestamps="off": both off even when user enables timestamps + seconds
+        ChatTimestampFormat.Resolve("off", null, "hh:mm:ss", true, out on, out sec);
+        Assert.That(on, Is.False);
+        Assert.That(sec, Is.False);
+
+        // local.cfg pins timestamps="hh:mm:ss": seconds on even when user has false
+        ChatTimestampFormat.Resolve("hh:mm:ss", null, "off", false, out on, out sec);
+        Assert.That(on, Is.True);
+        Assert.That(sec, Is.True);
+
+        // local.cfg does not pin timestamps: user settings + optional local timestamp_seconds apply
+        ChatTimestampFormat.Resolve(null, null, "hh:mm", true, out on, out sec);
+        Assert.That(on, Is.True);
+        Assert.That(sec, Is.True);
+
+        ChatTimestampFormat.Resolve(null, false, "hh:mm", true, out on, out sec);
+        Assert.That(on, Is.True);
+        Assert.That(sec, Is.False);
+    }
 }

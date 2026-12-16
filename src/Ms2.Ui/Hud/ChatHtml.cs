@@ -259,13 +259,37 @@ public static class ChatHtml
         0x10 or 0x19 => 0x17, 0xb or 0x16 => 0x15, 0xc => 0x16, 8 => 3, 0x12 => 0x18, 7 => 2, 3 or 4 => 4, 0xf => 0x11, 0x14 => 0x1a, _ => 1,
     };
 
+    static readonly string[] SingleQuoteSizes = BuildSizeAttrs("size='", "'");
+    static readonly string[] DoubleQuoteSizes = BuildSizeAttrs("SIZE=\"", "\"");
+
+    static string[] BuildSizeAttrs(string prefix, string suffix)
+    {
+        var a = new string[MessengerBrowser.MaxFontSize - MessengerBrowser.MinFontSize + 1];
+        for (int i = 0; i < a.Length; i++)
+            a[i] = prefix + (MessengerBrowser.MinFontSize + i).ToString(CultureInfo.InvariantCulture) + suffix;
+        return a;
+    }
+
+    internal static string SingleQuoteSizeAttr(uint size) =>
+        size is >= MessengerBrowser.MinFontSize and <= MessengerBrowser.MaxFontSize
+            ? SingleQuoteSizes[size - MessengerBrowser.MinFontSize]
+            : $"size='{size.ToString(CultureInfo.InvariantCulture)}'";
+
     /// <summary>ReplaceFontSize (@0x1418423c0, texttohtml.cpp:717): each size='12' .. size='24' and SIZE="12" .. SIZE="24"
     /// becomes the size (intentionally extended from the client's 12..18 so chat font sizes up to 24 scale cleanly).</summary>
     public static string ReplaceFontSize(uint size, string html)
     {
-        string sq = $"size='{size}'", dq = $"SIZE=\"{size}\"";
+        string sq = SingleQuoteSizeAttr(size);
+        string dq = size is >= MessengerBrowser.MinFontSize and <= MessengerBrowser.MaxFontSize
+            ? DoubleQuoteSizes[size - MessengerBrowser.MinFontSize]
+            : $"SIZE=\"{size.ToString(CultureInfo.InvariantCulture)}\"";
         for (int i = MessengerBrowser.MinFontSize; i <= MessengerBrowser.MaxFontSize; i++)
-            html = html.Replace($"size='{i}'", sq, StringComparison.Ordinal).Replace($"SIZE=\"{i}\"", dq, StringComparison.Ordinal);
+        {
+            if (i == size) continue;
+            int idx = i - MessengerBrowser.MinFontSize;
+            html = html.Replace(SingleQuoteSizes[idx], sq, StringComparison.Ordinal)
+                       .Replace(DoubleQuoteSizes[idx], dq, StringComparison.Ordinal);
+        }
         return html;
     }
 
@@ -279,7 +303,7 @@ public static class ChatHtml
     {
         if (mode == ChatTimestampMode.Off || string.IsNullOrEmpty(html)) return html;
         string prefix = ChatTimestampFormat.FormatPrefix(localTime, mode);
-        string span = $"<FONT color='{TimestampColor}' size='{size.ToString(CultureInfo.InvariantCulture)}'>{prefix}</FONT>";
+        string span = $"<FONT color='{TimestampColor}' {SingleQuoteSizeAttr(size)}>{prefix}</FONT>";
         int at = ParagraphContentStart(html);
         return html.Insert(at, span);
     }

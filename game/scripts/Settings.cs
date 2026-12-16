@@ -436,11 +436,23 @@ public static class Settings
     static void EnsureChatTimestamps()
     {
         if (chatTimestampsEnabled.HasValue && chatTimestampSeconds.HasValue) return;
-        var mode = Ms2.Formats.Options.ChatTimestampFormat.Parse(CfgText("chat", "timestamps"), out _);
-        chatTimestampsEnabled ??= mode != Ms2.Formats.Options.ChatTimestampMode.Off;
-        if (!chatTimestampSeconds.HasValue)
-            chatTimestampSeconds = mode == Ms2.Formats.Options.ChatTimestampMode.HourMinuteSecond
-                || CfgBool("chat", "timestamp_seconds", false);
+        ReadChatTimestampCfg("res://local.cfg", out string localTs, out bool? localSec);
+        ReadChatTimestampCfg(UserConfig, out string userTs, out bool? userSec);
+        Ms2.Formats.Options.ChatTimestampFormat.Resolve(localTs, localSec, userTs, userSec, out bool on, out bool sec);
+        chatTimestampsEnabled ??= on;
+        chatTimestampSeconds ??= sec;
+    }
+
+    static void ReadChatTimestampCfg(string path, out string timestamps, out bool? seconds)
+    {
+        timestamps = null;
+        seconds = null;
+        var cfg = new ConfigFile();
+        if (cfg.Load(path) != Error.Ok) return;
+        if (cfg.HasSectionKey("chat", "timestamps"))
+            timestamps = cfg.GetValue("chat", "timestamps").AsString();
+        if (cfg.HasSectionKey("chat", "timestamp_seconds"))
+            seconds = cfg.GetValue("chat", "timestamp_seconds").AsBool();
     }
 
     /// <summary>Clears cached [chat] values so the next read reloads from user://settings.cfg (used by reload checks).</summary>

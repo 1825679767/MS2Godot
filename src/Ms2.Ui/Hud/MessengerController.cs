@@ -661,11 +661,16 @@ public sealed class MessengerController : UiController
         if (tab == null) return;
         var screen = ScreenOf(tab);
         uint size = (uint)screen.FontSize;
+        var mode = Browser.TimestampMode;
         var html = new System.Text.StringBuilder();
         foreach (var log in Browser.Logs)
-            if (!Hidden(tab, log.Kind)) html.Append(Browser.FormatDisplayLine(log, size));
+        {
+            if (Hidden(tab, log.Kind)) continue;
+            if (mode == Ms2.Formats.Options.ChatTimestampMode.Off) html.Append(log.Msg);
+            else html.Append(ChatHtml.WithTimestamp(log.Msg, log.LocalTime == default ? Browser.LocalNow() : log.LocalTime, mode, size));
+        }
         Host.Invoke("backgroundAlpha", (uint)screen.BackgroundAlpha);
-        SetOutput(html.ToString(), true);
+        SetOutput(MessengerBrowser.ReplaceFontSize(size, html.ToString()), true);
         if (buttonBar != null) tabSelectedIndex = (int)Rt.ToNumber(Host.Get(buttonBar, "selectedIndex"));
         Browser.Drawn();
     }
@@ -692,11 +697,17 @@ public sealed class MessengerController : UiController
         var tab = CurrentTab;
         if (tab == null) return;
         uint size = (uint)ScreenOf(tab).FontSize;
+        var mode = Browser.TimestampMode;
         appended.Clear();
-        foreach (var log in lines)
-            if (!Hidden(tab, log.Kind)) appended.Append(Browser.FormatDisplayLine(log, size));
+        for (int i = 0; i < lines.Count; i++)
+        {
+            var log = lines[i];
+            if (Hidden(tab, log.Kind)) continue;
+            if (mode == Ms2.Formats.Options.ChatTimestampMode.Off) appended.Append(log.Msg);
+            else appended.Append(ChatHtml.WithTimestamp(log.Msg, log.LocalTime == default ? Browser.LocalNow() : log.LocalTime, mode, size));
+        }
         if (appended.Length == 0) return;
-        SetOutput(appended.ToString(), false);
+        SetOutput(MessengerBrowser.ReplaceFontSize(size, appended.ToString()), false);
     }
     readonly System.Text.StringBuilder appended = new();
 

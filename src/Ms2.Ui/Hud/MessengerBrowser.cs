@@ -1461,5 +1461,5 @@ public sealed class MessengerBrowser
 
     /// <summary>UIMessenger::ReplaceFontSize (:1143): each size='12' .. size='24' becomes the given size (extended from 12..18).</summary>
     public static string ReplaceFontSize(uint size, string html) =>
-        FontSizes.Replace(html, "size='" + size.ToString(CultureInfo.InvariantCulture) + "'");
+        FontSizes.Replace(html, ChatHtml.SingleQuoteSizeAttr(size));
 }

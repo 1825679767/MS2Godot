@@ -48,4 +48,19 @@ public static class ChatTimestampFormat
         ChatTimestampMode.HourMinuteSecond => localTime.ToString("[HH:mm:ss] ", CultureInfo.InvariantCulture),
         _ => "",
     };
+
+    /// <summary>
+    /// Resolves effective <c>enabled</c> and <c>seconds</c> flags from <c>res://local.cfg</c> and
+    /// <c>user://settings.cfg</c> values. When <paramref name="localTimestamps"/> is set in <c>res://local.cfg</c>,
+    /// that pin wins and never falls through to <paramref name="userSeconds"/>.
+    /// </summary>
+    public static void Resolve(string localTimestamps, bool? localSeconds, string userTimestamps, bool? userSeconds,
+        out bool enabled, out bool seconds)
+    {
+        bool localPinned = localTimestamps != null;
+        var mode = Parse(localPinned ? localTimestamps : userTimestamps, out _);
+        enabled = mode != ChatTimestampMode.Off;
+        seconds = mode == ChatTimestampMode.HourMinuteSecond
+            || (localPinned ? localSeconds == true : (localSeconds ?? userSeconds ?? false));
+    }
 }
