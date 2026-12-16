@@ -413,19 +413,10 @@ public sealed class TalkCinematicController : UiController
         Host.Set(fx, "y", y);
         var m = fx.ToGlobalMatrix();
         if (m.A == 0 || m.D == 0) return;
-        SetProtectedSlot(fx, "m_width", stageW / m.A);
-        SetProtectedSlot(fx, "m_height", stageH / m.D);
+        // protected in TalkCinematicScreenEffect: Host.Set would only add a dynamic property setData never reads
+        Host.SetSlot(fx, "m_width", stageW / m.A);
+        Host.SetSlot(fx, "m_height", stageH / m.D);
     }
-
-    /// <summary>TalkCinematicScreenEffect declares m_width / m_height protected. Host.Set names the public member, which on
-    /// this dynamic MovieClip only adds a dynamic property that setData never reads, so the slot is written by its own
-    /// namespace; a movie without that slot is left alone.</summary>
-    void SetProtectedSlot(AsObject target, string member, double value)
-    {
-        var name = new Name(member, ProtectedSet);
-        if (target.Traits?.Find(name) is { Kind: BindingKind.Slot }) Host.RT.SetProperty(target, name, value);
-    }
-    static readonly Ns[] ProtectedSet = { Ns.Protected };
 
     /// <summary>
     /// The letterbox bars on a window 2:1 or wider. TalkCinematic.setStageSize's height branch (h/w &lt;= 0.5 with h*1.6 &lt; w)
