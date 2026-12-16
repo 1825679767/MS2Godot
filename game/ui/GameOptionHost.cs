@@ -346,7 +346,23 @@ public sealed class GameOptionHost : IGameOptionDialogHost
 
     /// <summary>CGameOptionCamera::vfunc_10's camera part (gameoption.cpp:505-534): the active field's camera and background
     /// transparency take the saved block (<see cref="Field.ApplyCameraOption"/>); without a field the next field load reads it.</summary>
-    public void ApplyCamera(GameOption.Camera camera) => Field.Active?.ApplyCameraOption(camera);
+    public void ApplyCamera(GameOption.Camera camera)
+    {
+        Net.CameraShakes.Effects.Strength = CameraOptions.VibrateScale(camera.VibrateEffect, Settings.CameraShakeStrength);
+        Field.Active?.ApplyCameraOption(camera);
+    }
+
+    public int CameraShakeStrength => Settings.CameraShakeStrength;
+
+    public void SaveCameraShakeStrength(int effectivePercent, int lastNonZeroPercent)
+    {
+        if (effectivePercent > 0)
+        {
+            var err = Settings.SaveCameraShakeStrength(lastNonZeroPercent);
+            if (err != Error.Ok) GD.PushWarning($"options: {Settings.UserConfig} camera shake_strength not saved ({err})");
+        }
+        Net.CameraShakes.Effects.Strength = CameraOptions.ClampVibrateStrength(effectivePercent) / 100f;
+    }
     /// <summary>The HUD's UIDamageEffect::SetAlpha, null without a HUD.</summary>
     public Action<int> DamageEffectAlpha;
 

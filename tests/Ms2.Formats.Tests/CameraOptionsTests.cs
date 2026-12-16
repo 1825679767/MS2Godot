@@ -60,4 +60,37 @@ public class CameraOptionsTests
         Assert.That(CameraOptions.TransparencyUserFlags(new GameOption.Camera { BgTransparency = true }), Is.EqualTo(1));
         Assert.That(CameraOptions.TransparencyUserFlags(new GameOption.Camera { BgTransparency = false }), Is.EqualTo(0));
     }
+
+    [Test]
+    public void VibrateStrengthResolvesXmlCompatibilityAndRestoresLastNonZero()
+    {
+        Assert.That(CameraOptions.ParseVibrateStrength(null, out bool k0), Is.EqualTo(100));
+        Assert.That(k0, Is.True);
+        Assert.That(CameraOptions.ParseVibrateStrength("0", out bool k1), Is.EqualTo(0));
+        Assert.That(k1, Is.True);
+        Assert.That(CameraOptions.ParseVibrateStrength("150%", out bool k2), Is.EqualTo(150));
+        Assert.That(k2, Is.True);
+        Assert.That(CameraOptions.ParseVibrateStrength("200", out bool k3), Is.EqualTo(100));
+        Assert.That(k3, Is.False);
+
+        // Off in GameOption.xml -> 0% shown and 0f scale regardless of remembered non-zero strength
+        Assert.That(CameraOptions.EffectiveVibrateStrength(false, 100), Is.EqualTo(0));
+        Assert.That(CameraOptions.EffectiveVibrateStrength(false, 70), Is.EqualTo(0));
+        Assert.That(CameraOptions.VibrateScale(false, 70), Is.EqualTo(0f));
+
+        // On in GameOption.xml -> restores remembered non-zero strength (default 100%)
+        Assert.That(CameraOptions.EffectiveVibrateStrength(true, 70), Is.EqualTo(70));
+        Assert.That(CameraOptions.VibrateScale(true, 70), Is.EqualTo(0.7f).Within(1e-6f));
+        Assert.That(CameraOptions.VibrateScale(true, 100), Is.EqualTo(1f).Within(1e-6f));
+        Assert.That(CameraOptions.VibrateScale(true, 150), Is.EqualTo(1.5f).Within(1e-6f));
+        Assert.That(CameraOptions.VibrateScale(true, 0), Is.EqualTo(0f));
+        Assert.That(CameraOptions.RememberedNonZeroStrength(0), Is.EqualTo(100));
+        Assert.That(CameraOptions.RememberedNonZeroStrength(70), Is.EqualTo(70));
+
+        // GameOption.xml keeps only the original vibrateEffect bool attribute (0% -> false, >0% -> true)
+        var doc = System.Xml.Linq.XDocument.Parse("<ms2/>");
+        new GameOption.Camera { VibrateEffect = false }.Save(doc);
+        Assert.That((string)doc.Root.Element("camera")?.Attribute("vibrateEffect"), Is.EqualTo("false"));
+        Assert.That(doc.Root.Element("camera")?.Attribute("vibrateStrength"), Is.Null, "strength lives in user://settings.cfg, not GameOption.xml");
+    }
 }

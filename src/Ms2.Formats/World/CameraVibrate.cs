@@ -55,13 +55,21 @@ public sealed class CameraVibrate
     /// <paramref name="random"/> gives the client's draws: <see cref="Random.Next(int)"/> (2) for a sign and
     /// <see cref="Random.NextSingle"/> for rand01.
     /// </summary>
-    public bool Update(double time, ref Vector3 eye, Random random)
+    public bool Update(double time, ref Vector3 eye, Random random) => Update(time, ref eye, random, 1f);
+
+    /// <summary>
+    /// vfunc_1 @0x140ae9550 (camera.cpp:703-737) with port extension <paramref name="strength"/> (0 = no offset, 1 = original
+    /// amplitude, up to 1.5 = 150%). At <paramref name="strength"/> &lt;= 0 the eye is left untouched while the shake still
+    /// expires at <see cref="End"/>.
+    /// </summary>
+    public bool Update(double time, ref Vector3 eye, Random random, float strength)
     {
         if (time < Start) return true;
         if (time >= End) return false;
+        if (strength <= 0f) return true;
         float fade = 1f;
         if (time >= FadeStart) fade = 1f - (float)((time - FadeStart) / (End - FadeStart));
-        float scale = (fade * (1f - MinScale) + MinScale) * Amplitude;
+        float scale = (fade * (1f - MinScale) + MinScale) * Amplitude * strength;
         float phase = (float)((time - Start) / (End - Start));
         float wave = MathF.Sin(phase * Frequency * 2f * 3.1415927f) * scale;
         if (!Vertical || negative != wave < 0f)
@@ -106,8 +114,13 @@ public sealed class CameraEffects
     /// <summary>m_244 (EnableCameraEffect, 1 at construction; the trigger action FUN_140af7be0 sets it).</summary>
     public bool EnableCameraEffect = true;
 
-    /// <summary>FUN_140aed0f0 @0x140aed0f0 (camera.cpp:1288-1293): m_244 and the camera option's vibrateEffect (m_b01).</summary>
-    public bool On(bool vibrateOption) => EnableCameraEffect && vibrateOption;
+    /// <summary>Port extension: shake strength scale from <see cref="Options.CameraOptions.VibrateScale"/> (0..1.5;
+    /// 1 = original amplitude, 0 = same as vibrateEffect off).</summary>
+    public float Strength = 1f;
+
+    /// <summary>FUN_140aed0f0 @0x140aed0f0 (camera.cpp:1288-1293): m_244 and the camera option's vibrateEffect (m_b01),
+    /// plus port extension <see cref="Strength"/> &gt; 0 so 0% matches vibrateEffect off.</summary>
+    public bool On(bool vibrateOption) => EnableCameraEffect && vibrateOption && Strength > 0f;
 
     /// <summary>The queued effects, the running one first.</summary>
     public int Count => effects.Count;
@@ -126,7 +139,7 @@ public sealed class CameraEffects
     {
         if (effects.Count == 0) return false;
         var before = eye;
-        if (effects[0].Update(time, ref eye, random)) return eye != before;
+        if (effects[0].Update(time, ref eye, random, Strength)) return eye != before;
         eye = before;
         effects.RemoveAt(0);
         if (effects.Count == 0) Emptied?.Invoke();

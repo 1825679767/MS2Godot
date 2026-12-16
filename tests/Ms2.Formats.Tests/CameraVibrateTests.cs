@@ -179,6 +179,38 @@ public class CameraVibrateTests
     }
 
     [Test]
+    public void StrengthScalesAmplitudeAndZeroLeavesTheEyeUntouched()
+    {
+        var r = new Script { Signs = new[] { 1, 1, 1 }, Units = new[] { 1f, 0f, 0f } };
+        foreach (var (strength, want) in new[] { (0f, 0f), (0.5f, 4f), (1f, 8f), (1.5f, 12f) })
+        {
+            var v = new CameraVibrate(10, 11, 2, 8, 1f, 10, true);
+            var eye = new Vector3(100, 200, 300);
+            Assert.That(v.Update(10.125, ref eye, r, strength), Is.True);
+            Assert.That(eye.X - 100f, Is.EqualTo(want).Within(1e-4f), $"strength {strength}");
+            Assert.That((eye.Y, eye.Z), Is.EqualTo((200f, 300f)));
+        }
+
+        // 0% on the queue matches vibrateEffect off (On == false, nothing queued), and an already-queued shake produces no
+        // offset while still expiring at End and invoking Emptied.
+        var q = new CameraEffects(new Script { Signs = new[] { 1, 1, 1 }, Units = new[] { 1f, 0f, 0f } }) { Strength = 0f };
+        Assert.That(q.On(true), Is.False, "0% strength matches vibrateEffect off");
+        q.Add(new CameraVibrate(0, 1, 1, 10, 1f, 0, true), vibrateOption: true);
+        Assert.That(q.Count, Is.Zero, "nothing queued at 0%");
+
+        int emptied = 0;
+        q.Emptied = () => emptied++;
+        q.Strength = 1f;
+        q.Add(new CameraVibrate(0, 1, 2, 10, 1f, 0, true), vibrateOption: true);
+        q.Strength = 0f;
+        var pos = new Vector3(5, 6, 7);
+        Assert.That(q.Update(0.125, ref pos), Is.False, "queued shake at 0% does not move the eye");
+        Assert.That(pos, Is.EqualTo(new Vector3(5, 6, 7)));
+        Assert.That(q.Update(1.0, ref pos), Is.False, "queued shake still expires at End");
+        Assert.That((q.Count, emptied), Is.EqualTo((0, 1)));
+    }
+
+    [Test]
     public void AFrameAllocatesNothing()
     {
         var q = new CameraEffects(new Random(7));

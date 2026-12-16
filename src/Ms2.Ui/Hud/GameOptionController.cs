@@ -140,6 +140,108 @@ public sealed class GameOptionController : UiController, IOptionTab
     // control 32, last control to line 31.
     const double FirstHeaderY = 14, LineToHeader = 9, HeaderToCheck = 29, CheckToNote = 27, ChoiceToNote = 32,
         NoteToCheck = 30, LabelToSlider = 22, SliderToNote = 28, LastRowToLine = 31, NoteX = 46, DropdownX = 220;
+    // Port extension on the original Camera tab (GameOptionCamera): replaces m_enableVibrateEffect (y 46) with a
+    // divider + 0-150% Camera Shake Strength slider matching the exact native spacing of the two sliders below it
+    // (checkbox y 14 -> divider y 49 (+35) -> label y 66 (+17) -> slider y 87 (+21) -> next divider y 120 (+33)).
+    const double CameraStrengthDividerY = 49, CameraStrengthLabelY = 66, CameraStrengthSliderY = 87,
+        CameraStrengthValueX = 292, CameraStrengthShiftThresholdY = 80, CameraStrengthShift = 39;
+
+    /// <summary>Port extension on the original Camera tab (GameOptionCamera, m_tabInstance[0][0]): hides the original
+    /// m_enableVibrateEffect checkbox and replaces it in place with a single 0-150% Camera Shake Strength slider copying
+    /// m_cameraLooseStep's look and size, shifting the two sliders below down by 39 px. Runs right after initData creates
+    /// m_tabInstance and before the tab is added to m_container, so GameOptionTab.handleAddedToStage validates the slider
+    /// and registers it with m_apply.</summary>
+    void EnhanceCameraTab()
+    {
+        var e = Host?.Entity;
+        if (e == null || Host.Get(e, "m_tabInstance") is not AsArray tabs) return;
+        var camTab = (tabs.Items.ElementAtOrDefault(0) as AsArray)?.Items.ElementAtOrDefault(0) as AsDisplayObject;
+        if (camTab == null) return;
+        AsDisplayObject vibrateCheck = null, sliderTemplate = null, lineTemplate = null;
+        AsTextField labelTemplate = null;
+        int count = Rt.ToInt32(Host.Get(camTab, "numChildren"));
+        for (int i = 0; i < count; i++)
+        {
+            var c = Host.Invoke(camTab, "getChildAt", (double)i) as AsDisplayObject;
+            if (c == null) continue;
+            var nm = Rt.ToString(Host.Get(c, "name"));
+            if (nm == CameraOptionPage.VibrateStrengthControl) return;
+            if (nm == "m_enableVibrateEffect") vibrateCheck = c;
+            else if (nm == "m_cameraLooseStep") sliderTemplate = c;
+            else if (c is AsTextField tf && labelTemplate == null) labelTemplate = tf;
+            else if (lineTemplate == null && Rt.ToNumber(Host.Get(c, "y")) >= CameraStrengthShiftThresholdY
+                && Rt.ToNumber(Host.Get(c, "scaleX")) > 10.0) lineTemplate = c;
+        }
+        if (vibrateCheck == null || sliderTemplate == null || labelTemplate == null) return;
+
+        // Replace the original checkbox in place: hide and disable it so only the single 0-150% slider is shown.
+        Host.SetVisible(vibrateCheck, false);
+        Host.Set(vibrateCheck, "enabled", false);
+
+        for (int i = 0; i < count; i++)
+        {
+            var c = Host.Invoke(camTab, "getChildAt", (double)i) as AsDisplayObject;
+            if (c == null) continue;
+            double cy = Rt.ToNumber(Host.Get(c, "y"));
+            if (cy >= CameraStrengthShiftThresholdY) Host.Set(c, "y", cy + CameraStrengthShift);
+        }
+
+        AsObject New(string cls)
+        {
+            object o = null;
+            Host.RT.Guard("camera strength " + cls, () => o = Host.RT.Construct(Host.RT.GetClass(cls), Array.Empty<object>()));
+            return o as AsObject;
+        }
+        if (lineTemplate != null && New(lineTemplate.Class.Name) is { } div)
+        {
+            Host.Set(div, "x", Rt.ToNumber(Host.Get(lineTemplate, "x")));
+            Host.Set(div, "y", CameraStrengthDividerY);
+            Host.Set(div, "scaleX", Rt.ToNumber(Host.Get(lineTemplate, "scaleX")));
+            Host.Set(div, "scaleY", Rt.ToNumber(Host.Get(lineTemplate, "scaleY")));
+            Host.Invoke(camTab, "addChild", div);
+        }
+
+        AsTextField AddText(string name, string text, double x, double y)
+        {
+            if (New("flash.text.TextField") is not AsTextField f) return null;
+            f.FromSymbol(labelTemplate.Symbol);
+            Host.Set(f, "name", name);
+            Host.Set(f, "text", text);
+            Host.Set(f, "x", x);
+            Host.Set(f, "y", y);
+            Host.Invoke(camTab, "addChild", f);
+            return f;
+        }
+
+        var camOpt = Dialog?.Host?.Options?.CameraOption;
+        int stored = Dialog?.Host?.CameraShakeStrength ?? CameraOptions.DefaultVibrateStrength;
+        int initialStrength = CameraOptions.EffectiveVibrateStrength(camOpt?.VibrateEffect ?? true, stored);
+
+        AddText("m_vibrateStrengthLabel", "Camera Shake Strength", Rt.ToNumber(Host.Get(labelTemplate, "x")), CameraStrengthLabelY);
+        var valField = AddText(CameraOptionPage.VibrateStrengthValueControl, initialStrength + "%", CameraStrengthValueX, CameraStrengthLabelY);
+
+        if (New(sliderTemplate.Class.Name) is not { } sl) return;
+        Host.Set(sl, "name", CameraOptionPage.VibrateStrengthControl);
+        Host.Set(sl, "x", Rt.ToNumber(Host.Get(sliderTemplate, "x")));
+        Host.Set(sl, "y", CameraStrengthSliderY);
+        Host.Set(sl, "scaleX", Rt.ToNumber(Host.Get(sliderTemplate, "scaleX")));
+        Host.Set(sl, "scaleY", Rt.ToNumber(Host.Get(sliderTemplate, "scaleY")));
+        foreach (var prop in new[] { "liveDragging", "offsetLeft", "offsetRight", "showSnapping", "snapping", "snappingObject", "useTooltip", "hideStatusbar" })
+            if (Host.Get(sliderTemplate, prop) is { } sv && !Rt.IsNullish(sv)) Host.Set(sl, prop, sv);
+        Host.Set(sl, "maximum", (double)CameraOptions.MaxVibrateStrength);
+        Host.Set(sl, "minimum", (double)CameraOptions.MinVibrateStrength);
+        Host.Set(sl, "snapInterval", 10.0);
+        Host.Set(sl, "value", (double)initialStrength);
+        Host.Set(sl, "tooltiplabelFunction", (Func<object[], object>)(a => $"{(int)Math.Round(Rt.ToNumber(a.ElementAtOrDefault(0)))}%"));
+        Host.Invoke(sl, "addEventListener", "valueChange", (Func<object[], object>)(_ =>
+        {
+            int v = (int)Math.Round(Rt.ToNumber(Host.Get(sl, "value")));
+            if (valField != null) Host.Set(valField, "text", v + "%");
+            Host.Set(vibrateCheck, "selected", v > 0);
+            return null;
+        }), false, 0, false);
+        Host.Invoke(camTab, "addChild", sl);
+    }
 
     /// <summary>Builds our own tab: a GameOptionTab (the class every page of the dialog has) with the Graphics tab's section
     /// header text, section line, check box, slider and dropdown, placed as that tab places them, then shows it (updateTab),
@@ -303,7 +405,9 @@ public sealed class GameOptionController : UiController, IOptionTab
 
     public void Invoke(string method, object[] args)
     {
-        if (Host?.Entity != null) Host.Invoke(method, args);
+        if (Host?.Entity == null) return;
+        Host.Invoke(method, args);
+        if (string.Equals(method, "initData", StringComparison.Ordinal)) EnhanceCameraTab();
     }
 
     public string InvokeString(string method) =>

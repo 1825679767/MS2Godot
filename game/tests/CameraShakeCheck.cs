@@ -69,6 +69,42 @@ public partial class CameraShakeCheck : Node
         Check(!CameraShakes.Apply(camera, 6) && camera.GlobalPosition == at, "at the end: not moved");
         Check(effects.Count == 0, "the ended shake is dropped");
 
+        // strength scale: 0% (or vibrateEffect off) produces no offset, 50% gives half, 100% gives exact original, 150% gives 1.5x
+        var camOpt = GameOptions.Current.CameraOption;
+        int prevStrength = Settings.CameraShakeStrength;
+        bool prevVibrate = camOpt.VibrateEffect;
+        camOpt.VibrateEffect = true;
+        foreach (var (pct, scale) in new[] { (0, 0f), (50, 0.5f), (100, 1f), (150, 1.5f) })
+        {
+            Settings.CameraShakeStrength = pct;
+            effects.Clear();
+            var vs = new CameraVibrate(5, 6, 2, 8, 1f, 5, true);
+            effects.Strength = 1f;
+            effects.Add(vs, vibrateOption: true);
+            camera.GlobalPosition = at;
+            bool moved = CameraShakes.Apply(camera, 5.125);
+            if (pct == 0)
+            {
+                Check(!moved && camera.GlobalPosition == at, "strength 0%: no offset");
+            }
+            else
+            {
+                var ds = camera.GlobalPosition - at;
+                var cs = new System.Numerics.Vector3(ds.X, -ds.Z, ds.Y);
+                var ws = vs.Direction * (8f * scale);
+                Check(moved && System.Numerics.Vector3.Distance(cs, ws) < 1e-3f, $"strength {pct}%: move {cs}, want {ws}");
+            }
+        }
+        effects.Clear();
+        Settings.CameraShakeStrength = 0;
+        var zeroPart = new EffectPart { Type = "vibrate", TypeId = EffectSkipTable.TypeVibrate, Duration = 0.5f, VibrateFrequency = 10, VibrateAmplitude = 5, VibrateDamping = 1 };
+        Check(!CameraShakes.Makes(new List<EffectPart> { zeroPart }, zeroPart, EffectOwner.OfKind(EffectOwner.KindMyPc)), "strength 0%: Makes is false (same as vibrateEffect off)");
+        Settings.CameraShakeStrength = 100;
+        camOpt.VibrateEffect = false;
+        Check(!CameraShakes.Makes(new List<EffectPart> { zeroPart }, zeroPart, EffectOwner.OfKind(EffectOwner.KindMyPc)), "vibrateEffect false: Makes is false even with strength 100");
+        Settings.CameraShakeStrength = prevStrength;
+        camOpt.VibrateEffect = prevVibrate;
+
         // the part's gates
         var part = new EffectPart { Type = "vibrate", TypeId = EffectSkipTable.TypeVibrate, Duration = 0.5f, VibrateFrequency = 10, VibrateAmplitude = 5, VibrateDamping = 1 };
         var parts = new List<EffectPart> { part };

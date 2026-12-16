@@ -658,6 +658,37 @@ public static class Settings
         };
     }
 
+    // ---- [camera] port extensions (saved in user://settings.cfg so GameOption.xml stays client-compatible) ----------
+
+    /// <summary>Camera shake strength in percent (0..150, default 100 = original client amplitude). Stored in
+    /// [camera] shake_strength in res://local.cfg or user://settings.cfg (MS2_CAMERA_SHAKE_STRENGTH overrides).
+    /// Paired with GameOption.xml's camera/@vibrateEffect bool: when vibrateEffect is false, effective strength is 0%
+    /// while this keeps the last non-zero strength (default 100) to restore when turned back on.</summary>
+    public static int CameraShakeStrength
+    {
+        get => cameraShakeStrength ??= ParseCameraShakeStrength(Text("MS2_CAMERA_SHAKE_STRENGTH", "camera", "shake_strength"));
+        set => cameraShakeStrength = Ms2.Formats.Options.CameraOptions.ClampVibrateStrength(value);
+    }
+    static int? cameraShakeStrength;
+    static int ParseCameraShakeStrength(string v)
+    {
+        int pct = Ms2.Formats.Options.CameraOptions.ParseVibrateStrength(v, out bool known);
+        return known ? pct : Unknown("shake_strength", v, "0 to 150", Ms2.Formats.Options.CameraOptions.DefaultVibrateStrength, pct);
+    }
+
+    /// <summary>Sets <see cref="CameraShakeStrength"/> and writes [camera] shake_strength to user://settings.cfg.</summary>
+    public static Error SaveCameraShakeStrength(int percent)
+    {
+        CameraShakeStrength = percent;
+        var cfg = new ConfigFile();
+        cfg.Load(UserConfig);
+        cfg.SetValue("camera", "shake_strength", CameraShakeStrength);
+        return cfg.Save(UserConfig);
+    }
+
+    /// <summary>Clears cached camera shake strength so the next read reloads from user://settings.cfg (used by checks).</summary>
+    internal static void ReloadCameraShakeStrength() => cameraShakeStrength = null;
+
     static bool CfgBool(string section, string key, bool otherwise)
     {
         foreach (var path in new[] { "res://local.cfg", UserConfig })
