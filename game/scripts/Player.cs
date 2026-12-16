@@ -382,13 +382,12 @@ public partial class Player : CharacterBody3D
         return new System.Numerics.Vector3(d.X, -d.Z, 0f);
     }
 
-    /// <summary>PCBase::CalcMoveDirection: input y along the camera's flat forward, x along its side, unit length.</summary>
+    /// <summary>PCBase::CalcMoveDirection (@0x141674a10, pcbase.cpp:2828-2840): input y along the camera's flat forward, x along its side, unit length.</summary>
     Vector3 WorldDir(Vector2 input)
     {
         if (input == Vector2.Zero) return Vector3.Zero;
-        var fwd = new Vector3(-Mathf.Sin(CameraYaw), 0, -Mathf.Cos(CameraYaw));
-        var right = new Vector3(-fwd.Z, 0, fwd.X);
-        return (right * input.X + fwd * input.Y).Normalized();
+        var (x, z) = Ms2.Net.CameraMath.MoveWorldDir(CameraYaw, input.X, input.Y);
+        return new Vector3(x, 0, z);
     }
 
     public override void _Process(double delta)

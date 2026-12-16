@@ -496,6 +496,23 @@ public partial class LocalCameraCheck : Node
             c.SetMode(TriggerCamera.Target, false);
             if (field.CameraModeId != TriggerCamera.Target || Ms2Godot.Field.UsesTriggerCameraYaw(c))
                 fails.Add("look-center after exit: did not return to follow mode 2");
+
+            // GitHub #188: Lock (mode 4), FlyBy (mode 3) and Action (mode 5) must also drive player.CameraYaw
+            // (MyPC::vfunc_67 @0x141522CE0 -> CameraMgr::FUN_140af8290 -> CCameraMode::m_setting.m_18).
+            c.SetSetting(new CameraSetting { Fov = 45, Position = new Vector3(-1350, 75, 2500), Rotation = new Vector3(90, 0, 320) });
+            c.SetMode(TriggerCamera.Lock, false);
+            if (!Ms2Godot.Field.UsesTriggerCameraYaw(c))
+                fails.Add("lock mode active: UsesTriggerCameraYaw should be true");
+            c.SetFlyBy(c.MakeFlyBy(1f, new CameraSetting { Fov = 45, Position = new Vector3(-1350, 75, 1800), Rotation = new Vector3(90, 0, 348) }), 1, 1f);
+            c.SetMode(TriggerCamera.Lock, false);
+            if (c.ModeType != TriggerCamera.FlyBy || !Ms2Godot.Field.UsesTriggerCameraYaw(c))
+                fails.Add($"fly-by mode active: mode {c.ModeType}, UsesTriggerCameraYaw {Ms2Godot.Field.UsesTriggerCameraYaw(c)} (want FlyBy, true)");
+            c.SetMode(TriggerCamera.Action, false);
+            if (c.ModeType != TriggerCamera.Action || !Ms2Godot.Field.UsesTriggerCameraYaw(c))
+                fails.Add($"action mode active: mode {c.ModeType}, UsesTriggerCameraYaw {Ms2Godot.Field.UsesTriggerCameraYaw(c)} (want Action, true)");
+            c.SetMode(TriggerCamera.Target, false);
+            if (Ms2Godot.Field.UsesTriggerCameraYaw(c))
+                fails.Add("target mode after lock/fly-by/action: UsesTriggerCameraYaw should be false");
         }
         finally { field.Free(); }
     }
