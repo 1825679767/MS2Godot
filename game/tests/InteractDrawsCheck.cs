@@ -93,6 +93,7 @@ public partial class InteractDrawsCheck : Node
                  {
                      ("drawn apart", CheckDrawnApart), ("no twin collision", CheckNoTwinCollision), ("collision", CheckCollisionSwap), ("fade", CheckFade), ("hidden at the load", CheckHiddenAtLoad),
                      ("spawned chests", CheckSpawnedChests), ("outline of every interact kind", CheckOutlineEveryKind),
+                     ("noOutline on interact actors and meshes", CheckInteractNoOutline),
                  })
         {
             try { check(); }
@@ -371,6 +372,121 @@ public partial class InteractDrawsCheck : Node
         foreach (var kind in new[] { InteractObjectMessage.KindDisplayImage, InteractObjectMessage.KindGuildPoster })
             if (!kinds.ContainsKey(kind)) fails.Add($"outline: no object of kind {kind} on the checked fields");
         GD.Print("interact draws check: outlined kinds " + string.Join(", ", kinds.Select(kv => $"{kv.Key}x{kv.Value}")));
+    }
+
+    /// <summary>
+    /// GitHub issue #176: Dance Dance Stop floor lights (ke_in_funct_light_a02.kfm on 61000008_me / 61000022_me) and other
+    /// interact actors and meshes with "noOutline" UserPropBuffer subtrees (FUN_141b71f20 @0x141b71f20, util.cpp:1407-1409):
+    /// highlighting a lit floor light must outline only its ground puck (ke_in_prop_light_A02), skipping the 5.4x-scaled
+    /// Cone03 glow disc (Editable Poly, tagged noOutline). Also checks every distinct interact actor model on 61000022_me
+    /// and a MultiMesh MS2InteractMesh with a noOutline subtree (02020001_bf, ks_quest_magicarch_a01.nif).
+    /// </summary>
+    void CheckInteractNoOutline()
+    {
+        var packs = PackSet.Shared(Settings.DataDir);
+        var flats = new FlatLibrary(packs);
+        var assets = AssetIndex.For(packs);
+        var table = InteractObjectTable.Shared(packs);
+
+        static void AuditActorOutlines(Node root, out int drawnRegular, out int drawnNoOutline, out int outlinedRegular, out int outlinedNoOutline)
+        {
+            int reg = 0, noOut = 0, outReg = 0, outNoOut = 0;
+            void Walk(Node n)
+            {
+                if (n is MeshInstance3D mi && mi.Mesh != null
+                    && (mi.Layers & (GlowPass.Bit | OutlinePass.Bit | Field.ShimmerLayer)) == 0
+                    && mi.CastShadow != GeometryInstance3D.ShadowCastingSetting.ShadowsOnly)
+                {
+                    int copies = 0;
+                    for (int i = 0; i < mi.GetChildCount(); i++)
+                        if (mi.GetChild(i) is MeshInstance3D { Layers: OutlinePass.Bit } c && !c.IsQueuedForDeletion()) copies++;
+                    if (ModelBuilder.IsNoOutline(mi.Mesh)) { noOut++; outNoOut += copies; }
+                    else { reg++; outReg += copies; }
+                }
+                for (int i = 0; i < n.GetChildCount(); i++) Walk(n.GetChild(i));
+            }
+            Walk(root);
+            drawnRegular = reg; drawnNoOutline = noOut; outlinedRegular = outReg; outlinedNoOutline = outNoOut;
+        }
+
+        int ddsLightsChecked = 0, actorModelsChecked = 0, actorNoOutlineSkipped = 0;
+        foreach (var xblock in new[] { "61000008_me", "61000022_me" })
+        {
+            var map = FieldMap.Load(packs, flats, xblock);
+            var people = new Node3D { Name = "NoOutline_" + xblock };
+            AddChild(people);
+            var anpcs = new FieldNpcs(packs, assets, builder);
+            anpcs.PlaceActors(people, map);
+            var adraws = new FieldInteractDraws(new Dictionary<FieldEntity, List<(MultiMesh Mm, int Index)>>(), null);
+            AddChild(adraws.Fader);
+            var cam = new Camera3D();
+            AddChild(cam);
+            adraws.Outline = OutlinePass.Attach(this, cam);
+            var alive = new LiveInteractObjects(new Host { Draws = adraws }, table);
+            alive.Attach(map.Entities);
+            adraws.Bind(alive, anpcs.InteractActors);
+
+            var seenKfm = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var o in alive.All)
+            {
+                if (o.Entity == null || o.AssetType != 2 || !anpcs.InteractActors.TryGetValue(o.Entity, out var actor)) continue;
+                var kfm = o.Entity.Get("KfmAsset") ?? "";
+                if (!seenKfm.Add(kfm)) continue;
+
+                // state 1 plays the reactable sequence (e.g. ke_in_funct_light_A02_on where Cone03 scales 5.403x)
+                alive.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeState, Name = o.Name, State = 1, Kind = o.Kind });
+                int before = adraws.OutlineCopies;
+                adraws.Highlight(o, true);
+                AuditActorOutlines(actor.Root, out int reg, out int noOut, out int outReg, out int outNoOut);
+                int added = adraws.OutlineCopies - before;
+                if (outNoOut != 0)
+                    fails.Add($"noOutline: {xblock} {o.Name} outlined {outNoOut} of {noOut} noOutline meshes");
+                if (outReg != reg || added != reg)
+                    fails.Add($"noOutline: {xblock} {o.Name} outlined {outReg}/{reg} regular meshes (copies added {added})");
+                if (xblock == "61000008_me")
+                {
+                    if (reg != 1 || noOut != 1)
+                        fails.Add($"noOutline: {xblock} {o.Name} expected 1 puck + 1 noOutline glow mesh, got {reg} regular and {noOut} noOutline");
+                    ddsLightsChecked++;
+                }
+                adraws.Highlight(o, false);
+                if (adraws.OutlineCopies != before)
+                    fails.Add($"noOutline: {xblock} {o.Name} kept outline copies after highlight off");
+                actorModelsChecked++;
+                actorNoOutlineSkipped += noOut;
+            }
+        }
+        if (ddsLightsChecked == 0) fails.Add("noOutline: 61000008_me had no interact actor floor light");
+
+        // MultiMesh MS2InteractMesh with a noOutline subtree (02020301_bf, ks_quest_detonator_a02.nif: 2 of 5 meshes noOutline)
+        var mb = BuildField("02020301_bf");
+        var mcam = new Camera3D();
+        AddChild(mcam);
+        mb.Draws.OutlineParent = mb.Fb.Visuals;
+        mb.Draws.Outline = OutlinePass.Attach(this, mcam);
+        mb.Draws.OutlineOnlyDraws = mb.Fb.InteractOutlineDraws;
+        int meshChecked = 0, meshSkipped = 0;
+        foreach (var o in mb.Live.All)
+        {
+            if (o.Entity == null || o.AssetType != 1 || !mb.Fb.InteractMeshDraws.TryGetValue(o.Entity, out var list)) continue;
+            int noOut = list.Count(d => ModelBuilder.IsNoOutline(d.Mm.Mesh));
+            if (noOut == 0) continue;
+            int reg = list.Count - noOut;
+            mb.State(o, 0);
+            int before = mb.Draws.OutlineCopies;
+            mb.Draws.Highlight(o, true);
+            int added = mb.Draws.OutlineCopies - before;
+            if (added != reg)
+                fails.Add($"noOutline: 02020301_bf {o.Name} added {added} outline copies, want {reg} (skipping {noOut} noOutline)");
+            mb.Draws.Highlight(o, false);
+            if (mb.Draws.OutlineCopies != before)
+                fails.Add($"noOutline: 02020301_bf {o.Name} kept outline copies after highlight off");
+            meshChecked++;
+            meshSkipped += noOut;
+            break;
+        }
+        if (meshChecked == 0) fails.Add("noOutline: 02020301_bf had no MultiMesh MS2InteractMesh with a noOutline mesh");
+        GD.Print($"interact draws check: noOutline verified on {actorModelsChecked} actor models ({ddsLightsChecked} Dance Dance Stop light, {actorNoOutlineSkipped} noOutline skipped) and {meshChecked} MultiMesh interact mesh ({meshSkipped} noOutline skipped)");
     }
 
     /// <summary>02000348_bf: an interact mesh hidden at the load, drawn once registered.</summary>
