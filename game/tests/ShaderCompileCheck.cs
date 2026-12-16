@@ -164,6 +164,7 @@ public partial class ShaderCompileCheck : Node
     static IEnumerable<(string Name, string Code)> BuiltForms() =>
         Net.EffectInstance.ShaderForms()
             .Concat(Net.SwooshEffect.ShaderForms())
+            .Concat(World.AoeTelegraphProjector.ShaderForms())
             .Concat(Net.CombatLayer.ShaderForms())
             .Concat(World.FieldRain.ShaderForms())
             .Concat(ScreenBrightness.ShaderForms())

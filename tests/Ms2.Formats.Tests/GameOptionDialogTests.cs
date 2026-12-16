@@ -268,6 +268,7 @@ public class GameOptionDialogTests
                     or "tts" or "tts_notices" or "tts_chat" or "readable_font" or "reduce_flashing"
                     or "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file"
                     or "screenshot_png" or "original_hit_shake" or "instant_hit_feedback" or "buff_expiring_pulse" or "damage_number_spread"
+                    or "aoe_telegraph_projection"
                     or CombatOptions.QuickslotUnusableCuesKey or CombatOptions.InactiveBarCooldownsKey
                     or "discord_presence" or "discord_hide_map" => "Applies at once.",
                 var k when k.StartsWith("alert_", StringComparison.Ordinal) => "Applies at once.",

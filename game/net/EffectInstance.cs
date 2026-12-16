@@ -291,6 +291,9 @@ public sealed partial class EffectInstance : Node3D
     /// their parent's world (SeparateNode3D, EffectDummyNode3D at 1000). Set it after <see cref="FileSpace"/>; the
     /// transform is assigned only when the snapped placement changes.
     /// </summary>
+    /// <summary>Whether this instance snaps to the ground each frame (<see cref="SetOnGround"/>).</summary>
+    public bool IsOnGround => onGround;
+
     public void SetOnGround(bool on, Transform3D place)
     {
         onGround = on; groundPlace = place; groundSet = false;

@@ -65,6 +65,9 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     }
     readonly List<LiveLight> lights = new();
     public readonly RegionSkillObjects Objects = new();
+    /// <summary>Lazily created only when <see cref="Settings.AoeTelegraphProjection"/> is ON; null when OFF (zero nodes, materials, or per-frame work).</summary>
+    AoeTelegraphProjector projector;
+    internal AoeTelegraphProjector Projector => projector;
     int nextHandle = 1, seed;
     public int Spawned;
     /// <summary>The effect objects made (<see cref="EffectObjectNode"/>), counted in <see cref="Spawned"/> too.</summary>
@@ -85,6 +88,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
 
     public override void _EnterTree()
     {
+        Settings.CombatOptionsChanged += OnCombatOptionsChanged;
         if (LiveSession.Instance is not { } ls) { PlayOfflineRegionSkill(); return; }
         ls.FieldEffects = this;
         foreach (var m in ls.RegionSkillLog) Apply(m);
@@ -98,6 +102,8 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
 
     public override void _ExitTree()
     {
+        Settings.CombatOptionsChanged -= OnCombatOptionsChanged;
+        if (projector != null) TearDownProjector();
         if (LiveSession.Instance is { } ls)
         {
             if (ls.FieldEffects == this) ls.FieldEffects = null;
@@ -114,7 +120,9 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
 
     public override void _Process(double delta)
     {
-        if (Objects.Objects.Count > 0) Objects.Update(ServerTick, this);
+        uint tick = CurrentServerTick;
+        if (Objects.Objects.Count > 0) Objects.Update(tick, this);
+        if (projector != null) projector.Tick(delta, tick);
         for (int i = lights.Count - 1; i >= 0; i--)   // a start, an end and a following light's move touch the light data
         {
             var l = lights[i];
@@ -138,6 +146,9 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     /// coordinates) from its first frame, as a server's RegionSkill Add would, so effect proofs (the move script's shots)
     /// need no server. The offline clock is then the engine's millisecond tick, so the region skill's objects age.</summary>
     static readonly string OfflineRegionSkill = TestHooks.Env(Hook.PROBE_REGIONSKILL);
+
+    internal Func<uint> ServerTickOf;
+    uint CurrentServerTick => ServerTickOf != null ? ServerTickOf() : ServerTick;
 
     static uint ServerTick => (uint)(LiveSession.Instance?.ServerTick
         ?? (string.IsNullOrEmpty(OfflineRegionSkill) ? 0 : (long)Time.GetTicksMsec()));
@@ -198,16 +209,29 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
             case RegionSkillMessage.Add a:
             {
                 var pts = a.Points.Select(p => new Vec3(p.X, p.Y, p.Z)).ToArray();
+                uint tick = CurrentServerTick;
                 var o = RegionSkillObject.Init(a.Id, a.OwnerId, pts, Skills.RegionMotion(a.SkillId, a.Level), a.RotX, a.RotY,
-                    (uint)a.StartTick, !OptimalHidden(a.OwnerId), ServerTick, this, support: Skills.IsSupportRegion(a.SkillId, a.Level));   // CRegionSkillObject::Init (:104): COptimizer::FUN_14161ce60(owner) == 0
-                if (o != null && Objects.Add(o) && LiveSession.LiveCheck)
-                    GD.Print($"live: region {a.Id} owner kind {o.OwnerKind}: {o.Effects.Count} kept, {o.Pending.Count} pending, " +
-                        $"{o.Waiting.Count} waiting, {PartsOutOfView} part(s) out of view so far, viewer {ViewerDistance(pts):F0} away");
+                    (uint)a.StartTick, !OptimalHidden(a.OwnerId), tick, this, support: Skills.IsSupportRegion(a.SkillId, a.Level));   // CRegionSkillObject::Init (:104): COptimizer::FUN_14161ce60(owner) == 0
+                if (o != null && Objects.Add(o))
+                {
+                    if (Settings.AoeTelegraphProjection) TryProjectRegion(o, tick);
+                    if (LiveSession.LiveCheck)
+                        GD.Print($"live: region {a.Id} owner kind {o.OwnerKind}: {o.Effects.Count} kept, {o.Pending.Count} pending, " +
+                            $"{o.Waiting.Count} waiting, {PartsOutOfView} part(s) out of view so far, viewer {ViewerDistance(pts):F0} away");
+                }
                 break;
             }
-            case RegionSkillMessage.Remove r: Objects.Remove(r.Id, fadeSeconds, this); break;
+            case RegionSkillMessage.Remove r:
+                projector?.RemoveRegion(r.Id, fadeSeconds);
+                Objects.Remove(r.Id, fadeSeconds, this);
+                break;
             case RegionSkillMessage.StopLoop l:   // OnRegionSkill mode 2 (scenestategame.cpp:7743-7748): StopLoopEffects
-                if (Objects.Objects.TryGetValue(l.Id, out var o2)) o2.StopLoopEffects(this);
+                if (Objects.Objects.TryGetValue(l.Id, out var o2))
+                {
+                    o2.StopLoopEffects(this);
+                    if (projector != null && projector.HasRegion(l.Id) && string.IsNullOrEmpty(o2.Attr.MotionEffect))
+                        projector.SetRegionVisible(l.Id, true);
+                }
                 break;
         }
     }
@@ -225,6 +249,11 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     public string PlayHit(int regionId)
     {
         if (!Objects.Objects.TryGetValue(regionId, out var o)) return "none (no region of the id)";
+        if (projector != null && projector.HasRegion(regionId))
+        {
+            projector.OnDetonate(regionId);
+            if (string.IsNullOrEmpty(o.Attr.MotionEffect)) projector.SetRegionVisible(regionId, false);
+        }
         int refused = PartsOutOfView;
         o.PlayHitEffect(this);
         HitEffectsPlayed++;
@@ -294,7 +323,8 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     public int Spawn(string effect, Xform at, bool always, int randomIndex, int casterKind, bool danger, EffectOpacityGroup opacityGroup)
     {
         int h = nextHandle;
-        var nodes = Play(effect, at, true, h, null, casterKind, (uint)randomIndex, danger: danger, opacityGroup: opacityGroup);
+        var nodes = Play(effect, at, true, h, null, casterKind, (uint)randomIndex, danger: danger, opacityGroup: opacityGroup,
+            suppressOnGround: projector != null && projector.HasRegion(randomIndex));
         if (nodes == null) return 0;
         nextHandle++;
         kept[h] = nodes;
@@ -313,11 +343,13 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     public void Insert(string effect, Xform at, bool always, int randomIndex, int casterKind, bool danger, EffectOpacityGroup opacityGroup) =>
         Play(effect, at, false, 0, null, casterKind, (uint)randomIndex, danger: danger, opacityGroup: opacityGroup);
 
-    /// <summary>The object kind of an object id in the live field (<see cref="LiveSession.ObjectKind"/>), 0 offline.</summary>
-    public int ObjectKind(int objectId) => LiveSession.Instance?.ObjectKind(objectId) ?? 0;
+    /// <summary>The object kind of an object id in the live field (<see cref="LiveSession.ObjectKind"/>), 0 offline; a check gives its own.</summary>
+    internal Func<int, int> ObjectKindOf;
+    public int ObjectKind(int objectId) => ObjectKindOf != null ? ObjectKindOf(objectId) : LiveSession.Instance?.ObjectKind(objectId) ?? 0;
 
-    /// <summary>Whether the object id is a hostile NPC in the live field (<see cref="LiveSession.IsHostileOwner"/>), false offline.</summary>
-    public bool IsHostileOwner(int objectId) => LiveSession.Instance?.IsHostileOwner(objectId) ?? false;
+    /// <summary>Whether the object id is a hostile NPC in the live field (<see cref="LiveSession.IsHostileOwner"/>), false offline; a check gives its own.</summary>
+    internal Func<int, bool> IsHostileOwnerOf;
+    public bool IsHostileOwner(int objectId) => IsHostileOwnerOf != null ? IsHostileOwnerOf(objectId) : LiveSession.Instance?.IsHostileOwner(objectId) ?? false;
 
     /// <summary>COptimizer::FUN_14161ce60(owner) != 0 (<see cref="LiveSession.OptimalHidden"/>); a check gives its own.</summary>
     internal Func<int, bool> OptimalHiddenOf;
@@ -457,9 +489,10 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     /// their dimmer or 0 (CLightEffect); sound parts have no vfunc_10 and play on.</summary>
     public void SetVisible(int handle, bool visible)
     {
+        bool suppressOnGround = projector != null && IsProjectedHandle(handle);
         if (kept.TryGetValue(handle, out var nodes))
             foreach (var n in nodes)
-                if (IsInstanceValid(n)) n.Visible = visible;
+                if (IsInstanceValid(n)) n.Visible = visible && !(suppressOnGround && n is EffectInstance { IsOnGround: true });
         foreach (var l in lights)
         {
             if (l.Handle != handle || l.Hidden == !visible) continue;
@@ -542,7 +575,8 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     /// false without one, so CreateEffect makes nothing and the part does not count); it has no view test.</summary>
     List<Node3D> Play(string xml, Xform at, bool keep, int handle, Node3D actor = null,
         int casterKind = Ms2.Audio.SoundMusicEffectState.CasterSystem, uint randomIndex = 0, bool noCull = false,
-        LightningPoints points = null, bool ownerHidden = false, bool danger = false, EffectOpacityGroup opacityGroup = EffectOpacityGroup.Full)
+        LightningPoints points = null, bool ownerHidden = false, bool danger = false, EffectOpacityGroup opacityGroup = EffectOpacityGroup.Full,
+        bool suppressOnGround = false)
     {
         var all = table.Get(xml);
         if (all == null) return null;
@@ -797,6 +831,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
                 {
                     fx.Transform = EffectGround.OnGround(Transform3D.Identity, this, FieldBuilder.ToGodotPoint(at.Compose(local).T));
                     fx.SetOnGround(true, Transform3D.Identity);
+                    if (suppressOnGround) fx.Visible = false;
                 }
                 AddChild(fx);
             }
@@ -816,5 +851,92 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
         if (scenes.TryGetValue(entry, out var sc)) return sc;
         // the process's scene of the file (CombatLayer.SharedScene), held by the field
         return scenes[entry] = Ms2Godot.Net.CombatLayer.SharedScene(packs, builder, entry, NifCache.CacheClass.DependTime, Lease, "region skill effect");
+    }
+
+    // ---- Optional terrain-conforming enemy AoE telegraph projection (off by default) --------------------------------
+
+    void OnCombatOptionsChanged()
+    {
+        if (Settings.AoeTelegraphProjection)
+        {
+            uint tick = CurrentServerTick;
+            foreach (var o in Objects.Values)
+                if (projector == null || !projector.HasRegion(o.Id))
+                    TryProjectRegion(o, tick);
+            projector?.FlushNow();
+        }
+        else if (projector != null)
+        {
+            foreach (var o in Objects.Values)
+                if (projector.HasRegion(o.Id))
+                    SuppressRegionOnGroundEffects(o, false);
+            TearDownProjector();
+        }
+    }
+
+    void TearDownProjector()
+    {
+        if (projector == null) return;
+        if (IsInstanceValid(projector))
+        {
+            if (projector.GetParent() == this) RemoveChild(projector);
+            projector.QueueFree();
+        }
+        projector = null;
+    }
+
+    bool IsProjectedHandle(int handle)
+    {
+        if (projector == null) return false;
+        foreach (var o in Objects.Values)
+        {
+            if (!projector.HasRegion(o.Id)) continue;
+            for (int i = 0; i < o.Effects.Count; i++)
+                if (o.Effects[i] == handle) return true;
+        }
+        return false;
+    }
+
+    void SuppressRegionOnGroundEffects(RegionSkillObject o, bool suppress)
+    {
+        for (int i = 0; i < o.Effects.Count; i++)
+        {
+            if (!kept.TryGetValue(o.Effects[i], out var nodes)) continue;
+            for (int j = 0; j < nodes.Count; j++)
+                if (nodes[j] is EffectInstance fx && IsInstanceValid(fx) && fx.IsOnGround)
+                    fx.Visible = !suppress;
+        }
+    }
+
+    void TryProjectRegion(RegionSkillObject o, uint nowTick)
+    {
+        if (o == null || !o.IsEnemyDanger || o.Points == null || o.Points.Length == 0) return;
+        var ogPart = FindOnGroundNifPart(o.Attr.MotionEffect) ?? FindOnGroundNifPart(o.Attr.LoopEffect);
+        if (!RegionTelegraphRules.ShouldProject(Settings.AoeTelegraphProjection, o.IsEnemyDanger, ogPart != null)) return;
+        EffectScene sc = string.IsNullOrEmpty(ogPart.FilePath) ? null : Scene(ogPart.FilePath);
+        if (!RegionTelegraphFootprint.Resolve(o.Attr.AttackRange, sc, ogPart.Scale, ogPart.Translate[0], ogPart.Translate[1], out var footprint))
+            return;
+        var baseRgb = RegionTelegraphRules.ExtractBaseRgb(sc);
+        if (projector == null)
+        {
+            projector = new AoeTelegraphProjector();
+            AddChild(projector);
+        }
+        projector.AddRegion(this, o, in footprint, baseRgb, ogPart.OffFadeOut, nowTick);
+        SuppressRegionOnGroundEffects(o, true);
+    }
+
+    EffectPart FindOnGroundNifPart(string effectXml)
+    {
+        if (string.IsNullOrEmpty(effectXml)) return null;
+        var parts = table.Get(effectXml);
+        if (parts == null) return null;
+        for (int i = 0; i < parts.Count; i++)
+        {
+            var p = parts[i];
+            if (p.Type == "nif" && p.OnGround && !string.IsNullOrEmpty(p.FilePath))
+                return p;
+        }
+        return null;
     }
 }

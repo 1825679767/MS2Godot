@@ -1417,6 +1417,28 @@ public static class Settings
     }
     static bool? instantHitFeedback;
 
+    /// <summary>Whether enemy ground AoE telegraphs (OwnerKind 5/6, onGround) project onto stepped terrain with a
+    /// detonation fill ring ([combat] aoe_telegraph_projection in local.cfg or user://settings.cfg;
+    /// MS2_AOE_TELEGRAPH_PROJECTION overrides; off by default).</summary>
+    public static bool AoeTelegraphProjection
+    {
+        get
+        {
+            if (aoeTelegraphProjection < 0)
+                aoeTelegraphProjection = Flag("MS2_AOE_TELEGRAPH_PROJECTION", "combat", "aoe_telegraph_projection", false) ? 1 : 0;
+            return aoeTelegraphProjection != 0;
+        }
+        set => aoeTelegraphProjection = value ? 1 : 0;
+    }
+    static int aoeTelegraphProjection = -1;
+
+    /// <summary>The environment variable that overrides the [combat] option <paramref name="key"/>, or null.</summary>
+    public static string CombatOptionEnv(string key) => key switch
+    {
+        "aoe_telegraph_projection" => "MS2_AOE_TELEGRAPH_PROJECTION",
+        _ => null,
+    };
+
     static bool CfgBool(string section, string key, bool otherwise)
     {
         foreach (var path in new[] { "res://local.cfg", UserConfig })
@@ -1564,15 +1586,19 @@ public static class Settings
     public static bool IsCombatOption(string key) =>
         key is "original_hit_shake" or "instant_hit_feedback" or "low_hp_urgency" or "buff_expiring_pulse" or "boss_debuff_filter"
             or "boss_hp_format" or "damage_number_format" or "damage_number_spread"
+            or "aoe_telegraph_projection"
             or Ms2.Formats.Options.CombatOptions.QuickslotUnusableCuesKey
             or Ms2.Formats.Options.CombatOptions.CooldownReadyAlertKey
             or Ms2.Formats.Options.CombatOptions.InactiveBarCooldownsKey;
 
-    /// <summary>Where a [combat] option comes from: LocalCfg when res://local.cfg sets it, else Player.</summary>
+    /// <summary>Where a [combat] option comes from: Environment, LocalCfg when res://local.cfg sets it, else Player.</summary>
     public static Source SourceOfCombatOption(string key)
     {
-        var local = new ConfigFile();
         if (!IsCombatOption(key)) throw new System.ArgumentException("no [combat] option " + key);
+        var env = CombatOptionEnv(key);
+        if (env != null && !string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable(env)))
+            return Source.Environment;
+        var local = new ConfigFile();
         return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("combat", key) ? Source.LocalCfg : Source.Player;
     }
 
@@ -1581,6 +1607,7 @@ public static class Settings
     {
         originalHitShake = null;
         instantHitFeedback = null;
+        aoeTelegraphProjection = -1;
         lowHpUrgency = -1;
         buffExpiringPulse = null;
         bossDebuffFilter = -1;

@@ -86,6 +86,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "instant_hit_feedback" => Settings.InstantHitFeedback,
         "buff_expiring_pulse" => Settings.BuffExpiringPulse,
         "screenshot_png" => Settings.ScreenshotPng,
+        "aoe_telegraph_projection" => Settings.AoeTelegraphProjection,
         "damage_number_spread" => Settings.DamageNumberSpread,
         CombatOptions.QuickslotUnusableCuesKey => Settings.QuickslotUnusableCues,
         CombatOptions.InactiveBarCooldownsKey => Settings.InactiveBarCooldowns,
@@ -167,6 +168,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "instant_hit_feedback": Settings.InstantHitFeedback = on; break;
             case "buff_expiring_pulse": Settings.BuffExpiringPulse = on; break;
             case "screenshot_png": Settings.ScreenshotPng = on; break;
+            case "aoe_telegraph_projection": Settings.AoeTelegraphProjection = on; break;
             case "damage_number_spread": Settings.DamageNumberSpread = on; break;
             case CombatOptions.QuickslotUnusableCuesKey: Settings.QuickslotUnusableCues = on; break;
             case CombatOptions.InactiveBarCooldownsKey: Settings.InactiveBarCooldowns = on; break;
@@ -278,7 +280,14 @@ public sealed class ExperimentalOptions : IExperimentalStore
         if (IsChatKey(key))
             return Settings.SourceOfChatOption(key) == Settings.Source.LocalCfg ? "Set in local.cfg." : null;
         if (Settings.IsCombatOption(key))
-            return Settings.SourceOfCombatOption(key) == Settings.Source.LocalCfg ? "Set in local.cfg." : null;
+        {
+            return Settings.SourceOfCombatOption(key) switch
+            {
+                Settings.Source.Environment => $"Set by the environment ({Settings.CombatOptionEnv(key)}).",
+                Settings.Source.LocalCfg => "Set in local.cfg.",
+                _ => null,
+            };
+        }
         if (Settings.ReadabilityEnv(key) != null)
         {
             return Settings.SourceOfReadability(key) switch

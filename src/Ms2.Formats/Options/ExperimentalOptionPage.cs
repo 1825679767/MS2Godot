@@ -240,6 +240,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 "Tints unusable slots by reason. Applies at once."),
             B(CombatOptions.InactiveBarCooldownsKey, "m_inactiveBarCooldowns", "Off-bar cooldown tracker",
                 "Shows cooldowns from other pages. Applies at once."),
+            B("aoe_telegraph_projection", "m_aoeTelegraphProjection", "Projected enemy AoE telegraphs",
+                "Project enemy AoEs on terrain. Applies at once."),
         }),
         ("Tab-out alerts", new[]
         {

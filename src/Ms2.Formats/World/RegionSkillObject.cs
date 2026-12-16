@@ -87,6 +87,8 @@ public sealed class RegionSkillObject
     /// <summary>Party / other-player opacity group for this region skill (<see cref="EffectOpacityOptions"/>).</summary>
     public EffectOpacityGroup OpacityGroup;
     public uint StartTick;
+    /// <summary>Server tick (ms) at Init, used to derive a known detonation fill window when StartTick &gt; SpawnTick.</summary>
+    public uint SpawnTick;
     public float RotX, RotY;
     public Vec3[] Points;
     public SkillMotion Attr;
@@ -128,6 +130,7 @@ public sealed class RegionSkillObject
         var o = new RegionSkillObject
         {
             Id = id, OwnerId = ownerId, Points = points, Attr = attr, RotX = rotX, RotY = rotY, StartTick = startTick,
+            SpawnTick = serverTick,
             Local = local, OwnerKind = ownerKind, Support = isSupport,
             IsEnemyDanger = Ms2.Formats.Options.ReadabilityOptions.IsEnemyDanger(ownerKind, fx.IsHostileOwner(ownerId)),
             OpacityGroup = fx.OpacityGroup(ownerId, isSupport),
