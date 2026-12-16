@@ -1,3 +1,4 @@
+using System.Globalization;
 using Ms2.Avm2;
 using Ms2.Net;
 using Ms2.Net.Packets;
@@ -91,6 +92,14 @@ public sealed class RevivalEnvironment
     public Action<MessageBoxData> ShowBox = MessageBoxQueue.Show;
     /// <summary>A box's tag change on the shown box (ShowOrReplaceByTag).</summary>
     public Action<MessageBoxData> ReplaceBox = MessageBoxQueue.Show;
+
+    // ---- HUD layout coordination (client improvement over uirevivaldialog.cpp:250-254) ----
+    /// <summary>True while a boss UIUpperHpBar is visible; false keeps the original alignment.</summary>
+    public Func<bool> BossBarShown = () => false;
+    /// <summary>Stage-space bottom Y of the visible boss UIUpperHpBar (0 to use <see cref="RevivalDialogController.DefaultBossBarBottom"/>).</summary>
+    public Func<double> BossBarBottom = () => 0;
+    /// <summary>Managed layout version counter bumped when the visible boss bar grows (debuff rows) or swaps slot.</summary>
+    public Func<int> BossBarVersion = () => 0;
 }
 
 /// <summary>
@@ -122,11 +131,77 @@ public sealed class RevivalDialogController : UiController, IMessageBoxListener,
 
     public RevivalEnvironment Env { get; } = new();
 
+    /// <summary>Default stage-space bottom Y of a visible boss UpperHpBar (m_boss posY 45 + height ~90).</summary>
+    public const double DefaultBossBarBottom = 136.0;
+    /// <summary>Upper cap on boss bar bottom clearance so tall debuff strips never push the dialog onto MainPlayerInfo.</summary>
+    public const double MaxBossBarBottom = 180.0;
+    /// <summary>Vertical breathing room in stage units below the boss UpperHpBar.</summary>
+    public const double BossBarGap = 16.0;
+    /// <summary>Stage-space height reserved at the bottom for UIMainPlayerInfo (bars, HP diamond, and buff row).</summary>
+    public const double MainPlayerInfoReserve = 256.0;
+
+    bool lastBossBarShown;
+    int lastBossBarVersion;
+    double lastStageH;
+
+    /// <summary>
+    /// Computes the dialog's stage Y from its base <c>alignment()</c> Y (<c>uirevivaldialog.cpp:250-254</c>): unchanged
+    /// when no boss UpperHpBar is shown; when a boss bar is shown, shifted below the bar while staying clear of
+    /// UIMainPlayerInfo at the bottom of the stage.
+    /// </summary>
+    public static double ComputeBossSafeY(double baseY, double dialogHeight, double stageH, bool bossBarShown, double bossBarBottom)
+    {
+        if (!bossBarShown) return baseY;
+        double effectiveBottom = bossBarBottom > 0
+            ? Math.Clamp(bossBarBottom, DefaultBossBarBottom, MaxBossBarBottom)
+            : DefaultBossBarBottom;
+        double minY = effectiveBottom + BossBarGap;
+        double target = Math.Max(baseY, minY);
+        double maxY = stageH - MainPlayerInfoReserve - Math.Max(dialogHeight, 0);
+        return maxY >= minY ? Math.Min(target, maxY) : minY;
+    }
+
     /// <summary>vfunc_43 (@0x141abab30, uirevivaldialog.cpp:250-254): UIDialog's is not called; only the entity's vfunc_25
-    /// (the alignment call) runs, so a saved place never keeps the dialog where it was.</summary>
+    /// (the alignment call) runs as the base, then shifted below a visible boss UpperHpBar when one is up.</summary>
     public override void Layout(double stageW, double stageH)
     {
+        lastStageH = stageH;
         if (Host.Player.FindOwner("alignment") is { } al) Host.Invoke(al, "alignment");
+        ApplyBossBarPlacement(stageH);
+    }
+
+    /// <summary>Re-runs layout only when the boss UpperHpBar's visibility or layout version changes while the dialog is open (0 work when steady).</summary>
+    public void SyncBossBarPlacement()
+    {
+        if (Host?.Entity == null || IsClosed) return;
+        bool shown = Env.BossBarShown();
+        int ver = shown ? Env.BossBarVersion() : 0;
+        if (shown == lastBossBarShown && (!shown || ver == lastBossBarVersion)) return;
+        Layout(Host.Player.StageW, Host.Player.StageH);
+    }
+
+    void ApplyBossBarPlacement(double stageH)
+    {
+        if (Host?.Entity == null) return;
+        bool shown = Env.BossBarShown();
+        lastBossBarShown = shown;
+        lastBossBarVersion = shown ? Env.BossBarVersion() : 0;
+        if (!shown) return;
+        double baseY = Rt.ToNumber(Host.Get(Host.Entity, "y"));
+        double height = DialogHeight();
+        double y = ComputeBossSafeY(baseY, height, stageH > 0 ? stageH : Host.Player.StageH, true, Env.BossBarBottom());
+        if (Math.Abs(y - baseY) > 0.01) Host.Set(Host.Entity, "y", y);
+    }
+
+    double DialogHeight()
+    {
+        if (Host?.Entity == null) return 0;
+        if (Host.Child("m_bg") is { } bg)
+        {
+            double h = Rt.ToNumber(Host.Get(bg, "height"));
+            if (h > 0) return h;
+        }
+        return Rt.ToNumber(Host.Get(Host.Entity, "height"));
     }
 
     /// <summary>The string tables: the common table by id and by key (the model's tables unless a host sets them).</summary>
@@ -170,6 +245,8 @@ public sealed class RevivalDialogController : UiController, IMessageBoxListener,
         buttonLock = -1;
         UpdateButtons();
         SetDeathMessage();
+        if (Host?.Entity != null && Env.BossBarShown())
+            Layout(Host.Player.StageW, lastStageH > 0 ? lastStageH : Host.Player.StageH);
     }
 
     /// <summary>vfunc_67 (@0x141aba8c0): UIDialog's close, then the confirmation box and the merat cost forgotten.</summary>
@@ -294,7 +371,7 @@ public sealed class RevivalDialogController : UiController, IMessageBoxListener,
         if (!hasCoupon && !canPay) { Env.PaymentShort(); return; }
         if (!field.InfiniteMeratRevival && Env.PaidReviveStopped()) { Env.NoticeById(0x281); return; }
         if (coupon) { Env.Send(new RevivalRequest(1, true)); return; }
-        ConfirmBox = MessageBoxQueue.CreateWithCallback(ClientFormat.Format(Id(0x283), MeratCost), 1, SendMode1);
+        ConfirmBox = MessageBoxQueue.CreateWithCallback(ClientFormat.Format(Id(0x283), FormatCost(MeratCost)), 1, SendMode1);
         ConfirmBox.Extra = "revival_merat";             // FUN_141a01540 (the box tag)
         Env.ShowBox(ConfirmBox);
     }
@@ -313,7 +390,7 @@ public sealed class RevivalDialogController : UiController, IMessageBoxListener,
             long cost = ScaleValue(CalcMerat(Env.Level(), 0), 1f - Math.Min(Env.MeratRateCap(), Env.MeratAbilityRate()));
             if (cost < 0) cost = 0;
             if (!MeratRevivalAllowed() || !Env.CanPayMerat(cost)) { Env.NoticeById(0x34); return; }
-            ConfirmBox = MessageBoxQueue.CreateWithCallback(ClientFormat.Format(Key("s_msg_revival_meso_cannot_merat_msg_box"), cost), 1, SendMode1);
+            ConfirmBox = MessageBoxQueue.CreateWithCallback(ClientFormat.Format(Key("s_msg_revival_meso_cannot_merat_msg_box"), FormatCost(cost)), 1, SendMode1);
             ConfirmBox.Extra = "revival_merat";             // FUN_141a01540 (the box tag)
             Env.ShowBox(ConfirmBox);
             return;
@@ -387,6 +464,10 @@ public sealed class RevivalDialogController : UiController, IMessageBoxListener,
     /// is 13.9999998 before the epsilon and 14 after it.</summary>
     public static long ScaleValue(long value, float factor) => (long)((double)value * (double)factor + 0.000001);
 
+    /// <summary>FUN_1409404f0 (@0x1409404f0, achievemanager.cpp:1589; called by uirevivaldialog.cpp:697, :730, :735):
+    /// thousands-separated integer text for meso and merat revive costs (also applied to the confirmation boxes).</summary>
+    public static string FormatCost(long cost) => NumberText.Group(cost.ToString(CultureInfo.InvariantCulture));
+
     /// <summary>RefreshMeratButton (@0x141abccb0): the cost, and on a change the death text, the button label and the open box text.</summary>
     void RefreshMeratButton()
     {
@@ -395,11 +476,11 @@ public sealed class RevivalDialogController : UiController, IMessageBoxListener,
         if (cost < 0) cost = 0;
         if (MeratCost == cost) return;
         SetDeathMessage();
-        SetLabel(2, ClientFormat.Format(Id(0x280), cost));
+        SetLabel(2, ClientFormat.Format(Id(0x280), FormatCost(cost)));
         MeratCost = cost;
         if (ConfirmBox != null)
         {
-            ConfirmBox.Msg = ClientFormat.Format(Id(0x283), MeratCost);
+            ConfirmBox.Msg = ClientFormat.Format(Id(0x283), FormatCost(MeratCost));
             Env.ReplaceBox(ConfirmBox);
         }
     }
@@ -414,7 +495,7 @@ public sealed class RevivalDialogController : UiController, IMessageBoxListener,
         if (cost < 0) cost = 0;
         if (Env.FieldRevivesForFree(Env.FieldId())) cost = 0;
         SetDeathMessage();
-        SetLabel(2, rule != 0 ? ClientFormat.Format(Id(0x286), cost) : ClientFormat.Format(Id(0x285), cost, count));
+        SetLabel(2, rule != 0 ? ClientFormat.Format(Id(0x286), FormatCost(cost)) : ClientFormat.Format(Id(0x285), FormatCost(cost), count));
         MesoCost = cost;
         mesoRemaining = count;
         mesoRule = rule;

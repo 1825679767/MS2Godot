@@ -100,12 +100,12 @@ public sealed class BuffEffect
         if (!IsLoaded || !IsTimed) return;
         UpdateIcon();
         uint elapsed = nowMs - StartTime;
-        if (elapsed < 500)
+        if (!Buff.ImmediateTimer && elapsed < 500)
         {
             GotoFrame((int)(elapsed * 60 / 1000));
             return;
         }
-        if (Buff.StartTick == Buff.EndTick || Buff.LevelData.IsHideBuffIcon)
+        if ((Buff.RemainOverride == null && Buff.StartTick == Buff.EndTick) || Buff.LevelData.IsHideBuffIcon)
         {
             GotoFrame(0x1e);
             return;
@@ -225,7 +225,8 @@ public sealed class BuffEffectManager
     /// <summary>Whether an effect of additional effect <paramref name="id"/> is held and attached (drawn in a container).</summary>
     public bool ShowsId(uint id)
     {
-        foreach (var e in effects.Values) if (e.IsLoaded && e.Buff?.Id == id) return true;
+        foreach (var e in effects.Values)
+            if (e.IsLoaded && (e.Buff?.Id == id || e.Buff?.LevelData?.Parent?.Id == id)) return true;
         return false;
     }
     /// <summary>The buff (A) and debuff (B) containers.</summary>
