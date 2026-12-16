@@ -434,6 +434,24 @@ public static class Settings
     }
     static bool? alertOwnDeath;
 
+    // ---- [privacy]: streamer mode (Experimental options page) ------------------------------------------------------
+
+    /// <summary>Raised when <see cref="StreamerMode"/> changes value so open UI and name tags update at once.</summary>
+    public static event System.Action<bool> StreamerModeChanged;
+
+    /// <summary>Hides player names, whisper/guild chat text, and login/character server info on screen (default off).</summary>
+    public static bool StreamerMode
+    {
+        get => streamerMode ??= CfgFlag("privacy", "streamer_mode", false);
+        set
+        {
+            bool prev = StreamerMode;
+            streamerMode = value;
+            if (prev != value) StreamerModeChanged?.Invoke(value);
+        }
+    }
+    static bool? streamerMode;
+
     /// <summary>Snapshot of the current tab-out alert switches.</summary>
     public static Ms2.Formats.Options.TabOutAlertConfig TabOutAlertConfig() => new(
         Flash: AlertFlash,

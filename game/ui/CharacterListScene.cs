@@ -141,14 +141,25 @@ public partial class CharacterListScene : LobbyFieldScene
         base._EnterTree();
         LobbyLayout.UseWindowPixels(this);
         Net.ProfileImageService.Images.Ready += ProfileImageReady;
+        Settings.StreamerModeChanged += OnStreamerModeChanged;
+        StreamerModeBadge.Ensure(this);
     }
 
     public override void _ExitTree()
     {
+        Settings.StreamerModeChanged -= OnStreamerModeChanged;
         if (controller != null && carried != controller) SaveOrder(controller);
         if (layer != null) GetViewport().SizeChanged -= QueueRelayout;
         Net.ProfileImageService.Images.Ready -= ProfileImageReady;
         base._ExitTree();
+    }
+
+    void OnStreamerModeChanged(bool _)
+    {
+        if (!IsInsideTree() || layer == null || controller == null) return;
+        dialog?.QueueFree();
+        BuildList(false, false);
+        controller.FadeInComplete();
     }
 
     /// <summary>UICharacterListDialog's UIUGCEventDispatcher listener (<see cref="CharacterListController.OnProfileImage"/>):
@@ -359,11 +370,12 @@ public partial class CharacterListScene : LobbyFieldScene
     public static CharacterListController NewController(UiAssets assets, PackSet features, LobbyCharacterData data, IEnumerable<CharacterEntry> characters, int? limit = null)
     {
         var info = Flow.Session.ServerInfo(assets);
+        bool sm = Settings.StreamerMode;
         var c = new CharacterListController
         {
             CharacterLimit = Net.LiveSession.Instance is { CharacterLimit: > 0 } live ? live.CharacterLimit : limit ?? 6,
             CharacterRows = Net.LiveSession.Instance is { CharacterRows: > 0 } liveRows ? liveRows.CharacterRows : 8,
-            Server = (info.Name, info.IconPath),
+            Server = sm ? (Ms2.Formats.Options.StreamerMode.HiddenServerLabel, "") : (info.Name, info.IconPath),
             // UICharacterListDialog::OnLoadComplete: feature 0x112; feature.xml has DeleteAccount at KR level 100, over the
             // Live server level (feature_setting.xml Live KR 78)
             DeleteAccountEnabled = LobbyFeatures.IsEnabled(features, "DeleteAccount"),
@@ -378,7 +390,14 @@ public partial class CharacterListScene : LobbyFieldScene
         c.CheckName = name => (names ??= Ms2.Formats.Text.BanTextChecker.FromPacks(assets.Packs, assets.Language)).CheckCharacterName(name, out _, true);
         int lang = Array.IndexOf(new[] { "KR", "JP", "EN", "CN", "FR", "DE", "PT", "ES" }, (assets.Language ?? "").ToUpperInvariant());
         c.DateText = unix => Ms2.Ui.MailTexts.DateString(unix, Math.Max(0, lang));   // FUN_14083bdc0(CMsTime(t), true, "/", ":")
-        foreach (var e in characters) c.Characters.Add(data.Row(e));
+        int idx = 0;
+        foreach (var e in characters)
+        {
+            var row = data.Row(e);
+            if (sm) row = row with { CharName = Ms2.Formats.Options.StreamerMode.LobbyCharacterName(row.CharName, idx, true) };
+            c.Characters.Add(row);
+            idx++;
+        }
         return c;
     }
 

@@ -55,7 +55,8 @@ public static class TabOutAlertHost
     /// </summary>
     public static TabOutAlertDecision Notify(TabOutAlertEvent ev, string detail = null)
     {
-        var decision = TabOutAlerts.Decide(ev, IsWindowFocused(), IsWindowMinimized(), Settings.TabOutAlertConfig(), detail);
+        string safeDetail = StreamerMode.AlertDetail(detail, Settings.StreamerMode);
+        var decision = TabOutAlerts.Decide(ev, IsWindowFocused(), IsWindowMinimized(), Settings.TabOutAlertConfig(), safeDetail);
         LastDecision = decision;
         if (!decision.Any) return decision;
 

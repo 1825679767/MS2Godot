@@ -99,6 +99,8 @@ public sealed class ServerListDialogController : UiController
     public Func<int> GmGrade = () => 0;
     /// <summary>WorldService::FUN_141bd9870 (:756): field/world channel limit; defaults to unrestricted.</summary>
     public Func<int> ChannelLimit = () => int.MaxValue;
+    /// <summary>Streamer mode: hides server/world display names while keeping internal server id selection working.</summary>
+    public Func<bool> StreamerMode;
 
     /// <summary>ReceiveServerList (@0x141ad1150, uiserverlistdialog.cpp:310-343): replaces m_servers keyed by server name.</summary>
     public void ReceiveServerList(Ms2.Net.Packets.ServerList list)
@@ -198,8 +200,9 @@ public sealed class ServerListDialogController : UiController
             {
                 if (Host != null)
                 {
+                    string displayLabel = Ms2.Formats.Options.StreamerMode.WorldName(info.Name, StreamerMode?.Invoke() == true);
                     rows.Add(Host.Obj(
-                        ("label", info.Name),
+                        ("label", displayLabel),
                         ("icon", info.Icon),
                         ("id", s.Name),
                         ("charCnt", (int)s.Characters),

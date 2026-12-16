@@ -31,7 +31,12 @@ public sealed class ExperimentalOptions : IExperimentalStore
     static bool PathTracingDeviceOk() =>
         PtGate.Refusal(true, () => PathTracer.DeviceOk, RenderingServer.GetVideoAdapterVendor) == null;
 
-    static string SectionOf(string key) => key.StartsWith("alert_", StringComparison.Ordinal) ? "alerts" : "render";
+    static string SectionOf(string key) => key switch
+    {
+        "streamer_mode" => "privacy",
+        var k when k.StartsWith("alert_", StringComparison.Ordinal) => "alerts",
+        _ => "render",
+    };
 
     public bool Get(string key) => key switch
     {
@@ -51,6 +56,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "alert_ready_check" => Settings.AlertReadyCheck,
         "alert_guild_invite" => Settings.AlertGuildInvite,
         "alert_own_death" => Settings.AlertOwnDeath,
+        "streamer_mode" => Settings.StreamerMode,
         _ => throw new ArgumentException("no experimental option " + key),
     };
 
@@ -77,6 +83,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "alert_ready_check": Settings.AlertReadyCheck = on; break;
             case "alert_guild_invite": Settings.AlertGuildInvite = on; break;
             case "alert_own_death": Settings.AlertOwnDeath = on; break;
+            case "streamer_mode": Settings.StreamerMode = on; break;
         }
     }
 

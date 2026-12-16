@@ -94,6 +94,11 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             new Option("alert_own_death", "m_alertOwnDeath", "Alert on own death",
                 "Alerts when your character dies. Applies at once.", Default: true),
         }),
+        ("Privacy", new[]
+        {
+            new Option("streamer_mode", "m_streamerMode", "Streamer mode",
+                "Hides names, whispers, guild and server. Applies at once.", Default: false),
+        }),
     };
 
     // Built with plain loops, no LINQ: the page is made when the options dialog first opens, and LINQ over these value-type

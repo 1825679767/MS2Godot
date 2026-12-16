@@ -29,6 +29,7 @@ public partial class HudScene
             whisperNotifyMovie = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
         }
         ui.AddChild(whisperNotifyMovie);
+        whisperNotifyMovie.Visible = !Settings.StreamerMode;
         WatchWhisperNotify();
     }
 

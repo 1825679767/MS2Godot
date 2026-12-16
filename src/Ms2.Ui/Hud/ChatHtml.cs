@@ -31,6 +31,8 @@ public static class ChatHtml
         public Func<long, string> ClubName = _ => "";
         /// <summary>FUN_14083bdc0(CMsTime(t), true, "/", ":"): the wedding line's date and time (the client language's order).</summary>
         public Func<long, string> DateText = unix => MailTexts.DateString(unix, 0);
+        /// <summary>Streamer mode: masks sender names and hides whisper / guild chat text.</summary>
+        public bool StreamerMode;
     }
 
     static string F(Context c, int id, params object[] args) => ClientFormat.Format(c.Tables.Common(id), args);
@@ -44,11 +46,12 @@ public static class ChatHtml
     public static string Line(Context c, ChatMessage m, string text, uint size)
     {
         var t = c.Tables;
-        string name = m.Name ?? "";
-        bool me = c.LocalName != null && c.LocalName == name;                            // FUN_1418426b0
+        string rawName = m.Name ?? "";
+        bool me = c.LocalName != null && c.LocalName == rawName;                         // FUN_1418426b0
         // the name is another player's text: its markup is shown as typed and cannot end the href (PlayerText)
-        string linkName = PlayerText.Attribute(name);
-        name = PlayerText.Escape(name);
+        string linkName = PlayerText.Attribute(rawName);
+        string name = PlayerText.Escape(Ms2.Formats.Options.StreamerMode.ChatSender(rawName, me, c.StreamerMode));
+        text = Ms2.Formats.Options.StreamerMode.ChatText(m.Type, text, c.StreamerMode);
         string user = $"'event:userSelect,{linkName},{(ulong)m.AccountId},{(ulong)m.CharacterId}'";
         string home = $"'event:moveToHome,{linkName},{(ulong)m.AccountId},{(ulong)m.CharacterId}'";
         string img = HasImage(t, m) ? ClientFormat.Format(t.Common("s_html_chat_img"), IconReturn) : "";
@@ -146,10 +149,10 @@ public static class ChatHtml
     public static string WeddingLine(Context c, ChatMessage m, WeddingChatHall wed, string text, uint size)
     {
         var t = c.Tables;
-        string name = m.Name ?? "";
-        bool me = c.LocalName != null && c.LocalName == name;                            // FUN_1418426b0
-        string linkName = PlayerText.Attribute(name);
-        name = PlayerText.Escape(name);
+        string rawName = m.Name ?? "";
+        bool me = c.LocalName != null && c.LocalName == rawName;                         // FUN_1418426b0
+        string linkName = PlayerText.Attribute(rawName);
+        string name = PlayerText.Escape(Ms2.Formats.Options.StreamerMode.ChatSender(rawName, me, c.StreamerMode));
         string user = $"'event:userSelect,{linkName},{(ulong)m.AccountId},{(ulong)m.CharacterId}'";
         string home = $"'event:moveToHome,{linkName},{(ulong)m.AccountId},{(ulong)m.CharacterId}'";
         // the hall link's texts are the server's, kept as another player's text (PlayerText): they cannot end the href

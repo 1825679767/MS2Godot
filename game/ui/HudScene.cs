@@ -123,6 +123,10 @@ public partial class HudScene : Node, IUiStageHost
         ChatLog.ChatPenalty = ChatPenalty;
         ChatLog.IsBlockedBuddy = (name, id) => CommunityBook() is { } buddies && (buddies.IsBlockedName(name) || (id != 0 && buddies.IsBlocked(id)));
         ChatLog.RefuseWhispers = () => GameOptions.AccountCommunity.DisableWhisperNotify;
+        ChatLog.StreamerMode = static () => Settings.StreamerMode;
+        Settings.StreamerModeChanged -= OnStreamerModeChanged;
+        Settings.StreamerModeChanged += OnStreamerModeChanged;
+        StreamerModeBadge.Ensure(this);
         chatEmoticonFixture = args.Contains(Flag.CHATEMOTICON_FIXTURE);
         // FUN_14116d7a0's mask 2, CUIService::IsTextFieldFocused (@0x141adbb00, uiservice.cpp:1364): a field of the dialogs'
         // stage (main.gfx) takes typing, a Godot text control does, or a web page's editable node has the focus
@@ -282,9 +286,17 @@ public partial class HudScene : Node, IUiStageHost
     /// <summary>
     /// Leaving the tree: the size handler is dropped first, because restoring the window's content scale mode emits the root
     /// viewport's size_changed at once, while this scene and its field are already on their way out.
+    void OnStreamerModeChanged(bool on)
+    {
+        ChatLog.RefreshStreamerMode();
+        playerInfo?.RefreshName();
+        if (whisperNotifyMovie != null && IsInstanceValid(whisperNotifyMovie)) whisperNotifyMovie.Visible = !on;
+    }
+
     /// </summary>
     public override void _ExitTree()
     {
+        Settings.StreamerModeChanged -= OnStreamerModeChanged;
         GameOptions.GamepadEnabledChanged -= OnGamepadEnabled;
         GameOptions.GamepadSearchNotice -= OnGamepadSearchNotice;
         if (joyConnectionHooked) { Input.JoyConnectionChanged -= OnJoyConnection; joyConnectionHooked = false; }
@@ -4508,6 +4520,7 @@ public partial class HudScene : Node, IUiStageHost
         var window = ScreenMode.PixelSize(GetWindow());
         playerInfo = new Ms2.Ui.Hud.MainPlayerInfoController
         {
+            StreamerMode = static () => Settings.StreamerMode,
             SlotWorld = QuickSlotWorld,
             SlotExpand = GameOptions.GamePad.Use,
             PadKind = () => optionHost?.GetPadKind() ?? 0,
