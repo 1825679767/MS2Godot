@@ -174,26 +174,21 @@ public sealed class CameraVibrate
     static float HashSigned(uint seed, int knot, uint salt) =>
         Mix(seed + unchecked((uint)knot) * 0x9E3779B9u + salt * 0x85EBCA6Bu) * (2f / 4294967295f) - 1f;
 
-    static Vector3 KnotDirection(uint seed, int knot, bool vertical)
-    {
-        var v = new Vector3(
-            HashSigned(seed, knot, 1u),
-            vertical ? HashSigned(seed, knot, 3u) : 0f,
-            HashSigned(seed, knot, 2u));
-        float len = v.Length();
-        return len > 1e-5f ? v / len : Vector3.UnitX;
-    }
-
     static Vector3 SmoothDirection(uint seed, float s, bool vertical)
     {
         int k = (int)MathF.Floor(s);
         float f = Quintic(s - k);
-        var d0 = KnotDirection(seed, k, vertical);
-        var d1 = KnotDirection(seed, k + 1, vertical);
-        if (Vector3.Dot(d0, d1) < 0f) d1 = -d1;
-        var blended = Vector3.Lerp(d0, d1, f);
-        float len = blended.Length();
-        return len > 1e-6f ? blended / len : d0;
+        // Interpolate continuous spherical coordinates (azimuth, sin(elevation)) across knots with a C2 quintic blend:
+        // exact unit length everywhere, no local hemisphere sign-flip discontinuity at knots, Y == 0 when !vertical.
+        float az0 = HashSigned(seed, k, 1u) * (MathF.PI * 1.5f);
+        float az1 = HashSigned(seed, k + 1, 1u) * (MathF.PI * 1.5f);
+        float az = az0 + (az1 - az0) * f;
+        if (!vertical) return new Vector3(MathF.Cos(az), 0f, MathF.Sin(az));
+        float se0 = HashSigned(seed, k, 2u) * 0.85f;
+        float se1 = HashSigned(seed, k + 1, 2u) * 0.85f;
+        float se = se0 + (se1 - se0) * f;
+        float ce = MathF.Sqrt(MathF.Max(0f, 1f - se * se));
+        return new Vector3(MathF.Cos(az) * ce, se, MathF.Sin(az) * ce);
     }
 }
 

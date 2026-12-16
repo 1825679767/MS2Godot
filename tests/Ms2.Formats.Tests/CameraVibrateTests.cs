@@ -280,6 +280,32 @@ public class CameraVibrateTests
     }
 
     [Test]
+    public void SmoothDirectionIsContinuousAcrossAllKnots()
+    {
+        // A shake with dur=10s, freq=40 (4 Hz <= 6.5 Hz knee, so EffectiveFrequencyHz == 4 Hz exactly) places direction
+        // knots (s = cycles * 0.5 = 2 * t) at every 0.5 s. Direction must stay continuous across every knot (no sign flip).
+        foreach (bool vertical in new[] { true, false })
+        {
+            var v = new CameraVibrate(0.0, 10.0, 40f, 10f, 1f, 0.0, vertical);
+            var rnd = new Random(42);
+            for (int k = 1; k <= 16; k++)
+            {
+                double tKnot = k * 0.5;
+                var e1 = Vector3.Zero;
+                v.UpdateSmooth(tKnot - 1e-4, ref e1, rnd, 1f);
+                var dBefore = v.Direction;
+                var e2 = Vector3.Zero;
+                v.UpdateSmooth(tKnot + 1e-4, ref e2, rnd, 1f);
+                var dAfter = v.Direction;
+                Assert.That(Vector3.Distance(dBefore, dAfter), Is.LessThan(1e-2f),
+                    $"vertical={vertical} knot {k}: direction jumped from {dBefore} to {dAfter}");
+                Assert.That(dBefore.Length(), Is.EqualTo(1f).Within(1e-5f));
+                if (!vertical) Assert.That(dBefore.Y, Is.EqualTo(0f));
+            }
+        }
+    }
+
+    [Test]
     public void DefaultCameraEffectsQueueEasesStartAndEndOnBlackBeanEarthcrash()
     {
         // Uses only the base CameraEffects API so reverting to the original formula fails at runtime.
