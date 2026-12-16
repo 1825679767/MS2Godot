@@ -35,6 +35,13 @@ public sealed class PadInput
     /// </summary>
     public const float ScrollInitialDelay = 0.22f, ScrollSlowInterval = 0.22f, ScrollFastInterval = 0.06f;
 
+    /// <summary>
+    /// Shoulder-held cursor speed multipliers in cursor mode (intentional improvement over MS2InputService::OnTick
+    /// @0x140d8a880, ms2inputservice.cpp:162-166, which moves at a single fixed sensitivity): holding R1 speeds the cursor
+    /// up, holding L1 slows it down for precise aiming, and holding both or neither keeps 1.0x.
+    /// </summary>
+    public const float CursorFastScale = 2.25f, CursorPreciseScale = 0.35f;
+
     uint buttons, lastButtons;                       // bit (key - 0x92)
     int lh, lv, rh, rv, lastLh, lastLv, lastRh, lastRv;
     float flipX, flipY;                              // FUN_140d8c550's DAT_143ac30a8 / DAT_143ac30ac
@@ -342,14 +349,29 @@ public sealed class PadInput
     /// 1/60 s), its fraction carried to the next frame, so the speed does not grow with the frame rate. The keys are the rows'
     /// pad buttons (<see cref="KeyTable.FindKeyByActionAndPriority"/> with priority 2); 0 is none.
     /// </summary>
+    /// <summary>
+    /// Cursor speed multiplier while in cursor mode: R1 accelerates (<see cref="CursorFastScale"/>), L1 slows for fine
+    /// aiming (<see cref="CursorPreciseScale"/>), and both or neither keep 1.0x. A shoulder assigned to left/right click or
+    /// cursor-mode toggle is excluded so custom bindings do not double-act.
+    /// </summary>
+    public float CursorSpeedScale(int leftKey = 0, int rightKey = 0, int modeKey = 0)
+    {
+        if (!Present || !CursorMode) return 1f;
+        bool fast = GamePadKeys.R1 != leftKey && GamePadKeys.R1 != rightKey && GamePadKeys.R1 != modeKey && IsKeyDown(GamePadKeys.R1);
+        bool slow = GamePadKeys.L1 != leftKey && GamePadKeys.L1 != rightKey && GamePadKeys.L1 != modeKey && IsKeyDown(GamePadKeys.L1);
+        if (fast == slow) return 1f;
+        return fast ? CursorFastScale : CursorPreciseScale;
+    }
+
     public CursorStep TickCursor(float sensitivityH, float sensitivityV, float frames60, int leftKey, int rightKey, int modeKey)
     {
         var s = new CursorStep();
         if (!Present) return s;
         if (CursorMode)
         {
-            cursorRestX += lh * sensitivityH * frames60;
-            cursorRestY += lv * sensitivityV * frames60;
+            float speed = CursorSpeedScale(leftKey, rightKey, modeKey);
+            cursorRestX += lh * sensitivityH * speed * frames60;
+            cursorRestY += lv * sensitivityV * speed * frames60;
             s.Dx = (int)cursorRestX; cursorRestX -= s.Dx;
             s.Dy = (int)cursorRestY; cursorRestY -= s.Dy;
             if (leftDown) { if (WasKeyReleased(leftKey) && IsButton(leftKey)) { s.LeftUp = true; leftDown = false; } }

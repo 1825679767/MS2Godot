@@ -224,6 +224,51 @@ public class PadInputTests
         Assert.That(bytes, Is.EqualTo(0), "TickCursor + right-stick wheel must allocate 0 B/frame");
     }
 
+    [Test]
+    public void ShoulderHeldCursorSpeedBoostsOnR1AndSlowsOnL1InCursorMode()
+    {
+        var p = Pad();
+        // Outside cursor mode: multiplier is 1x and cursor does not move
+        p.Update(true, Bits(R1), 100, 0, 0, 0);
+        Assert.That(p.CursorSpeedScale(LeftStick, RightStick, Select), Is.EqualTo(1f));
+        Assert.That(p.TickCursor(0.25f, 0.25f, 1f, LeftStick, RightStick, Select).Dx, Is.EqualTo(0));
+
+        // Enter cursor mode
+        p.Update(true, Bits(Select), 0, 0, 0, 0);
+        Assert.That(p.TickCursor(0.25f, 0.25f, 1f, LeftStick, RightStick, Select).Toggled, Is.True);
+
+        // Normal speed (no shoulder): 100 * 0.25 = 25 px
+        p.Update(true, 0, 100, 0, 0, 0);
+        Assert.That(p.TickCursor(0.25f, 0.25f, 1f, LeftStick, RightStick, Select).Dx, Is.EqualTo(25));
+
+        // Fast speed (R1 held): 100 * 0.25 * 2.25 = 56.25 -> 56 px
+        p.Update(true, Bits(R1), 100, 0, 0, 0);
+        int fast = p.TickCursor(0.25f, 0.25f, 1f, LeftStick, RightStick, Select).Dx;
+        Assert.That(fast, Is.EqualTo(56));
+
+        // Reset residual fraction by toggling off/on, then check L1 precise speed: 100 * 0.25 * 0.35 = 8.75 -> 8 px
+        p.Update(true, Bits(Select), 0, 0, 0, 0);
+        p.TickCursor(0.25f, 0.25f, 1f, LeftStick, RightStick, Select);
+        p.Update(true, 0, 0, 0, 0, 0);
+        p.TickCursor(0.25f, 0.25f, 1f, LeftStick, RightStick, Select);
+        p.Update(true, Bits(Select), 0, 0, 0, 0);
+        p.TickCursor(0.25f, 0.25f, 1f, LeftStick, RightStick, Select);
+        Assert.That(p.CursorMode, Is.True);
+        p.Update(true, Bits(L1), 100, 0, 0, 0);
+        int slow = p.TickCursor(0.25f, 0.25f, 1f, LeftStick, RightStick, Select).Dx;
+        Assert.That(slow, Is.EqualTo(8));
+        Assert.That(slow, Is.LessThan(25));
+        Assert.That(fast, Is.GreaterThan(25));
+
+        // Both L1 + R1 held cancel back to 1.0x
+        p.Update(true, Bits(L1, R1), 100, 0, 0, 0);
+        Assert.That(p.CursorSpeedScale(LeftStick, RightStick, Select), Is.EqualTo(1f));
+
+        // Custom binding guard: if R1 is bound as LeftClick, it does not also boost speed
+        p.Update(true, Bits(R1), 100, 0, 0, 0);
+        Assert.That(p.CursorSpeedScale(R1, RightStick, Select), Is.EqualTo(1f));
+    }
+
     // cursor mode on, then the left click row's button held: the click's down was posted
     static PadInput PadInCursorModeWithLeftClickHeld()
     {

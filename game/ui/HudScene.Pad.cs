@@ -116,7 +116,8 @@ public partial class HudScene
     /// the live state lost (the field's leave clears the pickup) is put back, as the client's level read of the button would.</summary>
     void PadHeldActions(PadInput pad)
     {
-        bool pick = pad.Present && pad.IsActionKeyDown(PickupAction);
+        // While in cursor mode, R1 serves as the fast-cursor modifier so pickup is suppressed until cursor mode ends.
+        bool pick = pad.Present && !pad.CursorMode && pad.IsActionKeyDown(PickupAction);
         bool attack = pad.Present && pad.IsActionKeyDown(AttackAction);
         if (Net.LiveSession.Instance is not { } live) { padPickupHeld = pick; padAttackHeld = attack; return; }
         if (pick != padPickupHeld || (pick && !live.PickupKeyHeld)) { padPickupHeld = pick; live.PickupKeyHeld = keyPickupHeld || pick; }
