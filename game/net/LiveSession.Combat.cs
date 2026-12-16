@@ -6894,6 +6894,9 @@ public partial class LiveSession
                         short from = e.InventorySlot; int amount = e.Amount; long total = Count(id);
                         string src = hud.BagSlotOfUidScripted(e.Uid), dst = hud.BagSlotOfUidScripted(0);
                         GD.Print($"live: combat bag move {id} uid {e.Uid} {src} -> {dst}: {(hud.DragEndOnScripted(src, dst) ? "dropped" : "no slot")}");
+                        await frames(3);      // drawn, the answer not in yet under an added latency (MS2_LIVE_NET_DELAY_MS)
+                        GD.Print($"live: combat bag move sent: {dst} shows uid {hud.BagShownUidScripted(dst)}, {src} shows uid {hud.BagShownUidScripted(src)}, the server's slot {live.Items.Get(e.Uid)?.InventorySlot}");
+                        Shot($"bag_move_{id}_sent.png");
                         await until(() => live.Items.Get(e.Uid)?.InventorySlot != from, 60 * 5); await frames(30);
                         Check($"item {id} moved by the server ({src} -> {dst}: slot {from} -> {live.Items.Get(e.Uid)?.InventorySlot}), the stack's count kept ({amount} -> {live.Items.Get(e.Uid)?.Amount}, all {total} -> {Count(id)})",
                               dst != null && hud.BagSlotOfUidScripted(e.Uid) == dst && live.Items.Get(e.Uid)?.Amount == amount && Count(id) == total);
@@ -8476,6 +8479,9 @@ public partial class LiveSession
                     }
                     GD.Print($"live: combat skill drag: window {(open ? "open" : "refused")}, skill {id} (on quick slot {hud.QuickSlotOfSkill(id)}), empty slot {target}");
                     bool dragged = id != 0 && target >= 0 && hud.SkillBookDragScripted(id, target);
+                    await frames(3);      // drawn, the answer not in yet under an added latency (MS2_LIVE_NET_DELAY_MS)
+                    GD.Print($"live: combat skill drag sent: the bar shows {hud.QuickSlotShownSkill(target)} on {target}, the server's page has {id} on {hud.QuickSlotOfSkill(id)}");
+                    Shot("skilldrag-sent.png");
                     await until(() => hud.QuickSlotOfSkill(id) == target, 60 * 5); await frames(10);
                     GD.Print($"live: combat skill drag: {(dragged ? "dropped" : "not dropped")}, the server's page has it on {hud.QuickSlotOfSkill(id)}, the bar shows {hud.QuickSlotShownSkill(target)} there");
                     Shot("skilldrag.png");
