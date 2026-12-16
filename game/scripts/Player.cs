@@ -549,6 +549,8 @@ public partial class Player : CharacterBody3D
                 baseSpeed = Mount != null ? RideSpeed() : MoveConfig.SwimSpeed;      // StateSwim::vfunc_3 the same way (stateswim.cpp:141-166)
                 if (!OnWater && grounded) { Enter(MoveState.Idle); break; }
                 if (InAirFor(MoveConfig.IdleFallDelay)) { ClearHitReport(); Enter(MoveState.Idle); break; }   // StateSwim::vfunc_8 clears the report
+                if (input.Y > 0 && upPressed && (TryLadder(1) || TryRope(1))) break;       // stateswim.cpp:202-205
+                if (input.Y < 0 && downPressed && TryLadder(2)) break;                     // stateswim.cpp:206-209
                 if (grounded && JumpHeld) { StartJump(dir, hasInput, 0x25, dir * RatedSpeed(baseSpeed)); break; }
                 if (!hasInput) { Enter(MoveState.Idle); break; }
                 kVel = dir * RatedSpeed(baseSpeed);     // stateswim.cpp:170
@@ -623,7 +625,7 @@ public partial class Player : CharacterBody3D
                 break;
 
             case MoveState.SwimDash:
-                SwimDashUpdate(dir, hasInput, grounded, dt);
+                SwimDashUpdate(dir, input, upPressed, downPressed, hasInput, grounded, dt);
                 break;
 
             case MoveState.Glide:
