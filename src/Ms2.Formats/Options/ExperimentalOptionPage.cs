@@ -124,7 +124,7 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 "Texture filtering at shallow angles. Applies at once.",
                 RenderFilterOptions.DefaultAnisotropic, RenderFilterOptions.AnisotropicLabels, RenderFilterOptions.AnisotropicValues),
             Drop("screen_aa", "m_screenAa", "Screen-space AA",
-                "Post-process antialiasing on the 3D view. Applies at once.",
+                "Post-process AA on the 3D view. Applies at once.",
                 RenderFilterOptions.DefaultScreenAa, RenderFilterOptions.ScreenAaLabels, RenderFilterOptions.ScreenAaValues),
             Drop("view_distance", "m_viewDistance", "View distance",
                 "Draws effects, tags and shadows further. Applies at once.",
