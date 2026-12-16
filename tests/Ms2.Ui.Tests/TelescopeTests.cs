@@ -479,6 +479,7 @@ public class FieldFogDataTests
         var count = new SortedDictionary<string, int>(StringComparer.Ordinal);
         var inverted = new List<string>();
         var bad = new List<string>();
+        Span<float> zs = stackalloc float[11];
         foreach (var entry in packs.List(MapXBlock.Archive).Where(n => n.StartsWith("mapxblock/") && n.EndsWith(".xml")).OrderBy(n => n, StringComparer.Ordinal))
         {
             var x = MapXBlock.Parse(packs.Read(MapXBlock.Archive, entry));
@@ -497,12 +498,9 @@ public class FieldFogDataTests
 
             float weight = ff.HeightFog ? Math.Clamp(ff.HeightFogPercentage / 100f, 0f, 1f) : 0f;
             float mid = 0.5f * (ff.HeightFogUpper + ff.HeightFogLower);
-            ReadOnlySpan<float> zs = stackalloc float[]
-            {
-                ff.HeightFogUpper - 1f, ff.HeightFogUpper, ff.HeightFogUpper + 1f,
-                ff.HeightFogLower - 1f, ff.HeightFogLower, ff.HeightFogLower + 1f,
-                mid, 0f, -10000f, 3289.4f, 10000f,
-            };
+            zs[0] = ff.HeightFogUpper - 1f; zs[1] = ff.HeightFogUpper; zs[2] = ff.HeightFogUpper + 1f;
+            zs[3] = ff.HeightFogLower - 1f; zs[4] = ff.HeightFogLower; zs[5] = ff.HeightFogLower + 1f;
+            zs[6] = mid; zs[7] = 0f; zs[8] = -10000f; zs[9] = 3289.4f; zs[10] = 10000f;
             foreach (float z in zs)
             {
                 // Client CalculateHeightFog (NiStandardMaterialNodeLibrary, MS2 v2525):
