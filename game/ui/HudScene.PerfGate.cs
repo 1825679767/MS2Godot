@@ -285,8 +285,8 @@ public partial class HudScene
         // the other players (HudScene.PerfGateRemotes.cs): their spawn, then the remotes window GateQuiet frames after a collection
         // once the spawn's own work is done (GateRemotesSettled)
         else if (t == GateRemotesAt) GateRemotesSpawn();
-        else if (t == GateRemotesAt + 10) GateRemotesSpawnEnd();
-        else if (gateRemoteStartAt == null && t >= GateRemotesAt + GateRemoteSettle - GateQuiet && GateRemotesSettled(t)) { GateCollect(); gateRemoteStartAt = t + GateQuiet; }
+        else if (!gateSpawnDone && t >= GateRemotesAt + 10 && GateRemotesShown(t)) GateRemotesSpawnEnd(t);
+        else if (gateSpawnDone && gateRemoteStartAt == null && t >= GateRemotesAt + GateRemoteSettle - GateQuiet && GateRemotesSettled(t)) { GateCollect(); gateRemoteStartAt = t + GateQuiet; }
         else if (t == gateRemoteStartAt) GateRemotesStart();
         else if (t == gateRemoteStartAt + GateIdle) GateRemotesEnd();
         else if (t == gateRemoteStartAt + GateIdle + 30)

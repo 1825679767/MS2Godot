@@ -25,9 +25,10 @@ public partial class HudScene
     /// <summary>The players' spawn frame (after the move window), the fewest frames from it to the remotes window, and the
     /// most frames it waits past those for the spawn to settle (<see cref="GateRemotesSettled"/>).</summary>
     const int GateRemotesAt = 100 + GateIdle + 30 + GateQuiet + GateIdle + GateQuiet + GateIdle + 30;
-    const int GateRemoteSettle = 120, GateRemoteSettleCap = 3600, GateRemoteBase = 0x10000;
+    const int GateRemoteSettle = 120, GateRemoteSettleCap = 3600, GateRemoteSpawnCap = 600, GateRemoteBase = 0x10000;
     /// <summary>The remotes window's start frame, set once the spawn settled.</summary>
     int? gateRemoteStartAt;
+    bool gateSpawnDone;
     JsonObject gateRemoteSettle;
     Net.RemoteLayer gateRemotes;
     System.Numerics.Vector3[] gateRemoteAt;      // each player's place, in the packets' coordinates (z up)
@@ -93,11 +94,21 @@ public partial class HudScene
         }
     }
 
-    void GateRemotesSpawnEnd()
+    /// <summary>Whether the spawn window ends: every player shown, or GateRemoteSpawnCap frames after the spawn. An entering
+    /// player is held while workers read its gear (RemoteLayer's held users) and shown on a later frame, so a fixed end
+    /// 10 frames on would measure the add without the dress.</summary>
+    bool GateRemotesShown(int t) =>
+        gateRemotes == null || gateRemotes.UserCount >= GateRemoteCount || t >= GateRemotesAt + GateRemoteSpawnCap;
+
+    void GateRemotesSpawnEnd(int t)
     {
+        gateSpawnDone = true;
         var o = GateDelta(gateSpawn, GateMark.Now());
         o["remotes"] = GateRemoteCount;
         o["shown"] = gateRemotes?.UserCount ?? 0;
+        o["frames"] = t - GateRemotesAt;
+        if ((gateRemotes?.UserCount ?? 0) < GateRemoteCount)
+            GD.PushWarning($"perf gate: {gateRemotes?.UserCount ?? 0} of {GateRemoteCount} other players shown in {GateRemoteSpawnCap} frames");
         gateOut["remotes_spawn"] = o;
     }
 
