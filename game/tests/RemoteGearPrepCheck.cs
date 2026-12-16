@@ -13,13 +13,16 @@ namespace Ms2Godot.Tests;
 /// <summary>
 /// Headless check (res://tests/remote_gear_prep.tscn) of the gear prep of another player entering the field
 /// (RemoteLayer.GearPrep, EquipApplier.Prepare): the player's worn models are read and their textures decoded by workers
-/// while the event queue waits at the add, so that the dress reads no model and decodes no texture on the main thread.
+/// while the add (and only the entering player's own events) waits, so that the dress reads no model and decodes no
+/// texture on the main thread.
 /// - with the prep a geared player is dressed with no gear model read and no texture decoded on the main thread (the
 ///   workers read and decoded them), and no worker's pixels are left staged;
 /// - it draws what a dress without the prep draws: the same meshes (path, visibility, surfaces, vertices, textures);
 /// - without the prep (the shape before it) the dress reads its gear models on the main thread;
 /// - a packet that catches up to the add (CatchUp) dresses the player at once, still with no main-thread read;
 /// - an add and the remove after it run in their order;
+/// - a not-ready add holds only its own player: other players', npc and skill events behind it still drain, the player's
+///   own events wait and run after its dress in their order, and a damage naming the player dresses it at once;
 /// - a layer freed with a prep running lets it go.
 /// Quits with 0 when all hold, else 1.
 /// </summary>
@@ -86,7 +89,7 @@ public partial class RemoteGearPrepCheck : Node3D
     async System.Threading.Tasks.Task<int> Settle(RemoteLayer l, int max = 600)
     {
         int n = 0;
-        while (!l.Tracker.Events.IsEmpty && n < max) { await Frame(); n++; }
+        while ((!l.Tracker.Events.IsEmpty || l.HeldUsers > 0) && n < max) { await Frame(); n++; }
         await Frame();
         return n;
     }
@@ -149,8 +152,41 @@ public partial class RemoteGearPrepCheck : Node3D
         layer.Tracker.AddUser(new UserAddedEvent(0, User(60, 0, 30), false));
         layer.Tracker.Events.Enqueue(new UserRemovedEvent(0, 60));
         await Settle(layer);
-        Check(layer.UsersSpawned == spawned + 1 && !layer.HasUser(60), $"add then remove: spawned {layer.UsersSpawned - spawned}, shown {layer.HasUser(60)}");
+        Check(layer.UsersSpawned <= spawned + 1 && !layer.HasUser(60) && layer.HeldUsers == 0, $"add then remove: spawned {layer.UsersSpawned - spawned}, shown {layer.HasUser(60)}, held {layer.HeldUsers}");
         Check(mb.StagedCount == 0, $"{mb.StagedCount} worker pixels left staged after the later dresses");
+
+        // a not-ready add holds its own player only: the events behind it for other players, npcs and skills drain
+        RemoteLayer.GearPrepPaused = true;
+        int forced0 = RemoteLayer.GearForcedTakes;
+        layer.Tracker.AddUser(new UserAddedEvent(0, User(80, 1, 50), false));
+        layer.Tracker.Events.Enqueue(new UserBattleEvent(0, 80, 1));
+        layer.Tracker.Events.Enqueue(new UserBattleEvent(0, 10, 1));
+        layer.Tracker.Events.Enqueue(new NpcRemovedEvent(0, 999999, false));
+        layer.Tracker.Events.Enqueue(new SkillDamageEvent(0, new SkillDamage { OwnerId = 11 }));
+        await Frame(); await Frame();
+        bool drained = layer.Tracker.Events.IsEmpty, held = layer.HeldUsers == 1 && !layer.HasUser(80);
+        Check(drained, "events behind a not-ready add did not drain");
+        Check(held, $"a not-ready add was not held: held {layer.HeldUsers}, shown {layer.HasUser(80)}");
+        Check(layer.InBattle(10), "player 10's battle stance behind a not-ready add was not applied");
+        RemoteLayer.GearPrepPaused = false;
+        await Settle(layer);
+        Check(layer.HasUser(80), "player 80 was not shown once its prep was ready");
+        Check(layer.InBattle(80), "player 80's own battle stance (held behind its add) was not applied after the dress");
+        Check(RemoteLayer.GearForcedTakes == forced0, $"player 80 was dressed by force ({RemoteLayer.GearForcedTakes - forced0}), not when ready");
+        GD.Print($"remote gear prep: held add: queue drained {drained}, held {held}, player 10 in battle {layer.InBattle(10)}, player 80 shown {layer.HasUser(80)} in battle {layer.InBattle(80)}");
+
+        // a damage that names a held player dresses it at once (its hit needs the body)
+        RemoteLayer.GearPrepPaused = true;
+        layer.Tracker.AddUser(new UserAddedEvent(0, User(81, 0, 50), false));
+        await Frame(); await Frame();
+        Check(layer.HeldUsers == 1 && !layer.HasUser(81), $"player 81 was not held: held {layer.HeldUsers}, shown {layer.HasUser(81)}");
+        layer.Tracker.Events.Enqueue(new SkillDamageEvent(0, new SkillDamage { OwnerId = 81 }));
+        await Frame(); await Frame();
+        RemoteLayer.GearPrepPaused = false;
+        Check(layer.HasUser(81) && layer.HeldUsers == 0 && RemoteLayer.GearForcedTakes == forced0 + 1,
+            $"a damage naming held player 81: shown {layer.HasUser(81)}, held {layer.HeldUsers}, forced {RemoteLayer.GearForcedTakes - forced0}");
+        await Settle(layer);
+        Check(mb.StagedCount == 0, $"{mb.StagedCount} worker pixels left staged after the held dresses");
 
         // a layer freed while its prep runs lets the prep go
         plain.Tracker.AddUser(new UserAddedEvent(0, User(70, 0, 40), false));

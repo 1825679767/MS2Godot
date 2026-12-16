@@ -8,21 +8,60 @@ namespace Ms2Godot.Net;
 
 /// <summary>
 /// Another player's gear read ahead of its dress (<see cref="EquipApplier.Prepare"/>): the prep starts as the FieldAddUser
-/// is read (<see cref="FieldTracker.UserAdded"/>), and <see cref="Drain"/> holds the queue at the add until the workers are
-/// done, so the events keep their order and the frame goes on drawing meanwhile. A prep that takes longer than
-/// <see cref="GearHoldMs"/>, or an add a packet catches up to (<see cref="CatchUp"/>), is taken at once (the rest is read on
-/// the main thread as before).
+/// is read (<see cref="FieldTracker.UserAdded"/>), and <see cref="Drain"/> holds that add, with the events that name that
+/// player only (its moves, stats, states, buffs and casts), until the workers are done; every other event drains as it
+/// comes, so the field goes on and the frame goes on drawing. The held player's events run after its dress in their order;
+/// its remove ends the hold (no dress), and a record that hits it, a packet that catches up to it (<see cref="CatchUp"/>) or
+/// any lookup of it (<see cref="Users"/>) dresses it at once (the rest is read on the main thread as before). A prep that
+/// takes longer than <see cref="GearHoldMs"/> is taken too.
 /// </summary>
 public sealed partial class RemoteLayer
 {
-    /// <summary>The longest the queue waits at an add for its gear prep. Past it the dress waits for the workers on the main
-    /// thread (the frame stops), so it is long enough for a prep on a loaded machine (measured past half a second with every
-    /// core busy); a prep usually ends in a few frames.</summary>
+    /// <summary>The longest an add waits for its gear prep. Past it the dress waits for the workers on the main thread (the
+    /// frame stops), so it is long enough for a prep on a loaded machine (measured past half a second with every core busy);
+    /// a prep usually ends in a few frames.</summary>
     public const double GearHoldMs = 1000;
     /// <summary>Off: every add dresses with the main thread's reads (the shape before, for checks).</summary>
     public static bool GearPrepOff;
     /// <summary>Adds taken at <see cref="GearHoldMs"/> with their workers still on them (for logs and checks).</summary>
     public static int GearHoldTimeouts;
+    /// <summary>Held adds dressed before their prep was done: a record hit them, a packet caught up to them or a lookup named
+    /// them (for logs and checks; each one waited for its workers on the main thread).</summary>
+    public static int GearForcedTakes;
+    /// <summary>Checks only: no prep counts as done until cleared, so an add stays held across frames.</summary>
+    public static bool GearPrepPaused;
+
+    /// <summary>An add waiting for its gear prep and the events that named its player meanwhile, in their order.</summary>
+    sealed class HeldUser
+    {
+        public readonly UserAddedEvent Add;
+        public readonly Queue<ReplayEvent> Pending = new();
+        public HeldUser(UserAddedEvent add) => Add = add;
+    }
+
+    readonly Dictionary<int, HeldUser> heldUsers = new();
+    readonly List<HeldUser> readyHeld = new();
+    /// <summary>Set while events are applied (Drain, a held add's dress): a lookup then never dresses a held player.</summary>
+    bool draining;
+
+    /// <summary>Players whose add waits for its gear prep.</summary>
+    public int HeldUsers => heldUsers.Count;
+
+    /// <summary>The shown players by object id. A lookup that misses a player whose add is held for its prep (a packet that
+    /// names it, handled at once outside the queue) dresses it first, so the packet finds it, as with no hold.</summary>
+    sealed class Users : Dictionary<int, Remote>
+    {
+        readonly RemoteLayer layer;
+        public Users(RemoteLayer layer) => this.layer = layer;
+
+        public new bool TryGetValue(int objectId, out Remote r)
+        {
+            if (base.TryGetValue(objectId, out r)) return true;
+            if (layer.draining || layer.heldUsers.Count == 0 || !layer.heldUsers.TryGetValue(objectId, out var h)) return false;
+            layer.TakeHeld(h);
+            return base.TryGetValue(objectId, out r);
+        }
+    }
 
     readonly Dictionary<UserAddedEvent, EquipApplier.GearPrep> gearPreps = new(ReferenceEqualityComparer.Instance);
     int mainThread;
@@ -52,12 +91,13 @@ public sealed partial class RemoteLayer
         gearPreps[e] = equip.Prepare(WornOf(e.User), e.User.User.Gender, RuleOf(e.User, out _));
     }
 
-    /// <summary>The queue's head add may run: its prep is done, or past <see cref="GearHoldMs"/>, or <paramref name="force"/>.</summary>
-    bool GearReady(UserAddedEvent e, bool force)
+    /// <summary>The add may run: its prep is done or past <see cref="GearHoldMs"/>.</summary>
+    bool GearReady(UserAddedEvent e)
     {
         if (GearPrepOff || e.User.User.CharacterId == selfCharacter) return true;
         if (!gearPreps.TryGetValue(e, out var p)) { StartGearPrep(e); if (!gearPreps.TryGetValue(e, out p)) return true; }
-        if (equip.Advance(p, false) || force) return true;
+        if (GearPrepPaused) return false;
+        if (equip.Advance(p, false)) return true;
         if (p.Ms < GearHoldMs) return false;
         GearHoldTimeouts++;
         return true;
@@ -71,8 +111,95 @@ public sealed partial class RemoteLayer
         return p;
     }
 
+    /// <summary>
+    /// Whether <see cref="Drain"/> leaves the event to a hold: an add whose prep is not done is held; an event that names a
+    /// held player (<see cref="HeldPcOf"/>) waits with it. A remove ends the hold and still runs (a shown player of that id,
+    /// from an earlier add, leaves); a second add replaces the held one. A damage record that names a held player dresses
+    /// it first.
+    /// </summary>
+    bool HoldFor(ReplayEvent ev)
+    {
+        switch (ev)
+        {
+            case UserAddedEvent add:
+                if (heldUsers.Remove(add.User.ObjectId, out var replaced)) DropHeld(replaced);
+                if (GearReady(add)) return false;
+                heldUsers[add.User.ObjectId] = new HeldUser(add);
+                return true;
+            case UserRemovedEvent rem:
+                if (heldUsers.Remove(rem.ObjectId, out var gone)) DropHeld(gone);
+                return false;
+        }
+        if (heldUsers.Count == 0) return false;
+        if (ev is SkillDamageEvent dmg) { TakeHeldIn(dmg.Damage); return false; }
+        if (!heldUsers.TryGetValue(HeldPcOf(ev), out var h)) return false;
+        h.Pending.Enqueue(ev);
+        return true;
+    }
+
+    /// <summary>The one player an event is about (0 for an event about none, or about several: a damage record).</summary>
+    static int HeldPcOf(ReplayEvent ev) => ev switch
+    {
+        UserMovedEvent e => e.ObjectId,
+        UserStatEvent e => e.Stat.ObjectId,
+        UserBattleEvent e => e.ObjectId,
+        UserStateEvent e => e.ObjectId,
+        UserDeadEvent e => e.ObjectId,
+        UserRevivalEvent e => e.ObjectId,
+        UserRevivalConfirmEvent e => e.ObjectId,
+        UserTombstoneEvent e => e.ObjectId,
+        UserBuffEvent e => e.Buff.OwnerObjectId,
+        SkillUsedEvent e => e.Use.ActorId,
+        SkillSyncedEvent e => e.Sync.ActorId,
+        SkillCancelledEvent e => e.ActorId,
+        _ => 0,
+    };
+
+    /// <summary>Dresses every held player a damage record names (owner, caster, targets, released PCs) before it runs.</summary>
+    void TakeHeldIn(SkillDamage d)
+    {
+        TakeHeldId(d.OwnerId); TakeHeldId(d.TargetId); TakeHeldId(d.CasterId);
+        foreach (var t in d.Targets) TakeHeldId(t.TargetId);
+        if (d.Projectiles != null) foreach (var t in d.Projectiles) TakeHeldId(t.TargetId);
+        if (d.Released != null) foreach (var id in d.Released) TakeHeldId(id);
+    }
+
+    void TakeHeldId(int objectId)
+    {
+        if (heldUsers.Count > 0 && heldUsers.TryGetValue(objectId, out var h)) TakeHeld(h);
+    }
+
+    /// <summary>Dresses the held players whose prep is done (each frame before the queue).</summary>
+    void TakeReadyHeld()
+    {
+        foreach (var h in heldUsers.Values) if (GearReady(h.Add)) readyHeld.Add(h);
+        foreach (var h in readyHeld) TakeHeld(h, ready: true);
+        readyHeld.Clear();
+    }
+
+    /// <summary>Ends a hold: the add's dress (waiting for its workers when they are still on it), then its player's events.</summary>
+    void TakeHeld(HeldUser h, bool ready = false)
+    {
+        heldUsers.Remove(h.Add.User.ObjectId);
+        if (!ready && !GearReady(h.Add)) GearForcedTakes++;
+        bool was = draining;
+        draining = true;
+        try
+        {
+            Apply(h.Add);
+            while (h.Pending.TryDequeue(out var ev)) Apply(ev);
+        }
+        finally { draining = was; }
+    }
+
+    void DropHeld(HeldUser h)
+    {
+        if (gearPreps.Remove(h.Add, out var p)) EquipApplier.Drop(p);
+    }
+
     void DropGearPreps()
     {
+        heldUsers.Clear();
         foreach (var p in gearPreps.Values) EquipApplier.Drop(p);
         gearPreps.Clear();
     }

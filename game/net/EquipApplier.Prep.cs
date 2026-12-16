@@ -46,7 +46,6 @@ public sealed partial class EquipApplier
     /// <summary>Gear models workers read and textures workers decoded for a dress; gear models <see cref="Nif"/> read on
     /// the main thread (for logs and checks).</summary>
     public static int GearReadOff, GearDecodedOff, GearMainReads;
-    // TEMP probe: summed ms per stage: 0 read queued, 1 read, 2 decode queued, 3 gate wait, 4 decode, 5 take wait; 6 count; 7 timeouts at read, 8 at decode
 
     /// <summary>The kfm files a taken prep read, for the dress's <see cref="AttachKfm"/> (let go by <see cref="Release"/>).</summary>
     readonly Dictionary<string, KfmFile> preppedKfms = new(StringComparer.OrdinalIgnoreCase);
@@ -131,6 +130,9 @@ public sealed partial class EquipApplier
                     if (!wait) return false;
                     try { p.Work.Wait(); } catch (AggregateException) { }
                 }
+                // a worker's own failure (the reads and decodes catch theirs) is kept as a warning; the stage's work is left
+                // to the dress's own reads
+                if (p.Work.IsFaulted) p.Warnings.Add($"gear prep: {p.Work.Exception?.InnerException?.Message}");
                 p.Work = null;
             }
             switch (p.Stage)
@@ -187,23 +189,33 @@ public sealed partial class EquipApplier
         p.Textures = textures;
     }
 
-    /// <summary>The worker's pixels (<see cref="ModelBuilder.DecodeOffThread"/>), let go when the prep was dropped meanwhile.</summary>
+    /// <summary>The worker's pixels (<see cref="ModelBuilder.DecodeOffThread"/>), let go when the prep was dropped meanwhile.
+    /// A texture that fails to read or decode is left to the dress (which warns); the pixels decoded before a failure are
+    /// kept, and pixels never handed to the prep are let go.</summary>
     void DecodeGear(GearPrep p)
     {
         var images = new List<(string, Image)>();
-        foreach (var (key, archive, entry) in p.ToDecode)
+        bool handed = false;
+        try
         {
-            if (p.Dropped) break;
-            if (mb.DecodeOffThread(archive, entry) is { } img) images.Add((key, img));
-        }
-        lock (EngineCalls.Gate)
-        {
-            if (p.Dropped || EngineCalls.Closed)
+            foreach (var (key, archive, entry) in p.ToDecode)
             {
-                if (!EngineCalls.Closed) foreach (var (_, img) in images) img.Dispose();
-                return;
+                if (p.Dropped) break;
+                try { if (mb.DecodeOffThread(archive, entry) is { } img) images.Add((key, img)); }
+                catch (Exception ex) { p.Warnings.Add($"gear prep: {archive}/{entry}: {ex.Message}"); }
             }
-            p.Images = images;
+            lock (EngineCalls.Gate)
+            {
+                if (p.Dropped || EngineCalls.Closed) return;
+                p.Images = images;
+                handed = true;
+            }
+        }
+        finally
+        {
+            if (!handed && images.Count > 0)
+                lock (EngineCalls.Gate)
+                    if (!EngineCalls.Closed) foreach (var (_, img) in images) img.Dispose();
         }
     }
 

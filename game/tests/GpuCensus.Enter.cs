@@ -77,12 +77,13 @@ public sealed partial class GpuCensus
             var hit = ray.Nearest(space, new Vector3(f.X, at.Y + 200, -f.Y), new Vector3(f.X, at.Y - 2000, -f.Y), default, uint.MaxValue);
             u.Position = hit is { } h ? new System.Numerics.Vector3(f.X, f.Y, h.Position.Y) : f;
         }
+        // set before the crowd is queued, so the crowd loads the same way the measured enters do
+        RemoteLayer.GearPrepOff = Env("MS2_CENSUS_ENTER_PREP") == "0";
         for (int i = 0; i < crowdN; i++) remotes.Tracker.AddUser(new UserAddedEvent(0, enterUsers[i], false));
         for (int i = crowdN; i < count; i++) enterEvents.Add(("enter", i));
         for (int i = count - leave; i < count; i++) enterEvents.Add(("leave", i));
         for (int i = count - leave; i < count; i++) enterEvents.Add(("reenter", i));
         if (Env("MS2_CENSUS_ENTER_TSV") is { Length: > 0 } tsv) { enterTsv = new System.IO.StreamWriter(tsv); enterTsv.WriteLine("frame\tms\tevent\tspawned\tgc0\tmain_kb"); }
-        RemoteLayer.GearPrepOff = Env("MS2_CENSUS_ENTER_PREP") == "0";
         GD.Print($"census-enter {name}: {count} players read, crowd {crowdN}, {enterEvents.Count} events every {enterEvery} frames, gc {GCSettings()}");
     }
 
@@ -111,7 +112,10 @@ public sealed partial class GpuCensus
         double dt = enterLast == 0 ? 0 : (now - enterLast) * 1000.0 / Stopwatch.Frequency;
         enterLast = now;
         int n = frame - SpawnAt - warm;
-        if (n < 0) { rowSpawned = remotes.UsersSpawned; rowGc0 = GC.CollectionCount(0); rowMain = GC.GetAllocatedBytesForCurrentThread(); RemoteLayer.GearHoldTimeouts = 0; return; }
+        if (n < 0) { rowSpawned = remotes.UsersSpawned; rowGc0 = GC.CollectionCount(0); rowMain = GC.GetAllocatedBytesForCurrentThread(); RemoteLayer.GearHoldTimeouts = 0;
+            // the gear counters count the measured events only, not the crowd, the own player or the portrait
+            EquipApplier.GearReadOff = EquipApplier.GearDecodedOff = EquipApplier.GearMainReads = 0; RemoteLayer.GearForcedTakes = 0;
+            return; }
         if (n > 0)
         {
             winFrames++;
@@ -136,7 +140,7 @@ public sealed partial class GpuCensus
                 var max = l.Select(x => x.Max).OrderBy(x => x).ToArray();
                 GD.Print($"census-enter-summary {kind} n {l.Count} max_ms_median {max[max.Length / 2]:F1} max_ms_worst {max[^1]:F1} pause_ms_mean {l.Average(x => x.Pause):F1} pause_ms_worst {l.Max(x => x.Pause):F1} alloc_mb_mean {l.Average(x => x.Mb):F2}");
             }
-            GD.Print($"census-enter-gear read_off {EquipApplier.GearReadOff} decoded_off {EquipApplier.GearDecodedOff} main_reads {EquipApplier.GearMainReads} hold_timeouts {RemoteLayer.GearHoldTimeouts} prep_off {RemoteLayer.GearPrepOff}");
+            GD.Print($"census-enter-gear read_off {EquipApplier.GearReadOff} decoded_off {EquipApplier.GearDecodedOff} main_reads {EquipApplier.GearMainReads} hold_timeouts {RemoteLayer.GearHoldTimeouts} forced_takes {RemoteLayer.GearForcedTakes} held {remotes.HeldUsers} prep_off {RemoteLayer.GearPrepOff}");
             enterTsv?.Dispose();
             GetTree().Quit(0);
             return;

@@ -160,7 +160,7 @@ public sealed partial class RemoteLayer : Node3D
     readonly LiveTamingBars tamings;
     readonly LiveBanners banners;
     readonly PackSet packs;
-    readonly Dictionary<int, Remote> users = new();
+    readonly Users users;
 
     /// <summary>The enchant glow option's toggle on the other players (WorldService FUN_141bd41d0 / FUN_141bd4260,
     /// worldservice_1.cpp:7271-7292, run over the field's PCs); the number refreshed.</summary>
@@ -421,7 +421,9 @@ public sealed partial class RemoteLayer : Node3D
                     : ev is UserAddedEvent u && u.User.ObjectId == objectId || ev is UserRemovedEvent g && g.ObjectId == objectId)
                 upTo = n;
         }
-        if (upTo > 0) Drain(upTo, force: true);
+        if (upTo > 0) Drain(upTo);
+        // its add held for the gear prep (RemoteLayer.GearPrep) is dressed now
+        if (!npc && heldUsers.TryGetValue(objectId, out var held)) TakeHeld(held);
     }
 
     /// <summary>An npc for the own pc's StateTriggerFollowNpc (<see cref="NpcLayer.FollowPoseOf"/>); null when it is not here.</summary>
@@ -801,6 +803,7 @@ public sealed partial class RemoteLayer : Node3D
         if (!mb.TextureArchives.Contains(ModelBuilder.ModelArchive)) mb.TextureArchives = mb.TextureArchives.Prepend(ModelBuilder.ModelArchive).ToArray();
         var packs = this.packs = field.Packs;
         equip = new EquipApplier(packs, mb) { Palettes = new Look.ColorPalettes(packs), EnchantGlow = true, OwnerKind = Ms2.Audio.SoundMusicEffectState.CasterOtherPc };
+        users = new(this);
         HookGearPrep();
         if (Settings.BakedRemoteAnimation) AddChild(bakes = new RemoteBakes(packs, mb));
         var table = Ms2Godot.World.FieldContents.Npcs(packs);   // the string language, as every npc table user asks (NpcTable.For)
@@ -1777,254 +1780,262 @@ public sealed partial class RemoteLayer : Node3D
         LiveSession.Instance?.RemotePcDied(r.Pvp);
     }
 
-    void Drain(int budget = 200, bool force = false)
+    void Drain(int budget = 200)
     {
-        // an add waits at the head for its gear prep (GearReady), holding the events after it in their order
-        while (budget-- > 0 && Tracker.Events.TryPeek(out var ev) && (ev is not UserAddedEvent head || GearReady(head, force)))
+        draining = true;
+        try
         {
-            Tracker.Events.TryDequeue(out ev);
-            switch (ev)
-            {
-                case UserAddedEvent add:
-                    if (add.User.User.CharacterId == selfCharacter) break;
-                    // a replaced or leaving PC: PCBase::vfunc_15 (pcbase.cpp:873) clears buffs while the PC is still in the map (worldservice_1.cpp:3216-3220)
-                    if (users.TryGetValue(add.User.ObjectId, out var old)) { old.Buffs?.ClearAll(); ReleaseSetEffects(old); users.Remove(add.User.ObjectId); playerHide?.RemovePlayer(old.ObjectId); Hud?.Remove(old.ObjectId); ClearRemoteFurniture(old.ObjectId); old.Body?.Tails?.Set.Clear(); remoteMagics.Remove(old.ObjectId); hitEffects.Remove(old.ObjectId); old.Invincible.End(null, RegionFx); tags.Remove(old.Root); bars.Remove(old.Root); banners?.Remove(old.ObjectId); old.Death.Free(); FreeRidee(old); bakes?.Remove(old.Baked); old.Pc.Free(); }
-                    if (old != null) { TargetBar()?.Untrack(old.ObjectId); PcLeft?.Invoke(old.ObjectId); PcDestroyed?.Invoke(old.Name ?? ""); }
-                    var gear = TakeGear(add);
-                    Remote added;
-                    try { added = users[add.User.ObjectId] = Spawn(add.User); }
-                    finally { if (gear != null) equip.Release(gear); }
-                    UsersSpawned++; ArmCodi();
-                    OptimizerAdded(add.User.ObjectId, added);   // PC::vfunc_10's ApplyModeToPlayer (pc.cpp:862)
-                    added.PetObjectId = add.User.PetObjectId; added.PetItem = add.User.HasPet ? add.User.Pet : null;
-                    TargetBar()?.Track(added.ObjectId);
-                    SyncTargetBar(added);
-                    // FieldAddUser's ride (PCBase::SetRideOnAction) and its passengers, ridden at the PC's creation
-                    // (PCBase::vfunc_10 -> vfunc_120(GetRideOnAction()), pcbase.cpp:921)
-                    if (add.User.Ride != null) Ms2.Ui.RidePassengers.Load(add.User.Passengers, added.Passengers);
-                    RideOn(added, add.User.Ride);
-                    AddUserBuffs(added, add.User);
-                    PcShown?.Invoke(Shown(added));
-                    if (LiveSession.LiveCheck) GD.Print($"live: other player '{add.User.User.Name}' object {add.User.ObjectId} shown at {add.User.Position}");
-                    break;
-                case UserRemovedEvent rem:
-                    // PCBase::vfunc_14 rides a riding PC off (vfunc_121(null), pcbase.cpp:855-859), whose ride-off effect
-                    // hangs on the PC's own model ("Scene Root", attachToNode: CNifEffect::AttachToModelNode,
-                    // nifeffectparam.cpp:1079-1108), which leaves the scene with the PC, and its sound is onlyCasterMyPC:
-                    // nothing shows, so FreeRidee plays no effect
-                    if (users.TryGetValue(rem.ObjectId, out var gone))
+            if (heldUsers.Count > 0) TakeReadyHeld();
+            // an add whose gear prep is not done is held with its player's events (HoldFor); the rest runs in order
+            while (budget-- > 0 && Tracker.Events.TryDequeue(out var ev))
+                if (!HoldFor(ev)) Apply(ev);
+        }
+        finally { draining = false; }
+    }
+
+    void Apply(ReplayEvent ev)
+    {
+        switch (ev)
+        {
+            case UserAddedEvent add:
+                if (add.User.User.CharacterId == selfCharacter) break;
+                // a replaced or leaving PC: PCBase::vfunc_15 (pcbase.cpp:873) clears buffs while the PC is still in the map (worldservice_1.cpp:3216-3220)
+                if (users.TryGetValue(add.User.ObjectId, out var old)) { old.Buffs?.ClearAll(); ReleaseSetEffects(old); users.Remove(add.User.ObjectId); playerHide?.RemovePlayer(old.ObjectId); Hud?.Remove(old.ObjectId); ClearRemoteFurniture(old.ObjectId); old.Body?.Tails?.Set.Clear(); remoteMagics.Remove(old.ObjectId); hitEffects.Remove(old.ObjectId); old.Invincible.End(null, RegionFx); tags.Remove(old.Root); bars.Remove(old.Root); banners?.Remove(old.ObjectId); old.Death.Free(); FreeRidee(old); bakes?.Remove(old.Baked); old.Pc.Free(); }
+                if (old != null) { TargetBar()?.Untrack(old.ObjectId); PcLeft?.Invoke(old.ObjectId); PcDestroyed?.Invoke(old.Name ?? ""); }
+                var gear = TakeGear(add);
+                Remote added;
+                try { added = users[add.User.ObjectId] = Spawn(add.User); }
+                finally { if (gear != null) equip.Release(gear); }
+                UsersSpawned++; ArmCodi();
+                OptimizerAdded(add.User.ObjectId, added);   // PC::vfunc_10's ApplyModeToPlayer (pc.cpp:862)
+                added.PetObjectId = add.User.PetObjectId; added.PetItem = add.User.HasPet ? add.User.Pet : null;
+                TargetBar()?.Track(added.ObjectId);
+                SyncTargetBar(added);
+                // FieldAddUser's ride (PCBase::SetRideOnAction) and its passengers, ridden at the PC's creation
+                // (PCBase::vfunc_10 -> vfunc_120(GetRideOnAction()), pcbase.cpp:921)
+                if (add.User.Ride != null) Ms2.Ui.RidePassengers.Load(add.User.Passengers, added.Passengers);
+                RideOn(added, add.User.Ride);
+                AddUserBuffs(added, add.User);
+                PcShown?.Invoke(Shown(added));
+                if (LiveSession.LiveCheck) GD.Print($"live: other player '{add.User.User.Name}' object {add.User.ObjectId} shown at {add.User.Position}");
+                break;
+            case UserRemovedEvent rem:
+                // PCBase::vfunc_14 rides a riding PC off (vfunc_121(null), pcbase.cpp:855-859), whose ride-off effect
+                // hangs on the PC's own model ("Scene Root", attachToNode: CNifEffect::AttachToModelNode,
+                // nifeffectparam.cpp:1079-1108), which leaves the scene with the PC, and its sound is onlyCasterMyPC:
+                // nothing shows, so FreeRidee plays no effect
+                if (users.TryGetValue(rem.ObjectId, out var gone))
+                {
+                    gone.Buffs?.ClearAll(); ReleaseSetEffects(gone);   // PCBase::vfunc_15 (pcbase.cpp:873) before m_118.RemoveKey (worldservice_1.cpp:3216-3220)
+                    damageCarry?.FlushBoxOnly();             // the records read before the removal run first (PickCarry)
+                    users.Remove(rem.ObjectId);
+                    playerHide?.RemovePlayer(rem.ObjectId);   // PC::vfunc_14's RemoveSelectedPlayer
+                    bakes?.Remove(gone.Baked);
+                    ClearRemoteFurniture(rem.ObjectId);
+                    gone.Invincible.End(null, RegionFx);   // ~PC, pc.cpp:764-768
+                    Hud?.Remove(gone.ObjectId);
+                    if (gone.Pvp.HasPoint) PvpPcLeft?.Invoke(gone.CharacterId);   // ~PC, pc.cpp:759-761
+                    gone.Body?.Tails?.Set.Clear();           // ~PC's tail loop (pc.cpp:785-789)
+                    remoteMagics.Remove(rem.ObjectId);
+                    hitEffects.Remove(rem.ObjectId);
+                    tags.Remove(gone.Root); bars.Remove(gone.Root); banners?.Remove(gone.ObjectId); gone.Death.Free(); FreeRidee(gone); gone.Pc.Free();
+                    TargetBar()?.Untrack(gone.ObjectId);      // UIUpperHpBar::vfunc_o70_2: the shown PC's bar goes
+                    PcLeft?.Invoke(gone.ObjectId);
+                    PcDestroyed?.Invoke(gone.Name ?? "");
+                    if (LiveSession.LiveCheck) GD.Print($"live: other player {gone.Name} (object {rem.ObjectId}) left");
+                }
+                break;
+            case UserMovedEvent mv:
+                // CSceneStateGame::OnUserSync -> FUN_1417127b0 -> PC::vfunc_114 (scenestategame.cpp:2509-2517): each record
+                // goes to the PC's state queue; a RideSync record goes to the PC's ridee (OnRideSync, scenestategame.cpp:2472),
+                // dropped when it has none
+                if (!users.TryGetValue(mv.ObjectId, out var r)) break;
+                var to = mv.Ride ? r.Ridee : r.Pc;
+                if (to == null) break;
+                var rec = SyncRecord.From(mv.Record, Tracker.Profile);
+                to.States.Push(rec);
+                if (rec.State == RemotePcStates.StateFallDamage && LiveSession.LiveCheck)
+                    GD.Print($"live: other player {r.Name} fall damage state at {mv.Position}");
+                if (++movedSeen <= 3 || movedSeen % 100 == 0) if (LiveSession.LiveCheck)
+                    GD.Print($"live: other player {r.Name} moved #{movedSeen} to {mv.Position} yaw {mv.YawDegrees}, state {to.States.Cur}, {to.States.Snaps} snap(s) (last {to.States.LastSnap:0})");
+                break;
+            case UserStatEvent st:
+                // OnStat (vfunc_74 -> FUN_141992230): an hp change shows the member's bar
+                if (!users.TryGetValue(st.Stat.ObjectId, out var su)) break;
+                if (st.Stat.TryGet(PcStat.Health, out long hpMax, out long hpCur))
+                {
+                    // PC::vfunc_90 -> SetStat(2, 4) -> PCBase::SetCurrentStat (pcbase.cpp:2375-2380): a changed
+                    // current saves the old one (m_unk_508)
+                    if (hpCur != su.HpCur) su.HpPrev = su.HpCur;
+                    su.HpMax = hpMax; su.HpCur = hpCur;
+                    if (su.Pvp.HasPoint) PvpPcHpChanged?.Invoke(su.CharacterId, hpCur, hpMax);
+                }
+                foreach (var (id, v) in st.Stat.Values)
+                    for (int k = 0; k < 3; k++) SetStat(su, k, id, v[k]);
+                EnsureBar(su)?.Stat(su.HpCur, su.HpMax);
+                SyncTargetBar(su);
+                break;
+            case UserBattleEvent bat:
+                // OnUserBattle -> SetEmotion, skipped in StateWaitingSelect (GetCurStateId() != 0xe, scenestategame.cpp:3276):
+                // the change guard (pcbase.cpp:1268) runs UpdateHpBar only on a change. The ridee's emotion (spRidee) shows
+                // nothing (its group 1001 stands on Idle_A for both keys, stateidle.cpp:518-531), and the own target's
+                // (FUN_141bd3620, the portrait PC) is PortraitView.SetBattle.
+                if (!users.TryGetValue(bat.ObjectId, out var sb)) break;
+                if (sb.Pc.States.Cur != 0xe) SetEmotion(sb, bat.Emotion);
+                break;
+            case UserStateEvent us:
+                // OnUserState (scenestategame.cpp:5759-5771): vfunc_59(state) twice, or vfunc_137 after state 12
+                if (users.TryGetValue(us.ObjectId, out var uu) && uu.Pc.States.UserState(us.State, uu.HpCur, uu.HpMax)) PcDied(uu);
+                break;
+            case UserDeadEvent ud:
+                // OnDeadUser (scenestategame.cpp:6533-6544): a set flag is FUN_141661ba0(1), then vfunc_137, which sets
+                // m_nFF4 and, with a confirm count, m_n10f0 when it ran (pc.cpp:4597-4599)
+                if (!users.TryGetValue(ud.ObjectId, out var du)) break;
+                if (ud.Flag) du.Death.Revival.Flag = true;
+                if (du.Pc.States.Die(du.HpCur)) PcDied(du);
+                SyncTargetBar(du);   // the target bar reads PCBase's death live; ours is a copy
+                break;
+            case UserRevivalEvent rv:
+                // OnRevival (scenestategame.cpp:7387-7409): FUN_141661ba0(flag), FUN_14166ce50(0); the 0x18 state is the own
+                // player's only; then any revived PC's FUN_141661370(1, UserRevivalInvincibleTick, 100000004)
+                if (!users.TryGetValue(rv.ObjectId, out var vu)) break;
+                vu.Death.Revival.Flag = rv.Flag != 0;
+                vu.Pc.States.SetDead(false);
+                SyncTargetBar(vu);
+                StartInvincible(vu);
+                break;
+            case UserRevivalConfirmEvent rc:
+                // OnRevivalConfirm (scenestategame.cpp:7356): m_n10ec and m_n10e8 for any PC (expired in _Process); the effect is MyPC's
+                if (users.TryGetValue(rc.ObjectId, out var cu)) cu.Death.Revival.Confirm(rc.EndTick, rc.Count);
+                break;
+            case UserTombstoneEvent tb:
+                // OnTombstone (scenestategame.cpp:9644) -> PC::FUN_14165d300 (pc.cpp:3464): the tomb's hit or break
+                // and its bar's stage, after FUN_140ade030's hit sound (relation 3: not the local player, so no event voice).
+                // The pet part (state 1 and the system sound 02100201) runs in LiveSession (NpcLayer.PetTombHit, PetTombSound).
+                if (users.TryGetValue(tb.ObjectId, out var tu)) tu.Death.Hit(tb.Kind, tb.Value, tb.Hitter, World.FieldContents.Constants(packs), ViewerPosition, HitSoundRand);
+                break;
+            case RegionSkillRemovedEvent regionGone: RegionSkillRemoved?.Invoke(regionGone.RegionId); break;
+            case SkillDamageEvent dmg:
+                // Each target's record runs its hit function at the packet (PC / CNpc vfunc_33 cast, vfunc_34 dot,
+                // vfunc_35 splash: invoke effects, reaction, hit sound, vibrate, death, vfunc_113), whose damage part
+                // (FUN_141671c20 pcbase.cpp:3922, OnDotDamageRecord :3958, OnSplashDamageRecord :3970: vfunc_112, the
+                // kill count) needs the attack's HasDamage and a hit; the gates are Ms2.Ui.Skills.HitRecordGate's.
+                bool byLocal = dmg.Damage.OwnerId == Tracker.SelfObjectId;
+                bool objectsFilled = false;   // magicObjects filled for this packet (HitPushOf, OnDamageHitEffects)
+                // what the owner id finds (WorldService::FUN_141bd1200, FindObjectById + DynamicCast<PCBase>): the hit
+                // sound's attack material and relation (CDamageRecord::GetAttackMaterial, skillrecord.cpp:580-602; the
+                // owner's kind, NpcHitSound.Owner): a PC, an npc, a pet (kind 2 for the own PC's, else 4), a ridee (its
+                // rider's kind). The other PCBase objects that are neither are no owner a server can name: a CGuideObject
+                // takes its owner PC's id (CGuideObject::vfunc_124, cubecraft_1.cpp:366), so the id finds the PC.
+                // each lookup only when the ones before it found nothing (Owner reads petOwner only for an npc, rider only
+                // for neither)
+                bool ownerPc = byLocal || users.ContainsKey(dmg.Damage.OwnerId);
+                bool ownerNpc = !ownerPc && npcs.Contains(dmg.Damage.OwnerId);
+                var owner = Ms2.Ui.Skills.NpcHitSound.Owner(ownerPc, ownerNpc, ownerNpc ? npcs.PetOwnerOrNone(dmg.Damage.OwnerId) : -1,
+                    ownerPc || ownerNpc ? -1 : RiderOf(dmg.Damage.OwnerId), Tracker.SelfObjectId);
+                int ownerWeapon = owner == Ms2.Ui.Skills.HitOwner.Pc ? OwnerWeaponMaterial(dmg.Damage.OwnerId, byLocal) : -1;
+                bool ownerBoss = owner == Ms2.Ui.Skills.HitOwner.Npc && npcs.CasterKind(dmg.Damage.OwnerId) == Ms2.Audio.SoundMusicEffectState.CasterBoss;
+                if (dmg.Damage.Mode is 1 or 3 or 5 or 6) ReactToHits(dmg.Damage);   // PC::vfunc_33 (pc.cpp:885), vfunc_34 (:968), vfunc_35 (:1010)
+                if (dmg.Damage.Mode == 7) { ReleaseGrabbed(dmg.Damage.TargetId, dmg.Damage.Released); break; }   // no records, numbers or magics
+                if (dmg.Damage.Mode == 8) { OnLinkMagic(dmg.Damage); break; }   // FUN_14171e9a0: the link magics only
+                int mode = dmg.Damage.Mode;
+                if (mode is 1 or 3 or 5 or 6 && Ms2.Ui.Skills.HitRecordGate.Built(dmg.Damage, RegionSkillOf, hasLevel ??= HasSkillLevel))
+                {
+                    attackOf ??= (s, l, m, a) => SkillDamage?.Get(s, l, m, a);
+                    // the record's attack (GetAttackData): a dot's has none here (its sound is its buff's, PlayRecordSounds)
+                    var recordAttack = mode == 3 ? null : Ms2.Ui.Skills.NpcHitSound.RecordAttack(dmg.Damage, RegionSkillOf, attackOf);
+                    var kind = mode == 1 ? NpcHitKind.Cast : mode == 3 ? NpcHitKind.Dot : NpcHitKind.Splash;
+                    // a mode 5 target npc with property tag 0x1d and no anchors ends the packet (RecordsReached)
+                    int reached = RecordsReached(dmg.Damage);
+                    for (int ti = 0; ti < reached; ti++)
                     {
-                        gone.Buffs?.ClearAll(); ReleaseSetEffects(gone);   // PCBase::vfunc_15 (pcbase.cpp:873) before m_118.RemoveKey (worldservice_1.cpp:3216-3220)
-                        damageCarry?.FlushBoxOnly();             // the records read before the removal run first (PickCarry)
-                        users.Remove(rem.ObjectId);
-                        playerHide?.RemovePlayer(rem.ObjectId);   // PC::vfunc_14's RemoveSelectedPlayer
-                        bakes?.Remove(gone.Baked);
-                        ClearRemoteFurniture(rem.ObjectId);
-                        gone.Invincible.End(null, RegionFx);   // ~PC, pc.cpp:764-768
-                        Hud?.Remove(gone.ObjectId);
-                        if (gone.Pvp.HasPoint) PvpPcLeft?.Invoke(gone.CharacterId);   // ~PC, pc.cpp:759-761
-                        gone.Body?.Tails?.Set.Clear();           // ~PC's tail loop (pc.cpp:785-789)
-                        remoteMagics.Remove(rem.ObjectId);
-                        hitEffects.Remove(rem.ObjectId);
-                        tags.Remove(gone.Root); bars.Remove(gone.Root); banners?.Remove(gone.ObjectId); gone.Death.Free(); FreeRidee(gone); gone.Pc.Free();
-                        TargetBar()?.Untrack(gone.ObjectId);      // UIUpperHpBar::vfunc_o70_2: the shown PC's bar goes
-                        PcLeft?.Invoke(gone.ObjectId);
-                        PcDestroyed?.Invoke(gone.Name ?? "");
-                        if (LiveSession.LiveCheck) GD.Print($"live: other player {gone.Name} (object {rem.ObjectId}) left");
-                    }
-                    break;
-                case UserMovedEvent mv:
-                    // CSceneStateGame::OnUserSync -> FUN_1417127b0 -> PC::vfunc_114 (scenestategame.cpp:2509-2517): each record
-                    // goes to the PC's state queue; a RideSync record goes to the PC's ridee (OnRideSync, scenestategame.cpp:2472),
-                    // dropped when it has none
-                    if (!users.TryGetValue(mv.ObjectId, out var r)) break;
-                    var to = mv.Ride ? r.Ridee : r.Pc;
-                    if (to == null) break;
-                    var rec = SyncRecord.From(mv.Record, Tracker.Profile);
-                    to.States.Push(rec);
-                    if (rec.State == RemotePcStates.StateFallDamage && LiveSession.LiveCheck)
-                        GD.Print($"live: other player {r.Name} fall damage state at {mv.Position}");
-                    if (++movedSeen <= 3 || movedSeen % 100 == 0) if (LiveSession.LiveCheck)
-                        GD.Print($"live: other player {r.Name} moved #{movedSeen} to {mv.Position} yaw {mv.YawDegrees}, state {to.States.Cur}, {to.States.Snaps} snap(s) (last {to.States.LastSnap:0})");
-                    break;
-                case UserStatEvent st:
-                    // OnStat (vfunc_74 -> FUN_141992230): an hp change shows the member's bar
-                    if (!users.TryGetValue(st.Stat.ObjectId, out var su)) break;
-                    if (st.Stat.TryGet(PcStat.Health, out long hpMax, out long hpCur))
-                    {
-                        // PC::vfunc_90 -> SetStat(2, 4) -> PCBase::SetCurrentStat (pcbase.cpp:2375-2380): a changed
-                        // current saves the old one (m_unk_508)
-                        if (hpCur != su.HpCur) su.HpPrev = su.HpCur;
-                        su.HpMax = hpMax; su.HpCur = hpCur;
-                        if (su.Pvp.HasPoint) PvpPcHpChanged?.Invoke(su.CharacterId, hpCur, hpMax);
-                    }
-                    foreach (var (id, v) in st.Stat.Values)
-                        for (int k = 0; k < 3; k++) SetStat(su, k, id, v[k]);
-                    EnsureBar(su)?.Stat(su.HpCur, su.HpMax);
-                    SyncTargetBar(su);
-                    break;
-                case UserBattleEvent bat:
-                    // OnUserBattle -> SetEmotion, skipped in StateWaitingSelect (GetCurStateId() != 0xe, scenestategame.cpp:3276):
-                    // the change guard (pcbase.cpp:1268) runs UpdateHpBar only on a change. The ridee's emotion (spRidee) shows
-                    // nothing (its group 1001 stands on Idle_A for both keys, stateidle.cpp:518-531), and the own target's
-                    // (FUN_141bd3620, the portrait PC) is PortraitView.SetBattle.
-                    if (!users.TryGetValue(bat.ObjectId, out var sb)) break;
-                    if (sb.Pc.States.Cur != 0xe) SetEmotion(sb, bat.Emotion);
-                    break;
-                case UserStateEvent us:
-                    // OnUserState (scenestategame.cpp:5759-5771): vfunc_59(state) twice, or vfunc_137 after state 12
-                    if (users.TryGetValue(us.ObjectId, out var uu) && uu.Pc.States.UserState(us.State, uu.HpCur, uu.HpMax)) PcDied(uu);
-                    break;
-                case UserDeadEvent ud:
-                    // OnDeadUser (scenestategame.cpp:6533-6544): a set flag is FUN_141661ba0(1), then vfunc_137, which sets
-                    // m_nFF4 and, with a confirm count, m_n10f0 when it ran (pc.cpp:4597-4599)
-                    if (!users.TryGetValue(ud.ObjectId, out var du)) break;
-                    if (ud.Flag) du.Death.Revival.Flag = true;
-                    if (du.Pc.States.Die(du.HpCur)) PcDied(du);
-                    SyncTargetBar(du);   // the target bar reads PCBase's death live; ours is a copy
-                    break;
-                case UserRevivalEvent rv:
-                    // OnRevival (scenestategame.cpp:7387-7409): FUN_141661ba0(flag), FUN_14166ce50(0); the 0x18 state is the own
-                    // player's only; then any revived PC's FUN_141661370(1, UserRevivalInvincibleTick, 100000004)
-                    if (!users.TryGetValue(rv.ObjectId, out var vu)) break;
-                    vu.Death.Revival.Flag = rv.Flag != 0;
-                    vu.Pc.States.SetDead(false);
-                    SyncTargetBar(vu);
-                    StartInvincible(vu);
-                    break;
-                case UserRevivalConfirmEvent rc:
-                    // OnRevivalConfirm (scenestategame.cpp:7356): m_n10ec and m_n10e8 for any PC (expired in _Process); the effect is MyPC's
-                    if (users.TryGetValue(rc.ObjectId, out var cu)) cu.Death.Revival.Confirm(rc.EndTick, rc.Count);
-                    break;
-                case UserTombstoneEvent tb:
-                    // OnTombstone (scenestategame.cpp:9644) -> PC::FUN_14165d300 (pc.cpp:3464): the tomb's hit or break
-                    // and its bar's stage, after FUN_140ade030's hit sound (relation 3: not the local player, so no event voice).
-                    // The pet part (state 1 and the system sound 02100201) runs in LiveSession (NpcLayer.PetTombHit, PetTombSound).
-                    if (users.TryGetValue(tb.ObjectId, out var tu)) tu.Death.Hit(tb.Kind, tb.Value, tb.Hitter, World.FieldContents.Constants(packs), ViewerPosition, HitSoundRand);
-                    break;
-                case RegionSkillRemovedEvent regionGone: RegionSkillRemoved?.Invoke(regionGone.RegionId); break;
-                case SkillDamageEvent dmg:
-                    // Each target's record runs its hit function at the packet (PC / CNpc vfunc_33 cast, vfunc_34 dot,
-                    // vfunc_35 splash: invoke effects, reaction, hit sound, vibrate, death, vfunc_113), whose damage part
-                    // (FUN_141671c20 pcbase.cpp:3922, OnDotDamageRecord :3958, OnSplashDamageRecord :3970: vfunc_112, the
-                    // kill count) needs the attack's HasDamage and a hit; the gates are Ms2.Ui.Skills.HitRecordGate's.
-                    bool byLocal = dmg.Damage.OwnerId == Tracker.SelfObjectId;
-                    bool objectsFilled = false;   // magicObjects filled for this packet (HitPushOf, OnDamageHitEffects)
-                    // what the owner id finds (WorldService::FUN_141bd1200, FindObjectById + DynamicCast<PCBase>): the hit
-                    // sound's attack material and relation (CDamageRecord::GetAttackMaterial, skillrecord.cpp:580-602; the
-                    // owner's kind, NpcHitSound.Owner): a PC, an npc, a pet (kind 2 for the own PC's, else 4), a ridee (its
-                    // rider's kind). The other PCBase objects that are neither are no owner a server can name: a CGuideObject
-                    // takes its owner PC's id (CGuideObject::vfunc_124, cubecraft_1.cpp:366), so the id finds the PC.
-                    // each lookup only when the ones before it found nothing (Owner reads petOwner only for an npc, rider only
-                    // for neither)
-                    bool ownerPc = byLocal || users.ContainsKey(dmg.Damage.OwnerId);
-                    bool ownerNpc = !ownerPc && npcs.Contains(dmg.Damage.OwnerId);
-                    var owner = Ms2.Ui.Skills.NpcHitSound.Owner(ownerPc, ownerNpc, ownerNpc ? npcs.PetOwnerOrNone(dmg.Damage.OwnerId) : -1,
-                        ownerPc || ownerNpc ? -1 : RiderOf(dmg.Damage.OwnerId), Tracker.SelfObjectId);
-                    int ownerWeapon = owner == Ms2.Ui.Skills.HitOwner.Pc ? OwnerWeaponMaterial(dmg.Damage.OwnerId, byLocal) : -1;
-                    bool ownerBoss = owner == Ms2.Ui.Skills.HitOwner.Npc && npcs.CasterKind(dmg.Damage.OwnerId) == Ms2.Audio.SoundMusicEffectState.CasterBoss;
-                    if (dmg.Damage.Mode is 1 or 3 or 5 or 6) ReactToHits(dmg.Damage);   // PC::vfunc_33 (pc.cpp:885), vfunc_34 (:968), vfunc_35 (:1010)
-                    if (dmg.Damage.Mode == 7) { ReleaseGrabbed(dmg.Damage.TargetId, dmg.Damage.Released); break; }   // no records, numbers or magics
-                    if (dmg.Damage.Mode == 8) { OnLinkMagic(dmg.Damage); break; }   // FUN_14171e9a0: the link magics only
-                    int mode = dmg.Damage.Mode;
-                    if (mode is 1 or 3 or 5 or 6 && Ms2.Ui.Skills.HitRecordGate.Built(dmg.Damage, RegionSkillOf, hasLevel ??= HasSkillLevel))
-                    {
-                        attackOf ??= (s, l, m, a) => SkillDamage?.Get(s, l, m, a);
-                        // the record's attack (GetAttackData): a dot's has none here (its sound is its buff's, PlayRecordSounds)
-                        var recordAttack = mode == 3 ? null : Ms2.Ui.Skills.NpcHitSound.RecordAttack(dmg.Damage, RegionSkillOf, attackOf);
-                        var kind = mode == 1 ? NpcHitKind.Cast : mode == 3 ? NpcHitKind.Dot : NpcHitKind.Splash;
-                        // a mode 5 target npc with property tag 0x1d and no anchors ends the packet (RecordsReached)
-                        int reached = RecordsReached(dmg.Damage);
-                        for (int ti = 0; ti < reached; ti++)
+                        var t = dmg.Damage.Targets[ti];
+                        if (!Ms2.Ui.Skills.HitRecordGate.Runs(mode, t.Hits.Length)) continue;
+                        if (Ms2.Ui.Skills.HitRecordGate.Damages(mode, recordAttack, t.Hits.Length))
                         {
-                            var t = dmg.Damage.Targets[ti];
-                            if (!Ms2.Ui.Skills.HitRecordGate.Runs(mode, t.Hits.Length)) continue;
-                            if (Ms2.Ui.Skills.HitRecordGate.Damages(mode, recordAttack, t.Hits.Length))
-                            {
-                                npcs.Damaged(t.TargetId, byLocal);
-                                // vfunc_112's first part (pcbase.cpp:2870-2875), which FUN_141671c20 / OnDotDamageRecord /
-                                // OnSplashDamageRecord run before CNpc's death block: a record of the own PC hands the target to
-                                // the kill counter (UIKillCount::OnNpcKilled).
-                                if (KillCountOf?.Invoke() is { } killCount
-                                    && npcs.KillTarget(t.TargetId, out long killPrev, out long killCur, out bool killDead, out int killLevel))
-                                    killCount.OnHitRecord(dmg.Damage.OwnerId, Tracker.SelfObjectId, true, killPrev, killCur, killDead,
-                                        OwnLevel?.Invoke() ?? 0, killLevel);
-                                // vfunc_112 of the target: the target HP bar (PCBase / CNpc / MyPC, UpperHpBarController.Damaged)
-                                TargetBar()?.Damaged(t.TargetId, dmg.Damage.OwnerId, Tracker.SelfObjectId);
-                                // PCBase::vfunc_112 goes through vfunc_80: a local hit makes the member's bar, then shows it
-                                if (users.TryGetValue(t.TargetId, out var barHit)) EnsureBar(barHit)?.Hit(byLocal);
-                            }
-                            // the hit function's invoke effects (PC::vfunc_33 pc.cpp:891-893, vfunc_35 :1016; CNpc's alike):
-                            // event 1 for a cast or splash whose attack has them, the dot's own for vfunc_34
-                            PlayHitInvokeEffects(t.TargetId, mode, recordAttack);
-                            // the death push's record inputs (CNpc::vfunc_33 / vfunc_35); a dot (vfunc_34) has none
-                            var push = kind != NpcHitKind.Dot && npcs.Contains(t.TargetId)
-                                ? HitPushOf(dmg.Damage, t.TargetId, ref objectsFilled) : default;
-                            npcs.Hit(t.TargetId, kind, Ms2.Ui.Skills.NpcVibrate.TotalDamage(t.Hits), byLocal, owner,
-                                recordAttack, push, ownerBoss, ownerWeapon);
-                            // PC::vfunc_33 / 34 / 35 end with vfunc_113 (pc.cpp:963, :1006, :1086): the bush fade delay
-                            if (users.TryGetValue(t.TargetId, out var hit)) hit.HitTick = Math.Max(1u, (uint)Time.GetTicksMsec());
-                            else if (t.TargetId == Tracker.SelfObjectId) OwnHit((uint)Time.GetTicksMsec());   // MyPC::vfunc_113
-                            PlayRecordSounds(dmg.Damage, t, owner, byLocal, ownerBoss, ownerWeapon);
+                            npcs.Damaged(t.TargetId, byLocal);
+                            // vfunc_112's first part (pcbase.cpp:2870-2875), which FUN_141671c20 / OnDotDamageRecord /
+                            // OnSplashDamageRecord run before CNpc's death block: a record of the own PC hands the target to
+                            // the kill counter (UIKillCount::OnNpcKilled).
+                            if (KillCountOf?.Invoke() is { } killCount
+                                && npcs.KillTarget(t.TargetId, out long killPrev, out long killCur, out bool killDead, out int killLevel))
+                                killCount.OnHitRecord(dmg.Damage.OwnerId, Tracker.SelfObjectId, true, killPrev, killCur, killDead,
+                                    OwnLevel?.Invoke() ?? 0, killLevel);
+                            // vfunc_112 of the target: the target HP bar (PCBase / CNpc / MyPC, UpperHpBarController.Damaged)
+                            TargetBar()?.Damaged(t.TargetId, dmg.Damage.OwnerId, Tracker.SelfObjectId);
+                            // PCBase::vfunc_112 goes through vfunc_80: a local hit makes the member's bar, then shows it
+                            if (users.TryGetValue(t.TargetId, out var barHit)) EnsureBar(barHit)?.Hit(byLocal);
                         }
+                        // the hit function's invoke effects (PC::vfunc_33 pc.cpp:891-893, vfunc_35 :1016; CNpc's alike):
+                        // event 1 for a cast or splash whose attack has them, the dot's own for vfunc_34
+                        PlayHitInvokeEffects(t.TargetId, mode, recordAttack);
+                        // the death push's record inputs (CNpc::vfunc_33 / vfunc_35); a dot (vfunc_34) has none
+                        var push = kind != NpcHitKind.Dot && npcs.Contains(t.TargetId)
+                            ? HitPushOf(dmg.Damage, t.TargetId, ref objectsFilled) : default;
+                        npcs.Hit(t.TargetId, kind, Ms2.Ui.Skills.NpcVibrate.TotalDamage(t.Hits), byLocal, owner,
+                            recordAttack, push, ownerBoss, ownerWeapon);
+                        // PC::vfunc_33 / 34 / 35 end with vfunc_113 (pc.cpp:963, :1006, :1086): the bush fade delay
+                        if (users.TryGetValue(t.TargetId, out var hit)) hit.HitTick = Math.Max(1u, (uint)Time.GetTicksMsec());
+                        else if (t.TargetId == Tracker.SelfObjectId) OwnHit((uint)Time.GetTicksMsec());   // MyPC::vfunc_113
+                        PlayRecordSounds(dmg.Damage, t, owner, byLocal, ownerBoss, ownerWeapon);
                     }
-                    // mode 4 plays the owner's buff's invoke effect before its numbers (FUN_14171d820, scenestategame.cpp:5697)
-                    Ms2.Ui.Hud.DamageNumbers.InvokeBuff(dmg.Damage, isObject ??= Tracker.HasObject, buffsOf ??= BuffsOf);
-                    // the hit effects aim first: a tag 0x11 npc's aimed point is its record's number point (FUN_14171cdf0)
-                    // a mode 1 record's picks may wait for a later frame's pick budget, its numbers with it (PickCarry)
-                    if (dmg.Damage.Mode == 1) (damageCarry ??= new(runDamageHits ??= RunDamageHits)).Add((dmg.Damage, objectsFilled));
-                    else RunDamageHits((dmg.Damage, false), 0);
-                    PlayTamingMisses(dmg.Damage);
-                    OnRemoteMagics(dmg.Damage);
-                    break;
-                case UserBuffEvent ub:
-                    // OnBuff for another player or an npc (FUN_141bd1200 finds both); the own PC's list took it at once
-                    if (ub.Buff.OwnerObjectId == Tracker.SelfObjectId) { if (ub.Buff.Mode == Ms2.Net.Packets.BuffPacket.Remove) ownRemovals.Drained(ub.Buff.Key); }
-                    else if (users.TryGetValue(ub.Buff.OwnerObjectId, out var rb)) rb.Buffs.Apply(ub.Buff);
-                    else if (npcBuffs.TryGetValue(ub.Buff.OwnerObjectId, out var nb)) nb.Apply(ub.Buff);
-                    break;
-                case SkillUsedEvent used: OnSkillUse(used.Use); break;
-                case SkillSyncedEvent ss: OnSkillSync(ss.Sync); break;
-                case SkillCancelledEvent sc: OnSkillCancel(sc); break;
-                case NpcHpEvent hp:
-                    npcs.SetHp(hp.ObjectId, hp.Current, hp.Max);
-                    if (hp.Max > 0 && hp.Current <= 0) LiveSession.Instance?.InteractNpcs?.SetDead(hp.ObjectId, true);
-                    break;
-                case NpcAttackSpeedEvent asp: npcs.SetAttackSpeed(asp.ObjectId, asp.Current); break;
-                case NpcMoveSpeedEvent ms: npcs.SetMoveSpeed(ms.ObjectId, ms.Current); break;
-                case NpcStanceEvent st:
-                    npcs.Stance(st.ObjectId, st.Battle);
-                    if (LiveSession.LiveCheck) GD.Print($"live: npc {st.ObjectId} emotion {(st.Battle ? 1 : 0)}");
-                    break;
-                case NpcAddedEvent na:
-                    npcs.Add(na); NpcsAdded++;
-                    AddNpcBuffs(na.Npc);
-                    // the talkable byte FieldAddNpc reads (FUN_14174a560, scenestategame.cpp:3561) for InteractNpcAction
-                    LiveSession.Instance?.InteractNpcs?.Add(na.Npc.ObjectId, npcTable.Find(na.Npc.NpcId), na.Npc.Talkable,
-                        new Vec3(na.Npc.Position.X, na.Npc.Position.Y, na.Npc.Position.Z));
-                    if (na.Pet != null && npcs.Placed(na.Npc.ObjectId) != null) PetAdded?.Invoke(na.Pet);   // OnFieldAddPet after OnObjectCreated (scenestategame.cpp:9710-9731)
-                    break;
-                case PetTamingEvent pt: tamings?.Sync(pt.PetId, pt.Kind, pt.Point); break;
-                case NpcRemovedEvent nr:
-                    damageCarry?.FlushBoxOnly();   // the records read before the death or removal run first (PickCarry)
-                    npcs.Remove(nr.ObjectId, nr.Dead);
-                    if (!nr.Dead) tamings?.Remove(nr.ObjectId);    // CPet's teardown: RemoveTamingBarEntity
-                    // FieldDeadNpc keeps the corpse's buffs and their keep effects (CNpc::vfunc_125 leaves the AdditionalCliList)
-                    if (!nr.Dead) DropNpcBuffs(nr.ObjectId);
-                    // the corpse stays an object (and keeps its throttle) until a later FieldRemoveNpc removes the body, or the field goes
-                    if (!nr.Dead) hitEffects.Remove(nr.ObjectId);
-                    if (!nr.Dead) NpcMagicOwnerRemoved(nr.ObjectId);
-                    if (nr.Dead) LiveSession.Instance?.InteractNpcs?.SetDead(nr.ObjectId, true);
-                    else LiveSession.Instance?.InteractNpcs?.Remove(nr.ObjectId);
-                    break;
-                case NpcMovedEvent nm:
-                    npcs.Move(nm);
-                    {
-                        var mp = nm.Sync.Position.ToVector3();
-                        LiveSession.Instance?.InteractNpcs?.Move(nm.Sync.ObjectId, new Vec3(mp.X, mp.Y, mp.Z));
-                    }
-                    break;
-            }
+                }
+                // mode 4 plays the owner's buff's invoke effect before its numbers (FUN_14171d820, scenestategame.cpp:5697)
+                Ms2.Ui.Hud.DamageNumbers.InvokeBuff(dmg.Damage, isObject ??= Tracker.HasObject, buffsOf ??= BuffsOf);
+                // the hit effects aim first: a tag 0x11 npc's aimed point is its record's number point (FUN_14171cdf0)
+                // a mode 1 record's picks may wait for a later frame's pick budget, its numbers with it (PickCarry)
+                if (dmg.Damage.Mode == 1) (damageCarry ??= new(runDamageHits ??= RunDamageHits)).Add((dmg.Damage, objectsFilled));
+                else RunDamageHits((dmg.Damage, false), 0);
+                PlayTamingMisses(dmg.Damage);
+                OnRemoteMagics(dmg.Damage);
+                break;
+            case UserBuffEvent ub:
+                // OnBuff for another player or an npc (FUN_141bd1200 finds both); the own PC's list took it at once
+                if (ub.Buff.OwnerObjectId == Tracker.SelfObjectId) { if (ub.Buff.Mode == Ms2.Net.Packets.BuffPacket.Remove) ownRemovals.Drained(ub.Buff.Key); }
+                else if (users.TryGetValue(ub.Buff.OwnerObjectId, out var rb)) rb.Buffs.Apply(ub.Buff);
+                else if (npcBuffs.TryGetValue(ub.Buff.OwnerObjectId, out var nb)) nb.Apply(ub.Buff);
+                break;
+            case SkillUsedEvent used: OnSkillUse(used.Use); break;
+            case SkillSyncedEvent ss: OnSkillSync(ss.Sync); break;
+            case SkillCancelledEvent sc: OnSkillCancel(sc); break;
+            case NpcHpEvent hp:
+                npcs.SetHp(hp.ObjectId, hp.Current, hp.Max);
+                if (hp.Max > 0 && hp.Current <= 0) LiveSession.Instance?.InteractNpcs?.SetDead(hp.ObjectId, true);
+                break;
+            case NpcAttackSpeedEvent asp: npcs.SetAttackSpeed(asp.ObjectId, asp.Current); break;
+            case NpcMoveSpeedEvent ms: npcs.SetMoveSpeed(ms.ObjectId, ms.Current); break;
+            case NpcStanceEvent st:
+                npcs.Stance(st.ObjectId, st.Battle);
+                if (LiveSession.LiveCheck) GD.Print($"live: npc {st.ObjectId} emotion {(st.Battle ? 1 : 0)}");
+                break;
+            case NpcAddedEvent na:
+                npcs.Add(na); NpcsAdded++;
+                AddNpcBuffs(na.Npc);
+                // the talkable byte FieldAddNpc reads (FUN_14174a560, scenestategame.cpp:3561) for InteractNpcAction
+                LiveSession.Instance?.InteractNpcs?.Add(na.Npc.ObjectId, npcTable.Find(na.Npc.NpcId), na.Npc.Talkable,
+                    new Vec3(na.Npc.Position.X, na.Npc.Position.Y, na.Npc.Position.Z));
+                if (na.Pet != null && npcs.Placed(na.Npc.ObjectId) != null) PetAdded?.Invoke(na.Pet);   // OnFieldAddPet after OnObjectCreated (scenestategame.cpp:9710-9731)
+                break;
+            case PetTamingEvent pt: tamings?.Sync(pt.PetId, pt.Kind, pt.Point); break;
+            case NpcRemovedEvent nr:
+                damageCarry?.FlushBoxOnly();   // the records read before the death or removal run first (PickCarry)
+                npcs.Remove(nr.ObjectId, nr.Dead);
+                if (!nr.Dead) tamings?.Remove(nr.ObjectId);    // CPet's teardown: RemoveTamingBarEntity
+                // FieldDeadNpc keeps the corpse's buffs and their keep effects (CNpc::vfunc_125 leaves the AdditionalCliList)
+                if (!nr.Dead) DropNpcBuffs(nr.ObjectId);
+                // the corpse stays an object (and keeps its throttle) until a later FieldRemoveNpc removes the body, or the field goes
+                if (!nr.Dead) hitEffects.Remove(nr.ObjectId);
+                if (!nr.Dead) NpcMagicOwnerRemoved(nr.ObjectId);
+                if (nr.Dead) LiveSession.Instance?.InteractNpcs?.SetDead(nr.ObjectId, true);
+                else LiveSession.Instance?.InteractNpcs?.Remove(nr.ObjectId);
+                break;
+            case NpcMovedEvent nm:
+                npcs.Move(nm);
+                {
+                    var mp = nm.Sync.Position.ToVector3();
+                    LiveSession.Instance?.InteractNpcs?.Move(nm.Sync.ObjectId, new Vec3(mp.X, mp.Y, mp.Z));
+                }
+                break;
         }
     }
 
