@@ -18,19 +18,64 @@ namespace Ms2Godot.Ui;
 public partial class GlyphShadow : Node2D
 {
     readonly TextNode text;
-    readonly Color color;
-    readonly float blur, strength;          // blur: screen pixels (the filter's BlurX at the field's scale)
-    readonly Vector2 offset;                // label pixels
+    Color color;
+    float blur, strength;                   // blur: screen pixels (the filter's BlurX at the field's scale)
+    Vector2 offset;                         // label pixels
     readonly List<Texture2D> drawn = new(); // the pages the last draw uses stay alive while the cache can drop them
+    bool hasKey;
+    int drawnFontSize, drawnRamp;
+    float drawnRb;
+
+    /// <summary>How many blurred-shadow nodes were created (tests).</summary>
+    public static int Created;
+    /// <summary>How many in-place shadow updates queued a redraw (tests).</summary>
+    public static int UpdateRedraws;
 
     public GlyphShadow(TextNode text, Color color, float blur, float strength, Vector2 offset)
     {
+        Created++;
         this.text = text; this.color = color; this.blur = blur; this.strength = strength; this.offset = offset;
         Name = NodeName;
         ShowBehindParent = true;
+        RecordKey();
         // the label redraws: its text, settings or layout changed. Connected once for the shadow's life under that label,
         // not on every tree entry (a tooltip's fields enter and leave the tree once per hover)
         text.Label.Draw += QueueRedraw;
+    }
+
+    void RecordKey()
+    {
+        if (!text.HasSizedRuns && text.Label?.LabelSettings is { } ls)
+        {
+            float screen = ls.FontSize * text.RasterScale;
+            drawnFontSize = ls.FontSize;
+            drawnRamp = (int)TextNode.ShadowRampSize(screen);
+            drawnRb = Ms2.Ui.TextRescale.ShadowBlurKey(blur, drawnRamp, screen);
+            hasKey = true;
+        }
+        else hasKey = false;
+    }
+
+    /// <summary>Updates the shadow's parameters in place without recreating the node. Redraws only when the colour,
+    /// strength, offset, label font size, shadow ramp size or raster blur radius actually changed.</summary>
+    public void Update(Color nextColor, float nextBlur, float nextStrength, Vector2 nextOffset)
+    {
+        if (hasKey && !text.HasSizedRuns && text.Label?.LabelSettings is { } ls
+            && nextColor == color && nextStrength == strength && nextOffset == offset && ls.FontSize == drawnFontSize)
+        {
+            float screen = ls.FontSize * text.RasterScale;
+            int ramp = (int)TextNode.ShadowRampSize(screen);
+            float rb = Ms2.Ui.TextRescale.ShadowBlurKey(nextBlur, ramp, screen);
+            if (ramp == drawnRamp && rb == drawnRb)
+            {
+                blur = nextBlur;
+                return;
+            }
+        }
+        color = nextColor; blur = nextBlur; strength = nextStrength; offset = nextOffset;
+        RecordKey();
+        UpdateRedraws++;
+        QueueRedraw();
     }
 
     /// <summary>Lets go of the label (a filter change replaces the shadow while the label stays) and frees the shadow.</summary>
@@ -49,7 +94,9 @@ public partial class GlyphShadow : Node2D
         drawn.Clear();
         var label = text.Label;
         var ls = label.LabelSettings;
-        if (ls?.Font == null || string.IsNullOrEmpty(text.EngineText) || color.A <= 0) return;
+        if (ls?.Font == null) return;
+        RecordKey();
+        if (string.IsNullOrEmpty(text.EngineText) || color.A <= 0) return;
         var font = ls.Font;
         var lines = text.ShownLines();
         bool placed = false;

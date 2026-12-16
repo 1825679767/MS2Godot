@@ -34,6 +34,7 @@ public partial class WorldMapZoomDriver : Node
     HudScene hud;
     WorldMapController map;
     int stage, wait, step, clicks;
+    int zoomShadowCreated0, zoomRescaleLayouts0, zoomShapedOut0, zoomShapedIn0, zoomShadowRedraws0;
     double openX, openY;
     Rect2 openHit;
     uint field;
@@ -221,15 +222,37 @@ public partial class WorldMapZoomDriver : Node
                 openHit = Bounds(openFieldHit);
                 CheckView("open");
                 GD.Print($"world map zoom: open on field {field} at {openX},{openY}");
+                zoomShadowCreated0 = GlyphShadow.Created;
+                zoomShadowRedraws0 = GlyphShadow.UpdateRedraws;
+                zoomRescaleLayouts0 = TextNode.RescaleLayouts;
+                zoomShapedOut0 = TextNode.ShapedBuilds;
                 step = 0; wait = 0; stage = 2;
                 return;
             case 2:
                 // one step a frame, out to the smallest and back in
                 if (step < WorldMapZoom.Steps) Zoom.StepBy(-1); else Zoom.StepBy(1);
                 CheckView($"step {step + 1}");
-                if (++step == WorldMapZoom.Steps && Zoom.Step != 0) bad.Add($"out to step {Zoom.Step}, not 0");
+                if (++step == WorldMapZoom.Steps)
+                {
+                    if (Zoom.Step != 0) bad.Add($"out to step {Zoom.Step}, not 0");
+                    zoomShapedIn0 = TextNode.ShapedBuilds;
+                }
                 if (step < 2 * WorldMapZoom.Steps) return;
                 if (Zoom.Step != WorldMapZoom.Steps) bad.Add($"back in to step {Zoom.Step}");
+                {
+                    int shadowNew = GlyphShadow.Created - zoomShadowCreated0;
+                    int shadowRedraws = GlyphShadow.UpdateRedraws - zoomShadowRedraws0;
+                    int labelLayouts = TextNode.RescaleLayouts - zoomRescaleLayouts0;
+                    int shapedOut = zoomShapedIn0 - zoomShapedOut0;
+                    int shapedIn = TextNode.ShapedBuilds - zoomShapedIn0;
+                    GD.Print($"world map zoom: 20-step sweep text churn: shadowCreated={shadowNew} shadowRedraws={shadowRedraws} labelLayouts={labelLayouts} shapedOut={shapedOut} shapedIn={shapedIn}");
+                    if (shadowNew != 0) bad.Add($"20-step sweep recreated {shadowNew} GlyphShadow nodes");
+                    // 204 visible tiles x 20 steps = ~4080 rescale calls; only the ~2-4 ramp crossings per direction may touch Label
+                    if (labelLayouts > 1200) bad.Add($"20-step sweep re-laid out labels {labelLayouts} times (expected only on ramp crossings)");
+                    // On the return sweep every single-paragraph tile hits SharedText (bit-identical width & line spacing);
+                    // only multi-line (\n) tile names re-shape at the ~2 ramp crossings (~147 vs >2000 before the fix).
+                    if (shapedIn > 200) bad.Add($"return zoom sweep ran TextServer shaping {shapedIn} times instead of hitting SharedText");
+                }
                 Zoom.StepTo(WorldMapZoom.Steps / 2, 900, 600);
                 if (map.LocateButton is not { } button) { Finish(false, "no locate button"); return; }
                 var r = button.GetBounds(null);

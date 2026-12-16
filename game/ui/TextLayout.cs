@@ -251,6 +251,9 @@ public partial class TextNode
         }
     }
 
+    /// <summary>How many paragraphs ran TextServer shaping (cache misses in <see cref="BuildLayout"/>; tests).</summary>
+    public static int ShapedBuilds;
+
     List<LayoutLine> BuildLayout(string t)
     {
         var res = new List<LayoutLine>();
@@ -341,6 +344,7 @@ public partial class TextNode
                 pstart = pend + 1;
                 continue;
             }
+            ShapedBuilds++;
             var rid = ts.CreateShapedText();
             ts.ShapedTextSetDirection(rid, TextServer.Direction.Ltr);
             // the zero-width space ends the paragraph's last run (an empty paragraph: a run of its own, at its line break's size)
