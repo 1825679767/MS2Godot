@@ -237,6 +237,7 @@ public class SkillTierTickTests
     {
         "Key", "CasterId", "OwnerId", "StartTick", "EndTick", "Id", "Level", "Shield", "ShieldMax", "FromList", "KeepEffect",
         "IsValid", "RemainTicks", "Duration", "SortOrder", "Summed", "IsActive", "IsOwnContinuousKeepEffect",
+        "RemainOverride", "DurationOverride", "ImmediateTimer",   // the shown timer only (a buff whose countdown follows another clock)
     };
 
     [Test]

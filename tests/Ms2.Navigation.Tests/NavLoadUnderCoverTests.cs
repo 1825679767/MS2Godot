@@ -16,10 +16,10 @@ public class NavLoadUnderCoverTests
         int start = text.IndexOf("NavDebug.Start(", StringComparison.Ordinal);
         int build = text.IndexOf("fb.BuildSteps(", StringComparison.Ordinal);
         int wait = text.IndexOf("while (!nav.Loaded) await NextFrame();", StringComparison.Ordinal);
-        int shown = text.IndexOf("contents.Start(map", StringComparison.Ordinal);
+        int shown = text.IndexOf("contents.FinishStart(map", StringComparison.Ordinal);
         Assert.That(start, Is.GreaterThanOrEqualTo(0), "Field.cs: no NavDebug.Start");
         Assert.That(build, Is.GreaterThanOrEqualTo(0), "Field.cs: no fb.BuildSteps");
-        Assert.That(shown, Is.GreaterThanOrEqualTo(0), "Field.cs: no contents.Start");
+        Assert.That(shown, Is.GreaterThanOrEqualTo(0), "Field.cs: no contents.FinishStart");
         Assert.That(start, Is.LessThan(build), "the navmesh load starts before the field build, beside it");
         Assert.That(wait, Is.GreaterThan(build).And.LessThan(shown), "the loading screen waits for the navmesh before the field is shown");
     }
