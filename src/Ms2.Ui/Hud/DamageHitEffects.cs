@@ -113,8 +113,10 @@ public static class DamageHitEffects
             if (kind != 1 && sight.IsOutside(pos)) continue;   // the point is kXform.m_Translate, the aimed hit point
             // IsUpdateEnabled 0 (:3009-3014, :2806-2814): the effectHit only for an owner or a hit object of kind 1
             bool hitShown = !switches.UpdateOff || kind == 1 || target.Kind == 1;
-            // 0x73 on (:2790): no throttle (an empty name inserts nothing); off: c990's number and throttle (:3006, :3016-3022)
-            if (switches.Shutdown ? hitShown && damage.EffectHit.Length != 0 : hitShown && throttle.TryPlay(t.TargetId, damage.EffectHit, nowMs))
+            // 0x73 on (:2790): no throttle (an empty name inserts nothing); off: c990's number and throttle (:3006, :3016-3022),
+            // with own/pet hits isolated from other casters so party hits do not starve local hit effects
+            if (switches.Shutdown ? hitShown && damage.EffectHit.Length != 0
+                : hitShown && throttle.TryPlay(t.TargetId, damage.EffectHit, nowMs, HitEffectThrottle.IsOwn(kind)))
             {
                 OwnTagMagics.AlongAxes(dir, out var ax, out var ay, out var az);
                 into.Add(new DamageHitEffect(damage.EffectHit, 0, pos, ax, ay, az, kind));
@@ -179,7 +181,7 @@ public static class DamageHitEffects
             {
                 if (switches.OwnerHidden?.Invoke(d.OwnerId) == true) continue;   // c990 :2998 (the owner 0 is no PC)
                 if (kind != 1 && sight.IsOutside(at)) continue;
-                hit = hitShown && throttle.TryPlay(t.TargetId, damage.EffectHit, nowMs);
+                hit = hitShown && throttle.TryPlay(t.TargetId, damage.EffectHit, nowMs, HitEffectThrottle.IsOwn(kind));
             }
             if (hit)
                 into.Add(new DamageHitEffect(damage.EffectHit, 0, at, Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ, kind));

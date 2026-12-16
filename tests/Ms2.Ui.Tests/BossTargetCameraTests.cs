@@ -140,20 +140,20 @@ public class BossTargetCameraTests
     }
 
     /// <summary>The ease (vfunc_39 :261-288) with 99999906's speeds 0.0005 / 0.005 over 500..3000: the first frame after the
-    /// start takes the placed camera; then the player moves along x so the placed eye moves by d with the same rotation and
-    /// the shown one moves dt * d * speed of the way: d 1000 gives r 0.2 and speed 0.2 * 0.0005 + 0.8 * 0.005 = 0.0041
-    /// (t 0.41 at dt 0.1); d 4000 gives 0.0005 (t 0.2); d 100 gives 0.005 (t 0.05); d 30000 gives t 1.5 &gt; 1, which lands.</summary>
-    [TestCase(1000f, 0.41f)]
-    [TestCase(4000f, 0.2f)]
-    [TestCase(100f, 0.05f)]
-    [TestCase(30000f, 1f)]
+    /// start takes the placed camera; then at 60 fps the shown one moves t60 = d * speed / 60 of the way (identical to the
+    /// client's dt * d * speed at dt = 1/60): d 1000 gives r 0.2 and speed 0.0041 (t60 = 4.1 / 60); d 4000 gives 0.0005
+    /// (t60 = 2 / 60); d 100 gives 0.005 (t60 = 0.5 / 60); d 130000 gives t60 = 65 / 60 &gt; 1, which lands.</summary>
+    [TestCase(1000f, 4.1f / 60f)]
+    [TestCase(4000f, 2f / 60f)]
+    [TestCase(100f, 0.5f / 60f)]
+    [TestCase(130000f, 1f)]
     public void TheShownCameraEasesBySpeedOverDistance(float d, float t)
     {
         var c = Camera(Field99999906());
         c.Start(Vector3.Zero, null);
-        c.Frame(0.1f, Vector3.Zero, Vector3.Zero, null);
+        c.Frame(1f / 60f, Vector3.Zero, Vector3.Zero, null);
         var from = c.Shown.Position;
-        c.Frame(0.1f, Vector3.Zero, new Vector3(d, 0, 0), null);
+        c.Frame(1f / 60f, Vector3.Zero, new Vector3(d, 0, 0), null);
         Near(c.Placed.Position - from, new Vector3(d, 0, 0), 1e-2f);
         Near(c.Shown.Position, from + new Vector3(d * t, 0, 0), 1e-2f);
         Assert.That(c.Shown.Rotation, Is.EqualTo(c.Placed.Rotation));
@@ -161,23 +161,25 @@ public class BossTargetCameraTests
     }
 
     /// <summary>The near blend (:211-239): a gap of 10 or less that is not nearly 0 starts it with blend 0 that frame; the next
-    /// frames within 10 add dt to the time and add Ease(time / 3, 3) = (e^(5 time / 3) - 1) / 147.41316 to the fraction;
-    /// a gap of 10 or more ends it.</summary>
+    /// frames within 10 add dt to the time and add Ease(time / 3, 3) = (e^(5 time / 3) - 1) / 147.41316 to t60, scaled to dt
+    /// as 1 - (1 - t60)^(dt * 60); a gap of 10 or more ends it.</summary>
     [Test]
     public void ANearGapBlendsIn()
     {
         var c = Camera(Field2000207());     // speed 0.01 at any gap
         c.Start(Vector3.Zero, null);
-        c.Frame(0.1f, Vector3.Zero, Vector3.Zero, null);
+        c.Frame(1f / 60f, Vector3.Zero, Vector3.Zero, null);
         float x0 = c.Shown.Position.X;
-        // gap 8: the blend starts at 0, t = 0.1 * 8 * 0.01 = 0.008
+        // gap 8: the blend starts at 0, t60 = 8 * 0.01 / 60, at dt = 0.1 (6 frames) t = 1 - (1 - t60)^6
         c.Frame(0.1f, Vector3.Zero, new Vector3(8, 0, 0), null);
         float x1 = c.Shown.Position.X;
-        Assert.That(x1 - x0, Is.EqualTo(8 * 0.008f).Within(1e-3f));
-        // gap 8 - 0.064 = 7.936: time 0.3, blend (e^0.5 - 1) / 147.41316 = 0.0044007, t = 0.3 * 7.936 * 0.01 + 0.0044007
+        float t1 = 1f - MathF.Pow(1f - 8f * 0.01f / 60f, 0.1f * 60f);
+        Assert.That(x1 - x0, Is.EqualTo(8f * t1).Within(1e-3f));
+        // next frame dt = 0.3: time 0.3, blend (e^0.5 - 1) / 147.41316, t60 = gap * 0.01 / 60 + blend
         c.Frame(0.3f, Vector3.Zero, new Vector3(8, 0, 0), null);
-        float gap = 8 - (x1 - x0);
-        float want = 0.3f * gap * 0.01f + (MathF.Exp(0.5f) - 1f) / 147.41316f;
+        float gap = 8f - (x1 - x0);
+        float t60 = gap * 0.01f / 60f + (MathF.Exp(0.5f) - 1f) / 147.41316f;
+        float want = 1f - MathF.Pow(1f - t60, 0.3f * 60f);
         Assert.That(c.Shown.Position.X - x1, Is.EqualTo(gap * want).Within(1e-3f));
     }
 
@@ -331,5 +333,67 @@ public class BossTargetCameraTests
     {
         var c = new BossTargetCamera(Follow);
         Assert.That(c.LerpSpeed(gap), Is.EqualTo(want).Within(1e-6f));
+    }
+
+    /// <summary>
+    /// Frame-rate-independent easing (CBossTargetCamera::vfunc_39 @0x140a37dd0, bosstargetcamera.cpp:278-288):
+    /// matches the original client formula exactly at 60 fps (t = dist * speed / 60 + blend), keeps the same
+    /// t60 > 1 snap threshold at 60 / 144 / 240 fps, and tracks the same curve across 60 / 144 / 240 fps for both
+    /// large-gap ease and near-gap (<= 10) blend.
+    /// </summary>
+    [Test]
+    public void EasingMatchesOriginalAt60FpsAndStaysConsistentAt144And240Fps()
+    {
+        // Exact 60 fps check: d = 1000 on 99999906 has speed 0.0041, t60 = 1000 * 0.0041 / 60
+        var c60Exact = Camera(Field99999906());
+        c60Exact.Start(Vector3.Zero, null);
+        c60Exact.Frame(1f / 60f, Vector3.Zero, Vector3.Zero, null);
+        var from = c60Exact.Shown.Position;
+        c60Exact.Frame(1f / 60f, Vector3.Zero, new Vector3(1000, 0, 0), null);
+        float wantT60 = 1000f * 0.0041f / 60f;
+        Near(c60Exact.Shown.Position, from + new Vector3(1000f * wantT60, 0, 0), 1e-3f);
+
+        // Snap threshold invariance (t60 > 1): on Field2000207 (speed 0.01), d = 6500 gives t60 = 1.0833 > 1 -> snap at 60, 144, 240 fps
+        foreach (int fps in new[] { 60, 144, 240 })
+        {
+            var snap = Camera(Field2000207());
+            snap.Start(Vector3.Zero, null);
+            snap.Frame(1f / fps, Vector3.Zero, Vector3.Zero, null);
+            snap.Frame(1f / fps, Vector3.Zero, new Vector3(6500, 0, 0), null);
+            Near(snap.Shown.Position, snap.Placed.Position, 1e-3f);
+        }
+
+        // Trajectory parity across 60 / 144 / 240 fps over 1.0 s (both large gap and near-gap blend)
+        static (float Mid, float End) RunGap(BossTargetCameraData data, float gap, int fps, float seconds)
+        {
+            var c = Camera(data);
+            c.Start(Vector3.Zero, null);
+            c.Frame(1f / fps, Vector3.Zero, Vector3.Zero, null);
+            float startX = c.Shown.Position.X;
+            int steps = (int)MathF.Round(seconds * fps);
+            float mid = 0;
+            for (int i = 1; i <= steps; i++)
+            {
+                c.Frame(1f / fps, Vector3.Zero, new Vector3(gap, 0, 0), null);
+                if (i == steps / 2) mid = c.Shown.Position.X - startX;
+            }
+            return (mid, c.Shown.Position.X - startX);
+        }
+
+        // Near-gap (gap = 8, triggers 3 s blend): raw per-frame blend ran 2.4x/4x faster at 144/240 fps
+        var b60 = RunGap(Field2000207(), 8f, 60, 1.0f);
+        var b144 = RunGap(Field2000207(), 8f, 144, 1.0f);
+        var b240 = RunGap(Field2000207(), 8f, 240, 1.0f);
+        Assert.That(MathF.Abs(b144.Mid - b60.Mid), Is.LessThan(0.15f), $"near mid 144 {b144.Mid:F4} vs 60 {b60.Mid:F4}");
+        Assert.That(MathF.Abs(b240.Mid - b60.Mid), Is.LessThan(0.15f), $"near mid 240 {b240.Mid:F4} vs 60 {b60.Mid:F4}");
+        Assert.That(MathF.Abs(b144.End - b60.End), Is.LessThan(0.15f), $"near end 144 {b144.End:F4} vs 60 {b60.End:F4}");
+        Assert.That(MathF.Abs(b240.End - b60.End), Is.LessThan(0.15f), $"near end 240 {b240.End:F4} vs 60 {b60.End:F4}");
+
+        // Large-gap (gap = 4000, speed 0.01 -> t60 = 0.667 initially): raw dt diverged heavily at 144/240 fps
+        var f60 = RunGap(Field2000207(), 4000f, 60, 0.25f);
+        var f144 = RunGap(Field2000207(), 4000f, 144, 0.25f);
+        var f240 = RunGap(Field2000207(), 4000f, 240, 0.25f);
+        Assert.That(MathF.Abs(f144.End - f60.End) / 4000f, Is.LessThan(0.05f), $"far end 144 {f144.End:F2} vs 60 {f60.End:F2}");
+        Assert.That(MathF.Abs(f240.End - f60.End) / 4000f, Is.LessThan(0.05f), $"far end 240 {f240.End:F2} vs 60 {f60.End:F2}");
     }
 }

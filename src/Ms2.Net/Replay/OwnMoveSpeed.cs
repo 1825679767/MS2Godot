@@ -42,4 +42,31 @@ public sealed class OwnMoveSpeed
         if (!mounted && onWater) f = (float)((double)f * (double)(1.0f + swimAbilityRate) + 0.000001);
         return f;
     }
+
+    /// <summary>
+    /// StateWalk::vfunc_9 (@0x141800580, statewalk.cpp:337-372) on a Ridee (class 0x6200045): computes the gait rate via
+    /// Ridee::vfunc_115 (@0x141706490, ridee.cpp:862-865) -> PC::vfunc_115 (<see cref="RemotePcStates.GaitRate"/>) with
+    /// effective speed (vfunc_95), Ridee::GetRunSpeed (runRideSpeed, ridee.cpp:1029-1038), m_unk_180.m_y (walkSpeed,
+    /// ridee.cpp:430) and the rider's scale rate (vfunc_97). Action key is runXMotion (0x1f) in sub 0x17, WALK (0x1d) when
+    /// WalkMode (0x19) or walking gait (!isRun), else RUN (0x1c).
+    /// </summary>
+    public static float MountWalkGait(float effectiveSpeed, float runRideSpeed, float walkSpeed, float scaleRate,
+        bool walkMode, bool walkRunX, out bool isRun)
+    {
+        float rate = RemotePcStates.GaitRate(effectiveSpeed, runRideSpeed, walkSpeed, scaleRate, out isRun);
+        if (walkMode && !walkRunX) isRun = false;
+        return rate;
+    }
+
+    /// <summary>
+    /// StateSwim::vfunc_9 (@0x1417fac90, stateswim.cpp:228-260) on a Ridee: water-runners (FUN_1417fb370) pass the row's
+    /// runSpeed (m_unk_180.m_z, :238) and play runXMotion (0x1f) or RUN (0x1c); swimming mounts pass swimSpeed
+    /// (m_unk_180.m_w, :257) and play WATER_SWIM (0x31). Both pass walkSpeed (m_unk_180.m_y) and the rider's scale rate.
+    /// </summary>
+    public static float MountSwimGait(float effectiveSpeed, float rowRunSpeed, float swimSpeed, float walkSpeed,
+        float scaleRate, bool waterRunner)
+    {
+        float refSpeed = waterRunner ? rowRunSpeed : swimSpeed;
+        return RemotePcStates.GaitRate(effectiveSpeed, refSpeed, walkSpeed, scaleRate, out _);
+    }
 }

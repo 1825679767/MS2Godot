@@ -119,6 +119,22 @@ public partial class CharacterListScene : LobbyFieldScene
         h.Set(list, "selectedIndex", row);
     }
 
+    /// <summary>Steps the selected character row by <paramref name="delta"/> (-1 up, +1 down), including the empty create slot.</summary>
+    public bool PadStepRow(int delta)
+    {
+        if (!ListReady || delta == 0) return false;
+        int slots = controller.Characters.Count < controller.CharacterLimit
+            ? controller.Characters.Count + 1
+            : controller.Characters.Count;
+        int maxRow = Math.Min(controller.CharacterRows, slots) - 1;
+        if (maxRow < 0) return false;
+        int cur = ListIndex;
+        int next = cur < 0 ? 0 : Math.Clamp(cur + delta, 0, maxRow);
+        if (next == cur) return false;
+        SelectRow(next);
+        return true;
+    }
+
     /// <summary>The window point at the middle of row <paramref name="row"/>'s renderer (stage origin at UiScale.MovieOrigin, the
     /// stage at UiScale.For of the window), for a scripted mouse click; null without that row.</summary>
     public Vector2? RowPoint(int row)
@@ -140,6 +156,7 @@ public partial class CharacterListScene : LobbyFieldScene
     {
         base._EnterTree();
         LobbyLayout.UseWindowPixels(this);
+        FrontEndPadLayer.Ensure(this);
         Net.ProfileImageService.Images.Ready += ProfileImageReady;
     }
 

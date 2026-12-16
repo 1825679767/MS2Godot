@@ -66,7 +66,7 @@ public partial class HudScene
         if (!hudModel.Keys.IsKeyBoundToAction(IdOfKey(k), FieldShortcuts.MinimapExtendViewAction)) return;
         bool typing = UiFocus.IsTyping || InputBlock.TextFieldFocused();
         bool inField = MovieLayerHost.Layers.InFieldScene;
-        minimapSide.TabKeyPoll(k.Pressed && !FieldMoveCover.Up && inField, !k.Pressed, typing, true);
+        minimapSide.TabKeyPoll(k.Pressed && !FieldMoveCover.Up && inField, !k.Pressed, typing, Ms2Godot.Movement.MoveInput.IsAppActive);
     }
 
     /// <summary>
@@ -85,19 +85,41 @@ public partial class HudScene
 
     bool appFocused = true;
 
-    /// <summary>The window lost the focus (g_bAppActive 0): the held large map is let go (vfunc_13's first branch), no side of
-    /// a Ctrl, Shift, Alt or Windows key stays held (its release goes to the other window), and the compact skill control's
-    /// held pad prefix is dropped (CKeyTable::FindActiveKey / FindActiveComboPrefixKey, keytable.cpp:1648, :1672).</summary>
+    /// <summary>Clears held pickup/attack key levels and their live-session flags (focus loss, Photo Mode, scene exit).</summary>
+    void ClearHeldActionKeys()
+    {
+        keyPickupHeld = keyAttackHeld = padPickupHeld = padAttackHeld = false;
+        if (Net.LiveSession.Instance is { } live)
+        {
+            live.PickupKeyHeld = false;
+            live.AttackKeyHeld = false;
+        }
+    }
+
+    /// <summary>The window lost or gained focus (WM_ACTIVATE, windowservice.cpp:793-843, g_bAppActive): on loss, held keys
+    /// (large map, modifier sides, compact skill prefix, pickup/attack, fishing float) are released because the OS delivers
+    /// their key-ups to the newly focused window, and MS2InputService reads return false while inactive.</summary>
     public override void _Notification(int what)
     {
-        if (what == NotificationApplicationFocusIn || what == NotificationWMWindowFocusIn) appFocused = true;
+        if (what == NotificationApplicationFocusIn || what == NotificationWMWindowFocusIn)
+        {
+            appFocused = true;
+            Ms2Godot.Movement.MoveInput.WindowFocused = true;
+            if (what == NotificationApplicationFocusIn) SoundBuses.AppFocus(true);
+        }
         if (what == NotificationApplicationFocusOut || what == NotificationWMWindowFocusOut)
         {
             appFocused = false;
+            Ms2Godot.Movement.MoveInput.WindowFocused = false;
+            if (what == NotificationApplicationFocusOut) SoundBuses.AppFocus(false);
             keySides.Clear();
             skillCompact?.ClearHeldPrefix();
+            ClearHeldActionKeys();
+            ReleaseFishingKey();
+            Ms2Godot.Movement.PadPoll.StopRumble();
+            TriggerEditorDialog?.UnfoldDialog();
+            minimapSide?.TabKeyPoll(false, false, false, false);
         }
-        if (what == NotificationApplicationFocusOut) minimapSide?.TabKeyPoll(false, false, false, false);
     }
 
     /// <summary>

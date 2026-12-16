@@ -48,6 +48,7 @@ public partial class FieldContents : Node3D
     /// <summary>The cover of a field move under way, held by the tree root across the scene change (see <see cref="Enter"/>).</summary>
     static (CanvasLayer Overlay, LoadingMovie Loading) carried;
     int settleFrames = -1;
+    bool started;
     /// <summary>The time the settle's last frame was first held (<see cref="SettleHeld"/>), 0 while not held.</summary>
     long settleHeldSince;
     /// <summary>The longest the loading screen waits after the settle frames, for the npc bakes and the effect preload
@@ -57,7 +58,7 @@ public partial class FieldContents : Node3D
     /// files queued in the preload), or after <see cref="SettleHoldMs"/>.</summary>
     internal static bool SettleHeld(int waiting, double heldMs) => waiting > 0 && heldMs < SettleHoldMs;
     /// <summary>The field's settle is over and its loading screen was told to stop (or none was shown).</summary>
-    internal bool SettleDone => settleFrames < 0;
+    internal bool SettleDone => started && settleFrames < 0;
     /// <summary>The settle's wait on the pipelines the field's first frames compile (<see cref="PipelineWait"/>, from the
     /// settle's first frame): they compile under the loading screen, not in the first frames of play.</summary>
     PipelineWait pipelines;
@@ -97,7 +98,6 @@ public partial class FieldContents : Node3D
     {
         this.packs = packs; this.builder = builder; this.assets = assets;
         Name = "FieldContents";
-        AddToGroup(Group);
         Props = new FieldProps(builder);
         AddChild(Animations);   // a child from the start: a load stopped before Start frees it with the contents
     }
@@ -116,7 +116,28 @@ public partial class FieldContents : Node3D
     /// <summary>After the field is built: props, actors, npcs, portals; places the player at the arrival portal.</summary>
     public void Start(FieldMap map, string fieldName, Player player, bool offline)
     {
-        this.map = map; this.player = player; this.offline = offline;
+        if (!prepared) PrepareSync(map, fieldName, player, offline);
+        FinishStart(map, fieldName, player, offline);
+    }
+
+    bool prepared;
+    FieldNpcs preparedNpcs;
+    long preparedPropsMs, preparedNpcsMs;
+    string preparedPresence = "";
+
+    int EstimatePrepareSteps(FieldMap map, bool offline, bool npcs)
+    {
+        int est = Props.Entities.Count;
+        foreach (var e in map.Entities)
+        {
+            if (e.ModelName == "MS2Actor" || e.HasMixin("Actor")) est++;
+            else if (offline && npcs && e.HasMixin("SpawnPointNPC") && e.Bool("IsSpawnOnFieldCreate", true) && e.Bool("IsVisible", true)) est += 2;
+        }
+        return Math.Max(1, est);
+    }
+
+    bool ParseStartArgs()
+    {
         var args = TestHooks.Args();
         bool npcs = true;
         for (int i = 0; i < args.Length; i++)
@@ -137,11 +158,17 @@ public partial class FieldContents : Node3D
             if (args[i] == Flag.SANDBOX_NPC_NEAR && i + 1 < args.Length) shotNpcNear = MapXY(args[i + 1]);
             if (args[i] == Flag.SANDBOX_STAND && i + 1 < args.Length) shotStand = MapXY(args[i + 1]);
         }
+        return npcs;
+    }
+
+    void PrepareSync(FieldMap map, string fieldName, Player player, bool offline)
+    {
+        bool npcs = ParseStartArgs();
         try { fieldId = FieldData.FindByXBlock(packs, fieldName)?.Id ?? 0; } catch { }
         var sw = System.Diagnostics.Stopwatch.StartNew();
         Props.Gate = Animations;
         AddChild(Props.Build());
-        long tProps = sw.ElapsedMilliseconds;
+        preparedPropsMs = sw.ElapsedMilliseconds;
 
         var fnpcs = new FieldNpcs(packs, assets, builder) { Gate = Animations };
         var people = new Node3D { Name = "Characters" };
@@ -155,12 +182,128 @@ public partial class FieldContents : Node3D
         ActorParent = people;
         if (offline && npcs)
         {
-            try { fnpcs.SpawnNpcs(people, map, Npcs(packs), fieldId, offline ? Masks(packs) : null); }
+            try { fnpcs.SpawnNpcs(people, map, Npcs(packs), fieldId, Masks(packs)); }
             catch (Exception ex) { GD.PushWarning("npcs: " + ex.Message); }
             try { fnpcs.SpawnMobs(people, map, Npcs(packs), Regions(packs), fieldId); }
             catch (Exception ex) { GD.PushWarning("mobs: " + ex.Message); }
         }
-        long tNpcs = sw.ElapsedMilliseconds;
+        preparedNpcsMs = sw.ElapsedMilliseconds;
+        preparedPresence = "";
+        if (offline && fnpcs.Spawned.Count > 0)
+        {
+            try
+            {
+                var constants = Constants(packs);
+                var np = new NpcPresence(constants) { Viewer = player };
+                AddChild(np);
+                np.Build(fnpcs.Spawned, Ui(packs));
+                preparedPresence = $"; {np.Bodies} npc bodies, {np.NameTags} name tags";
+                spawned = fnpcs.Spawned;
+            }
+            catch (Exception ex) { GD.PushWarning("npc presence: " + ex.Message); }
+        }
+        preparedNpcs = fnpcs;
+        prepared = true;
+    }
+
+    /// <summary>
+    /// Time-sliced props, actors, stand-in NPCs, mobs, and NPC presence setup under a staged loading screen: yields to
+    /// <paramref name="budget"/> between items while the carried cover remains on the tree root and reports continuous
+    /// progress via <paramref name="progress"/>. Call <see cref="FinishStart"/> once the field is restored.
+    /// </summary>
+    public async System.Threading.Tasks.Task PrepareAsync(
+        FieldMap map,
+        string fieldName,
+        Player player,
+        bool offline,
+        Func<System.Threading.Tasks.Task> budget,
+        Action<int, int> progress = null)
+    {
+        if (budget == null) { PrepareSync(map, fieldName, player, offline); return; }
+        bool npcs = ParseStartArgs();
+        try { fieldId = FieldData.FindByXBlock(packs, fieldName)?.Id ?? 0; } catch { }
+        int total = EstimatePrepareSteps(map, offline, npcs), done = 0;
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        Props.Gate = Animations;
+        // Build animated props in one step (~50 ms on Tria): yielding between props calls Mesh.SurfaceGetArrays on
+        // consecutive frames, which triggers Godot's RenderingServer mesh_get_surface synchronization warning.
+        AddChild(Props.Build());
+        done += Props.Entities.Count;
+        progress?.Invoke(done, total);
+        await budget();
+        preparedPropsMs = sw.ElapsedMilliseconds;
+
+        var fnpcs = new FieldNpcs(packs, assets, builder) { Gate = Animations };
+        var people = new Node3D { Name = "Characters" };
+        AddChild(people);
+        foreach (var _ in fnpcs.PlaceActorsSteps(people, map))
+        {
+            progress?.Invoke(++done, total);
+            await budget();
+        }
+        TriggerActors = fnpcs.TriggerActors;
+        InteractActors = fnpcs.InteractActors;
+        BreakableActors = fnpcs.BreakableActors;
+        ReactionActors = fnpcs.ReactionActors;
+        Actors = fnpcs;
+        ActorParent = people;
+        if (offline && npcs)
+        {
+            try
+            {
+                foreach (var _ in fnpcs.SpawnNpcsSteps(people, map, Npcs(packs), fieldId, Masks(packs)))
+                {
+                    progress?.Invoke(++done, total);
+                    await budget();
+                }
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex) { GD.PushWarning("npcs: " + ex.Message); }
+            try
+            {
+                foreach (var _ in fnpcs.SpawnMobsSteps(people, map, Npcs(packs), Regions(packs), fieldId))
+                {
+                    progress?.Invoke(++done, total);
+                    await budget();
+                }
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex) { GD.PushWarning("mobs: " + ex.Message); }
+        }
+        preparedNpcsMs = sw.ElapsedMilliseconds;
+        preparedPresence = "";
+        if (offline && fnpcs.Spawned.Count > 0)
+        {
+            try
+            {
+                var constants = Constants(packs);
+                var np = new NpcPresence(constants) { Viewer = player };
+                AddChild(np);
+                foreach (var _ in np.BuildSteps(fnpcs.Spawned, Ui(packs)))
+                {
+                    progress?.Invoke(++done, total);
+                    await budget();
+                }
+                preparedPresence = $"; {np.Bodies} npc bodies, {np.NameTags} name tags";
+                spawned = fnpcs.Spawned;
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex) { GD.PushWarning("npc presence: " + ex.Message); }
+        }
+        progress?.Invoke(total, total);
+        preparedNpcs = fnpcs;
+        prepared = true;
+    }
+
+    /// <summary>Final synchronous step after <see cref="PrepareAsync"/> and field restore: attaches portals/live layers,
+    /// adopts the carried loading cover, arrives at the target portal, and enters settle frames.</summary>
+    public void FinishStart(FieldMap map, string fieldName, Player player, bool offline)
+    {
+        this.player = player;
+        this.offline = offline;
+        var fnpcs = preparedNpcs;
+        long tProps = preparedPropsMs, tNpcs = preparedNpcsMs;
+        string presence = preparedPresence;
         portals = new FieldPortals(map, fieldId, offline ? Masks(packs) : null);
         // live: the server's portal list (FieldPortal 0x48) and interact objects (InteractObject 0x63) bind this field's entities
         if (!offline && Ms2Godot.Net.LiveSession.Instance is { } lsPortals)
@@ -169,7 +312,6 @@ public partial class FieldContents : Node3D
             lsPortals.AttachInteractObjects(fieldName, map.Entities);
         }
         this.map = KeptAfterBuild(map);
-        string presence = "";
         if (!offline && player != null && Ms2Godot.Net.LiveSession.Instance is { } liveSession)
         {
             // a live field: the server's npcs (FieldAddNpc) are the ones to talk to, and the server answers the talk
@@ -201,11 +343,6 @@ public partial class FieldContents : Node3D
             try
             {
                 var constants = Constants(packs);
-                var np = new NpcPresence(constants) { Viewer = player };
-                AddChild(np);
-                np.Build(fnpcs.Spawned, Ui(packs));
-                presence = $"; {np.Bodies} npc bodies, {np.NameTags} name tags";
-                spawned = fnpcs.Spawned;
                 if (player != null) AddChild(talk = new NpcTalk(packs, fnpcs.Spawned.Where(x => !x.Mob).ToList(), player, constants) { FieldId = fieldId });
                 // the emoticons after the name tags: their layer is drawn above
                 AddChild(emoticons = new NpcEmoticons(Ui(packs), constants, talk, fnpcs.Spawned.Where(x => !x.Mob)) { Viewer = player });
@@ -227,10 +364,10 @@ public partial class FieldContents : Node3D
         {
             // the field is loaded: the loading screen shows 100%, then fades once the new field has drawn. A portal move's
             // cover was started before the move and is still up; a move without one (first entry) starts it here.
-            if (!adopted) ShowLoading(Travel.LoadingImage, Travel.LoadingTip);
+            if (!adopted) ShowLoading(Travel.LoadingImage, Travel.LoadingTip, hasLocalPlayer: false);
             // entered under the loading screen: no input until it has faded (OnLoadingClosed); with none, at once
             if (loading != null) Ms2.Ui.FieldMoveCover.Raise(); else Ms2.Ui.FieldMoveCover.Lower();
-            if (Load != null && Load.Total > 0) loading?.Progress(Load.Count, Load.Total); else loading?.Progress(1, 1);
+            loading?.Progress(Ms2.Ui.LoadingProgressController.ProgressScaleTotal, Ms2.Ui.LoadingProgressController.ProgressScaleTotal);
             settleFrames = 3;
             pipelines = default;
             pipelinesSince = 0;
@@ -240,6 +377,10 @@ public partial class FieldContents : Node3D
         // field through the loading screen, so its NotifyFadeInComplete always comes
         else if (talk != null) Callable.From(OnLoadingClosed).CallDeferred();
         else Ms2.Ui.FieldMoveCover.Lower();
+        // Publish to tree group, Current, and SettleDone only once the field is restored and FinishStart has adopted its cover.
+        started = true;
+        AddToGroup(Group);
+        Current = this;
         if (shotDir != null && player != null) { if (offline) PlanShots(); else PlanLiveTalk(); }
     }
 
@@ -313,13 +454,24 @@ public partial class FieldContents : Node3D
     }
 
     /// <summary>
-    /// The loading screen's showGuide (UILoadingProgress::StartProgress @0x1419dfa60, uiloadingprogress.cpp:89-95): the
-    /// client's is true while the local player's level is below a client constant (GetClientConstants() + 0x6e28); the
-    /// sandbox character is level 1, below it. The movie's startProgress makes a new input guide each time and only hides
-    /// the last one, and the client keeps one UILoadingProgress for the process (uiservice.cpp:2337), so each move adds a
-    /// hidden guide to the loading screen while it is true, there as here. STILL-OPEN: the constant's name and value.
+    /// Master toggle for the loading screen's input guide (headless checks set this false so repeated low-level moves do
+    /// not count the movie's own hidden guide clips as leaks). Actual visibility follows
+    /// UILoadingProgress::StartProgress (@0x1419dfa60, uiloadingprogress.cpp:89-95): false when there is no local player
+    /// (first entry from character select), otherwise <c>playerLevel &lt; ClientConstants.KeyboardGuideShowLevel</c>
+    /// (clientconstants.h:455 +0x6e28, unit_1402ab440_constantsblocks.cpp:1050).
     /// </summary>
     public static bool ShowInputGuide = true;
+
+    /// <summary>Computes showGuide per UILoadingProgress::StartProgress (uiloadingprogress.cpp:89-95).</summary>
+    bool ShouldShowInputGuide(bool hasLocalPlayer)
+    {
+        if (!ShowInputGuide || !hasLocalPlayer) return false;
+        int? level = offline
+            ? Ms2Godot.Flow.Session.Chosen?.User.Level ?? Ms2Godot.Ui.StubHudData.Instance.Player.Level
+            : Ms2Godot.Net.LiveSession.Instance?.Me.User?.Level;
+        if (level is not { } lv) return false;
+        return Ms2.Ui.LoadingProgressController.ShouldShowGuide(true, lv, Constants(packs));
+    }
 
     /// <summary>The loading screen last started (by <see cref="CoverLoad"/> or a portal move), while it is up.</summary>
     static LoadingMovie shownCover;
@@ -355,10 +507,11 @@ public partial class FieldContents : Node3D
         }
         catch (Exception ex) { GD.PushWarning("loading screen: " + ex.Message); carried = (overlay, null); return true; }
         // the first entry: CNetworkService::OnLoginToGame sets the mode to 0x3ed, UILoadingProgress (networkservice.cpp:910),
-        // so the screen is the framed one (vfunc_52 is true on the lobby scene), not UILoadingProgressLobby's
+        // so the screen is the framed one (vfunc_52 is true on the lobby scene), not UILoadingProgressLobby's.
+        // No local player exists yet (WorldService::GetLocalPlayer() == nullptr, uiloadingprogress.cpp:90-91), so showGuide is 0.
         var picture = Picture(packs, Travel.LoadingImage);
         cover.Start(picture, picture == null ? screenShot ?? Capture(root.GetViewport()) : null,
-                    Travel.LoadingTip, ShowInputGuide, true, Travel.ProgressMap != 0);
+                    Travel.LoadingTip, showGuide: false, true, Travel.ProgressMap != 0);
         shownCover = cover;
         carried = (overlay, cover);
         return true;
@@ -446,10 +599,8 @@ public partial class FieldContents : Node3D
         return false;
     }
 
-    /// <summary>The field's contents in the tree (the mouse picks ask its action key).</summary>
+    /// <summary>The field's contents in the tree once started (the mouse picks ask its action key).</summary>
     public static FieldContents Current { get; private set; }
-
-    public override void _EnterTree() => Current = this;
 
     public override void _ExitTree()
     {
@@ -471,42 +622,33 @@ public partial class FieldContents : Node3D
 
     /// <summary>
     /// UILoadingProgress::StartProgress for a field move: the picture (or a screenshot when there is none), a random tip, and the
-    /// keyboard guide for a low-level character (the sandbox's is level 1).
+    /// keyboard guide when a local player is present and below <c>KeyboardGuideShowLevel</c>.
     /// </summary>
-    void ShowLoading(string image, string tip, Texture2D screenShot = null)
+    void ShowLoading(string image, string tip, Texture2D screenShot = null, bool hasLocalPlayer = true)
     {
         if (loading == null) return;
         var picture = Picture(packs, image);
-        loading.Start(picture, picture == null ? screenShot ?? Capture() : null, tip, ShowInputGuide, true, Travel.ProgressMap != 0);
+        loading.Start(picture, picture == null ? screenShot ?? Capture() : null, tip, ShouldShowInputGuide(hasLocalPlayer && player != null), true, Travel.ProgressMap != 0);
         shownCover = loading;
     }
 
     /// <summary>
     /// The loading screen over a screenshot of this field, then <paramref name="then"/>. The client's screenshot is the scene
-    /// without the UI: UILoadingProgress::FUN_1419e07a0 copies GetScreenshotBuffer(1), the GFx manager's render buffer
-    /// (GFxManager::GetRenderBuffer), into its background texture when the movie asks for img://...:screenShot, and every
-    /// HUD, name tag and prompt is a GFx movie. Ours are canvas layers, so they are hidden for the one frame captured.
+    /// without the UI: UILoadingProgress::FUN_1419e07a0 (@0x1419e07a0, uiloadingprogress.cpp:304-326) copies
+    /// GetScreenshotBuffer(1), the pre-GFx 3D render target, into its background texture when the movie asks for
+    /// img://...:screenShot, so the live UI never leaves the screen. Rendered offscreen via
+    /// <see cref="CharacterListScene.CaptureField"/> without hiding any live canvas layers.
     /// </summary>
-    void ShowLoadingOverField(string tip, Action then)
+    async void ShowLoadingOverField(string tip, Action then)
     {
-        var hidden = new List<CanvasLayer>();
-        void Hide(Node n)
-        {
-            if (n is CanvasLayer c && c.Layer >= 0 && c.Visible) { c.Visible = false; hidden.Add(c); }
-            foreach (var ch in n.GetChildren()) Hide(ch);
-        }
-        Hide(GetTree().Root);
-        DrawnFrame.After(GetTree(), drawn =>   // a frame without the layers (DrawnFrame)
-        {
-            // the field gone meanwhile (the session went back to the login scene) or its move given up: the hidden layers
-            // come back (the message box layer among them) and nothing is taken or shown over the scene that follows
-            bool gone = !IsInstanceValid(this) || !IsInsideTree() || (moveAbandoned != null && moveAbandoned());
-            var shot = drawn && !gone ? Capture() : null;
-            foreach (var c in hidden) if (IsInstanceValid(c)) c.Visible = true;
-            if (gone) return;
-            ShowLoading(null, tip, shot);
-            then();
-        });
+        var image = await CharacterListScene.CaptureField(this);
+        // the field gone meanwhile (the session went back to the login scene) or its move given up: nothing is shown over
+        // the scene that follows
+        bool gone = !IsInstanceValid(this) || !IsInsideTree() || (moveAbandoned != null && moveAbandoned());
+        if (gone) return;
+        var shot = image != null ? ImageTexture.CreateFromImage(image) : null;
+        ShowLoading(null, tip, shot);
+        then();
     }
 
     /// <summary>The viewport's last drawn frame, or null when no window can draw (headless or minimized: nothing to take).</summary>
@@ -662,7 +804,7 @@ public partial class FieldContents : Node3D
     public static void LeaveForLogin(SceneTree tree, int map)
     {
         Ms2.Ui.FieldMoveCover.Raise();
-        if (tree.GetFirstNodeInGroup(Group) is FieldContents here && here.IsInsideTree()) here.CoverLeave(map);
+        if (tree.GetFirstNodeInGroup(Group) is FieldContents here && here.IsInsideTree() && here.started) here.CoverLeave(map);
     }
 
     void CoverLeave(int target)
@@ -707,7 +849,7 @@ public partial class FieldContents : Node3D
             if (xblock == null) GD.Print($"field move: map {map} is not in the data, the default field loads");
             return Net.LiveSession.Decorate(xblock == null ? null : new Travel.Move(map, xblock, 0, (tree.GetFirstNodeInGroup(Group) as FieldContents)?.fieldId ?? 0));
         }
-        if (tree.GetFirstNodeInGroup(Group) is FieldContents here && here.IsInsideTree() && here.player != null)
+        if (tree.GetFirstNodeInGroup(Group) is FieldContents here && here.IsInsideTree() && here.started && here.player != null)
         {
             here.BeginMove(map, Build, ready, abandoned);
             return;
@@ -772,6 +914,7 @@ public partial class FieldContents : Node3D
                          $"{System.Diagnostics.Stopwatch.GetElapsedTime(pipelinesSince).TotalMilliseconds:0} ms (process frame {Engine.GetProcessFrames()})" +
                          (pipelines.Capped ? $"; cap of {PipelineWait.CapFrames} frames / {PipelineWait.CapMs:0} ms reached with compiles still coming" : ""));
             if (shotDir != null) Shot("loading_100.png");
+            (GetTree()?.CurrentScene as HudScene)?.ShowFieldNameOnEntry();   // CUIService::FUN_141adba40: field-name banner as HideLoadingProgress starts
             loading.Stop(true);       // UILoadingProgress::StopProgress: the 500 ms fade
         }
         if (shotWait > 0 && --shotWait == 0) { shotWait = -1; NextStep(true); }

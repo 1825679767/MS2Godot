@@ -157,16 +157,23 @@ public class GameOptionDialogTests
     sealed class Store : IExperimentalStore
     {
         public readonly Dictionary<string, bool> Values = new();
+        public readonly Dictionary<string, float> Numbers = new();
         public readonly Dictionary<string, string> Locks = new();
         public readonly List<string> Saves = new();
+        public readonly List<string> NumberSaves = new();
         public readonly HashSet<string> Hidden = new();
         public int Reads;
         public bool Get(string key) { Reads++; return Values.GetValueOrDefault(key); }
+        public float GetNumber(string key) { Reads++; return Numbers.TryGetValue(key, out var v) ? v : ExperimentalOptionPage.DefaultNumber(key); }
         public string Lock(string key) => Locks.GetValueOrDefault(key);
         public bool Shown(string key) => !Hidden.Contains(key);
         public void Save(IReadOnlyList<KeyValuePair<string, bool>> values)
         {
             foreach (var (k, v) in values) { Values[k] = v; Saves.Add($"{k}={v}"); }
+        }
+        public void SaveNumbers(IReadOnlyList<KeyValuePair<string, float>> values)
+        {
+            foreach (var (k, v) in values) { Numbers[k] = v; NumberSaves.Add($"{k}={v:0}"); }
         }
     }
 
@@ -241,7 +248,7 @@ public class GameOptionDialogTests
             Assert.That(o.Note, Does.EndWith(o.Key switch
             {
                 "path_tracing" => "Applies after a restart.",
-                "fsr" or "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file" or "screenshot_png" => "Applies at once.",
+                "fsr" or "hdr_output" or "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file" or "screenshot_png" or "original_hit_shake" => "Applies at once.",
                 _ => "Applies on the next map.",
             }), o.Key);
 
@@ -313,6 +320,97 @@ public class GameOptionDialogTests
         Assert.That(store.Values["pt_ray_reconstruction"], Is.True);
     }
 
+    /// <summary>The Experimental page's HDR toggle and peak/paper-white sliders fill, snap, save, drop on Cancel,
+    /// respect locks and reset to defaults.</summary>
+    [Test]
+    public void ExperimentalPageHdrSlidersFillSaveDropAndReset()
+    {
+        var store = new Store
+        {
+            Values = { ["hdr_output"] = true },
+            Numbers = { ["hdr_peak_nits"] = 1400f, ["hdr_paper_white_nits"] = 250f },
+            Locks = { ["hdr_paper_white_nits"] = "Set by the environment (MS2_HDR_PAPER_WHITE_NITS)." },
+        };
+        var (d, h, page, _) = OpenWithOwn(13, store);
+        var t = h.T;
+        d.Call("OnOpenTab", 13);
+        d.Call("OnTabInit", 13);
+        Assert.That(t.Selected["m_hdrOutput"], Is.True);
+        Assert.That(t.Values["m_hdrPeakNits"], Is.EqualTo(1400f));
+        Assert.That(t.Values["m_hdrPaperWhiteNits"], Is.EqualTo(250f));
+        Assert.That(t.Enabled["m_hdrPeakNits"], Is.True);
+        Assert.That(t.Enabled["m_hdrPaperWhiteNits"], Is.False);
+        Assert.That(t.Text["m_hdrPeakNitsNote"], Does.StartWith("1400 nits."));
+        Assert.That(t.Text["m_hdrPaperWhiteNitsNote"], Is.EqualTo("Set by the environment (MS2_HDR_PAPER_WHITE_NITS)."));
+
+        // Live drag updates note text via Update() before OnCloseTab / OnSave
+        t.Values["m_hdrPeakNits"] = 1524f;   // snaps to 1500
+        d.Update();
+        Assert.That(t.Text["m_hdrPeakNitsNote"], Does.StartWith("1500 nits."), "slider note refreshes live while dragging");
+        t.Values["m_hdrPeakNits"] = 1400f;
+        d.Update();
+        Assert.That(t.Text["m_hdrPeakNitsNote"], Does.StartWith("1400 nits."));
+
+        // Cancel drops slider edit
+        t.Values["m_hdrPeakNits"] = 1600f;
+        t.Values["m_hdrPaperWhiteNits"] = 100f;   // locked: ignored
+        d.Call("OnCloseTab");
+        Assert.That(d.IsNoPageChanged(), Is.False);
+        d.DropAllChanges();
+        Assert.That(page.SliderValue("hdr_peak_nits"), Is.EqualTo(1400f));
+        Assert.That(store.NumberSaves, Is.Empty);
+
+        // Save snaps and persists free slider only
+        d.Call("OnOpenTab", 13);
+        t.Values["m_hdrPeakNits"] = 1626f;   // snaps to 1650 (step 50)
+        t.Values["m_hdrPaperWhiteNits"] = 120f;
+        d.Call("OnSave");
+        Assert.That(store.NumberSaves, Is.EqualTo(new[] { "hdr_peak_nits=1650" }));
+        Assert.That(page.SliderValue("hdr_peak_nits"), Is.EqualTo(1650f));
+        Assert.That(page.SliderValue("hdr_paper_white_nits"), Is.EqualTo(250f));
+
+        // Reset restores free slider to default (1000), leaves locked slider at 250
+        store.NumberSaves.Clear();
+        store.Saves.Clear();
+        d.ResetPages(1);
+        Assert.That(t.Selected["m_hdrOutput"], Is.False);
+        Assert.That(t.Values["m_hdrPeakNits"], Is.EqualTo(HdrDisplay.DefaultPeakNits));
+        Assert.That(t.Values["m_hdrPaperWhiteNits"], Is.EqualTo(250f));
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EqualTo(new[] { "hdr_output=False" }));
+        Assert.That(store.NumberSaves, Is.EqualTo(new[] { "hdr_peak_nits=1000" }));
+    }
+
+    /// <summary>The client's Graphics page HDR option (GameOption displayHdr: bloom/glow + light dimmer) and the
+    /// Experimental page's HDR monitor output toggle are completely independent across all four combinations.</summary>
+    [TestCase(false, true)]
+    [TestCase(true, false)]
+    [TestCase(true, true)]
+    [TestCase(false, false)]
+    public void GraphicHdrAndExperimentalHdrMonitorOutputAreIndependent(bool graphicHdr, bool monitorHdr)
+    {
+        var store = new Store { Values = { ["hdr_output"] = !monitorHdr } };
+        var (d, h, page, _) = OpenWithOwn(13, store);
+        h.Opt.GraphicOption.DisplayHdr = !graphicHdr;
+        d.OnLoadComplete();
+
+        // Set Graphics -> m_hdr
+        d.Call("OnOpenTab", 6);
+        d.Call("OnTabInit", 6);
+        h.T.Selected["m_hdr"] = graphicHdr;
+        d.Call("OnCloseTab");
+
+        // Set Experimental -> m_hdrOutput
+        d.Call("OnOpenTab", 13);
+        d.Call("OnTabInit", 13);
+        h.T.Selected["m_hdrOutput"] = monitorHdr;
+        d.Call("OnSave");
+
+        Assert.That(h.Opt.GraphicOption.DisplayHdr, Is.EqualTo(graphicHdr), "GameOption displayHdr reflects Graphics m_hdr only");
+        Assert.That(store.Values["hdr_output"], Is.EqualTo(monitorHdr), "settings.cfg hdr_output reflects Experimental toggle only");
+        Assert.That(page.Value("hdr_output"), Is.EqualTo(monitorHdr));
+    }
+
     [Test]
     public void ExperimentalPageIncludesLosslessPngScreenshotOptionDefaultOff()
     {
@@ -331,6 +429,27 @@ public class GameOptionDialogTests
         d.ResetPages(1);
         d.Call("OnSave");
         Assert.That(store.Saves, Is.EqualTo(new[] { "screenshot_png=False" }));
+    }
+
+    [Test]
+    public void ExperimentalPageIncludesOriginalHitShakeInCombatGroupDefaultOff()
+    {
+        var store = new Store();
+        var (d, h, page, _) = OpenWithOwn(13, store);
+        d.Call("OnOpenTab", 13);
+        d.Call("OnTabInit", 13);
+        Assert.That(ExperimentalOptionPage.Sections.Any(s => s.Header == "Combat" && s.Options.Any(o => o.Key == "original_hit_shake")), Is.True);
+        Assert.That(page.Has("original_hit_shake"), Is.True);
+        Assert.That(page.Value("original_hit_shake"), Is.False, "default off = framerate-independent damped shake on");
+        Assert.That(h.T.Selected["m_originalHitShake"], Is.False);
+        h.T.Selected["m_originalHitShake"] = true;
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EqualTo(new[] { "original_hit_shake=True" }));
+        Assert.That(page.Value("original_hit_shake"), Is.True);
+        store.Saves.Clear();
+        d.ResetPages(1);
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EqualTo(new[] { "original_hit_shake=False" }));
     }
 
     static (GameOptionDialog, FakeHost) Open(FakeHost h = null)

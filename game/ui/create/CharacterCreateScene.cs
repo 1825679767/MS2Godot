@@ -33,6 +33,11 @@ public partial class CharacterCreateScene : LobbyFieldScene
 
     // ---- entry and exit (the game flow's API; stable) ----
 
+    /// <summary>The outgoing field frame to crossfade out over the new create/select field (set by GameFlow or SwitchTo).</summary>
+    public static ImageTexture EnterFrom;
+    const double CrossfadeSeconds = 0.4;
+    bool switching;
+
     /// <summary>The scene file the flow changes to.</summary>
     public const string ScenePath = "res://ui/charcreate.tscn";
 
@@ -103,7 +108,7 @@ public partial class CharacterCreateScene : LobbyFieldScene
     }
 
     static CharacterCreateScene current;
-    public override void _EnterTree() { base._EnterTree(); LobbyLayout.UseWindowPixels(this); current = this; }
+    public override void _EnterTree() { base._EnterTree(); LobbyLayout.UseWindowPixels(this); FrontEndPadLayer.Ensure(this); current = this; }
     public override void _ExitTree()
     {
         if (current == this) current = null;
@@ -176,9 +181,36 @@ public partial class CharacterCreateScene : LobbyFieldScene
         AddChild(layer);
         if (page == Page.Select) BuildSelect();
         else BuildCreate();
+        var fade = AddCrossfade(EnterFrom);
+        EnterFrom = null;
+        if (fade != null) StartCrossfade(fade);
         // the client sizes every movie to the back buffer: on a window resize the open dialogs align again
         // (UIDialog::vfunc_43 -> alignment), as on the login screen and the character list
         GetViewport().SizeChanged += QueueRelayout;
+    }
+
+    TextureRect AddCrossfade(ImageTexture from)
+    {
+        if (from == null) return null;
+        var top = new CanvasLayer { Name = "Crossfade", Layer = layer.Layer - 1 };
+        var rect = new TextureRect
+        {
+            Texture = from, Size = GetViewport().GetVisibleRect().Size,
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.Scale,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+        };
+        top.AddChild(rect);
+        AddChild(top);
+        return rect;
+    }
+
+    async void StartCrossfade(TextureRect fade)
+    {
+        await DrawnFrame.Next(GetTree());
+        if (!IsInstanceValid(this) || !IsInsideTree() || !IsInstanceValid(fade)) return;
+        var tween = CreateTween();
+        tween.TweenProperty(fade, "modulate:a", 0f, CrossfadeSeconds);
+        tween.TweenCallback(Callable.From(fade.GetParent().QueueFree));
     }
 
     bool relayoutQueued;
@@ -294,6 +326,50 @@ public partial class CharacterCreateScene : LobbyFieldScene
         return i >= 2 ? i - 2 : i + 2;
     }
 
+    int padCategory;
+
+    /// <summary>Pad navigation on the job pick page: steps to the previous or next enabled job tab.</summary>
+    public bool PadStepJob(int delta)
+    {
+        if (page != Page.Select || select == null || select.Jobs.Count == 0 || delta == 0) return false;
+        int cur = select.Jobs.FindIndex(j => j.JobCode == select.ShownJob);
+        int dir = delta > 0 ? 1 : -1;
+        int n = select.Jobs.Count;
+        int start = cur < 0 ? 0 : cur;
+        for (int step = 1; step <= n; step++)
+        {
+            int idx = (start + dir * step + n) % n;
+            if (!select.Jobs[idx].Enabled) continue;
+            if (idx == cur) return false;
+            ClickTab(idx);
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>Pad Confirm on the job pick page: advances to the character customization page.</summary>
+    public void PadConfirm()
+    {
+        if (page == Page.Select && select != null) ClickCreate();
+    }
+
+    /// <summary>Pad Cancel on character create: returns to character select from job pick, or to job pick from customize.</summary>
+    public void PadCancel()
+    {
+        if (page == Page.Select) ClickPrevScripted();
+        else if (page == Page.Create && create?.State == 1) create.OnCallback("OnSceneLobbySelect", Array.Empty<object>());
+    }
+
+    /// <summary>Pad navigation on the customization page: cycles the 7 appearance categories (0..6).</summary>
+    public bool PadStepCategory(int delta)
+    {
+        if (page != Page.Create || create?.State != 1 || createDialog?.Host == null || delta == 0) return false;
+        int next = FrontEndPad.StepCategoryIndex(create.Category, padCategory, delta, 7);
+        padCategory = next;
+        ClickCategory(next);
+        return true;
+    }
+
     // ---- create ----
 
     /// <summary>
@@ -389,9 +465,14 @@ public partial class CharacterCreateScene : LobbyFieldScene
         return nameChecker.CheckCharacterName(name, out var message) == 0 ? null : message;
     }
 
-    /// <summary>A page on another field: reload the scene (static state keeps the page, job and gender).</summary>
-    void SwitchTo(Page next)
+    /// <summary>A page on another field: capture the outgoing 3D field for a smooth crossfade, then reload the scene.</summary>
+    async void SwitchTo(Page next)
     {
+        if (switching) return;
+        switching = true;
+        var image = await CharacterListScene.CaptureField(this);
+        if (!IsInstanceValid(this) || !IsInsideTree()) return;
+        EnterFrom = image != null ? ImageTexture.CreateFromImage(image) : null;
         page = next;
         CallDeferred(MethodName.Reload);
     }

@@ -129,6 +129,7 @@ public partial class HudScene
     {
         if (TriggerEditorDialog is not { } dlg) return;
         if (e is not InputEventKey { Echo: false, Keycode: Key.Tab } k) return;
+        if (k.Pressed && !Ms2Godot.Movement.MoveInput.IsAppActive) return;
         if (k.Pressed) dlg.FoldDialog(UiFocus.IsTyping || Ms2.Ui.InputBlock.TextFieldFocused());
         else dlg.UnfoldDialog();
     }

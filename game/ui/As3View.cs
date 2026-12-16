@@ -54,7 +54,18 @@ public partial class As3View : Node2D
         }
         else if (what == NotificationEnterTree) { inTree.Add(this); imeOwner ??= this; }
         else if (what == NotificationExitTree) LeaveTree();
-        else if (what == (int)NotificationApplicationFocusIn || what == (int)NotificationApplicationFocusOut) ime.WindowFocusChanged();
+        else if (what == NotificationVisibilityChanged && !IsVisibleInTree()) { MouseOverUi = false; hitResult = false; hitMarks = -1; }
+        else if (what == (int)NotificationApplicationFocusIn || what == (int)NotificationApplicationFocusOut)
+        {
+            ime.WindowFocusChanged();
+            ClearActiveIme();
+        }
+        else if (what == NotificationOsImeUpdate && imeOwner == this)
+        {
+            string t = DisplayServer.ImeGetText();
+            var sel = DisplayServer.ImeGetSelection();
+            imeComp.Update(t, sel.X, sel.Y);
+        }
     }
     /// <summary>Advance the movie's frames in _Process (off for scripted captures that tick by hand).</summary>
     public bool AutoPlay = true;
@@ -125,11 +136,17 @@ public partial class As3View : Node2D
     /// <summary>MS2_PERF: called once with the time of the next _Process (ticks and display-list sync), then cleared.</summary>
     public Action<double> NextProcessMs;
 
+    /// <summary>Optional per-frame real-time step cap in seconds (0 = unclamped). Used by LoadingMovie during its
+    /// reveal fade-out so a heavy preceding frame cannot snap the fade halfway through on frame 1.</summary>
+    public double MaxAdvanceDelta;
+
     public override void _Process(double delta)
     {
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         if (imeOwner == this) SyncIme();
-        Advance(Ms2Godot.GameClock.Real(delta));   // the UI runs on the real clock
+        double step = Ms2Godot.GameClock.Real(delta);
+        if (MaxAdvanceDelta > 0) step = Ms2.Ui.LoadingProgressController.ClampRevealDelta(step, MaxAdvanceDelta);
+        Advance(step);   // the UI runs on the real clock
         double ms = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
         SpentMs += ms;
         if (NextProcessMs is { } report) { NextProcessMs = null; report(ms); }
@@ -201,8 +218,17 @@ public partial class As3View : Node2D
         SyncMs += System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
         var focus = Player.Focus as AsTextField;
         var fe = focus?.Tag as Entry;
+        var activeComp = focus != null && ReferenceEquals(focus, imeField) && imeComp.Active ? imeComp : null;
+        if (fe?.Content is FieldText ft && (activeComp != null || ft.HasIme)) ft.SyncIme(activeComp);
+        else if (fe?.Content is FieldNode fn && (activeComp != null || fn.HasIme)) fn.SetIme(activeComp);
         ShowSelection(focus, fe?.Content as FieldText);
-        caret.Update(focus, fe?.Holder, fe?.Content, caretTime);
+        caret.Update(focus, fe?.Holder, fe?.Content, caretTime, activeComp);
+        if (focus != null && ReferenceEquals(focus, imeField) && caret.TryGetScreenRect(out var sr))
+        {
+            var win = DisplayServer.WindowGetSize();
+            var (ix, iy, iw, ih) = Ms2.Ui.ImeComposition.ClampImeRect(sr.Position.X, sr.Position.Y, sr.Size.X, sr.Size.Y, win.X, win.Y);
+            ime.SyncRect(ix, iy, iw, ih, SetImePos, SetImeRect);
+        }
         caretTime = 0;
         if (Checks) Check();
     }
@@ -944,24 +970,10 @@ public partial class As3View : Node2D
         if (now - lastMouseTest <= 50) return;
         lastMouseTest = now;
         // a view leaving the tree (a scene change) has no viewport: no sample
-        if (!IsInsideTree() || GetViewport() is not { } vp) { MouseOverUi = false; hitMarks = -1; return; }
+        if (!IsInsideTree() || GetViewport() is not { } vp) { MouseOverUi = false; hitResult = false; hitMarks = -1; return; }
         var p = StagePoint(MousePosition(vp));
-        if (!IsVisibleInTree()) { MouseOverUi = false; hitMarks = -1; }
-        else
-        {
-            // the answer is the display list's at the point: with the point, the marks (and the point-test changes that are
-            // not marks) and the view's place all as at the last test, it is the last test's answer
-            var rt = Player.RT;
-            long marks = rt.DisplayMarks, other = rt.HitMarks;
-            if (p != hitPoint || marks != hitMarks || other != hitOther || moves != hitMoves || rt != hitRuntime)
-            {
-                hitPoint = p; hitMarks = marks; hitOther = other; hitMoves = moves; hitRuntime = rt;
-                HitTests++;
-                long h0 = System.Diagnostics.Stopwatch.GetTimestamp();
-                MouseOverUi = Player.HitTestShapes(p.X, p.Y);
-                HitMs += System.Diagnostics.Stopwatch.GetElapsedTime(h0).TotalMilliseconds;
-            }
-        }
+        if (!IsVisibleInTree()) { MouseOverUi = false; hitResult = false; hitMarks = -1; }
+        else MouseOverUi = CachedHitShapes(p);
         // Flag_NeedMouseUpdate (set after each advanced frame, sfr_gfx_01i.cpp:4107): the mouse's top-most entity is found
         // again at its last position (a drag keeps its own). The answer can only differ when this movie's display objects
         // were marked (its runtime's DisplayMarks; the script-mask re-marks after other movies' marks are not counted), an
@@ -992,45 +1004,86 @@ public partial class As3View : Node2D
     static readonly HashSet<As3View> inTree = new();
 
     // the window's IME (Ms2.Ui.WindowIme): on while a shown view's focus is an input field the IME may write into, synced once a frame by one
-    // view in the tree
+    // view in the tree, with inline preedit (Ms2.Ui.ImeComposition) and OS candidate popup rect positioned under the caret
     static readonly Ms2.Ui.WindowIme ime = new(on => DisplayServer.WindowSetImeActive(on));
+    static readonly Ms2.Ui.ImeComposition imeComp = new();
+    static readonly Action<int, int> SetImePos = (x, y) => DisplayServer.WindowSetImePosition(new Vector2I(x, y));
+    static readonly Action<int, int, int, int> SetImeRect = (x, y, w, h) => DisplayServer.WindowSetImeRect(new Rect2I(x, y, w, h));
     static As3View imeOwner;
+    static AsTextField imeField;
     static readonly Func<bool> Typing = () => UiFocus.IsTyping;
     static MouseButtonMask imeButtons;                      // the mouse buttons down at the last sync
+
+    /// <summary>True while an uncommitted OS IME composition string is active in a focused AS3 text field
+    /// (GFxManager::UpdateJapaneseImeComposition, uiswfentitymanager.cpp:301, :317).</summary>
+    public static bool ImeComposing => imeComp.Active && imeField != null;
+
+    static void ClearActiveIme()
+    {
+        if (imeField?.Tag is Entry e)
+        {
+            if (e.Content is FieldText ft && IsInstanceValid(ft)) ft.ClearIme();
+            else if (e.Content is FieldNode fn && IsInstanceValid(fn)) fn.ClearIme();
+        }
+        imeComp.Clear();
+        imeField = null;
+    }
 
     static void SyncIme()
     {
         var b = Input.GetMouseButtonMask();
         bool pressed = (b & ~imeButtons) != 0;
         imeButtons = b;
-        ime.Sync(ImeFieldFocused, Typing, pressed);
+        var active = FocusedImeField();
+        if (!ReferenceEquals(active, imeField))
+        {
+            ClearActiveIme();
+            imeField = active;
+        }
+        ime.Sync(active != null, Typing, pressed);
     }
 
-    /// <summary>Whether a shown view that takes keys has a field focused that takes the window's IME (no password field).</summary>
-    static bool ImeFieldFocused
+    /// <summary>The focused input field that takes the window's IME (no password or IME-disabled field), or null.</summary>
+    static AsTextField FocusedImeField()
     {
-        get
-        {
-            foreach (var v in inTree)
-                if (Ms2.Ui.WindowIme.WantsIme(v.Player?.Focus) && v.TakesKeys?.Invoke() != false
-                    && v.IsVisibleInTree() && v.IsProcessingUnhandledInput())
-                    return true;
-            return false;
-        }
+        if (UiFocus.IsTyping) return null;
+        foreach (var v in inTree)
+            if (v.Player?.Focus is AsTextField tf && Ms2.Ui.WindowIme.WantsIme(tf) && v.TakesKeys?.Invoke() != false
+                && v.IsVisibleInTree() && v.IsProcessingUnhandledInput())
+                return tf;
+        return null;
     }
 
     /// <summary>Whether a shown view that takes keys has an input field focused (a C# test first: the engine is asked
     /// only about such a view).</summary>
-    static bool InputFieldFocused
+    static bool InputFieldFocused => FocusedInputField(out _) != null;
+
+    /// <summary>
+    /// The focused editable AS3 <see cref="AsTextField"/> across all visible key-taking views (including password fields),
+    /// or null when none is focused. 0 B.
+    /// </summary>
+    internal static AsTextField FocusedInputField(out As3View ownerView)
     {
-        get
-        {
-            foreach (var v in inTree)
-                if (Ms2.Ui.WindowIme.TakesText(v.Player?.Focus) && v.TakesKeys?.Invoke() != false
-                    && v.IsVisibleInTree() && v.IsProcessingUnhandledInput())
-                    return true;
-            return false;
-        }
+        foreach (var v in inTree)
+            if (Ms2.Ui.WindowIme.TakesText(v.Player?.Focus) && v.TakesKeys?.Invoke() != false
+                && v.IsVisibleInTree() && v.IsProcessingUnhandledInput())
+            {
+                ownerView = v;
+                return (AsTextField)v.Player.Focus;
+            }
+        ownerView = null;
+        return null;
+    }
+
+    /// <summary>Viewport-space bounding rectangle of <paramref name="tf"/> (for virtual keyboard placement on focus).</summary>
+    internal Rect2 FieldScreenRect(AsTextField tf)
+    {
+        if (tf == null || !IsInsideTree()) return default;
+        var b = tf.GetBounds(null);
+        var xf = GetGlobalTransformWithCanvas();
+        var tl = xf * new Vector2((float)b.X, (float)b.Y);
+        var br = xf * new Vector2((float)(b.X + b.W), (float)(b.Y + b.H));
+        return new Rect2(tl, (br - tl).Abs());
     }
 
     static readonly List<As3View> focusLosers = new();
@@ -1054,16 +1107,20 @@ public partial class As3View : Node2D
     void LeaveTree()
     {
         inTree.Remove(this);
+        MouseOverUi = false;
+        hitResult = false;
+        hitMarks = -1;
         if (imeOwner != this) return;
         imeOwner = null;
         foreach (var v in inTree) { imeOwner = v; break; }
-        if (imeOwner == null) ime.Sync(false, Typing);      // the last view goes: its field's IME with it
+        if (imeOwner == null) { ClearActiveIme(); ime.Sync(false, Typing); }      // the last view goes: its field's IME with it
     }
 
     long moves;                                             // the syncs that found the view moved on screen (a deep sync)
     long retestMarks = -1, retestOther, retestMoves;        // DisplayMarks, HitMarks and moves at the last retest
     Vector2 hitPoint;                                       // the stage point, DisplayMarks, HitMarks and moves at the last
     long hitMarks = -1, hitOther, hitMoves;                 // mouse-over shape test (hitMarks -1: none to reuse), and the
+    bool hitResult;                                         // cached shape hit answer at hitPoint (immediate occlusion & 50 ms sample)
     Ms2.Avm2.Runtime hitRuntime;                            // runtime they were read from
     /// <summary>The mouse retests all movie views made since the start, and the milliseconds they took (frame-time runs).</summary>
     public static long Retests;
@@ -1084,14 +1141,32 @@ public partial class As3View : Node2D
         return a != b ? a > b : IsGreaterThan(other);
     }
 
-    /// <summary>Whether another view drawn over this one had its shapes under the mouse at its last 50 ms sample
-    /// (<see cref="MouseOverUi"/>, CUIService's hit test): no hit test of its own, so a view that covers nothing costs a
-    /// flag read.</summary>
+    /// <summary>Whether another view drawn over this one has its shapes under the mouse at its latest cached shape test
+    /// (refreshed at the frame's mouse position via <see cref="CachedHitShapes"/> so a previously covered intermediate view
+    /// cannot report a 50 ms-stale hitResult; O(1) cache hit when unchanged, 0 B alloc).</summary>
     bool Covered(Viewport vp)
     {
+        var mp = MousePosition(vp);
         foreach (var v in inTree)
-            if (v != this && v.MouseOverUi && v.TakesMouse && v.GetViewport() == vp && v.DrawnOver(this)) return true;
+            if (v != this && v.TakesMouse && v.GetViewport() == vp && v.DrawnOver(this) && v.CachedHitShapes(v.StagePoint(mp))) return true;
         return false;
+    }
+
+    /// <summary>Cached shape hit test at a stage point (MovieImpl::HitTest, HitTest_ShapesNoInvisible): reuses the last
+    /// answer while the stage point, DisplayMarks, HitMarks, view moves and runtime are unchanged (0 B/call).</summary>
+    bool CachedHitShapes(Vector2 stagePoint)
+    {
+        var rt = Player.RT;
+        long marks = rt.DisplayMarks, other = rt.HitMarks;
+        if (stagePoint != hitPoint || marks != hitMarks || other != hitOther || moves != hitMoves || rt != hitRuntime)
+        {
+            hitPoint = stagePoint; hitMarks = marks; hitOther = other; hitMoves = moves; hitRuntime = rt;
+            HitTests++;
+            long h0 = System.Diagnostics.Stopwatch.GetTimestamp();
+            hitResult = Player.HitTestShapes(stagePoint.X, stagePoint.Y);
+            HitMs += System.Diagnostics.Stopwatch.GetElapsedTime(h0).TotalMilliseconds;
+        }
+        return hitResult;
     }
 
     /// <summary>A mouse move this view takes (its shapes are under the mouse): the views it is drawn over do not see the
@@ -1114,9 +1189,8 @@ public partial class As3View : Node2D
     /// point itself, not at the last 50 ms sample of <see cref="MouseOverUi"/>.</summary>
     public bool HitsShapesAt(Vector2 viewport)
     {
-        if (!IsInsideTree() || !IsVisibleInTree()) return false;
-        var p = StagePoint(viewport);
-        return Player.HitTestShapes(p.X, p.Y);
+        if (!IsInsideTree() || !IsVisibleInTree()) { hitResult = false; hitMarks = -1; return false; }
+        return CachedHitShapes(StagePoint(viewport));
     }
 
     Vector2 StagePoint(Vector2 viewport) => GetGlobalTransformWithCanvas().AffineInverse() * viewport;
@@ -1203,25 +1277,48 @@ public partial class As3View : Node2D
         {
             case InputEventMouseMotion mm:
             {
+                if (!IsVisibleInTree()) { hitResult = false; hitMarks = -1; return; }
                 long m0 = System.Diagnostics.Stopwatch.GetTimestamp();
                 var p = StagePoint(mm.Position);
+                // Inter-dialog occlusion inside main.gfx is immediate on every WM_MOUSEMOVE; the 50 ms MouseOverUi cadence
+                // (CUIService::FUN_141aec760, uiservice.cpp:2896-2910) only gates 3D world input (AnyMouseOverUi).
+                bool over = CachedHitShapes(p);
                 Player.MouseMove(p.X, p.Y);
-                if (MouseOverUi) CoverBelow(mm);
+                if (over) CoverBelow(mm);
                 MouseMs += System.Diagnostics.Stopwatch.GetElapsedTime(m0).TotalMilliseconds;
-                if (!MouseOverUi) return;
+                if (!over) return;
                 break;
             }
             case InputEventMouseButton mb:
             {
                 bool over = HitsShapesAt(mb.Position);   // before the dispatch, which can take this view out of the tree
+                if (mb.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown)
+                {
+                    if (!over)
+                    {
+                        // Stage-level wheel-to-close listeners (PopupMenu, ServerListDialog) expect wheel events outside
+                        // their shapes to reach stage without consuming the wheel for views or the 3D camera below.
+                        if (mb.Pressed && IsVisibleInTree() && Player.Stage.hasEventListener("mouseWheel"))
+                        {
+                            var wp = StagePoint(mb.Position);
+                            Player.MouseMove(wp.X, wp.Y, covered: true);
+                            Player.WheelStage(mb.ButtonIndex == MouseButton.WheelUp ? 1 : -1);
+                        }
+                        return;
+                    }
+                    if (!mb.Pressed) break;
+                    var wp2 = StagePoint(mb.Position);
+                    Player.MouseMove(wp2.X, wp2.Y);
+                    // GFxMovieEventHandler (gfxmovieeventhandler.cpp:190-199, 447-452), GFxMovieMain::vfunc_30
+                    // (gfxmoviemain.cpp:240-245), InputEventsQueue::AddMouseWheel (sfr_gfx_06f.cpp:104): ±1 per notch.
+                    Player.Wheel(mb.ButtonIndex == MouseButton.WheelUp ? 1 : -1);
+                    break;
+                }
                 var p = StagePoint(mb.Position);
                 Player.MouseMove(p.X, p.Y);
                 if (mb.ButtonIndex == MouseButton.Left) Player.MouseButton(mb.Pressed);
                 else if (mb.ButtonIndex == MouseButton.Right) Player.MouseButton(mb.Pressed, FlashPlayer.RightButton);    // WM_RBUTTONDOWN/UP
                 else if (mb.ButtonIndex == MouseButton.Middle) Player.MouseButton(mb.Pressed, FlashPlayer.MiddleButton);
-                // INFERRED: 3 lines per notch (the Windows default); the client's background movie sends 1 per notch (gfxmoviebackground.cpp:614), no source gives the UI movies' step
-                else if (mb.Pressed && mb.ButtonIndex == MouseButton.WheelUp) Player.Wheel(3);
-                else if (mb.Pressed && mb.ButtonIndex == MouseButton.WheelDown) Player.Wheel(-3);
                 // `over`: whether the press is on this movie's shapes is asked at the press, not read from the 50 ms sample: the client's
                 // dialogs are clips of one movie, whose hit test finds the entity under the press, so a press next to a dialog the cursor
                 // left a moment ago reaches the dialog under it. Only the dialogs among themselves are decided here; what the game takes
@@ -1735,6 +1832,21 @@ public partial class FieldNode : Node2D
     readonly UiAssets assets;
     readonly TextClip clip = new();
     readonly Node2D face = new() { Name = "Face" };
+    Ms2.Ui.ImeComposition imeComp;
+    int imeVersion;
+
+    public bool HasIme => imeVersion != 0;
+
+    public void SetIme(Ms2.Ui.ImeComposition comp)
+    {
+        int cv = comp is { Active: true } ? comp.Version : 0;
+        if (cv == imeVersion) return;
+        imeComp = cv != 0 ? comp : null;
+        imeVersion = cv;
+        face.QueueRedraw();
+    }
+
+    public void ClearIme() => SetIme(null);
 
     public FieldNode(AsTextField tf, UiAssets assets)
     {
@@ -1755,7 +1867,10 @@ public partial class FieldNode : Node2D
     void DrawFace()
     {
         var font = assets.FontFor(tf.FontClass);
-        var (lines, fit) = tf.Fitted();
+        var (fittedLines, fit) = tf.Fitted();
+        IReadOnlyList<string> lines = imeComp is { Active: true }
+            ? imeComp.Compose(tf.Text, tf.SelBegin, tf.SelEnd, out _, out _, out _, out _, out _).Split('\n')
+            : fittedLines;
         var gs = GetGlobalTransform().Scale;
         float screen = Math.Max(0.01f, Math.Abs(gs.Y));
         float size = (float)(tf.FontSize * fit);
@@ -1820,7 +1935,45 @@ public partial class FieldText : Node2D
 
     /// <summary>The text node was built (a field made in a sync pass builds once it is in the tree).</summary>
     public bool Built => hasBuilt;
-    int version = -1;
+    int version = -1, imeVersion;
+
+    public bool HasIme => imeVersion != 0;
+
+    /// <summary>Applies or clears an inline OS IME preedit string on the rendered TextNode without mutating
+    /// <see cref="AsTextField.Text"/>. Zero work when idle.</summary>
+    public void SyncIme(Ms2.Ui.ImeComposition comp)
+    {
+        if (comp == null || !comp.Active) { if (imeVersion != 0) ClearIme(); return; }
+        if (!hasBuilt || node == null) return;
+        if (imeVersion == comp.Version && version == tf.TextVersion) return;
+        imeVersion = comp.Version;
+        version = tf.TextVersion;
+        node.Text = comp.Compose(tf.Text, tf.SelBegin, tf.SelEnd, out _, out _, out _, out _, out _);
+        ApplyTextScale();
+        node.RefreshClip();
+    }
+
+    /// <summary>Restores the committed text on <see cref="node"/> after IME composition ends or focus leaves.</summary>
+    public void ClearIme()
+    {
+        if (imeVersion == 0) return;
+        imeVersion = 0;
+        if (!hasBuilt || node == null) return;
+        version = tf.TextVersion;
+        if (Ms2.Ui.FieldTextSource.Html(tf) is { } html) node.SetHtml(html);
+        else node.Text = tf.Text;
+        ApplyTextScale();
+        node.RefreshClip();
+    }
+
+    void ApplyTextScale()
+    {
+        float scale = tf.TextAutoSize is "shrink" or "fit" ? node.TextAutoSizeScale(tf.TextAutoSize) : 1;
+        var origin = new Vector2((float)tf.Box.X + 2, (float)tf.Box.Y + 2);
+        node.Scale = new Vector2(scale, scale);
+        node.RecenterScaled(scale);
+        node.Position = origin - origin * scale + new Vector2(0, (float)(tf.FirstLineTop(node.NumLines, scale) - (tf.Box.Y + 2)));
+    }
 
     public FieldText(AsTextField tf, UiScope scope, Pool pool = null)
     {
@@ -1908,16 +2061,13 @@ public partial class FieldText : Node2D
             if (textChanged)
             {
                 version = tf.TextVersion;
-                if (Ms2.Ui.FieldTextSource.Html(tf) is { } html) node.SetHtml(html);
-                else node.Text = tf.Text;
+                if (imeVersion == 0)
+                {
+                    if (Ms2.Ui.FieldTextSource.Html(tf) is { } html) node.SetHtml(html);
+                    else node.Text = tf.Text;
+                }
             }
-            // TextFieldEx.setTextAutoSize(SHRINK / FIT): LineBuffer::Scale (sfr_render_04d.cpp:394) scales every line's offsets and
-            // sizes and every glyph from the text rect's origin, keeping the lines' breaks
-            float scale = tf.TextAutoSize is "shrink" or "fit" ? node.TextAutoSizeScale(tf.TextAutoSize) : 1;
-            var origin = new Vector2((float)tf.Box.X + 2, (float)tf.Box.Y + 2);
-            node.Scale = new Vector2(scale, scale);
-            node.RecenterScaled(scale);
-            node.Position = origin - origin * scale + new Vector2(0, (float)(tf.FirstLineTop(node.NumLines, scale) - (tf.Box.Y + 2)));
+            ApplyTextScale();
         }
         else if (tf.FirstShownLine == shownLine && tf.AtScrollEnd == shownAtEnd) return rebuilt;
         // the script's first line is its own wrap's: the label draws from the line that holds its character (TextNode.FirstLineFor)

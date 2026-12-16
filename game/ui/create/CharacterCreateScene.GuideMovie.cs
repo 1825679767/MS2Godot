@@ -16,7 +16,7 @@ public partial class CharacterCreateScene
     MovieDialog guideMovieDialog;
     CanvasLayer guideMovieLayer;
 
-    bool GuideMovieOpen => guideMovie != null && !guideMovie.IsClosed;
+    public bool GuideMovieOpen => guideMovie != null && !guideMovie.IsClosed;
 
     /// <summary>The movie's initData argument: Client::Constants charCreateGuideMoviePath.</summary>
     string GuideMoviePath()

@@ -29,6 +29,8 @@ public partial class LoginScene : Control
     public readonly SceneLoginController Scene = new();
     /// <summary>UIServerListDialog (0x4ef0, uiserverlistdialog.cpp) when open over the login backdrop.</summary>
     public ServerListDialogController ServerList { get; private set; }
+    /// <summary>True while the server list dialog is shown on screen.</summary>
+    public bool ServerListOpen => serverListDialog != null && serverListDialog.Visible && ServerList != null;
     string shotDir, typeId;
     Vector2I? resizeTo;
     int frames;
@@ -64,6 +66,7 @@ public partial class LoginScene : Control
         Controller.Connect += () => GameOptions.RememberLoginByLocaleName(Controller.LocaleName);
         model = new UiModel(GameTables.Shared(assets.Packs, assets.Language));
         AddScene();
+        FrontEndPadLayer.Ensure(this);
         // the client sizes every movie to the back buffer: on a window resize the backdrop runs onResize
         // (GFxMovieBackground::vfunc_16) and the open dialogs align again (UIDialog::vfunc_43 -> alignment)
         GetViewport().SizeChanged += QueueRelayout;

@@ -313,6 +313,9 @@ public class OwnArrowMagicTests
         Assert.That(t.TryPlay(9, "A", 5299), Is.False, "the key gap");
         Assert.That(t.TryPlay(9, "A", 5300), Is.True);
         Assert.That(t.TryPlay(10, "A", 5300), Is.True, "another object keeps its own times");
+        // own bucket is isolated from other casters' bucket on the same target
+        Assert.That(t.TryPlay(9, "A", 5340, own: true), Is.True, "own hit not starved by other hit 40 ms earlier");
+        Assert.That(t.TryPlay(9, "B", 5400, own: true), Is.False, "own bucket keeps its own 150 ms object gap");
     }
 
     [Test]
@@ -937,6 +940,36 @@ public class OwnArrowMagicTests
         Assert.That(OtherBounce(new OwnTagMagics(), Remote, T, 7, effects), Is.EqualTo(1), "no sight range: no cull");
         Assert.That(OtherBounce(new OwnTagMagics(), Owner with { Sight = new FieldSight(100f, Vector3.Zero) }, T, 7, effects),
             Is.EqualTo(1), "the local player's own magic is never culled (kind 1)");
+    }
+
+    [Test]
+    public void OwnAndOwnPetArrowBounceOffAreNotStarvedByOtherCastersHit()
+    {
+        // Other caster triggers the shared Other bucket on target 9 at T + 60; bounce-off lands at T + 100 (40 ms later,
+        // inside the 150 ms object gap and 300 ms key gap). Local player and own pet use the isolated Own bucket.
+        var throttle = new HitEffectThrottle();
+        Assert.That(throttle.TryPlay(9, "Hit.xml", (uint)(T + 60), own: false), Is.True);
+
+        var remoteEffects = new List<MagicEndEffect>();
+        var remoteMagic = new OwnTagMagics { HitEffects = throttle };
+        Assert.That(OtherBounce(remoteMagic, Remote, T, 7, remoteEffects), Is.Zero,
+            "another player's bounce-off stays throttled by the Other bucket");
+
+        var ownEffects = new List<MagicEndEffect>();
+        var ownMagic = new OwnTagMagics { HitEffects = throttle };
+        Assert.That(OtherBounce(ownMagic, Owner, T, 8, ownEffects), Is.EqualTo(1),
+            "local player's bounce-off is not starved by another caster's hit");
+        Assert.That(ownEffects[0].File, Is.EqualTo("Hit.xml"));
+
+        // Own pet (kind 2: LocalPlayer = false, OwnPet = true) also uses the Own bucket
+        var petThrottle = new HitEffectThrottle();
+        Assert.That(petThrottle.TryPlay(9, "Hit.xml", (uint)(T + 60), own: false), Is.True);
+        var petEffects = new List<MagicEndEffect>();
+        var petMagic = new OwnTagMagics { HitEffects = petThrottle };
+        var ownPet = Remote with { LocalPlayer = false, Pc = false, OwnPet = true };
+        Assert.That(OtherBounce(petMagic, ownPet, T, 9, petEffects), Is.EqualTo(1),
+            "own pet's bounce-off is not starved by another caster's hit");
+        Assert.That(petEffects[0].File, Is.EqualTo("Hit.xml"));
     }
 
     [Test]

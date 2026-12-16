@@ -33,6 +33,7 @@ public sealed class CameraEditDialogController : UiController
     /// script hook either): the dialog is its C++ side only.</summary>
     public override AsObject FindEntity() => Host.Player.Root;
     public override string TypeName => "CameraEditDialog";
+    public override bool KeysWhileTextFocused => true;   // FUN_1422dc3b0(1) in the ctor (uicameraeditdialog.cpp:225)
     /// <summary>The ctor's m_2c 0xc.</summary>
     public override int LoadLayer => CommonDepth.Scene;
     /// <summary>The ctor's SetFlag(0, 1).</summary>

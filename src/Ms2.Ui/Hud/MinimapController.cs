@@ -26,6 +26,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
     /// <summary>FUN_141ad9e50 reopens it after a field move (0x4e29, the list's head).</summary>
     public override bool ReopenedAtFieldEnter => true;
     public override string TypeName => "MinimapDialog";     // GetTypeName @0x141a35ba0 (uiminimapentity.cpp:1099)
+    public override bool KeysWhileTextFocused => true;   // FUN_1422dc3b0(1) in the ctor (uiminimapentity.cpp:1080)
 
     /// <summary>OnWorldMap: CUIService::ToggleDialog(0x4e42), the world map.</summary>
     public event Action WorldMap;

@@ -59,16 +59,18 @@ public sealed partial class InventoryController
     }
 
     /// <summary>FindMatchingItemNames @0x14199c610: the shown tab's items in slot order (GetItemsInCategory), each name
-    /// (CItem::FUN_140527b10) whose lower-cased text form holds the lower-cased search; a name once.</summary>
+    /// (CItem::FUN_140527b10) whose lower-cased text form holds the lower-cased search; a name once. The cells are the shown
+    /// ones (<see cref="ShownItemAt"/>, ours with a waiting move).</summary>
     public List<string> FindMatchingItemNames(string form)
     {
         var names = new List<string>();
         if (View == null || Model == null) return names;
         string key = JamoSearchText.Lower(form);
         var t = new ItemTooltip(Model, 0);
-        foreach (var cell in View.Cells(View.Tab))
+        int n = View.Cells(View.Tab).Count;
+        for (int i = 0; i < n; i++)
         {
-            if (cell.Empty || FindItem(cell.Uid) is not { } item) continue;
+            if (ShownItemAt(i) is not { } cell || FindItem(cell.Uid) is not { } item) continue;
             string name = t.Name(item) ?? "";
             if (JamoSearchText.Lower(JamoSearchText.Of(name)).Contains(key, StringComparison.Ordinal) && !names.Contains(name))
                 names.Add(name);
@@ -129,17 +131,17 @@ public sealed partial class InventoryController
     /// InventorySlotBag::FindSlotBySearch @0x14140f620: every slot with an item has MatchSearchName run, which calls the
     /// slot's updateIconSearchOn with "its name's text form equals the search" (false for an empty search); here the
     /// slot's binding is pushed again, whose updateIconSearchOn member the slot sets the same way. The lowest matching
-    /// slot, -1 for none.
+    /// slot, -1 for none. The slots are read as they draw (<see cref="ShownItemAt"/>, ours with a waiting move).
     /// </summary>
     public int FindSlotBySearch(string form)
     {
         int found = -1;
         if (View == null || Model == null) return found;
         var t = new ItemTooltip(Model, 0);
-        var cells = View.Cells(View.Tab);
-        for (int i = 0; i < cells.Count && i < slotCount; i++)
+        int n = View.Cells(View.Tab).Count;
+        for (int i = 0; i < n && i < slotCount; i++)
         {
-            if (cells[i].Empty || FindItem(cells[i].Uid) is not { } item) continue;
+            if (ShownItemAt(i) is not { } cell || FindItem(cell.Uid) is not { } item) continue;
             Host.Push(SlotName(i));
             if (found < 0 && form.Length > 0 && NameMatches(t.Name(item), form)) found = i;
         }

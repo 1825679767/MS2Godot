@@ -159,6 +159,10 @@ public partial class LiveSession
     public bool IsHostileOwner(int objectId) =>
         objectId != 0 && objectId != SelfObjectId && (remote?.IsHostileOwner(objectId) ?? false);
 
+    /// <summary>COptimizer::FUN_14161ce60 (@0x14161ce60, optimizer.cpp:559-573): true for another PC hidden by the
+    /// optimizer.</summary>
+    public bool OptimalHidden(int objectId) => remote?.OptimalHidden(objectId) == true;
+
     /// <summary>A kept effect on <paramref name="actor"/> (FUN_1411a49c0, SetActor) in the field's region skill node: its id,
     /// 0 when it did not spawn.</summary>
     public int SpawnKeptEffect(string effect, Node3D actor, int casterKind) => remote?.SpawnKeptEffect(effect, actor, casterKind) ?? 0;

@@ -41,6 +41,12 @@ public sealed class EffectPart
     public bool OnlyCasterMyPC, OnlyTargetMyPC;
     /// <summary>ignoreOptimize (CEffectParam::m_bIgnoreOptimize): the part is made for an owner the optimizer hides too.</summary>
     public bool IgnoreOptimize;
+    /// <summary>notForceStop (CNifEffectParam::m_bNotForceStop, nifeffectparam.cpp:374): CNifEffect::vfunc_5 (@0x14154aef0,
+    /// :888-893) runs vfunc_11 instead of stopping a non-looping nif part, so it plays to its end.</summary>
+    public bool NotForceStop;
+    /// <summary>offFadeOut (CNifEffectParam::m_bOffFadeOut, nifeffectparam.cpp:377): CNifEffect::vfunc_6 (@0x14154af40,
+    /// :899-902) returns without fading the part.</summary>
+    public bool OffFadeOut;
     /// <summary>effectObjectKfmName (CNifEffectParam::m_strEffectObjectKfm, nifeffectparam.cpp:373): the kfm actor a nif part makes as an
     /// effect object on the target's actor beside its nif (CNifEffect::vfunc_3, nifeffectparam.cpp:685-691); empty for no object.
     /// <see cref="EffectObject"/> is that object (one part in both data sets, Vision Torrent's keep).</summary>
@@ -301,6 +307,8 @@ public sealed class EffectTable
             p.IgnoreOptimize = B((string)e.Attribute("ignoreOptimize"), false);
             if (string.Equals(p.Type, "nif", StringComparison.OrdinalIgnoreCase))
             {
+                p.NotForceStop = B((string)e.Attribute("notForceStop"), false);
+                p.OffFadeOut = B((string)e.Attribute("offFadeOut"), false);
                 p.EffectObjectKfm = ((string)e.Attribute("effectObjectKfmName") ?? "").Trim();
                 if (e.Element("lerp") is { } le)
                 {

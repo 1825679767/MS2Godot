@@ -68,14 +68,29 @@ public sealed class FieldProps
     /// <summary>Builds the taken-over entities under a Z-up parent (the field's World node convention).</summary>
     public Node3D Build()
     {
+        var root = BeginBuild();
+        foreach (var _ in BuildEntitySteps(root)) { }
+        return root;
+    }
+
+    /// <summary>Creates the AnimatedProps parent node and prepares state for time-sliced <see cref="BuildEntitySteps"/>.</summary>
+    public Node3D BeginBuild()
+    {
         var root = new Node3D { Name = "AnimatedProps", Transform = FieldBuilder.ZupToYup };
         builtRoot = root;
         builtAt = Clock();
         foreach (var (player, node, md, anim) in gateWaiting)
             if (Gate != null && GodotObject.IsInstanceValid(node)) Gate.Add(player, node.GetNode<Node3D>(ModelPath), Gate.ReachOf(md, anim));
         gateWaiting.Clear();
-        var rng = new Random(1);
         freezeAt = ModelBuilder.FreezeTimeNow();
+        return root;
+    }
+
+    /// <summary>Time-sliced step iterator over <see cref="Entities"/>, yielding once per built prop so staged field loads
+    /// can honor their per-frame budget.</summary>
+    public IEnumerable<int> BuildEntitySteps(Node3D root)
+    {
+        var rng = new Random(1);
         foreach (var e in Entities)
         {
             var llid = e.Get("NifAsset");
@@ -112,8 +127,8 @@ public sealed class FieldProps
                 }
                 else { Animated++; players[e] = player; Gate?.Add(player, node.GetNode<Node3D>(ModelPath), Gate.ReachOf(m.md, m.anim)); }
             }
+            yield return Built;
         }
-        return root;
     }
 
     Node3D builtRoot;

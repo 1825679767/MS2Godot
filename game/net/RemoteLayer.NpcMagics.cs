@@ -58,13 +58,13 @@ public sealed partial class RemoteLayer
                     if (pose == null) npcMagics.Remove(id);
                     continue;
                 }
+                int kind = npcs.CasterKind(id);
                 var owner = pose is { } p
-                    ? new MagicOwner(p.Pos, p.RotZ, false, npcs.IsDead(id), NpcBuffStunned(id), Sight: sight, Pc: false, MyPcId: Tracker.SelfObjectId)
-                    : new MagicOwner(default, 0, false, true, false, Sight: sight, Pc: false, MyPcId: Tracker.SelfObjectId);
+                    ? new MagicOwner(p.Pos, p.RotZ, false, npcs.IsDead(id), NpcBuffStunned(id), Sight: sight, Pc: false, MyPcId: Tracker.SelfObjectId, OwnPet: kind == 2)
+                    : new MagicOwner(default, 0, false, true, false, Sight: sight, Pc: false, MyPcId: Tracker.SelfObjectId, OwnPet: kind == 2);
                 magicEndEffects.Clear();
                 npcMagics.Tick(id, npcs.StateOf(id) == 0x10, (int)now, owner, OwnerObjects(id, HitKind.Npc), magicRand,
                     remoteMagicRayCast, magicEndEffects);
-                int kind = npcs.CasterKind(id);
                 bool hostile = npcs.IsHostileNpc(id);
                 foreach (var fx in magicEndEffects)
                 {

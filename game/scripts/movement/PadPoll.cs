@@ -5,35 +5,65 @@ namespace Ms2Godot.Movement;
 
 /// <summary>
 /// The game pad's per-frame read into <see cref="PadInput.Shared"/> (NiInputGamePad's update, polled only while the pad option is
-/// on: MS2InputService::SetGamePadEnabled, ms2inputservice.cpp:601): Godot's pad 0, its buttons by their key slot
-/// (<see cref="GamePadKeys"/>), the triggers by the client's analog threshold, the sticks as -127..127 (<see cref="PadInput.AxisValue"/>).
-/// Once per process frame whoever asks first (the HUD's frame, the own player's move read), so a press is seen in one frame only.
-/// Pad 0 pulled (Godot's joy_connection_changed) reads as no pad, the cursor mode kept. 0 B per frame; with the option off
-/// nothing past the option check.
-/// STILL-OPEN: the client reads the one pad DetectGamePad picked (an XInput pad first, else DirectInput) and that pad decides the
-/// kind; here pad 0 is read while the kind follows all the connected pads, so with mixed pads one pad can be read with the other's
-/// face-button layout.
+/// on: MS2InputService::SetGamePadEnabled, ms2inputservice.cpp:601): polls the active connected joypad chosen by
+/// <see cref="PadDevicePicker"/> (MS2InputService::DetectGamePad @0x140d8be40, ms2inputservice.cpp:669-712), its buttons by
+/// their key slot (<see cref="GamePadKeys"/>), the triggers by the client's analog threshold, the sticks as -127..127
+/// (<see cref="PadInput.AxisValue"/>). Once per process frame whoever asks first (the HUD's frame, the own player's move read),
+/// so a press is seen in one frame only. The active pad pulled (Godot's joy_connection_changed) falls back to another connected
+/// pad or reads as no pad, the cursor mode kept. 0 B per frame; with the option off nothing past the option check.
 /// </summary>
 public static class PadPoll
 {
     static ulong polledFrame = ulong.MaxValue;
-    static bool hooked, connected = true;   // pad 0 there: unknown until Godot's joy_connection_changed says otherwise
+    static bool hooked;
+    static int vibrationFeature = -1;
+    static readonly System.Collections.Generic.List<PadDevicePicker.DeviceInfo> padScratch = new(4);
+    static readonly PadDevicePicker picker = new(ReadConnectedPads);
+    static readonly System.Action<int, float, float, float> startVibration = Input.StartJoyVibration;
+    static readonly System.Action<int> stopVibration = Input.StopJoyVibration;
+    static readonly System.Func<int> activeDeviceFn = () => picker.HasRealPad ? picker.ActiveDevice : -1;
+    static readonly System.Func<double> rumbleClock = () => Time.GetTicksMsec() * 0.001;
 
     /// <summary>The pad is read: the pad option, or the --gamepad switch (<see cref="MoveInput.GamePad"/>).</summary>
     public static bool Enabled => MoveInput.GamePad || GameOptions.GamePad.Use;
 
-    static readonly PadKindCache kinds = new(PadNames);
-
-    static System.Collections.Generic.IEnumerable<string> PadNames()
+    static System.Collections.Generic.IReadOnlyList<PadDevicePicker.DeviceInfo> ReadConnectedPads()
     {
-        foreach (int id in Input.GetConnectedJoypads()) yield return Input.GetJoyName(id);
+        padScratch.Clear();
+        var raw = Input.GetConnectedJoypads();
+        using var owner = (Godot.Collections.Array)raw;
+        for (int i = 0; i < raw.Count; i++)
+        {
+            int id = raw[i];
+            padScratch.Add(new PadDevicePicker.DeviceInfo(id, Input.GetJoyName(id), Input.IsJoyKnown(id)));
+        }
+        return padScratch;
     }
 
-    /// <summary>The layout of the connected pads for <see cref="GamePadKeys"/>' face buttons (<see cref="PadKindCache"/>, the rule of
-    /// <c>GameOptionHost.DetectPadKind</c>), read again when any pad connects or leaves.</summary>
+    /// <summary>The active joypad device id currently polled, or -1 when no pad is connected.</summary>
+    public static int ActiveDevice { get { Hook(); return picker.ActiveDevice; } }
+
+    /// <summary>The layout of the active connected pad for <see cref="GamePadKeys"/>' face buttons, updated when any pad
+    /// connects, disconnects, or takes input.</summary>
     public static int Kind
     {
-        get { Hook(); return kinds.Kind; }
+        get { Hook(); return picker.LayoutKind; }
+    }
+
+    /// <summary>MS2InputService::GetPadKind through <see cref="PadDevicePicker.DetectedKind"/>: <see cref="PadKinds.None"/>
+    /// when disabled, feature 0xb5 is off, or no real pad is connected; otherwise the active pad's kind.</summary>
+    public static int DetectedKind(bool padFeature)
+    {
+        Hook();
+        return picker.DetectedKind(Enabled, padFeature);
+    }
+
+    /// <summary>Switches the active device when input arrives from another connected joypad. Returns true when
+    /// <see cref="Kind"/> changed. 0 B on the hot path when <paramref name="device"/> is already active.</summary>
+    public static bool NoteActivity(int device)
+    {
+        Hook();
+        return picker.OnActivity(device);
     }
 
     /// <summary>Starts the connection watch (the game scene's build): the pads already there get their mapping and log line now.</summary>
@@ -43,35 +73,93 @@ public static class PadPoll
     {
         if (hooked) return;
         hooked = true;
+        WireRumble();
         Input.JoyConnectionChanged += OnJoyConnection;
-        foreach (int id in Input.GetConnectedJoypads()) Map(id);
+        var raw = Input.GetConnectedJoypads();
+        using var owner = (Godot.Collections.Array)raw;
+        for (int i = 0; i < raw.Count; i++) Map(raw[i]);
     }
 
-    public static PadInput Poll(KeyTable keys = null)
+    static void WireRumble()
+    {
+        var r = PadRumble.Shared;
+        r.StartSink = startVibration;
+        r.StopSink = stopVibration;
+        r.ActiveDevice = activeDeviceFn;
+        r.Clock = rumbleClock;
+    }
+
+    static void SyncRumbleGates()
+    {
+        if (vibrationFeature < 0) vibrationFeature = GameOptions.FeatureEnabled(PadRumble.VibrationFeature) ? 1 : 0;
+        var r = PadRumble.Shared;
+        r.FeatureEnabled = vibrationFeature == 1;
+        r.PadEnabled = Enabled;
+        r.VibrationEnabled = GameOptions.GamePad.Vibration;
+        r.AppActive = MoveInput.IsAppActive;
+    }
+
+    /// <summary>MS2InputService::StartRumbleFor (@0x140d8b3e0, ms2inputservice.cpp:460-481) gated by feature 0xc3,
+    /// gamepad enable, GameOptions.GamePad.Vibration, and window focus.</summary>
+    public static bool StartRumbleFor(double seconds)
+    {
+        Hook();
+        SyncRumbleGates();
+        return PadRumble.Shared.StartRumbleFor(seconds);
+    }
+
+    /// <summary>Unk_SkillPauseEvent::StartPause's vibration call (stateskill.cpp:258-266): rumbles for
+    /// <c>shakeDuration * GamePadRumbleMultiple</c>.</summary>
+    public static bool StartSkillShakeRumble(float shakeDuration)
+    {
+        if (!(shakeDuration > 0f)) return false;
+        Hook();
+        SyncRumbleGates();
+        return PadRumble.Shared.StartForSkillShake(shakeDuration);
+    }
+
+    /// <summary>MS2InputService::StopRumble (@0x140d8b560, ms2inputservice.cpp:485-493).</summary>
+    public static void StopRumble() => PadRumble.Shared.StopRumble();
+
+    public static PadInput Poll(KeyTable keys = null, bool forcePoll = false)
     {
         var pad = PadInput.Shared;
         if (keys != null) pad.Keys = keys;
         // the option off: nothing read, the state cleared once (the cursor mode with it, also one a pulled pad kept)
-        if (!Enabled) { if (pad.Present || pad.CursorMode) pad.Clear(); return pad; }
-        pad.AppActive = Ms2.Formats.Options.SoundMix.Shared.AppActive;   // g_bAppActive
+        if (!Enabled)
+        {
+            if (PadRumble.Shared.Active || PadRumble.Shared.Rumbling) PadRumble.Shared.StopRumble();
+            if (!forcePoll)
+            {
+                if (pad.Present || pad.CursorMode) pad.Clear();
+                return pad;
+            }
+        }
+        pad.AppActive = MoveInput.IsAppActive;   // g_bAppActive
+        if (PadRumble.Shared.Active || PadRumble.Shared.Rumbling)
+        {
+            SyncRumbleGates();
+            PadRumble.Shared.Update(Time.GetTicksMsec() * 0.001);
+        }
         ulong frame = Engine.GetProcessFrames();
         if (frame == polledFrame) return pad;
         polledFrame = frame;
         Hook();
-        if (!connected) { pad.Update(false, 0, 0, 0, 0, 0); return pad; }   // pulled: up, the cursor mode kept
+        int dev = picker.ActiveDevice;
+        if (dev < 0) { pad.Update(false, 0, 0, 0, 0, 0); return pad; }   // pulled: up, the cursor mode kept
         uint bits = 0;
         for (int key = GamePadKeys.DpadUp; key <= GamePadKeys.Select; key++)
-            if (Down(key)) bits |= PadInput.ButtonBit(key);
+            if (Down(dev, key)) bits |= PadInput.ButtonBit(key);
         pad.Update(true, bits,
-            PadInput.AxisValue(Input.GetJoyAxis(0, JoyAxis.LeftX)), PadInput.AxisValue(Input.GetJoyAxis(0, JoyAxis.LeftY)),
-            PadInput.AxisValue(Input.GetJoyAxis(0, JoyAxis.RightX)), PadInput.AxisValue(Input.GetJoyAxis(0, JoyAxis.RightY)));
+            PadInput.AxisValue(Input.GetJoyAxis(dev, JoyAxis.LeftX)), PadInput.AxisValue(Input.GetJoyAxis(dev, JoyAxis.LeftY)),
+            PadInput.AxisValue(Input.GetJoyAxis(dev, JoyAxis.RightX)), PadInput.AxisValue(Input.GetJoyAxis(dev, JoyAxis.RightY)));
         return pad;
     }
 
     static void OnJoyConnection(long device, bool on)
     {
-        kinds.OnConnection(device, on);   // any pad joining or leaving can change the kind
-        if (device == 0) connected = on;
+        if (!on && (int)device == PadRumble.Shared.RumblingDevice) PadRumble.Shared.StopRumble();
+        picker.OnConnection(device, on);
         if (on) Map((int)device);
     }
 
@@ -92,7 +180,7 @@ public static class PadPoll
             : PadMapping.MappingOf(known, windows, guid, name);
         var info = new System.Collections.Generic.List<(string, string)>();
         foreach (var (key, value) in Input.GetJoyInfo(device)) info.Add((key.ToString(), value.ToString()));
-        LastConnectLine = PadMapping.ConnectLine(device, name, guid, known, info, kinds.Kind, mapping);
+        LastConnectLine = PadMapping.ConnectLine(device, name, guid, known, info, picker.LayoutKind, mapping);
         GD.Print(LastConnectLine);
     }
 
@@ -101,11 +189,19 @@ public static class PadPoll
     /// <summary>The last pad connect line <see cref="Map"/> wrote to the log (null before a pad came).</summary>
     public static string LastConnectLine { get; private set; }
 
-    static bool Down(int key)
+    /// <summary>Whether pad key <paramref name="key"/> is currently held on the active joypad.</summary>
+    internal static bool KeyDown(int key)
     {
-        if (key == GamePadKeys.L2) return GamePadKeys.AnalogDown(Input.GetJoyAxis(0, JoyAxis.TriggerLeft));
-        if (key == GamePadKeys.R2) return GamePadKeys.AnalogDown(Input.GetJoyAxis(0, JoyAxis.TriggerRight));
-        int button = GamePadKeys.ButtonOfKey(key, Kind);
-        return button >= 0 && Input.IsJoyButtonPressed(0, (JoyButton)button);
+        Hook();
+        int dev = picker.ActiveDevice;
+        return dev >= 0 && Down(dev, key);
+    }
+
+    static bool Down(int dev, int key)
+    {
+        if (key == GamePadKeys.L2) return GamePadKeys.AnalogDown(Input.GetJoyAxis(dev, JoyAxis.TriggerLeft));
+        if (key == GamePadKeys.R2) return GamePadKeys.AnalogDown(Input.GetJoyAxis(dev, JoyAxis.TriggerRight));
+        int button = GamePadKeys.ButtonOfKey(key, picker.LayoutKind);
+        return button >= 0 && Input.IsJoyButtonPressed(dev, (JoyButton)button);
     }
 }

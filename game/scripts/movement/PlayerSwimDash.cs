@@ -11,8 +11,8 @@ namespace Ms2Godot;
 /// which StateSkill::UseStateSkill (stateskill.cpp:2059) enters with the cast's StateSkillData when the attack key in
 /// water gives the swim dash skill (CKeyTable::GetSkillIdByKey, keytable.cpp:1460). <see cref="StartSwimDash"/> is that entry.
 /// The state's check each frame is <see cref="MoveSkillCheck"/>
-/// (StateMoveSkill::FUN_1417df6a0, statemanager.cpp:782-803). STILL-OPEN: the chair and bed keys (stateswimdash.cpp:143-150, TryUseChairOrBed) are not
-/// read here. The speed is vfunc_95's (<see cref="RatedSpeed"/>).
+/// (StateMoveSkill::FUN_1417df6a0, statemanager.cpp:782-803). Ladder and rope grabs (stateswimdash.cpp:143-150,
+/// TryUseChairOrBed) are checked before jump and idle. The speed is vfunc_95's (<see cref="RatedSpeed"/>).
 /// </summary>
 public partial class Player
 {
@@ -58,13 +58,15 @@ public partial class Player
     /// One frame of StateSwimDash: vfunc_8's tests first (stateswimdash.cpp:130-163), as the other move states here, then
     /// vfunc_3's EP check and move (:111-127). True when the state was left.
     /// </summary>
-    bool SwimDashUpdate(Vector3 dir, bool hasInput, bool grounded, float dt)
+    bool SwimDashUpdate(Vector3 dir, Vector2 input, bool upPressed, bool downPressed, bool hasInput, bool grounded, float dt)
     {
         // StateMoveSkill::vfunc_8 (statemanager.cpp:696-713) in mode 0: the attack key (0x49401) or the skill's key held
         // (StateSwimDash::vfunc_36), else the fallback StateSwim; StateSwimDash::vfunc_8 goes on with its own tests after it
         if (!SwimDashHeld()) Enter(MoveState.Swim);
         if (OnWater)
         {
+            if (input.Y > 0 && upPressed && (TryLadder(1) || TryRope(1))) return true;                    // :143-146
+            if (input.Y < 0 && downPressed && TryLadder(2)) return true;                                  // :147-150
             if (grounded && JumpHeld) { StartJump(dir, hasInput, 0x25, dir * RatedSpeed(baseSpeed)); return true; }   // :151-153
             if (!hasInput) { Enter(MoveState.Idle); return true; }                                        // :155-157
         }
@@ -90,7 +92,7 @@ public partial class Player
 
     /// <summary>StateSwimDash::vfunc_36 (stateswimdash.cpp:199-208): the attack key, else the skill's own key.</summary>
     bool SwimDashHeld() =>
-        (AttackKeyDown?.Invoke() ?? Input.IsPhysicalKeyPressed(Key.X)) && !Ms2.Ui.InputBlock.OwnKeysBlocked
+        (AttackKeyDown?.Invoke() ?? (MoveInput.IsAppActive && Input.IsPhysicalKeyPressed(Key.X))) && !Ms2.Ui.InputBlock.OwnKeysBlocked
         || (SkillKeyHeld?.Invoke(swimDashSkill) ?? false);
 
     /// <summary>StateSwimDash::vfunc_9 (stateswimdash.cpp:167-189): action 0x32 (WATER_DASH) at the rate vfunc_10(vfunc_95, swim

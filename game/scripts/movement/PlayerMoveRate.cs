@@ -8,8 +8,7 @@ namespace Ms2Godot;
 /// (stateswim.cpp:170) and its gait (vfunc_9, :257), StateSwimDash::vfunc_3 (stateswimdash.cpp:122) and its gait (vfunc_9,
 /// :184), StateJump's launch (vfunc_4, statejump.cpp:125) and drift (vfunc_3, :206), StateFall::vfunc_3 (statefall.cpp:154),
 /// StateDash::vfunc_3 (state.cpp:1815-1843) and StateSkill's move input (stateskill.cpp:2870).
-/// STILL-OPEN: StateCrawl::vfunc_3 (state.cpp:1669) reads it too, and the own pc has no crawl state; the mount's sequences
-/// take no gait rate here at all (StateWalk::vfunc_9 on the ridee, with Ridee::GetRunSpeed as the run speed).
+/// STILL-OPEN: StateCrawl::vfunc_3 (state.cpp:1669) reads it too, and the own pc has no crawl state.
 /// </summary>
 public partial class Player
 {

@@ -24,8 +24,8 @@ namespace Ms2Godot.World;
 /// The world tick (@0x141bcb830, worldservice_1.cpp:9661-9665) runs UpdateEffects with the server tick. The node goes with the
 /// field (the field leave drops every object). Messages that came before the node (the session's log of the field) are
 /// replayed on enter.
-/// STILL-OPEN: CNifEffect's fade (vfunc_6, nifeffectparam.cpp:899) ramps the material alpha; here the effect is freed when the
-/// fade time ends, without the ramp.
+/// CNifEffect's fade (vfunc_6 @0x14154af40, nifeffectparam.cpp:899-918; vfunc_9 :808-830) ramps material alpha to 0 over
+/// <see cref="fadeSeconds"/> (<see cref="EffectInstance.StartFadeOut"/>), except parts with <c>offFadeOut</c>.
 /// The view distances (EffectSkipMgr, Table/effectOption.xml of the graphic quality) are from the own player, the camera's
 /// actor: a region's spawn or insert does not make a nif or soundEvent part out of view of the owner's kind, and a spawn
 /// that made no part fails, so its point waits (<see cref="RegionSkillObject.UpdateEffects"/>).
@@ -196,7 +196,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
             {
                 var pts = a.Points.Select(p => new Vec3(p.X, p.Y, p.Z)).ToArray();
                 var o = RegionSkillObject.Init(a.Id, a.OwnerId, pts, Skills.RegionMotion(a.SkillId, a.Level), a.RotX, a.RotY,
-                    (uint)a.StartTick, true, ServerTick, this);   // STILL-OPEN: m_bLocal (the optimizer's preload test), see RegionSkillObject
+                    (uint)a.StartTick, !OptimalHidden(a.OwnerId), ServerTick, this);   // CRegionSkillObject::Init (:104): COptimizer::FUN_14161ce60(owner) == 0
                 if (o != null && Objects.Add(o) && LiveSession.LiveCheck)
                     GD.Print($"live: region {a.Id} owner kind {o.OwnerKind}: {o.Effects.Count} kept, {o.Pending.Count} pending, " +
                         $"{o.Waiting.Count} waiting, {PartsOutOfView} part(s) out of view so far, viewer {ViewerDistance(pts):F0} away");
@@ -309,6 +309,12 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     /// <summary>Whether the object id is a hostile NPC in the live field (<see cref="LiveSession.IsHostileOwner"/>), false offline.</summary>
     public bool IsHostileOwner(int objectId) => LiveSession.Instance?.IsHostileOwner(objectId) ?? false;
 
+    /// <summary>COptimizer::FUN_14161ce60(owner) != 0 (<see cref="LiveSession.OptimalHidden"/>); a check gives its own.</summary>
+    internal Func<int, bool> OptimalHiddenOf;
+
+    /// <summary>Whether the optimizer hides <paramref name="objectId"/> (COptimizer::FUN_14161ce60, optimizer.cpp:559-573).</summary>
+    public bool OptimalHidden(int objectId) => OptimalHiddenOf != null ? OptimalHiddenOf(objectId) : LiveSession.Instance?.OptimalHidden(objectId) == true;
+
     /// <summary>FUN_1411a49c0 with an actor target (m_nKind 0, SetActor): a kept effect on the actor; its handle, or 0 when it
     /// did not spawn. Its nif parts follow the actor except attach type 0 ones, which start at its node in the world
     /// (CombatLayer.ActorPlace); soundMusic parts play for <paramref name="casterKind"/> (SoundMusicEffectState).
@@ -410,13 +416,18 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     }
 
     /// <summary>
-    /// CEffectService::FUN_1411a6060 / FUN_1411a67f0 (effectservice.cpp:1445-1474): a kept effect stopped, faded over
-    /// <paramref name="seconds"/>. Its sounds stop at once either way (CEffect::vfunc_6 calls vfunc_5, :386-390; a doNotStop
-    /// sound 10 s later, FieldAudio.StopEffectSound).
-    /// STILL-OPEN: CNifEffect::vfunc_5 (nifeffectparam.cpp:888-893) does not stop a nif part whose param sets notForceStop
-    /// (m_bNotForceStop, :374) and is not looping: it runs vfunc_11 instead, so such a part plays to its end and an attach
-    /// type 1 one still inside its duration is left in the world (the split of <see cref="ReleaseFromState"/>). Here every
-    /// part stops; notForceStop is not read for nif parts.
+    /// CEffectService::FUN_1411a6060 (stop, <paramref name="seconds"/> &lt;= 0, effectservice.cpp:1445-1461) / FUN_1411a67f0
+    /// (fade, <paramref name="seconds"/> &gt; 0, :1480-1492):
+    /// <list type="bullet">
+    /// <item>Stop (<c>vfunc_5</c>): non-looping nif parts with <c>notForceStop="1"</c> run <c>CNifEffect::vfunc_11</c>
+    /// (@0x14154aef0, nifeffectparam.cpp:888-893, :946-966) and play to their natural end (attach type 1 parts split onto this
+    /// world root keeping their world transform); looping or force-stoppable parts stop at once.</item>
+    /// <item>Fade (<c>vfunc_6</c>): nif parts ramp material alpha to 0 over <paramref name="seconds"/> via
+    /// <see cref="EffectInstance.StartFadeOut"/> (ignored when <c>offFadeOut</c> is set, nifeffectparam.cpp:899-918); other
+    /// part types inherit <c>CEffect::vfunc_6</c> -&gt; <c>vfunc_5</c> (effectservice.cpp:385-389) and stop at once.</item>
+    /// <item>Sounds stop via <c>FieldAudio.StopEffectSound</c> (10 s delay for <c>doNotStop</c>); screen masks end by their own
+    /// fade out.</item>
+    /// </list>
     /// </summary>
     public void FadeOut(int handle, float seconds)
     {
@@ -424,15 +435,34 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
         onNode.Remove(handle);
         if (keptSounds.Remove(handle, out var sounds))
             foreach (var (voice, doNotStop) in sounds) FieldAudio.Instance?.StopEffectSound(voice, doNotStop);
+        // CLightEffect does not override vfunc_6: both stop and fade end it at once (CEffect::vfunc_6 -> vfunc_5)
         foreach (var l in lights)
-            if (l.Handle == handle) l.End = Math.Min(l.End, l.Born + Math.Max(seconds, 0));
+            if (l.Handle == handle) l.End = Math.Min(l.End, l.Born);
         if (!kept.Remove(handle, out var nodes)) return;
         foreach (var n in nodes)
         {
             if (!IsInstanceValid(n)) continue;
             if (n is ScreenMaskEffectNode mask) { mask.RequestEnd(); continue; }   // the post effect ends by its own fade out
-            if (seconds <= 0) { n.QueueFree(); continue; }
-            TreeTimers.After(GetTree(), seconds, () => { if (IsInstanceValid(n)) n.QueueFree(); });
+            if (seconds <= 0)
+            {
+                if (n is EffectInstance fx && NifEffectFade.SurvivesStop(fx.NotForceStop, fx.LoopPart))
+                {
+                    if (fx.AttachNode && !fx.Finished && fx.IsInsideTree() && fx.GetParent() is { } host && host != this)
+                        fx.MoveUnder(this);
+                    continue;
+                }
+                if (n is EffectObjectNode eo && NifEffectFade.SurvivesStop(eo.NotForceStop, eo.LoopPart))
+                {
+                    if (eo.AttachNode && !eo.Finished && eo.IsInsideTree() && eo.GetParent() is { } host && host != this)
+                        eo.MoveUnder(this);
+                    continue;
+                }
+                n.QueueFree();
+                continue;
+            }
+            if (n is EffectInstance fxi) { fxi.StartFadeOut(seconds); continue; }
+            if (n is EffectObjectNode eoi) { eoi.StartFadeOut(seconds); continue; }
+            n.QueueFree();
         }
     }
 
@@ -662,7 +692,14 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
                 ObjectsSpawned++;
                 if (sc == null) { Spawned++; continue; }
             }
-            var fx = new EffectInstance(sc, builder, duration, seed++, part.UseLighting, true, part.Duration <= 0, danger: isDanger) { Delay = part.StartDelay };
+            var fx = new EffectInstance(sc, builder, duration, seed++, part.UseLighting, true, part.Duration <= 0, danger: isDanger)
+            {
+                Delay = part.StartDelay,
+                NotForceStop = part.NotForceStop,
+                OffFadeOut = part.OffFadeOut,
+                LoopPart = part.Loop,
+                AttachNode = part.AttachKind == 1,
+            };
             using (var fxName = new StringName("RegionSkill_" + seed)) fx.Name = fxName;
             fx.Bird = Ms2.Formats.World.BirdMovement.For(part);   // the part's lerp (nifeffectparam.cpp:693-702)
             fx.GlowLights = true; fx.GlowOwnLight = ownLight;   // a skill effect: its glow lights under the tracer

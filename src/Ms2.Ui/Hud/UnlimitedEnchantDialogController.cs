@@ -23,6 +23,7 @@ public sealed class UnlimitedEnchantDialogController : UiController
     public override int LoadLayer => CommonDepth.CinematicDialog;
     protected override string EntityMethod => "alignment";
     public override string TypeName => Name;
+    public override bool KeysWhileTextFocused => true;   // FUN_1422dc3b0(1) in the ctor (uiunlimitedenchantdialog.cpp:119)
 
     /// <summary>GetTypeName (@0x140fb5de0).</summary>
     public const string Name = "UnlimitedEnchantDialog";

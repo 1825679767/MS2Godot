@@ -17,6 +17,7 @@ namespace Ms2.Ui.Hud;
 public sealed class WeddingDialogController : UiController
 {
     public override string TypeName => "WeddingDialog";      // GetTypeName (@0x140fc73a0)
+    public override bool KeysWhileTextFocused => true;   // FUN_1422dc3b0(1) in the ctor (uiweddingdialog.cpp:91)
     public override string Movie => "uiweddingdialog";
     protected override string EntityMethod => "setAffinity";
 

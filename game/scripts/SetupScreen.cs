@@ -25,10 +25,11 @@ public partial class SetupScreen : Control
     FileDialog dirDialog, fileDialog;
     HttpRequest http;
     string pending;
+    StartupBackdrop backdrop;
+    CenterContainer formCenter;
     System.Threading.Tasks.Task<Ms2.UiGen.UiGenerator.Result> uiBuild;
-    ProgressBar uiBar;
-    Label uiLabel;
     volatile string uiPhase = "Checking the UI code";
+    string shownPhase;
     double uiFrac;
 
     public override void _Ready()
@@ -49,17 +50,29 @@ public partial class SetupScreen : Control
         }
 #endif
         StartupDisplay.ApplyInEditorRun();   // the saved window from the start, under the editor binary too (no startup file there)
-        if (Settings.Ready) { CallDeferred(nameof(PrepareUiCode), false); return; }
+        SetAnchorsPreset(LayoutPreset.FullRect);
+        if (Settings.Ready)
+        {
+            StartupBackdrop.ResetCubeClock();
+            backdrop = new StartupBackdrop(showProgress: true);
+            AddChild(backdrop);
+            CallDeferred(nameof(PrepareUiCode), false);
+            return;
+        }
         dataDir = Settings.DataDir;
         nifPath = Settings.NifXml;
-        SetAnchorsPreset(LayoutPreset.FullRect);
 
-        var center = new CenterContainer();
-        center.SetAnchorsPreset(LayoutPreset.FullRect);
-        AddChild(center);
+        backdrop = new StartupBackdrop(showProgress: false);
+        AddChild(backdrop);
+
+        formCenter = new CenterContainer();
+        formCenter.SetAnchorsPreset(LayoutPreset.FullRect);
+        AddChild(formCenter);
+        var panel = StartupBackdrop.MakeFormPanel();
+        formCenter.AddChild(panel);
         var box = new VBoxContainer { CustomMinimumSize = new Vector2(760, 0) };
         box.AddThemeConstantOverride("separation", 10);
-        center.AddChild(box);
+        panel.AddChild(box);
 
         box.AddChild(new Label { Text = "MS2Godot setup" });
         box.AddChild(new Label { Text = "MS2Godot contains no game data. Point it at your own MapleStory 2 client.", AutowrapMode = TextServer.AutowrapMode.WordSmart });
@@ -148,8 +161,12 @@ public partial class SetupScreen : Control
     {
         var err = Settings.Save(dataDir, nifPath);
         if (err != Error.Ok) { status.Text = "Could not save the settings: " + err; return; }
+        GameOptions.Load();
         // the environment overrides the file; nothing to do for it here
-        foreach (var c in GetChildren()) c.QueueFree();
+        if (formCenter != null) { formCenter.QueueFree(); formCenter = null; }
+        if (dirDialog != null) { dirDialog.QueueFree(); dirDialog = null; }
+        if (fileDialog != null) { fileDialog.QueueFree(); fileDialog = null; }
+        if (http != null) { http.QueueFree(); http = null; }
         PrepareUiCode(true);
     }
 
@@ -164,15 +181,13 @@ public partial class SetupScreen : Control
         var data = Settings.DataDir;
         var nif = Settings.NifXml;
         var navDir = ProjectSettings.GlobalizePath("user://navmesh");
-        var center = new CenterContainer();
-        center.SetAnchorsPreset(LayoutPreset.FullRect);
-        AddChild(center);
-        var box = new VBoxContainer { CustomMinimumSize = new Vector2(560, 0) };
-        center.AddChild(box);
-        uiLabel = new Label { Text = "Building the UI from your client's movies (first launch with this client)..." };
-        uiBar = new ProgressBar { MinValue = 0, MaxValue = 1, Step = 0.001 };
-        box.AddChild(uiLabel);
-        box.AddChild(uiBar);
+        if (backdrop == null)
+        {
+            backdrop = new StartupBackdrop(showProgress: true);
+            AddChild(backdrop);
+        }
+        backdrop.ShowProgress("Building the UI from your client's movies (first launch with this client)...", indeterminate: false);
+        shownPhase = null;
         Ms2.Formats.Pack.PackSet packs = null;
         DataCache.QuestConfig quests = null;
         // the archives' index files (2 MB) decide the entry lists a session reads: hashed again at every setup, so a changed
@@ -181,6 +196,7 @@ public partial class SetupScreen : Control
         catch (System.Exception e) when (e is System.IO.IOException or System.UnauthorizedAccessException) { GD.PushWarning("table cache: " + e.Message); }
         try { packs = Ms2.Formats.Pack.PackSet.Shared(data); quests = DataCache.QuestConfig.Current(packs); }
         catch (System.Exception e) { GD.PushWarning("table cache: " + e.Message); }
+        backdrop.SetTipPacks(packs);
         // the worker makes no engine call: the per-install folder and the build folders are read here, its log lines go
         // through EngineCalls
         _ = UiCode.RootPath;
@@ -294,8 +310,13 @@ public partial class SetupScreen : Control
         if (uiBuild == null) return;
         if (!uiBuild.IsCompleted)
         {
-            uiBar.Value = uiFrac;
-            uiLabel.Text = uiPhase + "...";
+            backdrop.SetProgress(uiFrac);
+            string phase = uiPhase;
+            if (!ReferenceEquals(phase, shownPhase))
+            {
+                shownPhase = phase;
+                backdrop.SetPhase(phase + "...");
+            }
             return;
         }
         var task = uiBuild;

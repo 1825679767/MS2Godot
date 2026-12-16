@@ -1850,11 +1850,13 @@ public sealed partial class RemoteLayer : Node3D
                     var to = mv.Ride ? r.Ridee : r.Pc;
                     if (to == null) break;
                     var rec = SyncRecord.From(mv.Record, Tracker.Profile);
-                    to.States.Push(rec);
+                    if (!LiveSession.NoPlayout) to.States.Playout ??= pcPlayout;
+                    to.States.Receive(rec);
+                    if (pathTraceOn && LivePathTrace.On) LivePathTrace.Event(3, mv.ObjectId, new Vector3(rec.Time, rec.State, rec.Move == System.Numerics.Vector2.Zero ? 0 : 1), (float)pcPlayout.Delay);
                     if (rec.State == RemotePcStates.StateFallDamage && LiveSession.LiveCheck)
                         GD.Print($"live: other player {r.Name} fall damage state at {mv.Position}");
                     if (++movedSeen <= 3 || movedSeen % 100 == 0) if (LiveSession.LiveCheck)
-                        GD.Print($"live: other player {r.Name} moved #{movedSeen} to {mv.Position} yaw {mv.YawDegrees}, state {to.States.Cur}, {to.States.Snaps} snap(s) (last {to.States.LastSnap:0})");
+                        GD.Print($"live: other player {r.Name} moved #{movedSeen} to {mv.Position} yaw {mv.YawDegrees}, state {to.States.Cur}, {to.States.Snaps} snap(s) (last {to.States.LastSnap:0}), {to.States.Smoothed} smoothed, playout {pcPlayout.Delay * 1000:0} ms");
                     break;
                 case UserStatEvent st:
                     // OnStat (vfunc_74 -> FUN_141992230): an hp change shows the member's bar
@@ -2006,6 +2008,7 @@ public sealed partial class RemoteLayer : Node3D
                     if (LiveSession.LiveCheck) GD.Print($"live: npc {st.ObjectId} emotion {(st.Battle ? 1 : 0)}");
                     break;
                 case NpcAddedEvent na:
+                    if (npcs.Placed(na.Npc.ObjectId) != null) hitEffects.Remove(na.Npc.ObjectId);
                     npcs.Add(na); NpcsAdded++;
                     AddNpcBuffs(na.Npc);
                     // the talkable byte FieldAddNpc reads (FUN_14174a560, scenestategame.cpp:3561) for InteractNpcAction
@@ -2156,6 +2159,24 @@ public sealed partial class RemoteLayer : Node3D
 
     const double MaxFrameDt = 0.25;
 
+    /// <summary>The playout clock of the other PCs' sync records (<see cref="RemotePcStates.Playout"/>), one for the field's
+    /// connection: a deliberate departure from the client, which pushes each record as it is read; 0 delay on a steady
+    /// connection, so the records then play as in the client.</summary>
+    readonly PlayoutClock pcPlayout = new();
+
+    static readonly bool pathTraceOn = !string.IsNullOrEmpty(TestHooks.Env(Hook.LIVE_PATH_TRACE));
+    /// <summary>MS2_LIVE_PATH_TRACE: the own player and the other players as drawn this frame (<see cref="LivePathTrace"/>).</summary>
+    void TracePaths()
+    {
+        LivePathTrace.Frame();
+        if (LiveSession.Instance?.OwnPlayer is { } me && IsInstanceValid(me)) LivePathTrace.Row(0, 0, me.GlobalPosition, (me.Mount?.Visual ?? me.Visual).Rotation.Y);
+        foreach (var (id, a) in users)
+            if (a.Visual != null && IsInstanceValid(a.Visual)) LivePathTrace.Row(1, id, a.Visual.GlobalPosition, a.Visual.Rotation.Y);
+    }
+
+    /// <summary>The PC playout's delay now, in seconds.</summary>
+    public double PcPlayoutDelay => pcPlayout.Delay;
+
     public override void _Process(double delta)
     {
         // WorldService::OnTick (worldservice_1.cpp:9679-9703) passes the delta uncut; as the own player's Step, only a frame
@@ -2172,6 +2193,7 @@ public sealed partial class RemoteLayer : Node3D
         // step and ride them (the actor loop, gameobject.cpp:307-312); done already when the field's MarkerStep ran first
         LiveSession.Instance?.Breakables.UpdateOnce(Engine.GetProcessFrames(), now, unchecked((int)tick));
         var forceRegions = ForceRegionsOf();
+        pcPlayout.Tick(dt);
         foreach (var a in users.Values)
         {
             GiveForceZones(a, forceRegions);   // FUN_141bc8420's zones, read in each PC's move (pcbase.cpp:1771-1775)
@@ -2180,6 +2202,7 @@ public sealed partial class RemoteLayer : Node3D
             if (a.Invincible.Blink.Active && a.Invincible.Tick(now, a.Visual)) a.Invincible.End(a.Visual, RegionFx);
             a.Death.Revival.Expire(tick);
         }
+        if (pathTraceOn && LivePathTrace.On) TracePaths();
         TickOptimizer(dt);   // COptimizer::Update (optimizer.cpp:158), the world tick's
         TickBuffEffects(dt);
         TickRemoteMagics(now);

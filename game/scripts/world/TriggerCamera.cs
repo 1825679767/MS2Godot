@@ -54,6 +54,9 @@ public interface ITargetCamera
 {
     /// <summary>The mode's setting (its fov, near, far, rotation, position and ortho getters).</summary>
     CameraSetting Setting { get; }
+    /// <summary>CameraMgr::SetMode (camera.cpp:2076-2081): when starting a fly-by from Target (mode 2) to Target, the
+    /// camera target's current position raised by vfunc_27 plus the follow eye offset (FUN_14183c370), in MS2 axes.</summary>
+    Vector3? FollowEyeAtTarget() => null;
 }
 
 /// <summary>The follow camera's side of the local camera mode (0x10, <see cref="Ms2.Ui.LocalTargetCamera"/>), in MS2 axes.</summary>
@@ -427,12 +430,14 @@ public sealed class TriggerCamera
             setting = Current;
             if (keep)
             {
-                // spNext: the follow mode, or a new lock mode, which starts from the current mode's setting
+                // spNext: the follow mode, or a new lock mode, which starts from the current mode's setting.
+                // CameraMgr::SetMode (camera.cpp:2074-2084): when flying from Target (2) to Target (2) with a target,
+                // m_flyBy.m_to.m_c = target's current position raised by vfunc_27 + follow eye offset (FUN_14183c370).
                 var next = nMode == Target ? target.Setting : Current;
                 fly.To.Fov = next.Fov;
                 fly.To.DofNear = next.DofNear;
                 fly.To.DofFar = next.DofFar;
-                fly.To.Position = next.Position;
+                fly.To.Position = nMode == Target && mode == Target && target.FollowEyeAtTarget() is { } eye ? eye : next.Position;
                 fly.To.Ortho = next.Ortho;
             }
             modeSetting = Current;
@@ -742,7 +747,7 @@ public sealed class TriggerCamera
     void FlyFrame(float dt)
     {
         interpElapsed += dt;
-        float t = interpElapsed / fly.Duration;
+        float t = fly.Duration > 0f ? interpElapsed / fly.Duration : 2f;
         if (fly.Kind == 2) t = Mathf.Log(t * 10f + 1f) / 2.397895f;
         else if (fly.Kind == 3) t = (Mathf.Exp(t * 5f) - 1f) / 147.41316f;
         CameraSetting data;
@@ -754,7 +759,7 @@ public sealed class TriggerCamera
         }
         else data = CameraSetting.Lerp(fly.From, fly.To, t);
         elapsed += dt;
-        float ratio = Mathf.Min(elapsed / duration, 1f);
+        float ratio = duration > 0f ? Mathf.Min(elapsed / duration, 1f) : 1f;
         var (rx, ry, rz) = Ms2.Net.CameraMath.RotationLerp(ratio, (fly.From.Rotation.X, fly.From.Rotation.Y, fly.From.Rotation.Z),
                                                           (fly.To.Rotation.X, fly.To.Rotation.Y, fly.To.Rotation.Z));
         data.Rotation = new Vector3(rx, ry, rz);

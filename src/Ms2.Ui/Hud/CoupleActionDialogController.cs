@@ -21,6 +21,7 @@ public sealed class CoupleActionDialogController : UiController
     public override string Movie => "uicoupleaction";
     protected override string EntityMethod => "buildActions";
     public override string TypeName => "CoupleAction";
+    public override bool KeysWhileTextFocused => true;   // m_5c = 1 in the ctor (uicoupleactiondialog.cpp:173)
 
     /// <summary>The skill main type the list keeps (FUN_140becef0: GetMainType() != 0xf is skipped).</summary>
     public const int CoupleActionMainType = 0xf;

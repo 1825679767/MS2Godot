@@ -3097,6 +3097,73 @@ public partial class LiveSession
                 await until(() => !talk.Open, 60 * 5);
                 continue;
             }
+            if (step.StartsWith("talkpace:"))      // talkpace:<masher|reader>[:<npc id>]: a long plain talk (the field's plain npc whose one talk script has the most pages, or that npc) gone through by the action key: masher presses every 4th frame, reader presses a second after each page shows; the presses, the pages shown and the milliseconds from the first press to the close print (MS2_LIVE_NET_DELAY_MS adds the latency)
+            {
+                var a = step.Split(':');
+                bool reader = a[1] == "reader";
+                int paceWant = a.Length > 2 ? int.Parse(a[2]) : 0;
+                var paceFc = flow.GetTree().GetFirstNodeInGroup(FieldContents.Group) as FieldContents;
+                var paceTalk = paceFc?.Talk;
+                if (paceTalk == null || !GodotObject.IsInstanceValid(live.player)) { Check($"{step}: the field's talk", false); continue; }
+                await until(() => live.TalkNpcs.Any(x => x.Row.Kind == 0 && x.Root.Visible && Alive(x)), 60 * 30);
+                // the npc's one talk script (no job or second script: with no quest for the pc the server answers the talk with
+                // it, flag 2; its select page counts only beside a second option)
+                Ms2.Formats.World.NpcScriptTable.Script PaceScript(FieldNpcs.Placed n)
+                {
+                    var def = paceTalk.ScriptTable.Find(n.Row.Id);
+                    if (def == null || def.Scripts.Any(sc => sc.Kind == "job")) return null;
+                    var talks = def.Scripts.Where(sc => sc.Kind == "script").OrderByDescending(sc => sc.Contents.Count).ToList();
+                    return talks.Count == 1 || paceWant != 0 && talks.Count > 0 ? talks[0] : null;   // a named npc: its longest
+                }
+                var paceCands = live.TalkNpcs.Where(x => x.Row.Kind == 0 && x.Root.Visible && Alive(x) && (paceWant == 0 || x.Row.Id == paceWant) && PaceScript(x) != null)
+                    .OrderByDescending(x => PaceScript(x).Contents.Count).ThenBy(x => x.Row.Id).Take(6).ToList();
+                GD.Print($"live: combat {step}: field {live.FieldId}, candidates {string.Join(" ", paceCands.Select(x => $"{x.Row.Id}/{PaceScript(x).Id}/{PaceScript(x).Contents.Count}"))}");
+                if (paceCands.Count == 0)
+                    GD.Print($"live: combat {step}: the field's plain npcs (id: script kinds/pages) {string.Join(" ", live.TalkNpcs.Where(x => x.Row.Kind == 0 && x.Root.Visible).Take(30).Select(x => $"{x.Row.Id}:{string.Join("+", paceTalk.ScriptTable.Find(x.Row.Id)?.Scripts.Select(sc => $"{sc.Kind}/{sc.Contents.Count}") ?? Enumerable.Empty<string>())}"))}");
+                FieldNpcs.Placed paceNpc = null;
+                foreach (var tn in paceCands)
+                {
+                    double yaw = tn.Root.Rotation.Y;
+                    var front = new Vector3((float)Math.Sin(yaw), 0, (float)Math.Cos(yaw));
+                    live.player.GlobalPosition = tn.Position + front * 100 + new Vector3(0, 20, 0);
+                    live.player.Velocity = Vector3.Zero;
+                    live.player.Face(-front);
+                    await frames(30);
+                    live.player.ForceSyncStep(); live.player.FlushStateSync();
+                    await frames(10);
+                    await until(() => paceFc.CurrentAction == Ms2.Ui.ActionKeyTarget.Talk && paceTalk.TalkActionNpcId == tn.Row.Id, 30);
+                    if (paceFc.CurrentAction != Ms2.Ui.ActionKeyTarget.Talk || paceTalk.TalkActionNpcId != tn.Row.Id) continue;
+                    paceFc.ActivateCurrentAction();
+                    await until(() => paceTalk.Open, 60 * 5);
+                    if (paceTalk.Open) { paceNpc = tn; break; }
+                }
+                Check($"{step}: the long talk opened (npc {paceNpc?.Row.Id}, script {paceTalk.ScriptId}, {(paceNpc == null ? 0 : PaceScript(paceNpc).Contents.Count)} pages, field {live.FieldId})", paceNpc != null);
+                if (paceNpc == null) continue;
+                int paceShown = 0;
+                void OnPaceShown(FieldNpcs.Placed _, int __) => paceShown++;
+                paceTalk.TalkPageShown += OnPaceShown;
+                await frames(60);
+                GD.Print($"live: combat {step}: start");
+                var paceClock = System.Diagnostics.Stopwatch.StartNew();
+                int pacePressed = 0;
+                while (paceTalk.Open && pacePressed < 40 && paceClock.ElapsedMilliseconds < 30000)
+                {
+                    int seen = paceShown;
+                    paceTalk.ActionKey();
+                    pacePressed++;
+                    if (!reader) { await frames(4); continue; }
+                    // the reader: the next page on screen, then a second to read it
+                    await until(() => !paceTalk.Open || paceShown != seen, 60 * 5);
+                    if (paceTalk.Open) await frames(60);
+                }
+                long ms = paceClock.ElapsedMilliseconds;
+                paceTalk.TalkPageShown -= OnPaceShown;
+                GD.Print($"live: combat {step}: {pacePressed} presses, {paceShown} pages shown, {ms} ms to the close, talk open {paceTalk.Open}, added latency {NetDelayMs} ms");
+                Check($"{step}: the talk closed by the presses", !paceTalk.Open);
+                if (paceTalk.Open) { paceTalk.End(); await until(() => !paceTalk.Open, 60 * 5); }
+                await frames(30);
+                continue;
+            }
             if (step == "talkskip")      // talkskip: a talk with the plain npc that has the most voiced pages, skipped quickly by the action key (every 4th frame); the voice and UI sound log lines of the run print, and the voices still sounding are counted
             {
                 var sfc = flow.GetTree().GetFirstNodeInGroup(FieldContents.Group) as FieldContents;
@@ -6897,6 +6964,9 @@ public partial class LiveSession
                         short from = e.InventorySlot; int amount = e.Amount; long total = Count(id);
                         string src = hud.BagSlotOfUidScripted(e.Uid), dst = hud.BagSlotOfUidScripted(0);
                         GD.Print($"live: combat bag move {id} uid {e.Uid} {src} -> {dst}: {(hud.DragEndOnScripted(src, dst) ? "dropped" : "no slot")}");
+                        await frames(3);      // drawn, the answer not in yet under an added latency (MS2_LIVE_NET_DELAY_MS)
+                        GD.Print($"live: combat bag move sent: {dst} shows uid {hud.BagShownUidScripted(dst)}, {src} shows uid {hud.BagShownUidScripted(src)}, the server's slot {live.Items.Get(e.Uid)?.InventorySlot}");
+                        Shot($"bag_move_{id}_sent.png");
                         await until(() => live.Items.Get(e.Uid)?.InventorySlot != from, 60 * 5); await frames(30);
                         Check($"item {id} moved by the server ({src} -> {dst}: slot {from} -> {live.Items.Get(e.Uid)?.InventorySlot}), the stack's count kept ({amount} -> {live.Items.Get(e.Uid)?.Amount}, all {total} -> {Count(id)})",
                               dst != null && hud.BagSlotOfUidScripted(e.Uid) == dst && live.Items.Get(e.Uid)?.Amount == amount && Count(id) == total);
@@ -8451,6 +8521,11 @@ public partial class LiveSession
                     }
                     GD.Print($"live: combat skill key: window {(open ? "open" : "refused")}, skill {id}, quick slot before {hud.QuickSlotOfSkill(id)}");
                     bool clicked = id != 0 && hud.SkillBookRightClickScripted(id);
+                    await frames(3);      // drawn, the answer not in yet under an added latency (MS2_LIVE_NET_DELAY_MS)
+                    int shownAt = -1;
+                    for (int q = 0; q < 22 && shownAt < 0; q++) if (id != 0 && hud.QuickSlotShownSkill(q) == (int)id) shownAt = q;
+                    GD.Print($"live: combat skill key sent: the bar shows {id} on {shownAt}, the server's page has it on {hud.QuickSlotOfSkill(id)}");
+                    Shot("skillkey-sent.png");
                     await until(() => hud.QuickSlotOfSkill(id) >= 0, 60 * 5); await frames(10);
                     int slot = hud.QuickSlotOfSkill(id);
                     GD.Print($"live: combat skill key: right click {(clicked ? "sent" : "not sent")}, quick slot after {slot}, the bar shows {hud.QuickSlotShownSkill(slot)}");
@@ -8479,6 +8554,9 @@ public partial class LiveSession
                     }
                     GD.Print($"live: combat skill drag: window {(open ? "open" : "refused")}, skill {id} (on quick slot {hud.QuickSlotOfSkill(id)}), empty slot {target}");
                     bool dragged = id != 0 && target >= 0 && hud.SkillBookDragScripted(id, target);
+                    await frames(3);      // drawn, the answer not in yet under an added latency (MS2_LIVE_NET_DELAY_MS)
+                    GD.Print($"live: combat skill drag sent: the bar shows {hud.QuickSlotShownSkill(target)} on {target}, the server's page has {id} on {hud.QuickSlotOfSkill(id)}");
+                    Shot("skilldrag-sent.png");
                     await until(() => hud.QuickSlotOfSkill(id) == target, 60 * 5); await frames(10);
                     GD.Print($"live: combat skill drag: {(dragged ? "dropped" : "not dropped")}, the server's page has it on {hud.QuickSlotOfSkill(id)}, the bar shows {hud.QuickSlotShownSkill(target)} there");
                     Shot("skilldrag.png");
