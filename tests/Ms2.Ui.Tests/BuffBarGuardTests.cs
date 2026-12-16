@@ -470,33 +470,147 @@ public class BuffBarGuardTests
 
     [Test]
     [GameData]
-    public void TheRemainTextCountsOneUnitAndTheFractionUnderASecond()
+    public void TheRemainTextUsesCompactAccurateUnitsAndTenthsUnderFiveSeconds()
     {
-        // FormatRemain (aseffect.cpp:259-282): whole days, hours, minutes or seconds, "{0:.1f}" under one second
-        var t = Tables();
+        // Compact accurate FormatRemainText (improving on retail FormatRemain @0x1409b3d50):
+        // 1-letter units ("59m", "23h", "1d") so 32 px icons never clip "59min" -> "59mi",
+        // "m:ss" for 1-9 min ("1:59" instead of truncated "1min"), tenths under 5.0 s ("4.9s", "0.4s").
         var l = Ring();
-        string Unit(int n, string key) => ClientFormat.Format("{0}{1}", n, t.Common(key) ?? "");
         var b = new Bar();
         b.Add(1, l, 1000, 1000 + 400000 * 1000u);
         b.Run(30);
         var icon = b.Buffs.Children[0];
-        // remain = end - server: set the server tick so that remain takes each value
         foreach (var (remainMs, want) in new (uint, string)[]
         {
-            (200000_000, Unit(2, "s_word_day")), (86400_000, Unit(1, "s_word_day")), (86399_000, Unit(23, "s_word_hour2")),
-            (3600_000, Unit(1, "s_word_hour2")), (3599_000, Unit(59, "s_word_min")), (60_000, Unit(1, "s_word_min")),
-            (59_000, Unit(59, "s_word_sec")), (1500, Unit(1, "s_word_sec")), (1000, Unit(1, "s_word_sec")),
+            (200000_000, "2d"), (86400_000, "1d"), (86399_000, "23h"),
+            (3600_000, "1h"), (3599_000, "59m"), (600_000, "10m"),
+            (599_000, "9:59"), (119_000, "1:59"), (90_000, "1:30"), (60_000, "1:00"),
+            (59_000, "59s"), (5_100, "5s"), (5_000, "5s"),
+            (4_900, "4.9s"), (1_500, "1.5s"), (400, "0.4s"), (50, "0.1s"),
         })
         {
             b.Server = 1000 + 400000_000 - remainMs;
-            b.Run(5, 120);
+            b.Run(2, 120);
             Assert.That(b.Text(icon, "m_textField"), Is.EqualTo(want), $"remain {remainMs} ms");
         }
-        b.Server = 1000 + 400000_000 - 500;
-        b.Run(5, 120);
-        Assert.That(b.Text(icon, "m_textField"), Does.EndWith("5"), "under a second: the tenths");
-        Assert.That(b.Text(icon, "m_textField"), Does.Not.Contain(t.Common("s_word_sec") ?? "\u0001"));
         Assert.That(b.Rt0.Errors, Is.Empty);
+    }
+
+    [Test]
+    [GameData]
+    public void ImmediateTimerShowsOnFrameOneWithoutWaiting500Ms()
+    {
+        // Default-on improvement over ASEffect::Update (aseffect.cpp:124-130): timer text shows on frame 1
+        // (elapsed = 0 ms) instead of staying blank for the first 500 ms appear animation.
+        var l = Ring();
+        var b = new Bar();
+        b.Add(1, l, 1000, 1000 + 119_000);
+        b.C.UpdateEffects();   // elapsed = 0 ms!
+        b.P.Tick();
+        var icon = b.Buffs.Children[0];
+        Assert.That(b.Text(icon, "m_textField"), Is.EqualTo("1:59"), "timer text shows immediately at elapsed = 0 ms");
+        Assert.That(b.Rt0.Errors, Is.Empty);
+    }
+
+    [Test]
+    [GameData]
+    public void OverflowBadgeShowsHiddenCountPast21AndHidesWhenCountDrops()
+    {
+        var l = Ring();
+        var b = new Bar();
+        for (int i = 0; i < 23; i++) b.Add(100 + i, l, 1000, 61000);
+        b.Run(5);
+        Assert.That(b.C.Effects.BuffOverflow, Is.EqualTo(2));
+        Assert.That(b.C.Effects.BuffOverflowBadge, Is.Not.Null);
+        Assert.That(b.C.Effects.BuffOverflowBadge.visible, Is.True);
+        Assert.That(b.C.Effects.BuffOverflowBadge.Text, Is.EqualTo("+2"));
+
+        b.Remove(100);
+        b.Run(2);
+        Assert.That(b.C.Effects.BuffOverflow, Is.EqualTo(1));
+        Assert.That(b.C.Effects.BuffOverflowBadge.Text, Is.EqualTo("+1"));
+
+        b.Remove(101);
+        b.Run(2);
+        Assert.That(b.C.Effects.BuffOverflow, Is.EqualTo(0));
+        Assert.That(b.C.Effects.BuffOverflowBadge.visible, Is.False);
+        Assert.That(b.Rt0.Errors, Is.Empty);
+    }
+
+    [Test]
+    [GameData]
+    public void ReAddingSameKeyDetachesOldClipWithoutLeakingOrphans()
+    {
+        // Default-on fix for ASEffectManager::AddEffect (aseffect.cpp:424) key-overwrite orphan leak.
+        var l = Ring();
+        var b = new Bar();
+        b.Add(7, l, 1000, 61000);
+        b.Run(3);
+        Assert.That(b.Buffs.Children, Has.Count.EqualTo(1));
+        var first = b.Buffs.Children[0];
+
+        // Re-add the exact same key directly on the manager (key overwrite)
+        b.C.Effects.AddEffect(b.List.Buffs.First(x => x.Key == 7));
+        b.Run(3);
+        Assert.That(b.Buffs.Children, Has.Count.EqualTo(1), "old clip detached instead of orphaned in ContainerA");
+        Assert.That(b.Buffs.Children[0], Is.Not.SameAs(first), "replaced with new clip");
+        Assert.That(b.Rt0.Errors, Is.Empty);
+    }
+
+    [Test]
+    [GameData]
+    public void OptionalExpiringPulsePulsesAlphaUnderThreeSecondsAndRestoresWhenOff()
+    {
+        var l = Ring();
+        var b = new Bar();
+        b.Add(1, l, 1000, 11000);
+        b.Server = 9500;       // 1.5 s remaining (< 3.0 s)
+        b.Run(20);
+        var icon = (AsDisplayObject)b.Buffs.Children[0];
+
+        // Default Off: alpha stays 1.0
+        Assert.That(b.C.ExpiringPulse, Is.False);
+        Assert.That(icon.alpha, Is.EqualTo(1.0).Within(1e-6));
+
+        // Turn On: alpha pulses below 1.0 across the < 3 s window
+        b.C.SetExpiringPulse(true);
+        double minAlpha = 1.0;
+        for (uint ms = 9000; ms < 10900; ms += 50)
+        {
+            b.Server = ms;
+            b.Run(1, 50);
+            if (icon.alpha < minAlpha) minAlpha = icon.alpha;
+        }
+        Assert.That(minAlpha, Is.LessThan(0.7), "expiring icon visibly pulses below 1.0 alpha");
+
+        // Turn Off live: alpha immediately restores to 1.0
+        b.C.SetExpiringPulse(false);
+        Assert.That(icon.alpha, Is.EqualTo(1.0).Within(1e-6));
+        Assert.That(b.Rt0.Errors, Is.Empty);
+    }
+
+    [Test]
+    [GameData]
+    public void RaidDebuffClassifierRecognizesSharedDebuffsAndFiltersPersonalDotsOnRealData()
+    {
+        var t = Tables();
+        var list = new AdditionalBuffList(t.Additional.GetLevel);
+        AdditionalBuff Make(uint id, int caster, int owner)
+        {
+            var lv = t.Additional.GetLevel(id, 1);
+            Assert.That(lv, Is.Not.Null, $"{DataSets.Name}: effect {id} missing");
+            list.Apply(new BuffPacket(BuffPacket.Add, owner, (int)id, caster, 0, new BuffState(0, 60000, id, 1, 1, 1), 0));
+            return list.Buffs.First(x => x.Key == (int)id);
+        }
+        // Other player (caster 2) on boss (owner 100)
+        // Shield Toss (10100071), Smiting Aura (10400122), Static Flash (11100131): raid/shared defense/damage-taken debuffs
+        foreach (uint raidId in new uint[] { 10100071, 10400122, 11100131 })
+            Assert.That(BuffEffect.IsRaidOrSharedDebuff(Make(raidId, caster: 2, owner: 100), id => id == 2), Is.True, $"raid debuff {raidId}");
+        // Redoubled Pain (10800171), Toxic Powder (40005011): other player's personal DoTs (filtered out)
+        foreach (uint dotId in new uint[] { 10800171, 40005011 })
+            Assert.That(BuffEffect.IsRaidOrSharedDebuff(Make(dotId, caster: 2, owner: 100), id => id == 2), Is.False, $"personal DoT {dotId}");
+        // Same personal DoT cast by the boss itself (caster == owner) counts as a boss mechanic -> kept
+        Assert.That(BuffEffect.IsRaidOrSharedDebuff(Make(40005011, caster: 100, owner: 100), id => id == 2), Is.True, "boss self-cast mechanic kept");
     }
 
     [Test]
@@ -615,28 +729,25 @@ public class BuffBarGuardTests
         // ASEffect::Update (aseffect.cpp:136-145) formats the remain text every 100 ms; the strip sets it only when the shown text
         // (whole minutes here) changes. Six rings with about 31 minutes left, 200 frames of 33 ms with both clocks running:
         // neither the text nor the ring frame changes
-        var t = Tables();
         var ring = Ring();
         var b = new Bar();
         for (int k = 1; k <= 6; k++) b.Add(k, ring, 1000, 1000 + 3600_000);
         b.Server = 1000 + 1700_000;
         b.Run(30);
-        string min31 = ClientFormat.Format("{0}{1}", 31, t.Common("s_word_min") ?? "");
-        Assert.That(b.Buffs.Children.Select(i => b.Text(i, "m_textField")), Is.All.EqualTo(min31));
+        Assert.That(b.Buffs.Children.Select(i => b.Text(i, "m_textField")), Is.All.EqualTo("31m"));
         long bytes = Alloc.Least(() => { for (int i = 0; i < 200; i++) { b.Tick += 33; b.Server += 33; b.C.UpdateEffects(); } });
         Assert.That(bytes, Is.LessThan(512), "200 frames of 6 counting rings whose text stays");
-        Assert.That(b.Buffs.Children.Select(i => b.Text(i, "m_textField")), Is.All.EqualTo(min31));
+        Assert.That(b.Buffs.Children.Select(i => b.Text(i, "m_textField")), Is.All.EqualTo("31m"));
         // the text still follows the time: a minute less, then seconds, then a refresh that clears it and sets it again
         b.Server = 1000 + 3600_000 - 1799_000;
         b.Run(2, 120);
-        Assert.That(b.Text(b.Buffs.Children[0], "m_textField"), Is.EqualTo(ClientFormat.Format("{0}{1}", 29, t.Common("s_word_min") ?? "")));
+        Assert.That(b.Text(b.Buffs.Children[0], "m_textField"), Is.EqualTo("29m"));
         b.Server = 1000 + 3600_000 - 59_000;
         b.Run(2, 120);
-        string sec59 = ClientFormat.Format("{0}{1}", 59, t.Common("s_word_sec") ?? "");
-        Assert.That(b.Text(b.Buffs.Children[0], "m_textField"), Is.EqualTo(sec59));
+        Assert.That(b.Text(b.Buffs.Children[0], "m_textField"), Is.EqualTo("59s"));
         b.Modify(1, ring, 1000, 1000 + 3600_000, 2, 1);
         b.Run(2, 120);
-        Assert.That(b.Text(b.Buffs.Children[0], "m_textField"), Is.EqualTo(sec59), "UpdateIcon's empty text is set again");
+        Assert.That(b.Text(b.Buffs.Children[0], "m_textField"), Is.EqualTo("59s"), "UpdateIcon's empty text is set again");
         Assert.That(b.Rt0.Errors, Is.Empty);
     }
 }

@@ -216,4 +216,74 @@ public partial class HudTests
         long bytes = Alloc.Least(() => { for (int i = 0; i < 200; i++) strip.Update(); });
         Assert.That(bytes, Is.LessThan(512), "200 frames of a strip of 6 ended effects");
     }
+
+    [Test, GameData]
+    public void BossStripShowsOverflowBadgePast15AndFiltersRaidVsPersonalDebuffs()
+    {
+        const int self = 1, otherPc = 2;
+        uint tick = 1000;
+        var c = new UpperHpBarController { LocalTargetId = self, TickMs = () => tick };
+        var h = LoadWithLibraries(c, Model());
+        var boss = TrackedNpc(c, 30, 4, boss: true);
+        var ally = c.Track(otherPc);
+        ally.IsPc = true;
+
+        var raidDebuff = new AdditionalLevelData
+        {
+            Level = 1, IconOnOff = 1, Icon = "r.png",
+            SpecialAbilities = new Dictionary<int, int> { [123] = -100 },   // nddRate defense shred
+            Parent = new AdditionalData { Id = 9001, IsDebuff = true },
+        };
+        var personalDot = new AdditionalLevelData
+        {
+            Level = 1, IconOnOff = 1, Icon = "d.png",
+            DotCondition = 1, IntervalTick = 1000,
+            Parent = new AdditionalData { Id = 9002, IsDebuff = true },
+        };
+        AdditionalLevelData Lookup(uint id, ushort lv) => id == 9001 ? raidDebuff : personalDot;
+
+        var list = new AdditionalBuffList(Lookup) { OwnerIsNpc = true, OwnerIsBoss = true, UpperBar = () => c, UpperTargetId = self, ServerTick = () => 1000 };
+        c.Damaged(boss.ObjectId, self, self);
+
+        // 1 own personal DoT, 1 ally raid debuff, 1 boss-cast debuff, and 14 ally personal DoTs = 17 debuffs total (+2 overflow past Max 15)
+        list.Apply(new BuffPacket(BuffPacket.Add, boss.ObjectId, 1, self, 0, new BuffState(1000, 61000, 9002, 1, 1, 1), 0));
+        list.Apply(new BuffPacket(BuffPacket.Add, boss.ObjectId, 2, otherPc, 0, new BuffState(1000, 61000, 9001, 1, 1, 1), 0));
+        list.Apply(new BuffPacket(BuffPacket.Add, boss.ObjectId, 3, boss.ObjectId, 0, new BuffState(1000, 61000, 9002, 1, 1, 1), 0));
+        for (int k = 4; k <= 17; k++)
+            list.Apply(new BuffPacket(BuffPacket.Add, boss.ObjectId, k, otherPc, 0, new BuffState(1000, 61000, 9002, 1, 1, 1), 0));
+
+        var strip = c.StripOf(boss.ObjectId);
+        strip.Update();
+        var debuffClips = ((AsContainer)strip.ContainerB).Children;
+        Assert.That(debuffClips.Count(x => x.visible), Is.EqualTo(15), "Default (All): shows 15 debuffs");
+        Assert.That(strip.DebuffOverflow, Is.EqualTo(2), "17 debuffs -> +2 overflow");
+        Assert.That(strip.DebuffOverflowBadge?.Text, Is.EqualTo("+2"));
+        Assert.That(strip.DebuffOverflowBadge?.visible, Is.True);
+
+        // MineOnly: shows only key 1 (own), overflow clears
+        c.SetBuffFilterOverride(Ms2.Formats.Options.CombatOptions.BossDebuffFilterMode.MineOnly);
+        strip.Update();
+        Assert.That(debuffClips.Count(x => x.visible), Is.EqualTo(1), "MineOnly: only own debuff");
+        Assert.That(strip.DebuffOverflow, Is.EqualTo(0));
+        Assert.That(strip.DebuffOverflowBadge?.visible, Is.False);
+
+        // MineAndRaid: shows key 1 (own) + key 2 (ally defense shred) + key 3 (boss self-cast mechanic) = 3, hides 14 ally personal DoTs
+        c.SetBuffFilterOverride(Ms2.Formats.Options.CombatOptions.BossDebuffFilterMode.MineAndRaid);
+        strip.Update();
+        Assert.That(debuffClips.Count(x => x.visible), Is.EqualTo(3), "MineAndRaid: own + raid debuff + boss mechanic");
+        Assert.That(strip.DebuffOverflow, Is.EqualTo(0));
+
+        // All override: shows all 15 + "+2" even when Status tab BuffFilter is true
+        c.SetBuffFilter(true);
+        c.SetBuffFilterOverride(Ms2.Formats.Options.CombatOptions.BossDebuffFilterMode.All);
+        strip.Update();
+        Assert.That(debuffClips.Count(x => x.visible), Is.EqualTo(15));
+        Assert.That(strip.DebuffOverflow, Is.EqualTo(2));
+
+        // Default: falls back to Status tab BuffFilter (true -> MineOnly)
+        c.SetBuffFilterOverride(Ms2.Formats.Options.CombatOptions.BossDebuffFilterMode.Default);
+        strip.Update();
+        Assert.That(debuffClips.Count(x => x.visible), Is.EqualTo(1));
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
 }

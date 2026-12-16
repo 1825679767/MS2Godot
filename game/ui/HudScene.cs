@@ -436,6 +436,7 @@ public partial class HudScene : Node, IUiStageHost
         ChatLog.FileLogger?.Dispose();
         ChatLog.FileLogger = null;
         Settings.ChatOptionsChanged -= ApplyChatOptions;
+        Settings.CombatOptionsChanged -= ApplyCombatOptions;
         unwatchCommunityPopup?.Invoke();
         unwatchCommunityPopup = null;
         unwatchNewItems?.Invoke();
@@ -1196,8 +1197,12 @@ public partial class HudScene : Node, IUiStageHost
         {
             DisplayHpValue = GameOptions.Current?.StatusOption?.DisplayMonsterGaugeValue ?? true,
             BuffFilter = GameOptions.Current?.StatusOption?.DisplayOnlyMyEffectToMonster ?? false,
+            BuffFilterOverride = Settings.BossDebuffFilter,
+            ExpiringPulse = Settings.BuffExpiringPulse,
             TickMs = () => (uint)Time.GetTicksMsec(),
         };
+        Settings.CombatOptionsChanged -= ApplyCombatOptions;
+        Settings.CombatOptionsChanged += ApplyCombatOptions;
         if (Ms2Godot.Net.LiveSession.Instance is { } live) live.TargetBar = TargetBar;   // the field's npcs and players feed it
         targetBar = new MovieDialog(assets, TargetBar, NewModel(), ScreenMode.PixelSize(GetWindow()));
         ui.AddChild(targetBar);
@@ -2479,6 +2484,13 @@ public partial class HudScene : Node, IUiStageHost
     /// (scenestategame.cpp:2836) the item's name (FUN_140529500, only read for a score's title) and MyPC's cube gate
     /// (FUN_141527eb0: m_15e4, set by the cube responses 0x20 / 0x21, not ported) are left out.
     /// </summary>
+    void ApplyCombatOptions()
+    {
+        playerInfo?.SetExpiringPulse(Settings.BuffExpiringPulse);
+        TargetBar?.SetExpiringPulse(Settings.BuffExpiringPulse);
+        TargetBar?.SetBuffFilterOverride(Settings.BossDebuffFilter);
+    }
+
     void ApplyChatOptions()
     {
         ChatLog.SetTimestampMode(Settings.ChatTimestamps);
@@ -4581,6 +4593,7 @@ public partial class HudScene : Node, IUiStageHost
             UseSkill = ClickedSlotSkill,
             UseUgcOxSlotItem = data => ExecuteUgcOxSlotItem(data),
         };
+        playerInfo.SetExpiringPulse(Settings.BuffExpiringPulse);
         playerInfo.SkillSetModeChanged += mode => upperHudSide?.OnSkillSetMode(mode);   // NotifySkillSetMode's other listener
         PadInput.Shared.ModifiedKeySelect -= PadModifiedKeySelect;
         PadInput.Shared.ModifiedKeySelect += PadModifiedKeySelect;   // MS2InputService::WasKeyPressedGated's UIMainPlayerInfo::ShowModifiedKeySelect

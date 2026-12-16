@@ -1,6 +1,7 @@
 using System.Globalization;
 using Ms2.Avm2;
 using Ms2.Avm2.Flash;
+using Ms2.Formats.Options;
 using Ms2.Quest;
 using Ms2.Ui.Skills;
 
@@ -10,9 +11,41 @@ namespace Ms2.Ui.Hud;
 /// ASEffect (client/ms2/aseffect.cpp:70-300): one buff icon, an "export_additional_effect" (component_v1's
 /// scaleform.ms2.additional.Effect) the manager adds to its buff or debuff container. m_cooldown's timeline is the cooldown
 /// ring: frames 0-29 the 500 ms appear, 30-149 the time used, 0x95 the end.
+/// Intentional improvements over the original client:
+/// <list type="bullet">
+/// <item>Immediate timer text (default-on): remaining time displays on frame 1 instead of staying blank during the first
+/// 500 ms appear frames (original ASEffect::Update returned early at aseffect.cpp:124-130).</item>
+/// <item>Compact accurate timer formatting (default-on): uses 1-letter units ("59m", "23h", "1d") so 32 px icons never clip
+/// "59min" to "59mi", shows "m:ss" for 1-9 min ("1:59" instead of truncated "1min"), and tenths ("4.9s") under 5.0 s
+/// (original ASEffect::FormatRemain @0x1409b3d50).</item>
+/// <item>Optional expiring pulse (Experimental -> Combat, off by default): gently pulses icon alpha under 3.0 s remaining.</item>
+/// </list>
 /// </summary>
 public sealed class BuffEffect
 {
+    /// <summary>Remaining seconds threshold under which the optional expiring pulse activates.</summary>
+    public const float ExpiringPulseThresholdSec = 3.0f;
+
+    // Pre-cached short timer labels so common combat countdowns allocate 0 bytes.
+    static readonly string[] TenthsCache = BuildTenths();
+    static readonly string[] SecsCache = BuildRange(60, "s");
+    static readonly string[] MinsCache = BuildRange(60, "m");
+    static readonly string[] HoursCache = BuildRange(24, "h");
+
+    static string[] BuildTenths()
+    {
+        var a = new string[50];
+        for (int i = 1; i < a.Length; i++) a[i] = $"{i / 10}.{i % 10}s";
+        return a;
+    }
+
+    static string[] BuildRange(int count, string suffix)
+    {
+        var a = new string[count];
+        for (int i = 0; i < count; i++) a[i] = i.ToString(CultureInfo.InvariantCulture) + suffix;
+        return a;
+    }
+
     readonly BuffEffectManager owner;
     UiHost Host => owner.Host;
     /// <summary>m_buff.</summary>
@@ -32,6 +65,11 @@ public sealed class BuffEffect
     /// <summary>The remain text on the field as its <see cref="RemainKey"/>, -1 when the field holds another text: the 100 ms
     /// timer sets the text only when it changes (the same text set again draws the same; it cost a format and an AS set).</summary>
     long shownRemain = -1;
+    /// <summary>Quantized alpha step (0..20, where 20 = 1.0) currently applied for the optional expiring pulse.</summary>
+    int appliedAlphaStep = 20;
+
+    /// <summary>The icon's m_textField (for copying text format onto overflow badges).</summary>
+    internal AsTextField TextFieldObj => textField as AsTextField;
 
     /// <summary>The ctor @0x1409b2d70.</summary>
     public BuffEffect(BuffEffectManager owner, AdditionalBuff buff)
@@ -90,9 +128,11 @@ public sealed class BuffEffect
     }
 
     /// <summary>
-    /// Update @0x1409b3330 (loaded and timed only): UpdateIcon; the first 500 ms after the add frame elapsed*60/1000; an
-    /// effect without a span (start == end) or with a hidden buff icon frame 0x1e; else while time is left frame
-    /// 30 + 120 * used / total and, every 100 ms, the remain text; then not timed, frame 0x95 and no text.
+    /// Update @0x1409b3330 (loaded and timed only): UpdateIcon; the first 500 ms after the add plays appear frames
+    /// elapsed*60/1000 on m_cooldown while still displaying remaining time immediately for timed effects; an effect without
+    /// a span (start == end) or with a hidden buff icon holds frame 0x1e with no text; else while time is left frame
+    /// 30 + 120 * used / total and, every 100 ms (or immediately when blank), the remain text; then not timed, frame 0x95
+    /// and no text.
     /// STILL-OPEN: frame 0 (the first 17 ms) goes through the AS gotoAndStop, which clamps it to the first frame.
     /// </summary>
     public void Update(uint nowMs)
@@ -100,38 +140,65 @@ public sealed class BuffEffect
         if (!IsLoaded || !IsTimed) return;
         UpdateIcon();
         uint elapsed = nowMs - StartTime;
-        if (elapsed < 500)
-        {
-            GotoFrame((int)(elapsed * 60 / 1000));
-            return;
-        }
+        bool appear = elapsed < 500;
         if (Buff.StartTick == Buff.EndTick || Buff.LevelData.IsHideBuffIcon)
         {
-            GotoFrame(0x1e);
+            GotoFrame(appear ? (int)(elapsed * 60 / 1000) : 0x1e);
+            RestoreAlpha();
             return;
         }
         float remain = Buff.RemainTicks * 0.001f;           // FUN_14028d280
         if (remain > 0f)
         {
-            float total = Buff.Duration * 0.001f;
-            GotoFrame((int)(30f + 120f * (total - remain) / total));
-            if (!textTimerStarted || nowMs - lastText >= 100)
+            if (appear)
+            {
+                GotoFrame((int)(elapsed * 60 / 1000));
+            }
+            else
+            {
+                float total = Buff.Duration * 0.001f;
+                GotoFrame((int)(30f + 120f * (total - remain) / total));
+            }
+            if (shownRemain == -1 || !textTimerStarted || nowMs - lastText >= 100)
             {
                 textTimerStarted = true;
                 lastText = nowMs;
                 long key = RemainKey(remain);
-                if (key < 0 || key != shownRemain)
+                if (key != shownRemain)
                 {
-                    Host.Set(textField, "text", FormatRemain(remain));
+                    Host.Set(textField, "text", FormatRemainText(remain));
                     shownRemain = key;
                 }
             }
+            if (owner.ExpiringPulse && remain < ExpiringPulseThresholdSec)
+                ApplyPulseAlpha(remain);
+            else
+                RestoreAlpha();
             return;
         }
         IsTimed = false;
         GotoFrame(0x95);
         Host.Set(textField, "text", "");
         shownRemain = -1;
+        RestoreAlpha();
+    }
+
+    void ApplyPulseAlpha(float remain)
+    {
+        // Gentle 2 Hz pulse between 0.45 and 1.00 alpha, quantized to 0.05 steps to avoid needless display marks.
+        double wave = 0.725 + 0.275 * Math.Sin(remain * Math.PI * 4.0);
+        int step = Math.Clamp((int)Math.Round(wave * 20.0), 9, 20);
+        if (step == appliedAlphaStep) return;
+        appliedAlphaStep = step;
+        if (Value is AsDisplayObject d) d.alpha = step * 0.05;
+    }
+
+    /// <summary>Restores icon alpha back to 1.0 when not pulsing (no-op if already 1.0).</summary>
+    internal void RestoreAlpha()
+    {
+        if (appliedAlphaStep == 20) return;
+        appliedAlphaStep = 20;
+        if (Value is AsDisplayObject d) d.alpha = 1.0;
     }
 
     /// <summary>The frame the last gotoAndStop put the ring clip on (stopped there, so it holds), -1 before one.</summary>
@@ -167,30 +234,86 @@ public sealed class BuffEffect
         iconDirty = false;
     }
 
-    /// <summary>The unit and the count <see cref="FormatRemain"/> shows for <paramref name="seconds"/> (the same thresholds), -1
-    /// under a second, where the tenths change with every 100 ms text.</summary>
-    static long RemainKey(float seconds)
+    /// <summary>
+    /// Change key matching <see cref="FormatRemainText"/>'s display buckets so <c>m_textField</c> is only written when the
+    /// rendered text actually changes.
+    /// </summary>
+    public static long RemainKey(float seconds)
     {
+        if (seconds < 5f) return (uint)Math.Clamp((int)(seconds * 10f), 1, 49);
         int n = (int)seconds;
-        if (n >= 86400) return 4L << 32 | (uint)(n / 86400);
-        if (n >= 3600) return 3L << 32 | (uint)(n / 3600);
-        if (n >= 60) return 2L << 32 | (uint)(n / 60);
-        if (n > 0) return 1L << 32 | (uint)n;
-        return -1;
+        if (n >= 86400) return (5L << 32) | (uint)(n / 86400);
+        if (n >= 3600) return (4L << 32) | (uint)(n / 3600);
+        if (n >= 600) return (3L << 32) | (uint)(n / 60);
+        if (n >= 60) return (2L << 32) | (uint)n;
+        return (1L << 32) | (uint)n;
     }
 
-    /// <summary>FormatRemain @0x1409b3d50: "{0}{1}" of the whole days, hours, minutes or seconds and s_word_day / s_word_hour2 /
-    /// s_word_min / s_word_sec (GetStringCommon 0x5ce, 0x5cd, 0x5ca, 0x5cb); under a second "{0:.1f}".</summary>
-    string FormatRemain(float seconds)
+    /// <summary>
+    /// Compact, accurate remain timer (improving on retail FormatRemain @0x1409b3d50):
+    /// <list type="bullet">
+    /// <item>&gt;= 1 day: "{d}d" (e.g. "2d")</item>
+    /// <item>1-23 hours: "{h}h" (e.g. "23h")</item>
+    /// <item>10-59 minutes: "{m}m" (e.g. "59m", never cramped "59mi")</item>
+    /// <item>1-9 minutes: "{m}:{ss}" (e.g. "1:59" instead of truncated "1min")</item>
+    /// <item>5-59 seconds: "{s}s" (e.g. "5s", "59s")</item>
+    /// <item>&lt; 5.0 seconds: "{0.1}s" (e.g. "4.9s", "0.4s")</item>
+    /// </list>
+    /// </summary>
+    public static string FormatRemainText(float seconds)
     {
+        if (seconds < 5f) return TenthsCache[Math.Clamp((int)(seconds * 10f), 1, 49)];
         int n = (int)seconds;
-        var t = owner.Model.Tables;
-        if (n >= 86400) return ClientFormat.Format("{0}{1}", n / 86400, t.Common("s_word_day") ?? "");
-        if (n >= 3600) return ClientFormat.Format("{0}{1}", n / 3600, t.Common("s_word_hour2") ?? "");
-        if (n >= 60) return ClientFormat.Format("{0}{1}", n / 60, t.Common("s_word_min") ?? "");
-        if (n > 0) return ClientFormat.Format("{0}{1}", n, t.Common("s_word_sec") ?? "");
-        return ClientFormat.Format("{0:.1f}", seconds);
+        if (n >= 86400) return (n / 86400).ToString(CultureInfo.InvariantCulture) + "d";
+        if (n >= 3600)
+        {
+            int h = n / 3600;
+            return (uint)h < (uint)HoursCache.Length ? HoursCache[h] : h.ToString(CultureInfo.InvariantCulture) + "h";
+        }
+        if (n >= 600) return MinsCache[n / 60];
+        if (n >= 60)
+        {
+            int m = n / 60, s = n % 60;
+            return s < 10 ? $"{m}:0{s}" : $"{m}:{s}";
+        }
+        return SecsCache[n];
     }
+
+    /// <summary>
+    /// Whether a boss/monster debuff counts as a raid/shared debuff or boss mechanic under the optional "Mine + raid"
+    /// filter: keeps boss/self/non-PC-cast mechanics, Category 9 / Priority debuffs, CC/shield/invincible states, and
+    /// shared combat-impact stat/vulnerability debuffs (defense shred, damage-taken amplification, resistance/evasion/attack
+    /// reduction), while filtering out other players' personal DoTs.
+    /// </summary>
+    public static bool IsRaidOrSharedDebuff(AdditionalBuff buff, Func<int, bool> isPcCaster = null)
+    {
+        if (buff?.LevelData is not { } lv) return false;
+        if (buff.CasterId == buff.OwnerId || buff.CasterId == 0) return true;
+        if (isPcCaster != null && !isPcCaster(buff.CasterId)) return true;
+        if (lv.Parent?.Category == 9 || lv.Priority != 0) return true;
+        if (lv.Stun != 0 || lv.HasShieldGauge || lv.SuperArmor != 0 || lv.Invincible != 0) return true;
+        if (lv.SpecialAbilities is { Count: > 0 } sa)
+        {
+            foreach (var kv in sa)
+                if (IsRaidSpecialAbility(kv.Key)) return true;
+        }
+        return false;
+    }
+
+    /// <summary>SpecialAbility IDs (1-based rows of table/specialAbilityStringTable.xml / Gms2SpecialAbilities.DefaultRows)
+    /// that affect the whole party's damage or survival against a boss.</summary>
+    static bool IsRaidSpecialAbility(int id) => id is
+        17 or                               // receivedhealincrease (healing reduction)
+        28 or 29 or 30 or 31 or 32 or 33 or // elemental damage reduce / vulnerability
+        37 or 38 or                         // near/long distance damage reduce / vulnerability
+        119 or 188 or                       // atpRate, atp (attack power)
+        120 or 189 or                       // evpRate, evp (evasion)
+        122 or 192 or                       // carRate, car (crit evasion)
+        123 or 193 or                       // nddRate, ndd (defense shred: Shield Toss, Static Flash, ...)
+        125 or 126 or 195 or 196 or         // papRate, mapRate, pap, map (boss physical/magical attack)
+        127 or 128 or 197 or 198 or         // parRate, marRate, par, mar (physical/magical resistance)
+        172 or 175 or 176 or                // defensive_damageV, defensive_physicaldamage, defensive_magicaldamage (Smiting Aura, ...)
+        177 or 178;                         // offensive_physicaldamage, offensive_magicaldamage
 
     /// <summary>GetTooltip @0x1409b3950: ASTooltip(2).FUN_1409e2750(level, m_e0, GetRemainTicks).</summary>
     AsTooltip GetTooltip() => BuffTooltip.Build(owner.Model.Tables, Buff.LevelData, TooltipAlign, Buff.RemainTicks);
@@ -199,16 +322,38 @@ public sealed class BuffEffect
 /// <summary>
 /// ASEffectManager (aseffect.cpp:325-560) over a panel's effect clip: a buff container (A) and a debuff container (B), each
 /// effect attached on the first Update after its add, laid out in rows of <see cref="Columns"/> 42 px apart.
+/// Intentional improvements over the original client:
+/// <list type="bullet">
+/// <item>Key-overwrite leak fix (default-on): AddEffect detaches and releases any existing effect at the same key instead of
+/// orphaning its Flash clip in the container/list (original ASEffectManager::AddEffect @0x1409b5940).</item>
+/// <item>+N overflow badge (default-on): displays a compact "+N" indicator when active icons exceed <see cref="Max"/>
+/// (original ASEffectManager::Layout @0x1409b5f10 silently hid extras).</item>
+/// <item>Optional expiring pulse &amp; 3-way boss debuff filter (Experimental -> Combat, off / Default by default).</item>
+/// </list>
 /// </summary>
 public sealed class BuffEffectManager
 {
+    static readonly string[] OverflowCache = BuildOverflowCache();
+    static string[] BuildOverflowCache()
+    {
+        var a = new string[65];
+        for (int i = 1; i < a.Length; i++) a[i] = "+" + i.ToString(CultureInfo.InvariantCulture);
+        return a;
+    }
+
     public readonly UiHost Host;
     public readonly UiModel Model;
-    readonly object a, b;
+    readonly object overflowA, overflowB, a, b;
+    AsTextField badgeA, badgeB;
+    int shownOverflowA, shownOverflowB;
     /// <summary>m_a0 the effects' tooltip align, m_a4 the most shown, m_ac the columns, m_b0 rows go up, m_b1 hide effects
     /// whose owner is not alive.</summary>
     public int TooltipAlign = 7, Max = 10, Columns = 0x14;
     public bool Up, Filter;
+    /// <summary>Optional expiring icon pulse under 3.0 s remaining (Experimental -> Combat, off by default).</summary>
+    public bool ExpiringPulse { get; private set; }
+    /// <summary>Optional 3-way debuff filter override (Experimental -> Combat, Default follows <see cref="Filter"/>).</summary>
+    public CombatOptions.BossDebuffFilterMode FilterOverride { get; private set; }
     bool dirty = true;
     /// <summary>m_b8, by key. STILL-OPEN: the client's CAtlMap hash order decides the attach order (so the order of effects
     /// with the same sort order); here it is the Dictionary's.</summary>
@@ -219,6 +364,17 @@ public sealed class BuffEffectManager
     public Func<uint> TickMs = () => 0;
     /// <summary>IsUpperTargetId.</summary>
     public Func<int, bool> IsUpperTargetId = _ => false;
+    /// <summary>Optional predicate returning true when a caster object ID is a player character (used by Mine + raid filter).</summary>
+    public Func<int, bool> IsPcCaster;
+
+    /// <summary>How many active buff icons are currently hidden past <see cref="Max"/>.</summary>
+    public int BuffOverflow => shownOverflowA;
+    /// <summary>How many active debuff icons are currently hidden past <see cref="Max"/>.</summary>
+    public int DebuffOverflow => shownOverflowB;
+    /// <summary>The "+N" overflow badge text field for buffs (created lazily on first overflow; null if never overflowed).</summary>
+    public AsTextField BuffOverflowBadge => badgeA;
+    /// <summary>The "+N" overflow badge text field for debuffs (created lazily on first overflow; null if never overflowed).</summary>
+    public AsTextField DebuffOverflowBadge => badgeB;
 
     /// <summary>The keys of the effects held (m_b8), in no order.</summary>
     public IEnumerable<int> Keys => effects.Keys;
@@ -232,13 +388,18 @@ public sealed class BuffEffectManager
     public object ContainerA => a;
     public object ContainerB => b;
 
-    /// <summary>The ctor @0x1409b5200: two flash.display.MovieClip containers added to the clip.</summary>
+    /// <summary>The ctor @0x1409b5200: two flash.display.MovieClip containers added to the clip (preceded by two sibling
+    /// containers for "+N" overflow badges so ContainerA/B stay the last two children and hold only icon clips).</summary>
     public BuffEffectManager(UiHost host, UiModel model, object clip)
     {
         Host = host;
         Model = model;
+        overflowA = NewClip();
+        overflowB = NewClip();
         a = NewClip();
         b = NewClip();
+        Host.Invoke(clip, "addChild", overflowA);
+        Host.Invoke(clip, "addChild", overflowB);
         Host.Invoke(clip, "addChild", a);
         Host.Invoke(clip, "addChild", b);
     }
@@ -252,8 +413,16 @@ public sealed class BuffEffectManager
     }
 
     /// <summary>SetPosA / SetPosB: the containers' positions.</summary>
-    public void SetPosA(int x, int y) { Host.Set(a, "x", x); Host.Set(a, "y", y); }
-    public void SetPosB(int x, int y) { Host.Set(b, "x", x); Host.Set(b, "y", y); }
+    public void SetPosA(int x, int y)
+    {
+        Host.Set(a, "x", x); Host.Set(a, "y", y);
+        Host.Set(overflowA, "x", x); Host.Set(overflowA, "y", y);
+    }
+    public void SetPosB(int x, int y)
+    {
+        Host.Set(b, "x", x); Host.Set(b, "y", y);
+        Host.Set(overflowB, "x", x); Host.Set(overflowB, "y", y);
+    }
 
     /// <summary>SetFilter @0x1409b58f0.</summary>
     public void SetFilter(bool filter)
@@ -261,6 +430,23 @@ public sealed class BuffEffectManager
         if (Filter == filter) return;
         dirty = true;
         Filter = filter;
+    }
+
+    /// <summary>Sets the optional 3-way debuff filter override live (Experimental -> Combat).</summary>
+    public void SetFilterOverride(CombatOptions.BossDebuffFilterMode mode)
+    {
+        if (FilterOverride == mode) return;
+        FilterOverride = mode;
+        dirty = true;
+    }
+
+    /// <summary>Enables or disables the optional expiring icon pulse live (Experimental -> Combat).</summary>
+    public void SetExpiringPulse(bool on)
+    {
+        if (ExpiringPulse == on) return;
+        ExpiringPulse = on;
+        if (!on)
+            foreach (var e in effects.Values) e.RestoreAlpha();
     }
 
     /// <summary>The effects Update walks, copied into one reused list (an AS3 call in the walk may reach the map).</summary>
@@ -283,15 +469,16 @@ public sealed class BuffEffectManager
         }
         walk.Clear();
         if (!dirty) return;
-        Layout(buffs, false);
-        Layout(debuffs, Filter);
+        Layout(buffs, isDebuff: false);
+        Layout(debuffs, isDebuff: true);
         dirty = false;
     }
 
-    /// <summary>AddEffect @0x1409b5940: a new effect with the manager's tooltip align, the add tick and the buff's sort order,
-    /// kept by key (SetAt: an effect already at the key leaves the map but stays in its list, as in the client).</summary>
+    /// <summary>AddEffect @0x1409b5940 with the original key-overwrite leak fixed: detaches and releases any existing
+    /// effect already at <paramref name="buff"/>'s key before inserting the new one.</summary>
     public void AddEffect(AdditionalBuff buff)
     {
+        if (effects.ContainsKey(buff.Key)) RemoveEffect(buff.Key);
         var e = new BuffEffect(this, buff) { TooltipAlign = TooltipAlign, StartTime = TickMs(), SortOrder = buff.SortOrder };
         effects[buff.Key] = e;
     }
@@ -325,14 +512,24 @@ public sealed class BuffEffectManager
         list.Insert(i, e);
     }
 
-    /// <summary>Layout @0x1409b5f10: hide the effects that stopped (and with the filter those whose owner is not alive); show
-    /// the first <see cref="Max"/> others at (col * 42, row * 42), rows going up with <see cref="Up"/>.</summary>
-    void Layout(List<BuffEffect> list, bool filter)
+    bool ShowDebuff(BuffEffect e) => FilterOverride switch
     {
-        int shown = 0;
-        foreach (var e in list)
+        CombatOptions.BossDebuffFilterMode.All => true,
+        CombatOptions.BossDebuffFilterMode.MineOnly => e.IsOwnerAlive,
+        CombatOptions.BossDebuffFilterMode.MineAndRaid => e.IsOwnerAlive || BuffEffect.IsRaidOrSharedDebuff(e.Buff, IsPcCaster),
+        _ => !Filter || e.IsOwnerAlive,
+    };
+
+    /// <summary>Layout @0x1409b5f10: hide the effects that stopped (and debuffs excluded by the active filter); show
+    /// the first <see cref="Max"/> others at (col * 42, row * 42), rows going up with <see cref="Up"/>; display a "+N"
+    /// overflow badge when eligible effects exceed <see cref="Max"/>.</summary>
+    void Layout(List<BuffEffect> list, bool isDebuff)
+    {
+        int shown = 0, overflow = 0;
+        for (int i = 0; i < list.Count; i++)
         {
-            if (!e.IsTimed || (filter && !e.IsOwnerAlive))
+            var e = list[i];
+            if (!e.IsTimed || (isDebuff && !ShowDebuff(e)))
             {
                 Host.SetVisible(e.Value, false);
                 continue;
@@ -345,8 +542,73 @@ public sealed class BuffEffectManager
                 Host.Set(e.Value, "y", Up ? row * -0x2a : row * 0x2a);
                 shown++;
             }
-            else Host.SetVisible(e.Value, false);
+            else
+            {
+                Host.SetVisible(e.Value, false);
+                overflow++;
+            }
         }
+        UpdateOverflowBadge(isDebuff, list, shown, overflow);
+    }
+
+    void UpdateOverflowBadge(bool isDebuff, List<BuffEffect> list, int shown, int overflow)
+    {
+        ref var badge = ref (isDebuff ? ref badgeB : ref badgeA);
+        ref int last = ref (isDebuff ? ref shownOverflowB : ref shownOverflowA);
+        if (overflow <= 0)
+        {
+            if (last != 0)
+            {
+                last = 0;
+                if (badge != null) badge.SetVisible(false);
+            }
+            return;
+        }
+        if (badge == null) badge = CreateOverflowBadge(isDebuff ? overflowB : overflowA, list);
+        if (badge == null) { last = overflow; return; }
+        int col = shown % Columns, row = shown / Columns;
+        badge.x = col * 0x2a + 2;
+        badge.y = (Up ? row * -0x2a : row * 0x2a) + 9;
+        badge.SetVisible(true);
+        if (last != overflow)
+        {
+            last = overflow;
+            string text = (uint)overflow < (uint)OverflowCache.Length
+                ? OverflowCache[overflow]
+                : "+" + overflow.ToString(CultureInfo.InvariantCulture);
+            Host.Set(badge, "text", text);
+        }
+    }
+
+    AsTextField CreateOverflowBadge(object container, List<BuffEffect> list)
+    {
+        if (container == null || Host.RT.GetClass("flash.text.TextField") is not { } cls) return null;
+        object obj = null;
+        Host.RT.Guard("create overflow badge", () => obj = Host.RT.Construct(cls, Array.Empty<object>()));
+        if (obj is not AsTextField tf) return null;
+        AsTextField sample = null;
+        for (int i = 0; i < list.Count; i++)
+            if (list[i].TextFieldObj is { } s) { sample = s; break; }
+        if (sample?.Symbol != null) tf.FromSymbol(sample.Symbol);
+        if (Host.RT.GetClass("flash.text.TextFormat") is { } fmtCls)
+        {
+            var fmt = (AsTextFormat)fmtCls.Construct();
+            if (sample?.Format != null) fmt.MergeFrom(sample.Format);
+            fmt.size = Rt.Num(12);
+            fmt.color = Rt.Uint(0xFFE066u);
+            fmt.bold = Rt.True;
+            fmt.align = "center";
+            tf.Format = fmt;
+        }
+        tf.Box = new RectD(0, 0, 36, 20);
+        Host.Set(tf, "background", true);
+        Host.Set(tf, "backgroundColor", 0x181818u);
+        Host.Set(tf, "border", true);
+        Host.Set(tf, "borderColor", 0xD4AF37u);
+        Host.Set(tf, "selectable", false);
+        Host.Set(tf, "mouseEnabled", false);
+        Host.Invoke(container, "addChild", tf);
+        return tf;
     }
 
     /// <summary>Attach @0x1409b6170: BindChildren, then into container A and the buff list, or B and the debuff list.</summary>

@@ -45,6 +45,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "chat_timestamp_seconds" => Settings.ChatTimestampSeconds,
         "chat_copy" => Settings.ChatCopy,
         "chat_log_file" => Settings.ChatLogFile,
+        "buff_expiring_pulse" => Settings.BuffExpiringPulse,
         "screenshot_png" => Settings.ScreenshotPng,
         _ => throw new ArgumentException("no experimental option " + key),
     };
@@ -68,6 +69,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "chat_timestamp_seconds": Settings.ChatTimestampSeconds = on; break;
             case "chat_copy": Settings.ChatCopy = on; break;
             case "chat_log_file": Settings.ChatLogFile = on; break;
+            case "buff_expiring_pulse": Settings.BuffExpiringPulse = on; break;
             case "screenshot_png": Settings.ScreenshotPng = on; break;
         }
     }
@@ -106,6 +108,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
     public int GetChoice(string key) => key switch
     {
         "low_hp_urgency" => (int)Settings.LowHpUrgency,
+        "boss_debuff_filter" => (int)Settings.BossDebuffFilter,
         "damage_text_scale" => ReadabilityOptions.DamageTextScaleToIndex(Settings.DamageTextScale),
         "colour_blind" => (int)Settings.ColourBlind,
         _ => throw new ArgumentException("no experimental choice " + key),
@@ -125,6 +128,14 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 Settings.LowHpUrgency = mode;
                 combatChanged = true;
                 GD.Print($"options: experimental {key} {CombatOptions.LowHpUrgencyName(mode)}");
+            }
+            else if (key == "boss_debuff_filter")
+            {
+                var mode = CombatOptions.BossDebuffFilterFromIndex(index);
+                cfg.SetValue("combat", key, CombatOptions.BossDebuffFilterName(mode));
+                Settings.BossDebuffFilter = mode;
+                combatChanged = true;
+                GD.Print($"options: experimental {key} {CombatOptions.BossDebuffFilterName(mode)}");
             }
             else if (key == "damage_text_scale")
             {
@@ -162,7 +173,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
     {
         var cfg = new ConfigFile();
         cfg.Load(Settings.UserConfig);   // a missing file starts empty
-        bool chatChanged = false;
+        bool chatChanged = false, combatChanged = false;
         foreach (var (key, on) in values)
         {
             Set(key, on);
@@ -177,6 +188,11 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 else if (key == "chat_copy") cfg.SetValue("chat", "copy", on);
                 else if (key == "chat_log_file") cfg.SetValue("chat", "log_to_file", on);
             }
+            else if (Settings.IsCombatOption(key))
+            {
+                combatChanged = true;
+                cfg.SetValue("combat", key, on);
+            }
             else if (key == "fsr")
             {
                 // fsr stores a mode, not a flag. Only a switched row is saved: switched on writes quality, switched off writes off.
@@ -189,5 +205,6 @@ public sealed class ExperimentalOptions : IExperimentalStore
         var err = cfg.Save(Settings.UserConfig);
         if (err != Error.Ok) GD.PushWarning($"options: {Settings.UserConfig} not saved ({err})");
         if (chatChanged) Settings.NotifyChatOptionsChanged();
+        if (combatChanged) Settings.NotifyCombatOptionsChanged();
     }
 }

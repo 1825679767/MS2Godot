@@ -46,4 +46,48 @@ public static class CombatOptions
     /// <summary>Converts a dropdown index (0..2) to a <see cref="LowHpUrgencyMode"/>.</summary>
     public static LowHpUrgencyMode LowHpUrgencyFromIndex(int index) =>
         (uint)index <= (uint)LowHpUrgencyMode.PulseAudio ? (LowHpUrgencyMode)index : LowHpUrgencyMode.Off;
+
+    /// <summary>
+    /// Boss/monster debuff filter mode on the target HP bar (Experimental -> Combat): Default preserves today's Status tab
+    /// setting (DisplayOnlyMyEffectToMonster); All shows all debuffs; MineOnly shows only local player debuffs; MineAndRaid
+    /// keeps own debuffs plus shared/raid debuffs (defense shred, damage-taken/resistance debuffs, CC, boss-cast mechanics)
+    /// while hiding other players' personal DoTs.
+    /// </summary>
+    public enum BossDebuffFilterMode
+    {
+        Default = 0,
+        All = 1,
+        MineOnly = 2,
+        MineAndRaid = 3,
+    }
+
+    /// <summary>Dropdown labels for <see cref="BossDebuffFilterMode"/> on the Experimental options page.</summary>
+    public static readonly string[] BossDebuffFilterLabels = { "Default (Status)", "All", "Mine only", "Mine + raid" };
+
+    /// <summary>Parses a [combat] boss_debuff_filter value; unknown text returns Default and sets <paramref name="known"/> false.</summary>
+    public static BossDebuffFilterMode ParseBossDebuffFilter(string raw, out bool known)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) { known = true; return BossDebuffFilterMode.Default; }
+        switch (raw.Trim().ToLowerInvariant().Replace("-", "_").Replace(" ", "_"))
+        {
+            case "default" or "status" or "0": known = true; return BossDebuffFilterMode.Default;
+            case "all" or "1": known = true; return BossDebuffFilterMode.All;
+            case "mine" or "mine_only" or "mineonly" or "2": known = true; return BossDebuffFilterMode.MineOnly;
+            case "raid" or "mine_raid" or "mine_and_raid" or "mineandraid" or "3": known = true; return BossDebuffFilterMode.MineAndRaid;
+            default: known = false; return BossDebuffFilterMode.Default;
+        }
+    }
+
+    /// <summary>The config value stored for a <see cref="BossDebuffFilterMode"/>.</summary>
+    public static string BossDebuffFilterName(BossDebuffFilterMode mode) => mode switch
+    {
+        BossDebuffFilterMode.All => "all",
+        BossDebuffFilterMode.MineOnly => "mine",
+        BossDebuffFilterMode.MineAndRaid => "raid",
+        _ => "default",
+    };
+
+    /// <summary>Converts a dropdown index (0..3) to a <see cref="BossDebuffFilterMode"/>.</summary>
+    public static BossDebuffFilterMode BossDebuffFilterFromIndex(int index) =>
+        (uint)index <= (uint)BossDebuffFilterMode.MineAndRaid ? (BossDebuffFilterMode)index : BossDebuffFilterMode.Default;
 }

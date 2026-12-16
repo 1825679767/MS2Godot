@@ -96,6 +96,11 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             new Option("chat_log_file", "m_chatLogFile", "Save chat log to file",
                 "Write chat to disk (user://chatlogs). Applies at once."),
         }),
+        ("Combat", new[]
+        {
+            new Option("buff_expiring_pulse", "m_buffExpiringPulse", "Expiring buff/debuff pulse",
+                "Gently pulses icons under 3s left. Applies at once."),
+        }),
     };
 
     /// <summary>A multi-value choice of the page: its settings key, dropdown control, label, note and item labels (index 0 = default).</summary>
@@ -109,6 +114,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         {
             new ChoiceOption("low_hp_urgency", "m_lowHpUrgency", "Low-HP urgency",
                 "Ramps red pulse below 15% HP. Applies at once.", CombatOptions.LowHpUrgencyLabels),
+            new ChoiceOption("boss_debuff_filter", "m_bossDebuffFilter", "Boss debuff filter",
+                "Choose which debuffs show on bosses. Applies at once.", CombatOptions.BossDebuffFilterLabels),
         }),
         ("Combat readability", new[]
         {

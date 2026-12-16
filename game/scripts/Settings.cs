@@ -615,8 +615,30 @@ public static class Settings
         return known ? m : Unknown("low_hp_urgency", v, "off, pulse or pulse_audio", "off", m);
     }
 
+    /// <summary>Whether buff and debuff icons gently pulse under 3s left ([combat] buff_expiring_pulse; off by default).</summary>
+    public static bool BuffExpiringPulse
+    {
+        get => buffExpiringPulse ??= CfgBool("combat", "buff_expiring_pulse", false);
+        set => buffExpiringPulse = value;
+    }
+    static bool? buffExpiringPulse;
+
+    /// <summary>Optional 3-way boss debuff filter override: Default (Status tab), All, MineOnly, or MineAndRaid.
+    /// [combat] boss_debuff_filter in res://local.cfg or user://settings.cfg. Applies at once.</summary>
+    public static Ms2.Formats.Options.CombatOptions.BossDebuffFilterMode BossDebuffFilter
+    {
+        get => bossDebuffFilter ??= ParseBossDebuffFilter(CfgText("combat", "boss_debuff_filter"));
+        set => bossDebuffFilter = value;
+    }
+    static Ms2.Formats.Options.CombatOptions.BossDebuffFilterMode? bossDebuffFilter;
+    internal static Ms2.Formats.Options.CombatOptions.BossDebuffFilterMode ParseBossDebuffFilter(string v)
+    {
+        var m = Ms2.Formats.Options.CombatOptions.ParseBossDebuffFilter(v, out var known);
+        return known ? m : Unknown("boss_debuff_filter", v, "default, all, mine or raid", "default", m);
+    }
+
     /// <summary>Whether <paramref name="key"/> is a [combat] option on the Experimental page.</summary>
-    public static bool IsCombatOption(string key) => key is "low_hp_urgency";
+    public static bool IsCombatOption(string key) => key is "low_hp_urgency" or "buff_expiring_pulse" or "boss_debuff_filter";
 
     /// <summary>Where a [combat] option comes from: LocalCfg when res://local.cfg sets it, else Player.</summary>
     public static Source SourceOfCombatOption(string key)

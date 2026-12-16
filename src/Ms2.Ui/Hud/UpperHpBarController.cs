@@ -1,5 +1,6 @@
 using System.Globalization;
 using Ms2.Avm2.Flash;
+using Ms2.Formats.Options;
 
 namespace Ms2.Ui.Hud;
 
@@ -150,6 +151,10 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
     /// <summary>CGameOption status m_buff (DisplayOnlyMyEffectToMonster, +9): an npc's strip shows only the effects
     /// IsOwnerAlive passes (ASEffectManager::SetFilter). Set before the load; <see cref="SetBuffFilter"/> after it.</summary>
     public bool BuffFilter;
+    /// <summary>Optional 3-way boss debuff filter override (Experimental -> Combat, Default follows <see cref="BuffFilter"/>).</summary>
+    public CombatOptions.BossDebuffFilterMode BuffFilterOverride;
+    /// <summary>Optional expiring buff/debuff icon pulse under 3s remaining (Experimental -> Combat, off by default).</summary>
+    public bool ExpiringPulse;
 
     /// <summary>UpperHpBarEntity (uiupperhpbar.cpp:85-200): m_id, m_hp, m_kind, m_visible, m_name, m_clip, m_gauge, m_pending
     /// (the buffs given before the clip, by key) and m_buffs (one ASEffectManager per actor id).</summary>
@@ -195,6 +200,26 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
         foreach (var e in entities)
             foreach (var (id, s) in e.Buffs)
                 if (FindActor(id) is { IsNpc: true }) s.Manager.SetFilter(filter);
+    }
+
+    /// <summary>Applies the optional 3-way boss debuff filter override live to every NPC strip.</summary>
+    public void SetBuffFilterOverride(CombatOptions.BossDebuffFilterMode mode)
+    {
+        BuffFilterOverride = mode;
+        if (Host?.Entity == null) return;
+        foreach (var e in entities)
+            foreach (var (id, s) in e.Buffs)
+                if (FindActor(id) is { IsNpc: true }) s.Manager.SetFilterOverride(mode);
+    }
+
+    /// <summary>Applies the optional expiring buff/debuff pulse live to every strip.</summary>
+    public void SetExpiringPulse(bool on)
+    {
+        ExpiringPulse = on;
+        if (Host?.Entity == null) return;
+        foreach (var e in entities)
+            foreach (var s in e.Buffs.Values)
+                s.Manager.SetExpiringPulse(on);
     }
 
     /// <summary>vfunc_43 (:269): the root aligned top centre (vfunc_2(1, 0, 0)) and shown through vfunc_4, the display
@@ -489,7 +514,12 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
             if (Host.RT.GetClass("flash.display.MovieClip") is { } cls)
                 Host.RT.Guard("create MovieClip", () => clip = Host.RT.Construct(cls, Array.Empty<object>()));
             if (clip == null) return;
-            var m = new BuffEffectManager(Host, Model, clip) { TickMs = () => TickMs(), IsUpperTargetId = id => id == LocalTargetId };
+            var m = new BuffEffectManager(Host, Model, clip)
+            {
+                TickMs = () => TickMs(),
+                IsUpperTargetId = id => id == LocalTargetId,
+                IsPcCaster = id => FindActor(id) is { IsPc: true },
+            };
             switch (e.Kind)
             {
                 case 0: m.SetPosA(0x5c, 0x5a); m.SetPosB(0x1a6, 0x5a); m.Columns = 7; break;
@@ -497,7 +527,12 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
                 default: m.SetPosA(0x2e, -42); m.SetPosB(0x2e, 0x34); break;
             }
             m.Max = 0xf;
-            if (FindActor(ownerId) is { IsNpc: true }) m.SetFilter(BuffFilter);
+            m.SetExpiringPulse(ExpiringPulse);
+            if (FindActor(ownerId) is { IsNpc: true })
+            {
+                m.SetFilter(BuffFilter);
+                m.SetFilterOverride(BuffFilterOverride);
+            }
             if (e.Gauge != null) Host.Invoke(e.Gauge, "addChild", clip);
             e.Buffs[ownerId] = s = new Strip { Manager = m, Clip = clip };
         }
