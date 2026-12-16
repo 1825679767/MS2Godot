@@ -564,6 +564,18 @@ public partial class TextNode
         return Ms2.Ui.ScrolledLines.FirstLine(all.Count, lineStart ??= LineStart, lineHeightAdvance ??= LineHeightAdvance, room, start, atEnd);
     }
 
+    /// <summary>Proportional first line for an enlarged (<see cref="Settings.TextSize"/> &gt; 100%) scrolled field, mapping
+    /// the script's 1.0x scroll range onto the scaled layout's <c>[0 .. LastPosition]</c> so scrolling reaches the final
+    /// lines smoothly without bottom clipping.</summary>
+    public int ScaledFirstLine(int scriptLine, int scriptMaxScroll, bool atEnd)
+    {
+        var all = Layout();
+        if (all.Count == 0) return 0;
+        double room = Bounds.Size.Y > 0 ? Bounds.Size.Y - 4 + 1 : double.MaxValue;
+        int pinned = Ms2.Ui.ScrolledLines.LastPosition(all.Count, lineHeightAdvance ??= LineHeightAdvance, room);
+        return atEnd ? pinned : Ms2.Ui.Accessibility.TextSizePolicy.MapScrollLine(scriptLine, scriptMaxScroll, pinned);
+    }
+
     // the delegates over the current layout, made once (a method group converted per call is a new object each time)
     Func<int, (double Height, double Advance)> lineHeightAdvance;
     Func<int, int> lineStart;

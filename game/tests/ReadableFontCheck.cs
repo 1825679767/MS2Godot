@@ -159,6 +159,30 @@ public partial class ReadableFontCheck : Node
         Check(bodySize150 >= bodySize100 * 1.45f, $"150% enlarged talk body text ({bodySize100} -> {bodySize150})");
         Check(sawSwappedFont, "talk dialog text node rebuilt with shipped Fira Sans font");
 
+        // Verify Godot Control helper + live name-tag font refresh and scaling
+        Check(UiAssets.ControlReadableFont() != null, "ControlReadableFont loads Fira Sans when ReadableFont is ON");
+        Check(UiAssets.ScaledControlSize(20) == 30, $"ScaledControlSize(20) at 150% = {UiAssets.ScaledControlSize(20)}");
+        Settings.ReadableFont = false;
+        Settings.TextSize = 100;
+        Check(UiAssets.ControlReadableFont() == null, "ControlReadableFont returns null when ReadableFont is OFF");
+        Check(UiAssets.ScaledControlSize(20) == 20, "ScaledControlSize(20) at 100% stays 20");
+
+        var tagMovie = new UiMovie(assets, "uinametag");
+        var tagNode = Ms2Godot.World.NpcPresence.BuildTag(tagMovie, 1f, "Guard", "Royal", Colors.White);
+        Check(tagNode != null, "built name tag for live font/scale check");
+        if (tagNode != null)
+        {
+            var tagText = CollectTextNodes(tagNode);
+            Font origTagFont = tagText.Count > 0 ? tagText[0].Label?.LabelSettings?.Font : null;
+            Settings.ReadableFont = true;
+            Settings.TextSize = 150;
+            TextNode.RefreshFontTree(tagNode);
+            Font newTagFont = tagText.Count > 0 ? tagText[0].Label?.LabelSettings?.Font : null;
+            Check(newTagFont != null && !ReferenceEquals(newTagFont, origTagFont), "name tag RefreshFontTree swaps font live");
+            Check(MathF.Abs(Ms2Godot.World.NpcPresence.TagScale(1f) - 1.5f) < 0.01f, "name tag TagScale scales to 1.5x at 150%");
+            tagNode.QueueFree();
+        }
+
         if (shotDir != null && DisplayServer.GetName() != "headless")
             GetViewport().GetTexture().GetImage().SavePng(System.IO.Path.Combine(shotDir, "talk_150_fira.png"));
 

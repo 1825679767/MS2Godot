@@ -79,4 +79,19 @@ public class TextSizePolicyTests
         Assert.That(sInput, Is.EqualTo(1.25f).Within(0.01f));
         Assert.That(TextSizePolicy.ShouldAutoShrink(sInput, false, false, false, isInput: true), Is.False);
     }
+
+    [Test]
+    public void ProportionalScrollMappingReachesFinalLinesAt150Percent()
+    {
+        // At 1.0x a 60-line chat log has maxScroll = 50; at 1.5x it wraps to lastPosition = 90.
+        Assert.That(TextSizePolicy.MapScrollLine(0, 50, 90), Is.EqualTo(0));
+        Assert.That(TextSizePolicy.MapScrollLine(25, 50, 90), Is.EqualTo(45));
+        // Near-bottom manual scroll (49/50) reaches line 88/90 instead of stalling 40 lines short
+        Assert.That(TextSizePolicy.MapScrollLine(49, 50, 90), Is.EqualTo(88));
+        Assert.That(TextSizePolicy.MapScrollLine(50, 50, 90), Is.EqualTo(90));
+        // Clamps safely on degenerate ranges
+        Assert.That(TextSizePolicy.MapScrollLine(-1, 50, 90), Is.EqualTo(0));
+        Assert.That(TextSizePolicy.MapScrollLine(10, 0, 90), Is.EqualTo(90));
+        Assert.That(TextSizePolicy.MapScrollLine(10, 50, 0), Is.EqualTo(0));
+    }
 }

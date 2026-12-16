@@ -46,6 +46,54 @@ public sealed class UiAssets
     /// <summary>Path to the shipped OFL readable sans font (Fira Sans Regular, licence beside it in res://fonts/OFL.txt).</summary>
     public const string ReadableFontPath = "res://fonts/FiraSans-Regular.ttf";
 
+    static FontFile controlReadableFont;
+    static bool controlReadableLoaded;
+    static SystemFont controlFallback;
+
+    static SystemFont ControlFallback => controlFallback ??= new SystemFont
+    {
+        FontNames = TextNode.FontNames,
+        Antialiasing = TextServer.FontAntialiasing.Gray,
+    };
+
+    /// <summary>Shipped OFL readable font for Godot Control screens when <see cref="Settings.ReadableFont"/> is enabled;
+    /// null when off (never loads the TTF when off) or when unavailable.</summary>
+    public static Font ControlReadableFont()
+    {
+        if (!Settings.ReadableFont) return null;
+        if (!controlReadableLoaded)
+        {
+            controlReadableLoaded = true;
+            try
+            {
+                if (Godot.FileAccess.FileExists(ReadableFontPath))
+                {
+                    var bytes = Godot.FileAccess.GetFileAsBytes(ReadableFontPath);
+                    if (bytes != null && bytes.Length > 0)
+                    {
+                        var ff = new FontFile { Data = bytes, Antialiasing = TextServer.FontAntialiasing.Gray, Hinting = TextServer.Hinting.Light, GenerateMipmaps = false };
+                        ff.Fallbacks = new Godot.Collections.Array<Font> { ControlFallback };   // perf-ok: loaded once
+                        controlReadableFont = ff;
+                    }
+                }
+            }
+            catch (Exception e) { GD.PushWarning($"readable font {ReadableFontPath}: {e.Message}"); }
+        }
+        return controlReadableFont;
+    }
+
+    /// <summary>Font for a Godot Control: the shipped readable font when <see cref="Settings.ReadableFont"/> is on, else <paramref name="fallback"/>.</summary>
+    public static Font ControlFont(Font fallback) => ControlReadableFont() ?? fallback;
+
+    /// <summary>Scales a Godot Control font size by <see cref="Settings.TextSize"/> (100% returns <paramref name="baseSize"/> unchanged).</summary>
+    public static int ScaledControlSize(int baseSize)
+    {
+        int pct = Settings.TextSize;
+        return pct > Ms2.Ui.Accessibility.TextSizePolicy.DefaultPercent
+            ? Math.Max(1, (int)MathF.Round(baseSize * (pct / 100f)))
+            : baseSize;
+    }
+
     sealed class FontSet
     {
         public readonly Dictionary<string, Font> Fonts = new();

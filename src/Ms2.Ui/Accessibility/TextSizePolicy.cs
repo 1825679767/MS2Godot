@@ -151,4 +151,17 @@ public static class TextSizePolicy
     /// so button and header labels never clip past their edges.</summary>
     public static bool ShouldAutoShrink(float effectiveScale, bool multiline, bool wordWrap, bool autoSize, bool isInput, int lineCount = 1) =>
         effectiveScale > 1.001f && !multiline && !wordWrap && !autoSize && !isInput && lineCount <= 1;
+
+    /// <summary>
+    /// Maps a script 0-based scroll line in <c>[0 .. scriptMaxScroll]</c> proportionally onto the scaled layout's
+    /// <c>[0 .. scaledLastPosition]</c>. Because AS3 computes <c>maxScrollV</c> at 1.0x while the renderer wraps at
+    /// <c>TextScale &gt; 1</c>, mapping by proportion lets manual scrolling reach the final lines smoothly without
+    /// bottom clipping or stalling short of the end.
+    /// </summary>
+    public static int MapScrollLine(int scriptLine, int scriptMaxScroll, int scaledLastPosition)
+    {
+        if (scaledLastPosition <= 0 || scriptLine <= 0) return 0;
+        if (scriptMaxScroll <= 0 || scriptLine >= scriptMaxScroll) return scaledLastPosition;
+        return Math.Clamp((int)Math.Round((double)scriptLine * scaledLastPosition / scriptMaxScroll), 0, scaledLastPosition);
+    }
 }

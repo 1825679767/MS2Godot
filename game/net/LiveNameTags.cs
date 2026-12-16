@@ -57,6 +57,8 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
     readonly float npcOffset, pcOffset;
     readonly Color pcColor, myColor, partyColor, hostileColor;
     float u = 1;
+    float tagScale = 1;
+    int fontRev = Settings.UiFontRevision;
     Field field;
     Camera3D camera;
     /// <summary>The one the fade distance is measured from: the local player (found by its group when not set), else the camera.</summary>
@@ -109,6 +111,8 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
     public override void _EnterTree()
     {
         u = UiScale.For(GetViewport().GetVisibleRect().Size);
+        tagScale = NpcPresence.TagScale(u);
+        fontRev = Settings.UiFontRevision;
         AddToGroup(IMovieLayer.Group);
         AddToGroup(Group);
     }
@@ -122,9 +126,25 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
     /// </summary>
     public void Resize(Vector2 window)
     {
-        float factor = UiScale.For(window) / u;
         u = UiScale.For(window);
-        foreach (var t in tags.Values) { TextNode.RescaleTree(t.Node, factor); t.Node.Scale = new Vector2(u, u); }
+        float next = NpcPresence.TagScale(u);
+        float factor = tagScale > 0f ? next / tagScale : 1f;
+        tagScale = next;
+        foreach (var t in tags.Values) { TextNode.RescaleTree(t.Node, factor); t.Node.Scale = new Vector2(tagScale, tagScale); }
+    }
+
+    void RefreshTagFonts()
+    {
+        fontRev = Settings.UiFontRevision;
+        float next = NpcPresence.TagScale(u);
+        float factor = tagScale > 0f ? next / tagScale : 1f;
+        tagScale = next;
+        bool scaled = MathF.Abs(factor - 1f) > 1e-4f;
+        foreach (var t in tags.Values)
+        {
+            TextNode.RefreshFontTree(t.Node);
+            if (scaled) { TextNode.RescaleTree(t.Node, factor); t.Node.Scale = new Vector2(tagScale, tagScale); }
+        }
     }
 
     /// <summary>CNpc::GetTitle of an npc with a maid uid (<see cref="Ms2.Ui.MaidBook.NpcTitle"/>), given the function name it falls
@@ -502,6 +522,7 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
 
     public override void _Process(double delta)
     {
+        if (fontRev != Settings.UiFontRevision) RefreshTagFonts();
         RefreshSymbols();
         camera ??= GetViewport().GetCamera3D();
         if (camera == null) return;

@@ -84,12 +84,12 @@ public partial class LauncherScene : Control
     {
         var theme = new Theme
         {
-            DefaultFont = new SystemFont
+            DefaultFont = UiAssets.ControlFont(new SystemFont
             {
                 FontNames = FontNames,
                 Antialiasing = TextServer.FontAntialiasing.Gray,
-            },
-            DefaultFontSize = 17,
+            }),
+            DefaultFontSize = UiAssets.ScaledControlSize(17),
         };
         var panel = new StyleBoxFlat { BgColor = PanelColor, CornerRadiusTopLeft = 8, CornerRadiusTopRight = 8, CornerRadiusBottomLeft = 8, CornerRadiusBottomRight = 8 };
         panel.SetContentMarginAll(28);
@@ -115,7 +115,7 @@ public partial class LauncherScene : Control
         panel.AddChild(box);
 
         var title = new Label { Text = "MS2Godot" };
-        title.AddThemeFontSizeOverride("font_size", 30);
+        title.AddThemeFontSizeOverride("font_size", UiAssets.ScaledControlSize(30));
         box.AddChild(title);
 
         var subtitle = Muted("Choose a login server, or play offline. The server list is kept in your user data folder.");
@@ -131,7 +131,7 @@ public partial class LauncherScene : Control
         var header = new HBoxContainer();
         header.AddThemeConstantOverride("separation", 8);
         var headerLabel = new Label { Text = "Servers", SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        headerLabel.AddThemeFontSizeOverride("font_size", 20);
+        headerLabel.AddThemeFontSizeOverride("font_size", UiAssets.ScaledControlSize(20));
         header.AddChild(headerLabel);
         add = new Button { Text = "Add server" };
         add.Pressed += OpenAddDialog;
@@ -155,7 +155,7 @@ public partial class LauncherScene : Control
         box.AddChild(summary);
 
         var hint = Muted("Tab: move between controls  ·  Enter: connect or start  ·  Esc: quit");
-        hint.AddThemeFontSizeOverride("font_size", 14);
+        hint.AddThemeFontSizeOverride("font_size", UiAssets.ScaledControlSize(14));
         box.AddChild(hint);
 
         BuildDialog();
@@ -183,7 +183,7 @@ public partial class LauncherScene : Control
         panel.AddChild(box);
 
         dialogTitle = new Label { Text = "Add server" };
-        dialogTitle.AddThemeFontSizeOverride("font_size", 22);
+        dialogTitle.AddThemeFontSizeOverride("font_size", UiAssets.ScaledControlSize(22));
         box.AddChild(dialogTitle);
         box.AddChild(Muted("The address is the login server, as host:port."));
 

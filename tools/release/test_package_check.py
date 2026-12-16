@@ -311,6 +311,25 @@ class PackageCheckTest(unittest.TestCase):
         for rel in pk.WEBVIEW_SETUP:
             self.assertTrue(os.path.isfile(os.path.join(pk.REPO, "engine", "webhost", rel)), rel)
 
+    def test_shipped_ofl_font_in_pack(self):
+        ttf = b"\x00\x01\x00\x00" + struct.pack(">HHHH", 12, 128, 3, 64) + b"\0" * 52
+        with open(os.path.join(os.path.dirname(__file__), "THIRD-PARTY-NOTICES.txt"), "rb") as f:
+            real_notices = f.read()
+        font_pck = {**GOOD_PCK, "fonts/FiraSans-Regular.ttf": ttf, "fonts/OFL.txt": b"SIL OPEN FONT LICENSE Version 1.1\n"}
+        tracked = {"scripts/Main.cs", "scenes/main.tscn", "fonts/FiraSans-Regular.ttf", "fonts/OFL.txt"}
+        self.assertEqual([], self.run_check(export(os.path.join(self.root, "ok"), pck_files=font_pck, package=True,
+                                                   extra={"THIRD-PARTY-NOTICES.txt": real_notices}), package=True, tracked=tracked))
+        # missing OFL 1.1 licence text in THIRD-PARTY-NOTICES.txt fails for a release package
+        bad_notice = self.run_check(export(os.path.join(self.root, "no_ofl"), pck_files=font_pck, package=True), package=True)
+        self.assert_fails(bad_notice, "THIRD-PARTY-NOTICES.txt: no SIL OFL 1.1 licence text")
+        # any other .ttf, auto-imported .ttf.import, or .fontdata still fails
+        bad_other = self.run_check(export(os.path.join(self.root, "other"), pck_files={**GOOD_PCK, "fonts/Other.ttf": ttf}))
+        self.assert_fails(bad_other, "fonts/Other.ttf: a .ttf file")
+        bad_imp = self.run_check(export(os.path.join(self.root, "imp"), pck_files={**font_pck, "fonts/FiraSans-Regular.ttf.import": b"[remap]\n"}))
+        self.assert_fails(bad_imp, "fonts/FiraSans-Regular.ttf.import: not on the pack allow-list")
+        bad_fd = self.run_check(export(os.path.join(self.root, "fd"), pck_files={**font_pck, ".godot/imported/FiraSans-Regular.ttf-deadbeef.fontdata": b"RSRC"}))
+        self.assert_fails(bad_fd, ".godot/imported/FiraSans-Regular.ttf-deadbeef.fontdata: not on the pack allow-list")
+
     def test_archives(self):
         src = export(os.path.join(self.root, "src"), "linux", package=True)
         tar = os.path.join(self.root, "p.tar.xz")

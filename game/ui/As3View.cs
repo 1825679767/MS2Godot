@@ -809,7 +809,8 @@ public partial class As3View : Node2D
             case AsShape or AsMorphShape when o.Symbol != null && o.Scope != null: return new ShapeNode(Scope(o.Scope), o.Symbol, sn);
             case AsTextField tf when (tf.Symbol?["text"] is JsonObject) && o.Scope != null: return new FieldText(tf, Scope(o.Scope), textPool);
             case AsTextField tf: return new FieldNode(tf, assets, Player.Main.Key);
-            case AsStaticText when (o.Symbol?["text"]) != null && o.Scope != null: return new TextNode(Scope(o.Scope), o.Symbol, 1, 1);
+            case AsStaticText when (o.Symbol?["text"]) != null && o.Scope != null:
+                return new TextNode(Scope(o.Scope), StaticSymbol(o.Symbol, Scope(o.Scope), o.name), 1, 1);
             case AsBitmap bm when bm.bitmapData?.Source is string url:
                 return ResolveImage(url) is { } t ? new Sprite2D { Texture = t, Centered = false, Scale = Fit(t, bm.bitmapData) } : null;
             case AsBitmap ib when ib.bitmapData?.ImageScope is { } isc:
@@ -819,6 +820,35 @@ public partial class As3View : Node2D
             case AsSprite sp when sp.GraphicsOrNull is { HasDrawing: true } g2: return new GraphicsNode(g2, BitmapFill);
             default: return null;
         }
+    }
+
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<JsonObject, Dictionary<int, JsonObject>> scaledStaticSymbols = new();
+
+    static JsonObject StaticSymbol(JsonObject sym, UiScope scope, string name)
+    {
+        int pct = Settings.TextSize;
+        if (pct <= Ms2.Ui.Accessibility.TextSizePolicy.DefaultPercent) return sym;
+        var textObj = sym["text"];
+        if (textObj == null) return sym;
+        float baseSize = UiBuilder.F(textObj["size"], 12);
+        string fontClass = (string)textObj["fontClass"];
+        var bounds = UiBuilder.Rc(sym["bounds"]);
+        bool wordWrap = (bool)(textObj["wordWrap"] ?? false);
+        bool multiline = (bool)(textObj["multiline"] ?? false);
+        bool autoSize = (bool?)textObj["autoSize"] == true;
+        float scale = Ms2.Ui.Accessibility.TextSizePolicy.ComputeScale(pct, baseSize, bounds.Size.X, bounds.Size.Y,
+            scope.Assets.LineRatios(fontClass).Height, multiline, wordWrap, autoSize, false, name, scope.RootKey, 1);
+        if (scale <= 1.001f) return sym;
+        int key = (int)MathF.Round(scale * 1000f);
+        var map = scaledStaticSymbols.GetOrCreateValue(sym);
+        if (map.TryGetValue(key, out var cached)) return cached;
+        var clone = (JsonObject)sym.DeepClone();
+        if (clone["text"] is JsonObject ct)
+        {
+            ct["size"] = (double)(baseSize * scale);
+            ct["textScale"] = (double)scale;
+        }
+        return map[key] = clone;
     }
 
     static readonly Dictionary<string, Material> blends = new();
@@ -1759,9 +1789,12 @@ public partial class FieldNode : Node2D
         var box = tf.Box;
         var gs = GetGlobalTransform().Scale;
         float screen = Math.Max(0.01f, Math.Abs(gs.Y));
-        float textScale = Ms2.Ui.Accessibility.TextSizePolicy.ComputeScale(Settings.TextSize, (float)tf.FontSize,
-            (float)box.W, (float)box.H, assets.LineRatios(tf.FontClass).Height,
-            tf.multiline, tf.wordWrap, tf.autoSizeMode != "none", tf.type == "input", tf.name, rootMovieKey ?? tf.Scope?.Key, lines.Count);
+        int textPct = Settings.TextSize;
+        float textScale = textPct > Ms2.Ui.Accessibility.TextSizePolicy.DefaultPercent
+            ? Ms2.Ui.Accessibility.TextSizePolicy.ComputeScale(textPct, (float)tf.FontSize,
+                (float)box.W, (float)box.H, assets.LineRatios(tf.FontClass).Height,
+                tf.multiline, tf.wordWrap, tf.autoSizeMode != "none", tf.type == "input", tf.name, rootMovieKey ?? tf.Scope?.Key, lines.Count)
+            : 1f;
         float size = (float)(tf.FontSize * fit) * textScale;
         // Scaleform's glyph cache rasterizes at the ramp size of the screen size (SnapFontSizeToRamp) and draws that raster
         // scaled to the exact screen size, as TextNode does: px is the raster size, k the raster's scale to field units
@@ -1773,7 +1806,7 @@ public partial class FieldNode : Node2D
         float lineH = (float)TextMeasure.LineHeight(tf.FontClass, size, tf.Leading);
         float ascent = assets.AscentRatio(tf.FontClass) * size;
         face.DrawSetTransform(Vector2.Zero, 0, new Vector2(k, k));
-        float y = (float)tf.FirstLineTop(lines.Count), width = 0;
+        float y = textScale > 1.001f ? (float)tf.FirstLineTop(lines.Count, textScale) : (float)tf.FirstLineTop(lines.Count), width = 0;
         foreach (var line in lines)
         {
             float w = TextWidths.Of(font, line, px) * k;
@@ -1846,12 +1879,17 @@ public partial class FieldText : Node2D
         var box = tf.Box;
         var f = tf.Format;
         object N(object v) => v == null || Rt.IsNullish(v) ? null : v;
-        float baseSize = N(f?.size) is { } sv ? (float)Rt.ToNumber(sv) : UiBuilder.F(tf.Symbol?["text"]?["size"], 12);
-        string fontClass = N(f?.font) as string ?? (string)tf.Symbol?["text"]?["fontClass"];
-        int explicitLines = CountLines(tf.Text);
-        float textScale = Ms2.Ui.Accessibility.TextSizePolicy.ComputeScale(Settings.TextSize, baseSize,
-            (float)box.W, (float)box.H, scope.Assets.LineRatios(fontClass).Height,
-            tf.multiline, tf.wordWrap, tf.autoSizeMode != "none", tf.type == "input", tf.name, scope.RootKey ?? tf.Scope?.Key, explicitLines);
+        int textPct = Settings.TextSize;
+        float baseSize = 0f, textScale = 1f;
+        string fontClass = null;
+        if (textPct > Ms2.Ui.Accessibility.TextSizePolicy.DefaultPercent)
+        {
+            baseSize = N(f?.size) is { } sv ? (float)Rt.ToNumber(sv) : UiBuilder.F(tf.Symbol?["text"]?["size"], 12);
+            fontClass = N(f?.font) as string ?? (string)tf.Symbol?["text"]?["fontClass"];
+            textScale = Ms2.Ui.Accessibility.TextSizePolicy.ComputeScale(textPct, baseSize,
+                (float)box.W, (float)box.H, scope.Assets.LineRatios(fontClass).Height,
+                tf.multiline, tf.wordWrap, tf.autoSizeMode != "none", tf.type == "input", tf.name, scope.RootKey ?? tf.Scope?.Key, CountLines(tf.Text));
+        }
         // what the node is built from; the box is not in it: a box that changed moves and resizes the node
         var key = new Look(N(f?.font), N(f?.size), N(f?.color), N(f?.align), N(f?.leading), tf.wordWrap, tf.multiline,
             (int)MathF.Round(sx * 1000), (int)MathF.Round(sy * 1000), FiltersKey(), tf.antiAliasType, tf.TextAutoSize,
@@ -1936,9 +1974,12 @@ public partial class FieldText : Node2D
             node.Position = origin - origin * scale + new Vector2(0, (float)(tf.FirstLineTop(node.NumLines, scale) - (tf.Box.Y + 2)));
         }
         else if (tf.FirstShownLine == shownLine && tf.AtScrollEnd == shownAtEnd) return rebuilt;
-        // the script's first line is its own wrap's: the label draws from the line that holds its character (TextNode.FirstLineFor)
+        // the script's first line is its own wrap's: the label draws from the line that holds its character (TextNode.FirstLineFor).
+        // When global text scaling enlarges the font (> 1.0x), map the script's scroll range proportionally onto the scaled
+        // layout's [0 .. LastPosition] so manual scrolling reaches the final lines smoothly without bottom clipping.
         shownLine = tf.FirstShownLine; shownAtEnd = tf.AtScrollEnd;
         if (shownLine == 0) node.FirstLine = 0;
+        else if (built.TextScale > 1.001f) node.FirstLine = node.ScaledFirstLine(shownLine, Math.Max(1, tf.maxScrollV - 1), shownAtEnd);
         else node.FirstLine = node.FirstLineFor(tf.Text, tf.FirstShownChar, shownAtEnd);
         node.RefreshClip();
         return true;

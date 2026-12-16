@@ -447,6 +447,33 @@ public partial class TextNode : Node2D
         return kept;
     }
 
+    /// <summary>Refreshes the label's font from its scope's <see cref="UiAssets"/> (e.g. when <see cref="Settings.ReadableFont"/> toggles live).</summary>
+    public void RefreshFont()
+    {
+        if (imageScope == null || Label?.LabelSettings is not { } ls) return;
+        string fc = (string)Def?["fontClass"];
+        float size = UiBuilder.F(Def?["size"], 12);
+        float cached = CachedSize(size * placeScale.Y, Readable);
+        float ramp = Readable ? Math.Max(1, MathF.Round(cached)) : cached;
+        var font = imageScope.Assets.FontFor(fc, Readable, Readable ? cached / ramp : 0);
+        if (!ReferenceEquals(ls.Font, font))
+        {
+            ls.Font = font;
+            BaselineShift = 2 + AscentRatio * size - GodotBaseline(font, ls.FontSize) * RasterScale / placeScale.Y;
+            Place();
+            ApplyLineAdvance();
+            face?.QueueRedraw();
+        }
+    }
+
+    /// <summary>Calls <see cref="RefreshFont"/> on every <see cref="TextNode"/> under <paramref name="root"/>.</summary>
+    public static void RefreshFontTree(Node root)
+    {
+        if (root == null) return;
+        if (root is TextNode t) { t.RefreshFont(); return; }
+        for (int i = 0, n = root.GetChildCount(); i < n; i++) RefreshFontTree(root.GetChild(i));
+    }
+
     // the label's font size as built or last rescaled: a node whose size was lowered since (ShrinkToFit) is built again
     int builtRamp;
 

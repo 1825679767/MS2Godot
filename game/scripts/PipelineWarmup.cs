@@ -131,6 +131,9 @@ public sealed partial class PipelineWarmup : Node
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
         };
         label.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        if (Ui.UiAssets.ControlReadableFont() is { } rf) label.AddThemeFontOverride("font", rf);
+        if (Settings.TextSize > Ms2.Ui.Accessibility.TextSizePolicy.DefaultPercent)
+            label.AddThemeFontSizeOverride("font_size", Ui.UiAssets.ScaledControlSize(16));
         back.AddChild(label);
         AddChild(cover);
         since = System.Diagnostics.Stopwatch.GetTimestamp();

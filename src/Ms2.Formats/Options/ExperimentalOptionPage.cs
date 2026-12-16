@@ -110,7 +110,7 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             new ChoiceOption("tts_rate", "m_ttsRate", "Speech rate",
                 "Speaking speed for text-to-speech. Applies at once.", "1.0"),
             new ChoiceOption("text_size", "m_textSize", "UI text size",
-                "Scales UI text (100% to 150%). Applies at once.", "100"),
+                "Scales text except fixed HUD bars and tooltips. Applies at once.", "100"),
         }),
     };
 
