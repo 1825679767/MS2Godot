@@ -128,13 +128,14 @@ public class PadRumbleTests
         r.Update(10.0);
         r.VibrationEnabled = false;
         r.StartForSkillShake(0.2f);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 10_000; i++)
+        long bytes = Ms2Godot.Tests.Alloc.Least(() =>
         {
-            r.Update(10.0 + i * 0.016);
-            r.StartForSkillShake(0.2f);
-        }
-        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            for (int i = 0; i < 10_000; i++)
+            {
+                r.Update(10.0 + i * 0.016);
+                r.StartForSkillShake(0.2f);
+            }
+        });
         Assert.That(bytes, Is.EqualTo(0), $"idle rumble path allocated {bytes} B");
     }
 

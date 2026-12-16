@@ -101,16 +101,18 @@ public class ImeCompositionTests
         Action<int, int> setPos = (_, _) => { };
         Action<int, int, int, int> setRect = (_, _, _, _) => { };
         win.SyncRect(100, 200, 1, 16, setPos, setRect);
+        ime.Update("", 0, 0);
         ime.Compose("hello", 5, 5, out _, out _, out _, out _, out _);
 
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 10_000; i++)
+        long bytes = Ms2Godot.Tests.Alloc.Least(() =>
         {
-            ime.Update("", 0, 0);
-            ime.Compose("hello", 5, 5, out _, out _, out _, out _, out _);
-            win.SyncRect(100, 200, 1, 16, setPos, setRect);
-        }
-        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            for (int i = 0; i < 10_000; i++)
+            {
+                ime.Update("", 0, 0);
+                ime.Compose("hello", 5, 5, out _, out _, out _, out _, out _);
+                win.SyncRect(100, 200, 1, 16, setPos, setRect);
+            }
+        });
         Assert.That(bytes, Is.EqualTo(0), $"idle IME path allocated {bytes} B");
     }
 

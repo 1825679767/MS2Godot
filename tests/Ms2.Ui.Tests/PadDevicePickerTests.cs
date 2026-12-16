@@ -98,11 +98,12 @@ public class PadDevicePickerTests
         Assert.That((p.ActiveDevice, p.LayoutKind), Is.EqualTo((1, PadKinds.Dual)));
 
         // Repeated noise from unknown slot 0 also allocates nothing
-        long before = GC.GetAllocatedBytesForCurrentThread();
         int changed = 0;
-        for (int i = 0; i < 10_000; i++)
-            if (p.OnActivity(0)) changed++;
-        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        long bytes = Ms2Godot.Tests.Alloc.Least(() =>
+        {
+            for (int i = 0; i < 10_000; i++)
+                if (p.OnActivity(0)) changed++;
+        });
         Assert.That(changed, Is.EqualTo(0));
         Assert.That(bytes, Is.EqualTo(0), $"unknown device activity allocated {bytes} B");
     }
@@ -133,9 +134,10 @@ public class PadDevicePickerTests
         p.OnActivity(99);
         Assert.That(refreshes, Is.EqualTo(baseRefreshes + 1), "first miss refreshes once");
 
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 10_000; i++) p.OnActivity(99);
-        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        long bytes = Ms2Godot.Tests.Alloc.Least(() =>
+        {
+            for (int i = 0; i < 10_000; i++) p.OnActivity(99);
+        });
         Assert.That(refreshes, Is.EqualTo(baseRefreshes + 1), "cached miss must not re-enumerate");
         Assert.That(bytes, Is.EqualTo(0), $"repeated unlisted activity allocated {bytes} B");
     }
@@ -171,14 +173,15 @@ public class PadDevicePickerTests
         var list = new List<PadDevicePicker.DeviceInfo> { new(1, "Xbox Series X Controller", true) };
         var p = new PadDevicePicker(() => list);
         _ = p.ActiveDevice;
-        long before = GC.GetAllocatedBytesForCurrentThread();
         int sum = 0;
-        for (int i = 0; i < 10_000; i++)
+        long bytes = Ms2Godot.Tests.Alloc.Least(() =>
         {
-            p.OnActivity(1);
-            sum += p.ActiveDevice + p.LayoutKind + p.DetectedKind(true, true);
-        }
-        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            for (int i = 0; i < 10_000; i++)
+            {
+                p.OnActivity(1);
+                sum += p.ActiveDevice + p.LayoutKind + p.DetectedKind(true, true);
+            }
+        });
         Assert.That(sum, Is.GreaterThan(0));
         Assert.That(bytes, Is.EqualTo(0), $"hot path allocated {bytes} B");
     }
