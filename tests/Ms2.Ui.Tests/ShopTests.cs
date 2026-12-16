@@ -2469,4 +2469,300 @@ public class ShopTests
         Assert.That(shown[0].Msg, Does.Contain(expectedItemName));
         Assert.That(shown[0].Msg, Does.Contain("Hero"));
     }
+
+    [Test]
+    [GameData]
+    public void PreviewProductInitialisesPaletteColorsBeforeOpenPreview()
+    {
+        // UIShopDialog::PreviewNormalItem (@0x141afeb80, uishopdialog.cpp:2592) and PreviewMeratItem (@0x141afece0, :2610)
+        // call CItemExtraData::InitColorsFromPalette before ItemPreviewMgr::OpenPreview(item, 1).
+        var packs = Packs();
+        var model = NewModel();
+        var models = model.Tables.ItemModels;
+        var palettes = model.Tables.ColorPalettes;
+
+        ItemData fixedItem = null, randomItem = null, plainItem = null;
+        foreach (int id in ItemFunctionSweepTests.ItemIds(packs))
+        {
+            var d = model.Tables.Items.Get(id);
+            if (d == null || !d.IsEquip) continue;
+            var m = models.ForItem(d);
+            if (m != null && m.Palette != 0 && palettes.Rows(m.Palette).Count >= 3)
+            {
+                if (fixedItem == null && m.DefaultColor(0) is >= 0 and int idx && idx < palettes.Rows(m.Palette).Count)
+                    fixedItem = d;
+                else if (randomItem == null && m.DefaultColor(0) == -1)
+                    randomItem = d;
+            }
+            else if (plainItem == null && (m == null || m.Palette == 0))
+            {
+                plainItem = d;
+            }
+            if (fixedItem != null && randomItem != null && plainItem != null) break;
+        }
+        Assert.That(fixedItem, Is.Not.Null, "fixed-palette equip exists in game data");
+        Assert.That(randomItem, Is.Not.Null, "random-palette equip exists in game data");
+        Assert.That(plainItem, Is.Not.Null, "uncoloured equip exists in game data");
+
+        var previewed = new List<Item>();
+        bool hudOn = false;
+        var c = new ShopController
+        {
+            Categories = new ShopCategoryTable(packs),
+            Npcs = new Ms2.Formats.World.NpcTable(packs),
+            PreviewItem = previewed.Add,
+            IsPreviewHudOn = () => hudOn,
+        };
+        var (rt, p) = src.Open(c.Movie, r => r.Budget = 20_000_000);
+        p.Translate = k => k.TrimStart('$');
+        var h = new UiHost(p, c, model);
+        var hdr = Header();
+        hdr.ProductCount = 3;
+        c.ReadShopInfo(hdr);
+        Assert.That(h.Load(), Is.True, "load: " + string.Join("; ", rt.Errors));
+        c.ReadProducts(new[]
+        {
+            new ShopProduct { Serial = 10, ItemId = fixedItem.Id, Rarity = 1, Price = 100, OriginalPrice = 100, Count = 1, Categories = "CL" },
+            new ShopProduct { Serial = 11, ItemId = randomItem.Id, Rarity = 1, Price = 100, OriginalPrice = 100, Count = 1, Categories = "CL" },
+            new ShopProduct { Serial = 12, ItemId = plainItem.Id, Rarity = 1, Price = 100, OriginalPrice = 100, Count = 1, Categories = "CL" },
+        });
+
+        static Rgba Argb(uint v) => new((byte)v, (byte)(v >> 8), (byte)(v >> 16), (byte)(v >> 24));
+        static EquipColor ToEquip(ColorPaletteTable.Color c) => new(Argb(c.Ch0), Argb(c.Ch1), Argb(c.Ch2), c.ColorSN, c.PaletteId);
+
+        // 1) Fixed-palette normal item: InitColorsFromPalette sets exact default row before OpenPreview.
+        Assert.That(c.OnCallback("onUsePreview", new object[] { h.Obj(("serialID", 10), ("productType", 0)) }), Is.True);
+        Assert.That(previewed, Has.Count.EqualTo(1));
+        var fm = models.ForItem(fixedItem);
+        var fc = palettes.Rows(fm.Palette)[fm.DefaultColor(0)];
+        Assert.That(previewed[0].Record, Is.Not.Null, "fixed-palette preview item gets a record with its colour");
+        Assert.That(previewed[0].Record.Color, Is.EqualTo(ToEquip(fc)));
+
+        // 2) Random-palette normal item (defaultColorIndex == -1): picks a palette row via GetPaletteColorOrRandom.
+        var rm = models.ForItem(randomItem);
+        var validRandom = palettes.Rows(rm.Palette).Select(ToEquip).ToHashSet();
+        var seen = new HashSet<EquipColor>();
+        for (int i = 0; i < 24; i++)
+        {
+            Assert.That(c.OnCallback("onUsePreview", new object[] { h.Obj(("serialID", 11), ("productType", 0)) }), Is.True);
+            var got = previewed[^1];
+            Assert.That(got.Record, Is.Not.Null, "random-palette preview item gets a record with its picked colour");
+            Assert.That(validRandom, Does.Contain(got.Record.Color), "picked colour comes from the item's palette");
+            seen.Add(got.Record.Color);
+        }
+        Assert.That(seen.Count, Is.GreaterThan(1), "re-previewing a defaultColorIndex -1 item re-rolls from the palette");
+
+        // 3) No-palette normal item: Record stays null.
+        int beforePlain = previewed.Count;
+        Assert.That(c.OnCallback("onUsePreview", new object[] { h.Obj(("serialID", 12), ("productType", 0)) }), Is.True);
+        Assert.That(previewed, Has.Count.EqualTo(beforePlain + 1));
+        Assert.That(previewed[^1].Record, Is.Null, "item without a palette stays uncoloured");
+
+        // 4) Star/merat product (PreviewMeratItem, uishopdialog.cpp:2610): previews only when IsPreviewHudOn and initialises palette colours.
+        c.ReadMeratStart(1);
+        c.ReadMeratItems(new[]
+        {
+            new ShopMeratItem
+            {
+                DisplayOrder = 0,
+                Product = new PremiumProduct { Id = 8801, Type = 1, ItemId = randomItem.Id, Grade = 2, Currency = 1, Price = 500, SalePrice = 500 },
+            },
+        });
+        hudOn = false;
+        previewed.Clear();
+        Assert.That(c.OnCallback("onUsePreview", new object[] { h.Obj(("serialID", 8801), ("productType", 1)) }), Is.True);
+        Assert.That(previewed, Is.Empty, "PreviewMeratItem requires IsPreviewHudOn()");
+
+        hudOn = true;
+        Assert.That(c.OnCallback("onUsePreview", new object[] { h.Obj(("serialID", 8801), ("productType", 1)) }), Is.True);
+        Assert.That(previewed, Has.Count.EqualTo(1));
+        Assert.That(previewed[0].Record, Is.Not.Null);
+        Assert.That(validRandom, Does.Contain(previewed[0].Record.Color));
+    }
+
+    [Test]
+    [GameData]
+    public void WindowResizeArrangesInventoryBesideShop()
+    {
+        // UIShopDialog::vfunc_18 (@0x141af7cc0, uishopdialog.cpp:1356-1361) calls UIDialog::vfunc_18 then ArrangeInventory
+        // (@0x141b03620, :3262-3269) so an open inventory stays docked beside the shop across a window resize (1280x720 -> 1920x1080).
+        var packs = Packs();
+        var model = NewModel();
+
+        // Load inventory at 1280x720 stage (1837x1034).
+        var inv = new InventoryController();
+        var (invRt, invP) = src.Open(inv.Movie, r => r.Budget = 20_000_000);
+        invP.StageW = 1837; invP.StageH = 1034;
+        invP.Translate = k => k.TrimStart('$');
+        var invH = new UiHost(invP, inv, model);
+        Assert.That(invH.Load(), Is.True, "inv load: " + string.Join("; ", invRt.Errors));
+        for (int i = 0; i < 60; i++) invP.Tick();
+
+        // Load shop at 1280x720 stage with OpenInventoryState wired.
+        var shop = new ShopController
+        {
+            Categories = new ShopCategoryTable(packs),
+            Npcs = new Ms2.Formats.World.NpcTable(packs),
+            OpenInventoryState = () => (inv, !inv.IsClosed),
+        };
+        var (shopRt, shopP) = src.Open(shop.Movie, r => r.Budget = 20_000_000);
+        shopP.StageW = 1837; shopP.StageH = 1034;
+        shopP.Translate = k => k.TrimStart('$');
+        var shopH = new UiHost(shopP, shop, model);
+        shop.ReadShopInfo(Header());
+        Assert.That(shopH.Load(), Is.True, "shop load: " + string.Join("; ", shopRt.Errors));
+        for (int i = 0; i < 60; i++) shopP.Tick();
+
+        double ShopWidth() => Math.Ceiling(Rt.ToNumber(shopH.Invoke(shopH.Entity, "getWindowWidth")));
+        double ShopX() => Rt.ToNumber(shopH.Get(shopH.Entity, "x"));
+        double ShopY() => Rt.ToNumber(shopH.Get(shopH.Entity, "y"));
+        double InvX() => Rt.ToNumber(invH.Get(invH.Entity, "x"));
+        double InvY() => Rt.ToNumber(invH.Get(invH.Entity, "y"));
+
+        double shopW = ShopWidth();
+        Assert.That(InvX(), Is.EqualTo(ShopX() + shopW).Within(1.0), "initially side-by-side at 1280x720");
+        Assert.That(InvY(), Is.EqualTo(ShopY()).Within(1.0));
+
+        // Resize to 1920x1080 stage (1922x1082): inventory re-aligns to center on its own, then shop.Resize runs ArrangeInventory.
+        invP.StageW = 1922; invP.StageH = 1082;
+        shopP.StageW = 1922; shopP.StageH = 1082;
+        inv.Resize(1837, 1034, 1922, 1082);
+        shop.Resize(1837, 1034, 1922, 1082);
+
+        Assert.That(InvX(), Is.EqualTo(ShopX() + shopW).Within(1.0), "inventory stays docked beside shop after resize to 1920x1080");
+        Assert.That(InvY(), Is.EqualTo(ShopY()).Within(1.0), "inventory y matches shop y after resize to 1920x1080");
+
+        // Closing inventory mid-tween (CloseAsked && !IsClosed) is left alone on resize.
+        inv.Close();
+        double closingInvX = InvX();
+        invP.StageW = 1837; invP.StageH = 1034;
+        shopP.StageW = 1837; shopP.StageH = 1034;
+        shop.Resize(1922, 1082, 1837, 1034);
+        Assert.That(InvX(), Is.EqualTo(closingInvX).Within(1.0), "closing inventory mid-tween is not moved by ArrangeInventory");
+
+        // Closed inventory (IsClosed == true) is also left alone on resize.
+        inv.CloseAtOnce();
+        Assert.That(inv.IsClosed, Is.True);
+        double closedInvX = InvX();
+        invP.StageW = 1922; invP.StageH = 1082;
+        shopP.StageW = 1922; shopP.StageH = 1082;
+        shop.Resize(1837, 1034, 1922, 1082);
+        Assert.That(InvX(), Is.EqualTo(closedInvX).Within(1.0), "closed inventory is not moved by ArrangeInventory");
+
+        // Closing shop mid-tween (shop.CloseAsked && !shop.IsClosed) does not move an open inventory on resize.
+        var inv2 = new InventoryController();
+        var (inv2Rt, inv2P) = src.Open(inv2.Movie, r => r.Budget = 20_000_000);
+        inv2P.StageW = 1922; inv2P.StageH = 1082;
+        inv2P.Translate = k => k.TrimStart('$');
+        var inv2H = new UiHost(inv2P, inv2, model);
+        Assert.That(inv2H.Load(), Is.True, "inv2 load: " + string.Join("; ", inv2Rt.Errors));
+        for (int i = 0; i < 60; i++) inv2P.Tick();
+        shop.OpenInventoryState = () => (inv2, !inv2.IsClosed);
+        double Inv2X() => Rt.ToNumber(inv2H.Get(inv2H.Entity, "x"));
+
+        shop.Close();
+        double openInv2XBefore = Inv2X();
+        inv2P.StageW = 1837; inv2P.StageH = 1034;
+        shopP.StageW = 1837; shopP.StageH = 1034;
+        shop.Resize(1922, 1082, 1837, 1034);
+        shop.ArrangeInventory();
+        Assert.That(Inv2X(), Is.EqualTo(openInv2XBefore).Within(1.0), "closing shop mid-tween does not move open inventory on resize");
+
+        // LayoutAndClear with Host.Entity unloaded does not dereference null.
+        shopH.Unload();
+        Assert.DoesNotThrow(() => shop.LayoutAndClear(1837, 1034));
+    }
+
+    [Test]
+    [GameData]
+    public void SearchRefusesBannedWordWithBox0x8b7AndClearsInput()
+    {
+        // UIShopDialog::Search (@0x141afb590, uishopdialog.cpp:2034) and vfunc_80 (@0x141af6920, :1196-1208):
+        // a banned search word shows box 0x8b7, clears m_inputSearch to "", and does not refresh the list.
+        var packs = Packs();
+        var model = NewModel();
+        var checker = Ms2.Formats.Text.BanTextChecker.FromPacks(packs, "en");
+        var banXml = Ms2.Formats.Text.PackXml.Text(packs.Read("Xml", "string/en/banword.xml"));
+        string banned = System.Xml.Linq.XDocument.Parse(banXml).Root.Elements("key")
+            .Select(k => ((string)k.Attribute("name") ?? "").Trim())
+            .First(w => w.Length >= 3 && w.All(char.IsAsciiLetter) && checker.CheckMarketSearchText(w, out _) != 0);
+
+        var boxes = new List<MessageBoxData>();
+        var c = new ShopController
+        {
+            Categories = new ShopCategoryTable(packs),
+            Npcs = new Ms2.Formats.World.NpcTable(packs),
+            ShowBox = boxes.Add,
+        };
+        var (rt, p) = src.Open(c.Movie, r => r.Budget = 20_000_000);
+        p.Translate = k => k.TrimStart('$');
+        var h = new UiHost(p, c, model);
+        var hdr = Header();
+        hdr.ProductCount = 2;
+        c.ReadShopInfo(hdr);
+        Assert.That(h.Load(), Is.True, "load: " + string.Join("; ", rt.Errors));
+        c.ReadProducts(new[]
+        {
+            new ShopProduct { Serial = 1, ItemId = 11300001, Rarity = 1, Price = 100, OriginalPrice = 100, Count = 1, Categories = "CP" },
+            new ShopProduct { Serial = 16, ItemId = 11400003, Rarity = 1, Price = 200, OriginalPrice = 200, Count = 1, Categories = "CL" },
+        });
+        int ListCount() => (int)Rt.ToNumber(h.Get(h.Get(h.Get(c.ShopView, "m_list"), "dataProvider"), "length"));
+        Assert.That(ListCount(), Is.EqualTo(2));
+
+        // Default BanText matches CClientPlatformBase::vfunc_37 (@0x140c75bb0, ms2clientplatformbase.cpp:311) == 1:
+        // no rejection occurs unless a platform filter is hooked.
+        var input = h.Child("m_inputSearch", c.ShopView);
+        Assert.That(input, Is.Not.Null);
+        Assert.That(c.OnCallback("onSearch", new object[] { banned }), Is.True);
+        Assert.That(boxes, Is.Empty, "default platform filter allows search (vfunc_37 == 1)");
+        Assert.That(c.OnCallback("onSearch", new object[] { "" }), Is.True);
+        Assert.That(ListCount(), Is.EqualTo(2));
+
+        // With a filter hooked: exact, mixed-case, and partial-substring matches trigger vfunc_80 (0x8b7 + clear input).
+        c.BanText = text => checker.CheckMarketSearchText(text, out var msg) == 0 ? null : (msg ?? "");
+        foreach (string probe in new[] { banned, banned.ToUpperInvariant(), "xx" + banned + "yy" })
+        {
+            boxes.Clear();
+            h.Set(input, "text", probe);
+            Assert.That(c.OnCallback("onSearch", new object[] { probe }), Is.True);
+            Assert.That(boxes, Has.Count.EqualTo(1), $"banned search '{probe}' shows box 0x8b7");
+            Assert.That(boxes[0].Msg, Is.EqualTo(model.Tables.Common(0x8b7)));
+            Assert.That(Rt.ToString(h.Get(input, "text")), Is.EqualTo(""), $"m_inputSearch cleared for '{probe}'");
+            Assert.That(ListCount(), Is.EqualTo(2), $"list untouched for '{probe}'");
+        }
+
+        // Non-ASCII / Korean ban-word table entry when present in the pack.
+        if (packs.Exists("Xml", "string/kr/banword.xml") && packs.Read("Xml", "string/kr/banword.xml") is { Length: > 0 } krBytes)
+        {
+            var krChecker = Ms2.Formats.Text.BanTextChecker.FromPacks(packs, "kr");
+            string krBanned = System.Xml.Linq.XDocument.Parse(Ms2.Formats.Text.PackXml.Text(krBytes)).Root.Elements("key")
+                .Select(k => ((string)k.Attribute("name") ?? "").Trim())
+                .FirstOrDefault(w => w.Length >= 2 && w.Any(ch => ch > 0x7f) && krChecker.CheckMarketSearchText(w, out _) != 0);
+            if (!string.IsNullOrEmpty(krBanned))
+            {
+                c.BanText = text => krChecker.CheckMarketSearchText(text, out var msg) == 0 ? null : (msg ?? "");
+                boxes.Clear();
+                h.Set(input, "text", krBanned);
+                Assert.That(c.OnCallback("onSearch", new object[] { krBanned }), Is.True);
+                Assert.That(boxes, Has.Count.EqualTo(1), "non-ASCII banned search shows box 0x8b7");
+                Assert.That(Rt.ToString(h.Get(input, "text")), Is.EqualTo(""), "m_inputSearch cleared for non-ASCII ban");
+                Assert.That(ListCount(), Is.EqualTo(2));
+                c.BanText = text => checker.CheckMarketSearchText(text, out var msg) == 0 ? null : (msg ?? "");
+            }
+        }
+
+        // Clean search filters normally with no box.
+        boxes.Clear();
+        string itemName = model.Tables.ItemName(11300001);
+        Assert.That(itemName, Is.Not.Empty);
+        h.Set(input, "text", itemName);
+        Assert.That(c.OnCallback("onSearch", new object[] { itemName }), Is.True);
+        Assert.That(boxes, Is.Empty);
+        Assert.That(ListCount(), Is.EqualTo(1), "clean search filters the list");
+
+        // Clearing search to "" restores all products without calling BanText.
+        Assert.That(c.OnCallback("onSearch", new object[] { "" }), Is.True);
+        Assert.That(boxes, Is.Empty);
+        Assert.That(ListCount(), Is.EqualTo(2));
+    }
 }

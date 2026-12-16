@@ -604,6 +604,7 @@ public partial class HudScene : Node, IUiStageHost
             if (n is IMovieLayer layer) layer.Resize(window);
         for (int i = 0; i < resizing.Count; i++) resizing[i].RestoreDevice(before[i]);            // vfunc_5: each vfunc_17
         for (int i = 0; i < resizing.Count; i++) resizing[i].LayoutLoaded();                      // vfunc_1: each layout
+        if (ShopOpen) shop.ArrangeInventory();                                                    // UIShopDialog::vfunc_18 (uishopdialog.cpp:1356)
         resizing.Clear();
     }
 
