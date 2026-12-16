@@ -39,7 +39,8 @@ public static class DiscordPresence
         var c = Ensure();
         c.SetPresence(new DiscordPresenceInput(
             Kind: DiscordPresenceKind.Menus,
-            HideMap: Settings.DiscordHideMap));
+            HideMap: Settings.DiscordHideMap,
+            LargeImage: Settings.DiscordLargeImage));
     }
 
     /// <summary>
@@ -70,7 +71,8 @@ public static class DiscordPresence
             JobName: jobName,
             PartySize: partySize,
             PartyMax: partyMax,
-            HideMap: Settings.DiscordHideMap));
+            HideMap: Settings.DiscordHideMap,
+            LargeImage: Settings.DiscordLargeImage));
     }
 
     /// <summary>Sends a clear activity frame if connected, closes the IPC socket, and joins the worker thread.</summary>

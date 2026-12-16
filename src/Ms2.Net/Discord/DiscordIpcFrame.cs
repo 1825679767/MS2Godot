@@ -98,6 +98,14 @@ public static class DiscordIpcCodec
                     w.WriteEndArray();
                     w.WriteEndObject();
                 }
+                if (!string.IsNullOrEmpty(activity.LargeImage))
+                {
+                    w.WriteStartObject("assets");
+                    w.WriteString("large_image", activity.LargeImage);
+                    if (!string.IsNullOrEmpty(activity.LargeText))
+                        w.WriteString("large_text", activity.LargeText);
+                    w.WriteEndObject();
+                }
                 w.WriteEndObject();
             }
             w.WriteEndObject();

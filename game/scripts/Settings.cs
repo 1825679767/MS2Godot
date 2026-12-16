@@ -360,11 +360,37 @@ public static class Settings
     static bool? discordHideMap;
 
     /// <summary>
-    /// The Discord application ID used for Rich Presence handshakes (empty by default; the user or maintainer
-    /// registers their own application). Order: MS2_DISCORD_APP_ID, then [discord] app_id in res://local.cfg,
-    /// then user://settings.cfg.
+    /// Built-in default Discord application ID (<see cref="Ms2.Net.Discord.DiscordPresenceClient.DefaultAppId"/>; empty
+    /// until filled in). Used when <c>[discord] app_id</c> / <c>MS2_DISCORD_APP_ID</c> is unset; settings still override.
     /// </summary>
-    public static string DiscordAppId => Text("MS2_DISCORD_APP_ID", "discord", "app_id") ?? "";
+    public const string DefaultDiscordAppId = Ms2.Net.Discord.DiscordPresenceClient.DefaultAppId;
+
+    /// <summary>
+    /// The Discord application ID used for Rich Presence handshakes. Order: MS2_DISCORD_APP_ID, then [discord] app_id
+    /// in res://local.cfg, then user://settings.cfg, else <see cref="DefaultDiscordAppId"/>.
+    /// </summary>
+    public static string DiscordAppId =>
+        Ms2.Net.Discord.DiscordPresenceClient.ResolveAppId(Text("MS2_DISCORD_APP_ID", "discord", "app_id"), DefaultDiscordAppId);
+
+    /// <summary>
+    /// Asset key for Discord Rich Presence <c>activity.assets.large_image</c>. Defaults to <c>"logo"</c> when unset;
+    /// setting <c>[discord] large_image=""</c> (or <c>MS2_DISCORD_LARGE_IMAGE=""</c>) omits <c>activity.assets</c>.
+    /// </summary>
+    public static string DiscordLargeImage =>
+        OptionalText("MS2_DISCORD_LARGE_IMAGE", "discord", "large_image", Ms2.Net.Discord.DiscordPresenceFormatter.DefaultLargeImage);
+
+    static string OptionalText(string env, string section, string key, string fallback)
+    {
+        var v = System.Environment.GetEnvironmentVariable(env);
+        if (v != null) return v.Trim();
+        foreach (var path in new[] { "res://local.cfg", UserConfig })
+        {
+            var cfg = new ConfigFile();
+            if (cfg.Load(path) != Error.Ok || !cfg.HasSectionKey(section, key)) continue;
+            return ((string)cfg.GetValue(section, key, "")).Trim();
+        }
+        return fallback;
+    }
 
     /// <summary>The environment variable that overrides a [discord] option row on the Experimental page.</summary>
     public static string DiscordFlagEnv(string key) => key switch

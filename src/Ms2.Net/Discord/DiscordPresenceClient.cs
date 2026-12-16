@@ -17,6 +17,16 @@ public sealed class DiscordPresenceClient : IDisposable
 {
     public const int MaxConsecutivePings = 8;
 
+    /// <summary>
+    /// Built-in default Discord application ID (empty until filled in for a release). Used when
+    /// <c>[discord] app_id</c> / <c>MS2_DISCORD_APP_ID</c> is unset; a configured setting always overrides it.
+    /// </summary>
+    public const string DefaultAppId = "";
+
+    /// <summary>Resolves the effective application ID: configured setting when non-empty, else <paramref name="defaultAppId"/>.</summary>
+    public static string ResolveAppId(string configuredAppId, string defaultAppId = DefaultAppId) =>
+        !string.IsNullOrWhiteSpace(configuredAppId) ? configuredAppId.Trim() : (defaultAppId ?? "").Trim();
+
     readonly Func<string, CancellationToken, IDiscordIpcTransport> connector;
     readonly Func<long> clock;
     readonly Func<int> pidProvider;

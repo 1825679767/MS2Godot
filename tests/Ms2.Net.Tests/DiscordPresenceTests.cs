@@ -415,7 +415,18 @@ public class DiscordPresenceTests
         string json = System.Text.Encoding.UTF8.GetString(DiscordIpcCodec.BuildSetActivity(123, activity, "1"));
         var actEl = Parse(json).GetProperty("args").GetProperty("activity");
         var keys = actEl.EnumerateObject().Select(p => p.Name).ToArray();
-        Assert.That(keys, Is.EquivalentTo(new[] { "details", "state", "timestamps", "party" }));
+        Assert.That(keys, Is.EquivalentTo(new[] { "details", "state", "timestamps", "party", "assets" }));
+        var assetKeys = actEl.GetProperty("assets").EnumerateObject().Select(p => p.Name).ToArray();
+        Assert.That(assetKeys, Is.EquivalentTo(new[] { "large_image", "large_text" }));
+        Assert.That(actEl.GetProperty("assets").GetProperty("large_image").GetString(), Is.EqualTo("logo"));
+        Assert.That(actEl.GetProperty("assets").GetProperty("large_text").GetString(), Is.EqualTo("MS2Godot"));
+
+        var noImg = DiscordPresenceFormatter.Format(
+            new DiscordPresenceInput(DiscordPresenceKind.Dungeon, MapId: 2000400, DungeonRoomId: 1, DungeonName: "Chaos Raid", Level: 70, JobName: "Priest", PartySize: 4, PartyMax: 10, LargeImage: ""),
+            1_700_003_000);
+        string noImgJson = System.Text.Encoding.UTF8.GetString(DiscordIpcCodec.BuildSetActivity(123, noImg, "2"));
+        var noImgEl = Parse(noImgJson).GetProperty("args").GetProperty("activity");
+        Assert.That(noImgEl.TryGetProperty("assets", out _), Is.False, "empty large_image omits assets object");
     }
 
     [Test]
@@ -783,5 +794,78 @@ public class DiscordPresenceTests
         Assert.That(DiscordIpcCodec.TryReadFrame(ms, out _, maxBytes: -1), Is.False);
         ms.Position = 0;
         Assert.That(DiscordIpcCodec.TryReadFrame(ms, out _, 500, CancellationToken.None, maxBytes: -1), Is.False);
+    }
+
+    [Test]
+    public void ActivityAssetsIncludedWhenLargeImageSetAndOmittedWhenEmpty()
+    {
+        using var server = new FakeDiscordIpcServer();
+        using var client = new DiscordPresenceClient(
+            clock: () => 1_700_011_000,
+            reconnectInitialMs: 30,
+            reconnectMaxMs: 80,
+            ioTimeoutMs: 1000,
+            idlePollMs: 40);
+
+        client.Configure(true, "123456789012345678", server.SocketPath);
+
+        // 1. Default LargeImage ("logo")
+        client.SetPresence(new DiscordPresenceInput(DiscordPresenceKind.Menus));
+        Assert.That(server.WaitForCount(2), Is.True, "handshake + default logo menus");
+
+        // 2. Custom LargeImage
+        client.SetPresence(new DiscordPresenceInput(
+            Kind: DiscordPresenceKind.Field, MapId: 2000001, MapName: "Tria",
+            Level: 50, JobName: "Knight", LargeImage: "custom_icon"));
+        Assert.That(server.WaitForCount(3), Is.True, "custom large_image field");
+
+        // 3. Empty LargeImage omits assets completely
+        client.SetPresence(new DiscordPresenceInput(
+            Kind: DiscordPresenceKind.Field, MapId: 2000023, MapName: "Henesys",
+            Level: 50, JobName: "Knight", LargeImage: ""));
+        Assert.That(server.WaitForCount(4), Is.True, "empty large_image omits assets");
+
+        client.Shutdown(2000);
+
+        var acts = server.Snapshot()
+            .Where(f => f.Op == DiscordIpcOp.Frame && !IsClearActivityFrame(f))
+            .Select(f => Parse(f.Json).GetProperty("args").GetProperty("activity"))
+            .ToList();
+        Assert.That(acts, Has.Count.EqualTo(3));
+
+        // 1. Default logo + MS2Godot, no small_image
+        var a0 = acts[0].GetProperty("assets");
+        Assert.That(a0.GetProperty("large_image").GetString(), Is.EqualTo("logo"));
+        Assert.That(a0.GetProperty("large_text").GetString(), Is.EqualTo("MS2Godot"));
+        Assert.That(a0.TryGetProperty("small_image", out _), Is.False);
+        Assert.That(a0.TryGetProperty("small_text", out _), Is.False);
+
+        // 2. Custom image key + MS2Godot
+        var a1 = acts[1].GetProperty("assets");
+        Assert.That(a1.GetProperty("large_image").GetString(), Is.EqualTo("custom_icon"));
+        Assert.That(a1.GetProperty("large_text").GetString(), Is.EqualTo("MS2Godot"));
+        Assert.That(a1.TryGetProperty("small_image", out _), Is.False);
+
+        // 3. Empty image key omits assets object entirely
+        Assert.That(acts[2].TryGetProperty("assets", out _), Is.False);
+    }
+
+    [Test]
+    public void DefaultAppIdUsedWhenUnsetAndOverriddenBySettings()
+    {
+        // Built-in default is empty for now
+        Assert.That(DiscordPresenceClient.DefaultAppId, Is.EqualTo(""));
+        Assert.That(DiscordIpcCodec.IsValidAppId(DiscordPresenceClient.ResolveAppId(null)), Is.False);
+
+        // Once a built-in DefaultAppId is filled in, unset/blank settings use it and unlock the option
+        const string builtIn = "111222333444555666";
+        const string userOverride = "999888777666555444";
+        Assert.That(DiscordPresenceClient.ResolveAppId(null, builtIn), Is.EqualTo(builtIn));
+        Assert.That(DiscordPresenceClient.ResolveAppId("", builtIn), Is.EqualTo(builtIn));
+        Assert.That(DiscordPresenceClient.ResolveAppId("   ", builtIn), Is.EqualTo(builtIn));
+        Assert.That(DiscordIpcCodec.IsValidAppId(DiscordPresenceClient.ResolveAppId(null, builtIn)), Is.True);
+
+        // Explicit settings.cfg / env app_id overrides the built-in default
+        Assert.That(DiscordPresenceClient.ResolveAppId(userOverride, builtIn), Is.EqualTo(userOverride));
     }
 }
