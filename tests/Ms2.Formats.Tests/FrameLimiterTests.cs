@@ -137,27 +137,30 @@ public class FrameLimiterTests
     }
 
     [Test]
-    public void ExperimentalPageSavesAndResetsFrameLimitControls()
+    public void GraphicsAndSoundTabsSaveAndResetFrameLimitAndBgVolumeControls()
     {
         var store = new IntStore();
-        var page = new ExperimentalOptionPage(store);
         var host = new MiniHost();
         var d = new GameOptionDialog(host);
-        d.AddOwnPage(page);
+        d.AddOwnPage(new ExperimentalOptionPage(store));
         d.OnLoadComplete();
-        d.Call("OnOpenTab", 13);
-        d.Call("OnTabInit", 13);
 
+        // Graphics tab (6): frame_limit, bg_frame_limit_on, bg_frame_limit
+        d.Call("OnOpenTab", 6);
+        d.Call("OnTabInit", 6);
         Assert.That(host.T.SelectedIndex["m_frameLimit"], Is.EqualTo(0));
         Assert.That(host.T.SelectedIndex["m_bgFrameLimit"], Is.EqualTo(3)); // 30 FPS
         Assert.That(host.T.Selected["m_bgFrameLimitOn"], Is.False);
-        Assert.That(host.T.Value["m_bgVolume"], Is.EqualTo(100f));
-
-        // Select Custom 90 FPS and enable bg cap at 15 FPS + 25% bg volume
         host.T.SelectedIndex["m_frameLimit"] = FrameLimiter.CustomPresetIndex;
         host.T.Text["m_frameLimitCustom"] = "90";
         host.T.Selected["m_bgFrameLimitOn"] = true;
         host.T.SelectedIndex["m_bgFrameLimit"] = 1; // 15 FPS
+        d.Call("OnCloseTab");
+
+        // Sound tab (7): bg_volume
+        d.Call("OnOpenTab", 7);
+        d.Call("OnTabInit", 7);
+        Assert.That(host.T.Value["m_bgVolume"], Is.EqualTo(100f));
         host.T.Value["m_bgVolume"] = 25f;
         d.Call("OnSave");
 
@@ -166,8 +169,8 @@ public class FrameLimiterTests
         Assert.That(store.Ints["bg_volume"], Is.EqualTo(25));
         Assert.That(store.Bools["bg_frame_limit_on"], Is.True);
 
-        // Reset restores defaults
-        d.ResetPages(1);
+        // Reset all pages restores defaults on both Graphics and Sound
+        d.ResetPages(0);
         d.Call("OnSave");
         Assert.That(store.Ints["frame_limit"], Is.EqualTo(0));
         Assert.That(store.Ints["bg_frame_limit"], Is.EqualTo(30));

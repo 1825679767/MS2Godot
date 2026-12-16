@@ -121,22 +121,22 @@ public class CombatOptionsTests
         var store = new Store { Choices = { ["low_hp_urgency"] = 2 } };
         var host = new GameOptionDialogTests.FakeHost { OwnTabIndex = 13 };
         var dialog = new GameOptionDialog(host);
-        var page = new ExperimentalOptionPage(store);
-        dialog.AddOwnPage(page);
+        dialog.AddOwnPage(new ExperimentalOptionPage(store));
         dialog.OnLoadComplete();
+        var battle = dialog.ExtrasOf(OwnOptionTab.Battle);
 
-        Assert.That(page.Rows.Count(r => r.Kind == OwnRowKind.Header && r.Text == "Combat"), Is.EqualTo(1));
-        Assert.That(page.Rows.Any(r => r.Kind == OwnRowKind.Choice && r.Name == "m_lowHpUrgency"), Is.True);
+        Assert.That(battle.Rows.Count(r => r.Kind == OwnRowKind.Header && r.Text == "Combat"), Is.EqualTo(1));
+        Assert.That(battle.Rows.Any(r => r.Kind == OwnRowKind.Choice && r.Name == "m_lowHpUrgency"), Is.True);
 
-        dialog.Call("OnOpenTab", 13);
-        dialog.Call("OnTabInit", 13);
+        dialog.Call("OnOpenTab", 4);
+        dialog.Call("OnTabInit", 4);
         Assert.That(host.T.Index["m_lowHpUrgency"], Is.EqualTo(2));
         host.T.Index["m_lowHpUrgency"] = 1;
         dialog.Call("OnSave");
         Assert.That(store.SavedChoices, Is.EqualTo(new[] { "low_hp_urgency=1" }));
 
         dialog.ResetPages(1);
-        Assert.That(page.ChoiceValue("low_hp_urgency"), Is.EqualTo(0), "reset returns to Off (original look)");
+        Assert.That(battle.ChoiceValue("low_hp_urgency"), Is.EqualTo(0), "reset returns to Off (original look)");
     }
 
     [Test]
@@ -164,17 +164,17 @@ public class CombatOptionsTests
         var store = new Store { Bools = { ["buff_expiring_pulse"] = true }, Choices = { ["boss_debuff_filter"] = 3 } };
         var host = new GameOptionDialogTests.FakeHost { OwnTabIndex = 13 };
         var dialog = new GameOptionDialog(host);
-        var page = new ExperimentalOptionPage(store);
-        dialog.AddOwnPage(page);
+        dialog.AddOwnPage(new ExperimentalOptionPage(store));
         dialog.OnLoadComplete();
+        var battle = dialog.ExtrasOf(OwnOptionTab.Battle);
 
-        // Check boxes and dropdowns in the Combat group merge under ONE "Combat" header
-        Assert.That(page.Rows.Count(r => r.Kind == OwnRowKind.Header && r.Text == "Combat"), Is.EqualTo(1));
-        Assert.That(page.Rows.Any(r => r.Kind == OwnRowKind.Check && r.Name == "m_buffExpiringPulse"), Is.True);
-        Assert.That(page.Rows.Any(r => r.Kind == OwnRowKind.Choice && r.Name == "m_bossDebuffFilter"), Is.True);
+        // Check boxes and dropdowns in the Combat group merge under ONE "Combat" header on Battle
+        Assert.That(battle.Rows.Count(r => r.Kind == OwnRowKind.Header && r.Text == "Combat"), Is.EqualTo(1));
+        Assert.That(battle.Rows.Any(r => r.Kind == OwnRowKind.Check && r.Name == "m_buffExpiringPulse"), Is.True);
+        Assert.That(battle.Rows.Any(r => r.Kind == OwnRowKind.Choice && r.Name == "m_bossDebuffFilter"), Is.True);
 
-        dialog.Call("OnOpenTab", 13);
-        dialog.Call("OnTabInit", 13);
+        dialog.Call("OnOpenTab", 4);
+        dialog.Call("OnTabInit", 4);
         Assert.That(host.T.Selected["m_buffExpiringPulse"], Is.True);
         Assert.That(host.T.Index["m_bossDebuffFilter"], Is.EqualTo(3));
 
@@ -185,27 +185,27 @@ public class CombatOptionsTests
         Assert.That(store.SavedChoices, Is.EqualTo(new[] { "boss_debuff_filter=2" }));
 
         dialog.ResetPages(1);
-        Assert.That(page.Value("buff_expiring_pulse"), Is.False);
-        Assert.That(page.ChoiceValue("boss_debuff_filter"), Is.EqualTo(0));
+        Assert.That(battle.Value("buff_expiring_pulse"), Is.False);
+        Assert.That(battle.ChoiceValue("boss_debuff_filter"), Is.EqualTo(0));
     }
 
     [Test]
-    public void ExperimentalPageGroupsCombatOptionsUnderOneCombatHeaderDefaultOff()
+    public void BattleTabGroupsCombatOptionsUnderOneCombatHeaderDefaultOff()
     {
         var store = new FakeStore();
-        var page = new ExperimentalOptionPage(store);
+        var slice = new OwnOptionSlice(OwnOptionTab.Battle, store);
 
         // Single "Combat" header containing both checkboxes and the cooldown-ready dropdown
-        var headers = page.Rows.Where(r => r.Kind == OwnRowKind.Header).Select(r => r.Text).ToList();
+        var headers = slice.Rows.Where(r => r.Kind == OwnRowKind.Header).Select(r => r.Text).ToList();
         Assert.That(headers.Count(h => h == "Combat"), Is.EqualTo(1), "Combat checks and choices merge under one Combat header");
 
-        int combatIdx = -1, nextHeaderIdx = page.Rows.Count;
-        for (int i = 0; i < page.Rows.Count; i++)
+        int combatIdx = -1, nextHeaderIdx = slice.Rows.Count;
+        for (int i = 0; i < slice.Rows.Count; i++)
         {
-            if (page.Rows[i].Kind == OwnRowKind.Header && page.Rows[i].Text == "Combat") combatIdx = i;
-            else if (combatIdx >= 0 && page.Rows[i].Kind == OwnRowKind.Header) { nextHeaderIdx = i; break; }
+            if (slice.Rows[i].Kind == OwnRowKind.Header && slice.Rows[i].Text == "Combat") combatIdx = i;
+            else if (combatIdx >= 0 && slice.Rows[i].Kind == OwnRowKind.Header) { nextHeaderIdx = i; break; }
         }
-        var combatControls = page.Rows.Skip(combatIdx + 1).Take(nextHeaderIdx - combatIdx - 1)
+        var combatControls = slice.Rows.Skip(combatIdx + 1).Take(nextHeaderIdx - combatIdx - 1)
             .Where(r => r.Kind is OwnRowKind.Check or OwnRowKind.Choice)
             .Select(r => r.Name)
             .ToList();
@@ -217,9 +217,9 @@ public class CombatOptionsTests
         }));
 
         // All default to off / index 0
-        Assert.That(page.Value(CombatOptions.QuickslotUnusableCuesKey), Is.False);
-        Assert.That(page.Value(CombatOptions.InactiveBarCooldownsKey), Is.False);
-        Assert.That(page.ChoiceValue(CombatOptions.CooldownReadyAlertKey), Is.EqualTo(0));
+        Assert.That(slice.Value(CombatOptions.QuickslotUnusableCuesKey), Is.False);
+        Assert.That(slice.Value(CombatOptions.InactiveBarCooldownsKey), Is.False);
+        Assert.That(slice.ChoiceValue(CombatOptions.CooldownReadyAlertKey), Is.EqualTo(0));
     }
 
     static string GameDir()

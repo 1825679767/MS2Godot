@@ -88,34 +88,34 @@ public class MonitorChoiceTests
     }
 
     [Test]
-    public void ExperimentalPageShowsMonitorChoiceSavesCancelsAndResets()
+    public void GraphicsTabShowsMonitorChoiceSavesCancelsAndResets()
     {
         var store = new MonitorStore { Monitor = 1 };
-        var page = new ExperimentalOptionPage(store);
-        Assert.That(page.HasChoice("monitor"), Is.True);
-        Assert.That(page.Rows.Any(r => r.Kind == OwnRowKind.Choice && r.Name == "m_monitor"), Is.True);
-        Assert.That(page.ChoiceValue("monitor"), Is.EqualTo(1));
-        page.ResetToDefaults();
-        Assert.That(page.ChoiceValue("monitor"), Is.EqualTo(MonitorChoice.Primary));
-        Assert.That(page.HasChanges(), Is.EqualTo(1));
-        page.DropChanges();
-        Assert.That(page.ChoiceValue("monitor"), Is.EqualTo(1));
-        Assert.That(page.HasChanges(), Is.Zero);
-        page.ResetToDefaults();
-        page.Save();
+        var slice = new OwnOptionSlice(OwnOptionTab.Graphics, store);
+        Assert.That(slice.HasChoice("monitor"), Is.True);
+        Assert.That(slice.Rows.Any(r => r.Kind == OwnRowKind.Choice && r.Name == "m_monitor"), Is.True);
+        Assert.That(slice.ChoiceValue("monitor"), Is.EqualTo(1));
+        slice.ResetToDefaults();
+        Assert.That(slice.ChoiceValue("monitor"), Is.EqualTo(MonitorChoice.Primary));
+        Assert.That(slice.HasChanges(), Is.EqualTo(1));
+        slice.DropChanges();
+        Assert.That(slice.ChoiceValue("monitor"), Is.EqualTo(1));
+        Assert.That(slice.HasChanges(), Is.Zero);
+        slice.ResetToDefaults();
+        slice.Save();
         Assert.That(store.Saved, Is.EqualTo(new[] { "monitor=-1" }));
         Assert.That(store.Monitor, Is.EqualTo(MonitorChoice.Primary));
-        Assert.That(page.HasChanges(), Is.Zero);
+        Assert.That(slice.HasChanges(), Is.Zero);
 
         // Locked monitor (env or local.cfg) is never reset or written.
         store.Monitor = 1;
         store.MonitorLock = "Set by the environment (MS2_MONITOR).";
         store.Saved.Clear();
-        page.Open(0);
-        Assert.That(page.ChoiceValue("monitor"), Is.EqualTo(1));
-        page.ResetToDefaults();
-        Assert.That(page.ChoiceValue("monitor"), Is.EqualTo(1));
-        page.Save();
+        slice.ResetLoaded();
+        Assert.That(slice.ChoiceValue("monitor"), Is.EqualTo(1));
+        slice.ResetToDefaults();
+        Assert.That(slice.ChoiceValue("monitor"), Is.EqualTo(1));
+        slice.Save();
         Assert.That(store.Saved, Is.Empty);
     }
 

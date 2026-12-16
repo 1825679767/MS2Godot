@@ -75,12 +75,13 @@ public partial class TabOutAlertDriver : Node
         await Frames(20);
 
         var h = options.Host.Movie.Host;
-        h.Set(h.Get(h.Entity, "m_option"), "selectedIndex", 5);
-        h.Invoke(h.Entity, "onOption", (object)null);
+        h.Set(h.Get(h.Entity, "m_category"), "selectedIndex", 4);   // Game -> Community
+        h.Invoke(h.Entity, "onCategory", (object)null);
         await Frames(20);
 
         // Scroll down so the Tab-out alerts section is in view
-        if (options.Host.Movie.OwnTab is { } ownTab)
+        var commTab = h.Invoke(h.Entity, "getTabComponent", 5);
+        if (!Ms2.Avm2.Rt.IsNullish(commTab))
         {
             var sb = h.Get(h.Entity, "m_scrollBar");
             if (!Ms2.Avm2.Rt.IsNullish(sb))
@@ -88,7 +89,7 @@ public partial class TabOutAlertDriver : Node
                 bool sbEnabled = Ms2.Avm2.Rt.ToBoolean(h.Get(sb, "enabled"));
                 h.Set(sb, "position", 48.0);
                 await Frames(5);
-                double tabY = Ms2.Avm2.Rt.ToNumber(h.Get(ownTab, "y"));
+                double tabY = Ms2.Avm2.Rt.ToNumber(h.Get(commTab, "y"));
                 GD.Print($"tabout-alert-check: scrollbar enabled={sbEnabled} tabY={tabY}");
                 if (!sbEnabled || tabY >= 0) Fail($"scrollbar did not scroll (enabled={sbEnabled}, tabY={tabY})");
             }

@@ -173,49 +173,49 @@ public class EffectOpacityOptionsTests
         };
         var host = new GameOptionDialogTests.FakeHost { OwnTabIndex = 13 };
         var dialog = new GameOptionDialog(host);
-        var page = new ExperimentalOptionPage(store);
-        dialog.AddOwnPage(page);
+        dialog.AddOwnPage(new ExperimentalOptionPage(store));
         dialog.OnLoadComplete();
+        var battle = dialog.ExtrasOf(OwnOptionTab.Battle);
 
-        Assert.That(page.Rows.Any(r => r.Kind == OwnRowKind.Header && r.Text == "Combat"), Is.True);
-        Assert.That(page.Rows.Any(r => r.Kind == OwnRowKind.Choice && r.Name == "m_partyEffectOpacity"), Is.True);
-        Assert.That(page.Rows.Any(r => r.Kind == OwnRowKind.Choice && r.Name == "m_otherEffectOpacity"), Is.True);
-        Assert.That(page.Rows.Any(r => r.Kind == OwnRowKind.Choice && r.Name == "m_partySupportZones"), Is.True);
+        Assert.That(battle.Rows.Any(r => r.Kind == OwnRowKind.Header && r.Text == "Combat"), Is.True);
+        Assert.That(battle.Rows.Any(r => r.Kind == OwnRowKind.Choice && r.Name == "m_partyEffectOpacity"), Is.True);
+        Assert.That(battle.Rows.Any(r => r.Kind == OwnRowKind.Choice && r.Name == "m_otherEffectOpacity"), Is.True);
+        Assert.That(battle.Rows.Any(r => r.Kind == OwnRowKind.Choice && r.Name == "m_partySupportZones"), Is.True);
 
         var tab = host.T;
-        dialog.Call("OnOpenTab", 13);
-        dialog.Call("OnTabInit", 13);
+        dialog.Call("OnOpenTab", 4);
+        dialog.Call("OnTabInit", 4);
         Assert.That(tab.Index["m_partyEffectOpacity"], Is.EqualTo(3));
         Assert.That(tab.Index["m_otherEffectOpacity"], Is.EqualTo(5));
         Assert.That(tab.Index["m_partySupportZones"], Is.EqualTo(1));
         Assert.That(tab.Text["m_partyEffectOpacityNote"], Does.EndWith("Applies at once."));
-        Assert.That(page.HasChanges(), Is.EqualTo(0));
+        Assert.That(battle.HasChanges(), Is.EqualTo(0));
 
         // Change and cancel
         tab.Index["m_partyEffectOpacity"] = 2;   // 50%
         dialog.Call("OnCloseTab");
-        Assert.That(page.HasChanges(), Is.EqualTo(1));
+        Assert.That(battle.HasChanges(), Is.EqualTo(1));
         dialog.DropAllChanges();
-        Assert.That(page.ChoiceValue("party_effect_opacity"), Is.EqualTo(3));
+        Assert.That(battle.ChoiceValue("party_effect_opacity"), Is.EqualTo(3));
         Assert.That(store.SavedChoices, Is.Empty);
 
         // Change and save
-        dialog.Call("OnOpenTab", 13);
+        dialog.Call("OnOpenTab", 4);
         tab.Index["m_partyEffectOpacity"] = 4;   // 10%
         tab.Index["m_partySupportZones"] = 0;    // Full opacity
         dialog.Call("OnSave");
         Assert.That(store.SavedChoices, Does.Contain("party_effect_opacity=4"));
         Assert.That(store.SavedChoices, Does.Contain("party_support_zones=0"));
-        Assert.That(page.HasChanges(), Is.EqualTo(0));
+        Assert.That(battle.HasChanges(), Is.EqualTo(0));
 
         // Flip support zones back to non-default (1), save, then Reset restores all three to defaults (0)
         tab.Index["m_partySupportZones"] = 1;
         dialog.Call("OnSave");
         store.SavedChoices.Clear();
         dialog.ResetPages(1);
-        Assert.That(page.ChoiceValue("party_effect_opacity"), Is.EqualTo(0));
-        Assert.That(page.ChoiceValue("other_effect_opacity"), Is.EqualTo(0));
-        Assert.That(page.ChoiceValue("party_support_zones"), Is.EqualTo(0));
+        Assert.That(battle.ChoiceValue("party_effect_opacity"), Is.EqualTo(0));
+        Assert.That(battle.ChoiceValue("other_effect_opacity"), Is.EqualTo(0));
+        Assert.That(battle.ChoiceValue("party_support_zones"), Is.EqualTo(0));
         dialog.Call("OnSave");
         Assert.That(store.SavedChoices, Does.Contain("party_effect_opacity=0"));
         Assert.That(store.SavedChoices, Does.Contain("other_effect_opacity=0"));
@@ -225,7 +225,7 @@ public class EffectOpacityOptionsTests
         store.Locks["party_effect_opacity"] = "Set by the environment (MS2_PARTY_EFFECT_OPACITY).";
         store.Choices["party_effect_opacity"] = 3;
         dialog.OnLoadComplete();
-        dialog.Call("OnOpenTab", 13);
+        dialog.Call("OnOpenTab", 4);
         Assert.That(tab.Enabled["m_partyEffectOpacity"], Is.False);
         Assert.That(tab.Text["m_partyEffectOpacityNote"], Is.EqualTo("Set by the environment (MS2_PARTY_EFFECT_OPACITY)."));
     }

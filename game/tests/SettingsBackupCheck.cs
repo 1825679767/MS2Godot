@@ -62,9 +62,9 @@ public partial class SettingsBackupDriver : Node
         const ulong AcctB = 5555, CharB = 9999;
         CharacterFolder.Shot = new CharacterFolder((long)AcctA, (long)CharA);
 
-        // 1) Show Experimental options scrolled to Settings backup section.
+        // 1) Show Interface options scrolled to Client (Settings backup) section.
         var assets = UiAssets.Shared(Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir));
-        var frontOpts = new FrontEndOptions(assets, 0x6200009);
+        var frontOpts = new FrontEndOptions(assets, 0);
         AddChild(frontOpts);
         frontOpts.Open();
         if (!await Until(() => frontOpts.IsOpen && frontOpts.Host.Movie?.Host?.Entity != null, 300))
@@ -74,20 +74,19 @@ public partial class SettingsBackupDriver : Node
         }
         await Frames(10);
         var optEntity = frontOpts.Host.Movie.Host.Entity;
-        var mOption = frontOpts.Host.Movie.Host.Get(optEntity, "m_option");
-        frontOpts.Host.Movie.Host.Set(mOption, "selectedIndex", 5);
-        frontOpts.Host.Movie.Host.Invoke(optEntity, "onOption", (object)null);
+        var mCategory = frontOpts.Host.Movie.Host.Get(optEntity, "m_category");
+        frontOpts.Host.Movie.Host.Set(mCategory, "selectedIndex", 1);   // Game -> Interface
+        frontOpts.Host.Movie.Host.Invoke(optEntity, "onCategory", (object)null);
         await Frames(15);
-        if (frontOpts.Host.Movie.OwnTab is { } ownTab)
-        {
-            // Scroll to the bottom via the native m_scrollBar (clamped to max position by CLIK ScrollBar).
-            var sb = frontOpts.Host.Movie.Host.Get(optEntity, "m_scrollBar");
-            if (!Rt.IsNullish(sb))
-            {
-                frontOpts.Host.Movie.Host.Set(sb, "position", 1000.0);
-            }
-        }
+        // Scroll to the bottom via the native m_scrollBar (clamped to max position by CLIK ScrollBar).
+        var sb = frontOpts.Host.Movie.Host.Get(optEntity, "m_scrollBar");
+        if (!Rt.IsNullish(sb))
+            frontOpts.Host.Movie.Host.Set(sb, "position", 10000.0);
         await Frames(10);
+        var expBtn = frontOpts.Host.Movie.Host.Invoke(optEntity, "getTabChild", "m_exportSettings", -1);
+        var impBtn = frontOpts.Host.Movie.Host.Invoke(optEntity, "getTabChild", "m_importSettings", -1);
+        if (Rt.IsNullish(expBtn) || Rt.IsNullish(impBtn))
+            Fail("Settings backup buttons missing on Interface tab");
         Shot("d_options_backup.png");
         frontOpts.Close();
         frontOpts.QueueFree();

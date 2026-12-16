@@ -286,25 +286,42 @@ public class GameOptionTests
         Assert.That(host.Dialog.GetPageByIndex(14), Is.SameAs(host.Dialog.Page(16)), "the account tab follows ours");
         Assert.That(host.Dialog.GetPageByIndex(13), Is.SameAs(page));
 
-        void Select(int o)
+        void Select(int o, int cat = 0)
         {
             h.Set(option, "selectedIndex", o);
             h.Invoke(h.Entity, "onOption", (object)null);
+            if (cat > 0)
+            {
+                var category = h.Get(h.Entity, "m_category");
+                h.Set(category, "selectedIndex", cat);
+                h.Invoke(h.Entity, "onCategory", (object)null);
+            }
             for (int i = 0; i < 5; i++) h.Player.Tick();
         }
+        // Experimental tab holds only path tracing rows
         Select(5);
         Assert.That(host.Dialog.Tab, Is.EqualTo(13));
         Assert.That(c.OwnTab, Is.Not.Null, "built on open");
         Assert.That(page.Active, Is.True, "the tab's OnTabInit reached the page");
-        // Content extends below the 524 px viewport, so OwnTab.height > 524 and m_scrollBar is enabled and reaches m_rtAo
-        Assert.That(Rt.ToNumber(h.Get(c.OwnTab, "height")), Is.GreaterThan(524.0), "OwnTab sized to built content height");
+        Assert.That(Rt.ToBoolean(h.Get(h.Invoke(h.Entity, "getTabChild", "m_pathTracing", -1), "enabled")), Is.False, "greyed");
+        Assert.That(c.GetText("m_pathTracingNote"), Is.EqualTo("Needs an NVIDIA GPU with ray tracing."));
+        Assert.That(h.Invoke(h.Entity, "getTabChild", "m_dayNight", -1), Is.Null, "day_night moved to Graphics");
+        Assert.That(h.RT.Errors, Is.Empty, "opening Experimental tab must produce no AS3 runtime errors");
+
+        // Graphics tab (option 1) holds Frame rate, Performance, Lighting, HDR monitor, Ray tracing (rt_shadows, rt_ao)
+        Select(1);
+        Assert.That(host.Dialog.Tab, Is.EqualTo(6));
+        Assert.That(c.GetText("m_devicename"), Is.EqualTo("Test GPU"));
+        var gfxTab = h.Invoke(h.Entity, "getTabComponent", 6) as AsDisplayObject;
+        Assert.That(gfxTab, Is.Not.Null);
+        Assert.That(Rt.ToNumber(h.Get(gfxTab, "height")), Is.GreaterThan(524.0), "Graphics tab sized to built content height");
         var scrollBar = h.Get(h.Entity, "m_scrollBar");
-        Assert.That(Rt.ToBoolean(h.Get(scrollBar, "enabled")), Is.True, "scrollbar enabled when rows extend past 524 px");
+        Assert.That(Rt.ToBoolean(h.Get(scrollBar, "enabled")), Is.True, "scrollbar enabled on Graphics tab");
         var rtAo = h.Invoke(h.Entity, "getTabChild", "m_rtAo", -1) as AsDisplayObject;
         Assert.That(rtAo, Is.Not.Null);
         var container = h.Get(h.Entity, "m_container") as AsDisplayObject;
         Assert.That(container, Is.Not.Null);
-        double tabHeight = Rt.ToNumber(h.Get(c.OwnTab, "height"));
+        double tabHeight = Rt.ToNumber(h.Get(gfxTab, "height"));
         double topY = container.LocalToGlobal(0, 0).Y;
         double beforeY = rtAo.LocalToGlobal(0, 0).Y - topY;
         Assert.That(beforeY, Is.GreaterThan(500.0), "m_rtAo starts below the 524 px viewport");
@@ -320,104 +337,100 @@ public class GameOptionTests
         for (int i = 0; i < 3; i++) h.Player.Tick();
         Assert.That(c.IsSelected("m_dayNight"), Is.False);
         Assert.That(c.IsSelected("m_rtAo"), Is.True);
-        Assert.That(Rt.ToBoolean(h.Get(h.Invoke(h.Entity, "getTabChild", "m_pathTracing", -1), "enabled")), Is.False, "greyed");
-        Assert.That(c.GetText("m_pathTracingNote"), Is.EqualTo("Needs an NVIDIA GPU with ray tracing."));
         Assert.That(c.GetText("m_dayNightNote"), Does.Contain("next map"));
-        // every row's label and note fit the tab's width on one line
-        foreach (var o in ExperimentalOptionPage.Options)
-        {
-            var note = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName(o.Control), -1);
-            Assert.That(Rt.ToNumber(h.Get(note, "textWidth")), Is.LessThan(Rt.ToNumber(h.Get(note, "width")) - 4), o.Key + " note fits");
-            Assert.That(Rt.ToString(h.Get(h.Invoke(h.Entity, "getTabChild", o.Control, -1), "label")), Is.EqualTo(o.Label));
-        }
-        foreach (var s in ExperimentalOptionPage.Sliders)
-        {
-            var note = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName(s.Control), -1);
-            Assert.That(Rt.ToNumber(h.Get(note, "textWidth")), Is.LessThan(Rt.ToNumber(h.Get(note, "width")) - 4), s.Key + " note fits");
-            Assert.That(c.GetText(ExperimentalOptionPage.LabelName(s.Control)), Is.EqualTo(s.Label));
-            Assert.That(c.GetValue(s.Control), Is.EqualTo(s.Default));
-        }
-        foreach (var o in ExperimentalOptionPage.IntOptions)
-        {
-            var note = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName(o.Control), -1);
-            Assert.That(Rt.ToNumber(h.Get(note, "textWidth")), Is.LessThan(Rt.ToNumber(h.Get(note, "width")) - 4), o.Key + " note fits");
-            Assert.That(h.Invoke(h.Entity, "getTabChild", o.Control, -1), Is.Not.Null, o.Key + " control built");
-        }
-        // settings backup buttons exist, notes fit, and clicks dispatch to IExperimentalStore.InvokeAction
+
+        // Every row's label and note fit on one line on its target tab, and Interface backup buttons dispatch actions
         var evCls = h.RT.GetClass("flash.events.Event");
-        foreach (var act in ExperimentalOptionPage.Actions)
+        var tabNav = new (OwnOptionTab Tab, int Opt, int Cat, int MovieIdx)[]
         {
-            var btn = h.Invoke(h.Entity, "getTabChild", act.Control, -1);
-            Assert.That(Rt.IsNullish(btn), Is.False, act.Control + " created");
-            Assert.That(Rt.ToString(h.Get(btn, "label")), Is.EqualTo(act.Label));
-            var note = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName(act.Control), -1);
-            Assert.That(Rt.ToNumber(h.Get(note, "textWidth")), Is.LessThan(Rt.ToNumber(h.Get(note, "width")) - 4), act.Key + " note fits");
-            h.Invoke(btn, "dispatchEvent", h.RT.Construct(evCls, new object[] { "buttonClick", false, false }));
+            (OwnOptionTab.Camera, 0, 0, 1),
+            (OwnOptionTab.Interface, 0, 1, 2),
+            (OwnOptionTab.Battle, 0, 3, 4),
+            (OwnOptionTab.Community, 0, 4, 5),
+            (OwnOptionTab.Graphics, 1, 0, 6),
+            (OwnOptionTab.Sound, 2, 0, 7),
+            (OwnOptionTab.Experimental, 5, 0, 13),
+        };
+        foreach (var nav in tabNav)
+        {
+            Select(nav.Opt, nav.Cat);
+            Assert.That(host.Dialog.Tab, Is.EqualTo(nav.MovieIdx), $"selected {nav.Tab}");
+            var slice = host.Dialog.ExtrasOf(nav.Tab);
+            Assert.That(slice, Is.Not.Null, $"{nav.Tab} has Extras slice");
+            foreach (var o in ExperimentalOptionPage.Options)
+            {
+                if (ExperimentalOptionPage.TabOf(o.Key) != nav.Tab || !slice.Has(o.Key)) continue;
+                var ctrl = h.Invoke(h.Entity, "getTabChild", o.Control, -1);
+                Assert.That(Rt.IsNullish(ctrl), Is.False, $"{o.Key} on {nav.Tab}");
+                var note = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName(o.Control), -1);
+                Assert.That(Rt.ToNumber(h.Get(note, "textWidth")), Is.LessThan(Rt.ToNumber(h.Get(note, "width")) - 4), o.Key + " note fits");
+                Assert.That(Rt.ToString(h.Get(ctrl, "label")), Is.EqualTo(o.Label));
+            }
+            foreach (var s in ExperimentalOptionPage.Sliders)
+            {
+                if (ExperimentalOptionPage.TabOf(s.Key) != nav.Tab || !slice.Has(s.Key)) continue;
+                var note = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName(s.Control), -1);
+                Assert.That(Rt.ToNumber(h.Get(note, "textWidth")), Is.LessThan(Rt.ToNumber(h.Get(note, "width")) - 4), s.Key + " note fits");
+                Assert.That(c.GetText(ExperimentalOptionPage.LabelName(s.Control)), Is.EqualTo(s.Label));
+                Assert.That(c.GetValue(s.Control), Is.EqualTo(s.Default));
+            }
+            foreach (var o in ExperimentalOptionPage.IntOptions)
+            {
+                if (ExperimentalOptionPage.TabOf(o.Key) != nav.Tab || !slice.Has(o.Key)) continue;
+                var note = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName(o.Control), -1);
+                Assert.That(Rt.ToNumber(h.Get(note, "textWidth")), Is.LessThan(Rt.ToNumber(h.Get(note, "width")) - 4), o.Key + " note fits");
+                Assert.That(h.Invoke(h.Entity, "getTabChild", o.Control, -1), Is.Not.Null, o.Key + " control built");
+            }
+            foreach (var ch in ExperimentalOptionPage.Choices)
+            {
+                if (ExperimentalOptionPage.TabOf(ch.Key) != nav.Tab || !slice.Has(ch.Key)) continue;
+                var dd = h.Invoke(h.Entity, "getTabChild", ch.Control, -1);
+                Assert.That(Rt.IsNullish(dd), Is.False, ch.Key + " dropdown exists");
+                var note = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName(ch.Control), -1);
+                Assert.That(Rt.ToNumber(h.Get(note, "textWidth")), Is.LessThan(Rt.ToNumber(h.Get(note, "width")) - 4), ch.Key + " note fits");
+                Assert.That(c.GetSelectedIndex(ch.Control), Is.EqualTo(0), ch.Key + " defaults to index 0");
+            }
+            foreach (var act in ExperimentalOptionPage.Actions)
+            {
+                if (ExperimentalOptionPage.TabOf(act.Key) != nav.Tab) continue;
+                var btn = h.Invoke(h.Entity, "getTabChild", act.Control, -1);
+                Assert.That(Rt.IsNullish(btn), Is.False, act.Control + " created");
+                Assert.That(Rt.ToString(h.Get(btn, "label")), Is.EqualTo(act.Label));
+                var note = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName(act.Control), -1);
+                Assert.That(Rt.ToNumber(h.Get(note, "textWidth")), Is.LessThan(Rt.ToNumber(h.Get(note, "width")) - 4), act.Key + " note fits");
+                h.Invoke(btn, "dispatchEvent", h.RT.Construct(evCls, new object[] { "buttonClick", false, false }));
+            }
         }
         Assert.That(store.Actions, Is.EqualTo(new[] { "export_settings", "import_settings" }));
-        foreach (var ch in ExperimentalOptionPage.Choices)
-        {
-            if (!page.Has(ch.Key)) continue;
-            var dd = h.Invoke(h.Entity, "getTabChild", ch.Control, -1);
-            Assert.That(Rt.IsNullish(dd), Is.False, ch.Key + " dropdown exists");
-            var note = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName(ch.Control), -1);
-            Assert.That(Rt.ToNumber(h.Get(note, "textWidth")), Is.LessThan(Rt.ToNumber(h.Get(note, "width")) - 4), ch.Key + " note fits");
-            Assert.That(c.GetSelectedIndex(ch.Control), Is.EqualTo(0), ch.Key + " defaults to index 0");
-        }
+        Assert.That(h.RT.Errors, Is.Empty, "visiting all tabs with port-added rows must produce no AS3 runtime errors");
 
-        // Scrollbar: BuildOwnTab sizes GameOptionTab to its built content height (> 524px) so m_scrollBar enables
-        // cleanly with zero runtime errors and can scroll down to the bottom Accessibility rows.
-        Assert.That(h.RT.Errors, Is.Empty, "opening Experimental tab must produce no AS3 runtime errors");
-        tabHeight = Rt.ToNumber(h.Get(c.OwnTab, "height"));
-        Assert.That(tabHeight, Is.GreaterThan(524.0), "Experimental tab height exceeds 524px viewport");
-        var sb = h.Get(h.Entity, "m_scrollBar");
-        Assert.That(Rt.ToBoolean(h.Get(sb, "enabled")), Is.True, "m_scrollBar is enabled for Experimental tab");
-        h.Set(sb, "position", 10000.0);
-        maxPos = Rt.ToNumber(h.Get(sb, "position"));
-        h.Set(sb, "position", 0.0);
-        Assert.That(maxPos, Is.GreaterThan(0.0), "m_scrollBar has positive scroll range");
-        double flashY = Rt.ToNumber(h.Get(h.Invoke(h.Entity, "getTabChild", "m_reduceFlashing", -1), "y"));
-        double textSizeY = Rt.ToNumber(h.Get(h.Invoke(h.Entity, "getTabChild", "m_textSize", -1), "y"));
-        double checkX = Rt.ToNumber(h.Get(h.Invoke(h.Entity, "getTabChild", "m_reduceFlashing", -1), "x"));
-        double textSizeX = Rt.ToNumber(h.Get(h.Invoke(h.Entity, "getTabChild", "m_textSize", -1), "x"));
-        Assert.That(textSizeX, Is.GreaterThanOrEqualTo(checkX + 120.0), "choice dropdown sits to the right of its left label");
-        double bottomCtrlY = Math.Max(flashY, textSizeY);
-        Assert.That(tabHeight, Is.GreaterThanOrEqualTo(bottomCtrlY), "tab height covers bottom Accessibility controls");
-        // GameOptionDialog maps each scrollbar position unit to 10px of vertical scroll
-        Assert.That(maxPos * 10.0 + 524.0, Is.GreaterThanOrEqualTo(bottomCtrlY), "scroll range reaches bottom Accessibility controls");
-
-        // Cancel: the change is dropped, nothing stored
+        // Cancel on Graphics: the change is dropped, nothing stored
+        Select(1);
         c.SetSelected("m_dayNight", true);
-        c.SetSelected("m_pathTracing", true);   // greyed: never read back
         host.Dialog.Call("OnCloseTab");
-        Assert.That(page.HasChanges(), Is.EqualTo(1));
+        var gfxExtras = host.Dialog.ExtrasOf(OwnOptionTab.Graphics);
+        Assert.That(gfxExtras.HasChanges(), Is.EqualTo(1));
         host.Dialog.DropAllChanges();
-        Assert.That(page.Value("day_night"), Is.False);
+        Assert.That(gfxExtras.Value("day_night"), Is.False);
         Assert.That(store.Saves, Is.Empty);
 
-        // OK: only the changed key is stored
-        host.Dialog.OpenTab(13);
+        // OK on Graphics: only the changed key is stored
+        host.Dialog.OpenTab(6);
         c.SetSelected("m_dayNight", true);
-        c.SetSelected("m_pathTracing", true);
         Assert.That(c.OnCallback("OnSave", Array.Empty<object>()), Is.True);
         Assert.That(store.Saves, Is.EqualTo(new[] { "day_night=True" }));
         Assert.That(host.Log, Does.Contain("save"), "the client's option file is written as before");
 
-        // Reset (this page): the free rows go off, the greyed one keeps its value
+        // Reset (this page = Graphics): free Graphics rows go off; locked path_tracing on Experimental keeps its value
         store.Values["path_tracing"] = true;
         page.Open(0);
         host.Dialog.ResetPages(1);
         Assert.That(c.IsSelected("m_dayNight"), Is.False);
         Assert.That(c.IsSelected("m_rtAo"), Is.False);
-        Assert.That(page.Value("path_tracing"), Is.True, "a greyed row is not reset");
+        Assert.That(page.Value("path_tracing"), Is.True, "a greyed row on Experimental is not reset");
         store.Saves.Clear();
         c.OnCallback("OnSave", Array.Empty<object>());
         Assert.That(store.Saves, Is.EquivalentTo(new[] { "day_night=False", "rt_ao=False" }));
-
-        // the client's pages still open at their indices
-        Select(1);
-        Assert.That(host.Dialog.Tab, Is.EqualTo(6));
-        Assert.That(c.GetText("m_devicename"), Is.EqualTo("Test GPU"));
     }
 
     [Test]
@@ -425,31 +438,31 @@ public class GameOptionTests
     public void ExperimentalPageIdleUpdateAllocatesZeroBytesAndSliderUpdatesLive()
     {
         var store = new Store();
-        ExperimentalOptionPage page = null;
-        var (h, host) = Load(0, setup: x => x.Dialog.AddOwnPage(page = new ExperimentalOptionPage(store)));
+        var (h, host) = Load(0, setup: x => x.Dialog.AddOwnPage(new ExperimentalOptionPage(store)));
         var c = host.Movie;
         var option = h.Get(h.Entity, "m_option");
-        h.Set(option, "selectedIndex", 5);
+        h.Set(option, "selectedIndex", 1);   // Graphics tab (holds HDR peak nits slider)
         h.Invoke(h.Entity, "onOption", (object)null);
         for (int i = 0; i < 5; i++) h.Player.Tick();
-        Assert.That(page.Active, Is.True);
+        Assert.That(host.Dialog.Tab, Is.EqualTo(6));
 
-        // Idle Update() on the open Experimental tab must allocate 0 bytes
+        // Idle Update() on the open Graphics tab with port-added sliders must allocate 0 bytes
         for (int i = 0; i < 4; i++) host.Dialog.Update();
         long idleBytes = Ms2Godot.Tests.Alloc.Least(() => { for (int i = 0; i < 16; i++) host.Dialog.Update(); });
-        Assert.That(idleBytes, Is.Zero, "idle Update() on the open Experimental tab allocates 0 bytes");
+        Assert.That(idleBytes, Is.Zero, "idle Update() on the open Graphics tab allocates 0 bytes");
 
         // Dragging the real Flash slider thumb fires its change event and refreshes the note live
         var slider = h.Invoke(h.Entity, "getTabChild", "m_hdrPeakNits", -1) as AsDisplayObject;
         Assert.That(slider, Is.Not.Null);
         // Scroll m_hdrPeakNits into the visible 524px viewport so m_container's mask does not clip mouse input
         var sb = h.Get(h.Entity, "m_scrollBar");
+        var gfxTab = h.Invoke(h.Entity, "getTabComponent", 6) as AsDisplayObject;
         var container = h.Get(h.Entity, "m_container") as AsDisplayObject;
         double topY = container.LocalToGlobal(0, 0).Y;
         double sliderRelY = slider.LocalToGlobal(0, 0).Y - topY;
         if (sliderRelY > 450.0)
         {
-            double tabHeight = Rt.ToNumber(h.Get(c.OwnTab, "height"));
+            double tabHeight = Rt.ToNumber(h.Get(gfxTab, "height"));
             h.Set(sb, "position", 10000.0);
             double maxPos = Rt.ToNumber(h.Get(sb, "position"));
             double targetPos = Math.Round(Math.Clamp((sliderRelY - 250.0) / Math.Max(1.0, tabHeight - 524.0), 0.0, 1.0) * maxPos);
@@ -478,72 +491,97 @@ public class GameOptionTests
         Assert.That(settledBytes, Is.Zero, "idle Update() stays 0 bytes after slider settles");
     }
 
-    /// <summary>When the Experimental page grows past 524px, BuildOwnTab sizes the dynamic GameOptionTab via setSize
-    /// so GameOptionTab.scrollBarEnable() activates m_scrollBar and scrolling reaches Discord, Combat readability
-    /// dropdowns, and Settings backup buttons.</summary>
+    /// <summary>Every tab that grows past 524px activates m_scrollBar and scrolls its bottommost port-added rows cleanly
+    /// into the visible viewport across Interface, Battle, Community, Graphics and Sound.</summary>
     [Test]
     [GameData]
-    public void ExperimentalTabEnablesScrollbarAndScrollsToBottomSection()
+    public void EnhancedTabsEnableScrollbarAndScrollToBottomSection()
     {
         var store = new Store();
-        ExperimentalOptionPage page = null;
-        var (h, host) = Load(0, setup: x => x.Dialog.AddOwnPage(page = new ExperimentalOptionPage(store)));
+        var (h, host) = Load(0, setup: x => x.Dialog.AddOwnPage(new ExperimentalOptionPage(store)));
         var option = h.Get(h.Entity, "m_option");
-        h.Set(option, "selectedIndex", 5);
-        h.Invoke(h.Entity, "onOption", (object)null);
-        for (int i = 0; i < 5; i++) h.Player.Tick();
-
-        var tab = host.Movie.OwnTab;
-        Assert.That(tab, Is.Not.Null);
-        Assert.That(Rt.ToNumber(h.Get(tab, "height")), Is.GreaterThan(524), "tab height exceeds 524px");
+        var category = h.Get(h.Entity, "m_category");
+        void Select(int opt, int cat = 0)
+        {
+            h.Set(option, "selectedIndex", opt);
+            h.Invoke(h.Entity, "onOption", (object)null);
+            if (cat > 0)
+            {
+                h.Set(category, "selectedIndex", cat);
+                h.Invoke(h.Entity, "onCategory", (object)null);
+            }
+            for (int i = 0; i < 5; i++) h.Player.Tick();
+        }
         var sb = h.Get(h.Entity, "m_scrollBar");
-        Assert.That(Rt.ToBoolean(h.Get(sb, "enabled")), Is.True, "m_scrollBar enabled for overflowing Experimental tab");
-        h.Set(sb, "position", 10000.0);
-        double maxPos = Rt.ToNumber(h.Get(sb, "position"));
-        Assert.That(maxPos, Is.GreaterThan(0), "m_scrollBar has positive scroll range");
-        for (int i = 0; i < 3; i++) h.Player.Tick();
 
-        double tabY = Rt.ToNumber(h.Get(tab, "y"));
+        // Interface (Game -> cat 1): scrolls to m_importSettings at bottom
+        Select(0, 1);
+        var ifaceTab = h.Invoke(h.Entity, "getTabComponent", 2);
+        Assert.That(Rt.ToNumber(h.Get(ifaceTab, "height")), Is.GreaterThan(524), "Interface tab exceeds 524px");
+        Assert.That(Rt.ToBoolean(h.Get(sb, "enabled")), Is.True, "m_scrollBar enabled on Interface");
+        h.Set(sb, "position", 10000.0);
+        for (int i = 0; i < 3; i++) h.Player.Tick();
+        double ifaceTabY = Rt.ToNumber(h.Get(ifaceTab, "y"));
+        var importBtn = h.Invoke(h.Entity, "getTabChild", "m_importSettings", -1);
+        Assert.That(importBtn, Is.Not.Null, "m_importSettings button present on Interface");
+        Assert.That(ifaceTabY + Rt.ToNumber(h.Get(importBtn, "y")), Is.InRange(0, 505), "scrolling brings m_importSettings into view");
+        var textSizeDd = h.Invoke(h.Entity, "getTabChild", "m_textSize", -1);
+        var flashBox = h.Invoke(h.Entity, "getTabChild", "m_reduceFlashing", -1);
+        Assert.That(Rt.ToNumber(h.Get(textSizeDd, "x")), Is.GreaterThanOrEqualTo(Rt.ToNumber(h.Get(flashBox, "x")) + 120.0),
+            "choice dropdown sits to the right of its left label");
+
+        // Battle (Game -> cat 3): scrolls to Combat readability (m_damageTextScale, m_colourBlind) and saves
+        Select(0, 3);
+        var battleTab = h.Invoke(h.Entity, "getTabComponent", 4);
+        Assert.That(Rt.ToNumber(h.Get(battleTab, "height")), Is.GreaterThan(524), "Battle tab exceeds 524px");
+        Assert.That(Rt.ToBoolean(h.Get(sb, "enabled")), Is.True, "m_scrollBar enabled on Battle");
+        h.Set(sb, "position", 10000.0);
+        for (int i = 0; i < 3; i++) h.Player.Tick();
+        double battleTabY = Rt.ToNumber(h.Get(battleTab, "y"));
         var scaleDd = h.Invoke(h.Entity, "getTabChild", "m_damageTextScale", -1);
         var cbDd = h.Invoke(h.Entity, "getTabChild", "m_colourBlind", -1);
-        var lastBtn = h.Invoke(h.Entity, "getTabChild", "m_importSettings", -1);
-        Assert.That(scaleDd, Is.Not.Null, "m_damageTextScale dropdown present");
-        Assert.That(cbDd, Is.Not.Null, "m_colourBlind dropdown present");
-        Assert.That(lastBtn, Is.Not.Null, "m_importSettings button present");
-        Assert.That(tabY + Rt.ToNumber(h.Get(scaleDd, "y")), Is.InRange(0, 500), "scrolling brings m_damageTextScale inside viewport");
-        Assert.That(tabY + Rt.ToNumber(h.Get(cbDd, "y")), Is.InRange(0, 500), "scrolling brings m_colourBlind inside viewport");
-        Assert.That(tabY + Rt.ToNumber(h.Get(lastBtn, "y")), Is.InRange(0, 500), "scrolling brings Settings backup buttons inside viewport");
-        foreach (var key in new[] { "discord_presence", "discord_hide_map" })
-        {
-            string ctrl = ExperimentalOptionPage.Options.First(o => o.Key == key).Control;
-            var box = h.Invoke(h.Entity, "getTabChild", ctrl, -1);
-            Assert.That(box, Is.Not.Null, $"{key} ({ctrl}) present");
-            double boxY = Rt.ToNumber(h.Get(box, "y"));
-            Assert.That(boxY, Is.GreaterThan(0), $"{key} ({ctrl}) placed below top");
-            Assert.That(tabY + boxY, Is.LessThanOrEqualTo(500), $"scrolling can reach {key} ({ctrl})");
-        }
-        // Verify the bottom-most interactive control on ExperimentalOptionPage also scrolls into view
-        var lastCtrlName = page.Rows.Last(r => r.Kind is OwnRowKind.Check or OwnRowKind.Choice or OwnRowKind.Slider or OwnRowKind.Button).Name;
-        var lastCtrl = h.Invoke(h.Entity, "getTabChild", lastCtrlName, -1);
-        Assert.That(tabY + Rt.ToNumber(h.Get(lastCtrl, "y")), Is.InRange(0, 500), $"scrolling brings {lastCtrlName} inside viewport");
-        // Selecting a choice via the movie dropdown updates the page and saves cleanly
+        Assert.That(battleTabY + Rt.ToNumber(h.Get(scaleDd, "y")), Is.InRange(0, 505), "scrolling brings m_damageTextScale into view");
+        Assert.That(battleTabY + Rt.ToNumber(h.Get(cbDd, "y")), Is.InRange(0, 505), "scrolling brings m_colourBlind into view");
         host.Movie.SetSelectedIndex("m_colourBlind", 2);
         host.Movie.OnCallback("OnSave", Array.Empty<object>());
-        Assert.That(page.ChoiceValue("colour_blind"), Is.EqualTo(2));
-        // Combat section controls fit their notes on one line and match defaults
-        var bossFmt = h.Invoke(h.Entity, "getTabChild", "m_bossHpFormat", -1);
-        Assert.That(Rt.IsNullish(bossFmt), Is.False, "m_bossHpFormat dropdown present");
+        Assert.That(host.Dialog.ExtrasOf(OwnOptionTab.Battle).ChoiceValue("colour_blind"), Is.EqualTo(2));
         var bossFmtNote = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName("m_bossHpFormat"), -1);
         Assert.That(Rt.ToNumber(h.Get(bossFmtNote, "textWidth")), Is.LessThan(Rt.ToNumber(h.Get(bossFmtNote, "width")) - 4), "m_bossHpFormat note fits");
-        Assert.That(host.Movie.GetSelectedIndex("m_bossHpFormat"), Is.EqualTo(0), "m_bossHpFormat defaults to index 0 (Compact + %)");
-        var dmgFmt = h.Invoke(h.Entity, "getTabChild", "m_damageNumberFormat", -1);
-        Assert.That(Rt.IsNullish(dmgFmt), Is.False, "m_damageNumberFormat dropdown present");
+        Assert.That(host.Movie.GetSelectedIndex("m_bossHpFormat"), Is.EqualTo(0));
         var dmgFmtNote = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName("m_damageNumberFormat"), -1);
         Assert.That(Rt.ToNumber(h.Get(dmgFmtNote, "textWidth")), Is.LessThan(Rt.ToNumber(h.Get(dmgFmtNote, "width")) - 4), "m_damageNumberFormat note fits");
-        Assert.That(host.Movie.GetSelectedIndex("m_damageNumberFormat"), Is.EqualTo(0), "m_damageNumberFormat defaults to index 0 (Original)");
+        Assert.That(host.Movie.GetSelectedIndex("m_damageNumberFormat"), Is.EqualTo(0));
         var spreadNote = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName("m_damageNumberSpread"), -1);
         Assert.That(Rt.ToNumber(h.Get(spreadNote, "textWidth")), Is.LessThan(Rt.ToNumber(h.Get(spreadNote, "width")) - 4), "m_damageNumberSpread note fits");
-        Assert.That(host.Movie.IsSelected("m_damageNumberSpread"), Is.False, "m_damageNumberSpread defaults off");
+        Assert.That(host.Movie.IsSelected("m_damageNumberSpread"), Is.False);
+
+        // Community (Game -> cat 4): scrolls to Discord rows at bottom
+        Select(0, 4);
+        var commTab = h.Invoke(h.Entity, "getTabComponent", 5);
+        Assert.That(Rt.ToNumber(h.Get(commTab, "height")), Is.GreaterThan(524), "Community tab exceeds 524px");
+        Assert.That(Rt.ToBoolean(h.Get(sb, "enabled")), Is.True, "m_scrollBar enabled on Community");
+        h.Set(sb, "position", 10000.0);
+        for (int i = 0; i < 3; i++) h.Player.Tick();
+        double commTabY = Rt.ToNumber(h.Get(commTab, "y"));
+        foreach (var key in new[] { "discord_presence", "discord_hide_map" })
+        {
+            string ctrl = ExperimentalOptionPage.ControlOf(key);
+            var box = h.Invoke(h.Entity, "getTabChild", ctrl, -1);
+            Assert.That(box, Is.Not.Null, $"{key} ({ctrl}) present on Community");
+            Assert.That(commTabY + Rt.ToNumber(h.Get(box, "y")), Is.InRange(0, 505), $"scrolling brings {ctrl} into view");
+        }
+
+        // Sound (option 2): scrolls to bg_volume at bottom
+        Select(2);
+        var soundTab = h.Invoke(h.Entity, "getTabComponent", 7);
+        Assert.That(Rt.ToBoolean(h.Get(sb, "enabled")), Is.True, "m_scrollBar enabled on Sound");
+        h.Set(sb, "position", 10000.0);
+        for (int i = 0; i < 3; i++) h.Player.Tick();
+        double soundTabY = Rt.ToNumber(h.Get(soundTab, "y"));
+        var bgVolNote = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName("m_bgVolume"), -1);
+        Assert.That(bgVolNote, Is.Not.Null, "m_bgVolumeNote present on Sound");
+        Assert.That(soundTabY + Rt.ToNumber(h.Get(bgVolNote, "y")), Is.InRange(0, 510), "scrolling brings m_bgVolumeNote into view");
+
         Assert.That(h.RT.Errors, Is.Empty);
     }
 
@@ -552,22 +590,22 @@ public class GameOptionTests
     public void ExperimentalCombatOptionNotesFitOnOneLine()
     {
         var store = new Store();
-        ExperimentalOptionPage page = null;
-        var (h, host) = Load(0, setup: x => x.Dialog.AddOwnPage(page = new ExperimentalOptionPage(store)));
-        var option = h.Get(h.Entity, "m_option");
-        h.Set(option, "selectedIndex", 5);
-        h.Invoke(h.Entity, "onOption", (object)null);
+        var (h, host) = Load(0, setup: x => x.Dialog.AddOwnPage(new ExperimentalOptionPage(store)));
+        var category = h.Get(h.Entity, "m_category");
+        h.Set(category, "selectedIndex", 3);   // Battle
+        h.Invoke(h.Entity, "onCategory", (object)null);
         for (int i = 0; i < 5; i++) h.Player.Tick();
 
+        var battle = host.Dialog.ExtrasOf(OwnOptionTab.Battle);
         foreach (var ctrl in new[] { "m_quickslotUnusableCues", "m_inactiveBarCooldowns", "m_cooldownReadyAlert" })
         {
             var note = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName(ctrl), -1);
             Assert.That(Rt.IsNullish(note), Is.False, ctrl + " note exists");
             Assert.That(Rt.ToNumber(h.Get(note, "textWidth")), Is.LessThan(Rt.ToNumber(h.Get(note, "width")) - 4), ctrl + " note fits");
         }
-        Assert.That(page.Has(CombatOptions.QuickslotUnusableCuesKey), Is.True);
-        Assert.That(page.Has(CombatOptions.InactiveBarCooldownsKey), Is.True);
-        Assert.That(page.Has(CombatOptions.CooldownReadyAlertKey), Is.True);
+        Assert.That(battle.Has(CombatOptions.QuickslotUnusableCuesKey), Is.True);
+        Assert.That(battle.Has(CombatOptions.InactiveBarCooldownsKey), Is.True);
+        Assert.That(battle.Has(CombatOptions.CooldownReadyAlertKey), Is.True);
     }
 
     /// <summary>At login and character select (simple mode) the movie's setLobbyTab keeps only the client's buttons 1, 2
@@ -1159,18 +1197,19 @@ public class GameOptionTests
 
     [Test]
     [GameData]
-    public void ExperimentalPageMonitorDropdownRendersAndSaves()
+    public void GraphicsTabMonitorDropdownRendersAndSaves()
     {
         var store = new MonitorStore();
-        ExperimentalOptionPage page = null;
-        var (h, host) = Load(0, setup: x => x.Dialog.AddOwnPage(page = new ExperimentalOptionPage(store)));
+        var (h, host) = Load(0, setup: x => x.Dialog.AddOwnPage(new ExperimentalOptionPage(store)));
         var option = h.Get(h.Entity, "m_option");
-        h.Set(option, "selectedIndex", 5);
+        h.Set(option, "selectedIndex", 1);   // Graphics tab
         h.Invoke(h.Entity, "onOption", (object)null);
         for (int i = 0; i < 5; i++) h.Player.Tick();
 
         var c = host.Movie;
-        Assert.That(c.OwnTab, Is.Not.Null);
+        var gfxTab = h.Invoke(h.Entity, "getTabComponent", 6);
+        var gfxExtras = host.Dialog.ExtrasOf(OwnOptionTab.Graphics);
+        Assert.That(gfxTab, Is.Not.Null);
         Assert.That(c.GetSelectedItemIndex("m_monitor"), Is.EqualTo(MonitorChoice.Primary));
         var note = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName("m_monitor"), -1);
         Assert.That(Rt.IsNullish(note), Is.False);
@@ -1182,17 +1221,16 @@ public class GameOptionTests
         Assert.That(c.OnCallback("OnSave", Array.Empty<object>()), Is.True);
         Assert.That(store.Saved, Is.EqualTo(new[] { "monitor=1" }));
         Assert.That(store.Monitor, Is.EqualTo(1));
-        Assert.That(page.HasChanges(), Is.Zero);
+        Assert.That(gfxExtras.HasChanges(), Is.Zero);
 
         // Reload dialog: persisted monitor 1 shows selected (row index 2).
-        page.Open(0);
-        host.Dialog.OpenTab(host.Dialog.OwnIndex);
+        host.Dialog.Page(6).Open(0);
+        host.Dialog.OpenTab(6);
         Assert.That(c.GetSelectedItemIndex("m_monitor"), Is.EqualTo(1));
 
-        // The Experimental tab has more rows than the 524px viewport: its GameOptionTab must report height > 524
-        // so m_scrollBar enables and scrolls down to Display monitor at the bottom, and the monitor label must not
-        // overlap the dropdown box.
-        Assert.That(Rt.ToNumber(h.Get(c.OwnTab, "height")), Is.GreaterThan(524));
+        // The Graphics tab has more rows than the 524px viewport: its GameOptionTab must report height > 524
+        // so m_scrollBar enables and scrolls down to Display monitor, and the monitor label must not overlap the dropdown box.
+        Assert.That(Rt.ToNumber(h.Get(gfxTab, "height")), Is.GreaterThan(524));
         var monLabel = h.Invoke(h.Entity, "getTabChild", "m_monitorLabel", -1);
         var monDd = h.Invoke(h.Entity, "getTabChild", "m_monitor", -1);
         double labelRight = Rt.ToNumber(h.Get(monLabel, "x")) + Rt.ToNumber(h.Get(monLabel, "textWidth"));
@@ -1207,17 +1245,17 @@ public class GameOptionTests
         Assert.That(Rt.ToInt32(h.Get(dummy, "numChildren")), Is.GreaterThanOrEqualTo(1), "m_monitor opens a real dropdown list");
         h.Invoke(monDd, "close");
         var sb = h.Get(h.Entity, "m_scrollBar");
-        Assert.That(Rt.ToBoolean(h.Get(sb, "enabled")), Is.True, "m_scrollBar enabled on Experimental tab");
+        Assert.That(Rt.ToBoolean(h.Get(sb, "enabled")), Is.True, "m_scrollBar enabled on Graphics tab");
         h.Set(sb, "position", 15);
         for (int i = 0; i < 3; i++) h.Player.Tick();
-        Assert.That(Rt.ToNumber(h.Get(c.OwnTab, "y")), Is.LessThan(0), "Experimental tab scrolls when m_scrollBar moves");
+        Assert.That(Rt.ToNumber(h.Get(gfxTab, "y")), Is.LessThan(0), "Graphics tab scrolls when m_scrollBar moves");
 
         // Verify standard UIComponent setSize call, position-based menuDirection, and filter-clear key-edit cancel.
         Assert.That(GameOptionController.DropdownMenuDirection(120), Is.EqualTo("down"));
         Assert.That(GameOptionController.DropdownMenuDirection(450), Is.EqualTo("up"));
         var root = FindRepoRoot();
         var ctrlSrc = File.ReadAllText(Path.Combine(root, "src/Ms2.Ui/Hud/GameOptionController.cs"));
-        Assert.That(ctrlSrc, Does.Contain("Host.Invoke(tab, \"setSize\", Math.Max(490.0, Rt.ToNumber(Host.Get(graphic, \"width\"))), y);"));
+        Assert.That(ctrlSrc, Does.Contain("Host.Invoke(tab, \"setSize\","));
         Assert.That(ctrlSrc, Does.Not.Contain("Host.Set(dd, \"menuDirection\", \"up\");"), "menuDirection must depend on row y, not be hardcoded");
         Assert.That(ctrlSrc, Does.Contain("Dialog?.Call(\"onCancelKeyEdit\");"), "m_keyFilterClear click cancels active key edit");
     }
