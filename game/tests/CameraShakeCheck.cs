@@ -50,9 +50,11 @@ public partial class CameraShakeCheck : Node
         camera.GlobalTransform = new Transform3D(turn, at);
         var effects = CameraShakes.Effects;
         effects.Clear();
+        Check(effects.Smooth, "smoother shake is default-on");
         Check(!CameraShakes.Apply(camera, 0), "no shake: no move");
 
-        // start 5, end 6, 2 Hz, amp 8, no fade: at 5.125 the wave is 8
+        // exact original formula check (Smooth = false): start 5, end 6, 2 Hz, amp 8, no fade: at 5.125 the wave is 8
+        effects.Smooth = false;
         var v = new CameraVibrate(5, 6, 2, 8, 1f, 5, true);
         effects.Add(v, vibrateOption: true);
         Check(!CameraShakes.Apply(camera, 4.5) && camera.GlobalPosition == at, "before the start: not moved");
@@ -69,7 +71,22 @@ public partial class CameraShakeCheck : Node
         Check(!CameraShakes.Apply(camera, 6) && camera.GlobalPosition == at, "at the end: not moved");
         Check(effects.Count == 0, "the ended shake is dropped");
 
+        // default-on smooth shake: eases in near Start, reaches full peak on middle plateau, eases out near End
+        effects.Smooth = true;
+        effects.Clear();
+        var sm = new CameraVibrate(5, 6.5, 15, 13, 1f, 5, true);
+        effects.Add(sm, vibrateOption: true);
+        camera.GlobalPosition = at;
+        CameraShakes.Apply(camera, 5.005);
+        float nearStart = (camera.GlobalPosition - at).Length();
+        camera.GlobalPosition = at;
+        CameraShakes.Apply(camera, 6.495);
+        float nearEnd = (camera.GlobalPosition - at).Length();
+        Check(nearStart < 1f && nearEnd < 1f, $"smooth envelope: nearStart={nearStart:F3}, nearEnd={nearEnd:F3}");
+        effects.Clear();
+
         // strength scale: 0% (or vibrateEffect off) produces no offset, 50% gives half, 100% gives exact original, 150% gives 1.5x
+        effects.Smooth = false;
         var camOpt = GameOptions.Current.CameraOption;
         int prevStrength = Settings.CameraShakeStrength;
         bool prevVibrate = camOpt.VibrateEffect;
@@ -104,6 +121,7 @@ public partial class CameraShakeCheck : Node
         Check(!CameraShakes.Makes(new List<EffectPart> { zeroPart }, zeroPart, EffectOwner.OfKind(EffectOwner.KindMyPc)), "vibrateEffect false: Makes is false even with strength 100");
         Settings.CameraShakeStrength = prevStrength;
         camOpt.VibrateEffect = prevVibrate;
+        effects.Smooth = true;
 
         // the part's gates
         var part = new EffectPart { Type = "vibrate", TypeId = EffectSkipTable.TypeVibrate, Duration = 0.5f, VibrateFrequency = 10, VibrateAmplitude = 5, VibrateDamping = 1 };
