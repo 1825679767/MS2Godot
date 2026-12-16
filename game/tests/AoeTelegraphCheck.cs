@@ -345,6 +345,22 @@ public partial class AoeTelegraphCheck : Node3D
             if (skills.GetChild(i) is EffectInstance fx && fx.Visible) visibleAfterToggleOff++;
         Check(visibleAfterToggleOff == skills.GetChildCount(), $"Toggle OFF did not restore all EffectInstance visibility ({visibleAfterToggleOff}/{skills.GetChildCount()})");
 
+        // Live end-to-end rotated non-square box (50001222: 2200x3700, zRot=-45) and rangeOffset (60085031: off=(0,300)) checks
+        skills.Apply(new RegionSkillMessage.Add(6, 100, (int)simTick, new[] { new System.Numerics.Vector3(0, 0, 10) }, 50001222, 1, RotY: 90f, RotX: 0f));
+        skills.Apply(new RegionSkillMessage.Add(7, 100, (int)simTick, new[] { new System.Numerics.Vector3(0, 0, 10) }, 60085031, 1, RotY: 0f, RotX: 0f));
+        await Frames(2);
+        if (skills.Projector != null)
+        {
+            Check(skills.Projector.TryGetRegionBox(6, out var b6), "Rotated non-square box 50001222 was not projected");
+            Check(MathF.Abs(b6.Basis.X.Normalized().Dot(b6.Basis.Z.Normalized())) < 1e-4f, "Live 50001222 box basis is sheared");
+            Check(MathF.Abs(b6.Basis.X.Length() - 2200f) < 1e-1f, $"Live 50001222 Width={b6.Basis.X.Length():F2} != 2200");
+            Check(MathF.Abs(b6.Basis.Z.Length() - 3700f) < 1e-1f, $"Live 50001222 Depth={b6.Basis.Z.Length():F2} != 3700");
+            Check(skills.Projector.TryGetRegionBox(7, out var b7), "Offset cylinder 60085031 was not projected");
+            Check(MathF.Abs(b7.Origin.Z - (-300f)) < 1e-1f, $"Live 60085031 Z={b7.Origin.Z:F2} != -300 (MS2 rangeOffset.Y=+300)");
+        }
+        skills.Apply(new RegionSkillMessage.Remove(6));
+        skills.Apply(new RegionSkillMessage.Remove(7));
+
         // Clean up part 1-3 regions
         for (int rid = 1; rid <= 5; rid++) skills.Apply(new RegionSkillMessage.Remove(rid));
         await Frames(40);
@@ -388,7 +404,7 @@ public partial class AoeTelegraphCheck : Node3D
                 float oy = count == 1 ? 0f : (float)(rng.NextDouble() * 480.0 - 240.0);
                 int sid = (i & 1) == 0 ? circleSkill : cubeSkill;
                 skills.Apply(new RegionSkillMessage.Add(1000 + i, 100, (int)(simTick + 4000),
-                    new[] { new System.Numerics.Vector3(ox, oy, 10) }, sid, 1, (i * 18) % 360, 0));
+                    new[] { new System.Numerics.Vector3(ox, oy, 10) }, sid, 1, RotY: (i * 18) % 360, RotX: 0));
                 if (decalsOn)
                 {
                     var dec = new Decal

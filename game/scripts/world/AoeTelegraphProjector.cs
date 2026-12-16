@@ -218,6 +218,18 @@ void fragment() {
     /// <summary>Whether <paramref name="regionId"/> currently has an active (non-fading) projection.</summary>
     public bool HasRegion(int regionId) => byRegion.ContainsKey(regionId);
 
+    /// <summary>Returns the first point's projected box transform for <paramref name="regionId"/> (used by checks).</summary>
+    internal bool TryGetRegionBox(int regionId, out Transform3D box)
+    {
+        if (byRegion.TryGetValue(regionId, out var entry) && entry.Boxes.Length > 0)
+        {
+            box = entry.Boxes[0];
+            return true;
+        }
+        box = default;
+        return false;
+    }
+
     /// <summary>Number of projected region entries currently alive (active or fading).</summary>
     public int ActiveRegionCount => entries.Count;
     /// <summary>Total projected point instances currently drawn in the shared MultiMesh.</summary>
