@@ -151,10 +151,15 @@ public sealed partial class RemoteLayer
                 }
                 if (fx == null) continue;
                 var node = holders.Take(fx, pose);
-                var og = layer != null ? layer.OpacityGroupOf(e.OwnerId, casterKind, layer.IsSupportSkill(e.SkillId)) : Ms2.Formats.Options.EffectOpacityGroup.Full;
+                bool support = layer != null && layer.IsSupportSkill(e.SkillId);
+                var og = layer != null ? layer.OpacityGroupOf(e.OwnerId, casterKind, support) : Ms2.Formats.Options.EffectOpacityGroup.Full;
                 int h = fx.SpawnOn(e.File, node, casterKind, danger: danger, opacityGroup: og);
                 if (h == 0) { holders.Give(node); node = null; }
-                else if (e.Hidden) node.Visible = false;
+                else
+                {
+                    fx.TagOpacityOwner(h, e.OwnerId, casterKind, support);
+                    if (e.Hidden) node.Visible = false;
+                }
                 shown.Add((e.Key, node, h, node != null && e.Hidden));
             }
             Now.Clear();
@@ -194,8 +199,11 @@ public sealed partial class RemoteLayer
                 bool known = false;
                 foreach (var (key, _) in shown) if (key == e.Key) { known = true; break; }
                 if (known || fx == null) continue;
-                var og = layer.OpacityGroupOf(e.OwnerId, casterKind, layer.IsSupportSkill(e.SkillId));
-                shown.Add((e.Key, fx.SpawnOn(e.File, layer.NodeOf(e.TargetId), casterKind, danger: danger, opacityGroup: og)));
+                bool support = layer.IsSupportSkill(e.SkillId);
+                var og = layer.OpacityGroupOf(e.OwnerId, casterKind, support);
+                int h = fx.SpawnOn(e.File, layer.NodeOf(e.TargetId), casterKind, danger: danger, opacityGroup: og);
+                fx.TagOpacityOwner(h, e.OwnerId, casterKind, support);
+                shown.Add((e.Key, h));
             }
             Now.Clear();
         }
@@ -246,11 +254,13 @@ public sealed partial class RemoteLayer
                 if (fx == null) continue;
                 var points = new LightningPoints { From = e.From, To = e.To };
                 var node = holders.Take(fx, pose);
-                var og = layer != null ? layer.OpacityGroupOf(e.OwnerId, casterKind, layer.IsSupportSkill(e.SkillId)) : Ms2.Formats.Options.EffectOpacityGroup.Full;
+                bool support = layer != null && layer.IsSupportSkill(e.SkillId);
+                var og = layer != null ? layer.OpacityGroupOf(e.OwnerId, casterKind, support) : Ms2.Formats.Options.EffectOpacityGroup.Full;
                 int h = fx.SpawnOn(e.File, node, casterKind, points: points, danger: danger, opacityGroup: og);
                 if (h == 0) { holders.Give(node); node = null; }
                 else
                 {
+                    fx.TagOpacityOwner(h, e.OwnerId, casterKind, support);
                     Spawned++;
                     if (LiveSession.LiveCheck) GD.Print($"live: ray {e.File} slot {e.Slot} kind {casterKind} from {e.From} to {e.To}");
                 }
@@ -614,11 +624,12 @@ public sealed partial class RemoteLayer
 
     /// <summary>An effect played on an object as a hit's effectRemain is (<see cref="PlayDamageHitEffect"/>); false when the
     /// object is not here. The live harness's playfx step.</summary>
-    internal bool PlayEffectOnObject(string xmlPath, int objectId, int casterKind)
+    internal bool PlayEffectOnObject(string xmlPath, int objectId, int casterKind,
+        Ms2.Formats.Options.EffectOpacityGroup opacityGroup = Ms2.Formats.Options.EffectOpacityGroup.Full)
     {
         var node = NodeOf(objectId);
         if (node == null) return false;
-        combat.PlayEffectOn(xmlPath, node, casterKind);
+        combat.PlayEffectOn(xmlPath, node, casterKind, opacityGroup: opacityGroup);
         return true;
     }
 

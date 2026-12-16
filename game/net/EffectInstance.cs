@@ -134,9 +134,50 @@ public sealed partial class EffectInstance : Node3D
     readonly bool danger;                // enemy danger marker (RegionSkills / enemy cast effect, OwnerKind 5/6): colour-blind remapped when ms2_cb_mode != 0
     /// <summary>Whether this effect is marked as an enemy danger marker (OwnerKind 5/6) for colour-blind remapping.</summary>
     public bool IsDanger => danger;
-    readonly EffectOpacityGroup opacityGroup;   // party / other-player opacity group (ms2_fx_opacity); Full for own, bosses, NPCs, scenery
+    EffectOpacityGroup opacityGroup;   // party / other-player opacity group (ms2_fx_opacity); Full for own, bosses, NPCs, scenery
     /// <summary>The opacity group driving this effect's shader parameter <c>fx_opacity_group</c>.</summary>
     public EffectOpacityGroup OpacityGroup => opacityGroup;
+    /// <summary>Updates <c>fx_opacity_group</c> in place on every existing shader material (meshes, glow twins, particles,
+    /// and mesh-particle clones) with zero material duplication and zero allocations (e.g. on mid-fight party join/leave).</summary>
+    public void SetOpacityGroup(EffectOpacityGroup group)
+    {
+        if (opacityGroup == group) return;
+        opacityGroup = group;
+        int v = (int)group;
+        for (int i = 0; i < meshes.Count; i++)
+        {
+            var ms = meshes[i];
+            ms.Mat?.SetShaderParameter(FxParam.OpacityGroup, v);
+            ms.Glow?.SetShaderParameter(FxParam.OpacityGroup, v);
+        }
+        for (int i = 0; i < systems.Count; i++)
+        {
+            var ps = systems[i];
+            ps.Mat?.SetShaderParameter(FxParam.OpacityGroup, v);
+            if (ps.SharedMat != null)
+                for (int g = 0; g < ps.SharedMat.Length; g++)
+                {
+                    var sm = ps.SharedMat[g];
+                    if (sm != null)
+                        for (int j = 0; j < sm.Length; j++) sm[j]?.SetShaderParameter(FxParam.OpacityGroup, v);
+                    var sg = ps.SharedGlow?[g];
+                    if (sg != null)
+                        for (int j = 0; j < sg.Length; j++) sg[j]?.SetShaderParameter(FxParam.OpacityGroup, v);
+                }
+            if (ps.Clones != null)
+                for (int c = 0; c < ps.Clones.Length; c++)
+                {
+                    var cl = ps.Clones[c];
+                    if (cl?.Meshes == null) continue;
+                    for (int j = 0; j < cl.Meshes.Length; j++)
+                    {
+                        var cm = cl.Meshes[j];
+                        cm.Mat?.SetShaderParameter(FxParam.OpacityGroup, v);
+                        cm.Glow?.SetShaderParameter(FxParam.OpacityGroup, v);
+                    }
+                }
+        }
+    }
     /// <summary>Distinct ShaderMaterials currently owned by this effect's meshes and particle systems (for material-count verification).</summary>
     public int MaterialCount
     {
@@ -589,6 +630,8 @@ void fragment() {
     ALPHA = a;
 #elif defined(WRITE_ALPHA)
     ALPHA = a * fx_oa;
+#else
+    if (fx_oa < 0.999) ALPHA = fx_oa;
 #endif
 }";
     static readonly Dictionary<string, Shader> hoShaders = new();

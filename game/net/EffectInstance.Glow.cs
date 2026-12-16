@@ -198,6 +198,8 @@ public sealed partial class EffectInstance : EffectGlow.IGlowing
     {
         s = default;
         if (Finished || !inTree || !shown || Delay > 0) return false;
+        float oa = Ms2.Formats.Options.EffectOpacityOptions.GlowScale(opacityGroup, Settings.PartyEffectOpacity, Settings.OtherEffectOpacity, Settings.KeepPartySupportZones);
+        if (oa <= 0f) return false;
         if (glowMesh == null || glowMesh.Length != meshes.Count) GlowProfile();
         // sums in this effect's space (z, file space): power-weighted place, radiance times surface, surface
         var sums = new EffectGlow.Sums();
@@ -260,7 +262,7 @@ public sealed partial class EffectInstance : EffectGlow.IGlowing
         s = new EffectGlow.Source
         {
             At = new Vec3(at.X, at.Y, at.Z),
-            R = er, G = eg, B = eb,
+            R = er * oa, G = eg * oa, B = eb * oa,
             Surface = total,
             Size = (float)(0.5 * Math.Sqrt(total)),
             Length = length * Math.Sqrt(zs),

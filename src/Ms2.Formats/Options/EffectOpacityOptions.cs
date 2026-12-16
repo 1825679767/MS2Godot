@@ -151,4 +151,13 @@ public static class EffectOpacityOptions
         float o = Math.Clamp(otherOpacity, 0, 100) * 0.01f;
         return (p, o, keepSupportZonesFull ? 1f : p, keepSupportZonesFull ? 1f : o);
     }
+
+    /// <summary>Linear radiance scale for a path-tracer effect glow light (<c>EffectGlow.IGlowing.Sample</c>): 1.0 for Full,
+    /// 0.0 when effective opacity is &lt;= 0.001 (suppressing the glow light entirely), else the active effective alpha. 0 B/call.</summary>
+    public static float GlowScale(EffectOpacityGroup group, int partyOpacity, int otherOpacity, bool keepSupportZonesFull)
+    {
+        if (group == EffectOpacityGroup.Full) return 1f;
+        float oa = EffectiveAlpha(group, partyOpacity, otherOpacity, keepSupportZonesFull);
+        return oa <= 0.001f ? 0f : oa;
+    }
 }

@@ -280,6 +280,7 @@ public partial class RemoteLayer
             int kind = KindOf(casterId);
             int h = layer.SpawnKeptEffect(effect, actor, kind, noCull: true, ownerHidden: ownerHidden, danger: HostileOf(casterId),
                 opacityGroup: layer.OpacityGroupOf(casterId, kind, support));
+            layer.RegionFx?.TagOpacityOwner(h, casterId, kind, support);
             if (h != 0) Trace(effect, ownerId, h);
             return h;
         }

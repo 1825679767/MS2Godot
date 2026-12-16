@@ -118,6 +118,12 @@ public partial class EffectOpacityCheck : Node3D
         for (int i = 0; i < root.GetChildCount(); i++) SetEffectsProcess(root.GetChild(i), on);
     }
 
+    static void StepEffects(Node root, double dt)
+    {
+        if (root is EffectInstance fx && !fx.Finished) fx._Process(dt);
+        for (int i = 0; i < root.GetChildCount(); i++) StepEffects(root.GetChild(i), dt);
+    }
+
     static string FirstMotionEffect(SkillTable table, int skillId, string fallback)
     {
         var mo = table.RegionMotion(skillId, 1) ?? table.Motion(skillId, 1, 0);
@@ -368,6 +374,85 @@ public partial class EffectOpacityCheck : Node3D
         if (hSupAtZero == 0 || fxAfterSupAtZero <= fxAfterSkip)
             Fail("party support zone failed to spawn while party opacity is 0% and KeepPartySupportZones=true");
         skills.FadeOut(hSupAtZero, 0);
+        await Frames(2);
+
+        // Verify skipped 0% looping kept effect still records looping.Add(handle) so Release stops it cleanly
+        var fxTable = new EffectTable(packs);
+        string loopXml = null;
+        foreach (string cand in new[] { supSanctuary, supHoly, dpsFire, dpsIce, "npc/skill/blackbean/eff_blackbean_cubeskill_red.xml" })
+        {
+            var pts0 = fxTable.Get(cand);
+            if (pts0 == null) continue;
+            foreach (var pt in pts0) if (pt.Loop) { loopXml = cand; break; }
+            if (loopXml != null) break;
+        }
+        int hSkipLoop = loopXml != null ? skills.Spawn(loopXml, At(0, 120, 10, 1.0f), true, 401,
+            SoundMusicEffectState.CasterOtherPc, danger: false, opacityGroup: EffectOpacityGroup.Party) : 0;
+        bool skipLoopTracked = hSkipLoop != 0 && skills.IsLooping(hSkipLoop);
+        if (hSkipLoop != 0) skills.Release(hSkipLoop);
+        bool skipLoopCleared = hSkipLoop != 0 && !skills.IsKept(hSkipLoop) && !skills.IsLooping(hSkipLoop);
+        GD.Print($"effect opacity check: 0% skipped looping xml='{loopXml}' handle={hSkipLoop} isLooping={skipLoopTracked} releasedClean={skipLoopCleared}");
+        if (loopXml == null || hSkipLoop == 0 || !skipLoopTracked || !skipLoopCleared)
+            Fail($"0% skipped looping effect tracking invalid (xml={loopXml}, h={hSkipLoop}, loop={skipLoopTracked}, cleared={skipLoopCleared})");
+
+        // Verify path-tracer glow light sampling scales linearly with opacity and returns false at 0%
+        EffectInstance.GlowPacks = packs;
+        Settings.PartyEffectOpacity = 100; Settings.OtherEffectOpacity = 100; Settings.KeepPartySupportZones = true;
+        EffectGlow.IGlowing glowing = null;
+        EffectGlow.Source s100 = default;
+        void FindGlowingPartyFx(Node n)
+        {
+            if (glowing != null) return;
+            if (n is EffectInstance ei && ei.OpacityGroup == EffectOpacityGroup.Party && ei is EffectGlow.IGlowing g
+                && g.Sample(out var sample) && sample.R + sample.G + sample.B > 0f)
+            {
+                glowing = g;
+                s100 = sample;
+                return;
+            }
+            for (int i = 0; i < n.GetChildCount(); i++) FindGlowingPartyFx(n.GetChild(i));
+        }
+        for (int tries = 0; tries < 20 && glowing == null; tries++)
+        {
+            FindGlowingPartyFx(skills);
+            if (glowing == null) await Frames(2);
+        }
+        if (glowing != null)
+        {
+            Settings.PartyEffectOpacity = 25;
+            bool g25 = glowing.Sample(out var s25);
+            Settings.PartyEffectOpacity = 0;
+            bool g0 = glowing.Sample(out _);
+            double r100 = s100.R + s100.G + s100.B, r25 = s25.R + s25.G + s25.B;
+            GD.Print($"effect opacity check: PT glow Sample 100%=True({r100:F3}) 25%={g25}({r25:F3}) 0%={g0}");
+            if (!g25 || g0 || !(r100 > 0 && Math.Abs(r25 / r100 - 0.25) < 0.02))
+                Fail($"PT glow opacity scaling invalid: 100%=True({r100:F3}) 25%={g25}({r25:F3}) 0%={g0}");
+        }
+        else Fail("could not find glowing party EffectInstance for PT glow check");
+        EffectInstance.GlowPacks = null;
+
+        // Verify mid-fight party join/leave updates active effect's fx_opacity_group in place with 0 material delta
+        int CountGroup(EffectOpacityGroup grp)
+        {
+            int c = 0;
+            void Walk(Node n)
+            {
+                if (n is EffectInstance ei && ei.OpacityGroup == grp) c++;
+                for (int i = 0; i < n.GetChildCount(); i++) Walk(n.GetChild(i));
+            }
+            Walk(skills);
+            return c;
+        }
+        int matsBeforeSwap = CountEffectMaterials(skills, out _, out _, out _);
+        int otherBefore = CountGroup(EffectOpacityGroup.OtherPlayer);
+        skills.SetOpacityGroup(hPartyCube, EffectOpacityGroup.OtherPlayer);
+        int matsAfterSwap = CountEffectMaterials(skills, out _, out _, out _);
+        int otherAfter = CountGroup(EffectOpacityGroup.OtherPlayer);
+        skills.SetOpacityGroup(hPartyCube, EffectOpacityGroup.Party);
+        int otherRestored = CountGroup(EffectOpacityGroup.OtherPlayer);
+        GD.Print($"effect opacity check: mid-fight party swap mats={matsBeforeSwap}->{matsAfterSwap} (delta {matsAfterSwap - matsBeforeSwap}) otherFx={otherBefore}->{otherAfter}->{otherRestored}");
+        if (otherAfter <= otherBefore || otherRestored != otherBefore || matsAfterSwap != matsBeforeSwap)
+            Fail($"mid-fight SetOpacityGroup failed (otherFx {otherBefore}->{otherAfter}->{otherRestored}, mats {matsBeforeSwap}->{matsAfterSwap})");
 
         // ---- Phase 3: Save + Reload persistence via ExperimentalOptions -> user://settings.cfg [combat] ----
         var exp = new ExperimentalOptions();
@@ -397,6 +482,8 @@ public partial class EffectOpacityCheck : Node3D
         });
 
         // ---- Phase 4: Busy boss fight frame cost (10 party players casting, component ms + B/frame + ObjectCount) ----
+        // Advance looping particle pools past their one-time clone/buffer ramp before steady-state measurement
+        for (int w = 0; w < 60; w++) StepEffects(skills, 0.05);
         SetEffectsProcess(skills, true);
         var vp = GetViewport().GetViewportRid();
         RenderingServer.ViewportSetMeasureRenderTime(vp, true);

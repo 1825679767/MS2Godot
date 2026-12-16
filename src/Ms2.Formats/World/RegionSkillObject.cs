@@ -30,8 +30,10 @@ public interface IRegionSkillEffects
     int ObjectKind(int objectId) => 0;
     /// <summary>Whether the object id is a hostile NPC (CNpc::vfunc_116 / Friendly == 0, not a pet).</summary>
     bool IsHostileOwner(int objectId) => false;
-    /// <summary>Opacity group for a region skill owned by <paramref name="ownerId"/> (<see cref="EffectOpacityOptions"/>).</summary>
+    /// <summary>Party / other-player opacity group for a region skill owned by <paramref name="ownerId"/> (<see cref="EffectOpacityOptions"/>).</summary>
     EffectOpacityGroup OpacityGroup(int ownerId, bool support) => EffectOpacityGroup.Full;
+    /// <summary>Updates the opacity group of an already-spawned kept effect in place (e.g. on mid-fight party join/leave).</summary>
+    void SetOpacityGroup(int handle, EffectOpacityGroup opacityGroup) { }
     /// <summary><see cref="Spawn(string, Xform, bool, int)"/> with the effect target's object kind (m_nKind). It returns 0 when
     /// no part is made (InsertEffect @0x1411a4a00, effectservice.cpp:1265-1298): a part out of view of the camera's actor for
     /// that kind is not made. Kind 0 is never out of view.</summary>
@@ -77,6 +79,8 @@ public sealed class RegionSkillObject
     public int OwnerKind;
     /// <summary>Whether this region skill is owned by a hostile monster or boss (never a friendly NPC).</summary>
     public bool IsEnemyDanger;
+    /// <summary>Whether this region skill is a friendly heal or party buff support zone (kept at full opacity when protected).</summary>
+    public bool Support;
     /// <summary>Party / other-player opacity group for this region skill (<see cref="EffectOpacityOptions"/>).</summary>
     public EffectOpacityGroup OpacityGroup;
     public uint StartTick;
@@ -117,12 +121,13 @@ public sealed class RegionSkillObject
     {
         if (attr == null) return null;
         int ownerKind = fx.ObjectKind(ownerId);
+        bool isSupport = support || attr.IgnoreOptimalHideCastEffect;
         var o = new RegionSkillObject
         {
             Id = id, OwnerId = ownerId, Points = points, Attr = attr, RotX = rotX, RotY = rotY, StartTick = startTick,
-            Local = local, OwnerKind = ownerKind,
+            Local = local, OwnerKind = ownerKind, Support = isSupport,
             IsEnemyDanger = Ms2.Formats.Options.ReadabilityOptions.IsEnemyDanger(ownerKind, fx.IsHostileOwner(ownerId)),
-            OpacityGroup = fx.OpacityGroup(ownerId, support || attr.IgnoreOptimalHideCastEffect),
+            OpacityGroup = fx.OpacityGroup(ownerId, isSupport),
         };
         if (!string.IsNullOrEmpty(attr.MotionEffect) && fx.Has(attr.MotionEffect))
         {
@@ -255,6 +260,17 @@ public sealed class RegionSkillObject
     {
         foreach (int e in Effects) fx.FadeOut(e, fadeSeconds);
     }
+
+    /// <summary>Re-evaluates <see cref="OpacityGroup"/> for <see cref="OwnerId"/> (e.g. when a player joins or leaves the
+    /// local player's party mid-fight) and updates every active kept effect in place. Returns true when the group changed.</summary>
+    public bool RefreshOpacityGroup(IRegionSkillEffects fx)
+    {
+        var next = fx.OpacityGroup(OwnerId, Support);
+        if (next == OpacityGroup) return false;
+        OpacityGroup = next;
+        for (int i = 0; i < Effects.Count; i++) fx.SetOpacityGroup(Effects[i], next);
+        return true;
+    }
 }
 
 /// <summary>
@@ -289,6 +305,16 @@ public sealed class RegionSkillObjects
     public void Update(uint serverTick, IRegionSkillEffects fx)
     {
         foreach (var o in objects.Values) o.UpdateEffects(serverTick, fx);
+    }
+
+    /// <summary>Re-evaluates <see cref="RegionSkillObject.OpacityGroup"/> on every active region skill object (e.g. on
+    /// mid-fight party join/leave) and returns how many objects changed group. 0 B allocated.</summary>
+    public int RefreshOpacityGroups(IRegionSkillEffects fx)
+    {
+        int changed = 0;
+        foreach (var o in objects.Values)
+            if (o.RefreshOpacityGroup(fx)) changed++;
+        return changed;
     }
 
     public void Clear() => objects.Clear();

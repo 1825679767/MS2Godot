@@ -1285,6 +1285,16 @@ public sealed partial class RemoteLayer : Node3D
     public Ms2.Formats.Options.EffectOpacityGroup OpacityGroupOf(int ownerId, int casterKind, bool support = false) =>
         Ms2.Formats.Options.EffectOpacityOptions.Classify(casterKind, IsPartyMember(ownerId), support);
 
+    /// <summary>Re-evaluates opacity groups for all active region skills, kept buffs/casts, and running pet casts when
+    /// party membership changes mid-fight (event-driven from <see cref="LiveSession"/>, 0 per-frame work).</summary>
+    public void RefreshPartyOpacity()
+    {
+        RegionFx?.RefreshPartyOpacity(OpacityGroupOf);
+        foreach (var (id, e) in npcSkillEffects)
+            if (e.Kind == 4)   // CPet::vfunc_58: another player's pet
+                e.OpacityGroup = OpacityGroupOf(id, e.Kind, e.Support);
+    }
+
     /// <summary>Whether <paramref name="skillId"/> (at <paramref name="level"/>, or its first level when 0) is a friendly
     /// heal or party buff support skill (<see cref="Ms2.Formats.World.SkillTable.IsSupportSkill"/>).</summary>
     public bool IsSupportSkill(int skillId, int level = 0) =>

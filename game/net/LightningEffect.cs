@@ -40,6 +40,20 @@ public sealed partial class LightningEffect : MeshInstance3D
     Material laidMaterial;
     // each distance class's textures' materials, in the param's order (null: the texture is missing)
     readonly Material[][] materials;
+    readonly Texture2D[][] matTextures;
+    readonly int matAlphaMode;
+    readonly bool matDanger;
+    EffectOpacityGroup opacityGroup;
+    /// <summary>Rebinds this lightning to the shared cached materials for <paramref name="group"/> (0 material duplication).</summary>
+    public void SetOpacityGroup(EffectOpacityGroup group)
+    {
+        if (opacityGroup == group) return;
+        opacityGroup = group;
+        for (int c = 0; c < materials.Length; c++)
+            for (int i = 0; i < materials[c].Length; i++)
+                materials[c][i] = SwooshEffect.MaterialFor(matTextures[c][i], matAlphaMode, 1f, matDanger, group);
+        laidMaterial = null;
+    }
     float delay, life;
     public static int Made, Laid;
     /// <summary>The rows the last update laid (the path's count).</summary>
@@ -47,9 +61,12 @@ public sealed partial class LightningEffect : MeshInstance3D
     // STILL-OPEN: the client's CRT rand (FUN_14109a9e0); Random.Shared gives the same range (0..32767) from another generator
     static readonly System.Func<int> Rand = () => System.Random.Shared.Next(0x8000);
 
-    LightningEffect(LightningPath path, LightningPoints points, Material[][] materials, float delay, float life)
+    LightningEffect(LightningPath path, LightningPoints points, Material[][] materials, Texture2D[][] matTextures,
+        int matAlphaMode, bool matDanger, EffectOpacityGroup opacityGroup, float delay, float life)
     {
-        this.path = path; this.points = points; this.materials = materials; this.delay = delay; this.life = life;
+        this.path = path; this.points = points; this.materials = materials;
+        this.matTextures = matTextures; this.matAlphaMode = matAlphaMode; this.matDanger = matDanger; this.opacityGroup = opacityGroup;
+        this.delay = delay; this.life = life;
         Name = NodeName;
         TopLevel = true;
         const int n = LightningPath.MaxRow;
@@ -94,16 +111,20 @@ public sealed partial class LightningEffect : MeshInstance3D
         var p = part.Strip;
         var path = new LightningPath(p);
         var mats = new Material[3][];
+        var texs = new Texture2D[3][];
         for (int c = 0; c < 3; c++)
         {
             var names = path.Textures(c);
             mats[c] = new Material[names.Length];
+            texs[c] = new Texture2D[names.Length];
             for (int i = 0; i < names.Length; i++)
-                mats[c][i] = SwooshEffect.MaterialFor(mb.TextureEntry(CombatLayer.EffectArchive, EffectStripParam.TextureEntry(names[i])),
-                    p.AlphaMode, 1f, danger, opacityGroup);
+            {
+                texs[c][i] = mb.TextureEntry(CombatLayer.EffectArchive, EffectStripParam.TextureEntry(names[i]));
+                mats[c][i] = SwooshEffect.MaterialFor(texs[c][i], p.AlphaMode, 1f, danger, opacityGroup);
+            }
         }
         Made++;
-        return ScriptKeep.Hold(new LightningEffect(path, points, mats, part.StartDelay, part.Loop ? float.MaxValue : part.Duration));
+        return ScriptKeep.Hold(new LightningEffect(path, points, mats, texs, p.AlphaMode, danger, opacityGroup, part.StartDelay, part.Loop ? float.MaxValue : part.Duration));
     }
 
     public override void _Process(double delta)

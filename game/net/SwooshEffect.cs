@@ -27,7 +27,21 @@ public sealed partial class SwooshEffect : MeshInstance3D
     readonly Node3D actor;
     readonly IReadOnlyList<Node3D> within;
     readonly ImmediateMesh mesh = new();
-    readonly Material material;
+    Material material;
+    readonly Texture2D matTex;
+    readonly int matAlphaMode;
+    readonly float matAlpha;
+    readonly bool matDanger;
+    EffectOpacityGroup opacityGroup;
+    /// <summary>The opacity group currently bound to this swoosh's shared material.</summary>
+    public EffectOpacityGroup Group => opacityGroup;
+    /// <summary>Rebinds this swoosh to the shared cached material for <paramref name="group"/> (0 material duplication).</summary>
+    public void SetOpacityGroup(EffectOpacityGroup group)
+    {
+        if (opacityGroup == group) return;
+        opacityGroup = group;
+        material = MaterialFor(matTex, matAlphaMode, matAlpha, matDanger, group);
+    }
     float delay, life;
     bool started, tracking;
     // a trail node: a bone (skeleton, index), a named node, or an effect instance's node (instance, index)
@@ -44,9 +58,12 @@ public sealed partial class SwooshEffect : MeshInstance3D
     public bool Tracking => tracking;
     static readonly bool FxTrace = TestHooks.Env(Hook.LIVE_FX_TRACE) == "1";
 
-    SwooshEffect(EffectStripParam param, SwooshTrail trail, Node3D actor, IReadOnlyList<Node3D> within, Material material, float delay, float life)
+    SwooshEffect(EffectStripParam param, SwooshTrail trail, Node3D actor, IReadOnlyList<Node3D> within, Material material,
+        Texture2D matTex, int matAlphaMode, float matAlpha, bool matDanger, EffectOpacityGroup opacityGroup, float delay, float life)
     {
-        this.param = param; this.trail = trail; this.actor = actor; this.within = within; this.material = material; this.delay = delay; this.life = life;
+        this.param = param; this.trail = trail; this.actor = actor; this.within = within; this.material = material;
+        this.matTex = matTex; this.matAlphaMode = matAlphaMode; this.matAlpha = matAlpha; this.matDanger = matDanger; this.opacityGroup = opacityGroup;
+        this.delay = delay; this.life = life;
         Name = NodeName;
         TopLevel = true;
         Mesh = mesh;
@@ -67,6 +84,9 @@ public sealed partial class SwooshEffect : MeshInstance3D
         if (p == null || actor == null || !GodotObject.IsInstanceValid(actor) || !EffectRandom.ParamMade(parts, part)) return null;
         if (!p.SwooshShape(EffectStep, TrailMode, ownerKind, (float)Engine.GetFramesPerSecond(), out int segments, out int curve, out float interval)) return null;
         Material mat;
+        Texture2D matTex;
+        int matAlphaMode;
+        float matAlpha;
         if (p.NifPath.Length > 0)
         {
             // the first NiMesh the client's node walk meets (Unk_SceneWalker, swoosheffectparam.cpp:353-366, EffectScene.WalkedMesh);
@@ -74,18 +94,28 @@ public sealed partial class SwooshEffect : MeshInstance3D
             var sc = scene(p.NifPath);
             if (sc?.WalkedMesh is not { } m) return null;
             string tex = m.Textures.TryGetValue("base", out var b) ? b : null;
-            mat = MaterialFor(tex != null ? mb.Texture(tex) : null, m.Blend switch
+            matTex = tex != null ? mb.Texture(tex) : null;
+            matAlphaMode = m.Blend switch
             {
                 BlendForm.Mix => EffectStripParam.AlphaStandard,
                 BlendForm.AddUnweighted => EffectStripParam.AlphaAdd,
                 BlendForm.Opaque => -1,
                 _ => EffectStripParam.AlphaSwoosh,
-            }, m.MaterialAlpha, danger, opacityGroup);
+            };
+            matAlpha = m.MaterialAlpha;
+            mat = MaterialFor(matTex, matAlphaMode, matAlpha, danger, opacityGroup);
         }
-        else mat = MaterialFor(mb.TextureEntry(CombatLayer.EffectArchive, EffectStripParam.TextureEntry(p.TexturePath)), p.AlphaMode, 1f, danger, opacityGroup);
+        else
+        {
+            matTex = mb.TextureEntry(CombatLayer.EffectArchive, EffectStripParam.TextureEntry(p.TexturePath));
+            matAlphaMode = p.AlphaMode;
+            matAlpha = 1f;
+            mat = MaterialFor(matTex, matAlphaMode, matAlpha, danger, opacityGroup);
+        }
         float life = part.Loop ? float.MaxValue : part.Duration;
         Made++;
-        return ScriptKeep.Hold(new SwooshEffect(p, new SwooshTrail(segments, curve, interval), actor, within, mat, part.StartDelay, life));
+        return ScriptKeep.Hold(new SwooshEffect(p, new SwooshTrail(segments, curve, interval), actor, within, mat,
+            matTex, matAlphaMode, matAlpha, danger, opacityGroup, part.StartDelay, life));
     }
 
     /// <summary>The graphic option's effect step (CEffectService m_unk_188, FUN_1411a8880 clamps it to 1..3; 3 from the service's

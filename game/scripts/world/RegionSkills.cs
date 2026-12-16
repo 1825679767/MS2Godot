@@ -42,6 +42,8 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     /// <summary>The field's hold on the effect scenes played here (NifCache); null holds nothing.</summary>
     public NifCache.Lease Lease;
     readonly Dictionary<int, List<Node3D>> kept = new();
+    // kept handles belonging to another PC or pet (kind 3 or 4), so mid-fight party join/leave updates fx_opacity_group in place
+    readonly Dictionary<int, (int OwnerId, int Kind, bool Support)> keptOpacityOwners = new();
     // the sounds of each kept effect: stopped with it (CSoundEventEffect::vfunc_5), left to play on when it is released
     readonly Dictionary<int, List<(int Voice, bool DoNotStop)>> keptSounds = new();
     readonly HashSet<int> looping = new();   // kept effects with a part whose param loops (CEffect m_b2c, the "loop" attribute)
@@ -372,6 +374,44 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     /// <summary>Whether a kept effect's handle still names live parts (for the live checks).</summary>
     public bool IsKept(int handle) => kept.ContainsKey(handle);
 
+    /// <summary>Whether a kept effect's handle has a looping part (CEffect m_b2c), including 0%-skipped visual loops.</summary>
+    internal bool IsLooping(int handle) => looping.Contains(handle);
+
+    /// <summary>Tags a kept handle with its remote owner (kind 3 or 4) so mid-fight party join/leave updates its
+    /// <c>fx_opacity_group</c> in place with zero per-frame work and zero material duplication.</summary>
+    public void TagOpacityOwner(int handle, int ownerId, int kind, bool support)
+    {
+        if (handle != 0 && ownerId != 0 && kind is 3 or 4 && kept.ContainsKey(handle))
+            keptOpacityOwners[handle] = (ownerId, kind, support);
+    }
+
+    /// <summary>Updates the opacity group of every active visual node under <paramref name="handle"/> in place (zero
+    /// material duplication, zero allocations).</summary>
+    public void SetOpacityGroup(int handle, EffectOpacityGroup opacityGroup)
+    {
+        if (!kept.TryGetValue(handle, out var nodes)) return;
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            var n = nodes[i];
+            if (!IsInstanceValid(n)) continue;
+            if (n is EffectInstance fx) fx.SetOpacityGroup(opacityGroup);
+            else if (n is SwooshEffect sw) sw.SetOpacityGroup(opacityGroup);
+            else if (n is BeamEffect be) be.SetOpacityGroup(opacityGroup);
+            else if (n is LightningEffect le) le.SetOpacityGroup(opacityGroup);
+        }
+    }
+
+    /// <summary>Re-evaluates opacity groups on all active region skills and remote-owned kept effects when party membership
+    /// changes mid-fight. Event-driven only (0 per-frame work, 0 material duplication).</summary>
+    public int RefreshPartyOpacity(Func<int, int, bool, EffectOpacityGroup> classify)
+    {
+        int changed = Objects.RefreshOpacityGroups(this);
+        if (classify != null && keptOpacityOwners.Count > 0)
+            foreach (var (h, info) in keptOpacityOwners)
+                SetOpacityGroup(h, classify(info.OwnerId, info.Kind, info.Support));
+        return changed;
+    }
+
     /// <summary>
     /// A kept effect let go of with no release, as the client's InsertEffect keeps no id (the spawn-then-release inserts):
     /// its parts play to their own ends where they are, those on the actor on it. A looping part stops the whole effect at
@@ -381,6 +421,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     {
         if (looping.Contains(handle)) { FadeOut(handle, 0); return; }
         kept.Remove(handle);
+        keptOpacityOwners.Remove(handle);
         keptSounds.Remove(handle);
         onNode.Remove(handle);
     }
@@ -403,6 +444,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
                 if (IsInstanceValid(fx) && !fx.Finished && fx.IsInsideTree() && fx.GetParent() is { } host && host != this)
                     fx.MoveUnder(this);   // its world place kept; an onGround root's snap goes on from there
         kept.Remove(handle);
+        keptOpacityOwners.Remove(handle);
         keptSounds.Remove(handle);
     }
 
@@ -434,6 +476,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     {
         looping.Remove(handle);
         onNode.Remove(handle);
+        keptOpacityOwners.Remove(handle);
         if (keptSounds.Remove(handle, out var sounds))
             foreach (var (voice, doNotStop) in sounds) FieldAudio.Instance?.StopEffectSound(voice, doNotStop);
         foreach (var l in lights)
@@ -534,7 +577,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
             }
             if (part.Type == "light" && part.Light != null)
             {
-                if (skipVisual) continue;
+                if (skipVisual) { if (keep && part.Loop) looping.Add(handle); continue; }
                 // on an actor: under its named node, else its model root, followed each frame (CLightEffect::vfunc_3 @0x14144a2d0,
                 // lighteffectparam.cpp:338-347); else at the part's place in the effect's space
                 var follow = actor != null ? LightFollow.On(actor, part) : null;
@@ -562,7 +605,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
                 CameraMoveEffect.Play(part, owner);
                 continue;
             }
-            if (skipVisual) continue;
+            if (skipVisual) { if (keep && part.Loop) looping.Add(handle); continue; }
             if (part.TypeId == Ms2.Formats.World.EffectSkipTable.TypeChaosLight)
             {
                 // the rim light on the actor's character meshes (ChaosLightEffect::vfunc_3: none without an owner)

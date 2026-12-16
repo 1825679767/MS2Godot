@@ -40,6 +40,7 @@ public class EffectOpacityOptionsTests
     sealed class RecordingRegionFx : IRegionSkillEffects
     {
         public readonly List<(string Op, string Effect, int Kind, EffectOpacityGroup Group)> Log = new();
+        public readonly List<(int Handle, EffectOpacityGroup Group)> GroupUpdates = new();
         public int OwnerKindValue = 3;
         public bool InParty = true;
         int next = 1;
@@ -47,6 +48,7 @@ public class EffectOpacityOptionsTests
         public int ObjectKind(int objectId) => OwnerKindValue;
         public EffectOpacityGroup OpacityGroup(int ownerId, bool support) =>
             EffectOpacityOptions.Classify(OwnerKindValue, InParty, support);
+        public void SetOpacityGroup(int handle, EffectOpacityGroup opacityGroup) => GroupUpdates.Add((handle, opacityGroup));
         public int Spawn(string effect, Xform at, bool always, int randomIndex) => Spawn(effect, at, always, randomIndex, 0, false, EffectOpacityGroup.Full);
         public void Insert(string effect, Xform at, bool always, int randomIndex) => Insert(effect, at, always, randomIndex, 0, false, EffectOpacityGroup.Full);
         public int Spawn(string effect, Xform at, bool always, int randomIndex, int kind, bool danger, EffectOpacityGroup opacityGroup)
@@ -347,5 +349,112 @@ public class EffectOpacityOptionsTests
         Assert.That(acc, Is.GreaterThan(0));
         Assert.That(alloc, Is.EqualTo(0), "Support classification and opacity helpers must allocate 0 B/call");
         TestContext.Out.WriteLine($"{DataSets.Var}: {skills.Count} skills loaded, {checkedSupport} known support verified, {checkedDps} known DPS excluded, 0 B/call");
+    }
+
+    static string RepoRoot()
+    {
+        for (var d = new System.IO.DirectoryInfo(TestContext.CurrentContext.TestDirectory); d != null; d = d.Parent)
+            if (System.IO.File.Exists(System.IO.Path.Combine(d.FullName, "MS2Godot.sln"))) return d.FullName;
+        throw new InvalidOperationException("could not locate repo root");
+    }
+
+    [Test]
+    public void GlowScaleRespectsOpacityAndSuppressesHiddenEffectsAtZeroAlloc()
+    {
+        Assert.That(EffectOpacityOptions.GlowScale(EffectOpacityGroup.Full, 0, 0, false), Is.EqualTo(1f));
+        Assert.That(EffectOpacityOptions.GlowScale(EffectOpacityGroup.Party, 100, 0, true), Is.EqualTo(1f));
+        Assert.That(EffectOpacityOptions.GlowScale(EffectOpacityGroup.Party, 25, 100, true), Is.EqualTo(0.25f).Within(1e-6f));
+        Assert.That(EffectOpacityOptions.GlowScale(EffectOpacityGroup.Party, 0, 100, true), Is.EqualTo(0f));
+        Assert.That(EffectOpacityOptions.GlowScale(EffectOpacityGroup.OtherPlayer, 100, 10, true), Is.EqualTo(0.10f).Within(1e-6f));
+        Assert.That(EffectOpacityOptions.GlowScale(EffectOpacityGroup.OtherPlayer, 100, 0, true), Is.EqualTo(0f));
+        Assert.That(EffectOpacityOptions.GlowScale(EffectOpacityGroup.PartySupport, 0, 0, true), Is.EqualTo(1f));
+        Assert.That(EffectOpacityOptions.GlowScale(EffectOpacityGroup.PartySupport, 25, 0, false), Is.EqualTo(0.25f).Within(1e-6f));
+        Assert.That(EffectOpacityOptions.GlowScale(EffectOpacityGroup.PartySupport, 0, 0, false), Is.EqualTo(0f));
+
+        float sum = 0f;
+        long alloc = Alloc.Least(() =>
+        {
+            for (int i = 0; i < 1000; i++)
+                sum += EffectOpacityOptions.GlowScale(EffectOpacityGroup.Party, 25, 0, true);
+        });
+        Assert.That(sum, Is.GreaterThan(0f));
+        Assert.That(alloc, Is.EqualTo(0));
+
+        // Verify EffectInstance.Glow.cs wires GlowScale into EffectGlow.IGlowing.Sample
+        string glowSrc = System.IO.File.ReadAllText(System.IO.Path.Combine(RepoRoot(), "game/net/EffectInstance.Glow.cs"));
+        Assert.That(glowSrc, Does.Contain("EffectOpacityOptions.GlowScale(opacityGroup"));
+        Assert.That(glowSrc, Does.Contain("R = er * oa, G = eg * oa, B = eb * oa"));
+    }
+
+    [Test]
+    public void RegionSkillObjectsRefreshOpacityGroupsOnMidFightPartyJoinAndLeave()
+    {
+        var pts = new[] { new Vec3(100, 200, 0), new Vec3(250, 200, 0) };
+        var motion = new SkillMotion { MotionEffect = "dps.xml" };
+        var fx = new RecordingRegionFx { OwnerKindValue = 3, InParty = false };
+        var table = new RegionSkillObjects();
+
+        var dps = RegionSkillObject.Init(10, 500, pts, motion, 0, 0, 100, true, 50, fx, support: false);
+        var sup = RegionSkillObject.Init(11, 501, pts, motion, 0, 0, 100, true, 50, fx, support: true);
+        table.Add(dps);
+        table.Add(sup);
+        Assert.That(dps.OpacityGroup, Is.EqualTo(EffectOpacityGroup.OtherPlayer));
+        Assert.That(sup.OpacityGroup, Is.EqualTo(EffectOpacityGroup.OtherSupport));
+        Assert.That(fx.GroupUpdates, Is.Empty);
+
+        // Owner joins party mid-fight: existing region effects switch OtherPlayer -> Party and OtherSupport -> PartySupport
+        fx.InParty = true;
+        int changed = table.RefreshOpacityGroups(fx);
+        Assert.That(changed, Is.EqualTo(2));
+        Assert.That(dps.OpacityGroup, Is.EqualTo(EffectOpacityGroup.Party));
+        Assert.That(sup.OpacityGroup, Is.EqualTo(EffectOpacityGroup.PartySupport));
+        Assert.That(fx.GroupUpdates, Is.EqualTo(new[]
+        {
+            (dps.Effects[0], EffectOpacityGroup.Party),
+            (dps.Effects[1], EffectOpacityGroup.Party),
+            (sup.Effects[0], EffectOpacityGroup.PartySupport),
+            (sup.Effects[1], EffectOpacityGroup.PartySupport),
+        }));
+
+        // No-op when party unchanged (0 allocations)
+        fx.GroupUpdates.Clear();
+        int noop = 0;
+        long alloc = Alloc.Least(() => { for (int i = 0; i < 500; i++) noop += table.RefreshOpacityGroups(fx); });
+        Assert.That(noop, Is.EqualTo(0));
+        Assert.That(alloc, Is.EqualTo(0));
+
+        // Owner leaves party mid-fight: switches back Party -> OtherPlayer and PartySupport -> OtherSupport
+        fx.InParty = false;
+        Assert.That(table.RefreshOpacityGroups(fx), Is.EqualTo(2));
+        Assert.That(dps.OpacityGroup, Is.EqualTo(EffectOpacityGroup.OtherPlayer));
+        Assert.That(sup.OpacityGroup, Is.EqualTo(EffectOpacityGroup.OtherSupport));
+    }
+
+    [Test]
+    public void OtherPlayerPetCastSitesForwardOpacityGroup()
+    {
+        string root = RepoRoot();
+        string casts = System.IO.File.ReadAllText(System.IO.Path.Combine(root, "game/net/RemoteLayer.Casts.cs"));
+        string magics = System.IO.File.ReadAllText(System.IO.Path.Combine(root, "game/net/RemoteLayer.Magics.cs"));
+        Assert.That(magics, Does.Contain("combat.PlayEffectOn(xmlPath, node, casterKind, opacityGroup: opacityGroup)"));
+        Assert.That(casts, Does.Contain("PlayEffectOnObject(petSkillEffect, pet, petKind, OpacityGroupOf(pet, petKind))"));
+        Assert.That(casts, Does.Contain("SpawnKeptEffect(motion.MotionEffect, n.root, kind, danger: hostile, opacityGroup: og)"));
+        Assert.That(casts, Does.Contain("SpawnKeptEffect(fx.Motion, root, kind, danger: danger, opacityGroup: opacityGroup)"));
+        Assert.That(casts, Does.Contain("SpawnKeptEffect(fx, e.Root, e.Kind, danger: e.Danger, opacityGroup: e.OpacityGroup)"));
+        Assert.That(casts, Does.Contain("SpawnKeptEffect(fx, insertNpcRoot, insertNpcKind, danger: insertNpcDanger, opacityGroup: insertNpcOpacityGroup)"));
+    }
+
+    [Test]
+    public void OpaqueHoShaderBranchDimsAtIntermediateOpacity()
+    {
+        string fxSrc = System.IO.File.ReadAllText(System.IO.Path.Combine(RepoRoot(), "game/net/EffectInstance.cs"));
+        Assert.That(fxSrc, Does.Contain("#elif defined(WRITE_ALPHA)\n    ALPHA = a * fx_oa;\n#else\n    if (fx_oa < 0.999) ALPHA = fx_oa;\n#endif"));
+    }
+
+    [Test]
+    public void SkippedZeroPercentLoopingEffectsTrackLoopingHandle()
+    {
+        string regSrc = System.IO.File.ReadAllText(System.IO.Path.Combine(RepoRoot(), "game/scripts/world/RegionSkills.cs"));
+        Assert.That(regSrc, Does.Contain("if (skipVisual) { if (keep && part.Loop) looping.Add(handle); continue; }"));
     }
 }
