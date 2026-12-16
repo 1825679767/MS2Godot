@@ -267,8 +267,8 @@ public sealed partial class QuickSlotFeedbackOverlay : Control
         float stageW = (float)movie.Player.StageW;
         float stageH = (float)movie.Player.StageH;
         float centerX = lastOrigin.X + stageW * 0.5f * scale;
-        // Anchor cleanly above the HP/SP orb and buff cubes, well below the center-screen character
-        float baseY = lastOrigin.Y + (stageH - (controller.SlotExpand ? 260f : 220f)) * scale;
+        // Anchor cleanly above the HP/SP orb and buff cubes (zero overlap with buffs/debuffs), below the character
+        float baseY = lastOrigin.Y + (stageH - (controller.SlotExpand ? 315f : 275f)) * scale;
 
         int offCount = Settings.InactiveBarCooldowns ? tracker.OffBarCount : 0;
         if (offCount > 0)
