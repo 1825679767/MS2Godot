@@ -21,9 +21,9 @@ namespace Ms2Godot.Tests;
 /// the held up key steers it under or along) and it is counted apart ("roofed"), not failed.
 /// Trigger ladders (their colliders off until a trigger script turns them on) are taken as on, colliders too.
 /// From each ladder's low rung the jump also leaves back (down key), aside (a side key), and toward the ladder (up and a side
-/// key): the straight jump alone skips the bodies of the ladder's stack (NxController.IgnoreClimb), so the back jump must not
-/// go into the ladder, and a jump aside or toward it (which rises now where it stalled on the rung) does not go through the
-/// stack's meshes where the same jump with no pass skipping them did not.
+/// key): every jump off a ladder skips the bodies of the ladder's stack in its up pass alone (NxController.IgnoreClimb), its
+/// side and down passes meet them, so the back jump must not go into the ladder, and a jump aside or toward it (which rises now
+/// where it stalled on the rung) does not go through the stack's meshes where the same jump with no pass skipping them did not.
 /// Fields: MS2_LADDER_FIELDS (comma separated field ids, or "all": every field of the data with a ladder or a rope) or the
 /// default list. Needs MS2_DATA and MS2_NIFXML (or local.cfg). Quits with 0 when every check passes, else 1.
 /// </summary>
