@@ -158,8 +158,13 @@ void fragment() {
 	if (has_detail) {
 		g *= texture(detail_tex, d_uv).a;
 	}
-	// the height fog share as in field_lit (CalculateHeightFog), lerped towards the fog colour
-	float hf = ms2_hfog.z * (1.0 - clamp((world_pos.y - ms2_hfog.y) / (ms2_hfog.x - ms2_hfog.y), 0.0, 1.0));
+	// the height fog share as in field_lit (CalculateHeightFog: z > upper => 0, else z > lower linear, else density)
+	float hf = ms2_hfog.z;
+	if (world_pos.y > ms2_hfog.x) {
+		hf = 0.0;
+	} else if (world_pos.y > ms2_hfog.y) {
+		hf = ms2_hfog.z * (1.0 - (world_pos.y - ms2_hfog.y) / (ms2_hfog.x - ms2_hfog.y));
+	}
 	ALBEDO = mix(vec3(g), ms2_hfog_color, hf);
 #ifdef BLEND
 	ALPHA = a;

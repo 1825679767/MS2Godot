@@ -676,7 +676,7 @@ uniform bool no_fog = false;
 varying vec3 fog_world;
 vec3 ms2_fog_apply(vec3 c, uint layers) {
     if ((layers & FOG_LAYER) != 0u && height_fog) {
-        float hf = ms2_hfog.z * (1.0 - clamp((fog_world.y - ms2_hfog.y) / (ms2_hfog.x - ms2_hfog.y), 0.0, 1.0));
+        float hf = ms2_hfog_share(fog_world.y, ms2_hfog);
         c = mix(c, ms2_hfog_color, hf);
     }
     return c;
@@ -961,7 +961,12 @@ MAPDECL
 void fragment() {
     float g = map_tex(glow_tex, map_uv(glow_uv2 ? UV2 : UV, glow_r0, glow_r1), glow_clamp, glow_filter).a;
     if (has_detail) g *= map_tex(detail_tex, map_uv(detail_uv2 ? UV2 : UV, detail_r0, detail_r1), detail_clamp, detail_filter).a;
-    float hf = ms2_hfog.z * (1.0 - clamp((fog_world.y - ms2_hfog.y) / (ms2_hfog.x - ms2_hfog.y), 0.0, 1.0));
+    float hf = ms2_hfog.z;
+    if (fog_world.y > ms2_hfog.x) {
+        hf = 0.0;
+    } else if (fog_world.y > ms2_hfog.y) {
+        hf = ms2_hfog.z * (1.0 - (fog_world.y - ms2_hfog.y) / (ms2_hfog.x - ms2_hfog.y));
+    }
     ALBEDO = mix(vec3(g), ms2_hfog_color, hf);
     MASKALPHA
 }";

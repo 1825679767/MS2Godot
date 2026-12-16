@@ -100,7 +100,13 @@ void main() {
 	// the camera (exposure, then the filmic curve) on the linear light; the fog after it, in gamma
 	vec3 g = encode(f.tone.x > 0.0 ? agx_hdr(avg * f.tone.x, f.tone.y, f.tone.z, f.tone.w, f.tone_w.x, f.tone_w.y) : avg);
 	if (f.hfog.z > 0.0) {
-		g = mix(g, f.hfog_color.rgb, f.hfog.z * (1.0 - clamp((w.y - f.hfog.y) / (f.hfog.x - f.hfog.y), 0.0, 1.0)));
+		float hf = f.hfog.z;
+		if (w.y > f.hfog.x) {
+			hf = 0.0;
+		} else if (w.y > f.hfog.y) {
+			hf = f.hfog.z * (1.0 - (w.y - f.hfog.y) / (f.hfog.x - f.hfog.y));
+		}
+		g = mix(g, f.hfog_color.rgb, hf);
 	}
 	if (f.fog.w == 0.0) {
 		float range = f.fog.y - f.fog.x, left = f.fog.y + f.fog.z + v.z;
