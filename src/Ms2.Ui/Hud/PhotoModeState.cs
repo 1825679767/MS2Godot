@@ -185,6 +185,13 @@ public sealed class PhotoModeState
     public static bool AllowPadButton(bool photoModeActive, long actionId, long cancelActionId) =>
         !photoModeActive || (cancelActionId != 0 && actionId == cancelActionId);
 
+    /// <summary>Whether a visible hovered UI movie blocks camera/world mouse input (<c>As3View.AnyMouseOverUi</c>):
+    /// while client-side Photo Mode is active, non-<c>AllowInPhotoMode</c> HUD movies take no input and must not block
+    /// right-click camera orbit or wheel zoom, while Photo Mode's own overlays (UIPhotoStudioMenuDialog and
+    /// UICameraModeHelpDialog) still block. Zero allocation.</summary>
+    public static bool CountsAsMouseOverUi(bool photoModeActive, bool allowInPhotoMode) =>
+        !photoModeActive || allowInPhotoMode;
+
     /// <summary>Whether client-side Photo Mode may be entered from the current state.</summary>
     public static bool CanEnter(in PhotoModeContext ctx) => EntryRefusalReason(in ctx) == PhotoModeExitReason.None;
 

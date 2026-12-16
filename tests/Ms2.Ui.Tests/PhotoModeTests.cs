@@ -445,6 +445,27 @@ public sealed class PhotoModeTests
     }
 
     [Test]
+    public void MouseOverUiSkipsNonPhotoModeHudMoviesWhileActiveWithoutAllocating()
+    {
+        // Outside Photo Mode: every visible HUD movie counts as mouse-over-UI
+        Assert.That(PhotoModeState.CountsAsMouseOverUi(photoModeActive: false, allowInPhotoMode: false), Is.True);
+        Assert.That(PhotoModeState.CountsAsMouseOverUi(photoModeActive: false, allowInPhotoMode: true), Is.True);
+
+        // Inside Photo Mode: non-AllowInPhotoMode HUD movies do NOT block camera orbit/wheel;
+        // Photo Studio menu + Free Camera Help (AllowInPhotoMode == true) still block camera drag over their buttons
+        Assert.That(PhotoModeState.CountsAsMouseOverUi(photoModeActive: true, allowInPhotoMode: false), Is.False);
+        Assert.That(PhotoModeState.CountsAsMouseOverUi(photoModeActive: true, allowInPhotoMode: true), Is.True);
+
+        Assert.That(Ms2Godot.Tests.Alloc.Least(() =>
+        {
+            bool acc = false;
+            for (int i = 0; i < 1000; i++)
+                acc ^= PhotoModeState.CountsAsMouseOverUi(true, (i & 1) != 0);
+            if (acc && false) Assert.Fail();
+        }), Is.EqualTo(0));
+    }
+
+    [Test]
     [GameData]
     public void CustomPhotoModeKeyNeverCollidesAfterServerApplyOrMouseControlDefaults()
     {
@@ -521,6 +542,7 @@ public sealed class PhotoModeTests
         string as3Cs = File.ReadAllText(Path.Combine(root, "game/ui/As3View.cs"));
         Assert.That(as3Cs, Does.Contain("InputBlock.PhotoModeActive"));
         Assert.That(as3Cs, Does.Contain("AllowInPhotoMode"));
+        Assert.That(as3Cs, Does.Contain("PhotoModeState.CountsAsMouseOverUi("));
 
         // Client-side Photo Mode reuses retail UIPhotoStudioMenuDialog + Free Camera Help and prints refusal messages;
         // server FieldProperty 11 stays on retail SetPhotoStudioFreeCamera without client anti-cheat limits.

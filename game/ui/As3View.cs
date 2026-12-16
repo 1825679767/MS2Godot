@@ -911,11 +911,16 @@ public partial class As3View : Node2D
     ulong lastMouseTest;
 
     /// <summary>GFxManager::FUN_1422aeed0(2): the UI movie's hit flag, here any view in the tree on the viewport that takes the
-    /// mouse and had its shapes under the cursor at its last 50 ms sample (the client's dialogs are all in that one movie).</summary>
+    /// mouse and had its shapes under the cursor at its last 50 ms sample (the client's dialogs are all in that one movie).
+    /// While client-side Photo Mode is active, non-<see cref="AllowInPhotoMode"/> movies take no input and are skipped so they
+    /// do not block right-click camera orbit or wheel zoom.</summary>
     public static bool AnyMouseOverUi(Viewport vp)
     {
+        bool photoMode = Ms2.Ui.InputBlock.PhotoModeActive;
         foreach (var v in inTree)
-            if (v.MouseOverUi && v.TakesMouse && v.GetViewport() == vp) return true;
+            if (v.MouseOverUi && v.TakesMouse
+                && Ms2.Ui.Hud.PhotoModeState.CountsAsMouseOverUi(photoMode, v.AllowInPhotoMode)
+                && v.GetViewport() == vp) return true;
         return false;
     }
 
