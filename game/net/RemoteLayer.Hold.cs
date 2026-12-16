@@ -56,6 +56,7 @@ public sealed partial class RemoteLayer
                 rideeSpeed = ridee.AnimSpeed;
             }
         }
+        else if (HeldAdd(id) != null) { t.Kind = HoldKind.Pc; return t; }   // here, its body comes with its gear prep: no node yet
         else if (SelfPc?.Invoke(id) is { } self && IsInstanceValid(self))
         {
             t.Kind = HoldKind.Pc; visual = self.Visual;

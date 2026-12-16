@@ -1416,7 +1416,7 @@ public partial class LiveSession : Node
         Send = packet => { if (game != null) Send(packet); },
         Common = key => Ms2.Ui.Hud.MessageBoxData.CommonByKey(key) ?? "",
         ServerTime = () => ServerTime,
-        FindPlayer = id => id == selfObject || (remote?.HasUser(id) ?? false),
+        FindPlayer = id => id == selfObject || (remote?.HasUserOrHeld(id) ?? false),
         SelfObject = () => selfObject,
     };
     Ms2.Ui.MentoringBook mentoring;

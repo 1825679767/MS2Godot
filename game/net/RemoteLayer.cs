@@ -160,7 +160,7 @@ public sealed partial class RemoteLayer : Node3D
     readonly LiveTamingBars tamings;
     readonly LiveBanners banners;
     readonly PackSet packs;
-    readonly Users users;
+    readonly Dictionary<int, Remote> users = new();
 
     /// <summary>The enchant glow option's toggle on the other players (WorldService FUN_141bd41d0 / FUN_141bd4260,
     /// worldservice_1.cpp:7271-7292, run over the field's PCs); the number refreshed.</summary>
@@ -197,11 +197,11 @@ public sealed partial class RemoteLayer : Node3D
         users.TryGetValue(objectId, out var r) && r.Pc?.States.Cur == RemotePcStates.StatePlayInstrument;
     public void SetUserInstrumentAnimSpeed(int objectId, float speed)
     {
-        if (users.TryGetValue(objectId, out var r)) r.Pc?.SetPlayInstrumentAnimSpeed(speed);
+        if (TakeUser(objectId, out var r)) r.Pc?.SetPlayInstrumentAnimSpeed(speed);
     }
     public void OnUserInstrumentMotionLevel(int objectId, int level)
     {
-        if (users.TryGetValue(objectId, out var r)) r.Pc?.OnPlayInstrumentMotionLevel(level);
+        if (TakeUser(objectId, out var r)) r.Pc?.OnPlayInstrumentMotionLevel(level);
     }
     public int NpcCount => npcs.Count;
 
@@ -272,10 +272,15 @@ public sealed partial class RemoteLayer : Node3D
     public System.Numerics.Vector3? NpcPositionOf(int objectId) => npcs.ClientPosition(objectId);
     /// <summary>A field npc's or pet's emotion is battle (PCBase m_unk_160, vfunc_65), as the sync's emotion bit set it.</summary>
     public bool NpcInBattle(int objectId) => npcs.InBattle(objectId);
-    /// <summary>A shown player's position in the client's z-up coordinates (WorldService::FindPCById then vfunc_18); null when it is not here.</summary>
-    public System.Numerics.Vector3? PositionOf(int objectId) =>
-        users.TryGetValue(objectId, out var r) && r.Root != null && GodotObject.IsInstanceValid(r.Root) && r.Root.IsInsideTree()
-            ? new System.Numerics.Vector3(r.Root.GlobalPosition.X, -r.Root.GlobalPosition.Z, r.Root.GlobalPosition.Y) : null;
+    /// <summary>A player's position in the client's z-up coordinates (WorldService::FindPCById then vfunc_18): a shown
+    /// player's body, or where the add put a player held for its gear prep; null when it is not here.</summary>
+    public System.Numerics.Vector3? PositionOf(int objectId)
+    {
+        if (users.TryGetValue(objectId, out var r))
+            return r.Root != null && GodotObject.IsInstanceValid(r.Root) && r.Root.IsInsideTree()
+                ? new System.Numerics.Vector3(r.Root.GlobalPosition.X, -r.Root.GlobalPosition.Z, r.Root.GlobalPosition.Y) : null;
+        return HeldAdd(objectId)?.Position;
+    }
 
     /// <summary>A shown player's root place in the game's axes, where the camera follows it (CameraMgr's target); null when it
     /// is not here.</summary>
@@ -286,7 +291,7 @@ public sealed partial class RemoteLayer : Node3D
     /// it (scenestategame.cpp:4222). The shown record is made again at its next use. False when the player is not here.</summary>
     public bool SetMotto(int objectId, string motto)
     {
-        if (!users.TryGetValue(objectId, out var r)) return false;
+        if (!TakeUser(objectId, out var r)) return false;
         r.Motto = motto ?? "";
         r.Shown = null;
         return true;
@@ -299,14 +304,14 @@ public sealed partial class RemoteLayer : Node3D
     /// nothing when it is not here.</summary>
     public void SetUserRotZ(int objectId, float rotZ)
     {
-        if (users.TryGetValue(objectId, out var r) && r.Pc != null) r.Pc.States.SetRotationAndTargetYaw(rotZ);
+        if (TakeUser(objectId, out var r) && r.Pc != null) r.Pc.States.SetRotationAndTargetYaw(rotZ);
     }
 
     /// <summary>FUN_1416781a0 on a shown player (<see cref="Ms2.Net.Replay.RemotePcStates.SetCameraMode"/>); nothing when it
     /// is not here.</summary>
     public void SetUserCameraMode(int objectId, int mode)
     {
-        if (users.TryGetValue(objectId, out var r) && r.Pc != null) r.Pc.States.SetCameraMode(mode);
+        if (TakeUser(objectId, out var r) && r.Pc != null) r.Pc.States.SetCameraMode(mode);
     }
 
     /// <summary>PCBase::FUN_141674bc0 of another player: its buffs hide it (AdditionalCliList::IsHidden, <see
@@ -357,6 +362,7 @@ public sealed partial class RemoteLayer : Node3D
         foreach (var ev in Tracker.Events)
             if (ev is UserAddedEvent u && u.User.User?.Name == name) pending = u.User.ObjectId;
         if (pending >= 0) CatchUp(pending, npc: false);
+        TakeHeldByName(name);
         foreach (var r in users.Values)
         {
             if (r.Name != name) continue;
@@ -446,7 +452,7 @@ public sealed partial class RemoteLayer : Node3D
     public int ObjectKind(int objectId, int selfObjectId)
     {
         if (objectId == selfObjectId && selfObjectId != 0) return 1;
-        if (users.ContainsKey(objectId)) return 3;
+        if (HasUserOrHeld(objectId)) return 3;
         if (npcs.Placed(objectId) == null) return 0;
         if (npcs.PetOwnerOrNone(objectId) is var petOwner and >= 0)
             return petOwner != 0 && petOwner == selfObjectId ? 2 : 4;
@@ -464,7 +470,7 @@ public sealed partial class RemoteLayer : Node3D
         if (objectId == OwnRideeObjectId) return Tracker.SelfObjectId;
         foreach (var r in users.Values)
             if (r.Ridee != null && r.RideeObjectId == objectId) return r.ObjectId;
-        return -1;
+        return HeldRiderOf(objectId);
     }
 
     /// <summary>WorldService::FindNpcById: whether an npc of the object id is here.</summary>
@@ -495,7 +501,7 @@ public sealed partial class RemoteLayer : Node3D
     /// A ridee without a face takes it and shows nothing, as an npc placeholder does.</summary>
     public bool TriggerUserFace(int objectId, string name)
     {
-        if (!users.TryGetValue(objectId, out var r)) return false;
+        if (!TakeUser(objectId, out var r)) return false;
         r.Pc?.TriggerFace(name);
         return true;
     }
@@ -580,7 +586,7 @@ public sealed partial class RemoteLayer : Node3D
     /// </summary>
     public bool PutOn(Ms2.Net.Packets.ItemPutOn p, Func<int, int?> wornLayer, Func<int, bool> itemKnown = null)
     {
-        if (!users.TryGetValue(p.ObjectId, out var r)) return false;
+        if (!TakeUser(p.ObjectId, out var r)) return false;
         if (itemKnown != null && !itemKnown(p.Item.Id)) return false;     // CItem::FUN_140523c40 (item.cpp:3096): an id without data is not put on
         var equips = r.Equips; var outfit = r.Outfit2;
         if (!Ms2.Net.Packets.WornEquips.PutOn(ref equips, ref outfit, p, wornLayer)) return false;
@@ -593,7 +599,7 @@ public sealed partial class RemoteLayer : Node3D
     /// worn item of that uid leaves the lists and its slot's model is taken off. False when nothing changed.</summary>
     public bool PutOff(Ms2.Net.Packets.ItemPutOff p, Func<int, int?> wornLayer)
     {
-        if (!users.TryGetValue(p.ObjectId, out var r)) return false;
+        if (!TakeUser(p.ObjectId, out var r)) return false;
         var equips = r.Equips; var outfit = r.Outfit2;
         if (Ms2.Net.Packets.WornEquips.PutOff(ref equips, ref outfit, p.ItemUid, wornLayer) == null) return false;
         r.Equips = equips; r.Outfit2 = outfit; r.WornAbilities = null; r.WornWeapon = null;
@@ -639,7 +645,7 @@ public sealed partial class RemoteLayer : Node3D
     /// CEquipItem's model update (FUN_1411dd1c0) rebuilds that item's model; here the item's slot is rebuilt.</summary>
     public void ItemUpdated(int objectId, Ms2.Net.Packets.EquipItem item)
     {
-        if (item == null || !users.TryGetValue(objectId, out var r)) return;
+        if (item == null || !TakeUser(objectId, out var r)) return;
         r.WornAbilities = null; r.WornWeapon = null;
         Redress(r, item.Slot);
     }
@@ -654,7 +660,7 @@ public sealed partial class RemoteLayer : Node3D
     /// </summary>
     public bool SetCraftMode(int objectId, int cubeMode, int craftMode, Ms2.Net.Packets.CubeItemInfo item)
     {
-        if (!users.TryGetValue(objectId, out var r) || r.Pc.States.Dead) return false;
+        if (!TakeUser(objectId, out var r) || r.Pc.States.Dead) return false;
         // vfunc_59 (PC::vfunc_59: the vfunc_124 gate, and a mounted pc's state goes to its ridee)
         if (!r.Cube.InCubeMode) r.Pc.States.ServerState(r.Cube.ModelLoaded ? RemotePcStates.StateIdle : RemotePcStates.StateFall, r.HpCur, r.HpMax);
         r.Cube.Set(cubeMode, craftMode, item, false);
@@ -666,7 +672,7 @@ public sealed partial class RemoteLayer : Node3D
     /// with a craft. False when no pc took it.</summary>
     public bool SetCraftModeAnswer(int objectId, int craftMode)
     {
-        if (!users.TryGetValue(objectId, out var r) || !r.Cube.InCubeMode || r.Cube.Current == null) return false;
+        if (!TakeUser(objectId, out var r) || !r.Cube.InCubeMode || r.Cube.Current == null) return false;
         r.Cube.SetCraftMode(craftMode);
         return true;
     }
@@ -674,7 +680,7 @@ public sealed partial class RemoteLayer : Node3D
     /// <summary>ResponseCube mode 1 for another pc (:9901-9915): its craft's SetCurrentItem. False when no pc took it.</summary>
     public bool SetCraftItemAnswer(int objectId, Ms2.Net.Packets.CubeItemInfo item)
     {
-        if (!users.TryGetValue(objectId, out var r) || !r.Cube.InCubeMode || r.Cube.Current == null) return false;
+        if (!TakeUser(objectId, out var r) || !r.Cube.InCubeMode || r.Cube.Current == null) return false;
         r.Cube.SetCraftItem(item);
         return true;
     }
@@ -686,7 +692,7 @@ public sealed partial class RemoteLayer : Node3D
     /// </summary>
     public bool ResponseCube(Ms2.Net.Packets.ResponseCubeHeldItem m, Func<int, bool> cubeHasWeapon)
     {
-        if (m == null || !users.TryGetValue(m.Id, out var r)) return false;
+        if (m == null || !TakeUser(m.Id, out var r)) return false;
         return r.Held.ResponseCube(m, r.ObjectId, cubeHasWeapon, ItemExists?.Invoke(m.ItemId) ?? true);
     }
 
@@ -694,7 +700,7 @@ public sealed partial class RemoteLayer : Node3D
     /// PC::FUN_14165f1f0(weaponId, 1), which holds the item when it can be made (pc.cpp:3436-3447). False when no pc took it.
     /// The held item's model follows through HeldItem.Changed (<see cref="Redress"/>).</summary>
     public bool HoldWeapon(int objectId, int weaponId) =>
-        users.TryGetValue(objectId, out var r) && r.Held.Hold(weaponId, ItemExists?.Invoke(weaponId) ?? true);
+        TakeUser(objectId, out var r) && r.Held.Hold(weaponId, ItemExists?.Invoke(weaponId) ?? true);
 
     /// <summary>Another pc's craft mode and craft item id (-1 and 0 without a craft).</summary>
     public (int Mode, int ItemId) CraftOf(int objectId) =>
@@ -708,7 +714,7 @@ public sealed partial class RemoteLayer : Node3D
     /// <summary>PremiumClub mode 0 for another player (PC::FUN_141662d60 sets m_n1190): false when no such player is shown.</summary>
     public bool SetPremiumTime(int objectId, long endTime)
     {
-        if (!users.TryGetValue(objectId, out var r)) return false;
+        if (!TakeUser(objectId, out var r)) return false;
         r.PremiumTime = endTime;
         // PC::FUN_141662d60 (pc.cpp:2195-2199): FUN_1411e7680 sets m_58, and the update loop tags each VIP item again
         // (equipment.cpp:2967-2975: FUN_1411e46b0 or FUN_1411e4b30, m_48 rebuilds the model)
@@ -719,7 +725,7 @@ public sealed partial class RemoteLayer : Node3D
     /// <summary>SetPcBang (0xB5 / GMS2 0xB7) for another player (PC::FUN_141658ed0, scenestategame.cpp:7952): false when no such player is shown.</summary>
     public bool SetPcBangGrade(int objectId, byte grade)
     {
-        if (!users.TryGetValue(objectId, out var r)) return false;
+        if (!TakeUser(objectId, out var r)) return false;
         r.PcBangGrade = grade;
         // PC::FUN_141658ed0 (pc.cpp:1813-1817): FUN_1411e7610 sets m_4c and m_54, the update loop tags each PC bang item again
         // (equipment.cpp:2958-2966) and the worn abilities are summed again
@@ -769,6 +775,7 @@ public sealed partial class RemoteLayer : Node3D
     /// dungeon closing photo's copy of it (PCs found by WorldService::FUN_141bd1530, uidungeonclosingphotodialog.cpp:419).</summary>
     public CharacterLook LookOfCharacter(long characterId)
     {
+        TakeHeldByCharacter(characterId);     // the photo dialog's open: a held player is dressed for it
         foreach (var r in users.Values)
             if (r.CharacterId == characterId)
                 return new CharacterLook(r.CharacterId, r.Name ?? "", r.Gender, r.Job, LookOf(r).ToList(), r.Skin);
@@ -778,7 +785,7 @@ public sealed partial class RemoteLayer : Node3D
     /// <summary>CSceneStateGame::OnUserSkinColor (@0x141717340, scenestategame.cpp:3239-3258) for another player on the field.</summary>
     public bool SetSkinColor(int objectId, Ms2.Net.Packets.SkinColor skin)
     {
-        if (!users.TryGetValue(objectId, out var r)) return false;
+        if (!TakeUser(objectId, out var r)) return false;
         r.Skin = skin;
         r.Baked?.Unbake();
         return r.Visual != null && GodotObject.IsInstanceValid(r.Visual) && equip.SetSkinColor(r.Visual, skin.Primary, skin.Secondary);
@@ -803,7 +810,6 @@ public sealed partial class RemoteLayer : Node3D
         if (!mb.TextureArchives.Contains(ModelBuilder.ModelArchive)) mb.TextureArchives = mb.TextureArchives.Prepend(ModelBuilder.ModelArchive).ToArray();
         var packs = this.packs = field.Packs;
         equip = new EquipApplier(packs, mb) { Palettes = new Look.ColorPalettes(packs), EnchantGlow = true, OwnerKind = Ms2.Audio.SoundMusicEffectState.CasterOtherPc };
-        users = new(this);
         HookGearPrep();
         if (Settings.BakedRemoteAnimation) AddChild(bakes = new RemoteBakes(packs, mb));
         var table = Ms2Godot.World.FieldContents.Npcs(packs);   // the string language, as every npc table user asks (NpcTable.For)
@@ -1242,7 +1248,7 @@ public sealed partial class RemoteLayer : Node3D
     /// <summary>The object kind of a remote object id: PCBase 3 for a user (pcbase.cpp:1092), an npc's 5 or 6, a pet's 2 or 4,
     /// else 0.</summary>
     public int ObjectKind(int objectId) =>
-        users.ContainsKey(objectId) ? Ms2.Audio.SoundMusicEffectState.CasterOtherPc : npcs.CasterKind(objectId);
+        HasUserOrHeld(objectId) ? Ms2.Audio.SoundMusicEffectState.CasterOtherPc : npcs.CasterKind(objectId);
 
     /// <summary>An effect xml played at a point (CombatLayer.PlayEffect), the own cast's motion effect.</summary>
     public void PlayEffect(string effect, Vector3 at, float yawRadians, int casterKind)
@@ -1290,7 +1296,7 @@ public sealed partial class RemoteLayer : Node3D
     /// model follows the layer switch. False when the player is not here.</summary>
     public bool ActiveCodiTab(Ms2.Net.Packets.CodiTab t)
     {
-        if (!users.TryGetValue(t.ActorId, out var r)) return false;
+        if (!TakeUser(t.ActorId, out var r)) return false;
         r.CodiStart = t.Start; r.CodiEnd = t.End;
         Redress(r);
         ArmCodi();
@@ -1730,6 +1736,7 @@ public sealed partial class RemoteLayer : Node3D
     public bool PlayJobChangeEffect(int objectId)
     {
         bool self = objectId == Tracker.SelfObjectId;
+        if (!self) TakeHeldId(objectId);
         if (!self && !users.ContainsKey(objectId)) return false;
         var actor = NodeOf(objectId);
         if (actor == null) return false;
@@ -1782,15 +1789,10 @@ public sealed partial class RemoteLayer : Node3D
 
     void Drain(int budget = 200)
     {
-        draining = true;
-        try
-        {
-            if (heldUsers.Count > 0) TakeReadyHeld();
-            // an add whose gear prep is not done is held with its player's events (HoldFor); the rest runs in order
-            while (budget-- > 0 && Tracker.Events.TryDequeue(out var ev))
-                if (!HoldFor(ev)) Apply(ev);
-        }
-        finally { draining = false; }
+        if (heldUsers.Count > 0) TakeReadyHeld();
+        // an add whose gear prep is not done is held with its player's events (HoldFor); the rest runs in order
+        while (budget-- > 0 && Tracker.Events.TryDequeue(out var ev))
+            if (!HoldFor(ev)) Apply(ev);
     }
 
     void Apply(ReplayEvent ev)
@@ -2225,7 +2227,7 @@ public sealed partial class RemoteLayer : Node3D
     /// <summary>OnStateFishingData (@0x14173b080): updates a remote PC's fishing state/sub when known.</summary>
     public void SetRemoteFishingState(int objectId, int state, int sub, int rodItemId)
     {
-        if (users.TryGetValue(objectId, out var r) && r.Pc != null)
+        if (TakeUser(objectId, out var r) && r.Pc != null)
             r.Pc.States.EnterFishingFromPacket(state, sub, rodItemId);
     }
 
