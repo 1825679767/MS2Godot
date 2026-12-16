@@ -218,6 +218,7 @@ public partial class HudScene
     void SystemNoticeText(string text, int type)
     {
         if (string.IsNullOrEmpty(text) || SystemText == null) return;
+        systemNotices++; lastSystemNotice = text;
         SystemText.ShowMessage(text, type, 0);
         ChatLog.AddSystemLine(text, TalkKind.SystemNotice);
     }

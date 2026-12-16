@@ -5857,6 +5857,8 @@ public partial class HudScene : Node, IUiStageHost
         c.DonationDialogOpen = () => ItemBreakOpen && itemBreak.Id == ItemBreakDialogController.DonationUiId;
         c.BreakCanBreak = item => itemBreak?.Mgr?.CanBreakItem(item) ?? false;
         c.BreakAdd = item => itemBreak?.AddFromInventory(item);
+        c.BreakCanAdd = item => itemBreak?.Mgr?.CanAddItem(item) ?? false;                    // the seal's CItemBreakManager::CanAddItem
+        c.LockCanAdd = item => live?.LockBook.CanAdd(item.Record) ?? false;                   // the seal's CItemLockManager::CanAddItem
         c.BreakSlotDropped = (uid, mine) => itemBreak?.DroppedOnInventory(uid, mine);
         c.ItemSound += item => PlayItemSound(item?.Data);
         c.DestroySound += PlayDestroySound;

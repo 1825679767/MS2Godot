@@ -90,7 +90,7 @@ public sealed partial class NurturingPetLayer : CanvasLayer, IMovieLayer
     public NurturingPetLayer(Ms2.Formats.Pack.PackSet packs)
     {
         Name = "NurturingPets";
-        Layer = 5;                       // with the name tags and the HP bars
+        Layer = MovieLayerHost.WorldCanvasLayer(CommonDepth.HpBar);
         Offset = UiScale.MovieOrigin;
         MovieLayerHost.Bind(this, CommonDepth.HpBar);
         var constants = FieldContents.Constants(packs);

@@ -18,6 +18,7 @@ public static class HarnessSteps
     static readonly string[] AmongMoves =
     {
         "combat:", "place:", "interact:", "reactable:", "telescope:", "sysshop:", "displayimage:", "trigger:", "learningauto:", "labx:",
+        "dismantle:", "guidesummary:",
     };
 
     /// <summary>The combat steps among the moves that are a bare word or the word with ":" arguments (a longer word is another step).</summary>
@@ -105,16 +106,18 @@ public static class HarnessSteps
     public static int? DisplayType(string name) =>
         name.StartsWith("type", StringComparison.Ordinal) && name.Length == 5 && name[4] is >= '1' and <= '5' ? name[4] - '0' : null;
 
-    /// <summary>The trigger step's kinds and what each takes after the id: camera:id:on|off, cameras:id;id:end (or 1/0), actor:id:show|hide[:anim].</summary>
-    public static readonly string[] TriggerKinds = { "camera", "cameras", "actor" };
+    /// <summary>The trigger step's kinds and what each takes after the id: camera:id:on|off, cameras:id;id:end (or 1/0), actor:id:show|hide[:anim],
+    /// summary:id:show|hide[:text id[:ms]] (the guide summary of a trigger's ShowGuideSummary / HideGuideSummary; the text id is the id by default).</summary>
+    public static readonly string[] TriggerKinds = { "camera", "cameras", "actor", "summary" };
 
     /// <summary>
     /// "trigger:kind:id:args": the Trigger packet body (the packet's type byte and its events, no opcode) for the kind. The id is
     /// a number, or "first" which the caller resolves to the first trigger object of that kind the field holds. The type is 3
     /// (an object update) for camera and actor, 5 (the camera object list) for cameras; both types are numbered alike in the
-    /// KMS and the GMS2 data. Null when the step does not parse.
+    /// KMS and the GMS2 data. The summary is the Ui type, 9 on the KMS wire and 8 on the GMS2 one (<see cref="Ms2.Net.Packets.TriggerObjects.ClientType"/>),
+    /// sub 2 with the id, the text id and the duration, or sub 3 with the id. Null when the step does not parse.
     /// </summary>
-    public static byte[] TriggerBody(string arg, Func<string, int> firstOf)
+    public static byte[] TriggerBody(string arg, Func<string, int> firstOf, bool gms2 = false)
     {
         var p = arg.Split(':');
         if (p.Length < 3 || !TriggerKinds.Contains(p[0]) || OnWord(p[2]) is not bool isOn) return null;
@@ -137,6 +140,12 @@ public static class HarnessSteps
                     w.Write((byte)(on() ? 1 : 0));
                     break;
                 }
+                case "summary":
+                    w.Write((byte)(gms2 ? Ms2.Net.Packets.TriggerObjects.Ui - 1 : Ms2.Net.Packets.TriggerObjects.Ui));
+                    w.Write(on() ? Ms2.Net.Packets.TriggerObjects.UiShowSummary : Ms2.Net.Packets.TriggerObjects.UiHideSummary);
+                    w.Write(Id(p[1]));
+                    if (on()) { w.Write(p.Length > 3 ? Id(p[3]) : Id(p[1])); w.Write(p.Length > 4 ? Id(p[4]) : 0); }
+                    break;
                 case "actor":
                 {
                     string anim = p.Length > 3 ? p[3] : "";

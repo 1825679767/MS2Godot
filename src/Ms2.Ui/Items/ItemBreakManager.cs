@@ -114,14 +114,21 @@ public sealed class ItemBreakManager
     /// <summary>FUN_140528e20: locked (state 1) or unlocking (state 0 before its unlock time).</summary>
     bool IsLocked(Item it) => it.LockState == 1 || (it.LockState == 0 && ServerTime() < it.UnlockTime);
 
-    /// <summary>CItemTransfer::CanBreak (itemsocketsystemutil.cpp:2993).</summary>
+    /// <summary>CItemTransfer::CanBreak (@0x140635770, itemsocketsystemutil.cpp:2993): m_b3F (the server's flag), m_b3E (set by
+    /// InitFromItem, :2651, when the item data's limit enableBreak is 0, its default), a PC bang item, a locked one, then a skin
+    /// item needs feature 0x3a and, with a cube texture mesh and a socket, an open socket slot (GetOpenSlotCount).</summary>
     bool TransferCanBreak(Item it)
     {
         var tr = it.Record?.Transfer;
         if (tr != null && tr.BreakDisabled) return false;
+        if (it.Data.EnableBreak == 0) return false;
         if (it.Data.PCBang) return false;
         if (TransferLocked(it)) return false;
-        if (it.Data.HasSkinType && !SkinFeature()) return false;
+        if (it.Data.HasSkinType)
+        {
+            if (!SkinFeature()) return false;
+            if (it.Data.HasCubeTextureMesh && it.Record?.Socket is { Gems.Count: 0 }) return false;
+        }
         return true;
     }
 

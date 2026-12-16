@@ -216,7 +216,7 @@ public sealed partial class DamageText : CanvasLayer
         normals = new(layout.MaxIndex);
         followers = new(layout.MaxIndex);
         Name = "DamageText";
-        Layer = 5;                     // with the name tags and HP bars, added after them; the client's order of the movies is not known
+        Layer = MovieLayerHost.WorldCanvasLayer(Ms2.Ui.CommonDepth.Damage);
         MovieLayerHost.Bind(this, Ms2.Ui.CommonDepth.Damage);   // UIDamageText's layer is 8 (m_2c, uidamagetext.cpp:207)
         Offset = UiScale.MovieOrigin;
         packs = ui.Packs;

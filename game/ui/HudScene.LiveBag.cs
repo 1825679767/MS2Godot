@@ -16,6 +16,13 @@ public partial class HudScene
         return inventory.SlotNameOfItem(itemId);
     }
 
+    /// <summary>The dismantle dialog (the break type) opened as its interact object opens it; true when it is open.</summary>
+    public bool OpenItemBreakScripted() => OpenInteractDialog("ItemBreakDialog", "") == Ms2.Ui.Hud.ItemBreakDialogController.UiId;
+
+    /// <summary>The open bag slot <paramref name="slot"/> draws the red seal mark (its itemSeal binding).</summary>
+    public bool BagSlotSealedScripted(string slot) =>
+        slot != null && inventory is { IsClosed: false } && inventory.GetBinding(slot) is { } b && Ms2.Avm2.Rt.ToNumber(inventory.Host.Get(b, "itemSeal")) == 1;
+
     /// <summary>The viewport point over the open bag (its tab bar's middle), or null when it is shut.</summary>
     public Vector2? BagScreenPoint()
     {

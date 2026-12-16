@@ -83,7 +83,8 @@ public sealed partial class CubeUgcHeadLayer : CanvasLayer
         this.assets = assets;
         tables = GameTables.Shared(assets.Packs, GameOptions.StringLanguage);
         Name = "CubeUgcHeads";
-        Layer = CommonDepth.NameTag;   // LoadSwf(2, 1, 0)
+        Layer = MovieLayerHost.WorldCanvasLayer(CommonDepth.NameTag);
+        MovieLayerHost.Bind(this, CommonDepth.NameTag);   // UICubeUGCHead ctor (uicubeugchead.cpp:37-40): m_2c = 2; LoadSwf(2, 1, 0)
         project = TryProject;
     }
 
