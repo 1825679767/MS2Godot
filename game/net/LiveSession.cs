@@ -3134,6 +3134,7 @@ public partial class LiveSession : Node
         ownTails = null;
         ownTailsAgain = false;
         bindPending = false;
+        selfAddAt = null;
     }
 
     /// <summary>
@@ -3590,7 +3591,9 @@ public partial class LiveSession : Node
                     SeedHomeCooldowns(u.User.StorageCooldown, u.User.DoctorCooldown);   // PC m_n1184 / m_n1188 (scenestategame.cpp:11152-11153)
                     selfObject = u.ObjectId; SelfInBattle = u.InBattle; selfEmotion = u.InBattle ? 1 : 0; Me.Apply(u); OwnMoveSpeed.Apply(Me.Stats2); player?.SetBattleStance(u.InBattle);
                     NewOwnSetName();   // the new MyPC's CEquipment, then its worn models load
-                    // a new MyPC, then its cube mode (PC::vfunc_135, scenestategame.cpp:11189-11192) after its position (:11145-11181) and before its model is in (vfunc_12)
+                    // Record selfAddAt before CubeCraft.Set so pre-bind OnSetCraftMode and spawn-in-cube-mode reads see the
+                    // unsnapped spawn position (client sets position at scenestategame.cpp:11146-11181 before vfunc_135 at
+                    // :11192, though SetMyPC is in OnObjectCreated at :11214).
                     selfAddAt = (u.Position, u.Rotation.Z, u.StandCell);
                     CubeCraft.ConstructionUnlockOnEnter ??= ConstructionUnlockOnEnter;
                     CubeCraft.CraftChanged ??= SyncCarriedModel;

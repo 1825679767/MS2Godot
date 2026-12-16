@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Numerics;
 using Ms2.Formats.World;
@@ -39,6 +40,17 @@ public sealed class SalePosts
 
     /// <summary>The plot's post (ff8.find), or null.</summary>
     public FieldEntity Of(int group) => byGroup.TryGetValue(group, out var e) ? e : null;
+
+    /// <summary>
+    /// Reads <c>ConstructUgcDistance</c> once constants are available without latching 0 when
+    /// <paramref name="constants"/> returns null (unit_1402ab440_constantsblocks.cpp:777).
+    /// </summary>
+    public static float ReadConstructUgcDistance(ref float? cached, Func<ClientConstants> constants)
+    {
+        if (cached is { } d) return d;
+        if (constants?.Invoke() is not { } c) return 0f;
+        return (cached = c.Float("ConstructUgcDistance", 0f)).Value;
+    }
 
     /// <summary>
     /// FUN_1408a18d0's search radius (@0x1408a18d0, ugcmapdata_1.cpp:342-343):

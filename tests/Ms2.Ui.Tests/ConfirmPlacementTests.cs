@@ -587,6 +587,8 @@ public class ConfirmPlacementTests
         Assert.That(CubeCraftState.IsAdminOnlyOnEnter(table, false, 2000062, 0, 0, posts, new Vector3(1500f, 3300f, 750f), 150f), Is.False);
         // 3) Outdoor near adminOnly sale post -> true
         Assert.That(CubeCraftState.IsAdminOnlyOnEnter(table, false, 2000062, 0, 0, posts, new Vector3(5100f, 5000f, 1800f), 150f), Is.True);
+        // 3b) Leaving before player bind clears pending position (null) so old position near adminOnly post cannot leak
+        Assert.That(CubeCraftState.IsAdminOnlyOnEnter(table, false, 2000062, 0, 0, posts, null, 150f), Is.False);
         // 4) House interior: reads (homeUgcMap, homeUgcGroup) regardless of outdoor posts
         Assert.That(CubeCraftState.IsAdminOnlyOnEnter(table, true, 62000000, 2000062, 13, null, null, 150f), Is.False);
         Assert.That(CubeCraftState.IsAdminOnlyOnEnter(table, true, 62000000, 2000062, 2, null, null, 150f), Is.True);

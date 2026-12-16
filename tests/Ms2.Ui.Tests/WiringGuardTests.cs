@@ -247,4 +247,24 @@ public class WiringGuardTests
         Assert.That(f, Does.Contain("if (cameraAngleOn) local.SetFov(Ms2.Ui.CameraAngleToggle.Fov);"), "the option save on the local mode");
         Assert.That(f, Does.Contain("modeFov = Ms2.Ui.CameraAngleToggle.ModeFov(cameraAngleOn, Ms2.Formats.Options.CameraOptions.FieldFov(fieldData, camOption, MouseMode));"), "the field load (FUN_140aeb070)");
     }
+
+    /// <summary>Leaving a field or character between FieldAddUser and TryBindPlayer must clear selfAddAt alongside
+    /// bindPending in DropOwnPc so OwnMs2Position never leaks the previous field's position; and ConstructUgcDistance
+    /// must read through SalePosts.ReadConstructUgcDistance so a null Constants() does not latch 0f.</summary>
+    [Test]
+    public void DropOwnPcClearsPendingAddUserPositionAndConstructUgcDistanceDoesNotLatchZero()
+    {
+        var live = Source("game/net/LiveSession.cs");
+        int start = live.IndexOf("void DropOwnPc()", StringComparison.Ordinal);
+        Assert.That(start, Is.GreaterThan(-1));
+        int end = live.IndexOf("void OnRequestFieldEnter(", start, StringComparison.Ordinal);
+        Assert.That(end, Is.GreaterThan(start));
+        string dropBody = live[start..end];
+        Assert.That(dropBody, Does.Contain("bindPending = false;"), "DropOwnPc clears bindPending");
+        Assert.That(dropBody, Does.Contain("selfAddAt = null;"), "DropOwnPc must clear selfAddAt so a leave before bind does not leak the old field position into OwnMs2Position");
+
+        var interact = Source("game/net/LiveSession.Interact.cs");
+        Assert.That(interact, Does.Contain("float ConstructUgcDistance() => Ms2.Ui.SalePosts.ReadConstructUgcDistance(ref constructUgcDistance, Constants);"),
+            "ConstructUgcDistance must use ReadConstructUgcDistance so null Constants() does not permanently latch 0f");
+    }
 }

@@ -1649,11 +1649,12 @@ public partial class LiveSession
     }
 
     float? constructUgcDistance;
-    /// <summary>Client::Constants ConstructUgcDistance (unit_1402ab440_constantsblocks.cpp:777), read once.</summary>
-    float ConstructUgcDistance() => constructUgcDistance ??= Constants()?.Float("ConstructUgcDistance", 0f) ?? 0f;
+    /// <summary>Client::Constants ConstructUgcDistance (unit_1402ab440_constantsblocks.cpp:777), read once constants are available.</summary>
+    float ConstructUgcDistance() => Ms2.Ui.SalePosts.ReadConstructUgcDistance(ref constructUgcDistance, Constants);
 
-    /// <summary>The own pc's current MS2 position (PCBase::vfunc_18): uses the pending FieldAddUser position while the new
-    /// body has not bound yet (scenestategame.cpp:11145-11181 runs before vfunc_135 at :11192), else the bound player's point.</summary>
+    /// <summary>The own pc's current MS2 position (PCBase::vfunc_18): uses the pending unsnapped FieldAddUser position while
+    /// the new body has not bound yet (client sets position at scenestategame.cpp:11146-11181 before vfunc_135 at :11192,
+    /// though SetMyPC runs in OnObjectCreated at :11214), else the bound player's point.</summary>
     System.Numerics.Vector3? OwnMs2Position()
     {
         if (selfAddAt is { } add) return add.Position;

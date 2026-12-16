@@ -79,13 +79,44 @@ public class SalePostsTests
         Assert.That(onlyEdge.NearestGroup(Vector3.Zero, 255f), Is.EqualTo(0), "exact boundary distance is excluded");
         Assert.That(onlyEdge.NearestGroup(new Vector3(0.1f, 0, 0), 255f), Is.EqualTo(4), "strictly inside boundary is included");
 
-        // Zero-allocation check (warm once, then measure)
-        _ = posts.NearestGroup(Vector3.Zero, radius);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        int g = posts.NearestGroup(Vector3.Zero, radius);
-        long after = GC.GetAllocatedBytesForCurrentThread();
+        // Exact-distance tie keeps the lower group id (std::map ff8 ascending order + Unk_DkNearer)
+        var tieHigh = Entity(Post, "TH", "14", new Vec3(100, 0, 0));
+        var tieLow = Entity(Post, "TL", "3", new Vec3(-100, 0, 0));
+        var tied = new SalePosts(new List<FieldEntity> { tieHigh, tieLow });
+        Assert.That(tied.NearestGroup(Vector3.Zero, radius), Is.EqualTo(3), "exact distance tie prefers smaller group id");
+
+        // Closest post with missing CubeSalableGroup (group 0) wins over farther non-zero groups
+        var zeroClosest = Entity(Post, "Z", null, new Vec3(50, 0, 0));
+        var withZero = new SalePosts(new List<FieldEntity> { closer, zeroClosest });
+        Assert.That(withZero.NearestGroup(Vector3.Zero, radius), Is.EqualTo(0), "closest post with group 0 is not overridden by farther group");
+
+        // Zero-allocation check across tiered-compilation windows (tests/Shared/Alloc.cs)
+        int g = 0;
+        long bytes = Ms2Godot.Tests.Alloc.Least(() =>
+        {
+            for (int i = 0; i < 1000; i++) g = posts.NearestGroup(Vector3.Zero, radius);
+        });
         Assert.That(g, Is.EqualTo(14));
-        Assert.That(after - before, Is.EqualTo(0), "NearestGroup must not allocate");
+        Assert.That(bytes, Is.Zero, "NearestGroup must not allocate");
+    }
+
+    [Test]
+    public void ReadConstructUgcDistanceDoesNotLatchZeroWhenConstantsAreNull()
+    {
+        float? cached = null;
+        int calls = 0;
+        Assert.That(SalePosts.ReadConstructUgcDistance(ref cached, () => { calls++; return null; }), Is.EqualTo(0f));
+        Assert.That(cached, Is.Null, "null constants must not latch 0");
+        Assert.That(calls, Is.EqualTo(1));
+
+        var loaded = new ClientConstants(new Dictionary<string, string> { ["ConstructUgcDistance"] = "150" });
+        Assert.That(SalePosts.ReadConstructUgcDistance(ref cached, () => { calls++; return loaded; }), Is.EqualTo(150f));
+        Assert.That(cached, Is.EqualTo(150f));
+        Assert.That(calls, Is.EqualTo(2));
+
+        // Subsequent calls return the cached value without re-reading constants
+        Assert.That(SalePosts.ReadConstructUgcDistance(ref cached, () => { calls++; return null; }), Is.EqualTo(150f));
+        Assert.That(calls, Is.EqualTo(2));
     }
 }
 
