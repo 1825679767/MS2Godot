@@ -459,7 +459,7 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
         string name = t.Ride is { ShowRideeNameTag: true } ride
             ? tables.StringTableText(0x31, ride.Id)
             : Ms2.Formats.Options.StreamerMode.NameTagPlayer(t.Name, t.Self, sm);
-        string prefix = t.Ride is { ShowRideeNameTag: true } ? t.Title : Ms2.Formats.Options.StreamerMode.NameTagTitlePrefix(t.Title, sm);
+        string prefix = Ms2.Formats.Options.StreamerMode.NameTagTitlePrefix(t.Title, sm);
         if (t.Node.FindClip("m_name") is { } clip) NpcPresence.SetLabel(clip, prefix + name, null, t.Color);
         if (t.Skin.Length > 0) t.SkinLine.Set(t.Node, movie, u, t.Skin);      // setData ends with setSkin: the width follows the name
     }

@@ -200,10 +200,11 @@ public sealed class ServerListDialogController : UiController
             {
                 if (Host != null)
                 {
-                    string displayLabel = Ms2.Formats.Options.StreamerMode.WorldName(info.Name, StreamerMode?.Invoke() == true);
+                    bool sm = StreamerMode?.Invoke() == true;
+                    string displayLabel = Ms2.Formats.Options.StreamerMode.WorldName(info.Name, sm);
                     rows.Add(Host.Obj(
                         ("label", displayLabel),
-                        ("icon", info.Icon),
+                        ("icon", sm ? "" : info.Icon),
                         ("id", s.Name),
                         ("charCnt", (int)s.Characters),
                         ("trafficPercent", s.TrafficPercent)));
@@ -218,7 +219,10 @@ public sealed class ServerListDialogController : UiController
         }
         ServerId = selectedId;
         if (Host?.Entity != null)
-            Host.Invoke("buildServerList", new AsArray(Host.RT, rows), selectedIndex, Channel, 1, 1);
+        {
+            bool sm = StreamerMode?.Invoke() == true;
+            Host.Invoke("buildServerList", new AsArray(Host.RT, rows), selectedIndex, sm ? 0 : Channel, 1, 1);
+        }
     }
 
     /// <summary>OnSelectServer (@0x141ad25a0, uiserverlistdialog.cpp:529-575).</summary>

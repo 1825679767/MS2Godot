@@ -214,9 +214,10 @@ public sealed class TradeDialogController : UiController, ITradeDialog, IDragSlo
         targetName = Book.PartnerName;
         targetChar = Book.PartnerKey;
         if (!Model.HasLocalPlayer) return;
+        bool sm = IsStreamerMode;
         var data = Host.Obj(
-            ("myName", MyName() ?? ""),
-            ("targetName", targetName),
+            ("myName", Ms2.Formats.Options.StreamerMode.PlayerName(MyName(), true, sm)),
+            ("targetName", Ms2.Formats.Options.StreamerMode.PlayerName(targetName, false, sm)),
             ("myProfile", MyProfile() ?? ""),
             ("targetProfile", ProfilePath(uidTarget, targetChar) ?? ""),
             ("slotCount", SlotCount),
@@ -224,6 +225,11 @@ public sealed class TradeDialogController : UiController, ITradeDialog, IDragSlo
             ("targetSlotBagId", TargetBag));
         Host.Invoke("initData", data);
         BindControls();
+    }
+
+    public override void OnStreamerModeChanged()
+    {
+        if (Host?.Entity != null && Book != null) InitData();
     }
 
     void Listen(object target, string type, Action<object> a)

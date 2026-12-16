@@ -1259,9 +1259,11 @@ public sealed class MessengerController : UiController
     }
 
     /// <summary>BeginWhisper (@0x141a17900, :2482): "{whisper command} " or "{whisper command} {target} " (common 0xaa5).</summary>
-    void BeginWhisper(string target) => BeginLine(0xaa5, target);
+    void BeginWhisper(string target) =>
+        BeginLine(0xaa5, Ms2.Formats.Options.StreamerMode.WhisperReplyTarget(target, Browser.IsStreamerMode));
     /// <summary>BeginTalk (@0x141a17a60): the same with the club command (common 0xaa6).</summary>
-    void BeginTalk(string target) => BeginLine(0xaa6, target);
+    void BeginTalk(string target) =>
+        BeginLine(0xaa6, Ms2.Formats.Options.StreamerMode.WhisperReplyTarget(target, Browser.IsStreamerMode));
 
     void BeginLine(int id, string target)
     {

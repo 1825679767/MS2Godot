@@ -119,7 +119,7 @@ public partial class HudScene
         book.Sound += Sound;
         void InviteBox(Ms2.Net.Packets.GuildInviteInfo invite)
         {
-            GuildInviteBox.Show(invite);
+            GuildInviteBox.Show(invite, Settings.StreamerMode);
             TabOutAlertHost.Notify(Ms2.Formats.Options.TabOutAlertEvent.GuildInvite, invite?.GuildName);
         }
         void ChampionConfirm() => guild?.ShowChampionGuildConfirm();

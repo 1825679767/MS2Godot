@@ -285,16 +285,16 @@ public partial class HudScene : Node, IUiStageHost
         upperHudSide?.SetGamePadMode(use);
     }
 
-    /// <summary>
-    /// Leaving the tree: the size handler is dropped first, because restoring the window's content scale mode emits the root
-    /// viewport's size_changed at once, while this scene and its field are already on their way out.
     void OnStreamerModeChanged(bool on)
     {
         ChatLog.RefreshStreamerMode();
-        playerInfo?.RefreshName();
         if (whisperNotifyMovie != null && IsInstanceValid(whisperNotifyMovie)) whisperNotifyMovie.Visible = !on;
+        for (int i = 0; i < MovieDialog.Live.Count; i++) MovieDialog.Live[i].OnStreamerModeChanged();
     }
 
+    /// <summary>
+    /// Leaving the tree: the size handler is dropped first, because restoring the window's content scale mode emits the root
+    /// viewport's size_changed at once, while this scene and its field are already on their way out.
     /// </summary>
     public override void _ExitTree()
     {
@@ -4368,6 +4368,7 @@ public partial class HudScene : Node, IUiStageHost
         };
         // UIAlignWidgetManager::LoadWidgets (uiservice.cpp:1941): table/alignwidget.xml, one manager for the scene
         hudModel.AlignWidgets = alignWidgets ??= AlignWidgetManager.Load(assets.Table("table/alignwidget.xml")?.Root);
+        hudModel.StreamerMode = static () => Settings.StreamerMode;
         hudModel.Keys = new KeyTable(assets.Packs, assets.Language)
         {
             // CKeyTable::GetKeySkillId (keytable.cpp:1418): type 2 keys list by korDynamicAction.xml, type 1 keys go quiet

@@ -58,6 +58,18 @@ public class StreamerModeTests
         Assert.That(StreamerMode.LobbyCharacterName("MyMain", 0, enabled: true), Is.EqualTo("Player 1"));
         Assert.That(StreamerMode.AlertDetail("PrivateSender", enabled: true), Is.Null);
         Assert.That(StreamerMode.ScreenshotNoticePath("/home/alice/shots/20260101_000000_00.jpg", enabled: true), Is.EqualTo("20260101_000000_00.jpg"));
+
+        // Club chat (0x14), private group chat, channel/guild/club/memo/reply helpers
+        Assert.That(StreamerMode.ChatText(0x14, "club secret", enabled: true), Is.EqualTo(StreamerMode.HiddenClubChatText));
+        Assert.That(StreamerMode.SuppressChatBalloon(0x14, enabled: true), Is.True);
+        Assert.That(StreamerMode.GroupMessage("private group secret", enabled: true), Is.EqualTo(StreamerMode.HiddenGroupChatText));
+        Assert.That(StreamerMode.ChannelLabel("Ch. 7", enabled: true), Is.EqualTo(StreamerMode.HiddenChannelLabel));
+        Assert.That(StreamerMode.ChannelGroup("Tria Group", enabled: true), Is.EqualTo(""));
+        Assert.That(StreamerMode.GuildName("TopSecretGuild", enabled: true), Is.EqualTo(StreamerMode.HiddenGuildLabel));
+        Assert.That(StreamerMode.GuildNotice("Discord invite xyz", enabled: true), Is.EqualTo(StreamerMode.HiddenNoticeText));
+        Assert.That(StreamerMode.ClubName("PrivateClub", enabled: true), Is.EqualTo(StreamerMode.HiddenClubLabel));
+        Assert.That(StreamerMode.MemoOrAddress("123 Maple St", enabled: true), Is.EqualTo(""));
+        Assert.That(StreamerMode.WhisperReplyTarget("SecretBuddy", enabled: true), Is.EqualTo(""));
     }
 
     [Test]

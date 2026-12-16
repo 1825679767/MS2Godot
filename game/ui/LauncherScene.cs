@@ -77,7 +77,11 @@ public partial class LauncherScene : Control
         if (shotDir != null) { DirAccess.MakeDirRecursiveAbsolute(shotDir); _ = ShotScript(); }
     }
 
-    void OnStreamerModeChanged(bool _) => RebuildRows();
+    void OnStreamerModeChanged(bool on)
+    {
+        if (on && overlay != null && overlay.Visible && editingIndex >= 0) CloseDialog();
+        RebuildRows();
+    }
 
     // ---- layout ------------------------------------------------------------------------------------------------------
 
@@ -364,6 +368,11 @@ public partial class LauncherScene : Control
     void OpenEditDialog(int index)
     {
         if (index < 0 || index >= store.Count) return;
+        if (Settings.StreamerMode)
+        {
+            summary.Text = "Disable Streamer Mode in Options to view or edit saved server addresses.";
+            return;
+        }
         var entry = store.Entries[index];
         editingIndex = index;
         dialogTitle.Text = "Edit server";

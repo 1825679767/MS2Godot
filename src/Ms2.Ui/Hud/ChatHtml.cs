@@ -120,7 +120,8 @@ public static class ChatHtml
             case 0x14:
             {
                 uint a = A(9), b = A(24);
-                result = FixColor(F(c, 0x67a, user, a, size, c.ClubName(m.ClubId) ?? "", name, img, b, size, text), b);
+                string club = PlayerText.Escape(Ms2.Formats.Options.StreamerMode.ClubName(c.ClubName(m.ClubId), c.StreamerMode));
+                result = FixColor(F(c, 0x67a, user, a, size, club, name, img, b, size, text), b);
                 break;
             }
             case 0x16:
@@ -165,8 +166,10 @@ public static class ChatHtml
         string date = "";
         if (t.WeddingHalls.Find(wed.Hall, wed.Room) is { } h)
             date = t.MapName(WeddingHallTable.IsNight(wed.Time) ? h.NightFieldId : h.FieldId) ?? "";
+        string wedText1 = PlayerText.Escape(Ms2.Formats.Options.StreamerMode.PlayerName(wed.Text1, false, c.StreamerMode));
+        string wedText2 = PlayerText.Escape(Ms2.Formats.Options.StreamerMode.PlayerName(wed.Text2, false, c.StreamerMode));
         string body2 = F(c, 0x680, iconSize);
-        body2 = FixColor(F(c, 0x67f, body2, icon, hall, a, size, PlayerText.Escape(wed.Text1 ?? ""), PlayerText.Escape(wed.Text2 ?? ""), b, size,
+        body2 = FixColor(F(c, 0x67f, body2, icon, hall, a, size, wedText1, wedText2, b, size,
             c.DateText(wed.Time), date), b);
         return ReplaceFontSize(size, body + body2);
     }

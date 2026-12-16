@@ -344,7 +344,9 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     public Func<bool> StreamerMode;
 
     string ShownPlayerName() =>
-        Ms2.Formats.Options.StreamerMode.NameTagPlayer(Pc.NameWithTitle, isSelf: true, StreamerMode?.Invoke() == true);
+        Ms2.Formats.Options.StreamerMode.PlayerName(Pc.NameWithTitle, isSelf: true, StreamerMode?.Invoke() ?? IsStreamerMode);
+
+    public override void OnStreamerModeChanged() => RefreshName();
 
     /// <summary>Refreshes the displayed own character name when Streamer mode toggles.</summary>
     public void RefreshName()

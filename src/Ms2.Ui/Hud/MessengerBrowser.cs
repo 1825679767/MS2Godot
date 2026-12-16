@@ -270,7 +270,7 @@ public sealed class MessengerBrowser
     /// <summary>Re-renders stored user chat lines for the current <see cref="StreamerMode"/> state and redraws open chat windows.</summary>
     public void RefreshStreamerMode()
     {
-        bool sm = StreamerMode?.Invoke() == true;
+        bool sm = IsStreamerMode;
         var logNode = logs.First;
         var renderNode = lineRenderers.First;
         while (logNode != null && renderNode != null)
@@ -967,8 +967,9 @@ public sealed class MessengerBrowser
     public Func<long, string> ClubName = _ => "";
     /// <summary>FUN_14083bdc0(CMsTime(t), true, "/", ":") for a type 0x19 line's wedding time (see <see cref="ChatHtml.Context.DateText"/>).</summary>
     public Func<long, string> DateText = unix => MailTexts.DateString(unix, 0);
-    /// <summary>Streamer mode: masks sender names and hides whisper / guild chat text.</summary>
+    /// <summary>Streamer mode: masks sender names and hides whisper / guild / club chat text.</summary>
     public Func<bool> StreamerMode;
+    public bool IsStreamerMode => StreamerMode?.Invoke() ?? Model?.IsStreamerMode ?? false;
 
     /// <summary>The wedding feature vfunc_84 tests before a type 0x19 line.</summary>
     public const int WeddingFeature = 0x104;
@@ -1019,12 +1020,15 @@ public sealed class MessengerBrowser
                 if (text.Length > 0) ShowSystemNotice?.Invoke(text, 1, false);        // FUN_141275260(0x4d, 1, 0)
                 break;
             case 6:
-                text = ClientFormat.Format(t.Common(0x8cd), PlayerText.Escape(name));
+            {
+                string target = Ms2.Formats.Options.StreamerMode.PlayerName(name, false, IsStreamerMode);
+                text = ClientFormat.Format(t.Common(0x8cd), PlayerText.Escape(target));
                 ShowSystemNotice?.Invoke(text, 1, false);
                 break;
+            }
             case 3:
                 if (RefuseWhispers()) { SendUserChat(new UserChatRequest(6, "", name, 0)); return; }
-                string whisperText = Ms2.Formats.Options.StreamerMode.WhisperNotifyText(text, StreamerMode?.Invoke() == true);
+                string whisperText = Ms2.Formats.Options.StreamerMode.WhisperNotifyText(text, IsStreamerMode);
                 foreach (var w in Windows) w?.WhisperFrom(whisperText, m.WhisperWindow ?? "");
                 WhisperNotify?.Invoke(charId, whisperText, m.WhisperWindow ?? "");
                 SystemSound?.Invoke(WhisperSound);
@@ -1049,7 +1053,7 @@ public sealed class MessengerBrowser
         if (type != 4 && IsBlockedBuddy(name, charId)) return;
         text = ColorItemLinks(text);
         ChatBalloon?.Invoke(name, text, type);
-        bool sm = StreamerMode?.Invoke() == true;
+        bool sm = IsStreamerMode;
         if (type == 0x12)
         {
             string megaName = PlayerText.Escape(Ms2.Formats.Options.StreamerMode.ChatSender(name, Model?.HasLocalPlayer == true && Model.Player.Name == name, sm));
