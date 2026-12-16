@@ -16,8 +16,9 @@ namespace Ms2Godot.Tests;
 /// jump goes straight up from the rung, with the capsule 5 into its own ladder's NIF mesh and its top 4 under the next
 /// segment's bottom face. The jump must rise its full height (2 JumpParam) before the held up key takes the ladder again
 /// (StateJump::FUN_1417d6620): a jump that glances off a segment of the stack above comes up short. The field's other
-/// colliders still stop it, so a jump whose up pass met one (a ceiling, a ledge it drifts under) is counted apart
-/// ("roofed") and not failed.
+/// colliders still stop it: a short jump is jumped again with every climbable's mesh out of the physics (the field's own
+/// list, not the stack the jump skips), and when that one is short too, something else is in the way (a ceiling, a ledge or a wall
+/// the held up key steers it under or along) and it is counted apart ("roofed"), not failed.
 /// Trigger ladders (their colliders off until a trigger script turns them on) are taken as on, colliders too.
 /// From each ladder's low rung the jump also leaves back (down key), aside (a side key), and toward the ladder (up and a side
 /// key): the jump's up pass alone skips the bodies of the ladder's stack (NxController.IgnoreClimb), so the back and side
@@ -37,15 +38,6 @@ public partial class LadderJumpOffCheck : Node3D
     readonly NxController.FaceGrids faceGrids = new();
     readonly List<string> fails = new();
     readonly SortedDictionary<string, int> models = new(StringComparer.Ordinal);   // the climbables' models (rope / ladder)
-    // the capsule 2 narrower and 4 shorter than the pc's (MoveConfig.Radius / Height), for Roofed
-    readonly PhysicsShapeQueryParameters3D roofQuery = new()
-    {
-        Shape = new CapsuleShape3D { Radius = MoveConfig.Radius - 2, Height = MoveConfig.Height - 4 },
-        CollisionMask = 0x201,
-    };
-    readonly Godot.Collections.Array<Rid> roofEx = new();
-    const float RoofLift = 8f;
-    FieldInfo nxHit;
     PackSet packs;
     ModelBuilder builder;
     Player pc;
@@ -74,7 +66,6 @@ public partial class LadderJumpOffCheck : Node3D
         pc.BoundsMax = new Vector3(1e6f, 1e6f, 1e6f);
         step = typeof(Player).GetMethod("Step", BindingFlags.Instance | BindingFlags.NonPublic);
         take = typeof(Player).GetMethod("TryLadder", BindingFlags.Instance | BindingFlags.NonPublic);
-        nxHit = typeof(Player).GetField("nxHit", BindingFlags.Instance | BindingFlags.NonPublic);
         takeRope = typeof(Player).GetMethod("TryRope", BindingFlags.Instance | BindingFlags.NonPublic);
         var env = System.Environment.GetEnvironmentVariable("MS2_LADDER_FIELDS");
         all = env == "all";
@@ -135,15 +126,20 @@ public partial class LadderJumpOffCheck : Node3D
     }
 
     /// <summary>
-    /// A collider other than a ladder's or a rope's just above the capsule at <paramref name="feet"/>, where the jump's up
-    /// pass met something: the capsule a little narrower (no wall it leans on counts) and <see cref="RoofLift"/> higher
-    /// overlaps it. Every climbable's mesh is left out (the field's own list, not the stack the jump skips: a jump that
-    /// skips too little of its stack is not excused by it).
+    /// The rise of the straight jump (the up key held) off <paramref name="l"/>'s low rung; NaN (listed) when it takes no
+    /// hold or no jump starts.
     /// </summary>
-    bool Roofed(Vector3 feet)
+    float Straight(string field, Climbables.Climb l)
     {
-        roofQuery.Transform = new Transform3D(Basis.Identity, feet + new Vector3(0, MoveConfig.Height / 2 + RoofLift, 0));
-        return GetWorld3D().DirectSpaceState.IntersectShape(roofQuery, 1).Count > 0;
+        if (Hold(field, l) is not Vector3 rung || !Jump(field, l, rung, new Vector2(0, 1))) return float.NaN;
+        float peak = rung.Y;
+        for (int i = 0; i < 400 && pc.State == Player.MoveState.Jump; i++)
+        {
+            Steps(1);
+            peak = Mathf.Max(peak, pc.GlobalPosition.Y);
+        }
+        pc.Input2 = Vector2.Zero;
+        return peak - rung.Y;
     }
 
     // the jump keys besides the held up key: back (down), the side keys, and up with a side key (into the ladder, diagonal)
@@ -206,11 +202,11 @@ public partial class LadderJumpOffCheck : Node3D
             if (fb.TriggerColliders.TryGetValue(c.Entity, out var tc)) tc.SetOn(true);
         }
         pc.Climbs = climbs;
-        roofEx.Clear();
-        roofEx.Add(pc.GetRid());
+        // every climbable mesh of the field, for the jump that skips them all (a short jump's cause, below)
+        var allClimb = new List<Rid>();
         foreach (var c in climbs.All)
-            if (c.Body.IsValid && !roofEx.Contains(c.Body)) roofEx.Add(c.Body);
-        roofQuery.Exclude = roofEx;
+            if (c.Body.IsValid && !allClimb.Contains(c.Body)) allClimb.Add(c.Body);
+        var layers = allClimb.ConvertAll(PhysicsServer3D.BodyGetCollisionLayer);
         int n = 0, roofed = 0, rose = 0, ropes = 0, off = 0;
         float minRise = float.MaxValue, maxInto = float.MinValue;
         foreach (var l in climbs.All)
@@ -219,26 +215,22 @@ public partial class LadderJumpOffCheck : Node3D
             if (l.IsRope) ropes++;
             var model = $"{(l.IsRope ? "rope" : "ladder")} {l.Entity.ModelName}";
             models[model] = models.GetValueOrDefault(model) + 1;
-            if (Hold(field, l) is not Vector3 rung) continue;
-            if (!Jump(field, l, rung, new Vector2(0, 1))) continue;
-            // the jump's first move whose up pass met something starts at upAt (the held up key steers the jump: it may
-            // drift under a ledge that a check above the rung would not see)
-            float peak = rung.Y;
-            Vector3? upAt = null;
-            for (int i = 0; i < 400 && pc.State == Player.MoveState.Jump; i++)
+            float rise = Straight(field, l);
+            if (float.IsNaN(rise)) continue;
+            minRise = Mathf.Min(minRise, rise);
+            if (rise >= FullRise - 0.5f) rose++;
+            else
             {
-                var from = pc.GlobalPosition;
-                Steps(1);
-                peak = Mathf.Max(peak, pc.GlobalPosition.Y);
-                if (upAt == null && pc.State == Player.MoveState.Jump && ((NxController.Hit)nxHit.GetValue(pc) & NxController.Hit.Up) != 0)
-                    upAt = from;
+                // short: the same jump again with every climbable's mesh out of the physics (their bodies on no layer: the
+                // field's own list, not the stack the jump skips, nor the player's skip). Still short: something else is in
+                // the way (a ceiling, a ledge or a wall the held up key steers it under or along), counted as roofed. Full: a
+                // climbable's mesh stopped it, which the jump off a ladder's stack does not meet
+                foreach (var b in allClimb) PhysicsServer3D.BodySetCollisionLayer(b, 0);
+                float noClimb = Straight(field, l);
+                for (int i = 0; i < allClimb.Count; i++) PhysicsServer3D.BodySetCollisionLayer(allClimb[i], layers[i]);
+                if (!(noClimb >= FullRise - 0.5f)) roofed++;
+                else fails.Add($"{field} {l.Name}: the jump off its low rung rose {rise:0.##}, want {FullRise}; {noClimb:0.##} with no climbable's mesh in the physics");
             }
-            pc.Input2 = Vector2.Zero;
-            minRise = Mathf.Min(minRise, peak - rung.Y);
-            if (peak - rung.Y >= FullRise - 0.5f) rose++;
-            else if (upAt is Vector3 at && Roofed(at)) roofed++;
-            else fails.Add($"{field} {l.Name}: the jump off the rung at {World.FieldPortals.ToMs2(rung)} rose {peak - rung.Y:0.##}, want {FullRise}"
-                + (upAt is Vector3 u ? $" (its up pass met something at {World.FieldPortals.ToMs2(u)}, nothing there but climbables' meshes)" : " (no up pass met anything)"));
             if (l.IsRope) continue;
             // the other jumps meet the ladders' meshes as before: only the jump's up pass skips the ladder's body, so a jump back
             // or aside does not go into the ladder, and one with up and a side key (toward the ladder) takes the path it takes
