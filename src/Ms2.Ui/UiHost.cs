@@ -44,6 +44,13 @@ public sealed class UiHost
 
     readonly Dictionary<string, List<(object Fn, object Scope)>> bindings = new();
 
+    // In the client, every dialog shares main.gfx's single TooltipManager.ms_instance (GFxMovieMain::vfunc_4 ->
+    // GFxMovieTooltip::vfunc_3, gfxmoviemain.cpp:130, gfxmovietooltip.cpp:54), so m_tooltipID increments globally.
+    // Here each UiHost has its own FlashPlayer and TooltipManager starting at 0, so local IDs are remapped to
+    // globally unique monotonic IDs above small direct-caller IDs and cleaned up on Unload.
+    static int nextGlobalTooltipId = 1_000_000;
+    Dictionary<int, int> tooltipIds;
+
     public Runtime RT => Player.RT;
 
     /// <summary>The drag slots this movie's drag callbacks look up: its own controller's, or a shared stage's
@@ -151,6 +158,13 @@ public sealed class UiHost
         Model.AlignWidgets?.Remove(Controller);
         RT.Guard("vfunc_26 " + Id, Controller.RunUnload);
         if (Player?.HostLoader is { } loader) RT.Guard("unload " + Id, () => loader.unloadAndStop());
+        if (tooltipIds is { Count: > 0 })
+        {
+            if (Tooltips is { } t)
+                foreach (int globalId in tooltipIds.Values)
+                    RT.Guard("Tooltip unload", () => t.Call("destroyTooltip", new object[] { globalId }));
+            tooltipIds.Clear();
+        }
         Entity = null;
     }
 
@@ -180,7 +194,7 @@ public sealed class UiHost
         {
             // GFxMovieMain::vfunc_4 (gfxmoviemain.cpp:130): FindMovie(5)->vfunc_3(args[0], the rest), the tooltip movie
             if (args.Length > 0 && Tooltips is { } t)
-                RT.Guard("Tooltip", () => t.Call(Rt.ToString(args[0]), args.Skip(1).Select(FromAs).ToArray()));
+                RT.Guard("Tooltip", () => ForwardTooltip(t, args));
             return null;
         }
         if (ev == "MouseCursor")
@@ -219,6 +233,38 @@ public sealed class UiHost
         var ret = ReturnValue;
         ReturnValue = null;
         return ret == null ? null : ToAs(ret);
+    }
+
+    static bool IsNumericTooltipId(object v) => v is int or uint or double or float or long;
+
+    void ForwardTooltip(ITooltipMovie target, object[] args)
+    {
+        string method = Rt.ToString(args[0]);
+        int n = args.Length - 1;
+        if (n >= 1 && string.Equals(method, "createTooltip", StringComparison.OrdinalIgnoreCase) && IsNumericTooltipId(args[1]))
+        {
+            int localId = Rt.ToInt32(args[1]);
+            tooltipIds ??= new Dictionary<int, int>();
+            if (tooltipIds.TryGetValue(localId, out int oldGlobal))
+                target.Call("destroyTooltip", new object[] { oldGlobal });
+            int globalId = System.Threading.Interlocked.Increment(ref nextGlobalTooltipId);
+            tooltipIds[localId] = globalId;
+            var forwarded = new object[n];
+            forwarded[0] = globalId;
+            for (int i = 1; i < n; i++) forwarded[i] = FromAs(args[i + 1]);
+            target.Call(method, forwarded);
+            return;
+        }
+        if (n >= 1 && string.Equals(method, "destroyTooltip", StringComparison.OrdinalIgnoreCase) && IsNumericTooltipId(args[1]))
+        {
+            int localId = Rt.ToInt32(args[1]);
+            if (tooltipIds == null || !tooltipIds.Remove(localId, out int globalId)) return;
+            target.Call(method, new object[] { globalId });
+            return;
+        }
+        var raw = new object[n];
+        for (int i = 0; i < n; i++) raw[i] = FromAs(args[i + 1]);
+        target.Call(method, raw);
     }
 
     /// <summary>
