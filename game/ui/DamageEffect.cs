@@ -46,7 +46,11 @@ public sealed partial class DamageEffect : CanvasLayer
     const float DefaultSize = 1200;      // m_eff.width
 
     readonly MovieClipNode node;
+    readonly MovieClipNode[] clips;
     readonly Ms2.Ui.Hud.DamageEffectState state = new();
+    float appliedSpeed = 1f;
+    /// <summary>Plays a system UI sound key for the optional critical-HP audio cue (null = silent).</summary>
+    public Action<string> PlayAudio;
 
     public DamageEffect(UiAssets ui, ClientConstants constants, Vector2 window, int alphaOption)
     {
@@ -55,16 +59,29 @@ public sealed partial class DamageEffect : CanvasLayer
         MovieLayerHost.Bind(this, Ms2.Ui.CommonDepth.DamageEffect);   // UIDamageEffect's layer is 1 (m_2c, uidamageeffect.cpp:70)
         Offset = UiScale.MovieOrigin;
         state.Init(constants.Float("DamageEffectMinHPPercent", 0), alphaOption);   // the default is the client's constants block
+        state.SetUrgency(Settings.LowHpUrgency);
         try { node = new UiMovie(ui, "uidamageeffect").BuildClass("dmgeff_entity_effect"); }
         catch (Exception e) { GD.PushWarning("damage effect movie: " + e.Message); }
         if (node == null) return;
         Align(window);
-        foreach (var c in node.AllClips()) c.Loop();
+        clips = node.AllClips().ToArray();
+        for (int i = 0; i < clips.Length; i++) clips[i].Loop();
         node.Visible = false;
         AddChild(node);
     }
 
     public DamageEffect() { }
+
+    public override void _Ready() => Settings.CombatOptionsChanged += OnCombatOptionsChanged;
+    public override void _ExitTree() => Settings.CombatOptionsChanged -= OnCombatOptionsChanged;
+
+    void OnCombatOptionsChanged()
+    {
+        if (node == null) return;
+        state.SetUrgency(Settings.LowHpUrgency);
+        Show();
+        FireAudioIfDue();
+    }
 
     /// <summary>
     /// The movie's alignment for the window: setActualScale(stageWidth / m_defaultSize, stageHeight / m_defaultSize),
@@ -82,11 +99,12 @@ public sealed partial class DamageEffect : CanvasLayer
     }
 
     /// <summary>The local player's HP changed (vfunc_oa0_3).</summary>
-    public void Hp(long cur, long max)
+    public void Hp(long cur, long max, bool dead = false)
     {
         if (node == null) return;        // m_30 null: nothing
-        state.Hp(cur, max);
+        state.Hp(cur, max, dead);
         Show();
+        FireAudioIfDue();
     }
 
     /// <summary>FUN_141910660: off the status listeners, "onHide", low back to 0 (<see cref="Ms2.Ui.Hud.DamageEffectState.HideForObserving"/>).</summary>
@@ -98,11 +116,12 @@ public sealed partial class DamageEffect : CanvasLayer
     }
 
     /// <summary>FUN_141910700: back on the status listeners and the local player's HP (<see cref="Ms2.Ui.Hud.DamageEffectState.ShowAfterObserving"/>).</summary>
-    public void ShowAfterObserving((long Cur, long Max)? hp)
+    public void ShowAfterObserving((long Cur, long Max)? hp, bool dead = false)
     {
         if (node == null) return;        // m_30 null: nothing
-        state.ShowAfterObserving(hp);
+        state.ShowAfterObserving(hp, dead);
         Show();
+        FireAudioIfDue();
     }
 
     /// <summary>UIDamageEffect::SetAlpha (@0x141910b30) with the interface option damageEffectAlpha.</summary>
@@ -117,12 +136,24 @@ public sealed partial class DamageEffect : CanvasLayer
     {
         node.Visible = state.Visible;
         node.Modulate = new Color(1, 1, 1, (float)state.Alpha);
+        if (appliedSpeed != state.PulseSpeed)
+        {
+            appliedSpeed = state.PulseSpeed;
+            if (clips != null)
+                for (int i = 0; i < clips.Length; i++) clips[i].Speed = appliedSpeed;
+        }
+    }
+
+    void FireAudioIfDue()
+    {
+        if (state.ConsumeAudioCue()) PlayAudio?.Invoke(Ms2.Ui.Hud.DamageEffectState.CriticalAudioKey);
     }
 
     public override void _Process(double delta)
     {
-        if (node == null || !state.Tweening) return;
+        if (node == null || !state.NeedsProcess) return;
         state.Advance(delta * 1000);
         Show();
+        FireAudioIfDue();
     }
 }

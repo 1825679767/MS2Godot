@@ -594,4 +594,34 @@ public static class Settings
         }
         return otherwise;
     }
+
+    // ---- [combat] feel & readability options (Experimental -> Combat, off / original look by default) ---------------
+
+    /// <summary>Raised when a [combat] option is saved in Experimental options so live HUD nodes apply it at once.</summary>
+    public static event System.Action CombatOptionsChanged;
+    internal static void NotifyCombatOptionsChanged() => CombatOptionsChanged?.Invoke();
+
+    /// <summary>Progressive low-HP vignette urgency mode: Off (default, original flat alpha), Pulse, or PulseAudio.
+    /// [combat] low_hp_urgency in res://local.cfg or user://settings.cfg. Applies at once.</summary>
+    public static Ms2.Formats.Options.CombatOptions.LowHpUrgencyMode LowHpUrgency
+    {
+        get => lowHpUrgency ??= ParseLowHpUrgency(CfgText("combat", "low_hp_urgency"));
+        set => lowHpUrgency = value;
+    }
+    static Ms2.Formats.Options.CombatOptions.LowHpUrgencyMode? lowHpUrgency;
+    internal static Ms2.Formats.Options.CombatOptions.LowHpUrgencyMode ParseLowHpUrgency(string v)
+    {
+        var m = Ms2.Formats.Options.CombatOptions.ParseLowHpUrgency(v, out var known);
+        return known ? m : Unknown("low_hp_urgency", v, "off, pulse or pulse_audio", "off", m);
+    }
+
+    /// <summary>Whether <paramref name="key"/> is a [combat] option on the Experimental page.</summary>
+    public static bool IsCombatOption(string key) => key is "low_hp_urgency";
+
+    /// <summary>Where a [combat] option comes from: LocalCfg when res://local.cfg sets it, else Player.</summary>
+    public static Source SourceOfCombatOption(string key)
+    {
+        var local = new ConfigFile();
+        return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("combat", key) ? Source.LocalCfg : Source.Player;
+    }
 }

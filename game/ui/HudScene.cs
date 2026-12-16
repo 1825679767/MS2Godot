@@ -653,7 +653,10 @@ public partial class HudScene : Node, IUiStageHost
         u = UiScale.For(window);
         layer.Offset = UiScale.MovieOrigin;                                  // the movies' viewport (GFxMovie::vfunc_7)
         var constants = Ms2.Ui.FeatureElements.Constants(assets.Packs);
-        AddChild(damageEffect = new DamageEffect(assets, constants, window, GameOptions.Current.InterfaceOption.DamageEffectAlpha));                             // UIDamageEffect
+        AddChild(damageEffect = new DamageEffect(assets, constants, window, GameOptions.Current.InterfaceOption.DamageEffectAlpha)
+        {
+            PlayAudio = key => FieldAudio.Instance?.PlayUi(key),
+        });                             // UIDamageEffect
         damageEffect.Hp(data.Player.HpCurrent, data.Player.HpMax);
         var nameTag = playerNameTag = new PlayerNameTag(assets, constants, data.Player.Name, window);     // the own PC's UINameTag
         AddChild(nameTag);
@@ -4503,7 +4506,7 @@ public partial class HudScene : Node, IUiStageHost
             }
             if (changed.Contains(Ms2.Ui.StatusEvent.Hp))
             {
-                damageEffect?.Hp(model.Player.HpCur, model.Player.HpMax);
+                damageEffect?.Hp(model.Player.HpCur, model.Player.HpMax, live.Me.Dead);
                 playerBar?.Stat(model.Player.HpCur, model.Player.HpMax);
             }
         }
