@@ -113,4 +113,72 @@ public class UltrawideStageSizeTests
             Assert.That(new[] { b.X, b.Y, b.X + b.W, b.Y + b.H }, Is.EqualTo(new double[] { 0, 0, sw, sh }).Within(1.5), $"{w}x{h} layout {k}");
         }
     }
+
+    /// <summary>A cutscene movie open at a window, playing (setCinematic), with its skip prompt.</summary>
+    static (CutSceneCinematicController C, UiHost H, AsDisplayObject Skip, int StageW, int StageH, double L7) Cut(int size)
+    {
+        var (w, h) = Sizes[size];
+        var (f, sw, sh) = Window(w, h);
+        var c = new CutSceneCinematicController(new CutSceneCinematic()) { ClientWidth = w, ClientHeight = h, MovieScale = f };
+        var (host, p) = Open(c, sw, sh);
+        host.Invoke("setCinematic", (uint)1, "t");
+        for (int i = 0; i < 5; i++) p.Tick();
+        return (c, host, (AsDisplayObject)host.Get(host.Entity, "m_skip"), sw, sh, (w - h * 1.6) * 0.5 * f);
+    }
+
+    /// <summary>Below 2:1 the skip prompt sits where the movie's first setStageSize puts it (the authored 1660, plus
+    /// 2 * m_offsetX on the 4:3 and 16:10 branch: 1294 at 1024x768), and stays there on every further layout (a resize),
+    /// also with setSkip's shift for a short key label.</summary>
+    [Test]
+    [GameData]
+    public void CutsceneSkipStaysWhereTheMoviePutsIt([Values(0, 1, 2, 3)] int size)
+    {
+        var (c, host, skip, sw, sh, l7) = Cut(size);
+        var (w, h) = Sizes[size];
+        double expect = 1660 + (h * 1.6 < w && (double)h / w > 0.5 ? 0 : 2 * l7);
+        if (size == 3) Assert.That(expect, Is.EqualTo(1294).Within(1));
+        for (int k = 0; k < 3; k++)
+        {
+            c.Layout(sw, sh);
+            Assert.That(skip.x, Is.EqualTo(expect).Within(0.5), $"{w}x{h} layout {k}");
+        }
+        host.Invoke("setSkip", true, "ddd", "f");
+        double shifted = skip.x;
+        for (int k = 0; k < 3; k++)
+        {
+            c.Layout(sw, sh);
+            Assert.That(skip.x, Is.EqualTo(shifted).Within(0.5), $"{w}x{h} label shift, layout {k}");
+        }
+    }
+
+    /// <summary>On 2:1 and wider windows the skip prompt is on the screen, as far from its right edge as it is from the
+    /// 16:10 area's right edge on a 16:10 window (1920 - 1660 movie units), on every layout.</summary>
+    [Test]
+    [GameData]
+    public void CutsceneSkipOnScreenUltrawide([Values(4, 5, 6)] int size)
+    {
+        var (c, host, skip, sw, sh, _) = Cut(size);
+        for (int k = 0; k < 3; k++)
+        {
+            c.Layout(sw, sh);
+            double s = ((AsDisplayObject)host.Entity).ToGlobalMatrix().A;
+            double gx = skip.Parent.LocalToGlobal(skip.x, skip.y).X;
+            Assert.That(sw - gx, Is.EqualTo((1920 - 1660) * s).Within(3), $"{Sizes[size]} layout {k}");
+        }
+    }
+
+    /// <summary>On 2:1 and wider windows the cutscene background covers the whole stage width, on every layout.</summary>
+    [Test]
+    [GameData]
+    public void CutsceneBackgroundSpansUltrawideStage([Values(4, 5, 6)] int size)
+    {
+        var (c, host, _, sw, sh, _) = Cut(size);
+        var bg = host.Get(host.Entity, "m_bgLayer");
+        for (int k = 0; k < 3; k++)
+        {
+            c.Layout(sw, sh);
+            var b = Bounds(bg);
+            Assert.That(new[] { b.X, b.X + b.W }, Is.EqualTo(new double[] { 0, sw }).Within(1.5), $"{Sizes[size]} layout {k}");
+        }
+    }
 }
