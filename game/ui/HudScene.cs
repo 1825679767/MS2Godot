@@ -6022,6 +6022,7 @@ public partial class HudScene : Node, IUiStageHost
         quickSlotRefreshCount++;
         quickSlotRefreshUsTotal += us;
         if (us > quickSlotRefreshMaxUs) quickSlotRefreshMaxUs = us;
+        quickSlotFeedbackOverlay?.RecordQuickSlotRefresh(us);
     }
     /// <summary>The local player's AdditionalCliList (its buff strip part).</summary>
     Ms2.Ui.Skills.AdditionalBuffList ownBuffs;

@@ -175,6 +175,7 @@ public class QuickSlotFeedbackTests
                 (2, new QuickSlotEntry(103, 0, 0)),      // Buff skill
                 (3, new QuickSlotEntry(105, 0, 0)),      // Unlearned book skill
                 (4, new QuickSlotEntry(200, 20000001, 1)), // Potion item slot
+                (6, new QuickSlotEntry(999999, 0, 0)),     // Unmapped/iconless entry (visually empty)
             },
         });
         serverKeys.Apply(new Maple2.PacketLib.Tools.ByteReader(pkt));
@@ -199,6 +200,7 @@ public class QuickSlotFeedbackTests
         Assert.That(c.SlotReason(2), Is.EqualTo(SlotDisableReason.MissingBuff));
         Assert.That(c.SlotReason(3), Is.EqualTo(SlotDisableReason.Locked));
         Assert.That(c.SlotReason(5), Is.EqualTo(SlotDisableReason.None), "empty slot stays None");
+        Assert.That(c.SlotReason(6), Is.EqualTo(SlotDisableReason.None), "iconless slot shows no unusable cue");
 
         // Drop SP -> OnStatus queues refresh immediately; HasPendingSlotRefresh becomes true and FlushSlotRefresh clears it
         w.Sp = 5;
@@ -209,6 +211,7 @@ public class QuickSlotFeedbackTests
         c.FlushSlotRefresh();
         Assert.That(c.HasPendingSlotRefresh, Is.False);
         Assert.That(c.SlotReason(0), Is.EqualTo(SlotDisableReason.NoSp));
+        Assert.That(c.SlotReason(6), Is.EqualTo(SlotDisableReason.None), "iconless slot stays None after FlushSlotRefresh");
         Assert.That(c.SlotReasonsVersion, Is.GreaterThan(v0));
 
         // Switching from NoSp -> Cooldown while still gray bumps SlotReasonsVersion without needing a 200 ms delay

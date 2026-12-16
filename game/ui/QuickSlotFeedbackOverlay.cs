@@ -54,6 +54,7 @@ public sealed partial class QuickSlotFeedbackOverlay : Control
     readonly System.Collections.Generic.Dictionary<string, Texture2D> iconCache = new(System.StringComparer.OrdinalIgnoreCase);
 
     Font uiFont;
+    AsDisplayObject cachedSlotClip;
     int lastReasonsVersion = -1;
     int lastTrackerVersion = -1;
     float lastScale = -1f;
@@ -62,6 +63,22 @@ public sealed partial class QuickSlotFeedbackOverlay : Control
     int lastSlotMode = -1;
     bool lastMovieShown;
     bool anyCueVisible;
+    double lastEntityX = double.NaN, lastEntityY = double.NaN;
+    double lastSlotX = double.NaN, lastSlotY = double.NaN;
+    double lastStageW = double.NaN, lastStageH = double.NaN;
+
+    /// <summary>Live quickslot refresh timing telemetry (0 B), readable even while the overlay is dormant.</summary>
+    public long QuickSlotRefreshCount { get; private set; }
+    public double QuickSlotRefreshUsTotal { get; private set; }
+    public double QuickSlotRefreshMaxUs { get; private set; }
+    public double QuickSlotRefreshAvgUs => QuickSlotRefreshCount > 0 ? QuickSlotRefreshUsTotal / QuickSlotRefreshCount : 0;
+
+    public void RecordQuickSlotRefresh(double us)
+    {
+        QuickSlotRefreshCount++;
+        QuickSlotRefreshUsTotal += us;
+        if (us > QuickSlotRefreshMaxUs) QuickSlotRefreshMaxUs = us;
+    }
 
     public QuickSlotFeedbackOverlay() { }
 
@@ -146,6 +163,11 @@ public sealed partial class QuickSlotFeedbackOverlay : Control
         var view = movie.View;
         float scale = view.StageScale;
         Vector2 origin = view.GlobalPosition;
+        var entity = movie.Host?.Entity as AsDisplayObject;
+        double ex = entity?.x ?? 0, ey = entity?.y ?? 0;
+        var slotClip = cachedSlotClip ??= movie.Host?.Child("m_slot") as AsDisplayObject;
+        double sx = slotClip?.x ?? 0, sy = slotClip?.y ?? 0;
+        double sw = movie.Player?.StageW ?? 0, sh = movie.Player?.StageH ?? 0;
         bool cuesOn = Settings.QuickslotUnusableCues;
         int ver = controller.SlotReasonsVersion;
         int tVer = tracker?.VisualVersion ?? 0;
@@ -153,7 +175,10 @@ public sealed partial class QuickSlotFeedbackOverlay : Control
         int mode = controller.SlotMode;
 
         bool layoutDirty = shown != lastMovieShown || scale != lastScale || origin != lastOrigin
-            || expand != lastExpand || mode != lastSlotMode;
+            || expand != lastExpand || mode != lastSlotMode
+            || ex != lastEntityX || ey != lastEntityY
+            || sx != lastSlotX || sy != lastSlotY
+            || sw != lastStageW || sh != lastStageH;
         bool cuesDirty = cuesOn && (layoutDirty || ver != lastReasonsVersion);
         bool trackerDirty = trackerActive || tVer != lastTrackerVersion;
 
@@ -165,6 +190,12 @@ public sealed partial class QuickSlotFeedbackOverlay : Control
         lastOrigin = origin;
         lastExpand = expand;
         lastSlotMode = mode;
+        lastEntityX = ex;
+        lastEntityY = ey;
+        lastSlotX = sx;
+        lastSlotY = sy;
+        lastStageW = sw;
+        lastStageH = sh;
         lastTrackerVersion = tVer;
 
         if (cuesOn)
@@ -187,7 +218,7 @@ public sealed partial class QuickSlotFeedbackOverlay : Control
     void RebuildSlotRects(float scale, Vector2 origin)
     {
         anyCueVisible = false;
-        float pad = 2f * scale;
+        float pad = 3f * scale;
         for (int i = 0; i < MainPlayerInfoController.SlotCount; i++)
         {
             slotVisible[i] = false;

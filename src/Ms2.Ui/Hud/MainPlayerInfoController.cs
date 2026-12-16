@@ -545,6 +545,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         shownIcon[i] = icon;                                                    // m_strIcon = GetIconName() (:817)
         cooling[i] = remain > 0f;                                               // m_bCooling (:860)
         if (s.Replacement() is { } r && r.Icon.Length != 0) icon = r.Icon;    // FUN_141761530: the replacement's own icon
+        slotHasIcon[i] = !string.IsNullOrEmpty(icon);
         if (Model.IsFeatureEnabled(PetRankFeature))
         {
             if (item != null && w.ItemData(item.Id) is { IsPetItem: true })
@@ -561,7 +562,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         d.Add(("grayColor", gray ? 1 : 0));
         d.Add(("itemCount", count));
         shown[i] = (gray, count, s.RechargeRemaining);
-        SetSlotReason(i, reason);
+        SetSlotReason(i, slotHasIcon[i] ? reason : Skills.SlotDisableReason.None);
         d.Add(("itemPcBang", s.IsPcBangItem ? 1 : 0));
         d.Add(("itemLock", 0));                                                 // FUN_14175cc60 returns 0
         d.Add(("shortcutKey", Model.Keys.GetKeyName(hotkey)));
@@ -657,7 +658,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     /// <summary>The icon each slot last showed (SkillSlot m_strIcon), whether its element effect is cleared (m_bUsable, false
     /// until the first clear) and whether it shows a cooldown (m_bCooling).</summary>
     readonly string[] shownIcon = new string[SlotCount];
-    readonly bool[] elementCleared = new bool[SlotCount], cooling = new bool[SlotCount];
+    readonly bool[] elementCleared = new bool[SlotCount], cooling = new bool[SlotCount], slotHasIcon = new bool[SlotCount];
     /// <summary>The gray state, item count and recharge count each slot last showed (SkillSlot m_nDisabled, m_nItemCount,
     /// m_nRecharge).</summary>
     readonly (bool Gray, int ItemCount, int Recharge)[] shown = new (bool, int, int)[SlotCount];
@@ -719,7 +720,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
                     else
                     {
                         var reason = Skills.SkillSlotState.DisableReasonOf(w, (uint)e.SkillId, e.ItemId, e.ItemUid, Hotkey(i));
-                        SetSlotReason(i, reason);
+                        SetSlotReason(i, slotHasIcon[i] ? reason : Skills.SlotDisableReason.None);
                         if ((reason != Skills.SlotDisableReason.None) != was.Gray)
                             changed = true;
                     }
@@ -761,13 +762,14 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         bool gray = e.IsEmpty ? s.IsDisabled(Hotkey(i)) : reason != Skills.SlotDisableReason.None;
         bool changed = gray != shown[i].Gray;
         shown[i].Gray = gray;
-        SetSlotReason(i, reason);
         ulong key = s.SkillId;
         var own = s.SkillId != 0 ? s.W.Tables.GetSkillData(s.SkillId) : null;
+        string effectiveIcon;
         if (s.Replacement() is { } r)
         {
             changed = true;
             string icon = r.Icon ?? "";
+            effectiveIcon = icon;
             if (r.DisableChangeSkillIconEffect)
             {
                 Host?.Invoke(o, "clearElementEffectV2", icon, gray, true);
@@ -784,6 +786,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         else
         {
             string icon = s.IconName();
+            effectiveIcon = icon;
             if (shownIcon[i] != icon) { shownIcon[i] = icon; changed = true; }
             if (changed || !elementCleared[i])
             {
@@ -792,6 +795,8 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
             }
             if (own != null) key = own.CooldownKey;
         }
+        slotHasIcon[i] = !string.IsNullOrEmpty(effectiveIcon);
+        SetSlotReason(i, slotHasIcon[i] ? reason : Skills.SlotDisableReason.None);
         if (s.NotifyCooldownStart(key, out float remain, out float total))
         {
             Host?.Invoke(o, "onCooldownStart", (double)remain, (double)total);
@@ -1193,6 +1198,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     {
         slotFields[i] = default;
         fixedSlots[i] = false;
+        slotHasIcon[i] = false;
         SetSlotReason(i, Skills.SlotDisableReason.None);
     }
 
