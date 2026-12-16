@@ -476,6 +476,8 @@ public static class Settings
     /// <summary>
     /// Clears cached <c>user://settings.cfg</c> values after an import so subsequent reads reflect the restored file,
     /// notifies listeners if live flags (such as Streamer Mode) changed, and reapplies live renderer settings.
+    /// Maintenance note: whenever a new cached static field is added to <see cref="Settings"/>, reset it here too so
+    /// Settings Import refreshes it without requiring a restart.
     /// </summary>
     public static void ReloadFromDisk()
     {

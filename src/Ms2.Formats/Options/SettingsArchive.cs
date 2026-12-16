@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.IO.Compression;
+using System.Text;
 using System.Text.Json;
+using System.Xml;
 using System.Xml.Linq;
 
 namespace Ms2.Formats.Options;
@@ -65,14 +67,21 @@ public sealed record SettingsImportResult(
     ulong? TargetCharacterId);
 
 /// <summary>
-/// Pure-C# settings export and import (no Godot dependency): bundles <c>settings.cfg</c>, <c>GameOption.xml</c>,
+/// Pure-C# settings export and import (no Godot dependency): bundles sanitized <c>settings.cfg</c> (without
+/// <c>[paths]</c>), sanitized <c>GameOption.xml</c> (without login username/character identity in <c>&lt;connect&gt;</c>),
 /// keyboard + gamepad keybinds (<c>keybinds.xml</c>), and optional per-character UI layout / chat tabs / options
-/// (<c>character/*.xml</c>, <c>account/*.xml</c>) into either a single <c>.zip</c> archive or a directory, and restores
-/// them onto the same or another character after automatically backing up the current set first.
+/// (<c>character/*.xml</c>, <c>account/*.xml</c>) into either a single <c>.zip</c> archive or a directory.
+/// Import validates the manifest and every payload before writing anything, preserves the target install's local
+/// <c>[paths]</c> and <c>&lt;connect&gt;</c> identity, backs up the current set first, writes via temp+rename, and
+/// rolls back all touched files if any write fails.
 /// </summary>
 public static class SettingsArchive
 {
     public const int CurrentFormatVersion = 1;
+    public const int MaxEntries = 256;
+    public const int MaxSingleFileBytes = 2 * 1024 * 1024;
+    public const int MaxTotalBytes = 16 * 1024 * 1024;
+
     public const string ManifestFileName = "manifest.json";
     public const string SettingsCfgEntry = "settings.cfg";
     public const string GameOptionXmlEntry = "GameOption.xml";
@@ -82,6 +91,11 @@ public static class SettingsArchive
     const string CharacterPrefix = "character/";
 
     static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
+    static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+    static readonly HashSet<string> ConnectIdentityAttrs = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "UserName", "CharName", "CharSN", "CharList", "WorldName", "Channel",
+    };
 
     sealed class ManifestDto
     {
@@ -145,37 +159,55 @@ public static class SettingsArchive
     }
 
     /// <summary>Parses a <c>keybinds.xml</c> document produced by <see cref="SerializeKeybindsXml"/>.</summary>
-    public static List<KeyBindEntry> ParseKeybindsXml(string xml)
+    public static List<KeyBindEntry> ParseKeybindsXml(string xml) =>
+        TryParseKeybindsXmlStrict(xml, out var list, out _) ? list : new List<KeyBindEntry>();
+
+    static bool TryParseKeybindsXmlStrict(string xml, out List<KeyBindEntry> list, out string error)
     {
-        var list = new List<KeyBindEntry>();
-        if (string.IsNullOrWhiteSpace(xml)) return list;
-        try
+        list = new List<KeyBindEntry>();
+        error = null;
+        if (string.IsNullOrWhiteSpace(xml))
         {
-            var doc = XDocument.Parse(xml);
-            var root = doc.Root;
-            if (root == null || !string.Equals(root.Name.LocalName, "KeyBinds", StringComparison.OrdinalIgnoreCase))
-                return list;
-            foreach (var el in root.Elements("key"))
+            error = "keybinds.xml is empty.";
+            return false;
+        }
+        if (!TryParseSecureXml(xml, out var doc, out error))
+        {
+            error = "Invalid keybinds.xml: " + error;
+            return false;
+        }
+        var root = doc.Root;
+        if (root == null || !string.Equals(root.Name.LocalName, "KeyBinds", StringComparison.OrdinalIgnoreCase))
+        {
+            error = "keybinds.xml root element must be <KeyBinds>.";
+            return false;
+        }
+        foreach (var el in root.Elements())
+        {
+            if (!string.Equals(el.Name.LocalName, "key", StringComparison.OrdinalIgnoreCase))
             {
-                if (!int.TryParse((string)el.Attribute("keyCode"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int key))
-                    continue;
-                int.TryParse((string)el.Attribute("type"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int type);
-                long.TryParse((string)el.Attribute("code"), NumberStyles.Integer, CultureInfo.InvariantCulture, out long code);
-                int.TryParse((string)el.Attribute("slot"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int slot);
-                int.TryParse((string)el.Attribute("priority"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int priority);
-                list.Add(new KeyBindEntry(key, type, code, slot, priority));
+                error = $"Unexpected element <{el.Name.LocalName}> in keybinds.xml.";
+                return false;
             }
+            if (!int.TryParse((string)el.Attribute("keyCode"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int key))
+            {
+                error = "keybinds.xml entry is missing a valid integer keyCode.";
+                return false;
+            }
+            int.TryParse((string)el.Attribute("type"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int type);
+            long.TryParse((string)el.Attribute("code"), NumberStyles.Integer, CultureInfo.InvariantCulture, out long code);
+            int.TryParse((string)el.Attribute("slot"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int slot);
+            int.TryParse((string)el.Attribute("priority"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int priority);
+            list.Add(new KeyBindEntry(key, type, code, slot, priority));
         }
-        catch (System.Xml.XmlException)
-        {
-            return list;
-        }
-        return list;
+        return true;
     }
 
     /// <summary>
-    /// Exports settings, keybinds, GameOption.xml and optional per-character/account files into either a <c>.zip</c>
-    /// file (when <paramref name="destinationPath"/> ends with <c>.zip</c>) or a directory.
+    /// Exports sanitized settings, keybinds, GameOption.xml and optional per-character/account files into either a
+    /// <c>.zip</c> file (when <paramref name="destinationPath"/> ends with <c>.zip</c>) or a directory.
+    /// Never exports <c>[paths]</c> from <c>settings.cfg</c> or login/character identity attributes from
+    /// <c>GameOption.xml</c>'s <c>&lt;connect&gt;</c> element.
     /// </summary>
     public static SettingsExportResult Export(string destinationPath, SettingsExportOptions options)
     {
@@ -192,13 +224,20 @@ public static class SettingsArchive
 
         if (!string.IsNullOrWhiteSpace(options.SettingsCfgPath) && File.Exists(options.SettingsCfgPath))
         {
-            entries.Add((SettingsCfgEntry, File.ReadAllBytes(options.SettingsCfgPath)));
-            hasSettingsCfg = true;
+            string rawCfg = File.ReadAllText(options.SettingsCfgPath, Encoding.UTF8);
+            string sanitizedCfg = StripPathsSection(rawCfg);
+            if (!string.IsNullOrWhiteSpace(sanitizedCfg))
+            {
+                entries.Add((SettingsCfgEntry, StrictUtf8.GetBytes(sanitizedCfg)));
+                hasSettingsCfg = true;
+            }
         }
 
         if (!string.IsNullOrWhiteSpace(options.GameOptionXmlPath) && File.Exists(options.GameOptionXmlPath))
         {
-            entries.Add((GameOptionXmlEntry, File.ReadAllBytes(options.GameOptionXmlPath)));
+            byte[] rawXml = File.ReadAllBytes(options.GameOptionXmlPath);
+            byte[] sanitizedXml = SanitizeGameOptionXml(rawXml);
+            entries.Add((GameOptionXmlEntry, sanitizedXml));
             hasGameOptionXml = true;
         }
 
@@ -206,16 +245,15 @@ public static class SettingsArchive
         if (options.Keybinds != null && options.Keybinds.Count > 0)
         {
             string xml = SerializeKeybindsXml(options.Keybinds);
-            entries.Add((KeybindsXmlEntry, System.Text.Encoding.UTF8.GetBytes(xml)));
+            entries.Add((KeybindsXmlEntry, StrictUtf8.GetBytes(xml)));
             keybindCount = options.Keybinds.Count;
         }
         else if (FindFallbackKeybindsFile(options) is { } fallbackPath && File.Exists(fallbackPath))
         {
             string xml = File.ReadAllText(fallbackPath);
-            var parsed = ParseKeybindsXml(xml);
-            if (parsed.Count > 0)
+            if (TryParseKeybindsXmlStrict(xml, out var parsed, out _) && parsed.Count > 0)
             {
-                entries.Add((KeybindsXmlEntry, System.Text.Encoding.UTF8.GetBytes(xml)));
+                entries.Add((KeybindsXmlEntry, StrictUtf8.GetBytes(xml)));
                 keybindCount = parsed.Count;
             }
         }
@@ -302,14 +340,14 @@ public static class SettingsArchive
                 string outPath = Path.Combine(full, entryPath.Replace('/', Path.DirectorySeparatorChar));
                 string outDir = Path.GetDirectoryName(outPath);
                 if (!string.IsNullOrEmpty(outDir)) Directory.CreateDirectory(outDir);
-                File.WriteAllBytes(outPath, bytes);
+                WriteAtomic(outPath, bytes);
             }
         }
 
         return new SettingsExportResult(destinationPath, isZip, entries.Count, keybindCount, accountFiles.Count, characterFiles.Count);
     }
 
-    /// <summary>Inspects a zip archive or folder without modifying any local settings.</summary>
+    /// <summary>Inspects and strictly validates a zip archive or folder without modifying any local settings.</summary>
     public static SettingsArchiveSummary Inspect(string sourcePath)
     {
         if (string.IsNullOrWhiteSpace(sourcePath))
@@ -318,7 +356,7 @@ public static class SettingsArchive
         {
             var payload = ReadSource(sourcePath, out string error);
             if (error != null) return Invalid(error);
-            return Summarize(payload);
+            return ValidateAndSummarize(payload, out _);
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or JsonException)
         {
@@ -327,9 +365,10 @@ public static class SettingsArchive
     }
 
     /// <summary>
-    /// Automatically backs up the current settings set to <see cref="SettingsImportOptions.BackupDirectoryPath"/> and
-    /// then restores the archive contents from <paramref name="sourcePath"/> (zip or folder), optionally remapping
-    /// per-character files onto a different target character.
+    /// Validates the entire archive before touching disk, backs up the current set to
+    /// <see cref="SettingsImportOptions.BackupDirectoryPath"/>, merges imported settings while preserving the target
+    /// install's local <c>[paths]</c> and <c>&lt;connect&gt;</c> identity, writes atomically via temp+rename, and rolls
+    /// back all touched files if any write fails.
     /// </summary>
     public static SettingsImportResult Import(string sourcePath, SettingsImportOptions options)
     {
@@ -339,9 +378,10 @@ public static class SettingsArchive
         if (string.IsNullOrWhiteSpace(options.BackupDirectoryPath))
             throw new ArgumentException("Backup directory path is required.", nameof(options));
 
+        // Phase 1: Read and strictly validate the entire archive BEFORE touching any file on disk.
         var payload = ReadSource(sourcePath, out string error);
         if (error != null) throw new InvalidDataException(error);
-        var summary = Summarize(payload);
+        var summary = ValidateAndSummarize(payload, out var importedKeybinds);
         if (!summary.Valid) throw new InvalidDataException(summary.Error);
 
         // Determine target character: explicit target wins, else archive's source character (if any).
@@ -353,7 +393,68 @@ public static class SettingsArchive
             targetChar = null;
         }
 
-        // Step 1: Always back up the current set first before overwriting anything.
+        // Phase 2: Prepare all final merged file bytes and planned deletions in memory.
+        var plannedWrites = new List<(string Path, byte[] Bytes)>();
+        var plannedDeletes = new List<string>();
+        bool restoredCfg = false;
+        bool restoredGameOpt = false;
+        var restoredAccount = new List<string>();
+        var restoredCharacter = new List<string>();
+
+        if (payload.TryGetValue(SettingsCfgEntry, out var cfgBytes) && !string.IsNullOrWhiteSpace(options.SettingsCfgPath))
+        {
+            string existingCfg = File.Exists(options.SettingsCfgPath) ? File.ReadAllText(options.SettingsCfgPath, Encoding.UTF8) : "";
+            string importedCfg = StrictUtf8.GetString(cfgBytes);
+            string mergedCfg = MergeSettingsCfgPreservingPaths(existingCfg, importedCfg);
+            plannedWrites.Add((Path.GetFullPath(options.SettingsCfgPath), StrictUtf8.GetBytes(mergedCfg)));
+            restoredCfg = true;
+        }
+
+        if (payload.TryGetValue(GameOptionXmlEntry, out var gameOptBytes) && !string.IsNullOrWhiteSpace(options.GameOptionXmlPath))
+        {
+            byte[] existingGameOpt = File.Exists(options.GameOptionXmlPath) ? File.ReadAllBytes(options.GameOptionXmlPath) : null;
+            byte[] mergedGameOpt = MergeGameOptionXmlPreservingConnect(existingGameOpt, gameOptBytes);
+            plannedWrites.Add((Path.GetFullPath(options.GameOptionXmlPath), mergedGameOpt));
+            restoredGameOpt = true;
+        }
+
+        if (targetAcct.HasValue && targetChar.HasValue && !string.IsNullOrWhiteSpace(options.ConfigRootPath))
+        {
+            string acctDir = Path.Combine(options.ConfigRootPath, targetAcct.Value.ToString(CultureInfo.InvariantCulture));
+            string charDir = Path.Combine(acctDir, targetChar.Value.ToString(CultureInfo.InvariantCulture));
+
+            foreach (var name in summary.AccountFiles)
+            {
+                if (!payload.TryGetValue(AccountPrefix + name, out var bytes)) continue;
+                plannedWrites.Add((Path.GetFullPath(Path.Combine(acctDir, name)), bytes));
+                restoredAccount.Add(name);
+            }
+
+            if (summary.CharacterFiles.Count > 0)
+            {
+                bool hasChatFiles = false;
+                foreach (var name in summary.CharacterFiles)
+                    if (name.StartsWith("MessengerDialog", StringComparison.OrdinalIgnoreCase)) { hasChatFiles = true; break; }
+                if (hasChatFiles && Directory.Exists(charDir))
+                {
+                    foreach (var existing in Directory.EnumerateFiles(charDir, "*.xml", SearchOption.TopDirectoryOnly))
+                    {
+                        string existingName = Path.GetFileName(existing);
+                        if (existingName.StartsWith("MessengerDialog", StringComparison.OrdinalIgnoreCase))
+                            plannedDeletes.Add(Path.GetFullPath(existing));
+                    }
+                }
+
+                foreach (var name in summary.CharacterFiles)
+                {
+                    if (!payload.TryGetValue(CharacterPrefix + name, out var bytes)) continue;
+                    plannedWrites.Add((Path.GetFullPath(Path.Combine(charDir, name)), bytes));
+                    restoredCharacter.Add(name);
+                }
+            }
+        }
+
+        // Phase 3: Always back up the current set first before overwriting anything.
         Directory.CreateDirectory(options.BackupDirectoryPath);
         string backupPath = BuildUniqueBackupPath(options.BackupDirectoryPath);
         Export(backupPath, new SettingsExportOptions(
@@ -364,68 +465,33 @@ public static class SettingsArchive
             targetChar,
             options.CurrentKeybinds));
 
-        // Step 2: Restore global files.
-        bool restoredCfg = false;
-        if (payload.TryGetValue(SettingsCfgEntry, out var cfgBytes) && !string.IsNullOrWhiteSpace(options.SettingsCfgPath))
+        // Phase 4: Snapshot exact pre-import bytes of every touched path for atomic rollback on failure.
+        var rollback = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        foreach (var path in plannedDeletes)
+            if (!rollback.ContainsKey(path) && File.Exists(path)) rollback[path] = File.ReadAllBytes(path);
+        foreach (var (path, _) in plannedWrites)
+            if (!rollback.ContainsKey(path)) rollback[path] = File.Exists(path) ? File.ReadAllBytes(path) : null;
+
+        try
         {
-            WriteAtomic(options.SettingsCfgPath, cfgBytes);
-            restoredCfg = true;
+            foreach (var delPath in plannedDeletes)
+                if (File.Exists(delPath)) File.Delete(delPath);
+
+            foreach (var (writePath, bytes) in plannedWrites)
+                WriteAtomic(writePath, bytes);
         }
-
-        bool restoredGameOpt = false;
-        if (payload.TryGetValue(GameOptionXmlEntry, out var gameOptBytes) && !string.IsNullOrWhiteSpace(options.GameOptionXmlPath))
+        catch
         {
-            WriteAtomic(options.GameOptionXmlPath, gameOptBytes);
-            restoredGameOpt = true;
-        }
-
-        // Step 3: Parse keybinds (keyboard + gamepad).
-        var importedKeybinds = new List<KeyBindEntry>();
-        if (payload.TryGetValue(KeybindsXmlEntry, out var keybindBytes))
-        {
-            string xml = System.Text.Encoding.UTF8.GetString(keybindBytes);
-            importedKeybinds = ParseKeybindsXml(xml);
-        }
-
-        // Step 4: Restore account and per-character files (remapped onto target character if chosen).
-        var restoredAccount = new List<string>();
-        var restoredCharacter = new List<string>();
-        if (targetAcct.HasValue && targetChar.HasValue && !string.IsNullOrWhiteSpace(options.ConfigRootPath))
-        {
-            string acctDir = Path.Combine(options.ConfigRootPath, targetAcct.Value.ToString(CultureInfo.InvariantCulture));
-            string charDir = Path.Combine(acctDir, targetChar.Value.ToString(CultureInfo.InvariantCulture));
-
-            foreach (var name in summary.AccountFiles)
+            foreach (var (path, oldBytes) in rollback)
             {
-                if (!payload.TryGetValue(AccountPrefix + name, out var bytes)) continue;
-                WriteAtomic(Path.Combine(acctDir, name), bytes);
-                restoredAccount.Add(name);
-            }
-
-            if (summary.CharacterFiles.Count > 0)
-            {
-                // If the archive carries chat layout files, clear stale MessengerDialog*.xml files in the target folder
-                // so removed/extra chat windows do not linger alongside the imported layout.
-                bool hasChatFiles = false;
-                foreach (var name in summary.CharacterFiles)
-                    if (name.StartsWith("MessengerDialog", StringComparison.OrdinalIgnoreCase)) { hasChatFiles = true; break; }
-                if (hasChatFiles && Directory.Exists(charDir))
+                try
                 {
-                    foreach (var existing in Directory.EnumerateFiles(charDir, "*.xml", SearchOption.TopDirectoryOnly))
-                    {
-                        string existingName = Path.GetFileName(existing);
-                        if (existingName.StartsWith("MessengerDialog", StringComparison.OrdinalIgnoreCase))
-                            File.Delete(existing);
-                    }
+                    if (oldBytes != null) WriteAtomic(path, oldBytes);
+                    else if (File.Exists(path)) File.Delete(path);
                 }
-
-                foreach (var name in summary.CharacterFiles)
-                {
-                    if (!payload.TryGetValue(CharacterPrefix + name, out var bytes)) continue;
-                    WriteAtomic(Path.Combine(charDir, name), bytes);
-                    restoredCharacter.Add(name);
-                }
+                catch { }
             }
+            throw;
         }
 
         return new SettingsImportResult(
@@ -438,6 +504,214 @@ public static class SettingsArchive
             targetAcct,
             targetChar);
     }
+
+    // ---- settings.cfg sanitization, validation, and [paths] preservation -------------------------------------------
+
+    static bool TryValidateSettingsCfg(byte[] bytes, out string text, out string error)
+    {
+        text = null;
+        error = null;
+        try
+        {
+            text = StrictUtf8.GetString(bytes);
+        }
+        catch (DecoderFallbackException)
+        {
+            error = "settings.cfg is not valid UTF-8 text.";
+            return false;
+        }
+        if (text.IndexOf('\0') >= 0)
+        {
+            error = "settings.cfg contains NUL bytes.";
+            return false;
+        }
+        if (!TryParseIniSections(text, out _, out error))
+        {
+            error = "settings.cfg has invalid syntax: " + error;
+            return false;
+        }
+        return true;
+    }
+
+    static bool TryParseIniSections(string text, out List<(string Section, List<string> Lines)> sections, out string error)
+    {
+        sections = new List<(string, List<string>)>();
+        error = null;
+        string currentSection = "";
+        List<string> currentLines = null;
+        int lineNo = 0;
+
+        using var sr = new StringReader(text ?? "");
+        string line;
+        while ((line = sr.ReadLine()) != null)
+        {
+            lineNo++;
+            string trimmed = line.Trim();
+            if (trimmed.Length == 0 || trimmed.StartsWith(';') || trimmed.StartsWith('#'))
+                continue;
+            if (trimmed.StartsWith('[') && trimmed.EndsWith(']') && trimmed.Length >= 3)
+            {
+                currentSection = trimmed[1..^1].Trim();
+                if (currentSection.Length == 0 || currentSection.IndexOfAny(new[] { '[', ']' }) >= 0)
+                {
+                    error = $"invalid section header at line {lineNo}.";
+                    return false;
+                }
+                currentLines = FindOrCreateSection(sections, currentSection);
+                continue;
+            }
+            int eq = trimmed.IndexOf('=');
+            if (eq <= 0 || currentLines == null)
+            {
+                error = $"expected key=value inside a section at line {lineNo}.";
+                return false;
+            }
+            currentLines.Add(trimmed);
+        }
+        return true;
+    }
+
+    static List<string> FindOrCreateSection(List<(string Section, List<string> Lines)> sections, string name)
+    {
+        for (int i = 0; i < sections.Count; i++)
+            if (string.Equals(sections[i].Section, name, StringComparison.OrdinalIgnoreCase))
+                return sections[i].Lines;
+        var list = new List<string>();
+        sections.Add((name, list));
+        return list;
+    }
+
+    static string StripPathsSection(string rawCfg)
+    {
+        if (!TryParseIniSections(rawCfg, out var sections, out _)) return "";
+        return FormatIniSections(sections, includePaths: false);
+    }
+
+    static string MergeSettingsCfgPreservingPaths(string existingTargetCfg, string importedCfg)
+    {
+        var merged = new List<(string Section, List<string> Lines)>();
+        if (TryParseIniSections(existingTargetCfg, out var existingSections, out _))
+        {
+            foreach (var (sec, lines) in existingSections)
+                if (string.Equals(sec, "paths", StringComparison.OrdinalIgnoreCase) && lines.Count > 0)
+                    merged.Add((sec, new List<string>(lines)));
+        }
+        if (TryParseIniSections(importedCfg, out var importedSections, out _))
+        {
+            foreach (var (sec, lines) in importedSections)
+                if (!string.Equals(sec, "paths", StringComparison.OrdinalIgnoreCase) && lines.Count > 0)
+                    merged.Add((sec, new List<string>(lines)));
+        }
+        return FormatIniSections(merged, includePaths: true);
+    }
+
+    static string FormatIniSections(List<(string Section, List<string> Lines)> sections, bool includePaths)
+    {
+        var sb = new StringBuilder();
+        bool first = true;
+        foreach (var (sec, lines) in sections)
+        {
+            if (!includePaths && string.Equals(sec, "paths", StringComparison.OrdinalIgnoreCase)) continue;
+            if (lines.Count == 0) continue;
+            if (!first) sb.Append('\n');
+            first = false;
+            sb.Append('[').Append(sec).Append("]\n");
+            foreach (var l in lines) sb.Append(l).Append('\n');
+        }
+        return sb.ToString();
+    }
+
+    // ---- GameOption.xml sanitization and <connect> preservation ----------------------------------------------------
+
+    static byte[] SanitizeGameOptionXml(byte[] rawBytes)
+    {
+        string text = StrictUtf8.GetString(rawBytes);
+        if (!TryParseSecureXml(text, out var doc, out string err))
+            throw new InvalidDataException("Invalid GameOption.xml: " + err);
+        StripConnectIdentity(doc);
+        return SerializeXml(doc);
+    }
+
+    static byte[] MergeGameOptionXmlPreservingConnect(byte[] existingTargetBytes, byte[] importedBytes)
+    {
+        string importedText = StrictUtf8.GetString(importedBytes);
+        if (!TryParseSecureXml(importedText, out var importedDoc, out string err))
+            throw new InvalidDataException("Invalid imported GameOption.xml: " + err);
+
+        StripConnectIdentity(importedDoc);
+
+        if (existingTargetBytes != null && existingTargetBytes.Length > 0)
+        {
+            try
+            {
+                string existingText = StrictUtf8.GetString(existingTargetBytes);
+                if (TryParseSecureXml(existingText, out var existingDoc, out _)
+                    && existingDoc.Root?.Element("connect") is { } existingConnect
+                    && importedDoc.Root != null)
+                {
+                    importedDoc.Root.Elements("connect").Remove();
+                    importedDoc.Root.Add(new XElement(existingConnect));
+                }
+            }
+            catch { }
+        }
+
+        return SerializeXml(importedDoc);
+    }
+
+    static void StripConnectIdentity(XDocument doc)
+    {
+        if (doc?.Root == null) return;
+        foreach (var connect in doc.Root.Elements("connect").ToList())
+        {
+            foreach (var attr in connect.Attributes().ToList())
+            {
+                if (ConnectIdentityAttrs.Contains(attr.Name.LocalName))
+                    attr.Remove();
+            }
+            if (!connect.HasAttributes && !connect.HasElements)
+                connect.Remove();
+        }
+    }
+
+    static byte[] SerializeXml(XDocument doc) =>
+        StrictUtf8.GetBytes((doc.Declaration != null ? doc.Declaration + "\n" : "") + doc.Root);
+
+    static bool TryParseSecureXml(string xml, out XDocument doc, out string error)
+    {
+        doc = null;
+        error = null;
+        if (string.IsNullOrWhiteSpace(xml))
+        {
+            error = "XML is empty.";
+            return false;
+        }
+        try
+        {
+            var settings = new XmlReaderSettings
+            {
+                DtdProcessing = DtdProcessing.Prohibit,
+                XmlResolver = null,
+                MaxCharactersFromEntities = 1024,
+            };
+            using var sr = new StringReader(xml);
+            using var reader = XmlReader.Create(sr, settings);
+            doc = XDocument.Load(reader, LoadOptions.None);
+            if (doc.Root == null)
+            {
+                error = "XML has no root element.";
+                return false;
+            }
+            return true;
+        }
+        catch (XmlException ex)
+        {
+            error = ex.Message;
+            return false;
+        }
+    }
+
+    // ---- File & zip I/O with strict caps and parity ----------------------------------------------------------------
 
     static string FindFallbackKeybindsFile(SettingsExportOptions options)
     {
@@ -471,31 +745,58 @@ public static class SettingsArchive
         string dir = Path.GetDirectoryName(full);
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
         string tmp = full + ".tmp";
-        File.WriteAllBytes(tmp, bytes);
-        File.Move(tmp, full, overwrite: true);
+        try
+        {
+            File.WriteAllBytes(tmp, bytes);
+            File.Move(tmp, full, overwrite: true);
+        }
+        catch
+        {
+            if (File.Exists(tmp)) try { File.Delete(tmp); } catch { }
+            throw;
+        }
     }
 
     static Dictionary<string, byte[]> ReadSource(string sourcePath, out string error)
     {
         error = null;
         var map = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        long totalBytes = 0;
+
         if (Directory.Exists(sourcePath))
         {
             string rootFull = Path.GetFullPath(sourcePath);
-            ReadDirectoryFlat(rootFull, "", map, ref error);
+            // Reject any unexpected subdirectory under root (only account/ and character/ permitted).
+            foreach (var sub in Directory.EnumerateDirectories(rootFull, "*", SearchOption.TopDirectoryOnly))
+            {
+                string name = Path.GetFileName(sub);
+                if (!string.Equals(name, "account", StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(name, "character", StringComparison.OrdinalIgnoreCase))
+                {
+                    error = $"Unsupported archive subfolder: {name}";
+                    return null;
+                }
+                if (IsSymlink(sub)) { error = $"Archive contains a symlinked folder: {name}"; return null; }
+                if (Directory.EnumerateDirectories(sub).Any())
+                {
+                    error = $"Archive subfolder '{name}' must not contain nested directories.";
+                    return null;
+                }
+            }
+
+            ReadDirectoryFlat(rootFull, "", map, ref totalBytes, ref error);
             if (error != null) return null;
+
             string acctDir = Path.Combine(rootFull, "account");
             if (Directory.Exists(acctDir))
             {
-                if (IsSymlink(acctDir)) { error = "Archive contains a symlinked account folder."; return null; }
-                ReadDirectoryFlat(acctDir, AccountPrefix, map, ref error);
+                ReadDirectoryFlat(acctDir, AccountPrefix, map, ref totalBytes, ref error);
                 if (error != null) return null;
             }
             string charDir = Path.Combine(rootFull, "character");
             if (Directory.Exists(charDir))
             {
-                if (IsSymlink(charDir)) { error = "Archive contains a symlinked character folder."; return null; }
-                ReadDirectoryFlat(charDir, CharacterPrefix, map, ref error);
+                ReadDirectoryFlat(charDir, CharacterPrefix, map, ref totalBytes, ref error);
                 if (error != null) return null;
             }
             return map;
@@ -509,91 +810,180 @@ public static class SettingsArchive
 
         using var fs = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read);
         using var zip = new ZipArchive(fs, ZipArchiveMode.Read, leaveOpen: false);
+        int entryCount = 0;
         foreach (var entry in zip.Entries)
         {
             if (string.IsNullOrEmpty(entry.Name)) continue; // directory entry
+            if (++entryCount > MaxEntries)
+            {
+                error = $"Archive exceeds maximum entry count ({MaxEntries}).";
+                return null;
+            }
             if (!TryNormalizeArchiveEntry(entry.FullName, out string normalized))
             {
                 error = $"Unsafe or unsupported archive entry: {entry.FullName}";
                 return null;
             }
-            using var ms = new MemoryStream();
+            if (map.ContainsKey(normalized))
+            {
+                error = $"Duplicate archive entry: {normalized}";
+                return null;
+            }
             using var es = entry.Open();
-            es.CopyTo(ms);
-            map[normalized] = ms.ToArray();
+            var bytes = ReadBoundedBytes(es, MaxSingleFileBytes, ref totalBytes, out error);
+            if (error != null) return null;
+            map[normalized] = bytes;
         }
         return map;
     }
 
-    static void ReadDirectoryFlat(string dir, string prefix, Dictionary<string, byte[]> map, ref string error)
+    static void ReadDirectoryFlat(string dir, string prefix, Dictionary<string, byte[]> map, ref long totalBytes, ref string error)
     {
         foreach (var file in Directory.EnumerateFiles(dir, "*", SearchOption.TopDirectoryOnly))
         {
+            if (map.Count >= MaxEntries)
+            {
+                error = $"Archive exceeds maximum entry count ({MaxEntries}).";
+                return;
+            }
             if (IsSymlink(file)) { error = $"Archive contains a symlinked file: {Path.GetFileName(file)}"; return; }
             string candidate = prefix + Path.GetFileName(file);
-            if (!TryNormalizeArchiveEntry(candidate, out string normalized)) continue;
-            map[normalized] = File.ReadAllBytes(file);
+            if (!TryNormalizeArchiveEntry(candidate, out string normalized))
+            {
+                error = $"Unsafe or unsupported archive entry: {candidate}";
+                return;
+            }
+            using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+            var bytes = ReadBoundedBytes(fs, MaxSingleFileBytes, ref totalBytes, out error);
+            if (error != null) return;
+            map[normalized] = bytes;
         }
+    }
+
+    static byte[] ReadBoundedBytes(Stream stream, int maxFileBytes, ref long totalBytes, out string error)
+    {
+        error = null;
+        using var ms = new MemoryStream();
+        var buf = new byte[8192];
+        int fileBytes = 0;
+        while (true)
+        {
+            int read = stream.Read(buf, 0, buf.Length);
+            if (read == 0) break;
+            fileBytes += read;
+            totalBytes += read;
+            if (fileBytes > maxFileBytes)
+            {
+                error = $"Archive entry exceeds maximum size ({maxFileBytes} bytes).";
+                return null;
+            }
+            if (totalBytes > MaxTotalBytes)
+            {
+                error = $"Archive exceeds maximum total uncompressed size ({MaxTotalBytes} bytes).";
+                return null;
+            }
+            ms.Write(buf, 0, read);
+        }
+        return ms.ToArray();
     }
 
     static bool IsSymlink(string path) =>
         (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
 
-    static SettingsArchiveSummary Summarize(Dictionary<string, byte[]> payload)
+    static SettingsArchiveSummary ValidateAndSummarize(Dictionary<string, byte[]> payload, out List<KeyBindEntry> parsedKeybinds)
     {
+        parsedKeybinds = new List<KeyBindEntry>();
         if (payload == null || payload.Count == 0)
             return Invalid("Archive is empty.");
 
-        int version = CurrentFormatVersion;
-        string exportedUtc = "";
-        ulong? srcAcct = null;
-        ulong? srcChar = null;
+        // 1) Require manifest.json with 1 <= FormatVersion <= CurrentFormatVersion.
+        if (!payload.TryGetValue(ManifestFileName, out var manifestBytes))
+            return Invalid("Archive is missing manifest.json.");
 
-        if (payload.TryGetValue(ManifestFileName, out var manifestBytes))
+        ManifestDto m;
+        try
         {
-            var m = JsonSerializer.Deserialize<ManifestDto>(manifestBytes);
-            if (m != null)
-            {
-                if (m.FormatVersion > CurrentFormatVersion)
-                    return Invalid($"Unsupported archive version {m.FormatVersion}.");
-                version = m.FormatVersion > 0 ? m.FormatVersion : CurrentFormatVersion;
-                exportedUtc = m.ExportedUtc ?? "";
-                if (ulong.TryParse(m.SourceAccountId, NumberStyles.None, CultureInfo.InvariantCulture, out ulong a)) srcAcct = a;
-                if (ulong.TryParse(m.SourceCharacterId, NumberStyles.None, CultureInfo.InvariantCulture, out ulong c)) srcChar = c;
-            }
+            m = JsonSerializer.Deserialize<ManifestDto>(manifestBytes);
+        }
+        catch (JsonException ex)
+        {
+            return Invalid("Invalid manifest.json: " + ex.Message);
+        }
+        if (m == null || m.FormatVersion < 1 || m.FormatVersion > CurrentFormatVersion)
+            return Invalid($"Unsupported archive version {m?.FormatVersion ?? 0}.");
+
+        string exportedUtc = m.ExportedUtc ?? "";
+        ulong? srcAcct = ulong.TryParse(m.SourceAccountId, NumberStyles.None, CultureInfo.InvariantCulture, out ulong a) ? a : null;
+        ulong? srcChar = ulong.TryParse(m.SourceCharacterId, NumberStyles.None, CultureInfo.InvariantCulture, out ulong c) ? c : null;
+
+        // 2) Validate settings.cfg payload (strict UTF-8 + INI syntax).
+        bool hasCfg = payload.TryGetValue(SettingsCfgEntry, out var cfgBytes);
+        if (hasCfg && !TryValidateSettingsCfg(cfgBytes, out _, out string cfgErr))
+            return Invalid(cfgErr);
+
+        // 3) Validate GameOption.xml payload (secure XML parse + <ms2> root).
+        bool hasGameOpt = payload.TryGetValue(GameOptionXmlEntry, out var gameOptBytes);
+        if (hasGameOpt)
+        {
+            string xmlText;
+            try { xmlText = StrictUtf8.GetString(gameOptBytes); }
+            catch (DecoderFallbackException) { return Invalid("GameOption.xml is not valid UTF-8."); }
+            if (!TryParseSecureXml(xmlText, out var doc, out string xmlErr))
+                return Invalid("Invalid GameOption.xml: " + xmlErr);
+            if (!string.Equals(doc.Root?.Name.LocalName, "ms2", StringComparison.OrdinalIgnoreCase))
+                return Invalid("GameOption.xml root element must be <ms2>.");
         }
 
-        bool hasCfg = payload.ContainsKey(SettingsCfgEntry);
-        bool hasGameOpt = payload.ContainsKey(GameOptionXmlEntry);
-        int keybinds = payload.TryGetValue(KeybindsXmlEntry, out var kbBytes)
-            ? ParseKeybindsXml(System.Text.Encoding.UTF8.GetString(kbBytes)).Count
-            : 0;
+        // 4) Validate keybinds.xml payload strictly.
+        if (payload.TryGetValue(KeybindsXmlEntry, out var kbBytes))
+        {
+            string kbText;
+            try { kbText = StrictUtf8.GetString(kbBytes); }
+            catch (DecoderFallbackException) { return Invalid("keybinds.xml is not valid UTF-8."); }
+            if (!TryParseKeybindsXmlStrict(kbText, out parsedKeybinds, out string kbErr))
+                return Invalid(kbErr);
+        }
 
+        // 5) Validate every account/*.xml and character/*.xml payload strictly.
         var accountFiles = new List<string>();
         var characterFiles = new List<string>();
-        foreach (var k in payload.Keys)
+        foreach (var (k, bytes) in payload)
         {
             if (k.StartsWith(AccountPrefix, StringComparison.Ordinal))
+            {
+                string xmlText;
+                try { xmlText = StrictUtf8.GetString(bytes); }
+                catch (DecoderFallbackException) { return Invalid($"{k} is not valid UTF-8."); }
+                if (!TryParseSecureXml(xmlText, out _, out string xmlErr))
+                    return Invalid($"Invalid XML in {k}: {xmlErr}");
                 accountFiles.Add(k.Substring(AccountPrefix.Length));
+            }
             else if (k.StartsWith(CharacterPrefix, StringComparison.Ordinal))
+            {
+                string xmlText;
+                try { xmlText = StrictUtf8.GetString(bytes); }
+                catch (DecoderFallbackException) { return Invalid($"{k} is not valid UTF-8."); }
+                if (!TryParseSecureXml(xmlText, out _, out string xmlErr))
+                    return Invalid($"Invalid XML in {k}: {xmlErr}");
                 characterFiles.Add(k.Substring(CharacterPrefix.Length));
+            }
         }
         accountFiles.Sort(StringComparer.OrdinalIgnoreCase);
         characterFiles.Sort(StringComparer.OrdinalIgnoreCase);
 
-        if (!hasCfg && !hasGameOpt && keybinds == 0 && accountFiles.Count == 0 && characterFiles.Count == 0)
+        if (!hasCfg && !hasGameOpt && parsedKeybinds.Count == 0 && accountFiles.Count == 0 && characterFiles.Count == 0)
             return Invalid("Archive contains no MS2Godot settings files.");
 
         return new SettingsArchiveSummary(
             Valid: true,
             Error: null,
-            FormatVersion: version,
+            FormatVersion: m.FormatVersion,
             ExportedUtc: exportedUtc,
             SourceAccountId: srcAcct,
             SourceCharacterId: srcChar,
             HasSettingsCfg: hasCfg,
             HasGameOptionXml: hasGameOpt,
-            KeybindCount: keybinds,
+            KeybindCount: parsedKeybinds.Count,
             AccountFiles: accountFiles,
             CharacterFiles: characterFiles);
     }

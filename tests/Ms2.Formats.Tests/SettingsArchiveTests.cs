@@ -193,4 +193,190 @@ public sealed class SettingsArchiveTests
         Assert.That(page.OnMovieCall("OnOwnAction", new object[] { "m_unknown" }), Is.EqualTo(0));
         Assert.That(store.Invoked, Is.EqualTo(new[] { "export_settings", "import_settings" }));
     }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void ExportStripsConnectUserNameAndLocalPathsAndImportPreservesTargetMachineValues(bool useZip)
+    {
+        string srcUser = Path.Combine(workDir, "src-user");
+        string srcConfig = Path.Combine(srcUser, "Config");
+        Directory.CreateDirectory(srcConfig);
+        string srcCfg = Path.Combine(srcUser, "settings.cfg");
+        string srcGameOpt = Path.Combine(srcConfig, "GameOption.xml");
+
+        File.WriteAllText(srcCfg,
+            "[paths]\ndata=\"/local/alice/MS2/Data\"\nnifxml=\"/local/alice/nif.xml\"\n\n[privacy]\nstreamer_mode=true\n[alerts]\nalert_flash=true\n");
+        File.WriteAllText(srcGameOpt,
+            "<ms2><option version=\"21\" /><graphic fullscreen=\"0\" /><connect Region=\"NA\" WorldName=\"SecretWorld\" Channel=\"7\" UserName=\"alice_secret_login\" CharName=\"AliceMain\" CharSN=\"424242\" CharList=\"424242,999999\" LoginByLocaleName=\"1\" /></ms2>");
+
+        string archive = useZip
+            ? Path.Combine(workDir, "sanitized.zip")
+            : Path.Combine(workDir, "sanitized-dir");
+
+        SettingsArchive.Export(archive, new SettingsExportOptions(srcCfg, srcGameOpt, srcConfig));
+
+        // Verify exported payload contains NO login username, character identity, or local OS paths.
+        string exportedCfg, exportedGameOpt;
+        if (useZip)
+        {
+            using var zip = ZipFile.OpenRead(archive);
+            using var rc = new StreamReader(zip.GetEntry("settings.cfg")!.Open());
+            exportedCfg = rc.ReadToEnd();
+            using var rg = new StreamReader(zip.GetEntry("GameOption.xml")!.Open());
+            exportedGameOpt = rg.ReadToEnd();
+        }
+        else
+        {
+            exportedCfg = File.ReadAllText(Path.Combine(archive, "settings.cfg"));
+            exportedGameOpt = File.ReadAllText(Path.Combine(archive, "GameOption.xml"));
+        }
+
+        Assert.That(exportedCfg, Does.Not.Contain("[paths]"));
+        Assert.That(exportedCfg, Does.Not.Contain("/local/alice"));
+        Assert.That(exportedCfg, Does.Contain("streamer_mode=true"));
+
+        Assert.That(exportedGameOpt, Does.Not.Contain("alice_secret_login"));
+        Assert.That(exportedGameOpt, Does.Not.Contain("AliceMain"));
+        Assert.That(exportedGameOpt, Does.Not.Contain("424242"));
+        Assert.That(exportedGameOpt, Does.Not.Contain("SecretWorld"));
+        Assert.That(exportedGameOpt, Does.Contain("fullscreen=\"0\""));
+
+        // Import onto a second machine with its own [paths] and <connect UserName>: both must be preserved!
+        string dstUser = Path.Combine(workDir, "dst-user");
+        string dstConfig = Path.Combine(dstUser, "Config");
+        Directory.CreateDirectory(dstConfig);
+        string dstCfg = Path.Combine(dstUser, "settings.cfg");
+        string dstGameOpt = Path.Combine(dstConfig, "GameOption.xml");
+
+        File.WriteAllText(dstCfg,
+            "[paths]\ndata=\"/local/bob/GameData\"\nnifxml=\"/local/bob/nif.xml\"\n\n[privacy]\nstreamer_mode=false\n");
+        File.WriteAllText(dstGameOpt,
+            "<ms2><option version=\"21\" /><graphic fullscreen=\"1\" /><connect Region=\"KR\" WorldName=\"BobWorld\" Channel=\"2\" UserName=\"bob_login\" CharSN=\"777\" CharList=\"777\" LoginByLocaleName=\"0\" /></ms2>");
+
+        SettingsArchive.Import(archive, new SettingsImportOptions(
+            dstCfg, dstGameOpt, dstConfig, Path.Combine(dstUser, "backups")));
+
+        string mergedCfg = File.ReadAllText(dstCfg);
+        Assert.That(mergedCfg, Does.Contain("/local/bob/GameData"), "target data path preserved");
+        Assert.That(mergedCfg, Does.Contain("/local/bob/nif.xml"), "target nifxml path preserved");
+        Assert.That(mergedCfg, Does.Contain("streamer_mode=true"), "imported setting applied");
+        Assert.That(mergedCfg, Does.Contain("alert_flash=true"), "imported setting applied");
+
+        string mergedGameOpt = File.ReadAllText(dstGameOpt);
+        Assert.That(mergedGameOpt, Does.Contain("fullscreen=\"0\""), "imported game option applied");
+        Assert.That(mergedGameOpt, Does.Contain("UserName=\"bob_login\""), "target login username preserved");
+        Assert.That(mergedGameOpt, Does.Contain("WorldName=\"BobWorld\""), "target connect world preserved");
+        Assert.That(mergedGameOpt, Does.Not.Contain("alice_secret_login"));
+    }
+
+    [Test]
+    public void RejectsMissingManifestInvalidVersionCorruptPayloadsAndUnexpectedFolderFiles()
+    {
+        // 1) Missing manifest.json
+        string noManifestZip = Path.Combine(workDir, "no-manifest.zip");
+        using (var zip = ZipFile.Open(noManifestZip, ZipArchiveMode.Create))
+        {
+            using var w = new StreamWriter(zip.CreateEntry("settings.cfg").Open());
+            w.Write("[privacy]\nstreamer_mode=true\n");
+        }
+        Assert.That(SettingsArchive.Inspect(noManifestZip).Valid, Is.False, "missing manifest rejected");
+
+        // 2) FormatVersion <= 0 and > CurrentFormatVersion
+        foreach (int badVer in new[] { 0, -1, 99 })
+        {
+            string badVerZip = Path.Combine(workDir, $"bad-ver-{badVer}.zip");
+            using (var zip = ZipFile.Open(badVerZip, ZipArchiveMode.Create))
+            {
+                using (var w = new StreamWriter(zip.CreateEntry("manifest.json").Open()))
+                    w.Write($"{{\"FormatVersion\":{badVer}}}");
+                using (var w = new StreamWriter(zip.CreateEntry("settings.cfg").Open()))
+                    w.Write("[privacy]\nstreamer_mode=true\n");
+            }
+            Assert.That(SettingsArchive.Inspect(badVerZip).Valid, Is.False, $"FormatVersion {badVer} rejected");
+        }
+
+        // 3) Corrupt GameOption.xml
+        string badXmlZip = Path.Combine(workDir, "bad-xml.zip");
+        using (var zip = ZipFile.Open(badXmlZip, ZipArchiveMode.Create))
+        {
+            using (var w = new StreamWriter(zip.CreateEntry("manifest.json").Open()))
+                w.Write("{\"FormatVersion\":1}");
+            using (var w = new StreamWriter(zip.CreateEntry("GameOption.xml").Open()))
+                w.Write("<ms2><broken");
+        }
+        Assert.That(SettingsArchive.Inspect(badXmlZip).Valid, Is.False, "corrupt GameOption.xml rejected");
+
+        // 4) Corrupt keybinds.xml
+        string badKeysZip = Path.Combine(workDir, "bad-keys.zip");
+        using (var zip = ZipFile.Open(badKeysZip, ZipArchiveMode.Create))
+        {
+            using (var w = new StreamWriter(zip.CreateEntry("manifest.json").Open()))
+                w.Write("{\"FormatVersion\":1}");
+            using (var w = new StreamWriter(zip.CreateEntry("keybinds.xml").Open()))
+                w.Write("not valid xml at all");
+        }
+        Assert.That(SettingsArchive.Inspect(badKeysZip).Valid, Is.False, "corrupt keybinds.xml rejected");
+
+        // 5) Binary garbage in settings.cfg
+        string badCfgZip = Path.Combine(workDir, "bad-cfg.zip");
+        using (var zip = ZipFile.Open(badCfgZip, ZipArchiveMode.Create))
+        {
+            using (var w = new StreamWriter(zip.CreateEntry("manifest.json").Open()))
+                w.Write("{\"FormatVersion\":1}");
+            using (var s = zip.CreateEntry("settings.cfg").Open())
+                s.Write(new byte[] { 0x00, 0xFF, 0xFE, 0x01, 0x02 });
+        }
+        Assert.That(SettingsArchive.Inspect(badCfgZip).Valid, Is.False, "binary garbage settings.cfg rejected");
+
+        // 6) DTD/XXE rejected in XML
+        string dtdZip = Path.Combine(workDir, "dtd.zip");
+        using (var zip = ZipFile.Open(dtdZip, ZipArchiveMode.Create))
+        {
+            using (var w = new StreamWriter(zip.CreateEntry("manifest.json").Open()))
+                w.Write("{\"FormatVersion\":1}");
+            using (var w = new StreamWriter(zip.CreateEntry("GameOption.xml").Open()))
+                w.Write("<!DOCTYPE foo [<!ENTITY xxe \"boom\">]><ms2 />");
+        }
+        Assert.That(SettingsArchive.Inspect(dtdZip).Valid, Is.False, "DTD XML rejected");
+
+        // 7) Folder mode rejects unexpected file (parity with zip mode)
+        string badFolder = Path.Combine(workDir, "bad-folder");
+        Directory.CreateDirectory(badFolder);
+        File.WriteAllText(Path.Combine(badFolder, "manifest.json"), "{\"FormatVersion\":1}");
+        File.WriteAllText(Path.Combine(badFolder, "settings.cfg"), "[privacy]\nstreamer_mode=true\n");
+        File.WriteAllText(Path.Combine(badFolder, "unexpected.exe"), "nope");
+        Assert.That(SettingsArchive.Inspect(badFolder).Valid, Is.False, "unexpected file in folder rejected");
+    }
+
+    [Test]
+    public void FailedMidImportRollsBackPreviousFilesUntouched()
+    {
+        string userRoot = Path.Combine(workDir, "rollback-user");
+        string configRoot = Path.Combine(userRoot, "Config");
+        Directory.CreateDirectory(configRoot);
+        string cfgPath = Path.Combine(userRoot, "settings.cfg");
+        string gameOptPath = Path.Combine(configRoot, "GameOption.xml");
+        SeedUserDir(userRoot, 1001, 2002);
+
+        string zipPath = Path.Combine(workDir, "good.zip");
+        SettingsArchive.Export(zipPath, new SettingsExportOptions(cfgPath, gameOptPath, configRoot, 1001, 2002));
+
+        // Overwrite with distinct "old" values on target
+        string oldCfg = "[privacy]\nstreamer_mode=false\n";
+        string oldGameOpt = "<ms2><option version=\"21\" /><graphic fullscreen=\"1\" /></ms2>";
+        File.WriteAllText(cfgPath, oldCfg);
+        File.WriteAllText(gameOptPath, oldGameOpt);
+
+        // Make one character file destination a directory so writing it throws mid-import!
+        string poisonDir = Path.Combine(configRoot, "1001", "2002", "InventoryDialog.xml");
+        if (File.Exists(poisonDir)) File.Delete(poisonDir);
+        Directory.CreateDirectory(poisonDir);
+
+        Assert.Catch<Exception>(() => SettingsArchive.Import(zipPath, new SettingsImportOptions(
+            cfgPath, gameOptPath, configRoot, Path.Combine(userRoot, "backups"), 1001, 2002)));
+
+        // Earlier writes (settings.cfg and GameOption.xml) must be rolled back to their exact pre-import content!
+        Assert.That(File.ReadAllText(cfgPath), Is.EqualTo(oldCfg), "settings.cfg rolled back on mid-import failure");
+        Assert.That(File.ReadAllText(gameOptPath), Is.EqualTo(oldGameOpt), "GameOption.xml rolled back on mid-import failure");
+    }
 }
