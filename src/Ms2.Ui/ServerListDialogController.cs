@@ -177,6 +177,54 @@ public sealed class ServerListDialogController : UiController
         return true;
     }
 
+    /// <summary>
+    /// Steps the selected server by <paramref name="delta"/> (-1 up, +1 down) for gamepad navigation (improvement over
+    /// UIServerListDialog, which only accepts mouse clicks on server rows). Rebuilds the server and channel lists to keep
+    /// the movie highlight in sync.
+    /// </summary>
+    public bool StepServer(int delta)
+    {
+        if (IsClosed || Connecting || orderedServers.Count == 0 || delta == 0) return false;
+        int cur = orderedServers.FindIndex(s => s.Name == ServerName);
+        int next = cur < 0 ? 0 : Math.Clamp(cur + delta, 0, orderedServers.Count - 1);
+        if (next == cur) return false;
+        var chosen = orderedServers[next];
+        ServerName = chosen.Name;
+        ServerId = Math.Max(chosen.ServerId, 1);
+        Channel = 1;
+        BuildServerList();
+        var (rows, selectedIndex) = BuildChannelListArray(chosen, Channel);
+        if (Host?.Entity != null) Host.Invoke("buildChannelList", new AsArray(Host.RT, rows), selectedIndex);
+        return true;
+    }
+
+    /// <summary>
+    /// Steps the selected channel on the current server by <paramref name="delta"/> (-1 prev, +1 next) for gamepad
+    /// navigation (improvement over UIServerListDialog, which only accepts mouse clicks on channels).
+    /// </summary>
+    public bool StepChannel(int delta)
+    {
+        if (IsClosed || Connecting || delta == 0 || string.IsNullOrEmpty(ServerName) || !servers.TryGetValue(ServerName, out var server)) return false;
+        var ids = ChannelList.Build(server.Channels.Select(c => (int)c), Channel, ChannelLimit(), GmGrade());
+        if (ids.Count == 0) return false;
+        int cur = ids.IndexOf(Channel);
+        int next = cur < 0 ? 0 : Math.Clamp(cur + delta, 0, ids.Count - 1);
+        if (next == cur) return false;
+        SetChannel(ids[next]);
+        var (rows, selectedIndex) = BuildChannelListArray(server, Channel);
+        if (Host?.Entity != null) Host.Invoke("buildChannelList", new AsArray(Host.RT, rows), selectedIndex);
+        return true;
+    }
+
+    /// <summary>Triggers the dialog's Back-to-Login popdown (OnSceneLogin, uiserverlistdialog.cpp:414-418) for pad Cancel.</summary>
+    public bool BackToLogin()
+    {
+        if (IsClosed || Connecting) return false;
+        SceneId = SceneLoginId;
+        TriggerPopdown();
+        return true;
+    }
+
     /// <summary>BuildServerList (@0x141ad1d20, uiserverlistdialog.cpp:452-499).</summary>
     public void BuildServerList()
     {

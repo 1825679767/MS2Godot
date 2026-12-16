@@ -1,0 +1,269 @@
+using System;
+using Godot;
+using Ms2.Ui;
+using Ms2Godot.Movement;
+using Ms2Godot.Ui.Create;
+
+namespace Ms2Godot.Ui;
+
+/// <summary>
+/// Persistent root-level gamepad host for front-end scenes (Launcher, Login, Server List, Character Select, Character
+/// Create) and their modal overlays (<see cref="MessageBoxLayer"/>, <see cref="FrontEndOptions"/>).
+/// <para>Original client: MS2InputService::OnTick (@0x140d8a880, ms2inputservice.cpp:153-210) is only enabled after a
+/// character's CharacterOption.xml loads, and in this port <see cref="HudScene.TickPad"/> only runs inside a field.</para>
+/// <para>Intentional improvement over original: activates when <see cref="PadPoll.Enabled"/> is true or when any joypad
+/// button/stick input arrives on pad 0 in a front-end scene, yields completely to <see cref="HudScene"/> once in a field,
+/// and does nothing (0 B/frame) for keyboard/mouse-only sessions.</para>
+/// </summary>
+public partial class FrontEndPadLayer : Node
+{
+    const int PadCursorKind = 10;   // ToggleCursorMode @0x140d8bd00
+
+    static FrontEndPadLayer instance;
+    static readonly bool Headless = DisplayServer.GetName() == "headless";
+
+    readonly FrontEndPad frontEnd = new();
+    bool padSeen;
+    bool activeInFrontEnd;
+    bool cursorShown;
+
+    /// <summary>True once joypad input has been observed in a front-end scene during this session.</summary>
+    public static bool PadSeenInFrontEnd => instance is { padSeen: true };
+
+    /// <summary>Ensures the persistent front-end pad host exists under the scene tree root.</summary>
+    public static FrontEndPadLayer Ensure(Node any)
+    {
+        if (instance != null && IsInstanceValid(instance)) return instance;
+        if (any?.GetTree()?.Root is not { } root) return null;
+        instance = new FrontEndPadLayer { Name = "FrontEndPadLayer", ProcessMode = ProcessModeEnum.Always };
+        root.CallDeferred(Node.MethodName.AddChild, instance);
+        return instance;
+    }
+
+    public override void _ExitTree()
+    {
+        if (cursorShown) ShowPadCursor(false);
+        ReleaseHeldClicks();
+        if (instance == this) instance = null;
+    }
+
+    public override void _Input(InputEvent e)
+    {
+        if (e is InputEventJoypadButton { Device: 0 } jb)
+        {
+            if (jb.Pressed) ActivateOnPadInput();
+            ConsumeOnLauncherInCursorMode();
+        }
+        else if (e is InputEventJoypadMotion { Device: 0 } jm)
+        {
+            bool active = jm.Axis is JoyAxis.TriggerLeft or JoyAxis.TriggerRight
+                ? GamePadKeys.AnalogDown(jm.AxisValue)
+                : MathF.Abs(jm.AxisValue) >= PadInput.DeadZone;
+            if (active) ActivateOnPadInput();
+            ConsumeOnLauncherInCursorMode();
+        }
+    }
+
+    void ActivateOnPadInput()
+    {
+        if (!padSeen)
+        {
+            padSeen = true;
+            PadPoll.Watch();
+        }
+    }
+
+    // On LauncherScene (native Godot Controls), Godot's built-in ui_* bindings react to joypad events directly.
+    // While virtual cursor mode is active, consume joypad events so native focus does not fight the cursor.
+    void ConsumeOnLauncherInCursorMode()
+    {
+        if (PadInput.Shared.CursorMode && GetTree().CurrentScene is LauncherScene && GetViewport() is { } vp)
+            vp.SetInputAsHandled();
+    }
+
+    public override void _Process(double delta)
+    {
+        var scene = GetTree().CurrentScene;
+        if (scene is HudScene)
+        {
+            if (activeInFrontEnd) LeaveFrontEnd();
+            return;
+        }
+
+        if (!PadPoll.Enabled && !padSeen && !cursorShown && !frontEnd.HasHeldClick) return;
+
+        var pad = PadPoll.Poll(null, forcePoll: true);
+        activeInFrontEnd = true;
+
+        var gp = GameOptions.GamePad;
+        var step = frontEnd.Tick(pad, PadPoll.Kind, gp.SensitivityH, gp.SensitivityV, (float)(delta * 60.0));
+        if (!pad.Present) ReleasePadClicks(pad);
+
+        bool cursor = pad.Present && pad.CursorMode;
+        if (cursor != cursorShown) ShowPadCursor(cursor);
+
+        ApplyCursor(step.Cursor);
+        ApplyNavigation(scene, step);
+    }
+
+    void LeaveFrontEnd()
+    {
+        activeInFrontEnd = false;
+        ReleaseHeldClicks();
+        if (cursorShown) ShowPadCursor(false);
+        var shared = PadInput.Shared;
+        if (shared.CursorMode || !PadPoll.Enabled) shared.Clear();
+    }
+
+    void ReleaseHeldClicks()
+    {
+        bool confirmLeft = frontEnd.Reset();
+        var pad = PadInput.Shared;
+        pad.LetGoClicks();
+        bool left = confirmLeft, right = false;
+        if (pad.TakeClickRelease(out bool pl, out bool pr)) { left |= pl; right |= pr; }
+        if (!left && !right) return;
+        var at = CursorPos();
+        if (left) SendMouseButton(MouseButton.Left, false, at);
+        if (right) SendMouseButton(MouseButton.Right, false, at);
+    }
+
+    void ReleasePadClicks(PadInput pad)
+    {
+        if (!pad.TakeClickRelease(out bool left, out bool right)) return;
+        var at = CursorPos();
+        if (left) SendMouseButton(MouseButton.Left, false, at);
+        if (right) SendMouseButton(MouseButton.Right, false, at);
+    }
+
+    void ApplyCursor(in PadInput.CursorStep s)
+    {
+        if (s.Dx == 0 && s.Dy == 0 && !s.LeftDown && !s.LeftUp && !s.RightDown && !s.RightUp && s.Wheel == 0) return;
+        var size = Headless ? (Vector2I)GetViewport().GetVisibleRect().Size : DisplayServer.WindowGetSize();
+        var at = CursorPos();
+        if (s.Dx != 0 || s.Dy != 0)
+        {
+            at = new Vector2I(Mathf.Clamp(at.X + s.Dx, 0, Mathf.Max(0, size.X - 1)), Mathf.Clamp(at.Y + s.Dy, 0, Mathf.Max(0, size.Y - 1)));
+            if (Headless)
+                Input.ParseInputEvent(new InputEventMouseMotion { Position = at, GlobalPosition = at });
+            else
+                Input.WarpMouse(at);
+        }
+        if (s.LeftDown || s.LeftUp) SendMouseButton(MouseButton.Left, s.LeftDown, at);
+        if (s.RightDown || s.RightUp) SendMouseButton(MouseButton.Right, s.RightDown, at);
+        if (s.Wheel != 0) SendWheel(s.Wheel, at);
+    }
+
+    void ApplyNavigation(Node scene, in FrontEndPad.Step s)
+    {
+        if (!s.Confirm && !s.Cancel && !s.TabNext && s.NavX == 0 && s.NavY == 0) return;
+
+        // 1. Modal message box always has top priority (UIMessageBox::vfunc_13).
+        if (MessageBoxLayer.Instance?.Shown == true)
+        {
+            if (s.NavX < 0) SendKey(Key.Left);
+            else if (s.NavX > 0) SendKey(Key.Right);
+            if (s.NavY < 0) SendKey(Key.Up);
+            else if (s.NavY > 0) SendKey(Key.Down);
+            if (s.TabNext) SendKey(Key.Tab);
+            if (s.Confirm) SendKey(Key.Enter);
+            if (s.Cancel) SendKey(Key.Escape);
+            return;
+        }
+
+        // 2. Front-end options dialog (Login / Character Select).
+        if ((scene is LoginScene { Options.IsOpen: true }) || (scene is CharacterListScene { Options.IsOpen: true }))
+        {
+            if (s.Cancel) SendKey(Key.Escape);
+            return;
+        }
+
+        // 3. Scene-specific front-end navigation.
+        switch (scene)
+        {
+            case LauncherScene:
+                // Native Godot Controls already handle D-pad/left-stick ui_up/down/left/right and South ui_accept.
+                if (s.Cancel) SendKey(Key.Escape);
+                else if (s.TabNext) SendKey(Key.Tab);
+                break;
+
+            case LoginScene login:
+                if (login.ServerListOpen)
+                {
+                    if (s.NavY != 0) login.ServerList.StepServer(s.NavY);
+                    if (s.NavX != 0) login.ServerList.StepChannel(s.NavX);
+                    if (s.Confirm) SendKey(Key.Enter);
+                    else if (s.Cancel) login.ServerList.BackToLogin();
+                }
+                else
+                {
+                    if (s.Confirm) SendKey(Key.Enter);
+                    else if (s.Cancel) SendKey(Key.Escape);
+                    else if (s.TabNext || s.NavY != 0) SendKey(Key.Tab);
+                }
+                break;
+
+            case CharacterListScene list:
+                if (s.NavY != 0) list.PadStepRow(s.NavY);
+                if (s.Confirm) SendKey(Key.Enter);
+                else if (s.Cancel) SendKey(Key.Escape);
+                break;
+
+            case CharacterCreateScene create:
+                if (create.GuideMovieOpen)
+                {
+                    if (s.Confirm) SendKey(Key.Enter);
+                    else if (s.Cancel) SendKey(Key.Escape);
+                }
+                else if (CharacterCreateScene.OnCreatePage)
+                {
+                    if (s.NavX != 0) create.PadStepCategory(s.NavX);
+                    if (s.Confirm) SendKey(Key.Enter);
+                    else if (s.Cancel) create.PadCancel();
+                }
+                else
+                {
+                    if (s.NavX != 0) create.PadStepJob(s.NavX);
+                    else if (s.NavY != 0) create.PadStepJob(s.NavY);
+                    if (s.Confirm) create.PadConfirm();
+                    else if (s.Cancel) create.PadCancel();
+                }
+                break;
+        }
+    }
+
+    Vector2I CursorPos() => Headless
+        ? (Vector2I)GetViewport().GetMousePosition()
+        : DisplayServer.MouseGetPosition() - DisplayServer.WindowGetPosition();
+
+    void ShowPadCursor(bool on)
+    {
+        cursorShown = on;
+        if (MouseCursorLayer.Cursor is not { } c) return;
+        if (on) { c.ChangeType(PadCursorKind); c.Lock(); }
+        else { c.Unlock(); c.ChangeType(MouseCursorController.Hand); }
+    }
+
+    static void SendKey(Key k)
+    {
+        Input.ParseInputEvent(new InputEventKey { Keycode = k, PhysicalKeycode = k, Pressed = true });
+        Input.ParseInputEvent(new InputEventKey { Keycode = k, PhysicalKeycode = k, Pressed = false });
+    }
+
+    static void SendMouseButton(MouseButton b, bool down, Vector2 at)
+    {
+        var mask = !down ? 0 : b == MouseButton.Left ? MouseButtonMask.Left : MouseButtonMask.Right;
+        Input.ParseInputEvent(new InputEventMouseButton { ButtonIndex = b, Pressed = down, Position = at, GlobalPosition = at, ButtonMask = mask });
+    }
+
+    static void SendWheel(int wheel, Vector2 at)
+    {
+        var b = wheel > 0 ? MouseButton.WheelUp : MouseButton.WheelDown;
+        int count = Math.Abs(wheel);
+        for (int i = 0; i < count; i++)
+        {
+            Input.ParseInputEvent(new InputEventMouseButton { ButtonIndex = b, Pressed = true, Factor = 1f, Position = at, GlobalPosition = at });
+            Input.ParseInputEvent(new InputEventMouseButton { ButtonIndex = b, Pressed = false, Factor = 1f, Position = at, GlobalPosition = at });
+        }
+    }
+}
