@@ -871,21 +871,21 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     }
 
     /// <summary>UIShopDialog::ArrangeInventory (@0x141b03620, uishopdialog.cpp:3262-3269): while this dialog and the
-    /// inventory (0x4e2d) are both loaded and open, places them side by side (FUN_141275c30 with zero offsets).</summary>
+    /// inventory (0x4e2d) are both loaded and open (not closing mid-tween), places them side by side (FUN_141275c30 with zero offsets).</summary>
     public void ArrangeInventory()
     {
-        if (Host?.Entity == null || IsClosed || OpenInventoryState == null) return;
+        if (Host?.Entity == null || CloseAsked || IsClosed || OpenInventoryState == null) return;
         var (inv, open) = OpenInventoryState();
-        if (inv?.Host?.Entity != null && open && !inv.IsClosed)
+        if (inv?.Host?.Entity != null && open && !inv.CloseAsked && !inv.IsClosed)
             PlaceSideBySide(this, OpenPosition(), inv);
     }
 
     /// <summary>UIShopDialog::vfunc_18 (@0x141af7cc0, uishopdialog.cpp:1356-1361): UIDialog::vfunc_18, then
-    /// <see cref="ArrangeInventory"/> while the dialog is loaded and open.</summary>
+    /// <see cref="ArrangeInventory"/> while the dialog is loaded and open (not closing mid-tween).</summary>
     public override void Resize(double oldW, double oldH, double newW, double newH)
     {
         base.Resize(oldW, oldH, newW, newH);
-        if (Host?.Entity != null && !IsClosed)
+        if (Host?.Entity != null && !CloseAsked && !IsClosed)
             ArrangeInventory();
     }
 
@@ -1834,11 +1834,12 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     {
         if (productType == 1)
         {
+            if (Model?.Tables is not { } tables) return;
             if (FindMeratItem(serial) is not { Product: { } prem } m) return;
-            var preview = m.Preview ??= Item.Create(Model.Tables.Items, prem.ItemId, prem.Grade);
+            var preview = m.Preview ??= Item.Create(tables.Items, prem.ItemId, prem.Grade);
             if (preview != null && IsPreviewHudOn())
             {
-                InitColorsFromPalette(preview, Model?.Tables);
+                InitColorsFromPalette(preview, tables);
                 PreviewItem?.Invoke(preview);
             }
             return;
@@ -2427,14 +2428,16 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     static object Arg(object[] a, int i) => a != null && i < a.Length ? a[i] : null;
     static int ToInt(object v) => v switch { int i => i, uint u => (int)u, double d => (int)d, _ => Convert.ToInt32(v, CultureInfo.InvariantCulture) };
 
-    /// <summary>Ban-word check for <see cref="Search"/> (UIShopDialog::Search / vfunc_80, uishopdialog.cpp:2040, 1196):
-    /// returns non-null when the text contains a banned word (reusing <see cref="Ms2.Formats.Text.BanTextChecker"/>),
-    /// null when it passes.</summary>
+    /// <summary>Platform text-filter check for <see cref="Search"/> (UIShopDialog::Search calls IClientPlatform::vfunc_37,
+    /// uishopdialog.cpp:2044; vfunc_80 @0x141af6920, :1196 handles rejection). On KMS/GMS2 (CClientPlatformNexonKorea) and
+    /// Tencent, CClientPlatformBase::vfunc_37 (@0x140c75bb0, ms2clientplatformbase.cpp:311) returns 1 unconditionally, so the
+    /// default passes every text (returns null). Return non-null to reject and trigger vfunc_80's box 0x8b7 + input clear.</summary>
     public Func<string, string> BanText = _ => null;
 
     /// <summary>Search (@0x141afb590, uishopdialog.cpp:2034) and vfunc_80 (@0x141af6920, :1196): not in buy back; nothing for
-    /// an empty text on an empty search; non-empty text runs the ban-word check first — on rejection shows message box 0x8b7
-    /// and clears m_inputSearch without refreshing the list.</summary>
+    /// an empty text on an empty search; non-empty text runs <see cref="BanText"/> (IClientPlatform::vfunc_37, which returns 1
+    /// on KMS via CClientPlatformBase::vfunc_37 @0x140c75bb0, ms2clientplatformbase.cpp:311) — on rejection shows message box
+    /// 0x8b7 and clears m_inputSearch without refreshing the list.</summary>
     void Search(string text)
     {
         if (group == 1) return;

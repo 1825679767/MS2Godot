@@ -513,7 +513,7 @@ public abstract class UiController
     /// </summary>
     public void LayoutAndClear(double stageW, double stageH)
     {
-        bool kept = IsDialog && KeepsPlace(stageW, stageH);
+        bool kept = IsDialog && Host?.Entity != null && KeepsPlace(stageW, stageH);
         if (Model.AlignWidgets is { } aw && aw.HasWidgetForEntity(this, false)) aw.RequestLayout(false);
         else Layout(stageW, stageH);
         realign = false;

@@ -2632,14 +2632,45 @@ public class ShopTests
         Assert.That(InvX(), Is.EqualTo(ShopX() + shopW).Within(1.0), "inventory stays docked beside shop after resize to 1920x1080");
         Assert.That(InvY(), Is.EqualTo(ShopY()).Within(1.0), "inventory y matches shop y after resize to 1920x1080");
 
-        // Closed inventory is left alone on resize.
-        inv.CloseAtOnce();
-        Assert.That(inv.IsClosed, Is.True);
-        double closedInvX = InvX();
+        // Closing inventory mid-tween (CloseAsked && !IsClosed) is left alone on resize.
+        inv.Close();
+        double closingInvX = InvX();
         invP.StageW = 1837; invP.StageH = 1034;
         shopP.StageW = 1837; shopP.StageH = 1034;
         shop.Resize(1922, 1082, 1837, 1034);
+        Assert.That(InvX(), Is.EqualTo(closingInvX).Within(1.0), "closing inventory mid-tween is not moved by ArrangeInventory");
+
+        // Closed inventory (IsClosed == true) is also left alone on resize.
+        inv.CloseAtOnce();
+        Assert.That(inv.IsClosed, Is.True);
+        double closedInvX = InvX();
+        invP.StageW = 1922; invP.StageH = 1082;
+        shopP.StageW = 1922; shopP.StageH = 1082;
+        shop.Resize(1837, 1034, 1922, 1082);
         Assert.That(InvX(), Is.EqualTo(closedInvX).Within(1.0), "closed inventory is not moved by ArrangeInventory");
+
+        // Closing shop mid-tween (shop.CloseAsked && !shop.IsClosed) does not move an open inventory on resize.
+        var inv2 = new InventoryController();
+        var (inv2Rt, inv2P) = src.Open(inv2.Movie, r => r.Budget = 20_000_000);
+        inv2P.StageW = 1922; inv2P.StageH = 1082;
+        inv2P.Translate = k => k.TrimStart('$');
+        var inv2H = new UiHost(inv2P, inv2, model);
+        Assert.That(inv2H.Load(), Is.True, "inv2 load: " + string.Join("; ", inv2Rt.Errors));
+        for (int i = 0; i < 60; i++) inv2P.Tick();
+        shop.OpenInventoryState = () => (inv2, !inv2.IsClosed);
+        double Inv2X() => Rt.ToNumber(inv2H.Get(inv2H.Entity, "x"));
+
+        shop.Close();
+        double openInv2XBefore = Inv2X();
+        inv2P.StageW = 1837; inv2P.StageH = 1034;
+        shopP.StageW = 1837; shopP.StageH = 1034;
+        shop.Resize(1922, 1082, 1837, 1034);
+        shop.ArrangeInventory();
+        Assert.That(Inv2X(), Is.EqualTo(openInv2XBefore).Within(1.0), "closing shop mid-tween does not move open inventory on resize");
+
+        // LayoutAndClear with Host.Entity unloaded does not dereference null.
+        shopH.Unload();
+        Assert.DoesNotThrow(() => shop.LayoutAndClear(1837, 1034));
     }
 
     [Test]
@@ -2662,7 +2693,6 @@ public class ShopTests
             Categories = new ShopCategoryTable(packs),
             Npcs = new Ms2.Formats.World.NpcTable(packs),
             ShowBox = boxes.Add,
-            BanText = text => checker.CheckMarketSearchText(text, out var msg) == 0 ? null : (msg ?? ""),
         };
         var (rt, p) = src.Open(c.Movie, r => r.Budget = 20_000_000);
         p.Translate = k => k.TrimStart('$');
@@ -2679,27 +2709,60 @@ public class ShopTests
         int ListCount() => (int)Rt.ToNumber(h.Get(h.Get(h.Get(c.ShopView, "m_list"), "dataProvider"), "length"));
         Assert.That(ListCount(), Is.EqualTo(2));
 
-        // Banned word via search callback: shows 0x8b7, clears m_inputSearch, keeps existing list untouched.
+        // Default BanText matches CClientPlatformBase::vfunc_37 (@0x140c75bb0, ms2clientplatformbase.cpp:311) == 1:
+        // no rejection occurs unless a platform filter is hooked.
         var input = h.Child("m_inputSearch", c.ShopView);
         Assert.That(input, Is.Not.Null);
-        h.Set(input, "text", banned);
         Assert.That(c.OnCallback("onSearch", new object[] { banned }), Is.True);
-        Assert.That(boxes, Has.Count.EqualTo(1), "banned search shows box 0x8b7");
-        Assert.That(boxes[0].Msg, Is.EqualTo(model.Tables.Common(0x8b7)));
-        Assert.That(Rt.ToString(h.Get(input, "text")), Is.EqualTo(""), "m_inputSearch cleared to empty string");
-        Assert.That(ListCount(), Is.EqualTo(2), "list is not replaced by the banned search");
+        Assert.That(boxes, Is.Empty, "default platform filter allows search (vfunc_37 == 1)");
+        Assert.That(c.OnCallback("onSearch", new object[] { "" }), Is.True);
+        Assert.That(ListCount(), Is.EqualTo(2));
+
+        // With a filter hooked: exact, mixed-case, and partial-substring matches trigger vfunc_80 (0x8b7 + clear input).
+        c.BanText = text => checker.CheckMarketSearchText(text, out var msg) == 0 ? null : (msg ?? "");
+        foreach (string probe in new[] { banned, banned.ToUpperInvariant(), "xx" + banned + "yy" })
+        {
+            boxes.Clear();
+            h.Set(input, "text", probe);
+            Assert.That(c.OnCallback("onSearch", new object[] { probe }), Is.True);
+            Assert.That(boxes, Has.Count.EqualTo(1), $"banned search '{probe}' shows box 0x8b7");
+            Assert.That(boxes[0].Msg, Is.EqualTo(model.Tables.Common(0x8b7)));
+            Assert.That(Rt.ToString(h.Get(input, "text")), Is.EqualTo(""), $"m_inputSearch cleared for '{probe}'");
+            Assert.That(ListCount(), Is.EqualTo(2), $"list untouched for '{probe}'");
+        }
+
+        // Non-ASCII / Korean ban-word table entry when present in the pack.
+        if (packs.Exists("Xml", "string/kr/banword.xml") && packs.Read("Xml", "string/kr/banword.xml") is { Length: > 0 } krBytes)
+        {
+            var krChecker = Ms2.Formats.Text.BanTextChecker.FromPacks(packs, "kr");
+            string krBanned = System.Xml.Linq.XDocument.Parse(Ms2.Formats.Text.PackXml.Text(krBytes)).Root.Elements("key")
+                .Select(k => ((string)k.Attribute("name") ?? "").Trim())
+                .FirstOrDefault(w => w.Length >= 2 && w.Any(ch => ch > 0x7f) && krChecker.CheckMarketSearchText(w, out _) != 0);
+            if (!string.IsNullOrEmpty(krBanned))
+            {
+                c.BanText = text => krChecker.CheckMarketSearchText(text, out var msg) == 0 ? null : (msg ?? "");
+                boxes.Clear();
+                h.Set(input, "text", krBanned);
+                Assert.That(c.OnCallback("onSearch", new object[] { krBanned }), Is.True);
+                Assert.That(boxes, Has.Count.EqualTo(1), "non-ASCII banned search shows box 0x8b7");
+                Assert.That(Rt.ToString(h.Get(input, "text")), Is.EqualTo(""), "m_inputSearch cleared for non-ASCII ban");
+                Assert.That(ListCount(), Is.EqualTo(2));
+                c.BanText = text => checker.CheckMarketSearchText(text, out var msg) == 0 ? null : (msg ?? "");
+            }
+        }
 
         // Clean search filters normally with no box.
+        boxes.Clear();
         string itemName = model.Tables.ItemName(11300001);
         Assert.That(itemName, Is.Not.Empty);
         h.Set(input, "text", itemName);
         Assert.That(c.OnCallback("onSearch", new object[] { itemName }), Is.True);
-        Assert.That(boxes, Has.Count.EqualTo(1));
+        Assert.That(boxes, Is.Empty);
         Assert.That(ListCount(), Is.EqualTo(1), "clean search filters the list");
 
         // Clearing search to "" restores all products without calling BanText.
         Assert.That(c.OnCallback("onSearch", new object[] { "" }), Is.True);
-        Assert.That(boxes, Has.Count.EqualTo(1));
+        Assert.That(boxes, Is.Empty);
         Assert.That(ListCount(), Is.EqualTo(2));
     }
 }
