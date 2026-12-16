@@ -3,7 +3,7 @@ namespace Ms2.Formats.World;
 /// <summary>
 /// Pure geometry and idle-motion math for the 3D MS2 logo cube over the startup loading backdrop.
 /// Aligns an orthographic true-isometric unit cube (yaw 45 deg, pitch -35.264 deg) to the exact painted
-/// cube in the 1024x576 cover art (center (250, 290), vertical edge 215/576 of cover height) across any
+/// cube in the 1024x576 cover art (center (307.25, 248), vertical edge 167.70/576 of cover height) across any
 /// viewport aspect ratio rendered with KeepAspectCovered.
 /// </summary>
 public static class StartupCubePose

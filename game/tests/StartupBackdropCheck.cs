@@ -33,7 +33,7 @@ public partial class StartupBackdropCheck : Control
     int motionIdx;
     double objBaseline;
     double objWhileAlive;
-    Image flatImg, restImg, prevMotionImg;
+    Image flatImg, restImg, prevMotionImg, handoffSetupImg, handoffWarmupImg;
 
     public override void _Ready()
     {
@@ -101,6 +101,9 @@ public partial class StartupBackdropCheck : Control
         primary.SetTipPacks(packs);
 
         // 3. Warm-up mode: second StartupBackdrop shares the already-loaded nocube cover texture (single texture load)
+        // and inherits primary's live cube motion clock while primary is still in-tree (SetupScreen -> PipelineWarmup handoff).
+        if (primary.LogoCube != null)
+            primary.LogoCube.SetElapsed(2.2);
         warmup = new StartupBackdrop(showProgress: true, continueCubeMotion: true);
         warmup.ShowProgress("Preparing the graphics for this computer (once)... 4 s\nCompiling the field's graphics: 12 frames so far", indeterminate: true);
         warmup.SetTipPacks(packs);
@@ -112,7 +115,11 @@ public partial class StartupBackdropCheck : Control
         Check(warmup.ProgressBar.Indeterminate, "warmup progress bar is indeterminate");
         Check(warmup.TipLabel.Visible && !string.IsNullOrEmpty(warmup.TipLabel.Text), "warmup shows tip when packs are present");
         if (DisplayServer.GetName() != "headless")
+        {
             Check(warmup.LogoCube != null, "3D logo cube present on warmup backdrop");
+            Check(Math.Abs(warmup.LogoCube.ElapsedSeconds - 2.2) < 0.01,
+                $"warmup cube inherits live elapsed time while setup backdrop is still in-tree (got {warmup.LogoCube.ElapsedSeconds:F3}, expected 2.200)");
+        }
 
         if (shotDir != null) System.IO.Directory.CreateDirectory(shotDir);
         if (cubeDir != null) System.IO.Directory.CreateDirectory(cubeDir);
@@ -163,6 +170,8 @@ public partial class StartupBackdropCheck : Control
         flatImg?.Dispose(); flatImg = null;
         restImg?.Dispose(); restImg = null;
         prevMotionImg?.Dispose(); prevMotionImg = null;
+        handoffSetupImg?.Dispose(); handoffSetupImg = null;
+        handoffWarmupImg?.Dispose(); handoffWarmupImg = null;
 
         if (flatRef != null) { flatRef.QueueFree(); flatRef = null; }
         if (primary != null) { primary.QueueFree(); primary = null; }
@@ -267,6 +276,50 @@ public partial class StartupBackdropCheck : Control
                 return;
             }
 
+            // Handoff snap check: freeze primary mid-sway (t=2.2s), capture last setup frame, then construct a fresh
+            // warmup backdrop with continueCubeMotion:true while primary is still in-tree and compare first warmup frame.
+            warmup.QueueFree();
+            warmup = null;
+            primary.LogoCube.SetProcess(false);
+            primary.LogoCube.SetElapsed(2.2);
+            primary.Visible = true;
+            primary.BottomBand.Visible = false;
+            step = 45;
+            waitFrames = 4;
+            return;
+        }
+
+        if (step == 45)
+        {
+            handoffSetupImg = GetViewport().GetTexture().GetImage();
+            if (cubeDir != null && handoffSetupImg != null)
+                handoffSetupImg.SavePng(System.IO.Path.Combine(cubeDir, "handoff-setup-1280x720.png"));
+
+            // Construct warmup with continueCubeMotion:true while primary is STILL in-tree (exact SetupScreen->PipelineWarmup order)
+            warmup = new StartupBackdrop(showProgress: true, continueCubeMotion: true);
+            warmup.BottomBand.Visible = false;
+            AddChild(warmup);
+            warmup.LogoCube.SetProcess(false);
+            Check(Math.Abs(warmup.LogoCube.ElapsedSeconds - 2.2) < 0.01,
+                $"handoff warmup cube clock matches setup cube (got {warmup.LogoCube.ElapsedSeconds:F3}, expected 2.200)");
+            primary.Visible = false;
+            warmup.Visible = true;
+            step = 46;
+            waitFrames = 4;
+            return;
+        }
+
+        if (step == 46)
+        {
+            handoffWarmupImg = GetViewport().GetTexture().GetImage();
+            if (cubeDir != null && handoffWarmupImg != null)
+                handoffWarmupImg.SavePng(System.IO.Path.Combine(cubeDir, "handoff-warmup-1280x720.png"));
+            if (handoffSetupImg != null && handoffWarmupImg != null)
+            {
+                double diff = CubeBoxDiff(handoffSetupImg, handoffWarmupImg);
+                GD.Print($"startup_backdrop: handoff setup->warmup cube diff (0..255)={diff:F4}");
+                Check(diff < 0.5, $"setup->warmup handoff has no cube snap (cube diff={diff:F4})");
+            }
             StartCleanupCheck();
             return;
         }

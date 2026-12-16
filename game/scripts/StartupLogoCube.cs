@@ -114,10 +114,18 @@ public sealed partial class StartupLogoCube : Control
         SetProcess(true);
     }
 
+    public override void _Notification(int what)
+    {
+        if (what == (int)NotificationResized || what == (int)NotificationVisibilityChanged)
+            UpdateLayoutIfNeeded();
+    }
+
     public override void _Process(double delta)
     {
+        if (!IsVisibleInTree()) return;
         UpdateLayoutIfNeeded();
         elapsed += delta;
+        StartupBackdrop.NoteCubeElapsed(elapsed);
         ApplyMotion(elapsed);
     }
 
@@ -131,6 +139,7 @@ public sealed partial class StartupLogoCube : Control
     public void SetElapsed(double timeSeconds)
     {
         elapsed = timeSeconds;
+        StartupBackdrop.NoteCubeElapsed(elapsed);
         ApplyMotion(elapsed);
     }
 

@@ -70,6 +70,8 @@ public class StartupBackdropSiteTests
         Assert.That(cube, Does.Contain("ProjectionType.Orthogonal"));
         Assert.That(cube, Does.Contain("GammaGuard.Exempt"));
         Assert.That(cube, Does.Contain("ReleaseResources()"));
+        Assert.That(cube, Does.Contain("StartupBackdrop.NoteCubeElapsed(elapsed);"),
+            "cube updates shared motion clock live so PipelineWarmup inherits elapsed pose while SetupScreen is still in-tree");
     }
 
     [Test]

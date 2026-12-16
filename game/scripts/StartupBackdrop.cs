@@ -164,16 +164,17 @@ public sealed partial class StartupBackdrop : Control
     public override void _ExitTree()
     {
         if (LogoCube != null && GodotObject.IsInstanceValid(LogoCube))
-        {
-            sharedCubeElapsed = LogoCube.ElapsedSeconds;
             LogoCube.ReleaseResources();
-        }
         if (Cover != null && GodotObject.IsInstanceValid(Cover))
             Cover.Texture = null;
         base._ExitTree();
     }
 
     public static void ResetCubeClock() => sharedCubeElapsed = 0.0;
+
+    /// <summary>Updates the shared motion clock each frame while a 3D logo cube is active so a hand-off
+    /// (SetupScreen -> PipelineWarmup, created while SetupScreen is still in-tree) inherits the live pose.</summary>
+    internal static void NoteCubeElapsed(double seconds) => sharedCubeElapsed = seconds;
 
     static bool CanRender3D() => DisplayServer.GetName() != "headless" && RenderingServer.GetRenderingDevice() != null;
 
