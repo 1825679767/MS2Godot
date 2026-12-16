@@ -684,6 +684,31 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     }
 
     /// <summary>
+    /// UIDialog::vfunc_43 (@0x1419257b0, uidialog.cpp:822) for UIShopDialog: one dialog class (GetTypeName "ShopDialog",
+    /// uishopdialog.cpp:606) serves five movie variants of different heights under one ShopDialog.xml. A position saved by a
+    /// shorter shop (UIShopDialog height ~641..691 -> y ~171..196 at 1280x720, stage 1837x1034) passes vfunc_43's top-left
+    /// check yet puts taller variants (UIShopDialogGacha panel bottom 988 with pose bar m_actionList at y 817..869 and outfit
+    /// buttons at y 877, UIShopDialogWander 910, UIShopDialogPSSB 939) past stageH. Re-align through ShopDialogProxy.alignment()
+    /// when a non-default variant's panel bottom would run past the stage.
+    /// </summary>
+    public override void Layout(double stageW, double stageH)
+    {
+        if (info.ShopType != 0 && KeepsPlace(stageW, stageH) && ShopBottomPastStage(stageH))
+            MarkRealign();
+        base.Layout(stageW, stageH);
+    }
+
+    bool ShopBottomPastStage(double stageH)
+    {
+        if (shop == null || Host?.Entity is not Ms2.Avm2.Flash.AsDisplayObject entity) return false;
+        if (Host.Get(shop, "m_panel") is not Ms2.Avm2.Flash.AsDisplayObject panel) return false;
+        var r = panel.GetBounds(entity);
+        if (r.IsEmpty) return false;
+        double y = Rt.ToNumber(Host.Get(entity, "y"));
+        return y + r.Y + r.H > stageH;
+    }
+
+    /// <summary>
     /// OnLoadComplete (@0x141af3820) after initShop (<see cref="OnLoadCompleteBeforeBase"/>; none closes the dialog):
     /// UIDialog's, then initData
     /// (iconName: the header's icon, else the npc's shop icon, else its icon; strGender; checkEnableItems; the title:

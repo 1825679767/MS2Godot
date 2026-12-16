@@ -305,6 +305,93 @@ public class ShopTests
         Assert.That(y, Is.Not.EqualTo(alignedY).Within(1));
     }
 
+    /// <summary>
+    /// UIShopDialog shares one ShopDialog.xml across all five shop movie variants (GetTypeName "ShopDialog", uishopdialog.cpp:606).
+    /// When a normal shop (type 0, height ~641..691) saved y ~ 171..196 at 1280x720 (stage 1837x1034), a gacha shop (type 4,
+    /// UIShopDialogGacha, m_panel bottom 988, pose bar m_actionList y 817..869, buttons y 877) must re-align through
+    /// ShopDialogProxy.alignment() instead of clipping the pose bar and buttons off the bottom at 1280x720 or 1920x1080.
+    /// A saved position where the gacha panel still fits stays kept.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void TallerShopVariantsRealignInsteadOfClippingOffTheBottomOfTheStage()
+    {
+        Packs();
+        var model = NewModel();
+        int gachaShopId = model.Tables.GachaBoxes.ShopIds().First();
+        const string savedNormalShop = "<ShopDialog>\n\t<transform editAlign=\"0\" x=\"223\" y=\"171.5\" rateX=\"0.121548\" rateY=\"0.166182\" />\n</ShopDialog>";
+
+        (UiHost Host, ShopController Ctrl) OpenAt(int shopType, int shopId, double stageW, double stageH, string xml)
+        {
+            var c = new ShopController { Categories = new ShopCategoryTable(Packs()), Npcs = new Ms2.Formats.World.NpcTable(Packs()) };
+            var (rt, p) = src.Open(c.Movie, r => r.Budget = 20_000_000);
+            p.StageW = stageW; p.StageH = stageH;
+            p.Translate = k => k.TrimStart('$');
+            MemoryFolder folder = null;
+            if (xml != null) { folder = new MemoryFolder(); folder.Files["ShopDialog.xml"] = xml; }
+            var h = new UiHost(p, c, model) { Folder = folder };
+            c.ReadShopInfo(new ShopInfo { NpcId = 0, ShopId = shopId, ShopType = shopType, ProductCount = 0, TabShopId = 5, Icon = "" });
+            Assert.That(h.Load(), Is.True, $"type {shopType}: " + string.Join("; ", rt.Errors));
+            for (int i = 0; i < 60; i++) p.Tick();
+            Assert.That(rt.Errors, Is.Empty, $"type {shopType}: " + string.Join("; ", rt.Errors));
+            return (h, c);
+        }
+
+        // Gacha shop (type 4) at 1280x720 (stage 1837x1034) and 1920x1080 (stage 1922x1082): matches fresh alignment,
+        // pose bar (m_actionList), outfit buttons (m_unequipAll) and m_panel bottom all inside the stage.
+        foreach (var (sw, sh, label) in new[] { (1837.0, 1034.0, "1280x720"), (1922.0, 1082.0, "1920x1080") })
+        {
+            var (freshH, freshC) = OpenAt(4, gachaShopId, sw, sh, null);
+            var (savedH, savedC) = OpenAt(4, gachaShopId, sw, sh, savedNormalShop);
+            Assert.That(savedC.OpenPosition().Y, Is.EqualTo(freshC.OpenPosition().Y).Within(0.5), $"{label}: gacha re-aligns to centered y");
+            var act = (Ms2.Avm2.Flash.AsDisplayObject)savedH.Get(savedC.ShopView, "m_actionList");
+            var uneq = (Ms2.Avm2.Flash.AsDisplayObject)savedH.Get(savedC.ShopView, "m_unequipAll");
+            var panel = (Ms2.Avm2.Flash.AsDisplayObject)savedH.Get(savedC.ShopView, "m_panel");
+            var actR = act.GetBounds(null);
+            var uneqR = uneq.GetBounds(null);
+            var panelR = panel.GetBounds(null);
+            Assert.That(actR.Y + actR.H, Is.LessThanOrEqualTo(sh), $"{label}: pose bar bottom inside stage");
+            Assert.That(uneqR.Y + uneqR.H, Is.LessThanOrEqualTo(sh), $"{label}: outfit buttons inside stage");
+            Assert.That(panelR.Y + panelR.H, Is.LessThanOrEqualTo(sh), $"{label}: gacha panel bottom inside stage");
+            _ = freshH;
+        }
+
+        // A saved position where UIShopDialogGacha DOES fit (y = 10 -> bottom 998 <= 1034) is kept.
+        var (_, keptC) = OpenAt(4, gachaShopId, 1837, 1034,
+            "<ShopDialog>\n\t<transform editAlign=\"1\" x=\"100\" y=\"10\" rateX=\"0.054437\" rateY=\"0.009671\" />\n</ShopDialog>");
+        Assert.That(keptC.OpenPosition().Y, Is.EqualTo(0.009671 * 1034).Within(0.5), "a fitting saved position is kept");
+
+        // Whole-list sweep across all 5 shop types (0..4) at 1280x720 with the saved normal-shop transform (y ~ 171.8):
+        // UIShopDialogWander (m_panel y -116, h 910 -> bottom 794), Star (bottom 772) and PSSB (y -144, h 939 -> bottom 795)
+        // all fit at y ~ 171.8 and keep the saved y; only UIShopDialogGacha (m_panel y 0, bottom 988 -> 1159.8 > 1034) overflows
+        // and re-aligns. At a lower saved y (260 -> bottom 1054/1055 > 1034), Wander and PSSB also re-align.
+        foreach (int shopType in new[] { 0, 1, 2, 3, 4 })
+        {
+            int sid = shopType == 4 ? gachaShopId : 106;
+            var (h, c) = OpenAt(shopType, sid, 1837, 1034, savedNormalShop);
+            if (shopType == 4)
+            {
+                var panel = (Ms2.Avm2.Flash.AsDisplayObject)h.Get(c.ShopView, "m_panel");
+                var pr = panel.GetBounds(null);
+                Assert.That(pr.Y + pr.H, Is.LessThanOrEqualTo(1034), "type 4 re-aligned inside stage height");
+                Assert.That(c.OpenPosition().Y, Is.LessThan(0), "type 4 centred at negative y");
+            }
+            else
+            {
+                Assert.That(c.OpenPosition().Y, Is.EqualTo(0.166182 * 1034).Within(0.5), $"type {shopType} fits and keeps saved y");
+            }
+        }
+        const string lowSavedShop = "<ShopDialog>\n\t<transform editAlign=\"1\" x=\"223\" y=\"260\" rateX=\"0.121548\" rateY=\"0.251938\" />\n</ShopDialog>";
+        foreach (int shopType in new[] { 1, 3 })
+        {
+            var (h, c) = OpenAt(shopType, 106, 1837, 1034, lowSavedShop);
+            var panel = (Ms2.Avm2.Flash.AsDisplayObject)h.Get(c.ShopView, "m_panel");
+            var pr = panel.GetBounds(null);
+            Assert.That(pr.Y + pr.H, Is.LessThanOrEqualTo(1034), $"type {shopType} re-aligned when saved y pushes bottom past stage");
+            Assert.That(c.OpenPosition().Y, Is.LessThan(200), $"type {shopType} moved up from saved y 260");
+        }
+    }
+
     [Test]
     [GameData]
     public void TheCategoryTableNestsTheEquipmentTabs()
