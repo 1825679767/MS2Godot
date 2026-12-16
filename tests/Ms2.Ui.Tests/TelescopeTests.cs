@@ -388,7 +388,8 @@ public class TelescopeDataTests
 
 /// <summary>Every mapxblock's fog and height fog elements on the data, as the field load and CFieldDataCli::LoadXBlock
 /// (fielddatacli.cpp:389-430) read them: each fog has a three-part colour, near and far; each height fog a colour, upper,
-/// lower and percentage, and its upper differs from its lower (the height blend divides by upper - lower).</summary>
+/// lower and percentage, and its upper differs from its lower (height fog steps at upper when upper &lt;= lower, matching
+/// CalculateHeightFog).</summary>
 [DataFixture]
 public class FieldFogDataTests
 {
