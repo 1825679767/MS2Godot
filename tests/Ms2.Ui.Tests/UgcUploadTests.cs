@@ -769,4 +769,142 @@ public class UgcUploadTests
         Assert.That(Ms2.Formats.Pixels.DdsPixels.IsBlockCompressed(back), Is.True);
         Assert.That(Ms2.Formats.Pixels.DdsMipChain.IsShort(back), Is.False);
     }
+
+    [TestCase(13, 9)]
+    [TestCase(5, 4)]
+    [TestCase(4, 3)]
+    [TestCase(3, 3)]
+    public void EncodeDxt5DdsReturns0x40ForNonMultipleOfFourDimensions(int w, int h)
+    {
+        // CUgcImageConverter::Convert (@0x14186b430, ugcmanager_1.cpp:716-718): D3D9 CreateTexture fails with 0x40
+        var rgba = new byte[w * h * 4];
+        Assert.That(UgcUploadFormat.EncodeDxt5Dds(rgba, w, h, out var dds), Is.EqualTo(0x40));
+        Assert.That(dds, Is.Null);
+    }
+
+    [Test]
+    public void EncodeDxt5DdsSucceedsForFourAlignedDimensionsAndRejectsShortBuffer()
+    {
+        Assert.That(UgcUploadFormat.EncodeDxt5Dds(new byte[16], 4, 4, out var shortDds), Is.EqualTo(0x49));
+        Assert.That(shortDds, Is.Null);
+
+        var rgba = new byte[16 * 16 * 4];
+        for (int i = 0; i < rgba.Length; i += 4) { rgba[i] = 40; rgba[i + 1] = 120; rgba[i + 2] = 220; rgba[i + 3] = 255; }
+        Assert.That(UgcUploadFormat.EncodeDxt5Dds(rgba, 16, 16, out var dds), Is.EqualTo(0));
+        Assert.That(dds, Is.Not.Null);
+        Assert.That(Ms2.Formats.Pixels.DdsPixels.IsBlockCompressed(dds), Is.True);
+        Assert.That(Ms2.Formats.Pixels.DdsMipChain.IsShort(dds), Is.False);
+    }
+
+    [Test]
+    public void PrepareUploadAsyncKeepsMainThreadSmallAndProducesIdentical512ItemUpload()
+    {
+        const int size = UgcUploadFormat.ItemTextureSize; // 512x512 (kinds 1, 2, 7)
+        var rgba = new byte[size * size * 4];
+        for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                int q = (y * size + x) * 4;
+                rgba[q] = (byte)(x & 0xff);
+                rgba[q + 1] = (byte)(y & 0xff);
+                rgba[q + 2] = (byte)((x + y) & 0xff);
+                rgba[q + 3] = 255;
+            }
+        Assert.That(UgcUploadFormat.EncodeDxt5Dds(rgba, size, size, out var expectedDds), Is.EqualTo(0));
+        var expectedM2u = UgcUploadFormat.CompressZlib(expectedDds);
+
+        var (m, files) = Manager();
+        string src = UgcManager.FolderOf(1) + "\\item.png";
+        files.OnDisk.Add(src);
+        var posted = new List<byte[]>();
+        var confirmed = new List<UgcUploadCtrl>();
+        Action<string> webAnswer = null;
+        Task<UgcPrepareOutcome> workerTask = null;
+        Action<UgcPrepareOutcome> deliver = null;
+
+        m.SendUpload = _ => { };
+        m.SendConfirm = confirmed.Add;
+        m.Post = (body, cb) => { posted.Add(body); webAnswer = cb; return true; };
+        m.PrepareUploadAsync = (ctrl, _, _, done) =>
+        {
+            deliver = done;
+            workerTask = Task.Run(() =>
+            {
+                int err = UgcUploadFormat.EncodeDxt5Dds(rgba, size, size, out var dds);
+                if (err != 0) return new UgcPrepareOutcome(err, "", null);
+                var m2u = UgcUploadFormat.CompressZlib(dds);
+                files.Data[UgcManager.UploadM2uPath] = m2u;
+                files.OnDisk.Add(UgcManager.UploadM2uPath);
+                return new UgcPrepareOutcome(0, UgcManager.UploadM2uPath, null);
+            });
+        };
+
+        Assert.That(m.OpenEquipUpload(), Is.True);
+        var ctrl = m.Current;
+        ctrl.Kind = 1;
+        ctrl.Viewer = new UgcItemViewer(m, 1, 11300001, 0);
+        var file = new UgcUploadFile();
+        file.Set(src, "item.png", 1, 1);
+        ctrl.File = file;
+        Assert.That(m.StartUpload(), Is.EqualTo(0));
+
+        // Main-thread OnUploadAccepted queues the worker and returns immediately without blocking on 512x512 DXT5 encode
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        int acceptRc = m.OnUploadAccepted(1, 99, "99");
+        sw.Stop();
+        Assert.That(acceptRc, Is.EqualTo(0));
+        Assert.That(sw.ElapsedMilliseconds, Is.LessThan(20), "main-thread OnUploadAccepted must not run 512x512 encode synchronously");
+        Assert.That(workerTask, Is.Not.Null);
+        Assert.That(posted, Is.Empty, "nothing posted until worker finishes and delivers on main thread");
+        Assert.That(m.Locked, Is.True);
+        Assert.That(m.StartUpload(), Is.EqualTo(4), "second upload refused while worker prepares");
+
+        var outcome = workerTask.GetAwaiter().GetResult();
+        deliver(outcome);
+
+        Assert.That(ctrl.Result, Is.EqualTo(UgcManager.UploadM2uPath));
+        Assert.That(posted, Has.Count.EqualTo(1));
+        Assert.That(posted[0][^expectedM2u.Length..], Is.EqualTo(expectedM2u), "off-thread upload bytes match sync encode bit-for-bit");
+        webAnswer("0,item/ms2/01/11300001/99.m2u");
+        Assert.That(confirmed, Is.EqualTo(new[] { ctrl }));
+    }
+
+    [Test]
+    public void PrepareUploadAsyncPropagatesClientErrorsAndDropsStaleCompletions()
+    {
+        var (m, files) = Manager();
+        string src = UgcManager.FolderOf(1) + "\\item.png";
+        files.OnDisk.Add(src);
+        int posted = 0;
+        Action<UgcPrepareOutcome> deliver = null;
+        m.SendUpload = _ => { };
+        m.Post = (_, _) => { posted++; return true; };
+        m.PrepareUploadAsync = (_, _, _, done) => deliver = done;
+
+        // Error code propagation (0x40): unlocks and clears upload without posting
+        Assert.That(m.OpenEquipUpload(), Is.True);
+        m.Current.Kind = 1;
+        m.Current.Viewer = new UgcItemViewer(m, 1, 11300001, 0);
+        var f = new UgcUploadFile();
+        f.Set(src, "item.png", 1, 1);
+        m.Current.File = f;
+        Assert.That(m.StartUpload(), Is.EqualTo(0));
+        Assert.That(m.OnUploadAccepted(1, 100, "100"), Is.EqualTo(0));
+        deliver(new UgcPrepareOutcome(0x40, "", null));
+        Assert.That(posted, Is.EqualTo(0));
+        Assert.That(m.Locked, Is.False);
+        Assert.That(m.Current, Is.Null);
+
+        // CancelAll while worker is in flight drops stale completion
+        Assert.That(m.OpenEquipUpload(), Is.True);
+        m.Current.Kind = 1;
+        m.Current.Viewer = new UgcItemViewer(m, 1, 11300001, 0);
+        m.Current.File = f;
+        Assert.That(m.StartUpload(), Is.EqualTo(0));
+        Assert.That(m.OnUploadAccepted(1, 101, "101"), Is.EqualTo(0));
+        m.CancelAll();
+        deliver(new UgcPrepareOutcome(0, UgcManager.UploadM2uPath, null));
+        Assert.That(posted, Is.EqualTo(0));
+        Assert.That(m.Locked, Is.False);
+    }
 }

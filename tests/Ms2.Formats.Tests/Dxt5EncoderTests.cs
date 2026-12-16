@@ -125,6 +125,27 @@ public class Dxt5EncoderTests
         Assert.That(DdsMipChain.IsShort(dds), Is.False, "full mip chain must not be detected as short");
     }
 
+    [TestCase(5, 5, 4, 4, 1, 1)]
+    [TestCase(5, 4, 4, 0, 1, 0)]
+    [TestCase(4, 5, 0, 4, 0, 1)]
+    public void OddDimensionMipDownsamplePreservesTrailingEdge(int w, int h, int hotX, int hotY, int mipX, int mipY)
+    {
+        var rgba = new byte[w * h * 4];
+        for (int i = 3; i < rgba.Length; i += 4) rgba[i] = 255;
+        int hot = (hotY * w + hotX) * 4;
+        rgba[hot] = rgba[hot + 1] = rgba[hot + 2] = 255;
+
+        var surface = Dxt5Encoder.EncodeMipChain(rgba, w, h, mipmaps: true);
+        int mip0Bytes = Dxt5Encoder.LevelBytes(w, h);
+        int mw = Math.Max(1, w >> 1), mh = Math.Max(1, h >> 1);
+        int mip1Bytes = Dxt5Encoder.LevelBytes(mw, mh);
+        var mip1 = DdsMipChain.Decode(surface.AsSpan(mip0Bytes, mip1Bytes), mw, mh, Dxt5Encoder.Dxt5FourCC);
+        int at = (mipY * mw + mipX) * 4;
+        Assert.That(mip1[at], Is.GreaterThan(15), $"mip1 ({mipX},{mipY}) R must preserve trailing source pixel ({hotX},{hotY})");
+        Assert.That(mip1[at + 1], Is.GreaterThan(15), $"mip1 ({mipX},{mipY}) G must preserve trailing source pixel ({hotX},{hotY})");
+        Assert.That(mip1[at + 2], Is.GreaterThan(15), $"mip1 ({mipX},{mipY}) B must preserve trailing source pixel ({hotX},{hotY})");
+    }
+
     static byte[] WrapDds(int width, int height, int mipCount, ReadOnlySpan<byte> surface)
     {
         uint linearSize = (uint)Dxt5Encoder.LevelBytes(width, height);

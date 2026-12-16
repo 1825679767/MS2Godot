@@ -77,6 +77,23 @@ public static class UgcUploadFormat
         return buf;
     }
 
+    /// <summary>
+    /// Encodes RGBA8 top-level pixels into a full-mipmap DXT5 DDS file
+    /// (CUgcImageConverter::ConvertTexture @0x14186a5b0, ugcmanager_1.cpp:448-479;
+    /// CUgcImageConverter::Convert @0x14186b430, :716-718). Returns 0 on success, 0x40 when width or height is
+    /// not a multiple of 4 (matching D3D9 CreateTexture failure), or 0x49 on invalid/short input.
+    /// </summary>
+    public static int EncodeDxt5Dds(ReadOnlySpan<byte> rgba, int width, int height, out byte[] dds)
+    {
+        dds = null;
+        if (width <= 0 || height <= 0 || rgba.Length < (long)width * height * 4) return 0x49;
+        if ((width & 3) != 0 || (height & 3) != 0) return 0x40;
+        int mipCount = GetMipLevels(width, height);
+        var surface = Ms2.Formats.Pixels.Dxt5Encoder.EncodeMipChain(rgba[..(width * height * 4)], width, height, mipmaps: mipCount > 1);
+        dds = BuildDds(width, height, mipCount, dxt5: true, surface);
+        return 0;
+    }
+
     /// <summary>CUgcCompress::DoCompress (@0x141869e90, ugcmanager_1.cpp:284-330): standard RFC 1950 zlib deflate stream.</summary>
     public static byte[] CompressZlib(ReadOnlySpan<byte> raw)
     {

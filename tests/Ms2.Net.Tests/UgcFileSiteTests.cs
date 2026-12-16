@@ -74,6 +74,9 @@ public class UgcFileSiteTests
         Assert.That(Block(ugc, "public void Delete("), Does.Contain("GlobalUnderRoot(path)"));
         Assert.That(Block(ugc, "public bool Copy("), Does.Contain("to = GlobalUnderRoot(dst)"));
         Assert.That(Block(ugc, "public int MakeThumbnail("), Does.Contain("to = GlobalUnderRoot(dst)"));
+        Assert.That(Block(ugc, "public int ConvertTexture("), Does.Contain("UgcUploadFormat.EncodeDxt5Dds("));
+        var hud = File.ReadAllText(Path.Combine(game, "ui", "HudScene.cs"));
+        Assert.That(hud, Does.Contain("PrepareUploadAsync = Ms2Godot.Net.ProfileImageService.PrepareUgcUploadAsync"));
         var cam = File.ReadAllText(Path.Combine(game, "ui", "HudScene.UgcCamera.cs"));
         Assert.That(Block(cam, "bool SaveBackBuffer("), Does.Contain("Net.UgcFileService.GlobalUnderRoot(path)"));
         var svc = File.ReadAllText(Path.Combine(game, "net", "ProfileImageService.cs"));

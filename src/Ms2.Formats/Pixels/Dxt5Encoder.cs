@@ -114,20 +114,31 @@ public static class Dxt5Encoder
         EncodeColour(blockRgba, dst[8..16]);
     }
 
-    /// <summary>2x2 alpha-weighted box downsample (an edge of 1 repeats its single row/column).</summary>
+    /// <summary>
+    /// 2x2 alpha-weighted box downsample; when an input dimension is odd and &gt; 1, the final output texel
+    /// blends the trailing 3 source columns/rows (polyphase 3-tap box) so the trailing edge is preserved.
+    /// Even / power-of-two dimensions use an exact 2x2 box (matching D3DX_FILTER_BOX).
+    /// </summary>
     static void DownsampleBox2x2(ReadOnlySpan<byte> src, int w, int h, Span<byte> dst, int nw, int nh)
     {
+        bool oddW = w > 1 && (w & 1) != 0;
+        bool oddH = h > 1 && (h & 1) != 0;
         for (int y = 0; y < nh; y++)
         {
-            int sy0 = y * 2, sy1 = Math.Min(sy0 + 1, h - 1);
+            int sy0 = y * 2;
+            int syCount = h == 1 ? 1 : (oddH && y == nh - 1) ? 3 : 2;
             for (int x = 0; x < nw; x++)
             {
-                int sx0 = x * 2, sx1 = Math.Min(sx0 + 1, w - 1);
+                int sx0 = x * 2;
+                int sxCount = w == 1 ? 1 : (oddW && x == nw - 1) ? 3 : 2;
                 int r = 0, g = 0, b = 0, a = 0, cr = 0, cg = 0, cb = 0;
-                Accum(src, (sy0 * w + sx0) * 4, ref r, ref g, ref b, ref a, ref cr, ref cg, ref cb);
-                Accum(src, (sy0 * w + sx1) * 4, ref r, ref g, ref b, ref a, ref cr, ref cg, ref cb);
-                Accum(src, (sy1 * w + sx0) * 4, ref r, ref g, ref b, ref a, ref cr, ref cg, ref cb);
-                Accum(src, (sy1 * w + sx1) * 4, ref r, ref g, ref b, ref a, ref cr, ref cg, ref cb);
+                for (int dy = 0; dy < syCount; dy++)
+                {
+                    int row = (sy0 + dy) * w;
+                    for (int dx = 0; dx < sxCount; dx++)
+                        Accum(src, (row + sx0 + dx) * 4, ref r, ref g, ref b, ref a, ref cr, ref cg, ref cb);
+                }
+                int count = sxCount * syCount;
                 int at = (y * nw + x) * 4;
                 if (a > 0)
                 {
@@ -137,11 +148,11 @@ public static class Dxt5Encoder
                 }
                 else
                 {
-                    dst[at] = (byte)((cr + 2) / 4);
-                    dst[at + 1] = (byte)((cg + 2) / 4);
-                    dst[at + 2] = (byte)((cb + 2) / 4);
+                    dst[at] = (byte)((cr + count / 2) / count);
+                    dst[at + 1] = (byte)((cg + count / 2) / count);
+                    dst[at + 2] = (byte)((cb + count / 2) / count);
                 }
-                dst[at + 3] = (byte)((a + 2) / 4);
+                dst[at + 3] = (byte)((a + count / 2) / count);
             }
         }
     }

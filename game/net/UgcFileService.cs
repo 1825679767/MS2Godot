@@ -120,9 +120,9 @@ public sealed class UgcFileService : IUgcFiles
         if (w <= 0 || h <= 0 || raw == null || raw.Length < topBytes) return 0x49;
         // D3DFMT_DXT5 always (ugcmanager_1.cpp:462), encoded in managed C# because Godot's BC/S3TC compressor (CVTT,
         // _image_compress_bc_func) is editor-only and absent from export templates.
-        int mipCount = UgcUploadFormat.GetMipLevels(w, h);
-        var surface = Ms2.Formats.Pixels.Dxt5Encoder.EncodeMipChain(raw.AsSpan(0, topBytes), w, h, mipmaps: mipCount > 1);
-        var dds = UgcUploadFormat.BuildDds(w, h, mipCount, true, surface);
+        // Non-multiple-of-4 dimensions return 0x40 (CUgcImageConverter::Convert, ugcmanager_1.cpp:716-718).
+        int err = UgcUploadFormat.EncodeDxt5Dds(raw.AsSpan(0, topBytes), w, h, out var dds);
+        if (err != 0) return err;
         try { System.IO.File.WriteAllBytes(to, dds); return 0; }
         catch (Exception) { return 0x49; }
     }

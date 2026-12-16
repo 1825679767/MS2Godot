@@ -243,6 +243,8 @@ public sealed partial class ProfileImageService : Node
             if (!EngineCalls.Closed) foreach (var d in decoding) { d.Into.Image?.Dispose(); d.Into.Image = null; }
         }
         decoding.Clear();
+        fileReads.Clear();
+        uploadPrepares.Clear();
         SetProcess(false);
     }
 
@@ -307,8 +309,10 @@ public sealed partial class ProfileImageService : Node
     readonly List<(System.Threading.Tasks.Task Work, Decoded Into, Action<Image> Then)> decoding = new();
     /// <summary>Off-thread file reads for UGC uploads so reading disk bytes never blocks the main thread.</summary>
     readonly List<(System.Threading.Tasks.Task<byte[]> Work, Action<byte[]> Then)> fileReads = new();
+    /// <summary>Off-thread UGC upload preparations (decode, DXT5/PNG encode, zlib .m2u) so 512x512 encoding never blocks the main thread.</summary>
+    readonly List<(System.Threading.Tasks.Task<Ms2.Ui.Hud.UgcPrepareOutcome> Work, Action<Ms2.Ui.Hud.UgcPrepareOutcome> Then)> uploadPrepares = new();
 
-    /// <summary>Hands each finished decode and off-thread file read to its finish (main thread); processing stops when none is left.</summary>
+    /// <summary>Hands each finished decode, off-thread file read, and upload prepare to its finish (main thread); processing stops when none is left.</summary>
     public override void _Process(double delta)
     {
         for (int i = decoding.Count - 1; i >= 0; i--)
@@ -328,7 +332,15 @@ public sealed partial class ProfileImageService : Node
             byte[] data = work.IsCompletedSuccessfully ? work.Result : null;
             then(data);
         }
-        if (decoding.Count == 0 && fileReads.Count == 0) SetProcess(false);
+        for (int i = uploadPrepares.Count - 1; i >= 0; i--)
+        {
+            var (work, then) = uploadPrepares[i];
+            if (!work.IsCompleted) continue;
+            uploadPrepares.RemoveAt(i);
+            var outcome = work.IsCompletedSuccessfully ? work.Result : new Ms2.Ui.Hud.UgcPrepareOutcome(0x49, "", null);
+            then(outcome);
+        }
+        if (decoding.Count == 0 && fileReads.Count == 0 && uploadPrepares.Count == 0) SetProcess(false);
     }
 
     /// <summary>Reads a UGC upload file on a worker thread (path validated on the main thread first) and delivers its
@@ -340,6 +352,232 @@ public sealed partial class ProfileImageService : Node
         if (g.Length == 0) { done(null); return; }
         instance.fileReads.Add((System.Threading.Tasks.Task.Run(() => ReadUploadFile(g)), done));
         instance.SetProcess(true);
+    }
+
+    sealed record UploadPrepareJob(
+        int Kind, bool IsCn, int TextureSize,
+        Ms2.Ui.Hud.UgcUser User, long Uid, string Name, int UploadType, Ms2.Ui.Hud.IUgcViewer Viewer,
+        string SrcGlobal, string DstGlobal, string DstClientPath, string M2uGlobal,
+        string CaptureClientPath, string CaptureGlobal, string IconGlobal);
+
+    /// <summary>
+    /// Prepares a UGC upload off the main thread (paths resolved and validated on the main thread first via
+    /// <see cref="UgcFileService"/>; Godot <see cref="Image"/> decode/resize guarded by <see cref="EngineCalls.Gate"/>;
+    /// DXT5 encoding, zlib .m2u compression and disk I/O outside the gate) and delivers the result on <see cref="_Process"/>.
+    /// </summary>
+    public static void PrepareUgcUploadAsync(Ms2.Ui.Hud.UgcUploadCtrl ctrl, string captureFile, bool isCn, Action<Ms2.Ui.Hud.UgcPrepareOutcome> done)
+    {
+        if (ctrl == null) { done(new Ms2.Ui.Hud.UgcPrepareOutcome(0xd, "", null)); return; }
+        if (ctrl.File == null) { done(new Ms2.Ui.Hud.UgcPrepareOutcome(0xb, "", null)); return; }
+        switch (ctrl.Kind)
+        {
+            case Ms2.Ui.Hud.UgcManager.ProfileKind:
+            case Ms2.Ui.Hud.UgcManager.GuildMarkKind:
+            case Ms2.Ui.Hud.UgcManager.GuildPosterKind:
+            case Ms2.Ui.Hud.UgcManager.WeddingProfileKind:
+                done(new Ms2.Ui.Hud.UgcPrepareOutcome(0, ctrl.File.ThumbnailDir, null));
+                return;
+            case 1:
+            case 2:
+            case Ms2.Ui.Hud.UgcManager.BannerKind:
+            case 7:
+            case Ms2.Ui.Hud.UgcManager.BlueprintKind:
+            case Ms2.Ui.Hud.UgcManager.ItemIconKind:
+            case Ms2.Ui.Hud.UgcManager.BlueprintIconKind:
+                break;
+            default:
+                done(new Ms2.Ui.Hud.UgcPrepareOutcome(0xd, "", null));
+                return;
+        }
+        if (instance == null || !instance.IsInsideTree()) { done(new Ms2.Ui.Hud.UgcPrepareOutcome(0xd, "", null)); return; }
+
+        string srcGlobal = UgcFileService.Global(ctrl.File.Path);
+        string dstClient, dstGlobal, m2uGlobal = "";
+        int size = ctrl.Viewer?.TextureSize ?? Ms2.Ui.Hud.UgcUploadFormat.ItemTextureSize;
+        if (ctrl.Kind is 1 or 2 or Ms2.Ui.Hud.UgcManager.BannerKind or 7)
+        {
+            dstClient = Ms2.Ui.Hud.UgcManager.UploadM2uPath;
+            dstGlobal = UgcFileService.GlobalUnderRoot(Ms2.Ui.Hud.UgcManager.UploadDdsPath);
+            m2uGlobal = UgcFileService.GlobalUnderRoot(Ms2.Ui.Hud.UgcManager.UploadM2uPath);
+        }
+        else if (ctrl.Kind == Ms2.Ui.Hud.UgcManager.BlueprintKind)
+        {
+            dstClient = Ms2.Ui.Hud.UgcManager.ConvertFolder + "\\" + ctrl.File.Title + ".png";
+            dstGlobal = UgcFileService.GlobalUnderRoot(dstClient);
+        }
+        else
+        {
+            dstClient = Ms2.Ui.Hud.UgcManager.UploadIconPath;
+            dstGlobal = UgcFileService.GlobalUnderRoot(dstClient);
+        }
+
+        string capGlobal = "", iconGlobal = "";
+        if (ctrl.Kind is 1 or 2 or 7 or Ms2.Ui.Hud.UgcManager.BlueprintKind && !string.IsNullOrEmpty(captureFile))
+        {
+            capGlobal = UgcFileService.Global(captureFile);
+            iconGlobal = UgcFileService.GlobalUnderRoot(Ms2.Ui.Hud.UgcManager.UploadIconPath);
+        }
+
+        var job = new UploadPrepareJob(
+            ctrl.Kind, isCn, size, ctrl.User, ctrl.Uid, ctrl.Name, ctrl.UploadType, ctrl.Viewer,
+            srcGlobal, dstGlobal, dstClient, m2uGlobal, captureFile ?? "", capGlobal, iconGlobal);
+        var svc = instance;
+        svc.uploadPrepares.Add((System.Threading.Tasks.Task.Run(() => svc.PrepareUploadOffThread(job)), done));
+        svc.SetProcess(true);
+    }
+
+    Ms2.Ui.Hud.UgcPrepareOutcome PrepareUploadOffThread(UploadPrepareJob job)
+    {
+        int r;
+        if (job.Kind is 1 or 2 or Ms2.Ui.Hud.UgcManager.BannerKind or 7)
+        {
+            if (job.SrcGlobal.Length == 0) return new Ms2.Ui.Hud.UgcPrepareOutcome(0x3d, "", null);
+            if (job.DstGlobal.Length == 0) return new Ms2.Ui.Hud.UgcPrepareOutcome(0x4a, "", null);
+            if (job.M2uGlobal.Length == 0) return new Ms2.Ui.Hud.UgcPrepareOutcome(0x51, "", null);
+            byte[] payload;
+            if (job.IsCn)
+            {
+                r = DecodeResizePngOffThread(job.SrcGlobal, job.TextureSize, job.TextureSize, fitBanner: false, out payload);
+                if (r != 0) return new Ms2.Ui.Hud.UgcPrepareOutcome(r, "", null);
+            }
+            else
+            {
+                r = DecodeResizeRgbaOffThread(job.SrcGlobal, job.TextureSize, out var rgba, out int w, out int h);
+                if (r != 0) return new Ms2.Ui.Hud.UgcPrepareOutcome(r, "", null);
+                r = Ms2.Ui.Hud.UgcUploadFormat.EncodeDxt5Dds(rgba.AsSpan(0, w * h * 4), w, h, out payload);
+                if (r != 0) return new Ms2.Ui.Hud.UgcPrepareOutcome(r, "", null);
+            }
+            r = WriteM2uOffThread(payload, job.M2uGlobal);
+            if (r != 0) return new Ms2.Ui.Hud.UgcPrepareOutcome(r, "", null);
+        }
+        else if (job.Kind == Ms2.Ui.Hud.UgcManager.BlueprintKind)
+        {
+            if (job.SrcGlobal.Length == 0) return new Ms2.Ui.Hud.UgcPrepareOutcome(0x3d, "", null);
+            if (job.DstGlobal.Length == 0) return new Ms2.Ui.Hud.UgcPrepareOutcome(0x4a, "", null);
+            r = DecodeResizePngOffThread(job.SrcGlobal, Ms2.Ui.Hud.UgcUploadFormat.BannerMaxWidth, Ms2.Ui.Hud.UgcUploadFormat.BannerMaxHeight, fitBanner: true, out var png);
+            if (r != 0) return new Ms2.Ui.Hud.UgcPrepareOutcome(r, "", null);
+            r = WriteBytesOffThread(png, job.DstGlobal, 0x49);
+            if (r != 0) return new Ms2.Ui.Hud.UgcPrepareOutcome(r, "", null);
+        }
+        else
+        {
+            if (job.SrcGlobal.Length == 0) return new Ms2.Ui.Hud.UgcPrepareOutcome(0x3d, "", null);
+            if (job.DstGlobal.Length == 0) return new Ms2.Ui.Hud.UgcPrepareOutcome(0x49, "", null);
+            r = DecodeResizePngOffThread(job.SrcGlobal, Ms2.Ui.Hud.UgcUploadFormat.IconSize, Ms2.Ui.Hud.UgcUploadFormat.IconSize, fitBanner: false, out var png);
+            if (r != 0) return new Ms2.Ui.Hud.UgcPrepareOutcome(r, "", null);
+            r = WriteBytesOffThread(png, job.DstGlobal, 0x49);
+            if (r != 0) return new Ms2.Ui.Hud.UgcPrepareOutcome(r, "", null);
+        }
+
+        // FUN_1418a3db0 (@0x1418a3db0, ugcviewerequip.cpp:1528): chained 48x48 icon upload when capture exists
+        Ms2.Ui.Hud.UgcUploadCtrl chained = null;
+        if (job.CaptureGlobal.Length > 0 && job.IconGlobal.Length > 0 && System.IO.File.Exists(job.CaptureGlobal))
+        {
+            int ir = DecodeResizePngOffThread(job.CaptureGlobal, Ms2.Ui.Hud.UgcUploadFormat.IconSize, Ms2.Ui.Hud.UgcUploadFormat.IconSize, fitBanner: false, out var iconPng);
+            if (ir == 0 && WriteBytesOffThread(iconPng, job.IconGlobal, 0x49) == 0)
+            {
+                var iconFile = new Ms2.Ui.Hud.UgcUploadFile();
+                iconFile.Set(job.CaptureClientPath, "upload_i.png", 0, 0);
+                chained = new Ms2.Ui.Hud.UgcUploadCtrl
+                {
+                    Kind = job.Kind == Ms2.Ui.Hud.UgcManager.BlueprintKind ? Ms2.Ui.Hud.UgcManager.BlueprintIconKind : Ms2.Ui.Hud.UgcManager.ItemIconKind,
+                    User = job.User,
+                    Uid = job.Uid,
+                    Name = job.Name,
+                    UploadType = job.UploadType,
+                    File = iconFile,
+                    Viewer = job.Viewer,
+                    Result = Ms2.Ui.Hud.UgcManager.UploadIconPath,
+                };
+            }
+        }
+        return new Ms2.Ui.Hud.UgcPrepareOutcome(0, job.DstClientPath, chained);
+    }
+
+    static bool ReadUploadSourceImage(string srcGlobal, out byte[] bytes, out Ms2.Ui.Hud.UgcImageInfo.Kind kind)
+    {
+        bytes = null; kind = Ms2.Ui.Hud.UgcImageInfo.Kind.None;
+        try
+        {
+            if (srcGlobal.Length == 0 || !System.IO.File.Exists(srcGlobal)) return false;
+            bytes = System.IO.File.ReadAllBytes(srcGlobal);
+            kind = Ms2.Ui.Hud.UgcImageInfo.Decodable(bytes, UgcFileService.MaxImageSide);
+            if (kind == Ms2.Ui.Hud.UgcImageInfo.Kind.None) return false;
+            if (kind == Ms2.Ui.Hud.UgcImageInfo.Kind.Dds) bytes = Ms2.Formats.Pixels.DdsPixels.ForGodotReader(bytes);
+            return true;
+        }
+        catch (Exception) { return false; }
+    }
+
+    static Error LoadUploadImage(Image img, byte[] bytes, Ms2.Ui.Hud.UgcImageInfo.Kind kind) => kind switch
+    {
+        Ms2.Ui.Hud.UgcImageInfo.Kind.Png => img.LoadPngFromBuffer(bytes),
+        Ms2.Ui.Hud.UgcImageInfo.Kind.Jpeg => img.LoadJpgFromBuffer(bytes),
+        Ms2.Ui.Hud.UgcImageInfo.Kind.Dds => img.LoadDdsFromBuffer(bytes),
+        _ => Error.FileUnrecognized,
+    };
+
+    int DecodeResizeRgbaOffThread(string srcGlobal, int size, out byte[] rgba, out int width, out int height)
+    {
+        rgba = null; width = height = 0;
+        if (!ReadUploadSourceImage(srcGlobal, out var bytes, out var kind)) return 0x3d;
+        lock (EngineCalls.Gate)
+        {
+            if (dropped || EngineCalls.Closed) return 0xd;
+            using var img = new Image();
+            if (LoadUploadImage(img, bytes, kind) != Error.Ok || img.IsEmpty()) return 0x3d;
+            if (img.IsCompressed() && img.Decompress() != Error.Ok) return 0x3f;
+            img.Convert(Image.Format.Rgba8);
+            if (size > 0 && (img.GetWidth() != size || img.GetHeight() != size))
+                img.Resize(size, size, Image.Interpolation.Trilinear);
+            width = img.GetWidth();
+            height = img.GetHeight();
+            rgba = img.GetData();
+            return rgba != null && width > 0 && height > 0 && rgba.Length >= width * height * 4 ? 0 : 0x49;
+        }
+    }
+
+    int DecodeResizePngOffThread(string srcGlobal, int targetW, int targetH, bool fitBanner, out byte[] png)
+    {
+        png = null;
+        if (!ReadUploadSourceImage(srcGlobal, out var bytes, out var kind)) return 0x3d;
+        lock (EngineCalls.Gate)
+        {
+            if (dropped || EngineCalls.Closed) return 0xd;
+            using var img = new Image();
+            if (LoadUploadImage(img, bytes, kind) != Error.Ok || img.IsEmpty()) return 0x3d;
+            if (img.IsCompressed() && img.Decompress() != Error.Ok) return 0x3f;
+            img.Convert(Image.Format.Rgba8);
+            int w = targetW, h = targetH;
+            if (fitBanner) (w, h) = Ms2.Ui.Hud.UgcUploadFormat.FitBanner(img.GetWidth(), img.GetHeight(), targetW, targetH);
+            if (fitBanner && (w <= 0 || h <= 0)) return 0x3d;
+            if (w > 0 && h > 0 && (img.GetWidth() != w || img.GetHeight() != h))
+                img.Resize(w, h, Image.Interpolation.Trilinear);
+            png = img.SavePngToBuffer();
+            return png != null && png.Length > 0 ? 0 : 0x49;
+        }
+    }
+
+    static int WriteBytesOffThread(byte[] data, string dstGlobal, int failCode)
+    {
+        try
+        {
+            if (System.IO.File.Exists(dstGlobal)) System.IO.File.Delete(dstGlobal);
+            System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(dstGlobal)!);
+            System.IO.File.WriteAllBytes(dstGlobal, data);
+            return 0;
+        }
+        catch (Exception) { return failCode; }
+    }
+
+    static int WriteM2uOffThread(byte[] raw, string m2uGlobal)
+    {
+        try
+        {
+            var m2u = Ms2.Ui.Hud.UgcUploadFormat.CompressZlib(raw);
+            return WriteBytesOffThread(m2u, m2uGlobal, 0x55);
+        }
+        catch (Exception) { return 0x55; }
     }
 
     /// <summary>The downloaded picture of a file name, or null while it is not there.</summary>

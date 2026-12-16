@@ -427,6 +427,9 @@ public sealed class UgcUploadCtrl
     }
 }
 
+/// <summary>Result of preparing a UGC upload (staged upload path, optional chained 48x48 icon upload, and client result code).</summary>
+public readonly record struct UgcPrepareOutcome(int Result, string StagedPath, UgcUploadCtrl ChainedImage);
+
 /// <summary>
 /// CUgcManager's uploads (ugcmanager_4.cpp): the current upload, its folder's image files (m_files), the preview, the
 /// upload through CSoapClient::UploadPendingUgc (soapclient.cpp:99) and its answer (FUN_141882d80).
@@ -576,6 +579,10 @@ public sealed class UgcManager
     /// <summary>Optional off-thread file reader for <see cref="UploadPending"/> so large files never block the main thread.
     /// When null, reads synchronously via <see cref="IUgcFiles.Read"/>.</summary>
     public Action<string, Action<byte[]>> ReadFileAsync;
+    /// <summary>Optional off-thread upload preparer (PrepareUploadByKind + PrepareChainedIcon) so 512x512 DXT5 encoding
+    /// never blocks the main thread; delivers the client result code and staged paths on the main thread. When null,
+    /// <see cref="UgcUploadCtrl.PrepareUpload(IUgcFiles, string, bool)"/> runs synchronously.</summary>
+    public Action<UgcUploadCtrl, string, bool, Action<UgcPrepareOutcome>> PrepareUploadAsync;
     /// <summary>SendUGCMode0: the upload failed.</summary>
     public Action SendUploadFailed;
     /// <summary>UICharacterListDialog(0x4ef1).FUN_1418ed4e0(character id, key): the lobby's upload.</summary>
@@ -1203,11 +1210,43 @@ public sealed class UgcManager
                 return r;
             }
             ctrl.Uid = 0; ctrl.Name = ""; ctrl.UploadType = 1;
-            r = UploadBlocked() ? 0x7a : ctrl.PrepareUpload(Files, CaptureFilePath, IsRegionCn());
-            if (r == 0) UploadPending();
+            if (UploadBlocked()) r = 0x7a;
+            else if (PrepareUploadAsync != null)
+            {
+                BeginPrepareAsync(ctrl);
+                return 0;
+            }
+            else
+            {
+                r = ctrl.PrepareUpload(Files, CaptureFilePath, IsRegionCn());
+                if (r == 0) UploadPending();
+            }
         }
         if (r != 0) ShowUploadResult(r);
         return r;
+    }
+
+    /// <summary>Runs PrepareUpload off the main thread via <see cref="PrepareUploadAsync"/>; stale completions after cancel/logout are dropped.</summary>
+    void BeginPrepareAsync(UgcUploadCtrl ctrl)
+    {
+        int gen = uploadGen;
+        posting = true;
+        PrepareUploadAsync(ctrl, CaptureFilePath, IsRegionCn(), outcome => OnPrepared(ctrl, gen, outcome));
+    }
+
+    void OnPrepared(UgcUploadCtrl ctrl, int gen, UgcPrepareOutcome outcome)
+    {
+        if (gen != uploadGen) return;
+        if (ctrl != Current) { posting = false; return; }
+        if (outcome.Result != 0)
+        {
+            posting = false;
+            ShowUploadResult(outcome.Result);
+            return;
+        }
+        ctrl.Result = outcome.StagedPath ?? "";
+        ctrl.ChainedImage = outcome.ChainedImage;
+        UploadPending();
     }
 
     /// <summary>
@@ -1284,6 +1323,11 @@ public sealed class UgcManager
         else
         {
             ctrl.Uid = uid; ctrl.Name = name ?? ""; ctrl.UploadType = 1;
+            if (PrepareUploadAsync != null)
+            {
+                BeginPrepareAsync(ctrl);
+                return 0;
+            }
             r = ctrl.PrepareUpload(Files, CaptureFilePath, IsRegionCn());
             if (r == 0) { UploadPending(); return 0; }
         }
