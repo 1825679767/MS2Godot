@@ -451,7 +451,7 @@ public sealed class FieldInteractDraws
     /// as the MultiMeshInstance3D's child at the instance's transform.</summary>
     static void CopyInstances(Node root, Material material, List<Node> copies)
     {
-        if (root == null || !GodotObject.IsInstanceValid(root)) return;
+        if (root == null || !GodotObject.IsInstanceValid(root) || SkipOutlineSubtree(root)) return;
         if (root is MultiMeshInstance3D { Multimesh: { Mesh: not null } mm } mmi && (mmi.Layers & NotDrawn) == 0
             && mmi.CastShadow != GeometryInstance3D.ShadowCastingSetting.ShadowsOnly && !ModelBuilder.IsNoOutline(mm.Mesh))
             for (int i = 0; i < mm.InstanceCount; i++)
@@ -511,26 +511,50 @@ public sealed class FieldInteractDraws
         }
     }
 
-    /// <summary>A copy of each drawn mesh under <paramref name="root"/> as its child (the glow, shimmer and shadow-only twins
-    /// are not drawn meshes).</summary>
+    static readonly List<MeshInstance3D> collectBuf = new();
+
+    /// <summary>A copy of each drawn mesh under <paramref name="root"/> as its child (the glow, shimmer, shadow-only twins,
+    /// effect nodes, particle systems and simple shadows are not drawn entity meshes).</summary>
     static void CopyMeshes(Node root, Material material, List<Node> copies)
     {
         if (root == null || !GodotObject.IsInstanceValid(root)) return;
-        var found = new List<MeshInstance3D>();
-        Collect(root, found);
-        foreach (var mi in found)
+        collectBuf.Clear();
+        try
         {
-            var copy = new MeshInstance3D { Name = "Outline", Mesh = mi.Mesh, Skin = mi.Skin, Layers = OutlinePass.Bit, MaterialOverride = material, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
-            mi.AddChild(copy);
-            if (mi.Skin != null && mi.GetNodeOrNull(mi.Skeleton) is Node skel) copy.Skeleton = copy.GetPathTo(skel);
-            copies.Add(copy);
+            Collect(root, collectBuf);
+            for (int i = 0; i < collectBuf.Count; i++)
+            {
+                var mi = collectBuf[i];
+                var copy = new MeshInstance3D { Name = "Outline", Mesh = mi.Mesh, Skin = mi.Skin, Layers = OutlinePass.Bit, MaterialOverride = material, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+                mi.AddChild(copy);
+                if (mi.Skin != null && mi.GetNodeOrNull(mi.Skeleton) is Node skel) copy.Skeleton = copy.GetPathTo(skel);
+                copies.Add(copy);
+            }
         }
+        finally { collectBuf.Clear(); }
     }
 
     const uint NotDrawn = GlowPass.Bit | OutlinePass.Bit | Field.ShimmerLayer;
 
+    /// <summary>
+    /// Subtrees excluded from the outline mask:
+    /// - CollectOutlineTargets (@0x1414d39a0, ms2outlinepreprocessor.cpp:242-245) skips EffectNode (CNifEffect, CSwooshEffect,
+    ///   CBeamEffect, CLightningEffect, CRibbonEffect, CLightEffect, and PCBase effect dummies at pcbase.cpp:4235) and
+    ///   NiPSParticleSystem.
+    /// - CEffectObject (nifeffectparam.cpp:685-693) and CObjectShadow (unit_14160fb10.cpp:412-413) live outside the entity's
+    ///   scene graph in the client (own WorldService object and CEffectService::GetLeastLoadedRoot()), whereas MS2Godot attaches
+    ///   EffectObjectNode and BlobShadow under the actor.
+    /// </summary>
+    static bool SkipOutlineSubtree(Node n) =>
+        n.IsQueuedForDeletion()
+        || n is Net.EffectInstance or Net.EffectObjectNode or Net.EffectDummyNode3D or Net.EffectBoneNode3D
+            or Ui.SeparateNode3D or Net.SwooshEffect or Net.BeamEffect or Net.LightningEffect
+            or BlobShadow or FieldInstancedParticles or GpuParticles3D or CpuParticles3D
+        || ModelBuilder.IsEffectNode(n);
+
     static void Collect(Node n, List<MeshInstance3D> found)
     {
+        if (SkipOutlineSubtree(n)) return;
         if (n is MeshInstance3D mi && mi.Mesh != null && (mi.Layers & NotDrawn) == 0
             && mi.CastShadow != GeometryInstance3D.ShadowCastingSetting.ShadowsOnly && !ModelBuilder.IsNoOutline(mi.Mesh))
             found.Add(mi);

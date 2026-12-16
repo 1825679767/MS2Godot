@@ -403,7 +403,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         AddChild(Vibrates.Fader);
         SearchProps = new World.FieldSearchProps(fb.SearchIndexEntities, fb.SearchIndexMeshDraws, fb.SearchIndexColliders, fb.TriggerColliders, fb.VibrateColliders);
         SearchProps.UseProps(contents.Props);
-        Interacts = new World.FieldInteractDraws(fb.InteractMeshDraws, fb.Colliders, fb.InteractReactableDraws, fb.InteractColliders) { Fade = Fade, OutlineParent = fb.Visuals, OutlineOnlyDraws = fb.InteractOutlineDraws, Player = () => player, CubeDraws = key => fb.MapCubes.TryGetValue(key, out var c) ? c.Draws : null };
+        Interacts = new World.FieldInteractDraws(fb.InteractMeshDraws, fb.Colliders, fb.InteractReactableDraws, fb.InteractColliders) { Fade = Fade, OutlineParent = fb.Visuals, OutlineOnlyDraws = fb.InteractOutlineDraws, Player = () => player?.Visual, CubeDraws = key => fb.MapCubes.TryGetValue(key, out var c) ? c.Draws : null };
         Interacts.UseProps(contents.Props, fb.DrawnElsewhere, fb.ReactableElsewhere);   // the animated ones, built with the contents
         Triggers.UseProps(contents.Props, fb.DrawnElsewhere);   // trigger meshes, ropes and cubes drawn as animated props
         Fade.UseProps(contents.Props, fb.DrawnElsewhere, fb.ReactableElsewhere);       // BGTransparencyMgr fades those too
