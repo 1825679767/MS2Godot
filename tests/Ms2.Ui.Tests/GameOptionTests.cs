@@ -649,7 +649,9 @@ public class GameOptionTests
         {
             case 1:
                 Assert.That(c.IsSelected("m_enableBgTransparency"), Is.EqualTo(o.CameraOption.BgTransparency));
-                Assert.That(c.IsSelected("m_enableVibrateEffect"), Is.EqualTo(o.CameraOption.VibrateEffect));
+                Assert.That(c.IsSelected("m_enableVibrateEffect"), Is.Null, "replaced by m_vibrateStrength");
+                Assert.That(c.GetValue(CameraOptionPage.VibrateStrengthControl),
+                    Is.EqualTo((float)CameraOptions.EffectiveVibrateStrength(o.CameraOption.VibrateEffect, host.ShakeStrength)));
                 Assert.That(c.GetValue("m_cameraLooseStep"), Is.EqualTo((float)o.CameraOption.CameraLooseStep));
                 Assert.That(c.GetValue("m_cameraFovStep"), Is.EqualTo((float)o.CameraOption.CameraFovStep));
                 break;
@@ -917,20 +919,21 @@ public class GameOptionTests
         var apply = h.Get(h.Entity, "m_apply");
         Assert.That(Rt.ToBoolean(h.Get(apply, "enabled")), Is.False, "Apply starts greyed on untouched Camera tab");
         Assert.That(c.GetValue(CameraOptionPage.VibrateStrengthControl), Is.EqualTo(100f));
-        Assert.That(c.GetText(CameraOptionPage.VibrateStrengthValueControl), Is.EqualTo("100%"));
+        Assert.That(c.GetText(CameraOptionPage.VibrateStrengthValueControl), Is.EqualTo("Camera Shake Strength: 100%"));
         Assert.That(host.Dialog.IsNoPageChanged(), Is.True, "untouched Camera tab reports no changes");
 
         var cb = h.Invoke(h.Entity, "getTabChild", "m_enableVibrateEffect", -1);
         var sl = h.Invoke(h.Entity, "getTabChild", CameraOptionPage.VibrateStrengthControl, -1);
         var loose = h.Invoke(h.Entity, "getTabChild", "m_cameraLooseStep", -1);
-        Assert.That(Rt.ToBoolean(h.Get(cb, "visible")), Is.False, "original checkbox hidden (replaced by the single slider)");
+        Assert.That(Rt.IsNullish(cb), Is.True, "original checkbox removed from tab display list (replaced by the single slider)");
+        Assert.That(Rt.ToBoolean(h.Get(sl, "showSnapping")), Is.False, "strength slider disables unused snapping tick clips");
         Assert.That(Rt.ToNumber(h.Get(sl, "minimum")), Is.EqualTo(0.0));
         Assert.That(Rt.ToNumber(h.Get(sl, "maximum")), Is.EqualTo(150.0));
         Assert.That(Rt.ToNumber(h.Get(loose, "y")), Is.GreaterThan(Rt.ToNumber(h.Get(sl, "y")) + 40), "Smooth Camera shifted clear below");
 
         // 70%: enables Apply, writes vibrateEffect=true and stores 70 in settings
         c.SetValue(CameraOptionPage.VibrateStrengthControl, 70f);
-        Assert.That(c.GetText(CameraOptionPage.VibrateStrengthValueControl), Is.EqualTo("70%"));
+        Assert.That(c.GetText(CameraOptionPage.VibrateStrengthValueControl), Is.EqualTo("Camera Shake Strength: 70%"));
         Assert.That(Rt.ToBoolean(h.Get(apply, "enabled")), Is.True, "moving the slider enables Apply");
         Assert.That(host.Dialog.IsNoPageChanged(), Is.False);
         Assert.That(c.OnCallback("OnSave", Array.Empty<object>()), Is.True);
@@ -938,7 +941,7 @@ public class GameOptionTests
 
         // 0% <-> off round trip: writes vibrateEffect=false in GameOption.xml, preserves 70 as last non-zero strength
         c.SetValue(CameraOptionPage.VibrateStrengthControl, 0f);
-        Assert.That(c.GetText(CameraOptionPage.VibrateStrengthValueControl), Is.EqualTo("0%"));
+        Assert.That(c.GetText(CameraOptionPage.VibrateStrengthValueControl), Is.EqualTo("Camera Shake Strength: 0%"));
         c.OnCallback("OnSave", Array.Empty<object>());
         Assert.That(host.Opt.CameraOption.VibrateEffect, Is.False, "0% writes vibrateEffect off");
         Assert.That(host.ShakeStrength, Is.EqualTo(70), "last non-zero strength preserved in settings");
@@ -946,7 +949,7 @@ public class GameOptionTests
         // Off in XML -> 0% shown on load (both with default 100 and with remembered 70)
         var (_, hostOffDefault) = Load(1, setup: x => { x.Opt.CameraOption.VibrateEffect = false; });
         Assert.That(hostOffDefault.Movie.GetValue(CameraOptionPage.VibrateStrengthControl), Is.EqualTo(0f), "off in XML -> 0% shown");
-        Assert.That(hostOffDefault.Movie.GetText(CameraOptionPage.VibrateStrengthValueControl), Is.EqualTo("0%"));
+        Assert.That(hostOffDefault.Movie.GetText(CameraOptionPage.VibrateStrengthValueControl), Is.EqualTo("Camera Shake Strength: 0%"));
         var pageOffDefault = (CameraOptionPage)hostOffDefault.Dialog.Page(1);
         Assert.That(pageOffDefault.LastNonZeroStrength, Is.EqualTo(100), "default non-zero is 100%");
         pageOffDefault.SetVibrateEnabled(true);
@@ -968,7 +971,7 @@ public class GameOptionTests
         Assert.That((host.Opt.CameraOption.VibrateEffect, host.ShakeStrength), Is.EqualTo((true, 150)));
         host.Dialog.ResetPages(1);
         Assert.That(c.GetValue(CameraOptionPage.VibrateStrengthControl), Is.EqualTo(100f));
-        Assert.That(c.GetText(CameraOptionPage.VibrateStrengthValueControl), Is.EqualTo("100%"));
+        Assert.That(c.GetText(CameraOptionPage.VibrateStrengthValueControl), Is.EqualTo("Camera Shake Strength: 100%"));
     }
 
     /// <summary>When MS2_CAMERA_SHAKE_STRENGTH or local.cfg overrides camera shake strength, the Camera tab slider is
@@ -984,9 +987,11 @@ public class GameOptionTests
         });
         var c = host.Movie;
         var sl = h.Invoke(h.Entity, "getTabChild", CameraOptionPage.VibrateStrengthControl, -1);
+        var val = h.Invoke(h.Entity, "getTabChild", CameraOptionPage.VibrateStrengthValueControl, -1);
         Assert.That(Rt.ToBoolean(h.Get(sl, "enabled")), Is.False, "overridden slider is greyed");
         Assert.That(c.GetValue(CameraOptionPage.VibrateStrengthControl), Is.EqualTo(80f));
-        Assert.That(c.GetText(CameraOptionPage.VibrateStrengthValueControl), Is.EqualTo("80% (locked)"));
+        Assert.That(c.GetText(CameraOptionPage.VibrateStrengthValueControl), Is.EqualTo("Camera Shake Strength: 80% (locked)"));
+        Assert.That(Rt.ToNumber(h.Get(val, "textWidth")), Is.LessThan(Rt.ToNumber(h.Get(val, "width")) - 4), "combined label+value fits on one line");
 
         // Attempting to change and save or reset must not persist or alter the locked strength
         c.SetValue(CameraOptionPage.VibrateStrengthControl, 20f);

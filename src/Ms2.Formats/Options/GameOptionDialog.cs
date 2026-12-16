@@ -837,6 +837,10 @@ public sealed class CameraOptionPage : OptionPage
 {
     public const string VibrateStrengthControl = "m_vibrateStrength", VibrateStrengthValueControl = "m_vibrateStrengthValue";
 
+    /// <summary>Formats the single Camera Shake Strength label/value readout shown above the slider.</summary>
+    public static string FormatVibrateStrengthLabel(int percent, bool locked) =>
+        locked ? "Camera Shake Strength: " + percent + "% (locked)" : "Camera Shake Strength: " + percent + "%";
+
     public GameOption.Camera State = new();
     /// <summary>Current effective shake strength percent (0..150) shown on the slider (0 when State.VibrateEffect is false).</summary>
     public int ShakeStrength = CameraOptions.DefaultVibrateStrength;
@@ -882,7 +886,7 @@ public sealed class CameraOptionPage : OptionPage
         Tab.SetSelected("m_enableVibrateEffect", State.VibrateEffect);
         Tab.SetValue(VibrateStrengthControl, ShakeStrength);
         Tab.SetEnabled(VibrateStrengthControl, ShakeStrengthLock == null);
-        Tab.SetText(VibrateStrengthValueControl, ShakeStrengthLock == null ? ShakeStrength + "%" : ShakeStrength + "% (locked)");
+        Tab.SetText(VibrateStrengthValueControl, FormatVibrateStrengthLabel(ShakeStrength, ShakeStrengthLock != null));
         Tab.SetValue("m_cameraLooseStep", State.CameraLooseStep);
         Tab.SetValue("m_cameraFovStep", FovStep);
     }

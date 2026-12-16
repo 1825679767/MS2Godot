@@ -1462,6 +1462,8 @@ public static class Settings
     public static Source SourceOfCameraShakeStrength()
     {
         if (!string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("MS2_CAMERA_SHAKE_STRENGTH"))) return Source.Environment;
+        var path = ProjectSettings.GlobalizePath("res://local.cfg");
+        if (string.IsNullOrEmpty(path) || !System.IO.File.Exists(path)) return Source.Player;
         var local = new ConfigFile();
         return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("camera", "shake_strength") ? Source.LocalCfg : Source.Player;
     }

@@ -113,5 +113,16 @@ public class CameraOptionsTests
         string body = src.Substring(start, end - start);
         Assert.That(body, Does.Contain("is { Length: > 0 }"), "unset fast path skips ParseCameraShakeStrength on default field load");
         Assert.That(body, Does.Contain("DefaultVibrateStrength"));
+
+        int srcStart = src.IndexOf("public static Source SourceOfCameraShakeStrength()", StringComparison.Ordinal);
+        int srcEnd = src.IndexOf("static bool CfgBool", srcStart, StringComparison.Ordinal);
+        Assert.That(srcStart, Is.GreaterThan(-1));
+        Assert.That(srcEnd, Is.GreaterThan(srcStart));
+        string srcBody = src.Substring(srcStart, srcEnd - srcStart);
+        int existsIdx = srcBody.IndexOf("System.IO.File.Exists(", StringComparison.Ordinal);
+        int cfgIdx = srcBody.IndexOf("new ConfigFile()", StringComparison.Ordinal);
+        Assert.That(existsIdx, Is.GreaterThan(-1), "SourceOfCameraShakeStrength skips ConfigFile when res://local.cfg does not exist");
+        Assert.That(existsIdx, Is.LessThan(cfgIdx), "File.Exists guard must precede new ConfigFile()");
+        Assert.That(srcBody, Does.Not.Contain("FileAccess.FileExists"), "avoid Godot.FileAccess static ctor StringName wrappers on first Options open");
     }
 }
