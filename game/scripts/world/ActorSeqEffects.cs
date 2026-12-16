@@ -56,6 +56,7 @@ public sealed partial class ActorSeqEffects : Node
         public TexTransform Transform;
         public int CompactMap;
         public int Operation;
+        public bool Constant;
         public Func<double, double> Curve;
     }
 
@@ -253,7 +254,8 @@ public sealed partial class ActorSeqEffects : Node
                     if (src != null) tr.CopyFrom(src);
                     slot.Transforms[cm] = tr;
                 }
-                activeUvOps.Add(new BoundUvOp { Slot = slot, Transform = tr, CompactMap = cm, Operation = tt.Operation, Curve = tt.Curve });
+                activeUvOps.Add(new BoundUvOp { Slot = slot, Transform = tr, CompactMap = cm, Operation = tt.Operation, Constant = tt.Constant, Curve = tt.Curve });
+                if (!tt.Constant) uvAnimating = true;
                 if (!activeUvMeshes.Contains(slot)) activeUvMeshes.Add(slot);
             }
         }
@@ -261,20 +263,7 @@ public sealed partial class ActorSeqEffects : Node
 
         // apply initial pose immediately so frame 0 (and constant-only sequences) match before any tick
         StepUv(time);
-
-        if (curSeqDuration > 1e-6)
-        {
-            for (int i = 0; i < activeUvOps.Count; i++)
-            {
-                var curve = activeUvOps[i].Curve;
-                double v0 = curve(0.0);
-                for (int k = 1; k <= 16; k++)
-                {
-                    if (Math.Abs(curve(curSeqDuration * k / 16.0) - v0) > 1e-6) { uvAnimating = true; break; }
-                }
-                if (uvAnimating) break;
-            }
-        }
+        if (curSeqDuration <= 1e-6) uvAnimating = false;
     }
 
     void StepUv(double time)
