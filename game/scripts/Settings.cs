@@ -1427,10 +1427,17 @@ public static class Settings
     /// while this keeps the last non-zero strength (default 100) to restore when turned back on.</summary>
     public static int CameraShakeStrength
     {
-        get => cameraShakeStrength ??= ParseCameraShakeStrength(Text("MS2_CAMERA_SHAKE_STRENGTH", "camera", "shake_strength"));
+        get
+        {
+            if (cameraShakeStrength < 0)
+                cameraShakeStrength = Text("MS2_CAMERA_SHAKE_STRENGTH", "camera", "shake_strength") is { Length: > 0 } v
+                    ? ParseCameraShakeStrength(v)
+                    : Ms2.Formats.Options.CameraOptions.DefaultVibrateStrength;
+            return cameraShakeStrength;
+        }
         set => cameraShakeStrength = Ms2.Formats.Options.CameraOptions.ClampVibrateStrength(value);
     }
-    static int? cameraShakeStrength;
+    static int cameraShakeStrength = -1;
     static int ParseCameraShakeStrength(string v)
     {
         int pct = Ms2.Formats.Options.CameraOptions.ParseVibrateStrength(v, out bool known);
@@ -1448,7 +1455,7 @@ public static class Settings
     }
 
     /// <summary>Clears cached camera shake strength so the next read reloads from user://settings.cfg (used by checks).</summary>
-    internal static void ReloadCameraShakeStrength() => cameraShakeStrength = null;
+    internal static void ReloadCameraShakeStrength() => cameraShakeStrength = -1;
 
     static bool CfgBool(string section, string key, bool otherwise)
     {

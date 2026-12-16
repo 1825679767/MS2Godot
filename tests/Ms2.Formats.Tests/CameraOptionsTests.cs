@@ -93,4 +93,25 @@ public class CameraOptionsTests
         Assert.That((string)doc.Root.Element("camera")?.Attribute("vibrateEffect"), Is.EqualTo("false"));
         Assert.That(doc.Root.Element("camera")?.Attribute("vibrateStrength"), Is.Null, "strength lives in user://settings.cfg, not GameOption.xml");
     }
+
+    /// <summary>CameraShakeStrength is read on every field load via CameraShakes.SyncOption(): keep an int = -1 sentinel
+    /// (no Nullable&lt;int&gt;) and return the compile-time default directly when unset so default field load does not
+    /// eagerly JIT ParseCameraShakeStrength / CameraOptions.ParseVibrateStrength.</summary>
+    [Test]
+    public void CameraShakeStrengthUsesSentinelAndUnsetFastPath()
+    {
+        var dir = new DirectoryInfo(TestContext.CurrentContext.TestDirectory);
+        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "MS2Godot.sln"))) dir = dir.Parent;
+        Assert.That(dir, Is.Not.Null, "repo root");
+        var src = File.ReadAllText(Path.Combine(dir.FullName, "game", "scripts", "Settings.cs"));
+        Assert.That(src, Does.Contain("static int cameraShakeStrength = -1;"), "int -1 sentinel, no Nullable<int>");
+        Assert.That(src, Does.Not.Contain("static int? cameraShakeStrength;"));
+        int start = src.IndexOf("public static int CameraShakeStrength", StringComparison.Ordinal);
+        int end = src.IndexOf("static int ParseCameraShakeStrength", start, StringComparison.Ordinal);
+        Assert.That(start, Is.GreaterThan(-1));
+        Assert.That(end, Is.GreaterThan(start));
+        string body = src.Substring(start, end - start);
+        Assert.That(body, Does.Contain("is { Length: > 0 }"), "unset fast path skips ParseCameraShakeStrength on default field load");
+        Assert.That(body, Does.Contain("DefaultVibrateStrength"));
+    }
 }
