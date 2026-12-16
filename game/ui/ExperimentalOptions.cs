@@ -43,6 +43,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "pt_effect_glow" => Settings.PtEffectGlow,
         "chat_timestamps" => Settings.ChatTimestampsEnabled,
         "chat_timestamp_seconds" => Settings.ChatTimestampSeconds,
+        "chat_copy" => Settings.ChatCopy,
         _ => throw new ArgumentException("no experimental option " + key),
     };
 
@@ -63,10 +64,11 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "pt_effect_glow": Settings.PtEffectGlow = on; break;
             case "chat_timestamps": Settings.ChatTimestampsEnabled = on; break;
             case "chat_timestamp_seconds": Settings.ChatTimestampSeconds = on; break;
+            case "chat_copy": Settings.ChatCopy = on; break;
         }
     }
 
-    static bool IsChatKey(string key) => key is "chat_timestamps" or "chat_timestamp_seconds";
+    static bool IsChatKey(string key) => key is "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy";
 
     public string Lock(string key)
     {
@@ -108,8 +110,12 @@ public sealed class ExperimentalOptions : IExperimentalStore
             if (IsChatKey(key))
             {
                 chatChanged = true;
-                cfg.SetValue("chat", "timestamps", ChatTimestampFormat.Name(Settings.ChatTimestamps));
-                cfg.SetValue("chat", "timestamp_seconds", Settings.ChatTimestampSeconds);
+                if (key is "chat_timestamps" or "chat_timestamp_seconds")
+                {
+                    cfg.SetValue("chat", "timestamps", ChatTimestampFormat.Name(Settings.ChatTimestamps));
+                    cfg.SetValue("chat", "timestamp_seconds", Settings.ChatTimestampSeconds);
+                }
+                else if (key == "chat_copy") cfg.SetValue("chat", "copy", on);
             }
             else if (key == "fsr")
             {

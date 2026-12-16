@@ -1878,6 +1878,11 @@ public partial class FieldText : Node2D
                 if (node?.Label is not { } label || !IsInstanceValid(label) || !label.IsInsideTree() || !IsInsideTree()) return false;
                 return node.RangeHit(label.GetGlobalTransform().AffineInverse() * ToGlobal(new Vector2((float)x, (float)y)), begin, end);
             };
+            tf.CharIndexHit = (x, y) =>
+            {
+                if (node?.Label is not { } label || !IsInstanceValid(label) || !label.IsInsideTree() || !IsInsideTree()) return -1;
+                return node.CharIndexAt(label.GetGlobalTransform().AffineInverse() * ToGlobal(new Vector2((float)x, (float)y)));
+            };
         }
         else if (box.X != builtBox.X || box.Y != builtBox.Y || box.W != builtBox.W || box.H != builtBox.H)
         {

@@ -417,7 +417,14 @@ public static class Settings
         : ChatTimestampSeconds ? Ms2.Formats.Options.ChatTimestampMode.HourMinuteSecond
         : Ms2.Formats.Options.ChatTimestampMode.HourMinute;
 
-    static bool? chatTimestampsEnabled, chatTimestampSeconds;
+    static bool? chatTimestampsEnabled, chatTimestampSeconds, chatCopy;
+
+    /// <summary>Whether right-clicking a chat line or player name offers a Copy entry ([chat] copy; off by default).</summary>
+    public static bool ChatCopy
+    {
+        get => chatCopy ??= CfgBool("chat", "copy", false);
+        set => chatCopy = value;
+    }
 
     static void EnsureChatTimestamps()
     {
@@ -434,6 +441,7 @@ public static class Settings
     {
         chatTimestampsEnabled = null;
         chatTimestampSeconds = null;
+        chatCopy = null;
     }
 
     /// <summary>Where a [chat] option comes from: LocalCfg when res://local.cfg sets it, else Player.</summary>
@@ -446,6 +454,7 @@ public static class Settings
             "chat_timestamps" => local.HasSectionKey("chat", "timestamps") ? Source.LocalCfg : Source.Player,
             "chat_timestamp_seconds" => local.HasSectionKey("chat", "timestamps") || local.HasSectionKey("chat", "timestamp_seconds")
                 ? Source.LocalCfg : Source.Player,
+            "chat_copy" => local.HasSectionKey("chat", "copy") ? Source.LocalCfg : Source.Player,
             _ => throw new System.ArgumentException("no [chat] option " + key),
         };
     }

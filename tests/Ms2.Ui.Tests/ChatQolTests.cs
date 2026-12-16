@@ -170,4 +170,106 @@ public class ChatQolMovieTests
         Assert.That(c.Browser.Logs.Last().Msg, Does.Contain("size='24'"));
         Assert.That(h.RT.Errors, Is.Empty);
     }
+
+    sealed class TestClipboard : ITextClipboard
+    {
+        public string Text = "";
+        public string GetText() => Text;
+        public void SetText(string text) => Text = text;
+    }
+
+    [Test, GameData]
+    public void ChatCopyMenuCopiesLineAndPreservesNameAndItemLinkClicks()
+    {
+        var (c, h, _, _, _) = HudTests.ChatWindow();
+        var packs = TestData.Packs(DataSets.Dir());
+        var movies = TestData.Movies(packs);
+        var cb = new TestClipboard();
+        h.Player.Clipboard = cb;
+
+        // Open real UIPopUpMenu controller over its movie
+        var popup = new PopupMenuController { SelfCharacterId = 1, WorldToMovie = _ => (10f, 20f) };
+        var (_, pp) = movies.Open(popup.Movie, r => r.Budget = 20_000_000);
+        pp.StageW = 1920; pp.StageH = 1080; pp.Translate = k => k.TrimStart('$'); pp.Clipboard = cb;
+        var ph = new UiHost(pp, popup, c.Model);
+        Assert.That(ph.Load(), Is.True);
+
+        c.Browser.OpenUserMenu = (x, y, acc, cid, name, hist) =>
+            popup.OpenForChatUser(x, y, acc, cid, name, hist, c.Model.Player, c.Browser.CopyEnabled ? c.Browser.LastMenuLineText : null);
+        c.Browser.OpenCopyMenu = (x, y, line) => popup.OpenForCopyLine(x, y, line);
+
+        // Add a user chat line with an item link and a system line
+        c.Browser.OnItemLinks(new ChatItemLinks(new[] { new EquipItem { Id = 15000001, Uid = 505, Rarity = 3, Amount = 1 } }));
+        string itemLink = c.Browser.ItemLink(15000001, 3, 505);
+        c.Browser.OnUserChat(new ChatMessage(11, 22, "Alice", false, 0, $"check {itemLink} please", 0, false, 0, "", 0, 0, 0));
+        c.Browser.AddSystemLine("System line to copy", TalkKind.SystemNotice);
+        c.Browser.Process();
+        for (int i = 0; i < 5; i++) h.Player.Tick();
+
+        var output = (AsObject)h.Child("m_textOutput");
+        var tf = (AsTextField)h.Get(output, "textField");
+
+        (double X, double Y) PointOf(string sub)
+        {
+            int idx = tf.Text.IndexOf(sub, StringComparison.Ordinal);
+            Assert.That(idx, Is.GreaterThanOrEqualTo(0), "found " + sub);
+            var box = tf.getCharBoundaries(idx + sub.Length / 2);
+            return tf.LocalToGlobal(box.x + box.width / 2, box.y + box.height / 2);
+        }
+
+        void RightClick(double gx, double gy)
+        {
+            h.Player.MouseMove(gx, gy);
+            h.Player.MouseButton(true, Player.RightButton);
+            h.Player.MouseButton(false, Player.RightButton);
+            for (int i = 0; i < 3; i++) h.Player.Tick();
+        }
+
+        // Default (CopyEnabled == false): right-clicking body does nothing; right-clicking Alice has no Copy entry
+        var (sysX, sysY) = PointOf("System line to copy");
+        RightClick(sysX, sysY);
+        Assert.That(popup.IsClosed, Is.True, "default off: right-clicking chat text opens nothing");
+
+        var (aliceX, aliceY) = PointOf("Alice");
+        RightClick(aliceX, aliceY);
+        Assert.That(popup.IsClosed, Is.False, "right-clicking Alice opens user menu");
+        Assert.That(popup.Items, Does.Not.Contain(PopupMenuController.CopyMessage), "default off: no Copy entry");
+        popup.ClosePopup();
+
+        // Turn CopyEnabled on live: right-clicking Alice includes Copy and copies the full line
+        c.Browser.CopyEnabled = true;
+        RightClick(aliceX, aliceY);
+        Assert.That(popup.IsClosed, Is.False);
+        Assert.That(popup.Items, Does.Contain(PopupMenuController.CopyMessage));
+        popup.ItemClick(PopupMenuController.CopyMessage);
+        Assert.That(cb.Text, Does.Contain("Alice").And.Contain("please"));
+        popup.ClosePopup();
+
+        // Right-clicking system line opens Copy menu and copies the system line
+        RightClick(sysX, sysY);
+        Assert.That(popup.IsClosed, Is.False);
+        Assert.That(popup.Items, Is.EqualTo(new[] { PopupMenuController.CopyMessage }));
+        popup.ItemClick(PopupMenuController.CopyMessage);
+        Assert.That(cb.Text, Is.EqualTo("System line to copy"));
+        popup.ClosePopup();
+
+        // Clicking names (left click -> whisper) and item links (right click -> preview, not Copy) still work identically
+        h.Player.Click(aliceX, aliceY);
+        for (int i = 0; i < 3; i++) h.Player.Tick();
+        Assert.That(Rt.ToString(h.Get(h.Child("m_textInput"), "text")), Does.Contain("Alice"), "left-clicking name still starts whisper");
+
+        int previews = 0;
+        c.IsPreviewHudOn = () => true;
+        c.PreviewItem = _ => previews++;
+        var (itemX, itemY) = PointOf("[");
+        // Find the '[' belonging to the item link after "check "
+        int checkAt = tf.Text.IndexOf("check ", StringComparison.Ordinal);
+        int bracketAt = tf.Text.IndexOf('[', checkAt);
+        var ibox = tf.getCharBoundaries(bracketAt + 2);
+        (itemX, itemY) = tf.LocalToGlobal(ibox.x + ibox.width / 2, ibox.y + ibox.height / 2);
+        RightClick(itemX, itemY);
+        Assert.That(previews, Is.EqualTo(1), "right-clicking item link still triggers item preview");
+        Assert.That(popup.IsClosed, Is.True, "right-clicking item link does not open Copy popup");
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
 }

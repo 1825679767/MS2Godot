@@ -201,6 +201,12 @@ public sealed class MessengerBrowser
     public Func<DateTime> LocalNow = () => DateTime.Now;
     /// <summary>Optional local-time prefix shown before chat and system lines (off by default, matching retail).</summary>
     public ChatTimestampMode TimestampMode { get; set; }
+    /// <summary>When enabled, right-clicking a chat line or player name offers a Copy entry (off by default).</summary>
+    public bool CopyEnabled { get; set; }
+    /// <summary>Plain text of the chat line at the last right-click that opened <see cref="OpenUserMenu"/>.</summary>
+    public string LastMenuLineText { get; set; }
+    /// <summary>Opens the copy-only popup menu at (x, y) for a right-clicked chat line (own name, body, or system line).</summary>
+    public Action<float, float, string> OpenCopyMenu;
 
     /// <summary>Updates <see cref="TimestampMode"/> and redraws every open chat window live.</summary>
     public void SetTimestampMode(ChatTimestampMode mode)

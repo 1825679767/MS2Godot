@@ -432,6 +432,7 @@ public partial class HudScene : Node, IUiStageHost
         if (liveHome != null) { liveHome.HomeOptions = null; liveHome.HomeInfoApplied -= OnHomeInfoApplied; liveHome.SaveSlotsUpdated -= OnSaveSlotsUpdated; UnbindCubeBill(liveHome); UnbindHomeInfo(); UnbindRealEstate(); liveHome = null; }
         unwatchChat?.Invoke();
         unwatchChat = null;
+        ChatLog.OpenCopyMenu = null;
         Settings.ChatOptionsChanged -= ApplyChatOptions;
         unwatchCommunityPopup?.Invoke();
         unwatchCommunityPopup = null;
@@ -1670,7 +1671,8 @@ public partial class HudScene : Node, IUiStageHost
         ChatLog.BindGuild(live.Guilds);
         ChatLog.UrlFilterShutdown = () => live.ContentShutdown.IsShutdown(0x3a);
         ChatLog.OpenUserMenu = (x, y, account, character, name, history) =>
-            EnsurePopupMenu().OpenForChatUser(x, y, account, character, name, history, hudModel.HasLocalPlayer ? hudModel.Player : null);
+            EnsurePopupMenu().OpenForChatUser(x, y, account, character, name, history, hudModel.HasLocalPlayer ? hudModel.Player : null,
+                ChatLog.CopyEnabled ? ChatLog.LastMenuLineText : null);
         ChatLog.MoveToHome = RequestChatHomeVisit;
         ChatLog.Wedding = live.Wedding;
         ChatLog.WeddingFacts = BuildHomeVisitState;
@@ -2470,12 +2472,15 @@ public partial class HudScene : Node, IUiStageHost
     void ApplyChatOptions()
     {
         ChatLog.SetTimestampMode(Settings.ChatTimestamps);
+        ChatLog.CopyEnabled = Settings.ChatCopy;
     }
 
     void Chat(Control ui)
     {
         var window = ScreenMode.PixelSize(GetWindow());
         ChatLog.TimestampMode = Settings.ChatTimestamps;
+        ChatLog.CopyEnabled = Settings.ChatCopy;
+        ChatLog.OpenCopyMenu = (x, y, line) => EnsurePopupMenu().OpenForCopyLine(x, y, line);
         Settings.ChatOptionsChanged -= ApplyChatOptions;
         Settings.ChatOptionsChanged += ApplyChatOptions;
         if (messengers.Count == 0)

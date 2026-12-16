@@ -81,6 +81,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 "Show local [HH:MM] time on chat lines. Applies at once."),
             new Option("chat_timestamp_seconds", "m_chatTimestampSeconds", "Chat timestamps with seconds",
                 "Show [HH:MM:SS] when timestamps are on. Applies at once."),
+            new Option("chat_copy", "m_chatCopy", "Copy chat lines",
+                "Right-click chat lines or names to copy. Applies at once."),
         }),
     };
 

@@ -1111,6 +1111,60 @@ public class AsTextField : AsInteractiveObject
     /// [begin, end). The char boxes of getCharBoundaries are the AVM's own layout, which is not the drawn wrap.</summary>
     public Func<double, double, int, int, bool> LinkRunHit;
 
+    /// <summary>Set by the view that draws the field: the UTF-16 char index on the drawn line at field point (x, y), or -1
+    /// when outside all shown lines (used to copy a clicked chat paragraph accurately under scrolling and wrapping).</summary>
+    public Func<double, double, int> CharIndexHit;
+
+    /// <summary>
+    /// Plain text of the paragraph at field point (<paramref name="x"/>, <paramref name="y"/>), with inline IMG
+    /// placeholder spaces removed and trailing line breaks trimmed; null when the point is outside every drawn line
+    /// or the paragraph has no text.
+    /// </summary>
+    public string ParagraphTextAt(double x, double y)
+    {
+        if (Text.Length == 0) return null;
+        int pos;
+        if (CharIndexHit != null)
+        {
+            pos = CharIndexHit(x, y);
+            if (pos < 0) return null;
+        }
+        else
+        {
+            var lines = Spans();
+            if (lines.Count == 0) return null;
+            double top = FirstLineTop(lines.Count);
+            if (RunHeights)
+            {
+                var il = ImageLines();
+                int first = Math.Clamp(scrollV - 1, 0, lines.Count - 1);
+                double relY = y - top + il[first].Top / 20;
+                double firstTop = il[first].Top / 20;
+                double lastBottom = (il[^1].Top + il[^1].H) / 20;
+                if (relY < firstTop || relY > lastBottom) return null;
+            }
+            else
+            {
+                double step = TextMeasure.LineHeight(FontName, Size, 0) + Leading;
+                int visibleLines = Math.Max(0, lines.Count - (scrollV - 1));
+                if (y < top || y > top + visibleLines * step) return null;
+            }
+            pos = CursorPosAtPoint(x, y);
+        }
+        var (start, end) = ParagraphAt(pos);
+        var f = Formats;
+        var sb = new StringBuilder(end - start);
+        for (int i = start; i < end && i < Text.Length; i++)
+        {
+            char ch = Text[i];
+            if (ch is '\r' or '\n') continue;
+            if (f != null && i < f.Length && f[i].Image != null) continue;
+            sb.Append(ch);
+        }
+        string line = sb.ToString().Trim();
+        return line.Length > 0 ? line : null;
+    }
+
     /// <summary>
     /// The link a click at (<paramref name="x"/>, <paramref name="y"/>) in the field's coordinates hits, when it is an html
     /// event link (an href "event:&lt;text&gt;", the prefix in any case as String::CompareNoCase reads it; the link text a

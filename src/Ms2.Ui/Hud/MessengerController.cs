@@ -502,6 +502,44 @@ public sealed class MessengerController : UiController
         SaveTransform();                                      // vfunc_4 (:785)
         scrollEnd = true;
         ReselectCurrentTab();
+        WireOutputCopyMenu();
+    }
+
+    /// <summary>
+    /// Attaches a rightClick listener to m_textOutput's TextField so right-clicking any chat line body (or the local
+    /// player's own name, which GetUserData("menu") ignores) opens the Copy popup menu when
+    /// <see cref="MessengerBrowser.CopyEnabled"/> is on. Left clicks and right-clicks on other links (other players'
+    /// names, item previews) are left untouched for TooltipManager.showTooltipTextLinkEvent.
+    /// </summary>
+    void WireOutputCopyMenu()
+    {
+        if (textOutput == null || Host.Get(textOutput, "textField") is not Ms2.Avm2.Flash.AsTextField tf) return;
+        var fn = new AsPlainFunction(Host.RT, new NativeMethod("Messenger.CopyRightClick", (_, _) =>
+        {
+            if (!Browser.CopyEnabled) return Rt.Undef;
+            double sx = Host.Player.MouseX, sy = Host.Player.MouseY;
+            var (lx, ly) = tf.GlobalToLocal(sx, sy);
+            string link = tf.EventLinkAt(lx, ly);
+            if (link != null)
+            {
+                if (!link.StartsWith("userSelect,", StringComparison.OrdinalIgnoreCase)) return Rt.Undef;
+                var parts = link.Split(',');
+                string who = parts.Length > 1 ? parts[1] : "";
+                if (Model?.HasLocalPlayer != true || Model.Player.Name != who) return Rt.Undef;
+            }
+            if (tf.ParagraphTextAt(lx, ly) is { Length: > 0 } line)
+                Browser.OpenCopyMenu?.Invoke((float)sx, (float)sy, line);
+            return Rt.Undef;
+        }));
+        tf.addEventListener("rightClick", fn, false, 0, true);
+    }
+
+    /// <summary>Plain text of the chat paragraph at stage point (<paramref name="stageX"/>, <paramref name="stageY"/>), or null.</summary>
+    public string ChatLineAtStage(double stageX, double stageY)
+    {
+        if (textOutput == null || Host?.Get(textOutput, "textField") is not Ms2.Avm2.Flash.AsTextField tf) return null;
+        var (lx, ly) = tf.GlobalToLocal(stageX, stageY);
+        return tf.ParagraphTextAt(lx, ly);
     }
 
     /// <summary>BuildSubjectList (:1807): the types in list order (hidden ones left out) and the preferred order.</summary>
@@ -1334,7 +1372,10 @@ public sealed class MessengerController : UiController
             float x = args.Length > 3 ? (float)Rt.ToNumber(args[3]) : 0;
             float y = args.Length > 4 ? (float)Rt.ToNumber(args[4]) : 0;
             if (!string.IsNullOrEmpty(who) && Model.Player.Name != who)
+            {
+                Browser.LastMenuLineText = Browser.CopyEnabled ? ChatLineAtStage(x, y) : null;
                 Browser.OpenUserMenu?.Invoke(x, y, account, charId, who, Browser.FormatReportHistory(Browser.ServerTime()));
+            }
             return null;
         }
         if (name == "hyperLinkLeft")                                  // :4756, HandlePartyLink; nothing returned
