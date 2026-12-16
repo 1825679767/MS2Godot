@@ -241,7 +241,8 @@ public class GameOptionDialogTests
             Assert.That(o.Note, Does.EndWith(o.Key switch
             {
                 "path_tracing" => "Applies after a restart.",
-                "fsr" or "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file" or "screenshot_png" => "Applies at once.",
+                "fsr" or "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file" or "screenshot_png"
+                    or CombatOptions.QuickslotUnusableCuesKey => "Applies at once.",
                 _ => "Applies on the next map.",
             }), o.Key);
 
@@ -331,6 +332,23 @@ public class GameOptionDialogTests
         d.ResetPages(1);
         d.Call("OnSave");
         Assert.That(store.Saves, Is.EqualTo(new[] { "screenshot_png=False" }));
+    }
+
+    [Test]
+    public void ExperimentalPageIncludesCombatQuickslotCuesOptionDefaultOff()
+    {
+        var store = new Store();
+        var (d, h, page, _) = OpenWithOwn(13, store);
+        d.Call("OnOpenTab", 13);
+        d.Call("OnTabInit", 13);
+        Assert.That(page.Has(CombatOptions.QuickslotUnusableCuesKey), Is.True);
+        Assert.That(page.Value(CombatOptions.QuickslotUnusableCuesKey), Is.False, "default is original flat gray");
+        Assert.That(h.T.Selected["m_quickslotUnusableCues"], Is.False);
+        Assert.That(page.Rows.Any(r => r.Kind == OwnRowKind.Header && r.Text == "Combat"), Is.True);
+        h.T.Selected["m_quickslotUnusableCues"] = true;
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EqualTo(new[] { $"{CombatOptions.QuickslotUnusableCuesKey}=True" }));
+        Assert.That(page.Value(CombatOptions.QuickslotUnusableCuesKey), Is.True);
     }
 
     static (GameOptionDialog, FakeHost) Open(FakeHost h = null)

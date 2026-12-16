@@ -621,7 +621,7 @@ public partial class HudScene
     void OwnHandsChanged()
     {
         playerInfo?.QueueSlotRefresh(Ms2.Ui.Hud.MainPlayerInfoController.RefreshGray);
-        compactWorld = null; ownPollWorld = null; ownHoldWorld = null;
+        compactWorld = null; ownPollWorld = null; ownHoldWorld = null; slotRefreshWorld = null;
     }
 
     SlotWorld ownPollWorld;                         // the poll's world for the keys' skills, taken once per state

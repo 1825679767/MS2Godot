@@ -96,6 +96,11 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             new Option("chat_log_file", "m_chatLogFile", "Save chat log to file",
                 "Write chat to disk (user://chatlogs). Applies at once."),
         }),
+        ("Combat", new[]
+        {
+            new Option(CombatOptions.QuickslotUnusableCuesKey, "m_quickslotUnusableCues", "Distinct unusable quickslot cues",
+                "Tints unusable slots by SP, EP or lock. Applies at once."),
+        }),
     };
 
     /// <summary>A multi-value choice of the page: its settings key, dropdown control, label, note and item labels (index 0 = default).</summary>
@@ -142,10 +147,28 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
     }
 
     /// <summary>Per section: a line before every section but the first, its header, then each shown control and its note
-    /// (<paramref name="shown"/> indexed as <see cref="All"/>, <paramref name="choiceShown"/> as <see cref="AllChoices"/>).</summary>
+    /// (<paramref name="shown"/> indexed as <see cref="All"/>, <paramref name="choiceShown"/> as <see cref="AllChoices"/>).
+    /// A <see cref="ChoiceSections"/> entry whose header matches a <see cref="Sections"/> entry merges its dropdowns under
+    /// that same header so mixed groups (such as Combat) render as one section.</summary>
     static OwnRow[] BuildLayout(bool[] shown = null, bool[] choiceShown = null)
     {
-        int totalSections = Sections.Length + ChoiceSections.Length;
+        var choiceStarts = new int[ChoiceSections.Length];
+        var choiceMerged = new bool[ChoiceSections.Length];
+        int cs = 0;
+        for (int j = 0; j < ChoiceSections.Length; j++)
+        {
+            choiceStarts[j] = cs;
+            cs += ChoiceSections[j].Options.Length;
+            for (int i = 0; i < Sections.Length; i++)
+                if (string.Equals(Sections[i].Header, ChoiceSections[j].Header, StringComparison.OrdinalIgnoreCase))
+                {
+                    choiceMerged[j] = true;
+                    break;
+                }
+        }
+        int totalSections = Sections.Length;
+        for (int j = 0; j < ChoiceSections.Length; j++)
+            if (!choiceMerged[j]) totalSections++;
         int count = 0;
         for (int i = 0; i < All.Length; i++)
             if (shown == null || shown[i]) count++;
@@ -163,13 +186,27 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 rows[n++] = new OwnRow(OwnRowKind.Check, o.Control, o.Label);
                 rows[n++] = new OwnRow(OwnRowKind.Note, NoteName(o.Control), o.Note);
             }
+            for (int j = 0; j < ChoiceSections.Length; j++)
+            {
+                if (!choiceMerged[j] || !string.Equals(Sections[i].Header, ChoiceSections[j].Header, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                int ck = choiceStarts[j];
+                foreach (var o in ChoiceSections[j].Options)
+                {
+                    if (choiceShown != null && !choiceShown[ck++]) continue;
+                    rows[n++] = new OwnRow(OwnRowKind.Choice, o.Control, o.Label, o.Items);
+                    rows[n++] = new OwnRow(OwnRowKind.Note, NoteName(o.Control), o.Note);
+                }
+            }
         }
-        int ck = 0;
-        for (int i = 0; i < ChoiceSections.Length; i++, sec++)
+        for (int j = 0; j < ChoiceSections.Length; j++)
         {
+            if (choiceMerged[j]) continue;
             if (sec > 0) rows[n++] = new OwnRow(OwnRowKind.Line, null, null);
-            rows[n++] = new OwnRow(OwnRowKind.Header, null, ChoiceSections[i].Header);
-            foreach (var o in ChoiceSections[i].Options)
+            rows[n++] = new OwnRow(OwnRowKind.Header, null, ChoiceSections[j].Header);
+            sec++;
+            int ck = choiceStarts[j];
+            foreach (var o in ChoiceSections[j].Options)
             {
                 if (choiceShown != null && !choiceShown[ck++]) continue;
                 rows[n++] = new OwnRow(OwnRowKind.Choice, o.Control, o.Label, o.Items);

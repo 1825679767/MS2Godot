@@ -594,4 +594,39 @@ public static class Settings
         }
         return otherwise;
     }
+
+    // ---- [combat] quality-of-life options (off by default, matching the original client) ----------------------------
+
+    /// <summary>Raised when a [combat] option is saved in Experimental options so the open HUD applies it live.</summary>
+    public static event System.Action CombatOptionsChanged;
+    internal static void NotifyCombatOptionsChanged() => CombatOptionsChanged?.Invoke();
+
+    static bool? quickslotUnusableCues;
+
+    /// <summary>Whether unusable quickslots show distinct visual cues (SP / EP / missing buff / locked) instead of the
+    /// original flat gray ([combat] quickslot_unusable_cues in local.cfg or user://settings.cfg; off by default).</summary>
+    public static bool QuickslotUnusableCues
+    {
+        get => quickslotUnusableCues ??= CfgBool("combat", Ms2.Formats.Options.CombatOptions.QuickslotUnusableCuesKey, false);
+        set => quickslotUnusableCues = value;
+    }
+
+    /// <summary>Clears cached [combat] values so the next read reloads from user://settings.cfg (used by reload checks).</summary>
+    internal static void ReloadCombatOptions()
+    {
+        quickslotUnusableCues = null;
+    }
+
+    /// <summary>Where a [combat] option comes from: LocalCfg when res://local.cfg sets it, else Player.</summary>
+    public static Source SourceOfCombatOption(string key)
+    {
+        var local = new ConfigFile();
+        if (local.Load("res://local.cfg") != Error.Ok) return Source.Player;
+        return key switch
+        {
+            Ms2.Formats.Options.CombatOptions.QuickslotUnusableCuesKey =>
+                local.HasSectionKey("combat", key) ? Source.LocalCfg : Source.Player,
+            _ => throw new System.ArgumentException("no [combat] option " + key),
+        };
+    }
 }

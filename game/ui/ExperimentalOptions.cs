@@ -46,6 +46,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "chat_copy" => Settings.ChatCopy,
         "chat_log_file" => Settings.ChatLogFile,
         "screenshot_png" => Settings.ScreenshotPng,
+        CombatOptions.QuickslotUnusableCuesKey => Settings.QuickslotUnusableCues,
         _ => throw new ArgumentException("no experimental option " + key),
     };
 
@@ -69,15 +70,19 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "chat_copy": Settings.ChatCopy = on; break;
             case "chat_log_file": Settings.ChatLogFile = on; break;
             case "screenshot_png": Settings.ScreenshotPng = on; break;
+            case CombatOptions.QuickslotUnusableCuesKey: Settings.QuickslotUnusableCues = on; break;
         }
     }
 
     static bool IsChatKey(string key) => key is "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file";
+    static bool IsCombatKey(string key) => key is CombatOptions.QuickslotUnusableCuesKey;
 
     public string Lock(string key)
     {
         if (IsChatKey(key))
             return Settings.SourceOfChatOption(key) == Settings.Source.LocalCfg ? "Set in local.cfg." : null;
+        if (IsCombatKey(key))
+            return Settings.SourceOfCombatOption(key) == Settings.Source.LocalCfg ? "Set in local.cfg." : null;
         if (Settings.ReadabilityEnv(key) != null)
         {
             return Settings.SourceOfReadability(key) switch
@@ -149,7 +154,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
     {
         var cfg = new ConfigFile();
         cfg.Load(Settings.UserConfig);   // a missing file starts empty
-        bool chatChanged = false;
+        bool chatChanged = false, combatChanged = false;
         foreach (var (key, on) in values)
         {
             Set(key, on);
@@ -164,6 +169,11 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 else if (key == "chat_copy") cfg.SetValue("chat", "copy", on);
                 else if (key == "chat_log_file") cfg.SetValue("chat", "log_to_file", on);
             }
+            else if (IsCombatKey(key))
+            {
+                combatChanged = true;
+                cfg.SetValue("combat", key, on);
+            }
             else if (key == "fsr")
             {
                 // fsr stores a mode, not a flag. Only a switched row is saved: switched on writes quality, switched off writes off.
@@ -176,5 +186,6 @@ public sealed class ExperimentalOptions : IExperimentalStore
         var err = cfg.Save(Settings.UserConfig);
         if (err != Error.Ok) GD.PushWarning($"options: {Settings.UserConfig} not saved ({err})");
         if (chatChanged) Settings.NotifyChatOptionsChanged();
+        if (combatChanged) Settings.NotifyCombatOptionsChanged();
     }
 }
