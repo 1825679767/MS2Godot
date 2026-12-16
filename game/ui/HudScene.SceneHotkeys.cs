@@ -33,8 +33,11 @@ public partial class HudScene
         return SceneGameHotkeys.TryHandle(
             dik, leftCtrl, leftAlt, Ms2.Ui.InputBlock.Active,
             region, gmLevel, hudModel?.Keys != null ? hudModel.Keys.IsKeyBoundToAction : null, MovieLayerHost.Layers,
-            ToggleCursorVisible, () => TakeGameScreenshot());
+            ToggleCursorVisible, TakeGameScreenshotAction, TogglePhotoModeAction, IsPhotoModeActive);
     }
+
+    void TakeGameScreenshotAction() => TakeGameScreenshot();
+    void TogglePhotoModeAction() => TogglePhotoMode();
 
     /// <summary>FUN_141b91b20 (@0x141b91b20, windowservice.cpp:416-422): toggles the mouse cursor visibility.</summary>
     void ToggleCursorVisible()
@@ -104,9 +107,10 @@ public partial class HudScene
         ChatLog?.AddSystemLine(msg, 0x14);
     }
 
-    /// <summary>Restores global movie visibility, visibility step and cursor visibility when leaving the HUD scene.</summary>
+    /// <summary>Restores global movie visibility, visibility step, Photo Mode and cursor visibility when leaving the HUD scene.</summary>
     void ResetSceneHotkeys()
     {
+        ExitPhotoMode(PhotoModeExitReason.SceneLeft);
         MovieLayerHost.Layers.LeaveUiHidden();
         MovieLayerHost.Layers.SetMoviesVisible(true);
         if (MovieLayerHost.Layers.VisibleStep != 0) MovieLayerHost.Layers.SetVisibleStep(0);

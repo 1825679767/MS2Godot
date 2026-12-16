@@ -175,6 +175,8 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     bool homeCameraOn;
     ToolCameraMode freeCamera = new();   // CToolCameraMode (mode 6), the home menu's free camera; a new one at each entry
     bool freeCameraPending, freeCameraOn;
+    bool photoModePending, photoModeOn;
+    float photoModeRadius = ToolCameraMode.DefaultPhotoModeRadius;
     float freeMouseX, freeMouseY;                 // the mouse's move since the free camera last read it (CameraMgr m_138)
     public const float MinCameraDistance = TargetCameraZoom.Nearest; // CCameraMode default nearest zoom (m_58)
     string shotDir;
@@ -629,10 +631,15 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         TriggerCamera.ApplyMapCamera(bossCameraData);
         bloom.DofRange = TriggerCamera.Effects;   // the range the depth of field reads (gfRange), the trigger cameras' to set
         // PCBase::vfunc_68 (pcbase.cpp:1864-1868): in a local camera only the camera's target turns, and only when the setup lets it
-        if (player != null) player.TurnsTowardTargetYaw = () => TriggerCamera.Local is not { } l || (!CameraOffOwnPlayer && l.Setup.CharacterMovable);
+        if (player != null)
+        {
+            player.TurnsTowardTargetYaw = () => TriggerCamera.Local is not { } l || (!CameraOffOwnPlayer && l.Setup.CharacterMovable);
+            player.SuppressIdleSync = static () => Active?.PhotoModeOn == true;
+        }
         Net.RemotePc.CameraTurnGate = static pc => Active?.RemoteCameraLetsTurn(pc) ?? true;
-        // Unk_PCMove::FUN_141683ef0's camera term (unit_141682f80.cpp:515): the active field's camera mode (Ms2.Ui.InputBlock)
-        Ms2.Ui.InputBlock.OwnCameraAllowsMove = static () => Active?.TriggerCamera?.AllowsMove ?? true;
+        // Unk_PCMove::FUN_141683ef0's camera term (unit_141682f80.cpp:515): the active field's camera mode (Ms2.Ui.InputBlock),
+        // also holding own movement/cast keys while client-only Photo Mode moves the free camera.
+        Ms2.Ui.InputBlock.OwnCameraAllowsMove = static () => Active is not { PhotoModeOn: true } && (Active?.TriggerCamera?.AllowsMove ?? true);
         OnFieldBuilt(builder, map, fieldName);
         Built?.Invoke(this, builder);
         Audio = FieldAudio.Start(this, data, packs, fieldName, map, player, player?.Anim);   // sound: game/audio
@@ -1592,7 +1599,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     void UpdateCamera(double dt = 0)
     {
         if (player == null || !player.IsInsideTree()) return;   // a player that failed to build never entered the tree
-        if (freeCameraOn || freeCameraPending)
+        if (freeCameraOn || freeCameraPending || photoModeOn || photoModePending)
         {
             UpdateFreeCamera(dt);
             return;
@@ -1711,8 +1718,36 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         if (fieldWeather != null && GodotObject.IsInstanceValid(fieldWeather)) fieldWeather.Rain?.MarkDirty();
     }
 
-    /// <summary>The free camera is on (CameraMgr mode 6 is the running mode).</summary>
+    /// <summary>The free camera is on (CameraMgr mode 6 is the running mode, housing / photo studio).</summary>
     public bool FreeCameraOn => freeCameraOn || freeCameraPending;
+
+    /// <summary>Client-only Photo Mode free camera is on (bounded to <see cref="photoModeRadius"/> around the own PC,
+    /// leaving wire camera mode and movement packets untouched).</summary>
+    public bool PhotoModeOn => photoModeOn || photoModePending;
+
+    /// <summary>True when a trigger camera mode (lock, fly-by, action, local, boss, look-center) or cameraMove path is active.</summary>
+    public bool IsTriggerCameraRunning => TriggerCamera != null
+        && (TriggerCamera.ModeType != World.TriggerCamera.Target || TriggerCamera.MoveOn || TriggerCamera.PendingMode != 0);
+
+    /// <summary>Enters or exits client-only Photo Mode bounded free camera (ToolCameraMode) without altering wire CameraModeId.</summary>
+    public void SetPhotoModeCamera(bool on, float maxRadius = ToolCameraMode.DefaultPhotoModeRadius)
+    {
+        if (on)
+        {
+            photoModePending = true;
+            photoModeRadius = maxRadius > 0f ? maxRadius : ToolCameraMode.DefaultPhotoModeRadius;
+            freeMouseX = freeMouseY = 0;
+            mouseMove?.ResetToIdle();
+            return;
+        }
+        photoModePending = false;
+        photoModeOn = false;
+        shownCam = null;
+        camBlending = false;
+    }
+
+    /// <summary>The current free camera pose in MS2 units (for tests and diagnostics).</summary>
+    public System.Numerics.Vector3 FreeCameraPositionMs2 => freeCamera.Position;
 
     /// <summary>
     /// CameraMgr::SetPendingMode(6) (uihomemenudialog.cpp:668-672, applied by CameraMgr::Update, camera.cpp:819-824), or, off, the
@@ -1737,15 +1772,17 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     {
         var target = ToMs2(player.GlobalPosition);
         var bound = PlayerBound(target.Z);
-        if (freeCameraPending)
+        bool inPhoto = photoModeOn || photoModePending;
+        if (freeCameraPending || photoModePending)
         {
-            freeCameraPending = false;
-            freeCamera = new ToolCameraMode();   // SetMode(6) makes a new CToolCameraMode each time (camera.cpp:2030-2031): it frames again
+            if (freeCameraPending) { freeCameraPending = false; freeCameraOn = true; }
+            if (photoModePending) { photoModePending = false; photoModeOn = true; }
+            freeCamera = new ToolCameraMode { MaxRadius = inPhoto ? photoModeRadius : 0f };   // SetMode(6) makes a new CToolCameraMode each time (camera.cpp:2030-2031): it frames again
             var from = PoseOf(shownCam ?? camera.GlobalTransform);   // CCameraMode::vfunc_6 takes the previous mode's pose
             freeCamera.Enter(from.Position, from.Rotation, target, cam.HAngleDeg, bound);
-            freeCameraOn = true;
             zoomInput = 0;
         }
+        freeCamera.MaxRadius = photoModeOn ? photoModeRadius : 0f;
         bool held = Ms2.Ui.FieldMoveCover.Up || Ms2.Ui.InputBlock.TextFieldFocused();   // FUN_14116d7a0(0xb), camera.cpp:1912; the typing game is not ported
         bool keys = !held;
         bool overUi = Ui.As3View.AnyMouseOverUi(GetViewport());
@@ -1769,8 +1806,11 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         var shown = setting.Transform();
         camera.GlobalTransform = shown;
         shownCam = shown;
-        player.CameraYaw = Mathf.Atan2(shown.Basis.Z.X, shown.Basis.Z.Z);   // movement is camera relative
-        player.CameraEuler = setting.Rotation;
+        if (!photoModeOn)
+        {
+            player.CameraYaw = Mathf.Atan2(shown.Basis.Z.X, shown.Basis.Z.Z);   // movement is camera relative
+            player.CameraEuler = setting.Rotation;
+        }
         SetFogBias(DefaultFogBias);
         // CToolCameraMode::vfunc_3 (toolcameramode.cpp:231) clamps the moved eye and sets it through CCameraMode::vfunc_3; the tool
         // mode reads it back only when it moves the eye (:143, :172), which would keep the move as the lock mode would. Ours
@@ -2132,6 +2172,8 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     {
         freeCameraPending = false;
         freeCameraOn = false;
+        photoModePending = false;
+        photoModeOn = false;
         homeCameraPending = null;
         homeCameraOn = false;
         otherModeFarthest.Clear();   // SetMode(2): the follow mode is current
@@ -2408,7 +2450,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             if (mb.ButtonIndex == MouseButton.WheelUp) zoomInput = 1;
             if (mb.ButtonIndex == MouseButton.WheelDown && zoomInput != 1) zoomInput = -1;
         }
-        else if (e is InputEventMouseMotion mm && (freeCameraOn || freeCameraPending))
+        else if (e is InputEventMouseMotion mm && (freeCameraOn || freeCameraPending || photoModeOn || photoModePending))
         {
             freeMouseX += mm.Relative.X;
             freeMouseY += mm.Relative.Y;

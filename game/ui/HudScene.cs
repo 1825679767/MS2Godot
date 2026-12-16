@@ -444,6 +444,8 @@ public partial class HudScene : Node, IUiStageHost
         unwatchEventWidgets = null;
         unwatchItemMerge?.Invoke();
         unwatchItemMerge = null;
+        UnwatchPhotoMode();
+        if (hudModel?.Keys != null) hudModel.Keys.LocalKeysSaved -= Settings.SavePhotoModeKeys;
         unwatchPhotoStudio?.Invoke();
         unwatchPhotoStudio = null;
         unwatchItemRemake?.Invoke();
@@ -732,6 +734,7 @@ public partial class HudScene : Node, IUiStageHost
         if (unwatchSidePopup == null) SidePopupPane();
         if (unwatchDuelBar == null) NpcDuelHpBarPane();
         if (unwatchPhotoStudio == null) WatchPhotoStudio();
+        if (unwatchPhotoMode == null) WatchPhotoMode();
         MessageBoxLayer.Ensure(this);       // the client's one message box layer (CUIService::CreateAllDialogs)
         BindBoxAnswers();
         TooltipLayer.Ensure(this);          // and its one tooltip movie (GFxManager LoadTooltipMovie)
@@ -943,6 +946,7 @@ public partial class HudScene : Node, IUiStageHost
     public void Escape()
     {
         if (assets == null) return;
+        if (ExitPhotoModeOnEscape()) return;
         ExitItemPreviewHud();
         if (Ms2.Ui.Hud.FieldEsc.CutScenePanesKey(                                       // the movie pane's layer (2) is asked before the cinematic's (4)
                 () => Ms2Godot.Net.LiveSession.Instance?.Movie.AskExitOnEsc() == true,  // UICutSceneMovie::vfunc_13: box 0x88c
@@ -2221,6 +2225,7 @@ public partial class HudScene : Node, IUiStageHost
     /// </summary>
     public void SwapField()
     {
+        ExitPhotoMode(PhotoModeExitReason.FieldChange);
         ExitStateObserverCleanly();                  // StateObserver::vfunc_5 on field unload
         RestoreHideAndSeekHud();                     // HideAndSeek mode 2/3 & hidden props cleanup on field leave
         ResetPvpObserverForFieldExit();              // UIPvPObserverDialog::vfunc_67: clear UIDamageText observer mode on field leave
@@ -2872,7 +2877,8 @@ public partial class HudScene : Node, IUiStageHost
         if (DynamicActionKeys(k)) return true;
         if (CoupleActionKeys(k)) return true;
         PerformanceKeys(k);                                   // CUIService::FUN_141aec690: left Ctrl+P, the key goes on
-        if (SceneGameHotkey(k)) return true;                  // UISceneGame::vfunc_13: left Ctrl+T / Ctrl+U / Ctrl+Alt+U / screenshot 0x493ef
+        if (SceneGameHotkey(k)) return true;                  // UISceneGame::vfunc_13: left Ctrl+T / Ctrl+U / Ctrl+Alt+U / screenshot 0x493ef / photo mode
+        if (k.Keycode == Key.Escape && ExitPhotoModeOnEscape()) return true;
         if (MovieLayerHost.Layers.CurrentSubScene == SubSceneId.UiHidden) return false;   // UISceneGameScreenShot::vfunc_13
         if (field && PartyDpsKeys(k)) return true;
         if (ItemOptionCreateKeys(k, field)) return true;          // UIItemOptionCreateDialog::vfunc_13 Enter/Tab, HandleDebugHotkeys left Ctrl+O
@@ -4339,6 +4345,9 @@ public partial class HudScene : Node, IUiStageHost
             if (keysSentHandler != null) hudModel.Keys.KeysSentToServer -= keysSentHandler;
             hudModel.Keys.KeysSentToServer += keysSentHandler = keySender.SendKeyTableSaveAll;
         }
+        if (Settings.ReadPhotoModeKeys(out int pmPrimary, out int pmSecondary))
+            hudModel.Keys.SetPhotoModeKeys(pmPrimary, pmSecondary);
+        hudModel.Keys.LocalKeysSaved += Settings.SavePhotoModeKeys;
         hudModel.Keys.ApplyInScene(hudModel.ServerKeys, PadDefaultsKind(), ScenePadKind());
         // the own skill system's skill sets live with the session's own pc (a mount's set outlasts a HUD rebuild)
         if (Ms2Godot.Net.LiveSession.Instance is { } setOwner) hudModel.SkillSets = setOwner.OwnSkillSets;
@@ -6655,6 +6664,7 @@ public partial class HudScene : Node, IUiStageHost
         TickPetAutoPotion();                                  // StateIdlePet::vfunc_3: CPet::FUN_140b11180, the pet's auto potion
         TickObserving();                                      // MyPC's per-frame spectate check (mypc.cpp:2982-2988)
         TickStateObserver();                                  // StateObserver::vfunc_3 (stateobserver.cpp:304-316)
+        TickPhotoMode();                                      // client-only Photo Mode exit guards
         ChatLog.Process();                                    // UIMessengerBrowser::vfunc_15
         if (CommunityPopup is { IsOpen: true }) CommunityPopup.Tick(delta);   // UICommunityPopup::vfunc_15
         foreach (var (_, c) in messengers) c.Process();      // UIMessenger::vfunc_15

@@ -64,6 +64,47 @@ public sealed class KeyTable : IKeyTable
     public const long FirstQuickSlotAction = 0x7a121;
     public const int QuickSlotActionCount = 25;
 
+    /// <summary>Client-only Photo Mode action id (listed in key settings category 11 beside Screenshot 0x493ef; never sent to the server).</summary>
+    public const long PhotoModeAction = 0x494ff;
+    /// <summary>Key setting category 11 (Screenshot / Camera Zoom / Hide UI) where Photo Mode is listed.</summary>
+    public const int PhotoModeCategory = 11;
+    /// <summary>Default Photo Mode key: DIK_BACKSLASH (0x2b), unbound in both DefaultKey.xml and DefaultMouseControlKey.xml on KMS and GMS2.</summary>
+    public const int DefaultPhotoModeKey = 0x2b;
+    /// <summary>Display label of <see cref="PhotoModeAction"/> on the key settings page.</summary>
+    public const string PhotoModeActionLabel = "Photo Mode";
+
+    /// <summary>True for client-only actions stored locally in user://settings.cfg and never sent in KeyTable packets.</summary>
+    public static bool IsLocalOnlyAction(long action) => action == PhotoModeAction;
+
+    int photoModePrimary, photoModeSecondary;
+    int photoModeBackupPrimary, photoModeBackupSecondary;
+    bool photoModeCustom, photoModeBackupCustom, localDirty;
+
+    /// <summary>Raised on <see cref="SendKeysToServer"/> when client-only Photo Mode bindings changed (primary, secondary DIK codes).</summary>
+    public event Action<int, int> LocalKeysSaved;
+
+    /// <summary>Loads saved client-only Photo Mode key bindings from local settings (0 = unbound).</summary>
+    public void SetPhotoModeKeys(int primary, int secondary)
+    {
+        primary = ValidLocalKey(primary) ? primary : 0;
+        secondary = ValidLocalKey(secondary) && secondary != primary ? secondary : 0;
+        photoModePrimary = photoModeBackupPrimary = primary;
+        photoModeSecondary = photoModeBackupSecondary = secondary;
+        photoModeCustom = photoModeBackupCustom = true;
+        localDirty = false;
+    }
+
+    bool ValidLocalKey(int key) => key != 0 && byId.ContainsKey(key) && IsKeyRebindable(key) && !IsGamepadKey(key);
+
+    void ResetPhotoModeKeysToDefault(bool markDirty)
+    {
+        photoModePrimary = ValidLocalKey(DefaultPhotoModeKey) && (!byId.TryGetValue(DefaultPhotoModeKey, out var k) || k.Code == 0)
+            ? DefaultPhotoModeKey : 0;
+        photoModeSecondary = 0;
+        photoModeCustom = false;
+        if (markDirty) localDirty = true;
+    }
+
     /// <summary>A table without packs: no keys, no names. Every call makes a new one (the table is mutable: <see cref="Locked"/>,
     /// <see cref="Apply"/>, the bindings), so no two readers share one and one cannot change what another reads.</summary>
     public static KeyTable CreateEmpty() => new(true);
@@ -99,6 +140,10 @@ public sealed class KeyTable : IKeyTable
         if (packs.Exists("Xml", DefaultPsKeyPath)) defaultPadKeysPs = packs.Read("Xml", DefaultPsKeyPath);
         if (packs.Exists("Xml", DefaultXboxKeyPath)) defaultPadKeysXbox = packs.Read("Xml", DefaultXboxKeyPath);
         LoadDefaultKeys();
+        ResetPhotoModeKeysToDefault(markDirty: false);
+        photoModeBackupPrimary = photoModePrimary;
+        photoModeBackupSecondary = photoModeSecondary;
+        photoModeBackupCustom = photoModeCustom;
     }
 
     /// <summary>CKeyTable::MakeCombineKey (@0x141430e70, keytable.cpp:2339-2348).</summary>
@@ -132,7 +177,11 @@ public sealed class KeyTable : IKeyTable
     }
 
     /// <summary>ResetKeysToDefault's FUN_1414297e0(DefaultKey.xml, 0) (gameoptioninputdefault.cpp:473): nothing sent.</summary>
-    public void LoadDefaultKeyboardKeys() => LoadDefaultKeys(DefaultKeyPath, sendToServer: false);
+    public void LoadDefaultKeyboardKeys()
+    {
+        LoadDefaultKeys(DefaultKeyPath, sendToServer: false);
+        ResetPhotoModeKeysToDefault(markDirty: true);
+    }
 
     /// <summary>
     /// CKeyTable::FUN_141429e60 (@0x141429e60, keytable.cpp:500-565) on DefaultPSKey.xml (pad kind 2) or DefaultXboxKey.xml (kinds 1
@@ -201,7 +250,14 @@ public sealed class KeyTable : IKeyTable
     /// the only live callers run inside the field HUD.</summary>
     public bool SendKeysToServer()
     {
-        if (!IsDirty || Locked) return false;
+        bool savedLocal = false;
+        if (localDirty)
+        {
+            localDirty = false;
+            LocalKeysSaved?.Invoke(photoModePrimary, photoModeSecondary);
+            savedLocal = true;
+        }
+        if (!IsDirty || Locked) return savedLocal;
         var snapshot = SnapshotBindings();
         KeysSentToServer?.Invoke(snapshot);
         IsDirty = false;
@@ -234,6 +290,9 @@ public sealed class KeyTable : IKeyTable
         backup.Clear();
         foreach (var (k, v) in keys)
             backup[k] = (v.Type, v.Code, v.Slot, v.Priority);
+        photoModeBackupPrimary = photoModePrimary;
+        photoModeBackupSecondary = photoModeSecondary;
+        photoModeBackupCustom = photoModeCustom;
     }
 
     /// <summary>CKeyTable::RestoreKeysFromBackup (keytable.cpp; gameoptioninputdefault.cpp:595).</summary>
@@ -242,6 +301,10 @@ public sealed class KeyTable : IKeyTable
         if (backup.Count == 0) return;
         foreach (var (k, b) in backup)
             if (byId.TryGetValue(k, out var v)) { v.Type = b.Type; v.Code = b.Code; v.Slot = b.Slot; v.Priority = b.Priority; }
+        photoModePrimary = photoModeBackupPrimary;
+        photoModeSecondary = photoModeBackupSecondary;
+        photoModeCustom = photoModeBackupCustom;
+        localDirty = false;
         RebuildActionKeyMaps();
     }
 
@@ -296,6 +359,9 @@ public sealed class KeyTable : IKeyTable
             if (padKind != null) LoadDefaultPadKeys(padKind() == 2 ? 2 : 1);
         }
         else foreach (var b in t.Bindings) SetBinding(b.Key, b.Type, b.Code, b.Slot, b.Priority);
+        // Never shadow an existing server binding with the default Photo Mode key unless the player customized it.
+        if (!photoModeCustom && photoModePrimary != 0 && byId.TryGetValue(photoModePrimary, out var dp) && dp.Code != 0)
+            photoModePrimary = 0;
         BackupKeys();
     }
 
@@ -488,6 +554,7 @@ public sealed class KeyTable : IKeyTable
     /// <summary>FindKeyByActionAndPriority (:1160): a key bound to <paramref name="action"/> at that priority; 0 = none.</summary>
     public int FindKeyByActionAndPriority(long action, int priority)
     {
+        if (action == PhotoModeAction) return priority == 0 ? photoModePrimary : priority == 1 ? photoModeSecondary : 0;
         if (action == 0 || !actionKeys.TryGetValue(action, out var list)) return 0;
         for (int i = 0; i < list.Count; i++)
         {
@@ -498,8 +565,17 @@ public sealed class KeyTable : IKeyTable
     }
 
     /// <summary>The keys m_actionKeys holds for an action, any priority (CKeyTable::IsActionKeyDown walks them, keytable.cpp:1037).</summary>
-    public IEnumerable<int> KeysOfAction(long action) =>
-        action != 0 && actionKeys.TryGetValue(action, out var list) ? list : Array.Empty<int>();
+    public IEnumerable<int> KeysOfAction(long action)
+    {
+        if (action == PhotoModeAction)
+        {
+            if (photoModePrimary != 0 && photoModeSecondary != 0) return new[] { photoModePrimary, photoModeSecondary };
+            if (photoModePrimary != 0) return new[] { photoModePrimary };
+            if (photoModeSecondary != 0) return new[] { photoModeSecondary };
+            return Array.Empty<int>();
+        }
+        return action != 0 && actionKeys.TryGetValue(action, out var list) ? list : Array.Empty<int>();
+    }
 
     /// <summary>The keys m_d8 holds for a slot after <see cref="RebuildActionKeyMaps"/> (keytable.cpp:2667).</summary>
     public IReadOnlyList<int> KeysOfSlot(int slot) =>
@@ -524,8 +600,13 @@ public sealed class KeyTable : IKeyTable
                 AddKey(k, new Key { Name = n });
     }
 
+    bool IsPhotoModeKey(int key) =>
+        key != 0 && (photoModePrimary == key || photoModeSecondary == key
+            || (PairKeys.TryGetValue(key, out var pair) && (photoModePrimary == pair || photoModeSecondary == pair)));
+
     /// <summary>IsKeyBoundToAction @0x14142cd50 (:1254): the key's binding is <paramref name="action"/> and its type is not 0.</summary>
-    public bool IsKeyBoundToAction(int key, long action) => byId.TryGetValue(key, out var k) && k.Type != 0 && k.Code == action;
+    public bool IsKeyBoundToAction(int key, long action) =>
+        action == PhotoModeAction ? IsPhotoModeKey(key) : byId.TryGetValue(key, out var k) && k.Type != 0 && k.Code == action;
 
     /// <summary>IsQuickSlotAction @0x14142cf10 (:1285): one of m_quickSlotActions (500001..500025, InitKeys :653).</summary>
     public static bool IsQuickSlotAction(long code) => code >= FirstQuickSlotAction && code < FirstQuickSlotAction + QuickSlotActionCount;
@@ -860,10 +941,13 @@ public sealed class KeyTable : IKeyTable
                 Atoi((string)e.Attribute("disableprimary")), Atoi((string)e.Attribute("disablesecondary")),
                 Atoi((string)e.Attribute("disablethirdly"))));
         }
+        if (!settings.TryGetValue(PhotoModeCategory, out var photoList)) settings[PhotoModeCategory] = photoList = new();
+        photoList.Add(new KeySetting(PhotoModeAction, 2, 0, 0, 1));
     }
 
     /// <summary>GetKeyAction: the code bound to <paramref name="key"/> (0 for none or an unknown key).</summary>
-    public long GetKeyAction(int key) => keys.TryGetValue(key, out var k) ? k.Code : 0;
+    public long GetKeyAction(int key) =>
+        IsPhotoModeKey(key) ? PhotoModeAction : keys.TryGetValue(key, out var k) ? k.Code : 0;
 
     /// <summary>FUN_141430b10 @0x141430b10 (keytable.cpp:2269-2278): the action is in m_1e0, the three actions
     /// FUN_1414307a0 (:2241-2243) lists (0xc3501..0xc3503): a pad shoulder key bound to one is not a key of its own.</summary>
@@ -954,13 +1038,47 @@ public sealed class KeyTable : IKeyTable
     bool IKeyTable.IsShoulderPadCombo(int key) => IsShoulderPadCombo(key);
 
     /// <summary>FUN_14142b1c0 (@0x14142b1c0, keytable.cpp:690-700), the bind of a key edit: the shoulder move of a pad shoulder key
-    /// (<see cref="MoveShoulderCombos"/>), then the binding (slot 0), and the table is dirty (sent on save).</summary>
+    /// (<see cref="MoveShoulderCombos"/>), then the binding (slot 0), and the table is dirty (sent on save). Client-only actions
+    /// (<see cref="PhotoModeAction"/>) stay out of <see cref="keys"/> and mark <see cref="localDirty"/> instead so the server
+    /// never sees them.</summary>
     public bool BindEdited(int key, int type, long action, int priority, int oldKey)
     {
+        if (action == PhotoModeAction)
+        {
+            if (priority is not (0 or 1) || !byId.ContainsKey(key)) return false;
+            ClearPhotoModeKey(key);
+            if (byId[key].Code != 0 && SetBinding(key, 0, 0, 0, 0)) IsDirty = true;
+            if (priority == 0) photoModePrimary = key;
+            else photoModeSecondary = key;
+            photoModeCustom = true;
+            localDirty = true;
+            return true;
+        }
+        if (action == 0 && IsPhotoModeKey(key))
+        {
+            ClearPhotoModeKey(key);
+            photoModeCustom = true;
+            localDirty = true;
+            return true;
+        }
+        if (IsPhotoModeKey(key))
+        {
+            ClearPhotoModeKey(key);
+            photoModeCustom = true;
+            localDirty = true;
+        }
         MoveShoulderCombos(action, key, priority, oldKey);
         if (!SetBinding(key, type, action, 0, priority)) return false;
         IsDirty = true;
         return true;
+    }
+
+    void ClearPhotoModeKey(int key)
+    {
+        if (key == 0) return;
+        int pair = PairKeys.TryGetValue(key, out var p) ? p : 0;
+        if (photoModePrimary == key || (pair != 0 && photoModePrimary == pair)) photoModePrimary = 0;
+        if (photoModeSecondary == key || (pair != 0 && photoModeSecondary == pair)) photoModeSecondary = 0;
     }
 
     /// <summary>The first quick slot action a prefix-only action (0xc3501..0xc3503) stands for (FUN_1414317b0 @0x1414317b0); 0 for
@@ -1049,6 +1167,7 @@ public sealed class KeyTable : IKeyTable
     /// (skillName), closet ids 0xdbba1..0xdbbaa formatted with <see cref="ClosetTabName"/>, the rest from table 5 (keyName).</summary>
     public string ActionName(long id)
     {
+        if (id == PhotoModeAction) return PhotoModeActionLabel;
         var key = id.ToString(CultureInfo.InvariantCulture);
         if (id >= 0x56057c1 && id < 90300000)
         {

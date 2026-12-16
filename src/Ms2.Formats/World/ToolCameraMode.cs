@@ -53,11 +53,16 @@ public sealed class ToolCameraMode
     public const float TurnDegrees = 90f;
     /// <summary>:154-155 the mouse units of that turn.</summary>
     public const float TurnUnits = 512f;
+    /// <summary>Default maximum distance (MS2 units / cm) from the own character in Photo Mode.</summary>
+    public const float DefaultPhotoModeRadius = 2000f;
 
     /// <summary>The camera setting's position (m_c), MS2 axes.</summary>
     public Vector3 Position;
     /// <summary>The camera setting's rotation (m_18), degrees.</summary>
     public Vector3 Rotation;
+    /// <summary>When &gt; 0, clamps <see cref="Position"/> within this radius (MS2 units) of the target each frame
+    /// (Photo Mode bound; 0 keeps housing / photo studio free camera unbounded).</summary>
+    public float MaxRadius;
     /// <summary>m_78: the move axes, x along the view direction and y along the matrix's column 2.</summary>
     public Vector2 Move;
     /// <summary>m_84: the first framing was done.</summary>
@@ -93,11 +98,23 @@ public sealed class ToolCameraMode
         Axis(Rotation, 0, out var forward);
         float back = n == 0 ? 600f : 200f;
         var pos = target - forward * back;
-        Position = pos;
+        Position = ClampToRadius(pos, target, MaxRadius);
         if (bound is not { } b) return;
         float height = MathF.Max(b.CenterZ - pos.Z, 0f);
-        if (n != 0) Position = pos - forward * b.Radius + new Vector3(0, 0, height);
+        if (n != 0) Position = ClampToRadius(pos - forward * b.Radius + new Vector3(0, 0, height), target, MaxRadius);
         FramePending = false;
+    }
+
+    /// <summary>Clamps <paramref name="position"/> within a sphere of radius <paramref name="maxRadius"/> centered at
+    /// <paramref name="origin"/> (no-op when <paramref name="maxRadius"/> &lt;= 0). Zero allocation.</summary>
+    public static Vector3 ClampToRadius(Vector3 position, Vector3 origin, float maxRadius)
+    {
+        if (maxRadius <= 0f) return position;
+        var delta = position - origin;
+        float distSq = delta.LengthSquared();
+        float limitSq = maxRadius * maxRadius;
+        if (distSq <= limitSq || distSq <= 1e-12f) return position;
+        return origin + delta * (maxRadius / MathF.Sqrt(distSq));
     }
 
     /// <summary>
@@ -139,6 +156,7 @@ public sealed class ToolCameraMode
             Axis(Rotation, 2, out var forward);
             Position += (right * move.X + forward * move.Y) * Speed * dt;
         }
+        if (MaxRadius > 0f) Position = ClampToRadius(Position, target, MaxRadius);
     }
 
     /// <summary>The unit column of Matrix3::FromEulerAnglesXYZ of the degrees as plain radians (the matrix is the right-handed

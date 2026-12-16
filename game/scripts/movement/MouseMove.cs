@@ -79,6 +79,7 @@ public partial class MouseMove : Node
     public override void _Input(InputEvent e)
     {
         NoteMotion(e);
+        if (Field.Active is { PhotoModeOn: true }) return;
         if (e is not InputEventMouseButton { ButtonIndex: MouseButton.Left } mb) return;
         var vp = GetViewport();
         var (over, control) = TakesMouse(vp, mb.Position);

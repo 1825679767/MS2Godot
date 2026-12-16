@@ -192,4 +192,46 @@ public class ToolCameraModeTests
         m.Update(0.1f, Target, null, new ToolCameraInput());
         Assert.That(m.Move, Is.EqualTo(Vector2.Zero), "the next free frame reads the keys again");
     }
+
+    [Test]
+    public void MaxRadiusClampsCameraWithinSphereAroundTarget()
+    {
+        var m = new ToolCameraMode { MaxRadius = ToolCameraMode.DefaultPhotoModeRadius };
+        m.Enter(Vector3.Zero, Vector3.Zero, Target, 45f, new ToolCameraBound(60f, 300f));
+        Assert.That(Vector3.Distance(m.Position, Target), Is.LessThanOrEqualTo(ToolCameraMode.DefaultPhotoModeRadius + 1e-3f));
+
+        // Drive far forward with W and sideways with A (10 seconds = 10000 units > 2000 radius)
+        for (int i = 0; i < 100; i++)
+            m.Update(0.1f, Target, null, new ToolCameraInput { W = true, A = true });
+        Assert.That(Vector3.Distance(m.Position, Target), Is.EqualTo(ToolCameraMode.DefaultPhotoModeRadius).Within(1e-2f));
+
+        // Drive far upward with Left+Right mouse drag: still clamped to sphere
+        m.Update(0.1f, Target, null, new ToolCameraInput { LeftButton = true, RightButton = true, MouseY = -5000 });
+        Assert.That(Vector3.Distance(m.Position, Target), Is.EqualTo(ToolCameraMode.DefaultPhotoModeRadius).Within(1e-2f));
+
+        // Drive back toward target: moves freely inside the sphere
+        var atEdge = m.Position;
+        m.Position = Target + new Vector3(100f, 0f, 0f);
+        m.Update(0.016f, Target, null, new ToolCameraInput());
+        Assert.That(Vector3.Distance(m.Position, Target), Is.EqualTo(100f).Within(1e-3f));
+        Assert.That(atEdge, Is.Not.EqualTo(m.Position));
+
+        // MaxRadius == 0 (housing / photo studio) remains unbounded
+        var free = Framed();
+        for (int i = 0; i < 50; i++)
+            free.Update(0.1f, Target, null, new ToolCameraInput { W = true });
+        Assert.That(Vector3.Distance(free.Position, Target), Is.GreaterThan(ToolCameraMode.DefaultPhotoModeRadius));
+    }
+
+    [Test]
+    public void AnUpdateWithMaxRadiusAllocatesNothing()
+    {
+        var m = new ToolCameraMode { MaxRadius = ToolCameraMode.DefaultPhotoModeRadius };
+        var bound = new ToolCameraBound(60f, 300f);
+        m.Enter(Vector3.Zero, Vector3.Zero, Target, 45f, bound);
+        var input = new ToolCameraInput { W = true, A = true, RightButton = true, MouseX = 3, MouseY = 2 };
+        long Run() { long b = GC.GetAllocatedBytesForCurrentThread(); for (int i = 0; i < 1000; i++) m.Update(0.016f, Target, bound, input); return GC.GetAllocatedBytesForCurrentThread() - b; }
+        Run();
+        Assert.That(Alloc.Least(Run), Is.EqualTo(0));
+    }
 }

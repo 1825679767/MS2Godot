@@ -50,7 +50,9 @@ public static class SceneGameHotkeys
         Func<int, long, bool> isKeyBoundToAction,
         MovieLayers layers,
         Action toggleCursor,
-        Action takeScreenshot)
+        Action takeScreenshot,
+        Action togglePhotoMode = null,
+        Func<bool> isPhotoModeActive = null)
     {
         if (inputBlocked) return false;
         if (leftCtrlDown)
@@ -69,6 +71,11 @@ public static class SceneGameHotkeys
             }
             if (key == ToggleUiKey)
             {
+                if (isPhotoModeActive?.Invoke() == true)
+                {
+                    togglePhotoMode?.Invoke();
+                    return true;
+                }
                 if (layers != null)
                 {
                     int sub = layers.CurrentSubScene;
@@ -82,6 +89,11 @@ public static class SceneGameHotkeys
         if (isKeyBoundToAction != null && isKeyBoundToAction(key, ScreenshotAction))
         {
             takeScreenshot?.Invoke();
+            return true;
+        }
+        if (togglePhotoMode != null && isKeyBoundToAction != null && isKeyBoundToAction(key, KeyTable.PhotoModeAction))
+        {
+            togglePhotoMode();
             return true;
         }
         return false;
