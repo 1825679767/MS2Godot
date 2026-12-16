@@ -284,6 +284,24 @@ public class GameOptionTests
         Assert.That(host.Dialog.Tab, Is.EqualTo(13));
         Assert.That(c.OwnTab, Is.Not.Null, "built on open");
         Assert.That(page.Active, Is.True, "the tab's OnTabInit reached the page");
+        // Content extends below the 524 px viewport, so OwnTab.height > 524 and m_scrollBar is enabled and reaches m_rtAo
+        Assert.That(Rt.ToNumber(h.Get(c.OwnTab, "height")), Is.GreaterThan(524.0), "OwnTab sized to built content height");
+        var scrollBar = h.Get(h.Entity, "m_scrollBar");
+        Assert.That(Rt.ToBoolean(h.Get(scrollBar, "enabled")), Is.True, "scrollbar enabled when rows extend past 524 px");
+        var rtAo = h.Invoke(h.Entity, "getTabChild", "m_rtAo", -1) as AsDisplayObject;
+        Assert.That(rtAo, Is.Not.Null);
+        var container = h.Get(h.Entity, "m_container") as AsDisplayObject;
+        Assert.That(container, Is.Not.Null);
+        double topY = container.LocalToGlobal(0, 0).Y;
+        double beforeY = rtAo.LocalToGlobal(0, 0).Y - topY;
+        Assert.That(beforeY, Is.GreaterThan(500.0), "m_rtAo starts below the 524 px viewport");
+        h.Set(scrollBar, "position", 10000.0);
+        for (int i = 0; i < 3; i++) h.Player.Tick();
+        Assert.That(Rt.ToNumber(h.Get(scrollBar, "position")), Is.GreaterThan(0.0), "scrollbar advances past 0");
+        double afterY = rtAo.LocalToGlobal(0, 0).Y - topY;
+        Assert.That(afterY, Is.InRange(0.0, 500.0), "scrolling m_scrollBar brings m_rtAo into the visible viewport");
+        h.Set(scrollBar, "position", 0.0);
+        for (int i = 0; i < 3; i++) h.Player.Tick();
         Assert.That(c.IsSelected("m_dayNight"), Is.False);
         Assert.That(c.IsSelected("m_rtAo"), Is.True);
         Assert.That(Rt.ToBoolean(h.Get(h.Invoke(h.Entity, "getTabChild", "m_pathTracing", -1), "enabled")), Is.False, "greyed");

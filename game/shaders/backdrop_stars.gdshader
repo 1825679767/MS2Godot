@@ -56,13 +56,9 @@ void fragment() {
 			float behind = smoothstep(0.45, 0.7, luma);
 			if (r < 1.0) {
 				vec4 m = texture(moon_tex, d * 0.5 + 0.5);
-				vec3 mrgb = m.rgb;
-				if (ms2_hdr_2d > 0.5) {
-					vec3 mc = max(mrgb, vec3(0.0));
-					mrgb = mix(mc * 12.92, 1.055 * pow(mc, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), mc));
-				}
-				float l = dot(mrgb, vec3(0.299, 0.587, 0.114));
-				vec3 c = mix(mrgb, l * MOON_TONE, MOON_PALE) * MOON_LIFT;
+				// moon_tex has no : source_color hint, so Godot samples it as raw sRGB in both SDR and HDR 2D.
+				float l = dot(m.rgb, vec3(0.299, 0.587, 0.114));
+				vec3 c = mix(m.rgb, l * MOON_TONE, MOON_PALE) * MOON_LIFT;
 				g = mix(g, c, m.a * moon.w * behind);
 			}
 			g += MOON_TONE * (HALO * moon.w * behind * (1.0 - smoothstep(0.9, 2.6, r)));

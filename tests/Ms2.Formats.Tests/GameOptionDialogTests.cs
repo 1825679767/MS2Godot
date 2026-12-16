@@ -342,6 +342,14 @@ public class GameOptionDialogTests
         Assert.That(t.Text["m_hdrPeakNitsNote"], Does.StartWith("1400 nits."));
         Assert.That(t.Text["m_hdrPaperWhiteNitsNote"], Is.EqualTo("Set by the environment (MS2_HDR_PAPER_WHITE_NITS)."));
 
+        // Live drag updates note text via Update() before OnCloseTab / OnSave
+        t.Values["m_hdrPeakNits"] = 1524f;   // snaps to 1500
+        d.Update();
+        Assert.That(t.Text["m_hdrPeakNitsNote"], Does.StartWith("1500 nits."), "slider note refreshes live while dragging");
+        t.Values["m_hdrPeakNits"] = 1400f;
+        d.Update();
+        Assert.That(t.Text["m_hdrPeakNitsNote"], Does.StartWith("1400 nits."));
+
         // Cancel drops slider edit
         t.Values["m_hdrPeakNits"] = 1600f;
         t.Values["m_hdrPaperWhiteNits"] = 100f;   // locked: ignored

@@ -43,12 +43,15 @@ public partial class HdrOutputCheck : Node3D
 
     SubViewport vpSdr, vpSdrRef, vpHdr, vpHdrNoBloom, vpSdrNoBloom, vpSdrNoBloomRef;
     TimedBloom bloomSdr, bloomSdrRef, bloomHdr, bloomHdrNoBloom, bloomSdrNoBloom, bloomSdrNoBloomRef;
+    SubViewport vpPtHdr, vpOutlineHdr, vpMoonSdr, vpMoonHdr, vpBrightHdr;
+    Ms2Bloom bloomPtHdr, bloomOutlineHdr, bloomMoonSdr, bloomMoonHdr, bloomBrightHdr;
+    OutlinePass outlinePassHdr;
     SubViewport vpPerfSdr, vpPerfHdr;
     TimedBloom perfBloomSdr, perfBloomHdr;
     int stage, stageFrames, failures;
     double gpuSdrSum, gpuHdrSum;
     int gpuSamples;
-    float hdrPeak5Hi, hdrPeak5Mid;
+    float hdrPeak5Hi, hdrPeak5Mid, sdrMoonLin;
     string saveSdrPath, compareSdrPath;
 
     void Fail(string msg) { failures++; GD.Print("hdr check: FAIL " + msg); }
@@ -90,6 +93,16 @@ public partial class HdrOutputCheck : Node3D
         (vpSdrNoBloomRef, bloomSdrNoBloomRef) = BuildScene(new Vector2I(320, 240), useHdr2D: false, hdrOverride: 1f, convertOnly: true);
         (vpHdr, bloomHdr) = BuildScene(new Vector2I(320, 240), useHdr2D: true, hdrOverride: 5f, convertOnly: false);
         (vpHdrNoBloom, bloomHdrNoBloom) = BuildScene(new Vector2I(320, 240), useHdr2D: true, hdrOverride: 5f, convertOnly: true);
+
+        // 2b. Path-traced + HDR check (verifies no double-tonemapping & HDR traced bloom works above 1.0)
+        (vpPtHdr, bloomPtHdr) = BuildPtHdrScene();
+        // 2c. Outline in HDR check (verifies orange c0 and green c1 keep distinct hue, not clamped to white)
+        (vpOutlineHdr, bloomOutlineHdr, outlinePassHdr) = BuildOutlineHdrScene();
+        // 2d. backdrop_stars + moon_tex SDR vs HDR parity check (verifies moon_tex is not double-encoded)
+        (vpMoonSdr, bloomMoonSdr) = BuildMoonScene(useHdr2D: false, hdrOverride: 1f);
+        (vpMoonHdr, bloomMoonHdr) = BuildMoonScene(useHdr2D: true, hdrOverride: 5f);
+        // 2e. ScreenBrightness HDR subtractive check (verifies RGBA16F never gets negative RGB on black)
+        (vpBrightHdr, bloomBrightHdr) = BuildBrightHdrScene();
 
         // 3. Build 1280x720 SDR vs HDR component timing SubViewports (exact GPU + CPU component ms, independent of Xvnc)
         (vpPerfSdr, perfBloomSdr) = BuildScene(new Vector2I(1280, 720), useHdr2D: false, hdrOverride: 1f, convertOnly: false);
@@ -171,6 +184,83 @@ public partial class HdrOutputCheck : Node3D
         });
     }
 
+    (SubViewport, Ms2Bloom) BuildPtHdrScene()
+    {
+        var vp = new SubViewport { Size = new Vector2I(128, 128), UseHdr2D = true, OwnWorld3D = true, RenderTargetUpdateMode = SubViewport.UpdateMode.Always, Msaa3D = Viewport.Msaa.Disabled };
+        var fx = new Ms2Bloom { Threshold = 0.27f, Offset = 30f, BloomScale = 2f, GlowScale = 0.1f, Traced = true, HdrMaxLinearOverride = 5f };
+        vp.AddChild(new WorldEnvironment { Environment = new Godot.Environment { BackgroundMode = Godot.Environment.BGMode.Color, BackgroundColor = Colors.Black, TonemapMode = Godot.Environment.ToneMapper.Linear } });
+        vp.AddChild(new Camera3D { Current = true, Projection = Camera3D.ProjectionType.Orthogonal, Size = 2f, Position = new Vector3(0, 0, 5), Compositor = new Compositor { CompositorEffects = new Godot.Collections.Array<CompositorEffect> { fx } } });
+        // Simulate PtEncode output for a linear 4.0 highlight: encode(4.0) ~= 1.7405 gamma
+        float enc4 = PtTone.Encode(4f);
+        AddQuad(vp, Vector3.Zero, new Vector2(2f, 2f), new Vector3(enc4, enc4, enc4));
+        AddChild(vp);
+        return (vp, fx);
+    }
+
+    (SubViewport, Ms2Bloom, OutlinePass) BuildOutlineHdrScene()
+    {
+        var vp = new SubViewport { Size = new Vector2I(128, 128), UseHdr2D = true, OwnWorld3D = true, RenderTargetUpdateMode = SubViewport.UpdateMode.Always, Msaa3D = Viewport.Msaa.Disabled };
+        var fx = new Ms2Bloom { ConvertOnly = true, HdrMaxLinearOverride = 5f };
+        vp.AddChild(new WorldEnvironment { Environment = new Godot.Environment { BackgroundMode = Godot.Environment.BGMode.Color, BackgroundColor = Colors.Black, TonemapMode = Godot.Environment.ToneMapper.Linear } });
+        var cam = new Camera3D { Current = true, Projection = Camera3D.ProjectionType.Orthogonal, Size = 2f, Position = new Vector3(0, 0, 5), Compositor = new Compositor { CompositorEffects = new Godot.Collections.Array<CompositorEffect> { fx } } };
+        vp.AddChild(cam);
+        var holder = new Node { Name = "OutlineHolder" };
+        vp.AddChild(holder);
+        AddChild(vp);
+        var op = OutlinePass.Attach(holder, cam);
+        fx.Outline = op;
+        op.Size = new Vector2I(128, 128);
+        op.SetActive(true);
+        // Left mask: orange channel (red = 1); Right mask: green channel (green = 1), narrow horizontal bands so vertical blur creates a clear fringe
+        void MaskQuad(Vector3 pos, Color maskColor)
+        {
+            var sh = new Shader { Code = $"shader_type spatial;\nrender_mode unshaded;\nvoid fragment() {{ ALBEDO = vec3({maskColor.R:0.##}, {maskColor.G:0.##}, {maskColor.B:0.##}); }}\n" };
+            vp.AddChild(new MeshInstance3D { Layers = OutlinePass.Bit, Mesh = new QuadMesh { Size = new Vector2(0.7f, 0.3f) }, Position = pos, MaterialOverride = new ShaderMaterial { Shader = sh } });
+        }
+        MaskQuad(new Vector3(-0.5f, 0f, 0f), new Color(1, 0, 0));
+        MaskQuad(new Vector3(0.5f, 0f, 0f), new Color(0, 1, 0));
+        return (vp, fx, op);
+    }
+
+    (SubViewport, Ms2Bloom) BuildMoonScene(bool useHdr2D, float hdrOverride)
+    {
+        var vp = new SubViewport { Size = new Vector2I(128, 128), UseHdr2D = useHdr2D, OwnWorld3D = true, RenderTargetUpdateMode = SubViewport.UpdateMode.Always, Msaa3D = Viewport.Msaa.Disabled };
+        var fx = new Ms2Bloom { ConvertOnly = true, HdrMaxLinearOverride = hdrOverride };
+        var bg = new CanvasLayer { Layer = -10 };
+        using var skyImg = Image.CreateEmpty(4, 4, false, Image.Format.Rgba8);
+        skyImg.Fill(new Color(0.6f, 0.6f, 0.6f, 1f));
+        using var moonImg = Image.CreateEmpty(4, 4, false, Image.Format.Rgba8);
+        moonImg.Fill(new Color(0.4f, 0.4f, 0.4f, 1f));
+        var mat = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/backdrop_stars.gdshader") };
+        mat.SetShaderParameter("stars", 0f);
+        mat.SetShaderParameter("moon", new Vector4(0.5f, 0.5f, 24f, 1f));
+        mat.SetShaderParameter("moon_tex", ImageTexture.CreateFromImage(moonImg));
+        bg.AddChild(new TextureRect { Texture = ImageTexture.CreateFromImage(skyImg), Size = new Vector2(128, 128), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.Scale, Material = mat });
+        vp.AddChild(bg);
+        vp.AddChild(new WorldEnvironment { Environment = new Godot.Environment { BackgroundMode = Godot.Environment.BGMode.Canvas, BackgroundCanvasMaxLayer = -10, TonemapMode = Godot.Environment.ToneMapper.Linear } });
+        vp.AddChild(new Camera3D { Current = true, Projection = Camera3D.ProjectionType.Orthogonal, Size = 2f, Position = new Vector3(0, 0, 5), Compositor = new Compositor { CompositorEffects = new Godot.Collections.Array<CompositorEffect> { fx } } });
+        AddChild(vp);
+        return (vp, fx);
+    }
+
+    (SubViewport, Ms2Bloom) BuildBrightHdrScene()
+    {
+        var vp = new SubViewport { Size = new Vector2I(128, 64), UseHdr2D = true, OwnWorld3D = true, RenderTargetUpdateMode = SubViewport.UpdateMode.Always, Msaa3D = Viewport.Msaa.Disabled };
+        var fx = new Ms2Bloom { ConvertOnly = true, HdrMaxLinearOverride = 5f };
+        vp.AddChild(new WorldEnvironment { Environment = new Godot.Environment { BackgroundMode = Godot.Environment.BGMode.Color, BackgroundColor = Colors.Black, TonemapMode = Godot.Environment.ToneMapper.Linear } });
+        vp.AddChild(new Camera3D { Current = true, Projection = Camera3D.ProjectionType.Orthogonal, Size = 2f, Position = new Vector3(0, 0, 5), Compositor = new Compositor { CompositorEffects = new Godot.Collections.Array<CompositorEffect> { fx } } });
+        // Bottom 2D layer: left half black, right half 0.5 sRGB grey; top layer: ScreenBrightness HDR shift = -0.2
+        var baseUi = new CanvasLayer { Layer = 10 };
+        baseUi.AddChild(new ColorRect { Color = Colors.Black, Position = Vector2.Zero, Size = new Vector2(64, 64) });
+        baseUi.AddChild(new ColorRect { Color = new Color(0.5f, 0.5f, 0.5f, 1f), Position = new Vector2(64, 0), Size = new Vector2(64, 64) });
+        vp.AddChild(baseUi);
+        var briLayer = new CanvasLayer { Layer = 128 };
+        briLayer.AddChild(new ColorRect { Color = Colors.White, Position = Vector2.Zero, Size = new Vector2(128, 64), Material = ScreenBrightness.CreateHdrMaterial(-0.2f) });
+        vp.AddChild(briLayer);
+        AddChild(vp);
+        return (vp, fx);
+    }
+
     public override void _Process(double delta)
     {
         stageFrames++;
@@ -187,10 +277,15 @@ public partial class HdrOutputCheck : Node3D
         }
         if (stage == 1)
         {
-            // Stage 1: HDR 5x headroom (1000 nits / 200 nits paper white), both displayHdr ON and displayHdr OFF (ConvertOnly)
+            // Stage 1: HDR 5x headroom (1000 nits / 200 nits paper white), both displayHdr ON and displayHdr OFF (ConvertOnly),
+            // plus PT+HDR, Outline HDR hue, backdrop_stars moon_tex parity, and ScreenBrightness HDR non-negative check.
             if (stageFrames < 8) return;
             CheckHdr(5f, out hdrPeak5Mid, out hdrPeak5Hi);
             CheckHdrNoBloom(5f);
+            CheckPtHdr();
+            CheckOutlineHdr();
+            CheckMoonParity();
+            CheckBrightHdr();
             // Lower peak ceiling to 2x (400 nits / 200 nits) and verify highlight scales down while midtone/UI stay fixed
             bloomHdr.HdrMaxLinearOverride = 2f;
             stage = 2;
@@ -242,7 +337,7 @@ public partial class HdrOutputCheck : Node3D
                 if (sdrBytes >= AllocCap || hdrBytes >= AllocCap)
                     Fail($"alloc cap exceeded: sdr={sdrBytes:F0} hdr={hdrBytes:F0} cap={AllocCap}");
             }
-            foreach (var b in new[] { bloomSdr, bloomSdrRef, bloomSdrNoBloom, bloomSdrNoBloomRef, bloomHdr, bloomHdrNoBloom, perfBloomSdr, perfBloomHdr }) b?.Release();
+            foreach (var b in new[] { bloomSdr, bloomSdrRef, bloomSdrNoBloom, bloomSdrNoBloomRef, bloomHdr, bloomHdrNoBloom, bloomPtHdr, bloomOutlineHdr, bloomMoonSdr, bloomMoonHdr, bloomBrightHdr, perfBloomSdr, perfBloomHdr }) b?.Release();
             GD.Print(failures == 0 ? "hdr check: PASS" : $"hdr check: FAIL ({failures})");
             GetTree().Quit(failures == 0 ? 0 : 1);
             SetProcess(false);
@@ -261,7 +356,10 @@ public partial class HdrOutputCheck : Node3D
         using var aNb = vpSdrNoBloom.GetTexture().GetImage();
         using var bNb = vpSdrNoBloomRef.GetTexture().GetImage();
         int diffNb = MaxChannelDiff(aNb, bNb);
-        GD.Print($"hdr check: SDR (bloom on) max diff={diff}, SDR (bloom off) max diff={diffNb}, SDR 3D mid sRGB={sdrMidPx.R:F3} (lin={sdrMidLin:F3})");
+        using var moonSdr = vpMoonSdr.GetTexture().GetImage();
+        var mSdrPx = moonSdr.GetPixel(64, 64);
+        sdrMoonLin = HdrDisplay.GammaToLinear(mSdrPx.R);
+        GD.Print($"hdr check: SDR (bloom on) max diff={diff}, SDR (bloom off) max diff={diffNb}, SDR 3D mid sRGB={sdrMidPx.R:F3} (lin={sdrMidLin:F3}), SDR moon sRGB={mSdrPx.R:F3} (lin={sdrMoonLin:F3})");
         if (diff != 0) Fail($"SDR (bloom on) pixel diff = {diff}, expected 0");
         if (diffNb != 0) Fail($"SDR (bloom off) pixel diff = {diffNb}, expected 0");
         if (!string.IsNullOrEmpty(saveSdrPath))
@@ -341,6 +439,63 @@ public partial class HdrOutputCheck : Node3D
         if (MathF.Abs(uiWhite.R - 1f) > 0.01f) Fail($"no-bloom HDR UI white={uiWhite.R:F3}, expected 1.000");
         float expectCm = HdrDisplay.GammaToLinear(0.3f);
         if (MathF.Abs(uiCm.R - expectCm) > 0.015f) Fail($"no-bloom HDR UI ColorMap={uiCm.R:F3}, expected {expectCm:F3}");
+    }
+
+    void CheckPtHdr()
+    {
+        using var img = vpPtHdr.GetTexture().GetImage();
+        var p = img.GetPixel(64, 64);
+        GD.Print($"hdr check PT+HDR (5.0x, input lin=4.0): out=({p.R:F3},{p.G:F3},{p.B:F3})");
+        // Without double-tonemapping fix, 4.0 was crushed to 2.71; with fix, stays >= 3.95 and <= 5.01
+        if (!(p.R >= 3.95f && p.R <= 5.01f))
+            Fail($"PT+HDR output R={p.R:F3}, expected [3.95, 5.01] (double tonemapped?)");
+    }
+
+    void CheckOutlineHdr()
+    {
+        using var img = vpOutlineHdr.GetTexture().GetImage();
+        // Scan vertical column through left (x=32, orange c0) and right (x=96, green c1) outline fringes just outside the mask
+        Color bestOrange = Colors.Black, bestGreen = Colors.Black;
+        float bestOrangeChroma = -1f, bestGreenChroma = -1f;
+        for (int y = 0; y < img.GetHeight(); y++)
+        {
+            var lo = img.GetPixel(32, y);
+            float oc = lo.R - lo.B;
+            if (lo.R > 0.05f && oc > bestOrangeChroma) { bestOrangeChroma = oc; bestOrange = lo; }
+            var lg = img.GetPixel(96, y);
+            float gc = lg.G - lg.B;
+            if (lg.G > 0.05f && gc > bestGreenChroma) { bestGreenChroma = gc; bestGreen = lg; }
+        }
+        GD.Print($"hdr check outline HDR: orange=({bestOrange.R:F3},{bestOrange.G:F3},{bestOrange.B:F3}) green=({bestGreen.R:F3},{bestGreen.G:F3},{bestGreen.B:F3})");
+        // Orange c0 must have R > G > B with strong chroma (not monochrome white); Green c1 must have G > R > B
+        if (!(bestOrange.R > bestOrange.G + 0.05f && bestOrange.G > bestOrange.B + 0.05f))
+            Fail($"HDR orange outline lost hue: ({bestOrange.R:F3},{bestOrange.G:F3},{bestOrange.B:F3})");
+        if (!(bestGreen.G > bestGreen.R + 0.05f && bestGreen.R > bestGreen.B + 0.05f))
+            Fail($"HDR green outline lost hue: ({bestGreen.R:F3},{bestGreen.G:F3},{bestGreen.B:F3})");
+    }
+
+    void CheckMoonParity()
+    {
+        using var img = vpMoonHdr.GetTexture().GetImage();
+        var p = img.GetPixel(64, 64);
+        GD.Print($"hdr check moon parity: SDR lin={sdrMoonLin:F3}, HDR lin=({p.R:F3},{p.G:F3},{p.B:F3})");
+        if (MathF.Abs(p.R - sdrMoonLin) > 0.025f)
+            Fail($"backdrop_stars moon_tex HDR lin={p.R:F3} drifted from SDR lin={sdrMoonLin:F3}");
+    }
+
+    void CheckBrightHdr()
+    {
+        using var img = vpBrightHdr.GetTexture().GetImage();
+        var onBlack = img.GetPixel(32, 32);
+        var onMid = img.GetPixel(96, 32);
+        float expectMid = HdrDisplay.GammaToLinear(0.3f);
+        GD.Print($"hdr check ScreenBrightness HDR (-0.2): onBlack=({onBlack.R:F4},{onBlack.G:F4},{onBlack.B:F4}) onMid=({onMid.R:F3},{onMid.G:F3},{onMid.B:F3}) expectMid={expectMid:F3}");
+        if (onBlack.R < 0f || onBlack.G < 0f || onBlack.B < 0f)
+            Fail($"ScreenBrightness HDR wrote negative RGB on black: ({onBlack.R:F4},{onBlack.G:F4},{onBlack.B:F4})");
+        if (MathF.Abs(onBlack.R) > 0.005f)
+            Fail($"ScreenBrightness HDR on black={onBlack.R:F4}, expected 0");
+        if (MathF.Abs(onMid.R - expectMid) > 0.015f)
+            Fail($"ScreenBrightness HDR on 0.5 sRGB={onMid.R:F3}, expected {expectMid:F3}");
     }
 
     static int MaxChannelDiff(Image a, Image b)

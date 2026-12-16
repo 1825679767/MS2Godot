@@ -29,14 +29,17 @@ public class HdrDisplayTests
     }
 
     [Test]
-    public void ParseAcceptsValidAndRejectsOutOfRangeOrGarbage()
+    public void ParseAcceptsValidClampsOutOfRangeAndRejectsGarbage()
     {
         Assert.That(HdrDisplay.ParsePeak(null, out bool k0), Is.EqualTo(HdrDisplay.DefaultPeakNits));
         Assert.That(k0, Is.True);
         Assert.That(HdrDisplay.ParsePeak("1200", out bool k1), Is.EqualTo(1200f));
         Assert.That(k1, Is.True);
-        Assert.That(HdrDisplay.ParsePeak("9999", out bool k2), Is.EqualTo(HdrDisplay.DefaultPeakNits));
+        // Finite out-of-range values clamp to [min, max] with known=false so a warning is logged
+        Assert.That(HdrDisplay.ParsePeak("9999", out bool k2), Is.EqualTo(HdrDisplay.PeakMaxNits));
         Assert.That(k2, Is.False);
+        Assert.That(HdrDisplay.ParsePeak("50", out bool k2lo), Is.EqualTo(HdrDisplay.PeakMinNits));
+        Assert.That(k2lo, Is.False);
         Assert.That(HdrDisplay.ParsePeak("bright", out bool k3), Is.EqualTo(HdrDisplay.DefaultPeakNits));
         Assert.That(k3, Is.False);
 
@@ -44,8 +47,57 @@ public class HdrDisplayTests
         Assert.That(p0, Is.True);
         Assert.That(HdrDisplay.ParsePaperWhite("250", out bool p1), Is.EqualTo(250f));
         Assert.That(p1, Is.True);
-        Assert.That(HdrDisplay.ParsePaperWhite("50", out bool p2), Is.EqualTo(HdrDisplay.DefaultPaperWhiteNits));
+        Assert.That(HdrDisplay.ParsePaperWhite("50", out bool p2), Is.EqualTo(HdrDisplay.PaperWhiteMinNits));
         Assert.That(p2, Is.False);
+        Assert.That(HdrDisplay.ParsePaperWhite("900", out bool p2hi), Is.EqualTo(HdrDisplay.PaperWhiteMaxNits));
+        Assert.That(p2hi, Is.False);
+    }
+
+    [Test]
+    public void ResolveStateKeepsHdr2DAlignedAndClampsWindowsPair()
+    {
+        // Off -> never requests HDR, Hdr2D stays false
+        var off = HdrDisplay.ResolveState(false, true, true, true, 5f, 1000f, 200f);
+        Assert.That(off.RequestHdrOutput, Is.False);
+        Assert.That(off.Active, Is.False);
+        Assert.That(off.MaxLinear, Is.EqualTo(1f));
+        Assert.That(off.Hdr2D, Is.False);
+
+        // gl_compatibility (no RenderingDevice) on Windows/Wayland -> never requests HDR, Hdr2D stays false
+        var compat = HdrDisplay.ResolveState(true, false, true, false, 1f, 1000f, 200f);
+        Assert.That(compat.RequestHdrOutput, Is.False);
+        Assert.That(compat.Active, Is.False);
+        Assert.That(compat.Hdr2D, Is.False);
+
+        // X11 (display server lacks HDR) -> never requests HDR, Hdr2D stays false
+        var x11 = HdrDisplay.ResolveState(true, true, false, false, 1f, 1000f, 200f);
+        Assert.That(x11.RequestHdrOutput, Is.False);
+        Assert.That(x11.Hdr2D, Is.False);
+
+        // Windows/Wayland SDR monitor: RequestHdrOutput=true forces Godot 4.8 linear HDR 2D, so Hdr2D MUST be true!
+        var sdrMon = HdrDisplay.ResolveState(true, true, true, false, 1f, 1000f, 200f);
+        Assert.That(sdrMon.RequestHdrOutput, Is.True);
+        Assert.That(sdrMon.Active, Is.False);
+        Assert.That(sdrMon.MaxLinear, Is.EqualTo(1f));
+        Assert.That(sdrMon.Hdr2D, Is.True);
+
+        // HDR monitor with peak <= paperWhite: MaxLinear=1.0, Hdr2D MUST stay true, Windows peak clamped >= paperWhite
+        var inv = HdrDisplay.ResolveState(true, true, true, true, 5f, 200f, 400f);
+        Assert.That(inv.RequestHdrOutput, Is.True);
+        Assert.That(inv.Active, Is.False);
+        Assert.That(inv.MaxLinear, Is.EqualTo(1f));
+        Assert.That(inv.Hdr2D, Is.True);
+        Assert.That(inv.WindowsPeakNits, Is.EqualTo(400f));
+        Assert.That(inv.WindowsPaperWhiteNits, Is.EqualTo(400f));
+
+        // Active HDR monitor with 1000/200 nits
+        var on = HdrDisplay.ResolveState(true, true, true, true, 6f, 1000f, 200f);
+        Assert.That(on.RequestHdrOutput, Is.True);
+        Assert.That(on.Active, Is.True);
+        Assert.That(on.MaxLinear, Is.EqualTo(5f).Within(1e-5f));
+        Assert.That(on.Hdr2D, Is.True);
+        Assert.That(on.WindowsPeakNits, Is.EqualTo(1000f));
+        Assert.That(on.WindowsPaperWhiteNits, Is.EqualTo(200f));
     }
 
     [Test]
@@ -132,6 +184,8 @@ public class HdrDisplayTests
         Assert.That(root, Is.Not.Empty);
         string src = File.ReadAllText(Path.Combine(root, "game", "scripts", "Ms2Bloom.cs"));
         Assert.That(src, Does.Contain("if (pc.hdr_max <= 1.0) return to_linear(g);"), "SDR path stays exact to_linear");
+        Assert.That(src, Does.Contain("if (pc.traced > 0.5) return min(lin, vec3(pc.hdr_max));"), "PT skips double compression");
         Assert.That(src, Does.Contain("head * ex / (ex + vec3(head))"), "HDR C1 highlight shoulder");
+        Assert.That(src, Does.Contain("vec3 sdr = min(mix(min(s, vec3(1.0)), oc, a), vec3(1.0));"), "outline keeps orange/green hue in HDR");
     }
 }

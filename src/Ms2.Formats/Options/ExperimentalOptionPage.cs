@@ -303,14 +303,30 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         if (!loaded) return;
         for (int i = 0; i < All.Length; i++)
             if (shown[i] && locks[i] == null && Tab.IsSelected(All[i].Control) is bool on) values[i] = on;
+        SyncSliders();
+    }
+
+    /// <summary>Refreshes slider note text live while the player drags a thumb (0 allocations when idle).</summary>
+    public override void Update()
+    {
+        if (!Active || !loaded) return;
+        SyncSliders();
+    }
+
+    void SyncSliders()
+    {
         for (int i = 0; i < AllSliders.Length; i++)
         {
             if (!sliderShown[i] || sliderLocks[i] != null) continue;
             var s = AllSliders[i];
             if (Tab.GetValue(s.Control) is float v)
             {
-                sliderValues[i] = HdrDisplay.Snap(v, s.Min, s.Max, s.Step, s.Default);
-                Tab.SetText(NoteName(s.Control), SliderNoteText(s, sliderValues[i]));
+                float snapped = HdrDisplay.Snap(v, s.Min, s.Max, s.Step, s.Default);
+                if (snapped != sliderValues[i])
+                {
+                    sliderValues[i] = snapped;
+                    Tab.SetText(NoteName(s.Control), SliderNoteText(s, snapped));
+                }
             }
         }
     }

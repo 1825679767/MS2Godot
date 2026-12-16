@@ -35,24 +35,75 @@ public static class HdrDisplay
         return Math.Clamp(snapped, min, max);
     }
 
-    /// <summary>Parses [render] hdr_peak_nits or MS2_HDR_PEAK_NITS. Empty/null returns the default with known=true.</summary>
+    /// <summary>
+    /// Resolved HDR output state for the main window (<see cref="ResolveState"/>):
+    /// <see cref="RequestHdrOutput"/> is what to set on <c>Window.HdrOutputRequested</c>;
+    /// <see cref="Active"/> and <see cref="MaxLinear"/> drive shader highlight headroom;
+    /// <see cref="Hdr2D"/> is what <c>ms2_hdr_2d</c> must be set to (Godot 4.8 forces linear HDR 2D on the main
+    /// viewport whenever <c>Window.HdrOutputRequested</c> is true, even on an SDR monitor or when peak &lt;= paperWhite);
+    /// <see cref="WindowsPeakNits"/> and <see cref="WindowsPaperWhiteNits"/> are clamped with peak &gt;= paperWhite for
+    /// Windows' <c>DisplayServer.WindowSetHdrOutput*Luminance</c> APIs.
+    /// </summary>
+    public readonly record struct HdrState(
+        bool RequestHdrOutput,
+        bool Active,
+        float MaxLinear,
+        bool Hdr2D,
+        float WindowsPeakNits,
+        float WindowsPaperWhiteNits);
+
+    /// <summary>Parses [render] hdr_peak_nits or MS2_HDR_PEAK_NITS. Empty/null returns the default with known=true;
+    /// finite out-of-range values clamp to [PeakMinNits, PeakMaxNits] with known=false so a warning is logged.</summary>
     public static float ParsePeak(string text, out bool known) =>
         ParseNits(text, PeakMinNits, PeakMaxNits, DefaultPeakNits, out known);
 
-    /// <summary>Parses [render] hdr_paper_white_nits or MS2_HDR_PAPER_WHITE_NITS. Empty/null returns the default with known=true.</summary>
+    /// <summary>Parses [render] hdr_paper_white_nits or MS2_HDR_PAPER_WHITE_NITS. Empty/null returns the default with
+    /// known=true; finite out-of-range values clamp to [PaperWhiteMinNits, PaperWhiteMaxNits] with known=false.</summary>
     public static float ParsePaperWhite(string text, out bool known) =>
         ParseNits(text, PaperWhiteMinNits, PaperWhiteMaxNits, DefaultPaperWhiteNits, out known);
 
     static float ParseNits(string text, float min, float max, float fallback, out bool known)
     {
         if (string.IsNullOrWhiteSpace(text)) { known = true; return fallback; }
-        if (float.TryParse(text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out float v) && float.IsFinite(v) && v >= min && v <= max)
+        if (float.TryParse(text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out float v) && float.IsFinite(v))
         {
-            known = true;
-            return v;
+            if (v >= min && v <= max) { known = true; return v; }
+            known = false;
+            return Math.Clamp(v, min, max);
         }
         known = false;
         return fallback;
+    }
+
+    /// <summary>
+    /// Computes the complete window/shader HDR state from settings and display/renderer capabilities.
+    /// Never requests HDR when <paramref name="hasRenderingDevice"/> is false (e.g. gl_compatibility) or when the
+    /// display server lacks HDR support (e.g. Linux X11). Whenever <see cref="HdrState.RequestHdrOutput"/> is true,
+    /// <see cref="HdrState.Hdr2D"/> is also true so 2D canvas shaders match Godot 4.8's linear HDR 2D framebuffer even
+    /// when the current monitor is SDR or <paramref name="peakNits"/> &lt;= <paramref name="paperWhiteNits"/>.
+    /// For Windows luminance APIs, <see cref="HdrState.WindowsPeakNits"/> is clamped to at least
+    /// <see cref="HdrState.WindowsPaperWhiteNits"/> so max luminance is never below reference white.
+    /// </summary>
+    public static HdrState ResolveState(
+        bool requested,
+        bool hasRenderingDevice,
+        bool displaySupportsHdr,
+        bool windowHdrEnabled,
+        float osMaxLinear,
+        float peakNits,
+        float paperWhiteNits,
+        bool viewportUseHdr2D = false)
+    {
+        float clampedPeak = ClampPeak(peakNits);
+        float clampedPaper = ClampPaperWhite(paperWhiteNits);
+        float winPeak = MathF.Max(clampedPeak, clampedPaper);
+        if (!requested || !hasRenderingDevice || !displaySupportsHdr)
+            return new HdrState(false, false, 1f, viewportUseHdr2D, winPeak, clampedPaper);
+
+        float eff = EffectiveHeadroom(true, windowHdrEnabled, osMaxLinear, clampedPeak, clampedPaper);
+        // Godot 4.8's Window::set_hdr_output_requested(true) forces RenderingServer viewport_set_use_hdr_2d(true)
+        // unconditionally on the main viewport regardless of windowHdrEnabled or peak/paperWhite ratio.
+        return new HdrState(true, eff > 1f, eff, true, winPeak, clampedPaper);
     }
 
     /// <summary>

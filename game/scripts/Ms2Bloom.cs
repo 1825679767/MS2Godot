@@ -125,7 +125,8 @@ public partial class Ms2Bloom : CompositorEffect
     {
         var c = System.Globalization.CultureInfo.InvariantCulture;
         var (contrast, toeA, slope, w) = PtTone.Curve();
-        return $"#define PT_CURVE {contrast.ToString("R", c)}, {toeA.ToString("R", c)}, {slope.ToString("R", c)}, {w.ToString("R", c)}\n";
+        string c3 = $"{contrast.ToString("R", c)}, {toeA.ToString("R", c)}, {slope.ToString("R", c)}";
+        return $"#define PT_CURVE {c3}, {w.ToString("R", c)}\n#define PT_CURVE_3 {c3}\n";
     }
 
     /// <summary>The DoF weights and constants for the shaders, from <see cref="Ms2.Formats.Options.DepthOfField"/>.</summary>
@@ -143,15 +144,17 @@ public partial class Ms2Bloom : CompositorEffect
 layout(local_size_x = 8, local_size_y = 8) in;
 layout(push_constant, std430) uniform Params { vec2 step_uv; float threshold; float offset; float scale; float glow_scale;
 	float dof_near; float dof_far; float z_near; float z_far; float ortho; float traced;
-	float hdr_max; float _pad0; float _pad1; float _pad2; } pc;
+	float hdr_max; float pt_w; float _pad1; float _pad2; } pc;
 
 vec3 to_linear(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c)); }
 // In SDR (hdr_max <= 1.0): exact to_linear(g), unchanged from the client's 8-bit target path.
-// In HDR (hdr_max > 1.0): values in [0, 1] linear (paper white) stay identical to SDR, while highlights and bloom above 1.0
-// roll smoothly into (1.0, hdr_max) with a C1 shoulder (HdrDisplay.ExtendHighlightLinear).
+// In HDR (hdr_max > 1.0): on path-traced frames (traced > 0.5), PtEncode already tone-mapped to [0, hdr_max] via agx_hdr,
+// so no second compression is applied; on raster frames, values in [0, 1] linear (paper white) stay identical to SDR while
+// highlights and bloom above 1.0 roll smoothly into (1.0, hdr_max) with a C1 shoulder (HdrDisplay.ExtendHighlightLinear).
 vec3 hdr_finish(vec3 g) {
 	if (pc.hdr_max <= 1.0) return to_linear(g);
 	vec3 lin = to_linear(max(g, vec3(0.0)));
+	if (pc.traced > 0.5) return min(lin, vec3(pc.hdr_max));
 	float head = pc.hdr_max - 1.0;
 	vec3 ex = max(lin - vec3(1.0), vec3(0.0));
 	return min(lin, vec3(1.0)) + head * ex / (ex + vec3(head));
@@ -314,14 +317,18 @@ vec3 outline(vec3 s, vec2 uv) {
 	vec2 m = texture(omask, uv).xy;
 	bool first = b.x - b.y >= 0.0;
 	float a = clamp((first ? m.x : m.y) >= 1.0 ? 0.0 : max(b.x, b.y), 0.0, 1.0);
-	if (pc.hdr_max > 1.0) return mix(s, min(first ? c0 : c1, vec3(1.0)), a);
-	return min(mix(s, first ? c0 : c1, a), vec3(1.0));
+	vec3 oc = first ? c0 : c1;
+	if (pc.hdr_max > 1.0) {
+		vec3 sdr = min(mix(min(s, vec3(1.0)), oc, a), vec3(1.0));
+		return sdr + max(s - vec3(1.0), vec3(0.0)) * (1.0 - a);
+	}
+	return min(mix(s, oc, a), vec3(1.0));
 }
 #endif
 #if MODE == 2
 layout(rgba16f, set = 0, binding = 0) uniform restrict image2D scene;
 layout(set = 0, binding = 1) uniform sampler2D bloom;
-" + PtTone.Glsl + PtTone.InverseGlsl + PtTone.AddGlsl + @"#ifdef SHIMMER
+" + PtTone.Glsl + PtTone.HdrGlsl + PtTone.InverseGlsl + PtTone.InverseHdrGlsl + PtTone.AddGlsl + @"#ifdef SHIMMER
 // The bloom final pixel shader with the shimmer (the client's final ps, postprocessing.fxo HeatShimmer): s0 the scene and
 // s2 texture 6 point-sampled, s1 the bloom linear; g_fPerturbationMultiplier 0.01, g_fShimmerBrightness 1:
 //   s = s2(uv); uv2 = uv + (2 s.rg - 1) * 0.01; bent = s and s2(uv2) both off (0.5, 0.5) by more than 0.03 in r or g
@@ -688,8 +695,10 @@ void main() {
         pc[0] = step.X; pc[1] = step.Y; pc[2] = Threshold; pc[3] = Offset; pc[4] = BloomScale; pc[5] = GlowScale;
         pc[6] = dofNear; pc[7] = dofFar; pc[8] = zNear; pc[9] = zFar; pc[10] = ortho; pc[11] = Traced ? 1f : 0f;
         float ov = HdrMaxLinearOverride;
-        pc[12] = ov > 0f ? ov : HdrOutput.MaxLinear;
-        pc[13] = 0f; pc[14] = 0f; pc[15] = 0f;
+        float hdrMax = ov > 0f ? ov : HdrOutput.MaxLinear;
+        pc[12] = hdrMax;
+        pc[13] = hdrMax > 1f ? PtTone.Curve(PtTone.Contrast, PtTone.White * hdrMax, hdrMax).W : PtTone.Curve().W;
+        pc[14] = 0f; pc[15] = 0f;
         var bytes = pcBytes;
         Buffer.BlockCopy(pc, 0, bytes, 0, bytes.Length);
         long list = rd.ComputeListBegin();
