@@ -134,7 +134,8 @@ public sealed class SystemTextController : UiController
     /// <summary>
     /// ShowMessage (@0x141b15ec0): with the movie loaded, the AS method of the type gets the text after
     /// ReplaceValueWords; the emergency line (9) also gets the option and plays "emergency_notice". A type with no method
-    /// invokes the empty name, which the movie does not have. Without the movie the type and text are parked.
+    /// (e.g. 0) returns silently without invoking AS, matching Scaleform Invoke("", ...). Without the movie the type and
+    /// text are parked.
     /// </summary>
     public void ShowMessage(string text, int type, int option)
     {
@@ -154,6 +155,8 @@ public sealed class SystemTextController : UiController
             Interact => "appendInteractMessage", GuildMegaphone => "appendGuildMegaphone",
             _ => "",
         };
+        // Scaleform's Invoke("", ...) returns false silently (chatemoticoncli.cpp:235, scenestategame.cpp:9340 pass type 0 for chat-only notices).
+        if (method.Length == 0) return;
         string filtered = ReplaceValueWords(text);
         if (type == Emergency)
         {

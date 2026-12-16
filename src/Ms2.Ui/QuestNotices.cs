@@ -52,8 +52,16 @@ public sealed class QuestNotices
     public Func<bool> HasPlayerInfo = () => true;
     /// <summary>FUN_1412751b0(text, kind): a line of the chat log.</summary>
     public Action<string, int> Line = (_, _) => { };
-    /// <summary>ShowSystemNotice(text, kind, 1).</summary>
+    /// <summary>ShowSystemNotice(text, kind, bLog) (@0x1412751f0, unit_141274d10_uihelpers.cpp:255): UISystemText::ShowMessage(text, kind, 0), and chat line 0x14 when bLog is true.</summary>
+    public Action<string, int, bool> ShowNotice;
+    /// <summary>ShowSystemNotice(text, kind, ...) without the chat-log flag (kept for listeners that only inspect kind).</summary>
     public Action<string, int> Notice = (_, _) => { };
+
+    void EmitNotice(string text, int kind, bool log)
+    {
+        ShowNotice?.Invoke(text, kind, log);
+        Notice(text, kind);
+    }
     /// <summary>ShowMessageBox(text, 0, 0, ""): a message box.</summary>
     public Action<string> MessageBox = _ => { };
     /// <summary>GetStringCommon(id): the common string table by id.</summary>
@@ -148,7 +156,7 @@ public sealed class QuestNotices
         }
         // stringtable.cpp:189-196: then the redirect notice of an accept that continues at the same npc
         if (Data(id) is { } s && IsStoryQuest(s.Type) && RedirectsOnAccept(id) && SubScene() == SubSceneId.Talk)
-            Notice(ClientFormat.Format(Common("s_quest_redirect_accept"), table.QuestName(id)), RedirectNoticeKind);
+            EmitNotice(ClientFormat.Format(Common("s_quest_redirect_accept"), table.QuestName(id)), RedirectNoticeKind, false);
         ShowRewards(id, 0);
     }
 
@@ -304,7 +312,7 @@ public sealed class QuestNotices
     {
         if (d.Type == 5)
         {
-            if (d.EventMission == 1 && IsComplete(d.Id)) Notice(Common("s_event_mission_levelpackage_complete"), 3);
+            if (d.EventMission == 1 && IsComplete(d.Id)) EmitNotice(Common("s_event_mission_levelpackage_complete"), 3, true);
             return;
         }
         if (index >= d.Conditions.Count) return;
@@ -345,7 +353,7 @@ public sealed class QuestNotices
         if (IsStoryQuest(d.Type) && ChapterBookEnabled() && ChapterBookByEpilogue(id) is var bookId and not 0) OpenChapterBook(bookId, true);
         // stringtable.cpp:233-240: then the redirect notice of a complete that leads on to the quest at the same npc
         if (IsStoryQuest(d.Type) && RedirectsOnComplete(id) && SubScene() == SubSceneId.Talk)
-            Notice(ClientFormat.Format(Common("s_quest_redirect_complete"), table.QuestName(id)), RedirectNoticeKind);
+            EmitNotice(ClientFormat.Format(Common("s_quest_redirect_complete"), table.QuestName(id)), RedirectNoticeKind, false);
         // CQuest::Complete (@0x1416c7bd0, questmanager_1.cpp:420-426), which every kind's Complete calls first (CDailyMission's
         // line below comes after it): ShowRewards(1)
         ShowRewards(id, 1);
@@ -408,7 +416,7 @@ public sealed class QuestNotices
     public void Expired(int id)
     {
         if (Data(id) is not { } d || d.Type is 5 or 7 || (d.Type == 3 && d.GuideType == 2)) return;
-        Notice(ClientFormat.Format(Common("s_quest_expired_auto_giveup"), table.QuestName(id)), 1);
+        EmitNotice(ClientFormat.Format(Common("s_quest_expired_auto_giveup"), table.QuestName(id)), 1, true);
     }
 
     // ---- mode 0 ------------------------------------------------------------------------------------------------------
@@ -437,7 +445,7 @@ public sealed class QuestNotices
             case 4: MessageBox(CommonById(0x5f2)); return true;
             case 5: MessageBox(Common("s_quest_error_fail_complete_by_dead")); return true;
             case 7:
-                Notice(ClientFormat.Format(Common("s_alliance_quest_completion_ticket_error"), TicketItemName() ?? ""), 1);
+                EmitNotice(ClientFormat.Format(Common("s_alliance_quest_completion_ticket_error"), TicketItemName() ?? ""), 1, true);
                 return true;
             default: return false;
         }

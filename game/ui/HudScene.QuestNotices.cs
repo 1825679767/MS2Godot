@@ -43,9 +43,9 @@ public partial class HudScene
             },
             HasPlayerInfo = () => playerInfo != null,
             Line = (text, kind) => ChatLog.AddSystemLine(text, kind),
-            Notice = (text, kind) =>
+            ShowNotice = (text, kind, log) =>
             {
-                SystemNoticeText(text);
+                SystemNoticeText(text, kind, log);
                 if (live) GD.Print($"live: quest notice {kind} {text}");
             },
             MessageBox = text =>

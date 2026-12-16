@@ -429,7 +429,8 @@ public partial class HudScene
             Send = p => live?.SendTalk(p),
             IsBlindProduct = BlindProduct,
             BanText = BanMarketSearchOrNull,
-            Notice = key => SystemNoticeText(hudModel.Tables.Common(key) ?? key),
+            // UIBlueprintMarketDialog (uiblueprintmarketdialog.cpp:565, :571): FUN_1412752d0(key, 1) -> common string lookup + ShowSystemNotice(text, 1, 1)
+            Notice = SystemNotice,
             PreviewCooldownMs = () => (live?.BlueprintPreviewCooldownSeconds ?? 0) * 1000L,
             HomeItemInfo = (name, seller) => { if (HomeInfoOpen) homeInfo.SetItemInfo(name, seller); },
             Report = OpenReportDesignItem,
