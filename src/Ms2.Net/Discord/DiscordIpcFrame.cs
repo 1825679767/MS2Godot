@@ -128,10 +128,35 @@ public static class DiscordIpcCodec
         }
     }
 
+    /// <summary>
+    /// Writes one framed IPC message with an enforced async timeout and cancellation token so streams with
+    /// <c>CanTimeout == false</c> (such as Windows <c>NamedPipeClientStream</c>) never block indefinitely.
+    /// </summary>
+    public static void WriteFrame(Stream stream, DiscordIpcOp op, ReadOnlySpan<byte> payload, int timeoutMs, CancellationToken ct)
+    {
+        int total = HeaderBytes + payload.Length;
+        byte[] packet = ArrayPool<byte>.Shared.Rent(total);
+        try
+        {
+            BinaryPrimitives.WriteUInt32LittleEndian(packet.AsSpan(0, 4), (uint)op);
+            BinaryPrimitives.WriteUInt32LittleEndian(packet.AsSpan(4, 4), (uint)payload.Length);
+            payload.CopyTo(packet.AsSpan(HeaderBytes));
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            linked.CancelAfter(Math.Max(1, timeoutMs));
+            stream.WriteAsync(packet.AsMemory(0, total), linked.Token).AsTask().GetAwaiter().GetResult();
+            stream.FlushAsync(linked.Token).GetAwaiter().GetResult();
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(packet);
+        }
+    }
+
     /// <summary>Reads one framed IPC message. Returns false on clean EOF or invalid frame length.</summary>
     public static bool TryReadFrame(Stream stream, out DiscordIpcFrame frame, int maxBytes = DefaultMaxFrameBytes)
     {
         frame = default;
+        if (maxBytes < 0) return false;
         byte[] header = new byte[HeaderBytes];
         if (!ReadExact(stream, header, HeaderBytes)) return false;
         uint op = BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(0, 4));
@@ -155,12 +180,57 @@ public static class DiscordIpcCodec
         }
     }
 
+    /// <summary>
+    /// Reads one framed IPC message with an enforced async timeout and cancellation token so hung pipes/sockets
+    /// abort cleanly on both Windows and Linux.
+    /// </summary>
+    public static bool TryReadFrame(Stream stream, out DiscordIpcFrame frame, int timeoutMs, CancellationToken ct, int maxBytes = DefaultMaxFrameBytes)
+    {
+        frame = default;
+        if (maxBytes < 0) return false;
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        linked.CancelAfter(Math.Max(1, timeoutMs));
+        byte[] header = new byte[HeaderBytes];
+        if (!ReadExactAsync(stream, header, HeaderBytes, linked.Token)) return false;
+        uint op = BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(0, 4));
+        uint len = BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(4, 4));
+        if (len > (uint)maxBytes) return false;
+        if (len == 0)
+        {
+            frame = new DiscordIpcFrame((DiscordIpcOp)op, "");
+            return true;
+        }
+        byte[] payload = ArrayPool<byte>.Shared.Rent((int)len);
+        try
+        {
+            if (!ReadExactAsync(stream, payload, (int)len, linked.Token)) return false;
+            frame = new DiscordIpcFrame((DiscordIpcOp)op, Encoding.UTF8.GetString(payload, 0, (int)len));
+            return true;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(payload);
+        }
+    }
+
     static bool ReadExact(Stream stream, byte[] buffer, int count)
     {
         int offset = 0;
         while (offset < count)
         {
             int n = stream.Read(buffer, offset, count - offset);
+            if (n <= 0) return false;
+            offset += n;
+        }
+        return true;
+    }
+
+    static bool ReadExactAsync(Stream stream, byte[] buffer, int count, CancellationToken ct)
+    {
+        int offset = 0;
+        while (offset < count)
+        {
+            int n = stream.ReadAsync(buffer.AsMemory(offset, count - offset), ct).AsTask().GetAwaiter().GetResult();
             if (n <= 0) return false;
             offset += n;
         }

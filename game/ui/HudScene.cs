@@ -206,8 +206,9 @@ public partial class HudScene : Node, IUiStageHost
             sinks.Own(v => livePortals.PetItemSlotRefresh = v, () => livePortals.PetItemSlotRefresh, (Action<long>)(uid => inventory?.RefreshItemSlot(uid)));   // petmanager.cpp:807, :833: the 0x4e2d dialog when open
             sinks.Own(v => livePortals.PetInfoInit = v, () => livePortals.PetInfoInit, (Action<bool, bool, int>)((up, attack, auto) => gameMenu?.InitPetInfo(up, attack, auto)));   // :810, :836: the 0x4e28 dialog when open
             WatchReconnect(livePortals);
-            onFieldEnteredDiscord = (_, _) => UpdateDiscordPresence();
+            Action<int, long> onFieldEnteredDiscord = (_, _) => UpdateDiscordPresence();
             livePortals.FieldEntered += onFieldEnteredDiscord;
+            unwatchDiscordField = () => livePortals.FieldEntered -= onFieldEnteredDiscord;
         }
         UpdateDiscordPresence();
         sizeSource = GetViewport();
@@ -428,7 +429,9 @@ public partial class HudScene : Node, IUiStageHost
         StanceBar?.Hide();                  // (uiservice.cpp:898): UIStanceBar::vfunc_3
         KillCount?.Reset();                 // UIKillCount::vfunc_3 (@0x1419df1f0): nothing shown
         GuideEvent?.Hide();                 // UIGuideEvent::vfunc_3 (:877): the tips are dropped with the scene
-        if (Ms2Godot.Net.LiveSession.Instance is { } liveSession) { if (onFieldEnteredDiscord != null) { liveSession.FieldEntered -= onFieldEnteredDiscord; onFieldEnteredDiscord = null; } liveSession.GuidePane = null; liveSession.FindDialogOf = null; liveSession.OpenDialogById = null; liveSession.StateSkillPet = null; liveSession.OpenDialogByName = null; liveSession.SetVisibleUiOf -= ApplySetVisibleUi; liveSession.DungeonRoomOf = null; liveSession.LimitAchieveName = null; liveSession.LimitEffectName = null; liveSession.DungeonRecords.Rooms = null;
+        unwatchDiscordField?.Invoke();
+        unwatchDiscordField = null;
+        if (Ms2Godot.Net.LiveSession.Instance is { } liveSession) { liveSession.GuidePane = null; liveSession.FindDialogOf = null; liveSession.OpenDialogById = null; liveSession.StateSkillPet = null; liveSession.OpenDialogByName = null; liveSession.SetVisibleUiOf -= ApplySetVisibleUi; liveSession.DungeonRoomOf = null; liveSession.LimitAchieveName = null; liveSession.LimitEffectName = null; liveSession.DungeonRecords.Rooms = null;
             liveSession.GuideKeysOf = null; liveSession.GuideKeyDownOf = null; if (liveSession.GuideHud == this) liveSession.GuideHud = null; if (liveSession.TargetBar == TargetBar) liveSession.TargetBar = null; if (liveSession.StanceBar == StanceBar) liveSession.StanceBar = null; if (liveSession.KillCount == KillCount) liveSession.KillCount = null; }
         unwatchNotices?.Invoke();
         unwatchNotices = null;
@@ -2379,9 +2382,9 @@ public partial class HudScene : Node, IUiStageHost
         UpdateDiscordPresence();
     }
 
-    Action<int, long> onFieldEnteredDiscord;
+    Action unwatchDiscordField;
 
-    /// <summary>Updates opt-in Discord Rich Presence on field entry or field swap (never per frame).</summary>
+    /// <summary>Updates opt-in Discord Rich Presence on field entry, field swap, or dungeon party change (never per frame).</summary>
     void UpdateDiscordPresence()
     {
         var live = Ms2Godot.Net.LiveSession.Instance;
@@ -2397,7 +2400,8 @@ public partial class HudScene : Node, IUiStageHost
         int partySize = 0, partyMax = 0;
         if (dungeonRoomId > 0)
         {
-            partySize = live?.Party is { IsInParty: true } p && p.Members.Count > 0 ? p.Members.Count : 1;
+            var activeParty = partyBook ?? live?.Party;
+            partySize = activeParty is { IsInParty: true } p && p.Members.Count > 0 ? p.Members.Count : 1;
             var room = tables?.DungeonRooms?.GetRoom((uint)dungeonRoomId);
             partyMax = room != null ? (int)room.GetMaxUserCount((uint)partySize) : Math.Max(partySize, 4);
             if (partyMax < partySize) partyMax = partySize;

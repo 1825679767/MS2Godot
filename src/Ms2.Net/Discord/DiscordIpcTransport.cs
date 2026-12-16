@@ -80,65 +80,105 @@ public static class LocalDiscordIpcTransport
     /// <summary>
     /// Attempts to connect to a local Discord IPC endpoint. When <paramref name="overridePath"/> is non-empty (test hook),
     /// connects only to that endpoint and never touches the user's real Discord sockets.
-    /// Returns false silently when Discord is not running.
+    /// Returns false silently when Discord is not running or when <paramref name="ct"/> is cancelled.
     /// </summary>
-    public static bool TryConnect(string overridePath, int connectTimeoutMs, out IDiscordIpcTransport transport)
+    public static bool TryConnect(string overridePath, int connectTimeoutMs, out IDiscordIpcTransport transport, CancellationToken ct = default)
     {
         transport = null;
+        if (ct.IsCancellationRequested) return false;
         if (!string.IsNullOrEmpty(overridePath))
         {
             if (OperatingSystem.IsWindows() && overridePath.StartsWith(WindowsPipePrefix, StringComparison.OrdinalIgnoreCase))
-                return TryConnectPipe(overridePath[WindowsPipePrefix.Length..], connectTimeoutMs, out transport);
-            return TryConnectUnix(overridePath, out transport);
+                return TryConnectPipe(overridePath[WindowsPipePrefix.Length..], connectTimeoutMs, ct, out transport);
+            return TryConnectUnix(overridePath, connectTimeoutMs, ct, out transport);
         }
 
         if (OperatingSystem.IsWindows())
         {
+            // Avoid 10 * 500 ms WaitNamedPipe polling when Discord is not running: enumerate existing pipes first,
+            // or fall back to an instant Connect(0) probe if enumeration is unavailable.
+            if (TryFindExistingWindowsPipes(out var existing))
+            {
+                foreach (string name in DiscordIpcEndpoints.WindowsPipeNames())
+                {
+                    if (ct.IsCancellationRequested) return false;
+                    if (!existing.Contains(name)) continue;
+                    if (TryConnectPipe(name, connectTimeoutMs, ct, out transport))
+                        return true;
+                }
+                return false;
+            }
             foreach (string name in DiscordIpcEndpoints.WindowsPipeNames())
-                if (TryConnectPipe(name, connectTimeoutMs, out transport))
+            {
+                if (ct.IsCancellationRequested) return false;
+                if (TryConnectPipe(name, 0, ct, out transport))
                     return true;
+            }
             return false;
         }
 
         foreach (string path in DiscordIpcEndpoints.LinuxCandidatePaths())
         {
+            if (ct.IsCancellationRequested) return false;
             if (!File.Exists(path)) continue;
-            if (TryConnectUnix(path, out transport))
+            if (TryConnectUnix(path, connectTimeoutMs, ct, out transport))
                 return true;
         }
         return false;
     }
 
-    static bool TryConnectUnix(string path, out IDiscordIpcTransport transport)
+    static bool TryFindExistingWindowsPipes(out HashSet<string> names)
+    {
+        names = null;
+        try
+        {
+            names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string entry in Directory.EnumerateFiles(WindowsPipePrefix, "discord-ipc-*"))
+                names.Add(Path.GetFileName(entry));
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException or ArgumentException)
+        {
+            names = null;
+            return false;
+        }
+    }
+
+    static bool TryConnectUnix(string path, int timeoutMs, CancellationToken ct, out IDiscordIpcTransport transport)
     {
         transport = null;
         Socket socket = null;
         try
         {
             socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
-            socket.Connect(new UnixDomainSocketEndPoint(path));
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            linked.CancelAfter(Math.Max(1, timeoutMs));
+            socket.ConnectAsync(new UnixDomainSocketEndPoint(path), linked.Token).AsTask().GetAwaiter().GetResult();
             transport = new UnixSocketTransport(socket);
             return true;
         }
-        catch (Exception ex) when (ex is SocketException or IOException or UnauthorizedAccessException or PlatformNotSupportedException or ArgumentException)
+        catch (Exception ex) when (ex is SocketException or IOException or UnauthorizedAccessException or PlatformNotSupportedException or ArgumentException or OperationCanceledException)
         {
             socket?.Dispose();
             return false;
         }
     }
 
-    static bool TryConnectPipe(string pipeName, int timeoutMs, out IDiscordIpcTransport transport)
+    static bool TryConnectPipe(string pipeName, int timeoutMs, CancellationToken ct, out IDiscordIpcTransport transport)
     {
         transport = null;
         NamedPipeClientStream pipe = null;
         try
         {
-            pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.None);
-            pipe.Connect(timeoutMs);
+            pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+            if (timeoutMs <= 0)
+                pipe.Connect(0);
+            else
+                pipe.ConnectAsync(timeoutMs, ct).GetAwaiter().GetResult();
             transport = new NamedPipeTransport(pipe);
             return true;
         }
-        catch (Exception ex) when (ex is TimeoutException or IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+        catch (Exception ex) when (ex is TimeoutException or IOException or UnauthorizedAccessException or PlatformNotSupportedException or OperationCanceledException)
         {
             pipe?.Dispose();
             return false;

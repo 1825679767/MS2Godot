@@ -4,11 +4,13 @@ using Ms2.Formats.Options;
 namespace Ms2Godot.Ui;
 
 /// <summary>
-/// The Experimental options page's store (<see cref="ExperimentalOptionPage"/>): the [render] keys of the game's own
-/// settings (<see cref="Settings"/>), never the client's option file. A value the environment or res://local.cfg sets
-/// wins over user://settings.cfg (Settings reads them in that order), so its row is greyed with the reason; so is a
-/// ray tracing row on a GPU that cannot run it. OK writes only the changed keys to user://settings.cfg and puts them in
-/// force through Settings' setters: the fields read them as they load. Path tracing is for the next start only: the
+/// The Experimental options page's store (<see cref="ExperimentalOptionPage"/>): the [render] and [discord] keys of the
+/// game's own settings (<see cref="Settings"/>), never the client's option file. A value the environment or res://local.cfg
+/// sets wins over user://settings.cfg (Settings reads them in that order), so its row is greyed with the reason; so is a
+/// ray tracing row on a GPU that cannot run it, or Discord Rich Presence when no [discord] app_id is configured. OK writes
+/// only the changed keys to user://settings.cfg and puts them in force through Settings' setters: the fields read render
+/// flags as they load, while FSR and Discord apply at once (Discord once after all changed [discord] keys are written so
+/// enabling Rich Presence together with Hide-map never leaks a map name). Path tracing is for the next start only: the
 /// value goes into the startup file when the options save (StartupDisplay) and the running game keeps the state it
 /// started with (Settings.PathTracingNextStart). The Ray Reconstruction rows exist only when the engine reports the
 /// player's denoiser plugin ready (and, for upscaling, its upscale mode).
@@ -64,14 +66,8 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "pt_ray_reconstruction": Settings.PtRayReconstruction = on; break;
             case "pt_rr_upscale": Settings.PtRrUpscale = on; break;
             case "pt_effect_glow": Settings.PtEffectGlow = on; break;
-            case "discord_presence":
-                Settings.DiscordPresence = on;
-                DiscordPresence.ApplySettings();
-                break;
-            case "discord_hide_map":
-                Settings.DiscordHideMap = on;
-                DiscordPresence.ApplySettings();
-                break;
+            case "discord_presence": Settings.DiscordPresence = on; break;
+            case "discord_hide_map": Settings.DiscordHideMap = on; break;
         }
     }
 
@@ -117,16 +113,22 @@ public sealed class ExperimentalOptions : IExperimentalStore
     {
         var cfg = new ConfigFile();
         cfg.Load(Settings.UserConfig);   // a missing file starts empty
+        bool discordChanged = false;
         foreach (var (key, on) in values)
         {
             // fsr stores a mode, not a flag. Only a switched row is saved: switched on writes quality, switched off writes off.
             // A row that stays checked is not written, so a mode the file names (performance...) is kept.
             if (key == "fsr") cfg.SetValue("render", key, on ? FsrScaling.Name(FsrScaling.Quality) : "off");
-            else if (Settings.DiscordCfgKey(key) is { } discordKey) cfg.SetValue("discord", discordKey, on);
+            else if (Settings.DiscordCfgKey(key) is { } discordKey)
+            {
+                cfg.SetValue("discord", discordKey, on);
+                discordChanged = true;
+            }
             else cfg.SetValue("render", key, on);
             Set(key, on);
             GD.Print($"options: experimental {key} {(on ? "on" : "off")}");
         }
+        if (discordChanged) DiscordPresence.ApplySettings();
         var err = cfg.Save(Settings.UserConfig);
         if (err != Error.Ok) GD.PushWarning($"options: {Settings.UserConfig} not saved ({err})");
     }

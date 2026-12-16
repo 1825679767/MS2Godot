@@ -347,9 +347,17 @@ public class GameOptionTests
         for (int i = 0; i < 3; i++) h.Player.Tick();
 
         double tabY = Rt.ToNumber(h.Get(tab, "y"));
-        var lastBox = h.Invoke(h.Entity, "getTabChild", "m_chatLogFile", -1);
+        string lastControl = ExperimentalOptionPage.Options[^1].Control;
+        var lastBox = h.Invoke(h.Entity, "getTabChild", lastControl, -1);
         double visibleY = tabY + Rt.ToNumber(h.Get(lastBox, "y"));
-        Assert.That(visibleY, Is.InRange(0, 500), "scrolling brings the last Chat checkbox inside the viewport");
+        Assert.That(visibleY, Is.InRange(0, 500), $"scrolling brings {lastControl} inside the viewport");
+        foreach (var key in new[] { "discord_presence", "discord_hide_map" })
+        {
+            string ctrl = ExperimentalOptionPage.Options.First(o => o.Key == key).Control;
+            var box = h.Invoke(h.Entity, "getTabChild", ctrl, -1);
+            double rowY = tabY + Rt.ToNumber(h.Get(box, "y"));
+            Assert.That(rowY, Is.InRange(0, 500), $"scrolling brings {key} ({ctrl}) inside the viewport");
+        }
         Assert.That(h.RT.Errors, Is.Empty);
     }
 

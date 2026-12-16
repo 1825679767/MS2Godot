@@ -24,12 +24,11 @@ public static class DiscordPresence
         }
     }
 
-    /// <summary>Applies the current Discord settings (<see cref="Settings"/>) and optional test IPC hook.</summary>
+    /// <summary>Applies the current Discord settings (<see cref="Settings"/>) and optional test IPC hook atomically.</summary>
     public static void ApplySettings()
     {
         var c = Ensure();
-        c.Configure(Settings.DiscordPresence, Settings.DiscordAppId, TestHooks.Env(Hook.DISCORD_IPC_PATH));
-        c.SetHideMap(Settings.DiscordHideMap);
+        c.Configure(Settings.DiscordPresence, Settings.DiscordAppId, Settings.DiscordHideMap, TestHooks.Env(Hook.DISCORD_IPC_PATH));
         configured = true;
     }
 

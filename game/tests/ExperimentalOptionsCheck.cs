@@ -216,6 +216,16 @@ public partial class ExperimentalOptionsDriver : Node
         await Select(o, 5);
         Shot("11_experimental.png");
         if (c.OwnTab == null || !page.Active || d.Tab != d.OwnIndex) { Done($"our tab did not open (built {c.OwnTab != null}, active {page.Active}, tab {d.Tab})"); return; }
+        var sb = h.Get(h.Entity, "m_scrollBar");
+        if (!Ms2.Avm2.Rt.ToBoolean(h.Get(sb, "enabled"))) Fail("m_scrollBar is disabled on overflowing Experimental tab");
+        h.Set(sb, "position", 1000.0);
+        await Frames(5);
+        Shot("11_experimental_scrolled.png");
+        double scrolledTabY = Ms2.Avm2.Rt.ToNumber(h.Get(c.OwnTab, "y"));
+        double lastRowY = scrolledTabY + Ms2.Avm2.Rt.ToNumber(h.Get(h.Invoke(h.Entity, "getTabChild", Control("discord_hide_map"), -1), "y"));
+        if (lastRowY < 0 || lastRowY > 500) Fail($"scrolling did not bring discord_hide_map into view (y={lastRowY:F1})");
+        h.Set(sb, "position", 0.0);
+        await Frames(3);
         bool rrPlugin = PathTracer.RayReconstructionReady;
         bool rrUpscale = rrPlugin && PathTracer.Denoiser.Upscale;
         foreach (var (key, want) in new[] { ("pt_ray_reconstruction", rrPlugin), ("pt_rr_upscale", rrUpscale) })

@@ -1,3 +1,5 @@
+using System.Net.Sockets;
+using System.Text;
 using System.Text.Json;
 
 namespace Ms2.Net.Discord;
@@ -6,12 +8,16 @@ namespace Ms2.Net.Discord;
 /// Non-blocking Discord Rich Presence client speaking the local Discord IPC socket directly.
 /// All public methods take a short lock and return immediately without I/O so the main thread never blocks.
 /// No worker thread is started while disabled or without a valid application ID; when Discord is not running,
-/// the worker silently waits and reconnects when Discord starts later. On shutdown or disable, sends a clear
-/// <c>SET_ACTIVITY</c> frame before closing the socket.
+/// the worker silently waits and reconnects with exponential backoff when Discord starts later. On shutdown or
+/// disable, sends a clear <c>SET_ACTIVITY</c> frame with a bounded timeout before closing the socket.
+/// Any unexpected exception inside the worker loop is caught, logged, and retried after backoff so the worker
+/// thread can never terminate the game process.
 /// </summary>
 public sealed class DiscordPresenceClient : IDisposable
 {
-    readonly Func<string, IDiscordIpcTransport> connector;
+    public const int MaxConsecutivePings = 8;
+
+    readonly Func<string, CancellationToken, IDiscordIpcTransport> connector;
     readonly Func<long> clock;
     readonly Func<int> pidProvider;
     readonly Action<string> log;
@@ -21,6 +27,7 @@ public sealed class DiscordPresenceClient : IDisposable
     readonly int idlePollMs;
 
     readonly object gate = new();
+    readonly CancellationTokenSource ioCts = new();
     Thread worker;
     bool stopping;
     bool disposed;
@@ -50,6 +57,20 @@ public sealed class DiscordPresenceClient : IDisposable
         int reconnectMaxMs = 10000,
         int ioTimeoutMs = 1500,
         int idlePollMs = 1000)
+        : this(
+            connector != null ? (path, _) => connector(path) : null,
+            clock, pidProvider, log, reconnectInitialMs, reconnectMaxMs, ioTimeoutMs, idlePollMs)
+    { }
+
+    public DiscordPresenceClient(
+        Func<string, CancellationToken, IDiscordIpcTransport> connector,
+        Func<long> clock = null,
+        Func<int> pidProvider = null,
+        Action<string> log = null,
+        int reconnectInitialMs = 2000,
+        int reconnectMaxMs = 10000,
+        int ioTimeoutMs = 1500,
+        int idlePollMs = 1000)
     {
         this.connector = connector ?? DefaultConnect;
         this.clock = clock ?? (() => DateTimeOffset.UtcNow.ToUnixTimeSeconds());
@@ -61,8 +82,8 @@ public sealed class DiscordPresenceClient : IDisposable
         this.idlePollMs = Math.Max(20, idlePollMs);
     }
 
-    static IDiscordIpcTransport DefaultConnect(string overridePath) =>
-        LocalDiscordIpcTransport.TryConnect(overridePath, 500, out var t) ? t : null;
+    static IDiscordIpcTransport DefaultConnect(string overridePath, CancellationToken ct) =>
+        LocalDiscordIpcTransport.TryConnect(overridePath, 500, out var t, ct) ? t : null;
 
     /// <summary>True when Discord Rich Presence is enabled with a valid application ID.</summary>
     public bool Active
@@ -83,15 +104,27 @@ public sealed class DiscordPresenceClient : IDisposable
     }
 
     /// <summary>
-    /// Applies opt-in toggle, application ID, and optional test IPC socket path.
+    /// Applies opt-in toggle, application ID, and optional test IPC socket path without changing <c>HideMap</c>.
     /// With no valid application ID the feature stays off and logs why once.
     /// </summary>
-    public void Configure(bool wantEnabled, string rawAppId, string ipcPathOverride = null)
+    public void Configure(bool wantEnabled, string rawAppId, string ipcPathOverride = null) =>
+        ConfigureCore(wantEnabled, rawAppId, null, ipcPathOverride);
+
+    /// <summary>
+    /// Atomically applies <paramref name="hideMap"/> alongside opt-in toggle, application ID, and optional test IPC
+    /// socket path under the same lock so enabling Rich Presence and Hide-map together never sends an unhidden map name.
+    /// </summary>
+    public void Configure(bool wantEnabled, string rawAppId, bool hideMap, string ipcPathOverride = null) =>
+        ConfigureCore(wantEnabled, rawAppId, hideMap, ipcPathOverride);
+
+    void ConfigureCore(bool wantEnabled, string rawAppId, bool? hideMap, string ipcPathOverride)
     {
         string logMsg = null;
         lock (gate)
         {
             if (stopping || disposed) return;
+            if (hideMap is bool hm) ApplyHideMapLocked(hm);
+
             string normalized = DiscordIpcCodec.NormalizeAppId(rawAppId);
             if (wantEnabled && normalized == null)
             {
@@ -128,13 +161,13 @@ public sealed class DiscordPresenceClient : IDisposable
                 Monitor.Pulse(gate);
             }
         }
-        if (logMsg != null) log?.Invoke(logMsg);
+        if (logMsg != null) SafeLog(logMsg);
     }
 
     /// <summary>
     /// Updates the presence on a field or menu transition. Preserves the per-map start timestamp when the
-    /// location key (kind, map ID, dungeon room ID) has not changed; skips redundant IPC frames when the
-    /// formatted activity is unchanged.
+    /// location key (kind, map ID, dungeon room ID) has not changed; skips redundant IPC frames with zero
+    /// allocations when the input is unchanged.
     /// </summary>
     public void SetPresence(in DiscordPresenceInput input)
     {
@@ -163,18 +196,24 @@ public sealed class DiscordPresenceClient : IDisposable
     {
         lock (gate)
         {
-            if (stopping || disposed || !hasInput) return;
-            if (lastInput.HideMap == hideMap) return;
-            lastInput = lastInput with { HideMap = hideMap };
-            var next = DiscordPresenceFormatter.Format(in lastInput, locationStartUnix);
-            if (Equals(next, desiredActivity)) return;
-            desiredActivity = next;
-            desiredGen++;
-            if (worker != null) Monitor.Pulse(gate);
+            if (stopping || disposed) return;
+            if (ApplyHideMapLocked(hideMap) && worker != null)
+                Monitor.Pulse(gate);
         }
     }
 
-    /// <summary>Clears any active presence, closes the IPC socket, and stops the worker thread.</summary>
+    bool ApplyHideMapLocked(bool hideMap)
+    {
+        if (!hasInput || lastInput.HideMap == hideMap) return false;
+        lastInput = lastInput with { HideMap = hideMap };
+        var next = DiscordPresenceFormatter.Format(in lastInput, locationStartUnix);
+        if (Equals(next, desiredActivity)) return false;
+        desiredActivity = next;
+        desiredGen++;
+        return true;
+    }
+
+    /// <summary>Clears any active presence, cancels pending I/O, closes the IPC socket, and stops the worker thread.</summary>
     public void Shutdown(int joinTimeoutMs = 1000)
     {
         Thread toJoin;
@@ -185,6 +224,7 @@ public sealed class DiscordPresenceClient : IDisposable
             toJoin = worker;
             Monitor.PulseAll(gate);
         }
+        try { ioCts.Cancel(); } catch (ObjectDisposedException) { }
         if (toJoin != null && toJoin != Thread.CurrentThread)
             toJoin.Join(joinTimeoutMs);
     }
@@ -193,6 +233,12 @@ public sealed class DiscordPresenceClient : IDisposable
     {
         Shutdown();
         lock (gate) disposed = true;
+        try { ioCts.Dispose(); } catch { }
+    }
+
+    bool IsStopping()
+    {
+        lock (gate) return stopping;
     }
 
     void EnsureWorkerLocked()
@@ -214,115 +260,129 @@ public sealed class DiscordPresenceClient : IDisposable
         {
             while (true)
             {
-                bool curEnabled;
-                bool curStopping;
-                bool curReconnect;
-                string curAppId;
-                string curOverride;
-                DiscordActivity curActivity;
-                long curGen;
-
-                lock (gate)
+                try
                 {
-                    curEnabled = enabled;
-                    curStopping = stopping;
-                    curReconnect = reconnectRequested;
-                    curAppId = appId;
-                    curOverride = overrideIpcPath;
-                    curActivity = desiredActivity;
-                    curGen = desiredGen;
-                    if (curReconnect) reconnectRequested = false;
-                }
+                    bool curEnabled;
+                    bool curStopping;
+                    bool curReconnect;
+                    string curAppId;
+                    string curOverride;
+                    DiscordActivity curActivity;
+                    long curGen;
 
-                // Exit: clear presence if connected and leave loop
-                if (curStopping)
-                {
-                    if (transport != null)
+                    lock (gate)
                     {
-                        TryClearAndClose(transport);
-                        transport = null;
+                        curEnabled = enabled;
+                        curStopping = stopping;
+                        curReconnect = reconnectRequested;
+                        curAppId = appId;
+                        curOverride = overrideIpcPath;
+                        curActivity = desiredActivity;
+                        curGen = desiredGen;
+                        if (curReconnect) reconnectRequested = false;
                     }
-                    return;
-                }
 
-                // Disabled or target changed: clear/drop existing connection
-                if (!curEnabled || curAppId == null)
-                {
-                    if (transport != null)
+                    // Exit: clear presence if connected and leave loop
+                    if (curStopping)
+                    {
+                        if (transport != null)
+                        {
+                            TryClearAndClose(transport);
+                            transport = null;
+                        }
+                        return;
+                    }
+
+                    // Disabled or target missing: clear/drop existing connection
+                    if (!curEnabled || curAppId == null)
+                    {
+                        if (transport != null)
+                        {
+                            TryClearAndClose(transport);
+                            transport = null;
+                            sentGen = -1;
+                        }
+                        backoff = reconnectInitialMs;
+                        lock (gate)
+                        {
+                            if (!stopping && (!enabled || appId == null))
+                                Monitor.Wait(gate);
+                        }
+                        continue;
+                    }
+
+                    if (curReconnect && transport != null)
                     {
                         TryClearAndClose(transport);
                         transport = null;
                         sentGen = -1;
+                        backoff = reconnectInitialMs;
                     }
+
+                    // Connect and handshake when disconnected
+                    if (transport == null)
+                    {
+                        if (TryConnectAndHandshake(curAppId, curOverride, ioCts.Token, out transport))
+                        {
+                            // Keep backoff until a SET_ACTIVITY succeeds so a peer that drops immediately
+                            // after handshake cannot trigger a tight 100%-CPU reconnect spin.
+                            sentGen = -1;
+                            continue;
+                        }
+
+                        // Discord not running or handshake rejected: silently wait with exponential backoff
+                        WaitBackoff(ref backoff, curGen, wakeOnActivityChange: true);
+                        continue;
+                    }
+
+                    // Connected: push pending activity change
+                    if (curActivity != null && sentGen != curGen)
+                    {
+                        if (TrySendActivity(transport, curActivity, ioCts.Token))
+                        {
+                            sentGen = curGen;
+                            backoff = reconnectInitialMs;
+                        }
+                        else
+                        {
+                            if (IsStopping()) continue;
+                            DisposeQuiet(transport);
+                            transport = null;
+                            sentGen = -1;
+                            WaitBackoff(ref backoff, curGen, wakeOnActivityChange: false);
+                        }
+                        continue;
+                    }
+
+                    // Connected and up to date: check for peer close/ping without blocking, then sleep
+                    if (transport.PollReadable())
+                    {
+                        if (!HandleIncoming(transport, ioCts.Token))
+                        {
+                            if (IsStopping()) continue;
+                            DisposeQuiet(transport);
+                            transport = null;
+                            sentGen = -1;
+                            WaitBackoff(ref backoff, curGen, wakeOnActivityChange: false);
+                            continue;
+                        }
+                    }
+
                     lock (gate)
                     {
-                        if (!stopping && (!enabled || appId == null))
-                            Monitor.Wait(gate);
+                        if (!stopping && enabled && !reconnectRequested && desiredGen == curGen)
+                            Monitor.Wait(gate, idlePollMs);
                     }
-                    continue;
                 }
-
-                if (curReconnect && transport != null)
+                catch (Exception ex)
                 {
-                    TryClearAndClose(transport);
+                    // Catch-all guard: a worker thread exception must never abort the game process.
+                    DisposeQuiet(transport);
                     transport = null;
                     sentGen = -1;
-                }
-
-                // Connect and handshake when disconnected
-                if (transport == null)
-                {
-                    if (TryConnectAndHandshake(curAppId, curOverride, out transport))
-                    {
-                        backoff = reconnectInitialMs;
-                        sentGen = -1;
-                        continue;
-                    }
-
-                    // Discord not running: silently wait with backoff, waking early on state change or shutdown
-                    lock (gate)
-                    {
-                        if (!stopping && enabled && desiredGen == curGen && !reconnectRequested)
-                            Monitor.Wait(gate, backoff);
-                    }
-                    backoff = Math.Min(reconnectMaxMs, backoff * 2);
-                    continue;
-                }
-
-                // Connected: push pending activity change
-                if (curActivity != null && sentGen != curGen)
-                {
-                    if (TrySendActivity(transport, curActivity))
-                    {
-                        sentGen = curGen;
-                    }
-                    else
-                    {
-                        DisposeQuiet(transport);
-                        transport = null;
-                        sentGen = -1;
-                        backoff = reconnectInitialMs;
-                    }
-                    continue;
-                }
-
-                // Connected and up to date: check for peer close/ping without blocking, then sleep
-                if (transport.PollReadable())
-                {
-                    if (!HandleIncoming(transport))
-                    {
-                        DisposeQuiet(transport);
-                        transport = null;
-                        sentGen = -1;
-                        backoff = reconnectInitialMs;
-                        continue;
-                    }
-                }
-
-                lock (gate)
-                {
-                    if (!stopping && enabled && !reconnectRequested && desiredGen == curGen)
-                        Monitor.Wait(gate, idlePollMs);
+                    if (IsStopping()) return;
+                    SafeLog($"discord: worker error ({ex.GetType().Name}): {ex.Message}");
+                    WaitBackoff(ref backoff, -1, wakeOnActivityChange: false);
                 }
             }
         }
@@ -332,81 +392,105 @@ public sealed class DiscordPresenceClient : IDisposable
         }
     }
 
-    bool TryConnectAndHandshake(string clientId, string ipcOverride, out IDiscordIpcTransport transport)
+    void WaitBackoff(ref int backoff, long curGen, bool wakeOnActivityChange)
     {
-        transport = null;
-        try
+        int waitMs = backoff;
+        backoff = Math.Min(reconnectMaxMs, backoff * 2);
+        lock (gate)
         {
-            transport = connector(ipcOverride);
-            if (transport == null) return false;
-            transport.SetTimeouts(ioTimeoutMs, ioTimeoutMs);
-            DiscordIpcCodec.WriteFrame(transport.Stream, DiscordIpcOp.Handshake, DiscordIpcCodec.BuildHandshake(clientId));
-            while (DiscordIpcCodec.TryReadFrame(transport.Stream, out var reply))
-            {
-                if (reply.Op == DiscordIpcOp.Ping)
-                {
-                    DiscordIpcCodec.WriteFrame(transport.Stream, DiscordIpcOp.Pong, System.Text.Encoding.UTF8.GetBytes(reply.Json));
-                    continue;
-                }
-                if (reply.Op == DiscordIpcOp.Close)
-                {
-                    DisposeQuiet(transport);
-                    transport = null;
-                    return false;
-                }
-                if (reply.Op == DiscordIpcOp.Frame && IsReadyReply(reply.Json))
-                    return true;
-                // Any non-error frame reply from a minimal IPC server accepts handshake
-                if (reply.Op == DiscordIpcOp.Frame)
-                    return !IsErrorReply(reply.Json);
-            }
+            if (stopping || !enabled || reconnectRequested) return;
+            if (wakeOnActivityChange && curGen >= 0 && desiredGen != curGen) return;
+            Monitor.Wait(gate, waitMs);
         }
-        catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException)
-        {
-            // Silent when Discord is unavailable or closes mid-handshake
-        }
-        DisposeQuiet(transport);
-        transport = null;
-        return false;
     }
 
-    bool TrySendActivity(IDiscordIpcTransport transport, DiscordActivity activity)
+    bool TryConnectAndHandshake(string clientId, string ipcOverride, CancellationToken ct, out IDiscordIpcTransport transport)
+    {
+        transport = null;
+        IDiscordIpcTransport candidate = null;
+        try
+        {
+            candidate = connector(ipcOverride, ct);
+            if (candidate == null || ct.IsCancellationRequested) return false;
+            candidate.SetTimeouts(ioTimeoutMs, ioTimeoutMs);
+            DiscordIpcCodec.WriteFrame(candidate.Stream, DiscordIpcOp.Handshake, DiscordIpcCodec.BuildHandshake(clientId), ioTimeoutMs, ct);
+
+            int pings = 0;
+            while (!ct.IsCancellationRequested && !IsStopping())
+            {
+                if (!DiscordIpcCodec.TryReadFrame(candidate.Stream, out var reply, ioTimeoutMs, ct))
+                    return false;
+                if (reply.Op == DiscordIpcOp.Ping)
+                {
+                    if (++pings > MaxConsecutivePings) return false;
+                    DiscordIpcCodec.WriteFrame(candidate.Stream, DiscordIpcOp.Pong, Encoding.UTF8.GetBytes(reply.Json), ioTimeoutMs, ct);
+                    continue;
+                }
+                if (reply.Op == DiscordIpcOp.Frame && IsAcceptedHandshakeReply(reply.Json))
+                {
+                    transport = candidate;
+                    candidate = null;
+                    return true;
+                }
+                // Close, unknown opcode, ERROR dispatch, or malformed JSON all reject the handshake
+                return false;
+            }
+            return false;
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or SocketException or OperationCanceledException)
+        {
+            // Silent when Discord is unavailable, times out, or closes mid-handshake
+            return false;
+        }
+        finally
+        {
+            DisposeQuiet(candidate);
+        }
+    }
+
+    bool TrySendActivity(IDiscordIpcTransport transport, DiscordActivity activity, CancellationToken ct)
     {
         try
         {
             string nonce = Interlocked.Increment(ref nonceSeq).ToString(System.Globalization.CultureInfo.InvariantCulture);
             byte[] payload = DiscordIpcCodec.BuildSetActivity(pidProvider(), activity, nonce);
-            DiscordIpcCodec.WriteFrame(transport.Stream, DiscordIpcOp.Frame, payload);
-            while (DiscordIpcCodec.TryReadFrame(transport.Stream, out var reply))
+            DiscordIpcCodec.WriteFrame(transport.Stream, DiscordIpcOp.Frame, payload, ioTimeoutMs, ct);
+
+            int pings = 0;
+            while (!ct.IsCancellationRequested && !IsStopping())
             {
+                if (!DiscordIpcCodec.TryReadFrame(transport.Stream, out var reply, ioTimeoutMs, ct))
+                    return false;
                 if (reply.Op == DiscordIpcOp.Ping)
                 {
-                    DiscordIpcCodec.WriteFrame(transport.Stream, DiscordIpcOp.Pong, System.Text.Encoding.UTF8.GetBytes(reply.Json));
+                    if (++pings > MaxConsecutivePings) return false;
+                    DiscordIpcCodec.WriteFrame(transport.Stream, DiscordIpcOp.Pong, Encoding.UTF8.GetBytes(reply.Json), ioTimeoutMs, ct);
                     continue;
                 }
-                if (reply.Op == DiscordIpcOp.Close) return false;
-                if (reply.Op == DiscordIpcOp.Frame) return true;
+                return reply.Op == DiscordIpcOp.Frame;
             }
             return false;
         }
-        catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException)
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or SocketException or OperationCanceledException)
         {
             return false;
         }
     }
 
-    bool HandleIncoming(IDiscordIpcTransport transport)
+    bool HandleIncoming(IDiscordIpcTransport transport, CancellationToken ct)
     {
         try
         {
-            if (!DiscordIpcCodec.TryReadFrame(transport.Stream, out var frame))
+            if (!DiscordIpcCodec.TryReadFrame(transport.Stream, out var frame, ioTimeoutMs, ct))
                 return false;
-            if (frame.Op == DiscordIpcOp.Close) return false;
             if (frame.Op == DiscordIpcOp.Ping)
-                DiscordIpcCodec.WriteFrame(transport.Stream, DiscordIpcOp.Pong, System.Text.Encoding.UTF8.GetBytes(frame.Json));
-            return true;
+            {
+                DiscordIpcCodec.WriteFrame(transport.Stream, DiscordIpcOp.Pong, Encoding.UTF8.GetBytes(frame.Json), ioTimeoutMs, ct);
+                return true;
+            }
+            return frame.Op == DiscordIpcOp.Frame;
         }
-        catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException)
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or SocketException or OperationCanceledException)
         {
             return false;
         }
@@ -416,14 +500,15 @@ public sealed class DiscordPresenceClient : IDisposable
     {
         try
         {
-            transport.SetTimeouts(Math.Min(ioTimeoutMs, 300), Math.Min(ioTimeoutMs, 300));
+            int clearTimeout = Math.Min(ioTimeoutMs, 300);
+            transport.SetTimeouts(clearTimeout, clearTimeout);
             string nonce = Interlocked.Increment(ref nonceSeq).ToString(System.Globalization.CultureInfo.InvariantCulture);
-            DiscordIpcCodec.WriteFrame(transport.Stream, DiscordIpcOp.Frame, DiscordIpcCodec.BuildSetActivity(pidProvider(), null, nonce));
-            // Wait briefly for the server to acknowledge the clear frame before closing
-            DiscordIpcCodec.TryReadFrame(transport.Stream, out _);
-            DiscordIpcCodec.WriteFrame(transport.Stream, DiscordIpcOp.Close, DiscordIpcCodec.BuildClose());
+            // Fresh CancellationToken.None so shutdown can still flush the clear frame within clearTimeout ms
+            DiscordIpcCodec.WriteFrame(transport.Stream, DiscordIpcOp.Frame, DiscordIpcCodec.BuildSetActivity(pidProvider(), null, nonce), clearTimeout, CancellationToken.None);
+            DiscordIpcCodec.TryReadFrame(transport.Stream, out _, clearTimeout, CancellationToken.None);
+            DiscordIpcCodec.WriteFrame(transport.Stream, DiscordIpcOp.Close, DiscordIpcCodec.BuildClose(), clearTimeout, CancellationToken.None);
         }
-        catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException)
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or SocketException or OperationCanceledException)
         {
             // Best-effort on shutdown
         }
@@ -433,26 +518,32 @@ public sealed class DiscordPresenceClient : IDisposable
         }
     }
 
-    static bool IsReadyReply(string json)
+    /// <summary>
+    /// Validates a handshake reply JSON payload: must be a JSON object with string property <c>"evt":"READY"</c>.
+    /// Non-object JSON (<c>null</c>, <c>[]</c>, numbers), non-string <c>evt</c>, invalid JSON, and <c>ERROR</c>
+    /// replies all return false without throwing.
+    /// </summary>
+    internal static bool IsAcceptedHandshakeReply(string json)
     {
+        if (string.IsNullOrWhiteSpace(json)) return false;
         try
         {
             using var doc = JsonDocument.Parse(json);
-            return doc.RootElement.TryGetProperty("evt", out var evt)
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) return false;
+            if (!doc.RootElement.TryGetProperty("evt", out var evt)) return false;
+            return evt.ValueKind == JsonValueKind.String
                 && string.Equals(evt.GetString(), "READY", StringComparison.Ordinal);
         }
-        catch (JsonException) { return false; }
+        catch (JsonException)
+        {
+            return false;
+        }
     }
 
-    static bool IsErrorReply(string json)
+    void SafeLog(string message)
     {
-        try
-        {
-            using var doc = JsonDocument.Parse(json);
-            return doc.RootElement.TryGetProperty("evt", out var evt)
-                && string.Equals(evt.GetString(), "ERROR", StringComparison.Ordinal);
-        }
-        catch (JsonException) { return false; }
+        try { log?.Invoke(message); }
+        catch { }
     }
 
     static void DisposeQuiet(IDiscordIpcTransport transport)

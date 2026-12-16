@@ -16,7 +16,7 @@ public class DiscordPresenceTests
     sealed class FakeDiscordIpcServer : IDisposable
     {
         readonly string socketPath;
-        readonly bool rejectHandshake;
+        readonly Func<DiscordIpcFrame, NetworkStream, bool> customHandler;
         readonly List<DiscordIpcFrame> frames = new();
         readonly object gate = new();
         readonly ManualResetEventSlim frameAdded = new(false);
@@ -25,12 +25,14 @@ public class DiscordPresenceTests
         Thread acceptThread;
         volatile bool stopped;
         readonly List<Socket> clients = new();
+        int connections;
 
         public string SocketPath => socketPath;
+        public int Connections => Volatile.Read(ref connections);
 
-        public FakeDiscordIpcServer(string path = null, bool rejectHandshake = false)
+        public FakeDiscordIpcServer(string path = null, Func<DiscordIpcFrame, NetworkStream, bool> customHandler = null)
         {
-            this.rejectHandshake = rejectHandshake;
+            this.customHandler = customHandler;
             socketPath = path ?? Path.Combine(Path.GetTempPath(), $"ms2d-{Guid.NewGuid():N}"[..16] + ".sock");
             Start();
         }
@@ -110,6 +112,7 @@ public class DiscordPresenceTests
                 try { client = listener.Accept(); }
                 catch { break; }
                 lock (clients) clients.Add(client);
+                Interlocked.Increment(ref connections);
                 var t = new Thread(() => ServeClient(client)) { IsBackground = true, Name = "FakeDiscordIpcClient" };
                 t.Start();
             }
@@ -128,13 +131,14 @@ public class DiscordPresenceTests
                         frameAdded.Set();
                     }
 
+                    if (customHandler != null)
+                    {
+                        if (!customHandler(frame, stream)) break;
+                        continue;
+                    }
+
                     if (frame.Op == DiscordIpcOp.Handshake)
                     {
-                        if (rejectHandshake)
-                        {
-                            DiscordIpcCodec.WriteFrame(stream, DiscordIpcOp.Close, "{\"code\":4000,\"message\":\"Invalid Client ID\"}"u8);
-                            break;
-                        }
                         DiscordIpcCodec.WriteFrame(stream, DiscordIpcOp.Frame, "{\"cmd\":\"DISPATCH\",\"evt\":\"READY\",\"data\":{\"v\":1}}"u8);
                     }
                     else if (frame.Op == DiscordIpcOp.Frame)
@@ -454,5 +458,330 @@ public class DiscordPresenceTests
         // No worker started, no IPC I/O, and zero allocations for redundant field calls
         Assert.That(client.WorkerStarted, Is.False);
         Assert.That(bytes, Is.Zero, "redundant field calls must allocate zero bytes");
+    }
+
+    [TestCase("null")]
+    [TestCase("[]")]
+    [TestCase("{\"evt\":123}")]
+    [TestCase("{bad json")]
+    [TestCase("{\"cmd\":\"DISPATCH\",\"evt\":\"ERROR\",\"data\":{\"code\":4000}}")]
+    public void MalformedAndErrorHandshakesAreRejectedWithoutCrashOrSendingActivity(string badReply)
+    {
+        byte[] replyBytes = System.Text.Encoding.UTF8.GetBytes(badReply);
+        using var server = new FakeDiscordIpcServer(customHandler: (frame, stream) =>
+        {
+            if (frame.Op == DiscordIpcOp.Handshake)
+            {
+                DiscordIpcCodec.WriteFrame(stream, DiscordIpcOp.Frame, replyBytes);
+                return true;   // keep socket open on server side so a buggy client would keep using it
+            }
+            return false;
+        });
+
+        using var client = new DiscordPresenceClient(
+            clock: () => 1_700_005_000,
+            reconnectInitialMs: 80,
+            reconnectMaxMs: 200,
+            ioTimeoutMs: 500,
+            idlePollMs: 40);
+
+        client.Configure(true, "123456789012345678", server.SocketPath);
+        client.SetPresence(new DiscordPresenceInput(DiscordPresenceKind.Field, MapId: 2000001, MapName: "Tria", Level: 50, JobName: "Knight"));
+
+        Assert.That(server.WaitForCount(1), Is.True, "handshake sent");
+        Thread.Sleep(200);
+        client.Shutdown(2000);
+
+        var recorded = server.Snapshot();
+        Assert.That(recorded, Has.All.Matches<DiscordIpcFrame>(f => f.Op == DiscordIpcOp.Handshake),
+            "rejected handshake must never proceed to SET_ACTIVITY on the socket");
+    }
+
+    [Test]
+    public void UnexpectedWorkerExceptionIsCaughtLoggedAndBackedOff()
+    {
+        using var server = new FakeDiscordIpcServer();
+        var logs = new List<string>();
+        int attempts = 0;
+
+        using var client = new DiscordPresenceClient(
+            connector: (path, ct) =>
+            {
+                if (Interlocked.Increment(ref attempts) == 1)
+                    throw new InvalidOperationException("simulated worker failure");
+                return LocalDiscordIpcTransport.TryConnect(path, 500, out var t, ct) ? t : null;
+            },
+            clock: () => 1_700_005_100,
+            log: msg => { lock (logs) logs.Add(msg); },
+            reconnectInitialMs: 40,
+            reconnectMaxMs: 120,
+            ioTimeoutMs: 500,
+            idlePollMs: 40);
+
+        client.Configure(true, "123456789012345678", server.SocketPath);
+        client.SetPresence(new DiscordPresenceInput(DiscordPresenceKind.Menus));
+
+        Assert.That(server.WaitForCount(2), Is.True, "worker recovered after catching exception");
+        lock (logs)
+            Assert.That(logs.Any(l => l.Contains("worker error", StringComparison.Ordinal)), Is.True);
+        client.Shutdown(2000);
+    }
+
+    [Test]
+    public void DungeonPartySizeUpdatesPreserveStartTimestamp()
+    {
+        long now = 1_700_006_000;
+        using var server = new FakeDiscordIpcServer();
+        using var client = new DiscordPresenceClient(
+            clock: () => now,
+            reconnectInitialMs: 30,
+            reconnectMaxMs: 100,
+            ioTimeoutMs: 1000,
+            idlePollMs: 40);
+
+        client.Configure(true, "123456789012345678", server.SocketPath);
+
+        // Enter dungeon with 2/4 party
+        client.SetPresence(new DiscordPresenceInput(
+            Kind: DiscordPresenceKind.Dungeon, MapId: 2000400, DungeonRoomId: 23000001,
+            DungeonName: "Fire Dragon", Level: 50, JobName: "Knight", PartySize: 2, PartyMax: 4));
+        Assert.That(server.WaitForCount(2), Is.True, "handshake + initial dungeon 2/4");
+
+        // Member joins: 3/4 at later time (same dungeon -> preserve start timestamp)
+        now = 1_700_006_050;
+        client.SetPresence(new DiscordPresenceInput(
+            Kind: DiscordPresenceKind.Dungeon, MapId: 2000400, DungeonRoomId: 23000001,
+            DungeonName: "Fire Dragon", Level: 50, JobName: "Knight", PartySize: 3, PartyMax: 4));
+        Assert.That(server.WaitForCount(3), Is.True, "party join 3/4");
+
+        // Party disbands: 1/4 at later time (same dungeon -> preserve start timestamp)
+        now = 1_700_006_120;
+        client.SetPresence(new DiscordPresenceInput(
+            Kind: DiscordPresenceKind.Dungeon, MapId: 2000400, DungeonRoomId: 23000001,
+            DungeonName: "Fire Dragon", Level: 50, JobName: "Knight", PartySize: 1, PartyMax: 4));
+        Assert.That(server.WaitForCount(4), Is.True, "party disband 1/4");
+
+        client.Shutdown(2000);
+        var acts = server.Snapshot()
+            .Where(f => f.Op == DiscordIpcOp.Frame && !IsClearActivityFrame(f))
+            .Select(f => Parse(f.Json).GetProperty("args").GetProperty("activity"))
+            .ToList();
+
+        Assert.That(acts, Has.Count.EqualTo(3));
+        Assert.That(acts[0].GetProperty("party").GetProperty("size")[0].GetInt32(), Is.EqualTo(2));
+        Assert.That(acts[1].GetProperty("party").GetProperty("size")[0].GetInt32(), Is.EqualTo(3));
+        Assert.That(acts[2].GetProperty("party").GetProperty("size")[0].GetInt32(), Is.EqualTo(1));
+        foreach (var a in acts)
+            Assert.That(a.GetProperty("timestamps").GetProperty("start").GetInt64(), Is.EqualTo(1_700_006_000));
+    }
+
+    [Test]
+    public void PostHandshakeDropBacksOffInsteadOfSpinning()
+    {
+        using var server = new FakeDiscordIpcServer(customHandler: (frame, stream) =>
+        {
+            if (frame.Op == DiscordIpcOp.Handshake)
+            {
+                DiscordIpcCodec.WriteFrame(stream, DiscordIpcOp.Frame, "{\"cmd\":\"DISPATCH\",\"evt\":\"READY\",\"data\":{\"v\":1}}"u8);
+                return true;
+            }
+            // Drop immediately when SET_ACTIVITY arrives
+            return false;
+        });
+
+        using var client = new DiscordPresenceClient(
+            clock: () => 1_700_007_000,
+            reconnectInitialMs: 60,
+            reconnectMaxMs: 240,
+            ioTimeoutMs: 500,
+            idlePollMs: 40);
+
+        client.Configure(true, "123456789012345678", server.SocketPath);
+        client.SetPresence(new DiscordPresenceInput(DiscordPresenceKind.Menus));
+
+        Thread.Sleep(280);
+        int connects = server.Connections;
+        client.Shutdown(2000);
+
+        Assert.That(connects, Is.InRange(1, 5), $"expected backed-off reconnects, not a spin loop (saw {connects})");
+    }
+
+    [Test]
+    public void PingFloodAndUnknownOpcodeAreRejected()
+    {
+        // 1. Unbounded Ping flood during handshake hits MaxConsecutivePings cap and drops
+        int pongsSeen = 0;
+        using (var pingServer = new FakeDiscordIpcServer(customHandler: (frame, stream) =>
+        {
+            if (frame.Op == DiscordIpcOp.Handshake)
+            {
+                DiscordIpcCodec.WriteFrame(stream, DiscordIpcOp.Ping, "{}"u8);
+                return true;
+            }
+            if (frame.Op == DiscordIpcOp.Pong)
+            {
+                Interlocked.Increment(ref pongsSeen);
+                DiscordIpcCodec.WriteFrame(stream, DiscordIpcOp.Ping, "{}"u8);
+                return true;
+            }
+            return false;
+        }))
+        {
+            using var client = new DiscordPresenceClient(
+                clock: () => 1_700_008_000,
+                reconnectInitialMs: 500,
+                reconnectMaxMs: 1000,
+                ioTimeoutMs: 500,
+                idlePollMs: 40);
+
+            client.Configure(true, "123456789012345678", pingServer.SocketPath);
+            client.SetPresence(new DiscordPresenceInput(DiscordPresenceKind.Menus));
+            Assert.That(pingServer.WaitFor(f => f.Count(x => x.Op == DiscordIpcOp.Pong) >= DiscordPresenceClient.MaxConsecutivePings), Is.True);
+            Thread.Sleep(100);
+            client.Shutdown(2000);
+
+            Assert.That(pongsSeen, Is.EqualTo(DiscordPresenceClient.MaxConsecutivePings));
+            Assert.That(pingServer.Snapshot(), Has.None.Matches<DiscordIpcFrame>(f => f.Op == DiscordIpcOp.Frame));
+        }
+
+        // 2. Unknown opcode during handshake is rejected immediately
+        using (var badOpServer = new FakeDiscordIpcServer(customHandler: (frame, stream) =>
+        {
+            if (frame.Op == DiscordIpcOp.Handshake)
+            {
+                DiscordIpcCodec.WriteFrame(stream, (DiscordIpcOp)99, "{}"u8);
+                return true;
+            }
+            return false;
+        }))
+        {
+            using var client = new DiscordPresenceClient(
+                clock: () => 1_700_008_100,
+                reconnectInitialMs: 500,
+                reconnectMaxMs: 1000,
+                ioTimeoutMs: 500,
+                idlePollMs: 40);
+
+            client.Configure(true, "123456789012345678", badOpServer.SocketPath);
+            client.SetPresence(new DiscordPresenceInput(DiscordPresenceKind.Menus));
+            Assert.That(badOpServer.WaitForCount(1), Is.True);
+            Thread.Sleep(100);
+            client.Shutdown(2000);
+
+            Assert.That(badOpServer.Snapshot(), Has.None.Matches<DiscordIpcFrame>(f => f.Op == DiscordIpcOp.Frame));
+        }
+    }
+
+    sealed class HungNonTimeoutStream : Stream
+    {
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override bool CanTimeout => false;
+        public override long Length => 0;
+        public override long Position { get => 0; set { } }
+        public override void Flush() { }
+        public override Task FlushAsync(CancellationToken ct) => Task.CompletedTask;
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException("sync Read would block forever without timeout");
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
+        {
+            var tcs = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+            ct.Register(() => tcs.TrySetCanceled(ct));
+            return new ValueTask<int>(tcs.Task);
+        }
+        public override void Write(byte[] buffer, int offset, int count) { }
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken ct = default) => ValueTask.CompletedTask;
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+    }
+
+    sealed class HungNonTimeoutTransport : IDiscordIpcTransport
+    {
+        public Stream Stream { get; } = new HungNonTimeoutStream();
+        public bool Disposed { get; private set; }
+        public void SetTimeouts(int readTimeoutMs, int writeTimeoutMs) { }
+        public bool PollReadable() => false;
+        public void Dispose() { Disposed = true; Stream.Dispose(); }
+    }
+
+    [Test]
+    public void HungNonTimeoutTransportTimesOutAndShutsDownPromptly()
+    {
+        var transports = new List<HungNonTimeoutTransport>();
+        using var client = new DiscordPresenceClient(
+            connector: (_, _) =>
+            {
+                var t = new HungNonTimeoutTransport();
+                lock (transports) transports.Add(t);
+                return t;
+            },
+            clock: () => 1_700_009_000,
+            reconnectInitialMs: 40,
+            reconnectMaxMs: 100,
+            ioTimeoutMs: 120,
+            idlePollMs: 40);
+
+        client.Configure(true, "123456789012345678");
+        client.SetPresence(new DiscordPresenceInput(DiscordPresenceKind.Menus));
+
+        // Wait until first hung handshake times out and retries (proving ReadAsync timeout fired even with CanTimeout == false)
+        var deadline = Environment.TickCount64 + 2000;
+        while (Environment.TickCount64 < deadline)
+        {
+            lock (transports) if (transports.Count >= 2 && transports[0].Disposed) break;
+            Thread.Sleep(20);
+        }
+        lock (transports)
+        {
+            Assert.That(transports.Count, Is.GreaterThanOrEqualTo(2), "hung CanTimeout==false transport must time out and retry");
+            Assert.That(transports[0].Disposed, Is.True);
+        }
+
+        // Shutdown while blocked in the next hung read must complete rapidly via CancellationToken
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        client.Shutdown(2000);
+        sw.Stop();
+        Assert.That(sw.ElapsedMilliseconds, Is.LessThan(500), $"shutdown took {sw.ElapsedMilliseconds} ms on hung transport");
+    }
+
+    [Test]
+    public void EnablingPresenceWithHideMapNeverLeaksMapName()
+    {
+        using var server = new FakeDiscordIpcServer();
+        using var client = new DiscordPresenceClient(
+            clock: () => 1_700_010_000,
+            reconnectInitialMs: 30,
+            reconnectMaxMs: 80,
+            ioTimeoutMs: 1000,
+            idlePollMs: 40);
+
+        // Player is already on a field while Rich Presence and HideMap are both off
+        client.SetPresence(new DiscordPresenceInput(
+            Kind: DiscordPresenceKind.Field, MapId: 2000001, MapName: "Secret Map",
+            Level: 60, JobName: "Wizard", HideMap: false));
+
+        // Player enables both Discord Rich Presence and HideMap together and clicks OK
+        client.Configure(true, "123456789012345678", hideMap: true, server.SocketPath);
+        Assert.That(server.WaitForCount(2), Is.True, "handshake + first activity");
+        client.Shutdown(2000);
+
+        var recorded = server.Snapshot();
+        var setActs = recorded.Where(f => f.Op == DiscordIpcOp.Frame && !IsClearActivityFrame(f)).ToList();
+        Assert.That(setActs, Has.Count.EqualTo(1));
+        Assert.That(Parse(setActs[0].Json).GetProperty("args").GetProperty("activity").GetProperty("details").GetString(),
+            Is.EqualTo("In game"));
+        foreach (var frame in recorded)
+            Assert.That(frame.Json, Does.Not.Contain("Secret Map"), "map name must never appear in any frame");
+    }
+
+    [Test]
+    public void TryReadFrameRejectsNegativeMaxBytes()
+    {
+        using var ms = new MemoryStream();
+        DiscordIpcCodec.WriteFrame(ms, DiscordIpcOp.Frame, "{\"ok\":true}"u8);
+        ms.Position = 0;
+        Assert.That(DiscordIpcCodec.TryReadFrame(ms, out _, maxBytes: -1), Is.False);
+        ms.Position = 0;
+        Assert.That(DiscordIpcCodec.TryReadFrame(ms, out _, 500, CancellationToken.None, maxBytes: -1), Is.False);
     }
 }
