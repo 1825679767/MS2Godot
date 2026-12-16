@@ -39,8 +39,14 @@ public partial class WorldMapZoomDriver : Node
     uint field;
     readonly System.Collections.Generic.List<string> bad = new();
     static readonly int[] TraceSteps = { 0, WorldMapZoom.Steps / 2, WorldMapZoom.Steps };
-    int traceAt, drawn, badMask, badPoint, fortressMoves;
-    double lastFortressX;
+    int traceAt, drawn, badMask, badPoint, fortressMoves, clamped;
+    // the fortress's on-screen centre over a trace step: all frames, and the frames whose traced point is inside the pan bound
+    double minCx, maxCx, minCy, maxCy, minFreeCx, maxFreeCx, minFreeCy, maxFreeCy;
+    double lastFortressX, lastFortressY;
+    // after each step's trace the fortress is put on the 3x3 corners and middles of the box it flies in (MoveableTile.needTurn
+    // turns it back inside [w/4, 3w/4] x [h/4, 3h/4]), so the trace reaches moveCanvas's pan bound wherever the random start was
+    int sweepAt = -1, pointsAtBound, clampedAtPlace;
+    ulong placedMs;
     AsDisplayObject fortress;
     readonly ulong startMs = Time.GetTicksMsec();
     ulong traceStartMs;
@@ -114,10 +120,41 @@ public partial class WorldMapZoomDriver : Node
     void StartTrace()
     {
         Zoom.StepTo(TraceSteps[traceAt], WorldMapZoom.MaskX + WorldMapZoom.MaskWidth / 2, WorldMapZoom.MaskY + WorldMapZoom.MaskHeight / 2);
-        drawn = badMask = badPoint = fortressMoves = 0;
-        lastFortressX = fortress.x;
+        ResetCounts();
         traceStartMs = Time.GetTicksMsec();
     }
+
+    void ResetCounts()
+    {
+        drawn = badMask = badPoint = fortressMoves = clamped = 0;
+        minCx = minCy = minFreeCx = minFreeCy = double.MaxValue;
+        maxCx = maxCy = maxFreeCx = maxFreeCy = double.MinValue;
+        lastFortressX = fortress.x; lastFortressY = fortress.y;
+    }
+
+    // the fortress on sweep point sweepAt; the checks start once the movie's timer moved it on from there
+    void Place()
+    {
+        var e = (AsDisplayObject)Host.Entity;
+        double w = Rt.ToNumber(Host.Get(e, "m_mapWidth")), h = Rt.ToNumber(Host.Get(e, "m_mapHeight"));
+        fortress.x = w * (1 + sweepAt % 3) / 4;
+        fortress.y = h * (1 + sweepAt / 3) / 4;
+        lastFortressX = fortress.x; lastFortressY = fortress.y;
+        fortressMoves = 0;
+        clampedAtPlace = clamped;
+        placedMs = Time.GetTicksMsec();
+    }
+
+    string Counts() => $"bad mask {badMask}, off its point {badPoint}, at the pan bound {clamped} of {drawn} frames, on-screen travel "
+                       + $"{Travel(minCx, maxCx)}x{Travel(minCy, maxCy)}, inside the bound {Travel(minFreeCx, maxFreeCx)}x{Travel(minFreeCy, maxFreeCy)}";
+
+    void CheckCounts(string what)
+    {
+        if (badMask > 0) bad.Add($"{what} at step {Zoom.Step}: {badMask} frames with a mask or layer off");
+        if (badPoint > 0) bad.Add($"{what} at step {Zoom.Step}: {badPoint} frames with the fortress off its point or out of the view");
+    }
+
+    static string Travel(double min, double max) => max < min ? "-" : (max - min).ToString("0.#");
 
     string FortressAt()
     {
@@ -131,7 +168,7 @@ public partial class WorldMapZoomDriver : Node
     {
         if (fortress == null || stage != 8 || map?.Zoom == null) return;
         drawn++;
-        if (fortress.x != lastFortressX) { fortressMoves++; lastFortressX = fortress.x; }
+        if (fortress.x != lastFortressX || fortress.y != lastFortressY) { fortressMoves++; lastFortressX = fortress.x; lastFortressY = fortress.y; }
         var e = (AsDisplayObject)Host.Entity;
         double s = Zoom.Scale, x = Zoom.X, y = Zoom.Y;
         foreach (var name in new[] { "m_worldmap", "m_shadow", "m_iconmap", "m_cloud" })
@@ -148,6 +185,15 @@ public partial class WorldMapZoomDriver : Node
         double ty = WorldMapZoom.Clamp(WorldMapZoom.Trace(fortress.y, WorldMapZoom.MaskHeight, s), h, WorldMapZoom.StartY, s);
         var b = fortress.GetBounds(e);
         double cx = b.X + b.W / 2, cy = b.Y + b.H / 2;
+        minCx = System.Math.Min(minCx, cx); maxCx = System.Math.Max(maxCx, cx); minCy = System.Math.Min(minCy, cy); maxCy = System.Math.Max(maxCy, cy);
+        // moveCanvas's pan bound (k = s * s) holds the layers at the map edge: the fortress then moves on screen as it flies
+        if (System.Math.Abs(tx - WorldMapZoom.Trace(fortress.x, WorldMapZoom.MaskWidth, s)) > 1e-6
+            || System.Math.Abs(ty - WorldMapZoom.Trace(fortress.y, WorldMapZoom.MaskHeight, s)) > 1e-6) clamped++;
+        else
+        {
+            minFreeCx = System.Math.Min(minFreeCx, cx); maxFreeCx = System.Math.Max(maxFreeCx, cx);
+            minFreeCy = System.Math.Min(minFreeCy, cy); maxFreeCy = System.Math.Max(maxFreeCy, cy);
+        }
         if (System.Math.Abs(x - tx) > 1e-6 || System.Math.Abs(y - ty) > 1e-6 || cx < WorldMapZoom.MaskX || cx > WorldMapZoom.MaskX + WorldMapZoom.MaskWidth
             || cy < WorldMapZoom.MaskY || cy > WorldMapZoom.MaskY + WorldMapZoom.MaskHeight) badPoint++;
     }
@@ -255,12 +301,27 @@ public partial class WorldMapZoomDriver : Node
                 if (!Drawn) PreDraw();
                 // 90 frames and at least 10 of the movie's 50 ms fortress timer ticks (headless frames are not capped); a fortress that
                 // stops moving fails below after 10 s
-                if (drawn < 90 || (fortressMoves < 10 && Time.GetTicksMsec() - traceStartMs < 10_000)) return;
-                GD.Print($"world map zoom: tracing at step {Zoom.Step} (scale {Zoom.Scale:0.####}): {drawn} frames drawn, fortress moved {fortressMoves}, "
-                         + $"bad mask {badMask}, off its point {badPoint}, fortress at {FortressAt()}");
-                if (fortressMoves < 10) bad.Add($"tracing at step {Zoom.Step}: the fortress moved {fortressMoves} times");
-                if (badMask > 0) bad.Add($"tracing at step {Zoom.Step}: {badMask} frames with a mask or layer off");
-                if (badPoint > 0) bad.Add($"tracing at step {Zoom.Step}: {badPoint} frames with the fortress off its point");
+                if (sweepAt < 0)
+                {
+                    if (drawn < 90 || (fortressMoves < 10 && Time.GetTicksMsec() - traceStartMs < 10_000)) return;
+                    GD.Print($"world map zoom: tracing at step {Zoom.Step} (scale {Zoom.Scale:0.####}): fortress moved {fortressMoves}, at {FortressAt()}; {Counts()}");
+                    if (fortressMoves < 10) bad.Add($"tracing at step {Zoom.Step}: the fortress moved {fortressMoves} times");
+                    CheckCounts("tracing");
+                    ResetCounts();
+                    pointsAtBound = 0;
+                    sweepAt = 0; Place();
+                    return;
+                }
+                // 5 timer moves from each sweep point (or 10 s, then it fails)
+                if (fortressMoves < 5 && Time.GetTicksMsec() - placedMs < 10_000) return;
+                if (fortressMoves < 5) bad.Add($"sweep at step {Zoom.Step}: the fortress moved {fortressMoves} times from point {sweepAt}");
+                if (clamped != clampedAtPlace) pointsAtBound++;
+                if (++sweepAt < 9) { Place(); return; }
+                GD.Print($"world map zoom: sweep at step {Zoom.Step} (scale {Zoom.Scale:0.####}): {pointsAtBound} of 9 points at the pan bound; {Counts()}");
+                CheckCounts("sweep");
+                // zoomed out the pan range is a quarter (k = 0.25), so most of the flight box is past it: the sweep must reach the bound
+                if (Zoom.Step == 0 && pointsAtBound == 0) bad.Add("sweep at step 0: no point reached the pan bound");
+                sweepAt = -1;
                 if (++traceAt < TraceSteps.Length) { StartTrace(); return; }
                 Finish(true, $"field {field}: {2 * WorldMapZoom.Steps} steps on their layers, locate, 3 clicks, reopen at {Zoom.Scale}, "
                              + $"sky fortress tracing at steps {string.Join(",", TraceSteps)}");

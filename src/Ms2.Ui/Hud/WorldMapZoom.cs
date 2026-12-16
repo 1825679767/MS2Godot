@@ -91,7 +91,9 @@ public static class WorldMapZoom
     /// tracingSkyFortress's layer offset on one axis: at scale 1 it is -((pos - 50) - mask extent * 0.5), the fortress's
     /// point (pos - 50) on the mask's half extent in the dialog. Zoomed out the movie multiplies that offset by moveCanvas's
     /// 0.25 instead of the scale, so the fortress drifts across the view as it flies; here the same point stays on the same
-    /// dialog point at every scale (the movie's own offset at scale 1).
+    /// dialog point at every scale (the movie's own offset at scale 1). The offset then goes through <see cref="Clamp"/>: near
+    /// 0.5 its pan range (k = 0.25) is too short for most of the fortress's flight box, so there the layers stop at the map
+    /// edge and the fortress moves inside the view, as it does at scale 1 near an edge.
     /// </summary>
     public static double Trace(double pos, double maskExtent, double scale) => maskExtent * 0.5 - scale * (pos - 50);
 }
