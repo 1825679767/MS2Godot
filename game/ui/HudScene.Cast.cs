@@ -1849,6 +1849,7 @@ public partial class HudScene
             {
                 // :1046-1047: StartPause at the key's time
                 if (ownPause.Start(Net.CameraShakes.Now, OwnPauseFps, out var shakeAt)) OwnPauseShake(shakeAt);
+                Net.HitLatencyTrace.Row("pause", 0, 0, 0);
                 SyncOwnPause();
                 continue;
             }
@@ -1902,6 +1903,7 @@ public partial class HudScene
     {
         if (ownCast == null || player == null || player.Mount != null || OwnCurStateId() != Ms2.Ui.OwnPcState.StateSkill) return;
         if (ownPause.Arm(level, point, OwnPauseFps, out var shakeAt)) OwnPauseShake(shakeAt);
+        Net.HitLatencyTrace.Row("arm", 0, 0, 0);
         SyncOwnPause();
     }
 
@@ -2176,6 +2178,7 @@ public partial class HudScene
                 System.Runtime.InteropServices.CollectionsMarshal.AsSpan(hitObjects));
         }
         bool sent = req != null && (live?.SendDamage(req) ?? false);
+        Net.HitLatencyTrace.Row("point", r.CastId, attack, req?.Targets.Count ?? 0);
         TickOwnTagMagics();
         if (Ms2Godot.Net.LiveSession.LiveCheck) GD.Print($"cast: skill {r.Skill.Id} attack {attack} targets {req?.Targets.Count ?? 0}{(sent ? " sent" : " (offline, not sent)")}"
             + (req?.Targets.Count is null or 0 ? NoTargetDetail(pos) : "")
@@ -2206,6 +2209,8 @@ public partial class HudScene
     readonly System.Collections.Generic.List<Ms2.Net.Packets.SkillSplashRequest> ownSplashSends = new();
     readonly System.Collections.Generic.List<MagicEndEffect> ownEndEffects = new();
     readonly System.Collections.Generic.List<MagicHitSound> ownHitSounds = new();
+    /// <summary>The cast record of each of <see cref="ownHitSends"/> ("Instant hit feedback" on; OwnTagMagics.HitTags).</summary>
+    readonly System.Collections.Generic.List<Ms2.Ui.Hud.TagIdentity> ownHitTags = new();
     Func<string, System.Numerics.Vector3> ownNodePosition;
     MagicRayBlocked ownRayBlocked;
     MagicRayCast ownRayCast;
@@ -2253,6 +2258,8 @@ public partial class HudScene
         ownSplashSends.Clear();
         ownEndEffects.Clear();
         ownHitSounds.Clear();
+        ownHitTags.Clear();
+        ownTagMagics.HitTags = Settings.InstantHitFeedback ? ownHitTags : null;
         ownTagMagics.Tick(now, lead, owner, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(hitObjects), live.OwnKept,
             live.TombTags, ownHitSends, crtRand, ownRayBlocked, (slotField?.PkMode ?? 0) != 0, ownRayCast, ownSplashSends, ownEndEffects,
             ownHitSounds);
@@ -2260,10 +2267,14 @@ public partial class HudScene
         foreach (var hs in ownHitSounds)
             FieldAudio.Instance?.PlayHitSound(hs.Attack, hs.Defence, Ms2.Audio.SoundMusicEffectState.CasterMyPc,
                 new Vector3(hs.At.X, hs.At.Z, -hs.At.Y), hs.Volume, player.GlobalPosition, hitSoundRand);
-        foreach (var req in ownHitSends)
+        if (ownHitSounds.Count > 0) Net.HitLatencyTrace.Row("sound", 0, 0, ownHitSounds.Count);
+        for (int si = 0; si < ownHitSends.Count; si++)
         {
+            var req = ownHitSends[si];
+            Net.HitLatencyTrace.Row("fill", req.CastId, req.Attack, req.Targets.Count);
             if (Ms2Godot.Net.LiveSession.LiveCheck) GD.Print($"cast: sub1 hit attack {req.Attack} serial {req.Serial} targets {req.Targets.Count} [{string.Join(", ", req.Targets.Select(t => $"{t.Id}/{t.Hit}"))}]");
-            live.SendHit(req);
+            // "Instant hit feedback": the sent hit's spark, flash and shake at once (its sound played above)
+            if (live.SendHit(req) && si < ownHitTags.Count) live.PredictOwnHit(req, ownHitTags[si]);
         }
         foreach (var req in ownSplashSends)
         {
@@ -2276,6 +2287,7 @@ public partial class HudScene
         ownSplashSends.Clear();
         ownEndEffects.Clear();
         ownHitSounds.Clear();
+        ownHitTags.Clear();
     }
 
     /// <summary>An end effect's client rotation columns as a godot basis: client (x, y, z) is godot (x, z, -y), so the godot

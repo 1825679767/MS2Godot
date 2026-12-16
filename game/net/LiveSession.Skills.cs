@@ -95,6 +95,13 @@ public partial class LiveSession
         return true;
     }
 
+    /// <summary>"Instant hit feedback": a sent own hit's feedback on its living npc targets now, before the reply
+    /// (<see cref="RemoteLayer.PredictOwnHit"/>); nothing before the field is built.</summary>
+    public void PredictOwnHit(Ms2.Net.Packets.SkillHitRequest req, in Ms2.Ui.Hud.TagIdentity tag)
+    {
+        if (remote != null && IsInstanceValid(remote)) remote.PredictOwnHit(req, tag);
+    }
+
     /// <summary>The mode 1 sub-mode 2 send of an own magic's splash (CMagic::FUN_14145f570, magicdata.cpp:1156): every own
     /// magic's end and a piercing arrow's intervals (OwnTagMagics, sent from HudScene.TickOwnTagMagics). False offline.</summary>
     public bool SendSplash(Ms2.Net.Packets.SkillSplashRequest req)

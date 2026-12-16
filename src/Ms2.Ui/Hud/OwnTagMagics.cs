@@ -198,6 +198,9 @@ public sealed class OwnTagMagics
 
     /// <summary>The field's skill guides (WorldService's ref objects) a magic control magic follows; null finds none.</summary>
     public SkillMagicGuides Guides { get; set; }
+    /// <summary>The cast record of each hit send the tick added, in the sends' order ("Instant hit feedback": the send's skill,
+    /// level and motion); the caller clears it with the sends. Null (the option off) keeps none.</summary>
+    public List<TagIdentity> HitTags { get; set; }
 
     /// <summary>The magics that may still fill or register.</summary>
     public int Count => live.Count;
@@ -1114,7 +1117,7 @@ public sealed class OwnTagMagics
         if (m.Filled || !owner.LocalPlayer) return;
         m.Filled = true;
         var req = Fill(m, owner, objects, record, rand, rayBlocked, pkMode, hitSounds);
-        if (req != null) sends?.Add(req);
+        if (req != null && sends != null) { sends.Add(req); HitTags?.Add(m.Tag?.Id ?? default); }
         if (pass != null && Register(m, owner, pass)) registered++;
     }
 
@@ -1173,7 +1176,7 @@ public sealed class OwnTagMagics
             if (!m.Filled && m.ControlEnable != 2)
             {
                 var req = ArrowFill(m, nowMs, owner, objects, splashes, endEffects, hitSounds, rand, pkMode);
-                if (req != null) sends?.Add(req);
+                if (req != null && sends != null) { sends.Add(req); HitTags?.Add(m.Tag?.Id ?? default); }
             }
             // FUN_141462490: the attack's nonTarget 1 or brokenOffence, the owner the local player; the box every tick
             var a = m.Attack;

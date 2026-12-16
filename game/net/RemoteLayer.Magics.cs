@@ -578,7 +578,7 @@ public sealed partial class RemoteLayer
     /// FUN_14171cdf0's hit effects (<see cref="DamageHitEffects.Records"/>) over the field's objects now: the effectHit at its
     /// transform, the effectRemain on the target (SetActor: it follows the target and goes with its node).
     /// </summary>
-    void OnDamageHitEffects(SkillDamage d, bool filled = false)
+    void OnDamageHitEffects(SkillDamage d, bool filled = false, ulong played = 0)
     {
         damageHitPoints.Clear();
         if (d.Mode is 5 or 6)
@@ -597,13 +597,73 @@ public sealed partial class RemoteLayer
         damageHitEffects.Clear();
         DamageHitEffects.Records(d, attack, data?.ArrowRecord ?? false, data?.Direction ?? 3, motion?.MoveDistance ?? 0f, findHitObject ??= FindHitObject,
             hitEffects, (uint)Time.GetTicksMsec(), magicRand, damageHitEffects, MagicSight(), damageHitPoints, HitSwitches(),
-            traceHitObject ??= TraceHitObject);
+            traceHitObject ??= TraceHitObject, played);
         bool danger = IsHostileOwner(d.OwnerId);
         foreach (var fx in damageHitEffects)
         {
+            if (HitLatencyTrace.On && d.OwnerId == Tracker.SelfObjectId) HitLatencyTrace.Row("replyfx", d.CastUid, d.AttackPoint, fx.ActorId);
             PlayDamageHitEffect(fx, danger);
         }
         damageHitEffects.Clear();
+    }
+
+    /// <summary>The own hits whose feedback played at the local hit check (<see cref="PredictOwnHit"/>), until their reply.</summary>
+    readonly Ms2.Ui.Skills.PredictedHits predictedHits = new();
+
+    /// <summary>The own hit targets whose feedback played at the hit check (<see cref="PredictOwnHit"/>), and the replies that
+    /// found theirs (<see cref="PredictedOf"/>); for the checks.</summary>
+    public int HitsPredicted { get; private set; }
+    public int PredictedReplies { get; private set; }
+
+    /// <summary>
+    /// "Instant hit feedback" (not in the original client, which plays these at the reply): one own hit send's feedback on each
+    /// of its targets that is a living npc, at once: the npc's damage effect, flash and shake (<see cref="NpcLayer.PredictHit"/>)
+    /// and the record's effectHit and effectRemain (<see cref="DamageHitEffects.Predicted"/>). The hit sound already played at
+    /// the fill, as in the client. Each target is kept by the send's serial and attack (<see cref="Ms2.Ui.Skills.PredictedHits"/>)
+    /// so its reply (<see cref="PredictedOf"/>) plays none of it again. The wire, HP and damage numbers are the reply's as before.
+    /// </summary>
+    public void PredictOwnHit(SkillHitRequest req, in Ms2.Ui.Hud.TagIdentity tag)
+    {
+        if (req.Targets.Count == 0 || npcs == null) return;
+        var attack = AttackDamage(tag.SkillId, tag.Level, tag.Motion, req.Attack);
+        if (!Ms2.Ui.Skills.PredictedHits.Predicts(attack)) return;   // no damage: the reply plays no flash, shake or record
+        var tables = Ms2.Ui.GameTables.Shared(packs, Ms2Godot.GameOptions.StringLanguage);
+        var motions = tables.Skills.GetSkillData((uint)tag.SkillId)?.GetLevelData(tag.Level)?.Motions;
+        var motion = motions != null && tag.Motion < motions.Count ? motions[tag.Motion] : null;
+        var data = motion != null && req.Attack < motion.Attacks.Count ? motion.Attacks[req.Attack] : null;
+        uint now = (uint)Time.GetTicksMsec();
+        bool filled = false;
+        damageHitEffects.Clear();
+        for (int i = 0; i < req.Targets.Count; i++)
+        {
+            int id = req.Targets[i].Id;
+            if (!npcs.PredictHit(id, attack)) continue;
+            predictedHits.Add(req.Serial, req.Attack, id, now);
+            HitsPredicted++;
+            HitLatencyTrace.Row("predict", req.Serial, req.Attack, id);
+            if (!filled) { FillMagicObjects(); filled = true; }
+            DamageHitEffects.Predicted(Tracker.SelfObjectId, id, req.Start, req.Rotation, attack, data?.ArrowRecord ?? false,
+                data?.Direction ?? 3, motion?.MoveDistance ?? 0f, findHitObject ??= FindHitObject, hitEffects, now, magicRand,
+                damageHitEffects, MagicSight(), HitSwitches(), traceHitObject ??= TraceHitObject);
+        }
+        foreach (var fx in damageHitEffects)
+        {
+            HitLatencyTrace.Row("predfx", req.Serial, req.Attack, fx.ActorId);
+            PlayDamageHitEffect(fx);
+        }
+        damageHitEffects.Clear();
+    }
+
+    /// <summary>The targets (bit = index, the first 64) of an own mode 1 reply whose feedback played at the hit check: each
+    /// found key is used up. 0 when nothing was predicted (the option off): the reply plays as before.</summary>
+    ulong PredictedOf(SkillDamage d)
+    {
+        ulong played = 0;
+        uint now = (uint)Time.GetTicksMsec();
+        for (int i = 0; i < d.Targets.Count && i < 64; i++)
+            if (predictedHits.Take(d.CastUid, d.AttackPoint, d.Targets[i].TargetId, now)) played |= 1UL << i;
+        if (played != 0) PredictedReplies++;
+        return played;
     }
 
     /// <summary>An effect played on an object as a hit's effectRemain is (<see cref="PlayDamageHitEffect"/>); false when the

@@ -47,6 +47,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "chat_copy" => Settings.ChatCopy,
         "chat_log_file" => Settings.ChatLogFile,
         "original_hit_shake" => Settings.OriginalHitShake,
+        "instant_hit_feedback" => Settings.InstantHitFeedback,
         "screenshot_png" => Settings.ScreenshotPng,
         _ => throw new ArgumentException("no experimental option " + key),
     };
@@ -82,6 +83,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "chat_copy": Settings.ChatCopy = on; break;
             case "chat_log_file": Settings.ChatLogFile = on; break;
             case "original_hit_shake": Settings.OriginalHitShake = on; break;
+            case "instant_hit_feedback": Settings.InstantHitFeedback = on; break;
             case "screenshot_png": Settings.ScreenshotPng = on; break;
         }
     }
@@ -102,7 +104,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
     }
 
     static bool IsChatKey(string key) => key is "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file";
-    static bool IsCombatKey(string key) => key is "original_hit_shake";
+    static bool IsCombatKey(string key) => key is "original_hit_shake" or "instant_hit_feedback";
 
     public string Lock(string key)
     {
