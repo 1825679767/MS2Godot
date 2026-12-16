@@ -36,7 +36,8 @@ public delegate bool MagicRayBlocked(Vector3 from, Vector3 dir, float length);
 /// <paramref name="AxisX"/>, <paramref name="AxisY"/> and <paramref name="AxisZ"/> (client space). <paramref name="Along"/> is
 /// the kind 1 transform (FUN_141467f60 of the flight's direction), else kind 0 (the magic scene's rotation).
 /// </summary>
-public readonly record struct MagicEndEffect(string File, bool Along, Vector3 At, Vector3 AxisX, Vector3 AxisY, Vector3 AxisZ);
+public readonly record struct MagicEndEffect(string File, bool Along, Vector3 At, Vector3 AxisX, Vector3 AxisY, Vector3 AxisZ,
+    int OwnerId = 0, int SkillId = 0);
 
 /// <summary>
 /// The effect a magic keeps on its own scene (CMagic m_nEffectId: the arrow's "effect", FUN_14145e960 @0x14145e960,
@@ -49,7 +50,7 @@ public readonly record struct MagicEndEffect(string File, bool Along, Vector3 At
 /// SetPosition from ShouldCullByDistance, and the effect's parts shown or hidden with it (CEffectService::FUN_1411a68f0, the
 /// effects' vfunc_10).
 public readonly record struct MagicSceneEffect(int Key, string File, Vector3 At, Vector3 AxisX, Vector3 AxisY, Vector3 AxisZ,
-    bool Hidden = false);
+    bool Hidden = false, int OwnerId = 0, int SkillId = 0);
 
 /// <summary>
 /// A magic's target keep effect (CMagic m_nEffectId2, CMagic::FUN_141464b40, magicdata.cpp:2134-2155): the arrow's
@@ -57,7 +58,7 @@ public readonly record struct MagicSceneEffect(int Key, string File, Vector3 At,
 /// from the magic's start, for the owner's object kind, and stopped when the magic goes (the dtor, :409). <paramref name="Key"/>
 /// names the magic while it lives. A target not in the field when the magic starts gets none (FUN_141bd1200 is null).
 /// </summary>
-public readonly record struct MagicTargetKeepEffect(int Key, string File, int TargetId);
+public readonly record struct MagicTargetKeepEffect(int Key, string File, int TargetId, int OwnerId = 0, int SkillId = 0);
 
 public delegate bool MagicRayCast(Vector3 from, Vector3 dir, float length, out Vector3 hit);
 
@@ -70,7 +71,7 @@ public delegate bool MagicRayCast(Vector3 from, Vector3 dir, float length, out V
 /// columns, as <see cref="MagicSceneEffect"/>'s.
 /// </summary>
 public readonly record struct MagicRaySegment(int Key, int Slot, string File, Vector3 From, Vector3 To, Vector3 At, Vector3 AxisX,
-    Vector3 AxisY, Vector3 AxisZ);
+    Vector3 AxisY, Vector3 AxisZ, int OwnerId = 0, int SkillId = 0);
 
 /// <summary>
 /// The own cast's magics as far as they send their region hit (SkillDamage 1/1, <see cref="SkillHitRequest"/>) and register
@@ -158,7 +159,7 @@ public sealed class OwnTagMagics
         public bool Curve, RayStopped, Filled, HasArea;
         public HashSet<int> Hits, Excluded;
         public HitBox Area;
-        public int HitIndex, OwnerId, PierceTick, Invincible;
+        public int HitIndex, OwnerId, SkillId, PierceTick, Invincible;
         // a bounce chain's next record (SkillTargetRecord m_spLinked) and, for a link, the wait for the previous one's end (its
         // m_nStartTick 0, magicdata.cpp:758); Abandoned: the previous one is gone without starting it
         public Magic Linked;
@@ -217,7 +218,7 @@ public sealed class OwnTagMagics
             {
                 ref readonly var slot = ref m.RaySlots[i];
                 if (slot.On)
-                    into.Add(new MagicRaySegment(m.Key, i, m.Attack.RayEffect, slot.From, slot.To, m.Current, m.SceneX, m.SceneY, m.SceneZ));
+                    into.Add(new MagicRaySegment(m.Key, i, m.Attack.RayEffect, slot.From, slot.To, m.Current, m.SceneX, m.SceneY, m.SceneZ, m.OwnerId, m.SkillId));
             }
         }
     }
@@ -229,7 +230,7 @@ public sealed class OwnTagMagics
     public void SceneEffects(List<MagicSceneEffect> into)
     {
         foreach (var m in live)
-            if (m.SceneEffect) into.Add(new MagicSceneEffect(m.Key, MagicEffect(m.Attack), m.Current, m.SceneX, m.SceneY, m.SceneZ, m.Culled));
+            if (m.SceneEffect) into.Add(new MagicSceneEffect(m.Key, MagicEffect(m.Attack), m.Current, m.SceneX, m.SceneY, m.SceneZ, m.Culled, m.OwnerId, m.SkillId));
     }
 
     /// <summary>Adds the target keep effect of each kept magic that has one (<see cref="MagicTargetKeepEffect"/>) to
@@ -240,7 +241,7 @@ public sealed class OwnTagMagics
     public void TargetKeepEffects(List<MagicTargetKeepEffect> into)
     {
         foreach (var m in live)
-            if (TargetKeepEffect(m) is { } file) into.Add(new MagicTargetKeepEffect(m.Key, file, m.TargetId));
+            if (TargetKeepEffect(m) is { } file) into.Add(new MagicTargetKeepEffect(m.Key, file, m.TargetId, m.OwnerId, m.SkillId));
     }
 
     /// <summary>The target keep effect file a magic plays on its target (<see cref="TargetKeepEffects"/>), null for none.</summary>
@@ -356,6 +357,7 @@ public sealed class OwnTagMagics
             if (d != null)
             {
                 m = Make(attack, d, castId, 0, attackIndex, start, t.Serial, t.TargetId, t.Hit, server ? nowMs : 0, dir, null, null, default);
+                m.SkillId = (int)(skill?.Id ?? 0);
                 m.Waiting = !server;
                 InitArrow(m, d, dir, ownerId, start, rayCast, nowMs, objects, arrow);
                 m.ControlEnable = (byte)control;
@@ -367,6 +369,7 @@ public sealed class OwnTagMagics
                     var ld = paths.Get(attack.MagicPathId, link.Hit);
                     if (ld == null) break;
                     var lm = Make(attack, ld, castId, 0, attackIndex, start, link.Serial, link.TargetId, link.Hit, 0, dir, null, null, default);
+                    lm.SkillId = (int)(skill?.Id ?? 0);
                     lm.Waiting = true;
                     InitArrow(lm, ld, dir, ownerId, start, rayCast, nowMs, objects, arrow);
                     lm.ControlEnable = (byte)control;
@@ -409,6 +412,7 @@ public sealed class OwnTagMagics
             var d = paths.Get(attack.MagicPathId, hit);
             if (d == null) continue;
             var m = Make(attack, d, magic.TagId, 0, magic.SrcIndex, at, tag, 0, hit, nowMs, dir, null, null, default);
+            m.SkillId = (int)skill.Id;
             InitArrow(m, d, dir, ownerId, at, rayCast, nowMs, objects, attack.ArrowRecord);
             m.ControlEnable = (byte)control;
             live.Add(m);
@@ -981,7 +985,7 @@ public sealed class OwnTagMagics
                 for (int i = 0; i < segments; i++) m.RaySlots[i].On = true;
                 var remain = m.Attack.Arrow.EffectRemain;
                 if (single && endEffects != null && remain.Length != 0)
-                    endEffects.Add(new MagicEndEffect(remain, false, last, Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ));
+                    endEffects.Add(new MagicEndEffect(remain, false, last, Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ, m.OwnerId, m.SkillId));
             }
         }
         bool chain = m.Attack.Arrow.RayType == 1;
@@ -1483,7 +1487,7 @@ public sealed class OwnTagMagics
         if (BounceEffectShutdown?.Invoke() == true)
         {
             if (updateGate && effect.Length != 0)
-                endEffects.Add(new MagicEndEffect(effect, false, m.Current, Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ));
+                endEffects.Add(new MagicEndEffect(effect, false, m.Current, Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ, m.OwnerId, m.SkillId));
             return;
         }
         if (m.TargetId == 0) return;
@@ -1494,7 +1498,7 @@ public sealed class OwnTagMagics
         if (!owner.LocalPlayer && owner.Sight.IsOutside(m.Current)) return;
         if (effect.Length == 0 || !updateGate) return;
         if (HitEffects.TryPlay(m.TargetId, effect, (uint)nowMs, owner.LocalPlayer || owner.OwnPet))
-            endEffects.Add(new MagicEndEffect(effect, false, m.Current, Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ));
+            endEffects.Add(new MagicEndEffect(effect, false, m.Current, Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ, m.OwnerId, m.SkillId));
     }
 
     /// <summary>
@@ -1512,7 +1516,7 @@ public sealed class OwnTagMagics
         m.Excluded.Clear();
         m.PierceTick = nowMs;
         if (endEffects != null && m.Attack.Arrow.EffectInvoke.Length != 0)
-            endEffects.Add(new MagicEndEffect(m.Attack.Arrow.EffectInvoke, false, m.Current, Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ));
+            endEffects.Add(new MagicEndEffect(m.Attack.Arrow.EffectInvoke, false, m.Current, Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ, m.OwnerId, m.SkillId));
         if (m.Attack.CubeMagicPathId != 0)
             splashes?.Add(new SkillSplashRequest(m.CastId, m.AttackIndex, m.SendCount, m.HitIndex, m.Current, EulerDegrees(m)));
     }
@@ -1593,14 +1597,14 @@ public sealed class OwnTagMagics
     {
         var a = m.Attack;
         AlongAxes(m.Dir, out var ax, out var ay, out var az);
-        if (a.Arrow.Explosion != 0 && a.EffectHit.Length != 0) endEffects.Add(new MagicEndEffect(a.EffectHit, true, m.Current, ax, ay, az));
+        if (a.Arrow.Explosion != 0 && a.EffectHit.Length != 0) endEffects.Add(new MagicEndEffect(a.EffectHit, true, m.Current, ax, ay, az, m.OwnerId, m.SkillId));
         string file;
         bool along;
         if (!lifeEnd && m.RayStopped) { file = a.Arrow.EffectDestroy; along = true; }
         else { file = a.Arrow.EffectRemain; along = false; }
         if (file.Length == 0) return;
-        endEffects.Add(along ? new MagicEndEffect(file, true, m.Current, ax, ay, az)
-            : new MagicEndEffect(file, false, m.Current, m.SceneX, m.SceneY, m.SceneZ));
+        endEffects.Add(along ? new MagicEndEffect(file, true, m.Current, ax, ay, az, m.OwnerId, m.SkillId)
+            : new MagicEndEffect(file, false, m.Current, m.SceneX, m.SceneY, m.SceneZ, m.OwnerId, m.SkillId));
     }
 
     /// <summary>FUN_140a0b1f0: m_matRotation's ToEulerAnglesXYZ times -57.2957764, that is the angles of the matrix (AxisX,

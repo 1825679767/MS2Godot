@@ -286,6 +286,15 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 _ => null,
             };
         }
+        if (Settings.CombatEnv(key) != null)
+        {
+            return Settings.SourceOfCombat(key) switch
+            {
+                Settings.Source.Environment => $"Set by the environment ({Settings.CombatEnv(key)}).",
+                Settings.Source.LocalCfg => "Set in local.cfg.",
+                _ => null,
+            };
+        }
         if (Settings.DiscordFlagEnv(key) is { } discordEnv)
         {
             switch (Settings.SourceOfDiscordFlag(key))
@@ -327,6 +336,9 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "damage_text_scale" => ReadabilityOptions.DamageTextScaleToIndex(Settings.DamageTextScale),
         "colour_blind" => (int)Settings.ColourBlind,
         CombatOptions.CooldownReadyAlertKey => CombatOptions.CooldownReadyToIndex(Settings.CooldownReadyAlertSeconds),
+        "party_effect_opacity" => EffectOpacityOptions.OpacityToIndex(Settings.PartyEffectOpacity),
+        "other_effect_opacity" => EffectOpacityOptions.OpacityToIndex(Settings.OtherEffectOpacity),
+        "party_support_zones" => EffectOpacityOptions.KeepSupportZonesToIndex(Settings.KeepPartySupportZones),
         _ => throw new ArgumentException("no experimental choice " + key),
     };
 
@@ -334,7 +346,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
     {
         var cfg = new ConfigFile();
         cfg.Load(Settings.UserConfig);
-        bool combatChanged = false;
+        bool combatChanged = false, opacityChanged = false;
         foreach (var (key, index) in values)
         {
             if (key == "monitor")
@@ -399,7 +411,32 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 combatChanged = true;
                 GD.Print($"options: experimental {key} {CombatOptions.CooldownReadyName(seconds)}");
             }
+            else if (key == "party_effect_opacity")
+            {
+                int pct = EffectOpacityOptions.OpacityFromIndex(index);
+                cfg.SetValue("combat", key, EffectOpacityOptions.OpacityName(pct));
+                Settings.PartyEffectOpacity = pct;
+                opacityChanged = true;
+                GD.Print($"options: experimental {key} {EffectOpacityOptions.OpacityName(pct)}");
+            }
+            else if (key == "other_effect_opacity")
+            {
+                int pct = EffectOpacityOptions.OpacityFromIndex(index);
+                cfg.SetValue("combat", key, EffectOpacityOptions.OpacityName(pct));
+                Settings.OtherEffectOpacity = pct;
+                opacityChanged = true;
+                GD.Print($"options: experimental {key} {EffectOpacityOptions.OpacityName(pct)}");
+            }
+            else if (key == "party_support_zones")
+            {
+                bool keep = EffectOpacityOptions.KeepSupportZonesFromIndex(index);
+                cfg.SetValue("combat", key, EffectOpacityOptions.KeepSupportZonesName(keep));
+                Settings.KeepPartySupportZones = keep;
+                opacityChanged = true;
+                GD.Print($"options: experimental {key} {EffectOpacityOptions.KeepSupportZonesName(keep)}");
+            }
         }
+        if (opacityChanged) RendererSettings.ApplyEffectOpacity();
         var err = cfg.Save(Settings.UserConfig);
         if (err != Error.Ok) GD.PushWarning($"options: {Settings.UserConfig} not saved ({err})");
         if (combatChanged) Settings.NotifyCombatOptionsChanged();

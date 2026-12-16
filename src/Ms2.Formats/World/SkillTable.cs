@@ -106,6 +106,10 @@ public sealed class SkillMotion
     /// </summary>
     public string LoopEffect, SplashInvokeEffect, SplashEndEffect, SplashDurationCastEffect;
     public bool IgnoreOptimalHideCastEffect, SplashCastEffectStartDelay;
+    /// <summary>Whether any &lt;attack&gt;&lt;range applyTarget&gt; of this motion targets friendly units (bit 2 of
+    /// CBaseCollision::FilterTarget @0x1409ff8d0, basecollision.cpp:784; Unk_RangeProperty::LoadElement @0x140800b50,
+    /// unit_1408001f0_skillrangeandtarget.cpp:158).</summary>
+    public bool FriendlyTarget;
     /// <summary>The motion's "endEffect", "loopKeepEffect" and "loopEndEffect" (skillleveldata.cpp:1168, :1171-1172):
     /// StateSkill inserts the end effect at the state's exit (stateskill.cpp:536-545), keeps the loop keep effect from the
     /// sequence's "startLoopKeepEffect" key (StartLoopEffect :2358-2372) and inserts the loop end effect at its
@@ -235,6 +239,7 @@ public sealed class SkillMotion
             && x.IgnoreCollisionGroups == y.IgnoreCollisionGroups && x.LoopEffect == y.LoopEffect && x.SplashInvokeEffect == y.SplashInvokeEffect
             && x.SplashEndEffect == y.SplashEndEffect && x.SplashDurationCastEffect == y.SplashDurationCastEffect
             && x.IgnoreOptimalHideCastEffect == y.IgnoreOptimalHideCastEffect && x.SplashCastEffectStartDelay == y.SplashCastEffectStartDelay
+            && x.FriendlyTarget == y.FriendlyTarget
             && x.EndEffect == y.EndEffect && x.LoopKeepEffect == y.LoopKeepEffect && x.LoopEndEffect == y.LoopEndEffect
             && F(x.PushCylinder.VelH, y.PushCylinder.VelH) && F(x.PushCylinder.VelV, y.PushCylinder.VelV) && F(x.PushCylinder.Outer, y.PushCylinder.Outer)
             && F(x.PushCylinder.Inner, y.PushCylinder.Inner) && F(x.PushCylinder.Height, y.PushCylinder.Height)
@@ -484,6 +489,7 @@ public sealed class SkillTable
                 foreach (var a in m.Elements("attack"))
                 {
                     mo.AttackPoints.Add((string)a.Attribute("point") ?? "");
+                    if ((Int(a.Element("range"), "applyTarget") & 2) != 0) mo.FriendlyTarget = true;
                     SkillMotion.AttackEffectRows(a, ref attackEffects);
                     SkillMotion.ChainRows(a, true, ref actionSkills, ref actionAdditionals);
                 }
@@ -591,5 +597,57 @@ public sealed class SkillTable
         if (!skills.TryGetValue(skillId, out var levels)) return null;
         var row = levels.FirstOrDefault(r => r.Level == level);
         return row == null || row.Motions.Count == 0 ? null : row.Motions[0];
+    }
+
+    /// <summary>
+    /// Whether a region skill (exact level, motion 0) is a friendly heal or party buff support zone: either the motion sets
+    /// IgnoreOptimalHideCastEffect (skillleveldata.cpp:1174), or it targets friendly units (applyTarget bit 2,
+    /// basecollision.cpp:784) and applies an additional buff/recovery effect.
+    /// </summary>
+    public bool IsSupportRegion(int skillId, int level)
+    {
+        if (!skills.TryGetValue(skillId, out var levels)) return false;
+        for (int i = 0; i < levels.Count; i++)
+        {
+            var row = levels[i];
+            if (row.Level != level || row.Motions.Count == 0) continue;
+            return IsSupportMotionRow(row.Motions[0], row, 0);
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Whether a cast skill (at <paramref name="level"/>, or its first level when <paramref name="level"/> is 0) is a
+    /// friendly heal or party buff support skill: any motion has IgnoreOptimalHideCastEffect, or targets friendly units
+    /// with an additional effect, or chains to a child support region/action skill. 0 B allocated.
+    /// </summary>
+    public bool IsSupportSkill(int skillId, int level = 0) => IsSupportSkillInternal(skillId, level, 0);
+
+    bool IsSupportSkillInternal(int skillId, int level, int depth)
+    {
+        if (skillId == 0 || !skills.TryGetValue(skillId, out var levels) || levels.Count == 0) return false;
+        SkillLevelRow row = null;
+        if (level > 0)
+        {
+            for (int i = 0; i < levels.Count; i++)
+                if (levels[i].Level <= level && (row == null || levels[i].Level > row.Level)) row = levels[i];
+        }
+        row ??= levels[0];
+        if (row.Motions.Count == 0)
+            for (int i = 0; i < levels.Count; i++)
+                if (levels[i].Motions.Count > 0) { row = levels[i]; break; }
+        for (int i = 0; i < row.Motions.Count; i++)
+            if (IsSupportMotionRow(row.Motions[i], row, depth)) return true;
+        return false;
+    }
+
+    bool IsSupportMotionRow(SkillMotion mo, SkillLevelRow row, int depth)
+    {
+        if (mo.IgnoreOptimalHideCastEffect) return true;
+        if (mo.FriendlyTarget && (mo.ActionAdditionals.Length > 0 || row.ActionAdditionals.Length > 0)) return true;
+        if (depth < 1)
+            for (int i = 0; i < mo.ActionSkills.Length; i++)
+                if (IsSupportSkillInternal(mo.ActionSkills[i].Id, mo.ActionSkills[i].Level, depth + 1)) return true;
+        return false;
     }
 }

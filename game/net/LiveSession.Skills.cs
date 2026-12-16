@@ -163,6 +163,13 @@ public partial class LiveSession
     /// optimizer.</summary>
     public bool OptimalHidden(int objectId) => remote?.OptimalHidden(objectId) == true;
 
+    /// <summary>Party / other-player opacity group for an effect owned by <paramref name="ownerId"/> (<see cref="Ms2.Formats.Options.EffectOpacityOptions"/>).</summary>
+    public Ms2.Formats.Options.EffectOpacityGroup EffectOpacityGroup(int ownerId, bool support)
+    {
+        int kind = ObjectKind(ownerId);
+        return remote != null ? remote.OpacityGroupOf(ownerId, kind, support) : Ms2.Formats.Options.EffectOpacityOptions.Classify(kind, false, support);
+    }
+
     /// <summary>A kept effect on <paramref name="actor"/> (FUN_1411a49c0, SetActor) in the field's region skill node: its id,
     /// 0 when it did not spawn.</summary>
     public int SpawnKeptEffect(string effect, Node3D actor, int casterKind) => remote?.SpawnKeptEffect(effect, actor, casterKind) ?? 0;
@@ -183,8 +190,10 @@ public partial class LiveSession
         public FieldBuffEffects(LiveSession s) => this.s = s;
         public int Keep(string effect, int ownerId, int casterId) => s.remote?.BuffEffects.Keep(effect, ownerId, casterId) ?? 0;
         public int Keep(string effect, int ownerId, int casterId, bool ownerHidden) => s.remote?.BuffEffects.Keep(effect, ownerId, casterId, ownerHidden) ?? 0;
+        public int Keep(string effect, int ownerId, int casterId, bool ownerHidden, bool support) => s.remote?.BuffEffects.Keep(effect, ownerId, casterId, ownerHidden, support) ?? 0;
         public void Insert(string effect, int ownerId, int casterId) => s.remote?.BuffEffects.Insert(effect, ownerId, casterId);
         public void Insert(string effect, int ownerId, int casterId, bool ownerHidden) => s.remote?.BuffEffects.Insert(effect, ownerId, casterId, ownerHidden);
+        public void Insert(string effect, int ownerId, int casterId, bool ownerHidden, bool support) => s.remote?.BuffEffects.Insert(effect, ownerId, casterId, ownerHidden, support);
         public void Stop(int id) => s.remote?.BuffEffects.Stop(id);
         public bool OwnerShown(int ownerId) => s.remote?.BuffEffects.OwnerShown(ownerId) == true;
         public bool OptimalHidden(int objectId) => s.remote?.OptimalHidden(objectId) == true;

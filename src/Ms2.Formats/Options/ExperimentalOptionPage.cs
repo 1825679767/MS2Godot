@@ -306,6 +306,12 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 "Groups digits or compacts to K/M/B. Applies at once.", CombatNumberOptions.DamageNumberFormatLabels),
             new ChoiceOption(CombatOptions.CooldownReadyAlertKey, "m_cooldownReadyAlert", "Cooldown-ready alert",
                 "Chime and icon on ready skills. Applies at once.", CombatOptions.CooldownReadyLabels),
+            new ChoiceOption("party_effect_opacity", "m_partyEffectOpacity", "Party effect opacity",
+                "Dims party skill effects (0% hides). Applies at once.", EffectOpacityOptions.OpacityLabels),
+            new ChoiceOption("other_effect_opacity", "m_otherEffectOpacity", "Other player effect opacity",
+                "Dims non-party effects (0% hides). Applies at once.", EffectOpacityOptions.OpacityLabels),
+            new ChoiceOption("party_support_zones", "m_partySupportZones", "Party heal & buff zones",
+                "Keeps heals & party buffs bright. Applies at once.", EffectOpacityOptions.SupportZoneLabels),
         }),
         ("Accessibility", new[]
         {

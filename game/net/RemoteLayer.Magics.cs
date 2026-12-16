@@ -124,7 +124,7 @@ public sealed partial class RemoteLayer
         readonly MagicHolders holders = new();
         public int Count => shown.Count;
 
-        public void Sync(World.RegionSkills fx)
+        public void Sync(World.RegionSkills fx, RemoteLayer layer = null)
         {
             for (int i = shown.Count - 1; i >= 0; i--)
             {
@@ -151,9 +151,15 @@ public sealed partial class RemoteLayer
                 }
                 if (fx == null) continue;
                 var node = holders.Take(fx, pose);
-                int h = fx.SpawnOn(e.File, node, casterKind, danger: danger);
+                bool support = layer != null && layer.IsSupportSkill(e.SkillId);
+                var og = layer != null ? layer.OpacityGroupOf(e.OwnerId, casterKind, support) : Ms2.Formats.Options.EffectOpacityGroup.Full;
+                int h = fx.SpawnOn(e.File, node, casterKind, danger: danger, opacityGroup: og);
                 if (h == 0) { holders.Give(node); node = null; }
-                else if (e.Hidden) node.Visible = false;
+                else
+                {
+                    fx.TagOpacityOwner(h, e.OwnerId, casterKind, support);
+                    if (e.Hidden) node.Visible = false;
+                }
                 shown.Add((e.Key, node, h, node != null && e.Hidden));
             }
             Now.Clear();
@@ -193,7 +199,11 @@ public sealed partial class RemoteLayer
                 bool known = false;
                 foreach (var (key, _) in shown) if (key == e.Key) { known = true; break; }
                 if (known || fx == null) continue;
-                shown.Add((e.Key, fx.SpawnOn(e.File, layer.NodeOf(e.TargetId), casterKind, danger: danger)));
+                bool support = layer.IsSupportSkill(e.SkillId);
+                var og = layer.OpacityGroupOf(e.OwnerId, casterKind, support);
+                int h = fx.SpawnOn(e.File, layer.NodeOf(e.TargetId), casterKind, danger: danger, opacityGroup: og);
+                fx.TagOpacityOwner(h, e.OwnerId, casterKind, support);
+                shown.Add((e.Key, h));
             }
             Now.Clear();
         }
@@ -217,7 +227,7 @@ public sealed partial class RemoteLayer
 
         static long KeyOf(in MagicRaySegment e) => ((long)e.Key << 5) | (uint)e.Slot;
 
-        public void Sync(World.RegionSkills fx)
+        public void Sync(World.RegionSkills fx, RemoteLayer layer = null)
         {
             for (int i = shown.Count - 1; i >= 0; i--)
             {
@@ -244,10 +254,13 @@ public sealed partial class RemoteLayer
                 if (fx == null) continue;
                 var points = new LightningPoints { From = e.From, To = e.To };
                 var node = holders.Take(fx, pose);
-                int h = fx.SpawnOn(e.File, node, casterKind, points: points, danger: danger);
+                bool support = layer != null && layer.IsSupportSkill(e.SkillId);
+                var og = layer != null ? layer.OpacityGroupOf(e.OwnerId, casterKind, support) : Ms2.Formats.Options.EffectOpacityGroup.Full;
+                int h = fx.SpawnOn(e.File, node, casterKind, points: points, danger: danger, opacityGroup: og);
                 if (h == 0) { holders.Give(node); node = null; }
                 else
                 {
+                    fx.TagOpacityOwner(h, e.OwnerId, casterKind, support);
                     Spawned++;
                     if (LiveSession.LiveCheck) GD.Print($"live: ray {e.File} slot {e.Slot} kind {casterKind} from {e.From} to {e.To}");
                 }
@@ -349,9 +362,9 @@ public sealed partial class RemoteLayer
         st.AttackFired = a => remoteMagics.AttackFired(id, a, (int)Time.GetTicksMsec());
         // the cast's tag effects kept on the caster (an actor target, SetActor) and ended with its skill state
         // (object kind 3, PCBase::vfunc_58), each past the sight test (FUN_1417f4bc0); its other effects too
-        st.TagEffect = (_, fx) => KeepOnRemote(owner, actor, fx);
-        st.KeepEffect = fx => KeepOnRemote(owner, actor, fx);
-        st.InsertEffect = fx => InsertOnRemote(owner, actor, fx);
+        st.TagEffect = (_, fx) => KeepOnRemote(id, owner, actor, fx, st.Cur == Ms2.Net.Replay.RemotePcStates.StateSkill ? st.SkillId : 0);
+        st.KeepEffect = fx => KeepOnRemote(id, owner, actor, fx, st.Cur == Ms2.Net.Replay.RemotePcStates.StateSkill ? st.SkillId : 0);
+        st.InsertEffect = fx => InsertOnRemote(id, owner, actor, fx, st.Cur == Ms2.Net.Replay.RemotePcStates.StateSkill ? st.SkillId : 0);
         // StateTalk's and StateTransform's effects kept on the state's owner (SetActor) with no sight test: object kind 0 or
         // the owner's
         st.ActorEffect = (fx, kind) => SpawnKeptEffect(fx, actor, kind == 0 ? Ms2.Audio.SoundMusicEffectState.CasterSystem : Ms2.Audio.SoundMusicEffectState.CasterOtherPc);
@@ -440,8 +453,8 @@ public sealed partial class RemoteLayer
 
     /// <summary>A kept effect on an actor (FUN_1411a49c0, SetActor): its id, 0 when it did not spawn. <paramref name="noCull"/>
     /// is the target's m_b30 (<see cref="RegionSkills.SpawnOn"/>).</summary>
-    public int SpawnKeptEffect(string effect, Node3D actor, int casterKind, bool noCull = false, bool ownerHidden = false, bool danger = false) =>
-        RegionFx?.SpawnOn(effect, actor, casterKind, noCull, ownerHidden: ownerHidden, danger: danger) ?? 0;
+    public int SpawnKeptEffect(string effect, Node3D actor, int casterKind, bool noCull = false, bool ownerHidden = false, bool danger = false, Ms2.Formats.Options.EffectOpacityGroup opacityGroup = Ms2.Formats.Options.EffectOpacityGroup.Full) =>
+        RegionFx?.SpawnOn(effect, actor, casterKind, noCull, ownerHidden: ownerHidden, danger: danger, opacityGroup: opacityGroup) ?? 0;
     /// <summary>FUN_1411a49c0 with no actor at a client space point (the identity rotation, scale 1), kept: its id, 0 when it
     /// did not spawn (the couple effect system's SpawnEffect).</summary>
     public int SpawnKeptEffectAt(string effect, System.Numerics.Vector3 at) =>
@@ -558,15 +571,16 @@ public sealed partial class RemoteLayer
                 remoteMagicRayCast, magicEndEffects);
             foreach (var fx in magicEndEffects)
                 combat.PlayEffect(fx.File, new Vector3(fx.At.X, fx.At.Z, -fx.At.Y), MagicEffectBasis(fx),
-                    Ms2.Audio.SoundMusicEffectState.CasterOtherPc);   // PCBase::vfunc_58 (pcbase.cpp:1092)
+                    Ms2.Audio.SoundMusicEffectState.CasterOtherPc,
+                    opacityGroup: OpacityGroupOf(id, Ms2.Audio.SoundMusicEffectState.CasterOtherPc, IsSupportSkill(fx.SkillId)));   // PCBase::vfunc_58 (pcbase.cpp:1092)
         }
         magicEndEffects.Clear();
         remoteMagics.SceneEffects(remoteSceneEffects.Now);
-        if (remoteSceneEffects.Now.Count != 0 || remoteSceneEffects.Count != 0) remoteSceneEffects.Sync(RegionFx);
+        if (remoteSceneEffects.Now.Count != 0 || remoteSceneEffects.Count != 0) remoteSceneEffects.Sync(RegionFx, this);
         remoteMagics.TargetKeepEffects(remoteTargetKeepEffects.Now);
         if (remoteTargetKeepEffects.Now.Count != 0 || remoteTargetKeepEffects.Count != 0) remoteTargetKeepEffects.Sync(RegionFx, this);
         remoteMagics.RaySegments(remoteRayEffects.Now);
-        if (remoteRayEffects.Now.Count != 0 || remoteRayEffects.Count != 0) remoteRayEffects.Sync(RegionFx);
+        if (remoteRayEffects.Now.Count != 0 || remoteRayEffects.Count != 0) remoteRayEffects.Sync(RegionFx, this);
     }
 
     /// <summary>The other player's vf36_GetNodePosition (client space) for its path segment magics; the owner's position
@@ -599,32 +613,34 @@ public sealed partial class RemoteLayer
             hitEffects, (uint)Time.GetTicksMsec(), magicRand, damageHitEffects, MagicSight(), damageHitPoints, HitSwitches(),
             traceHitObject ??= TraceHitObject);
         bool danger = IsHostileOwner(d.OwnerId);
+        bool support = IsSupportSkill(d.SkillId, d.Level);
         foreach (var fx in damageHitEffects)
         {
-            PlayDamageHitEffect(fx, danger);
+            PlayDamageHitEffect(fx, danger, OpacityGroupOf(d.OwnerId, fx.CasterKind, support));
         }
         damageHitEffects.Clear();
     }
 
     /// <summary>An effect played on an object as a hit's effectRemain is (<see cref="PlayDamageHitEffect"/>); false when the
     /// object is not here. The live harness's playfx step.</summary>
-    internal bool PlayEffectOnObject(string xmlPath, int objectId, int casterKind)
+    internal bool PlayEffectOnObject(string xmlPath, int objectId, int casterKind,
+        Ms2.Formats.Options.EffectOpacityGroup opacityGroup = Ms2.Formats.Options.EffectOpacityGroup.Full)
     {
         var node = NodeOf(objectId);
         if (node == null) return false;
-        combat.PlayEffectOn(xmlPath, node, casterKind);
+        combat.PlayEffectOn(xmlPath, node, casterKind, opacityGroup: opacityGroup);
         return true;
     }
 
     /// <summary>One hit effect: on its actor when it has one (Records found that object, so a node is
     /// missing only if the layers disagree; then nothing plays), else at its transform.</summary>
-    void PlayDamageHitEffect(in DamageHitEffect fx, bool danger = false)
+    void PlayDamageHitEffect(in DamageHitEffect fx, bool danger = false, Ms2.Formats.Options.EffectOpacityGroup opacityGroup = Ms2.Formats.Options.EffectOpacityGroup.Full)
     {
         if (fx.ActorId != 0)
-            combat.PlayEffectOn(fx.File, NodeOf(fx.ActorId), fx.CasterKind, danger);
+            combat.PlayEffectOn(fx.File, NodeOf(fx.ActorId), fx.CasterKind, danger, opacityGroup);
         else
             combat.PlayEffect(fx.File, new Vector3(fx.At.X, fx.At.Z, -fx.At.Y), ClientBasis(fx.AxisX, fx.AxisY, fx.AxisZ),
-                fx.CasterKind, danger);
+                fx.CasterKind, danger, opacityGroup);
         DamageHitEffectsPlayed++;
         if (FxTrace)
         {
@@ -660,9 +676,10 @@ public sealed partial class RemoteLayer
         DamageHitEffects.SplashRecords(d, attack, findHitObject ??= FindHitObject, hitEffects, (uint)Time.GetTicksMsec(),
             damageHitEffects, hitAnchors ??= npcs.CollisionAnchors, anchorScratch, MagicSight(), HitSwitches());
         bool danger = IsHostileOwner(d.OwnerId);
+        bool support = IsSupportSkill(skillId, level);
         foreach (var fx in damageHitEffects)
         {
-            PlayDamageHitEffect(fx, danger);
+            PlayDamageHitEffect(fx, danger, OpacityGroupOf(d.OwnerId, fx.CasterKind, support));
         }
         damageHitEffects.Clear();
     }
