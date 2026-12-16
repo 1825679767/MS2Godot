@@ -23,12 +23,32 @@ public partial class FrontEndPadLayer : Node
     static readonly bool Headless = DisplayServer.GetName() == "headless";
 
     readonly FrontEndPad frontEnd = new();
+    readonly PadVirtualKeyboard osk;
     bool padSeen;
     bool activeInFrontEnd;
     bool cursorShown;
+    As3View oskView;
+    Control oskControl;
+    Func<PadVirtualKeyboard.Target> readOskTarget;
+
+    public FrontEndPadLayer()
+    {
+        osk = new PadVirtualKeyboard(ShowVirtualKeyboard, HideVirtualKeyboard);
+        readOskTarget = ReadOskTarget;
+    }
 
     /// <summary>True once joypad input has been observed in a front-end scene during this session.</summary>
     public static bool PadSeenInFrontEnd => instance is { padSeen: true };
+
+    /// <summary>Whether the OS virtual keyboard is currently requested shown for a focused text field in pad mode.</summary>
+    public static bool VirtualKeyboardShown => instance is { osk.Shown: true };
+
+    /// <summary>Count of VirtualKeyboardShow / VirtualKeyboardHide calls made by this host (for scene checks).</summary>
+    public int VirtualKeyboardShowCount { get; private set; }
+    public int VirtualKeyboardHideCount { get; private set; }
+
+    /// <summary>The live front-end pad host instance, or null before ensured.</summary>
+    public static FrontEndPadLayer Instance => instance;
 
     /// <summary>Ensures the persistent front-end pad host exists under the scene tree root.</summary>
     public static FrontEndPadLayer Ensure(Node any)
@@ -42,6 +62,9 @@ public partial class FrontEndPadLayer : Node
 
     public override void _ExitTree()
     {
+        osk.Sync(false, null, readOskTarget);
+        oskView = null;
+        oskControl = null;
         if (cursorShown) ShowPadCursor(false);
         ReleaseHeldClicks();
         if (instance == this) instance = null;
@@ -87,10 +110,11 @@ public partial class FrontEndPadLayer : Node
         if (scene is HudScene)
         {
             if (activeInFrontEnd) LeaveFrontEnd();
+            SyncVirtualKeyboard(PadPoll.Enabled && PadInput.Shared.Present);
             return;
         }
 
-        if (!PadPoll.Enabled && !padSeen && !cursorShown && !frontEnd.HasHeldClick) return;
+        if (!PadPoll.Enabled && !padSeen && !cursorShown && !frontEnd.HasHeldClick && !osk.Shown) return;
 
         var pad = PadPoll.Poll(null, forcePoll: true);
         activeInFrontEnd = true;
@@ -104,6 +128,62 @@ public partial class FrontEndPadLayer : Node
 
         ApplyCursor(step.Cursor);
         ApplyNavigation(scene, step);
+        SyncVirtualKeyboard(pad.Present);
+    }
+
+    void SyncVirtualKeyboard(bool padInUse)
+    {
+        if (!padInUse && !osk.Shown) return;
+        object focusOwner = null;
+        oskView = null;
+        oskControl = null;
+        if (padInUse)
+        {
+            if (As3View.FocusedInputField(out var view) is { } tf)
+            {
+                focusOwner = tf;
+                oskView = view;
+            }
+            else if (GetViewport()?.GuiGetFocusOwner() is Control ctrl && ctrl is LineEdit or TextEdit)
+            {
+                focusOwner = ctrl;
+                oskControl = ctrl;
+            }
+        }
+        osk.Sync(padInUse, focusOwner, readOskTarget);
+        oskView = null;
+        oskControl = null;
+    }
+
+    PadVirtualKeyboard.Target ReadOskTarget()
+    {
+        if (oskView != null && oskView.Player?.Focus is Ms2.Avm2.Flash.AsTextField tf)
+            return PadVirtualKeyboard.ForTextField(tf);
+        if (oskControl is LineEdit le)
+            return new PadVirtualKeyboard.Target(le, le.Text ?? "", le.Secret, false, le.MaxLength > 0 ? le.MaxLength : -1,
+                le.HasSelection() ? le.GetSelectionFromColumn() : le.CaretColumn,
+                le.HasSelection() ? le.GetSelectionToColumn() : le.CaretColumn);
+        if (oskControl is TextEdit te)
+            return new PadVirtualKeyboard.Target(te, te.Text ?? "", false, true, -1, -1, -1);
+        return default;
+    }
+
+    void ShowVirtualKeyboard(PadVirtualKeyboard.Target target)
+    {
+        VirtualKeyboardShowCount++;
+        Rect2 rect = oskView != null && target.Owner is Ms2.Avm2.Flash.AsTextField tf
+            ? oskView.FieldScreenRect(tf)
+            : oskControl != null && IsInstanceValid(oskControl) ? oskControl.GetGlobalRect() : default;
+        var kind = target.Password ? DisplayServer.VirtualKeyboardType.Password
+            : target.Multiline ? DisplayServer.VirtualKeyboardType.Multiline
+            : DisplayServer.VirtualKeyboardType.Default;
+        DisplayServer.VirtualKeyboardShow(target.Text, rect, kind, target.MaxLength, target.SelectionStart, target.SelectionEnd);
+    }
+
+    void HideVirtualKeyboard()
+    {
+        VirtualKeyboardHideCount++;
+        DisplayServer.VirtualKeyboardHide();
     }
 
     void LeaveFrontEnd()

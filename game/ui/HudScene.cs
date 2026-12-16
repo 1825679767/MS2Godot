@@ -1164,6 +1164,7 @@ public partial class HudScene : Node, IUiStageHost
         // a Godot signal, not a C# event: dropping a handler that was never connected logs an error, so the flag guards both ways
         if (!joyConnectionHooked) { Input.JoyConnectionChanged += OnJoyConnection; joyConnectionHooked = true; }
         Ms2Godot.Movement.PadPoll.Watch();   // the pads' mapping and connect lines, also with the pad option off
+        FrontEndPadLayer.Ensure(this);       // virtual keyboard sync on text field focus while pad is in use
         upperHudSide.ToggleDictionary += ToggleGameDictionary;
         upperHudSide.ToggleFishingBook += ToggleFishingBook;
         upperHudSide.ToggleTokenPocket += ToggleTokenPocket;
