@@ -582,6 +582,7 @@ public partial class HudScene : Node, IUiStageHost
         if (!IsInsideTree()) return;     // queued before the scene left the tree
         var window = ScreenMode.PixelSize(GetWindow());
         u = UiScale.For(window);
+        LayoutDungeonReviveCounter(u);
         resizing.Clear();
         CollectMovies(this, resizing);
         foreach (var m in new[] { MessageBoxLayer.LayerMovie, TooltipLayer.LayerMovie })     // the root's message box and tooltip layers
@@ -693,6 +694,7 @@ public partial class HudScene : Node, IUiStageHost
         UpperHud(uiRoot);
         TargetHpBar(uiRoot);
         LapenshardShieldBarPane();      // under the target bar, fed by its hits
+        DungeonReviveCounterPane(uiRoot);
         KillCounter(uiRoot);
         ActionTooltipPane(uiRoot, constants);
         GuildFlagTooltipPane(uiRoot);

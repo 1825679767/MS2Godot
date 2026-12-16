@@ -1,0 +1,127 @@
+using System;
+using Godot;
+using Ms2.Ui.Hud;
+
+namespace Ms2Godot.Ui;
+
+/// <summary>
+/// Dungeon HUD "Revives x/y" badge, shown whenever the player is inside a dungeon room whose
+/// <c>DefaultRevivalLimitCount &gt; 0</c> and updated as revives are used (<c>MyCharacter.DungeonRevivalsUsed</c>,
+/// <c>OnDungeonReviveCount</c> <c>scenestategame.cpp:5074</c>). Placed on <c>uiRoot</c> in stage space below
+/// <c>UIUpperHudDialog</c> (y = 38, height ~26, above <c>UIPartyDialog</c> at y = 70) so it scales with
+/// <see cref="UiScale"/>, follows HUD visibility, and never overlaps boss/party/minimap/player bars.
+/// </summary>
+public partial class HudScene
+{
+    readonly DungeonReviveCounterState dungeonReviveState = new();
+    PanelContainer dungeonRevivePanel;
+    Label dungeonReviveLabel;
+    LabelSettings dungeonReviveLabelSettings;
+    StyleBoxFlat dungeonReviveStyle;
+    int dungeonReviveLastRoomId = -1;
+    int dungeonReviveLastLimit;
+    int dungeonReviveLastUsed = -1;
+
+    static readonly StringName PanelStyleName = "panel";
+    static readonly Color ReviveBorderNormal = new(0.86f, 0.72f, 0.36f, 0.88f);
+    static readonly Color ReviveBorderEmpty = new(0.95f, 0.32f, 0.28f, 0.94f);
+    static readonly Color ReviveTextNormal = new(0.98f, 0.95f, 0.86f, 1f);
+    static readonly Color ReviveTextEmpty = new(1f, 0.48f, 0.44f, 1f);
+
+    /// <summary>Current dungeon revive counter state (for diagnostics and tests).</summary>
+    public DungeonReviveCounterState DungeonReviveCounter => dungeonReviveState;
+
+    void DungeonReviveCounterPane(Control ui)
+    {
+        dungeonReviveStyle = new StyleBoxFlat
+        {
+            BgColor = new Color(0.08f, 0.09f, 0.13f, 0.84f),
+            BorderColor = ReviveBorderNormal,
+            BorderWidthLeft = 1,
+            BorderWidthTop = 1,
+            BorderWidthRight = 1,
+            BorderWidthBottom = 1,
+            CornerRadiusTopLeft = 4,
+            CornerRadiusTopRight = 4,
+            CornerRadiusBottomLeft = 4,
+            CornerRadiusBottomRight = 4,
+            ContentMarginLeft = 9,
+            ContentMarginRight = 9,
+            ContentMarginTop = 3,
+            ContentMarginBottom = 3,
+        };
+        dungeonReviveLabelSettings = new LabelSettings
+        {
+            FontSize = 15,
+            FontColor = ReviveTextNormal,
+            OutlineSize = 3,
+            OutlineColor = new Color(0f, 0f, 0f, 0.85f),
+        };
+        dungeonReviveLabel = new Label
+        {
+            Name = "ReviveCountLabel",
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            LabelSettings = dungeonReviveLabelSettings,
+        };
+        dungeonRevivePanel = new PanelContainer
+        {
+            Name = "DungeonReviveCounter",
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Visible = false,
+        };
+        dungeonRevivePanel.AddThemeStyleboxOverride(PanelStyleName, dungeonReviveStyle);
+        dungeonRevivePanel.AddChild(dungeonReviveLabel);
+        ui.AddChild(dungeonRevivePanel);
+        LayoutDungeonReviveCounter(u);
+        dungeonReviveLastRoomId = -1;
+        dungeonReviveLastLimit = 0;
+        dungeonReviveLastUsed = -1;
+        dungeonReviveState.Reset();
+        DungeonReviveCounterTick();
+    }
+
+    void LayoutDungeonReviveCounter(float scale)
+    {
+        if (dungeonRevivePanel == null || !IsInstanceValid(dungeonRevivePanel)) return;
+        float s = scale > 0f ? scale : 1f;
+        dungeonRevivePanel.Position = new Vector2(10f, 38f) * s;
+        dungeonRevivePanel.Scale = new Vector2(s, s);
+    }
+
+    /// <summary>Updates the dungeon revive badge when room id or revives used changes (0 allocations on steady frames).</summary>
+    void DungeonReviveCounterTick()
+    {
+        if (dungeonRevivePanel == null || !IsInstanceValid(dungeonRevivePanel)) return;
+        var live = Ms2Godot.Net.LiveSession.Instance;
+        if (live == null)
+        {
+            if (dungeonReviveState.Visible)
+            {
+                dungeonReviveState.Reset();
+                dungeonReviveLastRoomId = -1;
+                dungeonReviveLastLimit = 0;
+                dungeonReviveLastUsed = -1;
+                dungeonRevivePanel.Visible = false;
+            }
+            return;
+        }
+        int roomId = live.DungeonRoomId;
+        int used = live.Me.DungeonRevivalsUsed;
+        if (roomId == dungeonReviveLastRoomId && used == dungeonReviveLastUsed) return;
+        if (roomId != dungeonReviveLastRoomId)
+        {
+            dungeonReviveLastRoomId = roomId;
+            dungeonReviveLastLimit = roomId != 0 && dungeonRooms?.GetRoom(roomId) is { DefaultRevivalLimitCount: > 0 } r
+                ? (int)Math.Min(r.DefaultRevivalLimitCount, int.MaxValue)
+                : 0;
+        }
+        dungeonReviveLastUsed = used;
+        if (!dungeonReviveState.Update(dungeonReviveLastLimit, used)) return;
+        dungeonRevivePanel.Visible = dungeonReviveState.Visible;
+        if (!dungeonReviveState.Visible) return;
+        dungeonReviveLabel.Text = dungeonReviveState.Text;
+        bool empty = dungeonReviveState.Exhausted;
+        dungeonReviveLabelSettings.FontColor = empty ? ReviveTextEmpty : ReviveTextNormal;
+        dungeonReviveStyle.BorderColor = empty ? ReviveBorderEmpty : ReviveBorderNormal;
+    }
+}

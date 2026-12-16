@@ -32,6 +32,7 @@ public partial class HudScene
             revival.SyncBossBarPlacement();
             revival.Update((uint)Time.GetTicksMsec());
         }
+        DungeonReviveCounterTick();
         if (autoRevive is { IsClosed: false }) autoRevive.Update((uint)Time.GetTicksMsec());     // UIAutoReviveCountDownDialog::vfunc_72
     }
 

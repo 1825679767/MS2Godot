@@ -1,6 +1,7 @@
 using Ms2.Avm2;
 using Ms2.Avm2.Flash;
 using Ms2.Formats.Options;
+using Ms2.Formats.World;
 using Ms2.Ui.Hud;
 using Ms2.Ui.Skills;
 using NUnit.Framework;
@@ -285,5 +286,78 @@ public class RevivalFlowTests
         Assert.That(buffs.Children, Is.Empty);
         Assert.That(c.BuffShown(InvincibleBlink.RevivalTimer), Is.False);
         Assert.That(rt.Errors, Is.Empty);
+    }
+
+    [Test]
+    public void DungeonReviveCounterComputesSignedClampedAtZeroAndAllocatesZeroWhenUnchanged()
+    {
+        Assert.That(DungeonReviveCounterState.ComputeRemaining(0, 0), Is.EqualTo(0));
+        Assert.That(DungeonReviveCounterState.ComputeRemaining(-1, 0), Is.EqualTo(0));
+        Assert.That(DungeonReviveCounterState.ComputeRemaining(3, 0), Is.EqualTo(3));
+        Assert.That(DungeonReviveCounterState.ComputeRemaining(3, 1), Is.EqualTo(2));
+        Assert.That(DungeonReviveCounterState.ComputeRemaining(3, 3), Is.EqualTo(0));
+        Assert.That(DungeonReviveCounterState.ComputeRemaining(3, 5), Is.EqualTo(0), "used above limit must clamp to 0 (signed, no unsigned wrap)");
+        Assert.That(DungeonReviveCounterState.ComputeRemaining(3, int.MaxValue), Is.EqualTo(0));
+        Assert.That(DungeonReviveCounterState.ComputeRemaining(3, -2), Is.EqualTo(3), "negative used clamps to limit");
+
+        var s = new DungeonReviveCounterState();
+        // Outside a limited room: hidden
+        Assert.That(s.Update(0, 0), Is.False);
+        Assert.That(s.Visible, Is.False);
+
+        // Entering a room with DefaultRevivalLimitCount = 3: visible immediately as "Revives 3/3"
+        Assert.That(s.UpdateRoom(new DungeonRoomData { DefaultRevivalLimitCount = 3 }, 0), Is.True);
+        Assert.That((s.Visible, s.Remaining, s.Limit, s.Exhausted, s.Text), Is.EqualTo((true, 3, 3, false, "Revives 3/3")));
+
+        // Steady frame: returns false and allocates 0 B
+        long alloc = Alloc.Least(() =>
+        {
+            for (int i = 0; i < 1000; i++) s.Update(3, 0);
+        });
+        Assert.That(alloc, Is.EqualTo(0), $"steady DungeonReviveCounterState.Update allocated {alloc} B");
+
+        // Using revives updates immediately
+        Assert.That(s.Update(3, 1), Is.True);
+        Assert.That((s.Remaining, s.Exhausted, s.Text), Is.EqualTo((2, false, "Revives 2/3")));
+        Assert.That(s.Update(3, 3), Is.True);
+        Assert.That((s.Remaining, s.Exhausted, s.Text), Is.EqualTo((0, true, "Revives 0/3")));
+        // Exceeding limit stays clamped at 0 with no redundant change
+        Assert.That(s.Update(3, 5), Is.False);
+        Assert.That((s.Remaining, s.Exhausted, s.Text), Is.EqualTo((0, true, "Revives 0/3")));
+
+        // Leaving to an unlimited room hides the counter
+        Assert.That(s.UpdateRoom(new DungeonRoomData { DefaultRevivalLimitCount = 0 }, 0), Is.True);
+        Assert.That((s.Visible, s.Text), Is.EqualTo((false, "")));
+        Assert.That(s.UpdateRoom(null, 0), Is.False);
+    }
+
+    [Test, GameData]
+    public void DungeonReviveCounterCoversAllLimitedRoomsInGameData()
+    {
+        var packs = TestData.Packs(DataSets.Dir());
+        var tables = GameTables.Shared(packs, "en");
+        int limited = 0;
+        var s = new DungeonReviveCounterState();
+        for (int group = 0; group < 20; group++)
+        {
+            foreach (var room in tables.DungeonRooms.GetGroupRooms(group))
+            {
+                if (room.DefaultRevivalLimitCount == 0)
+                {
+                    s.Reset();
+                    s.UpdateRoom(room, 0);
+                    Assert.That(s.Visible, Is.False, $"room {room.Id} has limit 0");
+                    continue;
+                }
+                limited++;
+                s.Reset();
+                Assert.That(s.UpdateRoom(room, 0), Is.True);
+                Assert.That(s.Visible, Is.True);
+                Assert.That(s.Text, Is.EqualTo($"Revives {room.DefaultRevivalLimitCount}/{room.DefaultRevivalLimitCount}"));
+                s.UpdateRoom(room, (int)room.DefaultRevivalLimitCount + 2);
+                Assert.That(s.Text, Is.EqualTo($"Revives 0/{room.DefaultRevivalLimitCount}"));
+            }
+        }
+        Assert.That(limited, Is.GreaterThan(0), "game data must contain rooms with DefaultRevivalLimitCount > 0");
     }
 }
