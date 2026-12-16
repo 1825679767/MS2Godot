@@ -76,6 +76,52 @@ public static class SpawnedPortalModel
         return string.IsNullOrEmpty(nif) || assets == null ? (null, null) : assets.Resolve(nif);
     }
 
+    /// <summary>The mesh name whose base map CPortal::ApplyMinimapTexture (@0x14169ba90, portal.cpp:210-231; GMS2 @0x140bc5b60)
+    /// replaces with the target field's minimap texture.</summary>
+    public const string ThemeImagePlaneName = "Theme_Image_Plane";
+
+    /// <summary>The pack archive holding the minimap images named in &lt;minimap&gt;&lt;image name="..."/&gt;.</summary>
+    public const string ImageArchive = "Resource/Image";
+
+    /// <summary>
+    /// Whether the client applies the target field's minimap texture to <see cref="ThemeImagePlaneName"/> on load
+    /// (CPortal::FUN_14169c280 @0x14169c280, portal.cpp:301-319; GMS2 @0x140bc6140): type 6 (quest) always, and types 3
+    /// (event / massive) and 0x10 (home OX) when the portal carries a non-empty tooltip owner name (m_strTip).
+    /// </summary>
+    public static bool AppliesMinimapTexture(LivePortal p) =>
+        p != null && AppliesMinimapTexture(p.Type, p.OwnerName);
+
+    /// <summary>CPortal::FUN_14169c280 (@0x14169c280, portal.cpp:301-319; GMS2 @0x140bc6140) minimap-swap gate.</summary>
+    public static bool AppliesMinimapTexture(byte type, string ownerName) =>
+        type == 6 || (type is 3 or 0x10 && !string.IsNullOrEmpty(ownerName));
+
+    /// <summary>
+    /// The <see cref="ImageArchive"/> entry for <paramref name="p"/>'s target field minimap texture, or null when the portal
+    /// does not apply one (<see cref="AppliesMinimapTexture(LivePortal)"/>), has no target field, or the target field has no
+    /// minimap image in the packs (CPortal::ApplyMinimapTexture @0x14169ba90, portal.cpp:198-240; GMS2 @0x140bc5b60).
+    /// </summary>
+    public static string ResolveMinimapImage(PackSet packs, LivePortal p) =>
+        AppliesMinimapTexture(p) ? ResolveMinimapImage(packs, p.TargetMap) : null;
+
+    /// <summary>
+    /// The <see cref="ImageArchive"/> entry for <paramref name="targetMap"/>'s minimap image
+    /// (CFieldDataCli::Find -> m_spMinimap->m_strImageName, fielddatacli.cpp:357, portal.cpp:221-229), or null when absent.
+    /// </summary>
+    public static string ResolveMinimapImage(PackSet packs, int targetMap)
+    {
+        if (packs == null || targetMap == 0) return null;
+        var fd = FieldData.FindById(packs, targetMap);
+        if (string.IsNullOrEmpty(fd?.XBlock)) return null;
+        string xblockEntry = MapXBlock.Entry(fd.XBlock);
+        if (!packs.Exists(MapXBlock.Archive, xblockEntry)) return null;
+        var imagePath = (string)MapXBlock.Load(packs, fd.XBlock).Root?.Element("minimap")?.Element("image")?.Attribute("name");
+        if (string.IsNullOrEmpty(imagePath)) return null;
+        var norm = imagePath.Replace('\\', '/');
+        int at = norm.IndexOf("/Image/", StringComparison.OrdinalIgnoreCase);
+        string entry = (at >= 0 ? norm[(at + 7)..] : norm).ToLowerInvariant();
+        return packs.Exists(ImageArchive, entry) ? entry : null;
+    }
+
     /// <summary>The archive entry of a model name, or nulls when no model archive has it.</summary>
     public static (string Archive, string Entry) ByName(PackSet packs, string model)
     {

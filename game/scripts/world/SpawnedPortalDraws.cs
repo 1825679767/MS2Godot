@@ -82,6 +82,11 @@ public sealed class SpawnedPortalDraws
             if (!scenes.TryGetValue((archive, entry), out var scene))
                 scenes[(archive, entry)] = scene = EffectScene.Load(NifFile.Load(builder.Spec, packs.Read(archive, entry)));
             var fx = new EffectInstance(scene, builder, 1e7f, n, cycleLit: true) { Name = "SpawnedPortal_" + p.Id };
+            // CPortal::FUN_14169c280 @0x14169c280 -> ApplyMinimapTexture @0x14169ba90 (portal.cpp:198-240, 301-319;
+            // GMS2 @0x140bc6140 -> @0x140bc5b60): swap Theme_Image_Plane's base map to the target field's minimap texture.
+            if (SpawnedPortalModel.ResolveMinimapImage(packs, p) is { } minimapEntry
+                && builder.TextureEntry(SpawnedPortalModel.ImageArchive, minimapEntry) is { } minimapTex)
+                fx.SetMeshBaseTexture(SpawnedPortalModel.ThemeImagePlaneName, minimapTex);
             n++;
             Place(fx, p);
             parent.AddChild(fx);
