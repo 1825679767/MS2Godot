@@ -455,10 +455,12 @@ public sealed partial class MeratMarketDialogController
         PreviewProduct(product);
     }
 
-    /// <summary>OpenProduct (@0x1412f0600, uimeratmarketdialog.cpp:1744): equips/previews <paramref name="product"/> on the preview avatar.</summary>
+    /// <summary>OpenProduct (@0x1412f07e0, uimeratmarketdialog.cpp:1744-1751): refuses an already-blinded design item
+    /// (BlindManager::IsBlockedId(3, m_ugc.m_n20)), else equips/previews <paramref name="product"/> on the preview avatar.</summary>
     public void PreviewProduct(MeratProduct product)
     {
         if (product == null) return;
+        if (product.Kind == 1 && product.Ugc is { } ugc && IsBlindProduct?.Invoke(ugc.Uid) == true) return;
         SelectedProduct = product;
         int itemId = product.Kind == 0 ? (product.Premium?.ItemId ?? 0) : (product.Ugc?.ItemId ?? 0);
         int rarity = product.Kind == 0 ? (product.Premium?.Grade ?? 0) : (Model?.Tables.Items.Get(itemId)?.Rank ?? 0);

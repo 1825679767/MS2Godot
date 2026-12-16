@@ -78,4 +78,76 @@ public partial class MeratMarketDialogTests
         Assert.That(rerrs, Is.Empty);
         Assert.That(bperrs, Is.Empty);
     }
+
+    /// <summary>UIMeratMarketDialog::OpenProduct (@0x1412f07e0, uimeratmarketdialog.cpp:1744-1751): refuses to preview an
+    /// already-blinded UGC design item (BlindManager::IsBlockedId(3, m_ugc.m_n20)), while non-blinded UGC items and premium
+    /// items still preview normally.</summary>
+    [Test, GameData]
+    public void PreviewProductRefusesAlreadyBlindedDesignItem()
+    {
+        var (_, model) = Tables();
+        var blind = new BlindList { ServerNow = () => 1000 };
+        blind.BlockId(3, 701UL);
+        var asked = new List<long>();
+        int previewChanges = 0;
+        var c = new MeratMarketDialogController
+        {
+            OpenTab = 4,
+            Send = _ => { },
+            CloseRegisterDialog = () => { },
+            IsBlindProduct = uid => { asked.Add(uid); return blind.IsBlockedId(3, (ulong)uid); },
+        };
+        c.PreviewChanged += () => previewChanges++;
+        var (host, errs, tick) = Load(c, model);
+
+        var blinded = new MeratProduct
+        {
+            Kind = 1,
+            Key = new MeratKey(0, 701),
+            Ugc = new MeratUgcProduct { Uid = 701, ItemId = 11400003, Title = "blinded", SellerName = "maker", State = 2 },
+        };
+        var allowed = new MeratProduct
+        {
+            Kind = 1,
+            Key = new MeratKey(0, 702),
+            Ugc = new MeratUgcProduct { Uid = 702, ItemId = 11400003, Title = "visible", SellerName = "maker", State = 2 },
+        };
+        var premium = new MeratProduct
+        {
+            Kind = 0,
+            Key = new MeratKey(701, 0),
+            Premium = new MeratPremiumProduct { Id = 701, ItemId = 11400003, Grade = 1, Name = "prem" },
+        };
+        c.Held.Registered += c.OnRegisterItem;
+        c.Held.Apply(Answer(0x0d, blinded));
+        c.Held.Apply(Answer(0x0d, allowed));
+        tick();
+
+        // Direct PreviewProduct and movie callback onSelectItem both refuse the blinded UGC item.
+        asked.Clear();
+        c.PreviewProduct(blinded);
+        Assert.That(asked, Is.EqualTo(new[] { 701L }), "IsBlockedId(3, ugcUid) checked");
+        Assert.That(c.SelectedProduct, Is.Null, "blinded design item is not selected");
+        Assert.That(c.PreviewEquip, Is.Empty, "blinded design item is not equipped on the preview avatar");
+        Assert.That(previewChanges, Is.EqualTo(0), "PreviewChanged does not fire for a blinded design item");
+
+        Assert.That(c.OnCallback("onSelectItem", new object[] { host.Obj(("productOID", "U_701")) }), Is.True);
+        Assert.That(c.SelectedProduct, Is.Null);
+        Assert.That(c.PreviewEquip, Is.Empty);
+        Assert.That(previewChanges, Is.EqualTo(0));
+
+        // Non-blinded UGC item previews normally.
+        c.PreviewProduct(allowed);
+        Assert.That(c.SelectedProduct, Is.SameAs(allowed));
+        Assert.That(c.PreviewEquip, Is.Not.Empty);
+        Assert.That(previewChanges, Is.EqualTo(1));
+
+        // Premium product with matching numeric id is not blocked by UGC blind list 3.
+        asked.Clear();
+        c.PreviewProduct(premium);
+        Assert.That(asked, Is.Empty, "premium product does not consult UGC blind list 3");
+        Assert.That(c.SelectedProduct, Is.SameAs(premium));
+        Assert.That(previewChanges, Is.EqualTo(2));
+        Assert.That(errs, Is.Empty);
+    }
 }
