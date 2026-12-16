@@ -3,7 +3,7 @@ using NUnit.Framework;
 
 namespace Ms2.Formats.Tests;
 
-/// <summary>Frame rate limiter rules, custom/preset parsing, background throttle &amp; mute, and SoundMix MovieMuted restore.</summary>
+/// <summary>Frame rate limiter rules, custom/preset parsing, background throttle, and SoundMix background volume.</summary>
 public class FrameLimiterTests
 {
     [Test]
@@ -61,7 +61,7 @@ public class FrameLimiterTests
     }
 
     [Test]
-    public void SoundMixRestoresMovieMutedOnAppActivated()
+    public void SoundMixAppActivatedUnmutesCategoriesAndLeavesMovieMuted()
     {
         var mix = new SoundMix();
         var sound = new GameOption.Sound { PlayAll = false, MuteAll = false };
@@ -71,8 +71,8 @@ public class FrameLimiterTests
         Assert.That(mix.Muted(0), Is.True);
 
         mix.AppActivated(sound);
-        Assert.That(mix.MovieMuted, Is.False, "MovieMuted must restore when focus returns");
         Assert.That(mix.Muted(0), Is.False);
+        Assert.That(mix.MovieMuted, Is.True, "FUN_1417ae840(0) unmutes categories only, not HUD video (soundservice.cpp:378-388)");
     }
 
     [Test]
@@ -129,10 +129,10 @@ public class FrameLimiterTests
         Assert.That(mix.Muted(0), Is.True);
         Assert.That(mix.MovieMuted, Is.True);
         Assert.That(mix.Gain(0), Is.EqualTo(0f));
-        // Focus return restores all categories + MovieMuted
+        // Focus return restores categories (FUN_1417ae840(0) leaves MovieMuted set as retail does)
         mix.AppActivated(playAllOff);
         Assert.That(mix.Muted(0), Is.False);
-        Assert.That(mix.MovieMuted, Is.False);
+        Assert.That(mix.MovieMuted, Is.True);
         Assert.That(mix.Gain(0), Is.EqualTo(0.8f).Within(1e-5f));
     }
 

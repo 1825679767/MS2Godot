@@ -319,7 +319,7 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
     void AddMessageLine(string name, string msg, bool system)
     {
         if (Output is not { } output) return;
-        bool sm = IsStreamerMode || browser?.Model?.IsStreamerMode == true;
+        bool sm = IsStreamerMode || browser?.Host?.Model?.IsStreamerMode == true;
         bool isMe = browser.LocalName() == name;
         string frame = system ? "notify" : isMe ? "me" : "other";
         string shownName = Ms2.Formats.Options.StreamerMode.PlayerName(name, isMe, sm);
@@ -351,7 +351,7 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
         if (chat == null) return;
         if (Host?.Entity != null)
         {
-            bool sm = IsStreamerMode || browser?.Model?.IsStreamerMode == true;
+            bool sm = IsStreamerMode || browser?.Host?.Model?.IsStreamerMode == true;
             Host.Invoke("setData", Host.Obj(("alpha", alpha), ("minimize", minimized ? 1 : 0), ("userlist", userList ? 1 : 0),
                 ("groupName", Ms2.Formats.Options.StreamerMode.ClubName(Name, sm)),
                 ("userCount", $"{chat.MemberCount}/{GroupChat.MaxMembers}")));
@@ -384,7 +384,7 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
         if (chat == null || Child("m_userList") is not { } list) return;
         if (Host.Get(list, "dataProvider") is AsObject dp) Host.Invoke(dp, "cleanUp");
         Validate(list);
-        bool sm = IsStreamerMode || browser?.Model?.IsStreamerMode == true;
+        bool sm = IsStreamerMode || browser?.Host?.Model?.IsStreamerMode == true;
         string me = browser.LocalName();
         foreach (var m in chat.JoinedMembers.Concat(chat.OtherMembers))
             PushItem(list, Host.Obj(("online", m.Joined ? 1 : 0), ("iconPath", ""),
