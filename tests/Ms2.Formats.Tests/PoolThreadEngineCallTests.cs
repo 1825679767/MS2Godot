@@ -54,7 +54,9 @@ public class PoolThreadEngineCallTests
         new("scripts/world/FieldContents.cs", "Npcs(packs); Regions(packs);", null,
             "src tables; the options (whose first load calls the engine) are read on the main thread first"),
         new("scripts/Field.cs", "FieldMap.Load(packs, f, fieldName)", null,
-            "staged field load off-thread parse: AssetIndex.For, FlatLibrary, and FieldMap.Load are pure Ms2.Formats reads over PackSet with no engine calls; awaited on the main thread while polling NextFrame"),
+            "staged field load off-thread parse: UiCode.RootPath is initialized on the main thread first; AssetIndex.For, FlatLibrary, and FieldMap.Load are pure Ms2.Formats reads over PackSet with no engine calls; awaited on the main thread while polling NextFrame"),
+        new("scripts/Field.cs", ".ContinueWith(static t => _ = t.Exception", null,
+            "observes exceptions on an abandoned off-thread FieldMap load if the field exits the tree before awaiting loadTask; no engine call"),
         new("scripts/world/NpcTalk.cs", "Task.Run(() => NewScripts(packs, language))", null,
             "PrefetchScripts, the npc script table read ahead of the first talk check: NpcScriptTable, GameStrings and " +
             "FeatureElements (Ms2.Formats, PackSet reads: no engine); the string language (an options read) is taken on the " +

@@ -48,6 +48,7 @@ public partial class FieldContents : Node3D
     /// <summary>The cover of a field move under way, held by the tree root across the scene change (see <see cref="Enter"/>).</summary>
     static (CanvasLayer Overlay, LoadingMovie Loading) carried;
     int settleFrames = -1;
+    bool started;
     /// <summary>The time the settle's last frame was first held (<see cref="SettleHeld"/>), 0 while not held.</summary>
     long settleHeldSince;
     /// <summary>The longest the loading screen waits after the settle frames, for the npc bakes and the effect preload
@@ -57,7 +58,7 @@ public partial class FieldContents : Node3D
     /// files queued in the preload), or after <see cref="SettleHoldMs"/>.</summary>
     internal static bool SettleHeld(int waiting, double heldMs) => waiting > 0 && heldMs < SettleHoldMs;
     /// <summary>The field's settle is over and its loading screen was told to stop (or none was shown).</summary>
-    internal bool SettleDone => settleFrames < 0;
+    internal bool SettleDone => started && settleFrames < 0;
     /// <summary>The settle's wait on the pipelines the field's first frames compile (<see cref="PipelineWait"/>, from the
     /// settle's first frame): they compile under the loading screen, not in the first frames of play.</summary>
     PipelineWait pipelines;
@@ -97,7 +98,6 @@ public partial class FieldContents : Node3D
     {
         this.packs = packs; this.builder = builder; this.assets = assets;
         Name = "FieldContents";
-        AddToGroup(Group);
         Props = new FieldProps(builder);
         AddChild(Animations);   // a child from the start: a load stopped before Start frees it with the contents
     }
@@ -163,7 +163,6 @@ public partial class FieldContents : Node3D
 
     void PrepareSync(FieldMap map, string fieldName, Player player, bool offline)
     {
-        this.map = map; this.player = player; this.offline = offline;
         bool npcs = ParseStartArgs();
         try { fieldId = FieldData.FindByXBlock(packs, fieldName)?.Id ?? 0; } catch { }
         var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -221,7 +220,6 @@ public partial class FieldContents : Node3D
         Action<int, int> progress = null)
     {
         if (budget == null) { PrepareSync(map, fieldName, player, offline); return; }
-        this.map = map; this.player = player; this.offline = offline;
         bool npcs = ParseStartArgs();
         try { fieldId = FieldData.FindByXBlock(packs, fieldName)?.Id ?? 0; } catch { }
         int total = EstimatePrepareSteps(map, offline, npcs), done = 0;
@@ -259,6 +257,7 @@ public partial class FieldContents : Node3D
                     await budget();
                 }
             }
+            catch (OperationCanceledException) { throw; }
             catch (Exception ex) { GD.PushWarning("npcs: " + ex.Message); }
             try
             {
@@ -268,6 +267,7 @@ public partial class FieldContents : Node3D
                     await budget();
                 }
             }
+            catch (OperationCanceledException) { throw; }
             catch (Exception ex) { GD.PushWarning("mobs: " + ex.Message); }
         }
         preparedNpcsMs = sw.ElapsedMilliseconds;
@@ -287,6 +287,7 @@ public partial class FieldContents : Node3D
                 preparedPresence = $"; {np.Bodies} npc bodies, {np.NameTags} name tags";
                 spawned = fnpcs.Spawned;
             }
+            catch (OperationCanceledException) { throw; }
             catch (Exception ex) { GD.PushWarning("npc presence: " + ex.Message); }
         }
         progress?.Invoke(total, total);
@@ -298,6 +299,8 @@ public partial class FieldContents : Node3D
     /// adopts the carried loading cover, arrives at the target portal, and enters settle frames.</summary>
     public void FinishStart(FieldMap map, string fieldName, Player player, bool offline)
     {
+        this.player = player;
+        this.offline = offline;
         var fnpcs = preparedNpcs;
         long tProps = preparedPropsMs, tNpcs = preparedNpcsMs;
         string presence = preparedPresence;
@@ -371,6 +374,10 @@ public partial class FieldContents : Node3D
         // field through the loading screen, so its NotifyFadeInComplete always comes
         else if (talk != null) Callable.From(OnLoadingClosed).CallDeferred();
         else Ms2.Ui.FieldMoveCover.Lower();
+        // Publish to tree group, Current, and SettleDone only once the field is restored and FinishStart has adopted its cover.
+        started = true;
+        AddToGroup(Group);
+        Current = this;
         if (shotDir != null && player != null) { if (offline) PlanShots(); else PlanLiveTalk(); }
     }
 
@@ -589,10 +596,8 @@ public partial class FieldContents : Node3D
         return false;
     }
 
-    /// <summary>The field's contents in the tree (the mouse picks ask its action key).</summary>
+    /// <summary>The field's contents in the tree once started (the mouse picks ask its action key).</summary>
     public static FieldContents Current { get; private set; }
-
-    public override void _EnterTree() => Current = this;
 
     public override void _ExitTree()
     {
@@ -796,7 +801,7 @@ public partial class FieldContents : Node3D
     public static void LeaveForLogin(SceneTree tree, int map)
     {
         Ms2.Ui.FieldMoveCover.Raise();
-        if (tree.GetFirstNodeInGroup(Group) is FieldContents here && here.IsInsideTree()) here.CoverLeave(map);
+        if (tree.GetFirstNodeInGroup(Group) is FieldContents here && here.IsInsideTree() && here.started) here.CoverLeave(map);
     }
 
     void CoverLeave(int target)
@@ -841,7 +846,7 @@ public partial class FieldContents : Node3D
             if (xblock == null) GD.Print($"field move: map {map} is not in the data, the default field loads");
             return Net.LiveSession.Decorate(xblock == null ? null : new Travel.Move(map, xblock, 0, (tree.GetFirstNodeInGroup(Group) as FieldContents)?.fieldId ?? 0));
         }
-        if (tree.GetFirstNodeInGroup(Group) is FieldContents here && here.IsInsideTree() && here.player != null)
+        if (tree.GetFirstNodeInGroup(Group) is FieldContents here && here.IsInsideTree() && here.started && here.player != null)
         {
             here.BeginMove(map, Build, ready, abandoned);
             return;

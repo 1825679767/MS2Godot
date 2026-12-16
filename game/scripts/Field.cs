@@ -284,6 +284,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         {
             // Parse XBlock, flat definitions, and asset index off the main thread so the loading spinner never freezes
             // at 0% during heavy field loads (EntityWorldManager::LoadMap, worldservice_1.cpp:3320-3383).
+            _ = UiCode.RootPath;
             var loadTask = System.Threading.Tasks.Task.Run(() =>
             {
                 var a = AssetIndex.For(packs);
@@ -291,6 +292,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
                 var m = FieldMap.Load(packs, f, fieldName);
                 return (a, f, m);
             });
+            _ = loadTask.ContinueWith(static t => _ = t.Exception, System.Threading.Tasks.TaskContinuationOptions.OnlyOnFaulted);
             while (!loadTask.IsCompleted) await NextFrame();
             (assets, flats, map) = await loadTask;
         }

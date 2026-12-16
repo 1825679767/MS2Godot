@@ -75,4 +75,71 @@ public class LoadingProgressTests
         Assert.That(movie, Does.Contain("MaxRevealStepSeconds"),
             "LoadingMovie must clamp As3View advance delta during the reveal fade-out");
     }
+
+    static string Block(string text, string header)
+    {
+        int i = text.IndexOf(header, StringComparison.Ordinal);
+        Assert.That(i, Is.GreaterThanOrEqualTo(0), $"header not found: {header}");
+        int open = text.IndexOf('{', i);
+        Assert.That(open, Is.GreaterThanOrEqualTo(0));
+        int depth = 0;
+        for (int k = open; k < text.Length; k++)
+        {
+            if (text[k] == '{') depth++;
+            else if (text[k] == '}' && --depth == 0) return text[i..(k + 1)];
+        }
+        Assert.Fail($"unclosed block: {header}");
+        return "";
+    }
+
+    [Test]
+    public void MidLoadPublishStopCancelAndTaskGuardsHold()
+    {
+        var game = GameDir();
+
+        // HIGH 1: FieldContents stays unpublished until FinishStart; ServerMove & LeaveForLogin require started.
+        var contents = File.ReadAllText(Path.Combine(game, "scripts", "world", "FieldContents.cs"));
+        Assert.That(contents, Does.Contain("internal bool SettleDone => started && settleFrames < 0;"),
+            "SettleDone must be false until FinishStart completes");
+        Assert.That(Block(contents, "public FieldContents(PackSet packs, ModelBuilder builder, AssetIndex assets)"),
+            Does.Not.Contain("AddToGroup(Group)"),
+            "FieldContents must not join Group in constructor before FinishStart");
+        Assert.That(contents, Does.Not.Contain("public override void _EnterTree() => Current = this;"),
+            "FieldContents must not publish Current in _EnterTree before FinishStart");
+        var prepare = Block(contents, "public async System.Threading.Tasks.Task PrepareAsync(");
+        Assert.That(prepare, Does.Not.Contain("this.map =").And.Not.Contain("this.player =").And.Not.Contain("this.offline ="),
+            "PrepareAsync must not publish map/player/offline before FinishStart");
+        Assert.That(prepare, Does.Contain("catch (OperationCanceledException) { throw; }"),
+            "PrepareAsync must propagate OperationCanceledException when canceled mid-load");
+        var finish = Block(contents, "public void FinishStart(");
+        Assert.That(finish, Does.Contain("started = true;").And.Contain("AddToGroup(Group);").And.Contain("Current = this;"),
+            "FinishStart must publish started, Group, and Current");
+        Assert.That(Block(contents, "public static void LeaveForLogin("), Does.Contain("here.started"),
+            "LeaveForLogin must ignore unfinished FieldContents");
+        Assert.That(Block(contents, "public static void ServerMove("), Does.Contain("here.started"),
+            "ServerMove must ignore unfinished FieldContents");
+
+        // MED 2: LoadingMovie.Stop(false) overrides an in-flight Stop(true) and clears MaxAdvanceDelta.
+        var movie = File.ReadAllText(Path.Combine(game, "ui", "LoadingMovie.cs"));
+        var stop = Block(movie, "public void Stop(bool fade)");
+        Assert.That(stop, Does.Contain("if (!Active || (Stopping && fade)) return;"),
+            "LoadingMovie.Stop(false) must still run while Stopping");
+        Assert.That(stop, Does.Contain("int gen = ++stopGen;"),
+            "LoadingMovie.Stop must bump stopGen before branching on fade");
+        Assert.That(stop, Does.Contain("view.MaxAdvanceDelta = 0;"),
+            "LoadingMovie.Stop(false) must clear MaxAdvanceDelta");
+
+        // LOW 3: Field.LoadField initializes UiCode.RootPath on main thread and observes abandoned task faults.
+        var field = File.ReadAllText(Path.Combine(game, "scripts", "Field.cs"));
+        Assert.That(field, Does.Contain("_ = UiCode.RootPath;"),
+            "Field.LoadField must touch UiCode.RootPath on the main thread before Task.Run");
+        Assert.That(field, Does.Contain("TaskContinuationOptions.OnlyOnFaulted"),
+            "Field.LoadField must observe exceptions on an abandoned loadTask");
+
+        // LOW 4: FieldAudio.AdoptMusic preserves active SoundMusicEffect fade volume.
+        var audio = File.ReadAllText(Path.Combine(game, "audio", "FieldAudio.cs"));
+        Assert.That(Block(audio, "void AdoptMusic()"),
+            Does.Contain("if (soundMusicFade.IsFading) MusicVolume = c.MusicVolume;"),
+            "AdoptMusic must restore carried MusicVolume during an active SoundMusicEffect fade");
+    }
 }
