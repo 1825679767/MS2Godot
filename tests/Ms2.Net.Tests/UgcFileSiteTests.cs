@@ -74,12 +74,22 @@ public class UgcFileSiteTests
         Assert.That(Block(ugc, "public void Delete("), Does.Contain("GlobalUnderRoot(path)"));
         Assert.That(Block(ugc, "public bool Copy("), Does.Contain("to = GlobalUnderRoot(dst)"));
         Assert.That(Block(ugc, "public int MakeThumbnail("), Does.Contain("to = GlobalUnderRoot(dst)"));
+        Assert.That(Block(ugc, "public int ConvertTexture("), Does.Contain("UgcUploadFormat.EncodeDxt5Dds("));
+        var hud = File.ReadAllText(Path.Combine(game, "ui", "HudScene.cs"));
+        Assert.That(hud, Does.Contain("PrepareUploadAsync = Ms2Godot.Net.ProfileImageService.PrepareUgcUploadAsync"));
         var cam = File.ReadAllText(Path.Combine(game, "ui", "HudScene.UgcCamera.cs"));
         Assert.That(Block(cam, "bool SaveBackBuffer("), Does.Contain("Net.UgcFileService.GlobalUnderRoot(path)"));
         var svc = File.ReadAllText(Path.Combine(game, "net", "ProfileImageService.cs"));
         Assert.That(Block(svc, "static Texture2D Load("), Does.Contain("string g = UnderUgc(dir + name);").And.Contain("if (g == null) return null;"));
         Assert.That(Block(svc, "void Fetch("), Does.Contain("string targetGlobal = UnderUgc(dir + name);")
             .And.Contain("if (part == null || targetGlobal == null || UnderUgc(part) == null) { done(false); return; }"));
+        Assert.That(Block(svc, "public static void PrepareUgcUploadAsync("), Does.Contain("UgcFileService.GlobalUnderRoot(")
+            .And.Contain("Volatile.Read(ref svc.uploadGen)"));
+        Assert.That(Block(svc, "void CancelAllUploads("), Does.Contain("uploadPrepares.Clear();")
+            .And.Contain("uploadPrepares.Count == 0")
+            .And.Contain("Interlocked.Increment(ref uploadGen)"));
+        Assert.That(svc, Does.Contain("UgcUploadFormat.WriteStagedBytes(uploadWriteGate, () => UploadCancelled(gen)"));
+        Assert.That(svc, Does.Contain("UgcUploadFormat.ReadValidatedImage(srcGlobal, UgcFileService.MaxImageSide, out bytes, out kind);"));
     }
 
     [Test]
@@ -88,6 +98,38 @@ public class UgcFileSiteTests
         var svc = File.ReadAllText(Path.Combine(GameDir(), "net", "ProfileImageService.cs"));
         Assert.That(svc, Does.Contain("if (!Ms2.Ui.UgcPaths.SafeFileName(name)) return null;"));
         Assert.That(svc, Does.Contain("Ms2.Ui.UgcPaths.FileUnder(dir, name) == null"));
+    }
+
+    /// <summary>
+    /// Godot's BC/S3TC/BPTC/ETC/ASTC image compressors (CVTT, <c>_image_compress_bc_func</c>) are editor-only modules
+    /// and are absent from export templates (<c>template_release</c>), so runtime calls to <c>Image.Compress</c> or
+    /// <c>Image.CompressFromChannels</c> fail in exported builds (GitHub issue #137: UGC upload returned error 73).
+    /// No runtime source in game/ or src/ may call Godot's image compressor; DXT5 encoding uses <c>Dxt5Encoder</c>.
+    /// </summary>
+    [Test]
+    public void NoRuntimeCodeCallsGodotImageCompressors()
+    {
+        var root = Path.GetDirectoryName(GameDir())!;
+        var bad = new List<string>();
+        var callPattern = new Regex(@"\.(Compress|CompressFromChannels)\s*\(|Image\.CompressMode\b");
+        foreach (var dir in new[] { Path.Combine(root, "game"), Path.Combine(root, "src") })
+        {
+            foreach (var path in Directory.EnumerateFiles(dir, "*.cs", SearchOption.AllDirectories))
+            {
+                var rel = Path.GetRelativePath(root, path).Replace(Path.DirectorySeparatorChar, '/');
+                if (rel.StartsWith("game/.godot/", StringComparison.Ordinal) || rel.Contains("/obj/") || rel.Contains("/bin/")) continue;
+                var lines = File.ReadAllLines(path);
+                for (int i = 0; i < lines.Length; i++)
+                {
+                    var code = lines[i];
+                    int slash = code.IndexOf("//", StringComparison.Ordinal);
+                    if (slash >= 0) code = code[..slash];
+                    if (callPattern.IsMatch(code))
+                        bad.Add($"{rel}:{i + 1}: {lines[i].Trim()}");
+                }
+            }
+        }
+        Assert.That(bad, Is.Empty, "Godot Image.Compress/CompressFromChannels fails in exported builds: " + string.Join("; ", bad));
     }
 
     /// <summary>The text from <paramref name="header"/> to the end of its brace block.</summary>

@@ -115,12 +115,14 @@ public sealed class UgcFileService : IUgcFiles
         System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(to)!);
         if (png) return img.SavePng(to) == Error.Ok ? 0 : 0x49;
         int w = img.GetWidth(), h = img.GetHeight();
-        img.GenerateMipmaps();
-        // D3DFMT_DXT5 always (ugcmanager_1.cpp:462): Compress(S3Tc, Generic) would pick DXT1 for an opaque image
-        if (img.CompressFromChannels(Image.CompressMode.S3Tc, Image.UsedChannels.Rgba) != Error.Ok) return 0x49;
-        if (img.GetFormat() != Image.Format.Dxt5) return 0x49;
-        int mipCount = img.HasMipmaps() ? UgcUploadFormat.GetMipLevels(w, h) : 1;
-        var dds = UgcUploadFormat.BuildDds(w, h, mipCount, true, img.GetData());
+        int topBytes = w * h * 4;
+        var raw = img.GetData();
+        if (w <= 0 || h <= 0 || raw == null || raw.Length < topBytes) return 0x49;
+        // D3DFMT_DXT5 always (ugcmanager_1.cpp:462), encoded in managed C# because Godot's BC/S3TC compressor (CVTT,
+        // _image_compress_bc_func) is editor-only and absent from export templates.
+        // Non-multiple-of-4 dimensions return 0x40 (CUgcImageConverter::Convert, ugcmanager_1.cpp:716-718).
+        int err = UgcUploadFormat.EncodeDxt5Dds(raw.AsSpan(0, topBytes), w, h, out var dds);
+        if (err != 0) return err;
         try { System.IO.File.WriteAllBytes(to, dds); return 0; }
         catch (Exception) { return 0x49; }
     }

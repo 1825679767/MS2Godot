@@ -193,6 +193,12 @@ public class PoolThreadEngineCallTests
             "an off-thread UGC upload file read: the path is resolved and checked on the main thread (UgcFileService.Global) before " +
             "the task starts; ReadUploadFile (ProfileImages.ReadUploadFile) only calls System.IO.FileInfo and File.ReadAllBytes (no engine calls), " +
             "and _Process delivers the byte buffer back on the main thread"),
+        new("net/ProfileImageService.cs", "Task.Run(() => svc.PrepareUploadOffThread(job))", null,
+            "an off-thread UGC upload preparation: all source/destination paths are resolved and checked on the main thread " +
+            "(UgcFileService.Global / GlobalUnderRoot) before the task starts; file reads, header checks (UgcImageInfo), DDS fix " +
+            "(DdsPixels.ForGodotReader), managed DXT5 encoding (UgcUploadFormat.EncodeDxt5Dds), zlib compression and writes run outside " +
+            "the gate; Godot Image decode/resize/SavePngToBuffer runs and disposes under EngineCalls.Gate while !dropped && !EngineCalls.Closed, " +
+            "and _Process delivers the immutable UgcPrepareOutcome back on the main thread"),
         new("net/BannerImageService.cs", "Task.Run(() => DecodeOffThread(g, gen, into))", null,
             "a downloaded web banner image: capped file read and UgcImageInfo header check outside the gate, then Image decode " +
             "and handoff via BannerDecodeGate under EngineCalls.Gate while quit has not closed it and the decode generation is " +

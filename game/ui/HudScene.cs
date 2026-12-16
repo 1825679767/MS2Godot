@@ -5324,6 +5324,7 @@ public partial class HudScene : Node, IUiStageHost
             ChatLine = text => ChatLog.AddSystemLine(text, Ms2.Ui.Hud.TalkKind.SystemNotice),   // FUN_1412751b0(text, 0x14)
             Post = Ms2Godot.Net.ProfileImageService.Post,
             ReadFileAsync = Ms2Godot.Net.ProfileImageService.ReadUgcFileAsync,
+            PrepareUploadAsync = Ms2Godot.Net.ProfileImageService.PrepareUgcUploadAsync,
             CancelPosts = Ms2Godot.Net.ProfileImageService.CancelUploads,
             FindItemId = uid => Ms2Godot.Net.LiveSession.Instance?.Items.Get(uid)?.Id ?? 0,
             SendProfileKey = key => Ms2Godot.Net.LiveSession.Instance?.SendUgc(new Ms2.Net.Packets.UgcProfileImageRequest(key)),
