@@ -3704,7 +3704,7 @@ public sealed partial class NpcLayer
             if (i.Vibrate.Active)
             {
                 var off = System.Numerics.Vector3.Zero;
-                i.Visual.Position = i.Vibrate.Update(Now, ref off, Rand) ? i.VisualBase + G(off) : i.VisualBase;
+                i.Visual.Position = i.Vibrate.Update(Now, ref off, Rand, Settings.OriginalHitShake) ? i.VisualBase + G(off) : i.VisualBase;
             }
             // the CNpc update's ride (:2425): at the owner's Ride_A node each frame, after the shake
             if (i.RideOwner != 0) RideStep(i);
