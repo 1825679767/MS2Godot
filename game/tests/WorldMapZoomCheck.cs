@@ -43,13 +43,20 @@ public partial class WorldMapZoomDriver : Node
     double lastFortressX;
     AsDisplayObject fortress;
     readonly ulong startMs = Time.GetTicksMsec();
+    ulong traceStartMs;
+
+    /// <summary>A run on a display draws every frame, so FramePreDraw checks what each drawn frame shows; a headless run draws
+    /// nothing and the driver calls the check itself once per frame, after the HUD and the movie (its process priority).</summary>
+    static readonly bool Drawn = DisplayServer.GetName() != "headless";
+
+    public WorldMapZoomDriver() { ProcessPriority = int.MaxValue; }   // after HudScene._Process and As3View._Process
 
     static object Get(object o, string name) => o?.GetType().GetField(name, Private)?.GetValue(o);
     void Toggle() => hud.GetType().GetMethod("ToggleWorldMap", Private)!.Invoke(hud, null);
 
     void Finish(bool ok, string what)
     {
-        if (fortress != null) { RenderingServer.FramePreDraw -= PreDraw; fortress = null; }
+        if (fortress != null) { if (Drawn) RenderingServer.FramePreDraw -= PreDraw; fortress = null; }
         if (bad.Count > 0) { ok = false; what += "; " + string.Join("; ", bad); }
         GD.Print("world map zoom: " + (ok ? "ok " : "FAIL ") + what);
         GetTree().Quit(ok ? 0 : 1);
@@ -109,6 +116,7 @@ public partial class WorldMapZoomDriver : Node
         Zoom.StepTo(TraceSteps[traceAt], WorldMapZoom.MaskX + WorldMapZoom.MaskWidth / 2, WorldMapZoom.MaskY + WorldMapZoom.MaskHeight / 2);
         drawn = badMask = badPoint = fortressMoves = 0;
         lastFortressX = fortress.x;
+        traceStartMs = Time.GetTicksMsec();
     }
 
     string FortressAt()
@@ -239,12 +247,15 @@ public partial class WorldMapZoomDriver : Node
                 if (fortress == null) { Finish(false, "no sky fortress tile made"); return; }
                 Host.Set(Host.Get(Host.Get(Host.Entity, "m_skyFortressMode"), "m_toggle"), "selected", true);
                 map.OnCallback("onclickskyfortressmode", new object[] { true });
-                RenderingServer.FramePreDraw += PreDraw;
+                if (Drawn) RenderingServer.FramePreDraw += PreDraw;
                 traceAt = 0; StartTrace();
                 stage = 8;
                 return;
             case 8:
-                if (drawn < 90) return;
+                if (!Drawn) PreDraw();
+                // 90 frames and at least 10 of the movie's 50 ms fortress timer ticks (headless frames are not capped); a fortress that
+                // stops moving fails below after 10 s
+                if (drawn < 90 || (fortressMoves < 10 && Time.GetTicksMsec() - traceStartMs < 10_000)) return;
                 GD.Print($"world map zoom: tracing at step {Zoom.Step} (scale {Zoom.Scale:0.####}): {drawn} frames drawn, fortress moved {fortressMoves}, "
                          + $"bad mask {badMask}, off its point {badPoint}, fortress at {FortressAt()}");
                 if (fortressMoves < 10) bad.Add($"tracing at step {Zoom.Step}: the fortress moved {fortressMoves} times");
