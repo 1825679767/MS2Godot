@@ -513,6 +513,8 @@ public partial class InteractDrawsCheck : Node
         }
         if (meshChecked == 0) fails.Add("noOutline: 02020301_bf had no MultiMesh MS2InteractMesh with a noOutline mesh");
         GD.Print($"interact draws check: noOutline verified on {actorModelsChecked} actor models ({ddsLightsChecked} Dance Dance Stop lights, {actorNoOutlineSkipped} noOutline skipped) and {meshChecked} MultiMesh interact mesh ({meshSkipped} noOutline skipped)");
+    }
+
     static int CountOutlines(Node n)
     {
         if (n == null || !GodotObject.IsInstanceValid(n)) return 0;
