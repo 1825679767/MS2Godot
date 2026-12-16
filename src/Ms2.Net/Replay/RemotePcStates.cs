@@ -1091,7 +1091,7 @@ public sealed class RemotePcStates
     struct HeldRecord { public SyncRecord R; public double S; }
     readonly List<HeldRecord> held = new();
     double lastStamp = double.NegativeInfinity; float lastRecordTime, lastDt;
-    bool lastMoved;                               // the last record had a move input: the next one follows it at once
+    bool lastTiles;                               // the last record is followed at once by the next one (Tiles)
     Vector3 shownAt;                              // the position at the end of the last frame
     SmoothOffset smooth;
 
@@ -1105,10 +1105,26 @@ public sealed class RemotePcStates
     public int Smoothed { get; private set; }
 
     /// <summary>
+    /// Whether the sender made its next record the moment this one ended, so the next one's stamp is this one's plus its
+    /// time. MyPC::FUN_141524a80 (mypc.cpp:2286-2370) flushes a record once it is 100 ms old (CTrafficOptimizer,
+    /// trafficoptimizer.cpp:33-63) and makes a new one on a change of state, move or target yaw, after a second, or when
+    /// the state's vfunc_22 asks: Walk and Glide ask every frame (statewalk.cpp:393, stateglide.cpp:276), Grab too
+    /// (statedatagrabtarget.cpp:157-161), so their moving records follow one another. Swim asks only on a sub change
+    /// (stateswim.cpp:273-288) and a standing PC sends nothing new for a second: their 100 ms record is followed by a gap
+    /// of up to 0.9 s, which is not lateness. A record cut short of the 100 ms by a new one tiles in any state.
+    /// </summary>
+    static bool Tiles(SyncRecord r)
+    {
+        if (r.Move == Vector2.Zero) return false;
+        if (r.Time < 0.095f) return true;   // cut short by the next record
+        return r.State is 2 or 0x1e or 0x2b;  // Walk, Glide, Grab (PlayerFallReturn.StateId)
+    }
+
+    /// <summary>
     /// A record read from the wire: through the playout when there is a clock (<see cref="Playout"/>), else straight to
     /// the client's queue (<see cref="Push"/>). The stamp is the last record's stamp plus its time when that is no more than
-    /// <see cref="NpcPlayout{T}.MaxLateness"/> ago and the last record moved the PC (the sender sent one record after
-    /// the other; the gap is the record's lateness, a sample for the clock), else the record is taken to be as late as
+    /// <see cref="NpcPlayout{T}.MaxLateness"/> ago and the sender made this record as the last one ended
+    /// (<see cref="Tiles"/>; the gap is the record's lateness, a sample for the clock), else the record is taken to be as late as
     /// records typically are (the sender stood and sent nothing). A stamp is never after the record is read.
     /// </summary>
     public void Receive(SyncRecord r)
@@ -1116,13 +1132,13 @@ public sealed class RemotePcStates
         if (Playout == null) { Push(r); return; }
         double now = bodyTime;
         double s = lastStamp + lastRecordTime;
-        bool chained = lastMoved && s >= now - NpcPlayout<int>.MaxLateness;
+        bool chained = lastTiles && s >= now - NpcPlayout<int>.MaxLateness;
         if (!chained) s = now - Playout.Typical;
         s = Math.Clamp(s, now - NpcPlayout<int>.MaxLateness, now);
         if (chained) Playout.Sample(Math.Max(0, now - s - lastDt));   // read at the frame after it came: up to a frame is not lateness
         lastStamp = s;
         lastRecordTime = r.Time;
-        lastMoved = r.Move != Vector2.Zero;
+        lastTiles = Tiles(r);
         if (held.Count == 0 && s + Playout.Delay <= now) { Push(r); return; }
         held.Add(new HeldRecord { R = r, S = s });
     }

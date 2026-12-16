@@ -132,6 +132,39 @@ public class PcPlayoutTests
         Assert.That(st.Queued, Is.EqualTo(2));
     }
 
+    /// <summary>Records read on time, one every <paramref name="gap"/> s for 30 s; the clock's delay after.</summary>
+    static double DelayAfter(int state, float time, double gap)
+    {
+        var clock = new PlayoutClock();
+        var (_, st) = Standing(clock);
+        const float dt = 1f / 60;
+        double next = 0;
+        var at = P;
+        for (int f = 0; f < 30 * 60; f++)
+        {
+            clock.Tick(dt);
+            if (f * dt >= next)
+            {
+                st.Receive(RemotePcStatesTests.Rec(state, state == 27 ? 0x84 : 0x18, at, new Vector2(0, 1), time));
+                at += new Vector3(0, 30, 0); next += gap;
+            }
+            st.Update(dt);
+        }
+        TestContext.Progress.WriteLine($"state {state} record {time * 1000:0} ms every {gap * 1000:0} ms: delay {clock.Delay * 1000:0} ms");
+        return clock.Delay;
+    }
+
+    [Test]
+    public void ASwimmerOnASteadyConnectionGetsNoDelay()
+    {
+        // Swim makes a record on a sub change or once a second (stateswim.cpp:273-288): a 100 ms record and then a gap,
+        // read on time; the gap is not lateness
+        Assert.That(DelayAfter(27, 0.1f, 0.35), Is.EqualTo(0), "swim records a third of a second apart");
+        Assert.That(DelayAfter(27, 0.1f, 0.45), Is.EqualTo(0), "swim records almost half a second apart");
+        // a run record every 0.1 s read on time: chained, no lateness either
+        Assert.That(DelayAfter(2, 0.1f, 0.1), Is.EqualTo(0), "run records one after the other");
+    }
+
     static void Play(RemotePcStates st, SyncRecord r)
     {
         st.Receive(r);
