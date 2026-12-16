@@ -629,6 +629,33 @@ public partial class TalkCinematicTests
         Assert.That(rt.Errors, Is.Empty);
     }
 
+    /// <summary>The next key during a reward page's reveal (talk_movie_reward plays about a second before playButton) runs the
+    /// reveal to its end: every reward item is in, the talk is complete, and nothing is sent; the next press completes the
+    /// quest.</summary>
+    [Test]
+    [GameData]
+    public void TheNextKeySkipsTheRewardReveal()
+    {
+        var (h, c, p, rt) = Load(new() { Script = "Well done.", QuestId = Quest }, 7, x =>
+        {
+            x.QuestOf = q => q == Quest ? new("A New Path", 10, "_epic") : null;
+            x.QuestRewardOf = q => q == Quest ? NewPathReward() : null;
+        });
+        var done = new List<(int, int, int)>();
+        c.SendQuestComplete += (q, n, ch) => done.Add((q, n, ch));
+        var reward = (AsMovieClip)h.Get(h.FindNamed("m_rewardItem1"), "parent");
+        Assert.That(c.IsTalkComplete, Is.False, "the reveal is playing");
+        Assert.That(reward.isPlaying, Is.True);
+        c.Key(TalkCinematicController.TalkKey.Next);
+        Assert.That(c.IsTalkComplete, Is.True, "the reveal ran to playButton");
+        Assert.That(reward.currentFrame, Is.EqualTo(59), "it stops where the movie stops it");
+        Assert.That(Rt.ToNumber(h.Get(h.FindNamed("m_rewardItem1"), "alpha")), Is.EqualTo(1), "frame 19's script ran");
+        Assert.That(done, Is.Empty, "the skip press sends nothing");
+        c.Key(TalkCinematicController.TalkKey.Next);
+        Assert.That(done, Is.EqualTo(new[] { (Quest, Guard, 0) }), "the next press completes");
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
     [Test]
     [GameData]
     public void TheSelectListsTheQuestsThenTheTalk()

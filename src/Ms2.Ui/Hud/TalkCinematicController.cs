@@ -532,6 +532,7 @@ public sealed class TalkCinematicController : UiController
             if (Host.Entity == null) return;             // SkipTalk (uitalkcinematic.cpp:501-502): nothing without the entity
             Host.Invoke("onSkip");
             PlaySystemSound?.Invoke(NextKeySound);       // SkipTalk (uitalkcinematic.cpp:504-505)
+            SkipRewardReveal();
             return;
         }
         if (Host.Entity == null) return;
@@ -542,6 +543,33 @@ public sealed class TalkCinematicController : UiController
             return;
         }
         component?.Message(msg);
+    }
+
+    /// <summary>
+    /// DELIBERATE DEPARTURE (reward skip): a reward page's talk is complete only when its reward clip (TalkScriptReward:
+    /// talk_movie_reward, the maid ones) reaches the frame that stops it and dispatches playButton (frame 59, about a second;
+    /// TalkScript.onButtonPlay then calls OnTalkComplete), and TalkCinematic.onSkip is empty, so the next key only played its
+    /// sound meanwhile. Here that press runs the clip to that frame: each frame on the way runs its script (the reward items
+    /// come in), and the talk completes; the next press acts on the page as before. A clip not yet started by
+    /// onScriptComplete is left alone.
+    /// </summary>
+    void SkipRewardReveal()
+    {
+        var script = Host.Invoke(Host.Get(Host.Entity, "m_container"), "getChildByName", "m_script");
+        if (Host.Get(script, "m_container") is not AsContainer box) return;
+        for (int i = 0; i < box.numChildren; i++)
+        {
+            if (box.getChildAt(i) is not AsMovieClip clip || !clip.isPlaying || !IsRewardClip(clip)) continue;
+            while (!talkComplete && clip.currentFrame < clip.totalFrames) clip.gotoAndStop(clip.currentFrame + 1);
+            return;
+        }
+    }
+
+    bool IsRewardClip(AsMovieClip clip)
+    {
+        for (var c = Host.RT.ClassOf(clip); c != null; c = c.Super)
+            if (c.LocalName == "TalkScriptReward") return true;
+        return false;
     }
 
     /// <summary>The page a next on the shown page leads to, when it can be shown ahead (<see cref="PredictNext"/>): a plain next page,
