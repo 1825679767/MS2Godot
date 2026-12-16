@@ -33,12 +33,16 @@ public sealed class NxController
     public Rid IgnoreBody;
 
     /// <summary>
-    /// The climbables' body (ladder and rope NIF meshes, FieldBuilder.ClimbBodies) the up pass passes through while a jump
-    /// off a ladder rises: the player sets this on the jump and clears it when the jump ends (Player.LadderUpdate); the
-    /// side and down passes still meet it. Not the client's: its capsule takes the rung 20 out from the base, 5 into the
-    /// ladder's own mesh, and a straight jump there stalls under the next segment's bottom face (GitHub issue #158).
+    /// The bodies of a ladder's vertical stack (ladder and rope NIF meshes, FieldBuilder.ClimbBodies, gathered at load in
+    /// Climbables.Climb.StackBodies) the up pass passes through while a jump off that ladder rises: the player sets this
+    /// on the jump and clears it to null when the jump ends (Player.LadderUpdate); the side and down passes still meet
+    /// them. A deviation from the client, for a bug (GitHub issue #158): the capsule takes the rung 20 out from the base,
+    /// 5 into the ladder's own mesh, and the straight jump there (stateladder.cpp:254-260) stalled under the next segment's
+    /// bottom face. The whole stack, not the rung's own body: a trigger or vibrate ladder's segments each have a body of
+    /// their own and a stack can span two collision groups, and a jump that skipped only its own segment glanced off the
+    /// next one's lower corner.
     /// </summary>
-    public Rid IgnoreClimb;
+    public Rid[] IgnoreClimb;
     bool upPass;   // the up pass runs (IgnoreClimb applies)
 
     // One query and one exclude list for this controller, reused: a new RefCounted query and Array per sweep is finalizable
@@ -52,7 +56,7 @@ public sealed class NxController
         excludeList.Clear();
         excludeList.Add(body.GetRid());
         if (ignoreBody && IgnoreBody.IsValid) excludeList.Add(IgnoreBody);
-        if (ignoreBody && upPass && IgnoreClimb.IsValid) excludeList.Add(IgnoreClimb);
+        if (ignoreBody && upPass && IgnoreClimb != null) foreach (var r in IgnoreClimb) excludeList.Add(r);
         for (int i = 0; ignoreBody && i < startSkips; i++) excludeList.Add(startSkip[i]);
         var q = shapeQuery;
         q.Shape = shapeNode.Shape;
@@ -142,9 +146,11 @@ public sealed class NxController
 
         // UP PASS (:1027-1062): no callbacks; skipped by the walk experiment
         validateCallback = false;
+        bool upHit;
+        int n;
         upPass = true;
-        bool upHit = !walkExperiment && DoSweepTest(up, MaxIter, out int n, false, MinDist) && n > 0;
-        upPass = false;
+        try { upHit = !walkExperiment && DoSweepTest(up, MaxIter, out n, false, MinDist) && n > 0; }
+        finally { upPass = false; }
         if (upHit)
         {
             flags |= Hit.Up;
@@ -315,7 +321,8 @@ public sealed class NxController
     readonly PhysicsTestMotionParameters3D endMotion = new() { MaxCollisions = 8 };
     readonly PhysicsTestMotionResult3D motionResult = new();
     readonly Godot.Collections.Array<Rid> motionExclude = new();
-    Rid motionExcluded, climbExcluded;
+    Rid motionExcluded;
+    Rid[] climbExcluded;   // the IgnoreClimb array motionExclude holds (by reference): null outside a ladder jump's up pass
 
     const float CastMargin = 1e-4f;             // test_body_motion's least margin (TEST_MOTION_MARGIN_MIN_VALUE)
     const float ProbeMotion = 1e-4f;            // a probe's own motion: test_body_motion divides by the motion's length
@@ -407,12 +414,12 @@ public sealed class NxController
     /// </summary>
     Contact? Sweep(Vector3 from, Vector3 dir, float length)
     {
-        var climb = upPass ? IgnoreClimb : default;
-        if (motionExcluded != IgnoreBody || climbExcluded != climb)
+        var climb = upPass ? IgnoreClimb : null;
+        if (motionExcluded != IgnoreBody || !ReferenceEquals(climbExcluded, climb))
         {
             motionExclude.Clear();
             if (IgnoreBody.IsValid) motionExclude.Add(IgnoreBody);
-            if (climb.IsValid) motionExclude.Add(climb);
+            if (climb != null) foreach (var r in climb) motionExclude.Add(r);
             motion.ExcludeBodies = motionExclude;
             endMotion.ExcludeBodies = motionExclude;
             motionExcluded = IgnoreBody;

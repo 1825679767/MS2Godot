@@ -259,6 +259,7 @@ public partial class Player : CharacterBody3D
         fallTimerRunning = false;
         fallStartY = float.NaN;
         ClearHitReport();                 // FUN_1416629d0 clears the hit report after placing the PC
+        if (nx != null) nx.IgnoreClimb = null;   // a ladder jump's pass through the stack ends here too (Enter returns early when dead)
         Enter(MoveState.Idle);
     }
 
@@ -789,7 +790,7 @@ public partial class Player : CharacterBody3D
         // StateFall::vfunc_5 unless it is the land (statefall.cpp:133-143)
         if ((old == MoveState.Jump && s is not (MoveState.Fall or MoveState.Land)) || (old == MoveState.Fall && s != MoveState.Land))
             fallStartY = float.NaN;
-        if (old == MoveState.Jump && nx != null) nx.IgnoreClimb = default;   // the jump off a ladder (LadderUpdate) has ended
+        if (old == MoveState.Jump && nx != null) nx.IgnoreClimb = null;   // the jump off a ladder (LadderUpdate) has ended
         if (old == MoveState.Jump) { jumping = false; baseSpeed = jumpSavedSpeed; StateChangeOut?.Invoke(1, 6, new Vector3(GlobalPosition.X, -GlobalPosition.Z, GlobalPosition.Y)); }   // StateJump::vfunc_5 (statejump.cpp:157: SendStateChange(1, 6))
         if (old == MoveState.Ladder) { ladder = null; ClearHitReport(); }   // StateLadder::vfunc_5 clears the hit report
         if (old == MoveState.Rope) rope = null;
@@ -881,6 +882,7 @@ public partial class Player : CharacterBody3D
         kVel = Vector3.Zero;
         airTime = 0;
         fallTimerRunning = false;
+        if (nx != null) nx.IgnoreClimb = null;   // no ladder jump: its up pass meets the ladders again (LadderUpdate sets it after)
     }
 
     /// <summary>PCBase::vfunc_99: in the air for longer than the delay and more than 0.3 m above the ground.</summary>
@@ -1277,12 +1279,14 @@ public partial class Player : CharacterBody3D
             var d = WorldDir(rawInput);
             if (rawInput.X == 0 && rawInput.Y > 0) d = Vector3.Zero;
             moveDir = d == Vector3.Zero ? Vector3.Zero : MoveInputDir(rawInput);
-            var off = ladder.Body;
+            var off = ladder.StackBodies;
             StartJump(d, d != Vector3.Zero, 0x21);
-            // the jump rises through the ladders' meshes until it ends (NxController.IgnoreClimb): the rung puts the
-            // capsule 5 into its own ladder's mesh and 4 under the next segment's bottom face, where a straight jump
-            // stalls in the sweep's skin and the held up key takes the same rung again (GitHub issue #158)
-            if (nx != null) nx.IgnoreClimb = off;
+            // Deviation from the client, for a bug (GitHub issue #158): the jump's up pass skips the meshes of the ladder's
+            // stack until it ends (NxController.IgnoreClimb). The straight jump of stateladder.cpp:254-260 starts on the
+            // rung with the capsule 5 into its own ladder's mesh and 4 under the next segment's bottom face, where it
+            // stalled in the sweep's skin and the held up key took the same rung again: on the spot, no jump. The side and
+            // down passes still meet the ladder
+            if (State == MoveState.Jump && nx != null) nx.IgnoreClimb = off;
             return;
         }
         if (LadderOff && Ray(GlobalPosition, Vector3.Down, MoveConfig.UnlimitedRay, GroundGroups) != null) { Enter(MoveState.Fall); return; }

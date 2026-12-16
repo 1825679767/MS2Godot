@@ -196,8 +196,10 @@ public sealed partial class FieldBuilder
     public readonly Dictionary<FieldEntity, TriggerCollider> TriggerColliders = new();
     /// <summary>
     /// The body holding the NIF PhysX meshes of the field's ladder and rope entities (one per collision group, the chunk
-    /// bodies' layers), by entity: a jump off a ladder passes through them (NxController.IgnoreClimb, GitHub issue #158).
-    /// A climbable whose colliders have a body of their own (a trigger mesh) names that one.
+    /// bodies' layers), by entity: a jump off a ladder passes through its stack's bodies (Climbables.Climb.StackBodies,
+    /// NxController.IgnoreClimb, GitHub issue #158). A climbable whose colliders have a body of their own (a trigger or
+    /// vibrate mesh) names that one. Ropes are in only for completeness: retail ropes have no PhysX meshes (0 of 8266 on
+    /// the KMS data, 0 of 8029 on GMS2), so the rope jump (PlayerRope) has nothing to pass through and sets none.
     /// </summary>
     public readonly Dictionary<FieldEntity, FieldBody> ClimbBodies = new();
 
