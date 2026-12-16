@@ -113,6 +113,19 @@ public static class CameraOptions
     /// narrower windows, and caps at 16:9 on ultrawide 21:9/32:9 so side walls do not falsely push the camera in.</summary>
     public static float BlockedCheckAspect(float viewportAspect) => MathF.Min(viewportAspect, 16f / 9f);
 
+    /// <summary>Half-extents (HalfW, HalfH) for CTargetCameraMode::vfunc_38's blocked-near-plane probe.
+    /// Preserves retail's <c>near * tan(modeFov)</c> formula bit-for-bit when <paramref name="extraFovDeg"/> == 0; when an
+    /// Experimental FOV offset is active, uses the un-offset <paramref name="baseModeFovDeg"/> (clamped below 80 deg) so
+    /// wide Experimental FOVs reaching 90 deg cannot hit the <c>tan(90 deg)</c> asymptote.</summary>
+    public static (float HalfW, float HalfH) BlockedCheckHalfExtents(
+        float modeFovDeg, float baseModeFovDeg, int extraFovDeg, float viewportAspect, float nearClip)
+    {
+        float fov = extraFovDeg == 0 ? modeFovDeg : Math.Clamp(baseModeFovDeg, MinFinalFovDeg, 80f);
+        float tan = MathF.Tan(fov * (MathF.PI / 180f));
+        float asp = BlockedCheckAspect(viewportAspect);
+        return (nearClip * tan * asp, nearClip * tan);
+    }
+
     /// <summary>The camera speed step as the loose constants' scale: m_n04 / 100 (gameoption.cpp:513; camera.cpp:1838).</summary>
     public static float LooseScale(GameOption.Camera c) => c.CameraLooseStep / 100.0f;
 

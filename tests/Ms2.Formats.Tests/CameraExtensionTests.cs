@@ -101,4 +101,43 @@ public class CameraExtensionTests
         Assert.That(CameraOptions.BlockedCheckAspect(16f / 9f), Is.EqualTo(16f / 9f).Within(1e-5f));
         Assert.That(CameraOptions.BlockedCheckAspect(32f / 9f), Is.EqualTo(16f / 9f).Within(1e-5f));
     }
+
+    [Test]
+    public void BlockedCheckHalfExtentsAvoidsTan90AsymptoteAndMatchesRetailAtZeroOffset()
+    {
+        const float near = 10f;
+        const float asp = 16f / 9f;
+
+        // Default offset 0: bit-for-bit retail tan(modeFov)
+        var (hw0, hh0) = CameraOptions.BlockedCheckHalfExtents(45f, 45f, 0, asp, near);
+        float retailTan = MathF.Tan(45f * (MathF.PI / 180f));
+        Assert.That(hh0, Is.EqualTo(near * retailTan));
+        Assert.That(hw0, Is.EqualTo(near * retailTan * asp));
+
+        // Experimental +45 offset pushing modeFov to 90 deg must use un-offset baseModeFov (45 deg), not tan(90 deg) = -2.28e7
+        var (hw90, hh90) = CameraOptions.BlockedCheckHalfExtents(90f, 45f, 45, asp, near);
+        Assert.That(hh90, Is.EqualTo(hh0));
+        Assert.That(hw90, Is.EqualTo(hw0));
+        Assert.That(float.IsFinite(hh90) && hh90 > 0f && hh90 < 100f, Is.True);
+
+        // Even extreme baseModeFov=90 with offset != 0 stays clamped, positive, and finite
+        var (hwExt, hhExt) = CameraOptions.BlockedCheckHalfExtents(90f, 90f, 45, asp, near);
+        Assert.That(float.IsFinite(hhExt) && hhExt > 0f && hhExt < 100f, Is.True);
+        Assert.That(float.IsFinite(hwExt) && hwExt > 0f && hwExt < 200f, Is.True);
+    }
+
+    [Test]
+    public void HomeCameraClampDistancePullsCameraInWhenZoomOutScaleShrinks()
+    {
+        var h = new HomeCameraMode { Setting = new FieldCamera { Distance = 1000f }, ExtraDistance = 200f, ZoomOutScale = 2.0f };
+        h.Enter(new Vector3(0, -1, 0.5f), Vector3.UnitZ, Vector3.Zero);
+        var view = new OpenView();
+        for (int i = 0; i < 120; i++) h.Update(Vector3.Zero, 1f / 60f, -1, view);
+        Assert.That(h.Distance, Is.GreaterThan(1500f));
+
+        // Shrinking ZoomOutScale back to 1.0 and calling ClampDistance pulls Distance to MaxZoom + ExtraDistance = 1200
+        h.ZoomOutScale = 1.0f;
+        h.ClampDistance();
+        Assert.That(h.Distance, Is.EqualTo(1200f).Within(1e-4f));
+    }
 }

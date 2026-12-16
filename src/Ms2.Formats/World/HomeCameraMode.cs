@@ -110,6 +110,17 @@ public sealed class HomeCameraMode
     /// read by ours.</summary>
     public void SetMaxZoom(float farthest) => MaxZoom = farthest;
 
+    /// <summary>Clamps <see cref="Distance"/> into <see cref="Nearest"/>..<see cref="Farthest"/> after <see cref="ZoomOutScale"/> decreases.</summary>
+    public void ClampDistance()
+    {
+        if (Distance <= Farthest) return;
+        Distance = Farthest;
+        dir.Y = MathF.Cos(AngleAt(Distance));
+        if (upIsMs2Y) dir.Y = 1f;
+        eyeOffset = dir * Distance;
+        PlacedEye = Look + eyeOffset;
+    }
+
     /// <summary>vfunc_27 (@0x140b66690, :420-428): the look point's height above the player at distance <paramref name="dist"/>.</summary>
     public float HeightAt(float dist)
     {
