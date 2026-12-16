@@ -301,6 +301,7 @@ public partial class HudScene : Node, IUiStageHost
         // the same for the mini game sub scene (0x6200022) Mapleopoly or card reverse holds while open
         blueMarble?.LeaveSceneAtHudExit();
         cardReverse?.LeaveSceneAtHudExit();
+        questGuideSide?.SavePageIndex();   // UIQuestGuideDialog::vfunc_67 (@0x141aa9cb0): persist tracker page per character across scene reloads
         CleanupAdPush();
         UnhookCubePalette();             // the build palette's movie goes with the scene; the session's hooks into it go here
         // the same for the world map's tile reads: a map still open here has no close to drop the ones no frame took, and the
@@ -2952,6 +2953,7 @@ public partial class HudScene : Node, IUiStageHost
 
     // ---- quest guide: uiquestguidedialog run by its own ActionScript, UIQuestGuideDialog's C++ side as QuestGuideController --
 
+    static readonly Dictionary<long, int> questGuidePages = new();   // UIQuestGuideDialog::m_pageIndex (+0x1d0, uiquesteventlistener.h:123)
     MovieDialog questGuide;
     Ms2.Ui.Hud.QuestGuideController questGuideSide;
 
@@ -2987,6 +2989,8 @@ public partial class HudScene : Node, IUiStageHost
             Missions = fieldMissions,
             ParentField = f => meta.ParentFields.TryGetValue(f, out int p) ? p : null,
             FieldId = xblockFieldId,
+            CharacterId = () => Ms2Godot.Net.LiveSession.Instance?.CharacterId ?? 0,
+            SavedPages = questGuidePages,
             GotoButtons = (d, q) => QuestCommon.Buttons(d, q, QuestInputs(), meta, log.State, hudModel.Tables.DungeonRooms),
             FeatureOn = id => id >= 1 && id <= Ms2.Ui.FeatureTable.Names.Length && Ms2.Ui.LobbyFeatures.IsEnabledByName(assets.Packs, Ms2.Ui.FeatureTable.Names[id - 1]),
             PageCount = constants.Int("QuestGuidePageCount", 4),

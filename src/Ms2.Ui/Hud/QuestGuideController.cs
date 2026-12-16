@@ -35,6 +35,13 @@ public sealed class QuestGuideController : UiController
     public Func<int, int?> ParentField;
     /// <summary>WorldService::GetFieldId.</summary>
     public int FieldId;
+    /// <summary>Local character id (DAT_143ab2828, uiquesteventlistener.cpp:166, 371, 398) keying the saved tracker page.</summary>
+    public Func<long> CharacterId = () => 0;
+    /// <summary>
+    /// UIQuestGuideDialog::m_pageIndex (@0x1d0, uiquesteventlistener.h:123): saved 0-based page index per character id,
+    /// shared across dialog close/reopen and scene reloads when supplied by the host.
+    /// </summary>
+    public IDictionary<long, int> SavedPages;
     /// <summary>The goto buttons of a quest (SetQuestGotoButtons' checks, QuestCommon); null = the array is not set.</summary>
     public Func<QuestData, QuestRecord, List<string>> GotoButtons;
     /// <summary>CFeatureManager::IsFeatureEnabled by id.</summary>
@@ -92,21 +99,45 @@ public sealed class QuestGuideController : UiController
     readonly TraceResult navigationResult = new();
 
     /// <summary>
-    /// OnLoadComplete (uiquesteventlistener.cpp:391): UIDialog's, setMaxEntity(QuestGuidePageCount, QuestGuideMaxCount),
-    /// the saved page (m_pageIndex, none: 0); with feature 0x77 (QuestNavigation) the movie's updateNavigation is kept and
-    /// its m_funcGetNavigation set to <see cref="GetNavigation"/> (:404-408); then BuildAll.
+    /// OnLoadComplete (@0x141aa9f60, uiquesteventlistener.cpp:391): UIDialog's, setMaxEntity(QuestGuidePageCount,
+    /// QuestGuideMaxCount), the per-character saved page (m_pageIndex.Lookup(DAT_143ab2828), none: 0); with feature 0x77
+    /// (QuestNavigation) the movie's updateNavigation is kept and its m_funcGetNavigation set to <see cref="GetNavigation"/>
+    /// (:404-408); then BuildAll.
     /// </summary>
     public override void OnLoadComplete()
     {
         base.OnLoadComplete();
         Host.Invoke("setMaxEntity", PageCount, MaxCount);
-        Host.Set(Host.Entity, "m_pageIndex", 0);
+        Host.Set(Host.Entity, "m_pageIndex", SavedPageIndex());
         recommendQuest = 0;
         navigation = FeatureOn(QuestNavigationFeature);
         if (navigation) Host.Set(Host.Entity, "m_funcGetNavigation", (Func<object[], object>)GetNavigation);
         loadedBarsY = BarsY();
         BuildAll();
     }
+
+    /// <summary>
+    /// UIQuestGuideDialog::vfunc_67 (@0x141aa9cb0, uiquesteventlistener.cpp:367-372): records the movie's current
+    /// m_pageIndex for the local character id (DAT_143ab2828) before closing.
+    /// </summary>
+    public override void Close()
+    {
+        SavePageIndex();
+        base.Close();
+    }
+
+    /// <summary>Saves the movie's current m_pageIndex for <see cref="CharacterId"/> (vfunc_67, uiquesteventlistener.cpp:369-372).</summary>
+    public void SavePageIndex()
+    {
+        if (!Loaded) return;
+        int page = (int)Rt.ToInt32(Host.Get(Host.Entity, "m_pageIndex"));
+        if (page < 0) page = 0;
+        Pages[CharacterId()] = page;
+    }
+
+    int SavedPageIndex() => Pages.TryGetValue(CharacterId(), out int page) && page > 0 ? page : 0;
+
+    IDictionary<long, int> Pages => SavedPages ??= new Dictionary<long, int>();
 
     /// <summary>The y of the page bar, the drag bar and the list as the movie loads them, before BuildAll moves them.</summary>
     double[] loadedBarsY;
@@ -131,6 +162,7 @@ public sealed class QuestGuideController : UiController
     /// </summary>
     public void FieldEntered()
     {
+        SavePageIndex();
         fieldEntered = true;
         rebuild = true;
     }
@@ -355,8 +387,12 @@ public sealed class QuestGuideController : UiController
         if (rebuild)
         {
             rebuild = false;
-            if (fieldEntered && loadedBarsY != null)
-                for (int i = 0; i < Bars.Length; i++) Host.Set(Host.Get(Host.Entity, Bars[i]), "y", loadedBarsY[i]);
+            if (fieldEntered)
+            {
+                if (loadedBarsY != null)
+                    for (int i = 0; i < Bars.Length; i++) Host.Set(Host.Get(Host.Entity, Bars[i]), "y", loadedBarsY[i]);
+                Host.Set(Host.Entity, "m_pageIndex", SavedPageIndex());
+            }
             fieldEntered = false;
             BuildAll();
         }
