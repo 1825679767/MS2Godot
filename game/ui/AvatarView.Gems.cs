@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using Godot;
 using Ms2.Formats.Model;
 using Ms2.Formats.Pack;
@@ -25,7 +24,7 @@ public sealed partial class AvatarView
         public string SwimAction;      // the action table's WATER_SWIM sequence (vfunc_123(0x31))
     }
 
-    static readonly ConditionalWeakTable<PackSet, GemTables> gemTables = new();
+    static readonly PackCache<GemTables> gemTables = new();
 
     static GemTables GemTablesOf(PackSet packs) => gemTables.GetValue(packs, p => new GemTables
     {
