@@ -313,6 +313,9 @@ public class OwnArrowMagicTests
         Assert.That(t.TryPlay(9, "A", 5299), Is.False, "the key gap");
         Assert.That(t.TryPlay(9, "A", 5300), Is.True);
         Assert.That(t.TryPlay(10, "A", 5300), Is.True, "another object keeps its own times");
+        // own bucket is isolated from other casters' bucket on the same target
+        Assert.That(t.TryPlay(9, "A", 5340, own: true), Is.True, "own hit not starved by other hit 40 ms earlier");
+        Assert.That(t.TryPlay(9, "B", 5400, own: true), Is.False, "own bucket keeps its own 150 ms object gap");
     }
 
     [Test]

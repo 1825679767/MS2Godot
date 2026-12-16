@@ -1491,7 +1491,7 @@ public sealed class OwnTagMagics
         if (!found) return;
         if (!owner.LocalPlayer && owner.Sight.IsOutside(m.Current)) return;
         if (effect.Length == 0 || !updateGate) return;
-        if (HitEffects.TryPlay(m.TargetId, effect, (uint)nowMs))
+        if (HitEffects.TryPlay(m.TargetId, effect, (uint)nowMs, owner.LocalPlayer))
             endEffects.Add(new MagicEndEffect(effect, false, m.Current, Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ));
     }
 
