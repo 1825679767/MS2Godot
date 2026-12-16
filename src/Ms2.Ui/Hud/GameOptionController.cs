@@ -29,6 +29,8 @@ public sealed class GameOptionController : UiController, IOptionTab
         // the dialog opens on our own page
         if (ownIndex > 0 && ownTab == null && Dialog.Tab == ownIndex)
             BuildOwnTab();   // its OnTabInit runs the fill OpenTab left pending
+        else if (builtExtraTabs.Contains(Dialog.Tab) && !tightenedTabs.Contains(Dialog.Tab))
+            TightenTabHeightAfterConfig(Dialog.Tab);
     }
 
     /// <summary>vfunc_67 @0x141942a10: every page deactivates, UIDialog's close (through the host's CloseDialog, which
@@ -40,6 +42,13 @@ public sealed class GameOptionController : UiController, IOptionTab
     {
         camStrengthSlider = null;
         camStrengthValue = null;
+        ownTab = null;
+        ownChildrenByTab.Clear();
+        builtExtraTabs.Clear();
+        tightenedTabs.Clear();
+        cachedTemplates = null;
+        ownSliderDirty = false;
+        initMovieTab = 0;
         base.Close();
     }
 
@@ -67,24 +76,56 @@ public sealed class GameOptionController : UiController, IOptionTab
     public override bool OnCallbackBeforeDialog(string name, object[] args) =>
         string.Equals(name, "OnCloseDialog", StringComparison.OrdinalIgnoreCase) && Dialog.Call(name, args);
 
-    /// <summary>vfunc_28 @0x141942cc0: the dialog's calls, then the open page's (vfunc_5). Our own page's tab is built when
-    /// the movie first opens it.</summary>
+    /// <summary>vfunc_28 @0x141942cc0: the dialog's calls, then the open page's (vfunc_5). Our own page's tab and each
+    /// original tab's port-added rows are built lazily when that tab is first opened.</summary>
     public override bool OnCallback(string name, object[] args)
     {
-        if (ownIndex > 0 && ownTab == null && string.Equals(name, "OnOpenTab", StringComparison.OrdinalIgnoreCase)
-            && args.Length > 0 && Rt.ToInt32(args[0]) == ownIndex)
-            BuildOwnTab();
+        if (args.Length > 0 && string.Equals(name, "OnOpenTab", StringComparison.OrdinalIgnoreCase))
+        {
+            int tabIdx = Rt.ToInt32(args[0]);
+            if (ownIndex > 0 && ownTab == null && tabIdx == ownIndex)
+                BuildOwnTab();
+            else if (builtExtraTabs.Contains(tabIdx) && !tightenedTabs.Contains(tabIdx))
+                TightenTabHeightAfterConfig(tabIdx);
+        }
+        else if (args.Length > 0 && string.Equals(name, "OnTabInit", StringComparison.OrdinalIgnoreCase))
+        {
+            int tabIdx = Rt.ToInt32(args[0]);
+            initMovieTab = tabIdx;
+            try
+            {
+                if (tabIdx != ownIndex) EnsureTabExtras(tabIdx);
+                return Dialog.Call(name, args);
+            }
+            finally
+            {
+                initMovieTab = 0;
+            }
+        }
         return Dialog.Call(name, args);
     }
 
-    // ---- our own page (not the client's) --------------------------------------------------------------------------
+    // ---- our own page & per-tab port-added rows (not the client's) -------------------------------------------------
 
     IOwnOptionTab own;
     int ownGroup = -1, ownIndex;
     AsObject ownTab;
-    readonly Dictionary<string, object> ownChildren = new();
+    int initMovieTab;
+    readonly Dictionary<int, Dictionary<string, object>> ownChildrenByTab = new();
+    readonly HashSet<int> builtExtraTabs = new();
+    readonly HashSet<int> tightenedTabs = new();
+    TabTemplates? cachedTemplates;
     bool ownSliderDirty;
     Func<object[], object> sliderChanged;
+
+    struct TabTemplates
+    {
+        public AsTextField Header;
+        public AsDisplayObject Line, Check, Slider, Dropdown, Input, Button;
+        public double GraphicWidth;
+    }
+
+    static readonly string[] SliderTemplateProps = { "offsetLeft", "offsetRight", "snapping" };
 
     /// <summary>Our own page list entry: one more button after the movie's own, with one category, whose tab is built from
     /// the Graphics tab's parts only when it is first opened (<see cref="BuildOwnTab"/>). The movie's own entries, groups
@@ -93,7 +134,8 @@ public sealed class GameOptionController : UiController, IOptionTab
     /// movie counts every tab of every group from 1), 0 when the movie is not as expected.</summary>
     public int AddOwnTab(IOwnOptionTab tab)
     {
-        own = null; ownGroup = -1; ownIndex = 0; ownTab = null; ownChildren.Clear(); ownSliderDirty = false;
+        own = null; ownGroup = -1; ownIndex = 0; ownTab = null; ownChildrenByTab.Clear(); builtExtraTabs.Clear();
+        tightenedTabs.Clear(); cachedTemplates = null; ownSliderDirty = false; initMovieTab = 0;
         if (Host?.Entity == null) return 0;
         var e = Host.Entity;
         var option = Host.Get(e, "m_option");
@@ -283,77 +325,132 @@ public sealed class GameOptionController : UiController, IOptionTab
         Host.Invoke(camTab, "addChild", sl);
     }
 
-    /// <summary>Builds our own tab: a GameOptionTab (the class every page of the dialog has) with the Graphics tab's section
-    /// header text, section line, check box, dropdown, slider, text input and button, placed as that tab places them, then
-    /// shows it (updateTab), which runs the tab's OnTabInit.</summary>
-    void BuildOwnTab()
+    bool TryGetTemplates(out TabTemplates tpl)
     {
-        var e = Host.Entity;
-        if (own == null || Host.Get(e, "m_tabInstance") is not AsArray tabs || ownGroup >= tabs.Items.Count
-            || tabs.Items[ownGroup] is not AsArray group || group.Items.Count == 0)
-            return;
+        if (cachedTemplates is { } cached) { tpl = cached; return true; }
+        tpl = default;
+        var e = Host?.Entity;
+        if (e == null || Host.Get(e, "m_tabInstance") is not AsArray tabs) return false;
         // the Graphics group's tab: its parts are the templates; the Interface tab's reset button (or dialog's m_apply) is the button template
         var graphic = (tabs.Items.ElementAtOrDefault(1) as AsArray)?.Items.ElementAtOrDefault(0) as AsDisplayObject;
-        AsTextField header = null; AsDisplayObject line = null, check = null, slider = null, dropdown = null, input = null, button = null;
+        AsTextField header = null; AsDisplayObject line = null, check = null, slider = null, dropdown = null, input = null;
         if (graphic != null)
-            for (int i = 0, n = Rt.ToInt32(Host.Get(graphic, "numChildren")); i < n; i++)
+        {
+            check = Host.Get(graphic, "m_vsync") as AsDisplayObject;
+            dropdown = Host.Get(graphic, "m_shadow") as AsDisplayObject;
+            slider = (Host.Get(graphic, "m_effectStep") as AsDisplayObject) ?? (Host.Get(graphic, "m_quality") as AsDisplayObject);
+            input = Host.Get(graphic, "m_customInput") as AsDisplayObject;
+            for (int i = 0, n = Rt.ToInt32(Host.Get(graphic, "numChildren")); i < n && (header == null || line == null); i++)
             {
                 var c = Host.Invoke(graphic, "getChildAt", (double)i) as AsDisplayObject;
-                if (c is AsTextField t && (string)(t.Symbol?["text"] as System.Text.Json.Nodes.JsonObject)?["initial"] == "$s_gameoption_effectStep") header = t;
-                else if (c?.Class.Name == "bg_inven_line" && line == null) line = c;
-                else if (c != null)
-                {
-                    var nm = Rt.ToString(Host.Get(c, "name"));
-                    if (nm == "m_vsync") check = c;
-                    else if (nm == "m_shadow") dropdown = c;
-                    else if (nm == "m_effectStep") slider = c;
-                    else if (nm == "m_quality" && slider == null) slider = c;
-                    else if (nm == "m_customInput") input = c;
-                }
+                if (header == null && c is AsTextField t && (string)(t.Symbol?["text"] as System.Text.Json.Nodes.JsonObject)?["initial"] == "$s_gameoption_effectStep") header = t;
+                else if (line == null && c?.Class.Name == "bg_inven_line") line = c;
             }
-        if (tabs.Items.ElementAtOrDefault(0) is AsArray gameGroup)
+        }
+        if (header == null || line == null || check == null) { Host.RT.NoteMissing("options: graphics tab parts"); return false; }
+        double gw = graphic != null ? Rt.ToNumber(Host.Get(graphic, "width")) : 490.0;
+        if (double.IsNaN(gw) || gw < 490.0) gw = 490.0;
+        tpl = new TabTemplates
+        {
+            Header = header, Line = line, Check = check, Slider = slider,
+            Dropdown = dropdown, Input = input, Button = null, GraphicWidth = gw,
+        };
+        cachedTemplates = tpl;
+        return true;
+    }
+
+    AsDisplayObject GetButtonTemplate()
+    {
+        if (cachedTemplates is { Button: not null } c) return c.Button;
+        AsDisplayObject button = null;
+        if (Host?.Entity != null && Host.Get(Host.Entity, "m_tabInstance") is AsArray tabs
+            && tabs.Items.ElementAtOrDefault(0) is AsArray gameGroup)
         {
             for (int g = 0; g < gameGroup.Items.Count && button == null; g++)
             {
                 if (gameGroup.Items[g] is not AsDisplayObject gt) continue;
-                var candidate = Host.Invoke(gt, "getChildByName", "m_resetUILayout") as AsDisplayObject;
+                var candidate = Host.Get(gt, "m_resetUILayout") as AsDisplayObject
+                    ?? Host.Invoke(gt, "getChildByName", "m_resetUILayout") as AsDisplayObject;
                 if (candidate != null) button = candidate;
             }
         }
-        button ??= Host.Child("m_apply") as AsDisplayObject;
-        if (header == null || line == null || check == null) { Host.RT.NoteMissing("options: graphics tab parts"); return; }
-        AsObject New(string cls)
+        button ??= Host?.Child("m_apply") as AsDisplayObject;
+        if (cachedTemplates is { } tpl) { tpl.Button = button; cachedTemplates = tpl; }
+        return button;
+    }
+
+    double MeasureTabBottom(AsDisplayObject tab, out bool endsWithLine, out double lastLineY)
+    {
+        endsWithLine = false;
+        lastLineY = 0;
+        double maxBottom = 0, maxNonLineBottom = 0, bestLineY = -1;
+        int n = Rt.ToInt32(Host.Get(tab, "numChildren"));
+        for (int i = 0; i < n; i++)
         {
-            object o = null;
-            Host.RT.Guard("options own tab " + cls, () => o = Host.RT.Construct(Host.RT.GetClass(cls), Array.Empty<object>()));
-            return o as AsObject;
+            if (Host.Invoke(tab, "getChildAt", (double)i) is not AsDisplayObject c) continue;
+            if (!Rt.ToBoolean(Host.Get(c, "visible"))) continue;
+            double cy = Rt.ToNumber(Host.Get(c, "y"));
+            if (double.IsNaN(cy)) continue;
+            double ch = Rt.ToNumber(Host.Get(c, "height"));
+            if (double.IsNaN(ch) || ch <= 0) ch = 24.0;
+            double bot = cy + ch;
+            if (bot > maxBottom) maxBottom = bot;
+            if (c.Class?.Name == "bg_inven_line")
+            {
+                if (cy > bestLineY) bestLineY = cy;
+            }
+            else
+            {
+                if (bot > maxNonLineBottom) maxNonLineBottom = bot;
+            }
         }
-        var tab = New("scaleform.ms2.controls.dialog.GameOption.GameOptionTab");
-        if (tab == null) return;
-        ownChildren.Clear();
-        ownSliderDirty = false;
-        AsTextField Text(string name, string text, double y, double? x = null)
+        if (bestLineY >= 0 && bestLineY >= maxNonLineBottom - 6)
         {
-            if (New("flash.text.TextField") is not AsTextField f) return null;
+            endsWithLine = true;
+            lastLineY = bestLineY;
+        }
+        return maxBottom;
+    }
+
+    /// <summary>Populates <paramref name="rows"/> into <paramref name="tab"/> starting at <paramref name="y"/> using
+    /// the Graphics tab's component templates. Returns the ending Y coordinate.</summary>
+    double PopulateOwnRows(AsObject tab, Dictionary<string, object> children, IReadOnlyList<OwnRow> rows,
+        in TabTemplates tpl, double y, bool excludeButtonsFromApply)
+    {
+        var header = tpl.Header;
+        var line = tpl.Line;
+        var check = tpl.Check;
+        var slider = tpl.Slider;
+        var dropdown = tpl.Dropdown;
+        var input = tpl.Input;
+        var button = tpl.Button;
+        double headerX = Rt.ToNumber(Host.Get(header, "x"));
+        double lastX = Rt.ToNumber(Host.Get(check, "x"));
+
+        AsTextField Text(string name, string text, double ty, double? tx = null)
+        {
+            if (NewMovieControl("flash.text.TextField") is not AsTextField f) return null;
             f.FromSymbol(header.Symbol);
             if (name != null)
             {
                 Host.Set(f, "name", name);
-                ownChildren[name] = f;
+                children[name] = f;
             }
             Host.Set(f, "text", text ?? "");
-            Host.Set(f, "x", x ?? Rt.ToNumber(Host.Get(header, "x")));
-            Host.Set(f, "y", y);
+            Host.Set(f, "x", tx ?? headerX);
+            Host.Set(f, "y", ty);
             Host.Invoke(tab, "addChild", f);
             return f;
         }
-        double y = FirstHeaderY, lastX = Rt.ToNumber(Host.Get(check, "x"));
-        foreach (var row in own.Rows)
+
+        for (int r = 0; r < rows.Count; r++)
+        {
+            var row = rows[r];
             switch (row.Kind)
             {
                 case OwnRowKind.Line:
                     y += LastRowToLine;
-                    if (New(line.Class.Name) is { } l)
+                    if (NewMovieControl(line.Class.Name) is { } l)
                     {
                         Host.Set(l, "x", Rt.ToNumber(Host.Get(line, "x")));
                         Host.Set(l, "y", y);
@@ -368,10 +465,10 @@ public sealed class GameOptionController : UiController, IOptionTab
                     y += HeaderToCheck;
                     break;
                 case OwnRowKind.Check:
-                    if (New(check.Class.Name) is { } c)
+                    if (NewMovieControl(check.Class.Name) is { } c)
                     {
                         Host.Set(c, "name", row.Name);
-                        ownChildren[row.Name] = c;
+                        children[row.Name] = c;
                         Host.Set(c, "x", lastX);
                         Host.Set(c, "y", y);
                         Host.Set(c, "scaleX", Rt.ToNumber(Host.Get(check, "scaleX")));
@@ -385,16 +482,18 @@ public sealed class GameOptionController : UiController, IOptionTab
                     Text(ExperimentalOptionPage.LabelName(row.Name), row.Text, y, lastX);
                     Text(ExperimentalOptionPage.ValueName(row.Name), "", y, SliderValueX);
                     y += LabelToSlider;
-                    if (slider != null && New(slider.Class.Name) is { } s)
+                    if (slider != null && NewMovieControl(slider.Class.Name) is { } s)
                     {
                         Host.Set(s, "name", row.Name);
-                        ownChildren[row.Name] = s;
+                        children[row.Name] = s;
                         Host.Set(s, "x", Rt.ToNumber(Host.Get(slider, "x")));
                         Host.Set(s, "y", y);
                         Host.Set(s, "scaleX", Rt.ToNumber(Host.Get(slider, "scaleX")));
                         Host.Set(s, "scaleY", Rt.ToNumber(Host.Get(slider, "scaleY")));
-                        foreach (var prop in new[] { "offsetLeft", "offsetRight", "showSnapping", "snapping", "snappingObject" })
-                            if (Host.Get(slider, prop) is { } sv && !Rt.IsNullish(sv)) Host.Set(s, prop, sv);
+                        for (int p = 0; p < SliderTemplateProps.Length; p++)
+                            if (Host.Get(slider, SliderTemplateProps[p]) is { } sv && !Rt.IsNullish(sv))
+                                Host.Set(s, SliderTemplateProps[p], sv);
+                        Host.Set(s, "showSnapping", false);
                         Host.Set(s, "maximum", (double)row.Max);
                         Host.Set(s, "minimum", (double)row.Min);
                         if (row.Step > 0f)
@@ -411,14 +510,16 @@ public sealed class GameOptionController : UiController, IOptionTab
                     y += SliderToNote;
                     break;
                 case OwnRowKind.Button:
-                    if (button != null && New(button.Class.Name) is { } b)
+                    var btnTpl = button ?? (button = GetButtonTemplate());
+                    if (btnTpl != null && NewMovieControl(btnTpl.Class.Name) is { } b)
                     {
                         string actionName = row.Name;
+                        if (excludeButtonsFromApply) ExcludeFromApply(actionName);
                         Host.Set(b, "name", actionName);
-                        ownChildren[actionName] = b;
+                        children[actionName] = b;
                         Host.Set(b, "x", lastX);
                         Host.Set(b, "y", y);
-                        double bw = Rt.ToNumber(Host.Get(button, "width"));
+                        double bw = Rt.ToNumber(Host.Get(btnTpl, "width"));
                         if (bw < 190) Host.Set(b, "width", 190.0);
                         Host.Set(b, "label", row.Text);
                         Host.Invoke(b, "addEventListener", "buttonClick",
@@ -435,20 +536,20 @@ public sealed class GameOptionController : UiController, IOptionTab
                         double tw = Rt.ToNumber(Host.Get(lbl, "textWidth"));
                         if (!double.IsNaN(tw) && tw > 0) ddX = Math.Max(ddX, lastX + Math.Ceiling(tw) + 16);
                     }
-                    if (dropdown != null && New(dropdown.Class.Name) is { } dd)
+                    if (dropdown != null && NewMovieControl(dropdown.Class.Name) is { } dd)
                     {
                         Host.Set(dd, "name", row.Name);
-                        ownChildren[row.Name] = dd;
+                        children[row.Name] = dd;
                         Host.Set(dd, "x", ddX);
                         Host.Set(dd, "y", y);
                         Host.Set(dd, "scaleX", Rt.ToNumber(Host.Get(dropdown, "scaleX")));
                         Host.Set(dd, "scaleY", Rt.ToNumber(Host.Get(dropdown, "scaleY")));
                         Host.Set(dd, "allowDeselect", true);
                         Host.Set(dd, "autoSize", "none");
-                        foreach (var prop in DropdownTemplateProps)
+                        for (int p = 0; p < DropdownTemplateProps.Length; p++)
                         {
-                            var val = Host.Get(dropdown, prop);
-                            if (!Rt.IsNullish(val)) Host.Set(dd, prop, val);
+                            var val = Host.Get(dropdown, DropdownTemplateProps[p]);
+                            if (!Rt.IsNullish(val)) Host.Set(dd, DropdownTemplateProps[p], val);
                         }
                         if (Host.Get(dropdown, "m_dropdownAni") is AsObject ani && !string.IsNullOrEmpty(ani.Class?.Name))
                             Host.Set(dd, "dropdownAni", ani.Class.Name);
@@ -463,7 +564,7 @@ public sealed class GameOptionController : UiController, IOptionTab
                         Host.Set(dd, "enabled", true);
                         Host.Set(dd, "visible", true);
                         var dpTpl = Host.Get(dropdown, "dataProvider") as AsObject;
-                        if (row.Items != null && New(dpTpl?.Class.Name ?? "scaleform.clik.data.DataProvider") is { } dp)
+                        if (row.Items != null && NewMovieControl(dpTpl?.Class.Name ?? "scaleform.clik.data.DataProvider") is { } dp)
                         {
                             for (int idx = 0; idx < row.Items.Length; idx++)
                                 Host.Invoke(dp, "push", new Dictionary<string, object> { ["label"] = row.Items[idx], ["index"] = idx });
@@ -473,10 +574,10 @@ public sealed class GameOptionController : UiController, IOptionTab
                         Host.Invoke(tab, "addChild", dd);
                         Host.Invoke(dd, "validateNow");
                     }
-                    if (hasSecondary && input != null && New(input.Class.Name) is { } ti)
+                    if (hasSecondary && input != null && NewMovieControl(input.Class.Name) is { } ti)
                     {
                         Host.Set(ti, "name", row.SecondaryName);
-                        ownChildren[row.SecondaryName] = ti;
+                        children[row.SecondaryName] = ti;
                         Host.Set(ti, "x", CustomInputX);
                         Host.Set(ti, "y", y);
                         Host.Set(ti, "scaleX", Rt.ToNumber(Host.Get(input, "scaleX")));
@@ -492,9 +593,91 @@ public sealed class GameOptionController : UiController, IOptionTab
                     y += NoteToCheck;
                     break;
             }
+        }
+        return y;
+    }
+
+    /// <summary>Appends port-added rows (<see cref="OptionPage.Extras"/>) below the existing native controls of an
+    /// original client tab on its first <c>OnTabInit</c>. Runs before <c>handleAddedToStage</c> configures
+    /// <c>m_scrollBar</c> and <c>m_apply.registerChildControl</c>, so scrolling and the Apply button work automatically.</summary>
+    void EnsureTabExtras(int tabIndex)
+    {
+        if (Host?.Entity == null || Dialog == null || builtExtraTabs.Contains(tabIndex)) return;
+        var page = Dialog.GetPageByIndex(tabIndex);
+        if (page?.Extras is not { } extras) return;
+        var rows = extras.Rows;
+        builtExtraTabs.Add(tabIndex);
+        if (rows.Count == 0) return;
+        if (Host.Invoke(Host.Entity, "getTabComponent", tabIndex) is not AsDisplayObject tab) return;
+        if (!TryGetTemplates(out var tpl)) return;
+
+        double bottom = MeasureTabBottom(tab, out bool endsWithLine, out double lastLineY);
+        double startY;
+        if (endsWithLine)
+        {
+            startY = lastLineY + LineToHeader;
+        }
+        else
+        {
+            double lineY = bottom + 14.0;
+            if (NewMovieControl(tpl.Line.Class.Name) is { } sep)
+            {
+                Host.Set(sep, "x", Rt.ToNumber(Host.Get(tpl.Line, "x")));
+                Host.Set(sep, "y", lineY);
+                Host.Set(sep, "scaleX", Rt.ToNumber(Host.Get(tpl.Line, "scaleX")));
+                Host.Set(sep, "scaleY", Rt.ToNumber(Host.Get(tpl.Line, "scaleY")));
+                Host.Invoke(tab, "addChild", sep);
+            }
+            startY = lineY + LineToHeader;
+        }
+
+        if (!ownChildrenByTab.TryGetValue(tabIndex, out var children))
+            ownChildrenByTab[tabIndex] = children = new Dictionary<string, object>();
+        double endY = PopulateOwnRows(tab, children, rows, tpl, startY, excludeButtonsFromApply: true);
+        double curW = Rt.ToNumber(Host.Get(tab, "width"));
+        if (double.IsNaN(curW) || curW < tpl.GraphicWidth) curW = tpl.GraphicWidth;
+        Host.Invoke(tab, "setSize", curW, endY);
+    }
+
+    /// <summary>Tabs whose <c>configUI()</c> calls <c>alignmentFeatureControl()</c> after <c>OnTabInit</c> (Interface)
+    /// may shift children upward when a feature-gated control is hidden; tighten <c>setSize</c> and refresh
+    /// <c>m_scrollBar</c> once after <c>handleAddedToStage</c> completes.</summary>
+    void TightenTabHeightAfterConfig(int tabIndex)
+    {
+        tightenedTabs.Add(tabIndex);
+        if (Host?.Entity == null) return;
+        if (Host.Invoke(Host.Entity, "getTabComponent", tabIndex) is not AsDisplayObject tab) return;
+        // Only GameOptionInterface runs alignmentFeatureControl() after OnTabInit while relying on UIComponent._height.
+        if (!string.Equals(tab.Class?.Name, "gameoption_tab_interface", StringComparison.Ordinal)) return;
+        double curH = Rt.ToNumber(Host.Get(tab, "height"));
+        double actualBottom = MeasureTabBottom(tab, out _, out _) + 12.0;
+        if (double.IsNaN(curH) || actualBottom <= 0 || curH - actualBottom <= 8.0) return;
+        double curW = Rt.ToNumber(Host.Get(tab, "width"));
+        if (double.IsNaN(curW) || curW < 490.0) curW = 490.0;
+        Host.Invoke(tab, "setSize", curW, actualBottom);
+        var sb = Host.Get(Host.Entity, "m_scrollBar");
+        if (!Rt.IsNullish(sb)) Host.Set(tab, "scrollBar", sb);
+    }
+
+    /// <summary>Builds our own tab: a GameOptionTab (the class every page of the dialog has) with the Graphics tab's section
+    /// header text, section line, check box, dropdown, slider, text input and button, placed as that tab places them, then
+    /// shows it (updateTab), which runs the tab's OnTabInit.</summary>
+    void BuildOwnTab()
+    {
+        var e = Host.Entity;
+        if (own == null || Host.Get(e, "m_tabInstance") is not AsArray tabs || ownGroup >= tabs.Items.Count
+            || tabs.Items[ownGroup] is not AsArray group || group.Items.Count == 0)
+            return;
+        if (!TryGetTemplates(out var tpl)) return;
+        var tab = NewMovieControl("scaleform.ms2.controls.dialog.GameOption.GameOptionTab");
+        if (tab == null) return;
+        var children = new Dictionary<string, object>();
+        ownChildrenByTab[ownIndex] = children;
+        ownSliderDirty = false;
+        double y = PopulateOwnRows(tab, children, own.Rows, tpl, FirstHeaderY, excludeButtonsFromApply: true);
         // Size the dynamic UIComponent tab to its built content height so GameOptionTab.scrollBarEnable()
         // (height > 524) activates m_scrollBar when rows extend below the viewport.
-        Host.Invoke(tab, "setSize", Math.Max(490.0, Rt.ToNumber(Host.Get(graphic, "width"))), y);
+        Host.Invoke(tab, "setSize", tpl.GraphicWidth, y);
         group.Items[0] = tab;
         ownTab = tab;
         // the movie's updateTab (not public) found no tab for the entry and left the container empty: the tab goes in
@@ -526,11 +709,12 @@ public sealed class GameOptionController : UiController, IOptionTab
 
     /// <summary>"getTabChild"(name, -1): the control on the current page (CommonFinder.traverseByName on m_container). A
     /// child of a clip is "clip.child" (ASDisplayObject's child getter on the clip found). Controls built by
-    /// <see cref="BuildOwnTab"/> are returned directly from cache without invoking AVM2.</summary>
+    /// <see cref="BuildOwnTab"/> or <see cref="EnsureTabExtras"/> are returned directly from cache without invoking AVM2.</summary>
     object Child(string name)
     {
         if (Host?.Entity == null) return null;
-        if (ownTab != null && Dialog?.Tab == ownIndex && ownChildren.TryGetValue(name, out var ownChild))
+        int curTab = initMovieTab > 0 ? initMovieTab : (Dialog?.Tab ?? 0);
+        if (curTab > 0 && ownChildrenByTab.TryGetValue(curTab, out var map) && map.TryGetValue(name, out var ownChild))
             return ownChild;
         int dot = name.IndexOf('.');
         if (dot < 0)
@@ -576,7 +760,9 @@ public sealed class GameOptionController : UiController, IOptionTab
         if (Child(name) is { } c)
         {
             Host.Set(c, "value", (double)value);
-            if (ownTab != null && Dialog?.Tab == ownIndex && ownChildren.ContainsKey(name)) ownSliderDirty = true;
+            int curTab = initMovieTab > 0 ? initMovieTab : (Dialog?.Tab ?? 0);
+            if (curTab > 0 && ownChildrenByTab.TryGetValue(curTab, out var map) && map.ContainsKey(name))
+                ownSliderDirty = true;
         }
     }
 
@@ -644,8 +830,9 @@ public sealed class GameOptionController : UiController, IOptionTab
         var dp = Host.Get(c, "dataProvider");
         if (Rt.IsNullish(dp)) return true;
         Host.Invoke(dp, "cleanUp");
-        bool own = ownTab != null && c is AsDisplayObject dobj && dobj.Parent == ownTab;
-        if (own && rows.Count > 6) Host.Set(c, "scrollBar", "export_scroll");
+        int curTab = initMovieTab > 0 ? initMovieTab : (Dialog?.Tab ?? 0);
+        bool ownCtrl = curTab > 0 && ownChildrenByTab.TryGetValue(curTab, out var map) && map.ContainsKey(name);
+        if (ownCtrl && rows.Count > 6) Host.Set(c, "scrollBar", "export_scroll");
         foreach (var r in rows) Host.Invoke(dp, "push", new Dictionary<string, object> { ["label"] = r.Label, ["index"] = r.Index });
         Host.Invoke(c, "invalidate");
         Host.Invoke(c, "validateNow");
