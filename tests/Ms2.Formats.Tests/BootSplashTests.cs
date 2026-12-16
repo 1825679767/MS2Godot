@@ -185,16 +185,46 @@ public class BootSplashTests
         Assert.That((width, height), Is.EqualTo((wantW, wantH)), relPath);
     }
 
+    static readonly string[] ShippedBrandingPaths =
+    {
+        "branding/ms2-cover.png",
+        "branding/ms2-cover-nocube.png",
+        "branding/ms2-cube-left-m.png",
+        "branding/ms2-cube-right-s.png",
+        "branding/ms2-cube-top-2.png",
+    };
+
     [Test]
     public void ExportPresetsDoNotExcludeCoverBranding()
     {
         string presets = File.ReadAllText(Path.Combine(GameDir(), "export_presets.cfg"));
-        foreach (Match m in Regex.Matches(presets, @"^exclude_filter=""([^""]*)""", RegexOptions.Multiline))
+        var matches = Regex.Matches(presets, @"^exclude_filter=""([^""]*)""", RegexOptions.Multiline);
+        Assert.That(matches.Count, Is.GreaterThanOrEqualTo(2), "expected Linux and Windows export presets");
+        foreach (Match m in matches)
         {
-            string filter = m.Groups[1].Value;
-            Assert.That(filter, Does.Not.Contain("branding"));
-            Assert.That(filter, Does.Not.Contain("ms2-cover"));
-            Assert.That(filter, Does.Not.Contain("*.png"));
+            var patterns = m.Groups[1].Value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            Assert.That(patterns, Does.Contain("branding/src/*"), "source SVGs must be excluded from export");
+            foreach (string pat in patterns)
+            {
+                string rx = "^" + Regex.Escape(pat).Replace(@"\*", ".*").Replace(@"\?", ".") + "$";
+                foreach (string png in ShippedBrandingPaths)
+                    Assert.That(Regex.IsMatch(png, rx), Is.False, $"exclude_filter pattern '{pat}' must not exclude '{png}'");
+            }
+        }
+    }
+
+    [Test]
+    public void BrandingSvgSourcesExistAndAreIgnoredByGodot()
+    {
+        string srcDir = Path.Combine(GameDir(), "branding", "src");
+        Assert.That(File.Exists(Path.Combine(srcDir, ".gdignore")), Is.True, "game/branding/src/.gdignore keeps Godot from importing source SVGs");
+        Assert.That(File.Exists(Path.Combine(srcDir, "README.md")), Is.True, "game/branding/src/README.md documents the render command");
+        foreach (string png in ShippedBrandingPaths)
+        {
+            string svgName = Path.GetFileNameWithoutExtension(png) + ".svg";
+            string svgPath = Path.Combine(srcDir, svgName);
+            Assert.That(File.Exists(svgPath), Is.True, $"missing SVG source {svgPath}");
+            Assert.That(File.ReadAllText(svgPath), Does.StartWith("<svg "), $"expected SVG markup in {svgName}");
         }
     }
 
