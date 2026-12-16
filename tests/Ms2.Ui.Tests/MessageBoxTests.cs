@@ -1243,6 +1243,16 @@ public class MessageBoxTests
             bool expectedDefault = type is not (5 or 6 or 10 or 11 or 15);
             var box = MessageBoxQueue.Create(type, "kind " + type, null, "");
             if (type is 5 or 6 or 10 or 11 or 15) box.SetInput(0, "", 16, 0, 0);
+            if (type == 6) box.Values["inputList"] = new object[] { "opt" };
+            if (type == 0x24)
+            {
+                box.Values["packageCount"] = 1;
+                box.Values["autoActionMinute0"] = 60;
+                box.Values["autoActionMerat0"] = 0;
+                box.Values["autoActionMeso0"] = 1000;
+                box.Values["saleRate"] = 0;
+                box.Values["actionName"] = "auto";
+            }
             Assert.That(box.HasDefaultButton, Is.EqualTo(expectedDefault), $"type 0x{type:x} HasDefaultButton");
             MessageBoxQueue.Show(box);
             h.Player.Tick();
@@ -1267,6 +1277,7 @@ public class MessageBoxTests
             MessageBoxQueue.Clear(0);
         }
         Assert.That((withDefault, withoutDefault), Is.EqualTo((38, 5)), "all 43 message box kinds swept");
+        Assert.That(h.RT.Errors, Is.Empty, "no AS3 errors across all 43 box kinds");
 
         // Type 1 (Yes/No confirm): InteractAction (Space) confirms button 0 and closes the box
         var l = new Listener { OnAnswer = MessageBoxQueue.Next };
@@ -1308,6 +1319,62 @@ public class MessageBoxTests
         Assert.That(c.IsIdle, Is.False);
         Assert.That(l.Answers, Is.Empty);
         MessageBoxQueue.Clear(0);
+
+        // Global text focus (InputBlock.TextFieldFocused, e.g. chat/search input while a modaless box is shown):
+        // InteractAction and Move*Action are suppressed even when the box itself has no focused text field; Confirm/Cancel still work.
+        l.Answers.Clear();
+        var modaless = MessageBoxQueue.Create(1, "Party invite?", l, "invite");
+        modaless.Modaless = true;
+        MessageBoxQueue.Show(modaless);
+        for (int i = 0; i < 3; i++) h.Player.Tick();
+        var savedFocus = InputBlock.TextFieldFocused;
+        try
+        {
+            InputBlock.TextFieldFocused = () => true;
+            Assert.That(c.ActionKeyName(KeyTable.InteractAction, textFieldFocused: false), Is.Null, "global text focus blocks InteractAction");
+            Assert.That(c.ProcessAction(KeyTable.InteractAction, textFieldFocused: false), Is.False, "Space does not confirm modaless box while typing in chat/search");
+            Assert.That(c.ProcessAction(KeyTable.MoveUpAction, textFieldFocused: false), Is.False, "WASD/move up not swallowed while typing");
+            Assert.That(c.ProcessAction(KeyTable.MoveLeftAction, textFieldFocused: false), Is.False, "WASD/move left not swallowed while typing");
+            Assert.That(c.ProcessAction(KeyTable.MoveDownAction, textFieldFocused: false), Is.False, "WASD/move down not swallowed while typing");
+            Assert.That(c.ProcessAction(KeyTable.MoveRightAction, textFieldFocused: false), Is.False, "WASD/move right not swallowed while typing");
+            Assert.That(c.IsIdle, Is.False);
+            Assert.That(l.Answers, Is.Empty);
+            Assert.That(c.ActionKeyName(KeyTable.ConfirmAction, textFieldFocused: false), Is.EqualTo("enter"), "ConfirmAction still maps to enter");
+            Assert.That(c.ActionKeyName(KeyTable.CancelAction, textFieldFocused: false), Is.EqualTo("escape"), "CancelAction still maps to escape");
+        }
+        finally { InputBlock.TextFieldFocused = savedFocus; }
+        MessageBoxQueue.Clear(0);
+    }
+
+    /// <summary>
+    /// Source-wiring guard for MessageBoxLayer and FieldContents:
+    /// - MessageBoxLayer._Input checks MoveInput.IsAppActive (g_bAppActive) and As3View.ImeComposing (UISwfEntityManager bInput) before ResolveKey;
+    /// - MessageBoxLayer checks InputBlock.TextFieldFocused() (CUIService::IsTextFieldFocused) and UiFocus.IsTyping alongside the box movie focus;
+    /// - MessageBoxLayer latches ConsumedInteract on InteractAction and FieldContents routes action-key polling through ActionKeyGate.
+    /// </summary>
+    [Test]
+    public void MessageBoxLayerAndFieldContentsGuardFocusImeAndInteractLeak()
+    {
+        var dir = new DirectoryInfo(TestContext.CurrentContext.TestDirectory);
+        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "MS2Godot.sln"))) dir = dir.Parent;
+        Assert.That(dir, Is.Not.Null, "repo root");
+
+        string layer = File.ReadAllText(Path.Combine(dir.FullName, "game", "ui", "MessageBoxLayer.cs"));
+        int inputStart = layer.IndexOf("public override void _Input(InputEvent e)", StringComparison.Ordinal);
+        int resolveCall = layer.IndexOf("ResolveKey(", inputStart, StringComparison.Ordinal);
+        Assert.That(inputStart, Is.GreaterThan(0));
+        Assert.That(resolveCall, Is.GreaterThan(inputStart));
+        string inputHead = layer[inputStart..resolveCall];
+        Assert.That(inputHead, Does.Contain("MoveInput.IsAppActive"), "MessageBoxLayer._Input gates on IsAppActive");
+        Assert.That(inputHead, Does.Contain("As3View.ImeComposing"), "MessageBoxLayer._Input gates on ImeComposing");
+        Assert.That(layer, Does.Contain("InputBlock.TextFieldFocused()"), "MessageBoxLayer checks global AS3 text focus");
+        Assert.That(layer, Does.Contain("UiFocus.IsTyping"), "MessageBoxLayer checks Godot LineEdit/TextEdit focus");
+        Assert.That(layer, Does.Contain("ConsumedInteract = true"), "MessageBoxLayer latches consumed InteractAction");
+
+        string field = File.ReadAllText(Path.Combine(dir.FullName, "game", "scripts", "world", "FieldContents.cs"));
+        Assert.That(field, Does.Contain("actionKeyGate.Step("), "FieldContents polls action key through ActionKeyGate");
+        Assert.That(field, Does.Contain("actionKeyGate.Reset("), "FieldContents seeds ActionKeyGate on field start");
+        Assert.That(field, Does.Contain("MessageBoxLayer.ConsumedInteract"), "FieldContents passes box-consumed latch to ActionKeyGate");
     }
 
     /// <summary>UIMessageBox::FUN_1419f9250 (uimessagebox.cpp:793-797) + CMsgBoxData::SaveModalessPosition / FillObj

@@ -235,25 +235,34 @@ public partial class MessageBoxLayer : CanvasLayer
     /// <summary>A box is shown and its movie is drawn (its layer visible).</summary>
     public bool Drawn => Shown && view != null && view.IsVisibleInTree();
 
+    /// <summary>Set when the layer consumes an InteractAction (0x493e2) press so FieldContents._PhysicsProcess does not
+    /// fire field actions or NPC talk on the same physical key hold (UISwfEntityManager::FUN_1422d1c20 layer-0 order).</summary>
+    public static bool ConsumedInteract;
+
     /// <summary>
     /// UIMessageBox::vfunc_13 @0x1419f7560 (uimessagebox.cpp:435-480) while a box is shown: Enter, Esc, the arrows, Tab,
     /// and the bound action keys go to the movie. The layer is under the root after the scene, so it sees the keys first.
     /// CInputKeyHandler::IsEnterPressed @0x14116d890 reads key id 0x1c (Return), action 0x49408 (Confirm), and — when
-    /// <see cref="MessageBoxData.HasDefaultButton"/> holds and no text field of the box is focused — action 0x493e2
+    /// <see cref="MessageBoxData.HasDefaultButton"/> holds and no text field is focused — action 0x493e2
     /// (Interact, Space in DefaultKey.xml). IsEscapePressed @0x14116d840 reads key id 1 (Esc) or action 0x49409 (Cancel).
-    /// Movement actions 0x30d41..0x30d44 map to up/down/left/right when no text field of the box is focused.
+    /// Movement actions 0x30d41..0x30d44 map to up/down/left/right when no text field is focused.
     /// </summary>
     public override void _Input(InputEvent e)
     {
+        if (ConsumedInteract && e is InputEventKey { Pressed: false }
+            && !Movement.MoveInput.ActionDown(KeyTable.InteractAction))
+            ConsumedInteract = false;
         if (controller == null || controller.IsIdle) return;
         if (e is InputEventMouseButton or InputEventMouseMotion) { ForwardMouse(e); return; }
         if (e is not InputEventKey { Pressed: true, Echo: false } k) return;
-        bool textFocused = BoxTextFocused();
+        if (!Movement.MoveInput.IsAppActive || As3View.ImeComposing) return;
+        bool textFocused = AnyTextFocused();
         string key = ResolveKey(k, textFocused);
         var vp = GetViewport();   // taken before the dispatch, which can change the scene
         var box = controller.CurrentBox;     // read before the key, which can close it
         if (key != null && controller.ProcessKey(key))
         {
+            if (Movement.MoveInput.ActionPressed(KeyTable.InteractAction, k)) ConsumedInteract = true;
             if (key == "enter") LogEnter(box);
             if (IsInstanceValid(vp)) vp.SetInputAsHandled();
         }
@@ -263,14 +272,19 @@ public partial class MessageBoxLayer : CanvasLayer
     public bool PadAction(long action)
     {
         if (controller == null || controller.IsIdle || action == 0) return false;
+        if (!Movement.MoveInput.IsAppActive || As3View.ImeComposing) return false;
         var box = controller.CurrentBox;
-        string key = controller.ActionKeyName(action, BoxTextFocused());
+        string key = controller.ActionKeyName(action, AnyTextFocused());
         if (key == null || !controller.ProcessKey(key)) return false;
+        if (action == KeyTable.InteractAction) ConsumedInteract = true;
         if (key == "enter") LogEnter(box);
         return true;
     }
 
-    bool BoxTextFocused() => view?.Player is { } p && WindowIme.TakesText(p.Focus);
+    bool AnyTextFocused() =>
+        (view?.Player is { } p && WindowIme.TakesText(p.Focus))
+        || Ms2.Ui.InputBlock.TextFieldFocused()
+        || UiFocus.IsTyping;
 
     string ResolveKey(InputEventKey k, bool textFocused)
     {

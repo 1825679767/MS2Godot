@@ -1198,15 +1198,16 @@ public sealed class MessageBoxController : UiController
     public string ActionKeyName(long action, bool textFieldFocused = false)
     {
         if (IsIdle || data == null) return null;
+        bool focused = textFieldFocused || InputBlock.TextFieldFocused();
         return action switch
         {
             KeyTable.ConfirmAction => "enter",
-            KeyTable.InteractAction => !textFieldFocused && data.HasDefaultButton ? "enter" : null,
+            KeyTable.InteractAction => !focused && data.HasDefaultButton ? "enter" : null,
             KeyTable.CancelAction => "escape",
-            KeyTable.MoveUpAction => !textFieldFocused ? "up" : null,
-            KeyTable.MoveLeftAction => !textFieldFocused ? "left" : null,
-            KeyTable.MoveDownAction => !textFieldFocused ? "down" : null,
-            KeyTable.MoveRightAction => !textFieldFocused ? "right" : null,
+            KeyTable.MoveUpAction => !focused ? "up" : null,
+            KeyTable.MoveLeftAction => !focused ? "left" : null,
+            KeyTable.MoveDownAction => !focused ? "down" : null,
+            KeyTable.MoveRightAction => !focused ? "right" : null,
             _ => null,
         };
     }

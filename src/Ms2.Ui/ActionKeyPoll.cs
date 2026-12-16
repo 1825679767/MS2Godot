@@ -186,3 +186,43 @@ public struct ActionKeyPoll
         return pressed ? OnPress(heldItem) : ActionKeyTarget.None;
     }
 }
+
+/// <summary>
+/// Per-tick edge and latch gate for the field interact action key (0x493e2). Tracks physical key/pad down state
+/// independently from <see cref="InputBlock.ActionKeys"/> and <see cref="FieldMoveCover.Up"/> so:
+/// 1) confirming or hitting a message box with Interact (Space / pad button) never leaks into field actions or an open
+///    NPC talk until the key is released (matching UISwfEntityManager::FUN_1422d1c20 layer-0 consumption);
+/// 2) holding the key across a loading screen or field transition never synthesizes a false rising edge when the cover
+///    drops or the new field initializes.
+/// </summary>
+public struct ActionKeyGate
+{
+    bool held;
+    bool consumedByBox;
+
+    /// <summary>Seeds held state when a field starts so an already-held key does not synthesize a press.</summary>
+    public void Reset(bool rawDown)
+    {
+        held = rawDown;
+        consumedByBox = false;
+    }
+
+    /// <summary>
+    /// Advances one tick and returns whether the interact key may act (<c>Active</c>) and whether this tick is a
+    /// fresh rising edge (<c>Pressed</c>). <paramref name="boxConsumed"/> is latched until <paramref name="rawDown"/>
+    /// goes false, at which point it is cleared.
+    /// </summary>
+    public (bool Active, bool Pressed) Step(bool rawDown, bool actionKeysAllowed, bool boxShown, ref bool boxConsumed)
+    {
+        if (!rawDown)
+        {
+            consumedByBox = false;
+            boxConsumed = false;
+        }
+        if (boxConsumed) consumedByBox = true;
+        bool pressed = rawDown && !held;
+        held = rawDown;
+        bool active = actionKeysAllowed && rawDown && !consumedByBox && !boxShown;
+        return (active, active && pressed);
+    }
+}

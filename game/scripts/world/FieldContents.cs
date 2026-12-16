@@ -85,7 +85,7 @@ public partial class FieldContents : Node3D
     List<int> emoticonNpcs;
     Vector2? shotNpcNear, shotStand;    // --sandbox-npc-near, --sandbox-stand (map x, y)
     bool liveQuestSends;            // --sandbox-quest-sends: the live shot run presses next on quest pages too
-    bool actionHeld;
+    Ms2.Ui.ActionKeyGate actionKeyGate;
 
     // proof run
     string shotDir;
@@ -375,6 +375,7 @@ public partial class FieldContents : Node3D
         else if (talk != null) Callable.From(OnLoadingClosed).CallDeferred();
         else Ms2.Ui.FieldMoveCover.Lower();
         // Publish to tree group, Current, and SettleDone only once the field is restored and FinishStart has adopted its cover.
+        actionKeyGate.Reset(RawActionDown());
         started = true;
         AddToGroup(Group);
         Current = this;
@@ -919,11 +920,23 @@ public partial class FieldContents : Node3D
 
     const long PadActionKey = Ms2.Ui.KeyTable.InteractAction;
 
+    static bool RawActionDown() =>
+        Movement.MoveInput.ActionDown(PadActionKey) || Ms2.Ui.PadInput.Shared.IsActionKeyDown(PadActionKey);
+
     public override void _PhysicsProcess(double delta)
     {
-        if (player == null || portals == null || moving) return;
+        bool rawDown = RawActionDown();
+        if (player == null || portals == null || moving)
+        {
+            actionKeyGate.Step(rawDown, actionKeysAllowed: false, boxShown: false, ref Ui.MessageBoxLayer.ConsumedInteract);
+            return;
+        }
         if (shotDir != null) { RunSteps((float)delta); return; }
-        if (Ms2.Ui.FieldMoveCover.Up) { actionHeld = false; return; }     // no interaction under a move's loading screen
+        if (Ms2.Ui.FieldMoveCover.Up)
+        {
+            actionKeyGate.Step(rawDown, actionKeysAllowed: false, boxShown: false, ref Ui.MessageBoxLayer.ConsumedInteract);
+            return;     // no interaction under a move's loading screen
+        }
         // the action key reads nothing while a text field has the focus: the key table runs no action key then
         // (CKeyTable::FUN_141431fc0) and the actions test the move gate themselves (Unk_PCMove::FUN_141683ef0 in
         // TaxiStationAction::vfunc_1 and HoldAction's, actionkeyobject.cpp:776, 2211, 2257, 2315)
@@ -931,9 +944,11 @@ public partial class FieldContents : Node3D
         // GetKeyTable()->GetActionKeyName): the keyboard's key is whatever the table binds (Space in DefaultKey.xml, F in
         // DefaultMouseControlKey.xml, where Space jumps), read like the move keys; the pad's key for it (DefaultXboxKey 300002:
         // the left face button) is read as the keyboard's
-        bool action = Ms2.Ui.InputBlock.ActionKeys && (Movement.MoveInput.ActionDown(PadActionKey) || Ms2.Ui.PadInput.Shared.IsActionKeyDown(PadActionKey));
-        bool pressed = action && !actionHeld;
-        actionHeld = action;
+        var (action, pressed) = actionKeyGate.Step(
+            rawDown,
+            Ms2.Ui.InputBlock.ActionKeys,
+            Ui.MessageBoxLayer.Instance?.Shown == true,
+            ref Ui.MessageBoxLayer.ConsumedInteract);
         if (!offline)
         {
             // live: at most every 100 ms the action key's poll runs its actions by ascending key and the first that applies
@@ -1010,7 +1025,7 @@ public partial class FieldContents : Node3D
             return;
         }
         if (talk != null && talk.Open) { if (pressed) talk.ActionKey(); return; }
-        if (action && TryEnter()) return;
+        if (pressed && TryEnter()) return;
         if (pressed) talk?.ActionKey();
     }
 

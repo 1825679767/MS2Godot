@@ -350,4 +350,66 @@ public class LiveInteractNpcTests
         live.Tick(Origin, false);
         Assert.That(host.Sent, Has.Count.EqualTo(2));
     }
+
+    /// <summary>
+    /// UISwfEntityManager::FUN_1422d1c20 (layer 0 before UISceneGamePlay) + WasKeyPressedGated:
+    /// 1) confirming a modal or modaless message box with Interact (Space / pad button) suppresses field actions and
+    ///    NPC talk until the key is released;
+    /// 2) holding Interact across a loading screen (ActionKeys false) or a new field start never synthesizes a false
+    ///    rising edge;
+    /// 3) steady-state polling allocates 0 B.
+    /// </summary>
+    [Test]
+    public void ActionKeyGateSuppressesBoxConsumedInteractAndHeldKeyAcrossFieldMove()
+    {
+        var gate = new ActionKeyGate();
+        bool consumed = false;
+
+        // 1. Modal box open over NPC/portal/talk: Space closes box in _Input (consumed=true, ActionKeys flips false->true).
+        // On the physics tick while Space is still physically down, neither Active nor Pressed may fire until release.
+        Assert.That(gate.Step(rawDown: false, actionKeysAllowed: false, boxShown: true, ref consumed), Is.EqualTo((false, false)));
+        consumed = true;
+        Assert.That(gate.Step(rawDown: true, actionKeysAllowed: true, boxShown: false, ref consumed), Is.EqualTo((false, false)),
+            "same-frame confirm of modal box must not leak into field actions or NPC talk");
+        Assert.That(gate.Step(rawDown: true, actionKeysAllowed: true, boxShown: false, ref consumed), Is.EqualTo((false, false)),
+            "holding Space after confirming box stays suppressed until release");
+        Assert.That(gate.Step(rawDown: false, actionKeysAllowed: true, boxShown: false, ref consumed), Is.EqualTo((false, false)));
+        Assert.That(consumed, Is.False, "releasing Space clears box-consumed latch");
+        Assert.That(gate.Step(rawDown: true, actionKeysAllowed: true, boxShown: false, ref consumed), Is.EqualTo((true, true)),
+            "fresh press after release activates normally");
+        Assert.That(gate.Step(rawDown: true, actionKeysAllowed: true, boxShown: false, ref consumed), Is.EqualTo((true, false)),
+            "continued hold keeps Active without re-firing Pressed");
+        Assert.That(gate.Step(rawDown: false, actionKeysAllowed: true, boxShown: false, ref consumed), Is.EqualTo((false, false)));
+
+        // 2. Modaless box open over field (ActionKeys stays true): boxShown suppresses field actions, and confirming latches until release.
+        Assert.That(gate.Step(rawDown: true, actionKeysAllowed: true, boxShown: true, ref consumed), Is.EqualTo((false, false)),
+            "open modaless box suppresses field action key");
+        Assert.That(gate.Step(rawDown: false, actionKeysAllowed: true, boxShown: true, ref consumed), Is.EqualTo((false, false)));
+        consumed = true;
+        Assert.That(gate.Step(rawDown: true, actionKeysAllowed: true, boxShown: false, ref consumed), Is.EqualTo((false, false)),
+            "confirming modaless box does not leak into field on same tick");
+        Assert.That(gate.Step(rawDown: false, actionKeysAllowed: true, boxShown: false, ref consumed), Is.EqualTo((false, false)));
+
+        // 3. Held Space across loading screen (FieldMoveCover.Up -> actionKeysAllowed false): dropping cover must not synthesize Pressed.
+        Assert.That(gate.Step(rawDown: true, actionKeysAllowed: true, boxShown: false, ref consumed), Is.EqualTo((true, true)));
+        Assert.That(gate.Step(rawDown: true, actionKeysAllowed: false, boxShown: false, ref consumed), Is.EqualTo((false, false)));
+        Assert.That(gate.Step(rawDown: true, actionKeysAllowed: true, boxShown: false, ref consumed), Is.EqualTo((true, false)),
+            "held Space across loading cover drop must not synthesize rising edge");
+
+        // 4. New field start while Space is already physically held: Reset(true) prevents a rising edge on the first tick.
+        var nextField = new ActionKeyGate();
+        nextField.Reset(rawDown: true);
+        Assert.That(nextField.Step(rawDown: true, actionKeysAllowed: true, boxShown: false, ref consumed), Is.EqualTo((true, false)),
+            "new field with Space already held must not synthesize rising edge");
+        Assert.That(nextField.Step(rawDown: false, actionKeysAllowed: true, boxShown: false, ref consumed), Is.EqualTo((false, false)));
+        Assert.That(nextField.Step(rawDown: true, actionKeysAllowed: true, boxShown: false, ref consumed), Is.EqualTo((true, true)));
+
+        // 5. Steady-state polling allocates 0 B
+        long alloc = Alloc.Least(() =>
+        {
+            for (int i = 0; i < 300; i++)
+                nextField.Step(rawDown: true, actionKeysAllowed: true, boxShown: false, ref consumed);
+        });
+        Assert.That(alloc, Is.EqualTo(0), $"ActionKeyGate.Step allocated {alloc} B over 300 frames");
+    }
 }
