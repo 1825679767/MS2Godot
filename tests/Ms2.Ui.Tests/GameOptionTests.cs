@@ -89,7 +89,8 @@ public class GameOptionTests
         public GameOption.CharacterFlag MouseControlFlag { get; } = GameOption.CharacterFlag.MouseControl();
         public GameOption.CharacterFlag LearningQuestFlag { get; } = GameOption.CharacterFlag.LearningQuest();
         public bool MouseCameraMode => false;
-        public IKeyTable Keys => keyTable ??= new KeyTable(packs, "en");
+        public IKeyTable OverrideKeys;
+        public IKeyTable Keys => OverrideKeys ?? (keyTable ??= new KeyTable(packs, "en"));
         static KeyTable keyTable { get => keyTableBySet.Value; set => keyTableBySet.Value = value; }
         static readonly PerDataSet<KeyTable> keyTableBySet = new();
         public int Region => 0;
@@ -656,5 +657,133 @@ public class GameOptionTests
         Assert.That(host.Movie.GetValue("m_sliderUI"), Is.EqualTo(shown));
         Assert.That(host.Dialog.IsNoPageChanged(), Is.True, "nothing was touched");
         Assert.That(((Ms2.Formats.Options.InterfaceOptionPage)host.Dialog.GetPageByIndex(2)).State.UIScale, Is.EqualTo(kept).Within(1e-5f));
+    }
+
+    [Test]
+    [GameData]
+    public void KeySettingsPageHasFilterInputAndClearActionForKeyboardAndPadRows()
+    {
+        // Use a dedicated KeyTable instance so clearing bindings never mutates the shared fixture KeyTable.
+        KeyTable localKeys = null;
+        var (h, host) = Load(0, setup: x =>
+        {
+            x.Features.Add(0xb5);   // gamepad enabled so both keyboard and pad columns/tabs exist
+            localKeys = new KeyTable(packs, "en");
+            x.OverrideKeys = localKeys;
+            x.Dialog = new GameOptionDialog(x);
+            x.Movie.Dialog = x.Dialog;
+        });
+        var option = h.Get(h.Entity, "m_option");
+        // Select Input tab (option button 3), category 1 (Action key list, tab index 9 with 0xb5).
+        h.Set(option, "selectedIndex", 3);
+        h.Invoke(h.Entity, "onOption", (object)null);
+        for (int i = 0; i < 5; i++) h.Player.Tick();
+        var cat = h.Get(h.Entity, "m_category");
+        h.Set(cat, "selectedIndex", 1);
+        h.Invoke(h.Entity, "onCategory", (object)null);
+        for (int i = 0; i < 5; i++) h.Player.Tick();
+
+        var tab = h.Invoke(h.Entity, "getTabComponent", host.Dialog.Tab);
+        var filter = h.Invoke(tab, "getChildByName", "m_keyFilter");
+        var clearFilter = h.Invoke(tab, "getChildByName", "m_keyFilterClear");
+        var list = h.Invoke(h.Entity, "getTabChild", "m_keyList", host.Dialog.Tab);
+        Assert.That(Rt.IsNullish(filter), Is.False, "m_keyFilter created on input tab");
+        Assert.That(Rt.IsNullish(clearFilter), Is.False, "m_keyFilterClear created on input tab");
+        Assert.That(Rt.IsNullish(list), Is.False);
+
+        int fullCount = Rt.ToInt32(h.Get(h.Get(list, "dataProvider"), "length"));
+        Assert.That(fullCount, Is.GreaterThan(5));
+
+        // Inspect first renderer geometry and m_clear presence.
+        var r0 = h.Invoke(list, "getRendererAt", 0) as AsObject;
+        Assert.That(r0, Is.Not.Null, "first renderer exists");
+        var mClear0 = h.Invoke(r0, "getChildByName", "m_clear");
+        Assert.That(Rt.IsNullish(mClear0), Is.False, "per-row m_clear button created");
+        var mPrimary = h.Get(r0, "m_primary");
+        var mSecondary = h.Get(r0, "m_secondary");
+        var mThirdly = h.Get(r0, "m_thirdly");
+        TestContext.WriteLine($"listW={Rt.ToNumber(h.Get(list, "width"))} listY={Rt.ToNumber(h.Get(list, "y"))} " +
+            $"primary=({Rt.ToNumber(h.Get(mPrimary, "x"))},{Rt.ToNumber(h.Get(mPrimary, "width"))}) " +
+            $"secondary=({Rt.ToNumber(h.Get(mSecondary, "x"))},{Rt.ToNumber(h.Get(mSecondary, "width"))}) " +
+            $"thirdly=({Rt.ToNumber(h.Get(mThirdly, "x"))},{Rt.ToNumber(h.Get(mThirdly, "width"))}) " +
+            $"clear=({Rt.ToNumber(h.Get(mClear0, "x"))},{Rt.ToNumber(h.Get(mClear0, "width"))})");
+
+        // Find a clearable row in the dataProvider and filter to it by label.
+        var dp = h.Get(list, "dataProvider");
+        int targetIdx = -1;
+        string targetLabel = null;
+        object targetGuid = null;
+        for (int i = 0; i < fullCount; i++)
+        {
+            var row = h.Invoke(dp, "requestItemAt", i);
+            if (!Rt.ToBoolean(h.Get(row, "canClear"))) continue;
+            string lbl = Rt.ToString(h.Get(row, "label")) ?? "";
+            if (lbl.Length < 2) continue;
+            targetIdx = i;
+            targetLabel = lbl;
+            targetGuid = h.Get(row, "keyGUID");
+            break;
+        }
+        Assert.That(targetIdx, Is.GreaterThanOrEqualTo(0), "at least one clearable row exists");
+
+        // Typing into m_keyFilter filters rows without enabling m_apply.
+        host.Log.Clear();
+        h.Set(filter, "text", targetLabel);
+        h.Invoke(filter, "dispatchEvent", h.RT.Construct(h.RT.GetClass("flash.events.Event"), new object[] { "change" }));
+        for (int i = 0; i < 3; i++) h.Player.Tick();
+        int filteredCount = Rt.ToInt32(h.Get(h.Get(list, "dataProvider"), "length"));
+        Assert.That(filteredCount, Is.GreaterThan(0).And.LessThan(fullCount), "filter narrows key list");
+        Assert.That(Rt.ToBoolean(h.Get(h.Child("m_apply"), "enabled")), Is.False, "filtering does not enable Apply");
+
+        // Clicking m_clear on the filtered row unbinds its unlocked keys and enables Apply.
+        var rFiltered = h.Invoke(list, "getRendererAt", 0) as AsObject;
+        var clearRowBtn = h.Invoke(rFiltered, "getChildByName", "m_clear");
+        Assert.That(Rt.ToBoolean(h.Get(clearRowBtn, "enabled")), Is.True);
+        h.Invoke(clearRowBtn, "dispatchEvent", h.RT.Construct(h.RT.GetClass("flash.events.MouseEvent"), new object[] { "click" }));
+        for (int i = 0; i < 3; i++) h.Player.Tick();
+        long action = long.Parse(Rt.ToString(targetGuid));
+        var param = localKeys.FindSettingParam(action);
+        if (param.PrimaryLocked == 0) Assert.That(localKeys.FindKeyByActionAndPriority(action, 0), Is.Zero, "primary unbound");
+        if (param.SecondaryLocked == 0) Assert.That(localKeys.FindKeyByActionAndPriority(action, 1), Is.Zero, "secondary unbound");
+        if (param.ThirdlyLocked == 0 && !KeyTable.IsPrefixOnlyAction(action)) Assert.That(localKeys.FindKeyByActionAndPriority(action, 2), Is.Zero, "pad unbound");
+        Assert.That(host.Log, Does.Contain("apply True"));
+
+        // Clicking m_keyFilterClear restores the full list.
+        h.Invoke(clearFilter, "dispatchEvent", h.RT.Construct(h.RT.GetClass("flash.events.MouseEvent"), new object[] { "click" }));
+        for (int i = 0; i < 3; i++) h.Player.Tick();
+        Assert.That(Rt.ToInt32(h.Get(h.Get(list, "dataProvider"), "length")), Is.EqualTo(fullCount));
+
+        // Gamepad category (category index 4 with 0xb5) also gets m_keyFilter and m_clear, and clears a pad binding.
+        h.Set(cat, "selectedIndex", 4);
+        h.Invoke(h.Entity, "onCategory", (object)null);
+        for (int i = 0; i < 5; i++) h.Player.Tick();
+        var padTab = h.Invoke(h.Entity, "getTabComponent", host.Dialog.Tab);
+        Assert.That(Rt.IsNullish(h.Invoke(padTab, "getChildByName", "m_keyFilter")), Is.False, "pad tab also gets filter");
+        var padList = h.Invoke(h.Entity, "getTabChild", "m_keyList", host.Dialog.Tab);
+        var padDp = h.Get(padList, "dataProvider");
+        int padCount = Rt.ToInt32(h.Get(padDp, "length"));
+        Assert.That(padCount, Is.GreaterThan(0), "gamepad category has rows");
+        var padRow0 = h.Invoke(padList, "getRendererAt", 0) as AsObject;
+        Assert.That(Rt.IsNullish(h.Invoke(padRow0, "getChildByName", "m_clear")), Is.False, "pad row also gets m_clear");
+        // Find a clearable pad row, filter to it, and unbind via rightClick on m_thirdly.
+        for (int i = 0; i < padCount; i++)
+        {
+            var row = h.Invoke(padDp, "requestItemAt", i);
+            if (!Rt.ToBoolean(h.Get(row, "canClear"))) continue;
+            string lbl = Rt.ToString(h.Get(row, "label")) ?? "";
+            string guidStr = Rt.ToString(h.Get(row, "keyGUID")) ?? "";
+            if (lbl.Length < 2 || !long.TryParse(guidStr, out long padAct)) continue;
+            if (localKeys.FindKeyByActionAndPriority(padAct, 2) == 0) continue;
+            var padFilter = h.Invoke(padTab, "getChildByName", "m_keyFilter");
+            h.Set(padFilter, "text", lbl);
+            h.Invoke(padFilter, "dispatchEvent", h.RT.Construct(h.RT.GetClass("flash.events.Event"), new object[] { "change" }));
+            for (int k = 0; k < 3; k++) h.Player.Tick();
+            var rPad = h.Invoke(padList, "getRendererAt", 0) as AsObject;
+            var btn3 = h.Get(rPad, "m_thirdly");
+            h.Invoke(btn3, "dispatchEvent", h.RT.Construct(h.RT.GetClass("flash.events.MouseEvent"), new object[] { "rightClick" }));
+            for (int k = 0; k < 3; k++) h.Player.Tick();
+            Assert.That(localKeys.FindKeyByActionAndPriority(padAct, 2), Is.Zero, "pad binding unbound via right-click");
+            break;
+        }
     }
 }

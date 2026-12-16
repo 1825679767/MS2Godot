@@ -1468,4 +1468,136 @@ public class GameOptionDialogTests
         page.Save();
         Assert.That(page.HasChanges(), Is.Zero);
     }
+
+    sealed class FilterAndClearKeys : IKeyTable
+    {
+        public const long Jump = 200001, Sit = 200002, Locked = 200003, PadOnly = 200004, Shoulder = 0xc3501;
+        public readonly Dictionary<int, (long Action, int Priority)> Bound = new()
+        {
+            [0x39] = (Jump, 0),
+            [0x26] = (Jump, 1),
+            [0x9a] = (Jump, 2),
+            [0x1f] = (Sit, 0),
+            [0x9b] = (Sit, 2),
+            [0x10] = (Locked, 0),
+            [0x9c] = (PadOnly, 2),
+            [0x96] = (Shoulder, 2),
+        };
+        public IReadOnlyList<KeySetting> GetSettingList(int c) => c switch
+        {
+            9 => new[]
+            {
+                new KeySetting(Jump, 2, 0, 0, 0),
+                new KeySetting(Sit, 2, 0, 0, 0),
+                new KeySetting(Locked, 2, 1, 1, 1),
+                new KeySetting(Shoulder, 2, 1, 1, 0),
+            },
+            12 => new[] { new KeySetting(PadOnly, 2, 1, 1, 0) },
+            _ => null,
+        };
+        public KeySetting FindSettingParam(long a)
+        {
+            foreach (int c in new[] { 9, 12 })
+                foreach (var s in GetSettingList(c))
+                    if (s.Action == a) return s;
+            return null;
+        }
+        public int FindKeyByActionAndPriority(long a, int p)
+        {
+            foreach (var (k, v) in Bound) if (v.Action == a && v.Priority == p) return k;
+            return 0;
+        }
+        public string GetKeyName(int k) => k switch
+        {
+            0x39 => "Space",
+            0x26 => "L",
+            0x1f => "S",
+            0x10 => "Q",
+            0x9a => "PadA",
+            0x9b => "PadB",
+            0x9c => "PadX",
+            0x96 => "PadLB",
+            _ => "",
+        };
+        public string ActionName(long a) => a switch
+        {
+            Jump => "Jump",
+            Sit => "Sit Down",
+            Locked => "Fixed Action",
+            PadOnly => "Pad Interact",
+            Shoulder => "Combo Prefix",
+            _ => "",
+        };
+        public bool IsPrefixOnlyAction(long a) => a == Shoulder;
+        public bool BindEdited(int key, int type, long action, int priority, int oldKey)
+        {
+            if (action == 0) { Bound.Remove(key); return true; }
+            Bound[key] = (action, priority);
+            return true;
+        }
+    }
+
+    [Test]
+    public void InputPageFiltersByActionOrBindingAndClearsKeyboardAndPadRows()
+    {
+        var keys = new FilterAndClearKeys();
+        var h = new FakeHost { Keys = keys };
+        h.Features.Add(0xb5);   // gamepad enabled
+        var (d, _) = Open(h);
+        // With 0xb5: page 8 is GamePad, page 9 is Action (tab 9), page 12 is Gamepad keys (tab 12).
+        d.Call("OnOpenTab", 9);
+        d.Call("OnTabInit", 9);
+        var actionPage = (InputOptionPage)d.GetPageByIndex(9);
+        Assert.That(h.T.KeyRows[9].Count, Is.EqualTo(4));
+        Assert.That(h.T.KeyRows[9][0].IsClearable(), Is.True, "Jump has unlocked bindings");
+        Assert.That(h.T.KeyRows[9][2].IsClearable(), Is.False, "Locked row cannot be cleared");
+        Assert.That(h.T.KeyRows[9][3].IsClearable(), Is.False, "Prefix-only shoulder row cannot be cleared");
+
+        // Filter by action name (case-insensitive)
+        d.Call("onKeyFilter", "sit");
+        Assert.That(h.T.KeyRows[9].Select(r => r.Label), Is.EqualTo(new[] { "Sit Down" }));
+        // Filter by keyboard binding name
+        d.Call("onKeyFilter", "space");
+        Assert.That(h.T.KeyRows[9].Select(r => r.Label), Is.EqualTo(new[] { "Jump" }));
+        // Filter by gamepad binding name
+        d.Call("onKeyFilter", "padb");
+        Assert.That(h.T.KeyRows[9].Select(r => r.Label), Is.EqualTo(new[] { "Sit Down" }));
+        // Clear filter restores all rows
+        d.Call("onKeyFilter", "");
+        Assert.That(h.T.KeyRows[9].Count, Is.EqualTo(4));
+
+        // Clear single keyboard primary slot via onClearKey
+        d.Call("onClearKey", FilterAndClearKeys.Jump.ToString(), 0);
+        Assert.That(keys.FindKeyByActionAndPriority(FilterAndClearKeys.Jump, 0), Is.Zero);
+        Assert.That(keys.FindKeyByActionAndPriority(FilterAndClearKeys.Jump, 1), Is.EqualTo(0x26), "secondary kept");
+        Assert.That(keys.FindKeyByActionAndPriority(FilterAndClearKeys.Jump, 2), Is.EqualTo(0x9a), "pad kept");
+        Assert.That(actionPage.HasChanges(), Is.EqualTo(1));
+        Assert.That(h.Log, Does.Contain("apply True"));
+
+        // Clear entire row (remaining secondary + pad) via onClearRow
+        d.Call("onClearRow", FilterAndClearKeys.Jump.ToString());
+        Assert.That(keys.FindKeyByActionAndPriority(FilterAndClearKeys.Jump, 1), Is.Zero);
+        Assert.That(keys.FindKeyByActionAndPriority(FilterAndClearKeys.Jump, 2), Is.Zero);
+        Assert.That(h.T.KeyRows[9][0].IsClearable(), Is.False, "no bound unlocked keys remain");
+
+        // Locked row and prefix-only shoulder row refuse clear
+        Assert.That(actionPage.ClearRow(FilterAndClearKeys.Locked.ToString()), Is.False);
+        Assert.That(keys.FindKeyByActionAndPriority(FilterAndClearKeys.Locked, 0), Is.EqualTo(0x10));
+        Assert.That(actionPage.ClearRow(FilterAndClearKeys.Shoulder.ToString()), Is.False);
+        Assert.That(keys.FindKeyByActionAndPriority(FilterAndClearKeys.Shoulder, 2), Is.EqualTo(0x96));
+
+        // Gamepad category tab (category 12, tab index 12) also filters and clears pad rows
+        d.Call("OnOpenTab", 12);
+        d.Call("OnTabInit", 12);
+        Assert.That(h.T.KeyRows[12].Count, Is.EqualTo(1));
+        Assert.That(h.T.KeyRows[12][0].IsClearable(), Is.True);
+        d.Call("onKeyFilter", "padx");
+        Assert.That(h.T.KeyRows[12].Count, Is.EqualTo(1));
+        d.Call("onKeyFilter", "nomatch");
+        Assert.That(h.T.KeyRows[12].Count, Is.Zero);
+        d.Call("onKeyFilter", "");
+        d.Call("onClearRow", FilterAndClearKeys.PadOnly.ToString());
+        Assert.That(keys.FindKeyByActionAndPriority(FilterAndClearKeys.PadOnly, 2), Is.Zero);
+        Assert.That(h.T.KeyRows[12][0].IsClearable(), Is.False);
+    }
 }

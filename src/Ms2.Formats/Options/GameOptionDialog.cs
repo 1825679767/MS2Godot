@@ -39,6 +39,8 @@ public interface IOptionTab
     /// (FUN_1422dd1d0), pushes the rows (AddItem), restores scrollPosition, invalidates (vfunc_24), then
     /// getTabComponent(tabType).refreshScrollBar(). False when there is no list.</summary>
     bool SetKeyRows(int category, int tabType, IReadOnlyList<KeyRow> rows);
+    /// <summary>Intentional QoL extension: updates the key-settings filter input on <paramref name="tabType"/>.</summary>
+    void SetKeyFilter(int tabType, string text) { }
     /// <summary>ASMovieClip::vfunc_3 on a clip found by getTabChild (show 1 / hide 0); false when there is no clip.</summary>
     bool SetClipShown(string name, bool shown);
     /// <summary>The resolution dropdown (FillResolutionCombo @0x14124d080): ClearItems, then SetScrollBar("export_scroll")
@@ -130,7 +132,20 @@ public interface IQuickSlots
 
 /// <summary>One row of RefreshKeyList's list: keyGUID is the action as a string, or the int 0x49409.</summary>
 public sealed record KeyRow(string Label, object KeyGuid, string PrimaryKey, string SecondaryKey, string ThirdlyKey,
-    bool PrimaryEnable, bool SecondaryEnable, bool ThirdlyEnable, int IsGamePad);
+    bool PrimaryEnable, bool SecondaryEnable, bool ThirdlyEnable, int IsGamePad)
+{
+    /// <summary>Intentional QoL extension: true when at least one unlocked, non-prefix-only slot on this row is bound.</summary>
+    public bool IsClearable()
+    {
+        if (PrimaryEnable && !string.IsNullOrEmpty(PrimaryKey)) return true;
+        if (SecondaryEnable && !string.IsNullOrEmpty(SecondaryKey) && !Equals(KeyGuid, 0x49409)) return true;
+        if (IsGamePad != 0 && ThirdlyEnable && !string.IsNullOrEmpty(ThirdlyKey) && !IsPrefixOnlyGuid(KeyGuid)) return true;
+        return false;
+    }
+
+    static bool IsPrefixOnlyGuid(object guid) =>
+        guid is string s && (s == "800001" || s == "800002" || s == "800003");
+}
 
 /// <summary>What the dialog and its pages call outside the movie's tab.</summary>
 public interface IGameOptionDialogHost
@@ -1275,6 +1290,8 @@ public sealed class InputOptionPage : OptionPage
             LeaveEdit();
             changed = false;
             confirm = false;
+            filter = "";
+            Tab.SetKeyFilter(Type, "");
         }
         else RefreshKeyList(Type);
     }
@@ -1579,8 +1596,127 @@ public sealed class InputOptionPage : OptionPage
         changed = false;
     }
 
+    /// <summary>Intentional QoL extension over CGameOptionInputDefault (gameoptioninputdefault.cpp:150): substring filter
+    /// applied to key rows (action name, keyboard bindings and gamepad bindings); empty shows every row.</summary>
+    string filter = "";
+    public string Filter => filter;
+
+    /// <summary>Sets the key-row filter text and refreshes the current category list.</summary>
+    public void SetFilter(string text)
+    {
+        string next = text ?? "";
+        if (filter == next) return;
+        filter = next;
+        RefreshKeyList(Type);
+    }
+
+    /// <summary>
+    /// Intentional QoL extension over CGameOptionInputDefault (gameoptioninputdefault.cpp): unbinds a single unlocked slot
+    /// (primary 0, secondary 1, or gamepad/thirdly 2) of the row identified by <paramref name="keyGuid"/>. Locked slots,
+    /// prefix-only shoulder actions (0xc3501..0xc3503), and action 0x49409's fixed Esc secondary slot are never cleared.
+    /// Returns true when a binding was cleared.
+    /// </summary>
+    public bool ClearKey(object keyGuid, int priority)
+    {
+        long action = ActionOf(keyGuid);
+        if (action == 0 || priority is < 0 or > 2) return false;
+        var keys = Host.Keys;
+        if (keys?.FindSettingParam(action) is not { } param) return false;
+        if (!SlotClearable(keys, param, priority)) return false;
+
+        if (editing && editAction == action && editPriority == priority)
+        {
+            // BeginKeyEdit already unbound oldKey; finish the edit leaving the slot unbound.
+            editing = false;
+            oldKey = 0;
+            timerEnd = -1;
+            ReleaseKeys(true);
+            changed = true;
+            Host.SetApplyEnabled(true);
+            RefreshKeyList(Type);
+            return true;
+        }
+        LeaveEdit();
+        if (!UnbindSlot(keys, param, priority)) return false;
+        changed = true;
+        Host.SetApplyEnabled(true);
+        RefreshKeyList(Type);
+        return true;
+    }
+
+    /// <summary>
+    /// Intentional QoL extension over CGameOptionInputDefault (gameoptioninputdefault.cpp): unbinds every unlocked slot
+    /// (keyboard primary/secondary and gamepad thirdly when feature 0xb5 is on) on the row identified by
+    /// <paramref name="keyGuid"/>. Returns true when at least one binding was cleared.
+    /// </summary>
+    public bool ClearRow(object keyGuid)
+    {
+        long action = ActionOf(keyGuid);
+        if (action == 0) return false;
+        var keys = Host.Keys;
+        if (keys?.FindSettingParam(action) is not { } param) return false;
+
+        bool cleared = false;
+        if (editing && editAction == action && SlotClearable(keys, param, editPriority))
+        {
+            int editedSlot = editPriority;
+            editing = false;
+            oldKey = 0;
+            timerEnd = -1;
+            ReleaseKeys(true);
+            cleared = true;
+            for (int p = 0; p < 3; p++)
+                if (p != editedSlot && UnbindSlot(keys, param, p)) cleared = true;
+        }
+        else
+        {
+            LeaveEdit();
+            for (int p = 0; p < 3; p++)
+                if (UnbindSlot(keys, param, p)) cleared = true;
+        }
+        if (!cleared) return false;
+        changed = true;
+        Host.SetApplyEnabled(true);
+        RefreshKeyList(Type);
+        return true;
+    }
+
+    bool SlotClearable(IKeyTable keys, KeySetting param, int priority) => priority switch
+    {
+        0 => param.PrimaryLocked == 0,
+        1 => param.SecondaryLocked == 0 && param.Action != 0x49409,
+        2 => Host.IsFeatureEnabled(0xb5) && param.ThirdlyLocked == 0 && !keys.IsPrefixOnlyAction(param.Action),
+        _ => false,
+    };
+
+    bool UnbindSlot(IKeyTable keys, KeySetting param, int priority)
+    {
+        if (!SlotClearable(keys, param, priority)) return false;
+        int bound = keys.FindKeyByActionAndPriority(param.Action, priority);
+        if (bound == 0) return false;
+        return keys.BindEdited(bound, 0, 0, priority, -1);
+    }
+
+    static bool MatchesFilter(KeyRow row, string query)
+    {
+        if (string.IsNullOrWhiteSpace(query)) return true;
+        string needle = Text.JamoSearchText.Lower(Text.JamoSearchText.Of(query.Trim()));
+        if (needle.Length == 0) return true;
+        return ContainsKeyText(row.Label, needle)
+            || ContainsKeyText(row.PrimaryKey, needle)
+            || ContainsKeyText(row.SecondaryKey, needle)
+            || ContainsKeyText(row.ThirdlyKey, needle);
+    }
+
+    static bool ContainsKeyText(string text, string needle)
+    {
+        if (string.IsNullOrEmpty(text)) return false;
+        return Text.JamoSearchText.Lower(Text.JamoSearchText.Of(text)).Contains(needle, StringComparison.Ordinal);
+    }
+
     /// <summary>RefreshKeyList @0x141250cc0: a row per setting of the page id's category. Action 0x49409 shows key 1 as
-    /// its second key and keeps an int keyGUID; the third key shows only with the game pad feature (0xb5).</summary>
+    /// its second key and keeps an int keyGUID; the third key shows only with the game pad feature (0xb5). Intentional QoL
+    /// extension: rows are filtered by <see cref="Filter"/> when non-empty and carry <see cref="KeyRow.CanClear"/>.</summary>
     public void RefreshKeyList(int category)
     {
         var keys = Host.Keys;
@@ -1593,22 +1729,45 @@ public sealed class InputOptionPage : OptionPage
                 int secondary = keys.FindKeyByActionAndPriority(k.Action, 1);
                 int thirdly = keys.FindKeyByActionAndPriority(k.Action, 2);
                 bool special = k.Action == 0x49409;
-                rows.Add(new KeyRow(keys.ActionName(k.Action),
+                var row = new KeyRow(keys.ActionName(k.Action),
                     special ? 0x49409 : k.Action.ToString(System.Globalization.CultureInfo.InvariantCulture),
                     keys.GetKeyName(primary), special ? keys.GetKeyName(1) : keys.GetKeyName(secondary),
                     pad ? keys.GetKeyName(thirdly) : "",
-                    k.PrimaryLocked == 0, k.SecondaryLocked == 0, k.ThirdlyLocked == 0, pad ? 1 : 0));
+                    k.PrimaryLocked == 0, k.SecondaryLocked == 0, k.ThirdlyLocked == 0, pad ? 1 : 0);
+                if (MatchesFilter(row, filter)) rows.Add(row);
             }
         Tab.SetKeyRows(category, Type, rows);
     }
 
     /// <summary>@0x141251a30: OnSelectCategory refreshes the list for the category given; onFocusIn* starts the key edit of the
-    /// row's action in the slot (primary 0, secondary 1, thirdly 2), onFocusOut* ends it unless the confirm box is up.</summary>
+    /// row's action in the slot (primary 0, secondary 1, thirdly 2), onFocusOut* ends it unless the confirm box is up.
+    /// Intentional QoL extensions: onKeyFilter updates the row filter, onClearRow / onClearKey unbind unlocked slots, and
+    /// onCancelKeyEdit leaves an active edit when the filter input takes focus.</summary>
     public override int OnMovieCall(string name, object[] args)
     {
         if (string.Equals(name, "OnSelectCategory", StringComparison.OrdinalIgnoreCase))
         {
             if (args is { Length: > 0 }) RefreshKeyList(Convert.ToInt32(args[0], System.Globalization.CultureInfo.InvariantCulture));
+            return 1;
+        }
+        if (string.Equals(name, "onKeyFilter", StringComparison.OrdinalIgnoreCase))
+        {
+            SetFilter(args is { Length: > 0 } && args[0] != null ? Convert.ToString(args[0], System.Globalization.CultureInfo.InvariantCulture) : "");
+            return 1;
+        }
+        if (string.Equals(name, "onClearRow", StringComparison.OrdinalIgnoreCase))
+        {
+            if (args is { Length: > 0 }) ClearRow(args[0]);
+            return 1;
+        }
+        if (string.Equals(name, "onClearKey", StringComparison.OrdinalIgnoreCase))
+        {
+            if (args is { Length: > 1 }) ClearKey(args[0], Convert.ToInt32(args[1], System.Globalization.CultureInfo.InvariantCulture));
+            return 1;
+        }
+        if (string.Equals(name, "onCancelKeyEdit", StringComparison.OrdinalIgnoreCase))
+        {
+            LeaveEdit();
             return 1;
         }
         for (int i = 0; i < FocusIn.Length; i++)

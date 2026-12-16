@@ -355,13 +355,17 @@ public sealed class GameOptionController : UiController, IOptionTab
         return Rt.IsNullish(item) ? null : Rt.ToInt32(Host.Get(item, "index"));
     }
 
-    /// <summary>RefreshKeyList's list calls (@0x141250cc0) on getTabChild("m_keyList", category).</summary>
+    /// <summary>RefreshKeyList's list calls (@0x141250cc0) on getTabChild("m_keyList", category).
+    /// Intentional QoL extension: adds a native filter input above the list and a clear/unbind button (plus right-click
+    /// unbind per key button) on each key row, for both keyboard and gamepad rows.</summary>
     public bool SetKeyRows(int category, int tabType, IReadOnlyList<KeyRow> rows)
     {
         if (Host?.Entity == null) return false;
         var list = Host.Invoke(Host.Entity, "getTabChild", "m_keyList", category);
         if (Rt.IsNullish(list)) return false;
-        var scroll = Host.Get(list, "scrollPosition");
+        var tab = Host.Invoke(Host.Entity, "getTabComponent", tabType);
+        EnsureKeyFilter(tab, list);
+        double scroll = Rt.ToNumber(Host.Get(list, "scrollPosition"));
         var dp = Host.Get(list, "dataProvider");
         if (!Rt.IsNullish(dp))
         {
@@ -371,15 +375,234 @@ public sealed class GameOptionController : UiController, IOptionTab
                 {
                     ["label"] = r.Label, ["keyGUID"] = r.KeyGuid, ["secondaryKey"] = r.SecondaryKey, ["primaryKey"] = r.PrimaryKey,
                     ["thirdlyKey"] = r.ThirdlyKey, ["primaryEnable"] = r.PrimaryEnable, ["secondaryEnable"] = r.SecondaryEnable,
-                    ["thirdlyEnable"] = r.ThirdlyEnable, ["isGamePad"] = r.IsGamePad,
+                    ["thirdlyEnable"] = r.ThirdlyEnable, ["isGamePad"] = r.IsGamePad, ["canClear"] = r.IsClearable(),
                 });
         }
-        Host.Set(list, "scrollPosition", Rt.ToNumber(scroll));
+        double nextScroll = rows.Count == 0 ? 0 : Math.Min(scroll, Math.Max(0, rows.Count - 1));
+        Host.Set(list, "scrollPosition", nextScroll);
         Host.Invoke(list, "invalidate");
         Host.Invoke(list, "validateNow");
-        var tab = Host.Invoke(Host.Entity, "getTabComponent", tabType);
         if (!Rt.IsNullish(tab)) Host.Invoke(tab, "refreshScrollBar");
+        EnsureKeyRowClearButtons(list);
         return true;
+    }
+
+    /// <summary>Intentional QoL extension: sets the key-filter input text on an input tab.</summary>
+    public void SetKeyFilter(int tabType, string text)
+    {
+        if (Host?.Entity == null) return;
+        var tab = Host.Invoke(Host.Entity, "getTabComponent", tabType);
+        if (Rt.IsNullish(tab)) return;
+        var filter = Host.Invoke(tab, "getChildByName", "m_keyFilter");
+        if (Rt.IsNullish(filter)) return;
+        suppressFilterEvent = true;
+        try { Host.Set(filter, "text", text ?? ""); }
+        finally { suppressFilterEvent = false; }
+    }
+
+    readonly HashSet<object> hookedKeyLists = new();
+    bool suppressFilterEvent;
+
+    AsObject NewMovieControl(string cls)
+    {
+        object o = null;
+        Host.RT.Guard("options control " + cls, () => o = Host.RT.Construct(Host.RT.GetClass(cls), Array.Empty<object>()));
+        return o as AsObject;
+    }
+
+    void ExcludeFromApply(string controlName)
+    {
+        var apply = Host?.Get(Host.Entity, "m_apply");
+        if (!Rt.IsNullish(apply)) Host.Invoke(apply, "addExceptControl", controlName);
+    }
+
+    void EnsureKeyFilter(object tab, object list)
+    {
+        if (Rt.IsNullish(tab) || Rt.IsNullish(list)) return;
+        if (!Rt.IsNullish(Host.Invoke(tab, "getChildByName", "m_keyFilter"))) return;
+        var filter = NewMovieControl("gameoption_input");
+        if (filter == null) return;
+
+        double listX = Rt.ToNumber(Host.Get(list, "x"));
+        double listY = Rt.ToNumber(Host.Get(list, "y"));
+        double listW = Rt.ToNumber(Host.Get(list, "width"));
+        double listH = Rt.ToNumber(Host.Get(list, "height"));
+        double barH = 26;
+        double clearW = 26;
+        double gap = 6;
+        double filterW = listW > 120 ? listW - clearW - gap : 260;
+
+        ExcludeFromApply("m_keyFilter");
+        ExcludeFromApply("m_keyFilterClear");
+
+        Host.Set(filter, "name", "m_keyFilter");
+        Host.Set(filter, "x", listX);
+        Host.Set(filter, "y", listY);
+        Host.Set(filter, "width", filterW);
+        Host.Set(filter, "height", barH);
+        Host.Set(filter, "defaultText", "Filter keys...");
+        Host.Invoke(tab, "addChild", filter);
+        Host.Invoke(filter, "validateNow");
+
+        Func<object[], object> onChange = _ =>
+        {
+            if (suppressFilterEvent) return null;
+            Host.RT.Guard("options key filter", () =>
+            {
+                string text = Rt.ToString(Host.Get(filter, "text")) ?? "";
+                Dialog?.Call("onKeyFilter", text);
+            });
+            return null;
+        };
+        Func<object[], object> onFocusIn = _ =>
+        {
+            Host.RT.Guard("options key filter focus", () => Dialog?.Call("onCancelKeyEdit"));
+            return null;
+        };
+        Host.Invoke(filter, "addEventListener", "change", onChange, false, 0, false);
+        Host.Invoke(filter, "addEventListener", "focusIn", onFocusIn, false, 0, false);
+
+        if (NewMovieControl("gameoption_btn_input") is { } clearBtn)
+        {
+            Host.Set(clearBtn, "name", "m_keyFilterClear");
+            Host.Set(clearBtn, "x", listX + filterW + gap);
+            Host.Set(clearBtn, "y", listY);
+            Host.Set(clearBtn, "width", clearW);
+            Host.Set(clearBtn, "height", barH);
+            Host.Set(clearBtn, "focusable", false);
+            Host.Set(clearBtn, "label", "X");
+            Host.Set(clearBtn, "tooltipData", Host.Obj(
+                ("className", "export_common_tooltip_tooltipText"), ("id", "Clear filter"), ("align", "topLeft")));
+            Host.Invoke(tab, "addChild", clearBtn);
+            Host.Invoke(clearBtn, "validateNow");
+            Func<object[], object> onClearFilter = _ =>
+            {
+                Host.RT.Guard("options key filter clear", () =>
+                {
+                    suppressFilterEvent = true;
+                    try { Host.Set(filter, "text", ""); }
+                    finally { suppressFilterEvent = false; }
+                    Dialog?.Call("onKeyFilter", "");
+                });
+                return null;
+            };
+            Host.Invoke(clearBtn, "addEventListener", "click", onClearFilter, false, 0, false);
+        }
+
+        double shift = barH + gap;
+        Host.Set(list, "y", listY + shift);
+        if (listH > shift + 64) Host.Set(list, "height", listH - shift);
+    }
+
+    void EnsureKeyRowClearButtons(object list)
+    {
+        if (Rt.IsNullish(list)) return;
+        if (hookedKeyLists.Add(list))
+        {
+            Func<object[], object> onScroll = _ => { Host.RT.Guard("options key scroll", () => SyncKeyRowClearButtons(list)); return null; };
+            Host.Invoke(list, "addEventListener", "scroll", onScroll, false, 0, false);
+        }
+        SyncKeyRowClearButtons(list);
+    }
+
+    void SyncKeyRowClearButtons(object list)
+    {
+        if (Rt.IsNullish(list) || Host?.Entity == null) return;
+        double listW = Rt.ToNumber(Host.Get(list, "width"));
+        for (int i = 0; i < 64; i++)
+        {
+            if (Host.Invoke(list, "getRendererAt", i) is not AsObject r) break;
+            var clearBtn = Host.Invoke(r, "getChildByName", "m_clear");
+            if (Rt.IsNullish(clearBtn))
+            {
+                clearBtn = AddKeyRowClearButton(r, listW);
+                HookKeySlotRightClicks(r);
+            }
+            if (Rt.IsNullish(clearBtn)) continue;
+            var data = Host.Get(r, "data");
+            bool hasData = !Rt.IsNullish(data);
+            Host.SetVisible(clearBtn, hasData);
+            if (hasData) Host.Set(clearBtn, "enabled", Rt.ToBoolean(Host.Get(data, "canClear")));
+        }
+    }
+
+    object AddKeyRowClearButton(AsObject renderer, double listWidth)
+    {
+        var btn = NewMovieControl("gameoption_btn_input");
+        if (btn == null) return null;
+        var primary = Host.Get(renderer, "m_primary");
+        var secondary = Host.Get(renderer, "m_secondary");
+        var thirdly = Host.Get(renderer, "m_thirdly");
+        double py = !Rt.IsNullish(primary) ? Rt.ToNumber(Host.Get(primary, "y")) : 2;
+        double ph = !Rt.IsNullish(primary) ? Rt.ToNumber(Host.Get(primary, "height")) : 24;
+        double rightEdge = 0;
+        foreach (var col in new[] { primary, secondary, thirdly })
+        {
+            if (Rt.IsNullish(col)) continue;
+            double end = Rt.ToNumber(Host.Get(col, "x")) + Rt.ToNumber(Host.Get(col, "width"));
+            if (end > rightEdge) rightEdge = end;
+        }
+        double btnW = 24;
+        double btnX = rightEdge > 0 ? rightEdge + 4 : Math.Max(0, listWidth - btnW - 2);
+        if (listWidth > 0 && btnX + btnW > listWidth)
+        {
+            // Keep the clear button inside the row without overlapping m_thirdly: trim the rightmost key column slightly.
+            double overflow = btnX + btnW - listWidth;
+            if (!Rt.IsNullish(thirdly))
+            {
+                double tw = Rt.ToNumber(Host.Get(thirdly, "width"));
+                if (tw > overflow + 40)
+                {
+                    Host.Set(thirdly, "width", tw - overflow);
+                    btnX -= overflow;
+                }
+            }
+        }
+        Host.Set(btn, "name", "m_clear");
+        Host.Set(btn, "x", btnX);
+        Host.Set(btn, "y", py);
+        Host.Set(btn, "width", btnW);
+        Host.Set(btn, "height", ph > 0 ? ph : 24);
+        Host.Set(btn, "focusable", false);
+        Host.Set(btn, "label", "X");
+        Host.Set(btn, "tooltipData", Host.Obj(
+            ("className", "export_common_tooltip_tooltipText"), ("id", "Unbind"), ("align", "topLeft")));
+        Host.Invoke(renderer, "addChild", btn);
+        Host.Invoke(btn, "validateNow");
+        var row = renderer;
+        Func<object[], object> onClick = _ =>
+        {
+            Host.RT.Guard("options key clear row", () =>
+            {
+                var guid = Host.Get(row, "keyGUID");
+                if (!Rt.IsNullish(guid)) Dialog?.Call("onClearRow", guid);
+            });
+            return null;
+        };
+        Host.Invoke(btn, "addEventListener", "click", onClick, false, 0, false);
+        return btn;
+    }
+
+    void HookKeySlotRightClicks(AsObject renderer)
+    {
+        var row = renderer;
+        string[] names = { "m_primary", "m_secondary", "m_thirdly" };
+        for (int p = 0; p < names.Length; p++)
+        {
+            var btn = Host.Get(row, names[p]);
+            if (Rt.IsNullish(btn)) continue;
+            int priority = p;
+            Func<object[], object> onRightClick = _ =>
+            {
+                Host.RT.Guard("options key clear slot", () =>
+                {
+                    var guid = Host.Get(row, "keyGUID");
+                    if (!Rt.IsNullish(guid)) Dialog?.Call("onClearKey", guid, priority);
+                });
+                return null;
+            };
+            Host.Invoke(btn, "addEventListener", "rightClick", onRightClick, false, 0, false);
+        }
     }
 
     /// <summary>GetTabComponent(type)->Invoke("getResolution") (@0x14124bf20).</summary>
