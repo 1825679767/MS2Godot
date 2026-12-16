@@ -87,8 +87,8 @@ public class FrameLimiterTests
 
         var mix = new SoundMix();
         mix.SetCategoryVolume(0, 0.8f);
-        var playAllOn = new GameOption.Sound { PlayAll = true, MuteAll = false, MainStep = 100, EffectStep = 80 };
-        var playAllOff = new GameOption.Sound { PlayAll = false, MuteAll = false, MainStep = 100, EffectStep = 80 };
+        var playAllOn = new GameOption.Sound { PlayAll = true, MuteAll = false, MainSoundStep = 10, EffectSoundStep = 8 };
+        var playAllOff = new GameOption.Sound { PlayAll = false, MuteAll = false, MainSoundStep = 10, EffectSoundStep = 8 };
 
         // Default 100%: unfocused leaves Gain unchanged (today's behaviour)
         Assert.That(mix.BackgroundVolumePercent, Is.EqualTo(100));
