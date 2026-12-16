@@ -78,6 +78,7 @@ public partial class UpdateCheckDriver : Node
         GetTree().Root.AddChild(launcher);
         var banner = launcher.GetNodeOrNull<UpdateNoticeBanner>("UpdateNoticeBanner");
         if (banner == null) { Done("Launcher missing UpdateNoticeBanner"); return; }
+        if (banner.IsProcessing()) Fail("UpdateNoticeBanner should not poll per frame (_Process must be off)");
 
         if (!await Until(() => banner.ShownNotice != null, 600))
             Fail("update notice did not appear on Launcher");

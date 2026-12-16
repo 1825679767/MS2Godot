@@ -46,6 +46,45 @@ public class UpdateCheckTests
         Assert.That(UpdateCheck.ParseLatestClientRelease("not json"), Is.Null);
         Assert.That(UpdateCheck.ParseLatestClientRelease("""[{"tag_name":"client-abcdef123","draft":false,"html_url":"file:///etc/passwd"}]"""), Is.Null);
         Assert.That(UpdateCheck.ParseLatestClientRelease("""[{"tag_name":"client-abcdef123","draft":false,"html_url":"javascript:alert(1)"}]"""), Is.Null);
+        Assert.That(UpdateCheck.ParseLatestClientRelease("""[{"tag_name":"client-abcdef123","draft":false,"html_url":"http://github.com/org/repo/releases/tag/client-abcdef123"}]"""), Is.Null, "plaintext http rejected");
+        Assert.That(UpdateCheck.ParseLatestClientRelease("""[{"tag_name":"client-abcdef123","draft":false,"html_url":"https://evil.example/org/repo/releases/tag/client-abcdef123"}]"""), Is.Null, "non-github host rejected");
+        Assert.That(UpdateCheck.ParseLatestClientRelease("""[{"tag_name":"client-abcdef123","draft":false,"html_url":"https://github.com/other/repo/releases/tag/client-abcdef123"}]""", "org/repo"), Is.Null, "mismatched repo slug rejected");
+        Assert.That(UpdateCheck.ParseLatestClientRelease("""[{"tag_name":"client-abcdef123","draft":false,"html_url":"https://github.com/org/repo/issues/1"}]""", "org/repo"), Is.Null, "non-releases path rejected");
+
+        Assert.That(UpdateCheck.IsSafeReleaseUrl("https://github.com/org/repo/releases/tag/client-abcdef123", "org/repo"), Is.True);
+        Assert.That(UpdateCheck.IsSafeFeedUrl("https://api.github.com/repos/org/repo/releases?per_page=10", "org/repo"), Is.True);
+        Assert.That(UpdateCheck.IsSafeFeedUrl("http://api.github.com/repos/org/repo/releases", "org/repo"), Is.False);
+        Assert.That(UpdateCheck.IsSafeFeedUrl("https://evil.example/repos/org/repo/releases", "org/repo"), Is.False);
+    }
+
+    [Test]
+    public async Task RejectsOversizedResponseBodyAndTamperedCacheUrl()
+    {
+        string tmpDir = Path.Combine(Path.GetTempPath(), "ms2-update-cap-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tmpDir);
+        string cacheFile = Path.Combine(tmpDir, UpdateCheck.CacheFileName);
+        try
+        {
+            long t0 = new DateTimeOffset(2026, 12, 15, 20, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds();
+            long buildTime = new DateTimeOffset(2026, 12, 10, 0, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds();
+
+            // Oversized > 256 KB body is silently ignored
+            string huge = "[{\"tag_name\":\"client-fedcba987\",\"draft\":false,\"prerelease\":true,\"published_at\":\"2026-12-15T18:00:00Z\",\"html_url\":\"https://github.com/org/repo/releases/tag/client-fedcba987\",\"body\":\""
+                + new string('A', UpdateCheck.MaxResponseBytes + 4096) + "\"}]";
+            var handler = new FakeHandler { Body = huge };
+            using var client = new HttpClient(handler);
+            var over = await UpdateCheck.CheckAsync("https://api.github.com/repos/org/repo/releases", cacheFile, "1.0.0+000000000000", buildTime, t0, client, repoSlug: "org/repo");
+            Assert.That(over, Is.Null, "oversized response must be rejected silently");
+
+            // Tampered cache with non-GitHub URL is ignored even within TTL
+            UpdateCheck.SaveCache(cacheFile, new UpdateCache(t0, "client-fedcba987", "https://evil.example/stealer", "2026-12-15T18:00:00Z"));
+            var tampered = await UpdateCheck.CheckAsync("https://api.github.com/repos/org/repo/releases", cacheFile, "1.0.0+000000000000", buildTime, t0 + 60, client, repoSlug: "org/repo");
+            Assert.That(tampered, Is.Null, "tampered non-GitHub cached URL must be rejected");
+        }
+        finally
+        {
+            if (Directory.Exists(tmpDir)) Directory.Delete(tmpDir, true);
+        }
     }
 
     [Test]

@@ -26,6 +26,7 @@ public static class UpdateCheck
     public const string CacheFileName = "update_check.json";
     public const long CacheTtlSeconds = 24 * 60 * 60;
     public const long CommitTimestampSlackSeconds = 60;
+    public const int MaxResponseBytes = 256 * 1024;
 
     static readonly Regex ReadmeReleasesRegex = new(
         @"https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/releases\b",
@@ -68,7 +69,7 @@ public static class UpdateCheck
     /// Parses a GitHub releases API JSON array (or single release object) and selects the newest non-draft client
     /// release (ignoring <c>engine-*</c> and <c>satori-*</c> tags). Returns null on malformed JSON or no matching release.
     /// </summary>
-    public static UpdateNotice? ParseLatestClientRelease(string json)
+    public static UpdateNotice? ParseLatestClientRelease(string json, string repoSlug = null)
     {
         if (string.IsNullOrWhiteSpace(json)) return null;
         try
@@ -81,11 +82,11 @@ public static class UpdateCheck
             if (root.ValueKind == JsonValueKind.Array)
             {
                 foreach (var el in root.EnumerateArray())
-                    Consider(el, ref best, ref bestTime);
+                    Consider(el, repoSlug, ref best, ref bestTime);
             }
             else if (root.ValueKind == JsonValueKind.Object)
             {
-                Consider(root, ref best, ref bestTime);
+                Consider(root, repoSlug, ref best, ref bestTime);
             }
             return best;
         }
@@ -95,7 +96,7 @@ public static class UpdateCheck
         }
     }
 
-    static void Consider(JsonElement el, ref UpdateNotice? best, ref DateTimeOffset bestTime)
+    static void Consider(JsonElement el, string repoSlug, ref UpdateNotice? best, ref DateTimeOffset bestTime)
     {
         if (el.ValueKind != JsonValueKind.Object) return;
         if (el.TryGetProperty("draft", out var draftProp) && draftProp.ValueKind == JsonValueKind.True) return;
@@ -109,7 +110,7 @@ public static class UpdateCheck
         if (published.Length == 0 && el.TryGetProperty("created_at", out var creProp) && creProp.ValueKind == JsonValueKind.String)
             published = creProp.GetString()?.Trim() ?? "";
 
-        if (tag.Length == 0 || !IsSafeReleaseUrl(url) || !IsClientReleaseTag(tag)) return;
+        if (tag.Length == 0 || !IsSafeReleaseUrl(url, repoSlug) || !IsClientReleaseTag(tag)) return;
 
         DateTimeOffset ts = DateTimeOffset.TryParse(published, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var parsed)
             ? parsed : DateTimeOffset.MinValue;
@@ -129,17 +130,60 @@ public static class UpdateCheck
         return ClientTagRegex.IsMatch(tag) || TryParseSemver(tag, out _);
     }
 
-    public static bool IsSafeReleaseUrl(string url) =>
-        Uri.TryCreate(url, UriKind.Absolute, out var uri)
-        && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp);
+    /// <summary>Accepts only <c>https://github.com/&lt;owner&gt;/&lt;repo&gt;/releases/...</c> URLs.</summary>
+    public static bool IsSafeReleaseUrl(string url, string repoSlug = null)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return false;
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return false;
+        if (!string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)) return false;
+        if (!string.Equals(uri.Host, "github.com", StringComparison.OrdinalIgnoreCase)) return false;
+        if (!uri.IsDefaultPort || !string.IsNullOrEmpty(uri.UserInfo)) return false;
+
+        string path = uri.AbsolutePath;
+        if (!string.IsNullOrWhiteSpace(repoSlug))
+            return path.StartsWith("/" + repoSlug.Trim('/') + "/releases/", StringComparison.OrdinalIgnoreCase);
+
+        var parts = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length >= 4
+            && string.Equals(parts[2], "releases", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Accepts only <c>https://api.github.com/repos/&lt;owner&gt;/&lt;repo&gt;/releases...</c> for production feeds.
+    /// When <paramref name="allowLoopbackTestOverride"/> is true (test-only hook), also permits loopback HTTP/HTTPS.
+    /// </summary>
+    public static bool IsSafeFeedUrl(string url, string repoSlug = null, bool allowLoopbackTestOverride = false)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return false;
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return false;
+        if (!string.IsNullOrEmpty(uri.UserInfo)) return false;
+
+        if (allowLoopbackTestOverride && uri.IsLoopback
+            && (string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)))
+            return true;
+
+        if (!string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)) return false;
+        if (!string.Equals(uri.Host, "api.github.com", StringComparison.OrdinalIgnoreCase)) return false;
+        if (!uri.IsDefaultPort) return false;
+
+        string path = uri.AbsolutePath;
+        if (!string.IsNullOrWhiteSpace(repoSlug))
+            return path.StartsWith("/repos/" + repoSlug.Trim('/') + "/releases", StringComparison.OrdinalIgnoreCase);
+
+        var parts = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length >= 4
+            && string.Equals(parts[0], "repos", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(parts[3], "releases", StringComparison.OrdinalIgnoreCase);
+    }
 
     /// <summary>
     /// Compares <paramref name="release"/> against the running build's informational version (<c>1.0.0+&lt;sha&gt;</c>)
     /// and commit unix timestamp. Supports both <c>client-&lt;sha&gt;</c> pre-releases and semver tags (<c>vX.Y.Z</c>).
     /// </summary>
-    public static bool IsNewer(UpdateNotice release, string informationalVersion, long buildCommitUnix = 0)
+    public static bool IsNewer(UpdateNotice release, string informationalVersion, long buildCommitUnix = 0, string repoSlug = null)
     {
-        if (string.IsNullOrWhiteSpace(release.Tag) || !IsSafeReleaseUrl(release.Url)) return false;
+        if (string.IsNullOrWhiteSpace(release.Tag) || !IsSafeReleaseUrl(release.Url, repoSlug)) return false;
 
         SplitInformationalVersion(informationalVersion, out string currentVerStr, out string currentSha);
 
@@ -251,14 +295,17 @@ public static class UpdateCheck
 
     /// <summary>
     /// Performs a single plain GET request to <paramref name="feedUrl"/> with generic <see cref="UserAgent"/> and no
-    /// telemetry or user data. Returns null silently on offline, timeout, rate limit (403/429), or invalid JSON.
+    /// telemetry or user data. Enforces <see cref="IsSafeFeedUrl"/> and caps response reads at <see cref="MaxResponseBytes"/>.
+    /// Returns null silently on offline, timeout, rate limit (403/429), oversized body, or invalid JSON.
     /// </summary>
     public static async Task<(UpdateNotice? Latest, bool RateLimitedOrOk)> FetchAsync(
         string feedUrl,
         HttpClient client,
+        string repoSlug = null,
+        bool allowLoopbackTestOverride = false,
         CancellationToken ct = default)
     {
-        if (!IsSafeReleaseUrl(feedUrl) || client == null) return (null, false);
+        if (!IsSafeFeedUrl(feedUrl, repoSlug, allowLoopbackTestOverride) || client == null) return (null, false);
         try
         {
             using var req = new HttpRequestMessage(HttpMethod.Get, feedUrl);
@@ -268,13 +315,32 @@ public static class UpdateCheck
             int code = (int)resp.StatusCode;
             if (code == 403 || code == 429) return (null, true);   // rate-limited: silent, do not retry today
             if (!resp.IsSuccessStatusCode) return (null, false);
-            string body = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            return (ParseLatestClientRelease(body), true);
+            if (resp.Content.Headers.ContentLength is long cl && cl > MaxResponseBytes) return (null, false);
+            string body = await ReadBoundedStringAsync(resp.Content, MaxResponseBytes, ct).ConfigureAwait(false);
+            if (body == null) return (null, false);
+            return (ParseLatestClientRelease(body, repoSlug), true);
         }
         catch
         {
             return (null, false);
         }
+    }
+
+    static async Task<string> ReadBoundedStringAsync(HttpContent content, int maxBytes, CancellationToken ct)
+    {
+        using var stream = await content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+        using var ms = new MemoryStream();
+        var buf = new byte[8192];
+        int total = 0;
+        while (true)
+        {
+            int read = await stream.ReadAsync(buf.AsMemory(0, buf.Length), ct).ConfigureAwait(false);
+            if (read == 0) break;
+            total += read;
+            if (total > maxBytes) return null;
+            ms.Write(buf, 0, read);
+        }
+        return System.Text.Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length);
     }
 
     /// <summary>
@@ -289,6 +355,8 @@ public static class UpdateCheck
         long nowUnix,
         HttpClient client,
         bool bypassCache = false,
+        string repoSlug = null,
+        bool allowLoopbackTestOverride = false,
         CancellationToken ct = default)
     {
         if (string.IsNullOrEmpty(feedUrl)) return null;
@@ -298,12 +366,13 @@ public static class UpdateCheck
         if (!ShouldFetch(cached, nowUnix))
         {
             latest = !string.IsNullOrEmpty(cached!.Value.LatestTag)
+                && IsSafeReleaseUrl(cached.Value.LatestUrl, repoSlug)
                 ? new UpdateNotice(cached.Value.LatestTag, cached.Value.LatestUrl, cached.Value.LatestPublishedAt)
                 : null;
         }
         else
         {
-            var (fetched, shouldRecord) = await FetchAsync(feedUrl, client, ct).ConfigureAwait(false);
+            var (fetched, shouldRecord) = await FetchAsync(feedUrl, client, repoSlug, allowLoopbackTestOverride, ct).ConfigureAwait(false);
             latest = fetched;
             if (shouldRecord && !string.IsNullOrEmpty(cachePath))
             {
@@ -315,6 +384,6 @@ public static class UpdateCheck
             }
         }
 
-        return latest is { } n && IsNewer(n, informationalVersion, buildCommitUnix) ? n : null;
+        return latest is { } n && IsNewer(n, informationalVersion, buildCommitUnix, repoSlug) ? n : null;
     }
 }

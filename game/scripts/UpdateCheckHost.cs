@@ -17,7 +17,11 @@ namespace Ms2Godot;
 /// </summary>
 public static class UpdateCheckHost
 {
-    static readonly System.Net.Http.HttpClient SharedHttp = new() { Timeout = TimeSpan.FromSeconds(5) };
+    static readonly System.Net.Http.HttpClient SharedHttp = new(
+        new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false })
+    {
+        Timeout = TimeSpan.FromSeconds(5),
+    };
 
     sealed class NoticeHolder(UpdateNotice value)
     {
@@ -26,10 +30,17 @@ public static class UpdateCheckHost
 
     static int started;
     static volatile bool dismissed;
+    static volatile bool completed;
     static volatile NoticeHolder available;
 
     /// <summary>The newer release found in this session, if any and not dismissed.</summary>
     public static UpdateNotice? Available => dismissed ? null : available?.Value;
+
+    /// <summary>True once the session's update check has finished (found, up-to-date, offline, or disabled).</summary>
+    public static bool Completed => completed;
+
+    /// <summary>Raised once on the main thread when the background update check finishes.</summary>
+    public static event Action CheckCompleted;
 
     /// <summary>Dismisses the update notice for the rest of this session.</summary>
     public static void Dismiss() => dismissed = true;
@@ -39,6 +50,7 @@ public static class UpdateCheckHost
     {
         Interlocked.Exchange(ref started, 0);
         dismissed = false;
+        completed = false;
         available = null;
     }
 
@@ -84,31 +96,68 @@ public static class UpdateCheckHost
     /// </summary>
     public static void StartOnce()
     {
-        if (!Settings.UpdateCheck) return;
+        if (!Settings.UpdateCheck)
+        {
+            completed = true;
+            RaiseCompletedOnMainThread();
+            return;
+        }
         if (Interlocked.CompareExchange(ref started, 1, 0) != 0) return;
 
+        string repo = ResolveRepository();
         string feedUrl = TestHooks.Env(Hook.UPDATE_FEED_URL);
-        if (string.IsNullOrEmpty(feedUrl))
+        bool allowLoopback = false;
+        if (!string.IsNullOrEmpty(feedUrl))
         {
-            string repo = ResolveRepository();
+            allowLoopback = true;
+        }
+        else
+        {
             feedUrl = UpdateCheck.ReleasesApiUrl(repo);
         }
-        if (string.IsNullOrEmpty(feedUrl)) return;
+        if (string.IsNullOrEmpty(feedUrl))
+        {
+            completed = true;
+            RaiseCompletedOnMainThread();
+            return;
+        }
 
         string cachePath = ProjectSettings.GlobalizePath("user://" + UpdateCheck.CacheFileName);
         string infoVer = BuildInformationalVersion();
         long commitUnix = BuildCommitUnix();
         long nowUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                var found = await UpdateCheck.CheckAsync(feedUrl, cachePath, infoVer, commitUnix, nowUnix, SharedHttp);
-                if (found is { } notice)
-                    available = new NoticeHolder(notice);
-            }
-            catch { }
-        });
+        _ = Task.Run(() => RunCheckOffThread(feedUrl, repo, allowLoopback, cachePath, infoVer, commitUnix, nowUnix));
     }
+
+    static async Task RunCheckOffThread(
+        string feedUrl,
+        string repoSlug,
+        bool allowLoopback,
+        string cachePath,
+        string infoVer,
+        long commitUnix,
+        long nowUnix)
+    {
+        try
+        {
+            var found = await UpdateCheck.CheckAsync(
+                feedUrl, cachePath, infoVer, commitUnix, nowUnix, SharedHttp,
+                repoSlug: repoSlug, allowLoopbackTestOverride: allowLoopback);
+            if (found is { } notice)
+                available = new NoticeHolder(notice);
+        }
+        catch { }
+        finally
+        {
+            completed = true;
+            lock (EngineCalls.Gate)
+            {
+                if (!EngineCalls.Closed)
+                    Callable.From(RaiseCompletedOnMainThread).CallDeferred();
+            }
+        }
+    }
+
+    static void RaiseCompletedOnMainThread() => CheckCompleted?.Invoke();
 }

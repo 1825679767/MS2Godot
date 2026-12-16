@@ -74,31 +74,25 @@ public sealed partial class UpdateNoticeBanner : CanvasLayer
         row.AddChild(dismiss);
 
         AddChild(root);
+        SetProcess(false);
 
+        UpdateCheckHost.CheckCompleted += OnCheckCompleted;
         if (UpdateCheckHost.Available is { } existing)
-        {
             ShowNotice(existing);
-            SetProcess(false);
-        }
-        else if (!Settings.UpdateCheck)
-        {
-            SetProcess(false);
-        }
-        UpdateCheckHost.StartOnce();
+        else if (!UpdateCheckHost.Completed && Settings.UpdateCheck)
+            UpdateCheckHost.StartOnce();
     }
 
-    public override void _Process(double delta)
+    public override void _ExitTree()
     {
-        if (shown != null || !Settings.UpdateCheck)
-        {
-            SetProcess(false);
-            return;
-        }
+        UpdateCheckHost.CheckCompleted -= OnCheckCompleted;
+    }
+
+    void OnCheckCompleted()
+    {
+        if (shown != null || !Settings.UpdateCheck) return;
         if (UpdateCheckHost.Available is { } notice)
-        {
             ShowNotice(notice);
-            SetProcess(false);
-        }
     }
 
     void ShowNotice(UpdateNotice notice)
@@ -112,7 +106,7 @@ public sealed partial class UpdateNoticeBanner : CanvasLayer
 
     void OnOpenPressed()
     {
-        if (shown is { } notice && !string.IsNullOrEmpty(notice.Url))
+        if (shown is { } notice && UpdateCheck.IsSafeReleaseUrl(notice.Url, UpdateCheckHost.ResolveRepository()))
             WebBrowser.OpenExternal(notice.Url);
     }
 
@@ -120,7 +114,6 @@ public sealed partial class UpdateNoticeBanner : CanvasLayer
     {
         UpdateCheckHost.Dismiss();
         shown = null;
-        SetProcess(false);
         if (IsInstanceValid(panel)) panel.Visible = false;
     }
 }
