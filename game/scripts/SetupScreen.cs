@@ -194,6 +194,7 @@ public partial class SetupScreen : Control
         catch (System.Exception e) when (e is System.IO.IOException or System.UnauthorizedAccessException) { GD.PushWarning("table cache: " + e.Message); }
         try { packs = Ms2.Formats.Pack.PackSet.Shared(data); quests = DataCache.QuestConfig.Current(packs); }
         catch (System.Exception e) { GD.PushWarning("table cache: " + e.Message); }
+        backdrop.SetTipPacks(packs);
         // the worker makes no engine call: the per-install folder and the build folders are read here, its log lines go
         // through EngineCalls
         _ = UiCode.RootPath;

@@ -124,6 +124,13 @@ public sealed partial class PipelineWarmup : Node
         cover = new CanvasLayer { Layer = 128 };
         backdrop = new StartupBackdrop(showProgress: true);
         backdrop.ShowProgress(LabelText + "\nLoading the field", indeterminate: true);
+        if (Settings.Ready)
+        {
+            Ms2.Formats.Pack.PackSet packs = null;
+            try { packs = Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir); }
+            catch (System.Exception e) { GD.PushWarning("pipeline warm-up tips: " + e.Message); }
+            backdrop.SetTipPacks(packs);
+        }
         cover.AddChild(backdrop);
         AddChild(cover);
         since = System.Diagnostics.Stopwatch.GetTimestamp();

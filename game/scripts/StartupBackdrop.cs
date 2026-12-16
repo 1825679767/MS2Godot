@@ -1,5 +1,7 @@
 using System;
 using Godot;
+using Ms2.Formats.Pack;
+using Ms2.Formats.World;
 
 namespace Ms2Godot;
 
@@ -15,6 +17,8 @@ public sealed partial class StartupBackdrop : Control
     public const string CoverPath = "res://branding/ms2-cover.png";
     /// <summary>Sampled cover edge orange (#DD762A), matching application/boot_splash/bg_color in project.godot.</summary>
     public static readonly Color BgColor = new(0.866667f, 0.462745f, 0.164706f, 1f);
+
+    public const double TipRotationSeconds = LoadingTipRotator.DefaultIntervalSeconds;
 
     static readonly StringName PanelStyle = "panel";
     static readonly StringName BgStyle = "background";
@@ -40,8 +44,11 @@ public sealed partial class StartupBackdrop : Control
 
     public TextureRect Cover { get; private set; }
     public PanelContainer BottomBand { get; private set; }
+    public Label TipLabel { get; private set; }
     public Label PhaseLabel { get; private set; }
     public ProgressBar ProgressBar { get; private set; }
+
+    readonly LoadingTipRotator tipRotator = new(TipRotationSeconds);
 
     public StartupBackdrop() : this(showProgress: true) { }
 
@@ -100,6 +107,17 @@ public sealed partial class StartupBackdrop : Control
         bandBox.AddThemeConstantOverride(SeparationOverride, 8);
         BottomBand.AddChild(bandBox);
 
+        TipLabel = new Label
+        {
+            Name = "TipLabel",
+            HorizontalAlignment = HorizontalAlignment.Center,
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            MouseFilter = MouseFilterEnum.Ignore,
+            Visible = false,
+        };
+        StyleLabel(TipLabel, uiFont, 15, new Color(1f, 0.96f, 0.88f, 0.96f));
+        bandBox.AddChild(TipLabel);
+
         PhaseLabel = new Label
         {
             Name = "PhaseLabel",
@@ -107,7 +125,7 @@ public sealed partial class StartupBackdrop : Control
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
             MouseFilter = MouseFilterEnum.Ignore,
         };
-        StyleLabel(PhaseLabel, uiFont, 15, new Color(0.97f, 0.96f, 0.94f, 0.96f));
+        StyleLabel(PhaseLabel, uiFont, 14, new Color(0.95f, 0.94f, 0.92f, 0.92f));
         bandBox.AddChild(PhaseLabel);
 
         ProgressBar = new ProgressBar
@@ -121,6 +139,49 @@ public sealed partial class StartupBackdrop : Control
         };
         StyleProgressBar(ProgressBar, uiFont);
         bandBox.AddChild(ProgressBar);
+        SetProcess(false);
+    }
+
+    public override void _Ready() => SetProcess(tipRotator.Active);
+
+    public override void _Process(double delta)
+    {
+        if (tipRotator.Advance(delta))
+            TipLabel.Text = tipRotator.Current;
+    }
+
+    /// <summary>Binds loading tips from the player's own client packs (CLoadingDescriptionTable::GetRandomTip,
+    /// loadingdescription.cpp:119-158 @0x14144e640; UILoadingProgress::StartProgress, uiloadingprogress.cpp:103).
+    /// Null clears and hides the tip line (e.g. before the Data folder is chosen).</summary>
+    public void SetTipPacks(PackSet packs)
+    {
+        if (packs == null) { SetTipSource(null); return; }
+        SetTipSource(() => World.FieldContents.PickTip(packs));
+    }
+
+    /// <summary>Binds a tip supplier and starts periodic rotation every <see cref="TipRotationSeconds"/> seconds.
+    /// Null or an empty initial tip hides the tip line and stops processing.</summary>
+    public void SetTipSource(Func<string> pickTip)
+    {
+        string first = tipRotator.Start(pickTip);
+        if (string.IsNullOrEmpty(first))
+        {
+            TipLabel.Text = "";
+            TipLabel.Visible = false;
+            SetProcess(false);
+            return;
+        }
+        TipLabel.Text = first;
+        TipLabel.Visible = true;
+        SetProcess(true);
+    }
+
+    /// <summary>Advances tip rotation explicitly (used by deterministic scene checks).</summary>
+    internal bool StepTips(double deltaSeconds)
+    {
+        if (!tipRotator.Advance(deltaSeconds)) return false;
+        TipLabel.Text = tipRotator.Current;
+        return true;
     }
 
     public void ShowProgress(string phaseText, bool indeterminate = false)

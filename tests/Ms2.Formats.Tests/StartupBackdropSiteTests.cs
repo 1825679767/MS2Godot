@@ -36,6 +36,25 @@ public class StartupBackdropSiteTests
         Assert.That(code, Does.Contain("GrowVertical = GrowDirection.Begin"));
     }
 
+    [Test]
+    public void TipsAreWiredOnBothScreensAboveTheBar()
+    {
+        string setup = Read("scripts/SetupScreen.cs");
+        string warmup = Read("scripts/PipelineWarmup.cs");
+        string backdrop = Read("scripts/StartupBackdrop.cs");
+
+        Assert.That(setup, Does.Contain("backdrop.SetTipPacks(packs)"));
+        Assert.That(warmup, Does.Contain("backdrop.SetTipPacks(packs)"));
+        Assert.That(backdrop, Does.Contain("World.FieldContents.PickTip(packs)"));
+        Assert.That(backdrop, Does.Contain("LoadingTipRotator"));
+
+        int tipAdd = backdrop.IndexOf("bandBox.AddChild(TipLabel);", StringComparison.Ordinal);
+        int phaseAdd = backdrop.IndexOf("bandBox.AddChild(PhaseLabel);", StringComparison.Ordinal);
+        int barAdd = backdrop.IndexOf("bandBox.AddChild(ProgressBar);", StringComparison.Ordinal);
+        Assert.That(new[] { tipAdd, phaseAdd, barAdd }, Is.Ordered.Ascending.And.All.GreaterThan(0),
+            "TipLabel sits above PhaseLabel and ProgressBar inside the bottom band");
+    }
+
     static string GameDir()
     {
         for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)
