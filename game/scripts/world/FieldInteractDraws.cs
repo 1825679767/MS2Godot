@@ -264,7 +264,8 @@ public sealed class FieldInteractDraws
     public void Apply(LiveInteractObject o)
     {
         if (model == null || o == null) return;
-        if (o.Spawned && o.Entity == null) Spawn(o);
+        bool spawnedNow = o.Spawned && o.Entity == null;
+        if (spawnedNow) Spawn(o);
         if (LiveInteractObjects.MeshDraw(o, out bool visible, out string asset, out int collision))
         {
             LiveInteractObjects.ApplyMeshAsset(o, asset);   // vfunc_3 sets IsVisible, then the asset: one draw switch here
@@ -286,6 +287,7 @@ public sealed class FieldInteractDraws
                 SwapCollision(o);
             }
         }
+        if (spawnedNow && o.Entity != null && outlined.TryGetValue(o, out var cur) && cur.Count == 0) Highlight(o, true);
         if (model.StateEffect(o, out string effect)) ShowEffect(o, effect);
     }
 
@@ -488,15 +490,15 @@ public sealed class FieldInteractDraws
         if (meshes.TryGetValue(o.Entity, out var t) && t.Target.Shown) CopyInstances(t.Target, copies);
         if (reactables.TryGetValue(o.Entity, out var b) && b.Target.Shown) CopyInstances(b.Target, copies);
         if (OutlineOnlyDraws != null && OutlineOnlyDraws.TryGetValue(o.Entity, out var plain)) copies.AddRange(InstanceOutline(plain));
-        if (props != null && ownProps.Contains(o.Entity)) CopyMeshes(props.NodeOf(o.Entity), outlineColour, copies);
-        if (props != null && outlineProps.Contains(o.Entity)) CopyMeshes(props.NodeOf(o.Entity), outlineColour, copies);
-        if (ReactableProp(o.Entity) is { } twin) CopyMeshes(props.NodeOf(twin), outlineColour, copies);
+        if (props != null && ownProps.Contains(o.Entity) && props.Shown(o.Entity)) CopyMeshes(props.NodeOf(o.Entity), outlineColour, copies);
+        if (props != null && outlineProps.Contains(o.Entity) && props.Shown(o.Entity)) CopyMeshes(props.NodeOf(o.Entity), outlineColour, copies);
+        if (ReactableProp(o.Entity) is { } twin && props.Shown(twin)) CopyMeshes(props.NodeOf(twin), outlineColour, copies);
         if (spawnedMeshes.TryGetValue(o, out var sm))
         {
-            if (sm.NodeA != null && sm.NodeA.Visible) CopyMeshes(sm.NodeA, outlineColour, copies);
-            if (sm.NodeB != null && sm.NodeB.Visible) CopyMeshes(sm.NodeB, outlineColour, copies);
+            if (sm.NodeA != null && GodotObject.IsInstanceValid(sm.NodeA) && sm.NodeA.Visible) CopyMeshes(sm.NodeA, outlineColour, copies);
+            if (sm.NodeB != null && GodotObject.IsInstanceValid(sm.NodeB) && sm.NodeB.Visible) CopyMeshes(sm.NodeB, outlineColour, copies);
         }
-        if (ActorOf(o, out var a)) CopyMeshes(a.Root, outlineColour, copies);
+        if (ActorOf(o, out var a) && a.Visible) CopyMeshes(a.Root, outlineColour, copies);
     }
 
     void CopyInstances(TriggerFade.Target target, List<Node> copies)
@@ -723,15 +725,20 @@ public sealed class FieldInteractDraws
             if (hasB) Fader.Stop(b.Id, b.Target, wantB);
             if (propA) props.SetShown(o.Entity, wantA);
             if (twin != null) props.SetShown(twin, wantB);
-            if (outlined.ContainsKey(o)) Highlight(o, true);   // the outline follows the drawn model
         }
         if (spawnedMeshes.TryGetValue(o, out var sm))
         {
             bool useB = sm.NodeB != null && o.ShowsAssetB;
-            if (sm.NodeA != null && GodotObject.IsInstanceValid(sm.NodeA)) sm.NodeA.Visible = visible && !useB;
-            if (sm.NodeB != null && GodotObject.IsInstanceValid(sm.NodeB)) sm.NodeB.Visible = visible && useB;
+            bool wantSpawnA = visible && !useB, wantSpawnB = visible && useB;
+            if (sm.NodeA != null && GodotObject.IsInstanceValid(sm.NodeA) && sm.NodeA.Visible != wantSpawnA) { sm.NodeA.Visible = wantSpawnA; change = true; }
+            if (sm.NodeB != null && GodotObject.IsInstanceValid(sm.NodeB) && sm.NodeB.Visible != wantSpawnB) { sm.NodeB.Visible = wantSpawnB; change = true; }
         }
-        if (ActorOf(o, out var a)) a.Visible = visible;
+        if (ActorOf(o, out var a) && a.Visible != visible)
+        {
+            a.Visible = visible;
+            change = true;
+        }
+        if (change && outlined.ContainsKey(o)) Highlight(o, true);   // the outline follows the drawn model (CInteractObject::SetVisible -> SetEntityHighlight)
     }
 
     /// <summary>The NIF collision of the model the entity's NifAsset is (<see cref="FieldBuilder.InteractCollider"/>).</summary>

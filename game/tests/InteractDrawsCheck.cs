@@ -97,7 +97,7 @@ public partial class InteractDrawsCheck : Node
                  {
                      ("drawn apart", CheckDrawnApart), ("no twin collision", CheckNoTwinCollision), ("collision", CheckCollisionSwap), ("fade", CheckFade), ("hidden at the load", CheckHiddenAtLoad),
                      ("spawned chests", CheckSpawnedChests), ("outline of every interact kind", CheckOutlineEveryKind),
-                     ("outline skips effects", CheckOutlineSkipsEffects),
+                     ("outline skips effects", CheckOutlineSkipsEffects), ("spawned mesh and swap outline", CheckSpawnedMeshAndSwapOutline),
                  })
         {
             try { check(); }
@@ -576,6 +576,180 @@ public partial class InteractDrawsCheck : Node
         swooshVisual.QueueFree();
         placedRoot.QueueFree();
         pc.QueueFree();
+    }
+
+    /// <summary>
+    /// Spawned MS2InteractMesh asset/visibility swaps while highlighted (CInteractObject::SetVisible @0x1413fdca0,
+    /// interactobject.cpp:485-494 -> SetEntityHighlight, called on every InteractAction::vfunc_1 poll at
+    /// actionkeyobject.cpp:1470), plus sweep of FieldProps interact meshes and placed/spawned interact actors.
+    /// </summary>
+    void CheckSpawnedMeshAndSwapOutline()
+    {
+        var packs = PackSet.Shared(Settings.DataDir);
+        var assets = AssetIndex.For(packs);
+        // find two distinct scenegraph NIF stems from the loaded field's interact meshes (AssetA / AssetB, present on both KMS2 and GMS2)
+        var stems = new List<string>();
+        foreach (var o in live.All.Where(o => o.AssetType == 1))
+        {
+            foreach (var asset in new[] { o.AssetA, o.AssetB })
+            {
+                if (string.IsNullOrEmpty(asset)) continue;
+                var (_, entry) = assets.Resolve(asset);
+                if (string.IsNullOrEmpty(entry)) continue;
+                string stem = System.IO.Path.GetFileNameWithoutExtension(entry);
+                if (fb.ScenegraphModel("urn:gamebryo-scenegraph:" + stem) != null && !stems.Contains(stem, StringComparer.OrdinalIgnoreCase))
+                {
+                    stems.Add(stem);
+                    if (stems.Count == 2) break;
+                }
+            }
+            if (stems.Count == 2) break;
+        }
+        if (stems.Count < 2) { fails.Add($"spawned mesh outline: found only {stems.Count} scenegraph stems"); return; }
+
+        var cam = new Camera3D();
+        AddChild(cam);
+        var spawnRoot = new Node3D { Name = "SpawnedMeshOutlineRoot" };
+        AddChild(spawnRoot);
+        var sDraws = new FieldInteractDraws(new Dictionary<FieldEntity, List<(MultiMesh Mm, int Index)>>(), null)
+        {
+            OutlineParent = spawnRoot,
+            Outline = OutlinePass.Attach(this, cam),
+        };
+        AddChild(sDraws.Fader);
+        var sLive = new LiveInteractObjects(new Host { Draws = sDraws }, InteractObjectTable.Shared(packs));
+        sLive.Attach(Array.Empty<FieldEntity>());
+        sDraws.SpawnWith(fnpcs, spawnRoot, fb);
+        sDraws.Bind(sLive, null);
+
+        const string Name = "EventCreate_SpawnMeshOutline";
+        string assetA = "urn:gamebryo-scenegraph:" + stems[0];
+        string assetB = "urn:gamebryo-scenegraph:" + stems[1];
+        sLive.Apply(new InteractObjectMessage
+        {
+            Mode = InteractObjectMessage.ModeAdd, Name = Name, State = 0, Kind = InteractObjectMessage.KindMesh, RowId = 11000004,
+            Position = new System.Numerics.Vector3(0, 0, 0), Rotation = System.Numerics.Vector3.Zero,
+            Model = "MS2InteractMesh", AssetA = stems[0], AssetB = stems[1], Scale = 1,
+        });
+        var spawned = sLive.ByName(Name);
+        var nodeA = spawnRoot.GetNodeOrNull<Node3D>(Name + "_A");
+        var nodeB = spawnRoot.GetNodeOrNull<Node3D>(Name + "_B");
+        if (spawned == null || nodeA == null || nodeB == null)
+        {
+            fails.Add($"spawned mesh outline: failed to spawn NodeA/NodeB ({stems[0]}, {stems[1]})");
+            spawnRoot.QueueFree();
+            return;
+        }
+        void SetS(byte st) => sLive.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeState, Name = Name, State = st, Kind = InteractObjectMessage.KindMesh });
+
+        sDraws.Highlight(spawned, true);
+        int outA0 = CountOutlines(nodeA), outB0 = CountOutlines(nodeB);
+        if (outA0 <= 0 || outB0 != 0 || sDraws.OutlineCopies != outA0 || !sDraws.Outline.Active)
+            fails.Add($"spawned mesh outline state 0: NodeA={outA0}, NodeB={outB0}, total={sDraws.OutlineCopies}, active={sDraws.Outline.Active}");
+
+        // state 0 -> 1 while highlighted: NodeA hides, NodeB shows -> outline must move to NodeB
+        SetS(1);
+        int outA1 = CountOutlines(nodeA), outB1 = CountOutlines(nodeB);
+        if (outA1 != 0 || outB1 <= 0 || sDraws.OutlineCopies != outB1 || !sDraws.Outline.Active)
+            fails.Add($"spawned mesh outline state 1 (swap A->B): NodeA={outA1}, NodeB={outB1}, total={sDraws.OutlineCopies}, active={sDraws.Outline.Active}");
+
+        // state 1 -> 2 while highlighted: both hidden -> outline copies must clear and pass go idle
+        SetS(2);
+        int outA2 = CountOutlines(nodeA), outB2 = CountOutlines(nodeB);
+        if (outA2 != 0 || outB2 != 0 || sDraws.OutlineCopies != 0 || sDraws.Outline.Active)
+            fails.Add($"spawned mesh outline state 2 (hidden): NodeA={outA2}, NodeB={outB2}, total={sDraws.OutlineCopies}, active={sDraws.Outline.Active}");
+
+        // state 2 -> 0 while highlighted: NodeA shows again -> outline must return to NodeA
+        SetS(0);
+        int outA3 = CountOutlines(nodeA), outB3 = CountOutlines(nodeB);
+        if (outA3 <= 0 || outB3 != 0 || sDraws.OutlineCopies != outA3 || !sDraws.Outline.Active)
+            fails.Add($"spawned mesh outline state 0 (from 2): NodeA={outA3}, NodeB={outB3}, total={sDraws.OutlineCopies}, active={sDraws.Outline.Active}");
+
+        // ReactObjectAni swap while highlighted
+        sDraws.ReactObjectAni(spawned, assetB);
+        if (CountOutlines(nodeA) != 0 || CountOutlines(nodeB) <= 0)
+            fails.Add($"spawned mesh outline ReactObjectAni->B: NodeA={CountOutlines(nodeA)}, NodeB={CountOutlines(nodeB)}");
+        sDraws.ReactObjectAni(spawned, assetA);
+        if (CountOutlines(nodeA) <= 0 || CountOutlines(nodeB) != 0)
+            fails.Add($"spawned mesh outline ReactObjectAni->A: NodeA={CountOutlines(nodeA)}, NodeB={CountOutlines(nodeB)}");
+        sDraws.Highlight(spawned, false);
+
+        // ownless spawned mesh (unresolved AssetA, valid AssetB): state 0 -> 1 -> 0 while highlighted
+        const string OwnlessName = "EventCreate_SpawnOwnless";
+        sLive.Apply(new InteractObjectMessage
+        {
+            Mode = InteractObjectMessage.ModeAdd, Name = OwnlessName, State = 0, Kind = InteractObjectMessage.KindMesh, RowId = 11000004,
+            Position = new System.Numerics.Vector3(300, 0, 0), Rotation = System.Numerics.Vector3.Zero,
+            Model = "MS2InteractMesh", AssetA = "no_such_nif_asset_a", AssetB = stems[1], Scale = 1,
+        });
+        var ownless = sLive.ByName(OwnlessName);
+        var ownlessB = spawnRoot.GetNodeOrNull<Node3D>(OwnlessName + "_B");
+        sDraws.Highlight(ownless, true);
+        if (sDraws.OutlineCopies != 0 || sDraws.Outline.Active)
+            fails.Add($"ownless spawned mesh state 0: copies={sDraws.OutlineCopies}, active={sDraws.Outline.Active}");
+        sLive.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeState, Name = OwnlessName, State = 1, Kind = InteractObjectMessage.KindMesh });
+        if (CountOutlines(ownlessB) <= 0 || !sDraws.Outline.Active)
+            fails.Add($"ownless spawned mesh state 1: NodeB={CountOutlines(ownlessB)}, active={sDraws.Outline.Active}");
+        sDraws.Highlight(ownless, false);
+
+        // sweep 2: FieldProps interact mesh swap while highlighted (02000332_bf has ownProps; 02000312_bf has reactable twins)
+        foreach (var (px, wantOwn, wantTwin) in new[] { ("02000332_bf", true, false), ("02000312_bf", false, true) })
+        {
+            var bp = BuildField(px);
+            bp.Draws.OutlineParent = bp.Fb.Visuals;
+            bp.Draws.Outline = OutlinePass.Attach(this, cam);
+            var propObj = bp.Live.All.FirstOrDefault(o => o.AssetType == 1 && (wantOwn ? bp.Fb.DrawnElsewhere.Contains(o.Entity) : bp.Draws.ReactableProp(o.Entity) != null));
+            if (propObj == null) { fails.Add($"FieldProps outline ({px}): no target object found"); continue; }
+            var ownNode = bp.Fb.DrawnElsewhere.Contains(propObj.Entity) ? bp.Props.NodeOf(propObj.Entity) : null;
+            var twinNode = bp.Draws.ReactableProp(propObj.Entity) is { } tw ? bp.Props.NodeOf(tw) : null;
+            bp.Draws.Highlight(propObj, true);
+            if (ownNode != null && CountOutlines(ownNode) <= 0)
+                fails.Add($"FieldProps outline ({px}) state 0: own={CountOutlines(ownNode)}, want >0");
+            if (twinNode != null && CountOutlines(twinNode) != 0)
+                fails.Add($"FieldProps outline ({px}) state 0: hidden twin leaked {CountOutlines(twinNode)} outline copies");
+            bp.State(propObj, 1);
+            if (ownNode != null && CountOutlines(ownNode) != 0)
+                fails.Add($"FieldProps outline ({px}) state 1: hidden own leaked {CountOutlines(ownNode)} outline copies");
+            if (twinNode != null && CountOutlines(twinNode) <= 0)
+                fails.Add($"FieldProps outline ({px}) state 1: twin={CountOutlines(twinNode)}, want >0");
+            bp.State(propObj, 2);
+            if (bp.Draws.OutlineCopies != 0 || bp.Draws.Outline.Active)
+                fails.Add($"FieldProps outline ({px}) state 2 (hidden): copies={bp.Draws.OutlineCopies}, active={bp.Draws.Outline.Active}");
+            bp.State(propObj, 0);
+            if (ownNode != null && CountOutlines(ownNode) <= 0)
+                fails.Add($"FieldProps outline ({px}) state 0 (restored): own={CountOutlines(ownNode)}, want >0");
+            if (twinNode != null && CountOutlines(twinNode) != 0)
+                fails.Add($"FieldProps outline ({px}) state 0 (restored): hidden twin leaked {CountOutlines(twinNode)} outline copies");
+            bp.Draws.Highlight(propObj, false);
+        }
+
+        // sweep 3: spawned interact actor visibility swap while highlighted (state 1 -> 2 -> 0)
+        const string ActorName = "EventCreate_ActorOutline";
+        sLive.Apply(new InteractObjectMessage
+        {
+            Mode = InteractObjectMessage.ModeAdd, Name = ActorName, State = 1, Kind = InteractObjectMessage.KindMesh, RowId = 11000004,
+            Position = new System.Numerics.Vector3(600, 0, 0), Rotation = System.Numerics.Vector3.Zero,
+            Model = "MS2InteractActor", Anim = "interaction_chestA_01", AssetA = "Opened_A", AssetB = "Idle_A", Scale = 1,
+        });
+        var actObj = sLive.ByName(ActorName);
+        var actNode = sDraws.Actor(actObj)?.Root;
+        if (actObj != null && actNode != null)
+        {
+            sDraws.Highlight(actObj, true);
+            if (CountOutlines(actNode) <= 0 || !sDraws.Outline.Active)
+                fails.Add($"actor outline state 1: copies={CountOutlines(actNode)}, active={sDraws.Outline.Active}");
+            sLive.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeState, Name = ActorName, State = 2, Kind = InteractObjectMessage.KindMesh });
+            if (CountOutlines(actNode) != 0 || sDraws.OutlineCopies != 0 || sDraws.Outline.Active)
+                fails.Add($"actor outline state 2 (hidden): copies={CountOutlines(actNode)}, total={sDraws.OutlineCopies}, active={sDraws.Outline.Active}");
+            sLive.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeState, Name = ActorName, State = 0, Kind = InteractObjectMessage.KindMesh });
+            if (CountOutlines(actNode) <= 0 || !sDraws.Outline.Active)
+                fails.Add($"actor outline state 0 (shown): copies={CountOutlines(actNode)}, active={sDraws.Outline.Active}");
+            sDraws.Highlight(actObj, false);
+        }
+
+        GD.Print($"interact draws check: spawned mesh ({stems[0]} <-> {stems[1]}), FieldProps and actor swap outlines verified");
+        sDraws.Detach();
+        spawnRoot.QueueFree();
     }
 
     /// <summary>02000348_bf: an interact mesh hidden at the load, drawn once registered.</summary>
