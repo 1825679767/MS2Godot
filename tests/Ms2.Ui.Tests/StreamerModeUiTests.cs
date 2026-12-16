@@ -9,6 +9,7 @@ using NUnit.Framework;
 namespace Ms2.Ui.Tests;
 
 [DataFixture]
+[NonParallelizable]
 public class StreamerModeUiTests
 {
     static ChatMessage Msg(int type, string name, string text, long chr) =>
