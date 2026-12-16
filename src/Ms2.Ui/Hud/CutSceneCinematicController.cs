@@ -18,6 +18,7 @@ public sealed class CutSceneCinematicController : UiController, ICinematicPane
     protected override bool IsDialog => false;                  // a UISwfEntity on layer 4
     public override int LoadLayer => CommonDepth.Cinematic;   // m_2c = 0x1c (uicutscenecinematic.cpp:120)
     public override string TypeName => "CutSceneCinematic";
+    public override bool FullViewportOverlay => true;
 
     public readonly CutSceneCinematic State;
 

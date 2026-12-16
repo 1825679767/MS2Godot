@@ -621,7 +621,7 @@ public partial class HudScene
     void OwnHandsChanged()
     {
         playerInfo?.QueueSlotRefresh(Ms2.Ui.Hud.MainPlayerInfoController.RefreshGray);
-        compactWorld = null; ownPollWorld = null; ownHoldWorld = null;
+        compactWorld = null; ownPollWorld = null; ownHoldWorld = null; slotRefreshWorld = null;
     }
 
     SlotWorld ownPollWorld;                         // the poll's world for the keys' skills, taken once per state
@@ -2543,6 +2543,11 @@ public partial class HudScene
             cooltimesWired.Started -= BagCooldownStarted;
             cooltimesWired.Ended -= BagCooldownEnded;
             cooltimesWired.SlotRefresh -= playerInfo.QueueSlotRefresh;
+            if (cooldownFeedbackTracker != null)
+            {
+                cooltimesWired.Started -= cooldownFeedbackTracker.OnCooldownStarted;
+                cooltimesWired.Ended -= cooldownFeedbackTracker.OnCooldownEnded;
+            }
         }
         cooltimesWired = cool;
         cool.Started += playerInfo.OnCooldownStarted;
@@ -2550,6 +2555,12 @@ public partial class HudScene
         cool.Started += BagCooldownStarted;
         cool.Ended += BagCooldownEnded;
         cool.SlotRefresh += playerInfo.QueueSlotRefresh;
+        if (cooldownFeedbackTracker != null)
+        {
+            cool.Started += cooldownFeedbackTracker.OnCooldownStarted;
+            cool.Ended += cooldownFeedbackTracker.OnCooldownEnded;
+            cooldownFeedbackTracker.OnQuickSlotsChanged();
+        }
     }
 
     /// <summary>InvenSlot::vfunc_23 / 24 (invenslot.cpp:1664): the same cooldown events reach the bag's slots while it is open.</summary>

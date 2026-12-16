@@ -49,7 +49,14 @@ public class UpperHpBarStatTests
         var texts = new List<string>();
         Texts(h.Entity as AsDisplayObject, texts);
         TestContext.Progress.WriteLine($"{DataSets.Name}: {string.Join(" | ", texts)}");
-        // unit 9000, 4500 taken: total <= unit, the shield left is 9000 - 4500
+        // unit 9000, 4500 taken: total <= unit, the shield left is 9000 - 4500 (default-on Compact + % formats as "4,500 (50.0%)")
+        Assert.That(texts, Has.Some.EqualTo("4,500 (50.0%)"));
+        Assert.That(texts, Has.None.Contains("1,500"));
+        Assert.That(texts, Has.None.EqualTo("1500"));
+        // Raw (Original) format matches GetHpBarValues (@0x141b4a150) verbatim
+        c.SetHpFormat(Ms2.Formats.Options.BossHpFormat.Raw);
+        texts.Clear();
+        Texts(h.Entity as AsDisplayObject, texts);
         Assert.That(texts, Has.Some.EqualTo("4500"));
         Assert.That(texts, Has.None.EqualTo("1500"));
     }

@@ -82,8 +82,7 @@ public partial class HudScene
         };
         // each member's loadRenderTarget asks for "img://<movie>:avatar/<w>/<h>/<index>": the copy of that character in its own view
         string avatar = "img://" + m.Host.Id + ":avatar/";
-        foreach (var n in m.Kids())
-            if (n is As3View v) v.ImageLookup = url =>
+        if (m.View is { } v) v.ImageLookup = url =>
             {
                 if (!url.StartsWith(avatar, StringComparison.OrdinalIgnoreCase) || c.IsClosed) return null;
                 if (EntryIndexOf(url) is not { } idx || idx < 0 || idx >= c.Window.Entries.Count) return null;

@@ -201,7 +201,7 @@ public sealed partial class LiveHpBars : CanvasLayer, IMovieLayer
                 var a = e.Anchor();
                 if (!camera.IsPositionBehind(a))
                 {
-                    far = eye.DistanceTo(e.Root.GlobalPosition) > distance;   // Entity::vfunc_8: FUN_140f48e20() > m_54
+                    far = eye.DistanceTo(e.Root.GlobalPosition) > Ms2.Formats.Options.ViewDistanceOptions.ScaleOverlayDistance(distance, Settings.ViewDistance);   // Entity::vfunc_8: FUN_140f48e20() > m_54
                     var s = camera.UnprojectPosition(a);
                     s.Y += (e.Offset + e.Extra + (e.Ride?.HpBarOffsetY ?? 0) + (field == null ? 0 : PlayerNameTag.PitchShift(field, a))) * u;
                     p = s;

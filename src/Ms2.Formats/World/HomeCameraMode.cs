@@ -61,7 +61,11 @@ public sealed class HomeCameraMode
     bool upIsMs2Y, upIsMs2Z;   // m_10c against efd::Point3::UNIT_Y / UNIT_Z
     float frameAcc;        // 60 fps client frames not yet run
 
-    float Farthest => MaxZoom + ExtraDistance;
+    /// <summary>Experimental wider zoom-out multiplier (1.0 = original default, up to 2.5).</summary>
+    public float ZoomOutScale = 1f;
+
+    float ScaledMaxZoom => ZoomOutScale > 1f ? MaxZoom * ZoomOutScale : MaxZoom;
+    float Farthest => ScaledMaxZoom + ExtraDistance;
 
     /// <summary>
     /// CHomeCameraMode::vfunc_6 (@0x140b64ea0, :138-177) and vfunc_24 (@0x140b661e0, :374-400) as ApplyCamera's SetMode(0x11, 1) and
@@ -105,6 +109,17 @@ public sealed class HomeCameraMode
     /// stays until a re-target (<see cref="Retarget"/>) puts it there. STILL-OPEN: m_98, clamped here while m_5c is set, is not
     /// read by ours.</summary>
     public void SetMaxZoom(float farthest) => MaxZoom = farthest;
+
+    /// <summary>Clamps <see cref="Distance"/> into <see cref="Nearest"/>..<see cref="Farthest"/> after <see cref="ZoomOutScale"/> decreases.</summary>
+    public void ClampDistance()
+    {
+        if (Distance <= Farthest) return;
+        Distance = Farthest;
+        dir.Y = MathF.Cos(AngleAt(Distance));
+        if (upIsMs2Y) dir.Y = 1f;
+        eyeOffset = dir * Distance;
+        PlacedEye = Look + eyeOffset;
+    }
 
     /// <summary>vfunc_27 (@0x140b66690, :420-428): the look point's height above the player at distance <paramref name="dist"/>.</summary>
     public float HeightAt(float dist)
@@ -207,10 +222,11 @@ public sealed class HomeCameraMode
         float prev = Distance;
         Distance = (Look - pos).Length();
         if (clamp) Distance = Math.Clamp(Distance, Nearest, Farthest);
-        if (Velocity < 0 && Distance > MaxZoom && prev < MaxZoom
-            || Velocity > 0 && prev > MaxZoom && Distance < MaxZoom)
+        float stop = ScaledMaxZoom;
+        if (Velocity < 0 && Distance > stop && prev < stop
+            || Velocity > 0 && prev > stop && Distance < stop)
         {
-            Distance = MaxZoom;
+            Distance = stop;
             Velocity = 0;
         }
         PlacedEye = Look + dir * Distance;

@@ -1,5 +1,6 @@
 using Godot;
 using Ms2.Formats.Model;
+using Ms2.Formats.Options;
 using Ms2.Formats.World;
 
 namespace Ms2Godot.Net;
@@ -32,6 +33,19 @@ public sealed partial class BeamEffect : MeshInstance3D
     Material laidMaterial;
     // the param's textures' materials, in its order (null: the texture is missing)
     readonly Material[] materials;
+    readonly Texture2D[] matTextures;
+    readonly int matAlphaMode;
+    readonly bool matDanger;
+    EffectOpacityGroup opacityGroup;
+    /// <summary>Rebinds this beam to the shared cached materials for <paramref name="group"/> (0 material duplication).</summary>
+    public void SetOpacityGroup(EffectOpacityGroup group)
+    {
+        if (opacityGroup == group) return;
+        opacityGroup = group;
+        for (int i = 0; i < materials.Length; i++)
+            materials[i] = SwooshEffect.MaterialFor(matTextures[i], matAlphaMode, 1f, matDanger, group);
+        laidMaterial = null;
+    }
     float delay, life;
     public static int Made, Laid;
     /// <summary>The texture the last lay picked (-1 before one).</summary>
@@ -39,9 +53,12 @@ public sealed partial class BeamEffect : MeshInstance3D
     // STILL-OPEN: the client's CRT rand (FUN_14109a9e0); Random.Shared gives the same range (0..32767) from another generator
     static readonly System.Func<int> Rand = () => System.Random.Shared.Next(0x8000);
 
-    BeamEffect(BeamStrip strip, LightningPoints points, Node3D node, Material[] materials, int pairs, float delay, float life)
+    BeamEffect(BeamStrip strip, LightningPoints points, Node3D node, Material[] materials, Texture2D[] matTextures,
+        int matAlphaMode, bool matDanger, EffectOpacityGroup opacityGroup, int pairs, float delay, float life)
     {
-        this.strip = strip; this.points = points; this.node = node; this.materials = materials; this.pairs = pairs;
+        this.strip = strip; this.points = points; this.node = node; this.materials = materials;
+        this.matTextures = matTextures; this.matAlphaMode = matAlphaMode; this.matDanger = matDanger; this.opacityGroup = opacityGroup;
+        this.pairs = pairs;
         this.delay = delay; this.life = life;
         Name = NodeName;
         TopLevel = true;
@@ -88,18 +105,21 @@ public sealed partial class BeamEffect : MeshInstance3D
     /// <summary>The beam of <paramref name="part"/> on <paramref name="points"/> and the scene node <paramref name="node"/>,
     /// null when the client makes none (<see cref="Makes"/>). Its textures are looked up here, once. A loop part lives until
     /// its effect is stopped.</summary>
-    public static BeamEffect Make(IReadOnlyList<EffectPart> parts, EffectPart part, LightningPoints points, Node3D node, ModelBuilder mb, bool danger = false)
+    public static BeamEffect Make(IReadOnlyList<EffectPart> parts, EffectPart part, LightningPoints points, Node3D node, ModelBuilder mb, bool danger = false, EffectOpacityGroup opacityGroup = EffectOpacityGroup.Full)
     {
         if (node == null || !Makes(parts, part, points)) return null;
         var p = part.Strip;
         var mats = new Material[p.TexturesA.Length];
+        var texs = new Texture2D[p.TexturesA.Length];
         for (int i = 0; i < mats.Length; i++)
-            mats[i] = SwooshEffect.MaterialFor(mb.TextureEntry(CombatLayer.EffectArchive, EffectStripParam.TextureEntry(p.TexturesA[i])),
-                p.AlphaMode, 1f, danger);
+        {
+            texs[i] = mb.TextureEntry(CombatLayer.EffectArchive, EffectStripParam.TextureEntry(p.TexturesA[i]));
+            mats[i] = SwooshEffect.MaterialFor(texs[i], p.AlphaMode, 1f, danger, opacityGroup);
+        }
         Made++;
         // a strip with no curve still takes the part's place; one pair keeps the surface valid and draws nothing
         int n = System.Math.Max(2, BeamStrip.Samples(p));
-        return ScriptKeep.Hold(new BeamEffect(new BeamStrip(p), points, node, mats, n, part.StartDelay, part.Loop ? float.MaxValue : part.Duration));
+        return ScriptKeep.Hold(new BeamEffect(new BeamStrip(p), points, node, mats, texs, p.AlphaMode, danger, opacityGroup, n, part.StartDelay, part.Loop ? float.MaxValue : part.Duration));
     }
 
     public override void _Process(double delta)

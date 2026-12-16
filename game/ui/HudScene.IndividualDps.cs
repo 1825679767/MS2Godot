@@ -21,15 +21,28 @@ public partial class HudScene
     /// <summary>IsIndividualDamageMeterOn (@0x14125bb90): the switch and the allowed flag of the saved interface option.</summary>
     static bool IndividualMeterOn() => GameOptions.Current.InterfaceOption is { EnableIndividualDamageMeter: true, IndividualDamageMeterAllowed: true };
 
-    /// <summary>The game scene's open list (uiservice.cpp:749).</summary>
+    /// <summary>The game scene's open list (uiservice.cpp:749), with opt-in saved open/closed state when enabled.</summary>
     void IndividualDpsOnEntry()
     {
+        if (Settings.RememberUtilityPanels
+            && UtilityPanelState.ReadOpen(CharacterFolder.ForChosen(), "IndividualDPSDialog") is bool savedOpen)
+        {
+            bool allowed = GameOptions.Current.InterfaceOption is { IndividualDamageMeterAllowed: true };
+            if (savedOpen && allowed)
+            {
+                if (GameOptions.Current.InterfaceOption is { } o) o.EnableIndividualDamageMeter = true;
+                OpenIndividualDps();
+            }
+            return;
+        }
         if (IndividualMeterOn()) OpenIndividualDps();
     }
 
     /// <summary>The options' Apply (gameoptionstruct.cpp:367-375): OpenDialog(0x4edf) while the meter is on, else CloseDialog.</summary>
     void ShowIndividualDps(bool on)
     {
+        if (Settings.RememberUtilityPanels)
+            UtilityPanelState.WriteOpen(CharacterFolder.ForChosen(), "IndividualDPSDialog", on);
         if (on) OpenIndividualDps(); else if (IndividualDpsOpen) individualDps.CloseFromOptions();
     }
 
@@ -46,6 +59,7 @@ public partial class HudScene
             SelfCharacterId = () => live.CharacterId,
             MeterOn = IndividualMeterOn,
             ClearMeterOption = () => { if (GameOptions.Current.InterfaceOption is { } o) o.EnableIndividualDamageMeter = false; },
+            RememberState = Settings.RememberUtilityPanels,
         };
         var m = new MovieDialog(assets, c, menuModel, ScreenMode.PixelSize(GetWindow()));
         c.Unloaded += () =>

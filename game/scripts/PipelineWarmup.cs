@@ -131,6 +131,12 @@ public sealed partial class PipelineWarmup : Node
             catch (System.Exception e) { GD.PushWarning("pipeline warm-up tips: " + e.Message); }
             backdrop.SetTipPacks(packs);
         }
+        if (Settings.ReadableFont || Settings.TextSize > Ms2.Ui.Accessibility.TextSizePolicy.DefaultPercent)
+        {
+            var theme = new Theme { DefaultFontSize = Ui.UiAssets.ScaledControlSize(16) };
+            if (Ui.UiAssets.ControlReadableFont() is { } rf) theme.DefaultFont = rf;
+            backdrop.Theme = theme;
+        }
         cover.AddChild(backdrop);
         AddChild(cover);
         since = System.Diagnostics.Stopwatch.GetTimestamp();

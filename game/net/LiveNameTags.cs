@@ -39,7 +39,7 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
         public long CharacterId; public bool Self;    // players
         public int ObjectId;                          // players: the FieldAddUser object id
         public Color Color;
-        public string Title = "", Name = "";           // players: the title prefix ("{title} ") and PC::vfunc_77's name
+        public string Title = "", Name = "", GuildName = "";   // players: the title prefix ("{title} "), PC::vfunc_77's name, and guild name
         public Movement.RideData Ride;                 // players: the mount's row while riding
         public ushort Insignia; public bool InsigniaShown;   // players: PC m_n10f8 / m_n10fc (FUN_141661e00 / FUN_141661e20)
         public int Level, PrestigeLevel; public bool GuildLine;
@@ -57,6 +57,8 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
     readonly float npcOffset, pcOffset;
     readonly Color pcColor, myColor, partyColor, hostileColor;
     float u = 1;
+    float tagScale = 1;
+    int fontRev = Settings.UiFontRevision;
     Field field;
     Camera3D camera;
     /// <summary>The one the fade distance is measured from: the local player (found by its group when not set), else the camera.</summary>
@@ -109,8 +111,26 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
     public override void _EnterTree()
     {
         u = UiScale.For(GetViewport().GetVisibleRect().Size);
+        tagScale = NpcPresence.TagScale(u);
+        fontRev = Settings.UiFontRevision;
         AddToGroup(IMovieLayer.Group);
         AddToGroup(Group);
+        Settings.StreamerModeChanged += OnStreamerModeChanged;
+    }
+
+    public override void _ExitTree()
+    {
+        Settings.StreamerModeChanged -= OnStreamerModeChanged;
+    }
+
+    void OnStreamerModeChanged(bool _)
+    {
+        foreach (var t in tags.Values)
+        {
+            if (t.Row != null) continue;
+            NameLine(t);
+            GuildLineText(t);
+        }
     }
 
     /// <summary>The field's tag layer, for the actors other layers make (the nest pets).</summary>
@@ -122,9 +142,25 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
     /// </summary>
     public void Resize(Vector2 window)
     {
-        float factor = UiScale.For(window) / u;
         u = UiScale.For(window);
-        foreach (var t in tags.Values) { TextNode.RescaleTree(t.Node, factor); t.Node.Scale = new Vector2(u, u); }
+        float next = NpcPresence.TagScale(u);
+        float factor = tagScale > 0f ? next / tagScale : 1f;
+        tagScale = next;
+        foreach (var t in tags.Values) { TextNode.RescaleTree(t.Node, factor); t.Node.Scale = new Vector2(tagScale, tagScale); }
+    }
+
+    void RefreshTagFonts()
+    {
+        fontRev = Settings.UiFontRevision;
+        float next = NpcPresence.TagScale(u);
+        float factor = tagScale > 0f ? next / tagScale : 1f;
+        tagScale = next;
+        bool scaled = MathF.Abs(factor - 1f) > 1e-4f;
+        foreach (var t in tags.Values)
+        {
+            TextNode.RefreshFontTree(t.Node);
+            if (scaled) { TextNode.RescaleTree(t.Node, factor); t.Node.Scale = new Vector2(tagScale, tagScale); }
+        }
     }
 
     /// <summary>CNpc::GetTitle of an npc with a maid uid (<see cref="Ms2.Ui.MaidBook.NpcTitle"/>), given the function name it falls
@@ -254,15 +290,18 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
         if (movie == null) return;
         var user = add.User;
         string name = user.Name ?? "", prefix = TitlePrefix(add.Title);
-        string guild = GuildText(user.GuildName);
+        string rawGuild = user.GuildName ?? "";
+        bool sm = Settings.StreamerMode;
+        string displayName = Ms2.Formats.Options.StreamerMode.NameTagTitlePrefix(prefix, sm) + Ms2.Formats.Options.StreamerMode.NameTagPlayer(name, self, sm);
+        string guild = GuildText(Ms2.Formats.Options.StreamerMode.NameTagGuild(rawGuild, sm));
         var color = self ? myColor : pcColor;
-        var node = NpcPresence.BuildTag(movie, u, prefix + name, guild, color);
+        var node = NpcPresence.BuildTag(movie, u, displayName, guild, color);
         if (node == null) return;
         var dummies = EffectDummyTable.Load(packs).Pc(user.Gender);
         var t = new Tag
         {
             Root = root, Node = node, Offset = pcOffset, CharacterId = user.CharacterId, ObjectId = add.ObjectId, Self = self, Color = color,
-            Title = prefix, Name = name,
+            Title = prefix, Name = name, GuildName = rawGuild,
             Insignia = (ushort)add.Insignia, InsigniaShown = add.InsigniaShown, Level = user.Level, PrestigeLevel = user.PrestigeLevel,
             GuildLine = guild.Length > 0,
             Team = add.Team, PvpPoint = add.PvpPoint, PvpMode = add.PvpMode,
@@ -323,11 +362,17 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
     public bool SetGuild(Node3D root, string guildName)
     {
         if (root == null || !tags.TryGetValue(root, out var t) || t.Row != null) return false;
-        string guild = GuildText(guildName);
+        t.GuildName = guildName ?? "";
+        GuildLineText(t);
+        return true;
+    }
+
+    void GuildLineText(Tag t)
+    {
+        string guild = GuildText(Ms2.Formats.Options.StreamerMode.NameTagGuild(t.GuildName, Settings.StreamerMode));
         NpcPresence.SetLabel(t.Node.FindClip("m_guild"), guild, null, t.Color);
         t.GuildLine = guild.Length > 0;
         Symbol(t);
-        return true;
     }
 
     /// <summary>setData's guild line (UINameTag::Entity::FUN_141a5ff60): StringFormat("&lt;{0}&gt;", GetGuildName()), "" for none.</summary>
@@ -430,8 +475,12 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
     /// showRideeNameTag, pc.cpp:1528-1538) after the title prefix.</summary>
     void NameLine(Tag t)
     {
-        string name = t.Ride is { ShowRideeNameTag: true } ride ? tables.StringTableText(0x31, ride.Id) : t.Name;
-        if (t.Node.FindClip("m_name") is { } clip) NpcPresence.SetLabel(clip, t.Title + name, null, t.Color);
+        bool sm = Settings.StreamerMode;
+        string name = t.Ride is { ShowRideeNameTag: true } ride
+            ? tables.StringTableText(0x31, ride.Id)
+            : Ms2.Formats.Options.StreamerMode.NameTagPlayer(t.Name, t.Self, sm);
+        string prefix = Ms2.Formats.Options.StreamerMode.NameTagTitlePrefix(t.Title, sm);
+        if (t.Node.FindClip("m_name") is { } clip) NpcPresence.SetLabel(clip, prefix + name, null, t.Color);
         if (t.Skin.Length > 0) t.SkinLine.Set(t.Node, movie, u, t.Skin);      // setData ends with setSkin: the width follows the name
     }
 
@@ -502,6 +551,7 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
 
     public override void _Process(double delta)
     {
+        if (fontRev != Settings.UiFontRevision) RefreshTagFonts();
         RefreshSymbols();
         camera ??= GetViewport().GetCamera3D();
         if (camera == null) return;

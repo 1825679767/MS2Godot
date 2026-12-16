@@ -274,6 +274,42 @@ public sealed class KeyTable : IKeyTable
         return list;
     }
 
+    /// <summary>Exports all keyboard and gamepad bindings in key-code order for settings backup/export.</summary>
+    public List<KeyBindEntry> ExportBindings()
+    {
+        var list = new List<KeyBindEntry>(keys.Count);
+        foreach (var (k, v) in keys)
+            list.Add(new KeyBindEntry(k, v.Type, v.Code, v.Slot, v.Priority));
+        return list;
+    }
+
+    /// <summary>
+    /// Replaces all keyboard and gamepad bindings from an imported settings archive, rebuilds action lookup maps,
+    /// refreshes the backup snapshot, and optionally syncs mode 2 to the server.
+    /// </summary>
+    public int ApplyImportedBindings(IReadOnlyList<KeyBindEntry> imported, bool sendToServer = true)
+    {
+        if (imported == null || imported.Count == 0) return 0;
+        ClearAllBindings();
+        int applied = 0;
+        for (int i = 0; i < imported.Count; i++)
+        {
+            var b = imported[i];
+            if (!byId.TryGetValue(b.Key, out var k)) continue;
+            int slot = b.Code >= FirstQuickSlotAction && b.Code < FirstQuickSlotAction + QuickSlotActionCount ? 0 : b.Slot;
+            k.Type = b.Type;
+            k.Code = b.Code;
+            k.Slot = slot;
+            k.Priority = b.Priority;
+            applied++;
+        }
+        IsDirty = true;
+        RebuildActionKeyMaps();
+        BackupKeys();
+        if (sendToServer) SendKeysToServer();
+        return applied;
+    }
+
     public bool TryGetBinding(int key, out KeyBinding binding)
     {
         if (byId.TryGetValue(key, out var k))

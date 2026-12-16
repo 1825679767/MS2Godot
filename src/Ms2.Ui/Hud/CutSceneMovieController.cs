@@ -30,6 +30,7 @@ public sealed class CutSceneMovieController : UiController
     protected override bool IsDialog => false;                  // a UISwfEntity on layer 2
     public override int LoadLayer => CommonDepth.Cutscene;   // m_2c = 0x21 (uicutscenemovie.cpp:69)
     public override string TypeName => "CutSceneMovie";
+    public override bool FullViewportOverlay => true;
 
     public readonly CutSceneMovie State;
 

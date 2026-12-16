@@ -205,6 +205,10 @@ public sealed class UiModel
         finally { statusDelta = was; }
     }
     public DateTime Now => ServerTime?.Invoke() ?? DateTime.Now;
+
+    /// <summary>Shared streamer-mode switch inherited by child models so every HUD surface reads one source of truth.</summary>
+    public Func<bool> StreamerMode;
+    public bool IsStreamerMode => StreamerMode?.Invoke() ?? localPlayerOf?.IsStreamerMode ?? false;
     /// <summary>
     /// CFeatureManager::IsFeatureEnabled (featuremanager.cpp:845): 0 is off, 1 is on, any other id is its name's level
     /// within the server type's (<see cref="FeatureEnabledByName"/>, names by <see cref="FeatureTable"/>). A host without

@@ -583,6 +583,8 @@ public partial class MovieClipNode : Node2D
     bool playing; int rangeFrom, rangeTo; double rangeT;
 
     bool looping;
+    /// <summary>Playback speed multiplier for <see cref="Loop"/> (default 1.0).</summary>
+    public float Speed { get; set; } = 1f;
 
     public void PlayRange(int from, int to)
     {
@@ -605,8 +607,9 @@ public partial class MovieClipNode : Node2D
     public override void _Process(double delta)
     {
         if (!playing) { SetProcess(false); return; }
-        rangeT += Ms2Godot.GameClock.Real(delta);
-        if (looping) { GotoFrame((int)(rangeT * Movie.Fps) % FrameCount); return; }
+        double dt = Ms2Godot.GameClock.Real(delta);
+        if (looping) { rangeT += dt * Speed; GotoFrame((int)(rangeT * Movie.Fps) % FrameCount); return; }
+        rangeT += dt;
         int f = rangeFrom + (int)(rangeT * Movie.Fps);
         if (f >= rangeTo) { GotoFrame(rangeTo); playing = false; SetProcess(false); return; }
         GotoFrame(f);

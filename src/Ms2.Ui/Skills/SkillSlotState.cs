@@ -176,7 +176,26 @@ public sealed class SlotWorld
         if (itemId == 0 || !HasPc || ItemData(itemId) == null) return 0;
         int tab = TabOf(itemId);
         if (tab is < 0 or >= ItemBook.Tabs) return 0;
-        return Inventory.Where(i => TabOf(i.Id) == tab && i.Id == itemId && CanUse(i)).Sum(i => i.Amount);
+        int sum = 0;
+        if (Inventory is IList<EquipItem> list)
+        {
+            for (int k = 0; k < list.Count; k++)
+            {
+                var i = list[k];
+                if (i.Id == itemId && TabOf(i.Id) == tab && CanUse(i)) sum += i.Amount;
+            }
+        }
+        else if (Inventory is Dictionary<long, EquipItem>.ValueCollection vals)
+        {
+            foreach (var i in vals)
+                if (i.Id == itemId && TabOf(i.Id) == tab && CanUse(i)) sum += i.Amount;
+        }
+        else
+        {
+            foreach (var i in Inventory)
+                if (i.Id == itemId && TabOf(i.Id) == tab && CanUse(i)) sum += i.Amount;
+        }
+        return sum;
     }
 }
 
@@ -328,6 +347,28 @@ public static class CastGate
 }
 
 /// <summary>
+/// Why a quick slot is currently unusable (<see cref="SkillSlotState.DisableReason"/>).
+/// <see cref="None"/> is usable; every non-zero value maps to <c>grayColor = 1</c> in the original client
+/// (SkillSlot::IsDisabled @0x141760c00, skillslot.cpp:1283). Deliberate visual extension when the Experimental
+/// distinct unusable-slot cues option is enabled; default off keeps original flat gray.
+/// </summary>
+public enum SlotDisableReason : byte
+{
+    /// <summary>Usable (not disabled).</summary>
+    None = 0,
+    /// <summary>Insufficient Spirit (CastGate why == 6 in Cost or 0xb in Condition).</summary>
+    NoSp = 1,
+    /// <summary>Insufficient Stamina / EP (CastGate why == 7 in Cost).</summary>
+    NoEp = 2,
+    /// <summary>On cooldown with no charges remaining (CooldownRemain &gt; 0 or CastGate why == 2 / 0x22 / 0x23).</summary>
+    Cooldown = 3,
+    /// <summary>Missing required buff/proc or blocked by an active buff group (CastGate why == 0x14 or 0x18).</summary>
+    MissingBuff = 4,
+    /// <summary>Unlearned skill, wrong weapon/stance, field/mount restriction, silenced, dead, or unusable item.</summary>
+    Locked = 5,
+}
+
+/// <summary>
 /// SkillSlot (skillslot.cpp): a quick slot's skill id, item id and item uid (the key table's Unk_SsQuickEntry), read the way
 /// SkillSlot::vfunc_8 (:793) builds the slot object.
 /// </summary>
@@ -339,97 +380,219 @@ public sealed record SkillSlotState(SlotWorld W, uint SkillId, int ItemId, long 
     /// SkillSlot::FUN_141761530 (skillslot.cpp:1382): while riding the skill's level 1, else its JobSystemCli level; the first changeSkill
     /// check whose effect is on gives the replacement, unless it is the skill itself.
     /// </summary>
-    public SkillData Replacement()
+    public SkillData Replacement() => ReplacementOf(W, SkillId);
+
+    /// <summary>Allocation-free form of <see cref="Replacement"/> for hot quickslot refreshes.</summary>
+    public static SkillData ReplacementOf(SlotWorld w, uint skillId)
     {
-        if (!W.HasPc || SkillId == 0) return null;
-        var lv = W.IsRiding ? W.Tables.Skills.GetSkillLevelData(SkillId, 1) : W.Jobs?.LevelData(SkillId);
+        if (!w.HasPc || skillId == 0) return null;
+        var lv = w.IsRiding ? w.Tables.Skills.GetSkillLevelData(skillId, 1) : w.Jobs?.LevelData(skillId);
         if (lv == null) return null;
         var ch = lv.Change;
         uint replace = 0;
         for (int i = 0; i < ch.CheckEffectId.Count; i++)
         {
-            if (!W.HasEffect(ch.CheckEffectId[i], ch.CheckEffectLevel[i], ch.CheckEffectOverlapCount[i], 1)) continue;
+            if (!w.HasEffect(ch.CheckEffectId[i], ch.CheckEffectLevel[i], ch.CheckEffectOverlapCount[i], 1)) continue;
             replace = ch.ChangeSkillAt(i);
             break;
         }
-        if (replace == 0 || replace == SkillId) return null;
-        return Skill(replace);
+        if (replace == 0 || replace == skillId) return null;
+        return w.Tables.GetSkillData(replace);
     }
 
     /// <summary>GetEffectiveSkillId @0x141761d90.</summary>
-    public uint EffectiveSkillId => Replacement()?.Id ?? SkillId;
+    public uint EffectiveSkillId => EffectiveSkillIdOf(W, SkillId);
+
+    /// <summary>Allocation-free form of <see cref="EffectiveSkillId"/>.</summary>
+    public static uint EffectiveSkillIdOf(SlotWorld w, uint skillId) => ReplacementOf(w, skillId)?.Id ?? skillId;
 
     /// <summary>
     /// vfunc_25 @0x14175fbf0: an item slot's item by uid, else the first usable one of the id (Unk_Inventory::FUN_140a5e2e0);
     /// a skill slot's usable item of the skill (FindItemBySkillId), by the slot's uid instead when it is a ucc or type 0x16 item.
     /// </summary>
-    public EquipItem Item()
+    public EquipItem Item() => ItemOf(W, SkillId, ItemId, ItemUid);
+
+    /// <summary>Allocation-free form of <see cref="Item"/>.</summary>
+    public static EquipItem ItemOf(SlotWorld w, uint skillId, int itemId, long itemUid)
     {
-        uint skill = EffectiveSkillId;
-        if (ItemId != 0)
-            return (ItemUid != 0 ? FindByUid(ItemUid) : null) ?? FindById(ItemId);
+        uint skill = EffectiveSkillIdOf(w, skillId);
+        if (itemId != 0)
+            return (itemUid != 0 ? FindByUid(w, itemUid) : null) ?? FindById(w, itemId);
         if (skill == 0) return null;
-        var it = W.SkillItemsOff ? null : FindBySkill(skill);
-        if (it != null && W.ItemData(it.Id) is { } d && (d.HasCubeTextureMesh || d.IsType16)) it = FindByUid(ItemUid);
+        var it = w.SkillItemsOff ? null : FindBySkill(w, skill);
+        if (it != null && w.ItemData(it.Id) is { } d && (d.HasCubeTextureMesh || d.IsType16)) it = FindByUid(w, itemUid);
         return it;
     }
 
     /// <summary>Unk_Inventory::FindItemByUid (inventory.cpp:561): 0 finds nothing.</summary>
-    EquipItem FindByUid(long uid) => uid == 0 ? null : W.Inventory.FirstOrDefault(i => i.Uid == uid);
-
-    /// <summary>The items of a tab in slot order (slots[category]).</summary>
-    IEnumerable<EquipItem> Tab(int tab) => W.Inventory.Where(i => W.TabOf(i.Id) == tab).OrderBy(i => i.InventorySlot);
-
-    /// <summary>FUN_140a5e2e0 (inventory.cpp:650): the first item of the id in its tab the player can use.</summary>
-    EquipItem FindById(int itemId)
+    static EquipItem FindByUid(SlotWorld w, long uid)
     {
-        if (itemId == 0 || W.ItemData(itemId) == null || !W.HasPc) return null;
-        int tab = W.TabOf(itemId);
+        if (uid == 0) return null;
+        if (w.Inventory is IList<EquipItem> list)
+        {
+            for (int k = 0; k < list.Count; k++)
+                if (list[k].Uid == uid) return list[k];
+            return null;
+        }
+        if (w.Inventory is Dictionary<long, EquipItem>.ValueCollection vals)
+        {
+            foreach (var i in vals)
+                if (i.Uid == uid) return i;
+            return null;
+        }
+        foreach (var i in w.Inventory)
+            if (i.Uid == uid) return i;
+        return null;
+    }
+
+    /// <summary>FUN_140a5e2e0 (inventory.cpp:650): the first item of the id in its tab (lowest InventorySlot) the player can use.</summary>
+    static EquipItem FindById(SlotWorld w, int itemId)
+    {
+        if (itemId == 0 || w.ItemData(itemId) == null || !w.HasPc) return null;
+        int tab = w.TabOf(itemId);
         if (tab is < 0 or >= ItemBook.Tabs) return null;
-        return Tab(tab).FirstOrDefault(i => i.Id == itemId && W.CanUse(i));
+        EquipItem best = null;
+        if (w.Inventory is IList<EquipItem> list)
+        {
+            for (int k = 0; k < list.Count; k++)
+            {
+                var i = list[k];
+                if (i.Id != itemId || w.TabOf(i.Id) != tab || !w.CanUse(i)) continue;
+                if (best == null || i.InventorySlot < best.InventorySlot) best = i;
+            }
+            return best;
+        }
+        if (w.Inventory is Dictionary<long, EquipItem>.ValueCollection vals)
+        {
+            foreach (var i in vals)
+            {
+                if (i.Id != itemId || w.TabOf(i.Id) != tab || !w.CanUse(i)) continue;
+                if (best == null || i.InventorySlot < best.InventorySlot) best = i;
+            }
+            return best;
+        }
+        foreach (var i in w.Inventory)
+        {
+            if (i.Id != itemId || w.TabOf(i.Id) != tab || !w.CanUse(i)) continue;
+            if (best == null || i.InventorySlot < best.InventorySlot) best = i;
+        }
+        return best;
     }
 
     /// <summary>
     /// FindItemBySkillId (inventory.cpp:570, ignoreUsability 0): an item of the skill that is not a lapenshard and can be used.
-    /// The client walks its uid map (CAtlMap order); here the tabs in slot order.
+    /// The client walks its uid map (CAtlMap order); here the tabs in slot order (lowest tab, then lowest InventorySlot).
     /// </summary>
-    EquipItem FindBySkill(uint skill)
+    static EquipItem FindBySkill(SlotWorld w, uint skill)
     {
-        if (skill == 0 || !W.HasPc) return null;
-        return AllInBagOrder().FirstOrDefault(i => W.ItemData(i.Id) is { } d && d.SkillId != 0 && d.SkillId == (int)skill && !d.IsLapenshard && W.CanUse(i));
+        if (skill == 0 || !w.HasPc) return null;
+        EquipItem best = null;
+        int bestTab = int.MaxValue;
+        if (w.Inventory is IList<EquipItem> list)
+        {
+            for (int k = 0; k < list.Count; k++)
+            {
+                var i = list[k];
+                int tab = w.TabOf(i.Id);
+                if (tab is < 0 or >= ItemBook.Tabs) continue;
+                if (w.ItemData(i.Id) is not { } d || d.SkillId == 0 || d.SkillId != (int)skill || d.IsLapenshard || !w.CanUse(i)) continue;
+                if (best == null || tab < bestTab || (tab == bestTab && i.InventorySlot < best.InventorySlot))
+                {
+                    best = i;
+                    bestTab = tab;
+                }
+            }
+            return best;
+        }
+        if (w.Inventory is Dictionary<long, EquipItem>.ValueCollection vals)
+        {
+            foreach (var i in vals)
+            {
+                int tab = w.TabOf(i.Id);
+                if (tab is < 0 or >= ItemBook.Tabs) continue;
+                if (w.ItemData(i.Id) is not { } d || d.SkillId == 0 || d.SkillId != (int)skill || d.IsLapenshard || !w.CanUse(i)) continue;
+                if (best == null || tab < bestTab || (tab == bestTab && i.InventorySlot < best.InventorySlot))
+                {
+                    best = i;
+                    bestTab = tab;
+                }
+            }
+            return best;
+        }
+        foreach (var i in w.Inventory)
+        {
+            int tab = w.TabOf(i.Id);
+            if (tab is < 0 or >= ItemBook.Tabs) continue;
+            if (w.ItemData(i.Id) is not { } d || d.SkillId == 0 || d.SkillId != (int)skill || d.IsLapenshard || !w.CanUse(i)) continue;
+            if (best == null || tab < bestTab || (tab == bestTab && i.InventorySlot < best.InventorySlot))
+            {
+                best = i;
+                bestTab = tab;
+            }
+        }
+        return best;
     }
-
-    IEnumerable<EquipItem> AllInBagOrder() => Enumerable.Range(0, ItemBook.Tabs).SelectMany(Tab);
 
     /// <summary>GetItemCountBySkillId (inventory.cpp:875): the counts of the usable items of the skill; without equipment unless
     /// <paramref name="withEquipment"/> (no equip, pet or ride item); never a lapenshard.</summary>
-    int CountBySkill(uint skill, bool withEquipment)
+    static int CountBySkill(SlotWorld w, uint skill, bool withEquipment)
     {
-        if (skill == 0 || !W.HasPc) return 0;
+        if (skill == 0 || !w.HasPc) return 0;
         int n = 0;
-        foreach (var i in AllInBagOrder())
+        if (w.Inventory is IList<EquipItem> list)
         {
-            if (W.ItemData(i.Id) is not { } d || d.SkillId == 0 || d.SkillId != (int)skill) continue;
+            for (int k = 0; k < list.Count; k++)
+            {
+                var i = list[k];
+                int tab = w.TabOf(i.Id);
+                if (tab is < 0 or >= ItemBook.Tabs) continue;
+                if (w.ItemData(i.Id) is not { } d || d.SkillId == 0 || d.SkillId != (int)skill) continue;
+                if (!withEquipment && (d.IsEquip || d.IsPetItem || d.IsRideItem)) continue;
+                if (d.IsLapenshard || !w.CanUse(i)) continue;
+                n += i.Amount;
+            }
+            return n;
+        }
+        if (w.Inventory is Dictionary<long, EquipItem>.ValueCollection vals)
+        {
+            foreach (var i in vals)
+            {
+                int tab = w.TabOf(i.Id);
+                if (tab is < 0 or >= ItemBook.Tabs) continue;
+                if (w.ItemData(i.Id) is not { } d || d.SkillId == 0 || d.SkillId != (int)skill) continue;
+                if (!withEquipment && (d.IsEquip || d.IsPetItem || d.IsRideItem)) continue;
+                if (d.IsLapenshard || !w.CanUse(i)) continue;
+                n += i.Amount;
+            }
+            return n;
+        }
+        foreach (var i in w.Inventory)
+        {
+            int tab = w.TabOf(i.Id);
+            if (tab is < 0 or >= ItemBook.Tabs) continue;
+            if (w.ItemData(i.Id) is not { } d || d.SkillId == 0 || d.SkillId != (int)skill) continue;
             if (!withEquipment && (d.IsEquip || d.IsPetItem || d.IsRideItem)) continue;
-            if (d.IsLapenshard || !W.CanUse(i)) continue;
+            if (d.IsLapenshard || !w.CanUse(i)) continue;
             n += i.Amount;
         }
         return n;
     }
 
-    int CountById(int itemId) => W.CountById(itemId);
-
     /// <summary>GetItemCount @0x141760220: a skill slot (not an item count kind) counts the skill's items; an item slot counts
     /// a stackable item, a consumable one by its skill unless the skill is an item count kind.</summary>
-    public int ItemCount(bool withEquipment)
+    public int ItemCount(bool withEquipment) => ItemCountOf(W, SkillId, ItemId, ItemUid, withEquipment);
+
+    /// <summary>Allocation-free form of <see cref="ItemCount"/>.</summary>
+    public static int ItemCountOf(SlotWorld w, uint skillId, int itemId, long itemUid, bool withEquipment)
     {
-        bool countKind = SkillId != 0 && Skill(SkillId) is { } s && s.IsItemCountKind;
-        if (ItemId == 0 && SkillId != 0 && !countKind)
-            return W.SkillItemsOff ? 0 : CountBySkill(SkillId, withEquipment);
-        var d = W.ItemData(ItemId);
+        _ = itemUid;
+        bool countKind = skillId != 0 && w.Tables.GetSkillData(skillId) is { } s && s.IsItemCountKind;
+        if (itemId == 0 && skillId != 0 && !countKind)
+            return w.SkillItemsOff ? 0 : CountBySkill(w, skillId, withEquipment);
+        var d = w.ItemData(itemId);
         if (d == null || !d.IsStackable) return 0;
-        if (d.IsConsumable && !countKind) return CountBySkill(SkillId, withEquipment);
-        return CountById(ItemId);
+        if (d.IsConsumable && !countKind) return CountBySkill(w, skillId, withEquipment);
+        return w.CountById(itemId);
     }
 
     /// <summary>GetIconName @0x141760690 (skillslot.cpp:1192-1198): the owned item's CItem::GetIconPath, else the skill's
@@ -441,56 +604,79 @@ public sealed record SkillSlotState(SlotWorld W, uint SkillId, int ItemId, long 
         return W.ItemData(ItemId)?.IconPath ?? "";
     }
 
+    /// <summary>Maps a <see cref="CastGate.Why"/> refusal code (skillslot.cpp:3090-3326) to its <see cref="SlotDisableReason"/>.</summary>
+    public static SlotDisableReason ClassifyCastGateReason(int why) => why switch
+    {
+        0 => SlotDisableReason.None,
+        6 or 0xb => SlotDisableReason.NoSp,
+        7 => SlotDisableReason.NoEp,
+        2 or 0x22 or 0x23 => SlotDisableReason.Cooldown,
+        0x14 or 0x18 => SlotDisableReason.MissingBuff,
+        _ => SlotDisableReason.Locked,
+    };
+
+    /// <summary>
+    /// IsDisabled @0x141760c00 (skillslot.cpp:1283-1380) classified into <see cref="SlotDisableReason"/>.
+    /// <see cref="SlotDisableReason.None"/> iff <see cref="IsDisabled"/> is false.
+    /// </summary>
+    public SlotDisableReason DisableReason(int hotkey) => DisableReasonOf(W, SkillId, ItemId, ItemUid, hotkey);
+
+    /// <summary>Allocation-free form of <see cref="DisableReason"/> for hot quickslot refreshes.</summary>
+    public static SlotDisableReason DisableReasonOf(SlotWorld w, uint skillId, int itemId, long itemUid, int hotkey)
+    {
+        if (!w.HasPc) return SlotDisableReason.Locked;
+        if (itemId != 0)
+        {
+            var it = ItemOf(w, skillId, itemId, itemUid);
+            if (it == null) return w.ItemData(itemId) is { IsUgcMapOX: true } ? SlotDisableReason.None : SlotDisableReason.Locked;
+            var d = w.ItemData(it.Id);
+            if (!w.CanUse(it)) return SlotDisableReason.Locked;
+            if (d == null || !d.IsLevelAllowed(w.Level)) return SlotDisableReason.Locked;
+            return d.IsQuickSlotUsable ? SlotDisableReason.None : SlotDisableReason.Locked;
+        }
+        uint id = EffectiveSkillIdOf(w, skillId);
+        if (id == 0) return SlotDisableReason.Locked;
+        var skill = w.Tables.GetSkillData(id);
+        if (skill == null) return SlotDisableReason.Locked;
+        var lv = w.Jobs?.LevelData(id);
+        if (lv == null) return SlotDisableReason.Locked;
+        if (w.CooldownRemain(id, 1) > 0f && skill.Condition.UseCoolDownShowUI && w.RechargeRemain(skill) == 0)
+            return SlotDisableReason.Cooldown;
+        if (hotkey == 0 && !w.SkillSetActive && lv.HasSequenceName) return SlotDisableReason.Locked;
+        if (skill.IsItemKind)
+        {
+            var it = ItemOf(w, skillId, itemId, itemUid);
+            if (it != null)
+            {
+                var d = w.ItemData(it.Id);
+                if (d is { IsRideItem: true })
+                {
+                    if (!w.RideAllowed || ItemCountOf(w, skillId, itemId, itemUid, true) <= 0) return SlotDisableReason.Locked;
+                }
+                else if (d is { IsPetItem: true })
+                {
+                    if (w.Field is not { UsePet: true } || ItemCountOf(w, skillId, itemId, itemUid, true) <= 0) return SlotDisableReason.Locked;
+                }
+            }
+            else if (ItemCountOf(w, skillId, itemId, itemUid, false) <= 0) return SlotDisableReason.Locked;
+        }
+        else
+        {
+            if (w.Jobs == null || !w.Jobs.IsLearned(skillId)) return SlotDisableReason.Locked;
+            var castLv = CastGate.LevelData(w, id);
+            if (castLv == null) return SlotDisableReason.Locked;
+            return ClassifyCastGateReason(CastGate.Why(w, castLv, castAllowed: true));
+        }
+        if (w.BuffSkillMask != 0 && (w.BuffSkillMask & (1u << skill.MainType)) != 0) return SlotDisableReason.Locked;
+        return w.SkillUseDisabled(id) ? SlotDisableReason.Locked : SlotDisableReason.None;
+    }
+
     /// <summary>
     /// IsDisabled @0x141760c00 (gray): an item slot by its item; a skill slot by its data, level, cooldown with no charge left,
     /// a motion skill without a key while no skill set is on, the ride / pet / item count of an item kind, else the learnt flag
     /// and the cast check; then the buffs' main type mask and the skill's use block.
     /// </summary>
-    public bool IsDisabled(int hotkey)
-    {
-        if (!W.HasPc) return true;
-        if (ItemId != 0)
-        {
-            var it = Item();
-            if (it == null) return !(W.ItemData(ItemId) is { IsUgcMapOX: true });
-            var d = W.ItemData(it.Id);
-            if (!W.CanUse(it)) return true;
-            if (d == null || !d.IsLevelAllowed(W.Level)) return true;
-            return !d.IsQuickSlotUsable;
-        }
-        uint id = EffectiveSkillId;
-        if (id == 0) return true;
-        var skill = Skill(id);
-        if (skill == null) return true;
-        var lv = W.Jobs?.LevelData(id);
-        if (lv == null) return true;
-        if (CooldownRemain() > 0f && skill.Condition.UseCoolDownShowUI && W.RechargeRemain(skill) == 0) return true;
-        if (hotkey == 0 && !W.SkillSetActive && lv.HasSequenceName) return true;
-        if (skill.IsItemKind)
-        {
-            var it = Item();
-            if (it != null)
-            {
-                var d = W.ItemData(it.Id);
-                if (d is { IsRideItem: true })
-                {
-                    if (!W.RideAllowed || ItemCount(true) <= 0) return true;
-                }
-                else if (d is { IsPetItem: true })
-                {
-                    if (W.Field is not { UsePet: true } || ItemCount(true) <= 0) return true;
-                }
-            }
-            else if (ItemCount(false) <= 0) return true;
-        }
-        else
-        {
-            if (W.Jobs == null || !W.Jobs.IsLearned(SkillId)) return true;
-            return !CastGate.CanCast(W, id);
-        }
-        if (W.BuffSkillMask != 0 && (W.BuffSkillMask & (1u << skill.MainType)) != 0) return true;
-        return W.SkillUseDisabled(id);
-    }
+    public bool IsDisabled(int hotkey) => DisableReason(hotkey) != SlotDisableReason.None;
 
     /// <summary>GetCooldownDuration @0x141760a30: an item cooldown's total, else the level's cooldown.</summary>
     public float CooldownDuration()
@@ -571,7 +757,11 @@ public sealed record SkillSlotState(SlotWorld W, uint SkillId, int ItemId, long 
 
     /// <summary>GetRechargeMaxCount @0x1417604f0 / GetRechargeRemainingCount @0x1417603f0.</summary>
     public int RechargeMax => Skill(EffectiveSkillId) is { } s ? (int)s.RechargeMaxCount : 0;
-    public int RechargeRemaining => W.HasPc && Skill(EffectiveSkillId) is { RechargeMaxCount: > 0 } s ? W.RechargeRemain(s) : 0;
+    public int RechargeRemaining => RechargeRemainingOf(W, SkillId);
+
+    /// <summary>Allocation-free form of <see cref="RechargeRemaining"/>.</summary>
+    public static int RechargeRemainingOf(SlotWorld w, uint skillId) =>
+        w.HasPc && w.Tables.GetSkillData(EffectiveSkillIdOf(w, skillId)) is { RechargeMaxCount: > 0 } s ? w.RechargeRemain(s) : 0;
 
     /// <summary>IsPetItem @0x141760190: the slot item id's data.</summary>
     public bool IsPetItem => W.ItemData(ItemId) is { IsPetItem: true };

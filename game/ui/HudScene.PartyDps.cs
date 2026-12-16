@@ -20,8 +20,18 @@ public partial class HudScene
     Action unwatchPartyDps;
     /// <summary>The key that toggled the meter also goes to the casts (see <see cref="PartyDpsKeys"/>).</summary>
     bool partyDpsCastThrough;
+    bool partyDpsRestored;
 
     bool PartyDpsOpen => partyDps != null && !partyDps.IsClosed && !partyDps.Closing;
+
+    /// <summary>Opt-in (<see cref="Settings.RememberUtilityPanels"/>): reopen PartyDPSDialog if the character left it open.</summary>
+    void PartyDpsOnEntry()
+    {
+        if (partyDpsRestored || !Settings.RememberUtilityPanels || partyBook?.IsInParty != true) return;
+        partyDpsRestored = true;
+        if (UtilityPanelState.ReadOpen(CharacterFolder.ForChosen(), "PartyDPSDialog") == true)
+            OpenPartyDps();
+    }
 
     void TogglePartyDps()
     {
@@ -48,6 +58,7 @@ public partial class HudScene
                 if (live == null) { GD.Print($"party dps: notice ({text.Length} chars), offline: not sent"); return; }
                 ChatLog.SendUserChat(new UserChatRequest(7, text, "", 0));
             },
+            RememberState = Settings.RememberUtilityPanels,
         };
         if (live?.GameSession is { } gs) c.ServerNow = () => gs.ServerTime;
         var m = new MovieDialog(assets, c, menuModel, ScreenMode.PixelSize(GetWindow()));

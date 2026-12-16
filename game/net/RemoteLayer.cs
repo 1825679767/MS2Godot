@@ -1247,6 +1247,35 @@ public sealed partial class RemoteLayer : Node3D
     public bool IsHostileOwner(int objectId) =>
         !users.ContainsKey(objectId) && npcs.IsHostileNpc(objectId);
 
+    /// <summary>Whether <paramref name="objectId"/> is a remote PC in the local player's party (or a pet owned by one).</summary>
+    public bool IsPartyMember(int objectId)
+    {
+        if (LiveSession.Instance?.Party is not { PartyId: not 0 } party) return false;
+        if (users.TryGetValue(objectId, out var r)) return party.Find(r.CharacterId) != null;
+        if (npcs.PetOwnerOrNone(objectId) is int ownerId and > 0 && users.TryGetValue(ownerId, out var owner))
+            return party.Find(owner.CharacterId) != null;
+        return false;
+    }
+
+    /// <summary>Opacity group for an effect owned by <paramref name="ownerId"/> with <paramref name="casterKind"/>.</summary>
+    public Ms2.Formats.Options.EffectOpacityGroup OpacityGroupOf(int ownerId, int casterKind, bool support = false) =>
+        Ms2.Formats.Options.EffectOpacityOptions.Classify(casterKind, IsPartyMember(ownerId), support);
+
+    /// <summary>Re-evaluates opacity groups for all active region skills, kept buffs/casts, and running pet casts when
+    /// party membership changes mid-fight (event-driven from <see cref="LiveSession"/>, 0 per-frame work).</summary>
+    public void RefreshPartyOpacity()
+    {
+        RegionFx?.RefreshPartyOpacity(OpacityGroupOf);
+        foreach (var (id, e) in npcSkillEffects)
+            if (e.Kind == 4)   // CPet::vfunc_58: another player's pet
+                e.OpacityGroup = OpacityGroupOf(id, e.Kind, e.Support);
+    }
+
+    /// <summary>Whether <paramref name="skillId"/> (at <paramref name="level"/>, or its first level when 0) is a friendly
+    /// heal or party buff support skill (<see cref="Ms2.Formats.World.SkillTable.IsSupportSkill"/>).</summary>
+    public bool IsSupportSkill(int skillId, int level = 0) =>
+        skillId != 0 && (skillMotions ??= Ms2.Formats.World.SkillTable.For(packs)).IsSupportSkill(skillId, level);
+
     /// <summary>An effect xml played at a point (CombatLayer.PlayEffect), the own cast's motion effect.</summary>
     public void PlayEffect(string effect, Vector3 at, float yawRadians, int casterKind)
         => combat.PlayEffect(effect, at, yawRadians, casterKind);

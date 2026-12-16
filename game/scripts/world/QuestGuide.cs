@@ -25,6 +25,7 @@ public partial class QuestGuide : Node3D
     FieldPortals portals; NpcTable npcs; TraceStrings strings;
     (FieldMeta meta, QuestMapGraph graph)? ready;
     EffectInstance beam; Label label;
+    int fontRev = Settings.UiFontRevision;
     readonly List<(Vec3 pos, int id)> spawns = new();
     readonly List<TracePortal> tracePortals = new();
     double dbg;
@@ -54,7 +55,7 @@ public partial class QuestGuide : Node3D
         g.label = new Label { Text = "", HorizontalAlignment = HorizontalAlignment.Center, };
         g.label.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.TopWide);
         g.label.OffsetTop = 56; g.label.OffsetBottom = 96;
-        g.label.AddThemeFontSizeOverride("font_size", 22);
+        g.ApplyLabelStyle();
         g.label.AddThemeColorOverride("font_outline_color", Colors.Black);
         g.label.AddThemeConstantOverride("outline_size", 6);
         layer.AddChild(g.label);
@@ -62,8 +63,18 @@ public partial class QuestGuide : Node3D
         return g;
     }
 
+    void ApplyLabelStyle()
+    {
+        if (label == null) return;
+        fontRev = Settings.UiFontRevision;
+        if (Ui.UiAssets.ControlReadableFont() is { } rf) label.AddThemeFontOverride("font", rf);
+        else label.RemoveThemeFontOverride("font");
+        label.AddThemeFontSizeOverride("font_size", Ui.UiAssets.ScaledControlSize(22));
+    }
+
     public override void _Process(double delta)
     {
+        if (fontRev != Settings.UiFontRevision) ApplyLabelStyle();
         if (ready == null)
         {
             if (packs == null) { label.Text = strings.Initializing; return; }

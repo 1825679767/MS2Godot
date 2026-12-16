@@ -222,17 +222,21 @@ public sealed class SystemMenuController : UiController, IMessageBoxListener, IM
         if (Host?.Entity == null) return;
         int selected = 0, i = 0;
         var rows = new List<object>();
+        bool sm = IsStreamerMode;
         foreach (var c in Channels)
         {
-            string label = ChannelWord + " " + c.Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            string label = Ms2.Formats.Options.StreamerMode.ChannelLabel(
+                ChannelWord + " " + c.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), sm);
             rows.Add(new Dictionary<string, object> { ["id"] = c.Id, ["label"] = label, ["labelDropdown"] = label });
             if (c.Id == CurrentChannel) selected = i;
             i++;
         }
-        string name = CountryIs2 ? "" : ChannelGroupName ?? "";
+        string name = CountryIs2 ? "" : Ms2.Formats.Options.StreamerMode.ChannelGroup(ChannelGroupName, sm);
         string prefix = name.Length == 0 ? "" : name + " ";
         Host.Invoke("buildChannelList", rows, selected, prefix);
     }
+
+    public override void OnStreamerModeChanged() => Notify();
 
     /// <summary>SelectCurrentChannel @0x141b14630.</summary>
     public void SelectCurrentChannel()
