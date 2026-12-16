@@ -36,19 +36,29 @@ public partial class PortalThemeImageCheck : Node3D
             draws.Bind(portals);
 
             var expectedMinimap = builder.TextureEntry(SpawnedPortalModel.ImageArchive, "map/minimap/02000095.dds");
+            var expectedOther = builder.TextureEntry(SpawnedPortalModel.ImageArchive, "map/minimap/02000001.dds");
             var placeholderTex = builder.Texture("Item_Box_test.dds");
-            if (expectedMinimap == null || placeholderTex == null)
-                throw new InvalidOperationException($"missing test textures (minimap={expectedMinimap != null}, placeholder={placeholderTex != null})");
+            if (expectedMinimap == null || expectedOther == null || placeholderTex == null)
+                throw new InvalidOperationException($"missing test textures (minimap={expectedMinimap != null}, other={expectedOther != null}, placeholder={placeholderTex != null})");
 
-            var cases = new (int Id, byte Type, string Model, int Target, string Owner, bool ExpectSwap)[]
+            var cases = new (int Id, byte Type, string Model, int Target, string Owner, Texture2D Want)[]
             {
-                (101, 6, "Eff_Com_Portal_E_Quest", 2000095, "", true),
-                (102, 6, "Eff_Com_Portal_E", 2000095, "", true),
-                (103, 6, "Eff_Com_Portal_House", 2000095, "", true),
-                (104, 3, "Eff_Com_Portal_E", 2000095, "Host", true),
-                (105, 0x10, "Eff_Com_Portal_E", 2000095, "Host", true),
-                (106, 3, "Eff_Com_Portal_E", 2000095, "", false),
+                (101, 6, "Eff_Com_Portal_E_Quest", 2000095, "", expectedMinimap),
+                (102, 6, "Eff_Com_Portal_E", 2000095, "", expectedMinimap),
+                (103, 6, "Eff_Com_Portal_House", 2000095, "", expectedMinimap),
+                (104, 3, "Eff_Com_Portal_E", 2000095, "Host", expectedMinimap),
+                (105, 0x10, "Eff_Com_Portal_E", 2000095, "Host", expectedMinimap),
+                (106, 3, "Eff_Com_Portal_E", 2000095, "", placeholderTex),
+                (107, 6, "Eff_Com_Portal_E", 2000001, "", expectedOther),
             };
+
+            Texture2D ReadTex(int id)
+            {
+                var plane = GetNodeOrNull<MeshInstance3D>($"SpawnedPortal_{id}/Z/Theme_Image_Plane");
+                if (plane?.MaterialOverride is not ShaderMaterial mat) return null;
+                using var v = mat.GetShaderParameter("tex");
+                return v.AsGodotObject() as Texture2D;
+            }
 
             foreach (var c in cases)
             {
@@ -60,26 +70,30 @@ public partial class PortalThemeImageCheck : Node3D
                     Dimension = new System.Numerics.Vector3(200, 200, 250),
                 });
                 var fxNode = GetNodeOrNull<Ms2Godot.Net.EffectInstance>("SpawnedPortal_" + c.Id);
-                var plane = fxNode?.GetNodeOrNull<MeshInstance3D>("Z/Theme_Image_Plane");
-                if (plane?.MaterialOverride is not ShaderMaterial mat)
+                var got = ReadTex(c.Id);
+                if (fxNode == null || got == null)
                 {
-                    GD.Print($"portal theme image: FAIL id={c.Id} {c.Model}: Theme_Image_Plane ShaderMaterial missing");
+                    GD.Print($"portal theme image: FAIL id={c.Id} {c.Model}: Theme_Image_Plane ShaderMaterial/tex missing");
                     rc = 1;
                     continue;
                 }
-                using var v = mat.GetShaderParameter("tex");
-                var got = v.AsGodotObject() as Texture2D;
-                var want = c.ExpectSwap ? expectedMinimap : placeholderTex;
-                bool texOk = ReferenceEquals(got, want) && (!c.ExpectSwap || !ReferenceEquals(got, placeholderTex));
+                bool expectSwap = !ReferenceEquals(c.Want, placeholderTex);
+                bool texOk = ReferenceEquals(got, c.Want) && (!expectSwap || !ReferenceEquals(got, placeholderTex));
                 float wantScale = c.Type == 0x10 ? 1.5f : 1f;
                 var gotScale = fxNode.GetNode<Node3D>("Z").Transform.Basis.Scale;
                 bool scaleOk = Mathf.Abs(gotScale.X - wantScale) < 1e-4f
                     && Mathf.Abs(gotScale.Y - wantScale) < 1e-4f
                     && Mathf.Abs(gotScale.Z - wantScale) < 1e-4f;
                 bool ok = texOk && scaleOk;
-                GD.Print($"portal theme image: id={c.Id} type={c.Type} model={c.Model} owner='{c.Owner}' swap={c.ExpectSwap} got={got?.GetWidth()}x{got?.GetHeight()} scale={gotScale.X:F2} wantScale={wantScale:F2} ok={ok}");
+                GD.Print($"portal theme image: id={c.Id} type={c.Type} model={c.Model} owner='{c.Owner}' target={c.Target} swap={expectSwap} got={got.GetWidth()}x{got.GetHeight()} scale={gotScale.X:F2} wantScale={wantScale:F2} ok={ok}");
                 if (!ok) rc = 1;
             }
+            // two live portals sharing the same NIF (Eff_Com_Portal_E) targeting different maps keep distinct textures
+            var tex102 = ReadTex(102);
+            var tex107 = ReadTex(107);
+            bool distinctOk = ReferenceEquals(tex102, expectedMinimap) && ReferenceEquals(tex107, expectedOther) && !ReferenceEquals(tex102, tex107);
+            GD.Print($"portal theme image: simultaneous same-nif distinct targets (102=2000095 vs 107=2000001) ok={distinctOk}");
+            if (!distinctOk) rc = 1;
             // moving a type 0x10 portal (mode 3) preserves its 1.5 scale
             portals.Apply(new FieldPortalMessage { Mode = 3, Id = 105, Position = new System.Numerics.Vector3(10, 20, 30), Rotation = new System.Numerics.Vector3(0, 0, 45) });
             var movedFx = GetNodeOrNull<Node3D>("SpawnedPortal_105/Z");

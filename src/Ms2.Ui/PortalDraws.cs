@@ -119,11 +119,11 @@ public static class SpawnedPortalModel
     public static string ResolveMinimapImage(PackSet packs, int targetMap)
     {
         if (packs == null || targetMap == 0) return null;
-        var fd = FieldData.FindById(packs, targetMap);
-        if (string.IsNullOrEmpty(fd?.XBlock)) return null;
-        string xblockEntry = MapXBlock.Entry(fd.XBlock);
+        string xblock = FieldData.XBlockOf(packs, targetMap);
+        if (string.IsNullOrEmpty(xblock)) return null;
+        string xblockEntry = MapXBlock.Entry(xblock);
         if (!packs.Exists(MapXBlock.Archive, xblockEntry)) return null;
-        var imagePath = (string)MapXBlock.Load(packs, fd.XBlock).Root?.Element("minimap")?.Element("image")?.Attribute("name");
+        var imagePath = (string)MapXBlock.Load(packs, xblock).Root?.Element("minimap")?.Element("image")?.Attribute("name");
         if (string.IsNullOrEmpty(imagePath)) return null;
         var norm = imagePath.Replace('\\', '/');
         int at = norm.IndexOf("/Image/", StringComparison.OrdinalIgnoreCase);

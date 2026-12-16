@@ -2361,7 +2361,11 @@ void fragment() {
             ms.Base = texture;
             if (ms.Ho == null) ms.Mat.SetShaderParameter(FxParam.HasTex, true);
             SetTexture(ms.Mat, FxParam.Tex, texture);
-            if (ms.Glow != null) SetTexture(ms.Glow, FxParam.Tex, texture);
+            if (ms.Glow != null)
+            {
+                if (ms.Ho == null) ms.Glow.SetShaderParameter(FxParam.HasTex, true);
+                SetTexture(ms.Glow, FxParam.Tex, texture);
+            }
             return true;
         }
         return false;

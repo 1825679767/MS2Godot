@@ -154,7 +154,9 @@ public class SpawnedPortalModelTests
                 int mapId = (int?)sp.Attribute("fieldID") ?? (int?)sp.Attribute("mapID") ?? 0;
                 if (mapId == 0) continue;
                 total++;
-                if (FieldData.FindById(packs, mapId) == null) continue;
+                string xblock = FieldData.XBlockOf(packs, mapId);
+                Assert.That(xblock, Is.EqualTo(FieldData.FindById(packs, mapId)?.XBlock), $"{entry} -> {mapId}: XBlockOf mismatch");
+                if (string.IsNullOrEmpty(xblock)) continue;
                 withFieldData++;
                 var mm = SpawnedPortalModel.ResolveMinimapImage(packs, mapId);
                 if (mm == null || mm.Contains("item_box_test", StringComparison.OrdinalIgnoreCase))
