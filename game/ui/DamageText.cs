@@ -1054,7 +1054,6 @@ void fragment() {
         n.Parts.Clear();
         if (n.Icon != null) { n.Icon.Free(); n.Icon = null; }
         n.Node.GetParent()?.RemoveChild(n.Node);
-        SetRootMaterial(n.Node, null);
         n.Node.Modulate = Colors.White;
         SetRootMaterial(n.Node, null);
         numPool.Push(n);
