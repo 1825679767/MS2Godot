@@ -121,7 +121,7 @@ public static class PadPoll
     /// <summary>MS2InputService::StopRumble (@0x140d8b560, ms2inputservice.cpp:485-493).</summary>
     public static void StopRumble() => PadRumble.Shared.StopRumble();
 
-    public static PadInput Poll(KeyTable keys = null)
+    public static PadInput Poll(KeyTable keys = null, bool forcePoll = false)
     {
         var pad = PadInput.Shared;
         if (keys != null) pad.Keys = keys;
@@ -129,8 +129,11 @@ public static class PadPoll
         if (!Enabled)
         {
             if (PadRumble.Shared.Active || PadRumble.Shared.Rumbling) PadRumble.Shared.StopRumble();
-            if (pad.Present || pad.CursorMode) pad.Clear();
-            return pad;
+            if (!forcePoll)
+            {
+                if (pad.Present || pad.CursorMode) pad.Clear();
+                return pad;
+            }
         }
         pad.AppActive = MoveInput.IsAppActive;   // g_bAppActive
         if (PadRumble.Shared.Active || PadRumble.Shared.Rumbling)

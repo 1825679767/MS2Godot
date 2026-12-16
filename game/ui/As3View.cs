@@ -1056,16 +1056,34 @@ public partial class As3View : Node2D
 
     /// <summary>Whether a shown view that takes keys has an input field focused (a C# test first: the engine is asked
     /// only about such a view).</summary>
-    static bool InputFieldFocused
+    static bool InputFieldFocused => FocusedInputField(out _) != null;
+
+    /// <summary>
+    /// The focused editable AS3 <see cref="AsTextField"/> across all visible key-taking views (including password fields),
+    /// or null when none is focused. 0 B.
+    /// </summary>
+    internal static AsTextField FocusedInputField(out As3View ownerView)
     {
-        get
-        {
-            foreach (var v in inTree)
-                if (Ms2.Ui.WindowIme.TakesText(v.Player?.Focus) && v.TakesKeys?.Invoke() != false
-                    && v.IsVisibleInTree() && v.IsProcessingUnhandledInput())
-                    return true;
-            return false;
-        }
+        foreach (var v in inTree)
+            if (Ms2.Ui.WindowIme.TakesText(v.Player?.Focus) && v.TakesKeys?.Invoke() != false
+                && v.IsVisibleInTree() && v.IsProcessingUnhandledInput())
+            {
+                ownerView = v;
+                return (AsTextField)v.Player.Focus;
+            }
+        ownerView = null;
+        return null;
+    }
+
+    /// <summary>Viewport-space bounding rectangle of <paramref name="tf"/> (for virtual keyboard placement on focus).</summary>
+    internal Rect2 FieldScreenRect(AsTextField tf)
+    {
+        if (tf == null || !IsInsideTree()) return default;
+        var b = tf.GetBounds(null);
+        var xf = GetGlobalTransformWithCanvas();
+        var tl = xf * new Vector2((float)b.X, (float)b.Y);
+        var br = xf * new Vector2((float)(b.X + b.W), (float)(b.Y + b.H));
+        return new Rect2(tl, (br - tl).Abs());
     }
 
     static readonly List<As3View> focusLosers = new();

@@ -2574,6 +2574,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         if (Ms2.Ui.FieldMoveCover.Up) return;       // no field under a move's loading screen
         if (e is InputEventMouseButton mb && mb.Pressed)
         {
+            if (Ui.HudScene.PadWheelSending) return;   // cursor-mode right-stick scroll drives UI only, never zooms the 3D camera
             if (Ui.As3View.AnyMouseOverUi(GetViewport())) return;   // the UI movie's sampled flag (FUN_1422aeed0(2)) holds the wheel from the game
             // CameraMgr::FUN_140aea7f0 (camera.cpp:1912-1915) skips every mode's vfunc_9, where the camera reads the wheel, while a text field
             // has the focus (FUN_14116d7a0(0xb)); a wheel turn keeps the focus (only a left press moves it), so it zooms nothing then

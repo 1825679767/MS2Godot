@@ -108,7 +108,7 @@ public partial class CharacterCreateScene : LobbyFieldScene
     }
 
     static CharacterCreateScene current;
-    public override void _EnterTree() { base._EnterTree(); LobbyLayout.UseWindowPixels(this); current = this; }
+    public override void _EnterTree() { base._EnterTree(); LobbyLayout.UseWindowPixels(this); FrontEndPadLayer.Ensure(this); current = this; }
     public override void _ExitTree()
     {
         if (current == this) current = null;
@@ -324,6 +324,50 @@ public partial class CharacterCreateScene : LobbyFieldScene
     {
         int i = Math.Max(0, select.Jobs.FindIndex(j => j.JobCode == select.ShownJob));
         return i >= 2 ? i - 2 : i + 2;
+    }
+
+    int padCategory;
+
+    /// <summary>Pad navigation on the job pick page: steps to the previous or next enabled job tab.</summary>
+    public bool PadStepJob(int delta)
+    {
+        if (page != Page.Select || select == null || select.Jobs.Count == 0 || delta == 0) return false;
+        int cur = select.Jobs.FindIndex(j => j.JobCode == select.ShownJob);
+        int dir = delta > 0 ? 1 : -1;
+        int n = select.Jobs.Count;
+        int start = cur < 0 ? 0 : cur;
+        for (int step = 1; step <= n; step++)
+        {
+            int idx = (start + dir * step + n) % n;
+            if (!select.Jobs[idx].Enabled) continue;
+            if (idx == cur) return false;
+            ClickTab(idx);
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>Pad Confirm on the job pick page: advances to the character customization page.</summary>
+    public void PadConfirm()
+    {
+        if (page == Page.Select && select != null) ClickCreate();
+    }
+
+    /// <summary>Pad Cancel on character create: returns to character select from job pick, or to job pick from customize.</summary>
+    public void PadCancel()
+    {
+        if (page == Page.Select) ClickPrevScripted();
+        else if (page == Page.Create && create?.State == 1) create.OnCallback("OnSceneLobbySelect", Array.Empty<object>());
+    }
+
+    /// <summary>Pad navigation on the customization page: cycles the 7 appearance categories (0..6).</summary>
+    public bool PadStepCategory(int delta)
+    {
+        if (page != Page.Create || create?.State != 1 || createDialog?.Host == null || delta == 0) return false;
+        int next = FrontEndPad.StepCategoryIndex(create.Category, padCategory, delta, 7);
+        padCategory = next;
+        ClickCategory(next);
+        return true;
     }
 
     // ---- create ----
