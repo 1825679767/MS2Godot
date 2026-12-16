@@ -1187,6 +1187,38 @@ public sealed class MessageBoxController : UiController
         return !Avm2.Rt.IsNullish(check) && Avm2.Rt.ToBoolean(Host.Get(check, "selected"));
     }
 
+    /// <summary>
+    /// UIMessageBox::vfunc_13 (@0x1419f7560, uimessagebox.cpp:435-480) action-key mapping
+    /// (CInputKeyHandler::IsEnterPressed @0x14116d890, IsEscapePressed @0x14116d840, IsActionKeyPressed @0x14116dd30):
+    /// action 0x49408 (Confirm) maps to "enter"; action 0x493e2 (Interact, Space in DefaultKey.xml) maps to "enter" when
+    /// the shown box has a default button (<see cref="MessageBoxData.HasDefaultButton"/>, @0x141a030b0) and no text field
+    /// is focused; action 0x49409 (Cancel) maps to "escape"; movement actions 0x30d41..0x30d44 map to "up"/"down"/"left"/"right"
+    /// when no text field is focused. Returns null when the action does not apply.
+    /// </summary>
+    public string ActionKeyName(long action, bool textFieldFocused = false)
+    {
+        if (IsIdle || data == null) return null;
+        bool focused = textFieldFocused || InputBlock.TextFieldFocused();
+        return action switch
+        {
+            KeyTable.ConfirmAction => "enter",
+            KeyTable.InteractAction => !focused && data.HasDefaultButton ? "enter" : null,
+            KeyTable.CancelAction => "escape",
+            KeyTable.MoveUpAction => !focused ? "up" : null,
+            KeyTable.MoveLeftAction => !focused ? "left" : null,
+            KeyTable.MoveDownAction => !focused ? "down" : null,
+            KeyTable.MoveRightAction => !focused ? "right" : null,
+            _ => null,
+        };
+    }
+
+    /// <summary>Runs <see cref="ProcessKey"/> for a key-table action id (<see cref="ActionKeyName"/>); true when handled.</summary>
+    public bool ProcessAction(long action, bool textFieldFocused = false)
+    {
+        var key = ActionKeyName(action, textFieldFocused);
+        return key != null && ProcessKey(key);
+    }
+
     /// <summary>vfunc_13 @0x1419f7560: a shown box's keys go to the movie's onProcessKey. <paramref name="key"/> is
     /// "enter", "escape", "up", "left", "down", "right" or "tab"; true when the key is used.</summary>
     public bool ProcessKey(string key)
