@@ -324,6 +324,15 @@ public sealed class ActionAnims
         }
     }
 
+    /// <summary>The action table's first sequence of <paramref name="a"/> (PCBase::vfunc_123: the action's name, as the body's
+    /// load takes list[0]); null when the table has none.</summary>
+    public static string ActionSequence(PackSet packs, Act a)
+    {
+        int id = (int)a;
+        if (id < 0 || id >= TypeNames.Length) return null;
+        return ActionTable(packs).TryGetValue(TypeNames[id], out var list) && list.Length > 0 && list[0].Length > 0 ? list[0] : null;
+    }
+
     static Dictionary<string, string[]> ActionTable(PackSet packs)
     {
         var pd = perPacks.GetValue(packs, _ => new PackData());

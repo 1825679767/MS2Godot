@@ -1,4 +1,5 @@
 using System.Globalization;
+using Ms2.Formats.Options;
 using Ms2.Net.Packets;
 using Ms2.Quest;
 
@@ -33,7 +34,14 @@ public static class ChatHtml
         public Func<long, string> DateText = unix => MailTexts.DateString(unix, 0);
         /// <summary>Streamer mode: masks sender names and hides whisper / guild chat text.</summary>
         public bool StreamerMode;
+        /// <summary>Optional local-time prefix on formatted chat lines (off by default, matching texttohtml.cpp).</summary>
+        public ChatTimestampMode TimestampMode;
+        /// <summary>Local time used when <see cref="TimestampMode"/> is enabled (defaults to <see cref="DateTime.Now"/>).</summary>
+        public DateTime? LocalTime;
     }
+
+    /// <summary>Muted grey used for the optional chat timestamp prefix so channel colours stay primary.</summary>
+    public const string TimestampColor = "#b8b8b8";
 
     static string F(Context c, int id, params object[] args) => ClientFormat.Format(c.Tables.Common(id), args);
 
@@ -135,7 +143,10 @@ public static class ChatHtml
                 break;
             }
         }
-        return ReplaceFontSize(size, result);
+        result = ReplaceFontSize(size, result);
+        if (c.TimestampMode != ChatTimestampMode.Off && result.Length > 0)
+            result = WithTimestamp(result, c.LocalTime ?? DateTime.Now, c.TimestampMode, size);
+        return result;
     }
 
     /// <summary>
@@ -171,7 +182,10 @@ public static class ChatHtml
         string body2 = F(c, 0x680, iconSize);
         body2 = FixColor(F(c, 0x67f, body2, icon, hall, a, size, wedText1, wedText2, b, size,
             c.DateText(wed.Time), date), b);
-        return ReplaceFontSize(size, body + body2);
+        string html = ReplaceFontSize(size, body + body2);
+        if (c.TimestampMode != ChatTimestampMode.Off && html.Length > 0)
+            html = WithTimestamp(html, c.LocalTime ?? DateTime.Now, c.TimestampMode, size);
+        return html;
     }
 
     static string UserLine(Context c, int id, string user, uint a, uint b, uint size, string name, string img, string text, bool fix)
@@ -251,12 +265,76 @@ public static class ChatHtml
         0x10 or 0x19 => 0x17, 0xb or 0x16 => 0x15, 0xc => 0x16, 8 => 3, 0x12 => 0x18, 7 => 2, 3 or 4 => 4, 0xf => 0x11, 0x14 => 0x1a, _ => 1,
     };
 
-    /// <summary>ReplaceFontSize (@0x1418423c0, texttohtml.cpp:717): each size='12' .. size='18' and SIZE="12" .. SIZE="18" becomes the size.</summary>
+    static readonly string[] SingleQuoteSizes = BuildSizeAttrs("size='", "'");
+    static readonly string[] DoubleQuoteSizes = BuildSizeAttrs("SIZE=\"", "\"");
+
+    static string[] BuildSizeAttrs(string prefix, string suffix)
+    {
+        var a = new string[MessengerBrowser.MaxFontSize - MessengerBrowser.MinFontSize + 1];
+        for (int i = 0; i < a.Length; i++)
+            a[i] = prefix + (MessengerBrowser.MinFontSize + i).ToString(CultureInfo.InvariantCulture) + suffix;
+        return a;
+    }
+
+    internal static string SingleQuoteSizeAttr(uint size) =>
+        size is >= MessengerBrowser.MinFontSize and <= MessengerBrowser.MaxFontSize
+            ? SingleQuoteSizes[size - MessengerBrowser.MinFontSize]
+            : $"size='{size.ToString(CultureInfo.InvariantCulture)}'";
+
+    /// <summary>ReplaceFontSize (@0x1418423c0, texttohtml.cpp:717): each size='12' .. size='24' and SIZE="12" .. SIZE="24"
+    /// becomes the size (intentionally extended from the client's 12..18 so chat font sizes up to 24 scale cleanly).</summary>
     public static string ReplaceFontSize(uint size, string html)
     {
-        string sq = $"size='{size}'", dq = $"SIZE=\"{size}\"";
-        for (int i = 12; i <= 18; i++)
-            html = html.Replace($"size='{i}'", sq, StringComparison.Ordinal).Replace($"SIZE=\"{i}\"", dq, StringComparison.Ordinal);
+        string sq = SingleQuoteSizeAttr(size);
+        string dq = size is >= MessengerBrowser.MinFontSize and <= MessengerBrowser.MaxFontSize
+            ? DoubleQuoteSizes[size - MessengerBrowser.MinFontSize]
+            : $"SIZE=\"{size.ToString(CultureInfo.InvariantCulture)}\"";
+        for (int i = MessengerBrowser.MinFontSize; i <= MessengerBrowser.MaxFontSize; i++)
+        {
+            if (i == size) continue;
+            int idx = i - MessengerBrowser.MinFontSize;
+            html = html.Replace(SingleQuoteSizes[idx], sq, StringComparison.Ordinal)
+                       .Replace(DoubleQuoteSizes[idx], dq, StringComparison.Ordinal);
+        }
         return html;
+    }
+
+    /// <summary>
+    /// Prepends a local-time timestamp span ("[HH:MM] " or "[HH:MM:SS] ") inside the first paragraph of a chat HTML
+    /// line (after any leading &lt;TEXTFORMAT&gt; and &lt;P&gt; opening tags so paragraph formatting such as super-chat
+    /// indent/tabStops is preserved and the timestamp sits on the same line as the message). Returns <paramref name="html"/>
+    /// unchanged when <paramref name="mode"/> is <see cref="ChatTimestampMode.Off"/>.
+    /// </summary>
+    public static string WithTimestamp(string html, DateTime localTime, ChatTimestampMode mode, uint size)
+    {
+        if (mode == ChatTimestampMode.Off || string.IsNullOrEmpty(html)) return html;
+        string prefix = ChatTimestampFormat.FormatPrefix(localTime, mode);
+        string span = $"<FONT color='{TimestampColor}' {SingleQuoteSizeAttr(size)}>{prefix}</FONT>";
+        int at = ParagraphContentStart(html);
+        return html.Insert(at, span);
+    }
+
+    static int ParagraphContentStart(string html)
+    {
+        int i = 0;
+        while (i < html.Length)
+        {
+            int ws = i;
+            while (ws < html.Length && char.IsWhiteSpace(html[ws])) ws++;
+            if (ws >= html.Length || html[ws] != '<') break;
+            int close = html.IndexOf('>', ws + 1);
+            if (close < 0) break;
+            var tag = html.AsSpan(ws + 1, close - ws - 1).TrimStart();
+            int nameEnd = 0;
+            while (nameEnd < tag.Length && char.IsLetter(tag[nameEnd])) nameEnd++;
+            var name = tag[..nameEnd];
+            if (name.Equals("P", StringComparison.OrdinalIgnoreCase) || name.Equals("TEXTFORMAT", StringComparison.OrdinalIgnoreCase))
+            {
+                i = close + 1;
+                continue;
+            }
+            break;
+        }
+        return i;
     }
 }

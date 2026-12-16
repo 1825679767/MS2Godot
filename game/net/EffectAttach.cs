@@ -197,6 +197,50 @@ public static class EffectAttach
     }
 
     /// <summary>
+    /// The node a light part on <paramref name="actor"/> hangs under (CLightEffect::vfunc_3 @0x14144a2d0,
+    /// lighteffectparam.cpp:338-343: GetObjectByName(parentNode) on the target's node, else that node; the part's attach flags
+    /// are not read): a bone's attachment, else an effect dummy (<see cref="Named"/>), else the model root (the root's name,
+    /// no such node). Each is in the nif's Z-up frame (<paramref name="zUp"/>); with no model it is the actor itself, Y up.
+    /// Null for no actor. A dummy found here is woken; the caller holds it (<see cref="EffectDummyNode3D.Hold"/>) while the
+    /// light follows it.
+    /// </summary>
+    internal static Node3D LightParent(Node3D actor, string parentNode, out bool zUp)
+    {
+        zUp = false;
+        if (actor == null || !actor.IsInsideTree()) return actor;
+        var sk = SkeletonOf(actor);
+        var model = sk?.GetParentOrNull<Node3D>();
+        if (model == null) return actor;
+        zUp = true;
+        Named(sk, model, parentNode ?? "", out int bone, out var rows, out var dummy);
+        switch (EffectAttachRule.WhereSound(bone >= 0, dummy != null))
+        {
+            case EffectHang.Bone: return BoneNode(sk, bone);
+            case EffectHang.Dummy when DummyNode(sk, model, rows, dummy, 0) is { } d: d.Wake(); return d;
+            default: return model;
+        }
+    }
+
+    /// <summary>
+    /// The Godot world point of a light part's node (CLightEffect::vfunc_3, lighteffectparam.cpp:329-347): the "Light Effect
+    /// Root" at the part's translate <paramref name="local"/> (client axes) under its parent, whose Godot world frame is
+    /// <paramref name="parent"/> (nif Z-up; an actor's Y-up transform times <see cref="Ui.EffectNif.ZUp"/>). A part whose
+    /// &lt;update&gt; keeps some bits but not all (:344, FUN_14144b630 @0x14144b630 = any, bitset.h:55/68) hangs under a
+    /// SeparateNode (SeparateNode::UpdateWorldData @0x1417514f0, separatenode.cpp:56-70), whose world keeps only the parent's
+    /// translate, rotation and scale it names (the rest identity); with none set it hangs on the parent. No allocation.
+    /// </summary>
+    internal static Vector3 LightPoint(Transform3D parent, Vector3 local, bool translate, bool rotation, bool scale)
+    {
+        if (translate == rotation && rotation == scale) return parent * local;
+        var c = YUp * parent;   // the parent's client world
+        var b = c.Basis;
+        float s = scale ? b.Scale.X : 1f;
+        var r = rotation ? b.Orthonormalized() : Basis.Identity;
+        var client = (translate ? c.Origin : Vector3.Zero) + r * (local * s);
+        return Ui.EffectNif.ZUp * client;
+    }
+
+    /// <summary>
     /// The world transform (Godot's, in the nif's Z-up frame like the bones) of the node an attach type 0 part's parentNode
     /// names on <paramref name="actor"/> (AttachToOwnerNode, nifeffectparam.cpp:1048-1053): a bone, else a dummy
     /// (<see cref="DummyWorld.Find"/> on the bones' and the model root's world now), else the model root; null when the actor
@@ -456,4 +500,42 @@ public partial class EffectBoneNode3D : BoneAttachment3D
 
     /// <summary>No part on it and no sound held it this frame or the one before (<paramref name="frame"/>: the process frame now).</summary>
     public bool Idle(ulong frame) => frame > held && GetChildCount() == 0;
+}
+
+/// <summary>
+/// A light part of an effect on an actor that follows its node (CLightEffect: vfunc_3 @0x14144a2d0 hangs its "Light Effect
+/// Root" under the node, lighteffectparam.cpp:329-347, and vfunc_9 @0x14144acc0 to FUN_14144b0d0 @0x14144b0d0 sets the light
+/// entity's place to that root's world translate each update): the node is <see cref="EffectAttach.LightParent"/>'s, the
+/// place <see cref="EffectAttach.LightPoint"/>'s. A bone or dummy node is held each frame it is read, as a sound holds it.
+/// </summary>
+public sealed class LightFollow
+{
+    readonly Node3D node;
+    readonly bool zUp, translate, rotation, scale;
+    readonly Vector3 local;
+
+    LightFollow(Node3D node, bool zUp, EffectPart part)
+    {
+        this.node = node; this.zUp = zUp;
+        local = new Vector3(part.Translate[0], part.Translate[1], part.Translate[2]);
+        translate = part.UpdateTranslate; rotation = part.UpdateRotation; scale = part.UpdateScale;
+    }
+
+    /// <summary>The follow of <paramref name="part"/> on <paramref name="actor"/>; null for no actor.</summary>
+    public static LightFollow On(Node3D actor, EffectPart part) =>
+        EffectAttach.LightParent(actor, part.ParentNode, out bool zUp) is { } n ? new LightFollow(n, zUp, part) : null;
+
+    /// <summary>The light's place now (client space); false when the node is gone (the light keeps its last place). No allocation.</summary>
+    public bool Place(out Vec3 client)
+    {
+        client = default;
+        if (!GodotObject.IsInstanceValid(node) || !node.IsInsideTree()) return false;
+        var frame = zUp ? node.GlobalTransform : node.GlobalTransform * Ui.EffectNif.ZUp;
+        // a dummy follows its parent late in the frame (its own process): its world now, not the one it was last placed at
+        if (node is EffectDummyNode3D d) { d.Hold(); if (d.ClientWorld() is { } w) frame = Ui.EffectNif.ZUp * w; }
+        else if (node is EffectBoneNode3D b) b.Hold();
+        var g = EffectAttach.LightPoint(frame, local, translate, rotation, scale);
+        client = new Vec3(g.X, -g.Z, g.Y);
+        return true;
+    }
 }

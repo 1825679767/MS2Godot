@@ -15,7 +15,8 @@ static class FxParam
         AlphaBoost = "alpha_boost", NormalTex = "normal_tex", NormalR0 = "normal_r0", NormalR1 = "normal_r1", GlossTex = "gloss_tex",
         HoEmi = "ho_emi", HoSpec = "ho_spec", HoPower = "ho_power", AlphaTest = "alpha_test", AlphaRef = "alpha_ref",
         HasDark = "has_dark", DarkTex = "dark_tex", DarkR0 = "dark_r0", DarkR1 = "dark_r1", DarkUv2 = "dark_uv2", DarkClamp = "dark_clamp", DarkFilter = "dark_filter",
-        HasDecal = "has_decal", DecalTex = "decal_tex", DecalR0 = "decal_r0", DecalR1 = "decal_r1", DecalUv2 = "decal_uv2", DecalClamp = "decal_clamp", DecalFilter = "decal_filter";
+        HasDecal = "has_decal", DecalTex = "decal_tex", DecalR0 = "decal_r0", DecalR1 = "decal_r1", DecalUv2 = "decal_uv2", DecalClamp = "decal_clamp", DecalFilter = "decal_filter",
+        CbDanger = "cb_danger";
 }
 
 /// <summary>
@@ -129,6 +130,25 @@ public sealed partial class EffectInstance : Node3D
     Transform3D lastZg; bool haveZg;     // z's world transform at the last step in the tree (KeepWorld)
     readonly bool useLighting;           // the part's <attachInfo useLighting> (the constructor's)
     readonly bool cycleLit;              // lit by the day and night cycle's hour, as the field (the constructor's; LightDecl)
+    readonly bool danger;                // enemy danger marker (RegionSkills / enemy cast effect, OwnerKind 5/6): colour-blind remapped when ms2_cb_mode != 0
+    /// <summary>Whether this effect is marked as an enemy danger marker (OwnerKind 5/6) for colour-blind remapping.</summary>
+    public bool IsDanger => danger;
+    /// <summary>Distinct ShaderMaterials currently owned by this effect's meshes and particle systems (for material-count verification).</summary>
+    public int MaterialCount
+    {
+        get
+        {
+            var seen = new HashSet<ShaderMaterial>();
+            foreach (var ms in meshes) { if (ms.Mat != null) seen.Add(ms.Mat); if (ms.Glow != null) seen.Add(ms.Glow); }
+            foreach (var ps in systems)
+            {
+                if (ps.Mat != null) seen.Add(ps.Mat);
+                if (ps.SharedMat != null) foreach (var row in ps.SharedMat) if (row != null) foreach (var m in row) if (m != null) seen.Add(m);
+                if (ps.SharedGlow != null) foreach (var row in ps.SharedGlow) if (row != null) foreach (var m in row) if (m != null) seen.Add(m);
+            }
+            return seen.Count;
+        }
+    }
     Vector3 worldX = new(1, 0, 0), worldZ = new(0, 0, 1);
     bool inTree, shown = true;           // shown: z's Visible as last set (a new node is visible)
     readonly Random rng;
@@ -340,6 +360,7 @@ void fragment() {
     vec3 col = t.rgb * coef;
     // a glow map adds its colour whatever the material colour is
     if (has_glow) col += map_tex(glow_tex, map_uv(glow_uv2 ? UV2 : UV, glow_r0, glow_r1), glow_clamp, glow_filter).rgb;
+    if (cb_danger && ms2_cb_mode != 0) col = ms2_cb_remap(col, ms2_cb_mode);
     // The opacity: an opacity above 1 (the 02020120 crystals' material alpha 1.2, their ring's controller peak 1.5) only
     // counts through MS2AlphaBoostMaterial; the target saturates the opacity the blend takes
     float a = max(t.a * tint.a * (vc_opacity ? COLOR.a : alpha), 0.0);
@@ -440,6 +461,7 @@ void fragment() {
     // the glow map adds its colour after the lighting (NiStandardMaterial::HandlePostLightTextureApplication,
     // NiStandardMaterial.cpp:5617-5700, HandleGlowMap :4816-4824), as the mesh shader's
     if (has_glow) col += map_tex(glow_tex, map_uv(uv, glow_r0, glow_r1), glow_clamp, glow_filter).rgb;
+    if (cb_danger && ms2_cb_mode != 0) col = ms2_cb_remap(col, ms2_cb_mode);
     float a = max(t.a * tint.a * (vc_opacity ? COLOR.a : alpha), 0.0);
     float k = alpha_boost && a > 1.0 ? a : 1.0;     // MS2AlphaBoostMaterial, as the mesh shader's
     // the 8-bit target saturates the fogged colour and the opacity (SceneTargetOut, in the mesh shader)
@@ -549,6 +571,7 @@ void fragment() {
     float a = clamp(texture(detail_tex, rows(uv, detail_r0, detail_r1)).r * b.a * c0.a * 5.0, 0.0, 1.0);
 #endif
     if (!alpha_pass(a)) discard;
+    if (cb_danger && ms2_cb_mode != 0) col = ms2_cb_remap(col, ms2_cb_mode);
     // the depth fog, then the target's saturation (SceneTargetOut)
     FOG = vec4(0.0);
     ALBEDO = clamp(mix(col, ms2_fog_color, fog_share), 0.0, 1.0);
@@ -605,6 +628,15 @@ void fragment() {
     const string FogDecl = @"#include ""res://shaders/ms2_fog.gdshaderinc""
 global uniform vec3 ms2_hfog_color;
 global uniform vec3 ms2_hfog;
+global uniform int ms2_cb_mode;
+uniform bool cb_danger = false;
+vec3 ms2_cb_remap(vec3 c, int mode) {
+    if (mode == 1) return vec3(c.r + 0.05 * c.g + 0.10 * c.b, 0.80 * c.r + 0.70 * c.g + 0.16 * c.b, 0.04 * c.r + 0.95 * c.g + c.b);
+    if (mode == 2) return vec3(c.r + 0.08 * c.g + 0.34 * c.b, 0.62 * c.r + 0.76 * c.g + 0.20 * c.b, 0.04 * c.r + 0.98 * c.g + c.b);
+    if (mode == 3) return vec3(0.88 * c.r + 0.04 * c.g + 0.86 * c.b, 0.04 * c.r + 0.86 * c.g + 0.34 * c.b, 0.06 * c.r + 0.68 * c.g + 0.72 * c.b);
+    float lum = dot(c, vec3(0.299, 0.587, 0.114));
+    return max(mix(vec3(lum), c, 1.65), vec3(0.0)) * 1.35;
+}
 uniform bool height_fog = true;
 uniform bool no_fog = false;
 varying vec3 fog_world;
@@ -1011,9 +1043,11 @@ void fragment() {
     /// <param name="partDuration0">The part's own duration is 0 (<paramref name="duration"/> may be a stand-in for it).</param>
     /// <param name="cycleLit">Lit by the day and night cycle's hour as the field around it (the field's placed effects and its
     /// weather); otherwise the effect keeps the field's own light colours while the cycle runs (LightDecl).</param>
-    public EffectInstance(EffectScene scene, ModelBuilder mb, float duration, int seed, bool useLighting = true, bool effectLod = false, bool partDuration0 = false, bool cycleLit = false)
+    /// <param name="danger">Enemy danger marker (RegionSkills telegraph or enemy-owned cast effect, OwnerKind 5/6): sets
+    /// the shader's <c>cb_danger</c> parameter once so colour-blind presets remap it live via <c>ms2_cb_mode</c>.</param>
+    public EffectInstance(EffectScene scene, ModelBuilder mb, float duration, int seed, bool useLighting = true, bool effectLod = false, bool partDuration0 = false, bool cycleLit = false, bool danger = false)
     {
-        this.scene = scene; this.mb = mb; this.useLighting = useLighting; this.cycleLit = cycleLit; rng = new Random(seed);
+        this.scene = scene; this.mb = mb; this.useLighting = useLighting; this.cycleLit = cycleLit; this.danger = danger; rng = new Random(seed);
         // The client removes an effect once the game time passes start + duration (CEffect::vfunc_9, OnTick), with no tail
         // and no fade: a fade-out runs only when the effect is faded on request. A zero duration takes the longest
         // controller end time of the loaded nif (CNifEffect::vfunc_3).
@@ -1085,6 +1119,7 @@ void fragment() {
             // the quads draw through the system's _HO technique (EffectMesh.Ho on Material), else the standard shader
             var ho = d.Material.Ho;
             var mat = Own(new ShaderMaterial { Shader = PartShader(d, mirrored) });
+            if (danger) mat.SetShaderParameter(FxParam.CbDanger, true);
             if (d.Material.Mesh.NoFog) mat.SetShaderParameter(FxParam.NoFog, true);
             // a SORTING_OFF system (an NiSortAdjustNode above it, ReadDrawState) goes to the no-sort list with the meshes
             // (BuildMeshState); the others are keyed in the alpha list (AlphaKeys, QuadBound)
@@ -1232,6 +1267,7 @@ void fragment() {
         if (em.Morph is { } mo && mo.Anim.Deltas.Length <= ModelBuilder.EffectMorphTargets) { ms.Morph = mo; ms.MorphTargets = mo.Anim.Deltas.Length; }
         ms.Ho = em.Ho;
         var mat = Own(new ShaderMaterial { Shader = ShaderOf(em, add, mirrored, ms.MorphTargets) });
+        if (danger) mat.SetShaderParameter(FxParam.CbDanger, true);
         if (m.NoFog) mat.SetShaderParameter(FxParam.NoFog, true);
         // SORTING_OFF meshes are drawn unsorted after the opaque buckets and before the depth-sorted alpha list
         // (NoSortPriority): ahead of the field's other transparent objects, the fluid's depth and colour passes included.

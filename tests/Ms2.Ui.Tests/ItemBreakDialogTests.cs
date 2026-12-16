@@ -68,7 +68,9 @@ public class ItemBreakDialogTests
 
         public Item Add(long uid, int rarity = 3)
         {
-            int id = new[] { 20000001, 20000002, 30000001, 11300001, 12000001 }.FirstOrDefault(i => !string.IsNullOrEmpty(Model.Tables.ItemName(i)));
+            // a breakable item: CItemTransfer::CanBreak refuses one whose data has enableBreak 0
+            int id = new[] { 20000001, 20000002, 30000001, 11300001, 12000001 }.Concat(Enumerable.Range(11300002, 2000))
+                .FirstOrDefault(i => !string.IsNullOrEmpty(Model.Tables.ItemName(i)) && Model.Tables.Items.Get(i) is { EnableBreak: not 0, HasSkinType: false });
             if (id == 0) Assert.Ignore("no known item");
             var it = Item.Create(Model.Tables.Items, id, rarity);
             it.Uid = uid; it.Rarity = rarity;

@@ -7,9 +7,11 @@ namespace Ms2.Ui.Hud;
 /// <summary>
 /// CUserReportData (ms2clientplatformbase.h:26, ms2clientplatformbase.cpp:366-399): the target record passed to
 /// CClientPlatformBase::vfunc_48 (@0x140c75e70) to open UIReportDialog (0x4e86).
-/// Types: 0 character, 1 chat line, 2 wall poster, 3 design item, 4 home / real estate page, 7 pet.
+/// Types: 0 character, 1 chat line, 2 wall poster, 3 design item, 4 home / real estate page, 7 pet. A design item's report
+/// also carries the reported product's key (m_id, ParseOid of the row's productOID, uimeratmarketcommon.cpp:1228-1236).
 /// </summary>
-public sealed record UserReportData(int Type, string Target, long Id = 0, string Extra = "", int Arg1 = 0, int Arg2 = 0, string Url = "")
+public sealed record UserReportData(int Type, string Target, long Id = 0, string Extra = "", int Arg1 = 0, int Arg2 = 0, string Url = "",
+    MeratKey ProductKey = default)
 {
     public const int TypeCharacter = 0, TypeChat = 1, TypeWallPoster = 2, TypeDesignItem = 3, TypeRealEstate = 4, TypePet = 7;
 
@@ -20,22 +22,23 @@ public sealed record UserReportData(int Type, string Target, long Id = 0, string
     public static UserReportData Chat(string target, string chat) => new(TypeChat, target ?? "", Extra: chat ?? "");
     public static UserReportData WallPoster(long posterId, int bannerId, string url, string target) =>
         new(TypeWallPoster, target ?? "", Id: posterId, Arg1: bannerId, Url: url ?? "");
-    public static UserReportData DesignItem(long itemId, string itemName, string target) =>
-        new(TypeDesignItem, target ?? "", Id: itemId, Extra: itemName ?? "");
+    public static UserReportData DesignItem(MeratKey productKey, long itemId, string itemName, string target) =>
+        new(TypeDesignItem, target ?? "", Id: itemId, Extra: itemName ?? "", ProductKey: productKey);
     public static UserReportData RealEstate(long pageId, string target, int mapId, int group) =>
         new(TypeRealEstate, target ?? "", Id: pageId, Arg1: mapId, Arg2: group);
     public static UserReportData Pet(string ownerName, string petName) => new(TypePet, ownerName ?? "", Extra: petName ?? "");
 
     /// <summary>ReportProduct (@0x140ec1340, uimeratmarketcommon.cpp:1223-1256): refuses self-report (notice 0x8ae),
     /// else returns a type-3 design item report.</summary>
-    public static bool TryDesignItem(string localPlayerName, long itemId, string itemName, string sellerName, out UserReportData report)
+    public static bool TryDesignItem(string localPlayerName, MeratKey productKey, long itemId, string itemName, string sellerName,
+        out UserReportData report)
     {
         if (!string.IsNullOrEmpty(localPlayerName) && string.Equals(localPlayerName, sellerName, StringComparison.OrdinalIgnoreCase))
         {
             report = null;
             return false;
         }
-        report = DesignItem(itemId, itemName, sellerName);
+        report = DesignItem(productKey, itemId, itemName, sellerName);
         return true;
     }
 }
@@ -82,6 +85,7 @@ public sealed class ReportDialogController : UiController, IMessageBoxListener
     string posterUrl = "";   // m_strPosterUrl
     int bannerId;            // m_nBannerId
     long itemId;             // m_nItemId
+    MeratKey productKey;     // m_key (+0x198)
     long pageId;             // m_nPageId
     int pageArg1, pageArg2;  // m_nPageArg1, m_nPageArg2
     // the form as the movie sent it (m_strMethod, m_nFlags, m_strText)
@@ -107,6 +111,10 @@ public sealed class ReportDialogController : UiController, IMessageBoxListener
     /// <summary>OnSelectWallPoster's CUgcManager::FUN_1418885b0(m_nBannerId) (uireportdialog.cpp:437-438): the reported
     /// poster's banner id, after its upload id went to <see cref="TargetBlocked"/>.</summary>
     public event Action<int> BannerBlinded;
+    /// <summary>OnSelectDesignItem's NotifyBlindTarget(3, m_key) (uireportdialog.cpp:443): the reported product's key, after its
+    /// item id went to <see cref="TargetBlocked"/>; the open merat and blueprint markets redraw its row (OnBlindTarget,
+    /// uimeratmarketdialog.cpp:5851, uiblueprintmarketdialog.cpp:786).</summary>
+    public event Action<MeratKey> DesignItemBlinded;
 
     /// <summary>The kind the movie is told (OnLoadInit): "OnSelectCharacter" and so on; null when nothing is set.</summary>
     public string Mode => kind switch
@@ -127,7 +135,7 @@ public sealed class ReportDialogController : UiController, IMessageBoxListener
     void ClearTarget()
     {
         kind = 0; target = ""; characterId = 0; chat = ""; pet = ""; item = "";
-        posterId = 0; posterUrl = ""; bannerId = 0; itemId = 0; pageId = 0; pageArg1 = 0; pageArg2 = 0;
+        posterId = 0; posterUrl = ""; bannerId = 0; itemId = 0; productKey = default; pageId = 0; pageArg1 = 0; pageArg2 = 0;
         method = ""; text = ""; flags = 0;
     }
 
@@ -143,10 +151,10 @@ public sealed class ReportDialogController : UiController, IMessageBoxListener
         ClearTarget(); bannerId = banner; posterId = id; posterUrl = url ?? ""; target = name ?? ""; kind = 3;
     }
 
-    /// <summary>FUN_141ab9b80 (@0x141ab9b80): a design item.</summary>
-    public void SetDesignItemTarget(long id, string itemName, string name)
+    /// <summary>FUN_141ab9b80 (@0x141ab9b80, uireportdialog.cpp:316-324): a design item, with the product's key (m_key).</summary>
+    public void SetDesignItemTarget(MeratKey key, long id, string itemName, string name)
     {
-        ClearTarget(); itemId = id; item = itemName ?? ""; target = name ?? ""; kind = 4;
+        ClearTarget(); productKey = key; itemId = id; item = itemName ?? ""; target = name ?? ""; kind = 4;
     }
 
     /// <summary>FUN_141ab9c50 (@0x141ab9c50): a real estate page.</summary>
@@ -169,7 +177,7 @@ public sealed class ReportDialogController : UiController, IMessageBoxListener
             case UserReportData.TypeCharacter: SetCharacterTarget(report.Id, report.Target); return true;
             case UserReportData.TypeChat: SetChatTarget(report.Target, report.Extra); return true;
             case UserReportData.TypeWallPoster: SetWallPosterTarget(report.Id, report.Arg1, report.Url, report.Target); return true;
-            case UserReportData.TypeDesignItem: SetDesignItemTarget(report.Id, report.Extra, report.Target); return true;
+            case UserReportData.TypeDesignItem: SetDesignItemTarget(report.ProductKey, report.Id, report.Extra, report.Target); return true;
             case UserReportData.TypeRealEstate: SetRealEstateTarget(report.Id, report.Target, report.Arg1, report.Arg2); return true;
             case UserReportData.TypePet: SetPetTarget(report.Target, report.Extra); return true;
             default: return false;
@@ -303,7 +311,10 @@ public sealed class ReportDialogController : UiController, IMessageBoxListener
             BannerBlinded?.Invoke(bannerId);
         }
         else if (string.Equals(reportMethod, "OnSelectDesignItem", StringComparison.OrdinalIgnoreCase))
+        {
             TargetBlocked?.Invoke(ReportKind.DesignItem, itemId, target);
+            DesignItemBlinded?.Invoke(productKey);
+        }
         else if (string.Equals(reportMethod, "OnSelectRealStatePage", StringComparison.OrdinalIgnoreCase))
             TargetBlocked?.Invoke(ReportKind.RealEstate, pageId, target);
     }

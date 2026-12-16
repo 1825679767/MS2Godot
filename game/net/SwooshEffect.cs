@@ -59,7 +59,7 @@ public sealed partial class SwooshEffect : MeshInstance3D
     /// the target's node when it is not the actor's whole graph (an item's slot 0 idle effect binds the item's attach node,
     /// FUN_141203570, equipmodel.cpp:1241), searched in order in place of the actor.</summary>
     public static SwooshEffect Make(IReadOnlyList<EffectPart> parts, EffectPart part, Node3D actor, int ownerKind, ModelBuilder mb, System.Func<string, EffectScene> scene,
-        IReadOnlyList<Node3D> within = null)
+        IReadOnlyList<Node3D> within = null, bool danger = false)
     {
         var p = part.Strip;
         // CreateEffectParam: no loop and no duration makes no param (CEffectParam::vfunc_2, effectservice.cpp:667-685)
@@ -79,9 +79,9 @@ public sealed partial class SwooshEffect : MeshInstance3D
                 BlendForm.AddUnweighted => EffectStripParam.AlphaAdd,
                 BlendForm.Opaque => -1,
                 _ => EffectStripParam.AlphaSwoosh,
-            }, m.MaterialAlpha);
+            }, m.MaterialAlpha, danger);
         }
-        else mat = MaterialFor(mb.TextureEntry(CombatLayer.EffectArchive, EffectStripParam.TextureEntry(p.TexturePath)), p.AlphaMode, 1f);
+        else mat = MaterialFor(mb.TextureEntry(CombatLayer.EffectArchive, EffectStripParam.TextureEntry(p.TexturePath)), p.AlphaMode, 1f, danger);
         float life = part.Loop ? float.MaxValue : part.Duration;
         Made++;
         return ScriptKeep.Hold(new SwooshEffect(p, new SwooshTrail(segments, curve, interval), actor, within, mat, part.StartDelay, life));
@@ -95,16 +95,17 @@ public sealed partial class SwooshEffect : MeshInstance3D
 
     // the materials of a texture, held as long as the texture is: the model builder's texture cache can drop a texture (a
     // strong key here would keep every swoosh texture ever drawn)
-    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Texture2D, Dictionary<(int, float), Material>> byTexture = new();
-    static readonly Dictionary<(int, float), Material> untextured = new();
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Texture2D, Dictionary<(int, float, bool), Material>> byTexture = new();
+    static readonly Dictionary<(int, float, bool), Material> untextured = new();
     static Shader add, mix;
 
     /// <summary>The strip material of a texture (null: untextured) blended by <paramref name="alphaMode"/>, shared per texture,
-    /// mode and alpha; the lightning parts take the same ones (<see cref="LightningEffect"/>).</summary>
-    internal static Material MaterialFor(Texture2D tex, int alphaMode, float alpha)
+    /// mode, alpha and enemy-danger flag; the lightning and beam parts take the same ones (<see cref="LightningEffect"/>,
+    /// <see cref="BeamEffect"/>).</summary>
+    internal static Material MaterialFor(Texture2D tex, int alphaMode, float alpha, bool danger = false)
     {
         var set = tex == null ? untextured : byTexture.GetValue(tex, static _ => new());
-        if (set.TryGetValue((alphaMode, alpha), out var m)) return m;
+        if (set.TryGetValue((alphaMode, alpha, danger), out var m)) return m;
         // alphaMode 0: src alpha / one; 1: src alpha / inverse src alpha; 2: one / one (src alpha with an alpha of 1);
         // -1 (a nif mesh with no blending): drawn as 1
         bool isMix = alphaMode == EffectStripParam.AlphaStandard || alphaMode == -1;
@@ -113,10 +114,11 @@ public sealed partial class SwooshEffect : MeshInstance3D
         sm.SetShaderParameter(HasTex, tex != null);
         sm.SetShaderParameter(Opacity, alpha);
         sm.SetShaderParameter(Unweighted, alphaMode == EffectStripParam.AlphaAdd);
-        return set[(alphaMode, alpha)] = sm;
+        if (danger) sm.SetShaderParameter(CbDanger, true);
+        return set[(alphaMode, alpha, danger)] = sm;
     }
 
-    static readonly StringName Tex = "tex", HasTex = "has_tex", Opacity = "opacity", Unweighted = "unweighted";
+    static readonly StringName Tex = "tex", HasTex = "has_tex", Opacity = "opacity", Unweighted = "unweighted", CbDanger = "cb_danger";
 
     // Textures are taken raw (no source_color): the colour buffer holds gamma values (field_lit.gdshader). The texturing
     // property's filter mode 0 (nearest) and clamp mode 0 (clamp both), :427-429.
@@ -131,13 +133,24 @@ public sealed partial class SwooshEffect : MeshInstance3D
 
     static string CodeFor(bool additive) =>
         "shader_type spatial;\nrender_mode unshaded, cull_disabled, depth_draw_never, fog_disabled, " + (additive ? "blend_add" : "blend_mix") + @";
+global uniform int ms2_cb_mode;
+uniform bool cb_danger = false;
 uniform sampler2D tex : repeat_disable, filter_nearest;
 uniform bool has_tex = true;
 uniform float opacity = 1.0;
 uniform bool unweighted = false;
+vec3 ms2_cb_remap(vec3 c, int mode) {
+    if (mode == 1) return vec3(c.r + 0.05 * c.g + 0.10 * c.b, 0.80 * c.r + 0.70 * c.g + 0.16 * c.b, 0.04 * c.r + 0.95 * c.g + c.b);
+    if (mode == 2) return vec3(c.r + 0.08 * c.g + 0.34 * c.b, 0.62 * c.r + 0.76 * c.g + 0.20 * c.b, 0.04 * c.r + 0.98 * c.g + c.b);
+    if (mode == 3) return vec3(0.88 * c.r + 0.04 * c.g + 0.86 * c.b, 0.04 * c.r + 0.86 * c.g + 0.34 * c.b, 0.06 * c.r + 0.68 * c.g + 0.72 * c.b);
+    float lum = dot(c, vec3(0.299, 0.587, 0.114));
+    return max(mix(vec3(lum), c, 1.65), vec3(0.0)) * 1.35;
+}
 void fragment() {
     vec4 c = has_tex ? texture(tex, UV) : vec4(1.0);
-    ALBEDO = c.rgb;
+    vec3 col = c.rgb;
+    if (cb_danger && ms2_cb_mode != 0) col = ms2_cb_remap(col, ms2_cb_mode);
+    ALBEDO = col;
     ALPHA = unweighted ? 1.0 : c.a * opacity;
 }";
 

@@ -603,6 +603,22 @@ public partial class TextNode
         return false;
     }
 
+    /// <summary>The UTF-16 index of the drawn line hit vertically at label point <paramref name="p"/>, or -1 when outside
+    /// every shown line.</summary>
+    public int CharIndexAt(Vector2 p)
+    {
+        if (string.IsNullOrEmpty(LabelText)) return -1;
+        sizeAt ??= SizeAt;
+        foreach (var line in ShownLines())
+        {
+            var (asc, height, advance) = ClientLine(line.Start, line.End, cpCount, sizeAt);
+            float top = line.Baseline - asc / Label.Scale.Y, h = Math.Max(height, advance) / Label.Scale.Y;
+            if (p.Y >= top && p.Y < top + h)
+                return line.Start < utf16.Count ? utf16[line.Start] : LabelText.Length;
+        }
+        return -1;
+    }
+
     /// <summary>The rectangles of the shown glyphs <paramref name="inRange"/> accepts (by code point index), joined while they follow one another.</summary>
     List<Rect2> RangeRects(Func<int, bool> inRange)
     {

@@ -14,9 +14,13 @@ public sealed partial class MinimapController
 
     bool tabHeld;            // m_1fa: the large map is shown for the held key
     bool tabGuideHeld;       // m_1fb: a guide action keeps the large map on (FUN_141a3ad80), the key's poll stays off
+    bool padTabHeld;         // the current tabHeld came from a pad press (so pad disconnect/disable lets it go)
 
     /// <summary>m_1fa.</summary>
     public bool TabHeld => tabHeld;
+
+    /// <summary>Whether the pad is holding the large map open (cleared on release, OnTabKeyUp, or pad disconnect).</summary>
+    public bool PadTabHeld => padTabHeld;
 
     /// <summary>The window moved to another draw layer (FUN_1422dc260 = UISwfEntity::SwapDepthLayer, uiswfentity.cpp:268): the
     /// layer it is drawn in now. STILL-OPEN: OnTabKeyDown / OnTabKeyUp also move the entity between the manager's input lists
@@ -35,6 +39,36 @@ public sealed partial class MinimapController
         if (tabHeld && !appActive) OnTabKeyUp();
         else if (pressed) { if (!textFieldFocused) OnTabKeyDown(); }
         else if (released) OnTabKeyUp();
+    }
+
+    /// <summary>
+    /// The pad's half of <see cref="TabKeyPoll"/>, once per pad frame: vfunc_13's IsActionKeyPressed / IsActionKeyReleased
+    /// (keytable.cpp:1079-1105) walk every key bound to the action, the pad keys too (WasKeyPressedGated / WasKeyReleasedGated
+    /// read the pad, ms2inputservice), and DefaultXboxKey.xml and DefaultPSKey.xml bind d-pad up to it. A press counts only
+    /// when <paramref name="canShow"/> (the same gates as the key's: in the field, no loading cover, no dialog that took the
+    /// key first); a release always lets go. If the pad disconnects or is disabled while holding the large map, the hold is let
+    /// go without disturbing a keyboard or guide hold. <paramref name="textFieldFocused"/> is read only on a press.
+    /// </summary>
+    public void PadPoll(PadInput pad, bool canShow, Func<bool> textFieldFocused)
+    {
+        if (pad == null || !pad.Present)
+        {
+            if (padTabHeld)
+            {
+                padTabHeld = false;
+                TabKeyPoll(false, true, false, true);
+            }
+            return;
+        }
+        bool pressed = pad.IsActionKeyPressed(FieldShortcuts.MinimapExtendViewAction);
+        bool released = pad.IsActionKeyReleased(FieldShortcuts.MinimapExtendViewAction);
+        if (pressed || released)
+        {
+            bool was = tabHeld;
+            TabKeyPoll(pressed && canShow, released, pressed && textFieldFocused(), true);
+            if (pressed && !was && tabHeld) padTabHeld = true;
+            if (released) padTabHeld = false;
+        }
     }
 
     /// <summary>
@@ -59,6 +93,7 @@ public sealed partial class MinimapController
         if (!tabHeld) return;
         Host.Invoke("onTabKeyUp");
         tabHeld = false;
+        padTabHeld = false;
         DepthLayerSwapped?.Invoke(LoadLayer);
     }
 

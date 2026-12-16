@@ -32,6 +32,12 @@ public static class InputBlock
     /// <see cref="Skills.AdditionalBuffList.IsStunned"/>), false without a pc; the game sets it.</summary>
     public static Func<bool> OwnStunned = () => false;
 
+    /// <summary>True while client-only Photo Mode is active; the game wires this to the active field Photo Mode state.</summary>
+    public static Func<bool> PhotoMode = () => false;
+
+    /// <summary>True while client-only Photo Mode blocks world/player/HUD input so nothing acts in the world or sends packets.</summary>
+    public static bool PhotoModeActive => PhotoMode();
+
     /// <summary>CameraMgr::FUN_140aed3e0 (@0x140aed3e0, camera.cpp:1369-1374): the current camera mode's vfunc_34, true without
     /// a mode. Only the local camera mode overrides it (CLocalTargetCameraMode, localtargetcameramode.h:54: its setup's m_59,
     /// <see cref="LocalCameraSetup.CharacterMovable"/>); the game sets it.</summary>
@@ -47,7 +53,7 @@ public static class InputBlock
     /// MyPC::FUN_141526730 mypc.cpp:1767-1808), so a stunned pc's keys cast nothing.
     /// STILL-OPEN: the gate's dead and cube mode 1 terms are <see cref="MoveGate"/>'s only.
     /// </summary>
-    public static bool OwnKeysBlocked => Active || OwnStateFlags() != 0 || OwnStunned() || !OwnCameraAllowsMove();
+    public static bool OwnKeysBlocked => Active || PhotoModeActive || OwnStateFlags() != 0 || OwnStunned() || !OwnCameraAllowsMove();
 
     /// <summary>PCBase::vfunc_63 (@0x14166ce00, pcbase.cpp:1248) of the own pc: no state flag held (<see cref="MoveGate.CanAct"/>).
     /// The own skill state's swing cancel asks it first (StateSkill::FUN_1417ed7f0, stateskill.cpp:1515).</summary>
@@ -66,7 +72,7 @@ public static class InputBlock
     /// (<see cref="TextFieldFocused"/>) is not asked: the click moved the client's one focus off a text field, but ours keeps a
     /// focus per movie, so the chat's focus is not cleared by a click on the quick slots.
     /// </summary>
-    public static bool ClickedKeyBlocked => FieldMoveCover.Up || InstrumentEnsemble() || TypingGame
+    public static bool ClickedKeyBlocked => FieldMoveCover.Up || PhotoModeActive || InstrumentEnsemble() || TypingGame
         || !OwnCanAct || OwnStunned() || !OwnCameraAllowsMove();
 
     /// <summary>
@@ -77,7 +83,7 @@ public static class InputBlock
     /// STILL-OPEN: the ridee's own terms (its vfunc_63 / state flags, its buff list's stun) and the local player's dead test are
     /// not kept here (no buff list is kept for the own mount); taken as none.
     /// </summary>
-    public static bool RideeKeysBlocked => Active || !OwnCameraAllowsMove();
+    public static bool RideeKeysBlocked => Active || PhotoModeActive || !OwnCameraAllowsMove();
 
     /// <summary>
     /// The interact key's gate, the field scene's read of action 0x493e2: a press in UISceneGamePlay::vfunc_14 (@0x141aca2b0,
@@ -91,11 +97,11 @@ public static class InputBlock
     /// group also holds the move channel (state flag 0x20), the flag term.
     /// </summary>
     public static bool InteractKeyRuns(int subScene, bool dead, uint ownStateFlags) =>
-        subScene == SubSceneId.Field && !dead && MoveGate.CanAct(ownStateFlags);
+        !PhotoModeActive && subScene == SubSceneId.Field && !dead && MoveGate.CanAct(ownStateFlags);
 
     /// <summary>
     /// CKeyTable::FUN_141431fc0 (@0x141431fc0, keytable.cpp:2620): m_nMode is not 0 (the attack channel of s_keyInput holds it at
     /// 0) and no held input. ExecuteActionKey, the quick slot item keys and FUN_14142bb10 ask it.
     /// </summary>
-    public static bool ActionKeys => KeyInput.ActionKeyMode != 0 && !Active;
+    public static bool ActionKeys => KeyInput.ActionKeyMode != 0 && !Active && !PhotoModeActive;
 }

@@ -258,7 +258,11 @@ public sealed class PadInput
     /// <summary>CKeyTable::IsActionKeyPressed (keytable.cpp:1080-1092) over the pad.</summary>
     public bool IsActionKeyPressed(long action) => Present && Keys != null && Keys.IsActionKeyDown(action, wasPressedGated ??= WasKeyPressedGated);
 
-    Func<int, bool> isDownGated, wasPressedGated;
+    /// <summary>CKeyTable::IsActionKeyReleased (keytable.cpp:1094-1105) over the pad: a pad key bound to the action went up this
+    /// frame (WasKeyReleasedGated).</summary>
+    public bool IsActionKeyReleased(long action) => Present && Keys != null && Keys.IsActionKeyDown(action, wasReleasedGated ??= WasKeyReleasedGated);
+
+    Func<int, bool> isDownGated, wasPressedGated, wasReleasedGated;
 
     readonly System.Collections.Generic.List<int> boundPadKeys = new();
 

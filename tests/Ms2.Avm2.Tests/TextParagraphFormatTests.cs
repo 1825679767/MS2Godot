@@ -131,6 +131,7 @@ public class TextParagraphFormatTests
         const string plain = "<P><a href='event:userSelect,Hero,0,0'><FONT color='#ffffff' size='17'>[Hero] </FONT></a><FONT color='#ffffff' size='17'>Plain line</FONT></P>";
         const string super = "<TEXTFORMAT indent='1' tabStops='0'><P><Img Src='export_common_icon_megaphone6' vspace='-7' width='30' height='25'></Img><a href='event:userSelect,Hero,0,0'><FONT color='#ffff00' size='17'>[Hero][Ch.0] </FONT></a><a href='event:moveToHome,Hero,0,0'><Img Src='export_common_icon_movetohouse' vspace='-7' width='18' height='16'></Img></a><FONT color='#ffff00' size='17'>Super chat line </FONT></P></TEXTFORMAT>";
         var tf = Field("");
+        tf.width = 400;
         foreach (var h in new[] { plain, plain, super, plain }) tf.AppendHtml(h);
         int lines = tf.numLines;
         Assert.That(lines, Is.EqualTo(4), "one line each at this width");

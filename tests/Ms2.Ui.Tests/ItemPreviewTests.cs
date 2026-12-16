@@ -343,6 +343,39 @@ public class ItemPreviewTests
 
     [Test]
     [GameData]
+    public void EveryTombFishingOrSwimGemPlaysItsGemOnThePcAvatar()
+    {
+        // ApplyItemToAvatar's gem branch (itempreview.cpp:613-620): a gem of subtype 5, 8 or 6 that is no action item goes on the PC
+        // avatar through FUN_1418bc110 (AvatarPC::EquipItem: the tomb, fishing or swim state) with the gem CreatePreviewItem made
+        // (CreateGem(subtype, Param1), :226-241)
+        Packs();
+        var model = new UiModel(new GameTables(packs, "en")) { HasLocalPlayer = true };
+        var counts = new SortedDictionary<int, int> { [5] = 0, [6] = 0, [8] = 0 };
+        int refused = 0, total = 0;
+        var failed = new List<string>();
+        foreach (int id in ItemFunctionSweepTests.ItemIds(packs))
+        {
+            var d = model.Tables.Items.Get(id);
+            if (d is not { IsGemItem: true, GemSubtype: 5 or 8 or 6 }) continue;
+            total++;
+            var c = new ItemPreviewController { Notice = _ => { }, Now = () => 1000 };
+            if (!c.Open(model, Item.Create(model.Tables.Items, id, 1), 1)) { refused++; continue; }
+            if (c.Avatar != ItemPreviewController.AvatarKind.Pc) { failed.Add($"{id}: avatar {c.Avatar}"); continue; }
+            if (c.GemKind != d.GemSubtype || c.GemItemId != id || c.GemDataId != d.GemParam) { failed.Add($"{id}: gem {c.GemKind}/{c.GemItemId}/{c.GemDataId}"); continue; }
+            counts[d.GemSubtype]++;
+        }
+        var plain = new ItemPreviewController { Notice = _ => { }, Now = () => 1000 };
+        var r = new Rig();
+        Assert.That(plain.Open(r.Model, r.Item, 1), Is.True);
+        Assert.That(plain.GemKind, Is.Zero, "no gem for an item that is none");
+        TestContext.Out.WriteLine($"gems {total}: tomb(5) {counts[5]}, swim(6) {counts[6]}, fishing(8) {counts[8]}, refused {refused}");
+        foreach (var f in failed.Take(20)) TestContext.Out.WriteLine("  " + f);
+        Assert.That(failed, Is.Empty);
+        Assert.That(counts.Values.Sum(), Is.GreaterThan(0));
+    }
+
+    [Test]
+    [GameData]
     public void PackageBeautyCouponAndGemItemsResolveTheirPreviewAvatarAndDressList()
     {
         var r = new Rig();

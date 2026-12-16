@@ -19,6 +19,8 @@ public sealed partial class RemotePc
     public readonly PlayInstrumentState PlayInstrument = new();
     /// <summary>The state's START_MUSIC / STOP_MUSIC and per-sub kept effects on this PC (kind 3).</summary>
     public readonly PlayInstrumentEffects InstrumentFx = new();
+    /// <summary>The state's models on this PC: the row's model, its kfm entity and the preset item held (vfunc_4 / vfunc_5).</summary>
+    public readonly PlayInstrumentModels InstrumentModels = new();
 
     static readonly Func<int, int, int> RemoteInstrumentRandom = (range, @base) =>
         @base + (range <= 0 ? 0 : Random.Shared.Next(range));
@@ -39,6 +41,7 @@ public sealed partial class RemotePc
             ? new InstrumentAnimations(d.AnimationReady, d.AnimationPlayIdle, d.AnimationPlayLevel1, d.AnimationPlayLevel2, d.AnimationPlayLevel3, d.AnimationPlayLevel4)
             : default;
         string first = PlayInstrument.Enter(itemId, inst?.Id ?? 0, anims, Position);
+        InstrumentModels.Enter(itemId);   // vfunc_4's models before START_MUSIC (stateplayinstrumentdata.cpp:247-316)
         InstrumentFx.Enter(inst is { } row ? new InstrumentEffectRow(row.IsExpensive, row.ReadyEffect, row.PlayEffect) : null);
         if (sub != 0 && sub != PlayInstrumentState.SubIdle)
         {
@@ -77,6 +80,7 @@ public sealed partial class RemotePc
     void OnPlayInstrumentExit()
     {
         PlayInstrument.Exit();
+        InstrumentModels.Exit();   // vfunc_5: the models go before the kept effects and STOP_MUSIC (:337-369)
         InstrumentFx.Exit();
         AnimSpeed = 1f;
         if (Anim != null) Anim.SpeedScale = 1f;
@@ -101,6 +105,7 @@ public sealed partial class RemotePc
     void ApplyRemoteInstrumentAnim(string name)
     {
         if (string.IsNullOrEmpty(name)) return;
+        InstrumentModels.Anim(name, PlayInstrument.AnimSpeed);   // FUN_140de0780: the same name on the kfm entity (:668-669)
         PlaySequence(name, PlayInstrument.AnimSpeed);
     }
 }

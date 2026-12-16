@@ -69,6 +69,20 @@ public partial class HudScene
         minimapSide.TabKeyPoll(k.Pressed && !FieldMoveCover.Up && inField, !k.Pressed, typing, true);
     }
 
+    /// <summary>
+    /// The same poll over the pad's keys (d-pad up in the default pad tables), once per pad frame. The pad menu bar opens after
+    /// the minimap in the same entity layer, so the key walk (uiswfentitymanager.cpp:296-330, tail first) asks it first and
+    /// its d-pad MoveCursor (uigamepadmenudialog.cpp:241-255) takes the press while it is open.
+    /// </summary>
+    void MinimapPad(PadInput pad)
+    {
+        if (minimapSide == null) return;
+        bool canShow = !FieldMoveCover.Up && MovieLayerHost.Layers.InFieldScene && !GamePadMenuOpen;
+        minimapSide.PadPoll(pad, canShow, padTyping ??= () => UiFocus.IsTyping || InputBlock.TextFieldFocused());
+    }
+
+    Func<bool> padTyping;
+
     bool appFocused = true;
 
     /// <summary>The window lost the focus (g_bAppActive 0): the held large map is let go (vfunc_13's first branch), no side of

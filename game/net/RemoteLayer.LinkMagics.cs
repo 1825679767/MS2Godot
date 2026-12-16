@@ -11,8 +11,8 @@ namespace Ms2Godot.Net;
 public sealed partial class RemoteLayer
 {
     readonly LinkMagics linkMagics = new();
-    // the beams by their owner's object kind (FUN_141bd19d0: MyPC 1, PCBase 3, CNpc::vfunc_58's 5 or 6, a pet's 2 or 4)
-    readonly Dictionary<int, MagicRayEffects> linkRayEffects = new();
+    // the beams by their owner's (object kind, hostility) (FUN_141bd19d0: MyPC 1, PCBase 3, CNpc::vfunc_58's 5 or 6, a pet's 2 or 4)
+    readonly Dictionary<(int Kind, bool Danger), MagicRayEffects> linkRayEffects = new();
     LinkMagics.OwnerOf linkOwner;
     LinkMagics.CasterPoint linkCaster;
     IReadOnlyList<Ms2.Formats.World.EffectDummy> linkOwnDummies;
@@ -41,7 +41,9 @@ public sealed partial class RemoteLayer
             GD.Print($"live: link magic {d.CastUid} skill {d.SkillId} level {d.Level} owner {d.OwnerId} caster {d.CasterId} made {link != null}");
         if (link == null) return;
         link.Kind = LinkOwnerKind(d.OwnerId);
-        if (!linkRayEffects.ContainsKey(link.Kind)) linkRayEffects[link.Kind] = new MagicRayEffects(link.Kind);
+        link.Danger = IsHostileOwner(d.OwnerId);
+        if (!linkRayEffects.ContainsKey((link.Kind, link.Danger)))
+            linkRayEffects[(link.Kind, link.Danger)] = new MagicRayEffects(link.Kind, link.Danger);
         LinkMagicsMade++;
     }
 
@@ -59,9 +61,9 @@ public sealed partial class RemoteLayer
     {
         if (linkMagics.Any)
             linkMagics.Tick(linkOwner ??= LinkOwner, linkCaster ??= LinkCaster, sight, null);
-        foreach (var (kind, rays) in linkRayEffects)
+        foreach (var ((kind, danger), rays) in linkRayEffects)
         {
-            linkMagics.Segments(rays.Now, kind);
+            linkMagics.Segments(rays.Now, kind, danger);
             if (rays.Now.Count != 0 || rays.Count != 0) rays.Sync(RegionFx);
         }
     }

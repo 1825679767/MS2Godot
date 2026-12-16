@@ -49,7 +49,8 @@ public static class FieldLights
 
     /// <summary>Sets the field's lights, each dimmer times <paramref name="dimmerScale"/>; returns how many. There are rows for
     /// as many lights as the light mask holds (<see cref="MaxLights"/>), and only the rows that changed are set, so an effect
-    /// light that starts or ends only rewrites its own (<see cref="Refresh"/>): nothing is set per frame.</summary>
+    /// light that starts or ends only rewrites its own (<see cref="Refresh"/>), and one that follows its node only its place row
+    /// when it moved (<see cref="Move"/>): nothing else is set per frame.</summary>
     public static int Add(FieldLightSet set, float dimmerScale)
     {
         scale = dimmerScale;
@@ -93,6 +94,31 @@ public static class FieldLights
         current.EndEffect(l);
         Refresh();
     }
+
+    /// <summary>An effect light that follows its parent node moved (CLightEffect::vfunc_9 @0x14144acc0 to FUN_14144b0d0
+    /// @0x14144b0d0, lighteffectparam.cpp: each update sets the light entity's place to its node's world translate) to
+    /// <paramref name="position"/> (client space). Its rows are set only when it is <see cref="EffectMoveStep"/> from where they
+    /// were last set, and then only its place row is set (and <see cref="Version"/> moves, so the path tracer's copy follows). No
+    /// allocation.</summary>
+    public static void Move(FieldLight l, Ms2.Formats.Model.Vec3 position)
+    {
+        if (current == null || l == null) return;
+        if (Math.Abs(position.X - l.Position.X) < EffectMoveStep && Math.Abs(position.Y - l.Position.Y) < EffectMoveStep
+            && Math.Abs(position.Z - l.Position.Z) < EffectMoveStep) return;
+        int i = l.Index - current.Lights.Count, n = Math.Min(current.Lights.Count, MaxLights);
+        if (i < 0 || i >= current.Effects.Length || current.Effects[i] != l || n + i >= MaxLights) return;
+        l.Position = position;
+        // only its place row (row 0: x, y, z and the kind flags, which stay) changes; the count does not
+        int o = (n + i) * 4;
+        var pos = FieldBuilder.ToGodotPoint(position);
+        data[o] = sent[o] = pos.X; data[o + 1] = sent[o + 1] = pos.Y; data[o + 2] = sent[o + 2] = pos.Z;
+        sent[o + 3] = data[o + 3];
+        RenderingServer.GlobalShaderParameterSet(rowNames[n + i], new Vector4(pos.X, pos.Y, pos.Z, data[o + 3]));
+        Version++;
+    }
+
+    /// <summary>An effect light moves only when it is this far (client units) from where its rows were last set.</summary>
+    const float EffectMoveStep = 2f;
 
     /// <summary>An effect light's dimmer changed (CLightEffect::vfunc_10, lighteffectparam.cpp:451-456: its own or 0). Its
     /// colour rows set once.</summary>

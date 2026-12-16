@@ -42,6 +42,8 @@ public sealed class GameOptionHost : IGameOptionDialogHost
     public void CloseDialog() => Movie?.CloseMovie();
     public int AddOwnTab(IOwnOptionTab tab) => Movie?.AddOwnTab(tab) ?? 0;
     public void EnableOwnTab() => Movie?.EnableOwnTab();
+    /// <summary>When Experimental damage_text_scale is non-default, the retail Interface slider is disabled.</summary>
+    public bool IsDamageTextScaleOverridden => Settings.DamageTextScale > 0;
     /// <summary>UIDialog::vfunc_55: closed and unloaded (no movie counts as closed).</summary>
     public bool IsClosed => Movie == null || Movie.IsClosed;
 

@@ -54,10 +54,19 @@ public sealed class ModelBuilder
     /// click pick passes over (<see cref="World.FieldCubes.PickCubes"/>). No meta: another type.</summary>
     public static readonly StringName MaterialTypeMeta = "ms2_material_type";
 
-    static void TagMaterialType(ArrayMesh mesh, ModelMesh m)
+    /// <summary>The meta on a built mesh whose NIF subtree carries a "noOutline" UserPropBuffer tag
+    /// (<see cref="ModelMesh.NoOutline"/>; SetHighlight util.cpp:1383-1385, FUN_141b71f20 :1407-1409,
+    /// CollectOutlineTargets ms2outlinepreprocessor.cpp:237-240). The outline pass skips it.</summary>
+    public static readonly StringName NoOutlineMeta = "ms2_no_outline";
+
+    /// <summary>Whether <paramref name="mesh"/> came from a "noOutline"-tagged NIF subtree.</summary>
+    public static bool IsNoOutline(Mesh mesh) => mesh != null && mesh.HasMeta(NoOutlineMeta);
+
+    internal static void TagMaterialType(ArrayMesh mesh, ModelMesh m)
     {
         int type = ModelData.StandardMaterialType(m.Material);
         if (type is >= 1 and <= 3) mesh.SetMeta(MaterialTypeMeta, type);
+        if (m.NoOutline) mesh.SetMeta(NoOutlineMeta, true);
     }
 
     readonly NifSpec spec;
@@ -253,13 +262,24 @@ public sealed class ModelBuilder
     /// joint has its NiPhysX chain read from the same parse (<see cref="ChainOf"/>).</summary>
     ModelData ReadModel(string archive, string entry)
     {
+        var warnings = new List<string>();
+        var md = ReadModelOff(archive, entry, warnings);
+        foreach (var w in warnings) GD.PushWarning(w);
+        return md;
+    }
+
+    /// <summary><see cref="ReadModel"/>'s read with no engine call, for a worker: its load warnings go to
+    /// <paramref name="warnings"/> for the main thread to push (<see cref="Adopt"/> makes the model the builder's).</summary>
+    internal ModelData ReadModelOff(string archive, string entry, List<string> warnings)
+    {
         var nif = NifFile.Load(spec, packs.Read(archive, entry));
-        var md = Read(nif, archive + "/" + entry);
+        var md = ModelData.Load(nif);
+        foreach (var w in md.Warnings) warnings.Add($"model {archive}/{entry}: {w}");
         for (int i = 0; i < nif.Blocks.Count; i++)
         {
             if (nif.Blocks[i].Type != "NiPhysXD6JointDesc") continue;
             try { if (PhysXChain.Read(nif, md) is { } chain) chains.AddOrUpdate(md, chain); }
-            catch (System.Exception ex) { GD.PushWarning($"model {archive}/{entry} physx: {ex.Message}"); }
+            catch (System.Exception ex) { warnings.Add($"model {archive}/{entry} physx: {ex.Message}"); }
             break;
         }
         // the nif's own transform controllers (a worn item's spinning propeller, turning ring: EquipApplier), read from the same parse
@@ -267,10 +287,35 @@ public sealed class ModelBuilder
         {
             if (nif.Blocks[i].Type != "NiTransformController") continue;
             try { if (KfAnimation.FromControllers(nif, loopWhenAnyLoops: true) is { } c) controllers.AddOrUpdate(md, c); }
-            catch (System.Exception ex) { GD.PushWarning($"model {archive}/{entry} controllers: {ex.Message}"); }
+            catch (System.Exception ex) { warnings.Add($"model {archive}/{entry} controllers: {ex.Message}"); }
             break;
         }
         return md;
+    }
+
+    /// <summary>A model a worker read (<see cref="ReadModelOff"/>) taken as <see cref="LoadModel(string, string)"/>'s answer
+    /// for the entry (main thread): a kept builder keeps it, or the one it has already.</summary>
+    internal ModelData Adopt(string archive, string entry, ModelData md) =>
+        keep == null ? md : keep.Get(keep.Models, (archive + "/" + entry).ToLowerInvariant(), () => md);
+
+    /// <summary>The texture names a model's meshes draw with: their maps, environment map and flip frames, and the sources a
+    /// sequence's flip evaluator can put on the base or the glow map (<see cref="SeqFlipFrames"/>). A worker's lookup list
+    /// for the textures it decodes ahead (no engine call).</summary>
+    internal static void TextureNames(ModelData md, HashSet<string> names)
+    {
+        void Name(string n) { if (!string.IsNullOrEmpty(n)) names.Add(n); }
+        foreach (var m in md.Meshes)
+        {
+            foreach (var t in m.Textures.Values) Name(t);
+            foreach (var t in m.Maps.Values) Name(t.File);
+            Name(m.EnvMap);
+            if (m.FlipFrames != null) foreach (var t in m.FlipFrames) Name(t);
+            if (m.FlipMaps != null)
+            {
+                if (SeqFlipFrames(m, 0) is { } baseFlip) foreach (var t in baseFlip) Name(t);
+                if (SeqFlipFrames(m, 4) is { } glowFlip) foreach (var t in glowFlip) Name(t);
+            }
+        }
     }
 
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ModelData, PhysXChain> chains = new();
@@ -407,7 +452,7 @@ public sealed class ModelBuilder
 
     /// <summary>A model mesh's own mesh: <see cref="BuildMesh"/> with its defaults, or a shimmer mesh's
     /// <see cref="ShimmerMesh"/>.</summary>
-    ArrayMesh OwnMesh(ModelMesh m) => m.Shimmer ? ShimmerMesh(m) : BuildMesh(m);
+    ArrayMesh OwnMesh(ModelMesh m) => m.Shimmer ? ShimmerMesh(m) : BuildMesh(m, uv2: DetailOnUv2(m));
 
     /// <summary>
     /// A shimmer mesh in its field_lit SHIMMER form (<see cref="FieldShader"/>), as field entities draw it: the vertex
@@ -623,11 +668,12 @@ public sealed class ModelBuilder
         mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays, null, null, (Mesh.ArrayFormat)format);
         mesh.SurfaceSetMaterial(0, BuildMaterial(m, instanceColor));
         TagMaterialType(mesh, m);
+        bool ownUv2 = !uv2 || DetailOnUv2(m);
         if (instanceColor && m.Billboard >= 0) mesh.CustomAabb = BillboardAabb(m);
-        else if (m.Billboard >= 0 && !m.Skinned && effectMorph == null && !uv2 && !vertexColor) mesh.CustomAabb = BillboardAabb(m);   // a drop's icon and orb planes: turned about their billboard node
+        else if (m.Billboard >= 0 && !m.Skinned && effectMorph == null && ownUv2 && !vertexColor) mesh.CustomAabb = BillboardAabb(m);   // a drop's icon and orb planes: turned about their billboard node
         else if (instanceColor && m.Morph != null) mesh.CustomAabb = MorphAabb(m);
         else if (effectMorph != null) mesh.CustomAabb = MorphAabb(effectMorph.Base ?? m.Positions, effectMorph);
-        if (skin && !instanceColor && !uv2 && !vertexColor && effectMorph == null) Sources.AddOrUpdate(mesh, m);
+        if (skin && !instanceColor && ownUv2 && !vertexColor && effectMorph == null) Sources.AddOrUpdate(mesh, m);
         return mesh;
     }
 
@@ -1542,10 +1588,48 @@ public sealed class ModelBuilder
 
     static (string Modes, string Defines) CharacterForm(ModelMesh m, BlendForm blend)
     {
+        string uv = MapUv(m) ? MapUvDefine : "";
         if (blend == BlendForm.Opaque)
-            return (CullMode(m), "");
-        return (BlendModes(blend, Net.EffectInstance.RenderModes(m)), BlendDefines(blend));
+            return (CullMode(m), uv);
+        return (BlendModes(blend, Net.EffectInstance.RenderModes(m)), BlendDefines(blend) + uv);
     }
+
+    /// <summary>The define of character_lit's MAP_UV form: the base and glow maps through their texture transforms, and the
+    /// detail map (<see cref="MapUv"/>).</summary>
+    internal const string MapUvDefine = "#define MAP_UV\n";
+
+    /// <summary>
+    /// Whether a character-path mesh draws its detail map as an NiStandardMaterial / MS2StandardMaterial diffuse multiplier
+    /// (NiStandardMaterial::HandlePreLightTextureApplication, NiStandardMaterial.cpp:5469-5560;
+    /// MS2StandardMaterial::HandleDetailMap, ms2standardmaterial.cpp:681-694): excludes _HO technique shaders
+    /// (EffectUVDistortionMask*_HO) whose detail slot holds a UV-distortion or mask texture instead of a 2x diffuse tint.
+    /// </summary>
+    internal static bool HasStandardDetail(ModelMesh m) =>
+        m.Textures.ContainsKey("detail") && (ModelData.IsStandardMaterial(m.ActiveMaterial) || m.ActiveMaterial == null);
+
+    /// <summary>
+    /// Whether a character-path mesh draws in character_lit's MAP_UV form: it has a standard detail map
+    /// (<see cref="HasStandardDetail"/>), or its base, glow or standard detail map has a transform to draw
+    /// (<see cref="ModelMesh.DrawnTransform"/>: its own, or a running uv controller's). Other meshes keep the plain form,
+    /// which reads the mesh uv as it is.
+    /// </summary>
+    internal static bool MapUv(ModelMesh m)
+    {
+        bool detail = HasStandardDetail(m);
+        if (detail) return true;
+        foreach (var slot in CharacterUvMaps)
+        {
+            if (slot == "detail" && !detail) continue;
+            if (m.DrawnTransform(slot, m.UvAnims.Exists(u => u.Slot == slot)) != null) return true;
+        }
+        return false;
+    }
+
+    static readonly string[] CharacterUvMaps = { "base", "glow", "detail" };
+
+    /// <summary>Whether the mesh's standard detail map reads the second uv set (its map's UvSet 1), which its mesh then carries.</summary>
+    internal static bool DetailOnUv2(ModelMesh m) =>
+        m.Uvs1 != null && HasStandardDetail(m) && m.Maps.TryGetValue("detail", out var dm) && dm.UvSet == 1;
 
     static string BlendModes(BlendForm blend, string state) =>
         $"{blend switch { BlendForm.Mix => "blend_mix", BlendForm.Add => "blend_add", _ => "blend_premul_alpha" }}, {state}";
@@ -1922,6 +2006,21 @@ public sealed class ModelBuilder
         sm.SetShaderParameter(ShaderParam.AlphaRef, m.AlphaTestRef);
         SetAlphaClip(sm, m);
         SetBillboard(sm, m);
+        if (MapUv(m))
+        {
+            // the MAP_UV form (CharacterForm): the maps' transforms and controllers, and the standard detail map, as field_lit takes them
+            SetUvTransforms(sm, m);
+            var detail = HasStandardDetail(m) && m.Textures.TryGetValue("detail", out var detailName) ? Texture(detailName) : null;
+            sm.SetShaderParameter(ShaderParam.HasDetail, detail != null);
+            if (detail != null)
+            {
+                sm.SetShaderParameter(ShaderParam.DetailTex, detail);
+                // every MS2StandardMaterial type takes the detail alpha into the opacity (MS2StandardMaterial::HandleDetailMap,
+                // ms2standardmaterial.cpp:681-694); the renderer's NiStandardMaterial (no material name) only the colour
+                sm.SetShaderParameter(ShaderParam.DetailOpacity, ModelData.IsStandardMaterial(m.ActiveMaterial));
+                sm.SetShaderParameter(ShaderParam.DetailUv2, DetailOnUv2(m));
+            }
+        }
         return sm;
     }
 
@@ -2047,11 +2146,20 @@ public sealed class ModelBuilder
     /// <see cref="BuildEffect"/>) is looked up as the client looks it up first. Reads no builder state, so any thread may call it.</summary>
     internal (string Archive, string Entry) FindTexture(string fileName, bool warn = false, string effectDir = null)
     {
+        if (warn) Interlocked.Increment(ref TextureLookups);
         if (effectDir != null && EffectTextureEntry(fileName, effectDir) is { } fx) return (EffectArchive, fx);
         var (archive, entry) = FindTexture(packs, TextureArchives, fileName);
-        if (entry == null && warn) GD.PushWarning($"texture {fileName} not found in {string.Join(", ", TextureArchives)}");
+        if (entry == null && warn)
+        {
+            Interlocked.Increment(ref TextureMisses);
+            GD.PushWarning($"texture {fileName} not found in {string.Join(", ", TextureArchives)}");
+        }
         return (archive, entry);
     }
+
+    /// <summary>The texture names a model of this builder looked up (<see cref="FindTexture(string, bool, string)"/> with a
+    /// warning) and those it found in no archive: a check of a list of models reads them before and after.</summary>
+    internal int TextureLookups, TextureMisses;
 
     /// <summary>The archive entry of a NIF's texture name in the first of <paramref name="archives"/> that has it (null archive
     /// and entry when none has it); no engine call.</summary>
@@ -2092,7 +2200,7 @@ public sealed class ModelBuilder
         {
             // the decoded pixels let go once the texture has them (the texture keeps no reference to its image); pixels a
             // worker decoded for it (Stage) are taken in place of a read and decode here
-            if (!staged.Remove(key, out var img)) { img = Decode(archive, entry); Decodes++; }
+            if (!staged.Remove(key, out var img)) { img = Decode(archive, entry); Decodes++; DecodedKeys?.Add(key); }
             using (img) return img == null ? null : ImageTexture.CreateFromImage(img);
         });
     }
@@ -2102,6 +2210,8 @@ public sealed class ModelBuilder
 
     /// <summary>The texture files this builder read and decoded on the main thread (a texture or flipbook frame with no staged pixels).</summary>
     internal int Decodes;
+    /// <summary>When set (tests), the keys of those main-thread decodes.</summary>
+    internal List<string> DecodedKeys;
 
     /// <summary>Texture pixels a worker decoded (<see cref="DecodeOffThread"/>) by their <see cref="TextureKey"/>, waiting for
     /// the main thread's first <see cref="Texture"/> of them: that makes only the texture from them.</summary>

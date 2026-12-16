@@ -198,7 +198,7 @@ public sealed class AnimBake
             var map = MeshEntries[i];
             if (map == null) continue;
             var m = Data.Meshes[i];
-            var a = ModelBuilder.MeshArrays(m, out _);
+            var a = ModelBuilder.MeshArrays(m, out _, uv2: ModelBuilder.DetailOnUv2(m));
             int nv = m.Positions.Length / 3;
             var bones = new int[nv * 4];
             var weights = new float[nv * 4];

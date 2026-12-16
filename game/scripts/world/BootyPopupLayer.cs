@@ -33,7 +33,8 @@ public sealed partial class BootyPopupLayer : CanvasLayer
         this.assets = assets; this.constants = constants;
         tables = GameTables.Shared(assets.Packs, GameOptions.StringLanguage);
         Name = "BootyPopups";
-        Layer = 7;
+        Layer = MovieLayerHost.WorldCanvasLayer(CommonDepth.ChatBalloon);
+        MovieLayerHost.Bind(this, CommonDepth.ChatBalloon);   // UIBootyPopup ctor (uibootypopup.cpp:58): LoadSwf(7, 0, 0)
     }
     public BootyPopupLayer() { }
 
