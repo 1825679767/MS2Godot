@@ -83,6 +83,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 "Show [HH:MM:SS] when timestamps are on. Applies at once."),
             new Option("chat_copy", "m_chatCopy", "Copy chat lines",
                 "Right-click chat lines or names to copy. Applies at once."),
+            new Option("chat_log_file", "m_chatLogFile", "Save chat log to file",
+                "Write plain chat to user://chatlogs. Applies at once."),
         }),
     };
 

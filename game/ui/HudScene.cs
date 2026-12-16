@@ -433,6 +433,8 @@ public partial class HudScene : Node, IUiStageHost
         unwatchChat?.Invoke();
         unwatchChat = null;
         ChatLog.OpenCopyMenu = null;
+        ChatLog.FileLogger?.Dispose();
+        ChatLog.FileLogger = null;
         Settings.ChatOptionsChanged -= ApplyChatOptions;
         unwatchCommunityPopup?.Invoke();
         unwatchCommunityPopup = null;
@@ -2473,6 +2475,15 @@ public partial class HudScene : Node, IUiStageHost
     {
         ChatLog.SetTimestampMode(Settings.ChatTimestamps);
         ChatLog.CopyEnabled = Settings.ChatCopy;
+        EnsureChatFileLogger();
+    }
+
+    void EnsureChatFileLogger()
+    {
+        if (ChatLog.FileLogger == null && Settings.ChatLogFile)
+            ChatLog.FileLogger = new Ms2.Ui.Hud.ChatFileLogger(ProjectSettings.GlobalizePath("user://chatlogs"));
+        if (ChatLog.FileLogger != null)
+            ChatLog.FileLogger.Enabled = Settings.ChatLogFile;
     }
 
     void Chat(Control ui)
@@ -2480,6 +2491,7 @@ public partial class HudScene : Node, IUiStageHost
         var window = ScreenMode.PixelSize(GetWindow());
         ChatLog.TimestampMode = Settings.ChatTimestamps;
         ChatLog.CopyEnabled = Settings.ChatCopy;
+        EnsureChatFileLogger();
         ChatLog.OpenCopyMenu = (x, y, line) => EnsurePopupMenu().OpenForCopyLine(x, y, line);
         Settings.ChatOptionsChanged -= ApplyChatOptions;
         Settings.ChatOptionsChanged += ApplyChatOptions;

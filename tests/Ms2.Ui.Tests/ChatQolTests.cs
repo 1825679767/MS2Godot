@@ -61,6 +61,51 @@ public class ChatQolTests
         // Out-of-range sizes (11, 25) are untouched
         Assert.That(MessengerBrowser.ReplaceFontSize(20, "size='11' size='24' size='25'"), Is.EqualTo("size='11' size='20' size='25'"));
     }
+
+    [Test]
+    public void ChatFileLoggerStripsHtmlWritesPerDayOffMainThreadAndCapsSize()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "ms2-chatlog-unit-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            using var logger = new ChatFileLogger(dir, maxFileBytes: 90);
+            Assert.That(logger.Enabled, Is.False, "opt-in: disabled by default");
+
+            var day1 = new DateTime(2026, 12, 15, 23, 59, 58, DateTimeKind.Local);
+            var day2 = new DateTime(2026, 12, 16, 0, 0, 2, DateTimeKind.Local);
+
+            // Disabled logger writes nothing and does not create the directory
+            logger.Enqueue(day1, "<P><FONT color='#ffffff' size='17'>ignored while off</FONT></P>");
+            logger.Flush();
+            Assert.That(Directory.Exists(dir), Is.False, "no directory created while disabled");
+
+            // Enable and log across two days with HTML tags + entities
+            logger.Enabled = true;
+            logger.Enqueue(day1, "<P><img src='export_common_icon_whisper'/><a href='event:userSelect,Alice,1,2'><FONT color='#ffffff' size='17'>Alice</FONT></a>: &lt;hi&gt; &amp; &quot;yo&quot;</P>");
+            logger.Enqueue(day2, "<P><FONT color='#ffff00' size='17'>Next day line</FONT></P>");
+            logger.Flush();
+
+            Assert.That(logger.LastWriteThreadId, Is.Not.EqualTo(0));
+            Assert.That(logger.LastWriteThreadId, Is.Not.EqualTo(Environment.CurrentManagedThreadId), "writes happen off the main thread");
+
+            string p1 = logger.PathForDay(day1);
+            string p2 = logger.PathForDay(day2);
+            Assert.That(File.Exists(p1), Is.True, "day 1 log file created");
+            Assert.That(File.Exists(p2), Is.True, "day 2 log file created");
+            Assert.That(File.ReadAllText(p1), Is.EqualTo("[23:59:58] Alice: <hi> & \"yo\"\n"));
+            Assert.That(File.ReadAllText(p2), Is.EqualTo("[00:00:02] Next day line\n"));
+
+            // Per-day byte cap is strictly enforced
+            for (int i = 0; i < 20; i++)
+                logger.Enqueue(day2, $"<P><FONT size='17'>Extra line {i} that should stop once the cap is reached</FONT></P>");
+            logger.Flush();
+            Assert.That(new FileInfo(p2).Length, Is.LessThanOrEqualTo(90), "daily file respects maxFileBytes cap");
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, true);
+        }
+    }
 }
 
 /// <summary>Chat QoL tests over the real UI movies and game data (KMS restore and GMS2).</summary>
@@ -271,5 +316,63 @@ public class ChatQolMovieTests
         Assert.That(previews, Is.EqualTo(1), "right-clicking item link still triggers item preview");
         Assert.That(popup.IsClosed, Is.True, "right-clicking item link does not open Copy popup");
         Assert.That(h.RT.Errors, Is.Empty);
+    }
+
+    [Test, GameData]
+    public void ChatFileLoggerLogsOnlyShownChannelsAndNeverDuplicatesOnRedraw()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "ms2-chatlog-movie-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var (c, h, _, _, _) = HudTests.ChatWindow();
+            c.Browser.LocalNow = () => SampleTime;
+            using var logger = new ChatFileLogger(dir);
+            c.Browser.FileLogger = logger;
+
+            // Default OFF: nothing written
+            c.Browser.OnUserChat(new ChatMessage(11, 22, "Alice", false, 0, "before enable", 0, false, 0, "", 0, 0, 0));
+            c.Browser.Process();
+            logger.Flush();
+            Assert.That(Directory.Exists(dir), Is.False, "disabled by default");
+
+            // Turn ON and hide Whisper + Guild in the current chat tab
+            logger.Enabled = true;
+            c.CurrentTab.Panel.Set("Subject", "whisper", 0);
+            c.CurrentTab.Panel.Set("Subject", "guild", 0);
+
+            c.Browser.OnUserChat(new ChatMessage(11, 22, "Alice", false, 0, "normal visible", 0, false, 0, "", 0, 0, 0));
+            c.Browser.OnUserChat(new ChatMessage(12, 23, "Bob", false, 0, "whisper hidden", 4, false, 0, "", 0, 0, 0));
+            c.Browser.OnUserChat(new ChatMessage(13, 24, "Cara", false, 0, "party visible", 7, false, 0, "", 0, 0, 0));
+            c.Browser.OnUserChat(new ChatMessage(14, 25, "Dan", false, 0, "guild hidden", 8, false, 0, "", 0, 0, 0));
+            c.Browser.AddSystemLine("system visible", TalkKind.SystemNotice);
+            c.Browser.Process();
+            logger.Flush();
+
+            string logPath = logger.PathForDay(SampleTime);
+            Assert.That(File.Exists(logPath), Is.True);
+            string first = File.ReadAllText(logPath);
+            Assert.That(first, Does.Contain("[14:05:09] ").And.Contain("normal visible").And.Contain("party visible").And.Contain("system visible"));
+            Assert.That(first, Does.Not.Contain("whisper hidden").And.Not.Contain("guild hidden"), "channels filtered out of the chat window are not logged");
+            Assert.That(first, Does.Not.Contain("<FONT").And.Not.Contain("<P>").And.Not.Contain("<a "), "HTML tags are stripped");
+
+            // Re-enable Whisper and Guild in the tab: new whisper/guild lines are now logged; redraws do not duplicate earlier lines
+            c.CurrentTab.Panel.Set("Subject", "whisper", 1);
+            c.CurrentTab.Panel.Set("Subject", "guild", 1);
+            c.Browser.SetTimestampMode(ChatTimestampMode.HourMinute);
+            c.Browser.SetFontSize(22);
+            c.Browser.OnUserChat(new ChatMessage(12, 23, "Bob", false, 0, "whisper shown", 4, false, 0, "", 0, 0, 0));
+            c.Browser.OnUserChat(new ChatMessage(14, 25, "Dan", false, 0, "guild shown", 8, false, 0, "", 0, 0, 0));
+            c.Browser.Process();
+            logger.Flush();
+
+            string second = File.ReadAllText(logPath);
+            Assert.That(second, Does.Contain("whisper shown").And.Contain("guild shown"));
+            Assert.That(second.Split("normal visible").Length - 1, Is.EqualTo(1), "redraws do not duplicate already-logged lines");
+            Assert.That(h.RT.Errors, Is.Empty);
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, true);
+        }
     }
 }

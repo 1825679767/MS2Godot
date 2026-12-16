@@ -44,6 +44,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "chat_timestamps" => Settings.ChatTimestampsEnabled,
         "chat_timestamp_seconds" => Settings.ChatTimestampSeconds,
         "chat_copy" => Settings.ChatCopy,
+        "chat_log_file" => Settings.ChatLogFile,
         _ => throw new ArgumentException("no experimental option " + key),
     };
 
@@ -65,10 +66,11 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "chat_timestamps": Settings.ChatTimestampsEnabled = on; break;
             case "chat_timestamp_seconds": Settings.ChatTimestampSeconds = on; break;
             case "chat_copy": Settings.ChatCopy = on; break;
+            case "chat_log_file": Settings.ChatLogFile = on; break;
         }
     }
 
-    static bool IsChatKey(string key) => key is "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy";
+    static bool IsChatKey(string key) => key is "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file";
 
     public string Lock(string key)
     {
@@ -116,6 +118,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
                     cfg.SetValue("chat", "timestamp_seconds", Settings.ChatTimestampSeconds);
                 }
                 else if (key == "chat_copy") cfg.SetValue("chat", "copy", on);
+                else if (key == "chat_log_file") cfg.SetValue("chat", "log_to_file", on);
             }
             else if (key == "fsr")
             {

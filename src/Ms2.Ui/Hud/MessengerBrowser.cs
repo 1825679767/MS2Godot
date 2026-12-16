@@ -207,6 +207,31 @@ public sealed class MessengerBrowser
     public string LastMenuLineText { get; set; }
     /// <summary>Opens the copy-only popup menu at (x, y) for a right-clicked chat line (own name, body, or system line).</summary>
     public Action<float, float, string> OpenCopyMenu;
+    /// <summary>Opt-in background plain-text daily chat logger (null or disabled by default).</summary>
+    public ChatFileLogger FileLogger { get; set; }
+
+    /// <summary>True when at least one open chat window's current tab shows <paramref name="kind"/> (not hidden by PanelSetting).</summary>
+    public bool IsShownInAnyWindow(int kind)
+    {
+        for (int i = 0; i < Windows.Count; i++)
+        {
+            var tab = Windows[i]?.CurrentTab;
+            if (tab != null && !tab.Panel.Hidden(kind)) return true;
+        }
+        return false;
+    }
+
+    void LogShownPending()
+    {
+        var logger = FileLogger;
+        if (logger == null || !logger.Enabled || pending.Count == 0) return;
+        for (int i = 0; i < pending.Count; i++)
+        {
+            var log = pending[i];
+            if (IsShownInAnyWindow(log.Kind))
+                logger.Enqueue(log.LocalTime == default ? LocalNow() : log.LocalTime, log.Msg);
+        }
+    }
 
     /// <summary>Updates <see cref="TimestampMode"/> and redraws every open chat window live.</summary>
     public void SetTimestampMode(ChatTimestampMode mode)
@@ -419,6 +444,7 @@ public sealed class MessengerBrowser
     public void Process()
     {
         if (pending.Count == 0) return;
+        LogShownPending();
         if (pending.Count >= RedrawPending || shown + pending.Count > RedrawTotal) RedrawAll();
         else FlushPending();
     }
