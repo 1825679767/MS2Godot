@@ -239,6 +239,155 @@ public class PcPlayoutTests
         Assert.That(st.DrawOffset, Is.EqualTo(Vector3.Zero));
     }
 
+    /// <summary>A PC drawn 60 units behind its position by a smoothed idle record (state 1, a moving state).</summary>
+    static (RemotePcStatesTests.Body Body, RemotePcStates States) Drawn()
+    {
+        var (body, st) = Standing(Delayed(0.1));
+        Play(st, RemotePcStatesTests.Rec(1, 1, P + new Vector3(60, 0, 0), Vector2.Zero, 0.1f));
+        Assume.That(st.DrawOffset, Is.Not.EqualTo(Vector3.Zero));
+        return (body, st);
+    }
+
+    [Test]
+    public void OnlyMovingStatesRecordsAreDrawnAway()
+    {
+        // FUN_1417dbd00 (statemanager.cpp:440-460) leaves a record less than 100 away only for the moving states (1, 2, 3,
+        // 5, 0xd, 0x1b, 0x1c, 0x1e, 0x41, 0x46), and puts a glide record on a PC not gliding: every other state's record
+        // (a seat, a hold, a grab, a knockback, a dash, a revive, a jump, a skill, a ladder) is a placement and is put on
+        // the PC as in the client, not drawn there
+        foreach (int state in new[] { 0x29, 0x20, 0x2b, 0x15, 0x14, 0x18, 0x1f, 6, 0xc, 0x10, 0x11, 8, 9, 0x1d, 0x1e })
+        {
+            var (body, st) = Standing(Delayed(0.1));
+            Play(st, RemotePcStatesTests.Rec(state, 0, P + new Vector3(60, 0, 0), Vector2.Zero, 0.1f));
+            Assert.That(st.Smoothed, Is.EqualTo(0), $"state 0x{state:x}: not drawn away");
+            Assert.That(st.DrawOffset, Is.EqualTo(Vector3.Zero), $"state 0x{state:x}: no drawn step");
+        }
+        Assert.That(RemotePcStates.Continuous(1) && RemotePcStates.Continuous(0x46) && !RemotePcStates.Continuous(0x29));
+    }
+
+    [Test]
+    public void AStateThatPlacesThePcDropsItsDrawnStepInTheSameFrame()
+    {
+        // a hold (or a seat, a ladder, a skill) puts the PC where it goes itself: the drawn step would draw it off the seat
+        var (_, st) = Drawn();
+        st.Hold(0, null);
+        Assert.That(st.DrawOffset, Is.EqualTo(Vector3.Zero), "entering a placing state");
+
+        // a record's marker (a lift) puts the PC on it in the frame the record plays
+        var (body, st2) = Drawn();
+        body.Markers["lift_01"] = body.Position + new Vector3(0, 20, 0);
+        var r = RemotePcStatesTests.Rec(1, 1, body.Position, Vector2.Zero, 0.1f);
+        r.MarkerName = "lift_01";
+        st2.Receive(r);
+        for (int f = 0; f < 12 && body.Anchored == null; f++) st2.Update(1f / 60);
+        Assume.That(body.Anchored, Is.Not.Null);
+        Assert.That(st2.DrawOffset, Is.EqualTo(Vector3.Zero), "put on the marker");
+
+        // a knockback moves the PC itself
+        var (body3, st3) = Drawn();
+        body3.Pushed = true;
+        st3.Update(1f / 60);
+        Assert.That(st3.DrawOffset, Is.EqualTo(Vector3.Zero), "pushed");
+    }
+
+    /// <summary>The times (from the first read) at which each held record goes to the client's queue, stepping 5 ms frames.</summary>
+    static List<double> ReleaseTimes(RemotePcStates st, double t0, double until)
+    {
+        var at = new List<double>();
+        const float dt = 0.005f;
+        for (double t = t0; t < until && st.HeldCount > 0; t += dt)
+        {
+            int before = st.HeldCount;
+            st.Update(dt);
+            for (int k = st.HeldCount; k < before; k++) at.Add(t + dt);
+        }
+        return at;
+    }
+
+    [Test]
+    public void ABatchAfterAPauseIsPlayedAtItsRecordsPace()
+    {
+        // four 20 ms walk records in one packet, the first of a chain: each follows the one before by its time; the first
+        // chained record is no evidence of a drifting sender clock
+        var (_, st) = Standing(Delayed(0.1));
+        for (int k = 0; k < 4; k++) st.Receive(RemotePcStatesTests.Rec(2, 0x18, P + new Vector3(0, 4 * k, 0), new Vector2(0, 1), 0.02f));
+        var at = ReleaseTimes(st, 0, 0.5);
+        Assert.That(at.Count, Is.EqualTo(4));
+        for (int k = 1; k < 4; k++) Assert.That(at[k] - at[k - 1], Is.GreaterThan(0.015), $"record {k + 1} after record {k}");
+    }
+
+    [Test]
+    public void ARecordIsNeverStampedBeforeTheOneBeforeIt()
+    {
+        // a walk, a stop read 10 ms later, a walk read 10 ms after that: the stop plays before the walk, not in its frame
+        var (_, st) = Standing(Delayed(0.1));
+        st.Receive(RemotePcStatesTests.Rec(2, 0x18, P, new Vector2(0, 1), 0.09f));
+        st.Update(0.005f); st.Update(0.005f);
+        st.Receive(RemotePcStatesTests.Rec(1, 1, P + new Vector3(0, 9, 0), Vector2.Zero, 0.01f));
+        st.Update(0.005f); st.Update(0.005f);
+        st.Receive(RemotePcStatesTests.Rec(2, 0x18, P + new Vector3(0, 10, 0), new Vector2(0, 1), 0.1f));
+        Assume.That(st.HeldCount, Is.EqualTo(2), "the first walk has played");
+        var at = ReleaseTimes(st, 0.02, 0.5);
+        Assert.That(at.Count, Is.EqualTo(2));
+        Assert.That(at[1], Is.GreaterThan(at[0]), "the walk after the stop");
+
+        // a negative time off the wire is no duration: the next record does not chain on it (no lateness sample)
+        var clock = new PlayoutClock();
+        var (_, st2) = Standing(clock);
+        st2.Receive(RemotePcStatesTests.Rec(2, 0x18, P, new Vector2(0, 1), 0.1f));
+        st2.Receive(RemotePcStatesTests.Rec(2, 0x18, P + new Vector3(0, 10, 0), new Vector2(0, 1), -0.05f));
+        long n = clock.Samples;
+        st2.Receive(RemotePcStatesTests.Rec(2, 0x18, P + new Vector3(0, 10, 0), new Vector2(0, 1), 0.1f));
+        Assert.That(clock.Samples, Is.EqualTo(n), "not chained on a negative time");
+    }
+
+    [Test]
+    public void ManyPcsThroughThePlayoutAllocateNothingPerFrame()
+    {
+        // 50 PCs under a 0.1 s delay, an idle record each every 0.1 s a little off their point: records held, released
+        // and their steps drawn away; no allocation once warm (the records themselves are the reader's, made outside)
+        const int Pcs = 50, Frames = 600, Every = 6;
+        const float dt = 1f / 60;
+        var clock = Delayed(0.1);
+        var pcs = new (RemotePcStatesTests.Body Body, RemotePcStates States)[Pcs];
+        for (int k = 0; k < Pcs; k++) pcs[k] = Standing(clock);
+        var recs = new SyncRecord[Pcs, Frames / Every];
+        void Make()
+        {
+            for (int k = 0; k < Pcs; k++)
+                for (int j = 0; j < Frames / Every; j++) recs[k, j] = RemotePcStatesTests.Rec(1, 1, P, Vector2.Zero, 0.1f);
+        }
+        void Run()
+        {
+            for (int f = 0; f < Frames; f++)
+            {
+                if (f % Every == 0)
+                    for (int k = 0; k < Pcs; k++)
+                    {
+                        var r = recs[k, f / Every];
+                        r.Position = pcs[k].Body.Position + new Vector3((f / Every) % 2 == 0 ? 12 : -12, 0, 0);
+                        pcs[k].States.Receive(r);
+                    }
+                for (int k = 0; k < Pcs; k++) pcs[k].States.Update(dt);
+            }
+        }
+        Make(); Run();
+        foreach (var (body, _) in pcs)
+        {
+            body.Moves.Capacity = body.Moves.Count + 4000; body.MoveFlags.Capacity = body.MoveFlags.Count + 4000;   // the double's own logs
+            body.Angles.Capacity = body.Angles.Count + 4000;
+        }
+        long bytes = Ms2Godot.Tests.Alloc.Least(() =>
+        {
+            Make();
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            Run();
+            return GC.GetAllocatedBytesForCurrentThread() - before;
+        });
+        Assert.That(pcs[0].States.Smoothed, Is.GreaterThan(500), "steps drawn away");
+        Assert.That(bytes, Is.LessThan(256));
+    }
+
     [Test, Explicit("prints the numbers")]
     public void Table()
     {

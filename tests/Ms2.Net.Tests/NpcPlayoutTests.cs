@@ -13,6 +13,20 @@ namespace Ms2.Net.Tests;
 [DataFixture]
 public class NpcPlayoutTests
 {
+    [Test]
+    public void OnlyABlockThatMovesAStandingOrWalkingNpcWaits()
+    {
+        static bool E(byte block, short seq = 0, byte npc = 1, bool dead = false, bool pushed = false, bool arc = false, bool eases = false, int ride = 0) =>
+            NpcBlockPlayout.Eligible(block, seq, npc, dead, pushed, arc, eases, ride);
+        Assert.That(E(1) && E(2) && E(0, npc: 0) && E(0, npc: 1) && E(0, npc: 2), "idle and walk blocks, and keep blocks of a standing or walking npc");
+        // a block that keeps the npc's state while it is hit, casting, stunned or talking is that state's, not a walk
+        foreach (byte npc in new byte[] { 0xd, 0x10, 0x12, 0x16 }) Assert.That(E(0, npc: npc), Is.False, $"keep block in state 0x{npc:x}");
+        Assert.That(E(0, seq: -2) || E(1, seq: -3), Is.False, "a jump arc (NpcJumpArc)");
+        Assert.That(E(0xd) || E(6) || E(0x10), Is.False, "a hit, a jump, a skill");
+        Assert.That(E(1, dead: true) || E(1, pushed: true) || E(1, arc: true) || E(1, eases: true), Is.False, "dead, pushed, in an arc, easing");
+        Assert.That(E(1, ride: 7), Is.False, "riding another actor");
+    }
+
     static readonly SimNet Steady = new(0.0, 0.0, 0.0);
     static readonly SimNet SteadyFar = new(0.3, 0.0, 0.0);
     static readonly SimNet Jitter20 = new(0.3, 0.02, 0.0);
@@ -295,5 +309,73 @@ public class NpcPlayoutTests
             s.WriteLine($"{Nets[k].Name,-16} client  {sums[k].C}");
             s.WriteLine($"{Nets[k].Name,-16} playout {sums[k].P}");
         }
+    }
+    /// <summary>
+    /// <paramref name="npcs"/> npcs walking at 100 units a second, a block every 0.3 s each, one in three read 80 ms late,
+    /// pushed into <paramref name="q"/> over <paramref name="frames"/> 60 Hz frames from frame <paramref name="from"/>.
+    /// </summary>
+    static void Walk(NpcPlayout<int> q, int npcs, int from, int frames, int[] sent)
+    {
+        const float dt = 1f / 60;
+        for (int f = from; f < from + frames; f++)
+        {
+            double now = f * dt;
+            for (int k = 0; k < npcs; k++)
+            {
+                int j = sent[k];
+                double at = j * 0.3 + k * 0.006;
+                if (now < at + (j % 3 == 0 ? 0.08 : 0)) continue;
+                q.Push(k, j, new Vector3(100f * (float)(j * 0.3), 50f * k, 0), new Vector3(100, 0, 0), true, now);
+                sent[k] = j + 1;
+            }
+            q.Update(now, dt);
+        }
+    }
+
+    [Test]
+    public void TheNpcPlayoutAllocatesNothingPerFrame()
+    {
+        // 50 npcs walking on a jittery connection: blocks wait, play late and drawn ahead; no allocation once warm
+        const int Npcs = 50, Frames = 600;
+        long played = 0;
+        var q = new NpcPlayout<int>((_, _) => played++);
+        var sent = new int[Npcs];
+        Walk(q, Npcs, 0, Frames, sent);
+        Assume.That(q.Clock.Delay, Is.GreaterThan(0), "the delay runs");
+        int from = Frames;
+        long bytes = Ms2Godot.Tests.Alloc.Least(() => { Walk(q, Npcs, from, Frames, sent); from += Frames; });
+        Assert.That(q.Held, Is.GreaterThan(1000), "blocks waited");
+        Assert.That(bytes, Is.LessThan(256));
+    }
+
+    /// <summary>The least time of 7 <see cref="NpcPlayout{T}.Update"/> calls with <paramref name="n"/> npcs' blocks due
+    /// behind <paramref name="n"/> npcs' blocks not due yet.</summary>
+    static double UpdateTime(int n)
+    {
+        double least = double.MaxValue;
+        for (int rep = 0; rep < 7; rep++)
+        {
+            var q = new NpcPlayout<int>((_, _) => { }, Delayed(0.1));
+            // read at 0.2 and 0 a typical 0.1 s late, played after the 0.105 s delay: due at 0.205 and 0.005
+            for (int k = 0; k < n; k++) q.Push(k, k, Vector3.Zero, Vector3.Zero, true, 0.2);
+            for (int k = n; k < 2 * n; k++) q.Push(k, k, Vector3.Zero, Vector3.Zero, true, 0.0);
+            Assume.That(q.Count, Is.EqualTo(2 * n));
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            q.Update(0.1, 0);
+            sw.Stop();
+            Assume.That(q.Count, Is.EqualTo(n));
+            least = Math.Min(least, sw.Elapsed.TotalMilliseconds);
+        }
+        return least;
+    }
+
+    [Test]
+    public void AFrameOfTheNpcPlayoutCostsInProportionToItsBlocks()
+    {
+        // the blocks of every npc wait in one list: a frame scans it once, not once per waiting block
+        UpdateTime(500);
+        double small = UpdateTime(2000), large = UpdateTime(8000);
+        TestContext.Progress.WriteLine($"2000 + 2000 blocks {small:0.000} ms, 8000 + 8000 {large:0.000} ms, ratio {large / small:0.0}");
+        Assert.That(large / small, Is.LessThan(8), "4 times the blocks: linear is about 4, quadratic 16");
     }
 }

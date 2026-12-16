@@ -75,6 +75,21 @@ public sealed class PlayoutClock
     }
 }
 
+/// <summary>Which npc blocks the playout may hold (<see cref="NpcPlayout{T}"/>'s <c>eligible</c>).</summary>
+public static class NpcBlockPlayout
+{
+    /// <summary>
+    /// A block that only moves a standing or walking npc: block state idle 1 or walk 2, or 0 (keeps the state) for an npc
+    /// standing or walking (0, 1, 2); not a jump arc (sequence -2 / -3, <see cref="NpcJumpArc"/>); an npc not dead, pushed,
+    /// in a jump arc, easing or riding another actor. A hit, a skill, a stun, a talk or a ride plays at once.
+    /// </summary>
+    public static bool Eligible(byte blockState, short sequence, byte npcState, bool dead, bool pushed, bool arcMoving, bool eases, int rideOwner) =>
+        blockState is 0 or 1 or 2
+        && (blockState != 0 || npcState is 0 or 1 or 2)
+        && sequence is not (-2 or -3)
+        && !dead && !pushed && !arcMoving && !eases && rideOwner == 0;
+}
+
 /// <summary>
 /// A per-npc playout queue for sync blocks (see <see cref="PlayoutClock"/> for why). The server sends no time with a block
 /// (NpcControl 0x58), so each block is stamped from the npc's own motion: an npc that moved from the last block along its
@@ -106,6 +121,9 @@ public sealed class NpcPlayout<T>
     public readonly PlayoutClock Clock;
     readonly Dictionary<int, Stamp> stamps = new();
     readonly List<Pending> pending = new();
+    readonly Dictionary<int, int> waiting = new();     // blocks waiting per npc (the ids in pending)
+    readonly HashSet<int> blocked = new();             // Update: npcs with an earlier block not due yet
+    readonly List<Pending> ready = new();              // Update: the due blocks, played after pending is compacted
     readonly Action<T, float> apply;
     double frame;
 
@@ -134,6 +152,7 @@ public sealed class NpcPlayout<T>
         double due = s + Clock.Delay;
         if (due <= now && !Waiting(id)) { apply(item, Ahead(now - due)); return; }
         pending.Add(new Pending { Id = id, Item = item, S = s });
+        System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrAddDefault(waiting, id, out _)++;
     }
 
     /// <summary>Plays every block that is due at <paramref name="now"/>, each npc's in order.</summary>
@@ -143,32 +162,37 @@ public sealed class NpcPlayout<T>
         Clock.Tick(dt);
         if (pending.Count == 0) return;
         double delay = Clock.Delay;
-        int i = 0;
-        while (i < pending.Count)
+        // one pass: a block is due when its time has come and no earlier block of its npc still waits; the rest keep their
+        // order. The due ones play after the list is compacted, so a block pushed while one plays queues behind.
+        blocked.Clear();
+        int kept = 0;
+        for (int i = 0; i < pending.Count; i++)
         {
             var p = pending[i];
-            double due = p.S + delay;
-            if (due <= now && !WaitingBefore(p.Id, i))
-            {
-                pending.RemoveAt(i);
-                Held++;
-                apply(p.Item, Ahead(now - due));
-                continue;   // a later block of the same npc may be due too: the scan goes on from here
-            }
-            i++;
+            if (p.S + delay <= now && !blocked.Contains(p.Id)) { ready.Add(p); Unwait(p.Id); }
+            else { blocked.Add(p.Id); pending[kept++] = p; }
         }
+        if (ready.Count == 0) return;
+        pending.RemoveRange(kept, pending.Count - kept);
+        for (int i = 0; i < ready.Count; i++)
+        {
+            Held++;
+            apply(ready[i].Item, Ahead(now - (ready[i].S + delay)));
+        }
+        ready.Clear();
     }
 
     /// <summary>Plays the npc's waiting blocks now, in order (another event about it came).</summary>
     public void Flush(int id)
     {
-        if (pending.Count == 0) return;
+        if (!Waiting(id)) return;
         int i = 0;
         while (i < pending.Count)
         {
             if (pending[i].Id != id) { i++; continue; }
             var p = pending[i];
             pending.RemoveAt(i);
+            Unwait(id);
             apply(p.Item, 0f);
         }
     }
@@ -180,6 +204,7 @@ public sealed class NpcPlayout<T>
         {
             var p = pending[0];
             pending.RemoveAt(0);
+            Unwait(p.Id);
             apply(p.Item, 0f);
         }
     }
@@ -188,6 +213,7 @@ public sealed class NpcPlayout<T>
     public void Forget(int id)
     {
         stamps.Remove(id);
+        if (!waiting.Remove(id)) return;
         for (int i = pending.Count - 1; i >= 0; i--) if (pending[i].Id == id) pending.RemoveAt(i);
     }
 
@@ -196,21 +222,19 @@ public sealed class NpcPlayout<T>
     {
         stamps.Clear();
         pending.Clear();
+        waiting.Clear();
         Clock.Reset();
     }
 
     float Ahead(double late) => Clock.Delay > 0 ? (float)Math.Min(MaxAhead, late) : 0f;   // no playout: the block's own point, as the client
 
-    bool Waiting(int id)
-    {
-        foreach (var p in pending) if (p.Id == id) return true;
-        return false;
-    }
+    bool Waiting(int id) => waiting.ContainsKey(id);
 
-    bool WaitingBefore(int id, int index)
+    void Unwait(int id)
     {
-        for (int i = 0; i < index; i++) if (pending[i].Id == id) return true;
-        return false;
+        ref int n = ref System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrNullRef(waiting, id);
+        if (System.Runtime.CompilerServices.Unsafe.IsNullRef(ref n)) return;
+        if (--n <= 0) waiting.Remove(id);
     }
 
     double StampOf(int id, Vector3 pos, Vector3 vel, double now)

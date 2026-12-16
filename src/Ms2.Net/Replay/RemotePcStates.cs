@@ -1116,9 +1116,9 @@ public sealed class RemotePcStates
     /// </summary>
     static bool Tiles(SyncRecord r)
     {
-        if (r.Move == Vector2.Zero) return false;
+        if (r.Move == Vector2.Zero || r.Time < 0f) return false;   // a negative time (a short off the wire) is no duration
         if (r.Time < 0.095f) return true;   // cut short by the next record
-        return r.State is 2 or 0x1e or 0x2b;  // Walk, Glide, Grab (PlayerFallReturn.StateId)
+        return r.State is StateWalk or StateGlide or StateGrabTarget;
     }
 
     /// <summary>
@@ -1126,7 +1126,9 @@ public sealed class RemotePcStates
     /// the client's queue (<see cref="Push"/>). The stamp is the last record's stamp plus its time when that is no more than
     /// <see cref="NpcPlayout{T}.MaxLateness"/> ago and the sender made this record as the last one ended
     /// (<see cref="Tiles"/>; the gap is the record's lateness, a sample for the clock), else the record is taken to be as late as
-    /// records typically are (the sender stood and sent nothing). A stamp is never after the record is read.
+    /// records typically are (the sender stood and sent nothing). A stamp is never after the record is read, nor before
+    /// the last record's stamp plus its time (the sender makes a record when the last one ends or later), so the records
+    /// play in order and each for its time.
     /// </summary>
     public void Receive(SyncRecord r)
     {
@@ -1137,8 +1139,10 @@ public sealed class RemotePcStates
         if (!chained)
         {
             s = now - Playout.Typical;
-            lateMin = latePrevMin = double.PositiveInfinity; lateBin = now;
+            // a new chain: the drift is judged after a whole half second of it (latePrevMin 0 moves nothing until then)
+            lateMin = double.PositiveInfinity; latePrevMin = 0; lateBin = now;
         }
+        if (lastStamp > double.NegativeInfinity) s = Math.Max(s, lastStamp + lastRecordTime);
         s = Math.Clamp(s, now - NpcPlayout<int>.MaxLateness, now);
         if (chained)
         {
@@ -1154,7 +1158,7 @@ public sealed class RemotePcStates
             Playout.Sample(Math.Max(0, late - lastDt));   // read at the frame after it came: up to a frame is not lateness
         }
         lastStamp = s;
-        lastRecordTime = r.Time;
+        lastRecordTime = Math.Max(0f, r.Time);
         lastTiles = Tiles(r);
         if (held.Count == 0 && s + Playout.Delay <= now) { Push(r); return; }
         held.Add(new HeldRecord { R = r, S = s });
@@ -1232,8 +1236,9 @@ public sealed class RemotePcStates
     /// </summary>
     public void Update(float dt)
     {
-        // the PC was put elsewhere between frames (a warp, a seat, a grab, a knockback): a true snap, no drawn step
-        if (Vector3.DistanceSquared(pc.Position, shownAt) > 1f) smooth.Clear();
+        // the PC was put elsewhere between frames (a warp, a seat, a grab) or is pushed (a knockback places it itself): a
+        // true snap, no drawn step
+        if (pc.Pushed || Vector3.DistanceSquared(pc.Position, shownAt) > 1f) smooth.Clear();
         Frame(dt);
         shownAt = pc.Position;
     }
@@ -1571,6 +1576,7 @@ public sealed class RemotePcStates
         {
             pc.Position = marker + r.MarkerOffset;
             pc.AnchorMarker(r.MarkerName, marker);
+            smooth.Clear();                          // put on the marker, not drawn there
         }
         if (r.CubeCell != 0x7fffffff) StandCell = r.CubeCell;   // FUN_141678300(m_nA0) (statemanager.cpp:622-623)
         if (!TakesRecords) return;
@@ -1639,11 +1645,14 @@ public sealed class RemotePcStates
     /// <summary>CStateManager::IsPositionCorrectionAllowed (@0x1417dc070, statemanager.cpp:482-496).</summary>
     public static bool CorrectionAllowed(int state) => state is not (0xe or 0x20 or 0x2b or 0x3a or 0x3b or 0x3c or 0x45);
 
+    /// <summary>The moving states of CStateManager::FUN_1417dbd00 (statemanager.cpp:440-460), whose records are not put
+    /// on the PC less than 100 away: 2, 0x1b, 0x1c, 0x1e, 5, 3, 1, 0xd, 0x41, 0x46. Every other state's record snaps.</summary>
+    public static bool Continuous(int state) => state is 1 or 2 or 3 or 5 or 0xd or 0x1b or 0x1c or 0x1e or 0x41 or 0x46;
+
     /// <summary>
     /// CStateManager::FUN_1417dbd00 (@0x1417dbd00, statemanager.cpp:440-460): the PC is put on the record's position
-    /// unless the record is a moving state (2, 0x1b, 0x1c, 0x1e, 5, 3, 1, 0xd, 0x41, 0x46) less than 100 away on the
-    /// ground plane; a height difference over 200 (400 for StateGlide 0x1e) or a glide record for a PC not gliding puts
-    /// it there in any case.
+    /// unless the record is a moving state (<see cref="Continuous"/>) less than 100 away on the ground plane; a height
+    /// difference over 200 (400 for StateGlide 0x1e) or a glide record for a PC not gliding puts it there in any case.
     /// </summary>
     void Correct(SyncRecord r)
     {
@@ -1652,14 +1661,14 @@ public sealed class RemotePcStates
         float dz = d.Z;
         float dist = MathF.Sqrt(d.X * d.X + d.Y * d.Y);
         int s = r.State;
-        if ((s == 2 || s == 0x1b || s == 0x1c || s == 0x1e || s == 5 || s == 3 || s == 1 || s == 0xd || s == 0x41 || s == 0x46) && dist < 100f)
-            snap = false;
-        float limit = s == 0x1e ? 400f : 200f;
-        if (MathF.Abs(dz) > limit) snap = true;
-        if (s == 0x1e && Cur != 0x1e) snap = true;
-        // the playout's departure: a step under SmoothOffset.Max is drawn away (a move record's ground-plane drift is
-        // corrected too, the height stays the PC's own); a larger one (a warp) snaps as in the client
-        if (Playout != null && Playout.Delay > 0)
+        if (Continuous(s) && dist < 100f) snap = false;
+        float limit = s == StateGlide ? 400f : 200f;
+        bool hard = MathF.Abs(dz) > limit || (s == StateGlide && Cur != StateGlide);
+        if (hard) snap = true;
+        // the playout's departure: a moving record's step under SmoothOffset.Max, for a PC in a moving state, is drawn
+        // away (its ground-plane drift is corrected too, the height stays the PC's own); a larger one (a warp), any other
+        // state's record (a seat, a hold, a knockback, a revive, a dash) and the client's own hard cases snap as in the client
+        if (Playout != null && Playout.Delay > 0 && !hard && Continuous(s) && Continuous(Cur))
         {
             var drawn = pc.Position + smooth.Offset;
             var to = snap ? r.Position : new Vector3(r.Position.X, r.Position.Y, pc.Position.Z);
@@ -1752,6 +1761,7 @@ public sealed class RemotePcStates
         if (sub != 0) subs[state] = sub;
         if (sub != 0 && state == StateStun) Stun.SetSub(sub);
         Cur = state;
+        if (!Continuous(state)) smooth.Clear();   // a seat, hold, grab, skill, ladder or knockback places the PC itself
         StateChanged?.Invoke(state);
         if (state == StateSkill)
         {

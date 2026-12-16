@@ -14,7 +14,8 @@ namespace Ms2Godot.Tests;
 ///   10 units in a frame against its motion, and never stands more than 10 units past a point where the server's npc stands
 ///   (the client draws each block's point when it is read, so it jumps by the velocity times the change in lateness, and walks
 ///   past a late stop and back: a deliberate departure, see NpcPlayout);
-/// - a block 600 units off the path right after the jittery walk still snaps the npc there in one frame.
+/// - a block 600 units off the path right after the jittery walk still snaps the npc there in one frame;
+/// - a block that keeps the state (0) for an npc in its hit state plays at once, not after the delay.
 /// Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class NpcPlayoutCheck : Node3D
@@ -108,7 +109,23 @@ public partial class NpcPlayoutCheck : Node3D
             if (Mathf.Abs(last + 600) > 0.5f) fails.Add($"the warp block did not put the npc at -600: {last:F1}");
             else if (maxStep < 500f) fails.Add($"the warp was drawn as a slide (largest frame step {maxStep:F0}), not a snap");
         }
-        GD.Print($"npc playout: npc {npcId}, {steady}; {jittery}; {warp}, {(fails.Count == 0 ? "ok" : "FAIL " + string.Join("; ", fails))}");
+        // a block that keeps the state (state 0) for an npc in its hit state is no walk: it plays at once, not after the delay
+        string kept;
+        {
+            var tail = new byte[13];
+            System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(tail, 1f);   // a 1 s hit
+            layer.Move(new NpcMovedEvent(0, new NpcSync { ObjectId = 2, Position = new Vector3S(-600, 0, 0), State = 0xd, Serial = 1, Tail = tail }));
+            layer.Process(Dt);
+            byte state = layer.StateOf(2);
+            layer.Move(new NpcMovedEvent(0, new NpcSync { ObjectId = 2, Position = new Vector3S(-560, 0, 0), Serial = 1 }));
+            layer.Process(Dt);
+            float x = X(layer, 2);
+            kept = $"delay {layer.PlayoutDelay * 1000:0} ms, state {state:x} keep block at {x:F1}";
+            if (layer.PlayoutDelay <= 0) fails.Add("no playout delay after the jittery walk");
+            else if (state != 0xd) fails.Add($"the hit block left the npc in state {state:x}");
+            else if (Mathf.Abs(x + 560) > 0.5f) fails.Add($"a state-keeping block for a hit npc waited for the delay: at {x:F1}, not -560");
+        }
+        GD.Print($"npc playout: npc {npcId}, {steady}; {jittery}; {warp}; {kept}, {(fails.Count == 0 ? "ok" : "FAIL " + string.Join("; ", fails))}");
         GetTree().Quit(fails.Count == 0 ? 0 : 1);
     }
 

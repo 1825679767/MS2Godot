@@ -2740,7 +2740,7 @@ public sealed partial class NpcLayer
         var b = e.Sync;
         if (!inst.TryGetValue(b.ObjectId, out var i)) return;
         if (LiveSession.NoPlayout) { MoveNow(e, 0f); return; }   // a live run's before: each block as it is read
-        playout ??= new(playBlock = PlayBlock);
+        playout ??= new(PlayBlock);
         playout.Push(b.ObjectId, e, b.Position.ToVector3(), b.Velocity.ToVector3(), PlayoutEligible(i, b), Now);
     }
 
@@ -2751,7 +2751,6 @@ public sealed partial class NpcLayer
     /// delay is 0 and every block still plays at once.
     /// </summary>
     Ms2.Net.Replay.NpcPlayout<Ms2.Net.Replay.NpcMovedEvent> playout;
-    Action<Ms2.Net.Replay.NpcMovedEvent, float> playBlock;
 
     /// <summary>The playout's delay now, in seconds (0 on a steady connection).</summary>
     public double PlayoutDelay => playout?.Clock.Delay ?? 0;
@@ -2760,10 +2759,9 @@ public sealed partial class NpcLayer
     public long PlayoutHeld => playout?.Held ?? 0;
     public long SmoothedSteps { get; private set; }
 
-    /// <summary>A block that only moves the npc: idle or walk (state 0 keeps the state), no jump, and an npc that is not dead,
-    /// pushed or in a jump arc.</summary>
+    /// <summary>A block that only moves a standing or walking npc (<see cref="Ms2.Net.Replay.NpcBlockPlayout.Eligible"/>).</summary>
     static bool PlayoutEligible(Inst i, Ms2.Net.Packets.NpcSync b) =>
-        b.State is 0 or 1 or 2 && !i.Dead && !i.Pushed && !i.Arc.Moving && !i.Eases;
+        Ms2.Net.Replay.NpcBlockPlayout.Eligible(b.State, b.Sequence, i.State, i.Dead, i.Pushed, i.Arc.Moving, i.Eases, i.RideOwner);
 
     void PlayBlock(Ms2.Net.Replay.NpcMovedEvent e, float late) => MoveNow(e, late);
 
@@ -2833,7 +2831,7 @@ public sealed partial class NpcLayer
             && i.State == Ms2.Net.Replay.NpcTalkFacing.TalkState) EnterTalk(i);
         if (!i.Arc.Moving)
         {
-            if (hitHeld) i.Target.Y = i.Root.Position.Y;
+            if (hitHeld) i.Target.Y = Base(i).Y;
             if (place)
             {
                 // the playout's late block is drawn as far along its velocity as it is late; while the playout runs (a jittery
@@ -2857,7 +2855,7 @@ public sealed partial class NpcLayer
         // vfunc_59(0xd, StateHitData, 0, 1) after the place (:1014-1023): forced, so a hit while in the state enters it anew
         if (fresh && b.State == 0xd && i.State == 0xd)
         {
-            i.Hit.Enter(b.HitData, Now, i.Root.Position.Y);
+            i.Hit.Enter(b.HitData, Now, Base(i).Y);
             if (LiveSession.LiveCheck) GD.Print($"live: npc {b.ObjectId} hit state, stay {i.Hit.Data.Delay}, push {i.Hit.Data.PushTime}, lift {i.Hit.Data.Lift}, down {i.Hit.Data.Down}");
         }
         // the talk branch's LookAtPoint(local player, 0) comes after the block's SetTargetYaw (:966, :1003): the npc turns
