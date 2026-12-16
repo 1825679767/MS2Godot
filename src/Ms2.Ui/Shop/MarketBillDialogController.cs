@@ -24,6 +24,8 @@ public sealed class MarketBillRow
     public Ms2.Net.Packets.MeratProduct MarketProduct;
     public long SellerId;
     public int Option;
+    /// <summary>ASMeratMarketBuyBillData::GetBasketIndex (@0x140d60ef0, uimeratmarketdialog.cpp:4277, 4334): -1 for non-basket rows.</summary>
+    public int BasketIndex = -1;
 }
 
 /// <summary>TMarketBillDataParam / TMeratMarketBillDataParam (uimarketbilldialog.h): what the dialog shows and the callbacks

@@ -203,4 +203,101 @@ public partial class MeratMarketDialogTests
         Assert.That(merrs, Is.Empty);
         Assert.That(bperrs, Is.Empty);
     }
+
+    /// <summary>CMeratMarketMan::MarkBasketLineBought (@0x140d583d0, meratmarketman.cpp:1281), OnPendingPurchaseResult
+    /// (@0x140d58810, :1343-1349) and ClearPendingPurchases (@0x140d595b0, :1457-1477): basket buys (sourceKind 2) mark each
+    /// answered basket line bought and drop marked lines in reverse index order when the queue finishes or cancels, notifying
+    /// the open market's basket page, while non-basket buys leave the basket untouched.</summary>
+    [Test, GameData]
+    public void BasketPurchasesMarkAndDropBoughtLinesOnFinishAndCancel()
+    {
+        var (_, model) = Tables();
+        var sentBuys = new List<MeretMarketBuy>();
+        var removedIndices = new List<int>();
+        MarketBillParam lastBill = null;
+        var c = new MeratMarketDialogController
+        {
+            OpenTab = 6,
+            Send = _ => { },
+            CloseRegisterDialog = () => { },
+            BlueBalance = () => 10_000,
+            AccountId = () => 10,
+            CharacterId = () => 20,
+            OpenMarketBill = p => lastBill = p,
+            ItemTab = _ => 0,
+            EmptySlotCount = _ => 20,
+            Buyer = new MeratBuyer { HasPlayer = () => true, JobGroup = () => 10, Level = () => 30, LevelCap = () => 99, ServerTime = () => 1500 },
+        };
+        c.Purchases.Send = b => { sentBuys.Add(b); return true; };
+        c.Held.BasketAdded += c.OnBasketAdded;
+        c.Held.BasketRemoved += (key, idx) => { removedIndices.Add(idx); c.OnBasketRemoved(key, idx); };
+        var (host, errs, tick) = Load(c, model);
+
+        static MeratProduct Prem(int id) => new()
+        {
+            Kind = 0,
+            Key = new MeratKey(id, 0),
+            Premium = new MeratPremiumProduct { Id = id, Type = 1, ItemId = 11400003, Grade = 1, JobFlags = 0xfff, Currency = 1, Price = 100, SalePrice = 100, Name = "P" + id },
+        };
+
+        // Add three items to basket (indices 0, 1, 2).
+        var p0 = Prem(8001); var p1 = Prem(8002); var p2 = Prem(8003);
+        Assert.That(c.Held.AddBasketLine(new MeratBasketEntry { Product = p0, Currency = 1 }), Is.True);
+        Assert.That(c.Held.AddBasketLine(new MeratBasketEntry { Product = p1, Currency = 1 }), Is.True);
+        Assert.That(c.Held.AddBasketLine(new MeratBasketEntry { Product = p2, Currency = 1 }), Is.True);
+        tick();
+        Assert.That(c.Held.Basket, Has.Count.EqualTo(3));
+
+        // 1) Multi-line basket buy of indices 0 and 2 via onClickBuyBasketItemAll:
+        //    marks 0 then 2 as answers arrive; on Finish drops 2 then 0 in reverse order, leaving only p1.
+        var arr = host.RT.Construct(host.RT.GetClass("Array"), Array.Empty<object>());
+        host.Invoke(arr, "push", host.Obj(("index", 0)));
+        host.Invoke(arr, "push", host.Obj(("index", 2)));
+        Assert.That(c.OnCallback("onClickBuyBasketItemAll", new object[] { arr }), Is.True);
+        Assert.That(lastBill, Is.Not.Null);
+        Assert.That(lastBill.SourceKind, Is.EqualTo(2));
+        lastBill.Buy(lastBill, new Dictionary<int, long>());
+        Assert.That(sentBuys, Has.Count.EqualTo(1));
+        Assert.That(c.Held.Basket, Has.Count.EqualTo(3), "nothing dropped before answers finish");
+
+        c.Purchases.OnAnswer(new MeretMarketPacket { Mode = 0x1e, Buy = new MeretMarketBuy { Index = 0, PremiumId = 8001 } });
+        Assert.That(sentBuys, Has.Count.EqualTo(2), "second queued row sent after first answers");
+        Assert.That(c.Held.Basket, Has.Count.EqualTo(3), "lines stay until ClearPendingPurchases runs");
+
+        c.Purchases.OnAnswer(new MeretMarketPacket { Mode = 0x1e, Buy = new MeretMarketBuy { Index = 1, PremiumId = 8003 } });
+        Assert.That(removedIndices, Is.EqualTo(new[] { 2, 0 }), "bought basket lines removed in reverse index order");
+        Assert.That(c.Held.Basket.Select(b => b.Product.Key.PremiumId).ToArray(), Is.EqualTo(new[] { 8002 }), "unbought middle line stays");
+
+        // 2) Cancel after partial answer: add p3 (now basket = [p1 (idx 0), p3 (idx 1)]), buy both, answer first, then Cancel.
+        var p3 = Prem(8004);
+        c.Held.AddBasketLine(new MeratBasketEntry { Product = p3, Currency = 1 });
+        removedIndices.Clear();
+        sentBuys.Clear();
+        var arr2 = host.RT.Construct(host.RT.GetClass("Array"), Array.Empty<object>());
+        host.Invoke(arr2, "push", host.Obj(("index", 0)));
+        host.Invoke(arr2, "push", host.Obj(("index", 1)));
+        Assert.That(c.OnCallback("onClickBuyBasketItemAll", new object[] { arr2 }), Is.True);
+        lastBill.Buy(lastBill, new Dictionary<int, long>());
+        c.Purchases.OnAnswer(new MeretMarketPacket { Mode = 0x1e, Buy = new MeretMarketBuy { Index = 0, PremiumId = 8002 } });
+        c.Purchases.Cancel();
+        Assert.That(removedIndices, Is.EqualTo(new[] { 0 }), "answered line 0 dropped on cancel while unanswered line 1 remains");
+        Assert.That(c.Held.Basket.Select(b => b.Product.Key.PremiumId).ToArray(), Is.EqualTo(new[] { 8004 }));
+
+        // 3) Non-basket buy (sourceKind 1) does not drop remaining basket lines.
+        removedIndices.Clear();
+        sentBuys.Clear();
+        Assert.That(c.OpenBuyBill(new[] { (p3, 0L, 1) }, 1, 1), Is.True);
+        lastBill.Buy(lastBill, new Dictionary<int, long>());
+        c.Purchases.OnAnswer(new MeretMarketPacket { Mode = 0x1e, Buy = new MeretMarketBuy { Index = 0, PremiumId = 8004 } });
+        Assert.That(removedIndices, Is.Empty, "non-basket buy never drops basket lines");
+        Assert.That(c.Held.Basket, Has.Count.EqualTo(1));
+
+        // 4) Single-item basket buy via onClickBuyBasketItem drops the bought line.
+        Assert.That(c.OnCallback("onClickBuyBasketItem", new object[] { host.Obj(("index", 0)) }), Is.True);
+        lastBill.Buy(lastBill, new Dictionary<int, long>());
+        c.Purchases.OnAnswer(new MeretMarketPacket { Mode = 0x1e, Buy = new MeretMarketBuy { Index = 0, PremiumId = 8004 } });
+        Assert.That(removedIndices, Is.EqualTo(new[] { 0 }), "single-item basket buy drops index 0");
+        Assert.That(c.Held.Basket, Is.Empty);
+        Assert.That(errs, Is.Empty);
+    }
 }

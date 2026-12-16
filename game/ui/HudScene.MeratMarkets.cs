@@ -126,7 +126,7 @@ public partial class HudScene
         Action<MeratMarketError> errorReceived = null;
         Action<int, int, int, int, bool> searchArrived = null;
         Action<MeratBasketEntry, int> basketAdded = null;
-        Action<int> basketRemoved = null;
+        Action<MeratKey, int> basketRemoved = null;
         Action<MeratRandomPick> randomPick = null;
         Action<int, string, int> gameEventChanged = null;
         if (live != null)
@@ -171,7 +171,7 @@ public partial class HudScene
             saleNotice = () => { if (!c.IsClosed) c.RefreshSellerInfo(); };
             searchArrived = (page, first, last, total, end) => { if (!c.IsClosed) c.ShowSearchPage(page, first, last, total, end); };
             basketAdded = (e, idx) => { if (!c.IsClosed) c.OnBasketAdded(e, idx); };
-            basketRemoved = idx => { if (!c.IsClosed) c.OnBasketRemoved(idx); };
+            basketRemoved = (key, idx) => { if (!c.IsClosed) c.OnBasketRemoved(key, idx); };
             randomPick = pick => { if (!c.IsClosed) c.OnRandomCouponPick(pick); };
             live.MeratHeld.ListsArrived += lists;
             live.MeratHeld.Registered += registered;

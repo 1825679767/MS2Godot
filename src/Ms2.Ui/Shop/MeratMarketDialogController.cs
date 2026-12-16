@@ -135,7 +135,12 @@ public sealed partial class MeratMarketDialogController : UiController
     readonly record struct PendingProductIcon(long UgcId, int Tab, bool OwnShop, SearchQueryKey Query);
     readonly Dictionary<(int Kind, string Key), List<PendingProductIcon>> pendingIcons = new();
 
-    public MeratMarketDialogController() { Unloaded += UnsubscribeImages; }
+    public MeratMarketDialogController()
+    {
+        Unloaded += UnsubscribeImages;
+        Purchases.MarkBasketLineBought = i => Held?.MarkBasketLineBought(i);
+        Purchases.ClearBoughtBasketLines = () => Held?.ClearBoughtBasketLines();
+    }
 
     void UnsubscribeImages()
     {

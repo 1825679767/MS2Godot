@@ -46,6 +46,8 @@ public partial class HudScene
         q.TextKey = key => tables.Common(key) ?? key;
         q.PriceText = (kind, amount) => shopController.CurrencyPriceText(kind, amount);
         q.CloseBill = () => { if (MarketBillOpen) marketBill.Close(); };
+        q.MarkBasketLineBought = live.MeratHeld.MarkBasketLineBought;
+        q.ClearBoughtBasketLines = live.MeratHeld.ClearBoughtBasketLines;
         q.ShowResult = (caption, message, _) =>
         {
             var d = MessageBoxQueue.Create(0, message, null, "");
