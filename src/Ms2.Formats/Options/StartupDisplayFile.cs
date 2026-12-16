@@ -16,6 +16,8 @@ public static class StartupDisplayFile
 {
     /// <summary>The engine's window mode settings (DisplayServer::WindowMode): windowed and full screen.</summary>
     public const int ModeWindowed = 0, ModeFullscreen = 3;
+    /// <summary>Godot display/window/size/initial_position_type values: 1 = Center of Primary Screen, 3 = Center of Other Screen.</summary>
+    public const int PositionCenterPrimary = 1, PositionCenterOtherScreen = 3;
 
     /// <summary>
     /// The file's text. <paramref name="screenMode"/> is the option's screen mode (0 full screen, 1 window, 2 full window),
@@ -28,7 +30,7 @@ public static class StartupDisplayFile
     /// path tracing option) turns on the engine's path tracing switch, which the engine reads once as it starts (it makes its
     /// mesh buffers ray tracing inputs from then on); off, the file has no line for it and the engine keeps its default (off).
     /// </summary>
-    public static string Render(int screenMode, int width, int height, int msaaIndex, bool vsync, int screenWidth, int screenHeight, bool windows, bool pathTracing = false)
+    public static string Render(int screenMode, int width, int height, int msaaIndex, bool vsync, int screenWidth, int screenHeight, bool windows, bool pathTracing = false, int initialScreen = MonitorChoice.Primary)
     {
         var r = new WindowRequest(screenMode == 0, screenMode == 2, width, height);
         int mode, w, h;
@@ -51,10 +53,17 @@ public static class StartupDisplayFile
         sb.Append(inv, $"window/size/window_height_override={h}\n");
         sb.Append(inv, $"window/size/borderless={(borderless ? "true" : "false")}\n");
         sb.Append(inv, $"window/size/always_on_top={(top ? "true" : "false")}\n");
-        // 1 = the middle of the primary screen (the engine's default). Never an absolute position: on Windows that is relative to the
-        // top-left of the whole desktop, not the primary monitor's, so it opens on another monitor when one lies left of or above it.
-        // A popup of the primary's size is centred exactly on the primary's origin; ScreenMode.Apply puts a smaller one on it.
-        sb.Append("window/size/initial_position_type=1\n");
+        // 1 = the middle of the primary screen (the engine's default); 3 = the middle of initial_screen (explicit monitor choice).
+        // Never an absolute position: on Windows that is relative to the top-left of the whole desktop, not the monitor's.
+        if (initialScreen >= 0)
+        {
+            sb.Append(inv, $"window/size/initial_position_type={PositionCenterOtherScreen}\n");
+            sb.Append(inv, $"window/size/initial_screen={initialScreen}\n");
+        }
+        else
+        {
+            sb.Append(inv, $"window/size/initial_position_type={PositionCenterPrimary}\n");
+        }
         sb.Append(inv, $"window/vsync/vsync_mode={(vsync ? 1 : 0)}\n\n");
         sb.Append("[rendering]\n\n");
         sb.Append(inv, $"anti_aliasing/quality/msaa_3d={MsaaSetting(GraphicOptionTable.GetMultisampleValue(msaaIndex))}\n");

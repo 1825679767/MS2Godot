@@ -248,7 +248,7 @@ public class GameOptionDialogTests
             Assert.That(o.Note, Does.EndWith(o.Key switch
             {
                 "path_tracing" or "update_check" => "Applies after a restart.",
-                "fsr" or "hdr_output" or "streamer_mode" or "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file" or "screenshot_png" or "original_hit_shake" => "Applies at once.",
+                "fsr" or "hdr_output" or "remember_utility_panels" or "streamer_mode" or "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file" or "screenshot_png" or "original_hit_shake" => "Applies at once.",
                 var k when k.StartsWith("alert_", StringComparison.Ordinal) => "Applies at once.",
                 _ => "Applies on the next map.",
             }), o.Key);
@@ -1608,5 +1608,201 @@ public class GameOptionDialogTests
         Assert.That(page.HasChanges(), Is.EqualTo(1));
         page.Save();
         Assert.That(page.HasChanges(), Is.Zero);
+    }
+
+    sealed class FilterAndClearKeys : IKeyTable
+    {
+        public const long Jump = 200001, Sit = 200002, Locked = 200003, PadOnly = 200004, Shoulder = 0xc3501;
+        public readonly Dictionary<int, (long Action, int Priority)> Bound = new()
+        {
+            [0x39] = (Jump, 0),
+            [0x26] = (Jump, 1),
+            [0x9a] = (Jump, 2),
+            [0x1f] = (Sit, 0),
+            [0x9b] = (Sit, 2),
+            [0x10] = (Locked, 0),
+            [0x9c] = (PadOnly, 2),
+            [0x96] = (Shoulder, 2),
+        };
+        public IReadOnlyList<KeySetting> GetSettingList(int c) => c switch
+        {
+            9 => new[]
+            {
+                new KeySetting(Jump, 2, 0, 0, 0),
+                new KeySetting(Sit, 2, 0, 0, 0),
+                new KeySetting(Locked, 2, 1, 1, 1),
+                new KeySetting(Shoulder, 2, 1, 1, 0),
+            },
+            12 => new[] { new KeySetting(PadOnly, 2, 1, 1, 0) },
+            _ => null,
+        };
+        public KeySetting FindSettingParam(long a)
+        {
+            foreach (int c in new[] { 9, 12 })
+                foreach (var s in GetSettingList(c))
+                    if (s.Action == a) return s;
+            return null;
+        }
+        public int FindKeyByActionAndPriority(long a, int p)
+        {
+            foreach (var (k, v) in Bound) if (v.Action == a && v.Priority == p) return k;
+            return 0;
+        }
+        public string GetKeyName(int k) => k switch
+        {
+            0x39 => "Space",
+            0x26 => "L",
+            0x1f => "S",
+            0x10 => "Q",
+            0x9a => "PadA",
+            0x9b => "PadB",
+            0x9c => "PadX",
+            0x96 => "PadLB",
+            _ => "",
+        };
+        public string ActionName(long a) => a switch
+        {
+            Jump => "Jump",
+            Sit => "Sit Down",
+            Locked => "Fixed Action",
+            PadOnly => "Pad Interact",
+            Shoulder => "Combo Prefix",
+            _ => "",
+        };
+        public bool IsPrefixOnlyAction(long a) => a == Shoulder;
+        public bool BindEdited(int key, int type, long action, int priority, int oldKey)
+        {
+            if (action == 0) { Bound.Remove(key); return true; }
+            Bound[key] = (action, priority);
+            return true;
+        }
+    }
+
+    [Test]
+    public void InputPageFiltersByActionOrBindingAndClearsKeyboardAndPadRows()
+    {
+        var keys = new FilterAndClearKeys();
+        var h = new FakeHost { Keys = keys };
+        h.Features.Add(0xb5);   // gamepad enabled
+        var (d, _) = Open(h);
+        // With 0xb5: page 8 is GamePad, page 9 is Action (tab 9), page 12 is Gamepad keys (tab 12).
+        d.Call("OnOpenTab", 9);
+        d.Call("OnTabInit", 9);
+        var actionPage = (InputOptionPage)d.GetPageByIndex(9);
+        Assert.That(h.T.KeyRows[9].Count, Is.EqualTo(4));
+        Assert.That(h.T.KeyRows[9][0].IsClearable(), Is.True, "Jump has unlocked bindings");
+        Assert.That(h.T.KeyRows[9][2].IsClearable(), Is.False, "Locked row cannot be cleared");
+        Assert.That(h.T.KeyRows[9][3].IsClearable(), Is.False, "Prefix-only shoulder row cannot be cleared");
+
+        // Filter by action name (case-insensitive)
+        d.Call("onKeyFilter", "sit");
+        Assert.That(h.T.KeyRows[9].Select(r => r.Label), Is.EqualTo(new[] { "Sit Down" }));
+        // Filter by keyboard binding name
+        d.Call("onKeyFilter", "space");
+        Assert.That(h.T.KeyRows[9].Select(r => r.Label), Is.EqualTo(new[] { "Jump" }));
+        // Filter by gamepad binding name
+        d.Call("onKeyFilter", "padb");
+        Assert.That(h.T.KeyRows[9].Select(r => r.Label), Is.EqualTo(new[] { "Sit Down" }));
+        // Clear filter restores all rows
+        d.Call("onKeyFilter", "");
+        Assert.That(h.T.KeyRows[9].Count, Is.EqualTo(4));
+
+        // Clear single keyboard primary slot via onClearKey
+        d.Call("onClearKey", FilterAndClearKeys.Jump.ToString(), 0);
+        Assert.That(keys.FindKeyByActionAndPriority(FilterAndClearKeys.Jump, 0), Is.Zero);
+        Assert.That(keys.FindKeyByActionAndPriority(FilterAndClearKeys.Jump, 1), Is.EqualTo(0x26), "secondary kept");
+        Assert.That(keys.FindKeyByActionAndPriority(FilterAndClearKeys.Jump, 2), Is.EqualTo(0x9a), "pad kept");
+        Assert.That(actionPage.HasChanges(), Is.EqualTo(1));
+        Assert.That(h.Log, Does.Contain("apply True"));
+
+        // Clear entire row (remaining secondary + pad) via onClearRow
+        d.Call("onClearRow", FilterAndClearKeys.Jump.ToString());
+        Assert.That(keys.FindKeyByActionAndPriority(FilterAndClearKeys.Jump, 1), Is.Zero);
+        Assert.That(keys.FindKeyByActionAndPriority(FilterAndClearKeys.Jump, 2), Is.Zero);
+        Assert.That(h.T.KeyRows[9][0].IsClearable(), Is.False, "no bound unlocked keys remain");
+
+        // Locked row and prefix-only shoulder row refuse clear
+        Assert.That(actionPage.ClearRow(FilterAndClearKeys.Locked.ToString()), Is.False);
+        Assert.That(keys.FindKeyByActionAndPriority(FilterAndClearKeys.Locked, 0), Is.EqualTo(0x10));
+        Assert.That(actionPage.ClearRow(FilterAndClearKeys.Shoulder.ToString()), Is.False);
+        Assert.That(keys.FindKeyByActionAndPriority(FilterAndClearKeys.Shoulder, 2), Is.EqualTo(0x96));
+
+        // Gamepad category tab (category 12, tab index 12) also filters and clears pad rows
+        d.Call("OnOpenTab", 12);
+        d.Call("OnTabInit", 12);
+        Assert.That(h.T.KeyRows[12].Count, Is.EqualTo(1));
+        Assert.That(h.T.KeyRows[12][0].IsClearable(), Is.True);
+        d.Call("onKeyFilter", "padx");
+        Assert.That(h.T.KeyRows[12].Count, Is.EqualTo(1));
+        d.Call("onKeyFilter", "nomatch");
+        Assert.That(h.T.KeyRows[12].Count, Is.Zero);
+        d.Call("onKeyFilter", "");
+        d.Call("onClearRow", FilterAndClearKeys.PadOnly.ToString());
+        Assert.That(keys.FindKeyByActionAndPriority(FilterAndClearKeys.PadOnly, 2), Is.Zero);
+        Assert.That(h.T.KeyRows[12][0].IsClearable(), Is.False);
+    }
+
+    sealed class DisconnectedMonitorStore : IExperimentalStore
+    {
+        public int Monitor = 1;   // saved Monitor 2, now unplugged (only monitor 0 is connected)
+        public readonly List<string> Saved = new();
+        public bool Get(string key) => false;
+        public string Lock(string key) => null;
+        public void Save(IReadOnlyList<KeyValuePair<string, bool>> values) { }
+        public IReadOnlyList<(string Label, int Index)> Choices(string key) => key == "monitor"
+            ? MonitorChoice.BuildRows(new[] { new MonitorInfo(0, 1920, 1080, true) })
+            : null;
+        public int GetChoice(string key) => key == "monitor" ? Monitor : MonitorChoice.Primary;
+        public void SaveChoices(IReadOnlyList<KeyValuePair<string, int>> values)
+        {
+            foreach (var (k, v) in values) { if (k == "monitor") Monitor = v; Saved.Add($"{k}={v}"); }
+        }
+    }
+
+    [Test]
+    public void DisconnectedSavedMonitorKeepsExperimentalPageCleanOnOpen()
+    {
+        var store = new DisconnectedMonitorStore { Monitor = 1 };
+        var h = new FakeHost { OwnTabIndex = 13 };
+        var d = new GameOptionDialog(h);
+        var page = new ExperimentalOptionPage(store);
+        d.AddOwnPage(page);
+        d.OnLoadComplete();
+        d.Call("OnOpenTab", 13);
+        d.Call("OnTabInit", 13);
+        Assert.That(d.IsNoPageChanged(), Is.True, "opening Experimental with a disconnected saved monitor must not mark the page dirty");
+        Assert.That(page.HasChanges(), Is.Zero);
+        Assert.That(h.T.GetSelectedItemIndex("m_monitor"), Is.EqualTo(1), "disconnected saved monitor remains selected");
+
+        // Explicitly switching to Primary (row 0 -> Index -1) marks the page dirty and saves -1.
+        h.T.SetSelectedIndex("m_monitor", 0);
+        Assert.That(d.IsNoPageChanged(), Is.False);
+        Assert.That(page.HasChanges(), Is.EqualTo(1));
+        d.Call("OnSave");
+        Assert.That(store.Saved, Is.EqualTo(new[] { "monitor=-1" }));
+        Assert.That(store.Monitor, Is.EqualTo(MonitorChoice.Primary));
+    }
+
+    [Test]
+    public void ClearKeyAndClearRowIgnoreCallsWhileConflictConfirmIsActive()
+    {
+        var (d, h, page, keys) = OpenKeyEdit();
+        keys.Bound[0x27] = (EditKeys.Jump, 1);
+
+        // Begin editing Jump primary (0x26), then press Sit's bound key (0x1f) to trigger the 0x84f conflict confirm box.
+        d.Call("onFocusInPrimary", "200001");
+        Assert.That(d.OnKeyId(0x1f), Is.True);
+        Assert.That(h.TextBoxes.Count, Is.EqualTo(1), "conflict confirmation box is active");
+
+        // Programmatic ClearKey / ClearRow must refuse while confirm is active so the pending edit is not cancelled.
+        Assert.That(page.ClearKey("200001", 1), Is.False);
+        Assert.That(page.ClearRow("200002"), Is.False);
+        Assert.That(keys.FindKeyByActionAndPriority(EditKeys.Jump, 1), Is.EqualTo(0x27), "secondary untouched during confirm");
+        Assert.That(keys.FindKeyByActionAndPriority(EditKeys.Sit, 0), Is.EqualTo(0x1f), "conflicting row untouched during confirm");
+
+        // Answering YES on the still-active conflict box completes the swap as intended.
+        page.OnMessage("31", 0);
+        Assert.That(keys.FindKeyByActionAndPriority(EditKeys.Jump, 0), Is.EqualTo(0x1f));
+        Assert.That(keys.FindKeyByActionAndPriority(EditKeys.Sit, 0), Is.Zero);
     }
 }

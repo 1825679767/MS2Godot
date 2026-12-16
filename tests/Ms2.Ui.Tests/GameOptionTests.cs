@@ -89,7 +89,8 @@ public class GameOptionTests
         public GameOption.CharacterFlag MouseControlFlag { get; } = GameOption.CharacterFlag.MouseControl();
         public GameOption.CharacterFlag LearningQuestFlag { get; } = GameOption.CharacterFlag.LearningQuest();
         public bool MouseCameraMode => false;
-        public IKeyTable Keys => keyTable ??= new KeyTable(packs, "en");
+        public IKeyTable OverrideKeys;
+        public IKeyTable Keys => OverrideKeys ?? (keyTable ??= new KeyTable(packs, "en"));
         static KeyTable keyTable { get => keyTableBySet.Value; set => keyTableBySet.Value = value; }
         static readonly PerDataSet<KeyTable> keyTableBySet = new();
         public int Region => 0;
@@ -341,6 +342,7 @@ public class GameOptionTests
         Assert.That(store.Actions, Is.EqualTo(new[] { "export_settings", "import_settings" }));
         foreach (var ch in ExperimentalOptionPage.Choices)
         {
+            if (!page.Has(ch.Key)) continue;
             var dd = h.Invoke(h.Entity, "getTabChild", ch.Control, -1);
             Assert.That(Rt.IsNullish(dd), Is.False, ch.Key + " dropdown exists");
             var note = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName(ch.Control), -1);
@@ -804,5 +806,229 @@ public class GameOptionTests
         Assert.That(host.Movie.GetValue("m_sliderUI"), Is.EqualTo(shown));
         Assert.That(host.Dialog.IsNoPageChanged(), Is.True, "nothing was touched");
         Assert.That(((Ms2.Formats.Options.InterfaceOptionPage)host.Dialog.GetPageByIndex(2)).State.UIScale, Is.EqualTo(kept).Within(1e-5f));
+    }
+
+    [Test]
+    [GameData]
+    public void KeySettingsPageHasFilterInputAndClearActionForKeyboardAndPadRows()
+    {
+        // Use a dedicated KeyTable instance so clearing bindings never mutates the shared fixture KeyTable.
+        KeyTable localKeys = null;
+        var (h, host) = Load(0, setup: x =>
+        {
+            x.Features.Add(0xb5);   // gamepad enabled so both keyboard and pad columns/tabs exist
+            localKeys = new KeyTable(packs, "en");
+            x.OverrideKeys = localKeys;
+            x.Dialog = new GameOptionDialog(x);
+            x.Movie.Dialog = x.Dialog;
+        });
+        var option = h.Get(h.Entity, "m_option");
+        // Select Input tab (option button 3), category 1 (Action key list, tab index 9 with 0xb5).
+        h.Set(option, "selectedIndex", 3);
+        h.Invoke(h.Entity, "onOption", (object)null);
+        for (int i = 0; i < 5; i++) h.Player.Tick();
+        var cat = h.Get(h.Entity, "m_category");
+        h.Set(cat, "selectedIndex", 1);
+        h.Invoke(h.Entity, "onCategory", (object)null);
+        for (int i = 0; i < 5; i++) h.Player.Tick();
+
+        var tab = h.Invoke(h.Entity, "getTabComponent", host.Dialog.Tab);
+        var filter = h.Invoke(tab, "getChildByName", "m_keyFilter");
+        var clearFilter = h.Invoke(tab, "getChildByName", "m_keyFilterClear");
+        var list = h.Invoke(h.Entity, "getTabChild", "m_keyList", host.Dialog.Tab);
+        Assert.That(Rt.IsNullish(filter), Is.False, "m_keyFilter created on input tab");
+        Assert.That(Rt.IsNullish(clearFilter), Is.False, "m_keyFilterClear created on input tab");
+        Assert.That(Rt.IsNullish(list), Is.False);
+
+        int fullCount = Rt.ToInt32(h.Get(h.Get(list, "dataProvider"), "length"));
+        Assert.That(fullCount, Is.GreaterThan(5));
+
+        // Inspect first renderer geometry and m_clear presence.
+        var r0 = h.Invoke(list, "getRendererAt", 0) as AsObject;
+        Assert.That(r0, Is.Not.Null, "first renderer exists");
+        var mClear0 = h.Invoke(r0, "getChildByName", "m_clear");
+        Assert.That(Rt.IsNullish(mClear0), Is.False, "per-row m_clear button created");
+        var mPrimary = h.Get(r0, "m_primary");
+        var mSecondary = h.Get(r0, "m_secondary");
+        var mThirdly = h.Get(r0, "m_thirdly");
+        double listW = Rt.ToNumber(h.Get(list, "width"));
+        double rScaleX = Rt.ToNumber(h.Get(r0, "scaleX"));
+        double thirdlyX = Rt.ToNumber(h.Get(mThirdly, "x"));
+        double thirdlyW = Rt.ToNumber(h.Get(mThirdly, "width"));
+        double clrX = Rt.ToNumber(h.Get(mClear0, "x"));
+        double clrW = Rt.ToNumber(h.Get(mClear0, "width"));
+        TestContext.WriteLine($"listW={listW} listY={Rt.ToNumber(h.Get(list, "y"))} rScaleX={rScaleX:F4} " +
+            $"primary=({Rt.ToNumber(h.Get(mPrimary, "x"))},{Rt.ToNumber(h.Get(mPrimary, "width"))}) " +
+            $"secondary=({Rt.ToNumber(h.Get(mSecondary, "x"))},{Rt.ToNumber(h.Get(mSecondary, "width"))}) " +
+            $"thirdly=({thirdlyX},{thirdlyW}) clear=({clrX},{clrW}) scaledRight={(clrX + clrW) * rScaleX:F2}");
+        Assert.That(clrX, Is.GreaterThanOrEqualTo(thirdlyX + thirdlyW), "m_clear does not overlap m_thirdly");
+        Assert.That((clrX + clrW) * rScaleX, Is.LessThanOrEqualTo(listW), "m_clear right edge fits inside m_keyList after renderer.scaleX");
+
+        // Find a clearable row in the dataProvider and filter to it by label.
+        var dp = h.Get(list, "dataProvider");
+        int targetIdx = -1;
+        string targetLabel = null;
+        object targetGuid = null;
+        for (int i = 0; i < fullCount; i++)
+        {
+            var row = h.Invoke(dp, "requestItemAt", i);
+            if (!Rt.ToBoolean(h.Get(row, "canClear"))) continue;
+            string lbl = Rt.ToString(h.Get(row, "label")) ?? "";
+            if (lbl.Length < 2) continue;
+            targetIdx = i;
+            targetLabel = lbl;
+            targetGuid = h.Get(row, "keyGUID");
+            break;
+        }
+        Assert.That(targetIdx, Is.GreaterThanOrEqualTo(0), "at least one clearable row exists");
+
+        // Typing into m_keyFilter filters rows without enabling m_apply.
+        host.Log.Clear();
+        h.Set(filter, "text", targetLabel);
+        h.Invoke(filter, "dispatchEvent", h.RT.Construct(h.RT.GetClass("flash.events.Event"), new object[] { "change" }));
+        for (int i = 0; i < 3; i++) h.Player.Tick();
+        int filteredCount = Rt.ToInt32(h.Get(h.Get(list, "dataProvider"), "length"));
+        Assert.That(filteredCount, Is.GreaterThan(0).And.LessThan(fullCount), "filter narrows key list");
+        Assert.That(Rt.ToBoolean(h.Get(h.Child("m_apply"), "enabled")), Is.False, "filtering does not enable Apply");
+
+        // Clicking m_clear on the filtered row unbinds its unlocked keys and enables Apply.
+        var rFiltered = h.Invoke(list, "getRendererAt", 0) as AsObject;
+        var clearRowBtn = h.Invoke(rFiltered, "getChildByName", "m_clear");
+        Assert.That(Rt.ToBoolean(h.Get(clearRowBtn, "enabled")), Is.True);
+        h.Invoke(clearRowBtn, "dispatchEvent", h.RT.Construct(h.RT.GetClass("flash.events.MouseEvent"), new object[] { "click" }));
+        for (int i = 0; i < 3; i++) h.Player.Tick();
+        long action = long.Parse(Rt.ToString(targetGuid));
+        var param = localKeys.FindSettingParam(action);
+        if (param.PrimaryLocked == 0) Assert.That(localKeys.FindKeyByActionAndPriority(action, 0), Is.Zero, "primary unbound");
+        if (param.SecondaryLocked == 0) Assert.That(localKeys.FindKeyByActionAndPriority(action, 1), Is.Zero, "secondary unbound");
+        if (param.ThirdlyLocked == 0 && !KeyTable.IsPrefixOnlyAction(action)) Assert.That(localKeys.FindKeyByActionAndPriority(action, 2), Is.Zero, "pad unbound");
+        Assert.That(host.Log, Does.Contain("apply True"));
+
+        // Clicking m_keyFilterClear restores the full list.
+        h.Invoke(clearFilter, "dispatchEvent", h.RT.Construct(h.RT.GetClass("flash.events.MouseEvent"), new object[] { "click" }));
+        for (int i = 0; i < 3; i++) h.Player.Tick();
+        Assert.That(Rt.ToInt32(h.Get(h.Get(list, "dataProvider"), "length")), Is.EqualTo(fullCount));
+
+        // Gamepad category (category index 4 with 0xb5) also gets m_keyFilter and m_clear, and clears a pad binding.
+        h.Set(cat, "selectedIndex", 4);
+        h.Invoke(h.Entity, "onCategory", (object)null);
+        for (int i = 0; i < 5; i++) h.Player.Tick();
+        var padTab = h.Invoke(h.Entity, "getTabComponent", host.Dialog.Tab);
+        Assert.That(Rt.IsNullish(h.Invoke(padTab, "getChildByName", "m_keyFilter")), Is.False, "pad tab also gets filter");
+        var padList = h.Invoke(h.Entity, "getTabChild", "m_keyList", host.Dialog.Tab);
+        var padDp = h.Get(padList, "dataProvider");
+        int padCount = Rt.ToInt32(h.Get(padDp, "length"));
+        Assert.That(padCount, Is.GreaterThan(0), "gamepad category has rows");
+        var padRow0 = h.Invoke(padList, "getRendererAt", 0) as AsObject;
+        Assert.That(Rt.IsNullish(h.Invoke(padRow0, "getChildByName", "m_clear")), Is.False, "pad row also gets m_clear");
+        // Find a clearable pad row, filter to it, and unbind via rightClick on m_thirdly.
+        for (int i = 0; i < padCount; i++)
+        {
+            var row = h.Invoke(padDp, "requestItemAt", i);
+            if (!Rt.ToBoolean(h.Get(row, "canClear"))) continue;
+            string lbl = Rt.ToString(h.Get(row, "label")) ?? "";
+            string guidStr = Rt.ToString(h.Get(row, "keyGUID")) ?? "";
+            if (lbl.Length < 2 || !long.TryParse(guidStr, out long padAct)) continue;
+            if (localKeys.FindKeyByActionAndPriority(padAct, 2) == 0) continue;
+            var padFilter = h.Invoke(padTab, "getChildByName", "m_keyFilter");
+            h.Set(padFilter, "text", lbl);
+            h.Invoke(padFilter, "dispatchEvent", h.RT.Construct(h.RT.GetClass("flash.events.Event"), new object[] { "change" }));
+            for (int k = 0; k < 3; k++) h.Player.Tick();
+            var rPad = h.Invoke(padList, "getRendererAt", 0) as AsObject;
+            var btn3 = h.Get(rPad, "m_thirdly");
+            h.Invoke(btn3, "dispatchEvent", h.RT.Construct(h.RT.GetClass("flash.events.MouseEvent"), new object[] { "rightClick" }));
+            for (int k = 0; k < 3; k++) h.Player.Tick();
+            Assert.That(localKeys.FindKeyByActionAndPriority(padAct, 2), Is.Zero, "pad binding unbound via right-click");
+            break;
+        }
+    }
+
+    sealed class MonitorStore : IExperimentalStore
+    {
+        public int Monitor = MonitorChoice.Primary;
+        public readonly List<string> Saved = new();
+        public bool Get(string key) => false;
+        public string Lock(string key) => null;
+        public void Save(IReadOnlyList<KeyValuePair<string, bool>> values) { }
+        public IReadOnlyList<(string Label, int Index)> Choices(string key) => key == "monitor"
+            ? MonitorChoice.BuildRows(new[] { new MonitorInfo(0, 2560, 1440, true), new MonitorInfo(1, 1920, 1080, false) })
+            : null;
+        public int GetChoice(string key) => key == "monitor" ? Monitor : MonitorChoice.Primary;
+        public void SaveChoices(IReadOnlyList<KeyValuePair<string, int>> values)
+        {
+            foreach (var (k, v) in values) { if (k == "monitor") Monitor = v; Saved.Add($"{k}={v}"); }
+        }
+    }
+
+    [Test]
+    [GameData]
+    public void ExperimentalPageMonitorDropdownRendersAndSaves()
+    {
+        var store = new MonitorStore();
+        ExperimentalOptionPage page = null;
+        var (h, host) = Load(0, setup: x => x.Dialog.AddOwnPage(page = new ExperimentalOptionPage(store)));
+        var option = h.Get(h.Entity, "m_option");
+        h.Set(option, "selectedIndex", 5);
+        h.Invoke(h.Entity, "onOption", (object)null);
+        for (int i = 0; i < 5; i++) h.Player.Tick();
+
+        var c = host.Movie;
+        Assert.That(c.OwnTab, Is.Not.Null);
+        Assert.That(c.GetSelectedItemIndex("m_monitor"), Is.EqualTo(MonitorChoice.Primary));
+        var note = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName("m_monitor"), -1);
+        Assert.That(Rt.IsNullish(note), Is.False);
+        Assert.That(Rt.ToNumber(h.Get(note, "textWidth")), Is.LessThan(Rt.ToNumber(h.Get(note, "width")) - 4), "monitor note fits");
+
+        // Select Monitor 2 (row index 2 -> item index 1) and Apply.
+        c.SetSelectedIndex("m_monitor", 2);
+        Assert.That(c.GetSelectedItemIndex("m_monitor"), Is.EqualTo(1));
+        Assert.That(c.OnCallback("OnSave", Array.Empty<object>()), Is.True);
+        Assert.That(store.Saved, Is.EqualTo(new[] { "monitor=1" }));
+        Assert.That(store.Monitor, Is.EqualTo(1));
+        Assert.That(page.HasChanges(), Is.Zero);
+
+        // Reload dialog: persisted monitor 1 shows selected (row index 2).
+        page.Open(0);
+        host.Dialog.OpenTab(host.Dialog.OwnIndex);
+        Assert.That(c.GetSelectedItemIndex("m_monitor"), Is.EqualTo(1));
+
+        // The Experimental tab has more rows than the 524px viewport: its GameOptionTab must report height > 524
+        // so m_scrollBar enables and scrolls down to Display monitor at the bottom, and the monitor label must not
+        // overlap the dropdown box.
+        Assert.That(Rt.ToNumber(h.Get(c.OwnTab, "height")), Is.GreaterThan(524));
+        var monLabel = h.Invoke(h.Entity, "getTabChild", "m_monitorLabel", -1);
+        var monDd = h.Invoke(h.Entity, "getTabChild", "m_monitor", -1);
+        double labelRight = Rt.ToNumber(h.Get(monLabel, "x")) + Rt.ToNumber(h.Get(monLabel, "textWidth"));
+        double monX = Rt.ToNumber(h.Get(monDd, "x"));
+        Assert.That(monX, Is.GreaterThanOrEqualTo(labelRight + 8), "m_monitor dropdown clears its label");
+        // Opening m_monitor must construct its real popup list (copied from m_resolution's inspectable properties).
+        h.Invoke(monDd, "open");
+        for (int i = 0; i < 2; i++) h.Player.Tick();
+        var ani = h.Get(monDd, "m_dropdownAni");
+        Assert.That(Rt.IsNullish(ani), Is.False, "m_monitor created m_dropdownAni");
+        var dummy = h.Get(ani, "m_dummy");
+        Assert.That(Rt.ToInt32(h.Get(dummy, "numChildren")), Is.GreaterThanOrEqualTo(1), "m_monitor opens a real dropdown list");
+        h.Invoke(monDd, "close");
+        var sb = h.Get(h.Entity, "m_scrollBar");
+        Assert.That(Rt.ToBoolean(h.Get(sb, "enabled")), Is.True, "m_scrollBar enabled on Experimental tab");
+        h.Set(sb, "position", 15);
+        for (int i = 0; i < 3; i++) h.Player.Tick();
+        Assert.That(Rt.ToNumber(h.Get(c.OwnTab, "y")), Is.LessThan(0), "Experimental tab scrolls when m_scrollBar moves");
+
+        // Verify standard UIComponent setSize call, position-based menuDirection, and filter-clear key-edit cancel.
+        Assert.That(GameOptionController.DropdownMenuDirection(120), Is.EqualTo("down"));
+        Assert.That(GameOptionController.DropdownMenuDirection(450), Is.EqualTo("up"));
+        var root = FindRepoRoot();
+        var ctrlSrc = File.ReadAllText(Path.Combine(root, "src/Ms2.Ui/Hud/GameOptionController.cs"));
+        Assert.That(ctrlSrc, Does.Contain("Host.Invoke(tab, \"setSize\", Math.Max(490.0, Rt.ToNumber(Host.Get(graphic, \"width\"))), y);"));
+        Assert.That(ctrlSrc, Does.Not.Contain("Host.Set(dd, \"menuDirection\", \"up\");"), "menuDirection must depend on row y, not be hardcoded");
+        Assert.That(ctrlSrc, Does.Contain("Dialog?.Call(\"onCancelKeyEdit\");"), "m_keyFilterClear click cancels active key edit");
+    }
+
+    static string FindRepoRoot()
+    {
+        for (var d = new DirectoryInfo(TestContext.CurrentContext.TestDirectory); d != null; d = d.Parent)
+            if (File.Exists(Path.Combine(d.FullName, "MS2Godot.sln"))) return d.FullName;
+        throw new DirectoryNotFoundException("MS2Godot.sln not found");
     }
 }

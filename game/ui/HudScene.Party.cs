@@ -119,7 +119,7 @@ public partial class HudScene
         if (partyBook == null) return;
         if (live != null) live.PartyWindowOpen = () => PartyWindowOpen;
         if (live != null) WatchClubs(live);
-        Action opened = OpenParty;
+        Action opened = () => { OpenParty(); PartyDpsOnEntry(); };
         Action closed = () => { if (PartyWindowOpen) party.Close(); };
         Action<PartyMember> added = m => { if (PartyWindowOpen) party.AddMember(m); };
         Action<PartyMember> removed = m => { if (PartyWindowOpen) party.RemoveMember(m); };

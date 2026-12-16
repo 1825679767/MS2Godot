@@ -23,6 +23,8 @@ public sealed class ExperimentalOptions : IExperimentalStore
     /// <summary>The engine's denoiser plugin as it reported at start (PathTracer.Denoiser). Asked only with the engine's
     /// path tracing switch on (<see cref="Shown"/>).</summary>
     public Func<PathTracer.DenoiserPlugin> Plugin = PluginStatus;
+    /// <summary>Invoked when the player toggles <c>remember_utility_panels</c> so open HUD panels update immediately.</summary>
+    public Action<bool> RememberUtilityPanelsChanged;
 
     static PathTracer.DenoiserPlugin PluginStatus() => PathTracer.Denoiser;
 
@@ -60,6 +62,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "alert_own_death" => Settings.AlertOwnDeath,
         "streamer_mode" => Settings.StreamerMode,
         "update_check" => Settings.UpdateCheck,
+        "remember_utility_panels" => Settings.RememberUtilityPanels,
         "chat_timestamps" => Settings.ChatTimestampsEnabled,
         "chat_timestamp_seconds" => Settings.ChatTimestampSeconds,
         "chat_copy" => Settings.ChatCopy,
@@ -105,6 +108,10 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "alert_own_death": Settings.AlertOwnDeath = on; break;
             case "streamer_mode": Settings.StreamerMode = on; break;
             case "update_check": Settings.UpdateCheck = on; break;
+            case "remember_utility_panels":
+                Settings.RememberUtilityPanels = on;
+                RememberUtilityPanelsChanged?.Invoke(on);
+                break;
             case "chat_timestamps": Settings.ChatTimestampsEnabled = on; break;
             case "chat_timestamp_seconds": Settings.ChatTimestampSeconds = on; break;
             case "chat_copy": Settings.ChatCopy = on; break;
@@ -134,6 +141,24 @@ public sealed class ExperimentalOptions : IExperimentalStore
 
     public string Lock(string key)
     {
+        if (key == "monitor")
+        {
+            return Settings.SourceOfMonitor() switch
+            {
+                Settings.Source.Environment => "Set by the environment (MS2_MONITOR).",
+                Settings.Source.LocalCfg => "Set in local.cfg.",
+                _ => null,
+            };
+        }
+        if (key == "remember_utility_panels")
+        {
+            return Settings.SourceOfRememberUtilityPanels() switch
+            {
+                Settings.Source.Environment => "Set by the environment (MS2_REMEMBER_UTILITY_PANELS).",
+                Settings.Source.LocalCfg => "Set in local.cfg.",
+                _ => null,
+            };
+        }
         if (IsChatKey(key))
             return Settings.SourceOfChatOption(key) == Settings.Source.LocalCfg ? "Set in local.cfg." : null;
         if (IsCombatKey(key))
@@ -164,8 +189,12 @@ public sealed class ExperimentalOptions : IExperimentalStore
         };
     }
 
+    public IReadOnlyList<(string Label, int Index)> Choices(string key) =>
+        key == "monitor" ? MonitorChoice.BuildRows(ScreenMode.AvailableMonitors()) : null;
+
     public int GetChoice(string key) => key switch
     {
+        "monitor" => Settings.Monitor,
         "damage_text_scale" => ReadabilityOptions.DamageTextScaleToIndex(Settings.DamageTextScale),
         "colour_blind" => (int)Settings.ColourBlind,
         _ => throw new ArgumentException("no experimental choice " + key),
@@ -177,7 +206,14 @@ public sealed class ExperimentalOptions : IExperimentalStore
         cfg.Load(Settings.UserConfig);
         foreach (var (key, index) in values)
         {
-            if (key == "damage_text_scale")
+            if (key == "monitor")
+            {
+                Settings.Monitor = index;
+                cfg.SetValue("display", "monitor", MonitorChoice.Format(Settings.Monitor));
+                ScreenMode.SetMonitor(Settings.Monitor);
+                GD.Print($"options: display monitor {MonitorChoice.Format(Settings.Monitor)}");
+            }
+            else if (key == "damage_text_scale")
             {
                 int step = ReadabilityOptions.DamageTextScaleFromIndex(index);
                 cfg.SetValue("readability", key, ReadabilityOptions.DamageTextScaleName(step));
@@ -246,6 +282,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 // A row that stays checked is not written, so a mode the file names (performance...) is kept.
                 cfg.SetValue("render", key, on ? FsrScaling.Name(FsrScaling.Quality) : "off");
             }
+            else if (key == "remember_utility_panels") cfg.SetValue("ui", key, on);
             else cfg.SetValue(SectionOf(key), key, on);
             GD.Print($"options: experimental {key} {(on ? "on" : "off")}");
         }

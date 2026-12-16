@@ -35,7 +35,59 @@ public static class ScreenMode
 
     static bool Headless => DisplayServer.GetName() == "headless";
     static Window Root => (Engine.GetMainLoop() as SceneTree)?.Root;
-    static int Screen => DisplayServer.GetPrimaryScreen();
+
+    /// <summary>Active target monitor index: resolves <see cref="Settings.Monitor"/> against the connected screens,
+    /// defaulting to the primary monitor when unset or disconnected (intentional QoL extension over the original client's
+    /// primary-monitor-only placement, windowservice.cpp:291-375).</summary>
+    public static int Screen => Headless ? 0
+        : MonitorChoice.Resolve(Settings.Monitor, DisplayServer.GetScreenCount(), DisplayServer.GetPrimaryScreen());
+
+    /// <summary>Connected monitors reported by DisplayServer for the Display monitor selector.</summary>
+    public static List<MonitorInfo> AvailableMonitors()
+    {
+        var list = new List<MonitorInfo>();
+        if (Headless) return list;
+        int count = DisplayServer.GetScreenCount();
+        int primary = DisplayServer.GetPrimaryScreen();
+        for (int i = 0; i < count; i++)
+        {
+            var sz = DisplayServer.ScreenGetSize(i);
+            list.Add(new MonitorInfo(i, sz.X, sz.Y, i == primary));
+        }
+        return list;
+    }
+
+    /// <summary>Changes the target monitor live (without restart): updates <see cref="Settings.Monitor"/>, moves/re-applies
+    /// the game window on the chosen monitor for both full screen and windowed modes, and refreshes startup_display.cfg.</summary>
+    public static void SetMonitor(int monitor)
+    {
+        Settings.Monitor = monitor;
+        if (Headless || Root == null) return;
+        if (Current is { } cur)
+        {
+            Apply(cur);
+        }
+        else if (!Engine.IsEmbeddedInEditor())
+        {
+            var w = Root;
+            int target = Screen;
+            if (w.Mode == Window.ModeEnum.Fullscreen)
+            {
+                if (w.CurrentScreen != target) w.Mode = Window.ModeEnum.Windowed;
+                w.CurrentScreen = target;
+                w.Position = DisplayServer.ScreenGetPosition(target);
+                w.Mode = Window.ModeEnum.Fullscreen;
+            }
+            else
+            {
+                w.CurrentScreen = target;
+                var size = PixelSize(w);
+                PlaceWindowed(w, new WindowRequest(false, false, size.X, size.Y));
+            }
+            GD.Print($"display: monitor {target} ({w.Mode} at {w.Position} size {w.Size})");
+        }
+        StartupDisplay.Write(GameOptions.Current.GraphicOption);
+    }
 
     static DisplayMode Desktop()
     {
@@ -126,27 +178,52 @@ public static class ScreenMode
         }
         else if (r.Borderless)
         {
+            int target = Screen;
             if (OperatingSystem.IsWindows())
             {
-                // SetDisplayMode, then the popup at 0,0 of w x h, topmost unless full window (windowservice.cpp:293-334)
-                DisplayNative.SetDisplayMode(r.Width, r.Height);
-                Emulated = null;
-                w.Mode = Window.ModeEnum.Windowed;
-                w.Borderless = true;
-                w.AlwaysOnTop = !r.Maximize;
-                w.Size = new Vector2I(r.Width, r.Height);
-                w.Position = DisplayServer.ScreenGetPosition(Screen);
+                if (MonitorChoice.UsesNativeModeChange(target, DisplayServer.GetPrimaryScreen()))
+                {
+                    // SetDisplayMode, then the popup at 0,0 of w x h, topmost unless full window (windowservice.cpp:293-334)
+                    DisplayNative.SetDisplayMode(r.Width, r.Height);
+                    Emulated = null;
+                    w.Mode = Window.ModeEnum.Windowed;
+                    w.Borderless = true;
+                    w.AlwaysOnTop = !r.Maximize;
+                    w.CurrentScreen = target;
+                    w.Size = new Vector2I(r.Width, r.Height);
+                    w.Position = DisplayServer.ScreenGetPosition(target);
+                }
+                else
+                {
+                    // Intentional QoL extension: ChangeDisplaySettingsW(NULL, ...) in DisplayNative only targets the
+                    // primary display; on a secondary monitor keep the desktop mode untouched and run a borderless
+                    // window covering the target monitor with ScreenModes.Plan viewport content scaling.
+                    DisplayNative.RestoreDisplayMode();
+                    var screen = DisplayServer.ScreenGetSize(target);
+                    var plan = ScreenModes.Plan(r, screen.X, screen.Y);
+                    Emulated = new Vector2I(plan.ContentWidth, plan.ContentHeight);
+                    w.Mode = Window.ModeEnum.Windowed;
+                    w.Borderless = true;
+                    w.AlwaysOnTop = plan.TopMost;
+                    w.CurrentScreen = target;
+                    w.Size = screen;
+                    w.Position = DisplayServer.ScreenGetPosition(target);
+                }
             }
             else
             {
                 // Linux deviation (see the class summary): the window manager's full-screen state at the screen's size, the content
                 // rendered at w x h (ScreenModes.Plan). A plain borderless window is clamped to the work area by the window
                 // manager: the panel stays and the content shows bars.
-                var screen = DisplayServer.ScreenGetSize(Screen);
+                var screen = DisplayServer.ScreenGetSize(target);
                 var plan = ScreenModes.Plan(r, screen.X, screen.Y);
                 Emulated = new Vector2I(plan.ContentWidth, plan.ContentHeight);
+                if (plan.WmFullscreen && w.Mode == Window.ModeEnum.Fullscreen && w.CurrentScreen != target)
+                    w.Mode = Window.ModeEnum.Windowed;   // WM ignores screen moves while already fullscreen
                 w.AlwaysOnTop = plan.TopMost;
                 w.Borderless = plan.Borderless;
+                w.CurrentScreen = target;
+                w.Position = DisplayServer.ScreenGetPosition(target);
                 w.Mode = plan.WmFullscreen ? Window.ModeEnum.Fullscreen : Window.ModeEnum.Windowed;
             }
         }
@@ -159,6 +236,7 @@ public static class ScreenMode
             w.Mode = Window.ModeEnum.Windowed;
             w.Borderless = false;
             w.AlwaysOnTop = false;
+            w.CurrentScreen = Screen;
             PlaceWindowed(w, r);
             // Leaving the window manager's full-screen state, the window manager gives the window back its geometry from before
             // (on Wayland a moment later), over the size and position just set: set them again once it has done so.

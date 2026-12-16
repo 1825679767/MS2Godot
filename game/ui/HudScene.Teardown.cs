@@ -10,6 +10,11 @@ public partial class HudScene
 {
     void UnwatchSessionLeftovers()
     {
+        if (Settings.RememberUtilityPanels)
+        {
+            minimapSide?.SaveTransform();
+            questGuideSide?.SaveTransform();
+        }
         CloseGachaBoxMovie();
         CloseLulluBoxMovie();
         ClosePetBoxMovie();

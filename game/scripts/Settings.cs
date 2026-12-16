@@ -432,6 +432,62 @@ public static class Settings
     static float? hdrPaperWhiteNits;
 
     /// <summary>
+    /// Chosen display monitor for full screen and windowed placement (<see cref="Ms2.Formats.Options.MonitorChoice"/>):
+    /// <c>[display] monitor</c> in <c>res://local.cfg</c> or <c>user://settings.cfg</c>, or <c>MS2_MONITOR</c>.
+    /// Default is <see cref="Ms2.Formats.Options.MonitorChoice.Primary"/> (-1), which keeps the primary monitor behaviour.
+    /// </summary>
+    public static int Monitor
+    {
+        get => monitor ??= ParseMonitor(Text("MS2_MONITOR", "display", "monitor"));
+        set => monitor = value < 0 ? Ms2.Formats.Options.MonitorChoice.Primary : value;
+    }
+    internal static int ParseMonitor(string v)
+    {
+        int m = Ms2.Formats.Options.MonitorChoice.Parse(v, out bool known);
+        return known ? m : Unknown("monitor", v, "primary or a 0-based monitor index", "primary", m);
+    }
+    static int? monitor;
+
+    /// <summary>Sets <see cref="Monitor"/> and writes it to user://settings.cfg under [display].</summary>
+    public static Error SaveMonitor(int value)
+    {
+        Monitor = value;
+        var cfg = new ConfigFile();
+        cfg.Load(UserConfig);
+        cfg.SetValue("display", "monitor", Ms2.Formats.Options.MonitorChoice.Format(Monitor));
+        return cfg.Save(UserConfig);
+    }
+
+    /// <summary>Where <see cref="Monitor"/> comes from: MS2_MONITOR env, res://local.cfg [display] monitor, or player.</summary>
+    public static Source SourceOfMonitor()
+    {
+        if (!string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("MS2_MONITOR"))) return Source.Environment;
+        var local = new ConfigFile();
+        return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("display", "monitor") ? Source.LocalCfg : Source.Player;
+    }
+
+    /// <summary>
+    /// Opt-in persistence of light utility panels across relog (DPS meters' open state and mode, quest guide collapsed
+    /// state and page, minimap mode/zoom/filters) in the character dialog folder. Off by default so today's behaviour
+    /// stays unchanged; <c>MS2_REMEMBER_UTILITY_PANELS=1</c>, or <c>[ui] remember_utility_panels=true</c> in
+    /// <c>res://local.cfg</c> or <c>user://settings.cfg</c>, turns it on.
+    /// </summary>
+    public static bool RememberUtilityPanels
+    {
+        get => rememberUtilityPanels ??= Flag("MS2_REMEMBER_UTILITY_PANELS", "ui", "remember_utility_panels", false);
+        set => rememberUtilityPanels = value;
+    }
+    static bool? rememberUtilityPanels;
+
+    /// <summary>Where <see cref="RememberUtilityPanels"/> comes from: MS2_REMEMBER_UTILITY_PANELS env, res://local.cfg [ui], or player.</summary>
+    public static Source SourceOfRememberUtilityPanels()
+    {
+        if (!string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("MS2_REMEMBER_UTILITY_PANELS"))) return Source.Environment;
+        var local = new ConfigFile();
+        return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("ui", "remember_utility_panels") ? Source.LocalCfg : Source.Player;
+    }
+
+    /// <summary>
     /// Optional damage text scale percentage override from the Experimental readability section: 0 (default) uses the
     /// Interface tab's DamageTextScaleStep; 50..200 overrides it live (125/150/175/200 in the dropdown).
     /// [readability] damage_text_scale in res://local.cfg or user://settings.cfg, MS2_DAMAGE_TEXT_SCALE overrides.
@@ -652,6 +708,8 @@ public static class Settings
         hdrOutput = null;
         hdrPeakNits = null;
         hdrPaperWhiteNits = null;
+        monitor = null;
+        rememberUtilityPanels = null;
         screenshotPng = null;
         photoModeRadius = null;
         damageTextScale = null;

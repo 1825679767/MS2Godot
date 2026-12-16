@@ -37,6 +37,7 @@ NAMES_OK = {
     "--options-file", "--language", "--targetos", "--targetarch",
     "MS2_PT_EFFECT_GLOW", "MS2_DAMAGE_TEXT_SCALE", "MS2_COLOUR_BLIND", "MS2_SCREENSHOT_PNG",
     "MS2_HDR_OUTPUT", "MS2_HDR_PEAK_NITS", "MS2_HDR_PAPER_WHITE_NITS",
+    "MS2_MONITOR", "MS2_REMEMBER_UTILITY_PANELS",
 }
 SKIP = ("game/tests/", "game/devtools/", "game/scripts/TestHooks.cs")
 
