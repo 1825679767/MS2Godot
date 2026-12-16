@@ -88,22 +88,29 @@ public partial class CaptureFrameCheck : Node3D
         GetTree().Quit(failures == 0 ? 0 : 1);
     }
 
-    /// <summary>The loading screen's screenshot over a field move: the red UI layer hidden for the frame it takes.</summary>
+    /// <summary>The loading screen's screenshot over a field move: captured offscreen so the live red UI layer stays
+    /// visible on every frame and never blinks out, while the screenshot holds only the 3D scene.</summary>
     async Task CoverCapture()
     {
         await Churn();
+        var uiLayer = GetNode<CanvasLayer>("Ui");
         var field = new FieldContents(PackSet.Shared(Settings.DataDir), null, null);
         AddChild(field);
         await Frames(2);
-        bool done = false;
+        bool done = false, uiHid = false;
         const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
         typeof(FieldContents).GetMethod("BuildOverlay", Private).Invoke(field, null);   // the field's loading screen
         await Frames(20);   // its first, slow draws over: the frames are drawn at the pace of the window again
         long at = Engine.GetFramesDrawn(), taken = -1;
         typeof(FieldContents).GetMethod("ShowLoadingOverField", Private).Invoke(field, new object[] { "", (Action)(() => { done = true; taken = Engine.GetFramesDrawn(); }) });
-        for (int i = 0; i < 60 && !done; i++) await Frames(1);
+        for (int i = 0; i < 60 && !done; i++)
+        {
+            if (!uiLayer.Visible) uiHid = true;
+            await Frames(1);
+        }
+        if (uiHid) Fail("cover: live UI CanvasLayer was hidden during screenshot capture");
         if (!done) { Fail("cover: the screenshot step never ran"); return; }
-        GD.Print($"capture frame: cover asked at frame {at}, taken at frame {taken}");
+        GD.Print($"capture frame: cover asked at frame {at}, taken at frame {taken}, ui stayed visible {!uiHid}");
         var loading = typeof(FieldContents).GetField("loading", Private).GetValue(field) as LoadingMovie;
         Expect("cover screenshot", loading?.ScreenShot?.GetImage());
     }

@@ -43,9 +43,8 @@ public partial class GameFlow : Node
     LoginBgBgmTable loginBgBgm;
     FieldAudio loginAudio;
     int loadingFrames = -1;
-    /// <summary>The cancel of the loading screenshot not yet taken (BeginLoading) and the canvas layers hidden for it.</summary>
+    /// <summary>The cancel of the loading screenshot not yet taken (BeginLoading).</summary>
     Action pendingCapture;
-    List<CanvasLayer> captureHidden;
     /// <summary>The move <see cref="BeginLoading"/> set for the login entry's field, until that field is built or the load is given up.</summary>
     Travel.Move loadingMove;
     string shotDir;
@@ -817,43 +816,32 @@ public partial class GameFlow : Node
         Travel.Pending = Net.LiveSession.Decorate(Travel.Pending);
         loadingMove = Travel.Pending;
         GD.Print($"flow: loading map {map} ({xblock ?? "default field"}), screenshot of the select scene");
-        // the screenshot is the scene without the UI (GetScreenshotBuffer(1), uiloadingprogress.cpp:304-325): the canvas
-        // layers are hidden for the one frame captured
-        // a capture still pending (a second load start before it ran) is cancelled first and its layers come back,
-        // so one capture runs and no layer stays hidden
+        // the screenshot is the 3D scene without the UI (GetScreenshotBuffer(1), uiloadingprogress.cpp:304-325): rendered
+        // into an offscreen SubViewport (CharacterListScene.CaptureField) so live UI canvas layers never blink out
         if (pendingCapture != null)
         {
             pendingCapture();
             pendingCapture = null;
-            if (captureHidden != null) foreach (var c in captureHidden) if (IsInstanceValid(c)) c.Visible = true;
-            captureHidden = null;
         }
-        var hidden = new List<CanvasLayer>();
-        void Hide(Node n)
-        {
-            if (n is CanvasLayer c && c.Layer >= 0 && c.Visible) { c.Visible = false; hidden.Add(c); }
-            foreach (var ch in n.GetChildren()) Hide(ch);
-        }
-        Hide(GetTree().Root);
-        void Captured(bool drawn)
-        {
-            pendingCapture = null;
-            captureHidden = null;
-            // a frame without the layers (DrawnFrame: the next post-draw signal can be a frame from before they were hidden)
-            var image = drawn ? GetViewport().GetTexture().GetImage() : null;
-            var shot = image != null ? ImageTexture.CreateFromImage(image) : null;
-            foreach (var c in hidden) if (IsInstanceValid(c)) c.Visible = true;
-            if (Travel.Pending != null) World.FieldContents.CoverLoad(PackSet.Shared(Settings.DataDir), this, shot);
-            loadingFrames = 0;                       // the cover draws for a few frames before the scene change blocks
-        }
-        captureHidden = hidden;
-        pendingCapture = DrawnFrame.After(GetTree(), Captured);
+        bool cancelled = false;
+        pendingCapture = () => cancelled = true;
+        CaptureLoadingScreenshot(() => cancelled);
+    }
+
+    async void CaptureLoadingScreenshot(Func<bool> isCancelled)
+    {
+        var image = await Ui.CharacterListScene.CaptureField(this);
+        if (isCancelled() || !IsInstanceValid(this) || !IsInsideTree()) return;
+        pendingCapture = null;
+        var shot = image != null ? ImageTexture.CreateFromImage(image) : null;
+        if (Travel.Pending != null) World.FieldContents.CoverLoad(PackSet.Shared(Settings.DataDir), this, shot);
+        loadingFrames = 0;                       // the cover draws for a few frames before the scene change blocks
     }
 
     /// <summary>
     /// A state change while the login entry's load is still on its way to the game scene (a disconnect box during the load
-    /// sends the session to the login scene): the screenshot not taken is dropped and its hidden layers come back, no
-    /// game scene change follows, and the loading screen GameFlow started (not yet the field's) comes down with its move.
+    /// sends the session to the login scene): the screenshot not taken is dropped, no game scene change follows, and the
+    /// loading screen GameFlow started (not yet the field's) comes down with its move.
     /// </summary>
     void AbandonLoading()
     {
@@ -864,8 +852,6 @@ public partial class GameFlow : Node
         {
             pendingCapture();   // the capture's cancel
             pendingCapture = null;
-            if (captureHidden != null) foreach (var c in captureHidden) if (IsInstanceValid(c)) c.Visible = true;
-            captureHidden = null;
         }
         if (!capturing && loadingFrames < 0) return;
         loadingFrames = -1;

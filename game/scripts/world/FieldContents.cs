@@ -492,30 +492,21 @@ public partial class FieldContents : Node3D
 
     /// <summary>
     /// The loading screen over a screenshot of this field, then <paramref name="then"/>. The client's screenshot is the scene
-    /// without the UI: UILoadingProgress::FUN_1419e07a0 copies GetScreenshotBuffer(1), the GFx manager's render buffer
-    /// (GFxManager::GetRenderBuffer), into its background texture when the movie asks for img://...:screenShot, and every
-    /// HUD, name tag and prompt is a GFx movie. Ours are canvas layers, so they are hidden for the one frame captured.
+    /// without the UI: UILoadingProgress::FUN_1419e07a0 (@0x1419e07a0, uiloadingprogress.cpp:304-326) copies
+    /// GetScreenshotBuffer(1), the pre-GFx 3D render target, into its background texture when the movie asks for
+    /// img://...:screenShot, so the live UI never leaves the screen. Rendered offscreen via
+    /// <see cref="CharacterListScene.CaptureField"/> without hiding any live canvas layers.
     /// </summary>
-    void ShowLoadingOverField(string tip, Action then)
+    async void ShowLoadingOverField(string tip, Action then)
     {
-        var hidden = new List<CanvasLayer>();
-        void Hide(Node n)
-        {
-            if (n is CanvasLayer c && c.Layer >= 0 && c.Visible) { c.Visible = false; hidden.Add(c); }
-            foreach (var ch in n.GetChildren()) Hide(ch);
-        }
-        Hide(GetTree().Root);
-        DrawnFrame.After(GetTree(), drawn =>   // a frame without the layers (DrawnFrame)
-        {
-            // the field gone meanwhile (the session went back to the login scene) or its move given up: the hidden layers
-            // come back (the message box layer among them) and nothing is taken or shown over the scene that follows
-            bool gone = !IsInstanceValid(this) || !IsInsideTree() || (moveAbandoned != null && moveAbandoned());
-            var shot = drawn && !gone ? Capture() : null;
-            foreach (var c in hidden) if (IsInstanceValid(c)) c.Visible = true;
-            if (gone) return;
-            ShowLoading(null, tip, shot);
-            then();
-        });
+        var image = await CharacterListScene.CaptureField(this);
+        // the field gone meanwhile (the session went back to the login scene) or its move given up: nothing is shown over
+        // the scene that follows
+        bool gone = !IsInstanceValid(this) || !IsInsideTree() || (moveAbandoned != null && moveAbandoned());
+        if (gone) return;
+        var shot = image != null ? ImageTexture.CreateFromImage(image) : null;
+        ShowLoading(null, tip, shot);
+        then();
     }
 
     /// <summary>The viewport's last drawn frame, or null when no window can draw (headless or minimized: nothing to take).</summary>
