@@ -273,7 +273,7 @@ public class GameOptionDialogTests
                     or "tts" or "tts_notices" or "tts_chat" or "readable_font" or "reduce_flashing"
                     or "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file"
                     or "screenshot_png" or "original_hit_shake" or "quick_prop_fade" or "smooth_camera_switch" or "smooth_camera_cuts" or "mount_glide_camera" or "instant_hit_feedback" or "buff_expiring_pulse" or "damage_number_spread"
-                    or "aoe_telegraph_projection"
+                    or "aoe_telegraph_projection" or "ground_snap"
                     or CombatOptions.QuickslotUnusableCuesKey or CombatOptions.InactiveBarCooldownsKey
                     or MovementOptions.OppositeKeysLastWinsKey or MovementOptions.CrispDiagonalReleaseKey
                     or MovementOptions.OriginalStickDeadzoneKey
@@ -772,6 +772,30 @@ public class GameOptionDialogTests
         d.ResetPages(1);
         d.Call("OnSave");
         Assert.That(store.Saves, Is.EqualTo(new[] { "instant_hit_feedback=False" }));
+    }
+
+    /// <summary>The Movement section's stair snap is on by default (a feel fix with no reach or timing gain); off is the
+    /// original's walk, which leaves the ground on most steps down.</summary>
+    [Test]
+    public void CameraTabIncludesGroundSnapInMovementGroupDefaultOn()
+    {
+        var store = new Store();
+        var (d, h, _, _) = OpenWithOwn(13, store);
+        var cam = d.ExtrasOf(OwnOptionTab.Camera);
+        d.Call("OnOpenTab", 1);
+        d.Call("OnTabInit", 1);
+        Assert.That(ExperimentalOptionPage.Sections.Any(s => s.Header == "Movement" && s.Options.Any(o => o.Key == "ground_snap")), Is.True);
+        Assert.That(ExperimentalOptionPage.DefaultOf("ground_snap"), Is.True);
+        Assert.That(cam.Has("ground_snap"), Is.True);
+        Assert.That(cam.Value("ground_snap"), Is.True);
+        Assert.That(h.T.Selected["m_groundSnap"], Is.True);
+        h.T.Selected["m_groundSnap"] = false;
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EqualTo(new[] { "ground_snap=False" }));
+        store.Saves.Clear();
+        d.ResetPages(1);
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EqualTo(new[] { "ground_snap=True" }));
     }
 
     [Test]
@@ -2385,6 +2409,7 @@ public class GameOptionDialogTests
             ["smooth_camera_switch"] = OwnOptionTab.Camera,
             ["smooth_camera_cuts"] = OwnOptionTab.Camera,
             ["mount_glide_camera"] = OwnOptionTab.Camera,
+            ["ground_snap"] = OwnOptionTab.Camera,
             // Interface
             ["ui_scale"] = OwnOptionTab.Interface,
             ["hud_max_aspect"] = OwnOptionTab.Interface,
@@ -2476,7 +2501,7 @@ public class GameOptionDialogTests
         string[] HeadersOf(OwnOptionTab tab) => d.ExtrasOf(tab).Rows.Where(r => r.Kind == OwnRowKind.Header).Select(r => r.Text).ToArray();
         Assert.That(HeadersOf(OwnOptionTab.Graphics), Is.EqualTo(new[] { "Frame rate", "Performance", "Lighting", "HDR monitor", "Display", "Ray tracing" }));
         Assert.That(HeadersOf(OwnOptionTab.Sound), Is.EqualTo(new[] { "Background audio" }));
-        Assert.That(HeadersOf(OwnOptionTab.Camera), Is.EqualTo(new[] { "Camera" }));
+        Assert.That(HeadersOf(OwnOptionTab.Camera), Is.EqualTo(new[] { "Camera", "Movement" }));
         Assert.That(HeadersOf(OwnOptionTab.Interface), Is.EqualTo(new[] { "Display", "Interface", "Movement", "Screenshots", "Accessibility", "Client" }));
         Assert.That(HeadersOf(OwnOptionTab.Battle), Is.EqualTo(new[] { "Combat", "Combat readability" }));
         Assert.That(HeadersOf(OwnOptionTab.Community), Is.EqualTo(new[] { "Chat", "Tab-out alerts", "Privacy", "Discord" }));

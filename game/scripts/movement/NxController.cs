@@ -247,6 +247,69 @@ public sealed class NxController
         return hasMoved;
     }
 
+    /// <summary>
+    /// Ours, not NxCharacter's (the "stick to stairs and slopes" option): after a move whose down pass found nothing, one
+    /// sweep straight down by up to <paramref name="maxDrop"/>. The down pass only takes back the step offset's lift and the
+    /// frame's gravity, so a body walking down stairs or a slope leaves the ground on most frames. A floor within reach
+    /// that the down pass itself would stand on takes the body down to it, one skin short, and is reported to
+    /// <see cref="ShapeHit"/> as the down pass reports its hit: not another controller, not the face of a mesh triangle
+    /// steeper than the slope limit (the triangle test of <see cref="MoveCharacter"/>), and only while the floor under the
+    /// body's centre (<paramref name="floorY"/>, the caller's ray; NaN for none) lies no more than <paramref name="maxDrop"/>
+    /// and <see cref="LedgeSlack"/> under the point the sweep touched. So a step's nose (the round bottom past it, the next
+    /// tread one step below) holds the body, while a ledge's edge whose floor lies deeper does not: that walk falls as before.
+    /// A graze on the side of the step just left goes on from there (<see cref="SideContact"/>).
+    /// </summary>
+    /// <returns>true when the body now stands on a floor</returns>
+    public bool SnapDown(float maxDrop, float floorY, uint exclude = 0)
+    {
+        if (!(maxDrop > 0) || float.IsNaN(floorY)) return false;
+        ApplyGroups(IgnoreGroups | exclude);
+        var from = body.GlobalPosition;
+        float reach = maxDrop + skin;
+        if (Sweep(from, Vector3.Down, reach) is not { } c || IsController(c.Collider)) return false;
+        float dist = c.Distance;
+        bool side = false;
+        var away = Vector3.Zero;
+        if (c.Normal.Y <= SideContact)
+        {
+            // the round bottom grazing the riser of the step just left, a skin off its side: the floor is under that edge,
+            // so the sweep goes on from the graze one skin off the riser
+            away = new Vector3(c.Normal.X, 0, c.Normal.Z);
+            if (away.LengthSquared() < 1e-6f) return false;
+            away = away.Normalized() * skin;
+            float d0 = Mathf.Max(dist - skin, 0);
+            if (Sweep(from + Vector3.Down * d0 + away, Vector3.Down, reach - d0) is not { } next
+                || IsController(next.Collider) || next.Normal.Y <= SideContact) return false;
+            c = next;
+            dist = d0 + next.Distance;
+            side = true;
+        }
+        // a face contact on a triangle steeper than the slope limit is no floor; an edge contact (the round bottom on a step's
+        // nose, whose triangle may be the riser) is, as the down pass stands on it
+        if (c.Mesh && c.FaceNormal.Y < slopeLimit && c.Normal.Dot(c.FaceNormal) > FaceContact) return false;
+        float drop = Mathf.Max(dist - skin, 0);
+        float touchY = from.Y - drop + MoveConfig.Radius * (1 - c.Normal.Y);   // the round bottom's touched point
+        if (floorY < touchY - maxDrop - LedgeSlack) return false;
+        if (drop > 0) body.GlobalPosition = from + Vector3.Down * drop;
+        // the body stays where the graze was, touching the riser it left; one skin off it must be clear (a real wall stays)
+        if (side && OverlapsAt(new Transform3D(Basis.Identity, body.GlobalPosition + away), uint.MaxValue))
+        {
+            body.GlobalPosition = from;
+            return false;
+        }
+        if (c.Collider != null) ShapeHit?.Invoke(c.Collider, c.Shape);
+        return true;
+    }
+
+    /// <summary>A snap contact whose normal rises no more than this is a side graze, not a floor.</summary>
+    const float SideContact = 0.05f;
+
+    /// <summary>The floor under the body may lie this much deeper than the step offset under the touched nose and still be a
+    /// step: a step exactly the offset high (Tria's 30) with the skins and rounding. A ledge deeper than that falls.</summary>
+    const float LedgeSlack = 2f;
+
+    const float FaceContact = 0.999f;
+
     /// <summary>CollisionResponse (:28-53) with bump 0 and friction 1: what is left of the move, along the hit plane.</summary>
     void CollisionResponse(ref Vector3 target, Vector3 current, Vector3 dir, Vector3 normal)
     {

@@ -1691,6 +1691,18 @@ public static class Settings
     }
     static bool? instantHitFeedback;
 
+    // ---- [movement]: movement feel options (Experimental options page, Movement section) -------------------------------
+
+    /// <summary>When true (default), a walk on the ground keeps its feet on stairs and slopes going down instead of leaving
+    /// the ground on most frames (not in the original client; the jump then works on every step). A drop deeper than the step
+    /// offset falls as before. [movement] ground_snap in local.cfg or user://settings.cfg; false is the original.</summary>
+    public static bool GroundSnap
+    {
+        get => groundSnap ??= CfgBool("movement", "ground_snap", true);
+        set => groundSnap = value;
+    }
+    static bool? groundSnap;
+
     /// <summary>Whether enemy ground AoE telegraphs (OwnerKind 5/6, onGround) project onto stepped terrain with a
     /// detonation fill ring ([combat] aoe_telegraph_projection in local.cfg or user://settings.cfg;
     /// MS2_AOE_TELEGRAPH_PROJECTION overrides; off by default).</summary>

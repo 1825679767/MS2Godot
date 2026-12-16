@@ -847,6 +847,11 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             B("mount_glide_camera", "m_mountGlideCamera", "Mount and glide framing",
                 "The camera pulls back a little on tall mounts and while gliding; off = original. Applies at once."),
         }),
+        (OwnOptionTab.Camera, "Movement", new[]
+        {
+            B("ground_snap", "m_groundSnap", "Stick to stairs and slopes",
+                "Feet stay on steps running down. Applies at once.", true),
+        }),
 
         // ---- Interface (InterfaceOptionPage) ----
         (OwnOptionTab.Interface, "Display", new[]

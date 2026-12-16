@@ -186,6 +186,7 @@ public partial class Player : CharacterBody3D
     NxController nx;
     NxController.Hit nxHit;               // GameObjectController m_nCollisionFlags of the last move
     bool fallTimerRunning;                // GameObjectController m_kFallTimer is running (airTime is its elapsed time)
+    bool snapDown;                        // ours: this frame's first move may stick to the ground below (Settings.GroundSnap)
     bool moveShapeHit;                    // GameObjectControllerHitReport m_bHit: ClearHit before the move, set by onShapeHit
     float fallStartY = float.NaN;         // PCBase m_posC10
     Vector2 prevInput, prevRawInput;
@@ -1124,8 +1125,16 @@ public partial class Player : CharacterBody3D
         // ride's upward set (below) counts as a move
         var before = GlobalPosition;
         delta += Carry(ref pushed);
+        // ours, not the client's (Settings.GroundSnap, "stick to stairs and slopes"): a walk on the ground that goes on down
+        // stairs or a slope keeps its feet on them (NxController.SnapDown) instead of leaving the ground on most frames, so
+        // the next frame's jump finds the ground. Only a walk that stood on the ground and moves along it by its own speed
+        // takes it: no jump, lift, force zone, ride carry or skill move, and only the frame's first move. A drop deeper than
+        // the step offset (the height a walk steps up) falls as before.
+        snapDown = Settings.GroundSnap && Grounded && State == MoveState.Walk && !jumping && !lift.Active && !lifted && !pushed
+                   && !skillCast && skillMove == Vector3.Zero && (v.X != 0 || v.Z != 0) && delta.Y <= 0;
         // :1822: the controller moves only when the frame's move is not ZERO; a still frame keeps the last move's flags
         var firstHit = delta == Vector3.Zero ? nxHit : MoveStep(delta, dt, exclude);
+        snapDown = false;
         // StateSkill's m_bMoved = the motion controller's vfunc_5 | vfunc_68's bMoved (stateskill.cpp:2859-2865, pcbase.cpp:1863)
         if (skillCast) skillMoved = skillMotionMoved || GlobalPosition != before;
         // vfunc_68: a zone (or the ride's carry) that acted, on a frame that moves, calls vfunc_110 (pcbase.cpp:1772-1775,
@@ -1224,6 +1233,12 @@ public partial class Player : CharacterBody3D
     {
         moveShapeHit = false;                                                       // m_hitReport.ClearHit()
         nxHit = nx.Move(delta, exclude);
+        if (snapDown)
+        {
+            snapDown = false;                                                       // the first move only, not the world box's slide
+            if ((nxHit & NxController.Hit.Down) == 0 && nx.SnapDown(MoveConfig.StepOffset, FloorBelowFeet(MoveConfig.StepOffset), exclude))
+                nxHit |= NxController.Hit.Down;
+        }
         bool other = nx.HitController;
         if (nxHit == NxController.Hit.Up) nx.IgnoreGroups = MoveConfig.ControllerHitIgnore;                    // :231
         if (nxHit == NxController.Hit.Down && other) nx.IgnoreGroups = MoveConfig.ControllerHitIgnore;         // :233
@@ -1255,6 +1270,17 @@ public partial class Player : CharacterBody3D
         }
         else if (fallTimerRunning) airTime += dt;
     }
+
+    static readonly float SnapSlope = Mathf.Cos(Mathf.DegToRad(MoveConfig.SlopeLimitDeg));
+
+    /// <summary>Ours (the ground snap's gate): the height of the floor straight under the feet' centre, when it is no steeper
+    /// than the slope limit and within reach of a step down from the lowest edge the round bottom can still touch
+    /// (<paramref name="maxDrop"/> plus the radius below the feet); NaN for none. <see cref="NxController.SnapDown"/> takes
+    /// the body down only when that floor is no more than <paramref name="maxDrop"/> under the edge it lands on, so stairs
+    /// whose treads are shorter than the capsule's radius keep it on them while a walk off a deeper ledge falls as before.</summary>
+    float FloorBelowFeet(float maxDrop) =>
+        Ray(GlobalPosition + Vector3.Up, Vector3.Down, maxDrop + MoveConfig.Radius + 1f + MoveConfig.SkinWidth, GroundGroups) is var (p, n) && n.Y >= SnapSlope
+            ? p.Y : float.NaN;
 
     /// <summary>PCBase::SendFallDamage (pcbase.cpp:4350-4373), once on the ground: the height from the fall start to the
     /// landing, skipped on water or when not above 0; the start is cleared either way.</summary>
