@@ -1,0 +1,360 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: riyukuro <68317883+riyukuro@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 15:16:07 -0600
+Subject: [PATCH] RotatedFileLogger: add optional local millisecond timestamp
+ prefix
+
+Adds the project setting debug/file_logging/timestamp_lines (default false)
+and passes it to RotatedFileLogger. When enabled, each log entry written to
+the log file starts with local wall-clock time to millisecond precision,
+"[YYYY-MM-DD HH:MM:SS.fff] ", formatted into a stack buffer with no heap
+allocation under a mutex with a thread-local re-entrancy guard.
+
+- Continuation lines of multi-line messages and error/warning blocks
+  ("   at:" and script backtraces) are written atomically without repeating
+  the timestamp.
+- Leading newlines (such as the startup banner separator or crash handler
+  banner) are written unprefixed so no blank timestamped lines appear.
+- ANSI escape stripping for print_rich is preserved (skipping regex and
+  String allocation when no ESC byte is present), and errors always flush.
+
+Co-Authored-By: Gemini 4 Neon <noreply@google.com>
+---
+ core/io/logger.cpp              | 210 ++++++++++++++++++++++++++++----
+ core/io/logger.h                |  11 +-
+ doc/classes/ProjectSettings.xml |   3 +
+ main/main.cpp                   |   4 +-
+ 4 files changed, 202 insertions(+), 26 deletions(-)
+
+diff --git a/core/io/logger.cpp b/core/io/logger.cpp
+index 19c820b..2f60dc6 100644
+--- a/core/io/logger.cpp
++++ b/core/io/logger.cpp
+@@ -38,12 +38,87 @@
+ #include "core/string/regex.h"
+ #include "core/templates/rb_set.h"
+ 
++#include <chrono>
+ #include <cstdio>
++#include <cstring>
++#include <ctime>
+ 
+ #if defined(MINGW_ENABLED) || defined(_MSC_VER)
+ #define sprintf sprintf_s
+ #endif
+ 
++namespace {
++
++struct ReentrancyGuard {
++	bool &flag;
++	explicit ReentrancyGuard(bool &p_flag) :
++			flag(p_flag) {
++		flag = true;
++	}
++	~ReentrancyGuard() {
++		flag = false;
++	}
++};
++
++// Formats local wall-clock time as "[YYYY-MM-DD HH:MM:SS.fff] " (26 ASCII bytes) into a stack buffer with no allocation.
++static int format_local_timestamp(char *p_out) {
++	using namespace std::chrono;
++	const auto ms_since_epoch = duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count();
++	time_t secs = static_cast<time_t>(ms_since_epoch / 1000);
++	int ms = static_cast<int>(ms_since_epoch % 1000);
++	if (ms < 0) {
++		ms += 1000;
++		secs -= 1;
++	}
++
++	struct tm local_tm = {};
++#if defined(_WIN32)
++	localtime_s(&local_tm, &secs);
++#else
++	localtime_r(&secs, &local_tm);
++#endif
++
++	auto write2 = [](char *p_dst, int p_val) {
++		const int v = p_val < 0 ? 0 : (p_val > 99 ? 99 : p_val);
++		p_dst[0] = static_cast<char>('0' + v / 10);
++		p_dst[1] = static_cast<char>('0' + v % 10);
++	};
++	auto write3 = [](char *p_dst, int p_val) {
++		const int v = p_val < 0 ? 0 : (p_val > 999 ? 999 : p_val);
++		p_dst[0] = static_cast<char>('0' + v / 100);
++		p_dst[1] = static_cast<char>('0' + (v / 10) % 10);
++		p_dst[2] = static_cast<char>('0' + v % 10);
++	};
++	auto write4 = [&](char *p_dst, int p_val) {
++		const int v = p_val < 0 ? 0 : (p_val > 9999 ? 9999 : p_val);
++		write2(p_dst, v / 100);
++		write2(p_dst + 2, v % 100);
++	};
++
++	p_out[0] = '[';
++	write4(p_out + 1, local_tm.tm_year + 1900);
++	p_out[5] = '-';
++	write2(p_out + 6, local_tm.tm_mon + 1);
++	p_out[8] = '-';
++	write2(p_out + 9, local_tm.tm_mday);
++	p_out[11] = ' ';
++	write2(p_out + 12, local_tm.tm_hour);
++	p_out[14] = ':';
++	write2(p_out + 15, local_tm.tm_min);
++	p_out[17] = ':';
++	write2(p_out + 18, local_tm.tm_sec);
++	p_out[20] = '.';
++	write3(p_out + 21, ms);
++	p_out[24] = ']';
++	p_out[25] = ' ';
++	p_out[26] = '\0';
++	return 26;
++}
++
++static thread_local bool rotated_logger_in_write = false;
++
++} // namespace
++
+ bool Logger::should_log(bool p_err) {
+ 	return (!p_err || CoreGlobals::print_error_enabled) && (p_err || CoreGlobals::print_line_enabled);
+ }
+@@ -165,9 +240,10 @@ void RotatedFileLogger::rotate_file() {
+ 	file->detach_from_objectdb(); // Note: This FileAccess instance will exist longer than ObjectDB, therefore can't be registered in ObjectDB.
+ }
+ 
+-RotatedFileLogger::RotatedFileLogger(const String &p_base_path, int p_max_files) :
++RotatedFileLogger::RotatedFileLogger(const String &p_base_path, int p_max_files, bool p_timestamp_lines) :
+ 		base_path(p_base_path.simplify_path()),
+-		max_files(p_max_files > 0 ? p_max_files : 1) {
++		max_files(p_max_files > 0 ? p_max_files : 1),
++		timestamp_lines(p_timestamp_lines) {
+ 	rotate_file();
+ 
+ 	strip_ansi_regex.instantiate();
+@@ -175,39 +251,125 @@ RotatedFileLogger::RotatedFileLogger(const String &p_base_path, int p_max_files)
+ 	strip_ansi_regex->compile("\u001b\\[((?:\\d|;)*)([a-zA-Z])");
+ }
+ 
+-void RotatedFileLogger::logv(const char *p_format, va_list p_list, bool p_err) {
+-	if (!should_log(p_err)) {
++void RotatedFileLogger::write_formatted_locked(const char *p_buf, int p_len, bool p_flush, bool p_stamp_if_line_start) {
++	if (p_len <= 0 || file.is_null()) {
+ 		return;
+ 	}
+ 
+-	if (file.is_valid()) {
+-		const int static_buf_size = 512;
+-		char static_buf[static_buf_size];
+-		char *buf = static_buf;
+-		va_list list_copy;
+-		va_copy(list_copy, p_list);
+-		int len = vsnprintf(buf, static_buf_size, p_format, p_list);
+-		if (len >= static_buf_size) {
+-			buf = (char *)Memory::alloc_static(len + 1);
+-			vsnprintf(buf, len + 1, p_format, list_copy);
++	const char *payload = p_buf;
++	int payload_len = p_len;
++
++	if (timestamp_lines && p_stamp_if_line_start && at_line_start) {
++		// Preserve leading blank lines (e.g. startup separator, crash banner leading '\n') without stamping an empty line.
++		int lead = 0;
++		while (lead < payload_len && (payload[lead] == '\n' || payload[lead] == '\r')) {
++			lead++;
+ 		}
+-		va_end(list_copy);
++		if (lead > 0) {
++			file->store_buffer(reinterpret_cast<const uint8_t *>(payload), lead);
++			payload += lead;
++			payload_len -= lead;
++		}
++		if (payload_len > 0) {
++			char ts_buf[32];
++			const int ts_len = format_local_timestamp(ts_buf);
++			file->store_buffer(reinterpret_cast<const uint8_t *>(ts_buf), ts_len);
++		}
++	}
+ 
++	if (payload_len > 0) {
+ 		// Strip ANSI escape codes (such as those inserted by `print_rich()`)
+ 		// before writing to file, as text editors cannot display those
+-		// correctly.
+-		file->store_string(strip_ansi_regex->sub(String::utf8(buf), "", true));
+-
+-		if (len >= static_buf_size) {
+-			Memory::free_static(buf);
++		// correctly. Skip regex/String allocation when no ESC byte is present.
++		if (memchr(payload, '\x1b', payload_len) != nullptr) {
++			file->store_string(strip_ansi_regex->sub(String::utf8(payload, payload_len), "", true));
++		} else {
++			file->store_buffer(reinterpret_cast<const uint8_t *>(payload), payload_len);
+ 		}
++	}
+ 
+-		if (p_err || _flush_stdout_on_print) {
+-			// Don't always flush when printing stdout to avoid performance
+-			// issues when `print()` is spammed in release builds.
+-			file->flush();
++	at_line_start = (p_buf[p_len - 1] == '\n');
++
++	if (p_flush) {
++		// Don't always flush when printing stdout to avoid performance
++		// issues when `print()` is spammed in release builds.
++		file->flush();
++	}
++}
++
++void RotatedFileLogger::write_vformatted_locked(const char *p_format, va_list p_list, bool p_flush, bool p_stamp_if_line_start) {
++	const int static_buf_size = 512;
++	char static_buf[static_buf_size];
++	char *buf = static_buf;
++	va_list list_copy;
++	va_copy(list_copy, p_list);
++	int len = vsnprintf(buf, static_buf_size, p_format, p_list);
++	if (len >= static_buf_size) {
++		buf = (char *)Memory::alloc_static(len + 1);
++		vsnprintf(buf, len + 1, p_format, list_copy);
++	}
++	va_end(list_copy);
++
++	if (len > 0) {
++		write_formatted_locked(buf, len, p_flush, p_stamp_if_line_start);
++	}
++
++	if (len >= static_buf_size) {
++		Memory::free_static(buf);
++	}
++}
++
++void RotatedFileLogger::logf_stamped_locked(const char *p_format, ...) {
++	va_list argp;
++	va_start(argp, p_format);
++	write_vformatted_locked(p_format, argp, false, true);
++	va_end(argp);
++}
++
++void RotatedFileLogger::logf_continuation_locked(const char *p_format, ...) {
++	va_list argp;
++	va_start(argp, p_format);
++	write_vformatted_locked(p_format, argp, false, false);
++	va_end(argp);
++}
++
++void RotatedFileLogger::logv(const char *p_format, va_list p_list, bool p_err) {
++	if (!should_log(p_err) || file.is_null() || rotated_logger_in_write) {
++		return;
++	}
++
++	ReentrancyGuard guard(rotated_logger_in_write);
++	MutexLock lock(log_mutex);
++	write_vformatted_locked(p_format, p_list, p_err || _flush_stdout_on_print, true);
++}
++
++void RotatedFileLogger::log_error(const char *p_function, const char *p_file, int p_line, const char *p_code, const char *p_rationale, bool p_editor_notify, ErrorType p_type, const Vector<Ref<ScriptBacktrace>> &p_script_backtraces) {
++	if (!should_log(true) || file.is_null() || rotated_logger_in_write) {
++		return;
++	}
++
++	ReentrancyGuard guard(rotated_logger_in_write);
++	MutexLock lock(log_mutex);
++
++	if (!at_line_start) {
++		file->store_8('\n');
++		at_line_start = true;
++	}
++
++	const char *err_type = error_type_string(p_type);
++	const char *err_details = (p_rationale && *p_rationale) ? p_rationale : (p_code ? p_code : "");
++
++	logf_stamped_locked("%s: %s\n", err_type, err_details);
++	logf_continuation_locked("   at: %s (%s:%i)\n", p_function ? p_function : "", p_file ? p_file : "", p_line);
++
++	for (const Ref<ScriptBacktrace> &backtrace : p_script_backtraces) {
++		if (!backtrace->is_empty()) {
++			const CharString bt_utf8 = backtrace->format(3).utf8();
++			logf_continuation_locked("%s\n", bt_utf8.get_data());
+ 		}
+ 	}
++
++	file->flush();
+ }
+ 
+ void StdLogger::logv(const char *p_format, va_list p_list, bool p_err) {
+diff --git a/core/io/logger.h b/core/io/logger.h
+index 79ef5c2..95b99b0 100644
+--- a/core/io/logger.h
++++ b/core/io/logger.h
+@@ -31,6 +31,7 @@
+ #pragma once
+ 
+ #include "core/object/ref_counted.h"
++#include "core/os/mutex.h"
+ #include "core/string/ustring.h"
+ #include "core/templates/vector.h"
+ 
+@@ -111,18 +112,26 @@ public:
+ class RotatedFileLogger : public Logger {
+ 	String base_path;
+ 	int max_files;
++	bool timestamp_lines = false;
++	bool at_line_start = true;
++	Mutex log_mutex;
+ 
+ 	Ref<FileAccess> file;
+ 
+ 	void clear_old_backups();
+ 	void rotate_file();
++	void write_formatted_locked(const char *p_buf, int p_len, bool p_flush, bool p_stamp_if_line_start);
++	void write_vformatted_locked(const char *p_format, va_list p_list, bool p_flush, bool p_stamp_if_line_start) _PRINTF_FORMAT_ATTRIBUTE_2_0;
++	void logf_stamped_locked(const char *p_format, ...) _PRINTF_FORMAT_ATTRIBUTE_2_3;
++	void logf_continuation_locked(const char *p_format, ...) _PRINTF_FORMAT_ATTRIBUTE_2_3;
+ 
+ 	Ref<RegEx> strip_ansi_regex;
+ 
+ public:
+-	explicit RotatedFileLogger(const String &p_base_path, int p_max_files = 10);
++	explicit RotatedFileLogger(const String &p_base_path, int p_max_files = 10, bool p_timestamp_lines = false);
+ 
+ 	virtual void logv(const char *p_format, va_list p_list, bool p_err) override _PRINTF_FORMAT_ATTRIBUTE_2_0;
++	virtual void log_error(const char *p_function, const char *p_file, int p_line, const char *p_code, const char *p_rationale, bool p_editor_notify = false, ErrorType p_type = ERR_ERROR, const Vector<Ref<ScriptBacktrace>> &p_script_backtraces = {}) override;
+ };
+ 
+ class CompositeLogger : public Logger {
+diff --git a/doc/classes/ProjectSettings.xml b/doc/classes/ProjectSettings.xml
+index c9486ee..9aae8d6 100644
+--- a/doc/classes/ProjectSettings.xml
++++ b/doc/classes/ProjectSettings.xml
+@@ -542,6 +542,9 @@
+ 			Specifies the maximum number of log files allowed (used for rotation). Set to [code]1[/code] to disable log file rotation.
+ 			If the [code]--log-file &lt;file&gt;[/code] [url=$DOCS_URL/tutorials/editor/command_line_tutorial.html]command line argument[/url] is used, log rotation is always disabled.
+ 		</member>
++		<member name="debug/file_logging/timestamp_lines" type="bool" setter="" getter="" default="false">
++			If [code]true[/code], prefixes each log entry written to the log file with local wall-clock time to millisecond precision ([code][YYYY-MM-DD HH:MM:SS.fff] [/code]). Continuation lines of multi-line messages and error backtraces are not prefixed.
++		</member>
+ 		<member name="debug/gdscript/warnings/assert_always_false" type="int" setter="" getter="" default="1">
+ 			When set to [b]Warn[/b] or [b]Error[/b], produces a warning or an error respectively when an [code]assert[/code] call always evaluates to [code]false[/code].
+ 		</member>
+diff --git a/main/main.cpp b/main/main.cpp
+index 6dfff11..31b70bd 100644
+--- a/main/main.cpp
++++ b/main/main.cpp
+@@ -2332,6 +2332,7 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
+ 	GLOBAL_DEF("debug/file_logging/enable_file_logging.pc", true);
+ 	GLOBAL_DEF("debug/file_logging/log_path", "user://logs/godot.log");
+ 	GLOBAL_DEF(PropertyInfo(Variant::INT, "debug/file_logging/max_log_files", PROPERTY_HINT_RANGE, "0,20,1,or_greater"), 5);
++	GLOBAL_DEF("debug/file_logging/timestamp_lines", false);
+ 
+ 	// If `--log-file` is used to override the log path, allow creating logs for the project manager or editor
+ 	// and even if file logging is disabled in the Project Settings.
+@@ -2351,7 +2352,8 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
+ 			base_path = GLOBAL_GET("debug/file_logging/log_path");
+ 			max_files = GLOBAL_GET("debug/file_logging/max_log_files");
+ 		}
+-		OS::get_singleton()->add_logger(memnew(RotatedFileLogger(base_path, max_files)));
++		const bool timestamp_lines = GLOBAL_GET("debug/file_logging/timestamp_lines");
++		OS::get_singleton()->add_logger(memnew(RotatedFileLogger(base_path, max_files, timestamp_lines)));
+ 	}
+ 
+ 	if (main_args.is_empty() && String(GLOBAL_GET("application/run/main_scene")) == "") {
+-- 
+2.56.1
+

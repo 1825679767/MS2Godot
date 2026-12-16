@@ -21,6 +21,7 @@ public partial class QuitFinalizers : Node
     public override void _EnterTree()
     {
         EngineCalls.Open();
+        Ms2.Net.Packets.GuildMessage.Warning = EngineCalls.Warn;
         ProcessMode = ProcessModeEnum.Always;   // a paused tree still writes the workers' lines
     }
 

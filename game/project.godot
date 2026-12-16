@@ -21,6 +21,10 @@ FrameRateClock="*res://scripts/FrameRateClock.cs"
 ServerTypeOption="*res://scripts/ServerTypeOption.cs"
 ScreenBrightness="*res://scripts/ScreenBrightness.cs"
 
+[debug]
+
+file_logging/timestamp_lines=true
+
 [display]
 
 window/size/viewport_width=1280
