@@ -88,6 +88,22 @@ public class WiringGuardTests
     }
 
     [Test]
+    public void As3ViewGatesWheelBehindHitTestAndSendsUnitDelta()
+    {
+        // GFxMovieEventHandler (gfxmovieeventhandler.cpp:190-199, 447-452), GFxMovieMain::vfunc_30 (gfxmoviemain.cpp:240-245),
+        // InputEventsQueue::AddMouseWheel (sfr_gfx_06f.cpp:104): every wheel notch is ±1 and hits only the view under the pointer.
+        var s = Source("game/ui/As3View.cs");
+        Assert.That(s, Does.Not.Contain("Player.Wheel(3)"), "UI wheel notch must be ±1, not 3");
+        Assert.That(s, Does.Not.Contain("Player.Wheel(-3)"), "UI wheel notch must be ±1, not -3");
+        int wheelBranch = s.IndexOf("mb.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown", StringComparison.Ordinal);
+        Assert.That(wheelBranch, Is.GreaterThan(0), "wheel branch handles WheelUp/WheelDown together");
+        int guard = s.IndexOf("if (!over) return;", wheelBranch, StringComparison.Ordinal);
+        int dispatch = s.IndexOf("Player.Wheel(", wheelBranch, StringComparison.Ordinal);
+        Assert.That(guard, Is.GreaterThan(wheelBranch), "wheel branch must check !over");
+        Assert.That(dispatch, Is.GreaterThan(guard), "Player.Wheel must run only after if (!over) return");
+    }
+
+    [Test]
     public void DummyAnchorAsksTheMemoBeforeTheMatricesAndStoresTheAnswer()
     {
         var s = Source("game/scripts/world/DummyAnchor.cs");

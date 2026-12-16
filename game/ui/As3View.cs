@@ -1214,14 +1214,22 @@ public partial class As3View : Node2D
             case InputEventMouseButton mb:
             {
                 bool over = HitsShapesAt(mb.Position);   // before the dispatch, which can take this view out of the tree
+                if (mb.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown)
+                {
+                    if (!over) return;
+                    if (!mb.Pressed) break;
+                    var wp = StagePoint(mb.Position);
+                    Player.MouseMove(wp.X, wp.Y);
+                    // GFxMovieEventHandler (gfxmovieeventhandler.cpp:190-199, 447-452), GFxMovieMain::vfunc_30
+                    // (gfxmoviemain.cpp:240-245), InputEventsQueue::AddMouseWheel (sfr_gfx_06f.cpp:104): ±1 per notch.
+                    Player.Wheel(mb.ButtonIndex == MouseButton.WheelUp ? 1 : -1);
+                    break;
+                }
                 var p = StagePoint(mb.Position);
                 Player.MouseMove(p.X, p.Y);
                 if (mb.ButtonIndex == MouseButton.Left) Player.MouseButton(mb.Pressed);
                 else if (mb.ButtonIndex == MouseButton.Right) Player.MouseButton(mb.Pressed, FlashPlayer.RightButton);    // WM_RBUTTONDOWN/UP
                 else if (mb.ButtonIndex == MouseButton.Middle) Player.MouseButton(mb.Pressed, FlashPlayer.MiddleButton);
-                // INFERRED: 3 lines per notch (the Windows default); the client's background movie sends 1 per notch (gfxmoviebackground.cpp:614), no source gives the UI movies' step
-                else if (mb.Pressed && mb.ButtonIndex == MouseButton.WheelUp) Player.Wheel(3);
-                else if (mb.Pressed && mb.ButtonIndex == MouseButton.WheelDown) Player.Wheel(-3);
                 // `over`: whether the press is on this movie's shapes is asked at the press, not read from the 50 ms sample: the client's
                 // dialogs are clips of one movie, whose hit test finds the entity under the press, so a press next to a dialog the cursor
                 // left a moment ago reaches the dialog under it. Only the dialogs among themselves are decided here; what the game takes
