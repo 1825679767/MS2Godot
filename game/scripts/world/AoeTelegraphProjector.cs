@@ -280,6 +280,13 @@ void fragment() {
         dirty = false;
     }
 
+    /// <summary>Builds the oriented projection box basis (yaw around +Y, then local axis scaling).</summary>
+    internal static Basis BuildBoxBasis(float yawDeg, float width, float height, float depth)
+    {
+        var rotBasis = new Basis(Vector3.Up, yawDeg * (MathF.PI / 180f));
+        return rotBasis.ScaledLocal(new Vector3(width, height, depth));
+    }
+
     /// <summary>Registers a qualifying hostile enemy onGround region skill for terrain-conforming projection.</summary>
     public void AddRegion(Node3D groundHost, RegionSkillObject region, in RegionTelegraphFootprint footprint,
         (float R, float G, float B) baseRgb, bool offFadeOut, uint nowTick)
@@ -296,9 +303,9 @@ void fragment() {
         if (region.Attr.AttackRange.Valid && region.Attr.AttackRange.Height > 0f)
             projHeight = Math.Clamp(region.Attr.AttackRange.Height + region.Attr.AttackRange.AddZ + 140f, MinProjectionHeight, MaxProjectionHeight);
 
-        float yawRad = (region.RotY + footprint.YawOffsetDeg) * (MathF.PI / 180f);
-        var rotBasis = new Basis(Vector3.Up, yawRad);
-        var scaledBasis = rotBasis.Scaled(new Vector3(footprint.Width, projHeight, footprint.Depth));
+        float totalYawDeg = region.RotY + footprint.YawOffsetDeg;
+        var rotBasis = new Basis(Vector3.Up, totalYawDeg * (MathF.PI / 180f));
+        var scaledBasis = BuildBoxBasis(totalYawDeg, footprint.Width, projHeight, footprint.Depth);
         // Local offset: forward is +Z (MS2 -Y), right is -X (MS2 -X)
         var localOffset = new Vector3(-footprint.CenterRightOffset, 0f, footprint.CenterForwardOffset);
         var worldOffset = rotBasis * localOffset;

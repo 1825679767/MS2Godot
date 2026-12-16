@@ -117,9 +117,15 @@ public partial class AoeTelegraphCheck : Node3D
 
     async System.Threading.Tasks.Task Run()
     {
+        string outDirLocal = null;
+        bool fast = false;
         var args = OS.GetCmdlineUserArgs();
-        for (int i = 0; i + 1 < args.Length; i++)
-            if (args[i] == "--out") outDir = args[i + 1];
+        for (int i = 0; i < args.Length; i++)
+        {
+            if (args[i] == "--out" && i + 1 < args.Length) outDirLocal = args[++i];
+            else if (args[i] == "--fast") fast = true;
+        }
+        outDir = outDirLocal;
 
         DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
         GetTree().Root.Size = new Vector2I(1280, 720);
@@ -199,6 +205,26 @@ public partial class AoeTelegraphCheck : Node3D
         Check(st.RegionMotion(circleSkill, 1) != null, $"missing {circleSkill}");
         Check(st.RegionMotion(cubeSkill, 1) != null, $"missing {cubeSkill}");
         Check(st.RegionMotion(timedCircleSkill, 1) != null, $"missing {timedCircleSkill}");
+
+        // Non-square rotated Box (50001222: w=2200, depth=3700, zRot=-45) and Frustum basis orthogonality & axis length check
+        var rectMotion = st.RegionMotion(50001222, 1);
+        RegionTelegraphFootprint rectFp = default;
+        Check(rectMotion != null && RegionTelegraphFootprint.TryFromRange(rectMotion.AttackRange, out rectFp), "50001222 footprint missing");
+        var frustumRange = new SkillRegionRange(3, 400f, 150f, 120f, 260f, 0f, 100f, 0f, 0f, 0f, 0f, 0f);
+        Check(RegionTelegraphFootprint.TryFromRange(frustumRange, out var frustumFp), "Frustum footprint missing");
+        foreach (var (name, fp) in new[] { ("Box50001222", rectFp), ("Frustum", frustumFp) })
+        {
+            foreach (float yaw in new[] { 45f, 90f })
+            {
+                var b = AoeTelegraphProjector.BuildBoxBasis(yaw, fp.Width, 320f, fp.Depth);
+                float cosXZ = MathF.Abs(b.X.Normalized().Dot(b.Z.Normalized()));
+                float lenX = b.X.Length();
+                float lenZ = b.Z.Length();
+                Check(cosXZ < 1e-4f, $"{name} yaw={yaw} sheared: |cos(X,Z)|={cosXZ:F5}");
+                Check(MathF.Abs(lenX - fp.Width) < 1e-1f, $"{name} yaw={yaw} X len={lenX:F2} != Width {fp.Width:F2}");
+                Check(MathF.Abs(lenZ - fp.Depth) < 1e-1f, $"{name} yaw={yaw} Z len={lenZ:F2} != Depth {fp.Depth:F2}");
+            }
+        }
 
         // =========================================================================
         // PART 1: Option OFF zero-overhead proof + live toggle ON/OFF proof
@@ -317,6 +343,8 @@ public partial class AoeTelegraphCheck : Node3D
         // Clean up part 1-3 regions
         for (int rid = 1; rid <= 5; rid++) skills.Apply(new RegionSkillMessage.Remove(rid));
         await Frames(40);
+
+        if (fast) return;
 
         // =========================================================================
         // PART 4: 1 Typical AoE and 20 Overlapping Boss AoEs Benchmark (OFF vs Projected MultiMesh vs Godot Decals)
