@@ -165,6 +165,12 @@ public class PoolThreadEngineCallTests
             "thread (TakePrefetched, ClipCache.Build)"),
         new("scripts/movement/ActionAnims.cs", ".ContinueWith(_ => Run(), TaskScheduler.Default)", null,
             "Prefetch's later batch for the same body, run after the one before it (the same Run as the Task.Run(Run) row)"),
+        new("scripts/movement/ActionAnims.cs", "Task.Run(ReadKeys)", null,
+            "ActTextKeys, the own body's idle bore text keys for the field's own preload: BodySequences.Entry (Ms2.Formats), the " +
+            "pack set's shared kfs (KfShare, under its own lock) or ModelBuilder.LoadKf on a miss (PackSet read, NifFile, " +
+            "KfAnimation: no engine) with the companion xml keys, an Interlocked count, and a new list of strings it returns"),
+        new("scripts/movement/ActionAnims.cs", ".ContinueWith(_ => ReadKeys(), TaskScheduler.Default)", null,
+            "ActTextKeys run after the body's queued prefetch (the same ReadKeys as the Task.Run(ReadKeys) row)"),
         new("net/EffectPreload.cs", "Task.Run(() => f.Parts = table.Get(f.Xml))", null,
             "an effect file's parts ahead of its preload steps: EffectTable.Get (Ms2.Formats under its own lock, no engine)"),
         new("net/EffectPreload.cs", "Task.Run(() => ParseScenes(f))", null,

@@ -194,6 +194,28 @@ public sealed class ActionAnims
     /// </summary>
     public int PrefetchAct(Act a) => lists.TryGetValue(a, out var list) ? Prefetch(list) : 0;
 
+    /// <summary>
+    /// The text keys of the action's list entries (the names the table gives, as <see cref="PrefetchAct"/> takes them), with
+    /// the companion keys, read on a pool thread after this body's queued prefetch: the kfs it read are the pack set's shared
+    /// ones by then (<see cref="KfShare"/>), so this reads none again. An entry the body lacks gives no key. The own body's
+    /// BORE keys name the face emotions and effects its first idle bore plays (the field preloads them).
+    /// </summary>
+    public Task<List<string>> ActTextKeys(Act a)
+    {
+        if (!lists.TryGetValue(a, out var list) || kfs == null) return Task.FromResult(new List<string>());
+        var seqs = list.Where(n => n.Length > 0).ToArray();
+        List<string> ReadKeys()
+        {
+            var keys = new List<string>();
+            foreach (var seq in seqs)
+                if (SharedKf(seq.ToLowerInvariant(), seq) is { } kf)
+                    foreach (var (_, text) in kf.TextKeys) keys.Add(text);
+            return keys;
+        }
+        var after = prefetchWork;
+        return after == null || after.IsCompleted ? Task.Run(ReadKeys) : after.ContinueWith(_ => ReadKeys(), TaskScheduler.Default);
+    }
+
     /// <summary>The action's list length (PCActionGroupDefault's count, FUN_141679120's modulus).</summary>
     public int Count(Act a) => lists.TryGetValue(a, out var list) ? list.Length : 0;
 
