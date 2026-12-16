@@ -150,7 +150,7 @@ public partial class MaskGroup : Control
         }
     }
 
-    // The mask's transform and visibility change only in MovieClipNode.GotoFrame (timeline moves, Override, SetChildX,
+    // The mask's transform and visibility change only in MovieClipNode.GotoFrame (timeline moves, Override, SetChildX, SetChildY,
     // HideNamed all end there), which calls Update for its groups; nothing has to run per frame.
     bool applied, lastVisible; Transform2D lastXf;
 }
@@ -467,6 +467,14 @@ public partial class MovieClipNode : Node2D
     {
         if (c == null) return;
         var b = c.Base; c.Base = new Transform2D(b.X, b.Y, new Vector2(x, b.Origin.Y));
+        GotoFrame(Frame);
+    }
+
+    /// <summary>Moves a direct child's registration point to <paramref name="y"/> (AS3 child.y = y).</summary>
+    public void SetChildY(Child c, float y)
+    {
+        if (c == null) return;
+        var b = c.Base; c.Base = new Transform2D(b.X, b.Y, new Vector2(b.Origin.X, y));
         GotoFrame(Frame);
     }
 
