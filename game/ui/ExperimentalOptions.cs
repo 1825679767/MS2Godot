@@ -46,6 +46,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "chat_copy" => Settings.ChatCopy,
         "chat_log_file" => Settings.ChatLogFile,
         "screenshot_png" => Settings.ScreenshotPng,
+        "damage_number_spread" => Settings.DamageNumberSpread,
         _ => throw new ArgumentException("no experimental option " + key),
     };
 
@@ -69,11 +70,12 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "chat_copy": Settings.ChatCopy = on; break;
             case "chat_log_file": Settings.ChatLogFile = on; break;
             case "screenshot_png": Settings.ScreenshotPng = on; break;
+            case "damage_number_spread": Settings.DamageNumberSpread = on; break;
         }
     }
 
     static bool IsChatKey(string key) => key is "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file";
-    static bool IsCombatKey(string key) => key is "boss_hp_format";
+    static bool IsCombatKey(string key) => key is "boss_hp_format" or "damage_number_format" or "damage_number_spread";
 
     public string Lock(string key)
     {
@@ -107,6 +109,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
     public int GetChoice(string key) => key switch
     {
         "boss_hp_format" => (int)Settings.BossHpFormat,
+        "damage_number_format" => (int)Settings.DamageNumberFormat,
         "damage_text_scale" => ReadabilityOptions.DamageTextScaleToIndex(Settings.DamageTextScale),
         "colour_blind" => (int)Settings.ColourBlind,
         _ => throw new ArgumentException("no experimental choice " + key),
@@ -126,6 +129,14 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 Settings.BossHpFormat = fmt;
                 combatChanged = true;
                 GD.Print($"options: experimental {key} {CombatNumberOptions.BossHpFormatName(fmt)}");
+            }
+            else if (key == "damage_number_format")
+            {
+                var fmt = CombatNumberOptions.DamageNumberFormatFromIndex(index);
+                cfg.SetValue("combat", key, CombatNumberOptions.DamageNumberFormatName(fmt));
+                Settings.DamageNumberFormat = fmt;
+                combatChanged = true;
+                GD.Print($"options: experimental {key} {CombatNumberOptions.DamageNumberFormatName(fmt)}");
             }
             else if (key == "damage_text_scale")
             {
@@ -164,6 +175,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         var cfg = new ConfigFile();
         cfg.Load(Settings.UserConfig);   // a missing file starts empty
         bool chatChanged = false;
+        bool combatChanged = false;
         foreach (var (key, on) in values)
         {
             Set(key, on);
@@ -178,6 +190,11 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 else if (key == "chat_copy") cfg.SetValue("chat", "copy", on);
                 else if (key == "chat_log_file") cfg.SetValue("chat", "log_to_file", on);
             }
+            else if (IsCombatKey(key))
+            {
+                combatChanged = true;
+                cfg.SetValue("combat", key, on);
+            }
             else if (key == "fsr")
             {
                 // fsr stores a mode, not a flag. Only a switched row is saved: switched on writes quality, switched off writes off.
@@ -190,5 +207,6 @@ public sealed class ExperimentalOptions : IExperimentalStore
         var err = cfg.Save(Settings.UserConfig);
         if (err != Error.Ok) GD.PushWarning($"options: {Settings.UserConfig} not saved ({err})");
         if (chatChanged) Settings.NotifyChatOptionsChanged();
+        if (combatChanged) Settings.NotifyCombatOptionsChanged();
     }
 }

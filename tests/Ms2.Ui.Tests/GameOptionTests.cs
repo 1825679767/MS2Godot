@@ -372,12 +372,20 @@ public class GameOptionTests
         host.Movie.SetSelectedIndex("m_colourBlind", 2);
         host.Movie.OnCallback("OnSave", Array.Empty<object>());
         Assert.That(page.ChoiceValue("colour_blind"), Is.EqualTo(2));
-        // Combat section dropdowns fit their note on one line and default to index 0
+        // Combat section controls fit their notes on one line and match defaults
         var bossFmt = h.Invoke(h.Entity, "getTabChild", "m_bossHpFormat", -1);
         Assert.That(Rt.IsNullish(bossFmt), Is.False, "m_bossHpFormat dropdown present");
         var bossFmtNote = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName("m_bossHpFormat"), -1);
         Assert.That(Rt.ToNumber(h.Get(bossFmtNote, "textWidth")), Is.LessThan(Rt.ToNumber(h.Get(bossFmtNote, "width")) - 4), "m_bossHpFormat note fits");
         Assert.That(host.Movie.GetSelectedIndex("m_bossHpFormat"), Is.EqualTo(0), "m_bossHpFormat defaults to index 0 (Compact + %)");
+        var dmgFmt = h.Invoke(h.Entity, "getTabChild", "m_damageNumberFormat", -1);
+        Assert.That(Rt.IsNullish(dmgFmt), Is.False, "m_damageNumberFormat dropdown present");
+        var dmgFmtNote = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName("m_damageNumberFormat"), -1);
+        Assert.That(Rt.ToNumber(h.Get(dmgFmtNote, "textWidth")), Is.LessThan(Rt.ToNumber(h.Get(dmgFmtNote, "width")) - 4), "m_damageNumberFormat note fits");
+        Assert.That(host.Movie.GetSelectedIndex("m_damageNumberFormat"), Is.EqualTo(0), "m_damageNumberFormat defaults to index 0 (Original)");
+        var spreadNote = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName("m_damageNumberSpread"), -1);
+        Assert.That(Rt.ToNumber(h.Get(spreadNote, "textWidth")), Is.LessThan(Rt.ToNumber(h.Get(spreadNote, "width")) - 4), "m_damageNumberSpread note fits");
+        Assert.That(host.Movie.IsSelected("m_damageNumberSpread"), Is.False, "m_damageNumberSpread defaults off");
         Assert.That(h.RT.Errors, Is.Empty);
     }
 

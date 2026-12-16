@@ -116,9 +116,51 @@ public class CombatNumberOptionsTests
     {
         var store = new FakeStore();
         var page = new ExperimentalOptionPage(store);
+        Assert.That(ExperimentalOptionPage.Options.Any(o => o.Key == "damage_number_spread"), Is.True);
         Assert.That(ExperimentalOptionPage.Choices.Any(c => c.Key == "boss_hp_format"), Is.True);
-        Assert.That(page.Rows.Any(r => r.Kind == OwnRowKind.Header && r.Text == "Combat"), Is.True);
+        Assert.That(ExperimentalOptionPage.Choices.Any(c => c.Key == "damage_number_format"), Is.True);
         Assert.That(page.Rows.Count(r => r.Kind == OwnRowKind.Header && r.Text == "Combat"), Is.EqualTo(1), "single unified Combat group");
+        Assert.That(page.Value("damage_number_spread"), Is.False, "spread defaults off");
         Assert.That(page.ChoiceValue("boss_hp_format"), Is.EqualTo(0), "index 0 = Compact + % default-on");
+        Assert.That(page.ChoiceValue("damage_number_format"), Is.EqualTo(0), "index 0 = Original default");
+    }
+
+    [Test]
+    public void DamageNumberFormatCharsCoversOriginalGroupedAndCompact()
+    {
+        static string Fmt(long v, DamageNumberFormat f)
+        {
+            System.Span<char> buf = stackalloc char[32];
+            int n = CombatNumberOptions.FormatDamageChars(v, f, buf);
+            return new string(buf[..n]);
+        }
+
+        Assert.That(Fmt(1_482_935, DamageNumberFormat.Original), Is.EqualTo("1482935"));
+        Assert.That(Fmt(86, DamageNumberFormat.Grouped), Is.EqualTo("86"));
+        Assert.That(Fmt(1_234, DamageNumberFormat.Grouped), Is.EqualTo("1,234"));
+        Assert.That(Fmt(1_482_935, DamageNumberFormat.Grouped), Is.EqualTo("1,482,935"));
+        Assert.That(Fmt(510_053_875_647, DamageNumberFormat.Grouped), Is.EqualTo("510,053,875,647"));
+
+        Assert.That(Fmt(86, DamageNumberFormat.Compact), Is.EqualTo("86"));
+        Assert.That(Fmt(9_999, DamageNumberFormat.Compact), Is.EqualTo("9999"));
+        Assert.That(Fmt(14_820, DamageNumberFormat.Compact), Is.EqualTo("14.8K"));
+        Assert.That(Fmt(450_000, DamageNumberFormat.Compact), Is.EqualTo("450K"));
+        Assert.That(Fmt(999_600, DamageNumberFormat.Compact), Is.EqualTo("1.00M"));
+        Assert.That(Fmt(1_482_935, DamageNumberFormat.Compact), Is.EqualTo("1.48M"));
+        Assert.That(Fmt(14_829_350, DamageNumberFormat.Compact), Is.EqualTo("14.8M"));
+        Assert.That(Fmt(450_000_000, DamageNumberFormat.Compact), Is.EqualTo("450M"));
+        Assert.That(Fmt(999_600_000, DamageNumberFormat.Compact), Is.EqualTo("1.00B"));
+        Assert.That(Fmt(510_053_875_647, DamageNumberFormat.Compact), Is.EqualTo("510B"));
+        Assert.That(Fmt(5_161_260_047_113, DamageNumberFormat.Compact), Is.EqualTo("5.16T"));
+
+        foreach (DamageNumberFormat f in new[] { DamageNumberFormat.Original, DamageNumberFormat.Grouped, DamageNumberFormat.Compact })
+        {
+            string name = CombatNumberOptions.DamageNumberFormatName(f);
+            Assert.That(CombatNumberOptions.ParseDamageNumberFormat(name, out bool ok), Is.EqualTo(f));
+            Assert.That(ok, Is.True);
+            Assert.That(CombatNumberOptions.DamageNumberFormatFromIndex((int)f), Is.EqualTo(f));
+        }
+        Assert.That(CombatNumberOptions.ParseDamageNumberFormat("bad", out bool badOk), Is.EqualTo(DamageNumberFormat.Original));
+        Assert.That(badOk, Is.False);
     }
 }

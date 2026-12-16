@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Ms2.Formats.Options;
 using Ms2.Formats.World;
 
 namespace Ms2.Ui.Hud;
@@ -41,19 +42,39 @@ public static class DamageTextNames
     };
 
     /// <summary>
-    /// <see cref="ValueText"/> written into <paramref name="dst"/> (at least 21 chars), with no string made per hit: the
-    /// length, 0 for an empty text.
+    /// <see cref="ValueText"/> written into <paramref name="dst"/> (at least 30 chars), with no string made per hit: the
+    /// length, 0 for an empty text. When <paramref name="format"/> is <see cref="DamageNumberFormat.Original"/>, matches
+    /// <c>GetDamageValueText</c> (@0x141914660) verbatim; <see cref="DamageNumberFormat.Grouped"/> inserts triad commas
+    /// and <see cref="DamageNumberFormat.Compact"/> formats 10,000+ with K/M/B/T suffixes.
     /// </summary>
-    public static int ValueChars(long value, int grade, Span<char> dst)
+    public static int ValueChars(long value, int grade, Span<char> dst, DamageNumberFormat format = DamageNumberFormat.Original)
     {
         switch (grade)
         {
-            case 0 or 1: return Digits(value, dst);
-            case 5: dst[0] = '+'; return 1 + Digits(value, dst[1..]);
+            case 0 or 1: return CombatNumberOptions.FormatDamageChars(value, format, dst);
+            case 5: dst[0] = '+'; return 1 + CombatNumberOptions.FormatDamageChars(value, format, dst[1..]);
             case 2: Miss.AsSpan().CopyTo(dst); return Miss.Length;
             case 3: Block.AsSpan().CopyTo(dst); return Block.Length;
             default: return 0;
         }
+    }
+
+    /// <summary>
+    /// Optional gentle horizontal fan offset (stage px) for rapid hits when Experimental <c>damage_number_spread</c> is
+    /// enabled (0 when disabled, matching the original client's zero horizontal offset at uidamagetext.cpp:1290).
+    /// Keyed deterministically by <paramref name="index"/> so a placed number never jitters between frames.
+    /// </summary>
+    public static float HorizontalSpread(int index, int grade, int type, int scaleStep, bool enabled)
+    {
+        if (!enabled || type != 0) return 0f;
+        float baseOffset = (index & 3) switch
+        {
+            0 => grade == 1 ? -22f : -18f,
+            1 => grade == 1 ? 22f : 18f,
+            2 => grade == 1 ? -12f : -10f,
+            _ => grade == 1 ? 12f : 10f,
+        };
+        return scaleStep > 100 ? baseOffset * (scaleStep / 100f) : baseOffset;
     }
 
     /// <summary>What <see cref="DamageLook.For"/> reads of a value (only DamageTextCommon.isNumber): Miss, Block, else "".</summary>
@@ -484,40 +505,63 @@ public class DamageInfo
 /// <summary>
 /// One of UIDamageText's two lists (m_normals with m_counter, m_ownerFollowers with m_ownerFollowerCounter) with its
 /// last-appended position (m_posNormals / m_posOwnerFollowers) and per-owner counters (CounterInfo).
+/// <para>
+/// Intentional combat readability improvements over the original client (<c>InsertDamageInfo</c> @0x141914da0,
+/// <c>UpdateNormals</c> @0x141915990, <c>uidamagetext.cpp:1049, 1238-1288</c>):
+/// (1) counters are split into separate own (<see cref="DamageInfo.Mine"/> true) and other-player buckets per target
+/// so party hits on a boss never advance the local player's index window or hide own numbers;
+/// (2) tail eviction on non-append overflow decrements <c>removed.Owner</c> (fixing the original client's slip of
+/// decrementing <c>info.Owner</c>).
+/// </para>
 /// </summary>
 public sealed class DamageList<T> where T : DamageInfo
 {
-    /// <summary>CounterInfo: the owner's numbers in the list and the index the newest took.</summary>
-    public sealed class Counter { public int Count = 1, Index; }
+    /// <summary>CounterInfo: the owner's numbers in the list and the index the newest took, plus per-pass critical
+    /// stack tracking (<see cref="CritPass"/>/<see cref="CritCount"/>) reused with zero allocation.</summary>
+    public sealed class Counter
+    {
+        public int Count = 1, Index;
+        internal int CritPass, CritCount;
+    }
 
     readonly LinkedList<T> list = new();
-    readonly Dictionary<object, Counter> counters = new();
+    // Separate reference-keyed dictionaries for own vs other-player buckets (no value-tuple keys: keeps ReadyToRun shared code and 0 B/hit)
+    readonly Dictionary<object, Counter> ownCounters = new();
+    readonly Dictionary<object, Counter> otherCounters = new();
     // the list's nodes and the counters reused, so a number in and out of the list allocates nothing once warm
     readonly Stack<LinkedListNode<T>> freeNodes = new();
     readonly Stack<Counter> freeCounters = new();
     LinkedListNode<T> last;
     readonly int maxIndex;
+    int passSeq;
 
     public DamageList(int maxIndex = 1000) { this.maxIndex = maxIndex; }
 
     public int Count => list.Count;
     public LinkedListNode<T> First => list.First;
-    public bool HasCounters => counters.Count > 0;
-    public bool TryCounter(object owner, out Counter c) => counters.TryGetValue(owner, out c);
+    public bool HasCounters => ownCounters.Count > 0 || otherCounters.Count > 0;
+    public bool TryCounter(object owner, bool mine, out Counter c) => Counters(mine).TryGetValue(owner, out c);
+    public bool TryCounter(object owner, out Counter c) => ownCounters.TryGetValue(owner, out c) || otherCounters.TryGetValue(owner, out c);
+
+    /// <summary>Advances the per-pass sequence token used by <see cref="DamageNormalsPass"/> to reset per-target crit
+    /// stack counts lazily in O(1) with zero allocation.</summary>
+    public int NextPass() => ++passSeq == 0 ? ++passSeq : passSeq;
+
+    Dictionary<object, Counter> Counters(bool mine) => mine ? ownCounters : otherCounters;
 
     /// <summary>
     /// InsertDamageInfo (@0x141914da0). Over is checked before the insert: more than <paramref name="max"/> in the list
     /// (never while clearing).
     /// <list type="bullet">
     /// <item>Append with a last position: at the head; when over, the entry at the last position leaves (the position
-    /// moves to the one before it) and its owner's count drops.</item>
+    /// moves to the one before it) and its owner's bucket count drops.</item>
     /// <item>Append without one: at the head, which becomes the last position.</item>
-    /// <item>Not append with a last position: after it; when over, the tail leaves but the count of the new entry's owner
-    /// drops (the client's own slip, kept).</item>
+    /// <item>Not append with a last position: after it; when over, the tail leaves and the evicted entry's owner
+    /// (<c>removed.Owner</c>) drops (fixing the original client's <c>info.Owner</c> decrement slip).</item>
     /// <item>Not append without one: at the head.</item>
     /// </list>
-    /// Then GetOrCreateCounter (@0x141915240): the owner's count and index go up (the index back to 0 at 1000), or a new
-    /// counter at count 1, index 0; the entry takes that index. Returns the entry that left, or null.
+    /// Then GetOrCreateCounter (@0x141915240) in the entry's <c>(Owner, Mine)</c> bucket: count and index advance (index
+    /// wraps at <see cref="maxIndex"/>), and the entry takes that index. Returns the evicted entry, or null.
     /// </summary>
     public T Insert(bool append, T info, int max, bool clearing = false)
     {
@@ -535,7 +579,7 @@ public sealed class DamageList<T> where T : DamageInfo
                     removed = node.Value;
                     list.Remove(node);
                     Free(node);
-                    Decrement(removed.Owner, 1);
+                    Decrement(removed.Owner, 1, removed.Mine);
                 }
             }
             else list.AddFirst(last = Node(info));
@@ -552,21 +596,22 @@ public sealed class DamageList<T> where T : DamageInfo
                     removed = tail.Value;
                     list.RemoveLast();
                     Free(tail);
-                    Decrement(info.Owner, 1);
+                    Decrement(removed.Owner, 1, removed.Mine);
                 }
             }
             else list.AddFirst(Node(info));
         }
-        if (counters.TryGetValue(info.Owner, out var c))
+        var map = Counters(info.Mine);
+        if (map.TryGetValue(info.Owner, out var c))
         {
             c.Count++;
             if (++c.Index >= maxIndex) c.Index = 0;
         }
         else
         {
-            if (freeCounters.TryPop(out c)) { c.Count = 1; c.Index = 0; }
+            if (freeCounters.TryPop(out c)) { c.Count = 1; c.Index = 0; c.CritPass = 0; c.CritCount = 0; }
             else c = new Counter();
-            counters[info.Owner] = c;
+            map[info.Owner] = c;
         }
         info.Index = c.Index;
         return removed;
@@ -594,18 +639,37 @@ public sealed class DamageList<T> where T : DamageInfo
         freeNodes.Push(node);
     }
 
-    /// <summary>DecrementCounter (@0x141915150): -1 drops the owner's counter; else its count goes down, and the counter at 0.</summary>
+    /// <summary>DecrementCounter (@0x141915150) on the <c>(owner, mine)</c> bucket: -1 drops the counter; else its count
+    /// goes down, and the counter leaves at 0.</summary>
+    public void Decrement(object owner, int n, bool mine)
+    {
+        var map = Counters(mine);
+        if (map.Count == 0 || owner == null) return;
+        if (n == -1) { if (map.Remove(owner, out var gone)) freeCounters.Push(gone); return; }
+        if (map.TryGetValue(owner, out var c) && (c.Count -= n) <= 0) { map.Remove(owner); freeCounters.Push(c); }
+    }
+
+    /// <summary>DecrementCounter (@0x141915150) for callers without a separate own/other flag: decrements the bucket
+    /// holding <paramref name="owner"/> (or both on <paramref name="n"/> == -1).</summary>
     public void Decrement(object owner, int n)
     {
-        if (counters.Count == 0 || owner == null) return;
-        if (n == -1) { if (counters.Remove(owner, out var gone)) freeCounters.Push(gone); return; }
-        if (counters.TryGetValue(owner, out var c) && (c.Count -= n) <= 0) { counters.Remove(owner); freeCounters.Push(c); }
+        if (owner == null) return;
+        if (n == -1)
+        {
+            Decrement(owner, -1, true);
+            Decrement(owner, -1, false);
+            return;
+        }
+        if (otherCounters.ContainsKey(owner)) Decrement(owner, n, false);
+        else if (ownCounters.ContainsKey(owner)) Decrement(owner, n, true);
     }
 
     public void ClearCounters()
     {
-        foreach (var c in counters.Values) freeCounters.Push(c);
-        counters.Clear();
+        foreach (var c in ownCounters.Values) freeCounters.Push(c);
+        ownCounters.Clear();
+        foreach (var c in otherCounters.Values) freeCounters.Push(c);
+        otherCounters.Clear();
     }
 
     public void Clear()
@@ -618,32 +682,52 @@ public sealed class DamageList<T> where T : DamageInfo
 
 /// <summary>
 /// One UpdateNormals pass (@0x141915990) over the normals list in order, as state carried from entry to entry.
-/// nFirst, nNext and nIndex are kept from the last non-critical entry tested, so a critical number uses its neighbour's.
+/// <para>
+/// Intentional readability improvements over <c>UIDamageText::UpdateNormals</c> (<c>uidamagetext.cpp:1238-1288</c>):
+/// (1) per-target own vs other counter buckets so party hits never hide own hits;
+/// (2) per-target vertical cascade for critical hits (<c>(2 + critSlot * step) * lineHeight</c>, cycled so rapid crits
+/// never stack onto one pixel or fly off screen);
+/// (3) other-player critical hits are capped under <c>DamageRenderTotalCount</c> and per-target <c>DamageRenderCount</c>
+/// so raid crits cannot swamp the screen while own crits always display;
+/// (4) optional deterministic horizontal fan (<see cref="SpreadX"/>) when Experimental <c>damage_number_spread</c> is on.
+/// </para>
 /// </summary>
 public struct DamageNormalsPass
 {
     int shown, first, next, index, stacked;
-    readonly int jumpCount, maxShown, maxIndex;
+    object stackedOwner;
+    bool stackedMine;
+    readonly int jumpCount, maxShown, maxIndex, scaleStep, passId;
     readonly int mine, other;
-    readonly bool largeScale;
+    readonly bool largeScale, spread;
 
-    public DamageNormalsPass(DamageTextLayout l, int scaleStep, int otherForm)
+    public DamageNormalsPass(DamageTextLayout l, int scaleStep, int otherForm, bool spread = false, int passId = 0)
     {
         jumpCount = l.JumpCount; maxShown = l.MaxShown; maxIndex = l.MaxIndex;
+        this.scaleStep = scaleStep;
+        this.spread = spread;
+        this.passId = passId;
         (mine, other) = l.Lines(scaleStep, otherForm);
         largeScale = scaleStep > Ms2.Formats.Options.GameOption.Interface.ClientMaxDamageTextScaleStep;
         shown = first = next = index = stacked = 0;
+        stackedOwner = null;
+        stackedMine = false;
     }
 
     /// <summary>
-    /// The hide test of an entry that may still jump: a critical number is never hidden; another is hidden when its owner
-    /// has no counter, when more than MaxShown were shown this pass, or when its index is outside the owner's newest
-    /// JumpCount (nFirst = newest - JumpCount + 1 to nNext = newest + 1, taken around the wrap at 1000 when nFirst is negative).
+    /// The hide test of an entry that may still jump: own critical hits and gains (type != 0) are never hidden;
+    /// other-player critical hits are capped by <c>MaxShown</c> and per-target <c>JumpCount</c> so raid crits cannot
+    /// overwhelm the screen; normal hits use their own <c>(Owner, Mine)</c> counter so party hits never hide own hits.
     /// </summary>
     public bool Hidden<T>(T e, DamageList<T> list) where T : DamageInfo
     {
-        if (e.Grade == 1) return false;
-        if (!list.TryCounter(e.Owner, out var c) || shown > maxShown) return true;
+        if (e.Grade == 1)
+        {
+            if (e.Mine || e.Type != 0) return false;
+            if (!list.TryCounter(e.Owner, false, out var oc) || shown >= maxShown) return true;
+            return passId != 0 && oc.CritPass == passId && oc.CritCount >= jumpCount;
+        }
+        if (!list.TryCounter(e.Owner, e.Mine, out var c) || shown > maxShown) return true;
         first = c.Index - jumpCount + 1;
         next = c.Index + 1;
         index = e.Index;
@@ -651,30 +735,47 @@ public struct DamageNormalsPass
     }
 
     /// <summary>
-    /// A placed entry (its point projects): a non-critical one counts as shown. nBehind = nNext - 1 - nIndex - nStacked.
-    /// A type 0 critical is lifted two lines (mine or another's) and stacks; another type 0 is lifted max(0, nBehind - 1)
-    /// lines and ends the stack. Above the original client's 150% scale cap (largeScale), stacked criticals each step up
-    /// two full lines (covering both the digits and the "CRITICAL!" header) and simultaneous normals step up by max(0, nBehind)
-    /// lines so enlarged numbers stay readable without overlapping. Returns the lift in stage units and whether the entry jumps
-    /// now ("_next": a non-critical one with nBehind over 0, state 0 and over 100 ms).
+    /// A placed entry (its point projects), using per-target critical stack slots stored on <paramref name="list"/>'s
+    /// counter when <paramref name="list"/> is provided (zero allocation).
     /// </summary>
-    public (float Lift, bool Jump) Place(DamageInfo e)
+    public (float Lift, bool Jump) Place<T>(T e, DamageList<T> list) where T : DamageInfo
     {
         bool crit = e.Grade == 1;
-        if (!crit) shown++;
-        int behind = next - 1 - index - stacked;
+        if (!crit || (!e.Mine && e.Type == 0)) shown++;
+        int sameBucketStacked = ReferenceEquals(e.Owner, stackedOwner) && e.Mine == stackedMine ? stacked : 0;
+        int behind = next - 1 - index - sameBucketStacked;
         float lift = 0;
         if (crit && e.Type == 0)
         {
-            lift = (e.Mine ? mine : other) * (largeScale ? 2 + stacked * 2 : 2);
-            stacked++;
+            int slot;
+            if (list != null && passId != 0 && list.TryCounter(e.Owner, e.Mine, out var c))
+            {
+                if (c.CritPass != passId) { c.CritPass = passId; c.CritCount = 0; }
+                slot = c.CritCount++;
+            }
+            else
+            {
+                slot = sameBucketStacked;
+            }
+            int step = largeScale ? 2 : 1;
+            int cap = largeScale ? 4 : 6;
+            lift = (e.Mine ? mine : other) * (2 + (slot % cap) * step);
+            if (ReferenceEquals(e.Owner, stackedOwner) && e.Mine == stackedMine) stacked++;
+            else { stackedOwner = e.Owner; stackedMine = e.Mine; stacked = 1; }
         }
         else if (e.Type == 0)
         {
             int lines = Math.Max(0, largeScale ? behind : behind - 1);
             if (lines > 0) lift = lines * (e.Mine ? mine : other);
             stacked = 0;
+            stackedOwner = null;
         }
         return (lift, behind > 0 && !crit && e.MayJump);
     }
+
+    /// <summary>Single-argument overload for callers without a <see cref="DamageList{T}"/> (uses consecutive crit stack).</summary>
+    public (float Lift, bool Jump) Place(DamageInfo e) => Place<DamageInfo>(e, null);
+
+    /// <summary>Optional horizontal fan offset (stage px) for <paramref name="e"/> (<see cref="DamageTextNames.HorizontalSpread"/>).</summary>
+    public float SpreadX(DamageInfo e) => DamageTextNames.HorizontalSpread(e.Index, e.Grade, e.Type, scaleStep, spread);
 }

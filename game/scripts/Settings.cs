@@ -625,6 +625,27 @@ public static class Settings
         return known ? f : Unknown("boss_hp_format", v, "compact_percent, commas_percent or raw", "compact_percent", f);
     }
 
+    /// <summary>Floating damage number digit format ([combat] damage_number_format: "original" default, "grouped", or "compact").</summary>
+    public static Ms2.Formats.Options.DamageNumberFormat DamageNumberFormat
+    {
+        get => damageNumberFormat ??= ParseDamageNumberFormat(CfgSectionText("combat", "damage_number_format"));
+        set => damageNumberFormat = value;
+    }
+    static Ms2.Formats.Options.DamageNumberFormat? damageNumberFormat;
+    internal static Ms2.Formats.Options.DamageNumberFormat ParseDamageNumberFormat(string v)
+    {
+        var f = Ms2.Formats.Options.CombatNumberOptions.ParseDamageNumberFormat(v, out var known);
+        return known ? f : Unknown("damage_number_format", v, "original, grouped or compact", "original", f);
+    }
+
+    /// <summary>Optional gentle horizontal fan for rapid damage numbers ([combat] damage_number_spread; false by default).</summary>
+    public static bool DamageNumberSpread
+    {
+        get => damageNumberSpread ??= CfgBool("combat", "damage_number_spread", false);
+        set => damageNumberSpread = value;
+    }
+    static bool? damageNumberSpread;
+
     /// <summary>Where a [combat] option comes from: LocalCfg when res://local.cfg sets it, else Player.</summary>
     public static Source SourceOfCombatOption(string key)
     {
@@ -636,5 +657,7 @@ public static class Settings
     internal static void ReloadCombatOptions()
     {
         bossHpFormat = null;
+        damageNumberFormat = null;
+        damageNumberSpread = null;
     }
 }

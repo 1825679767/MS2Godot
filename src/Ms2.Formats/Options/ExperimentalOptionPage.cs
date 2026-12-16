@@ -96,6 +96,11 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             new Option("chat_log_file", "m_chatLogFile", "Save chat log to file",
                 "Write chat to disk (user://chatlogs). Applies at once."),
         }),
+        ("Combat", new[]
+        {
+            new Option("damage_number_spread", "m_damageNumberSpread", "Spread rapid damage numbers",
+                "Alternates rapid hits left and right. Applies at once."),
+        }),
     };
 
     /// <summary>A multi-value choice of the page: its settings key, dropdown control, label, note and item labels (index 0 = default).</summary>
@@ -109,6 +114,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         {
             new ChoiceOption("boss_hp_format", "m_bossHpFormat", "Boss HP format",
                 "Formats upper HP bar with units and %. Applies at once.", CombatNumberOptions.BossHpFormatLabels),
+            new ChoiceOption("damage_number_format", "m_damageNumberFormat", "Damage number format",
+                "Groups digits or compacts to K/M/B. Applies at once.", CombatNumberOptions.DamageNumberFormatLabels),
         }),
         ("Combat readability", new[]
         {
