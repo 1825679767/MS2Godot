@@ -327,6 +327,15 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 _ => null,
             };
         }
+        if (key == WindowMotionOptions.Key)
+        {
+            return Settings.SourceOfWindowAnimation() switch
+            {
+                Settings.Source.Environment => "Set by the environment (MS2_WINDOW_ANIMATION).",
+                Settings.Source.LocalCfg => "Set in local.cfg.",
+                _ => null,
+            };
+        }
         if (IsChatKey(key))
             return Settings.SourceOfChatOption(key) == Settings.Source.LocalCfg ? "Set in local.cfg." : null;
         if (Settings.IsCombatOption(key))
@@ -400,6 +409,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "party_effect_opacity" => EffectOpacityOptions.OpacityToIndex(Settings.PartyEffectOpacity),
         "other_effect_opacity" => EffectOpacityOptions.OpacityToIndex(Settings.OtherEffectOpacity),
         "party_support_zones" => EffectOpacityOptions.KeepSupportZonesToIndex(Settings.KeepPartySupportZones),
+        WindowMotionOptions.Key => (int)Settings.WindowAnimation,
         _ => throw new ArgumentException("no experimental choice " + key),
     };
 
@@ -495,6 +505,13 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 Settings.KeepPartySupportZones = keep;
                 opacityChanged = true;
                 GD.Print($"options: experimental {key} {EffectOpacityOptions.KeepSupportZonesName(keep)}");
+            }
+            else if (key == WindowMotionOptions.Key)
+            {
+                var mode = WindowMotionOptions.FromIndex(index);
+                cfg.SetValue("ui", key, WindowMotionOptions.Name(mode));
+                Settings.WindowAnimation = mode;
+                GD.Print($"options: experimental {key} {WindowMotionOptions.Name(mode)}");
             }
         }
         if (opacityChanged) RendererSettings.ApplyEffectOpacity();

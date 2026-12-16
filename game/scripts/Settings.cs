@@ -785,6 +785,32 @@ public static class Settings
     }
 
     /// <summary>
+    /// Window open/close animation speed preset: Classic (240 ms / 100 ms, default), Snappy (120 ms / 50 ms), or Instant (0 ms).
+    /// <c>MS2_WINDOW_ANIMATION</c> or <c>[ui] window_animation</c> in <c>res://local.cfg</c> / <c>user://settings.cfg</c>.
+    /// </summary>
+    public static Ms2.Formats.Options.WindowAnimationMode WindowAnimation
+    {
+        get => windowAnimation ??= Text("MS2_WINDOW_ANIMATION", "ui", "window_animation") is { Length: > 0 } v
+            ? ParseWindowAnimation(v)
+            : Ms2.Formats.Options.WindowAnimationMode.Classic;
+        set => windowAnimation = value;
+    }
+    static Ms2.Formats.Options.WindowAnimationMode ParseWindowAnimation(string v)
+    {
+        var mode = Ms2.Formats.Options.WindowMotionOptions.Parse(v, out bool known);
+        return known ? mode : Unknown("window_animation", v, "classic, snappy or instant", Ms2.Formats.Options.WindowAnimationMode.Classic, mode);
+    }
+    static Ms2.Formats.Options.WindowAnimationMode? windowAnimation;
+
+    /// <summary>Where <see cref="WindowAnimation"/> comes from: MS2_WINDOW_ANIMATION env, res://local.cfg [ui], or player.</summary>
+    public static Source SourceOfWindowAnimation()
+    {
+        if (!string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("MS2_WINDOW_ANIMATION"))) return Source.Environment;
+        var local = new ConfigFile();
+        return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("ui", "window_animation") ? Source.LocalCfg : Source.Player;
+    }
+
+    /// <summary>
     /// Opt-in Discord Rich Presence over the local Discord IPC socket (no proprietary SDK). Off by default;
     /// MS2_DISCORD_PRESENCE=1 or [discord] enabled=true in res://local.cfg or user://settings.cfg turns it on.
     /// Requires a non-empty <see cref="DiscordAppId"/>; without one the feature stays off.
@@ -1393,6 +1419,7 @@ public static class Settings
         minimapTabToggle = null;
         minimapWheelZoom = null;
         windowEdgeSnap = null;
+        windowAnimation = null;
         tts = null;
         ttsNotices = null;
         ttsChat = null;

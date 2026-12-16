@@ -89,7 +89,7 @@ public sealed class TimerGaugeDialogController : UiController, IRoomTimerWindow
     public void CloseNow()
     {
         if (Host?.Entity == null || IsClosed) return;
-        Host.Invoke("stopTweens");
+        StopTweens();
         closingNow = true;
         try { Close(); } finally { closingNow = false; }
     }

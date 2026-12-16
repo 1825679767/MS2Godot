@@ -46,4 +46,33 @@ public class UiMotionScrollOptionsTests
         Assert.That(ifaceSlice.Has("window_edge_snap"), Is.True);
         Assert.That(ifaceSlice.Value("window_edge_snap"), Is.False);
     }
+
+    [Test]
+    public void WindowMotionOptionsRoundTripAndPageHasClassicDefault()
+    {
+        Assert.That(WindowMotionOptions.Parse("classic", out bool k0), Is.EqualTo(WindowAnimationMode.Classic));
+        Assert.That(k0, Is.True);
+        Assert.That(WindowMotionOptions.Parse("snappy", out bool k1), Is.EqualTo(WindowAnimationMode.Snappy));
+        Assert.That(k1, Is.True);
+        Assert.That(WindowMotionOptions.Parse("instant", out bool k2), Is.EqualTo(WindowAnimationMode.Instant));
+        Assert.That(k2, Is.True);
+        Assert.That(WindowMotionOptions.Parse("bogus", out bool kBad), Is.EqualTo(WindowAnimationMode.Classic));
+        Assert.That(kBad, Is.False);
+
+        for (int i = 0; i < WindowMotionOptions.Labels.Length; i++)
+        {
+            var m = WindowMotionOptions.FromIndex(i);
+            Assert.That((int)m, Is.EqualTo(i));
+            Assert.That(WindowMotionOptions.Parse(WindowMotionOptions.Name(m), out bool ok), Is.EqualTo(m));
+            Assert.That(ok, Is.True);
+        }
+
+        var choice = ExperimentalOptionPage.Choices.FirstOrDefault(c => c.Key == WindowMotionOptions.Key);
+        Assert.That(choice.Key, Is.EqualTo(WindowMotionOptions.Key));
+        Assert.That(choice.DefaultValue, Is.EqualTo(0));
+        Assert.That(choice.Note.Length, Is.LessThanOrEqualTo(60));
+        var page = new ExperimentalOptionPage(new StubStore());
+        Assert.That(page.HasChoice(WindowMotionOptions.Key), Is.True);
+        Assert.That(page.ChoiceValue(WindowMotionOptions.Key), Is.EqualTo(0));
+    }
 }

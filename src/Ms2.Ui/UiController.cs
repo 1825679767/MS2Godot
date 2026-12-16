@@ -224,7 +224,7 @@ public abstract class UiController
         if (!IsDialog) return;
         bool tween = TweenEnabled;
         if (closed && !(tween && closeState != 2)) return;
-        if (tween) Host.Invoke("stopTweens");
+        if (tween) StopTweens();
         closeAtOnce = true;
         try { Close(); }
         finally { closeAtOnce = false; }
@@ -343,6 +343,7 @@ public abstract class UiController
         if (unloadRan) return;
         unloadRan = true;
         DetachDragSnap();
+        motionOffsetEntity = null;
         OnUnload();
     }
 
@@ -784,11 +785,124 @@ public abstract class UiController
     /// tween. The dialogs ported so far turn it on in their ctors; one that does not overrides this.</summary>
     protected virtual bool TweenEnabled => true;
 
+    AsObject motionOffsetEntity;
+    double origStartAlpha, origStartOffsetY, origTopOffsetY;
+    bool motionOffsetsScaled;
+
+    /// <summary>Finds an instance slot by local name across public, protected, and private namespaces on <paramref name="o"/>.</summary>
+    internal static bool TryFindSlot(AsObject o, string local, out Name name)
+    {
+        name = default;
+        if (o?.Class?.InstanceTraits == null) return false;
+        foreach (var b in o.Class.InstanceTraits.All)
+            if (b.Local == local && b.Kind == BindingKind.Slot)
+            {
+                name = new Name(local, new[] { b.Ns });
+                return true;
+            }
+        return false;
+    }
+
+    object GetAnySlot(AsObject o, string local) =>
+        o != null && TryFindSlot(o, local, out var n) ? Host.RT.GetProperty(o, n) : null;
+
+    void SetAnySlot(AsObject o, string local, object value)
+    {
+        if (o != null && TryFindSlot(o, local, out var n)) Host.RT.SetProperty(o, n, value);
+    }
+
+    /// <summary>
+    /// Stops both open and close tweens on <see cref="UiHost.Entity"/>. Retail <c>OpenCloseTween.stopTweens()</c>
+    /// (main.gfx) calls only <c>stopOpenTweens()</c>, leaving an active <c>m_closeTween</c> running; invoke
+    /// <c>stopCloseTween</c> and clear <c>m_closeTween</c> when present so <see cref="CloseAtOnce"/> cancels an
+    /// in-flight close cleanly without a stray <c>OnEndClose</c> later.
+    /// </summary>
+    protected void StopTweens()
+    {
+        Host.Invoke("stopTweens");
+        StopActiveCloseTween(Host.Entity);
+        if (Host.Get(Host.Entity, "m_dialog") is AsObject inner)
+            StopActiveCloseTween(inner);
+    }
+
+    void StopActiveCloseTween(AsObject target)
+    {
+        if (target == null || Rt.IsNullish(GetAnySlot(target, "m_closeTween"))) return;
+        Host.Invoke(target, "stopCloseTween");
+        SetAnySlot(target, "m_closeTween", null);
+    }
+
+    void ApplyMotionOffsets(bool snappy)
+    {
+        if (Host?.Entity == null) return;
+        if (!ReferenceEquals(motionOffsetEntity, Host.Entity))
+        {
+            if (!snappy) return;
+            motionOffsetEntity = Host.Entity;
+            origStartAlpha = Rt.ToNumber(Host.Invoke(Host.Entity, "getStartAlpha"));
+            origStartOffsetY = Rt.ToNumber(Host.Invoke(Host.Entity, "getStartOffsetY"));
+            origTopOffsetY = Rt.ToNumber(Host.Invoke(Host.Entity, "getTopOffsetY"));
+            motionOffsetsScaled = false;
+        }
+        if (double.IsNaN(origStartAlpha) || double.IsNaN(origStartOffsetY) || double.IsNaN(origTopOffsetY)) return;
+        if (snappy)
+        {
+            if (!motionOffsetsScaled)
+            {
+                Host.Invoke(Host.Entity, "setAniDetail",
+                    origStartAlpha,
+                    origStartOffsetY * Ms2.Formats.Options.WindowMotionOptions.SnappyStartOffsetScale,
+                    origTopOffsetY * Ms2.Formats.Options.WindowMotionOptions.SnappyTopOffsetScale);
+                motionOffsetsScaled = true;
+            }
+        }
+        else if (motionOffsetsScaled)
+        {
+            Host.Invoke(Host.Entity, "setAniDetail", origStartAlpha, origStartOffsetY, origTopOffsetY);
+            motionOffsetsScaled = false;
+        }
+    }
+
+    void ScaleTweenDuration(AsObject target, string field, double factor)
+    {
+        if (target == null || GetAnySlot(target, field) is not AsObject tween) return;
+        double dur = Rt.ToNumber(Host.Get(tween, "duration"));
+        if (!double.IsNaN(dur) && dur > 0) Host.Set(tween, "duration", dur * factor);
+    }
+
+    void StartOpenMotion()
+    {
+        var mode = Model.EffectiveWindowAnimation;
+        if (mode == Ms2.Formats.Options.WindowAnimationMode.Instant) return;
+        bool snappy = mode == Ms2.Formats.Options.WindowAnimationMode.Snappy;
+        ApplyMotionOffsets(snappy);
+        Host.Invoke("startOpen");
+        if (snappy)
+        {
+            ScaleTweenDuration(Host.Entity, "m_openTween", Ms2.Formats.Options.WindowMotionOptions.SnappyDurationScale);
+            ScaleTweenDuration(Host.Entity, "m_openTween2", Ms2.Formats.Options.WindowMotionOptions.SnappyDurationScale);
+        }
+    }
+
+    void StartCloseMotion()
+    {
+        var mode = Model.EffectiveWindowAnimation;
+        bool snappy = mode == Ms2.Formats.Options.WindowAnimationMode.Snappy;
+        ApplyMotionOffsets(snappy);
+        Host.Invoke("startClose");
+        if (snappy)
+        {
+            ScaleTweenDuration(Host.Entity, "m_closeTween", Ms2.Formats.Options.WindowMotionOptions.SnappyDurationScale);
+            if (Host.Get(Host.Entity, "m_dialog") is AsObject inner)
+                ScaleTweenDuration(inner, "m_closeTween", Ms2.Formats.Options.WindowMotionOptions.SnappyDurationScale);
+        }
+    }
+
     /// <summary>
     /// vfunc_67 (uidialog.cpp:607): FUN_141924190 (an unfinished drag ends and saves, m_78 cleared), then FUN_141924330
     /// (:393). With the tween on: stopTweens, the file saved while the dialog was open (m_68 0), the closing state and
-    /// startClose; the movie's OnEndClose unloads it. With it off: FUN_1422dc080, the file saved and the movie unloaded
-    /// now, closed (m_c0 2).
+    /// startClose; the movie's OnEndClose unloads it. With it off (or Instant window animation): FUN_1422dc080, the file
+    /// saved and the movie unloaded now, closed (m_c0 2).
     /// </summary>
     public virtual void Close()
     {
@@ -802,19 +916,22 @@ public abstract class UiController
             Guide.GuideManager.Current?.QueueOccurrence(Guide.GuideOccurrence.Dialog, 0);   // FUN_141924190 (uidialog.cpp:380)
             if (!AlwaysOn && PlaysDialogSound) UiSound.PlayDialog(DialogCloseSound, Host?.Id);                   // (:382) PlaySystemSound(m_d0, "")
         }
-        if (!TweenEnabled || closeAtOnce)
+        bool instant = Model.EffectiveWindowAnimation == Ms2.Formats.Options.WindowAnimationMode.Instant;
+        if (!TweenEnabled || closeAtOnce || instant)
         {
+            if (TweenEnabled) StopTweens();
             SaveTransform();
             openPos = default; hasOpenPos = false;    // UIDialog::vfunc_67 (uidialog.cpp:614): m_d8 = ZERO
             closed = true;
             if (closeState != 2) { closeState = 2; RunUnload(); Unloaded?.Invoke(); }
             return;
         }
-        Host.Invoke("stopTweens");
+        if (closeState == 1) return;                  // already playing the close tween: do not restart from alpha 0
+        StopTweens();
         if (!closed) SaveTransform();
         openPos = default; hasOpenPos = false;        // UIDialog::vfunc_67 (uidialog.cpp:614): m_d8 = ZERO
         closeState = 1;
-        Host.Invoke("startClose");
+        StartCloseMotion();
         closed = true;
     }
 
@@ -855,7 +972,7 @@ public abstract class UiController
         closeState = 0;
         unloadRan = false;
         if (ShownByDialogLoad) Host.SetVisible(Host.Entity, true);
-        if (TweenEnabled) Host.Invoke("startOpen");
+        if (TweenEnabled) StartOpenMotion();
     }
 
     /// <summary>Whether <see cref="OnLoadComplete"/> shows the entity. UIDialog::OnLoadComplete itself never does (uidialog.cpp:696-711:

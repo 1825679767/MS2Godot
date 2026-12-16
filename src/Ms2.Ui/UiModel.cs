@@ -214,6 +214,11 @@ public sealed class UiModel
     public Func<bool> WindowEdgeSnap;
     public bool IsWindowEdgeSnap => WindowEdgeSnap?.Invoke() ?? localPlayerOf?.IsWindowEdgeSnap ?? false;
 
+    /// <summary>Window open/close animation speed choice (Classic / Snappy / Instant; Classic default).</summary>
+    public Func<Ms2.Formats.Options.WindowAnimationMode> WindowAnimation;
+    public Ms2.Formats.Options.WindowAnimationMode EffectiveWindowAnimation =>
+        WindowAnimation?.Invoke() ?? localPlayerOf?.EffectiveWindowAnimation ?? Ms2.Formats.Options.WindowAnimationMode.Classic;
+
     /// <summary>Populates <paramref name="dst"/> with open draggable sibling dialog bounds (stage units) for edge snapping.</summary>
     public Action<UiController, List<DialogRect>> CollectSiblingDialogs;
 

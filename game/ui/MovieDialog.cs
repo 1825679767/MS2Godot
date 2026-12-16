@@ -40,6 +40,7 @@ public partial class MovieDialog : Node2D
     public static readonly System.Collections.Generic.List<UiController> Live = new();
 
     static bool ReadWindowEdgeSnap() => Settings.WindowEdgeSnap;
+    static Ms2.Formats.Options.WindowAnimationMode ReadWindowAnimation() => Settings.WindowAnimation;
 
     static void CollectSiblingDialogs(UiController self, System.Collections.Generic.List<DialogRect> dst)
     {
@@ -93,6 +94,7 @@ public partial class MovieDialog : Node2D
         perf?.Step("view");
         depthLayer = controller.LoadLayer;
         model.WindowEdgeSnap ??= ReadWindowEdgeSnap;
+        model.WindowAnimation ??= ReadWindowAnimation;
         model.CollectSiblingDialogs ??= CollectSiblingDialogs;
         Host = new UiHost(p, controller, model) { Folder = folder ?? CharacterFolder.ForChosen(), Mark = perf == null ? null : perf.Step };
         SetClientStage(window);
