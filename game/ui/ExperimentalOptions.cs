@@ -46,6 +46,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "chat_timestamp_seconds" => Settings.ChatTimestampSeconds,
         "chat_copy" => Settings.ChatCopy,
         "chat_log_file" => Settings.ChatLogFile,
+        "original_hit_shake" => Settings.OriginalHitShake,
         "screenshot_png" => Settings.ScreenshotPng,
         _ => throw new ArgumentException("no experimental option " + key),
     };
@@ -80,6 +81,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "chat_timestamp_seconds": Settings.ChatTimestampSeconds = on; break;
             case "chat_copy": Settings.ChatCopy = on; break;
             case "chat_log_file": Settings.ChatLogFile = on; break;
+            case "original_hit_shake": Settings.OriginalHitShake = on; break;
             case "screenshot_png": Settings.ScreenshotPng = on; break;
         }
     }
@@ -100,11 +102,14 @@ public sealed class ExperimentalOptions : IExperimentalStore
     }
 
     static bool IsChatKey(string key) => key is "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file";
+    static bool IsCombatKey(string key) => key is "original_hit_shake";
 
     public string Lock(string key)
     {
         if (IsChatKey(key))
             return Settings.SourceOfChatOption(key) == Settings.Source.LocalCfg ? "Set in local.cfg." : null;
+        if (IsCombatKey(key))
+            return Settings.SourceOfCombatOption(key) == Settings.Source.LocalCfg ? "Set in local.cfg." : null;
         if (Settings.ReadabilityEnv(key) != null)
         {
             return Settings.SourceOfReadability(key) switch
@@ -190,6 +195,10 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 }
                 else if (key == "chat_copy") cfg.SetValue("chat", "copy", on);
                 else if (key == "chat_log_file") cfg.SetValue("chat", "log_to_file", on);
+            }
+            else if (IsCombatKey(key))
+            {
+                cfg.SetValue("combat", key, on);
             }
             else if (key == "fsr")
             {

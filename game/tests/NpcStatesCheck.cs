@@ -49,6 +49,7 @@ public partial class NpcStatesCheck : Node3D
         Check(npcId != 0, "no npc with Damg_A and Damg_C");
         if (npcId != 0) HitState(npcs, obj, npcId, Check, lift);
         if (npcId != 0) Fades(npcs, table, kfms, npcId, Check);
+        DespawnShakeReset(npcs, table, kfms, Check);
         Regen(npcs, packs, table, kfms, Check);
         if (npcId != 0) Cost(npcs, npcId);
 
@@ -144,6 +145,38 @@ public partial class NpcStatesCheck : Node3D
         Run(npcs, 0.3f);
         Check(npcs.Leaving == 0 && root.IsQueuedForDeletion(), $"npc {still}: the removed body was not freed past 0.5 s");
         GD.Print($"npc states: fades on npc {npcId}, none on npc {still}");
+    }
+
+    /// <summary>Despawning a shaking npc (Remove with dead=false) clears its active shake and snaps its visual back to
+    /// VisualBase immediately so the fading-out body does not freeze off-center.</summary>
+    static void DespawnShakeReset(NpcLayer npcs, Ms2.Formats.World.NpcTable table, System.Collections.Generic.Dictionary<string, string> kfms,
+        System.Action<bool, string> Check)
+    {
+        const int obj = 6;
+        int shakeNpc = 0;
+        foreach (var row in System.Linq.Enumerable.OrderBy(table.Rows, r => r.Id))
+            if (row.DamagedVibrateDuration > 0.05f && row.DamagedVibrateAmp > 0.1f && row.Kfm != null && kfms.ContainsKey(row.Kfm.ToLowerInvariant()))
+            { shakeNpc = row.Id; break; }
+        Check(shakeNpc != 0, "no npc row with damagedVibrateDuration/Amp and a body");
+        if (shakeNpc == 0) return;
+        npcs.Add(new NpcAddedEvent(0, new FieldAddNpc { ObjectId = obj, NpcId = shakeNpc }));
+        Check(npcs.HoldInfo(obj, out _, out _, out var visual) && visual != null, $"npc {shakeNpc}: no visual for despawn shake check");
+        if (visual == null) return;
+        var basePos = visual.Position;
+        bool armed = npcs.Hit(obj, NpcHitKind.Cast, -100, true, Ms2.Ui.Skills.HitOwner.Pc, null);
+        Check(armed, $"npc {shakeNpc}: hit did not arm vibrate");
+        npcs.Process(Dt);
+        var shake = npcs.ShakeOf(obj);
+        Check(shake is { } s && s.Length() > 0.01f && visual.Position.DistanceTo(basePos) > 0.01f,
+            $"npc {shakeNpc}: active shake did not move visual ({shake})");
+        npcs.Remove(obj, false);
+        Check(visual.Position.DistanceTo(basePos) < 1e-4f,
+            $"npc {shakeNpc}: despawn left visual frozen off-center by {visual.Position.DistanceTo(basePos):0.####}");
+        Run(npcs, 0.25f);
+        Check(visual.Position.DistanceTo(basePos) < 1e-4f,
+            $"npc {shakeNpc}: fading body drifted from base during leave ({visual.Position.DistanceTo(basePos):0.####})");
+        Run(npcs, 0.4f);
+        GD.Print($"npc states: despawn shake reset on npc {shakeNpc}");
     }
 
     /// <summary>StateRegen on the first row by id with Regen_A and a regenEffect, on one without Regen_A, and on a dead npc.</summary>

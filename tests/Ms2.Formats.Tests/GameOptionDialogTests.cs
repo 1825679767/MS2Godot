@@ -248,7 +248,7 @@ public class GameOptionDialogTests
             Assert.That(o.Note, Does.EndWith(o.Key switch
             {
                 "path_tracing" => "Applies after a restart.",
-                "fsr" or "hdr_output" or "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file" or "screenshot_png" => "Applies at once.",
+                "fsr" or "hdr_output" or "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file" or "screenshot_png" or "original_hit_shake" => "Applies at once.",
                 _ => "Applies on the next map.",
             }), o.Key);
 
@@ -429,6 +429,27 @@ public class GameOptionDialogTests
         d.ResetPages(1);
         d.Call("OnSave");
         Assert.That(store.Saves, Is.EqualTo(new[] { "screenshot_png=False" }));
+    }
+
+    [Test]
+    public void ExperimentalPageIncludesOriginalHitShakeInCombatGroupDefaultOff()
+    {
+        var store = new Store();
+        var (d, h, page, _) = OpenWithOwn(13, store);
+        d.Call("OnOpenTab", 13);
+        d.Call("OnTabInit", 13);
+        Assert.That(ExperimentalOptionPage.Sections.Any(s => s.Header == "Combat" && s.Options.Any(o => o.Key == "original_hit_shake")), Is.True);
+        Assert.That(page.Has("original_hit_shake"), Is.True);
+        Assert.That(page.Value("original_hit_shake"), Is.False, "default off = framerate-independent damped shake on");
+        Assert.That(h.T.Selected["m_originalHitShake"], Is.False);
+        h.T.Selected["m_originalHitShake"] = true;
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EqualTo(new[] { "original_hit_shake=True" }));
+        Assert.That(page.Value("original_hit_shake"), Is.True);
+        store.Saves.Clear();
+        d.ResetPages(1);
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EqualTo(new[] { "original_hit_shake=False" }));
     }
 
     static (GameOptionDialog, FakeHost) Open(FakeHost h = null)

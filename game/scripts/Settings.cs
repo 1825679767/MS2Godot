@@ -634,6 +634,30 @@ public static class Settings
         };
     }
 
+    // ---- [combat] quality-of-life options (saved in user://settings.cfg, live on next frame) ------------------------
+
+    /// <summary>When true, hit NPCs use the original per-frame random jitter (CNpcVibrate::Update @0x14108e300); false
+    /// (default) uses framerate-independent damped oscillation. [combat] original_hit_shake in local.cfg or
+    /// user://settings.cfg.</summary>
+    public static bool OriginalHitShake
+    {
+        get => originalHitShake ??= CfgBool("combat", "original_hit_shake", false);
+        set => originalHitShake = value;
+    }
+    static bool? originalHitShake;
+
+    /// <summary>Where a [combat] option comes from: LocalCfg when res://local.cfg sets it, else Player.</summary>
+    public static Source SourceOfCombatOption(string key)
+    {
+        var local = new ConfigFile();
+        if (local.Load("res://local.cfg") != Error.Ok) return Source.Player;
+        return key switch
+        {
+            "original_hit_shake" => local.HasSectionKey("combat", "original_hit_shake") ? Source.LocalCfg : Source.Player,
+            _ => throw new System.ArgumentException("no [combat] option " + key),
+        };
+    }
+
     static bool CfgBool(string section, string key, bool otherwise)
     {
         foreach (var path in new[] { "res://local.cfg", UserConfig })

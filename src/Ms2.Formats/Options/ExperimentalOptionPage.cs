@@ -110,6 +110,11 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             new Option("chat_log_file", "m_chatLogFile", "Save chat log to file",
                 "Write chat to disk (user://chatlogs). Applies at once."),
         }),
+        ("Combat", new[]
+        {
+            new Option("original_hit_shake", "m_originalHitShake", "Original enemy hit-shake",
+                "Original per-frame enemy jitter. Applies at once."),
+        }),
     };
 
     /// <summary>A multi-value choice of the page: its settings key, dropdown control, label, note and item labels (index 0 = default).</summary>

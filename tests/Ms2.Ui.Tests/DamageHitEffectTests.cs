@@ -469,4 +469,73 @@ public class DamageHitEffectTests
         Assert.That(RunSplash(Splash(6, 1, DeadPcId), Attack(), new HitEffectThrottle()), Has.Count.EqualTo(2),
             "0x73 off: c990 does not test it");
     }
+
+    [Test]
+    public void PartyHitsDoNotStarveOwnOrOwnPetHitEffects()
+    {
+        var t = new HitEffectThrottle();
+        var party = Damage(); // OwnerId = kind 3 (another PC)
+        var own = Damage();
+        own.OwnerId = Self;   // kind 1 (local PC)
+        var pet = Damage();
+        pet.OwnerId = OwnPetId; // kind 2 (local PC's pet)
+
+        // Party members refresh the boss target every 40 ms; local player hits every 160 ms with alternating effects
+        // (or same effect every 320 ms). Before the bucket split, every own hit after t=5000 fell within 40 ms of a
+        // party hit and was suppressed (0% played); with isolated buckets 100% of own hits play.
+        int ownPlayed = 0, ownAttempts = 0;
+        for (uint now = 5000; now <= 6600; now += 40)
+        {
+            Run(party, Attack(hit: (now / 40) % 2 == 0 ? "PartyA.xml" : "PartyB.xml"), t, now: now);
+            if ((now - 5000) % 160 == 0)
+            {
+                ownAttempts++;
+                var fx = Run(own, Attack(hit: (ownAttempts % 2) == 0 ? "OwnA.xml" : "OwnB.xml"), t, now: now);
+                if (fx.Any(e => e.ActorId == 0)) ownPlayed++;
+            }
+        }
+        Assert.That(ownAttempts, Is.EqualTo(11));
+        Assert.That(ownPlayed, Is.EqualTo(ownAttempts), "party hits must not starve local player hit effects");
+
+        // Own hits still obey the 150 ms object gap and 300 ms key gap against self-spam
+        Assert.That(Run(own, Attack(hit: "OwnC.xml"), t, now: 6700).Count(e => e.ActorId == 0), Is.EqualTo(0),
+            "own bucket still keeps the 150 ms object gap");
+        Assert.That(Run(own, Attack(hit: "OwnB.xml"), t, now: 6800).Count(e => e.ActorId == 0), Is.EqualTo(0),
+            "own bucket still keeps the 300 ms per-key gap");
+        Assert.That(Run(own, Attack(hit: "OwnC.xml"), t, now: 6750).Count(e => e.ActorId == 0), Is.EqualTo(1),
+            "own bucket opens again after 150 ms");
+
+        // Own pet (kind 2) shares the own bucket, isolated from party hits
+        var t2 = new HitEffectThrottle();
+        Assert.That(Run(party, Attack(hit: "Hit.xml"), t2, now: 5000).Count(e => e.ActorId == 0), Is.EqualTo(1));
+        Assert.That(Run(pet, Attack(hit: "Hit.xml"), t2, now: 5040).Count(e => e.ActorId == 0), Is.EqualTo(1),
+            "own pet hit is not starved by a party hit 40 ms earlier");
+
+        // Mode 5 region skill hit from the local player is also isolated from party hits
+        var t3 = new HitEffectThrottle();
+        Assert.That(Run(party, Attack(hit: "Hit.xml"), t3, now: 5000).Count(e => e.ActorId == 0), Is.EqualTo(1));
+        var ownRegion = Splash(5);
+        ownRegion.OwnerId = Self;
+        Assert.That(RunSplash(ownRegion, Attack(hit: "Hit.xml"), t3, now: 5040).Count(e => e.ActorId == 0), Is.EqualTo(1),
+            "own mode 5 region skill hit is not starved by a party hit");
+    }
+
+    [Test]
+    public void IsolatedThrottleSteadyStateAllocatesNothing()
+    {
+        var t = new HitEffectThrottle();
+        t.TryPlay(TargetId, "HitA.xml", 5000, own: false);
+        t.TryPlay(TargetId, "HitA.xml", 5000, own: true);
+        uint now = 5400;
+        long bytes = Alloc.Least(() =>
+        {
+            for (int i = 0; i < 500; i++)
+            {
+                t.TryPlay(TargetId, "HitA.xml", now, own: false);
+                t.TryPlay(TargetId, "HitA.xml", now, own: true);
+                now += 40;
+            }
+        });
+        Assert.That(bytes, Is.EqualTo(0L));
+    }
 }

@@ -2008,6 +2008,7 @@ public sealed partial class RemoteLayer : Node3D
                     if (LiveSession.LiveCheck) GD.Print($"live: npc {st.ObjectId} emotion {(st.Battle ? 1 : 0)}");
                     break;
                 case NpcAddedEvent na:
+                    if (npcs.Placed(na.Npc.ObjectId) != null) hitEffects.Remove(na.Npc.ObjectId);
                     npcs.Add(na); NpcsAdded++;
                     AddNpcBuffs(na.Npc);
                     // the talkable byte FieldAddNpc reads (FUN_14174a560, scenestategame.cpp:3561) for InteractNpcAction
