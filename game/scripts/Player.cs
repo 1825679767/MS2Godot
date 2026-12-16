@@ -135,8 +135,9 @@ public partial class Player : CharacterBody3D
     public bool WalkMode, JumpHeld, ScriptDriven;
     /// <summary>StateWalk m_n28 (statewalk.cpp:425), set by the click walk's forward probe on a cube: the next tick jumps (statewalk.cpp:267-271).</summary>
     public bool MouseJumpRequest;
-    public Vector3 CameraEuler;           // the camera mode's Euler rotation in degrees (CameraMath.Euler of the placed eye and look), for the live sync record
+    public Vector3 CameraEuler;           // the active camera mode's Euler rotation in degrees (MyPC::m_posBF4), for the live sync record
     public float CameraYaw;               // radians about +Y; camera forward = (-sin, 0, -cos)
+    public bool CameraYawValid = true;    // false when PCBase::vfunc_67 (@0x14166cf40, pcbase.cpp:1326-1334) yields zero flat dir (straight-down camera)
     public string CurrentAnim = "";
 
     /// <summary>GameObject m_unk_108 of this PC: the playing sequence's height off the ground (vfunc_43 from AnimationManager's
@@ -382,13 +383,12 @@ public partial class Player : CharacterBody3D
         return new System.Numerics.Vector3(d.X, -d.Z, 0f);
     }
 
-    /// <summary>PCBase::CalcMoveDirection: input y along the camera's flat forward, x along its side, unit length.</summary>
+    /// <summary>PCBase::CalcMoveDirection (@0x141674a10, pcbase.cpp:2828-2840): input y along the camera's flat forward, x along its side, unit length (zero when PCBase::vfunc_67 gives a zero flat direction).</summary>
     Vector3 WorldDir(Vector2 input)
     {
-        if (input == Vector2.Zero) return Vector3.Zero;
-        var fwd = new Vector3(-Mathf.Sin(CameraYaw), 0, -Mathf.Cos(CameraYaw));
-        var right = new Vector3(-fwd.Z, 0, fwd.X);
-        return (right * input.X + fwd * input.Y).Normalized();
+        if (input == Vector2.Zero || !CameraYawValid) return Vector3.Zero;
+        var (x, z) = Ms2.Net.CameraMath.MoveWorldDir(CameraYaw, input.X, input.Y);
+        return new Vector3(x, 0, z);
     }
 
     public override void _Process(double delta)

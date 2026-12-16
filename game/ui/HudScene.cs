@@ -2217,7 +2217,10 @@ public partial class HudScene : Node, IUiStageHost
         if (player == null) return (default, 0, false);
         float heading = 0;
         field ??= player.GetParent() as Field ?? FindField(this);
-        if (field != null && player.Visual != null) heading = PlayerHeading(Mathf.RadToDeg(field.CameraYaw), player.FacingRotZ);
+        // UIMinimapDialog::GetPlayerHeading (@0x141a45920, uiminimapentity.cpp:2675-2693) uses PCBase::vfunc_67 (active camera
+        // yaw, not follow m_68): follow ms2yaw = 180 - godotMoveYaw; zero flat dir (straight-down) gives atan2(0,0)=0 -> 270 - rotZ.
+        if (field != null && player.Visual != null)
+            heading = PlayerHeading(player.CameraYawValid ? 180f - Mathf.RadToDeg(player.CameraYaw) : 0f, player.FacingRotZ);
         return (ToMs2(player.GlobalPosition), heading, false);
     }
 

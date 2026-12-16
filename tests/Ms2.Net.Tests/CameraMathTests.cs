@@ -100,6 +100,88 @@ public class CameraMathTests {
         return CameraMath.ToEuler(new double[,] { { c0[0], c1[0], c2[0] }, { c0[1], c1[1], c2[1] }, { c0[2], c1[2], c2[2] } });
     }
 
+    [TestCase(0f)]
+    [TestCase(45f)]
+    [TestCase(90f)]
+    [TestCase(135f)]
+    [TestCase(180f)]
+    [TestCase(225f)]
+    [TestCase(270f)]
+    [TestCase(315f)]
+    public void MoveWorldDirMatchesCameraScreenDirectionsAcrossYaws(float hAngleDeg) {
+        // CTargetCameraMode places the eye at (d sin(h+180), d cos(h+180), d cos(v)) in MS2 axes (z up)
+        double ms2Yaw = (hAngleDeg + 180.0) * Math.PI / 180.0;
+        double pitch = 30.0 * Math.PI / 180.0;
+        double eyeX = Math.Sin(ms2Yaw), eyeY = Math.Cos(ms2Yaw), eyeZ = Math.Cos(pitch);
+        var (ex, ey, ez) = CameraMath.Euler(eyeX, eyeY, eyeZ, 0, 0, 0);
+        Assert.That(CameraMath.TryMoveYawFromEuler(ex, ey, ez, out float moveYaw), Is.True);
+
+        // Build Godot camera basis (col 0 = dir, col 1 = up, col 2 = right, MS2 (x,y,z) -> Godot (x,z,-y))
+        var m = CameraMath.FromEuler(ex, ey, ez);
+        var camRight = (X: (float)m[0, 2], Y: (float)m[2, 2], Z: (float)-m[1, 2]);
+        var camUp = (X: (float)m[0, 1], Y: (float)m[2, 1], Z: (float)-m[1, 1]);
+
+        (float inX, float inY, float wantX, float wantY)[] keys = {
+            (0f, 1f, 0f, 1f), (0f, -1f, 0f, -1f), (-1f, 0f, -1f, 0f), (1f, 0f, 1f, 0f),
+        };
+        foreach (var (inX, inY, wantX, wantY) in keys) {
+            var (wx, wz) = CameraMath.MoveWorldDir(moveYaw, inX, inY);
+            float sx = wx * camRight.X + wz * camRight.Z;
+            float sy = wx * camUp.X + wz * camUp.Z;
+            float len = MathF.Sqrt(sx * sx + sy * sy);
+            Assert.That(len, Is.GreaterThan(0.1f));
+            Assert.That(sx / len, Is.EqualTo(wantX).Within(1e-3f), $"hAngle={hAngleDeg} input=({inX},{inY}) sx");
+            Assert.That(sy / len, Is.EqualTo(wantY).Within(1e-3f), $"hAngle={hAngleDeg} input=({inX},{inY}) sy");
+        }
+    }
+
+    [Test] public void LockCameraEulerMovesRelativeToLockedViewNotFollowYaw() {
+        // Map 2000393 MS2TriggerCamera_302: Rotation = (90, 0, 320), looking along +X (Godot +X, screen right = Godot +Z),
+        // 45 deg off the map's default follow camera (hangle 45 -> ms2yaw 225, Godot moveYaw = -45 deg).
+        Assert.That(CameraMath.TryMoveYawFromEuler(90f, 0f, 320f, out float lockYaw), Is.True);
+        Assert.That(lockYaw, Is.EqualTo(-MathF.PI / 2f).Within(1e-4f));
+
+        var up = CameraMath.MoveWorldDir(lockYaw, 0f, 1f);
+        var down = CameraMath.MoveWorldDir(lockYaw, 0f, -1f);
+        var left = CameraMath.MoveWorldDir(lockYaw, -1f, 0f);
+        var right = CameraMath.MoveWorldDir(lockYaw, 1f, 0f);
+        Assert.That(up.X, Is.EqualTo(1f).Within(1e-4f)); Assert.That(up.Z, Is.EqualTo(0f).Within(1e-4f));
+        Assert.That(down.X, Is.EqualTo(-1f).Within(1e-4f)); Assert.That(down.Z, Is.EqualTo(0f).Within(1e-4f));
+        Assert.That(left.X, Is.EqualTo(0f).Within(1e-4f)); Assert.That(left.Z, Is.EqualTo(-1f).Within(1e-4f));
+        Assert.That(right.X, Is.EqualTo(0f).Within(1e-4f)); Assert.That(right.Z, Is.EqualTo(1f).Within(1e-4f));
+
+        // Straight-down camera (rot 270, 0, 90) has no horizontal view direction; small noise under 0.001 snaps to 0
+        Assert.That(CameraMath.TryMoveYawFromEuler(270f, 0f, 90f, out _), Is.False);
+        Assert.That(CameraMath.TryMoveYaw(0.0005f, -0.0005f, out _), Is.False);
+        Assert.That(CameraMath.TryMoveYaw(1f, 0.0005f, out float snapped), Is.True);
+        Assert.That(snapped, Is.EqualTo(-MathF.PI / 2f).Within(1e-6f));
+
+        // Every non-follow camera mode drives movement yaw (MyPC::vfunc_67 -> CameraMgr::FUN_140af8290)
+        Assert.That(CameraMath.UsesTriggerCameraYaw(2), Is.False);
+        foreach (int mode in new[] { 3, 4, 5, 0x10, 0x12, 0x13 })
+            Assert.That(CameraMath.UsesTriggerCameraYaw(mode), Is.True, $"mode {mode}");
+    }
+
+    [Test] public void MoveYawHelpersAllocateNothing() {
+        float sink = 0f;
+        for (int i = 0; i < 100; i++) {
+            CameraMath.TryMoveYawFromEuler(90f, i, 320f, out float y);
+            var d = CameraMath.MoveWorldDir(y, 1f, 1f);
+            sink += d.X + d.Z;
+        }
+        long least = long.MaxValue;
+        for (int w = 0; w < 5 && least > 0; w++) {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 1000; i++) {
+                CameraMath.TryMoveYawFromEuler(90f, i * 0.1f, 320f, out float y);
+                var d = CameraMath.MoveWorldDir(y, 0f, 1f);
+                sink += d.X + d.Z;
+            }
+            least = Math.Min(least, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+        Assert.That(least, Is.EqualTo(0), "the least of 5 windows of 1000 calls " + sink);
+    }
+
     static double[] Cross(double[] a, double[] b) =>
         new[] { a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0] };
 

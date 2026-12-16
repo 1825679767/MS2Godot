@@ -113,4 +113,58 @@ public static class CameraMath
         if (n > 1e-6) { x /= n; y /= n; z /= n; }
         else { x = y = z = 0; }
     }
+
+    /// <summary>
+    /// PCBase::vfunc_67 (@0x14166cf40, pcbase.cpp:1326-1333): the camera-relative movement yaw in Godot radians
+    /// (where forward is (-sin(yaw), 0, -cos(yaw))) from the active camera's horizontal view direction (fx, fz) in Godot axes.
+    /// Components smaller than 0.001 are snapped to 0 as the client does; returns false when both are 0 (straight-up/down view).
+    /// </summary>
+    public static bool TryMoveYaw(float fx, float fz, out float yawRad)
+    {
+        if (MathF.Abs(fx) < 0.001f) fx = 0f;
+        if (MathF.Abs(fz) < 0.001f) fz = 0f;
+        if (fx == 0f && fz == 0f) { yawRad = 0f; return false; }
+        yawRad = MathF.Atan2(-fx, -fz);
+        return true;
+    }
+
+    /// <summary>
+    /// Extracts the Godot movement yaw from a camera mode's Euler rotation (<c>m_setting.m_18</c>, degrees) on the stack
+    /// using <see cref="FromEuler"/> (the rendered camera basis from <c>cameramode.cpp:339</c>, column 0 = view direction).
+    /// For every unrolled camera (<c>right.z == 0</c>, so <c>cos(x) * sin(z) == 0</c>), this is identical to
+    /// <c>MyPC::vfunc_67</c> (@0x141522CE0, mypc.cpp:1254-1258) -> <c>PCBase::vfunc_67</c> (@0x14166cf40, pcbase.cpp:1321-1335).
+    /// Note: <c>PCBase::vfunc_67</c> passes unnegated angles to Gamebryo's <c>FromEulerAnglesXYZ</c> (which flips the
+    /// <c>cos(x) * sin(z)</c> term on rolled cutscene cameras; <c>RemotePcStates.MoveDirection</c> preserves that sign for
+    /// sync replay), whereas using the rendered camera basis here keeps keys aligned with the drawn view.
+    /// Returns false when the view direction has no horizontal component (e.g. straight-down view).
+    /// </summary>
+    public static bool TryMoveYawFromEuler(float x, float y, float z, out float yawRad)
+    {
+        Span<double> m = stackalloc double[9];
+        FromEuler(x, y, z, m);
+        // column 0 in MS2 axes is (m[0], m[3], m[6]); Godot axes (x, z, -y) give flat forward (m[0], -m[3])
+        return TryMoveYaw((float)m[0], (float)-m[3], out yawRad);
+    }
+
+    /// <summary>
+    /// Whether a trigger camera mode id drives movement yaw (every mode other than follow mode 2: FlyBy 3, Lock 4, Action 5,
+    /// LocalTarget 0x10, BossTarget 0x12, LookCenter 0x13), matching MyPC::vfunc_67 (@0x141522CE0, mypc.cpp:1254-1258) ->
+    /// CameraMgr::FUN_140af8290 (camera.h:262) -> CCameraMode::FUN_140af8260 (cameramode.h:191).
+    /// </summary>
+    public static bool UsesTriggerCameraYaw(int modeType) => modeType != 2;
+
+    /// <summary>
+    /// PCBase::CalcMoveDirection (@0x141674a10, pcbase.cpp:2828-2840): maps camera-relative move input (inputX = right,
+    /// inputY = forward) to a unit horizontal world direction (x, 0, z) in Godot axes for the given camera movement yaw.
+    /// </summary>
+    public static (float X, float Z) MoveWorldDir(float yawRad, float inputX, float inputY)
+    {
+        if (inputX == 0f && inputY == 0f) return (0f, 0f);
+        float fx = -MathF.Sin(yawRad), fz = -MathF.Cos(yawRad);
+        float rx = -fz, rz = fx;
+        float wx = rx * inputX + fx * inputY;
+        float wz = rz * inputX + fz * inputY;
+        float len = MathF.Sqrt(wx * wx + wz * wz);
+        return len > 1e-6f ? (wx / len, wz / len) : (0f, 0f);
+    }
 }
