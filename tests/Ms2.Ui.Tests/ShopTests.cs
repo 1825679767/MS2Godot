@@ -2640,4 +2640,65 @@ public class ShopTests
         shop.Resize(1922, 1082, 1837, 1034);
         Assert.That(InvX(), Is.EqualTo(closedInvX).Within(1.0), "closed inventory is not moved by ArrangeInventory");
     }
+
+    [Test]
+    [GameData]
+    public void SearchRefusesBannedWordWithBox0x8b7AndClearsInput()
+    {
+        // UIShopDialog::Search (@0x141afb590, uishopdialog.cpp:2034) and vfunc_80 (@0x141af6920, :1196-1208):
+        // a banned search word shows box 0x8b7, clears m_inputSearch to "", and does not refresh the list.
+        var packs = Packs();
+        var model = NewModel();
+        var checker = Ms2.Formats.Text.BanTextChecker.FromPacks(packs, "en");
+        var banXml = Ms2.Formats.Text.PackXml.Text(packs.Read("Xml", "string/en/banword.xml"));
+        string banned = System.Xml.Linq.XDocument.Parse(banXml).Root.Elements("key")
+            .Select(k => ((string)k.Attribute("name") ?? "").Trim())
+            .First(w => w.Length >= 3 && w.All(char.IsAsciiLetter) && checker.CheckMarketSearchText(w, out _) != 0);
+
+        var boxes = new List<MessageBoxData>();
+        var c = new ShopController
+        {
+            Categories = new ShopCategoryTable(packs),
+            Npcs = new Ms2.Formats.World.NpcTable(packs),
+            ShowBox = boxes.Add,
+            BanText = text => checker.CheckMarketSearchText(text, out var msg) == 0 ? null : (msg ?? ""),
+        };
+        var (rt, p) = src.Open(c.Movie, r => r.Budget = 20_000_000);
+        p.Translate = k => k.TrimStart('$');
+        var h = new UiHost(p, c, model);
+        var hdr = Header();
+        hdr.ProductCount = 2;
+        c.ReadShopInfo(hdr);
+        Assert.That(h.Load(), Is.True, "load: " + string.Join("; ", rt.Errors));
+        c.ReadProducts(new[]
+        {
+            new ShopProduct { Serial = 1, ItemId = 11300001, Rarity = 1, Price = 100, OriginalPrice = 100, Count = 1, Categories = "CP" },
+            new ShopProduct { Serial = 16, ItemId = 11400003, Rarity = 1, Price = 200, OriginalPrice = 200, Count = 1, Categories = "CL" },
+        });
+        int ListCount() => (int)Rt.ToNumber(h.Get(h.Get(h.Get(c.ShopView, "m_list"), "dataProvider"), "length"));
+        Assert.That(ListCount(), Is.EqualTo(2));
+
+        // Banned word via search callback: shows 0x8b7, clears m_inputSearch, keeps existing list untouched.
+        var input = h.Child("m_inputSearch", c.ShopView);
+        Assert.That(input, Is.Not.Null);
+        h.Set(input, "text", banned);
+        Assert.That(c.OnCallback("onSearch", new object[] { banned }), Is.True);
+        Assert.That(boxes, Has.Count.EqualTo(1), "banned search shows box 0x8b7");
+        Assert.That(boxes[0].Msg, Is.EqualTo(model.Tables.Common(0x8b7)));
+        Assert.That(Rt.ToString(h.Get(input, "text")), Is.EqualTo(""), "m_inputSearch cleared to empty string");
+        Assert.That(ListCount(), Is.EqualTo(2), "list is not replaced by the banned search");
+
+        // Clean search filters normally with no box.
+        string itemName = model.Tables.ItemName(11300001);
+        Assert.That(itemName, Is.Not.Empty);
+        h.Set(input, "text", itemName);
+        Assert.That(c.OnCallback("onSearch", new object[] { itemName }), Is.True);
+        Assert.That(boxes, Has.Count.EqualTo(1));
+        Assert.That(ListCount(), Is.EqualTo(1), "clean search filters the list");
+
+        // Clearing search to "" restores all products without calling BanText.
+        Assert.That(c.OnCallback("onSearch", new object[] { "" }), Is.True);
+        Assert.That(boxes, Has.Count.EqualTo(1));
+        Assert.That(ListCount(), Is.EqualTo(2));
+    }
 }

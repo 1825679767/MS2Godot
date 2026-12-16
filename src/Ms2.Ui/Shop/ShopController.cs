@@ -11,8 +11,8 @@ namespace Ms2.Ui.Shop;
 /// the tab bar, the category list, the product list and the restock bar. This feeds it Inbound 0x51 (commands 0, 1, 2, 4,
 /// 6, 7, 8, 9, 11, 12, 13, 14, 15), the tabs and category tree (CShopCategoryTable), the product rows, tooltips (vfunc_49),
 /// vfunc_28 callbacks, and the buy, buyback, sell, restock and new-items flows over Outbound 0x28 (<see cref="Send"/>).
-/// <para>STILL-OPEN: the merat bill dialog's unported parts (see MarketBillDialogController), the avatar's unported previews (see ShopAvatarPreview),
-/// search ban-word check (vfunc_80) and give-point event.</para>
+/// <para>STILL-OPEN: the merat bill dialog's unported parts (see MarketBillDialogController), the avatar's unported previews (see ShopAvatarPreview)
+/// and give-point event.</para>
 /// </summary>
 public sealed partial class ShopController : UiController, Hud.IMessageBoxListener
 {
@@ -2427,12 +2427,25 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     static object Arg(object[] a, int i) => a != null && i < a.Length ? a[i] : null;
     static int ToInt(object v) => v switch { int i => i, uint u => (int)u, double d => (int)d, _ => Convert.ToInt32(v, CultureInfo.InvariantCulture) };
 
-    /// <summary>Search (@0x141afb590): not in buy back; nothing for an empty text on an empty search; a text is listed once
-    /// the ban-word check passes (CClientPlatform vfunc_37, not ported: taken as passed).</summary>
+    /// <summary>Ban-word check for <see cref="Search"/> (UIShopDialog::Search / vfunc_80, uishopdialog.cpp:2040, 1196):
+    /// returns non-null when the text contains a banned word (reusing <see cref="Ms2.Formats.Text.BanTextChecker"/>),
+    /// null when it passes.</summary>
+    public Func<string, string> BanText = _ => null;
+
+    /// <summary>Search (@0x141afb590, uishopdialog.cpp:2034) and vfunc_80 (@0x141af6920, :1196): not in buy back; nothing for
+    /// an empty text on an empty search; non-empty text runs the ban-word check first — on rejection shows message box 0x8b7
+    /// and clears m_inputSearch without refreshing the list.</summary>
     void Search(string text)
     {
         if (group == 1) return;
         if (search.Length == 0 && text.Length == 0) return;
+        if (text.Length > 0 && BanText?.Invoke(text) != null)
+        {
+            ShowSimpleBox(Common(0x8b7));
+            if (shop != null && Host?.Child("m_inputSearch", shop) is { } input)
+                Host.Set(input, "text", "");
+            return;
+        }
         RefreshItems(text);
     }
 
