@@ -673,7 +673,7 @@ public partial class HudScene : Node, IUiStageHost
         var nameTag = playerNameTag = new PlayerNameTag(assets, constants, data.Player.Name, window);     // the own PC's UINameTag
         AddChild(nameTag);
         AddChild(playerBar = new PlayerHpBar(assets, constants, nameTag, window));                        // and its UIHpBar
-        playerBar.Spawn(data.Player.HpCurrent, data.Player.HpMax);
+        if (Ms2Godot.Net.LiveSession.Instance == null) playerBar.Spawn(data.Player.HpCurrent, data.Player.HpMax);
         AddChild(tombBar = new TombGaugeBar(assets, constants, () => nameTag.Anchor, window)                          // UITombStoneBar (0x4e64)
         {
             Tomb = () => Ms2Godot.Net.LiveSession.Instance?.Tomb,
@@ -4579,10 +4579,8 @@ public partial class HudScene : Node, IUiStageHost
                     live.Me.ProxyTrophySum(live.Me.ObjectId), bestEnchant);
             }
             if (changed.Contains(Ms2.Ui.StatusEvent.Hp))
-            {
                 damageEffect?.Hp(model.Player.HpCur, model.Player.HpMax);
-                playerBar?.Stat(model.Player.HpCur, model.Player.HpMax);
-            }
+            playerBar?.Died(live.Me.Dead);
         }
         Sync();
         if (model == hudModel)
@@ -4607,6 +4605,31 @@ public partial class HudScene : Node, IUiStageHost
         unwatchLivePlayer += () => live.OwnRideChanged -= OnOwnRide;
         live.OwnEpBallPicked += OnOwnEpBall;            // scenestategame.cpp:2445: MyPC::vfunc_88()->SetEp
         unwatchLivePlayer += () => live.OwnEpBallPicked -= OnOwnEpBall;
+        // Own head HP bar (UIHpBar::Entity via MyPC::vfunc_80, mypc.cpp:1271-1278): hurt spawn (PC::vfunc_10), battle stance
+        // change (PC::vfunc_66 -> UpdateHpBar), every own Stat packet (OnStat -> PCBase::vfunc_74), dead/revive, and PvP point.
+        void OnOwnPcSpawn()
+        {
+            long cur = live.Me.Stats0[Ms2.Net.Packets.PlayerStat.Health] > 0 ? live.Me.Stats2[Ms2.Net.Packets.PlayerStat.Health] : live.Me.User?.HpCurrent ?? 0;
+            long max = live.Me.Stats0[Ms2.Net.Packets.PlayerStat.Health] > 0 ? live.Me.Stats0[Ms2.Net.Packets.PlayerStat.Health] : live.Me.User?.HpMax ?? 0;
+            playerBar?.Spawn(cur, max, live.SelfInBattle, live.Me.Dead);
+        }
+        void OnOwnStat(long cur, long max) => playerBar?.Stat(cur, max);
+        void OnOwnBattleStance(int objectId, int emotion)
+        {
+            if (objectId == live.SelfObjectId) playerBar?.Stance(emotion != 0);
+        }
+        if (playerBar != null) playerBar.HasPvpPoint = () => live.OwnPvp.HasPoint;
+        if (live.SelfObjectId >= 0) OnOwnPcSpawn();
+        live.OwnPcCreated += OnOwnPcSpawn;
+        live.OwnStatReceived += OnOwnStat;
+        live.BattleStanceChanged += OnOwnBattleStance;
+        unwatchLivePlayer += () =>
+        {
+            live.OwnPcCreated -= OnOwnPcSpawn;
+            live.OwnStatReceived -= OnOwnStat;
+            live.BattleStanceChanged -= OnOwnBattleStance;
+            if (playerBar != null) playerBar.HasPvpPoint = null;
+        };
     }
 
     /// <summary>
