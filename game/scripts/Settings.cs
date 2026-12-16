@@ -375,9 +375,25 @@ public static class Settings
     /// <summary>
     /// Asset key for Discord Rich Presence <c>activity.assets.large_image</c>. Defaults to <c>"logo"</c> when unset;
     /// setting <c>[discord] large_image=""</c> (or <c>MS2_DISCORD_LARGE_IMAGE=""</c>) omits <c>activity.assets</c>.
+    /// Read once and cached like <see cref="DiscordPresence"/> and <see cref="DiscordHideMap"/> so field and party
+    /// updates never re-read config files.
     /// </summary>
-    public static string DiscordLargeImage =>
-        OptionalText("MS2_DISCORD_LARGE_IMAGE", "discord", "large_image", Ms2.Net.Discord.DiscordPresenceFormatter.DefaultLargeImage);
+    public static string DiscordLargeImage
+    {
+        get => discordLargeImage ??= LoadDiscordLargeImage();
+        set => discordLargeImage = value?.Trim() ?? "";
+    }
+    static string discordLargeImage;
+    static int discordLargeImageLoads;
+
+    static string LoadDiscordLargeImage()
+    {
+        discordLargeImageLoads++;
+        return OptionalText("MS2_DISCORD_LARGE_IMAGE", "discord", "large_image", Ms2.Net.Discord.DiscordPresenceFormatter.DefaultLargeImage);
+    }
+
+    internal static int DiscordLargeImageLoads => discordLargeImageLoads;
+    internal static void ReloadDiscordLargeImage() => discordLargeImage = null;
 
     static string OptionalText(string env, string section, string key, string fallback)
     {

@@ -38,6 +38,17 @@ public partial class DiscordPresenceCheck : Node
         int partySize = room.MaxUserCount > 1 ? 2 : 1;
         int partyMax = System.Math.Max(partySize, (int)room.GetMaxUserCount((uint)partySize));
 
+        // Verify Settings.DiscordLargeImage is cached (second read and subsequent field changes do no file loads)
+        string imgFirst = Settings.DiscordLargeImage;
+        int loadsAfterFirst = Settings.DiscordLargeImageLoads;
+        string imgSecond = Settings.DiscordLargeImage;
+        if (loadsAfterFirst != 1 || Settings.DiscordLargeImageLoads != 1 || imgSecond != imgFirst)
+        {
+            GD.PushError($"discord check: DiscordLargeImage not cached (loads {loadsAfterFirst} -> {Settings.DiscordLargeImageLoads})");
+            GetTree().Quit(4);
+            return;
+        }
+
         // 1. Menus
         DiscordPresence.SetMenus();
         await System.Threading.Tasks.Task.Delay(150);
@@ -54,6 +65,40 @@ public partial class DiscordPresenceCheck : Node
         Settings.DiscordHideMap = true;
         DiscordPresence.ApplySettings();
         await System.Threading.Tasks.Task.Delay(150);
+
+        if (Settings.DiscordLargeImageLoads != 1)
+        {
+            GD.PushError($"discord check: DiscordLargeImage reloaded across field changes ({Settings.DiscordLargeImageLoads} loads)");
+            GetTree().Quit(5);
+            return;
+        }
+
+        // Verify clearing the cache reloads a changed value from user://settings.cfg when env does not override it
+        if (System.Environment.GetEnvironmentVariable("MS2_DISCORD_LARGE_IMAGE") == null)
+        {
+            var cfg = new ConfigFile();
+            cfg.Load(Settings.UserConfig);
+            cfg.SetValue("discord", "large_image", "reloaded_logo");
+            cfg.Save(Settings.UserConfig);
+            if (Settings.DiscordLargeImage != imgFirst || Settings.DiscordLargeImageLoads != 1)
+            {
+                GD.PushError("discord check: cached value changed before reload");
+                GetTree().Quit(6);
+                return;
+            }
+            Settings.ReloadDiscordLargeImage();
+            string reloaded = Settings.DiscordLargeImage;
+            if (reloaded != "reloaded_logo" || Settings.DiscordLargeImageLoads != 2)
+            {
+                GD.PushError($"discord check: reload did not pick up updated value ('{reloaded}', loads={Settings.DiscordLargeImageLoads})");
+                GetTree().Quit(7);
+                return;
+            }
+            // Restore original value so subsequent runs in the same XDG folder see clean state
+            cfg.EraseSectionKey("discord", "large_image");
+            cfg.Save(Settings.UserConfig);
+            Settings.ReloadDiscordLargeImage();
+        }
 
         GD.Print($"discord check: sent menus, field '{mapName}', dungeon '{dungeonName}' ({partySize}/{partyMax}), hide-map; quitting for clear-on-exit");
         GetTree().Quit(0);
