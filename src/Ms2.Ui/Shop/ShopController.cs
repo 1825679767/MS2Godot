@@ -870,6 +870,25 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         else PlaceSideBySide(this, place, inventory);
     }
 
+    /// <summary>UIShopDialog::ArrangeInventory (@0x141b03620, uishopdialog.cpp:3262-3269): while this dialog and the
+    /// inventory (0x4e2d) are both loaded and open, places them side by side (FUN_141275c30 with zero offsets).</summary>
+    public void ArrangeInventory()
+    {
+        if (Host?.Entity == null || IsClosed || OpenInventoryState == null) return;
+        var (inv, open) = OpenInventoryState();
+        if (inv?.Host?.Entity != null && open && !inv.IsClosed)
+            PlaceSideBySide(this, OpenPosition(), inv);
+    }
+
+    /// <summary>UIShopDialog::vfunc_18 (@0x141af7cc0, uishopdialog.cpp:1356-1361): UIDialog::vfunc_18, then
+    /// <see cref="ArrangeInventory"/> while the dialog is loaded and open.</summary>
+    public override void Resize(double oldW, double oldH, double newW, double newH)
+    {
+        base.Resize(oldW, oldH, newW, newH);
+        if (Host?.Entity != null && !IsClosed)
+            ArrangeInventory();
+    }
+
     /// <summary>MyPC::FUN_141527e60 (@0x141527e60, mypc.cpp:2086): the player is talking to an npc (UITalkManager::GetTalking), or the
     /// cube-home mark FUN_141527f60 is set (housing only, not ported). Null for a shop that is not tied to a live talk (the offline
     /// fixtures), which then never closes by walking away.</summary>

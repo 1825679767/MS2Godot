@@ -513,9 +513,12 @@ public abstract class UiController
     /// </summary>
     public void LayoutAndClear(double stageW, double stageH)
     {
+        bool kept = IsDialog && KeepsPlace(stageW, stageH);
         if (Model.AlignWidgets is { } aw && aw.HasWidgetForEntity(this, false)) aw.RequestLayout(false);
         else Layout(stageW, stageH);
         realign = false;
+        if (hasOpenPos && IsDialog && !IsClosed && !kept && Host?.Entity != null)
+            openPos = Position();
     }
 
     /// <summary>UISwfEntity::vfunc_44 (uiswfentity.cpp:587): ASDisplayObject::vfunc_2 on m_30; returns its width, rounded
@@ -530,16 +533,18 @@ public abstract class UiController
     /// UIDialog::vfunc_18 (uidialog.cpp:734), the window was resized: an open dialog with a drag bar keeps its position's
     /// ratio to the stage, from the stage size cached before the resize (GFxManager::FUN_1422b0840; ResizeMovies caches it
     /// before resizing each movie, gfxmanager.cpp:164) to the new one. An opening dialog first stops its open tween
-    /// (FUN_141924510). Then UISwfEntity::vfunc_18: the layout (FUN_1422dc450).
+    /// (FUN_141924510) and updates m_d8 (uidialog.cpp:753-756). Then UISwfEntity::vfunc_18: the layout (FUN_1422dc450).
     /// </summary>
-    public void Resize(double oldW, double oldH, double newW, double newH)
+    public virtual void Resize(double oldW, double oldH, double newW, double newH)
     {
         if (IsDialog && HasDragBar && !IsClosed)
         {
             if (closeState == 0 && !Rt.IsNullish(Host.Get(Host.Entity, "m_openTween"))) Host.Invoke("stopOpenTweens");
             var (x, y) = Position();
             float rateX = x / (float)(int)oldW, rateY = y / (float)(int)oldH;
-            SetPosition((float)(int)newW * rateX, (float)(int)newH * rateY);
+            float fx = (float)(int)newW * rateX, fy = (float)(int)newH * rateY;
+            SetPosition(fx, fy);
+            if (hasOpenPos) openPos = (fx, fy);
         }
         LayoutAndClear(newW, newH);
     }
@@ -556,7 +561,9 @@ public abstract class UiController
         if (!IsDialog || !HasDragBar || IsClosed) return;
         var (x, y) = Position();
         float rateX = x / (float)(int)oldW, rateY = y / (float)(int)oldH;
-        SetPosition((float)(int)newW * rateX, (float)(int)newH * rateY);
+        float fx = (float)(int)newW * rateX, fy = (float)(int)newH * rateY;
+        SetPosition(fx, fy);
+        if (hasOpenPos) openPos = (fx, fy);
     }
 
     /// <summary>UIDialog::vfunc_28 (uidialog.cpp:879): the dialog callbacks every UIDialog handles before its subclass.</summary>

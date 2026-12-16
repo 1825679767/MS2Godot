@@ -2579,4 +2579,65 @@ public class ShopTests
         Assert.That(previewed[0].Record, Is.Not.Null);
         Assert.That(validRandom, Does.Contain(previewed[0].Record.Color));
     }
+
+    [Test]
+    [GameData]
+    public void WindowResizeArrangesInventoryBesideShop()
+    {
+        // UIShopDialog::vfunc_18 (@0x141af7cc0, uishopdialog.cpp:1356-1361) calls UIDialog::vfunc_18 then ArrangeInventory
+        // (@0x141b03620, :3262-3269) so an open inventory stays docked beside the shop across a window resize (1280x720 -> 1920x1080).
+        var packs = Packs();
+        var model = NewModel();
+
+        // Load inventory at 1280x720 stage (1837x1034).
+        var inv = new InventoryController();
+        var (invRt, invP) = src.Open(inv.Movie, r => r.Budget = 20_000_000);
+        invP.StageW = 1837; invP.StageH = 1034;
+        invP.Translate = k => k.TrimStart('$');
+        var invH = new UiHost(invP, inv, model);
+        Assert.That(invH.Load(), Is.True, "inv load: " + string.Join("; ", invRt.Errors));
+        for (int i = 0; i < 60; i++) invP.Tick();
+
+        // Load shop at 1280x720 stage with OpenInventoryState wired.
+        var shop = new ShopController
+        {
+            Categories = new ShopCategoryTable(packs),
+            Npcs = new Ms2.Formats.World.NpcTable(packs),
+            OpenInventoryState = () => (inv, !inv.IsClosed),
+        };
+        var (shopRt, shopP) = src.Open(shop.Movie, r => r.Budget = 20_000_000);
+        shopP.StageW = 1837; shopP.StageH = 1034;
+        shopP.Translate = k => k.TrimStart('$');
+        var shopH = new UiHost(shopP, shop, model);
+        shop.ReadShopInfo(Header());
+        Assert.That(shopH.Load(), Is.True, "shop load: " + string.Join("; ", shopRt.Errors));
+        for (int i = 0; i < 60; i++) shopP.Tick();
+
+        double ShopWidth() => Math.Ceiling(Rt.ToNumber(shopH.Invoke(shopH.Entity, "getWindowWidth")));
+        double ShopX() => Rt.ToNumber(shopH.Get(shopH.Entity, "x"));
+        double ShopY() => Rt.ToNumber(shopH.Get(shopH.Entity, "y"));
+        double InvX() => Rt.ToNumber(invH.Get(invH.Entity, "x"));
+        double InvY() => Rt.ToNumber(invH.Get(invH.Entity, "y"));
+
+        double shopW = ShopWidth();
+        Assert.That(InvX(), Is.EqualTo(ShopX() + shopW).Within(1.0), "initially side-by-side at 1280x720");
+        Assert.That(InvY(), Is.EqualTo(ShopY()).Within(1.0));
+
+        // Resize to 1920x1080 stage (1922x1082): inventory re-aligns to center on its own, then shop.Resize runs ArrangeInventory.
+        invP.StageW = 1922; invP.StageH = 1082;
+        shopP.StageW = 1922; shopP.StageH = 1082;
+        inv.Resize(1837, 1034, 1922, 1082);
+        shop.Resize(1837, 1034, 1922, 1082);
+
+        Assert.That(InvX(), Is.EqualTo(ShopX() + shopW).Within(1.0), "inventory stays docked beside shop after resize to 1920x1080");
+        Assert.That(InvY(), Is.EqualTo(ShopY()).Within(1.0), "inventory y matches shop y after resize to 1920x1080");
+
+        // Closed inventory is left alone on resize.
+        inv.Close();
+        double closedInvX = InvX();
+        invP.StageW = 1837; invP.StageH = 1034;
+        shopP.StageW = 1837; shopP.StageH = 1034;
+        shop.Resize(1922, 1082, 1837, 1034);
+        Assert.That(InvX(), Is.EqualTo(closedInvX).Within(1.0), "closed inventory is not moved by ArrangeInventory");
+    }
 }
