@@ -121,10 +121,15 @@ public class WiringGuardTests
         Assert.That(s, Does.Not.Contain("Player.Wheel(-3)"), "UI wheel notch must be ±1, not -3");
         int wheelBranch = s.IndexOf("mb.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown", StringComparison.Ordinal);
         Assert.That(wheelBranch, Is.GreaterThan(0), "wheel branch handles WheelUp/WheelDown together");
-        int guard = s.IndexOf("if (!over) return;", wheelBranch, StringComparison.Ordinal);
-        int dispatch = s.IndexOf("Player.Wheel(", wheelBranch, StringComparison.Ordinal);
+        int guard = s.IndexOf("if (!over)", wheelBranch, StringComparison.Ordinal);
         Assert.That(guard, Is.GreaterThan(wheelBranch), "wheel branch must check !over");
-        Assert.That(dispatch, Is.GreaterThan(guard), "Player.Wheel must run only after if (!over) return");
+        int stageWheel = s.IndexOf("Player.WheelStage(", guard, StringComparison.Ordinal);
+        Assert.That(stageWheel, Is.GreaterThan(guard), "outside wheel forwards stage-only wheel to stage listeners (PopupMenu, ServerListDialog)");
+        int nonConsumeReturn = s.IndexOf("return;", stageWheel, StringComparison.Ordinal);
+        int dispatch = s.IndexOf("Player.Wheel(", wheelBranch, StringComparison.Ordinal);
+        Assert.That(s.Substring(guard, nonConsumeReturn - guard), Does.Contain("mb.Pressed && IsVisibleInTree() && Player.Stage.hasEventListener(\"mouseWheel\")"),
+            "stage wheel forwarding is gated on visible view with a stage mouseWheel listener");
+        Assert.That(dispatch, Is.GreaterThan(nonConsumeReturn), "Player.Wheel must run only when over, after the !over return");
     }
 
     [Test]

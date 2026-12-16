@@ -1228,10 +1228,21 @@ public partial class As3View : Node2D
                 bool over = HitsShapesAt(mb.Position);   // before the dispatch, which can take this view out of the tree
                 if (mb.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown)
                 {
-                    if (!over) return;
+                    if (!over)
+                    {
+                        // Stage-level wheel-to-close listeners (PopupMenu, ServerListDialog) expect wheel events outside
+                        // their shapes to reach stage without consuming the wheel for views or the 3D camera below.
+                        if (mb.Pressed && IsVisibleInTree() && Player.Stage.hasEventListener("mouseWheel"))
+                        {
+                            var wp = StagePoint(mb.Position);
+                            Player.MouseMove(wp.X, wp.Y, covered: true);
+                            Player.WheelStage(mb.ButtonIndex == MouseButton.WheelUp ? 1 : -1);
+                        }
+                        return;
+                    }
                     if (!mb.Pressed) break;
-                    var wp = StagePoint(mb.Position);
-                    Player.MouseMove(wp.X, wp.Y);
+                    var wp2 = StagePoint(mb.Position);
+                    Player.MouseMove(wp2.X, wp2.Y);
                     // GFxMovieEventHandler (gfxmovieeventhandler.cpp:190-199, 447-452), GFxMovieMain::vfunc_30
                     // (gfxmoviemain.cpp:240-245), InputEventsQueue::AddMouseWheel (sfr_gfx_06f.cpp:104): ±1 per notch.
                     Player.Wheel(mb.ButtonIndex == MouseButton.WheelUp ? 1 : -1);
