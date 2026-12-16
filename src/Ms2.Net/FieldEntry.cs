@@ -81,8 +81,11 @@ public sealed class FieldEntry
     /// <summary>The end of the field load (FUN_141bc0a70 with a loading state, then vfunc_1 :1995-2001): the state becomes
     /// loaded and RequestLoadUgcMap(portal), then Ugc 0x12 with the map id go out through <paramref name="send"/>. Only once
     /// per entry: a field not loading (none taken, or loaded already) sends nothing. Returns true when they went out.
-    /// STILL-OPEN: the rest of vfunc_1 (CUgcManager::CacheBannerObjectTextures, the taxi stations' effect refresh
-    /// FUN_141739450(false) and the reset of DAT_143ab285c and DAT_143ab284b when DAT_143ab2860 is 3).</summary>
+    /// CUgcManager::CacheBannerObjectTextures (ugcmanager_4.cpp:2594-2634) keeps each banner object's own decal to put back:
+    /// the game layer's banner picture draw leaves the field mesh's own material in place and only overrides it while a
+    /// picture shows, so nothing is cached here.
+    /// STILL-OPEN: the rest of vfunc_1 (the taxi stations' effect refresh FUN_141739450(false) and the reset of DAT_143ab285c
+    /// and DAT_143ab284b when DAT_143ab2860 is 3).</summary>
     public bool FieldLoaded(Action<Wire.IOutPacket> send)
     {
         if (!Loading) return false;

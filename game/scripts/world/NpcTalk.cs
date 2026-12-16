@@ -1353,8 +1353,16 @@ public sealed partial class NpcTalk : Node
     public void FocusDown() => side?.Key(TalkCinematicController.TalkKey.Down);
 
     /// <summary>The action key: Next on the open window, or start a talk with the npc in front.</summary>
+#if MS2_TESTHOOKS
+    /// <summary>The action key presses this talk has taken (live steps).</summary>
+    public int ActionKeysTakenScripted { get; private set; }
+#endif
+
     public bool ActionKey()
     {
+#if MS2_TESTHOOKS
+        ActionKeysTakenScripted++;
+#endif
         PopupKey(PopupNpcTalkController.PopupKey.Talk);    // the popup's vfunc_13 does not take the key
         if (window != null)
         {

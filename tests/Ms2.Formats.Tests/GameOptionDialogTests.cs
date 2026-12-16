@@ -9,7 +9,7 @@ namespace Ms2.Formats.Tests;
 
 public class GameOptionDialogTests
 {
-    sealed class FakeTab : IOptionTab
+    internal sealed class FakeTab : IOptionTab
     {
         public readonly Dictionary<string, bool> Selected = new();
         public readonly Dictionary<string, float> Values = new();
@@ -45,14 +45,15 @@ public class GameOptionDialogTests
         public int GetResolution(int type) => Resolution;
     }
 
-    sealed class FakeHost : IGameOptionDialogHost
+    internal sealed class FakeHost : IGameOptionDialogHost
     {
         public readonly FakeTab T = new();
         public IOptionTab Tab => T;
         public List<string> Log = new();
         public readonly HashSet<int> Features = new();
         public int Build = 0x32, Scene, Benchmark = 1;
-        public bool Bound = true, Free = true, Playing, Active = true;
+        public bool Bound = true, Free = true, Playing, Active = true, DamageTextScaleOverridden;
+        public bool IsDamageTextScaleOverridden => DamageTextScaleOverridden;
         public GameOption Opt = new(2);
         public ScreenModes M = new(new[]
         {
@@ -156,6 +157,7 @@ public class GameOptionDialogTests
     sealed class Store : IExperimentalStore
     {
         public readonly Dictionary<string, bool> Values = new();
+        public readonly Dictionary<string, int> ChoiceIndices = new();
         public readonly Dictionary<string, string> ChoiceValues = new();
         public readonly Dictionary<string, IReadOnlyList<(string Value, string Label)>> ChoiceItems = new();
         public readonly Dictionary<string, string> Locks = new();
@@ -169,10 +171,15 @@ public class GameOptionDialogTests
         {
             foreach (var (k, v) in values) { Values[k] = v; Saves.Add($"{k}={v}"); }
         }
-        public string GetChoice(string key) { Reads++; return ChoiceValues.GetValueOrDefault(key) ?? ""; }
+        public int GetChoice(string key) { Reads++; return ChoiceIndices.GetValueOrDefault(key); }
+        public void SaveChoices(IReadOnlyList<KeyValuePair<string, int>> values)
+        {
+            foreach (var (k, v) in values) { ChoiceIndices[k] = v; Saves.Add($"{k}={v}"); }
+        }
+        public string GetChoiceValue(string key) { Reads++; return ChoiceValues.GetValueOrDefault(key) ?? ""; }
         public IReadOnlyList<(string Value, string Label)> ChoicesOf(string key) =>
             ChoiceItems.TryGetValue(key, out var list) ? list : Array.Empty<(string, string)>();
-        public void SaveChoices(IReadOnlyList<KeyValuePair<string, string>> values)
+        public void SaveChoiceValues(IReadOnlyList<KeyValuePair<string, string>> values)
         {
             foreach (var (k, v) in values) { ChoiceValues[k] = v; Saves.Add($"{k}={v}"); }
         }
@@ -249,7 +256,8 @@ public class GameOptionDialogTests
             Assert.That(o.Note, Does.EndWith(o.Key switch
             {
                 "path_tracing" => "Applies after a restart.",
-                "fsr" or "tts" or "tts_notices" or "tts_chat" or "readable_font" or "reduce_flashing" => "Applies at once.",
+                "fsr" or "tts" or "tts_notices" or "tts_chat" or "readable_font" or "reduce_flashing"
+                    or "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file" or "screenshot_png" => "Applies at once.",
                 _ => "Applies on the next map.",
             }), o.Key);
 
@@ -349,7 +357,7 @@ public class GameOptionDialogTests
         d.Call("OnCloseTab");
         Assert.That(d.IsNoPageChanged(), Is.False);
         d.DropAllChanges();
-        Assert.That(page.ChoiceValue("tts_rate"), Is.EqualTo("1.0"));
+        Assert.That(page.ChoiceStringValue("tts_rate"), Is.EqualTo("1.0"));
         Assert.That(store.Saves, Is.Empty);
 
         // OK saves changed dropdown choices
@@ -383,6 +391,26 @@ public class GameOptionDialogTests
         Assert.That(h2.T.Enabled["m_ttsVoice"], Is.False);
         Assert.That(h2.T.Text["m_ttsNote"], Is.EqualTo("No system text-to-speech voices found."));
         Assert.That(h2.T.Text["m_ttsVoiceNote"], Is.EqualTo("No system text-to-speech voices found."));
+    }
+
+    [Test]
+    public void ExperimentalPageIncludesLosslessPngScreenshotOptionDefaultOff()
+    {
+        var store = new Store();
+        var (d, h, page, _) = OpenWithOwn(13, store);
+        d.Call("OnOpenTab", 13);
+        d.Call("OnTabInit", 13);
+        Assert.That(page.Has("screenshot_png"), Is.True);
+        Assert.That(page.Value("screenshot_png"), Is.False, "default is JPEG (off)");
+        Assert.That(h.T.Selected["m_screenshotPng"], Is.False);
+        h.T.Selected["m_screenshotPng"] = true;
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EqualTo(new[] { "screenshot_png=True" }));
+        Assert.That(page.Value("screenshot_png"), Is.True);
+        store.Saves.Clear();
+        d.ResetPages(1);
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EqualTo(new[] { "screenshot_png=False" }));
     }
 
     static (GameOptionDialog, FakeHost) Open(FakeHost h = null)

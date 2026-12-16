@@ -101,8 +101,9 @@ CROSSGEN2 = {
 # settings, and the files Godot writes for them
 PCK = ["project.binary", ".godot/global_script_class_cache.cfg", ".godot/uid_cache.bin",
        ".godot/exported/*/export-*.scn", ".godot/exported/*/export-*.res",
+       ".godot/imported/icon.svg-*.ctex",
        "*.tscn.remap", "*.tres.remap", "*.cs", "*.uid", "*.gdshader", "*.gdshaderinc", "*.gdshader.remap",
-       "*.gdshaderinc.remap", "*.tres", "*.res", "*.scn", "icon.svg", "default_bus_layout.tres",
+       "*.gdshaderinc.remap", "*.tres", "*.res", "*.scn", "icon.svg", "icon.svg.import", "default_bus_layout.tres",
        "fonts/FiraSans-Regular.ttf", "fonts/OFL.txt"]
 
 # Open-source fonts shipped by us (OFL 1.1, licence next to the font); allowed inside MS2Godot.pck even though .ttf is in GAME_EXT
@@ -429,7 +430,7 @@ def check_pck(e, tracked):
         elif name.endswith(".cs") and GENERATED_MARK in data[off:off + size]:
             bad.append(f"{where}: generated UI code")
         elif tracked is not None and not name.startswith(".godot/") and name != "project.binary":
-            src = name[:-len(".remap")] if name.endswith(".remap") else name
+            src = name[:-len(".remap")] if name.endswith(".remap") else name[:-len(".import")] if name.endswith(".import") else name
             if src not in tracked:
                 bad.append(f"{where}: not a file tracked in game/")
     print(f"  {e.path}: {len(files)} entries")

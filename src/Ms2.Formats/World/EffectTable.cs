@@ -151,9 +151,10 @@ public sealed class EffectPart
         : string.Equals(s, "Mesh", StringComparison.OrdinalIgnoreCase) ? 2
         : string.Equals(s, "WeaponL", StringComparison.OrdinalIgnoreCase) ? 3
         : string.Equals(s, "WeaponR", StringComparison.OrdinalIgnoreCase) ? 4 : 0;
-    /// <summary>update translate / rotation / scale: the parts of the parent's world the effect follows (true when absent).</summary>
     /// <summary>The light a type="light" part makes (null for other parts).</summary>
     public EffectLightParam Light;
+    /// <summary>update translate / rotation / scale: the parts of the parent's world the effect follows (true when absent, false
+    /// for a light part).</summary>
     public bool UpdateTranslate = true, UpdateRotation = true, UpdateScale = true;
     /// <summary>The type attribute's kind, CEffectParam::m_nType (ParseEffectType @0x1411a0f80, effectdatamanager.cpp; 0 for an
     /// unknown or absent type): EffectSkipMgr's row for the part.</summary>
@@ -358,11 +359,15 @@ public sealed class EffectTable
                 p.ApplyRotation = B((string)an.Attribute("rotation"), true);
                 p.ApplyScale = B((string)an.Attribute("scale"), true);
             }
+            // a light reads each bit as false unless it says true, with or without the element (CLightEffectParam::vfunc_1
+            // @0x141449600, lighteffectparam.cpp:218-231); the other parts read an absent one as true
+            bool updateDefault = p.Type != "light";
+            if (!updateDefault) p.UpdateTranslate = p.UpdateRotation = p.UpdateScale = false;
             if (e.Element("update") is { } u)
             {
-                p.UpdateTranslate = B((string)u.Attribute("translate"), true);
-                p.UpdateRotation = B((string)u.Attribute("rotation"), true);
-                p.UpdateScale = B((string)u.Attribute("scale"), true);
+                p.UpdateTranslate = B((string)u.Attribute("translate"), updateDefault);
+                p.UpdateRotation = B((string)u.Attribute("rotation"), updateDefault);
+                p.UpdateScale = B((string)u.Attribute("scale"), updateDefault);
             }
             if (p.Type == "light")
             {

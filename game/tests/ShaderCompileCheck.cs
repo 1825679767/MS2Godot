@@ -168,6 +168,7 @@ public partial class ShaderCompileCheck : Node
             .Concat(World.FieldRain.ShaderForms())
             .Concat(ScreenBrightness.ShaderForms())
             .Concat(Ui.ColorMap.ShaderForms())
+            .Concat(Ui.DamageText.ShaderForms())
             .Concat(Field.ShaderForms());
 
     static string GroupOf(string name)

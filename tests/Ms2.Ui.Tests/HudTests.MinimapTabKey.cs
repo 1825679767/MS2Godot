@@ -26,6 +26,110 @@ public partial class HudTests
         Assert.That(h.RT.Errors, Is.Empty);
     }
 
+    static void PadButton(PadInput pad, int key, bool down) => pad.Update(true, down ? PadInput.ButtonBit(key) : 0, 0, 0, 0, 0);
+
+    [Test, GameData]
+    public void MinimapPadKeysOfTheActionHoldTheLargeMapInBothPadLayouts()
+    {
+        // GitHub issue #167: vfunc_13's IsActionKeyPressed / IsActionKeyReleased (keytable.cpp:1079-1105) read every key bound
+        // to minimapExtendView, the pad's too. The whole list: each pad key DefaultXboxKey.xml (kind 1) and DefaultPSKey.xml
+        // (kind 2) bind to the action.
+        var (c, h) = NpcMinimap();
+        int checkedKeys = 0;
+        foreach (int kind in new[] { 1, 2 })
+        {
+            var keys = new KeyTable(new Ms2.Formats.Pack.PackSet(DataSets.Dir()), "en");
+            Assert.That(keys.LoadDefaultPadKeys(kind), Is.True, $"pad table {kind}");
+            var padKeys = keys.KeysOfAction(FieldShortcuts.MinimapExtendViewAction).Where(k => KeyTable.IsGamepadKey(k)).ToList();
+            Assert.That(padKeys, Does.Contain(GamePadKeys.DpadUp), $"pad table {kind} binds d-pad up");
+            var pad = new PadInput { Keys = keys };
+            foreach (int key in padKeys)
+            {
+                Assert.That(PadInput.ButtonBit(key), Is.Not.Zero, $"pad key {key:x} is a button");
+                PadButton(pad, key, true);
+                c.PadPoll(pad, canShow: true, () => false);
+                Assert.That(c.TabHeld, Is.True, $"table {kind} key {key:x}: the press shows the large map");
+                PadButton(pad, key, true);
+                c.PadPoll(pad, true, () => false);
+                Assert.That(c.TabHeld, Is.True, "held");
+                PadButton(pad, key, false);
+                c.PadPoll(pad, true, () => false);
+                Assert.That(c.TabHeld, Is.False, $"table {kind} key {key:x}: the release lets it go");
+                checkedKeys++;
+            }
+        }
+        Assert.That(checkedKeys, Is.GreaterThanOrEqualTo(2));
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+
+    [Test, GameData]
+    public void MinimapPadPressHasTheKeysGatesAndItsReleaseAlwaysLetsGo()
+    {
+        var (c, _) = NpcMinimap();
+        var keys = new KeyTable(new Ms2.Formats.Pack.PackSet(DataSets.Dir()), "en");
+        Assert.That(keys.LoadDefaultPadKeys(1), Is.True);
+        var pad = new PadInput { Keys = keys };
+        int typingReads = 0;
+        bool Typing() { typingReads++; return true; }
+
+        PadButton(pad, GamePadKeys.DpadUp, true);
+        c.PadPoll(pad, canShow: false, () => false);
+        Assert.That(c.TabHeld, Is.False, "no show while a dialog took the key, under a loading cover or out of the field");
+        PadButton(pad, GamePadKeys.DpadUp, false);
+        PadButton(pad, GamePadKeys.DpadUp, true);
+        c.PadPoll(pad, true, Typing);
+        Assert.That(c.TabHeld, Is.False, "no show with a text field focused");
+
+        PadButton(pad, GamePadKeys.DpadUp, false);
+        PadButton(pad, GamePadKeys.DpadUp, true);
+        c.PadPoll(pad, true, () => false);
+        Assert.That(c.TabHeld, Is.True);
+        typingReads = 0;
+        PadButton(pad, GamePadKeys.DpadUp, true);
+        c.PadPoll(pad, true, Typing);
+        Assert.That(typingReads, Is.Zero, "the focus is read only on a press");
+        PadButton(pad, GamePadKeys.DpadUp, false);
+        c.PadPoll(pad, canShow: false, Typing);
+        Assert.That(c.TabHeld, Is.False, "a release lets go whatever the gates");
+
+        pad.Clear();
+        Assert.DoesNotThrow(() => c.PadPoll(pad, true, () => false));
+        Assert.That(c.TabHeld, Is.False, "no pad, nothing read");
+    }
+
+    [Test, GameData]
+    public void MinimapPadDisconnectLetsGoOfThePadHoldWithoutTouchingKeyboardOrGuideHold()
+    {
+        var (c, _) = NpcMinimap();
+        var keys = new KeyTable(new Ms2.Formats.Pack.PackSet(DataSets.Dir()), "en");
+        Assert.That(keys.LoadDefaultPadKeys(1), Is.True);
+        var pad = new PadInput { Keys = keys };
+
+        PadButton(pad, GamePadKeys.DpadUp, true);
+        c.PadPoll(pad, canShow: true, () => false);
+        Assert.That(c.TabHeld, Is.True);
+
+        // pad disconnected or option turned off while d-pad up is held: PadInput.Clear zeroes buttons without a release edge
+        pad.Clear();
+        c.PadPoll(pad, canShow: true, () => false);
+        Assert.That(c.TabHeld, Is.False, "pad disconnect releases the pad-held large map");
+
+        // keyboard hold is untouched when the pad disconnects
+        c.TabKeyPoll(true, false, false, true);
+        Assert.That(c.TabHeld, Is.True);
+        pad.Clear();
+        c.PadPoll(pad, canShow: true, () => false);
+        Assert.That(c.TabHeld, Is.True, "pad disconnect does not clear a keyboard hold");
+        c.TabKeyPoll(false, true, false, true);
+
+        // guide hold is untouched when the pad disconnects
+        c.GuideMaximize(true);
+        pad.Clear();
+        c.PadPoll(pad, canShow: true, () => false);
+        Assert.That(c.TabHeld, Is.True, "pad disconnect does not clear a guide hold");
+        c.GuideMaximize(false);
+    }
+
     [Test, GameData]
     public void MinimapTabKeyIsIgnoredInATextFieldAndLetGoWhenTheWindowIsInactive()
     {

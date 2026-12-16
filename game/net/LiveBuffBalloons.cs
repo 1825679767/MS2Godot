@@ -64,7 +64,7 @@ public sealed partial class LiveBuffBalloons : CanvasLayer, IMovieLayer
     public LiveBuffBalloons(Ms2.Formats.Pack.PackSet packs)
     {
         Name = "LiveBuffBalloons";
-        Layer = 5;                       // with the name tags and the HP bars
+        Layer = MovieLayerHost.WorldCanvasLayer(CommonDepth.HpBar);
         Offset = UiScale.MovieOrigin;
         MovieLayerHost.Bind(this, CommonDepth.HpBar);   // uiservice.cpp:949: LoadSwf(3)
         var constants = FieldContents.Constants(packs);

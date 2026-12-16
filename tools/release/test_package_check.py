@@ -150,6 +150,27 @@ class PackageCheckTest(unittest.TestCase):
         self.assertEqual([], self.run_check(export(os.path.join(self.root, "b")),
                                             tracked=tracked | {"scenes/main.tscn"}))
 
+    def test_pack_app_icon_import_passes_and_other_imports_fail(self):
+        icon_pck = {
+            **GOOD_PCK,
+            "icon.svg": b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>",
+            "icon.svg.import": b"[remap]\nimporter=\"texture\"\n",
+            ".godot/imported/icon.svg-0123456789abcdef.ctex": b"GST2\0\0\0\0",
+        }
+        tracked = {"scripts/Main.cs", "scenes/main.tscn", "icon.svg"}
+        self.assertEqual([], self.run_check(export(os.path.join(self.root, "ok"), pck_files=icon_pck), tracked=tracked))
+        bad = self.run_check(export(os.path.join(self.root, "untracked"), pck_files=icon_pck),
+                             tracked={"scripts/Main.cs", "scenes/main.tscn"})
+        self.assert_fails(bad, "icon.svg: not a file tracked in game/")
+        self.assert_fails(bad, "icon.svg.import: not a file tracked in game/")
+        bad = self.run_check(export(os.path.join(self.root, "other"), pck_files={
+            **GOOD_PCK,
+            "ui/skin.svg.import": b"[remap]\n",
+            ".godot/imported/skin.svg-0123456789abcdef.ctex": b"GST2\0\0\0\0",
+        }))
+        self.assert_fails(bad, "ui/skin.svg.import: not on the pack allow-list")
+        self.assert_fails(bad, ".godot/imported/skin.svg-0123456789abcdef.ctex: not on the pack allow-list")
+
     def test_font_under_another_name_fails(self):
         font = b"\x00\x01\x00\x00" + struct.pack(">HHHH", 12, 128, 3, 64) + b"\0" * 52
         bad = self.run_check(export(self.root, pck_files={**GOOD_PCK, "ui/font.res": font}))

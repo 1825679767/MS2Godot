@@ -64,7 +64,7 @@ public sealed partial class RemoteLayer : Ms2.Ui.Skills.NpcCastLoop.IKeys
     /// <summary>CPetManager::OnPetSummoned for another PC (FUN_141676a50, petmanager.cpp:797): its summoned pet's object id.</summary>
     public void SetPcPet(int objectId, bool replaceItem, Ms2.Net.Packets.EquipItem item, int petObjectId)
     {
-        if (!users.TryGetValue(objectId, out var r)) return;
+        if (!TakeUser(objectId, out var r)) return;
         if (replaceItem) r.PetItem = item;
         r.PetObjectId = petObjectId;
         r.WornAbilities = null;   // CEquipment::FUN_1411e7660 (petmanager.cpp:800, :826): the pet term is taken again
@@ -176,6 +176,7 @@ public sealed partial class RemoteLayer : Ms2.Ui.Skills.NpcCastLoop.IKeys
         {
             // GetObjectKind of the npc (CNpc::vfunc_58): 6 for a boss, else 5; a pet's CPet::vfunc_58, 2 or 4
             int kind = npcs.CasterKind(actorId);
+            bool hostile = npcs.IsHostileNpc(actorId);
             if (npcs.IsDead(actorId)) return;
             if (!string.IsNullOrEmpty(motion.SequenceName))
             {
@@ -191,11 +192,11 @@ public sealed partial class RemoteLayer : Ms2.Ui.Skills.NpcCastLoop.IKeys
                 npcMagics.BeginCast(actorId, castUid, motionIndex);
                 if (npcs.BeginCast(actorId, castUid, motionIndex, motionIndex + 1 >= skillMotions.MotionCount(skillId, level), motion, anim, rotZ,
                         skillMotions.ChargingSkill(skillId, level), skillMotions.Battle(skillId)))
-                    NpcSkillEntered(actorId, n.root, kind, skillMotions.NotKeepEffect(skillId), EffectsOf(motion), motion.TagEffects,
+                    NpcSkillEntered(actorId, n.root, kind, hostile, skillMotions.NotKeepEffect(skillId), EffectsOf(motion), motion.TagEffects,
                         anim != null, kind != Ms2.Audio.SoundMusicEffectState.CasterBoss && NpcCastSuperArmor(skillId) != 0);
             }
             else if (!string.IsNullOrEmpty(motion.MotionEffect))
-                ReleaseKeptEffect(SpawnKeptEffect(motion.MotionEffect, n.root, kind));   // :1829-1838
+                ReleaseKeptEffect(SpawnKeptEffect(motion.MotionEffect, n.root, kind, danger: hostile));   // :1829-1838
         }
     }
 
@@ -265,6 +266,7 @@ public sealed partial class RemoteLayer : Ms2.Ui.Skills.NpcCastLoop.IKeys
         public bool NotKeepEffect;
         public Node3D Root;
         public int Kind;
+        public bool Danger;
         /// <summary>StateSkill m_nEffectId: the NPC_SuperArmor effect kept on the npc for the record, 0 for none.</summary>
         public int SuperArmor;
     }
@@ -274,6 +276,7 @@ public sealed partial class RemoteLayer : Ms2.Ui.Skills.NpcCastLoop.IKeys
     Func<string, int> keepNpcEffect;
     Node3D insertNpcRoot;
     int insertNpcKind;
+    bool insertNpcDanger;
 
     /// <summary>
     /// An npc's new record entered StateSkill (<see cref="NpcLayer.BeginCast"/>): the running record's state is left first
@@ -290,15 +293,15 @@ public sealed partial class RemoteLayer : Ms2.Ui.Skills.NpcCastLoop.IKeys
     /// keeps the common resource's NPC_SuperArmor effect on it (PlaySuperArmorEffect @0x1417f4d20, :1669-1677: kind 0, at the
     /// actor, no sight test) until the state is left (<see cref="EndNpcSkill"/>).
     /// </summary>
-    void NpcSkillEntered(int id, Node3D root, int kind, bool notKeepEffect, SkillTagEffects.MotionEffects fx,
+    void NpcSkillEntered(int id, Node3D root, int kind, bool danger, bool notKeepEffect, SkillTagEffects.MotionEffects fx,
         IReadOnlyDictionary<string, string> tags, bool activated, bool superArmor = false)
     {
         if (npcSkillEffects.TryGetValue(id, out var e)) EndNpcSkill(id, e, 0x10);
         else npcSkillEffects[id] = e = new NpcSkillEffects();
         npcMagics.SkillEntered(id);
-        e.Fx = fx; e.Tags = tags; e.NotKeepEffect = notKeepEffect; e.Root = root; e.Kind = kind;
+        e.Fx = fx; e.Tags = tags; e.NotKeepEffect = notKeepEffect; e.Root = root; e.Kind = kind; e.Danger = danger;
         if (activated && !string.IsNullOrEmpty(fx.Motion))
-            e.Ids.Motion = SpawnKeptEffect(fx.Motion, root, kind);
+            e.Ids.Motion = SpawnKeptEffect(fx.Motion, root, kind, danger: danger);
         if (superArmor && (npcSuperArmorFx ??= Ms2.Ui.GameTables.Shared(packs, Ms2Godot.GameOptions.StringLanguage).CommonResource("NPC_SuperArmor") ?? "") is { Length: > 0 } armorFx)
             e.SuperArmor = SpawnKeptEffect(armorFx, root, Ms2.Audio.SoundMusicEffectState.CasterSystem);
     }
@@ -324,7 +327,7 @@ public sealed partial class RemoteLayer : Ms2.Ui.Skills.NpcCastLoop.IKeys
         NpcEffectDelegates();
         releaseKept ??= ReleaseStateEffect;
         bool gone = e.Root == null || !GodotObject.IsInstanceValid(e.Root);
-        insertNpcRoot = gone ? null : e.Root; insertNpcKind = e.Kind;
+        insertNpcRoot = gone ? null : e.Root; insertNpcKind = e.Kind; insertNpcDanger = e.Danger;
         e.Ids.End(gone || SkillTagEffects.ExitStops(npcs.IsDead(id), npcBuffs.TryGetValue(id, out var l) && l.IsStunned, next,
             e.NotKeepEffect), stopKept, releaseKept,
             gone ? null : e.Fx.End, insertNpcEffect);
@@ -339,7 +342,7 @@ public sealed partial class RemoteLayer : Ms2.Ui.Skills.NpcCastLoop.IKeys
     void Ms2.Ui.Skills.NpcCastLoop.IKeys.TagEffect(int owner, string key)
     {
         if (!NpcKeyEffects(owner, out var e) || e.Tags == null || !e.Tags.TryGetValue(key, out var fx)) return;
-        e.Ids.Set(key, SpawnKeptEffect(fx, e.Root, e.Kind));
+        e.Ids.Set(key, SpawnKeptEffect(fx, e.Root, e.Kind, danger: e.Danger));
         if (FxTrace) GD.Print($"fx: npc {owner} tag {key} {fx} at {Time.GetTicksMsec()}");
     }
 
@@ -380,15 +383,15 @@ public sealed partial class RemoteLayer : Ms2.Ui.Skills.NpcCastLoop.IKeys
     void BindNpcEffects(NpcSkillEffects e)
     {
         NpcEffectDelegates();
-        insertNpcRoot = e.Root; insertNpcKind = e.Kind;
+        insertNpcRoot = e.Root; insertNpcKind = e.Kind; insertNpcDanger = e.Danger;
     }
 
     // the npc state's effect delegates, made once: they play on insertNpcRoot at insertNpcKind, set by the caller
     void NpcEffectDelegates()
     {
         stopKept ??= StopKeptEffect;
-        keepNpcEffect ??= fx => SpawnKeptEffect(fx, insertNpcRoot, insertNpcKind);
-        insertNpcEffect ??= fx => ReleaseKeptEffect(SpawnKeptEffect(fx, insertNpcRoot, insertNpcKind));
+        keepNpcEffect ??= fx => SpawnKeptEffect(fx, insertNpcRoot, insertNpcKind, danger: insertNpcDanger);
+        insertNpcEffect ??= fx => ReleaseKeptEffect(SpawnKeptEffect(fx, insertNpcRoot, insertNpcKind, danger: insertNpcDanger));
     }
 
     /// <summary>Each frame: an npc whose skill state was left (another state, or the npc gone) ends the state's effects

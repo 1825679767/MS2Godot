@@ -62,7 +62,7 @@ public sealed partial class LiveTamingBars : CanvasLayer, IMovieLayer
     public LiveTamingBars(Ms2.Formats.Pack.PackSet packs)
     {
         Name = "LiveTamingBars";
-        Layer = 5;                       // with the name tags and the HP bars
+        Layer = MovieLayerHost.WorldCanvasLayer(CommonDepth.HpBar);
         Offset = UiScale.MovieOrigin;
         MovieLayerHost.Bind(this, CommonDepth.HpBar);
         var constants = FieldContents.Constants(packs);

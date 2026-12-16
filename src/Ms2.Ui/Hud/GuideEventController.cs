@@ -153,15 +153,19 @@ public sealed class GuideEventController : UiController, IGuideEventPane
     uint arrowSoundTick;                          // m_timer
     int loopEffect;                               // m_sound: the loop effect's handle
 
-    /// <summary>vfunc_3 (@0x1419599a0), leaving the game scene / field: the tips, summary and tutorial clear on the kept
-    /// movie, the queue is dropped, and the loop effect stops.</summary>
+    /// <summary>vfunc_3 (@0x1419599a0, uiguideeventarrow.cpp:104), leaving the game scene / field: FUN_1422dc080 unloads the
+    /// movie, so whatever it showed goes whatever its frame. Here the movie is kept and put back as a fresh load has it: the
+    /// text tip removed, the summary and the tutorial emptied, sent to their "hide" labels (the movie's hideSummary and
+    /// hideTutorial) and hidden. Not gated on isShowing: GuideTutorial.isShowing (the summary's too) is only the "show" label
+    /// of the opening frames, so a panel left up reads not showing (a dungeon's trigger summary stayed after the leave). The
+    /// queue is dropped, and the loop effect stops.</summary>
     public void Hide()
     {
         if (Loaded)
         {
-            if (IsTextTipShowing) Host.Invoke("removeTextTip");
-            if (SummaryShowing) Host.Invoke("hideSummary");
-            if (TutorialShowing) Host.Invoke("hideTutorial");
+            Host.Invoke("removeTextTip");
+            if (summary != null) { Host.Invoke("hideSummary"); Host.SetVisible(summary, false); }
+            if (tutorial != null) { Host.Invoke("hideTutorial"); Host.SetVisible(tutorial, false); }
         }
         tip = 0;
         tipQueue.Clear();

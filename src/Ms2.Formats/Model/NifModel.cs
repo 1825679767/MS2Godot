@@ -169,6 +169,10 @@ public sealed class ModelMesh
     /// <summary>The mesh or a node above it carries a "shimmer" UserPropBuffer tag (NifModel.TaggedShimmer): the client never
     /// draws it in the scene; it only writes the screen offset the heat shimmer pass bends the scene by.</summary>
     public bool Shimmer;
+    /// <summary>The mesh or a node above it carries a "noOutline" UserPropBuffer tag (<see cref="ModelData.TaggedNoOutline"/>):
+    /// SetHighlight (util.cpp:1383-1385), SetEntityHighlight's walk (util.cpp:1407-1409) and CollectOutlineTargets
+    /// (ms2outlinepreprocessor.cpp:237-240) skip that subtree, so the outline pass never draws it.</summary>
+    public bool NoOutline;
     /// <summary>How the mesh glows at night under the day and night cycle (World.NightGlow); set as a field model loads.</summary>
     public World.NightGlowForm NightGlow;
     /// <summary>A <see cref="World.NightGlowForm.Bright"/> mesh's top brightness on its base texture (World.NightGlow.Top),
@@ -1451,6 +1455,16 @@ public sealed class ModelData
     public static bool TaggedShimmer(NifFile nif, int block) =>
         UserProp(nif, block) is { } v && v.Contains("shimmer", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// The block's UserPropBuffer string (NiStringExtraData "UserPropBuffer", DAT_143ae51b8, worldfadeoutrenderstep.cpp:274)
+    /// contains "noOutline" (DAT_143ae50e8, :248), case ignored. SetHighlight (@0x141b71d10, util.cpp:1383-1385),
+    /// FUN_141b71f20 (@0x141b71f20, :1407-1409, called by SetEntityHighlight) and CollectOutlineTargets (@0x1414d39a0,
+    /// ms2outlinepreprocessor.cpp:237-240) skip such a node without entering its children, so nothing in its subtree is
+    /// outlined (e.g. the Sparkling Disco Ball's aura_01 and aura_02 nodes, GitHub issue #174).
+    /// </summary>
+    public static bool TaggedNoOutline(NifFile nif, int block) =>
+        UserProp(nif, block) is { } v && v.Contains("noOutline", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>The block's "Eff_LOD=n" tag (CNifEffect::FUN_14154cf20, nifeffectparam.cpp:1243-1246; <see cref="World.EffectLod.Parse"/>),
     /// 0 for none.</summary>
     public static int EffLod(NifFile nif, int block) => World.EffectLod.Parse(UserProp(nif, block));
@@ -1531,22 +1545,23 @@ public sealed class ModelData
     }
 
     /// <summary>
-    /// A mesh's <see cref="ModelMesh.NoShadow"/> and <see cref="ModelMesh.NoFog"/>: the block or any node above it up to
-    /// <paramref name="root"/> (<paramref name="parent"/>: child block to its NiNode) is tagged NoShadow
-    /// (<see cref="TaggedNoShadow"/>) or fog-off (<see cref="FogOff"/>). Both client walks act on the matching node's whole
-    /// subtree: the shadow walk does not enter it, and FUN_141569620 attaches the fog-off property at its root.
+    /// A mesh's <see cref="ModelMesh.NoShadow"/>, <see cref="ModelMesh.NoFog"/>, <see cref="ModelMesh.Shimmer"/> and
+    /// <see cref="ModelMesh.NoOutline"/>: the block or any node above it up to <paramref name="root"/> (<paramref name="parent"/>:
+    /// child block to its NiNode) carries the matching tag or fog-off rule. Every one of those client walks acts on the matching
+    /// node's whole subtree.
     /// </summary>
-    internal static (bool NoShadow, bool NoFog, bool Shimmer) SubtreeTags(NifFile nif, IReadOnlyDictionary<int, int> parent, int root, int block)
+    internal static (bool NoShadow, bool NoFog, bool Shimmer, bool NoOutline) SubtreeTags(NifFile nif, IReadOnlyDictionary<int, int> parent, int root, int block)
     {
-        bool noShadow = false, noFog = false, shimmer = false;
+        bool noShadow = false, noFog = false, shimmer = false, noOutline = false;
         for (int at = block; ; )
         {
             if (!noShadow && TaggedNoShadow(nif, at)) noShadow = true;
             if (!noFog && FogOff(nif, at)) noFog = true;
             if (!shimmer && TaggedShimmer(nif, at)) shimmer = true;
-            if (noShadow && noFog && shimmer || at == root || !parent.TryGetValue(at, out at)) break;
+            if (!noOutline && TaggedNoOutline(nif, at)) noOutline = true;
+            if (noShadow && noFog && shimmer && noOutline || at == root || !parent.TryGetValue(at, out at)) break;
         }
-        return (noShadow, noFog, shimmer);
+        return (noShadow, noFog, shimmer, noOutline);
     }
 
     static bool IsIdentity(Xform x)
@@ -1724,7 +1739,7 @@ public sealed class ModelData
                 Bound = BoundOf(B[i]),
                 PositionReadable = PositionReadable(nif, i),
             };
-            (mesh.NoShadow, mesh.NoFog, mesh.Shimmer) = SubtreeTags(nif, parent, root, i);
+            (mesh.NoShadow, mesh.NoFog, mesh.Shimmer, mesh.NoOutline) = SubtreeTags(nif, parent, root, i);
             mesh.Normals = Unit(nrm.v, nv);
             mesh.Tangents = Unit((skinned ? Pick("TANGENT_BP", "TANGENT") : Pick("TANGENT", "TANGENT_BP")).v, nv);
             mesh.Binormals = Unit((skinned ? Pick("BINORMAL_BP", "BINORMAL") : Pick("BINORMAL", "BINORMAL_BP")).v, nv);

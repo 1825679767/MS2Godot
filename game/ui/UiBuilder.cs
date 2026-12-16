@@ -143,6 +143,43 @@ public partial class ShapeNode : Node2D
     public NineCtx Nine => nine;
 
     /// <summary>
+    /// Where <see cref="_Draw"/> places each bitmap fill's four corners ((0,0), (w,0), (0,h), (w,h)) in this shape's local
+    /// space (or each plain <see cref="Sprite2D"/> child's four corners when not sliced). Used by checks verifying drawn
+    /// geometry against Scaleform's Scale9GridInfo::Transform (sfr_render_05e.cpp:162).
+    /// </summary>
+    internal IEnumerable<(Transform2D Fill, Vector2 Size, Vector2[] DrawnCorners)> PieceCorners()
+    {
+        if (nine == null)
+        {
+            for (int i = 0, n = GetChildCount(); i < n; i++)
+                if (GetChild(i) is Sprite2D sp)
+                {
+                    var fm = sp.Transform; var sz = sp.RegionRect.Size;
+                    yield return (fm, sz, new[] { fm * Vector2.Zero, fm * new Vector2(sz.X, 0), fm * new Vector2(0, sz.Y), fm * sz });
+                }
+            yield break;
+        }
+        foreach (var (_, fill, src, plain) in pieces)
+        {
+            var sz = src.Size;
+            if (plain)
+            {
+                var dest0 = new Rect2(fill.Origin, sz * new Vector2(fill.X.X, fill.Y.Y));
+                Vector2 c0 = nine.ToGrid(dest0.Position), c1 = nine.ToGrid(dest0.End);
+                Vector2 At(float gx, float gy) => nine.FromGrid(new Vector2(nine.MapX(gx), nine.MapY(gy)));
+                yield return (fill, sz, new[] { At(c0.X, c0.Y), At(c1.X, c0.Y), At(c0.X, c1.Y), At(c1.X, c1.Y) });
+                continue;
+            }
+            var t = nine.Chain is { } ch ? ch * fill : new Transform2D(fill.X, fill.Y, fill.Origin + nine.Offset);
+            t = Squared(t, sz);
+            Vector2 Mapped(Vector2 uv) { var p = t * uv; return nine.FromGrid(new Vector2(nine.MapX(p.X), nine.MapY(p.Y))); }
+            Vector2 m00 = Mapped(Vector2.Zero), m10 = Mapped(new Vector2(sz.X, 0)), m01 = Mapped(new Vector2(0, sz.Y));
+            Vector2 m11 = t.X.Y == 0 && t.Y.X == 0 || t.X.X == 0 && t.Y.Y == 0 ? Mapped(sz) : m10 + m01 - m00;
+            yield return (fill, sz, new[] { m00, m10, m01, m11 });
+        }
+    }
+
+    /// <summary>
     /// A bitmap fill's whole matrix, texel to shape space: x' = a*u + c*v + tx, y' = b*u + d*v + ty, a to d in twips per
     /// texel (FillStyleSwfReader::Read @0x14265adf0 reads the whole Matrix2F and keeps its inverse as the fill's
     /// ImageMatrix, sfr_gfx_08s2.cpp:443-453). A mirrored fill (the chapter book's right half, x = 1920, a = -20) or a
@@ -511,6 +548,14 @@ public partial class TextNode : Node2D
     {
         placedSize = size;
         Label.Size = size;
+        // Godot's minimum size is cached until its deferred update: a label whose font size Rescale just changed was kept to
+        // its text's width at the old ramp (the world map's zoom out: each name stayed as wide as its text at the zoomed-in
+        // size and its centred line sat right of the banner). Taken again at the placed width, it keeps only a real minimum.
+        if (Label.Size != size)
+        {
+            Label.UpdateMinimumSize();
+            Label.Size = size;
+        }
     }
 
     /// <summary>The format's left and right margins in field units (DefineEditText's or a script's setTextFormat), 0 when unset.</summary>

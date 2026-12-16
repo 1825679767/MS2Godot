@@ -221,6 +221,17 @@ public sealed partial class OffscreenAnimation : Node
         if (player != null && byPlayer.TryGetValue(player, out var e) && e.Paused) e.Started = true;
     }
 
+    /// <summary>A player leaves the scene (e.g. a removed or rotated placed prop): drop it immediately instead of
+    /// waiting for QueueFree so _Process never reads GlobalTransform on a detached node.</summary>
+    public void Remove(AnimationPlayer player)
+    {
+        if (player == null || !byPlayer.Remove(player, out var e)) return;
+        if (e.Paused) PausedCount--;
+        entries.Remove(e);
+        gateOf.Remove(player);
+        Count = entries.Count;
+    }
+
     static bool Casts(Node n)
     {
         if (n is GeometryInstance3D g && g.CastShadow != GeometryInstance3D.ShadowCastingSetting.Off) return true;
@@ -333,7 +344,7 @@ public sealed partial class OffscreenAnimation : Node
 
     bool Seen(Entry e, bool shadows, Vector3 dir)
     {
-        if (!e.Space.IsVisibleInTree()) return false;
+        if (!e.Space.IsInsideTree() || !e.Space.IsVisibleInTree()) return false;
         var t = e.Space.GlobalTransform;
         var c = t.Origin;
         var b = t.Basis;

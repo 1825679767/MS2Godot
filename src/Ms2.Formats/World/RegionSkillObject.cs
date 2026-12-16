@@ -27,12 +27,18 @@ public interface IRegionSkillEffects
     /// <summary>WorldService::FUN_141bd19d0 (@0x141bd19d0, worldservice_1.cpp:6296-6300): the object kind of an object id
     /// (GetObjectKind: MyPC 1, PCBase 3, an npc 5 or 6 for a boss), 0 for no such object.</summary>
     int ObjectKind(int objectId) => 0;
+    /// <summary>Whether the object id is a hostile NPC (CNpc::vfunc_116 / Friendly == 0, not a pet).</summary>
+    bool IsHostileOwner(int objectId) => false;
     /// <summary><see cref="Spawn(string, Xform, bool, int)"/> with the effect target's object kind (m_nKind). It returns 0 when
     /// no part is made (InsertEffect @0x1411a4a00, effectservice.cpp:1265-1298): a part out of view of the camera's actor for
     /// that kind is not made. Kind 0 is never out of view.</summary>
     int Spawn(string effect, Xform at, bool always, int randomIndex, int casterKind) => Spawn(effect, at, always, randomIndex);
+    /// <summary><see cref="Spawn(string, Xform, bool, int, int)"/> tagged with whether the owner is a hostile enemy.</summary>
+    int Spawn(string effect, Xform at, bool always, int randomIndex, int casterKind, bool danger) => Spawn(effect, at, always, randomIndex, casterKind);
     /// <summary><see cref="Insert(string, Xform, bool, int)"/> with the effect target's object kind (m_nKind).</summary>
     void Insert(string effect, Xform at, bool always, int randomIndex, int casterKind) => Insert(effect, at, always, randomIndex);
+    /// <summary><see cref="Insert(string, Xform, bool, int, int)"/> tagged with whether the owner is a hostile enemy.</summary>
+    void Insert(string effect, Xform at, bool always, int randomIndex, int casterKind, bool danger) => Insert(effect, at, always, randomIndex, casterKind);
 }
 
 /// <summary>
@@ -62,6 +68,8 @@ public sealed class RegionSkillObject
     /// <summary>m_nOwnerType: the owner's object kind taken at Init (regionskillobject.cpp:103), every effect's m_nKind
     /// (:118, :152, :238, :271).</summary>
     public int OwnerKind;
+    /// <summary>Whether this region skill is owned by a hostile monster or boss (never a friendly NPC).</summary>
+    public bool IsEnemyDanger;
     public uint StartTick;
     public float RotX, RotY;
     public Vec3[] Points;
@@ -99,14 +107,20 @@ public sealed class RegionSkillObject
         bool local, uint serverTick, IRegionSkillEffects fx)
     {
         if (attr == null) return null;
-        var o = new RegionSkillObject { Id = id, OwnerId = ownerId, Points = points, Attr = attr, RotX = rotX, RotY = rotY, StartTick = startTick, Local = local, OwnerKind = fx.ObjectKind(ownerId) };
+        int ownerKind = fx.ObjectKind(ownerId);
+        var o = new RegionSkillObject
+        {
+            Id = id, OwnerId = ownerId, Points = points, Attr = attr, RotX = rotX, RotY = rotY, StartTick = startTick,
+            Local = local, OwnerKind = ownerKind,
+            IsEnemyDanger = Ms2.Formats.Options.ReadabilityOptions.IsEnemyDanger(ownerKind, fx.IsHostileOwner(ownerId)),
+        };
         if (!string.IsNullOrEmpty(attr.MotionEffect) && fx.Has(attr.MotionEffect))
         {
             foreach (var p in points)
             {
                 int e = 0;
                 if ((local || attr.IgnoreOptimalHideCastEffect) && !attr.SplashCastEffectStartDelay)
-                    e = fx.Spawn(attr.MotionEffect, PointTransform(p, rotX, rotY), attr.IgnoreOptimalHideCastEffect, id, o.OwnerKind);
+                    e = fx.Spawn(attr.MotionEffect, PointTransform(p, rotX, rotY), attr.IgnoreOptimalHideCastEffect, id, o.OwnerKind, o.IsEnemyDanger);
                 if (e != 0) o.Effects.Add(e);
                 else o.Pending.Add((p, attr.SplashCastEffectStartDelay ? startTick : serverTick));
             }
@@ -117,7 +131,7 @@ public sealed class RegionSkillObject
         {
             foreach (var p in points)
             {
-                int e = local ? fx.Spawn(attr.LoopEffect, PointTransform(p, rotX, rotY), false, id, o.OwnerKind) : 0;
+                int e = local ? fx.Spawn(attr.LoopEffect, PointTransform(p, rotX, rotY), false, id, o.OwnerKind, o.IsEnemyDanger) : 0;
                 if (e != 0)
                 {
                     o.Effects.Add(e);
@@ -138,7 +152,7 @@ public sealed class RegionSkillObject
     {
         if (lateDone || string.IsNullOrEmpty(Attr.SplashDurationCastEffect) || StartTick > serverTick) return;
         if (Local || Attr.IgnoreOptimalHideCastEffect)
-            foreach (var p in Points) fx.Insert(Attr.SplashDurationCastEffect, PointTransform(p, RotX, RotY), Attr.IgnoreOptimalHideCastEffect, Id, OwnerKind);
+            foreach (var p in Points) fx.Insert(Attr.SplashDurationCastEffect, PointTransform(p, RotX, RotY), Attr.IgnoreOptimalHideCastEffect, Id, OwnerKind, IsEnemyDanger);
         lateDone = true;
     }
 
@@ -164,7 +178,7 @@ public sealed class RegionSkillObject
                 var (pt, time) = Pending[i];
                 if (serverTick < time) continue;
                 if (fx.ShouldSkipByView(Attr.MotionEffect, OwnerKind, pt) || !(Local || Attr.IgnoreOptimalHideCastEffect)) continue;
-                int e = fx.Spawn(Attr.MotionEffect, PointTransform(pt, RotX, RotY), Attr.IgnoreOptimalHideCastEffect, Id, OwnerKind);
+                int e = fx.Spawn(Attr.MotionEffect, PointTransform(pt, RotX, RotY), Attr.IgnoreOptimalHideCastEffect, Id, OwnerKind, IsEnemyDanger);
                 if (e == 0) continue;
                 Effects.Add(e);
                 spawned.Add(pt);
@@ -180,7 +194,7 @@ public sealed class RegionSkillObject
             {
                 var pt = Waiting[i];
                 if (fx.ShouldSkipByView(Attr.LoopEffect, OwnerKind, pt) || !Local) continue;
-                int e = fx.Spawn(Attr.LoopEffect, PointTransform(pt, RotX, RotY), false, Id, OwnerKind);
+                int e = fx.Spawn(Attr.LoopEffect, PointTransform(pt, RotX, RotY), false, Id, OwnerKind, IsEnemyDanger);
                 if (e == 0) continue;
                 Effects.Add(e);
                 LoopEffects.Add(e);
@@ -206,7 +220,7 @@ public sealed class RegionSkillObject
         foreach (int e in LoopEffects) fx.SetVisible(e, false);
         if (string.IsNullOrEmpty(Attr.SplashInvokeEffect)) return;
         if (Local || Attr.IgnoreOptimalHideCastEffect)
-            foreach (var p in Points) fx.Insert(Attr.SplashInvokeEffect, PointTransform(p, RotX, RotY), Attr.IgnoreOptimalHideCastEffect, Id, OwnerKind);
+            foreach (var p in Points) fx.Insert(Attr.SplashInvokeEffect, PointTransform(p, RotX, RotY), Attr.IgnoreOptimalHideCastEffect, Id, OwnerKind, IsEnemyDanger);
     }
 
     /// <summary>StopLoopEffects (@0x1416f6e40, :294-298), Init's last spawn step and OnRegionSkill mode 2: every loop effect
@@ -223,7 +237,7 @@ public sealed class RegionSkillObject
     {
         if (string.IsNullOrEmpty(Attr.SplashEndEffect)) return;
         if (Local || Attr.IgnoreOptimalHideCastEffect)
-            foreach (var p in Points) fx.Insert(Attr.SplashEndEffect, PointTransform(p, RotX, RotY), Attr.IgnoreOptimalHideCastEffect, Id, OwnerKind);
+            foreach (var p in Points) fx.Insert(Attr.SplashEndEffect, PointTransform(p, RotX, RotY), Attr.IgnoreOptimalHideCastEffect, Id, OwnerKind, IsEnemyDanger);
     }
 
     /// <summary>FadeOutEffects (@0x1416f6860, :217-221): every kept effect fades over RegionSkillFadeOutDuration.</summary>

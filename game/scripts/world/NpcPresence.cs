@@ -154,7 +154,7 @@ public sealed partial class NpcPresence : CanvasLayer, IMovieLayer
                 foreach (var f in c.TextFields) f.Label.LabelSettings.FontColor = color;
     }
 
-    public NpcPresence(ClientConstants constants) { this.constants = constants; Name = "NpcPresence"; Layer = 5; Offset = UiScale.MovieOrigin; }
+    public NpcPresence(ClientConstants constants) { this.constants = constants; Name = "NpcPresence"; Layer = MovieLayerHost.WorldCanvasLayer(Ms2.Ui.CommonDepth.NameTag); Offset = UiScale.MovieOrigin; }
 
     public override void _EnterTree() => AddToGroup(IMovieLayer.Group);
 

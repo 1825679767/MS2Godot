@@ -12,7 +12,7 @@ namespace Ms2Godot.Net;
 /// <list type="bullet">
 /// <item>Feed (PCBase::FUN_1416700b0 @0x1416700b0): another player's StateBanner (state 0x3b, RemotePcStates.BannerChanged)
 /// and the local player's micro game banner state (<see cref="SetOwn"/>, from MicrogameManager).</item>
-/// <item>Layer: the HP bar's depth, as the other head-up entities.</item>
+/// <item>Layer: CommonDepth.ChatBalloon (7, CUIService::HideWorldUI uiservice.cpp:955-956, LoadSwf(7, 0, 0)).</item>
 /// <item>Node: "Eff_Foot_World" (Entity::vfunc_2 @0x140ba8340), placed 110 to the left (vfunc_6 @0x140ba8540), no offset
 /// and no pitch shift.</item>
 /// <item>Distance (Entity m_54, the Entity ctor @0x140ba8280): HpBarDistance, 1500 by default.</item>
@@ -67,9 +67,9 @@ public sealed partial class LiveBanners : CanvasLayer, IMovieLayer
     public LiveBanners(Ms2.Formats.Pack.PackSet packs)
     {
         Name = "LiveBanners";
-        Layer = 5;                       // with the name tags and the HP bars
+        Layer = MovieLayerHost.WorldCanvasLayer(CommonDepth.ChatBalloon);
         Offset = UiScale.MovieOrigin;
-        MovieLayerHost.Bind(this, CommonDepth.HpBar);
+        MovieLayerHost.Bind(this, CommonDepth.ChatBalloon);   // CUIService::HideWorldUI (uiservice.cpp:955-956): LoadSwf(7, 0, 0)
         var constants = FieldContents.Constants(packs);
         project = Project;
         var c = new BannerController
@@ -210,7 +210,7 @@ public sealed partial class LiveBanners : CanvasLayer, IMovieLayer
             if (t.Take == null) t.Actor.Dead = t.Dead?.Invoke() ?? false;
         }
         if (!any) return;
-        layer = MovieLayerHost.Layers.IsVisible(CommonDepth.HpBar);
+        layer = MovieLayerHost.Layers.IsVisible(CommonDepth.ChatBalloon);
         controller.Process(project);
     }
 

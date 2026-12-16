@@ -15,6 +15,8 @@ public sealed class ItemData
     public int Id;
     // <property> (:340): plain int attributes (FUN_1405402a0 and its kind, XmlQuery -> QueryIntAttribute)
     public int Type, Subtype, IconCode, ItemGroup, SkinType, Rank, Param1, Param2;
+    /// <summary>GMS2 data only: a gem's &lt;gem system property&gt; (see <see cref="GemSubtype"/> and <see cref="GemParam"/>).</summary>
+    public int GemSystem, GemProperty;
     // ItemProperty::Load (itemdatastruct.cpp:1122)
     /// <summary>ItemProperty doNotPreview: non-zero keeps the item out of the preview (IsPreviewable).</summary>
     public int DoNotPreview;
@@ -262,6 +264,7 @@ public sealed class ItemData
         if (env.Element("ucc") is { } ucc) d.UccMesh = (string)ucc.Attribute("mesh") ?? "";
         if (env.Element("maid") is { } maid) Int(maid, "maidID", ref d.MaidElementId);
         if (env.Element("Shop") is { } shop) Int(shop, "systemShopID", ref d.SystemShopId);   // GMS2 data only
+        if (env.Element("gem") is { } gem) { Int(gem, "system", ref d.GemSystem); Int(gem, "property", ref d.GemProperty); }   // GMS2 data only
         if (env.Element("property") is { } p)
         {
             Int(p, "type", ref d.Type);
@@ -738,8 +741,16 @@ public sealed class ItemData
         return own == stat;
     }
 
-    /// <summary>FUN_14053e900 (:1460): a gem's subtype, else 0.</summary>
-    public int GemSubtype => IsGemItem ? Subtype : 0;
+    /// <summary>FUN_14053e900 (:1460): a gem's subtype, else 0.
+    /// INFERRED: a GMS2 gem file writes subtype 11 and no param1 on &lt;property&gt; for every gem and names the gem's kind
+    /// and data in &lt;gem system property&gt;; KMS files have no &lt;gem&gt;. Of the gems both data sets have, every one's
+    /// system is KMS's subtype (701..709: 1/9/11/12, 3, 4, 2, 5, 6, 8, 7, 10). Read as is, every GMS2 gem would be a pet skin
+    /// (subtype 11). STILL-OPEN: the GMS2 client's reader is not in the restored source.</summary>
+    public int GemSubtype => IsGemItem ? (GemSystem != 0 ? GemSystem : Subtype) : 0;
+
+    /// <summary>A gem's data id, the Param1 CreateGem takes (itempreview.cpp:246-251): KMS's param1, a GMS2 gem's
+    /// &lt;gem property&gt; (INFERRED as <see cref="GemSubtype"/>: KMS's param1 for the gems both have).</summary>
+    public int GemParam => GemProperty != 0 ? GemProperty : Param1;
 
     /// <summary>CItemData::IsGenderAllowed (itemdata.cpp:610): genderLimit 2 is any, else the same gender.</summary>
     public bool IsGenderAllowed(int gender) => GenderLimit == 2 || GenderLimit == gender;

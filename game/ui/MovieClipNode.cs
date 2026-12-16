@@ -285,7 +285,12 @@ public partial class MovieClipNode : Node2D
                     m = new Transform2D(Vector2.Right, Vector2.Down, m.Origin);
                 }
                 else if (id < 0) node = Movie.BuildClass((string)c["class"], sx * csx, sy * csy) ?? Movie.Assets.Common.BuildClass((string)c["class"], sx * csx, sy * csy) ?? new MovieClipNode(Movie, Scope, null, null, sx * csx, sy * csy) { ClassName = (string)c["class"] };   // placed by class name (an imported library symbol)
-                else node = UiBuilder.Build(Movie, Scope, id, sx * csx, sy * csy, nine?.At(nine.Offset + m.Origin));
+                else
+                {
+                    // Chain mode (Scale9GridData::ShapeMtx, sfr_render_03f.cpp:534): accumulate each child's full matrix up to the grid sprite
+                    var childNine = nine == null ? null : nine.Chain is { } chain ? nine.With(chain * m) : nine.At(nine.Offset + m.Origin);
+                    node = UiBuilder.Build(Movie, Scope, id, sx * csx, sy * csy, childNine);
+                }
                 if (node == null) continue;
                 var child = new Child
                 {

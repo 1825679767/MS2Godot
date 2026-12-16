@@ -399,6 +399,18 @@ public sealed class TalkCinematicController : UiController
     /// <summary>The keys vfunc_13 (:243) takes while the window is up.</summary>
     public enum TalkKey { Next, End, Up, Down }
 
+    /// <summary>
+    /// Whether the open talk takes a key press ahead of the build palette. The key walk (UISwfEntityManager::FUN_1422d1c20,
+    /// uiswfentitymanager.cpp:296-357) asks each layer's entities from the tail, and both the talk (UITalkCinematic) and the
+    /// palette (UIUGCCubePaletteDialog) are in layer 4; the talk opens after the palette, so it is asked first, and a non-zero
+    /// vfunc_13 (@0x141b1a3b0, uitalkcinematic.cpp:243-270) stops the walk: the next key (IsNextKeyPressed, action 0x493e2,
+    /// Space in DefaultKey.xml) advances the talk and never reaches the palette's place key (FUN_140eee630, Space 0x39).
+    /// <paramref name="next"/> is a press of the key the key table binds to 0x493e2; <paramref name="talkKey"/> the end and
+    /// focus keys of the same handler (Esc, the cancel action, the arrow keys, the move up and down actions). Keys the
+    /// talk does not read (the digits, E, R and the rest) go on to the palette.
+    /// </summary>
+    public static bool TakesKeyBeforePalette(bool talkOpen, bool next, TalkKey? talkKey) => talkOpen && (next || talkKey != null);
+
     /// <summary>The pad's d-pad up and down keys (NiInputGamePad buttons 0x92 and 0x93), the fixed rows of vfunc_13 (:243).</summary>
     public const int PadUpKey = 0x92, PadDownKey = 0x93;
 
