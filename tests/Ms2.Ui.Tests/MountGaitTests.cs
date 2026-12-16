@@ -85,6 +85,20 @@ public class MountGaitTests
     }
 
     [Test]
+    public void MountGaitZeroWalkSpeedUnderSlowGuardsNonFiniteDivision()
+    {
+        // PC::vfunc_115 (pc.cpp:4362, 4379, 4388, 4405): _finite(fRate) ? fRate : 1.0f
+        // Zero WalkSpeed (c == 0) with 20% effective speed enters a < (c + b) / 2.5f and divides by c * 1.35f == 0
+        float rate = OwnMoveSpeed.MountWalkGait(550f * 0.2f, 550f, 0f, 1f, walkMode: false, walkRunX: false, out bool isRun);
+        Assert.That(isRun, Is.False);
+        Assert.That(rate, Is.EqualTo(1f).Within(1e-5f));
+
+        // With scale != 1, finite fallback 1f is still multiplied by scale
+        float scaled = OwnMoveSpeed.MountWalkGait(550f * 0.2f, 550f, 0f, 1.25f, walkMode: false, walkRunX: false, out _);
+        Assert.That(scaled, Is.EqualTo(1.25f).Within(1e-5f));
+    }
+
+    [Test]
     public void MountGaitAllocatesZeroBytes()
     {
         float sum = 0f;
@@ -129,7 +143,7 @@ public class MountGaitTests
             if (d.RunSpeed <= 0f) zeroRun++;
             if (d.SwimSpeed <= 0f) zeroSwim++;
             float w = d.WalkSpeed * 100f, r = d.RunSpeed * 100f, s = d.SwimSpeed * 100f;
-            foreach (float mult in new[] { 0.5f, 1.0f, 1.5f })
+            foreach (float mult in new[] { 0.0f, 0.2f, 0.5f, 1.0f, 1.5f })
             {
                 float rw = OwnMoveSpeed.MountWalkGait(r * mult, r, w, 1f, false, false, out _);
                 float ww = OwnMoveSpeed.MountWalkGait(w * mult, r, w, 1f, true, false, out _);
