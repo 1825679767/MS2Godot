@@ -584,6 +584,44 @@ public static class Settings
         };
     }
 
+    // ---- [combat] quality-of-life options (off by default, matching the original client) ----------------------------
+
+    /// <summary>Raised when a [combat] option is saved in Experimental options so active combat systems apply it live.</summary>
+    public static event System.Action CombatOptionsChanged;
+    internal static void NotifyCombatOptionsChanged() => CombatOptionsChanged?.Invoke();
+
+    /// <summary>Whether enemy ground AoE telegraphs (OwnerKind 5/6, onGround) project onto stepped terrain with a
+    /// detonation fill ring ([combat] aoe_telegraph_projection in local.cfg or user://settings.cfg;
+    /// MS2_AOE_TELEGRAPH_PROJECTION overrides; off by default).</summary>
+    public static bool AoeTelegraphProjection
+    {
+        get => aoeTelegraphProjection ??= Flag("MS2_AOE_TELEGRAPH_PROJECTION", "combat", "aoe_telegraph_projection", false);
+        set => aoeTelegraphProjection = value;
+    }
+    static bool? aoeTelegraphProjection;
+
+    /// <summary>The environment variable that overrides the [combat] option <paramref name="key"/>, or null.</summary>
+    public static string CombatOptionEnv(string key) => key switch
+    {
+        "aoe_telegraph_projection" => "MS2_AOE_TELEGRAPH_PROJECTION",
+        _ => null,
+    };
+
+    /// <summary>The <see cref="Source"/> of a [combat] option: Environment, LocalCfg, else Player.</summary>
+    public static Source SourceOfCombatOption(string key)
+    {
+        var env = CombatOptionEnv(key) ?? throw new System.ArgumentException("no [combat] option " + key);
+        if (!string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable(env))) return Source.Environment;
+        var local = new ConfigFile();
+        return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("combat", key) ? Source.LocalCfg : Source.Player;
+    }
+
+    /// <summary>Clears cached [combat] values so the next read reloads from user://settings.cfg (used by reload checks).</summary>
+    internal static void ReloadCombatOptions()
+    {
+        aoeTelegraphProjection = null;
+    }
+
     static bool CfgBool(string section, string key, bool otherwise)
     {
         foreach (var path in new[] { "res://local.cfg", UserConfig })
