@@ -636,10 +636,12 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
             {
                 // the post effect's full-screen mask (CPostEffect::vfunc_3 type 0x12); a loop holds it until the effect is stopped
                 if (part.ScreenMask == null) continue;
-                var mask = new ScreenMaskEffectNode(part.ScreenMask, packs);
                 // one mask at a time: ApplyEffect::AddEffect (applyeffect.cpp:237) keys its map by the post type (0x12 for
                 // every mask), so a new mask drops the one before at once, held or fading, with no fade out; that one's
-                // later remove finds another effect in the slot and does nothing (FUN_1409a3f80's type test, :297)
+                // later remove finds another effect in the slot and does nothing (FUN_1409a3f80's type test, :297).
+                // When ReduceFlashing is on, carry the outgoing limiter state across to avoid a 1-frame snap to 0.
+                Ms2.Ui.Accessibility.FlashLimiter.ScreenMaskLimiter? carry = Settings.ReduceFlashing && IsInstanceValid(screenMask) ? screenMask.LimiterState : null;
+                var mask = new ScreenMaskEffectNode(part.ScreenMask, packs, carry);
                 if (IsInstanceValid(screenMask)) screenMask.QueueFree();
                 screenMask = mask;
                 AddChild(mask);

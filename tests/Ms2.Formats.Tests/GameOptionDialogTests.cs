@@ -158,6 +158,9 @@ public class GameOptionDialogTests
     {
         public readonly Dictionary<string, bool> Values = new();
         public readonly Dictionary<string, float> Numbers = new();
+        public readonly Dictionary<string, int> ChoiceIndices = new();
+        public readonly Dictionary<string, string> ChoiceValues = new();
+        public readonly Dictionary<string, IReadOnlyList<(string Value, string Label)>> ChoiceItems = new();
         public readonly Dictionary<string, string> Locks = new();
         public readonly List<string> Saves = new();
         public readonly List<string> NumberSaves = new();
@@ -174,6 +177,18 @@ public class GameOptionDialogTests
         public void SaveNumbers(IReadOnlyList<KeyValuePair<string, float>> values)
         {
             foreach (var (k, v) in values) { Numbers[k] = v; NumberSaves.Add($"{k}={v:0}"); }
+        }
+        public int GetChoice(string key) { Reads++; return ChoiceIndices.GetValueOrDefault(key); }
+        public void SaveChoices(IReadOnlyList<KeyValuePair<string, int>> values)
+        {
+            foreach (var (k, v) in values) { ChoiceIndices[k] = v; Saves.Add($"{k}={v}"); }
+        }
+        public string GetChoiceValue(string key) { Reads++; return ChoiceValues.GetValueOrDefault(key) ?? ""; }
+        public IReadOnlyList<(string Value, string Label)> ChoicesOf(string key) =>
+            ChoiceItems.TryGetValue(key, out var list) ? list : Array.Empty<(string, string)>();
+        public void SaveChoiceValues(IReadOnlyList<KeyValuePair<string, string>> values)
+        {
+            foreach (var (k, v) in values) { ChoiceValues[k] = v; Saves.Add($"{k}={v}"); }
         }
     }
 
@@ -248,7 +263,10 @@ public class GameOptionDialogTests
             Assert.That(o.Note, Does.EndWith(o.Key switch
             {
                 "path_tracing" or "update_check" => "Applies after a restart.",
-                "fsr" or "hdr_output" or "remember_utility_panels" or "streamer_mode" or "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file" or "screenshot_png" or "original_hit_shake" => "Applies at once.",
+                "fsr" or "hdr_output" or "remember_utility_panels" or "streamer_mode"
+                    or "tts" or "tts_notices" or "tts_chat" or "readable_font" or "reduce_flashing"
+                    or "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file"
+                    or "screenshot_png" or "original_hit_shake" => "Applies at once.",
                 var k when k.StartsWith("alert_", StringComparison.Ordinal) => "Applies at once.",
                 _ => "Applies on the next map.",
             }), o.Key);
@@ -410,6 +428,70 @@ public class GameOptionDialogTests
         Assert.That(h.Opt.GraphicOption.DisplayHdr, Is.EqualTo(graphicHdr), "GameOption displayHdr reflects Graphics m_hdr only");
         Assert.That(store.Values["hdr_output"], Is.EqualTo(monitorHdr), "settings.cfg hdr_output reflects Experimental toggle only");
         Assert.That(page.Value("hdr_output"), Is.EqualTo(monitorHdr));
+    }
+
+    /// <summary>Dropdown choices on the Experimental page fill, save changed values only, drop changes on Cancel,
+    /// reset to defaults, and grey with their reason when locked (e.g. TTS unavailable).</summary>
+    [Test]
+    public void ExperimentalPageChoicesFillSaveCancelResetAndLock()
+    {
+        var store = new Store
+        {
+            ChoiceItems =
+            {
+                ["tts_voice"] = new[] { ("auto", "Auto"), ("en-1", "English"), ("ko-1", "Korean") },
+                ["tts_rate"] = new[] { ("0.75", "0.75x"), ("1.0", "1.0x"), ("1.5", "1.5x") },
+            },
+            ChoiceValues = { ["tts_voice"] = "auto", ["tts_rate"] = "1.0" },
+        };
+        var (d, h, page, _) = OpenWithOwn(13, store);
+        var t = h.T;
+        d.Call("OnOpenTab", 13);
+        d.Call("OnTabInit", 13);
+        Assert.That(t.Index["m_ttsVoice"], Is.EqualTo(0));
+        Assert.That(t.Index["m_ttsRate"], Is.EqualTo(1));
+        Assert.That(t.Enabled["m_ttsVoice"], Is.True);
+        Assert.That(t.Enabled["m_ttsRate"], Is.True);
+
+        // Cancel drops choice edits
+        t.Index["m_ttsRate"] = 2;
+        d.Call("OnCloseTab");
+        Assert.That(d.IsNoPageChanged(), Is.False);
+        d.DropAllChanges();
+        Assert.That(page.ChoiceStringValue("tts_rate"), Is.EqualTo("1.0"));
+        Assert.That(store.Saves, Is.Empty);
+
+        // OK saves changed dropdown choices
+        d.Call("OnOpenTab", 13);
+        t.Index["m_ttsVoice"] = 2;
+        t.Index["m_ttsRate"] = 2;
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EquivalentTo(new[] { "tts_voice=ko-1", "tts_rate=1.5" }));
+
+        // Reset puts choices back to defaults
+        store.Saves.Clear();
+        d.ResetPages(1);
+        Assert.That(t.Index["m_ttsVoice"], Is.EqualTo(0));
+        Assert.That(t.Index["m_ttsRate"], Is.EqualTo(1));
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EquivalentTo(new[] { "tts_voice=auto", "tts_rate=1.0" }));
+
+        // Locked TTS rows (unavailable system TTS) are greyed with the reason
+        var locked = new Store
+        {
+            Locks =
+            {
+                ["tts"] = "No system text-to-speech voices found.",
+                ["tts_voice"] = "No system text-to-speech voices found.",
+            },
+        };
+        var (d2, h2, _, _) = OpenWithOwn(13, locked);
+        d2.Call("OnOpenTab", 13);
+        d2.Call("OnTabInit", 13);
+        Assert.That(h2.T.Enabled["m_tts"], Is.False);
+        Assert.That(h2.T.Enabled["m_ttsVoice"], Is.False);
+        Assert.That(h2.T.Text["m_ttsNote"], Is.EqualTo("No system text-to-speech voices found."));
+        Assert.That(h2.T.Text["m_ttsVoiceNote"], Is.EqualTo("No system text-to-speech voices found."));
     }
 
     [Test]

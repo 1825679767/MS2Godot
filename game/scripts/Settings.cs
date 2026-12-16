@@ -384,6 +384,112 @@ public static class Settings
         return cfg.Save(UserConfig);
     }
 
+    /// <summary>Opt-in text-to-speech (<see cref="GameTts"/>): reads NPC talk pages aloud (speaker + page text). Off by
+    /// default; MS2_TTS=1, or [accessibility] tts=true in res://local.cfg or user://settings.cfg, turns it on.</summary>
+    public static bool Tts
+    {
+        get => tts ??= AccessibilityFlag("tts", false);
+        set => tts = value;
+    }
+    static bool? tts;
+
+    /// <summary>When <see cref="Tts"/> is on, also reads system notices aloud. Off by default; MS2_TTS_NOTICES=1 or
+    /// [accessibility] tts_notices=true.</summary>
+    public static bool TtsNotices
+    {
+        get => ttsNotices ??= AccessibilityFlag("tts_notices", false);
+        set => ttsNotices = value;
+    }
+    static bool? ttsNotices;
+
+    /// <summary>When <see cref="Tts"/> is on, also reads incoming whispers and party chat aloud. Off by default;
+    /// MS2_TTS_CHAT=1 or [accessibility] tts_chat=true.</summary>
+    public static bool TtsChat
+    {
+        get => ttsChat ??= AccessibilityFlag("tts_chat", false);
+        set => ttsChat = value;
+    }
+    static bool? ttsChat;
+
+    /// <summary>Preferred voice id for text-to-speech, or "auto" (default) to match English/Korean text language.
+    /// MS2_TTS_VOICE or [accessibility] tts_voice.</summary>
+    public static string TtsVoice
+    {
+        get => ttsVoice ??= Text("MS2_TTS_VOICE", "accessibility", "tts_voice") is { Length: > 0 } v ? v : Ms2.Ui.Accessibility.TtsSpeaker.AutoVoice;
+        set => ttsVoice = string.IsNullOrEmpty(value) ? Ms2.Ui.Accessibility.TtsSpeaker.AutoVoice : value;
+    }
+    static string ttsVoice;
+
+    /// <summary>Speaking rate preset for text-to-speech ("0.75".."2.0", default "1.0"). MS2_TTS_RATE or [accessibility] tts_rate.</summary>
+    public static string TtsRate
+    {
+        get => ttsRate ??= Ms2.Ui.Accessibility.TtsSpeaker.NormalizeRateChoice(Text("MS2_TTS_RATE", "accessibility", "tts_rate"));
+        set => ttsRate = Ms2.Ui.Accessibility.TtsSpeaker.NormalizeRateChoice(value);
+    }
+    static string ttsRate;
+
+    /// <summary>Swaps UI text fonts for the shipped OFL Fira Sans font (<see cref="Ui.UiAssets"/>). Off by default
+    /// (original client font); MS2_READABLE_FONT=1 or [accessibility] readable_font=true turns it on.</summary>
+    public static bool ReadableFont
+    {
+        get => readableFont ??= AccessibilityFlag("readable_font", false);
+        set { if (readableFont != value) { readableFont = value; UiFontRevision++; } }
+    }
+    static bool? readableFont;
+
+    /// <summary>Global UI text size percentage (100..150, default 100) for AS3 text fields
+    /// (<see cref="Ms2.Ui.Accessibility.TextSizePolicy"/>). MS2_TEXT_SIZE or [accessibility] text_size.</summary>
+    public static int TextSize
+    {
+        get => textSize ??= Ms2.Ui.Accessibility.TextSizePolicy.ParsePercent(Text("MS2_TEXT_SIZE", "accessibility", "text_size"));
+        set
+        {
+            int next = Ms2.Ui.Accessibility.TextSizePolicy.NormalizePercent(value);
+            if (textSize != next) { textSize = next; UiFontRevision++; }
+        }
+    }
+    static int? textSize;
+
+    /// <summary>Incremented whenever <see cref="ReadableFont"/> or <see cref="TextSize"/> changes so open UI text fields
+    /// rebuild with the new font or size at once.</summary>
+    public static int UiFontRevision { get; private set; }
+
+    /// <summary>Caps bright full-screen flashes (ScreenMaskingEffect, TalkCinematic white flashes, ChaosLightEffect
+    /// strobes, sudden effect light bursts) to a gentle luminance change per frame without hiding telegraphs or damage.
+    /// Off by default; MS2_REDUCE_FLASHING=1 or [accessibility] reduce_flashing=true turns it on.</summary>
+    public static bool ReduceFlashing
+    {
+        get => reduceFlashing ??= AccessibilityFlag("reduce_flashing", false);
+        set => reduceFlashing = value;
+    }
+    static bool? reduceFlashing;
+
+    /// <summary>The environment variable that overrides the [accessibility] key <paramref name="key"/>, or null.</summary>
+    public static string AccessibilityEnv(string key) => key switch
+    {
+        "tts" => "MS2_TTS",
+        "tts_notices" => "MS2_TTS_NOTICES",
+        "tts_chat" => "MS2_TTS_CHAT",
+        "tts_voice" => "MS2_TTS_VOICE",
+        "tts_rate" => "MS2_TTS_RATE",
+        "readable_font" => "MS2_READABLE_FONT",
+        "text_size" => "MS2_TEXT_SIZE",
+        "reduce_flashing" => "MS2_REDUCE_FLASHING",
+        _ => null,
+    };
+
+    /// <summary>The <see cref="Source"/> of the [accessibility] setting <paramref name="key"/>.</summary>
+    public static Source SourceOfAccessibility(string key)
+    {
+        var env = AccessibilityEnv(key) ?? throw new System.ArgumentException("no [accessibility] setting " + key);
+        if (!string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable(env))) return Source.Environment;
+        var local = new ConfigFile();
+        return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("accessibility", key) ? Source.LocalCfg : Source.Player;
+    }
+
+    static bool AccessibilityFlag(string key, bool otherwise) =>
+        Flag(AccessibilityEnv(key) ?? throw new System.ArgumentException("no [accessibility] flag " + key), "accessibility", key, otherwise);
+
     /// <summary>
     /// Opt-in HDR display output (<see cref="HdrOutput"/>): requests an HDR swapchain from Godot 4.8 when supported by the
     /// display and driver (Windows Vulkan/D3D12, Linux Wayland Vulkan), falling back to SDR when unsupported (X11, SDR
@@ -710,6 +816,15 @@ public static class Settings
         hdrPaperWhiteNits = null;
         monitor = null;
         rememberUtilityPanels = null;
+        tts = null;
+        ttsNotices = null;
+        ttsChat = null;
+        ttsVoice = null;
+        ttsRate = null;
+        readableFont = null;
+        textSize = null;
+        reduceFlashing = null;
+        UiFontRevision++;
         screenshotPng = null;
         photoModeRadius = null;
         damageTextScale = null;

@@ -34,6 +34,8 @@ public sealed partial class PlayerNameTag : CanvasLayer
     IReadOnlyList<EffectDummy> dummies;  // the player's effect dummies (gender row of the pc table)
     Node3D model;                        // the player's model root node
     float u = 1;                         // the movies' draw scale (UiScale)
+    float tagScale = 1;                  // u * accessibility text scale for this tag
+    int fontRev = Settings.UiFontRevision;
     Field field;
     Player player;
     Camera3D camera;
@@ -57,7 +59,9 @@ public sealed partial class PlayerNameTag : CanvasLayer
         {
             movie = new UiMovie(ui, "uinametag");
             u = UiScale.For(window);
-            node = movie.BuildClass("NameTag", u) ?? movie.BuildClass("UINameTag", u);
+            tagScale = NpcPresence.TagScale(u);
+            fontRev = Settings.UiFontRevision;
+            node = movie.BuildClass("NameTag", tagScale) ?? movie.BuildClass("UINameTag", tagScale);
         }
         catch (Exception e) { GD.PushWarning("player name tag: " + e.Message); }
         if (node == null) return;
@@ -71,7 +75,7 @@ public sealed partial class PlayerNameTag : CanvasLayer
         foreach (var c in nameClip?.AllClips() ?? []) foreach (var t in c.TextFields) t.AlignCenter();
         TextWidthCeil = NameTextWidth(nameClip);
         NpcPresence.SetLabel(node.FindClip("m_guild"), "", null, color);
-        node.Scale = new Vector2(u, u);
+        node.Scale = new Vector2(tagScale, tagScale);
         node.Visible = false;
         AddChild(node);
     }
@@ -95,9 +99,22 @@ public sealed partial class PlayerNameTag : CanvasLayer
     /// </summary>
     public void Resize(Vector2 window)
     {
-        float factor = UiScale.For(window) / u;
         u = UiScale.For(window);
-        if (node != null) { TextNode.RescaleTree(node, factor); node.Scale = new Vector2(u, u); }
+        float next = NpcPresence.TagScale(u);
+        float factor = tagScale > 0f ? next / tagScale : 1f;
+        tagScale = next;
+        if (node != null) { TextNode.RescaleTree(node, factor); node.Scale = new Vector2(tagScale, tagScale); }
+    }
+
+    void RefreshTagFont()
+    {
+        fontRev = Settings.UiFontRevision;
+        float next = NpcPresence.TagScale(u);
+        float factor = tagScale > 0f ? next / tagScale : 1f;
+        tagScale = next;
+        if (node == null) return;
+        TextNode.RefreshFontTree(node);
+        if (MathF.Abs(factor - 1f) > 1e-4f) { TextNode.RescaleTree(node, factor); node.Scale = new Vector2(tagScale, tagScale); }
     }
 
     /// <summary>The field was swapped under the HUD (HudScene.SwapField): the old field's player, model and camera are
@@ -207,6 +224,7 @@ public sealed partial class PlayerNameTag : CanvasLayer
     public override void _Process(double delta)
     {
         if (node == null) return;
+        if (fontRev != Settings.UiFontRevision) RefreshTagFont();
         if (symbol.OptionChanged) symbol.Refresh(node, movie, u, symbols);
         if (player == null || field == null)
         {

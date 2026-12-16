@@ -25,8 +25,11 @@ public sealed class ExperimentalOptions : IExperimentalStore
     public Func<PathTracer.DenoiserPlugin> Plugin = PluginStatus;
     /// <summary>Invoked when the player toggles <c>remember_utility_panels</c> so open HUD panels update immediately.</summary>
     public Action<bool> RememberUtilityPanelsChanged;
+    /// <summary>Whether the host has at least one system text-to-speech voice (<see cref="GameTts.Available"/>).</summary>
+    public Func<bool> TtsAvailable = TtsAvailableNow;
 
     static PathTracer.DenoiserPlugin PluginStatus() => PathTracer.Denoiser;
+    static bool TtsAvailableNow() => GameTts.Available;
 
     // a method, not a lambda in the field's initializer: the lambda's compiler-made class was compiled when the
     // dialog first opened and made this store, before the probe is ever asked
@@ -63,6 +66,11 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "streamer_mode" => Settings.StreamerMode,
         "update_check" => Settings.UpdateCheck,
         "remember_utility_panels" => Settings.RememberUtilityPanels,
+        "tts" => Settings.Tts,
+        "tts_notices" => Settings.TtsNotices,
+        "tts_chat" => Settings.TtsChat,
+        "readable_font" => Settings.ReadableFont,
+        "reduce_flashing" => Settings.ReduceFlashing,
         "chat_timestamps" => Settings.ChatTimestampsEnabled,
         "chat_timestamp_seconds" => Settings.ChatTimestampSeconds,
         "chat_copy" => Settings.ChatCopy,
@@ -112,6 +120,11 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 Settings.RememberUtilityPanels = on;
                 RememberUtilityPanelsChanged?.Invoke(on);
                 break;
+            case "tts": Settings.Tts = on; GameTts.ApplySettings(); break;
+            case "tts_notices": Settings.TtsNotices = on; GameTts.ApplySettings(); break;
+            case "tts_chat": Settings.TtsChat = on; GameTts.ApplySettings(); break;
+            case "readable_font": Settings.ReadableFont = on; break;
+            case "reduce_flashing": Settings.ReduceFlashing = on; break;
             case "chat_timestamps": Settings.ChatTimestampsEnabled = on; break;
             case "chat_timestamp_seconds": Settings.ChatTimestampSeconds = on; break;
             case "chat_copy": Settings.ChatCopy = on; break;
@@ -138,9 +151,21 @@ public sealed class ExperimentalOptions : IExperimentalStore
 
     static bool IsChatKey(string key) => key is "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file";
     static bool IsCombatKey(string key) => key is "original_hit_shake";
+    static bool IsAccessibilityKey(string key) => Settings.AccessibilityEnv(key) != null;
 
     public string Lock(string key)
     {
+        if (IsAccessibilityKey(key))
+        {
+            switch (Settings.SourceOfAccessibility(key))
+            {
+                case Settings.Source.Environment: return $"Set by the environment ({Settings.AccessibilityEnv(key)}).";
+                case Settings.Source.LocalCfg: return "Set in local.cfg.";
+            }
+            if (key is "tts" or "tts_notices" or "tts_chat" or "tts_voice" or "tts_rate" && !TtsAvailable())
+                return GameTts.UnavailableReason;
+            return null;
+        }
         if (key == "monitor")
         {
             return Settings.SourceOfMonitor() switch
@@ -276,6 +301,10 @@ public sealed class ExperimentalOptions : IExperimentalStore
             {
                 cfg.SetValue("combat", key, on);
             }
+            else if (IsAccessibilityKey(key))
+            {
+                cfg.SetValue("accessibility", key, on);
+            }
             else if (key == "fsr")
             {
                 // fsr stores a mode, not a flag. Only a switched row is saved: switched on writes quality, switched off writes off.
@@ -300,6 +329,42 @@ public sealed class ExperimentalOptions : IExperimentalStore
             cfg.SetValue("render", key, value);
             SetNumber(key, value);
             GD.Print($"options: experimental {key} {value:F0}");
+        }
+        var err = cfg.Save(Settings.UserConfig);
+        if (err != Error.Ok) GD.PushWarning($"options: {Settings.UserConfig} not saved ({err})");
+    }
+
+    public string GetChoiceValue(string key) => key switch
+    {
+        "tts_voice" => Settings.TtsVoice,
+        "tts_rate" => Settings.TtsRate,
+        "text_size" => Settings.TextSize.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        _ => throw new ArgumentException("no experimental choice " + key),
+    };
+
+    public IReadOnlyList<(string Value, string Label)> ChoicesOf(string key) => key switch
+    {
+        "tts_voice" => GameTts.VoiceChoices(),
+        "tts_rate" => Ms2.Ui.Accessibility.TtsSpeaker.RateChoices,
+        "text_size" => Ms2.Ui.Accessibility.TextSizePolicy.Choices,
+        _ => Array.Empty<(string, string)>(),
+    };
+
+    public void SaveChoiceValues(IReadOnlyList<KeyValuePair<string, string>> values)
+    {
+        var cfg = new ConfigFile();
+        cfg.Load(Settings.UserConfig);
+        foreach (var (key, val) in values)
+        {
+            string section = IsAccessibilityKey(key) ? "accessibility" : "render";
+            cfg.SetValue(section, key, val ?? "");
+            switch (key)
+            {
+                case "tts_voice": Settings.TtsVoice = val; GameTts.ApplySettings(); break;
+                case "tts_rate": Settings.TtsRate = val; GameTts.ApplySettings(); break;
+                case "text_size": Settings.TextSize = Ms2.Ui.Accessibility.TextSizePolicy.ParsePercent(val); break;
+            }
+            GD.Print($"options: experimental {key} '{val}'");
         }
         var err = cfg.Save(Settings.UserConfig);
         if (err != Error.Ok) GD.PushWarning($"options: {Settings.UserConfig} not saved ({err})");

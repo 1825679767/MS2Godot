@@ -486,6 +486,8 @@ public sealed class GameOptionController : UiController, IOptionTab
         var dp = Host.Get(c, "dataProvider");
         if (Rt.IsNullish(dp)) return true;
         Host.Invoke(dp, "cleanUp");
+        bool own = ownTab != null && c is AsDisplayObject dobj && dobj.Parent == ownTab;
+        if (own && rows.Count > 6) Host.Set(c, "scrollBar", "export_scroll");
         foreach (var r in rows) Host.Invoke(dp, "push", new Dictionary<string, object> { ["label"] = r.Label, ["index"] = r.Index });
         Host.Invoke(c, "invalidate");
         Host.Invoke(c, "validateNow");

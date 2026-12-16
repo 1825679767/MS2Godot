@@ -129,6 +129,7 @@ public partial class HudScene : Node, IUiStageHost
         SettingsBackupHost.LayoutImported -= ReloadLayoutAfterImport;
         SettingsBackupHost.LayoutImported += ReloadLayoutAfterImport;
         StreamerModeBadge.Ensure(this);
+        ChatLog.UserChatReceived += GameTts.SpeakChat;
         chatEmoticonFixture = args.Contains(Flag.CHATEMOTICON_FIXTURE);
         // FUN_14116d7a0's mask 2, CUIService::IsTextFieldFocused (@0x141adbb00, uiservice.cpp:1364): a field of the dialogs'
         // stage (main.gfx) takes typing, a Godot text control does, or a web page's editable node has the focus
@@ -533,6 +534,9 @@ public partial class HudScene : Node, IUiStageHost
         unwatchTaxiFound?.Invoke();
         unwatchTaxiFound = null;
         foreach (var (_, c) in messengers) ChatLog.Windows.Remove(c);
+        ChatLog.UserChatReceived -= GameTts.SpeakChat;
+        if (SystemText != null) SystemText.MessageShown -= GameTts.SpeakNotice;
+        GameTts.Stop();
         ChatLog.WindowCreated -= OnMessengerCreated;
         ChatLog.WindowClosed -= OnMessengerClosed;
         if (ReferenceEquals(ChatLog.ToggleDynamicAction, toggleDynamicAction)) ChatLog.ToggleDynamicAction = null;
@@ -1610,6 +1614,7 @@ public partial class HudScene : Node, IUiStageHost
         if (SystemText != null) return;     // unloaded by a field move: loaded again at the new field's load complete
         SystemText = new Ms2.Ui.Hud.SystemTextController { UpperHpBar = TargetBar, TickMs = () => (uint)Time.GetTicksMsec() };
         SystemText.SystemSound += Ms2.Ui.UiSound.PlayName;   // PlaySystemSound (the emergency line's "emergency_notice")
+        SystemText.MessageShown += GameTts.SpeakNotice;      // opt-in accessibility TTS across all system notice paths
         LoadSystemText();
         // OnBadgeEquip mode 4 (scenestategame.cpp:11075): the gem error's system notice, whatever window is open
         if (Ms2Godot.Net.LiveSession.Instance is { } live)

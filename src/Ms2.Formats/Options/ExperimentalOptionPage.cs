@@ -3,9 +3,9 @@ namespace Ms2.Formats.Options;
 /// <summary>One line of a page of our own (<see cref="IOwnOptionTab"/>), top to bottom: a section header, a section line, a
 /// check box (its <see cref="Name"/> is the control's instance name, its <see cref="Text"/> the label), a choice dropdown
 /// (its <see cref="Name"/> is the dropdown's instance name, <see cref="Text"/> the label, <see cref="Items"/> the static
-/// entries or null when supplied dynamically by <see cref="IExperimentalStore.Choices"/>),
-/// a slider (with <see cref="Min"/>, <see cref="Max"/> and <see cref="Step"/>), an action button
-/// (its <see cref="Name"/> is the button's instance name, its <see cref="Text"/> the label) or a note under
+/// entries or null when supplied dynamically by <see cref="IExperimentalStore.Choices"/> or
+/// <see cref="IExperimentalStore.ChoicesOf"/>), a slider (with <see cref="Min"/>, <see cref="Max"/> and <see cref="Step"/>),
+/// an action button (its <see cref="Name"/> is the button's instance name, its <see cref="Text"/> the label) or a note under
 /// the control before it (a text field named <see cref="Name"/>).</summary>
 public enum OwnRowKind { Header, Line, Check, Note, Choice, Slider, Button }
 
@@ -43,10 +43,16 @@ public interface IExperimentalStore
     IReadOnlyList<(string Label, int Index)> Choices(string key) => null;
     /// <summary>The selected choice index (0 = default, or dynamic item Index) in force now for a dropdown option.</summary>
     int GetChoice(string key) => 0;
-    /// <summary>The changed choice rows the player may change: stored and put in force.</summary>
+    /// <summary>The changed static-items or int-dynamic choice rows the player may change: stored and put in force.</summary>
     void SaveChoices(IReadOnlyList<KeyValuePair<string, int>> values) { }
     /// <summary>Runs a button action on the page (for example <c>export_settings</c> or <c>import_settings</c>).</summary>
     void InvokeAction(string key) { }
+    /// <summary>The current string value of a dynamic string dropdown option; empty/null uses the choice's default.</summary>
+    string GetChoiceValue(string key) => "";
+    /// <summary>The selectable (Value, Label) rows for a dynamic string dropdown option (e.g. host TTS voices).</summary>
+    IReadOnlyList<(string Value, string Label)> ChoicesOf(string key) => Array.Empty<(string, string)>();
+    /// <summary>Stores and applies the changed dynamic string dropdown options.</summary>
+    void SaveChoiceValues(IReadOnlyList<KeyValuePair<string, string>> values) { }
 }
 
 /// <summary>
@@ -78,6 +84,22 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
     /// <summary>A slider choice of the page: its settings key, slider control, label, note, range, snap step, default and unit.</summary>
     public readonly record struct SliderOption(string Key, string Control, string Label, string Note,
         float Min, float Max, float Step, float Default, string Unit);
+
+    /// <summary>A multi-value dropdown choice of the page: its settings key, dropdown control, label, note, and either
+    /// static <paramref name="Items"/> (index 0 = default, stored by index), dynamic int rows from
+    /// <see cref="IExperimentalStore.Choices"/> (<see cref="DefaultValue"/>), or dynamic string rows from
+    /// <see cref="IExperimentalStore.ChoicesOf"/> (<see cref="DefaultStringValue"/>).</summary>
+    public readonly record struct ChoiceOption(string Key, string Control, string Label, string Note, string[] Items, int DefaultValue = 0, string DefaultStringValue = null)
+    {
+        public ChoiceOption(string key, string control, string label, string note, string[] items, string defaultStringValue)
+            : this(key, control, label, note, items, 0, defaultStringValue) { }
+        /// <summary>True when dropdown rows come dynamically from <see cref="IExperimentalStore.Choices"/> (int values).</summary>
+        public bool IsDynamicInt => Items == null && DefaultStringValue == null;
+        /// <summary>True when dropdown rows come dynamically from <see cref="IExperimentalStore.ChoicesOf"/> (string values).</summary>
+        public bool IsDynamicString => Items == null && DefaultStringValue != null;
+        /// <summary>True when dropdown rows are supplied dynamically by the store.</summary>
+        public bool IsDynamic => Items == null;
+    }
 
     /// <summary>The page's sections and check-box choices, in order.</summary>
     public static readonly (string Header, Option[] Options)[] Sections =
@@ -167,19 +189,34 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             new Option("update_check", "m_updateCheck", "Check for client updates",
                 "Fetches release list once a day. Applies after a restart.", Default: false),
         }),
+        ("Accessibility", new[]
+        {
+            new Option("tts", "m_tts", "Text-to-speech",
+                "Reads NPC talk pages aloud. Applies at once."),
+            new Option("tts_notices", "m_ttsNotices", "Read system notices",
+                "Reads system notices aloud. Applies at once."),
+            new Option("tts_chat", "m_ttsChat", "Read whispers and party chat",
+                "Reads whispers and party chat aloud. Applies at once."),
+            new Option("readable_font", "m_readableFont", "Readable UI font",
+                "Uses Fira Sans for UI text. Applies at once."),
+            new Option("reduce_flashing", "m_reduceFlashing", "Reduce flashing",
+                "Caps bright full-screen flashes. Applies at once."),
+        }),
     };
 
-    /// <summary>A multi-value choice of the page: its settings key, dropdown control, label, note, static item labels
-    /// (null when supplied dynamically by <see cref="IExperimentalStore.Choices"/>) and default value.</summary>
-    public readonly record struct ChoiceOption(string Key, string Control, string Label, string Note, string[] Items, int DefaultValue = 0)
-    {
-        /// <summary>True when dropdown rows come dynamically from <see cref="IExperimentalStore.Choices"/>.</summary>
-        public bool IsDynamic => Items == null;
-    }
-
-    /// <summary>The page's multi-value sections, shown after <see cref="Sections"/> in their own groups.</summary>
+    /// <summary>The page's dropdown choices per section header. Entries whose header matches one in <see cref="Sections"/>
+    /// appear right after that section's check boxes; the rest appear in their own sections after <see cref="Sections"/>.</summary>
     public static readonly (string Header, ChoiceOption[] Options)[] ChoiceSections =
     {
+        ("Accessibility", new[]
+        {
+            new ChoiceOption("tts_voice", "m_ttsVoice", "Speech voice",
+                "Voice for text-to-speech. Applies at once.", null, "auto"),
+            new ChoiceOption("tts_rate", "m_ttsRate", "Speech rate",
+                "Speaking speed for text-to-speech. Applies at once.", null, "1.0"),
+            new ChoiceOption("text_size", "m_textSize", "UI text size",
+                "Scales reading text (not fixed HUD). Applies at once.", null, "100"),
+        }),
         ("Combat readability", new[]
         {
             new ChoiceOption("damage_text_scale", "m_damageTextScale", "Damage text size",
@@ -255,6 +292,20 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         return all;
     }
 
+    static bool HasSection(string header)
+    {
+        for (int i = 0; i < Sections.Length; i++)
+            if (Sections[i].Header == header) return true;
+        return false;
+    }
+
+    static ChoiceOption[] SectionChoicesOf(string header)
+    {
+        for (int i = 0; i < ChoiceSections.Length; i++)
+            if (ChoiceSections[i].Header == header) return ChoiceSections[i].Options;
+        return Array.Empty<ChoiceOption>();
+    }
+
     /// <summary>Per section: a line before every section but the first, its header, then each shown control and its note
     /// (<paramref name="shown"/> indexed as <see cref="All"/>, <paramref name="sliderShown"/> as <see cref="AllSliders"/>,
     /// <paramref name="choiceShown"/> as <see cref="AllChoices"/>).
@@ -272,6 +323,12 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             if (sliders != null)
                 for (int j = 0; j < sliders.Length; j++)
                     if (sliderShown == null || sliderShown[SliderIndexOf(sliders[j].Key)]) count++;
+            var inlineChoices = SectionChoicesOf(Sections[i].Header);
+            for (int j = 0; j < inlineChoices.Length; j++)
+            {
+                var c = inlineChoices[j];
+                if (choiceShown == null ? !c.IsDynamicInt : choiceShown[ChoiceIndexOf(c.Key)]) count++;
+            }
             if (count == 0) continue;
             if (sec++ > 0) rows.Add(new OwnRow(OwnRowKind.Line, null, null));
             rows.Add(new OwnRow(OwnRowKind.Header, null, Sections[i].Header));
@@ -289,20 +346,27 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                     rows.Add(new OwnRow(OwnRowKind.Slider, s.Control, s.Label, null, s.Min, s.Max, s.Step));
                     rows.Add(new OwnRow(OwnRowKind.Note, NoteName(s.Control), SliderNoteText(s, s.Default)));
                 }
+            for (int j = 0; j < inlineChoices.Length; j++)
+            {
+                var c = inlineChoices[j];
+                if (choiceShown == null ? c.IsDynamicInt : !choiceShown[ChoiceIndexOf(c.Key)]) continue;
+                rows.Add(new OwnRow(OwnRowKind.Choice, c.Control, c.Label, c.Items));
+                rows.Add(new OwnRow(OwnRowKind.Note, NoteName(c.Control), c.Note));
+            }
         }
         int ck = 0;
         for (int i = 0; i < ChoiceSections.Length; i++)
         {
             int start = ck, count = 0;
             for (int j = 0; j < ChoiceSections[i].Options.Length; j++, ck++)
-                if (choiceShown == null ? !ChoiceSections[i].Options[j].IsDynamic : choiceShown[ck]) count++;
-            if (count == 0) continue;
+                if (choiceShown == null ? !ChoiceSections[i].Options[j].IsDynamicInt : choiceShown[ck]) count++;
+            if (HasSection(ChoiceSections[i].Header) || count == 0) continue;
             if (sec++ > 0) rows.Add(new OwnRow(OwnRowKind.Line, null, null));
             rows.Add(new OwnRow(OwnRowKind.Header, null, ChoiceSections[i].Header));
             for (int j = 0; j < ChoiceSections[i].Options.Length; j++)
             {
                 var o = ChoiceSections[i].Options[j];
-                if (choiceShown == null ? o.IsDynamic : !choiceShown[start + j]) continue;
+                if (choiceShown == null ? o.IsDynamicInt : !choiceShown[start + j]) continue;
                 rows.Add(new OwnRow(OwnRowKind.Choice, o.Control, o.Label, o.Items));
                 rows.Add(new OwnRow(OwnRowKind.Note, NoteName(o.Control), o.Note));
             }
@@ -346,6 +410,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
     readonly bool[] sliderShown = new bool[AllSliders.Length];
     readonly string[] sliderLocks = new string[AllSliders.Length];
     readonly int[] choiceValues = new int[AllChoices.Length], choiceStored = new int[AllChoices.Length];
+    readonly string[] choiceStringValues = new string[AllChoices.Length], choiceStringStored = new string[AllChoices.Length];
+    readonly IReadOnlyList<(string Value, string Label)>[] choiceItems = new IReadOnlyList<(string, string)>[AllChoices.Length];
     readonly bool[] choiceShown = new bool[AllChoices.Length];
     readonly string[] choiceLocks = new string[AllChoices.Length];
     readonly IReadOnlyList<(string Label, int Index)>[] choiceLists = new IReadOnlyList<(string Label, int Index)>[AllChoices.Length];
@@ -361,7 +427,7 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         for (int i = 0; i < AllChoices.Length; i++)
         {
             var c = AllChoices[i];
-            if (c.IsDynamic)
+            if (c.IsDynamicInt)
             {
                 var items = store.Shown(c.Key) ? store.Choices(c.Key) : null;
                 bool has = items != null && items.Count > 0;
@@ -402,6 +468,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
     public float SliderValue(string key) { Load(); return sliderValues[SliderIndexOf(key)]; }
     /// <summary>The page's selected value of multi-value choice <paramref name="key"/> (what OK would keep).</summary>
     public int ChoiceValue(string key) { Load(); return choiceValues[ChoiceIndexOf(key)]; }
+    /// <summary>The page's string value of dynamic choice <paramref name="key"/> (what OK would keep).</summary>
+    public string ChoiceStringValue(string key) { Load(); return choiceStringValues[ChoiceIndexOf(key)]; }
     /// <summary>The reason <paramref name="key"/>'s row is greyed, null when it is not.</summary>
     public string LockOf(string key)
     {
@@ -425,11 +493,23 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         throw new ArgumentException("no experimental option " + key);
     }
 
-    static int ChoiceIndexOf(string key)
+    static bool TryChoiceIndex(string key, out int index)
     {
         for (int i = 0; i < AllChoices.Length; i++)
-            if (AllChoices[i].Key == key) return i;
-        throw new ArgumentException("no experimental option " + key);
+            if (AllChoices[i].Key == key) { index = i; return true; }
+        index = -1;
+        return false;
+    }
+
+    static int ChoiceIndexOf(string key) =>
+        TryChoiceIndex(key, out int i) ? i : throw new ArgumentException("no experimental option " + key);
+
+    static int IndexOfDynamicValue(IReadOnlyList<(string Value, string Label)> items, string value)
+    {
+        if (items == null) return 0;
+        for (int j = 0; j < items.Count; j++)
+            if (string.Equals(items[j].Value, value, StringComparison.OrdinalIgnoreCase)) return j;
+        return 0;
     }
 
     static bool TrySliderIndexOf(string key, out int index)
@@ -466,7 +546,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         {
             if (!choiceShown[i]) continue;
             var c = AllChoices[i];
-            if (c.IsDynamic)
+            choiceLocks[i] = store.Lock(c.Key);
+            if (c.IsDynamicInt)
             {
                 var rows = store.Choices(c.Key) ?? choiceLists[i];
                 int saved = store.GetChoice(c.Key);
@@ -480,13 +561,20 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 choiceLists[i] = rows;
                 choiceStored[i] = choiceValues[i] = saved;
             }
+            else if (c.IsDynamicString)
+            {
+                string v = store.GetChoiceValue(c.Key);
+                if (string.IsNullOrEmpty(v)) v = c.DefaultStringValue;
+                choiceStringStored[i] = choiceStringValues[i] = v;
+                choiceItems[i] = store.ChoicesOf(c.Key);
+                choiceStored[i] = choiceValues[i] = IndexOfDynamicValue(choiceItems[i], v);
+            }
             else
             {
                 int v = store.GetChoice(c.Key);
                 if ((uint)v >= (uint)c.Items.Length) v = c.DefaultValue;
                 choiceStored[i] = choiceValues[i] = v;
             }
-            choiceLocks[i] = store.Lock(c.Key);
         }
         loaded = true;
     }
@@ -530,7 +618,7 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         {
             if (!choiceShown[i]) continue;
             var c = AllChoices[i];
-            if (c.IsDynamic)
+            if (c.IsDynamicInt)
             {
                 var rows = choiceLists[i];
                 if (rows != null && Tab.SetItemRows(c.Control, rows))
@@ -541,13 +629,36 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                         if (rows[r].Index == choiceValues[i]) { sel = r; break; }
                     Tab.SetSelectedIndex(c.Control, sel);
                 }
+                Tab.SetEnabled(c.Control, choiceLocks[i] == null);
+                Tab.SetText(NoteName(c.Control), choiceLocks[i] ?? c.Note);
+            }
+            else if (c.IsDynamicString)
+            {
+                var items = choiceItems[i];
+                int count = items?.Count ?? 0;
+                if (count > 0)
+                {
+                    var rows = new (string Label, int Index)[count];
+                    int sel = 0;
+                    for (int j = 0; j < count; j++)
+                    {
+                        rows[j] = (items[j].Label, j);
+                        if (string.Equals(items[j].Value, choiceStringValues[i], StringComparison.OrdinalIgnoreCase)) sel = j;
+                    }
+                    choiceValues[i] = sel;
+                    Tab.SetItemRows(c.Control, rows);
+                    Tab.SetMenuRowCount(c.Control, Math.Min(count, 6));
+                    Tab.SetSelectedIndex(c.Control, sel);
+                }
+                Tab.SetEnabled(c.Control, choiceLocks[i] == null && count > 0);
+                Tab.SetText(NoteName(c.Control), choiceLocks[i] ?? c.Note);
             }
             else
             {
                 Tab.SetSelectedIndex(c.Control, choiceValues[i]);
+                Tab.SetEnabled(c.Control, choiceLocks[i] == null);
+                Tab.SetText(NoteName(c.Control), choiceLocks[i] ?? c.Note);
             }
-            Tab.SetEnabled(c.Control, choiceLocks[i] == null);
-            Tab.SetText(NoteName(c.Control), choiceLocks[i] ?? c.Note);
         }
     }
 
@@ -561,13 +672,22 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         {
             if (!choiceShown[i] || choiceLocks[i] != null) continue;
             var c = AllChoices[i];
-            if (c.IsDynamic)
+            if (c.IsDynamicInt)
             {
                 if (Tab.GetSelectedItemIndex(c.Control) is int val) choiceValues[i] = val;
             }
-            else
+            else if (c.IsDynamicString)
             {
-                if (Tab.GetSelectedIndex(c.Control) is int idx && (uint)idx < (uint)c.Items.Length) choiceValues[i] = idx;
+                var items = choiceItems[i];
+                if (items != null && items.Count > 0 && Tab.GetSelectedIndex(c.Control) is int idx && idx >= 0 && idx < items.Count)
+                {
+                    choiceValues[i] = idx;
+                    choiceStringValues[i] = items[idx].Value;
+                }
+            }
+            else if (Tab.GetSelectedIndex(c.Control) is int idx && (uint)idx < (uint)c.Items.Length)
+            {
+                choiceValues[i] = idx;
             }
         }
     }
@@ -606,7 +726,14 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         for (int i = 0; i < AllSliders.Length; i++)
             if (sliderValues[i] != sliderStored[i]) return 1;
         for (int i = 0; i < AllChoices.Length; i++)
-            if (choiceShown[i] && choiceValues[i] != choiceStored[i]) return 1;
+        {
+            if (!choiceShown[i]) continue;
+            if (AllChoices[i].IsDynamicString)
+            {
+                if (!string.Equals(choiceStringValues[i], choiceStringStored[i], StringComparison.OrdinalIgnoreCase)) return 1;
+            }
+            else if (choiceValues[i] != choiceStored[i]) return 1;
+        }
         return 0;
     }
 
@@ -617,6 +744,7 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         Array.Copy(stored, values, values.Length);
         Array.Copy(sliderStored, sliderValues, sliderValues.Length);
         Array.Copy(choiceStored, choiceValues, choiceValues.Length);
+        Array.Copy(choiceStringStored, choiceStringValues, choiceStringValues.Length);
     }
 
     /// <summary>Reset: every row the player may change goes back to its default.</summary>
@@ -628,7 +756,16 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         for (int i = 0; i < AllSliders.Length; i++)
             if (sliderLocks[i] == null) sliderValues[i] = AllSliders[i].Default;
         for (int i = 0; i < AllChoices.Length; i++)
-            if (choiceShown[i] && choiceLocks[i] == null) choiceValues[i] = AllChoices[i].DefaultValue;
+        {
+            if (!choiceShown[i] || choiceLocks[i] != null) continue;
+            var c = AllChoices[i];
+            if (c.IsDynamicString)
+            {
+                choiceStringValues[i] = c.DefaultStringValue;
+                choiceValues[i] = IndexOfDynamicValue(choiceItems[i], c.DefaultStringValue);
+            }
+            else choiceValues[i] = c.DefaultValue;
+        }
         if (Active) FillControls();
     }
 
@@ -675,13 +812,36 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             Array.Copy(sliderValues, sliderStored, sliderValues.Length);
         }
         List<KeyValuePair<string, int>> changedChoices = null;
+        List<KeyValuePair<string, string>> changedStringChoices = null;
         for (int i = 0; i < AllChoices.Length; i++)
-            if (choiceShown[i] && choiceLocks[i] == null && choiceValues[i] != choiceStored[i])
-                (changedChoices ??= new()).Add(new(AllChoices[i].Key, choiceValues[i]));
+        {
+            if (!choiceShown[i] || choiceLocks[i] != null) continue;
+            var c = AllChoices[i];
+            if (c.IsDynamicString)
+            {
+                if (!string.Equals(choiceStringValues[i], choiceStringStored[i], StringComparison.OrdinalIgnoreCase))
+                    (changedStringChoices ??= new()).Add(new(c.Key, choiceStringValues[i]));
+            }
+            else if (choiceValues[i] != choiceStored[i])
+            {
+                (changedChoices ??= new()).Add(new(c.Key, choiceValues[i]));
+            }
+        }
         if (changedChoices != null)
         {
             store.SaveChoices(changedChoices);
-            Array.Copy(choiceValues, choiceStored, choiceValues.Length);
+            for (int i = 0; i < AllChoices.Length; i++)
+                if (!AllChoices[i].IsDynamicString) choiceStored[i] = choiceValues[i];
+        }
+        if (changedStringChoices != null)
+        {
+            store.SaveChoiceValues(changedStringChoices);
+            for (int i = 0; i < AllChoices.Length; i++)
+                if (AllChoices[i].IsDynamicString)
+                {
+                    choiceStringStored[i] = choiceStringValues[i];
+                    choiceStored[i] = choiceValues[i];
+                }
         }
     }
 }

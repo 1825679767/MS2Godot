@@ -185,6 +185,9 @@ public sealed class TalkCinematicController : UiController
     public Func<int, int> QuestStateString = _ => 0;
     /// <summary>CQuestManagerCommon IsQuestActive / IsQuestRewarded.</summary>
     public Func<int, bool> IsQuestActive = _ => false, IsQuestRewarded = _ => false;
+    /// <summary>Optional accessibility callback: when true, bright white screen-effect flashes (e.g. mask_white) are
+    /// suppressed while dark/black fades are preserved (deliberate improvement over the original client; off by default).</summary>
+    public Func<bool> ReduceFlashing;
 
     /// <summary>
     /// The complete talk's reward (CQuestCompleteCinematicComponent::vfunc_5, cinematiccomponent.cpp:664): exp
@@ -340,6 +343,11 @@ public sealed class TalkCinematicController : UiController
     /// <summary>A page is about to show (ShowPage, before its voice): the page it replaces is done. The client has no event
     /// here; <see cref="TalkVoice"/> uses it.</summary>
     public event Action PageStarted;
+    /// <summary>ShowPage (:430) and ModifyScript (:326) finished showing a page's text and started any game voice line:
+    /// passes the resolved speaker name (CCinematicComponent::vfunc_5, cinematiccomponent.cpp:297) and the raw script text.
+    /// Deliberate addition for accessibility text-to-speech (<see cref="Accessibility.TalkTts"/>).</summary>
+    public event Action<string, string> PageTextShown;
+    string lastSpeaker = "";
     /// <summary>OnCloseComplete (vfunc_28 :285): FUN_1422dc080 unloads the movie.</summary>
     public event Action CloseComplete;
     /// <summary>
@@ -518,6 +526,7 @@ public sealed class TalkCinematicController : UiController
         {
             Host.Invoke("setScript", page);
             if (!string.IsNullOrEmpty(content.Voice)) PlayVoice?.Invoke(content.Voice);
+            PageTextShown?.Invoke(lastSpeaker, content.Script);
         }
         finally { showingPage = false; }
         return true;
@@ -546,6 +555,7 @@ public sealed class TalkCinematicController : UiController
         Host.Set(page, "script", script ?? "");
         Host.Invoke("modifyScript", page);
         if (!string.IsNullOrEmpty(sound)) PlayVoice?.Invoke(sound);
+        PageTextShown?.Invoke(lastSpeaker, script ?? "");
         return true;
     }
 
@@ -1195,12 +1205,15 @@ public sealed class TalkCinematicController : UiController
                 : c.MyTalk != 0 ? owner.PlayerName()
                 : c.OtherNpcTalk != 0 ? owner.NpcName(c.OtherNpcTalk)
                 : owner.NpcName(owner.TalkNpcId);
+            owner.lastSpeaker = npc ?? "";
             var h = owner.Host;
             h.Set(page, "npc", npc);
             h.Set(page, "script", c.Script);
             h.Set(page, "movie", c.MovieFile);
-            if (!string.IsNullOrEmpty(c.ScreenEffectMovie))
-                h.Set(page, "screenEffect", h.Obj(("movie", c.ScreenEffectMovie), ("action", c.ScreenEffectAction ?? ""), ("value", (uint)c.ScreenEffectValue)));
+            if (Ms2.Ui.Accessibility.FlashLimiter.ClampCinematicScreenEffect(
+                    c.ScreenEffectMovie, c.ScreenEffectAction, c.ScreenEffectValue,
+                    owner.ReduceFlashing?.Invoke() == true, out var fxMovie, out var fxAction, out var fxValue))
+                h.Set(page, "screenEffect", h.Obj(("movie", fxMovie), ("action", fxAction), ("value", (uint)fxValue)));
             owner.ShownChoices = Array.Empty<string>();
             switch (kind)
             {

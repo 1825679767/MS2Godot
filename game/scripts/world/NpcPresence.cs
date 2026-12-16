@@ -38,6 +38,8 @@ public sealed partial class NpcPresence : CanvasLayer, IMovieLayer
     float tagOffset, barOffset;
     Field field;
     float u = 1;                         // the movies' draw scale (UiScale)
+    float tagScale = 1;                  // u * accessibility text scale for built name tags
+    int fontRev = Settings.UiFontRevision;
     Camera3D camera;
     /// <summary>The local player: the fade distance is measured from it (the sandbox camera sits further back than the client's).</summary>
     public Node3D Viewer;
@@ -123,16 +125,24 @@ public sealed partial class NpcPresence : CanvasLayer, IMovieLayer
     /// <paramref name="guild"/> on the line above, both in <paramref name="color"/>, the field's own size (0x12); no symbol
     /// and no skin (m_bg hidden). Null when the movie has no such class.
     /// </summary>
+    /// <summary>Effective name-tag scale combining viewport scale <paramref name="u"/> and accessibility text size (1.0 when 100%).</summary>
+    internal static float TagScale(float u)
+    {
+        int pct = Settings.TextSize;
+        return pct > Ms2.Ui.Accessibility.TextSizePolicy.DefaultPercent ? u * (pct / 100f) : u;
+    }
+
     internal static MovieClipNode BuildTag(UiMovie movie, float u, string name, string guild, Color color)
     {
-        var node = movie.BuildClass("NameTag", u) ?? movie.BuildClass("UINameTag", u);
+        float ts = TagScale(u);
+        var node = movie.BuildClass("NameTag", ts) ?? movie.BuildClass("UINameTag", ts);
         if (node == null) return null;
         foreach (var hide in new[] { "m_symbol", "m_bgSkin" }) node.SetNamedVisible(hide, false);
         var nameClip = node.FindClip("m_name");
         SetLabel(nameClip, name, null, color);
         foreach (var c in nameClip?.AllClips() ?? []) foreach (var t in c.TextFields) t.AlignCenter();
         SetLabel(node.FindClip("m_guild"), guild ?? "", null, color);
-        node.Scale = new Vector2(u, u);
+        node.Scale = new Vector2(ts, ts);
         return node;
     }
 
@@ -154,10 +164,26 @@ public sealed partial class NpcPresence : CanvasLayer, IMovieLayer
     /// </summary>
     public void Resize(Vector2 window)
     {
-        float factor = UiScale.For(window) / u;
         u = UiScale.For(window);
-        foreach (var t in tags) { TextNode.RescaleTree(t.Node, factor); t.Node.Scale = new Vector2(u, u); }
+        float next = TagScale(u);
+        float factor = tagScale > 0f ? next / tagScale : 1f;
+        tagScale = next;
+        foreach (var t in tags) { TextNode.RescaleTree(t.Node, factor); t.Node.Scale = new Vector2(tagScale, tagScale); }
         foreach (var b in bars.Values) b.Rescale(u);
+    }
+
+    void RefreshTagFonts()
+    {
+        fontRev = Settings.UiFontRevision;
+        float next = TagScale(u);
+        float factor = tagScale > 0f ? next / tagScale : 1f;
+        tagScale = next;
+        bool scaled = MathF.Abs(factor - 1f) > 1e-4f;
+        foreach (var t in tags)
+        {
+            TextNode.RefreshFontTree(t.Node);
+            if (scaled) { TextNode.RescaleTree(t.Node, factor); t.Node.Scale = new Vector2(tagScale, tagScale); }
+        }
     }
     public NpcPresence() { }
 
@@ -172,6 +198,8 @@ public sealed partial class NpcPresence : CanvasLayer, IMovieLayer
         tagOffset = constants.Float("OffsetNpcNametag", 260);   // the defaults are the client's constants block
         barOffset = constants.Float("OffsetNpcHpbar", 120);
         if (IsInsideTree()) u = UiScale.For(GetViewport().GetVisibleRect().Size);
+        tagScale = TagScale(u);
+        fontRev = Settings.UiFontRevision;
         UiMovie movie = null, barMovie = null;
         try { movie = new UiMovie(ui, "uinametag"); } catch (Exception e) { GD.PushWarning("name tag movie: " + e.Message); }
         try { barMovie = new UiMovie(ui, "uihpbar"); } catch (Exception e) { GD.PushWarning("hp bar movie: " + e.Message); }
@@ -288,6 +316,7 @@ public sealed partial class NpcPresence : CanvasLayer, IMovieLayer
 
     public override void _Process(double delta)
     {
+        if (fontRev != Settings.UiFontRevision) RefreshTagFonts();
         camera ??= GetViewport().GetCamera3D();
         if (camera == null) return;
         field ??= GetTree().GetFirstNodeInGroup(Field.Group) as Field;

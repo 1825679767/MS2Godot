@@ -206,6 +206,7 @@ public partial class GameFlow : Node
     /// <summary>WM_DESTROY (windowservice.cpp:786-791): restore the display mode and post the quit message; no packet.</summary>
     void QuitWithoutSend()
     {
+        GameTts.Stop();
         DisplayNative.RestoreDisplayMode();
         GetTree().Quit(0);
     }
@@ -403,6 +404,7 @@ public partial class GameFlow : Node
 
     void Change(string path)
     {
+        GameTts.Stop();
         GetTree().ChangeSceneToFile(path);
     }
 

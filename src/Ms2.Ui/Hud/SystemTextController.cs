@@ -30,6 +30,8 @@ public sealed class SystemTextController : UiController
     public UiController UpperHpBar;
     /// <summary>PlaySystemSound(key, ""): the emergency line plays "emergency_notice" (s_emergencyNotice, :160).</summary>
     public event Action<string> SystemSound;
+    /// <summary>Raised whenever a system message (including timed AI warnings) is shown on screen, with its resolved text.</summary>
+    public event Action<string> MessageShown;
 
     int parkedType;             // m_70: the parked message's type, 0 = none
     string parkedText = "";     // m_78
@@ -161,6 +163,7 @@ public sealed class SystemTextController : UiController
             SystemSound?.Invoke("emergency_notice");
         }
         else Host.Invoke(Host.Entity, method, filtered);
+        if (filtered.Length > 0) MessageShown?.Invoke(filtered);
     }
 
     /// <summary>
@@ -180,7 +183,9 @@ public sealed class SystemTextController : UiController
             return;
         }
         if (type != AiWarning) return;
-        Host.Invoke(Host.Entity, "appendAiWarningMessage", ReplaceValueWords(text));
+        string filtered = ReplaceValueWords(text);
+        Host.Invoke(Host.Entity, "appendAiWarningMessage", filtered);
+        if (filtered.Length > 0) MessageShown?.Invoke(filtered);
         if (timed.ContainsKey(type))
         {
             Host.Invoke("onAiWarningMessage");      // it->first == 0xc
