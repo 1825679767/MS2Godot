@@ -240,7 +240,7 @@ public class GameOptionDialogTests
             Assert.That(o.Note, Does.EndWith(o.Key switch
             {
                 "path_tracing" => "Applies after a restart.",
-                "fsr" => "Applies at once.",
+                "fsr" or "chat_timestamps" or "chat_timestamp_seconds" => "Applies at once.",
                 _ => "Applies on the next map.",
             }), o.Key);
 

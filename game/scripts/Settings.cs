@@ -388,4 +388,76 @@ public static class Settings
         var v = System.Environment.GetEnvironmentVariable(env);
         return !string.IsNullOrEmpty(v) ? v : CfgText("paths", key);
     }
+
+    // ---- [chat] quality-of-life options (off by default, matching the original client) ------------------------------
+
+    /// <summary>Raised when a [chat] option is saved in Experimental options so open chat windows apply it live.</summary>
+    public static event System.Action ChatOptionsChanged;
+    internal static void NotifyChatOptionsChanged() => ChatOptionsChanged?.Invoke();
+
+    /// <summary>Whether local timestamps are shown before chat and system lines ([chat] timestamps in local.cfg or
+    /// user://settings.cfg: "off", "hh:mm", or "hh:mm:ss"; off by default).</summary>
+    public static bool ChatTimestampsEnabled
+    {
+        get { EnsureChatTimestamps(); return chatTimestampsEnabled.Value; }
+        set { EnsureChatTimestamps(); chatTimestampsEnabled = value; }
+    }
+
+    /// <summary>When <see cref="ChatTimestampsEnabled"/> is on, show [HH:MM:SS] instead of [HH:MM]
+    /// ([chat] timestamp_seconds=true or [chat] timestamps="hh:mm:ss"; off by default).</summary>
+    public static bool ChatTimestampSeconds
+    {
+        get { EnsureChatTimestamps(); return chatTimestampSeconds.Value; }
+        set { EnsureChatTimestamps(); chatTimestampSeconds = value; }
+    }
+
+    /// <summary>Effective chat timestamp mode from <see cref="ChatTimestampsEnabled"/> and <see cref="ChatTimestampSeconds"/>.</summary>
+    public static Ms2.Formats.Options.ChatTimestampMode ChatTimestamps =>
+        !ChatTimestampsEnabled ? Ms2.Formats.Options.ChatTimestampMode.Off
+        : ChatTimestampSeconds ? Ms2.Formats.Options.ChatTimestampMode.HourMinuteSecond
+        : Ms2.Formats.Options.ChatTimestampMode.HourMinute;
+
+    static bool? chatTimestampsEnabled, chatTimestampSeconds;
+
+    static void EnsureChatTimestamps()
+    {
+        if (chatTimestampsEnabled.HasValue && chatTimestampSeconds.HasValue) return;
+        var mode = Ms2.Formats.Options.ChatTimestampFormat.Parse(CfgText("chat", "timestamps"), out _);
+        chatTimestampsEnabled ??= mode != Ms2.Formats.Options.ChatTimestampMode.Off;
+        if (!chatTimestampSeconds.HasValue)
+            chatTimestampSeconds = mode == Ms2.Formats.Options.ChatTimestampMode.HourMinuteSecond
+                || CfgBool("chat", "timestamp_seconds", false);
+    }
+
+    /// <summary>Clears cached [chat] values so the next read reloads from user://settings.cfg (used by reload checks).</summary>
+    internal static void ReloadChatOptions()
+    {
+        chatTimestampsEnabled = null;
+        chatTimestampSeconds = null;
+    }
+
+    /// <summary>Where a [chat] option comes from: LocalCfg when res://local.cfg sets it, else Player.</summary>
+    public static Source SourceOfChatOption(string key)
+    {
+        var local = new ConfigFile();
+        if (local.Load("res://local.cfg") != Error.Ok) return Source.Player;
+        return key switch
+        {
+            "chat_timestamps" => local.HasSectionKey("chat", "timestamps") ? Source.LocalCfg : Source.Player,
+            "chat_timestamp_seconds" => local.HasSectionKey("chat", "timestamps") || local.HasSectionKey("chat", "timestamp_seconds")
+                ? Source.LocalCfg : Source.Player,
+            _ => throw new System.ArgumentException("no [chat] option " + key),
+        };
+    }
+
+    static bool CfgBool(string section, string key, bool otherwise)
+    {
+        foreach (var path in new[] { "res://local.cfg", UserConfig })
+        {
+            var cfg = new ConfigFile();
+            if (cfg.Load(path) != Error.Ok || !cfg.HasSectionKey(section, key)) continue;
+            return cfg.GetValue(section, key).AsBool();
+        }
+        return otherwise;
+    }
 }

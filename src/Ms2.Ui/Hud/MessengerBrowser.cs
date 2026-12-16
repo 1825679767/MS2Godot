@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
+using Ms2.Formats.Options;
 using Ms2.Net.Packets;
 using Ms2.Quest;
 using Ms2.Ui.Items;
@@ -193,8 +194,30 @@ public sealed class MessengerBrowser
     /// plus pending) or at which (pending) the windows redraw their tab instead of appending.</summary>
     public const int MaxLogs = 500, RedrawTotal = 600, RedrawPending = 10;
 
-    /// <summary>MessengerData::TalkLog: the line's html and its kind.</summary>
-    public readonly record struct TalkLog(string Msg, int Kind);
+    /// <summary>MessengerData::TalkLog: the line's html, its kind, and the local arrival time (for optional timestamps).</summary>
+    public readonly record struct TalkLog(string Msg, int Kind, DateTime LocalTime = default);
+
+    /// <summary>Local wall clock for optional chat timestamps (injectable for deterministic tests).</summary>
+    public Func<DateTime> LocalNow = () => DateTime.Now;
+    /// <summary>Optional local-time prefix shown before chat and system lines (off by default, matching retail).</summary>
+    public ChatTimestampMode TimestampMode { get; set; }
+
+    /// <summary>Updates <see cref="TimestampMode"/> and redraws every open chat window live.</summary>
+    public void SetTimestampMode(ChatTimestampMode mode)
+    {
+        if (TimestampMode == mode) return;
+        TimestampMode = mode;
+        RedrawAll();
+    }
+
+    /// <summary>Formats one logged line for display at <paramref name="fontSize"/>, prepending the local timestamp when enabled.</summary>
+    public string FormatDisplayLine(TalkLog log, uint fontSize)
+    {
+        string html = ReplaceFontSize(fontSize, log.Msg);
+        if (TimestampMode != ChatTimestampMode.Off && html.Length > 0)
+            html = ChatHtml.WithTimestamp(html, log.LocalTime == default ? LocalNow() : log.LocalTime, TimestampMode, fontSize);
+        return html;
+    }
 
     readonly LinkedList<TalkLog> logs = new();                // m_logs
     readonly List<TalkLog> pending = new();                   // m_pendingLogs
@@ -253,7 +276,7 @@ public sealed class MessengerBrowser
     /// <summary>FUN_141a26e00 (:3732): the line joins the log and the pending lines; the oldest goes past 500.</summary>
     public void AddLog(string html, int kind)
     {
-        var log = new TalkLog(html, kind);
+        var log = new TalkLog(html, kind, LocalNow());
         logs.AddLast(log);
         pending.Add(log);
         if (logs.Count > MaxLogs) logs.RemoveFirst();

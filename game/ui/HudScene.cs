@@ -432,6 +432,7 @@ public partial class HudScene : Node, IUiStageHost
         if (liveHome != null) { liveHome.HomeOptions = null; liveHome.HomeInfoApplied -= OnHomeInfoApplied; liveHome.SaveSlotsUpdated -= OnSaveSlotsUpdated; UnbindCubeBill(liveHome); UnbindHomeInfo(); UnbindRealEstate(); liveHome = null; }
         unwatchChat?.Invoke();
         unwatchChat = null;
+        Settings.ChatOptionsChanged -= ApplyChatOptions;
         unwatchCommunityPopup?.Invoke();
         unwatchCommunityPopup = null;
         unwatchNewItems?.Invoke();
@@ -2466,9 +2467,17 @@ public partial class HudScene : Node, IUiStageHost
     /// (scenestategame.cpp:2836) the item's name (FUN_140529500, only read for a score's title) and MyPC's cube gate
     /// (FUN_141527eb0: m_15e4, set by the cube responses 0x20 / 0x21, not ported) are left out.
     /// </summary>
+    void ApplyChatOptions()
+    {
+        ChatLog.SetTimestampMode(Settings.ChatTimestamps);
+    }
+
     void Chat(Control ui)
     {
         var window = ScreenMode.PixelSize(GetWindow());
+        ChatLog.TimestampMode = Settings.ChatTimestamps;
+        Settings.ChatOptionsChanged -= ApplyChatOptions;
+        Settings.ChatOptionsChanged += ApplyChatOptions;
         if (messengers.Count == 0)
         {
             ChatLog.Model = hudModel;

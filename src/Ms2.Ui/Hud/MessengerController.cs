@@ -621,13 +621,13 @@ public sealed class MessengerController : UiController
     {
         var tab = FindTab(name);
         if (tab == null) return;
+        var screen = ScreenOf(tab);
+        uint size = (uint)screen.FontSize;
         var html = new System.Text.StringBuilder();
         foreach (var log in Browser.Logs)
-            if (!Hidden(tab, log.Kind)) html.Append(log.Msg);
-        var screen = ScreenOf(tab);
-        string text = MessengerBrowser.ReplaceFontSize((uint)screen.FontSize, html.ToString());
+            if (!Hidden(tab, log.Kind)) html.Append(Browser.FormatDisplayLine(log, size));
         Host.Invoke("backgroundAlpha", (uint)screen.BackgroundAlpha);
-        SetOutput(text, true);
+        SetOutput(html.ToString(), true);
         if (buttonBar != null) tabSelectedIndex = (int)Rt.ToNumber(Host.Get(buttonBar, "selectedIndex"));
         Browser.Drawn();
     }
@@ -638,7 +638,7 @@ public sealed class MessengerController : UiController
         var tab = CurrentTab;
         if (tab == null) return false;
         if (Hidden(tab, kind)) return true;
-        SetOutput(MessengerBrowser.ReplaceFontSize((uint)ScreenOf(tab).FontSize, msg), false);
+        SetOutput(Browser.FormatDisplayLine(new MessengerBrowser.TalkLog(msg, kind, Browser.LocalNow()), (uint)ScreenOf(tab).FontSize), false);
         return true;
     }
 
@@ -653,11 +653,12 @@ public sealed class MessengerController : UiController
     {
         var tab = CurrentTab;
         if (tab == null) return;
+        uint size = (uint)ScreenOf(tab).FontSize;
         appended.Clear();
         foreach (var log in lines)
-            if (!Hidden(tab, log.Kind)) appended.Append(log.Msg);
+            if (!Hidden(tab, log.Kind)) appended.Append(Browser.FormatDisplayLine(log, size));
         if (appended.Length == 0) return;
-        SetOutput(MessengerBrowser.ReplaceFontSize((uint)ScreenOf(tab).FontSize, appended.ToString()), false);
+        SetOutput(appended.ToString(), false);
     }
     readonly System.Text.StringBuilder appended = new();
 

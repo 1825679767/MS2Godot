@@ -75,6 +75,13 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             new Option("pt_effect_glow", "m_ptEffectGlow", "Effect glow lights",
                 "Skill glows light the scene. Applies on the next map."),
         }),
+        ("Chat", new[]
+        {
+            new Option("chat_timestamps", "m_chatTimestamps", "Chat timestamps",
+                "Show local [HH:MM] time on chat lines. Applies at once."),
+            new Option("chat_timestamp_seconds", "m_chatTimestampSeconds", "Chat timestamps with seconds",
+                "Show [HH:MM:SS] when timestamps are on. Applies at once."),
+        }),
     };
 
     // Built with plain loops, no LINQ: the page is made when the options dialog first opens, and LINQ over these value-type
