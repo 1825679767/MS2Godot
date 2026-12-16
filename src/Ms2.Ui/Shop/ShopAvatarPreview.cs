@@ -27,9 +27,11 @@ namespace Ms2.Ui.Shop;
 /// (uishopdialog.cpp:3464-3470: the action items and gems of type 5, 8 or 6), all of them FUN_140d3de80 kinds that get the PC avatar;
 /// a cube or pet product goes through TryOnItem onto the PC avatar's equipment branch, which has no model group to show, as in the
 /// client.</para>
-/// <para>STILL-OPEN: ApplyItemToAvatar's gem and package branches (FUN_1418bc110, FUN_1418bb2a0 + ApplyToPCAvatar) are not ported: such
-/// an item stays in the list and has its icon, the avatar shows nothing for it. CreatePreviewItem's ItemChangeBeauty package and the
-/// gem's CreateGem are not ported (no preview item is made). The exact UIAvatarPC::ApplyItem result when a preview item is taken off (FUN_1418bc380)
+/// <para>ApplyItemToAvatar's gem branch (itempreview.cpp:613-620, FUN_1418bc110 -> AvatarPC::EquipItem) is <see cref="ActionItem"/> too
+/// (a gem of subtype 5, 8 or 6, <see cref="Hud.ItemPreviewAction.IsGem"/>): the host puts the tomb stone, fishing or swim state on the
+/// avatar. The package branch (:622-631) dresses the package's items (<see cref="Hud.ItemPackagePreview"/>, ResolvePackage on TryOnItem,
+/// InitWithItem and the avatar load) and plays its action item (ApplyToPCAvatar of m_spPackageData).</para>
+/// <para>STILL-OPEN: the exact UIAvatarPC::ApplyItem result when a preview item is taken off (FUN_1418bc380)
 /// is taken as the own item showing again. ItemPreview::SetupCameraForItem (itempreview.cpp:364-447) is ported as
 /// <see cref="Hud.ItemPreviewCamera"/> (the shop turns its avatar by it, the action items' steps done have no avatar here). Unequip of an item the preview rebuilt through
 /// InitWithItems (new uids, FUN_140d3fac0 :752-790) and of a non-equipment kind (the avatar rebuilt) keep the uids here. The hand slot of a dual-wield item (UIEquipIconContainer::GetHandSlot, :133) follows the icons
@@ -38,6 +40,10 @@ namespace Ms2.Ui.Shop;
 public sealed class ShopAvatarPreview
 {
     readonly ItemModelTable models;
+    readonly GameTables tables;
+    /// <summary>The package of each list item that is one, by its uid: ResolvePackage's m_packageItems and m_spPackageData
+    /// (the client resolves them again per list item on the avatar load, FUN_140d3d0d0, itempreview.cpp:336-347).</summary>
+    readonly Dictionary<long, Hud.ItemPackagePreview> packages = new();
     readonly List<Item> items = new();
     /// <summary>The slots Unequip All took the preview items' coverage off and left bare until Show My Equip or a new avatar
     /// (the own items UIAvatarPC::UnequipSlot took off stay off, uiavatarbase.cpp:1198).</summary>
@@ -51,17 +57,21 @@ public sealed class ShopAvatarPreview
 
     /// <summary>The player's gender (the PC the avatar is a copy of).</summary>
     public Func<int> Gender = () => 1;
+    /// <summary>The player's job group (ResolvePackage's matched items).</summary>
+    public Func<int> Job = () => 0;
     /// <summary>The server time (CItem::IsExpired in FUN_141b48950).</summary>
     public Func<long> Now = () => 0;
 
-    public ShopAvatarPreview(ItemModelTable models) { this.models = models; }
+    /// <summary>A preview over <paramref name="models"/>; <paramref name="tables"/> gives the beauty coupons, the packages' drops
+    /// and the items (null: no coupon or package item is resolved).</summary>
+    public ShopAvatarPreview(ItemModelTable models, GameTables tables = null) { this.models = models; this.tables = tables; }
 
     /// <summary>m_items: the items on the avatar, in the order they were put on.</summary>
     public IReadOnlyList<Item> Items => items;
 
     /// <summary>
     /// The list's last item ApplyItemToAvatar plays an action for (<see cref="Hud.ItemPreviewAction.IsAction"/>: glide, emotion,
-    /// instrument, ride), or null. InitWithItem makes a new PC avatar and applies its one item (itempreview.cpp:116-155); the shop's
+    /// instrument, ride, a gem of subtype 5, 8 or 6; a package with an action item, ApplyToPCAvatar), or null. InitWithItem makes a new PC avatar and applies its one item (itempreview.cpp:116-155); the shop's
     /// avatar load runs ApplyItemToAvatar per list item (FUN_140d3d0d0, itempreview.cpp:310-352, from vfunc_25 @0x141af8070), so the
     /// last action applied is the one the avatar shows. Show My Equip and Unequip All clear the list and ReapplyPose
     /// (@0x140d3fa30, @0x140d3f9a0): no action.
@@ -71,9 +81,29 @@ public sealed class ShopAvatarPreview
         get
         {
             for (int i = items.Count - 1; i >= 0; i--)
-                if (Hud.ItemPreviewAction.IsAction(items[i].Data)) return items[i];
+                if (Hud.ItemPreviewAction.IsAction(items[i].Data) || PackageOf(items[i])?.PackageData != null) return items[i];
             return null;
         }
+    }
+
+    /// <summary>The action <paramref name="item"/> plays: its own (<see cref="Hud.ItemPreviewAction.For(Item, GameTables)"/>), or
+    /// for a package its action item's (ApplyToPCAvatar(m_spPackageData), itempreview.cpp:627-631).</summary>
+    public Hud.ItemPreviewAction ActionOf(Item item) =>
+        item == null ? null
+        : PackageOf(item) is { PackageData: { } pkg } ? Hud.ItemPreviewAction.For(pkg, tables)
+        : Hud.ItemPreviewAction.For(item, tables);
+
+    /// <summary>The package a list item resolved to, null for an item that is no package (or one that dropped nothing).</summary>
+    public Hud.ItemPackagePreview PackageOf(Item item) => item != null && packages.TryGetValue(item.Uid, out var p) ? p : null;
+
+    /// <summary>ResolvePackage for a package item (null for any other or one that drops nothing: ClearPackageData).</summary>
+    Hud.ItemPackagePreview Resolve(ItemData d) =>
+        Hud.ItemPackagePreview.IsPackageItem(d) ? Hud.ItemPackagePreview.Resolve(tables, d, Gender(), Job()) : null;
+
+    /// <summary>The list item <paramref name="shown"/> keeps its package's resolution (by its uid).</summary>
+    void KeepPackage(Item shown, Hud.ItemPackagePreview package)
+    {
+        if (package != null) packages[shown.Uid] = package;
     }
 
     /// <summary>
@@ -100,6 +130,7 @@ public sealed class ShopAvatarPreview
     public void InitWithItems(IReadOnlyList<Item> source)
     {
         items.Clear();
+        packages.Clear();
         stripped.Clear();                    // CreatePcAvatar: the copy of the player starts again
         if (source != null)
             foreach (var item in source)
@@ -109,6 +140,7 @@ public sealed class ShopAvatarPreview
                 if (shown == null || !shown.Data.IsGenderAllowed(Gender())) continue;
                 shown.Uid = nextUid++;
                 items.Add(shown);
+                KeepPackage(shown, Resolve(shown.Data));     // the avatar load's ResolvePackage per list item
                 preview = shown;
             }
         Changed?.Invoke();
@@ -119,14 +151,35 @@ public sealed class ShopAvatarPreview
         item?.Data != null && item.Data.DoNotPreview == 0 && !(item.ExpiryTime > 0 && item.ExpiryTime <= Now());
 
     /// <summary>
-    /// ItemPreview::CreatePreviewItem (@0x140d3c640): a copy of the item (CItem::Clone) with its slot (CItem::FUN_140523c40: 5 for a
-    /// dual-wield item, else the model's first group type). The ItemChangeBeauty package and the gem's CreateGem are not ported: null.
+    /// ItemPreview::CreatePreviewItem (@0x140d3c760, itempreview.cpp:210-254): a copy of the item (CItem::Clone) with its slot
+    /// (CItem::FUN_140523c40: 5 for a dual-wield item, else the model's first group type). An ItemChangeBeauty coupon gives a new item of
+    /// the first entry of its beauty package that can be made (FUN_1406e5af0, FUN_14052b130 with the entry's rank), null for none; a gem
+    /// item's copy gets its gem made when it has none (CreateGem(FUN_14053e900, Param1)).
     /// </summary>
     public Item CreatePreviewItem(Item item)
     {
-        if (item?.Data == null || item.Data.FunctionName == "ItemChangeBeauty" || item.Data.IsGemItem) return null;
+        var d = item?.Data;
+        if (d == null) return null;
+        if (d.FunctionName == "ItemChangeBeauty")
+        {
+            if (tables == null || d.FunctionArgs.Count == 0) return null;
+            int packageId = d.FunctionArgInt(0, 0);
+            if (packageId == 0) return null;
+            foreach (uint id in tables.BeautyCoupons.CouponsOf((uint)packageId))
+                if (tables.Items.Get((int)id) is { } entry && Item.Create(tables.Items, entry.Id, Math.Max(1, entry.Rank)) is { } created)
+                {
+                    created.Slot = SlotOf(entry);
+                    return created;
+                }
+            return null;
+        }
         var copy = item.Clone();
-        copy.Slot = SlotOf(item.Data);
+        copy.Slot = SlotOf(d);
+        if (d.IsGemItem)
+        {
+            copy.Record = item.Record != null ? item.Record.Clone() : new EquipItem { Id = d.Id, Uid = item.Uid, Rarity = item.Rarity, Amount = 1 };
+            if (copy.Record.GemType == 0) { copy.Record.GemType = (byte)d.GemSubtype; copy.Record.GemId = d.GemParam; }
+        }
         return copy;
     }
 
@@ -139,7 +192,7 @@ public sealed class ShopAvatarPreview
         return type == 0x13 ? 5 : type;      // ApplyItemToAvatar sets slot 5 for an OH group (itempreview.cpp:595-653) before AddWornItem
     }
 
-    /// <summary>The kinds ApplyItemToAvatar's last branch dresses: the ones with no special path (STILL-OPEN above) and a model. The
+    /// <summary>The kinds ApplyItemToAvatar's last branch dresses: the ones with no special path and a model. The
     /// emotion and instrument kinds through the data-set aware tests (a GMS2 emotion item is type 2 with an empty slot model).</summary>
     public bool IsDressed(ItemData d) =>
         d != null && !d.IsEmotionItem && !Hud.ItemPreviewCamera.IsInstrumentItem(d) && d.Type != 0x19
@@ -170,11 +223,13 @@ public sealed class ShopAvatarPreview
     {
         shown = null;
         if (item?.Data == null || IsItemWorn(item)) return false;
-        data = item.Data;
+        var package = Resolve(item.Data);             // ResolvePackage: m_spData is the package's shown item
+        data = package?.Data ?? item.Data;
         preview = CreatePreviewItem(item);
         if (preview == null) { shown = item; return true; }
         preview.Uid = nextUid++;
         AddWornItem(preview);
+        KeepPackage(preview, package);
         shown = preview;
         Changed?.Invoke();
         return true;
@@ -187,10 +242,12 @@ public sealed class ShopAvatarPreview
     public bool InitWithItem(Item item)
     {
         items.Clear();
+        packages.Clear();
         stripped.Clear();
-        if (item?.Data != null) data = item.Data;
+        var package = Resolve(item?.Data);
+        if (item?.Data != null) data = package?.Data ?? item.Data;
         preview = CreatePreviewItem(item);
-        if (preview != null) { preview.Uid = nextUid++; AddWornItem(preview); }
+        if (preview != null) { preview.Uid = nextUid++; AddWornItem(preview); KeepPackage(preview, package); }
         Changed?.Invoke();
         return preview != null;
     }
@@ -199,7 +256,7 @@ public sealed class ShopAvatarPreview
     void AddWornItem(Item item)
     {
         int at = items.FindIndex(i => i.Slot == item.Slot);
-        if (at >= 0) items.RemoveAt(at);
+        if (at >= 0) { packages.Remove(items[at].Uid); items.RemoveAt(at); }
         items.Add(item);
     }
 
@@ -211,6 +268,7 @@ public sealed class ShopAvatarPreview
         foreach (var item in items)
             foreach (int s in CoveredSlots(item)) stripped.Add(s);
         items.Clear();
+        packages.Clear();
         CameraReset?.Invoke();
         Changed?.Invoke();
     }
@@ -220,6 +278,7 @@ public sealed class ShopAvatarPreview
     public void ShowMyEquip()
     {
         items.Clear();
+        packages.Clear();
         stripped.Clear();
         CameraReset?.Invoke();
         Changed?.Invoke();
@@ -237,6 +296,7 @@ public sealed class ShopAvatarPreview
         int at = items.FindIndex(i => i.Uid == uid);
         if (at < 0) return false;
         newAvatar = !items[at].Data.IsEquip;
+        packages.Remove(uid);
         items.RemoveAt(at);
         if (newAvatar)
         {
@@ -266,10 +326,18 @@ public sealed class ShopAvatarPreview
 
     /// <summary>
     /// The slots the item takes off the avatar's own equipment (UnequipSlot per model group, ApplyItemToAvatar :624-638): each group's
-    /// type, an OH group (0x13) as slot 5. Empty for an item that is not dressed.
+    /// type, an OH group (0x13) as slot 5; for a package its items' groups (FUN_1418bb3f0 puts each on its slot). Empty for an item
+    /// that is not dressed.
     /// </summary>
     public IEnumerable<int> CoveredSlots(Item item)
     {
+        if (PackageOf(item) is { } package)
+        {
+            foreach (var d in package.Items)
+                if (IsDressed(d))
+                    foreach (int t in models.ForItem(d).SlotTypes) yield return t == 0x13 ? 5 : t;
+            yield break;
+        }
         if (!IsDressed(item.Data)) yield break;
         foreach (int t in models.ForItem(item.Data).SlotTypes) yield return t == 0x13 ? 5 : t;
     }
@@ -289,8 +357,23 @@ public sealed class ShopAvatarPreview
             foreach (var e in own)
                 if (!covered.Contains((int)e.Slot)) worn.Add(e);
         foreach (var item in items)
+        {
+            if (PackageOf(item) is { } package)
+            {
+                // UIAvatarPC::FUN_1418bb3f0 (uiavatarbase.cpp:1108-1140): a new item of each (rarity 1) on its slot (FUN_140523c40),
+                // each EquipItem taking the slot from the one before
+                foreach (var d in package.Items)
+                    if (IsDressed(d))
+                    {
+                        var slot = (EquipSlot)SlotOf(d);
+                        worn.RemoveAll(e => e.Slot == slot);
+                        worn.Add(new EquipItem { Id = d.Id, Uid = item.Uid, Slot = slot, Rarity = 1, Amount = 1 });
+                    }
+                continue;
+            }
             if (IsDressed(item.Data))
                 worn.Add(new EquipItem { Id = item.ItemId, Uid = item.Uid, Slot = (EquipSlot)item.Slot, Rarity = item.Rarity, Color = colour?.Invoke(item) ?? default });
+        }
         return worn;
     }
 }

@@ -357,7 +357,7 @@ public sealed partial class MeratMarketDialogController
         AvatarSkinColor = null;
         AvatarPose = 0;
         Avatar = new AvatarControl(RotateLimit ?? new AvatarRotateLimit(0, 360), 0, 0, AvatarControl.PlayerStartZ);
-        AvatarPreview = new ShopAvatarPreview(Model?.Tables.ItemModels) { Gender = PlayerGender, Now = Buyer.ServerTime };
+        AvatarPreview = new ShopAvatarPreview(Model?.Tables.ItemModels, Model?.Tables) { Gender = PlayerGender, Job = PlayerJob, Now = Buyer.ServerTime };
         if (!DeferRenderTargetLoad && Host?.Entity != null) Host.Invoke(Host.Entity, "loadRenderTarget");
     }
 

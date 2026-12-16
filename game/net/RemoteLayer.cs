@@ -609,7 +609,9 @@ public sealed partial class RemoteLayer : Node3D
     {
         r.Baked?.Unbake();
         int faceBefore = equip.FaceItem(r.Visual);
-        equip.Reapply(r.Visual, Ms2.Ui.CraftGear.With(LookOf(r), r.Gear), force, r.Held.WornEquip(LiveSession.WornLayer));
+        // layer 5: the instrument state's preset item while it plays (StatePlayInstrument::vfunc_4's vfunc_127,
+        // stateplayinstrumentdata.cpp:300-316), else the held object's weapon, which comes back at the state's end
+        equip.Reapply(r.Visual, Ms2.Ui.CraftGear.With(LookOf(r), r.Gear), force, r.Pc.InstrumentModels.Held ?? r.Held.WornEquip(LiveSession.WornLayer));
         r.Weapons = EquipApplier.RigOf(r.Visual);
         r.Pc.DyeCycles = EquipApplier.DyeCyclesOf(r.Visual);
         UpdateSetName(r);
@@ -1648,6 +1650,11 @@ public sealed partial class RemoteLayer : Node3D
         pc.InstrumentFx.Remove = h => { if (FxTrace) GD.Print($"fx: remote instrument stop {h} on {asker} at {Time.GetTicksMsec()}"); StopKeptEffect(h); };
         pc.InstrumentFx.Layer = () => KeptEffectScope;
         pc.InstrumentFx.Muted = () => LiveSession.Instance?.IsActorBlockedBuddy(asker) ?? false;   // CBuddyManager block list: the MUTE_ variants
+        // the instrument state's models on this PC (StatePlayInstrument::vfunc_4 / vfunc_5, for any PC): the row's model on
+        // the body, its kfm entity at the PC, the preset item held (PC::vfunc_127 / vfunc_128)
+        FieldInstrumentModels.Wire(pc.InstrumentModels, () => visual, () => RegionFx,
+            () => (new Ms2.Formats.Model.Vec3(pc.Position.X, pc.Position.Y, pc.Position.Z), pc.RotationZ),
+            () => FieldInstrumentModels.Actors(IsInsideTree() ? GetTree() : null), () => Redress(r), "remote");
         pc.HookPlayInstrument();
         HookMagics(r);
         pc.Spawn();

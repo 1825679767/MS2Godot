@@ -1112,7 +1112,7 @@ public partial class LiveSession : Node
         if (Me.ReplaceWornItem(item))
         {
             if (player != null && GodotObject.IsInstanceValid(player)
-                && Look.PlayerLook.RefreshWorn(player, OwnWornWithGear(), HeldItem.WornEquip(WornLayer), OwnTagged()) > 0)
+                && Look.PlayerLook.RefreshWorn(player, OwnWornWithGear(), OwnHeld(), OwnTagged()) > 0)
                 OwnBuffList?.ApplyAlphaBlending();
         }
         else Items.Apply(new ItemMessage.Update(item.Uid, item));
@@ -1124,9 +1124,13 @@ public partial class LiveSession : Node
     void RedressOwn(EquipSlot? force = null)
     {
         if (player == null || !GodotObject.IsInstanceValid(player)) return;
-        Look.PlayerLook.Redress(player, OwnWornWithGear(), force, HeldItem.WornEquip(WornLayer), OwnTagged());
+        Look.PlayerLook.Redress(player, OwnWornWithGear(), force, OwnHeld(), OwnTagged());
         OwnBuffList?.ApplyAlphaBlending();   // PC::vfunc_127 / vfunc_128's FUN_141656710 (pc.cpp:1410, :1425): the new models take the buff alpha
     }
+
+    /// <summary>The item worn on layer 5: the instrument state's preset item while it plays (StatePlayInstrument::vfunc_4's
+    /// vfunc_127, stateplayinstrumentdata.cpp:300-316), else the held object's weapon, which comes back at the state's end.</summary>
+    EquipItem OwnHeld() => player?.InstrumentModels.Held ?? HeldItem.WornEquip(WornLayer);
 
     void RedressOwnFromPreview() => RedressOwn();
 
@@ -3114,6 +3118,7 @@ public partial class LiveSession : Node
             player.SwimEffectsFree();
             player.StateEffects.StopAll();   // ~State (@0x1417b7dc0, state.cpp:574-577): FUN_1417b9310, the kept state effects stop
             player.PlayInstrumentFx.Drop();   // the StatePlayInstrument kept effects too, without STOP_MUSIC (pcbase.cpp:855-866); Player._ExitTree repeats it as a fallback
+            player.InstrumentModels.Drop();   // its models and held item too (vfunc_5 does not run)
             player.Live = false; player.DeadFlag = false;
         }
         // ~PC (pc.cpp:761) runs for the own PC too: its team PvP row goes offline (FUN_14101c0b0)
@@ -5102,6 +5107,7 @@ public partial class LiveSession : Node
             player.SwimEffectsFree();
             player.StateEffects.StopAll();
             player.PlayInstrumentFx.Drop();
+            player.InstrumentModels.Drop();
             player.Live = false; player.DeadFlag = false;
         }
         player = null;

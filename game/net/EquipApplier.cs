@@ -222,11 +222,12 @@ public sealed partial class EquipApplier
         }
         else
         {
-            string kfmName = name.Replace("urn:gamebryo-animation:", "").Replace("urn:", "");
-            string kfmEntry = packs.FindByFileName(ItemArchive, kfmName.ToLowerInvariant() + ".kfm");
+            var (kfmArchive, kfmEntry) = KfmOf(name);
             if (kfmEntry == null) return null;
-            var kfm = KfmFile.LoadEntry(packs, ItemArchive, kfmEntry);
+            var kfm = KfmFile.LoadEntry(packs, kfmArchive, kfmEntry);
             entry = kfmEntry[..(kfmEntry.LastIndexOf('/') + 1)] + System.IO.Path.GetFileName(kfm.Nif.Replace('\\', '/')).ToLowerInvariant();
+            if (kfmArchive != ItemArchive)
+                return packs.Exists(kfmArchive, entry) ? NifFile.Load(mb.Spec, packs.Read(kfmArchive, entry)) : null;
         }
         return packs.Exists(ItemArchive, entry) ? NifFile.Load(mb.Spec, packs.Read(ItemArchive, entry)) : null;
     }
@@ -851,8 +852,10 @@ public sealed partial class EquipApplier
 
     IEnumerable<EquipItem> WithHeld(BuiltLook look, IEnumerable<EquipItem> items, EquipItem held)
     {
-        // a preset without an item model (GMS2 18100073) has no group, so FUN_1411ec190 puts it in no slot: the worn look stays
-        look.Held = held != null && FindItem(held.Id)?.Element("slots")?.Elements("slot").Any() == true ? held : null;
+        // a preset without an item model (GMS2 18100073) has no group, so FUN_1411ec190 puts it in no slot: the worn look stays;
+        // nor has an item whose one slot has no name (the GMS2 tool items' <slot name=""/>)
+        look.Held = held != null && FindItem(held.Id)?.Element("slots")?.Elements("slot")
+            .Any(e => !string.IsNullOrEmpty((string)e.Attribute("name"))) == true ? held : null;
         look.WornRhSubtype = look.WornLhSubtype = 0;
         if (look.Held == null) return items;
         var rh = items.FirstOrDefault(i => i.Slot == EquipSlot.RH);
@@ -2674,6 +2677,26 @@ public sealed partial class EquipApplier
         }
     }
 
+    /// <summary>The Model packs a kfm asset's name is looked up in, in order.</summary>
+    static readonly string[] KfmArchives = { ItemArchive, "Resource/Model/Effect" };
+
+    /// <summary>
+    /// The kfm entry of a kfm asset's name: ModelPart::Load (@0x140543ca0, itemdatastruct.cpp:294-300) makes a name that is not a
+    /// .nif the URN "urn:gamebryo-animation:" + name, which the asset web finds by the asset's name among its
+    /// gamebryo-animation assets in any Model pack (asset-web-metadata name.nt / relpath.nt). Item kfms sit in the Item pack.
+    /// The two trombone presets (19100016, 19100072) name "urn:Eff_perform_trombone_A01" / "_B01", whose only kfm sits in the
+    /// Effect pack (/Model/Effect/BG/Perform/Music_Tronbone/). A leading "urn:" is dropped, as before.
+    /// The engine's URN term parse is not in the decompiled source; the name after it is read as the asset's name, as for the
+    /// Item kfms.
+    /// </summary>
+    (string Archive, string Entry) KfmOf(string name)
+    {
+        string file = name.Replace("urn:gamebryo-animation:", "").Replace("urn:", "").ToLowerInvariant() + ".kfm";
+        foreach (string archive in KfmArchives)
+            if (packs.FindByFileName(archive, file) is { } entry) return (archive, entry);
+        return (null, null);
+    }
+
     /// <summary>
     /// A kfm asset (CKfmModel), a model of its own hung on the asset's target node: capes, many caps and helmets, and a
     /// hair's pony part (asset pony="1", index = its pony index; -1 for the other kfm assets):
@@ -2709,18 +2732,17 @@ public sealed partial class EquipApplier
         out List<WeaponHook> hooks)
     {
         hooks = null;
-        string name = ((string)asset.Attribute("name") ?? "").Replace("urn:gamebryo-animation:", "").Replace("urn:", "");
-        string kfmEntry = packs.FindByFileName(ItemArchive, name.ToLowerInvariant() + ".kfm");
+        var (kfmArchive, kfmEntry) = KfmOf((string)asset.Attribute("name") ?? "");
         if (kfmEntry == null) { NoAsset++; return null; }
         ModelData md;
         KfmFile kfmSeqs;
         string nifEntry;
         try
         {
-            var kfm = kfmSeqs = KfmFile.Load(packs, ItemArchive, kfmEntry);
+            var kfm = kfmSeqs = KfmFile.Load(packs, kfmArchive, kfmEntry);
             string nif = System.IO.Path.GetFileName(kfm.Nif.Replace('\\', '/')).ToLowerInvariant();
             nifEntry = kfmEntry[..(kfmEntry.LastIndexOf('/') + 1)] + nif;
-            md = Nif(nifEntry);
+            md = Nif(kfmArchive == ItemArchive ? nifEntry : "Data/" + kfmArchive + "/" + nifEntry);
         }
         catch (Exception ex) { Failed++; GD.PushWarning($"item {item.Id} kfm: {ex.Message}"); return null; }
         if (md == null) { NoAsset++; return null; }
@@ -2843,7 +2865,7 @@ public sealed partial class EquipApplier
         KfAnimation LoadKf(KfmFile.Sequence s)
         {
             string kfEntry = kfDir + System.IO.Path.GetFileName(s.KfPath.Replace('\\', '/')).ToLowerInvariant();
-            return packs.Exists(ItemArchive, kfEntry) ? KfAnimation.Read(mb.Spec, packs.Read(ItemArchive, kfEntry), s.Name) : null;
+            return packs.Exists(kfmArchive, kfEntry) ? KfAnimation.Read(mb.Spec, packs.Read(kfmArchive, kfEntry), s.Name) : null;
         }
         var player = root.GetNode<AnimationPlayer>(ModelPlayerPath);
         var follow = new KfmFollow(player, kfmSeqs, md, LoadKf, $"item {item.Id}");

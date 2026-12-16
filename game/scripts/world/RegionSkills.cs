@@ -70,6 +70,9 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     public RegionSkills(PackSet packs, ModelBuilder builder)
     {
         this.packs = packs; this.builder = builder;
+        // the models it hangs are Effect pack nifs, whose textures the client finds under the Effect pack's textures
+        // (CFileSystem::FindTexturePath, filesystem.cpp:708-747, over FUN_14039ee50's list, :1354-1363) on any builder
+        if (Array.IndexOf(builder.TextureArchives, EffectArchive) < 0) builder.TextureArchives = [.. builder.TextureArchives, EffectArchive];
         table = EffectTable.For(packs);
         fadeSeconds = RegionSkillObjects.FadeOutDuration(packs);
         Name = "RegionSkills";
@@ -326,6 +329,25 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
         if (nodes == null) return 0;
         nextHandle++;
         kept[h] = nodes;
+        return h;
+    }
+
+    /// <summary>A model nif of the Effect archive (<paramref name="asset"/>, a row asset path) hung on <paramref name="actor"/>'s
+    /// own root and kept (its handle, 0 when the file is missing) until <see cref="FadeOut"/>: the instrument row's asset of
+    /// StatePlayInstrument (CNifLoadingService::Load of FUN_140cc2ba0("Effect", asset), AttachChild under the owner entity's
+    /// scene root and Update(0), stateplayinstrumentdata.cpp:282-298). It is no effect part: no effect xml, no lod tags; its
+    /// controllers loop while it hangs. The scene is the field's (one load per file); the instance is made once per hang.</summary>
+    public int HangModel(string asset, Node3D actor)
+    {
+        if (string.IsNullOrEmpty(asset) || actor == null || !IsInstanceValid(actor) || !IsInsideTree()) return 0;
+        var sc = Scene(asset);
+        if (sc == null) return 0;
+        var fx = new EffectInstance(sc, builder, 1e7f, seed++);
+        using (var fxName = new StringName("InstrumentModel_" + seed)) fx.Name = fxName;
+        actor.AddChild(fx);
+        int h = nextHandle++;
+        kept[h] = new List<Node3D> { fx };
+        Spawned++;
         return h;
     }
 
