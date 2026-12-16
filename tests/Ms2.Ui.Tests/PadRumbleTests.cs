@@ -139,11 +139,63 @@ public class PadRumbleTests
     }
 
     [Test]
-    public void PadPollWiresGodotJoyVibrationApi()
+    public void DoubleMaxValueDurationStartsIndefiniteFiniteRumbleUntilStopped()
+    {
+        var (r, starts, stops, now, _) = MakeRig();
+        // UIFishingFloatDialog::OnLoadComplete passes DBL_MAX (uifishingfloatdialog.cpp:136):
+        // Godot Input.StartJoyVibration uses 0f for indefinite, never float.PositiveInfinity.
+        Assert.That(r.StartRumbleFor(double.MaxValue), Is.True);
+        Assert.That(starts, Has.Count.EqualTo(1));
+        Assert.That(float.IsFinite(starts[0].Dur), Is.True, "duration passed to StartJoyVibration must be finite");
+        Assert.That(starts[0].Dur, Is.EqualTo(0f), "DBL_MAX maps to Godot's 0f indefinite sentinel");
+
+        r.Update(now[0] + 3600.0);
+        Assert.That(r.Active && r.Rumbling, Is.True, "indefinite rumble stays active until StopRumble");
+        Assert.That(stops, Is.Empty);
+
+        r.StopRumble();
+        Assert.That(stops, Is.EqualTo(new[] { 1 }));
+        Assert.That(r.Active || r.Rumbling, Is.False);
+    }
+
+    [Test]
+    [GameData]
+    public void FishingFloatDialogStartsAndStopsRumbleOnLoadAndClose()
+    {
+        var packs = TestData.Packs(DataSets.Dir());
+        var tables = GameTables.Shared(packs, "en");
+        var src = TestData.Movies(packs);
+        var started = new List<double>();
+        int stopped = 0;
+        var c = new Ms2.Ui.Hud.FishingFloatDialogController
+        {
+            ActionKeyName = (_, _) => "Space",
+            StartRumble = s => started.Add(s),
+            StopRumble = () => stopped++,
+        };
+        var (rt, p) = src.Open(c.Movie, r => r.Budget = 20_000_000, c.Libraries);
+        p.StageW = 1920; p.StageH = 1080;
+        var host = new UiHost(p, c, new UiModel(tables) { HasLocalPlayer = true });
+        Assert.That(host.Load(), Is.True, c.Movie + " load: " + string.Join("; ", rt.Errors));
+        for (int i = 0; i < 10; i++) p.Tick();
+        Assert.That(started, Is.EqualTo(new[] { double.MaxValue }), "UIFishingFloatDialog::OnLoadComplete calls StartRumbleFor(DBL_MAX)");
+        c.Close();
+        Assert.That(stopped, Is.EqualTo(1), "UIFishingFloatDialog::vfunc_67 calls StopRumble");
+    }
+
+    [Test]
+    public void PadPollAndCallSitesWireGodotJoyVibrationApi()
     {
         var root = Path.GetFullPath(Path.Combine(TestContext.CurrentContext.TestDirectory, "..", "..", "..", "..", ".."));
         var poll = File.ReadAllText(Path.Combine(root, "game", "scripts", "movement", "PadPoll.cs"));
         Assert.That(poll, Does.Contain("Input.StartJoyVibration"));
         Assert.That(poll, Does.Contain("Input.StopJoyVibration"));
+        Assert.That(poll, Does.Contain("picker.HasRealPad"), "activeDeviceFn must not rumble synthetic fallback device 0");
+        var shakes = File.ReadAllText(Path.Combine(root, "game", "net", "CameraShakes.cs"));
+        Assert.That(shakes, Does.Contain("StartSkillShakeRumble"), "CVibrateEffect::vfunc_3 starts rumble for part duration");
+        Assert.That(shakes, Does.Not.Contain("STILL-OPEN"), "rumble STILL-OPEN note removed once wired");
+        var fishing = File.ReadAllText(Path.Combine(root, "game", "ui", "HudScene.Fishing.cs"));
+        Assert.That(fishing, Does.Contain("StartRumbleFor"));
+        Assert.That(fishing, Does.Contain("StopRumble"));
     }
 }

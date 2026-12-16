@@ -193,6 +193,8 @@ public partial class HudScene
             ActionKeyName = (a, k) => hudModel.Keys.GetKeyName(hudModel.Keys.FindKeyByActionAndPriority(a, k)),
             GamepadInUse = () => Ms2.Ui.KeyTable.GamepadInUse,
             FailMinigame = live.FishingFailMinigame,
+            StartRumble = secs => Ms2Godot.Movement.PadPoll.StartRumbleFor(secs),
+            StopRumble = Ms2Godot.Movement.PadPoll.StopRumble,
         };
         c.PlaySystemSound += key => FieldAudio.Instance?.PlayUi(key);
         c.LoopSound += (i, on) =>
@@ -206,6 +208,7 @@ public partial class HudScene
         var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
         c.Unloaded += () =>
         {
+            Ms2Godot.Movement.PadPoll.StopRumble();
             m.Host.Unload();
             m.QueueFree();
             if (fishingFloatMovie == m) { fishingFloatMovie = null; fishingFloat = null; keyFishingHeld = false; }

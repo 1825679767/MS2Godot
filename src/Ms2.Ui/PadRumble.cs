@@ -98,11 +98,13 @@ public sealed class PadRumble
         if (Rumbling && RumblingDevice >= 0 && RumblingDevice != dev)
             StopSink?.Invoke(RumblingDevice);
         double now = Clock?.Invoke() ?? 0.0;
+        bool finite = double.IsFinite(seconds) && seconds < float.MaxValue;
+        float dur = finite ? (float)seconds : 0f;   // Godot StartJoyVibration uses 0f for indefinite (e.g. DBL_MAX)
         Active = true;
-        EndTime = now + seconds;
+        EndTime = finite ? now + seconds : double.PositiveInfinity;
         Rumbling = true;
         RumblingDevice = dev;
-        StartSink?.Invoke(dev, 1.0f, 1.0f, (float)seconds);
+        StartSink?.Invoke(dev, 1.0f, 1.0f, dur);
         return true;
     }
 
