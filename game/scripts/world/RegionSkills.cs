@@ -858,13 +858,15 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
         if (Settings.AoeTelegraphProjection)
         {
             uint tick = CurrentServerTick;
-            foreach (var o in Objects.Values) TryProjectRegion(o, tick);
+            foreach (var o in Objects.Values)
+                if (projector == null || !projector.HasRegion(o.Id))
+                    TryProjectRegion(o, tick);
             projector?.FlushNow();
         }
-        else
+        else if (projector != null)
         {
             foreach (var o in Objects.Values)
-                if (projector != null && projector.HasRegion(o.Id))
+                if (projector.HasRegion(o.Id))
                     SuppressRegionOnGroundEffects(o, false);
             TearDownProjector();
         }

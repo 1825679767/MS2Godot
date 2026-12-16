@@ -300,6 +300,11 @@ public partial class AoeTelegraphCheck : Node3D
         await Frames(2);
         if (skills.Projector != null)
             Check(skills.Projector.FillProgressOf(2) < 0f, $"Fill ring did not clear on detonation (got {skills.Projector.FillProgressOf(2)})");
+        // Unrelated [combat] option save while ON must NOT re-project already-projected regions or resurrect cleared fill ring
+        Settings.NotifyCombatOptionsChanged();
+        await Frames(2);
+        if (skills.Projector != null)
+            Check(skills.Projector.FillProgressOf(2) < 0f, $"Unrelated CombatOptionsChanged re-projected region 2 (fill={skills.Projector.FillProgressOf(2)})");
         var shotDet = Grab("05_stepped_on_detonated.png");
 
         // =========================================================================
