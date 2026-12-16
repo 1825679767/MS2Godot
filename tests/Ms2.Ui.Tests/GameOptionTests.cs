@@ -356,6 +356,50 @@ public class GameOptionTests
         Assert.That(c.GetText("m_devicename"), Is.EqualTo("Test GPU"));
     }
 
+    [Test]
+    [GameData]
+    public void ExperimentalPageIdleUpdateAllocatesZeroBytesAndSliderUpdatesLive()
+    {
+        var store = new Store();
+        ExperimentalOptionPage page = null;
+        var (h, host) = Load(0, setup: x => x.Dialog.AddOwnPage(page = new ExperimentalOptionPage(store)));
+        var c = host.Movie;
+        var option = h.Get(h.Entity, "m_option");
+        h.Set(option, "selectedIndex", 5);
+        h.Invoke(h.Entity, "onOption", (object)null);
+        for (int i = 0; i < 5; i++) h.Player.Tick();
+        Assert.That(page.Active, Is.True);
+
+        // Idle Update() on the open Experimental tab must allocate 0 bytes
+        for (int i = 0; i < 4; i++) host.Dialog.Update();
+        long idleBytes = Ms2Godot.Tests.Alloc.Least(() => { for (int i = 0; i < 16; i++) host.Dialog.Update(); });
+        Assert.That(idleBytes, Is.Zero, "idle Update() on the open Experimental tab allocates 0 bytes");
+
+        // Dragging the real Flash slider thumb fires its change event and refreshes the note live
+        var slider = h.Invoke(h.Entity, "getTabChild", "m_hdrPeakNits", -1) as AsDisplayObject;
+        Assert.That(slider, Is.Not.Null);
+        var thumb = h.Get(slider, "thumb") as AsDisplayObject;
+        Assert.That(thumb, Is.Not.Null);
+        var tb = h.Invoke(thumb, "getBounds", h.Player.Stage);
+        double tx = Rt.ToNumber(h.Get(tb, "x")) + Rt.ToNumber(h.Get(tb, "width")) * 0.5;
+        double ty = Rt.ToNumber(h.Get(tb, "y")) + Rt.ToNumber(h.Get(tb, "height")) * 0.5;
+        h.Player.MouseMove(tx, ty);
+        h.Player.MouseButton(true);
+        h.Player.MouseMove(tx + 80, ty);
+        h.Player.Tick();
+        h.Player.MouseButton(false);
+        for (int i = 0; i < 3; i++) h.Player.Tick();
+        float draggedVal = c.GetValue("m_hdrPeakNits") ?? 0f;
+        Assert.That(draggedVal, Is.GreaterThan(HdrDisplay.DefaultPeakNits), "dragging thumb moved slider value");
+        host.Dialog.Update();
+        float snapped = HdrDisplay.Snap(draggedVal, HdrDisplay.PeakMinNits, HdrDisplay.PeakMaxNits, HdrDisplay.PeakStepNits, HdrDisplay.DefaultPeakNits);
+        Assert.That(c.GetText("m_hdrPeakNitsNote"), Does.StartWith($"{(int)snapped} nits."), "live slider note refreshed on Flash event");
+
+        // Once settled, idle Update() returns to 0 bytes
+        long settledBytes = Ms2Godot.Tests.Alloc.Least(() => { for (int i = 0; i < 16; i++) host.Dialog.Update(); });
+        Assert.That(settledBytes, Is.Zero, "idle Update() stays 0 bytes after slider settles");
+    }
+
     /// <summary>At login and character select (simple mode) the movie's setLobbyTab keeps only the client's buttons 1, 2
     /// and 4 usable; our page holds graphics settings like Graphics, so its button stays usable and opens its tab.</summary>
     [TestCase(0x6200009)]

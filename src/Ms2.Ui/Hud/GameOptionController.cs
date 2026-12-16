@@ -77,6 +77,9 @@ public sealed class GameOptionController : UiController, IOptionTab
     IOwnOptionTab own;
     int ownGroup = -1, ownIndex;
     AsObject ownTab;
+    readonly Dictionary<string, object> ownChildren = new();
+    bool ownSliderDirty;
+    Func<object[], object> sliderChanged;
 
     /// <summary>Our own page list entry: one more button after the movie's own, with one category, whose tab is built from
     /// the Graphics tab's parts only when it is first opened (<see cref="BuildOwnTab"/>). The movie's own entries, groups
@@ -85,7 +88,7 @@ public sealed class GameOptionController : UiController, IOptionTab
     /// movie counts every tab of every group from 1), 0 when the movie is not as expected.</summary>
     public int AddOwnTab(IOwnOptionTab tab)
     {
-        own = null; ownGroup = -1; ownIndex = 0; ownTab = null;
+        own = null; ownGroup = -1; ownIndex = 0; ownTab = null; ownChildren.Clear(); ownSliderDirty = false;
         if (Host?.Entity == null) return 0;
         var e = Host.Entity;
         var option = Host.Get(e, "m_option");
@@ -167,11 +170,17 @@ public sealed class GameOptionController : UiController, IOptionTab
         }
         var tab = New("scaleform.ms2.controls.dialog.GameOption.GameOptionTab");
         if (tab == null) return;
+        ownChildren.Clear();
+        ownSliderDirty = false;
         AsTextField Text(string name, string text, double y)
         {
             if (New("flash.text.TextField") is not AsTextField f) return null;
             f.FromSymbol(header.Symbol);
-            if (name != null) Host.Set(f, "name", name);
+            if (name != null)
+            {
+                Host.Set(f, "name", name);
+                ownChildren[name] = f;
+            }
             Host.Set(f, "text", text ?? "");
             Host.Set(f, "x", Rt.ToNumber(Host.Get(header, "x")));
             Host.Set(f, "y", y);
@@ -202,6 +211,7 @@ public sealed class GameOptionController : UiController, IOptionTab
                     if (New(check.Class.Name) is { } c)
                     {
                         Host.Set(c, "name", row.Name);
+                        ownChildren[row.Name] = c;
                         Host.Set(c, "x", lastX);
                         Host.Set(c, "y", y);
                         Host.Set(c, "scaleX", Rt.ToNumber(Host.Get(check, "scaleX")));
@@ -217,6 +227,7 @@ public sealed class GameOptionController : UiController, IOptionTab
                     if (slider != null && New(slider.Class.Name) is { } s)
                     {
                         Host.Set(s, "name", row.Name);
+                        ownChildren[row.Name] = s;
                         Host.Set(s, "x", Rt.ToNumber(Host.Get(slider, "x")));
                         Host.Set(s, "y", y);
                         Host.Set(s, "scaleX", Rt.ToNumber(Host.Get(slider, "scaleX")));
@@ -229,6 +240,9 @@ public sealed class GameOptionController : UiController, IOptionTab
                             Host.Set(s, "snapping", true);
                         }
                         Host.Set(s, "liveDragging", true);
+                        sliderChanged ??= _ => { ownSliderDirty = true; return null; };
+                        Host.Invoke(s, "addEventListener", "valueChange", sliderChanged, false, 0, false);
+                        Host.Invoke(s, "addEventListener", "change", sliderChanged, false, 0, false);
                         Host.Invoke(tab, "addChild", s);
                     }
                     y += SliderToNote;
@@ -269,14 +283,37 @@ public sealed class GameOptionController : UiController, IOptionTab
     // ---- IOptionTab: the current page's controls ---------------------------------------------------------------------
 
     /// <summary>"getTabChild"(name, -1): the control on the current page (CommonFinder.traverseByName on m_container). A
-    /// child of a clip is "clip.child" (ASDisplayObject's child getter on the clip found).</summary>
+    /// child of a clip is "clip.child" (ASDisplayObject's child getter on the clip found). Controls built by
+    /// <see cref="BuildOwnTab"/> are returned directly from cache without invoking AVM2.</summary>
     object Child(string name)
     {
         if (Host?.Entity == null) return null;
-        var parts = name.Split('.');
-        var o = Host.Invoke(Host.Entity, "getTabChild", parts[0], -1);
-        for (int i = 1; i < parts.Length && !Rt.IsNullish(o); i++) o = Host.Invoke(o, "getChildByName", parts[i]);
+        if (ownTab != null && Dialog?.Tab == ownIndex && ownChildren.TryGetValue(name, out var ownChild))
+            return ownChild;
+        int dot = name.IndexOf('.');
+        if (dot < 0)
+        {
+            var single = Host.Invoke(Host.Entity, "getTabChild", name, -1);
+            return Rt.IsNullish(single) ? null : single;
+        }
+        var o = Host.Invoke(Host.Entity, "getTabChild", name[..dot], -1);
+        int pos = dot + 1;
+        while (pos <= name.Length && !Rt.IsNullish(o))
+        {
+            int next = name.IndexOf('.', pos);
+            string part = next < 0 ? name[pos..] : name[pos..next];
+            o = Host.Invoke(o, "getChildByName", part);
+            if (next < 0) break;
+            pos = next + 1;
+        }
         return Rt.IsNullish(o) ? null : o;
+    }
+
+    public bool TakeOwnSliderChanged()
+    {
+        if (!ownSliderDirty) return false;
+        ownSliderDirty = false;
+        return true;
     }
 
     /// <summary>ASButton::IsSelected @0x1422ce0e0 ("selected").</summary>
@@ -294,7 +331,11 @@ public sealed class GameOptionController : UiController, IOptionTab
     /// <summary>ASSlider::SetValue.</summary>
     public void SetValue(string name, float value)
     {
-        if (Child(name) is { } c) Host.Set(c, "value", (double)value);
+        if (Child(name) is { } c)
+        {
+            Host.Set(c, "value", (double)value);
+            if (ownTab != null && Dialog?.Tab == ownIndex && ownChildren.ContainsKey(name)) ownSliderDirty = true;
+        }
     }
 
     /// <summary>ASSlider minimum and maximum (the maximum first, so a value above the movie's own range is kept).</summary>

@@ -457,21 +457,27 @@ public partial class HdrOutputCheck : Node3D
         // Scan vertical column through left (x=32, orange c0) and right (x=96, green c1) outline fringes just outside the mask
         Color bestOrange = Colors.Black, bestGreen = Colors.Black;
         float bestOrangeChroma = -1f, bestGreenChroma = -1f;
+        float maxOrangeR = 0f, maxGreenG = 0f;
         for (int y = 0; y < img.GetHeight(); y++)
         {
             var lo = img.GetPixel(32, y);
+            if (lo.R > maxOrangeR) maxOrangeR = lo.R;
             float oc = lo.R - lo.B;
             if (lo.R > 0.05f && oc > bestOrangeChroma) { bestOrangeChroma = oc; bestOrange = lo; }
             var lg = img.GetPixel(96, y);
+            if (lg.G > maxGreenG) maxGreenG = lg.G;
             float gc = lg.G - lg.B;
             if (lg.G > 0.05f && gc > bestGreenChroma) { bestGreenChroma = gc; bestGreen = lg; }
         }
-        GD.Print($"hdr check outline HDR: orange=({bestOrange.R:F3},{bestOrange.G:F3},{bestOrange.B:F3}) green=({bestGreen.R:F3},{bestGreen.G:F3},{bestGreen.B:F3})");
+        GD.Print($"hdr check outline HDR: orange=({bestOrange.R:F3},{bestOrange.G:F3},{bestOrange.B:F3}) maxR={maxOrangeR:F3} green=({bestGreen.R:F3},{bestGreen.G:F3},{bestGreen.B:F3}) maxG={maxGreenG:F3}");
         // Orange c0 must have R > G > B with strong chroma (not monochrome white); Green c1 must have G > R > B
         if (!(bestOrange.R > bestOrange.G + 0.05f && bestOrange.G > bestOrange.B + 0.05f))
             Fail($"HDR orange outline lost hue: ({bestOrange.R:F3},{bestOrange.G:F3},{bestOrange.B:F3})");
         if (!(bestGreen.G > bestGreen.R + 0.05f && bestGreen.R > bestGreen.B + 0.05f))
             Fail($"HDR green outline lost hue: ({bestGreen.R:F3},{bestGreen.G:F3},{bestGreen.B:F3})");
+        // Outline fringe on a black background must stay capped at paper white (<= 1.01), never spilling into HDR
+        if (bestOrange.R > 1.01f || bestGreen.G > 1.01f || maxOrangeR > 1.01f || maxGreenG > 1.01f)
+            Fail($"HDR outline spilled above paper white: orange={bestOrange.R:F3} (max {maxOrangeR:F3}) green={bestGreen.G:F3} (max {maxGreenG:F3})");
     }
 
     void CheckMoonParity()

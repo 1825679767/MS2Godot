@@ -296,6 +296,7 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             Tab.SetEnabled(s.Control, sliderLocks[i] == null);
             Tab.SetText(NoteName(s.Control), sliderLocks[i] ?? SliderNoteText(s, sliderValues[i]));
         }
+        Tab.TakeOwnSliderChanged();
     }
 
     public override void ReadControls()
@@ -306,10 +307,11 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         SyncSliders();
     }
 
-    /// <summary>Refreshes slider note text live while the player drags a thumb (0 allocations when idle).</summary>
+    /// <summary>Refreshes slider note text live while the player drags a thumb (0 allocations when idle, whether the
+    /// dialog is closed, on another tab, or idle on this tab).</summary>
     public override void Update()
     {
-        if (!Active || !loaded) return;
+        if (!Active || !loaded || !Tab.TakeOwnSliderChanged()) return;
         SyncSliders();
     }
 
