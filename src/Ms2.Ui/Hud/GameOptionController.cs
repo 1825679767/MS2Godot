@@ -229,6 +229,10 @@ public sealed class GameOptionController : UiController, IOptionTab
                     y += NoteToCheck;
                     break;
             }
+        // GameOptionTab inherits UIComponent, whose height getter returns _height (0 until setSize) and drives
+        // scrollBarEnable() (height > 524) + setupScrollBar() when handleAddedToStage wires m_scrollBar.
+        double tabW = graphic != null ? Rt.ToNumber(Host.Get(graphic, "width")) : 500;
+        Host.Invoke(tab, "setSize", tabW > 0 ? tabW : 500, Math.Ceiling(y + 16));
         group.Items[0] = tab;
         ownTab = tab;
         // the movie's updateTab (not public) found no tab for the entry and left the container empty: the tab goes in

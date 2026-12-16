@@ -835,5 +835,14 @@ public class GameOptionTests
         page.Open(0);
         host.Dialog.OpenTab(host.Dialog.OwnIndex);
         Assert.That(c.GetSelectedItemIndex("m_monitor"), Is.EqualTo(1));
+
+        // The Experimental tab has more rows than the 524px viewport: its GameOptionTab must report height > 524
+        // so m_scrollBar enables and scrolls down to Display monitor at the bottom.
+        Assert.That(Rt.ToNumber(h.Get(c.OwnTab, "height")), Is.GreaterThan(524));
+        var sb = h.Get(h.Entity, "m_scrollBar");
+        Assert.That(Rt.ToBoolean(h.Get(sb, "enabled")), Is.True, "m_scrollBar enabled on Experimental tab");
+        h.Set(sb, "position", 15);
+        for (int i = 0; i < 3; i++) h.Player.Tick();
+        Assert.That(Rt.ToNumber(h.Get(c.OwnTab, "y")), Is.LessThan(0), "Experimental tab scrolls when m_scrollBar moves");
     }
 }
