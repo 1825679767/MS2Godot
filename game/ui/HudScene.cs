@@ -1275,6 +1275,7 @@ public partial class HudScene : Node, IUiStageHost
             BuffFilter = GameOptions.Current?.StatusOption?.DisplayOnlyMyEffectToMonster ?? false,
             BuffFilterOverride = Settings.BossDebuffFilter,
             ExpiringPulse = Settings.BuffExpiringPulse,
+            HpFormat = Settings.BossHpFormat,
             TickMs = () => (uint)Time.GetTicksMsec(),
         };
         Settings.CombatOptionsChanged -= ApplyCombatOptions;
@@ -2599,6 +2600,7 @@ public partial class HudScene : Node, IUiStageHost
         playerInfo?.SetExpiringPulse(Settings.BuffExpiringPulse);
         TargetBar?.SetExpiringPulse(Settings.BuffExpiringPulse);
         TargetBar?.SetBuffFilterOverride(Settings.BossDebuffFilter);
+        TargetBar?.SetHpFormat(Settings.BossHpFormat);
     }
 
     void ApplyChatOptions()

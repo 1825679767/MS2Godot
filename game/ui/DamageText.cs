@@ -80,11 +80,35 @@ public sealed partial class DamageText : CanvasLayer
         public int Epoch;
     }
 
+    /// <summary>A pooled suffix/decimal glyph (<c>.</c>, <c>K</c>, <c>M</c>, <c>B</c>, <c>T</c>) used only when
+    /// Experimental <c>damage_number_format</c> is Compact (SWF damage movies carry only digits and +/-). Built at
+    /// <see cref="buildScale"/> with <c>UseParentMaterial = true</c> so colour-blind shaders recolour it automatically.</summary>
+    sealed class SuffixGlyph
+    {
+        public Label Node;
+        public float Width, Height;
+        public int Slot;
+    }
+
+    sealed class SuffixParts
+    {
+        SuffixGlyph[] items = new SuffixGlyph[2];
+        public int Count { get; private set; }
+        public SuffixGlyph this[int i] => items[i];
+        public void Add(SuffixGlyph g)
+        {
+            if (Count == items.Length) System.Array.Resize(ref items, Count * 2);
+            items[Count++] = g;
+        }
+        public void Clear() { System.Array.Clear(items, 0, Count); Count = 0; }
+    }
+
     /// <summary>A DamageMovie (m_dmg): the holder and the glyphs in it, each with the movie and class it came from.</summary>
     sealed class Num
     {
         public readonly Node2D Node = new() { Name = "DamageMovie", UseParentMaterial = true };
         public readonly Parts Parts = new();
+        public readonly SuffixParts Suffixes = new();
         public MovieClipNode Icon;     // the item icon: from pickups, not pooled
     }
 
@@ -127,7 +151,7 @@ public sealed partial class DamageText : CanvasLayer
         public int Epoch;
         // what Build was given, kept so a resize can make the nodes again at the new scale (the clip is pooled: the buffer grows once)
         public DamageLook Look;
-        public char[] Value = new char[16];
+        public char[] Value = new char[32];
         public int ValueLen;
         public bool IsNumber;
         public string GradeName, IconPath;
@@ -188,7 +212,13 @@ public sealed partial class DamageText : CanvasLayer
 
     // per-hit cost: the looks, the nodes, the clips and the entries are reused, so a hit allocates nothing once warm
     readonly DamageLookCache looks = new();
-    readonly char[] text = new char[24];
+    readonly char[] text = new char[32];
+    // Pooled compact suffix/decimal Labels indexed by charIndex (0='.',1='K',2='M',3='B',4='T') * 5 + styleIndex (0..4):
+    // plain array of stacks avoids tuple dictionary keys and allocates 0 bytes per hit once warm.
+    static readonly StringName FontColorOverride = "font_color", FontOutlineColorOverride = "font_outline_color",
+        FontSizeOverride = "font_size", OutlineSizeOverride = "outline_size";
+    static readonly string[] SuffixTexts = [".", "K", "M", "B", "T"];
+    readonly Stack<SuffixGlyph>[] suffixPool = new Stack<SuffixGlyph>[25];
     /// <summary>
     /// A movie's pooled glyph nodes by class, and the classes it does not have. Keyed by reference types only, so the
     /// lookups run the shared code the ReadyToRun image holds (a (movie, class) tuple key is compiled at the first hit).
@@ -411,6 +441,7 @@ void fragment() {
             foreach (var st in keptClips.Values) n += st.Count;
             foreach (var mp in nodePool.Values) foreach (var st in mp.Nodes.Values) n += st.Count;
             foreach (var st in aniPool.Values) n += st.Count;
+            for (int i = 0; i < suffixPool.Length; i++) if (suffixPool[i] != null) n += suffixPool[i].Count;
             return n;
         }
     }
@@ -435,7 +466,17 @@ void fragment() {
         aniPool.Clear();
         while (numPool.TryPop(out var n)) n.Node.Free();
         while (clipPool.TryPop(out var c)) c.Wrap.Free();
+        FreeSuffixPool();
         FreeGradeMaterials();
+    }
+
+    void FreeSuffixPool()
+    {
+        for (int i = 0; i < suffixPool.Length; i++)
+        {
+            if (suffixPool[i] == null) continue;
+            while (suffixPool[i].TryPop(out var g)) g.Node.Free();
+        }
     }
 
     public DamageText() { }
@@ -477,6 +518,7 @@ void fragment() {
         foreach (var mp in nodePool.Values) mp.Free();
         foreach (var st in aniPool.Values) while (st.TryPop(out var set)) set.Ani.Free();
         foreach (var st in keptClips.Values) while (st.TryPop(out var c)) Discard(c);
+        FreeSuffixPool();
         for (int i = 0; i < clips.Count; i++) if (!clips[i].Gone) Rebuild(clips[i]);
     }
 
@@ -543,7 +585,7 @@ void fragment() {
     public bool FloatForCheck(int grade = 0, bool pc = false, string gradeName = null, long value = 12345, float scale = 1f)
     {
         if (movie == null) return false;
-        int len = DamageTextNames.ValueChars(value, grade, text);
+        int len = DamageTextNames.ValueChars(value, grade, text, Settings.DamageNumberFormat);
         string kind = DamageTextNames.ValueKind(grade);
         var look = looks.Get(kind, DamageTextNames.TargetKindName(DamageTextNames.TargetKind(pc), true), gradeName ?? DamageTextNames.GradeName(grade), null, true);
         var bucket = ReadabilityOptions.ClassifyDamageGrade(0, grade, pc);
@@ -750,7 +792,7 @@ void fragment() {
         bool targetMe = t == self;
         bool mine = targetMe || casterMe;
         string target = DamageTextNames.TargetKindName(DamageTextNames.TargetKind(t.Pc), targetMe || user);
-        int len = DamageTextNames.ValueChars(value, grade, text);
+        int len = DamageTextNames.ValueChars(value, grade, text, Settings.DamageNumberFormat);
         string kind = DamageTextNames.ValueKind(grade);
         // obj.gem: the id's text, which the factory finds only once the font is loaded (DamageTextCommon[key + gem])
         string gemName = gem != 0 && FontLoaded(gem) ? fonts.Name(gem) : null;
@@ -1052,11 +1094,75 @@ void fragment() {
     {
         for (int i = 0; i < n.Parts.Count; i++) Give(n.Parts[i], builtAt);
         n.Parts.Clear();
+        for (int i = 0; i < n.Suffixes.Count; i++) GiveSuffix(n.Suffixes[i], builtAt);
+        n.Suffixes.Clear();
         if (n.Icon != null) { n.Icon.Free(); n.Icon = null; }
         n.Node.GetParent()?.RemoveChild(n.Node);
         n.Node.Modulate = Colors.White;
         SetRootMaterial(n.Node, null);
         numPool.Push(n);
+    }
+
+    static int SuffixCharIndex(char c) => c switch { '.' => 0, 'K' => 1, 'M' => 2, 'B' => 3, 'T' => 4, _ => -1 };
+
+    static int SuffixStyleIndex(DamageLook look)
+    {
+        string g = look.Glyphs;
+        if (g == null) return 4;
+        if (g is "MonsterCri" or "Cri") return 1;
+        if (g is "Monster" or "Nor") return 0;
+        if (g is "User" or "UserCri") return 2;
+        if (g is "Recover" or "RecoverCri") return 3;
+        return 4;
+    }
+
+    static Color SuffixFillColor(int style) => style switch
+    {
+        0 => new Color(1.00f, 0.80f, 0.24f),   // MonsterNormal warm gold
+        1 => new Color(1.00f, 0.90f, 0.30f),   // MonsterCritical bright gold-yellow
+        2 => new Color(1.00f, 0.42f, 0.42f),   // User incoming red-coral
+        3 => new Color(0.45f, 1.00f, 0.52f),   // Recover green
+        _ => Colors.White,
+    };
+
+    SuffixGlyph TakeSuffix(int charIdx, int style)
+    {
+        int slot = charIdx * 5 + style;
+        var st = suffixPool[slot];
+        if (st != null && st.TryPop(out var g)) return g;
+        bool isDot = charIdx == 0;
+        bool isCrit = style == 1;
+        float moviePx = isCrit ? (isDot ? 38f : 38f) : (isDot ? 32f : 30f);
+        int fontPx = Math.Max(12, (int)MathF.Round(moviePx * buildScale));
+        int outlinePx = Math.Max(3, (int)MathF.Round((isCrit ? 7f : 5f) * buildScale));
+        var lbl = new Label
+        {
+            Text = SuffixTexts[charIdx],
+            UseParentMaterial = true,
+            Scale = new Vector2(1f / buildScale, 1f / buildScale),
+        };
+        lbl.AddThemeFontSizeOverride(FontSizeOverride, fontPx);
+        lbl.AddThemeConstantOverride(OutlineSizeOverride, outlinePx);
+        lbl.AddThemeColorOverride(FontColorOverride, SuffixFillColor(style));
+        lbl.AddThemeColorOverride(FontOutlineColorOverride, Colors.Black);
+        var minSz = lbl.GetMinimumSize();
+        return new SuffixGlyph
+        {
+            Node = lbl,
+            Width = minSz.X / buildScale,
+            Height = minSz.Y / buildScale,
+            Slot = slot,
+        };
+    }
+
+    void GiveSuffix(SuffixGlyph g, int builtAt)
+    {
+        var lbl = g.Node;
+        lbl.GetParent()?.RemoveChild(lbl);
+        if (builtAt != epoch) { lbl.Free(); return; }
+        lbl.Position = Vector2.Zero;
+        SetRootMaterial(lbl, null);
+        (suffixPool[g.Slot] ??= new Stack<SuffixGlyph>()).Push(g);
     }
 
     /// <summary>
@@ -1097,13 +1203,41 @@ void fragment() {
                 x = exp.Position.X + exp.Bounds.Size.X - 2;
                 h = Math.Max(h, exp.Bounds.End.Y);
             }
+            int suffixStyle = -1;
+            bool lastWasSprite = false;
             foreach (char ch in value)
             {
+                if (ch == ',')
+                {
+                    // Grouped format: crisp triad gap using the look's own digit sprites (works on every gem font)
+                    x += 12f;
+                    lastWasSprite = false;
+                    continue;
+                }
                 int key = DamageLook.GlyphIndex(ch);
-                if (key < 0 || Add(num, m, look.Glyph(key)) is not { } g) continue;
-                g.Position = new Vector2(x, y);
-                x += g.Bounds.End.X + (key < 10 ? look.NumberSpacing : look.SignSpacing);
-                h = Math.Max(h, y + g.Bounds.End.Y);
+                if (key >= 0)
+                {
+                    if (Add(num, m, look.Glyph(key)) is not { } g) continue;
+                    g.Position = new Vector2(x, y);
+                    x += g.Bounds.End.X + (key < 10 ? look.NumberSpacing : look.SignSpacing);
+                    h = Math.Max(h, y + g.Bounds.End.Y);
+                    lastWasSprite = true;
+                    continue;
+                }
+                int sIdx = SuffixCharIndex(ch);
+                if (sIdx < 0) continue;
+                if (suffixStyle < 0) suffixStyle = SuffixStyleIndex(look);
+                var sg = TakeSuffix(sIdx, suffixStyle);
+                // Undo the negative shadow-overlap spacing left by the preceding SWF digit sprite
+                if (lastWasSprite && look.NumberSpacing < 0) x -= look.NumberSpacing * (sIdx == 0 ? 0.45f : 0.65f);
+                float refH = h > 0 ? h : sg.Height;
+                float sy = y + Math.Max(0f, refH - sg.Height) * (sIdx == 0 ? 0.15f : 0.28f);
+                sg.Node.Position = new Vector2(x, sy);
+                number.AddChild(sg.Node);
+                num.Suffixes.Add(sg);
+                x += sIdx == 0 ? MathF.Max(4f, sg.Width - 4f) : sg.Width;
+                h = Math.Max(h, sy + sg.Height);
+                lastWasSprite = false;
             }
             if (grade == DamageTextNames.Meso && Add(num, m, look.Glyph(DamageLook.MesoKey)) is { } meso)
             {
@@ -1117,6 +1251,7 @@ void fragment() {
         }
         float w = 0;
         for (int i = 0; i < num.Parts.Count; i++) { var g = num.Parts[i].Node; w = Math.Max(w, g.Position.X + g.Bounds.End.X * g.Scale.X); }
+        for (int i = 0; i < num.Suffixes.Count; i++) { var sg = num.Suffixes[i]; w = Math.Max(w, sg.Node.Position.X + sg.Width); }
         if (icon != null) w = Math.Max(w, icon.Position.X + icon.Bounds.End.X * icon.Scale.X);
         number.Position = new Vector2(-w / 2, -h / 2);
         return num;
@@ -1247,13 +1382,14 @@ void fragment() {
         var o = GameOptions.Current;
         int scaleStep = EffectiveScaleStep();
         SyncScale(scaleStep);
-        var pass = new DamageNormalsPass(layout, scaleStep, (o?.BattleOption ?? defaultBattle).OtherDamageForm);
+        var pass = new DamageNormalsPass(layout, scaleStep, (o?.BattleOption ?? defaultBattle).OtherDamageForm,
+            Settings.DamageNumberSpread, normals.NextPass());
         for (var node = normals.First; node != null;)
         {
             var next = node.Next;
             var e = node.Value;
             e.Tick(now);
-            if (e.Expired) { normals.Remove(node); normals.Decrement(e.Owner, 1); Drop(e); node = next; continue; }
+            if (e.Expired) { normals.Remove(node); normals.Decrement(e.Owner, 1, e.Mine); Drop(e); node = next; continue; }
             if (e.CanJump)
             {
                 bool hide = pass.Hidden(e, normals);
@@ -1263,7 +1399,8 @@ void fragment() {
                     if (!camera.IsPositionBehind(e.Pos))     // world -> screen
                     {
                         var stage = camera.UnprojectPosition(e.Pos);
-                        var (lift, jump) = pass.Place(e);
+                        var (lift, jump) = pass.Place(e, normals);
+                        stage.X += pass.SpreadX(e) * u;
                         stage.Y -= lift * u;
                         if (jump) Jump(e);
                         stage.Y += PitchShift(e.Pos) * u;
@@ -1315,14 +1452,14 @@ void fragment() {
                         else
                         {
                             var stage = camera.UnprojectPosition(p);
-                            if (followers.TryCounter(e.Owner, out var c) && c.Index - e.Index > 0 && e.MayJump) Jump(e);
+                            if (followers.TryCounter(e.Owner, e.Mine, out var c) && c.Index - e.Index > 0 && e.MayJump) Jump(e);
                             stage.Y += PitchShift(p) * u;            // GetHeightOffset; + PCBase::m_f178 = OffsetPcDamagenumber, 0
                             if (e.Live) Show(e.Clip, stage, t == self ? 1 : DistanceScale(t.Root.GlobalPosition));
                         }
                     }
                 }
             }
-            if (remove) { followers.Remove(node); followers.Decrement(e.Owner, 1); Drop(e); }
+            if (remove) { followers.Remove(node); followers.Decrement(e.Owner, 1, e.Mine); Drop(e); }
             node = next;
         }
     }

@@ -78,6 +78,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "original_hit_shake" => Settings.OriginalHitShake,
         "buff_expiring_pulse" => Settings.BuffExpiringPulse,
         "screenshot_png" => Settings.ScreenshotPng,
+        "damage_number_spread" => Settings.DamageNumberSpread,
         _ => throw new ArgumentException("no experimental option " + key),
     };
 
@@ -133,6 +134,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "original_hit_shake": Settings.OriginalHitShake = on; break;
             case "buff_expiring_pulse": Settings.BuffExpiringPulse = on; break;
             case "screenshot_png": Settings.ScreenshotPng = on; break;
+            case "damage_number_spread": Settings.DamageNumberSpread = on; break;
         }
     }
 
@@ -223,6 +225,8 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "monitor" => Settings.Monitor,
         "low_hp_urgency" => (int)Settings.LowHpUrgency,
         "boss_debuff_filter" => (int)Settings.BossDebuffFilter,
+        "boss_hp_format" => (int)Settings.BossHpFormat,
+        "damage_number_format" => (int)Settings.DamageNumberFormat,
         "damage_text_scale" => ReadabilityOptions.DamageTextScaleToIndex(Settings.DamageTextScale),
         "colour_blind" => (int)Settings.ColourBlind,
         _ => throw new ArgumentException("no experimental choice " + key),
@@ -257,6 +261,22 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 Settings.BossDebuffFilter = mode;
                 combatChanged = true;
                 GD.Print($"options: experimental {key} {CombatOptions.BossDebuffFilterName(mode)}");
+            }
+            else if (key == "boss_hp_format")
+            {
+                var fmt = CombatNumberOptions.BossHpFormatFromIndex(index);
+                cfg.SetValue("combat", key, CombatNumberOptions.BossHpFormatName(fmt));
+                Settings.BossHpFormat = fmt;
+                combatChanged = true;
+                GD.Print($"options: experimental {key} {CombatNumberOptions.BossHpFormatName(fmt)}");
+            }
+            else if (key == "damage_number_format")
+            {
+                var fmt = CombatNumberOptions.DamageNumberFormatFromIndex(index);
+                cfg.SetValue("combat", key, CombatNumberOptions.DamageNumberFormatName(fmt));
+                Settings.DamageNumberFormat = fmt;
+                combatChanged = true;
+                GD.Print($"options: experimental {key} {CombatNumberOptions.DamageNumberFormatName(fmt)}");
             }
             else if (key == "damage_text_scale")
             {

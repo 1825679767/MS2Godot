@@ -161,6 +161,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 "Original per-frame enemy jitter. Applies at once."),
             new Option("buff_expiring_pulse", "m_buffExpiringPulse", "Expiring buff/debuff pulse",
                 "Gently pulses icons under 3s left. Applies at once."),
+            new Option("damage_number_spread", "m_damageNumberSpread", "Spread rapid damage numbers",
+                "Alternates rapid hits left and right. Applies at once."),
         }),
         ("Tab-out alerts", new[]
         {
@@ -216,6 +218,10 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 "Ramps red pulse below 15% HP. Applies at once.", CombatOptions.LowHpUrgencyLabels),
             new ChoiceOption("boss_debuff_filter", "m_bossDebuffFilter", "Boss debuff filter",
                 "Choose which debuffs show on bosses. Applies at once.", CombatOptions.BossDebuffFilterLabels),
+            new ChoiceOption("boss_hp_format", "m_bossHpFormat", "Boss HP format",
+                "Formats upper HP bar with units and %. Applies at once.", CombatNumberOptions.BossHpFormatLabels),
+            new ChoiceOption("damage_number_format", "m_damageNumberFormat", "Damage number format",
+                "Groups digits or compacts to K/M/B. Applies at once.", CombatNumberOptions.DamageNumberFormatLabels),
         }),
         ("Accessibility", new[]
         {

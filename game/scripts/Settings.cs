@@ -825,9 +825,7 @@ public static class Settings
         textSize = null;
         reduceFlashing = null;
         UiFontRevision++;
-        lowHpUrgency = null;
-        buffExpiringPulse = null;
-        bossDebuffFilter = null;
+        ReloadCombatOptions();
         screenshotPng = null;
         photoModeRadius = null;
         damageTextScale = null;
@@ -1000,9 +998,9 @@ public static class Settings
         return otherwise;
     }
 
-    // ---- [combat] feel & readability options (Experimental -> Combat, off / original look by default) ---------------
+    // ---- [combat] feel & readability options (Experimental -> Combat, stored in user://settings.cfg under [combat]) -
 
-    /// <summary>Raised when a [combat] option is saved in Experimental options so live HUD nodes apply it at once.</summary>
+    /// <summary>Raised when a [combat] option is saved in Experimental options so live HUD/combat components apply it at once.</summary>
     public static event System.Action CombatOptionsChanged;
     internal static void NotifyCombatOptionsChanged() => CombatOptionsChanged?.Invoke();
 
@@ -1042,13 +1040,60 @@ public static class Settings
         return known ? m : Unknown("boss_debuff_filter", v, "default, all, mine or raid", "default", m);
     }
 
+    /// <summary>Upper target HP bar format ([combat] boss_hp_format: "compact_percent" default, "commas_percent", or "raw").</summary>
+    public static Ms2.Formats.Options.BossHpFormat BossHpFormat
+    {
+        get => bossHpFormat ??= ParseBossHpFormat(CfgText("combat", "boss_hp_format"));
+        set => bossHpFormat = value;
+    }
+    static Ms2.Formats.Options.BossHpFormat? bossHpFormat;
+    internal static Ms2.Formats.Options.BossHpFormat ParseBossHpFormat(string v)
+    {
+        var f = Ms2.Formats.Options.CombatNumberOptions.ParseBossHpFormat(v, out var known);
+        return known ? f : Unknown("boss_hp_format", v, "compact_percent, commas_percent or raw", "compact_percent", f);
+    }
+
+    /// <summary>Floating damage number digit format ([combat] damage_number_format: "original" default, "grouped", or "compact").</summary>
+    public static Ms2.Formats.Options.DamageNumberFormat DamageNumberFormat
+    {
+        get => damageNumberFormat ??= ParseDamageNumberFormat(CfgText("combat", "damage_number_format"));
+        set => damageNumberFormat = value;
+    }
+    static Ms2.Formats.Options.DamageNumberFormat? damageNumberFormat;
+    internal static Ms2.Formats.Options.DamageNumberFormat ParseDamageNumberFormat(string v)
+    {
+        var f = Ms2.Formats.Options.CombatNumberOptions.ParseDamageNumberFormat(v, out var known);
+        return known ? f : Unknown("damage_number_format", v, "original, grouped or compact", "original", f);
+    }
+
+    /// <summary>Optional gentle horizontal fan for rapid damage numbers ([combat] damage_number_spread; false by default).</summary>
+    public static bool DamageNumberSpread
+    {
+        get => damageNumberSpread ??= CfgBool("combat", "damage_number_spread", false);
+        set => damageNumberSpread = value;
+    }
+    static bool? damageNumberSpread;
+
     /// <summary>Whether <paramref name="key"/> is a [combat] option on the Experimental page.</summary>
-    public static bool IsCombatOption(string key) => key is "original_hit_shake" or "low_hp_urgency" or "buff_expiring_pulse" or "boss_debuff_filter";
+    public static bool IsCombatOption(string key) =>
+        key is "original_hit_shake" or "low_hp_urgency" or "buff_expiring_pulse" or "boss_debuff_filter"
+            or "boss_hp_format" or "damage_number_format" or "damage_number_spread";
 
     /// <summary>Where a [combat] option comes from: LocalCfg when res://local.cfg sets it, else Player.</summary>
     public static Source SourceOfCombatOption(string key)
     {
         var local = new ConfigFile();
         return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("combat", key) ? Source.LocalCfg : Source.Player;
+    }
+    /// <summary>Clears cached [combat] values so the next read reloads from user://settings.cfg (used by reload checks).</summary>
+    internal static void ReloadCombatOptions()
+    {
+        originalHitShake = null;
+        lowHpUrgency = null;
+        buffExpiringPulse = null;
+        bossDebuffFilter = null;
+        bossHpFormat = null;
+        damageNumberFormat = null;
+        damageNumberSpread = null;
     }
 }
