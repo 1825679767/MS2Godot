@@ -32,6 +32,7 @@ public sealed class LoadingTipRotator
         pick = pickTip;
         elapsed = 0;
         Current = pick == null ? "" : PickNext("");
+        if (string.IsNullOrEmpty(Current)) pick = null;
         return Current;
     }
 

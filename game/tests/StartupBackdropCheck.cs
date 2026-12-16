@@ -386,6 +386,16 @@ public partial class StartupBackdropCheck : Control
             var cubeRect = bd.LogoCube.DisplayRect.GetGlobalRect();
             Check(Math.Abs(cubeRect.Position.X - expected.X) <= 2f && Math.Abs(cubeRect.Position.Y - expected.Y) <= 2f && Math.Abs(cubeRect.Size.X - expected.Size) <= 2f,
                 $"{label}: 3D cube box aligned ({cubeRect} vs ({expected.X:F1},{expected.Y:F1},{expected.Size:F1}))");
+
+            // Projected cube silhouette must stay strictly inside the viewport horizontally (incl. 4:3) and above the progress bar
+            float cubeCx = cubeRect.Position.X + cubeRect.Size.X * 0.5f;
+            float cubeCy = cubeRect.Position.Y + cubeRect.Size.Y * 0.5f;
+            float halfW = (float)(0.7072 / StartupCubePose.OrthoSize) * cubeRect.Size.X;
+            float halfH = (float)(StartupCubePose.IsoEdgeProjected / StartupCubePose.OrthoSize) * cubeRect.Size.Y;
+            Check(cubeCx - halfW >= 20f && cubeCx + halfW <= vpSize.X - 20f,
+                $"{label}: 3D cube silhouette inside viewport X ([{cubeCx - halfW:F1}, {cubeCx + halfW:F1}] in [0, {vpSize.X:F1}])");
+            Check(cubeCy + halfH < bd.ProgressBar.GetGlobalRect().Position.Y,
+                $"{label}: 3D cube bottom ({cubeCy + halfH:F1}) clears progress bar ({bd.ProgressBar.GetGlobalRect().Position.Y:F1})");
         }
 
         var bandRect = bd.BottomBand.GetGlobalRect();

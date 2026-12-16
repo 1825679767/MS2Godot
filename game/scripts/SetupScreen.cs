@@ -161,6 +161,7 @@ public partial class SetupScreen : Control
     {
         var err = Settings.Save(dataDir, nifPath);
         if (err != Error.Ok) { status.Text = "Could not save the settings: " + err; return; }
+        GameOptions.Load();
         // the environment overrides the file; nothing to do for it here
         if (formCenter != null) { formCenter.QueueFree(); formCenter = null; }
         if (dirDialog != null) { dirDialog.QueueFree(); dirDialog = null; }

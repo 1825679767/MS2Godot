@@ -23,6 +23,22 @@ public class LoadingTipRotatorTests
     }
 
     [Test]
+    public void EmptyInitialTipClearsProviderSoAdvanceNeverPollsAgain()
+    {
+        int calls = 0;
+        var r = new LoadingTipRotator(8.0);
+        // First 4 calls (Start's retry loop) return "", any later call would return a non-empty tip if polled again.
+        string first = r.Start(() => ++calls <= 4 ? "" : "late-tip");
+        Assert.That(first, Is.EqualTo(""));
+        Assert.That(r.Active, Is.False);
+        int callsAfterStart = calls;
+
+        Assert.That(r.Advance(10.0), Is.False, "inactive rotator must not rotate");
+        Assert.That(calls, Is.EqualTo(callsAfterStart), "Start must clear pick when initial tip is empty");
+        Assert.That(r.Current, Is.EqualTo(""));
+    }
+
+    [Test]
     public void RotatesOnIntervalAndAvoidsConsecutiveDuplicate()
     {
         string[] pool = { "synthetic-tip-1", "synthetic-tip-2", "synthetic-tip-3" };

@@ -72,6 +72,22 @@ public class StartupBackdropSiteTests
         Assert.That(cube, Does.Contain("ReleaseResources()"));
     }
 
+    [Test]
+    public void SetupScreenReloadsGameOptionsAfterSavingFirstRunSettings()
+    {
+        string setup = Read("scripts/SetupScreen.cs");
+        int onStart = setup.IndexOf("void OnStart()", StringComparison.Ordinal);
+        Assert.That(onStart, Is.GreaterThan(0));
+        int nextMethod = setup.IndexOf("void PrepareUiCode(", onStart, StringComparison.Ordinal);
+        string body = setup[onStart..nextMethod];
+
+        int save = body.IndexOf("Settings.Save(dataDir, nifPath)", StringComparison.Ordinal);
+        int load = body.IndexOf("GameOptions.Load();", StringComparison.Ordinal);
+        int prep = body.IndexOf("PrepareUiCode(true);", StringComparison.Ordinal);
+        Assert.That(new[] { save, load, prep }, Is.Ordered.Ascending.And.All.GreaterThan(0),
+            "OnStart must call GameOptions.Load() after Settings.Save succeeds and before PrepareUiCode reads language/tips");
+    }
+
     static string GameDir()
     {
         for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)

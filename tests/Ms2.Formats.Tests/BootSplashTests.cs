@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Globalization;
+using System.IO.Compression;
 using System.Text.RegularExpressions;
 using NUnit.Framework;
 
@@ -49,6 +50,124 @@ public class BootSplashTests
         AssertValidPng("branding/ms2-cube-left-m.png", 512, 512);
         AssertValidPng("branding/ms2-cube-right-s.png", 512, 512);
         AssertValidPng("branding/ms2-cube-top-2.png", 512, 512);
+    }
+
+    [Test]
+    public void CoverAndNoCubeLockupStayInside4By3SafeArea()
+    {
+        // Under Cover / KeepAspectCovered on a 4:3 window (1024x768), a 1920x1080 source crops 240 px off each side,
+        // leaving x in [240, 1680] visible. Both the cube and the "MS2Godot" wordmark must sit inside [280, 1640]
+        // and y in [140, 820] so 4:3 never crops the lockup and the cube clears the bottom loading scrim.
+        var (w1, h1, cov) = DecodeRgbPng(Path.Combine(GameDir(), CoverRelPath));
+        var (w2, h2, noc) = DecodeRgbPng(Path.Combine(GameDir(), "branding/ms2-cover-nocube.png"));
+        Assert.That((w1, h1), Is.EqualTo((1920, 1080)));
+        Assert.That((w2, h2), Is.EqualTo((1920, 1080)));
+
+        int cubeMinX = w1, cubeMaxX = -1, cubeMinY = h1, cubeMaxY = -1;
+        int wmMinX = w1, wmMaxX = -1, wmMinY = h1, wmMaxY = -1;
+
+        for (int y = 0; y < h1; y++)
+        {
+            int row = y * w1 * 3;
+            for (int x = 0; x < w1; x++)
+            {
+                int i = row + x * 3;
+                int d = Math.Max(Math.Abs(cov[i] - noc[i]), Math.Max(Math.Abs(cov[i + 1] - noc[i + 1]), Math.Abs(cov[i + 2] - noc[i + 2])));
+                if (d > 20)
+                {
+                    if (x < cubeMinX) cubeMinX = x;
+                    if (x > cubeMaxX) cubeMaxX = x;
+                    if (y < cubeMinY) cubeMinY = y;
+                    if (y > cubeMaxY) cubeMaxY = y;
+                }
+                if (noc[i] > 240 && noc[i + 1] > 240 && noc[i + 2] > 240)
+                {
+                    if (x < wmMinX) wmMinX = x;
+                    if (x > wmMaxX) wmMaxX = x;
+                    if (y < wmMinY) wmMinY = y;
+                    if (y > wmMaxY) wmMaxY = y;
+                }
+            }
+        }
+
+        Assert.That(cubeMaxX, Is.GreaterThan(cubeMinX), "cover and nocube must differ on the cube");
+        Assert.That(wmMaxX, Is.GreaterThan(wmMinX), "nocube must contain the white MS2Godot wordmark");
+        Assert.That(cubeMinX, Is.GreaterThanOrEqualTo(280), $"cube left {cubeMinX} cropped at 4:3");
+        Assert.That(cubeMaxX, Is.LessThanOrEqualTo(1640), $"cube right {cubeMaxX} cropped at 4:3");
+        Assert.That(cubeMinY, Is.GreaterThanOrEqualTo(140), $"cube top {cubeMinY} too high");
+        Assert.That(cubeMaxY, Is.LessThanOrEqualTo(820), $"cube bottom {cubeMaxY} overlaps bottom scrim");
+        Assert.That(wmMinX, Is.GreaterThanOrEqualTo(280), $"wordmark left {wmMinX} cropped at 4:3");
+        Assert.That(wmMaxX, Is.LessThanOrEqualTo(1640), $"wordmark right {wmMaxX} cropped at 4:3");
+        Assert.That(wmMinY, Is.GreaterThanOrEqualTo(140));
+        Assert.That(wmMaxY, Is.LessThanOrEqualTo(820));
+    }
+
+    static (int Width, int Height, byte[] Rgb) DecodeRgbPng(string path)
+    {
+        byte[] data = File.ReadAllBytes(path);
+        int w = BinaryPrimitives.ReadInt32BigEndian(data.AsSpan(16, 4));
+        int h = BinaryPrimitives.ReadInt32BigEndian(data.AsSpan(20, 4));
+        byte bitDepth = data[24], colorType = data[25];
+        Assert.That((bitDepth, colorType), Is.EqualTo((8, 2)), $"expected 8-bit RGB PNG: {path}");
+
+        using var idat = new MemoryStream();
+        int pos = 8;
+        while (pos + 8 <= data.Length)
+        {
+            int len = BinaryPrimitives.ReadInt32BigEndian(data.AsSpan(pos, 4));
+            string type = System.Text.Encoding.ASCII.GetString(data, pos + 4, 4);
+            if (type == "IDAT") idat.Write(data, pos + 8, len);
+            pos += 12 + len;
+            if (type == "IEND") break;
+        }
+        idat.Position = 0;
+
+        int stride = w * 3;
+        byte[] raw = new byte[h * (stride + 1)];
+        using (var z = new ZLibStream(idat, CompressionMode.Decompress))
+        {
+            int got = 0;
+            while (got < raw.Length)
+            {
+                int n = z.Read(raw, got, raw.Length - got);
+                if (n == 0) break;
+                got += n;
+            }
+            Assert.That(got, Is.EqualTo(raw.Length));
+        }
+
+        byte[] rgb = new byte[h * stride];
+        for (int y = 0; y < h; y++)
+        {
+            int src = y * (stride + 1);
+            byte filter = raw[src++];
+            int dst = y * stride;
+            int prev = (y - 1) * stride;
+            for (int x = 0; x < stride; x++)
+            {
+                byte a = x >= 3 ? rgb[dst + x - 3] : (byte)0;
+                byte b = y > 0 ? rgb[prev + x] : (byte)0;
+                byte c = (x >= 3 && y > 0) ? rgb[prev + x - 3] : (byte)0;
+                byte v = raw[src + x];
+                rgb[dst + x] = filter switch
+                {
+                    0 => v,
+                    1 => (byte)(v + a),
+                    2 => (byte)(v + b),
+                    3 => (byte)(v + ((a + b) >> 1)),
+                    4 => (byte)(v + Paeth(a, b, c)),
+                    _ => throw new InvalidDataException($"unsupported PNG filter {filter}"),
+                };
+            }
+        }
+        return (w, h, rgb);
+    }
+
+    static byte Paeth(byte a, byte b, byte c)
+    {
+        int p = a + b - c;
+        int pa = Math.Abs(p - a), pb = Math.Abs(p - b), pc = Math.Abs(p - c);
+        return (pa <= pb && pa <= pc) ? a : (pb <= pc ? b : c);
     }
 
     static void AssertValidPng(string relPath, int wantW, int wantH)

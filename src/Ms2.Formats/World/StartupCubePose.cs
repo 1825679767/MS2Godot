@@ -12,12 +12,12 @@ public static class StartupCubePose
     public const double RefHeight = 576.0;
     public const double CoverAspect = RefWidth / RefHeight;
 
-    /// <summary>Cube center in normalized cover coordinates: (250/1024, 290/576).</summary>
-    public const double CenterU = 250.0 / RefWidth;
-    public const double CenterV = 290.0 / RefHeight;
+    /// <summary>Cube center in normalized cover coordinates: (307.25/1024, 248/576), inside the 4:3 safe area.</summary>
+    public const double CenterU = 307.25 / RefWidth;
+    public const double CenterV = 248.0 / RefHeight;
 
-    /// <summary>Cube vertical edge as a fraction of the displayed cover height: 215/576.</summary>
-    public const double EdgeOverHeight = 215.0 / RefHeight;
+    /// <summary>Cube vertical edge as a fraction of the displayed cover height: 167.70/576 (215 * 0.78 / 576).</summary>
+    public const double EdgeOverHeight = 167.70 / RefHeight;
 
     /// <summary>True isometric camera angles (yaw +45 deg, pitch -atan(1/sqrt(2)) = -35.2644 deg).</summary>
     public static readonly double IsoYawRadians = Math.PI / 4.0;
@@ -27,7 +27,7 @@ public static class StartupCubePose
     public static readonly double IsoEdgeProjected = Math.Sqrt(2.0 / 3.0);
 
     /// <summary>Square SubViewport box height as a fraction of displayed cover height (headroom for bob + sway).</summary>
-    public const double BoxOverHeight = 0.96;
+    public const double BoxOverHeight = 0.76;
 
     /// <summary>Orthographic camera vertical span so a unit cube's projected edge equals EdgeOverHeight * dispH.</summary>
     public static readonly double OrthoSize = BoxOverHeight * IsoEdgeProjected / EdgeOverHeight;
