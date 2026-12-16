@@ -227,7 +227,7 @@ public partial class HudScene
     void TrackFishingKey(InputEvent e)
     {
         if (!FishingFloatOpen || e is not InputEventKey { Echo: false } k) return;
-        if (k.Pressed && !Ms2Godot.Movement.MoveInput.IsAppActive) return;
+        if (k.Pressed && (!Ms2Godot.Movement.MoveInput.IsAppActive || !ViewShown(fishingFloatMovie))) return;
         foreach (int dik in hudModel.Keys.KeysOfAction(FishingAction))
             if (EventIsKey(k, dik)) { keyFishingHeld = k.Pressed; fishingFloat.ActionKeyEvent(k.Pressed); return; }
     }

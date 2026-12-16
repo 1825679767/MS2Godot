@@ -962,9 +962,9 @@ public partial class HudScene : Node, IUiStageHost
                 () => Ms2Godot.Net.LiveSession.Instance?.Movie.AskExitOnEsc() == true,  // UICutSceneMovie::vfunc_13: box 0x88c
                 () => CinematicEscape(Input.IsKeyPressed(Key.Shift)))) return;          // UICutSceneCinematic's key handler
         // the option dialog's own key handler (a dialog's vfunc_13) runs under any sub scene; the field's Esc only under 0x620001d
-        if (!Ms2.Ui.Hud.FieldEsc.Runs(MovieLayerHost.Layers.CurrentSubScene)) { optionDialog?.OnKey(true); return; }
+        if (!Ms2.Ui.Hud.FieldEsc.Runs(MovieLayerHost.Layers.CurrentSubScene)) { if (ViewShown(optionMovie)) optionDialog?.OnKey(true); return; }
         if (Ms2.Ui.Hud.FieldEsc.Run(
-                () => optionDialog != null && optionDialog.OnKey(true),            // UIGameOptionDialog::vfunc_13 @0x141942b10 takes Esc
+                () => ViewShown(optionMovie) && optionDialog != null && optionDialog.OnKey(true),            // UIGameOptionDialog::vfunc_13 @0x141942b10 takes Esc
                 () => TooltipLayer.Instance?.Controller?.DestroyTooltips() == true,  // CloseTooltips, the first step
                 () => GuideEvent?.SkipTextTip() == true,                            // the guide's text tip (FUN_1418fcb70, uichatballoon.cpp:531)
                 () => Ms2Godot.Net.LiveSession.Instance?.Movie.TakesEsc() == true))   // UICutSceneMovie plays: the field's Esc returns
@@ -2660,7 +2660,7 @@ public partial class HudScene : Node, IUiStageHost
     /// Only the main Return key (WasKeyPressed(0x1c), DIK_RETURN), not the keypad's (key id 0x6a), as the chat windows.</summary>
     bool GroupInviteKeys(InputEventKey k)
     {
-        if (!GroupInviteOpen) return false;
+        if (!GroupInviteOpen || !ViewShown(groupInviteMovie)) return false;
         return groupInvite.OnKey(k.Keycode == Key.Enter);
     }
     Action<string> groupLink;
@@ -2898,6 +2898,10 @@ public partial class HudScene : Node, IUiStageHost
         return false;
     }
 
+    /// <summary>True when the movie's As3View is visible in the scene tree (false when hidden by MovieDialog.LayerChanged,
+    /// MovieDialog.Visible = false, or an ancestor CanvasLayer).</summary>
+    static bool ViewShown(MovieDialog m) => m != null && m.View.IsVisibleInTree();
+
     /// <summary>
     /// One chat window's turn at a key: null passes it to the next window. A Return the window does not take while its
     /// input has the focus is kept from the movie, and logged with the window's name, the current window and whether a
@@ -2905,7 +2909,7 @@ public partial class HudScene : Node, IUiStageHost
     /// </summary>
     static bool? ChatKey(InputEventKey k, MovieDialog m, Func<int, bool, bool> onKey, Func<bool> inputActive, string name)
     {
-        if (!m.Loaded || !m.IsVisibleInTree()) return null;
+        if (!m.Loaded || !m.View.IsVisibleInTree()) return null;
         // Space with the input focused: the client types it first (the character comes through the window's WM_CHAR to the
         // movie), then vfunc_13's poll (uimessenger.cpp:834) runs FUN_141a14600 on the trimmed text, and SubjectChanged takes the
         // command word "and the space after it" off the line. Its return 1 only stops the other key handlers (the jump).
@@ -2967,10 +2971,10 @@ public partial class HudScene : Node, IUiStageHost
         // CUIService-level Ctrl+P and the message box's.
         bool field = MovieLayerHost.Layers.InFieldScene;
         // UIPopUpMenu::vfunc_13: the open popup menu sits in the key walk's layer 0, ahead of every dialog and the field's Esc
-        if (k.Keycode == Key.Escape && !Ms2.Ui.InputBlock.TextFieldFocused() && popupMenu?.EscapeKey() == true) return true;
+        if (ViewShown(popupMovie) && k.Keycode == Key.Escape && !Ms2.Ui.InputBlock.TextFieldFocused() && popupMenu?.EscapeKey() == true) return true;
         if (OptionKeys(k)) return true;
         if (SkillCompactKeys(k)) return true;
-        if (ClosetOpen && closet.WaitingForKey && IdOfKey(k) is var closetDik and not 0 && closet.OnKeyInput(closetDik)) return true;
+        if (ClosetOpen && ViewShown(closetMovie) && closet.WaitingForKey && IdOfKey(k) is var closetDik and not 0 && closet.OnKeyInput(closetDik)) return true;
         if (DynamicActionKeys(k)) return true;
         if (CoupleActionKeys(k)) return true;
         PerformanceKeys(k);                                   // CUIService::FUN_141aec690: left Ctrl+P, the key goes on
@@ -2980,10 +2984,10 @@ public partial class HudScene : Node, IUiStageHost
         if (field && PartyDpsKeys(k)) return true;
         if (ItemOptionCreateKeys(k, field)) return true;          // UIItemOptionCreateDialog::vfunc_13 Enter/Tab, HandleDebugHotkeys left Ctrl+O
         bool actions = Ms2.Ui.InputBlock.ActionKeys && !observerActionKeysDisabled;   // FUN_141431fc0
-        if (WorldMapOpen && k.Keycode == Key.Enter && worldMapSide.EnterKey()) return true;
-        if (gameDictionary?.IsClosed == false && k.Keycode == Key.Enter && gameDictionary.EnterKey()) return true;
-        if (GameRankingDialog != null && k.Keycode == Key.Enter && gameRanking.EnterKey()) return true;   // UIGameRankingDialog::vfunc_13
-        if (inventory?.IsClosed == false && k.Keycode == Key.Enter && inventory.EnterKey()) return true;
+        if (WorldMapOpen && ViewShown(worldMap) && k.Keycode == Key.Enter && worldMapSide.EnterKey()) return true;
+        if (gameDictionary?.IsClosed == false && ViewShown(gameDictionaryMovie) && k.Keycode == Key.Enter && gameDictionary.EnterKey()) return true;
+        if (GameRankingDialog != null && ViewShown(gameRankingMovie) && k.Keycode == Key.Enter && gameRanking.EnterKey()) return true;   // UIGameRankingDialog::vfunc_13
+        if (inventory?.IsClosed == false && ViewShown(inventoryMovie) && k.Keycode == Key.Enter && inventory.EnterKey()) return true;
         // UIUGCCubePaletteDialog::vfunc_13 (uiugccubepalettedialog.cpp:863-975): a dialog, so walked before the scene's shortcut
         // list below (uiscenegame.cpp:1386); in the cube mode its keys (LiveSession.CubeKey) are taken before a binding on them
         if (!Ms2.Ui.InputBlock.TextFieldFocused() && Net.LiveSession.Instance is { } cubeLive && cubeLive.CubeKey(k)) return true;

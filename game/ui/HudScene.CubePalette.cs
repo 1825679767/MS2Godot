@@ -40,11 +40,11 @@ public partial class HudScene
         e is Godot.InputEventKey { Pressed: true, Echo: false, Keycode: Godot.Key.Enter } && !UiFocus.IsTyping && CubePaletteOpen
         && cubePalette.EnterKey(MovieDialog.Live, cubePaletteMovie.View.IsVisibleInTree(), AnyChatInputActive());
 
-    /// <summary>A chat window (a messenger or a group chat) whose input has the focus.</summary>
+    /// <summary>A shown chat window (a messenger or a group chat) whose input has the focus.</summary>
     bool AnyChatInputActive()
     {
-        foreach (var (_, c) in messengers) if (c.InputActive) return true;
-        foreach (var (_, c) in groupWindows) if (c.InputActive) return true;
+        foreach (var (m, c) in messengers) if (m.Loaded && m.View.IsVisibleInTree() && c.InputActive) return true;
+        foreach (var (m, c) in groupWindows) if (m.Loaded && m.View.IsVisibleInTree() && c.InputActive) return true;
         return false;
     }
 

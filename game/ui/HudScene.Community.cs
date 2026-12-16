@@ -269,11 +269,11 @@ public partial class HudScene
     bool CommunityKeys(InputEventKey k)
     {
         bool enter = k.Keycode == Key.Enter;
-        if (CommunityQueryOpen)
+        if (CommunityQueryOpen && ViewShown(communityQueryMovie))
         {
             if (communityQuery.OnKey(enter, k.Keycode == Key.Tab)) return true;
         }
-        if (CommunityOpen)
+        if (CommunityOpen && ViewShown(communityMovie))
         {
             if (enter && community.OnKey(true)) return true;
         }

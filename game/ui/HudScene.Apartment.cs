@@ -79,5 +79,5 @@ public partial class HudScene
     }
 
     /// <summary>The open window's key: action 0x493e2 moves to the own room.</summary>
-    bool ApartmentKeys(InputEventKey k) => ApartmentOpen && !Ms2.Ui.InputBlock.TextFieldFocused() && apartment.KeyPressed(IdOfKey(k));
+    bool ApartmentKeys(InputEventKey k) => ApartmentOpen && ViewShown(apartmentMovie) && !Ms2.Ui.InputBlock.TextFieldFocused() && apartment.KeyPressed(IdOfKey(k));
 }

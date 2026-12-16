@@ -223,7 +223,7 @@ public partial class HudScene
         Vector2? at = null;
         foreach (var movie in FindMovies(GetTree().Root))
         {
-            if (!movie.IsVisibleInTree()) continue;
+            if (!movie.View.IsVisibleInTree()) continue;
             shown.Add(movie.Host.Id);
             if (at != null || !movie.Host.Id.Contains(movieId) || movie.Host.Entity is not Ms2.Avm2.Flash.AsDisplayObject o) continue;
             var names = path.Split('.');

@@ -136,7 +136,7 @@ public partial class HudScene
     /// <summary>UIHomeSummonDialog::vfunc_13's Return (the main Return key, DIK 0x1c); its Esc is the walk's (EscapeKey).</summary>
     bool HomeSummonKeys(InputEventKey k)
     {
-        if (!HomeSummonOpen || k.Keycode != Key.Enter) return false;
+        if (!HomeSummonOpen || !ViewShown(homeSummonMovie) || k.Keycode != Key.Enter) return false;
         return homeSummon.EnterKey();
     }
 }

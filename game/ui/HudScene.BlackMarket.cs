@@ -89,7 +89,7 @@ public partial class HudScene
     bool BlackMarketKeys(InputEventKey k)
     {
         // UIBlackMarketDialog::vfunc_13 (uiblackmarketdialog.cpp:278): only while it is the top dialog of its layer
-        if (!BlackMarketOpen || !DialogGates.IsTop(MovieDialog.Live, blackMarket)) return false;
+        if (!BlackMarketOpen || !ViewShown(blackMarketMovie) || !DialogGates.IsTop(MovieDialog.Live, blackMarket)) return false;
         if (k.Keycode == Key.Enter) { blackMarket.Key(true); return true; }
         if (k.Keycode == Key.Tab) { blackMarket.Key(false); return true; }
         return false;

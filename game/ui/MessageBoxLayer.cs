@@ -243,6 +243,7 @@ public partial class MessageBoxLayer : CanvasLayer
     {
         if (controller == null || controller.IsIdle) return;
         if (e is InputEventMouseButton or InputEventMouseMotion) { ForwardMouse(e); return; }
+        if (view == null || !view.IsVisibleInTree()) return;
         if (e is not InputEventKey { Pressed: true, Echo: false } k) return;
         string key = k.Keycode switch
         {

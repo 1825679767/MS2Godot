@@ -72,7 +72,7 @@ public partial class HudScene
     /// receiver's candidates to be rebuilt (vfunc_74).</summary>
     bool MailSendKeys(InputEventKey k)
     {
-        if (!MailSendOpen || !k.Pressed) return false;
+        if (!MailSendOpen || !ViewShown(mailSendMovie) || !k.Pressed) return false;
         switch (k.Keycode)
         {
             case Key.Enter: return mailSend.OnKeyCode(MailSendDialogController.EnterKey);

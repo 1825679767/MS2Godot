@@ -117,7 +117,7 @@ public partial class TooltipLayer : CanvasLayer
     /// </summary>
     public override void _Input(InputEvent e)
     {
-        if (view == null || !view.IsInsideTree() || e is not InputEventMouse me) return;
+        if (view == null || !view.IsVisibleInTree() || e is not InputEventMouse me) return;
         if (me is InputEventMouseButton mb && mb.ButtonIndex != MouseButton.Left) return;
         var p = view.GetGlobalTransformWithCanvas().AffineInverse() * me.Position;
         movie.Player.MouseMove(p.X, p.Y);

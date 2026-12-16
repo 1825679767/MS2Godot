@@ -48,7 +48,7 @@ public partial class HudScene
     /// </summary>
     bool ItemOptionCreateKeys(InputEventKey k, bool field)
     {
-        if (ItemOptionCreateOpen)
+        if (ItemOptionCreateOpen && ViewShown(itemOptionCreateMovie))
         {
             if (k.Keycode == Key.Enter) return itemOptionCreate.EnterKey();
             if (k.Keycode == Key.Tab) return itemOptionCreate.TabKey();

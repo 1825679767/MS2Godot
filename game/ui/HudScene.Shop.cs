@@ -168,7 +168,7 @@ public partial class HudScene
     /// <summary>UIShopDialog's keys: Enter searches when m_inputSearch is focused (vfunc_13).</summary>
     bool ShopKeys(InputEventKey k)
     {
-        if (!ShopOpen) return false;
+        if (!ShopOpen || !ViewShown(shopMovie)) return false;
         if (k.Keycode == Key.Enter) return shop.OnEnterKey();
         return false;
     }

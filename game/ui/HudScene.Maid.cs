@@ -119,7 +119,7 @@ public partial class HudScene
     /// <summary>UIMaidDialog::vfunc_13's Tab (DIK 0x0f): the movie's onTabKey moves the text focus.</summary>
     bool MaidKeys(InputEventKey k)
     {
-        if (!MaidDialogOpen || k.Keycode != Key.Tab) return false;
+        if (!MaidDialogOpen || !ViewShown(maidDialogMovie) || k.Keycode != Key.Tab) return false;
         return maidDialog.TabKey();
     }
 }

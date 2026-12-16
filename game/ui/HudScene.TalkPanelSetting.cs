@@ -45,7 +45,7 @@ public partial class HudScene
     bool TalkPanelSettingKeys(InputEvent e)
     {
         if (!TalkPanelSettingOpen || e is not InputEventKey { Pressed: true, Echo: false, Keycode: Key.Enter }) return false;
-        if (talkPanelSettingMovie == null || !talkPanelSettingMovie.Loaded) return false;
+        if (talkPanelSettingMovie == null || !talkPanelSettingMovie.Loaded || !talkPanelSettingMovie.View.IsVisibleInTree()) return false;
         return talkPanelSetting.EnterKey();
     }
 }

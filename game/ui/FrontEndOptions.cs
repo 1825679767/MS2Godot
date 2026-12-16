@@ -69,7 +69,7 @@ public sealed partial class FrontEndOptions : Node
     /// modified-page box). The scene's own keys come after it, as the dialog is over them.</summary>
     public override void _Input(InputEvent e)
     {
-        if (host.IsClosed) return;
+        if (host.IsClosed || movie == null || !movie.View.IsVisibleInTree()) return;
         if (e is InputEventMouseButton { Pressed: true } mb)     // a mouse key button binds like a key (HudScene.MouseKeys)
         {
             using var mk = HudScene.MouseKeyEvent(mb);

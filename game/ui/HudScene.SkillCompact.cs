@@ -95,7 +95,7 @@ public partial class HudScene
     /// <summary>The window's keys: while its hot key field reads a key (vfunc_13 @0x140f9e700), every press goes to it.</summary>
     bool SkillCompactKeys(InputEventKey k)
     {
-        if (!SkillCompactOpen) return false;
+        if (!SkillCompactOpen || !ViewShown(skillCompactMovie)) return false;
         skillCompact.KeySet = Ms2.Ui.KeyTable.PromptPriority;   // CKeyTable::FUN_1414319f0
         if (skillCompact.CapturingKey) return skillCompact.OnKey(IdOfKey(k));
         return false;
@@ -112,13 +112,13 @@ public partial class HudScene
     /// (<see cref="Ms2.Ui.Hud.SkillCompactControlController.OnPadKeys"/>). No allocation.</summary>
     /// <summary>The options dialog's key edit takes the pressed key (CGameOptionInputDefault::vfunc_8): Escape is a key then too.</summary>
     bool OptionKeys(InputEventKey k) =>
-        optionDialog is { IsEditingKey: true } d && IdOfKey(k) is var id and not 0 && d.OnKeyId(id);
+        ViewShown(optionMovie) && optionDialog is { IsEditingKey: true } d && IdOfKey(k) is var id and not 0 && d.OnKeyId(id);
 
     /// <summary>The same polled on the pad: the shoulder key held (FindActiveComboPrefixKey) and the key held (FindActiveKey), while the
     /// pad option is on; a shoulder key alone binds once it is let go. No allocation.</summary>
     void OptionPadKeys()
     {
-        if (optionDialog is not { IsEditingKey: true } d || !appFocused || !Ms2Godot.Movement.MoveInput.IsAppActive || !GameOptions.GamePad.Use) return;
+        if (!ViewShown(optionMovie) || optionDialog is not { IsEditingKey: true } d || !appFocused || !Ms2Godot.Movement.MoveInput.IsAppActive || !GameOptions.GamePad.Use) return;
         var keys = hudModel?.Keys;
         if (keys == null) return;
         d.OnPadKeys(Ms2.Ui.KeyTable.FindActiveComboPrefixKey(padKeyDown), keys.FindActivePadKey(padKeyDown));
@@ -127,7 +127,7 @@ public partial class HudScene
     void SkillCompactPadKeys()
     {
         OptionPadKeys();
-        if (!SkillCompactOpen) return;
+        if (!SkillCompactOpen || !ViewShown(skillCompactMovie)) return;
         skillCompact.KeySet = Ms2.Ui.KeyTable.PromptPriority;   // CKeyTable::FUN_1414319f0
         // CKeyTable::FindActiveKey / FindActiveComboPrefixKey (keytable.cpp:1648, :1672) and MS2InputService::IsKeyDownGated
         // (ms2inputservice.cpp:236) return 0/false when g_bAppActive == 0.
