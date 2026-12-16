@@ -107,6 +107,7 @@ public class GameOptionDialogTests
         public void SetHdr(GameOption.Graphic s, bool on) => Log.Add("hdr " + on);
         public void SetShimmer(GameOption.Graphic s, bool on) => Log.Add("shimmer " + on);
         public void SetEffectStep(int s) => Log.Add("effect " + s);
+        public void SetShadowLevel(GameOption.Graphic s, int level) => Log.Add("shadow " + level);
         public void SetMultisampling(GameOption.Graphic s, int fbMode) => Log.Add("multisample " + fbMode.ToString("x"));
         public void SetVsync(GameOption.Graphic s, bool on) => Log.Add("vsync " + on);
         public void ShowFrameRate(bool s) => Log.Add("fps " + s);
@@ -1160,8 +1161,8 @@ public class GameOptionDialogTests
         Assert.That(h.Windows, Is.EqualTo(new[] { new WindowRequest(false, true, 1920, 1080) }));
         var g = h.Opt.GraphicOption;
         Assert.That((g.ScreenMode, g.ResolutionIndex, g.Width, g.Height, g.Vsync, g.ShadowLevel), Is.EqualTo((2, 0, 1920, 1080, false, 3)));
-        Assert.That(h.Log.SkipWhile(l => !l.StartsWith("fps")), Is.EqualTo(new[] { "fps False", "notice 84e", "instrument", "savechar", "save", "uiscale 1", "buddy" }),
-            "vsync only notifies; the file is written after every page saved");
+        Assert.That(h.Log.SkipWhile(l => !l.StartsWith("shadow")), Is.EqualTo(new[] { "shadow 3", "vsync False", "fps False", "instrument", "savechar", "save", "uiscale 1", "buddy" }),
+            "shadow and vsync apply live with no restart notice; the file is written after every page saved");
         h.Windows.Clear();
         d.OnSave();
         Assert.That(h.Windows, Is.Empty, "unchanged mode and row do not switch");
@@ -1240,13 +1241,13 @@ public class GameOptionDialogTests
     }
 
     /// <summary>FUN_14124ce20 (gameoption.cpp:1329-1344): a changed antialiasing index calls FUN_14125e4b0 with the
-    /// framebuffer mode (GetMultisampleValue), a changed vsync FUN_14125e5b0, before the frame rate dialog and the restart
-    /// notice; unchanged ones call neither.</summary>
+    /// framebuffer mode (GetMultisampleValue) and a changed vsync calls FUN_14125e5b0 before the frame rate dialog;
+    /// unchanged ones call neither. Both apply live in Godot, so neither raises restart notice 0x84e.</summary>
     static string[] Renderer(FakeHost h) =>
-        h.Log.Where(l => l.StartsWith("multisample ") || l.StartsWith("vsync ") || l.StartsWith("fps ") || l.StartsWith("notice ")).ToArray();
+        h.Log.Where(l => l.StartsWith("shadow ") || l.StartsWith("multisample ") || l.StartsWith("vsync ") || l.StartsWith("fps ") || l.StartsWith("notice ")).ToArray();
 
     [Test]
-    public void SaveAppliesMultisamplingAndVsync()
+    public void SaveAppliesMultisamplingAndVsyncWithoutRestartNotice()
     {
         var (d, h) = Open();
         ShowGraphics(d);
@@ -1254,20 +1255,182 @@ public class GameOptionDialogTests
         h.T.Index["m_multisampling"] = 2;
         h.T.Selected["m_vsync"] = false;
         d.Call("OnSave");
-        Assert.That(Renderer(h), Is.EqualTo(new[] { "multisample 30000", "vsync False", "fps False", "notice 84e" }));
+        Assert.That(Renderer(h), Is.EqualTo(new[] { "multisample 30000", "vsync False", "fps False" }));
         Assert.That((h.Opt.GraphicOption.MultisamplingIndex, h.Opt.GraphicOption.Vsync), Is.EqualTo((2, false)));
         h.Log.Clear();
         h.T.Index["m_multisampling"] = 1;
         d.Call("OnSave");
-        Assert.That(Renderer(h), Is.EqualTo(new[] { "multisample 10000", "fps False", "notice 84e" }));
+        Assert.That(Renderer(h), Is.EqualTo(new[] { "multisample 10000", "fps False" }));
         h.Log.Clear();
         h.T.Index["m_multisampling"] = 0;
         h.T.Selected["m_vsync"] = true;
         d.Call("OnSave");
-        Assert.That(Renderer(h), Is.EqualTo(new[] { "multisample 0", "vsync True", "fps False", "notice 84e" }));
+        Assert.That(Renderer(h), Is.EqualTo(new[] { "multisample 0", "vsync True", "fps False" }));
         h.Log.Clear();
         d.Call("OnSave");
         Assert.That(Renderer(h), Is.EqualTo(new[] { "fps False" }), "unchanged: no setter, no notice");
+    }
+
+    /// <summary>Changing shadow level in the Graphics tab applies live via SetShadowLevel (0, 2, 3) without raising
+    /// restart notice 0x84e; leaving it unchanged skips SetShadowLevel.</summary>
+    [Test]
+    public void SaveAppliesShadowLevelLiveWithoutRestartNotice()
+    {
+        var (d, h) = Open();
+        ShowGraphics(d);
+        foreach (var (dropdownIndex, expectedLevel) in new[] { (0, 0), (2, 3), (1, 2) })
+        {
+            h.Log.Clear();
+            h.T.Index["m_shadow"] = dropdownIndex;
+            d.Call("OnSave");
+            Assert.That(Renderer(h), Is.EqualTo(new[] { $"shadow {expectedLevel}", "fps False" }));
+            Assert.That(h.Opt.GraphicOption.ShadowLevel, Is.EqualTo(expectedLevel));
+        }
+        h.Log.Clear();
+        d.Call("OnSave");
+        Assert.That(Renderer(h), Is.EqualTo(new[] { "fps False" }), "unchanged shadow level skips SetShadowLevel");
+    }
+
+    /// <summary>Sweeps every option page in the dialog: only Language and Voice changes raise a restart notice
+    /// (s_gameoption_voice_select_restart); no live-applied option (Camera, Interface, Status, Battle, Community,
+    /// Graphics including AA/vsync/shadows, Sound, GamePad, Agreement) raises 0x84e or a restart notice.</summary>
+    [Test]
+    public void OnlyRestartRequiredOptionsRaiseRestartNotice()
+    {
+        static bool IsRestartNotice(string entry) =>
+            entry == "notice 84e" || entry == "text s_gameoption_voice_select_restart";
+
+        var h = new FakeHost { Region = 2, LocaleData = NaRow, RunningVoice = 2 };
+        h.Features.Add(0xb5);
+        h.Features.Add(0xbe);
+        h.Features.Add(0x8c);
+        h.Features.Add(0x117);
+        var (d, _) = Open(h);
+
+        // Camera (tab 1)
+        d.Call("OnOpenTab", 1);
+        d.Call("OnTabInit", 1);
+        h.T.Selected["m_enableBgTransparency"] = false;
+        h.T.Values["m_cameraLooseStep"] = 50f;
+        h.T.Values["m_cameraFovStep"] = 80f;
+        h.Log.Clear();
+        d.Call("OnSave");
+        Assert.That(h.Log.Where(IsRestartNotice), Is.Empty, "Camera options must not raise restart notice");
+
+        // Interface (tab 2)
+        d.Call("OnOpenTab", 2);
+        d.Call("OnTabInit", 2);
+        h.T.Selected["m_enableMouseControl"] = true;
+        h.T.Selected["m_closeDialogAll"] = true;
+        h.T.Selected["m_showTipText"] = false;
+        h.T.Values["m_sliderUI"] = 110f;
+        h.Log.Clear();
+        d.Call("OnSave");
+        Assert.That(h.Log.Where(IsRestartNotice), Is.Empty, "Interface options must not raise restart notice");
+
+        // Status (tab 3)
+        d.Call("OnOpenTab", 3);
+        d.Call("OnTabInit", 3);
+        h.T.Selected["m_displayMyName"] = false;
+        h.T.Selected["m_displayExpValue"] = false;
+        h.Log.Clear();
+        d.Call("OnSave");
+        Assert.That(h.Log.Where(IsRestartNotice), Is.Empty, "Status options must not raise restart notice");
+
+        // Battle (tab 4)
+        d.Call("OnOpenTab", 4);
+        d.Call("OnTabInit", 4);
+        h.T.Selected["m_displayGetMeso"] = false;
+        h.T.Selected["m_displayEpGauge"] = false;
+        h.Log.Clear();
+        d.Call("OnSave");
+        Assert.That(h.Log.Where(IsRestartNotice), Is.Empty, "Battle options must not raise restart notice");
+
+        // Community (tab 5)
+        d.Call("OnOpenTab", 5);
+        d.Call("OnTabInit", 5);
+        h.T.Selected["m_displayMyChatBalloon"] = false;
+        h.T.Selected["m_disableSingleRiding"] = true;
+        h.Log.Clear();
+        d.Call("OnSave");
+        Assert.That(h.Log.Where(IsRestartNotice), Is.Empty, "Community options must not raise restart notice");
+
+        // Graphics (tab 6): every live option including AA, VSync, Shadow, HDR, Shimmer, EffectStep, Quality, FPS, Enchant, Optimizer
+        ShowGraphics(d);
+        h.T.Resolution = 2;
+        h.T.Selected["m_screenModeWindow"] = false;
+        h.T.Selected["m_screenModeFullWindow"] = true;
+        h.T.Selected["m_showFrameRate"] = true;
+        h.T.Values["m_effectStep"] = 1f;
+        h.T.Values["m_quality"] = 1f;
+        h.T.Selected["m_hdr"] = true;
+        h.T.Selected["m_shimmer"] = true;
+        h.T.Index["m_shadow"] = 0;
+        h.T.Index["m_multisampling"] = 2;
+        h.T.Selected["m_vsync"] = false;
+        h.T.Selected["m_enchantEffect"] = false;
+        h.T.Index["m_optimalHide"] = 1;
+        h.Log.Clear();
+        d.Call("OnSave");
+        Assert.That(h.Log.Where(IsRestartNotice), Is.Empty, "Graphics options must not raise restart notice");
+
+        // Sound (tab 7)
+        d.Call("OnOpenTab", 7);
+        d.Call("OnTabInit", 7);
+        h.T.Selected["m_bMuteAll"] = true;
+        h.T.Values["m_mainSoundStep"] = 5f;
+        h.Log.Clear();
+        d.Call("OnSave");
+        Assert.That(h.Log.Where(IsRestartNotice), Is.Empty, "Sound options must not raise restart notice");
+
+        // GamePad (tab 8)
+        int padTab = d.Page(8).Type;
+        d.Call("OnOpenTab", padTab);
+        d.Call("OnTabInit", padTab);
+        h.T.Selected["m_bGamePadUse"] = true;
+        h.Log.Clear();
+        d.Call("OnSave");
+        Assert.That(h.Log.Where(IsRestartNotice), Is.Empty, "GamePad options must not raise restart notice");
+
+        // Agreement (page 15)
+        int agreeTab = d.Page(15).Type;
+        d.Call("OnOpenTab", agreeTab);
+        d.Call("OnTabInit", agreeTab);
+        h.T.Selected["m_sendLogAgree"] = true;
+        h.Log.Clear();
+        d.Call("OnSave");
+        Assert.That(h.Log.Where(IsRestartNotice), Is.Empty, "Agreement options must not raise restart notice");
+
+        // Language (page 14): changing language or voice DOES require restart and MUST raise the notice
+        int langTab = d.Page(14).Type;
+        d.Call("OnOpenTab", langTab);
+        d.Call("OnTabInit", langTab);
+        h.T.Index["m_languageSelect"] = 2;
+        h.Log.Clear();
+        d.Call("OnSave");
+        Assert.That(h.Log.Where(IsRestartNotice), Is.EqualTo(new[] { "text s_gameoption_voice_select_restart" }),
+            "Language change genuinely needs a restart and must keep its restart notice");
+
+        // Voice change (page 14): changing voice to a different running voice also requires restart
+        h.LocaleData = CnRow;
+        h.Region = 3;
+        h.RunningVoice = 3;
+        h.Opt.LanguageOption.VoiceIndex = 3;
+        foreach (var f in new[]
+        {
+            "./Data/Sound/MS2Sound_AttackVoice_Kor_def.fsb", "./Data/Sound/MS2Sound_Emotion_Kor_def.fsb",
+            "./Data/Sound/MS2Sound_Voice_Kor_def.fsb", "./Data/Sound/MS2Sound_Voice2_Kor_def.fsb",
+            "./Data/Sound/MS2Sound_Voice3_Kor_def.fsb", "./Data/Sound/MS2Sound_Voice4_Kor_def.fsb",
+            "./Data/Sound/MS2Sound_Voice5_Kor_def.fsb", "./Data/Sound/MS2Sound_Voice6_Kor_def.fsb",
+        }) h.Files.Add(f);
+        d.OpenTab(langTab);
+        d.Page(14).Open(0);
+        d.Page(14).FillControls();
+        h.T.Index["m_voiceSelect"] = 1;
+        h.Log.Clear();
+        d.Call("OnSave");
+        Assert.That(h.Log.Where(IsRestartNotice), Is.EqualTo(new[] { "text s_gameoption_voice_select_restart" }),
+            "Voice change genuinely needs a restart and must keep its restart notice");
     }
 
     [Test]
