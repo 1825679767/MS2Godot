@@ -65,6 +65,11 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             new Option("fsr", "m_fsr", "Render the 3D world smaller (FSR 1)",
                 "Draws the world smaller and upscales it. Applies at once."),
         }),
+        ("Screenshots", new[]
+        {
+            new Option("screenshot_png", "m_screenshotPng", "Lossless PNG screenshots",
+                "Saves screenshots as PNG instead of JPEG. Applies at once."),
+        }),
         ("Ray tracing", new[]
         {
             new Option("path_tracing", "m_pathTracing", "Path tracing",

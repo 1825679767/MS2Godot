@@ -47,7 +47,7 @@ public partial class ExperimentalOptionsCheck : Node
 /// <summary>The check's driver, at the tree root.</summary>
 public partial class ExperimentalOptionsDriver : Node
 {
-    static readonly string[] Keys = { "day_night", "path_tracing", "rt_shadows", "rt_ao", "fsr" };
+    static readonly string[] Keys = { "day_night", "path_tracing", "rt_shadows", "rt_ao", "fsr", "screenshot_png" };
     string shotDir;
     int failures;
     UiAssets assets;
@@ -91,6 +91,7 @@ public partial class ExperimentalOptionsDriver : Node
         "path_tracing" => Settings.PathTracingNextStart,   // the run keeps its own (PathTracingStays)
         "rt_shadows" => Settings.RtShadows,
         "fsr" => FsrScaling.IsOn(Settings.Fsr),
+        "screenshot_png" => Settings.ScreenshotPng,
         _ => Settings.RtAo,
     };
 

@@ -287,6 +287,54 @@ public static class Settings
     }
 
     /// <summary>
+    /// Lossless PNG screenshots beside retail's JPEG (TakeScreenshotJpg @0x141850100, textureutil.cpp:1025-1068): off by
+    /// default (JPEG as in the original client); MS2_SCREENSHOT_PNG=1, or [render] screenshot_png=true in res://local.cfg
+    /// or user://settings.cfg, writes lossless PNG instead. Applies at once.
+    /// </summary>
+    public static bool ScreenshotPng
+    {
+        get => screenshotPng ??= RenderFlag("screenshot_png", false);
+        set => screenshotPng = value;
+    }
+    static bool? screenshotPng;
+
+    /// <summary>
+    /// Maximum distance (MS2 units / cm) the client-side Photo Mode free camera may travel from the own character:
+    /// [photo_mode] radius in res://local.cfg or user://settings.cfg (clamped to 100..1450, default 1450 = retail
+    /// standard 1100 + 200 max zoom + 150 cm margin, further tightened on fields with closer normal camera distance;
+    /// non-finite values fall back to 1450).
+    /// </summary>
+    public static float PhotoModeRadius
+    {
+        get => photoModeRadius ??= Ms2.Formats.World.ToolCameraMode.ParsePhotoModeRadius(CfgText("photo_mode", "radius"));
+        set => photoModeRadius = Ms2.Formats.World.ToolCameraMode.ClampPhotoModeRadius(value);
+    }
+    static float? photoModeRadius;
+
+    /// <summary>Reads saved client-only Photo Mode key bindings from [photo_mode] in user://settings.cfg.
+    /// Returns true when the section has saved bindings (including explicit 0 = unbound).</summary>
+    public static bool ReadPhotoModeKeys(out int primary, out int secondary)
+    {
+        primary = 0; secondary = 0;
+        var cfg = new ConfigFile();
+        if (cfg.Load(UserConfig) != Error.Ok || !cfg.HasSectionKey("photo_mode", "key_primary")) return false;
+        primary = cfg.GetValue("photo_mode", "key_primary", 0).AsInt32();
+        secondary = cfg.GetValue("photo_mode", "key_secondary", 0).AsInt32();
+        return true;
+    }
+
+    /// <summary>Saves client-only Photo Mode key bindings to [photo_mode] in user://settings.cfg (never sent to the server).</summary>
+    public static void SavePhotoModeKeys(int primary, int secondary)
+    {
+        var cfg = new ConfigFile();
+        cfg.Load(UserConfig);
+        cfg.SetValue("photo_mode", "key_primary", primary);
+        cfg.SetValue("photo_mode", "key_secondary", secondary);
+        var err = cfg.Save(UserConfig);
+        if (err != Error.Ok) GD.PushWarning($"options: {UserConfig} photo_mode keys not saved ({err})");
+    }
+
+    /// <summary>
     /// The day and night cycle (Field.DayNight): on an outdoor town or field the lights, fog, sky and sun direction follow
     /// the UTC time of day over a 2 hour cycle, and the lamps rise at night. Off by default (the fields keep their own
     /// light); MS2_DAY_NIGHT=1, or [render] day_night=true in res://local.cfg or user://settings.cfg, turns it on. Each field
@@ -403,6 +451,7 @@ public static class Settings
         "pt_ray_reconstruction" => "MS2_PT_RAY_RECONSTRUCTION",
         "pt_rr_upscale" => "MS2_PT_RR_UPSCALE",
         "pt_effect_glow" => "MS2_PT_EFFECT_GLOW",
+        "screenshot_png" => "MS2_SCREENSHOT_PNG",
         "baked_npc_animation" => "MS2_ANIM_BAKE",
         _ => null,
     };

@@ -1197,6 +1197,21 @@ public partial class LiveSession : Node
     /// <summary>A hit on the own player (OnSkillDamage 0x3D): the damage record's total (negative when the player is the
     /// victim), one per target record (MyPC::vfunc_113 posts NotifyDamagedMyPC of each, mypc.cpp:1265).</summary>
     public event Action<long> SelfDamaged;
+
+    /// <summary>Monotonic client clock time (seconds) when the own player last took damage, dealt damage, or held boss
+    /// aggro; negative before any combat event on this field.</summary>
+    public double LastCombatTime { get; private set; } = -1;
+
+    /// <summary>True while the own player took damage, dealt damage, or held boss aggro within the Photo Mode combat cooldown.</summary>
+    public bool InCombatCooldown => Ms2.Ui.Hud.PhotoModeState.IsInCombatCooldown(Godot.Time.GetTicksMsec() / 1000.0, LastCombatTime);
+
+    /// <summary>Records a combat event on the monotonic clock for client-side Photo Mode combat gating.</summary>
+    public void MarkCombatNow() => LastCombatTime = Godot.Time.GetTicksMsec() / 1000.0;
+
+    internal void NoteBossAggro(int ownerActor)
+    {
+        if (ownerActor != 0 && ownerActor == selfObject) MarkCombatNow();
+    }
     /// <summary>A damage number the field's skill damage records show (RemoteLayer, UIDamageText's show test passed): the
     /// number and the npc it is on (null when the target is not an npc).</summary>
     public event Action<Ms2.Ui.Hud.DamageNumber, FieldNpcs.Placed, Ui.DamageTarget> DamageNumbered;
@@ -3193,6 +3208,7 @@ public partial class LiveSession : Node
         NewFieldMaids();
         guide?.QueueOccurrence(GuideOccurrence.FieldId, f.MapId);   // OnRequestFieldEnter after LoadMap (scenestategame.cpp:2353)
         GD.Print($"live: RequestFieldEnter in game: map {f.MapId} type {f.FieldType} instance {f.InstanceType}/{f.InstanceId} dungeon {f.DungeonId} pos {f.Position} portal {f.Portal}");
+        LastCombatTime = -1;
         FieldMoveStarted?.Invoke(f);
         Ms2Godot.World.FieldContents.ServerMove(GetTree(), f.MapId);
         EnterInstanceSubScene(f);
@@ -4733,7 +4749,15 @@ public partial class LiveSession : Node
                 foreach (var total in Ms2.Ui.Hud.MasteryEvents.SelfRecords(d, selfObject,
                              id => remote?.Tracker.HasObject(id) ?? (id == selfObject),
                              id => remote?.Tracker.HasObject(id) ?? (id == selfObject), regionSkills.ContainsKey, reached))
+                {
+                    MarkCombatNow();
                     SelfDamaged?.Invoke(total);
+                }
+                if (d.OwnerId == selfObject && selfObject != 0)
+                {
+                    for (int ti = 0; ti < reached; ti++)
+                        if (d.Targets[ti].TargetId != selfObject) { MarkCombatNow(); break; }
+                }
                 ReactToHits(d);   // PC::vfunc_33 and vfunc_35 on the own PC (LiveSession.Hits.cs)
                 // CSceneStateGame::FUN_14171e860 (scenestategame.cpp:7127-7143), mode 7: the own pc lets go of the grabber
                 if (d.Mode == 7 && d.Released != null && d.Released.Contains(selfObject) && player != null)

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using Ms2.Ui;
 using Ms2.Ui.Hud;
 using NUnit.Framework;
@@ -62,21 +63,15 @@ public sealed class SceneGameHotkeysTests
     }
 
     [Test]
-    public void CtrlU_CyclesVisibleStepAndGatesNaByGmLevel()
+    public void CtrlU_CyclesVisibleStepForAllRegionsAndGmLevels()
     {
         var layers = new MovieLayers();
 
-        // NA player (region 2, gm 0): key is consumed, step stays 0 (uiscenegame.cpp:259)
+        // Region 2 (NA) non-GM player (gm 0): steps to 1 (Damage, KillCount, UpperHpBar, ScreenMask)
+        // Intentionally drops retail's uiscenegame.cpp:259 region-2 GM gate so every player can cycle.
         Assert.That(SceneGameHotkeys.TryHandle(
             SceneGameHotkeys.CycleVisibleStepKey, true, false, false,
             SceneGameHotkeys.NaRegion, 0, null, layers, null, null), Is.True);
-        Assert.That(layers.VisibleStep, Is.EqualTo(0));
-        Assert.That(layers.IsVisible(CommonDepth.Dialog), Is.True);
-
-        // NA GM (gm 0x34): steps to 1 (Damage, KillCount, UpperHpBar, ScreenMask)
-        Assert.That(SceneGameHotkeys.TryHandle(
-            SceneGameHotkeys.CycleVisibleStepKey, true, false, false,
-            SceneGameHotkeys.NaRegion, SceneGameHotkeys.NaCycleMinGmLevel, null, layers, null, null), Is.True);
         Assert.That(layers.VisibleStep, Is.EqualTo(1));
         Assert.That(layers.IsVisible(CommonDepth.Dialog), Is.False);
         Assert.That(layers.IsVisible(CommonDepth.Damage), Is.True);
@@ -84,21 +79,23 @@ public sealed class SceneGameHotkeysTests
         Assert.That(layers.IsVisible(CommonDepth.UpperHpBar), Is.True);
         Assert.That(layers.IsVisible(CommonDepth.ScreenMask), Is.True);
 
-        // KR (region 0): step 2 (Damage, ScreenMask)
-        SceneGameHotkeys.TryHandle(SceneGameHotkeys.CycleVisibleStepKey, true, false, false, 0, 0, null, layers, null, null);
+        // Region 2 GM (gm 0x34): steps to 2 (Damage, ScreenMask)
+        Assert.That(SceneGameHotkeys.TryHandle(
+            SceneGameHotkeys.CycleVisibleStepKey, true, false, false,
+            SceneGameHotkeys.NaRegion, SceneGameHotkeys.NaCycleMinGmLevel, null, layers, null, null), Is.True);
         Assert.That(layers.VisibleStep, Is.EqualTo(2));
         Assert.That(layers.IsVisible(CommonDepth.Damage), Is.True);
         Assert.That(layers.IsVisible(CommonDepth.UpperHpBar), Is.False);
         Assert.That(layers.IsVisible(CommonDepth.ScreenMask), Is.True);
 
-        // step 3 (ScreenMask only)
+        // KR (region 0): step 3 (ScreenMask only)
         SceneGameHotkeys.TryHandle(SceneGameHotkeys.CycleVisibleStepKey, true, false, false, 0, 0, null, layers, null, null);
         Assert.That(layers.VisibleStep, Is.EqualTo(3));
         Assert.That(layers.IsVisible(CommonDepth.Damage), Is.False);
         Assert.That(layers.IsVisible(CommonDepth.ScreenMask), Is.True);
 
         // wrap to step 0 (all visible)
-        SceneGameHotkeys.TryHandle(SceneGameHotkeys.CycleVisibleStepKey, true, false, false, 0, 0, null, layers, null, null);
+        SceneGameHotkeys.TryHandle(SceneGameHotkeys.CycleVisibleStepKey, true, false, false, SceneGameHotkeys.NaRegion, 0, null, layers, null, null);
         Assert.That(layers.VisibleStep, Is.EqualTo(0));
         Assert.That(layers.IsVisible(CommonDepth.Dialog), Is.True);
     }
@@ -138,8 +135,10 @@ public sealed class SceneGameHotkeysTests
     [Test]
     public void FormatScreenshotFileName_MatchesClientTimestamp()
     {
-        string name = SceneGameHotkeys.FormatScreenshotFileName(new DateTime(2026, 12, 7, 9, 5, 3), 4);
-        Assert.That(name, Is.EqualTo("20261207_090503_04.jpg"));
+        string jpg = SceneGameHotkeys.FormatScreenshotFileName(new DateTime(2026, 12, 7, 9, 5, 3), 4);
+        Assert.That(jpg, Is.EqualTo("20261207_090503_04.jpg"));
+        string png = SceneGameHotkeys.FormatScreenshotFileName(new DateTime(2026, 12, 7, 9, 5, 3), 4, png: true);
+        Assert.That(png, Is.EqualTo("20261207_090503_04.png"));
     }
 
     [Test]
@@ -197,5 +196,19 @@ public sealed class SceneGameHotkeysTests
         Assert.That(layers.MoviesVisible, Is.True);
         Assert.That(layers.IsVisible(CommonDepth.SystemText), Is.True);
         Assert.That(TriggerVisibleUi.Visible(exp), Is.EqualTo(0), "trigger-hidden UI must remain hidden");
+    }
+
+    [Test]
+    public void PhotoStudioScreenshotRoutesThroughOffThreadGameScreenshot()
+    {
+        var dir = new DirectoryInfo(TestContext.CurrentContext.TestDirectory);
+        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "MS2Godot.sln")))
+            dir = dir.Parent;
+        Assert.That(dir, Is.Not.Null);
+        string src = File.ReadAllText(Path.Combine(dir.FullName, "game/ui/HudScene.PhotoStudio.cs"));
+        Assert.That(src, Does.Contain("TakeGameScreenshot()"),
+            "Photo Studio must delegate to off-thread TakeGameScreenshot with client timestamp naming");
+        Assert.That(src, Does.Not.Contain(".SavePng("), "no synchronous main-thread PNG write in Photo Studio");
+        Assert.That(src, Does.Not.Contain(".SaveJpg("), "no synchronous main-thread JPEG write in Photo Studio");
     }
 }

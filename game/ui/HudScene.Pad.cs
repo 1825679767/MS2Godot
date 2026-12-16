@@ -35,9 +35,14 @@ public partial class HudScene
         if (!PadPoll.Enabled && !shared.Present && !shared.CursorMode && !shared.ClickPending
             && !padCursorShown && !padPickupHeld && !padAttackHeld && !(minimapSide?.PadTabHeld == true)) return;
         var pad = PadPoll.Poll(hudModel?.Keys);
-        if (pad.Present) PadCursor(pad, delta);
-        else ReleasePadClicks(pad);
-        bool cursor = pad.Present && pad.CursorMode;
+        bool photoBlocked = Ms2.Ui.InputBlock.PhotoModeActive;
+        if (pad.Present && !photoBlocked) PadCursor(pad, delta);
+        else
+        {
+            if (photoBlocked) pad.LetGoClicks();
+            ReleasePadClicks(pad);
+        }
+        bool cursor = pad.Present && pad.CursorMode && !photoBlocked;
         if (cursor != padCursorShown) ShowPadCursor(cursor);
         if (pad.Present && !FieldMoveCover.Up && hudModel?.Keys != null)
         {
@@ -92,9 +97,15 @@ public partial class HudScene
     bool PadKeyPressed(int id)
     {
         if (id == 0) return false;
+        var keys = hudModel.Keys;
+        if (Ms2.Ui.InputBlock.PhotoModeActive)
+        {
+            if (!Ms2.Ui.Hud.PhotoModeState.AllowPadButton(true, keys.GetKeyAction(id), CancelAction)) return false;
+            SendPadKey(Key.Escape);
+            return true;
+        }
         if (GamePadMenuOpen && gamePadMenu.KeyPressed(id)) return true;
         if (UiFocus.IsTyping) return false;
-        var keys = hudModel.Keys;
         if (keys.GetKeyAction(id) == CancelAction) { SendPadKey(Key.Escape); return true; }
         if (Ms2Godot.World.NpcTalk.Current?.PadKey(id, keys) == true) return true;   // the open talk window's focus up and down
         bool actions = Ms2.Ui.InputBlock.ActionKeys && !observerActionKeysDisabled;   // FUN_141431fc0
@@ -118,8 +129,9 @@ public partial class HudScene
     /// the live state lost (the field's leave clears the pickup) is put back, as the client's level read of the button would.</summary>
     void PadHeldActions(PadInput pad)
     {
-        bool pick = pad.Present && pad.IsActionKeyDown(PickupAction);
-        bool attack = pad.Present && pad.IsActionKeyDown(AttackAction);
+        bool blocked = Ms2.Ui.InputBlock.PhotoModeActive;
+        bool pick = !blocked && pad.Present && pad.IsActionKeyDown(PickupAction);
+        bool attack = !blocked && pad.Present && pad.IsActionKeyDown(AttackAction);
         if (Net.LiveSession.Instance is not { } live) { padPickupHeld = pick; padAttackHeld = attack; return; }
         if (pick != padPickupHeld || (pick && !live.PickupKeyHeld)) { padPickupHeld = pick; live.PickupKeyHeld = keyPickupHeld || pick; }
         if (attack != padAttackHeld || (attack && !live.AttackKeyHeld)) { padAttackHeld = attack; live.AttackKeyHeld = keyAttackHeld || attack; }

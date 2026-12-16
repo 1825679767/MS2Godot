@@ -45,6 +45,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "chat_timestamp_seconds" => Settings.ChatTimestampSeconds,
         "chat_copy" => Settings.ChatCopy,
         "chat_log_file" => Settings.ChatLogFile,
+        "screenshot_png" => Settings.ScreenshotPng,
         _ => throw new ArgumentException("no experimental option " + key),
     };
 
@@ -67,6 +68,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "chat_timestamp_seconds": Settings.ChatTimestampSeconds = on; break;
             case "chat_copy": Settings.ChatCopy = on; break;
             case "chat_log_file": Settings.ChatLogFile = on; break;
+            case "screenshot_png": Settings.ScreenshotPng = on; break;
         }
     }
 
