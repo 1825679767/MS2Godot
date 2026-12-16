@@ -1183,9 +1183,9 @@ public partial class As3View : Node2D
             if (ev is InputEventMouse && GetViewport() is { } bv) bv.SetInputAsHandled();
             return;
         }
-        // under a field move's loading screen the scene's movies (the HUD, the field's) take no mouse (Ms2.Ui.FieldMoveCover);
+        // under a field move's loading screen or client-only Photo Mode the scene's movies take no mouse or key input;
         // the layers under the root (the message box, the tooltip) still do
-        if (Ms2.Ui.FieldMoveCover.Up && GetTree().CurrentScene is { } scene && scene.IsAncestorOf(this)) return;
+        if ((Ms2.Ui.FieldMoveCover.Up || Ms2.Ui.InputBlock.PhotoModeActive) && GetTree().CurrentScene is { } scene && scene.IsAncestorOf(this)) return;
         // the dispatch (AS3 -> controller -> scene change) can take this view out of the tree: the viewport is taken before it
         var vp = GetViewport();
         // the mouse event's Shift, Control and Alt keys, which the movie's own key events may not have seen

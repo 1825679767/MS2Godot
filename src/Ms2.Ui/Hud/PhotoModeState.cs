@@ -13,7 +13,23 @@ public enum PhotoModeExitReason
     Death,
     PvpOrSurvival,
     CutSceneOrTriggerCamera,
+    SubSceneChanged,
+    Disconnect,
+    RestrictedState,
     SceneLeft,
+}
+
+/// <summary>Decision of the single Photo Mode keyboard choke point.</summary>
+public enum PhotoModeKeyAction
+{
+    /// <summary>Photo Mode is inactive; continue normal HUD/world input dispatch.</summary>
+    PassThrough,
+    /// <summary>Consume the event so hidden dialogs, chat, minimap, casts, and world inputs never see it.</summary>
+    Consume,
+    /// <summary>Handled by <see cref="SceneGameHotkeys"/> (Photo Mode toggle, Ctrl+T, Ctrl+U, Ctrl+Alt+U, screenshot).</summary>
+    SceneHotkey,
+    /// <summary>Exit Photo Mode immediately on Escape, ahead of any hidden open dialog.</summary>
+    ExitOnEscape,
 }
 
 /// <summary>
@@ -28,8 +44,13 @@ public readonly struct PhotoModeContext
     public bool IsSurvival { get; init; }
     public bool TriggerCameraRunning { get; init; }
     public bool InCutScene { get; init; }
+    public bool InTalk { get; init; }
     public bool IsDead { get; init; }
     public bool InOtherFreeCamera { get; init; }
+    public bool InCubeMode { get; init; }
+    public bool InObserver { get; init; }
+    public bool InFishing { get; init; }
+    public bool InRestrictedMoveState { get; init; }
     public int SubScene { get; init; }
 }
 
@@ -66,15 +87,35 @@ public sealed class PhotoModeState
         if (ctx.IsDead) return PhotoModeExitReason.Death;
         if (ctx.IsPvp || ctx.IsSurvival) return PhotoModeExitReason.PvpOrSurvival;
         if (ctx.InCutScene || ctx.TriggerCameraRunning) return PhotoModeExitReason.CutSceneOrTriggerCamera;
+        if (ctx.InTalk || (ctx.SubScene != SubSceneId.Field && ctx.SubScene != SubSceneId.UiHidden))
+            return PhotoModeExitReason.SubSceneChanged;
+        if (ctx.InCubeMode || ctx.InObserver || ctx.InFishing || ctx.InRestrictedMoveState)
+            return PhotoModeExitReason.RestrictedState;
         return PhotoModeExitReason.None;
     }
+
+    /// <summary>Single keyboard choke point while Photo Mode is active: only <see cref="SceneGameHotkeys"/> and Escape
+    /// exit run; all other keys (including hidden dialogs, chat, minimap, fishing, pickup, casts, and key releases) are
+    /// consumed without acting in the world or sending packets.</summary>
+    public static PhotoModeKeyAction DecideKeyInput(bool photoModeActive, bool pressed, bool echo, bool isEscape, bool isSceneHotkey)
+    {
+        if (!photoModeActive) return PhotoModeKeyAction.PassThrough;
+        if (!pressed || echo) return PhotoModeKeyAction.Consume;
+        if (isSceneHotkey) return PhotoModeKeyAction.SceneHotkey;
+        if (isEscape) return PhotoModeKeyAction.ExitOnEscape;
+        return PhotoModeKeyAction.Consume;
+    }
+
+    /// <summary>Single gamepad button choke point while Photo Mode is active: only the cancel action may run (to exit
+    /// Photo Mode); every other pad shortcut, menu, craft toggle, or cast is dropped.</summary>
+    public static bool AllowPadButton(bool photoModeActive, long actionId, long cancelActionId) =>
+        !photoModeActive || (cancelActionId != 0 && actionId == cancelActionId);
 
     /// <summary>Whether Photo Mode may be entered from the current state.</summary>
     public static bool CanEnter(in PhotoModeContext ctx) =>
         !ctx.InputBlocked
         && !ctx.InOtherFreeCamera
-        && DisallowedReason(in ctx) == PhotoModeExitReason.None
-        && (ctx.SubScene == SubSceneId.Field || ctx.SubScene == SubSceneId.UiHidden);
+        && DisallowedReason(in ctx) == PhotoModeExitReason.None;
 
     /// <summary>Enters Photo Mode when <see cref="CanEnter"/> allows it; returns true when entered.</summary>
     public bool TryEnter(in PhotoModeContext ctx, MovieLayers layers, Action<bool> setCamera)

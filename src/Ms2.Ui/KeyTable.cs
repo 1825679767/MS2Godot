@@ -241,6 +241,7 @@ public sealed class KeyTable : IKeyTable
         }
         IsDirty = true;
         RebuildActionKeyMaps();
+        ClearConflictingPhotoModeKeys();
         if (sendToServer) SendKeysToServer();
         return true;
     }
@@ -312,6 +313,7 @@ public sealed class KeyTable : IKeyTable
     public bool SetKeyBindingAndSync(int key, int type, long code, int slot, int priority)
     {
         if (!SetBinding(key, type, code, slot, priority)) return false;
+        if (code != 0) ClearPhotoModeKey(key);
         IsDirty = true;
         if (!Locked && TryGetBinding(key, out var primary))
         {
@@ -359,10 +361,22 @@ public sealed class KeyTable : IKeyTable
             if (padKind != null) LoadDefaultPadKeys(padKind() == 2 ? 2 : 1);
         }
         else foreach (var b in t.Bindings) SetBinding(b.Key, b.Type, b.Code, b.Slot, b.Priority);
-        // Never shadow an existing server binding with the default Photo Mode key unless the player customized it.
-        if (!photoModeCustom && photoModePrimary != 0 && byId.TryGetValue(photoModePrimary, out var dp) && dp.Code != 0)
-            photoModePrimary = 0;
+        // Never allow a client-only Photo Mode binding (default or custom) to collide with a server binding
+        // after character switch or server table apply.
+        ClearConflictingPhotoModeKeys();
         BackupKeys();
+    }
+
+    void ClearConflictingPhotoModeKeys()
+    {
+        if (photoModePrimary != 0 && HasServerBinding(photoModePrimary)) photoModePrimary = 0;
+        if (photoModeSecondary != 0 && HasServerBinding(photoModeSecondary)) photoModeSecondary = 0;
+    }
+
+    bool HasServerBinding(int key)
+    {
+        if (byId.TryGetValue(key, out var k) && k.Code != 0) return true;
+        return PairKeys.TryGetValue(key, out int pair) && byId.TryGetValue(pair, out var pk) && pk.Code != 0;
     }
 
     /// <summary>OnKeyTable mode 0 in the game scene, at its build and for every later KeyTable packet alike: <see cref="Apply"/>, then

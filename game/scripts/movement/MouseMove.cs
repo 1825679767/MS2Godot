@@ -79,7 +79,7 @@ public partial class MouseMove : Node
     public override void _Input(InputEvent e)
     {
         NoteMotion(e);
-        if (Field.Active is { PhotoModeOn: true }) return;
+        if (Ms2.Ui.InputBlock.PhotoModeActive) return;
         if (e is not InputEventMouseButton { ButtonIndex: MouseButton.Left } mb) return;
         var vp = GetViewport();
         var (over, control) = TakesMouse(vp, mb.Position);
@@ -115,6 +115,14 @@ public partial class MouseMove : Node
     {
         gate.Reset();
         Stop();
+    }
+
+    /// <summary>Stops any running click walk and drops any kept mouse interact pick when entering Photo Mode so no
+    /// deferred interact or movement packet fires while Photo Mode is active.</summary>
+    public void ClearForPhotoMode()
+    {
+        ResetToIdle();
+        ClearPick();
     }
 
     /// <summary>The sampled flag of the UI movie (<see cref="Ui.As3View.AnyMouseOverUi"/>), or a Godot Control with a mouse filter
@@ -281,6 +289,7 @@ public partial class MouseMove : Node
 
     public override void _Process(double delta)
     {
+        if (Ms2.Ui.InputBlock.PhotoModeActive) { player.MouseInput = Vector2.Zero; return; }
         if (interact) UpdateHoverCursor(delta);
         if (interact && pick != Ms2.Ui.MousePick.None)
         {

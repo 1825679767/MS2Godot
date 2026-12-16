@@ -2742,6 +2742,21 @@ public partial class HudScene : Node, IUiStageHost
         // the held-state trackers see every key, also while the debug item browser is open: a release that arrives then
         // must not leave the pickup or the left Ctrl held after the window closes
         TrackKeySides(e);     // first: the held reads below and in the frame read the sides it keeps
+        if (PhotoModeActive || Ms2.Ui.InputBlock.PhotoModeActive)
+        {
+            // Single keyboard choke point while Photo Mode is active: only scene hotkeys (Photo Mode toggle, Ctrl+T,
+            // Ctrl+U, Ctrl+Alt+U, screenshot) and Escape exit run, ahead of any hidden open dialog, chat, minimap,
+            // fishing, pickup, camera edit, pad menu, or cast handler. Mouse motion/wheel stay unhandled for Field.
+            if (e is InputEventKey pmKey)
+            {
+                bool sceneHandled = pmKey.Pressed && !pmKey.Echo && SceneGameHotkey(pmKey);
+                var action = Ms2.Ui.Hud.PhotoModeState.DecideKeyInput(true, pmKey.Pressed, pmKey.Echo,
+                    pmKey.Keycode == Key.Escape, sceneHandled);
+                if (action == Ms2.Ui.Hud.PhotoModeKeyAction.ExitOnEscape) ExitPhotoModeOnEscape();
+                if (action != Ms2.Ui.Hud.PhotoModeKeyAction.PassThrough && IsInstanceValid(vp)) vp.SetInputAsHandled();
+            }
+            return;
+        }
         TrackPickupKey(e);
         TrackFishingKey(e);   // UIFishingFloatDialog::vfunc_13: the float game's action key
         MinimapKey(e);        // UIMinimapDialog::vfunc_13: the held minimapExtendView action (Tab)

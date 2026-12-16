@@ -33,14 +33,17 @@ public partial class HudScene
         void OnDamaged(long _) => ExitPhotoMode(PhotoModeExitReason.DamageTaken);
         void OnFieldMove(Ms2.Net.Packets.RequestFieldEnter _) => ExitPhotoMode(PhotoModeExitReason.FieldChange);
         void OnSurvivalStart() => ExitPhotoMode(PhotoModeExitReason.PvpOrSurvival);
+        void OnDisconnected() => ExitPhotoMode(PhotoModeExitReason.Disconnect);
         live.SelfDamaged += OnDamaged;
         live.FieldMoveStarted += OnFieldMove;
         live.MapleSurvival.GameStarted += OnSurvivalStart;
+        live.GameLinkLost += OnDisconnected;
         unwatchPhotoMode = () =>
         {
             live.SelfDamaged -= OnDamaged;
             live.FieldMoveStarted -= OnFieldMove;
             live.MapleSurvival.GameStarted -= OnSurvivalStart;
+            live.GameLinkLost -= OnDisconnected;
         };
     }
 
@@ -58,8 +61,19 @@ public partial class HudScene
 
     void ApplyPhotoModeCamera(bool on)
     {
+        if (on) ClearHeldActionKeysForPhotoMode();
         var f = ActivePhotoField();
         if (f != null) f.SetPhotoModeCamera(on, Settings.PhotoModeRadius);
+    }
+
+    void ClearHeldActionKeysForPhotoMode()
+    {
+        keyPickupHeld = keyAttackHeld = padPickupHeld = padAttackHeld = false;
+        if (Net.LiveSession.Instance is { } live)
+        {
+            live.PickupKeyHeld = false;
+            live.AttackKeyHeld = false;
+        }
     }
 
     PhotoModeContext BuildPhotoModeContext()
@@ -75,9 +89,16 @@ public partial class HudScene
         bool survival = PhotoModeState.IsSurvivalField(mapType, survivalState, SurvivalKillLog != null);
         bool triggerCam = f?.IsTriggerCameraRunning == true;
         bool cutScene = MovieLayerHost.Layers.InCutScene || live?.Movie?.IsPlaying == true;
-        bool dead = live?.Me.Dead == true || (player != null && IsInstanceValid(player) && player.IsDead);
+        bool inTalk = MovieLayerHost.Layers.InTalk || World.NpcTalk.Current?.Open == true;
+        bool validPlayer = player != null && IsInstanceValid(player);
+        bool dead = live?.Me.Dead == true || (validPlayer && player.IsDead);
         bool otherFreeCam = f != null && f.FreeCameraOn && !f.PhotoModeOn;
-        bool hasPlayer = f != null && player != null && IsInstanceValid(player);
+        bool inCubeMode = live?.CubeCraft.InCubeMode == true;
+        bool inObserver = stateObserver.Active || (validPlayer && player.State == Player.MoveState.Observer);
+        bool inFishing = live?.Fishing.Fishing == true || (validPlayer && player.State == Player.MoveState.Fishing);
+        bool restrictedMove = validPlayer && player.State is Player.MoveState.Observer
+            or Player.MoveState.WaitingSelect or Player.MoveState.Banner or Player.MoveState.Fishing;
+        bool hasPlayer = f != null && validPlayer;
         return new PhotoModeContext
         {
             HasFieldAndPlayer = hasPlayer,
@@ -86,8 +107,13 @@ public partial class HudScene
             IsSurvival = survival,
             TriggerCameraRunning = triggerCam,
             InCutScene = cutScene,
+            InTalk = inTalk,
             IsDead = dead,
             InOtherFreeCamera = otherFreeCam,
+            InCubeMode = inCubeMode,
+            InObserver = inObserver,
+            InFishing = inFishing,
+            InRestrictedMoveState = restrictedMove,
             SubScene = MovieLayerHost.Layers.CurrentSubScene,
         };
     }

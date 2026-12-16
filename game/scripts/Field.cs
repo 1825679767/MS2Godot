@@ -639,6 +639,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         Net.RemotePc.CameraTurnGate = static pc => Active?.RemoteCameraLetsTurn(pc) ?? true;
         // Unk_PCMove::FUN_141683ef0's camera term (unit_141682f80.cpp:515): the active field's camera mode (Ms2.Ui.InputBlock),
         // also holding own movement/cast keys while client-only Photo Mode moves the free camera.
+        Ms2.Ui.InputBlock.PhotoMode = static () => Active is { PhotoModeOn: true };
         Ms2.Ui.InputBlock.OwnCameraAllowsMove = static () => Active is not { PhotoModeOn: true } && (Active?.TriggerCamera?.AllowsMove ?? true);
         OnFieldBuilt(builder, map, fieldName);
         Built?.Invoke(this, builder);
@@ -1735,9 +1736,9 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         if (on)
         {
             photoModePending = true;
-            photoModeRadius = maxRadius > 0f ? maxRadius : ToolCameraMode.DefaultPhotoModeRadius;
+            photoModeRadius = ToolCameraMode.ClampPhotoModeRadius(maxRadius);
             freeMouseX = freeMouseY = 0;
-            mouseMove?.ResetToIdle();
+            mouseMove?.ClearForPhotoMode();
             return;
         }
         photoModePending = false;

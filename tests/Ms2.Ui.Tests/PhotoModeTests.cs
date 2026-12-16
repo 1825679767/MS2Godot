@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using Maple2.PacketLib.Tools;
 using Ms2.Formats.Options;
 using Ms2.Formats.Pack;
 using Ms2.Net.Packets;
@@ -324,6 +326,203 @@ public sealed class PhotoModeTests
         Assert.That(serverPackets, Is.Zero, "zero server KeyTable packets on Photo Mode rebind");
     }
 
+    [Test]
+    public void ExitsOnNpcTalkNonFieldSubScenesAndDisconnect()
+    {
+        var layers = new MovieLayers();
+        var state = new PhotoModeState();
+        bool cam = false;
+        void SetCam(bool on) => cam = on;
+        var ok = SafeFieldContext();
+
+        // 1. NPC Talk (EnterTalk + InTalk/SubSceneId.Talk)
+        Assert.That(state.TryEnter(in ok, layers, SetCam), Is.True);
+        layers.EnterTalk();
+        var talkCtx = ok with { InTalk = true, SubScene = layers.CurrentSubScene };
+        Assert.That(state.Tick(in talkCtx, layers, SetCam), Is.EqualTo(PhotoModeExitReason.SubSceneChanged));
+        Assert.That((state.Active, cam, layers.MoviesVisible, layers.CurrentSubScene),
+            Is.EqualTo((false, false, true, SubSceneId.Talk)));
+        layers.LeaveTalk();
+
+        // 2. BeautyShop sub-scene
+        Assert.That(state.TryEnter(in ok, layers, SetCam), Is.True);
+        layers.EnterSubScene(SubSceneId.BeautyShop);
+        var beautyCtx = ok with { SubScene = layers.CurrentSubScene };
+        Assert.That(state.Tick(in beautyCtx, layers, SetCam), Is.EqualTo(PhotoModeExitReason.SubSceneChanged));
+        Assert.That((state.Active, cam, layers.MoviesVisible, layers.CurrentSubScene),
+            Is.EqualTo((false, false, true, SubSceneId.BeautyShop)));
+        layers.LeaveSubScene(SubSceneId.BeautyShop);
+
+        // 3. MiniGame sub-scene
+        Assert.That(state.TryEnter(in ok, layers, SetCam), Is.True);
+        layers.EnterSubScene(SubSceneId.MiniGame);
+        var miniCtx = ok with { SubScene = layers.CurrentSubScene };
+        Assert.That(state.Tick(in miniCtx, layers, SetCam), Is.EqualTo(PhotoModeExitReason.SubSceneChanged));
+        Assert.That((state.Active, cam, layers.MoviesVisible, layers.CurrentSubScene),
+            Is.EqualTo((false, false, true, SubSceneId.MiniGame)));
+        layers.LeaveSubScene(SubSceneId.MiniGame);
+
+        // 4. InstanceEntry sub-scene
+        Assert.That(state.TryEnter(in ok, layers, SetCam), Is.True);
+        layers.EnterSubScene(SubSceneId.InstanceEntry);
+        var instCtx = ok with { SubScene = layers.CurrentSubScene };
+        Assert.That(state.Tick(in instCtx, layers, SetCam), Is.EqualTo(PhotoModeExitReason.SubSceneChanged));
+        Assert.That((state.Active, cam, layers.MoviesVisible, layers.CurrentSubScene),
+            Is.EqualTo((false, false, true, SubSceneId.InstanceEntry)));
+        layers.LeaveSubScene(SubSceneId.InstanceEntry);
+
+        // 5. Clean disconnect (GameLinkLost -> Disconnect)
+        Assert.That(state.TryEnter(in ok, layers, SetCam), Is.True);
+        Assert.That(state.Exit(PhotoModeExitReason.Disconnect, layers, SetCam), Is.True);
+        Assert.That((state.Active, cam, layers.MoviesVisible, state.LastExitReason),
+            Is.EqualTo((false, false, true, PhotoModeExitReason.Disconnect)));
+    }
+
+    [Test]
+    public void RefusesEntryAndExitsOnCubeModeObserverFishingWaitingSelectAndBanner()
+    {
+        var restricted = new (string Name, PhotoModeContext Ctx)[]
+        {
+            ("cube mode", SafeFieldContext() with { InCubeMode = true }),
+            ("observer", SafeFieldContext() with { InObserver = true }),
+            ("fishing", SafeFieldContext() with { InFishing = true }),
+            ("restricted move state", SafeFieldContext() with { InRestrictedMoveState = true }),
+            ("in talk", SafeFieldContext() with { InTalk = true }),
+        };
+
+        var ok = SafeFieldContext();
+        foreach (var (name, badCtx) in restricted)
+        {
+            var layers = new MovieLayers();
+            var state = new PhotoModeState();
+            bool cam = false;
+            void SetCam(bool on) => cam = on;
+
+            Assert.That(state.TryEnter(in badCtx, layers, SetCam), Is.False, "refuse entry: " + name);
+            Assert.That(state.Active, Is.False, name);
+
+            Assert.That(state.TryEnter(in ok, layers, SetCam), Is.True, "enter clean before " + name);
+            var tickCtx = badCtx with { SubScene = layers.CurrentSubScene };
+            var expected = badCtx.InTalk ? PhotoModeExitReason.SubSceneChanged : PhotoModeExitReason.RestrictedState;
+            Assert.That(state.Tick(in tickCtx, layers, SetCam), Is.EqualTo(expected), "exit on tick: " + name);
+            Assert.That((state.Active, cam, layers.MoviesVisible), Is.EqualTo((false, false, true)), name);
+        }
+    }
+
+    [Test]
+    public void KeyboardAndPadChokePointsGateAllInputsWhilePhotoModeActive()
+    {
+        // Inactive: normal pass-through
+        Assert.That(PhotoModeState.DecideKeyInput(false, true, false, true, false), Is.EqualTo(PhotoModeKeyAction.PassThrough));
+        Assert.That(PhotoModeState.AllowPadButton(false, 0x61a81, 0x49409), Is.True);
+
+        // Active: Escape exits Photo Mode ahead of any hidden dialog; scene hotkeys run; all other keys/releases/echoes are consumed
+        Assert.That(PhotoModeState.DecideKeyInput(true, pressed: true, echo: false, isEscape: true, isSceneHotkey: false),
+            Is.EqualTo(PhotoModeKeyAction.ExitOnEscape));
+        Assert.That(PhotoModeState.DecideKeyInput(true, pressed: true, echo: false, isEscape: false, isSceneHotkey: true),
+            Is.EqualTo(PhotoModeKeyAction.SceneHotkey));
+        Assert.That(PhotoModeState.DecideKeyInput(true, pressed: true, echo: false, isEscape: false, isSceneHotkey: false),
+            Is.EqualTo(PhotoModeKeyAction.Consume));
+        Assert.That(PhotoModeState.DecideKeyInput(true, pressed: false, echo: false, isEscape: true, isSceneHotkey: false),
+            Is.EqualTo(PhotoModeKeyAction.Consume));
+        Assert.That(PhotoModeState.DecideKeyInput(true, pressed: true, echo: true, isEscape: true, isSceneHotkey: false),
+            Is.EqualTo(PhotoModeKeyAction.Consume));
+
+        // Active pad choke point: only CancelAction is allowed
+        const long cancel = 0x49409;
+        Assert.That(PhotoModeState.AllowPadButton(true, cancel, cancel), Is.True);
+        Assert.That(PhotoModeState.AllowPadButton(true, 0x61a81, cancel), Is.False, "field dialog shortcut blocked");
+        Assert.That(PhotoModeState.AllowPadButton(true, 0x49401, cancel), Is.False, "attack/cast blocked");
+        Assert.That(PhotoModeState.AllowPadButton(true, 0, cancel), Is.False, "unbound pad button blocked");
+    }
+
+    [Test]
+    [GameData]
+    public void CustomPhotoModeKeyNeverCollidesAfterServerApplyOrMouseControlDefaults()
+    {
+        packs ??= TestData.Packs(DataSets.Dir());
+        var keys = new KeyTable(packs, "en");
+
+        // Character A: custom Photo Mode bound to Inventory key I (0x17) and free key Scroll Lock (0x46)
+        int invKey = keys.FindKeyByActionAndPriority(0x61a81, 0);
+        Assert.That(invKey, Is.Not.Zero);
+        const int freeKey = 0x46;
+        Assert.That(keys.GetKeyAction(freeKey), Is.Zero);
+        keys.SetPhotoModeKeys(invKey, freeKey);
+
+        // Character switch: server sends a mode 0 KeyTable packet where invKey is bound to Inventory (0x61a81)
+        var serverTable = new ServerKeyTable();
+        serverTable.Apply(new ByteReader(ServerKeyTable.Write(0, false,
+            new[] { new KeyBinding(invKey, 2, 0x61a81, 0, 0) }, 0,
+            Array.Empty<IReadOnlyList<(int, QuickSlotEntry)>>())));
+        keys.Apply(serverTable);
+
+        Assert.That(keys.FindKeyByActionAndPriority(KeyTable.PhotoModeAction, 0), Is.Zero,
+            "conflicting custom primary Photo Mode key must be cleared on server Apply");
+        Assert.That(keys.IsKeyBoundToAction(invKey, KeyTable.PhotoModeAction), Is.False);
+        Assert.That(keys.GetKeyAction(invKey), Is.EqualTo(0x61a81), "server binding wins without dual-binding");
+        Assert.That(keys.FindKeyByActionAndPriority(KeyTable.PhotoModeAction, 1), Is.EqualTo(freeKey),
+            "non-conflicting secondary Photo Mode key stays intact");
+
+        // Loading DefaultMouseControlKey.xml: any custom Photo Mode key that collides with a preset binding is cleared
+        keys.SetPhotoModeKeys(invKey, 0);
+        Assert.That(keys.LoadDefaultKeys(KeyTable.DefaultMouseControlKeyPath), Is.True);
+        Assert.That(keys.GetKeyAction(invKey), Is.Not.EqualTo(KeyTable.PhotoModeAction),
+            "mouse control preset must never leave a dual-bound Photo Mode key");
+        Assert.That(keys.FindKeyByActionAndPriority(KeyTable.PhotoModeAction, 0), Is.Zero);
+
+        // Live single-key sync binding onto a custom Photo Mode key also clears the collision
+        keys.SetPhotoModeKeys(freeKey, 0);
+        Assert.That(keys.IsKeyBoundToAction(freeKey, KeyTable.PhotoModeAction), Is.True);
+        Assert.That(keys.SetKeyBindingAndSync(freeKey, 2, 0x61a81, 0, 0), Is.True);
+        Assert.That(keys.IsKeyBoundToAction(freeKey, KeyTable.PhotoModeAction), Is.False);
+        Assert.That(keys.GetKeyAction(freeKey), Is.EqualTo(0x61a81));
+    }
+
+    [Test]
+    public void GameChokePointsWireDisconnectAndPhotoModeInputGate()
+    {
+        string root = RepoRoot();
+        string photoModeCs = File.ReadAllText(Path.Combine(root, "game/ui/HudScene.PhotoMode.cs"));
+        Assert.That(photoModeCs, Does.Contain("live.GameLinkLost += OnDisconnected"));
+        Assert.That(photoModeCs, Does.Contain("live.GameLinkLost -= OnDisconnected"));
+
+        string hudCs = File.ReadAllText(Path.Combine(root, "game/ui/HudScene.cs"));
+        int gatePos = hudCs.IndexOf("PhotoModeState.DecideKeyInput", StringComparison.Ordinal);
+        int pickupPos = hudCs.IndexOf("TrackPickupKey(e);", StringComparison.Ordinal);
+        int dialogPos = hudCs.IndexOf("DialogKeys(e)", StringComparison.Ordinal);
+        Assert.That(gatePos, Is.GreaterThan(0), "HudScene._Input must route through PhotoModeState.DecideKeyInput");
+        Assert.That(gatePos, Is.LessThan(pickupPos), "Photo Mode choke point must precede TrackPickupKey/Minimap/Chat/DialogKeys");
+        Assert.That(gatePos, Is.LessThan(dialogPos));
+
+        string padCs = File.ReadAllText(Path.Combine(root, "game/ui/HudScene.Pad.cs"));
+        Assert.That(padCs, Does.Contain("InputBlock.PhotoModeActive"));
+        Assert.That(padCs, Does.Contain("PhotoModeState.AllowPadButton"));
+
+        string popupCs = File.ReadAllText(Path.Combine(root, "game/ui/HudScene.FieldPopup.cs"));
+        Assert.That(popupCs, Does.Contain("InputBlock.PhotoModeActive"));
+
+        string cubeCs = File.ReadAllText(Path.Combine(root, "game/net/LiveSession.CubeLift.cs"));
+        Assert.That(cubeCs, Does.Contain("InputBlock.PhotoModeActive"));
+
+        string mouseCs = File.ReadAllText(Path.Combine(root, "game/scripts/movement/MouseMove.cs"));
+        Assert.That(mouseCs, Does.Contain("ClearForPhotoMode"));
+        Assert.That(mouseCs, Does.Contain("ClearPick();"));
+        Assert.That(mouseCs, Does.Contain("InputBlock.PhotoModeActive"));
+
+        string as3Cs = File.ReadAllText(Path.Combine(root, "game/ui/As3View.cs"));
+        Assert.That(as3Cs, Does.Contain("InputBlock.PhotoModeActive"));
+    }
+
+    static string RepoRoot()
+    {
+        var dir = new DirectoryInfo(TestContext.CurrentContext.TestDirectory);
+        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "MS2Godot.sln")))
+            dir = dir.Parent;
+        Assert.That(dir, Is.Not.Null, "MS2Godot.sln not found above test directory");
+        return dir.FullName;
+    }
+
     sealed class KeyPageHost : IGameOptionDialogHost, IOptionTab
     {
         public IReadOnlyList<KeyRow> LastRows { get; private set; }
@@ -417,5 +616,45 @@ public sealed class PhotoModeTests
         public bool SetClipShown(string name, bool shown) => false;
         public bool SetResolutionRows(string name, IReadOnlyList<ResolutionRow> rows, int selected) => false;
         public int GetResolution(int tabType) => -1;
+    }
+}
+
+[NonParallelizable]   // sets process-wide InputBlock.PhotoMode hook
+public sealed class PhotoModeInputBlockTests
+{
+    Func<bool> savedPhotoMode;
+    bool photoModeOn;
+
+    [SetUp]
+    public void SetUp()
+    {
+        savedPhotoMode = InputBlock.PhotoMode;
+        photoModeOn = false;
+        InputBlock.PhotoMode = () => photoModeOn;
+    }
+
+    [TearDown]
+    public void TearDown()
+    {
+        InputBlock.PhotoMode = savedPhotoMode;
+    }
+
+    [Test]
+    public void PhotoModeActiveGatesOwnKeysClickedKeysRideeActionKeysAndInteract()
+    {
+        Assert.That(InputBlock.PhotoModeActive, Is.False);
+        Assert.That(InputBlock.OwnKeysBlocked, Is.False);
+        Assert.That(InputBlock.ClickedKeyBlocked, Is.False);
+        Assert.That(InputBlock.RideeKeysBlocked, Is.False);
+        Assert.That(InputBlock.ActionKeys, Is.True);
+        Assert.That(InputBlock.InteractKeyRuns(SubSceneId.Field, dead: false, ownStateFlags: 0), Is.True);
+
+        photoModeOn = true;
+        Assert.That(InputBlock.PhotoModeActive, Is.True);
+        Assert.That(InputBlock.OwnKeysBlocked, Is.True);
+        Assert.That(InputBlock.ClickedKeyBlocked, Is.True);
+        Assert.That(InputBlock.RideeKeysBlocked, Is.True);
+        Assert.That(InputBlock.ActionKeys, Is.False);
+        Assert.That(InputBlock.InteractKeyRuns(SubSceneId.Field, dead: false, ownStateFlags: 0), Is.False);
     }
 }

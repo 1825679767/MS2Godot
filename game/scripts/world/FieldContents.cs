@@ -919,7 +919,7 @@ public partial class FieldContents : Node3D
     /// (Unk_ActionKeyManager::ActivateCurrentAction) as the key does.</summary>
     public void ActivateCurrentAction()
     {
-        if (offline || player == null || moving) return;
+        if (offline || player == null || moving || Ms2.Ui.InputBlock.PhotoModeActive) return;
         bool cubeMode = Ms2Godot.Net.LiveSession.Instance is { } cs && cs.CubeCraft.InCubeMode;
         RunCurrentAction(FieldPortals.ToMs2(player.GlobalPosition), cubeMode);
     }
