@@ -860,10 +860,10 @@ public partial class FieldContents : Node3D
                 RefreshActionTooltip();
             }
             LiveInteractTick(playerMs2, player.State != Player.MoveState.Idle);
-            if (!pressed) return;
-            if (talk != null && talk.Open) { talk.ActionKey(); return; }
-            if (!ActionKeyRuns()) return;   // UISceneGamePlay::vfunc_14 (uiscenegame.cpp:1112-1115): field scene, alive, no state flag
-            RunCurrentAction(playerMs2, cubeMode);
+            if (!action) return;
+            if (talk != null && talk.Open) { if (pressed) talk.ActionKey(); return; }
+            if (!ActionKeyRuns()) return;   // UISceneGamePlay::vfunc_14 / UISceneGame::vfunc_13 (uiscenegame.cpp:1112-1115, :1429-1436): field scene, alive, no state flag
+            RunCurrentAction(playerMs2, cubeMode, fromKey: true, pressed: pressed);
             return;
         }
         if (talk != null && talk.Open) { if (pressed) talk.ActionKey(); return; }
@@ -902,16 +902,28 @@ public partial class FieldContents : Node3D
     {
         if (offline || player == null || moving || Ms2.Ui.InputBlock.PhotoModeActive) return;
         bool cubeMode = Ms2Godot.Net.LiveSession.Instance is { } cs && cs.CubeCraft.InCubeMode;
-        RunCurrentAction(FieldPortals.ToMs2(player.GlobalPosition), cubeMode);
+        RunCurrentAction(FieldPortals.ToMs2(player.GlobalPosition), cubeMode, fromKey: false, pressed: true);
     }
 
-    void RunCurrentAction(Ms2.Formats.Model.Vec3 playerMs2, bool cubeMode)
+    void RunCurrentAction(Ms2.Formats.Model.Vec3 playerMs2, bool cubeMode, bool fromKey, bool pressed)
     {
-        // ActivateCurrentAction (actionkeyobject.cpp:619-620): with an item held (GetHeldItem) the key does nothing
-        bool held = Ms2Godot.Net.LiveSession.Instance is { } hs && hs.HeldItem.Held;
-        var target = actionKeys.OnPress(heldItem: held);
-        bool fishingMap = Ms2Godot.Net.LiveSession.Instance is { Fishing.Fishing: true };
-        if (held || !actionKeys.InActiveMap(cubeMode, fishingMap)) return;
+        var ls = Ms2Godot.Net.LiveSession.Instance;
+        bool held = ls != null && ls.HeldItem.Held;
+        bool fishingMap = ls is { Fishing.Fishing: true };
+        Ms2.Ui.ActionKeyTarget target;
+        if (fromKey)
+        {
+            // UISceneGame::vfunc_13 (uiscenegame.cpp:1429-1436): TryActivateCurrentAction runs hold-enabled actions
+            // (InteractNpcAction 0x11, vfunc_11() == true) while 0x493e2 is held; every other action runs on pressed only.
+            int code = ls != null ? ls.ActionKeyCode(actionKeys.Current) : Ms2.Ui.Hud.ActionTooltipController.NoAction;
+            target = actionKeys.OnKey(down: true, pressed: pressed, actionCode: code, heldItem: held, cubeMode: cubeMode, fishingMap: fishingMap);
+        }
+        else
+        {
+            // ActivateCurrentAction (actionkeyobject.cpp:619-620): with an item held (GetHeldItem) the click does nothing
+            target = !held && actionKeys.InActiveMap(cubeMode, fishingMap) ? actionKeys.OnPress(heldItem: false) : Ms2.Ui.ActionKeyTarget.None;
+        }
+        if (target == Ms2.Ui.ActionKeyTarget.None) return;
         switch (target)
         {
             case Ms2.Ui.ActionKeyTarget.FunctionCube: if (Ms2Godot.Net.LiveSession.Instance is { } fcs) fcs.UseFunctionCube(); break;

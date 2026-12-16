@@ -277,4 +277,77 @@ public class LiveInteractNpcTests
         long allocated = Alloc.Least(() => { for (int i = 0; i < 600; i++) { live.Poll(pos); live.Tick(pos, false); } });
         Assert.That(allocated, Is.EqualTo(0), $"Poll+Tick allocated {allocated} B over 600 frames");
     }
+
+    /// <summary>
+    /// UISceneGame::vfunc_13 (@0x141aca870, uiscenegame.cpp:1429-1436) + Unk_ActionKeyManager::TryActivateCurrentAction
+    /// (@0x140953410, actionkeyobject.cpp:628-645): sweeps all 25 registered action codes; only InteractNpcAction (0x11,
+    /// vfunc_11 @0x140967a50) repeats while the action key is held. Holding across two casts completes both without
+    /// releasing the key, does not restart mid-cast, and allocates 0 B/frame while held.
+    /// </summary>
+    [Test]
+    public void HoldingActionKeyRepeatsInteractNpcOnlyAndAllocatesNothing()
+    {
+        int[] allRegistered =
+        {
+            0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09,
+            0x0c, 0x0d, 0x0e, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16,
+            0x18, 0x19, 0x1a, 0x1b, 0x1c,
+        };
+        var poll = new ActionKeyPoll { Current = ActionKeyTarget.Interact };
+        int holdEnabled = 0;
+        foreach (int code in allRegistered)
+        {
+            bool expected = code == 0x11;
+            Assert.That(ActionKeyPoll.HoldEnabled(code), Is.EqualTo(expected), $"action code 0x{code:x}");
+            var heldTarget = poll.OnKey(down: true, pressed: false, actionCode: code, heldItem: false, cubeMode: false);
+            Assert.That(heldTarget, Is.EqualTo(expected ? ActionKeyTarget.Interact : ActionKeyTarget.None),
+                $"held action 0x{code:x}");
+            var pressTarget = poll.OnKey(down: true, pressed: true, actionCode: code, heldItem: false, cubeMode: false);
+            Assert.That(pressTarget, Is.EqualTo(ActionKeyTarget.Interact), $"fresh press 0x{code:x}");
+            if (expected) holdEnabled++;
+        }
+        Assert.That(holdEnabled, Is.EqualTo(1), "only InteractNpcAction (0x11) overrides vfunc_11");
+
+        // Hold action key continuously across two sequential InteractNpcAction casts
+        var host = new Host();
+        var live = new LiveInteractNpc(host);
+        host.StateFn = () => InteractKey.StateId(null, live, 1);
+        live.Add(9, Row(castMs: 500), talkable: true, new Vec3(80, 0, 0));
+        Assert.That(live.Poll(Origin), Is.True);
+
+        // Rising edge starts cast 1
+        Assert.That(poll.OnKey(down: true, pressed: true, actionCode: 0x11, heldItem: false, cubeMode: false),
+            Is.EqualTo(ActionKeyTarget.Interact));
+        Assert.That(live.Use(), Is.True);
+        Assert.That(host.Casts, Is.EqualTo(1));
+
+        // While casting (state 0x1a), holding does not restart cast and allocates 0 B
+        long alloc = Alloc.Least(() =>
+        {
+            for (int i = 0; i < 300; i++)
+            {
+                if (poll.OnKey(down: true, pressed: false, actionCode: 0x11, heldItem: false, cubeMode: false) == ActionKeyTarget.Interact)
+                    live.Use();
+                live.Tick(Origin, false);
+            }
+        });
+        Assert.That(alloc, Is.EqualTo(0), $"held mid-cast allocated {alloc} B over 300 frames");
+        Assert.That(host.Casts, Is.EqualTo(1), "mid-cast hold does not restart cast");
+        Assert.That(host.Sent, Is.Empty);
+
+        // Cast 1 finishes -> sends packet 1 and returns to state 1
+        live.OnCastingFinished();
+        live.Tick(Origin, false);
+        Assert.That(host.Sent, Has.Count.EqualTo(1));
+        Assert.That(live.IsCasting, Is.False);
+
+        // Next frame with key still held (pressed: false) immediately starts cast 2
+        Assert.That(poll.OnKey(down: true, pressed: false, actionCode: 0x11, heldItem: false, cubeMode: false),
+            Is.EqualTo(ActionKeyTarget.Interact));
+        Assert.That(live.Use(), Is.True, "held key starts second InteractNpc cast without releasing");
+        Assert.That(host.Casts, Is.EqualTo(2));
+        live.OnCastingFinished();
+        live.Tick(Origin, false);
+        Assert.That(host.Sent, Has.Count.EqualTo(2));
+    }
 }
