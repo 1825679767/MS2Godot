@@ -207,6 +207,28 @@ public class RegionTelegraphTests
         Assert.That(after - before, Is.EqualTo(0), "RegionTelegraphFill.Update must allocate 0 bytes per tick");
     }
 
+    [Test]
+    public void AoeTelegraphShader_HasNoDerivativesAfterDiscard()
+    {
+        var dir = new DirectoryInfo(TestContext.CurrentContext.TestDirectory);
+        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "MS2Godot.sln"))) dir = dir.Parent;
+        Assert.That(dir, Is.Not.Null, "repo root not found");
+        string src = File.ReadAllText(Path.Combine(dir.FullName, "game", "scripts", "world", "AoeTelegraphProjector.cs"));
+        int start = src.IndexOf("public const string ShaderCode = @\"", StringComparison.Ordinal);
+        Assert.That(start, Is.GreaterThan(0));
+        int bodyStart = src.IndexOf('\n', start) + 1;
+        int bodyEnd = src.IndexOf("\";", bodyStart, StringComparison.Ordinal);
+        Assert.That(bodyEnd, Is.GreaterThan(bodyStart));
+        string shader = src[bodyStart..bodyEnd];
+        // Strip single-line comments so comments mentioning derivative functions are ignored.
+        var clean = System.Text.RegularExpressions.Regex.Replace(shader, "//.*", "");
+        int firstDiscard = clean.IndexOf("discard", StringComparison.Ordinal);
+        Assert.That(firstDiscard, Is.GreaterThan(0), "expected discard in projection shader");
+        string afterDiscard = clean[firstDiscard..];
+        var hit = System.Text.RegularExpressions.Regex.Match(afterDiscard, @"\b(dFdx|dFdy|fwidth)\b");
+        Assert.That(hit.Success, Is.False, $"Derivative call '{hit.Value}' found after discard in AoeTelegraphProjector.ShaderCode");
+    }
+
     sealed class FakeStore : IExperimentalStore
     {
         public readonly Dictionary<string, bool> Values = new();

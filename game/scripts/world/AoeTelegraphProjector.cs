@@ -84,20 +84,26 @@ void vertex() {
 void fragment() {
     float depth = texture(depth_tex, SCREEN_UV).r;
 #if CURRENT_RENDERER == RENDERER_COMPATIBILITY
-    if (depth >= 0.999999) discard;
+    bool is_sky = depth >= 0.999999;
     float ndc_z = depth * 2.0 - 1.0;
 #else
-    if (depth <= 0.000001) discard;
+    bool is_sky = depth <= 0.000001;
     float ndc_z = depth;
 #endif
     vec4 ndc = vec4(SCREEN_UV * 2.0 - 1.0, ndc_z, 1.0);
     vec4 view_pos = INV_PROJECTION_MATRIX * ndc;
     view_pos.xyz /= view_pos.w;
 
-    // Early local-box reject before derivative / SDF work (Vulkan demote-to-helper keeps derivatives valid inside).
+    // Reconstruct geometric normal and planar pixel footprint BEFORE any discard so all 2x2 quad lanes
+    // are active across Forward+ and Compatibility (OpenGL) renderers.
+    vec3 cr = cross(dFdy(view_pos.xyz), dFdx(view_pos.xyz));
     vec4 vp = vec4(view_pos.xyz, 1.0);
     vec3 lp = vec3(dot(inv_m0, vp), dot(inv_m1, vp), dot(inv_m2, vp));
-    if (abs(lp.x) > 0.5 || abs(lp.y) > 0.5 || abs(lp.z) > 0.5) discard;
+    vec2 dp_dx = dFdx(lp.xz) * v_size;
+    vec2 dp_dy = dFdy(lp.xz) * v_size;
+    float aa_world = clamp(max(length(dp_dx), length(dp_dy)), 1.5, 16.0);
+
+    if (is_sky || abs(lp.x) > 0.5 || abs(lp.y) > 0.5 || abs(lp.z) > 0.5) discard;
 
     int shape = int(v_custom.x + 0.5);
     float fill_p = v_custom.y;
@@ -135,11 +141,10 @@ void fragment() {
     }
 
     if (sdf > 12.0) discard;
-    float aa = max(fwidth(sdf), 1.5);
+    float aa = aa_world;
     float inside = 1.0 - smoothstep(-aa, aa, sdf);
     if (inside <= 0.001) discard;
 
-    vec3 cr = cross(dFdy(view_pos.xyz), dFdx(view_pos.xyz));
     float cr_len = length(cr);
     float up_dot = cr_len > 1e-5 ? abs(dot(cr, VIEW_MATRIX[1].xyz)) / cr_len : 1.0;
     float top_mask = smoothstep(0.35, 0.65, up_dot);
@@ -155,7 +160,7 @@ void fragment() {
     float ring = 0.0;
     if (fill_p >= 0.0) {
         float fp = clamp(fill_p, 0.0, 1.0);
-        float p_aa = max(fwidth(prog), 0.015);
+        float p_aa = clamp(aa_world / max(min_dim * 0.5, 1.0), 0.015, 0.12);
         float filled = 1.0 - smoothstep(fp - p_aa, fp + p_aa, prog);
         float ring_w = max(0.055, p_aa * 2.5);
         ring = smoothstep(fp - ring_w - p_aa, fp - ring_w * 0.3, prog) * filled;
