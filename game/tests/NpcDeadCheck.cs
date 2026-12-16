@@ -15,7 +15,8 @@ namespace Ms2Godot.Tests;
 /// - FieldDeadNpc makes the first dead (vfunc_125(1)), the body stays, a second one changes nothing;
 /// - FieldRemoveNpc drops it.
 /// - FieldAddNpc for an object id already present raises the old npc's Removed before the new one replaces it.
-/// - the hold key's search (WorldService::FindNearestActor) finds a live npc's Hold_PointNN node and skips a dead one.
+/// - the hold key's search (WorldService::FindNearestActor) finds a live npc's Hold_PointNN node and skips a dead one; a live
+///   npc without such a node is passed before its player is settled or its bake posed.
 /// - The HP stat before its last change (FUN_141670a60, the kill count's and target bar's read) is 0 at spawn and the old
 ///   current after a changed SetHp.
 /// - An hp 0 stat never kills the npc (the client's OnStat runs no death): it stands, however long, until a hit record kills
@@ -57,6 +58,15 @@ public partial class NpcDeadCheck : Node3D
         Check(npcs.IsDead(2), "npc with the dead flag is alive");
         Check(npcs.Deaths == 1, $"deaths {npcs.Deaths} after the adds");
         HoldNodes(npcs, Check);
+        // a live npc without a hold node is passed before the search settles its player or poses its bake: of npc 1
+        // (a hold node), 2 (dead) and 3 (no hold node) only npc 1 is settled
+        npcs.Add(new NpcAddedEvent(0, Npc(3, false)));
+        int settles = NpcLayer.HoldSettles;
+        float best3 = float.MaxValue; int got3 = 0; string node3 = null;
+        npcs.NearestHold(default, float.MaxValue, ref best3, ref got3, ref node3);
+        Check(NpcLayer.HoldSettles - settles == 1 && got3 == 1, $"npc hold: {NpcLayer.HoldSettles - settles} npcs settled (want npc 1 only), pick {got3}");
+        npcs.Remove(3, false);
+        Check(npcs.Count == 2, $"count {npcs.Count} after the hold check");
         npcs.Remove(1, true);
         Check(npcs.IsDead(1) && npcs.Count == 2, "FieldDeadNpc did not kill and keep the npc");
         npcs.Remove(1, true);
