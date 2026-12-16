@@ -782,6 +782,7 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
         bgmName = c.BgmName;
         BgmCue = c.BgmCue;
         if (c.GateHold) gateHold = true;
+        if (soundMusicFade.IsFading) MusicVolume = c.MusicVolume;
         ApplyPlayerGains();
         for (int i = 0; i < musicPlayers.Length; i++)
         {
