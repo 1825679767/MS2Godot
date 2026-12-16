@@ -720,6 +720,7 @@ public partial class FieldFade : Node
         if (!NearSphere(from, dir, t.Centre, t.Radius)) return false;
         foreach (var d in t.Draws)
         {
+            if (!GodotObject.IsInstanceValid(d.Parent) || !d.Parent.IsVisibleInTree()) continue;
             // while a fade holds it, its own transform; hidden otherwise (a state, a trigger, the other model of an interact
             // mesh, or a zero basis from any other draw switch): not drawn, so not picked
             Transform3D xf;
@@ -887,7 +888,8 @@ public partial class FieldFade : Node
             var el = new Element { Alpha = 0.3f, Start = now };
             foreach (var d in t.Draws)
             {
-                // a hidden draw (a state, a trigger, an interact mesh's other model) is not drawn, so not faded
+                // a hidden draw (an out-of-area/away placed cube, a state, a trigger, an interact mesh's other model) is not drawn, so not faded
+                if (!GodotObject.IsInstanceValid(d.Parent) || !d.Parent.IsVisibleInTree()) continue;
                 if (TriggerFade.Hidden(d.Mm, d.Index) || InstanceRows.Transform(d.Mm, d.Index).Basis.Determinant() == 0) continue;
                 // only a mesh whose active material is an MS2StandardMaterial gets a TransparencyStandardMaterial
                 // (bgtransparencymgr.cpp:517-520); any other (MS2GlassMaterial, no material) keeps its own draw

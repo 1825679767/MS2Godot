@@ -423,9 +423,7 @@ public sealed class FieldInteractDraws
     /// SetEntityHighlight(m_id, on, 1, false) (util.cpp:1426-1435) on the placed function cube the action key polled
     /// (GitHub issue #174: a speaker or disco ball in reach had no outline). Whatever draws the cube (its MultiMesh copies,
     /// the props' self-animating model or its KFM actor) gets green outline copies as its own children, so they move and
-    /// go with it; built only on a change.
-    /// STILL-OPEN: a cube whose node is swapped while it is highlighted (its actor spawned late, FieldCubes.BindSpawner)
-    /// loses the outline until the poll highlights another cube.
+    /// go with it; built only on a change, and refreshed when the cube's node is replaced or removed (<see cref="RefreshPlaced"/>).
     /// </summary>
     public void HighlightPlaced(int key, bool on)
     {
@@ -440,6 +438,13 @@ public sealed class FieldInteractDraws
             outlinedPlaced[key] = copies;
         }
         UpdateOutline();
+    }
+
+    /// <summary>A placed cube's node was added, replaced (rotate, late actor spawn in FieldCubes.BindSpawner) or removed
+    /// (FieldCubes.NodeChanged): if that cell is highlighted, rebuild its outline copies on the new node or clear the stale entry.</summary>
+    public void RefreshPlaced(int key)
+    {
+        if (outlinedPlaced.ContainsKey(key)) HighlightPlaced(key, PlacedNode?.Invoke(key) != null);
     }
 
     /// <summary>A copy of each drawn MultiMesh instance under <paramref name="root"/> (a placed cube's one-instance copies),

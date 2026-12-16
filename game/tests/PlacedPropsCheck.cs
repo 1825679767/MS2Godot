@@ -37,11 +37,15 @@ public partial class PlacedPropsCheck : Node3D
     const int Fence = 50200996;
     // the Twinkling Starlight Pink Bean Speaker and the Sparkling Disco Ball (function cubes with an on/off KFM)
     const int Speaker = 50400320, DiscoBall = 50400090;
+    // Notice board (ByProps self-animating function cube with noOutline), Toilet (copies-drawn function cube),
+    // DarkWind (KFM function cube with EffectUVDistortionMaskWrap_HO detail slot), Tree (copies-drawn Transparency cube) — all in both data sets
+    const int Notice = 50400242, Toilet = 50400054, DarkWind = 50710013, Tree = 50200005;
 
     readonly List<string> fails = new();
     readonly List<(string Name, Action Act, Action Verify)> steps = new();
     FieldBuilder fb;
     FieldProps props;
+    OffscreenAnimation gate;
     FieldFade fade;
     CubeCellMap cells;
     FieldCubes cubes;
@@ -64,8 +68,13 @@ public partial class PlacedPropsCheck : Node3D
         var map = FieldMap.Load(packs, flats, MapName);
         var assets = AssetIndex.For(packs);
         AddChild(cam = new Camera3D());
+        // point the camera at the plot cells so OffscreenAnimation keeps the placed props in view while testing playback
+        cam.GlobalPosition = new Vector3(-750f, 600f, 1500f);
+        cam.LookAt(new Vector3(-750f, 150f, 750f), Vector3.Up);
         // as Field builds a house: the props take the animated models (FieldContents), the fade is made before the cubes
-        props = new FieldProps(builder);
+        gate = new OffscreenAnimation { Enabled = true };
+        AddChild(gate);
+        props = new FieldProps(builder) { Gate = gate };
         fb = new FieldBuilder(packs, assets, builder) { IndexCubes = true, DrawsInstance = props.TakesModel };
         foreach (var _ in fb.BuildSteps(map)) { }
         AddChild(fb.World);
@@ -81,7 +90,11 @@ public partial class PlacedPropsCheck : Node3D
         cubes.BindSpawner(new FieldNpcs(packs, assets, builder), people);
         draws = new FieldInteractDraws(fb.InteractMeshDraws, fb.Colliders, fb.InteractReactableDraws, fb.InteractColliders)
             { OutlineParent = fb.Visuals, Outline = OutlinePass.Attach(this, cam) };
-        if (!old) draws.PlacedNode = cubes.NodeAt;
+        if (!old)
+        {
+            draws.PlacedNode = cubes.NodeAt;
+            cubes.NodeChanged = draws.RefreshPlaced;
+        }
         GD.Print($"placed props: {MapName}{(old ? ", OLD shape (no props, no fade)" : "")}");
         Steps();
     }
@@ -122,26 +135,39 @@ public partial class PlacedPropsCheck : Node3D
             Expect(fade.Holds(e), "the placed fence is held by its fade");
             Expect(fade.FadingProps(e).Count > 0, $"the placed fence's prop meshes draw the fade ({fade.FadingProps(e).Count})");
         }));
-        steps.Add(("remove", () => { earlyEntity = cubes.EntityAt(early); cells.RemoveCube(early, true); }, () =>
+        int gateBeforeRemove = 0;
+        steps.Add(("remove", () => { gateBeforeRemove = gate.Count; earlyEntity = cubes.EntityAt(early); cells.RemoveCube(early, true); }, () =>
         {
             Expect(cubes.NodeAt(early) == null, "the removed fence has no node");
             Expect(!fade.IsTarget(earlyEntity), "the removed fence left the fade");
             Expect(props.NodeOf(earlyEntity) == null && props.MeshesOf(earlyEntity).Count == 0, "the removed fence left the props");
+            Expect(gate.Count == gateBeforeRemove - 1, $"the removed fence left OffscreenAnimation immediately ({gateBeforeRemove} -> {gate.Count})");
         }));
         steps.Add(("remove faded", () => { earlyEntity = cubes.EntityAt(late); cells.RemoveCube(late, true); }, () =>
         {
             Expect(!fade.IsTarget(earlyEntity) && !fade.Holds(earlyEntity), "the removed faded fence left the fade");
             Expect(fade.Faded == 0, $"no fade left running ({fade.Faded})");
+            Expect(gate.Count == 0, $"no placed prop left in OffscreenAnimation ({gate.Count})");
         }));
-        int speaker = Key(-5, -9, 1), disco = Key(-9, -9, 1), fence = Key(-5, -5, 1);
+        int speaker = Key(-5, -9, 1), disco = Key(-9, -9, 1), fence = Key(-5, -5, 1), notice = Key(-7, -9, 1), toilet = Key(-7, -7, 1), darkWind = Key(-9, -7, 1), tree = Key(-5, -7, 1);
         steps.Add(("outline", () =>
         {
             cells.Place(speaker, Item(Speaker), Exists, 0);
             cells.Place(disco, Item(DiscoBall), Exists, 0);
             cells.Place(fence, Item(Fence), Exists, 0);
+            cells.Place(notice, Item(Notice), Exists, 0);
+            cells.Place(toilet, Item(Toilet), Exists, 0);
+            cells.Place(darkWind, Item(DarkWind), Exists, 0);
+            cells.Place(tree, Item(Tree), Exists, 0);
         }, () =>
         {
-            foreach (var (key, what) in new[] { (speaker, $"speaker {Speaker}"), (disco, $"disco ball {DiscoBall}"), (fence, $"fence {Fence} (drawn by the props)") })
+            foreach (var (key, what, expectNoOutline) in new[]
+            {
+                (speaker, $"speaker {Speaker}", false),
+                (disco, $"disco ball {DiscoBall}", true),
+                (fence, $"fence {Fence} (drawn by the props)", true),
+                (notice, $"notice {Notice} (self-animating function cube)", true),
+            })
             {
                 var node = cubes.NodeAt(key);
                 Expect(node != null, $"{what} placed");
@@ -149,10 +175,10 @@ public partial class PlacedPropsCheck : Node3D
                 draws.HighlightPlaced(key, true);
                 int copies = draws.OutlineCopies - before;
                 Expect(copies > 0 && node != null && Outlines(node) == copies, $"{what}: highlighted, its outline copies drawn with it ({copies}, {(node == null ? 0 : Outlines(node))} under its node)");
-                if (key == disco && node != null)
+                if (expectNoOutline && node != null)
                 {
-                    // aura_01 and aura_02 carry UserPropBuffer "noOutline": SetEntityHighlight's walk (util.cpp:1407-1409)
-                    // skips them, so only the opaque ball and stand get outline copies
+                    // meshes in a UserPropBuffer "noOutline" subtree: SetEntityHighlight's walk (util.cpp:1407-1409)
+                    // skips them on both KFM actors (disco aura_01/aura_02) and FieldProps models (fence, notice board)
                     int skipped = 0, leaked = 0;
                     foreach (var mi in All<MeshInstance3D>(node))
                         if (mi.Layers != OutlinePass.Bit && ModelBuilder.IsNoOutline(mi.Mesh))
@@ -160,20 +186,40 @@ public partial class PlacedPropsCheck : Node3D
                             skipped++;
                             if (Outlines(mi) > 0) leaked++;
                         }
-                    Expect(skipped > 0 && leaked == 0, $"{what}: noOutline aura meshes stay unoutlined ({skipped} tagged, {leaked} outlined)");
+                    Expect(skipped > 0 && leaked == 0, $"{what}: noOutline meshes stay unoutlined ({skipped} tagged, {leaked} outlined)");
                 }
                 draws.HighlightPlaced(key, false);
                 Expect(draws.OutlineCopies == before, $"{what}: the highlight off takes its outline away ({draws.OutlineCopies - before} left)");
             }
         }));
+        // rotating or removing a highlighted non-KFM function cube (copies-drawn toilet or ByProps notice) refreshes its
+        // outline on the replaced node instead of dropping it and leaking stale freed entries in outlinedPlaced
+        steps.Add(("rotate highlighted", () => { }, () =>
+        {
+            foreach (var (key, what) in new[] { (toilet, $"toilet {Toilet} (copies)"), (notice, $"notice {Notice} (props)") })
+            {
+                var oldNode = cubes.NodeAt(key);
+                Expect(oldNode != null, $"{what} placed for rotate");
+                draws.HighlightPlaced(key, true);
+                int before = draws.OutlineCopies;
+                Expect(before > 0, $"{what}: highlighted before rotate ({before})");
+                cells.Rotate(key, 90f);
+                var newNode = cubes.NodeAt(key);
+                Expect(newNode != null && !ReferenceEquals(newNode, oldNode), $"{what}: rotate replaced the node");
+                Expect(draws.OutlineCopies > 0 && Outlines(newNode) == draws.OutlineCopies,
+                    $"{what}: outline rebuilt on the rotated node ({draws.OutlineCopies} tracked, {Outlines(newNode)} under new node)");
+                cells.RemoveCube(key, true);
+                Expect(draws.OutlineCopies == 0, $"{what}: removing a highlighted cube clears its outline ({draws.OutlineCopies} left)");
+            }
+        }));
         // the disco ball's halo (ry_functobj_mirrorball_a01): an MS2StandardMaterial whose rainbow maps turn by their texture
         // transform and whose detail map (gradient_2, uv set 1) is the soft mask, colour x2 and alpha into the opacity
         // (MS2StandardMaterial::HandleDetailMap, ms2standardmaterial.cpp:681-694): its actor meshes draw character_lit's MAP_UV
-        // form with the detail map on the second uv set, which their mesh carries
+        // form with the detail map on the second uv set, keep ModelBuilder.SourceOf for ActorPick/RemoteBakes, and bake UV2
         steps.Add(("disco maps", () => { }, () =>
         {
             var node = cubes.NodeAt(disco);
-            int detail = 0, turned = 0;
+            int detail = 0, turned = 0, sourced = 0, bakedUv2 = 0;
             foreach (var mi in All<MeshInstance3D>(node))
             {
                 if (mi.Layers == OutlinePass.Bit || mi.Mesh is not ArrayMesh am || am.GetSurfaceCount() == 0) continue;
@@ -181,12 +227,52 @@ public partial class PlacedPropsCheck : Node3D
                 bool form = sm.Shader.Code.Contains(ModelBuilder.MapUvDefine, StringComparison.Ordinal);
                 if (form && (bool)sm.GetShaderParameter("has_detail") && (bool)sm.GetShaderParameter("detail_uv2")
                     && (am.SurfaceGetFormat(0) & Mesh.ArrayFormat.FormatTexUV2) != 0 && (bool)sm.GetShaderParameter("detail_opacity"))
+                {
                     detail++;
+                    if (ModelBuilder.SourceOf(am, out var srcMesh))
+                    {
+                        sourced++;
+                        using var bakeArr = ModelBuilder.MeshArrays(srcMesh, out _, uv2: ModelBuilder.DetailOnUv2(srcMesh));
+                        if (bakeArr[(int)Mesh.ArrayType.TexUV2].VariantType != Variant.Type.Nil) bakedUv2++;
+                    }
+                }
                 if (form && sm.GetShaderParameter("uv_tt_method").AsInt32Array() is { Length: > 0 } method && method[0] > 0)
                     turned++;
             }
             Expect(detail > 0, $"disco ball {DiscoBall}: meshes draw the detail map on uv set 1 into the opacity ({detail})");
+            Expect(sourced == detail && bakedUv2 == detail, $"disco ball {DiscoBall}: DetailOnUv2 meshes keep SourceOf ({sourced}/{detail}) and bake UV2 ({bakedUv2}/{detail})");
             Expect(turned > 0, $"disco ball {DiscoBall}: meshes draw the base map through its texture transform ({turned})");
+            // EffectUVDistortionMask*_HO actor meshes carry a detail-slot mask texture, not an NiStandardMaterial 2x diffuse tint
+            var dwNode = cubes.NodeAt(darkWind);
+            int hoChecked = 0, hoDetailOn = 0;
+            foreach (var mi in All<MeshInstance3D>(dwNode))
+            {
+                if (mi.Layers == OutlinePass.Bit || mi.Mesh is not ArrayMesh am || am.GetSurfaceCount() == 0) continue;
+                if (!ModelBuilder.SourceOf(am, out var srcMesh) || !srcMesh.Textures.ContainsKey("detail")) continue;
+                if (ModelData.IsStandardMaterial(srcMesh.ActiveMaterial) || srcMesh.ActiveMaterial == null) continue;
+                hoChecked++;
+                if (am.SurfaceGetMaterial(0) is ShaderMaterial sm && sm.Shader.Code.Contains(ModelBuilder.MapUvDefine, StringComparison.Ordinal)
+                    && (bool)sm.GetShaderParameter("has_detail"))
+                    hoDetailOn++;
+            }
+            Expect(hoChecked > 0 && hoDetailOn == 0, $"darkwind {DarkWind}: _HO detail-slot meshes do not enable standard has_detail ({hoChecked} _HO checked, {hoDetailOn} enabled)");
+        }));
+        // a hidden copies-drawn placed fade target (SetAway / OnArea) is skipped by FieldFade's ray pick and Apply
+        steps.Add(("hidden copies fade", () => { }, () =>
+        {
+            var e = cubes.EntityAt(tree);
+            Expect(e != null && !cubes.ByPropsAt(tree) && fade.IsTarget(e), $"tree {Tree}: copies-drawn Transparency fade target");
+            if (e == null || !fade.IsTarget(e) || fade.TargetBound(e) is not { } b) return;
+            cam.GlobalPosition = b.Centre + new Vector3(0, 0, b.Radius + 300f);
+            cam.LookAt(b.Centre, Vector3.Up);
+            feet = b.Centre - new Vector3(0, 60f, b.Radius + 120f);
+            cells.SendAway(tree, 10000, 1);
+            fade.TestNow();
+            Expect(!fade.Holds(e), $"tree {Tree}: hidden copies-drawn cube is not faded by camera ray");
+            cells.TickAway(20000);
+            fade.TestNow();
+            Expect(fade.Holds(e), $"tree {Tree}: restored copies-drawn cube fades on camera ray");
+            fade.Release(e);
         }));
     }
 

@@ -470,7 +470,11 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         if (SpawnsLocalPlayer) SpawnPlayer(builder, map);
         // the placed cubes and the house area (CubeMapInformationService f98 / f2b8): own nodes and bodies, beside the static build
         if (player?.Cubes != null) AddChild(PlacedCubes = new World.FieldCubes(fb, player.Cubes.Cells, flats, Net.LiveSession.ItemDataOf) { Props = contents.Props, Fade = Fade });
-        if (Interacts != null) Interacts.PlacedNode = key => PlacedCubes?.NodeAt(key);   // the polled function cube's outline
+        if (Interacts != null)
+        {
+            Interacts.PlacedNode = key => PlacedCubes?.NodeAt(key);   // the polled function cube's outline
+            if (PlacedCubes != null) PlacedCubes.NodeChanged = Interacts.RefreshPlaced;
+        }
         BindRainColumns();
         var commonFx = Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage);
         PlacedCubes?.Bind(regionSkills, commonFx.CommonResource(Ms2.Ui.CubeCellMap.RegenerateEffectKey),   // a ground cube's return effect
@@ -817,6 +821,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         SearchProps?.RestoreAll();
         if (Interacts != null)
         {
+            if (PlacedCubes != null) PlacedCubes.NodeChanged = null;
             if (Net.LiveSession.Instance is { } ls) UnbindInteracts(ls, Interacts);
             Interacts.Detach();
         }

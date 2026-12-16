@@ -190,14 +190,16 @@ public sealed class FieldProps
     // the placed cubes' players built before the gate was set (BuildPlaced), added to it by Build
     readonly List<(AnimationPlayer player, Node3D node, ModelData md, KfAnimation anim)> gateWaiting = new();
 
-    /// <summary>A placed cube's entity leaves (world/FieldCubes removes it and frees its node, which leaves <see cref="Gate"/>
-    /// with it): its node, meshes, player and shown state are dropped.</summary>
+    /// <summary>A placed cube's entity leaves (world/FieldCubes removes it and frees its node): its node, meshes, player,
+    /// gate registration and shown state are dropped immediately.</summary>
     public void Forget(FieldEntity e)
     {
         if (e == null) return;
-        nodes.Remove(e);
+        if (nodes.Remove(e, out var node) && gateWaiting.Count > 0)
+            for (int i = gateWaiting.Count - 1; i >= 0; i--)
+                if (ReferenceEquals(gateWaiting[i].node, node)) gateWaiting.RemoveAt(i);
         meshesOf.Remove(e);
-        players.Remove(e);
+        if (players.Remove(e, out var player)) Gate?.Remove(player);
         shown.Remove(e);
         hiddenAt.Remove(e);
     }
@@ -350,6 +352,7 @@ public sealed class FieldProps
         mesh.AddSurfaceFromArrays(Godot.Mesh.PrimitiveType.Triangles, arrays, null, null, (Godot.Mesh.ArrayFormat)format);
         mesh.SurfaceSetMaterial(0, src.SurfaceGetMaterial(0));
         mesh.CustomAabb = src.CustomAabb;   // a billboard's or morph's swept bounds (ModelBuilder.BuildMesh)
+        ModelBuilder.TagMaterialType(mesh, m);   // preserve MaterialTypeMeta and NoOutlineMeta (FieldProps builds a fresh ArrayMesh)
         if (frozen) ModelBuilder.Freeze(mesh, freezeAt);
         if (part != 0)
             for (var sm = mesh.SurfaceGetMaterial(0) as ShaderMaterial; sm != null; sm = sm.NextPass as ShaderMaterial)

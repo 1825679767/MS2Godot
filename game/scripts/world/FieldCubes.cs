@@ -91,6 +91,9 @@ public sealed partial class FieldCubes : Node
     /// <summary>The field's camera fade (BGTransparencyMgr): a placed target entity joins it; null: none fades. Set before the
     /// layer enters the tree.</summary>
     public FieldFade Fade { get; init; }
+    /// <summary>Called when a placed cube's drawn node is added, replaced or removed (cell key): lets
+    /// <see cref="FieldInteractDraws.RefreshPlaced"/> keep a highlighted cube's outline in sync on rotate or late actor spawn.</summary>
+    public Action<int> NodeChanged { get; set; }
     // the field's effect service and the common resource's regenerate_Cube and remove_Cube effects (Bind)
     IRegionSkillEffects effects;
     string regenerateEffect, removeEffect;
@@ -194,8 +197,8 @@ public sealed partial class FieldCubes : Node
     {
         switch (c.Kind)
         {
-            case CubeChangeKind.Placed: Add(c.Key, c.Item, c.Rotation); break;
-            case CubeChangeKind.Removed: PlayRemove(c.Key); Remove(c.Key); break;
+            case CubeChangeKind.Placed: Add(c.Key, c.Item, c.Rotation); NodeChanged?.Invoke(c.Key); break;
+            case CubeChangeKind.Removed: PlayRemove(c.Key); Remove(c.Key); NodeChanged?.Invoke(c.Key); break;
             case CubeChangeKind.Rotated:
                 // the same entity turns (FUN_1410c2840): an out-of-area cube stays hidden and out of collision. The draw
                 // turns from its z rotation now to the new one in 200 ms (AddRotate, CubeTurns); the collision takes the
@@ -232,6 +235,7 @@ public sealed partial class FieldCubes : Node
                         else turns.Remove(c.Key);
                         UpdateAnimatedProcess();
                     }
+                    if (kept == null || !placed.ContainsKey(c.Key)) NodeChanged?.Invoke(c.Key);
                 }
                 break;
             case CubeChangeKind.MapRemoved: SetMapCube(c.Key, taken: true); break;
