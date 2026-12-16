@@ -154,7 +154,34 @@ public sealed partial class EffectInstance : Node3D
     readonly Random rng;
     readonly float emitUntil, life;
     float t;
+    NifEffectFade fade;
     public bool Finished { get; private set; }
+    /// <summary>CNifEffectParam::m_bNotForceStop (nifeffectparam.cpp:374): kept on CEffectService::FUN_1411a6060
+    /// when not looping (CNifEffect::vfunc_5, :888-893).</summary>
+    public bool NotForceStop;
+    /// <summary>CNifEffectParam::m_bOffFadeOut (nifeffectparam.cpp:377): CNifEffect::vfunc_6 (:899-902) ignores fade-out.</summary>
+    public bool OffFadeOut;
+    /// <summary>CEffect::m_b2c (loop attribute): a looping part returns 0 from vfunc_11 so it still stops on vfunc_5.</summary>
+    public bool LoopPart;
+    /// <summary>CNifEffectParam::m_nAttachType == 1 (Node / attachToNode): vfunc_11 moves it under the world effect root.</summary>
+    public bool AttachNode;
+    /// <summary>Whether <see cref="StartFadeOut"/> is actively ramping alpha down.</summary>
+    public bool IsFading => fade.Active;
+    /// <summary>Current fade alpha multiplier in [0, 1] (1 when not fading).</summary>
+    public float FadeScale => fade.Scale;
+
+    /// <summary>CNifEffect::vfunc_6 (@0x14154af40, nifeffectparam.cpp:899-918): fades every material's alpha to 0 over
+    /// <paramref name="seconds"/>, then ends the effect. Ignored when <see cref="OffFadeOut"/> is set.</summary>
+    public void StartFadeOut(float seconds)
+    {
+        if (Finished || OffFadeOut) return;
+        fade.Start(seconds, false);
+        if (fade.Duration <= 1e-6f)
+        {
+            Finished = true;
+            if (Release != null) Release(this); else QueueFree();
+        }
+    }
     public int ParticlesEmitted;
     public float Delay;                  // seconds before it starts (the effect xml's startDelay)
     /// <summary>Placement in file space (Z up): translate, rotate, scale from the effect xml.</summary>
@@ -1234,6 +1261,7 @@ void fragment() {
     {
         if (lodCulled != null) { Array.Clear(lodCulled); lodLevel = 0; ApplyLod(); }   // a new CNifEffect: the walk runs afresh
         t = 0; Finished = false; Delay = delay; ParticlesEmitted = 0; haveZg = false;
+        fade.Reset();
         bird?.Reset();
         worldX = new Vector3(1, 0, 0); worldZ = new Vector3(0, 0, 1);
         if (!shown) { z.Visible = true; shown = true; }
@@ -1536,10 +1564,10 @@ void fragment() {
 
     /// <summary>An _HO block's c0 (the emissive with the opacity: ho_emi) and c1 (the specular: ho_spec, under a glow
     /// technique) at effect time t (EffectMesh.HoColors, Opacity), each set only when it changed (always when force).</summary>
-    static void HoShade(MeshState ms, double t, bool started, bool force)
+    static void HoShade(MeshState ms, double t, bool started, bool force, float alphaScale = 1f)
     {
         ms.Def.HoColors(t, started, ms.Lit, ms.Amb);
-        var c = new Vector4((float)ms.Lit[0], (float)ms.Lit[1], (float)ms.Lit[2], (float)ms.Def.Opacity(t, started));
+        var c = new Vector4((float)ms.Lit[0], (float)ms.Lit[1], (float)ms.Lit[2], (float)ms.Def.Opacity(t, started) * alphaScale);
         if (force || c != ms.LastTint) ms.Mat.SetShaderParameter(FxParam.HoEmi, ms.LastTint = c);
         if (!ms.Ho.Glow) return;
         var s = new Vector3((float)ms.Amb[0], (float)ms.Amb[1], (float)ms.Amb[2]);
@@ -1590,6 +1618,13 @@ void fragment() {
     void Tick(double delta)
     {
         if (Finished) return;
+        // CNifEffect::vfunc_9 (@0x14154a7e0, nifeffectparam.cpp:808-830): fade runs before CEffect::vfunc_9's start check
+        if (fade.Active && fade.Step((float)delta))
+        {
+            Finished = true;
+            if (Release != null) Release(this); else QueueFree();
+            return;
+        }
         if (Delay > 0)
         {
             // the bird takes its first target when the part is made, before its start delay (CNifEffect::vfunc_3 updates the
@@ -2180,11 +2215,11 @@ void fragment() {
             if (sm == null) { }                                       // a mesh-particle system: its clones are shaded (DrawClones)
             else
             {
-                if (sm.Ho != null) { if (sm.Def.Colors.Count > 0 || sm.Def.Alpha != null) HoShade(sm, t, false, false); }
+                if (sm.Ho != null) { if (sm.Def.Colors.Count > 0 || sm.Def.Alpha != null || fade.Active) HoShade(sm, t, false, false, fade.Scale); }
                 else
                 {
                     if (sm.Def.Colors.Count > 0) Shade(sm, t, false, false);
-                    if (sm.Def.Alpha != null) { float a = (float)sm.Def.Opacity(t, false); if (a != sm.LastAlpha) sm.Mat.SetShaderParameter(FxParam.Alpha, sm.LastAlpha = a); }
+                    if (sm.Def.Alpha != null || fade.Active) { float a = (float)sm.Def.Opacity(t, false) * fade.Scale; if (a != sm.LastAlpha) sm.Mat.SetShaderParameter(FxParam.Alpha, sm.LastAlpha = a); }
                 }
                 if (sm.Def.Uv.Count > 0) AnimateUv(sm, t, false);
                 if (sm.Flips != null) StepFlips(sm, t, false);
@@ -2251,11 +2286,11 @@ void fragment() {
     void Animate(MeshState ms, float t, bool started)
     {
         var d = ms.Def;
-        if (ms.Ho != null) { if (d.Colors.Count > 0 || d.Alpha != null) HoShade(ms, t, started, false); }
+        if (ms.Ho != null) { if (d.Colors.Count > 0 || d.Alpha != null || fade.Active) HoShade(ms, t, started, false, fade.Scale); }
         else
         {
             if (d.Colors.Count > 0) Shade(ms, t, started, false);
-            if (d.Alpha != null) { float a = (float)d.Opacity(t, started); if (a != ms.LastAlpha) { ms.Mat.SetShaderParameter(FxParam.Alpha, ms.LastAlpha = a); ms.Glow?.SetShaderParameter(FxParam.Alpha, a); } }
+            if (d.Alpha != null || fade.Active) { float a = (float)d.Opacity(t, started) * fade.Scale; if (a != ms.LastAlpha) { ms.Mat.SetShaderParameter(FxParam.Alpha, ms.LastAlpha = a); ms.Glow?.SetShaderParameter(FxParam.Alpha, a); } }
         }
         if (d.Uv.Count > 0) AnimateUv(ms, t, started);
         if (ms.Morph != null) SetMorphWeights(ms, t, false);
