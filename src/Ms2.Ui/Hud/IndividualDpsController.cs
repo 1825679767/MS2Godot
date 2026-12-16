@@ -36,6 +36,11 @@ public sealed class IndividualDpsController : UiController
     /// <summary>The close has started: the frame update asks for it once.</summary>
     public bool Closing { get; private set; }
 
+    /// <summary>Opt-in QoL flag: persist open/closed state and display mode in IndividualDPSDialog.xml across relog
+    /// (default false keeps original behaviour, uiindividualdpsdialog.cpp).</summary>
+    public bool RememberState;
+    bool savedOpen = true;
+
     /// <summary>m_nMode: the meter shown, 0..8.</summary>
     public int Mode { get; private set; }
     /// <summary>The last meter text and time written into the movie, for checks; null before the first write.</summary>
@@ -54,6 +59,18 @@ public sealed class IndividualDpsController : UiController
 
     string ModeName(int mode) => BattleRecordManager.ModeKey(mode) is { Length: > 0 } key ? Model.Tables.Common(key) ?? "" : "";
 
+    protected override void LoadSettings(DialogSettings s)
+    {
+        if (!RememberState) return;
+        Mode = UtilityPanelState.ReadMode(s, ModeCount, Mode);
+    }
+
+    protected override void SaveSettings(DialogSettings s)
+    {
+        if (!RememberState) return;
+        UtilityPanelState.WritePanel(s, savedOpen, Mode);
+    }
+
     /// <summary>
     /// OnLoadComplete (@0x140f4afc0): UIDialog's, the 100 ms timer armed, then with a local player the individual group started
     /// unless it runs, the player's record added, the title and the meter text.
@@ -63,6 +80,8 @@ public sealed class IndividualDpsController : UiController
         base.OnLoadComplete();
         lastTick = null;
         Closing = false;
+        savedOpen = true;
+        if (RememberState) SaveTransform();
         long self = SelfCharacterId();
         if (self == 0) return;
         records.StartGroupIfInactive(Group);
@@ -76,6 +95,7 @@ public sealed class IndividualDpsController : UiController
     public override bool OnCallbackBeforeDialog(string name, object[] args)
     {
         if (!string.Equals(name, "OnCloseDialog", StringComparison.OrdinalIgnoreCase)) return false;
+        savedOpen = false;
         ClearMeterOption();
         records.StopGroup(Group);
         CloseOnce();
@@ -91,6 +111,7 @@ public sealed class IndividualDpsController : UiController
             Mode++;
             if (Mode >= ModeCount) Mode = 0;
             OnTextToggle();
+            if (RememberState) SaveTransform();
             return true;
         }
         return false;
@@ -118,7 +139,11 @@ public sealed class IndividualDpsController : UiController
     }
 
     /// <summary>CloseDialog(0x4edf) from the options' Apply: vfunc_67, which keeps the group running.</summary>
-    public void CloseFromOptions() => CloseOnce();
+    public void CloseFromOptions()
+    {
+        savedOpen = false;
+        CloseOnce();
+    }
 
     void CloseOnce()
     {

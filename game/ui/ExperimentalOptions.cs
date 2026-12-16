@@ -23,6 +23,8 @@ public sealed class ExperimentalOptions : IExperimentalStore
     /// <summary>The engine's denoiser plugin as it reported at start (PathTracer.Denoiser). Asked only with the engine's
     /// path tracing switch on (<see cref="Shown"/>).</summary>
     public Func<PathTracer.DenoiserPlugin> Plugin = PluginStatus;
+    /// <summary>Invoked when the player toggles <c>remember_utility_panels</c> so open HUD panels update immediately.</summary>
+    public Action<bool> RememberUtilityPanelsChanged;
 
     static PathTracer.DenoiserPlugin PluginStatus() => PathTracer.Denoiser;
 
@@ -41,6 +43,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "pt_ray_reconstruction" => Settings.PtRayReconstruction,
         "pt_rr_upscale" => Settings.PtRrUpscale,
         "pt_effect_glow" => Settings.PtEffectGlow,
+        "remember_utility_panels" => Settings.RememberUtilityPanels,
         _ => throw new ArgumentException("no experimental option " + key),
     };
 
@@ -59,6 +62,10 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "pt_ray_reconstruction": Settings.PtRayReconstruction = on; break;
             case "pt_rr_upscale": Settings.PtRrUpscale = on; break;
             case "pt_effect_glow": Settings.PtEffectGlow = on; break;
+            case "remember_utility_panels":
+                Settings.RememberUtilityPanels = on;
+                RememberUtilityPanelsChanged?.Invoke(on);
+                break;
         }
     }
 
@@ -69,6 +76,15 @@ public sealed class ExperimentalOptions : IExperimentalStore
             return Settings.SourceOfMonitor() switch
             {
                 Settings.Source.Environment => "Set by the environment (MS2_MONITOR).",
+                Settings.Source.LocalCfg => "Set in local.cfg.",
+                _ => null,
+            };
+        }
+        if (key == "remember_utility_panels")
+        {
+            return Settings.SourceOfRememberUtilityPanels() switch
+            {
+                Settings.Source.Environment => "Set by the environment (MS2_REMEMBER_UTILITY_PANELS).",
                 Settings.Source.LocalCfg => "Set in local.cfg.",
                 _ => null,
             };
@@ -124,6 +140,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
             // fsr stores a mode, not a flag. Only a switched row is saved: switched on writes quality, switched off writes off.
             // A row that stays checked is not written, so a mode the file names (performance...) is kept.
             if (key == "fsr") cfg.SetValue("render", key, on ? FsrScaling.Name(FsrScaling.Quality) : "off");
+            else if (key == "remember_utility_panels") cfg.SetValue("ui", key, on);
             else cfg.SetValue("render", key, on);
             Set(key, on);
             GD.Print($"options: experimental {key} {(on ? "on" : "off")}");

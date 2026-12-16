@@ -681,6 +681,7 @@ public partial class HudScene : Node, IUiStageHost
         PerformanceOnEntry();                                              // the open list's 0x4e7d (uiservice.cpp:744)
         IndividualDpsOnEntry();                                            // the open list's 0x4edf (uiservice.cpp:749)
         ChaosDpsOnEntry();                                                 // the open list's 0x4f23 (uiservice.cpp:751)
+        PartyDpsOnEntry();                                                 // opt-in remember utility panel state
         QuestNavigationSlot(uiRoot);
         SmartPushStrip(uiRoot);
         Minimap(uiRoot);
@@ -1053,7 +1054,16 @@ public partial class HudScene : Node, IUiStageHost
         if (hudModel?.Keys is { } k && !k.IsEmpty) optionHost.Keys = k;
         optionHost.QuickSlots = new OptionQuickSlots(this);
         optionDialog = optionHost.Dialog = new Ms2.Formats.Options.GameOptionDialog(optionHost);
-        optionDialog.AddOwnPage(new Ms2.Formats.Options.ExperimentalOptionPage(new ExperimentalOptions()));
+        optionDialog.AddOwnPage(new Ms2.Formats.Options.ExperimentalOptionPage(new ExperimentalOptions { RememberUtilityPanelsChanged = ApplyRememberUtilityPanels }));
+    }
+
+    void ApplyRememberUtilityPanels(bool on)
+    {
+        if (minimapSide != null) { minimapSide.RememberState = on; if (on) minimapSide.SaveTransform(); }
+        if (questGuideSide != null) { questGuideSide.RememberState = on; if (on) questGuideSide.SaveTransform(); }
+        if (individualDps != null) { individualDps.RememberState = on; if (on) individualDps.SaveTransform(); }
+        if (partyDps != null) { partyDps.RememberState = on; if (on) partyDps.SaveTransform(); }
+        if (chaosDps != null) { chaosDps.RememberState = on; if (on) chaosDps.SaveTransform(); }
     }
 
     Ms2.Ui.Hud.HouseVisitQuestion houseVisit;
@@ -1862,6 +1872,7 @@ public partial class HudScene : Node, IUiStageHost
             HomePosition = MinimapHomePosition,
             HomeAddress = () => Ms2Godot.Net.LiveSession.Instance is { } hl
                 ? AddressTable.HomeAddress(hl.Home, hl.UgcMaps(), id => hudModel.Tables.MapName(id)) : "",
+            RememberState = Settings.RememberUtilityPanels,
         };
         WireMinimapDungeons(c);
         c.DepthLayerSwapped += MinimapDepthLayer;
@@ -2373,6 +2384,7 @@ public partial class HudScene : Node, IUiStageHost
         OpenHomeResizeOnEntry();
         PartyOnFieldEntry();        // the open list's 0x4e45 (uiservice.cpp:747): the kept party window refreshes and registers again
         ChaosDpsOnEntry();          // the open list's 0x4f23 runs at every field entry (uiservice.cpp:751-754)
+        PartyDpsOnEntry();          // opt-in remember utility panel state
     }
 
     static string ArgField()
@@ -2958,6 +2970,7 @@ public partial class HudScene : Node, IUiStageHost
             DungeonGoal = id => hudModel.Tables.DungeonGoal(id),
             CommonText = key => hudModel.Tables.Common(key),
             AllianceSymbol = alliance => hudModel.Tables.Fame.GetSymbol(alliance),
+            RememberState = Settings.RememberUtilityPanels,
         };
         questGuideSide.Notice = id => SystemNotice(Ms2.Formats.Text.CommonStringIds.Key(id) ?? "");
         var guideGoto = QuestGoto(() => log.State);

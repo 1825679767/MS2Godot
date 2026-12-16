@@ -371,6 +371,27 @@ public static class Settings
         return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("display", "monitor") ? Source.LocalCfg : Source.Player;
     }
 
+    /// <summary>
+    /// Opt-in persistence of light utility panels across relog (DPS meters' open state and mode, quest guide collapsed
+    /// state and page, minimap mode/zoom/filters) in the character dialog folder. Off by default so today's behaviour
+    /// stays unchanged; <c>MS2_REMEMBER_UTILITY_PANELS=1</c>, or <c>[ui] remember_utility_panels=true</c> in
+    /// <c>res://local.cfg</c> or <c>user://settings.cfg</c>, turns it on.
+    /// </summary>
+    public static bool RememberUtilityPanels
+    {
+        get => rememberUtilityPanels ??= Flag("MS2_REMEMBER_UTILITY_PANELS", "ui", "remember_utility_panels", false);
+        set => rememberUtilityPanels = value;
+    }
+    static bool? rememberUtilityPanels;
+
+    /// <summary>Where <see cref="RememberUtilityPanels"/> comes from: MS2_REMEMBER_UTILITY_PANELS env, res://local.cfg [ui], or player.</summary>
+    public static Source SourceOfRememberUtilityPanels()
+    {
+        if (!string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("MS2_REMEMBER_UTILITY_PANELS"))) return Source.Environment;
+        var local = new ConfigFile();
+        return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("ui", "remember_utility_panels") ? Source.LocalCfg : Source.Player;
+    }
+
     /// <summary>The environment variable that overrides the [render] flag <paramref name="key"/> (the flags' getters read
     /// it through <see cref="RenderFlag"/>); null when <paramref name="key"/> is not one (fsr is a value, not a flag, but is locked the same way).</summary>
     public static string RenderFlagEnv(string key) => key switch

@@ -66,6 +66,11 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             new Option("fsr", "m_fsr", "Render the 3D world smaller (FSR 1)",
                 "Draws the world smaller and upscales it. Applies at once."),
         }),
+        ("Interface", new[]
+        {
+            new Option("remember_utility_panels", "m_rememberUtilityPanels", "Remember utility panel state",
+                "Keep DPS, quest guide and minimap state. Applies at once."),
+        }),
         ("Ray tracing", new[]
         {
             new Option("path_tracing", "m_pathTracing", "Path tracing",

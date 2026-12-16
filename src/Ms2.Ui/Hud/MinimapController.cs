@@ -42,6 +42,17 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
     /// name), with an empty image name, or with minimapInvisible keeps the window minimized and its min/max button off.</summary>
     public bool ForceMinimize => MinimapInvisible || string.IsNullOrEmpty(ImageName);
     public bool Minimize, FullMap;
+    /// <summary>Opt-in QoL flag: persist and restore minimap zoom, mode (fullmap/minimize), size, alpha, and icon filters
+    /// in MinimapDialog.xml across relog (UIMinimapDialog::vfunc_53 @0x141a37480, vfunc_54 @0x141a37db0,
+    /// uiminimapentity.cpp:1449-1549). Default false keeps today's fresh-default behaviour.</summary>
+    public bool RememberState;
+    /// <summary>Saved minimap zoom/size/alpha values persisted when <see cref="RememberState"/> is enabled.</summary>
+    public float SavedScale { get; private set; } = 1.0f;
+    public int SavedWidth { get; private set; }
+    public int SavedHeight { get; private set; }
+    public int SavedBgAlpha { get; private set; } = 30;
+    public int SavedMapAlpha { get; private set; } = 100;
+    bool initializingUi, saveDirty;
     /// <summary>The player's profile image (BuildPlayerData imgpath, FUN_141028be0) and character id.</summary>
     public string PlayerImage = "";
     public long CharacterId;
@@ -694,6 +705,77 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         p.Text = PingName(uid);
     }
 
+    /// <summary>UIMinimapDialog::vfunc_53 (@0x141a37480, uiminimapentity.cpp:1449-1503): reads the movie's getSaveData()
+    /// and writes width, height, scale (zoom), bgAlpha, mapAlpha, fullmap, minimize, and iconCheck filters when
+    /// <see cref="RememberState"/> is enabled.</summary>
+    protected override void SaveSettings(DialogSettings s)
+    {
+        if (!RememberState) return;
+        float zoom = SavedScale;
+        int width = SavedWidth, height = SavedHeight, bgAlpha = SavedBgAlpha, mapAlpha = SavedMapAlpha;
+        bool fullmap = FullMap, minimize = Minimize;
+        if (Host?.Entity != null && Host.Invoke("getSaveData") is AsObject save)
+        {
+            double sc = Num(Host.Get(save, "scale"));
+            if (sc > 0 && !double.IsNaN(sc) && !double.IsInfinity(sc)) zoom = (float)sc;
+            width = Rt.ToInt32(Host.Get(save, "width"));
+            height = Rt.ToInt32(Host.Get(save, "height"));
+            bgAlpha = Rt.ToInt32(Host.Get(save, "bgAlpha"));
+            mapAlpha = Rt.ToInt32(Host.Get(save, "mapAlpha"));
+            fullmap = Rt.ToBoolean(Host.Get(save, "fullmap"));
+            minimize = Rt.ToBoolean(Host.Get(save, "minimize"));
+        }
+        SavedScale = zoom;
+        SavedWidth = width;
+        SavedHeight = height;
+        SavedBgAlpha = bgAlpha;
+        SavedMapAlpha = mapAlpha;
+        FullMap = fullmap;
+        Minimize = minimize;
+        s.Set("transform", "width", width);
+        s.Set("transform", "height", height);
+        s.Set("transform", "scale", zoom);
+        s.Set("transform", "bgAlpha", bgAlpha);
+        s.Set("transform", "mapAlpha", mapAlpha);
+        s.Set("transform", "fullmap", fullmap);
+        s.Set("transform", "minimize", minimize);
+        foreach (var (layer, _, _) in DefaultShowAttrs)
+            s.Set("iconCheck", layer, showAttrs[layer]);
+    }
+
+    /// <summary>UIMinimapDialog::vfunc_54 (@0x141a37db0, uiminimapentity.cpp:1506-1549): restores fullmap, minimize, zoom
+    /// scale, size, alpha, and iconCheck filters before <see cref="BuildUIData"/> passes them to initData.</summary>
+    protected override void LoadSettings(DialogSettings s)
+    {
+        if (!RememberState) return;
+        bool fullmap = FullMap, minimize = Minimize;
+        float zoom = SavedScale;
+        int width = SavedWidth, height = SavedHeight, bgAlpha = SavedBgAlpha, mapAlpha = SavedMapAlpha;
+        s.Get("transform", "fullmap", ref fullmap);
+        s.Get("transform", "minimize", ref minimize);
+        s.Get("transform", "scale", ref zoom);
+        s.Get("transform", "width", ref width);
+        s.Get("transform", "height", ref height);
+        s.Get("transform", "bgAlpha", ref bgAlpha);
+        s.Get("transform", "mapAlpha", ref mapAlpha);
+        FullMap = fullmap;
+        Minimize = minimize;
+        if (zoom > 0f && !float.IsNaN(zoom) && !float.IsInfinity(zoom)) SavedScale = zoom;
+        SavedWidth = Math.Max(0, width);
+        SavedHeight = Math.Max(0, height);
+        SavedBgAlpha = Math.Clamp(bgAlpha, 0, 100);
+        SavedMapAlpha = Math.Clamp(mapAlpha, 0, 100);
+        if (s.Root.Element("iconCheck") != null)
+        {
+            foreach (var (layer, _, _) in DefaultShowAttrs)
+            {
+                int state = showAttrs[layer];
+                s.Get("iconCheck", layer, ref state);
+                showAttrs[layer] = state;
+            }
+        }
+    }
+
     /// <summary>BuildUIData (uiminimapentity.cpp:3456): initData(obj).</summary>
     void BuildUIData()
     {
@@ -709,20 +791,30 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
             if (id == f.Channel) selected = channels.Count;
             channels.Add(new Dictionary<string, object> { ["id"] = id, ["label"] = label, ["labelDropdown"] = label });
         }
-        Host.Invoke("initData", Host.Obj(
-            ("fieldname", f.Name),
-            ("minimize", Minimize),
-            ("fullmap", FullMap),
-            ("forceMinimize", force),
-            ("reportVisible", ReportVisible),
-            ("width", 0), ("height", 0), ("scale", 1.0f), ("bgAlpha", 30), ("mapAlpha", 100),
-            ("showentity", ShowEntities()),
-            ("channel", channels),
-            ("selectedchannel", selected),
-            ("channelprefix", chPrefix),
-            ("channelgroup", ""),
-            ("mapAlphaPrefix", Model.Tables.Common("s_word_minimap_alpha") ?? ""),
-            ("bgAlphaPrefix", Model.Tables.Common("s_word_mapbg_alpha") ?? "")));
+        int initW = RememberState ? SavedWidth : 0;
+        int initH = RememberState ? SavedHeight : 0;
+        float initScale = RememberState ? SavedScale : 1.0f;
+        int initBgAlpha = RememberState ? SavedBgAlpha : 30;
+        int initMapAlpha = RememberState ? SavedMapAlpha : 100;
+        initializingUi = true;
+        try
+        {
+            Host.Invoke("initData", Host.Obj(
+                ("fieldname", f.Name),
+                ("minimize", Minimize),
+                ("fullmap", FullMap),
+                ("forceMinimize", force),
+                ("reportVisible", ReportVisible),
+                ("width", initW), ("height", initH), ("scale", initScale), ("bgAlpha", initBgAlpha), ("mapAlpha", initMapAlpha),
+                ("showentity", ShowEntities()),
+                ("channel", channels),
+                ("selectedchannel", selected),
+                ("channelprefix", chPrefix),
+                ("channelgroup", ""),
+                ("mapAlphaPrefix", Model.Tables.Common("s_word_minimap_alpha") ?? ""),
+                ("bgAlphaPrefix", Model.Tables.Common("s_word_mapbg_alpha") ?? "")));
+        }
+        finally { initializingUi = false; }
         maxPanel = Host.Child("m_maxpanel") as AsObject;     // m_maxPanel = GetChild("m_maxpanel") (uiminimapentity.cpp:3471)
     }
 
@@ -1009,6 +1101,11 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
     /// </summary>
     public void Process(ulong nowMs)
     {
+        if (saveDirty)
+        {
+            saveDirty = false;
+            if (RememberState) SaveTransform();
+        }
         if (!fieldLoaded || Minimize) return;
         if (lastRefresh != 0 && nowMs - lastRefresh < 60) return;
         lastRefresh = nowMs;
@@ -1136,10 +1233,20 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         }
         if (Is(name, "OnChangeMode"))
         {
-            if (args.Length > 0) { FullMap = args[0] is bool b && b; overlapInvalid = true; }     // m_fullmap, m_212 (:1246)
+            if (args.Length > 0)
+            {
+                FullMap = Rt.ToBoolean(args[0]);
+                overlapInvalid = true;
+                if (RememberState && !initializingUi) saveDirty = true;
+            }     // m_fullmap, m_212 (:1246)
             return true;
         }
-        if (Is(name, "OnWheelStepChange")) { overlapInvalid = true; return true; }     // m_212 (:1303)
+        if (Is(name, "OnWheelStepChange"))
+        {
+            overlapInvalid = true;
+            if (RememberState && !initializingUi) saveDirty = true;
+            return true;
+        }     // m_212 (:1303)
         if (Is(name, "OnWorldMap")) { WorldMap?.Invoke(); return true; }      // ToggleDialog(0x4e42) (uiminimapentity.cpp:1252)
         if (Is(name, "OnChangeChannel"))
         {
@@ -1150,7 +1257,12 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         if (Is(name, "OnToggleMode"))
         {
             // uiminimapentity.cpp:1239-1245 -> FUN_141a458d0 (:2491-2494) -> UIDialog::vfunc_63(bEnabled)
-            if (args.Length > 0) { Minimize = Rt.ToBoolean(args[0]); ToggleModeChanged?.Invoke(Minimize); }
+            if (args.Length > 0)
+            {
+                Minimize = Rt.ToBoolean(args[0]);
+                ToggleModeChanged?.Invoke(Minimize);
+                if (RememberState && !initializingUi) SaveTransform();
+            }
             return true;
         }
         if (Is(name, "OnCheckIcon"))
@@ -1160,7 +1272,12 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
             {
                 string layer = Rt.ToString(args[0]);
                 bool on = Rt.ToBoolean(args[1]);
-                if (showAttrs.ContainsKey(layer)) { showAttrs[layer] = on ? 1 : 0; IconFilterChanged?.Invoke(layer, on); }
+                if (showAttrs.ContainsKey(layer))
+                {
+                    showAttrs[layer] = on ? 1 : 0;
+                    IconFilterChanged?.Invoke(layer, on);
+                    if (RememberState) SaveTransform();
+                }
             }
             return true;
         }

@@ -240,7 +240,7 @@ public class GameOptionDialogTests
             Assert.That(o.Note, Does.EndWith(o.Key switch
             {
                 "path_tracing" => "Applies after a restart.",
-                "fsr" => "Applies at once.",
+                "fsr" or "remember_utility_panels" => "Applies at once.",
                 _ => "Applies on the next map.",
             }), o.Key);
 

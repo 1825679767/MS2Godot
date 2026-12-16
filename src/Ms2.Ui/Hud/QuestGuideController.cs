@@ -81,6 +81,17 @@ public sealed class QuestGuideController : UiController
     /// <summary>m_30: the movie is up.</summary>
     public bool Loaded => Host?.Entity != null;
 
+    /// <summary>Opt-in QoL flag: persist mission collapsed state, quest-list collapsed state and page in QuestGuideDialog.xml
+    /// across relog (default false keeps original client behaviour, uiquesteventlistener.cpp:567-599).</summary>
+    public bool RememberState;
+
+    /// <summary>m_bMissionToggle: whether the field/dungeon mission panel is collapsed.</summary>
+    public bool MissionCollapsed => missionToggle;
+    /// <summary>Whether the quest list container is collapsed (opt-in QoL extension).</summary>
+    public bool Collapsed { get; private set; }
+    /// <summary>Last persisted page index when <see cref="RememberState"/> is enabled.</summary>
+    public int SavedPageIndex { get; private set; }
+
     bool missionToggle;     // m_bMissionToggle
     int recommendQuest;     // m_nRecommendQuest
     readonly List<int> addQueue = new(), removeQueue = new();      // m_addQueue, m_removeQueue
@@ -91,6 +102,45 @@ public sealed class QuestGuideController : UiController
     long navigationLast;
     readonly TraceResult navigationResult = new();
 
+    protected override void LoadSettings(DialogSettings s)
+    {
+        if (!RememberState) return;
+        bool mission = missionToggle;
+        bool collapsed = Collapsed;
+        int page = SavedPageIndex;
+        s.Get(UtilityPanelState.PanelElement, "missionCollapsed", ref mission);
+        s.Get(UtilityPanelState.PanelElement, "collapsed", ref collapsed);
+        s.Get(UtilityPanelState.PanelElement, "page", ref page);
+        missionToggle = mission;
+        Collapsed = collapsed;
+        SavedPageIndex = Math.Max(0, page);
+    }
+
+    protected override void SaveSettings(DialogSettings s)
+    {
+        if (!RememberState) return;
+        int page = Host?.Entity != null ? Math.Max(0, Rt.ToInt32(Host.Get(Host.Entity, "m_pageIndex"))) : SavedPageIndex;
+        SavedPageIndex = page;
+        s.Set(UtilityPanelState.PanelElement, "missionCollapsed", missionToggle);
+        s.Set(UtilityPanelState.PanelElement, "collapsed", Collapsed);
+        s.Set(UtilityPanelState.PanelElement, "page", page);
+    }
+
+    /// <summary>Collapses or expands the quest list container and persists the choice when <see cref="RememberState"/> is on.</summary>
+    public void SetCollapsed(bool collapsed)
+    {
+        Collapsed = collapsed;
+        ApplyCollapsedVisibility();
+        if (RememberState) SaveTransform();
+    }
+
+    void ApplyCollapsedVisibility()
+    {
+        if (!Loaded) return;
+        if (Host.Get(Host.Entity, "m_dragContainer") is { } drag && !Rt.IsNullish(drag)) Host.SetVisible(drag, !Collapsed);
+        if (Collapsed && Host.Get(Host.Entity, "m_pageBar") is { } bar && !Rt.IsNullish(bar)) Host.SetVisible(bar, false);
+    }
+
     /// <summary>
     /// OnLoadComplete (uiquesteventlistener.cpp:391): UIDialog's, setMaxEntity(QuestGuidePageCount, QuestGuideMaxCount),
     /// the saved page (m_pageIndex, none: 0); with feature 0x77 (QuestNavigation) the movie's updateNavigation is kept and
@@ -100,12 +150,13 @@ public sealed class QuestGuideController : UiController
     {
         base.OnLoadComplete();
         Host.Invoke("setMaxEntity", PageCount, MaxCount);
-        Host.Set(Host.Entity, "m_pageIndex", 0);
+        Host.Set(Host.Entity, "m_pageIndex", RememberState ? SavedPageIndex : 0);
         recommendQuest = 0;
         navigation = FeatureOn(QuestNavigationFeature);
         if (navigation) Host.Set(Host.Entity, "m_funcGetNavigation", (Func<object[], object>)GetNavigation);
         loadedBarsY = BarsY();
         BuildAll();
+        if (Collapsed) ApplyCollapsedVisibility();
     }
 
     /// <summary>The y of the page bar, the drag bar and the list as the movie loads them, before BuildAll moves them.</summary>
@@ -702,7 +753,11 @@ public sealed class QuestGuideController : UiController
         switch (name)
         {
             case "onFieldMissionToggle":
-                if (args.Length > 0) missionToggle = args[0] is bool b && b;
+                if (args.Length > 0)
+                {
+                    missionToggle = Rt.ToBoolean(args[0]);
+                    if (RememberState) SaveTransform();
+                }
                 return false;
             case "onMoveField": case "onMoveDungeon": case "onMoveReEntry": case "onClickDispatch": case "onClickPartyFind":
             case "onClickPartyFindCancel":
