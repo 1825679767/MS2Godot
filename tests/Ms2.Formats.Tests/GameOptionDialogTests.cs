@@ -160,7 +160,7 @@ public class GameOptionDialogTests
         public readonly List<string> Saves = new();
         public readonly HashSet<string> Hidden = new();
         public int Reads;
-        public bool Get(string key) { Reads++; return Values.GetValueOrDefault(key); }
+        public bool Get(string key) { Reads++; return Values.TryGetValue(key, out var v) ? v : ExperimentalOptionPage.DefaultOf(key); }
         public string Lock(string key) => Locks.GetValueOrDefault(key);
         public bool Shown(string key) => !Hidden.Contains(key);
         public void Save(IReadOnlyList<KeyValuePair<string, bool>> values)
@@ -241,6 +241,7 @@ public class GameOptionDialogTests
             {
                 "path_tracing" => "Applies after a restart.",
                 "fsr" => "Applies at once.",
+                var k when k.StartsWith("alert_", StringComparison.Ordinal) => "Applies at once.",
                 _ => "Applies on the next map.",
             }), o.Key);
 

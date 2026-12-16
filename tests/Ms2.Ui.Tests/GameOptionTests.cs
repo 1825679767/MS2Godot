@@ -232,7 +232,7 @@ public class GameOptionTests
         public readonly Dictionary<string, string> Locks = new();
         public readonly List<string> Saves = new();
         public int Reads;
-        public bool Get(string key) { Reads++; return Values.GetValueOrDefault(key); }
+        public bool Get(string key) { Reads++; return Values.TryGetValue(key, out var v) ? v : ExperimentalOptionPage.DefaultOf(key); }
         public string Lock(string key) => Locks.GetValueOrDefault(key);
         public void Save(IReadOnlyList<KeyValuePair<string, bool>> values)
         {

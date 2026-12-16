@@ -29,6 +29,8 @@ public sealed class PartyVoteUi
     public Action<IOutPacket> Send = _ => { };
     /// <summary>GetTickCountMs2.</summary>
     public Func<long> NowMs = () => Environment.TickCount64;
+    /// <summary>Raised when a party ready-check answer box is shown (PartyVoteReadyCli::vfunc_2, partyvotecli.cpp:261).</summary>
+    public Action ReadyCheckShown;
 
     string Key(string key) => Tables?.Common(key) ?? "";
 
@@ -57,6 +59,7 @@ public sealed class PartyVoteUi
             box.Modaless = true;
             box.EnterAllowed = false;
             ShowBox(box);
+            ReadyCheckShown?.Invoke();
         }
     }
 

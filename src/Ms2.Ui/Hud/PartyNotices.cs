@@ -37,6 +37,8 @@ public sealed class PartyNotices
     public Func<string, bool> InviteLine = _ => false;
     /// <summary>The dungeon name of the string table 0x14 (CStringTable::FUN_141811980): null for an unknown id.</summary>
     public Func<int, string> DungeonName = _ => null;
+    /// <summary>Raised when a dungeon matchmaking / room entry ready box is shown (OnPartyDungeonMatchConfirm :1344, OnPartyDungeonRoomCreate :1503).</summary>
+    public Action<string> DungeonReadyCheckShown;
 
     string Id(int id) => Tables?.Common(id) ?? "";
     string Key(string key) => Tables?.Common(key) ?? "";
@@ -100,6 +102,7 @@ public sealed class PartyNotices
             case PartyDungeonMatchConfirm:
                 // OnPartyDungeonMatchConfirm (:1342): FUN_140d74090, the yes / no box of s_party_match_dungeon.
                 ShowBox(MessageBoxQueue.CreateWithCallback(Key("s_party_match_dungeon"), 1, (n, _) => book.AnswerDungeonRoom(n)));
+                DungeonReadyCheckShown?.Invoke("");
                 break;
             case PartyChatNotice c:
                 // FUN_14162ee70 (:1357): dropped for a blind-blocked name, a blocked buddy by name or by id.
@@ -127,9 +130,11 @@ public sealed class PartyNotices
                 // OnPartyDungeonRoomCreate (:1503): the members other than the leader get the yes / no box and the sound.
                 if (!book.IsLeader(SelfCharacterId))
                 {
+                    string dungeon = DungeonName(c.DungeonId) ?? "";
                     ShowBox(MessageBoxQueue.CreateWithCallback(
-                        ClientFormat.Format(Key("s_party_create_dungeon"), DungeonName(c.DungeonId) ?? ""), 1, (n, _) => book.AnswerDungeonRoom(n)));
+                        ClientFormat.Format(Key("s_party_create_dungeon"), dungeon), 1, (n, _) => book.AnswerDungeonRoom(n)));
                     PlaySound("Dungeon_Room_Open");
+                    DungeonReadyCheckShown?.Invoke(dungeon);
                 }
                 break;
         }

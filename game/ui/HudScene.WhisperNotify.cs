@@ -39,7 +39,11 @@ public partial class HudScene
         var images = Ms2Godot.Net.ProfileImageService.Images;
         Action<long, string> ready = c.OnProfileImage;
         images.Ready += ready;
-        ChatLog.WhisperNotify = c.AddWhisper;
+        ChatLog.WhisperNotify = (id, text, pic) =>
+        {
+            c.AddWhisper(id, text, pic);
+            TabOutAlertHost.Notify(Ms2.Formats.Options.TabOutAlertEvent.Whisper);
+        };
         unwatchWhisperNotify = () =>
         {
             images.Ready -= ready;

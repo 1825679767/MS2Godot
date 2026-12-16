@@ -117,7 +117,11 @@ public partial class HudScene
         book.ChatLine += Chat;
         book.Box += Box;
         book.Sound += Sound;
-        void InviteBox(Ms2.Net.Packets.GuildInviteInfo invite) => GuildInviteBox.Show(invite);
+        void InviteBox(Ms2.Net.Packets.GuildInviteInfo invite)
+        {
+            GuildInviteBox.Show(invite);
+            TabOutAlertHost.Notify(Ms2.Formats.Options.TabOutAlertEvent.GuildInvite, invite?.GuildName);
+        }
         void ChampionConfirm() => guild?.ShowChampionGuildConfirm();
         void ArenaJoinBox(MessageBoxData box) => MessageBoxQueue.Show(box);
         book.DialogClose += CloseDialog;

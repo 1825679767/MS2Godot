@@ -44,8 +44,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
 {
     public const int Key = 17;
 
-    /// <summary>A choice of the page: its settings key, check box, label and the note under it.</summary>
-    public readonly record struct Option(string Key, string Control, string Label, string Note);
+    /// <summary>A choice of the page: its settings key, check box, label, the note under it, and its Reset default.</summary>
+    public readonly record struct Option(string Key, string Control, string Label, string Note, bool Default = false);
 
     /// <summary>The page's sections and choices, in order.</summary>
     public static readonly (string Header, Option[] Options)[] Sections =
@@ -74,6 +74,25 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 "Needs Ray Reconstruction on. Applies on the next map."),
             new Option("pt_effect_glow", "m_ptEffectGlow", "Effect glow lights",
                 "Skill glows light the scene. Applies on the next map."),
+        }),
+        ("Tab-out alerts", new[]
+        {
+            new Option("alert_flash", "m_alertFlash", "Flash taskbar when tabbed out",
+                "Flashes the taskbar when unfocused. Applies at once.", Default: true),
+            new Option("alert_desktop", "m_alertDesktop", "Desktop notification when tabbed out",
+                "Shows an OS notice when unfocused. Applies at once.", Default: false),
+            new Option("alert_whisper", "m_alertWhisper", "Alert on whisper",
+                "Alerts on incoming whispers. Applies at once.", Default: true),
+            new Option("alert_party_invite", "m_alertPartyInvite", "Alert on party invite",
+                "Alerts on party invitations. Applies at once.", Default: true),
+            new Option("alert_trade_request", "m_alertTradeRequest", "Alert on trade request",
+                "Alerts on incoming trade requests. Applies at once.", Default: true),
+            new Option("alert_ready_check", "m_alertReadyCheck", "Alert on ready check",
+                "Alerts on party or dungeon ready checks. Applies at once.", Default: true),
+            new Option("alert_guild_invite", "m_alertGuildInvite", "Alert on guild invite",
+                "Alerts on guild invitations. Applies at once.", Default: true),
+            new Option("alert_own_death", "m_alertOwnDeath", "Alert on own death",
+                "Alerts when your character dies. Applies at once.", Default: true),
         }),
     };
 
@@ -138,6 +157,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
     public IReadOnlyList<OwnRow> Rows => layout;
     /// <summary>Every choice of the page, shown or not.</summary>
     public static IReadOnlyList<Option> Options => All;
+    /// <summary>The default value of <paramref name="key"/> (what Reset restores).</summary>
+    public static bool DefaultOf(string key) => All[IndexOf(key)].Default;
     /// <summary>Whether this page has a row for <paramref name="key"/> (<see cref="IExperimentalStore.Shown"/>).</summary>
     public bool Has(string key) => shown[IndexOf(key)];
 
@@ -207,12 +228,12 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         Array.Copy(stored, values, values.Length);
     }
 
-    /// <summary>Reset: every row the player may change goes back to off (the default).</summary>
+    /// <summary>Reset: every row the player may change goes back to its default.</summary>
     public override void ResetToDefaults()
     {
         Load();
         for (int i = 0; i < All.Length; i++)
-            if (locks[i] == null) values[i] = false;
+            if (locks[i] == null) values[i] = All[i].Default;
         if (Active) FillControls();
     }
 

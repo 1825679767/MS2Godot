@@ -76,10 +76,11 @@ public partial class HudScene
     /// held pad prefix is dropped (CKeyTable::FindActiveKey / FindActiveComboPrefixKey, keytable.cpp:1648, :1672).</summary>
     public override void _Notification(int what)
     {
-        if (what == NotificationApplicationFocusIn || what == NotificationWMWindowFocusIn) appFocused = true;
+        if (what == NotificationApplicationFocusIn || what == NotificationWMWindowFocusIn) { appFocused = true; TabOutAlertHost.SetFocused(true); }
         if (what == NotificationApplicationFocusOut || what == NotificationWMWindowFocusOut)
         {
             appFocused = false;
+            TabOutAlertHost.SetFocused(false);
             keySides.Clear();
             skillCompact?.ClearHeldPrefix();
         }
