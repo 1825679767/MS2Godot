@@ -36,6 +36,7 @@ public sealed class BlueprintMarketDialogController : UiController
     protected override string EntityMethod => "";
     const string EntityClass = "scaleform.ms2.controls.dialog.BlueprintMarketDialog";
     public override string TypeName => "BlueprintMarketDialog";
+    public override bool KeysWhileTextFocused => true;   // FUN_1422dc3b0(1) in the ctor (uiblueprintmarketdialog.cpp:183)
     /// <summary>The ctor's SetFlag(0, 1) (uiblueprintmarketdialog.cpp:184): always on (UIDialog::vfunc_56), so the Esc key, the field Esc's
     /// open-dialog test and CloseAllDialogs pass it by (UIDialog::vfunc_13, uidialog.cpp:846; CUIService::IsDialogClosable,
     /// uiservice.cpp:1005).</summary>

@@ -293,6 +293,9 @@ public partial class HudScene : Node, IUiStageHost
         // back here, or the next login starts with the action keys off and the next modal leaves the own pc frozen
         KeyInput.ReleaseAll();
         keySides.Clear();
+        Ms2Godot.Movement.MoveInput.WindowFocused = true;
+        ClearHeldActionKeys();
+        keyFishingHeld = false;
         if (Ms2Godot.Movement.MoveInput.ActionKeyDown == moveActionKeyDown) Ms2Godot.Movement.MoveInput.ActionKeyDown = null;
         if (hudModel != null && KeyTable.Game == hudModel.Keys) KeyTable.Game = null;
         if (Ms2Godot.Movement.MoveInput.ActionKeyPressed == moveActionKeyPressed) Ms2Godot.Movement.MoveInput.ActionKeyPressed = null;
@@ -2779,6 +2782,7 @@ public partial class HudScene : Node, IUiStageHost
     void TrackPickupKey(InputEvent e)
     {
         if (e is not InputEventKey { Echo: false } k) return;
+        if (k.Pressed && !Ms2Godot.Movement.MoveInput.IsAppActive) return;
         if (Ms2Godot.Net.LiveSession.Instance is not { } live) return;
         foreach (int dik in hudModel.Keys.KeysOfAction(PickupAction))
             if (EventIsKey(k, dik)) { keyPickupHeld = k.Pressed; live.PickupKeyHeld = k.Pressed || padPickupHeld; break; }
@@ -2797,6 +2801,11 @@ public partial class HudScene : Node, IUiStageHost
     public override void _Input(InputEvent e)
     {
         var vp = GetViewport();   // taken before the dispatches, which can change the scene
+        if (Ms2Godot.Movement.PadPoll.Enabled && Ms2Godot.Movement.MoveInput.IsAppActive && (e is InputEventJoypadButton { Pressed: true } || (e is InputEventJoypadMotion jm && Mathf.Abs(jm.AxisValue) >= Ms2.Ui.PadInput.DeadZone)))
+        {
+            if (Ms2Godot.Movement.PadPoll.NoteActivity(e.Device))
+                hudModel?.Keys?.LoadDefaultPadKeysIfUnset(GameOptionHost.DetectPadKind(PadFeature()));
+        }
         if (MouseKeyInput(e)) return;   // a mouse key button (the middle and side buttons) reads as a key first (HudScene.MouseKeys)
         ScriptedInput?.Invoke(e);
         // the held-state trackers see every key, also while the debug item browser is open: a release that arrives then
@@ -2809,6 +2818,7 @@ public partial class HudScene : Node, IUiStageHost
             // fishing, pickup, camera edit, pad menu, or cast handler. Mouse motion/wheel stay unhandled for Field.
             if (e is InputEventKey pmKey)
             {
+                if (pmKey.Pressed && !Ms2Godot.Movement.MoveInput.IsAppActive) return;
                 bool sceneHandled = pmKey.Pressed && !pmKey.Echo && SceneGameHotkey(pmKey);
                 var action = Ms2.Ui.Hud.PhotoModeState.DecideKeyInput(true, pmKey.Pressed, pmKey.Echo,
                     pmKey.Keycode == Key.Escape, sceneHandled);
@@ -2822,6 +2832,9 @@ public partial class HudScene : Node, IUiStageHost
         MinimapKey(e);        // UIMinimapDialog::vfunc_13: the held minimapExtendView action (Tab)
         TriggerEditorKey(e);  // UITriggerEditorDialog::vfunc_13: Tab folds/unfolds the trigger editor
         CameraEditInput(e);   // UICameraEditDialog's mouse slots (the beauty shop's turn); leaves the event unhandled
+        // Unfocused key presses do not trigger hotkeys/dialogs/casts (MS2InputService g_bAppActive == 0);
+        // key releases already passed through the held-state trackers above.
+        if (e is InputEventKey { Pressed: true } && !Ms2Godot.Movement.MoveInput.IsAppActive) return;
         if (DebugInfoKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }
 #if MS2_DEVTOOLS
         // The debug item browser: Pause/Break toggles it, and while it is open the HUD's hotkeys stay out of its way (typing
@@ -2844,6 +2857,11 @@ public partial class HudScene : Node, IUiStageHost
         }
         if (GamePadMenuInput(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // UIGamePadMenuDialog::vfunc_13
         if (TalkPanelSettingKeys(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // UITalkPanelSettingDialog::vfunc_13
+        if (e is InputEventKey { Pressed: true } imeKey && As3View.ImeComposing && !(imeKey.Keycode == Key.None && imeKey.Unicode != 0))
+        {
+            if (IsInstanceValid(vp)) vp.SetInputAsHandled();
+            return;
+        }
         if (CubePaletteEnterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // ahead of the chat's Return (HudScene.CubePalette)
         if (ChatKeys(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }
         if (CartoonKeys(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // the story book's page keys (HudScene.CartoonBook)
@@ -2936,6 +2954,8 @@ public partial class HudScene : Node, IUiStageHost
     {
         InstrumentKeyEvent(e);
         if (e is not InputEventKey { Pressed: true, Echo: false } k) return false;
+        // UISwfEntityManager::FUN_1422d1c20 (uiswfentitymanager.cpp:301, :317): skip dialog keys while OS IME composition is active
+        if (As3View.ImeComposing) return true;
         // a Godot text control has the focus: only the walk runs, over the dialogs with m_5c (uiswfentitymanager.cpp:296)
         if (UiFocus.IsTyping) return k.Keycode == Key.Escape && Ms2.Ui.Hud.DialogGates.EscapeKey(MovieDialog.Live, true);
         // the NPC talk scene (0x6200031) holds the field's scene keys: the entity manager's key walk (FUN_1422d1c20,
@@ -5614,7 +5634,8 @@ public partial class HudScene : Node, IUiStageHost
     /// <summary>A key event that names its side (InputEventKey.Location) sets that side's held flag (<see cref="IdOfKey"/>).</summary>
     static void TrackKeySides(InputEvent e)
     {
-        if (e is InputEventKey { Echo: false } k && k.Location != KeyLocation.Unspecified) keySides.Set(IdOfKey(k), k.Pressed);
+        if (e is InputEventKey { Echo: false } k && k.Location != KeyLocation.Unspecified && (!k.Pressed || Ms2Godot.Movement.MoveInput.IsAppActive))
+            keySides.Set(IdOfKey(k), k.Pressed);
     }
 
     /// <summary>
@@ -5624,9 +5645,9 @@ public partial class HudScene : Node, IUiStageHost
     /// IsKeyDownGated: a button under a held modifier is up); false for any other id. A clicked quick slot's key is down
     /// from its injected press to its release (<see cref="TickClickedKeys"/>).
     /// </summary>
-    static bool KeyIdDown(int id) => clickedKeys.Down(id) || (MouseButtonOfId(id) is { } mb ? Input.IsMouseButtonPressed(mb)   // IsKeyDown of a mouse key id (ms2inputservice.cpp:415)
+    static bool KeyIdDown(int id) => Ms2Godot.Movement.MoveInput.IsAppActive && (clickedKeys.Down(id) || (MouseButtonOfId(id) is { } mb ? Input.IsMouseButtonPressed(mb)   // IsKeyDown of a mouse key id (ms2inputservice.cpp:415)
         : GodotKeyOfId(id) is { } g ? keySides.IsDown(id, Input.IsPhysicalKeyPressed(g))
-        : id > 0x91 && Ms2.Ui.PadInput.Shared.IsKeyDownGated(id));   // a pad key or combo: MS2InputService::IsKeyDownGated
+        : id > 0x91 && Ms2.Ui.PadInput.Shared.IsKeyDownGated(id)));   // a pad key or combo: MS2InputService::IsKeyDownGated
 
     /// <summary>A key event is the press or release of client key <paramref name="id"/>: its physical key, and its side when
     /// the event names one.</summary>

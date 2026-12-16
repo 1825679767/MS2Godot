@@ -88,6 +88,7 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
     public override string Movie => "uiugcitemeditdialog";
     protected override string EntityMethod => "initData";
     public override string TypeName => "UGCItemEditDialog";
+    public override bool KeysWhileTextFocused => true;   // FUN_1422dc3b0(1) in the ctor (uiugcitemeditdialog.cpp:247)
 
     /// <summary>vfunc_48: the dialog's UI id.</summary>
     public int DialogId => UgcManager.EquipDialogId;

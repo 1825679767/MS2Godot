@@ -9,6 +9,7 @@ public sealed class UpperHudController : UiController
     protected override bool IsDialog => false;          // UIHeadUpDisplay is a UIObject, not a UIDialog (uiheadupdisplay.h)
     public override int LoadLayer => CommonDepth.UpperHud;   // m_2c = 0xb (uiupperhuddialog.cpp:228)
     public override string TypeName => "UpperHudDialog";    // GetTypeName @0x141353e80 (uiupperhuddialog.cpp:245)
+    public override bool KeysWhileTextFocused => true;   // FUN_1422dc3b0(1) in the ctor (uiupperhuddialog.cpp:227)
 
     public override string Movie => "uiupperhuddialog";
     protected override string EntityMethod => "arrangePos";

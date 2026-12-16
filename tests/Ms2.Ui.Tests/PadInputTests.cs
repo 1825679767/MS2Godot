@@ -149,6 +149,22 @@ public class PadInputTests
         Assert.That(p.TickCursor(0.25f, 0.25f, 1f, LeftStick, RightStick, Select).Dx, Is.EqualTo(0), "out of the cursor mode");
     }
 
+    [Test]
+    public void CursorModeDoesNotMoveClickOrToggleWhileAppInactive()
+    {
+        var p = Pad();
+        p.Update(true, Bits(Select), 0, 0, 0, 0);
+        Assert.That(p.TickCursor(0.25f, 0.25f, 1f, LeftStick, RightStick, Select).Toggled && p.CursorMode, Is.True);
+
+        // App loses focus (g_bAppActive == 0): TickCursor must not move the cursor, click, or toggle CursorMode
+        p.AppActive = false;
+        p.Update(true, Bits(LeftStick, Select), 120, -80, 0, 0);
+        var s = p.TickCursor(0.25f, 0.25f, 1f, LeftStick, RightStick, Select);
+        Assert.That((s.Dx, s.Dy), Is.EqualTo((0, 0)), "unfocused stick must not move cursor");
+        Assert.That((s.LeftDown, s.LeftUp, s.RightDown, s.RightUp, s.Toggled), Is.EqualTo((false, false, false, false, false)));
+        Assert.That(p.CursorMode, Is.True, "cursor mode preserved while unfocused");
+    }
+
     // cursor mode on, then the left click row's button held: the click's down was posted
     static PadInput PadInCursorModeWithLeftClickHeld()
     {

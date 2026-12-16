@@ -92,7 +92,7 @@ public partial class Player
 
     /// <summary>StateSwimDash::vfunc_36 (stateswimdash.cpp:199-208): the attack key, else the skill's own key.</summary>
     bool SwimDashHeld() =>
-        (AttackKeyDown?.Invoke() ?? Input.IsPhysicalKeyPressed(Key.X)) && !Ms2.Ui.InputBlock.OwnKeysBlocked
+        (AttackKeyDown?.Invoke() ?? (MoveInput.IsAppActive && Input.IsPhysicalKeyPressed(Key.X))) && !Ms2.Ui.InputBlock.OwnKeysBlocked
         || (SkillKeyHeld?.Invoke(swimDashSkill) ?? false);
 
     /// <summary>StateSwimDash::vfunc_9 (stateswimdash.cpp:167-189): action 0x32 (WATER_DASH) at the rate vfunc_10(vfunc_95, swim

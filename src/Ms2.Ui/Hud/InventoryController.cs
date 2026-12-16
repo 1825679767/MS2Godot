@@ -60,6 +60,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     public override string Movie => "uiinventorydialog";
     protected override string EntityMethod => "changeMoney";
     public override string TypeName => "InventoryDialog";      // GetTypeName @0x141997190
+    public override bool KeysWhileTextFocused => true;   // m_5c = 1 in the ctor (uiinventorydialog.cpp:489)
 
     /// <summary>m_188: the slot bag's name (GetTypeName); its slots are "InventoryDialog.&lt;i&gt;" (FUN_1422cc860 "%s.%d").</summary>
     public const string BagName = "InventoryDialog";

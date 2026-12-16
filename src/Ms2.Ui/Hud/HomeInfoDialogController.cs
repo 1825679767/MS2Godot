@@ -84,6 +84,7 @@ public class HomeInfoDialogController : UiController
     public override string Movie => "uihomeinfodialog";
     protected override string EntityMethod => "setMyHome";
     public override string TypeName => "HomeInfoDialog";
+    public override bool KeysWhileTextFocused => true;   // FUN_1422dc3b0(1) in the ctor (uihomeinfodialog.cpp:204)
     /// <summary>The ctor's SetFlag(0, 1) (uihomeinfodialog.cpp:205): always on (UIDialog::vfunc_56), so the Esc key, the field Esc's
     /// open-dialog test and CloseAllDialogs pass it by (UIDialog::vfunc_13, uidialog.cpp:846; CUIService::IsDialogClosable,
     /// uiservice.cpp:1005).</summary>

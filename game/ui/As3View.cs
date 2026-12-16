@@ -55,7 +55,17 @@ public partial class As3View : Node2D
         else if (what == NotificationEnterTree) { inTree.Add(this); imeOwner ??= this; }
         else if (what == NotificationExitTree) LeaveTree();
         else if (what == NotificationVisibilityChanged && !IsVisibleInTree()) { MouseOverUi = false; hitResult = false; hitMarks = -1; }
-        else if (what == (int)NotificationApplicationFocusIn || what == (int)NotificationApplicationFocusOut) ime.WindowFocusChanged();
+        else if (what == (int)NotificationApplicationFocusIn || what == (int)NotificationApplicationFocusOut)
+        {
+            ime.WindowFocusChanged();
+            ClearActiveIme();
+        }
+        else if (what == NotificationOsImeUpdate && imeOwner == this)
+        {
+            string t = DisplayServer.ImeGetText();
+            var sel = DisplayServer.ImeGetSelection();
+            imeComp.Update(t, sel.X, sel.Y);
+        }
     }
     /// <summary>Advance the movie's frames in _Process (off for scripted captures that tick by hand).</summary>
     public bool AutoPlay = true;
@@ -208,8 +218,17 @@ public partial class As3View : Node2D
         SyncMs += System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
         var focus = Player.Focus as AsTextField;
         var fe = focus?.Tag as Entry;
+        var activeComp = focus != null && ReferenceEquals(focus, imeField) && imeComp.Active ? imeComp : null;
+        if (fe?.Content is FieldText ft && (activeComp != null || ft.HasIme)) ft.SyncIme(activeComp);
+        else if (fe?.Content is FieldNode fn && (activeComp != null || fn.HasIme)) fn.SetIme(activeComp);
         ShowSelection(focus, fe?.Content as FieldText);
-        caret.Update(focus, fe?.Holder, fe?.Content, caretTime);
+        caret.Update(focus, fe?.Holder, fe?.Content, caretTime, activeComp);
+        if (focus != null && ReferenceEquals(focus, imeField) && caret.TryGetScreenRect(out var sr))
+        {
+            var win = DisplayServer.WindowGetSize();
+            var (ix, iy, iw, ih) = Ms2.Ui.ImeComposition.ClampImeRect(sr.Position.X, sr.Position.Y, sr.Size.X, sr.Size.Y, win.X, win.Y);
+            ime.SyncRect(ix, iy, iw, ih, SetImePos, SetImeRect);
+        }
         caretTime = 0;
         if (Checks) Check();
     }
@@ -985,31 +1004,54 @@ public partial class As3View : Node2D
     static readonly HashSet<As3View> inTree = new();
 
     // the window's IME (Ms2.Ui.WindowIme): on while a shown view's focus is an input field the IME may write into, synced once a frame by one
-    // view in the tree
+    // view in the tree, with inline preedit (Ms2.Ui.ImeComposition) and OS candidate popup rect positioned under the caret
     static readonly Ms2.Ui.WindowIme ime = new(on => DisplayServer.WindowSetImeActive(on));
+    static readonly Ms2.Ui.ImeComposition imeComp = new();
+    static readonly Action<int, int> SetImePos = (x, y) => DisplayServer.WindowSetImePosition(new Vector2I(x, y));
+    static readonly Action<int, int, int, int> SetImeRect = (x, y, w, h) => DisplayServer.WindowSetImeRect(new Rect2I(x, y, w, h));
     static As3View imeOwner;
+    static AsTextField imeField;
     static readonly Func<bool> Typing = () => UiFocus.IsTyping;
     static MouseButtonMask imeButtons;                      // the mouse buttons down at the last sync
+
+    /// <summary>True while an uncommitted OS IME composition string is active in a focused AS3 text field
+    /// (GFxManager::UpdateJapaneseImeComposition, uiswfentitymanager.cpp:301, :317).</summary>
+    public static bool ImeComposing => imeComp.Active && imeField != null;
+
+    static void ClearActiveIme()
+    {
+        if (imeField?.Tag is Entry e)
+        {
+            if (e.Content is FieldText ft && IsInstanceValid(ft)) ft.ClearIme();
+            else if (e.Content is FieldNode fn && IsInstanceValid(fn)) fn.ClearIme();
+        }
+        imeComp.Clear();
+        imeField = null;
+    }
 
     static void SyncIme()
     {
         var b = Input.GetMouseButtonMask();
         bool pressed = (b & ~imeButtons) != 0;
         imeButtons = b;
-        ime.Sync(ImeFieldFocused, Typing, pressed);
+        var active = FocusedImeField();
+        if (!ReferenceEquals(active, imeField))
+        {
+            ClearActiveIme();
+            imeField = active;
+        }
+        ime.Sync(active != null, Typing, pressed);
     }
 
-    /// <summary>Whether a shown view that takes keys has a field focused that takes the window's IME (no password field).</summary>
-    static bool ImeFieldFocused
+    /// <summary>The focused input field that takes the window's IME (no password or IME-disabled field), or null.</summary>
+    static AsTextField FocusedImeField()
     {
-        get
-        {
-            foreach (var v in inTree)
-                if (Ms2.Ui.WindowIme.WantsIme(v.Player?.Focus) && v.TakesKeys?.Invoke() != false
-                    && v.IsVisibleInTree() && v.IsProcessingUnhandledInput())
-                    return true;
-            return false;
-        }
+        if (UiFocus.IsTyping) return null;
+        foreach (var v in inTree)
+            if (v.Player?.Focus is AsTextField tf && Ms2.Ui.WindowIme.WantsIme(tf) && v.TakesKeys?.Invoke() != false
+                && v.IsVisibleInTree() && v.IsProcessingUnhandledInput())
+                return tf;
+        return null;
     }
 
     /// <summary>Whether a shown view that takes keys has an input field focused (a C# test first: the engine is asked
@@ -1053,7 +1095,7 @@ public partial class As3View : Node2D
         if (imeOwner != this) return;
         imeOwner = null;
         foreach (var v in inTree) { imeOwner = v; break; }
-        if (imeOwner == null) ime.Sync(false, Typing);      // the last view goes: its field's IME with it
+        if (imeOwner == null) { ClearActiveIme(); ime.Sync(false, Typing); }      // the last view goes: its field's IME with it
     }
 
     long moves;                                             // the syncs that found the view moved on screen (a deep sync)
@@ -1772,6 +1814,21 @@ public partial class FieldNode : Node2D
     readonly UiAssets assets;
     readonly TextClip clip = new();
     readonly Node2D face = new() { Name = "Face" };
+    Ms2.Ui.ImeComposition imeComp;
+    int imeVersion;
+
+    public bool HasIme => imeVersion != 0;
+
+    public void SetIme(Ms2.Ui.ImeComposition comp)
+    {
+        int cv = comp is { Active: true } ? comp.Version : 0;
+        if (cv == imeVersion) return;
+        imeComp = cv != 0 ? comp : null;
+        imeVersion = cv;
+        face.QueueRedraw();
+    }
+
+    public void ClearIme() => SetIme(null);
 
     public FieldNode(AsTextField tf, UiAssets assets)
     {
@@ -1792,7 +1849,10 @@ public partial class FieldNode : Node2D
     void DrawFace()
     {
         var font = assets.FontFor(tf.FontClass);
-        var (lines, fit) = tf.Fitted();
+        var (fittedLines, fit) = tf.Fitted();
+        IReadOnlyList<string> lines = imeComp is { Active: true }
+            ? imeComp.Compose(tf.Text, tf.SelBegin, tf.SelEnd, out _, out _, out _, out _, out _).Split('\n')
+            : fittedLines;
         var gs = GetGlobalTransform().Scale;
         float screen = Math.Max(0.01f, Math.Abs(gs.Y));
         float size = (float)(tf.FontSize * fit);
@@ -1857,7 +1917,45 @@ public partial class FieldText : Node2D
 
     /// <summary>The text node was built (a field made in a sync pass builds once it is in the tree).</summary>
     public bool Built => hasBuilt;
-    int version = -1;
+    int version = -1, imeVersion;
+
+    public bool HasIme => imeVersion != 0;
+
+    /// <summary>Applies or clears an inline OS IME preedit string on the rendered TextNode without mutating
+    /// <see cref="AsTextField.Text"/>. Zero work when idle.</summary>
+    public void SyncIme(Ms2.Ui.ImeComposition comp)
+    {
+        if (comp == null || !comp.Active) { if (imeVersion != 0) ClearIme(); return; }
+        if (!hasBuilt || node == null) return;
+        if (imeVersion == comp.Version && version == tf.TextVersion) return;
+        imeVersion = comp.Version;
+        version = tf.TextVersion;
+        node.Text = comp.Compose(tf.Text, tf.SelBegin, tf.SelEnd, out _, out _, out _, out _, out _);
+        ApplyTextScale();
+        node.RefreshClip();
+    }
+
+    /// <summary>Restores the committed text on <see cref="node"/> after IME composition ends or focus leaves.</summary>
+    public void ClearIme()
+    {
+        if (imeVersion == 0) return;
+        imeVersion = 0;
+        if (!hasBuilt || node == null) return;
+        version = tf.TextVersion;
+        if (Ms2.Ui.FieldTextSource.Html(tf) is { } html) node.SetHtml(html);
+        else node.Text = tf.Text;
+        ApplyTextScale();
+        node.RefreshClip();
+    }
+
+    void ApplyTextScale()
+    {
+        float scale = tf.TextAutoSize is "shrink" or "fit" ? node.TextAutoSizeScale(tf.TextAutoSize) : 1;
+        var origin = new Vector2((float)tf.Box.X + 2, (float)tf.Box.Y + 2);
+        node.Scale = new Vector2(scale, scale);
+        node.RecenterScaled(scale);
+        node.Position = origin - origin * scale + new Vector2(0, (float)(tf.FirstLineTop(node.NumLines, scale) - (tf.Box.Y + 2)));
+    }
 
     public FieldText(AsTextField tf, UiScope scope, Pool pool = null)
     {
@@ -1945,16 +2043,13 @@ public partial class FieldText : Node2D
             if (textChanged)
             {
                 version = tf.TextVersion;
-                if (Ms2.Ui.FieldTextSource.Html(tf) is { } html) node.SetHtml(html);
-                else node.Text = tf.Text;
+                if (imeVersion == 0)
+                {
+                    if (Ms2.Ui.FieldTextSource.Html(tf) is { } html) node.SetHtml(html);
+                    else node.Text = tf.Text;
+                }
             }
-            // TextFieldEx.setTextAutoSize(SHRINK / FIT): LineBuffer::Scale (sfr_render_04d.cpp:394) scales every line's offsets and
-            // sizes and every glyph from the text rect's origin, keeping the lines' breaks
-            float scale = tf.TextAutoSize is "shrink" or "fit" ? node.TextAutoSizeScale(tf.TextAutoSize) : 1;
-            var origin = new Vector2((float)tf.Box.X + 2, (float)tf.Box.Y + 2);
-            node.Scale = new Vector2(scale, scale);
-            node.RecenterScaled(scale);
-            node.Position = origin - origin * scale + new Vector2(0, (float)(tf.FirstLineTop(node.NumLines, scale) - (tf.Box.Y + 2)));
+            ApplyTextScale();
         }
         else if (tf.FirstShownLine == shownLine && tf.AtScrollEnd == shownAtEnd) return rebuilt;
         // the script's first line is its own wrap's: the label draws from the line that holds its character (TextNode.FirstLineFor)

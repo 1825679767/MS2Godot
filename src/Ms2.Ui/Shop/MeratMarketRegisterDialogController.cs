@@ -37,6 +37,7 @@ public sealed class MeratMarketRegisterDialogController : ModalDialogController
     protected override string EntityMethod => "";
     const string EntityClass = "scaleform.ms2.controls.dialog.MeratMarket.MeratMarketRegDialog";
     public override string TypeName => "MeratMarketRegisterDialog";
+    public override bool KeysWhileTextFocused => true;   // FUN_1422dc3b0(1) in the ctor (uimeratmarketregisterdialog.cpp:219)
 
     public override AsObject FindEntity()
     {
