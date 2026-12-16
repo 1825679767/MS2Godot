@@ -227,13 +227,12 @@ public partial class FieldContents : Node3D
         int total = EstimatePrepareSteps(map, offline, npcs), done = 0;
         var sw = System.Diagnostics.Stopwatch.StartNew();
         Props.Gate = Animations;
-        var propsRoot = Props.BeginBuild();
-        AddChild(propsRoot);
-        foreach (var _ in Props.BuildEntitySteps(propsRoot))
-        {
-            progress?.Invoke(++done, total);
-            await budget();
-        }
+        // Build animated props in one step (~50 ms on Tria): yielding between props calls Mesh.SurfaceGetArrays on
+        // consecutive frames, which triggers Godot's RenderingServer mesh_get_surface synchronization warning.
+        AddChild(Props.Build());
+        done += Props.Entities.Count;
+        progress?.Invoke(done, total);
+        await budget();
         preparedPropsMs = sw.ElapsedMilliseconds;
 
         var fnpcs = new FieldNpcs(packs, assets, builder) { Gate = Animations };
