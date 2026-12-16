@@ -1985,4 +1985,46 @@ public class GameOptionDialogTests
         Assert.That(hudBody, Does.Contain("TabOutAlertHost.SetFocused(active)").Or.Contain("TabOutAlertHost.SetFocused(!minimized)"));
         Assert.That(hudBody, Does.Contain("SoundBuses.AppFocus(active)").Or.Contain("SoundBuses.AppFocus(!minimized)"));
     }
+
+    [Test]
+    public void SettingsReloadFromDiskReappliesAllLiveOptionsAtOnce()
+    {
+        string gameDir = FindGameDir();
+        string settingsSrc = File.ReadAllText(Path.Combine(gameDir, "scripts", "Settings.cs"));
+        string reloadBody = ExtractMethodBody(settingsSrc, "public static void ReloadFromDisk()");
+        string backupHostSrc = File.ReadAllText(Path.Combine(gameDir, "scripts", "SettingsBackupHost.cs"));
+        string importBody = ExtractMethodBody(backupHostSrc, "public static SettingsImportResult ImportNow(");
+
+        // ImportNow invokes Settings.ReloadFromDisk() once on import (event-driven, no per-frame polling).
+        Assert.That(importBody, Does.Contain("Settings.ReloadFromDisk();"));
+
+        // Every live Experimental option host must be re-applied inside Settings.ReloadFromDisk().
+        string[] requiredLiveApplies =
+        {
+            "StreamerModeChanged?.Invoke(",
+            "RendererSettings.ApplyFsr();",
+            "RendererSettings.ApplyAnisotropic();",
+            "RendererSettings.ApplyScreenAa();",
+            "RendererSettings.ApplyFrameLimit();",
+            "RendererSettings.ApplyColourBlind();",
+            "RendererSettings.ApplyEffectOpacity();",
+            "HdrOutput.Apply();",
+            "GameTts.ApplySettings();",
+            "SoundBuses.ApplyBackgroundAudio();",
+            "Ui.UiScale.SetExtraScale(UiScale);",
+            "Ui.UiScale.SetHudMaxAspect(HudMaxAspect);",
+            "Field.Active?.ApplyExperimentalCamera();",
+            "Field.Active?.ApplyViewDistance();",
+            "ScreenMode.SetMonitor(",
+            "NotifyChatOptionsChanged();",
+            "NotifyCombatOptionsChanged();",
+            "DiscordPresence.ApplySettings();",
+        };
+        foreach (string call in requiredLiveApplies)
+            Assert.That(reloadBody, Does.Contain(call), $"Settings.ReloadFromDisk() must re-apply live option via {call}");
+
+        // Monitor switch only runs when the imported value actually changed Monitor.
+        Assert.That(reloadBody, Does.Contain("prevMonitor"), "ReloadFromDisk captures previous Monitor before clearing cache");
+        Assert.That(reloadBody, Does.Contain("prevMonitor != nextMonitor"), "ReloadFromDisk calls ScreenMode.SetMonitor only when Monitor changed");
+    }
 }

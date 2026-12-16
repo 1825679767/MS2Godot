@@ -492,6 +492,48 @@ public partial class ExperimentalOptionsDriver : Node
                     }
                 await Close("tabs", o);
             }
+        // Settings import / ReloadFromDisk reapplies live options at once (no per-frame polling).
+        {
+            var cfg = new ConfigFile();
+            cfg.Load(Settings.UserConfig);
+            cfg.SetValue("render", "frame_limit", "75");
+            cfg.SetValue("render", "bg_volume", 40);
+            cfg.SetValue("render", "ui_scale", 130);
+            cfg.SetValue("render", "hdr_peak_nits", 1200f);
+            cfg.SetValue("render", "view_distance", 200);
+            cfg.SetValue("game", "hud_max_aspect", 16);
+            cfg.SetValue("game", "camera_fov", 15);
+            cfg.SetValue("accessibility", "tts", true);
+            cfg.SetValue("combat", "party_effect_opacity", "50");
+            cfg.Save(Settings.UserConfig);
+            Settings.ReloadFromDisk();
+            if (Engine.MaxFps != 75) Fail($"reload: Engine.MaxFps is {Engine.MaxFps}, want 75");
+            if (SoundMix.Shared.BackgroundVolumePercent != 40) Fail($"reload: BackgroundVolumePercent is {SoundMix.Shared.BackgroundVolumePercent}, want 40");
+            if (UiScale.ExtraScalePercent != 130) Fail($"reload: UiScale.ExtraScalePercent is {UiScale.ExtraScalePercent}, want 130");
+            if (UiScale.HudMaxAspect != 16) Fail($"reload: UiScale.HudMaxAspect is {UiScale.HudMaxAspect}, want 16");
+            if (Settings.HdrPeakNits != 1200f) Fail($"reload: HdrPeakNits is {Settings.HdrPeakNits}, want 1200");
+            if (Settings.ViewDistance != 200) Fail($"reload: ViewDistance is {Settings.ViewDistance}, want 200");
+            if (Settings.CameraFovOffset != 15) Fail($"reload: CameraFovOffset is {Settings.CameraFovOffset}, want 15");
+            if (Settings.PartyEffectOpacity != 50) Fail($"reload: PartyEffectOpacity is {Settings.PartyEffectOpacity}, want 50");
+
+            // Restore defaults via ReloadFromDisk and verify live hosts return to defaults immediately.
+            cfg.SetValue("render", "frame_limit", "off");
+            cfg.SetValue("render", "bg_volume", FrameLimiter.DefaultBgVolume);
+            cfg.SetValue("render", "ui_scale", GameOption.Interface.DefaultExperimentalScale);
+            cfg.SetValue("render", "hdr_peak_nits", HdrDisplay.DefaultPeakNits);
+            cfg.SetValue("render", "view_distance", ViewDistanceOptions.DefaultPercent);
+            cfg.SetValue("game", "hud_max_aspect", 0);
+            cfg.SetValue("game", "camera_fov", CameraOptions.DefaultExtraFovDeg);
+            cfg.SetValue("accessibility", "tts", false);
+            cfg.SetValue("combat", "party_effect_opacity", "100");
+            cfg.Save(Settings.UserConfig);
+            Settings.ReloadFromDisk();
+            if (Engine.MaxFps != 0) Fail($"reload restore: Engine.MaxFps is {Engine.MaxFps}, want 0");
+            if (SoundMix.Shared.BackgroundVolumePercent != FrameLimiter.DefaultBgVolume) Fail($"reload restore: BackgroundVolumePercent is {SoundMix.Shared.BackgroundVolumePercent}");
+            if (UiScale.ExtraScalePercent != GameOption.Interface.DefaultExperimentalScale) Fail($"reload restore: UiScale.ExtraScalePercent is {UiScale.ExtraScalePercent}");
+            if (UiScale.HudMaxAspect != 0) Fail($"reload restore: UiScale.HudMaxAspect is {UiScale.HudMaxAspect}");
+        }
+
         Done(null);
     }
 

@@ -1182,6 +1182,7 @@ public static class Settings
     public static void ReloadFromDisk()
     {
         bool prevStreamer = StreamerMode;
+        int prevMonitor = Monitor;
         bakedNpc = null;
         bakedRemote = null;
         rtShadows = null;
@@ -1249,6 +1250,15 @@ public static class Settings
         RendererSettings.ApplyFrameLimit();
         RendererSettings.ApplyColourBlind();
         RendererSettings.ApplyEffectOpacity();
+        global::Ms2Godot.HdrOutput.Apply();
+        GameTts.ApplySettings();
+        SoundBuses.ApplyBackgroundAudio();
+        Ui.UiScale.SetExtraScale(UiScale);
+        Ui.UiScale.SetHudMaxAspect(HudMaxAspect);
+        Field.Active?.ApplyExperimentalCamera();
+        Field.Active?.ApplyViewDistance();
+        int nextMonitor = Monitor;
+        if (prevMonitor != nextMonitor) ScreenMode.SetMonitor(nextMonitor);
         NotifyChatOptionsChanged();
         NotifyCombatOptionsChanged();
         global::Ms2Godot.DiscordPresence.ApplySettings();
