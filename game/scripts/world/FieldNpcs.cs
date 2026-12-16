@@ -235,7 +235,11 @@ public sealed class FieldNpcs
             body = root.GetNodeOrNull<Node3D>("Body");
         }
 
-        public bool Visible { get => Root.Visible; set => Root.Visible = value; }
+        public bool Visible
+        {
+            get => Root != null && GodotObject.IsInstanceValid(Root) && Root.Visible;
+            set { if (Root != null && GodotObject.IsInstanceValid(Root)) Root.Visible = value; }
+        }
 
         /// <summary>The rate its sequences play at (the speed AnimSvc PlayAnimation passes, e.g. StatePlayInstrument::FUN_140de0780's
         /// PC speed, stateplayinstrumentdata.cpp:669); 1 when it has no animation player.</summary>
@@ -285,7 +289,7 @@ public sealed class FieldNpcs
         public bool PlayAnimation(string sequence, bool force)
         {
             if (sequence != null && sequence == Sequence && !force) return true;
-            var a = player == null || string.IsNullOrEmpty(sequence) ? null : owner.Anim(model, sequence, byCycle: true);
+            var a = player == null || !GodotObject.IsInstanceValid(player) || string.IsNullOrEmpty(sequence) ? null : owner.Anim(model, sequence, byCycle: true);
             if (a == null) return false;
             // a stopped (unseen) player first takes the time it missed, then changes sequence from there
             owner.Gate?.Settle(player);

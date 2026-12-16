@@ -414,168 +414,230 @@ public partial class InteractDrawsCheck : Node
 
         // dress with a real +15 glowing weapon (itemenchant_RH_*) and a real mantle with idle NIF effects (itemfx_*)
         var applier = new EquipApplier(packs, mb) { EnchantGlow = true };
+        var prevEnchantShown = EquipApplier.EnchantEffectShown;
         EquipApplier.EnchantEffectShown = () => true;
-        int weaponId = 0;
-        foreach (int prefix in Enumerable.Range(130, 30))
+        try
         {
-            string entry = $"itemmodel/{prefix}.xml";
-            IEnumerable<int> ids = packs.Exists("Xml", entry)
-                ? PackXml.Parse(packs.Read("Xml", entry)).Descendants("ItemModel").Select(e => (int)e.Attribute("id"))
-                : PerFileTable.ItemModels(packs, prefix)?.Descendants("ItemModel").Select(e => (int)e.Attribute("id")) ?? Enumerable.Empty<int>();
-            foreach (int id in ids.Where(i => i / 100000 == prefix).Take(4))
+            int weaponId = 0;
+            foreach (int prefix in Enumerable.Range(130, 30))
             {
-                var probe = mb.Build(md, "Probe"); AddChild(probe);
-                applier.Apply(probe, md, 0, new[] { new EquipItem { Id = id, Uid = id, Slot = EquipSlot.RH, Enchant = new ItemEnchant { Level = 15 } } });
-                if (applier.GlowNodes(probe) > 0) { weaponId = id; probe.Free(); break; }
-                probe.Free();
+                string entry = $"itemmodel/{prefix}.xml";
+                IEnumerable<int> ids = packs.Exists("Xml", entry)
+                    ? PackXml.Parse(packs.Read("Xml", entry)).Descendants("ItemModel").Select(e => (int)e.Attribute("id"))
+                    : PerFileTable.ItemModels(packs, prefix)?.Descendants("ItemModel").Select(e => (int)e.Attribute("id")) ?? Enumerable.Empty<int>();
+                foreach (int id in ids.Where(i => i / 100000 == prefix).Take(4))
+                {
+                    var probe = mb.Build(md, "Probe"); AddChild(probe);
+                    applier.Apply(probe, md, 0, new[] { new EquipItem { Id = id, Uid = id, Slot = EquipSlot.RH, Enchant = new ItemEnchant { Level = 15 } } });
+                    if (applier.GlowNodes(probe) > 0) { weaponId = id; probe.Free(); break; }
+                    probe.Free();
+                }
+                if (weaponId != 0) break;
             }
-            if (weaponId != 0) break;
+            if (weaponId == 0) { fails.Add("outline effects: no glowing weapon found in data"); pc.QueueFree(); return; }
+            const int MantleNif = 11850083;    // floria fairy mantle (slot 1 idle effect NIFs on wing bones, both KMS2 and GMS2)
+            const int MantleSwoosh = 11850165; // moon rabbit cape (slot 1 idle swoosh, both KMS2 and GMS2)
+            var weaponItem = new EquipItem { Id = weaponId, Uid = weaponId, Slot = EquipSlot.RH, Enchant = new ItemEnchant { Level = 15 } };
+            var mantleItem = new EquipItem { Id = MantleNif, Uid = MantleNif, Slot = EquipSlot.MT };
+
+            static List<MeshInstance3D> NonEffectMeshes(Node root)
+            {
+                var result = new List<MeshInstance3D>();
+                void Walk(Node n)
+                {
+                    if (n == null || !GodotObject.IsInstanceValid(n) || n.IsQueuedForDeletion()) return;
+                    if (ModelBuilder.IsEffectNode(n) || n is EffectInstance or EffectObjectNode or EffectDummyNode3D or EffectBoneNode3D or Ui.SeparateNode3D or SwooshEffect or BeamEffect or LightningEffect or BlobShadow or GpuParticles3D or CpuParticles3D) return;
+                    if (n is MeshInstance3D { Mesh: not null } mi && (mi.Layers & (GlowPass.Bit | OutlinePass.Bit | Field.ShimmerLayer)) == 0
+                        && mi.CastShadow != GeometryInstance3D.ShadowCastingSetting.ShadowsOnly && !ModelBuilder.IsNoOutline(mi.Mesh))
+                        result.Add(mi);
+                    for (int i = 0, c = n.GetChildCount(); i < c; i++) Walk(n.GetChild(i));
+                }
+                Walk(root);
+                return result;
+            }
+
+            var bodyMeshes = new HashSet<MeshInstance3D>(NonEffectMeshes(visual));
+            applier.Apply(visual, md, 0, new[] { weaponItem });
+            var weaponMeshes = NonEffectMeshes(visual).Where(m => !bodyMeshes.Contains(m)).ToList();
+            applier.Reapply(visual, new[] { weaponItem, mantleItem });
+            var weaponSet = new HashSet<MeshInstance3D>(weaponMeshes);
+            var mantleMeshes = NonEffectMeshes(visual).Where(m => !bodyMeshes.Contains(m) && !weaponSet.Contains(m)).ToList();
+            if (weaponMeshes.Count == 0) fails.Add($"outline effects: weapon {weaponId} added no own meshes");
+            if (mantleMeshes.Count == 0) fails.Add($"outline effects: mantle {MantleNif} added no own meshes");
+
+            var enchantNodes = visual.FindChildren("itemenchant_*", "", true, false).ToList();
+            var mantleFxNodes = visual.FindChildren($"itemfx_{MantleNif}_*", "", true, false).ToList();
+            int enchantMeshes = enchantNodes.Sum(CountMeshes);
+            int mantleFxMeshes = mantleFxNodes.Sum(CountMeshes);
+            if (enchantMeshes == 0) fails.Add($"outline effects: weapon {weaponId} +15 produced no enchant effect meshes");
+            if (mantleFxMeshes == 0) fails.Add($"outline effects: mantle {MantleNif} produced no idle effect meshes");
+
+            // also attach a CarriedModel on Extra_Point01 (non-skipped), a 0x400 particle-flagged mesh (skipped),
+            // plus buff EffectInstance, EffectDummyNode3D, EffectBoneNode3D, SeparateNode3D, EffectObjectNode,
+            // BlobShadow, GpuParticles3D, CpuParticles3D, and a Mount under pc
+            var skel = visual.GetNode<Skeleton3D>("Model/" + ModelBuilder.SkeletonName);
+            var box = new BoxMesh { Size = Vector3.One };
+
+            int carryBone = skel.FindBone(Look.CarriedModel.Point);
+            if (carryBone < 0) fails.Add($"outline effects: body skeleton lacks {Look.CarriedModel.Point}");
+            var carryAtt = new BoneAttachment3D { Name = "CubeGuide2_attach", BoneName = Look.CarriedModel.Point };
+            var carryModel = new Node3D { Name = "CubeGuide2" };
+            var carryMesh = new MeshInstance3D { Name = "CarryMesh", Mesh = box };
+            carryModel.AddChild(carryMesh);
+            carryAtt.AddChild(carryModel);
+            skel.AddChild(carryAtt);
+
+            var flag400Mesh = new ArrayMesh();
+            ModelBuilder.TagMaterialType(flag400Mesh, new ModelMesh { Flags = 0x400 });
+            var flag400Mi = new MeshInstance3D { Name = "Flag400Mesh", Mesh = flag400Mesh };
+            skel.AddChild(flag400Mi);
+            if (!ModelBuilder.IsNoOutline(flag400Mesh)) fails.Add("outline effects: 0x400-flag mesh was not tagged NoOutlineMeta");
+
+            // buff/skill EffectInstance attached under visual
+            string fxNif = packs.List("Resource/Model/Effect").First(e => e.EndsWith(".nif", StringComparison.OrdinalIgnoreCase));
+            var fxScene = EffectScene.Load(NifFile.Load(mb.Spec, packs.Read("Resource/Model/Effect", fxNif)));
+            var buffFx = new EffectInstance(fxScene, mb, 100f, 1) { Name = "BuffFx" };
+            buffFx.AddChild(new MeshInstance3D { Name = "BuffPlane", Mesh = box });
+            var fxBone = new EffectBoneNode3D { Name = "fx_Bip01", BoneName = skel.GetBoneName(0), Bone = 0 };
+            fxBone.AddChild(buffFx);
+            skel.AddChild(fxBone);
+
+            var fxDummy = new EffectDummyNode3D { Name = "fxd_Eff_Body" };
+            fxDummy.AddChild(new MeshInstance3D { Name = "DummyPlane", Mesh = box });
+            skel.AddChild(fxDummy);
+
+            var sep = new Ui.SeparateNode3D(true, false, false) { Name = "SeparateFx" };
+            sep.AddChild(new MeshInstance3D { Name = "SepPlane", Mesh = box });
+            skel.AddChild(sep);
+
+            var eoModel = EffectObjectModel.Get(packs, mb, "11001560_M_Vision");
+            var eo = eoModel != null ? new EffectObjectNode(packs, mb, eoModel, new EffectPart(), null, -1f) { Name = "SkillEffectObj" } : null;
+            if (eo != null)
+            {
+                eo.AddChild(new MeshInstance3D { Name = "EoMesh", Mesh = box });
+                skel.AddChild(eo);
+            }
+
+            var gpuP = new GpuParticles3D { Name = "GpuParticles" };
+            gpuP.AddChild(new MeshInstance3D { Name = "GpuChild", Mesh = box });
+            skel.AddChild(gpuP);
+
+            var cpuP = new CpuParticles3D { Name = "CpuParticles" };
+            cpuP.AddChild(new MeshInstance3D { Name = "CpuChild", Mesh = box });
+            skel.AddChild(cpuP);
+
+            // BlobShadow under pc (as FieldShadows.Character adds it)
+            BlobShadow.Load(packs);
+            var shadow = BlobShadow.Add(pc, 100f, 3f);
+            if (shadow == null) fails.Add("outline effects: BlobShadow.Add returned null");
+
+            // Mount under pc (as Player.RideOn adds Mount.Visual + its BlobShadow + loop EffectInstance)
+            Mount mount = null;
+            try { mount = Mount.Load(packs, mb, 20910003); } catch { }
+            if (mount != null)
+            {
+                pc.AddChild(mount.Visual);
+                BlobShadow.Add(mount.Visual, 100f, 1f);
+                var mfx = new EffectInstance(fxScene, mb, 100f, 2) { Name = "MountLoopFx" };
+                mfx.AddChild(new MeshInstance3D { Name = "MountFxPlane", Mesh = box });
+                mount.Visual.AddChild(mfx);
+            }
+
+            // check with Player = () => pc.Visual (matching Field.cs and client CollectOutlineTargets walking MyPC's entity only)
+            var cam = new Camera3D();
+            AddChild(cam);
+            var targetMesh = new MeshInstance3D { Name = "PlacedTarget", Mesh = box };
+            var placedRoot = new Node3D { Name = "PlacedCube" };
+            placedRoot.AddChild(targetMesh);
+            var placedFx = new EffectInstance(fxScene, mb, 100f, 3) { Name = "PlacedFx" };
+            placedFx.AddChild(new MeshInstance3D { Name = "PlacedFxPlane", Mesh = box });
+            placedRoot.AddChild(placedFx);
+            var placedShadow = BlobShadow.Add(placedRoot, 80f, 1f);
+            var placedMm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = box, InstanceCount = 1 };
+            InstanceRows.SetTransform(placedMm, 0, Transform3D.Identity);
+            placedRoot.AddChild(new MultiMeshInstance3D { Name = "PlacedMmi", Multimesh = placedMm });
+            var placedFxMmi = new EffectInstance(fxScene, mb, 100f, 4) { Name = "PlacedFxMmiHolder" };
+            placedFxMmi.AddChild(new MultiMeshInstance3D { Name = "PlacedFxMmi", Multimesh = placedMm });
+            placedRoot.AddChild(placedFxMmi);
+            AddChild(placedRoot);
+
+            var testDraws = new FieldInteractDraws(new Dictionary<FieldEntity, List<(MultiMesh Mm, int Index)>>(), null)
+            {
+                OutlineParent = placedRoot,
+                Outline = OutlinePass.Attach(this, cam),
+                Player = () => pc.Visual,
+                PlacedNode = k => k == 1 ? placedRoot : null,
+            };
+            testDraws.HighlightPlaced(1, true);
+
+            static int OwnOutline(MeshInstance3D mi)
+            {
+                int n = 0;
+                for (int i = 0, c = mi.GetChildCount(); i < c; i++)
+                    if (mi.GetChild(i) is MeshInstance3D { Layers: OutlinePass.Bit } ch && !ch.IsQueuedForDeletion()) n++;
+                return n;
+            }
+
+            int visualOutlines = CountOutlines(visual);
+            int weaponOwnOutlines = weaponMeshes.Sum(OwnOutline);
+            int mantleOwnOutlines = mantleMeshes.Sum(OwnOutline);
+            int carryOutlines = CountOutlines(carryModel);
+            int flag400Outlines = CountOutlines(flag400Mi);
+            int enchantOutlines = enchantNodes.Sum(CountOutlines);
+            int mantleFxOutlines = mantleFxNodes.Sum(CountOutlines);
+            int buffOutlines = CountOutlines(fxBone) + CountOutlines(fxDummy) + CountOutlines(sep) + CountOutlines(eo) + CountOutlines(gpuP) + CountOutlines(cpuP);
+            int shadowOutlines = CountOutlines(shadow);
+            int mountOutlines = mount != null ? CountOutlines(mount.Visual) : 0;
+            int placedOutlines = CountOutlines(targetMesh) + CountOutlines(placedRoot.GetNode("PlacedMmi"));
+            int placedLeaked = CountOutlines(placedFx) + CountOutlines(placedShadow) + CountOutlines(placedFxMmi);
+
+            if (visualOutlines <= 0) fails.Add("outline effects: player body/equips got no black outline occluder copies");
+            if (weaponOwnOutlines != weaponMeshes.Count) fails.Add($"outline effects: weapon own meshes got {weaponOwnOutlines} outline copies, want {weaponMeshes.Count}");
+            if (mantleOwnOutlines != mantleMeshes.Count) fails.Add($"outline effects: mantle own meshes got {mantleOwnOutlines} outline copies, want {mantleMeshes.Count}");
+            if (carryOutlines != 1) fails.Add($"outline effects: CarriedModel on {Look.CarriedModel.Point} got {carryOutlines} outline copies, want 1");
+            if (flag400Outlines != 0) fails.Add($"outline effects: 0x400-flag mesh leaked {flag400Outlines} outline copies");
+            if (enchantOutlines != 0) fails.Add($"outline effects: weapon enchant effect planes leaked {enchantOutlines} outline copies (of {enchantMeshes} meshes)");
+            if (mantleFxOutlines != 0) fails.Add($"outline effects: mantle idle effect planes leaked {mantleFxOutlines} outline copies (of {mantleFxMeshes} meshes)");
+            if (buffOutlines != 0) fails.Add($"outline effects: attached buff/dummy/separate/effectObject/particle nodes leaked {buffOutlines} outline copies");
+            if (shadowOutlines != 0) fails.Add($"outline effects: BlobShadow leaked {shadowOutlines} outline copies");
+            if (mountOutlines != 0) fails.Add($"outline effects: Mount.Visual leaked {mountOutlines} outline copies under Player = () => pc.Visual");
+            if (placedOutlines != 2) fails.Add($"outline effects: placed cube real meshes got {placedOutlines} outline copies, want 2");
+            if (placedLeaked != 0) fails.Add($"outline effects: placed cube effect/shadow subtrees leaked {placedLeaked} outline copies");
+
+            // also test passing pc directly (covering BlobShadow and Mount loopEffect even if root is Player) and a real mantle swoosh
+            testDraws.HighlightPlaced(1, false);
+            var swooshVisual = mb.Build(md, "SwooshPc"); AddChild(swooshVisual);
+            var swApplier = new EquipApplier(packs, mb);
+            swApplier.Apply(swooshVisual, md, 0, new[] { new EquipItem { Id = MantleSwoosh, Uid = MantleSwoosh, Slot = EquipSlot.MT } });
+            var swooshes = swooshVisual.FindChildren($"itemfx_{MantleSwoosh}_*", "", true, false).OfType<SwooshEffect>().ToList();
+            if (swooshes.Count == 0) fails.Add($"outline effects: mantle {MantleSwoosh} made no SwooshEffect");
+            testDraws.Player = () => pc;
+            testDraws.HighlightPlaced(1, true);
+            if (CountOutlines(shadow) != 0) fails.Add($"outline effects: direct Player root leaked {CountOutlines(shadow)} BlobShadow outline copies");
+            if (mount != null && CountOutlines(mount.Visual.GetNodeOrNull("MountLoopFx")) != 0)
+                fails.Add("outline effects: direct Player root leaked Mount loop EffectInstance outline copies");
+            testDraws.HighlightPlaced(1, false);
+            testDraws.Player = () => swooshVisual;
+            testDraws.HighlightPlaced(1, true);
+            int swooshOutlines = swooshes.Sum(CountOutlines);
+            if (swooshOutlines != 0) fails.Add($"outline effects: mantle SwooshEffect leaked {swooshOutlines} outline copies");
+
+            // steady-state UpdateOutline path allocates 0 bytes when nothing changes
+            testDraws.HighlightPlaced(1, false);
+            testDraws.HighlightPlaced(999, false);
+            long alloc0 = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 10; i++) testDraws.HighlightPlaced(999, false);
+            long alloc = GC.GetAllocatedBytesForCurrentThread() - alloc0;
+            if (alloc != 0) fails.Add($"outline effects: idle UpdateOutline path allocated {alloc} B over 10 calls");
+
+            GD.Print($"interact draws check: outline skips effects (weapon {weaponId} own {weaponOwnOutlines}/{weaponMeshes.Count} enchant {enchantMeshes}, mantle {MantleNif} own {mantleOwnOutlines}/{mantleMeshes.Count} fx {mantleFxMeshes}, carry {carryOutlines}, flag400 {flag400Outlines}, swooshes {swooshes.Count}, player outlines {visualOutlines}, leaked 0, idle alloc {alloc} B)");
+            swooshVisual.QueueFree();
+            placedRoot.QueueFree();
+            pc.QueueFree();
         }
-        if (weaponId == 0) { fails.Add("outline effects: no glowing weapon found in data"); pc.QueueFree(); return; }
-        const int MantleNif = 11850083;    // floria fairy mantle (slot 1 idle effect NIFs on wing bones, both KMS2 and GMS2)
-        const int MantleSwoosh = 11850165; // moon rabbit cape (slot 1 idle swoosh, both KMS2 and GMS2)
-        applier.Apply(visual, md, 0, new[]
-        {
-            new EquipItem { Id = weaponId, Uid = weaponId, Slot = EquipSlot.RH, Enchant = new ItemEnchant { Level = 15 } },
-            new EquipItem { Id = MantleNif, Uid = MantleNif, Slot = EquipSlot.MT },
-        });
-        var enchantNodes = visual.FindChildren("itemenchant_*", "", true, false).ToList();
-        var mantleFxNodes = visual.FindChildren($"itemfx_{MantleNif}_*", "", true, false).ToList();
-        int enchantMeshes = enchantNodes.Sum(CountMeshes);
-        int mantleFxMeshes = mantleFxNodes.Sum(CountMeshes);
-        if (enchantMeshes == 0) fails.Add($"outline effects: weapon {weaponId} +15 produced no enchant effect meshes");
-        if (mantleFxMeshes == 0) fails.Add($"outline effects: mantle {MantleNif} produced no idle effect meshes");
-
-        // also attach a real idle swoosh on a second visual check, plus buff EffectInstance, EffectDummyNode3D, EffectBoneNode3D,
-        // SeparateNode3D, EffectObjectNode, BlobShadow, GpuParticles3D, CpuParticles3D, and a Mount under pc
-        var skel = visual.GetNode<Skeleton3D>("Model/" + ModelBuilder.SkeletonName);
-        var box = new BoxMesh { Size = Vector3.One };
-
-        // buff/skill EffectInstance attached under visual
-        string fxNif = packs.List("Resource/Model/Effect").First(e => e.EndsWith(".nif", StringComparison.OrdinalIgnoreCase));
-        var fxScene = EffectScene.Load(NifFile.Load(mb.Spec, packs.Read("Resource/Model/Effect", fxNif)));
-        var buffFx = new EffectInstance(fxScene, mb, 100f, 1) { Name = "BuffFx" };
-        buffFx.AddChild(new MeshInstance3D { Name = "BuffPlane", Mesh = box });
-        var fxBone = new EffectBoneNode3D { Name = "fx_Bip01", BoneName = skel.GetBoneName(0), Bone = 0 };
-        fxBone.AddChild(buffFx);
-        skel.AddChild(fxBone);
-
-        var fxDummy = new EffectDummyNode3D { Name = "fxd_Eff_Body" };
-        fxDummy.AddChild(new MeshInstance3D { Name = "DummyPlane", Mesh = box });
-        skel.AddChild(fxDummy);
-
-        var sep = new Ui.SeparateNode3D(true, false, false) { Name = "SeparateFx" };
-        sep.AddChild(new MeshInstance3D { Name = "SepPlane", Mesh = box });
-        skel.AddChild(sep);
-
-        var eoModel = EffectObjectModel.Get(packs, mb, "11001560_M_Vision");
-        var eo = eoModel != null ? new EffectObjectNode(packs, mb, eoModel, new EffectPart(), null, -1f) { Name = "SkillEffectObj" } : null;
-        if (eo != null)
-        {
-            eo.AddChild(new MeshInstance3D { Name = "EoMesh", Mesh = box });
-            skel.AddChild(eo);
-        }
-
-        var gpuP = new GpuParticles3D { Name = "GpuParticles" };
-        gpuP.AddChild(new MeshInstance3D { Name = "GpuChild", Mesh = box });
-        skel.AddChild(gpuP);
-
-        var cpuP = new CpuParticles3D { Name = "CpuParticles" };
-        cpuP.AddChild(new MeshInstance3D { Name = "CpuChild", Mesh = box });
-        skel.AddChild(cpuP);
-
-        // BlobShadow under pc (as FieldShadows.Character adds it)
-        BlobShadow.Load(packs);
-        var shadow = BlobShadow.Add(pc, 100f, 3f);
-        if (shadow == null) fails.Add("outline effects: BlobShadow.Add returned null");
-
-        // Mount under pc (as Player.RideOn adds Mount.Visual + its BlobShadow + loop EffectInstance)
-        Mount mount = null;
-        try { mount = Mount.Load(packs, mb, 20910003); } catch { }
-        if (mount != null)
-        {
-            pc.AddChild(mount.Visual);
-            BlobShadow.Add(mount.Visual, 100f, 1f);
-            var mfx = new EffectInstance(fxScene, mb, 100f, 2) { Name = "MountLoopFx" };
-            mfx.AddChild(new MeshInstance3D { Name = "MountFxPlane", Mesh = box });
-            mount.Visual.AddChild(mfx);
-        }
-
-        // check with Player = () => pc.Visual (matching Field.cs and client CollectOutlineTargets walking MyPC's entity only)
-        var cam = new Camera3D();
-        AddChild(cam);
-        var targetMesh = new MeshInstance3D { Name = "PlacedTarget", Mesh = box };
-        var placedRoot = new Node3D { Name = "PlacedCube" };
-        placedRoot.AddChild(targetMesh);
-        var placedFx = new EffectInstance(fxScene, mb, 100f, 3) { Name = "PlacedFx" };
-        placedFx.AddChild(new MeshInstance3D { Name = "PlacedFxPlane", Mesh = box });
-        placedRoot.AddChild(placedFx);
-        var placedShadow = BlobShadow.Add(placedRoot, 80f, 1f);
-        var placedMm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = box, InstanceCount = 1 };
-        InstanceRows.SetTransform(placedMm, 0, Transform3D.Identity);
-        placedRoot.AddChild(new MultiMeshInstance3D { Name = "PlacedMmi", Multimesh = placedMm });
-        var placedFxMmi = new EffectInstance(fxScene, mb, 100f, 4) { Name = "PlacedFxMmiHolder" };
-        placedFxMmi.AddChild(new MultiMeshInstance3D { Name = "PlacedFxMmi", Multimesh = placedMm });
-        placedRoot.AddChild(placedFxMmi);
-        AddChild(placedRoot);
-
-        var testDraws = new FieldInteractDraws(new Dictionary<FieldEntity, List<(MultiMesh Mm, int Index)>>(), null)
-        {
-            OutlineParent = placedRoot,
-            Outline = OutlinePass.Attach(this, cam),
-            Player = () => pc.Visual,
-            PlacedNode = k => k == 1 ? placedRoot : null,
-        };
-        testDraws.HighlightPlaced(1, true);
-
-        int visualOutlines = CountOutlines(visual);
-        int enchantOutlines = enchantNodes.Sum(CountOutlines);
-        int mantleFxOutlines = mantleFxNodes.Sum(CountOutlines);
-        int buffOutlines = CountOutlines(fxBone) + CountOutlines(fxDummy) + CountOutlines(sep) + CountOutlines(eo) + CountOutlines(gpuP) + CountOutlines(cpuP);
-        int shadowOutlines = CountOutlines(shadow);
-        int mountOutlines = mount != null ? CountOutlines(mount.Visual) : 0;
-        int placedOutlines = CountOutlines(targetMesh) + CountOutlines(placedRoot.GetNode("PlacedMmi"));
-        int placedLeaked = CountOutlines(placedFx) + CountOutlines(placedShadow) + CountOutlines(placedFxMmi);
-
-        if (visualOutlines <= 0) fails.Add("outline effects: player body/equips got no black outline occluder copies");
-        if (enchantOutlines != 0) fails.Add($"outline effects: weapon enchant effect planes leaked {enchantOutlines} outline copies (of {enchantMeshes} meshes)");
-        if (mantleFxOutlines != 0) fails.Add($"outline effects: mantle idle effect planes leaked {mantleFxOutlines} outline copies (of {mantleFxMeshes} meshes)");
-        if (buffOutlines != 0) fails.Add($"outline effects: attached buff/dummy/separate/effectObject/particle nodes leaked {buffOutlines} outline copies");
-        if (shadowOutlines != 0) fails.Add($"outline effects: BlobShadow leaked {shadowOutlines} outline copies");
-        if (mountOutlines != 0) fails.Add($"outline effects: Mount.Visual leaked {mountOutlines} outline copies under Player = () => pc.Visual");
-        if (placedOutlines != 2) fails.Add($"outline effects: placed cube real meshes got {placedOutlines} outline copies, want 2");
-        if (placedLeaked != 0) fails.Add($"outline effects: placed cube effect/shadow subtrees leaked {placedLeaked} outline copies");
-
-        // also test passing pc directly (covering BlobShadow and Mount loopEffect even if root is Player) and a real mantle swoosh
-        testDraws.HighlightPlaced(1, false);
-        var swooshVisual = mb.Build(md, "SwooshPc"); AddChild(swooshVisual);
-        var swApplier = new EquipApplier(packs, mb);
-        swApplier.Apply(swooshVisual, md, 0, new[] { new EquipItem { Id = MantleSwoosh, Uid = MantleSwoosh, Slot = EquipSlot.MT } });
-        var swooshes = swooshVisual.FindChildren($"itemfx_{MantleSwoosh}_*", "", true, false).OfType<SwooshEffect>().ToList();
-        if (swooshes.Count == 0) fails.Add($"outline effects: mantle {MantleSwoosh} made no SwooshEffect");
-        testDraws.Player = () => pc;
-        testDraws.HighlightPlaced(1, true);
-        if (CountOutlines(shadow) != 0) fails.Add($"outline effects: direct Player root leaked {CountOutlines(shadow)} BlobShadow outline copies");
-        if (mount != null && CountOutlines(mount.Visual.GetNodeOrNull("MountLoopFx")) != 0)
-            fails.Add("outline effects: direct Player root leaked Mount loop EffectInstance outline copies");
-        testDraws.HighlightPlaced(1, false);
-        testDraws.Player = () => swooshVisual;
-        testDraws.HighlightPlaced(1, true);
-        int swooshOutlines = swooshes.Sum(CountOutlines);
-        if (swooshOutlines != 0) fails.Add($"outline effects: mantle SwooshEffect leaked {swooshOutlines} outline copies");
-
-        // steady-state UpdateOutline path allocates 0 bytes when nothing changes
-        testDraws.HighlightPlaced(1, false);
-        testDraws.HighlightPlaced(999, false);
-        long alloc0 = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 10; i++) testDraws.HighlightPlaced(999, false);
-        long alloc = GC.GetAllocatedBytesForCurrentThread() - alloc0;
-        if (alloc != 0) fails.Add($"outline effects: idle UpdateOutline path allocated {alloc} B over 10 calls");
-
-        GD.Print($"interact draws check: outline skips effects (weapon {weaponId} enchant {enchantMeshes} meshes, mantle {MantleNif} fx {mantleFxMeshes} meshes, swooshes {swooshes.Count}, player outlines {visualOutlines}, leaked 0, idle alloc {alloc} B)");
-        swooshVisual.QueueFree();
-        placedRoot.QueueFree();
-        pc.QueueFree();
+        finally { EquipApplier.EnchantEffectShown = prevEnchantShown; }
+        if (!ReferenceEquals(EquipApplier.EnchantEffectShown, prevEnchantShown))
+            fails.Add("outline effects: EquipApplier.EnchantEffectShown was not restored");
     }
 
     /// <summary>
@@ -744,6 +806,17 @@ public partial class InteractDrawsCheck : Node
             sLive.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeState, Name = ActorName, State = 0, Kind = InteractObjectMessage.KindMesh });
             if (CountOutlines(actNode) <= 0 || !sDraws.Outline.Active)
                 fails.Add($"actor outline state 0 (shown): copies={CountOutlines(actNode)}, active={sDraws.Outline.Active}");
+
+            // freed actor root: Highlight, SetVisible (via state toggle), and Drawn must not throw ObjectDisposedException
+            actNode.Free();
+            sDraws.Highlight(actObj, true);
+            if (sDraws.OutlineCopies != 0 || sDraws.Outline.Active)
+                fails.Add($"freed actor outline Highlight: copies={sDraws.OutlineCopies}, active={sDraws.Outline.Active}");
+            sLive.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeState, Name = ActorName, State = 2, Kind = InteractObjectMessage.KindMesh });
+            sLive.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeState, Name = ActorName, State = 1, Kind = InteractObjectMessage.KindMesh });
+            sLive.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeState, Name = ActorName, State = 0, Kind = InteractObjectMessage.KindMesh });
+            if (sDraws.Drawn(actObj) != false)
+                fails.Add($"freed actor Drawn: {sDraws.Drawn(actObj)}, want false");
             sDraws.Highlight(actObj, false);
         }
 

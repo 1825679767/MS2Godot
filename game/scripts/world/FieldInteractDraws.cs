@@ -498,7 +498,7 @@ public sealed class FieldInteractDraws
             if (sm.NodeA != null && GodotObject.IsInstanceValid(sm.NodeA) && sm.NodeA.Visible) CopyMeshes(sm.NodeA, outlineColour, copies);
             if (sm.NodeB != null && GodotObject.IsInstanceValid(sm.NodeB) && sm.NodeB.Visible) CopyMeshes(sm.NodeB, outlineColour, copies);
         }
-        if (ActorOf(o, out var a) && a.Visible) CopyMeshes(a.Root, outlineColour, copies);
+        if (ActorOf(o, out var a) && GodotObject.IsInstanceValid(a.Root) && a.Visible) CopyMeshes(a.Root, outlineColour, copies);
     }
 
     void CopyInstances(TriggerFade.Target target, List<Node> copies)
@@ -733,7 +733,7 @@ public sealed class FieldInteractDraws
             if (sm.NodeA != null && GodotObject.IsInstanceValid(sm.NodeA) && sm.NodeA.Visible != wantSpawnA) { sm.NodeA.Visible = wantSpawnA; change = true; }
             if (sm.NodeB != null && GodotObject.IsInstanceValid(sm.NodeB) && sm.NodeB.Visible != wantSpawnB) { sm.NodeB.Visible = wantSpawnB; change = true; }
         }
-        if (ActorOf(o, out var a) && a.Visible != visible)
+        if (ActorOf(o, out var a) && GodotObject.IsInstanceValid(a.Root) && a.Visible != visible)
         {
             a.Visible = visible;
             change = true;
