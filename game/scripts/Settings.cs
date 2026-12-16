@@ -109,6 +109,19 @@ public static class Settings
     public static string ServerType =>
         Ms2.Ui.LobbyFeatures.EnvArg(OS.GetCmdlineArgs().Concat(OS.GetCmdlineUserArgs())) ?? CfgText("game", "env");
 
+    /// <summary>The first [section] key value in res://local.cfg, then user://settings.cfg (converted via ToString so
+    /// bare numbers and empty strings in local.cfg still stop fallback to user://settings.cfg); else null.</summary>
+    static string CfgSectionValue(string section, string key)
+    {
+        foreach (var path in new[] { "res://local.cfg", UserConfig })
+        {
+            var cfg = new ConfigFile();
+            if (cfg.Load(path) != Error.Ok || !cfg.HasSectionKey(section, key)) continue;
+            return cfg.GetValue(section, key).ToString();
+        }
+        return null;
+    }
+
     /// <summary>The first non-empty [section] key text in res://local.cfg, then user://settings.cfg; else null.</summary>
     static string CfgText(string section, string key)
     {
@@ -202,10 +215,35 @@ public static class Settings
     /// The anisotropic filtering of the world's textures (the root viewport's level; the field shaders sample with the
     /// anisotropic filter): [render] anisotropic = 0 (off), 2, 4, 8 or 16 in res://local.cfg or user://settings.cfg, or
     /// MS2_ANISOTROPIC (a trailing x and any case are accepted: 16x, Off); 4 (the engine's own level) otherwise, and an
-    /// unknown value prints one settings line and keeps 4. Read once at startup.
+    /// unknown value prints one settings line and keeps 4. The Experimental options page updates it live via
+    /// <see cref="RendererSettings.ApplyAnisotropic"/>.
     /// </summary>
-    public static Viewport.AnisotropicFiltering Anisotropic =>
-        anisotropic ??= ParseAnisotropic(Text("MS2_ANISOTROPIC", "render", "anisotropic"));
+    public static Viewport.AnisotropicFiltering Anisotropic
+    {
+        get => anisotropic ??= ParseAnisotropic(Text("MS2_ANISOTROPIC", "render", "anisotropic"));
+        set => anisotropic = value;
+    }
+
+    /// <summary>Anisotropic tap count (0, 2, 4, 8, 16) matching <see cref="Anisotropic"/>.</summary>
+    public static int AnisotropicLevel
+    {
+        get => Anisotropic switch
+        {
+            Viewport.AnisotropicFiltering.Disabled => 0,
+            Viewport.AnisotropicFiltering.Anisotropy2X => 2,
+            Viewport.AnisotropicFiltering.Anisotropy8X => 8,
+            Viewport.AnisotropicFiltering.Anisotropy16X => 16,
+            _ => 4,
+        };
+        set => Anisotropic = Ms2.Formats.Options.RenderFilterOptions.NormalizeAnisotropic(value) switch
+        {
+            0 => Viewport.AnisotropicFiltering.Disabled,
+            2 => Viewport.AnisotropicFiltering.Anisotropy2X,
+            8 => Viewport.AnisotropicFiltering.Anisotropy8X,
+            16 => Viewport.AnisotropicFiltering.Anisotropy16X,
+            _ => Viewport.AnisotropicFiltering.Anisotropy4X,
+        };
+    }
     static Viewport.AnisotropicFiltering ParseAnisotropic(string v) => v?.ToLowerInvariant().TrimEnd('x') switch
     {
         null or "" or "4" => Viewport.AnisotropicFiltering.Anisotropy4X,
@@ -221,11 +259,31 @@ public static class Settings
     /// A screen-space antialiasing pass over the world's 3D image, beside the options' multisampling: [render] screen_aa =
     /// smaa (sharp edges, the textures keep their detail), fxaa (softer, blurs texture detail too) or off, in
     /// res://local.cfg or user://settings.cfg, or MS2_SCREEN_AA, in any case; off otherwise (an unknown value prints one
-    /// settings line). The 2D layers (the HUD, names, damage
-    /// numbers) are drawn after it and keep their pixels. Read once at startup.
+    /// settings line). The 2D layers (the HUD, names, damage numbers) are drawn after it and keep their pixels.
+    /// The Experimental options page updates it live via <see cref="RendererSettings.ApplyScreenAa"/>.
     /// </summary>
-    public static Viewport.ScreenSpaceAAEnum ScreenAa =>
-        screenAa ??= ParseScreenAa(Text("MS2_SCREEN_AA", "render", "screen_aa"));
+    public static Viewport.ScreenSpaceAAEnum ScreenAa
+    {
+        get => screenAa ??= ParseScreenAa(Text("MS2_SCREEN_AA", "render", "screen_aa"));
+        set => screenAa = value;
+    }
+
+    /// <summary>Screen-space AA mode index (0 off, 1 smaa, 2 fxaa) matching <see cref="ScreenAa"/>.</summary>
+    public static int ScreenAaMode
+    {
+        get => ScreenAa switch
+        {
+            Viewport.ScreenSpaceAAEnum.Smaa => Ms2.Formats.Options.RenderFilterOptions.ScreenAaSmaa,
+            Viewport.ScreenSpaceAAEnum.Fxaa => Ms2.Formats.Options.RenderFilterOptions.ScreenAaFxaa,
+            _ => Ms2.Formats.Options.RenderFilterOptions.ScreenAaOff,
+        };
+        set => ScreenAa = Ms2.Formats.Options.RenderFilterOptions.NormalizeScreenAa(value) switch
+        {
+            Ms2.Formats.Options.RenderFilterOptions.ScreenAaSmaa => Viewport.ScreenSpaceAAEnum.Smaa,
+            Ms2.Formats.Options.RenderFilterOptions.ScreenAaFxaa => Viewport.ScreenSpaceAAEnum.Fxaa,
+            _ => Viewport.ScreenSpaceAAEnum.Disabled,
+        };
+    }
     static Viewport.ScreenSpaceAAEnum ParseScreenAa(string v) => v?.ToLowerInvariant() switch
     {
         null or "" or "off" or "none" => Viewport.ScreenSpaceAAEnum.Disabled,
@@ -256,8 +314,11 @@ public static class Settings
 
     /// <summary>The FSR 1 sharpening, 0 (sharpest) to 2 (the engine's scale; halves with every whole number): [render]
     /// fsr_sharpness or MS2_FSR_SHARPNESS; 0.2 (AMD's default) otherwise, and an unknown value prints one settings line.</summary>
-    public static float FsrSharpness =>
-        fsrSharpness ??= ParseFsrSharpness(Text("MS2_FSR_SHARPNESS", "render", "fsr_sharpness"));
+    public static float FsrSharpness
+    {
+        get => fsrSharpness ??= ParseFsrSharpness(Text("MS2_FSR_SHARPNESS", "render", "fsr_sharpness"));
+        set => fsrSharpness = System.Math.Clamp(value, 0f, Ms2.Formats.Options.FsrScaling.MaxSharpness);
+    }
     internal static float ParseFsrSharpness(string v)
     {
         var s = Ms2.Formats.Options.FsrScaling.ParseSharpness(v, out var known);
@@ -271,9 +332,12 @@ public static class Settings
     /// <summary>A [render] value none of the choices name: says so once (the property is read once) and uses the default.</summary>
     static T Unknown<T>(string key, string value, string allowed, T otherwise) => Unknown(key, value, allowed, otherwise, otherwise);
 
-    static T Unknown<T, S>(string key, string value, string allowed, S shown, T otherwise)
+    static T Unknown<T, S>(string key, string value, string allowed, S shown, T otherwise) =>
+        Unknown("render", key, value, allowed, shown, otherwise);
+
+    static T Unknown<T, S>(string section, string key, string value, string allowed, S shown, T otherwise)
     {
-        LastUnknownLine = $"settings: [render] {key} '{value}' is not {allowed}; using {shown}";
+        LastUnknownLine = $"settings: [{section}] {key} '{value}' is not {allowed}; using {shown}";
         GD.Print(LastUnknownLine);
         return otherwise;
     }
@@ -384,6 +448,112 @@ public static class Settings
         return cfg.Save(UserConfig);
     }
 
+    /// <summary>Opt-in text-to-speech (<see cref="GameTts"/>): reads NPC talk pages aloud (speaker + page text). Off by
+    /// default; MS2_TTS=1, or [accessibility] tts=true in res://local.cfg or user://settings.cfg, turns it on.</summary>
+    public static bool Tts
+    {
+        get => tts ??= AccessibilityFlag("tts", false);
+        set => tts = value;
+    }
+    static bool? tts;
+
+    /// <summary>When <see cref="Tts"/> is on, also reads system notices aloud. Off by default; MS2_TTS_NOTICES=1 or
+    /// [accessibility] tts_notices=true.</summary>
+    public static bool TtsNotices
+    {
+        get => ttsNotices ??= AccessibilityFlag("tts_notices", false);
+        set => ttsNotices = value;
+    }
+    static bool? ttsNotices;
+
+    /// <summary>When <see cref="Tts"/> is on, also reads incoming whispers and party chat aloud. Off by default;
+    /// MS2_TTS_CHAT=1 or [accessibility] tts_chat=true.</summary>
+    public static bool TtsChat
+    {
+        get => ttsChat ??= AccessibilityFlag("tts_chat", false);
+        set => ttsChat = value;
+    }
+    static bool? ttsChat;
+
+    /// <summary>Preferred voice id for text-to-speech, or "auto" (default) to match English/Korean text language.
+    /// MS2_TTS_VOICE or [accessibility] tts_voice.</summary>
+    public static string TtsVoice
+    {
+        get => ttsVoice ??= Text("MS2_TTS_VOICE", "accessibility", "tts_voice") is { Length: > 0 } v ? v : Ms2.Ui.Accessibility.TtsSpeaker.AutoVoice;
+        set => ttsVoice = string.IsNullOrEmpty(value) ? Ms2.Ui.Accessibility.TtsSpeaker.AutoVoice : value;
+    }
+    static string ttsVoice;
+
+    /// <summary>Speaking rate preset for text-to-speech ("0.75".."2.0", default "1.0"). MS2_TTS_RATE or [accessibility] tts_rate.</summary>
+    public static string TtsRate
+    {
+        get => ttsRate ??= Ms2.Ui.Accessibility.TtsSpeaker.NormalizeRateChoice(Text("MS2_TTS_RATE", "accessibility", "tts_rate"));
+        set => ttsRate = Ms2.Ui.Accessibility.TtsSpeaker.NormalizeRateChoice(value);
+    }
+    static string ttsRate;
+
+    /// <summary>Swaps UI text fonts for the shipped OFL Fira Sans font (<see cref="Ui.UiAssets"/>). Off by default
+    /// (original client font); MS2_READABLE_FONT=1 or [accessibility] readable_font=true turns it on.</summary>
+    public static bool ReadableFont
+    {
+        get => readableFont ??= AccessibilityFlag("readable_font", false);
+        set { if (readableFont != value) { readableFont = value; UiFontRevision++; } }
+    }
+    static bool? readableFont;
+
+    /// <summary>Global UI text size percentage (100..150, default 100) for AS3 text fields
+    /// (<see cref="Ms2.Ui.Accessibility.TextSizePolicy"/>). MS2_TEXT_SIZE or [accessibility] text_size.</summary>
+    public static int TextSize
+    {
+        get => textSize ??= Ms2.Ui.Accessibility.TextSizePolicy.ParsePercent(Text("MS2_TEXT_SIZE", "accessibility", "text_size"));
+        set
+        {
+            int next = Ms2.Ui.Accessibility.TextSizePolicy.NormalizePercent(value);
+            if (textSize != next) { textSize = next; UiFontRevision++; }
+        }
+    }
+    static int? textSize;
+
+    /// <summary>Incremented whenever <see cref="ReadableFont"/> or <see cref="TextSize"/> changes so open UI text fields
+    /// rebuild with the new font or size at once.</summary>
+    public static int UiFontRevision { get; private set; }
+
+    /// <summary>Caps bright full-screen flashes (ScreenMaskingEffect, TalkCinematic white flashes, ChaosLightEffect
+    /// strobes, sudden effect light bursts) to a gentle luminance change per frame without hiding telegraphs or damage.
+    /// Off by default; MS2_REDUCE_FLASHING=1 or [accessibility] reduce_flashing=true turns it on.</summary>
+    public static bool ReduceFlashing
+    {
+        get => reduceFlashing ??= AccessibilityFlag("reduce_flashing", false);
+        set => reduceFlashing = value;
+    }
+    static bool? reduceFlashing;
+
+    /// <summary>The environment variable that overrides the [accessibility] key <paramref name="key"/>, or null.</summary>
+    public static string AccessibilityEnv(string key) => key switch
+    {
+        "tts" => "MS2_TTS",
+        "tts_notices" => "MS2_TTS_NOTICES",
+        "tts_chat" => "MS2_TTS_CHAT",
+        "tts_voice" => "MS2_TTS_VOICE",
+        "tts_rate" => "MS2_TTS_RATE",
+        "readable_font" => "MS2_READABLE_FONT",
+        "text_size" => "MS2_TEXT_SIZE",
+        "reduce_flashing" => "MS2_REDUCE_FLASHING",
+        _ => null,
+    };
+
+    /// <summary>The <see cref="Source"/> of the [accessibility] setting <paramref name="key"/>.</summary>
+    public static Source SourceOfAccessibility(string key)
+    {
+        var env = AccessibilityEnv(key) ?? throw new System.ArgumentException("no [accessibility] setting " + key);
+        if (!string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable(env))) return Source.Environment;
+        var local = new ConfigFile();
+        return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("accessibility", key) ? Source.LocalCfg : Source.Player;
+    }
+
+    static bool AccessibilityFlag(string key, bool otherwise) =>
+        Flag(AccessibilityEnv(key) ?? throw new System.ArgumentException("no [accessibility] flag " + key), "accessibility", key, otherwise);
+
     /// <summary>
     /// Opt-in HDR display output (<see cref="HdrOutput"/>): requests an HDR swapchain from Godot 4.8 when supported by the
     /// display and driver (Windows Vulkan/D3D12, Linux Wayland Vulkan), falling back to SDR when unsupported (X11, SDR
@@ -432,6 +602,160 @@ public static class Settings
     static float? hdrPaperWhiteNits;
 
     /// <summary>
+    /// Chosen display monitor for full screen and windowed placement (<see cref="Ms2.Formats.Options.MonitorChoice"/>):
+    /// <c>[display] monitor</c> in <c>res://local.cfg</c> or <c>user://settings.cfg</c>, or <c>MS2_MONITOR</c>.
+    /// Default is <see cref="Ms2.Formats.Options.MonitorChoice.Primary"/> (-1), which keeps the primary monitor behaviour.
+    /// </summary>
+    public static int Monitor
+    {
+        get => monitor ??= ParseMonitor(Text("MS2_MONITOR", "display", "monitor"));
+        set => monitor = value < 0 ? Ms2.Formats.Options.MonitorChoice.Primary : value;
+    }
+    internal static int ParseMonitor(string v)
+    {
+        int m = Ms2.Formats.Options.MonitorChoice.Parse(v, out bool known);
+        return known ? m : Unknown("monitor", v, "primary or a 0-based monitor index", "primary", m);
+    }
+    static int? monitor;
+
+    /// <summary>Sets <see cref="Monitor"/> and writes it to user://settings.cfg under [display].</summary>
+    public static Error SaveMonitor(int value)
+    {
+        Monitor = value;
+        var cfg = new ConfigFile();
+        cfg.Load(UserConfig);
+        cfg.SetValue("display", "monitor", Ms2.Formats.Options.MonitorChoice.Format(Monitor));
+        return cfg.Save(UserConfig);
+    }
+
+    /// <summary>Where <see cref="Monitor"/> comes from: MS2_MONITOR env, res://local.cfg [display] monitor, or player.</summary>
+    public static Source SourceOfMonitor()
+    {
+        if (!string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("MS2_MONITOR"))) return Source.Environment;
+        var local = new ConfigFile();
+        return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("display", "monitor") ? Source.LocalCfg : Source.Player;
+    }
+
+    /// <summary>
+    /// Opt-in persistence of light utility panels across relog (DPS meters' open state and mode, quest guide collapsed
+    /// state and page, minimap mode/zoom/filters) in the character dialog folder. Off by default so today's behaviour
+    /// stays unchanged; <c>MS2_REMEMBER_UTILITY_PANELS=1</c>, or <c>[ui] remember_utility_panels=true</c> in
+    /// <c>res://local.cfg</c> or <c>user://settings.cfg</c>, turns it on.
+    /// </summary>
+    public static bool RememberUtilityPanels
+    {
+        get => rememberUtilityPanels ??= Flag("MS2_REMEMBER_UTILITY_PANELS", "ui", "remember_utility_panels", false);
+        set => rememberUtilityPanels = value;
+    }
+    static bool? rememberUtilityPanels;
+
+    /// <summary>Where <see cref="RememberUtilityPanels"/> comes from: MS2_REMEMBER_UTILITY_PANELS env, res://local.cfg [ui], or player.</summary>
+    public static Source SourceOfRememberUtilityPanels()
+    {
+        if (!string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("MS2_REMEMBER_UTILITY_PANELS"))) return Source.Environment;
+        var local = new ConfigFile();
+        return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("ui", "remember_utility_panels") ? Source.LocalCfg : Source.Player;
+    }
+
+    /// <summary>
+    /// Opt-in Discord Rich Presence over the local Discord IPC socket (no proprietary SDK). Off by default;
+    /// MS2_DISCORD_PRESENCE=1 or [discord] enabled=true in res://local.cfg or user://settings.cfg turns it on.
+    /// Requires a non-empty <see cref="DiscordAppId"/>; without one the feature stays off.
+    /// </summary>
+    public static bool DiscordPresence
+    {
+        get => discordPresence ??= Flag("MS2_DISCORD_PRESENCE", "discord", "enabled", false);
+        set => discordPresence = value;
+    }
+    static bool? discordPresence;
+
+    /// <summary>
+    /// Sub-toggle for Discord Rich Presence: hides map and dungeon names while keeping generic status, level and job.
+    /// Off by default; MS2_DISCORD_HIDE_MAP=1 or [discord] hide_map=true in res://local.cfg or user://settings.cfg.
+    /// </summary>
+    public static bool DiscordHideMap
+    {
+        get => discordHideMap ??= Flag("MS2_DISCORD_HIDE_MAP", "discord", "hide_map", false);
+        set => discordHideMap = value;
+    }
+    static bool? discordHideMap;
+
+    /// <summary>
+    /// Built-in default Discord application ID (<see cref="Ms2.Net.Discord.DiscordPresenceClient.DefaultAppId"/>).
+    /// Used when <c>[discord] app_id</c> / <c>MS2_DISCORD_APP_ID</c> is unset; settings still override.
+    /// </summary>
+    public const string DefaultDiscordAppId = Ms2.Net.Discord.DiscordPresenceClient.DefaultAppId;
+
+    /// <summary>
+    /// The Discord application ID used for Rich Presence handshakes. Order: MS2_DISCORD_APP_ID, then [discord] app_id
+    /// in res://local.cfg, then user://settings.cfg, else <see cref="DefaultDiscordAppId"/>.
+    /// </summary>
+    public static string DiscordAppId =>
+        Ms2.Net.Discord.DiscordPresenceClient.ResolveAppId(Text("MS2_DISCORD_APP_ID", "discord", "app_id"), DefaultDiscordAppId);
+
+    /// <summary>
+    /// Asset key for Discord Rich Presence <c>activity.assets.large_image</c>. Defaults to <c>"logo"</c> when unset;
+    /// setting <c>[discord] large_image=""</c> (or <c>MS2_DISCORD_LARGE_IMAGE=""</c>) omits <c>activity.assets</c>.
+    /// Read once and cached like <see cref="DiscordPresence"/> and <see cref="DiscordHideMap"/> so field and party
+    /// updates never re-read config files.
+    /// </summary>
+    public static string DiscordLargeImage
+    {
+        get => discordLargeImage ??= LoadDiscordLargeImage();
+        set => discordLargeImage = value?.Trim() ?? "";
+    }
+    static string discordLargeImage;
+    static int discordLargeImageLoads;
+
+    static string LoadDiscordLargeImage()
+    {
+        discordLargeImageLoads++;
+        return OptionalText("MS2_DISCORD_LARGE_IMAGE", "discord", "large_image", Ms2.Net.Discord.DiscordPresenceFormatter.DefaultLargeImage);
+    }
+
+    internal static int DiscordLargeImageLoads => discordLargeImageLoads;
+    internal static void ReloadDiscordLargeImage() => discordLargeImage = null;
+
+    static string OptionalText(string env, string section, string key, string fallback)
+    {
+        var v = System.Environment.GetEnvironmentVariable(env);
+        if (v != null) return v.Trim();
+        foreach (var path in new[] { "res://local.cfg", UserConfig })
+        {
+            var cfg = new ConfigFile();
+            if (cfg.Load(path) != Error.Ok || !cfg.HasSectionKey(section, key)) continue;
+            return ((string)cfg.GetValue(section, key, "")).Trim();
+        }
+        return fallback;
+    }
+
+    /// <summary>The environment variable that overrides a [discord] option row on the Experimental page.</summary>
+    public static string DiscordFlagEnv(string key) => key switch
+    {
+        "discord_presence" => "MS2_DISCORD_PRESENCE",
+        "discord_hide_map" => "MS2_DISCORD_HIDE_MAP",
+        _ => null,
+    };
+
+    /// <summary>The [discord] config key in settings.cfg / local.cfg for an Experimental page key.</summary>
+    public static string DiscordCfgKey(string key) => key switch
+    {
+        "discord_presence" => "enabled",
+        "discord_hide_map" => "hide_map",
+        _ => null,
+    };
+
+    /// <summary>The <see cref="Source"/> of a [discord] flag row on the Experimental page.</summary>
+    public static Source SourceOfDiscordFlag(string key)
+    {
+        var env = DiscordFlagEnv(key) ?? throw new System.ArgumentException("no [discord] flag " + key);
+        var cfgKey = DiscordCfgKey(key);
+        if (!string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable(env))) return Source.Environment;
+        var local = new ConfigFile();
+        return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("discord", cfgKey) ? Source.LocalCfg : Source.Player;
+    }
+
+    /// <summary>
     /// Optional damage text scale percentage override from the Experimental readability section: 0 (default) uses the
     /// Interface tab's DamageTextScaleStep; 50..200 overrides it live (125/150/175/200 in the dropdown).
     /// [readability] damage_text_scale in res://local.cfg or user://settings.cfg, MS2_DAMAGE_TEXT_SCALE overrides.
@@ -455,10 +779,16 @@ public static class Settings
     /// </summary>
     public static Ms2.Formats.Options.ReadabilityOptions.ColourBlindMode ColourBlind
     {
-        get => colourBlind ??= ParseColourBlind(Text("MS2_COLOUR_BLIND", "readability", "colour_blind"));
-        set => colourBlind = value;
+        get
+        {
+            if (colourBlind < 0)
+                colourBlind = (int)(Text("MS2_COLOUR_BLIND", "readability", "colour_blind") is { Length: > 0 } v
+                    ? ParseColourBlind(v) : Ms2.Formats.Options.ReadabilityOptions.ColourBlindMode.Off);
+            return (Ms2.Formats.Options.ReadabilityOptions.ColourBlindMode)colourBlind;
+        }
+        set => colourBlind = (int)value;
     }
-    static Ms2.Formats.Options.ReadabilityOptions.ColourBlindMode? colourBlind;
+    static int colourBlind = -1;
     internal static Ms2.Formats.Options.ReadabilityOptions.ColourBlindMode ParseColourBlind(string v)
     {
         var m = Ms2.Formats.Options.ReadabilityOptions.ParseColourBlind(v, out var known);
@@ -486,7 +816,210 @@ public static class Settings
         return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("readability", key) ? Source.LocalCfg : Source.Player;
     }
 
-    /// <summary>The environment variable that overrides the [render] flag <paramref name="key"/> (the flags' getters read
+    // ---- [combat] experimental effect opacity options (100% / full support zones by default = original look) -------
+
+    /// <summary>Party members' skill effect opacity (0..100%; 100 = original, 0 = skip spawn).
+    /// [combat] party_effect_opacity in res://local.cfg or user://settings.cfg, MS2_PARTY_EFFECT_OPACITY overrides;
+    /// live through <see cref="RendererSettings.ApplyEffectOpacity"/>.</summary>
+    public static int PartyEffectOpacity
+    {
+        get => partyEffectOpacity ??= ParseEffectOpacity("party_effect_opacity", Text("MS2_PARTY_EFFECT_OPACITY", "combat", "party_effect_opacity"));
+        set => partyEffectOpacity = System.Math.Clamp(value, 0, 100);
+    }
+    static int? partyEffectOpacity;
+
+    /// <summary>Non-party other players' skill effect opacity (0..100%; 100 = original, 0 = skip spawn).
+    /// [combat] other_effect_opacity in res://local.cfg or user://settings.cfg, MS2_OTHER_EFFECT_OPACITY overrides;
+    /// live through <see cref="RendererSettings.ApplyEffectOpacity"/>.</summary>
+    public static int OtherEffectOpacity
+    {
+        get => otherEffectOpacity ??= ParseEffectOpacity("other_effect_opacity", Text("MS2_OTHER_EFFECT_OPACITY", "combat", "other_effect_opacity"));
+        set => otherEffectOpacity = System.Math.Clamp(value, 0, 100);
+    }
+    static int? otherEffectOpacity;
+
+    /// <summary>Whether friendly heals and party buff zones stay at 100% opacity when party/other effect opacity is lowered.
+    /// True by default. [combat] party_support_zones ("full" or "match"), MS2_PARTY_SUPPORT_ZONES overrides;
+    /// live through <see cref="RendererSettings.ApplyEffectOpacity"/>.</summary>
+    public static bool KeepPartySupportZones
+    {
+        get => keepPartySupportZones ??= ParseKeepSupportZones(Text("MS2_PARTY_SUPPORT_ZONES", "combat", "party_support_zones"));
+        set => keepPartySupportZones = value;
+    }
+    static bool? keepPartySupportZones;
+
+    internal static int ParseEffectOpacity(string key, string v)
+    {
+        int p = Ms2.Formats.Options.EffectOpacityOptions.ParseOpacity(v, out var known);
+        return known ? p : Unknown(key, v, "0..100 or default", "100", p);
+    }
+
+    internal static bool ParseKeepSupportZones(string v)
+    {
+        bool keep = Ms2.Formats.Options.EffectOpacityOptions.ParseKeepSupportZones(v, out var known);
+        return known ? keep : Unknown("party_support_zones", v, "full or match", "full", keep);
+    }
+
+    /// <summary>The environment variable that overrides the [combat] option <paramref name="key"/>, or null.</summary>
+    public static string CombatEnv(string key) => key switch
+    {
+        "party_effect_opacity" => "MS2_PARTY_EFFECT_OPACITY",
+        "other_effect_opacity" => "MS2_OTHER_EFFECT_OPACITY",
+        "party_support_zones" => "MS2_PARTY_SUPPORT_ZONES",
+        _ => null,
+    };
+
+    /// <summary>The <see cref="Source"/> of a [combat] key: Environment, LocalCfg, else Player.</summary>
+    public static Source SourceOfCombat(string key)
+    {
+        var env = CombatEnv(key) ?? throw new System.ArgumentException("no [combat] key " + key);
+        if (!string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable(env))) return Source.Environment;
+        var local = new ConfigFile();
+        return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("combat", key) ? Source.LocalCfg : Source.Player;
+    }
+
+    /// <summary>
+    /// Foreground frame rate cap in FPS (Engine.MaxFps; 0 = unlimited/off, else 10..1000). [render] frame_limit in
+    /// res://local.cfg or user://settings.cfg, MS2_FRAME_LIMIT overrides. Default 0 (today's unlimited behaviour).
+    /// </summary>
+    public static int FrameLimit
+    {
+        get => frameLimit ??= Text("MS2_FRAME_LIMIT", "render", "frame_limit") is { Length: > 0 } v ? ParseFrameLimit(v) : 0;
+        set => frameLimit = Ms2.Formats.Options.FrameLimiter.ClampForeground(value);
+    }
+    static int ParseFrameLimit(string v)
+    {
+        int fps = Ms2.Formats.Options.FrameLimiter.ParseForeground(v, out bool known);
+        return known ? fps : Unknown("frame_limit", v, "off or 10..1000", "off", fps);
+    }
+    static int? frameLimit;
+
+    /// <summary>
+    /// Whether to cap the frame rate when the window is unfocused or minimized. Off by default (today's behaviour);
+    /// [render] bg_frame_limit_on=true or MS2_BG_FRAME_LIMIT_ON=1 turns it on.
+    /// </summary>
+    public static bool BgFrameLimitOn
+    {
+        get => bgFrameLimitOn ??= RenderFlag("bg_frame_limit_on", false);
+        set => bgFrameLimitOn = value;
+    }
+    static bool? bgFrameLimitOn;
+
+    /// <summary>
+    /// Frame rate cap while unfocused or minimized (10..1000, default 30 FPS) when <see cref="BgFrameLimitOn"/> is on.
+    /// [render] bg_frame_limit in res://local.cfg or user://settings.cfg, MS2_BG_FRAME_LIMIT overrides.
+    /// </summary>
+    public static int BgFrameLimit
+    {
+        get => bgFrameLimit ??= Text("MS2_BG_FRAME_LIMIT", "render", "bg_frame_limit") is { Length: > 0 } v ? ParseBgFrameLimit(v) : Ms2.Formats.Options.FrameLimiter.DefaultBgFps;
+        set => bgFrameLimit = Ms2.Formats.Options.FrameLimiter.ClampBackground(value);
+    }
+    static int ParseBgFrameLimit(string v)
+    {
+        int fps = Ms2.Formats.Options.FrameLimiter.ParseBackground(v, out bool known);
+        return known ? fps : Unknown("bg_frame_limit", v, "10..1000", Ms2.Formats.Options.FrameLimiter.DefaultBgFps, fps);
+    }
+    static int? bgFrameLimit;
+
+    /// <summary>
+    /// Optional background audio volume percentage (0..100) when unfocused or minimized while PlayAll is on. Default 100
+    /// (today's behaviour); [render] bg_volume or MS2_BG_VOLUME overrides.
+    /// </summary>
+    public static int BgVolume
+    {
+        get => bgVolume ??= ParseBgVolume(Text("MS2_BG_VOLUME", "render", "bg_volume"));
+        set => bgVolume = Ms2.Formats.Options.FrameLimiter.ClampBackgroundVolume(value);
+    }
+    static int ParseBgVolume(string v)
+    {
+        int pct = Ms2.Formats.Options.FrameLimiter.ParseBackgroundVolume(v, out bool known);
+        return known ? pct : Unknown("bg_volume", v, "0..100", Ms2.Formats.Options.FrameLimiter.DefaultBgVolume, pct);
+    }
+    static int? bgVolume;
+
+    /// <summary>
+    /// Experimental UI scale multiplier in percent (100..200; default 100 = today's behaviour) for 1440p/4K screens,
+    /// rendering crisp AS3 vector shapes and fonts at native window pixels without bitmap stretching.
+    /// [render] ui_scale in res://local.cfg or user://settings.cfg, MS2_UI_SCALE overrides.
+    /// </summary>
+    public static int UiScale
+    {
+        get => uiScale ??= Text("MS2_UI_SCALE", "render", "ui_scale") is { Length: > 0 } v ? ParseUiScale(v) : Ms2.Formats.Options.GameOption.Interface.DefaultExperimentalScale;
+        set => uiScale = Ms2.Formats.Options.GameOption.Interface.ClampExperimentalScale(value);
+    }
+    static int ParseUiScale(string v)
+    {
+        int pct = Ms2.Formats.Options.GameOption.Interface.ParseExperimentalScale(v, out bool known);
+        return known ? pct : Unknown("ui_scale", v, "100..200", Ms2.Formats.Options.GameOption.Interface.DefaultExperimentalScale, pct);
+    }
+    static int? uiScale;
+
+    /// <summary>
+    /// Experimental field camera FOV offset in degrees (-15..+45; default 0 = original field FOV).
+    /// [game] camera_fov in res://local.cfg or user://settings.cfg, MS2_CAMERA_FOV overrides.
+    /// </summary>
+    public static int CameraFovOffset
+    {
+        get => cameraFovOffset ??= Text("MS2_CAMERA_FOV", "game", "camera_fov") is { Length: > 0 } v ? ParseCameraFovOffset(v) : Ms2.Formats.Options.CameraOptions.DefaultExtraFovDeg;
+        set => cameraFovOffset = Ms2.Formats.Options.CameraOptions.ClampExtraFovDeg(value);
+    }
+    static int ParseCameraFovOffset(string v)
+    {
+        int deg = Ms2.Formats.Options.CameraOptions.ParseExtraFovDeg(v, out bool known);
+        return known ? deg : Unknown("camera_fov", v, "-15..45", Ms2.Formats.Options.CameraOptions.DefaultExtraFovDeg, deg);
+    }
+    static int? cameraFovOffset;
+
+    /// <summary>
+    /// Experimental follow/home camera max zoom-out multiplier in percent (100..250; default 100 = original range).
+    /// [game] camera_zoom_max in res://local.cfg or user://settings.cfg, MS2_CAMERA_ZOOM_MAX overrides.
+    /// </summary>
+    public static int CameraZoomMax
+    {
+        get => cameraZoomMax ??= Text("MS2_CAMERA_ZOOM_MAX", "game", "camera_zoom_max") is { Length: > 0 } v ? ParseCameraZoomMax(v) : Ms2.Formats.Options.CameraOptions.DefaultZoomMaxPercent;
+        set => cameraZoomMax = Ms2.Formats.Options.CameraOptions.ClampZoomMaxPercent(value);
+    }
+    static int ParseCameraZoomMax(string v)
+    {
+        int pct = Ms2.Formats.Options.CameraOptions.ParseZoomMaxPercent(v, out bool known);
+        return known ? pct : Unknown("camera_zoom_max", v, "100..250", Ms2.Formats.Options.CameraOptions.DefaultZoomMaxPercent, pct);
+    }
+    static int? cameraZoomMax;
+
+    /// <summary>
+    /// Ultrawide HUD horizontal safe-zone aspect cap (0 = full width default, 21 = 21:9, 16 = 16:9).
+    /// [game] hud_max_aspect in res://local.cfg or user://settings.cfg, MS2_HUD_MAX_ASPECT overrides.
+    /// </summary>
+    public static int HudMaxAspect
+    {
+        get => hudMaxAspect ??= Text("MS2_HUD_MAX_ASPECT", "game", "hud_max_aspect") is { Length: > 0 } v ? ParseHudMaxAspect(v) : 0;
+        set => hudMaxAspect = value is 16 or 21 ? value : 0;
+    }
+    static int ParseHudMaxAspect(string v)
+    {
+        int asp = Ms2.Formats.Options.CameraOptions.ParseHudMaxAspect(v, out bool known);
+        return known ? asp : Unknown("hud_max_aspect", v, "0 (full), 21 (21:9) or 16 (16:9)", 0, asp);
+    }
+    static int? hudMaxAspect;
+
+    /// <summary>
+    /// View distance multiplier in percent for effects, name tags, HP bars, and sun shadows
+    /// (100 = original client default, 150..500 = extended, 0 = Max/Unlimited).
+    /// [render] view_distance in res://local.cfg or user://settings.cfg, MS2_VIEW_DISTANCE overrides.
+    /// </summary>
+    public static int ViewDistance
+    {
+        get => viewDistance ??= Text("MS2_VIEW_DISTANCE", "render", "view_distance") is { Length: > 0 } v ? ParseViewDistance(v) : Ms2.Formats.Options.ViewDistanceOptions.DefaultPercent;
+        set => viewDistance = Ms2.Formats.Options.ViewDistanceOptions.Clamp(value);
+    }
+    static int ParseViewDistance(string v)
+    {
+        int pct = Ms2.Formats.Options.ViewDistanceOptions.Parse(v, out bool known);
+        return known ? pct : Unknown("view_distance", v, "100..500 or max", Ms2.Formats.Options.ViewDistanceOptions.DefaultPercent, pct);
+    }
+    static int? viewDistance;
+
+    /// <summary>The environment variable that overrides the [render]/[game] option <paramref name="key"/> (the flags' getters read
     /// it through <see cref="RenderFlag"/>); null when <paramref name="key"/> is not one (fsr and hdr nits are values, not flags, but are locked the same way).</summary>
     public static string RenderFlagEnv(string key) => key switch
     {
@@ -498,19 +1031,38 @@ public static class Settings
         "rt_shadows" => "MS2_RT_SHADOWS",
         "rt_ao" => "MS2_RT_AO",
         "fsr" => "MS2_FSR",
+        "fsr_sharpness" => "MS2_FSR_SHARPNESS",
+        "anisotropic" => "MS2_ANISOTROPIC",
+        "screen_aa" => "MS2_SCREEN_AA",
         "pt_ray_reconstruction" => "MS2_PT_RAY_RECONSTRUCTION",
         "pt_rr_upscale" => "MS2_PT_RR_UPSCALE",
         "pt_effect_glow" => "MS2_PT_EFFECT_GLOW",
         "screenshot_png" => "MS2_SCREENSHOT_PNG",
         "baked_npc_animation" => "MS2_ANIM_BAKE",
+        "frame_limit" => "MS2_FRAME_LIMIT",
+        "bg_frame_limit_on" => "MS2_BG_FRAME_LIMIT_ON",
+        "bg_frame_limit" => "MS2_BG_FRAME_LIMIT",
+        "bg_volume" => "MS2_BG_VOLUME",
+        "ui_scale" => "MS2_UI_SCALE",
+        "camera_fov" => "MS2_CAMERA_FOV",
+        "camera_zoom_max" => "MS2_CAMERA_ZOOM_MAX",
+        "hud_max_aspect" => "MS2_HUD_MAX_ASPECT",
+        "view_distance" => "MS2_VIEW_DISTANCE",
         _ => null,
+    };
+
+    /// <summary>The settings file section ([render] or [game]) that stores <paramref name="key"/>.</summary>
+    public static string SectionOfKey(string key) => key switch
+    {
+        "camera_fov" or "camera_zoom_max" or "hud_max_aspect" => "game",
+        _ => "render",
     };
 
     /// <summary>Where a [render] flag's value in force comes from: the environment variable, then res://local.cfg, then
     /// the player's own (user://settings.cfg or the default), in the order <see cref="Flag"/> reads them.</summary>
     public enum Source { Player, Environment, LocalCfg }
 
-    /// <summary>The <see cref="Source"/> of the [render] flag <paramref name="key"/>: Environment when its variable is set,
+    /// <summary>The <see cref="Source"/> of the settings key <paramref name="key"/>: Environment when its variable is set,
     /// LocalCfg when res://local.cfg has the key, else Player, so the player's value is the one in force only for
     /// Player.</summary>
     public static Source SourceOfRenderFlag(string key)
@@ -518,7 +1070,215 @@ public static class Settings
         var env = RenderFlagEnv(key) ?? throw new System.ArgumentException("no [render] flag " + key);
         if (!string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable(env))) return Source.Environment;
         var local = new ConfigFile();
-        return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("render", key) ? Source.LocalCfg : Source.Player;
+        return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey(SectionOfKey(key), key) ? Source.LocalCfg : Source.Player;
+    }
+
+    /// <summary>The <see cref="Source"/> of a non-render config flag under <paramref name="section"/>/<paramref name="key"/>.</summary>
+    public static Source SourceOfCfgFlag(string section, string key)
+    {
+        var local = new ConfigFile();
+        return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey(section, key) ? Source.LocalCfg : Source.Player;
+    }
+
+    // ---- [alerts]: tab-out taskbar flash and desktop notifications (Experimental options page) -----------------------
+
+    /// <summary>Flash the taskbar when an alert event occurs while the window is unfocused or minimized (default off).</summary>
+    public static bool AlertFlash
+    {
+        get => alertFlash ??= CfgFlag("alerts", "alert_flash", false);
+        set => alertFlash = value;
+    }
+    static bool? alertFlash;
+
+    /// <summary>Show an OS desktop notification on tab-out alert events (default off; flash only by default).</summary>
+    public static bool AlertDesktop
+    {
+        get => alertDesktop ??= CfgFlag("alerts", "alert_desktop", false);
+        set => alertDesktop = value;
+    }
+    static bool? alertDesktop;
+
+    public static bool AlertWhisper
+    {
+        get => alertWhisper ??= CfgFlag("alerts", "alert_whisper", true);
+        set => alertWhisper = value;
+    }
+    static bool? alertWhisper;
+
+    public static bool AlertPartyInvite
+    {
+        get => alertPartyInvite ??= CfgFlag("alerts", "alert_party_invite", true);
+        set => alertPartyInvite = value;
+    }
+    static bool? alertPartyInvite;
+
+    public static bool AlertTradeRequest
+    {
+        get => alertTradeRequest ??= CfgFlag("alerts", "alert_trade_request", true);
+        set => alertTradeRequest = value;
+    }
+    static bool? alertTradeRequest;
+
+    public static bool AlertReadyCheck
+    {
+        get => alertReadyCheck ??= CfgFlag("alerts", "alert_ready_check", true);
+        set => alertReadyCheck = value;
+    }
+    static bool? alertReadyCheck;
+
+    public static bool AlertGuildInvite
+    {
+        get => alertGuildInvite ??= CfgFlag("alerts", "alert_guild_invite", true);
+        set => alertGuildInvite = value;
+    }
+    static bool? alertGuildInvite;
+
+    public static bool AlertOwnDeath
+    {
+        get => alertOwnDeath ??= CfgFlag("alerts", "alert_own_death", true);
+        set => alertOwnDeath = value;
+    }
+    static bool? alertOwnDeath;
+
+    // ---- [privacy]: streamer mode (Experimental options page) ------------------------------------------------------
+
+    /// <summary>Raised when <see cref="StreamerMode"/> changes value so open UI and name tags update at once.</summary>
+    public static event System.Action<bool> StreamerModeChanged;
+
+    /// <summary>Hides player names, whisper/guild chat text, and login/character server info on screen (default off).</summary>
+    public static bool StreamerMode
+    {
+        get => streamerMode ??= CfgFlag("privacy", "streamer_mode", false);
+        set
+        {
+            bool prev = StreamerMode;
+            streamerMode = value;
+            if (prev != value) StreamerModeChanged?.Invoke(value);
+        }
+    }
+    static bool? streamerMode;
+
+    // ---- [updates]: daily GitHub release check (Experimental options page) -----------------------------------------
+
+    /// <summary>Check GitHub releases at launcher/login start, at most once per day (opt-in, default off).</summary>
+    public static bool UpdateCheck
+    {
+        get => updateCheck ??= CfgFlag("updates", "update_check", false);
+        set => updateCheck = value;
+    }
+    static bool? updateCheck;
+
+    /// <summary>Snapshot of the current tab-out alert switches.</summary>
+    public static Ms2.Formats.Options.TabOutAlertConfig TabOutAlertConfig() => new(
+        Flash: AlertFlash,
+        DesktopNotify: AlertDesktop,
+        Whisper: AlertWhisper,
+        PartyInvite: AlertPartyInvite,
+        TradeRequest: AlertTradeRequest,
+        ReadyCheck: AlertReadyCheck,
+        GuildInvite: AlertGuildInvite,
+        OwnDeath: AlertOwnDeath);
+
+    /// <summary>
+    /// Clears cached <c>user://settings.cfg</c> values after an import so subsequent reads reflect the restored file,
+    /// notifies listeners if live flags (such as Streamer Mode) changed, and reapplies live renderer settings.
+    /// Maintenance note: whenever a new cached static field is added to <see cref="Settings"/>, reset it here too so
+    /// Settings Import refreshes it without requiring a restart.
+    /// </summary>
+    public static void ReloadFromDisk()
+    {
+        bool prevStreamer = StreamerMode;
+        int prevMonitor = Monitor;
+        bakedNpc = null;
+        bakedRemote = null;
+        rtShadows = null;
+        rtAo = null;
+        pathTracingNext = null;
+        ptRayReconstruction = null;
+        ptRrUpscale = null;
+        ptEffectGlow = null;
+        fsr = null;
+        fsrSharpness = null;
+        anisotropic = null;
+        screenAa = null;
+        frameLimit = null;
+        bgFrameLimitOn = null;
+        bgFrameLimit = null;
+        bgVolume = null;
+        uiScale = null;
+        cameraFovOffset = null;
+        cameraZoomMax = null;
+        hudMaxAspect = null;
+        viewDistance = null;
+        dayNight = null;
+        lampShadows = null;
+        nightBrightness = null;
+        hdrOutput = null;
+        hdrPeakNits = null;
+        hdrPaperWhiteNits = null;
+        monitor = null;
+        rememberUtilityPanels = null;
+        tts = null;
+        ttsNotices = null;
+        ttsChat = null;
+        ttsVoice = null;
+        ttsRate = null;
+        readableFont = null;
+        textSize = null;
+        reduceFlashing = null;
+        UiFontRevision++;
+        discordPresence = null;
+        discordHideMap = null;
+        discordLargeImage = null;
+        ReloadCombatOptions();
+        screenshotPng = null;
+        photoModeRadius = null;
+        damageTextScale = null;
+        colourBlind = -1;
+        originalHitShake = null;
+        alertFlash = null;
+        alertDesktop = null;
+        alertWhisper = null;
+        alertPartyInvite = null;
+        alertTradeRequest = null;
+        alertReadyCheck = null;
+        alertGuildInvite = null;
+        alertOwnDeath = null;
+        streamerMode = null;
+        updateCheck = null;
+        ReloadChatOptions();
+
+        bool nextStreamer = StreamerMode;
+        if (prevStreamer != nextStreamer) StreamerModeChanged?.Invoke(nextStreamer);
+        RendererSettings.ApplyFsr();
+        RendererSettings.ApplyAnisotropic();
+        RendererSettings.ApplyScreenAa();
+        RendererSettings.ApplyFrameLimit();
+        RendererSettings.ApplyColourBlind();
+        RendererSettings.ApplyEffectOpacity();
+        global::Ms2Godot.HdrOutput.Apply();
+        GameTts.ApplySettings();
+        SoundBuses.ApplyBackgroundAudio();
+        Ui.UiScale.SetExtraScale(UiScale);
+        Ui.UiScale.SetHudMaxAspect(HudMaxAspect);
+        Field.Active?.ApplyExperimentalCamera();
+        Field.Active?.ApplyViewDistance();
+        int nextMonitor = Monitor;
+        if (prevMonitor != nextMonitor) ScreenMode.SetMonitor(nextMonitor);
+        NotifyChatOptionsChanged();
+        NotifyCombatOptionsChanged();
+        global::Ms2Godot.DiscordPresence.ApplySettings();
+    }
+
+    static bool CfgFlag(string section, string key, bool otherwise)
+    {
+        foreach (var path in new[] { "res://local.cfg", UserConfig })
+        {
+            var cfg = new ConfigFile();
+            if (cfg.Load(path) != Error.Ok || !cfg.HasSectionKey(section, key)) continue;
+            return cfg.GetValue(section, key).AsBool();
+        }
+        return otherwise;
     }
 
     static bool RenderFlag(string key, bool otherwise) =>
@@ -646,17 +1406,16 @@ public static class Settings
     }
     static bool? originalHitShake;
 
-    /// <summary>Where a [combat] option comes from: LocalCfg when res://local.cfg sets it, else Player.</summary>
-    public static Source SourceOfCombatOption(string key)
+    /// <summary>When true, an own hit's spark, flash and shake play at the local hit check on a living enemy instead of when
+    /// the server's SkillDamage comes back (not in the original client; cosmetic only, the server's numbers still decide, and
+    /// the hit sound plays at the check in both); the reply then shows only the numbers, HP and kill. False (default) is the
+    /// original timing. [combat] instant_hit_feedback in local.cfg or user://settings.cfg.</summary>
+    public static bool InstantHitFeedback
     {
-        var local = new ConfigFile();
-        if (local.Load("res://local.cfg") != Error.Ok) return Source.Player;
-        return key switch
-        {
-            "original_hit_shake" => local.HasSectionKey("combat", "original_hit_shake") ? Source.LocalCfg : Source.Player,
-            _ => throw new System.ArgumentException("no [combat] option " + key),
-        };
+        get => instantHitFeedback ??= CfgBool("combat", "instant_hit_feedback", false);
+        set => instantHitFeedback = value;
     }
+    static bool? instantHitFeedback;
 
     static bool CfgBool(string section, string key, bool otherwise)
     {
@@ -667,5 +1426,172 @@ public static class Settings
             return cfg.GetValue(section, key).AsBool();
         }
         return otherwise;
+    }
+
+    // ---- [combat] feel & readability options (Experimental -> Combat, stored in user://settings.cfg under [combat]) -
+
+    /// <summary>Raised when a [combat] option is saved in Experimental options so live HUD/combat components apply it at once.</summary>
+    public static event System.Action CombatOptionsChanged;
+    internal static void NotifyCombatOptionsChanged() => CombatOptionsChanged?.Invoke();
+
+    /// <summary>Progressive low-HP vignette urgency mode: Off (default, original flat alpha), Pulse, or PulseAudio.
+    /// [combat] low_hp_urgency in res://local.cfg or user://settings.cfg. Applies at once.</summary>
+    public static Ms2.Formats.Options.CombatOptions.LowHpUrgencyMode LowHpUrgency
+    {
+        get
+        {
+            if (lowHpUrgency < 0)
+                lowHpUrgency = (int)(CfgText("combat", "low_hp_urgency") is { Length: > 0 } v
+                    ? ParseLowHpUrgency(v) : Ms2.Formats.Options.CombatOptions.LowHpUrgencyMode.Off);
+            return (Ms2.Formats.Options.CombatOptions.LowHpUrgencyMode)lowHpUrgency;
+        }
+        set => lowHpUrgency = (int)value;
+    }
+    static int lowHpUrgency = -1;
+    internal static Ms2.Formats.Options.CombatOptions.LowHpUrgencyMode ParseLowHpUrgency(string v)
+    {
+        var m = Ms2.Formats.Options.CombatOptions.ParseLowHpUrgency(v, out var known);
+        return known ? m : Unknown("low_hp_urgency", v, "off, pulse or pulse_audio", "off", m);
+    }
+
+    /// <summary>Whether buff and debuff icons gently pulse under 3s left ([combat] buff_expiring_pulse; off by default).</summary>
+    public static bool BuffExpiringPulse
+    {
+        get => buffExpiringPulse ??= CfgBool("combat", "buff_expiring_pulse", false);
+        set => buffExpiringPulse = value;
+    }
+    static bool? buffExpiringPulse;
+
+    /// <summary>Optional 3-way boss debuff filter override: Default (Status tab), All, MineOnly, or MineAndRaid.
+    /// [combat] boss_debuff_filter in res://local.cfg or user://settings.cfg. Applies at once.</summary>
+    public static Ms2.Formats.Options.CombatOptions.BossDebuffFilterMode BossDebuffFilter
+    {
+        get
+        {
+            if (bossDebuffFilter < 0)
+                bossDebuffFilter = (int)(CfgText("combat", "boss_debuff_filter") is { Length: > 0 } v
+                    ? ParseBossDebuffFilter(v) : Ms2.Formats.Options.CombatOptions.BossDebuffFilterMode.Default);
+            return (Ms2.Formats.Options.CombatOptions.BossDebuffFilterMode)bossDebuffFilter;
+        }
+        set => bossDebuffFilter = (int)value;
+    }
+    static int bossDebuffFilter = -1;
+    internal static Ms2.Formats.Options.CombatOptions.BossDebuffFilterMode ParseBossDebuffFilter(string v)
+    {
+        var m = Ms2.Formats.Options.CombatOptions.ParseBossDebuffFilter(v, out var known);
+        return known ? m : Unknown("boss_debuff_filter", v, "default, all, mine or raid", "default", m);
+    }
+
+    /// <summary>Upper target HP bar format ([combat] boss_hp_format: "compact_percent" default, "commas_percent", or "raw").</summary>
+    public static Ms2.Formats.Options.BossHpFormat BossHpFormat
+    {
+        get
+        {
+            if (bossHpFormat < 0)
+                bossHpFormat = (int)(CfgText("combat", "boss_hp_format") is { Length: > 0 } v
+                    ? ParseBossHpFormat(v) : Ms2.Formats.Options.BossHpFormat.CompactPercent);
+            return (Ms2.Formats.Options.BossHpFormat)bossHpFormat;
+        }
+        set => bossHpFormat = (int)value;
+    }
+    static int bossHpFormat = -1;
+    internal static Ms2.Formats.Options.BossHpFormat ParseBossHpFormat(string v)
+    {
+        var f = Ms2.Formats.Options.CombatNumberOptions.ParseBossHpFormat(v, out var known);
+        return known ? f : Unknown("boss_hp_format", v, "compact_percent, commas_percent or raw", "compact_percent", f);
+    }
+
+    /// <summary>Floating damage number digit format ([combat] damage_number_format: "original" default, "grouped", or "compact").</summary>
+    public static Ms2.Formats.Options.DamageNumberFormat DamageNumberFormat
+    {
+        get
+        {
+            if (damageNumberFormat < 0)
+                damageNumberFormat = (int)(CfgText("combat", "damage_number_format") is { Length: > 0 } v
+                    ? ParseDamageNumberFormat(v) : Ms2.Formats.Options.DamageNumberFormat.Original);
+            return (Ms2.Formats.Options.DamageNumberFormat)damageNumberFormat;
+        }
+        set => damageNumberFormat = (int)value;
+    }
+    static int damageNumberFormat = -1;
+    internal static Ms2.Formats.Options.DamageNumberFormat ParseDamageNumberFormat(string v)
+    {
+        var f = Ms2.Formats.Options.CombatNumberOptions.ParseDamageNumberFormat(v, out var known);
+        return known ? f : Unknown("damage_number_format", v, "original, grouped or compact", "original", f);
+    }
+
+    /// <summary>Optional gentle horizontal fan for rapid damage numbers ([combat] damage_number_spread; false by default).</summary>
+    public static bool DamageNumberSpread
+    {
+        get => damageNumberSpread ??= CfgBool("combat", "damage_number_spread", false);
+        set => damageNumberSpread = value;
+    }
+    static bool? damageNumberSpread;
+
+    /// <summary>Whether unusable quickslots show distinct visual cues (SP / EP / missing buff / locked) instead of the
+    /// original flat gray ([combat] quickslot_unusable_cues in local.cfg or user://settings.cfg; off by default).</summary>
+    public static bool QuickslotUnusableCues
+    {
+        get => quickslotUnusableCues ??= CfgBool("combat", Ms2.Formats.Options.CombatOptions.QuickslotUnusableCuesKey, false);
+        set => quickslotUnusableCues = value;
+    }
+    static bool? quickslotUnusableCues, inactiveBarCooldowns;
+    static int? cooldownReadyAlertSeconds;
+
+    /// <summary>Minimum base cooldown in seconds for the cooldown-ready chime and icon pop (0 = off, default; else 5..30;
+    /// [combat] cooldown_ready_alert in local.cfg or user://settings.cfg).</summary>
+    public static int CooldownReadyAlertSeconds
+    {
+        get => cooldownReadyAlertSeconds ??= CfgSectionValue("combat", Ms2.Formats.Options.CombatOptions.CooldownReadyAlertKey) is { Length: > 0 } v ? ParseCooldownReadyAlert(v) : 0;
+        set => cooldownReadyAlertSeconds = value <= 0 ? 0 : System.Math.Clamp(value, Ms2.Formats.Options.CombatOptions.MinCooldownReadySeconds, Ms2.Formats.Options.CombatOptions.MaxCooldownReadySeconds);
+    }
+
+    internal static int ParseCooldownReadyAlert(string v)
+    {
+        int s = Ms2.Formats.Options.CombatOptions.ParseCooldownReadySeconds(v, out var known);
+        return known ? s : Unknown("combat", Ms2.Formats.Options.CombatOptions.CooldownReadyAlertKey, v, "off or 5..30", "off", s);
+    }
+
+    /// <summary>Whether a compact strip displays ticking cooldowns for skills bound on inactive quickslot pages
+    /// ([combat] inactive_bar_cooldowns in local.cfg or user://settings.cfg; off by default).</summary>
+    public static bool InactiveBarCooldowns
+    {
+        get => inactiveBarCooldowns ??= CfgBool("combat", Ms2.Formats.Options.CombatOptions.InactiveBarCooldownsKey, false);
+        set => inactiveBarCooldowns = value;
+    }
+
+    /// <summary>Whether <paramref name="key"/> is a [combat] option on the Experimental page.</summary>
+    public static bool IsCombatOption(string key) =>
+        key is "original_hit_shake" or "instant_hit_feedback" or "low_hp_urgency" or "buff_expiring_pulse" or "boss_debuff_filter"
+            or "boss_hp_format" or "damage_number_format" or "damage_number_spread"
+            or Ms2.Formats.Options.CombatOptions.QuickslotUnusableCuesKey
+            or Ms2.Formats.Options.CombatOptions.CooldownReadyAlertKey
+            or Ms2.Formats.Options.CombatOptions.InactiveBarCooldownsKey;
+
+    /// <summary>Where a [combat] option comes from: LocalCfg when res://local.cfg sets it, else Player.</summary>
+    public static Source SourceOfCombatOption(string key)
+    {
+        var local = new ConfigFile();
+        if (!IsCombatOption(key)) throw new System.ArgumentException("no [combat] option " + key);
+        return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("combat", key) ? Source.LocalCfg : Source.Player;
+    }
+
+    /// <summary>Clears cached [combat] values so the next read reloads from user://settings.cfg (used by reload checks).</summary>
+    internal static void ReloadCombatOptions()
+    {
+        originalHitShake = null;
+        instantHitFeedback = null;
+        lowHpUrgency = -1;
+        buffExpiringPulse = null;
+        bossDebuffFilter = -1;
+        bossHpFormat = -1;
+        damageNumberFormat = -1;
+        damageNumberSpread = null;
+        quickslotUnusableCues = null;
+        cooldownReadyAlertSeconds = null;
+        inactiveBarCooldowns = null;
+        partyEffectOpacity = null;
+        otherEffectOpacity = null;
+        keepPartySupportZones = null;
     }
 }

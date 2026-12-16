@@ -18,6 +18,7 @@ namespace Ms2.Ui.Hud;
 public sealed class BuffBalloonController : UiController
 {
     public override string Movie => "uibuffballoon";
+    public override bool FullViewportOverlay => true;
     protected override string EntityMethod => "createEntity";
     protected override bool IsDialog => false;          // a UIHudEntity (UIHeadUpDisplay)
     public override int LoadLayer => CommonDepth.HpBar;   // LoadSwf(3) (uiservice.cpp:950)

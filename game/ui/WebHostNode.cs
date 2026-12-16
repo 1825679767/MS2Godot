@@ -25,8 +25,7 @@ public partial class WebHostNode : Node
     {
         if ((uint)id >= WebBrowserService.MaxBrowsers) return;
         string prefix = "img://" + movie.Host.Id + ":webBrowser/";
-        for (int i = 0, count = movie.GetChildCount(); i < count; i++)
-            if (movie.GetChild(i) is As3View v) v.ImageLookup = url => url.StartsWith(prefix, StringComparison.Ordinal) ? TextureFor(id, url[prefix.Length..], v) : null;
+        if (movie.View is { } v) v.ImageLookup = url => url.StartsWith(prefix, StringComparison.Ordinal) ? TextureFor(id, url[prefix.Length..], v) : null;
     }
 
     static PageTexture TextureFor(int id, string size, As3View view)

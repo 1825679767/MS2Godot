@@ -603,8 +603,11 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
             var t = Ms2.Net.MsTime.LocalTm(h.Time);
             string date = ClientFormat.Format(CommonByKey("s_common_date_month_min"), t.Year, t.Month, t.Day, t.Hour, t.Minute);
             string item = "<FONT color='#" + ItemTextColor(h.Item.Rank).ToString("x", System.Globalization.CultureInfo.InvariantCulture) + "'>" + StringTableText(1, h.Item.ItemId) + "</FONT>";
-            string line = ClientFormat.Format(CommonByKey("s_guild_storage_history_gift"), PlayerText.Escape(h.From.Name), item, (uint)h.Item.Count,
-                PlayerText.Escape(h.To.Name), date);
+            bool sm = IsStreamerMode;
+            string line = ClientFormat.Format(CommonByKey("s_guild_storage_history_gift"),
+                PlayerText.Escape(Ms2.Formats.Options.StreamerMode.PlayerName(h.From.Name, false, sm)),
+                item, (uint)h.Item.Count,
+                PlayerText.Escape(Ms2.Formats.Options.StreamerMode.PlayerName(h.To.Name, false, sm)), date);
             if (sb.Length > 0) sb.Append('\n');
             sb.Append(line);
         }
@@ -656,7 +659,8 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         {
             if (Book.Raids.Get(id) is not { } raid) continue;
             int count = me.Raid.TryGetValue((int)raid.DungeonRoomId, out var c) ? c : 0;
-            string text = ClientFormat.Format(CommonByKey("s_guild_raid_history_desc"), StringTableText(0x14, raid.DungeonRoomId), Book.PlayerName(), count);
+            string text = ClientFormat.Format(CommonByKey("s_guild_raid_history_desc"), StringTableText(0x14, raid.DungeonRoomId),
+                Ms2.Formats.Options.StreamerMode.PlayerName(Book.PlayerName(), true, IsStreamerMode), count);
             rows.Add(Host.Obj(("isComplete", count > 0), ("text", text)));
         }
         RaidHistoryRowsBuilt?.Invoke(rows);
@@ -925,8 +929,9 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         fields.Add(("leftSn", (own ? h.FirstGuildId : h.SecondGuildId).ToString()));
         fields.Add(("rightSn", (own ? h.SecondGuildId : h.FirstGuildId).ToString()));
         fields.Add(("isWin", isWin));
-        fields.Add(("leftGuildName", own ? h.FirstGuildName : h.SecondGuildName));
-        fields.Add(("rightGuildName", own ? h.SecondGuildName : h.FirstGuildName));
+        bool sm = IsStreamerMode;
+        fields.Add(("leftGuildName", Ms2.Formats.Options.StreamerMode.GuildName(own ? h.FirstGuildName : h.SecondGuildName, sm)));
+        fields.Add(("rightGuildName", Ms2.Formats.Options.StreamerMode.GuildName(own ? h.SecondGuildName : h.FirstGuildName, sm)));
         fields.Add(("score", score));
         fields.Add(("isNofight", noFight));
         for (int i = 0; i < 5; i++)
@@ -1515,7 +1520,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     void SetGuildName(string name)
     {
         if (IsClosed || NoMovie || infoPage == null) return;
-        Host.Invoke(infoPage, "setGuildName", name);
+        Host.Invoke(infoPage, "setGuildName", Ms2.Formats.Options.StreamerMode.GuildName(name, IsStreamerMode));
     }
 
     /// <summary>RefreshMembersOfGrade (@0x141973f60, uiguilddialog.cpp:2774): SetGradeInfo, then FUN_141973b20 for each member
@@ -1583,10 +1588,11 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     {
         string count = ClientFormat.Format(Common(1000), Book.MemberCount, Book.Capacity);
         if (infoPage == null) return;
-        SetChildText(infoPage, "m_guildNameText", Book.GuildName);
+        bool sm = IsStreamerMode;
+        SetChildText(infoPage, "m_guildNameText", Ms2.Formats.Options.StreamerMode.GuildName(Book.GuildName, sm));
         SetChildText(infoPage, "m_createdDayText", AchieveTexts.FormatDate(Book.Info?.CreateTime ?? 0));
         SetChildText(infoPage, "m_guildMemberCountText", count);
-        SetChildText(infoPage, "m_guildNotifyText", Book.Info?.Notice ?? "");
+        SetChildText(infoPage, "m_guildNotifyText", Ms2.Formats.Options.StreamerMode.GuildNotice(Book.Info?.Notice ?? "", sm));
         void Total(string clip, string icon, long value)
         {
             if (Host.Child(clip, infoPage) is not { } c) return;
@@ -1772,6 +1778,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     /// <summary>FUN_1419771b0 (:3462): one member's row.</summary>
     object MemberRow(GuildMember m)
     {
+        bool sm = IsStreamerMode;
         string location;
         if (m.Offline != 0)
         {
@@ -1787,17 +1794,27 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
             }
             location = ClientFormat.Format(Common(0x3d7), time);
         }
-        else if (m.Channel == 0) location = MapName(m.MapId);
+        else if (m.Channel == 0 || sm) location = MapName(m.MapId);
         else location = ClientFormat.Format(Common(0x3d8), m.Channel, MapName(m.MapId));
         string grade = Book.GetGrade(m.Grade)?.Name ?? "";
         string info = ClientFormat.Format(Common(0x3d9), (ushort)m.Level, JobName(m.JobCode), grade);
         bool master = Book.IsMaster(m.Name);
         bool me = PlayerCharId() is { } id && id == m.CharId;
         return Host.Obj(
-            ("charname", m.Name), ("location", location), ("memberInfo", info), ("trophy", m.TrophyTotal), ("level", (int)(ushort)m.Level),
+            ("charname", Ms2.Formats.Options.StreamerMode.PlayerName(m.Name, me, sm)), ("location", location), ("memberInfo", info), ("trophy", m.TrophyTotal), ("level", (int)(ushort)m.Level),
             ("jobCode", m.JobCode), ("contribution", m.Contribution), ("totalContribution", (uint)m.TotalContribution),
-            ("itemLevel", (uint)m.ItemLevel), ("memo", m.Memo), ("imgpath", ImagePath(m.CharId, m.Code)),
+            ("itemLevel", (uint)m.ItemLevel), ("memo", Ms2.Formats.Options.StreamerMode.MemoOrAddress(m.Memo, sm)), ("imgpath", ImagePath(m.CharId, m.Code)),
             ("master", master), ("isMe", me), ("grade", m.Grade), ("raid", m.RaidTotal), ("offline", m.Offline));
+    }
+
+    public override void OnStreamerModeChanged()
+    {
+        if (IsClosed || NoMovie) return;
+        UpdateGuildInfo();
+        UpdateStorageHistory();
+        UpdateRaidHistory();
+        if (Book.Info != null)
+            foreach (var m in Book.Info.Members.ToArray()) OnMemberRefresh(m.Name);
     }
 
     /// <summary>SetPageVisible (@0x141969870): vfunc_4.</summary>

@@ -53,7 +53,11 @@ public partial class HudScene
         if (live == null) return;
         if (!RevivalWiring.OpensDialog(RevivalFieldData(live))) return;
         ClosePopupMenuOnDeath();
-        if (!RevivalOpen) OpenRevival(live);
+        if (!RevivalOpen)
+        {
+            OpenRevival(live);
+            TabOutAlertHost.Notify(Ms2.Formats.Options.TabOutAlertEvent.OwnDeath);
+        }
     }
 
     /// <summary>ClosePopupMenu of MyPC::vfunc_137's dead branch (mypc.cpp:1354). The popup menu is no dialog (UiController.Close
@@ -86,6 +90,7 @@ public partial class HudScene
             uiRoot.AddChild(autoReviveMovie);
         }
         autoRevive.Arm((uint)Time.GetTicksMsec(), durationMs);
+        TabOutAlertHost.Notify(Ms2.Formats.Options.TabOutAlertEvent.OwnDeath);
     }
 
     void OpenRevival(Ms2Godot.Net.LiveSession live)

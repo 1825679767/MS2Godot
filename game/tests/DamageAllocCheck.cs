@@ -40,8 +40,8 @@ public partial class DamageAllocCheck : Node
 
         void Round()
         {
-            d.OnPc(target, 12345, 0, true, user: false);
-            d.OnPc(target, 67890, 1, true, user: false);
+            d.OnPc(target, 1_482_935, 0, true, user: false);
+            d.OnPc(target, 6_789_012, 1, true, user: false);
             d.OnPc(target, 0, 2, true, user: false);
             d.OnPc(target, 0, 3, true, user: false);
             d.OnPlayer(4321, 1);
@@ -50,14 +50,25 @@ public partial class DamageAllocCheck : Node
         }
         void Series() { for (int i = 0; i < Rounds; i++) Round(); }
 
-        Series();
-        Series();
-        if (d.Count == 0) Fail("no number was built");
-        long least = CheckAlloc.Least(Series);
-        int hits = Rounds * HitsPerRound;
-        GD.Print($"damage alloc: {hits} hits in {Rounds} frame steps, {least} bytes ({(double)least / hits:F1} per hit), " +
-                 $"{d.Count} numbers, {d.PooledNodes} pooled nodes");
-        if (least != 0) Fail($"{least} bytes over {hits} hits");
+        void Measure(string tag, Ms2.Formats.Options.DamageNumberFormat fmt, bool spread)
+        {
+            Settings.DamageNumberFormat = fmt;
+            Settings.DamageNumberSpread = spread;
+            Series();
+            Series();
+            if (d.Count == 0) Fail($"{tag}: no number was built");
+            long least = CheckAlloc.Least(Series);
+            int hits = Rounds * HitsPerRound;
+            GD.Print($"damage alloc ({tag}): {hits} hits in {Rounds} frame steps, {least} bytes ({(double)least / hits:F1} per hit), " +
+                     $"{d.Count} numbers, {d.PooledNodes} pooled nodes");
+            if (least != 0) Fail($"{tag}: {least} bytes over {hits} hits");
+        }
+
+        Measure("original", Ms2.Formats.Options.DamageNumberFormat.Original, false);
+        Measure("grouped+spread", Ms2.Formats.Options.DamageNumberFormat.Grouped, true);
+        Measure("compact+spread", Ms2.Formats.Options.DamageNumberFormat.Compact, true);
+        Settings.DamageNumberFormat = Ms2.Formats.Options.DamageNumberFormat.Original;
+        Settings.DamageNumberSpread = false;
         GD.Print($"damage alloc: {(failures == 0 ? "ok" : "FAIL")}, {failures} failures");
         GetTree().Quit(failures == 0 ? 0 : 1);
     }

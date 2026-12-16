@@ -79,18 +79,21 @@ public sealed class FieldFog
     /// <summary>The clear colour of a field's frame: <see cref="ClearColor"/> whatever the block's fog says.</summary>
     public static uint Clear(FieldFog fog) => ClearColor;
 
-    /// <summary>The height range the height fog blend takes for SetFogEffect's upper and lower: the engine's CalculateHeightFog
-    /// divides by upper - lower, so equal heights give a step at that height (above it no fog; at and below it the whole
-    /// percentage, the 0/0 at the height saturating to 0). Here that is a 0.001 range above lower, which draws the same step
-    /// without the division by zero. The data has one such telescope (KMS2 02020011_bf, heights 0 and 0); no mapxblock has one.
-    /// STILL-OPEN: D3D9 leaves saturate of NaN to the hardware; 0 is D3D10's rule.</summary>
+    /// <summary>The height range the height fog blend takes for SetFogEffect's upper and lower: CalculateHeightFog
+    /// (NiStandardMaterialNodeLibrary, MS2 v2525; D3D9 capture VS 0x3c8d0960) tests <c>z &gt; UpperZ</c> first
+    /// (HeightFogOut = 1, no fog), then <c>z &gt; LowerZ</c>, else <c>1 - Weight</c>. When <c>upper &lt;= lower</c>,
+    /// <c>lower</c> is unreachable and every height above <c>upper</c> has no fog while every height at or below
+    /// <c>upper</c> takes the full weight (a step at <c>upper</c>). Normalizing <c>lower</c> to <c>upper</c> keeps the
+    /// exact step height at every float magnitude; the shaders evaluate the same branch order so <c>upper == lower</c>
+    /// never divides by zero. The data has 14 mapxblocks with <c>upper &lt; lower</c> on both KMS and GMS2 (including
+    /// 02000103_bf at -4000/-798, percentage 100), plus telescopes with <c>upper &lt; lower</c> (02020035_bf) and
+    /// <c>upper == lower</c> (KMS 02020011_bf).</summary>
     public static (float Upper, float Lower) BlendRange(float upper, float lower) =>
-        upper == lower ? (lower + 0.001f, lower) : (upper, lower);
+        upper <= lower ? (upper, upper) : (upper, lower);
 
     /// <summary>The shaders' ms2_hfog global (upper, lower, density) of a height fog: <see cref="BlendRange"/>'s heights and
     /// the percentage as a 0..1 density, from the mapxblock load and SetFogEffect alike. None (off, or a block without one)
-    /// is density 0 over the range 1..0: the blend's (y - lower) / (upper - lower) never divides 0 by 0 (an all-zero global
-    /// did at height 0, where the GPU's clamp of NaN decided).</summary>
+    /// is density 0 over the range 1..0.</summary>
     public static (float Upper, float Lower, float Density) HeightFogGlobal(bool on, float upper, float lower, float percentage)
     {
         if (!on) return (1f, 0f, 0f);

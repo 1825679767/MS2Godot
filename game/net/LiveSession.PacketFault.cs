@@ -21,7 +21,11 @@ public partial class LiveSession
     void DrainGame()
     {
         if (NetDelayMs > 0 || NetJitterMs > 0) { DrainGameDelayed(); return; }
-        while (game != null && game.Incoming.TryDequeue(out var p)) { Handle(p); SyncDeadFlag(); }
+        while (game != null && game.Incoming.TryDequeue(out var p))
+        {
+            if (p.Opcode == (ushort)Inbound.SkillDamage) HitLatencyTrace.Row("recv", 0, 0, p.Body.Length);
+            Handle(p); SyncDeadFlag();
+        }
     }
 
     /// <summary>A test run's added latency (MS2_LIVE_NET_DELAY_MS, milliseconds): every game packet is handled that long after
@@ -57,6 +61,7 @@ public partial class LiveSession
         if (!ReferenceEquals(heldFrom, game)) { hasHeld = false; held = default; heldFrom = game; lastDue = 0; }
         while (game != null && game.Incoming.TryDequeue(out var p))
         {
+            if (p.Opcode == (ushort)Inbound.SkillDamage) HitLatencyTrace.Row("recv", 0, 0, p.Body.Length);
             long jitter = NetJitterMs > 0 ? netRandom.Next(-NetJitterMs, NetJitterMs + 1) : 0;
             ulong due = (ulong)System.Math.Max((long)now, (long)now + NetDelayMs + jitter);
             lastDue = due = System.Math.Max(due, lastDue);

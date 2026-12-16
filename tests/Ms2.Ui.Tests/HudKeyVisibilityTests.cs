@@ -78,6 +78,8 @@ public class HudKeyVisibilityTests
         string msgBox = File.ReadAllText(Path.Combine(root, "game", "ui", "MessageBoxLayer.cs"));
         string msgInput = MethodBody(msgBox, "public override void _Input(InputEvent e)");
         Assert.That(msgInput, Does.Contain("view.IsVisibleInTree()"), "MessageBoxLayer._Input must check view.IsVisibleInTree() before key dispatch");
+        string msgPad = MethodBody(msgBox, "public bool PadAction(long action)");
+        Assert.That(msgPad, Does.Contain("view.IsVisibleInTree()"), "MessageBoxLayer.PadAction must check view.IsVisibleInTree() before key dispatch");
 
         string frontOpts = File.ReadAllText(Path.Combine(root, "game", "ui", "FrontEndOptions.cs"));
         Assert.That(MethodBody(frontOpts, "public override void _Input(InputEvent e)"), Does.Contain("movie.View.IsVisibleInTree()"));
@@ -111,7 +113,7 @@ public class HudKeyVisibilityTests
             }),
             ("HudScene.TalkPanelSetting.cs", "bool TalkPanelSettingKeys(InputEvent e)", new[] { "talkPanelSettingMovie.View.IsVisibleInTree()" }),
             ("HudScene.GamePadMenu.cs", "bool GamePadMenuInput(InputEvent e)", new[] { "GamePadMenuShown" }),
-            ("HudScene.Pad.cs", "bool PadKeyPressed(int id)", new[] { "GamePadMenuShown" }),
+            ("HudScene.Pad.cs", "bool PadKeyPressed(int id)", new[] { "GamePadMenuShown", "Drawn: true" }),
             ("HudScene.CartoonBook.cs", "bool CartoonKeys(InputEvent e)", new[] { "ViewShown(cartoonMovie)" }),
             ("HudScene.Fishing.cs", "void TrackFishingKey(InputEvent e)", new[] { "ViewShown(fishingFloatMovie)" }),
             ("HudScene.TriggerEditor.cs", "void TriggerEditorKey(InputEvent e)", new[] { "ViewShown(triggerEditorMovie)" }),

@@ -224,7 +224,8 @@ public partial class HudScene
                     else GD.Print($"trophy: offline, not sent: {packet}");
                 },
             };
-            c.SystemNotice += id => SystemText?.ShowMessage(achieveTexts.Common(id), SystemTextController.Warning, 0);
+            // UIAchieveDialog (uiachievedialog.cpp:251): FUN_141275260(0x80d, 1, 1)
+            c.SystemNotice += id => SystemNoticeText(achieveTexts.Common(id));
             c.PlaySound += key => FieldAudio.Instance?.PlayUi(key);
             c.Open += OpenAchieve;
             c.UseLink += (id, rank) =>

@@ -64,7 +64,7 @@ public sealed partial class RemoteLayer
         foreach (var ((kind, danger), rays) in linkRayEffects)
         {
             linkMagics.Segments(rays.Now, kind, danger);
-            if (rays.Now.Count != 0 || rays.Count != 0) rays.Sync(RegionFx);
+            if (rays.Now.Count != 0 || rays.Count != 0) rays.Sync(RegionFx, this);
         }
     }
 

@@ -85,7 +85,7 @@ public partial class FieldContents : Node3D
     List<int> emoticonNpcs;
     Vector2? shotNpcNear, shotStand;    // --sandbox-npc-near, --sandbox-stand (map x, y)
     bool liveQuestSends;            // --sandbox-quest-sends: the live shot run presses next on quest pages too
-    bool actionHeld;
+    Ms2.Ui.ActionKeyGate actionKeyGate;
 
     // proof run
     string shotDir;
@@ -375,6 +375,7 @@ public partial class FieldContents : Node3D
         else if (talk != null) Callable.From(OnLoadingClosed).CallDeferred();
         else Ms2.Ui.FieldMoveCover.Lower();
         // Publish to tree group, Current, and SettleDone only once the field is restored and FinishStart has adopted its cover.
+        actionKeyGate.Reset(RawActionDown());
         started = true;
         AddToGroup(Group);
         Current = this;
@@ -919,11 +920,23 @@ public partial class FieldContents : Node3D
 
     const long PadActionKey = Ms2.Ui.KeyTable.InteractAction;
 
+    static bool RawActionDown() =>
+        Movement.MoveInput.ActionDown(PadActionKey) || Ms2.Ui.PadInput.Shared.IsActionKeyDown(PadActionKey);
+
     public override void _PhysicsProcess(double delta)
     {
-        if (player == null || portals == null || moving) return;
+        bool rawDown = RawActionDown();
+        if (player == null || portals == null || moving)
+        {
+            actionKeyGate.Step(rawDown, actionKeysAllowed: false, boxShown: false, ref Ms2Godot.Ui.MessageBoxLayer.ConsumedInteract);
+            return;
+        }
         if (shotDir != null) { RunSteps((float)delta); return; }
-        if (Ms2.Ui.FieldMoveCover.Up) { actionHeld = false; return; }     // no interaction under a move's loading screen
+        if (Ms2.Ui.FieldMoveCover.Up)
+        {
+            actionKeyGate.Step(rawDown, actionKeysAllowed: false, boxShown: false, ref Ms2Godot.Ui.MessageBoxLayer.ConsumedInteract);
+            return;     // no interaction under a move's loading screen
+        }
         // the action key reads nothing while a text field has the focus: the key table runs no action key then
         // (CKeyTable::FUN_141431fc0) and the actions test the move gate themselves (Unk_PCMove::FUN_141683ef0 in
         // TaxiStationAction::vfunc_1 and HoldAction's, actionkeyobject.cpp:776, 2211, 2257, 2315)
@@ -931,9 +944,11 @@ public partial class FieldContents : Node3D
         // GetKeyTable()->GetActionKeyName): the keyboard's key is whatever the table binds (Space in DefaultKey.xml, F in
         // DefaultMouseControlKey.xml, where Space jumps), read like the move keys; the pad's key for it (DefaultXboxKey 300002:
         // the left face button) is read as the keyboard's
-        bool action = Ms2.Ui.InputBlock.ActionKeys && (Movement.MoveInput.ActionDown(PadActionKey) || Ms2.Ui.PadInput.Shared.IsActionKeyDown(PadActionKey));
-        bool pressed = action && !actionHeld;
-        actionHeld = action;
+        var (action, pressed) = actionKeyGate.Step(
+            rawDown,
+            Ms2.Ui.InputBlock.ActionKeys,
+            Ms2Godot.Ui.MessageBoxLayer.Instance?.Shown == true,
+            ref Ms2Godot.Ui.MessageBoxLayer.ConsumedInteract);
         if (!offline)
         {
             // live: at most every 100 ms the action key's poll runs its actions by ascending key and the first that applies
@@ -1003,14 +1018,14 @@ public partial class FieldContents : Node3D
                 RefreshActionTooltip();
             }
             LiveInteractTick(playerMs2, player.State != Player.MoveState.Idle);
-            if (!pressed) return;
-            if (talk != null && talk.Open) { talk.ActionKey(); return; }
-            if (!ActionKeyRuns()) return;   // UISceneGamePlay::vfunc_14 (uiscenegame.cpp:1112-1115): field scene, alive, no state flag
-            RunCurrentAction(playerMs2, cubeMode);
+            if (!action) return;
+            if (talk != null && talk.Open) { if (pressed) talk.ActionKey(); return; }
+            if (!ActionKeyRuns()) return;   // UISceneGamePlay::vfunc_14 / UISceneGame::vfunc_13 (uiscenegame.cpp:1112-1115, :1429-1436): field scene, alive, no state flag
+            RunCurrentAction(playerMs2, cubeMode, fromKey: true, pressed: pressed);
             return;
         }
         if (talk != null && talk.Open) { if (pressed) talk.ActionKey(); return; }
-        if (action && TryEnter()) return;
+        if (pressed && TryEnter()) return;
         if (pressed) talk?.ActionKey();
     }
 
@@ -1045,16 +1060,28 @@ public partial class FieldContents : Node3D
     {
         if (offline || player == null || moving || Ms2.Ui.InputBlock.PhotoModeActive) return;
         bool cubeMode = Ms2Godot.Net.LiveSession.Instance is { } cs && cs.CubeCraft.InCubeMode;
-        RunCurrentAction(FieldPortals.ToMs2(player.GlobalPosition), cubeMode);
+        RunCurrentAction(FieldPortals.ToMs2(player.GlobalPosition), cubeMode, fromKey: false, pressed: true);
     }
 
-    void RunCurrentAction(Ms2.Formats.Model.Vec3 playerMs2, bool cubeMode)
+    void RunCurrentAction(Ms2.Formats.Model.Vec3 playerMs2, bool cubeMode, bool fromKey, bool pressed)
     {
-        // ActivateCurrentAction (actionkeyobject.cpp:619-620): with an item held (GetHeldItem) the key does nothing
-        bool held = Ms2Godot.Net.LiveSession.Instance is { } hs && hs.HeldItem.Held;
-        var target = actionKeys.OnPress(heldItem: held);
-        bool fishingMap = Ms2Godot.Net.LiveSession.Instance is { Fishing.Fishing: true };
-        if (held || !actionKeys.InActiveMap(cubeMode, fishingMap)) return;
+        var ls = Ms2Godot.Net.LiveSession.Instance;
+        bool held = ls != null && ls.HeldItem.Held;
+        bool fishingMap = ls is { Fishing.Fishing: true };
+        Ms2.Ui.ActionKeyTarget target;
+        if (fromKey)
+        {
+            // UISceneGame::vfunc_13 (uiscenegame.cpp:1429-1436): TryActivateCurrentAction runs hold-enabled actions
+            // (InteractNpcAction 0x11, vfunc_11() == true) while 0x493e2 is held; every other action runs on pressed only.
+            int code = ls != null ? ls.ActionKeyCode(actionKeys.Current) : Ms2.Ui.Hud.ActionTooltipController.NoAction;
+            target = actionKeys.OnKey(down: true, pressed: pressed, actionCode: code, heldItem: held, cubeMode: cubeMode, fishingMap: fishingMap);
+        }
+        else
+        {
+            // ActivateCurrentAction (actionkeyobject.cpp:619-620): with an item held (GetHeldItem) the click does nothing
+            target = !held && actionKeys.InActiveMap(cubeMode, fishingMap) ? actionKeys.OnPress(heldItem: false) : Ms2.Ui.ActionKeyTarget.None;
+        }
+        if (target == Ms2.Ui.ActionKeyTarget.None) return;
         switch (target)
         {
             case Ms2.Ui.ActionKeyTarget.FunctionCube: if (Ms2Godot.Net.LiveSession.Instance is { } fcs) fcs.UseFunctionCube(); break;

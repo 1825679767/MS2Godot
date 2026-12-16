@@ -56,17 +56,27 @@ public sealed class ModelBuilder
 
     /// <summary>The meta on a built mesh whose NIF subtree carries a "noOutline" UserPropBuffer tag
     /// (<see cref="ModelMesh.NoOutline"/>; SetHighlight util.cpp:1383-1385, FUN_141b71f20 :1407-1409,
-    /// CollectOutlineTargets ms2outlinepreprocessor.cpp:237-240). The outline pass skips it.</summary>
+    /// CollectOutlineTargets ms2outlinepreprocessor.cpp:237-240) or NiAVObject flag 0x400 (IS_PARTICLE_SYSTEM,
+    /// FUN_14098dfc0 skipped by MS2OutlinePreProcessor::PreRenderProcessList ms2outlinepreprocessor.cpp:116-117).
+    /// The outline pass skips it.</summary>
     public static readonly StringName NoOutlineMeta = "ms2_no_outline";
 
-    /// <summary>Whether <paramref name="mesh"/> came from a "noOutline"-tagged NIF subtree.</summary>
+    /// <summary>Whether <paramref name="mesh"/> came from a "noOutline"-tagged or particle-flagged NIF subtree.</summary>
     public static bool IsNoOutline(Mesh mesh) => mesh != null && mesh.HasMeta(NoOutlineMeta);
+
+    /// <summary>Node meta set on effect roots built as plain models (<see cref="BuildEffect"/>, equivalent to the client's
+    /// EffectNode::ms_RTTI): skipped with their whole subtree by CollectOutlineTargets (@0x1414d39a0,
+    /// ms2outlinepreprocessor.cpp:242-243).</summary>
+    public static readonly StringName EffectNodeMeta = "ms2_effect_node";
+
+    /// <summary>Whether <paramref name="node"/> is a plain-model effect root (<see cref="EffectNodeMeta"/>).</summary>
+    public static bool IsEffectNode(Node node) => node != null && node.HasMeta(EffectNodeMeta);
 
     internal static void TagMaterialType(ArrayMesh mesh, ModelMesh m)
     {
         int type = ModelData.StandardMaterialType(m.Material);
         if (type is >= 1 and <= 3) mesh.SetMeta(MaterialTypeMeta, type);
-        if (m.NoOutline) mesh.SetMeta(NoOutlineMeta, true);
+        if (m.NoOutline || (m.Flags & 0x400) != 0) mesh.SetMeta(NoOutlineMeta, true);
     }
 
     readonly NifSpec spec;
@@ -262,13 +272,24 @@ public sealed class ModelBuilder
     /// joint has its NiPhysX chain read from the same parse (<see cref="ChainOf"/>).</summary>
     ModelData ReadModel(string archive, string entry)
     {
+        var warnings = new List<string>();
+        var md = ReadModelOff(archive, entry, warnings);
+        foreach (var w in warnings) GD.PushWarning(w);
+        return md;
+    }
+
+    /// <summary><see cref="ReadModel"/>'s read with no engine call, for a worker: its load warnings go to
+    /// <paramref name="warnings"/> for the main thread to push (<see cref="Adopt"/> makes the model the builder's).</summary>
+    internal ModelData ReadModelOff(string archive, string entry, List<string> warnings)
+    {
         var nif = NifFile.Load(spec, packs.Read(archive, entry));
-        var md = Read(nif, archive + "/" + entry);
+        var md = ModelData.Load(nif);
+        foreach (var w in md.Warnings) warnings.Add($"model {archive}/{entry}: {w}");
         for (int i = 0; i < nif.Blocks.Count; i++)
         {
             if (nif.Blocks[i].Type != "NiPhysXD6JointDesc") continue;
             try { if (PhysXChain.Read(nif, md) is { } chain) chains.AddOrUpdate(md, chain); }
-            catch (System.Exception ex) { GD.PushWarning($"model {archive}/{entry} physx: {ex.Message}"); }
+            catch (System.Exception ex) { warnings.Add($"model {archive}/{entry} physx: {ex.Message}"); }
             break;
         }
         // the nif's own transform controllers (a worn item's spinning propeller, turning ring: EquipApplier), read from the same parse
@@ -276,10 +297,35 @@ public sealed class ModelBuilder
         {
             if (nif.Blocks[i].Type != "NiTransformController") continue;
             try { if (KfAnimation.FromControllers(nif, loopWhenAnyLoops: true) is { } c) controllers.AddOrUpdate(md, c); }
-            catch (System.Exception ex) { GD.PushWarning($"model {archive}/{entry} controllers: {ex.Message}"); }
+            catch (System.Exception ex) { warnings.Add($"model {archive}/{entry} controllers: {ex.Message}"); }
             break;
         }
         return md;
+    }
+
+    /// <summary>A model a worker read (<see cref="ReadModelOff"/>) taken as <see cref="LoadModel(string, string)"/>'s answer
+    /// for the entry (main thread): a kept builder keeps it, or the one it has already.</summary>
+    internal ModelData Adopt(string archive, string entry, ModelData md) =>
+        keep == null ? md : keep.Get(keep.Models, (archive + "/" + entry).ToLowerInvariant(), () => md);
+
+    /// <summary>The texture names a model's meshes draw with: their maps, environment map and flip frames, and the sources a
+    /// sequence's flip evaluator can put on the base or the glow map (<see cref="SeqFlipFrames"/>). A worker's lookup list
+    /// for the textures it decodes ahead (no engine call).</summary>
+    internal static void TextureNames(ModelData md, HashSet<string> names)
+    {
+        void Name(string n) { if (!string.IsNullOrEmpty(n)) names.Add(n); }
+        foreach (var m in md.Meshes)
+        {
+            foreach (var t in m.Textures.Values) Name(t);
+            foreach (var t in m.Maps.Values) Name(t.File);
+            Name(m.EnvMap);
+            if (m.FlipFrames != null) foreach (var t in m.FlipFrames) Name(t);
+            if (m.FlipMaps != null)
+            {
+                if (SeqFlipFrames(m, 0) is { } baseFlip) foreach (var t in baseFlip) Name(t);
+                if (SeqFlipFrames(m, 4) is { } glowFlip) foreach (var t in glowFlip) Name(t);
+            }
+        }
     }
 
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ModelData, PhysXChain> chains = new();
@@ -334,7 +380,12 @@ public sealed class ModelBuilder
         var was = effectNifDir;
         int slash = nifEntry.Replace('\\', '/').LastIndexOf('/');
         effectNifDir = slash < 0 ? "" : nifEntry[..(slash + 1)].Replace('\\', '/').ToLowerInvariant();
-        try { return Build(md, name); }
+        try
+        {
+            var root = Build(md, name);
+            root.SetMeta(EffectNodeMeta, true);
+            return root;
+        }
         finally { effectNifDir = was; }
     }
 
@@ -642,6 +693,7 @@ public sealed class ModelBuilder
         else if (instanceColor && m.Morph != null) mesh.CustomAabb = MorphAabb(m);
         else if (effectMorph != null) mesh.CustomAabb = MorphAabb(effectMorph.Base ?? m.Positions, effectMorph);
         if (skin && !instanceColor && ownUv2 && !vertexColor && effectMorph == null) Sources.AddOrUpdate(mesh, m);
+        if (instanceColor && effectMorph == null) FaceSources.AddOrUpdate(mesh, m);   // field meshes: their model stays in the field's cache
         return mesh;
     }
 
@@ -692,6 +744,66 @@ public sealed class ModelBuilder
     /// <summary>The model mesh <paramref name="mesh"/> was built from by <see cref="BuildMesh"/>'s defaults (its arrays are
     /// <see cref="MeshArrays"/>' of it), false when it was not.</summary>
     public static bool SourceOf(ArrayMesh mesh, out ModelMesh m) => Sources.TryGetValue(mesh, out m);
+
+    /// <summary>The model mesh whose positions and indices each field mesh's vertex and index arrays are (<see cref="MeshArrays"/>' of
+    /// it with the instance colour and no effect morph), as long as the mesh lives: <see cref="Faces"/> makes its triangles from them.</summary>
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Mesh, ModelMesh> FaceSources = new();
+
+    /// <summary>Marks <paramref name="mesh"/> as made of <paramref name="m"/>'s positions and <see cref="MeshArrays"/>' indices
+    /// (a copy of a <see cref="BuildMesh"/> mesh with other attributes, FieldProps' field meshes).</summary>
+    public static void SetFaceSource(Mesh mesh, ModelMesh m) => FaceSources.AddOrUpdate(mesh, m);
+
+    /// <summary>The meshes <see cref="Faces"/> read back from the renderer, since the start (no model mesh known).</summary>
+    public static int FacesReadBack;
+
+    /// <summary>
+    /// <see cref="Mesh.GetFaces"/> of <paramref name="mesh"/> without reading its surface back: a mesh made of a model mesh
+    /// (<see cref="BuildMesh"/>, <see cref="SetFaceSource"/>) gives the triangles of that mesh's arrays as Mesh::get_faces
+    /// gives them (<see cref="FacesOf"/>). GetFaces asks the renderer for the arrays, which waits on the render thread
+    /// (40-70 ms on a large field mesh during a walk); a mesh of no known model mesh still takes it.
+    /// </summary>
+    public static Vector3[] Faces(Mesh mesh)
+    {
+        if (mesh == null) return [];
+        if (FaceSources.TryGetValue(mesh, out var m) && FacesOf(m) is { } f) return f;
+        FacesReadBack++;
+        return mesh.GetFaces();
+    }
+
+    /// <summary>
+    /// Mesh::generate_triangle_mesh then TriangleMesh::get_faces on the one triangle surface <see cref="MeshArrays"/> makes of
+    /// <paramref name="m"/>: the vertex of each index, in the swapped order the surface holds, each snapped to 0.0001 as
+    /// TriangleMesh::create keys its vertices (Vector3::snappedf, Math::snapped in double). An index count that is zero or no
+    /// multiple of 3 gives no faces (the surface is skipped), an index out of the vertices none either (the build fails).
+    /// Null when the model mesh has no index array (the surface is then not indexed).
+    /// </summary>
+    public static Vector3[] FacesOf(ModelMesh m)
+    {
+        var p = m.Positions;
+        var idx = m.Indices;
+        if (p == null || idx == null || idx.Length == 0) return null;
+        if (idx.Length % 3 != 0) return [];
+        int nv = p.Length / 3;
+        var f = new Vector3[idx.Length];
+        for (int i = 0; i < idx.Length; i += 3)
+        {
+            int a = idx[i], b = idx[i + 2], c = idx[i + 1];   // MeshArrays swaps the last two of each triangle
+            if ((uint)a >= (uint)nv || (uint)b >= (uint)nv || (uint)c >= (uint)nv) return [];
+            f[i] = SnapFace(p, a);
+            f[i + 1] = SnapFace(p, b);
+            f[i + 2] = SnapFace(p, c);
+        }
+        return f;
+    }
+
+    static Vector3 SnapFace(float[] p, int v) => new(SnapFace(p[v * 3]), SnapFace(p[v * 3 + 1]), SnapFace(p[v * 3 + 2]));
+
+    /// <summary>Math::snapped(double, double) with TriangleMesh::create's step, a real_t 0.0001.</summary>
+    static float SnapFace(float x)
+    {
+        const double step = 0.0001f;
+        return (float)(Math.Floor(x / step + 0.5) * step);
+    }
 
     /// <summary>The material <see cref="BuildMesh"/> gives a character mesh (main thread: it loads textures).</summary>
     public Material CharacterMaterial(ModelMesh m) => BuildMaterial(m, false);
@@ -2229,7 +2341,7 @@ public sealed class ModelBuilder
         {
             // the decoded pixels let go once the texture has them (the texture keeps no reference to its image); pixels a
             // worker decoded for it (Stage) are taken in place of a read and decode here
-            if (!staged.Remove(key, out var img)) { img = Decode(archive, entry); Decodes++; }
+            if (!staged.Remove(key, out var img)) { img = Decode(archive, entry); Decodes++; DecodedKeys?.Add(key); }
             using (img) return img == null ? null : ImageTexture.CreateFromImage(img);
         });
     }
@@ -2239,6 +2351,8 @@ public sealed class ModelBuilder
 
     /// <summary>The texture files this builder read and decoded on the main thread (a texture or flipbook frame with no staged pixels).</summary>
     internal int Decodes;
+    /// <summary>When set (tests), the keys of those main-thread decodes.</summary>
+    internal List<string> DecodedKeys;
 
     /// <summary>Texture pixels a worker decoded (<see cref="DecodeOffThread"/>) by their <see cref="TextureKey"/>, waiting for
     /// the main thread's first <see cref="Texture"/> of them: that makes only the texture from them.</summary>
@@ -2252,6 +2366,9 @@ public sealed class ModelBuilder
         if (staged.Remove(key, out var old)) old.Dispose();
         staged[key] = img;
     }
+
+    /// <summary>Takes back the staged pixels of <paramref name="key"/> no load took (null when one took them).</summary>
+    internal Image Unstage(string key) => staged.Remove(key, out var img) ? img : null;
 
     /// <summary>Lets go of the staged pixels no load took (their texture was in the cache already).</summary>
     internal void DropStaged()

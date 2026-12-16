@@ -203,6 +203,16 @@ public class PoolThreadEngineCallTests
             "the same read the prep's ReadModel makes (KfAnimation, NifFile and the companion keys from PackSet reads, " +
             "OffscreenAnimation.Reach over the model's bones and meshes, which nothing changes after the load; Ms2.Formats, no " +
             "engine); its warnings are kept in the result and pushed by the main thread when it takes the clips (TakeClipRead)"),
+        new("net/EquipApplier.Prep.cs", "Task.Run(() => ReadGear(batch))", null,
+            "entering players' worn models ahead of the dress, each model once for every prep that lists it: KfmFile, NifFile and " +
+            "ModelData from PackSet reads (ModelBuilder.ReadModelOff, Ms2.Formats, no engine; the load warnings are kept in the " +
+            "model and pushed by the main thread in its first Take) and ModelBuilder.FindQuiet (PackSet lookups, no warning); the " +
+            "main thread only reads a model after the task ends"),
+        new("net/EquipApplier.Prep.cs", "Task.Run(() => DecodeGear(decode))", null,
+            "entering players' texture pixels ahead of the dress, each texture once for every prep that needs it: ModelBuilder." +
+            "DecodeOffThread reads the entry, then builds and loads the Image under EngineCalls.Gate while the quit has not closed " +
+            "it, and sets it on the texture under the same gate; a texture every prep let go meanwhile (its players or the layer " +
+            "left) has the worker dispose its image under that gate; the textures are made on the main thread (ModelBuilder.Dds)"),
         new("net/NpcLayer.Prep.cs", "Task.Run(() => ReadModel(p))", null,
             "a field npc's model ahead of its prep step or spawn: KfmFile, NifFile and ModelData from PackSet reads (Ms2.Formats, " +
             "no engine; the load warnings are pushed by the main thread when it takes the model) and ModelBuilder.FindQuiet (PackSet " +
@@ -241,6 +251,8 @@ public class PoolThreadEngineCallTests
             "SkySight.Release on a bake still running: disposes the cancel source once the bake ends (no engine call)"),
         new("scripts/StallRecorder.cs", "new Thread(sampler.Run)", null,
             "the stall recorder's sampler (off unless MS2_STALL is set): reads /proc and writes its TSV, no engine call; the recorder stops and joins it when it leaves the tree"),
+        new("scripts/UpdateCheckHost.cs", "Task.Run(() => RunCheckOffThread(", null,
+            "daily GitHub release update check: plain HTTPS GET and JSON/cache read/write in Ms2.Formats outside the gate, then stores result in a volatile holder and runs CallDeferred back to CheckCompleted under EngineCalls.Gate while EngineCalls.Closed is unset"),
         new("tests/ShaderCompileCheck.cs", "Thread.Sleep((int)((LimitSeconds + 60) * 1000))", null,
             "the shader compile check scene's watchdog: sleeps past the scene's own time limit, then ends the process if the scene has not finished; no engine call"),
         new("tests/ShaderCompileCheck.cs", "Thread.Sleep(20000)", null,

@@ -13,8 +13,15 @@ public sealed class CharacterFolder : ICharacterFolder
 {
     readonly string dir;
 
-    public CharacterFolder(long accountId, long characterId) =>
-        dir = $"user://Config/{(ulong)accountId}/{(ulong)characterId}";
+    public ulong AccountId { get; }
+    public ulong CharacterId { get; }
+
+    public CharacterFolder(long accountId, long characterId)
+    {
+        AccountId = (ulong)accountId;
+        CharacterId = (ulong)characterId;
+        dir = $"user://Config/{AccountId}/{CharacterId}";
+    }
 
     /// <summary>A hud shot's folder (--ui-folder account,character), for a scene without a chosen character.</summary>
     public static CharacterFolder Shot;

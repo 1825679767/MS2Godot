@@ -63,7 +63,13 @@ public class WiringGuardTests
         var s = Source("game/ui/As3View.cs");
         Assert.That(s, Does.Contain("if (frame != mouseFrame || vp != mouseViewport) { mousePosition = vp.GetMousePosition();"),
             "the position is asked again only in a new process frame or for another viewport");
-        Assert.That(s, Does.Contain("StagePoint(MousePosition(vp))"), "the hover sample reads the frame's position");
+        int sample = s.IndexOf("void SampleMouseOver()", StringComparison.Ordinal);
+        int next = s.IndexOf("bool Covered(", sample, StringComparison.Ordinal);
+        Assert.That(sample, Is.GreaterThan(-1));
+        Assert.That(next, Is.GreaterThan(sample));
+        string body = s.Substring(sample, next - sample);
+        Assert.That(body, Does.Contain("var mp = MousePosition(vp);"), "the hover sample reads the frame's cached position once");
+        Assert.That(body, Does.Contain("var p = StagePoint(mp);"), "the hover sample converts that frame position to stage units");
     }
 
     [Test]
@@ -155,7 +161,7 @@ public class WiringGuardTests
         Assert.That(block, Does.Not.Contain("if (!MouseOverUi)"), "motion handled gate must not depend on the 50 ms-stale MouseOverUi");
         Assert.That(s, Does.Contain("if (now - lastMouseTest <= 50) return;"), "50 ms cadence stays for MouseOverUi / AnyMouseOverUi");
         Assert.That(s, Does.Contain("what == NotificationVisibilityChanged && !IsVisibleInTree()"), "hiding a view clears MouseOverUi and hitResult immediately");
-        Assert.That(s, Does.Contain("if (!IsInsideTree() || !IsVisibleInTree()) { hitResult = false; hitMarks = -1; return false; }"), "HitsShapesAt clears cached hitResult when hidden");
+        Assert.That(s, Does.Contain("if (!IsInsideTree() || !IsVisibleInTree() || !InClip(viewport)) { hitResult = false; hitMarks = -1; return false; }"), "HitsShapesAt clears cached hitResult when hidden or outside ClipRect");
         Assert.That(s, Does.Contain("v.CachedHitShapes(v.StagePoint(mp))"), "Covered refreshes the cached shape test rather than reading a 50 ms-stale hitResult");
     }
 
@@ -324,10 +330,32 @@ public class WiringGuardTests
         Assert.That(body, Does.Contain("Ms2.Ui.CameraAngleToggle.Flips(camera != null && player != null, true, CameraModeType)"), "the follow mode only");
         Assert.That(body, Does.Contain("cameraAngleOn = !cameraAngleOn;"));
         Assert.That(body, Does.Contain("((World.ILocalCameraFollow)this).Retarget(null);"), "vfunc_33's vfunc_10: the re-target");
-        int follow = f.IndexOf("void SetFollowFov(float fov)", StringComparison.Ordinal);
-        Assert.That(f.Substring(follow, 120), Does.Contain("fov = Ms2.Ui.CameraAngleToggle.ModeFov(cameraAngleOn, fov);"), "the follow and home fov");
+        int follow = f.IndexOf("void SetFollowFov(float fov, float unoffsetFov)", StringComparison.Ordinal);
+        Assert.That(follow, Is.GreaterThan(-1));
+        Assert.That(f.Substring(follow, 140), Does.Contain("fov = Ms2.Ui.CameraAngleToggle.ModeFov(cameraAngleOn, fov);"), "the follow and home fov");
         Assert.That(f, Does.Contain("local.SetFov(Ms2.Ui.CameraAngleToggle.ModeFov(cameraAngleOn, fov))"), "the local mode's inherited vfunc_11");
         Assert.That(f, Does.Contain("if (cameraAngleOn) local.SetFov(Ms2.Ui.CameraAngleToggle.Fov);"), "the option save on the local mode");
-        Assert.That(f, Does.Contain("modeFov = Ms2.Ui.CameraAngleToggle.ModeFov(cameraAngleOn, Ms2.Formats.Options.CameraOptions.FieldFov(fieldData, camOption, MouseMode));"), "the field load (FUN_140aeb070)");
+        Assert.That(f, Does.Contain("float unoffsetFov = Ms2.Formats.Options.CameraOptions.FieldFov(fieldData, camOption, MouseMode);"), "the field load base fov (FUN_140aeb070)");
+        Assert.That(f, Does.Contain("modeFov = Ms2.Ui.CameraAngleToggle.ModeFov(cameraAngleOn, Ms2.Formats.Options.CameraOptions.ApplyExtraFov(unoffsetFov, Settings.CameraFovOffset));"), "the field load applies CameraAngleToggle on top of field fov + extra offset (FUN_140aeb070)");
+    }
+
+    /// <summary>Leaving a field or character between FieldAddUser and TryBindPlayer must clear selfAddAt alongside
+    /// bindPending in DropOwnPc so OwnMs2Position never leaks the previous field's position; and ConstructUgcDistance
+    /// must read through SalePosts.ReadConstructUgcDistance so a null Constants() does not latch 0f.</summary>
+    [Test]
+    public void DropOwnPcClearsPendingAddUserPositionAndConstructUgcDistanceDoesNotLatchZero()
+    {
+        var live = Source("game/net/LiveSession.cs");
+        int start = live.IndexOf("void DropOwnPc()", StringComparison.Ordinal);
+        Assert.That(start, Is.GreaterThan(-1));
+        int end = live.IndexOf("void OnRequestFieldEnter(", start, StringComparison.Ordinal);
+        Assert.That(end, Is.GreaterThan(start));
+        string dropBody = live[start..end];
+        Assert.That(dropBody, Does.Contain("bindPending = false;"), "DropOwnPc clears bindPending");
+        Assert.That(dropBody, Does.Contain("selfAddAt = null;"), "DropOwnPc must clear selfAddAt so a leave before bind does not leak the old field position into OwnMs2Position");
+
+        var interact = Source("game/net/LiveSession.Interact.cs");
+        Assert.That(interact, Does.Contain("float ConstructUgcDistance() => Ms2.Ui.SalePosts.ReadConstructUgcDistance(ref constructUgcDistance, Constants);"),
+            "ConstructUgcDistance must use ReadConstructUgcDistance so null Constants() does not permanently latch 0f");
     }
 }

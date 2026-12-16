@@ -278,8 +278,7 @@ public partial class HudScene
         var m = mapleSurvivalSkinMovie = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
         string avatar = "img://" + m.Host.Id + ":avatar/";
         float scale = 1f + (hudModel?.Tables?.Additional.GetLevel(MapleSurvivalSkinDialogController.ShrinkEffect, 1)?.Scale ?? 0f);
-        foreach (var n in m.Kids())
-            if (n is As3View v) v.ImageLookup = url =>
+        if (m.View is { } v) v.ImageLookup = url =>
             {
                 if (!url.StartsWith(avatar, StringComparison.OrdinalIgnoreCase) || c.Avatar == null) return null;
                 if (mapleSurvivalSkinView == null && AvatarView.SizeOf(url) is { } size

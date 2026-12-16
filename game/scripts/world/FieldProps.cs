@@ -367,6 +367,7 @@ public sealed class FieldProps
         mesh.AddSurfaceFromArrays(Godot.Mesh.PrimitiveType.Triangles, arrays, null, null, (Godot.Mesh.ArrayFormat)format);
         mesh.SurfaceSetMaterial(0, src.SurfaceGetMaterial(0));
         mesh.CustomAabb = src.CustomAabb;   // a billboard's or morph's swept bounds (ModelBuilder.BuildMesh)
+        ModelBuilder.SetFaceSource(mesh, m);      // its vertices and indices are src's
         ModelBuilder.TagMaterialType(mesh, m);   // preserve MaterialTypeMeta and NoOutlineMeta (FieldProps builds a fresh ArrayMesh)
         if (frozen) ModelBuilder.Freeze(mesh, freezeAt);
         if (part != 0)

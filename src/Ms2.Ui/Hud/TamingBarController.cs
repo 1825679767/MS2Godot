@@ -20,6 +20,7 @@ public sealed class TamingBarController : UiController
     public const int UiId = 0x4f3b;
 
     public override string Movie => "uitamingbar";
+    public override bool FullViewportOverlay => true;
     protected override string EntityMethod => "createEntity";
     protected override bool IsDialog => false;              // a UIHudEntity (UIHeadUpDisplay)
     public override string TypeName => "TamingBar";          // GetTypeName (@0x140e97f00)

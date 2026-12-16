@@ -319,9 +319,13 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
     void AddMessageLine(string name, string msg, bool system)
     {
         if (Output is not { } output) return;
-        string frame = system ? "notify" : browser.LocalName() == name ? "me" : "other";
-        var item = Host.Obj(("frame", frame), ("text", msg ?? ""), ("iconPath", ""), ("characterName", name ?? ""),
-            ("visibleBg", ShowsLineBackground(msg)));
+        bool sm = IsStreamerMode || browser?.Host?.Model?.IsStreamerMode == true;
+        bool isMe = browser.LocalName() == name;
+        string frame = system ? "notify" : isMe ? "me" : "other";
+        string shownName = Ms2.Formats.Options.StreamerMode.PlayerName(name, isMe, sm);
+        string shownMsg = Ms2.Formats.Options.StreamerMode.GroupMessage(msg, sm);
+        var item = Host.Obj(("frame", frame), ("text", shownMsg), ("iconPath", ""), ("characterName", shownName),
+            ("visibleBg", ShowsLineBackground(shownMsg)));
         PushItem(output, item);
         Validate(output);
         Host.Invoke(output, "scrollToIndex", (uint)ItemCount(output));      // ScrollToEnd
@@ -346,9 +350,25 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
         var chat = browser.Book.FindChat(GroupId);
         if (chat == null) return;
         if (Host?.Entity != null)
+        {
+            bool sm = IsStreamerMode || browser?.Host?.Model?.IsStreamerMode == true;
             Host.Invoke("setData", Host.Obj(("alpha", alpha), ("minimize", minimized ? 1 : 0), ("userlist", userList ? 1 : 0),
-                ("groupName", Name), ("userCount", $"{chat.MemberCount}/{GroupChat.MaxMembers}")));
+                ("groupName", Ms2.Formats.Options.StreamerMode.ClubName(Name, sm)),
+                ("userCount", $"{chat.MemberCount}/{GroupChat.MaxMembers}")));
+        }
         browser.RefreshWindowList();
+    }
+
+    public override void OnStreamerModeChanged()
+    {
+        if (Host?.Entity == null) return;
+        RefreshWindow();
+        if (Output is { } output)
+        {
+            if (Host.Get(output, "dataProvider") is AsObject dp) Host.Invoke(dp, "cleanUp");
+            foreach (var log in browser.LogsOf(GroupId).ToArray()) AddMessageLine(log.Name, log.Text, log.System);
+        }
+        BuildUserList();
     }
 
     /// <summary>
@@ -364,8 +384,11 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
         if (chat == null || Child("m_userList") is not { } list) return;
         if (Host.Get(list, "dataProvider") is AsObject dp) Host.Invoke(dp, "cleanUp");
         Validate(list);
+        bool sm = IsStreamerMode || browser?.Host?.Model?.IsStreamerMode == true;
+        string me = browser.LocalName();
         foreach (var m in chat.JoinedMembers.Concat(chat.OtherMembers))
-            PushItem(list, Host.Obj(("online", m.Joined ? 1 : 0), ("iconPath", ""), ("characterName", m.Name),
+            PushItem(list, Host.Obj(("online", m.Joined ? 1 : 0), ("iconPath", ""),
+                ("characterName", Ms2.Formats.Options.StreamerMode.PlayerName(m.Name, m.Name == me, sm)),
                 ("levelAndJobName", ClientFormat.Format(browser.Common(0x20), m.User.Level, Model.Tables.JobName(m.User.Job)))));
         int count = ItemCount(list);
         Host.Set(list, "rowCount", (uint)(count > 8 ? 8 : count));

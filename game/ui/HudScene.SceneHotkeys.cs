@@ -102,8 +102,9 @@ public partial class HudScene
     void OnScreenshotSaved(string file)
     {
         if (!IsInstanceValid(this) || !IsInsideTree()) return;
+        string shown = Ms2.Formats.Options.StreamerMode.ScreenshotNoticePath(file, Settings.StreamerMode);
         string fmt = hudModel?.Tables?.Common("s_word_screenshot");
-        string msg = string.IsNullOrEmpty(fmt) ? file : ClientFormat.Format(fmt, file);
+        string msg = string.IsNullOrEmpty(fmt) ? shown : ClientFormat.Format(fmt, shown);
         ChatLog?.AddSystemLine(msg, 0x14);
     }
 

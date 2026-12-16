@@ -264,7 +264,8 @@ public sealed class FieldInteractDraws
     public void Apply(LiveInteractObject o)
     {
         if (model == null || o == null) return;
-        if (o.Spawned && o.Entity == null) Spawn(o);
+        bool spawnedNow = o.Spawned && o.Entity == null;
+        if (spawnedNow) Spawn(o);
         if (LiveInteractObjects.MeshDraw(o, out bool visible, out string asset, out int collision))
         {
             LiveInteractObjects.ApplyMeshAsset(o, asset);   // vfunc_3 sets IsVisible, then the asset: one draw switch here
@@ -286,6 +287,7 @@ public sealed class FieldInteractDraws
                 SwapCollision(o);
             }
         }
+        if (spawnedNow && o.Entity != null && outlined.TryGetValue(o, out var cur) && cur.Count == 0) Highlight(o, true);
         if (model.StateEffect(o, out string effect)) ShowEffect(o, effect);
     }
 
@@ -451,7 +453,7 @@ public sealed class FieldInteractDraws
     /// as the MultiMeshInstance3D's child at the instance's transform.</summary>
     static void CopyInstances(Node root, Material material, List<Node> copies)
     {
-        if (root == null || !GodotObject.IsInstanceValid(root)) return;
+        if (root == null || !GodotObject.IsInstanceValid(root) || SkipOutlineSubtree(root)) return;
         if (root is MultiMeshInstance3D { Multimesh: { Mesh: not null } mm } mmi && (mmi.Layers & NotDrawn) == 0
             && mmi.CastShadow != GeometryInstance3D.ShadowCastingSetting.ShadowsOnly && !ModelBuilder.IsNoOutline(mm.Mesh))
             for (int i = 0; i < mm.InstanceCount; i++)
@@ -488,15 +490,15 @@ public sealed class FieldInteractDraws
         if (meshes.TryGetValue(o.Entity, out var t) && t.Target.Shown) CopyInstances(t.Target, copies);
         if (reactables.TryGetValue(o.Entity, out var b) && b.Target.Shown) CopyInstances(b.Target, copies);
         if (OutlineOnlyDraws != null && OutlineOnlyDraws.TryGetValue(o.Entity, out var plain)) copies.AddRange(InstanceOutline(plain));
-        if (props != null && ownProps.Contains(o.Entity)) CopyMeshes(props.NodeOf(o.Entity), outlineColour, copies);
-        if (props != null && outlineProps.Contains(o.Entity)) CopyMeshes(props.NodeOf(o.Entity), outlineColour, copies);
-        if (ReactableProp(o.Entity) is { } twin) CopyMeshes(props.NodeOf(twin), outlineColour, copies);
+        if (props != null && ownProps.Contains(o.Entity) && props.Shown(o.Entity)) CopyMeshes(props.NodeOf(o.Entity), outlineColour, copies);
+        if (props != null && outlineProps.Contains(o.Entity) && props.Shown(o.Entity)) CopyMeshes(props.NodeOf(o.Entity), outlineColour, copies);
+        if (ReactableProp(o.Entity) is { } twin && props.Shown(twin)) CopyMeshes(props.NodeOf(twin), outlineColour, copies);
         if (spawnedMeshes.TryGetValue(o, out var sm))
         {
-            if (sm.NodeA != null && sm.NodeA.Visible) CopyMeshes(sm.NodeA, outlineColour, copies);
-            if (sm.NodeB != null && sm.NodeB.Visible) CopyMeshes(sm.NodeB, outlineColour, copies);
+            if (sm.NodeA != null && GodotObject.IsInstanceValid(sm.NodeA) && sm.NodeA.Visible) CopyMeshes(sm.NodeA, outlineColour, copies);
+            if (sm.NodeB != null && GodotObject.IsInstanceValid(sm.NodeB) && sm.NodeB.Visible) CopyMeshes(sm.NodeB, outlineColour, copies);
         }
-        if (ActorOf(o, out var a)) CopyMeshes(a.Root, outlineColour, copies);
+        if (ActorOf(o, out var a) && GodotObject.IsInstanceValid(a.Root) && a.Visible) CopyMeshes(a.Root, outlineColour, copies);
     }
 
     void CopyInstances(TriggerFade.Target target, List<Node> copies)
@@ -511,26 +513,50 @@ public sealed class FieldInteractDraws
         }
     }
 
-    /// <summary>A copy of each drawn mesh under <paramref name="root"/> as its child (the glow, shimmer and shadow-only twins
-    /// are not drawn meshes).</summary>
+    static readonly List<MeshInstance3D> collectBuf = new();
+
+    /// <summary>A copy of each drawn mesh under <paramref name="root"/> as its child (the glow, shimmer, shadow-only twins,
+    /// effect nodes, particle systems and simple shadows are not drawn entity meshes).</summary>
     static void CopyMeshes(Node root, Material material, List<Node> copies)
     {
         if (root == null || !GodotObject.IsInstanceValid(root)) return;
-        var found = new List<MeshInstance3D>();
-        Collect(root, found);
-        foreach (var mi in found)
+        collectBuf.Clear();
+        try
         {
-            var copy = new MeshInstance3D { Name = "Outline", Mesh = mi.Mesh, Skin = mi.Skin, Layers = OutlinePass.Bit, MaterialOverride = material, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
-            mi.AddChild(copy);
-            if (mi.Skin != null && mi.GetNodeOrNull(mi.Skeleton) is Node skel) copy.Skeleton = copy.GetPathTo(skel);
-            copies.Add(copy);
+            Collect(root, collectBuf);
+            for (int i = 0; i < collectBuf.Count; i++)
+            {
+                var mi = collectBuf[i];
+                var copy = new MeshInstance3D { Name = "Outline", Mesh = mi.Mesh, Skin = mi.Skin, Layers = OutlinePass.Bit, MaterialOverride = material, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+                mi.AddChild(copy);
+                if (mi.Skin != null && mi.GetNodeOrNull(mi.Skeleton) is Node skel) copy.Skeleton = copy.GetPathTo(skel);
+                copies.Add(copy);
+            }
         }
+        finally { collectBuf.Clear(); }
     }
 
     const uint NotDrawn = GlowPass.Bit | OutlinePass.Bit | Field.ShimmerLayer;
 
+    /// <summary>
+    /// Subtrees excluded from the outline mask:
+    /// - CollectOutlineTargets (@0x1414d39a0, ms2outlinepreprocessor.cpp:242-245) skips EffectNode (CNifEffect, CSwooshEffect,
+    ///   CBeamEffect, CLightningEffect, CRibbonEffect, CLightEffect, and PCBase effect dummies at pcbase.cpp:4235) and
+    ///   NiPSParticleSystem.
+    /// - CEffectObject (nifeffectparam.cpp:685-693) and CObjectShadow (unit_14160fb10.cpp:412-413) live outside the entity's
+    ///   scene graph in the client (own WorldService object and CEffectService::GetLeastLoadedRoot()), whereas MS2Godot attaches
+    ///   EffectObjectNode and BlobShadow under the actor.
+    /// </summary>
+    static bool SkipOutlineSubtree(Node n) =>
+        n.IsQueuedForDeletion()
+        || n is Net.EffectInstance or Net.EffectObjectNode or Net.EffectDummyNode3D or Net.EffectBoneNode3D
+            or Ui.SeparateNode3D or Net.SwooshEffect or Net.BeamEffect or Net.LightningEffect
+            or BlobShadow or FieldInstancedParticles or GpuParticles3D or CpuParticles3D
+        || ModelBuilder.IsEffectNode(n);
+
     static void Collect(Node n, List<MeshInstance3D> found)
     {
+        if (SkipOutlineSubtree(n)) return;
         if (n is MeshInstance3D mi && mi.Mesh != null && (mi.Layers & NotDrawn) == 0
             && mi.CastShadow != GeometryInstance3D.ShadowCastingSetting.ShadowsOnly && !ModelBuilder.IsNoOutline(mi.Mesh))
             found.Add(mi);
@@ -699,15 +725,20 @@ public sealed class FieldInteractDraws
             if (hasB) Fader.Stop(b.Id, b.Target, wantB);
             if (propA) props.SetShown(o.Entity, wantA);
             if (twin != null) props.SetShown(twin, wantB);
-            if (outlined.ContainsKey(o)) Highlight(o, true);   // the outline follows the drawn model
         }
         if (spawnedMeshes.TryGetValue(o, out var sm))
         {
             bool useB = sm.NodeB != null && o.ShowsAssetB;
-            if (sm.NodeA != null && GodotObject.IsInstanceValid(sm.NodeA)) sm.NodeA.Visible = visible && !useB;
-            if (sm.NodeB != null && GodotObject.IsInstanceValid(sm.NodeB)) sm.NodeB.Visible = visible && useB;
+            bool wantSpawnA = visible && !useB, wantSpawnB = visible && useB;
+            if (sm.NodeA != null && GodotObject.IsInstanceValid(sm.NodeA) && sm.NodeA.Visible != wantSpawnA) { sm.NodeA.Visible = wantSpawnA; change = true; }
+            if (sm.NodeB != null && GodotObject.IsInstanceValid(sm.NodeB) && sm.NodeB.Visible != wantSpawnB) { sm.NodeB.Visible = wantSpawnB; change = true; }
         }
-        if (ActorOf(o, out var a)) a.Visible = visible;
+        if (ActorOf(o, out var a) && GodotObject.IsInstanceValid(a.Root) && a.Visible != visible)
+        {
+            a.Visible = visible;
+            change = true;
+        }
+        if (change && outlined.ContainsKey(o)) Highlight(o, true);   // the outline follows the drawn model (CInteractObject::SetVisible -> SetEntityHighlight)
     }
 
     /// <summary>The NIF collision of the model the entity's NifAsset is (<see cref="FieldBuilder.InteractCollider"/>).</summary>

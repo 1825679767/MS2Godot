@@ -34,11 +34,14 @@ public sealed partial class PlayerNameTag : CanvasLayer
     IReadOnlyList<EffectDummy> dummies;  // the player's effect dummies (gender row of the pc table)
     Node3D model;                        // the player's model root node
     float u = 1;                         // the movies' draw scale (UiScale)
+    float tagScale = 1;                  // u * accessibility text scale for this tag
+    int fontRev = Settings.UiFontRevision;
     Field field;
     Player player;
     Camera3D camera;
     Color color;                         // NameTagColorMyPC
     bool guildLine;                      // a guild line is shown (the symbol line sits higher)
+    string rawName = "", rawGuild = "";  // unredacted values kept so toggling streamer mode restores them cleanly
     (ushort Id, bool Shown, int Level, int AdventureLevel, string Special, int? Trophy, (int Level, int Rarity)? BestEnchant) symbolArgs;   // the last SetSymbol's
 
     public PlayerNameTag(UiAssets ui, ClientConstants constants, string name, Vector2 window)
@@ -56,24 +59,38 @@ public sealed partial class PlayerNameTag : CanvasLayer
         {
             movie = new UiMovie(ui, "uinametag");
             u = UiScale.For(window);
-            node = movie.BuildClass("NameTag", u) ?? movie.BuildClass("UINameTag", u);
+            tagScale = NpcPresence.TagScale(u);
+            fontRev = Settings.UiFontRevision;
+            node = movie.BuildClass("NameTag", tagScale) ?? movie.BuildClass("UINameTag", tagScale);
         }
         catch (Exception e) { GD.PushWarning("player name tag: " + e.Message); }
         if (node == null) return;
         foreach (var hide in new[] { "m_symbol", "m_bgSkin" }) node.SetNamedVisible(hide, false);
         // setData: TextFieldEx.setVerticalAlign(m_name.textField, VALIGN_CENTER), then the name; the field is already size 0x12
+        rawName = name ?? "";
+        string displayName = Ms2.Formats.Options.StreamerMode.NameTagPlayer(rawName, isSelf: true, Settings.StreamerMode);
         var nameClip = node.FindClip("m_name");
-        NpcPresence.SetLabel(nameClip, name, null, color);
-        Shown = name;
+        NpcPresence.SetLabel(nameClip, displayName, null, color);
+        Shown = displayName;
         foreach (var c in nameClip?.AllClips() ?? []) foreach (var t in c.TextFields) t.AlignCenter();
         TextWidthCeil = NameTextWidth(nameClip);
         NpcPresence.SetLabel(node.FindClip("m_guild"), "", null, color);
-        node.Scale = new Vector2(u, u);
+        node.Scale = new Vector2(tagScale, tagScale);
         node.Visible = false;
         AddChild(node);
     }
 
     public PlayerNameTag() { }
+
+    public override void _EnterTree() => Settings.StreamerModeChanged += OnStreamerModeChanged;
+
+    public override void _ExitTree() => Settings.StreamerModeChanged -= OnStreamerModeChanged;
+
+    void OnStreamerModeChanged(bool _)
+    {
+        ApplyName();
+        ApplyGuild();
+    }
 
     /// <summary>
     /// The window was resized: the movie's new viewport scale (GFxManager::ResizeMovies, GFxMovie::vfunc_7,
@@ -82,9 +99,22 @@ public sealed partial class PlayerNameTag : CanvasLayer
     /// </summary>
     public void Resize(Vector2 window)
     {
-        float factor = UiScale.For(window) / u;
         u = UiScale.For(window);
-        if (node != null) { TextNode.RescaleTree(node, factor); node.Scale = new Vector2(u, u); }
+        float next = NpcPresence.TagScale(u);
+        float factor = tagScale > 0f ? next / tagScale : 1f;
+        tagScale = next;
+        if (node != null) { TextNode.RescaleTree(node, factor); node.Scale = new Vector2(tagScale, tagScale); }
+    }
+
+    void RefreshTagFont()
+    {
+        fontRev = Settings.UiFontRevision;
+        float next = NpcPresence.TagScale(u);
+        float factor = tagScale > 0f ? next / tagScale : 1f;
+        tagScale = next;
+        if (node == null) return;
+        TextNode.RefreshFontTree(node);
+        if (MathF.Abs(factor - 1f) > 1e-4f) { TextNode.RescaleTree(node, factor); node.Scale = new Vector2(tagScale, tagScale); }
     }
 
     /// <summary>The field was swapped under the HUD (HudScene.SwapField): the old field's player, model and camera are
@@ -98,10 +128,17 @@ public sealed partial class PlayerNameTag : CanvasLayer
     /// <summary>The PC's name changed (the own FieldAddUser, OnAddUser's SetName): setData's name line again.</summary>
     public void SetName(string name)
     {
+        rawName = name ?? "";
+        ApplyName();
+    }
+
+    void ApplyName()
+    {
+        string displayName = Ms2.Formats.Options.StreamerMode.NameTagPlayer(rawName, isSelf: true, Settings.StreamerMode);
         if (node?.FindClip("m_name") is { } nameClip)
         {
-            NpcPresence.SetLabel(nameClip, name, null, color);
-            Shown = name;
+            NpcPresence.SetLabel(nameClip, displayName, null, color);
+            Shown = displayName;
             TextWidthCeil = NameTextWidth(nameClip);
             if (skinId.Length > 0) skin.Set(node, movie, u, skinId);
         }
@@ -157,7 +194,13 @@ public sealed partial class PlayerNameTag : CanvasLayer
     /// </summary>
     public void SetGuild(string guildName)
     {
-        string text = Ms2Godot.Net.LiveNameTags.GuildText(guildName);
+        rawGuild = guildName ?? "";
+        ApplyGuild();
+    }
+
+    void ApplyGuild()
+    {
+        string text = Ms2Godot.Net.LiveNameTags.GuildText(Ms2.Formats.Options.StreamerMode.NameTagGuild(rawGuild, Settings.StreamerMode));
         if (node == null || text == ShownGuild) return;
         NpcPresence.SetLabel(node.FindClip("m_guild"), text, null, color);
         ShownGuild = text;
@@ -181,6 +224,7 @@ public sealed partial class PlayerNameTag : CanvasLayer
     public override void _Process(double delta)
     {
         if (node == null) return;
+        if (fontRev != Settings.UiFontRevision) RefreshTagFont();
         if (symbol.OptionChanged) symbol.Refresh(node, movie, u, symbols);
         if (player == null || field == null)
         {
@@ -216,6 +260,16 @@ public sealed partial class PlayerNameTag : CanvasLayer
 
     /// <summary>m_f174 of the own PC (the emotion states' offsetNameTag, 0 otherwise), for the HP bar (FUN_141670390).</summary>
     public float HpBarOffset => player?.HpBarOffset ?? 0;
+
+    /// <summary>UIHudEntity::Entity::vfunc_8 (uihudentity.cpp:200-210): true while the own PC is culled by a hide reason
+    /// without a visible ridee (matching <see cref="Player.HidesNameTag"/>).</summary>
+    public bool BarCulled => player != null && IsInstanceValid(player) && player.Visual is { Visible: false } && player.Mount?.Visual is not { Visible: true };
+
+    /// <summary>PCBase::FUN_141674bc0 (uihpbar.cpp:215-218, uihudentity.cpp:211-212): the own buff list's IsHidden.</summary>
+    public bool BuffHidden => player != null && IsInstanceValid(player) && player.BuffHidden;
+
+    /// <summary>UIHudEntity::Entity::vfunc_8 (uihudentity.cpp:195-198): the own PC is in StateObserver (action state 0x3f).</summary>
+    public bool InObserver => player != null && IsInstanceValid(player) && player.ClientStateId == 0x3f;
 
     /// <summary>The own PC's Eff_UI point this frame (its position when the dummy is missing), null before the player is found.</summary>
     public Vector3? Anchor { get; private set; }

@@ -70,8 +70,8 @@ public sealed class WeddingProfiles
     public void Downloaded(string key, bool ok)
     {
         if (key == null || !pending.Remove(key, out var ids)) return;
+        if (!ok) return;    // a failed one leaves Version, as ProfileImages.Downloaded does
         Version++;
-        if (!ok) return;
         foreach (var id in ids) Ready?.Invoke(id, key);
     }
 

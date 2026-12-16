@@ -1138,6 +1138,13 @@ public sealed partial class ItemTooltip
     /// <summary>SetEnableUseDbClick (@0x1409c65f0, astooltip.cpp:116): "enableUseDbClick".</summary>
     public void SetEnableUseDbClick(string text) => Data["enableUseDbClick"] = text;
 
+    /// <summary>SetEnableUseDbClickBoth (@0x1409c6640, astooltip.cpp:529-554): "enableUseDbClick" on each side, this tooltip when that side is not there.</summary>
+    public void SetEnableUseDbClickBoth(string lhsText, string rhsText)
+    {
+        (lhs?.Data ?? Data)["enableUseDbClick"] = lhsText;
+        (rhs?.Data ?? Data)["enableUseDbClick"] = rhsText;
+    }
+
     /// <summary>SetEnablePuton (@0x1409c69b0): nothing with flag 0x100; else "enablePuton".</summary>
     public void SetEnablePuton(string text)
     {

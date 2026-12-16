@@ -126,7 +126,7 @@ public partial class HudScene
         Action<MeratMarketError> errorReceived = null;
         Action<int, int, int, int, bool> searchArrived = null;
         Action<MeratBasketEntry, int> basketAdded = null;
-        Action<int> basketRemoved = null;
+        Action<MeratKey, int> basketRemoved = null;
         Action<MeratRandomPick> randomPick = null;
         Action<int, string, int> gameEventChanged = null;
         if (live != null)
@@ -171,7 +171,7 @@ public partial class HudScene
             saleNotice = () => { if (!c.IsClosed) c.RefreshSellerInfo(); };
             searchArrived = (page, first, last, total, end) => { if (!c.IsClosed) c.ShowSearchPage(page, first, last, total, end); };
             basketAdded = (e, idx) => { if (!c.IsClosed) c.OnBasketAdded(e, idx); };
-            basketRemoved = idx => { if (!c.IsClosed) c.OnBasketRemoved(idx); };
+            basketRemoved = (key, idx) => { if (!c.IsClosed) c.OnBasketRemoved(key, idx); };
             randomPick = pick => { if (!c.IsClosed) c.OnRandomCouponPick(pick); };
             live.MeratHeld.ListsArrived += lists;
             live.MeratHeld.Registered += registered;
@@ -285,8 +285,7 @@ public partial class HudScene
         Action<uint, uint> onSkin = null;
         Action<int> onPose = null;
         var avatar = c.Avatar ?? new Ms2.Ui.Hud.AvatarControl(avatarLimit ??= Ms2.Ui.Hud.AvatarRotateLimit.FromConstants(assets.Packs), 0, 0, Ms2.Ui.Hud.AvatarControl.PlayerStartZ);
-        for (int i = 0; i < m.GetChildCount(); i++)
-            if (m.GetChild(i) is As3View v) v.ImageLookup = url =>
+        if (m.View is { } v) v.ImageLookup = url =>
             {
                 if (!url.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || c.AvatarPreview == null) return null;
                 if (view == null && AvatarView.SizeOf(url) is { } size
@@ -429,7 +428,8 @@ public partial class HudScene
             Send = p => live?.SendTalk(p),
             IsBlindProduct = BlindProduct,
             BanText = BanMarketSearchOrNull,
-            Notice = ShowSystemText,
+            // UIBlueprintMarketDialog (uiblueprintmarketdialog.cpp:565, :571): FUN_1412752d0(key, 1) -> common string lookup + ShowSystemNotice(text, 1, 1)
+            Notice = SystemNotice,
             PreviewCooldownMs = () => (live?.BlueprintPreviewCooldownSeconds ?? 0) * 1000L,
             HomeItemInfo = (name, seller) => { if (HomeInfoOpen) homeInfo.SetItemInfo(name, seller); },
             Report = OpenReportDesignItem,

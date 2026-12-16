@@ -193,7 +193,8 @@ public partial class HudKeyVisibilityDriver : Node
         await Tap(Key.Enter);
         await Frames(15);
         if (modalessAnswered != 0 || boxLayer?.Shown != true) Fail($"MessageBoxLayer._Input took Enter on modaless box hidden under EnterTalk (answered={modalessAnswered}, shown={boxLayer?.Shown})");
-        else Pass("MessageBoxLayer._Input ignores Enter on modaless box hidden under EnterTalk");
+        else if (boxLayer.PadAction(KeyTable.ConfirmAction)) Fail("MessageBoxLayer.PadAction accepted Confirm on modaless box hidden under EnterTalk");
+        else Pass("MessageBoxLayer._Input and PadAction ignore modaless box hidden under EnterTalk");
         MovieLayerHost.Layers.LeaveTalk();
         await Frames(2);
         await Tap(Key.Enter);

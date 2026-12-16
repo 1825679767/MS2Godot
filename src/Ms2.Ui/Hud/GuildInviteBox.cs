@@ -17,9 +17,11 @@ public static class GuildInviteBox
     public const string Tag = "guildinvite";
 
     /// <summary>Shows the invite's box and returns it.</summary>
-    public static MessageBoxData Show(GuildInviteInfo invite)
+    public static MessageBoxData Show(GuildInviteInfo invite, bool streamerMode = false)
     {
-        var box = MessageBoxQueue.Create(1, ClientFormat.Format(Common(0x38c), PlayerText.Escape(invite.Inviter), PlayerText.Escape(invite.GuildName)), null, Tag);
+        string inviter = Ms2.Formats.Options.StreamerMode.PlayerName(invite.Inviter, false, streamerMode);
+        string guild = Ms2.Formats.Options.StreamerMode.GuildName(invite.GuildName, streamerMode);
+        var box = MessageBoxQueue.Create(1, ClientFormat.Format(Common(0x38c), PlayerText.Escape(inviter), PlayerText.Escape(guild)), null, Tag);
         box.SetTimer(0x14, 1, MessageBoxData.Common(0x2b8));    // 20 s, the countdown line s_msg_popup_time
         box.NoInputBlock = true;
         box.Modaless = true;

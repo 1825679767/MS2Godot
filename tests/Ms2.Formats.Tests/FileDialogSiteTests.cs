@@ -19,6 +19,7 @@ public class FileDialogSiteTests
         ("net/UgcFileService.cs", 1),       // PickFile: the display reservation's image picker, the music score's open and save
         ("scripts/SetupScreen.cs", 2),      // the client data folder and nif.xml
         ("ui/HudScene.Minigames.cs", 1),    // the Game Maker "Lua Script" open
+        ("ui/SettingsBackupDialog.cs", 1),  // settings export/import zip picker
     };
 
     static readonly Regex Make = new(@"new\s+(?:Godot\.)?FileDialog\b", RegexOptions.Compiled);

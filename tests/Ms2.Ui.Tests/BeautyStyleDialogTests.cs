@@ -53,6 +53,7 @@ public class BeautyStyleDialogTests
         public List<MessageBoxData> Boxes = new();
         public List<string> Notices = new();
         public List<int> NoticeTypes = new();
+        public List<bool> NoticeLogs = new();
         public Dictionary<long, EquipItem> Worn = new();
         public UiHost Host;
 
@@ -63,7 +64,7 @@ public class BeautyStyleDialogTests
             C.Customize = Cu;
             C.Send = Sent.Add;
             C.ShowData = Boxes.Add;
-            C.NoticeText += (t, ty) => { Notices.Add(t); NoticeTypes.Add(ty); };
+            C.ShowNotice += (t, ty, log) => { Notices.Add(t); NoticeTypes.Add(ty); NoticeLogs.Add(log); };
             C.CloneWorn = uid => Worn.TryGetValue(uid, out var w) ? new EquipItem { Id = w.Id, Uid = w.Uid } : null;
             C.ItemName = id => "item" + id;
             if (!load) return;
@@ -154,6 +155,8 @@ public class BeautyStyleDialogTests
         r.C.OnPacket(new BeautyStylePacket(0x14) { ExtendType = 0, ExtendedSlots = 3 });
         Assert.That(r.C.OpenSlots, Is.EqualTo(4), "extended + default");
         Assert.That(r.Notices, Has.Count.EqualTo(1));
+        Assert.That(r.NoticeTypes, Is.EqualTo(new[] { SystemTextController.Info }), "ShowSystemNotice(..., 3, 1) at uibeautyshopstyledialog.cpp:1236");
+        Assert.That(r.NoticeLogs, Is.EqualTo(new[] { true }), "mode 0x14 logs to chat (bLog = 1)");
         r.C.OnPacket(new BeautyStylePacket(0x14) { ExtendedSlots = 3 });
         Assert.That(r.Notices, Has.Count.EqualTo(1), "nothing added, no notice");
         r.C.OnPacket(new BeautyStylePacket(0x14) { ExtendedSlots = 500 });
@@ -452,6 +455,8 @@ public class BeautyStyleDialogTests
         r.C.OnCallback("OnCheckPreviewWithCap", new object[] { false });
         Assert.That(caps, Is.EqualTo(new[] { true, false }));
         Assert.That(r.Notices, Has.Count.EqualTo(1));
+        Assert.That(r.NoticeTypes, Is.EqualTo(new[] { SystemTextController.Warning }), "0x270: type 1 Warning");
+        Assert.That(r.NoticeLogs, Is.EqualTo(new[] { false }), "uibeautyshopstyledialog.cpp:971: FUN_141275260(0x270, 1, 0) does not log to chat");
         var r2 = new Rig();
         r2.C.OnPacket(Rig.Shop(2));
         r2.C.ApplyCapPreview = caps.Add;
