@@ -880,6 +880,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 "Wheel zooms map (Shift+Wheel resizes). Applies at once."),
             B("window_edge_snap", "m_windowEdgeSnap", "Window edge snapping",
                 "Windows snap to edges (Alt off). Applies at once."),
+            B("original_reward_toasts", "m_originalRewardToasts", "Original reward toasts",
+                "Full-length toasts, no repeat count. Applies at once."),
         }),
         (OwnOptionTab.Interface, "Movement", new[]
         {

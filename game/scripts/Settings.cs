@@ -699,6 +699,27 @@ public static class Settings
     }
     static bool? rememberUtilityPanels;
 
+    /// <summary>
+    /// The reward toasts as the original client plays them: each toast its full length and a repeat of the same item
+    /// dropped. Off by default: repeats count up as "xN" and waiting toasts follow sooner (RewardNotifyController).
+    /// <c>MS2_ORIGINAL_REWARD_TOASTS=1</c>, or <c>[ui] original_reward_toasts=true</c> in <c>res://local.cfg</c> or
+    /// <c>user://settings.cfg</c>, turns it on.
+    /// </summary>
+    public static bool OriginalRewardToasts
+    {
+        get => originalRewardToasts ??= Flag("MS2_ORIGINAL_REWARD_TOASTS", "ui", "original_reward_toasts", false);
+        set => originalRewardToasts = value;
+    }
+    static bool? originalRewardToasts;
+
+    /// <summary>Where <see cref="OriginalRewardToasts"/> comes from: MS2_ORIGINAL_REWARD_TOASTS env, res://local.cfg [ui], or player.</summary>
+    public static Source SourceOfOriginalRewardToasts()
+    {
+        if (!string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("MS2_ORIGINAL_REWARD_TOASTS"))) return Source.Environment;
+        var local = new ConfigFile();
+        return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("ui", "original_reward_toasts") ? Source.LocalCfg : Source.Player;
+    }
+
     /// <summary>Where <see cref="RememberUtilityPanels"/> comes from: MS2_REMEMBER_UTILITY_PANELS env, res://local.cfg [ui], or player.</summary>
     public static Source SourceOfRememberUtilityPanels()
     {

@@ -28,6 +28,8 @@ public sealed class ExperimentalOptions : IExperimentalStore
     public Func<PathTracer.DenoiserPlugin> Plugin = PluginStatus;
     /// <summary>Invoked when the player toggles <c>remember_utility_panels</c> so open HUD panels update immediately.</summary>
     public Action<bool> RememberUtilityPanelsChanged;
+    /// <summary>Invoked when the player toggles <c>original_reward_toasts</c> so the toast queue switches at once.</summary>
+    public Action<bool> OriginalRewardToastsChanged;
     /// <summary>Whether the host has at least one system text-to-speech voice (<see cref="GameTts.Available"/>).</summary>
     public Func<bool> TtsAvailable = TtsAvailableNow;
     /// <summary>The configured Discord application ID (<see cref="Settings.DiscordAppId"/>). Empty disables Rich Presence.</summary>
@@ -82,6 +84,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "minimap_tab_toggle" => Settings.MinimapTabToggle,
         "minimap_wheel_zoom" => Settings.MinimapWheelZoom,
         "window_edge_snap" => Settings.WindowEdgeSnap,
+        "original_reward_toasts" => Settings.OriginalRewardToasts,
         "tts" => Settings.Tts,
         "tts_notices" => Settings.TtsNotices,
         "tts_chat" => Settings.TtsChat,
@@ -181,6 +184,10 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "minimap_wheel_zoom": Settings.MinimapWheelZoom = on; break;
             case "window_edge_snap":
                 Settings.WindowEdgeSnap = on;
+                break;
+            case "original_reward_toasts":
+                Settings.OriginalRewardToasts = on;
+                OriginalRewardToastsChanged?.Invoke(on);
                 break;
             case "tts": Settings.Tts = on; GameTts.ApplySettings(); break;
             case "tts_notices": Settings.TtsNotices = on; GameTts.ApplySettings(); break;
@@ -301,6 +308,15 @@ public sealed class ExperimentalOptions : IExperimentalStore
             return Settings.SourceOfMonitor() switch
             {
                 Settings.Source.Environment => "Set by the environment (MS2_MONITOR).",
+                Settings.Source.LocalCfg => "Set in local.cfg.",
+                _ => null,
+            };
+        }
+        if (key == "original_reward_toasts")
+        {
+            return Settings.SourceOfOriginalRewardToasts() switch
+            {
+                Settings.Source.Environment => "Set by the environment (MS2_ORIGINAL_REWARD_TOASTS).",
                 Settings.Source.LocalCfg => "Set in local.cfg.",
                 _ => null,
             };
@@ -614,7 +630,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 // A row that stays checked is not written, so a mode the file names (performance...) is kept.
                 cfg.SetValue(Settings.SectionOfKey(key), key, on ? FsrScaling.Name(FsrScaling.Quality) : "off");
             }
-            else if (key is "remember_utility_panels" or "classic_system_banners" or "window_edge_snap") cfg.SetValue("ui", key, on);
+            else if (key is "remember_utility_panels" or "classic_system_banners" or "window_edge_snap" or "original_reward_toasts") cfg.SetValue("ui", key, on);
             else if (key is "minimap_tab_toggle" or "minimap_wheel_zoom") { cfg.SetValue("ui", key, on); minimapChanged = true; }
             else if (SectionOf(key) is var sec && sec != "render") cfg.SetValue(sec, key, on);
             else cfg.SetValue(Settings.SectionOfKey(key), key, on);

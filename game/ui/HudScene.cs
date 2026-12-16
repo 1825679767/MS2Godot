@@ -1165,7 +1165,11 @@ public partial class HudScene : Node, IUiStageHost
         if (hudModel?.Keys is { } k && !k.IsEmpty) optionHost.Keys = k;
         optionHost.QuickSlots = new OptionQuickSlots(this);
         optionDialog = optionHost.Dialog = new Ms2.Formats.Options.GameOptionDialog(optionHost);
-        optionDialog.AddOwnPage(new Ms2.Formats.Options.ExperimentalOptionPage(new ExperimentalOptions { RememberUtilityPanelsChanged = ApplyRememberUtilityPanels }));
+        optionDialog.AddOwnPage(new Ms2.Formats.Options.ExperimentalOptionPage(new ExperimentalOptions
+        {
+            RememberUtilityPanelsChanged = ApplyRememberUtilityPanels,
+            OriginalRewardToastsChanged = on => { if (rewardNotify != null) rewardNotify.OriginalToasts = on; },
+        }));
     }
 
     void ApplyRememberUtilityPanels(bool on)

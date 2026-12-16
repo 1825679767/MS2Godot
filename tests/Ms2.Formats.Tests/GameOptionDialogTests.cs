@@ -268,7 +268,7 @@ public class GameOptionDialogTests
             Assert.That(o.Note, Does.EndWith(o.Key switch
             {
                 "path_tracing" or "update_check" => "Applies after a restart.",
-                "fsr" or "hdr_output" or "remember_utility_panels" or "classic_system_banners" or "minimap_tab_toggle" or "minimap_wheel_zoom" or "window_edge_snap" or "streamer_mode"
+                "fsr" or "hdr_output" or "remember_utility_panels" or "classic_system_banners" or "minimap_tab_toggle" or "minimap_wheel_zoom" or "window_edge_snap" or "original_reward_toasts" or "streamer_mode"
                     or "bg_frame_limit_on"
                     or "tts" or "tts_notices" or "tts_chat" or "readable_font" or "reduce_flashing"
                     or "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file"
@@ -552,6 +552,30 @@ public class GameOptionDialogTests
         d.ResetPages(1);
         d.Call("OnSave");
         Assert.That(store.Saves, Is.EqualTo(new[] { "screenshot_png=False" }));
+    }
+
+    [Test]
+    public void ExperimentalPageIncludesOriginalRewardToastsInInterfaceGroupDefaultOff()
+    {
+        var store = new Store();
+        var (d, h, page, _) = OpenWithOwn(13, store);
+        var iface = d.ExtrasOf(OwnOptionTab.Interface);
+        d.Call("OnOpenTab", 2);
+        d.Call("OnTabInit", 2);
+        Assert.That(ExperimentalOptionPage.Sections.Any(s => s.Header == "Interface" && s.Options.Any(o => o.Key == "original_reward_toasts")), Is.True);
+        Assert.That(ExperimentalOptionPage.TabOf("original_reward_toasts"), Is.EqualTo(OwnOptionTab.Interface));
+        Assert.That(page.Has("original_reward_toasts"), Is.False);
+        Assert.That(iface.Has("original_reward_toasts"), Is.True);
+        Assert.That(iface.Value("original_reward_toasts"), Is.False, "default off = repeats count up and toasts follow sooner");
+        Assert.That(h.T.Selected["m_originalRewardToasts"], Is.False);
+        h.T.Selected["m_originalRewardToasts"] = true;
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EqualTo(new[] { "original_reward_toasts=True" }));
+        Assert.That(iface.Value("original_reward_toasts"), Is.True);
+        store.Saves.Clear();
+        d.ResetPages(1);
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EqualTo(new[] { "original_reward_toasts=False" }));
     }
 
     [Test]
