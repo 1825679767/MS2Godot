@@ -76,7 +76,41 @@ public sealed class TalkCinematicController : UiController
     public TalkContent Content;
     /// <summary>m_nSound, the server's button set (GetSound): CreateComponent (:700) picks the component by it.</summary>
     public int ButtonSet;
-    bool pending;                // m_nPending
+    /// <summary>
+    /// m_nPending as a count: the mode 2 requests sent and not answered yet. The client sends one and drops every press until its
+    /// answer is shown (SendNpcTalkMode2 :1666, FUN_141b204d0 :1542); here more than one goes out only for pages shown ahead
+    /// (<see cref="PredictNext"/>).
+    /// </summary>
+    int inFlight;
+    bool pending => inFlight > 0;
+    /// <summary>The script id and page index of <see cref="Content"/>, which the next-page prediction starts from (-1 when not known).</summary>
+    public int ScriptId = -1, Page = -1;
+
+    /// <summary>A page the client shows before the server's answer: what it shows and what it expects the answer to be.</summary>
+    public readonly record struct PagePrediction(TalkContent Content, int ButtonSet, int ScriptId, int Page, int Flags);
+
+    /// <summary>
+    /// DELIBERATE DEPARTURE (the client has no such path): the page a plain next leads to when the local script fully decides it
+    /// (the same script, the following page and its button set), given the shown page's script id and index; null when the
+    /// server decides it. The client waits a round trip for every page (SendNpcTalkMode2 :1666 drops the presses made meanwhile),
+    /// which a player at a high ping feels as a talk that will not skip. With a prediction the page shows at once, the request
+    /// still goes out, and the server's answer is checked against it (<see cref="OnServerPage(TalkContent, int, int, int)"/>): the
+    /// same page changes nothing, another page replaces it, an end or a talk ui wins. Presses on a page shown ahead send further
+    /// requests while the next page is also predicted (at most <see cref="MaxAhead"/>), one per press, so a fast player goes
+    /// through a long talk at the pace they press. The risk: the server answers the requests in order, so on a mismatch the
+    /// answers still on their way are shown as they come.
+    /// </summary>
+    public Func<int, int, PagePrediction?> PredictNext;
+    /// <summary>The most requests out at once for pages shown ahead.</summary>
+    public const int MaxAhead = 8;
+    readonly Queue<PagePrediction> predicted = new();
+    /// <summary>DELIBERATE DEPARTURE: a next pressed while the answer is on its way and nothing can be shown ahead; the client drops it
+    /// (m_nPending). Kept (one at most) and applied when the answer's page shows: it skips the typing, or goes on from a plain next page.</summary>
+    bool bufferedNext;
+    /// <summary>ShowPage is in setScript or the page's voice: the page's typing reports itself done (onTalkComplete) from inside
+    /// setScript, before the page's screen effect starts and its voice plays, so a kept press waits for the caller (OnServerPage)
+    /// to spend it once the page is up.</summary>
+    bool showingPage;
     /// <summary>m_nFlags, the talk type of the server's mode 1 / 2 (:976): 1 dialog, 2 talk, 4 quest, 8 select, 0x10 component, 0x20 pick talk.</summary>
     public int Flags;
     /// <summary>
@@ -366,6 +400,7 @@ public sealed class TalkCinematicController : UiController
                 return true;
             case "ontalkcomplete":
                 talkComplete = true;
+                if (!showingPage) ApplyBufferedNext();      // from inside setScript the page is not up yet: OnServerPage spends it
                 return true;
             case "onend":
                 Message(1);
@@ -444,9 +479,21 @@ public sealed class TalkCinematicController : UiController
             return;
         }
         if (Host.Entity == null) return;
-        if (!Rt.ToBoolean(Host.Invoke("canNext"))) return;
+        if (!Rt.ToBoolean(Host.Invoke("canNext"))) return;   // a press in a screen effect's fade is dropped, not kept
+        if (msg == 0x493e2 && pending && Ahead() == null)
+        {
+            bufferedNext = true;                         // DELIBERATE DEPARTURE (bufferedNext): the client drops it
+            return;
+        }
         component?.Message(msg);
     }
+
+    /// <summary>The page a next on the shown page leads to, when it can be shown ahead (<see cref="PredictNext"/>): a plain next page,
+    /// fully shown, while every request out is for a page shown ahead and fewer than <see cref="MaxAhead"/> are out.</summary>
+    PagePrediction? Ahead() =>
+        PredictNext != null && Talking && loaded && talkComplete && shown != null && component is { IsNext: true }
+        && predicted.Count == inFlight && inFlight < MaxAhead && ScriptId >= 0 && Page >= 0
+            ? PredictNext(ScriptId, Page) : null;
 
     /// <summary>
     /// ShowPage (:430): with the movie loaded and the last page typed, the component for the button set (CreateComponent,
@@ -466,8 +513,13 @@ public sealed class TalkCinematicController : UiController
         Illust(page, content);
         Host.Set(page, "imagePlate", content.ImagePlate);          // SetImagePlate (:640)
         component.Fill(page);
-        Host.Invoke("setScript", page);
-        if (!string.IsNullOrEmpty(content.Voice)) PlayVoice?.Invoke(content.Voice);
+        showingPage = true;
+        try
+        {
+            Host.Invoke("setScript", page);
+            if (!string.IsNullOrEmpty(content.Voice)) PlayVoice?.Invoke(content.Voice);
+        }
+        finally { showingPage = false; }
         return true;
     }
 
@@ -635,17 +687,69 @@ public sealed class TalkCinematicController : UiController
             EndTalk();
             return false;
         }
-        pending = false;
         PageShown?.Invoke();
         return true;
     }
 
     /// <summary>The server's mode 2 (:1003): the next page and its button set, shown.</summary>
-    public bool OnServerPage(TalkContent content, int buttonSet)
+    public bool OnServerPage(TalkContent content, int buttonSet) => OnServerPage(content, buttonSet, -1, -1);
+
+    /// <summary>
+    /// The server's mode 2 (:1003) for page <paramref name="page"/> of script <paramref name="scriptId"/>: shown, then a next kept
+    /// while it was on its way (<see cref="bufferedNext"/>). DELIBERATE DEPARTURE (<see cref="PredictNext"/>): when the oldest request
+    /// out was for a page shown ahead, the answer is checked against it: the same page (script, index, button set, talk type,
+    /// quest, text) changes nothing, so the page does not show twice and its voice does not play again; another page drops every page shown
+    /// ahead and the server's page replaces the one shown.
+    /// </summary>
+    public bool OnServerPage(TalkContent content, int buttonSet, int scriptId, int page)
     {
+        if (inFlight > 0) inFlight--;
+        if (predicted.Count > 0)
+        {
+            var p = predicted.Dequeue();
+            // quest scripts share their ids (100 / 200 / 300), so the page's quest and text are compared too
+            if (p.ScriptId == scriptId && p.Page == page && p.ButtonSet == buttonSet && p.Flags == Flags
+                && content != null && p.Content.QuestId == content.QuestId && p.Content.Script == content.Script)
+            {
+                ApplyBufferedNext();     // a slot is open again: the kept press is spent now, not when every answer is in
+                return true;
+            }
+            // the requests still out stay counted: their answers are on the wire and the server moves on by them
+            predicted.Clear();
+            bufferedNext = false;
+            talkComplete = true;        // the page shown ahead gives way at once, typed or not
+        }
         Content = content;
         ButtonSet = buttonSet;
-        return ShowCurrent();
+        ScriptId = scriptId;
+        Page = page;
+        if (!ShowCurrent()) return false;
+        ApplyBufferedNext();
+        return true;
+    }
+
+    /// <summary>
+    /// The kept next (<see cref="bufferedNext"/>) once a request can go (nothing on its way, or the next page can be shown ahead) and the
+    /// page is shown out: it goes on from a plain next
+    /// page. This build's typing ends by itself (TypingText.start calls onTalkComplete at once; the page reports it when its show
+    /// is done, OnTalkComplete), and a press before that only skips a typing that is not there (SkipTalk's onSkip is empty), so
+    /// the kept press waits for the report instead of being spent on it. A choice, accept, complete, close or reward page waits
+    /// for a press made on it.
+    /// </summary>
+    void ApplyBufferedNext()
+    {
+        if (!bufferedNext || !talkComplete || pending && Ahead() == null) return;
+        bufferedNext = false;
+        if (component is not { IsNext: true } || shown is not { OpenTalkReward: false }) return;
+        Message(0x493e2);
+    }
+
+    /// <summary>Every page shown ahead and the kept next dropped; nothing on its way.</summary>
+    void ClearAhead()
+    {
+        inFlight = 0;
+        predicted.Clear();
+        bufferedNext = false;
     }
 
     /// <summary>
@@ -654,7 +758,7 @@ public sealed class TalkCinematicController : UiController
     /// </summary>
     public void OnServerPagePastEnd()
     {
-        pending = false;
+        ClearAhead();
         PageShown?.Invoke();
     }
 
@@ -672,7 +776,7 @@ public sealed class TalkCinematicController : UiController
     public void HideForTalkUi()
     {
         Talking = false;
-        pending = false;
+        ClearAhead();
         Content = null;
         Hide();
     }
@@ -682,7 +786,7 @@ public sealed class TalkCinematicController : UiController
     {
         if (!Talking) return;
         Talking = false;
-        pending = false;
+        ClearAhead();
         SendEnd?.Invoke();
         ResetTalk();
     }
@@ -699,12 +803,26 @@ public sealed class TalkCinematicController : UiController
         else SendUgcSign?.Invoke(2, plot, HasNoHome() ? UgcSignRandom() : 0);
     }
 
-    /// <summary>SendNpcTalkMode2 (:1666): one request until the answer shows its page (m_nPending).</summary>
-    void RequestNext(int pick)
+    /// <summary>
+    /// SendNpcTalkMode2 (:1666): one request until the answer shows its page (m_nPending). A plain next (CNext,
+    /// <paramref name="plain"/>) whose page the local script decides shows that page right after the request (DELIBERATE
+    /// DEPARTURE, <see cref="PredictNext"/>), after the send so the page left stops its voice first.
+    /// </summary>
+    void RequestNext(int pick, bool plain = false)
     {
-        if (pending) return;
-        pending = true;
+        var ahead = plain ? Ahead() : null;
+        if (pending && ahead == null) return;
+        int sent = ++inFlight;
+        bufferedNext = false;           // this press goes out itself; a kept one is never spent on top of it
         SendNext?.Invoke(pick);
+        if (ahead is not { } p || inFlight != sent || !Talking || !loaded || !talkComplete || Host?.Entity == null) return;
+        Content = p.Content;
+        ButtonSet = p.ButtonSet;
+        if (!ShowPage(p.Content)) { EndTalk(); return; }
+        ScriptId = p.ScriptId;
+        Page = p.Page;
+        predicted.Enqueue(p);
+        PageShown?.Invoke();
     }
 
     /// <summary>ResetTalk (:1507): the window hides (FUN_141b1b8b0), the npc's end sound, the talk state cleared.</summary>
@@ -714,7 +832,8 @@ public sealed class TalkCinematicController : UiController
         TalkReset?.Invoke();
         Talking = false;
         Content = null;
-        pending = false;
+        ClearAhead();
+        ScriptId = Page = -1;
         Reward.Clear();                 // m_reward.FUN_141b1dbd0 (:1537)
     }
 
@@ -1058,6 +1177,9 @@ public sealed class TalkCinematicController : UiController
 
         public Component(TalkCinematicController owner, Kind kind) { this.owner = owner; this.kind = kind; }
 
+        /// <summary>CNextCinematicComponent: a plain next, the only page a kept or ahead next goes on from.</summary>
+        public bool IsNext => kind == Kind.Next;
+
         /// <summary>
         /// vfunc_5. CCinematicComponent's (:297): "npc" (no speaker npc, myTalk or otherNpcTalk: FUN_1401aa6a0 of the talk
         /// npc; an npc spawned offline has no owner, vfunc_128), "script", "movie" and, when the page has a screen effect movie,
@@ -1266,7 +1388,7 @@ public sealed class TalkCinematicController : UiController
                 default:
                     owner.PlaySystemSound?.Invoke(NextKeySound);                // CNext (:442)
                     if (reward) owner.PlaySystemSound?.Invoke(GetItemSound);    // :443-444
-                    owner.RequestNext(0);                   // CNext (:437)
+                    owner.RequestNext(0, plain: true);      // CNext (:437)
                     break;
             }
         }

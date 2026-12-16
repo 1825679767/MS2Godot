@@ -40,4 +40,76 @@ public class TalkButtonSetByFlagsTests
         Assert.That(s.ButtonSetByFlags(4 | 0x10, 0, true), Is.EqualTo(12), "the page's own set");
         Assert.That(s.ButtonSetByFlags(8, 0, true), Is.EqualTo(5), "flag 8 beats the page's set");
     }
+
+    /// <summary>A plain next is decided by the script alone only for a talk or quest script's next page with no choice, function, reward,
+    /// redirect or movie in the way; a select talk, a job talk and the last page are the server's.</summary>
+    [Test]
+    public void NextPageIsPlainOnlyWhereTheScriptDecidesIt()
+    {
+        var s = Script(100, 3);
+        Assert.That(s.NextPageIsPlain(0, 2, 0), Is.True, "a talk's page 0 to page 1");
+        Assert.That(s.NextPageIsPlain(0, 4, 10001), Is.True, "a quest script");
+        Assert.That(s.NextPageIsPlain(0, 0x20, 0), Is.True, "a pick talk");
+        Assert.That(s.NextPageIsPlain(1, 2, 0), Is.True);
+        Assert.That(s.NextPageIsPlain(2, 2, 0), Is.False, "the last page: the server ends or moves on");
+        Assert.That(s.NextPageIsPlain(-1, 2, 0), Is.False);
+        Assert.That(s.NextPageIsPlain(0, 8, 0), Is.False, "a select talk (every page set 5)");
+        Assert.That(s.NextPageIsPlain(0, 2 | 8, 0), Is.False);
+        Assert.That(s.NextPageIsPlain(0, 1, 0), Is.False, "a job talk");
+        Assert.That(s.NextPageIsPlain(0, 0x10, 0), Is.False, "a component talk");
+        Assert.That(s.NextPageIsPlain(0, 0, 0), Is.False);
+
+        foreach (var (what, change) in new (string, Action<NpcScriptTable.Script>)[]
+        {
+            ("choices on the page left", x => x.Contents[0].Distractors.Add(("a", new[] { 1 }))),
+            ("a function on the page left", x => x.Contents[0].FunctionId = 1),
+            ("a reward on the page left", x => x.Contents[0].OpenTalkReward = true),
+            ("a redirect on the page left", x => x.Contents[0].Redirect = 1),
+            ("a button set of its own on the page left", x => x.Contents[0].ButtonSet = 3),
+            ("a function on the page reached", x => x.Contents[1].FunctionId = 1),
+            ("a reward on the page reached", x => x.Contents[1].OpenTalkReward = true),
+            ("a redirect on the page reached", x => x.Contents[1].Redirect = 1),
+            ("a movie on the page reached", x => x.Contents[1].Movie = "intro.usm"),
+        })
+        {
+            var t = Script(100, 3);
+            change(t);
+            Assert.That(t.NextPageIsPlain(0, 2, 0), Is.False, what);
+        }
+        var withChoices = Script(100, 3);
+        withChoices.Contents[1].Distractors.Add(("a", new[] { 1 }));
+        Assert.That(withChoices.NextPageIsPlain(0, 2, 0), Is.True, "choices on the page reached: shown ahead, their pick waits");
+    }
+
+    /// <summary>The page before a gotoConditionTalkID's last page gets the client's next (4) but both servers' close (3); a page whose
+    /// choices the client dropped as unreachable is still a choice page on the servers; a select, job or monologue script is never
+    /// paced by its own pages. None of them is a plain next.</summary>
+    [Test]
+    public void TheServersDecideTheLastPageBeforeAGotoConditionADroppedChoiceAndOtherScriptKinds()
+    {
+        var g = Script(2000, 3);
+        g.GotoConditionTalkIds = new[] { 30, 31 };
+        Assert.That(g.NextPageIsPlain(0, 2, 0), Is.True, "a page before the second last still goes on plainly");
+        Assert.That(g.NextPageIsPlain(1, 2, 0), Is.False, "the next is the last page: the servers send a close, not the client's next");
+
+        var d = Script(10, 3);
+        d.Contents[0].Distractors.Add(("a", new[] { 11 }));
+        d.Contents[0].DropUnreachableChoices(_ => false);
+        Assert.That(d.Contents[0].Distractors, Is.Empty);
+        Assert.That(d.Contents[0].HadDistractors, Is.True);
+        Assert.That(d.NextPageIsPlain(0, 2, 0), Is.False, "the servers keep the dropped choice: their set is 9, their next goes elsewhere");
+
+        var r = Script(10, 3);
+        r.Contents[1].Distractors.Add(("a", new[] { 11 }));
+        r.Contents[1].DropUnreachableChoices(_ => false);
+        Assert.That(r.Contents[1].Distractors, Is.Empty);
+        Assert.That(r.NextPageIsPlain(0, 2, 0), Is.False, "the page reached keeps its choice on the servers: they send set 9, not the client's");
+
+        foreach (var kind in new[] { "select", "job", "monologue" })
+        {
+            var k = Script(1, 3);
+            k.Kind = kind;
+            Assert.That(k.NextPageIsPlain(0, 2, 0), Is.False, kind);
+        }
+    }
 }
