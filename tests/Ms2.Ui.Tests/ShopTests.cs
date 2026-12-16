@@ -2633,7 +2633,8 @@ public class ShopTests
         Assert.That(InvY(), Is.EqualTo(ShopY()).Within(1.0), "inventory y matches shop y after resize to 1920x1080");
 
         // Closed inventory is left alone on resize.
-        inv.Close();
+        inv.CloseAtOnce();
+        Assert.That(inv.IsClosed, Is.True);
         double closedInvX = InvX();
         invP.StageW = 1837; invP.StageH = 1034;
         shopP.StageW = 1837; shopP.StageH = 1034;

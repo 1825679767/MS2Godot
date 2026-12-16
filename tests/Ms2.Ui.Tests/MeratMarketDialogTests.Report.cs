@@ -125,6 +125,7 @@ public partial class MeratMarketDialogTests
 
         // Direct PreviewProduct and movie callback onSelectItem both refuse the blinded UGC item.
         asked.Clear();
+        previewChanges = 0;
         c.PreviewProduct(blinded);
         Assert.That(asked, Is.EqualTo(new[] { 701L }), "IsBlockedId(3, ugcUid) checked");
         Assert.That(c.SelectedProduct, Is.Null, "blinded design item is not selected");
