@@ -4,6 +4,7 @@
 // night; and the moon disc (FieldBackdrop.Moon). Added before the gamma encode, as the picture's own colour.
 shader_type canvas_item;
 
+global uniform float ms2_hdr_2d;
 uniform float stars = 0.0;
 // the moon disc (FieldBackdrop.Moon): its centre in picture UV, its radius in picture texels, its strength (0: none); drawn
 // from the game's own moon texture, turned pale, behind the picture's painted scenery (the same sky mask as the stars)
@@ -26,8 +27,18 @@ float hash(vec2 p) {
 
 void fragment() {
 	vec3 g = COLOR.rgb;
+	// Under HDR 2D (UseHdr2D), COLOR.rgb enters linear and BGMode.Canvas copies the canvas without sRGB decode:
+	// encode to sRGB first so stars/moon add in the same gamma space as SDR, then write gamma directly.
+	if (ms2_hdr_2d > 0.5) {
+		vec3 c = max(g, vec3(0.0));
+		g = mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
+	}
 	if (stars > 0.0 || moon.w > 0.0) {
 		vec3 pic = texture(TEXTURE, UV).rgb;
+		if (ms2_hdr_2d > 0.5) {
+			vec3 pc = max(pic, vec3(0.0));
+			pic = mix(pc * 12.92, 1.055 * pow(pc, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), pc));
+		}
 		float luma = dot(pic, vec3(0.299, 0.587, 0.114));
 		float sky = smoothstep(0.35, 0.65, luma) * (1.0 - smoothstep(0.45, 0.75, UV.y));
 		vec2 p = UV / TEXTURE_PIXEL_SIZE / CELL;
@@ -45,6 +56,7 @@ void fragment() {
 			float behind = smoothstep(0.45, 0.7, luma);
 			if (r < 1.0) {
 				vec4 m = texture(moon_tex, d * 0.5 + 0.5);
+				// moon_tex has no : source_color hint, so Godot samples it as raw sRGB in both SDR and HDR 2D.
 				float l = dot(m.rgb, vec3(0.299, 0.587, 0.114));
 				vec3 c = mix(m.rgb, l * MOON_TONE, MOON_PALE) * MOON_LIFT;
 				g = mix(g, c, m.a * moon.w * behind);
@@ -52,5 +64,6 @@ void fragment() {
 			g += MOON_TONE * (HALO * moon.w * behind * (1.0 - smoothstep(0.9, 2.6, r)));
 		}
 	}
-	COLOR.rgb = mix(g * 12.92, 1.055 * pow(g, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), g));
+	if (ms2_hdr_2d > 0.5) COLOR.rgb = g;
+	else COLOR.rgb = mix(g * 12.92, 1.055 * pow(g, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), g));
 }
