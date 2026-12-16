@@ -50,6 +50,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
     {
         "frame_limit" => Settings.FrameLimit,
         "bg_frame_limit" => Settings.BgFrameLimit,
+        "ui_scale" => Settings.UiScale,
         _ => throw new ArgumentException("no experimental int option " + key),
     };
 
@@ -90,6 +91,10 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "bg_frame_limit":
                 Settings.BgFrameLimit = value;
                 RendererSettings.ApplyFrameLimit();
+                break;
+            case "ui_scale":
+                Settings.UiScale = value;
+                UiScale.SetExtraScale(value);
                 break;
         }
     }

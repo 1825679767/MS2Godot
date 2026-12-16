@@ -528,6 +528,7 @@ public partial class HudScene : Node, IUiStageHost
         UnwatchGameRanking();
         Ms2Godot.Net.ProfileImageService.Images.Ready -= ProfileImageReady;
         if (sizeSource != null) { sizeSource.SizeChanged -= QueueRelayout; sizeSource = null; }
+        UiScale.Changed -= QueueRelayout;
         if (MovieDialog.SceneResizer == this) MovieDialog.SceneResizer = null;
         restoreScale?.Invoke();
         restoreScale = null;
@@ -644,6 +645,9 @@ public partial class HudScene : Node, IUiStageHost
         layer.AddChild(uiRoot);
         var window = GetViewport().GetVisibleRect().Size;
         UiScale.SetOptionScale(GameOptions.Current.InterfaceOption.UIScale);
+        UiScale.SetExtraScale(Settings.UiScale);
+        UiScale.Changed -= QueueRelayout;
+        UiScale.Changed += QueueRelayout;
         u = UiScale.For(window);
         layer.Offset = UiScale.MovieOrigin;                                  // the movies' viewport (GFxMovie::vfunc_7)
         var constants = Ms2.Ui.FeatureElements.Constants(assets.Packs);

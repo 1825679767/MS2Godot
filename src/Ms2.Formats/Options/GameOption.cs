@@ -203,11 +203,43 @@ public sealed class GameOption
         public const float MaxScale = 1.2f;
         /// <summary>The designed width of a full-screen dialog; the option never takes the stage of a wider window below it.</summary>
         public const float DesignWidth = 1920f;
+        /// <summary>The designed height of a full-screen dialog; ultrawide windows keep the stage at least this tall.</summary>
+        public const float DesignHeight = 1080f;
+        /// <summary>Minimum usable stage dimensions when Experimental UI scale (100-200%) scales past the client's floor.</summary>
+        public const float MinStageWidth = 1024f, MinStageHeight = 720f;
+        /// <summary>Experimental UI scale bounds in percent (100 = today's behaviour, up to 200% for 1440p/4K).</summary>
+        public const int DefaultExperimentalScale = 100, MinExperimentalScale = 100, MaxExperimentalScale = 200;
+
+        /// <summary>Clamps an experimental UI scale percent to 100..200.</summary>
+        public static int ClampExperimentalScale(int percent) =>
+            percent <= 0 ? DefaultExperimentalScale : Math.Clamp(percent, MinExperimentalScale, MaxExperimentalScale);
+
+        /// <summary>Parses an experimental UI scale percent ("100", "150%", "200") from settings/env text.</summary>
+        public static int ParseExperimentalScale(string text, out bool known)
+        {
+            known = true;
+            if (string.IsNullOrWhiteSpace(text)) return DefaultExperimentalScale;
+            var s = text.Trim().TrimEnd('%').Trim();
+            if (int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out int pct) && pct >= MinExperimentalScale && pct <= MaxExperimentalScale)
+                return pct;
+            known = false;
+            return DefaultExperimentalScale;
+        }
 
         /// <summary>The smallest option a window this wide applies: 0.8 up to 2400 wide, then the one that keeps the stage
         /// <see cref="DesignWidth"/> wide (0.75 at 2560, 0.5 at 3840 and wider).</summary>
         public static float MinScaleFor(float windowWidth) =>
             Math.Clamp(DesignWidth / Math.Max(windowWidth, 1f), MinScale, ClientMinScale);
+
+        /// <summary>Height-aware smallest option: keeps both stage width at least <see cref="DesignWidth"/> and stage height
+        /// at least <see cref="DesignHeight"/>, preventing 21:9/32:9 ultrawide windows (e.g. 3440x1440, 5120x1440) from
+        /// clipping 1080p dialogs vertically.</summary>
+        public static float MinScaleFor(float windowWidth, float windowHeight)
+        {
+            float byW = DesignWidth / Math.Max(windowWidth, 1f);
+            float byH = windowHeight > 0f ? DesignHeight / windowHeight : 0f;
+            return Math.Clamp(MathF.Max(byW, byH), MinScale, ClientMinScale);
+        }
 
         /// <summary>The client's viewport factor for a window width (FUN_141276490): 1 from 1920 wide, bigger below, times the
         /// option.</summary>
@@ -222,6 +254,24 @@ public sealed class GameOption
             return s * option;
         }
 
+        /// <summary>
+        /// Viewport factor with the Experimental UI scale (100-200%) applied on top of <see cref="ViewportFactor"/>. At 100%
+        /// (default) returns <see cref="ViewportFactor"/> bit-for-bit. Above 100%, scales the crisp vector/text stage up by
+        /// <paramref name="experimentalPercent"/>/100 while keeping the resulting stage at least
+        /// <see cref="MinStageWidth"/> x <see cref="MinStageHeight"/> so dialogs stay reachable on any window.
+        /// </summary>
+        public static float ScaledViewportFactor(float width, float height, float option, int experimentalPercent)
+        {
+            float baseFactor = ViewportFactor(width, option);
+            int pct = ClampExperimentalScale(experimentalPercent);
+            if (pct <= DefaultExperimentalScale) return baseFactor;
+            float scaled = baseFactor / (pct / 100f);
+            float floorW = MinStageWidth / Math.Max(width, 1f);
+            float floorH = height > 0f ? MinStageHeight / height : 0f;
+            float floor = MathF.Max(floorW, floorH);
+            return MathF.Min(baseFactor, MathF.Max(scaled, floor));
+        }
+
         /// <summary>GFxManager::GetMovieScale for a window width and the stored option: the viewport factor with the option the
         /// window applies (<see cref="EffectiveScale"/>). The movies that tell their stage size to the movie (setStageSize)
         /// pass this, so their stage is the one the other movies have.</summary>
@@ -229,6 +279,10 @@ public sealed class GameOption
 
         /// <summary>The option the movies are drawn with: the stored one, but not below what the window's width allows.</summary>
         public static float EffectiveScale(float stored, float windowWidth) => Math.Max(stored, MinScaleFor(windowWidth));
+
+        /// <summary>Height-aware effective option for <paramref name="windowWidth"/> x <paramref name="windowHeight"/>.</summary>
+        public static float EffectiveScale(float stored, float windowWidth, float windowHeight) =>
+            Math.Max(stored, MinScaleFor(windowWidth, windowHeight));
 
         /// <summary>
         /// Clamps <paramref name="scale"/> to <see cref="MinScale"/>..<see cref="MaxScale"/> (1.0 when non-positive) and updates

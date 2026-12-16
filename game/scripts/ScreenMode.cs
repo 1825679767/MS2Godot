@@ -51,6 +51,7 @@ public static class ScreenMode
     /// </summary>
     public static void ApplyAtStartup()
     {
+        Ui.UiScale.SetExtraScale(Settings.UiScale);
         if (Headless || Root == null) return;
         var g = GameOptions.Current.GraphicOption;
         var desk = Desktop();

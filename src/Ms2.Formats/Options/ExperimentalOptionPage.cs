@@ -85,6 +85,13 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             B("bg_mute", "m_bgMute", "Mute sound in background",
                 "Mutes audio when unfocused or minimized. Applies at once."),
         }),
+        ("Display", new[]
+        {
+            Slide("ui_scale", "m_uiScale", "UI scale",
+                "Scales crisp vector UI (100-200%). Applies at once.",
+                GameOption.Interface.DefaultExperimentalScale,
+                GameOption.Interface.MinExperimentalScale, GameOption.Interface.MaxExperimentalScale, 10, "%"),
+        }),
         ("Lighting", new[]
         {
             B("day_night", "m_dayNight", "Day and night cycle",

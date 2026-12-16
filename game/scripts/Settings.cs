@@ -390,6 +390,23 @@ public static class Settings
     }
     static bool? bgMute;
 
+    /// <summary>
+    /// Experimental UI scale multiplier in percent (100..200; default 100 = today's behaviour) for 1440p/4K screens,
+    /// rendering crisp AS3 vector shapes and fonts at native window pixels without bitmap stretching.
+    /// [render] ui_scale in res://local.cfg or user://settings.cfg, MS2_UI_SCALE overrides.
+    /// </summary>
+    public static int UiScale
+    {
+        get => uiScale ??= ParseUiScale(Text("MS2_UI_SCALE", "render", "ui_scale"));
+        set => uiScale = Ms2.Formats.Options.GameOption.Interface.ClampExperimentalScale(value);
+    }
+    static int ParseUiScale(string v)
+    {
+        int pct = Ms2.Formats.Options.GameOption.Interface.ParseExperimentalScale(v, out bool known);
+        return known ? pct : Unknown("ui_scale", v, "100..200", Ms2.Formats.Options.GameOption.Interface.DefaultExperimentalScale, pct);
+    }
+    static int? uiScale;
+
     /// <summary>The environment variable that overrides the [render]/[game] option <paramref name="key"/>; null when unknown.</summary>
     public static string RenderFlagEnv(string key) => key switch
     {
@@ -406,6 +423,7 @@ public static class Settings
         "bg_frame_limit_on" => "MS2_BG_FRAME_LIMIT_ON",
         "bg_frame_limit" => "MS2_BG_FRAME_LIMIT",
         "bg_mute" => "MS2_BG_MUTE",
+        "ui_scale" => "MS2_UI_SCALE",
         _ => null,
     };
 

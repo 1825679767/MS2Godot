@@ -108,8 +108,23 @@ public partial class As3View : Node2D
         };
     }
 
-    /// <summary>Scale from stage units to this node's units (set by the host to fit the viewport).</summary>
-    public float StageScale { get => Scale.X; set => Scale = new Vector2(value, value); }
+    /// <summary>Scale from stage units to this node's units (set by the host to fit the viewport). Rescales built static text
+    /// rasters so static SWF text stays crisp when UI scale changes (e.g. 1440p/4K 150-200%).</summary>
+    public float StageScale
+    {
+        get => Scale.X;
+        set
+        {
+            float prev = Scale.X;
+            Scale = new Vector2(value, value);
+            if (prev > 0f && value > 0f && MathF.Abs(prev - value) > 1e-4f)
+            {
+                float factor = value / prev;
+                foreach (var e in entries)
+                    if (e.Content is TextNode tn && IsInstanceValid(tn)) tn.RescaleBy(factor);
+            }
+        }
+    }
 
     /// <summary>Milliseconds all movie views spent in _Process (ticks and display-list sync), and in the ticks alone, since the last reset (frame-time runs).</summary>
     public static double SpentMs, TickMs;
@@ -801,7 +816,9 @@ public partial class As3View : Node2D
             case AsShape or AsMorphShape when o.Symbol != null && o.Scope != null: return new ShapeNode(Scope(o.Scope), o.Symbol, sn);
             case AsTextField tf when (tf.Symbol?["text"] is JsonObject) && o.Scope != null: return new FieldText(tf, Scope(o.Scope), textPool);
             case AsTextField tf: return new FieldNode(tf, assets);
-            case AsStaticText when (o.Symbol?["text"]) != null && o.Scope != null: return new TextNode(Scope(o.Scope), o.Symbol, 1, 1);
+            case AsStaticText when (o.Symbol?["text"]) != null && o.Scope != null:
+                float st = MathF.Max(0.001f, MathF.Abs(Scale.X));
+                return new TextNode(Scope(o.Scope), o.Symbol, st, st);
             case AsBitmap bm when bm.bitmapData?.Source is string url:
                 return ResolveImage(url) is { } t ? new Sprite2D { Texture = t, Centered = false, Scale = Fit(t, bm.bitmapData) } : null;
             case AsBitmap ib when ib.bitmapData?.ImageScope is { } isc:
