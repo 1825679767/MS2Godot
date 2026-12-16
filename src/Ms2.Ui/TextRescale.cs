@@ -25,9 +25,12 @@ public static class TextRescale
     }
 
     /// <summary>Factor converting a filter distance in field units to label pixels: <c>scale / rasterScale</c>, simplified
-    /// to <c>ramp / size</c> for plain unshrunk text so uniform zoom steps inside one ramp produce bit-identical offsets.</summary>
-    public static float ShadowDistanceFactor(float size, int fontSize, int builtRamp, bool readable, float scale, float rasterScale) =>
-        !readable && fontSize == builtRamp ? builtRamp / size : scale / rasterScale;
+    /// to <c>ramp / size</c> for plain unshrunk text when the filter's scale matches the field's accumulated screen scale
+    /// (<paramref name="scale"/> == <paramref name="screenScale"/>), so uniform zoom steps inside one ramp produce
+    /// bit-identical offsets while parent-clip filters forwarded onto scaled child clips keep <c>scale / rasterScale</c>.</summary>
+    public static float ShadowDistanceFactor(
+        float size, int fontSize, int builtRamp, bool readable, float scale, float screenScale, float rasterScale) =>
+        !readable && fontSize == builtRamp && scale == screenScale ? builtRamp / size : scale / rasterScale;
 
     /// <summary>Quantized raster blur key matching <c>GlyphShadow</c>'s cache key (<c>MathF.Round(blur * ramp / screen, 3)</c>).</summary>
     public static float ShadowBlurKey(float blur, int shadowRamp, float screen) =>

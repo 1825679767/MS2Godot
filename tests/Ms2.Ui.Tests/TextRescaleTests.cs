@@ -47,7 +47,7 @@ public class TextRescaleTests
                     int ramp = RampSize(screen);
                     float rasterScale = screen / ramp;
                     var ls = TextRescale.LabelScale(size, ramp, s, s, readable: false, rasterScale);
-                    float sd = TextRescale.ShadowDistanceFactor(size, ramp, ramp, readable: false, s, rasterScale);
+                    float sd = TextRescale.ShadowDistanceFactor(size, ramp, ramp, readable: false, s, s, rasterScale);
                     int sramp = ShadowRampSize(screen);
                     float sb = TextRescale.ShadowBlurKey(4f * s, sramp, screen);
 
@@ -80,8 +80,20 @@ public class TextRescaleTests
         Assert.That(rx, Is.EqualTo(raster / sx));
         Assert.That(ry, Is.EqualTo(raster / sy));
 
-        Assert.That(TextRescale.ShadowDistanceFactor(size, 10, 12, readable: false, sy, raster), Is.EqualTo(sy / raster));
-        Assert.That(TextRescale.ShadowDistanceFactor(size, 12, 12, readable: true, sy, raster), Is.EqualTo(sy / raster));
+        Assert.That(TextRescale.ShadowDistanceFactor(size, 10, 12, readable: false, sy, sy, raster), Is.EqualTo(sy / raster));
+        Assert.That(TextRescale.ShadowDistanceFactor(size, 12, 12, readable: true, sy, sy, raster), Is.EqualTo(sy / raster));
+    }
+
+    [Test]
+    public void ParentFilterScaleDifferentFromScreenScaleUsesDirectRatio()
+    {
+        // Parent clip filter at scale=1.0 forwarded onto a descendant TextNode inside a 0.5-scaled child clip (screenScale=0.5)
+        float size = 14f, parentScale = 1.0f, screenScale = 0.5f;
+        int ramp = RampSize(size * screenScale);
+        float raster = size * screenScale / ramp;
+        float got = TextRescale.ShadowDistanceFactor(size, ramp, ramp, readable: false, parentScale, screenScale, raster);
+        Assert.That(got, Is.EqualTo(parentScale / raster));
+        Assert.That(got, Is.Not.EqualTo(ramp / size));
     }
 
     [Test]
@@ -92,7 +104,7 @@ public class TextRescaleTests
         {
             float s = (float)WorldMapZoom.ScaleAt(i % (WorldMapZoom.Steps + 1));
             var (x, y) = TextRescale.LabelScale(14f, 12f, s, s, false, 14f * s / 12f);
-            acc += x + y + TextRescale.ShadowDistanceFactor(14f, 12, 12, false, s, 14f * s / 12f)
+            acc += x + y + TextRescale.ShadowDistanceFactor(14f, 12, 12, false, s, s, 14f * s / 12f)
                    + TextRescale.ShadowBlurKey(4f * s, 8, 14f * s);
         }
         long least = long.MaxValue;
@@ -103,7 +115,7 @@ public class TextRescaleTests
             {
                 float s = (float)WorldMapZoom.ScaleAt(i % (WorldMapZoom.Steps + 1));
                 var (x, y) = TextRescale.LabelScale(14f, 12f, s, s, false, 14f * s / 12f);
-                acc += x + y + TextRescale.ShadowDistanceFactor(14f, 12, 12, false, s, 14f * s / 12f)
+                acc += x + y + TextRescale.ShadowDistanceFactor(14f, 12, 12, false, s, s, 14f * s / 12f)
                        + TextRescale.ShadowBlurKey(4f * s, 8, 14f * s);
             }
             least = Math.Min(least, GC.GetAllocatedBytesForCurrentThread() - b0);

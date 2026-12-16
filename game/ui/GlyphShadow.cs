@@ -45,10 +45,11 @@ public partial class GlyphShadow : Node2D
 
     void RecordKey()
     {
-        if (!text.HasSizedRuns && text.Label?.LabelSettings is { } ls)
+        int fontSize = text.LabelFontSize;
+        if (!text.HasSizedRuns && fontSize > 0)
         {
-            float screen = ls.FontSize * text.RasterScale;
-            drawnFontSize = ls.FontSize;
+            float screen = fontSize * text.RasterScale;
+            drawnFontSize = fontSize;
             drawnRamp = (int)TextNode.ShadowRampSize(screen);
             drawnRb = Ms2.Ui.TextRescale.ShadowBlurKey(blur, drawnRamp, screen);
             hasKey = true;
@@ -60,10 +61,11 @@ public partial class GlyphShadow : Node2D
     /// strength, offset, label font size, shadow ramp size or raster blur radius actually changed.</summary>
     public void Update(Color nextColor, float nextBlur, float nextStrength, Vector2 nextOffset)
     {
-        if (hasKey && !text.HasSizedRuns && text.Label?.LabelSettings is { } ls
-            && nextColor == color && nextStrength == strength && nextOffset == offset && ls.FontSize == drawnFontSize)
+        int fontSize = text.LabelFontSize;
+        if (hasKey && !text.HasSizedRuns && fontSize > 0
+            && nextColor == color && nextStrength == strength && nextOffset == offset && fontSize == drawnFontSize)
         {
-            float screen = ls.FontSize * text.RasterScale;
+            float screen = fontSize * text.RasterScale;
             int ramp = (int)TextNode.ShadowRampSize(screen);
             float rb = Ms2.Ui.TextRescale.ShadowBlurKey(nextBlur, ramp, screen);
             if (ramp == drawnRamp && rb == drawnRb)

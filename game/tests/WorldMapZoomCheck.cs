@@ -247,10 +247,11 @@ public partial class WorldMapZoomDriver : Node
                     int shapedIn = TextNode.ShapedBuilds - zoomShapedIn0;
                     GD.Print($"world map zoom: 20-step sweep text churn: shadowCreated={shadowNew} shadowRedraws={shadowRedraws} labelLayouts={labelLayouts} shapedOut={shapedOut} shapedIn={shapedIn}");
                     if (shadowNew != 0) bad.Add($"20-step sweep recreated {shadowNew} GlyphShadow nodes");
+                    if (shadowRedraws > 1600) bad.Add($"20-step sweep redrew GlyphShadow {shadowRedraws} times (expected only on shadow-ramp crossings)");
                     // 204 visible tiles x 20 steps = ~4080 rescale calls; only the ~2-4 ramp crossings per direction may touch Label
                     if (labelLayouts > 1200) bad.Add($"20-step sweep re-laid out labels {labelLayouts} times (expected only on ramp crossings)");
                     // On the return sweep every single-paragraph tile hits SharedText (bit-identical width & line spacing);
-                    // only multi-line (\n) tile names re-shape at the ~2 ramp crossings (~147 vs >2000 before the fix).
+                    // only multi-line (\n) tile names re-shape at the ~2 ramp crossings (~147 vs ~785 before the fix).
                     if (shapedIn > 200) bad.Add($"return zoom sweep ran TextServer shaping {shapedIn} times instead of hitting SharedText");
                 }
                 Zoom.StepTo(WorldMapZoom.Steps / 2, 900, 600);
