@@ -33,13 +33,15 @@ public partial class HudScene
     {
         var shared = PadInput.Shared;
         if (!PadPoll.Enabled && !shared.Present && !shared.CursorMode && !shared.ClickPending
+            && !PadRumble.Shared.Active && !PadRumble.Shared.Rumbling
             && !padCursorShown && !padPickupHeld && !padAttackHeld && !(minimapSide?.PadTabHeld == true)) return;
         var pad = PadPoll.Poll(hudModel?.Keys);
         bool photoBlocked = Ms2.Ui.InputBlock.PhotoModeActive;
-        if (pad.Present && !photoBlocked) PadCursor(pad, delta);
+        bool cursorBlocked = photoBlocked || !MoveInput.IsAppActive;
+        if (pad.Present && !cursorBlocked) PadCursor(pad, delta);
         else
         {
-            if (photoBlocked) pad.LetGoClicks();
+            if (cursorBlocked) pad.LetGoClicks();
             ReleasePadClicks(pad);
         }
         bool cursor = pad.Present && pad.CursorMode && !photoBlocked;

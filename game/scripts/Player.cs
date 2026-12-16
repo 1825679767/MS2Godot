@@ -448,7 +448,7 @@ public partial class Player : CharacterBody3D
             // Offline attack key (defaultkey.xml keyAttack = X): StateSkill::vfunc_4 (@0x1417e5350, stateskill.cpp:432)
             // enters battle stance for UserBattleDurationTick (5 s); the key is read as MyPC reads it, not while
             // Unk_PCMove::FUN_141683ef0 holds input back (Ms2.Ui.InputBlock: a focused text field, the loading screen)
-            bool attackKey = !Live && !Ms2.Ui.InputBlock.OwnKeysBlocked && Input.IsPhysicalKeyPressed(Key.X);
+            bool attackKey = !Live && MoveInput.IsAppActive && !Ms2.Ui.InputBlock.OwnKeysBlocked && Input.IsPhysicalKeyPressed(Key.X);
             // in StateSwim / StateSwimDash the key gives the swim dash skill (keytable.cpp:1460), a state skill that never
             // enters StateSkill (stateskill.cpp:2071), so no stance
             if (attackKey && !prevAttackKey && State is not (MoveState.Swim or MoveState.SwimDash) && GetViewport()?.GuiGetFocusOwner() == null)

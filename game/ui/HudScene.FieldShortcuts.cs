@@ -66,7 +66,7 @@ public partial class HudScene
         if (!hudModel.Keys.IsKeyBoundToAction(IdOfKey(k), FieldShortcuts.MinimapExtendViewAction)) return;
         bool typing = UiFocus.IsTyping || InputBlock.TextFieldFocused();
         bool inField = MovieLayerHost.Layers.InFieldScene;
-        minimapSide.TabKeyPoll(k.Pressed && !FieldMoveCover.Up && inField, !k.Pressed, typing, true);
+        minimapSide.TabKeyPoll(k.Pressed && !FieldMoveCover.Up && inField, !k.Pressed, typing, Ms2Godot.Movement.MoveInput.IsAppActive);
     }
 
     /// <summary>
@@ -117,6 +117,7 @@ public partial class HudScene
             ClearHeldActionKeys();
             ReleaseFishingKey();
             Ms2Godot.Movement.PadPoll.StopRumble();
+            TriggerEditorDialog?.UnfoldDialog();
             minimapSide?.TabKeyPoll(false, false, false, false);
         }
     }

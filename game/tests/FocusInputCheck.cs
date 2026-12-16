@@ -128,6 +128,23 @@ public partial class FocusInputDriver : Node
             var keyFishField = typeof(HudScene).GetField("keyFishingHeld", Private);
             Check(keyFishField != null && keyFishField.GetValue(hud) is false, "ApplicationFocusOut did not clear keyFishingHeld");
 
+            // Unfocused mouse-key press, modifier press, and pad cursor must all be gated while inactive
+            var mouseKeyInput = typeof(HudScene).GetMethod("MouseKeyInput", Private)!;
+            var trackKeySides = typeof(HudScene).GetMethod("TrackKeySides", PrivateStatic)!;
+            var keySidesField = typeof(HudScene).GetField("keySides", PrivateStatic)!;
+            Check(!(bool)mouseKeyInput.Invoke(hud, new object[] { new InputEventMouseButton { ButtonIndex = MouseButton.Middle, Pressed = true } })!,
+                "unfocused MouseKeyInput handled a middle-mouse press");
+            trackKeySides.Invoke(null, new object[] { new InputEventKey { Keycode = Key.Shift, PhysicalKeycode = Key.Shift, Location = KeyLocation.Left, Pressed = true } });
+            var ks = (KeySides)keySidesField.GetValue(null)!;
+            Check(!ks.Pressed(0x2a), "unfocused TrackKeySides recorded a left Shift press");
+            var padTest = new PadInput();
+            padTest.Update(true, PadInput.ButtonBit(GamePadKeys.Select), 0, 0, 0, 0);
+            padTest.TickCursor(0.25f, 0.25f, 1f, GamePadKeys.LeftStick, GamePadKeys.RightStick, GamePadKeys.Select);
+            padTest.AppActive = MoveInput.IsAppActive;
+            padTest.Update(true, PadInput.ButtonBit(GamePadKeys.LeftStick), 100, -50, 0, 0);
+            var step = padTest.TickCursor(0.25f, 0.25f, 1f, GamePadKeys.LeftStick, GamePadKeys.RightStick, GamePadKeys.Select);
+            Check(step.Dx == 0 && step.Dy == 0 && !step.LeftDown, "unfocused PadInput.TickCursor moved or clicked");
+
             // Regain focus: physical move key works again, cleared pickup/attack stay false
             hud._Notification((int)Node.NotificationApplicationFocusIn);
             var refocusedMove = MoveInput.Read();

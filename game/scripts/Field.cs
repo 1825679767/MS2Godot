@@ -1810,16 +1810,17 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             zoomInput = 0;
         }
         freeCamera.MaxRadius = photoModeOn ? photoModeRadius : 0f;
+        bool active = Movement.MoveInput.IsAppActive;
         bool held = Ms2.Ui.FieldMoveCover.Up || Ms2.Ui.InputBlock.TextFieldFocused();   // FUN_14116d7a0(0xb), camera.cpp:1912; the typing game is not ported
-        bool keys = !held;
+        bool keys = active && !held;
         bool overUi = Ui.As3View.AnyMouseOverUi(GetViewport());
         var input = new ToolCameraInput
         {
             W = keys && Input.IsKeyPressed(Key.W), S = keys && Input.IsKeyPressed(Key.S),
             A = keys && Input.IsKeyPressed(Key.A), D = keys && Input.IsKeyPressed(Key.D),
-            Shift = Input.IsKeyPressed(Key.Shift),
-            LeftButton = !overUi && Input.IsMouseButtonPressed(MouseButton.Left),
-            RightButton = !overUi && Input.IsMouseButtonPressed(MouseButton.Right),
+            Shift = active && Input.IsKeyPressed(Key.Shift),
+            LeftButton = active && !overUi && Input.IsMouseButtonPressed(MouseButton.Left),
+            RightButton = active && !overUi && Input.IsMouseButtonPressed(MouseButton.Right),
             MouseX = (int)freeMouseX, MouseY = (int)freeMouseY, Wheel = zoomInput, InputHeld = held,
         };
         freeMouseX = freeMouseY = 0;

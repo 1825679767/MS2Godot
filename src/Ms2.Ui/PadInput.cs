@@ -332,7 +332,7 @@ public sealed class PadInput
     public CursorStep TickCursor(float sensitivityH, float sensitivityV, float frames60, int leftKey, int rightKey, int modeKey)
     {
         var s = new CursorStep();
-        if (!Present) return s;
+        if (!Present || !AppActive) return s;
         if (CursorMode)
         {
             cursorRestX += lh * sensitivityH * frames60;

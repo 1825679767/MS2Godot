@@ -657,7 +657,7 @@ public partial class Player
     void UpdateRunEffects(bool moving)
     {
         // the ridee's own Unk_PCMove (m_unk_6d8) reads the key (ridee.cpp:719), so its gate is the ridee's, not the rider's
-        if (!(AttackKeyDown?.Invoke() ?? Input.IsPhysicalKeyPressed(Key.X)) || Ms2.Ui.InputBlock.RideeKeysBlocked) { RunX = false; return; }
+        if (!(AttackKeyDown?.Invoke() ?? (MoveInput.IsAppActive && Input.IsPhysicalKeyPressed(Key.X))) || Ms2.Ui.InputBlock.RideeKeysBlocked) { RunX = false; return; }
         var d = Mount.Data;
         if (!moving)
         {
