@@ -115,8 +115,8 @@ public partial class NScrollBar : Control
     {
         if (e is InputEventMouseButton { Pressed: true } mb)
         {
-            if (mb.ButtonIndex == MouseButton.WheelUp) { SetPosition(position - PageScrollSize); AcceptEvent(); }
-            else if (mb.ButtonIndex == MouseButton.WheelDown) { SetPosition(position + PageScrollSize); AcceptEvent(); }
+            if (mb.ButtonIndex == MouseButton.WheelUp) { SetPosition(position - PageScrollSize * Settings.UiScrollSpeed); AcceptEvent(); }
+            else if (mb.ButtonIndex == MouseButton.WheelDown) { SetPosition(position + PageScrollSize * Settings.UiScrollSpeed); AcceptEvent(); }
             else if (mb.ButtonIndex == MouseButton.Left && trackRect.HasPoint(mb.Position) && thumb != null)
             {
                 // handleTrackPress, trackMode scrollPage

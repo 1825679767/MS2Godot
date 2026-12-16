@@ -75,4 +75,37 @@ public class UiMotionScrollOptionsTests
         Assert.That(page.HasChoice(WindowMotionOptions.Key), Is.True);
         Assert.That(page.ChoiceValue(WindowMotionOptions.Key), Is.EqualTo(0));
     }
+
+    [Test]
+    public void UiScrollOptionsRoundTripAndPageHasClassicDefault()
+    {
+        Assert.That(UiScrollOptions.Parse("1", out bool k1), Is.EqualTo(1));
+        Assert.That(k1, Is.True);
+        Assert.That(UiScrollOptions.Parse("classic", out bool kc), Is.EqualTo(1));
+        Assert.That(kc, Is.True);
+        Assert.That(UiScrollOptions.Parse("2", out bool k2), Is.EqualTo(2));
+        Assert.That(k2, Is.True);
+        Assert.That(UiScrollOptions.Parse("3", out bool k3), Is.EqualTo(3));
+        Assert.That(k3, Is.True);
+        Assert.That(UiScrollOptions.Parse("5", out bool k5), Is.EqualTo(5));
+        Assert.That(k5, Is.True);
+        Assert.That(UiScrollOptions.Parse("99", out bool kBad), Is.EqualTo(1));
+        Assert.That(kBad, Is.False);
+
+        for (int i = 0; i < UiScrollOptions.Steps.Length; i++)
+        {
+            int step = UiScrollOptions.FromIndex(i);
+            Assert.That(UiScrollOptions.ToIndex(step), Is.EqualTo(i));
+            Assert.That(UiScrollOptions.Parse(UiScrollOptions.ConfigText(step), out bool ok), Is.EqualTo(step));
+            Assert.That(ok, Is.True);
+        }
+
+        var choice = ExperimentalOptionPage.Choices.FirstOrDefault(c => c.Key == UiScrollOptions.Key);
+        Assert.That(choice.Key, Is.EqualTo(UiScrollOptions.Key));
+        Assert.That(choice.DefaultValue, Is.EqualTo(0));
+        Assert.That(choice.Note.Length, Is.LessThanOrEqualTo(60));
+        var page = new ExperimentalOptionPage(new StubStore());
+        Assert.That(page.HasChoice(UiScrollOptions.Key), Is.True);
+        Assert.That(page.ChoiceValue(UiScrollOptions.Key), Is.EqualTo(0));
+    }
 }

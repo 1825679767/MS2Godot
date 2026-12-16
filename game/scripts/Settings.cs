@@ -811,6 +811,32 @@ public static class Settings
     }
 
     /// <summary>
+    /// Lines scrolled per mouse wheel notch across UI lists, scrollbars, text fields, and talk text (1 = retail default,
+    /// or 2, 3, 5). <c>MS2_UI_SCROLL_SPEED</c> or <c>[ui] ui_scroll_speed</c> in <c>res://local.cfg</c> / <c>user://settings.cfg</c>.
+    /// </summary>
+    public static int UiScrollSpeed
+    {
+        get => uiScrollSpeed ??= Text("MS2_UI_SCROLL_SPEED", "ui", "ui_scroll_speed") is { Length: > 0 } v
+            ? ParseUiScrollSpeed(v)
+            : Ms2.Formats.Options.UiScrollOptions.DefaultStep;
+        set => uiScrollSpeed = Ms2.Formats.Options.UiScrollOptions.Clamp(value);
+    }
+    static int ParseUiScrollSpeed(string v)
+    {
+        int step = Ms2.Formats.Options.UiScrollOptions.Parse(v, out bool known);
+        return known ? step : Unknown("ui_scroll_speed", v, "1, 2, 3 or 5", Ms2.Formats.Options.UiScrollOptions.DefaultStep, step);
+    }
+    static int? uiScrollSpeed;
+
+    /// <summary>Where <see cref="UiScrollSpeed"/> comes from: MS2_UI_SCROLL_SPEED env, res://local.cfg [ui], or player.</summary>
+    public static Source SourceOfUiScrollSpeed()
+    {
+        if (!string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("MS2_UI_SCROLL_SPEED"))) return Source.Environment;
+        var local = new ConfigFile();
+        return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("ui", "ui_scroll_speed") ? Source.LocalCfg : Source.Player;
+    }
+
+    /// <summary>
     /// Opt-in Discord Rich Presence over the local Discord IPC socket (no proprietary SDK). Off by default;
     /// MS2_DISCORD_PRESENCE=1 or [discord] enabled=true in res://local.cfg or user://settings.cfg turns it on.
     /// Requires a non-empty <see cref="DiscordAppId"/>; without one the feature stays off.
@@ -1420,6 +1446,7 @@ public static class Settings
         minimapWheelZoom = null;
         windowEdgeSnap = null;
         windowAnimation = null;
+        uiScrollSpeed = null;
         tts = null;
         ttsNotices = null;
         ttsChat = null;

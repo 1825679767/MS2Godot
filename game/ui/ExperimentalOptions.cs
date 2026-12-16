@@ -336,6 +336,15 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 _ => null,
             };
         }
+        if (key == UiScrollOptions.Key)
+        {
+            return Settings.SourceOfUiScrollSpeed() switch
+            {
+                Settings.Source.Environment => "Set by the environment (MS2_UI_SCROLL_SPEED).",
+                Settings.Source.LocalCfg => "Set in local.cfg.",
+                _ => null,
+            };
+        }
         if (IsChatKey(key))
             return Settings.SourceOfChatOption(key) == Settings.Source.LocalCfg ? "Set in local.cfg." : null;
         if (Settings.IsCombatOption(key))
@@ -410,6 +419,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "other_effect_opacity" => EffectOpacityOptions.OpacityToIndex(Settings.OtherEffectOpacity),
         "party_support_zones" => EffectOpacityOptions.KeepSupportZonesToIndex(Settings.KeepPartySupportZones),
         WindowMotionOptions.Key => (int)Settings.WindowAnimation,
+        UiScrollOptions.Key => UiScrollOptions.ToIndex(Settings.UiScrollSpeed),
         _ => throw new ArgumentException("no experimental choice " + key),
     };
 
@@ -512,6 +522,13 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 cfg.SetValue("ui", key, WindowMotionOptions.Name(mode));
                 Settings.WindowAnimation = mode;
                 GD.Print($"options: experimental {key} {WindowMotionOptions.Name(mode)}");
+            }
+            else if (key == UiScrollOptions.Key)
+            {
+                int step = UiScrollOptions.FromIndex(index);
+                cfg.SetValue("ui", key, UiScrollOptions.ConfigText(step));
+                Settings.UiScrollSpeed = step;
+                GD.Print($"options: experimental {key} {UiScrollOptions.ConfigText(step)}");
             }
         }
         if (opacityChanged) RendererSettings.ApplyEffectOpacity();

@@ -1399,8 +1399,9 @@ public partial class As3View : Node2D
                     var wp2 = StagePoint(mb.Position);
                     Player.MouseMove(wp2.X, wp2.Y);
                     // GFxMovieEventHandler (gfxmovieeventhandler.cpp:190-199, 447-452), GFxMovieMain::vfunc_30
-                    // (gfxmoviemain.cpp:240-245), InputEventsQueue::AddMouseWheel (sfr_gfx_06f.cpp:104): ±1 per notch.
-                    Player.Wheel(mb.ButtonIndex == MouseButton.WheelUp ? 1 : -1);
+                    // (gfxmoviemain.cpp:240-245), InputEventsQueue::AddMouseWheel (sfr_gfx_06f.cpp:104): ±1 per notch
+                    // in Classic mode, or Settings.UiScrollSpeed steps on scrollable UI controls (exempting map/camera zoom).
+                    Ms2.Ui.UiScrollPolicy.DispatchWheel(Player, mb.ButtonIndex == MouseButton.WheelUp ? 1 : -1, Settings.UiScrollSpeed);
                     break;
                 }
                 var p = StagePoint(mb.Position);

@@ -1021,6 +1021,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         {
             new ChoiceOption(WindowMotionOptions.Key, "m_windowAnimation", "Window animation",
                 "Window open and close motion speed. Applies at once.", WindowMotionOptions.Labels),
+            new ChoiceOption(UiScrollOptions.Key, "m_uiScrollSpeed", "UI scroll speed",
+                "Lines per wheel notch in lists and text. Applies at once.", UiScrollOptions.Labels),
         }),
     };
 
