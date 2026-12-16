@@ -21,9 +21,9 @@ namespace Ms2Godot.Tests;
 /// the held up key steers it under or along) and it is counted apart ("roofed"), not failed.
 /// Trigger ladders (their colliders off until a trigger script turns them on) are taken as on, colliders too.
 /// From each ladder's low rung the jump also leaves back (down key), aside (a side key), and toward the ladder (up and a side
-/// key): the jump's up pass alone skips the bodies of the ladder's stack (NxController.IgnoreClimb), so the back and side
-/// jumps must not go into the ladder, and a jump toward it takes the same path as with no pass skipping the ladder, or,
-/// where that one stalls on the rung, keeps the feet in front of the ladder's plane.
+/// key): the straight jump alone skips the bodies of the ladder's stack (NxController.IgnoreClimb), so the back jump must not
+/// go into the ladder, and a jump aside or toward it (which rises now where it stalled on the rung) does not go through the
+/// stack's meshes where the same jump with no pass skipping them did not.
 /// Fields: MS2_LADDER_FIELDS (comma separated field ids, or "all": every field of the data with a ladder or a rope) or the
 /// default list. Needs MS2_DATA and MS2_NIFXML (or local.cfg). Quits with 0 when every check passes, else 1.
 /// </summary>
@@ -176,19 +176,45 @@ public partial class LadderJumpOffCheck : Node3D
     }
 
     /// <summary>How far past the rung, along the facing <paramref name="face"/>, a jump off the low rung with <paramref name="keys"/>
-    /// carries the feet; NaN (listed) when no jump started.</summary>
-    float Into(string field, Climbables.Climb l, Vector2 keys, Vector3 face)
+    /// carries the feet; NaN (listed) when no jump started. <paramref name="crossed"/>: the capsule's centre went through a
+    /// face of the ladder stack's meshes (its path from frame to frame met one of <paramref name="stack"/>).</summary>
+    float Into(string field, Climbables.Climb l, Vector2 keys, Vector3 face, Rid[] stack, out bool crossed)
     {
+        crossed = false;
         if (Hold(field, l) is not Vector3 rung || !Jump(field, l, rung, keys)) return float.NaN;
         float into = 0;
+        var mid = Vector3.Up * (MoveConfig.Height / 2);
+        var space = GetWorld3D().DirectSpaceState;
         for (int i = 0; i < 400 && pc.State == Player.MoveState.Jump; i++)
         {
+            var from = pc.GlobalPosition + mid;
             Steps(1);
             var d = pc.GlobalPosition - rung;
             into = Mathf.Max(into, d.X * face.X + d.Z * face.Z);
+            if (!crossed && stack != null) crossed = Meets(space, from, pc.GlobalPosition + mid, stack);
         }
         pc.Input2 = Vector2.Zero;
         return into;
+    }
+
+    /// <summary>True when the segment <paramref name="from"/>-<paramref name="to"/> meets a face of one of <paramref name="bodies"/>,
+    /// whatever else lies on it (the other bodies it meets first are excluded and the ray cast again).</summary>
+    static bool Meets(PhysicsDirectSpaceState3D space, Vector3 from, Vector3 to, Rid[] bodies)
+    {
+        if (from.IsEqualApprox(to)) return false;
+        var q = PhysicsRayQueryParameters3D.Create(from, to);
+        q.HitBackFaces = true;
+        var skip = new Godot.Collections.Array<Rid>();
+        for (int k = 0; k < 8; k++)
+        {
+            var hit = space.IntersectRay(q);
+            if (hit.Count == 0) return false;
+            var rid = (Rid)hit["rid"];
+            if (Array.IndexOf(bodies, rid) >= 0) return true;
+            skip.Add(rid);
+            q.Exclude = skip;
+        }
+        return false;
     }
 
     void Jumps(string field)
@@ -232,31 +258,33 @@ public partial class LadderJumpOffCheck : Node3D
                 else fails.Add($"{field} {l.Name}: the jump off its low rung rose {rise:0.##}, want {FullRise}; {noClimb:0.##} with no climbable's mesh in the physics");
             }
             if (l.IsRope) continue;
-            // the other jumps meet the ladders' meshes as before: only the jump's up pass skips the ladder's body, so a jump back
-            // or aside does not go into the ladder, and one with up and a side key (toward the ladder) takes the path it takes
-            // with no pass skipping it. The camera looks along the facing: the up key goes toward the ladder
+            // the other jumps' side and down passes meet the ladders' meshes as before: only the up pass skips the stack's
+            // bodies, so a jump back does not go into the ladder and one aside or toward it does not go through it. The camera
+            // looks along the facing: the up key goes toward the ladder
             var face = Climbables.Direction(l.YawDeg + 180f);
             pc.CameraYaw = Mathf.Atan2(-face.X, -face.Z);
             foreach (var keys in OffKeys)
             {
                 // with the stack's bodies known (the jump's up pass skips them), then without (no pass skips them)
-                float with = Into(field, l, keys, face), bare = with;
+                var stack = l.StackBodies;
+                float with = Into(field, l, keys, face, stack, out bool crossed), bare = with;
                 if (float.IsNaN(with)) continue;
-                if (l.StackBodies != null)
+                bool crossedBare = crossed;
+                if (stack != null)
                 {
-                    var b = l.StackBodies;
                     l.StackBodies = null;
-                    bare = Into(field, l, keys, face);
-                    l.StackBodies = b;
+                    bare = Into(field, l, keys, face, stack, out crossedBare);
+                    l.StackBodies = stack;
                 }
                 off++;
                 maxInto = Mathf.Max(maxInto, with);
-                if (keys.Y <= 0 && with > IntoLimit)
+                // straight back: away from the ladder
+                if (keys == new Vector2(0, -1) && with > IntoLimit)
                     fails.Add($"{field} {l.Name}: the jump off its low rung with keys {keys} went {with:0.##} into the ladder");
-                // a jump that stalls with no pass skipping the ladder (the issue) stays put; it may now go on, but its feet stay in
-                // front of the ladder's own plane (the rung is Extrude out of it): no pass carries them through the ladder
-                if (!float.IsNaN(bare) && Mathf.Abs(with - bare) > 0.5f && with >= Mathf.Abs(l.Extrude))
-                    fails.Add($"{field} {l.Name}: the jump off its low rung with keys {keys} went {with:0.##} into the ladder (its plane {Mathf.Abs(l.Extrude):0.#} in), {bare:0.##} when no pass skips the ladder");
+                // aside or up and aside: the jump now rises where it stalled on the rung, so it may go further (around the
+                // ladder, onto it again), but not through the stack's meshes where the jump with no pass skipping them did not
+                if (crossed && !crossedBare)
+                    fails.Add($"{field} {l.Name}: the jump off its low rung with keys {keys} went through the ladder's meshes ({with:0.##} in, its plane {Mathf.Abs(l.Extrude):0.#}), {bare:0.##} with no pass skipping them and not through");
             }
         }
         total += n;
