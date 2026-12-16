@@ -164,29 +164,38 @@ public sealed class Mount
         return m;
     }
 
-    /// <summary>Plays the sequence of an action type (IDLE, WALK, JUMP_UP, ...) when the mount's kfm has it, by its kf's
-    /// cycle type as every clip runs (<see cref="ClipCache"/>).</summary>
-    public void Play(string type, bool restart = false)
+    readonly Dictionary<string, StringName> animNames = new(StringComparer.Ordinal);
+    StringName AnimName(string key) => animNames.TryGetValue(key, out var sn) ? sn : animNames[key] = key;
+
+    /// <summary>Plays the sequence of an action type (IDLE, WALK, RUN, WATER_SWIM, JUMP_UP, ...) when the mount's kfm has
+    /// it, at <paramref name="speed"/>, by its kf's cycle type as every clip runs (<see cref="ClipCache"/>).</summary>
+    public bool Play(string type, bool restart = false, float speed = 1f)
     {
         var key = Key(type);
-        if (key == null || key == Current && !restart) return;
-        Anim.Play(key, 0.15);
+        if (key == null) return false;
+        if (key == Current && !restart) return false;
+        Anim.Play(AnimName(key), 0.15, speed);
+        Anim.SpeedScale = 1f;
         if (restart) Anim.Seek(0, true);
         Current = key;
+        return true;
     }
 
     /// <summary>
-    /// PCBase::PlayAnimation(name, 1, false, false) on the ridee, as Ridee::vfunc_123 plays its idleXMotion / runXMotion and
-    /// StateTriggerFollowNpc::vfunc_3 the npc's sequence (stateemotionidle.cpp:551-559): the kfm sequence of that name by its
-    /// kf's own cycle type (<see cref="ClipCache"/>), not started again while it is the one playing. False when the mount's
-    /// kfm has no sequence of the name (nothing plays, as GetSequenceData finds none).
+    /// PCBase::PlayAnimation(name, speed, restart, false) on the ridee, as Ridee::vfunc_123 plays its idleXMotion /
+    /// runXMotion and StateTriggerFollowNpc::vfunc_3 the npc's sequence (stateemotionidle.cpp:551-559): the kfm sequence
+    /// of that name by its kf's own cycle type (<see cref="ClipCache"/>), not started again while it is the one playing
+    /// unless <paramref name="restart"/> is set. False when the mount's kfm has no sequence of the name (nothing plays,
+    /// as GetSequenceData finds none).
     /// </summary>
-    public bool PlaySequence(string seq)
+    public bool PlaySequence(string seq, bool restart = false, float speed = 1f)
     {
         var key = SequenceKey(seq);
         if (key == null) return false;
-        if (key == Current) return true;
-        Anim.Play(key, 0.15);
+        if (key == Current && !restart) return true;
+        Anim.Play(AnimName(key), 0.15, speed);
+        Anim.SpeedScale = 1f;
+        if (restart) Anim.Seek(0, true);
         Current = key;
         return true;
     }
@@ -623,6 +632,8 @@ public partial class Player
     public event Action RunXNoEp;
 
     bool walkRunX, landRunX;
+    float mountAnimSpeed = 1f, riderMountSpeed = 1f;
+    bool mountWalkMode;
     double runXEpAt = double.NegativeInfinity, runXNoticeAt = double.NegativeInfinity;
     double runFxUntil = double.NegativeInfinity, runFx2Until = double.NegativeInfinity;
 
@@ -630,6 +641,8 @@ public partial class Player
     void ResetRunX()
     {
         RunX = walkRunX = landRunX = false;
+        mountAnimSpeed = riderMountSpeed = 1f;
+        mountWalkMode = false;
         runXEpAt = runXNoticeAt = runFxUntil = runFx2Until = double.NegativeInfinity;
     }
 
@@ -727,7 +740,13 @@ public partial class Player
         if (!SkillSequencePlaying()) MountStateAnimation(m);
         var (rs, rsub) = RideeStateIds;
         var key = Anims?.Sequence(Ms2.Net.Replay.StateRideAnim.For(rs, rsub, m.Data.Rider, RunX));
-        if (key != null && key != CurrentAnim) PlaySequence(key, 1f, false);
+        // StateRide::vfunc_9 (@0x1417d9a70, statemanager.cpp:1131-1155): plays the rider's run sequence at the ridee's AnimSpeed
+        float riderSpeed = State is MoveState.Walk or MoveState.Swim ? mountAnimSpeed : 1f;
+        if (key != null && (key != CurrentAnim || riderSpeed != riderMountSpeed))
+        {
+            PlaySequence(key, riderSpeed, false);
+            riderMountSpeed = riderSpeed;
+        }
     }
 
     void MountStateAnimation(Mount m)
@@ -735,23 +754,64 @@ public partial class Player
         switch (State)
         {
             case MoveState.Walk:
-                if (walkRunX) m.PlaySequence(m.Data.RunXMotion); else m.Play("WALK");
+            {
+                // StateWalk::vfunc_9 (@0x141800580, statewalk.cpp:337-372) on a Ridee (class 0x6200045):
+                // vfunc_10(vfunc_95, Ridee::GetRunSpeed, m_unk_180.m_y, 1, 0) via Ridee::vfunc_115 -> PC::vfunc_115
+                float scaleRate = Ms2.Net.Replay.RemotePcStates.ScaleRate(BuffScaleA8, 1f);
+                float rate = Ms2.Net.Replay.OwnMoveSpeed.MountWalkGait(
+                    RatedSpeed(baseSpeed), RunRideSpeed() * 100f, m.Data.WalkSpeed * 100f,
+                    scaleRate, WalkMode, walkRunX, out bool isRun);
+                bool rateChanged = MoveSpeed.RideeRate != walkSpeedRate || scaleRate != walkScaleRate
+                    || WalkMode != mountWalkMode || rate != mountAnimSpeed;
+                bool played = walkRunX
+                    ? m.PlaySequence(m.Data.RunXMotion, restart: rateChanged, speed: rate)
+                    : m.Play(isRun ? "RUN" : "WALK", restart: rateChanged, speed: rate);
+                if (played)
+                {
+                    walkSpeedRate = MoveSpeed.RideeRate;
+                    walkScaleRate = scaleRate;
+                    mountWalkMode = WalkMode;
+                }
+                mountAnimSpeed = rate;
                 break;
+            }
             case MoveState.Swim:
-                if (SwimRunX) m.PlaySequence(m.Data.RunXMotion); else m.Play("WALK");
+            {
+                // StateSwim::vfunc_9 (@0x1417fac90, stateswim.cpp:228-260): water-runners use row runSpeed and RUN/runXMotion;
+                // swimming mounts use swimSpeed and WATER_SWIM (0x31)
+                float scaleRate = Ms2.Net.Replay.RemotePcStates.ScaleRate(BuffScaleA8, 1f);
+                float rate = Ms2.Net.Replay.OwnMoveSpeed.MountSwimGait(
+                    RatedSpeed(baseSpeed), m.Data.RunSpeed * 100f, m.Data.SwimSpeed * 100f,
+                    m.Data.WalkSpeed * 100f, scaleRate, WaterRunner);
+                bool rateChanged = MoveSpeed.RideeRate != walkSpeedRate || scaleRate != walkScaleRate
+                    || rate != mountAnimSpeed;
+                bool played = SwimRunX
+                    ? m.PlaySequence(m.Data.RunXMotion, restart: rateChanged, speed: rate)
+                    : m.Play(WaterRunner ? "RUN" : "WATER_SWIM", restart: rateChanged, speed: rate);
+                if (played)
+                {
+                    walkSpeedRate = MoveSpeed.RideeRate;
+                    walkScaleRate = scaleRate;
+                }
+                mountAnimSpeed = rate;
                 break;
+            }
             case MoveState.Jump:
+                mountAnimSpeed = 1f;
                 bool up = jumpTime < jumpApex;
                 if (jumpSub == 0x27) m.Play(up ? "STUNT_JUMP_UP" : "STUNT_JUMP_DOWN");
                 else m.Play(up ? "JUMP_UP" : "JUMP_DOWN");
                 break;
             case MoveState.Fall:
+                mountAnimSpeed = 1f;
                 m.Play("JUMP_DOWN");
                 break;
             case MoveState.Land:
+                mountAnimSpeed = 1f;
                 if (stateTime < 0.05f) m.Play(landRunX ? "STUNT_JUMP_LAND" : "JUMP_LAND", restart: true);
                 break;
             case MoveState.Idle:
+                mountAnimSpeed = 1f;
                 if (RunX) m.PlaySequence(m.Data.IdleXMotion); else m.Play("IDLE");
                 break;
         }

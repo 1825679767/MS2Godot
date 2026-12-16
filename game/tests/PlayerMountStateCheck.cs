@@ -140,6 +140,62 @@ public partial class PlayerMountStateCheck : Node3D
             $"no name end: state {pc.State}, ridee {pc.RideeStateIds.State:x}, mount {m.Current} (want {mountIdle})");
         Expect(pc.Mount == m, "no name: rode off");
         GD.Print($"player mount state: riding {m.Data.Id}, 7 refused states kept {mountIdle} / {riderIdle}; emotion {land} on the mount, rider {riderPose}");
+        MountGaitSpeeds(m);
         pc.RideOff();
+    }
+
+    /// <summary>
+    /// StateWalk::vfunc_9 (@0x141800580, statewalk.cpp:356-372) on a Ridee: mount animation playback speed scales with
+    /// movement speed buffs, slows, and walk gait (Ridee::vfunc_115 -> PC::vfunc_115, ridee.cpp:862-865).
+    /// </summary>
+    void MountGaitSpeeds(Mount m)
+    {
+        static long[] MountStatRow(long mountSpeed)
+        {
+            var row = new long[Ms2.Net.Replay.MoveSpeedRate.StatCount];
+            row[Ms2.Net.Replay.MoveSpeedRate.MovementSpeedStat] = 100;
+            row[Ms2.Net.Replay.MoveSpeedRate.MountSpeedStat] = mountSpeed;
+            return row;
+        }
+        float run = m.Data.RunSpeed * 100f, walk = m.Data.WalkSpeed * 100f;
+        pc.MoveSpeed.Apply(MountStatRow(100));
+        pc.WalkMode = false;
+        pc.Input2 = new Vector2(0, 1);
+        Steps(5);
+        double normalSpeed = m.Anim.GetPlayingSpeed();
+        float wantNormal = Ms2.Net.Replay.OwnMoveSpeed.MountWalkGait(run, run, walk, 1f, false, false, out _);
+        Expect(pc.State == Player.MoveState.Walk && Mathf.Abs((float)normalSpeed - wantNormal) < 0.02f,
+            $"mount gait 100%: state {pc.State}, playing {normalSpeed:F3}, want {wantNormal:F3}");
+
+        // 150% mount speed buff
+        pc.MoveSpeed.Apply(MountStatRow(150));
+        Steps(3);
+        double buffSpeed = m.Anim.GetPlayingSpeed();
+        float wantBuff = Ms2.Net.Replay.OwnMoveSpeed.MountWalkGait(run * 1.5f, run, walk, 1f, false, false, out _);
+        Expect(Mathf.Abs((float)buffSpeed - wantBuff) < 0.02f,
+            $"mount gait 150%: playing {buffSpeed:F3}, want {wantBuff:F3}");
+
+        // 60% mount speed slow
+        pc.MoveSpeed.Apply(MountStatRow(60));
+        Steps(3);
+        double slowSpeed = m.Anim.GetPlayingSpeed();
+        float wantSlow = Ms2.Net.Replay.OwnMoveSpeed.MountWalkGait(run * 0.6f, run, walk, 1f, false, false, out _);
+        Expect(Mathf.Abs((float)slowSpeed - wantSlow) < 0.02f,
+            $"mount gait 60%: playing {slowSpeed:F3}, want {wantSlow:F3}");
+
+        // WalkMode with 50% mount speed slow (effective = 0.5 * walk)
+        pc.MoveSpeed.Apply(MountStatRow(50));
+        pc.WalkMode = true;
+        Steps(3);
+        double walkSlowSpeed = m.Anim.GetPlayingSpeed();
+        float wantWalkSlow = Ms2.Net.Replay.OwnMoveSpeed.MountWalkGait(walk * 0.5f, run, walk, 1f, true, false, out _);
+        Expect(Mathf.Abs((float)walkSlowSpeed - wantWalkSlow) < 0.02f,
+            $"mount gait walk+50%: playing {walkSlowSpeed:F3}, want {wantWalkSlow:F3}");
+
+        GD.Print($"player mount gait: 100%={normalSpeed:F3} (want {wantNormal:F3}), 150%={buffSpeed:F3} (want {wantBuff:F3}), 60%={slowSpeed:F3} (want {wantSlow:F3}), walk50%={walkSlowSpeed:F3} (want {wantWalkSlow:F3})");
+        pc.Input2 = Vector2.Zero;
+        pc.WalkMode = false;
+        pc.MoveSpeed.Apply(MountStatRow(100));
+        Steps(3);
     }
 }
