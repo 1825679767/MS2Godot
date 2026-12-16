@@ -20,6 +20,7 @@ public sealed class Climbables
         public float Extrude;         // ExtrudeOffset
         public bool Usable;           // Climbable (0x4df0c0de); a rope / ladder trigger event sets it (world/FieldTriggers)
         public FieldEntity Entity;
+        public Rid Body;              // the body of its NIF meshes (FieldBuilder.ClimbBodies); none when it has no mesh
         public Vector3 Base => Position + Direction(YawDeg) * Extrude;
     }
 
@@ -32,14 +33,18 @@ public sealed class Climbables
         return FieldBuilder.ToGodotPoint(new Vec3(Math.Sin(r), -Math.Cos(r), 0));
     }
 
-    public static Climbables From(FieldMap map)
+    /// <summary>A ladder or rope entity: a model with the Ladder or Rope mixin.</summary>
+    public static bool IsClimbable(FieldEntity e) =>
+        e.HasMixin("Ladder") || e.ModelName == "Ladder" || e.HasMixin("Rope") || e.ModelName == "Rope";
+
+    public static Climbables From(FieldMap map, IReadOnlyDictionary<FieldEntity, FieldBody> bodies = null)
     {
         var c = new Climbables();
         foreach (var e in map.Entities)
         {
+            if (!IsClimbable(e)) continue;
             bool ladder = e.HasMixin("Ladder") || e.ModelName == "Ladder";
             bool rope = e.HasMixin("Rope") || e.ModelName == "Rope";
-            if (!ladder && !rope) continue;
             c.All.Add(new Climb
             {
                 Name = e.Name,
@@ -49,6 +54,7 @@ public sealed class Climbables
                 Extrude = (float)e.Number("ExtrudeOffset"),
                 Usable = e.Bool("Climbable"),
                 Entity = e,
+                Body = bodies != null && bodies.TryGetValue(e, out var b) ? b.Rid : default,
             });
         }
         return c;

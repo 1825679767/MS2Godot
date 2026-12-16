@@ -789,6 +789,7 @@ public partial class Player : CharacterBody3D
         // StateFall::vfunc_5 unless it is the land (statefall.cpp:133-143)
         if ((old == MoveState.Jump && s is not (MoveState.Fall or MoveState.Land)) || (old == MoveState.Fall && s != MoveState.Land))
             fallStartY = float.NaN;
+        if (old == MoveState.Jump && nx != null) nx.IgnoreClimb = default;   // the jump off a ladder (LadderUpdate) has ended
         if (old == MoveState.Jump) { jumping = false; baseSpeed = jumpSavedSpeed; StateChangeOut?.Invoke(1, 6, new Vector3(GlobalPosition.X, -GlobalPosition.Z, GlobalPosition.Y)); }   // StateJump::vfunc_5 (statejump.cpp:157: SendStateChange(1, 6))
         if (old == MoveState.Ladder) { ladder = null; ClearHitReport(); }   // StateLadder::vfunc_5 clears the hit report
         if (old == MoveState.Rope) rope = null;
@@ -1276,7 +1277,12 @@ public partial class Player : CharacterBody3D
             var d = WorldDir(rawInput);
             if (rawInput.X == 0 && rawInput.Y > 0) d = Vector3.Zero;
             moveDir = d == Vector3.Zero ? Vector3.Zero : MoveInputDir(rawInput);
+            var off = ladder.Body;
             StartJump(d, d != Vector3.Zero, 0x21);
+            // the jump rises through the ladders' meshes until it ends (NxController.IgnoreClimb): the rung puts the
+            // capsule 5 into its own ladder's mesh and 4 under the next segment's bottom face, where a straight jump
+            // stalls in the sweep's skin and the held up key takes the same rung again (GitHub issue #158)
+            if (nx != null) nx.IgnoreClimb = off;
             return;
         }
         if (LadderOff && Ray(GlobalPosition, Vector3.Down, MoveConfig.UnlimitedRay, GroundGroups) != null) { Enter(MoveState.Fall); return; }

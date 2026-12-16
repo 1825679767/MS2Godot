@@ -194,6 +194,12 @@ public sealed partial class FieldBuilder
 
     /// <summary>The colliders of every trigger mesh entity that has any (<see cref="TriggerCollider"/>).</summary>
     public readonly Dictionary<FieldEntity, TriggerCollider> TriggerColliders = new();
+    /// <summary>
+    /// The body holding the NIF PhysX meshes of the field's ladder and rope entities (one per collision group, the chunk
+    /// bodies' layers), by entity: a jump off a ladder passes through them (NxController.IgnoreClimb, GitHub issue #158).
+    /// A climbable whose colliders have a body of their own (a trigger mesh) names that one.
+    /// </summary>
+    public readonly Dictionary<FieldEntity, FieldBody> ClimbBodies = new();
 
     /// <summary>
     /// A trigger object whose event fades the entity and switches its colliders (TriggerObject::Create,
@@ -1416,6 +1422,15 @@ public sealed partial class FieldBuilder
             return body;
         }
 
+        // the ladders' and ropes' meshes: one body per group, on the layers a chunk of that group has (ClimbBodies)
+        var climbBodies = new Dictionary<int, FieldBody>();
+        FieldBody ClimbBody(int group)
+        {
+            if (!climbBodies.TryGetValue(group, out var cb))
+                climbBodies[group] = cb = group != 0 ? bodies.Create(1u << group, 0, group) : bodies.Create(1, 1, 0);
+            return cb;
+        }
+
         // the copies that receive no sun shadow (ShadowReceivers): their meshes (opaque and blended) draw in groups of their
         // own whose ms2_receive instance uniform (field_lit.gdshader) is 0; world/FieldProps does the same for its entities
         var notReceiving = ShadowReceivers.NotReceiving(map.Entities, ShadowLevel);
@@ -1592,9 +1607,11 @@ public sealed partial class FieldBuilder
                 // when the first shape comes, in the group it has at field load: the PropCollisionGroup for the NIF's
                 // meshes, 9 for the GeneratePhysX box (one or the other, never both: see below)
                 TriggerCollider tc = null;
+                bool climb = Movement.Climbables.IsClimbable(e);
                 FieldBody Body(int at)
                 {
-                    if (!trigger && !vibrate && !banner && !lift && !swaps && !searchable) return Chunk(e.Position, at);
+                    if (!trigger && !vibrate && !banner && !lift && !swaps && !searchable)
+                        return climb ? ClimbBodies[e] = ClimbBody(at) : Chunk(e.Position, at);
                     if (tc == null)
                     {
                         tc = new TriggerCollider { Group = group, Overlap = twoSided };
@@ -1606,6 +1623,7 @@ public sealed partial class FieldBuilder
                         else if (swaps) InteractColliders[e] = new InteractCollider { A = tc };
                         else SearchIndexColliders[e] = tc;
                     }
+                    if (climb) ClimbBodies[e] = tc.Body;
                     return tc.Body;
                 }
                 int nifShapes = me?.Collision.Count ?? 0;
