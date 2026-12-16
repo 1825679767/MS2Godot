@@ -28,8 +28,9 @@ public static class FlashLimiter
     /// <summary>Minimum mean texture luminance (0..1) considered a bright flash mask (dark/black fades stay untouched).</summary>
     public const float BrightMaskThreshold = 0.5f;
 
-    /// <summary>Maximum full-screen luminance change per second when ReduceFlashing is enabled (0.60/s = 0.01/frame at 60 fps).</summary>
-    public const float MaxLuminanceDeltaPerSec = 0.60f;
+    /// <summary>Maximum full-screen luminance change per second when ReduceFlashing is enabled (0.45/s = 0.0075/frame at 60 fps,
+    /// strictly below WCAG 2.3.1's 3 general flashes/s threshold even under worst-case oscillation).</summary>
+    public const float MaxLuminanceDeltaPerSec = 0.45f;
 
     /// <summary>Maximum opacity (0..1) of a full-screen bright white flash overlay when ReduceFlashing is enabled.</summary>
     public const float MaxBrightMaskAlpha = 0.35f;
@@ -38,7 +39,7 @@ public static class FlashLimiter
     public const float MaxChaosBoost = 8.0f;
 
     /// <summary>Maximum RGB luminance change per second for ChaosLightEffect when ReduceFlashing is enabled.</summary>
-    public const float MaxChaosLuminanceDeltaPerSec = 0.60f;
+    public const float MaxChaosLuminanceDeltaPerSec = 0.45f;
 
     /// <summary>Maximum dimmer intensity and ramp rate for sudden CLightEffect point-light bursts.</summary>
     public const float MaxEffectLightDimmer = 1.5f;
@@ -121,6 +122,8 @@ public static class FlashLimiter
     public struct ScreenMaskLimiter
     {
         float currentBlend;
+        float lastMaskLum;
+        float excursionDebt;
         bool initialized;
 
         /// <summary>True while a bright mask is still smoothly fading down to 0 after the underlying effect ended.</summary>
@@ -129,26 +132,50 @@ public static class FlashLimiter
         /// <summary>Last returned blend value (0..1).</summary>
         public float Current => currentBlend;
 
+        /// <summary>Carries luminance state over from a replaced outgoing <see cref="ScreenMaskLimiter"/> so consecutive
+        /// full-screen masks never hard-cut to 0 in a single frame or reset the sliding 1-second flash-excursion budget.</summary>
+        public void CarryFrom(in ScreenMaskLimiter prev, float nextMaskLuminance)
+        {
+            float prevEffLum = prev.currentBlend * MathF.Max(prev.lastMaskLum, 0.1f);
+            float denom = MathF.Max(nextMaskLuminance, 0.1f);
+            currentBlend = IsBrightMask(nextMaskLuminance)
+                ? Math.Clamp(prevEffLum / denom, 0f, MaxBrightMaskAlpha)
+                : Math.Clamp(prev.currentBlend, 0f, 1f);
+            lastMaskLum = nextMaskLuminance;
+            excursionDebt = prev.excursionDebt;
+            initialized = true;
+        }
+
         /// <summary>Steps one frame: passes raw blend through unchanged when off or for dark masks; caps peak alpha and
-        /// rate-limits luminance delta per frame for bright masks when <paramref name="reduceFlashing"/> is enabled.</summary>
+        /// rate-limits luminance delta per frame (plus a sliding 1-second excursion budget) for bright masks when
+        /// <paramref name="reduceFlashing"/> is enabled.</summary>
         public float Step(float rawBlend, float maskLuminance, float dt, bool reduceFlashing)
         {
             float clampedRaw = Math.Clamp(rawBlend, 0f, 1f);
+            lastMaskLum = maskLuminance;
             if (!reduceFlashing || !IsBrightMask(maskLuminance))
             {
                 currentBlend = clampedRaw;
+                excursionDebt = 0f;
                 initialized = true;
                 return currentBlend;
             }
             if (!initialized)
             {
                 currentBlend = 0f;
+                excursionDebt = 0f;
                 initialized = true;
             }
+            float clampedDt = Math.Clamp(dt, 0f, 0.1f);
+            excursionDebt = MathF.Max(0f, excursionDebt - MaxLuminanceDeltaPerSec * clampedDt);
+            float remainingBudget = MathF.Max(0f, MaxLuminanceDeltaPerSec - excursionDebt);
             float target = MathF.Min(clampedRaw, MaxBrightMaskAlpha);
-            float maxDelta = MaxLuminanceDeltaPerSec * Math.Clamp(dt, 0f, 0.1f);
-            float maxBlendStep = maxDelta / MathF.Max(maskLuminance, 0.1f);
-            currentBlend = MoveTowards(currentBlend, target, maxBlendStep);
+            float maxDelta = MathF.Min(MaxLuminanceDeltaPerSec * clampedDt, remainingBudget);
+            float denom = MathF.Max(maskLuminance, 0.1f);
+            float maxBlendStep = maxDelta / denom;
+            float next = MoveTowards(currentBlend, target, maxBlendStep);
+            excursionDebt += MathF.Abs(next - currentBlend) * denom;
+            currentBlend = next;
             return currentBlend;
         }
     }

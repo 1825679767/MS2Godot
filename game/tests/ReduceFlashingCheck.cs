@@ -81,19 +81,21 @@ public partial class ReduceFlashingCheck : Node
         const double dt = 1.0 / 60.0;
         const float bgLum = 0.15f;
 
-        List<(float Blend, float Lum, float Delta)> StepScreenMask(bool reduce)
+        List<(float Blend, float Lum, float Delta)> StepScreenMask(bool reduce, out bool computedWhileOff)
         {
             Settings.ReduceFlashing = reduce;
             var node = new ScreenMaskEffectNode(flashParam, packs);
             AddChild(node);
             var rows = new List<(float Blend, float Lum, float Delta)>();
             float prevLum = bgLum;
-            for (int f = 1; f <= 80; f++)
+            computedWhileOff = false;
+            for (int f = 1; f <= 95; f++)
             {
                 if (!IsInstanceValid(node) || node.IsQueuedForDeletion()) break;
                 node._Process(dt);
+                if (!reduce && f == 1) computedWhileOff = node.LuminanceComputed;
                 float b = node.ShownBlend;
-                float lum = FlashLimiter.CompositeLuminance(bgLum, node.MaskLuminance, b);
+                float lum = FlashLimiter.CompositeLuminance(bgLum, maskLum, b);
                 rows.Add((b, lum, lum - prevLum));
                 prevLum = lum;
             }
@@ -101,8 +103,9 @@ public partial class ReduceFlashingCheck : Node
             return rows;
         }
 
-        var before = StepScreenMask(reduce: false);
-        var after = StepScreenMask(reduce: true);
+        var before = StepScreenMask(reduce: false, out bool computedWhileOff);
+        Check(!computedWhileOff, "default-OFF ScreenMaskEffectNode does not scan TGA luminance");
+        var after = StepScreenMask(reduce: true, out _);
 
         float beforePeak = bgLum, beforeMaxDl = 0f;
         foreach (var r in before) { beforePeak = MathF.Max(beforePeak, r.Lum); beforeMaxDl = MathF.Max(beforeMaxDl, MathF.Abs(r.Delta)); }
@@ -130,8 +133,43 @@ public partial class ReduceFlashingCheck : Node
         Check(beforePeak >= 0.90f, $"before flash peakL >= 0.90 ({beforePeak:0.000})");
         Check(beforeMaxDl >= 0.20f, $"before flash max|dL| >= 0.20 ({beforeMaxDl:0.000})");
         Check(afterPeak <= 0.46f, $"after flash peakL <= 0.46 ({afterPeak:0.000})");
-        Check(afterMaxDl <= 0.011f, $"after flash max|dL| <= 0.011 ({afterMaxDl:0.000})");
+        Check(afterMaxDl <= 0.008f, $"after flash max|dL| <= 0.008 ({afterMaxDl:0.000})");
         Check(after.Count > 0 && MathF.Abs(after[^1].Lum - bgLum) < 0.002f, $"after flash decays smoothly to bgLum ({(after.Count > 0 ? after[^1].Lum : -1f):0.000})");
+
+        // Consecutive replaced ScreenMaskEffectNode handoff: zero 1-frame snap to 0
+        Settings.ReduceFlashing = true;
+        var m1 = new ScreenMaskEffectNode(flashParam, packs);
+        AddChild(m1);
+        for (int f = 0; f < 15; f++) m1._Process(dt);
+        float blendBeforeReplace = m1.ShownBlend;
+        var m2 = new ScreenMaskEffectNode(flashParam, packs, m1.LimiterState);
+        m1.QueueFree();
+        AddChild(m2);
+        float blendAtReplace = m2.ShownBlend;
+        m2._Process(dt);
+        float blendAfterStep = m2.ShownBlend;
+        m2.QueueFree();
+        Check(blendBeforeReplace > 0.10f && MathF.Abs(blendAtReplace - blendBeforeReplace) < 1e-4f,
+            $"consecutive mask carry-over preserves blend ({blendBeforeReplace:0.000} -> {blendAtReplace:0.000})");
+        Check(MathF.Abs(blendAfterStep - blendBeforeReplace) <= 0.009f,
+            $"consecutive mask step stays rate-limited ({blendBeforeReplace:0.000} -> {blendAfterStep:0.000})");
+
+        // Central FieldLights CLightEffect ramp + immediate restore on toggle-OFF mid-ramp
+        var lightSet = FieldLightSet.Read(Array.Empty<FieldEntity>());
+        FieldLights.Add(lightSet, 1f);
+        var lp = new EffectLightParam { Dimmer = 4.0f };
+        Settings.ReduceFlashing = true;
+        var fl = FieldLights.Start(lp, new Ms2.Formats.Model.Vec3(0, 0, 0));
+        Check(fl != null && FieldLights.ShownEffectDimmer(fl) == 0f, $"CLightEffect starts at 0 dimmer when ReduceFlashing is on (got {FieldLights.ShownEffectDimmer(fl):0.000})");
+        for (int f = 0; f < 10; f++) FieldLights.TickEffects((float)dt);
+        float midDimmer = FieldLights.ShownEffectDimmer(fl);
+        Check(midDimmer > 0.1f && midDimmer < 1.0f, $"CLightEffect ramps gently mid-flash ({midDimmer:0.000})");
+        Settings.ReduceFlashing = false;
+        FieldLights.TickEffects((float)dt);
+        float restoredDimmer = FieldLights.ShownEffectDimmer(fl);
+        Check(MathF.Abs(restoredDimmer - 4.0f) < 1e-3f, $"toggling ReduceFlashing OFF mid-ramp restores full dimmer ({restoredDimmer:0.000})");
+        FieldLights.End(fl);
+        FieldLights.Clear(lightSet);
 
         // ChaosLightEffect 3Hz blink check BEFORE vs AFTER
         var chaosPart = new EffectPart

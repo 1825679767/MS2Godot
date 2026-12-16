@@ -89,8 +89,49 @@ public sealed class FlashLimiterTests
         Assert.That(before.MaxStep, Is.GreaterThan(0.20f), "unclamped flash jumps sharply per frame");
 
         Assert.That(after.PeakLum, Is.LessThanOrEqualTo(0.46f), "clamped flash caps full-screen peak luminance");
-        Assert.That(after.MaxStep, Is.LessThanOrEqualTo(0.011f), "clamped flash caps luminance delta per 60fps frame");
+        Assert.That(after.MaxStep, Is.LessThanOrEqualTo(0.008f), "clamped flash caps luminance delta per 60fps frame (<= 0.45/s)");
         Assert.That(after.Curve[^1], Is.EqualTo(bgLum).Within(0.002f), "clamped flash decays smoothly back to scene luminance");
+    }
+
+    [Test]
+    public void ConsecutiveReplacedScreenMasksCarryOverWithoutSnapAndStayUnderWcag3FlashesPerSec()
+    {
+        Assert.That(FlashLimiter.MaxLuminanceDeltaPerSec, Is.LessThanOrEqualTo(0.50f), "strictly below WCAG 3 flashes/s boundary");
+        const float dt = 1f / 60f;
+        const float bgLum = 0.15f;
+        const float maskLum = 1.0f;
+
+        var lim = new FlashLimiter.ScreenMaskLimiter();
+        float prevLum = bgLum, maxStep = 0f;
+        var window = new Queue<(float Time, float Delta)>();
+        float windowSum = 0f, maxWindowExcursion = 0f;
+
+        // Spawn a fresh bright mask every 10 frames (6 Hz) for 3 seconds, handing off limiter state across replacements.
+        for (int f = 1; f <= 180; f++)
+        {
+            if (f > 1 && f % 10 == 1)
+            {
+                var next = new FlashLimiter.ScreenMaskLimiter();
+                next.CarryFrom(lim, maskLum);
+                lim = next;
+            }
+            float raw = (f % 10) is >= 1 and <= 5 ? 1f : 0f;
+            float b = lim.Step(raw, maskLum, dt, reduceFlashing: true);
+            float lum = FlashLimiter.CompositeLuminance(bgLum, maskLum, b);
+            float d = MathF.Abs(lum - prevLum);
+            maxStep = MathF.Max(maxStep, d);
+            prevLum = lum;
+
+            float t = f * dt;
+            window.Enqueue((t, d));
+            windowSum += d;
+            while (window.Count > 0 && t - window.Peek().Time > 1.0f) windowSum -= window.Dequeue().Delta;
+            maxWindowExcursion = MathF.Max(maxWindowExcursion, windowSum);
+        }
+
+        Assert.That(maxStep, Is.LessThanOrEqualTo(0.008f), "replaced consecutive masks must never hard-cut to 0 in 1 frame");
+        // WCAG 2.3.1 general flash = opposing 0.10 luminance pair (0.20 excursion); 3 flashes/s = 0.60/s
+        Assert.That(maxWindowExcursion, Is.LessThan(0.50f), "cumulative 1s luminance excursion stays strictly below 3 general flashes/s");
     }
 
     [Test]

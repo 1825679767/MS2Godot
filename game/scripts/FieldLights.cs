@@ -402,15 +402,107 @@ public static class FieldLights
         RenderingServer.GlobalShaderParameterSet(ownName, v);
     }
 
-    /// <summary>Rewrites the effect lights' rows and the count: the field's lights keep theirs.</summary>
-    static void Refresh()
+    // Accessibility ReduceFlashing state for effect lights (CLightEffect from CombatLayer and RegionSkills): fixed arrays, zero allocation.
+    static FieldLightSet trackedEffectSet;
+    static readonly FieldLight[] trackedEffects = new FieldLight[MaxLights];
+    static readonly float[] effectTargetDimmer = new float[MaxLights];
+    static readonly float[] effectShownDimmer = new float[MaxLights];
+    static bool anyEffectClamped;
+
+    /// <summary>Smoothly ramps active CLightEffect point lights when <see cref="Settings.ReduceFlashing"/> is enabled
+    /// (covering both CombatLayer and RegionSkills effect lights), and immediately restores full dimmers if ReduceFlashing
+    /// is toggled off mid-ramp. Zero allocation and no-op when ReduceFlashing is off.</summary>
+    public static void TickEffects(float dt)
     {
-        int n = Math.Min(current.Lights.Count, MaxLights), top = n;
+        if (current == null) return;
+        if (!ReferenceEquals(trackedEffectSet, current))
+        {
+            Array.Clear(trackedEffects);
+            trackedEffectSet = current;
+            anyEffectClamped = false;
+        }
+        bool reduce = Settings.ReduceFlashing;
+        if (!reduce && !anyEffectClamped) return;
+        bool changed = false;
         for (int i = 0; i < current.Effects.Length; i++)
         {
             var l = current.Effects[i];
-            if (l == null) { ClearLight(n + i); continue; }
-            PutLight(n + i, l, scale);
+            if (l == null) continue;
+            if (!ReferenceEquals(trackedEffects[i], l))
+            {
+                trackedEffects[i] = l;
+                effectTargetDimmer[i] = l.Dimmer;
+                effectShownDimmer[i] = reduce ? 0f : l.Dimmer;
+                changed = true;
+            }
+            float next = reduce
+                ? Ms2.Ui.Accessibility.FlashLimiter.EffectLightDimmer(effectShownDimmer[i], effectTargetDimmer[i], dt, true)
+                : effectTargetDimmer[i];
+            if (MathF.Abs(next - effectShownDimmer[i]) > 1e-4f)
+            {
+                effectShownDimmer[i] = next;
+                changed = true;
+            }
+        }
+        if (!reduce && anyEffectClamped) changed = true;
+        if (changed) Refresh();
+    }
+
+    /// <summary>Dimmer currently published for an active effect light (checks).</summary>
+    internal static float ShownEffectDimmer(FieldLight l)
+    {
+        if (current == null || l == null) return 0f;
+        for (int i = 0; i < current.Effects.Length; i++)
+            if (ReferenceEquals(current.Effects[i], l)) return effectShownDimmer[i];
+        return 0f;
+    }
+
+    /// <summary>Rewrites the effect lights' rows and the count: the field's lights keep theirs.</summary>
+    static void Refresh()
+    {
+        if (!ReferenceEquals(trackedEffectSet, current))
+        {
+            Array.Clear(trackedEffects);
+            trackedEffectSet = current;
+            anyEffectClamped = false;
+        }
+        int n = Math.Min(current.Lights.Count, MaxLights), top = n;
+        bool reduce = Settings.ReduceFlashing;
+        anyEffectClamped = false;
+        for (int i = 0; i < current.Effects.Length; i++)
+        {
+            var l = current.Effects[i];
+            if (l == null)
+            {
+                trackedEffects[i] = null;
+                effectTargetDimmer[i] = effectShownDimmer[i] = 0f;
+                ClearLight(n + i);
+                continue;
+            }
+            if (!ReferenceEquals(trackedEffects[i], l))
+            {
+                trackedEffects[i] = l;
+                effectTargetDimmer[i] = l.Dimmer;
+                effectShownDimmer[i] = reduce ? 0f : l.Dimmer;
+            }
+            else if (l.Dimmer != effectTargetDimmer[i])
+            {
+                effectTargetDimmer[i] = l.Dimmer;
+                if (!reduce) effectShownDimmer[i] = l.Dimmer;
+            }
+            if (reduce)
+            {
+                anyEffectClamped = true;
+                float saved = l.Dimmer;
+                l.Dimmer = effectShownDimmer[i];
+                PutLight(n + i, l, scale);
+                l.Dimmer = saved;
+            }
+            else
+            {
+                effectShownDimmer[i] = l.Dimmer;
+                PutLight(n + i, l, scale);
+            }
             top = n + i + 1;
         }
         Publish(top);

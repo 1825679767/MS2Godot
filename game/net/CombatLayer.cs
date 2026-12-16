@@ -324,7 +324,7 @@ void fragment() {
     /// unattached entity already lights is STILL-OPEN, so here the light starts at the delay.</summary>
     sealed class LiveLight
     {
-        public EffectLightParam Param; public Ms2.Formats.Model.Vec3 Pos; public float Born, Start, End, CurrentDimmer; public FieldLight Light;
+        public EffectLightParam Param; public Ms2.Formats.Model.Vec3 Pos; public float Born, Start, End; public FieldLight Light;
     }
     readonly List<LiveLight> lights = new();
     public int EffectLightsStarted;
@@ -445,26 +445,11 @@ void fragment() {
 
     public void Process(float dt)
     {
-        bool reduceFlashing = Settings.ReduceFlashing;
-        for (int i = lights.Count - 1; i >= 0; i--)   // only a start or an end touches the light data (or smooth dimmer ramp when ReduceFlashing is on)
+        for (int i = lights.Count - 1; i >= 0; i--)   // only a start or an end touches the light data
         {
             var l = lights[i];
             l.Born += dt;
-            if (l.Light == null && l.Born >= l.Start && l.Born < l.End)
-            {
-                l.Light = FieldLights.Start(l.Param, l.Pos);
-                if (l.Light != null)
-                {
-                    EffectLightsStarted++;
-                    if (reduceFlashing) { l.CurrentDimmer = 0f; FieldLights.SetDimmer(l.Light, 0f); }
-                }
-            }
-            if (l.Light != null && reduceFlashing && l.Born < l.End)
-            {
-                float target = l.End - l.Born <= 0.25f ? 0f : l.Param.Dimmer;
-                float next = Ms2.Ui.Accessibility.FlashLimiter.EffectLightDimmer(l.CurrentDimmer, target, dt, true);
-                if (next != l.CurrentDimmer) { l.CurrentDimmer = next; FieldLights.SetDimmer(l.Light, next); }
-            }
+            if (l.Light == null && l.Born >= l.Start && l.Born < l.End) { l.Light = FieldLights.Start(l.Param, l.Pos); if (l.Light != null) EffectLightsStarted++; }
             if (l.Born >= l.End) { FieldLights.End(l.Light); lights.RemoveAt(i); }
         }
         for (int i = numbers.Count - 1; i >= 0; i--)

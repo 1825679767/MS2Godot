@@ -2456,6 +2456,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             FieldLights.PollLattice(lampGrid);   // the lamps' left-out light, baked on a worker from the dusk
             FieldLights.CycleLamps(lampGrid, FrameRateClock.ShaderTime);
         }
+        FieldLights.TickEffects((float)delta);
         StepReactionDoors();
         if (devBreakables != null)
         {

@@ -24,12 +24,13 @@ public sealed partial class ScreenMaskEffectNode : Node3D
     public const int Layer = 2;
     const string Archive = "Resource/Image";
     static readonly bool Trace = TestHooks.Env(Hook.LIVE_FX_TRACE) == "1";
-    static readonly Dictionary<string, (Texture2D Tex, float Lum)> textures = new();
+    sealed class CachedMask { public Texture2D Tex; public float Lum = -1f; }
+    static readonly Dictionary<string, CachedMask> textures = new();
 
     static readonly StringName NodeName = "ScreenMask", LayerName = "ScreenMaskLayer";
     readonly ScreenMaskEffect effect;
     readonly float delay;
-    readonly float maskLuminance;
+    readonly CachedMask cachedMask;
     readonly TextureRect rect;
     FlashLimiter.ScreenMaskLimiter limiter;
     double clock;
@@ -37,24 +38,30 @@ public sealed partial class ScreenMaskEffectNode : Node3D
     float shown = -1f;
     double nextTrace;
 
-    public ScreenMaskEffectNode(EffectScreenMaskParam param, PackSet packs)
+    public ScreenMaskEffectNode(EffectScreenMaskParam param, PackSet packs, in FlashLimiter.ScreenMaskLimiter? carryOver = null)
     {
         ScriptKeep.Hold(this);
         effect = new ScreenMaskEffect(param);
         delay = param.StartDelay;
         Name = NodeName;
         var layer = new CanvasLayer { Name = LayerName, Layer = Layer };
-        var (tex, lum) = TextureOf(packs, param.Texture);
-        maskLuminance = lum;
+        cachedMask = TextureOf(packs, param.Texture);
         rect = new TextureRect
         {
-            Texture = tex,
+            Texture = cachedMask.Tex,
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
             StretchMode = TextureRect.StretchModeEnum.Scale,
             MouseFilter = Control.MouseFilterEnum.Ignore,
             Visible = false,
         };
         rect.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        if (carryOver is { Active: true } prev && Settings.ReduceFlashing)
+        {
+            limiter.CarryFrom(prev, ResolveMaskLuminance());
+            shown = limiter.Current;
+            rect.SelfModulate = new Color(1f, 1f, 1f, shown);
+            rect.Visible = shown > 0f;
+        }
         layer.AddChild(rect);
         AddChild(layer);
     }
@@ -63,10 +70,27 @@ public sealed partial class ScreenMaskEffectNode : Node3D
     public float Blend => effect.Blend;
     /// <summary>The blend currently displayed on the full-screen quad (after <see cref="FlashLimiter"/> when ReduceFlashing is on).</summary>
     public float ShownBlend => shown >= 0f ? shown : 0f;
-    /// <summary>Alpha-weighted mean relative luminance (0..1) of the loaded mask texture.</summary>
-    public float MaskLuminance => maskLuminance;
+    /// <summary>Alpha-weighted mean relative luminance (0..1) of the loaded mask texture (computed lazily only when needed).</summary>
+    public float MaskLuminance => ResolveMaskLuminance();
+    /// <summary>True if the mask texture's mean luminance was already scanned (false when ReduceFlashing stays off).</summary>
+    internal bool LuminanceComputed => cachedMask != null && cachedMask.Lum >= 0f;
+    /// <summary>Current limiter state, for seamless handoff to a replacing <see cref="ScreenMaskEffectNode"/>.</summary>
+    internal FlashLimiter.ScreenMaskLimiter LimiterState => limiter;
     public bool Finished => effect.Done && (!Settings.ReduceFlashing || !limiter.Active);
     public ScreenMaskEffect Effect => effect;
+
+    float ResolveMaskLuminance()
+    {
+        if (cachedMask == null) return 0f;
+        if (cachedMask.Lum >= 0f) return cachedMask.Lum;
+        float lum = 0f;
+        if (cachedMask.Tex?.GetImage() is { } img)
+        {
+            if (img.GetFormat() != Image.Format.Rgba8) img.Convert(Image.Format.Rgba8);
+            lum = FlashLimiter.MeanMaskLuminance(img.GetData());
+        }
+        return cachedMask.Lum = lum;
+    }
 
     /// <summary>CScreenEffectBase::vfunc_3 through CEffectService::FUN_1411a6060: the fade out.</summary>
     public void RequestEnd()
@@ -78,16 +102,30 @@ public sealed partial class ScreenMaskEffectNode : Node3D
     public override void _Process(double delta)
     {
         clock += delta;
+        bool reduce = Settings.ReduceFlashing;
         if (!started)
         {
-            if (clock < delay) return;
+            if (clock < delay)
+            {
+                if (reduce && limiter.Active)
+                {
+                    float carryBlend = limiter.Step(0f, ResolveMaskLuminance(), (float)delta, true);
+                    if (carryBlend != shown)
+                    {
+                        shown = carryBlend;
+                        rect.SelfModulate = new Color(1f, 1f, 1f, carryBlend);
+                        rect.Visible = carryBlend > 0f;
+                    }
+                }
+                return;
+            }
             started = true;
             effect.Start(clock);
-            if (Trace) GD.Print($"screen mask on: texture {rect.Texture?.GetSize()} lum={maskLuminance:0.00}");
+            if (Trace) GD.Print($"screen mask on: texture {rect.Texture?.GetSize()} lum={(reduce ? ResolveMaskLuminance() : -1f):0.00}");
         }
         bool running = effect.Tick(clock);
         float rawBlend = running ? effect.Blend : 0f;
-        float blend = limiter.Step(rawBlend, maskLuminance, (float)delta, Settings.ReduceFlashing);
+        float blend = reduce ? limiter.Step(rawBlend, ResolveMaskLuminance(), (float)delta, true) : limiter.Step(rawBlend, 0f, (float)delta, false);
         if (Trace && clock >= nextTrace) { nextTrace = clock + 0.25; GD.Print($"screen mask blend {blend:0.00} (raw {rawBlend:0.00}) at {clock - delay:0.00} s"); }
         if (blend != shown)
         {
@@ -95,14 +133,14 @@ public sealed partial class ScreenMaskEffectNode : Node3D
             rect.SelfModulate = new Color(1f, 1f, 1f, blend);
             rect.Visible = blend > 0f;
         }
-        if (!running && (!Settings.ReduceFlashing || !limiter.Active))
+        if (!running && (!reduce || !limiter.Active))
         {
             if (Trace) GD.Print("screen mask off");
             QueueFree();
         }
     }
 
-    static (Texture2D Tex, float Lum) TextureOf(PackSet packs, string name)
+    static CachedMask TextureOf(PackSet packs, string name)
     {
         string entry = "screenmask/" + (name ?? "").Replace('\\', '/').ToLowerInvariant();
         if (textures.TryGetValue(entry, out var cached) && IsInstanceValid(cached.Tex)) return cached;
@@ -116,8 +154,12 @@ public sealed partial class ScreenMaskEffectNode : Node3D
             img = Image.CreateEmpty(1, 1, false, Image.Format.Rgba8);
             img.Fill(Colors.Black);
         }
-        if (img.GetFormat() != Image.Format.Rgba8) img.Convert(Image.Format.Rgba8);
-        float lum = FlashLimiter.MeanMaskLuminance(img.GetData());
-        return textures[entry] = (ImageTexture.CreateFromImage(img), lum);
+        float lum = -1f;
+        if (Settings.ReduceFlashing)
+        {
+            if (img.GetFormat() != Image.Format.Rgba8) img.Convert(Image.Format.Rgba8);
+            lum = FlashLimiter.MeanMaskLuminance(img.GetData());
+        }
+        return textures[entry] = new CachedMask { Tex = ImageTexture.CreateFromImage(img), Lum = lum };
     }
 }
