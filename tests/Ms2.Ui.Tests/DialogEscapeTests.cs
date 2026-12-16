@@ -352,13 +352,14 @@ public class DialogEscapeTests
     }
 
     /// <summary>The community window's m_5c follows ChangeTab: set on the blocked and home tabs only
-    /// (uibuddyeventlistener.cpp:1061); the pc info dialog has it, the own info dialog not (uipcinfodialog.cpp:238);
-    /// the inventory dialog sets m_5c = 1 in its ctor (uiinventorydialog.cpp:489), while the learning quest dialog does not.</summary>
+    /// (uibuddyeventlistener.cpp:1061); UIPCInfoDialog sets m_5c = 1 in its ctor (uipcinfodialog.cpp:238) and
+    /// UIMyInfoDialog inherits it (uimyinfodialog.h:32); the inventory dialog sets m_5c = 1 in its ctor
+    /// (uiinventorydialog.cpp:489), while the learning quest dialog does not.</summary>
     [Test]
     public void TheFlagFollowsTheClientSetters()
     {
         Assert.That(new MyInfoController { PcInfoDialog = true }.KeysWhileTextFocused, Is.True);
-        Assert.That(new MyInfoController().KeysWhileTextFocused, Is.False);
+        Assert.That(new MyInfoController().KeysWhileTextFocused, Is.True);
         Assert.That(new Ms2.Ui.Shop.ShopController().KeysWhileTextFocused, Is.True);
         Assert.That(new InventoryController().KeysWhileTextFocused, Is.True);
         Assert.That(new LearningQuestController().KeysWhileTextFocused, Is.False);
@@ -557,12 +558,12 @@ public class DialogEscapeTests
 
     /// <summary>Every client UI class whose ctor sets UISwfEntity::m_5c = 1 (via FUN_1422dc3b0(1) or inlined m_5c = 1)
     /// so UISwfEntityManager::FUN_1422d1c20 (uiswfentitymanager.cpp:296-330) still dispatches keys to it while a text field
-    /// is focused. The client has 68 distinct classes setting m_5c = 1: 53 unconditional controllers here, 2 conditional
-    /// controllers tested in TheFlagFollowsTheClientSetters / CommunityTests (UICommunityDialog::ChangeTab and
-    /// UIPCInfoDialog via MyInfoController.PcInfoDialog), 1 outside this assembly (UICharacterCreateDialog ->
-    /// game/ui/create/CharacterCreateController), and 12 unported debug/dev dialogs (UIAdditionalControlDialog,
-    /// UIBeautyShopDevDialog, UIDebugGuideDialog, UIDebugPacketDialog, UIItemCreateDialog, UIMDEditDialog,
-    /// UIMoveFieldDialog, UINpcControlDialog, UINpcCreateDialog, UIObjectCreateDialog, UIQuestDebugDialog,
+    /// is focused. The client has 68 distinct classes setting m_5c = 1 (plus subclasses like UIMyInfoDialog inheriting
+    /// UIPCInfoDialog): 54 unconditional controllers here (including MyInfoController for UIPCInfoDialog/UIMyInfoDialog),
+    /// 1 conditional controller tested in CommunityTests (UICommunityDialog::ChangeTab), 1 outside this assembly
+    /// (UICharacterCreateDialog -> game/ui/create/CharacterCreateController), and 12 unported debug/dev dialogs
+    /// (UIAdditionalControlDialog, UIBeautyShopDevDialog, UIDebugGuideDialog, UIDebugPacketDialog, UIItemCreateDialog,
+    /// UIMDEditDialog, UIMoveFieldDialog, UINpcControlDialog, UINpcCreateDialog, UIObjectCreateDialog, UIQuestDebugDialog,
     /// UIStatControlDialog).</summary>
     static readonly (string Client, Type Ours)[] KeysWhileTextFocusedDialogs =
     {
@@ -596,6 +597,7 @@ public class DialogEscapeTests
         ("UIMessageBox", typeof(MessageBoxController)),                                       // uimessagebox.cpp:376
         ("UIMessenger", typeof(MessengerController)),                                         // uimessenger.cpp:594
         ("UIMinimapDialog", typeof(MinimapController)),                                       // uiminimapentity.cpp:1080
+        ("UIMyInfoDialog", typeof(MyInfoController)),                                         // uimyinfodialog.h:32 -> uipcinfodialog.cpp:238
         ("UINoticeDialog", typeof(NoticeDialogController)),                                   // uinoticedialog.cpp:85
         ("UIObserveDialog", typeof(ObserveDialogController)),                                 // uiobservedialog.cpp:38
         ("UIPartySearchDialog", typeof(PartySearchDialogController)),                         // uipartysearchdialog.cpp:306
