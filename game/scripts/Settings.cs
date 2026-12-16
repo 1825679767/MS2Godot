@@ -336,6 +336,62 @@ public static class Settings
         return cfg.Save(UserConfig);
     }
 
+    /// <summary>
+    /// Opt-in Discord Rich Presence over the local Discord IPC socket (no proprietary SDK). Off by default;
+    /// MS2_DISCORD_PRESENCE=1 or [discord] enabled=true in res://local.cfg or user://settings.cfg turns it on.
+    /// Requires a non-empty <see cref="DiscordAppId"/>; without one the feature stays off.
+    /// </summary>
+    public static bool DiscordPresence
+    {
+        get => discordPresence ??= Flag("MS2_DISCORD_PRESENCE", "discord", "enabled", false);
+        set => discordPresence = value;
+    }
+    static bool? discordPresence;
+
+    /// <summary>
+    /// Sub-toggle for Discord Rich Presence: hides map and dungeon names while keeping generic status, level and job.
+    /// Off by default; MS2_DISCORD_HIDE_MAP=1 or [discord] hide_map=true in res://local.cfg or user://settings.cfg.
+    /// </summary>
+    public static bool DiscordHideMap
+    {
+        get => discordHideMap ??= Flag("MS2_DISCORD_HIDE_MAP", "discord", "hide_map", false);
+        set => discordHideMap = value;
+    }
+    static bool? discordHideMap;
+
+    /// <summary>
+    /// The Discord application ID used for Rich Presence handshakes (empty by default; the user or maintainer
+    /// registers their own application). Order: MS2_DISCORD_APP_ID, then [discord] app_id in res://local.cfg,
+    /// then user://settings.cfg.
+    /// </summary>
+    public static string DiscordAppId => Text("MS2_DISCORD_APP_ID", "discord", "app_id") ?? "";
+
+    /// <summary>The environment variable that overrides a [discord] option row on the Experimental page.</summary>
+    public static string DiscordFlagEnv(string key) => key switch
+    {
+        "discord_presence" => "MS2_DISCORD_PRESENCE",
+        "discord_hide_map" => "MS2_DISCORD_HIDE_MAP",
+        _ => null,
+    };
+
+    /// <summary>The [discord] config key in settings.cfg / local.cfg for an Experimental page key.</summary>
+    public static string DiscordCfgKey(string key) => key switch
+    {
+        "discord_presence" => "enabled",
+        "discord_hide_map" => "hide_map",
+        _ => null,
+    };
+
+    /// <summary>The <see cref="Source"/> of a [discord] flag row on the Experimental page.</summary>
+    public static Source SourceOfDiscordFlag(string key)
+    {
+        var env = DiscordFlagEnv(key) ?? throw new System.ArgumentException("no [discord] flag " + key);
+        var cfgKey = DiscordCfgKey(key);
+        if (!string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable(env))) return Source.Environment;
+        var local = new ConfigFile();
+        return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("discord", cfgKey) ? Source.LocalCfg : Source.Player;
+    }
+
     /// <summary>The environment variable that overrides the [render] flag <paramref name="key"/> (the flags' getters read
     /// it through <see cref="RenderFlag"/>); null when <paramref name="key"/> is not one (fsr is a value, not a flag, but is locked the same way).</summary>
     public static string RenderFlagEnv(string key) => key switch

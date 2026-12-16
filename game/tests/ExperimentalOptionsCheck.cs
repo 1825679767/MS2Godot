@@ -47,7 +47,7 @@ public partial class ExperimentalOptionsCheck : Node
 /// <summary>The check's driver, at the tree root.</summary>
 public partial class ExperimentalOptionsDriver : Node
 {
-    static readonly string[] Keys = { "day_night", "path_tracing", "rt_shadows", "rt_ao", "fsr" };
+    static readonly string[] Keys = { "day_night", "path_tracing", "rt_shadows", "rt_ao", "fsr", "discord_hide_map" };
     string shotDir;
     int failures;
     UiAssets assets;
@@ -79,7 +79,14 @@ public partial class ExperimentalOptionsDriver : Node
     {
         var cfg = new ConfigFile();
         on = false;
-        if (cfg.Load(Settings.UserConfig) != Error.Ok || !cfg.HasSectionKey("render", key)) return false;
+        if (cfg.Load(Settings.UserConfig) != Error.Ok) return false;
+        if (Settings.DiscordCfgKey(key) is { } discordKey)
+        {
+            if (!cfg.HasSectionKey("discord", discordKey)) return false;
+            on = cfg.GetValue("discord", discordKey).AsBool();
+            return true;
+        }
+        if (!cfg.HasSectionKey("render", key)) return false;
         var v = cfg.GetValue("render", key);
         on = key == "fsr" ? FsrScaling.IsOn(FsrScaling.Parse(v.AsString(), out _)) : v.AsBool();   // fsr is stored as a mode name
         return true;
@@ -91,6 +98,8 @@ public partial class ExperimentalOptionsDriver : Node
         "path_tracing" => Settings.PathTracingNextStart,   // the run keeps its own (PathTracingStays)
         "rt_shadows" => Settings.RtShadows,
         "fsr" => FsrScaling.IsOn(Settings.Fsr),
+        "discord_presence" => Settings.DiscordPresence,
+        "discord_hide_map" => Settings.DiscordHideMap,
         _ => Settings.RtAo,
     };
 
@@ -216,6 +225,11 @@ public partial class ExperimentalOptionsDriver : Node
             if (!page.Has(opt.Key)) continue;
             string lockReason = page.LockOf(opt.Key);
             GD.Print($"experimental options: {opt.Key} label '{ Ms2.Avm2.Rt.ToString(h.Get(h.Invoke(h.Entity, "getTabChild", opt.Control, -1), "label"))}' note '{c.GetText(ExperimentalOptionPage.NoteName(opt.Control))}' lock '{lockReason}'");
+            if (opt.Key == "discord_presence")
+            {
+                if (lockReason != "Needs [discord] app_id in settings.cfg.") Fail($"discord_presence lock is '{lockReason}', want missing app_id reason");
+                continue;
+            }
             if (lockReason != null) Fail($"{opt.Key} is greyed on this machine: {lockReason}");
         }
 

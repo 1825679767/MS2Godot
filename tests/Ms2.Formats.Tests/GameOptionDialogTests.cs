@@ -240,7 +240,7 @@ public class GameOptionDialogTests
             Assert.That(o.Note, Does.EndWith(o.Key switch
             {
                 "path_tracing" => "Applies after a restart.",
-                "fsr" => "Applies at once.",
+                "fsr" or "discord_presence" or "discord_hide_map" => "Applies at once.",
                 _ => "Applies on the next map.",
             }), o.Key);
 
@@ -310,6 +310,34 @@ public class GameOptionDialogTests
         d.Call("OnSave");
         Assert.That(store.Saves, Is.EqualTo(new[] { "rt_ao=False" }));
         Assert.That(store.Values["pt_ray_reconstruction"], Is.True);
+    }
+
+    /// <summary>The Discord Rich Presence rows live on the Experimental page, default to off, and when locked
+    /// (empty application ID) stay greyed with the reason and are not written on OK.</summary>
+    [Test]
+    public void ExperimentalPageDiscordRowsRespectLockAndSave()
+    {
+        const string noAppId = "Needs [discord] app_id in settings.cfg.";
+        var store = new Store { Locks = { ["discord_presence"] = noAppId } };
+        var (d, h, page, _) = OpenWithOwn(13, store);
+        var t = h.T;
+        d.Call("OnOpenTab", 13);
+        d.Call("OnTabInit", 13);
+
+        Assert.That(page.Has("discord_presence"), Is.True);
+        Assert.That(page.Has("discord_hide_map"), Is.True);
+        Assert.That(t.Selected["m_discordPresence"], Is.False);
+        Assert.That(t.Selected["m_discordHideMap"], Is.False);
+        Assert.That(t.Enabled["m_discordPresence"], Is.False);
+        Assert.That(t.Enabled["m_discordHideMap"], Is.True);
+        Assert.That(t.Text["m_discordPresenceNote"], Is.EqualTo(noAppId));
+
+        t.Selected["m_discordPresence"] = true;   // greyed: ignored on save
+        t.Selected["m_discordHideMap"] = true;
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EqualTo(new[] { "discord_hide_map=True" }));
+        Assert.That(page.Value("discord_presence"), Is.False);
+        Assert.That(page.Value("discord_hide_map"), Is.True);
     }
 
     static (GameOptionDialog, FakeHost) Open(FakeHost h = null)

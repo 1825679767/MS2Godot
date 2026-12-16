@@ -75,6 +75,13 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             new Option("pt_effect_glow", "m_ptEffectGlow", "Effect glow lights",
                 "Skill glows light the scene. Applies on the next map."),
         }),
+        ("Discord", new[]
+        {
+            new Option("discord_presence", "m_discordPresence", "Discord Rich Presence",
+                "Show status, level and job in Discord. Applies at once."),
+            new Option("discord_hide_map", "m_discordHideMap", "Hide map name in Discord",
+                "Hide map and dungeon names in Discord. Applies at once."),
+        }),
     };
 
     // Built with plain loops, no LINQ: the page is made when the options dialog first opens, and LINQ over these value-type

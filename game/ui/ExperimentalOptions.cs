@@ -23,8 +23,11 @@ public sealed class ExperimentalOptions : IExperimentalStore
     /// <summary>The engine's denoiser plugin as it reported at start (PathTracer.Denoiser). Asked only with the engine's
     /// path tracing switch on (<see cref="Shown"/>).</summary>
     public Func<PathTracer.DenoiserPlugin> Plugin = PluginStatus;
+    /// <summary>The configured Discord application ID (<see cref="Settings.DiscordAppId"/>). Empty disables Rich Presence.</summary>
+    public Func<string> DiscordAppId = CurrentDiscordAppId;
 
     static PathTracer.DenoiserPlugin PluginStatus() => PathTracer.Denoiser;
+    static string CurrentDiscordAppId() => Settings.DiscordAppId;
 
     // a method, not a lambda in the field's initializer: the lambda's compiler-made class was compiled when the
     // dialog first opened and made this store, before the probe is ever asked
@@ -41,6 +44,8 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "pt_ray_reconstruction" => Settings.PtRayReconstruction,
         "pt_rr_upscale" => Settings.PtRrUpscale,
         "pt_effect_glow" => Settings.PtEffectGlow,
+        "discord_presence" => Settings.DiscordPresence,
+        "discord_hide_map" => Settings.DiscordHideMap,
         _ => throw new ArgumentException("no experimental option " + key),
     };
 
@@ -59,11 +64,30 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "pt_ray_reconstruction": Settings.PtRayReconstruction = on; break;
             case "pt_rr_upscale": Settings.PtRrUpscale = on; break;
             case "pt_effect_glow": Settings.PtEffectGlow = on; break;
+            case "discord_presence":
+                Settings.DiscordPresence = on;
+                DiscordPresence.ApplySettings();
+                break;
+            case "discord_hide_map":
+                Settings.DiscordHideMap = on;
+                DiscordPresence.ApplySettings();
+                break;
         }
     }
 
     public string Lock(string key)
     {
+        if (Settings.DiscordFlagEnv(key) is { } discordEnv)
+        {
+            switch (Settings.SourceOfDiscordFlag(key))
+            {
+                case Settings.Source.Environment: return $"Set by the environment ({discordEnv}).";
+                case Settings.Source.LocalCfg: return "Set in local.cfg.";
+            }
+            if (key == "discord_presence" && !Ms2.Net.Discord.DiscordIpcCodec.IsValidAppId(DiscordAppId()))
+                return "Needs [discord] app_id in settings.cfg.";
+            return null;
+        }
         switch (Settings.SourceOfRenderFlag(key))
         {
             case Settings.Source.Environment: return $"Set by the environment ({Settings.RenderFlagEnv(key)}).";
@@ -98,6 +122,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
             // fsr stores a mode, not a flag. Only a switched row is saved: switched on writes quality, switched off writes off.
             // A row that stays checked is not written, so a mode the file names (performance...) is kept.
             if (key == "fsr") cfg.SetValue("render", key, on ? FsrScaling.Name(FsrScaling.Quality) : "off");
+            else if (Settings.DiscordCfgKey(key) is { } discordKey) cfg.SetValue("discord", discordKey, on);
             else cfg.SetValue("render", key, on);
             Set(key, on);
             GD.Print($"options: experimental {key} {(on ? "on" : "off")}");
