@@ -97,13 +97,29 @@ public class FurnishingCubeSweepTests
                 if (k is not { } kr) { r.Unresolved = true; continue; }
                 (r.Detail, r.Emits, r.SeqUv) = kr;
             }
-            else if (e?.Get("NifAsset") is { Length: > 0 } nif && nif.StartsWith("urn:llid:", StringComparison.OrdinalIgnoreCase))
+            else
             {
-                var (archive, entry) = assets.Resolve(nif["urn:llid:".Length..]);
-                if (archive == null || entry == null || !packs.Exists(archive, entry)) continue;
-                r.Model = entry;
-                if (!nifRows.TryGetValue(entry, out bool moves)) nifRows[entry] = moves = SelfAnimating(packs, spec, archive, entry);
-                r.SelfAnimating = moves;
+                // preset NifAsset (urn:llid:), else the item's InstallAsset (FieldBuilder.PlacedModel)
+                (string archive, string entry) nifEntry = (null, null);
+                if (e?.Get("NifAsset") is { Length: > 0 } nif && nif.StartsWith("urn:llid:", StringComparison.OrdinalIgnoreCase))
+                    nifEntry = assets.Resolve(nif["urn:llid:".Length..]);
+                else if (!string.IsNullOrEmpty(d.InstallAsset) && Items.ItemData.ModelPackEntry(d.InstallAsset) is var (pack, file))
+                {
+                    try
+                    {
+                        string low = file.ToLowerInvariant();
+                        string resolved = packs.Exists(pack, low) ? low : packs.FindByFileName(pack, Path.GetFileName(file));
+                        if (resolved != null) nifEntry = (pack, resolved);
+                    }
+                    catch (FileNotFoundException) { }
+                }
+                if (nifEntry.archive != null && nifEntry.entry != null && nifEntry.entry.EndsWith(".nif", StringComparison.OrdinalIgnoreCase)
+                    && packs.Exists(nifEntry.archive, nifEntry.entry))
+                {
+                    r.Model = nifEntry.entry;
+                    if (!nifRows.TryGetValue(nifEntry.entry, out bool moves)) nifRows[nifEntry.entry] = moves = SelfAnimating(packs, spec, nifEntry.archive, nifEntry.entry);
+                    r.SelfAnimating = moves;
+                }
             }
         }
 
@@ -112,8 +128,8 @@ public class FurnishingCubeSweepTests
         sb.Append($"{variable}: {rows.Count} cube items; {Count(r => r.Function)} function cubes (outlined while polled; "
                   + $"{Count(r => r.OtherPath)} fitting dolls or InstallNPC cubes drawn by their own path), "
                   + $"{Count(r => r.Kfm)} KFM function cubes ({Count(r => r.Unresolved)} KFM not in the data), "
-                  + $"{Count(r => r.SeeThrough)} see-through presets (fade targets), {Count(r => r.SelfAnimating)} self-animating presets "
-                  + $"(drawn with their controllers), {Count(r => r.Detail)} KFM cubes with a detail-mapped mesh (drawn)\n");
+                  + $"{Count(r => r.SeeThrough)} see-through presets (fade targets), {Count(r => r.SelfAnimating)} self-animating models "
+                  + $"(drawn with their controllers), {Count(r => r.Detail)} KFM cubes with a standard detail-mapped mesh (drawn)\n");
         sb.Append($"  leftover: {Count(r => r.Emits)} KFM cubes whose sequences drive particle emitters, "
                   + $"{Count(r => r.SeqUv)} whose sequences drive a texture transform\n");
         foreach (var r in rows.Where(r => r.Emits || r.SeqUv || r.Unresolved))
@@ -126,9 +142,11 @@ public class FurnishingCubeSweepTests
             Assert.That(Of(Speaker), Is.Not.Null.And.Matches<Row>(r => r.Function && r.Kfm && r.Emits), "the speaker: a KFM function cube whose On drives emitters");
             Assert.That(Of(DiscoBall), Is.Not.Null.And.Matches<Row>(r => r.Function && r.Kfm && r.Detail), "the disco ball: a KFM function cube with a detail-mapped mesh");
             Assert.That(Of(Fence), Is.Not.Null.And.Matches<Row>(r => r.SeeThrough && r.SelfAnimating && !r.Function), "the fence: a see-through, self-animating preset");
+            Assert.That(Of(50710013), Is.Not.Null.And.Matches<Row>(r => r.Function && r.Kfm && !r.Detail), "the darkwind cube (_HO detail slot) is not counted as standard detail");
             Assert.That(rows.Where(r => r.Unresolved).Select(r => r.Id), Is.Empty, "every KFM function cube's KFM is in the data");
             Assert.That(Count(r => r.Function), Is.GreaterThan(100));
             Assert.That(Count(r => r.SeeThrough), Is.GreaterThan(0));
+            Assert.That(Count(r => r.SelfAnimating), Is.GreaterThanOrEqualTo(140), "includes InstallAsset-only self-animating cubes");
         });
     }
 
@@ -140,7 +158,8 @@ public class FurnishingCubeSweepTests
         {
             var k = KfmFile.Load(packs, archive, kfm);
             var md = ModelData.Load(NifFile.Load(spec, packs.Read(archive, KfmFile.ModelEntry(packs, archive, kfm))));
-            bool detail = md.Meshes.Any(m => m.Textures.ContainsKey("detail"));
+            // standard/default materials only: _HO shaders (EffectUVDistortionMask*_HO) use the detail slot for UV distortion/masking
+            bool detail = md.Meshes.Any(m => m.Textures.ContainsKey("detail") && (ModelData.IsStandardMaterial(m.ActiveMaterial) || m.ActiveMaterial == null));
             bool emits = false, seqUv = false;
             foreach (var s in k.Sequences)
             {

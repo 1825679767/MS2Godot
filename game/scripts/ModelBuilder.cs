@@ -62,7 +62,7 @@ public sealed class ModelBuilder
     /// <summary>Whether <paramref name="mesh"/> came from a "noOutline"-tagged NIF subtree.</summary>
     public static bool IsNoOutline(Mesh mesh) => mesh != null && mesh.HasMeta(NoOutlineMeta);
 
-    static void TagMaterialType(ArrayMesh mesh, ModelMesh m)
+    internal static void TagMaterialType(ArrayMesh mesh, ModelMesh m)
     {
         int type = ModelData.StandardMaterialType(m.Material);
         if (type is >= 1 and <= 3) mesh.SetMeta(MaterialTypeMeta, type);
@@ -632,11 +632,12 @@ public sealed class ModelBuilder
         mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays, null, null, (Mesh.ArrayFormat)format);
         mesh.SurfaceSetMaterial(0, BuildMaterial(m, instanceColor));
         TagMaterialType(mesh, m);
+        bool ownUv2 = !uv2 || DetailOnUv2(m);
         if (instanceColor && m.Billboard >= 0) mesh.CustomAabb = BillboardAabb(m);
-        else if (m.Billboard >= 0 && !m.Skinned && effectMorph == null && !uv2 && !vertexColor) mesh.CustomAabb = BillboardAabb(m);   // a drop's icon and orb planes: turned about their billboard node
+        else if (m.Billboard >= 0 && !m.Skinned && effectMorph == null && ownUv2 && !vertexColor) mesh.CustomAabb = BillboardAabb(m);   // a drop's icon and orb planes: turned about their billboard node
         else if (instanceColor && m.Morph != null) mesh.CustomAabb = MorphAabb(m);
         else if (effectMorph != null) mesh.CustomAabb = MorphAabb(effectMorph.Base ?? m.Positions, effectMorph);
-        if (skin && !instanceColor && !uv2 && !vertexColor && effectMorph == null) Sources.AddOrUpdate(mesh, m);
+        if (skin && !instanceColor && ownUv2 && !vertexColor && effectMorph == null) Sources.AddOrUpdate(mesh, m);
         return mesh;
     }
 
@@ -1562,24 +1563,37 @@ public sealed class ModelBuilder
     internal const string MapUvDefine = "#define MAP_UV\n";
 
     /// <summary>
-    /// Whether a character-path mesh draws in character_lit's MAP_UV form: it has a detail map (applied after the base map,
-    /// NiStandardMaterial::HandlePreLightTextureApplication, NiStandardMaterial.cpp:5469-5560), or its base, glow or detail map
-    /// has a transform to draw (<see cref="ModelMesh.DrawnTransform"/>: its own, or a running uv controller's). Other meshes
-    /// keep the plain form, which reads the mesh uv as it is.
+    /// Whether a character-path mesh draws its detail map as an NiStandardMaterial / MS2StandardMaterial diffuse multiplier
+    /// (NiStandardMaterial::HandlePreLightTextureApplication, NiStandardMaterial.cpp:5469-5560;
+    /// MS2StandardMaterial::HandleDetailMap, ms2standardmaterial.cpp:681-694): excludes _HO technique shaders
+    /// (EffectUVDistortionMask*_HO) whose detail slot holds a UV-distortion or mask texture instead of a 2x diffuse tint.
+    /// </summary>
+    internal static bool HasStandardDetail(ModelMesh m) =>
+        m.Textures.ContainsKey("detail") && (ModelData.IsStandardMaterial(m.ActiveMaterial) || m.ActiveMaterial == null);
+
+    /// <summary>
+    /// Whether a character-path mesh draws in character_lit's MAP_UV form: it has a standard detail map
+    /// (<see cref="HasStandardDetail"/>), or its base, glow or standard detail map has a transform to draw
+    /// (<see cref="ModelMesh.DrawnTransform"/>: its own, or a running uv controller's). Other meshes keep the plain form,
+    /// which reads the mesh uv as it is.
     /// </summary>
     internal static bool MapUv(ModelMesh m)
     {
-        if (m.Textures.ContainsKey("detail")) return true;
+        bool detail = HasStandardDetail(m);
+        if (detail) return true;
         foreach (var slot in CharacterUvMaps)
+        {
+            if (slot == "detail" && !detail) continue;
             if (m.DrawnTransform(slot, m.UvAnims.Exists(u => u.Slot == slot)) != null) return true;
+        }
         return false;
     }
 
     static readonly string[] CharacterUvMaps = { "base", "glow", "detail" };
 
-    /// <summary>Whether the mesh's detail map reads the second uv set (its map's UvSet 1), which its mesh then carries.</summary>
-    static bool DetailOnUv2(ModelMesh m) =>
-        m.Uvs1 != null && m.Textures.ContainsKey("detail") && m.Maps.TryGetValue("detail", out var dm) && dm.UvSet == 1;
+    /// <summary>Whether the mesh's standard detail map reads the second uv set (its map's UvSet 1), which its mesh then carries.</summary>
+    internal static bool DetailOnUv2(ModelMesh m) =>
+        m.Uvs1 != null && HasStandardDetail(m) && m.Maps.TryGetValue("detail", out var dm) && dm.UvSet == 1;
 
     static string BlendModes(BlendForm blend, string state) =>
         $"{blend switch { BlendForm.Mix => "blend_mix", BlendForm.Add => "blend_add", _ => "blend_premul_alpha" }}, {state}";
@@ -1958,9 +1972,9 @@ public sealed class ModelBuilder
         SetBillboard(sm, m);
         if (MapUv(m))
         {
-            // the MAP_UV form (CharacterForm): the maps' transforms and controllers, and the detail map, as field_lit takes them
+            // the MAP_UV form (CharacterForm): the maps' transforms and controllers, and the standard detail map, as field_lit takes them
             SetUvTransforms(sm, m);
-            var detail = m.Textures.TryGetValue("detail", out var detailName) ? Texture(detailName) : null;
+            var detail = HasStandardDetail(m) && m.Textures.TryGetValue("detail", out var detailName) ? Texture(detailName) : null;
             sm.SetShaderParameter(ShaderParam.HasDetail, detail != null);
             if (detail != null)
             {
