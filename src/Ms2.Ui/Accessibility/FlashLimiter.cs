@@ -32,6 +32,11 @@ public static class FlashLimiter
     /// strictly below WCAG 2.3.1's 3 general flashes/s threshold even under worst-case oscillation).</summary>
     public const float MaxLuminanceDeltaPerSec = 0.45f;
 
+    /// <summary>Sustained multi-flash excursion budget (cumulative bright-mask |dL|) and slower decay rate (0.25/s &lt; 0.45/s)
+    /// so repeated back-to-back flashes throttle further after an initial burst while still fading smoothly back to 0.</summary>
+    public const float FlashBudgetCap = 0.30f;
+    public const float FlashBudgetDecayPerSec = 0.25f;
+
     /// <summary>Maximum opacity (0..1) of a full-screen bright white flash overlay when ReduceFlashing is enabled.</summary>
     public const float MaxBrightMaskAlpha = 0.35f;
 
@@ -132,23 +137,30 @@ public static class FlashLimiter
         /// <summary>Last returned blend value (0..1).</summary>
         public float Current => currentBlend;
 
+        /// <summary>Current accumulated multi-flash excursion debt (0 .. <see cref="FlashBudgetCap"/>).</summary>
+        public float ExcursionDebt => excursionDebt;
+
         /// <summary>Carries luminance state over from a replaced outgoing <see cref="ScreenMaskLimiter"/> so consecutive
-        /// full-screen masks never hard-cut to 0 in a single frame or reset the sliding 1-second flash-excursion budget.</summary>
+        /// bright masks never hard-cut to 0 in a single frame. Transitions between dark and bright masks reset blend to 0
+        /// (preventing frame-0 bright or inverted-dark pops) while preserving accumulated excursion debt.</summary>
         public void CarryFrom(in ScreenMaskLimiter prev, float nextMaskLuminance)
         {
-            float prevEffLum = prev.currentBlend * MathF.Max(prev.lastMaskLum, 0.1f);
-            float denom = MathF.Max(nextMaskLuminance, 0.1f);
-            currentBlend = IsBrightMask(nextMaskLuminance)
-                ? Math.Clamp(prevEffLum / denom, 0f, MaxBrightMaskAlpha)
-                : Math.Clamp(prev.currentBlend, 0f, 1f);
             lastMaskLum = nextMaskLuminance;
             excursionDebt = prev.excursionDebt;
             initialized = true;
+            if (!IsBrightMask(prev.lastMaskLum) || !IsBrightMask(nextMaskLuminance))
+            {
+                currentBlend = 0f;
+                return;
+            }
+            float prevEffLum = prev.currentBlend * MathF.Max(prev.lastMaskLum, 0.1f);
+            float denom = MathF.Max(nextMaskLuminance, 0.1f);
+            currentBlend = Math.Clamp(prevEffLum / denom, 0f, MaxBrightMaskAlpha);
         }
 
         /// <summary>Steps one frame: passes raw blend through unchanged when off or for dark masks; caps peak alpha and
-        /// rate-limits luminance delta per frame (plus a sliding 1-second excursion budget) for bright masks when
-        /// <paramref name="reduceFlashing"/> is enabled.</summary>
+        /// rate-limits luminance delta per frame (plus a slower-decaying multi-flash excursion budget that throttles
+        /// sustained rising flashes) for bright masks when <paramref name="reduceFlashing"/> is enabled.</summary>
         public float Step(float rawBlend, float maskLuminance, float dt, bool reduceFlashing)
         {
             float clampedRaw = Math.Clamp(rawBlend, 0f, 1f);
@@ -156,7 +168,7 @@ public static class FlashLimiter
             if (!reduceFlashing || !IsBrightMask(maskLuminance))
             {
                 currentBlend = clampedRaw;
-                excursionDebt = 0f;
+                if (!reduceFlashing) excursionDebt = 0f;
                 initialized = true;
                 return currentBlend;
             }
@@ -167,14 +179,20 @@ public static class FlashLimiter
                 initialized = true;
             }
             float clampedDt = Math.Clamp(dt, 0f, 0.1f);
-            excursionDebt = MathF.Max(0f, excursionDebt - MaxLuminanceDeltaPerSec * clampedDt);
-            float remainingBudget = MathF.Max(0f, MaxLuminanceDeltaPerSec - excursionDebt);
+            excursionDebt = MathF.Max(0f, excursionDebt - FlashBudgetDecayPerSec * clampedDt);
             float target = MathF.Min(clampedRaw, MaxBrightMaskAlpha);
-            float maxDelta = MathF.Min(MaxLuminanceDeltaPerSec * clampedDt, remainingBudget);
+            float maxDelta = MaxLuminanceDeltaPerSec * clampedDt;
+            if (target > currentBlend)
+            {
+                // Rising bright flash: once sustained excursion debt fills FlashBudgetCap, throttle rising rate to
+                // FlashBudgetDecayPerSec (never blocking downward fade back to scene baseline).
+                float remainingBudget = MathF.Max(0f, FlashBudgetCap - excursionDebt);
+                maxDelta = MathF.Min(maxDelta, remainingBudget);
+            }
             float denom = MathF.Max(maskLuminance, 0.1f);
             float maxBlendStep = maxDelta / denom;
             float next = MoveTowards(currentBlend, target, maxBlendStep);
-            excursionDebt += MathF.Abs(next - currentBlend) * denom;
+            excursionDebt = MathF.Min(FlashBudgetCap, excursionDebt + MathF.Abs(next - currentBlend) * denom);
             currentBlend = next;
             return currentBlend;
         }

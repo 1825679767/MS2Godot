@@ -72,6 +72,9 @@ public static class FieldLights
     {
         if (set != null && current != set) return;
         current = null;
+        trackedEffectSet = null;
+        Array.Clear(trackedEffects);
+        anyEffectClamped = false;
         lampsOn = false;
         PublishLampDim();
     }

@@ -135,6 +135,63 @@ public sealed class FlashLimiterTests
     }
 
     [Test]
+    public void CarryFromResetsBlendOnDarkToBrightAndBrightToDarkWhileKeepingDebt()
+    {
+        const float dt = 1f / 60f;
+
+        // Build up some excursion debt on a bright mask first
+        var bright = new FlashLimiter.ScreenMaskLimiter();
+        for (int f = 0; f < 30; f++) bright.Step(1f, 1.0f, dt, reduceFlashing: true);
+        Assert.That(bright.Current, Is.GreaterThan(0.15f));
+        float debtBefore = bright.ExcursionDebt;
+        Assert.That(debtBefore, Is.GreaterThan(0.05f));
+
+        // Bright -> Dark: resets blend to 0 (no inverted black pop) while preserving excursion debt
+        var brightToDark = new FlashLimiter.ScreenMaskLimiter();
+        brightToDark.CarryFrom(bright, nextMaskLuminance: 0.0f);
+        Assert.That(brightToDark.Current, Is.EqualTo(0f), "bright->dark must not apply bright blend to dark mask");
+        Assert.That(brightToDark.ExcursionDebt, Is.EqualTo(debtBefore).Within(1e-5f), "bright->dark preserves excursion debt");
+
+        // Dark (blend=1.0, active, holding debt) -> Bright: resets blend to 0 (no +0.10 white frame-0 pop) while preserving debt
+        brightToDark.Step(1f, 0.0f, dt, reduceFlashing: true);
+        Assert.That(brightToDark.Current, Is.EqualTo(1f));
+        var darkToBright = new FlashLimiter.ScreenMaskLimiter();
+        darkToBright.CarryFrom(brightToDark, nextMaskLuminance: 1.0f);
+        Assert.That(darkToBright.Current, Is.EqualTo(0f), "dark->bright must reset blend to 0 instead of popping white");
+        Assert.That(darkToBright.ExcursionDebt, Is.EqualTo(debtBefore).Within(1e-5f), "dark->bright preserves excursion debt");
+    }
+
+    [Test]
+    public void SustainedRepeatedFlashesBindExcursionDebtAndThrottleRisingRate()
+    {
+        const float dt = 1f / 60f;
+        var lim = new FlashLimiter.ScreenMaskLimiter();
+        float firstRiseStep = 0f, throttledRiseStep = float.MaxValue;
+
+        // Oscillate bright mask 1 -> 0 -> 1 repeatedly for 4 seconds so excursionDebt saturates FlashBudgetCap
+        for (int f = 1; f <= 240; f++)
+        {
+            float raw = (f % 20) is >= 1 and <= 10 ? 1f : 0f;
+            float before = lim.Current;
+            float after = lim.Step(raw, 1.0f, dt, reduceFlashing: true);
+            float rise = after - before;
+            if (f == 1) firstRiseStep = rise;
+            if (f >= 140 && raw > 0.5f && after < FlashLimiter.MaxBrightMaskAlpha - 1e-4f && rise > 0f)
+                throttledRiseStep = MathF.Min(throttledRiseStep, rise);
+        }
+
+        // Initially rises at MaxLuminanceDeltaPerSec (0.45/60 = 0.0075/frame); once debt binds, throttles to FlashBudgetDecayPerSec (0.25/60 = 0.00417/frame)
+        Assert.That(firstRiseStep, Is.EqualTo(FlashLimiter.MaxLuminanceDeltaPerSec * dt).Within(1e-4f));
+        Assert.That(throttledRiseStep, Is.LessThan(firstRiseStep * 0.65f), "excursionDebt binds and throttles sustained rising flashes");
+        Assert.That(throttledRiseStep, Is.EqualTo(FlashLimiter.FlashBudgetDecayPerSec * dt).Within(5e-4f));
+        Assert.That(lim.ExcursionDebt, Is.GreaterThan(FlashLimiter.FlashBudgetCap * 0.9f));
+
+        // Verify downward decay is never blocked even while debt is at cap
+        for (int f = 0; f < 60; f++) lim.Step(0f, 1.0f, dt, reduceFlashing: true);
+        Assert.That(lim.Current, Is.EqualTo(0f).Within(1e-4f), "downward fade to 0 is never blocked by debt");
+    }
+
+    [Test]
     public void DarkFadeMaskIsPreservedWhenReduceFlashingIsOn()
     {
         var lim = new FlashLimiter.ScreenMaskLimiter();
