@@ -229,6 +229,21 @@ public class RegionTelegraphTests
         Assert.That(hit.Success, Is.False, $"Derivative call '{hit.Value}' found after discard in AoeTelegraphProjector.ShaderCode");
     }
 
+    [Test]
+    public void TryFromRange_PreservesPlanarRangeOffset()
+    {
+        var cyl = new SkillRegionRange(2, 250f, 150f, 0f, 0f, 0f, 0f, 0f, 40f, 300f, -300f, 0f);
+        Assert.That(RegionTelegraphFootprint.TryFromRange(cyl, out var fp), Is.True);
+        Assert.That(fp.RangeOffsetX, Is.EqualTo(40f));
+        Assert.That(fp.RangeOffsetY, Is.EqualTo(300f));
+
+        var box = new SkillRegionRange(1, 200f, 150f, 100f, 0f, 0f, 50f, 0f, -25f, -150f, 0f, 45f);
+        Assert.That(RegionTelegraphFootprint.TryFromRange(box, out var bfp), Is.True);
+        Assert.That(bfp.RangeOffsetX, Is.EqualTo(-25f));
+        Assert.That(bfp.RangeOffsetY, Is.EqualTo(-150f));
+        Assert.That(bfp.YawOffsetDeg, Is.EqualTo(45f));
+    }
+
     sealed class FakeStore : IExperimentalStore
     {
         public readonly Dictionary<string, bool> Values = new();

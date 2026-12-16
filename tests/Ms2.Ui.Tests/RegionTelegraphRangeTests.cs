@@ -68,8 +68,9 @@ public class RegionTelegraphRangeTests
         int totalOnGround = 0, matchedRange = 0, fallbackNif = 0, skippedNoGeom = 0;
         var mismatches = new List<string>();
         var sampledBossIds = new HashSet<int>();
-        // Key boss onGround region skills present in both KMS and GMS2 (plus KMS-only Blue Rook 50003510)
-        int[] requiredBoth = { 99999703, 99999694, 50001376, 50001378, 50100747, 50100763, 99999888 };
+        // Key boss onGround region skills present in both KMS and GMS2 (plus KMS-only Blue Rook 50003510),
+        // including nonzero rangeOffset skills 60085031 (off=(0,300,-300)) and 99900422 (off=(0,-150,0)).
+        int[] requiredBoth = { 99999703, 99999694, 50001376, 50001378, 50100747, 50100763, 99999888, 60085031, 99900422 };
 
         foreach (int id in st.Ids.Order())
         {
@@ -99,7 +100,10 @@ public class RegionTelegraphRangeTests
                 if (!fp.FromSkillRange)
                     mismatches.Add($"{id}/{row.Level}: expected FromSkillRange=true");
 
-                // Cross-check exact dimensions against SkillAttackData.Range (CSkillCollisionManager::Create)
+                // Cross-check exact dimensions and world-space rangeOffset against SkillAttackData.Range
+                // (server FieldSkill.Fire -> SkillUtils.GetRegionPrism adds rangeOffset to each region point at hit time).
+                CheckClose(id, row.Level, "RangeOffsetX", fp.RangeOffsetX, r.Offset.X, mismatches);
+                CheckClose(id, row.Level, "RangeOffsetY", fp.RangeOffsetY, r.Offset.Y, mismatches);
                 switch (r.Shape)
                 {
                     case 1: // Box

@@ -318,7 +318,12 @@ void fragment() {
         var boxes = new Transform3D[region.Points.Length];
         for (int i = 0; i < region.Points.Length; i++)
         {
+            // Server FieldSkill.Fire -> SkillUtils.GetRegionPrism adds rangeOffset directly in MS2 world space
+            // (point + range.RangeOffset, unrotated; RegionSkillPacket.Add sends raw points without the offset).
+            // MS2 (X, Y) -> Godot (+X, -Z).
             var pt = FieldBuilder.ToGodotPoint(region.Points[i]);
+            pt.X += footprint.RangeOffsetX;
+            pt.Z -= footprint.RangeOffsetY;
             if (groundHost != null && groundHost.IsInsideTree() && EffectGround.Snap(groundHost, pt, out var snapped))
                 pt = snapped;
             // Shift center slightly upward (+10) so stepped ledges above and below stay well within [-0.5, +0.5]

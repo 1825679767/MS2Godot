@@ -30,7 +30,9 @@ public readonly record struct RegionTelegraphFootprint(
     float NearRatio,
     float FarRatio,
     float YawOffsetDeg,
-    bool FromSkillRange)
+    bool FromSkillRange,
+    float RangeOffsetX = 0f,
+    float RangeOffsetY = 0f)
 {
     /// <summary>Minimum planar span (MS2 units) accepted as a valid ground footprint.</summary>
     public const float MinSpan = 8f;
@@ -62,7 +64,8 @@ public readonly record struct RegionTelegraphFootprint(
                 footprint = new RegionTelegraphFootprint(
                     RegionTelegraphShape.Box, w, d, fwd, 0f,
                     InnerRatio: 0f, NearRatio: 1f, FarRatio: 1f,
-                    YawOffsetDeg: r.ZRotateDegree, FromSkillRange: true);
+                    YawOffsetDeg: r.ZRotateDegree, FromSkillRange: true,
+                    RangeOffsetX: r.OffsetX, RangeOffsetY: r.OffsetY);
                 return true;
             }
             case 2: // Cylinder
@@ -73,7 +76,8 @@ public readonly record struct RegionTelegraphFootprint(
                 footprint = new RegionTelegraphFootprint(
                     RegionTelegraphShape.Cylinder, diam, diam, 0f, 0f,
                     InnerRatio: 0f, NearRatio: 1f, FarRatio: 1f,
-                    YawOffsetDeg: 0f, FromSkillRange: true);
+                    YawOffsetDeg: 0f, FromSkillRange: true,
+                    RangeOffsetX: r.OffsetX, RangeOffsetY: r.OffsetY);
                 return true;
             }
             case 3: // Frustum
@@ -87,7 +91,8 @@ public readonly record struct RegionTelegraphFootprint(
                 footprint = new RegionTelegraphFootprint(
                     RegionTelegraphShape.Frustum, maxW, depth, fwd, 0f,
                     InnerRatio: 0f, NearRatio: nearW / maxW, FarRatio: farW / maxW,
-                    YawOffsetDeg: r.ZRotateDegree, FromSkillRange: true);
+                    YawOffsetDeg: r.ZRotateDegree, FromSkillRange: true,
+                    RangeOffsetX: r.OffsetX, RangeOffsetY: r.OffsetY);
                 return true;
             }
             case 4: // HoleCylinder
@@ -100,7 +105,8 @@ public readonly record struct RegionTelegraphFootprint(
                     RegionTelegraphShape.HoleCylinder, diam, diam, 0f, 0f,
                     InnerRatio: outer > 0f ? inner / outer : 0f,
                     NearRatio: 1f, FarRatio: 1f,
-                    YawOffsetDeg: 0f, FromSkillRange: true);
+                    YawOffsetDeg: 0f, FromSkillRange: true,
+                    RangeOffsetX: r.OffsetX, RangeOffsetY: r.OffsetY);
                 return true;
             }
             default:
