@@ -145,10 +145,7 @@ public partial class HudScene
         {
             string msg = PhotoModeState.RefusalMessage(refused);
             if (!string.IsNullOrEmpty(msg))
-            {
                 SystemNoticeText(msg);
-                ChatLog?.AddSystemLine(msg, 0x14);
-            }
             return false;
         }
         photoModeLastHp = OwnHpForPhotoMode();
