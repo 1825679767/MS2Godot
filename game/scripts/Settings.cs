@@ -439,6 +439,22 @@ public static class Settings
     static bool? bgMute;
 
     /// <summary>
+    /// Optional background audio volume percentage (0..100) when unfocused or minimized and not muted. Default 100
+    /// (today's behaviour); [render] bg_volume or MS2_BG_VOLUME overrides.
+    /// </summary>
+    public static int BgVolume
+    {
+        get => bgVolume ??= ParseBgVolume(Text("MS2_BG_VOLUME", "render", "bg_volume"));
+        set => bgVolume = Ms2.Formats.Options.FrameLimiter.ClampBackgroundVolume(value);
+    }
+    static int ParseBgVolume(string v)
+    {
+        int pct = Ms2.Formats.Options.FrameLimiter.ParseBackgroundVolume(v, out bool known);
+        return known ? pct : Unknown("bg_volume", v, "0..100", Ms2.Formats.Options.FrameLimiter.DefaultBgVolume, pct);
+    }
+    static int? bgVolume;
+
+    /// <summary>
     /// Experimental UI scale multiplier in percent (100..200; default 100 = today's behaviour) for 1440p/4K screens,
     /// rendering crisp AS3 vector shapes and fonts at native window pixels without bitmap stretching.
     /// [render] ui_scale in res://local.cfg or user://settings.cfg, MS2_UI_SCALE overrides.
@@ -539,6 +555,7 @@ public static class Settings
         "bg_frame_limit_on" => "MS2_BG_FRAME_LIMIT_ON",
         "bg_frame_limit" => "MS2_BG_FRAME_LIMIT",
         "bg_mute" => "MS2_BG_MUTE",
+        "bg_volume" => "MS2_BG_VOLUME",
         "ui_scale" => "MS2_UI_SCALE",
         "camera_fov" => "MS2_CAMERA_FOV",
         "camera_zoom_max" => "MS2_CAMERA_ZOOM_MAX",

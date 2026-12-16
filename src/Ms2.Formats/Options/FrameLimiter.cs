@@ -25,8 +25,25 @@ public static class FrameLimiter
     /// <summary>Default background cap rate when background limiting is turned on.</summary>
     public const int DefaultBgFps = 30;
 
+    /// <summary>Optional background audio volume percentage (0..100; 100 = unchanged when unfocused).</summary>
+    public const int MinBgVolume = 0, MaxBgVolume = 100, DefaultBgVolume = 100;
+
     /// <summary>Safe bounds for a custom foreground or background FPS cap.</summary>
     public const int MinFps = 10, MaxFps = 1000;
+
+    /// <summary>Clamps a background volume percentage to 0..100.</summary>
+    public static int ClampBackgroundVolume(int percent) => Math.Clamp(percent, MinBgVolume, MaxBgVolume);
+
+    /// <summary>Parses a background volume percentage from config/env text ("25", "25%", "100").</summary>
+    public static int ParseBackgroundVolume(string text, out bool known)
+    {
+        known = true;
+        if (string.IsNullOrWhiteSpace(text)) return DefaultBgVolume;
+        var s = text.Trim().TrimEnd('%').Trim();
+        if (int.TryParse(s, out int pct) && pct >= MinBgVolume && pct <= MaxBgVolume) return pct;
+        known = false;
+        return DefaultBgVolume;
+    }
 
     /// <summary>Normalizes a foreground FPS setting: 0 (Off) when non-positive, else clamped to <see cref="MinFps"/>..<see cref="MaxFps"/>.</summary>
     public static int ClampForeground(int fps) => fps <= 0 ? 0 : Math.Clamp(fps, MinFps, MaxFps);

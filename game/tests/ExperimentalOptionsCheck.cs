@@ -52,6 +52,7 @@ public partial class ExperimentalOptionsDriver : Node
     {
         ("frame_limit", 60, 0),
         ("bg_frame_limit", 60, FrameLimiter.DefaultBgFps),
+        ("bg_volume", 25, FrameLimiter.DefaultBgVolume),
         ("ui_scale", 150, GameOption.Interface.DefaultExperimentalScale),
         ("hud_max_aspect", 16, 0),
         ("camera_fov", 20, CameraOptions.DefaultExtraFovDeg),
@@ -129,6 +130,7 @@ public partial class ExperimentalOptionsDriver : Node
     {
         "frame_limit" => Settings.FrameLimit,
         "bg_frame_limit" => Settings.BgFrameLimit,
+        "bg_volume" => Settings.BgVolume,
         "ui_scale" => Settings.UiScale,
         "hud_max_aspect" => Settings.HudMaxAspect,
         "camera_fov" => Settings.CameraFovOffset,
@@ -217,6 +219,8 @@ public partial class ExperimentalOptionsDriver : Node
         }
         int wantFps = changed ? 60 : 0;
         if (Engine.MaxFps != wantFps) Fail($"{where}: Engine.MaxFps is {Engine.MaxFps}, not {wantFps}");
+        int wantBgVol = changed ? 25 : FrameLimiter.DefaultBgVolume;
+        if (SoundMix.Shared.BackgroundVolumePercent != wantBgVol) Fail($"{where}: SoundMix.BackgroundVolumePercent is {SoundMix.Shared.BackgroundVolumePercent}, not {wantBgVol}");
         var vp = GetTree().Root;
         var wantAniso = changed ? Viewport.AnisotropicFiltering.Anisotropy16X : Viewport.AnisotropicFiltering.Anisotropy4X;
         if (vp.AnisotropicFilteringLevel != wantAniso) Fail($"{where}: AnisotropicFilteringLevel is {vp.AnisotropicFilteringLevel}, not {wantAniso}");
@@ -229,6 +233,7 @@ public partial class ExperimentalOptionsDriver : Node
     {
         c.SetSelectedIndex(Control("frame_limit"), FrameLimiter.PresetIndexOf(60));
         c.SetSelectedIndex(Control("bg_frame_limit"), FrameLimiter.BgPresetIndexOf(60));
+        c.SetValue(Control("bg_volume"), 25f);
         c.SetValue(Control("ui_scale"), 150f);
         c.SetSelectedIndex(Control("hud_max_aspect"), 2);
         c.SetValue(Control("camera_fov"), 20f);
@@ -245,6 +250,7 @@ public partial class ExperimentalOptionsDriver : Node
         void Eq(string key, int? got, int want) { if (got != want) Fail($"{where}: {key} shows {got}, not {want}"); }
         Eq("frame_limit", c.GetSelectedIndex(Control("frame_limit")), changed ? FrameLimiter.PresetIndexOf(60) : 0);
         Eq("bg_frame_limit", c.GetSelectedIndex(Control("bg_frame_limit")), changed ? FrameLimiter.BgPresetIndexOf(60) : FrameLimiter.BgPresetIndexOf(FrameLimiter.DefaultBgFps));
+        Eq("bg_volume", (int?)System.MathF.Round(c.GetValue(Control("bg_volume")) ?? -1f), changed ? 25 : FrameLimiter.DefaultBgVolume);
         Eq("ui_scale", (int?)System.MathF.Round(c.GetValue(Control("ui_scale")) ?? -1f), changed ? 150 : 100);
         Eq("hud_max_aspect", c.GetSelectedIndex(Control("hud_max_aspect")), changed ? 2 : 0);
         Eq("camera_fov", (int?)System.MathF.Round(c.GetValue(Control("camera_fov")) ?? -999f), changed ? 20 : 0);

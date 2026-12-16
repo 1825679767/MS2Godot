@@ -84,6 +84,9 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 FrameLimiter.DefaultBgFps, FrameLimiter.BgPresetLabels, FrameLimiter.BgPresets),
             B("bg_mute", "m_bgMute", "Mute sound in background",
                 "Mutes audio when unfocused or minimized. Applies at once."),
+            Slide("bg_volume", "m_bgVolume", "Background volume",
+                "Audio volume when unfocused (0-100%). Applies at once.",
+                FrameLimiter.DefaultBgVolume, FrameLimiter.MinBgVolume, FrameLimiter.MaxBgVolume, 5, "%"),
         }),
         ("Display", new[]
         {

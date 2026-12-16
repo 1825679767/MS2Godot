@@ -27,6 +27,7 @@ public static class SoundBuses
     public static StringName Movie => Bus[MovieSlot];
     static int appliedVersion = -1;
     static float appliedMovieVolume = -1f;
+    static float appliedBgScale = -1f;
 
     /// <summary>The bus a sound of <paramref name="category"/> plays on: its category's, or Master for a sound in none.</summary>
     public static StringName Of(int category) => (uint)category < SoundMix.CategoryCount ? Bus[category] : MasterBus;
@@ -37,22 +38,25 @@ public static class SoundBuses
     public static void ApplyAtStartup()
     {
         var mix = SoundMix.Shared;
+        mix.SetBackgroundVolume(Settings.BgVolume);
         mix.Apply(SoundVolumes.From(GameOptions.Current.SoundOption, false, mix.AppActive));
         Sync();
     }
 
-    /// <summary>Puts <see cref="SoundMix.Shared"/> (with its movie volume) on the buses when it changed since the last call.
-    /// Main thread only.</summary>
+    /// <summary>Puts <see cref="SoundMix.Shared"/> (with its movie volume and background volume scale) on the buses when it
+    /// changed since the last call. Main thread only.</summary>
     public static void Sync()
     {
         var mix = SoundMix.Shared;
         float movie = mix.MovieVolume;
-        if (appliedVersion == mix.Version && appliedMovieVolume == movie) return;
+        float bg = mix.BackgroundScale;
+        if (appliedVersion == mix.Version && appliedMovieVolume == movie && appliedBgScale == bg) return;
         if (AudioServer.BusCount <= MovieSlot + 1)
         {
             GD.PushWarning("audio: the sound category buses are missing (default_bus_layout.tres)");
             return;
         }
+        AudioServer.SetBusVolumeDb(0, bg <= 1e-6f ? -80f : Mathf.LinearToDb(bg));
         for (int i = 0; i <= MovieSlot; i++)
         {
             float v = i < MusicSlot ? mix.Volume(i) : i == MovieSlot ? movie : 1f;
@@ -61,6 +65,7 @@ public static class SoundBuses
         }
         appliedVersion = mix.Version;
         appliedMovieVolume = movie;
+        appliedBgScale = bg;
     }
 
     /// <summary>Callback invoked when app focus mutes/unmutes instrument playback (windowservice.cpp:801-831, gameoptionstruct.cpp:2747).</summary>
@@ -72,6 +77,7 @@ public static class SoundBuses
     {
         var mix = SoundMix.Shared;
         if (active == mix.AppActive) return;
+        mix.SetBackgroundVolume(Settings.BgVolume);
         var options = GameOptions.Current?.SoundOption;
         bool forceBgMute = Settings.BgMute;
         if (active) mix.AppActivated(options); else mix.AppDeactivated(options, forceBgMute);
@@ -80,17 +86,23 @@ public static class SoundBuses
         if (Ms2Godot.Net.LiveSession.LiveCheck) GD.Print($"audio: app {(active ? "active" : "inactive")}: {Describe()}");
     }
 
-    /// <summary>Applies a changed <see cref="Settings.BgMute"/> immediately if the window is currently unfocused/minimized.</summary>
-    public static void ApplyBackgroundMute()
+    /// <summary>Applies a changed <see cref="Settings.BgMute"/> or <see cref="Settings.BgVolume"/> immediately.</summary>
+    public static void ApplyBackgroundAudio()
     {
         var mix = SoundMix.Shared;
-        if (mix.AppActive) return;
-        var options = GameOptions.Current?.SoundOption;
-        bool forceBgMute = Settings.BgMute;
-        mix.SyncBackgroundMute(options, forceBgMute);
-        InstrumentMuteChanged?.Invoke(forceBgMute || options is { PlayAll: false });
+        mix.SetBackgroundVolume(Settings.BgVolume);
+        if (!mix.AppActive)
+        {
+            var options = GameOptions.Current?.SoundOption;
+            bool forceBgMute = Settings.BgMute;
+            mix.SyncBackgroundMute(options, forceBgMute);
+            InstrumentMuteChanged?.Invoke(forceBgMute || options is { PlayAll: false });
+        }
         Sync();
     }
+
+    /// <summary>Applies a changed <see cref="Settings.BgMute"/> immediately if the window is currently unfocused/minimized.</summary>
+    public static void ApplyBackgroundMute() => ApplyBackgroundAudio();
 
     /// <summary>The gain a bus applies now (0 when muted): for the live check's log.</summary>
     public static float BusGain(StringName bus)

@@ -50,6 +50,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
     {
         "frame_limit" => Settings.FrameLimit,
         "bg_frame_limit" => Settings.BgFrameLimit,
+        "bg_volume" => Settings.BgVolume,
         "ui_scale" => Settings.UiScale,
         "hud_max_aspect" => Settings.HudMaxAspect,
         "camera_fov" => Settings.CameraFovOffset,
@@ -98,6 +99,10 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "bg_frame_limit":
                 Settings.BgFrameLimit = value;
                 RendererSettings.ApplyFrameLimit();
+                break;
+            case "bg_volume":
+                Settings.BgVolume = value;
+                SoundBuses.ApplyBackgroundAudio();
                 break;
             case "ui_scale":
                 Settings.UiScale = value;

@@ -31,13 +31,26 @@ public sealed class SoundMix
     public float MovieVolume { get; private set; } = 1f;
     /// <summary>The app has the focus (g_bAppActive, windowservice.cpp:801-831).</summary>
     public bool AppActive { get; private set; } = true;
+    /// <summary>Optional background volume percentage (0..100; 100 = unchanged when unfocused).</summary>
+    public int BackgroundVolumePercent { get; private set; } = FrameLimiter.DefaultBgVolume;
+    /// <summary>Linear gain scale applied when unfocused (1 when focused or when <see cref="BackgroundVolumePercent"/> is 100).</summary>
+    public float BackgroundScale => AppActive ? 1f : BackgroundVolumePercent / 100f;
     bool mutedByBackground;
+
+    /// <summary>Sets the optional background volume percentage (0..100) and bumps <see cref="Version"/> on change.</summary>
+    public void SetBackgroundVolume(int percent)
+    {
+        int clamped = FrameLimiter.ClampBackgroundVolume(percent);
+        if (BackgroundVolumePercent == clamped) return;
+        BackgroundVolumePercent = clamped;
+        Version++;
+    }
 
     public float Volume(int category) => (uint)category < CategoryCount ? volume[category] : 1f;
     public bool Muted(int category) => (uint)category < CategoryCount && mute[category];
-    /// <summary>What a sound of <paramref name="category"/> plays at on top of its own volume: 0 while muted. A sound in no
-    /// category (-1) is under no option: 1.</summary>
-    public float Gain(int category) => (uint)category >= CategoryCount ? 1f : mute[category] ? 0f : volume[category];
+    /// <summary>What a sound of <paramref name="category"/> plays at on top of its own volume: 0 while muted, scaled by
+    /// <see cref="BackgroundScale"/> when unfocused. A sound in no category (-1) is under no category option: BackgroundScale.</summary>
+    public float Gain(int category) => (uint)category >= CategoryCount ? BackgroundScale : mute[category] ? 0f : volume[category] * BackgroundScale;
 
     /// <summary>FUN_14125fe20 (gameoptionstruct.cpp:2727-2752) after <see cref="SoundVolumes.From"/>: each slot's volume,
     /// then SetAllMute (the inactive-window mute is in <paramref name="v"/>.AllMute already).</summary>
@@ -83,7 +96,11 @@ public sealed class SoundMix
         AppActive = true;
         bool wasBgMuted = mutedByBackground;
         mutedByBackground = false;
-        if (!wasBgMuted && (options == null || options.PlayAll)) return;
+        if (!wasBgMuted && (options == null || options.PlayAll))
+        {
+            if (BackgroundVolumePercent < FrameLimiter.MaxBgVolume) Version++;
+            return;
+        }
         bool muteAll = options?.MuteAll ?? false;
         foreach (int c in RestoreOrder) SetCategoryMute(c, muteAll);
         MovieMuted = muteAll;
@@ -94,7 +111,11 @@ public sealed class SoundMix
     public void AppDeactivated(GameOption.Sound options, bool forceBgMute = false)
     {
         AppActive = false;
-        if (!forceBgMute && (options == null || options.PlayAll)) return;
+        if (!forceBgMute && (options == null || options.PlayAll))
+        {
+            if (BackgroundVolumePercent < FrameLimiter.MaxBgVolume) Version++;
+            return;
+        }
         mutedByBackground = true;
         SetAllMute(true);
     }

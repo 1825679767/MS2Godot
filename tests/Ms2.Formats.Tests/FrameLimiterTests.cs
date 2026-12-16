@@ -87,6 +87,47 @@ public class FrameLimiterTests
     }
 
     [Test]
+    public void BackgroundVolumeAttenuatesUnfocusedGainAndRestoresOnFocus()
+    {
+        Assert.That(FrameLimiter.ParseBackgroundVolume("25%", out bool known), Is.EqualTo(25));
+        Assert.That(known, Is.True);
+        Assert.That(FrameLimiter.ParseBackgroundVolume("", out known), Is.EqualTo(100));
+        Assert.That(known, Is.True);
+        Assert.That(FrameLimiter.ParseBackgroundVolume("bad", out known), Is.EqualTo(100));
+        Assert.That(known, Is.False);
+
+        var mix = new SoundMix();
+        mix.SetCategoryVolume(0, 0.8f);
+        var opts = new GameOption.Sound { PlayAll = true, MuteAll = false };
+
+        // Default 100%: unfocused leaves Gain unchanged (today's behaviour)
+        Assert.That(mix.BackgroundVolumePercent, Is.EqualTo(100));
+        mix.AppDeactivated(opts, forceBgMute: false);
+        Assert.That(mix.BackgroundScale, Is.EqualTo(1f));
+        Assert.That(mix.Gain(0), Is.EqualTo(0.8f).Within(1e-5f));
+
+        // Changing bg_volume to 25% while unfocused bumps Version and scales Gain to 25%
+        int vBefore = mix.Version;
+        mix.SetBackgroundVolume(25);
+        Assert.That(mix.Version, Is.GreaterThan(vBefore));
+        Assert.That(mix.BackgroundScale, Is.EqualTo(0.25f).Within(1e-5f));
+        Assert.That(mix.Gain(0), Is.EqualTo(0.2f).Within(1e-5f));
+
+        // Regaining focus bumps Version even with PlayAll=true and restores full Gain
+        int vUnfocused = mix.Version;
+        mix.AppActivated(opts);
+        Assert.That(mix.Version, Is.GreaterThan(vUnfocused));
+        Assert.That(mix.BackgroundScale, Is.EqualTo(1f));
+        Assert.That(mix.Gain(0), Is.EqualTo(0.8f).Within(1e-5f));
+
+        // Losing focus again bumps Version and re-applies 25%
+        int vFocused = mix.Version;
+        mix.AppDeactivated(opts, forceBgMute: false);
+        Assert.That(mix.Version, Is.GreaterThan(vFocused));
+        Assert.That(mix.Gain(0), Is.EqualTo(0.2f).Within(1e-5f));
+    }
+
+    [Test]
     public void ExperimentalPageSavesAndResetsFrameLimitControls()
     {
         var store = new IntStore();
@@ -102,17 +143,20 @@ public class FrameLimiterTests
         Assert.That(host.T.SelectedIndex["m_bgFrameLimit"], Is.EqualTo(3)); // 30 FPS
         Assert.That(host.T.Selected["m_bgFrameLimitOn"], Is.False);
         Assert.That(host.T.Selected["m_bgMute"], Is.False);
+        Assert.That(host.T.Value["m_bgVolume"], Is.EqualTo(100f));
 
-        // Select Custom 90 FPS and enable bg cap at 15 FPS + bg mute
+        // Select Custom 90 FPS and enable bg cap at 15 FPS + bg mute + 25% bg volume
         host.T.SelectedIndex["m_frameLimit"] = FrameLimiter.CustomPresetIndex;
         host.T.Text["m_frameLimitCustom"] = "90";
         host.T.Selected["m_bgFrameLimitOn"] = true;
         host.T.SelectedIndex["m_bgFrameLimit"] = 1; // 15 FPS
         host.T.Selected["m_bgMute"] = true;
+        host.T.Value["m_bgVolume"] = 25f;
         d.Call("OnSave");
 
         Assert.That(store.Ints["frame_limit"], Is.EqualTo(90));
         Assert.That(store.Ints["bg_frame_limit"], Is.EqualTo(15));
+        Assert.That(store.Ints["bg_volume"], Is.EqualTo(25));
         Assert.That(store.Bools["bg_frame_limit_on"], Is.True);
         Assert.That(store.Bools["bg_mute"], Is.True);
 
@@ -121,6 +165,7 @@ public class FrameLimiterTests
         d.Call("OnSave");
         Assert.That(store.Ints["frame_limit"], Is.EqualTo(0));
         Assert.That(store.Ints["bg_frame_limit"], Is.EqualTo(30));
+        Assert.That(store.Ints["bg_volume"], Is.EqualTo(100));
         Assert.That(store.Bools["bg_frame_limit_on"], Is.False);
         Assert.That(store.Bools["bg_mute"], Is.False);
     }
