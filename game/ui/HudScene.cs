@@ -2911,6 +2911,8 @@ public partial class HudScene : Node, IUiStageHost
     {
         InstrumentKeyEvent(e);
         if (e is not InputEventKey { Pressed: true, Echo: false } k) return false;
+        // UISwfEntityManager::FUN_1422d1c20 (uiswfentitymanager.cpp:301, :317): skip dialog keys while OS IME composition is active
+        if (As3View.ImeComposing) return true;
         // a Godot text control has the focus: only the walk runs, over the dialogs with m_5c (uiswfentitymanager.cpp:296)
         if (UiFocus.IsTyping) return k.Keycode == Key.Escape && Ms2.Ui.Hud.DialogGates.EscapeKey(MovieDialog.Live, true);
         // the NPC talk scene (0x6200031) holds the field's scene keys: the entity manager's key walk (FUN_1422d1c20,

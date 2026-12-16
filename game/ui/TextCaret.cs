@@ -27,17 +27,31 @@ namespace Ms2Godot.Ui;
 public partial class TextCaret : Node2D
 {
     AsTextField field;
-    int pos = -1, version = -1;
-    bool blink, blocked;
+    int pos = -1, version = -1, imeVersion;
+    int compStart, compEnd, compCaret, clauseStart, clauseEnd;
+    bool blink, lastBlink, blocked;
     double timer;
     Rect2? box;
+    Rect2? compLine, clauseLine;
     Color color;
 
     public TextCaret() { Name = "Caret"; }
 
+    /// <summary>Viewport-space caret rectangle for OS IME candidate window positioning, false when no caret box is visible.</summary>
+    public bool TryGetScreenRect(out Rect2 rect)
+    {
+        if (field == null || box is not Rect2 b || !IsInsideTree()) { rect = default; return false; }
+        var xf = GetGlobalTransformWithCanvas();
+        var p0 = xf * b.Position;
+        var p1 = xf * b.End;
+        rect = new Rect2(MathF.Min(p0.X, p1.X), MathF.Min(p0.Y, p1.Y), MathF.Abs(p1.X - p0.X), MathF.Abs(p1.Y - p0.Y));
+        return true;
+    }
+
     /// <summary>Follows the movie's focus: the field that has it (when it is an input field drawn under
-    /// <paramref name="holder"/>), its cursor moves and the blink; <paramref name="delta"/> is the time since the last call.</summary>
-    public void Update(AsTextField focused, Node2D holder, Node2D content, double delta)
+    /// <paramref name="holder"/>), its cursor moves, any active OS IME composition underline, and the blink;
+    /// <paramref name="delta"/> is the time since the last call.</summary>
+    public void Update(AsTextField focused, Node2D holder, Node2D content, double delta, Ms2.Ui.ImeComposition comp = null)
     {
         if (focused != null && (focused.type != "input" || holder == null)) focused = null;
         if (focused != field)
@@ -46,6 +60,8 @@ public partial class TextCaret : Node2D
             if (field != null) ResetBlink(true, true);
             pos = field?.caretIndex ?? -1;
             version = field?.Version ?? -1;
+            imeVersion = 0;
+            compStart = compEnd = compCaret = clauseStart = clauseEnd = 0;
         }
         if (field == null)
         {
@@ -54,19 +70,35 @@ public partial class TextCaret : Node2D
         }
         if (GetParent() != holder) { GetParent()?.RemoveChild(this); holder.AddChild(this); }
         if (GetIndex() != holder.GetChildCount() - 1) holder.MoveChild(this, -1);
-        if (field.caretIndex != pos || field.Version != version)
+        int cv = comp is { Active: true } ? comp.Version : 0;
+        if (field.caretIndex != pos || field.Version != version || cv != imeVersion)
         {
-            if (field.caretIndex != pos) ResetBlink(true, false);
+            if (field.caretIndex != pos || cv != imeVersion) ResetBlink(true, false);
             pos = field.caretIndex;
             version = field.Version;
+            imeVersion = cv;
+            if (cv != 0)
+                comp.Compose(field.Text, field.SelBegin, field.SelEnd, out compStart, out compEnd, out compCaret, out clauseStart, out clauseEnd);
+            else
+                compStart = compEnd = compCaret = clauseStart = clauseEnd = 0;
         }
         Advance(delta);
         var node = (content as FieldText)?.Node;
-        var b = Box(field, node);
-        var c = node != null && node.SelectedUtf16(field.caretIndex) ? node.SelectionText : Color(field);
-        if (b != box || c != color || Visible != blink)
+        int at = cv != 0 ? compCaret : field.caretIndex;
+        int textLen = cv != 0 ? (node?.Source?.Length ?? (field.Text.Length + (compEnd - compStart))) : field.Text.Length;
+        var b = Box(field, node, at, textLen);
+        Rect2? ul = null, cl = null;
+        if (cv != 0 && compEnd > compStart)
         {
-            box = b; color = c; Visible = blink;
+            ul = UnderlineRect(field, node, compStart, compEnd, textLen, 1f);
+            if (clauseEnd > clauseStart) cl = UnderlineRect(field, node, clauseStart, clauseEnd, textLen, 2f);
+        }
+        var c = node != null && cv == 0 && node.SelectedUtf16(field.caretIndex) ? node.SelectionText : Color(field);
+        bool vis = ul.HasValue || blink;
+        bool drawChanged = b != box || ul != compLine || cl != clauseLine || c != color || (ul.HasValue && blink != lastBlink);
+        if (drawChanged || Visible != vis)
+        {
+            box = b; compLine = ul; clauseLine = cl; color = c; lastBlink = blink; Visible = vis;
             QueueRedraw();
         }
     }
@@ -96,10 +128,10 @@ public partial class TextCaret : Node2D
     }
 
     /// <summary>The cursor box in field units, null when the text rect does not hold it.</summary>
-    Rect2? Box(AsTextField tf, TextNode node)
+    Rect2? Box(AsTextField tf, TextNode node, int caretAt, int textLen)
     {
         var text = new Rect2((float)tf.Box.X + 2, (float)tf.Box.Y + 2, (float)tf.Box.W - 4, (float)tf.Box.H - 4);
-        int at = Math.Clamp(tf.caretIndex, 0, tf.Text.Length);
+        int at = Math.Clamp(caretAt, 0, Math.Max(0, textLen));
         float lineH = (float)TextMeasure.LineHeight(tf.FontClass, tf.FontSize, tf.Leading);
         float height = (float)TextMeasure.LineHeight(tf.FontClass, tf.FontSize, 0);
         int line; float x;
@@ -112,6 +144,26 @@ public partial class TextCaret : Node2D
         // RectF::Contains with the zero-width box (x2 = x1 until it is drawn)
         if (r.Position.X < text.Position.X || r.Position.X > text.End.X || r.Position.Y < text.Position.Y || r.End.Y > text.End.Y) return null;
         return new Rect2(r.Position, 1, r.Size.Y);
+    }
+
+    /// <summary>Inline IME composition underline rect for [<paramref name="start"/>, <paramref name="end"/>) in field units.</summary>
+    Rect2? UnderlineRect(AsTextField tf, TextNode node, int start, int end, int textLen, float thickness)
+    {
+        var text = new Rect2((float)tf.Box.X + 2, (float)tf.Box.Y + 2, (float)tf.Box.W - 4, (float)tf.Box.H - 4);
+        int a = Math.Clamp(start, 0, Math.Max(0, textLen));
+        int b = Math.Clamp(end, a, Math.Max(0, textLen));
+        if (b <= a) return null;
+        float lineH = (float)TextMeasure.LineHeight(tf.FontClass, tf.FontSize, tf.Leading);
+        float height = (float)TextMeasure.LineHeight(tf.FontClass, tf.FontSize, 0);
+        int line0, line1; float x0, x1;
+        if (node != null) { (line0, x0) = LabelCursor(node, a); (line1, x1) = LabelCursor(node, b); }
+        else { (line0, x0) = MeasuredCursor(tf, a, text); (line1, x1) = MeasuredCursor(tf, b, text); }
+        float y = (float)tf.FirstLineTop(Math.Max(1, tf.numLines)) + (line0 - (tf.scrollV - 1)) * lineH + height - thickness;
+        if (line1 != line0) x1 = text.End.X;
+        float left = MathF.Max(text.Position.X, MathF.Min(x0, x1));
+        float right = MathF.Min(text.End.X, MathF.Max(x0, x1));
+        if (right <= left || y < text.Position.Y || y > text.End.Y) return null;
+        return new Rect2(left, y, right - left, thickness);
     }
 
     /// <summary>
@@ -167,6 +219,8 @@ public partial class TextCaret : Node2D
 
     public override void _Draw()
     {
-        if (box is Rect2 r) DrawRect(r, color);
+        if (compLine is Rect2 ul) DrawRect(ul, color);
+        if (clauseLine is Rect2 cl) DrawRect(cl, color);
+        if (blink && box is Rect2 r) DrawRect(r, color);
     }
 }
