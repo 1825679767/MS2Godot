@@ -1,4 +1,5 @@
 using Godot;
+using Ms2.Formats.Options;
 using Ms2.Formats.World;
 using Ms2.Ui.Hud;
 using Ms2Godot.World;
@@ -82,7 +83,7 @@ public sealed partial class DamageText : CanvasLayer
     /// <summary>A DamageMovie (m_dmg): the holder and the glyphs in it, each with the movie and class it came from.</summary>
     sealed class Num
     {
-        public readonly Node2D Node = new() { Name = "DamageMovie" };
+        public readonly Node2D Node = new() { Name = "DamageMovie", UseParentMaterial = true };
         public readonly Parts Parts = new();
         public MovieClipNode Icon;     // the item icon: from pickups, not pooled
     }
@@ -130,6 +131,7 @@ public sealed partial class DamageText : CanvasLayer
         public int ValueLen;
         public bool IsNumber;
         public string GradeName, IconPath;
+        public ReadabilityOptions.DamageGradeBucket GradeBucket;
         public float Scale, Alpha;
         public int Gen;               // bumped on release: an entry holding an older generation sees its clip gone
         public bool Gone;
@@ -212,6 +214,101 @@ public sealed partial class DamageText : CanvasLayer
     readonly Dictionary<string, UiMovie> fontMovies = new();
     readonly List<int> expired = new();
 
+    // Colour-blind damage grade remapping: one shared Shader + at most 5 shared ShaderMaterials (one per DamageGradeBucket
+    // OwnHit..Miss), allocated once and reused by every clip of that grade (zero per-hit allocation, zero material duplication).
+    static readonly StringName CbDarkParam = "cb_dark", CbLightParam = "cb_light", CbOutlineParam = "cb_outline_boost";
+    static Shader gradeShader;
+    const string GradeShaderCode = @"shader_type canvas_item;
+uniform vec3 cb_dark = vec3(1.0);
+uniform vec3 cb_light = vec3(1.0);
+uniform float cb_outline_boost = 0.0;
+void fragment() {
+    vec4 tex = texture(TEXTURE, UV);
+    vec4 c = tex * COLOR;
+    if (c.a <= 0.001) {
+        COLOR = c;
+    } else {
+        float lum = dot(c.rgb, vec3(0.299, 0.587, 0.114));
+        float outline_mask = smoothstep(0.12, 0.30, lum);
+        float hi_mask = smoothstep(0.75, 0.98, lum);
+        vec3 graded = mix(cb_dark, cb_light, smoothstep(0.20, 0.85, lum));
+        graded = mix(graded, vec3(1.0), hi_mask * 0.45);
+        vec3 dark_edge = c.rgb * (1.0 - cb_outline_boost * 0.75);
+        COLOR = vec4(mix(dark_edge, graded, outline_mask), c.a);
+    }
+}";
+    readonly ShaderMaterial[] gradeMats = new ShaderMaterial[6];
+    ReadabilityOptions.ColourBlindMode cbMode;
+
+    /// <summary>Count of shared grade ShaderMaterials currently created on this DamageText (0 when Off, 5 once active).</summary>
+    public int SharedGradeMaterialCount
+    {
+        get
+        {
+            int n = 0;
+            for (int i = 1; i < gradeMats.Length; i++) if (gradeMats[i] != null) n++;
+            return n;
+        }
+    }
+
+    public override void _EnterTree()
+    {
+        Settings.ColourBlindChanged += OnColourBlindChanged;
+        OnColourBlindChanged(Settings.ColourBlind);
+    }
+
+    public override void _ExitTree()
+    {
+        Settings.ColourBlindChanged -= OnColourBlindChanged;
+    }
+
+    void OnColourBlindChanged(ReadabilityOptions.ColourBlindMode mode)
+    {
+        if (cbMode == mode && (mode == ReadabilityOptions.ColourBlindMode.Off || gradeMats[1] != null)) return;
+        cbMode = mode;
+        if (mode != ReadabilityOptions.ColourBlindMode.Off)
+        {
+            gradeShader ??= new Shader { Code = GradeShaderCode };
+            for (int i = 1; i < gradeMats.Length; i++)
+            {
+                var mat = gradeMats[i] ??= new ShaderMaterial { Shader = gradeShader };
+                var r = ReadabilityOptions.DamageGradeRamp(mode, (ReadabilityOptions.DamageGradeBucket)i);
+                mat.SetShaderParameter(CbDarkParam, new Vector3(r.DarkR, r.DarkG, r.DarkB));
+                mat.SetShaderParameter(CbLightParam, new Vector3(r.LightR, r.LightG, r.LightB));
+                mat.SetShaderParameter(CbOutlineParam, r.OutlineBoost);
+            }
+        }
+        for (int i = 0; i < clips.Count; i++)
+            if (!clips[i].Gone) ApplyGradeMaterial(clips[i]);
+    }
+
+    ShaderMaterial GradeMaterial(ReadabilityOptions.DamageGradeBucket bucket) =>
+        cbMode == ReadabilityOptions.ColourBlindMode.Off || bucket == ReadabilityOptions.DamageGradeBucket.None
+            ? null
+            : gradeMats[(int)bucket];
+
+    static void SetRootMaterial(CanvasItem ci, Material mat)
+    {
+        ci.Material = mat;
+        ci.UseParentMaterial = mat == null;
+    }
+
+    void ApplyGradeMaterial(Clip c)
+    {
+        var mat = GradeMaterial(c.GradeBucket);
+        if (c.Number != null) SetRootMaterial(c.Number.Node, mat);
+        if (c.Copy != null) SetRootMaterial(c.Copy.Node, mat);
+        for (int i = 0; i < c.Parts.Count; i++) SetRootMaterial(c.Parts[i].Node, mat);
+    }
+
+    /// <summary>Marks every CanvasItem under a freshly built glyph node to inherit its parent's material so setting one
+    /// shared ShaderMaterial on the number / crit root recolours every digit sprite with zero per-hit allocation.</summary>
+    static void MarkInheritMaterial(Node node)
+    {
+        if (node is CanvasItem ci && ci.Material == null) ci.UseParentMaterial = true;
+        for (int i = 0, n = node.GetChildCount(); i < n; i++) MarkInheritMaterial(node.GetChild(i));
+    }
+
     public DamageText(UiAssets ui, ClientConstants constants, Vector2 window)
     {
         layout = DamageTextLayout.From(constants);
@@ -237,6 +334,8 @@ public sealed partial class DamageText : CanvasLayer
             try { common = new UiMovie(ui, "commondamagefont"); } catch (Exception e) { GD.PushWarning("damage text font movie: " + e.Message); }
         Warm();
         if (movie != null) OnLoaderCall("loadComplete", "uidamagetext");
+        cbMode = Settings.ColourBlind;
+        if (cbMode != ReadabilityOptions.ColourBlindMode.Off) OnColourBlindChanged(cbMode);
     }
 
     // s_arrSavedFontIds (0x143abb070, gfxmoviedamage.cpp:31): the gem fonts the last damage text held when it went, static
@@ -424,13 +523,14 @@ public sealed partial class DamageText : CanvasLayer
 
     /// <summary>One number kept floating (Warm releases its own), for the checks: on a monster, or on the player when
     /// <paramref name="pc"/>; <paramref name="gradeName"/> replaces the grade's own name (RecoverCritical). False when it is not built.</summary>
-    public bool FloatForCheck(int grade = 0, bool pc = false, string gradeName = null)
+    public bool FloatForCheck(int grade = 0, bool pc = false, string gradeName = null, long value = 12345, float scale = 1f)
     {
         if (movie == null) return false;
-        int len = DamageTextNames.ValueChars(12345, grade, text);
+        int len = DamageTextNames.ValueChars(value, grade, text);
         string kind = DamageTextNames.ValueKind(grade);
         var look = looks.Get(kind, DamageTextNames.TargetKindName(DamageTextNames.TargetKind(pc), true), gradeName ?? DamageTextNames.GradeName(grade), null, true);
-        return Build(look, text.AsSpan(0, len), DamageLook.IsNumber(kind), "", null, 1, -1) != null;
+        var bucket = ReadabilityOptions.ClassifyDamageGrade(0, grade, pc, true);
+        return Build(look, text.AsSpan(0, len), DamageLook.IsNumber(kind), "", null, scale, -1, bucket) != null;
     }
 
     /// <summary>Floating number <paramref name="index"/> shown at <paramref name="at"/> on <paramref name="frame"/> of its ani, for the shots.</summary>
@@ -645,7 +745,8 @@ public sealed partial class DamageText : CanvasLayer
         int form = (o?.BattleOption ?? defaultBattle).OtherDamageForm;
         // diffScale / diffAlpha (uidamagetext.cpp:386-398): skipped in observer mode, for own damage, or for own pet
         var (scale, alpha) = DamageTextNames.OtherDamageStyle(mine, mySummon, observer, form, baseScale, layout.OtherScale, layout.OtherAlpha);
-        var clip = Build(look, text.AsSpan(0, len), DamageLook.IsNumber(kind), "", null, scale, alpha);
+        var bucket = ReadabilityOptions.ClassifyDamageGrade(0, grade, targetMe, mine);
+        var clip = Build(look, text.AsSpan(0, len), DamageLook.IsNumber(kind), "", null, scale, alpha, bucket);
         if (clip == null) return;
         var e = NewEntry(clip, t, pos);
         e.Type = 0; e.Grade = grade; e.Mine = mine;
@@ -697,7 +798,8 @@ public sealed partial class DamageText : CanvasLayer
             DamageTextNames.WithinShowDistance(false, false, t.Root.GlobalPosition.DistanceTo(player.GlobalPosition), layout.ShowDistance));
 
     /// <summary>DamageTextFactory.damageText: the number (DamageMovie) and the ani with its slots filled.</summary>
-    Clip Build(DamageLook look, ReadOnlySpan<char> value, bool isNumber, string grade, string iconPath, float scale, float alpha)
+    Clip Build(DamageLook look, ReadOnlySpan<char> value, bool isNumber, string grade, string iconPath, float scale, float alpha,
+        ReadabilityOptions.DamageGradeBucket gradeBucket = ReadabilityOptions.DamageGradeBucket.None)
     {
         if (look.Glyphs == null) return null;
         Clip clip;
@@ -708,7 +810,7 @@ public sealed partial class DamageText : CanvasLayer
             clip = clipPool.TryPop(out var pooled) ? pooled : new Clip();
             clip.Container = -1;
         }
-        clip.Look = look; clip.IsNumber = isNumber; clip.GradeName = grade; clip.IconPath = iconPath; clip.Scale = scale; clip.Alpha = alpha;
+        clip.Look = look; clip.IsNumber = isNumber; clip.GradeName = grade; clip.IconPath = iconPath; clip.GradeBucket = gradeBucket; clip.Scale = scale; clip.Alpha = alpha;
         if (clip.Value.Length < value.Length) clip.Value = new char[value.Length];
         value.CopyTo(clip.Value);
         clip.ValueLen = value.Length;
@@ -801,6 +903,7 @@ public sealed partial class DamageText : CanvasLayer
             containers[look.Container].AddChild(wrap);
             clip.Container = look.Container;
         }
+        ApplyGradeMaterial(clip);
         a.GotoFrame(0);
         return true;
     }
@@ -825,6 +928,7 @@ public sealed partial class DamageText : CanvasLayer
         if (mp.Missing.Contains(cls)) return null;
         n = m.BuildClass(cls, buildScale);
         if (n == null) mp.Missing.Add(cls);
+        else MarkInheritMaterial(n);
         return n;
     }
 
@@ -849,6 +953,7 @@ public sealed partial class DamageText : CanvasLayer
         n.GetParent()?.RemoveChild(n);
         if (builtAt != epoch || (p.Movie != movie && p.Movie != common && !fontMovies.ContainsValue(p.Movie))) { n.Free(); return; }
         n.Position = Vector2.Zero;
+        SetRootMaterial(n, null);
         if (!nodePool.TryGetValue(p.Movie, out var mp)) nodePool[p.Movie] = mp = new MoviePool();
         if (!mp.Nodes.TryGetValue(p.Class, out var st)) mp.Nodes[p.Class] = st = new Stack<MovieClipNode>();
         st.Push(n);
@@ -933,6 +1038,7 @@ public sealed partial class DamageText : CanvasLayer
         if (n.Icon != null) { n.Icon.Free(); n.Icon = null; }
         n.Node.GetParent()?.RemoveChild(n.Node);
         n.Node.Modulate = Colors.White;
+        SetRootMaterial(n.Node, null);
         numPool.Push(n);
     }
 

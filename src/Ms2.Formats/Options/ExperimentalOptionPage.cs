@@ -92,6 +92,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         {
             new ChoiceOption("damage_text_scale", "m_damageTextScale", "Damage text size",
                 "Raises damage numbers up to 200%. Applies at once.", ReadabilityOptions.DamageTextScaleLabels),
+            new ChoiceOption("colour_blind", "m_colourBlind", "Colour-blind mode",
+                "Remaps damage and enemy telegraphs. Applies at once.", ReadabilityOptions.ColourBlindLabels),
         }),
     };
 

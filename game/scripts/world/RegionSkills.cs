@@ -617,7 +617,8 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
                 ObjectsSpawned++;
                 if (sc == null) { Spawned++; continue; }
             }
-            var fx = new EffectInstance(sc, builder, duration, seed++, part.UseLighting, true, part.Duration <= 0) { Delay = part.StartDelay };
+            bool danger = Ms2.Formats.Options.ReadabilityOptions.IsEnemyDangerKind(casterKind);
+            var fx = new EffectInstance(sc, builder, duration, seed++, part.UseLighting, true, part.Duration <= 0, danger: danger) { Delay = part.StartDelay };
             using (var fxName = new StringName("RegionSkill_" + seed)) fx.Name = fxName;
             fx.Bird = Ms2.Formats.World.BirdMovement.For(part);   // the part's lerp (nifeffectparam.cpp:693-702)
             fx.GlowLights = true; fx.GlowOwnLight = ownLight;   // a skill effect: its glow lights under the tracer

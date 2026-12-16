@@ -146,4 +146,138 @@ public class ReadabilityOptionsTests
         dialog.Call("OnSave");
         Assert.That(page.ChoiceValue("damage_text_scale"), Is.EqualTo(4));
     }
+
+    [Test]
+    public void ColourBlindPresetsParseRoundTripAndExposeExperimentalChoice()
+    {
+        Assert.That(ReadabilityOptions.ParseColourBlind(null, out var k0), Is.EqualTo(ReadabilityOptions.ColourBlindMode.Off));
+        Assert.That(k0, Is.True);
+        Assert.That(ReadabilityOptions.ParseColourBlind("protanopia", out var k1), Is.EqualTo(ReadabilityOptions.ColourBlindMode.Protanopia));
+        Assert.That(k1, Is.True);
+        Assert.That(ReadabilityOptions.ParseColourBlind("deuteranopia", out var k2), Is.EqualTo(ReadabilityOptions.ColourBlindMode.Deuteranopia));
+        Assert.That(k2, Is.True);
+        Assert.That(ReadabilityOptions.ParseColourBlind("tritanopia", out var k3), Is.EqualTo(ReadabilityOptions.ColourBlindMode.Tritanopia));
+        Assert.That(k3, Is.True);
+        Assert.That(ReadabilityOptions.ParseColourBlind("high_contrast", out var k4), Is.EqualTo(ReadabilityOptions.ColourBlindMode.HighContrast));
+        Assert.That(k4, Is.True);
+        Assert.That(ReadabilityOptions.ParseColourBlind("High Contrast", out var k5), Is.EqualTo(ReadabilityOptions.ColourBlindMode.HighContrast));
+        Assert.That(k5, Is.True);
+        Assert.That(ReadabilityOptions.ParseColourBlind("unknown", out var k6), Is.EqualTo(ReadabilityOptions.ColourBlindMode.Off));
+        Assert.That(k6, Is.False);
+
+        for (int i = 0; i < ReadabilityOptions.ColourBlindLabels.Length; i++)
+        {
+            var mode = ReadabilityOptions.ColourBlindFromIndex(i);
+            Assert.That((int)mode, Is.EqualTo(i));
+            Assert.That(ReadabilityOptions.ParseColourBlind(ReadabilityOptions.ColourBlindName(mode), out var ok), Is.EqualTo(mode));
+            Assert.That(ok, Is.True);
+        }
+
+        // Experimental page has colour_blind in Combat readability and saves/resets it
+        var store = new ChoiceStore { Choices = { ["colour_blind"] = 1 } };
+        var host = new GameOptionDialogTests.FakeHost { OwnTabIndex = 13 };
+        var dialog = new GameOptionDialog(host);
+        var page = new ExperimentalOptionPage(store);
+        dialog.AddOwnPage(page);
+        dialog.OnLoadComplete();
+        Assert.That(page.Rows.Any(r => r.Kind == OwnRowKind.Choice && r.Name == "m_colourBlind"), Is.True);
+        dialog.Call("OnOpenTab", 13);
+        dialog.Call("OnTabInit", 13);
+        Assert.That(host.T.Index["m_colourBlind"], Is.EqualTo(1));
+        host.T.Index["m_colourBlind"] = 4;
+        dialog.Call("OnSave");
+        Assert.That(store.SavedChoices, Is.EqualTo(new[] { "colour_blind=4" }));
+        dialog.ResetPages(1);
+        Assert.That(page.ChoiceValue("colour_blind"), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void EnemyDangerKindTargetsOnlyMonstersAndBosses()
+    {
+        // Only OwnerKind 5 (CasterNpc) and 6 (CasterBoss) are enemy danger markers.
+        // System (0), MyPC (1), MyPet (2), OtherPC (3), OtherPet (4), Background/scenery (7) are untouched.
+        Assert.That(ReadabilityOptions.IsEnemyDangerKind(5), Is.True);
+        Assert.That(ReadabilityOptions.IsEnemyDangerKind(6), Is.True);
+        foreach (int k in new[] { 0, 1, 2, 3, 4, 7, 8, 9 })
+            Assert.That(ReadabilityOptions.IsEnemyDangerKind(k), Is.False, $"kind {k} must stay untouched");
+    }
+
+    [Test]
+    public void DamageGradesClassifyAndSeparateClearlyUnderEveryPreset()
+    {
+        Assert.That(ReadabilityOptions.ClassifyDamageGrade(0, 0, targetMe: false, mine: true), Is.EqualTo(ReadabilityOptions.DamageGradeBucket.OwnHit));
+        Assert.That(ReadabilityOptions.ClassifyDamageGrade(0, 1, targetMe: false, mine: true), Is.EqualTo(ReadabilityOptions.DamageGradeBucket.Crit));
+        Assert.That(ReadabilityOptions.ClassifyDamageGrade(0, 0, targetMe: true, mine: true), Is.EqualTo(ReadabilityOptions.DamageGradeBucket.Incoming));
+        Assert.That(ReadabilityOptions.ClassifyDamageGrade(0, 1, targetMe: true, mine: true), Is.EqualTo(ReadabilityOptions.DamageGradeBucket.Incoming));
+        Assert.That(ReadabilityOptions.ClassifyDamageGrade(0, 5, targetMe: true, mine: true), Is.EqualTo(ReadabilityOptions.DamageGradeBucket.Heal));
+        Assert.That(ReadabilityOptions.ClassifyDamageGrade(0, 2, targetMe: false, mine: true), Is.EqualTo(ReadabilityOptions.DamageGradeBucket.Miss));
+        Assert.That(ReadabilityOptions.ClassifyDamageGrade(0, 3, targetMe: true, mine: true), Is.EqualTo(ReadabilityOptions.DamageGradeBucket.Miss));
+        Assert.That(ReadabilityOptions.ClassifyDamageGrade(1, 1, targetMe: true, mine: true), Is.EqualTo(ReadabilityOptions.DamageGradeBucket.None), "exp/meso/item gains stay untouched");
+
+        var buckets = new[]
+        {
+            ReadabilityOptions.DamageGradeBucket.OwnHit,
+            ReadabilityOptions.DamageGradeBucket.Crit,
+            ReadabilityOptions.DamageGradeBucket.Incoming,
+            ReadabilityOptions.DamageGradeBucket.Heal,
+            ReadabilityOptions.DamageGradeBucket.Miss,
+        };
+        foreach (var mode in new[]
+        {
+            ReadabilityOptions.ColourBlindMode.Protanopia,
+            ReadabilityOptions.ColourBlindMode.Deuteranopia,
+            ReadabilityOptions.ColourBlindMode.Tritanopia,
+            ReadabilityOptions.ColourBlindMode.HighContrast,
+        })
+        {
+            var ramps = buckets.Select(b => ReadabilityOptions.DamageGradeRamp(mode, b)).ToArray();
+            for (int i = 0; i < ramps.Length; i++)
+                for (int j = i + 1; j < ramps.Length; j++)
+                {
+                    float d = System.MathF.Abs(ramps[i].LightR - ramps[j].LightR)
+                            + System.MathF.Abs(ramps[i].LightG - ramps[j].LightG)
+                            + System.MathF.Abs(ramps[i].LightB - ramps[j].LightB)
+                            + System.MathF.Abs(ramps[i].DarkR - ramps[j].DarkR)
+                            + System.MathF.Abs(ramps[i].DarkG - ramps[j].DarkG)
+                            + System.MathF.Abs(ramps[i].DarkB - ramps[j].DarkB);
+                    Assert.That(d, Is.GreaterThan(0.35f), $"{mode}: {buckets[i]} vs {buckets[j]} must be clearly distinct");
+                }
+        }
+    }
+
+    [Test]
+    public void DangerMarkerRemapIsIdentityForOffPreservesBlackAndSeparatesPrimaryTelegraphs()
+    {
+        // Off is bit-exact identity
+        Assert.That(ReadabilityOptions.RemapDangerRgb(ReadabilityOptions.ColourBlindMode.Off, 0.9f, 0.2f, 0.4f), Is.EqualTo((0.9f, 0.2f, 0.4f)));
+
+        foreach (var mode in new[]
+        {
+            ReadabilityOptions.ColourBlindMode.Protanopia,
+            ReadabilityOptions.ColourBlindMode.Deuteranopia,
+            ReadabilityOptions.ColourBlindMode.Tritanopia,
+            ReadabilityOptions.ColourBlindMode.HighContrast,
+        })
+        {
+            // Pure black stays pure black (additive effect edges must not turn into grey boxes)
+            Assert.That(ReadabilityOptions.RemapDangerRgb(mode, 0f, 0f, 0f), Is.EqualTo((0f, 0f, 0f)), $"{mode} black");
+
+            var red = ReadabilityOptions.RemapDangerRgb(mode, 1f, 0f, 0f);
+            var green = ReadabilityOptions.RemapDangerRgb(mode, 0f, 1f, 0f);
+            var blue = ReadabilityOptions.RemapDangerRgb(mode, 0f, 0f, 1f);
+            // Red, green, and blue cube telegraphs (e.g. Black Bean) stay clearly separated
+            static float Dist((float R, float G, float B) a, (float R, float G, float B) b) =>
+                System.MathF.Sqrt((a.R - b.R) * (a.R - b.R) + (a.G - b.G) * (a.G - b.G) + (a.B - b.B) * (a.B - b.B));
+            Assert.That(Dist(red, green), Is.GreaterThan(0.8f), $"{mode}: red vs green");
+            Assert.That(Dist(red, blue), Is.GreaterThan(0.7f), $"{mode}: red vs blue");
+            Assert.That(Dist(green, blue), Is.GreaterThan(0.5f), $"{mode}: green vs blue");
+        }
+
+        // Protanopia lifts red into bright gold-yellow (high G channel so L-cone loss does not darken red into mud)
+        var protRed = ReadabilityOptions.RemapDangerRgb(ReadabilityOptions.ColourBlindMode.Protanopia, 1f, 0f, 0f);
+        Assert.That(protRed.G, Is.GreaterThan(0.7f));
+        // Tritanopia shifts blue into high-red rose so S-cone loss does not collapse blue into green
+        var tritBlue = ReadabilityOptions.RemapDangerRgb(ReadabilityOptions.ColourBlindMode.Tritanopia, 0f, 0f, 1f);
+        Assert.That(tritBlue.R, Is.GreaterThan(0.8f));
+    }
 }

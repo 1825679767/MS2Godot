@@ -254,7 +254,7 @@ void fragment() {
                     || part.RandomParent >= 0 && Skip.RandomOutOfView(parts[part.RandomParent], casterKind, spot, eye))
                 { PartsOutOfView++; continue; }
             }
-            if (Particles && TryScene(part, place, basePlace, host, own)) continue;
+            if (Particles && TryScene(part, place, basePlace, host, own, Ms2.Formats.Options.ReadabilityOptions.IsEnemyDangerKind(casterKind))) continue;
             var e = Effect(part.FilePath);
             if (e == null) { EffectsNoNif++; MissingEffects.Add(part.FilePath); continue; }
             if (e.Value.particles) { EffectsWithParticles++; ParticleEffects.Add(part.FilePath); }
@@ -425,12 +425,12 @@ void fragment() {
     /// <summary>Plays an effect part through the scene runtime (particles and controllers) at <paramref name="place"/> under
     /// <paramref name="host"/>; false when the nif could not be read as a scene. An onGround part's root snaps on each step from
     /// <paramref name="basePlace"/>, the placement before the snap.</summary>
-    bool TryScene(EffectPart part, Transform3D place, Transform3D basePlace, Node3D host, bool own)
+    bool TryScene(EffectPart part, Transform3D place, Transform3D basePlace, Node3D host, bool own, bool danger)
     {
         var sc = Scene(part.FilePath);
         if (sc == null) return false;
         float dur = part.Duration > 0 ? part.Duration : 0.6f;
-        var inst = new EffectInstance(sc, mb, dur, (int)(GD.Randi() & 0x7fffffff), part.UseLighting, true, part.Duration <= 0) { Transform = place, Delay = part.StartDelay };
+        var inst = new EffectInstance(sc, mb, dur, (int)(GD.Randi() & 0x7fffffff), part.UseLighting, true, part.Duration <= 0, danger: danger) { Transform = place, Delay = part.StartDelay };
         float s = part.Scale <= 0 ? 1 : part.Scale;
         var q = new Godot.Quaternion(Godot.Vector3.Back, Mathf.DegToRad(part.Rotation[2])) * new Godot.Quaternion(Godot.Vector3.Up, Mathf.DegToRad(part.Rotation[1])) * new Godot.Quaternion(Godot.Vector3.Right, Mathf.DegToRad(part.Rotation[0]));
         inst.FileSpace = own ? new Transform3D(new Basis(q).Scaled(new Godot.Vector3(s, s, s)), new Godot.Vector3(part.Translate[0], part.Translate[1], part.Translate[2])) : Transform3D.Identity;

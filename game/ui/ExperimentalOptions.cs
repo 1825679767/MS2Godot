@@ -90,6 +90,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
     public int GetChoice(string key) => key switch
     {
         "damage_text_scale" => ReadabilityOptions.DamageTextScaleToIndex(Settings.DamageTextScale),
+        "colour_blind" => (int)Settings.ColourBlind,
         _ => throw new ArgumentException("no experimental choice " + key),
     };
 
@@ -105,6 +106,14 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 cfg.SetValue("readability", key, ReadabilityOptions.DamageTextScaleName(step));
                 Settings.DamageTextScale = step;
                 GD.Print($"options: experimental {key} {ReadabilityOptions.DamageTextScaleName(step)}");
+            }
+            else if (key == "colour_blind")
+            {
+                var mode = ReadabilityOptions.ColourBlindFromIndex(index);
+                cfg.SetValue("readability", key, ReadabilityOptions.ColourBlindName(mode));
+                Settings.ColourBlind = mode;
+                RendererSettings.ApplyColourBlind();
+                GD.Print($"options: experimental {key} {ReadabilityOptions.ColourBlindName(mode)}");
             }
         }
         var err = cfg.Save(Settings.UserConfig);
