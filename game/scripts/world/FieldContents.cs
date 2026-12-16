@@ -116,7 +116,28 @@ public partial class FieldContents : Node3D
     /// <summary>After the field is built: props, actors, npcs, portals; places the player at the arrival portal.</summary>
     public void Start(FieldMap map, string fieldName, Player player, bool offline)
     {
-        this.map = map; this.player = player; this.offline = offline;
+        if (!prepared) PrepareSync(map, fieldName, player, offline);
+        FinishStart(map, fieldName, player, offline);
+    }
+
+    bool prepared;
+    FieldNpcs preparedNpcs;
+    long preparedPropsMs, preparedNpcsMs;
+    string preparedPresence = "";
+
+    int EstimatePrepareSteps(FieldMap map, bool offline, bool npcs)
+    {
+        int est = Props.Entities.Count;
+        foreach (var e in map.Entities)
+        {
+            if (e.ModelName == "MS2Actor" || e.HasMixin("Actor")) est++;
+            else if (offline && npcs && e.HasMixin("SpawnPointNPC") && e.Bool("IsSpawnOnFieldCreate", true) && e.Bool("IsVisible", true)) est += 2;
+        }
+        return Math.Max(1, est);
+    }
+
+    bool ParseStartArgs()
+    {
         var args = TestHooks.Args();
         bool npcs = true;
         for (int i = 0; i < args.Length; i++)
@@ -137,11 +158,18 @@ public partial class FieldContents : Node3D
             if (args[i] == Flag.SANDBOX_NPC_NEAR && i + 1 < args.Length) shotNpcNear = MapXY(args[i + 1]);
             if (args[i] == Flag.SANDBOX_STAND && i + 1 < args.Length) shotStand = MapXY(args[i + 1]);
         }
+        return npcs;
+    }
+
+    void PrepareSync(FieldMap map, string fieldName, Player player, bool offline)
+    {
+        this.map = map; this.player = player; this.offline = offline;
+        bool npcs = ParseStartArgs();
         try { fieldId = FieldData.FindByXBlock(packs, fieldName)?.Id ?? 0; } catch { }
         var sw = System.Diagnostics.Stopwatch.StartNew();
         Props.Gate = Animations;
         AddChild(Props.Build());
-        long tProps = sw.ElapsedMilliseconds;
+        preparedPropsMs = sw.ElapsedMilliseconds;
 
         var fnpcs = new FieldNpcs(packs, assets, builder) { Gate = Animations };
         var people = new Node3D { Name = "Characters" };
@@ -155,12 +183,125 @@ public partial class FieldContents : Node3D
         ActorParent = people;
         if (offline && npcs)
         {
-            try { fnpcs.SpawnNpcs(people, map, Npcs(packs), fieldId, offline ? Masks(packs) : null); }
+            try { fnpcs.SpawnNpcs(people, map, Npcs(packs), fieldId, Masks(packs)); }
             catch (Exception ex) { GD.PushWarning("npcs: " + ex.Message); }
             try { fnpcs.SpawnMobs(people, map, Npcs(packs), Regions(packs), fieldId); }
             catch (Exception ex) { GD.PushWarning("mobs: " + ex.Message); }
         }
-        long tNpcs = sw.ElapsedMilliseconds;
+        preparedNpcsMs = sw.ElapsedMilliseconds;
+        preparedPresence = "";
+        if (offline && fnpcs.Spawned.Count > 0)
+        {
+            try
+            {
+                var constants = Constants(packs);
+                var np = new NpcPresence(constants) { Viewer = player };
+                AddChild(np);
+                np.Build(fnpcs.Spawned, Ui(packs));
+                preparedPresence = $"; {np.Bodies} npc bodies, {np.NameTags} name tags";
+                spawned = fnpcs.Spawned;
+            }
+            catch (Exception ex) { GD.PushWarning("npc presence: " + ex.Message); }
+        }
+        preparedNpcs = fnpcs;
+        prepared = true;
+    }
+
+    /// <summary>
+    /// Time-sliced props, actors, stand-in NPCs, mobs, and NPC presence setup under a staged loading screen: yields to
+    /// <paramref name="budget"/> between items while the carried cover remains on the tree root and reports continuous
+    /// progress via <paramref name="progress"/>. Call <see cref="FinishStart"/> once the field is restored.
+    /// </summary>
+    public async System.Threading.Tasks.Task PrepareAsync(
+        FieldMap map,
+        string fieldName,
+        Player player,
+        bool offline,
+        Func<System.Threading.Tasks.Task> budget,
+        Action<int, int> progress = null)
+    {
+        if (budget == null) { PrepareSync(map, fieldName, player, offline); return; }
+        this.map = map; this.player = player; this.offline = offline;
+        bool npcs = ParseStartArgs();
+        try { fieldId = FieldData.FindByXBlock(packs, fieldName)?.Id ?? 0; } catch { }
+        int total = EstimatePrepareSteps(map, offline, npcs), done = 0;
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        Props.Gate = Animations;
+        var propsRoot = Props.BeginBuild();
+        AddChild(propsRoot);
+        foreach (var _ in Props.BuildEntitySteps(propsRoot))
+        {
+            progress?.Invoke(++done, total);
+            await budget();
+        }
+        preparedPropsMs = sw.ElapsedMilliseconds;
+
+        var fnpcs = new FieldNpcs(packs, assets, builder) { Gate = Animations };
+        var people = new Node3D { Name = "Characters" };
+        AddChild(people);
+        foreach (var _ in fnpcs.PlaceActorsSteps(people, map))
+        {
+            progress?.Invoke(++done, total);
+            await budget();
+        }
+        TriggerActors = fnpcs.TriggerActors;
+        InteractActors = fnpcs.InteractActors;
+        BreakableActors = fnpcs.BreakableActors;
+        ReactionActors = fnpcs.ReactionActors;
+        Actors = fnpcs;
+        ActorParent = people;
+        if (offline && npcs)
+        {
+            try
+            {
+                foreach (var _ in fnpcs.SpawnNpcsSteps(people, map, Npcs(packs), fieldId, Masks(packs)))
+                {
+                    progress?.Invoke(++done, total);
+                    await budget();
+                }
+            }
+            catch (Exception ex) { GD.PushWarning("npcs: " + ex.Message); }
+            try
+            {
+                foreach (var _ in fnpcs.SpawnMobsSteps(people, map, Npcs(packs), Regions(packs), fieldId))
+                {
+                    progress?.Invoke(++done, total);
+                    await budget();
+                }
+            }
+            catch (Exception ex) { GD.PushWarning("mobs: " + ex.Message); }
+        }
+        preparedNpcsMs = sw.ElapsedMilliseconds;
+        preparedPresence = "";
+        if (offline && fnpcs.Spawned.Count > 0)
+        {
+            try
+            {
+                var constants = Constants(packs);
+                var np = new NpcPresence(constants) { Viewer = player };
+                AddChild(np);
+                foreach (var _ in np.BuildSteps(fnpcs.Spawned, Ui(packs)))
+                {
+                    progress?.Invoke(++done, total);
+                    await budget();
+                }
+                preparedPresence = $"; {np.Bodies} npc bodies, {np.NameTags} name tags";
+                spawned = fnpcs.Spawned;
+            }
+            catch (Exception ex) { GD.PushWarning("npc presence: " + ex.Message); }
+        }
+        progress?.Invoke(total, total);
+        preparedNpcs = fnpcs;
+        prepared = true;
+    }
+
+    /// <summary>Final synchronous step after <see cref="PrepareAsync"/> and field restore: attaches portals/live layers,
+    /// adopts the carried loading cover, arrives at the target portal, and enters settle frames.</summary>
+    public void FinishStart(FieldMap map, string fieldName, Player player, bool offline)
+    {
+        var fnpcs = preparedNpcs;
+        long tProps = preparedPropsMs, tNpcs = preparedNpcsMs;
+        string presence = preparedPresence;
         portals = new FieldPortals(map, fieldId, offline ? Masks(packs) : null);
         // live: the server's portal list (FieldPortal 0x48) and interact objects (InteractObject 0x63) bind this field's entities
         if (!offline && Ms2Godot.Net.LiveSession.Instance is { } lsPortals)
@@ -169,7 +310,6 @@ public partial class FieldContents : Node3D
             lsPortals.AttachInteractObjects(fieldName, map.Entities);
         }
         this.map = KeptAfterBuild(map);
-        string presence = "";
         if (!offline && player != null && Ms2Godot.Net.LiveSession.Instance is { } liveSession)
         {
             // a live field: the server's npcs (FieldAddNpc) are the ones to talk to, and the server answers the talk
@@ -198,11 +338,6 @@ public partial class FieldContents : Node3D
             try
             {
                 var constants = Constants(packs);
-                var np = new NpcPresence(constants) { Viewer = player };
-                AddChild(np);
-                np.Build(fnpcs.Spawned, Ui(packs));
-                presence = $"; {np.Bodies} npc bodies, {np.NameTags} name tags";
-                spawned = fnpcs.Spawned;
                 if (player != null) AddChild(talk = new NpcTalk(packs, fnpcs.Spawned.Where(x => !x.Mob).ToList(), player, constants) { FieldId = fieldId });
                 // the emoticons after the name tags: their layer is drawn above
                 AddChild(emoticons = new NpcEmoticons(Ui(packs), constants, talk, fnpcs.Spawned.Where(x => !x.Mob)) { Viewer = player });
@@ -227,7 +362,7 @@ public partial class FieldContents : Node3D
             if (!adopted) ShowLoading(Travel.LoadingImage, Travel.LoadingTip, hasLocalPlayer: false);
             // entered under the loading screen: no input until it has faded (OnLoadingClosed); with none, at once
             if (loading != null) Ms2.Ui.FieldMoveCover.Raise(); else Ms2.Ui.FieldMoveCover.Lower();
-            if (Load != null && Load.Total > 0) loading?.Progress(Load.Count, Load.Total); else loading?.Progress(1, 1);
+            loading?.Progress(Ms2.Ui.LoadingProgressController.ProgressScaleTotal, Ms2.Ui.LoadingProgressController.ProgressScaleTotal);
             settleFrames = 3;
             pipelines = default;
             pipelinesSince = 0;

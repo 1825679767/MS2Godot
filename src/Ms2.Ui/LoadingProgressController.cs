@@ -29,6 +29,36 @@ public sealed class LoadingProgressController : UiController
         return (uint)playerLevel < limit;
     }
 
+    /// <summary>Scaled progress total across static field build (0..70%) and contents build (70..99%) to completion (100%).</summary>
+    public const int ProgressScaleTotal = 1000;
+    public const int StaticProgressWeight = 700;
+    public const int ContentsProgressWeight = 290;
+
+    /// <summary>Maps static entity placement progress (0..total) into 0..700 of <see cref="ProgressScaleTotal"/>.</summary>
+    public static int StaticProgress(int count, int total)
+    {
+        if (total <= 0 || count <= 0) return 0;
+        if (count >= total) return StaticProgressWeight;
+        return (int)((long)count * StaticProgressWeight / total);
+    }
+
+    /// <summary>Maps time-sliced field contents setup (props, actors, NPCs, presence) into 700..990 of <see cref="ProgressScaleTotal"/>.</summary>
+    public static int ContentsProgress(int count, int total)
+    {
+        if (total <= 0) return StaticProgressWeight + ContentsProgressWeight;
+        if (count <= 0) return StaticProgressWeight;
+        if (count >= total) return StaticProgressWeight + ContentsProgressWeight;
+        return StaticProgressWeight + (int)((long)count * ContentsProgressWeight / total);
+    }
+
+    /// <summary>Maximum time step (seconds) applied per rendered frame during the loading screen's 500 ms reveal fade-out,
+    /// preventing a heavy final load/settle frame delta from snapping the cover halfway transparent on frame 1.</summary>
+    public const double MaxRevealStepSeconds = 1.0 / 30.0;
+
+    /// <summary>Clamps a frame delta during the loading reveal fade-out to <see cref="MaxRevealStepSeconds"/>.</summary>
+    public static double ClampRevealDelta(double deltaSeconds) =>
+        deltaSeconds <= 0 ? 0 : deltaSeconds > MaxRevealStepSeconds ? MaxRevealStepSeconds : deltaSeconds;
+
     /// <summary>vfunc_28 "OnFadeInComplete" (uiloadingprogress.cpp:201-209): the scene service goes on (GFxSceneService::FUN_1422ba110).</summary>
     public event Action FadeInComplete;
 

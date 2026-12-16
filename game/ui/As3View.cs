@@ -125,11 +125,17 @@ public partial class As3View : Node2D
     /// <summary>MS2_PERF: called once with the time of the next _Process (ticks and display-list sync), then cleared.</summary>
     public Action<double> NextProcessMs;
 
+    /// <summary>Optional per-frame real-time step cap in seconds (0 = unclamped). Used by LoadingMovie during its
+    /// reveal fade-out so a heavy preceding frame cannot snap the fade halfway through on frame 1.</summary>
+    public double MaxAdvanceDelta;
+
     public override void _Process(double delta)
     {
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         if (imeOwner == this) SyncIme();
-        Advance(Ms2Godot.GameClock.Real(delta));   // the UI runs on the real clock
+        double step = Ms2Godot.GameClock.Real(delta);
+        if (MaxAdvanceDelta > 0 && step > MaxAdvanceDelta) step = MaxAdvanceDelta;
+        Advance(step);   // the UI runs on the real clock
         double ms = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
         SpentMs += ms;
         if (NextProcessMs is { } report) { NextProcessMs = null; report(ms); }
