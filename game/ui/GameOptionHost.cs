@@ -221,7 +221,7 @@ public sealed class GameOptionHost : IGameOptionDialogHost
 
     public (int Width, int Height) ScreenSize
     {
-        get { var s = DisplayServer.ScreenGetSize(); return (s.X, s.Y); }
+        get { var s = DisplayServer.ScreenGetSize(ScreenMode.Screen); return (s.X, s.Y); }
     }
 
     public void ApplyWindow(WindowRequest request) => ScreenMode.ApplyRequest(request);

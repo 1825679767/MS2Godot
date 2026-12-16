@@ -1,9 +1,9 @@
 namespace Ms2.Formats.Options;
 
 /// <summary>One line of a page of our own (<see cref="IOwnOptionTab"/>), top to bottom: a section header, a section line, a
-/// check box (its <see cref="Name"/> is the control's instance name, its <see cref="Text"/> the label) or a note under the
-/// control before it (a text field named <see cref="Name"/>).</summary>
-public enum OwnRowKind { Header, Line, Check, Note }
+/// check box (its <see cref="Name"/> is the control's instance name, its <see cref="Text"/> the label), a dropdown (same),
+/// or a note under the control before it (a text field named <see cref="Name"/>).</summary>
+public enum OwnRowKind { Header, Line, Check, Note, Dropdown }
 
 public readonly record struct OwnRow(OwnRowKind Kind, string Name, string Text);
 
@@ -31,6 +31,12 @@ public interface IExperimentalStore
     /// <summary>Whether the page has a row for <paramref name="key"/> at all (a choice that needs something the player adds,
     /// such as the denoiser plugin, has none without it). Asked once, as the page is made.</summary>
     bool Shown(string key) => true;
+    /// <summary>Dropdown items for an integer choice key (e.g. "monitor"); null or empty omits the row.</summary>
+    IReadOnlyList<(string Label, int Index)> Choices(string key) => null;
+    /// <summary>Current integer value in force for a choice key.</summary>
+    int GetChoice(string key) => MonitorChoice.Primary;
+    /// <summary>Persists and applies changed integer choice keys.</summary>
+    void SaveChoices(IReadOnlyList<KeyValuePair<string, int>> values) { }
 }
 
 /// <summary>
@@ -77,6 +83,16 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         }),
     };
 
+    /// <summary>A dropdown choice of the page: its settings key, dropdown control name, label, note and default value.</summary>
+    public readonly record struct ChoiceOption(string Key, string Control, string Label, string Note, int DefaultValue);
+
+    /// <summary>Integer dropdown choices shown on the page when <see cref="IExperimentalStore.Choices"/> returns rows.</summary>
+    public static readonly ChoiceOption[] ChoiceOptions =
+    {
+        new ChoiceOption("monitor", "m_monitor", "Display monitor",
+            "Monitor for full screen and window. Applies at once.", MonitorChoice.Primary),
+    };
+
     // Built with plain loops, no LINQ: the page is made when the options dialog first opens, and LINQ over these value-type
     // records is generic code the precompiled images do not carry, so it was compiled at that open (over 100 methods).
     static readonly Option[] All = Flatten();
@@ -94,13 +110,19 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
     }
 
     /// <summary>Per section: a line before every section but the first, its header, then a check box and its note per choice
-    /// (per shown choice when <paramref name="shown"/> is given, indexed as <see cref="All"/>).</summary>
-    static OwnRow[] BuildLayout(bool[] shown = null)
+    /// (per shown choice when <paramref name="shown"/> is given, indexed as <see cref="All"/>). Optional dropdown choices
+    /// (<paramref name="choiceShown"/>) are appended in a Display section when the store supplies choices for them.</summary>
+    static OwnRow[] BuildLayout(bool[] shown = null, bool[] choiceShown = null)
     {
         int count = 0;
         for (int i = 0; i < All.Length; i++)
             if (shown == null || shown[i]) count++;
-        var rows = new OwnRow[2 * Sections.Length - 1 + 2 * count];
+        int extraChoices = 0;
+        if (choiceShown != null)
+            for (int i = 0; i < ChoiceOptions.Length; i++)
+                if (choiceShown[i]) extraChoices++;
+        int total = 2 * Sections.Length - 1 + 2 * count + (extraChoices > 0 ? 2 + 2 * extraChoices : 0);
+        var rows = new OwnRow[total];
         int n = 0, k = 0;
         for (int i = 0; i < Sections.Length; i++)
         {
@@ -113,15 +135,31 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 rows[n++] = new OwnRow(OwnRowKind.Note, NoteName(o.Control), o.Note);
             }
         }
+        if (extraChoices > 0)
+        {
+            rows[n++] = new OwnRow(OwnRowKind.Line, null, null);
+            rows[n++] = new OwnRow(OwnRowKind.Header, null, "Display");
+            for (int i = 0; i < ChoiceOptions.Length; i++)
+            {
+                if (!choiceShown[i]) continue;
+                var c = ChoiceOptions[i];
+                rows[n++] = new OwnRow(OwnRowKind.Dropdown, c.Control, c.Label);
+                rows[n++] = new OwnRow(OwnRowKind.Note, NoteName(c.Control), c.Note);
+            }
+        }
         return rows;
     }
 
-    /// <summary>The note field under a check box.</summary>
+    /// <summary>The note field under a check box or dropdown.</summary>
     public static string NoteName(string control) => control + "Note";
 
     readonly IExperimentalStore store;
     readonly bool[] values = new bool[All.Length], stored = new bool[All.Length], shown = new bool[All.Length];
     readonly string[] locks = new string[All.Length];
+    readonly int[] choiceValues = new int[ChoiceOptions.Length], choiceStored = new int[ChoiceOptions.Length];
+    readonly bool[] choiceShown = new bool[ChoiceOptions.Length];
+    readonly string[] choiceLocks = new string[ChoiceOptions.Length];
+    readonly IReadOnlyList<(string Label, int Index)>[] choiceLists = new IReadOnlyList<(string Label, int Index)>[ChoiceOptions.Length];
     readonly OwnRow[] layout;
     bool loaded;
 
@@ -130,7 +168,16 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         this.store = store;
         bool all = true;
         for (int i = 0; i < All.Length; i++) all &= shown[i] = store.Shown(All[i].Key);
-        layout = all ? Layout : BuildLayout(shown);
+        bool anyChoice = false;
+        for (int i = 0; i < ChoiceOptions.Length; i++)
+        {
+            var items = store.Choices(ChoiceOptions[i].Key);
+            bool has = items != null && items.Count > 0;
+            choiceLists[i] = items;
+            choiceShown[i] = has;
+            anyChoice |= has;
+        }
+        layout = all && !anyChoice ? Layout : BuildLayout(shown, anyChoice ? choiceShown : null);
     }
 
     public string Label => "Experimental";
@@ -140,9 +187,13 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
     public static IReadOnlyList<Option> Options => All;
     /// <summary>Whether this page has a row for <paramref name="key"/> (<see cref="IExperimentalStore.Shown"/>).</summary>
     public bool Has(string key) => shown[IndexOf(key)];
+    /// <summary>Whether this page has a dropdown row for <paramref name="key"/>.</summary>
+    public bool HasChoice(string key) => choiceShown[ChoiceIndexOf(key)];
 
     /// <summary>The page's value of <paramref name="key"/> (what OK would keep).</summary>
     public bool Value(string key) { Load(); return values[IndexOf(key)]; }
+    /// <summary>The page's dropdown value of <paramref name="key"/> (what OK would keep).</summary>
+    public int ChoiceValue(string key) { Load(); return choiceValues[ChoiceIndexOf(key)]; }
     /// <summary>The reason <paramref name="key"/>'s row is greyed, null when it is not.</summary>
     public string LockOf(string key) { Load(); return locks[IndexOf(key)]; }
 
@@ -153,6 +204,13 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         throw new ArgumentException("no experimental option " + key);
     }
 
+    static int ChoiceIndexOf(string key)
+    {
+        for (int i = 0; i < ChoiceOptions.Length; i++)
+            if (ChoiceOptions[i].Key == key) return i;
+        throw new ArgumentException("no experimental choice option " + key);
+    }
+
     void Load()
     {
         if (loaded) return;
@@ -161,6 +219,13 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             if (!shown[i]) continue;   // no row: never read, never written
             stored[i] = values[i] = store.Get(All[i].Key);
             locks[i] = store.Lock(All[i].Key);
+        }
+        for (int i = 0; i < ChoiceOptions.Length; i++)
+        {
+            if (!choiceShown[i]) continue;
+            choiceLists[i] = store.Choices(ChoiceOptions[i].Key) ?? choiceLists[i];
+            choiceStored[i] = choiceValues[i] = store.GetChoice(ChoiceOptions[i].Key);
+            choiceLocks[i] = store.Lock(ChoiceOptions[i].Key);
         }
         loaded = true;
     }
@@ -183,6 +248,22 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             Tab.SetEnabled(o.Control, locks[i] == null);
             Tab.SetText(NoteName(o.Control), locks[i] ?? o.Note);
         }
+        for (int i = 0; i < ChoiceOptions.Length; i++)
+        {
+            if (!choiceShown[i]) continue;
+            var c = ChoiceOptions[i];
+            var rows = choiceLists[i];
+            if (rows != null && Tab.SetItemRows(c.Control, rows))
+            {
+                Tab.SetMenuRowCount(c.Control, Math.Min(rows.Count, 6));
+                int sel = 0;
+                for (int r = 0; r < rows.Count; r++)
+                    if (rows[r].Index == choiceValues[i]) { sel = r; break; }
+                Tab.SetSelectedIndex(c.Control, sel);
+            }
+            Tab.SetEnabled(c.Control, choiceLocks[i] == null);
+            Tab.SetText(NoteName(c.Control), choiceLocks[i] ?? c.Note);
+        }
     }
 
     public override void ReadControls()
@@ -190,6 +271,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         if (!loaded) return;
         for (int i = 0; i < All.Length; i++)
             if (shown[i] && locks[i] == null && Tab.IsSelected(All[i].Control) is bool on) values[i] = on;
+        for (int i = 0; i < ChoiceOptions.Length; i++)
+            if (choiceShown[i] && choiceLocks[i] == null && Tab.GetSelectedItemIndex(ChoiceOptions[i].Control) is int val) choiceValues[i] = val;
     }
 
     public override int HasChanges()
@@ -197,6 +280,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         if (!loaded) return 0;
         for (int i = 0; i < All.Length; i++)
             if (values[i] != stored[i]) return 1;
+        for (int i = 0; i < ChoiceOptions.Length; i++)
+            if (choiceShown[i] && choiceValues[i] != choiceStored[i]) return 1;
         return 0;
     }
 
@@ -205,14 +290,17 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
     {
         if (!loaded) return;
         Array.Copy(stored, values, values.Length);
+        Array.Copy(choiceStored, choiceValues, choiceValues.Length);
     }
 
-    /// <summary>Reset: every row the player may change goes back to off (the default).</summary>
+    /// <summary>Reset: every row the player may change goes back to its default.</summary>
     public override void ResetToDefaults()
     {
         Load();
         for (int i = 0; i < All.Length; i++)
             if (locks[i] == null) values[i] = false;
+        for (int i = 0; i < ChoiceOptions.Length; i++)
+            if (choiceShown[i] && choiceLocks[i] == null) choiceValues[i] = ChoiceOptions[i].DefaultValue;
         if (Active) FillControls();
     }
 
@@ -225,8 +313,19 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         for (int i = 0; i < All.Length; i++)
             if (locks[i] == null && values[i] != stored[i])
                 (changed ??= new()).Add(new(All[i].Key, values[i]));
-        if (changed == null) return;
-        store.Save(changed);
-        Array.Copy(values, stored, values.Length);
+        if (changed != null)
+        {
+            store.Save(changed);
+            Array.Copy(values, stored, values.Length);
+        }
+        List<KeyValuePair<string, int>> changedChoices = null;
+        for (int i = 0; i < ChoiceOptions.Length; i++)
+            if (choiceShown[i] && choiceLocks[i] == null && choiceValues[i] != choiceStored[i])
+                (changedChoices ??= new()).Add(new(ChoiceOptions[i].Key, choiceValues[i]));
+        if (changedChoices != null)
+        {
+            store.SaveChoices(changedChoices);
+            Array.Copy(choiceValues, choiceStored, choiceValues.Length);
+        }
     }
 }

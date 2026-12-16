@@ -64,6 +64,15 @@ public sealed class ExperimentalOptions : IExperimentalStore
 
     public string Lock(string key)
     {
+        if (key == "monitor")
+        {
+            return Settings.SourceOfMonitor() switch
+            {
+                Settings.Source.Environment => "Set by the environment (MS2_MONITOR).",
+                Settings.Source.LocalCfg => "Set in local.cfg.",
+                _ => null,
+            };
+        }
         switch (Settings.SourceOfRenderFlag(key))
         {
             case Settings.Source.Environment: return $"Set by the environment ({Settings.RenderFlagEnv(key)}).";
@@ -76,6 +85,23 @@ public sealed class ExperimentalOptions : IExperimentalStore
             "fsr" when PathTracer.Active => "Off while path tracing runs.",
             _ => null,
         };
+    }
+
+    public IReadOnlyList<(string Label, int Index)> Choices(string key) =>
+        key == "monitor" ? MonitorChoice.BuildRows(ScreenMode.AvailableMonitors()) : null;
+
+    public int GetChoice(string key) => key == "monitor" ? Settings.Monitor : MonitorChoice.Primary;
+
+    public void SaveChoices(IReadOnlyList<KeyValuePair<string, int>> values)
+    {
+        foreach (var (key, val) in values)
+        {
+            if (key != "monitor") continue;
+            var err = Settings.SaveMonitor(val);
+            if (err != Error.Ok) GD.PushWarning($"options: {Settings.UserConfig} not saved ({err})");
+            ScreenMode.SetMonitor(val);
+            GD.Print($"options: display monitor {MonitorChoice.Format(val)}");
+        }
     }
 
     // The engine loads the plugin only with its path tracing switch on, so with the switch off the answer is known without

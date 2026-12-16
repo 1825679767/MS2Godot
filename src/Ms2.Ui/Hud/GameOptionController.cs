@@ -148,7 +148,7 @@ public sealed class GameOptionController : UiController, IOptionTab
             return;
         // the Graphics group's tab: its parts are the templates
         var graphic = (tabs.Items.ElementAtOrDefault(1) as AsArray)?.Items.ElementAtOrDefault(0) as AsDisplayObject;
-        AsTextField header = null; AsDisplayObject line = null, check = null;
+        AsTextField header = null; AsDisplayObject line = null, check = null, dropdown = null;
         if (graphic != null)
             for (int i = 0, n = Rt.ToInt32(Host.Get(graphic, "numChildren")); i < n; i++)
             {
@@ -156,6 +156,7 @@ public sealed class GameOptionController : UiController, IOptionTab
                 if (c is AsTextField t && (string)(t.Symbol?["text"] as System.Text.Json.Nodes.JsonObject)?["initial"] == "$s_gameoption_effectStep") header = t;
                 else if (c?.Class.Name == "bg_inven_line" && line == null) line = c;
                 else if (c != null && Rt.ToString(Host.Get(c, "name")) == "m_vsync") check = c;
+                else if (c != null && Rt.ToString(Host.Get(c, "name")) == "m_resolution") dropdown = c;
             }
         if (header == null || line == null || check == null) { Host.RT.NoteMissing("options: graphics tab parts"); return; }
         AsObject New(string cls)
@@ -209,6 +210,19 @@ public sealed class GameOptionController : UiController, IOptionTab
                         Host.Invoke(tab, "addChild", c);
                     }
                     y += CheckToNote;
+                    break;
+                case OwnRowKind.Dropdown:
+                    if (Text(null, row.Text, y + 3) is { } dlabel) Host.Set(dlabel, "x", lastX);
+                    if (dropdown != null && New(dropdown.Class.Name) is { } dd)
+                    {
+                        Host.Set(dd, "name", row.Name);
+                        Host.Set(dd, "x", Rt.ToNumber(Host.Get(dropdown, "x")));
+                        Host.Set(dd, "y", y);
+                        Host.Set(dd, "scaleX", Rt.ToNumber(Host.Get(dropdown, "scaleX")));
+                        Host.Set(dd, "scaleY", Rt.ToNumber(Host.Get(dropdown, "scaleY")));
+                        Host.Invoke(tab, "addChild", dd);
+                    }
+                    y += CheckToNote + 6;
                     break;
                 case OwnRowKind.Note:
                     if (Text(row.Name, row.Text, y) is { } note) Host.Set(note, "x", NoteX);
@@ -336,6 +350,8 @@ public sealed class GameOptionController : UiController, IOptionTab
         if (Rt.IsNullish(dp)) return true;
         Host.Invoke(dp, "cleanUp");
         foreach (var r in rows) Host.Invoke(dp, "push", new Dictionary<string, object> { ["label"] = r.Label, ["index"] = r.Index });
+        Host.Invoke(c, "invalidate");
+        Host.Invoke(c, "validateNow");
         return true;
     }
 

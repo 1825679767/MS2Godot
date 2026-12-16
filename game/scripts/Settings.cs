@@ -336,6 +336,41 @@ public static class Settings
         return cfg.Save(UserConfig);
     }
 
+    /// <summary>
+    /// Chosen display monitor for full screen and windowed placement (<see cref="Ms2.Formats.Options.MonitorChoice"/>):
+    /// <c>[display] monitor</c> in <c>res://local.cfg</c> or <c>user://settings.cfg</c>, or <c>MS2_MONITOR</c>.
+    /// Default is <see cref="Ms2.Formats.Options.MonitorChoice.Primary"/> (-1), which keeps the primary monitor behaviour.
+    /// </summary>
+    public static int Monitor
+    {
+        get => monitor ??= ParseMonitor(Text("MS2_MONITOR", "display", "monitor"));
+        set => monitor = value < 0 ? Ms2.Formats.Options.MonitorChoice.Primary : value;
+    }
+    internal static int ParseMonitor(string v)
+    {
+        int m = Ms2.Formats.Options.MonitorChoice.Parse(v, out bool known);
+        return known ? m : Unknown("monitor", v, "primary or a 0-based monitor index", "primary", m);
+    }
+    static int? monitor;
+
+    /// <summary>Sets <see cref="Monitor"/> and writes it to user://settings.cfg under [display].</summary>
+    public static Error SaveMonitor(int value)
+    {
+        Monitor = value;
+        var cfg = new ConfigFile();
+        cfg.Load(UserConfig);
+        cfg.SetValue("display", "monitor", Ms2.Formats.Options.MonitorChoice.Format(Monitor));
+        return cfg.Save(UserConfig);
+    }
+
+    /// <summary>Where <see cref="Monitor"/> comes from: MS2_MONITOR env, res://local.cfg [display] monitor, or player.</summary>
+    public static Source SourceOfMonitor()
+    {
+        if (!string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("MS2_MONITOR"))) return Source.Environment;
+        var local = new ConfigFile();
+        return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("display", "monitor") ? Source.LocalCfg : Source.Player;
+    }
+
     /// <summary>The environment variable that overrides the [render] flag <paramref name="key"/> (the flags' getters read
     /// it through <see cref="RenderFlag"/>); null when <paramref name="key"/> is not one (fsr is a value, not a flag, but is locked the same way).</summary>
     public static string RenderFlagEnv(string key) => key switch

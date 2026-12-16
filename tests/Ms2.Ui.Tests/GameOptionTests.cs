@@ -786,4 +786,54 @@ public class GameOptionTests
             break;
         }
     }
+
+    sealed class MonitorStore : IExperimentalStore
+    {
+        public int Monitor = MonitorChoice.Primary;
+        public readonly List<string> Saved = new();
+        public bool Get(string key) => false;
+        public string Lock(string key) => null;
+        public void Save(IReadOnlyList<KeyValuePair<string, bool>> values) { }
+        public IReadOnlyList<(string Label, int Index)> Choices(string key) => key == "monitor"
+            ? MonitorChoice.BuildRows(new[] { new MonitorInfo(0, 2560, 1440, true), new MonitorInfo(1, 1920, 1080, false) })
+            : null;
+        public int GetChoice(string key) => key == "monitor" ? Monitor : MonitorChoice.Primary;
+        public void SaveChoices(IReadOnlyList<KeyValuePair<string, int>> values)
+        {
+            foreach (var (k, v) in values) { if (k == "monitor") Monitor = v; Saved.Add($"{k}={v}"); }
+        }
+    }
+
+    [Test]
+    [GameData]
+    public void ExperimentalPageMonitorDropdownRendersAndSaves()
+    {
+        var store = new MonitorStore();
+        ExperimentalOptionPage page = null;
+        var (h, host) = Load(0, setup: x => x.Dialog.AddOwnPage(page = new ExperimentalOptionPage(store)));
+        var option = h.Get(h.Entity, "m_option");
+        h.Set(option, "selectedIndex", 5);
+        h.Invoke(h.Entity, "onOption", (object)null);
+        for (int i = 0; i < 5; i++) h.Player.Tick();
+
+        var c = host.Movie;
+        Assert.That(c.OwnTab, Is.Not.Null);
+        Assert.That(c.GetSelectedItemIndex("m_monitor"), Is.EqualTo(MonitorChoice.Primary));
+        var note = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName("m_monitor"), -1);
+        Assert.That(Rt.IsNullish(note), Is.False);
+        Assert.That(Rt.ToNumber(h.Get(note, "textWidth")), Is.LessThan(Rt.ToNumber(h.Get(note, "width")) - 4), "monitor note fits");
+
+        // Select Monitor 2 (row index 2 -> item index 1) and Apply.
+        c.SetSelectedIndex("m_monitor", 2);
+        Assert.That(c.GetSelectedItemIndex("m_monitor"), Is.EqualTo(1));
+        Assert.That(c.OnCallback("OnSave", Array.Empty<object>()), Is.True);
+        Assert.That(store.Saved, Is.EqualTo(new[] { "monitor=1" }));
+        Assert.That(store.Monitor, Is.EqualTo(1));
+        Assert.That(page.HasChanges(), Is.Zero);
+
+        // Reload dialog: persisted monitor 1 shows selected (row index 2).
+        page.Open(0);
+        host.Dialog.OpenTab(host.Dialog.OwnIndex);
+        Assert.That(c.GetSelectedItemIndex("m_monitor"), Is.EqualTo(1));
+    }
 }
