@@ -216,7 +216,7 @@ public sealed class GameOptionController : UiController, IOptionTab
                     if (dropdown != null && New(dropdown.Class.Name) is { } dd)
                     {
                         Host.Set(dd, "name", row.Name);
-                        Host.Set(dd, "x", Rt.ToNumber(Host.Get(dropdown, "x")));
+                        Host.Set(dd, "x", Math.Max(Rt.ToNumber(Host.Get(dropdown, "x")), lastX + 125.0));
                         Host.Set(dd, "y", y);
                         Host.Set(dd, "scaleX", Rt.ToNumber(Host.Get(dropdown, "scaleX")));
                         Host.Set(dd, "scaleY", Rt.ToNumber(Host.Get(dropdown, "scaleY")));
@@ -229,14 +229,16 @@ public sealed class GameOptionController : UiController, IOptionTab
                     y += NoteToCheck;
                     break;
             }
+        // Size the dynamic UIComponent tab to its built content height so GameOptionTab.scrollBarEnable()
+        // (height > 524) activates m_scrollBar when rows extend below the viewport.
+        Host.Invoke(tab, "setSize", Math.Max(490.0, Rt.ToNumber(Host.Get(graphic, "width"))), y);
         group.Items[0] = tab;
         ownTab = tab;
         // the movie's updateTab (not public) found no tab for the entry and left the container empty: the tab goes in
-        // as updateTab would put it, and its scrollbar refreshes for the taller content
+        // as updateTab would put it
         if (Rt.ToInt32(Host.Get(Host.Get(e, "m_option"), "selectedIndex")) == ownGroup
             && Host.Get(e, "m_container") is { } container && Rt.ToInt32(Host.Get(container, "numChildren")) == 0)
             Host.Invoke(container, "addChild", tab);
-        Host.Invoke(tab, "refreshScrollBar");
     }
 
     // ---- the root's calls ------------------------------------------------------------------------------------------
@@ -350,10 +352,14 @@ public sealed class GameOptionController : UiController, IOptionTab
         var dp = Host.Get(c, "dataProvider");
         if (Rt.IsNullish(dp)) return true;
         Host.Invoke(dp, "cleanUp");
-        if (rows.Count > 6) Host.Set(c, "scrollBar", "export_scroll");
+        bool own = ownTab != null && c is AsDisplayObject dobj && dobj.Parent == ownTab;
+        if (own && rows.Count > 6) Host.Set(c, "scrollBar", "export_scroll");
         foreach (var r in rows) Host.Invoke(dp, "push", new Dictionary<string, object> { ["label"] = r.Label, ["index"] = r.Index });
-        Host.Invoke(c, "invalidate");
-        Host.Invoke(c, "validateNow");
+        if (own)
+        {
+            Host.Invoke(c, "invalidate");
+            Host.Invoke(c, "validateNow");
+        }
         return true;
     }
 

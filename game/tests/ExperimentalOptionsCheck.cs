@@ -206,6 +206,15 @@ public partial class ExperimentalOptionsDriver : Node
         Shot("10_graphics.png");
         await Select(o, 5);
         Shot("11_experimental.png");
+        if (shotDir != null)
+        {
+            var sb = h.Get(h.Entity, "m_scrollBar");
+            h.Set(sb, "position", 10000.0);
+            await Frames(5);
+            Shot("11b_experimental_scrolled.png");
+            h.Set(sb, "position", 0.0);
+            await Frames(5);
+        }
         if (c.OwnTab == null || !page.Active || d.Tab != d.OwnIndex) { Done($"our tab did not open (built {c.OwnTab != null}, active {page.Active}, tab {d.Tab})"); return; }
         bool rrPlugin = PathTracer.RayReconstructionReady;
         bool rrUpscale = rrPlugin && PathTracer.Denoiser.Upscale;

@@ -290,6 +290,27 @@ public class GameOptionTests
             Assert.That(Rt.ToString(h.Get(h.Invoke(h.Entity, "getTabChild", o.Control, -1), "label")), Is.EqualTo(o.Label));
         }
 
+        // Scrollbar: BuildOwnTab sizes GameOptionTab to its built content height (> 524px) so m_scrollBar enables
+        // cleanly with zero runtime errors and can scroll down to the bottom Accessibility rows.
+        Assert.That(h.RT.Errors, Is.Empty, "opening Experimental tab must produce no AS3 runtime errors");
+        double tabHeight = Rt.ToNumber(h.Get(c.OwnTab, "height"));
+        Assert.That(tabHeight, Is.GreaterThan(524.0), "Experimental tab height exceeds 524px viewport");
+        var sb = h.Get(h.Entity, "m_scrollBar");
+        Assert.That(Rt.ToBoolean(h.Get(sb, "enabled")), Is.True, "m_scrollBar is enabled for Experimental tab");
+        h.Set(sb, "position", 10000.0);
+        double maxPos = Rt.ToNumber(h.Get(sb, "position"));
+        h.Set(sb, "position", 0.0);
+        Assert.That(maxPos, Is.GreaterThan(0.0), "m_scrollBar has positive scroll range");
+        double flashY = Rt.ToNumber(h.Get(h.Invoke(h.Entity, "getTabChild", "m_reduceFlashing", -1), "y"));
+        double textSizeY = Rt.ToNumber(h.Get(h.Invoke(h.Entity, "getTabChild", "m_textSize", -1), "y"));
+        double checkX = Rt.ToNumber(h.Get(h.Invoke(h.Entity, "getTabChild", "m_reduceFlashing", -1), "x"));
+        double textSizeX = Rt.ToNumber(h.Get(h.Invoke(h.Entity, "getTabChild", "m_textSize", -1), "x"));
+        Assert.That(textSizeX, Is.GreaterThanOrEqualTo(checkX + 120.0), "choice dropdown sits to the right of its left label");
+        double bottomCtrlY = Math.Max(flashY, textSizeY);
+        Assert.That(tabHeight, Is.GreaterThanOrEqualTo(bottomCtrlY), "tab height covers bottom Accessibility controls");
+        // GameOptionDialog maps each scrollbar position unit to 10px of vertical scroll
+        Assert.That(maxPos * 10.0 + 524.0, Is.GreaterThanOrEqualTo(bottomCtrlY), "scroll range reaches bottom Accessibility controls");
+
         // Cancel: the change is dropped, nothing stored
         c.SetSelected("m_dayNight", true);
         c.SetSelected("m_pathTracing", true);   // greyed: never read back
