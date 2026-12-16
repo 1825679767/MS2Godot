@@ -24,6 +24,9 @@ public class HarnessStepsTests
     [TestCase("mobs:30:2")]
     [TestCase("skipscene:4:6")]
     [TestCase("equip:15400293:1:--limit-break 80")]
+    [TestCase("trigger:summary:20003314:show")]
+    [TestCase("dismantle:20000680")]
+    [TestCase("guidesummary:gone")]
     public void ObjectStepsRunAmongMoves(string step) => Assert.That(HarnessSteps.RunsAmongMoves(step), Is.True);
 
     [TestCase("warp:2000062")]
@@ -120,6 +123,25 @@ public class HarnessStepsTests
         Assert.That((events[0].Id, events[0].Kind, events[0].Known, events[0].Flag), Is.EqualTo((7, TriggerObjectKind.Camera, true, (byte)1)));
         var off = TriggerObjects.Read(new ByteReader(HarnessSteps.TriggerBody("camera:7:0", _ => 0)), KindOf, out _);
         Assert.That(off[0].Flag, Is.EqualTo((byte)0));
+    }
+
+    /// <summary>The summary kind is a Ui packet (KMS type 9, GMS2 wire 8) the client reader takes back: show carries the text id
+    /// (the id when none is named) and the duration, hide only the id.</summary>
+    [Test]
+    public void GuideSummaryBodyReadsBackThroughTheUiReader()
+    {
+        var r = new ByteReader(HarnessSteps.TriggerBody("summary:20003314:show", _ => 0));
+        Assert.That(r.ReadByte(), Is.EqualTo(TriggerObjects.Ui));
+        var show = TriggerObjects.ReadUi(r);
+        Assert.That((show.Sub, show.Id, show.Value, show.Duration), Is.EqualTo((TriggerObjects.UiShowSummary, 20003314, 20003314, 0)));
+        var timed = TriggerObjects.ReadUi(new ByteReader(HarnessSteps.TriggerBody("summary:5:show:6:3000", _ => 0)[1..]));
+        Assert.That((timed.Id, timed.Value, timed.Duration), Is.EqualTo((5, 6, 3000)));
+        r = new ByteReader(HarnessSteps.TriggerBody("summary:5:hide", _ => 0));
+        Assert.That(r.ReadByte(), Is.EqualTo(TriggerObjects.Ui));
+        var hide = TriggerObjects.ReadUi(r);
+        Assert.That((hide.Sub, hide.Id, r.Available), Is.EqualTo((TriggerObjects.UiHideSummary, 5, 0)));
+        byte wire = HarnessSteps.TriggerBody("summary:5:show", _ => 0, gms2: true)[0];
+        Assert.That(TriggerObjects.ClientType(wire, ProtocolProfile.Gms2), Is.EqualTo(TriggerObjects.Ui));
     }
 
     [Test]

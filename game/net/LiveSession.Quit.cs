@@ -185,6 +185,7 @@ public partial class LiveSession
         ProfileImageService.CancelUploads();   // LeaveGame skips its own when the game was already left
         ProfileImageService.CancelRankings();
         ProfileImageService.ReleaseProductIcons();
+        ProfileImageService.ReleaseFieldBanners();
         BannerImageService.ReleaseAll();
         AdBanners.Clear();
         gameRanking?.Clear();   // UIServerListDialog (uiserverlistdialog.cpp:368): CGameRankingCli::Clear

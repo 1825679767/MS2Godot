@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
+using Ms2.Formats.Options;
 using Ms2.Net.Packets;
 using Ms2.Quest;
 using Ms2.Ui.Items;
@@ -193,8 +194,61 @@ public sealed class MessengerBrowser
     /// plus pending) or at which (pending) the windows redraw their tab instead of appending.</summary>
     public const int MaxLogs = 500, RedrawTotal = 600, RedrawPending = 10;
 
-    /// <summary>MessengerData::TalkLog: the line's html and its kind.</summary>
-    public readonly record struct TalkLog(string Msg, int Kind);
+    /// <summary>MessengerData::TalkLog: the line's html, its kind, and the local arrival time (for optional timestamps).</summary>
+    public readonly record struct TalkLog(string Msg, int Kind, DateTime LocalTime = default);
+
+    /// <summary>Local wall clock for optional chat timestamps (injectable for deterministic tests).</summary>
+    public Func<DateTime> LocalNow = () => DateTime.Now;
+    /// <summary>Optional local-time prefix shown before chat and system lines (off by default, matching retail).</summary>
+    public ChatTimestampMode TimestampMode { get; set; }
+    /// <summary>When enabled, right-clicking a chat line or player name offers a Copy entry (off by default).</summary>
+    public bool CopyEnabled { get; set; }
+    /// <summary>Plain text of the chat line at the last right-click that opened <see cref="OpenUserMenu"/>.</summary>
+    public string LastMenuLineText { get; set; }
+    /// <summary>Opens the copy-only popup menu at (x, y) for a right-clicked chat line (own name, body, or system line).</summary>
+    public Action<float, float, string> OpenCopyMenu;
+    /// <summary>Opt-in background plain-text daily chat logger (null or disabled by default).</summary>
+    public ChatFileLogger FileLogger { get; set; }
+
+    /// <summary>True when at least one open chat window's current tab shows <paramref name="kind"/> (not hidden by PanelSetting).</summary>
+    public bool IsShownInAnyWindow(int kind)
+    {
+        for (int i = 0; i < Windows.Count; i++)
+        {
+            var tab = Windows[i]?.CurrentTab;
+            if (tab != null && !tab.Panel.Hidden(kind)) return true;
+        }
+        return false;
+    }
+
+    void LogShownPending()
+    {
+        var logger = FileLogger;
+        if (logger == null || !logger.Enabled || pending.Count == 0) return;
+        for (int i = 0; i < pending.Count; i++)
+        {
+            var log = pending[i];
+            if (IsShownInAnyWindow(log.Kind))
+                logger.Enqueue(log.LocalTime == default ? LocalNow() : log.LocalTime, log.Msg);
+        }
+    }
+
+    /// <summary>Updates <see cref="TimestampMode"/> and redraws every open chat window live.</summary>
+    public void SetTimestampMode(ChatTimestampMode mode)
+    {
+        if (TimestampMode == mode) return;
+        TimestampMode = mode;
+        RedrawAll();
+    }
+
+    /// <summary>Formats one logged line for display at <paramref name="fontSize"/>, prepending the local timestamp when enabled.</summary>
+    public string FormatDisplayLine(TalkLog log, uint fontSize)
+    {
+        string html = ReplaceFontSize(fontSize, log.Msg);
+        if (TimestampMode != ChatTimestampMode.Off && html.Length > 0)
+            html = ChatHtml.WithTimestamp(html, log.LocalTime == default ? LocalNow() : log.LocalTime, TimestampMode, fontSize);
+        return html;
+    }
 
     readonly LinkedList<TalkLog> logs = new();                // m_logs
     readonly List<TalkLog> pending = new();                   // m_pendingLogs
@@ -253,7 +307,7 @@ public sealed class MessengerBrowser
     /// <summary>FUN_141a26e00 (:3732): the line joins the log and the pending lines; the oldest goes past 500.</summary>
     public void AddLog(string html, int kind)
     {
-        var log = new TalkLog(html, kind);
+        var log = new TalkLog(html, kind, LocalNow());
         logs.AddLast(log);
         pending.Add(log);
         if (logs.Count > MaxLogs) logs.RemoveFirst();
@@ -390,6 +444,7 @@ public sealed class MessengerBrowser
     public void Process()
     {
         if (pending.Count == 0) return;
+        LogShownPending();
         if (pending.Count >= RedrawPending || shown + pending.Count > RedrawTotal) RedrawAll();
         else FlushPending();
     }
@@ -1236,7 +1291,12 @@ public sealed class MessengerBrowser
             if (w.Name == valid) w.WhisperTo(target);
     }
 
-    static readonly Regex FontSizes = new("size='(1[2-8])'", RegexOptions.CultureInvariant);
+    /// <summary>The chat font size range. Original client clamped to 12..18 (UIMessenger::ReplaceFontSize @0x141a0ead0,
+    /// uimessenger.cpp:1143; UIMessengerBrowser::FUN_141a27ad0, uimessenger.cpp:3873; m_sliderFontsize in
+    /// uitalkpanelsettingdialog); intentionally extended to 24 for readability on high-resolution displays.</summary>
+    public const int MinFontSize = 12, ClientMaxFontSize = 18, MaxFontSize = 24;
+
+    static readonly Regex FontSizes = new("size='(1[2-9]|2[0-4])'", RegexOptions.CultureInvariant);
 
     // ---- the windows: lookup, new names, closing an empty one, a window for detached tabs
 
@@ -1322,8 +1382,8 @@ public sealed class MessengerBrowser
         NewTabWindow = null;
     }
 
-    /// <summary>SetFontSize (@0x141a25130, :3343): every logged line's size='12' .. size='18' becomes the size
-    /// (FUN_141a27ad0 :3873), then every window redraws its tab (FUN_141a27bf0).</summary>
+    /// <summary>SetFontSize (@0x141a25130, :3343): every logged line's size='12' .. size='24' becomes the size
+    /// (FUN_141a27ad0 :3873; extended from 12..18 to 12..24), then every window redraws its tab (FUN_141a27bf0).</summary>
     public void SetFontSize(uint size)
     {
         for (var n = logs.First; n != null; n = n.Next) n.Value = n.Value with { Msg = ReplaceFontSize(size, n.Value.Msg) };
@@ -1399,7 +1459,7 @@ public sealed class MessengerBrowser
     /// <summary>The ChatSticker sends (SendOp 0xB7, FUN_140710590).</summary>
     public Action<Ms2.Net.Packets.ChatStickerRequest> SendSticker;
 
-    /// <summary>UIMessenger::ReplaceFontSize (:1143): each size='12' .. size='18' becomes the given size.</summary>
+    /// <summary>UIMessenger::ReplaceFontSize (:1143): each size='12' .. size='24' becomes the given size (extended from 12..18).</summary>
     public static string ReplaceFontSize(uint size, string html) =>
-        FontSizes.Replace(html, "size='" + size.ToString(CultureInfo.InvariantCulture) + "'");
+        FontSizes.Replace(html, ChatHtml.SingleQuoteSizeAttr(size));
 }

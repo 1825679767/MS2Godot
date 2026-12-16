@@ -146,6 +146,13 @@ public static class DamageTextNames
     /// <summary>OnExpUp (scenestategame.cpp:4160): the exp types whose number waits in the gain queue (FUN_1419129d0)
     /// instead of showing at once.</summary>
     public static bool QuestExp(int type) => type is 0xc1f or 0xc20 or 0xc21 or 0xc22;
+
+    /// <summary>Effective damage text scale percentage (50..200): the Experimental readability override when set (> 0),
+    /// else the Interface option DamageTextScaleStep (client 50..150, extended here up to 200).</summary>
+    public static int EffectiveScaleStep(int interfaceStep, int experimentalOverride = 0) =>
+        Math.Clamp(experimentalOverride > 0 ? experimentalOverride : interfaceStep,
+            Ms2.Formats.Options.GameOption.Interface.MinDamageTextScaleStep,
+            Ms2.Formats.Options.GameOption.Interface.MaxDamageTextScaleStep);
 }
 
 /// <summary>
@@ -164,11 +171,17 @@ public readonly record struct DamageTextLayout(int LineHeight, int JumpCount, in
     }
 
     /// <summary>UpdateNormals' line heights (@0x141915990): mine (int)(gap x scale step / 100); another's the same, or
-    /// (int)(gap x DamageOtherScale) when the battle option's other-damage form has bit 1 (size); the critical lift is twice each.</summary>
+    /// (int)(gap x DamageOtherScale) when the battle option's other-damage form has bit 1 (size); the critical lift is twice each.
+    /// Above the original client's 150% cap (scaleStep > 150), another's shrunken line height also scales with scaleStep
+    /// so enlarged other-player numbers keep proportionate spacing.</summary>
     public (int Mine, int Other) Lines(int scaleStep, int otherForm)
     {
         int mine = (int)((float)(LineHeight * scaleStep) / 100f);
-        int other = (otherForm & 1) != 0 ? (int)((float)LineHeight * OtherScale) : mine;
+        int other = (otherForm & 1) != 0
+            ? (scaleStep > Ms2.Formats.Options.GameOption.Interface.ClientMaxDamageTextScaleStep
+                ? (int)((float)mine * OtherScale)
+                : (int)((float)LineHeight * OtherScale))
+            : mine;
         return (mine, other);
     }
 }
@@ -612,11 +625,13 @@ public struct DamageNormalsPass
     int shown, first, next, index, stacked;
     readonly int jumpCount, maxShown, maxIndex;
     readonly int mine, other;
+    readonly bool largeScale;
 
     public DamageNormalsPass(DamageTextLayout l, int scaleStep, int otherForm)
     {
         jumpCount = l.JumpCount; maxShown = l.MaxShown; maxIndex = l.MaxIndex;
         (mine, other) = l.Lines(scaleStep, otherForm);
+        largeScale = scaleStep > Ms2.Formats.Options.GameOption.Interface.ClientMaxDamageTextScaleStep;
         shown = first = next = index = stacked = 0;
     }
 
@@ -638,8 +653,10 @@ public struct DamageNormalsPass
     /// <summary>
     /// A placed entry (its point projects): a non-critical one counts as shown. nBehind = nNext - 1 - nIndex - nStacked.
     /// A type 0 critical is lifted two lines (mine or another's) and stacks; another type 0 is lifted max(0, nBehind - 1)
-    /// lines and ends the stack. Returns the lift in stage units and whether the entry jumps now ("_next": a non-critical
-    /// one with nBehind over 0, state 0 and over 100 ms).
+    /// lines and ends the stack. Above the original client's 150% scale cap (largeScale), stacked criticals each step up
+    /// two full lines (covering both the digits and the "CRITICAL!" header) and simultaneous normals step up by max(0, nBehind)
+    /// lines so enlarged numbers stay readable without overlapping. Returns the lift in stage units and whether the entry jumps
+    /// now ("_next": a non-critical one with nBehind over 0, state 0 and over 100 ms).
     /// </summary>
     public (float Lift, bool Jump) Place(DamageInfo e)
     {
@@ -649,12 +666,12 @@ public struct DamageNormalsPass
         float lift = 0;
         if (crit && e.Type == 0)
         {
-            lift = (e.Mine ? mine : other) * 2;
+            lift = (e.Mine ? mine : other) * (largeScale ? 2 + stacked * 2 : 2);
             stacked++;
         }
         else if (e.Type == 0)
         {
-            int lines = Math.Max(0, behind - 1);
+            int lines = Math.Max(0, largeScale ? behind : behind - 1);
             if (lines > 0) lift = lines * (e.Mine ? mine : other);
             stacked = 0;
         }

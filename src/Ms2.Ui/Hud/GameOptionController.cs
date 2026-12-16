@@ -134,9 +134,9 @@ public sealed class GameOptionController : UiController, IOptionTab
     // Placement in the tab, from the Graphics tab: section headers at x 16 (its header texts), section lines at its line's
     // x and scale, check boxes at its check boxes' x and scale. Dropdowns and sliders follow the Graphics tab's m_shadow
     // and m_quality templates; the steps follow its spacing.
-    const double FirstHeaderY = 14, LineToHeader = 9, HeaderToCheck = 29, CheckToNote = 27, NoteToCheck = 30,
-        LastRowToLine = 31, NoteX = 46, ControlRightX = 185, CustomInputX = 395, DropdownToNote = 34, SliderToNote = 46,
-        SliderValueX = 390;
+    const double FirstHeaderY = 14, LineToHeader = 9, HeaderToCheck = 29, CheckToNote = 27, ChoiceToNote = 34,
+        NoteToCheck = 30, LastRowToLine = 31, NoteX = 46, DropdownX = 220, ControlRightX = 185, CustomInputX = 395,
+        SliderToNote = 46, SliderValueX = 390;
 
     /// <summary>Builds our own tab: a GameOptionTab (the class every page of the dialog has) with the Graphics tab's section
     /// header text, section line, check box, dropdown, slider and text input, placed as that tab places them, then shows it
@@ -218,26 +218,34 @@ public sealed class GameOptionController : UiController, IOptionTab
                     }
                     y += CheckToNote;
                     break;
-                case OwnRowKind.Dropdown:
-                    Text(ExperimentalOptionPage.LabelName(row.Name), row.Text, y + 4);
+                case OwnRowKind.Choice:
+                    Text(ExperimentalOptionPage.LabelName(row.Name), row.Text, y + 4, lastX);
                     if (dropdown != null && New(dropdown.Class.Name) is { } dd)
                     {
                         Host.Set(dd, "name", row.Name);
-                        Host.Set(dd, "x", ControlRightX);
+                        Host.Set(dd, "x", string.IsNullOrEmpty(row.SecondaryName) ? DropdownX : ControlRightX);
                         Host.Set(dd, "y", y);
                         Host.Set(dd, "scaleX", Rt.ToNumber(Host.Get(dropdown, "scaleX")));
                         Host.Set(dd, "scaleY", Rt.ToNumber(Host.Get(dropdown, "scaleY")));
-                        foreach (var prop in new[] { "dropdown", "dropdownAni", "itemRenderer", "menuDirection", "menuMargin", "menuWidth", "menuWrapping" })
+                        Host.Set(dd, "allowDeselect", true);
+                        Host.Set(dd, "autoSize", "none");
+                        Host.Set(dd, "menuDirection", "down");
+                        Host.Set(dd, "menuMargin", 1);
+                        foreach (var prop in new[] { "dropdown", "itemRenderer", "menuDirection", "menuMargin", "menuWidth", "menuWrapping" })
                             if (Host.Get(dropdown, prop) is { } pv && !Rt.IsNullish(pv)) Host.Set(dd, prop, pv);
-                        if (row.Choices != null && New("scaleform.clik.data.DataProvider") is { } dp)
+                        Host.Set(dd, "menuRowCount", (uint)Math.Clamp(row.Items?.Length ?? 1, 1, 8));
+                        Host.Set(dd, "enabled", true);
+                        Host.Set(dd, "visible", true);
+                        var dpTpl = Host.Get(dropdown, "dataProvider") as AsObject;
+                        if (row.Items != null && New(dpTpl?.Class.Name ?? "scaleform.clik.data.DataProvider") is { } dp)
                         {
-                            foreach (var choice in row.Choices)
-                                Host.Invoke(dp, "push", new Dictionary<string, object> { ["label"] = choice });
-                            Host.Set(dd, "menuRowCount", (uint)Math.Min(row.Choices.Length, 8));
+                            for (int idx = 0; idx < row.Items.Length; idx++)
+                                Host.Invoke(dp, "push", new Dictionary<string, object> { ["label"] = row.Items[idx], ["index"] = idx });
                             Host.Set(dd, "dataProvider", dp);
-                            Host.Set(dd, "selectedIndex", 0);
                         }
+                        Host.Set(dd, "selectedIndex", 0);
                         Host.Invoke(tab, "addChild", dd);
+                        Host.Invoke(dd, "validateNow");
                     }
                     if (!string.IsNullOrEmpty(row.SecondaryName) && input != null && New(input.Class.Name) is { } ti)
                     {
@@ -250,7 +258,7 @@ public sealed class GameOptionController : UiController, IOptionTab
                         Host.Set(ti, "restrict", "0-9");
                         Host.Invoke(tab, "addChild", ti);
                     }
-                    y += DropdownToNote;
+                    y += ChoiceToNote;
                     break;
                 case OwnRowKind.Slider:
                     Text(ExperimentalOptionPage.LabelName(row.Name), row.Text, y);

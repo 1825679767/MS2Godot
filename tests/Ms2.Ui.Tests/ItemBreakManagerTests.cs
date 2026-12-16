@@ -39,7 +39,7 @@ public class ItemBreakManagerTests
 
     Item Make(long uid, int rarity = 3, uint count = 1, uint slotMax = 1, bool skin = false)
     {
-        var d = new ItemData { Id = 11000000 + (int)uid, SlotMax = slotMax };
+        var d = new ItemData { Id = 11000000 + (int)uid, SlotMax = slotMax, EnableBreak = 1 };
         if (skin) d.SkinType = 1;
         var it = Item.Create(d, rarity);
         it.Uid = uid; it.Count = count; it.Rarity = rarity;
@@ -106,6 +106,33 @@ public class ItemBreakManagerTests
         Assert.That(m.CanBreakItem(skin), Is.False);
         m.GachaBox = _ => true;
         Assert.That(m.CanBreakItem(skin), Is.True, "the gacha box path skips the rest");
+    }
+
+    /// <summary>
+    /// CItemTransfer::CanBreak (@0x140635770, itemsocketsystemutil.cpp:2993) refuses m_b3E, which InitFromItem (:2651) sets for
+    /// an item whose data has limit enableBreak 0 (the default, itemdatastruct.cpp:561). Such an item is not breakable, so the
+    /// open break dialog refuses its right click with notice 0x8f6 and the bag seals it. A skin item with a cube texture mesh
+    /// also needs an open socket slot.
+    /// </summary>
+    [Test]
+    public void EnableBreakZeroIsRefusedWithTheBreakNotice()
+    {
+        var it = Make(1);
+        Assert.That((m.CanBreakItem(it), m.CanAddItem(it)), Is.EqualTo((true, true)));
+        it.Data.EnableBreak = 0;
+        Assert.That((m.CanBreakItem(it), m.CanAddItem(it)), Is.EqualTo((false, false)), "enableBreak 0");
+        Assert.That(m.TryAddItem(it, -1), Is.EqualTo(0));
+        Assert.That((noticeIds.Single(), sent.Count), Is.EqualTo(((ItemBreakManager.NoticeBreak, int.MinValue), 0)));
+        it.Data.EnableBreak = 2;
+        Assert.That(m.CanBreakItem(it), Is.True, "only 0 is refused");
+
+        var cube = Make(2, skin: true);
+        cube.Data.UccMesh = "x";
+        m.SkinFeature = () => true; m.SkinHasReward = _ => true;
+        cube.Record = new EquipItem();
+        Assert.That(m.CanBreakItem(cube), Is.False, "a cube texture skin without an open socket slot");
+        cube.Record.Socket.Gems.Add(new SocketGem());
+        Assert.That(m.CanBreakItem(cube), Is.True, "with an open slot");
     }
 
     [Test]
@@ -456,5 +483,35 @@ public class ItemBreakManagerTests
         mgr.ClearWired(owner1);
         mgr.EnsureWired(owner2, (0, calls), (b, s) => { s.calls[0]++; b.SummonedPetUid = () => 77; });
         Assert.That((calls[0], mgr.CanBreakItem(it)), Is.EqualTo((2, false)));
+    }
+}
+
+/// <summary>The break manager over the item rows of each data set.</summary>
+[DataFixture]
+public class ItemBreakManagerDataTests
+{
+    /// <summary>Every item row of the data: the break manager refuses exactly the rows whose enableBreak is 0 (and a cube texture skin
+    /// without an open socket slot; PC bang rows skipped), which the bag seals red and the dialog refuses with notice 0x8f6.</summary>
+    [Test]
+    [GameData]
+    public void EveryItemRowWithEnableBreakZeroIsRefused()
+    {
+        using var packs = new Ms2.Formats.Pack.PackSet(DataSets.Dir());
+        var items = new ItemDataTable(packs);
+        var m = new ItemBreakManager { SkinFeature = () => true, SkinHasReward = _ => true };
+        int rows = 0, refused = 0, wrong = 0;
+        var bad = new List<int>();
+        for (int file = 100; file < 1000; file++)
+        for (int id = file * 100000; id < (file + 1) * 100000; id++)
+        {
+            if (items.Get(id) is not { } d || d.PCBang) continue;
+            rows++;
+            var it = Item.Create(d, d.Rank);
+            bool expect = d.EnableBreak != 0 && !(d.HasSkinType && d.HasCubeTextureMesh && it.Record?.Socket is { Gems.Count: 0 });
+            if (!expect) refused++;
+            if (m.CanBreakItem(it) != expect) { wrong++; if (bad.Count < 10) bad.Add(id); }
+        }
+        TestContext.Out.WriteLine($"{DataSets.Name}: item rows {rows}, enableBreak 0 {refused}, wrong {wrong} [{string.Join(",", bad)}]");
+        Assert.That((rows > 1000, refused > 0, wrong), Is.EqualTo((true, true, 0)));
     }
 }

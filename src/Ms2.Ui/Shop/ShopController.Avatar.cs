@@ -17,8 +17,8 @@ public sealed partial class ShopController
     public ShopAvatarPreview Preview { get; private set; }
 
     /// <summary>The action the shop's avatar plays for its list (<see cref="ShopAvatarPreview.ActionItem"/>, ApplyItemToAvatar's glide,
-    /// emotion, instrument or ride branch); null for none.</summary>
-    public ItemPreviewAction PreviewAction => Preview?.ActionItem is { } item ? ItemPreviewAction.For(item.Data, Model?.Tables) : null;
+    /// emotion, instrument, ride or gem branch, or a package's action item); null for none.</summary>
+    public ItemPreviewAction PreviewAction => Preview?.ActionItem is { } item ? Preview.ActionOf(item) : null;
 
     /// <summary>The avatar's turn and zoom (UIAvatarBase::vfunc_27's mouse handling); null while no avatar is loaded.</summary>
     public AvatarControl Avatar { get; private set; }
@@ -47,7 +47,7 @@ public sealed partial class ShopController
     {
         // the client makes the preview only while there is none (uishopdialog.cpp:888, m_spPreview == 0)
         if (Preview != null || info.ShopType != 4 || shop == null || !Model.HasLocalPlayer) return;
-        Preview = new ShopAvatarPreview(Model.Tables.ItemModels) { Gender = () => Pc.Gender, Now = ServerTime };
+        Preview = new ShopAvatarPreview(Model.Tables.ItemModels, Model.Tables) { Gender = () => Pc.Gender, Job = () => Pc.JobGroup, Now = ServerTime };
         Preview.Changed += OnPreviewChanged;
         Avatar = new AvatarControl(RotateLimit ?? new AvatarRotateLimit(0, 360), 0, 0, AvatarControl.PlayerStartZ);
         Preview.CameraReset += Avatar.ResetCamera;

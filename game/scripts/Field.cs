@@ -34,7 +34,16 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     // Every one of those casts passes the groups mask 0x209: groups 0, 3 and 9, so an npc capsule (group 4) or the PC
     // (group 2) never blocks the view
     const uint OcclusionGroups = 0x209;
+    /// <summary>Solid world geometry layers for client-side Photo Mode wall collision: terrain, cubes, walls, static props,
+    /// closed doors/breakables, and special world colliders (groups 0, 3, 7, 9; excludes PC/NPC capsules and water).</summary>
+    const uint PhotoModeCollisionMask = OcclusionGroups | (1u << 7);
     readonly NodeRay occRay = new(OcclusionGroups);
+    readonly SphereShape3D photoColSphere = new() { Radius = ToolCameraMode.PhotoModeCollisionRadius };
+    readonly Godot.Collections.Array<Rid> photoColExclude = new();
+    PhysicsShapeQueryParameters3D photoColQuery;
+#if GODOT4_8_OR_GREATER
+    readonly PhysicsCastMotionResult3D photoColResult = new();
+#endif
     protected PackSet packs;
     protected Player player;
     protected Camera3D camera;
@@ -107,6 +116,8 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     public World.FieldBannerDraws Banners { get; private set; }
     /// <summary>The ranking boards' pictures (CInteractDisplayImage's decal mesh).</summary>
     public World.FieldRankingBoards RankingBoards { get; private set; }
+    /// <summary>The ugc banners' pictures (CUgcManager::FUN_141888770): drawn on each banner's picture mesh.</summary>
+    public World.FieldBannerPictures BannerPictures { get; private set; }
     /// <summary>The portal entities' effects, by entity; <see cref="PortalDraws"/> shows them by their CPortal's flag.</summary>
     readonly Dictionary<Ms2.Formats.World.FieldEntity, Node3D> portalEffects = new();
     Ms2.Ui.PortalDraws portalDraws;
@@ -176,6 +187,8 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     bool homeCameraOn;
     ToolCameraMode freeCamera = new();   // CToolCameraMode (mode 6), the home menu's free camera; a new one at each entry
     bool freeCameraPending, freeCameraOn;
+    bool photoModePending, photoModeOn;
+    float photoModeRadius = ToolCameraMode.DefaultPhotoModeRadius;
     float freeMouseX, freeMouseY;                 // the mouse's move since the free camera last read it (CameraMgr m_138)
     public const float MinCameraDistance = TargetCameraZoom.Nearest; // CCameraMode default nearest zoom (m_58)
     string shotDir;
@@ -406,6 +419,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         Banners = new World.FieldBannerDraws(Net.LiveSession.Instance?.BannerRegistry, fb.BannerMeshDraws, fb.BannerOutlineDraws, fb.BannerColliders);
         Interacts.BannerDraws = Banners.DrawsOf;   // RegistUgcAction::HighlightUgcEntity's outline
         RankingBoards = new World.FieldRankingBoards(fb.RankingBoardDecals);
+        BannerPictures = new World.FieldBannerPictures(fb.BannerDecals);
         contents.Props.Entities.AddRange(fb.DrawnElsewhere);
         contents.Props.NotReceiving.UnionWith(fb.NotReceivingElsewhere);
         foreach (var (e, off) in fb.LightOffElsewhere) contents.Props.LightOff[e] = off;
@@ -470,7 +484,12 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         Movement.MoveProof.Effects = (packs, builder);   // the scripted run's fx step
         if (SpawnsLocalPlayer) SpawnPlayer(builder, map);
         // the placed cubes and the house area (CubeMapInformationService f98 / f2b8): own nodes and bodies, beside the static build
-        if (player?.Cubes != null) AddChild(PlacedCubes = new World.FieldCubes(fb, player.Cubes.Cells, flats, Net.LiveSession.ItemDataOf));
+        if (player?.Cubes != null) AddChild(PlacedCubes = new World.FieldCubes(fb, player.Cubes.Cells, flats, Net.LiveSession.ItemDataOf) { Props = contents.Props, Fade = Fade });
+        if (Interacts != null)
+        {
+            Interacts.PlacedNode = key => PlacedCubes?.NodeAt(key);   // the polled function cube's outline
+            if (PlacedCubes != null) PlacedCubes.NodeChanged = Interacts.RefreshPlaced;
+        }
         BindRainColumns();
         var commonFx = Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage);
         PlacedCubes?.Bind(regionSkills, commonFx.CommonResource(Ms2.Ui.CubeCellMap.RegenerateEffectKey),   // a ground cube's return effect
@@ -504,6 +523,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         Fade.WarmProps();   // and the animated props' (built just now), not in the first test's frame
         World.FieldContents.WarmInstanceForms("load");   // the instance forms of the characters built, not compiled in their first fade, chaos or portrait
         Triggers.Bind(contents.TriggerActors);   // the actor trigger objects' drawn actors
+        BannerPictures.UseProps(contents.Props, fb.DrawnElsewhere);   // the animated banners' picture meshes (built just now)
         PlacedCubes?.BindSpawner(contents.Actors, contents.ActorParent);   // the KFM function cubes' actors (Y-up parent)
         // the portal entities' draws: live, the registered portals' shown flags (contents.Start attached them), then each change;
         // offline, the sandbox's list (its quest masks for a fresh character)
@@ -529,6 +549,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             BindInteracts(lsInteract, Interacts);
             RankingBoards.Bind(lsInteract.DisplayRanking, lsInteract.InteractObjects?.All);   // the boards' pictures (FUN_1414017b0)
             RankingBoards.BindPosters(lsInteract.GuildPosters, lsInteract.InteractObjects?.All);   // the guild house posters (UpdatePoster)
+            BannerPictures.Bind(lsInteract.BannerPictures);   // the banners' pictures (the HUD binds them when it opens later)
         }
         devBreakables?.AttachField(map.Entities);
         DevBreakableStates();
@@ -634,10 +655,16 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         TriggerCamera.ApplyMapCamera(bossCameraData);
         bloom.DofRange = TriggerCamera.Effects;   // the range the depth of field reads (gfRange), the trigger cameras' to set
         // PCBase::vfunc_68 (pcbase.cpp:1864-1868): in a local camera only the camera's target turns, and only when the setup lets it
-        if (player != null) player.TurnsTowardTargetYaw = () => TriggerCamera.Local is not { } l || (!CameraOffOwnPlayer && l.Setup.CharacterMovable);
+        if (player != null)
+        {
+            player.TurnsTowardTargetYaw = () => TriggerCamera.Local is not { } l || (!CameraOffOwnPlayer && l.Setup.CharacterMovable);
+            player.SuppressIdleSync = static () => Active?.PhotoModeOn == true;
+        }
         Net.RemotePc.CameraTurnGate = static pc => Active?.RemoteCameraLetsTurn(pc) ?? true;
-        // Unk_PCMove::FUN_141683ef0's camera term (unit_141682f80.cpp:515): the active field's camera mode (Ms2.Ui.InputBlock)
-        Ms2.Ui.InputBlock.OwnCameraAllowsMove = static () => Active?.TriggerCamera?.AllowsMove ?? true;
+        // Unk_PCMove::FUN_141683ef0's camera term (unit_141682f80.cpp:515): the active field's camera mode (Ms2.Ui.InputBlock),
+        // also holding own movement/cast keys while client-only Photo Mode moves the free camera.
+        Ms2.Ui.InputBlock.PhotoMode = static () => Active is { PhotoModeOn: true };
+        Ms2.Ui.InputBlock.OwnCameraAllowsMove = static () => Active is not { PhotoModeOn: true } && (Active?.TriggerCamera?.AllowsMove ?? true);
         OnFieldBuilt(builder, map, fieldName);
         Built?.Invoke(this, builder);
         Audio = FieldAudio.Start(this, data, packs, fieldName, map, player, player?.Anim);   // sound: game/audio
@@ -821,12 +848,14 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         SearchProps?.RestoreAll();
         if (Interacts != null)
         {
+            if (PlacedCubes != null) PlacedCubes.NodeChanged = null;
             if (Net.LiveSession.Instance is { } ls) UnbindInteracts(ls, Interacts);
             Interacts.Detach();
         }
         Liftables?.Detach();
         Banners?.Detach();
         RankingBoards?.Detach();
+        BannerPictures?.Detach();
         LiftMarkers?.Detach();
         portalDraws?.Detach();
         spawnedPortals?.Detach();
@@ -871,6 +900,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         ls.WeaponHighlight = d.HighlightCube;
         ls.RegistUgcAction.Highlight = d.HighlightBanner;   // RegistUgcAction::HighlightUgcEntity (actionkeyobject.cpp:1801-1806)
         ls.Liftables.HighlightSet = d.HighlightLift;   // CLiftableObject::SetHighlight (liftableobject.cpp:348-353)
+        ls.FunctionCubeHighlight = d.HighlightPlaced;   // FunctionCubeAction::vfunc_1 / vfunc_3 (actionkeyobject.cpp:2054-2059, :2112-2116)
     }
 
     /// <summary>The hooks <see cref="BindInteracts"/> set, when they are still this field's: a packet between fields (a pull
@@ -882,6 +912,9 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         ls.InteractReactionEffect = null; ls.InteractReactObjectAni = null; ls.InteractHighlight = null; ls.WeaponHighlight = null;
         ls.RegistUgcAction.Highlight = null;
         ls.Liftables.HighlightSet = null;
+        // the poll's highlighted cube was this field's: forgotten with no draw left to switch off
+        ls.FunctionCubeHighlight = null;
+        ls.ClearFunctionCubePoll();
     }
 
     FieldLightSet lightSet;         // this field's lights (FieldLights.Add), dropped when it leaves
@@ -1624,7 +1657,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     void UpdateCamera(double dt = 0)
     {
         if (player == null || !player.IsInsideTree()) return;   // a player that failed to build never entered the tree
-        if (freeCameraOn || freeCameraPending)
+        if (freeCameraOn || freeCameraPending || photoModeOn || photoModePending)
         {
             UpdateFreeCamera(dt);
             return;
@@ -1743,8 +1776,37 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         if (fieldWeather != null && GodotObject.IsInstanceValid(fieldWeather)) fieldWeather.Rain?.MarkDirty();
     }
 
-    /// <summary>The free camera is on (CameraMgr mode 6 is the running mode).</summary>
+    /// <summary>The free camera is on (CameraMgr mode 6 is the running mode, housing / photo studio).</summary>
     public bool FreeCameraOn => freeCameraOn || freeCameraPending;
+
+    /// <summary>Client-only Photo Mode free camera is on (bounded to <see cref="photoModeRadius"/> around the own PC,
+    /// leaving wire camera mode and movement packets untouched).</summary>
+    public bool PhotoModeOn => photoModeOn || photoModePending;
+
+    /// <summary>True when a trigger camera mode (lock, fly-by, action, local, boss, look-center) or cameraMove path is active.</summary>
+    public bool IsTriggerCameraRunning => TriggerCamera != null
+        && (TriggerCamera.ModeType != World.TriggerCamera.Target || TriggerCamera.MoveOn || TriggerCamera.PendingMode != 0);
+
+    /// <summary>Enters or exits client-side Photo Mode bounded, wall-colliding free camera (ToolCameraMode) without
+    /// altering wire CameraModeId. Range is clamped to the field's normal camera max zoom + 150 cm margin (capped at 1450 cm).</summary>
+    public void SetPhotoModeCamera(bool on, float maxRadius = ToolCameraMode.DefaultPhotoModeRadius)
+    {
+        if (on)
+        {
+            photoModePending = true;
+            photoModeRadius = ToolCameraMode.EffectivePhotoModeRadius(maxRadius, cam.Distance, extraDistanceConst);
+            freeMouseX = freeMouseY = 0;
+            mouseMove?.ClearForPhotoMode();
+            return;
+        }
+        photoModePending = false;
+        photoModeOn = false;
+        shownCam = null;
+        camBlending = false;
+    }
+
+    /// <summary>The current free camera pose in MS2 units (for tests and diagnostics).</summary>
+    public System.Numerics.Vector3 FreeCameraPositionMs2 => freeCamera.Position;
 
     /// <summary>
     /// CameraMgr::SetPendingMode(6) (uihomemenudialog.cpp:668-672, applied by CameraMgr::Update, camera.cpp:819-824), or, off, the
@@ -1769,15 +1831,17 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     {
         var target = ToMs2(player.GlobalPosition);
         var bound = PlayerBound(target.Z);
-        if (freeCameraPending)
+        bool inPhoto = photoModeOn || photoModePending;
+        if (freeCameraPending || photoModePending)
         {
-            freeCameraPending = false;
-            freeCamera = new ToolCameraMode();   // SetMode(6) makes a new CToolCameraMode each time (camera.cpp:2030-2031): it frames again
+            if (freeCameraPending) { freeCameraPending = false; freeCameraOn = true; }
+            if (photoModePending) { photoModePending = false; photoModeOn = true; }
+            freeCamera = new ToolCameraMode { MaxRadius = inPhoto ? photoModeRadius : 0f };   // SetMode(6) makes a new CToolCameraMode each time (camera.cpp:2030-2031): it frames again
             var from = PoseOf(shownCam ?? camera.GlobalTransform);   // CCameraMode::vfunc_6 takes the previous mode's pose
             freeCamera.Enter(from.Position, from.Rotation, target, cam.HAngleDeg, bound);
-            freeCameraOn = true;
             zoomInput = 0;
         }
+        freeCamera.MaxRadius = photoModeOn ? photoModeRadius : 0f;
         bool held = Ms2.Ui.FieldMoveCover.Up || Ms2.Ui.InputBlock.TextFieldFocused();   // FUN_14116d7a0(0xb), camera.cpp:1912; the typing game is not ported
         bool keys = !held;
         bool overUi = Ui.As3View.AnyMouseOverUi(GetViewport());
@@ -1793,6 +1857,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         freeMouseX = freeMouseY = 0;
         zoomInput = 0;
         freeCamera.Update((float)dt, target, bound, input);
+        if (photoModeOn) ClampPhotoModeCameraAgainstWorld();
         var setting = new World.CameraSetting
         {
             Position = new Vector3(freeCamera.Position.X, freeCamera.Position.Y, freeCamera.Position.Z),
@@ -1801,13 +1866,54 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         var shown = setting.Transform();
         camera.GlobalTransform = shown;
         shownCam = shown;
-        player.CameraYaw = Mathf.Atan2(shown.Basis.Z.X, shown.Basis.Z.Z);   // movement is camera relative
-        player.CameraEuler = setting.Rotation;
+        if (!photoModeOn)
+        {
+            player.CameraYaw = Mathf.Atan2(shown.Basis.Z.X, shown.Basis.Z.Z);   // movement is camera relative
+            player.CameraEuler = setting.Rotation;
+        }
         SetFogBias(DefaultFogBias);
         // CToolCameraMode::vfunc_3 (toolcameramode.cpp:231) clamps the moved eye and sets it through CCameraMode::vfunc_3; the tool
         // mode reads it back only when it moves the eye (:143, :172), which would keep the move as the lock mode would. Ours
         // shows the shake as this frame's offset (the tool mode is a developer view, not a retail one).
         Net.CameraShakes.Apply(camera, Net.CameraShakes.Now);
+    }
+
+    /// <summary>Client-side Photo Mode anti-cheat wall/geometry collision: sphere-casts from the player's head to the
+    /// desired free camera position and stops at the first solid hit (terrain, cubes, walls, closed doors, floors/ceilings)
+    /// so the camera can never clip through or peek into closed rooms. Zero per-frame allocation.</summary>
+    void ClampPhotoModeCameraAgainstWorld()
+    {
+        if (player == null || !IsInstanceValid(player)) return;
+        var headGodot = player.GlobalPosition + new Vector3(0f, ToolCameraMode.PhotoModeHeadHeight, 0f);
+        var desiredGodot = new Vector3(freeCamera.Position.X, freeCamera.Position.Z, -freeCamera.Position.Y);
+        var motion = desiredGodot - headGodot;
+        if (motion.LengthSquared() < 1e-4f) return;
+        var world = player.GetWorld3D();
+        if (world == null) return;
+        var space = world.DirectSpaceState;
+        photoColExclude.Clear();
+        photoColExclude.Add(player.GetRid());
+        photoColQuery ??= new PhysicsShapeQueryParameters3D
+        {
+            Shape = photoColSphere,
+            CollisionMask = PhotoModeCollisionMask,
+            CollideWithBodies = true,
+            CollideWithAreas = false,
+            Exclude = photoColExclude,
+        };
+        photoColQuery.Transform = new Transform3D(Basis.Identity, headGodot);
+        photoColQuery.Motion = motion;
+        float safe = 1f;
+#if GODOT4_8_OR_GREATER
+        if (space.CastMotionInto(photoColQuery, photoColResult))
+            safe = photoColResult.SafeFraction;
+#else
+        var r = space.CastMotion(photoColQuery);   // perf-ok: fallback when CastMotionInto is unavailable
+        if (r.Length >= 2) safe = r[0];
+#endif
+        if (safe >= 1f) return;
+        var headMs2 = ToMs2(headGodot);
+        freeCamera.Position = ToolCameraMode.ResolveCollision(headMs2, freeCamera.Position, safe);
     }
 
     /// <summary>CHomeCameraMode::vfunc_8: <see cref="HomeCameraMode.Update"/> with the field's shown camera, as the follow mode does.</summary>
@@ -2164,6 +2270,8 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     {
         freeCameraPending = false;
         freeCameraOn = false;
+        photoModePending = false;
+        photoModeOn = false;
         homeCameraPending = null;
         homeCameraOn = false;
         otherModeFarthest.Clear();   // SetMode(2): the follow mode is current
@@ -2441,7 +2549,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             if (mb.ButtonIndex == MouseButton.WheelUp) zoomInput = 1;
             if (mb.ButtonIndex == MouseButton.WheelDown && zoomInput != 1) zoomInput = -1;
         }
-        else if (e is InputEventMouseMotion mm && (freeCameraOn || freeCameraPending))
+        else if (e is InputEventMouseMotion mm && (freeCameraOn || freeCameraPending || photoModeOn || photoModePending))
         {
             freeMouseX += mm.Relative.X;
             freeMouseY += mm.Relative.Y;

@@ -51,7 +51,7 @@ public sealed partial class DamageEffect : CanvasLayer
     public DamageEffect(UiAssets ui, ClientConstants constants, Vector2 window, int alphaOption)
     {
         Name = "DamageEffect";
-        Layer = 1;                       // over the 3D view, under the name tags (5) and the HUD (10)
+        Layer = MovieLayerHost.WorldCanvasLayer(Ms2.Ui.CommonDepth.DamageEffect);   // over the 3D view, under the name tags and the HUD
         MovieLayerHost.Bind(this, Ms2.Ui.CommonDepth.DamageEffect);   // UIDamageEffect's layer is 1 (m_2c, uidamageeffect.cpp:70)
         Offset = UiScale.MovieOrigin;
         state.Init(constants.Float("DamageEffectMinHPPercent", 0), alphaOption);   // the default is the client's constants block

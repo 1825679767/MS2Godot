@@ -57,7 +57,10 @@ public class AsSystem : AsObject
     [As] public static void pause() { }
     [As] public static void resume() { }
     [As] public static void exit(uint code = 0) { }
-    [As] public static void setClipboard(string s) { }
+    /// <summary>flash.system.System.setClipboard (@0x14249e380, sfr_as3_12.cpp:2771): Scaleform left this as an
+    /// unimplemented warning stub; here it writes to the active movie's clipboard (<see cref="Player.Clipboard"/>,
+    /// which defaults to <see cref="Player.SharedClipboard"/>).</summary>
+    [As] public static void setClipboard(string s) => (Runtime.Current?.Player?.Clipboard ?? Player.SharedClipboard)?.SetText(s ?? "");
     [As] public static void disposeXML(object x) { }
     [As] public static void pauseForGCIfCollectionImminent(double f = 0.75) { }
 }

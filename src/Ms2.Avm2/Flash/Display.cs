@@ -175,6 +175,27 @@ public class AsDisplayObject : AsEventDispatcher
     [As] public AsStage stage { get { for (AsDisplayObject o = this; o != null; o = o.Parent) if (o is AsStage s) return s; return null; } }
     public bool OnStage => stage != null;
 
+    /// <summary>DisplayObjectBase::Mask_Unloaded (sfr_gfx_06.cpp:900-910, OnEventUnload): set when the timeline or
+    /// Loader.unload removes the object, cleared when AddChild / InsertByDepth puts it back (sfr_as3_16z.cpp:151, :173;
+    /// AvmDisplayObj::OnAdded, sfr_as3_18.cpp:3598). AS3 removeChild does not set it (AvmDisplayObjContainer::RemoveChild,
+    /// sfr_as3_18.cpp:3367-3399).</summary>
+    internal bool Unloaded;
+
+    internal static void MarkUnloaded(AsDisplayObject o)
+    {
+        if (o.OnStage) return;
+        o.Unloaded = true;
+        if (o is AsContainer c)
+            for (int i = 0; i < c.Children.Count; i++) MarkUnloaded(c.Children[i]);
+    }
+
+    internal static void ClearUnloaded(AsDisplayObject o)
+    {
+        o.Unloaded = false;
+        if (o is AsContainer c)
+            for (int i = 0; i < c.Children.Count; i++) ClearUnloaded(c.Children[i]);
+    }
+
     [As] public double x { get => GetX(); set { if (double.IsNaN(value)) return; SetX(value); } }
     [As] public double y { get => GetY(); set { if (double.IsNaN(value)) return; SetY(value); } }
     // DisplayObject::xGet / xSet go through the virtual GetX / SetX (sfr_as3_07.cpp:963); a text field overrides them
@@ -495,6 +516,7 @@ public class AsContainer : AsInteractiveObject
         child.Parent?.RemoveChildInternal(child, true);
         Children.Insert(index, child);
         child.Parent = this;
+        ClearUnloaded(child);
         child.Send("flash.events.Event", "added", true);
         if (OnStage) P?.AddedToStage(child);
         return child;
@@ -510,6 +532,7 @@ public class AsContainer : AsInteractiveObject
             if (Children[i].Depth != int.MinValue && Children[i].Depth > child.Depth) { idx = i; break; }
         Children.Insert(idx, child);
         child.Parent = this;
+        ClearUnloaded(child);
     }
 
     /// <summary>
@@ -1482,7 +1505,7 @@ public class AsLoader : AsContainer
     [As] public void loadBytes(params object[] a) { }
     internal AsLoaderInfo InfoIfAny => info;
     /// <summary>Loader::unload: MovieRoot::UnloadMovie with dropAll false (see <see cref="Player.UnloadMovie"/>).</summary>
-    [As] public void unload() { if (P is { } p) p.UnloadMovie(this, false); else foreach (var c in Children.ToList()) RemoveChildInternal(c, true); }
+    [As] public void unload() { if (P is { } p) p.UnloadMovie(this, false); else foreach (var c in Children.ToList()) { RemoveChildInternal(c, true); MarkUnloaded(c); } }
     /// <summary>
     /// Loader::unloadAndStop (sfr_as3_07.cpp:5160 -> MovieRoot::UnloadMovie(dropAll: true), sfr_as3_19.cpp:8453): the content
     /// hears "unload", leaves the stage and is stopped (its listeners and queued frame actions: ForceShutdown). Only when the

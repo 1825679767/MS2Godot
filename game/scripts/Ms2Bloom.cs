@@ -551,7 +551,7 @@ void main() {
     Rid ShimmerTarget(Vector2I size, RenderData renderData)
     {
         var pass = Shimmer;   // read once: the main thread owns the field
-        var tex = pass != null && pass.Active && IsInstanceValid(pass) && ShimmerReady() ? pass.Texture() : default;
+        var tex = pass != null && pass.Drawn && IsInstanceValid(pass) && ShimmerReady() ? pass.Texture() : default;
         if (!tex.IsValid)
         {
             if (sceneCopy.IsValid) FreeShimmerTargets();
@@ -584,7 +584,7 @@ void main() {
     Rid OutlineMask(Vector2I size)
     {
         var pass = Outline;   // read once: the main thread owns the field
-        var mask = pass != null && pass.Active && IsInstanceValid(pass) ? pass.Texture() : default;
+        var mask = pass != null && pass.Drawn && IsInstanceValid(pass) ? pass.Texture() : default;
         if (!mask.IsValid)
         {
             if (outlineV.IsValid) FreeOutlineTargets();

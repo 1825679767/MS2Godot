@@ -718,12 +718,22 @@ public struct FunctionCubeActionState
     public FunctionCubes.Cube Current;
     /// <summary>m_n20 (vfunc_10 @0x14095b690): true when the last poll switched to a different cube id (vfunc_9).</summary>
     public bool Changed;
+    /// <summary>m_id: the highlighted cube's entity (its cell key, <see cref="FunctionCubes.Cube.CellKey"/>), valid while
+    /// <see cref="Highlighted"/>.</summary>
+    public int HighlightedKey;
+    /// <summary>m_id != kENTITY_INVALID: a cube is highlighted.</summary>
+    public bool Highlighted;
+    /// <summary>SetEntityHighlight(entity, on, 1, false) (util.cpp:1426-1435) on a function cube (cell key, on): the field's
+    /// outline of it; null draws none.</summary>
+    public Action<int, bool> Highlight;
 
     /// <summary>
     /// FunctionCubeAction::vfunc_1 (@0x14095ae90, actionkeyobject.cpp:2031-2061):
     /// returns false in furniture state 0x29 or when no usable cube is within <paramref name="range"/>;
     /// records m_n20 = (found.Id != m_str18) and m_str18 = found.Id, then rejects subKind 2/3, kind 7/8/0xd, or empty id.
-    /// Zero allocations.
+    /// A cube that passes is highlighted (:2054-2059): a new entity switches the old one's highlight off and its own on. A
+    /// refused poll leaves the highlight as it is; only <see cref="Clear"/> (vfunc_3, as another action takes the key)
+    /// switches it off. Zero allocations.
     /// </summary>
     public bool Poll(FunctionCubes cubes, Vector3 playerPos, float range, bool inFurnitureState)
     {
@@ -736,12 +746,25 @@ public struct FunctionCubeActionState
         if (found.SubKind is 2 or 3) return false;
         if (found.Kind is 7 or 8 or 0xd) return false;
         if (string.IsNullOrEmpty(found.Id)) return false;
+        if (!Highlighted || HighlightedKey != found.CellKey)
+        {
+            if (Highlighted) Highlight?.Invoke(HighlightedKey, false);
+            HighlightedKey = found.CellKey;
+            Highlighted = true;
+            Highlight?.Invoke(HighlightedKey, true);
+        }
         return true;
     }
 
-    /// <summary>FunctionCubeAction::vfunc_3 (@0x14095b6b0, actionkeyobject.cpp:2110-2119): clears polled state.</summary>
+    /// <summary>FunctionCubeAction::vfunc_3 (@0x14095b6b0, actionkeyobject.cpp:2110-2119): the highlighted cube's highlight
+    /// off, then the polled state cleared.</summary>
     public void Clear()
     {
+        if (Highlighted)
+        {
+            Highlight?.Invoke(HighlightedKey, false);
+            Highlighted = false;
+        }
         Changed = false;
         CurrentId = "";
         Current = null;

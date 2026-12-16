@@ -34,7 +34,7 @@ public sealed partial class PlayerEpGauge : CanvasLayer
     public PlayerEpGauge(UiAssets assets, UiModel model, PlayerNameTag tag, Vector2 window)
     {
         Name = "PlayerEpGauge";
-        Layer = 5;                       // with the name tags; added after the own tag, so its anchor is this frame's
+        Layer = MovieLayerHost.WorldCanvasLayer(CommonDepth.HpBar);   // added after the own tag, so its anchor is this frame's
         MovieLayerHost.Bind(this, CommonDepth.HpBar);   // UIEpProgress's ctor: LoadSwf(3)
         Offset = UiScale.MovieOrigin;
         this.assets = assets;

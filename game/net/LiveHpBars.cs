@@ -72,7 +72,7 @@ public sealed partial class LiveHpBars : CanvasLayer, IMovieLayer
     public LiveHpBars(Ms2.Formats.Pack.PackSet packs)
     {
         Name = "LiveHpBars";
-        Layer = 5;                       // with the name tags and the own PC's bar
+        Layer = MovieLayerHost.WorldCanvasLayer(Ms2.Ui.CommonDepth.HpBar);
         Offset = UiScale.MovieOrigin;
         MovieLayerHost.Bind(this, Ms2.Ui.CommonDepth.HpBar);   // CUIService::HideWorldUI loads the HP bar (0x4e36) into layer 3
         var constants = FieldContents.Constants(packs);

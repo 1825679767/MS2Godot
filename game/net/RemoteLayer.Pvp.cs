@@ -18,7 +18,7 @@ public sealed partial class RemoteLayer
     }
 
     /// <summary>FindPCById(object id) over the other players, then vfunc_77: the player's name; null when none is here.</summary>
-    public string NameOfUser(int objectId) => users.TryGetValue(objectId, out var r) ? r.Name ?? "" : null;
+    public string NameOfUser(int objectId) => users.TryGetValue(objectId, out var r) ? r.Name ?? "" : HeldAdd(objectId) is { } h ? h.User.Name ?? "" : null;
 
     /// <summary>WorldService::FUN_141bd1530 (worldservice_1.cpp:6211) over the other players, then vfunc_77: the name of the
     /// field's player with this character id; null when none is here.</summary>
@@ -26,7 +26,7 @@ public sealed partial class RemoteLayer
     {
         foreach (var r in users.Values)
             if (r.CharacterId == characterId) return r.Name ?? "";
-        return null;
+        return HeldOfCharacter(characterId) is { } h ? h.User.Name ?? "" : null;
     }
 
     /// <summary>WorldService::FUN_141bd1530 over the other players: the object id of the field's player with this character id;
@@ -35,7 +35,7 @@ public sealed partial class RemoteLayer
     {
         foreach (var r in users.Values)
             if (r.CharacterId == characterId) return r.ObjectId;
-        return null;
+        return HeldOfCharacter(characterId)?.ObjectId;
     }
 
     /// <summary>StateMicroGameRps::GetPlayedCard of another player: the card its state 0x3c sync carries, -1 when none.</summary>
@@ -47,13 +47,14 @@ public sealed partial class RemoteLayer
     {
         foreach (var r in users.Values)
             if (r.CharacterId == characterId) return r.Job;
-        return null;
+        return HeldOfCharacter(characterId)?.User.Job;
     }
 
     /// <summary>WorldService::FUN_141bd1530 over the other players, then MyPC::vfunc_122 (pc.cpp:3112): whether the field's player
     /// with this character id is hostile to the local player; null when none is here.</summary>
     public bool? HostileOfCharacter(long characterId)
     {
+        TakeHeldByCharacter(characterId);     // the relation reads the shown player's states: a held one is dressed for it
         foreach (var r in users.Values)
             if (r.CharacterId == characterId) return PcHostileToOwn(r);
         return null;
@@ -65,7 +66,7 @@ public sealed partial class RemoteLayer
     {
         foreach (var r in users.Values)
             if (r.CharacterId == characterId) return r.Picture ?? "";
-        return null;
+        return HeldOfCharacter(characterId) is { } h ? h.User.Picture ?? "" : null;
     }
 
     /// <summary>WorldService::FUN_141bd1530 over the other players, then vfunc_77, GetSubJob and CPvPInfo::GetPoint: the name, job
@@ -75,7 +76,7 @@ public sealed partial class RemoteLayer
     {
         foreach (var r in users.Values)
             if (r.CharacterId == characterId) return (r.Name ?? "", r.Job, r.Pvp.Point);
-        return null;
+        return HeldOfCharacter(characterId) is { } h ? (h.User.Name ?? "", h.User.Job, h.PvpPoint) : null;
     }
 
     /// <summary>WorldService::FUN_141bd1530 over the other players, then vfunc_77, PC::GetGuildName, GetSubJob and the hp pair
@@ -85,12 +86,15 @@ public sealed partial class RemoteLayer
     {
         foreach (var r in users.Values)
             if (r.CharacterId == characterId) return new Ms2.Ui.Hud.GuildBattlePc(r.CharacterId, r.Name ?? "", r.GuildName ?? "", r.Job, r.HpCur, r.HpMax);
-        return null;
+        return HeldOfCharacter(characterId) is { } h
+            ? new Ms2.Ui.Hud.GuildBattlePc(characterId, h.User.Name ?? "", h.User.GuildName ?? "", h.User.Job, h.Stats[2].Health, h.Stats[0].Health)
+            : null;
     }
 
     /// <summary>PC::vfunc_77 and GetSubJob of the field's player with this object id (the hide and seek result rows); null when none
     /// is here.</summary>
-    public (string Name, int Job)? NameJobOfObject(int objectId) => users.TryGetValue(objectId, out var r) ? (r.Name ?? "", r.Job) : null;
+    public (string Name, int Job)? NameJobOfObject(int objectId) =>
+        users.TryGetValue(objectId, out var r) ? (r.Name ?? "", r.Job) : HeldAdd(objectId) is { } h ? (h.User.Name ?? "", h.User.Job) : null;
 
     /// <summary>
     /// WorldService::FUN_141bc9fb0 over other players for StateObserver (stateobserver.cpp:154-207): fills
@@ -160,12 +164,12 @@ public sealed partial class RemoteLayer
     /// <summary>OnTombstone's pet part (scenestategame.cpp:9649-9659): FindPCById finds the pc (the own one or another player here),
     /// then its pet leaves StateSummonRevive (<see cref="NpcLayer.PetTombHit"/>). Returns the pet's object id, 0 without one.</summary>
     public int PetTombHit(int pcObjectId) =>
-        pcObjectId != 0 && (pcObjectId == Tracker.SelfObjectId || users.ContainsKey(pcObjectId)) ? npcs.PetTombHit(pcObjectId) : 0;
+        pcObjectId != 0 && (pcObjectId == Tracker.SelfObjectId || HasUserOrHeld(pcObjectId)) ? npcs.PetTombHit(pcObjectId) : 0;
 
     /// <summary>OnPetLevelUp (petmanager.cpp:982-996): FindPCById finds the owner (the own pc or another player here), then its
     /// pet's level up effect (<see cref="NpcLayer.PetLevelUpEffect"/>). False without the owner or its pet.</summary>
     public bool PetLevelUpEffect(int ownerObjectId, long uid, string effect) =>
-        ownerObjectId != 0 && (ownerObjectId == Tracker.SelfObjectId || users.ContainsKey(ownerObjectId)) && npcs.PetLevelUpEffect(ownerObjectId, uid, effect);
+        ownerObjectId != 0 && (ownerObjectId == Tracker.SelfObjectId || HasUserOrHeld(ownerObjectId)) && npcs.PetLevelUpEffect(ownerObjectId, uid, effect);
 
     /// <summary>The same for a player not yet in the table (its spawn, PC::vfunc_10).</summary>
     bool PcHostileToOwn(Remote r)
