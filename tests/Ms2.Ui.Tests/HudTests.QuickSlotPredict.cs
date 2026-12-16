@@ -34,11 +34,13 @@ public partial class HudTests
         public QuickSlotEntry this[int slot] => C.ShownEntry(slot);
     }
 
-    PredictBar PredictSetup(params (int, QuickSlotEntry)[] page)
+    PredictBar PredictSetup(params (int, QuickSlotEntry)[] page) => PredictPages(page);
+
+    /// <summary>The bar over the given quick slot pages, page 0 shown.</summary>
+    PredictBar PredictPages(params IReadOnlyList<(int, QuickSlotEntry)>[] pages)
     {
         var b = new PredictBar { M = Model(), T = new ServerKeyTable() };
-        b.T.Apply(new Maple2.PacketLib.Tools.ByteReader(ServerKeyTable.Write(0, false, Array.Empty<KeyBinding>(), 0,
-            new IReadOnlyList<(int, QuickSlotEntry)>[] { page })));
+        b.T.Apply(new Maple2.PacketLib.Tools.ByteReader(ServerKeyTable.Write(0, false, Array.Empty<KeyBinding>(), 0, pages)));
         b.M.Keys = new KeyTable(packs, "en"); b.M.ServerKeys = b.T; b.M.Keys.Apply(b.T);
         b.C = new MainPlayerInfoController
         {
@@ -144,5 +146,68 @@ public partial class HudTests
         b.C.SlotDroppedOn(QS(5), QS(3), b.C);
         Assert.That(b.C.PredictedEdits, Is.Zero);
         Assert.That(b.Sent, Has.Count.EqualTo(1));
+    }
+
+    [Test, GameData]
+    public void ADragOfAnEntryTheBarHoldsTwiceShowsTheServersSwapAndRollsBack()
+    {
+        var b = PredictSetup((2, SkA), (3, SkB), (5, SkA));
+        b.C.SlotDroppedOn(QS(3), QS(5), b.C);                                 // slot 5 (A) onto 3: the server finds A on 2 first
+        Assert.That(b.Sent, Is.EqualTo(new[] { new KeyTableSetQuickSlotRequest(0, SkA.SkillId, 0, 0, 3) }));
+        Assert.That((b[2], b[3], b[5]), Is.EqualTo((SkB, SkA, SkA)), "the slots the server swaps");
+        b.Now += Ms2.Ui.Skills.QuickSlotPrediction.TimeoutMs;
+        b.C.ExpirePredictions();
+        Assert.That(b.C.PredictedEdits, Is.Zero);
+        Assert.That((b[2], b[3], b[5]), Is.EqualTo((SkA, SkB, SkA)), "the server's page, as it never answered");
+    }
+
+    [Test, GameData]
+    public void ARemoveOfAnEntryTheBarHoldsTwiceShowsTheServersSlotAndRollsBack()
+    {
+        var b = PredictSetup((2, SkA), (5, SkA));
+        b.C.RemoveSlot(5);                                                    // the server empties the first slot holding A
+        Assert.That(b.Sent, Has.Count.EqualTo(1));
+        Assert.That((b[2], b[5]), Is.EqualTo((default(QuickSlotEntry), SkA)));
+        b.Now += Ms2.Ui.Skills.QuickSlotPrediction.TimeoutMs;
+        b.C.ExpirePredictions();
+        Assert.That(b.C.PredictedEdits, Is.Zero);
+        Assert.That((b[2], b[5]), Is.EqualTo((SkA, SkA)));
+    }
+
+    [Test, GameData]
+    public void APageSwitchShowsTheNewPageAndItsEditsRollBack()
+    {
+        var b = PredictPages(new[] { (0, SkA) }, new[] { (0, SkC) });
+        Assert.That(b[0], Is.EqualTo(SkA));
+        b.C.OnCallback("onNextPage", Array.Empty<object>());                 // SetQuickSlotPage posts NotifyShortkeyPage
+        Assert.That((b.T.CurrentPage, b.C.SlotFieldsPage), Is.EqualTo((1, 1)));
+        Assert.That(b[0], Is.EqualTo(SkC), "the slots show the new page");
+
+        Assert.That(b.C.AddSkillFromBook(SkB.SkillId), Is.True);
+        Assert.That(b.Sent, Has.Some.EqualTo(new KeyTableAddQuickSlotRequest(1, SkB)));
+        Assert.That(b[4], Is.EqualTo(SkB));
+        b.C.SlotDroppedOn(QS(1), QS(0), b.C);                                 // C onto empty 1
+        Assert.That((b[0], b[1]), Is.EqualTo((default(QuickSlotEntry), SkC)));
+        b.Now += Ms2.Ui.Skills.QuickSlotPrediction.TimeoutMs;
+        b.C.ExpirePredictions();
+        Assert.That(b.C.PredictedEdits, Is.Zero);
+        Assert.That((b[0], b[1], b[4]), Is.EqualTo((SkC, default(QuickSlotEntry), default(QuickSlotEntry))), "page 1 as the server holds it");
+
+        b.C.OnCallback("onPrevPage", Array.Empty<object>());
+        Assert.That((b.T.CurrentPage, b.C.SlotFieldsPage, b[0]), Is.EqualTo((0, 0, SkA)));
+    }
+
+    [Test, GameData]
+    public void TheQuizItemListDropsTheWaitingEditsAndItsSlotsStayFixed()
+    {
+        var b = PredictSetup((3, SkA), (5, SkB));
+        b.C.SlotDroppedOn(QS(3), QS(5), b.C);
+        Assert.That(b.C.PredictedEdits, Is.EqualTo(1));
+        b.C.ApplyItemListToQuickSlots(new[] { 20000001 });                    // slot 4 holds the item, the rest are empty
+        Assert.That(b.C.PredictedEdits, Is.Zero, "the list fills the slots and the page");
+        b.Now += Ms2.Ui.Skills.QuickSlotPrediction.TimeoutMs;
+        b.C.ExpirePredictions();
+        Assert.That((b[3], b[4], b[5]), Is.EqualTo((default(QuickSlotEntry), new QuickSlotEntry(0, 20000001, 0), default(QuickSlotEntry))));
+        Assert.That((b.C.IsFixed(3), b.C.IsFixed(4), b.C.IsFixed(5)), Is.EqualTo((true, true, true)));
     }
 }

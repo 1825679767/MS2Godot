@@ -94,4 +94,30 @@ public class QuickSlotPredictionTests
         Assert.That(p.Pending, Is.Zero);
         Assert.That(shown, Has.Count.EqualTo(1));
     }
+
+    [Test]
+    public void AnAppendAnsweredOnAnotherSlotIsDroppedAtOnce()
+    {
+        var shown = new List<(int, int)>();
+        var p = new QuickSlotPrediction((pg, s) => shown.Add((pg, s)));
+        var t = Page((8, B));
+        Assert.That(p.Move(t, 0, -1, C, 0, out _), Is.EqualTo(4), "the KMS order: 4..7 first");
+        Answer(t, (0, C), (8, B));                                            // a server filling 0..21 in order put it on 0
+        p.Reconcile(t);
+        Assert.That(p.Pending, Is.Zero, "answered on another slot: no second icon on 4");
+        Assert.That(shown, Is.EqualTo(new[] { (0, 4) }));
+
+        shown.Clear();                                                        // an entry held twice before the edit: still waiting
+        t = Page((2, A), (3, B), (5, A));
+        Assert.That(p.Move(t, 0, 3, A, 0, out int src), Is.EqualTo(3));
+        Assert.That(src, Is.EqualTo(2), "the server takes the first A");
+        Answer(t, (2, A), (3, B), (5, A));                                    // an unrelated page: A on 5 was there before
+        p.Reconcile(t);
+        Assert.That(p.Pending, Is.EqualTo(1));
+        Assert.That(shown, Is.Empty);
+        Answer(t, (2, B), (3, A), (5, A));
+        p.Reconcile(t);
+        Assert.That(p.Pending, Is.Zero);
+        Assert.That(shown, Is.Empty);
+    }
 }

@@ -13,8 +13,10 @@ namespace Ms2.Ui.Skills;
 ///   target's old entry); <see cref="Remove"/> follows HotBar.RemoveQuickSlot for mode 5 (the first slot with the skill
 ///   and uid empties). The server answers a taken edit with a mode 7 of every page and a refused one with nothing.
 /// - <see cref="Reconcile"/>, at each page notify: the newest edit whose slots all show its result is confirmed, with every
-///   older one; a later edit whose slots still show what it started from keeps waiting; any other is answered differently
-///   and dropped, so the server's page shows.
+///   older one; a later edit whose slots still show what it started from keeps waiting, unless the page now holds an
+///   entry it places on another slot, outside the edit, that did not hold it (the upstream GMS2 server's Hotbar.AddToFirstSlot fills
+///   0..21 in order, so an append predicted on 4 is answered on 0); any other is answered differently and dropped, so the
+///   server's page shows.
 /// - <see cref="Expire"/>: an edit without an answer after <see cref="TimeoutMs"/> is dropped and its slots show the page.
 /// Nothing here writes the page (<see cref="ServerKeyTable"/>); it is a shown layer over it.
 /// </summary>
@@ -28,7 +30,9 @@ public sealed class QuickSlotPrediction
     const int Slots = 25, Assignable = 22;
     static readonly int[] FreeOrder = { 4, 5, 6, 7, 0, 1, 2, 3, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21 };
 
-    struct Change { public int Slot; public QuickSlotEntry Before, After; }
+    /// <summary>A slot's change; <see cref="Had"/> is the bit mask of the slots that held <see cref="After"/>'s skill and uid on
+    /// the expected page before the edit.</summary>
+    struct Change { public int Slot; public QuickSlotEntry Before, After; public int Had; }
     struct Edit { public int Page; public long SentAt; public int Count; public Change A, B; }
 
     readonly Edit[] edits = new Edit[MaxEdits];
@@ -76,8 +80,8 @@ public sealed class QuickSlotPrediction
         int src = Find(t, page, q.SkillId, q.ItemUid);
         var targetOld = Expected(t, page, target);
         var x = new Edit { Page = page, SentAt = now };
-        if (src != -1 && src != target) { Add(ref x, src, Expected(t, page, src), targetOld); source = src; }
-        Add(ref x, target, targetOld, q);
+        if (src != -1 && src != target) { Add(ref x, src, Expected(t, page, src), targetOld, Holding(t, page, targetOld)); source = src; }
+        Add(ref x, target, targetOld, q, Holding(t, page, q));
         Record(x);
         return target;
     }
@@ -89,7 +93,7 @@ public sealed class QuickSlotPrediction
         int k = t == null ? -1 : Find(t, page, skillId, itemUid);
         if (k == -1) return -1;
         var x = new Edit { Page = page, SentAt = now };
-        Add(ref x, k, Expected(t, page, k), default);
+        Add(ref x, k, Expected(t, page, k), default, 0);
         Record(x);
         return k;
     }
@@ -105,10 +109,23 @@ public sealed class QuickSlotPrediction
         return -1;
     }
 
-    static void Add(ref Edit x, int slot, QuickSlotEntry before, QuickSlotEntry after)
+    /// <summary>The bit mask of the expected slots with <paramref name="e"/>'s skill id and item uid (0 for an empty entry).</summary>
+    int Holding(ServerKeyTable t, int page, QuickSlotEntry e)
+    {
+        if (e.IsEmpty) return 0;
+        int m = 0;
+        for (int i = 0; i < Slots; i++)
+        {
+            var o = Expected(t, page, i);
+            if (o.SkillId == e.SkillId && o.ItemUid == e.ItemUid) m |= 1 << i;
+        }
+        return m;
+    }
+
+    static void Add(ref Edit x, int slot, QuickSlotEntry before, QuickSlotEntry after, int had)
     {
         if (before == after) return;
-        var c = new Change { Slot = slot, Before = before, After = after };
+        var c = new Change { Slot = slot, Before = before, After = after, Had = had };
         if (x.Count == 0) x.A = c; else x.B = c;
         x.Count++;
     }
@@ -132,7 +149,7 @@ public sealed class QuickSlotPrediction
         }
         for (int k = 0; k < count;)
         {
-            if (Shows(t, k, after: false)) { k++; continue; }                // not answered yet
+            if (Shows(t, k, after: false) && !AnsweredElsewhere(t, k)) { k++; continue; }   // not answered yet
             DropAt(k, true);                                                 // answered differently, or built on a dropped edit
         }
     }
@@ -157,6 +174,26 @@ public sealed class QuickSlotPrediction
             if (o.Count > 1 && o.B.Slot == c.Slot) return o.B.After == c.Before;
         }
         return t.Entry(edits[k].Page, c.Slot) == c.Before;
+    }
+
+    /// <summary>Whether the page holds an entry edit <paramref name="k"/> places on a slot outside the edit that did not hold
+    /// it before the edit: the server put it there instead.</summary>
+    bool AnsweredElsewhere(ServerKeyTable t, int k)
+    {
+        ref var x = ref edits[k];
+        return Elsewhere(t, x, x.A) || x.Count > 1 && Elsewhere(t, x, x.B);
+    }
+
+    static bool Elsewhere(ServerKeyTable t, in Edit x, in Change c)
+    {
+        if (c.After.IsEmpty) return false;
+        for (int i = 0; i < Slots; i++)
+        {
+            if (i == x.A.Slot || x.Count > 1 && i == x.B.Slot || (c.Had >> i & 1) != 0) continue;
+            var o = t.Entry(x.Page, i);
+            if (o.SkillId == c.After.SkillId && o.ItemUid == c.After.ItemUid) return true;
+        }
+        return false;
     }
 
     /// <summary>Drops the edits sent <see cref="TimeoutMs"/> or more before <paramref name="now"/>; their slots are shown again.</summary>
