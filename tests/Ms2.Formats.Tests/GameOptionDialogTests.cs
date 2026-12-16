@@ -1936,4 +1936,53 @@ public class GameOptionDialogTests
         Assert.That(keys.FindKeyByActionAndPriority(EditKeys.Jump, 0), Is.EqualTo(0x1f));
         Assert.That(keys.FindKeyByActionAndPriority(EditKeys.Sit, 0), Is.Zero);
     }
+
+    static string FindGameDir()
+    {
+        for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)
+            if (Directory.Exists(Path.Combine(d.FullName, "src", "Ms2.Formats")) && File.Exists(Path.Combine(d.FullName, "game", "project.godot")))
+                return Path.Combine(d.FullName, "game");
+        Assert.Ignore("source tree not found");
+        return null;
+    }
+
+    static string ExtractMethodBody(string source, string signature)
+    {
+        int start = source.IndexOf(signature, StringComparison.Ordinal);
+        Assert.That(start, Is.GreaterThanOrEqualTo(0), $"signature not found: {signature}");
+        int open = source.IndexOf('{', start);
+        Assert.That(open, Is.GreaterThanOrEqualTo(0), $"opening brace not found for: {signature}");
+        int depth = 0;
+        for (int i = open; i < source.Length; i++)
+        {
+            if (source[i] == '{') depth++;
+            else if (source[i] == '}' && --depth == 0)
+                return source[open..(i + 1)];
+        }
+        Assert.Fail($"unterminated method body for: {signature}");
+        return null;
+    }
+
+    [Test]
+    public void HudFocusNotificationMatchesGameFlowMinimizedAndRendererActivity()
+    {
+        string gameDir = FindGameDir();
+        string flowBody = ExtractMethodBody(File.ReadAllText(Path.Combine(gameDir, "flow", "GameFlow.cs")), "public override void _Notification(int what)");
+        string hudBody = ExtractMethodBody(File.ReadAllText(Path.Combine(gameDir, "ui", "HudScene.FieldShortcuts.cs")), "public override void _Notification(int what)");
+
+        Assert.That(flowBody, Does.Contain("DisplayServer.WindowMode.Minimized"));
+        Assert.That(flowBody, Does.Contain("TabOutAlertHost.SetFocused(focused && !minimized)"));
+        Assert.That(flowBody, Does.Contain("RendererSettings.SetWindowActivity(focused, minimized)"));
+        Assert.That(flowBody, Does.Contain("SoundBuses.AppFocus(focused && !minimized)"));
+
+        // HudScene._Notification runs after autoload GameFlow and must not overwrite its !minimized state on FocusIn.
+        Assert.That(hudBody, Does.Contain("DisplayServer.GetName() != \"headless\""), "HudScene focus handler checks headless before WindowGetMode");
+        Assert.That(hudBody, Does.Contain("DisplayServer.WindowGetMode() == DisplayServer.WindowMode.Minimized"), "HudScene focus handler checks Minimized");
+        Assert.That(hudBody, Does.Not.Contain("TabOutAlertHost.SetFocused(true)"), "HudScene must not set TabOutAlertHost focused unconditionally");
+        Assert.That(hudBody, Does.Not.Contain("SoundBuses.AppFocus(true)"), "HudScene must not set SoundBuses focused unconditionally");
+        Assert.That(hudBody, Does.Contain("RendererSettings.SetWindowActivity(true, minimized)"), "HudScene focus-in updates RendererSettings window activity");
+        Assert.That(hudBody, Does.Contain("RendererSettings.SetWindowActivity(false, minimized)"), "HudScene focus-out updates RendererSettings window activity");
+        Assert.That(hudBody, Does.Contain("TabOutAlertHost.SetFocused(active)").Or.Contain("TabOutAlertHost.SetFocused(!minimized)"));
+        Assert.That(hudBody, Does.Contain("SoundBuses.AppFocus(active)").Or.Contain("SoundBuses.AppFocus(!minimized)"));
+    }
 }

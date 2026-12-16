@@ -103,17 +103,24 @@ public partial class HudScene
     {
         if (what == NotificationApplicationFocusIn || what == NotificationWMWindowFocusIn)
         {
-            appFocused = true;
-            Ms2Godot.Movement.MoveInput.WindowFocused = true;
-            TabOutAlertHost.SetFocused(true);
-            if (what == NotificationApplicationFocusIn) SoundBuses.AppFocus(true);
+            bool minimized = DisplayServer.GetName() != "headless"
+                && DisplayServer.WindowGetMode() == DisplayServer.WindowMode.Minimized;
+            bool active = !minimized;
+            appFocused = active;
+            Ms2Godot.Movement.MoveInput.WindowFocused = active;
+            TabOutAlertHost.SetFocused(active);
+            RendererSettings.SetWindowActivity(true, minimized);
+            SoundBuses.AppFocus(active);
         }
-        if (what == NotificationApplicationFocusOut || what == NotificationWMWindowFocusOut)
+        else if (what == NotificationApplicationFocusOut || what == NotificationWMWindowFocusOut)
         {
+            bool minimized = DisplayServer.GetName() != "headless"
+                && DisplayServer.WindowGetMode() == DisplayServer.WindowMode.Minimized;
             appFocused = false;
             Ms2Godot.Movement.MoveInput.WindowFocused = false;
             TabOutAlertHost.SetFocused(false);
-            if (what == NotificationApplicationFocusOut) SoundBuses.AppFocus(false);
+            RendererSettings.SetWindowActivity(false, minimized);
+            SoundBuses.AppFocus(false);
             keySides.Clear();
             skillCompact?.ClearHeldPrefix();
             ClearHeldActionKeys();
