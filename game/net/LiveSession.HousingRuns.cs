@@ -31,7 +31,8 @@ namespace Ms2Godot.Net;
 /// editorclose  the trigger editor's close (the dialog's vfunc_67: FunctionCube mode 7), then the housestate line.
 /// ballwatch:s  logs each ball's place and speed once a second for s seconds; checks: every ball comes to rest.
 /// ballkick     the pc stands 80 off the nearest ball, faces it and attacks: a skill hit kicks a ball.
-/// bannerkey    a walk to the nearest banner until the banner action polls, the action key; checks: the banner dialog opens.
+/// bannerkey[:id]  a walk to the nearest banner (or banner id) until the banner action polls, the action key; checks: the
+///              banner dialog opens.
 /// liftwheel:item[:design]  (design: the decor planner move first, RequestMoveFieldMode 4, and the return after) the build
 ///              mode with the item, the guide on a free plot cell 2 ahead, a place, the wheel up twice, a place at the risen
 ///              cell, the wheel down once; each wheel goes through the cube mode's wheel handler (the field under the mouse)
@@ -47,6 +48,9 @@ namespace Ms2Godot.Net;
 /// bannerprice[:hour]  in the open banner dialog: tomorrow's hour (default 15) picked, its fee label checked for the pay type's
 ///              icon, the mouse over that hour's slot until its tooltip shows, the tooltip's text checked for the icon; a shot.
 /// bannerlist[:days]  in the open banner dialog: the given days ahead (default 1), the hour list logged and shot.
+/// bannerdrawn[:s[:id]]  Esc (the login's guide window), a walk to 300 off the nearest banner (or banner id), facing it, a
+///              shot; then waits up to s seconds (default 600) for a banner (that banner, with an id) whose shown picture is a downloaded file set on its picture mesh (another client's registration);
+///              logs the banner, the file and the drawn count; checks: the picture is drawn; a shot.
 /// </summary>
 public partial class LiveSession
 {
@@ -71,10 +75,11 @@ public partial class LiveSession
         if (step.StartsWith("cubewheel:", StringComparison.Ordinal)) { await CubeWheelStep(step, hud, frames, until, shot, check); return true; }
         if (step.StartsWith("cubeesc:", StringComparison.Ordinal)) { await CubeEscStep(step, hud, frames, until, shot, check); return true; }
         if (step.StartsWith("cubeface:", StringComparison.Ordinal)) { await CubeFaceStep(step, hud, frames, until, shot, check); return true; }
-        if (step == "bannerkey") { await BannerKeyStep(hud, frames, until, shot, check); return true; }
+        if (step == "bannerkey" || step.StartsWith("bannerkey:", StringComparison.Ordinal)) { await BannerKeyStep(step, hud, frames, until, shot, check); return true; }
         if (step == "bannerreserve" || step.StartsWith("bannerreserve:", StringComparison.Ordinal)) { await BannerReserveStep(step, hud, frames, until, shot, check); return true; }
         if (step == "bannerprice" || step.StartsWith("bannerprice:", StringComparison.Ordinal)) { await BannerPriceStep(step, hud, frames, until, shot, check); return true; }
         if (step == "bannerlist" || step.StartsWith("bannerlist:", StringComparison.Ordinal)) { await BannerListStep(step, hud, frames, shot, check); return true; }
+        if (step == "bannerdrawn" || step.StartsWith("bannerdrawn:", StringComparison.Ordinal)) { await BannerDrawnStep(step, hud, frames, until, shot, check); return true; }
         return false;
     }
 
@@ -661,26 +666,78 @@ public partial class LiveSession
             + $"({b.PositionMs2.X:F0},{b.PositionMs2.Y:F0},{b.PositionMs2.Z:F0}) v {b.LinearVelocity.Length():F1}, top {top:F1}");
     }
 
-    async Task BannerKeyStep(Ui.HudScene hud, Func<int, Task> frames, Func<Func<bool>, int, Task> until, Action<string> shot, Action<string, bool> check)
+    async Task BannerKeyStep(string step, Ui.HudScene hud, Func<int, Task> frames, Func<Func<bool>, int, Task> until, Action<string> shot, Action<string, bool> check)
     {
         await until(() => UgcBanners.Count > 0, 60 * 20);
         if (UgcBanners.Count == 0 || player == null) { check("bannerkey: the field has banners", false); return; }
-        var me = FieldPortals.ToMs2(player.GlobalPosition);
-        var near = UgcBanners.OrderBy(b => (b.X - me.X) * (b.X - me.X) + (b.Y - me.Y) * (b.Y - me.Y)).First();
-        GD.Print($"live: housing bannerkey: {UgcBanners.Count} banner(s): {string.Join(" ", UgcBanners.Select(b => $"({b.X:F0},{b.Y:F0},{b.Z:F0})"))}; nearest ({near.X:F0},{near.Y:F0},{near.Z:F0})");
+        int want = step.Length > "bannerkey:".Length ? int.Parse(step["bannerkey:".Length..]) : 0;
+        var near = BannerTarget(want);
+        GD.Print($"live: housing bannerkey: {UgcBanners.Count} banner(s): {string.Join(" ", BannerRegistry.All.Select(b => $"{b.BannerId} ({b.Position.X:F0},{b.Position.Y:F0},{b.Position.Z:F0})"))}; {(want != 0 ? $"banner {want}" : "nearest")} ({near.X:F0},{near.Y:F0},{near.Z:F0})");
         var at = GodotOf(near);
         float dist = hud.DriveTowardScripted(at, true);
+        // with an id the walk goes on past the other banners until the action polls that one
         bool polled = false;
-        for (int i = 0; i < 60 * 30 && dist > 60 && !(polled = PollUgcBanner(FieldPortals.ToMs2(player.GlobalPosition))); i++)
+        bool Polled() => PollUgcBanner(FieldPortals.ToMs2(player.GlobalPosition)) && (want == 0 || RegistUgcAction.Current?.BannerId == (uint)want);
+        for (int i = 0; i < 60 * (want != 0 ? 90 : 30) && dist > 60 && !(polled = Polled()); i++)
         { dist = hud.DriveTowardScripted(at, true); await frames(1); }
         hud.DriveEnd(); hud.FaceScripted(at); await frames(30);
         polled = PollUgcBanner(FieldPortals.ToMs2(player.GlobalPosition));
-        GD.Print($"live: housing bannerkey: at {dist:F0} from the banner, the banner action polls {polled}");
+        GD.Print($"live: housing bannerkey: at {dist:F0} from the banner, the banner action polls {polled} (banner {RegistUgcAction.Current?.BannerId ?? 0})");
         await PressActionKey(frames);
         await until(() => hud.BannerDialog != null, 60 * 5); await frames(60);
         GD.Print($"live: housing bannerkey: dialog {(hud.BannerDialog != null ? $"open on banner {hud.BannerDialog.BannerId}" : "not open")}");
         check("bannerkey: the action key opens the banner dialog", hud.BannerDialog != null);
         shot("bannerkey.png");
+    }
+
+    async Task BannerDrawnStep(string step, Ui.HudScene hud, Func<int, Task> frames, Func<Func<bool>, int, Task> until, Action<string> shot, Action<string, bool> check)
+    {
+        var args = step.Split(':');
+        int secs = args.Length > 1 ? int.Parse(args[1]) : 600;
+        int want = args.Length > 2 ? int.Parse(args[2]) : 0;
+        await until(() => UgcBanners.Count > 0, 60 * 20);
+        if (UgcBanners.Count == 0 || player == null) { check("bannerdrawn: the field has banners", false); return; }
+        // the login's guide window covers the field: Esc closes it
+        Input.ParseInputEvent(new InputEventKey { Keycode = Key.Escape, PhysicalKeycode = Key.Escape, Pressed = true });
+        await frames(2);
+        Input.ParseInputEvent(new InputEventKey { Keycode = Key.Escape, PhysicalKeycode = Key.Escape, Pressed = false });
+        await frames(30);
+        var near = BannerTarget(want);
+        var at = GodotOf(near);
+        float dist = hud.DriveTowardScripted(at, true);
+        for (int i = 0; i < 60 * (want != 0 ? 90 : 30) && dist > 300; i++) { dist = hud.DriveTowardScripted(at, true); await frames(1); }
+        hud.DriveEnd(); hud.FaceScripted(at); await frames(60);
+        var field = Field.Active?.BannerPictures;
+        var pc = FieldPortals.ToMs2(player.GlobalPosition);
+        GD.Print($"live: housing bannerdrawn: at {dist:F0} from the banner ({near.X:F0},{near.Y:F0},{near.Z:F0}), pc at ({pc.X:F0},{pc.Y:F0},{pc.Z:F0}); field picture meshes {field?.Count ?? 0}, drawn {field?.Drawn ?? 0}");
+        shot("bannerdrawn_before.png");
+        int id = 0;
+        Ms2.Ui.Hud.UgcBannerPictures.Picture pic = default;
+        bool Drawn()
+        {
+            var pics = BannerPictures; var f = Field.Active?.BannerPictures;
+            if (pics == null || f == null) return false;
+            foreach (var (b, p) in pics.AllShown)
+                if (p.Source == Ms2.Ui.Hud.UgcBannerPictures.Source.File && (want == 0 || b == want) && f.IsDrawn(b)) { id = b; pic = p; return true; }
+            return false;
+        }
+        await until(Drawn, 60 * secs);
+        bool ok = Drawn();
+        await frames(60);
+        var reg = ok ? BannerPictures?.Registered(id) : null;
+        GD.Print($"live: housing bannerdrawn: {(ok ? $"banner {id} draws file kind {pic.Kind} \"{pic.Name}\" (registered {(reg != null ? "yes" : "no")})" : "no downloaded picture drawn")}; drawn {Field.Active?.BannerPictures?.Drawn ?? 0}");
+        check("bannerdrawn: a registered banner's downloaded picture is drawn on its mesh", ok);
+        shot("bannerdrawn.png");
+    }
+
+    /// <summary>The banner a banner step walks to: the banner id's place (<see cref="BannerRegistry"/>), or the banner nearest
+    /// the pc when the id is 0 or not in the field.</summary>
+    Ms2.Formats.Model.Vec3 BannerTarget(int bannerId)
+    {
+        if (bannerId != 0 && BannerRegistry.Find((uint)bannerId) is { } o) return new(o.Position.X, o.Position.Y, o.Position.Z);
+        if (bannerId != 0) GD.Print($"live: housing banner {bannerId} is not in the field, the nearest banner instead");
+        var me = FieldPortals.ToMs2(player.GlobalPosition);
+        return UgcBanners.OrderBy(b => (b.X - me.X) * (b.X - me.X) + (b.Y - me.Y) * (b.Y - me.Y)).First();
     }
 
     async Task BannerReserveStep(string step, Ui.HudScene hud, Func<int, Task> frames, Func<Func<bool>, int, Task> until, Action<string> shot, Action<string, bool> check)

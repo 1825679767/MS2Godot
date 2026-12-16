@@ -16,7 +16,7 @@ public partial class HudTests
         // :2255-2277) -> UIPopUpMenu::ReportUser (@0x141a85760, :3285-3303) -> CClientPlatformBase::vfunc_48 case 2
         // (ms2clientplatformbase.cpp:380-382) -> UIReportDialog::FUN_141ab9a10 (uireportdialog.cpp:284-292).
         var m = Model();
-        var ugc = new UgcManager(null, m.Tables);
+        var ugc = ShownBanners(new UgcManager(null, m.Tables));
         var banner = new UgcRegistBanner(
             Type: 1,
             AccountId: 10001,
@@ -100,6 +100,15 @@ public partial class HudTests
         Assert.That(h.RT.Errors, Is.Empty);
     }
 
+    /// <summary>Every banner object is in the field and every picture on disk, so a registration is kept at once
+    /// (FUN_141887dc0 + FUN_1418881e0, ugcmanager_4.cpp:2325-2366).</summary>
+    static UgcManager ShownBanners(UgcManager ugc)
+    {
+        ugc.BannerPictures.HasEntity = _ => true;
+        ugc.BannerPictures.Exists = (_, _) => true;
+        return ugc;
+    }
+
     static UgcRegistBanner PosterBanner(long uploadUid, long bannerId) => new(
         Type: 1, AccountId: 10001, CharacterId: 20001, CharacterName: "BannerOwner", UploadUid: uploadUid,
         UploadName: "banner/ms2/01/17.m2u", UploadPath: "banner/ms2/01/17.m2u", BannerId: bannerId,
@@ -113,7 +122,7 @@ public partial class HudTests
         // CUgcManager::FUN_1418885b0(m_nBannerId) (ugcmanager_4.cpp:2382), which removes the banner's m_mapBanner key
         var m = Model();
         var blinded = new HashSet<ulong>();
-        var ugc = new UgcManager(null, m.Tables) { BannerBlinded = blinded.Contains };
+        var ugc = ShownBanners(new UgcManager(null, m.Tables) { BannerBlinded = blinded.Contains });
         ugc.ApplyBannerPacket(new UgcBannerRegistration(10010, PosterBanner(77001, 10010)));
         ugc.ApplyBannerPacket(new UgcBannerRegistration(10011, PosterBanner(77002, 10011)));
 
@@ -147,7 +156,7 @@ public partial class HudTests
         // FUN_141887dc0 (ugcmanager_4.cpp:2319-2321): a registration whose m_upload.m_uid is on blind list 2 goes to
         // FUN_1418885b0 instead of being kept, for the banners-loaded packet (:3734) and OnBannerRegistration (:3767)
         var m = Model();
-        var ugc = new UgcManager(null, m.Tables) { BannerBlinded = uid => uid == 77001 };
+        var ugc = ShownBanners(new UgcManager(null, m.Tables) { BannerBlinded = uid => uid == 77001 });
         ugc.ApplyBannerPacket(new UgcBannerRegistration(10010, PosterBanner(77002, 10010)));
         Assert.That(ugc.GetRegisteredBanner(10010), Is.Not.Null);
         ugc.ApplyBannerPacket(new UgcBannerRegistration(10010, PosterBanner(77001, 10010)));

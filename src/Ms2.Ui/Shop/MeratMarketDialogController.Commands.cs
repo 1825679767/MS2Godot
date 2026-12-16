@@ -1065,6 +1065,17 @@ public sealed partial class MeratMarketDialogController
         if (coinId != 0) OpenCoinShop?.Invoke(coinId);
     }
 
+    /// <summary>OnBlindTarget (@0x14130ba70, uimeratmarketdialog.cpp:5851-5863): a reported product (NotifyBlindTarget) is
+    /// found in the current search (FindProduct) and its row redrawn (ShowProduct), blinded by the list entry the report wrote;
+    /// false when the movie is not loaded or the product is not held.</summary>
+    public bool OnBlindTarget(MeratKey key)
+    {
+        if (Host?.Entity == null || Held == null) return false;
+        if (Held.FindProduct(key, CurrentSearchId(), IsCurrentShopTab()) is not { } p) return false;
+        ShowProduct(p);
+        return true;
+    }
+
     /// <summary>ShowProduct (@0x1412ebc40, uimeratmarketdialog.cpp:1060): refreshes a single product row on its page
     /// using ASMeratMarketLimitedProduct::vfunc_2 (@0x1409be1f0) for limited/home cards.</summary>
     public void ShowProduct(MeratProduct p)

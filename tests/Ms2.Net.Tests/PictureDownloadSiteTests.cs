@@ -53,7 +53,8 @@ public class PictureDownloadSiteTests
         var svc = Read("ProfileImageService.cs");
         Assert.That(Regex.Matches(svc, @"Task\.Run\(\(\) => DecodeLookOffThread\(g, into\)\)").Count, Is.EqualTo(1),
             "one worker entry for a downloaded look and one in the folder");
-        Assert.That(Regex.Matches(svc, @"DecodeLook\(g, into\)").Count, Is.EqualTo(2), "the download and the folder load both go through it");
+        Assert.That(Regex.Matches(svc, @"DecodeLook\(g, into\)").Count, Is.EqualTo(3),
+            "the download, the folder load and a registered field banner picture all go through it");
         var worker = Block(svc, "void DecodeLookOffThread(string path, Decoded into)");
         var gated = Block(worker, "lock (EngineCalls.Gate)");
         Assert.That(gated, Does.Contain("if (dropped || EngineCalls.Closed) return;"));
