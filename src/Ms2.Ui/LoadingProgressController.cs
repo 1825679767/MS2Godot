@@ -13,6 +13,22 @@ public sealed class LoadingProgressController : UiController
     public override int LoadLayer => CommonDepth.ClearScreen;   // m_2c = 0x29 (uiloadingprogress.cpp:63)
     public override int MovieGroup => PostDisplayGroup;          // m_28 = 3 (uiloadingprogress.cpp:64)
 
+    /// <summary>Client constant key and compiled-in default (clientconstants.h:455 +0x6e28, unit_1402ab440_constantsblocks.cpp:1050).</summary>
+    public const string KeyboardGuideShowLevelKey = "KeyboardGuideShowLevel";
+    public const uint DefaultKeyboardGuideShowLevel = 90000060u;
+
+    /// <summary>
+    /// UILoadingProgress::StartProgress (@0x1419dfa60, uiloadingprogress.cpp:89-95):
+    /// showGuide is 0 when GetLocalPlayer() is null (first entry from character select), otherwise
+    /// (uint)playerLevel &lt; ClientConstants.KeyboardGuideShowLevel (+0x6e28).
+    /// </summary>
+    public static bool ShouldShowGuide(bool hasLocalPlayer, int playerLevel, Ms2.Formats.World.ClientConstants constants)
+    {
+        if (!hasLocalPlayer || playerLevel < 0) return false;
+        uint limit = constants?.UInt(KeyboardGuideShowLevelKey, DefaultKeyboardGuideShowLevel) ?? DefaultKeyboardGuideShowLevel;
+        return (uint)playerLevel < limit;
+    }
+
     /// <summary>vfunc_28 "OnFadeInComplete" (uiloadingprogress.cpp:201-209): the scene service goes on (GFxSceneService::FUN_1422ba110).</summary>
     public event Action FadeInComplete;
 

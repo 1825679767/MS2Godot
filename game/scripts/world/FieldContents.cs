@@ -224,7 +224,7 @@ public partial class FieldContents : Node3D
         {
             // the field is loaded: the loading screen shows 100%, then fades once the new field has drawn. A portal move's
             // cover was started before the move and is still up; a move without one (first entry) starts it here.
-            if (!adopted) ShowLoading(Travel.LoadingImage, Travel.LoadingTip);
+            if (!adopted) ShowLoading(Travel.LoadingImage, Travel.LoadingTip, hasLocalPlayer: false);
             // entered under the loading screen: no input until it has faded (OnLoadingClosed); with none, at once
             if (loading != null) Ms2.Ui.FieldMoveCover.Raise(); else Ms2.Ui.FieldMoveCover.Lower();
             if (Load != null && Load.Total > 0) loading?.Progress(Load.Count, Load.Total); else loading?.Progress(1, 1);
@@ -310,13 +310,24 @@ public partial class FieldContents : Node3D
     }
 
     /// <summary>
-    /// The loading screen's showGuide (UILoadingProgress::StartProgress @0x1419dfa60, uiloadingprogress.cpp:89-95): the
-    /// client's is true while the local player's level is below a client constant (GetClientConstants() + 0x6e28); the
-    /// sandbox character is level 1, below it. The movie's startProgress makes a new input guide each time and only hides
-    /// the last one, and the client keeps one UILoadingProgress for the process (uiservice.cpp:2337), so each move adds a
-    /// hidden guide to the loading screen while it is true, there as here. STILL-OPEN: the constant's name and value.
+    /// Master toggle for the loading screen's input guide (headless checks set this false so repeated low-level moves do
+    /// not count the movie's own hidden guide clips as leaks). Actual visibility follows
+    /// UILoadingProgress::StartProgress (@0x1419dfa60, uiloadingprogress.cpp:89-95): false when there is no local player
+    /// (first entry from character select), otherwise <c>playerLevel &lt; ClientConstants.KeyboardGuideShowLevel</c>
+    /// (clientconstants.h:455 +0x6e28, unit_1402ab440_constantsblocks.cpp:1050).
     /// </summary>
     public static bool ShowInputGuide = true;
+
+    /// <summary>Computes showGuide per UILoadingProgress::StartProgress (uiloadingprogress.cpp:89-95).</summary>
+    bool ShouldShowInputGuide(bool hasLocalPlayer)
+    {
+        if (!ShowInputGuide || !hasLocalPlayer) return false;
+        int? level = offline
+            ? Ms2Godot.Flow.Session.Chosen?.User.Level ?? Ms2Godot.Ui.StubHudData.Instance.Player.Level
+            : Ms2Godot.Net.LiveSession.Instance?.Me.User?.Level;
+        if (level is not { } lv) return false;
+        return Ms2.Ui.LoadingProgressController.ShouldShowGuide(true, lv, Constants(packs));
+    }
 
     /// <summary>The loading screen last started (by <see cref="CoverLoad"/> or a portal move), while it is up.</summary>
     static LoadingMovie shownCover;
@@ -352,10 +363,11 @@ public partial class FieldContents : Node3D
         }
         catch (Exception ex) { GD.PushWarning("loading screen: " + ex.Message); carried = (overlay, null); return true; }
         // the first entry: CNetworkService::OnLoginToGame sets the mode to 0x3ed, UILoadingProgress (networkservice.cpp:910),
-        // so the screen is the framed one (vfunc_52 is true on the lobby scene), not UILoadingProgressLobby's
+        // so the screen is the framed one (vfunc_52 is true on the lobby scene), not UILoadingProgressLobby's.
+        // No local player exists yet (WorldService::GetLocalPlayer() == nullptr, uiloadingprogress.cpp:90-91), so showGuide is 0.
         var picture = Picture(packs, Travel.LoadingImage);
         cover.Start(picture, picture == null ? screenShot ?? Capture(root.GetViewport()) : null,
-                    Travel.LoadingTip, ShowInputGuide, true, Travel.ProgressMap != 0);
+                    Travel.LoadingTip, showGuide: false, true, Travel.ProgressMap != 0);
         shownCover = cover;
         carried = (overlay, cover);
         return true;
@@ -468,13 +480,13 @@ public partial class FieldContents : Node3D
 
     /// <summary>
     /// UILoadingProgress::StartProgress for a field move: the picture (or a screenshot when there is none), a random tip, and the
-    /// keyboard guide for a low-level character (the sandbox's is level 1).
+    /// keyboard guide when a local player is present and below <c>KeyboardGuideShowLevel</c>.
     /// </summary>
-    void ShowLoading(string image, string tip, Texture2D screenShot = null)
+    void ShowLoading(string image, string tip, Texture2D screenShot = null, bool hasLocalPlayer = true)
     {
         if (loading == null) return;
         var picture = Picture(packs, image);
-        loading.Start(picture, picture == null ? screenShot ?? Capture() : null, tip, ShowInputGuide, true, Travel.ProgressMap != 0);
+        loading.Start(picture, picture == null ? screenShot ?? Capture() : null, tip, ShouldShowInputGuide(hasLocalPlayer && player != null), true, Travel.ProgressMap != 0);
         shownCover = loading;
     }
 
