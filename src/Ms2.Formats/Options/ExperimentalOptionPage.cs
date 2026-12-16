@@ -68,7 +68,7 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         ("Screenshots", new[]
         {
             new Option("screenshot_png", "m_screenshotPng", "Lossless PNG screenshots",
-                "Saves screenshots as PNG instead of JPEG. Applies at once."),
+                "Saves PNG instead of JPEG. Applies at once."),
         }),
         ("Ray tracing", new[]
         {

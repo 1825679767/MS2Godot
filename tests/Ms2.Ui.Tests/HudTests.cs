@@ -4431,9 +4431,9 @@ public partial class HudTests
         Assert.That(log.Pending, Is.Empty);
         log.Clear();
         Assert.That(log.Logs, Is.Empty);
-        // UIMessenger::ReplaceFontSize: only size='12' .. size='18'
-        Assert.That(MessengerBrowser.ReplaceFontSize(14, "size='12' size='18' size='19' size='17'"),
-            Is.EqualTo("size='14' size='14' size='19' size='14'"));
+        // UIMessenger::ReplaceFontSize replaces size='12' .. size='18'; ours extends the range to MaxFontSize (24)
+        Assert.That(MessengerBrowser.ReplaceFontSize(14, "size='12' size='18' size='19' size='25'"),
+            Is.EqualTo("size='14' size='14' size='14' size='25'"));
     }
 
     [Test]
