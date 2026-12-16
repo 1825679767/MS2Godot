@@ -54,6 +54,7 @@ public partial class As3View : Node2D
         }
         else if (what == NotificationEnterTree) { inTree.Add(this); imeOwner ??= this; }
         else if (what == NotificationExitTree) LeaveTree();
+        else if (what == NotificationVisibilityChanged && !IsVisibleInTree()) { MouseOverUi = false; hitResult = false; hitMarks = -1; }
         else if (what == (int)NotificationApplicationFocusIn || what == (int)NotificationApplicationFocusOut) ime.WindowFocusChanged();
     }
     /// <summary>Advance the movie's frames in _Process (off for scripted captures that tick by hand).</summary>
@@ -1074,13 +1075,14 @@ public partial class As3View : Node2D
         return a != b ? a > b : IsGreaterThan(other);
     }
 
-    /// <summary>Whether another view drawn over this one had its shapes under the mouse at its latest cached shape test
-    /// (immediate on mouse move/click, and every 50 ms in <see cref="SampleMouseOver"/>): no hit test of its own, so a view
-    /// that covers nothing costs a flag read.</summary>
+    /// <summary>Whether another view drawn over this one has its shapes under the mouse at its latest cached shape test
+    /// (refreshed at the frame's mouse position via <see cref="CachedHitShapes"/> so a previously covered intermediate view
+    /// cannot report a 50 ms-stale hitResult; O(1) cache hit when unchanged, 0 B alloc).</summary>
     bool Covered(Viewport vp)
     {
+        var mp = MousePosition(vp);
         foreach (var v in inTree)
-            if (v != this && v.hitResult && v.TakesMouse && v.GetViewport() == vp && v.DrawnOver(this)) return true;
+            if (v != this && v.TakesMouse && v.GetViewport() == vp && v.DrawnOver(this) && v.CachedHitShapes(v.StagePoint(mp))) return true;
         return false;
     }
 
@@ -1121,7 +1123,7 @@ public partial class As3View : Node2D
     /// point itself, not at the last 50 ms sample of <see cref="MouseOverUi"/>.</summary>
     public bool HitsShapesAt(Vector2 viewport)
     {
-        if (!IsInsideTree() || !IsVisibleInTree()) return false;
+        if (!IsInsideTree() || !IsVisibleInTree()) { hitResult = false; hitMarks = -1; return false; }
         return CachedHitShapes(StagePoint(viewport));
     }
 
@@ -1209,6 +1211,7 @@ public partial class As3View : Node2D
         {
             case InputEventMouseMotion mm:
             {
+                if (!IsVisibleInTree()) { hitResult = false; hitMarks = -1; return; }
                 long m0 = System.Diagnostics.Stopwatch.GetTimestamp();
                 var p = StagePoint(mm.Position);
                 // Inter-dialog occlusion inside main.gfx is immediate on every WM_MOUSEMOVE; the 50 ms MouseOverUi cadence

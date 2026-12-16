@@ -116,13 +116,18 @@ public class WiringGuardTests
         Assert.That(motion, Is.GreaterThan(unhandled));
         Assert.That(button, Is.GreaterThan(motion));
         string block = s.Substring(motion, button - motion);
-        Assert.That(block, Does.Contain("bool over = CachedHitShapes(p);"), "motion occlusion uses immediate cached hit test");
+        int visGuard = block.IndexOf("if (!IsVisibleInTree()) { hitResult = false; hitMarks = -1; return; }", StringComparison.Ordinal);
+        int cachedHit = block.IndexOf("bool over = CachedHitShapes(p);", StringComparison.Ordinal);
+        Assert.That(visGuard, Is.GreaterThan(-1), "hidden As3Views must not hit-test or occlude visible dialogs below");
+        Assert.That(cachedHit, Is.GreaterThan(visGuard), "visibility guard must run before CachedHitShapes(p)");
         Assert.That(block, Does.Contain("if (over) CoverBelow(mm);"), "CoverBelow uses immediate hit result");
         Assert.That(block, Does.Contain("if (!over) return;"), "input-handled gate uses immediate hit result");
         Assert.That(block, Does.Not.Contain("if (MouseOverUi)"), "motion occlusion must not depend on the 50 ms-stale MouseOverUi");
         Assert.That(block, Does.Not.Contain("if (!MouseOverUi)"), "motion handled gate must not depend on the 50 ms-stale MouseOverUi");
         Assert.That(s, Does.Contain("if (now - lastMouseTest <= 50) return;"), "50 ms cadence stays for MouseOverUi / AnyMouseOverUi");
-        Assert.That(s, Does.Contain("v.hitResult && v.TakesMouse"), "Covered reads the immediate cached hitResult");
+        Assert.That(s, Does.Contain("what == NotificationVisibilityChanged && !IsVisibleInTree()"), "hiding a view clears MouseOverUi and hitResult immediately");
+        Assert.That(s, Does.Contain("if (!IsInsideTree() || !IsVisibleInTree()) { hitResult = false; hitMarks = -1; return false; }"), "HitsShapesAt clears cached hitResult when hidden");
+        Assert.That(s, Does.Contain("v.CachedHitShapes(v.StagePoint(mp))"), "Covered refreshes the cached shape test rather than reading a 50 ms-stale hitResult");
     }
 
     [Test]
