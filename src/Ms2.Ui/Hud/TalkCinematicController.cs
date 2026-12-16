@@ -15,6 +15,7 @@ namespace Ms2.Ui.Hud;
 public sealed class TalkCinematicController : UiController
 {
     public override string Movie => "uitalkcinematic";
+    public override bool FullViewportOverlay => true;
     /// <summary>TalkCinematic's own method (the movie's scaleform.ms2.entity.TalkCinematic; TalkScript also has setScript).</summary>
     protected override string EntityMethod => "getCinematicScale";
     protected override bool IsDialog => false;          // a UISwfEntity, not a UIDialog

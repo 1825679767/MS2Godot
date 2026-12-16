@@ -21,6 +21,7 @@ public sealed class BannerController : UiController
     public const int UiId = 0x4e30;
 
     public override string Movie => "uibanner";
+    public override bool FullViewportOverlay => true;
     protected override string EntityMethod => "createEntity";
     protected override bool IsDialog => false;              // a UIHudEntity (UIHeadUpDisplay)
     public override string TypeName => "Banner";             // GetTypeName (@0x140ba89e0)

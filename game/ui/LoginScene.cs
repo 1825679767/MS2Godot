@@ -67,12 +67,14 @@ public partial class LoginScene : Control
         // the client sizes every movie to the back buffer: on a window resize the backdrop runs onResize
         // (GFxMovieBackground::vfunc_16) and the open dialogs align again (UIDialog::vfunc_43 -> alignment)
         GetViewport().SizeChanged += QueueRelayout;
+        UiScale.Changed += QueueRelayout;
     }
 
     public override void _ExitTree()
     {
         CloseServerList();
         GetViewport().SizeChanged -= QueueRelayout;
+        UiScale.Changed -= QueueRelayout;
     }
 
     bool relayoutQueued;

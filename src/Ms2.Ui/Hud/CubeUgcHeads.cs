@@ -127,6 +127,7 @@ public sealed class CubeUgcHead
 public sealed class CubeUgcHeadController : UiController
 {
     public override string Movie => "uicubeugchead";
+    public override bool FullViewportOverlay => true;
     protected override string EntityMethod => "setData";
     protected override bool IsDialog => false;
     public override int LoadLayer => CommonDepth.NameTag;   // LoadSwf(2, 1, 0)

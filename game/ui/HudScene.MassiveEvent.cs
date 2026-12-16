@@ -36,7 +36,7 @@ public partial class HudScene
             ClientSize = () =>
             {
                 var size = (Vector2)ScreenMode.PixelSize(GetWindow());
-                return ((int)size.X, (int)size.Y, UiScale.MovieScale(size.X));
+                return ((int)size.X, (int)size.Y, UiScale.MovieScale(size));
             },
         };
         // over the HUD (10) and the dialogs (11), as layer 30 is over the dialog layer 25; it shares 12 with the cut scene movie
