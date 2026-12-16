@@ -2652,6 +2652,7 @@ public partial class HudScene : Node, IUiStageHost
         TargetBar?.SetExpiringPulse(Settings.BuffExpiringPulse);
         TargetBar?.SetBuffFilterOverride(Settings.BossDebuffFilter);
         TargetBar?.SetHpFormat(Settings.BossHpFormat);
+        EnsureQuickSlotFeedback();
     }
 
     void ApplyChatOptions()
@@ -4828,6 +4829,34 @@ public partial class HudScene : Node, IUiStageHost
         SyncOwnCustomBuffs();
         RideeAvatarLookup(playerInfoMovie);
         ui.AddChild(playerInfoMovie);
+        EnsureQuickSlotFeedback();
+        WatchQuickSlotState();
+        var expBarCtrl = new Ms2.Ui.Hud.ExpBarController { ShowPoint = GameOptions.Current.StatusOption.DisplayExpValue };
+        ui.AddChild(expBarMovie = new MovieDialog(assets, expBarCtrl, hudModel, window));
+        if (Ms2Godot.Net.LiveSession.Instance == null)      // live, the Prestige packets fill it (WatchPrestige)
+            p.AdventureExp = (long)Math.Round(hudModel.Tables.AdventureLevelLvUpExp * data.AdventureExpPercent / 100);
+        adventureBar = new Ms2.Ui.Hud.AdventureLevelExpBarController { ShowPoint = GameOptions.Current.StatusOption.DisplayExpValue };
+        // vfunc_28 OnClickBar: ToggleDialog(0x4f67) with feature 0xfb, else the older 0x4f87
+        adventureBar.BarClicked += () =>
+        {
+            ToggleAdventureLevel();
+        };
+        ui.AddChild(adventureBarMovie = new MovieDialog(assets, adventureBar, hudModel, window));
+    }
+
+    /// <summary>Defers <see cref="QuickSlotFeedbackOverlay"/> and <see cref="Ms2.Ui.Skills.CooldownFeedbackTracker"/>
+    /// creation until at least one opt-in quickslot feedback option is enabled.</summary>
+    void EnsureQuickSlotFeedback()
+    {
+        if (quickSlotFeedbackOverlay != null || playerInfo == null || playerInfoMovie == null) return;
+        if (!Settings.QuickslotUnusableCues && Settings.CooldownReadyAlertSeconds <= 0 && !Settings.InactiveBarCooldowns)
+            return;
+        CreateQuickSlotFeedback();
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    void CreateQuickSlotFeedback()
+    {
         cooldownFeedbackTracker = new Ms2.Ui.Skills.CooldownFeedbackTracker(
             id => hudModel.Tables.Skills.GetSkillData(id),
             id => EnsureSlotJobs()?.LevelData(id)?.Cooldown,
@@ -4841,20 +4870,14 @@ public partial class HudScene : Node, IUiStageHost
             ReadyThresholdSeconds = Settings.CooldownReadyAlertSeconds,
             InactiveBarEnabled = Settings.InactiveBarCooldowns,
         };
+        if (cooltimesWired != null)
+        {
+            cooltimesWired.Started += cooldownFeedbackTracker.OnCooldownStarted;
+            cooltimesWired.Ended += cooldownFeedbackTracker.OnCooldownEnded;
+            cooldownFeedbackTracker.OnQuickSlotsChanged();
+        }
         quickSlotFeedbackOverlay = new QuickSlotFeedbackOverlay(playerInfo, playerInfoMovie, cooldownFeedbackTracker, assets);
         playerInfoMovie.AddChild(quickSlotFeedbackOverlay);
-        WatchQuickSlotState();
-        var expBarCtrl = new Ms2.Ui.Hud.ExpBarController { ShowPoint = GameOptions.Current.StatusOption.DisplayExpValue };
-        ui.AddChild(expBarMovie = new MovieDialog(assets, expBarCtrl, hudModel, window));
-        if (Ms2Godot.Net.LiveSession.Instance == null)      // live, the Prestige packets fill it (WatchPrestige)
-            p.AdventureExp = (long)Math.Round(hudModel.Tables.AdventureLevelLvUpExp * data.AdventureExpPercent / 100);
-        adventureBar = new Ms2.Ui.Hud.AdventureLevelExpBarController { ShowPoint = GameOptions.Current.StatusOption.DisplayExpValue };
-        // vfunc_28 OnClickBar: ToggleDialog(0x4f67) with feature 0xfb, else the older 0x4f87
-        adventureBar.BarClicked += () =>
-        {
-            ToggleAdventureLevel();
-        };
-        ui.AddChild(adventureBarMovie = new MovieDialog(assets, adventureBar, hudModel, window));
     }
 
     RideeAvatarView rideeAvatar;

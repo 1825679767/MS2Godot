@@ -11,9 +11,12 @@ namespace Ms2Godot.Ui;
 public sealed partial class StreamerModeBadge : CanvasLayer
 {
     static StreamerModeBadge instance;
+    static SceneTree watchedTree;
+    static bool watching;
     Control root;
 
-    /// <summary>Ensures one badge layer exists on the scene tree root.</summary>
+    /// <summary>Ensures one badge layer exists on the scene tree root when Streamer mode is active, deferring node
+    /// creation until Streamer mode is first turned on so the default-off path allocates no nodes or Godot bridge stubs.</summary>
     public static StreamerModeBadge Ensure(Node from)
     {
         if (instance != null && IsInstanceValid(instance))
@@ -23,6 +26,27 @@ public sealed partial class StreamerModeBadge : CanvasLayer
         }
         var tree = from?.GetTree();
         if (tree?.Root == null) return null;
+        watchedTree = tree;
+        if (!watching)
+        {
+            watching = true;
+            Settings.StreamerModeChanged += OnStaticStreamerModeChanged;
+        }
+        if (!Settings.StreamerMode) return null;
+        return Attach(tree);
+    }
+
+    static void OnStaticStreamerModeChanged(bool on)
+    {
+        if (!on) return;
+        if (instance != null && IsInstanceValid(instance)) return;
+        if (watchedTree != null && IsInstanceValid(watchedTree) && watchedTree.Root != null)
+            Attach(watchedTree);
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    static StreamerModeBadge Attach(SceneTree tree)
+    {
         var badge = new StreamerModeBadge { Name = "StreamerModeBadge", Layer = 115 };
         tree.Root.CallDeferred(Node.MethodName.AddChild, badge);
         instance = badge;

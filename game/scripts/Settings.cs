@@ -779,10 +779,16 @@ public static class Settings
     /// </summary>
     public static Ms2.Formats.Options.ReadabilityOptions.ColourBlindMode ColourBlind
     {
-        get => colourBlind ??= ParseColourBlind(Text("MS2_COLOUR_BLIND", "readability", "colour_blind"));
-        set => colourBlind = value;
+        get
+        {
+            if (colourBlind < 0)
+                colourBlind = (int)(Text("MS2_COLOUR_BLIND", "readability", "colour_blind") is { Length: > 0 } v
+                    ? ParseColourBlind(v) : Ms2.Formats.Options.ReadabilityOptions.ColourBlindMode.Off);
+            return (Ms2.Formats.Options.ReadabilityOptions.ColourBlindMode)colourBlind;
+        }
+        set => colourBlind = (int)value;
     }
-    static Ms2.Formats.Options.ReadabilityOptions.ColourBlindMode? colourBlind;
+    static int colourBlind = -1;
     internal static Ms2.Formats.Options.ReadabilityOptions.ColourBlindMode ParseColourBlind(string v)
     {
         var m = Ms2.Formats.Options.ReadabilityOptions.ParseColourBlind(v, out var known);
@@ -878,7 +884,7 @@ public static class Settings
     /// </summary>
     public static int FrameLimit
     {
-        get => frameLimit ??= ParseFrameLimit(Text("MS2_FRAME_LIMIT", "render", "frame_limit"));
+        get => frameLimit ??= Text("MS2_FRAME_LIMIT", "render", "frame_limit") is { Length: > 0 } v ? ParseFrameLimit(v) : 0;
         set => frameLimit = Ms2.Formats.Options.FrameLimiter.ClampForeground(value);
     }
     static int ParseFrameLimit(string v)
@@ -905,7 +911,7 @@ public static class Settings
     /// </summary>
     public static int BgFrameLimit
     {
-        get => bgFrameLimit ??= ParseBgFrameLimit(Text("MS2_BG_FRAME_LIMIT", "render", "bg_frame_limit"));
+        get => bgFrameLimit ??= Text("MS2_BG_FRAME_LIMIT", "render", "bg_frame_limit") is { Length: > 0 } v ? ParseBgFrameLimit(v) : Ms2.Formats.Options.FrameLimiter.DefaultBgFps;
         set => bgFrameLimit = Ms2.Formats.Options.FrameLimiter.ClampBackground(value);
     }
     static int ParseBgFrameLimit(string v)
@@ -938,7 +944,7 @@ public static class Settings
     /// </summary>
     public static int UiScale
     {
-        get => uiScale ??= ParseUiScale(Text("MS2_UI_SCALE", "render", "ui_scale"));
+        get => uiScale ??= Text("MS2_UI_SCALE", "render", "ui_scale") is { Length: > 0 } v ? ParseUiScale(v) : Ms2.Formats.Options.GameOption.Interface.DefaultExperimentalScale;
         set => uiScale = Ms2.Formats.Options.GameOption.Interface.ClampExperimentalScale(value);
     }
     static int ParseUiScale(string v)
@@ -954,7 +960,7 @@ public static class Settings
     /// </summary>
     public static int CameraFovOffset
     {
-        get => cameraFovOffset ??= ParseCameraFovOffset(Text("MS2_CAMERA_FOV", "game", "camera_fov"));
+        get => cameraFovOffset ??= Text("MS2_CAMERA_FOV", "game", "camera_fov") is { Length: > 0 } v ? ParseCameraFovOffset(v) : Ms2.Formats.Options.CameraOptions.DefaultExtraFovDeg;
         set => cameraFovOffset = Ms2.Formats.Options.CameraOptions.ClampExtraFovDeg(value);
     }
     static int ParseCameraFovOffset(string v)
@@ -970,7 +976,7 @@ public static class Settings
     /// </summary>
     public static int CameraZoomMax
     {
-        get => cameraZoomMax ??= ParseCameraZoomMax(Text("MS2_CAMERA_ZOOM_MAX", "game", "camera_zoom_max"));
+        get => cameraZoomMax ??= Text("MS2_CAMERA_ZOOM_MAX", "game", "camera_zoom_max") is { Length: > 0 } v ? ParseCameraZoomMax(v) : Ms2.Formats.Options.CameraOptions.DefaultZoomMaxPercent;
         set => cameraZoomMax = Ms2.Formats.Options.CameraOptions.ClampZoomMaxPercent(value);
     }
     static int ParseCameraZoomMax(string v)
@@ -986,7 +992,7 @@ public static class Settings
     /// </summary>
     public static int HudMaxAspect
     {
-        get => hudMaxAspect ??= ParseHudMaxAspect(Text("MS2_HUD_MAX_ASPECT", "game", "hud_max_aspect"));
+        get => hudMaxAspect ??= Text("MS2_HUD_MAX_ASPECT", "game", "hud_max_aspect") is { Length: > 0 } v ? ParseHudMaxAspect(v) : 0;
         set => hudMaxAspect = value is 16 or 21 ? value : 0;
     }
     static int ParseHudMaxAspect(string v)
@@ -1003,7 +1009,7 @@ public static class Settings
     /// </summary>
     public static int ViewDistance
     {
-        get => viewDistance ??= ParseViewDistance(Text("MS2_VIEW_DISTANCE", "render", "view_distance"));
+        get => viewDistance ??= Text("MS2_VIEW_DISTANCE", "render", "view_distance") is { Length: > 0 } v ? ParseViewDistance(v) : Ms2.Formats.Options.ViewDistanceOptions.DefaultPercent;
         set => viewDistance = Ms2.Formats.Options.ViewDistanceOptions.Clamp(value);
     }
     static int ParseViewDistance(string v)
@@ -1228,7 +1234,7 @@ public static class Settings
         screenshotPng = null;
         photoModeRadius = null;
         damageTextScale = null;
-        colourBlind = null;
+        colourBlind = -1;
         originalHitShake = null;
         alertFlash = null;
         alertDesktop = null;
@@ -1432,10 +1438,16 @@ public static class Settings
     /// [combat] low_hp_urgency in res://local.cfg or user://settings.cfg. Applies at once.</summary>
     public static Ms2.Formats.Options.CombatOptions.LowHpUrgencyMode LowHpUrgency
     {
-        get => lowHpUrgency ??= ParseLowHpUrgency(CfgText("combat", "low_hp_urgency"));
-        set => lowHpUrgency = value;
+        get
+        {
+            if (lowHpUrgency < 0)
+                lowHpUrgency = (int)(CfgText("combat", "low_hp_urgency") is { Length: > 0 } v
+                    ? ParseLowHpUrgency(v) : Ms2.Formats.Options.CombatOptions.LowHpUrgencyMode.Off);
+            return (Ms2.Formats.Options.CombatOptions.LowHpUrgencyMode)lowHpUrgency;
+        }
+        set => lowHpUrgency = (int)value;
     }
-    static Ms2.Formats.Options.CombatOptions.LowHpUrgencyMode? lowHpUrgency;
+    static int lowHpUrgency = -1;
     internal static Ms2.Formats.Options.CombatOptions.LowHpUrgencyMode ParseLowHpUrgency(string v)
     {
         var m = Ms2.Formats.Options.CombatOptions.ParseLowHpUrgency(v, out var known);
@@ -1454,10 +1466,16 @@ public static class Settings
     /// [combat] boss_debuff_filter in res://local.cfg or user://settings.cfg. Applies at once.</summary>
     public static Ms2.Formats.Options.CombatOptions.BossDebuffFilterMode BossDebuffFilter
     {
-        get => bossDebuffFilter ??= ParseBossDebuffFilter(CfgText("combat", "boss_debuff_filter"));
-        set => bossDebuffFilter = value;
+        get
+        {
+            if (bossDebuffFilter < 0)
+                bossDebuffFilter = (int)(CfgText("combat", "boss_debuff_filter") is { Length: > 0 } v
+                    ? ParseBossDebuffFilter(v) : Ms2.Formats.Options.CombatOptions.BossDebuffFilterMode.Default);
+            return (Ms2.Formats.Options.CombatOptions.BossDebuffFilterMode)bossDebuffFilter;
+        }
+        set => bossDebuffFilter = (int)value;
     }
-    static Ms2.Formats.Options.CombatOptions.BossDebuffFilterMode? bossDebuffFilter;
+    static int bossDebuffFilter = -1;
     internal static Ms2.Formats.Options.CombatOptions.BossDebuffFilterMode ParseBossDebuffFilter(string v)
     {
         var m = Ms2.Formats.Options.CombatOptions.ParseBossDebuffFilter(v, out var known);
@@ -1467,10 +1485,16 @@ public static class Settings
     /// <summary>Upper target HP bar format ([combat] boss_hp_format: "compact_percent" default, "commas_percent", or "raw").</summary>
     public static Ms2.Formats.Options.BossHpFormat BossHpFormat
     {
-        get => bossHpFormat ??= ParseBossHpFormat(CfgText("combat", "boss_hp_format"));
-        set => bossHpFormat = value;
+        get
+        {
+            if (bossHpFormat < 0)
+                bossHpFormat = (int)(CfgText("combat", "boss_hp_format") is { Length: > 0 } v
+                    ? ParseBossHpFormat(v) : Ms2.Formats.Options.BossHpFormat.CompactPercent);
+            return (Ms2.Formats.Options.BossHpFormat)bossHpFormat;
+        }
+        set => bossHpFormat = (int)value;
     }
-    static Ms2.Formats.Options.BossHpFormat? bossHpFormat;
+    static int bossHpFormat = -1;
     internal static Ms2.Formats.Options.BossHpFormat ParseBossHpFormat(string v)
     {
         var f = Ms2.Formats.Options.CombatNumberOptions.ParseBossHpFormat(v, out var known);
@@ -1480,10 +1504,16 @@ public static class Settings
     /// <summary>Floating damage number digit format ([combat] damage_number_format: "original" default, "grouped", or "compact").</summary>
     public static Ms2.Formats.Options.DamageNumberFormat DamageNumberFormat
     {
-        get => damageNumberFormat ??= ParseDamageNumberFormat(CfgText("combat", "damage_number_format"));
-        set => damageNumberFormat = value;
+        get
+        {
+            if (damageNumberFormat < 0)
+                damageNumberFormat = (int)(CfgText("combat", "damage_number_format") is { Length: > 0 } v
+                    ? ParseDamageNumberFormat(v) : Ms2.Formats.Options.DamageNumberFormat.Original);
+            return (Ms2.Formats.Options.DamageNumberFormat)damageNumberFormat;
+        }
+        set => damageNumberFormat = (int)value;
     }
-    static Ms2.Formats.Options.DamageNumberFormat? damageNumberFormat;
+    static int damageNumberFormat = -1;
     internal static Ms2.Formats.Options.DamageNumberFormat ParseDamageNumberFormat(string v)
     {
         var f = Ms2.Formats.Options.CombatNumberOptions.ParseDamageNumberFormat(v, out var known);
@@ -1512,7 +1542,7 @@ public static class Settings
     /// [combat] cooldown_ready_alert in local.cfg or user://settings.cfg).</summary>
     public static int CooldownReadyAlertSeconds
     {
-        get => cooldownReadyAlertSeconds ??= ParseCooldownReadyAlert(CfgSectionValue("combat", Ms2.Formats.Options.CombatOptions.CooldownReadyAlertKey));
+        get => cooldownReadyAlertSeconds ??= CfgSectionValue("combat", Ms2.Formats.Options.CombatOptions.CooldownReadyAlertKey) is { Length: > 0 } v ? ParseCooldownReadyAlert(v) : 0;
         set => cooldownReadyAlertSeconds = value <= 0 ? 0 : System.Math.Clamp(value, Ms2.Formats.Options.CombatOptions.MinCooldownReadySeconds, Ms2.Formats.Options.CombatOptions.MaxCooldownReadySeconds);
     }
 
@@ -1551,11 +1581,11 @@ public static class Settings
     {
         originalHitShake = null;
         instantHitFeedback = null;
-        lowHpUrgency = null;
+        lowHpUrgency = -1;
         buffExpiringPulse = null;
-        bossDebuffFilter = null;
-        bossHpFormat = null;
-        damageNumberFormat = null;
+        bossDebuffFilter = -1;
+        bossHpFormat = -1;
+        damageNumberFormat = -1;
         damageNumberSpread = null;
         quickslotUnusableCues = null;
         cooldownReadyAlertSeconds = null;
