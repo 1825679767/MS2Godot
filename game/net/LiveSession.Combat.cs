@@ -8451,6 +8451,11 @@ public partial class LiveSession
                     }
                     GD.Print($"live: combat skill key: window {(open ? "open" : "refused")}, skill {id}, quick slot before {hud.QuickSlotOfSkill(id)}");
                     bool clicked = id != 0 && hud.SkillBookRightClickScripted(id);
+                    await frames(3);      // drawn, the answer not in yet under an added latency (MS2_LIVE_NET_DELAY_MS)
+                    int shownAt = -1;
+                    for (int q = 0; q < 22 && shownAt < 0; q++) if (id != 0 && hud.QuickSlotShownSkill(q) == (int)id) shownAt = q;
+                    GD.Print($"live: combat skill key sent: the bar shows {id} on {shownAt}, the server's page has it on {hud.QuickSlotOfSkill(id)}");
+                    Shot("skillkey-sent.png");
                     await until(() => hud.QuickSlotOfSkill(id) >= 0, 60 * 5); await frames(10);
                     int slot = hud.QuickSlotOfSkill(id);
                     GD.Print($"live: combat skill key: right click {(clicked ? "sent" : "not sent")}, quick slot after {slot}, the bar shows {hud.QuickSlotShownSkill(slot)}");
