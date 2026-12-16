@@ -34,6 +34,8 @@ public class EffectOnGroundSiteTests
             + "its template's NifAsset), no effect xml"),
         new("scripts/world/FieldInstancedParticles.cs", 1, false,
             "the shared particle systems of a switched static field instancing's nif, no effect xml"),
+        new("scripts/world/ActorSeqEffects.cs", 1, false, "a KFM actor's own nif particle systems, driven by its sequences and "
+            + "bound to its skeleton, no effect xml"),
         new("net/EffectPreload.cs", 1, false, "a field preload's warm-up of an effect xml's nif part: hidden and not processed, "
             + "freed after one camera frame, never played or shown, so it has no place to snap"),
     };
