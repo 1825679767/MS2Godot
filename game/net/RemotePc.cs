@@ -183,10 +183,23 @@ public sealed partial class RemotePc : IRemotePc
         TickBlendHold(dt);
         SequencePassTick();
         States.Update(dt);
+        DrawOffset();
         flash.Tick(gameTime);                         // UpdateBoosts (pcbase.cpp:3733)
         Push.Tick(dt, this);
         TextKeys();
         PoseRideBox();
+    }
+
+    bool offsetShown;
+
+    /// <summary>The states' drawn offset (a corrected step drawn away over a few frames, playout only) on the visual; a
+    /// rider's visual sits on the seat instead (TickRide), so it is left alone there.</summary>
+    void DrawOffset()
+    {
+        var off = States.DrawOffset;
+        if (off == System.Numerics.Vector3.Zero && !offsetShown) return;
+        offsetShown = off != System.Numerics.Vector3.Zero;
+        if (States.Ridee == null) Visual.Position = G(off);
     }
 
     /// <summary>The kinematic box of Ridee::MakeNxBoxController (ridee.cpp:1184-1231) for a row with physic set; null otherwise.</summary>
