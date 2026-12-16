@@ -19,6 +19,9 @@ public partial class Player
     public readonly PlayInstrumentState PlayInstrument = new();
     /// <summary>The state's START_MUSIC / STOP_MUSIC and per-sub kept effects on the own PC; set by the live session.</summary>
     public readonly PlayInstrumentEffects PlayInstrumentFx = new();
+    /// <summary>The state's own models on the own PC (the held instrument item, the row's hung model or kfm entity); its hooks
+    /// are set by the live session.</summary>
+    public readonly PlayInstrumentModels InstrumentModels = new();
 
     /// <summary>PC::GetMasteryGrade(2) for the own PC (stateplayinstrumentdata.cpp:641).</summary>
     public Func<int> InstrumentMasteryGrade = () => 1;
@@ -38,6 +41,7 @@ public partial class Player
         Enter(MoveState.PlayInstrument);
         var feet = new System.Numerics.Vector3(GlobalPosition.X, -GlobalPosition.Z, GlobalPosition.Y);
         string first = PlayInstrument.Enter(itemId, instrumentId, anims, feet);
+        InstrumentModels.Enter(itemId);   // vfunc_4's models before START_MUSIC (stateplayinstrumentdata.cpp:247-316)
         PlayInstrumentFx.Enter(effects);
         ApplyPlayInstrumentAnim(first, restart: true);
         if (Net.LiveSession.LiveCheck) GD.Print($"instrument: state enter item={itemId} inst={instrumentId} anim='{first}'");
@@ -81,6 +85,7 @@ public partial class Player
         if (!PlayInstrument.Active) return;
         if (Anim != null) Anim.SpeedScale = 1f;
         PlayInstrument.Exit();
+        InstrumentModels.Exit();   // vfunc_5: the models go before the kept effects and STOP_MUSIC (:337-369)
         PlayInstrumentFx.Exit();
         PlayInstrumentLeft?.Invoke();
     }
@@ -110,6 +115,7 @@ public partial class Player
 
     void ApplyPlayInstrumentAnim(string name, bool restart)
     {
+        InstrumentModels.Anim(name, PlayInstrument.AnimSpeed);   // FUN_140de0780: the same name on the kfm entity (:668-669)
         if (string.IsNullOrEmpty(name) || Anims == null || Anim == null) return;
         string key = Anims.Sequence(name);
         if (key == null || !Anim.HasAnimation(key)) return;

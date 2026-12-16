@@ -174,6 +174,7 @@ public partial class LiveSession
     /// key state (WasKeyReleased) and takes nothing from the other key readers, so the event is only looked at here.</summary>
     public override void _Input(InputEvent e)
     {
+        if (Ms2.Ui.InputBlock.PhotoModeActive) return;
         if (e is not InputEventKey { Pressed: false, Echo: false } k || PaletteHotKey == null) return;
         int dik = k.PhysicalKeycode switch { Key.F1 => UgcKeyController.KeyPlain, Key.F2 => UgcKeyController.KeyPick, Key.F3 => UgcKeyController.KeyPickAll, _ => 0 };
         if (dik != 0 && CubeKeys.KeyReleased(dik, CubeCraft.InCubeMode))
@@ -196,6 +197,7 @@ public partial class LiveSession
     /// state's switch from there to the slots is not recovered.</summary>
     public override void _UnhandledInput(InputEvent e)
     {
+        if (Ms2.Ui.InputBlock.PhotoModeActive) return;
         if (e is not InputEventMouseButton mb || !CubeCraft.InCubeMode) return;
         bool wheel = mb.Pressed && mb.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown;
         bool click = !mb.Pressed && mb.ButtonIndex == MouseButton.Left;
@@ -269,6 +271,11 @@ public partial class LiveSession
     public bool CubeKey(InputEventKey k)
     {
         if (k is not { Pressed: true, Echo: false } || !CubeCraft.InCubeMode) return false;
+        // an open talk (UITalkCinematic, layer 4 after the palette) is asked first in the key walk and keeps its keys:
+        // the next key (Space) advances the talk in FieldContents' action-key poll, the end and arrow keys go to
+        // NpcTalk._Input; the palette's place key no longer runs under the talk (GitHub issue #165)
+        if (World.NpcTalk.Current?.Open == true && TalkCinematicController.TakesKeyBeforePalette(true,
+                Movement.MoveInput.ActionPressed(Ms2.Ui.KeyTable.InteractAction, k), World.NpcTalk.TalkKeyOf(k))) return false;
         return CubeEditKey(k);
     }
 

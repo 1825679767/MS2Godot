@@ -287,6 +287,54 @@ public static class Settings
     }
 
     /// <summary>
+    /// Lossless PNG screenshots beside retail's JPEG (TakeScreenshotJpg @0x141850100, textureutil.cpp:1025-1068): off by
+    /// default (JPEG as in the original client); MS2_SCREENSHOT_PNG=1, or [render] screenshot_png=true in res://local.cfg
+    /// or user://settings.cfg, writes lossless PNG instead. Applies at once.
+    /// </summary>
+    public static bool ScreenshotPng
+    {
+        get => screenshotPng ??= RenderFlag("screenshot_png", false);
+        set => screenshotPng = value;
+    }
+    static bool? screenshotPng;
+
+    /// <summary>
+    /// Maximum distance (MS2 units / cm) the client-side Photo Mode free camera may travel from the own character:
+    /// [photo_mode] radius in res://local.cfg or user://settings.cfg (clamped to 100..1450, default 1450 = retail
+    /// standard 1100 + 200 max zoom + 150 cm margin, further tightened on fields with closer normal camera distance;
+    /// non-finite values fall back to 1450).
+    /// </summary>
+    public static float PhotoModeRadius
+    {
+        get => photoModeRadius ??= Ms2.Formats.World.ToolCameraMode.ParsePhotoModeRadius(CfgText("photo_mode", "radius"));
+        set => photoModeRadius = Ms2.Formats.World.ToolCameraMode.ClampPhotoModeRadius(value);
+    }
+    static float? photoModeRadius;
+
+    /// <summary>Reads saved client-only Photo Mode key bindings from [photo_mode] in user://settings.cfg.
+    /// Returns true when the section has saved bindings (including explicit 0 = unbound).</summary>
+    public static bool ReadPhotoModeKeys(out int primary, out int secondary)
+    {
+        primary = 0; secondary = 0;
+        var cfg = new ConfigFile();
+        if (cfg.Load(UserConfig) != Error.Ok || !cfg.HasSectionKey("photo_mode", "key_primary")) return false;
+        primary = cfg.GetValue("photo_mode", "key_primary", 0).AsInt32();
+        secondary = cfg.GetValue("photo_mode", "key_secondary", 0).AsInt32();
+        return true;
+    }
+
+    /// <summary>Saves client-only Photo Mode key bindings to [photo_mode] in user://settings.cfg (never sent to the server).</summary>
+    public static void SavePhotoModeKeys(int primary, int secondary)
+    {
+        var cfg = new ConfigFile();
+        cfg.Load(UserConfig);
+        cfg.SetValue("photo_mode", "key_primary", primary);
+        cfg.SetValue("photo_mode", "key_secondary", secondary);
+        var err = cfg.Save(UserConfig);
+        if (err != Error.Ok) GD.PushWarning($"options: {UserConfig} photo_mode keys not saved ({err})");
+    }
+
+    /// <summary>
     /// The day and night cycle (Field.DayNight): on an outdoor town or field the lights, fog, sky and sun direction follow
     /// the UTC time of day over a 2 hour cycle, and the lamps rise at night. Off by default (the fields keep their own
     /// light); MS2_DAY_NIGHT=1, or [render] day_night=true in res://local.cfg or user://settings.cfg, turns it on. Each field
@@ -392,6 +440,61 @@ public static class Settings
         return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("ui", "remember_utility_panels") ? Source.LocalCfg : Source.Player;
     }
 
+    /// <summary>
+    /// Optional damage text scale percentage override from the Experimental readability section: 0 (default) uses the
+    /// Interface tab's DamageTextScaleStep; 50..200 overrides it live (125/150/175/200 in the dropdown).
+    /// [readability] damage_text_scale in res://local.cfg or user://settings.cfg, MS2_DAMAGE_TEXT_SCALE overrides.
+    /// </summary>
+    public static int DamageTextScale
+    {
+        get => damageTextScale ??= ParseDamageTextScale(Text("MS2_DAMAGE_TEXT_SCALE", "readability", "damage_text_scale"));
+        set => damageTextScale = value <= 0 ? 0 : System.Math.Clamp(value, Ms2.Formats.Options.GameOption.Interface.MinDamageTextScaleStep, Ms2.Formats.Options.GameOption.Interface.MaxDamageTextScaleStep);
+    }
+    static int? damageTextScale;
+    internal static int ParseDamageTextScale(string v)
+    {
+        int s = Ms2.Formats.Options.ReadabilityOptions.ParseDamageTextScale(v, out var known);
+        return known ? s : Unknown("damage_text_scale", v, "default or 50..200", "default", s);
+    }
+
+    /// <summary>
+    /// Colour-blind preset for damage numbers (by grade) and enemy danger markers (RegionSkills telegraphs and enemy-owned
+    /// cast effects, OwnerKind 5/6). Off by default (original look). [readability] colour_blind in res://local.cfg or
+    /// user://settings.cfg, MS2_COLOUR_BLIND overrides; live through <see cref="RendererSettings.ApplyColourBlind"/>.
+    /// </summary>
+    public static Ms2.Formats.Options.ReadabilityOptions.ColourBlindMode ColourBlind
+    {
+        get => colourBlind ??= ParseColourBlind(Text("MS2_COLOUR_BLIND", "readability", "colour_blind"));
+        set => colourBlind = value;
+    }
+    static Ms2.Formats.Options.ReadabilityOptions.ColourBlindMode? colourBlind;
+    internal static Ms2.Formats.Options.ReadabilityOptions.ColourBlindMode ParseColourBlind(string v)
+    {
+        var m = Ms2.Formats.Options.ReadabilityOptions.ParseColourBlind(v, out var known);
+        return known ? m : Unknown("colour_blind", v, "off, protanopia, deuteranopia, tritanopia or high_contrast", "off", m);
+    }
+
+    /// <summary>Raised when <see cref="RendererSettings.ApplyColourBlind"/> updates the active colour-blind preset live.</summary>
+    public static event System.Action<Ms2.Formats.Options.ReadabilityOptions.ColourBlindMode> ColourBlindChanged;
+    internal static void NotifyColourBlindChanged() => ColourBlindChanged?.Invoke(ColourBlind);
+
+    /// <summary>The environment variable that overrides the [readability] option <paramref name="key"/>, or null.</summary>
+    public static string ReadabilityEnv(string key) => key switch
+    {
+        "damage_text_scale" => "MS2_DAMAGE_TEXT_SCALE",
+        "colour_blind" => "MS2_COLOUR_BLIND",
+        _ => null,
+    };
+
+    /// <summary>The <see cref="Source"/> of a [readability] key: Environment, LocalCfg, else Player.</summary>
+    public static Source SourceOfReadability(string key)
+    {
+        var env = ReadabilityEnv(key) ?? throw new System.ArgumentException("no [readability] key " + key);
+        if (!string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable(env))) return Source.Environment;
+        var local = new ConfigFile();
+        return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("readability", key) ? Source.LocalCfg : Source.Player;
+    }
+
     /// <summary>The environment variable that overrides the [render] flag <paramref name="key"/> (the flags' getters read
     /// it through <see cref="RenderFlag"/>); null when <paramref name="key"/> is not one (fsr is a value, not a flag, but is locked the same way).</summary>
     public static string RenderFlagEnv(string key) => key switch
@@ -404,6 +507,7 @@ public static class Settings
         "pt_ray_reconstruction" => "MS2_PT_RAY_RECONSTRUCTION",
         "pt_rr_upscale" => "MS2_PT_RR_UPSCALE",
         "pt_effect_glow" => "MS2_PT_EFFECT_GLOW",
+        "screenshot_png" => "MS2_SCREENSHOT_PNG",
         "baked_npc_animation" => "MS2_ANIM_BAKE",
         _ => null,
     };
@@ -443,5 +547,107 @@ public static class Settings
     {
         var v = System.Environment.GetEnvironmentVariable(env);
         return !string.IsNullOrEmpty(v) ? v : CfgText("paths", key);
+    }
+
+    // ---- [chat] quality-of-life options (off by default, matching the original client) ------------------------------
+
+    /// <summary>Raised when a [chat] option is saved in Experimental options so open chat windows apply it live.</summary>
+    public static event System.Action ChatOptionsChanged;
+    internal static void NotifyChatOptionsChanged() => ChatOptionsChanged?.Invoke();
+
+    /// <summary>Whether local timestamps are shown before chat and system lines ([chat] timestamps in local.cfg or
+    /// user://settings.cfg: "off", "hh:mm", or "hh:mm:ss"; off by default).</summary>
+    public static bool ChatTimestampsEnabled
+    {
+        get { EnsureChatTimestamps(); return chatTimestampsEnabled.Value; }
+        set { EnsureChatTimestamps(); chatTimestampsEnabled = value; }
+    }
+
+    /// <summary>When <see cref="ChatTimestampsEnabled"/> is on, show [HH:MM:SS] instead of [HH:MM]
+    /// ([chat] timestamp_seconds=true or [chat] timestamps="hh:mm:ss"; off by default).</summary>
+    public static bool ChatTimestampSeconds
+    {
+        get { EnsureChatTimestamps(); return chatTimestampSeconds.Value; }
+        set { EnsureChatTimestamps(); chatTimestampSeconds = value; }
+    }
+
+    /// <summary>Effective chat timestamp mode from <see cref="ChatTimestampsEnabled"/> and <see cref="ChatTimestampSeconds"/>.</summary>
+    public static Ms2.Formats.Options.ChatTimestampMode ChatTimestamps =>
+        !ChatTimestampsEnabled ? Ms2.Formats.Options.ChatTimestampMode.Off
+        : ChatTimestampSeconds ? Ms2.Formats.Options.ChatTimestampMode.HourMinuteSecond
+        : Ms2.Formats.Options.ChatTimestampMode.HourMinute;
+
+    static bool? chatTimestampsEnabled, chatTimestampSeconds, chatCopy, chatLogFile;
+
+    /// <summary>Whether right-clicking a chat line or player name offers a Copy entry ([chat] copy; off by default).</summary>
+    public static bool ChatCopy
+    {
+        get => chatCopy ??= CfgBool("chat", "copy", false);
+        set => chatCopy = value;
+    }
+
+    /// <summary>Whether shown chat lines are logged as plain text under user://chatlogs/ ([chat] log_to_file; off by default).</summary>
+    public static bool ChatLogFile
+    {
+        get => chatLogFile ??= CfgBool("chat", "log_to_file", false);
+        set => chatLogFile = value;
+    }
+
+    static void EnsureChatTimestamps()
+    {
+        if (chatTimestampsEnabled.HasValue && chatTimestampSeconds.HasValue) return;
+        ReadChatTimestampCfg("res://local.cfg", out string localTs, out bool? localSec);
+        ReadChatTimestampCfg(UserConfig, out string userTs, out bool? userSec);
+        Ms2.Formats.Options.ChatTimestampFormat.Resolve(localTs, localSec, userTs, userSec, out bool on, out bool sec);
+        chatTimestampsEnabled ??= on;
+        chatTimestampSeconds ??= sec;
+    }
+
+    static void ReadChatTimestampCfg(string path, out string timestamps, out bool? seconds)
+    {
+        timestamps = null;
+        seconds = null;
+        var cfg = new ConfigFile();
+        if (cfg.Load(path) != Error.Ok) return;
+        if (cfg.HasSectionKey("chat", "timestamps"))
+            timestamps = cfg.GetValue("chat", "timestamps").AsString();
+        if (cfg.HasSectionKey("chat", "timestamp_seconds"))
+            seconds = cfg.GetValue("chat", "timestamp_seconds").AsBool();
+    }
+
+    /// <summary>Clears cached [chat] values so the next read reloads from user://settings.cfg (used by reload checks).</summary>
+    internal static void ReloadChatOptions()
+    {
+        chatTimestampsEnabled = null;
+        chatTimestampSeconds = null;
+        chatCopy = null;
+        chatLogFile = null;
+    }
+
+    /// <summary>Where a [chat] option comes from: LocalCfg when res://local.cfg sets it, else Player.</summary>
+    public static Source SourceOfChatOption(string key)
+    {
+        var local = new ConfigFile();
+        if (local.Load("res://local.cfg") != Error.Ok) return Source.Player;
+        return key switch
+        {
+            "chat_timestamps" => local.HasSectionKey("chat", "timestamps") ? Source.LocalCfg : Source.Player,
+            "chat_timestamp_seconds" => local.HasSectionKey("chat", "timestamps") || local.HasSectionKey("chat", "timestamp_seconds")
+                ? Source.LocalCfg : Source.Player,
+            "chat_copy" => local.HasSectionKey("chat", "copy") ? Source.LocalCfg : Source.Player,
+            "chat_log_file" => local.HasSectionKey("chat", "log_to_file") ? Source.LocalCfg : Source.Player,
+            _ => throw new System.ArgumentException("no [chat] option " + key),
+        };
+    }
+
+    static bool CfgBool(string section, string key, bool otherwise)
+    {
+        foreach (var path in new[] { "res://local.cfg", UserConfig })
+        {
+            var cfg = new ConfigFile();
+            if (cfg.Load(path) != Error.Ok || !cfg.HasSectionKey(section, key)) continue;
+            return cfg.GetValue(section, key).AsBool();
+        }
+        return otherwise;
     }
 }

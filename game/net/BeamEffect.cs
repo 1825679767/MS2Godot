@@ -88,14 +88,14 @@ public sealed partial class BeamEffect : MeshInstance3D
     /// <summary>The beam of <paramref name="part"/> on <paramref name="points"/> and the scene node <paramref name="node"/>,
     /// null when the client makes none (<see cref="Makes"/>). Its textures are looked up here, once. A loop part lives until
     /// its effect is stopped.</summary>
-    public static BeamEffect Make(IReadOnlyList<EffectPart> parts, EffectPart part, LightningPoints points, Node3D node, ModelBuilder mb)
+    public static BeamEffect Make(IReadOnlyList<EffectPart> parts, EffectPart part, LightningPoints points, Node3D node, ModelBuilder mb, bool danger = false)
     {
         if (node == null || !Makes(parts, part, points)) return null;
         var p = part.Strip;
         var mats = new Material[p.TexturesA.Length];
         for (int i = 0; i < mats.Length; i++)
             mats[i] = SwooshEffect.MaterialFor(mb.TextureEntry(CombatLayer.EffectArchive, EffectStripParam.TextureEntry(p.TexturesA[i])),
-                p.AlphaMode, 1f);
+                p.AlphaMode, 1f, danger);
         Made++;
         // a strip with no curve still takes the part's place; one pair keeps the surface valid and draws nothing
         int n = System.Math.Max(2, BeamStrip.Samples(p));

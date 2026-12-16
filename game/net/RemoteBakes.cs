@@ -1217,7 +1217,7 @@ public sealed partial class RemoteBakes : Node
     static Converted ConvertArrays(ModelMesh m, int[] entry, Transform3D[] corr)
     {
         var r = new Converted();
-        var arrays = ModelBuilder.MeshArrays(m, out r.Format);
+        var arrays = ModelBuilder.MeshArrays(m, out r.Format, uv2: ModelBuilder.DetailOnUv2(m));
         var pos = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
         var nrm = arrays[(int)Mesh.ArrayType.Normal].VariantType == Variant.Type.Nil ? null : arrays[(int)Mesh.ArrayType.Normal].AsVector3Array();
         var tan = arrays[(int)Mesh.ArrayType.Tangent].VariantType == Variant.Type.Nil ? null : arrays[(int)Mesh.ArrayType.Tangent].AsFloat32Array();

@@ -93,8 +93,8 @@ public class PoolThreadEngineCallTests
             "ReadAchieveTextsAhead, CAchieveUIData's read: the shared quest tables (DataCache.Quests, under its lock; its log goes through EngineCalls) and AchieveTexts.Load are Ms2.Quest/Ms2.Ui (no engine); the settings and the table cache's folder (UiCode.RootPath, a ProjectSettings call) are read on the main thread before the task starts"),
         new("ui/HudScene.CutSceneSwf.cs", "cutSceneSwfSoundReady.Enqueue(() => FinishCutSceneSwfSound(", null,
             "the swf cut scene's stream sound: SwfMovie parse and the PCM decode (no engine); the player is built on the main thread"),
-        new("ui/HudScene.SceneHotkeys.cs", "Task.Run(() => SaveScreenshotOffThread(dir, file, img))", null,
-            "game screenshot JPEG save: Directory.CreateDirectory runs outside the gate, then Image.SaveJpg, Image.Dispose, and CallDeferred back to OnScreenshotSaved run under EngineCalls.Gate while EngineCalls.Closed is unset; errors go through EngineCalls.Warn"),
+        new("ui/HudScene.SceneHotkeys.cs", "Task.Run(() => SaveScreenshotOffThread(dir, file, img, png))", null,
+            "game screenshot JPEG/PNG save: Directory.CreateDirectory runs outside the gate, then Image.SaveJpg/SavePng, Image.Dispose, and CallDeferred back to OnScreenshotSaved run under EngineCalls.Gate while EngineCalls.Closed is unset; errors go through EngineCalls.Warn"),
         new("net/LiveSession.cs", "live: send {pk.GetType().Name} failed", null,
             "a failed send: the warning goes through EngineCalls"),
         new("net/LiveSession.cs", "live: login send {pk.GetType().Name} failed", null,
@@ -199,6 +199,14 @@ public class PoolThreadEngineCallTests
             "the same read the prep's ReadModel makes (KfAnimation, NifFile and the companion keys from PackSet reads, " +
             "OffscreenAnimation.Reach over the model's bones and meshes, which nothing changes after the load; Ms2.Formats, no " +
             "engine); its warnings are kept in the result and pushed by the main thread when it takes the clips (TakeClipRead)"),
+        new("net/EquipApplier.Prep.cs", "Task.Run(() => ReadGear(p))", null,
+            "an entering player's worn models ahead of the dress: KfmFile, NifFile and ModelData from PackSet reads (ModelBuilder." +
+            "ReadModelOff, Ms2.Formats, no engine; the load warnings are kept in the prep and pushed by the main thread in Take) and " +
+            "ModelBuilder.FindQuiet (PackSet lookups, no warning); the main thread only reads the prep after the task ends"),
+        new("net/EquipApplier.Prep.cs", "Task.Run(() => DecodeGear(p))", null,
+            "an entering player's texture pixels ahead of the dress: ModelBuilder.DecodeOffThread reads the entry, then builds and " +
+            "loads the Image under EngineCalls.Gate while the quit has not closed it; a prep dropped meanwhile (the layer left) has " +
+            "the worker dispose its images under the same gate; the textures are made on the main thread (ModelBuilder.Dds)"),
         new("net/NpcLayer.Prep.cs", "Task.Run(() => ReadModel(p))", null,
             "a field npc's model ahead of its prep step or spawn: KfmFile, NifFile and ModelData from PackSet reads (Ms2.Formats, " +
             "no engine; the load warnings are pushed by the main thread when it takes the model) and ModelBuilder.FindQuiet (PackSet " +

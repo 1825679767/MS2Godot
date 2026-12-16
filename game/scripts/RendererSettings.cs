@@ -86,6 +86,17 @@ public static class RendererSettings
     }
     static bool fsrIgnoredLogged;
 
+    static readonly StringName CbModeParam = "ms2_cb_mode";
+
+    /// <summary>Pushes <see cref="Settings.ColourBlind"/> to the global shader uniform <c>ms2_cb_mode</c> (used only by
+    /// enemy danger effects with <c>cb_danger</c> set) and notifies live <see cref="Ui.DamageText"/> instances. One shader
+    /// parameter update on change; zero per-frame work.</summary>
+    public static void ApplyColourBlind()
+    {
+        RenderingServer.GlobalShaderParameterSet(CbModeParam, (int)Settings.ColourBlind);
+        Settings.NotifyColourBlindChanged();
+    }
+
     /// <summary>CreateRendererSized at startup: the saved option's multisampling on the root viewport and its vsync.</summary>
     public static void ApplyAtStartup()
     {
@@ -98,6 +109,7 @@ public static class RendererSettings
         root.AnisotropicFilteringLevel = Settings.Anisotropic;
         root.ScreenSpaceAA = Settings.ScreenAa;
         ApplyFsr(root);
+        ApplyColourBlind();
         GD.Print($"renderer: multisampling {g.MultisamplingIndex} ({root.Msaa3D}), vsync {(g.Vsync ? "on" : "off")}, " +
                  $"anisotropic {root.AnisotropicFilteringLevel}, screen aa {root.ScreenSpaceAA}, " +
                  $"3D scale {(root.Scaling3DMode == Viewport.Scaling3DModeEnum.Fsr ? $"fsr {FsrScaling.Name(root.Scaling3DScale)} sharpness {root.FsrSharpness}" : "off")}");

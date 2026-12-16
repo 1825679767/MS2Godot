@@ -92,6 +92,11 @@ public partial class LiveSession
         };
         p.PlayInstrumentFx.Remove = h => { if (LiveCheck) GD.Print($"live: instrument own stop {h}"); StopKeptEffect(h); };
         p.PlayInstrumentFx.Layer = () => remote?.KeptEffectScope;
+        // the instrument state's models on the own PC (StatePlayInstrument::vfunc_4 / vfunc_5): the row's model on the body,
+        // its kfm entity at the PC, the preset item held (MyPC::vfunc_127 / vfunc_128)
+        FieldInstrumentModels.Wire(p.InstrumentModels, () => p.Visual, () => remote?.EffectService,
+            () => (World.FieldPortals.ToMs2(p.GlobalPosition), p.FacingRotZ), () => FieldInstrumentModels.Actors(p.IsInsideTree() ? p.GetTree() : null),
+            () => RedressOwn(), "own");
         // the own mount sequence's effect keys (PCBase::TextKeyEvent on the Ridee, pcbase.cpp:1009-1031): at the mount, with
         // the own PC's kind (Ridee::vfunc_58, ridee.cpp:539-545)
         p.MountEffectKeys.Insert = path => { if (p.Mount?.Visual is { } mv) PlayOwnEffect(path, mv); };

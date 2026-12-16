@@ -911,11 +911,16 @@ public partial class As3View : Node2D
     ulong lastMouseTest;
 
     /// <summary>GFxManager::FUN_1422aeed0(2): the UI movie's hit flag, here any view in the tree on the viewport that takes the
-    /// mouse and had its shapes under the cursor at its last 50 ms sample (the client's dialogs are all in that one movie).</summary>
+    /// mouse and had its shapes under the cursor at its last 50 ms sample (the client's dialogs are all in that one movie).
+    /// While client-side Photo Mode is active, non-<see cref="AllowInPhotoMode"/> movies take no input and are skipped so they
+    /// do not block right-click camera orbit or wheel zoom.</summary>
     public static bool AnyMouseOverUi(Viewport vp)
     {
+        bool photoMode = Ms2.Ui.InputBlock.PhotoModeActive;
         foreach (var v in inTree)
-            if (v.MouseOverUi && v.TakesMouse && v.GetViewport() == vp) return true;
+            if (v.MouseOverUi && v.TakesMouse
+                && Ms2.Ui.Hud.PhotoModeState.CountsAsMouseOverUi(photoMode, v.AllowInPhotoMode)
+                && v.GetViewport() == vp) return true;
         return false;
     }
 
@@ -1176,6 +1181,10 @@ public partial class As3View : Node2D
     /// and the mouse does not go on to the game either.</summary>
     public Func<bool> Blocked;
 
+    /// <summary>When set and true, this movie stays interactive during client-side Photo Mode (the retail Photo Studio
+    /// menu 0x4f8f and Free Camera Help 0x4f3e); every other scene movie ignores input while Photo Mode is active.</summary>
+    public bool AllowInPhotoMode;
+
     public override void _UnhandledInput(InputEvent ev)
     {
         if (Blocked?.Invoke() == true)
@@ -1183,9 +1192,9 @@ public partial class As3View : Node2D
             if (ev is InputEventMouse && GetViewport() is { } bv) bv.SetInputAsHandled();
             return;
         }
-        // under a field move's loading screen the scene's movies (the HUD, the field's) take no mouse (Ms2.Ui.FieldMoveCover);
-        // the layers under the root (the message box, the tooltip) still do
-        if (Ms2.Ui.FieldMoveCover.Up && GetTree().CurrentScene is { } scene && scene.IsAncestorOf(this)) return;
+        // under a field move's loading screen or client-only Photo Mode the scene's movies take no mouse or key input
+        // (except the retail Photo Studio menu / Free Camera Help overlay); root layers (message box, tooltip) still do
+        if ((Ms2.Ui.FieldMoveCover.Up || (Ms2.Ui.InputBlock.PhotoModeActive && !AllowInPhotoMode)) && GetTree().CurrentScene is { } scene && scene.IsAncestorOf(this)) return;
         // the dispatch (AS3 -> controller -> scene change) can take this view out of the tree: the viewport is taken before it
         var vp = GetViewport();
         // the mouse event's Shift, Control and Alt keys, which the movie's own key events may not have seen
@@ -1877,6 +1886,11 @@ public partial class FieldText : Node2D
             {
                 if (node?.Label is not { } label || !IsInstanceValid(label) || !label.IsInsideTree() || !IsInsideTree()) return false;
                 return node.RangeHit(label.GetGlobalTransform().AffineInverse() * ToGlobal(new Vector2((float)x, (float)y)), begin, end);
+            };
+            tf.CharIndexHit = (x, y) =>
+            {
+                if (node?.Label is not { } label || !IsInstanceValid(label) || !label.IsInsideTree() || !IsInsideTree()) return -1;
+                return node.CharIndexAt(label.GetGlobalTransform().AffineInverse() * ToGlobal(new Vector2((float)x, (float)y)));
             };
         }
         else if (box.X != builtBox.X || box.Y != builtBox.Y || box.W != builtBox.W || box.H != builtBox.H)

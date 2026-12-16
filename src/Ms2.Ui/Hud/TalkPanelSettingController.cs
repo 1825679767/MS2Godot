@@ -190,6 +190,7 @@ public sealed class TalkPanelSettingController : UiController
                 Browser.SetFontSize((uint)Browser.GlobalScreen.FontSize);
                 Browser.SetBackgroundAlpha((uint)Browser.GlobalScreen.BackgroundAlpha);
             }
+            w.SaveTransform();
             return 1;
         }
         ShowBox(MessageBoxQueue.Create(0, MessageBoxData.Common(0x86), null, ""));
@@ -259,7 +260,12 @@ public sealed class TalkPanelSettingController : UiController
         var screen = Browser != null ? Browser.ScreenOf(panel) : panel.Screen;
         Host.Set(Host.Child("m_entire", root), "selected", Browser?.Global ?? false);
         Host.Set(Host.Child("m_sliderTransparent", root), "value", screen.BackgroundAlpha);
-        Host.Set(Host.Child("m_sliderFontsize", root), "value", screen.FontSize);
+        if (Host.Child("m_sliderFontsize", root) is AsObject fontSlider)
+        {
+            // uitalkpanelsettingdialog hardcodes maximum = 18; extend to MessengerBrowser.MaxFontSize (24) before setting value
+            Host.Set(fontSlider, "maximum", (double)MessengerBrowser.MaxFontSize);
+            Host.Set(fontSlider, "value", screen.FontSize);
+        }
         Host.Set(Host.Child("m_damageShow", root), "selected", screen.ShowDamage != 0);
         Host.Set(Host.Child("m_damageHide", root), "selected", screen.ShowDamage == 0);
         foreach (var (child, element, key, feature) in Switches)

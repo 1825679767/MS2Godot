@@ -357,7 +357,7 @@ public sealed partial class MeratMarketDialogController
         AvatarSkinColor = null;
         AvatarPose = 0;
         Avatar = new AvatarControl(RotateLimit ?? new AvatarRotateLimit(0, 360), 0, 0, AvatarControl.PlayerStartZ);
-        AvatarPreview = new ShopAvatarPreview(Model?.Tables.ItemModels) { Gender = PlayerGender, Now = Buyer.ServerTime };
+        AvatarPreview = new ShopAvatarPreview(Model?.Tables.ItemModels, Model?.Tables) { Gender = PlayerGender, Job = PlayerJob, Now = Buyer.ServerTime };
         if (!DeferRenderTargetLoad && Host?.Entity != null) Host.Invoke(Host.Entity, "loadRenderTarget");
     }
 
@@ -1063,6 +1063,17 @@ public sealed partial class MeratMarketDialogController
         if (Held.FindProduct(key, CurrentSearchId(), IsCurrentShopTab()) is not { Kind: 0, Premium: { } prem }) return;
         int coinId = Model?.Tables.GachaBoxes.CoinItemIdByShopId(prem.ItemId) ?? 0;
         if (coinId != 0) OpenCoinShop?.Invoke(coinId);
+    }
+
+    /// <summary>OnBlindTarget (@0x14130ba70, uimeratmarketdialog.cpp:5851-5863): a reported product (NotifyBlindTarget) is
+    /// found in the current search (FindProduct) and its row redrawn (ShowProduct), blinded by the list entry the report wrote;
+    /// false when the movie is not loaded or the product is not held.</summary>
+    public bool OnBlindTarget(MeratKey key)
+    {
+        if (Host?.Entity == null || Held == null) return false;
+        if (Held.FindProduct(key, CurrentSearchId(), IsCurrentShopTab()) is not { } p) return false;
+        ShowProduct(p);
+        return true;
     }
 
     /// <summary>ShowProduct (@0x1412ebc40, uimeratmarketdialog.cpp:1060): refreshes a single product row on its page

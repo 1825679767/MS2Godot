@@ -63,11 +63,11 @@ public class EffectCasterKindSiteTests
             "1: the own cash-call vehicle effect (StateCashCall::SpawnEffect, statecashcalldata.cpp:418: 1 for the own PC, 3 otherwise; the other PCs' runs in LiveSession.CashCall.cs)"),
         new("net/LiveSession.cs", "ReleaseKeptEffect(SpawnKeptEffect(path, actor,", "CasterMyPc",
             "1: EFFECT_LEVEL_UP (OnLevelUp, scenestategame.cpp:9520-9540) and EFFECT_ADVENTURE_LEVEL_UP (OnPrestige kind 2, :8838-8849) inserted on the own PC or its ridee; the kind is GetObjectKind of the PC, not the ridee"),
-        new("net/RemoteLayer.Magics.cs", "int h = fx.SpawnOn(e.File, node, casterKind)", "casterKind",
+        new("net/RemoteLayer.Magics.cs", "int h = fx.SpawnOn(e.File, node, casterKind, danger: danger)", "casterKind",
             "the magic owner's (CMagic, magicdata.cpp:927-931): ownSceneEffects 1, remoteSceneEffects 3, the npc magics' by their owner's NpcLayer.CasterKind"),
-        new("net/RemoteLayer.Magics.cs", "int h = fx.SpawnOn(e.File, node, casterKind, points: points)", "casterKind",
+        new("net/RemoteLayer.Magics.cs", "int h = fx.SpawnOn(e.File, node, casterKind, points: points, danger: danger)", "casterKind",
             "the magic owner's path segment effects (CMagic::FUN_141462900, magicdata.cpp:1287-1305): ownRayEffects 1, remoteRayEffects 3, the npc magics' by their owner's NpcLayer.CasterKind"),
-        new("net/RemoteLayer.Magics.cs", "shown.Add((e.Key, fx.SpawnOn(e.File, layer.NodeOf(e.TargetId), casterKind)", "casterKind",
+        new("net/RemoteLayer.Magics.cs", "shown.Add((e.Key, fx.SpawnOn(e.File, layer.NodeOf(e.TargetId), casterKind, danger: danger)", "casterKind",
             "the magic owner's target keep effect on its target (CMagic::FUN_141464b40, magicdata.cpp:2150: FUN_141bd19d0 of the owner): ownTargetKeepEffects 1, remoteTargetKeepEffects 3, the npc magics' by their owner's NpcLayer.CasterKind"),
         // other PCs: PCBase::vfunc_58 3
         // requests that set no kind: 0 whoever the actor is
@@ -86,6 +86,10 @@ public class EffectCasterKindSiteTests
             "0: the window avatar's glide idle effect, StateGlide's request with kind 0 and the owner as the actor (stateglide.cpp:144-149), entered by AvatarPC::FUN_1409f42a0"),
         new("ui/AvatarView.cs", "EffectLayer().SpawnOn(path, copy, Ms2.Audio.SoundMusicEffectState.CasterOtherPc)", "CasterOtherPc",
             "3: the window avatar's instrument effects (the enter's START_MUSIC and FUN_140ddfc00's state and row effects): the actor is the preview avatar, not the own PC (FUN_1417b8560 = 0), so kind 3 (stateplayinstrumentdata.cpp:481-587)"),
+        new("ui/AvatarView.Gems.cs", "chairEffect = fx.SpawnOn(rod.ChairEffect, copy,", "CasterMyPc",
+            "1: the window avatar's fishing chair effect, StateFishing::EquipRod passes WorldService::GetObjectKind(m_pOwner) (statefishingdata.cpp:531-537; AvatarPC::vfunc_58 = 1, avatarpc.cpp:743-747)"),
+        new("ui/AvatarView.Gems.cs", "swimEffect = EffectLayer().SpawnOn(SwimGems.EffectName(ActWaterSwim, swimGem, bodyDir == \"male\" ? 0 : 1), copy,", "CasterMyPc",
+            "1: the window avatar's swim gem effect, StateSwim::FUN_1417fb440 passes WorldService::GetObjectKind(m_pOwner) (stateswim.cpp:323-336; AvatarPC::vfunc_58 = 1, avatarpc.cpp:743-747)"),
         new("scripts/world/RegionSkills.cs", "=> SpawnOn(effect, actor, casterKind, noCull: false)", "casterKind", PassThrough),
         new("net/LiveSession.CubeLift.cs", "LiftEffectAt = (at, yaw) => PlayFieldEffect(ConstructionGuideLiftEffect(), at, yaw,", "CasterBackground",
             "7: a build guide's lift effect on the guide as its model comes in (CConstructionGuideObject::vfunc_11 @0x1410a36c0, cubecraft_1.cpp:800-805)"),
@@ -145,7 +149,7 @@ public class EffectCasterKindSiteTests
             "the npc's, NpcLayer.CasterKind: its loop effect kept from the \"loopstart\" key (:846-859) and its loop keep effect from the \"startLoopKeepEffect\" key (StartLoopEffect :2358-2372)"),
         new("net/RemoteLayer.Casts.cs", "e.Ids.Set(key, SpawnKeptEffect(fx, e.Root,", "e.Kind",
             "the npc's, NpcLayer.CasterKind: a tag key's effect kept on it (TextKeyEvent, stateskill.cpp:796-819; FUN_1417f4bc0 tests the sight for object kind 3 only)"),
-        new("net/RemoteLayer.NpcMagics.cs", "combat.PlayEffect(fx.File, new Vector3(fx.At.X, fx.At.Z, -fx.At.Y), MagicEffectBasis(fx), kind)", "kind",
+        new("net/RemoteLayer.NpcMagics.cs", "combat.PlayEffect(fx.File, new Vector3(fx.At.X, fx.At.Z, -fx.At.Y), MagicEffectBasis(fx), kind, danger: hostile)", "kind",
             "the magic owner's, NpcLayer.CasterKind (FUN_141bd19d0: CNpc::vfunc_58 5 or 6, CPet::vfunc_58 2 or 4, 0 for an owner not found): an npc's or pet's magic end effect (CMagic, magicdata.cpp:2151)"),
         new("net/RemoteLayer.Casts.cs", "e.SuperArmor = SpawnKeptEffect(armorFx, root,", "CasterSystem",
             "0: a non-boss npc's NPC_SuperArmor effect kept on it for an armored cast (StateSkill::PlaySuperArmorEffect, stateskill.cpp:1669-1677, m_nKind 0)"),
@@ -153,9 +157,9 @@ public class EffectCasterKindSiteTests
         new("net/NpcLayer.cs", "Combat?.PlayEffect(regen, i.Root.GlobalPosition,", "CasterSystem",
             "0: the npc data's regenEffect, inserted at the npc's place with no actor (StateSpawn, statespawn.cpp:114-127; StateRegen, statemanager.cpp:1016-1025)"),
         // buffs' motion effects: the owner's node, the caster's kind
-        new("net/RemoteLayer.Buffs.cs", "int h = layer.SpawnKeptEffect(effect, actor, KindOf(casterId), noCull: true, ownerHidden: ownerHidden)", "KindOf(casterId)",
+        new("net/RemoteLayer.Buffs.cs", "int h = layer.SpawnKeptEffect(effect, actor, KindOf(casterId), noCull: true, ownerHidden: ownerHidden, danger: HostileOf(casterId))", "KindOf(casterId)",
             "the caster's GetObjectKind (WorldService::FUN_141bd19d0, 0 for no object): a buff's keep or overlap keep effect kept on its owner, m_b30 set (AdditionalCli::Update, additionalcli_1.cpp:347, :403)"),
-        new("net/RemoteLayer.Buffs.cs", "int inserted = layer.SpawnKeptEffect(effect, actor, KindOf(casterId), ownerHidden: ownerHidden)", "KindOf(casterId)",
+        new("net/RemoteLayer.Buffs.cs", "int inserted = layer.SpawnKeptEffect(effect, actor, KindOf(casterId), ownerHidden: ownerHidden, danger: HostileOf(casterId))", "KindOf(casterId)",
             "the caster's GetObjectKind (FUN_141bd19d0, 0 for no object): a buff's start, stop, invoke or overlap start / end effect inserted on its owner (additionalcli_1.cpp)"),
         // tombs and field markers
         new("net/RemoteLayer.cs", "FieldAudio.Instance?.PlayHitSound(1, soundMaterial, 1, at,", "soundMaterial, 1, at",
@@ -166,6 +170,8 @@ public class EffectCasterKindSiteTests
             "Tombstone.PacketSounds' relation, FUN_140ade030's for the Tombstone packet (pc.cpp:3464, breakableobject.cpp:233)"),
         new("scripts/movement/PlayerTombstone.cs", "SpawnKeptEffect(fx[i], this, Ms2.Audio.SoundMusicEffectState.CasterMyPc)", "CasterMyPc",
             "1: FUN_140ae0a90's fixed m_nKind 1 for every tomb's gem effect, the own and the other players' (breakableobject.cpp:797-809)"),
+        new("scripts/movement/PlayerTombstone.cs", "window.SpawnOn(fx[i], this, Ms2.Audio.SoundMusicEffectState.CasterMyPc)", "CasterMyPc",
+            "1: FUN_140ae0a90's fixed m_nKind 1 for a preview window tomb's gem effect (breakableobject.cpp:797-809)"),
         // system (0)
         new("scripts/world/RegionSkills.cs", "invincibleHandle = SpawnOn(fx,", "CasterSystem", "0: the invincible effect (pc.cpp:3419)"),
         new("net/RemoteInvincible.cs", "fx.SpawnOn(effect, actor,", "CasterSystem", "0: the invincible effect (pc.cpp:3419)"),
@@ -213,7 +219,7 @@ public class EffectCasterKindSiteTests
         new("net/LiveSession.Skills.cs", "=> remote?.PlayEffect(effect, at, yawRadians, casterKind)", "casterKind", PassThrough),
         new("net/LiveSession.Skills.cs", "=> remote?.PlayEffect(effect, at, rotation, casterKind)", "casterKind", PassThrough),
         new("net/LiveSession.Skills.cs", "=> remote?.SpawnKeptEffect(effect, actor, casterKind)", "casterKind", PassThrough),
-        new("net/RemoteLayer.Magics.cs", "RegionFx?.SpawnOn(effect, actor, casterKind, noCull, ownerHidden: ownerHidden)", "casterKind", PassThrough),
+        new("net/RemoteLayer.Magics.cs", "RegionFx?.SpawnOn(effect, actor, casterKind, noCull, ownerHidden: ownerHidden, danger: danger)", "casterKind", PassThrough),
         new("net/RemoteLayer.Magics.cs", "RegionFx?.Insert(effect, at, true, 0, casterKind)", "casterKind", PassThrough),
         new("net/RemoteLayer.Magics.cs", "combat.PlayEffectOn(xmlPath, node, casterKind)", "casterKind", PassThrough),
         new("net/RemoteLayer.cs", "=> combat.PlayEffect(effect, at, yawRadians, casterKind)", "casterKind", PassThrough),
@@ -222,7 +228,7 @@ public class EffectCasterKindSiteTests
         new("net/CombatLayer.cs", "FieldAudio.Instance?.PlayEffectSoundMusic(part, casterKind)", "casterKind", PassThrough),
         new("scripts/world/RegionSkills.cs", "FieldAudio.Instance?.PlayEffectSoundMusic(part, casterKind)", "casterKind",
             "the effect's kind: SpawnOn's, a region skill's owner (RegionSkillObject.OwnerKind, regionskillobject.cpp:103-118), else 0"),
-        new("net/RemoteLayer.Magics.cs", "combat.PlayEffectOn(fx.File, NodeOf(fx.ActorId), fx.CasterKind)", "fx.CasterKind",
+        new("net/RemoteLayer.Magics.cs", "combat.PlayEffectOn(fx.File, NodeOf(fx.ActorId), fx.CasterKind, danger)", "fx.CasterKind",
             "a hit effect's m_nObject (DamageHitEffects.KindOf)"),
         new("net/RemoteLayer.Magics.cs", "combat.PlayEffect(fx.File, new Vector3(fx.At.X, fx.At.Z, -fx.At.Y), ClientBasis(", "fx.CasterKind",
             "a hit effect's m_nObject (DamageHitEffects.KindOf)"),
@@ -358,7 +364,7 @@ public class EffectCasterKindSiteTests
     /// soundMusic and light parts are not tested by the client (their effects have no vfunc_8, :337). RegionSkills.Play tests
     /// for every caller with a kind other than 0, SpawnOn's too, not only a region skill's.
     /// </summary>
-    [TestCase("net/CombatLayer.cs", "void Play(string xmlPath, Godot.Vector3 at, Basis rotation, int casterKind, Node3D actor)", "Skip.PartOutOfView(part, casterKind,")]
+    [TestCase("net/CombatLayer.cs", "void Play(string xmlPath, Godot.Vector3 at, Basis rotation, int casterKind, Node3D actor, bool danger = false)", "Skip.PartOutOfView(part, casterKind,")]
     [TestCase("scripts/world/RegionSkills.cs", "List<Node3D> Play(string xml, Xform at, bool keep, int handle,", "skipTable.PartOutOfView(part, casterKind,")]
     [TestCase("scripts/world/RegionSkills.cs", "List<Node3D> Play(string xml, Xform at, bool keep, int handle,", "var skipTable = casterKind != 0 ? Skip : null;")]
     [TestCase("audio/FieldAudio.cs", "public int PlayEffectSound(EffectPart part, EffectOwner owner,", "EffectSkipTable.SoundEventOutOfView(effectSkip, part, owner.Kind,")]

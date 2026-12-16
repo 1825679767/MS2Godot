@@ -275,9 +275,11 @@ public partial class LoginScene : Control
     {
         if (dialog != null) dialog.Visible = false;
         if (serverListDialog != null) serverListDialog.Visible = false;
-        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-        return ImageTexture.CreateFromImage(GetViewport().GetTexture().GetImage());
+        // a frame without the dialogs (DrawnFrame); none drawn (headless, minimized) or the scene gone: no backdrop
+        bool drawn = await DrawnFrame.Next(GetTree());
+        if (!drawn || !IsInstanceValid(this) || !IsInsideTree()) return null;
+        var image = GetViewport().GetTexture().GetImage();
+        return image != null ? ImageTexture.CreateFromImage(image) : null;
     }
 
     /// <summary>

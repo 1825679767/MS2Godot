@@ -132,10 +132,11 @@ public sealed class GameOptionController : UiController, IOptionTab
     public AsObject OwnTab => ownTab;
 
     // Placement in the tab, from the Graphics tab: section headers at x 16 (its header texts), section lines at its line's
-    // x and scale, check boxes at its check boxes' x and scale. The steps follow its spacing: line to header 9, header to
-    // control 29 (header 93, check 143 less the slider row), control to control 32, last control to line 31.
-    const double FirstHeaderY = 14, LineToHeader = 9, HeaderToCheck = 29, CheckToNote = 27, NoteToCheck = 30,
-        LastRowToLine = 31, NoteX = 46;
+    // x and scale, check boxes at its check boxes' x and scale, dropdowns at DropdownX alongside their label. The steps
+    // follow its spacing: line to header 9, header to control 29 (header 93, check 143 less the slider row), control to
+    // control 32, last control to line 31.
+    const double FirstHeaderY = 14, LineToHeader = 9, HeaderToCheck = 29, CheckToNote = 27, ChoiceToNote = 32,
+        NoteToCheck = 30, LastRowToLine = 31, NoteX = 46, DropdownX = 220;
 
     static readonly string[] DropdownTemplateProps =
     {
@@ -149,8 +150,8 @@ public sealed class GameOptionController : UiController, IOptionTab
     internal static string DropdownMenuDirection(double rowY) => rowY > 300 ? "up" : "down";
 
     /// <summary>Builds our own tab: a GameOptionTab (the class every page of the dialog has) with the Graphics tab's section
-    /// header text, section line and check box, placed as that tab places them, then shows it (updateTab), which runs the
-    /// tab's OnTabInit.</summary>
+    /// header text, section line, check box and dropdown, placed as that tab places them, then shows it (updateTab), which
+    /// runs the tab's OnTabInit.</summary>
     void BuildOwnTab()
     {
         var e = Host.Entity;
@@ -167,7 +168,7 @@ public sealed class GameOptionController : UiController, IOptionTab
                 if (c is AsTextField t && (string)(t.Symbol?["text"] as System.Text.Json.Nodes.JsonObject)?["initial"] == "$s_gameoption_effectStep") header = t;
                 else if (c?.Class.Name == "bg_inven_line" && line == null) line = c;
                 else if (c != null && Rt.ToString(Host.Get(c, "name")) == "m_vsync") check = c;
-                else if (c != null && Rt.ToString(Host.Get(c, "name")) == "m_resolution") dropdown = c;
+                else if (c != null && Rt.ToString(Host.Get(c, "name")) == "m_shadow") dropdown = c;
             }
         if (header == null || line == null || check == null) { Host.RT.NoteMissing("options: graphics tab parts"); return; }
         AsObject New(string cls)
@@ -222,12 +223,12 @@ public sealed class GameOptionController : UiController, IOptionTab
                     }
                     y += CheckToNote;
                     break;
-                case OwnRowKind.Dropdown:
-                    double ddX = dropdown != null ? Rt.ToNumber(Host.Get(dropdown, "x")) : lastX + 120;
-                    if (Text(row.Name + "Label", row.Text, y + 3) is { } dlabel)
+                case OwnRowKind.Choice:
+                    double ddX = DropdownX;
+                    if (Text(row.Name + "Label", row.Text, y + 4) is { } lbl)
                     {
-                        Host.Set(dlabel, "x", lastX);
-                        double tw = Rt.ToNumber(Host.Get(dlabel, "textWidth"));
+                        Host.Set(lbl, "x", lastX);
+                        double tw = Rt.ToNumber(Host.Get(lbl, "textWidth"));
                         if (!double.IsNaN(tw) && tw > 0) ddX = Math.Max(ddX, lastX + Math.Ceiling(tw) + 16);
                     }
                     if (dropdown != null && New(dropdown.Class.Name) is { } dd)
@@ -237,8 +238,8 @@ public sealed class GameOptionController : UiController, IOptionTab
                         Host.Set(dd, "y", y);
                         Host.Set(dd, "scaleX", Rt.ToNumber(Host.Get(dropdown, "scaleX")));
                         Host.Set(dd, "scaleY", Rt.ToNumber(Host.Get(dropdown, "scaleY")));
-                        // Copy CLIK DropDownMenu inspectable template properties from m_resolution so open() constructs
-                        // the movie's real list and item renderer symbols instead of the non-existent CLIK defaults.
+                        Host.Set(dd, "allowDeselect", true);
+                        Host.Set(dd, "autoSize", "none");
                         foreach (var prop in DropdownTemplateProps)
                         {
                             var val = Host.Get(dropdown, prop);
@@ -247,11 +248,24 @@ public sealed class GameOptionController : UiController, IOptionTab
                         if (Host.Get(dropdown, "m_dropdownAni") is AsObject ani && !string.IsNullOrEmpty(ani.Class?.Name))
                             Host.Set(dd, "dropdownAni", ani.Class.Name);
                         Host.Set(dd, "menuDirection", DropdownMenuDirection(y));
+                        Host.Set(dd, "menuMargin", 1);
                         double ddW = Rt.ToNumber(Host.Get(dropdown, "width"));
                         Host.Set(dd, "width", Math.Max(double.IsNaN(ddW) ? 0 : ddW, 210));
+                        Host.Set(dd, "menuRowCount", (uint)Math.Clamp(row.Items?.Length ?? 1, 1, 8));
+                        Host.Set(dd, "enabled", true);
+                        Host.Set(dd, "visible", true);
+                        var dpTpl = Host.Get(dropdown, "dataProvider") as AsObject;
+                        if (row.Items != null && New(dpTpl?.Class.Name ?? "scaleform.clik.data.DataProvider") is { } dp)
+                        {
+                            for (int idx = 0; idx < row.Items.Length; idx++)
+                                Host.Invoke(dp, "push", new Dictionary<string, object> { ["label"] = row.Items[idx], ["index"] = idx });
+                            Host.Set(dd, "dataProvider", dp);
+                        }
+                        Host.Set(dd, "selectedIndex", 0);
                         Host.Invoke(tab, "addChild", dd);
+                        Host.Invoke(dd, "validateNow");
                     }
-                    y += CheckToNote + 6;
+                    y += ChoiceToNote;
                     break;
                 case OwnRowKind.Note:
                     if (Text(row.Name, row.Text, y) is { } note) Host.Set(note, "x", NoteX);

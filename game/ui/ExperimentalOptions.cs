@@ -44,6 +44,11 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "pt_rr_upscale" => Settings.PtRrUpscale,
         "pt_effect_glow" => Settings.PtEffectGlow,
         "remember_utility_panels" => Settings.RememberUtilityPanels,
+        "chat_timestamps" => Settings.ChatTimestampsEnabled,
+        "chat_timestamp_seconds" => Settings.ChatTimestampSeconds,
+        "chat_copy" => Settings.ChatCopy,
+        "chat_log_file" => Settings.ChatLogFile,
+        "screenshot_png" => Settings.ScreenshotPng,
         _ => throw new ArgumentException("no experimental option " + key),
     };
 
@@ -66,8 +71,15 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 Settings.RememberUtilityPanels = on;
                 RememberUtilityPanelsChanged?.Invoke(on);
                 break;
+            case "chat_timestamps": Settings.ChatTimestampsEnabled = on; break;
+            case "chat_timestamp_seconds": Settings.ChatTimestampSeconds = on; break;
+            case "chat_copy": Settings.ChatCopy = on; break;
+            case "chat_log_file": Settings.ChatLogFile = on; break;
+            case "screenshot_png": Settings.ScreenshotPng = on; break;
         }
     }
+
+    static bool IsChatKey(string key) => key is "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file";
 
     public string Lock(string key)
     {
@@ -89,6 +101,17 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 _ => null,
             };
         }
+        if (IsChatKey(key))
+            return Settings.SourceOfChatOption(key) == Settings.Source.LocalCfg ? "Set in local.cfg." : null;
+        if (Settings.ReadabilityEnv(key) != null)
+        {
+            return Settings.SourceOfReadability(key) switch
+            {
+                Settings.Source.Environment => $"Set by the environment ({Settings.ReadabilityEnv(key)}).",
+                Settings.Source.LocalCfg => "Set in local.cfg.",
+                _ => null,
+            };
+        }
         switch (Settings.SourceOfRenderFlag(key))
         {
             case Settings.Source.Environment: return $"Set by the environment ({Settings.RenderFlagEnv(key)}).";
@@ -106,18 +129,45 @@ public sealed class ExperimentalOptions : IExperimentalStore
     public IReadOnlyList<(string Label, int Index)> Choices(string key) =>
         key == "monitor" ? MonitorChoice.BuildRows(ScreenMode.AvailableMonitors()) : null;
 
-    public int GetChoice(string key) => key == "monitor" ? Settings.Monitor : MonitorChoice.Primary;
+    public int GetChoice(string key) => key switch
+    {
+        "monitor" => Settings.Monitor,
+        "damage_text_scale" => ReadabilityOptions.DamageTextScaleToIndex(Settings.DamageTextScale),
+        "colour_blind" => (int)Settings.ColourBlind,
+        _ => throw new ArgumentException("no experimental choice " + key),
+    };
 
     public void SaveChoices(IReadOnlyList<KeyValuePair<string, int>> values)
     {
-        foreach (var (key, val) in values)
+        var cfg = new ConfigFile();
+        cfg.Load(Settings.UserConfig);
+        foreach (var (key, index) in values)
         {
-            if (key != "monitor") continue;
-            var err = Settings.SaveMonitor(val);
-            if (err != Error.Ok) GD.PushWarning($"options: {Settings.UserConfig} not saved ({err})");
-            ScreenMode.SetMonitor(val);
-            GD.Print($"options: display monitor {MonitorChoice.Format(val)}");
+            if (key == "monitor")
+            {
+                Settings.Monitor = index;
+                cfg.SetValue("display", "monitor", MonitorChoice.Format(Settings.Monitor));
+                ScreenMode.SetMonitor(Settings.Monitor);
+                GD.Print($"options: display monitor {MonitorChoice.Format(Settings.Monitor)}");
+            }
+            else if (key == "damage_text_scale")
+            {
+                int step = ReadabilityOptions.DamageTextScaleFromIndex(index);
+                cfg.SetValue("readability", key, ReadabilityOptions.DamageTextScaleName(step));
+                Settings.DamageTextScale = step;
+                GD.Print($"options: experimental {key} {ReadabilityOptions.DamageTextScaleName(step)}");
+            }
+            else if (key == "colour_blind")
+            {
+                var mode = ReadabilityOptions.ColourBlindFromIndex(index);
+                cfg.SetValue("readability", key, ReadabilityOptions.ColourBlindName(mode));
+                Settings.ColourBlind = mode;
+                RendererSettings.ApplyColourBlind();
+                GD.Print($"options: experimental {key} {ReadabilityOptions.ColourBlindName(mode)}");
+            }
         }
+        var err = cfg.Save(Settings.UserConfig);
+        if (err != Error.Ok) GD.PushWarning($"options: {Settings.UserConfig} not saved ({err})");
     }
 
     // The engine loads the plugin only with its path tracing switch on, so with the switch off the answer is known without
@@ -135,17 +185,33 @@ public sealed class ExperimentalOptions : IExperimentalStore
     {
         var cfg = new ConfigFile();
         cfg.Load(Settings.UserConfig);   // a missing file starts empty
+        bool chatChanged = false;
         foreach (var (key, on) in values)
         {
-            // fsr stores a mode, not a flag. Only a switched row is saved: switched on writes quality, switched off writes off.
-            // A row that stays checked is not written, so a mode the file names (performance...) is kept.
-            if (key == "fsr") cfg.SetValue("render", key, on ? FsrScaling.Name(FsrScaling.Quality) : "off");
+            Set(key, on);
+            if (IsChatKey(key))
+            {
+                chatChanged = true;
+                if (key is "chat_timestamps" or "chat_timestamp_seconds")
+                {
+                    cfg.SetValue("chat", "timestamps", ChatTimestampFormat.Name(Settings.ChatTimestamps));
+                    cfg.SetValue("chat", "timestamp_seconds", Settings.ChatTimestampSeconds);
+                }
+                else if (key == "chat_copy") cfg.SetValue("chat", "copy", on);
+                else if (key == "chat_log_file") cfg.SetValue("chat", "log_to_file", on);
+            }
+            else if (key == "fsr")
+            {
+                // fsr stores a mode, not a flag. Only a switched row is saved: switched on writes quality, switched off writes off.
+                // A row that stays checked is not written, so a mode the file names (performance...) is kept.
+                cfg.SetValue("render", key, on ? FsrScaling.Name(FsrScaling.Quality) : "off");
+            }
             else if (key == "remember_utility_panels") cfg.SetValue("ui", key, on);
             else cfg.SetValue("render", key, on);
-            Set(key, on);
             GD.Print($"options: experimental {key} {(on ? "on" : "off")}");
         }
         var err = cfg.Save(Settings.UserConfig);
         if (err != Error.Ok) GD.PushWarning($"options: {Settings.UserConfig} not saved ({err})");
+        if (chatChanged) Settings.NotifyChatOptionsChanged();
     }
 }

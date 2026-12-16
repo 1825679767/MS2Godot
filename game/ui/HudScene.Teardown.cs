@@ -52,6 +52,12 @@ public partial class HudScene
         CloseWriteMusic();
         CloseConcert();
         ugc?.CancelAll();
+        if (ugc != null)
+        {
+            Field.Active?.BannerPictures?.Detach();
+            if (Ms2Godot.Net.LiveSession.Instance is { } ls && ReferenceEquals(ls.BannerPictures, ugc.BannerPictures)) ls.BannerPictures = null;
+            ugc.BannerPictures.Clear();
+        }
         meratMarket?.CloseAtOnce();
         meratRegister?.CloseAtOnce();
         blueprintMarket?.CloseAtOnce();

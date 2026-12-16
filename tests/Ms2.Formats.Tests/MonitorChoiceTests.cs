@@ -93,7 +93,7 @@ public class MonitorChoiceTests
         var store = new MonitorStore { Monitor = 1 };
         var page = new ExperimentalOptionPage(store);
         Assert.That(page.HasChoice("monitor"), Is.True);
-        Assert.That(page.Rows.Any(r => r.Kind == OwnRowKind.Dropdown && r.Name == "m_monitor"), Is.True);
+        Assert.That(page.Rows.Any(r => r.Kind == OwnRowKind.Choice && r.Name == "m_monitor"), Is.True);
         Assert.That(page.ChoiceValue("monitor"), Is.EqualTo(1));
         page.ResetToDefaults();
         Assert.That(page.ChoiceValue("monitor"), Is.EqualTo(MonitorChoice.Primary));

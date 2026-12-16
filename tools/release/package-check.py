@@ -101,8 +101,9 @@ CROSSGEN2 = {
 # settings, and the files Godot writes for them
 PCK = ["project.binary", ".godot/global_script_class_cache.cfg", ".godot/uid_cache.bin",
        ".godot/exported/*/export-*.scn", ".godot/exported/*/export-*.res",
+       ".godot/imported/icon.svg-*.ctex",
        "*.tscn.remap", "*.tres.remap", "*.cs", "*.uid", "*.gdshader", "*.gdshaderinc", "*.gdshader.remap",
-       "*.gdshaderinc.remap", "*.tres", "*.res", "*.scn", "icon.svg", "default_bus_layout.tres"]
+       "*.gdshaderinc.remap", "*.tres", "*.res", "*.scn", "icon.svg", "icon.svg.import", "default_bus_layout.tres"]
 
 # test and probe scenes: the export presets leave them out (exclude_filter), and a pack holding one fails here
 DEV_SCENES = ["tests/*", "audio_probe.tscn*", "net/Replay.tscn*", "ui/as3view.tscn*", "ui/viewer.tscn*", "ui/loadingshot.tscn*",
@@ -408,7 +409,7 @@ def check_pck(e, tracked):
         elif name.endswith(".cs") and GENERATED_MARK in data[off:off + size]:
             bad.append(f"{where}: generated UI code")
         elif tracked is not None and not name.startswith(".godot/") and name != "project.binary":
-            src = name[:-len(".remap")] if name.endswith(".remap") else name
+            src = name[:-len(".remap")] if name.endswith(".remap") else name[:-len(".import")] if name.endswith(".import") else name
             if src not in tracked:
                 bad.append(f"{where}: not a file tracked in game/")
     print(f"  {e.path}: {len(files)} entries")

@@ -139,12 +139,14 @@ public sealed class UiMovie
         return null;
     }
 
-    public MovieClipNode BuildClass(string className, double sx, double sy)
+    /// <summary>A class of the libraries or the movie built at (<paramref name="sx"/>, <paramref name="sy"/>). <paramref name="nine"/>
+    /// is the grid context of the space it goes into (a clip added by code under a scaled scale9 sprite), null outside one.</summary>
+    public MovieClipNode BuildClass(string className, double sx, double sy, NineCtx nine = null)
     {
         if (className == null) return null;
         foreach (var (key, sc) in library)
-            if (sc.Symbols.OfClass(className, out var id) != null) return UiBuilder.BuildSprite(this, sc, id, sx, sy);
-        if (Scope.Symbols.OfClass(className, out var own) != null) return UiBuilder.BuildSprite(this, Scope, own, sx, sy);
+            if (sc.Symbols.OfClass(className, out var id) != null) return UiBuilder.BuildSprite(this, sc, id, sx, sy, nine);
+        if (Scope.Symbols.OfClass(className, out var own) != null) return UiBuilder.BuildSprite(this, Scope, own, sx, sy, nine);
         return null;
     }
 }

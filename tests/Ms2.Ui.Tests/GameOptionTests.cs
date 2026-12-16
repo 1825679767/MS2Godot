@@ -290,6 +290,15 @@ public class GameOptionTests
             Assert.That(Rt.ToNumber(h.Get(note, "textWidth")), Is.LessThan(Rt.ToNumber(h.Get(note, "width")) - 4), o.Key + " note fits");
             Assert.That(Rt.ToString(h.Get(h.Invoke(h.Entity, "getTabChild", o.Control, -1), "label")), Is.EqualTo(o.Label));
         }
+        foreach (var ch in ExperimentalOptionPage.Choices)
+        {
+            if (!page.Has(ch.Key)) continue;
+            var dd = h.Invoke(h.Entity, "getTabChild", ch.Control, -1);
+            Assert.That(Rt.IsNullish(dd), Is.False, ch.Key + " dropdown exists");
+            var note = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName(ch.Control), -1);
+            Assert.That(Rt.ToNumber(h.Get(note, "textWidth")), Is.LessThan(Rt.ToNumber(h.Get(note, "width")) - 4), ch.Key + " note fits");
+            Assert.That(c.GetSelectedIndex(ch.Control), Is.EqualTo(0), ch.Key + " defaults to index 0");
+        }
 
         // Cancel: the change is dropped, nothing stored
         c.SetSelected("m_dayNight", true);
@@ -323,6 +332,49 @@ public class GameOptionTests
         Select(1);
         Assert.That(host.Dialog.Tab, Is.EqualTo(6));
         Assert.That(c.GetText("m_devicename"), Is.EqualTo("Test GPU"));
+    }
+
+    /// <summary>When the Experimental page grows past 524px, BuildOwnTab sizes the dynamic GameOptionTab so
+    /// GameOptionTab.scrollBarEnable() activates m_scrollBar and scrolling reaches the bottom Combat readability dropdowns
+    /// (and any later section).</summary>
+    [Test]
+    [GameData]
+    public void ExperimentalTabEnablesScrollbarAndScrollsToBottomSection()
+    {
+        var store = new Store();
+        ExperimentalOptionPage page = null;
+        var (h, host) = Load(0, setup: x => x.Dialog.AddOwnPage(page = new ExperimentalOptionPage(store)));
+        var option = h.Get(h.Entity, "m_option");
+        h.Set(option, "selectedIndex", 5);
+        h.Invoke(h.Entity, "onOption", (object)null);
+        for (int i = 0; i < 5; i++) h.Player.Tick();
+
+        var tab = host.Movie.OwnTab;
+        Assert.That(tab, Is.Not.Null);
+        Assert.That(Rt.ToNumber(h.Get(tab, "height")), Is.GreaterThan(524), "tab height exceeds 524px");
+        var sb = h.Get(h.Entity, "m_scrollBar");
+        Assert.That(Rt.ToBoolean(h.Get(sb, "enabled")), Is.True, "m_scrollBar enabled for overflowing Experimental tab");
+        h.Set(sb, "position", 1000.0);
+        double maxPos = Rt.ToNumber(h.Get(sb, "position"));
+        Assert.That(maxPos, Is.GreaterThan(0), "m_scrollBar has positive scroll range");
+        for (int i = 0; i < 3; i++) h.Player.Tick();
+
+        double tabY = Rt.ToNumber(h.Get(tab, "y"));
+        var scaleDd = h.Invoke(h.Entity, "getTabChild", "m_damageTextScale", -1);
+        var cbDd = h.Invoke(h.Entity, "getTabChild", "m_colourBlind", -1);
+        Assert.That(scaleDd, Is.Not.Null, "m_damageTextScale dropdown present");
+        Assert.That(cbDd, Is.Not.Null, "m_colourBlind dropdown present");
+        Assert.That(tabY + Rt.ToNumber(h.Get(scaleDd, "y")), Is.InRange(0, 500), "scrolling brings m_damageTextScale inside viewport");
+        Assert.That(tabY + Rt.ToNumber(h.Get(cbDd, "y")), Is.InRange(0, 500), "scrolling brings m_colourBlind inside viewport");
+        // Verify the bottom-most interactive control on ExperimentalOptionPage also scrolls into view
+        var lastCtrlName = page.Rows.Last(r => r.Kind is OwnRowKind.Check or OwnRowKind.Choice).Name;
+        var lastCtrl = h.Invoke(h.Entity, "getTabChild", lastCtrlName, -1);
+        Assert.That(tabY + Rt.ToNumber(h.Get(lastCtrl, "y")), Is.InRange(0, 500), $"scrolling brings {lastCtrlName} inside viewport");
+        // Selecting a choice via the movie dropdown updates the page and saves cleanly
+        host.Movie.SetSelectedIndex("m_colourBlind", 2);
+        host.Movie.OnCallback("OnSave", Array.Empty<object>());
+        Assert.That(page.ChoiceValue("colour_blind"), Is.EqualTo(2));
+        Assert.That(h.RT.Errors, Is.Empty);
     }
 
     /// <summary>At login and character select (simple mode) the movie's setLobbyTab keeps only the client's buttons 1, 2

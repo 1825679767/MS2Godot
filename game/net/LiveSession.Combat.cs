@@ -3885,12 +3885,14 @@ public partial class LiveSession
                 Shot("follownpc_off.png");
                 continue;
             }
-            if (step.StartsWith("balloonopens:"))      // balloonopens:<seconds>: the first open of each npc's balloon in the field, in ms from the step's start; shots at 1/2, 3/4 and the end
+            if (step.StartsWith("balloonopens:"))      // balloonopens:<seconds>[:<every>]: the first open of each npc's balloon in the field, in ms from the step's start; shots at 1/2, 3/4 and the end, with <every> also one each <every> seconds (balloonopens_t<s>.png)
             {
-                int secs = int.Parse(step[13..]);
+                var parts = step[13..].Split(':');
+                int secs = int.Parse(parts[0]);
+                int every = parts.Length > 1 ? int.Parse(parts[1]) : 0;
                 var clock = System.Diagnostics.Stopwatch.StartNew();
                 var opened = new System.Collections.Generic.Dictionary<int, long>();
-                int shotAt = 0;
+                int shotAt = 0, nextEvery = every;
                 while (clock.ElapsedMilliseconds < secs * 1000L)
                 {
                     if (World.NpcEmoticons.Live?.Balloons?.Entities is { } ents)
@@ -3899,6 +3901,7 @@ public partial class LiveSession
                     long ms = clock.ElapsedMilliseconds;
                     if (shotAt == 0 && ms >= secs * 500L) { Shot("balloonopens_half.png"); shotAt = 1; }
                     else if (shotAt == 1 && ms >= secs * 750L) { Shot("balloonopens_3q.png"); shotAt = 2; }
+                    else if (every > 0 && ms >= nextEvery * 1000L) { Shot($"balloonopens_t{nextEvery}.png"); nextEvery += every; }
                     await frames(1);
                 }
                 Shot("balloonopens_end.png");

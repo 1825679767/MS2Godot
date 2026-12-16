@@ -129,6 +129,8 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     public override void OnLoadComplete()
     {
         base.OnLoadComplete();
+        // FUN_1409c34e0 asks the inventory dialog (0x4e2d) of every flag-0x8000 slot, in this movie and the others of the model
+        if (Model != null) (Model.ItemSlotSources ??= new()).Sealed = Sealed;
         if (SlotList() == null) { Host.RT.NoteMissing("inventory: m_itemBagEx"); return; }
         UpdateButtonState();
         BindSearchInput();
@@ -278,6 +280,30 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// <summary>m_1a4 (UpdateButtonState): 0 none, 1 break, 2 donation, 3 lock, 4 item extraction open, 5 pet extraction open
     /// (the last one found open wins, in that order).</summary>
     public int ButtonMode { get; private set; }
+
+    /// <summary>CItemBreakManager::CanAddItem and CItemLockManager::CanAddItem for <see cref="Sealed"/> (modes 1-2 and 3); null refuses.</summary>
+    public Func<Item, bool> BreakCanAdd, LockCanAdd;
+
+    /// <summary>
+    /// ASSlot::FUN_1409c34e0 @0x1409c34e0 (asitemslot.cpp:1188-1230), the slot's itemSeal (flag 0x8000): with the inventory
+    /// (0x4e2d) open, GetMode (m_1a4, <see cref="ButtonMode"/>) 1 or 2 seals an item CItemBreakManager::CanAddItem refuses (not
+    /// breakable, or already in the break bag), 3 one CItemLockManager::CanAddItem refuses, 4 one with GetExtractionCount &lt; 1, 5 one
+    /// that is not a pet item or whose CPetData is missing or has enablePetExtraction off. Mode 0 and a closed inventory: none.
+    /// </summary>
+    public bool Sealed(Item item)
+    {
+        if (item?.Data == null || IsClosed) return false;
+        switch (ButtonMode)
+        {
+            case 1: case 2: return BreakCanAdd?.Invoke(item) != true;
+            case 3: return LockCanAdd?.Invoke(item) != true;
+            case 4: return ItemExtractionScrollDialogController.Tries(item) < 1;
+            case 5:
+                if (!item.Data.IsPetItem) return true;
+                return Model?.Tables.Pets.Find((uint)item.Data.PetId) is not { EnablePetExtraction: true };
+            default: return false;
+        }
+    }
 
     /// <summary>
     /// UpdateButtonState @0x141999f60. bAutoPickup: level &gt;= 1 (the auto-loot button, m_itemOption). bOpenBank: PC bang or VIP

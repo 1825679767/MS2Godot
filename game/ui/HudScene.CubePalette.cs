@@ -24,9 +24,82 @@ public partial class HudScene
 
     bool CubePaletteOpen => cubePaletteMovie != null && cubePalette?.IsClosed == false;
 
+    /// <summary>
+    /// UIUGCCubePaletteDialog::vfunc_13's Enter (uiugccubepalettedialog.cpp:897-923), asked before the chat window's Return.
+    /// The palette and the messenger are both dialogs of the key walk's layer 4 (UIDialog m_e0 = 4, uidialog.cpp:200, added
+    /// at the open, :582), which UISwfEntityManager::FUN_1422d1c20 walks newest first (uiswfentitymanager.cpp:304); the
+    /// palette's Enter is read only while it is the top-most dialog (FUN_1422d4e20 of m_20), so opened or raised after the
+    /// messenger it takes Enter first (the box takes the focus, or its text becomes the search), and a chat window raised over
+    /// it leaves Enter to the chat. The palette walks with a focused text field too (FUN_1422dc3b0(1)). GitHub issue #171.
+    /// The top-most test is the layer's tail over every live dialog (<see cref="DialogGates.IsTop"/>), so a world map, party
+    /// search or quest log opened over it keeps its Enter; a chat input that already has the focus (the whisper key, a pasted
+    /// link, a group chat) keeps Enter to send its line, and a palette hidden under a talk reads no key
+    /// (<see cref="UgcCubePaletteDialogController.EnterKeyLeftBy"/>).
+    /// </summary>
+    bool CubePaletteEnterKey(Godot.InputEvent e) =>
+        e is Godot.InputEventKey { Pressed: true, Echo: false, Keycode: Godot.Key.Enter } && !UiFocus.IsTyping && CubePaletteOpen
+        && cubePalette.EnterKey(MovieDialog.Live, cubePaletteMovie.View.IsVisibleInTree(), AnyChatInputActive());
+
+    /// <summary>A chat window (a messenger or a group chat) whose input has the focus.</summary>
+    bool AnyChatInputActive()
+    {
+        foreach (var (_, c) in messengers) if (c.InputActive) return true;
+        foreach (var (_, c) in groupWindows) if (c.InputActive) return true;
+        return false;
+    }
+
 #if MS2_TESTHOOKS
     /// <summary>Scripted runs: the palette is open, loaded, and has run its initial list refresh.</summary>
     public bool CubePaletteReadyScripted => CubePaletteOpen && cubePalette.Host?.Entity != null && !cubePalette.FocusActive;
+
+    /// <summary>Scripted runs: the search box (m_cubeSearch) focus and text, the palette's search text, the listed rows and the
+    /// first row's name; null with the palette shut.</summary>
+    public (bool Focused, string Box, string Search, int Listed, string First)? CubePaletteSearchScripted()
+    {
+        if (!CubePaletteOpen || cubePalette.Host?.Child("m_cubeSearch") is not { } edit) return null;
+        var cubes = cubePalette.Holder?.Cubes;
+        return (Ms2.Avm2.Rt.ToNumber(cubePalette.Host.Get(edit, "focused")) != 0, Ms2.Avm2.Rt.ToString(cubePalette.Host.Get(edit, "text")),
+            cubePalette.Filter.Text, cubes?.Count ?? 0, cubes is { Count: > 0 } ? cubes[0].Name : null);
+    }
+
+    /// <summary>Scripted runs: why the palette's Enter is left (or "open"), the top-most dialog, the palette's key and the text focus.</summary>
+    public string CubePaletteEnterGateScripted() =>
+        $"gate {cubePalette.EnterKeyGate() ?? cubePalette.EnterKeyLeftBy(MovieDialog.Live, cubePaletteMovie?.View?.IsVisibleInTree() == true, AnyChatInputActive()) ?? "open"}, "
+        + $"layer top {DialogGates.TopEntity(MovieDialog.Live, 4)?.Movie}, chat input {AnyChatInputActive()}, top {hudModel?.TopLayer}, palette {cubePalette.Host?.Id}, typing {UiFocus.IsTyping} (focus {GetViewport()?.GuiGetFocusOwner()?.GetPath()}), text field {Ms2.Ui.InputBlock.TextFieldFocused()}";
+
+    /// <summary>Scripted runs: the search box's text set as typing would leave it (for a run where the typed keys miss the box).</summary>
+    public void CubePaletteSearchTextScripted(string text)
+    {
+        if (CubePaletteOpen && cubePalette.Host?.Child("m_cubeSearch") is { } edit) cubePalette.Host.Set(edit, "text", text);
+    }
+    /// <summary>Scripted runs: the main chat window's input focused without raising the window (as its whisper key does);
+    /// false without one.</summary>
+    public bool FocusChatInputScripted()
+    {
+        if (messengers.Count == 0) return false;
+        var c = messengers[0].Side;
+        if (!c.InputActive)
+        {
+            foreach (int dik in c.Model?.Keys?.KeysOfAction(MessengerController.ActionWhisper) ?? System.Array.Empty<int>())
+                if (c.OnKey(dik, false)) break;
+            if (!c.InputActive) c.OnKey(MessengerController.DikReturn, false);
+        }
+        return c.InputActive;
+    }
+
+    /// <summary>Scripted runs: every chat input lets its focus go (the input's Escape).</summary>
+    public void ReleaseChatInputsScripted()
+    {
+        foreach (var (_, c) in messengers) if (c.InputActive) c.OnKey(0, true);
+        foreach (var (_, c) in groupWindows) if (c.InputActive) c.OnKey(0, true);
+    }
+
+    public bool ChatInputActiveScripted => AnyChatInputActive();
+
+    public void OpenWorldMapScripted()
+    {
+        if (!WorldMapOpen) OpenWorldMap();
+    }
 #endif
 
     /// <summary>Scripted runs: the open palette's row of the item is picked as a click on it would (FUN_140eef560). The palette

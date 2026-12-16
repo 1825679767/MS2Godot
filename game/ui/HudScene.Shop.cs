@@ -256,7 +256,8 @@ public partial class HudScene
     }
 
     /// <summary>ApplyItemToAvatar's action branch for the shop avatar: FUN_1418bced0 glide, FUN_1418bce80 emotion, FUN_1418bcfc0
-    /// instrument, FUN_1418bd050 ride (the item preview's calls, <see cref="BuildItemPreviewView"/>, and the skin window's ride).</summary>
+    /// instrument, FUN_1418bd050 ride (the item preview's calls, <see cref="BuildItemPreviewView"/>, and the skin window's ride), the gem
+    /// branch's FUN_1418bc110 (AvatarPC::EquipItem of the tomb, fishing or swim gem, itempreview.cpp:613-620).</summary>
     void PlayShopAction(AvatarView v, Ms2.Ui.Hud.ItemPreviewAction a)
     {
         if (a == null || !IsInstanceValid(v)) return;
@@ -264,6 +265,7 @@ public partial class HudScene
         else if (a.Emotion != null) v.PlayEmotion(a.Emotion);
         else if (a.Instrument is { } row) v.PlayInstrument(a.InstrumentItemId, row, hudModel.Tables.CommonResource);
         else if (a.RideItemId != 0) v.PreviewSkinRide(a.RideItemId, true, a.RideId);
+        else if (a.GemKind != 0) v.PlayGem(a.GemKind, a.GemItemId, a.GemDataId);
     }
 
     /// <summary>The teardown of the shop avatar the open shop has (view freed, preview dropped), or null.</summary>

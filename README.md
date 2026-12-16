@@ -1,4 +1,4 @@
-# MS2Godot
+# <img src="game/icon.svg" alt="" width="32" height="32" align="absmiddle"> MS2Godot
 
 A MapleStory 2 client written in Godot 4 (C#). The parity target is the restored original client. It plays online
 against a Maple2-based server: you log in, pick or create a character, and play in the field.
