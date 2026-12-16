@@ -45,6 +45,8 @@ public class UltrawideStageSizeTests
 
     static RectD Bounds(object o) => ((AsDisplayObject)o).GetBounds(null);
 
+    static readonly (int W, int H)[] Sizes = { (1280, 720), (1920, 1080), (1920, 1200), (1024, 768), (2560, 1080), (3440, 1440), (5120, 1440) };
+
     static TalkCinematicController Talk(int w, int h, float f) => new()
     {
         Talking = true, TalkNpcId = 11000349, ButtonSet = 1, Content = new() { Script = "x" },
@@ -90,5 +92,25 @@ public class UltrawideStageSizeTests
         host.Invoke("setStageSize", w, h, (double)f);
         var movie = (Bounds(Bar(host, "m_upperCut")), Bounds(Bar(host, "m_lowerCut")));
         Assert.That(ours, Is.EqualTo(movie), $"{w}x{h}");
+    }
+
+    /// <summary>A page's screen fade (setData "mask_black" fadeout) covers the whole stage at every window shape, also after
+    /// a second layout (a resize).</summary>
+    [Test]
+    [GameData]
+    public void TalkScreenFadeCoversTheStage([Values(0, 1, 2, 3, 4, 5, 6)] int size)
+    {
+        var (w, h) = Sizes[size];
+        var (f, sw, sh) = Window(w, h);
+        var t = Talk(w, h, f);
+        var (host, _) = Open(t, sw, sh);
+        var fx = host.Get(host.Get(host.Entity, "m_container"), "m_screenEffect");
+        for (int k = 0; k < 2; k++)
+        {
+            t.Layout(sw, sh);
+            host.Invoke(fx, "setData", host.Obj(("movie", "mask_black"), ("action", "fadeout"), ("value", (uint)1)));
+            var b = Bounds(fx);
+            Assert.That(new[] { b.X, b.Y, b.X + b.W, b.Y + b.H }, Is.EqualTo(new double[] { 0, 0, sw, sh }).Within(1.5), $"{w}x{h} layout {k}");
+        }
     }
 }

@@ -394,7 +394,38 @@ public sealed class TalkCinematicController : UiController
         Host.Align(Host.Entity, 5, 0, 0);
         Host.Invoke("setStageSize", ClientWidth, ClientHeight, MovieScale);
         FitLetterbox(stageW);
+        FitScreenEffect(stageW, stageH);
     }
+
+    /// <summary>
+    /// The page's screen fade (m_container.m_screenEffect, TalkCinematicScreenEffect) over the whole stage. Its setStageSize
+    /// moves it by -(movie x / movie scaleX) and sizes the next fade to stage / scaleX, but the movie's scaleX is the CLIK
+    /// getter (UIComponent: _width / _originalWidth), not the scale TalkCinematic.setStageSize just set; it also moves from
+    /// where the last layout left it. So a fade began 142 px down at 1920x1080 and lower on each resize, started 183 px in
+    /// at 4:3, and covered about half the stage at 2560x1080. Here it sits at the stage's top left with m_width / m_height
+    /// the stage in its own units, which every fade setData makes afterwards takes. An improvement over the original.
+    /// </summary>
+    void FitScreenEffect(double stageW, double stageH)
+    {
+        if (Host.Get(Host.Get(Host.Entity, "m_container"), "m_screenEffect") is not AsDisplayObject fx || fx.Parent is not { } parent) return;
+        var (x, y) = parent.GlobalToLocal(0, 0);
+        Host.Set(fx, "x", x);
+        Host.Set(fx, "y", y);
+        var m = fx.ToGlobalMatrix();
+        if (m.A == 0 || m.D == 0) return;
+        SetProtectedSlot(fx, "m_width", stageW / m.A);
+        SetProtectedSlot(fx, "m_height", stageH / m.D);
+    }
+
+    /// <summary>TalkCinematicScreenEffect declares m_width / m_height protected. Host.Set names the public member, which on
+    /// this dynamic MovieClip only adds a dynamic property that setData never reads, so the slot is written by its own
+    /// namespace; a movie without that slot is left alone.</summary>
+    void SetProtectedSlot(AsObject target, string member, double value)
+    {
+        var name = new Name(member, ProtectedSet);
+        if (target.Traits?.Find(name) is { Kind: BindingKind.Slot }) Host.RT.SetProperty(target, name, value);
+    }
+    static readonly Ns[] ProtectedSet = { Ns.Protected };
 
     /// <summary>
     /// The letterbox bars on a window 2:1 or wider. TalkCinematic.setStageSize's height branch (h/w &lt;= 0.5 with h*1.6 &lt; w)
