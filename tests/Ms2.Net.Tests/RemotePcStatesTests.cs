@@ -12,7 +12,7 @@ namespace Ms2.Net.Tests;
 /// GameObjectController's jump (StartJump: v0 = sqrt(2 * 2h * -g)) and fall (dz = g t dt + g dt^2 / 2) integration.
 /// </summary>
 public class RemotePcStatesTests {
-    sealed class Body : IRemotePc {
+    internal sealed class Body : IRemotePc {
         public Vector3 Position { get; set; }
         public float RotationZ { get; set; }
         /// <summary>Each GameObject::vfunc_21 with all three angles (degrees).</summary>
@@ -193,7 +193,7 @@ public class RemotePcStatesTests {
     // the default field camera's Euler rotation (CameraMathTests: hangle 45, vangle 30), its flat view direction (1, 1)/sqrt 2
     static readonly Vector3 Cam = new(90, 45, -40);
 
-    static SyncRecord Rec(int state, int sub, Vector3 pos, Vector2 move, float timeS, float yaw = 0, Vector3? cam = null, int skill = 0, int hold = 0, string holdNode = null, byte[] tail = null, string anim = null, int level = 0) {
+    internal static SyncRecord Rec(int state, int sub, Vector3 pos, Vector2 move, float timeS, float yaw = 0, Vector3? cam = null, int skill = 0, int hold = 0, string holdNode = null, byte[] tail = null, string anim = null, int level = 0) {
         var s = new StateSync {
             State = (byte) state, SubState = (byte) sub, Position = new Vector3S((short) pos.X, (short) pos.Y, (short) pos.Z),
             Rotation = (short) (yaw * 10), Rotation2 = (short) (yaw * 10), Unknown1 = 2, Unknown3 = (short) (timeS * 1000), SyncNumber = 0x7fffffff,

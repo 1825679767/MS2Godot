@@ -413,6 +413,7 @@ public sealed class RemotePcStates
     /// </summary>
     public void EnterFishingFromPacket(int state, int sub, int rodItemId)
     {
+        FlushHeld();                             // the held records came before this packet (playout)
         if (state == StateFishing) pendingFishingRod = rodItemId;
         ChangeState(state, sub, force: true);
     }
@@ -990,6 +991,7 @@ public sealed class RemotePcStates
     /// </summary>
     public void ServerState(int state, long hp, long hpMax)
     {
+        FlushHeld();                             // the held records came before this packet (playout)
         if (!Allows(state, hp, hpMax)) return;
         if (Cur == StateRide && Ridee != null) Ridee.ChangeState(state);
         else ChangeState(state);
@@ -1007,6 +1009,8 @@ public sealed class RemotePcStates
     /// rider's vfunc_59(0x21) (<see cref="ServerState"/>), which a dead or 0-health PC refuses.</summary>
     public void RideOn(RemotePcStates ridee, long hp, long hpMax)
     {
+        FlushHeld();                             // the held records came before this packet (playout)
+        smooth.Clear();                              // the rider is drawn on the seat
         Ridee = ridee;
         ServerState(StateRide, hp, hpMax);
     }
@@ -1015,6 +1019,7 @@ public sealed class RemotePcStates
     /// else vfunc_59(5) (<see cref="ServerState"/>).</summary>
     public void RideOff(bool ground, long hp, long hpMax)
     {
+        FlushHeld();                             // the held records came before this packet (playout)
         Ridee = null;
         ServerState(ground ? StateIdle : StateFall, hp, hpMax);
     }
@@ -1026,6 +1031,7 @@ public sealed class RemotePcStates
     /// </summary>
     public bool UserState(int state, long hp, long hpMax)
     {
+        FlushHeld();                             // the held records came before this packet (playout)
         ServerState(state, hp, hpMax);
         if (state == 12) return Die(hp);
         ServerState(state, hp, hpMax);
@@ -1040,6 +1046,7 @@ public sealed class RemotePcStates
     /// </summary>
     public bool Die(long hp)
     {
+        FlushHeld();                             // the held records came before this packet (playout)
         if (Cur == 0xc || hp != 0) return false;
         Dead = true;
         return true;
@@ -1067,6 +1074,79 @@ public sealed class RemotePcStates
         }
         if (i >= 0) requests.RemoveRange(0, i + 1);
     }
+
+    // ---- the playout (a deliberate departure from the client) ------------------------------------------------------
+
+    /// <summary>
+    /// The connection's playout clock (shared by the field's PCs and ticked once a frame by the caller), or null for the
+    /// client's queue alone. The client pushes a record the moment it is read (FUN_1417db2e0 above) and plays the queue at
+    /// the frame rate (FUN_1417dc230): records that come unevenly leave the queue dry (the PC goes on by the last record's
+    /// input, statemanager.cpp:539-547) and then too full (the 100 ms trim drops records), and the PC drifts off the
+    /// sender's path until <see cref="Correct"/> snaps it at 100 units. With a playout clock each record is stamped from the
+    /// record times before it (the sender's own clock: a record lasts its m_fTime) and held until its stamp plus the delay,
+    /// so the queue gets the records at the pace they were sent; with the delay at 0 a record is pushed as it is read.
+    /// </summary>
+    public PlayoutClock Playout;
+
+    struct HeldRecord { public SyncRecord R; public double S; }
+    readonly List<HeldRecord> held = new();
+    double lastStamp = double.NegativeInfinity; float lastRecordTime, lastDt;
+    bool lastMoved;                               // the last record had a move input: the next one follows it at once
+    Vector3 shownAt;                              // the position at the end of the last frame
+    SmoothOffset smooth;
+
+    /// <summary>The offset the PC is drawn at from its position (client units): a corrected step being drawn away (<see cref="Correct"/>).</summary>
+    public Vector3 DrawOffset => smooth.Offset;
+
+    /// <summary>Records waiting for their play time.</summary>
+    public int HeldCount => held.Count;
+
+    /// <summary>How many corrections were drawn over a few frames instead of snapped (<see cref="Correct"/> with a delay).</summary>
+    public int Smoothed { get; private set; }
+
+    /// <summary>
+    /// A record read from the wire: through the playout when there is a clock (<see cref="Playout"/>), else straight to
+    /// the client's queue (<see cref="Push"/>). The stamp is the last record's stamp plus its time when that is no more than
+    /// <see cref="NpcPlayout{T}.MaxLateness"/> ago and the last record moved the PC (the sender sent one record after
+    /// the other; the gap is the record's lateness, a sample for the clock), else the record is taken to be as late as
+    /// records typically are (the sender stood and sent nothing). A stamp is never after the record is read.
+    /// </summary>
+    public void Receive(SyncRecord r)
+    {
+        if (Playout == null) { Push(r); return; }
+        double now = bodyTime;
+        double s = lastStamp + lastRecordTime;
+        bool chained = lastMoved && s >= now - NpcPlayout<int>.MaxLateness;
+        if (!chained) s = now - Playout.Typical;
+        s = Math.Clamp(s, now - NpcPlayout<int>.MaxLateness, now);
+        if (chained) Playout.Sample(Math.Max(0, now - s - lastDt));   // read at the frame after it came: up to a frame is not lateness
+        lastStamp = s;
+        lastRecordTime = r.Time;
+        lastMoved = r.Move != Vector2.Zero;
+        if (held.Count == 0 && s + Playout.Delay <= now) { Push(r); return; }
+        held.Add(new HeldRecord { R = r, S = s });
+    }
+
+    /// <summary>The held records whose play time has come go to the client's queue, in order.</summary>
+    void Release()
+    {
+        if (held.Count == 0) return;
+        double due = bodyTime - (Playout?.Delay ?? 0);
+        int n = 0;
+        while (n < held.Count && held[n].S <= due) Push(held[n++].R);
+        if (n > 0) held.RemoveRange(0, n);
+    }
+
+    /// <summary>Every held record goes to the client's queue now: another packet about this PC came after them.</summary>
+    public void FlushHeld()
+    {
+        if (held.Count == 0) return;
+        for (int i = 0; i < held.Count; i++) Push(held[i].R);
+        held.Clear();
+    }
+
+    /// <summary>The PC moved by other means (a warp, a seat): the drawn offset goes.</summary>
+    public void ClearDrawOffset() => smooth.Clear();
 
     /// <summary>
     /// CStateManager::FUN_1417dc230 (@0x1417dc230, statemanager.cpp:519-560): the front record is counted down by the
@@ -1119,7 +1199,18 @@ public sealed class RemotePcStates
     /// </summary>
     public void Update(float dt)
     {
+        // the PC was put elsewhere between frames (a warp, a seat, a grab, a knockback): a true snap, no drawn step
+        if (Vector3.DistanceSquared(pc.Position, shownAt) > 1f) smooth.Clear();
+        Frame(dt);
+        shownAt = pc.Position;
+    }
+
+    void Frame(float dt)
+    {
         bodyTime += dt;
+        lastDt = dt;
+        smooth.Step(dt);
+        Release();
         var r = Next(dt);
         if (r != null) Apply(r);
         StateMove(dt);
@@ -1191,6 +1282,7 @@ public sealed class RemotePcStates
         CastMove move = default, IReadOnlyDictionary<string, string> tagEffects = null, bool notKeepEffect = false,
         SkillTagEffects.MotionEffects effects = default)
     {
+        FlushHeld();                             // the held records came before this packet (playout)
         if (CastOwner != this)
         {
             // PCBase::vfunc_59: riding, the skill state goes to the ridee (CastOwner)
@@ -1352,6 +1444,7 @@ public sealed class RemotePcStates
     /// </summary>
     public void SkillSync(float rotZ, Vector2 move, bool charge, bool start)
     {
+        FlushHeld();                             // the held records came before this packet (playout)
         castRotZ = rotZ;
         MoveInput = move;
         if (Cur != StateSkill) return;
@@ -1399,6 +1492,7 @@ public sealed class RemotePcStates
     /// </summary>
     public void EndSkill()
     {
+        FlushHeld();                             // the held records came before this packet (playout)
         if (Cur != StateSkill) return;
         if (castHoldId != 0) Hold(castHoldId, castHoldNode);
         else ChangeState(StateIdle);
@@ -1408,6 +1502,7 @@ public sealed class RemotePcStates
     /// leaves for StateIdle. Nothing when the PC has left StateSkill already.</summary>
     public void CancelSkill()
     {
+        FlushHeld();                             // the held records came before this packet (playout)
         if (Cur == StateSkill) ChangeState(StateIdle);
     }
 
@@ -1415,6 +1510,7 @@ public sealed class RemotePcStates
     /// <paramref name="node"/>.</summary>
     public void Hold(int targetId, string node)
     {
+        FlushHeld();                             // the held records came before this packet (playout)
         pendingHoldId = targetId;
         pendingHoldNode = node ?? "";
         // a new StateHoldData (stateskill.cpp:2815): its ctor's skill 0x1312d1f level 1 (stateholddata.cpp:106-110)
@@ -1528,12 +1624,21 @@ public sealed class RemotePcStates
         float limit = s == 0x1e ? 400f : 200f;
         if (MathF.Abs(dz) > limit) snap = true;
         if (s == 0x1e && Cur != 0x1e) snap = true;
+        // the playout's departure: a step under SmoothOffset.Max is drawn away (a move record's ground-plane drift is
+        // corrected too, the height stays the PC's own); a larger one (a warp) snaps as in the client
+        if (Playout != null && Playout.Delay > 0)
+        {
+            var drawn = pc.Position + smooth.Offset;
+            var to = snap ? r.Position : new Vector3(r.Position.X, r.Position.Y, pc.Position.Z);
+            if (to == pc.Position) return;
+            if (smooth.Place(drawn, to)) { Smoothed++; pc.Position = to; return; }
+        }
         if (snap && (d.X != 0 || d.Y != 0 || dz != 0))
         {
             Snaps++;
             LastSnap = MathF.Sqrt(dist * dist + dz * dz);
         }
-        if (snap) pc.Position = r.Position;
+        if (snap) { pc.Position = r.Position; smooth.Clear(); }
     }
 
     /// <summary>How many records moved the PC by putting it on the record's position (<see cref="Correct"/>), and how far
@@ -1771,6 +1876,7 @@ public sealed class RemotePcStates
     /// </summary>
     public bool BuffStun(int stun, int sub, string animation, long hp, long hpMax)
     {
+        FlushHeld();                             // the held records came before this packet (playout)
         StunAnimation = animation;
         if (!Allows(StateStun, hp, hpMax)) return false;
         if (Cur == StateRide && Ridee != null) return false;
@@ -2069,6 +2175,7 @@ public sealed class RemotePcStates
     /// </summary>
     public void Grab(int grabberId, string node)
     {
+        FlushHeld();                             // the held records came before this packet (playout)
         pendingGrab = true;
         pendingGrabId = grabberId;
         pendingGrabNode = node ?? "";
@@ -2083,6 +2190,7 @@ public sealed class RemotePcStates
     /// </summary>
     public bool Release(int grabberId)
     {
+        FlushHeld();                             // the held records came before this packet (playout)
         if (Cur != StateGrabTarget || GrabTargetId != grabberId) return false;
         ChangeState(StateIdle);
         return true;
