@@ -108,7 +108,7 @@ public partial class CharacterCreateScene : LobbyFieldScene
     }
 
     static CharacterCreateScene current;
-    public override void _EnterTree() { base._EnterTree(); LobbyLayout.UseWindowPixels(this); FrontEndPadWatch.Attach(this); current = this; }
+    public override void _EnterTree() { base._EnterTree(); LobbyLayout.UseWindowPixels(this); FrontEndPadLayer.Ensure(this); current = this; }
     public override void _ExitTree()
     {
         if (current == this) current = null;
@@ -484,7 +484,6 @@ public partial class CharacterCreateScene : LobbyFieldScene
 
     public override void _Input(InputEvent e)
     {
-        FrontEndPadWatch.OnInput(this, e);
         if (MessageBoxLayer.Instance?.Shown == true) return;   // a shown box takes the keys (UIMessageBox::vfunc_13)
         if (GuideMovieOpen)
         {

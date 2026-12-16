@@ -88,23 +88,6 @@ public partial class FrontEndPadLayer : Node
         }
     }
 
-    internal void HandleFirstInput(Node scene, InputEvent e)
-    {
-        if (e is InputEventJoypadButton { Device: 0 } jb)
-        {
-            if (jb.Pressed) ActivateOnPadInput();
-            if (scene is LauncherScene && scene.GetViewport() is { } vp) vp.SetInputAsHandled();
-        }
-        else if (e is InputEventJoypadMotion { Device: 0 } jm)
-        {
-            bool active = jm.Axis is JoyAxis.TriggerLeft or JoyAxis.TriggerRight
-                ? GamePadKeys.AnalogDown(jm.AxisValue)
-                : MathF.Abs(jm.AxisValue) >= PadInput.DeadZone;
-            if (active) ActivateOnPadInput();
-            if (scene is LauncherScene && scene.GetViewport() is { } vp) vp.SetInputAsHandled();
-        }
-    }
-
     void ActivateOnPadInput()
     {
         if (!padSeen)

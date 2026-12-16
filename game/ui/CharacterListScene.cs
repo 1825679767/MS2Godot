@@ -156,7 +156,7 @@ public partial class CharacterListScene : LobbyFieldScene
     {
         base._EnterTree();
         LobbyLayout.UseWindowPixels(this);
-        FrontEndPadWatch.Attach(this);
+        FrontEndPadLayer.Ensure(this);
         Net.ProfileImageService.Images.Ready += ProfileImageReady;
     }
 
@@ -567,7 +567,6 @@ public partial class CharacterListScene : LobbyFieldScene
     /// <summary>UICharacterListDialog::vfunc_13 (uicharacterlistdialog.cpp:787-800): Enter -> onEnterKey, ahead of the movie.</summary>
     public override void _Input(InputEvent e)
     {
-        FrontEndPadWatch.OnInput(this, e);
         if (controller == null) return;
         TurnPreviewInput(e);   // GitHub issue #54
         // the answer may change the scene at once (OnCreatePC / OnGameStart): this one is then out of the tree

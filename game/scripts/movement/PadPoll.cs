@@ -43,9 +43,6 @@ public static class PadPoll
     /// <summary>The active joypad device id currently polled, or -1 when no pad is connected.</summary>
     public static int ActiveDevice { get { Hook(); return picker.ActiveDevice; } }
 
-    /// <summary>True when at least one real joypad is currently connected.</summary>
-    public static bool HasConnectedPad { get { Hook(); return picker.HasRealPad; } }
-
     /// <summary>The layout of the active connected pad for <see cref="GamePadKeys"/>' face buttons, updated when any pad
     /// connects, disconnects, or takes input.</summary>
     public static int Kind
