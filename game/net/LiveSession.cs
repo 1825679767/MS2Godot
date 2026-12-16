@@ -4046,8 +4046,9 @@ public partial class LiveSession : Node
             {
                 var m = PartyMessage.Read(p.Reader(), game.Profile);   // CPartyManager::OnParty (partymanager.cpp:447); the decoded modes end with ExpectEnd
                 Party.Apply(m, CharacterId, PartyWindowOpen());
-                if (m is PartyInvite invite)        // OnPartyInvite (partymanager.cpp:968); no PvP state yet, so no PvP point
-                    Ms2.Ui.Hud.PartyInviteBox.OnInvite(invite, GameOptions.AccountCommunity.DisablePartyRequest, false, AnswerPartyInvite);
+                if (m is PartyInvite invite         // OnPartyInvite (partymanager.cpp:968); no PvP state yet, so no PvP point
+                    && Ms2.Ui.Hud.PartyInviteBox.OnInvite(invite, GameOptions.AccountCommunity.DisablePartyRequest, false, AnswerPartyInvite, Settings.StreamerMode) != null)
+                    TabOutAlertHost.Notify(Ms2.Formats.Options.TabOutAlertEvent.PartyInvite, invite.PartyName);
                 if (LiveCheck) GD.Print($"live: party {m.GetType().Name} ({Party.Members.Count} members)");
             }
             else if (game.Is(p, Inbound.PartySearch))

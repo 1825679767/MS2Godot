@@ -31,6 +31,14 @@ public sealed class ExperimentalOptions : IExperimentalStore
     static bool PathTracingDeviceOk() =>
         PtGate.Refusal(true, () => PathTracer.DeviceOk, RenderingServer.GetVideoAdapterVendor) == null;
 
+    static string SectionOf(string key) => key switch
+    {
+        "streamer_mode" => "privacy",
+        "update_check" => "updates",
+        var k when k.StartsWith("alert_", StringComparison.Ordinal) => "alerts",
+        _ => "render",
+    };
+
     public bool Get(string key) => key switch
     {
         "day_night" => Settings.DayNight,
@@ -42,6 +50,16 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "pt_ray_reconstruction" => Settings.PtRayReconstruction,
         "pt_rr_upscale" => Settings.PtRrUpscale,
         "pt_effect_glow" => Settings.PtEffectGlow,
+        "alert_flash" => Settings.AlertFlash,
+        "alert_desktop" => Settings.AlertDesktop,
+        "alert_whisper" => Settings.AlertWhisper,
+        "alert_party_invite" => Settings.AlertPartyInvite,
+        "alert_trade_request" => Settings.AlertTradeRequest,
+        "alert_ready_check" => Settings.AlertReadyCheck,
+        "alert_guild_invite" => Settings.AlertGuildInvite,
+        "alert_own_death" => Settings.AlertOwnDeath,
+        "streamer_mode" => Settings.StreamerMode,
+        "update_check" => Settings.UpdateCheck,
         "chat_timestamps" => Settings.ChatTimestampsEnabled,
         "chat_timestamp_seconds" => Settings.ChatTimestampSeconds,
         "chat_copy" => Settings.ChatCopy,
@@ -77,6 +95,16 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "pt_ray_reconstruction": Settings.PtRayReconstruction = on; break;
             case "pt_rr_upscale": Settings.PtRrUpscale = on; break;
             case "pt_effect_glow": Settings.PtEffectGlow = on; break;
+            case "alert_flash": Settings.AlertFlash = on; break;
+            case "alert_desktop": Settings.AlertDesktop = on; break;
+            case "alert_whisper": Settings.AlertWhisper = on; break;
+            case "alert_party_invite": Settings.AlertPartyInvite = on; break;
+            case "alert_trade_request": Settings.AlertTradeRequest = on; break;
+            case "alert_ready_check": Settings.AlertReadyCheck = on; break;
+            case "alert_guild_invite": Settings.AlertGuildInvite = on; break;
+            case "alert_own_death": Settings.AlertOwnDeath = on; break;
+            case "streamer_mode": Settings.StreamerMode = on; break;
+            case "update_check": Settings.UpdateCheck = on; break;
             case "chat_timestamps": Settings.ChatTimestampsEnabled = on; break;
             case "chat_timestamp_seconds": Settings.ChatTimestampSeconds = on; break;
             case "chat_copy": Settings.ChatCopy = on; break;
@@ -119,6 +147,9 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 _ => null,
             };
         }
+        string section = SectionOf(key);
+        if (section != "render")
+            return Settings.SourceOfCfgFlag(section, key) == Settings.Source.LocalCfg ? "Set in local.cfg." : null;
         switch (Settings.SourceOfRenderFlag(key))
         {
             case Settings.Source.Environment: return $"Set by the environment ({Settings.RenderFlagEnv(key)}).";
@@ -177,6 +208,15 @@ public sealed class ExperimentalOptions : IExperimentalStore
         _ => true,
     };
 
+    public void InvokeAction(string key)
+    {
+        switch (key)
+        {
+            case "export_settings": SettingsBackupDialog.OpenExport(); break;
+            case "import_settings": SettingsBackupDialog.OpenImport(); break;
+        }
+    }
+
     public void Save(IReadOnlyList<KeyValuePair<string, bool>> values)
     {
         var cfg = new ConfigFile();
@@ -206,7 +246,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 // A row that stays checked is not written, so a mode the file names (performance...) is kept.
                 cfg.SetValue("render", key, on ? FsrScaling.Name(FsrScaling.Quality) : "off");
             }
-            else cfg.SetValue("render", key, on);
+            else cfg.SetValue(SectionOf(key), key, on);
             GD.Print($"options: experimental {key} {(on ? "on" : "off")}");
         }
         var err = cfg.Save(Settings.UserConfig);

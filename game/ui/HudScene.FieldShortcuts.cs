@@ -105,12 +105,14 @@ public partial class HudScene
         {
             appFocused = true;
             Ms2Godot.Movement.MoveInput.WindowFocused = true;
+            TabOutAlertHost.SetFocused(true);
             if (what == NotificationApplicationFocusIn) SoundBuses.AppFocus(true);
         }
         if (what == NotificationApplicationFocusOut || what == NotificationWMWindowFocusOut)
         {
             appFocused = false;
             Ms2Godot.Movement.MoveInput.WindowFocused = false;
+            TabOutAlertHost.SetFocused(false);
             if (what == NotificationApplicationFocusOut) SoundBuses.AppFocus(false);
             keySides.Clear();
             skillCompact?.ClearHeldPrefix();

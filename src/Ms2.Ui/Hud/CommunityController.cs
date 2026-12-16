@@ -465,7 +465,8 @@ public sealed class CommunityController : UiController, IMessageBoxListener
     public void OnHomeBlockMemo(long id)
     {
         if (IsClosed || NoMovie || tab != 4 || HomeBlocks.FindById(id) is not { } h) return;
-        Host.Invoke(Host.Entity, "updateBanMemo", MailTexts.IdText(h.Id), h.Memo ?? "");
+        Host.Invoke(Host.Entity, "updateBanMemo", MailTexts.IdText(h.Id),
+            Ms2.Formats.Options.StreamerMode.MemoOrAddress(h.Memo, IsStreamerMode));
     }
 
     /// <summary>vfunc_buddy_14 (@0x1418d5e50): on tab 4 the list is rebuilt.</summary>
@@ -537,14 +538,15 @@ public sealed class CommunityController : UiController, IMessageBoxListener
     /// <summary>BuildBuddyRow (@0x1418d7b90). Building a row clears the entry's new mark (ConsumeIsNew).</summary>
     public Dictionary<string, object> BuddyRow(BuddyInfo b, int t)
     {
+        bool sm = IsStreamerMode;
         bool waiting = b.Waiting;
         bool on = b.Online && !waiting;
         string state;
-        if (on) state = b.Channel == 0 ? MapName(b.MapId) ?? "" : ClientFormat.Format(Common(0x60c), b.Channel, MapName(b.MapId) ?? "");
+        if (on) state = b.Channel == 0 || sm ? MapName(b.MapId) ?? "" : ClientFormat.Format(Common(0x60c), b.Channel, MapName(b.MapId) ?? "");
         else state = Common(waiting ? 0x60b : 0x60d);
         var row = new Dictionary<string, object>
         {
-            ["charname"] = b.Name,
+            ["charname"] = Ms2.Formats.Options.StreamerMode.PlayerName(b.Name, false, sm),
             ["buddysn"] = MailTexts.IdText(b.Id),
             ["imgpath"] = ProfileImagePath(b.CharacterId, b.ProfilePath),
             ["isWaiting"] = waiting ? 1 : 0,
@@ -557,28 +559,41 @@ public sealed class CommunityController : UiController, IMessageBoxListener
             ["isNew"] = b.ConsumeIsNew() ? 1 : 0,
             ["recv"] = t == 2 ? 1 : 0,
         };
-        if (t == 2) row["msg"] = b.Message;
-        else if (t == 1) { row["address"] = Address(b) ?? ""; row["todaymemo"] = b.TodayMemo; }
-        else row["memo"] = b.Memo;
+        if (t == 2) row["msg"] = Ms2.Formats.Options.StreamerMode.MemoOrAddress(b.Message, sm);
+        else if (t == 1)
+        {
+            row["address"] = Ms2.Formats.Options.StreamerMode.MemoOrAddress(Address(b), sm);
+            row["todaymemo"] = Ms2.Formats.Options.StreamerMode.MemoOrAddress(b.TodayMemo, sm);
+        }
+        else row["memo"] = Ms2.Formats.Options.StreamerMode.MemoOrAddress(b.Memo, sm);
         return row;
     }
 
     /// <summary>FUN_1418d8540: a nearby player's row; isBuddy when the book holds the character as a friend.</summary>
-    public Dictionary<string, object> NearbyRow(NearbyPlayer p, bool isNew) => new()
+    public Dictionary<string, object> NearbyRow(NearbyPlayer p, bool isNew)
     {
-        ["isPlayerInfo"] = true,
-        ["charname"] = p.Name,
-        ["buddysn"] = MailTexts.IdText(p.CharacterId),
-        ["isBuddy"] = Book.FindByAccount(p.CharacterId) is { IsFriend: true } ? 1 : 0,
-        ["isParty"] = IsPartyMember(p.CharacterId) ? 1 : 0,
-        ["imgpath"] = ProfileImagePath(p.CharacterId, p.PortraitPath),
-        ["charinfo"] = ClientFormat.Format(Common(0x20), (ushort)(short)p.Level, JobName(p.Job) ?? ""),
-        ["offline"] = 0,
-        ["address"] = p.Address ?? "",
-        ["todaymemo"] = p.TodayMemo ?? "",
-        ["isNew"] = isNew ? 1 : 0,
-        ["trophyTotal"] = p.Trophy.Combat + p.Trophy.Adventure + p.Trophy.Life,
-        ["homeVisitEnable"] = IsOtherCharacter(p.CharacterId),
-        ["isVIPGM"] = false,
-    };
+        bool sm = IsStreamerMode;
+        return new()
+        {
+            ["isPlayerInfo"] = true,
+            ["charname"] = Ms2.Formats.Options.StreamerMode.PlayerName(p.Name, false, sm),
+            ["buddysn"] = MailTexts.IdText(p.CharacterId),
+            ["isBuddy"] = Book.FindByAccount(p.CharacterId) is { IsFriend: true } ? 1 : 0,
+            ["isParty"] = IsPartyMember(p.CharacterId) ? 1 : 0,
+            ["imgpath"] = ProfileImagePath(p.CharacterId, p.PortraitPath),
+            ["charinfo"] = ClientFormat.Format(Common(0x20), (ushort)(short)p.Level, JobName(p.Job) ?? ""),
+            ["offline"] = 0,
+            ["address"] = Ms2.Formats.Options.StreamerMode.MemoOrAddress(p.Address, sm),
+            ["todaymemo"] = Ms2.Formats.Options.StreamerMode.MemoOrAddress(p.TodayMemo, sm),
+            ["isNew"] = isNew ? 1 : 0,
+            ["trophyTotal"] = p.Trophy.Combat + p.Trophy.Adventure + p.Trophy.Life,
+            ["homeVisitEnable"] = IsOtherCharacter(p.CharacterId),
+            ["isVIPGM"] = false,
+        };
+    }
+
+    public override void OnStreamerModeChanged()
+    {
+        if (!IsClosed && !NoMovie) BuildBuddyList(tab);
+    }
 }

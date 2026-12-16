@@ -3,9 +3,10 @@ namespace Ms2.Formats.Options;
 /// <summary>One line of a page of our own (<see cref="IOwnOptionTab"/>), top to bottom: a section header, a section line, a
 /// check box (its <see cref="Name"/> is the control's instance name, its <see cref="Text"/> the label), a choice dropdown
 /// (its <see cref="Name"/> is the dropdown's instance name, <see cref="Text"/> the label, <see cref="Items"/> the entries),
-/// a slider (with <see cref="Min"/>, <see cref="Max"/> and <see cref="Step"/>) or a note under the control before it
-/// (a text field named <see cref="Name"/>).</summary>
-public enum OwnRowKind { Header, Line, Check, Note, Choice, Slider }
+/// a slider (with <see cref="Min"/>, <see cref="Max"/> and <see cref="Step"/>), an action button
+/// (its <see cref="Name"/> is the button's instance name, its <see cref="Text"/> the label) or a note under
+/// the control before it (a text field named <see cref="Name"/>).</summary>
+public enum OwnRowKind { Header, Line, Check, Note, Choice, Slider, Button }
 
 public readonly record struct OwnRow(OwnRowKind Kind, string Name, string Text, string[] Items = null, float Min = 0f, float Max = 0f, float Step = 0f);
 
@@ -41,6 +42,8 @@ public interface IExperimentalStore
     int GetChoice(string key) => 0;
     /// <summary>The changed choice rows the player may change: stored and put in force.</summary>
     void SaveChoices(IReadOnlyList<KeyValuePair<string, int>> values) { }
+    /// <summary>Runs a button action on the page (for example <c>export_settings</c> or <c>import_settings</c>).</summary>
+    void InvokeAction(string key) { }
 }
 
 /// <summary>
@@ -54,8 +57,20 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
 {
     public const int Key = 17;
 
-    /// <summary>A check-box choice of the page: its settings key, check box, label and the note under it.</summary>
-    public readonly record struct Option(string Key, string Control, string Label, string Note);
+    /// <summary>A check-box choice of the page: its settings key, check box, label, the note under it, and its Reset default.</summary>
+    public readonly record struct Option(string Key, string Control, string Label, string Note, bool Default = false);
+
+    /// <summary>An action button on the page (invokes <see cref="IExperimentalStore.InvokeAction"/> when clicked).</summary>
+    public readonly record struct ActionItem(string Key, string Control, string Label, string Note);
+
+    /// <summary>Action buttons shown under the Settings backup section.</summary>
+    public static readonly ActionItem[] Actions =
+    {
+        new("export_settings", "m_exportSettings", "Export settings...",
+            "Save keybinds, UI layout, options and settings.cfg."),
+        new("import_settings", "m_importSettings", "Import settings...",
+            "Restore backup after saving a copy of current files."),
+    };
 
     /// <summary>A slider choice of the page: its settings key, slider control, label, note, range, snap step, default and unit.</summary>
     public readonly record struct SliderOption(string Key, string Control, string Label, string Note,
@@ -114,6 +129,35 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         {
             new Option("original_hit_shake", "m_originalHitShake", "Original enemy hit-shake",
                 "Original per-frame enemy jitter. Applies at once."),
+        }),
+        ("Tab-out alerts", new[]
+        {
+            new Option("alert_flash", "m_alertFlash", "Flash taskbar when tabbed out",
+                "Flashes the taskbar when unfocused. Applies at once.", Default: false),
+            new Option("alert_desktop", "m_alertDesktop", "Desktop notification when tabbed out",
+                "Shows an OS notice when unfocused. Applies at once.", Default: false),
+            new Option("alert_whisper", "m_alertWhisper", "Alert on whisper",
+                "Alerts on incoming whispers. Applies at once.", Default: true),
+            new Option("alert_party_invite", "m_alertPartyInvite", "Alert on party invite",
+                "Alerts on party invitations. Applies at once.", Default: true),
+            new Option("alert_trade_request", "m_alertTradeRequest", "Alert on trade request",
+                "Alerts on incoming trade requests. Applies at once.", Default: true),
+            new Option("alert_ready_check", "m_alertReadyCheck", "Alert on ready check",
+                "Alerts on party or dungeon ready checks. Applies at once.", Default: true),
+            new Option("alert_guild_invite", "m_alertGuildInvite", "Alert on guild invite",
+                "Alerts on guild invitations. Applies at once.", Default: true),
+            new Option("alert_own_death", "m_alertOwnDeath", "Alert on own death",
+                "Alerts when your character dies. Applies at once.", Default: true),
+        }),
+        ("Privacy", new[]
+        {
+            new Option("streamer_mode", "m_streamerMode", "Streamer mode",
+                "Hides names, whispers, guild and server. Applies at once.", Default: false),
+        }),
+        ("Updates", new[]
+        {
+            new Option("update_check", "m_updateCheck", "Check for client updates",
+                "Fetches release list once a day. Applies after a restart.", Default: false),
         }),
     };
 
@@ -206,7 +250,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             if (sliderShown == null || sliderShown[i]) count++;
         for (int i = 0; i < AllChoices.Length; i++)
             if (choiceShown == null || choiceShown[i]) count++;
-        var rows = new OwnRow[2 * totalSections - 1 + 2 * count];
+        int actionRows = Actions.Length > 0 ? 2 + 2 * Actions.Length : 0;
+        var rows = new OwnRow[2 * totalSections - 1 + 2 * count + actionRows];
         int n = 0, k = 0, sk = 0, sec = 0;
         for (int i = 0; i < Sections.Length; i++, sec++)
         {
@@ -236,6 +281,17 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 if (choiceShown != null && !choiceShown[ck++]) continue;
                 rows[n++] = new OwnRow(OwnRowKind.Choice, o.Control, o.Label, o.Items);
                 rows[n++] = new OwnRow(OwnRowKind.Note, NoteName(o.Control), o.Note);
+            }
+        }
+        if (Actions.Length > 0)
+        {
+            if (sec > 0) rows[n++] = new OwnRow(OwnRowKind.Line, null, null);
+            rows[n++] = new OwnRow(OwnRowKind.Header, null, "Settings backup");
+            for (int i = 0; i < Actions.Length; i++)
+            {
+                var a = Actions[i];
+                rows[n++] = new OwnRow(OwnRowKind.Button, a.Control, a.Label);
+                rows[n++] = new OwnRow(OwnRowKind.Note, NoteName(a.Control), a.Note);
             }
         }
         return rows;
@@ -288,6 +344,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
     public static IReadOnlyList<Option> Options => All;
     /// <summary>Every slider choice of the page, shown or not.</summary>
     public static IReadOnlyList<SliderOption> Sliders => AllSliders;
+    /// <summary>The default value of <paramref name="key"/> (what Reset restores).</summary>
+    public static bool DefaultOf(string key) => All[IndexOf(key)].Default;
     /// <summary>Every multi-value choice of the page, shown or not.</summary>
     public static IReadOnlyList<ChoiceOption> Choices => AllChoices;
     /// <summary>Whether this page has a row for <paramref name="key"/> (<see cref="IExperimentalStore.Shown"/>).</summary>
@@ -470,17 +528,36 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         Array.Copy(choiceStored, choiceValues, choiceValues.Length);
     }
 
-    /// <summary>Reset: every row the player may change goes back to off / default.</summary>
+    /// <summary>Reset: every row the player may change goes back to its default (0 for choices).</summary>
     public override void ResetToDefaults()
     {
         Load();
         for (int i = 0; i < All.Length; i++)
-            if (locks[i] == null) values[i] = false;
+            if (locks[i] == null) values[i] = All[i].Default;
         for (int i = 0; i < AllSliders.Length; i++)
             if (sliderLocks[i] == null) sliderValues[i] = AllSliders[i].Default;
         for (int i = 0; i < AllChoices.Length; i++)
             if (choiceLocks[i] == null) choiceValues[i] = 0;
         if (Active) FillControls();
+    }
+
+    /// <summary>Handles clicks on our own tab's action buttons (<c>OnOwnAction</c>).</summary>
+    public override int OnMovieCall(string method, object[] args)
+    {
+        if (string.Equals(method, "OnOwnAction", StringComparison.OrdinalIgnoreCase) && args != null && args.Length > 0)
+        {
+            string name = args[0]?.ToString() ?? "";
+            for (int i = 0; i < Actions.Length; i++)
+            {
+                if (string.Equals(Actions[i].Control, name, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(Actions[i].Key, name, StringComparison.OrdinalIgnoreCase))
+                {
+                    store.InvokeAction(Actions[i].Key);
+                    return 1;
+                }
+            }
+        }
+        return 0;
     }
 
     /// <summary>OK / Apply: the changed rows are stored; unchanged ones are not written.</summary>

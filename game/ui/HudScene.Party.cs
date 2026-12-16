@@ -143,6 +143,7 @@ public partial class HudScene
             DungeonName = id => tables.FieldEnteranceName(id),
             OpenMeratMarket = () => OpenMeratMarket(),                                          // CUIService::FUN_141add880 (uiservice.cpp:1437)
             SearchMeratMarket = search => OpenMeratMarketSearch(search),                        // UIMeratMarketDialog::SearchByText (uimeratmarketdialog.cpp:6551)
+            DungeonReadyCheckShown = dungeon => TabOutAlertHost.Notify(Ms2.Formats.Options.TabOutAlertEvent.ReadyCheck, dungeon),
         };
         if (live != null) live.DungeonRoomName = id => tables.FieldEnteranceName(id);          // CStringTable::FUN_141811980(0x14, id): reward notice kind 4
         Action<Ms2.Net.Packets.DungeonMatchError> matchError = notices.OnDungeonMatchError;
@@ -198,6 +199,7 @@ public partial class HudScene
             Notice = SystemNoticeText,                          // ShowSystemNotice(text, 1, 1)
             PlaySound = key => FieldAudio.Instance?.PlayUi(key),
             Send = PartySend,
+            ReadyCheckShown = () => TabOutAlertHost.Notify(Ms2.Formats.Options.TabOutAlertEvent.ReadyCheck),
         };
         Action<PartyNote> noted = notices.OnNoted;
         Action<PartyVote> voteStarted = v => votes.OnStarted(book, v);

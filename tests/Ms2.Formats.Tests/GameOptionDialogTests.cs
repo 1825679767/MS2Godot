@@ -163,7 +163,7 @@ public class GameOptionDialogTests
         public readonly List<string> NumberSaves = new();
         public readonly HashSet<string> Hidden = new();
         public int Reads;
-        public bool Get(string key) { Reads++; return Values.GetValueOrDefault(key); }
+        public bool Get(string key) { Reads++; return Values.TryGetValue(key, out var v) ? v : ExperimentalOptionPage.DefaultOf(key); }
         public float GetNumber(string key) { Reads++; return Numbers.TryGetValue(key, out var v) ? v : ExperimentalOptionPage.DefaultNumber(key); }
         public string Lock(string key) => Locks.GetValueOrDefault(key);
         public bool Shown(string key) => !Hidden.Contains(key);
@@ -247,8 +247,9 @@ public class GameOptionDialogTests
         foreach (var o in ExperimentalOptionPage.Options)
             Assert.That(o.Note, Does.EndWith(o.Key switch
             {
-                "path_tracing" => "Applies after a restart.",
-                "fsr" or "hdr_output" or "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file" or "screenshot_png" or "original_hit_shake" => "Applies at once.",
+                "path_tracing" or "update_check" => "Applies after a restart.",
+                "fsr" or "hdr_output" or "streamer_mode" or "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file" or "screenshot_png" or "original_hit_shake" => "Applies at once.",
+                var k when k.StartsWith("alert_", StringComparison.Ordinal) => "Applies at once.",
                 _ => "Applies on the next map.",
             }), o.Key);
 

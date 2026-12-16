@@ -231,6 +231,28 @@ public static class GameOptions
     /// <summary>Whether the options were read yet (asking <see cref="Current"/> reads them).</summary>
     public static bool IsLoaded => current != null;
 
+    /// <summary>
+    /// Drops cached <c>GameOption.xml</c>, account and character documents after a settings import and reloads them
+    /// from disk, notifying live listeners (such as gamepad state) if changed.
+    /// </summary>
+    public static void ReloadAfterImport()
+    {
+        bool prevPadUse = gamePad.Use;
+        lock (loadGate)
+        {
+            current = null;
+            doc = null;
+        }
+        characterDoc = null;
+        accountDoc = null;
+        loadedHas = false;
+        loadedAccount = 0;
+        loadedCharacter = 0;
+        EnsureLoaded();
+        EnsureCharacter();
+        if (prevPadUse != gamePad.Use) GamepadEnabledChanged?.Invoke(gamePad.Use);
+    }
+
     /// <summary>The options, loaded on first use.</summary>
     public static GameOption Current
     {

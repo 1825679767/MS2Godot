@@ -84,6 +84,7 @@ public partial class GameFlow : Node
         Ui.TooltipLayer.Ensure(this);      // GFxManager's init loads the one tooltip movie (LoadTooltipMovie, gfxmanager.cpp:135)
         Ui.MouseCursorLayer.Ensure(this);  // and then the cursor movie (LoadMouseCursorMovie, gfxmanager.cpp:137)
         Ui.FrontEndPadLayer.Ensure(this);  // gamepad navigation & virtual cursor across front-end scenes
+        Ui.StreamerModeBadge.Ensure(this); // corner badge when Streamer mode is on (Experimental options)
         UiAudio.Ensure(this);              // the UI sounds' players, which outlive every field (PlaySystemSound's FMOD channels)
         Session.Reset();
         Session.GameScene = GameScene;
@@ -227,7 +228,13 @@ public partial class GameFlow : Node
             DisplayNative.RestoreDisplayMode();
         }
         else if (what == NotificationApplicationFocusIn || what == NotificationApplicationFocusOut)
-            SoundBuses.AppFocus(what == NotificationApplicationFocusIn);   // WM_ACTIVATEAPP's sound side (windowservice.cpp:801-831)
+        {
+            bool focused = what == NotificationApplicationFocusIn;
+            TabOutAlertHost.SetFocused(focused);
+            SoundBuses.AppFocus(focused);   // WM_ACTIVATEAPP's sound side (windowservice.cpp:801-831)
+        }
+        else if (what == NotificationWMWindowFocusIn || what == NotificationWMWindowFocusOut)
+            TabOutAlertHost.SetFocused(what == NotificationWMWindowFocusIn);
     }
 
     public override void _ExitTree()

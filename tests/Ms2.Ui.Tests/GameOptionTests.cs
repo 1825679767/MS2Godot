@@ -233,8 +233,9 @@ public class GameOptionTests
         public readonly Dictionary<string, string> Locks = new();
         public readonly List<string> Saves = new();
         public readonly List<string> NumberSaves = new();
+        public readonly List<string> Actions = new();
         public int Reads;
-        public bool Get(string key) { Reads++; return Values.GetValueOrDefault(key); }
+        public bool Get(string key) { Reads++; return Values.TryGetValue(key, out var v) ? v : ExperimentalOptionPage.DefaultOf(key); }
         public float GetNumber(string key) { Reads++; return Numbers.TryGetValue(key, out var v) ? v : ExperimentalOptionPage.DefaultNumber(key); }
         public string Lock(string key) => Locks.GetValueOrDefault(key);
         public void Save(IReadOnlyList<KeyValuePair<string, bool>> values)
@@ -245,6 +246,7 @@ public class GameOptionTests
         {
             foreach (var (k, v) in values) { Numbers[k] = v; NumberSaves.Add($"{k}={v:0}"); }
         }
+        public void InvokeAction(string key) => Actions.Add(key);
     }
 
     /// <summary>Our Experimental page is one more page list entry after the client's five (the account group keeps its
@@ -325,6 +327,18 @@ public class GameOptionTests
             Assert.That(c.GetText(ExperimentalOptionPage.LabelName(s.Control)), Is.EqualTo(s.Label));
             Assert.That(c.GetValue(s.Control), Is.EqualTo(s.Default));
         }
+        // settings backup buttons exist, notes fit, and clicks dispatch to IExperimentalStore.InvokeAction
+        var evCls = h.RT.GetClass("flash.events.Event");
+        foreach (var act in ExperimentalOptionPage.Actions)
+        {
+            var btn = h.Invoke(h.Entity, "getTabChild", act.Control, -1);
+            Assert.That(Rt.IsNullish(btn), Is.False, act.Control + " created");
+            Assert.That(Rt.ToString(h.Get(btn, "label")), Is.EqualTo(act.Label));
+            var note = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName(act.Control), -1);
+            Assert.That(Rt.ToNumber(h.Get(note, "textWidth")), Is.LessThan(Rt.ToNumber(h.Get(note, "width")) - 4), act.Key + " note fits");
+            h.Invoke(btn, "dispatchEvent", h.RT.Construct(evCls, new object[] { "buttonClick", false, false }));
+        }
+        Assert.That(store.Actions, Is.EqualTo(new[] { "export_settings", "import_settings" }));
         foreach (var ch in ExperimentalOptionPage.Choices)
         {
             var dd = h.Invoke(h.Entity, "getTabChild", ch.Control, -1);
@@ -412,9 +426,9 @@ public class GameOptionTests
         Assert.That(settledBytes, Is.Zero, "idle Update() stays 0 bytes after slider settles");
     }
 
-    /// <summary>When the Experimental page grows past 524px, BuildOwnTab sizes the dynamic GameOptionTab so
-    /// GameOptionTab.scrollBarEnable() activates m_scrollBar and scrolling reaches the bottom Combat readability dropdowns
-    /// (and any later section).</summary>
+    /// <summary>When the Experimental page grows past 524px, BuildOwnTab sizes the dynamic GameOptionTab via setSize
+    /// so GameOptionTab.scrollBarEnable() activates m_scrollBar and scrolling reaches the bottom Combat readability
+    /// dropdowns and Settings backup buttons.</summary>
     [Test]
     [GameData]
     public void ExperimentalTabEnablesScrollbarAndScrollsToBottomSection()
@@ -440,12 +454,15 @@ public class GameOptionTests
         double tabY = Rt.ToNumber(h.Get(tab, "y"));
         var scaleDd = h.Invoke(h.Entity, "getTabChild", "m_damageTextScale", -1);
         var cbDd = h.Invoke(h.Entity, "getTabChild", "m_colourBlind", -1);
+        var lastBtn = h.Invoke(h.Entity, "getTabChild", "m_importSettings", -1);
         Assert.That(scaleDd, Is.Not.Null, "m_damageTextScale dropdown present");
         Assert.That(cbDd, Is.Not.Null, "m_colourBlind dropdown present");
+        Assert.That(lastBtn, Is.Not.Null, "m_importSettings button present");
         Assert.That(tabY + Rt.ToNumber(h.Get(scaleDd, "y")), Is.InRange(0, 500), "scrolling brings m_damageTextScale inside viewport");
         Assert.That(tabY + Rt.ToNumber(h.Get(cbDd, "y")), Is.InRange(0, 500), "scrolling brings m_colourBlind inside viewport");
+        Assert.That(tabY + Rt.ToNumber(h.Get(lastBtn, "y")), Is.InRange(0, 500), "scrolling brings Settings backup buttons inside viewport");
         // Verify the bottom-most interactive control on ExperimentalOptionPage also scrolls into view
-        var lastCtrlName = page.Rows.Last(r => r.Kind is OwnRowKind.Check or OwnRowKind.Choice or OwnRowKind.Slider).Name;
+        var lastCtrlName = page.Rows.Last(r => r.Kind is OwnRowKind.Check or OwnRowKind.Choice or OwnRowKind.Slider or OwnRowKind.Button).Name;
         var lastCtrl = h.Invoke(h.Entity, "getTabChild", lastCtrlName, -1);
         Assert.That(tabY + Rt.ToNumber(h.Get(lastCtrl, "y")), Is.InRange(0, 500), $"scrolling brings {lastCtrlName} inside viewport");
         // Selecting a choice via the movie dropdown updates the page and saves cleanly

@@ -364,6 +364,20 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         if (!set.SlotLock) LoadKeySetting(set.KeySettingName);
     }
 
+    /// <summary>Streamer mode: hides own character name in the bottom HUD nameplate.</summary>
+    public Func<bool> StreamerMode;
+
+    string ShownPlayerName() =>
+        Ms2.Formats.Options.StreamerMode.PlayerName(Pc.NameWithTitle, isSelf: true, StreamerMode?.Invoke() ?? IsStreamerMode);
+
+    public override void OnStreamerModeChanged() => RefreshName();
+
+    /// <summary>Refreshes the displayed own character name when Streamer mode toggles.</summary>
+    public void RefreshName()
+    {
+        if (PlayerInfo is { } pi) Host.Invoke(pi, "setName", ShownPlayerName());
+    }
+
     /// <summary>InitPlayerInfo (uimainplayerinfo.cpp:1394): m_playerInfo visible, then init(obj).</summary>
     void InitPlayerInfo()
     {
@@ -375,7 +389,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
             ("level", (uint)Pc.Level),
             ("jobCode", (uint)Pc.SubJob),
             ("jobName", Model.Tables.JobName(Pc.SubJob)),
-            ("name", Pc.NameWithTitle),
+            ("name", ShownPlayerName()),
             ("curHP", Pc.HpCur),
             ("curSP", (uint)Pc.SpCur),
             ("curEP", (uint)Pc.EpCur),
@@ -383,7 +397,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
             ("battle", Pc.Battle ? 1 : 0),
             ("maxHP", Pc.HpMax),
             ("maxSP", (uint)Pc.SpMax)));
-        Host.Invoke(pi, "setName", Pc.NameWithTitle);      // UpdateName
+        Host.Invoke(pi, "setName", ShownPlayerName());      // UpdateName
     }
 
     /// <summary>
@@ -463,7 +477,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
             case StatusEvent.Sp: Host.Invoke(pi, "setSP", (uint)Pc.SpCur, (uint)Pc.SpMax); break;
             case StatusEvent.Ep: Host.Invoke(pi, "setEP", (uint)prevEp, (uint)Pc.EpCur, (uint)Pc.EpMax); prevEp = Pc.EpCur; break;
             case StatusEvent.Job: Host.Invoke(pi, "setJob", (uint)Pc.SubJob, Model.Tables.JobName(Pc.SubJob)); break;
-            case StatusEvent.Name: Host.Invoke(pi, "setName", Pc.NameWithTitle); break;
+            case StatusEvent.Name: Host.Invoke(pi, "setName", ShownPlayerName()); break;
             case StatusEvent.Level: Host.Invoke(pi, "setLevel", (uint)Pc.Level); break;
             case StatusEvent.Riding: OnRiding(Pc.Riding); break;
         }

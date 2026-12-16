@@ -521,6 +521,172 @@ public static class Settings
         return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("render", key) ? Source.LocalCfg : Source.Player;
     }
 
+    /// <summary>The <see cref="Source"/> of a non-render config flag under <paramref name="section"/>/<paramref name="key"/>.</summary>
+    public static Source SourceOfCfgFlag(string section, string key)
+    {
+        var local = new ConfigFile();
+        return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey(section, key) ? Source.LocalCfg : Source.Player;
+    }
+
+    // ---- [alerts]: tab-out taskbar flash and desktop notifications (Experimental options page) -----------------------
+
+    /// <summary>Flash the taskbar when an alert event occurs while the window is unfocused or minimized (default off).</summary>
+    public static bool AlertFlash
+    {
+        get => alertFlash ??= CfgFlag("alerts", "alert_flash", false);
+        set => alertFlash = value;
+    }
+    static bool? alertFlash;
+
+    /// <summary>Show an OS desktop notification on tab-out alert events (default off; flash only by default).</summary>
+    public static bool AlertDesktop
+    {
+        get => alertDesktop ??= CfgFlag("alerts", "alert_desktop", false);
+        set => alertDesktop = value;
+    }
+    static bool? alertDesktop;
+
+    public static bool AlertWhisper
+    {
+        get => alertWhisper ??= CfgFlag("alerts", "alert_whisper", true);
+        set => alertWhisper = value;
+    }
+    static bool? alertWhisper;
+
+    public static bool AlertPartyInvite
+    {
+        get => alertPartyInvite ??= CfgFlag("alerts", "alert_party_invite", true);
+        set => alertPartyInvite = value;
+    }
+    static bool? alertPartyInvite;
+
+    public static bool AlertTradeRequest
+    {
+        get => alertTradeRequest ??= CfgFlag("alerts", "alert_trade_request", true);
+        set => alertTradeRequest = value;
+    }
+    static bool? alertTradeRequest;
+
+    public static bool AlertReadyCheck
+    {
+        get => alertReadyCheck ??= CfgFlag("alerts", "alert_ready_check", true);
+        set => alertReadyCheck = value;
+    }
+    static bool? alertReadyCheck;
+
+    public static bool AlertGuildInvite
+    {
+        get => alertGuildInvite ??= CfgFlag("alerts", "alert_guild_invite", true);
+        set => alertGuildInvite = value;
+    }
+    static bool? alertGuildInvite;
+
+    public static bool AlertOwnDeath
+    {
+        get => alertOwnDeath ??= CfgFlag("alerts", "alert_own_death", true);
+        set => alertOwnDeath = value;
+    }
+    static bool? alertOwnDeath;
+
+    // ---- [privacy]: streamer mode (Experimental options page) ------------------------------------------------------
+
+    /// <summary>Raised when <see cref="StreamerMode"/> changes value so open UI and name tags update at once.</summary>
+    public static event System.Action<bool> StreamerModeChanged;
+
+    /// <summary>Hides player names, whisper/guild chat text, and login/character server info on screen (default off).</summary>
+    public static bool StreamerMode
+    {
+        get => streamerMode ??= CfgFlag("privacy", "streamer_mode", false);
+        set
+        {
+            bool prev = StreamerMode;
+            streamerMode = value;
+            if (prev != value) StreamerModeChanged?.Invoke(value);
+        }
+    }
+    static bool? streamerMode;
+
+    // ---- [updates]: daily GitHub release check (Experimental options page) -----------------------------------------
+
+    /// <summary>Check GitHub releases at launcher/login start, at most once per day (opt-in, default off).</summary>
+    public static bool UpdateCheck
+    {
+        get => updateCheck ??= CfgFlag("updates", "update_check", false);
+        set => updateCheck = value;
+    }
+    static bool? updateCheck;
+
+    /// <summary>Snapshot of the current tab-out alert switches.</summary>
+    public static Ms2.Formats.Options.TabOutAlertConfig TabOutAlertConfig() => new(
+        Flash: AlertFlash,
+        DesktopNotify: AlertDesktop,
+        Whisper: AlertWhisper,
+        PartyInvite: AlertPartyInvite,
+        TradeRequest: AlertTradeRequest,
+        ReadyCheck: AlertReadyCheck,
+        GuildInvite: AlertGuildInvite,
+        OwnDeath: AlertOwnDeath);
+
+    /// <summary>
+    /// Clears cached <c>user://settings.cfg</c> values after an import so subsequent reads reflect the restored file,
+    /// notifies listeners if live flags (such as Streamer Mode) changed, and reapplies live renderer settings.
+    /// Maintenance note: whenever a new cached static field is added to <see cref="Settings"/>, reset it here too so
+    /// Settings Import refreshes it without requiring a restart.
+    /// </summary>
+    public static void ReloadFromDisk()
+    {
+        bool prevStreamer = StreamerMode;
+        bakedNpc = null;
+        bakedRemote = null;
+        rtShadows = null;
+        rtAo = null;
+        pathTracingNext = null;
+        ptRayReconstruction = null;
+        ptRrUpscale = null;
+        ptEffectGlow = null;
+        fsr = null;
+        fsrSharpness = null;
+        dayNight = null;
+        lampShadows = null;
+        nightBrightness = null;
+        hdrOutput = null;
+        hdrPeakNits = null;
+        hdrPaperWhiteNits = null;
+        screenshotPng = null;
+        photoModeRadius = null;
+        damageTextScale = null;
+        colourBlind = null;
+        originalHitShake = null;
+        alertFlash = null;
+        alertDesktop = null;
+        alertWhisper = null;
+        alertPartyInvite = null;
+        alertTradeRequest = null;
+        alertReadyCheck = null;
+        alertGuildInvite = null;
+        alertOwnDeath = null;
+        streamerMode = null;
+        updateCheck = null;
+        ReloadChatOptions();
+
+        bool nextStreamer = StreamerMode;
+        if (prevStreamer != nextStreamer) StreamerModeChanged?.Invoke(nextStreamer);
+        RendererSettings.ApplyFsr();
+        RendererSettings.ApplyColourBlind();
+        NotifyChatOptionsChanged();
+    }
+
+    static bool CfgFlag(string section, string key, bool otherwise)
+    {
+        foreach (var path in new[] { "res://local.cfg", UserConfig })
+        {
+            var cfg = new ConfigFile();
+            if (cfg.Load(path) != Error.Ok || !cfg.HasSectionKey(section, key)) continue;
+            return cfg.GetValue(section, key).AsBool();
+        }
+        return otherwise;
+    }
+
     static bool RenderFlag(string key, bool otherwise) =>
         Flag(RenderFlagEnv(key) ?? throw new System.ArgumentException("no [render] flag " + key), "render", key, otherwise);
 

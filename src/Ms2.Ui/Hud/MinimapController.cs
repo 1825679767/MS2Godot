@@ -284,21 +284,27 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
 
     /// <summary>The text tooltip of another player's dot (s_tooltip_todayword of the name and the motto). The text tooltip
     /// draws html, so the two are another player's text shown as typed (<see cref="PlayerText.Escape"/>).</summary>
-    internal static string OtherPlayerTip(GameTables tables, OtherPlayer p) =>
-        Ms2.Quest.ClientFormat.Format(tables.Common("s_tooltip_todayword"), PlayerText.Escape(p.Name), PlayerText.Escape(p.TodayMemo));
+    internal static string OtherPlayerTip(GameTables tables, OtherPlayer p, bool streamerMode = false) =>
+        Ms2.Quest.ClientFormat.Format(tables.Common("s_tooltip_todayword"),
+            PlayerText.Escape(Ms2.Formats.Options.StreamerMode.PlayerName(p.Name, false, streamerMode)),
+            PlayerText.Escape(Ms2.Formats.Options.StreamerMode.MemoOrAddress(p.TodayMemo, streamerMode)));
 
     void CreateOther(OtherPlayer p)
     {
         // BuildPlayerData @0x141a3bda0 (uiminimapentity.cpp:2205-2222)
-        string tip = OtherPlayerTip(Model.Tables, p);
+        bool sm = IsStreamerMode;
+        string tip = OtherPlayerTip(Model.Tables, p, sm);
         Host.Invoke("createPlayer", Host.Obj(("imgpath", p.Image ?? ""), ("charid", CharId(p.CharacterId)),
             ("tooltipData", Host.Obj(("className", "export_common_tooltip_tooltipText"), ("id", tip), ("align", "bottomLeft"),
                 ("onDelay", 300), ("offDelay", 60000)))));
         p.Visible = true;
         UpdateOtherPlayer(p);
         var other = p;
-        p.UserFunction ??= a => OnUserFunction(a, () => BuildTooltip(Host.Obj(), other.Name));
-        p.Clip = Create("other", p.State, p.Layer, p.Name ?? "", false, false, false, p.Position(), true, userFunction: p.UserFunction);
+        p.UserFunction ??= a => OnUserFunction(a, () => BuildTooltip(Host.Obj(),
+            Ms2.Formats.Options.StreamerMode.PlayerName(other.Name, false, IsStreamerMode)));
+        p.Clip = Create("other", p.State, p.Layer,
+            Ms2.Formats.Options.StreamerMode.PlayerName(p.Name, false, sm),
+            false, false, false, p.Position(), true, userFunction: p.UserFunction);
     }
 
     /// <summary>
@@ -433,16 +439,34 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
     {
         if (Host?.Entity == null) return;
         var f = Model.Field;
+        bool sm = IsStreamerMode;
         string chPrefix = Model.Tables.Common("s_word_ch") ?? "";
         var rows = new List<object>();
         int selected = 0;
         foreach (var id in f.Channels)
         {
-            string label = $"{chPrefix} {id}";   // StringFormat("{0} {1}", GetStringCommon(0x579), id)
+            string label = Ms2.Formats.Options.StreamerMode.ChannelLabel($"{chPrefix} {id}", sm);   // StringFormat("{0} {1}", GetStringCommon(0x579), id)
             if (id == f.Channel) selected = rows.Count;
             rows.Add(new Dictionary<string, object> { ["id"] = id, ["label"] = label, ["labelDropdown"] = label });
         }
-        Host.Invoke("buildChannelList", rows, selected, chPrefix, ChannelGroupName ?? "");
+        Host.Invoke("buildChannelList", rows, selected, sm ? "" : chPrefix, Ms2.Formats.Options.StreamerMode.ChannelGroup(ChannelGroupName, sm));
+    }
+
+    public override void OnStreamerModeChanged()
+    {
+        Notify();
+        if (Host?.Entity == null) return;
+        bool sm = IsStreamerMode;
+        for (int i = 0; i < others.Count; i++)
+        {
+            var p = others[i];
+            if (p.Clip != null)
+            {
+                Host.Invoke("removeEntity", p.Clip, CharId(p.CharacterId));
+                p.Clip = null;
+                CreateOther(p);
+            }
+        }
     }
 
     /// <summary>UIMinimapDialog::ApplySelectedChannel @0x141a44ed0: the movie's setSelectedChannel with m_channel.</summary>

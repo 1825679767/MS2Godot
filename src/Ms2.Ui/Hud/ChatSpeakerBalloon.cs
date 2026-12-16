@@ -42,6 +42,8 @@ public sealed class ChatSpeakerBalloon
     public Action<ChatBalloonController.Actor> SpeakerTurn;
     /// <summary>The ChatBalloonDistance constant.</summary>
     public float Distance = 2000;
+    /// <summary>Streamer mode: suppresses guild chat balloons.</summary>
+    public Func<bool> StreamerMode;
 
     public ChatSpeakerBalloon(ChatBalloonController balloons) => this.balloons = balloons;
 
@@ -60,6 +62,7 @@ public sealed class ChatSpeakerBalloon
     /// <summary>UIMessengerBrowser::ShowChatBalloon(name, text, type): 1 when taken, 0 when not.</summary>
     public int Show(string name, string text, int type)
     {
+        if (Ms2.Formats.Options.StreamerMode.SuppressChatBalloon(type, StreamerMode?.Invoke() == true)) return 0;
         var me = LocalPlayer();
         if (me == null) return 0;
         var speaker = FindPc(name ?? "");

@@ -70,9 +70,18 @@ public partial class LauncherScene : Control
         Theme = MakeTheme();
         Build();
         RebuildRows();
+        StreamerModeBadge.Ensure(this);
+        if (Settings.UpdateCheck) AddChild(new UpdateNoticeBanner { Name = "UpdateNoticeBanner" });
+        Settings.StreamerModeChanged += OnStreamerModeChanged;
         single.GrabFocus();
         FrontEndPadLayer.Ensure(this);
         if (shotDir != null) { DirAccess.MakeDirRecursiveAbsolute(shotDir); _ = ShotScript(); }
+    }
+
+    void OnStreamerModeChanged(bool on)
+    {
+        if (on && overlay != null && overlay.Visible && editingIndex >= 0) CloseDialog();
+        RebuildRows();
     }
 
     // ---- layout ------------------------------------------------------------------------------------------------------
@@ -244,10 +253,13 @@ public partial class LauncherScene : Control
         box.AddThemeConstantOverride("separation", 8);
         rowsBox.AddChild(box);
 
-        var name = new Label { Text = entry.Name, ClipText = true, CustomMinimumSize = new Vector2(200, 0), TooltipText = entry.Name, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        bool sm = Settings.StreamerMode;
+        string shownName = Ms2.Formats.Options.StreamerMode.WorldName(entry.Name, sm);
+        string shownAddress = Ms2.Formats.Options.StreamerMode.ServerAddress(entry.Address, sm);
+        var name = new Label { Text = shownName, ClipText = true, CustomMinimumSize = new Vector2(200, 0), TooltipText = shownName, SizeFlagsHorizontal = SizeFlags.ExpandFill };
         box.AddChild(name);
 
-        var address = new Label { Text = entry.Address, ClipText = true, CustomMinimumSize = new Vector2(170, 0) };
+        var address = new Label { Text = shownAddress, ClipText = true, CustomMinimumSize = new Vector2(170, 0) };
         address.AddThemeColorOverride("font_color", MutedColor);
         box.AddChild(address);
 
@@ -308,6 +320,7 @@ public partial class LauncherScene : Control
 
     public override void _ExitTree()
     {
+        Settings.StreamerModeChanged -= OnStreamerModeChanged;
         generation++;
         life.Cancel();
     }
@@ -356,6 +369,11 @@ public partial class LauncherScene : Control
     void OpenEditDialog(int index)
     {
         if (index < 0 || index >= store.Count) return;
+        if (Settings.StreamerMode)
+        {
+            summary.Text = "Disable Streamer Mode in Options to view or edit saved server addresses.";
+            return;
+        }
         var entry = store.Entries[index];
         editingIndex = index;
         dialogTitle.Text = "Edit server";

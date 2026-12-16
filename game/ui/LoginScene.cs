@@ -67,6 +67,9 @@ public partial class LoginScene : Control
         model = new UiModel(GameTables.Shared(assets.Packs, assets.Language));
         AddScene();
         FrontEndPadLayer.Ensure(this);
+        StreamerModeBadge.Ensure(this);
+        if (Settings.UpdateCheck) AddChild(new UpdateNoticeBanner { Name = "UpdateNoticeBanner" });
+        Settings.StreamerModeChanged += OnStreamerModeChanged;
         // the client sizes every movie to the back buffer: on a window resize the backdrop runs onResize
         // (GFxMovieBackground::vfunc_16) and the open dialogs align again (UIDialog::vfunc_43 -> alignment)
         GetViewport().SizeChanged += QueueRelayout;
@@ -74,8 +77,19 @@ public partial class LoginScene : Control
 
     public override void _ExitTree()
     {
+        Settings.StreamerModeChanged -= OnStreamerModeChanged;
         CloseServerList();
         GetViewport().SizeChanged -= QueueRelayout;
+    }
+
+    void OnStreamerModeChanged(bool on)
+    {
+        if (on && dialog != null && Controller.Host?.Entity != null)
+        {
+            var idField = Controller.Host.Child("m_inputID");
+            if (idField != null) Controller.Host.Set(idField, "text", "");
+        }
+        if (ServerList != null && !ServerList.IsClosed) ServerList.BuildServerList();
     }
 
     bool relayoutQueued;
@@ -201,7 +215,7 @@ public partial class LoginScene : Control
     void OpenLoginDialog()
     {
         if (dialog != null) return;
-        Controller.SavedId = GameOptions.Current.ConnectOption.UserName ?? "";   // OnLoadComplete: no id given at start-up, so GameOption's saved id
+        Controller.SavedId = Ms2.Formats.Options.StreamerMode.LoginSavedId(GameOptions.Current.ConnectOption.UserName ?? "", Settings.StreamerMode);   // OnLoadComplete: no id given at start-up, so GameOption's saved id
         dialog = new MovieDialog(assets, Controller, model, window);
         AddChild(dialog);
     }
@@ -239,6 +253,7 @@ public partial class LoginScene : Control
             ConnectRequested = onConnect,
             EndPopdownToCharacters = onEnterCharacters,
             EndPopdownToLogin = onBackToLogin,
+            StreamerMode = static () => Settings.StreamerMode,
         };
         c.ReceiveServerList(list);
         if (Ms2Godot.Net.LiveSession.LiveCheck)

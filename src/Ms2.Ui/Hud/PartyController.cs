@@ -224,6 +224,12 @@ public sealed class PartyController : UiController
         foreach (var m in Party.Members) UpdateMember(m, 0x180);
     }
 
+    public override void OnStreamerModeChanged()
+    {
+        if (!Party.IsInParty || Host?.Entity == null) return;
+        foreach (var m in Party.Members) UpdateMember(m, 0xa0);
+    }
+
     /// <summary>AddMember @0x141a752a0 (:456).</summary>
     public void AddMember(PartyMember m)
     {
@@ -262,10 +268,11 @@ public sealed class PartyController : UiController
     public Dictionary<string, object> MemberObject(PartyMember m, int flags)
     {
         var u = m.User;
+        bool sm = IsStreamerMode;
         var o = new Dictionary<string, object>();
         if ((flags & 8) != 0) o["level"] = (int)u.Level;
         if ((flags & 4) != 0) o["job"] = u.Job;
-        if ((flags & 0x20) != 0) o["name"] = u.Name;
+        if ((flags & 0x20) != 0) o["name"] = Ms2.Formats.Options.StreamerMode.PlayerName(u.Name, u.CharacterId == SelfCharacterId, sm);
         if ((flags & 2) != 0)
         {
             o["hp"] = u.Hp;
@@ -282,7 +289,9 @@ public sealed class PartyController : UiController
         }
         if ((flags & 0x80) != 0)
         {
-            string chName = u.Channel == 0 ? Common("s_party_ch_dungeon") : Format(Common("s_party_ch"), u.Channel);
+            string chName = u.Channel == 0
+                ? Common("s_party_ch_dungeon")
+                : Ms2.Formats.Options.StreamerMode.ChannelLabel(Format(Common("s_party_ch"), u.Channel), sm);
             string diff = "";
             if (Party.Find(SelfCharacterId) is { } mine)
             {

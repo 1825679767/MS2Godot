@@ -13,7 +13,11 @@ public abstract class UiController
     /// <summary>The guide's wrapper of this dialog (<see cref="Guide.GuideControllerDialog.Of"/>), made once.</summary>
     internal Guide.GuideControllerDialog GuideDialog;
     public UiModel Model => Host.Model;
+    protected bool IsStreamerMode => Host?.Model?.IsStreamerMode == true;
     protected PlayerState Pc => Host.Model.Player;
+
+    /// <summary>Called when Streamer Mode toggles so any open controller can re-render redacted text live.</summary>
+    public virtual void OnStreamerModeChanged() { }
 
     /// <summary>The movie file name without extension ("UI" + GetTypeName(), lower case).</summary>
     public abstract string Movie { get; }

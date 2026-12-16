@@ -139,7 +139,7 @@ public sealed class GameOptionController : UiController, IOptionTab
     // follow its spacing: line to header 9, header to control 29 (header 93, check 143 less the slider row), control to
     // control 32, last control to line 31.
     const double FirstHeaderY = 14, LineToHeader = 9, HeaderToCheck = 29, CheckToNote = 27, ChoiceToNote = 32,
-        NoteToCheck = 30, LabelToSlider = 22, SliderToNote = 28, LastRowToLine = 31, NoteX = 46, DropdownX = 220;
+        ButtonToNote = 34, NoteToCheck = 30, LabelToSlider = 22, SliderToNote = 28, LastRowToLine = 31, NoteX = 46, DropdownX = 220;
 
     /// <summary>Builds our own tab: a GameOptionTab (the class every page of the dialog has) with the Graphics tab's section
     /// header text, section line, check box, slider and dropdown, placed as that tab places them, then shows it (updateTab),
@@ -150,9 +150,9 @@ public sealed class GameOptionController : UiController, IOptionTab
         if (own == null || Host.Get(e, "m_tabInstance") is not AsArray tabs || ownGroup >= tabs.Items.Count
             || tabs.Items[ownGroup] is not AsArray group || group.Items.Count == 0)
             return;
-        // the Graphics group's tab: its parts are the templates
+        // the Graphics group's tab: its parts are the templates; the Interface tab's reset button (or dialog's m_apply) is the button template
         var graphic = (tabs.Items.ElementAtOrDefault(1) as AsArray)?.Items.ElementAtOrDefault(0) as AsDisplayObject;
-        AsTextField header = null; AsDisplayObject line = null, check = null, slider = null, dropdown = null;
+        AsTextField header = null; AsDisplayObject line = null, check = null, slider = null, dropdown = null, button = null;
         if (graphic != null)
             for (int i = 0, n = Rt.ToInt32(Host.Get(graphic, "numChildren")); i < n; i++)
             {
@@ -163,6 +163,16 @@ public sealed class GameOptionController : UiController, IOptionTab
                 else if (c != null && Rt.ToString(Host.Get(c, "name")) == "m_effectStep") slider = c;
                 else if (c != null && Rt.ToString(Host.Get(c, "name")) == "m_shadow") dropdown = c;
             }
+        if (tabs.Items.ElementAtOrDefault(0) is AsArray gameGroup)
+        {
+            for (int g = 0; g < gameGroup.Items.Count && button == null; g++)
+            {
+                if (gameGroup.Items[g] is not AsDisplayObject gt) continue;
+                var candidate = Host.Invoke(gt, "getChildByName", "m_resetUILayout") as AsDisplayObject;
+                if (candidate != null) button = candidate;
+            }
+        }
+        button ??= Host.Child("m_apply") as AsDisplayObject;
         if (header == null || line == null || check == null) { Host.RT.NoteMissing("options: graphics tab parts"); return; }
         AsObject New(string cls)
         {
@@ -248,6 +258,22 @@ public sealed class GameOptionController : UiController, IOptionTab
                         Host.Invoke(tab, "addChild", s);
                     }
                     y += SliderToNote;
+                    break;
+                case OwnRowKind.Button:
+                    if (button != null && New(button.Class.Name) is { } b)
+                    {
+                        string actionName = row.Name;
+                        Host.Set(b, "name", actionName);
+                        Host.Set(b, "x", lastX);
+                        Host.Set(b, "y", y);
+                        double bw = Rt.ToNumber(Host.Get(button, "width"));
+                        if (bw < 190) Host.Set(b, "width", 190.0);
+                        Host.Set(b, "label", row.Text);
+                        Host.Invoke(b, "addEventListener", "buttonClick",
+                            (Func<object[], object>)(_ => { Dialog.Call("OnOwnAction", actionName); return null; }), false, 0, false);
+                        Host.Invoke(tab, "addChild", b);
+                    }
+                    y += ButtonToNote;
                     break;
                 case OwnRowKind.Choice:
                     if (Text(null, row.Text, y + 4) is { } clbl) Host.Set(clbl, "x", lastX);

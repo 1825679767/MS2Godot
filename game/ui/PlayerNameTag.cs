@@ -39,6 +39,7 @@ public sealed partial class PlayerNameTag : CanvasLayer
     Camera3D camera;
     Color color;                         // NameTagColorMyPC
     bool guildLine;                      // a guild line is shown (the symbol line sits higher)
+    string rawName = "", rawGuild = "";  // unredacted values kept so toggling streamer mode restores them cleanly
     (ushort Id, bool Shown, int Level, int AdventureLevel, string Special, int? Trophy, (int Level, int Rarity)? BestEnchant) symbolArgs;   // the last SetSymbol's
 
     public PlayerNameTag(UiAssets ui, ClientConstants constants, string name, Vector2 window)
@@ -62,9 +63,11 @@ public sealed partial class PlayerNameTag : CanvasLayer
         if (node == null) return;
         foreach (var hide in new[] { "m_symbol", "m_bgSkin" }) node.SetNamedVisible(hide, false);
         // setData: TextFieldEx.setVerticalAlign(m_name.textField, VALIGN_CENTER), then the name; the field is already size 0x12
+        rawName = name ?? "";
+        string displayName = Ms2.Formats.Options.StreamerMode.NameTagPlayer(rawName, isSelf: true, Settings.StreamerMode);
         var nameClip = node.FindClip("m_name");
-        NpcPresence.SetLabel(nameClip, name, null, color);
-        Shown = name;
+        NpcPresence.SetLabel(nameClip, displayName, null, color);
+        Shown = displayName;
         foreach (var c in nameClip?.AllClips() ?? []) foreach (var t in c.TextFields) t.AlignCenter();
         TextWidthCeil = NameTextWidth(nameClip);
         NpcPresence.SetLabel(node.FindClip("m_guild"), "", null, color);
@@ -74,6 +77,16 @@ public sealed partial class PlayerNameTag : CanvasLayer
     }
 
     public PlayerNameTag() { }
+
+    public override void _EnterTree() => Settings.StreamerModeChanged += OnStreamerModeChanged;
+
+    public override void _ExitTree() => Settings.StreamerModeChanged -= OnStreamerModeChanged;
+
+    void OnStreamerModeChanged(bool _)
+    {
+        ApplyName();
+        ApplyGuild();
+    }
 
     /// <summary>
     /// The window was resized: the movie's new viewport scale (GFxManager::ResizeMovies, GFxMovie::vfunc_7,
@@ -98,10 +111,17 @@ public sealed partial class PlayerNameTag : CanvasLayer
     /// <summary>The PC's name changed (the own FieldAddUser, OnAddUser's SetName): setData's name line again.</summary>
     public void SetName(string name)
     {
+        rawName = name ?? "";
+        ApplyName();
+    }
+
+    void ApplyName()
+    {
+        string displayName = Ms2.Formats.Options.StreamerMode.NameTagPlayer(rawName, isSelf: true, Settings.StreamerMode);
         if (node?.FindClip("m_name") is { } nameClip)
         {
-            NpcPresence.SetLabel(nameClip, name, null, color);
-            Shown = name;
+            NpcPresence.SetLabel(nameClip, displayName, null, color);
+            Shown = displayName;
             TextWidthCeil = NameTextWidth(nameClip);
             if (skinId.Length > 0) skin.Set(node, movie, u, skinId);
         }
@@ -157,7 +177,13 @@ public sealed partial class PlayerNameTag : CanvasLayer
     /// </summary>
     public void SetGuild(string guildName)
     {
-        string text = Ms2Godot.Net.LiveNameTags.GuildText(guildName);
+        rawGuild = guildName ?? "";
+        ApplyGuild();
+    }
+
+    void ApplyGuild()
+    {
+        string text = Ms2Godot.Net.LiveNameTags.GuildText(Ms2.Formats.Options.StreamerMode.NameTagGuild(rawGuild, Settings.StreamerMode));
         if (node == null || text == ShownGuild) return;
         NpcPresence.SetLabel(node.FindClip("m_guild"), text, null, color);
         ShownGuild = text;

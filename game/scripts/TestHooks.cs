@@ -40,6 +40,8 @@ public static class Hook
 {
 #if MS2_TESTHOOKS
     public const string GC_GEN0SIZE = "DOTNET_GCgen0size";
+    public const string ALERT_LOG = "MS2_ALERT_LOG";
+    public const string ALERT_SIM_UNFOCUSED = "MS2_ALERT_SIM_UNFOCUSED";
     public const string ANIM_BAKE_WAIT = "MS2_ANIM_BAKE_WAIT";
     public const string BREAKABLE_STATE = "MS2_BREAKABLE_STATE";
     public const string CHATGM_TEXT = "MS2_CHATGM_TEXT";
@@ -183,10 +185,13 @@ public static class Hook
     public const string STALL = "MS2_STALL";
     public const string STALL_MS = "MS2_STALL_MS";
     public const string STALL_SAMPLE_MS = "MS2_STALL_SAMPLE_MS";
+    public const string UPDATE_FEED_URL = "MS2_UPDATE_FEED_URL";
     public const string WEB_PAGES_LOG = "MS2_WEB_PAGES_LOG";
     public const string WEBVIEW_DIR = "MS2_WEBVIEW_DIR";
 #else
     public const string GC_GEN0SIZE = null;
+    public const string ALERT_LOG = null;
+    public const string ALERT_SIM_UNFOCUSED = null;
     public const string ANIM_BAKE_WAIT = null;
     public const string BREAKABLE_STATE = null;
     public const string CHATGM_TEXT = null;
@@ -330,6 +335,7 @@ public static class Hook
     public const string STALL = null;
     public const string STALL_MS = null;
     public const string STALL_SAMPLE_MS = null;
+    public const string UPDATE_FEED_URL = null;
     public const string WEB_PAGES_LOG = null;
     public const string WEBVIEW_DIR = null;
 #endif

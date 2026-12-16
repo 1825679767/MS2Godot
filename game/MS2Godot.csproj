@@ -45,6 +45,28 @@
       <SourceRevisionId Condition="'$(Ms2GitStatus)' != ''">$(Ms2GitSha)-dirty</SourceRevisionId>
     </PropertyGroup>
   </Target>
+  <!-- Stamp public repo owner/name (read from ../README.md) and commit unix time for the daily update check (scripts/UpdateCheckHost.cs). -->
+  <Target Name="Ms2UpdateMetadata" BeforeTargets="GetAssemblyAttributes">
+    <Exec Command="git show -s --format=%ct HEAD" ConsoleToMSBuild="true" IgnoreExitCode="true" StandardErrorImportance="low" WorkingDirectory="$(MSBuildProjectDirectory)">
+      <Output TaskParameter="ConsoleOutput" PropertyName="Ms2CommitUnix" />
+      <Output TaskParameter="ExitCode" PropertyName="Ms2CommitUnixExit" />
+    </Exec>
+    <PropertyGroup>
+      <_Ms2ReadmePath>$(MSBuildProjectDirectory)/../README.md</_Ms2ReadmePath>
+      <_Ms2ReadmeText Condition="Exists('$(_Ms2ReadmePath)')">$([System.IO.File]::ReadAllText('$(_Ms2ReadmePath)'))</_Ms2ReadmeText>
+      <Ms2Repository Condition="'$(_Ms2ReadmeText)' != ''">$([System.Text.RegularExpressions.Regex]::Match('$(_Ms2ReadmeText)', 'https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/releases\b').Groups[1].Value)</Ms2Repository>
+    </PropertyGroup>
+    <ItemGroup>
+      <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute" Condition="'$(Ms2Repository)' != ''">
+        <_Parameter1>Ms2Repository</_Parameter1>
+        <_Parameter2>$(Ms2Repository)</_Parameter2>
+      </AssemblyAttribute>
+      <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute" Condition="'$(Ms2CommitUnixExit)' == '0' And '$(Ms2CommitUnix)' != ''">
+        <_Parameter1>Ms2CommitUnix</_Parameter1>
+        <_Parameter2>$(Ms2CommitUnix)</_Parameter2>
+      </AssemblyAttribute>
+    </ItemGroup>
+  </Target>
   <!-- The hash of the sources the pipelines are made from (msbuild/ShaderSources.cs: the shader files and the C# files with
        shader code in their strings), in the assembly's metadata as Ms2ShaderSourceHash: setup's pipeline warm-up keys on it
        (scripts/PipelineWarmup.cs), so a game update that changes a shader warms up once again and one that does not keeps
