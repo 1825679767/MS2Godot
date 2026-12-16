@@ -595,17 +595,6 @@ public static class Settings
         return otherwise;
     }
 
-    static string CfgSectionText(string section, string key)
-    {
-        foreach (var path in new[] { "res://local.cfg", UserConfig })
-        {
-            var cfg = new ConfigFile();
-            if (cfg.Load(path) != Error.Ok || !cfg.HasSectionKey(section, key)) continue;
-            return cfg.GetValue(section, key).AsString();
-        }
-        return null;
-    }
-
     // ---- [combat] feel & readability options (stored in user://settings.cfg under [combat]) -------------------------
 
     /// <summary>Raised when a [combat] option is saved in Experimental options so live HUD/combat components apply it immediately.</summary>
@@ -615,7 +604,7 @@ public static class Settings
     /// <summary>Upper target HP bar format ([combat] boss_hp_format: "compact_percent" default, "commas_percent", or "raw").</summary>
     public static Ms2.Formats.Options.BossHpFormat BossHpFormat
     {
-        get => bossHpFormat ??= ParseBossHpFormat(CfgSectionText("combat", "boss_hp_format"));
+        get => bossHpFormat ??= ParseBossHpFormat(CfgText("combat", "boss_hp_format"));
         set => bossHpFormat = value;
     }
     static Ms2.Formats.Options.BossHpFormat? bossHpFormat;
@@ -628,7 +617,7 @@ public static class Settings
     /// <summary>Floating damage number digit format ([combat] damage_number_format: "original" default, "grouped", or "compact").</summary>
     public static Ms2.Formats.Options.DamageNumberFormat DamageNumberFormat
     {
-        get => damageNumberFormat ??= ParseDamageNumberFormat(CfgSectionText("combat", "damage_number_format"));
+        get => damageNumberFormat ??= ParseDamageNumberFormat(CfgText("combat", "damage_number_format"));
         set => damageNumberFormat = value;
     }
     static Ms2.Formats.Options.DamageNumberFormat? damageNumberFormat;

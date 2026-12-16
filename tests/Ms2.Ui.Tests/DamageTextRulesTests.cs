@@ -160,7 +160,7 @@ public class DamageTextRulesTests
     [Test]
     public void InsertAfterDropsTheTailAndDecrementsRemovedOwner()
     {
-        // Intentional fix over InsertDamageInfo (@0x141914da0, uidamagetext.cpp:1049): evicting the tail on !append
+        // Intentional fix over InsertDamageInfo (@0x141914da0, uidamagetext.cpp:1023): evicting the tail on !append
         // overflow decrements removed.Owner (b), not info.Owner (a), so evicted owners never leak stale counters.
         var l = new DamageList<Info>();
         object a = new(), b = new();
@@ -258,7 +258,7 @@ public class DamageTextRulesTests
         Assert.That(lifts100, Is.EqualTo(new[] { 0f, 0f, 30f }), "100% keeps client stacking");
         Assert.That(lifts200, Is.EqualTo(new[] { 0f, 60f, 120f }), "200% gives every simultaneous hit its own line");
 
-        // 2. Two stacked crits followed by a normal: P3 cascades crits vertically at all scales (60 -> 90 at 100%,
+        // 2. Two stacked crits followed by a normal: P3 cascades crits vertically at all scales (60 -> 120 at 100%,
         // 120 -> 240 at 200% so the second crit's "CRITICAL!" banner never obscures the earlier crit's digits).
         var mixed = new DamageList<Info>();
         mixed.Insert(true, new Info(a) { Mine = true }, 35);
@@ -304,7 +304,7 @@ public class DamageTextRulesTests
     }
 
     /// <summary>
-    /// P3(b): Consecutive crits on a boss cascade vertically with distinct Y lifts (60, 90, 120, 150 at 100% scale)
+    /// P3(b): Consecutive crits on a boss cascade vertically with distinct Y lifts (60, 120, 180, 240 at 100% scale)
     /// independently per target, cycling cleanly so long crit chains stay on screen.
     /// </summary>
     [Test]
@@ -328,6 +328,24 @@ public class DamageTextRulesTests
         }
         Assert.That(liftsA, Is.EqualTo(new[] { 60f, 120f, 180f, 240f }), "4 consecutive crits get 4 distinct non-overlapping Y lifts");
         Assert.That(liftsB, Is.EqualTo(new[] { 60f }), "second target starts its own independent crit stack");
+    }
+
+    [Test]
+    public void LargeScaleConsecutiveCritsCycleThreeSlotsBelowBossBar()
+    {
+        var l = new DamageList<Info>();
+        var boss = new object();
+        for (int i = 0; i < 4; i++) l.Insert(true, new Info(boss, grade: 1) { Mine = true }, 35);
+
+        var pass200 = new DamageNormalsPass(Layout, 200, 0, passId: l.NextPass());
+        var lifts = new List<float>();
+        for (var n = l.First; n != null; n = n.Next)
+        {
+            Assert.That(pass200.Hidden(n.Value, l), Is.False);
+            lifts.Add(pass200.Place(n.Value, l).Lift);
+        }
+        Assert.That(lifts, Is.EqualTo(new[] { 120f, 240f, 360f, 120f }),
+            "at 200% scale, crits cycle 3 slots (120/240/360) instead of climbing to 480 behind the upper boss HP bar");
     }
 
     /// <summary>

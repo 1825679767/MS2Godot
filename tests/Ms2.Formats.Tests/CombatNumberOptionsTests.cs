@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using Ms2.Formats.Options;
 using NUnit.Framework;
@@ -162,5 +164,81 @@ public class CombatNumberOptionsTests
         }
         Assert.That(CombatNumberOptions.ParseDamageNumberFormat("bad", out bool badOk), Is.EqualTo(DamageNumberFormat.Original));
         Assert.That(badOk, Is.False);
+    }
+
+    [Test]
+    public void CompactHpMidpointRoundingIsExactWithoutFloatDrift()
+    {
+        // Binary float division under-rounds exact half-way values (e.g. 9_995_000 -> 9.9949999... -> "9.99M");
+        // exact integer rounding must match WriteCompactDamageUnsigned across all unit boundaries.
+        Assert.That(CombatNumberOptions.FormatCompactHp(9_994_999), Is.EqualTo("9.99M"));
+        Assert.That(CombatNumberOptions.FormatCompactHp(9_995_000), Is.EqualTo("10.0M"));
+        Assert.That(CombatNumberOptions.FormatCompactHp(9_995_000_000), Is.EqualTo("10.0B"));
+        Assert.That(CombatNumberOptions.FormatCompactHp(1_255_000), Is.EqualTo("1.26M"));
+        Assert.That(CombatNumberOptions.FormatCompactHp(999_950_000), Is.EqualTo("1.00B"));
+        Assert.That(CombatNumberOptions.FormatCompactHp(999_950_000_000), Is.EqualTo("1.00T"));
+        Assert.That(CombatNumberOptions.FormatCompactHp(long.MinValue), Is.EqualTo("-9223372.0T"));
+    }
+
+    static string RepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "MS2Godot.sln")))
+            dir = dir.Parent;
+        Assert.That(dir, Is.Not.Null, "could not find MS2Godot.sln above test output");
+        return dir!.FullName;
+    }
+
+    static string ExtractMethodBlock(string source, string signature)
+    {
+        int start = source.IndexOf(signature, StringComparison.Ordinal);
+        Assert.That(start, Is.GreaterThanOrEqualTo(0), $"missing method signature: {signature}");
+        int open = source.IndexOf('{', start);
+        Assert.That(open, Is.GreaterThan(start), $"missing body brace for: {signature}");
+        int depth = 0;
+        for (int i = open; i < source.Length; i++)
+        {
+            if (source[i] == '{') depth++;
+            else if (source[i] == '}')
+            {
+                depth--;
+                if (depth == 0) return source.Substring(start, i - start + 1);
+            }
+        }
+        Assert.Fail($"unterminated block for: {signature}");
+        return "";
+    }
+
+    [Test]
+    public void HudSceneSubscribesCombatOptionsWithoutUnsubscribingInChat()
+    {
+        string hud = File.ReadAllText(Path.Combine(RepoRoot(), "game", "ui", "HudScene.cs"));
+        string targetHpBar = ExtractMethodBlock(hud, "void TargetHpBar(Control ui)");
+        string chat = ExtractMethodBlock(hud, "void Chat(Control ui)");
+        string exitTree = ExtractMethodBlock(hud, "public override void _ExitTree()");
+
+        Assert.That(targetHpBar, Does.Contain("Settings.CombatOptionsChanged += ApplyCombatOptions;"),
+            "TargetHpBar must subscribe to live combat option updates");
+        Assert.That(chat, Does.Not.Contain("CombatOptionsChanged"),
+            "Chat() runs after TargetHpBar() in BuildHud() and must not unsubscribe CombatOptionsChanged");
+        Assert.That(exitTree, Does.Contain("Settings.CombatOptionsChanged -= ApplyCombatOptions;"),
+            "_ExitTree must unsubscribe CombatOptionsChanged");
+    }
+
+    [Test]
+    public void SettingsCombatOptionsReuseExistingCfgTextHelper()
+    {
+        string settings = File.ReadAllText(Path.Combine(RepoRoot(), "game", "scripts", "Settings.cs"));
+        Assert.That(settings, Does.Not.Contain("CfgSectionText"), "reuse existing CfgText instead of duplicating it");
+        Assert.That(settings, Does.Contain("CfgText(\"combat\", \"boss_hp_format\")"));
+        Assert.That(settings, Does.Contain("CfgText(\"combat\", \"damage_number_format\")"));
+    }
+
+    [Test]
+    public void DamageTextRulesCitesInsertDamageInfoLine1023()
+    {
+        string rules = File.ReadAllText(Path.Combine(RepoRoot(), "src", "Ms2.Ui", "Hud", "DamageTextRules.cs"));
+        Assert.That(rules, Does.Contain("uidamagetext.cpp:1023"));
+        Assert.That(rules, Does.Not.Contain("uidamagetext.cpp:1049"));
     }
 }

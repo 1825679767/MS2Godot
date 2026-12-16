@@ -265,52 +265,32 @@ public static class CombatNumberOptions
         if (v < 1_000_000UL)
             return GroupUnsigned(v, thousandsSep);
 
-        double scaled;
+        ulong divisor;
         char unit;
-        if (v >= 1_000_000_000_000UL)
+        bool canPromote;
+        if (v >= 1_000_000_000_000UL) { divisor = 1_000_000_000_000UL; unit = 'T'; canPromote = false; }
+        else if (v >= 1_000_000_000UL) { divisor = 1_000_000_000UL; unit = 'B'; canPromote = true; }
+        else { divisor = 1_000_000UL; unit = 'M'; canPromote = true; }
+
+        string dec = string.IsNullOrEmpty(decimalSep) ? "." : decimalSep;
+
+        // Exact integer rounding matches WriteCompactDamageUnsigned (avoids IEEE-754 double midpoint drift on
+        // values like 9_995_000 or 1_255_000). 2 decimals below 10 of the unit; switch to 1 decimal if rounding
+        // reaches 10.00, and promote 999.95M -> 1.00B / 999.95B -> 1.00T.
+        if (v < 10UL * divisor)
         {
-            scaled = v / 1_000_000_000_000.0;
-            unit = 'T';
-        }
-        else if (v >= 1_000_000_000UL)
-        {
-            scaled = v / 1_000_000_000.0;
-            if (Math.Round(scaled, 1, MidpointRounding.AwayFromZero) >= 1000.0)
-            {
-                scaled = v / 1_000_000_000_000.0;
-                unit = 'T';
-            }
-            else unit = 'B';
-        }
-        else
-        {
-            scaled = v / 1_000_000.0;
-            if (Math.Round(scaled, 1, MidpointRounding.AwayFromZero) >= 1000.0)
-            {
-                scaled = v / 1_000_000_000.0;
-                unit = 'B';
-            }
-            else unit = 'M';
+            ulong step2 = divisor / 100UL;
+            ulong scaled100 = (v + step2 / 2UL) / step2;
+            if (scaled100 < 1000UL)
+                return string.Create(CultureInfo.InvariantCulture, $"{scaled100 / 100UL}{dec}{(scaled100 % 100UL):00}{unit}");
         }
 
-        // 2 decimals below 10 of the unit (e.g. "5.16T", "1.25M"); if rounding 9.996 hits 10.00, switch to 1 decimal ("10.0M")
-        string fmt;
-        if (scaled < 10.0)
-        {
-            double r2 = Math.Round(scaled, 2, MidpointRounding.AwayFromZero);
-            fmt = r2 >= 10.0
-                ? Math.Round(scaled, 1, MidpointRounding.AwayFromZero).ToString("0.0", CultureInfo.InvariantCulture)
-                : r2.ToString("0.00", CultureInfo.InvariantCulture);
-        }
-        else
-        {
-            fmt = Math.Round(scaled, 1, MidpointRounding.AwayFromZero).ToString("0.0", CultureInfo.InvariantCulture);
-        }
+        ulong step1 = divisor / 10UL;
+        ulong scaled10 = (v + step1 / 2UL) / step1;
+        if (canPromote && scaled10 >= 10_000UL)
+            return $"1{dec}00{(unit == 'M' ? 'B' : 'T')}";
 
-        if (decimalSep != "." && !string.IsNullOrEmpty(decimalSep))
-            fmt = fmt.Replace(".", decimalSep);
-
-        return fmt + unit;
+        return string.Create(CultureInfo.InvariantCulture, $"{scaled10 / 10UL}{dec}{scaled10 % 10UL}{unit}");
     }
 
     /// <summary>

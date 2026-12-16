@@ -166,7 +166,7 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
         public string Name; public int Kind;
         public int Id; public long Hp;
         public bool Visible;
-        public object Clip, Gauge, HpField;
+        public object Clip, Gauge, HpField, NameField, TypeField;
         public double HpBaseX, HpBaseW, HpCurW;
         public readonly Dictionary<int, Skills.AdditionalBuff> Pending = new();
         public readonly Dictionary<int, Strip> Buffs = new();
@@ -284,8 +284,9 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
     }
 
     /// <summary>Widens a right-aligned <c>m_hp</c> text field to the left (keeping its right edge fixed) whenever a
-    /// formatted HP string such as 13-digit <c>Commas + %</c> exceeds the movie's default box width, and restores the
-    /// movie's original bounds when it fits. Runs only when HP text is written (0 cost when idle).</summary>
+    /// formatted HP string such as 13-digit <c>Commas + %</c> exceeds the movie's default box width, capped cleanly
+    /// clear of live <c>m_name</c>/<c>m_type</c> text so HP digits never paint over the target name or race label, and
+    /// restores the movie's original bounds when it fits. Runs only when HP text is written (0 cost when idle).</summary>
     void FitHpField(Entity e)
     {
         if (e.HpField == null || e.HpBaseW <= 0) return;
@@ -297,11 +298,19 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
             2 => Math.Max(e.HpBaseW, 280),   // m_elite (base 173 at x=318.25)
             _ => Math.Max(e.HpBaseW, 240),   // m_normal (base 180 at x=166.25)
         };
-        double want = tw > e.HpBaseW - 6 ? Math.Min(maxW, Math.Ceiling(tw) + 12) : e.HpBaseW;
+        double rightEdge = e.HpBaseX + e.HpBaseW;
+        double nameRight = 0;
+        if (e.NameField != null && !string.IsNullOrEmpty(Ms2.Avm2.Rt.ToString(Host.Get(e.NameField, "text"))))
+            nameRight = Math.Max(nameRight, Ms2.Avm2.Rt.ToNumber(Host.Get(e.NameField, "x")) + Ms2.Avm2.Rt.ToNumber(Host.Get(e.NameField, "textWidth")));
+        if (e.TypeField != null && !string.IsNullOrEmpty(Ms2.Avm2.Rt.ToString(Host.Get(e.TypeField, "text"))))
+            nameRight = Math.Max(nameRight, Ms2.Avm2.Rt.ToNumber(Host.Get(e.TypeField, "x")) + Ms2.Avm2.Rt.ToNumber(Host.Get(e.TypeField, "textWidth")));
+        double availW = nameRight > 0 ? Math.Max(e.HpBaseW, rightEdge - nameRight - 8) : maxW;
+        double cappedMax = Math.Min(maxW, availW);
+        double want = tw > e.HpBaseW - 6 ? Math.Min(cappedMax, Math.Ceiling(tw) + 12) : e.HpBaseW;
         if (want == e.HpCurW) return;
         e.HpCurW = want;
         Host.Set(e.HpField, "width", want);
-        Host.Set(e.HpField, "x", e.HpBaseX + e.HpBaseW - want);
+        Host.Set(e.HpField, "x", rightEdge - want);
     }
 
     /// <summary>GetHpBarValues' current value alone (no text), what UpdateHp compares with the slot's m_hp.</summary>
@@ -353,6 +362,8 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
                 Host.Invoke(clip, "addEventListener", "hide", onHide, false, 0, false);
                 e.Gauge = Host.Get(clip, "m_gauge");
                 e.HpField = e.Gauge != null ? Host.Get(e.Gauge, "m_hp") : null;
+                e.NameField = e.Gauge != null ? Host.Get(e.Gauge, "m_name") : null;
+                e.TypeField = e.Gauge != null ? Host.Get(e.Gauge, "m_type") : null;
                 if (e.HpField != null)
                 {
                     e.HpBaseX = Ms2.Avm2.Rt.ToNumber(Host.Get(e.HpField, "x"));

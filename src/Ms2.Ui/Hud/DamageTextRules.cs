@@ -507,7 +507,7 @@ public class DamageInfo
 /// last-appended position (m_posNormals / m_posOwnerFollowers) and per-owner counters (CounterInfo).
 /// <para>
 /// Intentional combat readability improvements over the original client (<c>InsertDamageInfo</c> @0x141914da0,
-/// <c>UpdateNormals</c> @0x141915990, <c>uidamagetext.cpp:1049, 1238-1288</c>):
+/// <c>UpdateNormals</c> @0x141915990, <c>uidamagetext.cpp:1023, 1238-1288</c>):
 /// (1) counters are split into separate own (<see cref="DamageInfo.Mine"/> true) and other-player buckets per target
 /// so party hits on a boss never advance the local player's index window or hide own numbers;
 /// (2) tail eviction on non-append overflow decrements <c>removed.Owner</c> (fixing the original client's slip of
@@ -758,8 +758,10 @@ public struct DamageNormalsPass
                 slot = sameBucketStacked;
             }
             // Each crit carries both digits and its "CRITICAL!" header (~2 lines tall), so step by 2 lines at all scales
-            // and cycle across 4 vertical slots (60/120/180/240 at 100%, 120/240/360/480 at 200%) so every crit stays legible.
-            lift = (e.Mine ? mine : other) * (2 + (slot % 4) * 2);
+            // and cycle across 4 vertical slots at normal scale (60/120/180/240 at 100%) or 3 slots above 150%
+            // (120/240/360 at 200% so the 4th crit stays clear of the upper boss HP bar).
+            int slots = largeScale ? 3 : 4;
+            lift = (e.Mine ? mine : other) * (2 + (slot % slots) * 2);
             if (ReferenceEquals(e.Owner, stackedOwner) && e.Mine == stackedMine) stacked++;
             else { stackedOwner = e.Owner; stackedMine = e.Mine; stacked = 1; }
         }

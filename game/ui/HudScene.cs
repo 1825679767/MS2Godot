@@ -2505,7 +2505,6 @@ public partial class HudScene : Node, IUiStageHost
         EnsureChatFileLogger();
         ChatLog.OpenCopyMenu = (x, y, line) => EnsurePopupMenu().OpenForCopyLine(x, y, line);
         Settings.ChatOptionsChanged -= ApplyChatOptions;
-        Settings.CombatOptionsChanged -= ApplyCombatOptions;
         Settings.ChatOptionsChanged += ApplyChatOptions;
         if (messengers.Count == 0)
         {

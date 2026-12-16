@@ -105,4 +105,77 @@ public class UpperHpBarFormatTests
         Assert.That(HpTextOf(h, c.ShownClip), Is.EqualTo("142800000"));
         Assert.That(h.RT.Errors, Is.Empty);
     }
+
+    [Test, GameData]
+    public void BossAndEliteHpBarWideningNeverOverlapsLongNameOrRaceLabel()
+    {
+        const int self = 1;
+        var model = HudTests.Model();
+        var c = new UpperHpBarController { LocalTargetId = self, HpFormat = BossHpFormat.CommasPercent };
+        var h = HudTests.Load(c, model);
+
+        static double NameRightOf(UiHost host, object clip)
+        {
+            var g = host.Get(clip, "m_gauge");
+            double r = 0;
+            if (host.Get(g, "m_name") is { } nf && !string.IsNullOrEmpty(Rt.ToString(host.Get(nf, "text"))))
+                r = System.Math.Max(r, Rt.ToNumber(host.Get(nf, "x")) + Rt.ToNumber(host.Get(nf, "textWidth")));
+            if (host.Get(g, "m_type") is { } tf && !string.IsNullOrEmpty(Rt.ToString(host.Get(tf, "text"))))
+                r = System.Math.Max(r, Rt.ToNumber(host.Get(tf, "x")) + Rt.ToNumber(host.Get(tf, "textWidth")));
+            return r;
+        }
+
+        // Find a real non-empty race id in the active dataset (works on both KMS and GMS2)
+        int raceId = 0;
+        for (int r = 1; r <= 30; r++)
+        {
+            if (!string.IsNullOrEmpty(model.Tables.RaceName(r))) { raceId = r; break; }
+        }
+        Assert.That(raceId, Is.GreaterThan(0), "dataset should provide a non-empty race label");
+
+        // 1. Boss whose name + race fits left of the movie's base m_hp.x (~411), under 13-digit Commas + %:
+        //    m_hp widens only as far as nameRight + 8 and never overlaps m_name or m_type.
+        var boss = c.Track(201);
+        boss.IsNpc = true; boss.NpcId = 23000101; boss.NpcClass = 4; boss.IsBoss = true;
+        boss.Name = "Black Bean"; boss.Level = 70; boss.Race = raceId;
+        boss.MaxHp = 5_161_260_047_113; boss.PrevHp = boss.MaxHp; boss.Hp = 5_161_260_047_113;
+        c.Damaged(201, self, self);
+
+        var bossHp = h.Get(h.Get(c.ShownClip, "m_gauge"), "m_hp");
+        double bossHpX = Rt.ToNumber(h.Get(bossHp, "x"));
+        double bossHpW = Rt.ToNumber(h.Get(bossHp, "width"));
+        double bossNameRight = NameRightOf(h, c.ShownClip);
+        TestContext.Progress.WriteLine($"{DataSets.Name} Black Bean + race: nameRight={bossNameRight:0.#} hpX={bossHpX:0.#} hpW={bossHpW:0.#}");
+        Assert.That(bossHpX, Is.GreaterThanOrEqualTo(bossNameRight + 4),
+            "widening m_hp on m_boss must stay clear of m_name / m_type");
+
+        // 2. Extra-long boss name whose label already reaches past base m_hp.x: FitHpField must keep base m_hp.x instead
+        //    of widening further left across the name.
+        var longBoss = c.Track(203);
+        longBoss.IsNpc = true; longBoss.NpcId = 23000401; longBoss.NpcClass = 4; longBoss.IsBoss = true;
+        longBoss.Name = "Chaos Papulatus"; longBoss.Level = 70; longBoss.Race = raceId;
+        longBoss.MaxHp = 5_161_260_047_113; longBoss.PrevHp = longBoss.MaxHp; longBoss.Hp = 5_161_260_047_113;
+        c.Damaged(203, self, self);
+
+        double longBossHpX = Rt.ToNumber(h.Get(bossHp, "x"));
+        double longBossNameRight = NameRightOf(h, c.ShownClip);
+        TestContext.Progress.WriteLine($"{DataSets.Name} Chaos Papulatus + race: nameRight={longBossNameRight:0.#} hpX={longBossHpX:0.#}");
+        Assert.That(longBossHpX, Is.GreaterThanOrEqualTo(408.0),
+            "m_hp must not widen left of its movie base position when name+type already reach it");
+
+        // 3. Elite with name + race fitting left of base m_hp.x (~316) and 12-digit Commas + %
+        var elite = c.Track(202);
+        elite.IsNpc = true; elite.NpcId = 21000002; elite.NpcClass = 3; elite.IsBoss = true;
+        elite.Name = "Imp"; elite.Level = 70; elite.Race = raceId;
+        elite.MaxHp = 510_053_875_647; elite.PrevHp = elite.MaxHp; elite.Hp = 510_053_875_647;
+        c.Damaged(202, self, self);
+
+        var eliteHp = h.Get(h.Get(c.ShownClip, "m_gauge"), "m_hp");
+        double eliteHpX = Rt.ToNumber(h.Get(eliteHp, "x"));
+        double eliteNameRight = NameRightOf(h, c.ShownClip);
+        TestContext.Progress.WriteLine($"{DataSets.Name} Imp + race elite: nameRight={eliteNameRight:0.#} hpX={eliteHpX:0.#}");
+        Assert.That(eliteHpX, Is.GreaterThanOrEqualTo(eliteNameRight + 4),
+            "widening m_hp on m_elite must stay clear of m_name / m_type");
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
 }
