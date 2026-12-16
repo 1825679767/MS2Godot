@@ -42,6 +42,7 @@ public partial class WorldUiOrderCheck : Node
                 (nameTag, CommonDepth.NameTag),
                 (new NpcPresence(constants), CommonDepth.NameTag),
                 (new CubeUgcHeadLayer(ui), CommonDepth.NameTag),
+                (new PortalTooltipLayer(ui), CommonDepth.NameTag),
                 (new LiveHpBars(packs), CommonDepth.HpBar),
                 (new PlayerHpBar(ui, constants, nameTag, window), CommonDepth.HpBar),
                 (new PlayerEpGauge(ui, new UiModel(tables), nameTag, window), CommonDepth.HpBar),

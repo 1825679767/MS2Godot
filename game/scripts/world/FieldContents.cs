@@ -186,6 +186,9 @@ public partial class FieldContents : Node3D
             // the UGC trigger labels over placed function cubes (UICubeUGCHead, 0x4e63, uicubeugchead.cpp:34-184)
             try { AddChild(new CubeUgcHeadLayer(Ui(packs)) { Viewer = player, Editor = liveSession.TriggerEditor }); }
             catch (Exception ex) { GD.PushWarning("live cube ugc heads: " + ex.Message); }
+            // the countdown tooltips over timed field portals (UIDebugTooltip, 0x4e71, portal.cpp:178-319)
+            try { AddChild(new PortalTooltipLayer(Ui(packs), liveSession)); }
+            catch (Exception ex) { GD.PushWarning("live portal tooltips: " + ex.Message); }
             // CUGCBallObject home balls (ugcballobject.cpp:66-370)
             try { AddChild(UgcBalls = new UgcBallLayer(packs, builder, () => player != null && IsInstanceValid(player) ? player.Gravity : -980f)); }
             catch (Exception ex) { GD.PushWarning("live ugc balls: " + ex.Message); }
