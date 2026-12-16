@@ -135,10 +135,10 @@ public sealed class GameOptionController : UiController, IOptionTab
     // x and scale, check boxes at its check boxes' x and scale. The steps follow its spacing: line to header 9, header to
     // control 29 (header 93, check 143 less the slider row), control to control 32, last control to line 31.
     const double FirstHeaderY = 14, LineToHeader = 9, HeaderToCheck = 29, CheckToNote = 27, NoteToCheck = 30,
-        LastRowToLine = 31, NoteX = 46;
+        LabelToSlider = 22, SliderToNote = 28, LastRowToLine = 31, NoteX = 46;
 
     /// <summary>Builds our own tab: a GameOptionTab (the class every page of the dialog has) with the Graphics tab's section
-    /// header text, section line and check box, placed as that tab places them, then shows it (updateTab), which runs the
+    /// header text, section line, check box and slider, placed as that tab places them, then shows it (updateTab), which runs the
     /// tab's OnTabInit.</summary>
     void BuildOwnTab()
     {
@@ -148,7 +148,7 @@ public sealed class GameOptionController : UiController, IOptionTab
             return;
         // the Graphics group's tab: its parts are the templates
         var graphic = (tabs.Items.ElementAtOrDefault(1) as AsArray)?.Items.ElementAtOrDefault(0) as AsDisplayObject;
-        AsTextField header = null; AsDisplayObject line = null, check = null;
+        AsTextField header = null; AsDisplayObject line = null, check = null, slider = null;
         if (graphic != null)
             for (int i = 0, n = Rt.ToInt32(Host.Get(graphic, "numChildren")); i < n; i++)
             {
@@ -156,6 +156,7 @@ public sealed class GameOptionController : UiController, IOptionTab
                 if (c is AsTextField t && (string)(t.Symbol?["text"] as System.Text.Json.Nodes.JsonObject)?["initial"] == "$s_gameoption_effectStep") header = t;
                 else if (c?.Class.Name == "bg_inven_line" && line == null) line = c;
                 else if (c != null && Rt.ToString(Host.Get(c, "name")) == "m_vsync") check = c;
+                else if (c != null && Rt.ToString(Host.Get(c, "name")) == "m_effectStep") slider = c;
             }
         if (header == null || line == null || check == null) { Host.RT.NoteMissing("options: graphics tab parts"); return; }
         AsObject New(string cls)
@@ -209,6 +210,28 @@ public sealed class GameOptionController : UiController, IOptionTab
                         Host.Invoke(tab, "addChild", c);
                     }
                     y += CheckToNote;
+                    break;
+                case OwnRowKind.Slider:
+                    if (Text(ExperimentalOptionPage.LabelName(row.Name), row.Text, y) is { } lbl) Host.Set(lbl, "x", lastX);
+                    y += LabelToSlider;
+                    if (slider != null && New(slider.Class.Name) is { } s)
+                    {
+                        Host.Set(s, "name", row.Name);
+                        Host.Set(s, "x", Rt.ToNumber(Host.Get(slider, "x")));
+                        Host.Set(s, "y", y);
+                        Host.Set(s, "scaleX", Rt.ToNumber(Host.Get(slider, "scaleX")));
+                        Host.Set(s, "scaleY", Rt.ToNumber(Host.Get(slider, "scaleY")));
+                        Host.Set(s, "maximum", (double)row.Max);
+                        Host.Set(s, "minimum", (double)row.Min);
+                        if (row.Step > 0f)
+                        {
+                            Host.Set(s, "snapInterval", (double)row.Step);
+                            Host.Set(s, "snapping", true);
+                        }
+                        Host.Set(s, "liveDragging", true);
+                        Host.Invoke(tab, "addChild", s);
+                    }
+                    y += SliderToNote;
                     break;
                 case OwnRowKind.Note:
                     if (Text(row.Name, row.Text, y) is { } note) Host.Set(note, "x", NoteX);

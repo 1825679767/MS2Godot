@@ -229,14 +229,21 @@ public class GameOptionTests
     sealed class Store : IExperimentalStore
     {
         public readonly Dictionary<string, bool> Values = new();
+        public readonly Dictionary<string, float> Numbers = new();
         public readonly Dictionary<string, string> Locks = new();
         public readonly List<string> Saves = new();
+        public readonly List<string> NumberSaves = new();
         public int Reads;
         public bool Get(string key) { Reads++; return Values.GetValueOrDefault(key); }
+        public float GetNumber(string key) { Reads++; return Numbers.TryGetValue(key, out var v) ? v : ExperimentalOptionPage.DefaultNumber(key); }
         public string Lock(string key) => Locks.GetValueOrDefault(key);
         public void Save(IReadOnlyList<KeyValuePair<string, bool>> values)
         {
             foreach (var (k, v) in values) { Values[k] = v; Saves.Add($"{k}={v}"); }
+        }
+        public void SaveNumbers(IReadOnlyList<KeyValuePair<string, float>> values)
+        {
+            foreach (var (k, v) in values) { Numbers[k] = v; NumberSaves.Add($"{k}={v:0}"); }
         }
     }
 
@@ -288,6 +295,13 @@ public class GameOptionTests
             var note = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName(o.Control), -1);
             Assert.That(Rt.ToNumber(h.Get(note, "textWidth")), Is.LessThan(Rt.ToNumber(h.Get(note, "width")) - 4), o.Key + " note fits");
             Assert.That(Rt.ToString(h.Get(h.Invoke(h.Entity, "getTabChild", o.Control, -1), "label")), Is.EqualTo(o.Label));
+        }
+        foreach (var s in ExperimentalOptionPage.Sliders)
+        {
+            var note = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName(s.Control), -1);
+            Assert.That(Rt.ToNumber(h.Get(note, "textWidth")), Is.LessThan(Rt.ToNumber(h.Get(note, "width")) - 4), s.Key + " note fits");
+            Assert.That(c.GetText(ExperimentalOptionPage.LabelName(s.Control)), Is.EqualTo(s.Label));
+            Assert.That(c.GetValue(s.Control), Is.EqualTo(s.Default));
         }
 
         // Cancel: the change is dropped, nothing stored

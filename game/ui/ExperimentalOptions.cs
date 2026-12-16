@@ -34,6 +34,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
     public bool Get(string key) => key switch
     {
         "day_night" => Settings.DayNight,
+        "hdr_output" => Settings.HdrOutput,
         "path_tracing" => Settings.PathTracingNextStart,   // the stored value; the run keeps the one it started with
         "rt_shadows" => Settings.RtShadows,
         "rt_ao" => Settings.RtAo,
@@ -44,11 +45,22 @@ public sealed class ExperimentalOptions : IExperimentalStore
         _ => throw new ArgumentException("no experimental option " + key),
     };
 
+    public float GetNumber(string key) => key switch
+    {
+        "hdr_peak_nits" => Settings.HdrPeakNits,
+        "hdr_paper_white_nits" => Settings.HdrPaperWhiteNits,
+        _ => throw new ArgumentException("no experimental slider " + key),
+    };
+
     void Set(string key, bool on)
     {
         switch (key)
         {
             case "day_night": Settings.DayNight = on; break;
+            case "hdr_output":
+                Settings.HdrOutput = on;
+                HdrOutput.Apply();
+                break;
             case "path_tracing": Settings.PathTracingNextStart = on; break;   // next start only (Settings.PathTracingNextStart)
             case "rt_shadows": Settings.RtShadows = on; break;
             case "rt_ao": Settings.RtAo = on; break;
@@ -59,6 +71,21 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "pt_ray_reconstruction": Settings.PtRayReconstruction = on; break;
             case "pt_rr_upscale": Settings.PtRrUpscale = on; break;
             case "pt_effect_glow": Settings.PtEffectGlow = on; break;
+        }
+    }
+
+    void SetNumber(string key, float value)
+    {
+        switch (key)
+        {
+            case "hdr_peak_nits":
+                Settings.HdrPeakNits = value;
+                HdrOutput.Apply();
+                break;
+            case "hdr_paper_white_nits":
+                Settings.HdrPaperWhiteNits = value;
+                HdrOutput.Apply();
+                break;
         }
     }
 
@@ -101,6 +128,20 @@ public sealed class ExperimentalOptions : IExperimentalStore
             else cfg.SetValue("render", key, on);
             Set(key, on);
             GD.Print($"options: experimental {key} {(on ? "on" : "off")}");
+        }
+        var err = cfg.Save(Settings.UserConfig);
+        if (err != Error.Ok) GD.PushWarning($"options: {Settings.UserConfig} not saved ({err})");
+    }
+
+    public void SaveNumbers(IReadOnlyList<KeyValuePair<string, float>> values)
+    {
+        var cfg = new ConfigFile();
+        cfg.Load(Settings.UserConfig);
+        foreach (var (key, value) in values)
+        {
+            cfg.SetValue("render", key, value);
+            SetNumber(key, value);
+            GD.Print($"options: experimental {key} {value:F0}");
         }
         var err = cfg.Save(Settings.UserConfig);
         if (err != Error.Ok) GD.PushWarning($"options: {Settings.UserConfig} not saved ({err})");

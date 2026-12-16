@@ -821,3 +821,7 @@ ms2_fog_color={
 "type": "vec3",
 "value": Vector3(0.78039217, 0.92941177, 1)
 }
+ms2_hdr_2d={
+"type": "float",
+"value": 0.0
+}

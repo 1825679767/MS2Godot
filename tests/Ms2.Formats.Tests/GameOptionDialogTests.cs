@@ -156,16 +156,23 @@ public class GameOptionDialogTests
     sealed class Store : IExperimentalStore
     {
         public readonly Dictionary<string, bool> Values = new();
+        public readonly Dictionary<string, float> Numbers = new();
         public readonly Dictionary<string, string> Locks = new();
         public readonly List<string> Saves = new();
+        public readonly List<string> NumberSaves = new();
         public readonly HashSet<string> Hidden = new();
         public int Reads;
         public bool Get(string key) { Reads++; return Values.GetValueOrDefault(key); }
+        public float GetNumber(string key) { Reads++; return Numbers.TryGetValue(key, out var v) ? v : ExperimentalOptionPage.DefaultNumber(key); }
         public string Lock(string key) => Locks.GetValueOrDefault(key);
         public bool Shown(string key) => !Hidden.Contains(key);
         public void Save(IReadOnlyList<KeyValuePair<string, bool>> values)
         {
             foreach (var (k, v) in values) { Values[k] = v; Saves.Add($"{k}={v}"); }
+        }
+        public void SaveNumbers(IReadOnlyList<KeyValuePair<string, float>> values)
+        {
+            foreach (var (k, v) in values) { Numbers[k] = v; NumberSaves.Add($"{k}={v:0}"); }
         }
     }
 
@@ -240,7 +247,7 @@ public class GameOptionDialogTests
             Assert.That(o.Note, Does.EndWith(o.Key switch
             {
                 "path_tracing" => "Applies after a restart.",
-                "fsr" => "Applies at once.",
+                "fsr" or "hdr_output" => "Applies at once.",
                 _ => "Applies on the next map.",
             }), o.Key);
 
@@ -310,6 +317,59 @@ public class GameOptionDialogTests
         d.Call("OnSave");
         Assert.That(store.Saves, Is.EqualTo(new[] { "rt_ao=False" }));
         Assert.That(store.Values["pt_ray_reconstruction"], Is.True);
+    }
+
+    /// <summary>The Experimental page's HDR toggle and peak/paper-white sliders fill, snap, save, drop on Cancel,
+    /// respect locks and reset to defaults.</summary>
+    [Test]
+    public void ExperimentalPageHdrSlidersFillSaveDropAndReset()
+    {
+        var store = new Store
+        {
+            Values = { ["hdr_output"] = true },
+            Numbers = { ["hdr_peak_nits"] = 1400f, ["hdr_paper_white_nits"] = 250f },
+            Locks = { ["hdr_paper_white_nits"] = "Set by the environment (MS2_HDR_PAPER_WHITE_NITS)." },
+        };
+        var (d, h, page, _) = OpenWithOwn(13, store);
+        var t = h.T;
+        d.Call("OnOpenTab", 13);
+        d.Call("OnTabInit", 13);
+        Assert.That(t.Selected["m_hdrOutput"], Is.True);
+        Assert.That(t.Values["m_hdrPeakNits"], Is.EqualTo(1400f));
+        Assert.That(t.Values["m_hdrPaperWhiteNits"], Is.EqualTo(250f));
+        Assert.That(t.Enabled["m_hdrPeakNits"], Is.True);
+        Assert.That(t.Enabled["m_hdrPaperWhiteNits"], Is.False);
+        Assert.That(t.Text["m_hdrPeakNitsNote"], Does.StartWith("1400 nits."));
+        Assert.That(t.Text["m_hdrPaperWhiteNitsNote"], Is.EqualTo("Set by the environment (MS2_HDR_PAPER_WHITE_NITS)."));
+
+        // Cancel drops slider edit
+        t.Values["m_hdrPeakNits"] = 1600f;
+        t.Values["m_hdrPaperWhiteNits"] = 100f;   // locked: ignored
+        d.Call("OnCloseTab");
+        Assert.That(d.IsNoPageChanged(), Is.False);
+        d.DropAllChanges();
+        Assert.That(page.SliderValue("hdr_peak_nits"), Is.EqualTo(1400f));
+        Assert.That(store.NumberSaves, Is.Empty);
+
+        // Save snaps and persists free slider only
+        d.Call("OnOpenTab", 13);
+        t.Values["m_hdrPeakNits"] = 1626f;   // snaps to 1650 (step 50)
+        t.Values["m_hdrPaperWhiteNits"] = 120f;
+        d.Call("OnSave");
+        Assert.That(store.NumberSaves, Is.EqualTo(new[] { "hdr_peak_nits=1650" }));
+        Assert.That(page.SliderValue("hdr_peak_nits"), Is.EqualTo(1650f));
+        Assert.That(page.SliderValue("hdr_paper_white_nits"), Is.EqualTo(250f));
+
+        // Reset restores free slider to default (1000), leaves locked slider at 250
+        store.NumberSaves.Clear();
+        store.Saves.Clear();
+        d.ResetPages(1);
+        Assert.That(t.Selected["m_hdrOutput"], Is.False);
+        Assert.That(t.Values["m_hdrPeakNits"], Is.EqualTo(HdrDisplay.DefaultPeakNits));
+        Assert.That(t.Values["m_hdrPaperWhiteNits"], Is.EqualTo(250f));
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EqualTo(new[] { "hdr_output=False" }));
+        Assert.That(store.NumberSaves, Is.EqualTo(new[] { "hdr_peak_nits=1000" }));
     }
 
     static (GameOptionDialog, FakeHost) Open(FakeHost h = null)

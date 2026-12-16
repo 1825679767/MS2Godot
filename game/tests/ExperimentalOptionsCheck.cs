@@ -47,7 +47,7 @@ public partial class ExperimentalOptionsCheck : Node
 /// <summary>The check's driver, at the tree root.</summary>
 public partial class ExperimentalOptionsDriver : Node
 {
-    static readonly string[] Keys = { "day_night", "path_tracing", "rt_shadows", "rt_ao", "fsr" };
+    static readonly string[] Keys = { "day_night", "hdr_output", "path_tracing", "rt_shadows", "rt_ao", "fsr" };
     string shotDir;
     int failures;
     UiAssets assets;
@@ -88,6 +88,7 @@ public partial class ExperimentalOptionsDriver : Node
     static bool InForce(string key) => key switch
     {
         "day_night" => Settings.DayNight,
+        "hdr_output" => Settings.HdrOutput,
         "path_tracing" => Settings.PathTracingNextStart,   // the run keeps its own (PathTracingStays)
         "rt_shadows" => Settings.RtShadows,
         "fsr" => FsrScaling.IsOn(Settings.Fsr),

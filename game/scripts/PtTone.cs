@@ -118,18 +118,46 @@ vec3 add_bloom(vec3 s, vec3 b) {
     // Curve() worked out once: Grey and Uncurve take it on every call
     static readonly (float Contrast, float ToeA, float Slope, float W) Params = Curve(Contrast, White);
 
-    /// <summary>The curve's parameters at any contrast and white, as environment_get_tonemap_parameters works them out:
-    /// toe_a puts the toe through the crossover, slope is the toe's derivative there, w sets where the shoulder reaches
-    /// white.</summary>
-    public static (float Contrast, float ToeA, float Slope, float W) Curve(float contrast, float white)
+    /// <summary>The HDR form of <see cref="Glsl"/> with a configurable linear output ceiling <c>out_max</c> (&gt;= 1.0):
+    /// matches <see cref="Glsl"/> identically when <c>out_max == 1.0</c>, and extends the shoulder into [1.0, out_max] when
+    /// HDR display output is active (matching Godot 4.8's AgX HDR output scaling).</summary>
+    public const string HdrGlsl = @"
+vec3 agx_hdr(vec3 x, float contrast, float toe_a, float slope, float w, float out_max) {
+	if (out_max <= 1.0) return agx(x, contrast, toe_a, slope, w);
+	const mat3 inset = mat3(
+			0.544814746488245, 0.140416948464053, 0.0888104196149096,
+			0.373787398372697, 0.754137554567394, 0.178871756420858,
+			0.0813978551390581, 0.105445496968552, 0.732317823964232);
+	const mat3 outset = mat3(
+			1.96488741169489, -0.299313364904742, -0.164352742528393,
+			-0.855988495690215, 1.32639796461980, -0.238183969428088,
+			-0.108898916004672, -0.0270845997150571, 1.40253671195648);
+	x = inset * max(x, vec3(0.0));
+	vec3 s = x - 0.18;
+	vec3 ss = slope * s;
+	s = ss * (1.0 + s / w) / (1.0 + ss / (out_max - 0.18)) + 0.18;
+	vec3 t = pow(x, vec3(contrast));
+	t = t / (t + toe_a);
+	return outset * min(mix(s, t, lessThan(x, vec3(0.18))), vec3(out_max));
+}
+";
+
+    /// <summary>The curve's parameters at any contrast, white and output maximum (SDR uses outputMax = 1).</summary>
+    public static (float Contrast, float ToeA, float Slope, float W) Curve(float contrast, float white, float outputMax)
     {
-        float c = contrast, shoulderMax = OutputMax - Crossover;
+        float c = contrast, shoulderMax = MathF.Max(outputMax, 1f) - Crossover;
         float toeA = (1f / Crossover - 1f) * MathF.Pow(Crossover, c);
         float denom = MathF.Pow(Crossover, c) + toeA;
         float slope = c * MathF.Pow(Crossover, c - 1f) * toeA / (denom * denom);
         float w = (white - Crossover) * (white - Crossover) / shoulderMax * slope;
         return (c, toeA, slope, w);
     }
+
+    /// <summary>The curve's parameters at any contrast and white, as environment_get_tonemap_parameters works them out:
+    /// toe_a puts the toe through the crossover, slope is the toe's derivative there, w sets where the shoulder reaches
+    /// white.</summary>
+    public static (float Contrast, float ToeA, float Slope, float W) Curve(float contrast, float white) =>
+        Curve(contrast, white, OutputMax);
 
     /// <summary>The curve on a grey value: AgX's inset and outset matrices keep grey grey (their rows sum to 1), so a grey
     /// input goes through the curve alone.</summary>

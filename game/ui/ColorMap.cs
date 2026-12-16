@@ -22,7 +22,7 @@ public readonly struct ColorMap : System.IEquatable<ColorMap>
     // rows of M (each times (r, g, b, a)) and the offset
     public readonly Vector4 R, G, B, A, O;
 
-    ColorMap(Vector4 r, Vector4 g, Vector4 b, Vector4 a, Vector4 o) { R = r; G = g; B = b; A = a; O = o; }
+    internal ColorMap(Vector4 r, Vector4 g, Vector4 b, Vector4 a, Vector4 o) { R = r; G = g; B = b; A = a; O = o; }
 
     static ColorMap Of(in Cx cx) => new(new Vector4((float)cx.Rm, 0, 0, 0), new Vector4(0, (float)cx.Gm, 0, 0), new Vector4(0, 0, (float)cx.Bm, 0),
         new Vector4(0, 0, 0, (float)cx.Am), new Vector4((float)(cx.Ra / 255), (float)(cx.Ga / 255), (float)(cx.Ba / 255), (float)(cx.Aa / 255)));
@@ -157,11 +157,17 @@ public readonly struct ColorMap : System.IEquatable<ColorMap>
 
     const string Code = @"shader_type canvas_item;
 render_mode {0};
+global uniform float ms2_hdr_2d;
 uniform vec4 cm_r; uniform vec4 cm_g; uniform vec4 cm_b; uniform vec4 cm_a; uniform vec4 cm_o;
+vec3 cm_to_srgb(vec3 x) {{ x = max(x, vec3(0.0)); return mix(x * 12.92, 1.055 * pow(x, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), x)); }}
+vec3 cm_to_lin(vec3 x) {{ x = max(x, vec3(0.0)); return mix(x / 12.92, pow((x + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), x)); }}
 void fragment() {{
 	vec4 c = COLOR;
+	if (ms2_hdr_2d > 0.5) c.rgb = cm_to_srgb(c.rgb);
 	float a = dot(cm_a, c) + (cm_o.a < 0.0 ? cm_o.a : cm_o.a * c.a);
-	COLOR = clamp(vec4(dot(cm_r, c) + cm_o.r, dot(cm_g, c) + cm_o.g, dot(cm_b, c) + cm_o.b, a), 0.0, 1.0);
+	vec4 out_c = clamp(vec4(dot(cm_r, c) + cm_o.r, dot(cm_g, c) + cm_o.g, dot(cm_b, c) + cm_o.b, a), 0.0, 1.0);
+	if (ms2_hdr_2d > 0.5) out_c.rgb = cm_to_lin(out_c.rgb);
+	COLOR = out_c;
 }}";
 
     static readonly Shader[] shaders = new Shader[4];

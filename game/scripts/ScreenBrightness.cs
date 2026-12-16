@@ -19,13 +19,15 @@ public partial class ScreenBrightness : CanvasLayer
 
     const string Code = @"shader_type canvas_item;
 render_mode blend_add, unshaded;
+global uniform float ms2_hdr_2d;
 uniform float amount : hint_range(0.0, 1.0) = 0.0;
-void fragment() { COLOR = vec4(vec3(amount), 1.0); }
+void fragment() { float a = ms2_hdr_2d > 0.5 ? pow(amount, 2.2) : amount; COLOR = vec4(vec3(a), 1.0); }
 ";
     const string CodeSub = @"shader_type canvas_item;
 render_mode blend_sub, unshaded;
+global uniform float ms2_hdr_2d;
 uniform float amount : hint_range(0.0, 1.0) = 0.0;
-void fragment() { COLOR = vec4(vec3(amount), 1.0); }
+void fragment() { float a = ms2_hdr_2d > 0.5 ? pow(amount, 2.2) : amount; COLOR = vec4(vec3(a), 1.0); }
 ";
 
     /// <summary>Every form of this class's shader, for the compile check.</summary>

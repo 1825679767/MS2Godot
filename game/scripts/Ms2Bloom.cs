@@ -57,6 +57,9 @@ public partial class Ms2Bloom : CompositorEffect
     public volatile bool Dof;
     /// <summary>The camera's effect state: its DofNear / DofFar are the range the step reads (gfRange, gfNearZ).</summary>
     public Ms2.Ui.CameraEffectState DofRange;
+    /// <summary>Optional per-effect HDR headroom ceiling override (&gt; 0 overrides <see cref="HdrOutput.MaxLinear"/>;
+    /// 0 follows <see cref="HdrOutput.MaxLinear"/>). Used by HDR SubViewport verification scenes.</summary>
+    public volatile float HdrMaxLinearOverride;
 
     /// <summary>A compositor for a 3D view that draws the gamma-valued shaders without the bloom. One for every such view:
     /// the conversion holds no per-view state (no target, no outline, no depth of field; its uniform sets are keyed by the
@@ -110,9 +113,10 @@ public partial class Ms2Bloom : CompositorEffect
     Rid sampler, point, bright, blurH, blurV, black, outlineV, dofA, dofB, dofMaskA, dofMaskB, sceneCopy;
     Vector2I quarter, outlineSize, dofSize, copySize;
     // the push constants, filled per pass on the render thread: step_uv, threshold, offset, scale, glow_scale, then the depth
-    // of field's near, far and the camera's z planes and orthogonal flag, then 1 on a path traced frame (Traced)
-    readonly float[] pcValues = new float[12];
-    readonly byte[] pcBytes = new byte[48];
+    // of field's near, far and the camera's z planes and orthogonal flag, then 1 on a path traced frame (Traced), then the
+    // HDR headroom ceiling (1.0 in SDR / fallback, > 1.0 in HDR; padded to 64 bytes)
+    readonly float[] pcValues = new float[16];
+    readonly byte[] pcBytes = new byte[64];
     float dofNear, dofFar, zNear, zFar, ortho;
 
     /// <summary>The camera's curve parameters (PtTone.Curve) for the final pass under path tracing.</summary>
@@ -138,9 +142,20 @@ public partial class Ms2Bloom : CompositorEffect
     const string Code = @"
 layout(local_size_x = 8, local_size_y = 8) in;
 layout(push_constant, std430) uniform Params { vec2 step_uv; float threshold; float offset; float scale; float glow_scale;
-	float dof_near; float dof_far; float z_near; float z_far; float ortho; float traced; } pc;
+	float dof_near; float dof_far; float z_near; float z_far; float ortho; float traced;
+	float hdr_max; float _pad0; float _pad1; float _pad2; } pc;
 
 vec3 to_linear(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c)); }
+// In SDR (hdr_max <= 1.0): exact to_linear(g), unchanged from the client's 8-bit target path.
+// In HDR (hdr_max > 1.0): values in [0, 1] linear (paper white) stay identical to SDR, while highlights and bloom above 1.0
+// roll smoothly into (1.0, hdr_max) with a C1 shoulder (HdrDisplay.ExtendHighlightLinear).
+vec3 hdr_finish(vec3 g) {
+	if (pc.hdr_max <= 1.0) return to_linear(g);
+	vec3 lin = to_linear(max(g, vec3(0.0)));
+	float head = pc.hdr_max - 1.0;
+	vec3 ex = max(lin - vec3(1.0), vec3(0.0));
+	return min(lin, vec3(1.0)) + head * ex / (ex + vec3(head));
+}
 
 // The client's scene target is 8-bit (A8R8G8B8: CreateRenderTargetSurface @0x1416a3cd0, postprocessingservice.cpp:1519-1556),
 // and the steps read their copy of it (CopyTargetToTexture @0x1416abb30), so the scene they read is at most 1
@@ -299,6 +314,7 @@ vec3 outline(vec3 s, vec2 uv) {
 	vec2 m = texture(omask, uv).xy;
 	bool first = b.x - b.y >= 0.0;
 	float a = clamp((first ? m.x : m.y) >= 1.0 ? 0.0 : max(b.x, b.y), 0.0, 1.0);
+	if (pc.hdr_max > 1.0) return mix(s, min(first ? c0 : c1, vec3(1.0)), a);
 	return min(mix(s, first ? c0 : c1, a), vec3(1.0));
 }
 #endif
@@ -328,17 +344,19 @@ void main() {
 	bool bent = moved(s) && moved(q8(texture(shimmer, uv2).rgb));
 	vec2 bu = bent ? uv2 : uv;
 	vec3 base = bent ? imageLoad(scopy, clamp(ivec2(floor(bu * vec2(size))), ivec2(0), size - 1)).rgb : c.rgb;
-	vec3 g = add_bloom(min(base, vec3(1.0)), pc.scale * texture(bloom, bu).rgb) * (1.0 + s.b);
+	vec3 base_in = pc.hdr_max > 1.0 ? max(base, vec3(0.0)) : min(base, vec3(1.0));
+	vec3 g = add_bloom(base_in, pc.scale * texture(bloom, bu).rgb) * (1.0 + s.b);
 #else
-	vec3 g = add_bloom(min(c.rgb, vec3(1.0)), pc.scale * texture(bloom, uv).rgb);
+	vec3 base_in = pc.hdr_max > 1.0 ? max(c.rgb, vec3(0.0)) : min(c.rgb, vec3(1.0));
+	vec3 g = add_bloom(base_in, pc.scale * texture(bloom, uv).rgb);
 #endif
 #ifdef DOF_OUT
-	imageStore(scene, p, vec4(min(g, vec3(1.0)), c.a));   // the 8-bit scene the depth of field reads
+	imageStore(scene, p, vec4(pc.hdr_max > 1.0 ? g : min(g, vec3(1.0)), c.a));   // the 8-bit scene the depth of field reads (unclamped in HDR)
 #else
 #ifdef OUTLINE
-	g = outline(min(g, vec3(1.0)), uv);
+	g = outline(pc.hdr_max > 1.0 ? g : min(g, vec3(1.0)), uv);
 #endif
-	imageStore(scene, p, vec4(to_linear(g), c.a));
+	imageStore(scene, p, vec4(hdr_finish(g), c.a));
 #endif
 }
 #elif MODE == 12
@@ -352,11 +370,12 @@ void main() {
 	if (any(greaterThanEqual(p, size))) return;
 	vec4 c = imageLoad(scene, p);
 	vec2 uv = (vec2(p) + 0.5) / vec2(size);
-	vec3 g = mix(min(c.rgb, vec3(1.0)), texture(blur, uv).rgb, texelFetch(dmask, p, 0).x);
+	vec3 base_in = pc.hdr_max > 1.0 ? max(c.rgb, vec3(0.0)) : min(c.rgb, vec3(1.0));
+	vec3 g = mix(base_in, texture(blur, uv).rgb, texelFetch(dmask, p, 0).x);
 #ifdef OUTLINE
 	g = outline(g, uv);
 #endif
-	imageStore(scene, p, vec4(to_linear(g), c.a));
+	imageStore(scene, p, vec4(hdr_finish(g), c.a));
 }
 #else
 layout(rgba16f, set = 0, binding = 0) uniform restrict image2D scene;
@@ -367,9 +386,9 @@ void main() {
 	vec4 c = imageLoad(scene, p);
 	vec3 g = c.rgb;
 #ifdef OUTLINE
-	g = outline(min(g, vec3(1.0)), (vec2(p) + 0.5) / vec2(size));
+	g = outline(pc.hdr_max > 1.0 ? max(g, vec3(0.0)) : min(g, vec3(1.0)), (vec2(p) + 0.5) / vec2(size));
 #endif
-	imageStore(scene, p, vec4(to_linear(g), c.a));
+	imageStore(scene, p, vec4(hdr_finish(g), c.a));
 }
 #endif
 #endif
@@ -668,6 +687,9 @@ void main() {
         var pc = pcValues;   // render thread only: reused, no array a pass
         pc[0] = step.X; pc[1] = step.Y; pc[2] = Threshold; pc[3] = Offset; pc[4] = BloomScale; pc[5] = GlowScale;
         pc[6] = dofNear; pc[7] = dofFar; pc[8] = zNear; pc[9] = zFar; pc[10] = ortho; pc[11] = Traced ? 1f : 0f;
+        float ov = HdrMaxLinearOverride;
+        pc[12] = ov > 0f ? ov : HdrOutput.MaxLinear;
+        pc[13] = 0f; pc[14] = 0f; pc[15] = 0f;
         var bytes = pcBytes;
         Buffer.BlockCopy(pc, 0, bytes, 0, bytes.Length);
         long list = rd.ComputeListBegin();
