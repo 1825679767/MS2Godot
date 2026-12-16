@@ -92,9 +92,9 @@ public sealed class SoundMix
     }
 
     /// <summary>The window got the focus (WM_ACTIVATEAPP, windowservice.cpp:801-811): unless "play in the background" is
-    /// on, CSoundService::FUN_1417ae840(0) (soundservice.cpp:370-391) sets every category's mute to the mute-all option and
-    /// restores movie mute (which SetAllMute muted on deactivate). When PlayAll is on, restores full volume if background
-    /// attenuation was active.</summary>
+    /// on, CSoundService::FUN_1417ae840(0) (soundservice.cpp:370-391) sets every category's mute to the mute-all option
+    /// (categories only, leaving MovieMuted as SetAllMute left it on deactivate). When PlayAll is on, restores full volume
+    /// if background attenuation was active.</summary>
     public void AppActivated(GameOption.Sound options)
     {
         AppActive = true;
@@ -107,7 +107,6 @@ public sealed class SoundMix
         }
         bool muteAll = options?.MuteAll ?? false;
         foreach (int c in RestoreOrder) SetCategoryMute(c, muteAll);
-        MovieMuted = muteAll;
     }
 
     /// <summary>The window lost the focus (windowservice.cpp:819-831): unless "play in the background" is on,
