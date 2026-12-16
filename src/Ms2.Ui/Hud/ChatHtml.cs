@@ -259,11 +259,12 @@ public static class ChatHtml
         0x10 or 0x19 => 0x17, 0xb or 0x16 => 0x15, 0xc => 0x16, 8 => 3, 0x12 => 0x18, 7 => 2, 3 or 4 => 4, 0xf => 0x11, 0x14 => 0x1a, _ => 1,
     };
 
-    /// <summary>ReplaceFontSize (@0x1418423c0, texttohtml.cpp:717): each size='12' .. size='18' and SIZE="12" .. SIZE="18" becomes the size.</summary>
+    /// <summary>ReplaceFontSize (@0x1418423c0, texttohtml.cpp:717): each size='12' .. size='24' and SIZE="12" .. SIZE="24"
+    /// becomes the size (intentionally extended from the client's 12..18 so chat font sizes up to 24 scale cleanly).</summary>
     public static string ReplaceFontSize(uint size, string html)
     {
         string sq = $"size='{size}'", dq = $"SIZE=\"{size}\"";
-        for (int i = 12; i <= 18; i++)
+        for (int i = MessengerBrowser.MinFontSize; i <= MessengerBrowser.MaxFontSize; i++)
             html = html.Replace($"size='{i}'", sq, StringComparison.Ordinal).Replace($"SIZE=\"{i}\"", dq, StringComparison.Ordinal);
         return html;
     }

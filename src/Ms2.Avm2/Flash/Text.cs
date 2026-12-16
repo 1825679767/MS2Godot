@@ -199,7 +199,7 @@ public class AsTextField : AsInteractiveObject
     /// until the text changes.</summary>
     List<(string Line, int Start)> Spans()
     {
-        var key = (Text, Box.W - MarginLeft - MarginRight, wordWrapFlag, displayAsPassword, FontName, Size, Leading, ImageSizesVersion());
+        var key = (Text, Box.W - MarginLeft - MarginRight, wordWrapFlag, displayAsPassword, FontName, Size, Leading, ImageSizesVersion(), formatGen);
         if (spans != null && key == spansKey) return spans;
         var was = spansKey;
         spansKey = key;
@@ -211,7 +211,8 @@ public class AsTextField : AsInteractiveObject
     }
 
     List<(string Line, int Start)> spans;
-    (string Text, double W, bool Wrap, bool Password, string Font, double Size, double Leading, int Images) spansKey;
+    (string Text, double W, bool Wrap, bool Password, string Font, double Size, double Leading, int Images, int FormatGen) spansKey;
+    int formatGen;
     /// <summary>The spans' text had LFs (laid out with CR LF and LF folded to CR).</summary>
     bool spansFolded;
 
@@ -222,12 +223,12 @@ public class AsTextField : AsInteractiveObject
     /// only the paragraphs that changed, sfr_render_03b.cpp:2282), so their lines are kept and only the paragraphs from
     /// the last one on are laid out. Returns how many lines were kept; -1 when the text is not such a text (laid out whole).
     /// </summary>
-    int AppendSpans((string Text, double W, bool Wrap, bool Password, string Font, double Size, double Leading, int Images) was)
+    int AppendSpans((string Text, double W, bool Wrap, bool Password, string Font, double Size, double Leading, int Images, int FormatGen) was)
     {
         string old = was.Text, text = Text;
         double w = Box.W - MarginLeft - MarginRight, max = w - 4;
         if (spansFolded || old == null || text.Length <= old.Length || !wordWrap || max <= 0 || displayAsPassword
-            || (was.W, was.Wrap, was.Password, was.Font, was.Size, was.Leading) != (w, wordWrapFlag, displayAsPassword, FontName, Size, Leading)
+            || (was.W, was.Wrap, was.Password, was.Font, was.Size, was.Leading, was.FormatGen) != (w, wordWrapFlag, displayAsPassword, FontName, Size, Leading, formatGen)
             || !text.StartsWith(old, StringComparison.Ordinal) || text.AsSpan(old.Length).Contains('\n'))
             return -1;
         int from = old.LastIndexOf('\r') + 1;
@@ -290,7 +291,7 @@ public class AsTextField : AsInteractiveObject
     /// <paramref name="from"/>, a paragraph's start, to its end; with <paramref name="keep"/> each paragraph's lines go in
     /// <paramref name="laid"/>.</summary>
     void LayParagraphs(string src, int from, List<int> map, List<(string Line, int Start)> lines, bool keep, double max,
-        Dictionary<string, (List<(string Line, int Rel)> Lines, double[] Images)> laid)
+        Dictionary<string, (List<(string Line, int Rel)> Lines, double[] Images, int RunSize)> laid)
     {
         for (int pstart = from; ;)
         {
@@ -303,14 +304,16 @@ public class AsTextField : AsInteractiveObject
     }
 
     void LayParagraph(string p, int pstart, List<int> map, List<(string Line, int Start)> lines, bool keep, double max,
-        Dictionary<string, (List<(string Line, int Rel)> Lines, double[] Images)> into)
+        Dictionary<string, (List<(string Line, int Rel)> Lines, double[] Images, int RunSize)> into)
     {
         int Map(int i) => map == null ? i : map[i];
         {
             if (!wordWrap || max <= 0) { lines.Add((p, Map(pstart))); return; }
             int first = lines.Count, origin = Map(pstart);
-            if (keep && p.Length > 0 && (laidParagraphs.TryGetValue(p, out var laid) || laidParagraphsNext.TryGetValue(p, out laid))
-                && SameImages(laid.Images, pstart, p.Length, map))
+            int runSize = UniformRunSize(pstart, p.Length, map);
+            if (keep && p.Length > 0 && runSize >= 0
+                && (laidParagraphs.TryGetValue(p, out var laid) || laidParagraphsNext.TryGetValue(p, out laid))
+                && laid.RunSize == runSize && SameImages(laid.Images, pstart, p.Length, map))
             {
                 foreach (var (line, rel) in laid.Lines) lines.Add((line, origin + rel));
                 into[p] = laid;
@@ -342,19 +345,36 @@ public class AsTextField : AsInteractiveObject
                 cur.Append(word);
             }
             lines.Add((cur.ToString(), Map(curStart)));
-            if (keep && p.Length > 0)
+            if (keep && p.Length > 0 && runSize >= 0)
             {
                 var made = new List<(string Line, int Rel)>(lines.Count - first);
                 for (int i = first; i < lines.Count; i++) made.Add((lines[i].Item1, lines[i].Item2 - origin));
-                into[p] = (made, ImagesOf(pstart, p.Length, map));
+                into[p] = (made, ImagesOf(pstart, p.Length, map), runSize);
             }
         }
     }
 
-    /// <summary>The lines of each paragraph of the last text (by its text), with their offsets from the paragraph's start and
-    /// the sizes of its IMG chars in order (null: none); <see cref="paragraphKey"/>: the width, wrap, font, size and leading
-    /// they were broken at. Made by the first wrapped layout (a field that does not wrap keeps none).</summary>
-    Dictionary<string, (List<(string Line, int Rel)> Lines, double[] Images)> laidParagraphs, laidParagraphsNext;
+    /// <summary>The lines of each paragraph of the last text (by its text), with their offsets from the paragraph's start,
+    /// the sizes of its IMG chars in order (null: none), and the paragraph's uniform HTML font size (0 = default size);
+    /// <see cref="paragraphKey"/>: the width, wrap, font, size and leading they were broken at. Made by the first wrapped
+    /// layout (a field that does not wrap keeps none).</summary>
+    Dictionary<string, (List<(string Line, int Rel)> Lines, double[] Images, int RunSize)> laidParagraphs, laidParagraphsNext;
+
+    /// <summary>Returns the single HTML font size shared by all chars of the paragraph (0 when none overrides <see cref="Size"/>),
+    /// or -1 when chars in the paragraph have mixed font sizes.</summary>
+    int UniformRunSize(int start, int length, List<int> map)
+    {
+        if (!HasSizedRuns || Formats is not { } f || length == 0) return 0;
+        int idx0 = map == null ? start : map[start];
+        int first = idx0 >= 0 && idx0 < f.Length ? (f[idx0].Size ?? 0) : 0;
+        for (int i = 1; i < length; i++)
+        {
+            int idx = map == null ? start + i : map[start + i];
+            int sz = idx >= 0 && idx < f.Length ? (f[idx].Size ?? 0) : 0;
+            if (sz != first) return -1;
+        }
+        return first;
+    }
 
     /// <summary>How many laid-out paragraphs the field keeps (tests).</summary>
     internal int KeptParagraphs => laidParagraphs?.Count ?? 0;
@@ -436,6 +456,7 @@ public class AsTextField : AsInteractiveObject
     }
 
     bool HasImages { get { FormatFlags(); return flagImages; } }
+    bool HasSizedRuns { get { FormatFlags(); return flagSized; } }
 
     // what the chars' formats hold, read once per format array, field size and text: the scroll and metric getters ask on every call and a
     // chat log's array has a format per char. appendHtml writes the appended text's formats into the same array (HtmlText.Parser, each
@@ -466,23 +487,36 @@ public class AsTextField : AsInteractiveObject
         flagImages = imageIndices?.Count > 0;
     }
 
-    /// <summary>A text whose lines are not all the field's line height: IMG chars, or runs in another FONT size (the formatter tracks
-    /// each glyph's own ascent and descent, TrackFontParams, sfr_render_03b.cpp:2150), with the font's ratios known to measure by.</summary>
-    bool RunHeights { get { FormatFlags(); return TextMeasure.HeightRatio != null && TextMeasure.AscentRatio != null && (flagImages || flagSized); } }
+    /// <summary>A text whose lines are not all the field's line height: runs in another FONT size (the formatter tracks
+    /// each glyph's own ascent and descent, TrackFontParams, sfr_render_03b.cpp:2150), or IMG chars with the font's ratios known.</summary>
+    bool RunHeights { get { FormatFlags(); return flagSized || (flagImages && TextMeasure.HeightRatio != null && TextMeasure.AscentRatio != null); } }
 
     /// <summary>
-    /// A line's width: the font's advances of its text chars and, for each IMG char, its width plus 40 twips
-    /// (ParagraphFormatter, sfr_render_03b.cpp:2124: GlyphAdvance = GlyphWidth + 40).
+    /// A line's width: the font's advances of its text runs at each run's HTML font size (or <see cref="Size"/> when unset)
+    /// and, for each IMG char, its width plus 40 twips (ParagraphFormatter, sfr_render_03b.cpp:2124: GlyphAdvance = GlyphWidth + 40).
     /// </summary>
     double LineWidth(string line, int textStart)
     {
-        if (!HasImages) return TextMeasure.Width(FontName, Size, line);
-        var text = new StringBuilder(line.Length);
-        double images = 0;
-        for (int i = 0; i < line.Length; i++)
-            if (ImageAt(textStart + i) is { } img) images += img.W + 2;
-            else text.Append(line[i]);
-        return TextMeasure.Width(FontName, Size, text.ToString()) + images;
+        if (!HasImages && !HasSizedRuns) return TextMeasure.Width(FontName, Size, line);
+        var f = Formats;
+        double total = 0;
+        int i = 0;
+        while (i < line.Length)
+        {
+            if (HasImages && ImageAt(textStart + i) is { } img) { total += img.W + 2; i++; continue; }
+            double runSize = f != null && textStart + i >= 0 && textStart + i < f.Length && f[textStart + i].Size is int z ? z : Size;
+            int start = i;
+            i++;
+            while (i < line.Length)
+            {
+                if (HasImages && ImageAt(textStart + i) != null) break;
+                double nextSize = f != null && textStart + i >= 0 && textStart + i < f.Length && f[textStart + i].Size is int nz ? nz : Size;
+                if (nextSize != runSize) break;
+                i++;
+            }
+            total += TextMeasure.Width(FontName, runSize, line.Substring(start, i - start));
+        }
+        return total;
     }
 
     /// <summary>Minimum font scale a single-line caption shrinks to before it is cut with an ellipsis.</summary>
@@ -614,7 +648,9 @@ public class AsTextField : AsInteractiveObject
     /// <summary>Makes <paramref name="res"/> the heights of <paramref name="spans"/>, keeping its first <paramref name="from"/>.</summary>
     void MakeImageLines(List<(string Line, int Start)> spans, int from, List<(double Top, double H)> res)
     {
-        double ascR = TextMeasure.AscentRatio(FontName), descR = TextMeasure.HeightRatio(FontName) - ascR;
+        double heightR = TextMeasure.HeightRatio?.Invoke(FontName) ?? 1.25;
+        double ascR = TextMeasure.AscentRatio?.Invoke(FontName) ?? heightR * 0.8;
+        double descR = heightR - ascR;
         double SizeAt(int i) => Formats is { } f && i >= 0 && i < f.Length && f[i].Size is int z ? z : Size;
         static double IRound(double v) => Math.Floor(v + 0.5);
         double leading = IRound(Leading * 20);
@@ -801,7 +837,7 @@ public class AsTextField : AsInteractiveObject
                 string s = p.Text(endBreak ? 1 : 0);
                 Html = whole;
                 Text = s;
-                SetFormats(p.Formats, p.Styled, endBreak, p.Paragraphs);
+                SetFormats(p.Formats, p.Styled, endBreak, p.Paragraphs, appended: true);
                 htmlParsed = Html;
                 return;
             }
@@ -822,13 +858,14 @@ public class AsTextField : AsInteractiveObject
     void SetFormats(HtmlFormat[] f, bool endBreak, IReadOnlyList<(int Start, ParaFormat Format)> paras = null) =>
         SetFormats(f, f != null && (paras is { Count: > 0 } || Array.Exists(f, x => !x.IsPlain)), endBreak, paras);
 
-    void SetFormats(HtmlFormat[] f, bool styled, bool endBreak, IReadOnlyList<(int Start, ParaFormat Format)> paras = null)
+    void SetFormats(HtmlFormat[] f, bool styled, bool endBreak, IReadOnlyList<(int Start, ParaFormat Format)> paras = null, bool appended = false)
     {
         formats = f != null && styled ? f : null;
         paraFormats = formats != null && paras is { Count: > 0 } ? paras : null;
         formatsText = Text;
         formatsBreak = endBreak;
         parsedFrom = null;
+        if (!appended) formatGen++;
     }
 
     HtmlFormat[] Formats => formats != null && ReferenceEquals(formatsText, Text) ? formats : null;
@@ -1765,10 +1802,27 @@ public class AsTextField : AsInteractiveObject
     {
         var lines = Spans();
         if (lines.Count == 0) return 0;
-        double step = TextMeasure.LineHeight(FontName, Size, 0) + Leading;
         double top = FirstLineTop(lines.Count);
-        int k = (int)Math.Floor((y - top) / step) + (scrollV - 1);
-        k = Math.Clamp(k, 0, lines.Count - 1);
+        int k;
+        if (RunHeights)
+        {
+            var il = ImageLines();
+            int first = Math.Clamp(scrollV - 1, 0, lines.Count - 1);
+            double relY = y - top + il[first].Top / 20;
+            k = lines.Count - 1;
+            for (int i = first; i < il.Count; i++)
+            {
+                double bottom = (i + 1 < il.Count ? il[i + 1].Top : il[i].Top + il[i].H) / 20;
+                if (relY < bottom) { k = i; break; }
+            }
+            if (relY < il[first].Top / 20) k = first;
+        }
+        else
+        {
+            double step = TextMeasure.LineHeight(FontName, Size, 0) + Leading;
+            k = (int)Math.Floor((y - top) / step) + (scrollV - 1);
+            k = Math.Clamp(k, 0, lines.Count - 1);
+        }
         var l = lines[k];
         double lineX = Box.X + 2 + AlignOffset(LineWidth(l.Line, l.Start));
         return PosAtX(l, x - lineX);

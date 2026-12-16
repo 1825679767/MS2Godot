@@ -1,4 +1,5 @@
 using Ms2.Avm2;
+using Ms2.Avm2.Flash;
 using Ms2.Formats.Options;
 using Ms2.Net.Packets;
 using Ms2.Ui.Hud;
@@ -46,6 +47,19 @@ public class ChatQolTests
 
         // Report history keeps original raw HTML without injected visible timestamps
         Assert.That(b.TimedLogs.Single().Line, Does.Not.Contain("[14:05]"));
+    }
+
+    [Test]
+    public void ReplaceFontSizeCoversTwelveThroughTwentyFourBothWays()
+    {
+        string line = "<P><FONT color='#ffffff' size='17'>hello</FONT></P>";
+        string big = MessengerBrowser.ReplaceFontSize(24, line);
+        Assert.That(big, Is.EqualTo("<P><FONT color='#ffffff' size='24'>hello</FONT></P>"));
+        // Resizing back down from 24 to 14 must also match size='24'
+        string small = MessengerBrowser.ReplaceFontSize(14, big);
+        Assert.That(small, Is.EqualTo("<P><FONT color='#ffffff' size='14'>hello</FONT></P>"));
+        // Out-of-range sizes (11, 25) are untouched
+        Assert.That(MessengerBrowser.ReplaceFontSize(20, "size='11' size='24' size='25'"), Is.EqualTo("size='11' size='20' size='25'"));
     }
 }
 
@@ -95,6 +109,65 @@ public class ChatQolMovieTests
         c.Browser.SetTimestampMode(ChatTimestampMode.Off);
         for (int i = 0; i < 3; i++) h.Player.Tick();
         Assert.That(Text(), Does.Not.Contain("[14:05"));
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+
+    [Test, GameData]
+    public void ChatFontSizeTwentyFourScalesLineHeightWrappingScrollAndRoundTrips()
+    {
+        var (c, h, _, _, _) = HudTests.ChatWindow();
+        c.Browser.Global = true;
+        var output = (AsObject)h.Child("m_textOutput");
+        var tf = (AsTextField)h.Get(output, "textField");
+
+        // Add enough long lines so wrapping and scrolling visibly change between 14 and 24
+        for (int i = 0; i < 12; i++)
+            c.Browser.AddSystemLine($"Message {i}: a longer chat line that wraps inside the chat pane when scaled up", TalkKind.SystemNotice);
+        c.Browser.Process();
+        for (int i = 0; i < 5; i++) h.Player.Tick();
+
+        c.Browser.GlobalScreen.FontSize = 14;
+        c.Browser.SetFontSize(14);
+        for (int i = 0; i < 5; i++) h.Player.Tick();
+        int lines14 = tf.numLines;
+        double lineH14 = tf.getLineMetrics(0).height;
+        int maxScroll14 = tf.maxScrollV;
+
+        c.Browser.GlobalScreen.FontSize = 24;
+        c.Browser.SetFontSize(24);
+        for (int i = 0; i < 5; i++) h.Player.Tick();
+        int lines24 = tf.numLines;
+        double lineH24 = tf.getLineMetrics(0).height;
+        int maxScroll24 = tf.maxScrollV;
+
+        Assert.That(lineH24, Is.GreaterThan(lineH14 * 1.4), "line height grows at 24pt");
+        Assert.That(lines24, Is.GreaterThan(lines14), "long lines wrap into more lines at 24pt");
+        Assert.That(maxScroll24, Is.GreaterThan(maxScroll14), "maxScrollV grows with larger wrapped lines");
+        Assert.That(tf.scrollV, Is.EqualTo(maxScroll24), "output stays scrolled to bottom");
+        Assert.That(c.Browser.Logs.Last().Msg, Does.Contain("size='24'"));
+
+        // Changing back down from 24 to 17 works cleanly and restores metrics
+        c.Browser.GlobalScreen.FontSize = 17;
+        c.Browser.SetFontSize(17);
+        for (int i = 0; i < 5; i++) h.Player.Tick();
+        Assert.That(c.Browser.Logs.Last().Msg, Does.Contain("size='17'").And.Not.Contain("size='24'"));
+        Assert.That(tf.getLineMetrics(0).height, Is.LessThan(lineH24));
+
+        // TalkPanelSettingDialog slider accepts 24, applies it, and saves to messengerdialog0.xml
+        var dialog = new TalkPanelSettingController { Browser = c.Browser };
+        c.Browser.NewTabMode = 1;
+        c.Browser.NewTabWindow = c;
+        var (rt, p) = TestData.Movies(TestData.Packs(DataSets.Dir())).Open(dialog.Movie, r => r.Budget = 20_000_000);
+        p.StageW = 1920; p.StageH = 1080;
+        var dh = new UiHost(p, dialog, c.Model);
+        Assert.That(dh.Load(), Is.True, string.Join("; ", rt.Errors));
+        for (int i = 0; i < 20; i++) p.Tick();
+        var slider = dh.Child("m_sliderFontsize", dh.Child("m_settingMenu"));
+        Assert.That(Rt.ToNumber(dh.Get(slider, "maximum")), Is.EqualTo(24));
+        dh.Set(slider, "value", 24);
+        Assert.That(dialog.Apply(c.CurrentTab.Name), Is.EqualTo(1));
+        Assert.That(c.Browser.GlobalScreen.FontSize, Is.EqualTo(24));
+        Assert.That(c.Browser.Logs.Last().Msg, Does.Contain("size='24'"));
         Assert.That(h.RT.Errors, Is.Empty);
     }
 }

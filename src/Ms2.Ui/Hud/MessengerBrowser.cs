@@ -1259,7 +1259,12 @@ public sealed class MessengerBrowser
             if (w.Name == valid) w.WhisperTo(target);
     }
 
-    static readonly Regex FontSizes = new("size='(1[2-8])'", RegexOptions.CultureInvariant);
+    /// <summary>The chat font size range. Original client clamped to 12..18 (UIMessenger::ReplaceFontSize @0x141a0ead0,
+    /// uimessenger.cpp:1143; UIMessengerBrowser::FUN_141a27ad0, uimessenger.cpp:3873; m_sliderFontsize in
+    /// uitalkpanelsettingdialog); intentionally extended to 24 for readability on high-resolution displays.</summary>
+    public const int MinFontSize = 12, ClientMaxFontSize = 18, MaxFontSize = 24;
+
+    static readonly Regex FontSizes = new("size='(1[2-9]|2[0-4])'", RegexOptions.CultureInvariant);
 
     // ---- the windows: lookup, new names, closing an empty one, a window for detached tabs
 
@@ -1345,8 +1350,8 @@ public sealed class MessengerBrowser
         NewTabWindow = null;
     }
 
-    /// <summary>SetFontSize (@0x141a25130, :3343): every logged line's size='12' .. size='18' becomes the size
-    /// (FUN_141a27ad0 :3873), then every window redraws its tab (FUN_141a27bf0).</summary>
+    /// <summary>SetFontSize (@0x141a25130, :3343): every logged line's size='12' .. size='24' becomes the size
+    /// (FUN_141a27ad0 :3873; extended from 12..18 to 12..24), then every window redraws its tab (FUN_141a27bf0).</summary>
     public void SetFontSize(uint size)
     {
         for (var n = logs.First; n != null; n = n.Next) n.Value = n.Value with { Msg = ReplaceFontSize(size, n.Value.Msg) };
@@ -1422,7 +1427,7 @@ public sealed class MessengerBrowser
     /// <summary>The ChatSticker sends (SendOp 0xB7, FUN_140710590).</summary>
     public Action<Ms2.Net.Packets.ChatStickerRequest> SendSticker;
 
-    /// <summary>UIMessenger::ReplaceFontSize (:1143): each size='12' .. size='18' becomes the given size.</summary>
+    /// <summary>UIMessenger::ReplaceFontSize (:1143): each size='12' .. size='24' becomes the given size (extended from 12..18).</summary>
     public static string ReplaceFontSize(uint size, string html) =>
         FontSizes.Replace(html, "size='" + size.ToString(CultureInfo.InvariantCulture) + "'");
 }
