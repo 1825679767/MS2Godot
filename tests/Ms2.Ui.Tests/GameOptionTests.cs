@@ -702,11 +702,18 @@ public class GameOptionTests
         var mPrimary = h.Get(r0, "m_primary");
         var mSecondary = h.Get(r0, "m_secondary");
         var mThirdly = h.Get(r0, "m_thirdly");
-        TestContext.WriteLine($"listW={Rt.ToNumber(h.Get(list, "width"))} listY={Rt.ToNumber(h.Get(list, "y"))} " +
+        double listW = Rt.ToNumber(h.Get(list, "width"));
+        double rScaleX = Rt.ToNumber(h.Get(r0, "scaleX"));
+        double thirdlyX = Rt.ToNumber(h.Get(mThirdly, "x"));
+        double thirdlyW = Rt.ToNumber(h.Get(mThirdly, "width"));
+        double clrX = Rt.ToNumber(h.Get(mClear0, "x"));
+        double clrW = Rt.ToNumber(h.Get(mClear0, "width"));
+        TestContext.WriteLine($"listW={listW} listY={Rt.ToNumber(h.Get(list, "y"))} rScaleX={rScaleX:F4} " +
             $"primary=({Rt.ToNumber(h.Get(mPrimary, "x"))},{Rt.ToNumber(h.Get(mPrimary, "width"))}) " +
             $"secondary=({Rt.ToNumber(h.Get(mSecondary, "x"))},{Rt.ToNumber(h.Get(mSecondary, "width"))}) " +
-            $"thirdly=({Rt.ToNumber(h.Get(mThirdly, "x"))},{Rt.ToNumber(h.Get(mThirdly, "width"))}) " +
-            $"clear=({Rt.ToNumber(h.Get(mClear0, "x"))},{Rt.ToNumber(h.Get(mClear0, "width"))})");
+            $"thirdly=({thirdlyX},{thirdlyW}) clear=({clrX},{clrW}) scaledRight={(clrX + clrW) * rScaleX:F2}");
+        Assert.That(clrX, Is.GreaterThanOrEqualTo(thirdlyX + thirdlyW), "m_clear does not overlap m_thirdly");
+        Assert.That((clrX + clrW) * rScaleX, Is.LessThanOrEqualTo(listW), "m_clear right edge fits inside m_keyList after renderer.scaleX");
 
         // Find a clearable row in the dataProvider and filter to it by label.
         var dp = h.Get(list, "dataProvider");
@@ -858,5 +865,21 @@ public class GameOptionTests
         h.Set(sb, "position", 15);
         for (int i = 0; i < 3; i++) h.Player.Tick();
         Assert.That(Rt.ToNumber(h.Get(c.OwnTab, "y")), Is.LessThan(0), "Experimental tab scrolls when m_scrollBar moves");
+
+        // Verify standard UIComponent setSize call, position-based menuDirection, and filter-clear key-edit cancel.
+        Assert.That(GameOptionController.DropdownMenuDirection(120), Is.EqualTo("down"));
+        Assert.That(GameOptionController.DropdownMenuDirection(450), Is.EqualTo("up"));
+        var root = FindRepoRoot();
+        var ctrlSrc = File.ReadAllText(Path.Combine(root, "src/Ms2.Ui/Hud/GameOptionController.cs"));
+        Assert.That(ctrlSrc, Does.Contain("Host.Invoke(tab, \"setSize\", Math.Max(490.0, Rt.ToNumber(Host.Get(graphic, \"width\"))), y);"));
+        Assert.That(ctrlSrc, Does.Not.Contain("Host.Set(dd, \"menuDirection\", \"up\");"), "menuDirection must depend on row y, not be hardcoded");
+        Assert.That(ctrlSrc, Does.Contain("Dialog?.Call(\"onCancelKeyEdit\");"), "m_keyFilterClear click cancels active key edit");
+    }
+
+    static string FindRepoRoot()
+    {
+        for (var d = new DirectoryInfo(TestContext.CurrentContext.TestDirectory); d != null; d = d.Parent)
+            if (File.Exists(Path.Combine(d.FullName, "MS2Godot.sln"))) return d.FullName;
+        throw new DirectoryNotFoundException("MS2Godot.sln not found");
     }
 }

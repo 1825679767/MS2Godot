@@ -156,7 +156,6 @@ public sealed class QuestGuideController : UiController
         if (navigation) Host.Set(Host.Entity, "m_funcGetNavigation", (Func<object[], object>)GetNavigation);
         loadedBarsY = BarsY();
         BuildAll();
-        if (Collapsed) ApplyCollapsedVisibility();
     }
 
     /// <summary>The y of the page bar, the drag bar and the list as the movie loads them, before BuildAll moves them.</summary>
@@ -240,6 +239,7 @@ public sealed class QuestGuideController : UiController
         recommendQuest = RecommendedQuest();
         if (recommendQuest != 0 && RecommendedEntity(recommendQuest) is { } recommended) list.Add(recommended);
         Host.Invoke("buildAll", list);
+        if (Collapsed) ApplyCollapsedVisibility();
     }
 
     /// <summary>CFeatureManager's feature 0x71: the tracker's dungeon section (AddMission, uiquesteventlistener.cpp:764).</summary>

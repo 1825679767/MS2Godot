@@ -1600,4 +1600,68 @@ public class GameOptionDialogTests
         Assert.That(keys.FindKeyByActionAndPriority(FilterAndClearKeys.PadOnly, 2), Is.Zero);
         Assert.That(h.T.KeyRows[12][0].IsClearable(), Is.False);
     }
+
+    sealed class DisconnectedMonitorStore : IExperimentalStore
+    {
+        public int Monitor = 1;   // saved Monitor 2, now unplugged (only monitor 0 is connected)
+        public readonly List<string> Saved = new();
+        public bool Get(string key) => false;
+        public string Lock(string key) => null;
+        public void Save(IReadOnlyList<KeyValuePair<string, bool>> values) { }
+        public IReadOnlyList<(string Label, int Index)> Choices(string key) => key == "monitor"
+            ? MonitorChoice.BuildRows(new[] { new MonitorInfo(0, 1920, 1080, true) })
+            : null;
+        public int GetChoice(string key) => key == "monitor" ? Monitor : MonitorChoice.Primary;
+        public void SaveChoices(IReadOnlyList<KeyValuePair<string, int>> values)
+        {
+            foreach (var (k, v) in values) { if (k == "monitor") Monitor = v; Saved.Add($"{k}={v}"); }
+        }
+    }
+
+    [Test]
+    public void DisconnectedSavedMonitorKeepsExperimentalPageCleanOnOpen()
+    {
+        var store = new DisconnectedMonitorStore { Monitor = 1 };
+        var h = new FakeHost { OwnTabIndex = 13 };
+        var d = new GameOptionDialog(h);
+        var page = new ExperimentalOptionPage(store);
+        d.AddOwnPage(page);
+        d.OnLoadComplete();
+        d.Call("OnOpenTab", 13);
+        d.Call("OnTabInit", 13);
+        Assert.That(d.IsNoPageChanged(), Is.True, "opening Experimental with a disconnected saved monitor must not mark the page dirty");
+        Assert.That(page.HasChanges(), Is.Zero);
+        Assert.That(h.T.GetSelectedItemIndex("m_monitor"), Is.EqualTo(1), "disconnected saved monitor remains selected");
+
+        // Explicitly switching to Primary (row 0 -> Index -1) marks the page dirty and saves -1.
+        h.T.SetSelectedIndex("m_monitor", 0);
+        Assert.That(d.IsNoPageChanged(), Is.False);
+        Assert.That(page.HasChanges(), Is.EqualTo(1));
+        d.Call("OnSave");
+        Assert.That(store.Saved, Is.EqualTo(new[] { "monitor=-1" }));
+        Assert.That(store.Monitor, Is.EqualTo(MonitorChoice.Primary));
+    }
+
+    [Test]
+    public void ClearKeyAndClearRowIgnoreCallsWhileConflictConfirmIsActive()
+    {
+        var (d, h, page, keys) = OpenKeyEdit();
+        keys.Bound[0x27] = (EditKeys.Jump, 1);
+
+        // Begin editing Jump primary (0x26), then press Sit's bound key (0x1f) to trigger the 0x84f conflict confirm box.
+        d.Call("onFocusInPrimary", "200001");
+        Assert.That(d.OnKeyId(0x1f), Is.True);
+        Assert.That(h.TextBoxes.Count, Is.EqualTo(1), "conflict confirmation box is active");
+
+        // Programmatic ClearKey / ClearRow must refuse while confirm is active so the pending edit is not cancelled.
+        Assert.That(page.ClearKey("200001", 1), Is.False);
+        Assert.That(page.ClearRow("200002"), Is.False);
+        Assert.That(keys.FindKeyByActionAndPriority(EditKeys.Jump, 1), Is.EqualTo(0x27), "secondary untouched during confirm");
+        Assert.That(keys.FindKeyByActionAndPriority(EditKeys.Sit, 0), Is.EqualTo(0x1f), "conflicting row untouched during confirm");
+
+        // Answering YES on the still-active conflict box completes the swap as intended.
+        page.OnMessage("31", 0);
+        Assert.That(keys.FindKeyByActionAndPriority(EditKeys.Jump, 0), Is.EqualTo(0x1f));
+        Assert.That(keys.FindKeyByActionAndPriority(EditKeys.Sit, 0), Is.Zero);
+    }
 }

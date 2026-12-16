@@ -181,15 +181,34 @@ public static class ScreenMode
             int target = Screen;
             if (OperatingSystem.IsWindows())
             {
-                // SetDisplayMode, then the popup at 0,0 of w x h, topmost unless full window (windowservice.cpp:293-334)
-                DisplayNative.SetDisplayMode(r.Width, r.Height);
-                Emulated = null;
-                w.Mode = Window.ModeEnum.Windowed;
-                w.Borderless = true;
-                w.AlwaysOnTop = !r.Maximize;
-                w.CurrentScreen = target;
-                w.Size = new Vector2I(r.Width, r.Height);
-                w.Position = DisplayServer.ScreenGetPosition(target);
+                if (MonitorChoice.UsesNativeModeChange(target, DisplayServer.GetPrimaryScreen()))
+                {
+                    // SetDisplayMode, then the popup at 0,0 of w x h, topmost unless full window (windowservice.cpp:293-334)
+                    DisplayNative.SetDisplayMode(r.Width, r.Height);
+                    Emulated = null;
+                    w.Mode = Window.ModeEnum.Windowed;
+                    w.Borderless = true;
+                    w.AlwaysOnTop = !r.Maximize;
+                    w.CurrentScreen = target;
+                    w.Size = new Vector2I(r.Width, r.Height);
+                    w.Position = DisplayServer.ScreenGetPosition(target);
+                }
+                else
+                {
+                    // Intentional QoL extension: ChangeDisplaySettingsW(NULL, ...) in DisplayNative only targets the
+                    // primary display; on a secondary monitor keep the desktop mode untouched and run a borderless
+                    // window covering the target monitor with ScreenModes.Plan viewport content scaling.
+                    DisplayNative.RestoreDisplayMode();
+                    var screen = DisplayServer.ScreenGetSize(target);
+                    var plan = ScreenModes.Plan(r, screen.X, screen.Y);
+                    Emulated = new Vector2I(plan.ContentWidth, plan.ContentHeight);
+                    w.Mode = Window.ModeEnum.Windowed;
+                    w.Borderless = true;
+                    w.AlwaysOnTop = plan.TopMost;
+                    w.CurrentScreen = target;
+                    w.Size = screen;
+                    w.Position = DisplayServer.ScreenGetPosition(target);
+                }
             }
             else
             {

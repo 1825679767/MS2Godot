@@ -1618,6 +1618,7 @@ public sealed class InputOptionPage : OptionPage
     /// </summary>
     public bool ClearKey(object keyGuid, int priority)
     {
+        if (confirm) return false;
         long action = ActionOf(keyGuid);
         if (action == 0 || priority is < 0 or > 2) return false;
         var keys = Host.Keys;
@@ -1651,6 +1652,7 @@ public sealed class InputOptionPage : OptionPage
     /// </summary>
     public bool ClearRow(object keyGuid)
     {
+        if (confirm) return false;
         long action = ActionOf(keyGuid);
         if (action == 0) return false;
         var keys = Host.Keys;

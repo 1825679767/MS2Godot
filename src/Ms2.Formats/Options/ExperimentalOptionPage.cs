@@ -228,11 +228,27 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         for (int i = 0; i < ChoiceOptions.Length; i++)
         {
             if (!choiceShown[i]) continue;
-            choiceLists[i] = store.Choices(ChoiceOptions[i].Key) ?? choiceLists[i];
-            choiceStored[i] = choiceValues[i] = store.GetChoice(ChoiceOptions[i].Key);
+            var rows = store.Choices(ChoiceOptions[i].Key) ?? choiceLists[i];
+            int saved = store.GetChoice(ChoiceOptions[i].Key);
+            if (rows != null && saved >= 0 && !HasChoiceValue(rows, saved))
+            {
+                var withSaved = new List<(string Label, int Index)>(rows.Count + 1);
+                withSaved.AddRange(rows);
+                withSaved.Add(($"Monitor {saved + 1} (Disconnected)", saved));
+                rows = withSaved;
+            }
+            choiceLists[i] = rows;
+            choiceStored[i] = choiceValues[i] = saved;
             choiceLocks[i] = store.Lock(ChoiceOptions[i].Key);
         }
         loaded = true;
+    }
+
+    static bool HasChoiceValue(IReadOnlyList<(string Label, int Index)> rows, int value)
+    {
+        for (int i = 0; i < rows.Count; i++)
+            if (rows[i].Index == value) return true;
+        return false;
     }
 
     /// <summary>The dialog loads (n 0): the store is read again at the next fill, so a value set elsewhere shows.</summary>

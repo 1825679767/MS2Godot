@@ -144,6 +144,10 @@ public sealed class GameOptionController : UiController, IOptionTab
         "menuOffset", "thumbOffsetTop", "thumbOffsetBottom", "_soundClick", "_soundOver", "_soundOut",
     };
 
+    /// <summary>Opens dropdown menus upward when placed in the lower half of the tab so the list stays inside the
+    /// viewport, and downward when placed in the upper half.</summary>
+    internal static string DropdownMenuDirection(double rowY) => rowY > 300 ? "up" : "down";
+
     /// <summary>Builds our own tab: a GameOptionTab (the class every page of the dialog has) with the Graphics tab's section
     /// header text, section line and check box, placed as that tab places them, then shows it (updateTab), which runs the
     /// tab's OnTabInit.</summary>
@@ -242,7 +246,7 @@ public sealed class GameOptionController : UiController, IOptionTab
                         }
                         if (Host.Get(dropdown, "m_dropdownAni") is AsObject ani && !string.IsNullOrEmpty(ani.Class?.Name))
                             Host.Set(dd, "dropdownAni", ani.Class.Name);
-                        Host.Set(dd, "menuDirection", "up");
+                        Host.Set(dd, "menuDirection", DropdownMenuDirection(y));
                         double ddW = Rt.ToNumber(Host.Get(dropdown, "width"));
                         Host.Set(dd, "width", Math.Max(double.IsNaN(ddW) ? 0 : ddW, 210));
                         Host.Invoke(tab, "addChild", dd);
@@ -254,10 +258,9 @@ public sealed class GameOptionController : UiController, IOptionTab
                     y += NoteToCheck;
                     break;
             }
-        // GameOptionTab inherits UIComponent, whose height getter returns _height (0 until setSize) and drives
-        // scrollBarEnable() (height > 524) + setupScrollBar() when handleAddedToStage wires m_scrollBar.
-        double tabW = graphic != null ? Rt.ToNumber(Host.Get(graphic, "width")) : 500;
-        Host.Invoke(tab, "setSize", tabW > 0 ? tabW : 500, Math.Ceiling(y + 16));
+        // Size the dynamic UIComponent tab to its built content height so GameOptionTab.scrollBarEnable()
+        // (height > 524) activates m_scrollBar when rows extend below the viewport.
+        Host.Invoke(tab, "setSize", Math.Max(490.0, Rt.ToNumber(Host.Get(graphic, "width"))), y);
         group.Items[0] = tab;
         ownTab = tab;
         // the movie's updateTab (not public) found no tab for the entry and left the container empty: the tab goes in
@@ -527,6 +530,7 @@ public sealed class GameOptionController : UiController, IOptionTab
                     suppressFilterEvent = true;
                     try { Host.Set(filter, "text", ""); }
                     finally { suppressFilterEvent = false; }
+                    Dialog?.Call("onCancelKeyEdit");
                     Dialog?.Call("onKeyFilter", "");
                 });
                 return null;
@@ -587,12 +591,18 @@ public sealed class GameOptionController : UiController, IOptionTab
             double end = Rt.ToNumber(Host.Get(col, "x")) + Rt.ToNumber(Host.Get(col, "width"));
             if (end > rightEdge) rightEdge = end;
         }
+        double scaleX = Rt.ToNumber(Host.Get(renderer, "scaleX"));
+        double localLimit = listWidth > 0
+            ? (scaleX > 0 && !double.IsNaN(scaleX) ? listWidth / scaleX : listWidth)
+            : 0;
+        double maxRight = localLimit > 2 ? localLimit - 2 : localLimit;
         double btnW = 24;
-        double btnX = rightEdge > 0 ? rightEdge + 4 : Math.Max(0, listWidth - btnW - 2);
-        if (listWidth > 0 && btnX + btnW > listWidth)
+        double btnX = rightEdge > 0 ? rightEdge + 4 : Math.Max(0, maxRight - btnW);
+        if (maxRight > 0 && btnX + btnW > maxRight)
         {
-            // Keep the clear button inside the row without overlapping m_thirdly: trim the rightmost key column slightly.
-            double overflow = btnX + btnW - listWidth;
+            // Keep the clear button inside the scaled renderer's visible bounds without overlapping m_thirdly:
+            // divide listWidth by renderer.scaleX so the right edge stays inside the list clip.
+            double overflow = btnX + btnW - maxRight;
             if (!Rt.IsNullish(thirdly))
             {
                 double tw = Rt.ToNumber(Host.Get(thirdly, "width"));
@@ -602,6 +612,7 @@ public sealed class GameOptionController : UiController, IOptionTab
                     btnX -= overflow;
                 }
             }
+            if (btnX + btnW > maxRight) btnX = Math.Max(0, maxRight - btnW);
         }
         Host.Set(btn, "name", "m_clear");
         Host.Set(btn, "x", btnX);

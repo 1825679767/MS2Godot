@@ -296,6 +296,67 @@ public sealed class UtilityPanelPersistenceTests
         Assert.That(m3.Minimize, Is.False, "ForceMinimize did not overwrite user minimize state");
     }
 
+    [Test, GameData]
+    public void QuestGuideRebuildKeepsPageBarHiddenWhileCollapsed()
+    {
+        var folder = new MemoryFolder();
+        var (t, m, s) = QuestData();
+        var q = new QuestGuideController { Table = t, State = s, Missions = m, FieldId = 100, RememberState = true };
+        var h = Open(q, folder);
+        q.SetCollapsed(true);
+        var bar = h.Get(h.Entity, "m_pageBar");
+        var drag = h.Get(h.Entity, "m_dragContainer");
+        Assert.That(Rt.ToBoolean(h.Get(bar, "visible")), Is.False, "page bar hidden immediately on SetCollapsed(true)");
+
+        q.FieldEntered();
+        q.Tick();
+        Assert.That(Rt.ToBoolean(h.Get(drag, "visible")), Is.False, "drag container stays hidden after rebuild");
+        Assert.That(Rt.ToBoolean(h.Get(bar, "visible")), Is.False, "page bar stays hidden after rebuild while collapsed");
+    }
+
+    [Test, GameData]
+    public void MinimapHomeFieldCloseDoesNotClobberSavedState()
+    {
+        var folder = new MemoryFolder();
+        var m1 = new MinimapController
+        {
+            ImageName = "map/minimap/02000001.dds",
+            LocalPlayer = () => (default, 0f, false),
+            Viewport = View,
+            RememberState = true,
+        };
+        var h1 = Open(m1, folder);
+        h1.Invoke("setScale", 0.5, true);
+        h1.Invoke("setWindowSize", true);
+        m1.OnCallback("OnCheckIcon", new object[] { "shop", false });
+        m1.SaveTransform();
+
+        // Entering a Home field closes MinimapController in OnLoadComplete before BuildUIData invokes initData.
+        var mHome = new MinimapController
+        {
+            ImageName = "map/minimap/02000001.dds",
+            InHomeField = true,
+            LocalPlayer = () => (default, 0f, false),
+            Viewport = View,
+            RememberState = true,
+        };
+        Open(mHome, folder);
+
+        // Returning to a regular field must still restore the player's saved minimap state intact.
+        var m2 = new MinimapController
+        {
+            ImageName = "map/minimap/02000001.dds",
+            LocalPlayer = () => (default, 0f, false),
+            Viewport = View,
+            RememberState = true,
+        };
+        Open(m2, folder);
+        Assert.That(m2.FullMap, Is.True, "Home field close must not clobber saved fullmap");
+        Assert.That(m2.Minimize, Is.True, "Home field close must not clobber saved minimize");
+        Assert.That(m2.SavedScale, Is.EqualTo(0.5).Within(0.01), "Home field close must not clobber saved scale");
+        Assert.That(m2.IconFilterState("shop"), Is.EqualTo(0), "Home field close must not clobber saved iconCheck");
+    }
+
     [Test]
     public void GameWiringConnectsRememberUtilityPanelsToSettingsAndHudControllers()
     {
@@ -314,8 +375,10 @@ public sealed class UtilityPanelPersistenceTests
         Assert.That(hud, Does.Contain("RememberState = Settings.RememberUtilityPanels"));
         Assert.That(hud, Does.Contain("ApplyRememberUtilityPanels"));
         Assert.That(ind, Does.Contain("UtilityPanelState.ReadOpen"));
+        Assert.That(ind, Does.Contain("UtilityPanelState.WriteOpen(CharacterFolder.ForChosen(), \"IndividualDPSDialog\", on)"));
         Assert.That(party, Does.Contain("UtilityPanelState.ReadOpen"));
         Assert.That(chaos, Does.Contain("UtilityPanelState.ReadOpen"));
+        Assert.That(chaos, Does.Contain("UtilityPanelState.WriteOpen(CharacterFolder.ForChosen(), \"ChaosDPSDialog\", on)"));
         Assert.That(teardown, Does.Contain("minimapSide?.SaveTransform()"));
         Assert.That(teardown, Does.Contain("questGuideSide?.SaveTransform()"));
     }

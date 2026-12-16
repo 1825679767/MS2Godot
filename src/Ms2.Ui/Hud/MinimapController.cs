@@ -52,7 +52,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
     public int SavedHeight { get; private set; }
     public int SavedBgAlpha { get; private set; } = 30;
     public int SavedMapAlpha { get; private set; } = 100;
-    bool initializingUi, saveDirty;
+    bool initializingUi, uiInitialized, saveDirty;
     /// <summary>The player's profile image (BuildPlayerData imgpath, FUN_141028be0) and character id.</summary>
     public string PlayerImage = "";
     public long CharacterId;
@@ -483,6 +483,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
     /// </summary>
     public override void OnLoadComplete()
     {
+        uiInitialized = false;
         base.OnLoadComplete();
         if (InHomeField)
         {
@@ -705,12 +706,21 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         p.Text = PingName(uid);
     }
 
+    /// <summary>Do not overwrite MinimapDialog.xml during a home-field close or before <see cref="BuildUIData"/>
+    /// initializes the movie with saved state; otherwise <see cref="UiController.Close"/> on home-field entry would
+    /// clobber saved zoom, mode, and icon filters with uninitialized movie defaults.</summary>
+    public override void SaveTransform()
+    {
+        if (RememberState && (!uiInitialized || InHomeField)) return;
+        base.SaveTransform();
+    }
+
     /// <summary>UIMinimapDialog::vfunc_53 (@0x141a37480, uiminimapentity.cpp:1449-1503): reads the movie's getSaveData()
     /// and writes width, height, scale (zoom), bgAlpha, mapAlpha, fullmap, minimize, and iconCheck filters when
     /// <see cref="RememberState"/> is enabled.</summary>
     protected override void SaveSettings(DialogSettings s)
     {
-        if (!RememberState) return;
+        if (!RememberState || !uiInitialized || InHomeField) return;
         float zoom = SavedScale;
         int width = SavedWidth, height = SavedHeight, bgAlpha = SavedBgAlpha, mapAlpha = SavedMapAlpha;
         bool fullmap = FullMap, minimize = Minimize;
@@ -815,6 +825,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
                 ("bgAlphaPrefix", Model.Tables.Common("s_word_mapbg_alpha") ?? "")));
         }
         finally { initializingUi = false; }
+        uiInitialized = true;
         maxPanel = Host.Child("m_maxpanel") as AsObject;     // m_maxPanel = GetChild("m_maxpanel") (uiminimapentity.cpp:3471)
     }
 
