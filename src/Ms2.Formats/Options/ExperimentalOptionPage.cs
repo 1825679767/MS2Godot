@@ -100,15 +100,23 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         {
             new Option(CombatOptions.QuickslotUnusableCuesKey, "m_quickslotUnusableCues", "Distinct unusable quickslot cues",
                 "Tints unusable slots by SP, EP or lock. Applies at once."),
+            new Option(CombatOptions.InactiveBarCooldownsKey, "m_inactiveBarCooldowns", "Off-bar cooldown tracker",
+                "Shows ticking cooldowns from other pages. Applies at once."),
         }),
     };
 
     /// <summary>A multi-value choice of the page: its settings key, dropdown control, label, note and item labels (index 0 = default).</summary>
     public readonly record struct ChoiceOption(string Key, string Control, string Label, string Note, string[] Items);
 
-    /// <summary>The page's multi-value sections, shown after <see cref="Sections"/> in their own groups.</summary>
+    /// <summary>The page's multi-value sections, shown after <see cref="Sections"/> in their own groups (or merged into a
+    /// <see cref="Sections"/> entry with the same header).</summary>
     public static readonly (string Header, ChoiceOption[] Options)[] ChoiceSections =
     {
+        ("Combat", new[]
+        {
+            new ChoiceOption(CombatOptions.CooldownReadyAlertKey, "m_cooldownReadyAlert", "Cooldown-ready alert",
+                "Chime and icon pop for ready skills. Applies at once.", CombatOptions.CooldownReadyLabels),
+        }),
         ("Combat readability", new[]
         {
             new ChoiceOption("damage_text_scale", "m_damageTextScale", "Damage text size",

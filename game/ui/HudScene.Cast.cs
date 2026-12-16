@@ -2529,6 +2529,11 @@ public partial class HudScene
             cooltimesWired.Started -= BagCooldownStarted;
             cooltimesWired.Ended -= BagCooldownEnded;
             cooltimesWired.SlotRefresh -= playerInfo.QueueSlotRefresh;
+            if (cooldownFeedbackTracker != null)
+            {
+                cooltimesWired.Started -= cooldownFeedbackTracker.OnCooldownStarted;
+                cooltimesWired.Ended -= cooldownFeedbackTracker.OnCooldownEnded;
+            }
         }
         cooltimesWired = cool;
         cool.Started += playerInfo.OnCooldownStarted;
@@ -2536,6 +2541,12 @@ public partial class HudScene
         cool.Started += BagCooldownStarted;
         cool.Ended += BagCooldownEnded;
         cool.SlotRefresh += playerInfo.QueueSlotRefresh;
+        if (cooldownFeedbackTracker != null)
+        {
+            cool.Started += cooldownFeedbackTracker.OnCooldownStarted;
+            cool.Ended += cooldownFeedbackTracker.OnCooldownEnded;
+            cooldownFeedbackTracker.OnQuickSlotsChanged();
+        }
     }
 
     /// <summary>InvenSlot::vfunc_23 / 24 (invenslot.cpp:1664): the same cooldown events reach the bag's slots while it is open.</summary>

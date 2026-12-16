@@ -1,5 +1,6 @@
 using Godot;
 using Ms2.Avm2.Flash;
+using Ms2.Ui.ChatEmoticons;
 using Ms2.Ui.Hud;
 using Ms2.Ui.Skills;
 
@@ -7,8 +8,9 @@ namespace Ms2Godot.Ui;
 
 /// <summary>
 /// Lightweight, non-interactive HUD overlay drawn right over <c>uimainplayerinfo</c> for opt-in Combat quickslot
-/// feedback options. Completely dormant (<c>Visible = false</c>, <c>SetProcess(false)</c>, 0 B/frame) while every
-/// option it renders is off (the default, matching the original client).
+/// feedback options (P8 distinct unusable-slot cues, P15 cooldown-ready icon pulse and inactive hotbar page cooldown
+/// strip). Completely dormant (<c>Visible = false</c>, <c>SetProcess(false)</c>, 0 B/frame) while every option it
+/// renders is off (the default, matching the original client).
 /// </summary>
 public sealed partial class QuickSlotFeedbackOverlay : Control
 {
@@ -28,14 +30,32 @@ public sealed partial class QuickSlotFeedbackOverlay : Control
     static readonly Color LockedCross = new(0.96f, 0.36f, 0.36f, 0.95f);
     static readonly Color BadgeBack = new(0.06f, 0.08f, 0.12f, 0.84f);
 
+    static readonly Color OffBarPlate = new(0.05f, 0.07f, 0.11f, 0.78f);
+    static readonly Color OffBarBorder = new(0.45f, 0.58f, 0.78f, 0.78f);
+    static readonly Color OffBarIconTint = new(0.74f, 0.76f, 0.82f, 0.94f);
+    static readonly Color OffBarCurtain = new(0.03f, 0.05f, 0.09f, 0.64f);
+    static readonly Color OffBarText = new(0.96f, 0.98f, 1.00f, 1.00f);
+    static readonly Color OffBarShadow = new(0.00f, 0.00f, 0.00f, 0.92f);
+    static readonly Color PageTagBack = new(0.10f, 0.16f, 0.28f, 0.92f);
+    static readonly Color PageTagText = new(0.72f, 0.88f, 1.00f, 1.00f);
+
+    static readonly Color ReadyPlate = new(0.06f, 0.10f, 0.16f, 0.86f);
+    static readonly Color ReadyGlow = new(1.00f, 0.86f, 0.36f, 1.00f);
+    static readonly Color ReadyRim = new(0.42f, 0.90f, 1.00f, 0.95f);
+    static readonly Color ReadyText = new(1.00f, 0.95f, 0.72f, 1.00f);
+
     readonly MainPlayerInfoController controller;
     readonly MovieDialog movie;
+    readonly CooldownFeedbackTracker tracker;
+    readonly UiAssets assets;
     readonly Rect2[] slotRects = new Rect2[MainPlayerInfoController.SlotCount];
     readonly bool[] slotVisible = new bool[MainPlayerInfoController.SlotCount];
     readonly Vector2[] diamondPts = new Vector2[4];
+    readonly System.Collections.Generic.Dictionary<string, Texture2D> iconCache = new(System.StringComparer.OrdinalIgnoreCase);
 
     Font uiFont;
     int lastReasonsVersion = -1;
+    int lastTrackerVersion = -1;
     float lastScale = -1f;
     Vector2 lastOrigin = new(float.NaN, float.NaN);
     bool lastExpand;
@@ -45,10 +65,16 @@ public sealed partial class QuickSlotFeedbackOverlay : Control
 
     public QuickSlotFeedbackOverlay() { }
 
-    public QuickSlotFeedbackOverlay(MainPlayerInfoController controller, MovieDialog movie)
+    public QuickSlotFeedbackOverlay(
+        MainPlayerInfoController controller,
+        MovieDialog movie,
+        CooldownFeedbackTracker tracker = null,
+        UiAssets assets = null)
     {
         this.controller = controller;
         this.movie = movie;
+        this.tracker = tracker;
+        this.assets = assets;
         Name = "QuickSlotFeedbackOverlay";
         MouseFilter = MouseFilterEnum.Ignore;
         SetAnchorsPreset(LayoutPreset.FullRect);
@@ -64,17 +90,30 @@ public sealed partial class QuickSlotFeedbackOverlay : Control
     public override void _ExitTree()
     {
         Settings.CombatOptionsChanged -= OnOptionsChanged;
+        iconCache.Clear();
     }
 
     void OnOptionsChanged()
     {
         lastReasonsVersion = -1;
+        lastTrackerVersion = -1;
+        if (tracker != null)
+        {
+            tracker.ReadyThresholdSeconds = Settings.CooldownReadyAlertSeconds;
+            tracker.InactiveBarEnabled = Settings.InactiveBarCooldowns;
+            tracker.OnQuickSlotsChanged();
+        }
         ApplyOptionState();
     }
 
+    bool AnyFeatureEnabled =>
+        Settings.QuickslotUnusableCues
+        || Settings.CooldownReadyAlertSeconds > 0
+        || Settings.InactiveBarCooldowns;
+
     void ApplyOptionState()
     {
-        bool active = controller != null && movie != null && Settings.QuickslotUnusableCues;
+        bool active = controller != null && movie != null && AnyFeatureEnabled;
         Visible = active;
         SetProcess(active);
         if (active) QueueRedraw();
@@ -86,11 +125,12 @@ public sealed partial class QuickSlotFeedbackOverlay : Control
 
     public override void _Process(double delta)
     {
-        if (controller == null || movie == null || !Settings.QuickslotUnusableCues)
+        if (controller == null || movie == null || !AnyFeatureEnabled)
         {
             ApplyOptionState();
             return;
         }
+        bool trackerActive = tracker != null && tracker.Tick();
         bool shown = MovieCurrentlyShown();
         if (!shown)
         {
@@ -102,24 +142,45 @@ public sealed partial class QuickSlotFeedbackOverlay : Control
             }
             return;
         }
+
         var view = movie.View;
         float scale = view.StageScale;
         Vector2 origin = view.GlobalPosition;
+        bool cuesOn = Settings.QuickslotUnusableCues;
         int ver = controller.SlotReasonsVersion;
+        int tVer = tracker?.VisualVersion ?? 0;
         bool expand = controller.SlotExpand;
         int mode = controller.SlotMode;
-        if (shown == lastMovieShown && ver == lastReasonsVersion && scale == lastScale
-            && origin == lastOrigin && expand == lastExpand && mode == lastSlotMode)
+
+        bool layoutDirty = shown != lastMovieShown || scale != lastScale || origin != lastOrigin
+            || expand != lastExpand || mode != lastSlotMode;
+        bool cuesDirty = cuesOn && (layoutDirty || ver != lastReasonsVersion);
+        bool trackerDirty = trackerActive || tVer != lastTrackerVersion;
+
+        if (!layoutDirty && !cuesDirty && !trackerDirty)
             return;
 
         lastMovieShown = shown;
-        lastReasonsVersion = ver;
         lastScale = scale;
         lastOrigin = origin;
         lastExpand = expand;
         lastSlotMode = mode;
+        lastTrackerVersion = tVer;
 
-        RebuildSlotRects(scale, origin);
+        if (cuesOn)
+        {
+            if (cuesDirty)
+            {
+                lastReasonsVersion = ver;
+                RebuildSlotRects(scale, origin);
+            }
+        }
+        else if (anyCueVisible)
+        {
+            anyCueVisible = false;
+            lastReasonsVersion = -1;
+        }
+
         QueueRedraw();
     }
 
@@ -146,10 +207,29 @@ public sealed partial class QuickSlotFeedbackOverlay : Control
         }
     }
 
+    Texture2D ResolveIcon(string iconPath)
+    {
+        if (assets == null || string.IsNullOrEmpty(iconPath)) return null;
+        if (iconCache.TryGetValue(iconPath, out var cached))
+            return cached != null && GodotObject.IsInstanceValid(cached) ? cached : null;
+        string entry = ChatEmoticonTable.ResourceImageEntry(ChatEmoticonTable.ImageUrlPath(iconPath));
+        var tex = assets.ImageFile(entry);
+        iconCache[iconPath] = tex;
+        return tex;
+    }
+
     public override void _Draw()
     {
-        if (!lastMovieShown || !anyCueVisible || !Settings.QuickslotUnusableCues) return;
+        if (!lastMovieShown) return;
         float scale = lastScale > 0f ? lastScale : 1f;
+        if (Settings.QuickslotUnusableCues && anyCueVisible)
+            DrawSlotCues(scale);
+        if (tracker != null && tracker.HasActiveVisuals)
+            DrawCooldownFeedback(scale);
+    }
+
+    void DrawSlotCues(float scale)
+    {
         float borderW = Mathf.Max(1.5f, 1.8f * scale);
         int tagFontSize = Mathf.Max(8, Mathf.RoundToInt(9.5f * scale));
         for (int i = 0; i < MainPlayerInfoController.SlotCount; i++)
@@ -177,6 +257,127 @@ public sealed partial class QuickSlotFeedbackOverlay : Control
                     DrawRect(r, LockedBorder, false, Mathf.Max(1.0f, 1.3f * scale));
                     DrawCornerLockMark(r, scale);
                     break;
+            }
+        }
+    }
+
+    void DrawCooldownFeedback(float scale)
+    {
+        if (movie?.Player == null) return;
+        float stageW = (float)movie.Player.StageW;
+        float stageH = (float)movie.Player.StageH;
+        float centerX = lastOrigin.X + stageW * 0.5f * scale;
+        // Anchor cleanly above the HP/SP orb and buff cubes, well below the center-screen character
+        float baseY = lastOrigin.Y + (stageH - (controller.SlotExpand ? 260f : 220f)) * scale;
+
+        int offCount = Settings.InactiveBarCooldowns ? tracker.OffBarCount : 0;
+        if (offCount > 0)
+            DrawOffBarStrip(centerX, baseY, offCount, scale);
+
+        int alertCount = Settings.CooldownReadyAlertSeconds > 0 ? tracker.Alerts.Count : 0;
+        if (alertCount > 0)
+        {
+            float alertY = offCount > 0 ? baseY - 56f * scale : baseY - 12f * scale;
+            DrawReadyAlerts(centerX, alertY, alertCount, scale);
+        }
+    }
+
+    void DrawOffBarStrip(float centerX, float topY, int count, float scale)
+    {
+        float tile = 34f * scale;
+        float gap = 5f * scale;
+        float pad = 4f * scale;
+        float totalW = count * tile + (count - 1) * gap;
+        float x0 = centerX - totalW * 0.5f;
+
+        var plate = new Rect2(x0 - pad, topY - pad, totalW + pad * 2f, tile + pad * 2f);
+        DrawRect(plate, OffBarPlate, true);
+        DrawRect(plate, OffBarBorder, false, Mathf.Max(1f, 1.2f * scale));
+
+        int cdFont = Mathf.Max(9, Mathf.RoundToInt(11f * scale));
+        int pageFont = Mathf.Max(7, Mathf.RoundToInt(8.5f * scale));
+        for (int i = 0; i < count; i++)
+        {
+            var e = tracker.OffBarAt(i);
+            var r = new Rect2(x0 + i * (tile + gap), topY, tile, tile);
+            var tex = ResolveIcon(e.IconPath);
+            if (tex != null)
+                DrawTextureRect(tex, r, false, OffBarIconTint);
+            else
+                DrawRect(r, BadgeBack, true);
+
+            // Vertical cooldown curtain showing remaining fraction
+            float frac = e.TotalSeconds > 0f ? Mathf.Clamp(e.RemainSeconds / e.TotalSeconds, 0f, 1f) : 1f;
+            float curtainH = tile * frac;
+            if (curtainH > 0.5f)
+                DrawRect(new Rect2(r.Position.X, r.Position.Y + (tile - curtainH), tile, curtainH), OffBarCurtain, true);
+
+            DrawRect(r, OffBarBorder, false, Mathf.Max(1f, 1.1f * scale));
+
+            // Tiny page badge ("P2", "P3") in top-left corner
+            if (uiFont != null)
+            {
+                string pageTag = CooldownFeedbackTracker.PageLabel(e.PageNumber);
+                float pw = 15f * scale, ph = 10.5f * scale;
+                var pr = new Rect2(r.Position.X, r.Position.Y, pw, ph);
+                DrawRect(pr, PageTagBack, true);
+                DrawString(uiFont, new Vector2(pr.Position.X + 1.5f * scale, pr.Position.Y + ph - 1.5f * scale),
+                    pageTag, HorizontalAlignment.Left, -1f, pageFont, PageTagText);
+
+                if (!string.IsNullOrEmpty(e.DisplayText))
+                {
+                    var textPos = new Vector2(r.Position.X, r.Position.Y + tile * 0.72f);
+                    DrawString(uiFont, textPos + new Vector2(1f, 1f), e.DisplayText, HorizontalAlignment.Center, tile, cdFont, OffBarShadow);
+                    DrawString(uiFont, textPos, e.DisplayText, HorizontalAlignment.Center, tile, cdFont, OffBarText);
+                }
+            }
+        }
+    }
+
+    void DrawReadyAlerts(float centerX, float centerY, int count, float scale)
+    {
+        uint nowUi = (uint)Time.GetTicksMsec();
+        float baseSize = 42f * scale;
+        float stepX = 56f * scale;
+        float startX = centerX - (count - 1) * stepX * 0.5f;
+        int nameFont = Mathf.Max(9, Mathf.RoundToInt(10.5f * scale));
+
+        for (int i = 0; i < count; i++)
+        {
+            var a = tracker.Alerts[i];
+            float t = a.DurationMs > 0 ? Mathf.Clamp((nowUi - a.StartUiMs) / (float)a.DurationMs, 0f, 1f) : 1f;
+            // Smooth pop-in (0..0.18) then hold and fade out (0.62..1.0)
+            float pop = t < 0.14f
+                ? Mathf.Lerp(0.75f, 1.12f, t / 0.14f)
+                : (t < 0.28f ? Mathf.Lerp(1.12f, 1.0f, (t - 0.14f) / 0.14f) : 1.0f);
+            float alpha = t < 0.10f ? t / 0.10f : (t > 0.62f ? Mathf.Clamp(1f - (t - 0.62f) / 0.38f, 0f, 1f) : 1f);
+            float rise = t * 10f * scale;
+
+            float sz = baseSize * pop;
+            float cx = startX + i * stepX;
+            float cy = centerY - rise;
+            var r = new Rect2(cx - sz * 0.5f, cy - sz * 0.5f, sz, sz);
+
+            var plateCol = new Color(ReadyPlate.R, ReadyPlate.G, ReadyPlate.B, ReadyPlate.A * alpha);
+            var glowCol = new Color(ReadyGlow.R, ReadyGlow.G, ReadyGlow.B, ReadyGlow.A * alpha);
+            var rimCol = new Color(ReadyRim.R, ReadyRim.G, ReadyRim.B, ReadyRim.A * alpha);
+            var iconCol = new Color(1f, 1f, 1f, alpha);
+
+            DrawRect(r.Grow(3f * scale), plateCol, true);
+            var tex = ResolveIcon(a.IconPath);
+            if (tex != null)
+                DrawTextureRect(tex, r, false, iconCol);
+            DrawRect(r.Grow(2f * scale), glowCol, false, Mathf.Max(2f, 2.2f * scale));
+            DrawRect(r, rimCol, false, Mathf.Max(1f, 1.2f * scale));
+
+            if (uiFont != null && !string.IsNullOrEmpty(a.SkillName))
+            {
+                var labelPos = new Vector2(cx - 56f * scale, r.Position.Y + r.Size.Y + 13f * scale);
+                float labelW = 112f * scale;
+                var shadowCol = new Color(0f, 0f, 0f, 0.90f * alpha);
+                var fgCol = new Color(ReadyText.R, ReadyText.G, ReadyText.B, alpha);
+                DrawString(uiFont, labelPos + new Vector2(1f, 1f), a.SkillName, HorizontalAlignment.Center, labelW, nameFont, shadowCol);
+                DrawString(uiFont, labelPos, a.SkillName, HorizontalAlignment.Center, labelW, nameFont, fgCol);
             }
         }
     }

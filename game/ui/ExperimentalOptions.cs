@@ -47,6 +47,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "chat_log_file" => Settings.ChatLogFile,
         "screenshot_png" => Settings.ScreenshotPng,
         CombatOptions.QuickslotUnusableCuesKey => Settings.QuickslotUnusableCues,
+        CombatOptions.InactiveBarCooldownsKey => Settings.InactiveBarCooldowns,
         _ => throw new ArgumentException("no experimental option " + key),
     };
 
@@ -71,11 +72,14 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "chat_log_file": Settings.ChatLogFile = on; break;
             case "screenshot_png": Settings.ScreenshotPng = on; break;
             case CombatOptions.QuickslotUnusableCuesKey: Settings.QuickslotUnusableCues = on; break;
+            case CombatOptions.InactiveBarCooldownsKey: Settings.InactiveBarCooldowns = on; break;
         }
     }
 
     static bool IsChatKey(string key) => key is "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file";
-    static bool IsCombatKey(string key) => key is CombatOptions.QuickslotUnusableCuesKey;
+    static bool IsCombatKey(string key) => key is CombatOptions.QuickslotUnusableCuesKey
+        or CombatOptions.CooldownReadyAlertKey
+        or CombatOptions.InactiveBarCooldownsKey;
 
     public string Lock(string key)
     {
@@ -110,6 +114,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
     {
         "damage_text_scale" => ReadabilityOptions.DamageTextScaleToIndex(Settings.DamageTextScale),
         "colour_blind" => (int)Settings.ColourBlind,
+        CombatOptions.CooldownReadyAlertKey => CombatOptions.CooldownReadyToIndex(Settings.CooldownReadyAlertSeconds),
         _ => throw new ArgumentException("no experimental choice " + key),
     };
 
@@ -117,6 +122,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
     {
         var cfg = new ConfigFile();
         cfg.Load(Settings.UserConfig);
+        bool combatChanged = false;
         foreach (var (key, index) in values)
         {
             if (key == "damage_text_scale")
@@ -134,9 +140,18 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 RendererSettings.ApplyColourBlind();
                 GD.Print($"options: experimental {key} {ReadabilityOptions.ColourBlindName(mode)}");
             }
+            else if (key == CombatOptions.CooldownReadyAlertKey)
+            {
+                int seconds = CombatOptions.CooldownReadyFromIndex(index);
+                cfg.SetValue("combat", key, CombatOptions.CooldownReadyName(seconds));
+                Settings.CooldownReadyAlertSeconds = seconds;
+                combatChanged = true;
+                GD.Print($"options: experimental {key} {CombatOptions.CooldownReadyName(seconds)}");
+            }
         }
         var err = cfg.Save(Settings.UserConfig);
         if (err != Error.Ok) GD.PushWarning($"options: {Settings.UserConfig} not saved ({err})");
+        if (combatChanged) Settings.NotifyCombatOptionsChanged();
     }
 
     // The engine loads the plugin only with its path tracing switch on, so with the switch off the answer is known without

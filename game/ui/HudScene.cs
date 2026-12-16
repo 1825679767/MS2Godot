@@ -4234,6 +4234,7 @@ public partial class HudScene : Node, IUiStageHost
     UiModel hudModel;
     AlignWidgetManager alignWidgets;
     MovieDialog playerInfoMovie, expBarMovie, adventureBarMovie;
+    Ms2.Ui.Skills.CooldownFeedbackTracker cooldownFeedbackTracker;
     QuickSlotFeedbackOverlay quickSlotFeedbackOverlay;
 
     /// <summary>
@@ -4579,14 +4580,32 @@ public partial class HudScene : Node, IUiStageHost
             UseSkill = ClickedSlotSkill,
             UseUgcOxSlotItem = data => ExecuteUgcOxSlotItem(data),
         };
-        playerInfo.SkillSetModeChanged += mode => upperHudSide?.OnSkillSetMode(mode);   // NotifySkillSetMode's other listener
+        playerInfo.SkillSetModeChanged += mode =>
+        {
+            upperHudSide?.OnSkillSetMode(mode);   // NotifySkillSetMode's other listener
+            cooldownFeedbackTracker?.OnQuickSlotsChanged();
+        };
+        playerInfo.QuickSlotPageChanged += _ => cooldownFeedbackTracker?.OnQuickSlotsChanged();
         PadInput.Shared.ModifiedKeySelect -= PadModifiedKeySelect;
         PadInput.Shared.ModifiedKeySelect += PadModifiedKeySelect;   // MS2InputService::WasKeyPressedGated's UIMainPlayerInfo::ShowModifiedKeySelect
         OwnBuffs();
         playerInfoMovie = new MovieDialog(assets, playerInfo, hudModel, window);
         RideeAvatarLookup(playerInfoMovie);
         ui.AddChild(playerInfoMovie);
-        quickSlotFeedbackOverlay = new QuickSlotFeedbackOverlay(playerInfo, playerInfoMovie);
+        cooldownFeedbackTracker = new Ms2.Ui.Skills.CooldownFeedbackTracker(
+            id => hudModel.Tables.Skills.GetSkillData(id),
+            id => EnsureSlotJobs()?.LevelData(id)?.Cooldown,
+            id => hudModel.Tables.SkillName(id),
+            () => Ms2Godot.Net.LiveSession.Instance?.Cooltimes,
+            () => hudModel.ServerKeys,
+            () => unchecked((uint)Ms2Godot.Net.LiveSession.CastTick()),
+            () => unchecked((uint)Time.GetTicksMsec()),
+            key => FieldAudio.Instance?.PlayUi(key))
+        {
+            ReadyThresholdSeconds = Settings.CooldownReadyAlertSeconds,
+            InactiveBarEnabled = Settings.InactiveBarCooldowns,
+        };
+        quickSlotFeedbackOverlay = new QuickSlotFeedbackOverlay(playerInfo, playerInfoMovie, cooldownFeedbackTracker, assets);
         ui.AddChild(quickSlotFeedbackOverlay);
         WatchQuickSlotState();
         var expBarCtrl = new Ms2.Ui.Hud.ExpBarController { ShowPoint = GameOptions.Current.StatusOption.DisplayExpValue };
@@ -6226,6 +6245,7 @@ public partial class HudScene : Node, IUiStageHost
             if (mode == 0) hudModel.Keys.ApplyInScene(live.KeyTable, PadDefaultsKind(), ScenePadKind());
             if (mode == 0 || mode == 7) playerInfo.OnKeyTable();
             playerInfo.RebindSlots();
+            cooldownFeedbackTracker?.OnQuickSlotsChanged();
         };
         Action<Ms2.Net.Packets.KeyBinding> onBind = live.SendKeyTableBind;
         Action<int> onPageChanged = live.SendKeyTableSetPage;

@@ -601,7 +601,8 @@ public static class Settings
     public static event System.Action CombatOptionsChanged;
     internal static void NotifyCombatOptionsChanged() => CombatOptionsChanged?.Invoke();
 
-    static bool? quickslotUnusableCues;
+    static bool? quickslotUnusableCues, inactiveBarCooldowns;
+    static int? cooldownReadyAlertSeconds;
 
     /// <summary>Whether unusable quickslots show distinct visual cues (SP / EP / missing buff / locked) instead of the
     /// original flat gray ([combat] quickslot_unusable_cues in local.cfg or user://settings.cfg; off by default).</summary>
@@ -611,10 +612,34 @@ public static class Settings
         set => quickslotUnusableCues = value;
     }
 
+    /// <summary>Minimum base cooldown in seconds for the cooldown-ready chime and icon pop (0 = off, default; else 5..30;
+    /// [combat] cooldown_ready_alert in local.cfg or user://settings.cfg).</summary>
+    public static int CooldownReadyAlertSeconds
+    {
+        get => cooldownReadyAlertSeconds ??= ParseCooldownReadyAlert(CfgText("combat", Ms2.Formats.Options.CombatOptions.CooldownReadyAlertKey));
+        set => cooldownReadyAlertSeconds = value <= 0 ? 0 : System.Math.Clamp(value, Ms2.Formats.Options.CombatOptions.MinCooldownReadySeconds, Ms2.Formats.Options.CombatOptions.MaxCooldownReadySeconds);
+    }
+
+    internal static int ParseCooldownReadyAlert(string v)
+    {
+        int s = Ms2.Formats.Options.CombatOptions.ParseCooldownReadySeconds(v, out var known);
+        return known ? s : Unknown(Ms2.Formats.Options.CombatOptions.CooldownReadyAlertKey, v, "off or 5..30", "off", s);
+    }
+
+    /// <summary>Whether a compact strip displays ticking cooldowns for skills bound on inactive quickslot pages
+    /// ([combat] inactive_bar_cooldowns in local.cfg or user://settings.cfg; off by default).</summary>
+    public static bool InactiveBarCooldowns
+    {
+        get => inactiveBarCooldowns ??= CfgBool("combat", Ms2.Formats.Options.CombatOptions.InactiveBarCooldownsKey, false);
+        set => inactiveBarCooldowns = value;
+    }
+
     /// <summary>Clears cached [combat] values so the next read reloads from user://settings.cfg (used by reload checks).</summary>
     internal static void ReloadCombatOptions()
     {
         quickslotUnusableCues = null;
+        cooldownReadyAlertSeconds = null;
+        inactiveBarCooldowns = null;
     }
 
     /// <summary>Where a [combat] option comes from: LocalCfg when res://local.cfg sets it, else Player.</summary>
@@ -624,7 +649,9 @@ public static class Settings
         if (local.Load("res://local.cfg") != Error.Ok) return Source.Player;
         return key switch
         {
-            Ms2.Formats.Options.CombatOptions.QuickslotUnusableCuesKey =>
+            Ms2.Formats.Options.CombatOptions.QuickslotUnusableCuesKey
+                or Ms2.Formats.Options.CombatOptions.CooldownReadyAlertKey
+                or Ms2.Formats.Options.CombatOptions.InactiveBarCooldownsKey =>
                 local.HasSectionKey("combat", key) ? Source.LocalCfg : Source.Player,
             _ => throw new System.ArgumentException("no [combat] option " + key),
         };
