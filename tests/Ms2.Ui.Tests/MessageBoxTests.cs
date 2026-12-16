@@ -1440,4 +1440,83 @@ public class MessageBoxTests
         c.CloseBox();
         Assert.That(errors, Is.Empty);
     }
+
+    /// <summary>A box that takes over a shown one (MessageBoxQueue.Show while a box is up) drops Enter for
+    /// MessageBoxController.InputGraceMs and takes it from then on; Escape is never held. The client has no wait (an
+    /// addition of this port), so a party invite that lands as the player confirms a shop box cannot take that Enter.</summary>
+    [Test]
+    [GameData]
+    public void ABoxThatTakesOverDropsEnterForTheGraceOnly()
+    {
+        var (h, c) = Load();
+        long now = 1000;
+        c.NowMs = () => now;
+        var first = new Listener { OnAnswer = MessageBoxQueue.Next };
+        MessageBoxQueue.Show(MessageBoxQueue.Create(1, "shop", first, "shop"));
+        for (int i = 0; i < 3; i++) h.Player.Tick();
+        Assert.That(c.InputGuarded, Is.False, "a box the player opened on an idle layer gets no grace");
+
+        var invite = new Listener { OnAnswer = MessageBoxQueue.Next };
+        var inviteBox = MessageBoxQueue.Create(1, "invite", invite, "invite");
+        MessageBoxQueue.Show(inviteBox);
+        for (int i = 0; i < 3; i++) h.Player.Tick();
+        Assert.That(c.CurrentBox, Is.SameAs(inviteBox));
+        Assert.That(c.InputGuarded, Is.True, "the box that took over is guarded");
+        Assert.That(c.ProcessKey("enter"), Is.True, "the Enter is used up by the grace");
+        for (int i = 0; i < 5; i++) h.Player.Tick();
+        Assert.That((invite.Answers.Count, first.Answers.Count), Is.EqualTo((0, 0)), "the Enter answered no box");
+        Assert.That(c.CurrentBox, Is.SameAs(inviteBox));
+
+        now += MessageBoxController.DefaultInputGraceMs - 1;
+        Assert.That(c.InputGuarded, Is.True, "1 ms before the grace ends");
+        now += 1;
+        Assert.That(c.InputGuarded, Is.False, "the grace is over");
+        Assert.That(c.ProcessKey("enter"), Is.True);
+        for (int i = 0; i < 5; i++) h.Player.Tick();
+        Assert.That(invite.Answers, Has.Count.EqualTo(1), "Enter answers the box after the grace");
+        Assert.That(c.CurrentBox?.Extra, Is.EqualTo("shop"), "the replaced box comes back from the queue");
+        Assert.That(c.InputGuarded, Is.False, "the box the queue gives back after the player's answer gets no grace");
+    }
+
+    /// <summary>The grace never holds Escape, a box with the grace off, or a box the player's own answer on the old box opened.</summary>
+    [Test]
+    [GameData]
+    public void TheGraceSkipsEscapeTheOffSettingAndBoxesThePlayerOpened()
+    {
+        var (h, c) = Load();
+        long now = 1000;
+        c.NowMs = () => now;
+        MessageBoxQueue.Show(MessageBoxQueue.Create(1, "a", new Listener { OnAnswer = MessageBoxQueue.Next }, "a"));
+        h.Player.Tick();
+        var b = new Listener { OnAnswer = MessageBoxQueue.Next };
+        MessageBoxQueue.Show(MessageBoxQueue.Create(1, "b", b, "b"));
+        for (int i = 0; i < 3; i++) h.Player.Tick();
+        Assert.That(c.InputGuarded, Is.True);
+        Assert.That(c.ProcessKey("escape"), Is.True);
+        for (int i = 0; i < 5; i++) h.Player.Tick();
+        Assert.That(b.Answers, Has.Count.EqualTo(1), "Escape is not held by the grace");
+        MessageBoxQueue.Clear(0);
+
+        c.InputGraceMs = 0;
+        MessageBoxQueue.Show(MessageBoxQueue.Create(1, "a", new Listener(), "a"));
+        h.Player.Tick();
+        MessageBoxQueue.Show(MessageBoxQueue.Create(1, "b", new Listener(), "b"));
+        h.Player.Tick();
+        Assert.That(c.InputGuarded, Is.False, "grace 0: no wait, as the client");
+        MessageBoxQueue.Clear(0);
+
+        c.InputGraceMs = MessageBoxController.DefaultInputGraceMs;
+        MessageBoxData followUp = null;
+        MessageBoxQueue.Show(MessageBoxQueue.CreateWithCallback("sell", 1, (_, _) =>
+        {
+            followUp = MessageBoxQueue.Create(1, "sure?", new Listener(), "sure");
+            MessageBoxQueue.Show(followUp);
+            return true;
+        }));
+        for (int i = 0; i < 3; i++) h.Player.Tick();
+        Assert.That(c.ProcessKey("enter"), Is.True);
+        for (int i = 0; i < 5; i++) h.Player.Tick();
+        Assert.That(c.CurrentBox, Is.SameAs(followUp), "the answer opened the follow-up box");
+        Assert.That(c.InputGuarded, Is.False, "a box the player's own Enter opened gets no grace");
+    }
 }

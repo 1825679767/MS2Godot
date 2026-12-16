@@ -18,7 +18,11 @@ public static class MessageBoxQueue
         lock (Lock)
         {
             var cur = Current();
-            if (ShowNow(data) != 0 && cur != null) Queue.AddLast(cur);
+            if (ShowNow(data) != 0 && cur != null)
+            {
+                Queue.AddLast(cur);
+                Layer?.StartInputGrace();      // this port's input grace for the box that took over (MessageBoxController.InputGraceMs)
+            }
         }
     }
 
@@ -277,6 +281,41 @@ public sealed class MessageBoxController : UiController
     /// <summary>The box shown now (GetCurrentBox @0x1419f8470).</summary>
     public MessageBoxData CurrentBox => data;
 
+    /// <summary>Milliseconds a box that took over a shown one ignores Enter, Space and clicks (0: none, as the client,
+    /// whose ShowMessage replaces the shown box with no wait). An addition of this port: a party invite or a notice that
+    /// arrives while the player confirms a shop or enchant box would else take the click or Enter meant for that box.
+    /// A box the player opened (nothing replaced, or opened from the player's own key or click on the box before it)
+    /// gets none, and a box on screen longer than this is never guarded.</summary>
+    public int InputGraceMs = DefaultInputGraceMs;
+    public const int DefaultInputGraceMs = 250;
+    /// <summary>The clock the grace is measured on, in ms (a test sets its own).</summary>
+    public Func<long> NowMs = () => Environment.TickCount64;
+    long graceFromMs;       // when the box that took over opened
+    bool graceArmed;        // the box shown now took over another
+    int playerInput;        // > 0 while the player's own key or click runs on the shown box
+
+    /// <summary>The shown box took over another less than <see cref="InputGraceMs"/> ago: Enter, Space and clicks on it
+    /// are dropped (<see cref="ProcessKey"/>, and the host's mouse path).</summary>
+    public bool InputGuarded
+    {
+        get
+        {
+            if (!graceArmed || data == null || InputGraceMs <= 0) return false;
+            if (NowMs() - graceFromMs < InputGraceMs) return true;
+            graceArmed = false;
+            return false;
+        }
+    }
+
+    /// <summary>The box just shown took over a shown one (<see cref="MessageBoxQueue.Show"/>, <see cref="ShowIfIdle"/>): its
+    /// grace starts, unless the player's own key or click on the old box opened it.</summary>
+    internal void StartInputGrace()
+    {
+        if (data == null || playerInput > 0) return;
+        graceArmed = true;
+        graceFromMs = NowMs();
+    }
+
     /// <summary>FUN_1419f8270: no box is shown.</summary>
     public bool IsIdle => count == 0;
 
@@ -467,6 +506,7 @@ public sealed class MessageBoxController : UiController
         if (IsIdle) return;
         CloseCurrent(0);
         Open(box);
+        StartInputGrace();
     }
 
     /// <summary>UpdateErrorMessage @0x1419f82b0.</summary>
@@ -497,6 +537,7 @@ public sealed class MessageBoxController : UiController
     {
         count = 1;
         data = box;
+        graceArmed = false;
         if (box.Sound.Length > 0) PlaySound(box.Sound);
         if (data == null) return;
         if (string.Equals(data.Extra, GameExitTag, StringComparison.Ordinal))
@@ -614,6 +655,13 @@ public sealed class MessageBoxController : UiController
     /// <summary>FUN_1419f9410: a callback box calls its delegate; any other goes to its listener and the tag handlers, and
     /// closes when a handler used it or the listener did not.</summary>
     public void OnClick(int button, uint id, string tag, object extra)
+    {
+        playerInput++;
+        try { Click(button, id, tag, extra); }
+        finally { playerInput--; }
+    }
+
+    void Click(int button, uint id, string tag, object extra)
     {
         if (data == null || data.Id != id)
         {
@@ -1250,6 +1298,7 @@ public sealed class MessageBoxController : UiController
             CloseAll(0);
             if (data == null || !HasRoot) return false;
         }
+        if (key == "enter" && InputGuarded) return true;   // the grace of a box that took over: the key is used, the box keeps it
         string method = key switch
         {
             "enter" => data.EnterAllowed ? "onEnterKey" : null,
@@ -1263,7 +1312,9 @@ public sealed class MessageBoxController : UiController
         };
         if (method == "") return false;
         if (method == null) return true;
-        Host.Invoke(Host.Entity, "onProcessKey", method);
+        playerInput++;
+        try { Host.Invoke(Host.Entity, "onProcessKey", method); }
+        finally { playerInput--; }
         return true;
     }
 }

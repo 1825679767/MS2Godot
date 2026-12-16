@@ -253,6 +253,13 @@ public partial class MessageBoxLayer : CanvasLayer
         if (!Movement.MoveInput.IsAppActive || As3View.ImeComposing) return;
         bool textFocused = AnyTextFocused();
         string key = ResolveKey(k, textFocused);
+        if (controller.InputGuarded && (key == "enter" || k.Keycode is Key.Enter or Key.KpEnter or Key.Space))
+        {
+            // the grace of a box that took over (MessageBoxController.InputGraceMs): Enter and Space go to neither the box nor the scene
+            if (Movement.MoveInput.ActionPressed(KeyTable.InteractAction, k)) ConsumedInteract = true;
+            GetViewport().SetInputAsHandled();
+            return;
+        }
         var vp = GetViewport();   // taken before the dispatch, which can change the scene
         var box = controller.CurrentBox;     // read before the key, which can close it
         if (key != null && controller.ProcessKey(key))
@@ -332,6 +339,13 @@ public partial class MessageBoxLayer : CanvasLayer
         if (view == null) return;
         if (!view.HitsShapesAt(at)) return;
         var vp = GetViewport();
+        if (e is InputEventMouseButton && controller.InputGuarded)
+        {
+            // the grace of a box that took over: a press or release on the box goes nowhere (the view's own
+            // _UnhandledInput does not see it either)
+            vp.SetInputAsHandled();
+            return;
+        }
         view._UnhandledInput(e);
         if (IsInstanceValid(vp)) vp.SetInputAsHandled();
     }
