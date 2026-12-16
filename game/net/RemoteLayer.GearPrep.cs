@@ -234,13 +234,13 @@ public sealed partial class RemoteLayer
 
     void DropHeld(HeldUser h)
     {
-        if (gearPreps.Remove(h.Add, out var p)) EquipApplier.Drop(p);
+        if (gearPreps.Remove(h.Add, out var p)) equip.Drop(p);
     }
 
     void DropGearPreps()
     {
         heldUsers.Clear();
-        foreach (var p in gearPreps.Values) EquipApplier.Drop(p);
+        foreach (var p in gearPreps.Values) equip.Drop(p);
         gearPreps.Clear();
     }
 }

@@ -199,14 +199,16 @@ public class PoolThreadEngineCallTests
             "the same read the prep's ReadModel makes (KfAnimation, NifFile and the companion keys from PackSet reads, " +
             "OffscreenAnimation.Reach over the model's bones and meshes, which nothing changes after the load; Ms2.Formats, no " +
             "engine); its warnings are kept in the result and pushed by the main thread when it takes the clips (TakeClipRead)"),
-        new("net/EquipApplier.Prep.cs", "Task.Run(() => ReadGear(p))", null,
-            "an entering player's worn models ahead of the dress: KfmFile, NifFile and ModelData from PackSet reads (ModelBuilder." +
-            "ReadModelOff, Ms2.Formats, no engine; the load warnings are kept in the prep and pushed by the main thread in Take) and " +
-            "ModelBuilder.FindQuiet (PackSet lookups, no warning); the main thread only reads the prep after the task ends"),
-        new("net/EquipApplier.Prep.cs", "Task.Run(() => DecodeGear(p))", null,
-            "an entering player's texture pixels ahead of the dress: ModelBuilder.DecodeOffThread reads the entry, then builds and " +
-            "loads the Image under EngineCalls.Gate while the quit has not closed it; a prep dropped meanwhile (the layer left) has " +
-            "the worker dispose its images under the same gate; the textures are made on the main thread (ModelBuilder.Dds)"),
+        new("net/EquipApplier.Prep.cs", "Task.Run(() => ReadGear(batch))", null,
+            "entering players' worn models ahead of the dress, each model once for every prep that lists it: KfmFile, NifFile and " +
+            "ModelData from PackSet reads (ModelBuilder.ReadModelOff, Ms2.Formats, no engine; the load warnings are kept in the " +
+            "model and pushed by the main thread in its first Take) and ModelBuilder.FindQuiet (PackSet lookups, no warning); the " +
+            "main thread only reads a model after the task ends"),
+        new("net/EquipApplier.Prep.cs", "Task.Run(() => DecodeGear(decode))", null,
+            "entering players' texture pixels ahead of the dress, each texture once for every prep that needs it: ModelBuilder." +
+            "DecodeOffThread reads the entry, then builds and loads the Image under EngineCalls.Gate while the quit has not closed " +
+            "it, and sets it on the texture under the same gate; a texture every prep let go meanwhile (its players or the layer " +
+            "left) has the worker dispose its image under that gate; the textures are made on the main thread (ModelBuilder.Dds)"),
         new("net/NpcLayer.Prep.cs", "Task.Run(() => ReadModel(p))", null,
             "a field npc's model ahead of its prep step or spawn: KfmFile, NifFile and ModelData from PackSet reads (Ms2.Formats, " +
             "no engine; the load warnings are pushed by the main thread when it takes the model) and ModelBuilder.FindQuiet (PackSet " +
