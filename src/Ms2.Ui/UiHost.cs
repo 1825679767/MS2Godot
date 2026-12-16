@@ -158,14 +158,19 @@ public sealed class UiHost
         Model.AlignWidgets?.Remove(Controller);
         RT.Guard("vfunc_26 " + Id, Controller.RunUnload);
         if (Player?.HostLoader is { } loader) RT.Guard("unload " + Id, () => loader.unloadAndStop());
-        if (tooltipIds is { Count: > 0 })
-        {
-            if (Tooltips is { } t)
-                foreach (int globalId in tooltipIds.Values)
-                    RT.Guard("Tooltip unload", () => t.Call("destroyTooltip", new object[] { globalId }));
-            tooltipIds.Clear();
-        }
+        DestroyOwnedTooltips();
         Entity = null;
+    }
+
+    /// <summary>Destroys any tooltips this host created in the shared tooltip movie and clears its remap table.
+    /// Called both from <see cref="Unload"/> and when a hosted movie leaves the scene tree without unloading (scene change).</summary>
+    public void DestroyOwnedTooltips()
+    {
+        if (tooltipIds is not { Count: > 0 }) return;
+        if (Tooltips is { } t)
+            foreach (int globalId in tooltipIds.Values)
+                RT.Guard("Tooltip unload", () => t.Call("destroyTooltip", new object[] { globalId }));
+        tooltipIds.Clear();
     }
 
     // ---- AS -> C++ --------------------------------------------------------------------------------------------

@@ -249,6 +249,50 @@ public class TooltipTests
         Assert.That(th.RT.Errors, Is.Empty);
     }
 
+    /// <summary>
+    /// On a scene change, MovieDialog._ExitTree runs without Host.Unload(), while TooltipLayer stays under GetTree().Root.
+    /// Calling DestroyOwnedTooltips() directly must remove only that host's tooltips from CommonTooltip and be idempotent.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void DestroyOwnedTooltipsCleansUpWithoutUnload()
+    {
+        Packs();
+        var (th, tc) = Open(new TooltipController(), 5);
+        UiHost.Tooltips = tc;
+
+        var (hostA, _) = Open(new GameMenuController(), 10);
+        var (hostB, _) = Open(new GameMenuController(), 10);
+        var rect = hostA.ToAs(new Dictionary<string, object> { ["x"] = 100.0, ["y"] = 100.0, ["width"] = 40.0, ["height"] = 20.0 });
+        var dataA = hostA.ToAs(new Dictionary<string, object> { ["tooltip"] = "export_common_tooltip_tooltipText", ["text"] = "SceneA", ["onDelay"] = 0 });
+        var dataB = hostB.ToAs(new Dictionary<string, object> { ["tooltip"] = "export_common_tooltip_tooltipText", ["text"] = "SceneB", ["onDelay"] = 0 });
+
+        var root = (AsContainer)th.Entity;
+        int baseChildren = root.Children.Count;
+
+        hostA.Player.External("Tooltip", new object[] { "createTooltip", 1, dataA, rect });
+        hostB.Player.External("Tooltip", new object[] { "createTooltip", 1, dataB, rect });
+        th.Player.Tick();
+        Assert.That(tc.Open, Has.Count.EqualTo(2));
+
+        // Simulate scene exit without Host.Unload()
+        hostA.DestroyOwnedTooltips();
+        th.Player.Tick();
+        Assert.That(tc.Open, Has.Count.EqualTo(1), "only host A's tooltip was removed");
+        Assert.That(root.Children, Has.Count.EqualTo(baseChildren + 1));
+        var remaining = AllTexts(root).ToList();
+        Assert.That(remaining, Does.Not.Contain("SceneA"));
+        Assert.That(remaining, Does.Contain("SceneB"));
+
+        // Second call is a no-op; cleaning up host B empties CommonTooltip
+        hostA.DestroyOwnedTooltips();
+        hostB.DestroyOwnedTooltips();
+        th.Player.Tick();
+        Assert.That(tc.Open, Is.Empty);
+        Assert.That(root.Children, Has.Count.EqualTo(baseChildren));
+        Assert.That(th.RT.Errors, Is.Empty);
+    }
+
     static IEnumerable<string> AllTexts(AsDisplayObject o)
     {
         if (o is AsTextField tf && !string.IsNullOrEmpty(tf.Text)) yield return tf.Text;

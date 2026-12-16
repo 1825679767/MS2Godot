@@ -88,6 +88,20 @@ public class WiringGuardTests
     }
 
     [Test]
+    public void MovieDialogDestroysOwnedTooltipsOnExitTree()
+    {
+        // TooltipLayer sits under GetTree().Root and outlives scene changes; leaving the tree without Host.Unload()
+        // must still destroy any tooltips this MovieDialog's UiHost created in CommonTooltip.
+        var md = Source("game/ui/MovieDialog.cs");
+        int exitTree = md.IndexOf("public override void _ExitTree()", StringComparison.Ordinal);
+        Assert.That(exitTree, Is.GreaterThan(-1));
+        int nextField = md.IndexOf("UiStage stage;", exitTree, StringComparison.Ordinal);
+        Assert.That(nextField, Is.GreaterThan(exitTree));
+        string body = md.Substring(exitTree, nextField - exitTree);
+        Assert.That(body, Does.Contain("Host?.DestroyOwnedTooltips();"), "MovieDialog._ExitTree must release host-owned tooltips");
+    }
+
+    [Test]
     public void As3ViewGatesWheelBehindHitTestAndSendsUnitDelta()
     {
         // GFxMovieEventHandler (gfxmovieeventhandler.cpp:190-199, 447-452), GFxMovieMain::vfunc_30 (gfxmoviemain.cpp:240-245),
