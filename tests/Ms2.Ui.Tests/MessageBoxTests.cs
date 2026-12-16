@@ -1223,4 +1223,89 @@ public class MessageBoxTests
         }
         finally { layers.LeaveCutScene(); }
     }
+
+    /// <summary>
+    /// UIMessageBox::vfunc_13 (@0x1419f7560, uimessagebox.cpp:435-480) + CInputKeyHandler::IsEnterPressed (@0x14116d890)
+    /// + CMsgBoxData::HasDefaultButton (@0x141a030b0): sweeps all 43 box kinds (0..0x2a). The 38 kinds with a default button
+    /// accept Interact (0x493e2, Space) as Enter when no text field is focused; the 5 free-text input kinds (5, 6, 10, 11, 15)
+    /// ignore it. Confirm (0x49408) always enters, Cancel (0x49409) always escapes, and move actions (0x30d41..0x30d44)
+    /// navigate when no text field is focused.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void ActionKeysConfirmDefaultButtonBoxesAndNavigateEveryBoxKind()
+    {
+        var (h, c) = Load();
+        int withDefault = 0, withoutDefault = 0;
+        for (int type = 0; type <= 0x2a; type++)
+        {
+            bool expectedDefault = type is not (5 or 6 or 10 or 11 or 15);
+            var box = MessageBoxQueue.Create(type, "kind " + type, null, "");
+            if (type is 5 or 6 or 10 or 11 or 15) box.SetInput(0, "", 16, 0, 0);
+            Assert.That(box.HasDefaultButton, Is.EqualTo(expectedDefault), $"type 0x{type:x} HasDefaultButton");
+            MessageBoxQueue.Show(box);
+            h.Player.Tick();
+            if (expectedDefault) withDefault++; else withoutDefault++;
+
+            Assert.That(c.ActionKeyName(KeyTable.InteractAction, textFieldFocused: false),
+                Is.EqualTo(expectedDefault ? "enter" : null), $"type 0x{type:x} InteractAction without text focus");
+            Assert.That(c.ActionKeyName(KeyTable.InteractAction, textFieldFocused: true),
+                Is.Null, $"type 0x{type:x} InteractAction with text focus");
+            Assert.That(c.ActionKeyName(KeyTable.ConfirmAction, textFieldFocused: false), Is.EqualTo("enter"),
+                $"type 0x{type:x} ConfirmAction");
+            Assert.That(c.ActionKeyName(KeyTable.CancelAction, textFieldFocused: false), Is.EqualTo("escape"),
+                $"type 0x{type:x} CancelAction");
+            Assert.That(c.ActionKeyName(KeyTable.MoveUpAction, textFieldFocused: false), Is.EqualTo("up"));
+            Assert.That(c.ActionKeyName(KeyTable.MoveLeftAction, textFieldFocused: false), Is.EqualTo("left"));
+            Assert.That(c.ActionKeyName(KeyTable.MoveDownAction, textFieldFocused: false), Is.EqualTo("down"));
+            Assert.That(c.ActionKeyName(KeyTable.MoveRightAction, textFieldFocused: false), Is.EqualTo("right"));
+            Assert.That(c.ActionKeyName(KeyTable.MoveUpAction, textFieldFocused: true), Is.Null);
+            Assert.That(c.ActionKeyName(KeyTable.MoveLeftAction, textFieldFocused: true), Is.Null);
+            Assert.That(c.ActionKeyName(KeyTable.MoveDownAction, textFieldFocused: true), Is.Null);
+            Assert.That(c.ActionKeyName(KeyTable.MoveRightAction, textFieldFocused: true), Is.Null);
+            MessageBoxQueue.Clear(0);
+        }
+        Assert.That((withDefault, withoutDefault), Is.EqualTo((38, 5)), "all 43 message box kinds swept");
+
+        // Type 1 (Yes/No confirm): InteractAction (Space) confirms button 0 and closes the box
+        var l = new Listener { OnAnswer = MessageBoxQueue.Next };
+        var confirm = MessageBoxQueue.Create(1, "Confirm travel?", l, "confirm");
+        MessageBoxQueue.Show(confirm);
+        for (int i = 0; i < 3; i++) h.Player.Tick();
+        Assert.That(c.ProcessAction(KeyTable.MoveUpAction), Is.True, "move up handled");
+        Assert.That(c.ProcessAction(KeyTable.MoveLeftAction), Is.True, "move left handled");
+        Assert.That(c.ProcessAction(KeyTable.MoveDownAction), Is.True, "move down handled");
+        Assert.That(c.ProcessAction(KeyTable.MoveRightAction), Is.True, "move right handled");
+        Assert.That(c.IsIdle, Is.False, "directional actions keep box open");
+        Assert.That(c.ProcessAction(KeyTable.InteractAction), Is.True, "InteractAction confirms type-1 box");
+        for (int i = 0; i < 5; i++) h.Player.Tick();
+        Assert.That(l.Answers, Is.EqualTo(new[] { (0, "confirm") }), "Space confirms button 0");
+        Assert.That(c.IsIdle, Is.True);
+
+        // EnterAllowed = false: InteractAction is consumed without submitting (vfunc_13 returns 1)
+        l.Answers.Clear();
+        var blocked = MessageBoxQueue.Create(1, "No enter", l, "noenter");
+        blocked.EnterAllowed = false;
+        MessageBoxQueue.Show(blocked);
+        for (int i = 0; i < 3; i++) h.Player.Tick();
+        Assert.That(c.ProcessAction(KeyTable.InteractAction), Is.True, "EnterAllowed=false consumes InteractAction");
+        for (int i = 0; i < 3; i++) h.Player.Tick();
+        Assert.That(l.Answers, Is.Empty, "EnterAllowed=false does not submit on InteractAction");
+        Assert.That(c.IsIdle, Is.False);
+        Assert.That(c.ProcessAction(KeyTable.CancelAction), Is.True, "CancelAction escapes");
+        for (int i = 0; i < 5; i++) h.Player.Tick();
+        Assert.That(l.Answers, Is.EqualTo(new[] { (1, "noenter") }));
+        Assert.That(c.IsIdle, Is.True);
+
+        // Type 5 (text input, HasDefaultButton=false): InteractAction is ignored so Space types into the field
+        l.Answers.Clear();
+        var inputBox = MessageBoxQueue.Create(5, "Type here", l, "txt");
+        inputBox.SetInput(0, "", 20, 0, 0);
+        MessageBoxQueue.Show(inputBox);
+        for (int i = 0; i < 3; i++) h.Player.Tick();
+        Assert.That(c.ProcessAction(KeyTable.InteractAction), Is.False, "type-5 box does not submit on Space");
+        Assert.That(c.IsIdle, Is.False);
+        Assert.That(l.Answers, Is.Empty);
+        MessageBoxQueue.Clear(0);
+    }
 }

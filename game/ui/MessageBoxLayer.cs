@@ -235,26 +235,21 @@ public partial class MessageBoxLayer : CanvasLayer
     /// <summary>A box is shown and its movie is drawn (its layer visible).</summary>
     public bool Drawn => Shown && view != null && view.IsVisibleInTree();
 
-    /// <summary>UIMessageBox::vfunc_13 @0x1419f7560 while a box is shown: Enter, Esc, the arrows and Tab go to the movie.
-    /// The layer is under the root after the scene, so it sees the keys first. Enter is the main Return key only:
-    /// CInputKeyHandler::IsEnterPressed @0x14116d890 reads key id 0x1c or action 0x49408 (no default key has it; the keypad's
-    /// Enter, key id 0x6a, is unbound in DefaultKey.xml), and every dialog under the box reads id 0x1c too.</summary>
+    /// <summary>
+    /// UIMessageBox::vfunc_13 @0x1419f7560 (uimessagebox.cpp:435-480) while a box is shown: Enter, Esc, the arrows, Tab,
+    /// and the bound action keys go to the movie. The layer is under the root after the scene, so it sees the keys first.
+    /// CInputKeyHandler::IsEnterPressed @0x14116d890 reads key id 0x1c (Return), action 0x49408 (Confirm), and — when
+    /// <see cref="MessageBoxData.HasDefaultButton"/> holds and no text field of the box is focused — action 0x493e2
+    /// (Interact, Space in DefaultKey.xml). IsEscapePressed @0x14116d840 reads key id 1 (Esc) or action 0x49409 (Cancel).
+    /// Movement actions 0x30d41..0x30d44 map to up/down/left/right when no text field of the box is focused.
+    /// </summary>
     public override void _Input(InputEvent e)
     {
         if (controller == null || controller.IsIdle) return;
         if (e is InputEventMouseButton or InputEventMouseMotion) { ForwardMouse(e); return; }
         if (e is not InputEventKey { Pressed: true, Echo: false } k) return;
-        string key = k.Keycode switch
-        {
-            Key.Enter => "enter",
-            Key.Escape => "escape",
-            Key.Up => "up",
-            Key.Left => "left",
-            Key.Down => "down",
-            Key.Right => "right",
-            Key.Tab => "tab",
-            _ => null,
-        };
+        bool textFocused = BoxTextFocused();
+        string key = ResolveKey(k, textFocused);
         var vp = GetViewport();   // taken before the dispatch, which can change the scene
         var box = controller.CurrentBox;     // read before the key, which can close it
         if (key != null && controller.ProcessKey(key))
@@ -262,6 +257,36 @@ public partial class MessageBoxLayer : CanvasLayer
             if (key == "enter") LogEnter(box);
             if (IsInstanceValid(vp)) vp.SetInputAsHandled();
         }
+    }
+
+    /// <summary>Gamepad press of a key-table action while a box is shown (UIMessageBox::vfunc_13 @0x1419f7560).</summary>
+    public bool PadAction(long action)
+    {
+        if (controller == null || controller.IsIdle || action == 0) return false;
+        var box = controller.CurrentBox;
+        string key = controller.ActionKeyName(action, BoxTextFocused());
+        if (key == null || !controller.ProcessKey(key)) return false;
+        if (key == "enter") LogEnter(box);
+        return true;
+    }
+
+    bool BoxTextFocused() => view?.Player is { } p && WindowIme.TakesText(p.Focus);
+
+    string ResolveKey(InputEventKey k, bool textFocused)
+    {
+        if (k.Keycode == Key.Enter
+            || Movement.MoveInput.ActionPressed(KeyTable.ConfirmAction, k)
+            || (controller.ActionKeyName(KeyTable.InteractAction, textFocused) != null
+                && Movement.MoveInput.ActionPressed(KeyTable.InteractAction, k)))
+            return "enter";
+        if (k.Keycode == Key.Escape || Movement.MoveInput.ActionPressed(KeyTable.CancelAction, k))
+            return "escape";
+        if (k.Keycode == Key.Up || (!textFocused && Movement.MoveInput.ActionPressed(KeyTable.MoveUpAction, k))) return "up";
+        if (k.Keycode == Key.Left || (!textFocused && Movement.MoveInput.ActionPressed(KeyTable.MoveLeftAction, k))) return "left";
+        if (k.Keycode == Key.Down || (!textFocused && Movement.MoveInput.ActionPressed(KeyTable.MoveDownAction, k))) return "down";
+        if (k.Keycode == Key.Right || (!textFocused && Movement.MoveInput.ActionPressed(KeyTable.MoveRightAction, k))) return "right";
+        if (k.Keycode == Key.Tab) return "tab";
+        return null;
     }
 
     /// <summary>The box that took an Enter, so a run shows when a typed chat line went to a box instead (the layer sees the
