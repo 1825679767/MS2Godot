@@ -269,7 +269,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     /// when valid, then FUN_1419f37f0(5).</summary>
     public void AddCustomBuffEffect(int id, int endTick)
     {
-        if (Model?.HasLocalPlayer != true || OwnBuffs == null) return;
+        if (Host?.Model?.HasLocalPlayer != true || OwnBuffs == null) return;
         RemoveCustomBuffEffect(id);
         var buff = OwnBuffs.Custom(GetBuffEffectId(id), (uint)id, (uint)endTick, 1, LocalObjectId());
         if (buff.IsValid) AddBuffEffect(buff);
@@ -293,7 +293,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         if (timerId == 0) return;
         bool tracked = Invincible is { Active: true } inv && inv.TimerId == timerId;
         if (endTick == 0 && !tracked) return;
-        if (Model?.HasLocalPlayer != true || OwnBuffs == null) return;
+        if (Host?.Model?.HasLocalPlayer != true || OwnBuffs == null) return;
         RemoveCustomBuffEffect(timerId);
         uint tickEnd = endTick != 0 ? (uint)endTick : Invincible.EndMs;
         var buff = OwnBuffs.Custom(GetBuffEffectId(timerId), (uint)timerId, tickEnd, 1, LocalObjectId());
