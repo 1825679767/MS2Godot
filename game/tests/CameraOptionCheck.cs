@@ -31,7 +31,7 @@ public partial class CameraOptionCheck : Node
 {
     const int LoadFrames = 60 * 300;
     const float FieldFov = 40f;   // 52000100_qd's <fov value>
-    const int SetFov = 70, SetLoose = 20;   // what phase "set" leaves in the option file
+    const int SetFov = 70, SetLoose = 20, SetVibrateStrength = 60;   // what phase "set" leaves in the option files
     int frames, fails, stage;
     bool restart;
     Field first;
@@ -116,7 +116,7 @@ public partial class CameraOptionCheck : Node
 
         var host = new GameOptionHost(this, field.Packs, s => s);
         var page = (CameraOptionPage)new GameOptionDialog(host).Page(1);
-        page.State = GameOptions.Current.CameraOption.Clone();
+        page.Open(0);
 
         foreach (int step in new[] { 70, 130, 50, 150 })
         {
@@ -158,10 +158,55 @@ public partial class CameraOptionCheck : Node
         page.Save();
         Check(field.Fade.Flags == 1, $"transparency on: fade flags {field.Fade.Flags}");
         page.State.BgTransparency = false;
+        // 0% <-> vibrateEffect off round trip preserves remembered non-zero strength (60%) in user://settings.cfg
+        page.ShakeStrength = SetVibrateStrength;
         page.Save();
+        Check(GameOptions.Current.CameraOption.VibrateEffect && Settings.CameraShakeStrength == SetVibrateStrength
+              && Near(Net.CameraShakes.Effects.Strength, SetVibrateStrength / 100f),
+              $"vibrateStrength {SetVibrateStrength}: vibrateEffect={GameOptions.Current.CameraOption.VibrateEffect}, cfg={Settings.CameraShakeStrength}, live={Net.CameraShakes.Effects.Strength}");
+        page.ShakeStrength = 0;
+        page.Save();
+        Check(!GameOptions.Current.CameraOption.VibrateEffect && Settings.CameraShakeStrength == SetVibrateStrength
+              && Near(Net.CameraShakes.Effects.Strength, 0f),
+              $"vibrateStrength 0%: vibrateEffect={GameOptions.Current.CameraOption.VibrateEffect}, kept cfg={Settings.CameraShakeStrength}, live={Net.CameraShakes.Effects.Strength}");
+        page.SetVibrateEnabled(true);
+        page.Save();
+        Check(GameOptions.Current.CameraOption.VibrateEffect && page.ShakeStrength == SetVibrateStrength
+              && Near(Net.CameraShakes.Effects.Strength, SetVibrateStrength / 100f),
+              $"vibrateStrength restored: vibrateEffect={GameOptions.Current.CameraOption.VibrateEffect}, strength={page.ShakeStrength}, live={Net.CameraShakes.Effects.Strength}");
 
         host.SaveGameSettings();   // UIGameOptionDialog::FUN_141943ec0: the pages save, then the option file is written
-        Check(GameOptions.Current.CameraOption.CameraFovStep == SetFov, $"stored fov step {GameOptions.Current.CameraOption.CameraFovStep}");
+        Check(GameOptions.Current.CameraOption.CameraFovStep == SetFov && Settings.CameraShakeStrength == SetVibrateStrength,
+              $"stored fov step {GameOptions.Current.CameraOption.CameraFovStep}, vibrateStrength {Settings.CameraShakeStrength}");
+
+        // Settings.ReloadFromDisk() (used by Settings Import) must clear the cached cameraShakeStrength and re-sync live shakes
+        var cfg = new ConfigFile();
+        cfg.Load(Settings.UserConfig);
+        cfg.SetValue("camera", "shake_strength", 40);
+        cfg.Save(Settings.UserConfig);
+        Settings.ReloadFromDisk();
+        Check(Settings.CameraShakeStrength == 40 && Near(Net.CameraShakes.Effects.Strength, 0.4f),
+              $"ReloadFromDisk: cfg={Settings.CameraShakeStrength} (want 40), live={Net.CameraShakes.Effects.Strength} (want 0.4)");
+        Settings.SaveCameraShakeStrength(SetVibrateStrength);
+        Net.CameraShakes.SyncOption();
+
+        // MS2_CAMERA_SHAKE_STRENGTH env override locks the Camera tab slider and refuses writes to user://settings.cfg
+        string prevEnv = System.Environment.GetEnvironmentVariable("MS2_CAMERA_SHAKE_STRENGTH");
+        try
+        {
+            System.Environment.SetEnvironmentVariable("MS2_CAMERA_SHAKE_STRENGTH", "80");
+            Settings.ReloadCameraShakeStrength();
+            Check(host.CameraShakeStrengthLock != null && Settings.CameraShakeStrength == 80,
+                  $"env lock: reason='{host.CameraShakeStrengthLock}', value={Settings.CameraShakeStrength}");
+            host.SaveCameraShakeStrength(20, 20);
+            Check(Settings.CameraShakeStrength == 80, $"env lock refused overwrite: cfg={Settings.CameraShakeStrength}");
+        }
+        finally
+        {
+            System.Environment.SetEnvironmentVariable("MS2_CAMERA_SHAKE_STRENGTH", prevEnv);
+            Settings.ReloadCameraShakeStrength();
+            Net.CameraShakes.SyncOption();
+        }
     }
 
     /// <summary>A running lock mode (CameraMgr::ChangeMode(4), camera.cpp:928-944) with its own fov takes the mouse-mode fov
@@ -190,8 +235,10 @@ public partial class CameraOptionCheck : Node
     {
         var cam = GetViewport().GetCamera3D();
         var stored = GameOptions.Current.CameraOption;
-        Check(stored.CameraFovStep == SetFov && stored.CameraLooseStep == SetLoose && !stored.BgTransparency,
-              $"{what}: stored fov step {stored.CameraFovStep}, speed step {stored.CameraLooseStep}, transparency {stored.BgTransparency}");
+        Check(stored.CameraFovStep == SetFov && stored.CameraLooseStep == SetLoose && !stored.BgTransparency
+              && stored.VibrateEffect && Settings.CameraShakeStrength == SetVibrateStrength,
+              $"{what}: stored fov step {stored.CameraFovStep}, speed step {stored.CameraLooseStep}, transparency {stored.BgTransparency}, vibrateEffect {stored.VibrateEffect}, shakeStrength {Settings.CameraShakeStrength}");
+        Check(Near(Net.CameraShakes.Effects.Strength, SetVibrateStrength / 100f), $"{what}: shake strength {Net.CameraShakes.Effects.Strength}");
         float want = FieldFov * SetFov / 100f;
         Check(Near(cam.Fov, want), $"{what}: fov {cam.Fov} (want {want})");
         Check(Near(field.BlockedCheckHalfExtents().Y, cam.Near * Mathf.Tan(Mathf.DegToRad(want))), $"{what}: blocked check half height {field.BlockedCheckHalfExtents().Y:F4}");

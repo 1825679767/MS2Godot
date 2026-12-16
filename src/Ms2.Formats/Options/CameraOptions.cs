@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Ms2.Formats.Options;
 
 /// <summary>
@@ -16,6 +18,11 @@ public static class CameraOptions
 
     /// <summary>The fov the client uses with no field loaded (FUN_141bcfc50, worldservice_1.cpp:5826).</summary>
     public const float NoFieldFov = 40f;
+
+    /// <summary>Port extension: camera shake strength bounds in percent (0 = off / same as vibrateEffect false,
+    /// 100 = original client amplitude, 150 = 1.5x). Stored in user://settings.cfg ([camera] shake_strength) so
+    /// GameOption.xml stays compatible with the original client's camera/@vibrateEffect bool.</summary>
+    public const int MinVibrateStrength = 0, MaxVibrateStrength = 150, DefaultVibrateStrength = 100;
 
     /// <summary>GetCameraFovStep (@0x14125b6e0): the mouse mode's step while the mouse controller is in its mode
     /// (CMouseController::HasMode), else the keyboard camera's.</summary>
@@ -132,4 +139,38 @@ public static class CameraOptions
     /// <summary>BGTransparencyMgr::SetUserFlags's argument: the block's first byte, bgTransparency (gameoption.cpp:534,
     /// mypc.cpp:1001-1002).</summary>
     public static int TransparencyUserFlags(GameOption.Camera c) => c.BgTransparency ? 1 : 0;
+
+    /// <summary>Clamps a camera shake strength percent to 0..150.</summary>
+    public static int ClampVibrateStrength(int percent) => Math.Clamp(percent, MinVibrateStrength, MaxVibrateStrength);
+
+    /// <summary>Parses [camera] shake_strength / MS2_CAMERA_SHAKE_STRENGTH text ("0", "100%", "150"); empty returns 100.</summary>
+    public static int ParseVibrateStrength(string text, out bool known)
+    {
+        known = true;
+        if (string.IsNullOrWhiteSpace(text)) return DefaultVibrateStrength;
+        var s = text.Trim().TrimEnd('%').Trim();
+        if (int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out int pct)
+            && pct >= MinVibrateStrength && pct <= MaxVibrateStrength)
+            return pct;
+        known = false;
+        return DefaultVibrateStrength;
+    }
+
+    /// <summary>Last non-zero shake strength (1..150) to restore when turning camera shake back on from 0% / off
+    /// (default 100 when none was saved).</summary>
+    public static int RememberedNonZeroStrength(int storedStrength)
+    {
+        int clamped = ClampVibrateStrength(storedStrength);
+        return clamped > 0 ? clamped : DefaultVibrateStrength;
+    }
+
+    /// <summary>Effective shake strength percent (0..150) combining GameOption.xml's vibrateEffect bool and user://settings.cfg's
+    /// stored strength: when vibrateEffect is false (e.g. saved off by the original client), shows and applies 0%; when true,
+    /// uses the stored strength.</summary>
+    public static int EffectiveVibrateStrength(bool vibrateEffect, int storedStrength) =>
+        vibrateEffect ? ClampVibrateStrength(storedStrength) : 0;
+
+    /// <summary>Effective shake amplitude multiplier (0f..1.5f; 1f = original client amplitude, 0f = off).</summary>
+    public static float VibrateScale(bool vibrateEffect, int storedStrength) =>
+        EffectiveVibrateStrength(vibrateEffect, storedStrength) / 100.0f;
 }

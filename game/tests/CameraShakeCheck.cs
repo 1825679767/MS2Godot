@@ -50,9 +50,11 @@ public partial class CameraShakeCheck : Node
         camera.GlobalTransform = new Transform3D(turn, at);
         var effects = CameraShakes.Effects;
         effects.Clear();
+        Check(effects.Smooth, "smoother shake is default-on");
         Check(!CameraShakes.Apply(camera, 0), "no shake: no move");
 
-        // start 5, end 6, 2 Hz, amp 8, no fade: at 5.125 the wave is 8
+        // exact original formula check (Smooth = false): start 5, end 6, 2 Hz, amp 8, no fade: at 5.125 the wave is 8
+        effects.Smooth = false;
         var v = new CameraVibrate(5, 6, 2, 8, 1f, 5, true);
         effects.Add(v, vibrateOption: true);
         Check(!CameraShakes.Apply(camera, 4.5) && camera.GlobalPosition == at, "before the start: not moved");
@@ -68,6 +70,58 @@ public partial class CameraShakeCheck : Node
         camera.GlobalPosition = at;
         Check(!CameraShakes.Apply(camera, 6) && camera.GlobalPosition == at, "at the end: not moved");
         Check(effects.Count == 0, "the ended shake is dropped");
+
+        // default-on smooth shake: eases in near Start, reaches full peak on middle plateau, eases out near End
+        effects.Smooth = true;
+        effects.Clear();
+        var sm = new CameraVibrate(5, 6.5, 15, 13, 1f, 5, true);
+        effects.Add(sm, vibrateOption: true);
+        camera.GlobalPosition = at;
+        CameraShakes.Apply(camera, 5.005);
+        float nearStart = (camera.GlobalPosition - at).Length();
+        camera.GlobalPosition = at;
+        CameraShakes.Apply(camera, 6.495);
+        float nearEnd = (camera.GlobalPosition - at).Length();
+        Check(nearStart < 1f && nearEnd < 1f, $"smooth envelope: nearStart={nearStart:F3}, nearEnd={nearEnd:F3}");
+        effects.Clear();
+
+        // strength scale: 0% (or vibrateEffect off) produces no offset, 50% gives half, 100% gives exact original, 150% gives 1.5x
+        effects.Smooth = false;
+        var camOpt = GameOptions.Current.CameraOption;
+        int prevStrength = Settings.CameraShakeStrength;
+        bool prevVibrate = camOpt.VibrateEffect;
+        camOpt.VibrateEffect = true;
+        foreach (var (pct, scale) in new[] { (0, 0f), (50, 0.5f), (100, 1f), (150, 1.5f) })
+        {
+            Settings.CameraShakeStrength = pct;
+            effects.Clear();
+            var vs = new CameraVibrate(5, 6, 2, 8, 1f, 5, true);
+            effects.Strength = 1f;
+            effects.Add(vs, vibrateOption: true);
+            camera.GlobalPosition = at;
+            bool moved = CameraShakes.Apply(camera, 5.125);
+            if (pct == 0)
+            {
+                Check(!moved && camera.GlobalPosition == at, "strength 0%: no offset");
+            }
+            else
+            {
+                var ds = camera.GlobalPosition - at;
+                var cs = new System.Numerics.Vector3(ds.X, -ds.Z, ds.Y);
+                var ws = vs.Direction * (8f * scale);
+                Check(moved && System.Numerics.Vector3.Distance(cs, ws) < 1e-3f, $"strength {pct}%: move {cs}, want {ws}");
+            }
+        }
+        effects.Clear();
+        Settings.CameraShakeStrength = 0;
+        var zeroPart = new EffectPart { Type = "vibrate", TypeId = EffectSkipTable.TypeVibrate, Duration = 0.5f, VibrateFrequency = 10, VibrateAmplitude = 5, VibrateDamping = 1 };
+        Check(!CameraShakes.Makes(new List<EffectPart> { zeroPart }, zeroPart, EffectOwner.OfKind(EffectOwner.KindMyPc)), "strength 0%: Makes is false (same as vibrateEffect off)");
+        Settings.CameraShakeStrength = 100;
+        camOpt.VibrateEffect = false;
+        Check(!CameraShakes.Makes(new List<EffectPart> { zeroPart }, zeroPart, EffectOwner.OfKind(EffectOwner.KindMyPc)), "vibrateEffect false: Makes is false even with strength 100");
+        Settings.CameraShakeStrength = prevStrength;
+        camOpt.VibrateEffect = prevVibrate;
+        effects.Smooth = true;
 
         // the part's gates
         var part = new EffectPart { Type = "vibrate", TypeId = EffectSkipTable.TypeVibrate, Duration = 0.5f, VibrateFrequency = 10, VibrateAmplitude = 5, VibrateDamping = 1 };

@@ -650,6 +650,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         bloom.Shimmer = shimmer;
         Active = this;
         Net.CameraShakes.Effects.Clear();   // the camera set up in this field (camera.cpp:803): the last field's shakes are gone
+        Net.CameraShakes.SyncOption();
         SwitchPostProcess(hdrOn);
         ApplyShimmer(GameOptions.Current.GraphicOption);
         // CDepthOfFieldManager::Initialize (depthoffieldmanager.cpp:56-79): the step from advancedEffect, which only GameOption.xml
@@ -1474,6 +1475,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             SetFollowFov(fov, baseFov);
         }
         Fade?.SetUserFlags(Ms2.Formats.Options.CameraOptions.TransparencyUserFlags(option));
+        Net.CameraShakes.Effects.Strength = Ms2.Formats.Options.CameraOptions.VibrateScale(option.VibrateEffect, Settings.CameraShakeStrength);
     }
 
     /// <summary>Applies Experimental camera FOV offset and max zoom-out range live on the active field.</summary>

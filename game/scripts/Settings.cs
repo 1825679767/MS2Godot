@@ -1247,6 +1247,7 @@ public static class Settings
         streamerMode = null;
         updateCheck = null;
         ReloadChatOptions();
+        ReloadCameraShakeStrength();
 
         bool nextStreamer = StreamerMode;
         if (prevStreamer != nextStreamer) StreamerModeChanged?.Invoke(nextStreamer);
@@ -1262,6 +1263,7 @@ public static class Settings
         Ui.UiScale.SetExtraScale(UiScale);
         Ui.UiScale.SetHudMaxAspect(HudMaxAspect);
         Field.Active?.ApplyExperimentalCamera();
+        Net.CameraShakes.SyncOption();
         Field.Active?.ApplyViewDistance();
         int nextMonitor = Monitor;
         if (prevMonitor != nextMonitor) ScreenMode.SetMonitor(nextMonitor);
@@ -1438,6 +1440,55 @@ public static class Settings
         "aoe_telegraph_projection" => "MS2_AOE_TELEGRAPH_PROJECTION",
         _ => null,
     };
+
+    // ---- [camera] port extensions (saved in user://settings.cfg so GameOption.xml stays client-compatible) ----------
+
+    /// <summary>Camera shake strength in percent (0..150, default 100 = original client amplitude). Stored in
+    /// [camera] shake_strength in res://local.cfg or user://settings.cfg (MS2_CAMERA_SHAKE_STRENGTH overrides).
+    /// Paired with GameOption.xml's camera/@vibrateEffect bool: when vibrateEffect is false, effective strength is 0%
+    /// while this keeps the last non-zero strength (default 100) to restore when turned back on.</summary>
+    public static int CameraShakeStrength
+    {
+        get
+        {
+            if (cameraShakeStrength < 0)
+                cameraShakeStrength = Text("MS2_CAMERA_SHAKE_STRENGTH", "camera", "shake_strength") is { Length: > 0 } v
+                    ? ParseCameraShakeStrength(v)
+                    : Ms2.Formats.Options.CameraOptions.DefaultVibrateStrength;
+            return cameraShakeStrength;
+        }
+        set => cameraShakeStrength = Ms2.Formats.Options.CameraOptions.ClampVibrateStrength(value);
+    }
+    static int cameraShakeStrength = -1;
+    static int ParseCameraShakeStrength(string v)
+    {
+        int pct = Ms2.Formats.Options.CameraOptions.ParseVibrateStrength(v, out bool known);
+        return known ? pct : Unknown("shake_strength", v, "0 to 150", Ms2.Formats.Options.CameraOptions.DefaultVibrateStrength, pct);
+    }
+
+    /// <summary>Sets <see cref="CameraShakeStrength"/> and writes [camera] shake_strength to user://settings.cfg.</summary>
+    public static Error SaveCameraShakeStrength(int percent)
+    {
+        CameraShakeStrength = percent;
+        var cfg = new ConfigFile();
+        cfg.Load(UserConfig);
+        cfg.SetValue("camera", "shake_strength", CameraShakeStrength);
+        return cfg.Save(UserConfig);
+    }
+
+    /// <summary>Clears cached camera shake strength so the next read reloads from user://settings.cfg (used by checks).</summary>
+    internal static void ReloadCameraShakeStrength() => cameraShakeStrength = -1;
+
+    /// <summary>Where <see cref="CameraShakeStrength"/> comes from: Environment when MS2_CAMERA_SHAKE_STRENGTH is set,
+    /// LocalCfg when res://local.cfg sets [camera] shake_strength, else Player.</summary>
+    public static Source SourceOfCameraShakeStrength()
+    {
+        if (!string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("MS2_CAMERA_SHAKE_STRENGTH"))) return Source.Environment;
+        var path = ProjectSettings.GlobalizePath("res://local.cfg");
+        if (string.IsNullOrEmpty(path) || !System.IO.File.Exists(path)) return Source.Player;
+        var local = new ConfigFile();
+        return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("camera", "shake_strength") ? Source.LocalCfg : Source.Player;
+    }
 
     static bool CfgBool(string section, string key, bool otherwise)
     {

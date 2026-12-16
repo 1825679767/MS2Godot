@@ -112,7 +112,7 @@ public class CameraVibrateTests
     [Test]
     public void OnlyTheFirstQueuedShakeRunsAndIsDroppedAtItsEnd()
     {
-        var q = new CameraEffects(new Script { Units = new[] { 1f, 0f, 0f } });
+        var q = new CameraEffects(new Script { Units = new[] { 1f, 0f, 0f } }) { Smooth = false };
         var a = new CameraVibrate(0, 1, 1, 4, 1f, 0, true);
         var b = new CameraVibrate(0, 3, 1, 4, 1f, 0, true);
         q.Add(a, vibrateOption: true);
@@ -179,15 +179,159 @@ public class CameraVibrateTests
     }
 
     [Test]
+    public void StrengthScalesAmplitudeAndZeroLeavesTheEyeUntouched()
+    {
+        var r = new Script { Signs = new[] { 1, 1, 1 }, Units = new[] { 1f, 0f, 0f } };
+        foreach (var (strength, want) in new[] { (0f, 0f), (0.5f, 4f), (1f, 8f), (1.5f, 12f) })
+        {
+            var v = new CameraVibrate(10, 11, 2, 8, 1f, 10, true);
+            var eye = new Vector3(100, 200, 300);
+            Assert.That(v.Update(10.125, ref eye, r, strength), Is.True);
+            Assert.That(eye.X - 100f, Is.EqualTo(want).Within(1e-4f), $"strength {strength}");
+            Assert.That((eye.Y, eye.Z), Is.EqualTo((200f, 300f)));
+        }
+
+        // 0% on the queue matches vibrateEffect off (On == false, nothing queued), and an already-queued shake produces no
+        // offset while still expiring at End and invoking Emptied.
+        var q = new CameraEffects(new Script { Signs = new[] { 1, 1, 1 }, Units = new[] { 1f, 0f, 0f } }) { Strength = 0f, Smooth = false };
+        Assert.That(q.On(true), Is.False, "0% strength matches vibrateEffect off");
+        q.Add(new CameraVibrate(0, 1, 1, 10, 1f, 0, true), vibrateOption: true);
+        Assert.That(q.Count, Is.Zero, "nothing queued at 0%");
+
+        int emptied = 0;
+        q.Emptied = () => emptied++;
+        q.Strength = 1f;
+        q.Add(new CameraVibrate(0, 1, 2, 10, 1f, 0, true), vibrateOption: true);
+        q.Strength = 0f;
+        var pos = new Vector3(5, 6, 7);
+        Assert.That(q.Update(0.125, ref pos), Is.False, "queued shake at 0% does not move the eye");
+        Assert.That(pos, Is.EqualTo(new Vector3(5, 6, 7)));
+        Assert.That(q.Update(1.0, ref pos), Is.False, "queued shake still expires at End");
+        Assert.That((q.Count, emptied), Is.EqualTo((0, 1)));
+    }
+
+    [Test]
+    public void SmoothShakeEasesInAndOutKeepsPeakAmplitudeAndCutsSuddenJumps()
+    {
+        // Black Bean earthcrash: dur 1.5s, freq 15 (10 Hz), amp 13, damping 1 (no data fade at all!)
+        var orig = new CameraVibrate(10.0, 11.5, 15f, 13f, 1f, 10.0, true);
+        var smooth = new CameraVibrate(10.0, 11.5, 15f, 13f, 1f, 10.0, true);
+        Assert.That(smooth.Envelope(10.0), Is.EqualTo(0f), "envelope starts at 0");
+        Assert.That(smooth.Envelope(10.005), Is.LessThan(0.05f), "short ease-in near Start");
+        Assert.That(smooth.Envelope(10.75), Is.EqualTo(1f), "full 1.0 plateau in the middle");
+        Assert.That(smooth.Envelope(11.495), Is.LessThan(0.05f), "short ease-out near End even when damping=1");
+        Assert.That(smooth.Envelope(11.5), Is.EqualTo(0f), "envelope ends at 0");
+
+        var rOrig = new Random(42);
+        var rSmooth = new Random(42);
+        Vector3 prevOrig = Vector3.Zero, prevSmooth = Vector3.Zero;
+        float peakOrig = 0f, peakSmooth = 0f, startJumpOrig = 0f, startJumpSmooth = 0f, endJumpOrig = 0f, endJumpSmooth = 0f;
+        bool first = true;
+        // Sample at 60 fps with a realistic non-aligned frame phase (+7 ms)
+        for (double t = 10.007; t < 11.5; t += 1.0 / 60.0)
+        {
+            var eO = Vector3.Zero;
+            var eS = Vector3.Zero;
+            Assert.That(orig.Update(t, ref eO, rOrig, 1f), Is.True);
+            Assert.That(smooth.UpdateSmooth(t, ref eS, rSmooth, 1f), Is.True);
+            peakOrig = MathF.Max(peakOrig, eO.Length());
+            peakSmooth = MathF.Max(peakSmooth, eS.Length());
+            if (first) { startJumpOrig = eO.Length(); startJumpSmooth = eS.Length(); first = false; }
+            prevOrig = eO;
+            prevSmooth = eS;
+        }
+        endJumpOrig = prevOrig.Length();
+        endJumpSmooth = prevSmooth.Length();
+
+        Assert.That(peakSmooth, Is.InRange(12.0f, 13.001f), "peak amplitude preserved on the middle plateau");
+        Assert.That(startJumpSmooth, Is.LessThan(startJumpOrig * 0.25f), "ease-in removes the sudden start jump");
+        Assert.That(endJumpSmooth, Is.LessThan(endJumpOrig * 0.1f), "ease-out removes the sudden stop cliff");
+
+        // 0% strength in smooth mode produces no offset; 50% and 150% scale linearly
+        var atMid = Vector3.Zero;
+        var s0 = new CameraVibrate(10.0, 11.5, 15f, 13f, 1f, 10.0, true);
+        Assert.That(s0.UpdateSmooth(10.75, ref atMid, new Random(7), 0f), Is.True);
+        Assert.That(atMid, Is.EqualTo(Vector3.Zero), "0% smooth strength produces no offset");
+
+        var s100 = new CameraVibrate(10.0, 11.5, 4f, 10f, 1f, 10.0, true);
+        var s50 = new CameraVibrate(10.0, 11.5, 4f, 10f, 1f, 10.0, true);
+        var s150 = new CameraVibrate(10.0, 11.5, 4f, 10f, 1f, 10.0, true);
+        Vector3 e100 = Vector3.Zero, e50 = Vector3.Zero, e150 = Vector3.Zero;
+        s100.UpdateSmooth(10.5 + 1.0 / 16.0, ref e100, new Random(7), 1f);
+        s50.UpdateSmooth(10.5 + 1.0 / 16.0, ref e50, new Random(7), 0.5f);
+        s150.UpdateSmooth(10.5 + 1.0 / 16.0, ref e150, new Random(7), 1.5f);
+        Assert.That(e50.Length(), Is.EqualTo(e100.Length() * 0.5f).Within(1e-4f));
+        Assert.That(e150.Length(), Is.EqualTo(e100.Length() * 1.5f).Within(1e-4f));
+
+        // Horizontal (!Vertical) hit-pause shake keeps Y == 0 and eliminates per-frame random jumps
+        var hSmooth = new CameraVibrate(0.0, 0.12, 2f, 8f, 0f, 0.12, false);
+        var rh = new Random(9);
+        for (double t = 0.005; t < 0.12; t += 1.0 / 60.0)
+        {
+            var e = Vector3.Zero;
+            Assert.That(hSmooth.UpdateSmooth(t, ref e, rh, 1f), Is.True);
+            Assert.That(e.Y, Is.EqualTo(0f), "non-vertical shake keeps Y == 0");
+            Assert.That(e.Length(), Is.LessThanOrEqualTo(8.001f));
+        }
+
+        // CameraEffects defaults to Smooth = true
+        var q = new CameraEffects(new Random(7));
+        Assert.That(q.Smooth, Is.True, "smoother shake is default-on");
+    }
+
+    [Test]
+    public void SmoothDirectionIsContinuousAcrossAllKnots()
+    {
+        // A shake with dur=10s, freq=40 (4 Hz <= 6.5 Hz knee, so EffectiveFrequencyHz == 4 Hz exactly) places direction
+        // knots (s = cycles * 0.5 = 2 * t) at every 0.5 s. Direction must stay continuous across every knot (no sign flip).
+        foreach (bool vertical in new[] { true, false })
+        {
+            var v = new CameraVibrate(0.0, 10.0, 40f, 10f, 1f, 0.0, vertical);
+            var rnd = new Random(42);
+            for (int k = 1; k <= 16; k++)
+            {
+                double tKnot = k * 0.5;
+                var e1 = Vector3.Zero;
+                v.UpdateSmooth(tKnot - 1e-4, ref e1, rnd, 1f);
+                var dBefore = v.Direction;
+                var e2 = Vector3.Zero;
+                v.UpdateSmooth(tKnot + 1e-4, ref e2, rnd, 1f);
+                var dAfter = v.Direction;
+                Assert.That(Vector3.Distance(dBefore, dAfter), Is.LessThan(1e-2f),
+                    $"vertical={vertical} knot {k}: direction jumped from {dBefore} to {dAfter}");
+                Assert.That(dBefore.Length(), Is.EqualTo(1f).Within(1e-5f));
+                if (!vertical) Assert.That(dBefore.Y, Is.EqualTo(0f));
+            }
+        }
+    }
+
+    [Test]
+    public void DefaultCameraEffectsQueueEasesStartAndEndOnBlackBeanEarthcrash()
+    {
+        // Uses only the base CameraEffects API so reverting to the original formula fails at runtime.
+        var q = new CameraEffects(new Random(42));
+        q.Add(new CameraVibrate(10.0, 11.5, 15f, 13f, 1f, 10.0, true), vibrateOption: true);
+        var eStart = Vector3.Zero;
+        q.Update(10.007, ref eStart);
+        Assert.That(eStart.Length(), Is.LessThan(1.5f), "default queue eases in near Start (original jumps ~5.5 units)");
+        var eEnd = Vector3.Zero;
+        q.Update(11.493, ref eEnd);
+        Assert.That(eEnd.Length(), Is.LessThan(1.0f), "default queue eases out near End even with damping=1 (original jumps ~7.4 units)");
+    }
+
+    [Test]
     public void AFrameAllocatesNothing()
     {
-        var q = new CameraEffects(new Random(7));
-        q.Add(new CameraVibrate(0, 1e9, 15, 10, 0.5f, 0, true), true);
-        Frames(q, 200);
-        // the least of a few passes: a tier-up of the loop while measuring is the runtime's, not the update's
-        long least = long.MaxValue;
-        for (int pass = 0; pass < 5 && least != 0; pass++) least = Math.Min(least, Frames(q, 1000));
-        Assert.That(least, Is.EqualTo(0));
+        foreach (bool smooth in new[] { false, true })
+        {
+            var q = new CameraEffects(new Random(7)) { Smooth = smooth };
+            q.Add(new CameraVibrate(0, 1e9, 15, 10, 0.5f, 0, true), true);
+            Frames(q, 200);
+            // the least of a few passes: a tier-up of the loop while measuring is the runtime's, not the update's
+            long least = long.MaxValue;
+            for (int pass = 0; pass < 5 && least != 0; pass++) least = Math.Min(least, Frames(q, 1000));
+            Assert.That(least, Is.EqualTo(0), smooth ? "smooth" : "original");
+        }
     }
 
     static long Frames(CameraEffects q, int count)

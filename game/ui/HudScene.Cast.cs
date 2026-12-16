@@ -1926,6 +1926,7 @@ public partial class HudScene
     void OwnPauseShake(double at)
     {
         if (ownPause.Attack is not { } a) return;
+        Net.CameraShakes.SyncOption();
         if (Field.Active != null) Net.CameraShakes.Effects.Add(SkillPauseEvent.Shake(a.Pause, at), Net.CameraShakes.Option);
         Ms2Godot.Movement.PadPoll.StartSkillShakeRumble(a.Pause.ShakeDuration);
     }

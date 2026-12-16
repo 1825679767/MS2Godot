@@ -62,18 +62,21 @@ public class VibrateSweepTests
                 if (!got) continue;
                 made++;
 
-                // the run: start 1, a frame each 1/60 s from 0.5 to past the end
+                // the run: start 1, a frame each 1/60 s from 0.5 to past the end (both original and smoothed paths)
                 float bound = amp * MathF.Max(1f, damping) + 1e-3f;
-                long least = long.MaxValue;
-                for (int pass = 0; pass < 5 && least != 0; pass++)
+                foreach (bool smooth in new[] { false, true })
                 {
-                    var run = CameraVibrate.For(p, 1 - p.StartDelay);
-                    long before = GC.GetAllocatedBytesForCurrentThread();
-                    string why = Run(run, bound, random, ref frames);
-                    least = Math.Min(least, GC.GetAllocatedBytesForCurrentThread() - before);
-                    if (why != null) { badShake.Add($"{file} #{i}: {why}"); break; }
+                    long least = long.MaxValue;
+                    for (int pass = 0; pass < 5 && least != 0; pass++)
+                    {
+                        var run = CameraVibrate.For(p, 1 - p.StartDelay);
+                        long before = GC.GetAllocatedBytesForCurrentThread();
+                        string why = Run(run, bound, random, smooth, ref frames);
+                        least = Math.Min(least, GC.GetAllocatedBytesForCurrentThread() - before);
+                        if (why != null) { badShake.Add($"{file} #{i} ({(smooth ? "smooth" : "orig")}): {why}"); break; }
+                    }
+                    bytes += least;
                 }
-                bytes += least;
             }
         }
         TestContext.Progress.WriteLine($"{DataSets.Var}: {xmls} effect xmls, {parts} vibrate parts, {made} made, {frames} frames, {bytes} B");
@@ -86,14 +89,14 @@ public class VibrateSweepTests
     }
 
     /// <summary>One shake's frames; null when every frame is right, else what was wrong.</summary>
-    static string Run(CameraVibrate v, float bound, Random random, ref int frames)
+    static string Run(CameraVibrate v, float bound, Random random, bool smooth, ref int frames)
     {
         var at = new Vector3(100, 200, 300);
         for (int f = 0; ; f++)
         {
             double t = 0.5 + f / 60.0;
             var eye = at;
-            bool running = v.Update(t, ref eye, random);
+            bool running = smooth ? v.UpdateSmooth(t, ref eye, random) : v.Update(t, ref eye, random);
             frames++;
             if (t < v.Start)
             {

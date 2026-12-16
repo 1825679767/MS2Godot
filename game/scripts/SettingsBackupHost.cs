@@ -67,6 +67,7 @@ public static class SettingsBackupHost
         // Reload global settings.cfg and GameOption.xml + character/account options from disk.
         Settings.ReloadFromDisk();
         GameOptions.ReloadAfterImport();
+        Net.CameraShakes.SyncOption();
 
         // Apply imported keyboard + gamepad keybinds immediately when in-game, or stash for next field entry.
         if (result.ImportedKeybinds.Count > 0)
