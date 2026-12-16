@@ -114,10 +114,12 @@ public class ChatQolTests
         // Warm up JIT and static arrays
         Assert.That(ChatHtml.ReplaceFontSize(17, sample), Is.SameAs(sample));
 
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 200; i++)
-            _ = ChatHtml.ReplaceFontSize(17, sample);
-        long replaceAlloc = GC.GetAllocatedBytesForCurrentThread() - before;
+        // Least of up to 5 windows: Release builds show a one-time 24 B in the first window
+        long replaceAlloc = Ms2Godot.Tests.Alloc.Least(() =>
+        {
+            for (int i = 0; i < 200; i++)
+                _ = ChatHtml.ReplaceFontSize(17, sample);
+        });
         Assert.That(replaceAlloc, Is.EqualTo(0), "ChatHtml.ReplaceFontSize allocates 0 B when line already uses the target size");
 
         // Steady-state ChatFileLogger main-thread allocation: 0 B/msg when OFF and when ON after queue capacity is primed
@@ -125,9 +127,10 @@ public class ChatQolTests
         try
         {
             using var logger = new ChatFileLogger(dir, maxFileBytes: 1024 * 1024);
-            long offBefore = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < 200; i++) logger.Enqueue(SampleTime, sample);
-            long offAlloc = GC.GetAllocatedBytesForCurrentThread() - offBefore;
+            long offAlloc = Ms2Godot.Tests.Alloc.Least(() =>
+            {
+                for (int i = 0; i < 200; i++) logger.Enqueue(SampleTime, sample);
+            });
             Assert.That(offAlloc, Is.EqualTo(0), "disabled ChatFileLogger allocates 0 B on main thread");
 
             logger.Enabled = true;
@@ -135,10 +138,14 @@ public class ChatQolTests
             for (int i = 0; i < 256; i++) logger.Enqueue(SampleTime, sample);
             logger.Flush();
 
-            long onBefore = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < 200; i++) logger.Enqueue(SampleTime, sample);
-            long onAlloc = GC.GetAllocatedBytesForCurrentThread() - onBefore;
-            logger.Flush();
+            long onAlloc = Ms2Godot.Tests.Alloc.Least(() =>
+            {
+                long onBefore = GC.GetAllocatedBytesForCurrentThread();
+                for (int i = 0; i < 200; i++) logger.Enqueue(SampleTime, sample);
+                long bytes = GC.GetAllocatedBytesForCurrentThread() - onBefore;
+                logger.Flush();
+                return bytes;
+            });
             Assert.That(onAlloc, Is.EqualTo(0), "steady-state enabled ChatFileLogger allocates 0 B/msg on main thread");
         }
         finally
