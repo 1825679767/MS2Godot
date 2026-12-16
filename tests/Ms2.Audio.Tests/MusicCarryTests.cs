@@ -148,4 +148,28 @@ public class MusicCarryTests
         });
         Assert.That(bytes, Is.EqualTo(0), "parked music ticking must not allocate per frame");
     }
+
+    [Test]
+    public void MusicCarrierAndFadeOutHostAreCreatedLazilyOnLeave()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "MS2Godot.sln"))) dir = dir.Parent;
+        Assert.That(dir, Is.Not.Null, "MS2Godot.sln not found");
+        string fieldAudio = File.ReadAllText(Path.Combine(dir!.FullName, "game", "audio", "FieldAudio.cs"));
+        string ambient = File.ReadAllText(Path.Combine(dir.FullName, "game", "audio", "AmbientSounds.cs"));
+
+        int adoptIdx = fieldAudio.IndexOf("void AdoptMusic()", StringComparison.Ordinal);
+        int dropIdx = fieldAudio.IndexOf("public static void DropCarriedMusic()", StringComparison.Ordinal);
+        Assert.That(adoptIdx, Is.GreaterThan(0));
+        Assert.That(dropIdx, Is.GreaterThan(adoptIdx));
+        Assert.That(fieldAudio[adoptIdx..dropIdx], Does.Not.Contain("new MusicCarrier"),
+            "AdoptMusic must not eagerly construct MusicCarrier on initial field entry");
+        Assert.That(fieldAudio, Does.Contain("EnsureMusicVoices()"),
+            "CarryMusic must create MusicCarrier lazily on first park");
+
+        Assert.That(ambient, Does.Not.Contain("public override void _EnterTree()\n    {\n        if ((fadeHost"),
+            "AmbientSounds must not eagerly construct FadeOutHost in _EnterTree");
+        Assert.That(ambient, Does.Contain("void FadeOutOnLeave()"),
+            "AmbientSounds must create FadeOutHost lazily in FadeOutOnLeave");
+    }
 }
