@@ -95,6 +95,12 @@ public sealed partial class EffectInstance : Node3D
         // drawn at copies (SetCopies): the copies' culling box, the MultiMesh's CustomAabb (DrawCopies); the key's bound, the
         // merged sphere of the system's bound at every copy (HasCopyKey once one is made, in this effect's space)
         public Aabb CopyBox; public bool HasCopyBox, HasCopyKey; public Vector3 CopyKeyC; public float CopyKeyR;
+        // sequence-driven KFM actor particle overrides (EffectInstance.Sequence.cs): allocated once on BindSequence, null for regular effects
+        public KfParticleEmit[] SeqEmits;
+        public KfForceActive[] SeqForces;
+        public bool[] SeqForceState;
+        public Func<double, double>[][] SeqEmitFloats;
+        public List<KfTextureTransform> SeqSystemUv;
     }
 
     /// <summary>One particle's clone of a master particle (NiPSMeshParticleSystem::InitializeParticle,
@@ -116,7 +122,7 @@ public sealed partial class EffectInstance : Node3D
     readonly Transform3D[] world; readonly bool[] done;
     // each node's file transform in Godot form, with its orthonormal basis and X scale (the animated pose's rest parts)
     readonly Transform3D[] rest; readonly Basis[] restBasis; readonly float[] restScale;
-    readonly int[] dynNodes;             // the nodes whose world transform changes over time (an animated or billboard node on the way to the root)
+    int[] dynNodes;                      // the nodes whose world transform changes over time (an animated, billboard, or actor-skeleton node on the way to the root)
     // each node's hidden state on this frame (Hidden) and whether it is worked out yet; visDyn: a node has a vis track, so
     // the states are worked out again each frame (else once)
     readonly bool[] hidden, hidDone; readonly bool visDyn;
@@ -2029,6 +2035,13 @@ void fragment() {
         if (i < 0) return Transform3D.Identity;
         if (done[i]) return world[i];
         var n = scene.Nodes[i];
+        if (actorSkel != null && nodeBone[i] >= 0)
+        {
+            var bw = actorRootLocal * actorSkel.GetBoneGlobalPose(nodeBone[i]);
+            if (n.Billboard) bw = Face(i, bw, camLocal);
+            done[i] = true; world[i] = bw;
+            return bw;
+        }
         var l = Local(i, t);
         var p = n.Parent >= 0 ? World(n.Parent, t, camLocal) : Transform3D.Identity;
         var w = p * l;
@@ -2151,6 +2164,7 @@ void fragment() {
                     if (sm.Def.Alpha != null) { float a = (float)sm.Def.Opacity(t, false); if (a != sm.LastAlpha) sm.Mat.SetShaderParameter(FxParam.Alpha, sm.LastAlpha = a); }
                 }
                 if (sm.Def.Uv.Count > 0) AnimateUv(sm, t, false);
+                if (ps.SeqSystemUv is { Count: > 0 }) AnimateSeqSystemUv(ps);
                 if (sm.Flips != null) StepFlips(sm, t, false);
             }
             // NiPSResetOnLoopCtlr::Update (NiPSResetOnLoopCtlr.cpp:29-50): when its scaled time goes back (the loop wrapped)
@@ -2363,11 +2377,10 @@ void fragment() {
         // (ForceDef.StrengthAt). All three run in the list's order.
         // STILL-OPEN: gravity turbulence (random, NiPSForceHelpers.inl:786-800) is not read or applied.
         forcesNow.Clear();
-        foreach (var f in d.Forces)
+        for (int fi = 0; fi < d.Forces.Count; fi++)
         {
-            bool on = f.Active;
-            if (f.On != null) on = f.On(f.OnCtl.Local(t)) > 0.5;
-            if (!on) continue;
+            var f = d.Forces[fi];
+            if (!ForceActive(ps, fi, f)) continue;
             if (f.Kind == ForceKind.Drag || f.Kind == ForceKind.Bomb || f.Kind == ForceKind.Gravity)
             {
                 if (f.Node < 0 || (f.Kind == ForceKind.Drag && f.Percentage <= 0)) continue;
@@ -2448,25 +2461,11 @@ void fragment() {
             for (int ei = 0; ei < d.Emitters.Count; ei++)
             {
                 var e = d.Emitters[ei];
-                if (e.OnKeys != null)
-                {
-                    // keyed on/off: the births over this step's span of scaled time (EmitterDef.Births), so an on span
-                    // shorter than a step still emits; those past the system's maximum are dropped below
-                    int born = e.Births(e.OnCtl.Local(t - dt), e.OnCtl.Local(t));
-                    if (born <= 0) continue;
-                    ps.Accum[ei] += born;
-                }
-                else
-                {
-                    double rate = e.Rate != null ? e.Rate(e.RateCtl.Local(t)) : 0;
-                    bool on = e.On == null || e.On(e.OnCtl.Local(t)) > 0.5;
-                    if (!on || rate <= 0) continue;
-                    ps.Accum[ei] += rate * dt;
-                }
+                if (!StepEmitter(ps, ei, e, dt)) continue;
                 if (ps.Accum[ei] >= 1 && ps.Count < ps.Pos.Length)
                 {
                     // the emitter's values at this time, its float controllers' values in place of the stored ones (EmitterDef.At)
-                    var ev = e.At(t);
+                    var ev = EmitterValuesAt(ps, ei, e);
                     while (ps.Accum[ei] >= 1 && ps.Count < ps.Pos.Length) { ps.Accum[ei] -= 1; Emit(ps, e, in ev, camLocal, psScale); }
                 }
                 if (ps.Count >= ps.Pos.Length) ps.Accum[ei] = 0;
