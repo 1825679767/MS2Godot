@@ -710,7 +710,8 @@ public partial class HudTests
                 new[] { (3, new QuickSlotEntry(10500003, 0, 0)) } })));
         m.Keys = new KeyTable(packs, "en"); m.ServerKeys = t; m.Keys.Apply(t);
         bool skillSet = true;
-        var c = new MainPlayerInfoController { SlotWorld = () => new Ms2.Ui.Skills.SlotWorld { Tables = m.Tables.Skills, HasPc = true, SkillSetActive = skillSet } };
+        long now = 0;
+        var c = new MainPlayerInfoController { SlotWorld = () => new Ms2.Ui.Skills.SlotWorld { Tables = m.Tables.Skills, HasPc = true, SkillSetActive = skillSet }, NowMs = () => now };
         var sent = new List<Ms2.Net.Wire.IOutPacket>();
         c.Send = sent.Add;
         Load(c, m);
@@ -727,7 +728,11 @@ public partial class HudTests
         Assert.That((c.ShownEntry(3), c.ShownEntry(5)), Is.EqualTo((new QuickSlotEntry(10500001, 0, 0), new QuickSlotEntry(10500002, 0, 0))));
         Assert.That((t.Entry(0, 3), t.Entry(0, 5)), Is.EqualTo((new QuickSlotEntry(10500002, 0, 0), new QuickSlotEntry(10500001, 0, 0))));
 
-        c.OnShortkeyPageNotify(0, 0);                                         // the same page: the slots take the page again
+        c.OnShortkeyPageNotify(0, 0);                                         // the same page: the client takes the page again;
+        Assert.That((c.ShownEntry(3), c.ShownEntry(5)),                       // ours keeps the swap until its answer or timeout
+            Is.EqualTo((new QuickSlotEntry(10500001, 0, 0), new QuickSlotEntry(10500002, 0, 0))));
+        now += Ms2.Ui.Skills.QuickSlotPrediction.TimeoutMs;
+        c.ExpirePredictions();                                                // no answer: the page shows
         Assert.That((c.ShownEntry(3), c.ShownEntry(5)), Is.EqualTo((new QuickSlotEntry(10500002, 0, 0), new QuickSlotEntry(10500001, 0, 0))));
 
         t.Apply(new Maple2.PacketLib.Tools.ByteReader(ServerKeyTable.Write(7, false, null, 1,

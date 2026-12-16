@@ -6116,6 +6116,8 @@ public partial class HudScene : Node, IUiStageHost
         // vfunc_127 / vfunc_128 change the layer 5 hands, so PC::UpdateWeaponAction and GetNormalAttackSkillId answer for the
         // new hands at once; an own put-on / put-off of a worn item does the same (EquipChanged, OwnHandsChanged)
         Action onHeld = OwnHandsChanged;
+        // ours: a field move drops the quick slot edits still waiting for their answer (their slots show the server's page)
+        Action<Ms2.Net.Packets.RequestFieldEnter> onFieldMove = _ => playerInfo.DropPredictions();
         live.SkillBookChanged += onBook;
         live.Items.Changed += onBag;
         live.KeyTableChanged += onKeys;
@@ -6124,6 +6126,7 @@ public partial class HudScene : Node, IUiStageHost
         live.OwnSkillSetApplied += onSkillSet;
         live.HeldItem.Changed += onHeld;
         live.Me.EquipChanged += onHeld;
+        live.FieldMoveStarted += onFieldMove;
         live.OwnSkillSets.SaveKeySetting = playerInfo.SaveKeySetting;           // CKeyTable::SaveKeySetting of an open set
         unwatchQuickSlotState = () =>
         {
@@ -6137,6 +6140,7 @@ public partial class HudScene : Node, IUiStageHost
             live.OwnSkillSetApplied -= onSkillSet;
             live.HeldItem.Changed -= onHeld;
             live.Me.EquipChanged -= onHeld;
+            live.FieldMoveStarted -= onFieldMove;
             live.OwnSkillSets.SaveKeySetting = null;
         };
     }
@@ -6708,6 +6712,7 @@ public partial class HudScene : Node, IUiStageHost
         {
             slotRefreshTick = Time.GetTicksMsec();
             playerInfo.FlushSlotRefresh();
+            playerInfo.ExpirePredictions();         // quick slot edits without an answer show the server's page again (ours)
         }
         if (!Field.LoadComplete) return;            // the field builds over several frames behind the loading screen
         if (worldLoadPending) WorldLoadComplete();

@@ -819,12 +819,54 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         if (SlotFieldsPage < 0 && Model.ServerKeys is { } t)
         {
             SlotFieldsPage = t.CurrentPage;
-            for (int k = 0; k < SlotCount; k++) slotFields[k] = t.Entry(t.CurrentPage, k);
+            for (int k = 0; k < SlotCount; k++)
+                slotFields[k] = predicted != null ? predicted.Expected(t, t.CurrentPage, k) : t.Entry(t.CurrentPage, k);
         }
         return slotFields[i];
     }
 
     static readonly int[] UpdateOrder = { 4, 5, 6, 7, 0, 1, 2, 3, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24 };
+
+    /// <summary>The quick slot edits sent and not yet answered (<see cref="Skills.QuickSlotPrediction"/>, not in the client):
+    /// their slots show the server's expected answer at once, and a page notify, a timeout or a field move settles them.</summary>
+    Skills.QuickSlotPrediction predicted;
+    Skills.QuickSlotPrediction Predicted => predicted ??= new Skills.QuickSlotPrediction(ReshowSlot);
+    /// <summary>The clock of <see cref="Predicted"/>'s timeout, in ms.</summary>
+    public Func<long> NowMs = () => Environment.TickCount64;
+    /// <summary>The quick slot edits waiting for the server's answer.</summary>
+    public int PredictedEdits => predicted?.Pending ?? 0;
+
+    /// <summary>A slot of a settled or dropped edit on the shown page takes its expected entry (the page, or a later waiting
+    /// edit's) and is pushed.</summary>
+    void ReshowSlot(int page, int slot)
+    {
+        if (Model.ServerKeys is not { } t || page != t.CurrentPage || page != SlotFieldsPage || slot < 0 || slot >= SlotCount) return;
+        ShowExpected(t, page, slot);
+    }
+
+    void ShowExpected(Ms2.Net.Packets.ServerKeyTable t, int page, int slot)
+    {
+        var e = Predicted.Expected(t, page, slot);
+        if (e.IsEmpty) ClearSlot(slot); else slotFields[slot] = e;
+        Host.Push(SlotBag + "." + slot);
+    }
+
+    /// <summary>A mode 3 / 4 edit sent on the shown page: the slots the server is expected to change show it at once.</summary>
+    void PredictMove(Ms2.Net.Packets.ServerKeyTable t, int page, int target, Ms2.Net.Packets.QuickSlotEntry q)
+    {
+        int at = Predicted.Move(t, page, target, q, NowMs(), out int source);
+        if (page != t.CurrentPage || page != SlotFieldsPage) return;
+        if (at >= 0) ShowExpected(t, page, at);
+        if (source >= 0) ShowExpected(t, page, source);
+    }
+
+    /// <summary>The waiting edits sent <see cref="Skills.QuickSlotPrediction.TimeoutMs"/> ago or more are dropped: their slots
+    /// show the server's page again.</summary>
+    public void ExpirePredictions() { if (predicted is { Pending: > 0 }) predicted.Expire(NowMs()); }
+
+    /// <summary>A field move: the waiting edits are dropped and their slots show the server's page; a later answer still
+    /// reloads the slots through <see cref="OnShortkeyPageNotify"/>.</summary>
+    public void DropPredictions() => predicted?.Clear(true);
 
     /// <summary>
     /// UIMainPlayerInfo::OnShortkeyPageNotify (uimainplayerinfo.cpp:997), which CKeyTable::SetQuickSlotPage (keytable.cpp:2547)
@@ -841,9 +883,10 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         if (Model.ServerKeys is not { } t) return;
         bool force = prev != cur || SlotFieldsPage < 0;
         SlotFieldsPage = t.CurrentPage;
+        predicted?.Reconcile(t);                                                // the waiting edits: confirmed, kept or dropped
         foreach (int i in UpdateOrder)
         {
-            var e = t.Entry(t.CurrentPage, i);
+            var e = predicted != null ? predicted.Expected(t, t.CurrentPage, i) : t.Entry(t.CurrentPage, i);
             if (!e.IsEmpty && !force && e.Equals(slotFields[i])) continue;
             if (e.IsEmpty) ClearSlot(i);                                        // vfunc_11
             else slotFields[i] = e;
@@ -888,6 +931,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     public void ApplySkillSetToQuickSlots(Skills.SkillSet set)
     {
         if (set == null || Model.ServerKeys is not { } t) return;
+        predicted?.Clear(false);                                                // the set fills the slots and the page
         t.Locked = true;
         Model.Keys.Locked = true;
         t.ClearPages();
@@ -963,6 +1007,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     public void ReleaseSkillSet()
     {
         if (Model.ServerKeys is not { Locked: true } t) return;
+        predicted?.Clear(false);
         if (Host?.Entity != null)
             foreach (int i in UpdateOrder)
             {
@@ -1092,7 +1137,9 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         bool countKind = w.Tables.GetSkillData((uint)skill)?.IsItemCountKind == true;
         long uid = d.IsConsumable && !countKind ? 0 : item.Uid;
         int page = Model.ServerKeys?.CurrentPage ?? 0;
-        return Skills.QuickSlotEdit.Append(w, Model.IsFeatureEnabled, Send, Notice, QuickSlotsFull(), skill, item.ItemId, uid, page);
+        if (!Skills.QuickSlotEdit.Append(w, Model.IsFeatureEnabled, Send, Notice, QuickSlotsFull(), skill, item.ItemId, uid, page)) return false;
+        if (!w.SkillSetActive && Model.ServerKeys is { } t) PredictMove(t, page, -1, new Ms2.Net.Packets.QuickSlotEntry(skill, item.ItemId, uid));
+        return true;
     }
 
     /// <summary>
@@ -1103,7 +1150,10 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     public bool AddSkillFromBook(int skillId)
     {
         int page = Model.ServerKeys?.CurrentPage ?? 0;
-        return Skills.QuickSlotEdit.Append(World(), Model.IsFeatureEnabled, Send, Notice, QuickSlotsFull(), skillId, 0, 0, page);
+        var w = World();
+        if (!Skills.QuickSlotEdit.Append(w, Model.IsFeatureEnabled, Send, Notice, QuickSlotsFull(), skillId, 0, 0, page)) return false;
+        if (!w.SkillSetActive && Model.ServerKeys is { } t) PredictMove(t, page, -1, new Ms2.Net.Packets.QuickSlotEntry(skillId, 0, 0));
+        return true;
     }
 
     /// <summary>
@@ -1173,13 +1223,17 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
                         t.SetEntry(t.CurrentPage, i, from);
                         t.SetEntry(t.CurrentPage, j, to);
                     }
+                    else PredictMove(t, page, i, from);
                 }
             }
             else if (sourceOwner is SkillBookTreeController book)
             {
                 int skill = (int)book.BookSkillId(source);
                 if (Skills.QuickSlotEdit.Add(w, Model.IsFeatureEnabled, Send, Notice, skill, 0, 0, page, i))
+                {
                     slotFields[i] = new Ms2.Net.Packets.QuickSlotEntry(skill, 0, 0);
+                    if (!w.SkillSetActive) PredictMove(t, page, i, slotFields[i]);
+                }
             }
             else if (sourceOwner is IInvenSlotOwner bag && bag.InvenSlotUid(source) is long uid)
             {
@@ -1187,6 +1241,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
                 {
                     slotFields[i] = e;                                          // skillslot.cpp:590-604
                     if (w.SkillSetActive) t.SetEntry(t.CurrentPage, i, e);
+                    else PredictMove(t, page, i, e);
                 }
             }
             // STILL-OPEN: the lapenshard ItemSlot source (skillslot.cpp:612-640, FUN_140a6fef0) has no owner here.
@@ -1231,6 +1286,8 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         }
         ClearSlot(i);                                                           // vfunc_11
         Host.Push(SlotBag + "." + i);
+        if (!w.SkillSetActive && Predicted.Remove(t, page, e.SkillId, e.ItemUid, NowMs()) is int k and >= 0 && k != i
+            && page == SlotFieldsPage) ShowExpected(t, page, k);
     }
 
     /// <summary>A clicked slot's key press (WorldService::FUN_141bc9fd0: the key queued as pressed).</summary>
