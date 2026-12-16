@@ -1666,6 +1666,9 @@ public sealed partial class NpcLayer
 
     static readonly NodePath HoldSkeletonPath = "Model/" + ModelBuilder.SkeletonName;
 
+    /// <summary>The npcs <see cref="NearestHold"/> settled and posed, since the start (each has a hold node).</summary>
+    public static int HoldSettles;
+
     /// <summary>
     /// WorldService::FindNearestActor (@0x141bc9830, worldservice_1.cpp:5143) over the field's npcs: m_0e8 holds every
     /// object OnObjectCreated registers (worldservice_1.cpp:3149), and CNpc keeps PCBase::vfunc_119, so its body's
@@ -1679,8 +1682,13 @@ public sealed partial class NpcLayer
         foreach (var (objectId, i) in inst)
         {
             if (i.Dead || i.Placeholder || i.Visual == null || !GodotObject.IsInstanceValid(i.Visual)) continue;
+            // a body without a hold node has no distance (float.MaxValue): it is passed before its owed time is paid
+            // (Settle advances a player the off-screen gate stopped) and before its bake is posed
+            var sk = i.Visual.GetNodeOrNull<Skeleton3D>(HoldSkeletonPath);
+            if (!RemoteLayer.HasHoldPoints(sk)) continue;
+            HoldSettles++;
             Settle(i);
-            float d = RemoteLayer.NearestHoldNode(i.Visual.GetNodeOrNull<Skeleton3D>(HoldSkeletonPath), null, from, out string n);
+            float d = RemoteLayer.NearestHoldNode(sk, null, from, out string n);
             if (d > maxDist || !RemoteLayer.Nearer(d, objectId, best, id)) continue;
             best = d;
             id = objectId;

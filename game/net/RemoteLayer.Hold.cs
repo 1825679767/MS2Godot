@@ -146,10 +146,10 @@ public sealed partial class RemoteLayer
     {
         node = null;
         float best = float.MaxValue;
-        if (body != null && IsInstanceValid(body))
+        if (body != null && IsInstanceValid(body) && HoldPoints(body) is { Length: > 0 } points)
         {
             BakedPlayer.Pose(body);   // a baked body's skeleton holds the bake's pose only once posed
-            foreach (var (bone, name) in HoldPoints(body))
+            foreach (var (bone, name) in points)
             {
                 float d = (body.GlobalTransform * body.GetBoneGlobalPose(bone)).Origin.DistanceTo(from);
                 if (d < best) { best = d; node = name; }
@@ -177,6 +177,10 @@ public sealed partial class RemoteLayer
     /// <summary>The Hold_PointNN bones of a skeleton, found once per skeleton; emptied when a field's layer goes
     /// (<see cref="_ExitTree"/>), as the skeletons go with it.</summary>
     static readonly Dictionary<ulong, (int Bone, string Name)[]> holdPoints = new();
+
+    /// <summary>Whether <paramref name="sk"/> has a Hold_PointNN bone (its bones, not its pose: nothing is settled or posed),
+    /// so a search can pass a body without one before paying for its pose.</summary>
+    public static bool HasHoldPoints(Skeleton3D sk) => sk != null && IsInstanceValid(sk) && HoldPoints(sk).Length > 0;
     static (int Bone, string Name)[] HoldPoints(Skeleton3D sk)
     {
         ulong key = sk.GetInstanceId();

@@ -179,6 +179,14 @@ public sealed class WeddingProfileUploadTests
         Assert.That(path, Is.EqualTo("./Custom/Download/WeddingProfile/" + expectedName));
         Assert.That(WeddingProfiles.FileOfPath(path), Is.EqualTo(expectedName));
         Assert.That(WeddingProfiles.FileOfPath("./Custom/Download/Profile/" + expectedName), Is.Null);
+
+        // A failed download leaves Version (the answer stays the default), so a Version-keyed asker does not restart it
+        const string missing = "data/profiles/wedding/43/gone.png";
+        wp.Path(43, missing);
+        int v = wp.Version;
+        wp.Downloaded(missing, false);
+        Assert.That(wp.Version, Is.EqualTo(v), "failed download");
+        Assert.That(wp.Path(43, missing), Is.EqualTo("default_profile.png"));
     }
 
     [Test]

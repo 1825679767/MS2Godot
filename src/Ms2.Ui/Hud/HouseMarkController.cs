@@ -363,6 +363,9 @@ public sealed class HouseMarkController : UiController
         Host.Invoke(m.Clip, "setAddress", (double)a.State, a.Map ?? "", "", a.Owner ?? "", a.Price ?? "", a.Item ?? "", a.Address ?? "");
     }
 
+    /// <summary>The system sound an opened popup plays (<see cref="ShowPopup"/>).</summary>
+    public const string PopupSound = "System_HouseIcon";
+
     /// <summary>FUN_14198c140 (@0x14198c140): an opened popup keeps its time and plays System_HouseIcon; showPopup(b).</summary>
     void ShowPopup(Mark m, bool popup)
     {
@@ -370,7 +373,7 @@ public sealed class HouseMarkController : UiController
         if (popup)
         {
             m.PopupTick = TickMs();
-            PlaySound("System_HouseIcon");
+            PlaySound(PopupSound);
         }
         m.Popup = popup;
         Host.Invoke(m.Clip, "showPopup", popup);

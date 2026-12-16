@@ -110,7 +110,7 @@ public sealed partial class FieldCubes
         // the faces (a vertex copy) only for a mesh the ray comes near
         if (m.Faces == null)
         {
-            m.Faces = mesh.GetFaces();
+            m.Faces = ModelBuilder.Faces(mesh);
             pickMeshes[mesh] = m;
         }
         var inv = xf.AffineInverse();
