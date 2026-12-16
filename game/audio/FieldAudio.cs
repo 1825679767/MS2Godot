@@ -413,7 +413,20 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
             for (int i = 0; i < slotChained.Length; i++) Unchain(c, i);
         }
 
-        public override void _ExitTree() => DropCarriedMusic();
+        public override void _EnterTree()
+        {
+            musicVoicesQueued = false;
+            musicVoicesExited = false;
+            DetachMusicRootExit();
+        }
+
+        public override void _ExitTree()
+        {
+            musicVoicesQueued = false;
+            musicVoicesExited = true;
+            DetachMusicRootExit();
+            DropCarriedMusic();
+        }
 
         public override void _Process(double delta)
         {
@@ -659,9 +672,52 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
     }
 
     /// <summary>Where the carried music voices play between two fields' audio: a node at the tree root that no scene
-    /// change frees (made at the first field's audio).</summary>
+    /// change frees (created lazily on the first park in <see cref="CarryMusic"/>).</summary>
     static MusicCarrier musicVoices;
-    static MusicCarrier MusicVoices => musicVoices != null && IsInstanceValid(musicVoices) && musicVoices.IsInsideTree() ? musicVoices : null;
+    static bool musicVoicesQueued;
+    static bool musicVoicesExited;
+    static Window musicVoicesRoot;
+
+    static void DetachMusicRootExit()
+    {
+        if (musicVoicesRoot != null && IsInstanceValid(musicVoicesRoot))
+            musicVoicesRoot.TreeExiting -= OnMusicRootExiting;
+        musicVoicesRoot = null;
+    }
+
+    static void OnMusicRootExiting()
+    {
+        DetachMusicRootExit();
+        if (!musicVoicesQueued || musicVoices == null || !IsInstanceValid(musicVoices) || musicVoices.IsInsideTree()) return;
+        musicVoicesQueued = false;
+        var carrier = musicVoices;
+        musicVoices = null;
+        if (carriedMusic is { } c)
+        {
+            carriedMusic = null;
+            carrier.Detach(c);
+            c.Sink?.Close();
+        }
+        carrier.Free();
+    }
+
+    MusicCarrier EnsureMusicVoices()
+    {
+        if (GetTree()?.Root is not { } root || !root.IsInsideTree()) return null;
+        if (musicVoices != null && IsInstanceValid(musicVoices))
+        {
+            if (musicVoices.IsInsideTree() || musicVoicesQueued) return musicVoices;
+            if (musicVoicesExited) return null;   // carrier already exited with root on quit
+        }
+        musicVoices = new MusicCarrier();
+        musicVoicesQueued = true;
+        musicVoicesExited = false;
+        DetachMusicRootExit();
+        musicVoicesRoot = root;
+        root.TreeExiting += OnMusicRootExiting;
+        root.CallDeferred(Node.MethodName.AddChild, musicVoices);
+        return musicVoices;
+    }
 
     /// <summary>
     /// The leave's half of the hand-over at once, while this audio is still in the tree, for the scene changes where the next
@@ -696,7 +752,9 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
             if (p != null && IsInstanceValid(p) && (p.Playing || p.StreamPaused)) held = true;
         int decoding = System.Threading.Volatile.Read(ref musicSink.Running);
         int queued = musicSink.Ready.Count;
-        var voices = MusicVoices;
+        if (!MusicCarryState.CanCarry(held, crossfade.Busy(crossfade.ActiveSlot), decoding, queued, hasVoiceHost: true))
+            return;
+        var voices = EnsureMusicVoices();
         if (!MusicCarryState.CanCarry(held, crossfade.Busy(crossfade.ActiveSlot), decoding, queued, voices != null))
         {
             if (held && voices == null)
@@ -745,11 +803,6 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
     /// seamlessly. The music then follows this field's bgm as PlayMusic does (<see cref="PlayBgm"/>).</summary>
     void AdoptMusic()
     {
-        if ((musicVoices == null || !IsInstanceValid(musicVoices)) && IsInsideTree())
-        {
-            musicVoices = new MusicCarrier();
-            GetTree().Root.CallDeferred(Node.MethodName.AddChild, musicVoices);
-        }
         if (carriedMusic is not { } c) return;
         carriedMusic = null;
         if (musicVoices != null && IsInstanceValid(musicVoices)) musicVoices.Detach(c);
