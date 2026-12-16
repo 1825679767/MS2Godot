@@ -928,13 +928,13 @@ public partial class FieldContents : Node3D
         bool rawDown = RawActionDown();
         if (player == null || portals == null || moving)
         {
-            actionKeyGate.Step(rawDown, actionKeysAllowed: false, boxShown: false, ref Ui.MessageBoxLayer.ConsumedInteract);
+            actionKeyGate.Step(rawDown, actionKeysAllowed: false, boxShown: false, ref Ms2Godot.Ui.MessageBoxLayer.ConsumedInteract);
             return;
         }
         if (shotDir != null) { RunSteps((float)delta); return; }
         if (Ms2.Ui.FieldMoveCover.Up)
         {
-            actionKeyGate.Step(rawDown, actionKeysAllowed: false, boxShown: false, ref Ui.MessageBoxLayer.ConsumedInteract);
+            actionKeyGate.Step(rawDown, actionKeysAllowed: false, boxShown: false, ref Ms2Godot.Ui.MessageBoxLayer.ConsumedInteract);
             return;     // no interaction under a move's loading screen
         }
         // the action key reads nothing while a text field has the focus: the key table runs no action key then
@@ -947,8 +947,8 @@ public partial class FieldContents : Node3D
         var (action, pressed) = actionKeyGate.Step(
             rawDown,
             Ms2.Ui.InputBlock.ActionKeys,
-            Ui.MessageBoxLayer.Instance?.Shown == true,
-            ref Ui.MessageBoxLayer.ConsumedInteract);
+            Ms2Godot.Ui.MessageBoxLayer.Instance?.Shown == true,
+            ref Ms2Godot.Ui.MessageBoxLayer.ConsumedInteract);
         if (!offline)
         {
             // live: at most every 100 ms the action key's poll runs its actions by ascending key and the first that applies
