@@ -360,7 +360,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
     static readonly IntOption[] AllInts = FlattenInts();
     static readonly SliderOption[] AllSliders = FlattenSliders();
     static readonly ChoiceOption[] AllChoices = FlattenChoices();
-    static readonly OwnRow[] Layout = BuildLayout();   // after All, AllInts, AllSliders and AllChoices, which it reads
+    static OwnRow[] defaultLayout;
+    static OwnRow[] DefaultLayout => defaultLayout ??= BuildLayout();
 
     static (string Header, Option[] Options)[] BuildBoolSections()
     {
@@ -580,30 +581,49 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
     }
 
     readonly IExperimentalStore store;
-    readonly bool[] values = new bool[All.Length], stored = new bool[All.Length], shown = new bool[All.Length];
-    readonly string[] locks = new string[All.Length];
-    readonly float[] sliderValues = new float[AllSliders.Length], sliderStored = new float[AllSliders.Length];
-    readonly bool[] sliderShown = new bool[AllSliders.Length];
-    readonly string[] sliderLocks = new string[AllSliders.Length];
-    readonly int[] intValues = new int[AllInts.Length], intStored = new int[AllInts.Length];
-    readonly bool[] intShown = new bool[AllInts.Length];
-    readonly string[] intLocks = new string[AllInts.Length];
-    readonly int[] choiceValues = new int[AllChoices.Length], choiceStored = new int[AllChoices.Length];
-    readonly string[] choiceStringValues = new string[AllChoices.Length], choiceStringStored = new string[AllChoices.Length];
-    readonly IReadOnlyList<(string Value, string Label)>[] choiceItems = new IReadOnlyList<(string, string)>[AllChoices.Length];
-    readonly bool[] choiceShown = new bool[AllChoices.Length];
-    readonly string[] choiceLocks = new string[AllChoices.Length];
-    readonly IReadOnlyList<(string Label, int Index)>[] choiceLists = new IReadOnlyList<(string Label, int Index)>[AllChoices.Length];
-    readonly OwnRow[] layout;
+    bool[] values, stored, shown;
+    string[] locks;
+    float[] sliderValues, sliderStored;
+    bool[] sliderShown;
+    string[] sliderLocks;
+    int[] intValues, intStored;
+    bool[] intShown;
+    string[] intLocks;
+    int[] choiceValues, choiceStored;
+    string[] choiceStringValues, choiceStringStored;
+    IReadOnlyList<(string Value, string Label)>[] choiceItems;
+    bool[] choiceShown;
+    string[] choiceLocks;
+    IReadOnlyList<(string Label, int Index)>[] choiceLists;
+    OwnRow[] layout;
     bool loaded;
 
-    public ExperimentalOptionPage(IExperimentalStore store) : base(Key, Key)
+    public ExperimentalOptionPage(IExperimentalStore store) : base(Key, Key) => this.store = store;
+
+    /// <summary>Builds the page's row layout and queries <see cref="IExperimentalStore.Shown"/> and dynamic
+    /// <see cref="IExperimentalStore.Choices"/> once on first use, so opening the Options dialog to another tab does
+    /// not run Experimental tab layout or monitor enumeration.</summary>
+    void EnsureLayout()
     {
-        this.store = store;
-        bool defaultLayout = true;
-        for (int i = 0; i < All.Length; i++) defaultLayout &= shown[i] = store.Shown(All[i].Key);
-        for (int i = 0; i < AllInts.Length; i++) defaultLayout &= intShown[i] = store.Shown(AllInts[i].Key);
-        for (int i = 0; i < AllSliders.Length; i++) defaultLayout &= sliderShown[i] = store.Shown(AllSliders[i].Key);
+        if (layout != null) return;
+        values = new bool[All.Length]; stored = new bool[All.Length]; shown = new bool[All.Length];
+        locks = new string[All.Length];
+        sliderValues = new float[AllSliders.Length]; sliderStored = new float[AllSliders.Length];
+        sliderShown = new bool[AllSliders.Length];
+        sliderLocks = new string[AllSliders.Length];
+        intValues = new int[AllInts.Length]; intStored = new int[AllInts.Length];
+        intShown = new bool[AllInts.Length];
+        intLocks = new string[AllInts.Length];
+        choiceValues = new int[AllChoices.Length]; choiceStored = new int[AllChoices.Length];
+        choiceStringValues = new string[AllChoices.Length]; choiceStringStored = new string[AllChoices.Length];
+        choiceItems = new IReadOnlyList<(string, string)>[AllChoices.Length];
+        choiceShown = new bool[AllChoices.Length];
+        choiceLocks = new string[AllChoices.Length];
+        choiceLists = new IReadOnlyList<(string Label, int Index)>[AllChoices.Length];
+        bool isDefault = true;
+        for (int i = 0; i < All.Length; i++) isDefault &= shown[i] = store.Shown(All[i].Key);
+        for (int i = 0; i < AllInts.Length; i++) isDefault &= intShown[i] = store.Shown(AllInts[i].Key);
+        for (int i = 0; i < AllSliders.Length; i++) isDefault &= sliderShown[i] = store.Shown(AllSliders[i].Key);
         for (int i = 0; i < AllChoices.Length; i++)
         {
             var c = AllChoices[i];
@@ -613,19 +633,19 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 bool has = items != null && items.Count > 0;
                 choiceLists[i] = items;
                 choiceShown[i] = has;
-                defaultLayout &= !has;
+                isDefault &= !has;
             }
             else
             {
-                defaultLayout &= choiceShown[i] = store.Shown(c.Key);
+                isDefault &= choiceShown[i] = store.Shown(c.Key);
             }
         }
-        layout = defaultLayout ? Layout : BuildLayout(shown, intShown, sliderShown, choiceShown);
+        layout = isDefault ? DefaultLayout : BuildLayout(shown, intShown, sliderShown, choiceShown);
     }
 
     public string Label => "Experimental";
     public string Tooltip => "Our own options the original game did not have";
-    public IReadOnlyList<OwnRow> Rows => layout;
+    public IReadOnlyList<OwnRow> Rows { get { EnsureLayout(); return layout; } }
     /// <summary>Every check-box choice of the page, shown or not.</summary>
     public static IReadOnlyList<Option> Options => All;
     /// <summary>Every integer choice (dropdown or slider) of the page, shown or not.</summary>
@@ -639,6 +659,7 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
     /// <summary>Whether this page has a row for <paramref name="key"/> (<see cref="IExperimentalStore.Shown"/>).</summary>
     public bool Has(string key)
     {
+        EnsureLayout();
         int bi = FindBool(key);
         if (bi >= 0) return shown[bi];
         int ii = FindInt(key);
@@ -649,7 +670,7 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         throw new ArgumentException("no experimental option " + key);
     }
     /// <summary>Whether this page has a dropdown row for choice <paramref name="key"/>.</summary>
-    public bool HasChoice(string key) => choiceShown[ChoiceIndexOf(key)];
+    public bool HasChoice(string key) { EnsureLayout(); return choiceShown[ChoiceIndexOf(key)]; }
 
     /// <summary>The page's value of boolean <paramref name="key"/> (what OK would keep).</summary>
     public bool Value(string key) { Load(); return values[IndexOf(key)]; }
@@ -739,6 +760,7 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
     void Load()
     {
         if (loaded) return;
+        EnsureLayout();
         for (int i = 0; i < All.Length; i++)
         {
             if (!shown[i]) continue;   // no row: never read, never written

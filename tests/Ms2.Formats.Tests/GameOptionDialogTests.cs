@@ -2073,4 +2073,40 @@ public class GameOptionDialogTests
         Assert.That(reloadBody, Does.Contain("prevMonitor"), "ReloadFromDisk captures previous Monitor before clearing cache");
         Assert.That(reloadBody, Does.Contain("prevMonitor != nextMonitor"), "ReloadFromDisk calls ScreenMode.SetMonitor only when Monitor changed");
     }
+
+    sealed class CountingStore : IExperimentalStore
+    {
+        public int ShownCalls, ChoicesCalls;
+        public bool Get(string key) => false;
+        public string Lock(string key) => null;
+        public void Save(IReadOnlyList<KeyValuePair<string, bool>> values) { }
+        public bool Shown(string key) { ShownCalls++; return true; }
+        public IReadOnlyList<(string Label, int Index)> Choices(string key) { ChoicesCalls++; return null; }
+    }
+
+    [Test]
+    public void ExperimentalOptionPageDefersStoreQueriesUntilFirstOpenOrRowsRead()
+    {
+        var store = new CountingStore();
+        var h = new FakeHost { OwnTabIndex = 13 };
+        var d = new GameOptionDialog(h);
+        var page = new ExperimentalOptionPage(store);
+        d.AddOwnPage(page);
+        d.OnLoadComplete();
+        // Opening the dialog (default Graphics tab) must not touch Experimental tab Shown/Choices or layout.
+        Assert.That(store.ShownCalls, Is.Zero, "Shown is not queried before Experimental tab is opened");
+        Assert.That(store.ChoicesCalls, Is.Zero, "dynamic Choices (monitor list) is not queried before Experimental tab is opened");
+        Assert.That(page.HasChanges(), Is.Zero);
+        Assert.That(store.ShownCalls, Is.Zero, "HasChanges on unopened Experimental tab does not trigger layout");
+
+        // Accessing Rows or opening the Experimental tab builds the layout and queries the store once.
+        Assert.That(page.Rows.Count, Is.GreaterThan(0));
+        Assert.That(store.ShownCalls, Is.GreaterThan(0));
+        Assert.That(store.ChoicesCalls, Is.EqualTo(1));
+        int shownAfterFirst = store.ShownCalls;
+        int choicesAfterFirst = store.ChoicesCalls;
+        Assert.That(page.Has("instant_hit_feedback"), Is.True);
+        Assert.That(store.ShownCalls, Is.EqualTo(shownAfterFirst), "layout is cached after first build");
+        Assert.That(store.ChoicesCalls, Is.EqualTo(choicesAfterFirst));
+    }
 }
