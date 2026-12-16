@@ -24,6 +24,18 @@ public class ProjectLogFlushTests
         Assert.That(overrides, Is.Empty, "a feature-tag override turns the per-line flush off again");
     }
 
+    [Test]
+    public void FileLoggerEnablesLineTimestampsAndKeepsBuiltInLogging()
+    {
+        var debug = Section(File.ReadAllLines(Path.Combine(GameDir(), "project.godot")), "debug");
+        Assert.That(debug.TryGetValue("file_logging/timestamp_lines", out var ts) ? ts : null, Is.EqualTo("true"),
+            "[debug] file_logging/timestamp_lines must be true so RotatedFileLogger prefixes written log lines with timestamps");
+        Assert.That(debug.TryGetValue("file_logging/enable_file_logging", out var en) ? en : null, Is.Not.EqualTo("false"),
+            "built-in file logging must stay at its default so startup, error and crash lines are logged");
+        Assert.That(debug.TryGetValue("file_logging/enable_file_logging.pc", out var enPc) ? enPc : null, Is.Not.EqualTo("false"),
+            "built-in desktop file logging must stay at its default");
+    }
+
     /// <summary>The key=value lines of one [section] of an engine config file.</summary>
     static Dictionary<string, string> Section(string[] lines, string name)
     {

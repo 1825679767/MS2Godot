@@ -9,7 +9,7 @@ public static class WebBrowser
 {
     /// <summary>TSingleton&lt;CWebBrowserService&gt;: the maview and web api addresses the server entry sets, and the prefixes they
     /// expand. One for the process, as in the client.</summary>
-    public static WebBrowserService Service { get; } = new() { Region = () => GameOptions.RegionIndex };
+    public static WebBrowserService Service { get; } = new() { Region = () => GameOptions.RegionIndex, Log = EngineCalls.Print };
 
     /// <summary>The in-client window (UIWebBrowser 0x4e6a) the HUD sets; it takes the addresses only while a page backend is
     /// installed (<see cref="WebBrowserService.Pages"/>).</summary>

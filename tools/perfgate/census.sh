@@ -124,9 +124,10 @@ for c in $cases; do
     timeout --foreground 600 "$exe" --log-file "$L.log" "${driver[@]}" --rendering-driver vulkan --audio-driver Dummy \
       --resolution 1280x720 --disable-vsync "${census_args[@]}" -- --field $field --options-file "$opts" > "$L.out" 2>&1
   rc=$?
-  if ! grep -q "^census-summary $c " "$L.log" 2>/dev/null; then echo "census: $c FAILED rc $rc ($L.log)"; failed=$((failed + 1))
+  ts_re='(\[[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}\] )?'
+  if ! grep -q -E "^${ts_re}census-summary $c " "$L.log" 2>/dev/null; then echo "census: $c FAILED rc $rc ($L.log)"; failed=$((failed + 1))
   # the baked remotes' check (MS2_CENSUS_BAKE_CHECK=1) failed: its line says why
-  elif grep -q "^census-bake-check $c .* FAIL " "$L.log"; then echo "census: $c bake check FAILED: $(grep "^census-bake-check $c " "$L.log" | grep -o "FAIL .*")"; failed=$((failed + 1))
+  elif grep -q -E "^${ts_re}census-bake-check $c .* FAIL " "$L.log"; then echo "census: $c bake check FAILED: $(grep -E "^${ts_re}census-bake-check $c " "$L.log" | grep -o "FAIL .*")"; failed=$((failed + 1))
   else echo "census: $c done ($((SECONDS - t0)) s)"; fi
 done
 
@@ -136,7 +137,7 @@ done
   echo
   echo "- build: $(git -C "$root" rev-parse --short HEAD 2>/dev/null) (export $exp)"
   first=$(ls "$out"/*.log 2>/dev/null | head -1)
-  [ -n "$first" ] && sed -n 's/^census-device [^ ]* /- /p' "$first" | head -1
+  [ -n "$first" ] && sed -n -E 's/^(\[[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}\] )?census-device [^ ]* /- /p' "$first" | head -1
   echo "- per frame, averaged over 1200 frames after 900 warm-up frames, 1280x720, vsync off; ms unless named."
   echo "- frame: the whole frame (1000/fps). gpu: the GPU's time on the frame (avg / worst 2 s window / worst frame)."
   echo "- render cpu: the render thread's time culling and submitting. span: all nodes' process step (animation, scripts)."
@@ -147,7 +148,7 @@ done
   echo "|---|---|---|---|---|---|---|---|---|---|---|---|---|"
   for c in $cases; do
     [ -f "$out/$c.log" ] || continue
-    awk -v c="$c" '$1 == "census-summary" && $2 == c {
+    awk -v c="$c" '{ sub(/^\[[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}\] /, "") } $1 == "census-summary" && $2 == c {
       for (i = 3; i < NF; i += 2) v[$i] = $(i + 1)
       printf "| %s | %s | %s | %s / %s / %s | %s | %s | %s | %s / %s | %s / %s | %s | %s | %s | %s |\n", c, v["fps"], v["frame_ms"],
         v["gpu_avg"], v["gpu_worst_window"], v["gpu_max"], v["rcpu"], v["proc_span"], v["main_oncpu"], v["main_user"],
