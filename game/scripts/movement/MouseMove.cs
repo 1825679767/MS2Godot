@@ -486,6 +486,7 @@ public partial class MouseMove : Node
     static void ApplyCursor(int kind, string hint)
     {
         if (Ui.MouseCursorLayer.Cursor is not { } cursor) return;
+        cursor.HoverKind = kind;
         if (kind == 0 && Ms2.Ui.CursorDelegate.HoveredLink.Field != null) return;
         int current = cursor.GetCursorType();
         if (Ms2.Ui.MouseCursorController.HoverType(current, kind) is not { } wanted) return;

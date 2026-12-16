@@ -80,4 +80,34 @@ public class MouseCursorClickTests
         var hand = Find(p.Stage, "m_hand");
         Assert.That(hand?.currentFrame, Is.EqualTo(LabelFrame(hand, "up")));
     }
+
+    [GameData]
+    [DataCase("MS2_DATA")]
+    [DataCase("MS2_GMS2_DATA")]
+    public void AReleaseOverAPickKeepsInteract(string env)
+    {
+        var (c, p) = Open(env);
+        c.ChangeType(MouseCursorController.Interact);
+        c.HoverKind = 1;                                                // the last hover check found a pick
+        c.MouseDown();
+        c.MouseUp();
+        Assert.That(c.GetCursorType(), Is.EqualTo(MouseCursorController.Interact), "no hand between the release and the next hover check");
+        var interact = Find(p.Stage, "m_interact");
+        if (interact != null && interact.TL.Labels.Any(l => l.Name == "up"))
+            Assert.That(interact.currentFrame, Is.EqualTo(LabelFrame(interact, "up")), "interact's own \"up\"");
+
+        c.HoverKind = 0;                                                // the pick left: the release sets the hand as before
+        c.ChangeType(MouseCursorController.Interact);
+        c.MouseUp();
+        Assert.That(c.GetCursorType(), Is.EqualTo(MouseCursorController.Hand));
+    }
+
+    [Test]
+    public void OnlyInteractOverAPickIsKept()
+    {
+        Assert.That(MouseCursorController.KeepOnRelease(MouseCursorController.Interact, 1), Is.True);
+        Assert.That(MouseCursorController.KeepOnRelease(MouseCursorController.Interact, 0), Is.False);
+        Assert.That(MouseCursorController.KeepOnRelease(MouseCursorController.Hand, 1), Is.False);
+        Assert.That(MouseCursorController.KeepOnRelease(2, 1), Is.False, "move (a drag button's type) still falls to the hand");
+    }
 }

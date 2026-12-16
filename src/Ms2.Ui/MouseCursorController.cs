@@ -72,13 +72,23 @@ public sealed class MouseCursorController : UiController, ITooltipMovie
     /// <summary>
     /// DelegateMouseCursor.handlerMouseUp: checkTargetUp, whose last branch, for a target none of its tests take (the stage, a
     /// plain clip), is fireCursorEvent(CURSOR_HAND): the hand again, whatever was shown. Then fireCursorMouseEvent("up"): the
-    /// hand's "up" label (frame 31). Over a mouse pick UpdateHover sets interact back at its next 100 ms check.
+    /// shown cursor's "up" label (the hand's frame 31). In the client, over a mouse pick UpdateHover sets interact back only
+    /// at its next 100 ms check, so the hand flickered for up to 100 ms after each click on an npc, portal or object; here
+    /// interact stays while the last hover check still found a pick under the mouse (<see cref="KeepOnRelease"/>).
     /// </summary>
     public void MouseUp()
     {
-        Call("fireCursorEvent", HandArgs);
+        if (!KeepOnRelease(GetCursorType(), HoverKind)) Call("fireCursorEvent", HandArgs);
         Call("fireCursorMouseEvent", UpArgs);
     }
+
+    /// <summary>The kind of mouse pick under the mouse at the last hover check (CMouseController::UpdateHover's GetCursorKind,
+    /// every 100 ms; 0 = none or over the UI). The field's mouse control sets it.</summary>
+    public int HoverKind { get; set; }
+
+    /// <summary>A release keeps the shown type instead of the hand: only interact, while the last hover check still found a
+    /// pick (<paramref name="hoverKind"/> not 0), the type that check would set again (<see cref="HoverType"/>).</summary>
+    public static bool KeepOnRelease(int current, int hoverKind) => current == Interact && hoverKind != 0;
 
     static readonly object[] DownArgs = { "down" }, UpArgs = { "up" }, HandArgs = { (uint)Hand };
 
