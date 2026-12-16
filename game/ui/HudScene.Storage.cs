@@ -81,7 +81,8 @@ public partial class HudScene
             case StorageErrorKind.Notice:
                 if (t.Number is long n0)
                     text = t.StringId == 0xee ? ClientFormat.Format(text, 1, n0) : ClientFormat.Format(text, n0);   // 0xee: (kind 1, the number)
-                SystemText?.ShowMessage(text, 0, 0);
+                // CStore::OnError (@0x140de4360, store.cpp:905-920) & UIStoreDialog (uistatuseventlistener.cpp:1035-1074): ShowSystemNotice(..., 1, 1)
+                SystemNoticeText(text);
                 break;
             case StorageErrorKind.Box:
                 MessageBoxQueue.ShowMessageBox(text, 0, null, "");

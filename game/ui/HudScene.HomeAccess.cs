@@ -124,14 +124,8 @@ public partial class HudScene
         uiRoot.AddChild(m);
     }
 
-    /// <summary>ShowSystemNotice(text, type, 1): type 1 the warning line, 3 the info line, each with its chat copy.</summary>
-    void SystemNoticeTyped(string text, int type)
-    {
-        if (type != 3) { SystemNoticeText(text); return; }
-        if (string.IsNullOrEmpty(text) || SystemText == null) return;
-        SystemText.ShowMessage(text, SystemTextController.Info, 0);
-        ChatLog.AddSystemLine(text, TalkKind.SystemNotice);
-    }
+    /// <summary>ShowSystemNotice(text, type, 1) (@0x1412751f0): forwards the client's UISystemText type and chat copy.</summary>
+    void SystemNoticeTyped(string text, int type) => SystemNoticeText(text, type);
 
     /// <summary>UIHomeSummonDialog::vfunc_13's Return (the main Return key, DIK 0x1c); its Esc is the walk's (EscapeKey).</summary>
     bool HomeSummonKeys(InputEventKey k)

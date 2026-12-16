@@ -58,7 +58,8 @@ public partial class HudScene
             SystemNotice = SystemNoticeText,
             IsPreviewHudOn = () => itemPreviewHudOn,
             PreviewItem = item => OpenItemPreview(item, 1),    // ItemPreviewMgr::OpenPreview(item, 1) (uishopdialog.cpp:2603)
-            NoticeWithType = (text, _) => SystemNoticeText(text),
+            // UIShopDialog::ReadPurchaseResult (@0x141afa2f0, uishopdialog.cpp:1850): FUN_1412751b0(text, 0x14) chat line only
+            NoticeWithType = (text, kind) => ChatLog.AddSystemLine(text, kind),
             Sound = key => FieldAudio.Instance?.PlayUi(key),
         };
         if (live != null)

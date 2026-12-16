@@ -56,6 +56,7 @@ public class BeautyShopDialogTests
         public List<IOutPacket> Sent = new();
         public List<MessageBoxData> Boxes = new();
         public List<string> Notices = new();
+        public List<int> NoticeTypes = new();
         public List<string> Setfee = new();
         public int Left, Closed, NotEnoughCalls, UnavailableCalls;
         public long Wallet = 6000;
@@ -68,7 +69,7 @@ public class BeautyShopDialogTests
             C.Customize = Cu;
             C.Send = Sent.Add;
             C.ShowData = Boxes.Add;
-            C.NoticeText += Notices.Add;
+            C.NoticeText += (text, type) => { Notices.Add(text); NoticeTypes.Add(type); };
             C.Left += () => Left++;
             C.Closed += () => Closed++;
             C.CanPay = (_, amount) => amount <= Wallet;   // the amount decides: a wrong price passed on shows
@@ -164,9 +165,14 @@ public class BeautyShopDialogTests
         r.C.OnPacket(new BeautyShopPacket(0x10));
         Assert.That(r.C.StyleCount, Is.EqualTo(2));
         Assert.That(r.Notices, Has.Count.EqualTo(1));
+        Assert.That(r.NoticeTypes, Is.EqualTo(new[] { SystemTextController.Warning }), "mode 0x10: type 1 Warning");
         r.C.OnPacket(new BeautyShopPacket(0x11));
         Assert.That(r.C.StyleCount, Is.EqualTo(3));
         Assert.That(r.Notices, Has.Count.EqualTo(2));
+        Assert.That(r.NoticeTypes, Is.EqualTo(new[] { SystemTextController.Warning, SystemTextController.Warning }), "mode 0x11: type 1 Warning");
+        r.C.OnPacket(new BeautyShopPacket(0xc) { CouponId = 0 });
+        Assert.That(r.Notices, Has.Count.EqualTo(3));
+        Assert.That(r.NoticeTypes[^1], Is.EqualTo(SystemTextController.Info), "mode 0xc: type 3 Info (uibeautyshopdialog.cpp:1570)");
     }
 
     [GameData]

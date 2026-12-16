@@ -196,7 +196,8 @@ public partial class HudScene : Node, IUiStageHost
             livePortals.GuildPosterUpload = OpenGuildPosterUpload;
             livePortals.InteractFlagTooltipHide = HideGuildFlagTooltip;
             livePortals.InteractFlagTooltipShow = ShowGuildFlagTooltip;
-            sinks.Own(v => livePortals.TaskEventSink = v, () => livePortals.TaskEventSink, (Action<Ms2.Net.Packets.TaskEventMessage, string>)((m, title) => TaskEventNotices.Show(m, title, EnsureRewardNotify(), key => hudModel.Tables.Common(key), hudModel.Tables.ItemName, SystemNoticeText)));
+            // CSceneStateGame::FUN_141736240 (@0x141736240, scenestategame.cpp:9340): ShowSystemNotice(strText, 0, 1) (type 0: chat copy only, no warning banner)
+            sinks.Own(v => livePortals.TaskEventSink = v, () => livePortals.TaskEventSink, (Action<Ms2.Net.Packets.TaskEventMessage, string>)((m, title) => TaskEventNotices.Show(m, title, EnsureRewardNotify(), key => hudModel.Tables.Common(key), hudModel.Tables.ItemName, text => SystemNoticeText(text, 0, true))));
             sinks.Own(v => livePortals.ReactorRewardSink = v, () => livePortals.ReactorRewardSink, (Action<int, int>)((id, grade) => EnsureRewardNotify()?.ShowItemReward(id, grade)));
             sinks.Own(v => livePortals.PickupRewardSink = v, () => livePortals.PickupRewardSink, (Action<int, int>)((id, grade) => EnsureRewardNotify()?.ShowPickedItem(id, grade)));
             sinks.Own(v => livePortals.TalkRewardSink = v, () => livePortals.TalkRewardSink, (Action<int, int>)((id, grade) => EnsureRewardNotify()?.ShowPickedItem(id, grade)));
@@ -4116,6 +4117,8 @@ public partial class HudScene : Node, IUiStageHost
         (id, level) => hudModel.Tables.AdditionalDescription((uint)id, level, "name") ?? "")
     {
         SystemNotice = SystemNoticeText,
+        // CSmartPushAutoInteraction::vfunc_4 (smartpush.cpp:1101): ShowSystemNotice(..., 3, 1)
+        MasteryNotice = text => SystemNoticeText(text, Ms2.Ui.Hud.SystemTextController.Info),
         ShowBox = MessageBoxQueue.Show,
         ChargeFeature = () => hudModel?.IsFeatureEnabled(0xc2) == true,
         SendAnswer = (id, n1c, accept) => Ms2Godot.Net.LiveSession.Instance?.SendTalk(new Ms2.Net.Packets.SmartPushAnswer(id, n1c, accept)),

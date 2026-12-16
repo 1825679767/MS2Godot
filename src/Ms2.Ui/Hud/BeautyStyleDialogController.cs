@@ -368,7 +368,8 @@ public sealed class BeautyStyleDialogController : UiController
         int added = Math.Max(0, OpenSlots - old);
         if (added > 0)
         {
-            NoticeText?.Invoke(ClientFormat.Format(Model.Tables.Common("s_beauty_msg_complete_extend_style_slot"), added), 1);
+            // UIBeautyShopStyleDialog (@0x140f05a80, uibeautyshopstyledialog.cpp:1236): ShowSystemNotice(strMsg, 3, 1)
+            NoticeText?.Invoke(ClientFormat.Format(Model.Tables.Common("s_beauty_msg_complete_extend_style_slot"), added), SystemTextController.Info);
             if (Host.Entity != null)
             {
                 var rows = new List<object>(added);

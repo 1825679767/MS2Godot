@@ -1,0 +1,373 @@
+using System.Text.RegularExpressions;
+using Ms2.Avm2;
+using Ms2.Avm2.Flash;
+using Ms2.Net.Packets;
+using Ms2.Quest;
+using Ms2.Ui.Hud;
+using NUnit.Framework;
+
+namespace Ms2.Ui.Tests;
+
+/// <summary>
+/// Full-list verification of every UISystemText notice style (uisystemtext.cpp:233-304, @0x141b15ec0 / @0x141b16270)
+/// on the real uisystemtext.gfx movie (both KMS restore and GMS2 data), NoticeController (0x71) on-screen flags,
+/// QuestNotices routing into UISystemText (CStoryQuest::DecodeStart / Complete, stringtable.cpp:194, :238), and the
+/// HudScene notice wiring census so no HUD caller drops a client notice type into the red Warning default.
+/// </summary>
+[DataFixture]
+public class SystemTextStyleTests
+{
+    static readonly string[] AllClips =
+    {
+        "m_gameWarnMessage", "m_gameWarnMessage2", "m_gameInfoMessage", "m_gameInfoMessage2",
+        "m_questMessage", "m_gmMessage", "m_fieldMessage", "m_letterMessage",
+        "m_emergency", "m_interactMessage", "m_guildMegaphoneMessage", "m_aiWarningMessage",
+    };
+
+    static (UiHost Host, SystemTextController Controller) LoadMovie(Func<uint> tickMs = null)
+    {
+        var dir = DataSets.Dir();
+        var packs = TestData.Packs(dir);
+        string lang = packs.Exists("Xml", "string/kr/stringcommon.xml") ? "kr" : "en";
+        var model = new UiModel(GameTables.Shared(packs, lang)) { HasLocalPlayer = true };
+        var c = new SystemTextController { TickMs = tickMs ?? (() => 0u) };
+        var (rt, p) = TestData.Movies(packs).Open(c.Movie, r => r.Budget = 20_000_000);
+        p.StageW = 1280; p.StageH = 720;
+        var host = new UiHost(p, c, model);
+        Assert.That(host.Load(), Is.True, "load uisystemtext: " + string.Join("; ", rt.Errors));
+        for (int i = 0; i < 3; i++) p.Tick();
+        return (host, c);
+    }
+
+    static string FindText(AsDisplayObject root, string fieldName)
+    {
+        if (root == null) return "";
+        if (root is AsTextField tf && tf.InstanceName == fieldName) return tf.Text ?? "";
+        if (root is AsContainer c)
+            foreach (var ch in c.Children)
+                if (FindText(ch, fieldName) is { Length: > 0 } found) return found;
+        return "";
+    }
+
+    static void AssertOnlyClipActive(UiHost h, string activeClip, string fieldName, string expectedText)
+    {
+        Assert.That(h.RT.Errors, Is.Empty, "AVM2 errors: " + string.Join("; ", h.RT.Errors));
+        foreach (var clipName in AllClips)
+        {
+            var clip = h.Child(clipName) as AsDisplayObject;
+            Assert.That(clip, Is.Not.Null, $"missing clip {clipName}");
+            double frame = Rt.ToNumber(h.Get(clip, "currentFrame"));
+            if (clipName == activeClip)
+            {
+                Assert.That(frame, Is.GreaterThan(1), $"{clipName} should play (frame > 1)");
+                Assert.That(FindText(clip, fieldName), Is.EqualTo(expectedText), $"{clipName}.{fieldName}");
+            }
+            else
+            {
+                Assert.That(frame, Is.EqualTo(1), $"unexpected active clip {clipName} while expecting {activeClip ?? "none"}");
+            }
+        }
+    }
+
+    [Test]
+    [GameData]
+    public void Type0ShowsNoOnScreenClip()
+    {
+        var (h, c) = LoadMovie();
+        c.ShowMessage("chat only line", 0, 0);
+        AssertOnlyClipActive(h, null, "", "");
+    }
+
+    [Test]
+    [GameData]
+    public void Type1WarningUsesGameWarnMessage()
+    {
+        var (h, c) = LoadMovie();
+        c.ShowMessage("warning line", SystemTextController.Warning, 0);
+        AssertOnlyClipActive(h, "m_gameWarnMessage", "textField", "warning line");
+    }
+
+    [Test]
+    [GameData]
+    public void Type2Warning2UsesGameWarnMessage2()
+    {
+        var (h, c) = LoadMovie();
+        c.ShowMessage("warning2 line", SystemTextController.Warning2, 0);
+        AssertOnlyClipActive(h, "m_gameWarnMessage2", "textField", "warning2 line");
+    }
+
+    [Test]
+    [GameData]
+    public void Type3InfoUsesGameInfoMessage()
+    {
+        var (h, c) = LoadMovie();
+        c.ShowMessage("Quest \"Example\" completed.", SystemTextController.Info, 0);
+        AssertOnlyClipActive(h, "m_gameInfoMessage", "textField", "Quest \"Example\" completed.");
+    }
+
+    [Test]
+    [GameData]
+    public void Type4Info2UsesGameInfoMessage2()
+    {
+        var (h, c) = LoadMovie();
+        c.ShowMessage("info2 line", SystemTextController.Info2, 0);
+        AssertOnlyClipActive(h, "m_gameInfoMessage2", "textField", "info2 line");
+    }
+
+    [Test]
+    [GameData]
+    public void Type5QuestUsesQuestMessage()
+    {
+        var (h, c) = LoadMovie();
+        c.ShowMessage("quest line", SystemTextController.Quest, 0);
+        AssertOnlyClipActive(h, "m_questMessage", "textField", "quest line");
+    }
+
+    [Test]
+    [GameData]
+    public void Type6GmUsesGmMessage()
+    {
+        var (h, c) = LoadMovie();
+        c.ShowMessage("gm notice", SystemTextController.Gm, 0);
+        AssertOnlyClipActive(h, "m_gmMessage", "Message", "gm notice");
+    }
+
+    [Test]
+    [GameData]
+    public void Type7FieldNameUsesFieldMessage()
+    {
+        var (h, c) = LoadMovie();
+        c.ShowMessage("Tria", SystemTextController.FieldName, 0);
+        AssertOnlyClipActive(h, "m_fieldMessage", "fieldName", "Tria");
+    }
+
+    [Test]
+    [GameData]
+    public void Type8LetterUsesLetterMessage()
+    {
+        var (h, c) = LoadMovie();
+        c.ShowMessage("You have mail.", SystemTextController.Letter, 0);
+        AssertOnlyClipActive(h, "m_letterMessage", "textField", "You have mail.");
+    }
+
+    [Test]
+    [GameData]
+    public void Type9EmergencyUsesEmergencyClipAndSound()
+    {
+        var (h, c) = LoadMovie();
+        var sounds = new List<string>();
+        c.SystemSound += sounds.Add;
+        c.ShowMessage("emergency notice", SystemTextController.Emergency, 3000);
+        AssertOnlyClipActive(h, "m_emergency", "textField", "emergency notice");
+        Assert.That(sounds, Is.EqualTo(new[] { "emergency_notice" }));
+    }
+
+    [Test]
+    [GameData]
+    public void Type10InteractUsesInteractMessage()
+    {
+        var (h, c) = LoadMovie();
+        c.ShowMessage("interact notice", SystemTextController.Interact, 0);
+        AssertOnlyClipActive(h, "m_interactMessage", "textField", "interact notice");
+    }
+
+    [Test]
+    [GameData]
+    public void Type11GuildMegaphoneUsesGuildMegaphoneMessage()
+    {
+        var (h, c) = LoadMovie();
+        c.ShowMessage("guild megaphone", SystemTextController.GuildMegaphone, 0);
+        AssertOnlyClipActive(h, "m_guildMegaphoneMessage", "textField", "guild megaphone");
+    }
+
+    [Test]
+    [GameData]
+    public void Type12AiWarningUsesAiWarningMessageAndExpires()
+    {
+        uint now = 1000;
+        var (h, c) = LoadMovie(() => now);
+        c.ShowTimedMessage("watch out", SystemTextController.AiWarning, 500);
+        AssertOnlyClipActive(h, "m_aiWarningMessage", "textField", "watch out");
+        now = 1500;
+        c.Process();
+        AssertOnlyClipActive(h, null, "", "");
+    }
+
+    /// <summary>OnNotice (0x71, scenestategame.cpp:9216) on-screen flags drive their exact UISystemText clips.</summary>
+    [Test]
+    [GameData]
+    public void NoticePacketFlagsDriveExactSystemTextClips()
+    {
+        foreach (var (flags, clip, field) in new[]
+                 {
+                     ((ushort)0x004, "m_gmMessage", "Message"),
+                     ((ushort)0x010, "m_emergency", "textField"),
+                     ((ushort)0x400, "m_gameWarnMessage2", "textField"),
+                 })
+        {
+            var (h, st) = LoadMovie();
+            var nc = new NoticeController { ShowMessage = st.ShowMessage };
+            var msg = new NoticeMessage(4, flags, new StringIdText(false, 0, 0, Array.Empty<string>(), "flag text"), 3000, 0);
+            nc.OnNotice(msg);
+            AssertOnlyClipActive(h, clip, field, "flag text");
+        }
+    }
+
+    sealed class DummyQuestState : IQuestState
+    {
+        public IReadOnlyList<Ms2.Quest.QuestRecord> Records => Array.Empty<Ms2.Quest.QuestRecord>();
+        public Ms2.Quest.QuestRecord Get(int questId) => null;
+        public bool CanStart(int questId) => false;
+        public int PlayerLevel => 50;
+        public long CharacterId => 1;
+        public bool NpcFieldOpen(int npcId, int fieldId) => false;
+    }
+
+    /// <summary>
+    /// End-to-end QuestNotices -> SystemTextController on uisystemtext.gfx: CStoryQuest::DecodeStart / Complete
+    /// (stringtable.cpp:194, :238) play m_gameInfoMessage (type 3, bLog 0), CEventMission::ShowProgress plays
+    /// m_gameInfoMessage (type 3, bLog 1), and CQuest::ShowExpired / ShowQuestErrorMessage play m_gameWarnMessage
+    /// (type 1, bLog 1).
+    /// </summary>
+    [Test]
+    [GameData]
+    public void QuestNoticesRouteEachKindToItsExactSystemTextClip()
+    {
+        var dir = DataSets.Dir();
+        var packs = TestData.Packs(dir);
+        string region = UiDataRows.IsKr(packs) ? "KR" : "NA";
+        var table = QuestTable.Load(packs, new[] { "en" }, region, _ => true);
+
+        var redirectComplete = table.Quests.First(d =>
+            QuestNotices.IsStoryQuest(d.Type) && d.Following.Count == 1
+            && table.Quest((int)d.Following[0]) is { } next && next.StartNpc == d.CompleteNpc);
+        var redirectAccept = table.Quests.First(d =>
+            QuestNotices.IsStoryQuest(d.Type) && d.Conditions.Count == 0 && d.StartNpc == d.CompleteNpc);
+
+        // Redirect complete: m_gameInfoMessage (type 3), no chat log (bLog = 0)
+        {
+            var (h, st) = LoadMovie();
+            var book = new QuestBook();
+            var chat = new List<string>();
+            var qn = new QuestNotices(table, book, () => new DummyQuestState())
+            {
+                ChapterBookEnabled = () => false,
+                QuestProgressEnabled = () => true,
+                SubScene = () => SubSceneId.Talk,
+                ShowNotice = (text, kind, log) => { st.ShowMessage(text, kind, 0); if (log) chat.Add(text); },
+            };
+            book.Apply(new QuestMessage.Start(redirectComplete.Id, 1, false, new long[redirectComplete.Conditions.Count]));
+            qn.Rewarded(redirectComplete.Id);
+            string expected = ClientFormat.Format(table.Common("s_quest_redirect_complete"), table.QuestName(redirectComplete.Id));
+            AssertOnlyClipActive(h, "m_gameInfoMessage", "textField", expected);
+            Assert.That(chat, Is.Empty, "CStoryQuest::Complete passes bLog = 0");
+        }
+
+        // Redirect accept: m_gameInfoMessage (type 3), no chat log (bLog = 0)
+        {
+            var (h, st) = LoadMovie();
+            var book = new QuestBook();
+            var chat = new List<string>();
+            var qn = new QuestNotices(table, book, () => new DummyQuestState())
+            {
+                ChapterBookEnabled = () => false,
+                QuestProgressEnabled = () => true,
+                SubScene = () => SubSceneId.Talk,
+                ShowNotice = (text, kind, log) => { st.ShowMessage(text, kind, 0); if (log) chat.Add(text); },
+            };
+            qn.Started(redirectAccept.Id);
+            string expected = ClientFormat.Format(table.Common("s_quest_redirect_accept"), table.QuestName(redirectAccept.Id));
+            AssertOnlyClipActive(h, "m_gameInfoMessage", "textField", expected);
+            Assert.That(chat, Is.Empty, "CStoryQuest::DecodeStart passes bLog = 0");
+        }
+
+        // Expired & error 7: m_gameWarnMessage (type 1), logged to chat (bLog = 1)
+        {
+            var (h, st) = LoadMovie();
+            var book = new QuestBook();
+            var chat = new List<string>();
+            var qn = new QuestNotices(table, book, () => new DummyQuestState())
+            {
+                ShowNotice = (text, kind, log) => { st.ShowMessage(text, kind, 0); if (log) chat.Add(text); },
+            };
+            qn.Expired(redirectComplete.Id);
+            string expected = ClientFormat.Format(table.Common("s_quest_expired_auto_giveup"), table.QuestName(redirectComplete.Id));
+            AssertOnlyClipActive(h, "m_gameWarnMessage", "textField", expected);
+            Assert.That(chat, Is.EqualTo(new[] { expected }), "CQuest::ShowExpired passes bLog = 1");
+        }
+
+        // Event mission level package complete: m_gameInfoMessage (type 3), logged to chat (bLog = 1)
+        var levelPkg = table.Quests.FirstOrDefault(d => d.Type == 5 && d.EventMission == 1);
+        if (levelPkg != null)
+        {
+            var (h, st) = LoadMovie();
+            var book = new QuestBook();
+            var chat = new List<string>();
+            var qn = new QuestNotices(table, book, () => new DummyQuestState())
+            {
+                ShowNotice = (text, kind, log) => { st.ShowMessage(text, kind, 0); if (log) chat.Add(text); },
+            };
+            long[] goals = levelPkg.Conditions.Select(c => (long)c.Goal).ToArray();
+            book.Apply(new QuestMessage.Start(levelPkg.Id, 1, false, goals));
+            qn.Recounted(levelPkg.Id, 0);
+            string expected = table.Common("s_event_mission_levelpackage_complete");
+            AssertOnlyClipActive(h, "m_gameInfoMessage", "textField", expected);
+            Assert.That(chat, Is.EqualTo(new[] { expected }), "CEventMission::ShowProgress passes bLog = 1");
+        }
+    }
+
+    /// <summary>
+    /// Source census over game/ui/HudScene*.cs: verifies that no HUD wiring discards a notice type into the 1-arg
+    /// Warning SystemNoticeText(text) overload, and that every client non-Warning / typed notice site forwards its
+    /// exact UISystemText type (and bLog flag).
+    /// </summary>
+    [Test]
+    public void HudSceneNoticeWiringMatchesClientTypes()
+    {
+        var gameDir = GameDir();
+        var uiDir = Path.Combine(gameDir, "ui");
+        var problems = new List<string>();
+
+        // 1. No lambda in HudScene*.cs may take (text, type/kind) and discard the second parameter into 1-arg SystemNoticeText(text).
+        var dropRx = new Regex(@"\(\s*(\w+)\s*,\s*\w+\s*\)\s*=>\s*\{?[^{};]*\bSystemNoticeText\s*\(\s*\1\s*\)", RegexOptions.Singleline);
+        foreach (var file in Directory.GetFiles(uiDir, "HudScene*.cs").OrderBy(f => f))
+        {
+            var src = File.ReadAllText(file);
+            foreach (Match m in dropRx.Matches(src))
+                problems.Add($"{Path.GetFileName(file)}: drops notice type into 1-arg SystemNoticeText: {m.Value}");
+        }
+
+        // 2. Every audited non-Warning / typed HudScene site matches its client ShowSystemNotice type.
+        var required = new (string File, string Snippet, string Why)[]
+        {
+            ("HudScene.QuestNotices.cs", "ShowNotice = (text, kind, log) =>", "CStoryQuest::DecodeStart / Complete (stringtable.cpp:194, :238) pass (3, 0)"),
+            ("HudScene.QuestNotices.cs", "SystemNoticeText(text, kind, log);", "QuestNotices must forward kind and log"),
+            ("HudScene.ItemMergeRevert.cs", "DoneNotice = text => SystemNoticeText(text, SystemTextController.Info)", "UIItemMergeRevertDialog (uiitemmergerevertdialog.cpp:216) passes type 3"),
+            ("HudScene.Bingo.cs", "c.SystemNotice = text => SystemNoticeText(text, SystemTextController.Info);", "UIBingoEventDialog (uibingoeventdialog.cpp:1169, :1180) passes type 3"),
+            ("HudScene.Quiz.cs", "SystemNoticeText(UgcOxTexts.Created(QuizCommon(UgcOxTexts.CreateCompleteKey), c.Fee), SystemTextController.Info);", "UgcOxEvent (unit_140dfef30_ugcoxevent.cpp:484) passes type 3"),
+            ("HudScene.WeddingInvitation.cs", "SystemNoticeText(hudModel.Tables.Common(\"s_wedding_invitation_ok\") ?? \"\", SystemTextController.Letter);", "WeddingManager::OnInvitationOk (weddingmanager.cpp:298) passes type 8"),
+            ("HudScene.Storage.cs", "SystemNoticeText(text);", "CStore::OnError (store.cpp:905-920) passes (1, 1), not type 0"),
+            ("HudScene.Shop.cs", "NoticeWithType = (text, kind) => ChatLog.AddSystemLine(text, kind),", "UIShopDialog::ReadPurchaseResult (uishopdialog.cpp:1850) calls FUN_1412751b0 chat only"),
+            ("HudScene.HomeAccess.cs", "void SystemNoticeTyped(string text, int type) => SystemNoticeText(text, type);", "SystemNoticeTyped must forward any UISystemText type"),
+            ("HudScene.cs", "text => SystemNoticeText(text, 0, true)", "CSceneStateGame::FUN_141736240 (scenestategame.cpp:9340) passes type 0"),
+            ("HudScene.cs", "MasteryNotice = text => SystemNoticeText(text, Ms2.Ui.Hud.SystemTextController.Info),", "CSmartPushAutoInteraction::vfunc_4 (smartpush.cpp:1101) passes type 3"),
+        };
+        foreach (var (file, snippet, why) in required)
+        {
+            var src = File.ReadAllText(Path.Combine(uiDir, file));
+            if (!src.Contains(snippet, StringComparison.Ordinal))
+                problems.Add($"{file}: missing `{snippet}` ({why})");
+        }
+
+        Assert.That(problems, Is.Empty, string.Join("\n", problems));
+    }
+
+    static string GameDir()
+    {
+        for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)
+            if (Directory.Exists(Path.Combine(d.FullName, "src", "Ms2.Ui")) && File.Exists(Path.Combine(d.FullName, "game", "project.godot")))
+                return Path.Combine(d.FullName, "game");
+        Assert.Ignore("source tree not found");
+        return null!;
+    }
+}

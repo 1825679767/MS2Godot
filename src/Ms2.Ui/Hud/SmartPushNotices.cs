@@ -57,7 +57,7 @@ public sealed class SmartPushNotices
     public Func<string, int> RecipeOf;
     /// <summary>CStringTable::FUN_141811980(0x2f, recipe): the recipe's name.</summary>
     public Func<int, string> RecipeName;
-    /// <summary>ShowSystemNotice(text, 3, 1): the mastery result line. STILL-OPEN: the kind 3 styling is not ported.</summary>
+    /// <summary>ShowSystemNotice(text, 3, 1) (smartpush.cpp:1101): the mastery result info line.</summary>
     public Action<string> MasteryNotice;
     /// <summary>CSmartPushAutoFishing::vfunc_4's tail: SendFishingMode9 when the fishing manager has a rod out, then the option
     /// saved. STILL-OPEN: the fishing manager and the character options are not wired.</summary>

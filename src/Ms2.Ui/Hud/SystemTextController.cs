@@ -135,6 +135,8 @@ public sealed class SystemTextController : UiController
             Interact => "appendInteractMessage", GuildMegaphone => "appendGuildMegaphone",
             _ => "",
         };
+        // Scaleform's Invoke("", ...) returns false silently (chatemoticoncli.cpp:235, scenestategame.cpp:9340 pass type 0 for chat-only notices).
+        if (method.Length == 0) return;
         string filtered = ReplaceValueWords(text);
         if (type == Emergency)
         {

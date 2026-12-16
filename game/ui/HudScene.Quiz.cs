@@ -233,7 +233,8 @@ public partial class HudScene
         var ox = EnsureOxQuiz();
         QuizOpen(ox, ref oxQuizMovie);
         CloseQuizDialog(quizCreate, quizCreateMovie);
-        SystemNoticeText(UgcOxTexts.Created(QuizCommon(UgcOxTexts.CreateCompleteKey), c.Fee));
+        // unit_140dfef30_ugcoxevent.cpp:484 (@0x140e003b0): ShowSystemNotice(strMsg, 3, 1)
+        SystemNoticeText(UgcOxTexts.Created(QuizCommon(UgcOxTexts.CreateCompleteKey), c.Fee), SystemTextController.Info);
         ox.UpdatePromoteState(c.State);
     }
 

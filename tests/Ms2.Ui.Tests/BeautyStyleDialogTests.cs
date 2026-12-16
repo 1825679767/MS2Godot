@@ -154,6 +154,7 @@ public class BeautyStyleDialogTests
         r.C.OnPacket(new BeautyStylePacket(0x14) { ExtendType = 0, ExtendedSlots = 3 });
         Assert.That(r.C.OpenSlots, Is.EqualTo(4), "extended + default");
         Assert.That(r.Notices, Has.Count.EqualTo(1));
+        Assert.That(r.NoticeTypes, Is.EqualTo(new[] { SystemTextController.Info }), "ShowSystemNotice(..., 3, 1) at uibeautyshopstyledialog.cpp:1236");
         r.C.OnPacket(new BeautyStylePacket(0x14) { ExtendedSlots = 3 });
         Assert.That(r.Notices, Has.Count.EqualTo(1), "nothing added, no notice");
         r.C.OnPacket(new BeautyStylePacket(0x14) { ExtendedSlots = 500 });
