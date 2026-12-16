@@ -52,7 +52,8 @@ public class GameOptionDialogTests
         public List<string> Log = new();
         public readonly HashSet<int> Features = new();
         public int Build = 0x32, Scene, Benchmark = 1;
-        public bool Bound = true, Free = true, Playing, Active = true;
+        public bool Bound = true, Free = true, Playing, Active = true, DamageTextScaleOverridden;
+        public bool IsDamageTextScaleOverridden => DamageTextScaleOverridden;
         public GameOption Opt = new(2);
         public ScreenModes M = new(new[]
         {

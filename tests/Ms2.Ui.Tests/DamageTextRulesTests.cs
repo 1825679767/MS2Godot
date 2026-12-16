@@ -255,7 +255,8 @@ public class DamageTextRulesTests
         Assert.That(lifts100, Is.EqualTo(new[] { 0f, 0f, 30f }), "100% keeps client stacking");
         Assert.That(lifts200, Is.EqualTo(new[] { 0f, 60f, 120f }), "200% gives every simultaneous hit its own line");
 
-        // 2. Two stacked crits followed by a normal: at 100% both crits share lift 60; at 200% they step 120 -> 180.
+        // 2. Two stacked crits followed by a normal: at 100% both crits share lift 60; at 200% they step 120 -> 240
+        // (two full lines so the second crit's "CRITICAL!" banner never obscures the earlier crit's digits).
         var mixed = new DamageList<Info>();
         mixed.Insert(true, new Info(a) { Mine = true }, 35);
         mixed.Insert(true, new Info(a, grade: 1) { Mine = true }, 35);
@@ -270,7 +271,7 @@ public class DamageTextRulesTests
             if (!mp200.Hidden(n.Value, mixed)) ml200.Add(mp200.Place(n.Value).Lift);
         }
         Assert.That(ml100, Is.EqualTo(new[] { 60f, 60f, 0f }));
-        Assert.That(ml200, Is.EqualTo(new[] { 120f, 180f, 0f }));
+        Assert.That(ml200, Is.EqualTo(new[] { 120f, 240f, 0f }));
     }
 
     [Test]

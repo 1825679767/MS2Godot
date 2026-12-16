@@ -1619,6 +1619,15 @@ public sealed partial class NpcLayer
         i.Pet ? Ms2.Audio.SoundMusicEffectState.CasterKindForPet(i.PetOwner != 0 && i.PetOwner == SelfObjectId())
         : table.Find(i.NpcId)?.IsBoss == true ? Ms2.Audio.SoundMusicEffectState.CasterBoss : Ms2.Audio.SoundMusicEffectState.CasterNpc;
 
+    /// <summary>Whether the npc of <paramref name="id"/> is hostile (CNpc::vfunc_116 / Friendly == 0, not a pet).
+    /// Friendly town NPCs, quest allies, story companions (Friendly &gt; 0) and pets return false even though
+    /// <see cref="CasterKind(int)"/> returns 5 for all non-boss NPCs.</summary>
+    public bool IsHostileNpc(int id) => inst.TryGetValue(id, out var i) && IsHostileNpc(i);
+
+    bool IsHostileNpc(Inst i) =>
+        !i.Pet && (i.Talk?.Row ?? i.Model?.Row ?? table.Find(i.NpcId)) is { } row
+        && Ms2.Formats.Options.ReadabilityOptions.IsHostileNpc(row.Friendly, false);
+
     /// <summary>The local player's object id (a pet's owner test), 0 without one.</summary>
     public Func<int> SelfObjectId = () => 0;
 

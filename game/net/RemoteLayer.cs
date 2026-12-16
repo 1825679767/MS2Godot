@@ -1240,6 +1240,10 @@ public sealed partial class RemoteLayer : Node3D
     public int ObjectKind(int objectId) =>
         users.ContainsKey(objectId) ? Ms2.Audio.SoundMusicEffectState.CasterOtherPc : npcs.CasterKind(objectId);
 
+    /// <summary>Whether a remote object id is a hostile NPC (Friendly == 0, not a pet or player).</summary>
+    public bool IsHostileOwner(int objectId) =>
+        !users.ContainsKey(objectId) && npcs.IsHostileNpc(objectId);
+
     /// <summary>An effect xml played at a point (CombatLayer.PlayEffect), the own cast's motion effect.</summary>
     public void PlayEffect(string effect, Vector3 at, float yawRadians, int casterKind)
         => combat.PlayEffect(effect, at, yawRadians, casterKind);

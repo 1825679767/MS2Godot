@@ -237,6 +237,12 @@ void fragment() {
         COLOR = vec4(mix(dark_edge, graded, outline_mask), c.a);
     }
 }";
+    /// <summary>Every shader form built by this class, for the compile check.</summary>
+    internal static IEnumerable<(string Name, string Code)> ShaderForms()
+    {
+        yield return ("damage grade", GradeShaderCode);
+    }
+
     readonly ShaderMaterial[] gradeMats = new ShaderMaterial[6];
     ReadabilityOptions.ColourBlindMode cbMode;
 
@@ -280,6 +286,16 @@ void fragment() {
         }
         for (int i = 0; i < clips.Count; i++)
             if (!clips[i].Gone) ApplyGradeMaterial(clips[i]);
+        if (mode == ReadabilityOptions.ColourBlindMode.Off) FreeGradeMaterials();
+    }
+
+    void FreeGradeMaterials()
+    {
+        for (int i = 1; i < gradeMats.Length; i++)
+        {
+            gradeMats[i]?.Dispose();
+            gradeMats[i] = null;
+        }
     }
 
     ShaderMaterial GradeMaterial(ReadabilityOptions.DamageGradeBucket bucket) =>
@@ -419,6 +435,7 @@ void fragment() {
         aniPool.Clear();
         while (numPool.TryPop(out var n)) n.Node.Free();
         while (clipPool.TryPop(out var c)) c.Wrap.Free();
+        FreeGradeMaterials();
     }
 
     public DamageText() { }
@@ -529,7 +546,7 @@ void fragment() {
         int len = DamageTextNames.ValueChars(value, grade, text);
         string kind = DamageTextNames.ValueKind(grade);
         var look = looks.Get(kind, DamageTextNames.TargetKindName(DamageTextNames.TargetKind(pc), true), gradeName ?? DamageTextNames.GradeName(grade), null, true);
-        var bucket = ReadabilityOptions.ClassifyDamageGrade(0, grade, pc, true);
+        var bucket = ReadabilityOptions.ClassifyDamageGrade(0, grade, pc);
         return Build(look, text.AsSpan(0, len), DamageLook.IsNumber(kind), "", null, scale, -1, bucket) != null;
     }
 
@@ -745,7 +762,7 @@ void fragment() {
         int form = (o?.BattleOption ?? defaultBattle).OtherDamageForm;
         // diffScale / diffAlpha (uidamagetext.cpp:386-398): skipped in observer mode, for own damage, or for own pet
         var (scale, alpha) = DamageTextNames.OtherDamageStyle(mine, mySummon, observer, form, baseScale, layout.OtherScale, layout.OtherAlpha);
-        var bucket = ReadabilityOptions.ClassifyDamageGrade(0, grade, targetMe, mine);
+        var bucket = ReadabilityOptions.ClassifyDamageGrade(0, grade, target == DamageTextNames.User);
         var clip = Build(look, text.AsSpan(0, len), DamageLook.IsNumber(kind), "", null, scale, alpha, bucket);
         if (clip == null) return;
         var e = NewEntry(clip, t, pos);
@@ -1012,7 +1029,7 @@ void fragment() {
     /// With <paramref name="keepAni"/> the ani stays in the wrapper and the clip keeps it.</summary>
     void Strip(Clip c, bool keepAni = false)
     {
-        for (int i = 0; i < c.Parts.Count; i++) Give(c.Parts[i], c.Epoch);
+        for (int i = 0; i < c.Parts.Count; i++) { SetRootMaterial(c.Parts[i].Node, null); Give(c.Parts[i], c.Epoch); }
         c.Parts.Clear();
         if (c.Number != null) { FreeNum(c.Number, c.Epoch); c.Number = null; }
         if (c.Copy != null) { FreeNum(c.Copy, c.Epoch); c.Copy = null; }
@@ -1037,6 +1054,7 @@ void fragment() {
         n.Parts.Clear();
         if (n.Icon != null) { n.Icon.Free(); n.Icon = null; }
         n.Node.GetParent()?.RemoveChild(n.Node);
+        SetRootMaterial(n.Node, null);
         n.Node.Modulate = Colors.White;
         SetRootMaterial(n.Node, null);
         numPool.Push(n);

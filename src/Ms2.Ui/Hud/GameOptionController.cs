@@ -224,7 +224,6 @@ public sealed class GameOptionController : UiController, IOptionTab
                         Host.Set(dd, "allowDeselect", true);
                         Host.Set(dd, "autoSize", "none");
                         Host.Set(dd, "dropdown", Host.Get(dropdown, "dropdown"));
-                        Host.Set(dd, "dropdownAni", Host.Get(dropdown, "dropdownAni"));
                         Host.Set(dd, "itemRenderer", Host.Get(dropdown, "itemRenderer"));
                         Host.Set(dd, "menuDirection", "down");
                         Host.Set(dd, "menuMargin", 1);

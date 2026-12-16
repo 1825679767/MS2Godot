@@ -7,9 +7,10 @@ using NUnit.Framework;
 namespace Ms2.Formats.Tests;
 
 /// <summary>
-/// Combat readability options beyond the original client: extended DamageTextScaleStep (50..200, default 100),
-/// InterfaceOptionPage slider range 50..200, ExperimentalOptionPage's Combat readability choice rows (fill, save,
-/// cancel, reset, lock), and config parsing.
+/// Combat readability options beyond the original client: retail-compatible GameOption.xml clamp (50..150) paired with
+/// the Experimental >150% override (up to 200%, disabling the Interface slider when active), colour-blind preset parsing,
+/// hostility-based enemy danger classification (excluding Friendly &gt; 0 NPCs that share OwnerKind 5), and User vs Monster
+/// damage grade classification.
 /// </summary>
 public class ReadabilityOptionsTests
 {
@@ -33,20 +34,22 @@ public class ReadabilityOptionsTests
     }
 
     [Test]
-    public void InterfaceOptionClampsDamageTextScaleUpTo200AndDefaultsTo100()
+    public void InterfaceOptionClampsDamageTextScaleToRetail150OnLoadAndSave()
     {
         var def = new GameOption.Interface();
         Assert.That(def.DamageTextScaleStep, Is.EqualTo(100));
 
+        // GameOption.xml stays strictly retail-valid (50..150); >150% lives solely in user://settings.cfg
         var doc200 = new XDocument(new XElement("ms2", new XElement("interface", new XAttribute("DamageTextScaleStep", "200"))));
         var o200 = new GameOption.Interface();
         o200.Load(doc200, true);
-        Assert.That(o200.DamageTextScaleStep, Is.EqualTo(200), "200% must not be clamped down to 150");
+        Assert.That(o200.DamageTextScaleStep, Is.EqualTo(150), "GameOption.xml Load must keep retail 150% ceiling");
 
-        var docOver = new XDocument(new XElement("ms2", new XElement("interface", new XAttribute("DamageTextScaleStep", "350"))));
-        var oOver = new GameOption.Interface();
-        oOver.Load(docOver, true);
-        Assert.That(oOver.DamageTextScaleStep, Is.EqualTo(200));
+        o200.DamageTextScaleStep = 200;
+        var saved = new XDocument(new XElement("ms2"));
+        o200.Save(saved);
+        Assert.That((string)saved.Root!.Element("interface")!.Attribute("DamageTextScaleStep"), Is.EqualTo("150"),
+            "GameOption.xml Save must never write retail-incompatible >150 values");
 
         var docUnder = new XDocument(new XElement("ms2", new XElement("interface", new XAttribute("DamageTextScaleStep", "10"))));
         var oUnder = new GameOption.Interface();
@@ -55,16 +58,28 @@ public class ReadabilityOptionsTests
     }
 
     [Test]
-    public void InterfaceOptionPageExtendsDamageTextSliderRangeTo200()
+    public void InterfaceOptionPageDisablesDamageTextSliderWhenExperimentalOverrideActive()
     {
         var host = new GameOptionDialogTests.FakeHost();
-        host.Options.InterfaceOption.DamageTextScaleStep = 200;
+        host.Options.InterfaceOption.DamageTextScaleStep = 120;
         var dialog = new GameOptionDialog(host);
         dialog.OnLoadComplete();
+
+        // Default (no Experimental override): Interface slider stays enabled and retail-ranged (no SetRange override)
         dialog.Call("OnOpenTab", 2);   // Interface tab
         dialog.Call("OnTabInit", 2);
-        Assert.That(host.T.Ranges["m_damageTextScaleStep"], Is.EqualTo((50f, 200f)));
-        Assert.That(host.T.Values["m_damageTextScaleStep"], Is.EqualTo(200f));
+        Assert.That(host.T.Ranges.ContainsKey("m_damageTextScaleStep"), Is.False, "retail SWF slider range 50..150 is untouched");
+        Assert.That(host.T.Enabled["m_damageTextScaleStep"], Is.True);
+        Assert.That(host.T.Values["m_damageTextScaleStep"], Is.EqualTo(120f));
+
+        // With Experimental override active: Interface slider is disabled so there is one active source of truth
+        host.DamageTextScaleOverridden = true;
+        dialog.Call("OnOpenTab", 2);
+        dialog.Call("OnTabInit", 2);
+        Assert.That(host.T.Enabled["m_damageTextScaleStep"], Is.False);
+        host.T.Values["m_damageTextScaleStep"] = 80f;
+        dialog.Call("OnSave");
+        Assert.That(host.Options.InterfaceOption.DamageTextScaleStep, Is.EqualTo(120), "disabled slider must not overwrite stored retail scale");
     }
 
     [Test]
@@ -191,28 +206,78 @@ public class ReadabilityOptionsTests
         Assert.That(page.ChoiceValue("colour_blind"), Is.EqualTo(0));
     }
 
-    [Test]
-    public void EnemyDangerKindTargetsOnlyMonstersAndBosses()
+    sealed class FakeRegionFx : Ms2.Formats.World.IRegionSkillEffects
     {
-        // Only OwnerKind 5 (CasterNpc) and 6 (CasterBoss) are enemy danger markers.
-        // System (0), MyPC (1), MyPet (2), OtherPC (3), OtherPet (4), Background/scenery (7) are untouched.
-        Assert.That(ReadabilityOptions.IsEnemyDangerKind(5), Is.True);
-        Assert.That(ReadabilityOptions.IsEnemyDangerKind(6), Is.True);
+        public Dictionary<int, (int Kind, bool Hostile)> Owners = new();
+        public List<(string Effect, int Kind, bool Danger)> Spawns = new();
+        public bool Has(string effect) => !string.IsNullOrEmpty(effect);
+        public int ObjectKind(int objectId) => Owners.TryGetValue(objectId, out var o) ? o.Kind : 0;
+        public bool IsHostileOwner(int objectId) => Owners.TryGetValue(objectId, out var o) && o.Hostile;
+        public int Spawn(string effect, Ms2.Formats.Model.Xform at, bool always, int randomIndex) => Spawn(effect, at, always, randomIndex, 0, false);
+        public int Spawn(string effect, Ms2.Formats.Model.Xform at, bool always, int randomIndex, int casterKind) => Spawn(effect, at, always, randomIndex, casterKind, false);
+        public int Spawn(string effect, Ms2.Formats.Model.Xform at, bool always, int randomIndex, int casterKind, bool danger)
+        {
+            Spawns.Add((effect, casterKind, danger));
+            return Spawns.Count;
+        }
+        public void Insert(string effect, Ms2.Formats.Model.Xform at, bool always, int randomIndex) { }
+        public void FadeOut(int handle, float seconds) { }
+    }
+
+    [Test]
+    public void EnemyDangerTargetsOnlyHostileNpcsAndBossesNotFriendlyNpcs()
+    {
+        // Hostility check (CNpc::vfunc_116 / NpcRow.Friendly == 0, never pets)
+        Assert.That(ReadabilityOptions.IsHostileNpc(friendly: 0, isPet: false), Is.True);
+        Assert.That(ReadabilityOptions.IsHostileNpc(friendly: 1, isPet: false), Is.False, "friendly town/ally NPC must not be hostile");
+        Assert.That(ReadabilityOptions.IsHostileNpc(friendly: 2, isPet: false), Is.False);
+        Assert.That(ReadabilityOptions.IsHostileNpc(friendly: 0, isPet: true), Is.False, "pets are never hostile");
+
+        // OwnerKind 6 (Boss: Friendly == 0 && Class >= 3) is always danger; OwnerKind 5 (NPC) ONLY when hostileNpc == true
+        Assert.That(ReadabilityOptions.IsEnemyDanger(6, hostileNpc: false), Is.True);
+        Assert.That(ReadabilityOptions.IsEnemyDanger(5, hostileNpc: true), Is.True);
+        Assert.That(ReadabilityOptions.IsEnemyDanger(5, hostileNpc: false), Is.False, "friendly NPC sharing OwnerKind 5 must stay untouched");
         foreach (int k in new[] { 0, 1, 2, 3, 4, 7, 8, 9 })
-            Assert.That(ReadabilityOptions.IsEnemyDangerKind(k), Is.False, $"kind {k} must stay untouched");
+            Assert.That(ReadabilityOptions.IsEnemyDanger(k, hostileNpc: true), Is.False, $"kind {k} must stay untouched");
+
+        // RegionSkillObject propagates hostility cleanly: friendly NPC (kind 5, hostile false) -> danger false;
+        // hostile monster (kind 5, hostile true) and boss (kind 6) -> danger true.
+        var fx = new FakeRegionFx
+        {
+            Owners =
+            {
+                [10] = (5, false),   // Friendly NPC sharing OwnerKind 5
+                [20] = (5, true),    // Hostile monster
+                [30] = (6, true),    // Boss
+            },
+        };
+        var motion = new Ms2.Formats.World.SkillMotion { MotionEffect = "npc/skill/test.xml" };
+        var pt = new[] { new Ms2.Formats.Model.Vec3(0, 0, 0) };
+        var rFriendly = Ms2.Formats.World.RegionSkillObject.Init(1, 10, pt, motion, 0, 0, 0, true, 0, fx);
+        var rHostile = Ms2.Formats.World.RegionSkillObject.Init(2, 20, pt, motion, 0, 0, 0, true, 0, fx);
+        var rBoss = Ms2.Formats.World.RegionSkillObject.Init(3, 30, pt, motion, 0, 0, 0, true, 0, fx);
+        Assert.That(rFriendly!.IsEnemyDanger, Is.False);
+        Assert.That(rHostile!.IsEnemyDanger, Is.True);
+        Assert.That(rBoss!.IsEnemyDanger, Is.True);
+        Assert.That(fx.Spawns.Select(s => s.Danger), Is.EqualTo(new[] { false, true, true }));
     }
 
     [Test]
     public void DamageGradesClassifyAndSeparateClearlyUnderEveryPreset()
     {
-        Assert.That(ReadabilityOptions.ClassifyDamageGrade(0, 0, targetMe: false, mine: true), Is.EqualTo(ReadabilityOptions.DamageGradeBucket.OwnHit));
-        Assert.That(ReadabilityOptions.ClassifyDamageGrade(0, 1, targetMe: false, mine: true), Is.EqualTo(ReadabilityOptions.DamageGradeBucket.Crit));
-        Assert.That(ReadabilityOptions.ClassifyDamageGrade(0, 0, targetMe: true, mine: true), Is.EqualTo(ReadabilityOptions.DamageGradeBucket.Incoming));
-        Assert.That(ReadabilityOptions.ClassifyDamageGrade(0, 1, targetMe: true, mine: true), Is.EqualTo(ReadabilityOptions.DamageGradeBucket.Incoming));
-        Assert.That(ReadabilityOptions.ClassifyDamageGrade(0, 5, targetMe: true, mine: true), Is.EqualTo(ReadabilityOptions.DamageGradeBucket.Heal));
-        Assert.That(ReadabilityOptions.ClassifyDamageGrade(0, 2, targetMe: false, mine: true), Is.EqualTo(ReadabilityOptions.DamageGradeBucket.Miss));
-        Assert.That(ReadabilityOptions.ClassifyDamageGrade(0, 3, targetMe: true, mine: true), Is.EqualTo(ReadabilityOptions.DamageGradeBucket.Miss));
-        Assert.That(ReadabilityOptions.ClassifyDamageGrade(1, 1, targetMe: true, mine: true), Is.EqualTo(ReadabilityOptions.DamageGradeBucket.None), "exp/meso/item gains stay untouched");
+        // Dealt damage on hostile targets (Monster or hostile PvP PC: userTarget == false)
+        Assert.That(ReadabilityOptions.ClassifyDamageGrade(0, 0, userTarget: false), Is.EqualTo(ReadabilityOptions.DamageGradeBucket.OwnHit));
+        Assert.That(ReadabilityOptions.ClassifyDamageGrade(0, 1, userTarget: false), Is.EqualTo(ReadabilityOptions.DamageGradeBucket.Crit));
+        // Incoming damage on self OR party member (target == DamageTextNames.User: userTarget == true)
+        Assert.That(ReadabilityOptions.ClassifyDamageGrade(0, 0, userTarget: true), Is.EqualTo(ReadabilityOptions.DamageGradeBucket.Incoming));
+        Assert.That(ReadabilityOptions.ClassifyDamageGrade(0, 1, userTarget: true), Is.EqualTo(ReadabilityOptions.DamageGradeBucket.Incoming),
+            "party member or self taking boss crit must classify as Incoming, not Crit");
+        // Heals, misses/evades/blocks, and non-combat gains
+        Assert.That(ReadabilityOptions.ClassifyDamageGrade(0, 5, userTarget: true), Is.EqualTo(ReadabilityOptions.DamageGradeBucket.Heal));
+        Assert.That(ReadabilityOptions.ClassifyDamageGrade(0, 2, userTarget: false), Is.EqualTo(ReadabilityOptions.DamageGradeBucket.Miss));
+        Assert.That(ReadabilityOptions.ClassifyDamageGrade(0, 3, userTarget: true), Is.EqualTo(ReadabilityOptions.DamageGradeBucket.Miss));
+        Assert.That(ReadabilityOptions.ClassifyDamageGrade(0, 4, userTarget: true), Is.EqualTo(ReadabilityOptions.DamageGradeBucket.Miss));
+        Assert.That(ReadabilityOptions.ClassifyDamageGrade(1, 1, userTarget: true), Is.EqualTo(ReadabilityOptions.DamageGradeBucket.None), "exp/meso/item gains stay untouched");
 
         var buckets = new[]
         {

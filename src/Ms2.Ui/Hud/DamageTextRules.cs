@@ -654,9 +654,9 @@ public struct DamageNormalsPass
     /// A placed entry (its point projects): a non-critical one counts as shown. nBehind = nNext - 1 - nIndex - nStacked.
     /// A type 0 critical is lifted two lines (mine or another's) and stacks; another type 0 is lifted max(0, nBehind - 1)
     /// lines and ends the stack. Above the original client's 150% scale cap (largeScale), stacked criticals each step up
-    /// one extra line and simultaneous normals step up by max(0, nBehind) lines so enlarged numbers stay readable without
-    /// overlapping on the exact same pixel. Returns the lift in stage units and whether the entry jumps now ("_next": a
-    /// non-critical one with nBehind over 0, state 0 and over 100 ms).
+    /// two full lines (covering both the digits and the "CRITICAL!" header) and simultaneous normals step up by max(0, nBehind)
+    /// lines so enlarged numbers stay readable without overlapping. Returns the lift in stage units and whether the entry jumps
+    /// now ("_next": a non-critical one with nBehind over 0, state 0 and over 100 ms).
     /// </summary>
     public (float Lift, bool Jump) Place(DamageInfo e)
     {
@@ -666,7 +666,7 @@ public struct DamageNormalsPass
         float lift = 0;
         if (crit && e.Type == 0)
         {
-            lift = (e.Mine ? mine : other) * (largeScale ? 2 + stacked : 2);
+            lift = (e.Mine ? mine : other) * (largeScale ? 2 + stacked * 2 : 2);
             stacked++;
         }
         else if (e.Type == 0)

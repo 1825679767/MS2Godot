@@ -219,10 +219,12 @@ public partial class ReadabilityCheck : Node3D
         if (!hasBlueRook)
             hRook1 = skills.Spawn("npc/skill/devilhugeblue/eff_devilhugeblue_splashbomb_cube.xml", At(520, 0, 10, 1.25f), true, 6, SoundMusicEffectState.CasterBoss);
         // 4) Player-owned control effect (OwnerKind 1 = CasterMyPc): MUST STAY 100% UNTOUCHED!
-        int hPlayerCtrl = skills.Spawn("npc/skill/blackbean/eff_blackbean_cubeskill_red.xml", At(-420, -340, 10, 1.0f), true, 8, SoundMusicEffectState.CasterMyPc);
+        int hPlayerCtrl = skills.Spawn("npc/skill/blackbean/eff_blackbean_cubeskill_red.xml", At(-420, -340, 10, 1.0f), true, 8, SoundMusicEffectState.CasterMyPc, danger: false);
+        // 5) Friendly NPC control effect (OwnerKind 5 = CasterNpc, Friendly > 0 -> danger: false): MUST STAY 100% UNTOUCHED!
+        int hFriendlyNpcCtrl = skills.Spawn("npc/skill/blackbean/eff_blackbean_cubeskill_red.xml", At(0, -340, 10, 1.0f), true, 9, SoundMusicEffectState.CasterNpc, danger: false);
 
-        GD.Print($"readability check: spawned telegraphs dev=({hDev1},{hDev2}) bean=({hBeanR},{hBeanG},{hBeanB}) rook=({hRook1},{hRook2}, blueRook={hasBlueRook}) playerCtrl={hPlayerCtrl}");
-        if (hDev1 == 0 || hBeanR == 0 || hBeanG == 0 || hBeanB == 0 || hPlayerCtrl == 0)
+        GD.Print($"readability check: spawned telegraphs dev=({hDev1},{hDev2}) bean=({hBeanR},{hBeanG},{hBeanB}) rook=({hRook1},{hRook2}, blueRook={hasBlueRook}) playerCtrl={hPlayerCtrl} friendlyNpcCtrl={hFriendlyNpcCtrl}");
+        if (hDev1 == 0 || hBeanR == 0 || hBeanG == 0 || hBeanB == 0 || hPlayerCtrl == 0 || hFriendlyNpcCtrl == 0)
             Fail("one or more telegraphs failed to spawn");
 
         // Pose all 5 damage grades across the top of the screen
@@ -259,10 +261,11 @@ public partial class ReadabilityCheck : Node3D
             (ReadabilityOptions.ColourBlindMode.HighContrast, "preset_4_high_contrast.png"),
         };
 
-        // Project world control points to verify untouched boss body & player skill regions precisely
+        // Project world control points to verify untouched boss body, player skill & friendly NPC regions precisely
         var bossScreen = cam.UnprojectPosition(new Vector3(0, 150, -450));
         var playerCtrlScreen = cam.UnprojectPosition(new Vector3(-420, 10, 340));
-        GD.Print($"readability check: screen anchors boss=({bossScreen.X:F0},{bossScreen.Y:F0}) playerCtrl=({playerCtrlScreen.X:F0},{playerCtrlScreen.Y:F0})");
+        var friendlyCtrlScreen = cam.UnprojectPosition(new Vector3(0, 10, 340));
+        GD.Print($"readability check: screen anchors boss=({bossScreen.X:F0},{bossScreen.Y:F0}) playerCtrl=({playerCtrlScreen.X:F0},{playerCtrlScreen.Y:F0}) friendlyNpc=({friendlyCtrlScreen.X:F0},{friendlyCtrlScreen.Y:F0})");
 
         foreach (var (mode, file) in modes)
         {
@@ -286,13 +289,29 @@ public partial class ReadabilityCheck : Node3D
             double bossDiff = RegionDiffPercent(offImg, img, (int)bossScreen.X - 55, (int)bossScreen.Y - 55, (int)bossScreen.X + 55, (int)bossScreen.Y + 55);
             double sceneryDiff = RegionDiffPercent(offImg, img, 15, 650, 140, 710);
             double playerFxDiff = RegionDiffPercent(offImg, img, (int)playerCtrlScreen.X - 35, (int)playerCtrlScreen.Y - 35, (int)playerCtrlScreen.X + 35, (int)playerCtrlScreen.Y + 35);
-            GD.Print($"readability check: {mode,-12} fxMats={curFxMats} (delta {curFxMats - baseFxMats}) dmgMats={curDmgMats} | diff% dmg={dmgDiff:F2} telegraphs={teleDiff:F2} bossBody={bossDiff:F2} scenery={sceneryDiff:F2} playerSkill={playerFxDiff:F2}");
+            double friendlyFxDiff = RegionDiffPercent(offImg, img, (int)friendlyCtrlScreen.X - 35, (int)friendlyCtrlScreen.Y - 35, (int)friendlyCtrlScreen.X + 35, (int)friendlyCtrlScreen.Y + 35);
+            GD.Print($"readability check: {mode,-12} fxMats={curFxMats} (delta {curFxMats - baseFxMats}) dmgMats={curDmgMats} | diff% dmg={dmgDiff:F2} telegraphs={teleDiff:F2} bossBody={bossDiff:F2} scenery={sceneryDiff:F2} playerSkill={playerFxDiff:F2} friendlyNpc={friendlyFxDiff:F2}");
             if (dmgDiff < 1.0) Fail($"{mode}: damage grades barely changed ({dmgDiff:F2}%)");
             if (teleDiff < 1.0) Fail($"{mode}: enemy telegraphs barely changed ({teleDiff:F2}%)");
             if (bossDiff > 0.0) Fail($"{mode}: boss body changed ({bossDiff:F2}%)");
             if (sceneryDiff > 0.0) Fail($"{mode}: scenery floor changed ({sceneryDiff:F2}%)");
             if (playerFxDiff > 0.0) Fail($"{mode}: player-owned skill effect changed ({playerFxDiff:F2}%)");
+            if (friendlyFxDiff > 0.0) Fail($"{mode}: friendly NPC effect (OwnerKind 5, Friendly > 0) changed ({friendlyFxDiff:F2}%)");
         }
+
+        // Verify toggling back to Off disposes all 5 shared damage grade ShaderMaterials (no resource leak)
+        Settings.ColourBlind = ReadabilityOptions.ColourBlindMode.Off;
+        RendererSettings.ApplyColourBlind();
+        await Frames(2);
+        int afterOffDmgMats = dmg.SharedGradeMaterialCount;
+        GD.Print($"readability check: AFTER return to Off damageGradeMaterials={afterOffDmgMats}");
+        if (afterOffDmgMats != 0) Fail($"expected 0 damage grade materials after returning to Off, got {afterOffDmgMats}");
+
+        // Verify strip materials (Swoosh/Beam/Lightning) cache danger vs non-danger separately with cb_danger set only on danger
+        var stripNormal = (ShaderMaterial)SwooshEffect.MaterialFor(null, 0, 1f, danger: false);
+        var stripDanger = (ShaderMaterial)SwooshEffect.MaterialFor(null, 0, 1f, danger: true);
+        if (ReferenceEquals(stripNormal, stripDanger) || (bool)stripNormal.GetShaderParameter("cb_danger") || !(bool)stripDanger.GetShaderParameter("cb_danger"))
+            Fail("strip danger material gating invalid");
 
         // ---- Phase 3: Save + Reload persistence ----
         var exp = new ExperimentalOptions();
@@ -394,6 +413,8 @@ public partial class ReadabilityCheck : Node3D
                      $"dmgSpawn {dmgMsPerFrame:0.0000} ms/f ({dmgBytes / MeasureFrames} B/f) | " +
                      $"main {totalBytes / MeasureFrames} B/f | ObjectCount {obj1} ({obj1 - obj0:+0;-0}) | dmgMats={dmg.SharedGradeMaterialCount}");
             if (dmgBytes / MeasureFrames > 0) Fail($"{label}: dmgSpawn allocated {dmgBytes / MeasureFrames} B/frame");
+            int wantPerfMats = cbMode == ReadabilityOptions.ColourBlindMode.Off ? 0 : 5;
+            if (dmg.SharedGradeMaterialCount != wantPerfMats) Fail($"{label}: dmgMats={dmg.SharedGradeMaterialCount}, want {wantPerfMats}");
         }
 
         Settings.DamageTextScale = 0;

@@ -270,10 +270,14 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     readonly List<Ms2.Formats.World.EffectPart> playParts = new();
 
     /// <summary>A region skill's kept effect with its owner's object kind (regionskillobject.cpp:118-124).</summary>
-    public int Spawn(string effect, Xform at, bool always, int randomIndex, int casterKind)
+    public int Spawn(string effect, Xform at, bool always, int randomIndex, int casterKind) =>
+        Spawn(effect, at, always, randomIndex, casterKind, danger: false);
+
+    /// <summary>A region skill's kept effect with its owner's object kind and hostility flag.</summary>
+    public int Spawn(string effect, Xform at, bool always, int randomIndex, int casterKind, bool danger)
     {
         int h = nextHandle;
-        var nodes = Play(effect, at, true, h, null, casterKind, (uint)randomIndex);
+        var nodes = Play(effect, at, true, h, null, casterKind, (uint)randomIndex, danger: danger);
         if (nodes == null) return 0;
         nextHandle++;
         kept[h] = nodes;
@@ -281,10 +285,18 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     }
 
     /// <summary>A region skill's one-shot effect with its owner's object kind (regionskillobject.cpp:238-249).</summary>
-    public void Insert(string effect, Xform at, bool always, int randomIndex, int casterKind) => Play(effect, at, false, 0, null, casterKind, (uint)randomIndex);
+    public void Insert(string effect, Xform at, bool always, int randomIndex, int casterKind) =>
+        Play(effect, at, false, 0, null, casterKind, (uint)randomIndex);
+
+    /// <summary>A region skill's one-shot effect with its owner's object kind and hostility flag.</summary>
+    public void Insert(string effect, Xform at, bool always, int randomIndex, int casterKind, bool danger) =>
+        Play(effect, at, false, 0, null, casterKind, (uint)randomIndex, danger: danger);
 
     /// <summary>The object kind of an object id in the live field (<see cref="LiveSession.ObjectKind"/>), 0 offline.</summary>
     public int ObjectKind(int objectId) => LiveSession.Instance?.ObjectKind(objectId) ?? 0;
+
+    /// <summary>Whether the object id is a hostile NPC in the live field (<see cref="LiveSession.IsHostileOwner"/>), false offline.</summary>
+    public bool IsHostileOwner(int objectId) => LiveSession.Instance?.IsHostileOwner(objectId) ?? false;
 
     /// <summary>FUN_1411a49c0 with an actor target (m_nKind 0, SetActor): a kept effect on the actor; its handle, or 0 when it
     /// did not spawn. Its nif parts follow the actor except attach type 0 ones, which start at its node in the world
@@ -299,11 +311,11 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     /// (<see cref="LightningEffect"/>).
     /// STILL-OPEN: the light parts of such an effect stay where the actor was at the spawn; the following parts hang on the
     /// actor's root, not on their named node.</summary>
-    public int SpawnOn(string effect, Node3D actor, int casterKind, bool noCull = false, LightningPoints points = null, bool ownerHidden = false)
+    public int SpawnOn(string effect, Node3D actor, int casterKind, bool noCull = false, LightningPoints points = null, bool ownerHidden = false, bool danger = false)
     {
         if (actor == null || !IsInstanceValid(actor)) return 0;
         int h = nextHandle;
-        var nodes = Play(effect, Identity, true, h, actor, casterKind, noCull: noCull, points: points, ownerHidden: ownerHidden);
+        var nodes = Play(effect, Identity, true, h, actor, casterKind, noCull: noCull, points: points, ownerHidden: ownerHidden, danger: danger);
         if (nodes == null) return 0;
         nextHandle++;
         kept[h] = nodes;
@@ -417,7 +429,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     /// false without one, so CreateEffect makes nothing and the part does not count); it has no view test.</summary>
     List<Node3D> Play(string xml, Xform at, bool keep, int handle, Node3D actor = null,
         int casterKind = Ms2.Audio.SoundMusicEffectState.CasterSystem, uint randomIndex = 0, bool noCull = false,
-        LightningPoints points = null, bool ownerHidden = false)
+        LightningPoints points = null, bool ownerHidden = false, bool danger = false)
     {
         var all = table.Get(xml);
         if (all == null) return null;
@@ -524,12 +536,13 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
                 CameraMoveEffect.Play(part, owner);
                 continue;
             }
+            bool isDanger = Ms2.Formats.Options.ReadabilityOptions.IsEnemyDanger(casterKind, danger);
             if (part.TypeId == Ms2.Formats.World.EffectSkipTable.TypeSwoosh)
             {
                 // CSwooshEffect on the actor (none on a place, swoosheffectparam.cpp:293-295), tested once made on the swoosh
                 // row (effectservice.cpp:335-343); a loop keeps it until the effect is stopped
                 if (actor == null || SwooshOutOfView(part, actor, casterKind, eye)) continue;
-                if (SwooshEffect.Make(all, part, actor, casterKind, builder, Scene) is not { } sw) continue;
+                if (SwooshEffect.Make(all, part, actor, casterKind, builder, Scene, danger: isDanger) is not { } sw) continue;
                 actor.AddChild(sw);
                 if (keep) nodes.Add(sw);
                 if (keep && part.Loop) looping.Add(handle);
@@ -539,7 +552,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
             if (part.TypeId == Ms2.Formats.World.EffectSkipTable.TypeLightning)
             {
                 // the strip in the world on the request's points; the scene node (the actor here) must be there (:183)
-                if (actor == null || LightningEffect.Make(all, part, points, builder) is not { } le) continue;
+                if (actor == null || LightningEffect.Make(all, part, points, builder, danger: isDanger) is not { } le) continue;
                 actor.AddChild(le);
                 if (keep) nodes.Add(le);
                 if (keep && part.Loop) looping.Add(handle);
@@ -550,7 +563,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
             {
                 // the strip in the world on the request's points, bent by the scene node's rotation (the actor here: a
                 // path segment's holder posed at the magic's scene); without the node the client makes none (vfunc_3)
-                if (actor == null || BeamEffect.Make(all, part, points, actor, builder) is not { } be) continue;
+                if (actor == null || BeamEffect.Make(all, part, points, actor, builder, danger: isDanger) is not { } be) continue;
                 actor.AddChild(be);
                 if (keep) nodes.Add(be);
                 if (keep && part.Loop) looping.Add(handle);
@@ -617,8 +630,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
                 ObjectsSpawned++;
                 if (sc == null) { Spawned++; continue; }
             }
-            bool danger = Ms2.Formats.Options.ReadabilityOptions.IsEnemyDangerKind(casterKind);
-            var fx = new EffectInstance(sc, builder, duration, seed++, part.UseLighting, true, part.Duration <= 0, danger: danger) { Delay = part.StartDelay };
+            var fx = new EffectInstance(sc, builder, duration, seed++, part.UseLighting, true, part.Duration <= 0, danger: isDanger) { Delay = part.StartDelay };
             using (var fxName = new StringName("RegionSkill_" + seed)) fx.Name = fxName;
             fx.Bird = Ms2.Formats.World.BirdMovement.For(part);   // the part's lerp (nifeffectparam.cpp:693-702)
             fx.GlowLights = true; fx.GlowOwnLight = ownLight;   // a skill effect: its glow lights under the tracer

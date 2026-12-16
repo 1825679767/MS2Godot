@@ -117,7 +117,7 @@ public sealed partial class RemoteLayer
     /// The scene's app-culled flag (<see cref="MagicSceneEffect.Hidden"/>, CMagic::UpdateCulling) hides the holder and so the
     /// effect's parts under it (FUN_1411a68f0, the effects' vfunc_10); the node is set only when the flag changes.
     /// </summary>
-    sealed class MagicSceneEffects(int casterKind)
+    sealed class MagicSceneEffects(int casterKind, bool danger = false)
     {
         public readonly List<MagicSceneEffect> Now = new();
         readonly List<(int Key, Node3D Node, int Handle, bool Hidden)> shown = new();
@@ -151,7 +151,7 @@ public sealed partial class RemoteLayer
                 }
                 if (fx == null) continue;
                 var node = holders.Take(fx, pose);
-                int h = fx.SpawnOn(e.File, node, casterKind);
+                int h = fx.SpawnOn(e.File, node, casterKind, danger: danger);
                 if (h == 0) { holders.Give(node); node = null; }
                 else if (e.Hidden) node.Visible = false;
                 shown.Add((e.Key, node, h, node != null && e.Hidden));
@@ -172,7 +172,7 @@ public sealed partial class RemoteLayer
     /// the first frame the magic has one, stopped once the magic is gone (FUN_1411a6060, magicdata.cpp:409). A target not here
     /// then gets none and is not tried again (FUN_141464b40 runs once, at CMagic::Init). 0 B per frame past the list's growth.
     /// </summary>
-    sealed class MagicTargetKeepEffects(int casterKind)
+    sealed class MagicTargetKeepEffects(int casterKind, bool danger = false)
     {
         public readonly List<MagicTargetKeepEffect> Now = new();
         readonly List<(int Key, int Handle)> shown = new();
@@ -193,7 +193,7 @@ public sealed partial class RemoteLayer
                 bool known = false;
                 foreach (var (key, _) in shown) if (key == e.Key) { known = true; break; }
                 if (known || fx == null) continue;
-                shown.Add((e.Key, fx.SpawnOn(e.File, layer.NodeOf(e.TargetId), casterKind)));
+                shown.Add((e.Key, fx.SpawnOn(e.File, layer.NodeOf(e.TargetId), casterKind, danger: danger)));
             }
             Now.Clear();
         }
@@ -206,7 +206,7 @@ public sealed partial class RemoteLayer
     /// (FUN_1411a49c0, <see cref="World.RegionSkills.SpawnOn"/> with the points), stopped with the node once the slot stops
     /// (FUN_1411a6060). A spawn that failed is not tried again while the slot plays. 0 B per frame past the lists' growth.
     /// </summary>
-    sealed class MagicRayEffects(int casterKind)
+    sealed class MagicRayEffects(int casterKind, bool danger = false)
     {
         public readonly List<MagicRaySegment> Now = new();
         readonly List<(long Key, Node3D Node, int Handle, LightningPoints Points)> shown = new();
@@ -244,7 +244,7 @@ public sealed partial class RemoteLayer
                 if (fx == null) continue;
                 var points = new LightningPoints { From = e.From, To = e.To };
                 var node = holders.Take(fx, pose);
-                int h = fx.SpawnOn(e.File, node, casterKind, points: points);
+                int h = fx.SpawnOn(e.File, node, casterKind, points: points, danger: danger);
                 if (h == 0) { holders.Give(node); node = null; }
                 else
                 {
@@ -440,8 +440,8 @@ public sealed partial class RemoteLayer
 
     /// <summary>A kept effect on an actor (FUN_1411a49c0, SetActor): its id, 0 when it did not spawn. <paramref name="noCull"/>
     /// is the target's m_b30 (<see cref="RegionSkills.SpawnOn"/>).</summary>
-    public int SpawnKeptEffect(string effect, Node3D actor, int casterKind, bool noCull = false, bool ownerHidden = false) =>
-        RegionFx?.SpawnOn(effect, actor, casterKind, noCull, ownerHidden: ownerHidden) ?? 0;
+    public int SpawnKeptEffect(string effect, Node3D actor, int casterKind, bool noCull = false, bool ownerHidden = false, bool danger = false) =>
+        RegionFx?.SpawnOn(effect, actor, casterKind, noCull, ownerHidden: ownerHidden, danger: danger) ?? 0;
     /// <summary>FUN_1411a49c0 with no actor at a client space point (the identity rotation, scale 1), kept: its id, 0 when it
     /// did not spawn (the couple effect system's SpawnEffect).</summary>
     public int SpawnKeptEffectAt(string effect, System.Numerics.Vector3 at) =>
@@ -598,9 +598,10 @@ public sealed partial class RemoteLayer
         DamageHitEffects.Records(d, attack, data?.ArrowRecord ?? false, data?.Direction ?? 3, motion?.MoveDistance ?? 0f, findHitObject ??= FindHitObject,
             hitEffects, (uint)Time.GetTicksMsec(), magicRand, damageHitEffects, MagicSight(), damageHitPoints, HitSwitches(),
             traceHitObject ??= TraceHitObject);
+        bool danger = IsHostileOwner(d.OwnerId);
         foreach (var fx in damageHitEffects)
         {
-            PlayDamageHitEffect(fx);
+            PlayDamageHitEffect(fx, danger);
         }
         damageHitEffects.Clear();
     }
@@ -617,13 +618,13 @@ public sealed partial class RemoteLayer
 
     /// <summary>One hit effect: on its actor when it has one (Records found that object, so a node is
     /// missing only if the layers disagree; then nothing plays), else at its transform.</summary>
-    void PlayDamageHitEffect(in DamageHitEffect fx)
+    void PlayDamageHitEffect(in DamageHitEffect fx, bool danger = false)
     {
         if (fx.ActorId != 0)
-            combat.PlayEffectOn(fx.File, NodeOf(fx.ActorId), fx.CasterKind);
+            combat.PlayEffectOn(fx.File, NodeOf(fx.ActorId), fx.CasterKind, danger);
         else
             combat.PlayEffect(fx.File, new Vector3(fx.At.X, fx.At.Z, -fx.At.Y), ClientBasis(fx.AxisX, fx.AxisY, fx.AxisZ),
-                fx.CasterKind);
+                fx.CasterKind, danger);
         DamageHitEffectsPlayed++;
         if (FxTrace)
         {
@@ -658,9 +659,10 @@ public sealed partial class RemoteLayer
         damageHitEffects.Clear();
         DamageHitEffects.SplashRecords(d, attack, findHitObject ??= FindHitObject, hitEffects, (uint)Time.GetTicksMsec(),
             damageHitEffects, hitAnchors ??= npcs.CollisionAnchors, anchorScratch, MagicSight(), HitSwitches());
+        bool danger = IsHostileOwner(d.OwnerId);
         foreach (var fx in damageHitEffects)
         {
-            PlayDamageHitEffect(fx);
+            PlayDamageHitEffect(fx, danger);
         }
         damageHitEffects.Clear();
     }

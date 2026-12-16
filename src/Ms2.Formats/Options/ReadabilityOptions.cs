@@ -116,19 +116,33 @@ public static class ReadabilityOptions
         (uint)index <= (uint)ColourBlindMode.HighContrast ? (ColourBlindMode)index : ColourBlindMode.Off;
 
     /// <summary>
-    /// Whether an effect's owner kind is an enemy monster (5) or boss monster (6) (WorldService::GetObjectKind
-    /// @0x141bd1a10, worldservice_1.cpp:6304-6309: CasterNpc = 5, CasterBoss = 6). Only enemy-owned effects and
-    /// enemy RegionSkills telegraphs receive danger-marker remapping; scenery, boss bodies and player skills are untouched.
+    /// Whether an NPC is hostile (CNpc::vfunc_116 / NpcRow.Friendly == 0 and not a pet). Friendly town NPCs, quest allies,
+    /// story companions (Friendly &gt; 0), and pets are never hostile even though CNpc::vfunc_58 assigns all non-boss NPCs
+    /// OwnerKind 5 (CasterNpc).
     /// </summary>
-    public static bool IsEnemyDangerKind(int casterKind) => casterKind is 5 or 6;
+    public static bool IsHostileNpc(int friendly, bool isPet) => !isPet && friendly == 0;
 
-    /// <summary>Maps a damage number (UIDamageText type/grade/target) to its colour-blind grade bucket. Gains (type != 0) stay None.</summary>
-    public static DamageGradeBucket ClassifyDamageGrade(int type, int grade, bool targetMe, bool mine)
+    /// <summary>
+    /// Whether an effect is an enemy danger marker: boss-owned effects (OwnerKind 6 = CasterBoss, which requires
+    /// Friendly == 0 and Class &gt;= 3; WorldService::GetObjectKind @0x141bd1a10, worldservice_1.cpp:6304-6309) or
+    /// hostile monster-owned effects (OwnerKind 5 = CasterNpc AND <paramref name="hostileNpc"/> is true). Friendly NPCs,
+    /// players, pets, scenery, and boss bodies remain untouched.
+    /// </summary>
+    public static bool IsEnemyDanger(int casterKind, bool hostileNpc) =>
+        casterKind == 6 || (casterKind == 5 && hostileNpc);
+
+    /// <summary>
+    /// Maps a damage number (UIDamageText @0x141911e90, uidamagetext.cpp:350-373) to its colour-blind grade bucket.
+    /// <paramref name="userTarget"/> matches the client's font-selection condition (target == "User", i.e. the local player
+    /// or any non-hostile party member taking damage; hostile monsters and hostile PvP PCs pass false). Gains (type != 0)
+    /// stay None.
+    /// </summary>
+    public static DamageGradeBucket ClassifyDamageGrade(int type, int grade, bool userTarget)
     {
         if (type != 0) return DamageGradeBucket.None;
         if (grade is 5 or 6 or 7) return DamageGradeBucket.Heal;
-        if (grade is 2 or 3) return DamageGradeBucket.Miss;
-        if (targetMe) return DamageGradeBucket.Incoming;
+        if (grade is 2 or 3 or 4) return DamageGradeBucket.Miss;
+        if (userTarget) return DamageGradeBucket.Incoming;
         if (grade == 1) return DamageGradeBucket.Crit;
         if (grade == 0) return DamageGradeBucket.OwnHit;
         return DamageGradeBucket.None;
