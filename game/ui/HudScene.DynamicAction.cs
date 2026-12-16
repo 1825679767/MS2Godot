@@ -86,7 +86,7 @@ public partial class HudScene
     /// its key off), the next press goes to the bind (UIDynamicActionDialog::vfunc_13 @0x14192b520).</summary>
     bool DynamicActionKeys(InputEventKey k)
     {
-        if (!DynamicActionOpen) return false;
+        if (!DynamicActionOpen || !ViewShown(dynamicActionMovie)) return false;
         if (k.Keycode is Key.Enter or Key.KpEnter && dynamicAction.EnterKey()) return true;
         return dynamicAction.CapturingKey && dynamicAction.OnKey(IdOfKey(k));
     }

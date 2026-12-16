@@ -107,8 +107,8 @@ public partial class HudScene
             SendPadKey(Key.Escape);
             return true;
         }
-        if (GamePadMenuOpen && gamePadMenu.KeyPressed(id)) return true;
-        if (MessageBoxLayer.Instance is { Shown: true } mb && mb.PadAction(keys.GetKeyAction(id))) return true;
+        if (GamePadMenuShown && gamePadMenu.KeyPressed(id)) return true;
+        if (MessageBoxLayer.Instance is { Drawn: true } mb && mb.PadAction(keys.GetKeyAction(id))) return true;
         if (UiFocus.IsTyping) return false;
         if (keys.GetKeyAction(id) == CancelAction) { SendPadKey(Key.Escape); return true; }
         if (Ms2Godot.World.NpcTalk.Current?.PadKey(id, keys) == true) return true;   // the open talk window's focus up and down

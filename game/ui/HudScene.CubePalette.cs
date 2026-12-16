@@ -38,13 +38,13 @@ public partial class HudScene
     /// </summary>
     bool CubePaletteEnterKey(Godot.InputEvent e) =>
         e is Godot.InputEventKey { Pressed: true, Echo: false, Keycode: Godot.Key.Enter } && !UiFocus.IsTyping && CubePaletteOpen
-        && cubePalette.EnterKey(MovieDialog.Live, cubePaletteMovie.View.IsVisibleInTree(), AnyChatInputActive());
+        && cubePalette.EnterKey(MovieDialog.Live, ViewShown(cubePaletteMovie), AnyChatInputActive());
 
-    /// <summary>A chat window (a messenger or a group chat) whose input has the focus.</summary>
+    /// <summary>A shown chat window (a messenger or a group chat) whose input has the focus.</summary>
     bool AnyChatInputActive()
     {
-        foreach (var (_, c) in messengers) if (c.InputActive) return true;
-        foreach (var (_, c) in groupWindows) if (c.InputActive) return true;
+        foreach (var (m, c) in messengers) if (MovieDialog.IsViewShown(m) && c.InputActive) return true;
+        foreach (var (m, c) in groupWindows) if (MovieDialog.IsViewShown(m) && c.InputActive) return true;
         return false;
     }
 
@@ -64,7 +64,7 @@ public partial class HudScene
 
     /// <summary>Scripted runs: why the palette's Enter is left (or "open"), the top-most dialog, the palette's key and the text focus.</summary>
     public string CubePaletteEnterGateScripted() =>
-        $"gate {cubePalette.EnterKeyGate() ?? cubePalette.EnterKeyLeftBy(MovieDialog.Live, cubePaletteMovie?.View?.IsVisibleInTree() == true, AnyChatInputActive()) ?? "open"}, "
+        $"gate {cubePalette.EnterKeyGate() ?? cubePalette.EnterKeyLeftBy(MovieDialog.Live, ViewShown(cubePaletteMovie), AnyChatInputActive()) ?? "open"}, "
         + $"layer top {DialogGates.TopEntity(MovieDialog.Live, 4)?.Movie}, chat input {AnyChatInputActive()}, top {hudModel?.TopLayer}, palette {cubePalette.Host?.Id}, typing {UiFocus.IsTyping} (focus {GetViewport()?.GuiGetFocusOwner()?.GetPath()}), text field {Ms2.Ui.InputBlock.TextFieldFocused()}";
 
     /// <summary>Scripted runs: the search box's text set as typing would leave it (for a run where the typed keys miss the box).</summary>

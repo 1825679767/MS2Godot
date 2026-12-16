@@ -498,9 +498,9 @@ public partial class HudScene
     /// uiblueprintmarketdialog.cpp:291, uimeratmarketdialog.cpp:694).</summary>
     bool MeratMarketKeys(InputEventKey k)
     {
-        if (k.Keycode == Key.Tab && meratRegister is { IsClosed: false } reg && DialogGates.IsTop(MovieDialog.Live, reg) && reg.Key(true)) return true;
-        if (k.Keycode == Key.Enter && blueprintMarket is { IsClosed: false } bp && DialogGates.IsTop(MovieDialog.Live, bp) && bp.EnterKey()) return true;
-        if (k.Keycode is Key.Enter or Key.Tab && meratMarket is { IsClosed: false } mm && DialogGates.IsTop(MovieDialog.Live, mm) && mm.Key(k.Keycode == Key.Enter)) return true;
+        if (k.Keycode == Key.Tab && meratRegister is { IsClosed: false } reg && ViewShown(meratRegisterMovie) && DialogGates.IsTop(MovieDialog.Live, reg) && reg.Key(true)) return true;
+        if (k.Keycode == Key.Enter && blueprintMarket is { IsClosed: false } bp && ViewShown(blueprintMarketMovie) && DialogGates.IsTop(MovieDialog.Live, bp) && bp.EnterKey()) return true;
+        if (k.Keycode is Key.Enter or Key.Tab && meratMarket is { IsClosed: false } mm && ViewShown(meratMarketMovie) && DialogGates.IsTop(MovieDialog.Live, mm) && mm.Key(k.Keycode == Key.Enter)) return true;
         return false;
     }
 

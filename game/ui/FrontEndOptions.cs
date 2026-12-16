@@ -39,6 +39,8 @@ public sealed partial class FrontEndOptions : Node
     public GameOptionHost Host => host;
     /// <summary>The movie is loaded and not closing (UIDialog::vfunc_55 false).</summary>
     public bool IsOpen => !host.IsClosed;
+    /// <summary>The dialog is open and its view is live, loaded, and visible in the scene tree.</summary>
+    public bool IsViewShown => !host.IsClosed && MovieDialog.IsViewShown(movie);
     public MovieDialog Movie => movie;
 
     /// <summary>CUIService::OpenDialog(0x4ef3): nothing when it is already open; else the movie loads and its OnLoadComplete
@@ -79,7 +81,7 @@ public sealed partial class FrontEndOptions : Node
     /// modified-page box). The scene's own keys come after it, as the dialog is over them.</summary>
     public override void _Input(InputEvent e)
     {
-        if (host.IsClosed) return;
+        if (!IsViewShown) return;
         if (e is InputEventMouseButton { Pressed: true } mb)     // a mouse key button binds like a key (HudScene.MouseKeys)
         {
             using var mk = HudScene.MouseKeyEvent(mb);
@@ -104,7 +106,7 @@ public sealed partial class FrontEndOptions : Node
     public override void _Process(double delta)
     {
         dialog.Update();
-        if (dialog.IsEditingKey && GameOptions.GamePad.Use && host.Keys is Ms2.Ui.KeyTable keys)
+        if (IsViewShown && dialog.IsEditingKey && GameOptions.GamePad.Use && host.Keys is Ms2.Ui.KeyTable keys)
             dialog.OnPadKeys(Ms2.Ui.KeyTable.FindActiveComboPrefixKey(HudScene.padKeyDown), keys.FindActivePadKey(HudScene.padKeyDown));
     }
 }

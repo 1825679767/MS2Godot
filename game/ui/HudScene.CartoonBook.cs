@@ -83,6 +83,7 @@ public partial class HudScene
         int key = IdOfGodotKey(k.PhysicalKeycode);
         if (key is not (CartoonBook.PrevKey or CartoonBook.NextKey or CartoonBook.EscKey)) return false;
         if (!k.Pressed) { cartoon.KeyUp(key); return false; }
+        if (!ViewShown(cartoonMovie)) return false;
         return key != CartoonBook.EscKey && cartoon.KeyDown(key);
     }
 }

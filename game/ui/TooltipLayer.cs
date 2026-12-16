@@ -48,6 +48,9 @@ public partial class TooltipLayer : CanvasLayer
         UiHost.Tooltips = controller;
     }
 
+    // Godot re-enables _UnhandledInput on C# nodes when they finish _Ready; disable it here after view is ready.
+    public override void _Ready() => view?.SetProcessUnhandledInput(false);
+
     public override void _EnterTree()
     {
         sizeSource = GetViewport();
@@ -117,7 +120,7 @@ public partial class TooltipLayer : CanvasLayer
     /// </summary>
     public override void _Input(InputEvent e)
     {
-        if (view == null || !view.IsInsideTree() || e is not InputEventMouse me) return;
+        if (view == null || !IsInstanceValid(view) || !view.IsVisibleInTree() || e is not InputEventMouse me) return;
         if (me is InputEventMouseButton mb && mb.ButtonIndex != MouseButton.Left) return;
         var p = view.GetGlobalTransformWithCanvas().AffineInverse() * me.Position;
         movie.Player.MouseMove(p.X, p.Y);

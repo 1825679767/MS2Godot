@@ -30,7 +30,7 @@ public partial class LoginScene : Control
     /// <summary>UIServerListDialog (0x4ef0, uiserverlistdialog.cpp) when open over the login backdrop.</summary>
     public ServerListDialogController ServerList { get; private set; }
     /// <summary>True while the server list dialog is shown on screen.</summary>
-    public bool ServerListOpen => serverListDialog != null && serverListDialog.Visible && ServerList != null;
+    public bool ServerListOpen => MovieDialog.IsViewShown(serverListDialog) && ServerList != null;
     string shotDir, typeId;
     Vector2I? resizeTo;
     int frames;
@@ -315,7 +315,7 @@ public partial class LoginScene : Control
             if (IsInstanceValid(vp)) vp.SetInputAsHandled();
             return;
         }
-        if (serverListDialog != null && serverListDialog.Visible && ServerList != null)
+        if (ServerListOpen)
         {
             if (e is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Enter } && ServerList.EnterKey())
             {
@@ -323,7 +323,7 @@ public partial class LoginScene : Control
             }
             return;
         }
-        if (dialog == null || !dialog.Visible) return;
+        if (!MovieDialog.IsViewShown(dialog)) return;
         if (e is InputEventKey { Pressed: true, Echo: false } k)
         {
             if (k.Keycode == Key.Enter) { Controller.EnterKey(); if (IsInstanceValid(vp)) vp.SetInputAsHandled(); }

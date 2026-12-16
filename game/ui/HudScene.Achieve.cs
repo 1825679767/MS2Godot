@@ -137,7 +137,7 @@ public partial class HudScene
     /// <summary>UIAchieveDialog::vfunc_13 (:425) while it is shown: Enter (the search); its Escape is the key walk's (AchieveController.EscapeKey).</summary>
     bool AchieveKeys(InputEventKey k)
     {
-        if (!AchieveOpen) return false;
+        if (!AchieveOpen || !ViewShown(achieveMovie)) return false;
         if (k.Keycode == Key.Enter) return achieve.OnKey(false, true);
         return false;
     }

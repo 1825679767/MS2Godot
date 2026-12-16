@@ -209,11 +209,11 @@ public partial class HudScene
     /// uipartysearchdialog.cpp:411).</summary>
     bool PartySearchKeys(InputEventKey k)
     {
-        if (PartySearchRegisterOpen && DialogGates.IsTop(MovieDialog.Live, partySearchRegister))
+        if (PartySearchRegisterOpen && ViewShown(partySearchRegisterMovie) && DialogGates.IsTop(MovieDialog.Live, partySearchRegister))
         {
             if (k.Keycode is Key.Enter or Key.Tab) { partySearchRegister.Key(k.Keycode != Key.Tab); return true; }
         }
-        if (PartySearchOpen && DialogGates.IsTop(MovieDialog.Live, partySearch))
+        if (PartySearchOpen && ViewShown(partySearchMovie) && DialogGates.IsTop(MovieDialog.Live, partySearch))
         {
             if (k.Keycode == Key.Enter) return partySearch.EnterKey();
         }

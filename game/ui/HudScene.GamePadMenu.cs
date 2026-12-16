@@ -14,6 +14,7 @@ public partial class HudScene
     GamePadMenuController gamePadMenu;
 
     bool GamePadMenuOpen => gamePadMenu != null && !gamePadMenu.IsClosed;
+    bool GamePadMenuShown => GamePadMenuOpen && ViewShown(gamePadMenuMovie);
 
     /// <summary>CUIService::ToggleDialog(0x4f63): closes the open bar, else opens it.</summary>
     void ToggleGamePadMenu()
@@ -59,7 +60,7 @@ public partial class HudScene
     bool GamePadMenuInput(InputEvent e)
     {
         if (e is InputEventJoypadButton or InputEventJoypadMotion) return Movement.PadPoll.Enabled;
-        if (GamePadMenuOpen && e is InputEventKey { Pressed: true, Echo: false } k) return gamePadMenu.KeyPressed(IdOfKey(k));
+        if (GamePadMenuShown && e is InputEventKey { Pressed: true, Echo: false } k) return gamePadMenu.KeyPressed(IdOfKey(k));
         return false;
     }
 }

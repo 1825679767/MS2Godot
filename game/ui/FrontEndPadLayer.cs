@@ -362,7 +362,7 @@ public partial class FrontEndPadLayer : Node
         if (!s.Confirm && !s.Cancel && !s.TabNext && s.NavX == 0 && s.NavY == 0) return;
 
         // 1. Modal message box always has top priority (UIMessageBox::vfunc_13).
-        if (MessageBoxLayer.Instance?.Shown == true)
+        if (MessageBoxLayer.Instance?.Drawn == true)
         {
             if (s.NavX < 0) SendKey(Key.Left);
             else if (s.NavX > 0) SendKey(Key.Right);
@@ -375,7 +375,7 @@ public partial class FrontEndPadLayer : Node
         }
 
         // 2. Front-end options dialog (Login / Character Select).
-        if ((scene is LoginScene { Options.IsOpen: true }) || (scene is CharacterListScene { Options.IsOpen: true }))
+        if ((scene is LoginScene { Options.IsViewShown: true }) || (scene is CharacterListScene { Options.IsViewShown: true }))
         {
             if (s.Cancel) SendKey(Key.Escape);
             return;
@@ -417,7 +417,7 @@ public partial class FrontEndPadLayer : Node
                 break;
 
             case CharacterCreateScene create:
-                if (create.GuideMovieOpen)
+                if (create.GuideMovieShown)
                 {
                     if (s.Confirm) SendKey(Key.Enter);
                     else if (s.Cancel) SendKey(Key.Escape);

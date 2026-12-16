@@ -25,6 +25,13 @@ public partial class MovieDialog : Node2D
     public As3View View => view;
 
     /// <summary>
+    /// True when <paramref name="m"/> is live, loaded, and its <see cref="As3View"/> is live and visible in the scene tree
+    /// (false when null, freed, unloaded, or hidden by <see cref="LayerChanged"/>, <c>Visible = false</c>, or a hidden ancestor).
+    /// </summary>
+    public static bool IsViewShown(MovieDialog m) =>
+        m != null && IsInstanceValid(m) && m.Loaded && m.View is { } v && IsInstanceValid(v) && v.IsVisibleInTree();
+
+    /// <summary>
     /// The live movies' controllers (CUIService's dialog registry, m_mapDlg): a movie joins while the tree holds it
     /// and leaves when the tree drops it (the enter and exit below), so the always-on gate reads a list instead of
     /// walking the scene every frame. The head-up strips sit in it too and the gate's own dialog test keeps them
