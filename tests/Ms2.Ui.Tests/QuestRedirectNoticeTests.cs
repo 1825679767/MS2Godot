@@ -28,11 +28,13 @@ public class QuestRedirectNoticeTests
     {
         public readonly QuestBook Book = new();
         public readonly List<string> Log = new();
+        public readonly List<(string Text, int Kind, bool ChatLog)> Shown = new();
         public Rig(QuestTable table, int subScene, bool feature)
         {
             var state = new State();
             var n = new QuestNotices(table, Book, () => state)
             {
+                ShowNotice = (text, kind, chatLog) => Shown.Add((text, kind, chatLog)),
                 Notice = (text, kind) => Log.Add($"notice {kind} {text}"),
                 Banner = (t, s, ms) => Log.Add("banner"),
                 ChapterBookEnabled = () => false,
@@ -82,6 +84,7 @@ public class QuestRedirectNoticeTests
                 shown++;
                 string text = ClientFormat.Format(format, quests.QuestName(d.Id));
                 if (!got.SequenceEqual(new[] { "notice 3 " + text })) bad.Add($"{d.Id}: {string.Join("|", got)} want {text}");
+                if (!rig.Shown.SequenceEqual(new[] { (text, 3, false) })) bad.Add($"{d.Id}: ShowNotice mismatch (expected kind 3, log false)");
                 int at = rig.Log.FindIndex(l => l.StartsWith("notice 3 ")), reward = rig.Log.FindIndex(l => l is "exp" or "money" or "item");
                 if (reward >= 0 && reward < at) bad.Add($"{d.Id}: the notice comes after the reward toasts");
             }
@@ -119,6 +122,7 @@ public class QuestRedirectNoticeTests
                 var rig = new Rig(quests, scene, feature);
                 rig.Start(d.Id, d.Conditions.Count);
                 rig.Log.Clear();
+                rig.Shown.Clear();
                 rig.Complete(d.Id);
                 var got = rig.Redirects;
                 bool expect = want && scene == SubSceneId.Talk && feature;
@@ -127,6 +131,7 @@ public class QuestRedirectNoticeTests
                     if (scene == SubSceneId.Talk && feature) shown++;
                     string text = ClientFormat.Format(format, quests.QuestName(d.Id));
                     if (!got.SequenceEqual(new[] { "notice 3 " + text })) bad.Add($"{d.Id}: {string.Join("|", got)} want {text}");
+                    if (!rig.Shown.SequenceEqual(new[] { (text, 3, false) })) bad.Add($"{d.Id}: ShowNotice mismatch (expected kind 3, log false)");
                     int at = rig.Log.FindIndex(l => l.StartsWith("notice 3 ")), reward = rig.Log.FindIndex(l => l is "exp" or "money" or "item");
                     if (reward >= 0 && reward < at) bad.Add($"{d.Id}: the notice comes after the reward toasts");
                     int banner = rig.Log.IndexOf("banner");
