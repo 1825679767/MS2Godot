@@ -50,7 +50,21 @@ public partial class ExperimentalOptionsCheck : Node
 /// <summary>The check's driver, at the tree root.</summary>
 public partial class ExperimentalOptionsDriver : Node
 {
-    static readonly string[] Keys = { "day_night", "hdr_output", "path_tracing", "rt_shadows", "rt_ao", "fsr", "screenshot_png", "discord_presence", "discord_hide_map" };
+    static readonly string[] Keys = { "day_night", "hdr_output", "path_tracing", "rt_shadows", "rt_ao", "fsr", "screenshot_png", "bg_frame_limit_on", "discord_presence", "discord_hide_map" };
+    static readonly (string Key, int Changed, int Default)[] IntKeys =
+    {
+        ("frame_limit", 60, 0),
+        ("bg_frame_limit", 60, FrameLimiter.DefaultBgFps),
+        ("bg_volume", 25, FrameLimiter.DefaultBgVolume),
+        ("ui_scale", 150, GameOption.Interface.DefaultExperimentalScale),
+        ("hud_max_aspect", 16, 0),
+        ("camera_fov", 20, CameraOptions.DefaultExtraFovDeg),
+        ("camera_zoom_max", 175, CameraOptions.DefaultZoomMaxPercent),
+        ("fsr_sharpness", 7, RenderFilterOptions.DefaultFsrSharpnessSteps),
+        ("anisotropic", 16, RenderFilterOptions.DefaultAnisotropic),
+        ("screen_aa", RenderFilterOptions.ScreenAaSmaa, RenderFilterOptions.DefaultScreenAa),
+        ("view_distance", 0, ViewDistanceOptions.DefaultPercent),
+    };
     string shotDir;
     int failures;
     UiAssets assets;
@@ -89,9 +103,25 @@ public partial class ExperimentalOptionsDriver : Node
             on = cfg.GetValue("discord", discordKey).AsBool();
             return true;
         }
-        if (!cfg.HasSectionKey("render", key)) return false;
-        var v = cfg.GetValue("render", key);
+        string section = Settings.SectionOfKey(key);
+        if (!cfg.HasSectionKey(section, key)) return false;
+        var v = cfg.GetValue(section, key);
         on = key == "fsr" ? FsrScaling.IsOn(FsrScaling.Parse(v.AsString(), out _)) : v.AsBool();   // fsr is stored as a mode name
+        return true;
+    }
+
+    static bool StoredInt(string key, out int value)
+    {
+        var cfg = new ConfigFile();
+        value = 0;
+        string section = Settings.SectionOfKey(key);
+        if (cfg.Load(Settings.UserConfig) != Error.Ok || !cfg.HasSectionKey(section, key)) return false;
+        var v = cfg.GetValue(section, key);
+        if (key == "frame_limit") { value = FrameLimiter.ParseForeground(v.AsString(), out _); return true; }
+        if (key == "anisotropic") { var s = v.AsString().Trim().ToLowerInvariant().TrimEnd('x'); value = s is "off" or "0" ? 0 : int.TryParse(s, out int n) ? RenderFilterOptions.NormalizeAnisotropic(n) : RenderFilterOptions.DefaultAnisotropic; return true; }
+        if (key == "screen_aa") { value = v.AsString().Trim().ToLowerInvariant() switch { "smaa" => RenderFilterOptions.ScreenAaSmaa, "fxaa" => RenderFilterOptions.ScreenAaFxaa, _ => RenderFilterOptions.ScreenAaOff }; return true; }
+        if (key == "fsr_sharpness") { value = RenderFilterOptions.FsrSharpnessToSteps(FsrScaling.ParseSharpness(v.AsString(), out _)); return true; }
+        value = v.AsInt32();
         return true;
     }
 
@@ -103,9 +133,26 @@ public partial class ExperimentalOptionsDriver : Node
         "rt_shadows" => Settings.RtShadows,
         "fsr" => FsrScaling.IsOn(Settings.Fsr),
         "screenshot_png" => Settings.ScreenshotPng,
+        "bg_frame_limit_on" => Settings.BgFrameLimitOn,
         "discord_presence" => Settings.DiscordPresence,
         "discord_hide_map" => Settings.DiscordHideMap,
         _ => Settings.RtAo,
+    };
+
+    static int InForceInt(string key) => key switch
+    {
+        "frame_limit" => Settings.FrameLimit,
+        "bg_frame_limit" => Settings.BgFrameLimit,
+        "bg_volume" => Settings.BgVolume,
+        "ui_scale" => Settings.UiScale,
+        "hud_max_aspect" => Settings.HudMaxAspect,
+        "camera_fov" => Settings.CameraFovOffset,
+        "camera_zoom_max" => Settings.CameraZoomMax,
+        "fsr_sharpness" => RenderFilterOptions.FsrSharpnessToSteps(Settings.FsrSharpness),
+        "anisotropic" => Settings.AnisotropicLevel,
+        "screen_aa" => Settings.ScreenAaMode,
+        "view_distance" => Settings.ViewDistance,
+        _ => 0,
     };
 
     /// <summary>The option puts FSR 1 on the world's viewport at once (quality: 2/3 of the window), and off puts the engine's
@@ -130,7 +177,9 @@ public partial class ExperimentalOptionsDriver : Node
 
     static string SliderControl(string key) => ExperimentalOptionPage.Sliders.First(s => s.Key == key).Control;
 
-    static string Control(string key) => ExperimentalOptionPage.Options.First(o => o.Key == key).Control;
+    static string Control(string key) =>
+        ExperimentalOptionPage.Options.Where(o => o.Key == key).Select(o => o.Control).FirstOrDefault()
+        ?? ExperimentalOptionPage.IntOptions.First(o => o.Key == key).Control;
 
     static byte[] OptionFile() => System.IO.File.Exists(GameOptions.FilePath) ? System.IO.File.ReadAllBytes(GameOptions.FilePath) : System.Array.Empty<byte>();
 
@@ -182,6 +231,58 @@ public partial class ExperimentalOptionsDriver : Node
             if (key == "fsr") FsrApplied(where, on);
             if (!Stored(key, out bool s) || s != on) Fail($"{where}: settings.cfg [render] {key} is {(Stored(key, out _) ? s.ToString() : "missing")}, not {on}");
         }
+    }
+
+    void CheckStoredInts(string where, bool changed)
+    {
+        foreach (var (key, ch, def) in IntKeys)
+        {
+            int want = changed ? ch : def;
+            if (InForceInt(key) != want) Fail($"{where}: {key} in force is {InForceInt(key)}, not {want}");
+            if (!StoredInt(key, out int s) || s != want) Fail($"{where}: settings.cfg [{Settings.SectionOfKey(key)}] {key} is {(StoredInt(key, out _) ? s.ToString() : "missing")}, not {want}");
+        }
+        int wantFps = changed ? 60 : 0;
+        if (Engine.MaxFps != wantFps) Fail($"{where}: Engine.MaxFps is {Engine.MaxFps}, not {wantFps}");
+        int wantBgVol = changed ? 25 : FrameLimiter.DefaultBgVolume;
+        if (SoundMix.Shared.BackgroundVolumePercent != wantBgVol) Fail($"{where}: SoundMix.BackgroundVolumePercent is {SoundMix.Shared.BackgroundVolumePercent}, not {wantBgVol}");
+        var vp = GetTree().Root;
+        var wantAniso = changed ? Viewport.AnisotropicFiltering.Anisotropy16X : Viewport.AnisotropicFiltering.Anisotropy4X;
+        if (vp.AnisotropicFilteringLevel != wantAniso) Fail($"{where}: AnisotropicFilteringLevel is {vp.AnisotropicFilteringLevel}, not {wantAniso}");
+        var wantAa = changed ? Viewport.ScreenSpaceAAEnum.Smaa : Viewport.ScreenSpaceAAEnum.Disabled;
+        if (vp.ScreenSpaceAA != wantAa) Fail($"{where}: ScreenSpaceAA is {vp.ScreenSpaceAA}, not {wantAa}");
+        if (changed && !Mathf.IsEqualApprox(vp.FsrSharpness, 0.7f)) Fail($"{where}: FsrSharpness is {vp.FsrSharpness}, not 0.7");
+    }
+
+    static void SetInts(Ms2.Ui.Hud.GameOptionController c)
+    {
+        c.SetSelectedIndex(Control("frame_limit"), FrameLimiter.PresetIndexOf(60));
+        c.SetSelectedIndex(Control("bg_frame_limit"), FrameLimiter.BgPresetIndexOf(60));
+        c.SetValue(Control("bg_volume"), 25f);
+        c.SetValue(Control("ui_scale"), 150f);
+        c.SetSelectedIndex(Control("hud_max_aspect"), 2);
+        c.SetValue(Control("camera_fov"), 20f);
+        c.SetValue(Control("camera_zoom_max"), 175f);
+        c.SetValue(Control("fsr_sharpness"), 7f);
+        c.SetSelectedIndex(Control("anisotropic"), 4);
+        c.SetSelectedIndex(Control("screen_aa"), 1);
+        c.SetSelectedIndex(Control("view_distance"), 4);
+    }
+
+    void CheckShownInts(string where, FrontEndOptions o, bool changed)
+    {
+        var c = o.Host.Movie;
+        void Eq(string key, int? got, int want) { if (got != want) Fail($"{where}: {key} shows {got}, not {want}"); }
+        Eq("frame_limit", c.GetSelectedIndex(Control("frame_limit")), changed ? FrameLimiter.PresetIndexOf(60) : 0);
+        Eq("bg_frame_limit", c.GetSelectedIndex(Control("bg_frame_limit")), changed ? FrameLimiter.BgPresetIndexOf(60) : FrameLimiter.BgPresetIndexOf(FrameLimiter.DefaultBgFps));
+        Eq("bg_volume", (int?)System.MathF.Round(c.GetValue(Control("bg_volume")) ?? -1f), changed ? 25 : FrameLimiter.DefaultBgVolume);
+        Eq("ui_scale", (int?)System.MathF.Round(c.GetValue(Control("ui_scale")) ?? -1f), changed ? 150 : 100);
+        Eq("hud_max_aspect", c.GetSelectedIndex(Control("hud_max_aspect")), changed ? 2 : 0);
+        Eq("camera_fov", (int?)System.MathF.Round(c.GetValue(Control("camera_fov")) ?? -999f), changed ? 20 : 0);
+        Eq("camera_zoom_max", (int?)System.MathF.Round(c.GetValue(Control("camera_zoom_max")) ?? -1f), changed ? 175 : 100);
+        Eq("fsr_sharpness", (int?)System.MathF.Round(c.GetValue(Control("fsr_sharpness")) ?? -1f), changed ? 7 : RenderFilterOptions.DefaultFsrSharpnessSteps);
+        Eq("anisotropic", c.GetSelectedIndex(Control("anisotropic")), changed ? 4 : 2);
+        Eq("screen_aa", c.GetSelectedIndex(Control("screen_aa")), changed ? 1 : 0);
+        Eq("view_distance", c.GetSelectedIndex(Control("view_distance")), changed ? 4 : 0);
     }
 
     void CheckShown(string where, FrontEndOptions o, IReadOnlyDictionary<string, bool> want)
@@ -264,11 +365,12 @@ public partial class ExperimentalOptionsDriver : Node
             else if (lockReason != null) Fail($"{opt.Key} is greyed on this machine: {lockReason}");
         }
 
-        // every choice on + HDR sliders adjusted, OK
+        // every choice on + HDR sliders & int settings changed, OK
         var allOn = Keys.ToDictionary(k => k, _ => true);
         foreach (var k in Keys) c.SetSelected(Control(k), true);
         c.SetValue(SliderControl("hdr_peak_nits"), 1400f);
         c.SetValue(SliderControl("hdr_paper_white_nits"), 260f);
+        SetInts(c);
         c.OnCallback("OnSave", System.Array.Empty<object>());
         CheckStored("OK", allOn);
         bool hasPk = StoredNumber("hdr_peak_nits", out float pk);
@@ -277,6 +379,7 @@ public partial class ExperimentalOptionsDriver : Node
         bool hasPw = StoredNumber("hdr_paper_white_nits", out float pw);
         if (Settings.HdrPaperWhiteNits != 260f || !hasPw || pw != 260f)
             Fail($"OK: hdr_paper_white_nits in force={Settings.HdrPaperWhiteNits}, stored={(hasPw ? pw.ToString() : "missing")}, want 260");
+        CheckStoredInts("OK", true);
         PathTracingStays("OK", true);
         if (!OptionFile().SequenceEqual(optionFile)) Fail("OK with only our page changed rewrote the option file with other bytes");
         await Close("OK", o);
@@ -289,27 +392,33 @@ public partial class ExperimentalOptionsDriver : Node
         CheckShown("reopen", o, allOn);
         if (c.GetValue(SliderControl("hdr_peak_nits")) != 1400f) Fail($"reopen: hdr_peak_nits shows {c.GetValue(SliderControl("hdr_peak_nits"))}, want 1400");
         if (c.GetValue(SliderControl("hdr_paper_white_nits")) != 260f) Fail($"reopen: hdr_paper_white_nits shows {c.GetValue(SliderControl("hdr_paper_white_nits"))}, want 260");
+        CheckShownInts("reopen", o, true);
         c.SetSelected(Control("rt_shadows"), false);
         c.SetValue(SliderControl("hdr_peak_nits"), 1800f);
+        c.SetValue(Control("camera_fov"), 5f);
         await Close("cancel", o);
         CheckStored("cancel", allOn);
         if (Settings.HdrPeakNits != 1400f) Fail($"cancel: hdr_peak_nits changed to {Settings.HdrPeakNits}, want 1400");
+        CheckStoredInts("cancel", true);
 
-        // Reset (this page), OK: all off and sliders back to defaults
+        // Reset (this page), OK: all off and sliders/ints back to defaults
         o = await OpenDialog("reset");
         if (o == null) { Done(null); return; }
         c = o.Host.Movie;
         await Select(o, 5);
         CheckShown("after cancel", o, allOn);
+        CheckShownInts("after cancel", o, true);
         o.Dialog.ResetPages(1);
         var allOff = Keys.ToDictionary(k => k, _ => false);
         CheckShown("reset", o, allOff);
         if (c.GetValue(SliderControl("hdr_peak_nits")) != HdrDisplay.DefaultPeakNits) Fail($"reset: hdr_peak_nits shows {c.GetValue(SliderControl("hdr_peak_nits"))}, want {HdrDisplay.DefaultPeakNits}");
         if (c.GetValue(SliderControl("hdr_paper_white_nits")) != HdrDisplay.DefaultPaperWhiteNits) Fail($"reset: hdr_paper_white_nits shows {c.GetValue(SliderControl("hdr_paper_white_nits"))}, want {HdrDisplay.DefaultPaperWhiteNits}");
+        CheckShownInts("reset", o, false);
         c.OnCallback("OnSave", System.Array.Empty<object>());
         CheckStored("reset", allOff);
         if (Settings.HdrPeakNits != HdrDisplay.DefaultPeakNits || Settings.HdrPaperWhiteNits != HdrDisplay.DefaultPaperWhiteNits)
             Fail($"reset save: peak={Settings.HdrPeakNits} paperWhite={Settings.HdrPaperWhiteNits}");
+        CheckStoredInts("reset", false);
         PathTracingStays("reset", false);
         if (!OptionFile().SequenceEqual(optionFile)) Fail("the reset's OK rewrote the option file with other bytes");
         await Close("reset", o);

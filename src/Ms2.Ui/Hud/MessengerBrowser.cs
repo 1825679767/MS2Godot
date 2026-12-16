@@ -1144,7 +1144,7 @@ public sealed class MessengerBrowser
         ReportLine(name, html, kind);
         // Do not echo the local player's own chat lines (e.g. echoed party chat) back to accessibility TTS listeners
         bool isOwn = (charId != 0 && LocalCharacterId() == charId)
-            || (!string.IsNullOrEmpty(c.LocalName) && string.Equals(name, c.LocalName, StringComparison.Ordinal));
+            || (!string.IsNullOrEmpty(localName) && string.Equals(name, localName, StringComparison.Ordinal));
         if (!isOwn) UserChatReceived?.Invoke(type, name, text);
     }
 

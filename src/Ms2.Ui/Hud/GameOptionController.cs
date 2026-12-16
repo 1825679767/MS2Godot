@@ -135,11 +135,11 @@ public sealed class GameOptionController : UiController, IOptionTab
     public AsObject OwnTab => ownTab;
 
     // Placement in the tab, from the Graphics tab: section headers at x 16 (its header texts), section lines at its line's
-    // x and scale, check boxes at its check boxes' x and scale, dropdowns at DropdownX alongside their label. The steps
-    // follow its spacing: line to header 9, header to control 29 (header 93, check 143 less the slider row), control to
-    // control 32, last control to line 31.
-    const double FirstHeaderY = 14, LineToHeader = 9, HeaderToCheck = 29, CheckToNote = 27, ChoiceToNote = 32,
-        ButtonToNote = 34, NoteToCheck = 30, LabelToSlider = 22, SliderToNote = 28, LastRowToLine = 31, NoteX = 46, DropdownX = 220;
+    // x and scale, check boxes at its check boxes' x and scale, dropdowns at DropdownX alongside their label. Dropdowns
+    // and sliders follow the Graphics tab's templates; the steps follow its spacing.
+    const double FirstHeaderY = 14, LineToHeader = 9, HeaderToCheck = 29, CheckToNote = 27, ChoiceToNote = 34,
+        ButtonToNote = 34, NoteToCheck = 30, LabelToSlider = 22, SliderToNote = 28, LastRowToLine = 31, NoteX = 46,
+        DropdownX = 220, ControlRightX = 185, CustomInputX = 395, SliderValueX = 390;
 
     static readonly string[] DropdownTemplateProps =
     {
@@ -153,8 +153,8 @@ public sealed class GameOptionController : UiController, IOptionTab
     internal static string DropdownMenuDirection(double rowY) => rowY > 300 ? "up" : "down";
 
     /// <summary>Builds our own tab: a GameOptionTab (the class every page of the dialog has) with the Graphics tab's section
-    /// header text, section line, check box, slider and dropdown, placed as that tab places them, then shows it (updateTab),
-    /// which runs the tab's OnTabInit.</summary>
+    /// header text, section line, check box, dropdown, slider, text input and button, placed as that tab places them, then
+    /// shows it (updateTab), which runs the tab's OnTabInit.</summary>
     void BuildOwnTab()
     {
         var e = Host.Entity;
@@ -163,16 +163,22 @@ public sealed class GameOptionController : UiController, IOptionTab
             return;
         // the Graphics group's tab: its parts are the templates; the Interface tab's reset button (or dialog's m_apply) is the button template
         var graphic = (tabs.Items.ElementAtOrDefault(1) as AsArray)?.Items.ElementAtOrDefault(0) as AsDisplayObject;
-        AsTextField header = null; AsDisplayObject line = null, check = null, slider = null, dropdown = null, button = null;
+        AsTextField header = null; AsDisplayObject line = null, check = null, slider = null, dropdown = null, input = null, button = null;
         if (graphic != null)
             for (int i = 0, n = Rt.ToInt32(Host.Get(graphic, "numChildren")); i < n; i++)
             {
                 var c = Host.Invoke(graphic, "getChildAt", (double)i) as AsDisplayObject;
                 if (c is AsTextField t && (string)(t.Symbol?["text"] as System.Text.Json.Nodes.JsonObject)?["initial"] == "$s_gameoption_effectStep") header = t;
                 else if (c?.Class.Name == "bg_inven_line" && line == null) line = c;
-                else if (c != null && Rt.ToString(Host.Get(c, "name")) == "m_vsync") check = c;
-                else if (c != null && Rt.ToString(Host.Get(c, "name")) == "m_effectStep") slider = c;
-                else if (c != null && Rt.ToString(Host.Get(c, "name")) == "m_shadow") dropdown = c;
+                else if (c != null)
+                {
+                    var nm = Rt.ToString(Host.Get(c, "name"));
+                    if (nm == "m_vsync") check = c;
+                    else if (nm == "m_shadow") dropdown = c;
+                    else if (nm == "m_effectStep") slider = c;
+                    else if (nm == "m_quality" && slider == null) slider = c;
+                    else if (nm == "m_customInput") input = c;
+                }
             }
         if (tabs.Items.ElementAtOrDefault(0) is AsArray gameGroup)
         {
@@ -195,7 +201,7 @@ public sealed class GameOptionController : UiController, IOptionTab
         if (tab == null) return;
         ownChildren.Clear();
         ownSliderDirty = false;
-        AsTextField Text(string name, string text, double y)
+        AsTextField Text(string name, string text, double y, double? x = null)
         {
             if (New("flash.text.TextField") is not AsTextField f) return null;
             f.FromSymbol(header.Symbol);
@@ -205,7 +211,7 @@ public sealed class GameOptionController : UiController, IOptionTab
                 ownChildren[name] = f;
             }
             Host.Set(f, "text", text ?? "");
-            Host.Set(f, "x", Rt.ToNumber(Host.Get(header, "x")));
+            Host.Set(f, "x", x ?? Rt.ToNumber(Host.Get(header, "x")));
             Host.Set(f, "y", y);
             Host.Invoke(tab, "addChild", f);
             return f;
@@ -245,7 +251,8 @@ public sealed class GameOptionController : UiController, IOptionTab
                     y += CheckToNote;
                     break;
                 case OwnRowKind.Slider:
-                    if (Text(ExperimentalOptionPage.LabelName(row.Name), row.Text, y) is { } slbl) Host.Set(slbl, "x", lastX);
+                    Text(ExperimentalOptionPage.LabelName(row.Name), row.Text, y, lastX);
+                    Text(ExperimentalOptionPage.ValueName(row.Name), "", y, SliderValueX);
                     y += LabelToSlider;
                     if (slider != null && New(slider.Class.Name) is { } s)
                     {
@@ -255,6 +262,8 @@ public sealed class GameOptionController : UiController, IOptionTab
                         Host.Set(s, "y", y);
                         Host.Set(s, "scaleX", Rt.ToNumber(Host.Get(slider, "scaleX")));
                         Host.Set(s, "scaleY", Rt.ToNumber(Host.Get(slider, "scaleY")));
+                        foreach (var prop in new[] { "offsetLeft", "offsetRight", "showSnapping", "snapping", "snappingObject" })
+                            if (Host.Get(slider, prop) is { } sv && !Rt.IsNullish(sv)) Host.Set(s, prop, sv);
                         Host.Set(s, "maximum", (double)row.Max);
                         Host.Set(s, "minimum", (double)row.Min);
                         if (row.Step > 0f)
@@ -275,6 +284,7 @@ public sealed class GameOptionController : UiController, IOptionTab
                     {
                         string actionName = row.Name;
                         Host.Set(b, "name", actionName);
+                        ownChildren[actionName] = b;
                         Host.Set(b, "x", lastX);
                         Host.Set(b, "y", y);
                         double bw = Rt.ToNumber(Host.Get(button, "width"));
@@ -287,10 +297,10 @@ public sealed class GameOptionController : UiController, IOptionTab
                     y += ButtonToNote;
                     break;
                 case OwnRowKind.Choice:
-                    double ddX = DropdownX;
-                    if (Text(row.Name + "Label", row.Text, y + 4) is { } lbl)
+                    bool hasSecondary = !string.IsNullOrEmpty(row.SecondaryName);
+                    double ddX = hasSecondary ? ControlRightX : DropdownX;
+                    if (Text(ExperimentalOptionPage.LabelName(row.Name), row.Text, y + 4, lastX) is { } lbl && !hasSecondary)
                     {
-                        Host.Set(lbl, "x", lastX);
                         double tw = Rt.ToNumber(Host.Get(lbl, "textWidth"));
                         if (!double.IsNaN(tw) && tw > 0) ddX = Math.Max(ddX, lastX + Math.Ceiling(tw) + 16);
                     }
@@ -313,8 +323,11 @@ public sealed class GameOptionController : UiController, IOptionTab
                             Host.Set(dd, "dropdownAni", ani.Class.Name);
                         Host.Set(dd, "menuDirection", DropdownMenuDirection(y));
                         Host.Set(dd, "menuMargin", 1);
-                        double ddW = Rt.ToNumber(Host.Get(dropdown, "width"));
-                        Host.Set(dd, "width", Math.Max(double.IsNaN(ddW) ? 0 : ddW, 210));
+                        if (!hasSecondary)
+                        {
+                            double ddW = Rt.ToNumber(Host.Get(dropdown, "width"));
+                            Host.Set(dd, "width", Math.Max(double.IsNaN(ddW) ? 0 : ddW, 210));
+                        }
                         Host.Set(dd, "menuRowCount", (uint)Math.Clamp(row.Items?.Length ?? 1, 1, 8));
                         Host.Set(dd, "enabled", true);
                         Host.Set(dd, "visible", true);
@@ -328,6 +341,18 @@ public sealed class GameOptionController : UiController, IOptionTab
                         Host.Set(dd, "selectedIndex", 0);
                         Host.Invoke(tab, "addChild", dd);
                         Host.Invoke(dd, "validateNow");
+                    }
+                    if (hasSecondary && input != null && New(input.Class.Name) is { } ti)
+                    {
+                        Host.Set(ti, "name", row.SecondaryName);
+                        ownChildren[row.SecondaryName] = ti;
+                        Host.Set(ti, "x", CustomInputX);
+                        Host.Set(ti, "y", y);
+                        Host.Set(ti, "scaleX", Rt.ToNumber(Host.Get(input, "scaleX")));
+                        Host.Set(ti, "scaleY", Rt.ToNumber(Host.Get(input, "scaleY")));
+                        Host.Set(ti, "maxChars", 4);
+                        Host.Set(ti, "restrict", "0-9");
+                        Host.Invoke(tab, "addChild", ti);
                     }
                     y += ChoiceToNote;
                     break;

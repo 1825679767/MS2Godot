@@ -9,6 +9,7 @@ namespace Ms2.Ui.Hud;
 public sealed class UgcCubeNoticePopupController : UiController
 {
     public override string Movie => "uiugccubenoticepopup";
+    public override bool FullViewportOverlay => true;
     protected override string EntityMethod => "setText";
     protected override bool IsDialog => false;
     public override int LoadLayer => CommonDepth.ChatBalloon;   // LoadSwf(7)

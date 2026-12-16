@@ -166,7 +166,11 @@ public partial class CharacterListScene : LobbyFieldScene
     {
         Settings.StreamerModeChanged -= OnStreamerModeChanged;
         if (controller != null && carried != controller) SaveOrder(controller);
-        if (layer != null) GetViewport().SizeChanged -= QueueRelayout;
+        if (layer != null)
+        {
+            GetViewport().SizeChanged -= QueueRelayout;
+            UiScale.Changed -= QueueRelayout;
+        }
         Net.ProfileImageService.Images.Ready -= ProfileImageReady;
         base._ExitTree();
     }
@@ -236,6 +240,7 @@ public partial class CharacterListScene : LobbyFieldScene
         // the client sizes every movie to the back buffer: on a window resize the open dialogs align again
         // (UIDialog::vfunc_43 -> alignment), as on the login screen
         GetViewport().SizeChanged += QueueRelayout;
+        UiScale.Changed += QueueRelayout;
     }
 
     bool relayoutQueued;

@@ -228,14 +228,15 @@ public partial class GameFlow : Node
         {
             DisplayNative.RestoreDisplayMode();
         }
-        else if (what == NotificationApplicationFocusIn || what == NotificationApplicationFocusOut)
+        else if (what == NotificationApplicationFocusIn || what == NotificationApplicationFocusOut
+            || what == NotificationWMWindowFocusIn || what == NotificationWMWindowFocusOut)
         {
-            bool focused = what == NotificationApplicationFocusIn;
-            TabOutAlertHost.SetFocused(focused);
-            SoundBuses.AppFocus(focused);   // WM_ACTIVATEAPP's sound side (windowservice.cpp:801-831)
+            bool focused = what == NotificationApplicationFocusIn || what == NotificationWMWindowFocusIn;
+            bool minimized = DisplayServer.GetName() != "headless" && DisplayServer.WindowGetMode() == DisplayServer.WindowMode.Minimized;
+            TabOutAlertHost.SetFocused(focused && !minimized);
+            RendererSettings.SetWindowActivity(focused, minimized);
+            SoundBuses.AppFocus(focused && !minimized);   // WM_ACTIVATEAPP's sound side (windowservice.cpp:801-831)
         }
-        else if (what == NotificationWMWindowFocusIn || what == NotificationWMWindowFocusOut)
-            TabOutAlertHost.SetFocused(what == NotificationWMWindowFocusIn);
     }
 
     public override void _ExitTree()

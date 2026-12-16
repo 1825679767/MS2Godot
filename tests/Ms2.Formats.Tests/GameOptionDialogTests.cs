@@ -264,6 +264,7 @@ public class GameOptionDialogTests
             {
                 "path_tracing" or "update_check" => "Applies after a restart.",
                 "fsr" or "hdr_output" or "remember_utility_panels" or "streamer_mode"
+                    or "bg_frame_limit_on"
                     or "tts" or "tts_notices" or "tts_chat" or "readable_font" or "reduce_flashing"
                     or "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file"
                     or "screenshot_png" or "original_hit_shake" or "buff_expiring_pulse" or "damage_number_spread"
@@ -1492,7 +1493,8 @@ public class GameOptionDialogTests
             { gameDir = System.IO.Path.Combine(d.FullName, "game"); break; }
         if (gameDir == null) Assert.Ignore("source tree not found");
         string src = System.IO.File.ReadAllText(System.IO.Path.Combine(gameDir, file));
-        Assert.That(src, Does.Contain("UiScale.MovieScale(size.X)"));
+        Assert.That(src, Does.Contain("UiScale.MovieScale(size)"));
+        Assert.That(src, Does.Not.Contain("UiScale.MovieScale(size.X)"), "must pass full size for height-aware ultrawide floor");
         Assert.That(src, Does.Not.Contain("UiScale.ViewportFactor(size.X)"), "no movie scale without the option");
     }
 

@@ -52,6 +52,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
 
     public bool Get(string key) => key switch
     {
+        "bg_frame_limit_on" => Settings.BgFrameLimitOn,
         "day_night" => Settings.DayNight,
         "hdr_output" => Settings.HdrOutput,
         "path_tracing" => Settings.PathTracingNextStart,   // the stored value; the run keeps the one it started with
@@ -99,10 +100,30 @@ public sealed class ExperimentalOptions : IExperimentalStore
         _ => throw new ArgumentException("no experimental slider " + key),
     };
 
+    public int GetInt(string key) => key switch
+    {
+        "frame_limit" => Settings.FrameLimit,
+        "bg_frame_limit" => Settings.BgFrameLimit,
+        "bg_volume" => Settings.BgVolume,
+        "ui_scale" => Settings.UiScale,
+        "hud_max_aspect" => Settings.HudMaxAspect,
+        "camera_fov" => Settings.CameraFovOffset,
+        "camera_zoom_max" => Settings.CameraZoomMax,
+        "fsr_sharpness" => RenderFilterOptions.FsrSharpnessToSteps(Settings.FsrSharpness),
+        "anisotropic" => Settings.AnisotropicLevel,
+        "screen_aa" => Settings.ScreenAaMode,
+        "view_distance" => Settings.ViewDistance,
+        _ => throw new ArgumentException("no experimental int option " + key),
+    };
+
     void Set(string key, bool on)
     {
         switch (key)
         {
+            case "bg_frame_limit_on":
+                Settings.BgFrameLimitOn = on;
+                RendererSettings.ApplyFrameLimit();
+                break;
             case "day_night": Settings.DayNight = on; break;
             case "hdr_output":
                 Settings.HdrOutput = on;
@@ -163,6 +184,57 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "hdr_paper_white_nits":
                 Settings.HdrPaperWhiteNits = value;
                 HdrOutput.Apply();
+                break;
+        }
+    }
+
+    void SetInt(string key, int value)
+    {
+        switch (key)
+        {
+            case "frame_limit":
+                Settings.FrameLimit = value;
+                RendererSettings.ApplyFrameLimit();
+                break;
+            case "bg_frame_limit":
+                Settings.BgFrameLimit = value;
+                RendererSettings.ApplyFrameLimit();
+                break;
+            case "bg_volume":
+                Settings.BgVolume = value;
+                SoundBuses.ApplyBackgroundAudio();
+                break;
+            case "ui_scale":
+                Settings.UiScale = value;
+                UiScale.SetExtraScale(value);
+                break;
+            case "hud_max_aspect":
+                Settings.HudMaxAspect = value;
+                UiScale.SetHudMaxAspect(value);
+                break;
+            case "camera_fov":
+                Settings.CameraFovOffset = value;
+                Field.Active?.ApplyExperimentalCamera();
+                break;
+            case "camera_zoom_max":
+                Settings.CameraZoomMax = value;
+                Field.Active?.ApplyExperimentalCamera();
+                break;
+            case "fsr_sharpness":
+                Settings.FsrSharpness = RenderFilterOptions.StepsToFsrSharpness(value);
+                RendererSettings.ApplyFsr();
+                break;
+            case "anisotropic":
+                Settings.AnisotropicLevel = value;
+                RendererSettings.ApplyAnisotropic();
+                break;
+            case "screen_aa":
+                Settings.ScreenAaMode = value;
+                RendererSettings.ApplyScreenAa();
+                break;
+            case "view_distance":
+                Settings.ViewDistance = value;
+                Field.Active?.ApplyViewDistance();
                 break;
         }
     }
@@ -237,7 +309,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         {
             "path_tracing" when !PathTracingDevice() => "Needs an NVIDIA GPU with ray tracing.",
             "rt_shadows" or "rt_ao" when !RayQueryDevice() => "Needs a GPU with ray queries.",
-            "fsr" when PathTracer.Active => "Off while path tracing runs.",
+            "fsr" or "fsr_sharpness" when PathTracer.Active => "Off while path tracing runs.",
             _ => null,
         };
     }
@@ -390,10 +462,11 @@ public sealed class ExperimentalOptions : IExperimentalStore
             {
                 // fsr stores a mode, not a flag. Only a switched row is saved: switched on writes quality, switched off writes off.
                 // A row that stays checked is not written, so a mode the file names (performance...) is kept.
-                cfg.SetValue("render", key, on ? FsrScaling.Name(FsrScaling.Quality) : "off");
+                cfg.SetValue(Settings.SectionOfKey(key), key, on ? FsrScaling.Name(FsrScaling.Quality) : "off");
             }
             else if (key == "remember_utility_panels") cfg.SetValue("ui", key, on);
-            else cfg.SetValue(SectionOf(key), key, on);
+            else if (SectionOf(key) is var sec && sec != "render") cfg.SetValue(sec, key, on);
+            else cfg.SetValue(Settings.SectionOfKey(key), key, on);
             GD.Print($"options: experimental {key} {(on ? "on" : "off")}");
         }
         if (discordChanged) DiscordPresence.ApplySettings();
@@ -448,6 +521,25 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 case "text_size": Settings.TextSize = Ms2.Ui.Accessibility.TextSizePolicy.ParsePercent(val); break;
             }
             GD.Print($"options: experimental {key} '{val}'");
+        }
+        var err = cfg.Save(Settings.UserConfig);
+        if (err != Error.Ok) GD.PushWarning($"options: {Settings.UserConfig} not saved ({err})");
+    }
+
+    public void SaveInts(IReadOnlyList<KeyValuePair<string, int>> values)
+    {
+        var cfg = new ConfigFile();
+        cfg.Load(Settings.UserConfig);
+        foreach (var (key, value) in values)
+        {
+            string section = Settings.SectionOfKey(key);
+            if (key == "frame_limit") cfg.SetValue(section, key, value <= 0 ? "off" : value.ToString());
+            else if (key == "anisotropic") cfg.SetValue(section, key, RenderFilterOptions.AnisotropicConfigText(value));
+            else if (key == "screen_aa") cfg.SetValue(section, key, RenderFilterOptions.ScreenAaConfigName(value));
+            else if (key == "fsr_sharpness") cfg.SetValue(section, key, RenderFilterOptions.FsrSharpnessConfigText(value));
+            else cfg.SetValue(section, key, value);
+            SetInt(key, value);
+            GD.Print($"options: experimental {key} {value}");
         }
         var err = cfg.Save(Settings.UserConfig);
         if (err != Error.Ok) GD.PushWarning($"options: {Settings.UserConfig} not saved ({err})");

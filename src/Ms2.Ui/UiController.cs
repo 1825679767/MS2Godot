@@ -156,6 +156,10 @@ public abstract class UiController
     /// uiservice.cpp:1001). The ctors that set it override this.</summary>
     public virtual bool NotClosable => false;
 
+    /// <summary>True for full-screen movies (loading screen, screen masks, cut-scene overlays) that must always span the
+    /// entire viewport even when an ultrawide HUD horizontal safe-zone is active.</summary>
+    public virtual bool FullViewportOverlay => false;
+
     /// <summary>UIDialog IsFlagSet(2): <c>CloseClosableDialogs</c> skips the dialog (uiservice.cpp:1503). Only UIDPSDialog's ctor sets it
     /// (uidpsdialog.cpp:66), so every other dialog is closed by the leave of the game scene.</summary>
     public virtual bool KeptAtSceneLeave => false;

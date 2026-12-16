@@ -33,12 +33,40 @@ public static class RendererSettings
         if (world != null) world.Msaa3D = Msaa(fbMode);
     }
 
-    /// <summary>The window's vsync. With vsync on the client also clears its frame limit (COptimizer::ClearFrameLimit,
-    /// ms2renderservice.cpp:607-609); the game has no frame limit to clear (only the perf runs set Engine.MaxFps).</summary>
+    /// <summary>The window's vsync. In the client vsync clears COptimizer's frame limit (ms2renderservice.cpp:607-609); here
+    /// the player's explicit frame limit option stays governed by <see cref="ApplyFrameLimit"/>.</summary>
     public static void ApplyVsync(bool on)
     {
         if (DisplayServer.GetName() == "headless") return;
         DisplayServer.WindowSetVsyncMode(on ? DisplayServer.VSyncMode.Enabled : DisplayServer.VSyncMode.Disabled);
+    }
+
+    static bool windowFocused = true, windowMinimized;
+    static int? perfFpsOverride;
+
+    /// <summary>Records the perf benchmark FPS cap (MS2_PERF_MAXFPS) so user/background caps never override perf runs.</summary>
+    public static void SetPerfFpsOverride(int fps)
+    {
+        perfFpsOverride = fps;
+        ApplyFrameLimit();
+    }
+
+    /// <summary>Updates window focus / minimized state and applies the foreground or background frame limit at once.</summary>
+    public static void SetWindowActivity(bool focused, bool minimized)
+    {
+        if (windowFocused == focused && windowMinimized == minimized) return;
+        windowFocused = focused;
+        windowMinimized = minimized;
+        ApplyFrameLimit();
+    }
+
+    /// <summary>Applies <see cref="FrameLimiter.EffectiveMaxFps"/> to <see cref="Engine.MaxFps"/> (zero allocation).</summary>
+    public static void ApplyFrameLimit()
+    {
+        int target = FrameLimiter.EffectiveMaxFps(
+            Settings.FrameLimit, Settings.BgFrameLimitOn, Settings.BgFrameLimit,
+            windowFocused, windowMinimized, perfFpsOverride);
+        if (Engine.MaxFps != target) Engine.MaxFps = target;
     }
 
     /// <summary>The size the 3D world is drawn at in <paramref name="parent"/>: the window's size, scaled down while FSR is on.
@@ -86,6 +114,20 @@ public static class RendererSettings
     }
     static bool fsrIgnoredLogged;
 
+    /// <summary>Applies <see cref="Settings.Anisotropic"/> to the world viewport at once.</summary>
+    public static void ApplyAnisotropic(Viewport vp = null)
+    {
+        vp ??= Root;
+        if (vp != null) vp.AnisotropicFilteringLevel = Settings.Anisotropic;
+    }
+
+    /// <summary>Applies <see cref="Settings.ScreenAa"/> to the world viewport at once.</summary>
+    public static void ApplyScreenAa(Viewport vp = null)
+    {
+        vp ??= Root;
+        if (vp != null) vp.ScreenSpaceAA = Settings.ScreenAa;
+    }
+
     static readonly StringName CbModeParam = "ms2_cb_mode";
 
     /// <summary>Pushes <see cref="Settings.ColourBlind"/> to the global shader uniform <c>ms2_cb_mode</c> (used only by
@@ -110,10 +152,12 @@ public static class RendererSettings
         root.ScreenSpaceAA = Settings.ScreenAa;
         ApplyFsr(root);
         HdrOutput.Apply(root);
+        ApplyFrameLimit();
         ApplyColourBlind();
         GD.Print($"renderer: multisampling {g.MultisamplingIndex} ({root.Msaa3D}), vsync {(g.Vsync ? "on" : "off")}, " +
                  $"anisotropic {root.AnisotropicFilteringLevel}, screen aa {root.ScreenSpaceAA}, " +
                  $"3D scale {(root.Scaling3DMode == Viewport.Scaling3DModeEnum.Fsr ? $"fsr {FsrScaling.Name(root.Scaling3DScale)} sharpness {root.FsrSharpness}" : "off")}, " +
-                 $"hdr {(HdrOutput.Active ? $"on (maxLinear {HdrOutput.MaxLinear:F2})" : Settings.HdrOutput ? "requested (sdr fallback)" : "off")}");
+                 $"hdr {(HdrOutput.Active ? $"on (maxLinear {HdrOutput.MaxLinear:F2})" : Settings.HdrOutput ? "requested (sdr fallback)" : "off")}, " +
+                 $"max fps {(Engine.MaxFps > 0 ? Engine.MaxFps.ToString() : "off")}");
     }
 }

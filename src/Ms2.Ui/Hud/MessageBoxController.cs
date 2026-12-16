@@ -206,6 +206,7 @@ public static class MessageBoxQueue
 public sealed class MessageBoxController : UiController
 {
     public override string Movie => "uimessagebox";
+    public override bool FullViewportOverlay => true;
     protected override string EntityMethod => "closeCurrent";
     protected override bool IsDialog => false;
     public override int LoadLayer => CommonDepth.Dialog;   // m_2c = 25 (uimessagebox.cpp:374)

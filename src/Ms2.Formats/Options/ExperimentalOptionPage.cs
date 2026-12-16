@@ -4,16 +4,18 @@ namespace Ms2.Formats.Options;
 /// check box (its <see cref="Name"/> is the control's instance name, its <see cref="Text"/> the label), a choice dropdown
 /// (its <see cref="Name"/> is the dropdown's instance name, <see cref="Text"/> the label, <see cref="Items"/> the static
 /// entries or null when supplied dynamically by <see cref="IExperimentalStore.Choices"/> or
-/// <see cref="IExperimentalStore.ChoicesOf"/>), a slider (with <see cref="Min"/>, <see cref="Max"/> and <see cref="Step"/>),
+/// <see cref="IExperimentalStore.ChoicesOf"/>, with optional companion custom text input <see cref="SecondaryName"/>),
+/// a slider (with <see cref="Min"/>, <see cref="Max"/> and <see cref="Step"/>),
 /// an action button (its <see cref="Name"/> is the button's instance name, its <see cref="Text"/> the label) or a note under
 /// the control before it (a text field named <see cref="Name"/>).</summary>
 public enum OwnRowKind { Header, Line, Check, Note, Choice, Slider, Button }
 
-public readonly record struct OwnRow(OwnRowKind Kind, string Name, string Text, string[] Items = null, float Min = 0f, float Max = 0f, float Step = 0f);
+public readonly record struct OwnRow(OwnRowKind Kind, string Name, string Text,
+    string[] Items = null, float Min = 0f, float Max = 0f, float Step = 0f, string SecondaryName = null);
 
 /// <summary>A page the client does not have, added to the options dialog as one more entry of its page list with one
 /// category. The movie builds the tab from the dialog's own components (the Graphics tab's header text, section line,
-/// check box and dropdown) only when the entry is first opened.</summary>
+/// check box, dropdown, slider and text input) only when the entry is first opened.</summary>
 public interface IOwnOptionTab
 {
     /// <summary>The page list entry's label.</summary>
@@ -26,12 +28,16 @@ public interface IOwnOptionTab
 /// <summary>Where the experimental options are kept: the game's own settings (not the client's option file).</summary>
 public interface IExperimentalStore
 {
-    /// <summary>The value in force now.</summary>
+    /// <summary>The value in force now for a boolean choice.</summary>
     bool Get(string key);
+    /// <summary>The value in force now for an integer choice (dropdown or slider).</summary>
+    int GetInt(string key) => ExperimentalOptionPage.DefaultInt(key);
     /// <summary>Null when the player may change the value; else the short reason the row shows, greyed.</summary>
     string Lock(string key);
-    /// <summary>The changed values of the rows the player may change: stored and put in force.</summary>
+    /// <summary>The changed boolean values of the rows the player may change: stored and put in force.</summary>
     void Save(IReadOnlyList<KeyValuePair<string, bool>> values);
+    /// <summary>The changed integer values of the rows the player may change: stored and put in force.</summary>
+    void SaveInts(IReadOnlyList<KeyValuePair<string, int>> values) { }
     /// <summary>Whether the page has a row for <paramref name="key"/> at all (a choice that needs something the player adds,
     /// such as the denoiser plugin, has none without it). Asked once, as the page is made.</summary>
     bool Shown(string key) => true;
@@ -56,7 +62,7 @@ public interface IExperimentalStore
 }
 
 /// <summary>
-/// The Experimental page: our own graphics choices that the client never had, all off by default. Its key comes after
+/// The Experimental page: our own choices that the client never had, all defaulting to today's behaviour. Its key comes after
 /// every key of the client's pages, so their order and indices stay the client's; the dialog shows it at the movie index
 /// the host gives it (<see cref="GameOptionDialog.AddOwnPage"/>). The values live in the game's settings
 /// (<see cref="IExperimentalStore"/>); nothing here touches the client's option file. The store is read when the page
@@ -85,6 +91,25 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
     public readonly record struct SliderOption(string Key, string Control, string Label, string Note,
         float Min, float Max, float Step, float Default, string Unit);
 
+    /// <summary>Kind of integer control on the Experimental page.</summary>
+    public enum IntKind { Dropdown, Slider }
+
+    /// <summary>An integer choice of the page (dropdown or slider), with optional companion custom text input.</summary>
+    public readonly record struct IntOption(
+        string Key, string Control, string Label, string Note, IntKind Kind, int Default,
+        string[] Choices = null, int[] ChoiceValues = null, string CustomControl = null,
+        int Min = 0, int Max = 0, int Step = 1, string Unit = "");
+
+    /// <summary>One entry inside a section: either a boolean check box or an integer control.</summary>
+    public readonly record struct SectionItem(Option? Bool, IntOption? Int);
+
+    static SectionItem B(string key, string control, string label, string note, bool def = false) =>
+        new(new Option(key, control, label, note, def), null);
+    static SectionItem Drop(string key, string control, string label, string note, int def, string[] choices, int[] values, string customControl = null) =>
+        new(null, new IntOption(key, control, label, note, IntKind.Dropdown, def, choices, values, customControl));
+    static SectionItem Slide(string key, string control, string label, string note, int def, int min, int max, int step, string unit = "") =>
+        new(null, new IntOption(key, control, label, note, IntKind.Slider, def, Min: min, Max: max, Step: step, Unit: unit));
+
     /// <summary>A multi-value dropdown choice of the page: its settings key, dropdown control, label, note, and either
     /// static <paramref name="Items"/> (index 0 = default, stored by index), dynamic int rows from
     /// <see cref="IExperimentalStore.Choices"/> (<see cref="DefaultValue"/>), or dynamic string rows from
@@ -101,120 +126,166 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         public bool IsDynamic => Items == null;
     }
 
-    /// <summary>The page's sections and check-box choices, in order.</summary>
-    public static readonly (string Header, Option[] Options)[] Sections =
+    /// <summary>The page's sections and choices, in order.</summary>
+    public static readonly (string Header, SectionItem[] Items)[] PageSections =
     {
+        ("Frame rate", new[]
+        {
+            Drop("frame_limit", "m_frameLimit", "Frame limit",
+                "Foreground FPS cap (Custom 10-1000). Applies at once.",
+                0, FrameLimiter.PresetLabels, FrameLimiter.Presets, "m_frameLimitCustom"),
+            B("bg_frame_limit_on", "m_bgFrameLimitOn", "Limit frame rate in background",
+                "Caps FPS when unfocused or minimized. Applies at once."),
+            Drop("bg_frame_limit", "m_bgFrameLimit", "Background limit",
+                "Background FPS cap (default 30). Applies at once.",
+                FrameLimiter.DefaultBgFps, FrameLimiter.BgPresetLabels, FrameLimiter.BgPresets),
+            Slide("bg_volume", "m_bgVolume", "Background volume",
+                "Volume when unfocused (Play in background on). Live.",
+                FrameLimiter.DefaultBgVolume, FrameLimiter.MinBgVolume, FrameLimiter.MaxBgVolume, 5, "%"),
+        }),
+        ("Display", new[]
+        {
+            Slide("ui_scale", "m_uiScale", "UI scale",
+                "Scales crisp vector UI (100-200%). Applies at once.",
+                GameOption.Interface.DefaultExperimentalScale,
+                GameOption.Interface.MinExperimentalScale, GameOption.Interface.MaxExperimentalScale, 10, "%"),
+            Drop("hud_max_aspect", "m_hudMaxAspect", "HUD aspect limit",
+                "Centers HUD on 21:9/32:9 ultrawide. Applies at once.",
+                0, CameraOptions.HudAspectLabels, CameraOptions.HudAspectValues),
+        }),
+        ("Camera", new[]
+        {
+            Slide("camera_fov", "m_cameraFov", "Field of view",
+                "Adjusts field camera FOV (0 = default). Applies at once.",
+                CameraOptions.DefaultExtraFovDeg, CameraOptions.MinExtraFovDeg, CameraOptions.MaxExtraFovDeg, 5, "deg"),
+            Slide("camera_zoom_max", "m_cameraZoomMax", "Max zoom-out",
+                "Extends follow camera zoom-out range. Applies at once.",
+                CameraOptions.DefaultZoomMaxPercent, CameraOptions.MinZoomMaxPercent, CameraOptions.MaxZoomMaxPercent, 25, "%"),
+        }),
         ("Lighting", new[]
         {
-            new Option("day_night", "m_dayNight", "Day and night cycle",
+            B("day_night", "m_dayNight", "Day and night cycle",
                 "Time of day on towns and fields. Applies on the next map."),
         }),
         ("HDR monitor", new[]
         {
-            new Option("hdr_output", "m_hdrOutput", "HDR monitor output",
+            B("hdr_output", "m_hdrOutput", "HDR monitor output",
                 "Needs HDR display (Windows/Wayland). Applies at once."),
         }),
         ("Performance", new[]
         {
-            new Option("fsr", "m_fsr", "Render the 3D world smaller (FSR 1)",
+            B("fsr", "m_fsr", "Render the 3D world smaller (FSR 1)",
                 "Draws the world smaller and upscales it. Applies at once."),
+            Slide("fsr_sharpness", "m_fsrSharpness", "FSR 1 sharpness",
+                "0.0 sharpest to 2.0 softest. Applies at once.",
+                RenderFilterOptions.DefaultFsrSharpnessSteps,
+                RenderFilterOptions.MinFsrSharpnessSteps, RenderFilterOptions.MaxFsrSharpnessSteps, 1, "0.1"),
+            Drop("anisotropic", "m_anisotropic", "Anisotropic filtering",
+                "Texture filtering at shallow angles. Applies at once.",
+                RenderFilterOptions.DefaultAnisotropic, RenderFilterOptions.AnisotropicLabels, RenderFilterOptions.AnisotropicValues),
+            Drop("screen_aa", "m_screenAa", "Screen-space AA",
+                "Post-process AA on the 3D view. Applies at once.",
+                RenderFilterOptions.DefaultScreenAa, RenderFilterOptions.ScreenAaLabels, RenderFilterOptions.ScreenAaValues),
+            Drop("view_distance", "m_viewDistance", "View distance",
+                "Draws effects, tags and shadows further. Applies at once.",
+                ViewDistanceOptions.DefaultPercent, ViewDistanceOptions.Labels, ViewDistanceOptions.Values),
         }),
         ("Interface", new[]
         {
-            new Option("remember_utility_panels", "m_rememberUtilityPanels", "Remember utility panel state",
+            B("remember_utility_panels", "m_rememberUtilityPanels", "Remember utility panel state",
                 "Keep DPS, quest guide and minimap state. Applies at once."),
         }),
         ("Screenshots", new[]
         {
-            new Option("screenshot_png", "m_screenshotPng", "Lossless PNG screenshots",
+            B("screenshot_png", "m_screenshotPng", "Lossless PNG screenshots",
                 "Saves PNG instead of JPEG. Applies at once."),
         }),
         ("Ray tracing", new[]
         {
-            new Option("path_tracing", "m_pathTracing", "Path tracing",
+            B("path_tracing", "m_pathTracing", "Path tracing",
                 "Traced light, shadows and bounces. Applies after a restart."),
-            new Option("rt_shadows", "m_rtShadows", "Ray traced shadows",
+            B("rt_shadows", "m_rtShadows", "Ray traced shadows",
                 "Traced sun shadows. Applies on the next map."),
-            new Option("rt_ao", "m_rtAo", "Ray traced ambient occlusion",
+            B("rt_ao", "m_rtAo", "Ray traced ambient occlusion",
                 "Traced shade in corners. Applies on the next map."),
-            new Option("pt_ray_reconstruction", "m_ptRayReconstruction", "DLSS Ray Reconstruction",
+            B("pt_ray_reconstruction", "m_ptRayReconstruction", "DLSS Ray Reconstruction",
                 "Your plugin denoises the trace. Applies on the next map."),
-            new Option("pt_rr_upscale", "m_ptRrUpscale", "Ray Reconstruction upscaling",
+            B("pt_rr_upscale", "m_ptRrUpscale", "Ray Reconstruction upscaling",
                 "Needs Ray Reconstruction on. Applies on the next map."),
-            new Option("pt_effect_glow", "m_ptEffectGlow", "Effect glow lights",
+            B("pt_effect_glow", "m_ptEffectGlow", "Effect glow lights",
                 "Skill glows light the scene. Applies on the next map."),
         }),
         ("Chat", new[]
         {
-            new Option("chat_timestamps", "m_chatTimestamps", "Chat timestamps",
+            B("chat_timestamps", "m_chatTimestamps", "Chat timestamps",
                 "Show local [HH:MM] time on chat lines. Applies at once."),
-            new Option("chat_timestamp_seconds", "m_chatTimestampSeconds", "Chat timestamps with seconds",
+            B("chat_timestamp_seconds", "m_chatTimestampSeconds", "Chat timestamps with seconds",
                 "Show [HH:MM:SS] when timestamps are on. Applies at once."),
-            new Option("chat_copy", "m_chatCopy", "Copy chat lines",
+            B("chat_copy", "m_chatCopy", "Copy chat lines",
                 "Right-click chat lines or names to copy. Applies at once."),
-            new Option("chat_log_file", "m_chatLogFile", "Save chat log to file",
+            B("chat_log_file", "m_chatLogFile", "Save chat log to file",
                 "Write chat to disk (user://chatlogs). Applies at once."),
         }),
         ("Combat", new[]
         {
-            new Option("original_hit_shake", "m_originalHitShake", "Original enemy hit-shake",
+            B("original_hit_shake", "m_originalHitShake", "Original enemy hit-shake",
                 "Original per-frame enemy jitter. Applies at once."),
-            new Option("buff_expiring_pulse", "m_buffExpiringPulse", "Expiring buff/debuff pulse",
+            B("buff_expiring_pulse", "m_buffExpiringPulse", "Expiring buff/debuff pulse",
                 "Gently pulses icons under 3s left. Applies at once."),
-            new Option("damage_number_spread", "m_damageNumberSpread", "Spread rapid damage numbers",
+            B("damage_number_spread", "m_damageNumberSpread", "Spread rapid damage numbers",
                 "Alternates rapid hits left and right. Applies at once."),
-            new Option(CombatOptions.QuickslotUnusableCuesKey, "m_quickslotUnusableCues", "Distinct unusable quickslot cues",
+            B(CombatOptions.QuickslotUnusableCuesKey, "m_quickslotUnusableCues", "Distinct unusable quickslot cues",
                 "Tints unusable slots by reason. Applies at once."),
-            new Option(CombatOptions.InactiveBarCooldownsKey, "m_inactiveBarCooldowns", "Off-bar cooldown tracker",
+            B(CombatOptions.InactiveBarCooldownsKey, "m_inactiveBarCooldowns", "Off-bar cooldown tracker",
                 "Shows cooldowns from other pages. Applies at once."),
         }),
         ("Tab-out alerts", new[]
         {
-            new Option("alert_flash", "m_alertFlash", "Flash taskbar when tabbed out",
-                "Flashes the taskbar when unfocused. Applies at once.", Default: false),
-            new Option("alert_desktop", "m_alertDesktop", "Desktop notification when tabbed out",
-                "Shows an OS notice when unfocused. Applies at once.", Default: false),
-            new Option("alert_whisper", "m_alertWhisper", "Alert on whisper",
-                "Alerts on incoming whispers. Applies at once.", Default: true),
-            new Option("alert_party_invite", "m_alertPartyInvite", "Alert on party invite",
-                "Alerts on party invitations. Applies at once.", Default: true),
-            new Option("alert_trade_request", "m_alertTradeRequest", "Alert on trade request",
-                "Alerts on incoming trade requests. Applies at once.", Default: true),
-            new Option("alert_ready_check", "m_alertReadyCheck", "Alert on ready check",
-                "Alerts on party or dungeon ready checks. Applies at once.", Default: true),
-            new Option("alert_guild_invite", "m_alertGuildInvite", "Alert on guild invite",
-                "Alerts on guild invitations. Applies at once.", Default: true),
-            new Option("alert_own_death", "m_alertOwnDeath", "Alert on own death",
-                "Alerts when your character dies. Applies at once.", Default: true),
+            B("alert_flash", "m_alertFlash", "Flash taskbar when tabbed out",
+                "Flashes the taskbar when unfocused. Applies at once.", def: false),
+            B("alert_desktop", "m_alertDesktop", "Desktop notification when tabbed out",
+                "Shows an OS notice when unfocused. Applies at once.", def: false),
+            B("alert_whisper", "m_alertWhisper", "Alert on whisper",
+                "Alerts on incoming whispers. Applies at once.", def: true),
+            B("alert_party_invite", "m_alertPartyInvite", "Alert on party invite",
+                "Alerts on party invitations. Applies at once.", def: true),
+            B("alert_trade_request", "m_alertTradeRequest", "Alert on trade request",
+                "Alerts on incoming trade requests. Applies at once.", def: true),
+            B("alert_ready_check", "m_alertReadyCheck", "Alert on ready check",
+                "Alerts on party or dungeon ready checks. Applies at once.", def: true),
+            B("alert_guild_invite", "m_alertGuildInvite", "Alert on guild invite",
+                "Alerts on guild invitations. Applies at once.", def: true),
+            B("alert_own_death", "m_alertOwnDeath", "Alert on own death",
+                "Alerts when your character dies. Applies at once.", def: true),
         }),
         ("Privacy", new[]
         {
-            new Option("streamer_mode", "m_streamerMode", "Streamer mode",
-                "Hides names, whispers, guild and server. Applies at once.", Default: false),
+            B("streamer_mode", "m_streamerMode", "Streamer mode",
+                "Hides names, whispers, guild and server. Applies at once.", def: false),
         }),
         ("Updates", new[]
         {
-            new Option("update_check", "m_updateCheck", "Check for client updates",
-                "Fetches release list once a day. Applies after a restart.", Default: false),
+            B("update_check", "m_updateCheck", "Check for client updates",
+                "Fetches release list once a day. Applies after a restart.", def: false),
         }),
         ("Accessibility", new[]
         {
-            new Option("tts", "m_tts", "Text-to-speech",
+            B("tts", "m_tts", "Text-to-speech",
                 "Reads NPC talk pages aloud. Applies at once."),
-            new Option("tts_notices", "m_ttsNotices", "Read system notices",
+            B("tts_notices", "m_ttsNotices", "Read system notices",
                 "Reads system notices aloud. Applies at once."),
-            new Option("tts_chat", "m_ttsChat", "Read whispers and party chat",
+            B("tts_chat", "m_ttsChat", "Read whispers and party chat",
                 "Reads whispers and party chat aloud. Applies at once."),
-            new Option("readable_font", "m_readableFont", "Readable UI font",
+            B("readable_font", "m_readableFont", "Readable UI font",
                 "Uses Fira Sans for UI text. Applies at once."),
-            new Option("reduce_flashing", "m_reduceFlashing", "Reduce flashing",
+            B("reduce_flashing", "m_reduceFlashing", "Reduce flashing",
                 "Caps bright full-screen flashes. Applies at once."),
         }),
         ("Discord", new[]
         {
-            new Option("discord_presence", "m_discordPresence", "Discord Rich Presence",
+            B("discord_presence", "m_discordPresence", "Discord Rich Presence",
                 "Show status, level and job in Discord. Applies at once."),
-            new Option("discord_hide_map", "m_discordHideMap", "Hide map name in Discord",
+            B("discord_hide_map", "m_discordHideMap", "Hide map name in Discord",
                 "Hide map and dungeon names in Discord. Applies at once."),
         }),
     };
@@ -275,19 +346,51 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
 
     // Built with plain loops, no LINQ: the page is made when the options dialog first opens, and LINQ over these value-type
     // records is generic code the precompiled images do not carry, so it was compiled at that open (over 100 methods).
-    static readonly Option[] All = Flatten();
+    /// <summary>Boolean check-box sections projected from <see cref="PageSections"/>.</summary>
+    public static readonly (string Header, Option[] Options)[] Sections = BuildBoolSections();
+    static readonly Option[] All = FlattenBools();
+    static readonly IntOption[] AllInts = FlattenInts();
     static readonly SliderOption[] AllSliders = FlattenSliders();
     static readonly ChoiceOption[] AllChoices = FlattenChoices();
-    static readonly OwnRow[] Layout = BuildLayout();   // after All, AllSliders and AllChoices, which it reads
+    static readonly OwnRow[] Layout = BuildLayout();   // after All, AllInts, AllSliders and AllChoices, which it reads
 
-    static Option[] Flatten()
+    static (string Header, Option[] Options)[] BuildBoolSections()
+    {
+        var list = new List<(string, Option[])>(PageSections.Length);
+        for (int i = 0; i < PageSections.Length; i++)
+        {
+            int n = 0;
+            foreach (var it in PageSections[i].Items) if (it.Bool.HasValue) n++;
+            if (n == 0) continue;
+            var opts = new Option[n];
+            n = 0;
+            foreach (var it in PageSections[i].Items) if (it.Bool is { } b) opts[n++] = b;
+            list.Add((PageSections[i].Header, opts));
+        }
+        return list.ToArray();
+    }
+
+    static Option[] FlattenBools()
     {
         int n = 0;
-        foreach (var s in Sections) n += s.Options.Length;
+        foreach (var s in PageSections)
+            foreach (var it in s.Items) if (it.Bool.HasValue) n++;
         var all = new Option[n];
         n = 0;
-        foreach (var s in Sections)
-            foreach (var o in s.Options) all[n++] = o;
+        foreach (var s in PageSections)
+            foreach (var it in s.Items) if (it.Bool is { } b) all[n++] = b;
+        return all;
+    }
+
+    static IntOption[] FlattenInts()
+    {
+        int n = 0;
+        foreach (var s in PageSections)
+            foreach (var it in s.Items) if (it.Int.HasValue) n++;
+        var all = new IntOption[n];
+        n = 0;
+        foreach (var s in PageSections)
+            foreach (var it in s.Items) if (it.Int is { } x) all[n++] = x;
         return all;
     }
 
@@ -322,8 +425,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
 
     static bool HasSection(string header)
     {
-        for (int i = 0; i < Sections.Length; i++)
-            if (Sections[i].Header == header) return true;
+        for (int i = 0; i < PageSections.Length; i++)
+            if (PageSections[i].Header == header) return true;
         return false;
     }
 
@@ -335,23 +438,35 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
     }
 
     /// <summary>Per section: a line before every section but the first, its header, then each shown control and its note
-    /// (<paramref name="shown"/> indexed as <see cref="All"/>, <paramref name="sliderShown"/> as <see cref="AllSliders"/>,
-    /// <paramref name="choiceShown"/> as <see cref="AllChoices"/>).
-    /// Sections with no shown options (such as Display when the store supplies no monitor choices) are omitted.</summary>
-    static OwnRow[] BuildLayout(bool[] shown = null, bool[] sliderShown = null, bool[] choiceShown = null)
+    /// (<paramref name="shown"/> indexed as <see cref="All"/>, <paramref name="shownInts"/> as <see cref="AllInts"/>,
+    /// <paramref name="sliderShown"/> as <see cref="AllSliders"/>, <paramref name="choiceShown"/> as <see cref="AllChoices"/>).
+    /// Sections with no shown options are omitted.</summary>
+    static OwnRow[] BuildLayout(bool[] shown = null, bool[] shownInts = null, bool[] sliderShown = null, bool[] choiceShown = null)
     {
         var rows = new List<OwnRow>();
-        int k = 0, sec = 0;
-        for (int i = 0; i < Sections.Length; i++)
+        int kb = 0, ki = 0, sec = 0;
+        for (int i = 0; i < PageSections.Length; i++)
         {
-            int start = k, count = 0;
-            for (int j = 0; j < Sections[i].Options.Length; j++, k++)
-                if (shown == null || shown[k]) count++;
-            var sliders = SlidersForSection(Sections[i].Header);
+            int startB = kb, startI = ki, count = 0;
+            var items = PageSections[i].Items;
+            for (int j = 0; j < items.Length; j++)
+            {
+                if (items[j].Bool.HasValue)
+                {
+                    if (shown == null || shown[kb]) count++;
+                    kb++;
+                }
+                else if (items[j].Int.HasValue)
+                {
+                    if (shownInts == null || shownInts[ki]) count++;
+                    ki++;
+                }
+            }
+            var sliders = SlidersForSection(PageSections[i].Header);
             if (sliders != null)
                 for (int j = 0; j < sliders.Length; j++)
                     if (sliderShown == null || sliderShown[SliderIndexOf(sliders[j].Key)]) count++;
-            var inlineChoices = SectionChoicesOf(Sections[i].Header);
+            var inlineChoices = SectionChoicesOf(PageSections[i].Header);
             for (int j = 0; j < inlineChoices.Length; j++)
             {
                 var c = inlineChoices[j];
@@ -359,13 +474,27 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             }
             if (count == 0) continue;
             if (sec++ > 0) rows.Add(new OwnRow(OwnRowKind.Line, null, null));
-            rows.Add(new OwnRow(OwnRowKind.Header, null, Sections[i].Header));
-            for (int j = 0; j < Sections[i].Options.Length; j++)
+            rows.Add(new OwnRow(OwnRowKind.Header, null, PageSections[i].Header));
+            int bi = startB, ii = startI;
+            for (int j = 0; j < items.Length; j++)
             {
-                if (shown != null && !shown[start + j]) continue;
-                var o = Sections[i].Options[j];
-                rows.Add(new OwnRow(OwnRowKind.Check, o.Control, o.Label));
-                rows.Add(new OwnRow(OwnRowKind.Note, NoteName(o.Control), o.Note));
+                if (items[j].Bool is { } o)
+                {
+                    int idx = bi++;
+                    if (shown != null && !shown[idx]) continue;
+                    rows.Add(new OwnRow(OwnRowKind.Check, o.Control, o.Label));
+                    rows.Add(new OwnRow(OwnRowKind.Note, NoteName(o.Control), o.Note));
+                }
+                else if (items[j].Int is { } x)
+                {
+                    int idx = ii++;
+                    if (shownInts != null && !shownInts[idx]) continue;
+                    if (x.Kind == IntKind.Dropdown)
+                        rows.Add(new OwnRow(OwnRowKind.Choice, x.Control, x.Label, x.Choices, SecondaryName: x.CustomControl));
+                    else
+                        rows.Add(new OwnRow(OwnRowKind.Slider, x.Control, x.Label, Min: x.Min, Max: x.Max, Step: x.Step));
+                    rows.Add(new OwnRow(OwnRowKind.Note, NoteName(x.Control), x.Note));
+                }
             }
             if (sliders != null)
                 foreach (var s in sliders)
@@ -413,22 +542,33 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         return rows.ToArray();
     }
 
-    /// <summary>The note field under a check box, slider or choice.</summary>
+    /// <summary>The note field under a check box, slider, dropdown or button.</summary>
     public static string NoteName(string control) => control + "Note";
 
-    /// <summary>The label field beside a slider.</summary>
+    /// <summary>The label field beside a dropdown or slider.</summary>
     public static string LabelName(string control) => control + "Label";
 
-    /// <summary>Formatted note text for a slider showing its current value and unit.</summary>
+    /// <summary>The value readout field beside an integer slider.</summary>
+    public static string ValueName(string control) => control + "Value";
+
+    /// <summary>Formatted note text for a float slider showing its current value and unit.</summary>
     public static string SliderNoteText(in SliderOption s, float value) =>
         $"{(int)MathF.Round(value)}{s.Unit}. {s.Note}";
 
-    /// <summary>Default numeric value of a slider key.</summary>
+    /// <summary>Default numeric value of a float slider key.</summary>
     public static float DefaultNumber(string key)
     {
         for (int i = 0; i < AllSliders.Length; i++)
             if (AllSliders[i].Key == key) return AllSliders[i].Default;
         throw new ArgumentException("no experimental slider " + key);
+    }
+
+    /// <summary>Default integer value of <paramref name="key"/> (0 when unknown).</summary>
+    public static int DefaultInt(string key)
+    {
+        for (int i = 0; i < AllInts.Length; i++)
+            if (AllInts[i].Key == key) return AllInts[i].Default;
+        return 0;
     }
 
     readonly IExperimentalStore store;
@@ -437,6 +577,9 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
     readonly float[] sliderValues = new float[AllSliders.Length], sliderStored = new float[AllSliders.Length];
     readonly bool[] sliderShown = new bool[AllSliders.Length];
     readonly string[] sliderLocks = new string[AllSliders.Length];
+    readonly int[] intValues = new int[AllInts.Length], intStored = new int[AllInts.Length];
+    readonly bool[] intShown = new bool[AllInts.Length];
+    readonly string[] intLocks = new string[AllInts.Length];
     readonly int[] choiceValues = new int[AllChoices.Length], choiceStored = new int[AllChoices.Length];
     readonly string[] choiceStringValues = new string[AllChoices.Length], choiceStringStored = new string[AllChoices.Length];
     readonly IReadOnlyList<(string Value, string Label)>[] choiceItems = new IReadOnlyList<(string, string)>[AllChoices.Length];
@@ -451,6 +594,7 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         this.store = store;
         bool defaultLayout = true;
         for (int i = 0; i < All.Length; i++) defaultLayout &= shown[i] = store.Shown(All[i].Key);
+        for (int i = 0; i < AllInts.Length; i++) defaultLayout &= intShown[i] = store.Shown(AllInts[i].Key);
         for (int i = 0; i < AllSliders.Length; i++) defaultLayout &= sliderShown[i] = store.Shown(AllSliders[i].Key);
         for (int i = 0; i < AllChoices.Length; i++)
         {
@@ -468,7 +612,7 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 defaultLayout &= choiceShown[i] = store.Shown(c.Key);
             }
         }
-        layout = defaultLayout ? Layout : BuildLayout(shown, sliderShown, choiceShown);
+        layout = defaultLayout ? Layout : BuildLayout(shown, intShown, sliderShown, choiceShown);
     }
 
     public string Label => "Experimental";
@@ -476,6 +620,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
     public IReadOnlyList<OwnRow> Rows => layout;
     /// <summary>Every check-box choice of the page, shown or not.</summary>
     public static IReadOnlyList<Option> Options => All;
+    /// <summary>Every integer choice (dropdown or slider) of the page, shown or not.</summary>
+    public static IReadOnlyList<IntOption> IntOptions => AllInts;
     /// <summary>Every slider choice of the page, shown or not.</summary>
     public static IReadOnlyList<SliderOption> Sliders => AllSliders;
     /// <summary>The default value of <paramref name="key"/> (what Reset restores).</summary>
@@ -483,17 +629,26 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
     /// <summary>Every multi-value choice of the page, shown or not.</summary>
     public static IReadOnlyList<ChoiceOption> Choices => AllChoices;
     /// <summary>Whether this page has a row for <paramref name="key"/> (<see cref="IExperimentalStore.Shown"/>).</summary>
-    public bool Has(string key) =>
-        TryIndexOf(key, out int i) ? shown[i]
-        : TrySliderIndexOf(key, out int si) ? sliderShown[si]
-        : choiceShown[ChoiceIndexOf(key)];
+    public bool Has(string key)
+    {
+        int bi = FindBool(key);
+        if (bi >= 0) return shown[bi];
+        int ii = FindInt(key);
+        if (ii >= 0) return intShown[ii];
+        if (TrySliderIndexOf(key, out int si)) return sliderShown[si];
+        int ci = FindChoice(key);
+        if (ci >= 0) return choiceShown[ci];
+        throw new ArgumentException("no experimental option " + key);
+    }
     /// <summary>Whether this page has a dropdown row for choice <paramref name="key"/>.</summary>
     public bool HasChoice(string key) => choiceShown[ChoiceIndexOf(key)];
 
-    /// <summary>The page's boolean value of <paramref name="key"/> (what OK would keep).</summary>
+    /// <summary>The page's value of boolean <paramref name="key"/> (what OK would keep).</summary>
     public bool Value(string key) { Load(); return values[IndexOf(key)]; }
     /// <summary>The page's numeric value of slider <paramref name="key"/> (what OK would keep).</summary>
     public float SliderValue(string key) { Load(); return sliderValues[SliderIndexOf(key)]; }
+    /// <summary>The page's value of integer <paramref name="key"/> (what OK would keep).</summary>
+    public int IntValue(string key) { Load(); return intValues[IntIndexOf(key)]; }
     /// <summary>The page's selected value of multi-value choice <paramref name="key"/> (what OK would keep).</summary>
     public int ChoiceValue(string key) { Load(); return choiceValues[ChoiceIndexOf(key)]; }
     /// <summary>The page's string value of dynamic choice <paramref name="key"/> (what OK would keep).</summary>
@@ -502,35 +657,54 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
     public string LockOf(string key)
     {
         Load();
-        return TryIndexOf(key, out int i) ? locks[i]
-            : TrySliderIndexOf(key, out int si) ? sliderLocks[si]
-            : choiceLocks[ChoiceIndexOf(key)];
+        int bi = FindBool(key);
+        if (bi >= 0) return locks[bi];
+        int ii = FindInt(key);
+        if (ii >= 0) return intLocks[ii];
+        if (TrySliderIndexOf(key, out int si)) return sliderLocks[si];
+        int ci = FindChoice(key);
+        if (ci >= 0) return choiceLocks[ci];
+        throw new ArgumentException("no experimental option " + key);
     }
 
-    static bool TryIndexOf(string key, out int index)
+    static int FindBool(string key)
     {
         for (int i = 0; i < All.Length; i++)
-            if (All[i].Key == key) { index = i; return true; }
-        index = -1;
-        return false;
+            if (All[i].Key == key) return i;
+        return -1;
+    }
+
+    static int FindInt(string key)
+    {
+        for (int i = 0; i < AllInts.Length; i++)
+            if (AllInts[i].Key == key) return i;
+        return -1;
+    }
+
+    static int FindChoice(string key)
+    {
+        for (int i = 0; i < AllChoices.Length; i++)
+            if (AllChoices[i].Key == key) return i;
+        return -1;
     }
 
     static int IndexOf(string key)
     {
-        if (TryIndexOf(key, out int i)) return i;
-        throw new ArgumentException("no experimental option " + key);
+        int i = FindBool(key);
+        return i >= 0 ? i : throw new ArgumentException("no experimental option " + key);
     }
 
-    static bool TryChoiceIndex(string key, out int index)
+    static int IntIndexOf(string key)
     {
-        for (int i = 0; i < AllChoices.Length; i++)
-            if (AllChoices[i].Key == key) { index = i; return true; }
-        index = -1;
-        return false;
+        int i = FindInt(key);
+        return i >= 0 ? i : throw new ArgumentException("no experimental int option " + key);
     }
 
-    static int ChoiceIndexOf(string key) =>
-        TryChoiceIndex(key, out int i) ? i : throw new ArgumentException("no experimental option " + key);
+    static int ChoiceIndexOf(string key)
+    {
+        int i = FindChoice(key);
+        return i >= 0 ? i : throw new ArgumentException("no experimental option " + key);
+    }
 
     static int IndexOfDynamicValue(IReadOnlyList<(string Value, string Label)> items, string value)
     {
@@ -569,6 +743,12 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             var s = AllSliders[i];
             sliderStored[i] = sliderValues[i] = HdrDisplay.Snap(store.GetNumber(s.Key), s.Min, s.Max, s.Step, s.Default);
             sliderLocks[i] = store.Lock(s.Key);
+        }
+        for (int i = 0; i < AllInts.Length; i++)
+        {
+            if (!intShown[i]) continue;
+            intStored[i] = intValues[i] = store.GetInt(AllInts[i].Key);
+            intLocks[i] = store.Lock(AllInts[i].Key);
         }
         for (int i = 0; i < AllChoices.Length; i++)
         {
@@ -621,6 +801,21 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         base.Open(n);
     }
 
+    static int DropdownIndexOf(in IntOption o, int value)
+    {
+        if (o.Key == "frame_limit") return FrameLimiter.PresetIndexOf(value);
+        if (o.Key == "bg_frame_limit") return FrameLimiter.BgPresetIndexOf(value);
+        if (o.ChoiceValues != null)
+            for (int i = 0; i < o.ChoiceValues.Length; i++)
+                if (o.ChoiceValues[i] == value) return i;
+        return 0;
+    }
+
+    static string FormatSliderValue(in IntOption o, int value) =>
+        o.Unit == "deg" ? (value == 0 ? "Default" : (value > 0 ? "+" + value + " deg" : value + " deg"))
+        : o.Unit == "0.1" ? RenderFilterOptions.FsrSharpnessConfigText(value)
+        : string.IsNullOrEmpty(o.Unit) ? value.ToString() : value + o.Unit;
+
     public override void FillControls()
     {
         Load();
@@ -640,6 +835,31 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             Tab.SetValue(s.Control, sliderValues[i]);
             Tab.SetEnabled(s.Control, sliderLocks[i] == null);
             Tab.SetText(NoteName(s.Control), sliderLocks[i] ?? SliderNoteText(s, sliderValues[i]));
+        }
+        for (int i = 0; i < AllInts.Length; i++)
+        {
+            if (!intShown[i]) continue;
+            var o = AllInts[i];
+            bool enabled = intLocks[i] == null;
+            if (o.Kind == IntKind.Dropdown)
+            {
+                int idx = DropdownIndexOf(o, intValues[i]);
+                Tab.SetSelectedIndex(o.Control, idx);
+                Tab.SetEnabled(o.Control, enabled);
+                if (o.CustomControl != null)
+                {
+                    Tab.SetText(o.CustomControl, intValues[i] > 0 ? intValues[i].ToString() : "");
+                    Tab.SetEnabled(o.CustomControl, enabled);
+                }
+            }
+            else
+            {
+                Tab.SetRange(o.Control, o.Min, o.Max);
+                Tab.SetValue(o.Control, intValues[i]);
+                Tab.SetEnabled(o.Control, enabled);
+                Tab.SetText(ValueName(o.Control), FormatSliderValue(o, intValues[i]));
+            }
+            Tab.SetText(NoteName(o.Control), intLocks[i] ?? o.Note);
         }
         Tab.TakeOwnSliderChanged();
         for (int i = 0; i < AllChoices.Length; i++)
@@ -696,6 +916,21 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         for (int i = 0; i < All.Length; i++)
             if (shown[i] && locks[i] == null && Tab.IsSelected(All[i].Control) is bool on) values[i] = on;
         SyncSliders();
+        for (int i = 0; i < AllInts.Length; i++)
+        {
+            if (!intShown[i] || intLocks[i] != null) continue;
+            var o = AllInts[i];
+            if (o.Kind == IntKind.Dropdown)
+            {
+                if (Tab.GetSelectedIndex(o.Control) is not int idx) continue;
+                if (o.Key == "frame_limit")
+                    intValues[i] = FrameLimiter.ForegroundFromControls(idx, o.CustomControl != null ? Tab.GetText(o.CustomControl) : null, intValues[i]);
+                else if (o.Key == "bg_frame_limit")
+                    intValues[i] = FrameLimiter.BgFromIndex(idx);
+                else if (o.ChoiceValues != null && (uint)idx < (uint)o.ChoiceValues.Length)
+                    intValues[i] = o.ChoiceValues[idx];
+            }
+        }
         for (int i = 0; i < AllChoices.Length; i++)
         {
             if (!choiceShown[i] || choiceLocks[i] != null) continue;
@@ -744,6 +979,22 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 }
             }
         }
+        for (int i = 0; i < AllInts.Length; i++)
+        {
+            if (!intShown[i] || intLocks[i] != null || AllInts[i].Kind != IntKind.Slider) continue;
+            var o = AllInts[i];
+            if (Tab.GetValue(o.Control) is float v)
+            {
+                int rounded = (int)MathF.Round(v);
+                if (o.Step > 1) rounded = o.Min + (int)MathF.Round((rounded - o.Min) / (float)o.Step) * o.Step;
+                int clamped = Math.Clamp(rounded, o.Min, o.Max);
+                if (clamped != intValues[i])
+                {
+                    intValues[i] = clamped;
+                    Tab.SetText(ValueName(o.Control), FormatSliderValue(o, clamped));
+                }
+            }
+        }
     }
 
     public override int HasChanges()
@@ -753,6 +1004,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             if (values[i] != stored[i]) return 1;
         for (int i = 0; i < AllSliders.Length; i++)
             if (sliderValues[i] != sliderStored[i]) return 1;
+        for (int i = 0; i < AllInts.Length; i++)
+            if (intValues[i] != intStored[i]) return 1;
         for (int i = 0; i < AllChoices.Length; i++)
         {
             if (!choiceShown[i]) continue;
@@ -771,6 +1024,7 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         if (!loaded) return;
         Array.Copy(stored, values, values.Length);
         Array.Copy(sliderStored, sliderValues, sliderValues.Length);
+        Array.Copy(intStored, intValues, intValues.Length);
         Array.Copy(choiceStored, choiceValues, choiceValues.Length);
         Array.Copy(choiceStringStored, choiceStringValues, choiceStringValues.Length);
     }
@@ -783,6 +1037,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             if (locks[i] == null) values[i] = All[i].Default;
         for (int i = 0; i < AllSliders.Length; i++)
             if (sliderLocks[i] == null) sliderValues[i] = AllSliders[i].Default;
+        for (int i = 0; i < AllInts.Length; i++)
+            if (intLocks[i] == null) intValues[i] = AllInts[i].Default;
         for (int i = 0; i < AllChoices.Length; i++)
         {
             if (!choiceShown[i] || choiceLocks[i] != null) continue;
@@ -825,6 +1081,10 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         for (int i = 0; i < All.Length; i++)
             if (locks[i] == null && values[i] != stored[i])
                 (changed ??= new()).Add(new(All[i].Key, values[i]));
+        List<KeyValuePair<string, int>> changedInts = null;
+        for (int i = 0; i < AllInts.Length; i++)
+            if (intLocks[i] == null && intValues[i] != intStored[i])
+                (changedInts ??= new()).Add(new(AllInts[i].Key, intValues[i]));
         if (changed != null)
         {
             store.Save(changed);
@@ -838,6 +1098,11 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         {
             store.SaveNumbers(changedNumbers);
             Array.Copy(sliderValues, sliderStored, sliderValues.Length);
+        }
+        if (changedInts != null)
+        {
+            store.SaveInts(changedInts);
+            Array.Copy(intValues, intStored, intValues.Length);
         }
         List<KeyValuePair<string, int>> changedChoices = null;
         List<KeyValuePair<string, string>> changedStringChoices = null;

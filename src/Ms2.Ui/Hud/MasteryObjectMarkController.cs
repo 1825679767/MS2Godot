@@ -27,6 +27,7 @@ namespace Ms2.Ui.Hud;
 public sealed class MasteryObjectMarkController : UiController
 {
     public override string Movie => "uimasteryobjectmark";
+    public override bool FullViewportOverlay => true;
     /// <summary>MasteryObjectMarkFactory.create: only the movie's root has it.</summary>
     protected override string EntityMethod => "create";
     protected override bool IsDialog => false;

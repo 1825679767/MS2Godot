@@ -107,6 +107,7 @@ public partial class HudScene : Node, IUiStageHost
         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == Flag.FRAMETIME) frameCase = args[i + 1];
         if (System.Array.IndexOf(args, Flag.ORACLE) >= 0) Ms2.Avm2.Interp.UseOracle = true;
         if (frameCase != null) DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
+        RendererSettings.ApplyFrameLimit();
         PerfLog.ApplyFpsCap();
         toggleDynamicAction = ToggleDynamicAction;
         // Unk_PCMove::IsActionKeyDown: the own pc's move, jump and walk keys (and the action key) are the ones this model's key table
@@ -564,6 +565,7 @@ public partial class HudScene : Node, IUiStageHost
         UnwatchGameRanking();
         Ms2Godot.Net.ProfileImageService.Images.Ready -= ProfileImageReady;
         if (sizeSource != null) { sizeSource.SizeChanged -= QueueRelayout; sizeSource = null; }
+        UiScale.Changed -= QueueRelayout;
         if (MovieDialog.SceneResizer == this) MovieDialog.SceneResizer = null;
         restoreScale?.Invoke();
         restoreScale = null;
@@ -721,6 +723,10 @@ public partial class HudScene : Node, IUiStageHost
         layer.AddChild(uiRoot);
         var window = GetViewport().GetVisibleRect().Size;
         UiScale.SetOptionScale(GameOptions.Current.InterfaceOption.UIScale);
+        UiScale.SetExtraScale(Settings.UiScale);
+        UiScale.SetHudMaxAspect(Settings.HudMaxAspect);
+        UiScale.Changed -= QueueRelayout;
+        UiScale.Changed += QueueRelayout;
         u = UiScale.For(window);
         layer.Offset = UiScale.MovieOrigin;                                  // the movies' viewport (GFxMovie::vfunc_7)
         var constants = Ms2.Ui.FeatureElements.Constants(assets.Packs);
@@ -4822,8 +4828,7 @@ public partial class HudScene : Node, IUiStageHost
         {
             if (rideeAvatar != null && rideeAvatar.Row != row) { rideeAvatar.QueueFree(); rideeAvatar = null; }
         };
-        foreach (var n in movie.GetChildren())
-            if (n is As3View v) v.ImageLookup = url =>
+        if (movie.View is { } v) v.ImageLookup = url =>
             {
                 if (!url.StartsWith(face, StringComparison.OrdinalIgnoreCase) || playerInfo.AvatarRidee is not { } row) return null;
                 if (rideeAvatar == null && RideeAvatarView.SizeOf(url) is { } size
@@ -4927,8 +4932,7 @@ public partial class HudScene : Node, IUiStageHost
         // AddChild, not slot.AddSibling: add_sibling moves the node after it is parented, undoing the layer insert (DialogLayerOrder.Added).
         slot.GetParent().AddChild(gameMenuMovie = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow())));
         string face = "img://" + gameMenuMovie.Host.Id + ":faceView/";
-        foreach (var n in gameMenuMovie.GetChildren())
-            if (n is As3View v) v.ImageLookup = url => url.StartsWith(face, StringComparison.OrdinalIgnoreCase) ? portrait?.Image : null;
+        if (gameMenuMovie.View is { } v) v.ImageLookup = url => url.StartsWith(face, StringComparison.OrdinalIgnoreCase) ? portrait?.Image : null;
         if (Ms2Godot.Net.LiveSession.LiveCheck) GD.Print($"game menu: opened, jobchange {(c.Listed.Contains(54) ? "listed" : "not listed")}");
     }
 
@@ -5158,8 +5162,7 @@ public partial class HudScene : Node, IUiStageHost
         c.RotateLimit = avatarLimit ??= Ms2.Ui.Hud.AvatarRotateLimit.FromConstants(assets.Packs);
         string avatar = "img://" + m.Host.Id + ":avatar/";
         AvatarView view = null;
-        foreach (var n in m.GetChildren())
-            if (n is As3View v) v.ImageLookup = url =>
+        if (m.View is { } v) v.ImageLookup = url =>
             {
                 if (!url.StartsWith(avatar, StringComparison.OrdinalIgnoreCase) || c.Avatar == null) return null;
                 if (view == null && AvatarView.SizeOf(url) is { } size
@@ -5504,8 +5507,7 @@ public partial class HudScene : Node, IUiStageHost
     {
         string avatar = "img://" + m.Host.Id + ":avatar/";
         UgcItemEditPreview view = null;
-        foreach (var n in m.Kids())
-            if (n is As3View v) v.ImageLookup = url =>
+        if (m.View is { } v) v.ImageLookup = url =>
             {
                 if (!url.StartsWith(avatar, StringComparison.OrdinalIgnoreCase)) return null;
                 if (view == null && AvatarView.SizeOf(url) is { } size
@@ -6946,6 +6948,8 @@ public partial class HudScene : Node, IUiStageHost
         TickCutSceneSwf(movie);
     }
 
+    ulong slotRefreshTick;
+
     public override void _Process(double delta)
     {
         PerfLog.Frame(perfState);
@@ -7379,7 +7383,7 @@ public partial class HudScene : Node, IUiStageHost
             var movie = FindMovies(GetTree().Root).FirstOrDefault(m => m.Host.Id == parts[0]);
             if (movie == null) { GD.PushWarning("hover: no movie " + parts[0]); return; }
             var xy = parts[1][1..].Split(',').Select(float.Parse).ToArray();
-            var view = movie.GetChildren().OfType<As3View>().FirstOrDefault();
+            var view = movie.View;
             var p = view != null ? view.GetGlobalTransformWithCanvas().AffineInverse() * new Vector2(xy[0], xy[1]) : new Vector2(xy[0], xy[1]);
             movie.Player.MouseMove(p.X, p.Y);
             return;
@@ -7505,7 +7509,7 @@ public partial class HudScene : Node, IUiStageHost
     /// when it hits there, else the first hit on a 2-pixel grid; null when none does.</summary>
     static Vector2? WindowPoint(MovieDialog movie, Ms2.Avm2.Flash.AsDisplayObject target)
     {
-        var view = movie.GetChildren().OfType<As3View>().FirstOrDefault();
+        var view = movie.View;
         var r = target.GetBounds(null);
         for (double y = r.Y + 2; y < r.Y + r.H; y += 2)
             for (double x = r.X + 2; x < r.X + r.W; x += 2)

@@ -32,6 +32,7 @@ namespace Ms2.Ui.Hud;
 public sealed class PopupProfileImageController : UiController
 {
     public override string Movie => "uipopupprofileimage";
+    public override bool FullViewportOverlay => true;
     protected override string EntityMethod => "createEntity";
     protected override bool IsDialog => false;              // a UIHudEntity (UIHeadUpDisplay)
     public override int LoadLayer => CommonDepth.ChatBalloon;   // LoadSwf(7) (uiservice.cpp:953)

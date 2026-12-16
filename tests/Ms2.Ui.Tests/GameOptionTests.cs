@@ -328,6 +328,12 @@ public class GameOptionTests
             Assert.That(c.GetText(ExperimentalOptionPage.LabelName(s.Control)), Is.EqualTo(s.Label));
             Assert.That(c.GetValue(s.Control), Is.EqualTo(s.Default));
         }
+        foreach (var o in ExperimentalOptionPage.IntOptions)
+        {
+            var note = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName(o.Control), -1);
+            Assert.That(Rt.ToNumber(h.Get(note, "textWidth")), Is.LessThan(Rt.ToNumber(h.Get(note, "width")) - 4), o.Key + " note fits");
+            Assert.That(h.Invoke(h.Entity, "getTabChild", o.Control, -1), Is.Not.Null, o.Key + " control built");
+        }
         // settings backup buttons exist, notes fit, and clicks dispatch to IExperimentalStore.InvokeAction
         var evCls = h.RT.GetClass("flash.events.Event");
         foreach (var act in ExperimentalOptionPage.Actions)
@@ -353,12 +359,12 @@ public class GameOptionTests
         // Scrollbar: BuildOwnTab sizes GameOptionTab to its built content height (> 524px) so m_scrollBar enables
         // cleanly with zero runtime errors and can scroll down to the bottom Accessibility rows.
         Assert.That(h.RT.Errors, Is.Empty, "opening Experimental tab must produce no AS3 runtime errors");
-        double tabHeight = Rt.ToNumber(h.Get(c.OwnTab, "height"));
+        tabHeight = Rt.ToNumber(h.Get(c.OwnTab, "height"));
         Assert.That(tabHeight, Is.GreaterThan(524.0), "Experimental tab height exceeds 524px viewport");
         var sb = h.Get(h.Entity, "m_scrollBar");
         Assert.That(Rt.ToBoolean(h.Get(sb, "enabled")), Is.True, "m_scrollBar is enabled for Experimental tab");
         h.Set(sb, "position", 10000.0);
-        double maxPos = Rt.ToNumber(h.Get(sb, "position"));
+        maxPos = Rt.ToNumber(h.Get(sb, "position"));
         h.Set(sb, "position", 0.0);
         Assert.That(maxPos, Is.GreaterThan(0.0), "m_scrollBar has positive scroll range");
         double flashY = Rt.ToNumber(h.Get(h.Invoke(h.Entity, "getTabChild", "m_reduceFlashing", -1), "y"));
@@ -427,6 +433,20 @@ public class GameOptionTests
         // Dragging the real Flash slider thumb fires its change event and refreshes the note live
         var slider = h.Invoke(h.Entity, "getTabChild", "m_hdrPeakNits", -1) as AsDisplayObject;
         Assert.That(slider, Is.Not.Null);
+        // Scroll m_hdrPeakNits into the visible 524px viewport so m_container's mask does not clip mouse input
+        var sb = h.Get(h.Entity, "m_scrollBar");
+        var container = h.Get(h.Entity, "m_container") as AsDisplayObject;
+        double topY = container.LocalToGlobal(0, 0).Y;
+        double sliderRelY = slider.LocalToGlobal(0, 0).Y - topY;
+        if (sliderRelY > 450.0)
+        {
+            double tabHeight = Rt.ToNumber(h.Get(c.OwnTab, "height"));
+            h.Set(sb, "position", 10000.0);
+            double maxPos = Rt.ToNumber(h.Get(sb, "position"));
+            double targetPos = Math.Round(Math.Clamp((sliderRelY - 250.0) / Math.Max(1.0, tabHeight - 524.0), 0.0, 1.0) * maxPos);
+            h.Set(sb, "position", targetPos);
+            for (int i = 0; i < 3; i++) h.Player.Tick();
+        }
         var thumb = h.Get(slider, "thumb") as AsDisplayObject;
         Assert.That(thumb, Is.Not.Null);
         var tb = h.Invoke(thumb, "getBounds", h.Player.Stage);

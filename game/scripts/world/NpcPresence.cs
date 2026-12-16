@@ -114,11 +114,14 @@ public sealed partial class NpcPresence : CanvasLayer, IMovieLayer
         return row.Friendly == 0 ? status.DisplayMonsterName : status.DisplayNpcName;
     }
 
-    /// <summary>UIHudEntity's alpha (vfunc_6) at distance <paramref name="d"/>: 100 up to 700, then (1500 - d) x 0.05 + 40, as 0..1.</summary>
-    internal static float TagAlpha(float d) => d <= OpaqueDistance ? 1f : Mathf.Clamp(((HideDistance - d) * 0.05f + 40f) / 100f, 0, 1);
+    /// <summary>UIHudEntity's alpha (vfunc_6) at distance <paramref name="d"/>: 100 up to 700, then (1500 - d) x 0.05 + 40, as 0..1
+    /// (scaled by <see cref="Settings.ViewDistance"/>; unchanged at 100%).</summary>
+    internal static float TagAlpha(float d) =>
+        Ms2.Formats.Options.ViewDistanceOptions.NameTagAlpha(d, OpaqueDistance, HideDistance, Settings.ViewDistance);
 
-    /// <summary>UIHudEntity::vfunc_8's range test: the tag hides past m_54 = 1500.</summary>
-    internal static bool InRange(float d) => d <= HideDistance;
+    /// <summary>UIHudEntity::vfunc_8's range test: the tag hides past m_54 = 1500 (scaled by <see cref="Settings.ViewDistance"/>).</summary>
+    internal static bool InRange(float d) =>
+        d <= Ms2.Formats.Options.ViewDistanceOptions.ScaleOverlayDistance(HideDistance, Settings.ViewDistance);
 
     /// <summary>
     /// A uinametag NameTag with setData's lines: <paramref name="name"/> (centred vertically, VALIGN_CENTER) and

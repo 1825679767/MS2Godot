@@ -211,8 +211,7 @@ public partial class HudScene
         string avatar = "img://" + m.Host.Id + ":avatar/";
         AvatarView view = null;
         c.RotateLimit = avatarLimit ??= Ms2.Ui.Hud.AvatarRotateLimit.FromConstants(assets.Packs);
-        foreach (var n in m.GetChildren())
-            if (n is As3View v) v.ImageLookup = url =>
+        if (m.View is { } v) v.ImageLookup = url =>
             {
                 if (!url.StartsWith(avatar, StringComparison.OrdinalIgnoreCase) || c.Avatar == null || c.Preview == null) return null;
                 if (view == null && AvatarView.SizeOf(url) is { } size

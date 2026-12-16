@@ -215,10 +215,35 @@ public static class Settings
     /// The anisotropic filtering of the world's textures (the root viewport's level; the field shaders sample with the
     /// anisotropic filter): [render] anisotropic = 0 (off), 2, 4, 8 or 16 in res://local.cfg or user://settings.cfg, or
     /// MS2_ANISOTROPIC (a trailing x and any case are accepted: 16x, Off); 4 (the engine's own level) otherwise, and an
-    /// unknown value prints one settings line and keeps 4. Read once at startup.
+    /// unknown value prints one settings line and keeps 4. The Experimental options page updates it live via
+    /// <see cref="RendererSettings.ApplyAnisotropic"/>.
     /// </summary>
-    public static Viewport.AnisotropicFiltering Anisotropic =>
-        anisotropic ??= ParseAnisotropic(Text("MS2_ANISOTROPIC", "render", "anisotropic"));
+    public static Viewport.AnisotropicFiltering Anisotropic
+    {
+        get => anisotropic ??= ParseAnisotropic(Text("MS2_ANISOTROPIC", "render", "anisotropic"));
+        set => anisotropic = value;
+    }
+
+    /// <summary>Anisotropic tap count (0, 2, 4, 8, 16) matching <see cref="Anisotropic"/>.</summary>
+    public static int AnisotropicLevel
+    {
+        get => Anisotropic switch
+        {
+            Viewport.AnisotropicFiltering.Disabled => 0,
+            Viewport.AnisotropicFiltering.Anisotropy2X => 2,
+            Viewport.AnisotropicFiltering.Anisotropy8X => 8,
+            Viewport.AnisotropicFiltering.Anisotropy16X => 16,
+            _ => 4,
+        };
+        set => Anisotropic = Ms2.Formats.Options.RenderFilterOptions.NormalizeAnisotropic(value) switch
+        {
+            0 => Viewport.AnisotropicFiltering.Disabled,
+            2 => Viewport.AnisotropicFiltering.Anisotropy2X,
+            8 => Viewport.AnisotropicFiltering.Anisotropy8X,
+            16 => Viewport.AnisotropicFiltering.Anisotropy16X,
+            _ => Viewport.AnisotropicFiltering.Anisotropy4X,
+        };
+    }
     static Viewport.AnisotropicFiltering ParseAnisotropic(string v) => v?.ToLowerInvariant().TrimEnd('x') switch
     {
         null or "" or "4" => Viewport.AnisotropicFiltering.Anisotropy4X,
@@ -234,11 +259,31 @@ public static class Settings
     /// A screen-space antialiasing pass over the world's 3D image, beside the options' multisampling: [render] screen_aa =
     /// smaa (sharp edges, the textures keep their detail), fxaa (softer, blurs texture detail too) or off, in
     /// res://local.cfg or user://settings.cfg, or MS2_SCREEN_AA, in any case; off otherwise (an unknown value prints one
-    /// settings line). The 2D layers (the HUD, names, damage
-    /// numbers) are drawn after it and keep their pixels. Read once at startup.
+    /// settings line). The 2D layers (the HUD, names, damage numbers) are drawn after it and keep their pixels.
+    /// The Experimental options page updates it live via <see cref="RendererSettings.ApplyScreenAa"/>.
     /// </summary>
-    public static Viewport.ScreenSpaceAAEnum ScreenAa =>
-        screenAa ??= ParseScreenAa(Text("MS2_SCREEN_AA", "render", "screen_aa"));
+    public static Viewport.ScreenSpaceAAEnum ScreenAa
+    {
+        get => screenAa ??= ParseScreenAa(Text("MS2_SCREEN_AA", "render", "screen_aa"));
+        set => screenAa = value;
+    }
+
+    /// <summary>Screen-space AA mode index (0 off, 1 smaa, 2 fxaa) matching <see cref="ScreenAa"/>.</summary>
+    public static int ScreenAaMode
+    {
+        get => ScreenAa switch
+        {
+            Viewport.ScreenSpaceAAEnum.Smaa => Ms2.Formats.Options.RenderFilterOptions.ScreenAaSmaa,
+            Viewport.ScreenSpaceAAEnum.Fxaa => Ms2.Formats.Options.RenderFilterOptions.ScreenAaFxaa,
+            _ => Ms2.Formats.Options.RenderFilterOptions.ScreenAaOff,
+        };
+        set => ScreenAa = Ms2.Formats.Options.RenderFilterOptions.NormalizeScreenAa(value) switch
+        {
+            Ms2.Formats.Options.RenderFilterOptions.ScreenAaSmaa => Viewport.ScreenSpaceAAEnum.Smaa,
+            Ms2.Formats.Options.RenderFilterOptions.ScreenAaFxaa => Viewport.ScreenSpaceAAEnum.Fxaa,
+            _ => Viewport.ScreenSpaceAAEnum.Disabled,
+        };
+    }
     static Viewport.ScreenSpaceAAEnum ParseScreenAa(string v) => v?.ToLowerInvariant() switch
     {
         null or "" or "off" or "none" => Viewport.ScreenSpaceAAEnum.Disabled,
@@ -269,8 +314,11 @@ public static class Settings
 
     /// <summary>The FSR 1 sharpening, 0 (sharpest) to 2 (the engine's scale; halves with every whole number): [render]
     /// fsr_sharpness or MS2_FSR_SHARPNESS; 0.2 (AMD's default) otherwise, and an unknown value prints one settings line.</summary>
-    public static float FsrSharpness =>
-        fsrSharpness ??= ParseFsrSharpness(Text("MS2_FSR_SHARPNESS", "render", "fsr_sharpness"));
+    public static float FsrSharpness
+    {
+        get => fsrSharpness ??= ParseFsrSharpness(Text("MS2_FSR_SHARPNESS", "render", "fsr_sharpness"));
+        set => fsrSharpness = System.Math.Clamp(value, 0f, Ms2.Formats.Options.FsrScaling.MaxSharpness);
+    }
     internal static float ParseFsrSharpness(string v)
     {
         var s = Ms2.Formats.Options.FsrScaling.ParseSharpness(v, out var known);
@@ -762,7 +810,148 @@ public static class Settings
         return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("readability", key) ? Source.LocalCfg : Source.Player;
     }
 
-    /// <summary>The environment variable that overrides the [render] flag <paramref name="key"/> (the flags' getters read
+    /// <summary>
+    /// Foreground frame rate cap in FPS (Engine.MaxFps; 0 = unlimited/off, else 10..1000). [render] frame_limit in
+    /// res://local.cfg or user://settings.cfg, MS2_FRAME_LIMIT overrides. Default 0 (today's unlimited behaviour).
+    /// </summary>
+    public static int FrameLimit
+    {
+        get => frameLimit ??= ParseFrameLimit(Text("MS2_FRAME_LIMIT", "render", "frame_limit"));
+        set => frameLimit = Ms2.Formats.Options.FrameLimiter.ClampForeground(value);
+    }
+    static int ParseFrameLimit(string v)
+    {
+        int fps = Ms2.Formats.Options.FrameLimiter.ParseForeground(v, out bool known);
+        return known ? fps : Unknown("frame_limit", v, "off or 10..1000", "off", fps);
+    }
+    static int? frameLimit;
+
+    /// <summary>
+    /// Whether to cap the frame rate when the window is unfocused or minimized. Off by default (today's behaviour);
+    /// [render] bg_frame_limit_on=true or MS2_BG_FRAME_LIMIT_ON=1 turns it on.
+    /// </summary>
+    public static bool BgFrameLimitOn
+    {
+        get => bgFrameLimitOn ??= RenderFlag("bg_frame_limit_on", false);
+        set => bgFrameLimitOn = value;
+    }
+    static bool? bgFrameLimitOn;
+
+    /// <summary>
+    /// Frame rate cap while unfocused or minimized (10..1000, default 30 FPS) when <see cref="BgFrameLimitOn"/> is on.
+    /// [render] bg_frame_limit in res://local.cfg or user://settings.cfg, MS2_BG_FRAME_LIMIT overrides.
+    /// </summary>
+    public static int BgFrameLimit
+    {
+        get => bgFrameLimit ??= ParseBgFrameLimit(Text("MS2_BG_FRAME_LIMIT", "render", "bg_frame_limit"));
+        set => bgFrameLimit = Ms2.Formats.Options.FrameLimiter.ClampBackground(value);
+    }
+    static int ParseBgFrameLimit(string v)
+    {
+        int fps = Ms2.Formats.Options.FrameLimiter.ParseBackground(v, out bool known);
+        return known ? fps : Unknown("bg_frame_limit", v, "10..1000", Ms2.Formats.Options.FrameLimiter.DefaultBgFps, fps);
+    }
+    static int? bgFrameLimit;
+
+    /// <summary>
+    /// Optional background audio volume percentage (0..100) when unfocused or minimized while PlayAll is on. Default 100
+    /// (today's behaviour); [render] bg_volume or MS2_BG_VOLUME overrides.
+    /// </summary>
+    public static int BgVolume
+    {
+        get => bgVolume ??= ParseBgVolume(Text("MS2_BG_VOLUME", "render", "bg_volume"));
+        set => bgVolume = Ms2.Formats.Options.FrameLimiter.ClampBackgroundVolume(value);
+    }
+    static int ParseBgVolume(string v)
+    {
+        int pct = Ms2.Formats.Options.FrameLimiter.ParseBackgroundVolume(v, out bool known);
+        return known ? pct : Unknown("bg_volume", v, "0..100", Ms2.Formats.Options.FrameLimiter.DefaultBgVolume, pct);
+    }
+    static int? bgVolume;
+
+    /// <summary>
+    /// Experimental UI scale multiplier in percent (100..200; default 100 = today's behaviour) for 1440p/4K screens,
+    /// rendering crisp AS3 vector shapes and fonts at native window pixels without bitmap stretching.
+    /// [render] ui_scale in res://local.cfg or user://settings.cfg, MS2_UI_SCALE overrides.
+    /// </summary>
+    public static int UiScale
+    {
+        get => uiScale ??= ParseUiScale(Text("MS2_UI_SCALE", "render", "ui_scale"));
+        set => uiScale = Ms2.Formats.Options.GameOption.Interface.ClampExperimentalScale(value);
+    }
+    static int ParseUiScale(string v)
+    {
+        int pct = Ms2.Formats.Options.GameOption.Interface.ParseExperimentalScale(v, out bool known);
+        return known ? pct : Unknown("ui_scale", v, "100..200", Ms2.Formats.Options.GameOption.Interface.DefaultExperimentalScale, pct);
+    }
+    static int? uiScale;
+
+    /// <summary>
+    /// Experimental field camera FOV offset in degrees (-15..+45; default 0 = original field FOV).
+    /// [game] camera_fov in res://local.cfg or user://settings.cfg, MS2_CAMERA_FOV overrides.
+    /// </summary>
+    public static int CameraFovOffset
+    {
+        get => cameraFovOffset ??= ParseCameraFovOffset(Text("MS2_CAMERA_FOV", "game", "camera_fov"));
+        set => cameraFovOffset = Ms2.Formats.Options.CameraOptions.ClampExtraFovDeg(value);
+    }
+    static int ParseCameraFovOffset(string v)
+    {
+        int deg = Ms2.Formats.Options.CameraOptions.ParseExtraFovDeg(v, out bool known);
+        return known ? deg : Unknown("camera_fov", v, "-15..45", Ms2.Formats.Options.CameraOptions.DefaultExtraFovDeg, deg);
+    }
+    static int? cameraFovOffset;
+
+    /// <summary>
+    /// Experimental follow/home camera max zoom-out multiplier in percent (100..250; default 100 = original range).
+    /// [game] camera_zoom_max in res://local.cfg or user://settings.cfg, MS2_CAMERA_ZOOM_MAX overrides.
+    /// </summary>
+    public static int CameraZoomMax
+    {
+        get => cameraZoomMax ??= ParseCameraZoomMax(Text("MS2_CAMERA_ZOOM_MAX", "game", "camera_zoom_max"));
+        set => cameraZoomMax = Ms2.Formats.Options.CameraOptions.ClampZoomMaxPercent(value);
+    }
+    static int ParseCameraZoomMax(string v)
+    {
+        int pct = Ms2.Formats.Options.CameraOptions.ParseZoomMaxPercent(v, out bool known);
+        return known ? pct : Unknown("camera_zoom_max", v, "100..250", Ms2.Formats.Options.CameraOptions.DefaultZoomMaxPercent, pct);
+    }
+    static int? cameraZoomMax;
+
+    /// <summary>
+    /// Ultrawide HUD horizontal safe-zone aspect cap (0 = full width default, 21 = 21:9, 16 = 16:9).
+    /// [game] hud_max_aspect in res://local.cfg or user://settings.cfg, MS2_HUD_MAX_ASPECT overrides.
+    /// </summary>
+    public static int HudMaxAspect
+    {
+        get => hudMaxAspect ??= ParseHudMaxAspect(Text("MS2_HUD_MAX_ASPECT", "game", "hud_max_aspect"));
+        set => hudMaxAspect = value is 16 or 21 ? value : 0;
+    }
+    static int ParseHudMaxAspect(string v)
+    {
+        int asp = Ms2.Formats.Options.CameraOptions.ParseHudMaxAspect(v, out bool known);
+        return known ? asp : Unknown("hud_max_aspect", v, "0 (full), 21 (21:9) or 16 (16:9)", 0, asp);
+    }
+    static int? hudMaxAspect;
+
+    /// <summary>
+    /// View distance multiplier in percent for effects, name tags, HP bars, and sun shadows
+    /// (100 = original client default, 150..500 = extended, 0 = Max/Unlimited).
+    /// [render] view_distance in res://local.cfg or user://settings.cfg, MS2_VIEW_DISTANCE overrides.
+    /// </summary>
+    public static int ViewDistance
+    {
+        get => viewDistance ??= ParseViewDistance(Text("MS2_VIEW_DISTANCE", "render", "view_distance"));
+        set => viewDistance = Ms2.Formats.Options.ViewDistanceOptions.Clamp(value);
+    }
+    static int ParseViewDistance(string v)
+    {
+        int pct = Ms2.Formats.Options.ViewDistanceOptions.Parse(v, out bool known);
+        return known ? pct : Unknown("view_distance", v, "100..500 or max", Ms2.Formats.Options.ViewDistanceOptions.DefaultPercent, pct);
+    }
+    static int? viewDistance;
+
+    /// <summary>The environment variable that overrides the [render]/[game] option <paramref name="key"/> (the flags' getters read
     /// it through <see cref="RenderFlag"/>); null when <paramref name="key"/> is not one (fsr and hdr nits are values, not flags, but are locked the same way).</summary>
     public static string RenderFlagEnv(string key) => key switch
     {
@@ -774,19 +963,38 @@ public static class Settings
         "rt_shadows" => "MS2_RT_SHADOWS",
         "rt_ao" => "MS2_RT_AO",
         "fsr" => "MS2_FSR",
+        "fsr_sharpness" => "MS2_FSR_SHARPNESS",
+        "anisotropic" => "MS2_ANISOTROPIC",
+        "screen_aa" => "MS2_SCREEN_AA",
         "pt_ray_reconstruction" => "MS2_PT_RAY_RECONSTRUCTION",
         "pt_rr_upscale" => "MS2_PT_RR_UPSCALE",
         "pt_effect_glow" => "MS2_PT_EFFECT_GLOW",
         "screenshot_png" => "MS2_SCREENSHOT_PNG",
         "baked_npc_animation" => "MS2_ANIM_BAKE",
+        "frame_limit" => "MS2_FRAME_LIMIT",
+        "bg_frame_limit_on" => "MS2_BG_FRAME_LIMIT_ON",
+        "bg_frame_limit" => "MS2_BG_FRAME_LIMIT",
+        "bg_volume" => "MS2_BG_VOLUME",
+        "ui_scale" => "MS2_UI_SCALE",
+        "camera_fov" => "MS2_CAMERA_FOV",
+        "camera_zoom_max" => "MS2_CAMERA_ZOOM_MAX",
+        "hud_max_aspect" => "MS2_HUD_MAX_ASPECT",
+        "view_distance" => "MS2_VIEW_DISTANCE",
         _ => null,
+    };
+
+    /// <summary>The settings file section ([render] or [game]) that stores <paramref name="key"/>.</summary>
+    public static string SectionOfKey(string key) => key switch
+    {
+        "camera_fov" or "camera_zoom_max" or "hud_max_aspect" => "game",
+        _ => "render",
     };
 
     /// <summary>Where a [render] flag's value in force comes from: the environment variable, then res://local.cfg, then
     /// the player's own (user://settings.cfg or the default), in the order <see cref="Flag"/> reads them.</summary>
     public enum Source { Player, Environment, LocalCfg }
 
-    /// <summary>The <see cref="Source"/> of the [render] flag <paramref name="key"/>: Environment when its variable is set,
+    /// <summary>The <see cref="Source"/> of the settings key <paramref name="key"/>: Environment when its variable is set,
     /// LocalCfg when res://local.cfg has the key, else Player, so the player's value is the one in force only for
     /// Player.</summary>
     public static Source SourceOfRenderFlag(string key)
@@ -794,7 +1002,7 @@ public static class Settings
         var env = RenderFlagEnv(key) ?? throw new System.ArgumentException("no [render] flag " + key);
         if (!string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable(env))) return Source.Environment;
         var local = new ConfigFile();
-        return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("render", key) ? Source.LocalCfg : Source.Player;
+        return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey(SectionOfKey(key), key) ? Source.LocalCfg : Source.Player;
     }
 
     /// <summary>The <see cref="Source"/> of a non-render config flag under <paramref name="section"/>/<paramref name="key"/>.</summary>
@@ -922,6 +1130,17 @@ public static class Settings
         ptEffectGlow = null;
         fsr = null;
         fsrSharpness = null;
+        anisotropic = null;
+        screenAa = null;
+        frameLimit = null;
+        bgFrameLimitOn = null;
+        bgFrameLimit = null;
+        bgVolume = null;
+        uiScale = null;
+        cameraFovOffset = null;
+        cameraZoomMax = null;
+        hudMaxAspect = null;
+        viewDistance = null;
         dayNight = null;
         lampShadows = null;
         nightBrightness = null;
@@ -963,10 +1182,13 @@ public static class Settings
         bool nextStreamer = StreamerMode;
         if (prevStreamer != nextStreamer) StreamerModeChanged?.Invoke(nextStreamer);
         RendererSettings.ApplyFsr();
+        RendererSettings.ApplyAnisotropic();
+        RendererSettings.ApplyScreenAa();
+        RendererSettings.ApplyFrameLimit();
         RendererSettings.ApplyColourBlind();
         NotifyChatOptionsChanged();
         NotifyCombatOptionsChanged();
-        DiscordPresence.ApplySettings();
+        global::Ms2Godot.DiscordPresence.ApplySettings();
     }
 
     static bool CfgFlag(string section, string key, bool otherwise)
