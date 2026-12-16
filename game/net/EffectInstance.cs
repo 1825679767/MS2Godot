@@ -2418,6 +2418,32 @@ void fragment() {
         MapModes(mat, map, clamp, filter);
     }
 
+    /// <summary>
+    /// Replaces the base map texture of the first mesh named <paramref name="meshName"/> whose NiTexturingProperty carries a
+    /// base map (CPortal::ApplyMinimapTexture @0x14169ba90, portal.cpp:210-231: GetObjectByName, exact NiMesh, GetBaseMap,
+    /// SetTexture). Returns true when the mesh was found and updated.
+    /// </summary>
+    public bool SetMeshBaseTexture(string meshName, Texture2D texture)
+    {
+        if (string.IsNullOrEmpty(meshName) || texture == null) return false;
+        for (int i = 0; i < meshes.Count; i++)
+        {
+            var ms = meshes[i];
+            if (!string.Equals(ms.Def.Mesh.Name, meshName, StringComparison.Ordinal)) continue;
+            if (ms.BaseMap == null || ms.BaseKey != "base" || ms.Mat == null) return false;
+            ms.Base = texture;
+            if (ms.Ho == null) ms.Mat.SetShaderParameter(FxParam.HasTex, true);
+            SetTexture(ms.Mat, FxParam.Tex, texture);
+            if (ms.Glow != null)
+            {
+                if (ms.Ho == null) ms.Glow.SetShaderParameter(FxParam.HasTex, true);
+                SetTexture(ms.Glow, FxParam.Tex, texture);
+            }
+            return true;
+        }
+        return false;
+    }
+
     // a map's clamp and filter modes (MapDecl)
     /// <summary>Sets a texture parameter through a Variant disposed at once: the implicit conversion's Variant registers a
     /// disposer with GodotSharp's tracker that stays until a GC, several per effect built (the material keeps its own reference).</summary>

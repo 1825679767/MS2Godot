@@ -82,6 +82,11 @@ public sealed class SpawnedPortalDraws
             if (!scenes.TryGetValue((archive, entry), out var scene))
                 scenes[(archive, entry)] = scene = EffectScene.Load(NifFile.Load(builder.Spec, packs.Read(archive, entry)));
             var fx = new EffectInstance(scene, builder, 1e7f, n, cycleLit: true) { Name = "SpawnedPortal_" + p.Id };
+            // CPortal::FUN_14169c280 @0x14169c280 -> ApplyMinimapTexture @0x14169ba90 (portal.cpp:198-240, 301-319;
+            // GMS2 @0x140bc6140 -> @0x140bc5b60): swap Theme_Image_Plane's base map to the target field's minimap texture.
+            if (SpawnedPortalModel.ResolveMinimapImage(packs, p) is { } minimapEntry
+                && builder.TextureEntry(SpawnedPortalModel.ImageArchive, minimapEntry) is { } minimapTex)
+                fx.SetMeshBaseTexture(SpawnedPortalModel.ThemeImagePlaneName, minimapTex);
             n++;
             Place(fx, p);
             parent.AddChild(fx);
@@ -107,13 +112,14 @@ public sealed class SpawnedPortalDraws
         if (draws.TryGetValue(p, out var fx) && GodotObject.IsInstanceValid(fx)) Place(fx, p);
     }
 
-    // the entity's transform from its Position and Rotation (degrees, X then Y then Z, as FieldEntity.Transform)
+    // the entity's transform from its Position, Rotation (degrees, X then Y then Z, as FieldEntity.Transform) and Scale
+    // (CPortal::FUN_14169d3a0 @0x14169d3a0, portal.cpp:535-545; GMS2 @0x140bc61a6 in @0x140bc6140: type 0x10 scales by 1.5)
     static void Place(EffectInstance fx, LivePortal p)
     {
         const double d2r = Math.PI / 180;
         var r = p.Rotation;
         var q = Quat.FromAxis(0, r.X * d2r) * Quat.FromAxis(1, r.Y * d2r) * Quat.FromAxis(2, r.Z * d2r);
         fx.Position = FieldBuilder.ToGodotPoint(p.Position);
-        fx.FileSpace = ModelBuilder.ToGodot(new Xform(new Vec3(0, 0, 0), q.ToMatrix(), 1));
+        fx.FileSpace = ModelBuilder.ToGodot(new Xform(new Vec3(0, 0, 0), q.ToMatrix(), SpawnedPortalModel.Scale(p)));
     }
 }
