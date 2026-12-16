@@ -53,6 +53,7 @@ public partial class SetupScreen : Control
         SetAnchorsPreset(LayoutPreset.FullRect);
         if (Settings.Ready)
         {
+            StartupBackdrop.ResetCubeClock();
             backdrop = new StartupBackdrop(showProgress: true);
             AddChild(backdrop);
             CallDeferred(nameof(PrepareUiCode), false);

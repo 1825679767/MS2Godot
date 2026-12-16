@@ -39,17 +39,31 @@ public class BootSplashTests
     [Test]
     public void CoverPngExistsAndIsValid1080pPng()
     {
-        string path = Path.Combine(GameDir(), CoverRelPath);
+        AssertValidPng(CoverRelPath, 1920, 1080);
+    }
+
+    [Test]
+    public void LogoCubeAndNoCubeAssetsAreValidPngs()
+    {
+        AssertValidPng("branding/ms2-cover-nocube.png", 1920, 1080);
+        AssertValidPng("branding/ms2-cube-left-m.png", 512, 512);
+        AssertValidPng("branding/ms2-cube-right-s.png", 512, 512);
+        AssertValidPng("branding/ms2-cube-top-2.png", 512, 512);
+    }
+
+    static void AssertValidPng(string relPath, int wantW, int wantH)
+    {
+        string path = Path.Combine(GameDir(), relPath);
         Assert.That(File.Exists(path), Is.True, $"missing {path}");
         byte[] head = new byte[24];
         using (var fs = File.OpenRead(path))
             Assert.That(fs.Read(head, 0, head.Length), Is.EqualTo(24));
         byte[] pngSig = { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
-        Assert.That(head[..8], Is.EqualTo(pngSig), "valid PNG signature");
+        Assert.That(head[..8], Is.EqualTo(pngSig), $"valid PNG signature: {relPath}");
         Assert.That(System.Text.Encoding.ASCII.GetString(head, 12, 4), Is.EqualTo("IHDR"));
         int width = BinaryPrimitives.ReadInt32BigEndian(head.AsSpan(16, 4));
         int height = BinaryPrimitives.ReadInt32BigEndian(head.AsSpan(20, 4));
-        Assert.That((width, height), Is.EqualTo((1920, 1080)));
+        Assert.That((width, height), Is.EqualTo((wantW, wantH)), relPath);
     }
 
     [Test]

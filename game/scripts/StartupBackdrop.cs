@@ -15,6 +15,7 @@ namespace Ms2Godot;
 public sealed partial class StartupBackdrop : Control
 {
     public const string CoverPath = "res://branding/ms2-cover.png";
+    public const string NoCubeCoverPath = "res://branding/ms2-cover-nocube.png";
     /// <summary>Sampled cover edge orange (#DD762A), matching application/boot_splash/bg_color in project.godot.</summary>
     public static readonly Color BgColor = new(0.866667f, 0.462745f, 0.164706f, 1f);
 
@@ -37,12 +38,15 @@ public sealed partial class StartupBackdrop : Control
     };
 
     static WeakReference<Texture2D> cachedCover;
+    static WeakReference<Texture2D> cachedNoCubeCover;
     static WeakReference<Font> cachedFont;
+    static double sharedCubeElapsed;
 
-    /// <summary>Number of times the cover texture has been loaded from disk/resource (for tests verifying a single load).</summary>
+    /// <summary>Number of times a cover backdrop texture has been loaded from disk/resource (for tests verifying a single load).</summary>
     internal static int CoverLoadCount { get; private set; }
 
     public TextureRect Cover { get; private set; }
+    public StartupLogoCube LogoCube { get; private set; }
     public PanelContainer BottomBand { get; private set; }
     public Label TipLabel { get; private set; }
     public Label PhaseLabel { get; private set; }
@@ -50,9 +54,9 @@ public sealed partial class StartupBackdrop : Control
 
     readonly LoadingTipRotator tipRotator = new(TipRotationSeconds);
 
-    public StartupBackdrop() : this(showProgress: true) { }
+    public StartupBackdrop() : this(showProgress: true, continueCubeMotion: false) { }
 
-    public StartupBackdrop(bool showProgress)
+    public StartupBackdrop(bool showProgress, bool continueCubeMotion = false)
     {
         Name = nameof(StartupBackdrop);
         SetAnchorsPreset(LayoutPreset.FullRect);
@@ -67,16 +71,23 @@ public sealed partial class StartupBackdrop : Control
         bg.SetAnchorsPreset(LayoutPreset.FullRect);
         AddChild(bg);
 
+        bool useCube = showProgress && CanRender3D();
         Cover = new TextureRect
         {
             Name = "Cover",
-            Texture = LoadCoverTexture(),
+            Texture = useCube ? LoadNoCubeCoverTexture() : LoadCoverTexture(),
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
             StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered,
             MouseFilter = MouseFilterEnum.Ignore,
         };
         Cover.SetAnchorsPreset(LayoutPreset.FullRect);
         AddChild(Cover);
+
+        if (useCube)
+        {
+            LogoCube = new StartupLogoCube(continueCubeMotion ? sharedCubeElapsed : 0.0);
+            AddChild(LogoCube);
+        }
 
         var uiFont = LoadUiFont();
 
@@ -150,6 +161,22 @@ public sealed partial class StartupBackdrop : Control
             TipLabel.Text = tipRotator.Current;
     }
 
+    public override void _ExitTree()
+    {
+        if (LogoCube != null && GodotObject.IsInstanceValid(LogoCube))
+        {
+            sharedCubeElapsed = LogoCube.ElapsedSeconds;
+            LogoCube.ReleaseResources();
+        }
+        if (Cover != null && GodotObject.IsInstanceValid(Cover))
+            Cover.Texture = null;
+        base._ExitTree();
+    }
+
+    public static void ResetCubeClock() => sharedCubeElapsed = 0.0;
+
+    static bool CanRender3D() => DisplayServer.GetName() != "headless" && RenderingServer.GetRenderingDevice() != null;
+
     /// <summary>Binds loading tips from the player's own client packs (CLoadingDescriptionTable::GetRandomTip,
     /// loadingdescription.cpp:119-158 @0x14144e640; UILoadingProgress::StartProgress, uiloadingprogress.cpp:103).
     /// Null clears and hides the tip line (e.g. before the Data folder is chosen).</summary>
@@ -186,6 +213,13 @@ public sealed partial class StartupBackdrop : Control
 
     public void ShowProgress(string phaseText, bool indeterminate = false)
     {
+        if (LogoCube == null && CanRender3D())
+        {
+            Cover.Texture = LoadNoCubeCoverTexture();
+            LogoCube = new StartupLogoCube(0.0);
+            AddChild(LogoCube);
+            MoveChild(LogoCube, Cover.GetIndex() + 1);
+        }
         BottomBand.Visible = true;
         PhaseLabel.Text = phaseText ?? "";
         ProgressBar.Indeterminate = indeterminate;
@@ -222,21 +256,25 @@ public sealed partial class StartupBackdrop : Control
         return panel;
     }
 
-    /// <summary>Loads the cover texture once while any startup screen holds it: uses Godot's imported resource when
+    public static Texture2D LoadCoverTexture() => LoadBrandingTexture(CoverPath, ref cachedCover, countLoad: true);
+
+    public static Texture2D LoadNoCubeCoverTexture() => LoadBrandingTexture(NoCubeCoverPath, ref cachedNoCubeCover, countLoad: true);
+
+    /// <summary>Loads a branding PNG once while any startup screen holds it: uses Godot's imported resource when
     /// available (exported builds and imported projects), falling back to PNG decoding so an unimported checkout still
-    /// renders the cover without error spam. Held weakly so VRAM is freed once startup ends.</summary>
-    public static Texture2D LoadCoverTexture()
+    /// renders without error spam. Held weakly so VRAM is freed once startup ends.</summary>
+    internal static Texture2D LoadBrandingTexture(string path, ref WeakReference<Texture2D> slot, bool countLoad = false)
     {
-        if (cachedCover != null && cachedCover.TryGetTarget(out var existing) && GodotObject.IsInstanceValid(existing))
+        if (slot != null && slot.TryGetTarget(out var existing) && GodotObject.IsInstanceValid(existing))
             return existing;
 
         Texture2D tex = null;
-        if (!OS.HasFeature("editor") || Godot.FileAccess.FileExists(CoverPath + ".import"))
-            tex = GD.Load<Texture2D>(CoverPath);
+        if (!OS.HasFeature("editor") || Godot.FileAccess.FileExists(path + ".import"))
+            tex = GD.Load<Texture2D>(path);
 
         if (tex == null)
         {
-            byte[] png = Godot.FileAccess.GetFileAsBytes(CoverPath);
+            byte[] png = Godot.FileAccess.GetFileAsBytes(path);
             if (png != null && png.Length > 0)
             {
                 using var img = new Image();
@@ -247,8 +285,8 @@ public sealed partial class StartupBackdrop : Control
 
         if (tex != null)
         {
-            CoverLoadCount++;
-            cachedCover = new WeakReference<Texture2D>(tex);
+            if (countLoad) CoverLoadCount++;
+            slot = new WeakReference<Texture2D>(tex);
         }
         return tex;
     }

@@ -55,6 +55,23 @@ public class StartupBackdropSiteTests
             "TipLabel sits above PhaseLabel and ProgressBar inside the bottom band");
     }
 
+    [Test]
+    public void LoadingBackdropUses3dLogoCubeAndFreesResourcesOnExit()
+    {
+        string backdrop = Read("scripts/StartupBackdrop.cs");
+        string cube = Read("scripts/StartupLogoCube.cs");
+
+        Assert.That(backdrop, Does.Contain("NoCubeCoverPath = \"res://branding/ms2-cover-nocube.png\""));
+        Assert.That(backdrop, Does.Contain("new StartupLogoCube("));
+        Assert.That(backdrop, Does.Contain("LogoCube.ReleaseResources();"));
+
+        Assert.That(cube, Does.Contain("OwnWorld3D = true"));
+        Assert.That(cube, Does.Contain("TransparentBg = true"));
+        Assert.That(cube, Does.Contain("ProjectionType.Orthogonal"));
+        Assert.That(cube, Does.Contain("GammaGuard.Exempt"));
+        Assert.That(cube, Does.Contain("ReleaseResources()"));
+    }
+
     static string GameDir()
     {
         for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)

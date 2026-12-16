@@ -122,7 +122,7 @@ public sealed partial class PipelineWarmup : Node
         inputDisabled = GetTree().Root.GuiDisableInput;
         GetTree().Root.GuiDisableInput = true;
         cover = new CanvasLayer { Layer = 128 };
-        backdrop = new StartupBackdrop(showProgress: true);
+        backdrop = new StartupBackdrop(showProgress: true, continueCubeMotion: true);
         backdrop.ShowProgress(LabelText + "\nLoading the field", indeterminate: true);
         if (Settings.Ready)
         {
