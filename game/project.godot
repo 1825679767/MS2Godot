@@ -3,6 +3,7 @@ config_version=5
 [application]
 
 config/name="MS2Godot"
+config/icon="res://icon.svg"
 config/project_settings_override="user://startup_display.cfg"
 config/project_settings_override.editor=""
 run/main_scene="res://setup.tscn"
