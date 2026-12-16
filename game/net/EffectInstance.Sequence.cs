@@ -74,7 +74,13 @@ public sealed partial class EffectInstance
                     ps.SeqForceState = new bool[d.Forces.Count];
                     for (int fi = 0; fi < d.Forces.Count; fi++) ps.SeqForceState[fi] = d.Forces[fi].Active;
                 }
-                else Array.Clear(ps.SeqForces);
+                else
+                {
+                    // flush previous sequence's last active state before clearing so persistence holds even if count was 0
+                    for (int fi = 0; fi < d.Forces.Count; fi++)
+                        if (ps.SeqForces[fi] is { } prev) ps.SeqForceState[fi] = prev.Active.At(seqTime);
+                    Array.Clear(ps.SeqForces);
+                }
             }
             if (ps.SeqEmitFloats != null)
                 for (int ei = 0; ei < ps.SeqEmitFloats.Length; ei++)
@@ -185,6 +191,14 @@ public sealed partial class EffectInstance
             }
             return n;
         }
+    }
+
+    /// <summary>Updates the stored sequence clock without emitting particles (called when returning from off-screen
+    /// culling so panning back into view does not dump a backlog burst).</summary>
+    public void SyncSequenceTime(double newSeqTime)
+    {
+        seqTime = newSeqTime;
+        seqLastTime = newSeqTime;
     }
 
     /// <summary>Steps a sequence-bound KFM actor particle effect by <paramref name="dt"/> seconds at sequence time

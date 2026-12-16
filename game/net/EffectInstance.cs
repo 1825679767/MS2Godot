@@ -156,6 +156,7 @@ public sealed partial class EffectInstance : Node3D
         }
     }
     Vector3 worldX = new(1, 0, 0), worldZ = new(0, 0, 1);
+    Basis lastAxesBasis; bool haveAxes;
     bool inTree, shown = true;           // shown: z's Visible as last set (a new node is visible)
     readonly Random rng;
     readonly float emitUntil, life;
@@ -1074,7 +1075,7 @@ void fragment() {
         var dyn = new bool?[scene.Nodes.Count];
         bool Dyn(int i) => i >= 0 && (dyn[i] ??= scene.Nodes[i].Anim != null || scene.Nodes[i].Billboard || Dyn(scene.Nodes[i].Parent));
         dynNodes = Enumerable.Range(0, scene.Nodes.Count).Where(Dyn).ToArray();
-        needCam = scene.Nodes.Any(n => n.Billboard) || scene.Systems.Any(d => d.Emitters.Count > 0);
+        needCam = scene.Nodes.Any(n => n.Billboard) || scene.Systems.Any(d => d.Emitters.Count > 0 && !d.MeshParticles);
         needAxes = scene.Systems.Any(d => d.Aligned || (d.MeshParticles && d.WorldSpace));
         anyWorld = scene.Systems.Any(d => d.WorldSpace && d.Emitters.Count > 0);
         AddChild(z);
@@ -1239,7 +1240,7 @@ void fragment() {
     public void Restart(float delay)
     {
         if (lodCulled != null) { Array.Clear(lodCulled); lodLevel = 0; ApplyLod(); }   // a new CNifEffect: the walk runs afresh
-        t = 0; Finished = false; Delay = delay; ParticlesEmitted = 0; haveZg = false;
+        t = 0; Finished = false; Delay = delay; ParticlesEmitted = 0; haveZg = false; haveAxes = false;
         bird?.Reset();
         worldX = new Vector3(1, 0, 0); worldZ = new Vector3(0, 0, 1);
         if (!shown) { z.Visible = true; shown = true; }
@@ -2148,7 +2149,7 @@ void fragment() {
         long q0 = ProbeOn ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         var cam = needCam ? FrameCamera() : null;
         // the effect's world transform, fetched once for the camera and the aligned quads below
-        bool zIn = (needAxes || anyWorld || shimmerSystems && ShimmerPass.NearTest) && z.IsInsideTree();
+        bool zIn = (needAxes || anyWorld || shimmerSystems && ShimmerPass.NearTest) && inTree;
         var zg = cam != null || zIn ? z.GlobalTransform : Transform3D.Identity;
         if (anyWorld && zIn) KeepWorld(zg);
         var camLocal = cam != null ? zg.AffineInverse() * cam.GlobalPosition : new Vector3(0, -1000, 300);
@@ -2168,8 +2169,12 @@ void fragment() {
         {
             // (the first step runs in the constructor, before the effect is in the tree: its own transform until then)
             var zb = zIn ? zg.Basis : Transform.Basis * z.Transform.Basis;
-            var zi = zb.Inverse();
-            worldX = (zi * Vector3.Right).Normalized(); worldZ = (zi * Vector3.Up).Normalized();
+            if (!haveAxes || zb != lastAxesBasis)
+            {
+                lastAxesBasis = zb; haveAxes = true;
+                var zi = zb.Inverse();
+                worldX = (zi * Vector3.Right).Normalized(); worldZ = (zi * Vector3.Up).Normalized();
+            }
         }
         // a static node's world transform depends on neither the time nor the camera: it is kept from the first frame
         foreach (int i in dynNodes) done[i] = false;
@@ -2386,12 +2391,55 @@ void fragment() {
     void Step(PSys ps, float dt, bool hide, Vector3 camLocal, Vector3 camRight, Vector3 camUp)
     {
         var d = ps.Def;
+        Transform3D sysWorld = default;
+        float psScale = 1f;
+        // Fast path when no particles are alive before emission: skip World(d.Node), forces, colliders, and simulation
+        // loop; run emitters first and only fetch sysWorld if particles are actually born (or if previous frame's
+        // clones/quads still need hiding).
+        if (ps.Count == 0)
+        {
+            bool haveSys = false;
+            if (t <= emitUntil)
+                for (int ei = 0; ei < d.Emitters.Count; ei++)
+                {
+                    var e = d.Emitters[ei];
+                    if (!StepEmitter(ps, ei, e, dt)) continue;
+                    if (ps.Accum[ei] >= 1 && ps.Count < ps.Pos.Length)
+                    {
+                        if (!haveSys)
+                        {
+                            sysWorld = World(d.Node, t, camLocal);
+                            psScale = sysWorld.Basis.Scale.X;
+                            if (ps.FollowNode && Usable(sysWorld)) { ps.LastSys = sysWorld; ps.HaveSys = true; }
+                            haveSys = true;
+                        }
+                        var ev = EmitterValuesAt(ps, ei, e);
+                        while (ps.Accum[ei] >= 1 && ps.Count < ps.Pos.Length) { ps.Accum[ei] -= 1; Emit(ps, e, in ev, camLocal, psScale); }
+                    }
+                    if (ps.Count >= ps.Pos.Length) ps.Accum[ei] = 0;
+                }
+            if (ps.Count == 0 && ps.LastCount == 0 && copies == null)
+            {
+                ps.HaveSys = false;
+                return;
+            }
+            if (ps.Clones != null) { DrawClones(ps, sysWorld, psScale, hide, camLocal); return; }
+            if (ps.Count == 0 && copies == null)
+            {
+                ps.MM.VisibleInstanceCount = 0;
+                ps.LastCount = 0;
+                ps.HaveSys = false;
+                return;
+            }
+            if (!haveSys) { sysWorld = World(d.Node, t, camLocal); psScale = sysWorld.Basis.Scale.X; }
+            goto drawQuads;
+        }
         // The particles live in the system's model space and the system's world transform, its scale too, is applied when
         // they are drawn (NiPSParticleSystem::UpdateWorldData keeps the scale of a world-space system, NiPSParticleSystem.cpp:
         // 510-520); an emitter only rotates the velocity into that space (NiPSBoxEmitter.cpp:100-103). Here the particles
         // are kept in the effect's space, so the system node's scale multiplies their size, emitted speed and the forces.
-        var sysWorld = World(d.Node, t, camLocal);
-        float psScale = sysWorld.Basis.Scale.X;
+        sysWorld = World(d.Node, t, camLocal);
+        psScale = sysWorld.Basis.Scale.X;
         // A local-space system's particles live in the system node's space (NiPSParticleSystem with "World Space" off is drawn
         // with its world transform, UpdateWorldData NiPSParticleSystem.cpp:509-520), so a node keyframed in the file carries
         // the live particles with it; kept in this effect's space here, they are moved by the node's change since the last step.
@@ -2507,6 +2555,7 @@ void fragment() {
                 if (ps.Count >= ps.Pos.Length) ps.Accum[ei] = 0;
             }
         if (ps.Clones != null) { DrawClones(ps, sysWorld, psScale, hide, camLocal); return; }
+        drawQuads:
         long qd = ProbeOn ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         // draw
         // The MultiMesh holds Cap instances, not the system's full capacity: multimesh_set_buffer takes exactly Cap * 20 floats
@@ -3003,7 +3052,7 @@ void fragment() {
     void DrawClones(PSys ps, in Transform3D sysWorld, float psScale, bool hide, Vector3 camLocal)
     {
         var d = ps.Def;
-        if (ps.ClonesOk)
+        if (ps.ClonesOk && ps.Count > 0)
         {
             var r = sysWorld.Basis.Orthonormalized();
             var frame = d.WorldSpace ? new Basis(worldX, worldZ.Cross(worldX), worldZ) : r;
