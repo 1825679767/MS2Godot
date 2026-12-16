@@ -114,32 +114,32 @@ public partial class FrontEndPadLayer : Node
     {
         if (e is InputEventJoypadButton { Device: 0 } jb)
         {
+            var cur = GetTree().CurrentScene;
             if (jb.Pressed)
             {
                 ActivateOnPadInput();
-                if (IsFrontEndScene(GetTree().CurrentScene))
+                if (IsFrontEndScene(cur))
                 {
                     int key = GamePadKeys.KeyOfButton((int)jb.ButtonIndex, PadPoll.Kind);
                     if (key > 0) pendingFirstButtons |= PadInput.ButtonBit(key);
                 }
             }
-            ConsumeOnLauncher();
+            ConsumeOnLauncher(cur);
         }
         else if (e is InputEventJoypadMotion { Device: 0 } jm)
         {
-            bool active = jm.Axis is JoyAxis.TriggerLeft or JoyAxis.TriggerRight
+            bool isTrigger = jm.Axis is JoyAxis.TriggerLeft or JoyAxis.TriggerRight;
+            bool active = isTrigger
                 ? GamePadKeys.AnalogDown(jm.AxisValue)
                 : MathF.Abs(jm.AxisValue) >= PadInput.DeadZone;
+            var cur = GetTree().CurrentScene;
             if (active)
             {
                 ActivateOnPadInput();
-                if (IsFrontEndScene(GetTree().CurrentScene))
-                {
-                    if (jm.Axis == JoyAxis.TriggerLeft) pendingFirstButtons |= PadInput.ButtonBit(GamePadKeys.L2);
-                    else if (jm.Axis == JoyAxis.TriggerRight) pendingFirstButtons |= PadInput.ButtonBit(GamePadKeys.R2);
-                }
+                if (isTrigger && IsFrontEndScene(cur))
+                    pendingFirstButtons |= PadInput.ButtonBit(jm.Axis == JoyAxis.TriggerLeft ? GamePadKeys.L2 : GamePadKeys.R2);
             }
-            ConsumeOnLauncher();
+            ConsumeOnLauncher(cur);
         }
     }
 
@@ -188,9 +188,9 @@ public partial class FrontEndPadLayer : Node
     // On LauncherScene (native Godot Controls), Godot's default ui_up/down/left/right bindings react to joypad D-pad
     // directly while ui_accept does not bind JoyButton.A; consume joypad events here so FrontEndPadLayer is the single
     // driver of both native focus navigation and virtual cursor mode without double-stepping.
-    void ConsumeOnLauncher()
+    void ConsumeOnLauncher(Node cur)
     {
-        if (GetTree().CurrentScene is LauncherScene && GetViewport() is { } vp)
+        if (cur is LauncherScene && GetViewport() is { } vp)
             vp.SetInputAsHandled();
     }
 
