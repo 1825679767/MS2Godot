@@ -94,8 +94,9 @@ public partial class HudKeyVisibilityDriver : Node
         if (shownUnderTalk.Contains("uimessenger")) Fail($"MoviePointScripted listed hidden chat movie during EnterTalk: {shownUnderTalk}");
         else Pass("MoviePointScripted excludes hidden movies during EnterTalk");
 
-        MovieLayerHost.Layers.LeaveTalk();
-        await Frames(2);
+        // Release chat if a broken gate focused it during EnterTalk so subsequent checks run cleanly
+        if (chatSide.InputActive) { MovieLayerHost.Layers.LeaveTalk(); await Frames(2); await Tap(Key.Escape); }
+        else { MovieLayerHost.Layers.LeaveTalk(); await Frames(2); }
         await Tap(Key.Enter);
         if (!chatSide.InputActive) Fail("ChatKey did not focus chat input on Enter after LeaveTalk");
         else Pass("ChatKey focuses chat input after LeaveTalk");
@@ -182,20 +183,22 @@ public partial class HudKeyVisibilityDriver : Node
         // 6. MessageBoxLayer._Input: modaless box hidden under EnterTalk vs modal box visible under EnterTalk
         var boxLayer = MessageBoxLayer.Ensure(this);
         await Frames(10);
-        MessageBoxQueue.Show(new MessageBoxData(0) { Msg = "modaless test", Modaless = true });
+        int modalessAnswered = 0;
+        MessageBoxQueue.Show(new MessageBoxData(0) { Msg = "modaless test", Modaless = true, Callback = (_, _) => { modalessAnswered++; return true; } });
         await Frames(10);
         if (boxLayer?.Shown != true || !boxLayer.Drawn) Fail("modaless box did not draw before EnterTalk");
         MovieLayerHost.Layers.EnterTalk();
         await Frames(2);
         if (boxLayer?.Drawn == true) Fail("modaless box stayed drawn during EnterTalk");
         await Tap(Key.Enter);
-        if (boxLayer?.Shown != true) Fail("MessageBoxLayer._Input took Enter on modaless box hidden under EnterTalk");
+        await Frames(15);
+        if (modalessAnswered != 0 || boxLayer?.Shown != true) Fail($"MessageBoxLayer._Input took Enter on modaless box hidden under EnterTalk (answered={modalessAnswered}, shown={boxLayer?.Shown})");
         else Pass("MessageBoxLayer._Input ignores Enter on modaless box hidden under EnterTalk");
         MovieLayerHost.Layers.LeaveTalk();
         await Frames(2);
         await Tap(Key.Enter);
-        await Frames(5);
-        if (boxLayer?.Shown == true) Fail("MessageBoxLayer._Input did not close modaless box after LeaveTalk");
+        await Frames(10);
+        if (modalessAnswered != 1 || boxLayer?.Shown == true) Fail($"MessageBoxLayer._Input did not close modaless box after LeaveTalk (answered={modalessAnswered}, shown={boxLayer?.Shown})");
         else Pass("MessageBoxLayer._Input closes modaless box after LeaveTalk");
 
         MessageBoxQueue.Show(new MessageBoxData(0) { Msg = "modal test", Modaless = false });
@@ -258,7 +261,12 @@ public partial class HudKeyVisibilityDriver : Node
             if (!loginDialog.Visible || loginDialog.View.IsVisibleInTree())
                 Fail($"LoginScene dialog visibility under layer hide: movie={loginDialog.Visible} view={loginDialog.View.IsVisibleInTree()}");
             await Tap(Key.Enter);
-            if (connectCalls != 0) Fail("LoginScene._Input dispatched Enter while dialog.View was hidden");
+            await Frames(10);
+            if (connectCalls != 0 || MessageBoxLayer.Instance?.Shown == true)
+            {
+                Fail($"LoginScene._Input dispatched Enter while dialog.View was hidden (connect={connectCalls}, box={MessageBoxLayer.Instance?.Shown})");
+                MessageBoxLayer.Instance?.Controller?.CloseAll(0);
+            }
             else Pass("LoginScene._Input ignores Enter while dialog.View is hidden");
 
             // FrontEndOptions._Input while CommonDepth.Dialog is hidden
@@ -271,6 +279,7 @@ public partial class HudKeyVisibilityDriver : Node
                 MovieLayerHost.Layers.SetVisible(CommonDepth.Dialog, false);
                 await Frames(2);
                 await Tap(Key.Escape);
+                await Frames(25);
                 if (!opts.IsOpen) Fail("FrontEndOptions._Input closed hidden options dialog on Escape");
                 else Pass("FrontEndOptions._Input ignores Escape while hidden");
                 MovieLayerHost.Layers.SetVisible(CommonDepth.Dialog, true);
