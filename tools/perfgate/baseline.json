@@ -7,6 +7,10 @@
     "pack_index": "6c33e3e410fd473c"
   },
   "gpu_device": "NVIDIA GeForce RTX 3060 (NVIDIA, DiscreteGpu) vulkan 1.4.357 forward_plus",
+  "added": {
+    "field.install.jit_methods": 10,
+    "field.session.jit_methods": 10
+  },
   "metrics": {
     "field.install.gc0": {
       "min": 26,
@@ -29,9 +33,9 @@
       "worst": 9961
     },
     "field.install.jit_methods": {
-      "min": 8264,
-      "max": 8298,
-      "limit": 8498
+      "min": 8485,
+      "max": 8541,
+      "limit": 8768
     },
     "field.install.jit_ms": {
       "median": 1210.238,
@@ -79,9 +83,9 @@
       "worst": 9907
     },
     "field.session.jit_methods": {
-      "min": 8257,
-      "max": 8317,
-      "limit": 8544
+      "min": 8475,
+      "max": 8517,
+      "limit": 8730
     },
     "field.session.jit_ms": {
       "median": 1202.186,

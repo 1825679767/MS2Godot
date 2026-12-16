@@ -225,7 +225,30 @@ public partial class AmbientSounds : Node3D
             dying.Clear();
         }
 
-        public override void _ExitTree() => DropAll();
+        public override void _EnterTree()
+        {
+            fadeHostQueued = false;
+            fadeHostExited = false;
+            DetachFadeRootExit();
+        }
+
+        public override void _ExitTree()
+        {
+            fadeHostQueued = false;
+            fadeHostExited = true;
+            DetachFadeRootExit();
+            DropAll();
+        }
+
+        public void StopAllNow()
+        {
+            for (int i = 0; i < dying.Count; i++)
+            {
+                var v = dying[i].Voice;
+                if (v != null && IsInstanceValid(v)) v.StopVoice();
+            }
+            dying.Clear();
+        }
 
         public override void _Process(double delta)
         {
@@ -257,7 +280,44 @@ public partial class AmbientSounds : Node3D
     }
 
     static FadeOutHost fadeHost;
-    static FadeOutHost ActiveFadeHost => fadeHost != null && IsInstanceValid(fadeHost) && fadeHost.IsInsideTree() ? fadeHost : null;
+    static bool fadeHostQueued;
+    static bool fadeHostExited;
+    static Window fadeHostRoot;
+
+    static void DetachFadeRootExit()
+    {
+        if (fadeHostRoot != null && IsInstanceValid(fadeHostRoot))
+            fadeHostRoot.TreeExiting -= OnFadeRootExiting;
+        fadeHostRoot = null;
+    }
+
+    static void OnFadeRootExiting()
+    {
+        DetachFadeRootExit();
+        if (!fadeHostQueued || fadeHost == null || !IsInstanceValid(fadeHost) || fadeHost.IsInsideTree()) return;
+        fadeHostQueued = false;
+        var host = fadeHost;
+        fadeHost = null;
+        host.StopAllNow();
+        host.Free();
+    }
+
+    static FadeOutHost EnsureFadeOutHost(Window root)
+    {
+        if (fadeHost != null && IsInstanceValid(fadeHost))
+        {
+            if (fadeHost.IsInsideTree() || fadeHostQueued) return fadeHost;
+            if (fadeHostExited) return null;   // host already exited with root on quit
+        }
+        fadeHost = new FadeOutHost();
+        fadeHostQueued = true;
+        fadeHostExited = false;
+        DetachFadeRootExit();
+        fadeHostRoot = root;
+        root.TreeExiting += OnFadeRootExiting;
+        root.CallDeferred(Node.MethodName.AddChild, fadeHost);
+        return fadeHost;
+    }
 
     /// <summary>Stops and frees any dying ambient voices carried from a previous field (e.g. warmup cleanup or quit).</summary>
     public static void DropFading()
@@ -265,18 +325,10 @@ public partial class AmbientSounds : Node3D
         if (fadeHost != null && IsInstanceValid(fadeHost)) fadeHost.DropAll();
     }
 
-    public override void _EnterTree()
-    {
-        if ((fadeHost == null || !IsInstanceValid(fadeHost)) && IsInsideTree())
-        {
-            fadeHost = new FadeOutHost();
-            GetTree().Root.CallDeferred(Node.MethodName.AddChild, fadeHost);
-        }
-    }
-
     /// <summary>On field leave, carry playing ambient voices onto <see cref="FadeOutHost"/> for a smooth fade-out
     /// (CSoundEventMgr::FadeOutEnvironmentSounds @0x14177b940, worldservice_1.cpp:10008), instead of hard-cutting
-    /// mid-waveform. On quit (no root host in tree), voices free directly with the field.</summary>
+    /// mid-waveform. <see cref="FadeOutHost"/> is created lazily on the first leave with a playing voice; on quit
+    /// (root no longer in tree), voices free directly with the field.</summary>
     public override void _ExitTree()
     {
         Live -= Count;
@@ -284,30 +336,34 @@ public partial class AmbientSounds : Node3D
         // a loop no emitter started (its players left, or its start was still queued) gives its buffer back to the shelf
         // instead of to the GC; a decode still running gives it back when it ends (closed)
         closed = true;
-        if (ActiveFadeHost is { } host)
-        {
-            float busGain = Ms2.Formats.Options.SoundMix.Shared.Gain(Ms2.Formats.Options.SoundFades.EnvironmentCategory);
-            if (busGain > 1e-6f)
-            {
-                int carried = 0;
-                foreach (var s in sounds.Values)
-                {
-                    var p = s.Player;
-                    if (p == null || !IsInstanceValid(p) || p.Stream == null || !s.On || Past(s)) continue;
-                    if (!p.Playing && !p.StreamPaused) continue;
-                    float startLinear = Mathf.DbToLinear(p.VolumeDb) * busGain;
-                    if (startLinear <= 1e-6f) continue;
-                    RemoveChild(p);
-                    host.Adopt(p, startLinear, Ms2.Formats.Options.SoundFades.EnvironmentFadeOutSeconds);
-                    carried++;
-                }
-                if (carried > 0 && Ms2Godot.Net.LiveSession.LiveCheck)
-                    GD.Print($"audio: fading out {carried} ambient players over {Ms2.Formats.Options.SoundFades.EnvironmentFadeOutSeconds * 1000:F0} ms");
-            }
-        }
+        FadeOutOnLeave();
         foreach (var task in decoded.Values)
             if (task.IsCompletedSuccessfully) task.Result?.Release();
         decoded.Clear();
+    }
+
+    void FadeOutOnLeave()
+    {
+        if (GetTree()?.Root is not { } root || !root.IsInsideTree()) return;
+        float busGain = Ms2.Formats.Options.SoundMix.Shared.Gain(Ms2.Formats.Options.SoundFades.EnvironmentCategory);
+        if (busGain <= 1e-6f) return;
+        FadeOutHost host = null;
+        int carried = 0;
+        foreach (var s in sounds.Values)
+        {
+            var p = s.Player;
+            if (p == null || !IsInstanceValid(p) || p.Stream == null || !s.On || Past(s)) continue;
+            if (!p.Playing && !p.StreamPaused) continue;
+            float startLinear = Mathf.DbToLinear(p.VolumeDb) * busGain;
+            if (startLinear <= 1e-6f) continue;
+            host ??= EnsureFadeOutHost(root);
+            if (host == null) return;
+            RemoveChild(p);
+            host.Adopt(p, startLinear, Ms2.Formats.Options.SoundFades.EnvironmentFadeOutSeconds);
+            carried++;
+        }
+        if (carried > 0 && Ms2Godot.Net.LiveSession.LiveCheck)
+            GD.Print($"audio: fading out {carried} ambient players over {Ms2.Formats.Options.SoundFades.EnvironmentFadeOutSeconds * 1000:F0} ms");
     }
 
     /// <summary>Set when the node left with its field: a decode that ends after it gives its buffer straight back.</summary>
