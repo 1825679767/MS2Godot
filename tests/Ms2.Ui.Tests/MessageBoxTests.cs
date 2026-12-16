@@ -132,6 +132,7 @@ public class MessageBoxTests
         foreach (var e in errors ?? Array.Empty<object>()) TestContext.WriteLine("  error: " + e);
         MessageBoxQueue.Clear(0);
         MessageBoxQueue.Layer = null;
+        MessageBoxData.ClearModalessPosition();
         KeyInput.ReleaseAll();
     }
 
@@ -1222,5 +1223,69 @@ public class MessageBoxTests
             c.CloseBox();
         }
         finally { layers.LeaveCutScene(); }
+    }
+
+    /// <summary>UIMessageBox::FUN_1419f9250 (uimessagebox.cpp:793-797) + CMsgBoxData::SaveModalessPosition / FillObj
+    /// (uimessageboxdata.cpp:120-128, 337-349): closing a modaless box remembers its (x, y) and stage size so the next
+    /// modaless box reopens there (scaling proportionally when the stage size changes); modal boxes neither save nor read it.</summary>
+    [Test]
+    [GameData]
+    public void ModalessBoxSavesAndRestoresPositionAcrossOpens()
+    {
+        var (h, c) = Load();
+        // Advance the player clock enough for OpenCloseTween (160 ms + 80 ms) to finish so y is at its resting position
+        void Settle()
+        {
+            for (int i = 0; i < 20; i++) { h.Player.AdvanceTime(34); h.Player.Tick(); }
+        }
+
+        // Open modaless box 1, move it to (240, 130) on 1280x720, and close it
+        var box1 = MessageBoxQueue.Create(0, "modaless 1", null, "m1");
+        box1.Modaless = true;
+        MessageBoxQueue.Show(box1);
+        Settle();
+        var clip1 = Box(h);
+        Assert.That(clip1, Is.Not.Null);
+        h.Set(clip1, "x", 240.0);
+        h.Set(clip1, "y", 130.0);
+        c.CloseBox();
+        Assert.That(c.IsIdle, Is.True);
+
+        // A modal box must not get modalessPosData and closing it must not overwrite the saved modaless position
+        var modal = MessageBoxQueue.Create(0, "modal", null, "mod");
+        Assert.That(modal.FillObj(true).ContainsKey("modalessPosData"), Is.False);
+        MessageBoxQueue.Show(modal);
+        Settle();
+        var clipModal = Box(h);
+        Assert.That(clipModal, Is.Not.Null);
+        h.Set(clipModal, "x", 50.0);
+        h.Set(clipModal, "y", 60.0);
+        c.CloseBox();
+
+        // Next modaless box on the same stage (1280x720) reopens at (240, 130)
+        var box2 = MessageBoxQueue.Create(0, "modaless 2", null, "m2");
+        box2.Modaless = true;
+        Assert.That(box2.FillObj(true).ContainsKey("modalessPosData"), Is.True);
+        MessageBoxQueue.Show(box2);
+        Settle();
+        var clip2 = Box(h);
+        Assert.That(clip2, Is.Not.Null);
+        Assert.That(Rt.ToNumber(h.Get(clip2, "x")), Is.EqualTo(240.0).Within(1.0));
+        Assert.That(Rt.ToNumber(h.Get(clip2, "y")), Is.EqualTo(130.0).Within(1.0));
+        c.CloseBox();
+
+        // Resized stage (1920x1080 = 1.5x) scales the saved position proportionally: (360, 195)
+        h.Player.StageW = 1920;
+        h.Player.StageH = 1080;
+        var box3 = MessageBoxQueue.Create(0, "modaless 3", null, "m3");
+        box3.Modaless = true;
+        MessageBoxQueue.Show(box3);
+        Settle();
+        var clip3 = Box(h);
+        Assert.That(clip3, Is.Not.Null);
+        Assert.That(Rt.ToNumber(h.Get(clip3, "x")), Is.EqualTo(360.0).Within(1.0));
+        Assert.That(Rt.ToNumber(h.Get(clip3, "y")), Is.EqualTo(195.0).Within(1.0));
+        c.CloseBox();
+        Assert.That(errors, Is.Empty);
     }
 }

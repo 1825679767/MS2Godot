@@ -541,14 +541,20 @@ public sealed class MessageBoxController : UiController
         UpdateDrawLayer();
     }
 
-    /// <summary>FUN_1419f9250: the movie closes the current box (closeCurrent(id, result)), then the layer resets. The
-    /// modaless position save is not ported.</summary>
+    /// <summary>FUN_1419f9250 (@0x1419f9250, uimessagebox.cpp:787-801): the movie closes the current box
+    /// (closeCurrent(id, result)), saves a modaless box's position (SaveModalessPosition), then the layer resets.</summary>
     void CloseCurrent(int result)
     {
         if (HasRoot && data != null)
         {
             data.ReArm();                                  // FUN_141a03470: the countdown's seconds left keep running
-            Host.Invoke(Host.Entity, "closeCurrent", (long)data.Id, result);
+            var ret = Host.Invoke(Host.Entity, "closeCurrent", (long)data.Id, result);
+            if (data.Modaless && ret is Avm2.AsObject boxClip)
+                MessageBoxData.SaveModalessPosition(
+                    (float)Avm2.Rt.ToNumber(Host.Get(boxClip, "x")),
+                    (float)Avm2.Rt.ToNumber(Host.Get(boxClip, "y")),
+                    (float)Host.Player.StageW,
+                    (float)Host.Player.StageH);
         }
         ResetAfterClose();
     }
