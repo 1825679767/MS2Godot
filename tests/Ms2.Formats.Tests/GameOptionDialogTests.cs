@@ -1222,7 +1222,8 @@ public class GameOptionDialogTests
             { gameDir = System.IO.Path.Combine(d.FullName, "game"); break; }
         if (gameDir == null) Assert.Ignore("source tree not found");
         string src = System.IO.File.ReadAllText(System.IO.Path.Combine(gameDir, file));
-        Assert.That(src, Does.Contain("UiScale.MovieScale(size.X)"));
+        Assert.That(src, Does.Contain("UiScale.MovieScale(size)"));
+        Assert.That(src, Does.Not.Contain("UiScale.MovieScale(size.X)"), "must pass full size for height-aware ultrawide floor");
         Assert.That(src, Does.Not.Contain("UiScale.ViewportFactor(size.X)"), "no movie scale without the option");
     }
 
