@@ -117,7 +117,7 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             B("fsr", "m_fsr", "Render the 3D world smaller (FSR 1)",
                 "Draws the world smaller and upscales it. Applies at once."),
             Slide("fsr_sharpness", "m_fsrSharpness", "FSR 1 sharpness",
-                "0.0 sharpest to 2.0 softest (0.2 default). Applies at once.",
+                "0.0 sharpest to 2.0 softest. Applies at once.",
                 RenderFilterOptions.DefaultFsrSharpnessSteps,
                 RenderFilterOptions.MinFsrSharpnessSteps, RenderFilterOptions.MaxFsrSharpnessSteps, 1, "0.1"),
             Drop("anisotropic", "m_anisotropic", "Anisotropic filtering",
