@@ -165,6 +165,45 @@ public class PcPlayoutTests
         Assert.That(DelayAfter(2, 0.1f, 0.1), Is.EqualTo(0), "run records one after the other");
     }
 
+    /// <summary>
+    /// A sender walking for 30 s at <paramref name="frame"/> s a frame: a record a frame (statewalk.cpp:393), its time
+    /// written in whole ms cut down (statesyncobject.cpp:127, packet.h:112), sent <paramref name="perPacket"/> records to a
+    /// packet and read on time; the clock's delay after.
+    /// </summary>
+    static double DelayAfterWalk(double frame, int perPacket)
+    {
+        var clock = new PlayoutClock();
+        var (_, st) = Standing(clock);
+        const float dt = 1f / 60;
+        float written = (short)((float)frame * 1000f) / 1000f;
+        int sent = 0;
+        var at = P;
+        for (int f = 0; f < 30 * 60; f++)
+        {
+            clock.Tick(dt);
+            // a packet goes when its last record is made: records sent..sent+perPacket-1 end at (sent+perPacket)*frame
+            while ((sent + perPacket) * frame <= f * dt)
+                for (int i = 0; i < perPacket; i++, sent++)
+                {
+                    st.Receive(RemotePcStatesTests.Rec(2, 0x18, at, new Vector2(0, 1), written));
+                    at += new Vector3(0, 7, 0);
+                }
+            st.Update(dt);
+        }
+        TestContext.Progress.WriteLine($"walk frame {frame * 1000:0.0} ms written {written * 1000:0} ms, {perPacket} a packet: delay {clock.Delay * 1000:0} ms");
+        return clock.Delay;
+    }
+
+    [Test]
+    public void RecordTimesCutToTheMsDoNotBuildUpAsLateness()
+    {
+        // 26.3 ms frames are written as 26 ms: summed, the record times fall 11 ms a second behind the reads; that is the
+        // sender's clock, not lateness
+        Assert.That(DelayAfterWalk(1.0 / 38, 1), Is.EqualTo(0), "a record a packet");
+        // four to a packet (the 100 ms flush, trafficoptimizer.cpp:33-63): the delay covers the packet's spread only
+        Assert.That(DelayAfterWalk(1.0 / 38, 4), Is.LessThan(0.11), "four records a packet");
+    }
+
     static void Play(RemotePcStates st, SyncRecord r)
     {
         st.Receive(r);

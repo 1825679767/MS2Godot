@@ -1092,6 +1092,7 @@ public sealed class RemotePcStates
     readonly List<HeldRecord> held = new();
     double lastStamp = double.NegativeInfinity; float lastRecordTime, lastDt;
     bool lastTiles;                               // the last record is followed at once by the next one (Tiles)
+    double lateMin, latePrevMin, lateBin;         // the chain's least lateness this half second and the last, the half second's start
     Vector3 shownAt;                              // the position at the end of the last frame
     SmoothOffset smooth;
 
@@ -1133,9 +1134,25 @@ public sealed class RemotePcStates
         double now = bodyTime;
         double s = lastStamp + lastRecordTime;
         bool chained = lastTiles && s >= now - NpcPlayout<int>.MaxLateness;
-        if (!chained) s = now - Playout.Typical;
+        if (!chained)
+        {
+            s = now - Playout.Typical;
+            lateMin = latePrevMin = double.PositiveInfinity; lateBin = now;
+        }
         s = Math.Clamp(s, now - NpcPlayout<int>.MaxLateness, now);
-        if (chained) Playout.Sample(Math.Max(0, now - s - lastDt));   // read at the frame after it came: up to a frame is not lateness
+        if (chained)
+        {
+            // The sender writes m_fTime in whole ms cut down (statesyncobject.cpp:127 WriteShortDivScaled(m_fTime, 1000),
+            // packet.h:112 (short)(value * scale)): a walk record a frame loses half a ms on average, so the summed times
+            // fall 10-30 ms a second behind the reads. That is the sender's clock, not lateness: when no record of the last
+            // half second to second came on time, the chain moves up to the earliest of them.
+            double late = now - s;
+            if (now - lateBin >= 0.5) { latePrevMin = lateMin; lateMin = double.PositiveInfinity; lateBin = now; }
+            lateMin = Math.Min(lateMin, late);
+            double behind = Math.Min(lateMin, latePrevMin);
+            if (behind > 0) { s += behind; late -= behind; lateMin -= behind; latePrevMin -= behind; }
+            Playout.Sample(Math.Max(0, late - lastDt));   // read at the frame after it came: up to a frame is not lateness
+        }
         lastStamp = s;
         lastRecordTime = r.Time;
         lastTiles = Tiles(r);
