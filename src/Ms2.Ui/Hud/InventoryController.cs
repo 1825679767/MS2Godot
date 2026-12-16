@@ -1969,7 +1969,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     void IInventoryBinding.bindSlotBag(int tab, IReadOnlyList<BagCell> cells)
     {
         if (SlotList() is not { } list) return;
-        searchText = "";
+        if (!keepSearchOnRebuild) searchText = "";
         slotCount = cells.Count;
         if (Host.Child("m_itemBagEx") == null)
         {
