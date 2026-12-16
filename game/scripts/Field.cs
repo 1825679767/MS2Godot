@@ -574,6 +574,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             Player.CancelSwingKeyIsDown = k.Int("CancelSwing_KeyIsDown", 0);   // StateSkill::FUN_1417ed7f0 (stateskill.cpp:1523)
             shimmerRadius = k.Float("FastShimmerRadius", shimmerRadius);
             extraDistanceConst = k.Float("CameraExtraDistance", extraDistanceConst);
+            portalCamVelocity = k.Float("CameraVelocityInPortalMove", portalCamVelocity);   // unit_1402ab440_constantsblocks.cpp:836 (default 600, table 6000)
             guideCamDistance = k.Float("ConstructionGuideCamDistance", guideCamDistance);
             guideCamZoomVelocity = k.Float("ConstructionGuideCamZoomVelocity", guideCamZoomVelocity);
             zoom.ExtraDistance = ExtraDistance();   // the follow mode made at the field entry (targetcameramode.cpp:128)
@@ -654,6 +655,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         {
             player.TurnsTowardTargetYaw = () => TriggerCamera.Local is not { } l || (!CameraOffOwnPlayer && l.Setup.CharacterMovable);
             player.SuppressIdleSync = static () => Active?.PhotoModeOn == true;
+            player.PortalCameraFlyBy = StartPortalFlyBy;
         }
         Net.RemotePc.CameraTurnGate = static pc => Active?.RemoteCameraLetsTurn(pc) ?? true;
         // Unk_PCMove::FUN_141683ef0's camera term (unit_141682f80.cpp:515): the active field's camera mode (Ms2.Ui.InputBlock),
@@ -2004,6 +2006,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     // (SetLoose); the CTargetCameraMode constructor's unscaled read (targetcameramode.cpp:166-168) is replaced at the
     // field load by CameraMgr::FUN_140aec4c0's scaled one.
     float looseFinalConst = 0.08f, looseNowConst = 0.002f, looseUpdateConst = 0.03f;
+    float portalCamVelocity = 600f;   // Client::Constants CameraVelocityInPortalMove (unit_1402ab440_constantsblocks.cpp:836)
     float looseFinal = 0.08f, looseNow = 0.002f, looseUpdate = 0.03f;
     float looseScale = 1f;   // the camera option's speed scale (m_n04 / 100) the loose was last set with
     Transform3D? shownCam;
@@ -2124,6 +2127,40 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         Position = zoom.PlacedEye is { } e ? new Vector3(e.X, -e.Z, e.Y) : default,
         Rotation = player?.CameraEuler ?? default,
     };
+
+    /// <summary>CameraMgr::SetMode (camera.cpp:2076-2081): the target's current position raised by vfunc_27 plus the
+    /// follow eye offset (FUN_14183c370), in MS2 axes.</summary>
+    Vector3? World.ITargetCamera.FollowEyeAtTarget()
+    {
+        if (CameraTarget is not { } p) return null;
+        float ms2yaw = Mathf.DegToRad(cam.HAngleDeg + 180f) + camYaw;
+        zoom.Place(new System.Numerics.Vector3(p.X, p.Y, p.Z), zoom.Distance, ms2yaw, out var eye, out _, out _);
+        return new Vector3(eye.X, -eye.Z, eye.Y);
+    }
+
+    /// <summary>
+    /// MyPC::FUN_141528e50 (@0x141528e50, mypc.cpp:2773-2788): when a same-field portal warp arrives in follow mode (2)
+    /// with bFlyCamera set, start a linear fly-by from the current camera setting to the new follow position over
+    /// (oldPos - newPos).Length() / CameraVelocityInPortalMove seconds.
+    /// </summary>
+    void StartPortalFlyBy(Vector3 oldMs2, Vector3 newMs2)
+    {
+        if (TriggerCamera == null || TriggerCamera.ModeType != World.TriggerCamera.Target) return;
+        if (freeCameraOn || freeCameraPending || photoModeOn || photoModePending || homeCameraOn || homeCameraPending != null) return;
+        float dist = (oldMs2 - newMs2).Length();
+        float dur = portalCamVelocity > 0f ? dist / portalCamVelocity : 0f;
+        if (dur <= 1e-4f) return;
+        var cur = ((World.ITargetCamera)this).Setting;
+        if (shownCam is { } sc)
+        {
+            var pose = PoseOf(sc);
+            cur.Position = new Vector3(pose.Position.X, pose.Position.Y, pose.Position.Z);
+            cur.Rotation = new Vector3(pose.Rotation.X, pose.Rotation.Y, pose.Rotation.Z);
+        }
+        var fb = new World.CameraFlyBy { Kind = 1, Duration = dur, From = cur, To = cur };
+        TriggerCamera.SetFlyBy(fb, 1, 1f);
+        TriggerCamera.SetMode(World.TriggerCamera.Target, true);
+    }
 
     static System.Numerics.Vector3 ToMs2(Vector3 g) => new(g.X, -g.Z, g.Y);
 
