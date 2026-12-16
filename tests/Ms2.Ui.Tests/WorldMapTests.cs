@@ -111,11 +111,12 @@ public partial class WorldMapTests
         return new UiModel(hud.Tables, hud) { FeatureEnabledByName = hud.FeatureEnabledByName };
     }
 
-    static (UiHost, WorldMapController, Runtime) Load(UiModel model = null)
+    static (UiHost, WorldMapController, Runtime) Load(UiModel model = null, uint fieldId = Tria, Action<WorldMapController> setup = null)
     {
         Packs();
-        var c = new WorldMapController { Table = table, Meta = meta, FieldId = (int)Tria, PlayerName = "Tester", PlayerLevel = 1, JobGroupId = 50,
+        var c = new WorldMapController { Table = table, Meta = meta, FieldId = (int)fieldId, PlayerName = "Tester", PlayerLevel = 1, JobGroupId = 50,
                                          VisitedFields = new[] { Tria }, Npcs = npcs, Rooms = rooms };
+        setup?.Invoke(c);
         var (rt, p) = src.Open(c.Movie, r => r.Budget = 200_000_000);
         p.StageW = 1280; p.StageH = 720;
         var h = new UiHost(p, c, model ?? NewModel());
