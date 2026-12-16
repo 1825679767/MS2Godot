@@ -272,7 +272,7 @@ public class DamageTextRulesTests
         var ml200 = new List<float>();
         for (var n = mixed.First; n != null; n = n.Next)
             if (!mp200.Hidden(n.Value, mixed)) ml200.Add(mp200.Place(n.Value, mixed).Lift);
-        Assert.That(ml100, Is.EqualTo(new[] { 60f, 90f, 0f }));
+        Assert.That(ml100, Is.EqualTo(new[] { 60f, 120f, 0f }));
         Assert.That(ml200, Is.EqualTo(new[] { 120f, 240f, 0f }));
     }
 
@@ -326,7 +326,7 @@ public class DamageTextRulesTests
             if (ReferenceEquals(n.Value.Owner, bossA)) liftsA.Add(lift);
             else liftsB.Add(lift);
         }
-        Assert.That(liftsA, Is.EqualTo(new[] { 60f, 90f, 120f, 150f }), "4 consecutive crits get 4 distinct Y lifts");
+        Assert.That(liftsA, Is.EqualTo(new[] { 60f, 120f, 180f, 240f }), "4 consecutive crits get 4 distinct non-overlapping Y lifts");
         Assert.That(liftsB, Is.EqualTo(new[] { 60f }), "second target starts its own independent crit stack");
     }
 

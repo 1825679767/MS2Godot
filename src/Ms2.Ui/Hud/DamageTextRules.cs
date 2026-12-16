@@ -757,9 +757,9 @@ public struct DamageNormalsPass
             {
                 slot = sameBucketStacked;
             }
-            int step = largeScale ? 2 : 1;
-            int cap = largeScale ? 4 : 6;
-            lift = (e.Mine ? mine : other) * (2 + (slot % cap) * step);
+            // Each crit carries both digits and its "CRITICAL!" header (~2 lines tall), so step by 2 lines at all scales
+            // and cycle across 4 vertical slots (60/120/180/240 at 100%, 120/240/360/480 at 200%) so every crit stays legible.
+            lift = (e.Mine ? mine : other) * (2 + (slot % 4) * 2);
             if (ReferenceEquals(e.Owner, stackedOwner) && e.Mine == stackedMine) stacked++;
             else { stackedOwner = e.Owner; stackedMine = e.Mine; stacked = 1; }
         }

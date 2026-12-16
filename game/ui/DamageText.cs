@@ -1132,9 +1132,9 @@ void fragment() {
         if (st != null && st.TryPop(out var g)) return g;
         bool isDot = charIdx == 0;
         bool isCrit = style == 1;
-        float moviePx = isCrit ? (isDot ? 30f : 34f) : (isDot ? 24f : 28f);
+        float moviePx = isCrit ? (isDot ? 38f : 38f) : (isDot ? 32f : 30f);
         int fontPx = Math.Max(12, (int)MathF.Round(moviePx * buildScale));
-        int outlinePx = Math.Max(3, (int)MathF.Round((isCrit ? 6f : 5f) * buildScale));
+        int outlinePx = Math.Max(3, (int)MathF.Round((isCrit ? 7f : 5f) * buildScale));
         var lbl = new Label
         {
             Text = SuffixTexts[charIdx],
@@ -1229,13 +1229,13 @@ void fragment() {
                 if (suffixStyle < 0) suffixStyle = SuffixStyleIndex(look);
                 var sg = TakeSuffix(sIdx, suffixStyle);
                 // Undo the negative shadow-overlap spacing left by the preceding SWF digit sprite
-                if (lastWasSprite && look.NumberSpacing < 0) x -= look.NumberSpacing * 0.6f;
+                if (lastWasSprite && look.NumberSpacing < 0) x -= look.NumberSpacing * (sIdx == 0 ? 0.45f : 0.65f);
                 float refH = h > 0 ? h : sg.Height;
-                float sy = sIdx == 0 ? y + Math.Max(0f, refH - sg.Height) * 0.78f : y + Math.Max(0f, refH - sg.Height) * 0.55f;
+                float sy = y + Math.Max(0f, refH - sg.Height) * (sIdx == 0 ? 0.15f : 0.28f);
                 sg.Node.Position = new Vector2(x, sy);
                 number.AddChild(sg.Node);
                 num.Suffixes.Add(sg);
-                x += sg.Width + (sIdx == 0 ? 1f : 0f);
+                x += sIdx == 0 ? MathF.Max(4f, sg.Width - 4f) : sg.Width;
                 h = Math.Max(h, sy + sg.Height);
                 lastWasSprite = false;
             }
