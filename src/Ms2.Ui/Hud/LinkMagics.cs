@@ -36,6 +36,8 @@ public sealed class LinkMagics
         public int Key, Owner, Caster;
         /// <summary>The owner's object kind (FUN_141bd19d0), the effect's caster kind (the caller's).</summary>
         public int Kind;
+        /// <summary>Whether the owner is a hostile enemy (never a friendly NPC).</summary>
+        public bool Danger;
         public SkillAttackData Attack;
         public MagicPathMove Row;
         /// <summary>m_n280: the first frame ran.</summary>
@@ -140,12 +142,12 @@ public sealed class LinkMagics
     /// <summary>The shown links' effects of owner kind <paramref name="kind"/> (-1 for all) into <paramref name="into"/>: slot 0,
     /// the chain effect with the two points (both the end while the list is empty), the scene at the start turned by the zero
     /// record direction (FUN_1414609e0's MakeZRotation(DirectionToNegYawRadians(m_ptDefaultDir))).</summary>
-    public void Segments(List<MagicRaySegment> into, int kind)
+    public void Segments(List<MagicRaySegment> into, int kind, bool? danger = null)
     {
         float yaw = -(OwnTagMagics.YawDegrees(Vector3.Zero) * 3.1415927f / 180f);
         Vector3 x = Turn(yaw, Vector3.UnitX), y = Turn(yaw, Vector3.UnitY);
         foreach (var l in links)
-            if (l.Spawned && (kind < 0 || l.Kind == kind))
+            if (l.Spawned && (kind < 0 || l.Kind == kind) && (danger == null || l.Danger == danger.Value))
                 into.Add(new MagicRaySegment(l.Key, 0, l.Attack.ChainEffect, l.HasPoints ? l.From : l.To, l.To, l.From, x, y, Vector3.UnitZ));
     }
 

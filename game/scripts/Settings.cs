@@ -336,6 +336,61 @@ public static class Settings
         return cfg.Save(UserConfig);
     }
 
+    /// <summary>
+    /// Optional damage text scale percentage override from the Experimental readability section: 0 (default) uses the
+    /// Interface tab's DamageTextScaleStep; 50..200 overrides it live (125/150/175/200 in the dropdown).
+    /// [readability] damage_text_scale in res://local.cfg or user://settings.cfg, MS2_DAMAGE_TEXT_SCALE overrides.
+    /// </summary>
+    public static int DamageTextScale
+    {
+        get => damageTextScale ??= ParseDamageTextScale(Text("MS2_DAMAGE_TEXT_SCALE", "readability", "damage_text_scale"));
+        set => damageTextScale = value <= 0 ? 0 : System.Math.Clamp(value, Ms2.Formats.Options.GameOption.Interface.MinDamageTextScaleStep, Ms2.Formats.Options.GameOption.Interface.MaxDamageTextScaleStep);
+    }
+    static int? damageTextScale;
+    internal static int ParseDamageTextScale(string v)
+    {
+        int s = Ms2.Formats.Options.ReadabilityOptions.ParseDamageTextScale(v, out var known);
+        return known ? s : Unknown("damage_text_scale", v, "default or 50..200", "default", s);
+    }
+
+    /// <summary>
+    /// Colour-blind preset for damage numbers (by grade) and enemy danger markers (RegionSkills telegraphs and enemy-owned
+    /// cast effects, OwnerKind 5/6). Off by default (original look). [readability] colour_blind in res://local.cfg or
+    /// user://settings.cfg, MS2_COLOUR_BLIND overrides; live through <see cref="RendererSettings.ApplyColourBlind"/>.
+    /// </summary>
+    public static Ms2.Formats.Options.ReadabilityOptions.ColourBlindMode ColourBlind
+    {
+        get => colourBlind ??= ParseColourBlind(Text("MS2_COLOUR_BLIND", "readability", "colour_blind"));
+        set => colourBlind = value;
+    }
+    static Ms2.Formats.Options.ReadabilityOptions.ColourBlindMode? colourBlind;
+    internal static Ms2.Formats.Options.ReadabilityOptions.ColourBlindMode ParseColourBlind(string v)
+    {
+        var m = Ms2.Formats.Options.ReadabilityOptions.ParseColourBlind(v, out var known);
+        return known ? m : Unknown("colour_blind", v, "off, protanopia, deuteranopia, tritanopia or high_contrast", "off", m);
+    }
+
+    /// <summary>Raised when <see cref="RendererSettings.ApplyColourBlind"/> updates the active colour-blind preset live.</summary>
+    public static event System.Action<Ms2.Formats.Options.ReadabilityOptions.ColourBlindMode> ColourBlindChanged;
+    internal static void NotifyColourBlindChanged() => ColourBlindChanged?.Invoke(ColourBlind);
+
+    /// <summary>The environment variable that overrides the [readability] option <paramref name="key"/>, or null.</summary>
+    public static string ReadabilityEnv(string key) => key switch
+    {
+        "damage_text_scale" => "MS2_DAMAGE_TEXT_SCALE",
+        "colour_blind" => "MS2_COLOUR_BLIND",
+        _ => null,
+    };
+
+    /// <summary>The <see cref="Source"/> of a [readability] key: Environment, LocalCfg, else Player.</summary>
+    public static Source SourceOfReadability(string key)
+    {
+        var env = ReadabilityEnv(key) ?? throw new System.ArgumentException("no [readability] key " + key);
+        if (!string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable(env))) return Source.Environment;
+        var local = new ConfigFile();
+        return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("readability", key) ? Source.LocalCfg : Source.Player;
+    }
+
     /// <summary>The environment variable that overrides the [render] flag <paramref name="key"/> (the flags' getters read
     /// it through <see cref="RenderFlag"/>); null when <paramref name="key"/> is not one (fsr is a value, not a flag, but is locked the same way).</summary>
     public static string RenderFlagEnv(string key) => key switch

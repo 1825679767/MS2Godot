@@ -153,6 +153,10 @@ public partial class LiveSession
     public int ObjectKind(int objectId) =>
         objectId != 0 && objectId == SelfObjectId ? Ms2.Audio.SoundMusicEffectState.CasterMyPc : remote?.ObjectKind(objectId) ?? 0;
 
+    /// <summary>Whether an object id is a hostile NPC (Friendly == 0, not a pet or player).</summary>
+    public bool IsHostileOwner(int objectId) =>
+        objectId != 0 && objectId != SelfObjectId && (remote?.IsHostileOwner(objectId) ?? false);
+
     /// <summary>A kept effect on <paramref name="actor"/> (FUN_1411a49c0, SetActor) in the field's region skill node: its id,
     /// 0 when it did not spawn.</summary>
     public int SpawnKeptEffect(string effect, Node3D actor, int casterKind) => remote?.SpawnKeptEffect(effect, actor, casterKind) ?? 0;

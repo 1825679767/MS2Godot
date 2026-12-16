@@ -125,12 +125,12 @@ void fragment() {
     /// <summary>Plays an effect xml at a place: the nif parts show for their duration; sound events play at the place; soundMusic parts follow CSoundMusicEffect's caster-kind gate (m_unk_18 &lt;= 1, default rejected for unknown/remote casters).
     /// A nif part out of the camera actor's view for <paramref name="casterKind"/> is not made (CNifEffect::vfunc_3), nor a
     /// sound event (CreateEffect, FieldAudio's test).</summary>
-    public void PlayEffect(string xmlPath, Godot.Vector3 at, float yawRadians, int casterKind)
-        => PlayEffect(xmlPath, at, new Basis(Godot.Vector3.Up, yawRadians), casterKind);
+    public void PlayEffect(string xmlPath, Godot.Vector3 at, float yawRadians, int casterKind, bool danger = false)
+        => PlayEffect(xmlPath, at, new Basis(Godot.Vector3.Up, yawRadians), casterKind, danger);
 
     /// <summary>The same turned by a full rotation (godot space), as an effect's NiTransform turns it.</summary>
-    public void PlayEffect(string xmlPath, Godot.Vector3 at, Basis rotation, int casterKind)
-        => Play(xmlPath, at, rotation, casterKind, null);
+    public void PlayEffect(string xmlPath, Godot.Vector3 at, Basis rotation, int casterKind, bool danger = false)
+        => Play(xmlPath, at, rotation, casterKind, null, danger);
 
     /// <summary>
     /// An effect on an actor (CEffect SetActor, no transform of its own); nothing when the actor is gone. Each nif part goes
@@ -146,10 +146,10 @@ void fragment() {
     /// on a skill state's release, is RegionSkills.ReleaseFromState's.
     /// A type 0 part with onGround starts on the ground below its root (<see cref="EffectGround"/>).
     /// </summary>
-    public void PlayEffectOn(string xmlPath, Node3D actor, int casterKind)
+    public void PlayEffectOn(string xmlPath, Node3D actor, int casterKind, bool danger = false)
     {
         if (actor == null || !GodotObject.IsInstanceValid(actor)) return;
-        Play(xmlPath, actor.GlobalPosition, Basis.Identity, casterKind, actor);
+        Play(xmlPath, actor.GlobalPosition, Basis.Identity, casterKind, actor, danger);
         EffectsOnActors++;
     }
 
@@ -158,9 +158,10 @@ void fragment() {
     /// <summary>Attach type 1-4 nif parts the client makes no target for (<see cref="EffectAttach.Hang"/>), so not made.</summary>
     public int PartsNotHung;
 
-    void Play(string xmlPath, Godot.Vector3 at, Basis rotation, int casterKind, Node3D actor)
+    void Play(string xmlPath, Godot.Vector3 at, Basis rotation, int casterKind, Node3D actor, bool danger = false)
     {
         if (!ShowEffects || string.IsNullOrEmpty(xmlPath)) return;
+        bool isDanger = Ms2.Formats.Options.ReadabilityOptions.IsEnemyDanger(casterKind, danger);
         var parts = effects.Get(xmlPath);
         if (parts == null) { EffectsNoXml++; MissingEffects.Add(xmlPath); return; }
         var owner = EffectOwners.Of(casterKind, actor);
@@ -193,7 +194,7 @@ void fragment() {
             }
             if (part.TypeId == Ms2.Formats.World.EffectSkipTable.TypeSwoosh)
             {
-                if (actor == null || Swoosh(parts, part, actor, casterKind, eye)) EffectsNotNif++;
+                if (actor == null || Swoosh(parts, part, actor, casterKind, eye, isDanger)) EffectsNotNif++;
                 continue;
             }
             if (part.TypeId == Ms2.Formats.World.EffectSkipTable.TypeVibrate)
@@ -254,7 +255,7 @@ void fragment() {
                     || part.RandomParent >= 0 && Skip.RandomOutOfView(parts[part.RandomParent], casterKind, spot, eye))
                 { PartsOutOfView++; continue; }
             }
-            if (Particles && TryScene(part, place, basePlace, host, own)) continue;
+            if (Particles && TryScene(part, place, basePlace, host, own, isDanger)) continue;
             var e = Effect(part.FilePath);
             if (e == null) { EffectsNoNif++; MissingEffects.Add(part.FilePath); continue; }
             if (e.Value.particles) { EffectsWithParticles++; ParticleEffects.Add(part.FilePath); }
@@ -295,11 +296,11 @@ void fragment() {
     /// - A loop swoosh lives until its actor goes: the hit path plays effects with no handle (magicdata.cpp:2770-2829), in
     ///   the client as here. The data puts none there (EffectStripSweepTests.NoLoopSwooshPlaysOnTheHitPath).
     /// </summary>
-    internal bool Swoosh(IReadOnlyList<EffectPart> parts, EffectPart part, Node3D actor, int casterKind, System.Numerics.Vector3? eye)
+    internal bool Swoosh(IReadOnlyList<EffectPart> parts, EffectPart part, Node3D actor, int casterKind, System.Numerics.Vector3? eye, bool danger = false)
     {
         if (eye != null && !part.OffSkip && Skip.IsOutOfView(EffectSkipTable.TypeSwoosh, casterKind, EffectView.Client(actor.GlobalPosition), eye))
         { PartsOutOfView++; return true; }
-        if (SwooshEffect.Make(parts, part, actor, casterKind, mb, Scene) is not { } sw) return true;
+        if (SwooshEffect.Make(parts, part, actor, casterKind, mb, Scene, danger: danger) is not { } sw) return true;
         actor.AddChild(sw);
         Swooshes++; EffectsSpawned++;
         return false;
@@ -433,12 +434,12 @@ void fragment() {
     /// <summary>Plays an effect part through the scene runtime (particles and controllers) at <paramref name="place"/> under
     /// <paramref name="host"/>; false when the nif could not be read as a scene. An onGround part's root snaps on each step from
     /// <paramref name="basePlace"/>, the placement before the snap.</summary>
-    bool TryScene(EffectPart part, Transform3D place, Transform3D basePlace, Node3D host, bool own)
+    bool TryScene(EffectPart part, Transform3D place, Transform3D basePlace, Node3D host, bool own, bool danger)
     {
         var sc = Scene(part.FilePath);
         if (sc == null) return false;
         float dur = part.Duration > 0 ? part.Duration : 0.6f;
-        var inst = new EffectInstance(sc, mb, dur, (int)(GD.Randi() & 0x7fffffff), part.UseLighting, true, part.Duration <= 0) { Transform = place, Delay = part.StartDelay };
+        var inst = new EffectInstance(sc, mb, dur, (int)(GD.Randi() & 0x7fffffff), part.UseLighting, true, part.Duration <= 0, danger: danger) { Transform = place, Delay = part.StartDelay };
         float s = part.Scale <= 0 ? 1 : part.Scale;
         var q = new Godot.Quaternion(Godot.Vector3.Back, Mathf.DegToRad(part.Rotation[2])) * new Godot.Quaternion(Godot.Vector3.Up, Mathf.DegToRad(part.Rotation[1])) * new Godot.Quaternion(Godot.Vector3.Right, Mathf.DegToRad(part.Rotation[0]));
         inst.FileSpace = own ? new Transform3D(new Basis(q).Scaled(new Godot.Vector3(s, s, s)), new Godot.Vector3(part.Translate[0], part.Translate[1], part.Translate[2])) : Transform3D.Identity;

@@ -9,7 +9,7 @@ namespace Ms2.Formats.Tests;
 
 public class GameOptionDialogTests
 {
-    sealed class FakeTab : IOptionTab
+    internal sealed class FakeTab : IOptionTab
     {
         public readonly Dictionary<string, bool> Selected = new();
         public readonly Dictionary<string, float> Values = new();
@@ -45,14 +45,15 @@ public class GameOptionDialogTests
         public int GetResolution(int type) => Resolution;
     }
 
-    sealed class FakeHost : IGameOptionDialogHost
+    internal sealed class FakeHost : IGameOptionDialogHost
     {
         public readonly FakeTab T = new();
         public IOptionTab Tab => T;
         public List<string> Log = new();
         public readonly HashSet<int> Features = new();
         public int Build = 0x32, Scene, Benchmark = 1;
-        public bool Bound = true, Free = true, Playing, Active = true;
+        public bool Bound = true, Free = true, Playing, Active = true, DamageTextScaleOverridden;
+        public bool IsDamageTextScaleOverridden => DamageTextScaleOverridden;
         public GameOption Opt = new(2);
         public ScreenModes M = new(new[]
         {
