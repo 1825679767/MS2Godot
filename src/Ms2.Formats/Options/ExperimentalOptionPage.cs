@@ -231,7 +231,7 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             B("original_hit_shake", "m_originalHitShake", "Original enemy hit-shake",
                 "Original per-frame enemy jitter. Applies at once."),
             B("instant_hit_feedback", "m_instantHitFeedback", "Instant hit feedback",
-                "Cosmetic only: your hit's spark, flash and shake play at the hit; server numbers still decide. Applies at once."),
+                "Cosmetic local hit spark and flash. Applies at once."),
             B("buff_expiring_pulse", "m_buffExpiringPulse", "Expiring buff/debuff pulse",
                 "Gently pulses icons under 3s left. Applies at once."),
             B("damage_number_spread", "m_damageNumberSpread", "Spread rapid damage numbers",
