@@ -638,6 +638,7 @@ public sealed class ModelBuilder
         else if (instanceColor && m.Morph != null) mesh.CustomAabb = MorphAabb(m);
         else if (effectMorph != null) mesh.CustomAabb = MorphAabb(effectMorph.Base ?? m.Positions, effectMorph);
         if (skin && !instanceColor && ownUv2 && !vertexColor && effectMorph == null) Sources.AddOrUpdate(mesh, m);
+        if (instanceColor && effectMorph == null) FaceSources.AddOrUpdate(mesh, m);   // field meshes: their model stays in the field's cache
         return mesh;
     }
 
@@ -688,6 +689,66 @@ public sealed class ModelBuilder
     /// <summary>The model mesh <paramref name="mesh"/> was built from by <see cref="BuildMesh"/>'s defaults (its arrays are
     /// <see cref="MeshArrays"/>' of it), false when it was not.</summary>
     public static bool SourceOf(ArrayMesh mesh, out ModelMesh m) => Sources.TryGetValue(mesh, out m);
+
+    /// <summary>The model mesh whose positions and indices each field mesh's vertex and index arrays are (<see cref="MeshArrays"/>' of
+    /// it with the instance colour and no effect morph), as long as the mesh lives: <see cref="Faces"/> makes its triangles from them.</summary>
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Mesh, ModelMesh> FaceSources = new();
+
+    /// <summary>Marks <paramref name="mesh"/> as made of <paramref name="m"/>'s positions and <see cref="MeshArrays"/>' indices
+    /// (a copy of a <see cref="BuildMesh"/> mesh with other attributes, FieldProps' field meshes).</summary>
+    public static void SetFaceSource(Mesh mesh, ModelMesh m) => FaceSources.AddOrUpdate(mesh, m);
+
+    /// <summary>The meshes <see cref="Faces"/> read back from the renderer, since the start (no model mesh known).</summary>
+    public static int FacesReadBack;
+
+    /// <summary>
+    /// <see cref="Mesh.GetFaces"/> of <paramref name="mesh"/> without reading its surface back: a mesh made of a model mesh
+    /// (<see cref="BuildMesh"/>, <see cref="SetFaceSource"/>) gives the triangles of that mesh's arrays as Mesh::get_faces
+    /// gives them (<see cref="FacesOf"/>). GetFaces asks the renderer for the arrays, which waits on the render thread
+    /// (40-70 ms on a large field mesh during a walk); a mesh of no known model mesh still takes it.
+    /// </summary>
+    public static Vector3[] Faces(Mesh mesh)
+    {
+        if (mesh == null) return [];
+        if (FaceSources.TryGetValue(mesh, out var m) && FacesOf(m) is { } f) return f;
+        FacesReadBack++;
+        return mesh.GetFaces();
+    }
+
+    /// <summary>
+    /// Mesh::generate_triangle_mesh then TriangleMesh::get_faces on the one triangle surface <see cref="MeshArrays"/> makes of
+    /// <paramref name="m"/>: the vertex of each index, in the swapped order the surface holds, each snapped to 0.0001 as
+    /// TriangleMesh::create keys its vertices (Vector3::snappedf, Math::snapped in double). An index count that is zero or no
+    /// multiple of 3 gives no faces (the surface is skipped), an index out of the vertices none either (the build fails).
+    /// Null when the model mesh has no index array (the surface is then not indexed).
+    /// </summary>
+    public static Vector3[] FacesOf(ModelMesh m)
+    {
+        var p = m.Positions;
+        var idx = m.Indices;
+        if (p == null || idx == null || idx.Length == 0) return null;
+        if (idx.Length % 3 != 0) return [];
+        int nv = p.Length / 3;
+        var f = new Vector3[idx.Length];
+        for (int i = 0; i < idx.Length; i += 3)
+        {
+            int a = idx[i], b = idx[i + 2], c = idx[i + 1];   // MeshArrays swaps the last two of each triangle
+            if ((uint)a >= (uint)nv || (uint)b >= (uint)nv || (uint)c >= (uint)nv) return [];
+            f[i] = SnapFace(p, a);
+            f[i + 1] = SnapFace(p, b);
+            f[i + 2] = SnapFace(p, c);
+        }
+        return f;
+    }
+
+    static Vector3 SnapFace(float[] p, int v) => new(SnapFace(p[v * 3]), SnapFace(p[v * 3 + 1]), SnapFace(p[v * 3 + 2]));
+
+    /// <summary>Math::snapped(double, double) with TriangleMesh::create's step, a real_t 0.0001.</summary>
+    static float SnapFace(float x)
+    {
+        const double step = 0.0001f;
+        return (float)(Math.Floor(x / step + 0.5) * step);
+    }
 
     /// <summary>The material <see cref="BuildMesh"/> gives a character mesh (main thread: it loads textures).</summary>
     public Material CharacterMaterial(ModelMesh m) => BuildMaterial(m, false);

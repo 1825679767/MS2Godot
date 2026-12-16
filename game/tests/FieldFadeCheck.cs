@@ -36,6 +36,9 @@ namespace Ms2Godot.Tests;
 /// rest, not once a cast breaks it (entityvibrator.cpp:168-171), and again after its return (:262-264);</item>
 /// <item>a prop target with a mesh out of the tree when it is taken builds its outer sphere once, not on every test, and
 /// again once the mesh is back.</item>
+/// <item>the triangles the fade tests are made from the model meshes (ModelBuilder.Faces), not read back from the renderer
+/// (Mesh.GetFaces waits on the render thread): on 02000110_bf, 52000094_qd and 02000161_bf every fade draw's mesh and every
+/// prop target's mesh gives GetFaces' triangles, value for value, with no mesh read back.</item>
 /// </list>
 /// Needs MS2_DATA and MS2_NIFXML (or local.cfg). Quits with 0 when it holds, else 1.
 /// </summary>
@@ -579,6 +582,36 @@ public partial class FieldFadeCheck : Node
         Drop(b);
     }
 
+    /// <summary>The fade's triangles of every fade draw's and prop target's mesh against Mesh.GetFaces (a headless mesh keeps
+    /// its arrays), with no read back by ModelBuilder.Faces.</summary>
+    void FacesFromModel(string xblock)
+    {
+        var b = BuildField(xblock);
+        var meshes = new HashSet<Mesh>();
+        foreach (var (_, draws) in b.Fb.FadeDraws)
+            foreach (var d in draws) if (d.Mm.Mesh != null) meshes.Add(d.Mm.Mesh);
+        int props = 0;
+        foreach (var e in b.Fb.DrawnElsewhere)
+            if (b.Fade.IsTarget(e))
+                foreach (var pm in b.Props.MeshesOf(e))
+                    if (GodotObject.IsInstanceValid(pm.Node) && pm.Node.Mesh != null && meshes.Add(pm.Node.Mesh)) props++;
+        int readBack = ModelBuilder.FacesReadBack, tris = 0, bad = 0;
+        foreach (var mesh in meshes)
+        {
+            var mine = ModelBuilder.Faces(mesh);
+            var theirs = mesh.GetFaces();
+            tris += mine.Length / 3;
+            if (mine.Length != theirs.Length) { if (bad++ == 0) fails.Add($"faces: {xblock}: a mesh gives {mine.Length} vertices, GetFaces {theirs.Length}"); continue; }
+            for (int i = 0; i < mine.Length; i++)
+                if (mine[i] != theirs[i]) { if (bad++ == 0) fails.Add($"faces: {xblock}: vertex {i} is {mine[i]}, GetFaces {theirs[i]}"); break; }
+        }
+        if (bad > 1) fails.Add($"faces: {xblock}: {bad} of {meshes.Count} meshes differ from GetFaces");
+        if (ModelBuilder.FacesReadBack != readBack) fails.Add($"faces: {xblock}: {ModelBuilder.FacesReadBack - readBack} of {meshes.Count} meshes read back");
+        if (meshes.Count == 0 || xblock != "02000110_bf" && props == 0) fails.Add($"faces: {xblock}: {meshes.Count} meshes, {props} of prop targets");
+        GD.Print($"field fade check: faces: {xblock}: {meshes.Count} meshes ({props} of prop targets), {tris} triangles, as GetFaces");
+        Drop(b);
+    }
+
     void Drop(Built b)
     {
         RemoveChild(b.Root);
@@ -605,7 +638,8 @@ public partial class FieldFadeCheck : Node
         if (fails.Count == 0)
             foreach (var step in new Action[] { Settle, Gate, VibrateLive,
                 () => Props("52000094_qd", "he_fi_nature_reed_a02", "skinned"),
-                () => Props("02000161_bf", "clockwork", "rigid"), OutOfTree })
+                () => Props("02000161_bf", "clockwork", "rigid"), OutOfTree,
+                () => FacesFromModel("02000110_bf"), () => FacesFromModel("52000094_qd"), () => FacesFromModel("02000161_bf") })
                 try { step(); }
                 catch (Exception e) { fails.Add(e.ToString()); }
         GD.Print($"field fade check: {(fails.Count == 0 ? "OK" : "FAIL\n  " + string.Join("\n  ", fails))}");
