@@ -74,6 +74,7 @@ public partial class HudScene
     /// held click gets its up and the pad's held actions go from the live state.</summary>
     void ExitPad()
     {
+        PadPoll.StopRumble();
         PadInput.Shared.ModifiedKeySelect -= PadModifiedKeySelect;
         if (padCursorShown) ShowPadCursor(false);
         var pad = PadInput.Shared;

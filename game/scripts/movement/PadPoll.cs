@@ -16,8 +16,13 @@ public static class PadPoll
 {
     static ulong polledFrame = ulong.MaxValue;
     static bool hooked;
+    static int vibrationFeature = -1;
     static readonly System.Collections.Generic.List<PadDevicePicker.DeviceInfo> padScratch = new(4);
     static readonly PadDevicePicker picker = new(ReadConnectedPads);
+    static readonly System.Action<int, float, float, float> startVibration = Input.StartJoyVibration;
+    static readonly System.Action<int> stopVibration = Input.StopJoyVibration;
+    static readonly System.Func<int> activeDeviceFn = () => picker.ActiveDevice;
+    static readonly System.Func<double> rumbleClock = () => Time.GetTicksMsec() * 0.001;
 
     /// <summary>The pad is read: the pad option, or the --gamepad switch (<see cref="MoveInput.GamePad"/>).</summary>
     public static bool Enabled => MoveInput.GamePad || GameOptions.GamePad.Use;
@@ -63,17 +68,69 @@ public static class PadPoll
     {
         if (hooked) return;
         hooked = true;
+        WireRumble();
         Input.JoyConnectionChanged += OnJoyConnection;
         foreach (int id in Input.GetConnectedJoypads()) Map(id);
     }
+
+    static void WireRumble()
+    {
+        var r = PadRumble.Shared;
+        r.StartSink = startVibration;
+        r.StopSink = stopVibration;
+        r.ActiveDevice = activeDeviceFn;
+        r.Clock = rumbleClock;
+    }
+
+    static void SyncRumbleGates()
+    {
+        if (vibrationFeature < 0) vibrationFeature = GameOptions.FeatureEnabled(PadRumble.VibrationFeature) ? 1 : 0;
+        var r = PadRumble.Shared;
+        r.FeatureEnabled = vibrationFeature == 1;
+        r.PadEnabled = Enabled;
+        r.VibrationEnabled = GameOptions.GamePad.Vibration;
+        r.AppActive = MoveInput.IsAppActive;
+    }
+
+    /// <summary>MS2InputService::StartRumbleFor (@0x140d8b3e0, ms2inputservice.cpp:460-481) gated by feature 0xc3,
+    /// gamepad enable, GameOptions.GamePad.Vibration, and window focus.</summary>
+    public static bool StartRumbleFor(double seconds)
+    {
+        Hook();
+        SyncRumbleGates();
+        return PadRumble.Shared.StartRumbleFor(seconds);
+    }
+
+    /// <summary>Unk_SkillPauseEvent::StartPause's vibration call (stateskill.cpp:258-266): rumbles for
+    /// <c>shakeDuration * GamePadRumbleMultiple</c>.</summary>
+    public static bool StartSkillShakeRumble(float shakeDuration)
+    {
+        if (!(shakeDuration > 0f)) return false;
+        Hook();
+        SyncRumbleGates();
+        return PadRumble.Shared.StartForSkillShake(shakeDuration);
+    }
+
+    /// <summary>MS2InputService::StopRumble (@0x140d8b560, ms2inputservice.cpp:485-493).</summary>
+    public static void StopRumble() => PadRumble.Shared.StopRumble();
 
     public static PadInput Poll(KeyTable keys = null)
     {
         var pad = PadInput.Shared;
         if (keys != null) pad.Keys = keys;
         // the option off: nothing read, the state cleared once (the cursor mode with it, also one a pulled pad kept)
-        if (!Enabled) { if (pad.Present || pad.CursorMode) pad.Clear(); return pad; }
+        if (!Enabled)
+        {
+            if (PadRumble.Shared.Active || PadRumble.Shared.Rumbling) PadRumble.Shared.StopRumble();
+            if (pad.Present || pad.CursorMode) pad.Clear();
+            return pad;
+        }
         pad.AppActive = MoveInput.IsAppActive;   // g_bAppActive
+        if (PadRumble.Shared.Active || PadRumble.Shared.Rumbling)
+        {
+            SyncRumbleGates();
+            PadRumble.Shared.Update(Time.GetTicksMsec() * 0.001);
+        }
         ulong frame = Engine.GetProcessFrames();
         if (frame == polledFrame) return pad;
         polledFrame = frame;
@@ -91,6 +148,7 @@ public static class PadPoll
 
     static void OnJoyConnection(long device, bool on)
     {
+        if (!on && (int)device == PadRumble.Shared.RumblingDevice) PadRumble.Shared.StopRumble();
         picker.OnConnection(device, on);
         if (on) Map((int)device);
     }

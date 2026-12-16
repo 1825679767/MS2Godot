@@ -47,6 +47,7 @@ public static class MoveConfig
     public static float ClimbVelocityH = 1.0f;    // StateClimb sideways, m/s
     public static float SwimDashSpeed = 6.4f;     // StateSwimDash, m/s (Client::Constants +0x56a8; Define default 6.4, constantsblocks.cpp:982; table/constants.xml sets 5.4, which LoadConstants applies; unloaded it stays 6.4)
     public static int GamePadStickMoveValue = 50; // stick percent at or below which the pad walks
+    public static float GamePadRumbleMultiple = Ms2.Ui.PadRumble.DefaultRumbleMultiple; // rumble duration multiplier for skill hit-pause shake (stateskill.cpp:264)
 
     /// <summary>Reads the movement values of table/constants.xml (key / value rows).</summary>
     public static void LoadConstants(PackSet packs)
@@ -65,6 +66,7 @@ public static class MoveConfig
                     case "ClimbVelocityH": float.TryParse(val, System.Globalization.NumberStyles.Float, ci, out ClimbVelocityH); break;
                     case "SwimDashSpeed": float.TryParse(val, System.Globalization.NumberStyles.Float, ci, out SwimDashSpeed); break;
                     case "GamePadStickMoveValue": if (int.TryParse(val, out GamePadStickMoveValue)) Ms2.Formats.Options.GameOption.GamePad.LStickDefault = GamePadStickMoveValue; break;
+                    case "GamePadRumbleMultiple": if (float.TryParse(val, System.Globalization.NumberStyles.Float, ci, out GamePadRumbleMultiple)) Ms2.Ui.PadRumble.Shared.RumbleMultiple = GamePadRumbleMultiple; break;
                 }
             }
         }

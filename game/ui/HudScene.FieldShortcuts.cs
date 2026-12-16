@@ -116,6 +116,7 @@ public partial class HudScene
             skillCompact?.ClearHeldPrefix();
             ClearHeldActionKeys();
             ReleaseFishingKey();
+            Ms2Godot.Movement.PadPoll.StopRumble();
             minimapSide?.TabKeyPoll(false, false, false, false);
         }
     }
