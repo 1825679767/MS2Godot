@@ -238,8 +238,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     public void Insert(string effect, Xform at, bool always, int randomIndex) => Play(effect, at, false, 0, randomIndex: (uint)randomIndex);
 
     /// <summary>The view distance table of the graphic quality (FieldAudio's, read once per data).</summary>
-    Ms2.Formats.World.EffectSkipTable Skip => skip ??= FieldAudio.EffectSkip(packs);
-    Ms2.Formats.World.EffectSkipTable skip;
+    Ms2.Formats.World.EffectSkipTable Skip => FieldAudio.EffectSkip(packs);
 
     /// <summary>The camera actor's place the view tests measure from (EffectView.Viewer); a check gives its own.</summary>
     internal Func<System.Numerics.Vector3?> ViewerOf;

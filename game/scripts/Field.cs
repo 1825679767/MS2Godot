@@ -1164,7 +1164,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         // 5.96 across and 6.97 along at Tria, 5.69 and 8.43 at Lith Harbor).
         // The filter quality is global (RenderingServer), so it is set once for every scene in project.godot
         // (rendering/lights_and_shadows/directional_shadow/soft_shadow_filter_quality = 4, Soft High), not here.
-        var sun = sunLight = new DirectionalLight3D { LightColor = sunColor, LightEnergy = sunDim, ShadowEnabled = sunCasts && FieldShadows.MapObjects, DirectionalShadowMode = DirectionalLight3D.ShadowMode.Orthogonal, DirectionalShadowMaxDistance = 4000, ShadowReverseCullFace = sunBackfaces };
+        var sun = sunLight = new DirectionalLight3D { LightColor = sunColor, LightEnergy = sunDim, ShadowEnabled = sunCasts && FieldShadows.MapObjects, DirectionalShadowMode = DirectionalLight3D.ShadowMode.Orthogonal, DirectionalShadowMaxDistance = Ms2.Formats.Options.ViewDistanceOptions.ScaleShadowDistance(4000f, Settings.ViewDistance), ShadowReverseCullFace = sunBackfaces };
         AddChild(sun);
         FitSunBlur();
         var d = FieldBuilder.ToGodotPoint(sunDir).Normalized();
@@ -1412,6 +1412,17 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         if (zoom.Distance > maxAllowed) zoom.SetView(maxAllowed, zoom.Pitch);
         ApplyCameraOption(GameOptions.Current.CameraOption);
         RasterOrigin();
+    }
+
+    /// <summary>Applies Experimental view distance live to the active field's sun shadow range.</summary>
+    public void ApplyViewDistance()
+    {
+        if (sunLight != null && IsInstanceValid(sunLight))
+        {
+            sunLight.DirectionalShadowMaxDistance = Ms2.Formats.Options.ViewDistanceOptions.ScaleShadowDistance(4000f, Settings.ViewDistance);
+            sunFitFov = -1f;   // force FitSunBlur recalculation for new shadow distance
+            FitSunBlur();
+        }
     }
 
     /// <summary>The follow camera's loose for the camera option's speed scale (m_n04 / 100): CameraFinalLoose,

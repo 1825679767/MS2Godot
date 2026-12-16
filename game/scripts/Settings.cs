@@ -455,6 +455,23 @@ public static class Settings
     }
     static int? hudMaxAspect;
 
+    /// <summary>
+    /// View distance multiplier in percent for effects, name tags, HP bars, and sun shadows
+    /// (100 = original client default, 150..500 = extended, 0 = Max/Unlimited).
+    /// [render] view_distance in res://local.cfg or user://settings.cfg, MS2_VIEW_DISTANCE overrides.
+    /// </summary>
+    public static int ViewDistance
+    {
+        get => viewDistance ??= ParseViewDistance(Text("MS2_VIEW_DISTANCE", "render", "view_distance"));
+        set => viewDistance = Ms2.Formats.Options.ViewDistanceOptions.Clamp(value);
+    }
+    static int ParseViewDistance(string v)
+    {
+        int pct = Ms2.Formats.Options.ViewDistanceOptions.Parse(v, out bool known);
+        return known ? pct : Unknown("view_distance", v, "100..500 or max", Ms2.Formats.Options.ViewDistanceOptions.DefaultPercent, pct);
+    }
+    static int? viewDistance;
+
     /// <summary>The environment variable that overrides the [render]/[game] option <paramref name="key"/>; null when unknown.</summary>
     public static string RenderFlagEnv(string key) => key switch
     {
@@ -475,6 +492,7 @@ public static class Settings
         "camera_fov" => "MS2_CAMERA_FOV",
         "camera_zoom_max" => "MS2_CAMERA_ZOOM_MAX",
         "hud_max_aspect" => "MS2_HUD_MAX_ASPECT",
+        "view_distance" => "MS2_VIEW_DISTANCE",
         _ => null,
     };
 

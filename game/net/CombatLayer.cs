@@ -45,8 +45,7 @@ public sealed class CombatLayer
     readonly List<Ms2.Formats.World.EffectPart> playParts = new();
 
     /// <summary>The view distances of the graphic quality (Table/effectOption.xml, read once per data set).</summary>
-    Ms2.Formats.World.EffectSkipTable Skip => skip ??= FieldAudio.EffectSkip(packs);
-    Ms2.Formats.World.EffectSkipTable skip;
+    Ms2.Formats.World.EffectSkipTable Skip => FieldAudio.EffectSkip(packs);
 
     /// <summary>The camera actor's place the view tests measure from (EffectView.Viewer); a check gives its own.</summary>
     internal System.Func<System.Numerics.Vector3?> ViewerOf;

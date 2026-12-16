@@ -54,6 +54,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "hud_max_aspect" => Settings.HudMaxAspect,
         "camera_fov" => Settings.CameraFovOffset,
         "camera_zoom_max" => Settings.CameraZoomMax,
+        "view_distance" => Settings.ViewDistance,
         _ => throw new ArgumentException("no experimental int option " + key),
     };
 
@@ -110,6 +111,10 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "camera_zoom_max":
                 Settings.CameraZoomMax = value;
                 Field.Active?.ApplyExperimentalCamera();
+                break;
+            case "view_distance":
+                Settings.ViewDistance = value;
+                Field.Active?.ApplyViewDistance();
                 break;
         }
     }

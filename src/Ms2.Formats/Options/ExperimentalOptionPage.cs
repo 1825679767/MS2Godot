@@ -113,6 +113,9 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         {
             B("fsr", "m_fsr", "Render the 3D world smaller (FSR 1)",
                 "Draws the world smaller and upscales it. Applies at once."),
+            Drop("view_distance", "m_viewDistance", "View distance",
+                "Draws effects, tags and shadows further. Applies at once.",
+                ViewDistanceOptions.DefaultPercent, ViewDistanceOptions.Labels, ViewDistanceOptions.Values),
         }),
         ("Ray tracing", new[]
         {
