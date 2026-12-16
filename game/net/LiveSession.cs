@@ -3116,8 +3116,8 @@ public partial class LiveSession : Node
         {
             player.SwimEffectsFree();
             player.StateEffects.StopAll();   // ~State (@0x1417b7dc0, state.cpp:574-577): FUN_1417b9310, the kept state effects stop
-            player.InstrumentModels.Drop();   // its models and held item too (vfunc_5 does not run)
             player.PlayInstrumentFx.Drop();   // the StatePlayInstrument kept effects too, without STOP_MUSIC (pcbase.cpp:855-866); Player._ExitTree repeats it as a fallback
+            player.InstrumentModels.Drop();   // its models and held item too (vfunc_5 does not run)
             player.Live = false; player.DeadFlag = false;
         }
         // ~PC (pc.cpp:761) runs for the own PC too: its team PvP row goes offline (FUN_14101c0b0)
