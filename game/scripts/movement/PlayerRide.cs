@@ -637,12 +637,54 @@ public partial class Player
     double runXEpAt = double.NegativeInfinity, runXNoticeAt = double.NegativeInfinity;
     double runFxUntil = double.NegativeInfinity, runFx2Until = double.NegativeInfinity;
 
+    /// <summary>MyPC::SendRequestRideMode1(RideOffActionTakeLR(1)) (stateidle.cpp:251, statewalk.cpp:299, statejump.cpp:234/:388,
+    /// statefall.cpp:209): wired by LiveSession to send RequestRide mode 1; null offline (dismounts directly).</summary>
+    public Func<byte, int, bool> RequestRideOffTakeLR;
+    /// <summary>MyPC::SendRequestRideMode1(RideOffActionAutoClimb(1)) (statejump.cpp:260, statefall.cpp:183): wired by
+    /// LiveSession to send RequestRide mode 1; null offline (dismounts directly).</summary>
+    public Func<bool> RequestRideOffAutoClimb;
+    bool rideOffClimbPending;
+
+    /// <summary>PC::FUN_141659af0: finds a ladder or rope at <paramref name="side"/> and returns its RideOff type constant
+    /// (0xbadf0a13 ladder, 0xc13e30c8 rope), or 0 when none is in reach or in cube mode.</summary>
+    int FindLadderOrRopeType(int side)
+    {
+        if (Craft.InCubeMode || Climbs == null) return 0;
+        if (Climbs.Find(GlobalPosition, side) != null) return Ms2.Ui.RideOff.LadderType;
+        if (side != 2 && Climbs.FindRope(GlobalPosition, side) != null) return Ms2.Ui.RideOff.RopeType;
+        return 0;
+    }
+
+    /// <summary>
+    /// Mounted grab of a ladder or rope: sends RequestRide mode 1 with RideOffActionTakeLR(1, side, type) online and
+    /// enters StateIdle when <paramref name="enterIdleOnSend"/> is set (statewalk.cpp:301-302, statejump.cpp:394-395,
+    /// statefall.cpp:212-213); offline (no session callback), dismounts and enters the ladder/rope immediately.
+    /// </summary>
+    bool TryRideOffForClimb(int side, int type, bool enterIdleOnSend)
+    {
+        if (Mount == null || Craft.InCubeMode || type == 0) return false;
+        if (rideOffClimbPending) { if (enterIdleOnSend) Enter(MoveState.Idle); return true; }
+        if (RequestRideOffTakeLR != null)
+        {
+            bool sent = RequestRideOffTakeLR((byte)side, type);
+            if (sent)
+            {
+                rideOffClimbPending = true;
+                if (enterIdleOnSend) Enter(MoveState.Idle);
+            }
+            return sent;
+        }
+        RideOff();
+        return TryTakeLadderOrRope(side, type);
+    }
+
     /// <summary>A new Ridee: m_unk_b80 0, no RunX effect groups, m_nD40 / m_nD44 0.</summary>
     void ResetRunX()
     {
         RunX = walkRunX = landRunX = false;
         mountAnimSpeed = riderMountSpeed = 1f;
         mountWalkMode = false;
+        rideOffClimbPending = false;
         runXEpAt = runXNoticeAt = runFxUntil = runFx2Until = double.NegativeInfinity;
     }
 

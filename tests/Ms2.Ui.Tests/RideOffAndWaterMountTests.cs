@@ -47,6 +47,12 @@ public sealed class RideOffAndWaterMountTests
         gotLr = null;
         Assert.That(RideOff.DispatchFollowUp(new RideOffTakeLR(0, 1, 0), null, null, x => gotLr = x), Is.False);
         Assert.That(gotLr, Is.Null);
+
+        // Case 0x12 (18): RideOffActionAutoClimb (mypc.cpp:3522-3528)
+        int autoClimbs = 0;
+        Assert.That(RideOff.DispatchFollowUp(new RideOffAction(RideOff.AutoClimbActionType, 1), null, null, null, () => autoClimbs++), Is.True);
+        Assert.That(autoClimbs, Is.EqualTo(1));
+        Assert.That(RideOff.DispatchFollowUp(new RideOffAction(RideOff.AutoClimbActionType, 1), null, null, null), Is.False);
     }
 
     [Test]
@@ -112,12 +118,15 @@ public sealed class RideOffAndWaterMountTests
     public void RideChecksAllocateZeroBytesPerCall()
     {
         var skill = new RideOffUseSkill(0, 10200001, true, 0);
+        var autoClimb = new RideOffAction(RideOff.AutoClimbActionType, 1);
         int hits = 0;
         Action<RideOffUseSkill> onSkill = _ => hits++;
+        Action onClimb = () => hits++;
         var f = new RideItemUse.CanUseFacts { ItemUsable = true, LevelAllowed = true, JobAllowed = true, GenderAllowed = true };
 
         // Warm-up JIT, then take the least of up to 5 windows (handles Release OSR 24 B compile alloc)
-        RideOff.DispatchFollowUp(skill, onSkill, null, null);
+        RideOff.DispatchFollowUp(skill, onSkill, null, null, onClimb);
+        RideOff.DispatchFollowUp(autoClimb, onSkill, null, null, onClimb);
         RideItemUse.SkillUsable(true, true, 0, false);
         RideItemUse.CanUseItem(f, out _, out _, out _);
 
@@ -125,12 +134,13 @@ public sealed class RideOffAndWaterMountTests
         {
             for (int i = 0; i < 1000; i++)
             {
-                RideOff.DispatchFollowUp(skill, onSkill, null, null);
+                RideOff.DispatchFollowUp(skill, onSkill, null, null, onClimb);
+                RideOff.DispatchFollowUp(autoClimb, onSkill, null, null, onClimb);
                 RideItemUse.SkillUsable(true, false, RideOff.TypeBattle, false);
                 RideItemUse.CanUseItem(f, out _, out _, out _);
             }
         });
-        Assert.That(hits, Is.GreaterThanOrEqualTo(1001));
+        Assert.That(hits, Is.GreaterThanOrEqualTo(2002));
         Assert.That(allocated, Is.EqualTo(0L), "mount ride-off & water checks must allocate 0 bytes");
     }
 }

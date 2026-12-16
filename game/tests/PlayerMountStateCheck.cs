@@ -39,9 +39,21 @@ public partial class PlayerMountStateCheck : Node3D
         var sb = new StaticBody3D { Position = new Vector3(0, -50, 0) };
         sb.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(4000, 100, 4000) } });
         AddChild(sb);
+        // 3-cube climbable wall at z = -300 (center at z = -375, x = 0, y = 0..450) for mounted auto-climb test
+        var wallCubes = new CubeGrid();
+        for (int i = 0; i < 3; i++)
+        {
+            var bottom = new Vector3(0, i * MoveConfig.CubeSize, -375);
+            var wb = new StaticBody3D { Position = bottom + new Vector3(0, MoveConfig.CubeSize / 2f, 0) };
+            wb.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(MoveConfig.CubeSize, MoveConfig.CubeSize, MoveConfig.CubeSize) } });
+            AddChild(wb);
+            var ms2 = CubeGrid.Ms2(bottom);
+            wallCubes.Cells.AddMapCube(CubeGrid.Key(ms2), new System.Numerics.Vector3(ms2.X, ms2.Y, ms2.Z));
+        }
         var (visual, anim, md, bodyDir) = Ms2Godot.Look.PlayerLook.Build(builder, packs);
         pc = Player.Create(visual, anim, faceGrids);
         pc.Anims = ActionAnims.Load(packs, builder, md, anim, bodyDir);
+        pc.Cubes = wallCubes;
         AddChild(pc);
         pc.SetProcess(false);
         pc.SetPhysicsProcess(false);
@@ -142,6 +154,7 @@ public partial class PlayerMountStateCheck : Node3D
         GD.Print($"player mount state: riding {m.Data.Id}, 7 refused states kept {mountIdle} / {riderIdle}; emotion {land} on the mount, rider {riderPose}");
         MountGaitSpeeds(m);
         pc.RideOff();
+        MountAutoDismountClimb();
     }
 
     /// <summary>
@@ -197,5 +210,95 @@ public partial class PlayerMountStateCheck : Node3D
         pc.WalkMode = false;
         pc.MoveSpeed.Apply(MountStatRow(100));
         Steps(3);
+    }
+
+    /// <summary>
+    /// Mounted auto-dismount onto ladders, ropes, and climbable walls (statewalk.cpp:295-303, stateidle.cpp:249-262,
+    /// statejump.cpp:229-261, statefall.cpp:180-184, mypc.cpp:3439-3445, :3522-3528).
+    /// </summary>
+    void MountAutoDismountClimb()
+    {
+        // 1. Mounted Walk into a ladder -> auto-dismounts and enters MoveState.Ladder
+        var m1 = FindMount();
+        pc.Climbs = new Climbables();
+        pc.GlobalPosition = new Vector3(0, 5, 0);
+        pc.ResetMotion();
+        pc.RideOn(m1);
+        Steps(5);
+        pc.Climbs.All.Add(new Climbables.Climb { Name = "mount_ladder", Position = pc.GlobalPosition, YawDeg = 0, Extrude = 0, Usable = true });
+        pc.Input2 = new Vector2(0, 1);
+        Steps(4);
+        Expect(pc.Mount == null && pc.State == Player.MoveState.Ladder,
+            $"mount walk -> ladder: mounted={pc.Mount != null}, state={pc.State}, want dismounted Ladder");
+        pc.Input2 = Vector2.Zero;
+        pc.ResetMotion();
+
+        // 2. Mounted Idle beside a rope with fresh Up press -> auto-dismounts and enters MoveState.Rope
+        var m2 = FindMount();
+        pc.Climbs = new Climbables();
+        pc.GlobalPosition = new Vector3(0, 5, 0);
+        pc.ResetMotion();
+        pc.RideOn(m2);
+        pc.Input2 = Vector2.Zero;
+        Steps(5);
+        pc.Climbs.All.Add(new Climbables.Climb { Name = "mount_rope", IsRope = true, Position = pc.GlobalPosition, YawDeg = 0, Extrude = 0, Usable = true });
+        pc.Input2 = new Vector2(0, 1);
+        Steps(2);
+        Expect(pc.Mount == null && pc.State == Player.MoveState.Rope,
+            $"mount idle -> rope: mounted={pc.Mount != null}, state={pc.State}, want dismounted Rope");
+        pc.Input2 = Vector2.Zero;
+        pc.ResetMotion();
+
+        // 3. Mounted Jump descending against a climbable cube wall -> auto-dismounts and enters MoveState.Climb
+        var m3 = FindMount();
+        pc.Climbs = new Climbables();
+        pc.CheckClimb = true;
+        pc.GlobalPosition = new Vector3(0, 5, -265);
+        pc.ResetMotion();
+        pc.SetRotZ(180);
+        pc.RideOn(m3);
+        pc.Input2 = Vector2.Zero;
+        Steps(5);
+        typeof(Player).GetMethod("StartJump", BindingFlags.Instance | BindingFlags.NonPublic)
+            .Invoke(pc, new object[] { new Vector3(0, 0, -1), true, 0x25, new Vector3(0, 0, -300) });
+        pc.Input2 = new Vector2(0, 1);
+        for (int i = 0; i < 45 && pc.State != Player.MoveState.Climb; i++) Steps(1);
+        Expect(pc.Mount == null && pc.State == Player.MoveState.Climb,
+            $"mount jump -> climb wall: mounted={pc.Mount != null}, state={pc.State}, want dismounted Climb");
+        pc.Input2 = Vector2.Zero;
+        pc.ResetMotion();
+
+        // 4. Online callback path: walking mounted into a ladder sends RequestRideOffTakeLR ONCE, enters Idle, then takes ladder on RideOff + follow-up
+        var m4 = FindMount();
+        int sentCount = 0; byte sentSide = 0; int sentType = 0;
+        pc.RequestRideOffTakeLR = (side, type) => { sentCount++; sentSide = side; sentType = type; return true; };
+        try
+        {
+            pc.Climbs = new Climbables();
+            pc.GlobalPosition = new Vector3(0, 5, 0);
+            pc.ResetMotion();
+            pc.RideOn(m4);
+            pc.Input2 = new Vector2(0, 1);
+            Steps(3);   // enter MoveState.Walk first
+            pc.Climbs.All.Add(new Climbables.Climb { Name = "online_ladder", Position = pc.GlobalPosition, YawDeg = 0, Extrude = 0, Usable = true });
+            Steps(5);
+            Expect(sentCount == 1 && sentSide == 1 && sentType == Ms2.Ui.RideOff.LadderType,
+                $"online mount->ladder send: count={sentCount} side={sentSide} type=0x{sentType:x}");
+            Expect(pc.Mount == m4 && pc.State == Player.MoveState.Idle,
+                $"online mount->ladder pending: mounted={pc.Mount == m4} state={pc.State}");
+            // Simulate server ResponseRide mode 1 + RideOffTakeLR follow-up
+            pc.RideOff();
+            pc.TryTakeLadderOrRope(sentSide, sentType);
+            Expect(pc.Mount == null && pc.State == Player.MoveState.Ladder,
+                $"online mount->ladder follow-up: mounted={pc.Mount != null} state={pc.State}");
+        }
+        finally
+        {
+            pc.RequestRideOffTakeLR = null;
+            pc.Input2 = Vector2.Zero;
+            pc.ResetMotion();
+        }
+
+        GD.Print("player mount auto-dismount climb: walk->ladder, idle->rope, jump->wall, online send/follow-up checked");
     }
 }

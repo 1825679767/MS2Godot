@@ -41,6 +41,38 @@ public partial class Player
     }
 
     /// <summary>
+    /// StateJump::vfunc_8 (statejump.cpp:257-261) and StateFall::vfunc_8 (statefall.cpp:180-184) while mounted:
+    /// on a cube wall hit with FUN_14165b500(1) finding a wall ahead, send RequestRide mode 1 with
+    /// RideOffActionAutoClimb(1) (offline: dismount and climb directly).
+    /// </summary>
+    bool TryRideOffForAutoClimb()
+    {
+        if (Mount == null || !CheckClimb || !wallHit || !ClimbWallAhead(false)) return false;
+        if (rideOffClimbPending) return true;
+        if (RequestRideOffAutoClimb != null)
+        {
+            bool sent = RequestRideOffAutoClimb();
+            if (sent) rideOffClimbPending = true;
+            return sent;
+        }
+        RideOff();
+        return TryAutoClimbAfterRideOff();
+    }
+
+    /// <summary>
+    /// MyPC::vfunc_121 case 0x12 (@0x14152c670, mypc.cpp:3522-3528): RideOffActionAutoClimb follow-up after
+    /// ResponseRide mode 1: if FUN_14165b500(1) finds a climbable cube wall ahead, snap onto it and enter StateClimb.
+    /// </summary>
+    public bool TryAutoClimbAfterRideOff()
+    {
+        if (!CheckClimb || Mount != null || !SnapToWall()) return false;
+        climbSkill = ClimbSkillId; climbEp = 0;
+        Enter(MoveState.Climb);
+        ClimbEnter(ClimbSub.TakeUp);
+        return true;
+    }
+
+    /// <summary>
     /// PC::FUN_14165b500(1): a ray 90 above the feet along +Y then +X (MS2 axes; +X first when the yaw is under 135)
     /// up to 58; its normal's reverse is cast again, and a cube there puts the feet 28 off the wall, facing it.
     /// </summary>
