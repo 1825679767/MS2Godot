@@ -350,6 +350,7 @@ public sealed class FieldNpcs
             var name = Add(lib, sequence, a);
             seqFx?.Register(name, owner.SeqKfOf(a));
             StringName played;
+            int chainPending = 0;
             if (chain == null) { player.Play(name); played = name; }
             else
             {
@@ -363,14 +364,14 @@ public sealed class FieldNpcs
                     var cn = Add(lib, seq.Name, c);
                     seqFx?.Register(cn, owner.SeqKfOf(c));
                     if (head == null) { head = cn; player.Play(cn); }
-                    else player.Queue(cn);
+                    else { player.Queue(cn); chainPending++; }
                 }
                 if (head == null) { player.Play(name); played = name; }
-                else { player.Queue(name); played = head; }
+                else { player.Queue(name); chainPending++; played = head; }
             }
             if (force) player.Seek(0, true);
             else owner.Gate?.Played(player);
-            seqFx?.NotifyPlay(played, forceRestart: force);
+            seqFx?.NotifyPlay(played, forceRestart: force, chainPending: chainPending);
             Sequence = sequence;
             SequenceLength = a.Length;
             return true;

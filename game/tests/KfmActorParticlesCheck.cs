@@ -50,6 +50,8 @@ public partial class KfmActorParticlesCheck : Node
 
             CheckSpeaker(packs, spec, assets);
             CheckDiscoBall(packs, spec, assets);
+            CheckOffscreenCulling(packs, spec, assets);
+            CheckMaterialDisposal(packs, spec, assets);
             CheckHousingStress(packs, spec, assets);
             CheckBusyMap(packs, spec, assets);
         }
@@ -155,13 +157,24 @@ public partial class KfmActorParticlesCheck : Node
         if (m1.GetSurfaceOverrideMaterial(0) != null || m2.GetSurfaceOverrideMaterial(0) != null) fails.Add("disco: override material created before animating");
         if (g1 == null || g2 == null) fails.Add("disco: missing Editable Poly glow twin");
         else if (!ReferenceEquals(g1.MaterialOverride, g2.MaterialOverride)) fails.Add("disco: two instances did not share glow twin ShaderMaterial");
+        var sharedBase = m1.Mesh.SurfaceGetMaterial(0) as ShaderMaterial;
         var sharedGlow = g2?.MaterialOverride;
+        if (!ModelBuilder.MapUv(editableMesh)) fails.Add("disco: Editable Poly should use MAP_UV form");
+        if (sharedBase == null || !sharedBase.GetShaderParameter("has_detail").AsBool() || sharedBase.GetShaderParameter("detail_tex").AsGodotObject() == null)
+            fails.Add("disco: Editable Poly shared material missing MAP_UV detail map");
 
-        // Play "on" on d1 only; d2 must remain completely shared
-        if (!d1.PlayAnimation(discoOn, force: true)) fails.Add("disco: PlayAnimation(on) failed");
         var p1 = PlayerOf(d1);
         var fx1 = d1.SeqEffects;
         var fx2 = d2.SeqEffects;
+
+        // "off" holds constant ROT=pi/2 matching Editable Poly's static DrawnTransform -> 0 copies, _Process stays off
+        if (!d1.PlayAnimation(discoOff, force: true)) fails.Add("disco: initial PlayAnimation(off) failed");
+        if (fx1.MaterialCopies != 0) fails.Add($"disco: static-matching off created {fx1.MaterialCopies} copies, want 0");
+        if (m1.GetSurfaceOverrideMaterial(0) != null) fails.Add("disco: static-matching off created surface override");
+        if (fx1.IsProcessing()) fails.Add("disco: static-matching off enabled _Process");
+
+        // Play "on" on d1 only; d2 must remain completely shared
+        if (!d1.PlayAnimation(discoOn, force: true)) fails.Add("disco: PlayAnimation(on) failed");
 
         if (fx1.MaterialCopies <= 0) fails.Add("disco: d1 created 0 material copies on 'on'");
         if (fx2.MaterialCopies != 0) fails.Add($"disco: d2 created {fx2.MaterialCopies} copies without animating");
@@ -171,6 +184,12 @@ public partial class KfmActorParticlesCheck : Node
         var mat1 = m1.GetSurfaceOverrideMaterial(0) as ShaderMaterial;
         var gmat1 = g1?.MaterialOverride as ShaderMaterial;
         if (mat1 == null || !ModelBuilder.HasSeqUv(mat1.Shader)) fails.Add("disco: d1 surface override not in SEQ_UV form");
+        if (mat1 != null && !mat1.Shader.Code.Contains("#define MAP_UV", StringComparison.Ordinal))
+            fails.Add("disco: d1 surface override lost MAP_UV define when promoted to SEQ_UV");
+        if (mat1 != null && (!mat1.GetShaderParameter("has_detail").AsBool() || mat1.GetShaderParameter("detail_tex").AsGodotObject() == null))
+            fails.Add("disco: d1 surface override lost MAP_UV detail map");
+        int mask1 = mat1 != null ? mat1.GetShaderParameter(ShaderParam.SeqUvMask).AsInt32() : 0;
+        if (mask1 != 3) fails.Add($"disco: Editable Poly seq_uv_mask={mask1}, want 3 (base+glow animated, detail static via MAP_UV)");
         if (gmat1 == null || !ModelBuilder.HasSeqUv(gmat1.Shader)) fails.Add("disco: d1 glow override not in SEQ_UV form");
 
         int copiesAfterStart = fx1.MaterialCopies;
@@ -209,8 +228,142 @@ public partial class KfmActorParticlesCheck : Node
         if (fx1.IsProcessing()) fails.Add("disco: off (constant UV) should disable _Process");
         if (fx1.MaterialCopies != copiesAfterStart) fails.Add($"disco: off created extra copies ({copiesAfterStart} -> {fx1.MaterialCopies})");
 
-        GD.Print($"kfm actor check: disco shared->copy={copiesAfterStart} (d2={fx2.MaterialCopies}), baseR0 {r0Start.Z:F3}->{r0Mid.Z:F3}->{r0End.Z:F3}, steady60f={bytes} B");
+        GD.Print($"kfm actor check: disco shared->copy={copiesAfterStart} (d2={fx2.MaterialCopies}, mask={mask1}), baseR0 {r0Start.Z:F3}->{r0Mid.Z:F3}->{r0End.Z:F3}, steady60f={bytes} B");
         holder.Free();
+    }
+
+    void CheckOffscreenCulling(PackSet packs, Ms2.Formats.Nif.NifSpec spec, AssetIndex assets)
+    {
+        var holder = new Node3D { Name = "OffscreenCheck" };
+        AddChild(holder);
+        var cam = new Camera3D { Name = "TestCam", Near = 1f, Far = 20000f };
+        holder.AddChild(cam);
+        cam.MakeCurrent();
+        cam.LookAtFromPosition(new Vector3(0, 100, 600), Vector3.Zero, Vector3.Up);
+        ActorSeqEffects.InvalidateViewCache();
+
+        var gate = new OffscreenAnimation();
+        holder.AddChild(gate);
+        var builder = new ModelBuilder(spec, packs) { TextureArchives = new[] { ModelBuilder.TextureArchive } };
+        var fnpcs = new FieldNpcs(packs, assets, builder) { Gate = gate };
+
+        var spk = fnpcs.PlaceSpawned(holder, new FieldEntity { Raw = new XEntity { Name = "CullSpeaker" } }, SpeakerKfm);
+        var dsc = fnpcs.PlaceSpawned(holder, new FieldEntity { Raw = new XEntity { Name = "CullDisco" } }, DiscoKfm);
+        if (spk == null || dsc == null) { fails.Add("offscreen: PlaceSpawned returned null"); holder.Free(); return; }
+        var pSpk = PlayerOf(spk);
+        var pDsc = PlayerOf(dsc);
+        var fxSpk = spk.SeqEffects;
+        var fxDsc = dsc.SeqEffects;
+
+        // ActorSeqEffects must not hook AnimationStarted permanently so OffscreenAnimation registers both actors
+        if (!gate.Has(pSpk)) fails.Add("offscreen: OffscreenAnimation rejected speaker AnimationPlayer");
+        if (!gate.Has(pDsc)) fails.Add("offscreen: OffscreenAnimation rejected disco AnimationPlayer");
+
+        spk.PlayAnimation(speakerOn, force: true);
+        dsc.PlayAnimation(discoOn, force: true);
+
+        // On-screen: both active and speaker emits
+        for (int i = 0; i < 60; i++) { Step(pSpk, fxSpk, Dt); Step(pDsc, fxDsc, Dt); }
+        int emittedOnScreen = fxSpk.Particles?.ParticlesEmitted ?? 0;
+        if (fxSpk.WasOffscreen || fxDsc.WasOffscreen) fails.Add("offscreen: actors marked off-screen while camera looks at them");
+        if (emittedOnScreen <= 0) fails.Add("offscreen: speaker emitted 0 particles while on-screen");
+
+        // Turn camera far away: OffscreenAnimation pauses both players and ActorSeqEffects culls both
+        cam.LookAtFromPosition(new Vector3(0, 100, 5000), new Vector3(0, 100, 6000), Vector3.Up);
+        ActorSeqEffects.InvalidateViewCache();
+        gate._Process(Dt);
+        if (!gate.IsPaused(pSpk)) fails.Add("offscreen: OffscreenAnimation did not pause speaker off-screen");
+        if (!gate.IsPaused(pDsc)) fails.Add("offscreen: OffscreenAnimation did not pause disco off-screen");
+
+        // Even if players advance directly (e.g. Gate disabled), ActorSeqEffects must still cull off-screen
+        long offBytes = CheckAlloc.Least(() =>
+        {
+            for (int i = 0; i < 60; i++)
+            {
+                Step(pSpk, fxSpk, Dt);
+                Step(pDsc, fxDsc, Dt);
+            }
+        });
+        int emittedAfterOff = fxSpk.Particles?.ParticlesEmitted ?? 0;
+        if (!fxSpk.WasOffscreen || !fxDsc.WasOffscreen) fails.Add("offscreen: actors were not culled while camera looked away");
+        if (emittedAfterOff != emittedOnScreen) fails.Add($"offscreen: speaker emitted {emittedAfterOff - emittedOnScreen} particles while off-screen");
+        if (offBytes != 0) fails.Add($"offscreen: 60 culled frames allocated {offBytes} B");
+
+        // Pan camera back in: must sync clock without dumping a backlog burst on re-entry, then resume normally
+        cam.LookAtFromPosition(new Vector3(0, 100, 600), Vector3.Zero, Vector3.Up);
+        ActorSeqEffects.InvalidateViewCache();
+        gate._Process(Dt);
+        Step(pSpk, fxSpk, Dt);
+        Step(pDsc, fxDsc, Dt);
+        int burstOnReentry = (fxSpk.Particles?.ParticlesEmitted ?? 0) - emittedAfterOff;
+        if (fxSpk.WasOffscreen || fxDsc.WasOffscreen) fails.Add("offscreen: actors stayed culled after camera panned back");
+        if (burstOnReentry > 4) fails.Add($"offscreen: re-entry dumped backlog burst of {burstOnReentry} particles in 1 frame");
+
+        for (int i = 0; i < 60; i++) Step(pSpk, fxSpk, Dt);
+        int emittedAfterReturn = fxSpk.Particles?.ParticlesEmitted ?? 0;
+        if (emittedAfterReturn <= emittedAfterOff) fails.Add("offscreen: speaker failed to resume emitting after returning on-screen");
+
+        GD.Print($"kfm actor check: offscreen gate=(spk:{gate.Has(pSpk)},dsc:{gate.Has(pDsc)}), offEmitted={emittedAfterOff - emittedOnScreen}, reentry1f={burstOnReentry}, resumed={emittedAfterReturn - emittedAfterOff}, offAlloc={offBytes} B");
+        holder.Free();
+        ActorSeqEffects.InvalidateViewCache();
+    }
+
+    void CheckMaterialDisposal(PackSet packs, Ms2.Formats.Nif.NifSpec spec, AssetIndex assets)
+    {
+        var builder = new ModelBuilder(spec, packs) { TextureArchives = new[] { ModelBuilder.TextureArchive } };
+        var fnpcs = new FieldNpcs(packs, assets, builder);
+
+        void RunCycle(bool animate)
+        {
+            var h = new Node3D { Name = "Cycle" };
+            AddChild(h);
+            var spk = fnpcs.PlaceSpawned(h, new FieldEntity { Raw = new XEntity { Name = "Spk" } }, SpeakerKfm);
+            var dsc = fnpcs.PlaceSpawned(h, new FieldEntity { Raw = new XEntity { Name = "Dsc" } }, DiscoKfm);
+            if (animate)
+            {
+                spk.PlayAnimation(speakerOn, force: true);
+                dsc.PlayAnimation(discoOn, force: true);
+                var pSpk = PlayerOf(spk);
+                var pDsc = PlayerOf(dsc);
+                for (int f = 0; f < 20; f++) { Step(pSpk, spk.SeqEffects, Dt); Step(pDsc, dsc.SeqEffects, Dt); }
+            }
+            h.Free();
+        }
+
+        static void DrainGc()
+        {
+            // Multi-pass GC drains two-stage GodotSharp finalizers (e.g. Variant metadata -> RefCounted)
+            for (int g = 0; g < 3; g++) { GC.Collect(); GC.WaitForPendingFinalizers(); }
+            GC.Collect();
+        }
+
+        // Warm up model/clip/shader/texture caches before sampling ObjectCount
+        for (int i = 0; i < 2; i++) RunCycle(true);
+        DrainGc();
+
+        const int Cycles = 20;
+        // Baseline: 20 idle place/remove cycles (0 ActorSeqEffects material copies)
+        long idleStart = (long)Performance.GetMonitor(Performance.Monitor.ObjectCount);
+        for (int i = 0; i < Cycles; i++) RunCycle(false);
+        long idlePreGc = (long)Performance.GetMonitor(Performance.Monitor.ObjectCount) - idleStart;
+        DrainGc();
+        long idlePostGc = (long)Performance.GetMonitor(Performance.Monitor.ObjectCount) - idleStart;
+
+        // Animated: 20 place/on/step/remove cycles (60 ShaderMaterial copies + 20 EffectInstances)
+        long onStart = (long)Performance.GetMonitor(Performance.Monitor.ObjectCount);
+        long onNodesStart = (long)Performance.GetMonitor(Performance.Monitor.ObjectNodeCount);
+        for (int i = 0; i < Cycles; i++) RunCycle(true);
+        long onPreGc = (long)Performance.GetMonitor(Performance.Monitor.ObjectCount) - onStart;
+        long onNodesDelta = (long)Performance.GetMonitor(Performance.Monitor.ObjectNodeCount) - onNodesStart;
+        DrainGc();
+        long onPostGc = (long)Performance.GetMonitor(Performance.Monitor.ObjectCount) - onStart;
+
+        // Anonymous ShaderMaterial copies are counted in ObjectCount; synchronous Predelete disposal keeps onPreGc <= idlePreGc
+        long extraPreGc = onPreGc - idlePreGc;
+        if (onNodesDelta > 0) fails.Add($"disposal: {Cycles} cycles leaked {onNodesDelta} Nodes");
+        if (extraPreGc > 4) fails.Add($"disposal: {Cycles} animated cycles left +{extraPreGc} extra undisposed Godot objects before GC (idlePre={idlePreGc}, onPre={onPreGc})");
+        if (onPostGc > 0) fails.Add($"disposal: {Cycles} place/on/remove cycles leaked {onPostGc} Godot objects after GC (idlePost={idlePostGc})");
+        GD.Print($"kfm actor check: disposal ({Cycles} cycles) ObjectCount preGC=(idle:{idlePreGc},on:{onPreGc},extra:{extraPreGc}), postGC=(idle:{idlePostGc},on:{onPostGc}), nodes={onNodesDelta}");
     }
 
     static void CountTree(Node n, ref int nodes, ref int meshes, ref int multimeshes)
@@ -227,6 +380,12 @@ public partial class KfmActorParticlesCheck : Node
         const int Speakers = 25, Discos = 25;
         var holder = new Node3D { Name = "HousingStress" };
         AddChild(holder);
+        var cam = new Camera3D { Name = "StressCam", Near = 1f, Far = 20000f };
+        holder.AddChild(cam);
+        cam.MakeCurrent();
+        cam.LookAtFromPosition(new Vector3(0, 100, 600), Vector3.Zero, Vector3.Up);
+        ActorSeqEffects.InvalidateViewCache();
+
         var builder = new ModelBuilder(spec, packs) { TextureArchives = new[] { ModelBuilder.TextureArchive } };
         var fnpcs = new FieldNpcs(packs, assets, builder);
 
@@ -254,20 +413,21 @@ public partial class KfmActorParticlesCheck : Node
         CountTree(holder, ref nodes, ref meshes, ref mms);
 
         const int Window = 120;
+        int runs = 0;
         ActorSeqEffects.CountTicks = ActorSeqEffects.CountBytes = ActorSeqEffects.CountInstances = 0;
         EffectInstance.CountTicks = EffectInstance.CountBytes = EffectInstance.CountInstances = 0;
         ActorSeqEffects.Count = EffectInstance.Count = true;
         long bytes = CheckAlloc.Least(() =>
         {
+            runs++;
             for (int f = 0; f < Window; f++)
                 for (int i = 0; i < actors.Count; i++) Step(actors[i].Player, actors[i].Fx, Dt);
         });
         ActorSeqEffects.Count = EffectInstance.Count = false;
 
-        double actorMs = ActorSeqEffects.CountInstances > 0
-            ? ActorSeqEffects.CountTicks * 1000.0 / Stopwatch.Frequency / (ActorSeqEffects.CountInstances / (double)actors.Count) : 0.0;
-        double fxMs = EffectInstance.CountInstances > 0
-            ? EffectInstance.CountTicks * 1000.0 / Stopwatch.Frequency / (EffectInstance.CountInstances / (double)Speakers) : 0.0;
+        double totalFrames = Math.Max(1.0, (double)runs * Window);
+        double actorMs = ActorSeqEffects.CountTicks * 1000.0 / Stopwatch.Frequency / totalFrames;
+        double fxMs = EffectInstance.CountTicks * 1000.0 / Stopwatch.Frequency / totalFrames;
         int liveParticles = 0, totalMatCopies = 0;
         for (int i = 0; i < actors.Count; i++)
         {
@@ -276,8 +436,31 @@ public partial class KfmActorParticlesCheck : Node
         }
         if (bytes != 0) fails.Add($"housing stress ({Speakers} spk + {Discos} disco): {Window} frames allocated {bytes} B");
         if (liveParticles <= 0) fails.Add("housing stress: 0 live particles across 25 speakers");
-        GD.Print($"kfm actor perf (housing {Speakers} spk + {Discos} disco): actorSeq {actorMs:0.000} ms/f (fx {fxMs:0.000} ms/f), alloc {bytes} B/{Window}f, nodes={nodes}, meshes={meshes}, mms={mms}, liveParticles={liveParticles}, matCopies={totalMatCopies}");
+
+        // Same 50 actors with camera turned away (off-screen culled)
+        cam.LookAtFromPosition(new Vector3(0, 100, 5000), new Vector3(0, 100, 6000), Vector3.Up);
+        ActorSeqEffects.InvalidateViewCache();
+        int offRuns = 0;
+        long offTicks = 0;
+        ActorSeqEffects.CountTicks = ActorSeqEffects.CountBytes = ActorSeqEffects.CountInstances = 0;
+        ActorSeqEffects.Count = true;
+        long offBytes = CheckAlloc.Least(() =>
+        {
+            offRuns++;
+            long t0 = Stopwatch.GetTimestamp();
+            for (int f = 0; f < Window; f++)
+                for (int i = 0; i < actors.Count; i++)
+                    if (actors[i].Fx != null && actors[i].Fx.IsProcessing()) actors[i].Fx._Process(Dt);
+            offTicks += Stopwatch.GetTimestamp() - t0;
+        });
+        ActorSeqEffects.Count = false;
+        double offWallMs = offTicks * 1000.0 / Stopwatch.Frequency / Math.Max(1.0, (double)offRuns * Window);
+        if (offBytes != 0) fails.Add($"housing stress off-screen: {Window} frames allocated {offBytes} B");
+        if (ActorSeqEffects.CountInstances != 0) fails.Add($"housing stress off-screen: {ActorSeqEffects.CountInstances} actor ticks were not culled");
+
+        GD.Print($"kfm actor perf (housing {Speakers} spk + {Discos} disco): on-screen actorSeq {actorMs:0.000} ms/f (fx {fxMs:0.000} ms/f), off-screen culled {offWallMs:0.000} ms/f, alloc {bytes} B/{Window}f (off {offBytes} B), nodes={nodes}, meshes={meshes}, mms={mms}, liveParticles={liveParticles}, matCopies={totalMatCopies}");
         holder.Free();
+        ActorSeqEffects.InvalidateViewCache();
     }
 
     void CheckBusyMap(PackSet packs, Ms2.Formats.Nif.NifSpec spec, AssetIndex assets)
@@ -310,18 +493,19 @@ public partial class KfmActorParticlesCheck : Node
         CountTree(holder, ref nodes, ref meshes, ref mms);
 
         const int Window = 120;
+        int runs = 0;
         ActorSeqEffects.CountTicks = ActorSeqEffects.CountBytes = ActorSeqEffects.CountInstances = 0;
         EffectInstance.CountTicks = EffectInstance.CountBytes = EffectInstance.CountInstances = 0;
         ActorSeqEffects.Count = EffectInstance.Count = true;
         long bytes = CheckAlloc.Least(() =>
         {
+            runs++;
             for (int f = 0; f < Window; f++)
                 for (int i = 0; i < actors.Count; i++) Step(actors[i].Player, actors[i].Fx, Dt);
         });
         ActorSeqEffects.Count = EffectInstance.Count = false;
 
-        double frames = Math.Max(1.0, Window);
-        double actorMs = ActorSeqEffects.CountTicks * 1000.0 / Stopwatch.Frequency / (ActorSeqEffects.CountInstances > 0 ? frames : 1.0);
+        double actorMs = ActorSeqEffects.CountTicks * 1000.0 / Stopwatch.Frequency / Math.Max(1.0, (double)runs * Window);
         if (bytes != 0) fails.Add($"busy map {fd.Id:D8}: {Window} frames allocated {bytes} B");
         GD.Print($"kfm actor perf (map {fd.Id:D8}): totalActors={fnpcs.Actors}, seqFx={actors.Count} (ps={psActors} emitted={emitted}, uv={uvActors} copies={matCopies}), actorSeq {actorMs:0.000} ms/f, alloc {bytes} B/{Window}f, nodes={nodes}, meshes={meshes}, mms={mms}");
         holder.Free();

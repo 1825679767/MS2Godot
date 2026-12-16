@@ -16,12 +16,14 @@ namespace Ms2Godot.World;
 /// <list type="bullet">
 /// <item>reuses <see cref="EffectInstance"/> for <c>NiPSParticleSystem</c> and <c>NiPSMeshParticleSystem</c>, bound to
 /// the actor's <see cref="Skeleton3D"/> so bone-attached systems, emitters and forces follow the live pose;</item>
-/// <item>evaluates <see cref="KfAnimation.TextureTransforms"/> per instance into <c>SEQ_UV</c> shader parameters without
-/// copying materials per frame; mesh and glow materials stay shared across instances until an instance actually animates;</item>
-/// <item>listens to <see cref="AnimationMixer.AnimationStarted"/> (plus direct <see cref="NotifyPlay"/> on forced
-/// restarts) so chain transitions rebind automatically with 0 B/frame allocation in <see cref="_Process"/>;</item>
-/// <item>disables <see cref="_Process"/> whenever no particles are alive, no emitter can emit, and no UV curve is moving
-/// (0 ms/frame idle).</item>
+/// <item>evaluates <see cref="KfAnimation.TextureTransforms"/> per instance into <c>SEQ_UV</c> shader parameters (composing
+/// with <c>MAP_UV</c> via <c>seq_uv_mask</c>) without copying materials per frame; mesh and glow materials stay shared across
+/// instances until an instance actually diverges from its static transform;</item>
+/// <item>hooks <see cref="AnimationMixer.AnimationStarted"/> only while a KFM chain transition is queued so
+/// <see cref="OffscreenAnimation"/> continues to pause off-screen actors, and culls <see cref="_Process"/> work against
+/// per-frame cached camera frustum planes (syncing sequence time on re-entry to avoid backlog bursts);</item>
+/// <item>disables <see cref="_Process"/> (caching state to avoid per-frame interop) whenever idle, and disposes copied
+/// <see cref="ShaderMaterial"/> wrappers on <see cref="GodotObject.NotificationPredelete"/>.</item>
 /// </list>
 /// </summary>
 public sealed partial class ActorSeqEffects : Node
@@ -34,7 +36,52 @@ public sealed partial class ActorSeqEffects : Node
     static readonly string[] MapSlotNames = { "base", "glow", "normal", "gloss", "detail" };
     static readonly StringName[] ParamR0 = { ShaderParam.SeqBaseR0, ShaderParam.SeqGlowR0, ShaderParam.SeqNormalR0, ShaderParam.SeqGlossR0, ShaderParam.SeqDetailR0 };
     static readonly StringName[] ParamR1 = { ShaderParam.SeqBaseR1, ShaderParam.SeqGlowR1, ShaderParam.SeqNormalR1, ShaderParam.SeqGlossR1, ShaderParam.SeqDetailR1 };
+    static readonly int[] MeshMaskBit = { 1, 2, 4, 8, 16 };
     static readonly int[] GlowMaskBit = { 1, 2, 0, 0, 4 };
+
+    // Per-frame cached camera frustum side planes (normalized: n.p + d >= -reach), shared across all instances so
+    // GetViewport().GetCamera3D() + Projection runs once per frame rather than once per actor.
+    static ulong viewFrame = ulong.MaxValue;
+    static bool viewHasCam;
+    static Vector4 frustumL, frustumR, frustumB, frustumT;
+
+    /// <summary>Invalidates the cached per-frame frustum planes (tests that move a camera within a single frame).</summary>
+    internal static void InvalidateViewCache() => viewFrame = ulong.MaxValue;
+
+    static Vector4 NormalizePlane(Vector4 p)
+    {
+        float l = MathF.Sqrt(p.X * p.X + p.Y * p.Y + p.Z * p.Z);
+        return l > 1e-12f ? new Vector4(p.X / l, p.Y / l, p.Z / l, p.W / l) : new Vector4(0, 0, 0, 1e9f);
+    }
+
+    bool InView()
+    {
+        ulong f = Engine.GetProcessFrames();
+        if (f != viewFrame)
+        {
+            viewFrame = f;
+            var cam = GetViewport()?.GetCamera3D();
+            viewHasCam = cam != null;
+            if (viewHasCam)
+            {
+                var m = cam.GetCameraProjection() * new Projection(cam.GlobalTransform.AffineInverse());
+                var r0 = new Vector4(m.X.X, m.Y.X, m.Z.X, m.W.X);
+                var r1 = new Vector4(m.X.Y, m.Y.Y, m.Z.Y, m.W.Y);
+                var r3 = new Vector4(m.X.W, m.Y.W, m.Z.W, m.W.W);
+                frustumL = NormalizePlane(r3 + r0);
+                frustumR = NormalizePlane(r3 - r0);
+                frustumB = NormalizePlane(r3 + r1);
+                frustumT = NormalizePlane(r3 - r1);
+            }
+        }
+        if (!viewHasCam || actorRoot == null) return true;
+        var c = actorRoot.GlobalPosition;
+        float r = cullReach;
+        return frustumL.X * c.X + frustumL.Y * c.Y + frustumL.Z * c.Z + frustumL.W >= -r
+            && frustumR.X * c.X + frustumR.Y * c.Y + frustumR.Z * c.Z + frustumR.W >= -r
+            && frustumB.X * c.X + frustumB.Y * c.Y + frustumB.Z * c.Z + frustumB.W >= -r
+            && frustumT.X * c.X + frustumT.Y * c.Y + frustumT.Z * c.Z + frustumT.W >= -r;
+    }
 
     sealed class UvMeshSlot
     {
@@ -47,6 +94,7 @@ public sealed partial class ActorSeqEffects : Node
         public readonly Vector3[] LastR0 = { IdR0, IdR0, IdR0, IdR0, IdR0 };
         public readonly Vector3[] LastR1 = { IdR1, IdR1, IdR1, IdR1, IdR1 };
         public int DirtyMask;
+        public int MeshMask;
         public int GlowMask;
     }
 
@@ -72,6 +120,8 @@ public sealed partial class ActorSeqEffects : Node
     EffectScene particleScene;
     ModelBuilder builder;
     int seed;
+    float baseReach;
+    float cullReach;
 
     EffectInstance fx;
     readonly Dictionary<StringName, KfAnimation> seqs = new();
@@ -85,7 +135,11 @@ public sealed partial class ActorSeqEffects : Node
     double lastSeqPos;
     bool wasPlaying;
     bool clampedEnded;
+    bool processing;
+    bool wasOffscreen;
+    bool wasPlayerPaused;
     bool hooked;
+    int chainPending;
 
     /// <summary>The actor's particle effect instance once created, or null while idle with no free-running emitters.</summary>
     public EffectInstance Particles => fx;
@@ -95,6 +149,9 @@ public sealed partial class ActorSeqEffects : Node
 
     /// <summary>Number of per-instance material copies created for animated KF texture transforms on this actor.</summary>
     public int MaterialCopies { get; private set; }
+
+    /// <summary>True when this actor skipped its last <see cref="_Process"/> tick because its bounding sphere was outside the camera frustum.</summary>
+    public bool WasOffscreen => wasOffscreen;
 
     public ActorSeqEffects()
     {
@@ -113,23 +170,41 @@ public sealed partial class ActorSeqEffects : Node
         this.builder = builder;
         this.seed = seed;
         skel = body.GetNodeOrNull<Skeleton3D>(SkeletonPath);
+        float s = MathF.Max(MathF.Abs(body.Scale.X), 1f);
+        baseReach = OffscreenAnimation.Reach(md, null) * s + OffscreenAnimation.Margin + 150f;
+        cullReach = baseReach;
 
-        if (player != null)
-        {
-            player.AnimationStarted += OnAnimationStarted;
-            hooked = true;
-        }
+        // Do NOT hook AnimationStarted here so OffscreenAnimation.PoseOnly(player) accepts this actor and pauses its
+        // AnimationPlayer/Skeleton3D while off-screen; AnimationStarted is hooked only while a KFM chain is queued.
+        processing = false;
+        SetProcess(false);
 
         if (EffectInstance.SceneHasFreeRunning(particleScene))
         {
             EnsureParticles();
             fx.BindSequence(null, 0, forceRestart: true);
-            SetProcess(true);
+            SetProcessing(true);
         }
-        else
+    }
+
+    void HookChain(int pending)
+    {
+        chainPending = pending;
+        if (pending > 0)
         {
-            SetProcess(false);
+            if (!hooked && player != null) { player.AnimationStarted += OnAnimationStarted; hooked = true; }
         }
+        else Unhook();
+    }
+
+    void Unhook()
+    {
+        chainPending = 0;
+        if (hooked && player != null && GodotObject.IsInstanceValid(player))
+        {
+            player.AnimationStarted -= OnAnimationStarted;
+        }
+        hooked = false;
     }
 
     /// <summary>Associates an <see cref="AnimationPlayer"/> library clip name with its source <see cref="KfAnimation"/>
@@ -141,15 +216,18 @@ public sealed partial class ActorSeqEffects : Node
     }
 
     /// <summary>Called by <see cref="FieldNpcs"/> immediately after <c>player.Play</c> / <c>Seek</c> so initial plays and
-    /// forced restarts (<c>bForce = true</c>) bind even when Godot does not re-emit <c>AnimationStarted</c>.</summary>
-    public void NotifyPlay(StringName animName, bool forceRestart)
+    /// forced restarts (<c>bForce = true</c>) bind directly without requiring a permanent <c>AnimationStarted</c> listener.
+    /// When <paramref name="chainPending"/> &gt; 0, hooks <c>AnimationStarted</c> only until the queued chain clips finish.</summary>
+    public void NotifyPlay(StringName animName, bool forceRestart, int chainPending = 0)
     {
+        HookChain(chainPending);
         seqs.TryGetValue(animName, out var kf);
         Bind(kf, 0.0, forceRestart);
     }
 
     void OnAnimationStarted(StringName animName)
     {
+        if (chainPending > 0 && --chainPending == 0) Unhook();
         seqs.TryGetValue(animName, out var kf);
         Bind(kf, 0.0, forceRestart: false);
     }
@@ -160,6 +238,8 @@ public sealed partial class ActorSeqEffects : Node
         lastSeqPos = time;
         wasPlaying = true;
         clampedEnded = false;
+        wasOffscreen = false;
+        wasPlayerPaused = false;
 
         if (particleScene != null)
         {
@@ -193,6 +273,9 @@ public sealed partial class ActorSeqEffects : Node
         };
         body.AddChild(fx);
         if (skel != null) fx.SetSkeleton(skel, md);
+        float s = MathF.Max(MathF.Abs(body.Scale.X), 1f);
+        // keep expanding mesh/quad particles visible until their full travel radius leaves the frustum
+        cullReach = MathF.Max(baseReach, MathF.Max(fx.SystemsReach(), 300f) * s + OffscreenAnimation.Margin);
     }
 
     static int CompactMapOf(int nifMap) => nifMap switch
@@ -219,7 +302,23 @@ public sealed partial class ActorSeqEffects : Node
             var mi = model.GetNodeOrNull<MeshInstance3D>(path);
             if (mi == null) continue;
             var glow = model.GetNodeOrNull<MeshInstance3D>(path + ModelBuilder.GlowSuffix);
-            list.Add(new UvMeshSlot { ModelMesh = m, Mesh = mi, GlowMesh = glow });
+            var slot = new UvMeshSlot { ModelMesh = m, Mesh = mi, GlowMesh = glow };
+            // Initialize LastR0/LastR1 from the static transform already drawn by MAP_UV / field_glow so:
+            // (a) a constant sequence matching the static transform creates 0 material copies, and
+            // (b) a sequence resetting a statically transformed map back to identity still sets seq_uv_mask.
+            bool mapUv = ModelBuilder.MapUv(m);
+            for (int cm = 0; cm < 5; cm++)
+            {
+                if (cm is 2 or 3) continue; // normal / gloss have no static transform in MAP_UV or field_glow
+                if (!mapUv && glow == null) continue;
+                string key = MapSlotNames[cm];
+                var drawn = m.DrawnTransform(key, m.UvAnims.Exists(u => u.Slot == key));
+                if (drawn == null) continue;
+                drawn.Rows(matBuf);
+                slot.LastR0[cm] = new Vector3(matBuf[0], matBuf[1], matBuf[2]);
+                slot.LastR1[cm] = new Vector3(matBuf[3], matBuf[4], matBuf[5]);
+            }
+            list.Add(slot);
         }
         uvSlots = list.Count > 0 ? list.ToArray() : Array.Empty<UvMeshSlot>();
     }
@@ -291,13 +390,16 @@ public sealed partial class ActorSeqEffects : Node
                 if (r0 == slot.LastR0[cm] && r1 == slot.LastR1[cm]) continue;
                 slot.LastR0[cm] = r0;
                 slot.LastR1[cm] = r1;
-                if (cm < 4)
+                var mat = EnsureMeshMat(slot);
+                if (mat != null)
                 {
-                    var mat = EnsureMeshMat(slot);
-                    if (mat != null)
+                    mat.SetShaderParameter(ParamR0[cm], r0);
+                    mat.SetShaderParameter(ParamR1[cm], r1);
+                    int mbit = MeshMaskBit[cm];
+                    if ((slot.MeshMask & mbit) == 0)
                     {
-                        mat.SetShaderParameter(ParamR0[cm], r0);
-                        mat.SetShaderParameter(ParamR1[cm], r1);
+                        slot.MeshMask |= mbit;
+                        mat.SetShaderParameter(ShaderParam.SeqUvMask, slot.MeshMask);
                     }
                 }
                 int gbit = GlowMaskBit[cm];
@@ -331,7 +433,9 @@ public sealed partial class ActorSeqEffects : Node
         var copy = MaterialCopy.Of(src);
         copy.Shader = form;
         slot.Mesh.SetSurfaceOverrideMaterial(0, copy);
+        if (slot.OwnMat != null) slot.OwnMat.Dispose();
         slot.OwnMat = copy;
+        slot.MeshMask = 0;
         MaterialCopies++;
         return copy;
     }
@@ -347,21 +451,35 @@ public sealed partial class ActorSeqEffects : Node
         var copy = MaterialCopy.Of(cur);
         copy.Shader = form;
         slot.GlowMesh.MaterialOverride = copy;
+        if (slot.OwnGlowMat != null) slot.OwnGlowMat.Dispose();
         slot.OwnGlowMat = copy;
+        slot.GlowMask = 0;
         MaterialCopies++;
         return copy;
+    }
+
+    void SetProcessing(bool want)
+    {
+        if (want == processing) return;
+        processing = want;
+        SetProcess(want);
     }
 
     void UpdateProcess()
     {
         bool needFx = fx != null && (fx.HasLiveParticles || fx.HasFreeRunningEmitters || (fx.HasActiveEmission && !clampedEnded));
         bool needUv = uvAnimating && !clampedEnded;
-        SetProcess(needFx || needUv);
+        SetProcessing(needFx || needUv);
     }
 
     public override void _Process(double delta)
     {
         if (actorRoot != null && !actorRoot.IsVisibleInTree()) return;
+        if (!InView())
+        {
+            wasOffscreen = true;
+            return;
+        }
         long b0 = Count ? GC.GetAllocatedBytesForCurrentThread() : 0;
         long s0 = Count ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
 
@@ -384,6 +502,16 @@ public sealed partial class ActorSeqEffects : Node
             }
         }
 
+        bool paused = player != null && player.ProcessMode == ProcessModeEnum.Disabled;
+        if (paused) wasPlayerPaused = true;
+
+        if (wasOffscreen || (!paused && wasPlayerPaused))
+        {
+            wasOffscreen = false;
+            if (!paused) wasPlayerPaused = false;
+            fx?.SyncSequenceTime(pos);
+        }
+
         if (fx != null) fx.StepSequence((float)delta, pos);
         if (uvAnimating) StepUv(pos);
         UpdateProcess();
@@ -396,12 +524,39 @@ public sealed partial class ActorSeqEffects : Node
         }
     }
 
-    public override void _ExitTree()
+    public override void _ExitTree() => Unhook();
+
+    public override void _Notification(int what)
     {
-        if (hooked && player != null && GodotObject.IsInstanceValid(player))
+        if (what == (int)NotificationPredelete) Release();
+    }
+
+    void Release()
+    {
+        Unhook();
+        if (uvSlots != null)
         {
-            player.AnimationStarted -= OnAnimationStarted;
-            hooked = false;
+            for (int i = 0; i < uvSlots.Length; i++)
+            {
+                var s = uvSlots[i];
+                if (s.OwnMat != null)
+                {
+                    if (s.Mesh != null && IsInstanceValid(s.Mesh) && ReferenceEquals(s.Mesh.GetSurfaceOverrideMaterial(0), s.OwnMat))
+                        s.Mesh.SetSurfaceOverrideMaterial(0, null);
+                    s.OwnMat.Dispose();
+                    s.OwnMat = null;
+                }
+                if (s.OwnGlowMat != null)
+                {
+                    if (s.GlowMesh != null && IsInstanceValid(s.GlowMesh) && ReferenceEquals(s.GlowMesh.MaterialOverride, s.OwnGlowMat))
+                        s.GlowMesh.MaterialOverride = null;
+                    s.OwnGlowMat.Dispose();
+                    s.OwnGlowMat = null;
+                }
+            }
+            uvSlots = null;
         }
+        activeUvOps.Clear();
+        activeUvMeshes.Clear();
     }
 }
