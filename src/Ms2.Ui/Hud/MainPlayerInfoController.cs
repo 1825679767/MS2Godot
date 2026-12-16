@@ -259,12 +259,17 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     /// <summary>GetBuffEffectId (uimainplayerinfo.cpp:1455): a custom effect's strip key, its id + 1000000000.</summary>
     public static int GetBuffEffectId(int id) => id + 1000000000;
 
+    /// <summary>The local player's invincible tracker (<c>LiveSession.Invincible</c>), so post-revive / portal protection
+    /// countdowns follow its exact existing expiry with no clock drift or per-frame allocation; null uses server ticks.</summary>
+    public InvincibleBlink Invincible;
+    Func<uint> invincibleRemain;
+
     /// <summary>AddCustomBuffEffect @0x1419f1200: nothing without a local player; else the id's old custom effect removed, a
     /// new AdditionalCustomCli (key GetBuffEffectId, level 1 of the id, ending at <paramref name="endTick"/>, count 1) added
     /// when valid, then FUN_1419f37f0(5).</summary>
     public void AddCustomBuffEffect(int id, int endTick)
     {
-        if (!Model.HasLocalPlayer || OwnBuffs == null) return;
+        if (Model?.HasLocalPlayer != true || OwnBuffs == null) return;
         RemoveCustomBuffEffect(id);
         var buff = OwnBuffs.Custom(GetBuffEffectId(id), (uint)id, (uint)endTick, 1, LocalObjectId());
         if (buff.IsValid) AddBuffEffect(buff);
@@ -279,11 +284,30 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     }
 
     /// <summary>The MyPC part of PC::FUN_141661370 (pc.cpp:3386-3406): the running timer's custom effect removed, then on a
-    /// start with an end tick (<see cref="InvincibleBlink.BuffEnd"/>, 0 for other timers) the new timer's added.</summary>
+    /// start with an end tick (<see cref="InvincibleBlink.BuffEnd"/>, 0 for other timers) or active <see cref="Invincible"/>
+    /// the new timer's icon is added to the local buff row with an immediate countdown tied to <see cref="Invincible"/>'s
+    /// existing expiry when bound.</summary>
     public void InvincibleBuff(int oldTimerId, int timerId, int endTick)
     {
         if (oldTimerId != 0) RemoveCustomBuffEffect(oldTimerId);
-        if (timerId != 0 && endTick != 0) AddCustomBuffEffect(timerId, endTick);
+        if (timerId == 0) return;
+        bool tracked = Invincible is { Active: true } inv && inv.TimerId == timerId;
+        if (endTick == 0 && !tracked) return;
+        if (Model?.HasLocalPlayer != true || OwnBuffs == null) return;
+        RemoveCustomBuffEffect(timerId);
+        uint tickEnd = endTick != 0 ? (uint)endTick : Invincible.EndMs;
+        var buff = OwnBuffs.Custom(GetBuffEffectId(timerId), (uint)timerId, tickEnd, 1, LocalObjectId());
+        if (buff.IsValid)
+        {
+            buff.ImmediateTimer = true;
+            if (tracked)
+            {
+                buff.DurationOverride = (uint)Invincible.Duration;
+                buff.RemainOverride = invincibleRemain ??= () => Invincible?.RemainingMs(TickMs()) ?? 0u;
+            }
+            AddBuffEffect(buff);
+        }
+        QueueSlotRefresh(RefreshGray | RefreshRecharge);
     }
 
     /// <summary>The custom buff id of the revival penalty (0x5f5e103, pc.cpp:2027).</summary>

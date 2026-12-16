@@ -2,6 +2,7 @@ using Ms2.Avm2;
 using Ms2.Avm2.Flash;
 using Ms2.Formats.Options;
 using Ms2.Ui.Hud;
+using Ms2.Ui.Skills;
 using NUnit.Framework;
 
 namespace Ms2.Ui.Tests;
@@ -188,5 +189,101 @@ public class RevivalFlowTests
         c.Update(2000);
         Assert.That(c.Label2, Is.EqualTo("merat:2,020"));
         Assert.That(c.ConfirmBox.Msg, Is.EqualTo("box:2,020"));
+    }
+
+    [Test]
+    public void InvincibleBlinkExposesExistingExpiryWithZeroDrift()
+    {
+        var inv = new InvincibleBlink();
+        Assert.That((inv.Active, inv.EndMs, inv.RemainingMs(1000)), Is.EqualTo((false, 0u, 0u)));
+
+        inv.Start(5000, InvincibleBlink.RevivalTimer, 10_000);
+        Assert.That(inv.Active, Is.True);
+        Assert.That(inv.StartMs, Is.EqualTo(10_000u));
+        Assert.That(inv.EndMs, Is.EqualTo(15_000u));
+        Assert.That(inv.RemainingMs(10_000), Is.EqualTo(5000u));
+        Assert.That(inv.RemainingMs(12_350), Is.EqualTo(2650u));
+        Assert.That(inv.RemainingMs(14_999), Is.EqualTo(1u));
+        Assert.That(inv.RemainingMs(15_000), Is.EqualTo(0u));
+        Assert.That(inv.RemainingMs(20_000), Is.EqualTo(0u));
+
+        inv.Stop();
+        Assert.That((inv.Active, inv.EndMs, inv.RemainingMs(12_000)), Is.EqualTo((false, 0u, 0u)));
+    }
+
+    [Test, GameData]
+    public void PostReviveProtectionCountdownShowsImmediatelyFollowsInvincibleExpiryAndAllocatesZero()
+    {
+        var packs = TestData.Packs(DataSets.Dir());
+        var src = TestData.Movies(packs);
+        var tables = GameTables.Shared(packs, "en");
+        var model = new UiModel(tables) { Keys = new KeyTable(packs, "en"), HasLocalPlayer = true };
+        UiFixture.Apply(model);
+
+        var inv = new InvincibleBlink();
+        uint tick = 10_000;
+        uint server = 50_000;
+        var c = new MainPlayerInfoController { Invincible = inv, TickMs = () => tick, LocalObjectId = () => 1 };
+        var list = new AdditionalBuffList(tables.Additional.GetLevel) { UpperTargetId = 1, Strip = c, ServerTick = () => server };
+        c.IsUpperTargetId = list.IsUpperTargetId;
+        c.OwnBuffs = list;
+
+        // Safe before movie load (Model is still null): must not throw
+        inv.Start(5000, InvincibleBlink.RevivalTimer, tick);
+        Assert.DoesNotThrow(() => c.InvincibleBuff(0, InvincibleBlink.RevivalTimer, 0));
+
+        var (rt, p) = src.Open(c.Movie, r => r.Budget = 20_000_000);
+        p.StageW = 1280; p.StageH = 720;
+        var h = new UiHost(p, c, model);
+        Assert.That(h.Load(), Is.True);
+
+        var buffs = (h.Child("m_effectManager") as AsContainer).Children[^2] as AsContainer;
+
+        // Sync after load using LiveSession.Invincible's existing expiry
+        c.InvincibleBuff(0, InvincibleBlink.RevivalTimer, InvincibleBlink.BuffEnd(InvincibleBlink.RevivalTimer, (int)server, null));
+        c.UpdateEffects();
+        p.Tick();
+        Assert.That(buffs.Children, Has.Count.EqualTo(1));
+        Assert.That(c.BuffShown(InvincibleBlink.RevivalTimer), Is.True, "custom buff id must be reported as shown");
+
+        var icon = buffs.Children[0];
+        var tf = h.Get(icon, "m_textField");
+        string atStart = (string)h.Get(tf, "text");
+        Assert.That(atStart, Is.Not.Empty, "timer must show immediately on frame 0 without the 500 ms appear delay");
+        Assert.That(atStart, Does.StartWith("5"), $"expected 5s countdown at t=0, got '{atStart}'");
+
+        // Even if ServerTick jumps far ahead, countdown still follows Invincible's existing expiry (TickMs)
+        server += 60_000;
+        tick = 12_500;
+        c.UpdateEffects();
+        p.Tick();
+        Assert.That(Rt.ToBoolean(h.Get(icon, "visible")), Is.True, "icon stays active while Invincible is active despite ServerTick jump");
+        Assert.That((string)h.Get(tf, "text"), Does.StartWith("2"));
+
+        // Steady per-frame tick while remaining second has not changed must allocate 0 B
+        tick = 12_600;
+        c.UpdateEffects();
+        long alloc = Alloc.Least(() =>
+        {
+            for (int i = 0; i < 60; i++) c.UpdateEffects();
+        });
+        Assert.That(alloc, Is.EqualTo(0), $"steady invincible buff tick allocated {alloc} B over 60 frames");
+
+        // Sub-second tenths near expiry
+        tick = 14_400;
+        c.UpdateEffects();
+        p.Tick();
+        Assert.That((string)h.Get(tf, "text"), Is.EqualTo("0.6"));
+
+        // Expiry removes the icon when Invincible ends
+        tick = 15_001;
+        inv.Tick(tick, out _, out bool ended);
+        Assert.That(ended, Is.True);
+        c.InvincibleBuff(InvincibleBlink.RevivalTimer, 0, 0);
+        c.UpdateEffects();
+        p.Tick();
+        Assert.That(buffs.Children, Is.Empty);
+        Assert.That(c.BuffShown(InvincibleBlink.RevivalTimer), Is.False);
+        Assert.That(rt.Errors, Is.Empty);
     }
 }

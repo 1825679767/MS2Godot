@@ -52,11 +52,19 @@ public sealed class AdditionalBuff
     /// <summary>IsValid (:313): an owner and a level.</summary>
     public bool IsValid => LevelData != null;
 
+    /// <summary>Optional remaining-tick source (e.g. client-tracked invincible expiry); null uses EndTick - ServerTick.</summary>
+    public Func<uint> RemainOverride;
+    /// <summary>Optional duration override in ms matching <see cref="RemainOverride"/>; 0 uses EndTick - StartTick.</summary>
+    public uint DurationOverride;
+    /// <summary>When true, BuffEffect shows the countdown immediately on frame 0 without the 500 ms appear delay.</summary>
+    public bool ImmediateTimer;
+
     /// <summary>GetRemainTicks @0x14096d2e0: 0 without an end tick or past it, else the ticks left.</summary>
     public uint RemainTicks
     {
         get
         {
+            if (RemainOverride != null) return RemainOverride();
             if (EndTick == 0) return 0;
             uint now = list.ServerTick();
             return EndTick < now ? 0 : EndTick - now;
@@ -64,7 +72,7 @@ public sealed class AdditionalBuff
     }
 
     /// <summary>FUN_14096d330: the end tick minus the start tick.</summary>
-    public uint Duration => EndTick - StartTick;
+    public uint Duration => DurationOverride != 0 ? DurationOverride : EndTick - StartTick;
 
     /// <summary>GetSortOrder @0x14096d350: 0 without a level; +20 with a UI priority, else +10 for keep condition 99; then +2
     /// when the owner cast it, else +1 when the local player did.</summary>

@@ -4577,12 +4577,14 @@ public partial class HudScene : Node, IUiStageHost
             PressKey = ClickedSlotKey,
             UseSkill = ClickedSlotSkill,
             UseUgcOxSlotItem = data => ExecuteUgcOxSlotItem(data),
+            TickMs = () => (uint)Time.GetTicksMsec(),
         };
         playerInfo.SkillSetModeChanged += mode => upperHudSide?.OnSkillSetMode(mode);   // NotifySkillSetMode's other listener
         PadInput.Shared.ModifiedKeySelect -= PadModifiedKeySelect;
         PadInput.Shared.ModifiedKeySelect += PadModifiedKeySelect;   // MS2InputService::WasKeyPressedGated's UIMainPlayerInfo::ShowModifiedKeySelect
         OwnBuffs();
         playerInfoMovie = new MovieDialog(assets, playerInfo, hudModel, window);
+        SyncOwnCustomBuffs();
         RideeAvatarLookup(playerInfoMovie);
         ui.AddChild(playerInfoMovie);
         WatchQuickSlotState();
@@ -5962,6 +5964,13 @@ public partial class HudScene : Node, IUiStageHost
     /// The local player's buffs onto the main player info panel (AddBuffUI / UpdateBuffUI / RemoveBuffUI): live, the session's
     /// own FieldAddUser list and OnBuff packets on the server tick; offline, <see cref="StubHudData.Buffs"/> on the local tick.
     /// </summary>
+    void SyncOwnCustomBuffs()
+    {
+        if (playerInfo == null || Ms2Godot.Net.LiveSession.Instance is not { } live) return;
+        if (live.Invincible.Active) playerInfo.InvincibleBuff(0, live.Invincible.TimerId, live.InvincibleBuffEnd);
+        if (live.Me.RevivalEndTick != 0) playerInfo.RevivalPenaltyBuff(live.Me.RevivalEndTick);
+    }
+
     void OwnBuffs()
     {
         var live = Ms2Godot.Net.LiveSession.Instance;
@@ -6039,15 +6048,14 @@ public partial class HudScene : Node, IUiStageHost
         };
         foreach (var b in live.TakeBuffs()) onBuff(b);
         live.BuffReceived += onBuff;
-        // PC::FUN_141661370's custom buff icon of the invincible time (pc.cpp:3388-3406); one started before the HUD shows now
+        // PC::FUN_141661370's custom buff icon of the invincible time (pc.cpp:3388-3406); initial sync runs once playerInfoMovie binds Model
         playerInfo.OwnBuffs = ownBuffs;
+        playerInfo.Invincible = live.Invincible;
         playerInfo.LocalObjectId = () => live.SelfObjectId;
         Action<int, int, int> onInvincibleBuff = playerInfo.InvincibleBuff;
-        if (live.Invincible.Active) playerInfo.InvincibleBuff(0, live.Invincible.TimerId, live.InvincibleBuffEnd);
         live.InvincibleBuffChanged += onInvincibleBuff;
-        // PC::FUN_1416619d0's revival penalty icon (pc.cpp:2021-2030); a penalty set before the HUD shows now
+        // PC::FUN_1416619d0's revival penalty icon (pc.cpp:2021-2030); initial sync runs once playerInfoMovie binds Model
         Action<uint> onRevivalEnd = playerInfo.RevivalPenaltyBuff;
-        if (live.Me.RevivalEndTick != 0) playerInfo.RevivalPenaltyBuff(live.Me.RevivalEndTick);
         live.Me.RevivalEndTickSet += onRevivalEnd;
         unwatchBuffs = () =>
         {

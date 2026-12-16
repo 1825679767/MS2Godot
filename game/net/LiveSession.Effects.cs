@@ -108,8 +108,8 @@ public partial class LiveSession
         var c = Constants();
         int old = Invincible.TimerId;
         InvincibleBuffEnd = InvincibleBlink.BuffEnd(timerId, ServerTick, c);
-        InvincibleBuffChanged?.Invoke(old, timerId, InvincibleBuffEnd);
         Invincible.Start(InvincibleBlink.TickFor(timerId, c), timerId, TickMs);
+        InvincibleBuffChanged?.Invoke(old, timerId, InvincibleBuffEnd);
         InvincibleChanged?.Invoke(true);
     }
 
