@@ -314,6 +314,8 @@ public partial class LiveSession
             if (player != null && IsInstanceValid(player)) player.EnterIdleOrFall(!CubeCraft.ModelLoaded);
             EndTaxiCall();
         }
+        CubeCraft.ConstructionUnlockOnEnter ??= ConstructionUnlockOnEnter;
+        EnsureCubeLocks();
         if (CubeCraft.Set(m.CubeMode, m.CraftMode, m.Item, Me.Dead) is { } modeSound) FieldAudio.Instance?.PlayUi(modeSound);   // MyPC::vfunc_135
         BuildGuidesAfterMode(m.CubeMode, m.CraftMode);
         GD.Print($"live: SetCraftMode mode {m.CubeMode} craft {m.CraftMode} item {m.Item?.ItemId ?? 0}");
@@ -1605,6 +1607,7 @@ public partial class LiveSession
     /// (or 11 / 16 for an attachable item in craft mode 2) goes out when it gets that far.</summary>
     public Ms2.Ui.CubeCraftState.PlacementStop ConfirmPlacement()
     {
+        EnsureCubeLocks();
         var stop = CubeCraft.ConfirmPlacement(Me.Dead, ItemDataOf, out var send);
         GD.Print(send switch
         {
@@ -1645,21 +1648,35 @@ public partial class LiveSession
         return ugcMaps;
     }
 
-    /// <summary>
-    /// (a) of <see cref="CubeCraftState.ConstructionUnlock"/>, CMIS FUN_1410d55d0(field, FUN_1408a18d0's block): indoors the
-    /// house's pair (FUN_1408a06a0(f1b8, f1b4)), else the field's group the block names. Deviation: the block is the group
-    /// property (0x85ef19e7) of the cube the entity search near the pc finds (ugcmapdata_1.cpp:335-351, not ported), so
-    /// outdoors the field answers only when every group has the same flag; null when they differ.
-    /// </summary>
-    bool? AdminOnlyOnEnter()
+    float? constructUgcDistance;
+    /// <summary>Client::Constants ConstructUgcDistance (unit_1402ab440_constantsblocks.cpp:777), read once.</summary>
+    float ConstructUgcDistance() => constructUgcDistance ??= Constants()?.Float("ConstructUgcDistance", 0f) ?? 0f;
+
+    /// <summary>The own pc's current MS2 position (PCBase::vfunc_18): uses the pending FieldAddUser position while the new
+    /// body has not bound yet (scenestategame.cpp:11145-11181 runs before vfunc_135 at :11192), else the bound player's point.</summary>
+    System.Numerics.Vector3? OwnMs2Position()
     {
-        var table = UgcMaps();
-        if (table == null) return null;
-        var field = CurrentFieldData();
-        if (field == null) return null;
-        if (field.IsIndoor) return table.IsAdminOnly(homeUgcMap, homeUgcGroup);
-        return table.AdminOnlyOfEveryGroup(fieldEntry.Current?.MapId ?? 0);
+        if (selfAddAt is { } add) return add.Position;
+        if (player == null || !IsInstanceValid(player)) return null;
+        var ridee = player.Mount?.Visual;
+        var p = FieldPortals.ToMs2(ridee != null && IsInstanceValid(ridee) ? ridee.GlobalPosition : player.GlobalPosition);
+        return new System.Numerics.Vector3((float)p.X, (float)p.Y, (float)p.Z);
     }
+
+    /// <summary>
+    /// (a) of <see cref="CubeCraftState.ConstructionUnlock"/>, CMIS FUN_1410d55d0(field, FUN_1408a18d0's block)
+    /// (<see cref="CubeCraftState.IsAdminOnlyOnEnter"/>): indoors the house's pair (FUN_1408a06a0(f1b8, f1b4)), outdoors
+    /// the nearest MS2SalePost entity's CubeSalableGroup (0x85ef19e7) within ConstructSearchRadius of the own pc (0 when none).
+    /// </summary>
+    bool? AdminOnlyOnEnter() => Ms2.Ui.CubeCraftState.IsAdminOnlyOnEnter(
+        UgcMaps(),
+        CurrentFieldData()?.IsIndoor,
+        fieldEntry.Current?.MapId ?? 0,
+        homeUgcMap,
+        homeUgcGroup,
+        triggerField != null && IsInstanceValid(triggerField) ? triggerField.SaleEffects?.Posts : null,
+        OwnMs2Position(),
+        ConstructUgcDistance());
 
     /// <summary>MyPC::vfunc_135's construction unlock on entering the cube mode (<see cref="CubeCraftState.ConstructionUnlock"/>):
     /// (a) <see cref="AdminOnlyOnEnter"/>, (b) the massive construction sets for the field (WorldService GetFieldId), the channel of the last
@@ -1701,6 +1718,15 @@ public partial class LiveSession
     }
 
     bool? housingLevelFeature;
+    bool cubeLocksTriedThisField;
+    /// <summary>Ensures <see cref="CubeCraft"/>'s lock tables are loaded (tried at most once per field so a broken pack does
+    /// not retry per frame, while still covering build-mode entry or placement before FieldAnswered).</summary>
+    void EnsureCubeLocks()
+    {
+        if (CubeCraft.Locks != null || cubeLocksTriedThisField) return;
+        cubeLocksTriedThisField = true;
+        CubeCraft.Locks = CubeLocks();
+    }
     /// <summary>MyPC::FUN_1415302e0's inputs: the housing and interior tables, the housing state, feature 0xdb and the own
     /// trophies, and the game event list's ignored construction lock ids. Null when the tables do not load
     /// (<see cref="Ms2.Ui.CubeLock.WithTables"/>): the placement then stops at InventoryCheckOpen.</summary>
