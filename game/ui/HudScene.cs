@@ -107,6 +107,7 @@ public partial class HudScene : Node, IUiStageHost
         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == Flag.FRAMETIME) frameCase = args[i + 1];
         if (System.Array.IndexOf(args, Flag.ORACLE) >= 0) Ms2.Avm2.Interp.UseOracle = true;
         if (frameCase != null) DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
+        RendererSettings.ApplyFrameLimit();
         PerfLog.ApplyFpsCap();
         toggleDynamicAction = ToggleDynamicAction;
         // Unk_PCMove::IsActionKeyDown: the own pc's move, jump and walk keys (and the action key) are the ones this model's key table
