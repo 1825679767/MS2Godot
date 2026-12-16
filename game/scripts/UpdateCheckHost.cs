@@ -10,7 +10,7 @@ using Ms2.Formats.Options;
 namespace Ms2Godot;
 
 /// <summary>
-/// Godot host for the opt-out daily GitHub release update check (<see cref="UpdateCheck"/>).
+/// Godot host for the opt-in daily GitHub release update check (<see cref="UpdateCheck"/>).
 /// Runs HTTP off the main thread once per session at launcher/login start, reads the public repo owner/name from
 /// build metadata stamped from README.md (or README.md directly in a source checkout), caches at most once per day
 /// under <c>user://update_check.json</c>, and stays completely silent when offline, rate-limited, or disabled.

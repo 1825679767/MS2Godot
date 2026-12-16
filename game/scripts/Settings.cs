@@ -376,10 +376,10 @@ public static class Settings
 
     // ---- [alerts]: tab-out taskbar flash and desktop notifications (Experimental options page) -----------------------
 
-    /// <summary>Flash the taskbar when an alert event occurs while the window is unfocused or minimized (default on).</summary>
+    /// <summary>Flash the taskbar when an alert event occurs while the window is unfocused or minimized (default off).</summary>
     public static bool AlertFlash
     {
-        get => alertFlash ??= CfgFlag("alerts", "alert_flash", true);
+        get => alertFlash ??= CfgFlag("alerts", "alert_flash", false);
         set => alertFlash = value;
     }
     static bool? alertFlash;
@@ -454,10 +454,10 @@ public static class Settings
 
     // ---- [updates]: daily GitHub release check (Experimental options page) -----------------------------------------
 
-    /// <summary>Check GitHub releases at launcher/login start, at most once per day (default on).</summary>
+    /// <summary>Check GitHub releases at launcher/login start, at most once per day (opt-in, default off).</summary>
     public static bool UpdateCheck
     {
-        get => updateCheck ??= CfgFlag("updates", "update_check", true);
+        get => updateCheck ??= CfgFlag("updates", "update_check", false);
         set => updateCheck = value;
     }
     static bool? updateCheck;

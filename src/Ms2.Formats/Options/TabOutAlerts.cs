@@ -29,11 +29,12 @@ public enum TabOutAlertEvent
 }
 
 /// <summary>
-/// Per-event and delivery switches for tab-out alerts. Defaults keep taskbar flashing on for all
-/// events and desktop notifications off ("flash only" by default).
+/// Per-event and delivery switches for tab-out alerts. Master delivery switches (taskbar flash and
+/// desktop notification) default off to match the original client; per-event switches default on so
+/// enabling a master switch works immediately.
 /// </summary>
 public readonly record struct TabOutAlertConfig(
-    bool Flash = true,
+    bool Flash = false,
     bool DesktopNotify = false,
     bool Whisper = true,
     bool PartyInvite = true,
@@ -42,7 +43,7 @@ public readonly record struct TabOutAlertConfig(
     bool GuildInvite = true,
     bool OwnDeath = true)
 {
-    public TabOutAlertConfig() : this(true, false, true, true, true, true, true, true) { }
+    public TabOutAlertConfig() : this(false, false, true, true, true, true, true, true) { }
     public static readonly TabOutAlertConfig Default = new();
 
     public bool IsEventEnabled(TabOutAlertEvent ev) => ev switch

@@ -60,7 +60,18 @@ public partial class UpdateCheckDriver : Node
         GD.Print($"update-check-scene: resolved repo '{repo}'");
         if (string.IsNullOrEmpty(repo) || !repo.Contains('/')) Fail($"ResolveRepository returned '{repo}'");
 
-        // 1) Launcher screen with fake local feed
+        // 0) Default OFF: Launcher creates no UpdateNoticeBanner node and writes no cache file
+        if (Settings.UpdateCheck) Fail("Settings.UpdateCheck should default to false");
+        UpdateCheckHost.ResetForTest();
+        var defaultLauncher = GD.Load<PackedScene>(GameFlow.LauncherScene).Instantiate<LauncherScene>();
+        GetTree().Root.AddChild(defaultLauncher);
+        await Frames(10);
+        if (defaultLauncher.GetNodeOrNull<UpdateNoticeBanner>("UpdateNoticeBanner") != null)
+            Fail("Launcher created UpdateNoticeBanner while UpdateCheck is off");
+        defaultLauncher.QueueFree();
+        await Frames(5);
+
+        // 1) Opt-in ON: Launcher screen with fake local feed
         Settings.UpdateCheck = true;
         UpdateCheckHost.ResetForTest();
         var launcher = GD.Load<PackedScene>(GameFlow.LauncherScene).Instantiate<LauncherScene>();

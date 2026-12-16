@@ -93,7 +93,7 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         ("Tab-out alerts", new[]
         {
             new Option("alert_flash", "m_alertFlash", "Flash taskbar when tabbed out",
-                "Flashes the taskbar when unfocused. Applies at once.", Default: true),
+                "Flashes the taskbar when unfocused. Applies at once.", Default: false),
             new Option("alert_desktop", "m_alertDesktop", "Desktop notification when tabbed out",
                 "Shows an OS notice when unfocused. Applies at once.", Default: false),
             new Option("alert_whisper", "m_alertWhisper", "Alert on whisper",
@@ -117,7 +117,7 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         ("Updates", new[]
         {
             new Option("update_check", "m_updateCheck", "Check for client updates",
-                "Checks GitHub once a day at startup. Applies at once.", Default: true),
+                "Fetches release list once a day. Applies after a restart.", Default: false),
         }),
     };
 

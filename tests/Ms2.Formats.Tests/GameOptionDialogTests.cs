@@ -239,8 +239,8 @@ public class GameOptionDialogTests
         foreach (var o in ExperimentalOptionPage.Options)
             Assert.That(o.Note, Does.EndWith(o.Key switch
             {
-                "path_tracing" => "Applies after a restart.",
-                "fsr" or "streamer_mode" or "update_check" => "Applies at once.",
+                "path_tracing" or "update_check" => "Applies after a restart.",
+                "fsr" or "streamer_mode" => "Applies at once.",
                 var k when k.StartsWith("alert_", StringComparison.Ordinal) => "Applies at once.",
                 _ => "Applies on the next map.",
             }), o.Key);

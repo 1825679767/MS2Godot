@@ -16,7 +16,7 @@ public readonly record struct UpdateNotice(string Tag, string Url, string Publis
 public readonly record struct UpdateCache(long CheckedUnix, string LatestTag, string LatestUrl, string LatestPublishedAt);
 
 /// <summary>
-/// Opt-out daily GitHub releases update check (intentional QoL addition over the original client; default on,
+/// Opt-in daily GitHub releases update check (intentional QoL addition over the original client; default off,
 /// no telemetry, no user data, no auto-download or executable replacement). Sends a plain GET with generic
 /// <c>User-Agent: MS2Godot-update-check</c> off the main thread and stays silent on offline, error, or rate limit.
 /// </summary>

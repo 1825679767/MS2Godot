@@ -65,7 +65,7 @@ public partial class LoginScene : Control
         model = new UiModel(GameTables.Shared(assets.Packs, assets.Language));
         AddScene();
         StreamerModeBadge.Ensure(this);
-        AddChild(new UpdateNoticeBanner { Name = "UpdateNoticeBanner" });
+        if (Settings.UpdateCheck) AddChild(new UpdateNoticeBanner { Name = "UpdateNoticeBanner" });
         Settings.StreamerModeChanged += OnStreamerModeChanged;
         // the client sizes every movie to the back buffer: on a window resize the backdrop runs onResize
         // (GFxMovieBackground::vfunc_16) and the open dialogs align again (UIDialog::vfunc_43 -> alignment)

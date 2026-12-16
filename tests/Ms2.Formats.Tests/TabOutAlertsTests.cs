@@ -8,13 +8,19 @@ namespace Ms2.Formats.Tests;
 public class TabOutAlertsTests
 {
     [Test]
-    public void DefaultsAreFlashOnlyAndAllEventsEnabled()
+    public void DefaultsAreOptInMasterOffAndEventsReady()
     {
         var cfg = TabOutAlertConfig.Default;
-        Assert.That(cfg.Flash, Is.True);
-        Assert.That(cfg.DesktopNotify, Is.False);
+        Assert.That(cfg.Flash, Is.False, "master flash switch defaults off");
+        Assert.That(cfg.DesktopNotify, Is.False, "desktop notify defaults off");
         foreach (TabOutAlertEvent ev in Enum.GetValues<TabOutAlertEvent>())
-            Assert.That(cfg.IsEventEnabled(ev), Is.True, ev.ToString());
+        {
+            Assert.That(cfg.IsEventEnabled(ev), Is.True, $"per-event toggle ready when master enabled: {ev}");
+            Assert.That(TabOutAlerts.Decide(ev, windowFocused: false, windowMinimized: false, cfg, "PlayerA").Any,
+                Is.False, $"default config must not alert for {ev}");
+        }
+        Assert.That(ExperimentalOptionPage.DefaultOf("alert_flash"), Is.False);
+        Assert.That(ExperimentalOptionPage.DefaultOf("alert_desktop"), Is.False);
     }
 
     [Test]
@@ -33,7 +39,7 @@ public class TabOutAlertsTests
     [Test]
     public void UnfocusedOrMinimizedAlertsForAllSixEvents()
     {
-        var cfg = TabOutAlertConfig.Default;
+        var cfg = TabOutAlertConfig.Default with { Flash = true };
         foreach (TabOutAlertEvent ev in Enum.GetValues<TabOutAlertEvent>())
         {
             var unfocused = TabOutAlerts.Decide(ev, windowFocused: false, windowMinimized: false, cfg, "PlayerA");

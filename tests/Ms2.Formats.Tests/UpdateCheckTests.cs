@@ -141,8 +141,8 @@ public class UpdateCheckTests
     }
 
     [Test]
-    public void ExperimentalOptionPageDefaultsUpdateCheckOn()
+    public void ExperimentalOptionPageDefaultsUpdateCheckOff()
     {
-        Assert.That(ExperimentalOptionPage.DefaultOf("update_check"), Is.True);
+        Assert.That(ExperimentalOptionPage.DefaultOf("update_check"), Is.False);
     }
 }
