@@ -80,4 +80,30 @@ public class TalkButtonSetByFlagsTests
         withChoices.Contents[1].Distractors.Add(("a", new[] { 1 }));
         Assert.That(withChoices.NextPageIsPlain(0, 2, 0), Is.True, "choices on the page reached: shown ahead, their pick waits");
     }
+
+    /// <summary>The page before a gotoConditionTalkID's last page gets the client's next (4) but both servers' close (3); a page whose
+    /// choices the client dropped as unreachable is still a choice page on the servers; a select, job or monologue script is never
+    /// paced by its own pages. None of them is a plain next.</summary>
+    [Test]
+    public void TheServersDecideTheLastPageBeforeAGotoConditionADroppedChoiceAndOtherScriptKinds()
+    {
+        var g = Script(2000, 3);
+        g.GotoConditionTalkIds = new[] { 30, 31 };
+        Assert.That(g.NextPageIsPlain(0, 2, 0), Is.True, "a page before the second last still goes on plainly");
+        Assert.That(g.NextPageIsPlain(1, 2, 0), Is.False, "the next is the last page: the servers send a close, not the client's next");
+
+        var d = Script(10, 3);
+        d.Contents[0].Distractors.Add(("a", new[] { 11 }));
+        d.Contents[0].DropUnreachableChoices(_ => false);
+        Assert.That(d.Contents[0].Distractors, Is.Empty);
+        Assert.That(d.Contents[0].HadDistractors, Is.True);
+        Assert.That(d.NextPageIsPlain(0, 2, 0), Is.False, "the servers keep the dropped choice: their set is 9, their next goes elsewhere");
+
+        foreach (var kind in new[] { "select", "job", "monologue" })
+        {
+            var k = Script(1, 3);
+            k.Kind = kind;
+            Assert.That(k.NextPageIsPlain(0, 2, 0), Is.False, kind);
+        }
+    }
 }

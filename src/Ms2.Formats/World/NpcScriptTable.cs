@@ -20,6 +20,9 @@ public sealed class NpcScriptTable
         public string Text, VoiceId, Illust;
         /// <summary>The &lt;distractor&gt; choices: the text and the scripts its goto lists ("51", or "61,62,...").</summary>
         public List<(string Text, int[] Goto)> Distractors = new();
+        /// <summary>The page had a &lt;distractor&gt; in the file, before <see cref="DropUnreachableChoices"/>: the servers keep every one, so
+        /// such a page is a choice page on their side even when the client drops its choices.</summary>
+        public bool HadDistractors;
         /// <summary>m_buttonSet ("buttonSet", :253): the page's own button set, which GetTalkButtonSet takes first.</summary>
         public int ButtonSet;
         /// <summary>m_openTalkReward ("openTalkReward", :255): the page shows the talk rewards (FillTalkReward).</summary>
@@ -53,6 +56,7 @@ public sealed class NpcScriptTable
                 ScreenEffectValue = Int(c, "screenEffectValue"),
             };
             foreach (var d in c.Elements("distractor")) ct.Distractors.Add(((string)d.Attribute("text"), Ints(d, "goto")));
+            ct.HadDistractors = ct.Distractors.Count > 0;
             return ct;
         }
 
@@ -63,8 +67,11 @@ public sealed class NpcScriptTable
         /// so with two or more dead choices on one page a later address can name a shifted (live) choice or none; no page of either data
         /// set has two (the whole-list test), and this removes exactly the dead ones.
         /// </summary>
-        public void DropUnreachableChoices(Func<int, bool> scriptExists) =>
+        public void DropUnreachableChoices(Func<int, bool> scriptExists)
+        {
+            HadDistractors |= Distractors.Count > 0;
             Distractors.RemoveAll(d => d.Goto.Length > 0 && !d.Goto.Any(scriptExists));
+        }
     }
 
     public sealed class Script
@@ -127,16 +134,20 @@ public sealed class NpcScriptTable
         /// not a select (flag 8, whose every page the server answers with set 5), a job or a component talk; the page left a next
         /// page (set 4) with no choices, function, reward or redirect; the page reached with no function (the server runs its
         /// ProcessScriptFunction by the function id), reward, redirect or movie. Both the Maple2 server and its fork answer such a
-        /// next by moving its page index one on in the same script and sending it with that set. A page reached may carry choices:
+        /// next by moving its page index one on in the same script and sending it with that set. Not plain: a select or job script, the
+        /// page before a gotoConditionTalkID, a page whose choices the client dropped. A page reached may carry choices:
         /// a pick on it still waits for the server.
         /// </summary>
         public bool NextPageIsPlain(int page, int flags, int questId)
         {
-            if (flags == 0 || (flags & ~(2 | 4 | 0x20)) != 0) return false;
+            if (Kind != "script" || flags == 0 || (flags & ~(2 | 4 | 0x20)) != 0) return false;
             if (page < 0 || page + 1 >= Contents.Count) return false;
+            // the last page before a gotoConditionTalkID: the client gives it a next (4), both servers a close (3), and a server that
+            // reads the condition decides by it
+            if (page + 1 == Contents.Count - 1 && GotoConditionTalkIds.Length > 0) return false;
             var left = Contents[page];
             var next = Contents[page + 1];
-            if (left.Distractors.Count > 0 || left.FunctionId != 0 || left.OpenTalkReward || left.Redirect != 0) return false;
+            if (left.HadDistractors || left.Distractors.Count > 0 || left.FunctionId != 0 || left.OpenTalkReward || left.Redirect != 0) return false;
             if (next.FunctionId != 0 || next.OpenTalkReward || next.Redirect != 0 || !string.IsNullOrEmpty(next.Movie)) return false;
             return ButtonSet(page, flags, questId) == 4;
         }

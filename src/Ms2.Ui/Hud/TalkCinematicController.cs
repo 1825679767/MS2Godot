@@ -463,12 +463,12 @@ public sealed class TalkCinematicController : UiController
             return;
         }
         if (Host.Entity == null) return;
+        if (!Rt.ToBoolean(Host.Invoke("canNext"))) return;   // a press in a screen effect's fade is dropped, not kept
         if (msg == 0x493e2 && pending && Ahead() == null)
         {
             bufferedNext = true;                         // DELIBERATE DEPARTURE (bufferedNext): the client drops it
             return;
         }
-        if (!Rt.ToBoolean(Host.Invoke("canNext"))) return;
         component?.Message(msg);
     }
 
@@ -666,7 +666,6 @@ public sealed class TalkCinematicController : UiController
             EndTalk();
             return false;
         }
-        if (predicted.Count == 0) inFlight = 0;
         PageShown?.Invoke();
         return true;
     }
@@ -691,11 +690,11 @@ public sealed class TalkCinematicController : UiController
             if (p.ScriptId == scriptId && p.Page == page && p.ButtonSet == buttonSet && p.Flags == Flags
                 && content != null && p.Content.QuestId == content.QuestId && p.Content.Script == content.Script)
             {
-                if (inFlight == 0) ApplyBufferedNext();
+                ApplyBufferedNext();     // a slot is open again: the kept press is spent now, not when every answer is in
                 return true;
             }
+            // the requests still out stay counted: their answers are on the wire and the server moves on by them
             predicted.Clear();
-            inFlight = 0;
             bufferedNext = false;
             talkComplete = true;        // the page shown ahead gives way at once, typed or not
         }
@@ -709,7 +708,8 @@ public sealed class TalkCinematicController : UiController
     }
 
     /// <summary>
-    /// The kept next (<see cref="bufferedNext"/>) once nothing is on its way and the page is shown out: it goes on from a plain next
+    /// The kept next (<see cref="bufferedNext"/>) once a request can go (nothing on its way, or the next page can be shown ahead) and the
+    /// page is shown out: it goes on from a plain next
     /// page. This build's typing ends by itself (TypingText.start calls onTalkComplete at once; the page reports it when its show
     /// is done, OnTalkComplete), and a press before that only skips a typing that is not there (SkipTalk's onSkip is empty), so
     /// the kept press waits for the report instead of being spent on it. A choice, accept, complete, close or reward page waits
@@ -717,7 +717,7 @@ public sealed class TalkCinematicController : UiController
     /// </summary>
     void ApplyBufferedNext()
     {
-        if (!bufferedNext || pending || !talkComplete) return;
+        if (!bufferedNext || !talkComplete || pending && Ahead() == null) return;
         bufferedNext = false;
         if (component is not { IsNext: true } || shown is not { OpenTalkReward: false }) return;
         Message(0x493e2);
@@ -792,6 +792,7 @@ public sealed class TalkCinematicController : UiController
         var ahead = plain ? Ahead() : null;
         if (pending && ahead == null) return;
         int sent = ++inFlight;
+        bufferedNext = false;           // this press goes out itself; a kept one is never spent on top of it
         SendNext?.Invoke(pick);
         if (ahead is not { } p || inFlight != sent || !Talking || !loaded || !talkComplete || Host?.Entity == null) return;
         Content = p.Content;
