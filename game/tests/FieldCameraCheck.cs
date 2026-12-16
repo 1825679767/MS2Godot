@@ -67,6 +67,76 @@ public partial class FieldCameraCheck : Node
         {
             if (cam != null)
                 Check(Mathf.Abs(cam.Size - Window(cam.Near, cam.Fov)) < 1e-4f, $"follow mode window {cam.Size:F5}, want {Window(cam.Near, cam.Fov):F5} (fov {cam.Fov})");
+            // Same-field portal teleport camera fly-by (MyPC::FUN_141528e50, mypc.cpp:2773-2788):
+            // 1800 u warp with isPortal=true starts a 0.30 s linear fly-by (6000 u/s in constants.xml) from the current eye to dst's eye.
+            portalPlayer = FindPlayer(field);
+            Check(portalPlayer != null && cam != null, "portal fly-by: player and camera exist");
+            if (portalPlayer != null && cam != null)
+            {
+                portalStartEye = cam.GlobalPosition;
+                var gp = portalPlayer.GlobalPosition;
+                portalStartMs2 = new Vector3(gp.X, -gp.Z, gp.Y);
+                portalDstMs2 = portalStartMs2 + new Vector3(1800f, 0f, 0f);
+                portalPlayer.ServerMoveByPortal(portalDstMs2, 0f, isPortal: true);
+                stage = 3;
+                portalFrames = 0;
+                return;
+            }
+            GD.Print(fails == 0 ? "field camera: PASS" : $"field camera: FAIL ({fails})");
+            GetTree().Quit(fails == 0 ? 0 : 1);
+            return;
+        }
+        if (stage == 3)
+        {
+            portalFrames++;
+            if (portalFrames >= 2) portalElapsed += (float)delta;
+            float dx = cam != null ? cam.GlobalPosition.X - portalStartEye.X : 0f;
+            if (portalFrames == 2)
+            {
+                Check(field.TriggerCamera.ModeType == TriggerCamera.FlyBy, $"portal fly-by f=2: mode {field.TriggerCamera.ModeType}, want FlyBy (3)");
+                Check(Mathf.Abs(field.TriggerCamera.FlyByData.Duration - 0.30f) < 0.01f, $"portal fly-by duration {field.TriggerCamera.FlyByData.Duration:F3}, want 0.300");
+                Check(!portalPlayer.PortalFlyCamera, "portal fly-by clears PortalFlyCamera after warp");
+                Check(dx > 0f && dx < 600f, $"portal fly-by f=2 eye dx={dx:F1} (smoothly interpolating, not 1-frame snap)");
+                GD.Print($"portal fly-by trace: f={portalFrames} t={portalElapsed:F3}s mode={field.TriggerCamera.ModeType} dur={field.TriggerCamera.FlyByData.Duration:F3} dx={dx:F1}");
+            }
+            if (!portalCheckedMid && portalElapsed >= 0.14f && portalElapsed < 0.28f)
+            {
+                portalCheckedMid = true;
+                Check(field.TriggerCamera.ModeType == TriggerCamera.FlyBy, $"portal fly-by mid t={portalElapsed:F3}s: mode {field.TriggerCamera.ModeType}, want FlyBy (3)");
+                Check(dx > 600f && dx < 1400f, $"portal fly-by mid t={portalElapsed:F3}s eye dx={dx:F1}, want ~{6000f * portalElapsed:F0}");
+                GD.Print($"portal fly-by trace: f={portalFrames} t={portalElapsed:F3}s mode={field.TriggerCamera.ModeType} dx={dx:F1}");
+            }
+            if (portalElapsed >= 0.36f)
+            {
+                Check(portalCheckedMid, "portal fly-by observed mid-flight sample");
+                Check(field.TriggerCamera.ModeType == TriggerCamera.Target, $"portal fly-by end t={portalElapsed:F3}s: mode {field.TriggerCamera.ModeType}, want Target (2)");
+                Check(Mathf.Abs(dx - 1800f) < 25f, $"portal fly-by end eye dx={dx:F1}, want ~1800");
+                GD.Print($"portal fly-by trace: f={portalFrames} t={portalElapsed:F3}s mode={field.TriggerCamera.ModeType} dx={dx:F1}");
+                // Non-portal warp (isPortal=false) back to grounded spawn must NOT enter FlyBy
+                portalPlayer.ServerMoveByPortal(portalStartMs2, 0f, isPortal: false);
+                stage = 4;
+                portalFrames = 0;
+            }
+            return;
+        }
+        if (stage == 4)
+        {
+            portalFrames++;
+            if (portalFrames == 1)
+                Check(field.TriggerCamera.ModeType == TriggerCamera.Target, $"isPortal=false stays Target (mode {field.TriggerCamera.ModeType})");
+            if ((portalPlayer.Grounded && portalFrames >= 2) || portalFrames >= 120)
+            {
+                // Grounded same-spot portal (dist == 0) must NOT enter FlyBy or produce NaN
+                var curGp = portalPlayer.GlobalPosition;
+                portalPlayer.ServerMoveByPortal(new Vector3(curGp.X, -curGp.Z, curGp.Y), 0f, isPortal: true);
+                stage = 5;
+            }
+            return;
+        }
+        if (stage == 5)
+        {
+            Check(field.TriggerCamera.ModeType == TriggerCamera.Target, $"same-spot portal stays Target (mode {field.TriggerCamera.ModeType}, dur {field.TriggerCamera.FlyByData.Duration:F5})");
+            Check(cam != null && float.IsFinite(cam.GlobalPosition.X), "same-spot portal camera position is finite");
             GD.Print(fails == 0 ? "field camera: PASS" : $"field camera: FAIL ({fails})");
             GetTree().Quit(fails == 0 ? 0 : 1);
             return;
@@ -99,7 +169,18 @@ public partial class FieldCameraCheck : Node
         stage = 1;
     }
 
-    int stage, fails, shotWait;
+    int stage, fails, shotWait, portalFrames;
+    float portalElapsed;
+    bool portalCheckedMid;
+    Vector3 portalStartEye, portalStartMs2, portalDstMs2;
+    Player portalPlayer;
+
+    static Player FindPlayer(Node root)
+    {
+        for (int i = 0; i < root.GetChildCount(); i++)
+            if (root.GetChild(i) is Player p) return p;
+        return null;
+    }
 
     static string ShotPath()
     {

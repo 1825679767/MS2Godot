@@ -249,5 +249,85 @@ public partial class SwimDashCheck : Node3D
         Steps(1.5f);
         pc.Live = false;
         Expect(idleSubs.Count > 0 && idleSubs.All(n => n == 1), $"land idle record subs [{string.Join(", ", idleSubs)}]");
+
+        // StateSwim / StateSwimDash ladder & rope grabs from water (stateswim.cpp:202-209, stateswimdash.cpp:143-150)
+        SwimLadderAndRope();
+    }
+
+    void SwimLadderAndRope()
+    {
+        void PlaceOnWater()
+        {
+            attackHeld = skillKeyHeld = false;
+            pc.Climbs = new Climbables();
+            pc.GlobalPosition = Water + new Vector3(0, 155, 0);
+            pc.ResetMotion();
+            pc.Input2 = Vector2.Zero;
+            Steps(0.25f);
+            // Swim sideways first (input.Y == 0) so the next step's Up/Down is a fresh press while in MoveState.Swim
+            pc.Input2 = new Vector2(1, 0);
+            Steps(Dt * 2);
+        }
+
+        // 1. MoveState.Swim -> Ladder up (side 1)
+        PlaceOnWater();
+        Expect(pc.OnWater && pc.State == Player.MoveState.Swim, $"swim ladder up setup: water {pc.OnWater}, state {pc.State}");
+        pc.Climbs.All.Add(new Climbables.Climb { Name = "water_ladder", Position = pc.GlobalPosition, YawDeg = 0, Extrude = 0, Usable = true });
+        pc.Input2 = new Vector2(0, 1);
+        Steps(Dt);
+        Expect(pc.State == Player.MoveState.Ladder, $"swim -> ladder up: state {pc.State}, want Ladder");
+
+        // 2. MoveState.Swim -> Rope up (side 1)
+        PlaceOnWater();
+        pc.Climbs.All.Add(new Climbables.Climb { Name = "water_rope", IsRope = true, Position = pc.GlobalPosition, YawDeg = 0, Extrude = 0, Usable = true });
+        pc.Input2 = new Vector2(0, 1);
+        Steps(Dt);
+        Expect(pc.State == Player.MoveState.Rope, $"swim -> rope up: state {pc.State}, want Rope");
+
+        // 3. MoveState.Swim -> Ladder down (side 2, ladder top below feet)
+        PlaceOnWater();
+        pc.Climbs.All.Add(new Climbables.Climb { Name = "water_ladder_down", Position = pc.GlobalPosition - new Vector3(0, 100, 0), YawDeg = 0, Extrude = 0, Usable = true });
+        pc.Input2 = new Vector2(0, -1);
+        Steps(Dt);
+        Expect(pc.State == Player.MoveState.Ladder, $"swim -> ladder down: state {pc.State}, want Ladder");
+
+        // 4. MoveState.SwimDash -> Ladder up (side 1)
+        PlaceOnWater();
+        Dash();
+        Steps(Dt * 2);
+        Expect(pc.State == Player.MoveState.SwimDash, $"swimdash ladder up setup: state {pc.State}");
+        events.Clear();
+        pc.Climbs.All.Add(new Climbables.Climb { Name = "dash_ladder", Position = pc.GlobalPosition, YawDeg = 0, Extrude = 0, Usable = true });
+        pc.Input2 = new Vector2(0, 1);
+        Steps(Dt);
+        Expect(pc.State == Player.MoveState.Ladder && events.Contains("effect stop"),
+            $"swimdash -> ladder up: state {pc.State}, events [{string.Join(", ", events)}]");
+
+        // 5. MoveState.SwimDash -> Rope up (side 1)
+        PlaceOnWater();
+        Dash();
+        Steps(Dt * 2);
+        pc.Climbs.All.Add(new Climbables.Climb { Name = "dash_rope", IsRope = true, Position = pc.GlobalPosition, YawDeg = 0, Extrude = 0, Usable = true });
+        pc.Input2 = new Vector2(0, 1);
+        Steps(Dt);
+        Expect(pc.State == Player.MoveState.Rope, $"swimdash -> rope up: state {pc.State}, want Rope");
+
+        // 6. MoveState.Swim off water (!OnWater && !grounded before IdleFallDelay) must NOT grab a ladder (stateswim.cpp:185)
+        PlaceOnWater();
+        pc.GlobalPosition = Land + new Vector3(0, 400, 0);
+        // Step 1 frame in air while hitGroup is still WaterGroup so Grounded becomes false while State stays Swim
+        pc.Input2 = new Vector2(1, 0);
+        Steps(Dt);
+        // Now clear water hit report (as swimming off a water edge) while still airborne in Swim (< IdleFallDelay)
+        typeof(Player).GetField("hitGroup", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(pc, -1);
+        Expect(!pc.OnWater && !pc.Grounded && pc.State == Player.MoveState.Swim,
+            $"swim off-water setup: water={pc.OnWater} grounded={pc.Grounded} state={pc.State}");
+        pc.Climbs.All.Add(new Climbables.Climb { Name = "air_ladder", Position = pc.GlobalPosition, YawDeg = 0, Extrude = 0, Usable = true });
+        pc.Input2 = new Vector2(0, 1);
+        Steps(Dt);
+        Expect(!pc.OnWater && pc.State != Player.MoveState.Ladder,
+            $"swim off-water must not grab ladder: water {pc.OnWater}, state {pc.State}");
+
+        GD.Print("swim dash: swim & swimdash ladder/rope grabs checked");
     }
 }

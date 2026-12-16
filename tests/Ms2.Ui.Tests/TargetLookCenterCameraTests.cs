@@ -70,4 +70,73 @@ public class TargetLookCenterCameraTests
         cam.Frame(0.1f, new Vector3(400, 0, 0), 6000);
         Assert.That(cam.Yaw, Is.EqualTo(1.5f).Within(1e-3f));
     }
+
+    /// <summary>
+    /// Frame-rate-independent easing (CTargetLookCenterCameraMode::vfunc_39 @0x140a4da10, targetlookcentercameramode.cpp:343-352):
+    /// matches the original formula at 60 fps, keeps the t60 > 0.5 snap threshold identical at 60 / 144 / 240 fps,
+    /// keeps near-gap blend consistent across 60 / 144 / 240 fps, and allocates 0 bytes per frame.
+    /// </summary>
+    [Test]
+    public void EasingMatchesOriginalAt60FpsAndStaysConsistentAt144And240Fps()
+    {
+        static TargetLookCenterCamera Make(float loose = 0.08f)
+        {
+            var start = new LocalCameraSetting(34f, 250f, 18000f, Vector3.Zero, Vector3.Zero);
+            var prev = new LocalCameraPrev { Type = 0, Distance = 800f, Yaw = 0f, Pitch = 0.7853982f, Nearest = 150f, Farthest = 1000f };
+            var c = new TargetLookCenterCamera(start, prev, (loose, loose, 0.03f));
+            c.Frame(1f / 60f, Vector3.Zero, 5000);   // first frame snaps shown = placed
+            return c;
+        }
+
+        // Exact 60 fps check: gap = 200, loose = 0.08 -> t60 = 200 * 0.08 / 60 = 0.26667 (<= 0.5, no snap)
+        var exact = Make(0.08f);
+        var from = exact.Shown.Position;
+        exact.Frame(1f / 60f, new Vector3(200, 0, 0), 5017);
+        float wantT60 = 200f * 0.08f / 60f;
+        Assert.That(Vector3.Distance(exact.Shown.Position, from + new Vector3(200f * wantT60, 0, 0)), Is.LessThan(1e-3f));
+
+        // Snap threshold invariance (t60 > 0.5 when yaw lock expired): gap = 400, loose = 0.08 -> t60 = 0.5333 > 0.5
+        foreach (int fps in new[] { 60, 144, 240 })
+        {
+            var snap = Make(0.08f);
+            snap.Frame(1f / fps, new Vector3(400, 0, 0), 5000);
+            Assert.That(Vector3.Distance(snap.Shown.Position, snap.Placed.Position), Is.LessThan(1e-3f), $"snap at {fps} fps");
+        }
+
+        // Near-gap blend parity across 60 / 144 / 240 fps over 1.0 s
+        static (float Mid, float End) RunNear(int fps)
+        {
+            var c = Make(0.08f);
+            float startX = c.Shown.Position.X;
+            int steps = fps;
+            float mid = 0;
+            for (int i = 1; i <= steps; i++)
+            {
+                c.Frame(1f / fps, new Vector3(8, 0, 0), 5000 + (uint)(i * 1000 / fps));
+                if (i == steps / 2) mid = c.Shown.Position.X - startX;
+            }
+            return (mid, c.Shown.Position.X - startX);
+        }
+
+        var r60 = RunNear(60);
+        var r144 = RunNear(144);
+        var r240 = RunNear(240);
+        Assert.That(MathF.Abs(r144.Mid - r60.Mid), Is.LessThan(0.15f), $"near mid 144 {r144.Mid:F4} vs 60 {r60.Mid:F4}");
+        Assert.That(MathF.Abs(r240.Mid - r60.Mid), Is.LessThan(0.15f), $"near mid 240 {r240.Mid:F4} vs 60 {r60.Mid:F4}");
+        Assert.That(MathF.Abs(r144.End - r60.End), Is.LessThan(0.15f), $"near end 144 {r144.End:F4} vs 60 {r60.End:F4}");
+        Assert.That(MathF.Abs(r240.End - r60.End), Is.LessThan(0.15f), $"near end 240 {r240.End:F4} vs 60 {r60.End:F4}");
+
+        // Zero allocation per frame
+        var allocCam = Make(0.08f);
+        float sink = 0;
+        long bytes = Ms2Godot.Tests.Alloc.Least(() =>
+        {
+            for (int i = 0; i < 600; i++)
+            {
+                allocCam.Frame(1f / 144f, new Vector3(i * 0.5f, 0, 0), 5000 + (uint)(i * 7));
+                sink += allocCam.Shown.Position.X;
+            }
+        });
+        Assert.That(bytes, Is.EqualTo(0), "bytes over 600 frames " + sink);
+    }
 }

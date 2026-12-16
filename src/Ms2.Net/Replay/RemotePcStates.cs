@@ -3114,6 +3114,9 @@ public sealed class RemotePcStates
         return rate;
     }
 
+    /// <summary>PC::vfunc_115 (pc.cpp:4362, 4379, 4388, 4405): _finite(fRate) ? fRate : 1.0f.</summary>
+    static float FiniteOrOne(float r) => float.IsFinite(r) ? r : 1f;
+
     /// <summary>
     /// PC::vfunc_115 (pc.cpp:4347): the walk / run animation rate for a speed a, run speed b and walk speed c, times
     /// <paramref name="scale"/> = vfunc_97 (the scale rate): every branch multiplies by it for nFlag 0, which is the only
@@ -3124,12 +3127,12 @@ public sealed class RemotePcStates
     {
         isRun = true;
         if (a <= c / 3f) { isRun = false; return 0.2f * scale; }
-        if (a < c) { isRun = false; return (1f - (c - a) / (c * 0.85f)) * scale; }
+        if (a < c) { isRun = false; return FiniteOrOne(1f - (c - a) / (c * 0.85f)) * scale; }
         if (a == c) { isRun = false; return scale; }
-        if (a < (c + b) / 2.5f) { isRun = false; return (1f - (c - a) / (c * 1.35f)) * scale; }
-        if (a < b) return (1f - (b - a) / (b * 1.65f)) * scale;
+        if (a < (c + b) / 2.5f) { isRun = false; return FiniteOrOne(1f - (c - a) / (c * 1.35f)) * scale; }
+        if (a < b) return FiniteOrOne(1f - (b - a) / (b * 1.65f)) * scale;
         if (a == b) return scale;
-        if (a < 2f * b) return (1f - (b - a) / (b * 1.25f)) * scale;
+        if (a < 2f * b) return FiniteOrOne(1f - (b - a) / (b * 1.25f)) * scale;
         return 1.8f * scale;
     }
 

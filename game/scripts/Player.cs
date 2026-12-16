@@ -258,6 +258,7 @@ public partial class Player : CharacterBody3D
         airTime = 0;
         fallTimerRunning = false;
         fallStartY = float.NaN;
+        rideOffClimbSentAt = double.NegativeInfinity;
         ClearHitReport();                 // FUN_1416629d0 clears the hit report after placing the PC
         Enter(MoveState.Idle);
     }
@@ -521,7 +522,15 @@ public partial class Player : CharacterBody3D
                 kVel = Vector3.Zero;
                 IdleTick();     // StateIdle::vfunc_8's subs and UpdateIdleTimers (stateidle.cpp:222-292)
                 if (SwingJump(skill)) break;
-                if (input.Y > 0 && upPressed && (TryLadder(1) || TryRope(1))) break;
+                if (input.Y > 0 && upPressed)
+                {
+                    if (Mount != null)
+                    {
+                        int lrType = FindLadderOrRopeType(1);
+                        if (lrType != 0 && TryRideOffForClimb(1, lrType, enterIdleOnSend: false)) break;   // stateidle.cpp:249-262
+                    }
+                    else if (TryLadder(1) || TryRope(1)) break;
+                }
                 if (input.Y < 0 && downPressed && TryLadder(2)) break;
                 if (grounded && JumpHeld) { StartJump(dir, hasInput, 0x25); break; }
                 if (hasInput) { Enter(OnWater ? MoveState.Swim : MoveState.Walk); break; }
@@ -539,7 +548,16 @@ public partial class Player : CharacterBody3D
                 if (input.Y > 0 && upPressed && (TryLadder(1) || TryRope(1))) break;
                 if (input.Y < 0 && downPressed && TryLadder(2)) break;
                 if (grounded && JumpHeld) { StartJump(dir, hasInput, 0x25, dir * RatedSpeed(baseSpeed)); break; }   // statejump.cpp:125
-                if (input.Y > 0 && TryLadder(1)) break;
+                if (input.Y > 0)
+                {
+                    if (Mount != null)
+                    {
+                        // StateWalk::vfunc_8 (statewalk.cpp:293-303): held up into a ladder sends RideOffActionTakeLR(1)
+                        if (Climbs != null && !Craft.InCubeMode && Climbs.Find(GlobalPosition, 1) != null
+                            && TryRideOffForClimb(1, Ms2.Ui.RideOff.LadderType, enterIdleOnSend: true)) break;
+                    }
+                    else if (TryLadder(1)) break;
+                }
                 if (input.Y < 0 && TryLadder(2)) break;
                 if (!hasInput) { Enter(MoveState.Idle); break; }
                 kVel = dir * RatedSpeed(baseSpeed);     // statewalk.cpp:207
@@ -549,6 +567,11 @@ public partial class Player : CharacterBody3D
                 baseSpeed = Mount != null ? RideSpeed() : MoveConfig.SwimSpeed;      // StateSwim::vfunc_3 the same way (stateswim.cpp:141-166)
                 if (!OnWater && grounded) { Enter(MoveState.Idle); break; }
                 if (InAirFor(MoveConfig.IdleFallDelay)) { ClearHitReport(); Enter(MoveState.Idle); break; }   // StateSwim::vfunc_8 clears the report
+                if (OnWater)
+                {
+                    if (input.Y > 0 && upPressed && (TryLadder(1) || TryRope(1))) break;       // stateswim.cpp:202-205
+                    if (input.Y < 0 && downPressed && TryLadder(2)) break;                     // stateswim.cpp:206-209
+                }
                 if (grounded && JumpHeld) { StartJump(dir, hasInput, 0x25, dir * RatedSpeed(baseSpeed)); break; }
                 if (!hasInput) { Enter(MoveState.Idle); break; }
                 kVel = dir * RatedSpeed(baseSpeed);     // stateswim.cpp:170
@@ -575,6 +598,13 @@ public partial class Player : CharacterBody3D
                 if (stateTime <= 0.05f) break;
                 if (input.Y > 0 && upPressed)
                 {
+                    if (Mount != null)
+                    {
+                        // statejump.cpp:229-241: mounted up-press on ladder or rope sends RideOffActionTakeLR(1)
+                        int lrType = FindLadderOrRopeType(1);
+                        if (lrType != 0) TryRideOffForClimb(1, lrType, enterIdleOnSend: false);
+                        break;
+                    }
                     if (TryLadder(1) || TryRope(1)) break;
                     if (TryClimb()) break;
                     break;
@@ -585,15 +615,46 @@ public partial class Player : CharacterBody3D
                 // in StateSkill, not StateJump: its vfunc_8 (stateskill.cpp) has no climb or ladder check (no FUN_141678820,
                 // FUN_14165b500 or FUN_141659af0), so a jump cast drifting into a cube wall does not climb; the ladder
                 // checks need a move key, which the skill holds back above
-                if ((jumpHadInput || jumpTime >= jumpApex) && input.Y > 0 && TryLadder(3)) break;
-                if (!skill && TryClimb()) break;
+                if ((jumpHadInput || jumpTime >= jumpApex) && input.Y > 0)
+                {
+                    if (Mount != null)
+                    {
+                        // StateJump::FUN_1417d6620 (statejump.cpp:382-396) + PC::FUN_141659b80 (pc.cpp:3196-3203):
+                        // side 0 takes ladders on held Up; ropes require a fresh Up press (handled above).
+                        if (Climbs != null && !Craft.InCubeMode && Climbs.Find(GlobalPosition, 0) != null
+                            && TryRideOffForClimb(0, Ms2.Ui.RideOff.LadderType, enterIdleOnSend: true)) break;
+                    }
+                    else if (TryLadder(3)) break;
+                }
+                if (!skill)
+                {
+                    if (Mount != null) { if (TryRideOffForAutoClimb()) break; }     // statejump.cpp:257-261
+                    else if (TryClimb()) break;
+                }
                 break;
             }
 
             case MoveState.Fall:
                 if (hasInput) kVel = dir * RatedSpeed(baseSpeed) * MoveConfig.FallMoveSpeed;   // statefall.cpp:154
-                if (input.Y > 0 && TryLadder(3)) break;
-                if (!skill && TryClimb()) break;     // StateSkill has no climb check, as the jump above
+                if (Mount != null)
+                {
+                    if (!skill)
+                    {
+                        // StateFall::vfunc_9 (statefall.cpp:196-215): landing beside a ladder sends RideOffActionTakeLR(1)
+                        if (grounded && Climbs != null && !Craft.InCubeMode)
+                        {
+                            int nSide = input.Y < 0 ? 2 : 3;
+                            if (Climbs.Find(GlobalPosition, nSide) != null
+                                && TryRideOffForClimb(nSide, Ms2.Ui.RideOff.LadderType, enterIdleOnSend: true)) break;
+                        }
+                        if (TryRideOffForAutoClimb()) break;                  // statefall.cpp:180-184
+                    }
+                }
+                else
+                {
+                    if (input.Y > 0 && TryLadder(3)) break;
+                    if (!skill && TryClimb()) break;     // StateSkill has no climb check, as the jump above
+                }
                 if (grounded) Enter(MoveState.Land);
                 break;
 
@@ -623,7 +684,7 @@ public partial class Player : CharacterBody3D
                 break;
 
             case MoveState.SwimDash:
-                SwimDashUpdate(dir, hasInput, grounded, dt);
+                SwimDashUpdate(dir, input, upPressed, downPressed, hasInput, grounded, dt);
                 break;
 
             case MoveState.Glide:

@@ -109,6 +109,26 @@ public partial class LiveSession
             if (!string.IsNullOrEmpty(text)) SystemNoticeSink?.Invoke(text);
             FieldAudio.Instance?.PlayUi(RunXNoEpSound);
         };
+        // Mounted ladder/rope/wall-climb auto-dismount (stateidle.cpp:249-262, statewalk.cpp:295-303, statejump.cpp:229-261, statefall.cpp:180-215)
+        p.RequestRideOffTakeLR = SendRideOffTakeLR;
+        p.RequestRideOffAutoClimb = SendRideOffAutoClimb;
+    }
+
+    bool SendRideOffTakeLR(byte side, int type)
+    {
+        var ride = player?.Mount?.Data;
+        // RideOffActionTakeLR(1): arg 1 sets m_n20 = 1 (allowsBattleMount: true, mypc.cpp:3575)
+        return RideOff.Request(player?.Mount != null, ride != null, ride?.Type ?? 0, ride?.EnableRideOffUI ?? false,
+            6, allowsBattleMount: true, new RideOffSkillRequest(new RideOffTakeLR(1, side, type)), Send) == RideOff.Outcome.Sent;
+    }
+
+    bool SendRideOffAutoClimb()
+    {
+        var ride = player?.Mount?.Data;
+        // RideOffActionAutoClimb(1): type 18, arg 1 sets m_n20 = 1 (allowsBattleMount: true, mypc.cpp:3575)
+        return RideOff.Request(player?.Mount != null, ride != null, ride?.Type ?? 0, ride?.EnableRideOffUI ?? false,
+            RideOff.AutoClimbActionType, allowsBattleMount: true,
+            new RideOffSkillRequest(new RideOffAction(RideOff.AutoClimbActionType, 1)), Send) == RideOff.Outcome.Sent;
     }
 
     /// <summary>MyPC::vfunc_121 case 1 (mypc.cpp:3374-3390): RideOffActionUseSkill follow-up cast on the HUD.</summary>
@@ -117,6 +137,7 @@ public partial class LiveSession
     public event Action<RideOffUseGlideItem> UseGlideAfterRideOff;
 
     Action<RideOffTakeLR> takeLrAfterRideOff;
+    Action autoClimbAfterRideOff;
 
     /// <summary>The own pc's PCBase m_mapB28 (passenger object id to seat) and PC m_b1224 (ResponseRide modes 3-6).</summary>
     public readonly System.Collections.Generic.Dictionary<int, int> OwnPassengers = new();
@@ -160,7 +181,8 @@ public partial class LiveSession
                 // the vfunc_25 test before the effects.
                 if (wasRiding) { PlayOwnCommonEffect(RideOffEffectKey); PlayOwnEffect(skillEffect); OwnPassengers.Clear(); }   // and ClearPassengers
                 RideOff.DispatchFollowUp(r.RideOff, UseSkillAfterRideOff, UseGlideAfterRideOff,
-                    takeLrAfterRideOff ??= lr => { if (player != null && IsInstanceValid(player)) player.TryTakeLadderOrRope(lr.Value28, lr.Value2C); });
+                    takeLrAfterRideOff ??= lr => { if (player != null && IsInstanceValid(player)) player.TryTakeLadderOrRope(lr.Value28, lr.Value2C); },
+                    autoClimbAfterRideOff ??= () => { if (player != null && IsInstanceValid(player)) player.TryAutoClimbAfterRideOff(); });
                 if (r.RideOff?.Type == RideOffHoldRequest.ActionType) HoldAfterRideOff();
                 InteractAfterRideOff(r.RideOff); // case 2 (mypc.cpp:3402-3412)
                 RecallAfterRideOff(r.RideOff);   // case 8 (mypc.cpp:3467-3472)
