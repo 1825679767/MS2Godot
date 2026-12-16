@@ -428,18 +428,7 @@ public static class Settings
     static int? bgFrameLimit;
 
     /// <summary>
-    /// Force-mutes all audio (even when the client's Sound option PlayAll is checked) while the window is unfocused or
-    /// minimized, restoring on focus. Off by default (today's behaviour); [render] bg_mute=true or MS2_BG_MUTE=1 turns it on.
-    /// </summary>
-    public static bool BgMute
-    {
-        get => bgMute ??= RenderFlag("bg_mute", false);
-        set => bgMute = value;
-    }
-    static bool? bgMute;
-
-    /// <summary>
-    /// Optional background audio volume percentage (0..100) when unfocused or minimized and not muted. Default 100
+    /// Optional background audio volume percentage (0..100) when unfocused or minimized while PlayAll is on. Default 100
     /// (today's behaviour); [render] bg_volume or MS2_BG_VOLUME overrides.
     /// </summary>
     public static int BgVolume
@@ -554,7 +543,6 @@ public static class Settings
         "frame_limit" => "MS2_FRAME_LIMIT",
         "bg_frame_limit_on" => "MS2_BG_FRAME_LIMIT_ON",
         "bg_frame_limit" => "MS2_BG_FRAME_LIMIT",
-        "bg_mute" => "MS2_BG_MUTE",
         "bg_volume" => "MS2_BG_VOLUME",
         "ui_scale" => "MS2_UI_SCALE",
         "camera_fov" => "MS2_CAMERA_FOV",

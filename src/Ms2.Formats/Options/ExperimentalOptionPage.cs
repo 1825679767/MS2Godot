@@ -82,10 +82,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             Drop("bg_frame_limit", "m_bgFrameLimit", "Background limit",
                 "Background FPS cap (default 30). Applies at once.",
                 FrameLimiter.DefaultBgFps, FrameLimiter.BgPresetLabels, FrameLimiter.BgPresets),
-            B("bg_mute", "m_bgMute", "Mute sound in background",
-                "Mutes audio when unfocused or minimized. Applies at once."),
             Slide("bg_volume", "m_bgVolume", "Background volume",
-                "Audio volume when unfocused (0-100%). Applies at once.",
+                "Volume when unfocused (Play in background on). Live.",
                 FrameLimiter.DefaultBgVolume, FrameLimiter.MinBgVolume, FrameLimiter.MaxBgVolume, 5, "%"),
         }),
         ("Display", new[]

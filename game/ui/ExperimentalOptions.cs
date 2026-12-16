@@ -34,7 +34,6 @@ public sealed class ExperimentalOptions : IExperimentalStore
     public bool Get(string key) => key switch
     {
         "bg_frame_limit_on" => Settings.BgFrameLimitOn,
-        "bg_mute" => Settings.BgMute,
         "day_night" => Settings.DayNight,
         "path_tracing" => Settings.PathTracingNextStart,   // the stored value; the run keeps the one it started with
         "rt_shadows" => Settings.RtShadows,
@@ -69,10 +68,6 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "bg_frame_limit_on":
                 Settings.BgFrameLimitOn = on;
                 RendererSettings.ApplyFrameLimit();
-                break;
-            case "bg_mute":
-                Settings.BgMute = on;
-                SoundBuses.ApplyBackgroundMute();
                 break;
             case "day_night": Settings.DayNight = on; break;
             case "path_tracing": Settings.PathTracingNextStart = on; break;   // next start only (Settings.PathTracingNextStart)

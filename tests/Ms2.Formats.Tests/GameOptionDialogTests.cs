@@ -240,7 +240,7 @@ public class GameOptionDialogTests
             Assert.That(o.Note, Does.EndWith(o.Key switch
             {
                 "path_tracing" => "Applies after a restart.",
-                "fsr" or "bg_frame_limit_on" or "bg_mute" => "Applies at once.",
+                "fsr" or "bg_frame_limit_on" => "Applies at once.",
                 _ => "Applies on the next map.",
             }), o.Key);
 

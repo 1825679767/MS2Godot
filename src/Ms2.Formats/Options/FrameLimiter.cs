@@ -129,14 +129,4 @@ public static class FrameLimiter
         }
         return fg;
     }
-
-    /// <summary>
-    /// Whether background state should mute audio: true only when unfocused or minimized and either the Experimental
-    /// <paramref name="bgMute"/> switch is on or the client's Sound option has PlayAll off.
-    /// </summary>
-    public static bool ShouldMuteInBackground(bool bgMute, GameOption.Sound soundOption, bool focused, bool minimized)
-    {
-        if (focused && !minimized) return false;
-        return bgMute || soundOption is { PlayAll: false };
-    }
 }

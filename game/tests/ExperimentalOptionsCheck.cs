@@ -47,7 +47,7 @@ public partial class ExperimentalOptionsCheck : Node
 /// <summary>The check's driver, at the tree root.</summary>
 public partial class ExperimentalOptionsDriver : Node
 {
-    static readonly string[] Keys = { "day_night", "path_tracing", "rt_shadows", "rt_ao", "fsr", "bg_frame_limit_on", "bg_mute" };
+    static readonly string[] Keys = { "day_night", "path_tracing", "rt_shadows", "rt_ao", "fsr", "bg_frame_limit_on" };
     static readonly (string Key, int Changed, int Default)[] IntKeys =
     {
         ("frame_limit", 60, 0),
@@ -122,7 +122,6 @@ public partial class ExperimentalOptionsDriver : Node
         "rt_shadows" => Settings.RtShadows,
         "fsr" => FsrScaling.IsOn(Settings.Fsr),
         "bg_frame_limit_on" => Settings.BgFrameLimitOn,
-        "bg_mute" => Settings.BgMute,
         _ => Settings.RtAo,
     };
 
