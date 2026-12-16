@@ -101,15 +101,9 @@ public partial class HudScene
         return false;
     }
 
-    /// <summary>The pad's held keys for the hot key capture: Godot's pad 0 buttons by their slot (<see cref="Ms2.Ui.GamePadKeys"/>),
-    /// the triggers by the client's analog threshold.</summary>
-    internal static bool PadKeyDown(int key)
-    {
-        if (key == Ms2.Ui.GamePadKeys.L2) return Ms2.Ui.GamePadKeys.AnalogDown(Input.GetJoyAxis(0, JoyAxis.TriggerLeft));
-        if (key == Ms2.Ui.GamePadKeys.R2) return Ms2.Ui.GamePadKeys.AnalogDown(Input.GetJoyAxis(0, JoyAxis.TriggerRight));
-        int button = Ms2.Ui.GamePadKeys.ButtonOfKey(key, Ms2Godot.Movement.PadPoll.Kind);
-        return button >= 0 && Input.IsJoyButtonPressed(0, (JoyButton)button);
-    }
+    /// <summary>The pad's held keys for the hot key capture: the active joypad's buttons by their slot
+    /// (<see cref="Ms2Godot.Movement.PadPoll.KeyDown"/>), the triggers by the client's analog threshold.</summary>
+    internal static bool PadKeyDown(int key) => Ms2Godot.Movement.PadPoll.KeyDown(key);
 
     internal static readonly System.Func<int, bool> padKeyDown = PadKeyDown;
 

@@ -2767,6 +2767,11 @@ public partial class HudScene : Node, IUiStageHost
     public override void _Input(InputEvent e)
     {
         var vp = GetViewport();   // taken before the dispatches, which can change the scene
+        if (Ms2Godot.Movement.PadPoll.Enabled && (e is InputEventJoypadButton { Pressed: true } || (e is InputEventJoypadMotion jm && Mathf.Abs(jm.AxisValue) >= Ms2.Ui.PadInput.DeadZone)))
+        {
+            if (Ms2Godot.Movement.PadPoll.NoteActivity(e.Device))
+                hudModel?.Keys?.LoadDefaultPadKeysIfUnset(GameOptionHost.DetectPadKind(PadFeature()));
+        }
         if (MouseKeyInput(e)) return;   // a mouse key button (the middle and side buttons) reads as a key first (HudScene.MouseKeys)
         ScriptedInput?.Invoke(e);
         // the held-state trackers see every key, also while the debug item browser is open: a release that arrives then
