@@ -28,10 +28,10 @@ public class MeratMarketHudSiteTests
         return text[open..];
     }
 
-    [TestCase("ui/HudScene.MeratMarkets.cs", @"meratMarket\s+is\s+\{\s*IsClosed:\s*false\s*\}\s+mm\s*&&\s*DialogGates\.IsTop\(MovieDialog\.Live,\s*mm\)\s*&&\s*mm\.Key\(")]
-    [TestCase("ui/HudScene.PartySearch.cs", @"PartySearchOpen\s*&&\s*DialogGates\.IsTop\(MovieDialog\.Live,\s*partySearch\)")]
-    [TestCase("ui/HudScene.PartySearch.cs", @"PartySearchRegisterOpen\s*&&\s*DialogGates\.IsTop\(MovieDialog\.Live,\s*partySearchRegister\)")]
-    [TestCase("ui/HudScene.BlackMarket.cs", @"!BlackMarketOpen\s*\|\|\s*!DialogGates\.IsTop\(MovieDialog\.Live,\s*blackMarket\)")]
+    [TestCase("ui/HudScene.MeratMarkets.cs", @"meratMarket\s+is\s+\{\s*IsClosed:\s*false\s*\}\s+mm\s*&&\s*ViewShown\(meratMarketMovie\)\s*&&\s*DialogGates\.IsTop\(MovieDialog\.Live,\s*mm\)\s*&&\s*mm\.Key\(")]
+    [TestCase("ui/HudScene.PartySearch.cs", @"PartySearchOpen\s*&&\s*ViewShown\(partySearchMovie\)\s*&&\s*DialogGates\.IsTop\(MovieDialog\.Live,\s*partySearch\)")]
+    [TestCase("ui/HudScene.PartySearch.cs", @"PartySearchRegisterOpen\s*&&\s*ViewShown\(partySearchRegisterMovie\)\s*&&\s*DialogGates\.IsTop\(MovieDialog\.Live,\s*partySearchRegister\)")]
+    [TestCase("ui/HudScene.BlackMarket.cs", @"!BlackMarketOpen\s*\|\|\s*!ViewShown\(blackMarketMovie\)\s*\|\|\s*!DialogGates\.IsTop\(MovieDialog\.Live,\s*blackMarket\)")]
     public void TheKeyHandlersAnswerOnlyAsTheTopDialog(string file, string gate)
     {
         Assert.That(Regex.IsMatch(Text(file), gate), file + ": " + gate);
