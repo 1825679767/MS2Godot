@@ -368,6 +368,12 @@ public sealed class FieldNpcs
     /// <summary>The field's actor entities (client placed).</summary>
     public void PlaceActors(Node3D parent, FieldMap map)
     {
+        foreach (var _ in PlaceActorsSteps(parent, map)) { }
+    }
+
+    /// <summary>Time-sliced step iterator for <see cref="PlaceActors"/>, yielding once per placed actor.</summary>
+    public IEnumerable<int> PlaceActorsSteps(Node3D parent, FieldMap map)
+    {
         foreach (var e in map.Entities)
         {
             if (e.ModelName != "MS2Actor" && !e.HasMixin("Actor")) continue;
@@ -393,6 +399,7 @@ public sealed class FieldNpcs
             }
             else Place(parent, m.Value, e.Name ?? "Actor", e, (float)e.Scale, new[] { seq, "Idle_A" }.Where(s => !string.IsNullOrEmpty(s)));
             Actors++;
+            yield return Actors;
         }
     }
 
@@ -442,6 +449,12 @@ public sealed class FieldNpcs
     /// </remarks>
     public void SpawnNpcs(Node3D parent, FieldMap map, NpcTable table, int fieldId = 0, QuestMaskTable masks = null)
     {
+        foreach (var _ in SpawnNpcsSteps(parent, map, table, fieldId, masks)) { }
+    }
+
+    /// <summary>Time-sliced step iterator for <see cref="SpawnNpcs"/>, yielding once per spawned npc.</summary>
+    public IEnumerable<int> SpawnNpcsSteps(Node3D parent, FieldMap map, NpcTable table, int fieldId = 0, QuestMaskTable masks = null)
+    {
         if (kfmByName.Count == 0)
             foreach (var x in packs.List(NpcArchive))
                 if (x.EndsWith(".kfm", StringComparison.OrdinalIgnoreCase)) kfmByName.TryAdd(Path.GetFileNameWithoutExtension(x), x);
@@ -461,6 +474,7 @@ public sealed class FieldNpcs
                 var body = root.GetNode<Node3D>("Body");
                 Spawned.Add(new Placed { Row = row, Root = root, Body = body, Height = ModelTop(body) });
                 Npcs++;
+                yield return Npcs;
                 break;      // one body per point (NpcCount is how many the server keeps alive there)
             }
         }
@@ -484,7 +498,13 @@ public sealed class FieldNpcs
     /// </summary>
     public void SpawnMobs(Node3D parent, FieldMap map, NpcTable table, RegionSpawnTable spawns, int fieldId)
     {
-        if (fieldId == 0 || !spawns.HasRegions(fieldId)) return;
+        foreach (var _ in SpawnMobsSteps(parent, map, table, spawns, fieldId)) { }
+    }
+
+    /// <summary>Time-sliced step iterator for <see cref="SpawnMobs"/>, yielding once per spawned mob.</summary>
+    public IEnumerable<int> SpawnMobsSteps(Node3D parent, FieldMap map, NpcTable table, RegionSpawnTable spawns, int fieldId)
+    {
+        if (fieldId == 0 || !spawns.HasRegions(fieldId)) yield break;
         if (kfmByName.Count == 0)
             foreach (var x in packs.List(NpcArchive))
                 if (x.EndsWith(".kfm", StringComparison.OrdinalIgnoreCase)) kfmByName.TryAdd(Path.GetFileNameWithoutExtension(x), x);
@@ -509,6 +529,7 @@ public sealed class FieldNpcs
             var body = root.GetNode<Node3D>("Body");
             Spawned.Add(new Placed { Row = row, Root = root, Body = body, Height = ModelTop(body), Mob = true });
             Mobs++;
+            yield return Mobs;
         }
     }
 

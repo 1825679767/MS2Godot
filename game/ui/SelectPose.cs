@@ -107,6 +107,7 @@ public sealed partial class SelectPosePlayer : Node
     {
         anim.AnimationStarted += OnStarted;
         anim.Play(Bore);
+        anim.Seek(0, true);   // evaluate the select pose immediately so frame 1 never renders in bind/A-pose (LobbyFieldScene.cs:88)
         pass.Start();
     }
 
