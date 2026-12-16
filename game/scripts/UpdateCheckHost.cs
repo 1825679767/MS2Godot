@@ -19,15 +19,17 @@ public static class UpdateCheckHost
 {
     static readonly System.Net.Http.HttpClient SharedHttp = new() { Timeout = TimeSpan.FromSeconds(5) };
 
+    sealed class NoticeHolder(UpdateNotice value)
+    {
+        public readonly UpdateNotice Value = value;
+    }
+
     static int started;
-    static bool dismissed;
-    static UpdateNotice? available;
+    static volatile bool dismissed;
+    static volatile NoticeHolder available;
 
     /// <summary>The newer release found in this session, if any and not dismissed.</summary>
-    public static UpdateNotice? Available => dismissed ? null : available;
-
-    /// <summary>Raised on the main thread when a newer release notice becomes available.</summary>
-    public static event Action<UpdateNotice> NoticeReady;
+    public static UpdateNotice? Available => dismissed ? null : available?.Value;
 
     /// <summary>Dismisses the update notice for the rest of this session.</summary>
     public static void Dismiss() => dismissed = true;
@@ -102,21 +104,11 @@ public static class UpdateCheckHost
         {
             try
             {
-                var found = await UpdateCheck.CheckAsync(feedUrl, cachePath, infoVer, commitUnix, nowUnix, SharedHttp)
-                    .ConfigureAwait(false);
+                var found = await UpdateCheck.CheckAsync(feedUrl, cachePath, infoVer, commitUnix, nowUnix, SharedHttp);
                 if (found is { } notice)
-                {
-                    available = notice;
-                    Callable.From(() => PublishOnMainThread(notice)).CallDeferred();
-                }
+                    available = new NoticeHolder(notice);
             }
             catch { }
         });
-    }
-
-    static void PublishOnMainThread(UpdateNotice notice)
-    {
-        if (dismissed || !Settings.UpdateCheck) return;
-        NoticeReady?.Invoke(notice);
     }
 }

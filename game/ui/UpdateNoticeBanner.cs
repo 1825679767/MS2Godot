@@ -75,14 +75,30 @@ public sealed partial class UpdateNoticeBanner : CanvasLayer
 
         AddChild(root);
 
-        UpdateCheckHost.NoticeReady += ShowNotice;
-        if (UpdateCheckHost.Available is { } existing) ShowNotice(existing);
+        if (UpdateCheckHost.Available is { } existing)
+        {
+            ShowNotice(existing);
+            SetProcess(false);
+        }
+        else if (!Settings.UpdateCheck)
+        {
+            SetProcess(false);
+        }
         UpdateCheckHost.StartOnce();
     }
 
-    public override void _ExitTree()
+    public override void _Process(double delta)
     {
-        UpdateCheckHost.NoticeReady -= ShowNotice;
+        if (shown != null || !Settings.UpdateCheck)
+        {
+            SetProcess(false);
+            return;
+        }
+        if (UpdateCheckHost.Available is { } notice)
+        {
+            ShowNotice(notice);
+            SetProcess(false);
+        }
     }
 
     void ShowNotice(UpdateNotice notice)
@@ -104,6 +120,7 @@ public sealed partial class UpdateNoticeBanner : CanvasLayer
     {
         UpdateCheckHost.Dismiss();
         shown = null;
+        SetProcess(false);
         if (IsInstanceValid(panel)) panel.Visible = false;
     }
 }
