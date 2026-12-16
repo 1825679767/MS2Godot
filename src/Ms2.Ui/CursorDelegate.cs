@@ -271,7 +271,7 @@ public sealed class CursorDelegate
             if (!overLink || current != Interact)
             {
                 overLink = true;
-                Fire(Interact);
+                LinkCursor();
                 Label("over");
             }
         }
@@ -306,7 +306,7 @@ public sealed class CursorDelegate
                 if (TryWatchedLinkSpan(tf, lx, ly, out int b, out int end))
                 {
                     overLink = true;
-                    Fire(Interact);
+                    LinkCursor();
                     SetHoveredLink(tf, b, end);
                 }
                 else
@@ -361,7 +361,7 @@ public sealed class CursorDelegate
             if (TryWatchedLinkSpan(tf, lx, ly, out int b, out int end))
             {
                 overLink = true;
-                Fire(Interact);
+                LinkCursor();
                 SetHoveredLink(tf, b, end);
             }
             else
@@ -380,6 +380,14 @@ public sealed class CursorDelegate
     }
 
     uint CursorOf(AsObject t) => (uint)Rt.ToNumber(player.RT.GetProperty(t, Name.Public("cursor")));
+
+    static readonly object[] EmptyHintArgs = { "" };
+
+    void LinkCursor()
+    {
+        Fire(Interact);
+        UiHost.MouseCursor?.Call("setText", EmptyHintArgs);
+    }
 
     void TalkCursor()
     {

@@ -55,7 +55,7 @@ public sealed class MouseCursorController : UiController, ITooltipMovie
     {
         if (cursor == null || args.Length < 1) return;
         if (Is(method, "fireCursorEvent")) Host.Invoke(cursor, "fireCursorEvent", args[0]);
-        else if (Is(method, "setText")) Host.Invoke(cursor, "setText", args[0]);
+        else if (Is(method, "setText")) SetText(args[0] as string);
         else if (Is(method, "fireCursorMouseEvent") && args[0] is string label) Host.Invoke(cursor, "fireCursorMouseEvent", label);
     }
 
@@ -103,10 +103,42 @@ public sealed class MouseCursorController : UiController, ITooltipMovie
         if (cursor != null) Host.Invoke(cursor, "unlock");
     }
 
-    /// <summary>ASMouseCursor::SetText @0x1422ceea0 (:109-115): the clip's setText, the hint beside the cursor.</summary>
+    /// <summary>Whether the cursor clip's embedded hint label/background is currently visible.</summary>
+    public bool HintVisible => cursor != null && AnyHintVisible(cursor);
+
+    /// <summary>ASMouseCursor::SetText @0x1422ceea0 (:109-115): the clip's setText, the hint beside the cursor.
+    /// An empty hint hides the clip's embedded hint textField/bg so link hover shows only the pointer hand.</summary>
     public void SetText(string text)
     {
-        if (cursor != null) Host.Invoke(cursor, "setText", text ?? "");
+        if (cursor == null) return;
+        bool show = !string.IsNullOrEmpty(text);
+        SetHintVisible(cursor, show);
+        if (show) Host.Invoke(cursor, "setText", text);
+    }
+
+    static bool AnyHintVisible(AsObject node)
+    {
+        if (node is not Ms2.Avm2.Flash.AsContainer c) return false;
+        for (int i = 0; i < c.numChildren; i++)
+        {
+            var child = c.getChildAt(i);
+            if (child == null) continue;
+            if (child.name is "textField" or "bg") { if (child.visible) return true; }
+            else if (AnyHintVisible(child)) return true;
+        }
+        return false;
+    }
+
+    static void SetHintVisible(AsObject node, bool visible)
+    {
+        if (node is not Ms2.Avm2.Flash.AsContainer c) return;
+        for (int i = 0; i < c.numChildren; i++)
+        {
+            var child = c.getChildAt(i);
+            if (child == null) continue;
+            if (child.name is "textField" or "bg") child.visible = visible;
+            else SetHintVisible(child, visible);
+        }
     }
 
     /// <summary>ASMouseCursor::GetCursorType @0x1422cef10 (:118-124): the index of the clip's current label in its m_enums; -1

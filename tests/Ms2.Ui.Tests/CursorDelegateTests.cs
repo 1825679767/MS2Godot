@@ -273,12 +273,19 @@ public class CursorDelegateTests
             Assert.That(cursor.GetCursorType(), Is.EqualTo(CursorDelegate.Hand), "plain text keeps Hand");
             Assert.That(CursorDelegate.HoveredLink.Field, Is.Null);
 
-            // Move onto the clickable link inside the same TextField -> Interact + span "[Sword]" (6..13)
+            // Move onto the clickable link inside the same TextField -> Interact (without NPC hint pill) + span "[Sword]" (6..13)
             Fire(rt, tf, "mouseMove", localX: linkBounds.x + 1, localY: linkBounds.y + 1);
             Assert.That(cursor.GetCursorType(), Is.EqualTo(CursorDelegate.Interact), "hovering link switches to Interact");
+            Assert.That(cursor.HintVisible, Is.False, "link hover hides Interact cursor embedded hint pill");
             Assert.That(CursorDelegate.HoveredLink, Is.EqualTo((tf, 6, 13)));
             Assert.That(tf.Text.Substring(6, 7), Is.EqualTo("[Sword]"));
             Assert.That(events.Last(), Is.EqualTo((tf, 6, 13)));
+
+            // Setting a non-empty hint (e.g. NPC hover) re-shows the hint pill
+            cursor.SetText("Talk");
+            Assert.That(cursor.HintVisible, Is.True, "non-empty hint re-shows cursor hint pill");
+            cursor.SetText("");
+            Assert.That(cursor.HintVisible, Is.False, "empty hint hides cursor hint pill again");
 
             // Move back to plain text inside the same TextField -> Hand + cleared span
             Fire(rt, tf, "mouseMove", localX: plainBounds.x + 1, localY: plainBounds.y + 1);
