@@ -528,7 +528,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// <summary>The skill the item in bag cell <paramref name="i"/> of the shown tab casts; null = an empty cell or none.</summary>
     uint? ItemSkillId(int i)
     {
-        if (View?.ItemAt(View.Tab, i) is not { } e) return null;
+        if (ShownItemAt(i) is not { } e) return null;
         int id = Model.Tables.Items.Get(e.Id)?.SkillId ?? 0;
         return id <= 0 ? null : (uint)id;
     }
@@ -545,6 +545,35 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
 
     /// <summary>DragSlot::vfunc_10: the slot pushed again.</summary>
     public void RefreshSlot(string name) { if (SlotIndexOf(name) is int i and >= 0) Host.Push(SlotName(i)); }
+
+    BagMovePrediction moves;
+    /// <summary>The bag moves sent and not yet answered, drawn over the shown tab's cells (ours, see the class).</summary>
+    BagMovePrediction Moves => moves ??= new BagMovePrediction((tab, slot) =>
+    {
+        if (View != null && tab == View.Tab && slot < slotCount) Host.Push(SlotName(slot));
+    });
+    /// <summary>The clock of the waiting moves' timeout, in ms.</summary>
+    public Func<long> NowMs = () => Environment.TickCount64;
+    /// <summary>The bag moves waiting for the server's answer.</summary>
+    public int PredictedMoves => moves?.Pending ?? 0;
+
+    /// <summary>The item cell <paramref name="i"/> of the shown tab draws: a waiting move's, else the view's (null: empty).
+    /// Every read of a shown cell goes through here, so a slot, its hover, drag and menu agree with what it draws.</summary>
+    EquipItem ShownItemAt(int i)
+    {
+        if (View == null) return null;
+        if (moves is not { Pending: > 0 }) return View.ItemAt(View.Tab, i);
+        long uid = moves.ShownUid(View, View.Tab, i);
+        return uid == 0 ? null : View.FindByUid(uid);
+    }
+
+    /// <summary>The moves sent <see cref="BagMovePrediction.TimeoutMs"/> ago without an answer are dropped; their cells
+    /// show the bag again.</summary>
+    public void ExpireMoves() { if (moves is { Pending: > 0 }) moves.Expire(NowMs()); }
+
+    /// <summary>A field move: the waiting moves are dropped and their cells show the bag; a later answer still rebuilds the
+    /// tab.</summary>
+    public void DropMoves() => moves?.Clear(true);
 
     /// <summary>InvenSlot::vfunc_20 (invenslot.cpp:1299): UIDialogEventDispatcher::vfunc_3 when an inventory slot begins dragging.</summary>
     public event Action<Item> ItemDragStarted;
@@ -563,7 +592,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// </summary>
     public void SlotDragStarted(string name)
     {
-        if (SlotIndexOf(name) is int i and >= 0 && View?.ItemAt(View.Tab, i) is { } e)
+        if (SlotIndexOf(name) is int i and >= 0 && ShownItemAt(i) is { } e)
         {
             View.ClearNew(e.Uid);
             if (ItemDragStarted != null && Model != null && ToItem(e, Model.Tables.Items) is { } dragged)
@@ -577,7 +606,8 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// <summary>
     /// InvenSlot::vfunc_18 (invenslot.cpp:1141), something dropped on a slot of this bag. A slot of this bag: the move
     /// request (mode 3: the source slot's item uid, 0 for an empty cell as m_nItemUid, and this slot's index), then the
-    /// source's vfunc_10 (pushed again: nothing moves until the server's item packets do). The character window's equip
+    /// source's vfunc_10 (pushed again: nothing moves until the server's item packets do; ours shows a move to an empty cell
+    /// or a swap with another item id at once, <see cref="BagMovePrediction"/>). The character window's equip
     /// slot (EquipSlot, FUN_14120d560): <see cref="WornDroppedOnBag"/>. A trade slot: <see cref="ITradeSlotOwner"/>; a gem slot
     /// (with this slot's item): <see cref="IGemSlotOwner"/>; the lock and dismantle slots and a pet bag slot
     /// (<see cref="IPetSlotOwner"/>, :1261): their owners' hooks. The store, fitting doll, item break, pet equip and item scroll
@@ -590,10 +620,14 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         if (to < 0) return;
         if (sourceOwner == this && SlotIndexOf(source) is int from and >= 0)
         {
-            long uid = View?.ItemAt(View.Tab, from)?.Uid ?? 0;
+            long uid = ShownItemAt(from)?.Uid ?? 0;
+            // Ours: a move to an empty cell or a swap with another item id shows at its send (BagMovePrediction); the client
+            // pushes the source back and waits for the server's Move.
+            bool shown = uid != 0 && View?.RequestMove != null && Moves.Predict(View, View.Tab, from, to, NowMs());
             View?.RequestMove?.Invoke(uid, (short)to);
             if (FindItem(uid) is { } moved) ItemSound?.Invoke(moved);      // PlayItemSoundByUid, :1150
             RefreshSlot(source);
+            if (shown) Host.Push(SlotName(to));
         }
         else if (sourceOwner is IEquipSlotOwner equips && equips.IsEquipSlot(source))
         {
@@ -604,7 +638,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
             store.DropToInventory(source, to, View, item => ItemSound?.Invoke(item));
         }
         else if (sourceOwner is ITradeSlotOwner trade && trade.TradeSlotDroppedOnBag(source)) { }
-        else if (sourceOwner is IGemSlotOwner gems && gems.GemSlotDroppedOnBag(source, View?.ItemAt(View.Tab, to) is { } g && Model != null ? ToItem(g, Model.Tables.Items) : null)) { }
+        else if (sourceOwner is IGemSlotOwner gems && gems.GemSlotDroppedOnBag(source, ShownItemAt(to) is { } g && Model != null ? ToItem(g, Model.Tables.Items) : null)) { }
         else if (sourceOwner is IFittingDollSlotOwner doll && doll.IsDragSlot(source))
         {
             doll.FittingDollDroppedOnBag(source);
@@ -612,7 +646,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         }
         else if (sourceOwner is IItemLockSlotOwner lk && lk.LockSlotUid(source) is long old and not 0 && LockSlotDropped != null)
         {
-            Item mine = View?.ItemAt(View.Tab, to) is { } e && Model != null ? ToItem(e, Model.Tables.Items) : null;
+            Item mine = ShownItemAt(to) is { } e && Model != null ? ToItem(e, Model.Tables.Items) : null;
             LockSlotDropped(old, mine);
             sourceOwner.RefreshSlot(source);
         }
@@ -631,7 +665,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         }
         else if (sourceOwner is IItemBreakSlotOwner bk && bk.BreakSlotUid(source) is long oldB and not 0 && BreakSlotDropped != null)
         {
-            Item mine = View?.ItemAt(View.Tab, to) is { } e && Model != null ? ToItem(e, Model.Tables.Items) : null;
+            Item mine = ShownItemAt(to) is { } e && Model != null ? ToItem(e, Model.Tables.Items) : null;
             BreakSlotDropped(oldB, mine);
             sourceOwner.RefreshSlot(source);
         }
@@ -916,7 +950,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         if (View == null || Model == null) return;
         var models = Model.Tables.ItemModels;
         int group = wornSlot != 0 && worn.Data.EquipSubtype is 0x1f or 0x22 ? wornSlot : models.Get(worn.Data.ItemPreset)?.FirstSlotType ?? 0;
-        var mine = View.ItemAt(View.Tab, target) is { } e ? ToItem(e, Model.Tables.Items) : null;
+        var mine = ShownItemAt(target) is { } e ? ToItem(e, Model.Tables.Items) : null;
         if (mine != null && models.Get(mine.Data.ItemPreset)?.HasSlotType(group) == true) RequestEquip(mine, group, kind);
         else if (View.Tab == View.TabOfItem(worn.Data.Id)) equips.RequestUnequip(worn);
     }
@@ -936,7 +970,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         if (args.Length < 1 || args[0] == null || args[0] is Ms2.Avm2.Undefined) return true;
         int i = SlotIndexOf(args[0]);
         if (i < 0) { Button?.Invoke("notifySlotShiftClick"); return true; }
-        if (View?.ItemAt(View.Tab, i) is { } e && e.Uid != 0 && FindItem(e.Uid) is { } item) LinkItem?.Invoke(item);
+        if (ShownItemAt(i) is { } e && e.Uid != 0 && FindItem(e.Uid) is { } item) LinkItem?.Invoke(item);
         RefreshSlot(SlotName(i));
         return true;
     }
@@ -949,7 +983,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     {
         if (View == null) return null;
         for (int i = 0; i < slotCount; i++)
-            if (View.ItemAt(View.Tab, i) is { } e && e.Id == itemId) return SlotName(i);
+            if (ShownItemAt(i) is { } e && e.Id == itemId) return SlotName(i);
         return null;
     }
 
@@ -976,7 +1010,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         {
             if (PreviewItem != null)
             {
-                if (View?.ItemAt(View.Tab, i) is { } e && Model != null && ToItem(e, Model.Tables.Items) is { } pv && IsPreviewHudOn())
+                if (ShownItemAt(i) is { } e && Model != null && ToItem(e, Model.Tables.Items) is { } pv && IsPreviewHudOn())
                     PreviewItem(pv);
             }
             else
@@ -1003,7 +1037,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// </summary>
     void RightClick(int i)
     {
-        if (View?.ItemAt(View.Tab, i) is not { } e || Model == null) return;
+        if (ShownItemAt(i) is not { } e || Model == null) return;
         var item = ToItem(e, Model.Tables.Items);
         if (item == null) return;
         View.ClearNew(e.Uid);
@@ -1095,7 +1129,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// </summary>
     void DoubleClick(int i)
     {
-        if (Model == null || !Model.HasLocalPlayer || View?.ItemAt(View.Tab, i) is not { } e) return;
+        if (Model == null || !Model.HasLocalPlayer || ShownItemAt(i) is not { } e) return;
         var item = ToItem(e, Model.Tables.Items);
         if (item == null) return;
         if (HoldsCubeLift?.Invoke() == true) { ConfirmCubePlacement?.Invoke(); return; }
@@ -1655,7 +1689,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     {
         if (View == null || Model == null) return 0;
         for (int i = 0; i < slotCount; i++)
-            if (View.ItemAt(View.Tab, i) is { } e && CanRegisterToBlackMarket(ToItem(e, Model.Tables.Items))) return e.Id;
+            if (ShownItemAt(i) is { } e && CanRegisterToBlackMarket(ToItem(e, Model.Tables.Items))) return e.Id;
         return 0;
     }
 
@@ -1764,7 +1798,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// <summary>Resolves an inventory slot binding name ("InventoryDialog.&lt;i&gt;") to its item, or null.</summary>
     public Item FindSlotItem(string slotKey)
     {
-        if (SlotIndexOf(slotKey) is int i and >= 0 && View?.ItemAt(View.Tab, i) is { } e && Model != null)
+        if (SlotIndexOf(slotKey) is int i and >= 0 && ShownItemAt(i) is { } e && Model != null)
             return ToItem(e, Model.Tables.Items);
         return null;
     }
@@ -1912,7 +1946,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     public void RequestEquipItem(Item item, int slot, int layer) { if (Model != null && View != null) RequestEquip(item, slot, layer); }
 
     /// <summary>InvenSlot::GetItemUid of a slot of the shown tab.</summary>
-    public long? InvenSlotUid(string name) => SlotIndexOf(name) is int i and >= 0 ? View?.ItemAt(View.Tab, i)?.Uid ?? 0 : null;
+    public long? InvenSlotUid(string name) => SlotIndexOf(name) is int i and >= 0 ? ShownItemAt(i)?.Uid ?? 0 : null;
 
     /// <summary>FindItemByUid over the view (<see cref="InventoryView.FindByUid"/>).</summary>
     public Item FindItem(long uid) => FindItem(View, Model?.Tables.Items, uid);
@@ -1968,6 +2002,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// its slot names (GetSlotNames, ASCoreList::vfunc_25), then invalidate + validateNow.</summary>
     void IInventoryBinding.bindSlotBag(int tab, IReadOnlyList<BagCell> cells)
     {
+        moves?.Reconcile(View);
         if (SlotList() is not { } list) return;
         searchText = "";
         slotCount = cells.Count;
@@ -1991,7 +2026,11 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     object SlotList() => Host.Child("m_itemBagEx") ?? Host.Child("m_itemBag");
 
     /// <summary>InventorySlotBag::RefreshSlotForItem: the slot's binding pushed again (DragSlot::vfunc_10, PushBinding).</summary>
-    void IInventoryBinding.refreshSlot(int tab, int slot, BagCell cell) => Host.Push(SlotName(slot));
+    void IInventoryBinding.refreshSlot(int tab, int slot, BagCell cell)
+    {
+        moves?.Reconcile(View);
+        Host.Push(SlotName(slot));
+    }
 
     public static string SlotName(int i) => BagName + "." + i;
 
@@ -2004,7 +2043,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     {
         if (!name.StartsWith(BagName + ".", StringComparison.Ordinal) || !int.TryParse(name.AsSpan(BagName.Length + 1), out int i))
             return base.GetBinding(name);
-        if (View?.ItemAt(View.Tab, i) is not { } e || Model == null || !Model.HasLocalPlayer) return null;
+        if (ShownItemAt(i) is not { } e || Model == null || !Model.HasLocalPlayer) return null;
         var item = ToItem(e, Model.Tables.Items);
         if (item == null) return null;
         var slot = new List<(string, object)>();
@@ -2042,7 +2081,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
 
     AsTooltip SlotTooltip(int i)
     {
-        if (View?.ItemAt(View.Tab, i) is not { } e || Model == null || !Model.HasLocalPlayer) return null;
+        if (ShownItemAt(i) is not { } e || Model == null || !Model.HasLocalPlayer) return null;
         var item = ToItem(e, Model.Tables.Items);
         if (item == null) return null;
         if (UseMode(item, true) == 2) SetCursor?.Invoke(SellCursor);     // an item the open shop buys: the sell cursor
