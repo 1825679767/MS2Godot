@@ -150,7 +150,9 @@ public sealed partial class DamageText : CanvasLayer
     /// critical text (DamageTextFactory's loadSwf("CommonDamageFont.swf"), see <see cref="Resolve"/>).</summary>
     readonly UiMovie common;
     float u = 1;
-    int epoch;                         // the scale the pooled nodes were built at: bumped on a resize
+    float buildScale = 1;              // u * max(1, EffectiveScaleStep / 100): rasterization scale for crisp vector/text glyphs up to 200%
+    int lastScaleStep = 100;
+    int epoch;                         // the scale the pooled nodes were built at: bumped on a resize or scale-step change
     readonly DamageTextLayout layout;
     readonly DamageList<Entry> normals, followers;
     readonly List<Clip> clips = new();
@@ -222,6 +224,8 @@ public sealed partial class DamageText : CanvasLayer
         packs = ui.Packs;
         assets = ui;
         u = UiScale.For(window);
+        lastScaleStep = EffectiveScaleStep();
+        buildScale = u * MathF.Max(1f, lastScaleStep / 100f);
         // DamageTextFactory's containers in their draw order (DamageLook.ListNormal .. MyCritical)
         string[] names = ["m_listNormal", "m_listCritical", "m_myDamageNormal", "m_myDamageCritical"];
         for (int i = 0; i < containers.Length; i++) AddChild(containers[i] = new Node2D { Name = names[i] });
@@ -330,6 +334,28 @@ public sealed partial class DamageText : CanvasLayer
         float nu = UiScale.For(window);
         if (nu == u) return;
         u = nu;
+        lastScaleStep = EffectiveScaleStep();
+        buildScale = u * MathF.Max(1f, lastScaleStep / 100f);
+        RebuildAll();
+    }
+
+    int EffectiveScaleStep() =>
+        DamageTextNames.EffectiveScaleStep(GameOptions.Current?.InterfaceOption?.DamageTextScaleStep ?? 100, Settings.DamageTextScale);
+
+    /// <summary>When the effective damage text scale step changes live (Interface slider or Experimental override),
+    /// refreshes the build scale so vector/text glyphs rasterize crisply up to 200% instead of stretching a 1x raster.</summary>
+    void SyncScale(int step)
+    {
+        if (step == lastScaleStep) return;
+        lastScaleStep = step;
+        float nb = u * MathF.Max(1f, step / 100f);
+        if (nb == buildScale) return;
+        buildScale = nb;
+        RebuildAll();
+    }
+
+    void RebuildAll()
+    {
         // the pooled nodes were built at the old scale: dropped, and the shown ones are freed when they are released
         epoch++;
         foreach (var mp in nodePool.Values) mp.Free();
@@ -613,7 +639,9 @@ public sealed partial class DamageText : CanvasLayer
         string gemName = gem != 0 && FontLoaded(gem) ? fonts.Name(gem) : null;
         var look = looks.Get(kind, target, DamageTextNames.GradeName(grade), gemName, mine);
         var o = GameOptions.Current;
-        float baseScale = (o?.InterfaceOption?.DamageTextScaleStep ?? 100) / 100f;
+        int scaleStep = EffectiveScaleStep();
+        SyncScale(scaleStep);
+        float baseScale = scaleStep / 100f;
         int form = (o?.BattleOption ?? defaultBattle).OtherDamageForm;
         // diffScale / diffAlpha (uidamagetext.cpp:386-398): skipped in observer mode, for own damage, or for own pet
         var (scale, alpha) = DamageTextNames.OtherDamageStyle(mine, mySummon, observer, form, baseScale, layout.OtherScale, layout.OtherAlpha);
@@ -795,7 +823,7 @@ public sealed partial class DamageText : CanvasLayer
             return n;
         }
         if (mp.Missing.Contains(cls)) return null;
-        n = m.BuildClass(cls, u);
+        n = m.BuildClass(cls, buildScale);
         if (n == null) mp.Missing.Add(cls);
         return n;
     }
@@ -829,7 +857,7 @@ public sealed partial class DamageText : CanvasLayer
     AniSet TakeAni(string cls)
     {
         if (aniPool.TryGetValue(cls, out var st) && st.TryPop(out var set)) return set;
-        if (movie.BuildClass(cls, u) is not { } a) return null;
+        if (movie.BuildClass(cls, buildScale) is not { } a) return null;
         set = new AniSet { Ani = a, Class = cls, Epoch = epoch };
         set.Dummy = a.Direct("dummy")?.Node as MovieClipNode;
         set.Dummy1 = a.Direct("dummy1")?.Node as MovieClipNode;
@@ -988,7 +1016,7 @@ public sealed partial class DamageText : CanvasLayer
     /// </summary>
     MovieClipNode ItemIcon(string iconPath)
     {
-        if (movie.BuildClass("dmg_mc_item", u) is not { } host) return null;
+        if (movie.BuildClass("dmg_mc_item", buildScale) is not { } host) return null;
         host.GotoFrame(0);
         MovieClipNode icon = host.Direct("icon")?.Node as MovieClipNode;
         if (icon != null)
@@ -1094,7 +1122,9 @@ public sealed partial class DamageText : CanvasLayer
     {
         if (normals.Count == 0) { normals.ClearCounters(); return; }
         var o = GameOptions.Current;
-        var pass = new DamageNormalsPass(layout, o?.InterfaceOption?.DamageTextScaleStep ?? 100, (o?.BattleOption ?? defaultBattle).OtherDamageForm);
+        int scaleStep = EffectiveScaleStep();
+        SyncScale(scaleStep);
+        var pass = new DamageNormalsPass(layout, scaleStep, (o?.BattleOption ?? defaultBattle).OtherDamageForm);
         for (var node = normals.First; node != null;)
         {
             var next = node.Next;

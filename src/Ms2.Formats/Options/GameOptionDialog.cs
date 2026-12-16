@@ -934,6 +934,7 @@ public sealed class InterfaceOptionPage : OptionPage
         SetScaleRange();
         Tab.SetValue("m_sliderUI", 200.0f - State.UIScale * 100.0f);
         shownSlider = Tab.GetValue("m_sliderUI") is float shown ? shown : float.NaN;
+        Tab.SetRange("m_damageTextScaleStep", GameOption.Interface.MinDamageTextScaleStep, GameOption.Interface.MaxDamageTextScaleStep);
         Tab.SetValue("m_damageTextScaleStep", State.DamageTextScaleStep);
         Tab.SetValue("m_damageEffectAlphaStep", State.DamageEffectAlpha);
     }

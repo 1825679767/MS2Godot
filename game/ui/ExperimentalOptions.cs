@@ -64,6 +64,15 @@ public sealed class ExperimentalOptions : IExperimentalStore
 
     public string Lock(string key)
     {
+        if (Settings.ReadabilityEnv(key) != null)
+        {
+            return Settings.SourceOfReadability(key) switch
+            {
+                Settings.Source.Environment => $"Set by the environment ({Settings.ReadabilityEnv(key)}).",
+                Settings.Source.LocalCfg => "Set in local.cfg.",
+                _ => null,
+            };
+        }
         switch (Settings.SourceOfRenderFlag(key))
         {
             case Settings.Source.Environment: return $"Set by the environment ({Settings.RenderFlagEnv(key)}).";
@@ -76,6 +85,30 @@ public sealed class ExperimentalOptions : IExperimentalStore
             "fsr" when PathTracer.Active => "Off while path tracing runs.",
             _ => null,
         };
+    }
+
+    public int GetChoice(string key) => key switch
+    {
+        "damage_text_scale" => ReadabilityOptions.DamageTextScaleToIndex(Settings.DamageTextScale),
+        _ => throw new ArgumentException("no experimental choice " + key),
+    };
+
+    public void SaveChoices(IReadOnlyList<KeyValuePair<string, int>> values)
+    {
+        var cfg = new ConfigFile();
+        cfg.Load(Settings.UserConfig);
+        foreach (var (key, index) in values)
+        {
+            if (key == "damage_text_scale")
+            {
+                int step = ReadabilityOptions.DamageTextScaleFromIndex(index);
+                cfg.SetValue("readability", key, ReadabilityOptions.DamageTextScaleName(step));
+                Settings.DamageTextScale = step;
+                GD.Print($"options: experimental {key} {ReadabilityOptions.DamageTextScaleName(step)}");
+            }
+        }
+        var err = cfg.Save(Settings.UserConfig);
+        if (err != Error.Ok) GD.PushWarning($"options: {Settings.UserConfig} not saved ({err})");
     }
 
     // The engine loads the plugin only with its path tracing switch on, so with the switch off the answer is known without

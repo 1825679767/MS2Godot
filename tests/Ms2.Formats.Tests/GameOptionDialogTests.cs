@@ -9,7 +9,7 @@ namespace Ms2.Formats.Tests;
 
 public class GameOptionDialogTests
 {
-    sealed class FakeTab : IOptionTab
+    internal sealed class FakeTab : IOptionTab
     {
         public readonly Dictionary<string, bool> Selected = new();
         public readonly Dictionary<string, float> Values = new();
@@ -45,7 +45,7 @@ public class GameOptionDialogTests
         public int GetResolution(int type) => Resolution;
     }
 
-    sealed class FakeHost : IGameOptionDialogHost
+    internal sealed class FakeHost : IGameOptionDialogHost
     {
         public readonly FakeTab T = new();
         public IOptionTab Tab => T;

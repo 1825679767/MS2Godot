@@ -289,6 +289,14 @@ public class GameOptionTests
             Assert.That(Rt.ToNumber(h.Get(note, "textWidth")), Is.LessThan(Rt.ToNumber(h.Get(note, "width")) - 4), o.Key + " note fits");
             Assert.That(Rt.ToString(h.Get(h.Invoke(h.Entity, "getTabChild", o.Control, -1), "label")), Is.EqualTo(o.Label));
         }
+        foreach (var ch in ExperimentalOptionPage.Choices)
+        {
+            var dd = h.Invoke(h.Entity, "getTabChild", ch.Control, -1);
+            Assert.That(Rt.IsNullish(dd), Is.False, ch.Key + " dropdown exists");
+            var note = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName(ch.Control), -1);
+            Assert.That(Rt.ToNumber(h.Get(note, "textWidth")), Is.LessThan(Rt.ToNumber(h.Get(note, "width")) - 4), ch.Key + " note fits");
+            Assert.That(c.GetSelectedIndex(ch.Control), Is.EqualTo(0), ch.Key + " defaults to index 0");
+        }
 
         // Cancel: the change is dropped, nothing stored
         c.SetSelected("m_dayNight", true);
