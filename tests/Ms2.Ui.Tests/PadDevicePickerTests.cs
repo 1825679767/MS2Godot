@@ -83,6 +83,64 @@ public class PadDevicePickerTests
     }
 
     [Test]
+    public void UnknownVirtualDeviceCannotStealActiveKnownPad()
+    {
+        var list = new List<PadDevicePicker.DeviceInfo>
+        {
+            new(0, "Virtual Accelerometer", false),
+            new(1, "DualSense Wireless Controller", true),
+        };
+        var p = new PadDevicePicker(() => list);
+        Assert.That((p.ActiveDevice, p.LayoutKind), Is.EqualTo((1, PadKinds.Dual)));
+
+        // Axis noise from unknown slot 0 must not steal focus from the known pad
+        Assert.That(p.OnActivity(0), Is.False);
+        Assert.That((p.ActiveDevice, p.LayoutKind), Is.EqualTo((1, PadKinds.Dual)));
+
+        // Repeated noise from unknown slot 0 also allocates nothing
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        int changed = 0;
+        for (int i = 0; i < 10_000; i++)
+            if (p.OnActivity(0)) changed++;
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.That(changed, Is.EqualTo(0));
+        Assert.That(bytes, Is.EqualTo(0), $"unknown device activity allocated {bytes} B");
+    }
+
+    [Test]
+    public void HotPluggingKnownPadUpgradesFromUnknownVirtualSlotZero()
+    {
+        var list = new List<PadDevicePicker.DeviceInfo>
+        {
+            new(0, "Virtual Accelerometer", false),
+        };
+        var p = new PadDevicePicker(() => list);
+        Assert.That(p.ActiveDevice, Is.EqualTo(0));
+
+        list.Add(new(1, "DualSense Wireless Controller", true));
+        p.OnConnection(1, true);
+        Assert.That((p.ActiveDevice, p.LayoutKind), Is.EqualTo((1, PadKinds.Dual)));
+    }
+
+    [Test]
+    public void RepeatedUnlistedActivityAllocatesNothing()
+    {
+        var list = new List<PadDevicePicker.DeviceInfo> { new(1, "Xbox Series X Controller", true) };
+        int refreshes = 0;
+        var p = new PadDevicePicker(() => { refreshes++; return list; });
+        _ = p.ActiveDevice;
+        int baseRefreshes = refreshes;
+        p.OnActivity(99);
+        Assert.That(refreshes, Is.EqualTo(baseRefreshes + 1), "first miss refreshes once");
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 10_000; i++) p.OnActivity(99);
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.That(refreshes, Is.EqualTo(baseRefreshes + 1), "cached miss must not re-enumerate");
+        Assert.That(bytes, Is.EqualTo(0), $"repeated unlisted activity allocated {bytes} B");
+    }
+
+    [Test]
     public void SyntheticFallbackAllowsDeviceZeroAndSyntheticDeviceOneSignals()
     {
         var list = new List<PadDevicePicker.DeviceInfo>();

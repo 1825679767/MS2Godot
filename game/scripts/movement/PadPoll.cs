@@ -21,7 +21,7 @@ public static class PadPoll
     static readonly PadDevicePicker picker = new(ReadConnectedPads);
     static readonly System.Action<int, float, float, float> startVibration = Input.StartJoyVibration;
     static readonly System.Action<int> stopVibration = Input.StopJoyVibration;
-    static readonly System.Func<int> activeDeviceFn = () => picker.ActiveDevice;
+    static readonly System.Func<int> activeDeviceFn = () => picker.HasRealPad ? picker.ActiveDevice : -1;
     static readonly System.Func<double> rumbleClock = () => Time.GetTicksMsec() * 0.001;
 
     /// <summary>The pad is read: the pad option, or the --gamepad switch (<see cref="MoveInput.GamePad"/>).</summary>
@@ -30,8 +30,13 @@ public static class PadPoll
     static System.Collections.Generic.IReadOnlyList<PadDevicePicker.DeviceInfo> ReadConnectedPads()
     {
         padScratch.Clear();
-        foreach (int id in Input.GetConnectedJoypads())
+        var raw = Input.GetConnectedJoypads();
+        using var owner = (Godot.Collections.Array)raw;
+        for (int i = 0; i < raw.Count; i++)
+        {
+            int id = raw[i];
             padScratch.Add(new PadDevicePicker.DeviceInfo(id, Input.GetJoyName(id), Input.IsJoyKnown(id)));
+        }
         return padScratch;
     }
 
@@ -70,7 +75,9 @@ public static class PadPoll
         hooked = true;
         WireRumble();
         Input.JoyConnectionChanged += OnJoyConnection;
-        foreach (int id in Input.GetConnectedJoypads()) Map(id);
+        var raw = Input.GetConnectedJoypads();
+        using var owner = (Godot.Collections.Array)raw;
+        for (int i = 0; i < raw.Count; i++) Map(raw[i]);
     }
 
     static void WireRumble()

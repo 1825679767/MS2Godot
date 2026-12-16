@@ -27,7 +27,9 @@ public sealed class PadDevicePicker
     bool syntheticConnected = true;
     int activeDevice = -1;
     int activeKind = PadKinds.XInput;
+    bool activeKnown;
     bool hasRealPad;
+    int lastMissedDevice = -1;
 
     public PadDevicePicker(Func<IReadOnlyList<DeviceInfo>> enumerate) => this.enumerate = enumerate;
 
@@ -64,14 +66,16 @@ public sealed class PadDevicePicker
     public void OnConnection(long device, bool on)
     {
         initialized = true;
+        lastMissedDevice = -1;
         int id = (int)device;
         RefreshDevices();
         if (on)
         {
-            if (FindIndex(id) >= 0)
+            int added = FindIndex(id);
+            if (added >= 0)
             {
                 syntheticConnected = false;
-                if (!hasRealPad || FindIndex(activeDevice) < 0) Pick();
+                if (!hasRealPad || FindIndex(activeDevice) < 0 || (!activeKnown && devices[added].Known)) Pick();
             }
             else
             {
@@ -81,6 +85,7 @@ public sealed class PadDevicePicker
                 {
                     activeDevice = id;
                     activeKind = PadKinds.XInput;
+                    activeKnown = false;
                 }
             }
             return;
@@ -89,6 +94,7 @@ public sealed class PadDevicePicker
         if (devices.Count == 0)
         {
             hasRealPad = false;
+            activeKnown = false;
             if (activeDevice == id)
             {
                 syntheticConnected = false;
@@ -102,30 +108,34 @@ public sealed class PadDevicePicker
 
     /// <summary>
     /// Switches the active device when input arrives from a different connected joypad (e.g. a second controller or a real
-    /// pad when a virtual joystick occupies slot 0). Returns true when <see cref="LayoutKind"/> changed.
-    /// Zero allocations on the hot path when <paramref name="device"/> is already active.
+    /// pad when a virtual joystick occupies slot 0). Unknown virtual devices cannot steal focus from a known active gamepad.
+    /// Returns true when <see cref="LayoutKind"/> changed. Zero allocations on the hot path.
     /// </summary>
     public bool OnActivity(int device)
     {
         EnsureInit();
-        if (device < 0 || (device == activeDevice && activeDevice >= 0)) return false;
+        if (device < 0 || (device == activeDevice && activeDevice >= 0) || device == lastMissedDevice) return false;
         int prevKind = LayoutKind;
         int idx = FindIndex(device);
         if (idx < 0)
         {
             RefreshDevices();
             idx = FindIndex(device);
+            if (idx < 0)
+            {
+                lastMissedDevice = device;
+                return false;
+            }
         }
-        if (idx >= 0)
-        {
-            var d = devices[idx];
-            activeDevice = d.Device;
-            activeKind = KindOfName(d.Name);
-            hasRealPad = true;
-            syntheticConnected = false;
-            return LayoutKind != prevKind;
-        }
-        return false;
+        var d = devices[idx];
+        if (activeKnown && !d.Known) return false;
+        lastMissedDevice = -1;
+        activeDevice = d.Device;
+        activeKind = KindOfName(d.Name);
+        activeKnown = d.Known;
+        hasRealPad = true;
+        syntheticConnected = false;
+        return LayoutKind != prevKind;
     }
 
     void RefreshDevices()
@@ -148,27 +158,34 @@ public sealed class PadDevicePicker
         if (devices.Count == 0)
         {
             hasRealPad = false;
+            activeKnown = false;
             activeDevice = syntheticConnected ? 0 : -1;
             activeKind = PadKinds.XInput;
             return;
         }
-        // Keep current real active device if it is still connected (DetectGamePad: if (m_spGamePad) return;)
+        bool anyKnown = false;
+        for (int i = 0; i < devices.Count; i++)
+            if (devices[i].Known) { anyKnown = true; break; }
+        // Keep current real active device if it is still connected (DetectGamePad: if (m_spGamePad) return;),
+        // unless it was an unknown fallback and a known gamepad is now connected.
         bool wasReal = hasRealPad;
         hasRealPad = true;
         syntheticConnected = false;
         int existing = wasReal ? FindIndex(activeDevice) : -1;
-        if (existing >= 0)
+        if (existing >= 0 && (devices[existing].Known || !anyKnown))
         {
             activeKind = KindOfName(devices[existing].Name);
+            activeKnown = devices[existing].Known;
             return;
         }
-        // 1. First XInput-named pad (DetectGamePad slots 0..3)
+        // 1. First known XInput-named pad (DetectGamePad slots 0..3)
         for (int i = 0; i < devices.Count; i++)
         {
-            if (PadKinds.IsXInputName(devices[i].Name))
+            if (devices[i].Known && PadKinds.IsXInputName(devices[i].Name))
             {
                 activeDevice = devices[i].Device;
                 activeKind = PadKinds.XInput;
+                activeKnown = true;
                 return;
             }
         }
@@ -178,13 +195,26 @@ public sealed class PadDevicePicker
             if (devices[i].Known)
             {
                 activeDevice = devices[i].Device;
-                activeKind = PadKinds.Dual;
+                activeKind = KindOfName(devices[i].Name);
+                activeKnown = true;
                 return;
             }
         }
-        // 3. First connected joypad of any kind (DirectInput8 fallback)
+        // 3. First unknown XInput-named pad
+        for (int i = 0; i < devices.Count; i++)
+        {
+            if (PadKinds.IsXInputName(devices[i].Name))
+            {
+                activeDevice = devices[i].Device;
+                activeKind = PadKinds.XInput;
+                activeKnown = false;
+                return;
+            }
+        }
+        // 4. First connected joypad of any kind (DirectInput8 fallback)
         activeDevice = devices[0].Device;
         activeKind = KindOfName(devices[0].Name);
+        activeKnown = devices[0].Known;
     }
 
     static int KindOfName(string name) => PadKinds.IsXInputName(name) ? PadKinds.XInput : PadKinds.Dual;
