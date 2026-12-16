@@ -2717,6 +2717,7 @@ public sealed partial class NpcLayer
         i.Moves++;
         i.AnimKey = b.Sequence;                     // CNpc::ApplySyncBlock (:899): m_nDE8, read whatever the state
         SetOwnerEffectActor(i, b.OwnerActor);       // :959, the block's owner actor (0 for a non-boss block)
+        if (!i.Dead && i.BossRow != null && b.OwnerActor != 0) LiveSession.Instance?.NoteBossAggro(b.OwnerActor);
         SetEmotion(b.ObjectId, i, b.Emotion);       // :960, the block's emotion bit, whatever the state
         bool hitHeld = i.State == 0xd;              // GetCurStateId() before the block's own state is entered (:962)
         bool fresh = b.Serial != i.Serial;

@@ -5,6 +5,7 @@ using System.Linq;
 using Maple2.PacketLib.Tools;
 using Ms2.Formats.Options;
 using Ms2.Formats.Pack;
+using Ms2.Formats.World;
 using Ms2.Net.Packets;
 using Ms2.Ui;
 using Ms2.Ui.Hud;
@@ -21,6 +22,7 @@ public sealed class PhotoModeTests
     static PhotoModeContext SafeFieldContext() => new()
     {
         HasFieldAndPlayer = true,
+        StandingOnGround = true,
         SubScene = SubSceneId.Field,
     };
 
@@ -33,13 +35,17 @@ public sealed class PhotoModeTests
         int camCalls = 0;
         void SetCam(bool on) { cam = on; camCalls++; }
 
+        // Client-side Photo Mode keeps movies visible so retail UIPhotoStudioMenuDialog + Free Camera Help show
         var ctx = SafeFieldContext();
         Assert.That(state.Toggle(in ctx, layers, SetCam), Is.True);
         Assert.That(state.Active, Is.True);
         Assert.That(cam, Is.True);
-        Assert.That(layers.CurrentSubScene, Is.EqualTo(SubSceneId.UiHidden));
-        Assert.That(layers.MoviesVisible, Is.False);
+        Assert.That(layers.CurrentSubScene, Is.EqualTo(SubSceneId.Field));
+        Assert.That(layers.MoviesVisible, Is.True);
 
+        // If player hides UI via Ctrl+T during Photo Mode, exiting Photo Mode restores UI cleanly
+        layers.EnterUiHidden();
+        Assert.That(layers.MoviesVisible, Is.False);
         ctx = ctx with { SubScene = layers.CurrentSubScene };
         Assert.That(state.Toggle(in ctx, layers, SetCam), Is.True);
         Assert.That(state.Active, Is.False);
@@ -169,11 +175,13 @@ public sealed class PhotoModeTests
         Assert.That(SceneGameHotkeys.TryHandle(KeyTable.DefaultPhotoModeKey, false, false, true, 0, 0, isBound, layers, null, null, Toggle, IsActive), Is.False);
         // Ignored with Ctrl held
         Assert.That(SceneGameHotkeys.TryHandle(KeyTable.DefaultPhotoModeKey, true, false, false, 0, 0, isBound, layers, null, null, Toggle, IsActive), Is.False);
-        // Enters on bound key
+        // Enters on bound key (UI stays visible for retail Photo Studio menu + Free Camera Help)
         Assert.That(SceneGameHotkeys.TryHandle(KeyTable.DefaultPhotoModeKey, false, false, false, 0, 0, isBound, layers, null, null, Toggle, IsActive), Is.True);
-        Assert.That((state.Active, cam, layers.MoviesVisible), Is.EqualTo((true, true, false)));
-        // Ctrl+T while in Photo Mode cleanly exits Photo Mode instead of leaving free cam stuck
+        Assert.That((state.Active, cam, layers.MoviesVisible), Is.EqualTo((true, true, true)));
+        // Ctrl+T while in Photo Mode toggles UiHidden for clean shots; exiting Photo Mode restores UI
         Assert.That(SceneGameHotkeys.TryHandle(SceneGameHotkeys.ToggleUiKey, true, false, false, 0, 0, isBound, layers, null, null, Toggle, IsActive), Is.True);
+        Assert.That((state.Active, cam, layers.MoviesVisible), Is.EqualTo((true, true, false)));
+        Assert.That(SceneGameHotkeys.TryHandle(KeyTable.DefaultPhotoModeKey, false, false, false, 0, 0, isBound, layers, null, null, Toggle, IsActive), Is.True);
         Assert.That((state.Active, cam, layers.MoviesVisible), Is.EqualTo((false, false, true)));
     }
 
@@ -512,6 +520,156 @@ public sealed class PhotoModeTests
 
         string as3Cs = File.ReadAllText(Path.Combine(root, "game/ui/As3View.cs"));
         Assert.That(as3Cs, Does.Contain("InputBlock.PhotoModeActive"));
+        Assert.That(as3Cs, Does.Contain("AllowInPhotoMode"));
+
+        // Client-side Photo Mode reuses retail UIPhotoStudioMenuDialog + Free Camera Help and prints refusal messages;
+        // server FieldProperty 11 stays on retail SetPhotoStudioFreeCamera without client anti-cheat limits.
+        Assert.That(photoModeCs, Does.Contain("OpenPhotoStudioMenu(PhotoStudioOrigin.ClientHotkey)"));
+        Assert.That(photoModeCs, Does.Contain("SetCameraModeHelp(true)"));
+        Assert.That(photoModeCs, Does.Contain("PhotoModeState.RefusalMessage("));
+
+        string studioCs = File.ReadAllText(Path.Combine(root, "game/ui/HudScene.PhotoStudio.cs"));
+        Assert.That(studioCs, Does.Contain("PhotoStudioOrigin.ServerProperty"));
+        Assert.That(studioCs, Does.Contain("live?.SetPhotoStudioFreeCamera(on)"));
+        Assert.That(studioCs, Does.Contain("ClosePhotoStudioMenu()"));
+
+        string fieldCs = File.ReadAllText(Path.Combine(root, "game/scripts/Field.cs"));
+        Assert.That(fieldCs, Does.Contain("if (photoModeOn) ClampPhotoModeCameraAgainstWorld();"));
+        Assert.That(fieldCs, Does.Contain("EffectivePhotoModeRadius("));
+        Assert.That(fieldCs, Does.Contain("CastMotionInto("));
+    }
+
+    [Test]
+    public void ClientAntiCheatRefusesBlockedMapsCombatAndMovingWithSystemMessages()
+    {
+        var cases = new (string Name, PhotoModeContext Ctx, PhotoModeExitReason Expected)[]
+        {
+            ("pvp/arena", SafeFieldContext() with { IsPvp = true }, PhotoModeExitReason.PvpOrSurvival),
+            ("minigame/event", SafeFieldContext() with { IsMinigameOrEvent = true }, PhotoModeExitReason.MinigameOrEvent),
+            ("maze/hidden path", SafeFieldContext() with { IsHiddenPathOrMaze = true }, PhotoModeExitReason.HiddenPathOrMaze),
+            ("in combat", SafeFieldContext() with { InCombat = true }, PhotoModeExitReason.InCombat),
+            ("not standing still on ground", SafeFieldContext() with { StandingOnGround = false }, PhotoModeExitReason.NotStandingStill),
+        };
+
+        foreach (var (name, ctx, expected) in cases)
+        {
+            var state = new PhotoModeState();
+            var layers = new MovieLayers();
+            bool cam = false;
+            Assert.That(state.TryEnter(in ctx, layers, on => cam = on, out var refused), Is.False, name);
+            Assert.That(refused, Is.EqualTo(expected), name);
+            Assert.That(PhotoModeState.RefusalMessage(refused), Is.Not.Empty, "refusal must show system message: " + name);
+            Assert.That((state.Active, cam), Is.EqualTo((false, false)), name);
+        }
+
+        // Combat cooldown predicate (damage taken, damage dealt, or boss aggro in last 5s)
+        Assert.That(PhotoModeState.IsInCombatCooldown(10.0, -1.0), Is.False);
+        Assert.That(PhotoModeState.IsInCombatCooldown(10.0, 9.5), Is.True);
+        Assert.That(PhotoModeState.IsInCombatCooldown(10.0, 5.1), Is.True);
+        Assert.That(PhotoModeState.IsInCombatCooldown(10.0, 5.0), Is.False);
+        Assert.That(PhotoModeState.IsInCombatCooldown(10.0, 2.0), Is.False);
+
+        // InCombat also exits active client-side Photo Mode on Tick (e.g., boss aggro or damage)
+        var active = new PhotoModeState();
+        var l = new MovieLayers();
+        var ok = SafeFieldContext();
+        bool camOn = false;
+        Assert.That(active.TryEnter(in ok, l, on => camOn = on), Is.True);
+        var combatCtx = ok with { InCombat = true };
+        Assert.That(active.Tick(in combatCtx, l, on => camOn = on), Is.EqualTo(PhotoModeExitReason.InCombat));
+        Assert.That((active.Active, camOn), Is.EqualTo((false, false)));
+
+        // Minigame & maze predicates derived from fielddata properties
+        Assert.That(PhotoModeState.IsMinigameOrEventField(8, 0, 0, false), Is.True, "mapType 8 massive event/minigame");
+        Assert.That(PhotoModeState.IsMinigameOrEventField(13, 0, 0, false), Is.True, "mapType 13 arcade");
+        Assert.That(PhotoModeState.IsMinigameOrEventField(14, 0, 0, false), Is.True, "mapType 14 bonus minigame");
+        Assert.That(PhotoModeState.IsMinigameOrEventField(15, 0, 0, false), Is.True, "mapType 15 survival");
+        Assert.That(PhotoModeState.IsMinigameOrEventField(16, 0, 0, false), Is.True, "mapType 16 survival squad");
+        Assert.That(PhotoModeState.IsMinigameOrEventField(17, 0, 0, false), Is.True, "mapType 17 legion battle");
+        Assert.That(PhotoModeState.IsMinigameOrEventField(1, 1, 0, false), Is.True, "massiveEventField");
+        Assert.That(PhotoModeState.IsMinigameOrEventField(1, 0, 0, false), Is.False, "normal town");
+
+        Assert.That(PhotoModeState.IsHiddenPathOrMazeField(true, 5), Is.True, "minimapInvisible dungeon");
+        Assert.That(PhotoModeState.IsHiddenPathOrMazeField(true, 3), Is.False, "housing mapType 3 excluded");
+        Assert.That(PhotoModeState.IsHiddenPathOrMazeField(false, 5), Is.False);
+    }
+
+    [Test]
+    [GameData]
+    public void FieldDataSweepDerivesBlockedMapsFromTablesOnBothDataSets()
+    {
+        packs ??= TestData.Packs(DataSets.Dir());
+        int pvp = 0, mini = 0, maze = 0, allowed = 0;
+        foreach (var el in FieldData.Document(packs).Root.Elements("fieldData"))
+        {
+            var fd = FieldData.FromEntry(packs, el);
+            if (fd == null || fd.MapType == 0) continue;
+            bool isPvp = PhotoModeState.IsPvpField(fd.MapType, fd.PkMode, 0);
+            bool isMini = PhotoModeState.IsMinigameOrEventField(fd.MapType, fd.MassiveEventField, 0, false);
+            bool isMaze = PhotoModeState.IsHiddenPathOrMazeField(fd.MinimapInvisible, fd.MapType);
+            if (isPvp) pvp++;
+            if (isMini) mini++;
+            if (isMaze) maze++;
+            if (!isPvp && !isMini && !isMaze) allowed++;
+        }
+        Assert.That(pvp, Is.GreaterThanOrEqualTo(17));
+        Assert.That(mini, Is.GreaterThanOrEqualTo(90));
+        Assert.That(maze, Is.GreaterThanOrEqualTo(80));
+        Assert.That(allowed, Is.GreaterThanOrEqualTo(900));
+
+        // Verify representative maps strictly through FieldData properties (no hand names)
+        var tria = FieldData.FindById(packs, 2000001);
+        Assert.That(tria, Is.Not.Null);
+        Assert.That(PhotoModeState.IsPvpField(tria.MapType, tria.PkMode, 0), Is.False);
+        Assert.That(PhotoModeState.IsMinigameOrEventField(tria.MapType, tria.MassiveEventField, 0, false), Is.False);
+        Assert.That(PhotoModeState.IsHiddenPathOrMazeField(tria.MinimapInvisible, tria.MapType), Is.False);
+
+        var redArena = FieldData.FindById(packs, 65000001);
+        Assert.That(redArena, Is.Not.Null);
+        Assert.That(PhotoModeState.IsPvpField(redArena.MapType, redArena.PkMode, 0), Is.True);
+
+        var oxQuiz = FieldData.FindById(packs, 61000003);
+        Assert.That(oxQuiz, Is.Not.Null);
+        Assert.That(PhotoModeState.IsMinigameOrEventField(oxQuiz.MapType, oxQuiz.MassiveEventField, 0, false), Is.True);
+
+        var hideSeek = FieldData.FindById(packs, 61000023);
+        Assert.That(hideSeek, Is.Not.Null);
+        Assert.That(PhotoModeState.IsMinigameOrEventField(hideSeek.MapType, hideSeek.MassiveEventField, 0, false), Is.True);
+
+        var daisMaze = FieldData.FindById(packs, 2000378);
+        Assert.That(daisMaze, Is.Not.Null);
+        Assert.That(PhotoModeState.IsHiddenPathOrMazeField(daisMaze.MinimapInvisible, daisMaze.MapType), Is.True);
+    }
+
+    [Test]
+    public void ServerFieldProperty11OpensRetailPhotoStudioAndClosesOnRemoveWithoutClientLimits()
+    {
+        // Retail server path: FieldProperty 11 opens UIPhotoStudioMenuDialog and toggles free camera without client gates;
+        // removing FieldProperty 11 closes it cleanly.
+        var props = new FieldProperties();
+        var events = new List<bool>();
+        props.PhotoStudioApplied += events.Add;
+
+        bool retailCam = false;
+        var menu = new PhotoStudioMenuDialogController
+        {
+            IsFreeCameraMode = () => retailCam,
+            FreeCameraChanged = on => retailCam = on,
+        };
+
+        props.Apply(new FieldPropertyMessage.Add(new FieldProperty.PhotoStudio(true)));
+        Assert.That(props.IsPhotoStudio, Is.True);
+        Assert.That(events, Is.EqualTo(new[] { true }));
+
+        menu.OnCallback("OnFreeCamera", Array.Empty<object>());
+        Assert.That((menu.FreeCamera, retailCam), Is.EqualTo((true, true)), "server path enables retail free camera directly");
+
+        props.Apply(new FieldPropertyMessage.Remove(11));
+        Assert.That(props.IsPhotoStudio, Is.False);
+        Assert.That(events, Is.EqualTo(new[] { true, false }));
+        if (menu.FreeCamera) menu.SetFreeCamera(false);
+        menu.Close();
+        Assert.That((menu.FreeCamera, retailCam), Is.EqualTo((false, false)), "server removal closes menu and free camera");
     }
 
     static string RepoRoot()

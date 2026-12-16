@@ -71,11 +71,6 @@ public static class SceneGameHotkeys
             }
             if (key == ToggleUiKey)
             {
-                if (isPhotoModeActive?.Invoke() == true)
-                {
-                    togglePhotoMode?.Invoke();
-                    return true;
-                }
                 if (layers != null)
                 {
                     int sub = layers.CurrentSubScene;

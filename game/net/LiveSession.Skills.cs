@@ -78,6 +78,7 @@ public partial class LiveSession
     {
         if (game == null) return false;
         Send(req); DamagesSent++;
+        if (req.Targets.Count > 0) MarkCombatNow();
         if (LogPackets)
             GD.Print($"live: Skill 1/0 sent, cast {req.CastId} attack {req.Attack} targets [{string.Join(' ', req.Targets.Select(t => TargetTag(t.TargetId)))}]");
         return true;
@@ -88,6 +89,7 @@ public partial class LiveSession
     {
         if (game == null) return false;
         Send(req); HitsSent++;
+        if (req.Targets.Count > 0) MarkCombatNow();
         if (LogPackets)
             GD.Print($"live: Skill 1/1 sent, cast {req.CastId} serial {req.Serial} attack {req.Attack} targets [{string.Join(' ', req.Targets.Select(t => TargetTag(t.Id)))}]");
         return true;
