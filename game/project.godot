@@ -8,6 +8,9 @@ config/project_settings_override.editor=""
 run/main_scene="res://setup.tscn"
 run/flush_stdout_on_print=true
 config/features=PackedStringArray("4.8", "C#", "Forward Plus")
+boot_splash/bg_color=Color(0.866667, 0.462745, 0.164706, 1)
+boot_splash/image="res://branding/ms2-cover.png"
+boot_splash/stretch_mode=4
 
 [autoload]
 
