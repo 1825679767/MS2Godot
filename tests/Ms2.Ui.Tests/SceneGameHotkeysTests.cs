@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using Ms2.Ui;
 using Ms2.Ui.Hud;
 using NUnit.Framework;
@@ -195,5 +196,19 @@ public sealed class SceneGameHotkeysTests
         Assert.That(layers.MoviesVisible, Is.True);
         Assert.That(layers.IsVisible(CommonDepth.SystemText), Is.True);
         Assert.That(TriggerVisibleUi.Visible(exp), Is.EqualTo(0), "trigger-hidden UI must remain hidden");
+    }
+
+    [Test]
+    public void PhotoStudioScreenshotRoutesThroughOffThreadGameScreenshot()
+    {
+        var dir = new DirectoryInfo(TestContext.CurrentContext.TestDirectory);
+        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "MS2Godot.sln")))
+            dir = dir.Parent;
+        Assert.That(dir, Is.Not.Null);
+        string src = File.ReadAllText(Path.Combine(dir.FullName, "game/ui/HudScene.PhotoStudio.cs"));
+        Assert.That(src, Does.Contain("TakeGameScreenshot()"),
+            "Photo Studio must delegate to off-thread TakeGameScreenshot with client timestamp naming");
+        Assert.That(src, Does.Not.Contain(".SavePng("), "no synchronous main-thread PNG write in Photo Studio");
+        Assert.That(src, Does.Not.Contain(".SaveJpg("), "no synchronous main-thread JPEG write in Photo Studio");
     }
 }

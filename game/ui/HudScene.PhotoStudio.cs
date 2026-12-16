@@ -73,18 +73,11 @@ public partial class HudScene
         photoStudioMenu = null;
     }
 
+    /// <summary>UIPhotoStudioMenuDialog::OnScreenshot (uiphotostudiomenudialog.cpp:95-97 -> TakeScreenshotJpg(0, 1)):
+    /// routes through the off-thread screenshot writer with client timestamp naming (YYYYMMDD_HHMMSS_NN.{jpg|png}).</summary>
     void TakePhotoStudioScreenshot()
     {
-        var vp = GetViewport();
-        if (vp == null) return;
-        using var img = vp.GetTexture()?.GetImage();
-        if (img == null) return;
-        bool png = Settings.ScreenshotPng;
-        string dir = ProjectSettings.GlobalizePath("user://screenshots");
-        DirAccess.MakeDirRecursiveAbsolute(dir);
-        string path = System.IO.Path.Combine(dir, $"ms2_{DateTime.UtcNow:yyyyMMdd_HHmmss}.{(png ? "png" : "jpg")}");
-        if (png) img.SavePng(path);
-        else img.SaveJpg(path);
-        GD.Print($"photo studio: screenshot saved to {path}");
+        string path = TakeGameScreenshot();
+        if (!string.IsNullOrEmpty(path)) GD.Print($"photo studio: screenshot queued to {path}");
     }
 }
