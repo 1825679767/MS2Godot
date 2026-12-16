@@ -44,6 +44,7 @@ public sealed class FieldNpcs
         public EffectScene Particles;
         public bool HasSeqUv;
         public Dictionary<ModelMesh, ArrayMesh> Meshes;
+        public Dictionary<ModelMesh, Material> GlowMaterials;
     }
 
     readonly PackSet packs;
@@ -149,7 +150,7 @@ public sealed class FieldNpcs
                 bool hasSeqUv = false;
                 for (int i = 0; i < md.Meshes.Count; i++)
                     if (md.Meshes[i].HasSeqUv) { hasSeqUv = true; break; }
-                m = new ActorModel { Md = md, Kfm = kfm, Folder = folder, Archive = archive, Particles = ps, HasSeqUv = hasSeqUv, Meshes = new() };
+                m = new ActorModel { Md = md, Kfm = kfm, Folder = folder, Archive = archive, Particles = ps, HasSeqUv = hasSeqUv, Meshes = new(), GlowMaterials = new() };
             }
         }
         catch (Exception ex) { GD.PushWarning($"actor model {kfmEntry}: {ex.Message}"); }
@@ -204,7 +205,7 @@ public sealed class FieldNpcs
 
     Node3D Place(Node3D parent, ActorModel m, string name, FieldEntity e, float scale, IEnumerable<string> sequences, float? yawDeg = null, float shadowRadius = 0, float lift = 0, string shadowKind = null)
     {
-        var body = builder.Build(m.Md, name.ValidateNodeName(), m.Meshes);
+        var body = builder.Build(m.Md, name.ValidateNodeName(), m.Meshes, m.GlowMaterials);
         var root = new Node3D { Name = body.Name };
         body.Name = "Body";
         root.AddChild(body);

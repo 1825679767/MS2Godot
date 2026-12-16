@@ -374,16 +374,20 @@ public sealed class ModelBuilder
         return map;
     });
 
-    public Node3D Build(ModelData md, string name, Dictionary<ModelMesh, ArrayMesh> meshes)
+    public Node3D Build(ModelData md, string name, Dictionary<ModelMesh, ArrayMesh> meshes, Dictionary<ModelMesh, Material> glowMats = null)
     {
         var was = buildMeshes;
+        var wasGlow = buildGlowMats;
         buildMeshes = meshes;
+        buildGlowMats = glowMats;
         try { return Build(md, name); }
-        finally { buildMeshes = was; }
+        finally { buildMeshes = was; buildGlowMats = wasGlow; }
     }
 
     /// <summary>The mesh table of the <see cref="Build"/> running (null: none).</summary>
     Dictionary<ModelMesh, ArrayMesh> buildMeshes;
+    /// <summary>The glow twin material table of the <see cref="Build"/> running (null: none).</summary>
+    Dictionary<ModelMesh, Material> buildGlowMats;
 
     /// <summary>The mesh of a model mesh (<see cref="BuildMesh"/> with its defaults); a kept builder, or the mesh table of the
     /// build running, hands out the one it built before.</summary>
@@ -929,9 +933,24 @@ public sealed class ModelBuilder
     /// <summary>A mesh with a glow map also joins the glow pass: a twin on the glow layer sharing its mesh, parent and skin.</summary>
     public void AddGlowTwin(MeshInstance3D mi, ModelMesh m, Skin skin, float frozenAt = -1f)
     {
-        bool uv2 = mi.Mesh is ArrayMesh am && (am.SurfaceGetFormat(0) & Mesh.ArrayFormat.FormatTexUV2) != 0;
-        bool field = !(mi.Mesh?.SurfaceGetMaterial(0) is ShaderMaterial cm && IsCharacterShader(cm.Shader));
-        if (!GlowPass.Wanted || GlowMaterial(m, uv2, frozenAt, field) is not { } gm) return;
+        if (!GlowPass.Wanted) return;
+        Material gm;
+        if (buildGlowMats != null && frozenAt < 0f)
+        {
+            if (!buildGlowMats.TryGetValue(m, out gm))
+            {
+                bool uv2 = mi.Mesh is ArrayMesh am && (am.SurfaceGetFormat(0) & Mesh.ArrayFormat.FormatTexUV2) != 0;
+                bool field = !(mi.Mesh?.SurfaceGetMaterial(0) is ShaderMaterial cm && IsCharacterShader(cm.Shader));
+                buildGlowMats[m] = gm = GlowMaterial(m, uv2, frozenAt, field);
+            }
+        }
+        else
+        {
+            bool uv2 = mi.Mesh is ArrayMesh am && (am.SurfaceGetFormat(0) & Mesh.ArrayFormat.FormatTexUV2) != 0;
+            bool field = !(mi.Mesh?.SurfaceGetMaterial(0) is ShaderMaterial cm && IsCharacterShader(cm.Shader));
+            gm = GlowMaterial(m, uv2, frozenAt, field);
+        }
+        if (gm == null) return;
         var g = new MeshInstance3D { Name = mi.Name + GlowSuffix, Mesh = mi.Mesh, Layers = GlowPass.Bit, MaterialOverride = gm, Transform = mi.Transform, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
         mi.GetParent().AddChild(g);
         if (skin != null) { g.Skin = skin; g.Skeleton = ".."; }
@@ -1620,6 +1639,27 @@ public sealed class ModelBuilder
         return s;
     }
 
+    /// <summary>The define of the shaders' SEQ_UV form (ActorSeqEffects): per-instance KF texture transform rows in fragment().</summary>
+    internal const string SeqUvDefine = "#define SEQ_UV\n";
+
+    /// <summary>The SEQ_UV form of a character or glow shader form (preserving all other defines, including INSTANCE_PARAMS
+    /// and BAKED_SKIN), or null when <paramref name="s"/> is not one of those shaders.</summary>
+    internal static Shader SeqUvForm(Shader s)
+    {
+        if (s == null) return null;
+        if (s == characterShader) return CharacterShaderOf("cull_back", SeqUvDefine);
+        if (characterForms.TryGetValue(s, out var f))
+            return f.Defines.Contains(SeqUvDefine, StringComparison.Ordinal) ? s : CharacterShaderOf(f.Modes, f.Defines + SeqUvDefine);
+        if (glowDefines.TryGetValue(s, out var g))
+            return g.Contains(SeqUvDefine, StringComparison.Ordinal) ? s : GlowVariantOf(g + SeqUvDefine);
+        return null;
+    }
+
+    /// <summary>Whether <paramref name="s"/> is a character or glow shader in its SEQ_UV form.</summary>
+    internal static bool HasSeqUv(Shader s) => s != null
+        && (characterForms.TryGetValue(s, out var f) && f.Defines.Contains(SeqUvDefine, StringComparison.Ordinal)
+            || glowDefines.TryGetValue(s, out var g) && g.Contains(SeqUvDefine, StringComparison.Ordinal));
+
     /// <summary>The define of the shaders' BAKED_SKIN form (AnimBake): the vertex is posed from a baked pose texture.</summary>
     internal const string BakedSkinDefine = "#define BAKED_SKIN\n";
 
@@ -1725,10 +1765,26 @@ public sealed class ModelBuilder
             made++;
         }
         bakedPending.Clear();
+        for (int i = 0; i < seqUvPending.Count; i++)
+        {
+            if (!instanceMade.Add(seqUvPending[i])) continue;
+            instanceWarm.Add(new ShaderMaterial { Shader = seqUvPending[i] });
+            MaterialCopy.UniformNames(seqUvPending[i]);
+            made++;
+        }
+        seqUvPending.Clear();
         return made;
     }
 
     static readonly List<Shader> bakedPending = new();
+    static readonly List<Shader> seqUvPending = new();
+
+    /// <summary>Marks the SEQ_UV form of <paramref name="form"/> to be warmed by the next <see cref="WarmInstanceForms"/>.</summary>
+    internal static void WantSeqUvForm(Shader form)
+    {
+        var su = SeqUvForm(form);
+        if (su != null && !instanceMade.Contains(su) && !seqUvPending.Contains(su)) seqUvPending.Add(su);
+    }
 
     /// <summary>Marks the BAKED_SKIN form of <paramref name="form"/> (<see cref="BakedForm"/>: a mesh of a body that takes or
     /// will take the baked route) to be warmed by the next <see cref="WarmInstanceForms"/>, so the bake's materials
@@ -1796,7 +1852,16 @@ public sealed class ModelBuilder
         }
         // a fade, a chaos layer or a portrait copy (PortraitView.OwnLights) puts the mesh in its form's instance form: warmed
         // with the load (WarmInstanceForms), not compiled in the frame of that first use
-        if (mi.Mesh?.SurfaceGetMaterial(0) is ShaderMaterial drawn && IsCharacterShader(drawn.Shader)) WantInstanceForm(drawn.Shader);
+        if (mi.Mesh?.SurfaceGetMaterial(0) is ShaderMaterial drawn && IsCharacterShader(drawn.Shader))
+        {
+            WantInstanceForm(drawn.Shader);
+            if (m.HasSeqUv)
+            {
+                WantSeqUvForm(drawn.Shader);
+                if (mi.GetParent()?.GetNodeOrNull<MeshInstance3D>(mi.Name + GlowSuffix)?.MaterialOverride is ShaderMaterial gm)
+                    WantSeqUvForm(gm.Shader);
+            }
+        }
         // SetNodeAlpha (NodeFade) turns blending on with the mesh's own NiAlphaProperty factors (SRCALPHA / INVSRCALPHA without
         // one, alphaanimation.cpp:478-545) and skips a material with an NiAlphaController of any kind (HasAlphaControllerProperty
         // :412, used at :497: a controller a kf sequence drives too) and a node flagged 0x400 (IS_PARTICLE_SYSTEM, FUN_14098dfc0 :392-395)

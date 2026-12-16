@@ -192,6 +192,20 @@ uniform bool lighting_e = false;
 uniform float alpha_ref = 0.5;
 // clip above / below / equal to alpha_ref (SCM_DEF_ALPHA_TEST_FUNC, D3D11ShaderConstantMap.cpp:3630-3687)
 uniform vec3 alpha_clip = vec3(0.0, 1.0, 0.0);
+#ifdef SEQ_UV
+// Per-instance 2x3 texture transform rows driven by a playing KF sequence's NiTextureTransformController evaluators
+// (ModelBuilder.SeqUvForm, ActorSeqEffects): base, glow, normal and gloss maps. Evaluated in fragment() so this form
+// adds zero varying slots and zero instance uniforms.
+uniform vec3 seq_base_r0 = vec3(1.0, 0.0, 0.0);
+uniform vec3 seq_base_r1 = vec3(0.0, 1.0, 0.0);
+uniform vec3 seq_glow_r0 = vec3(1.0, 0.0, 0.0);
+uniform vec3 seq_glow_r1 = vec3(0.0, 1.0, 0.0);
+uniform vec3 seq_normal_r0 = vec3(1.0, 0.0, 0.0);
+uniform vec3 seq_normal_r1 = vec3(0.0, 1.0, 0.0);
+uniform vec3 seq_gloss_r0 = vec3(1.0, 0.0, 0.0);
+uniform vec3 seq_gloss_r1 = vec3(0.0, 1.0, 0.0);
+vec2 seq_uv(vec2 uv, vec3 r0, vec3 r1) { return vec2(dot(r0, vec3(uv, 1.0)), dot(r1, vec3(uv, 1.0))); }
+#endif
 
 varying vec3 world_normal;
 varying vec3 world_pos;
@@ -394,10 +408,21 @@ vec3 ms2_rt_lin(vec3 c) {
 #endif
 
 void fragment() {
-#ifdef HAS_SEQ_FLIP
-	vec4 t = !has_tex ? vec4(1.0) : seq_flip_base >= 0.0 && (flip_maps & 1) != 0 ? texture(flip_base_tex, vec3(UV, seq_flip_base)) : texture(base_tex, UV);
+#ifdef SEQ_UV
+	vec2 base_uv = seq_uv(UV, seq_base_r0, seq_base_r1);
+	vec2 glow_uv = seq_uv(UV, seq_glow_r0, seq_glow_r1);
+	vec2 normal_uv = seq_uv(UV, seq_normal_r0, seq_normal_r1);
+	vec2 gloss_uv = seq_uv(UV, seq_gloss_r0, seq_gloss_r1);
 #else
-	vec4 t = !has_tex ? vec4(1.0) : texture(base_tex, UV);
+	vec2 base_uv = UV;
+	vec2 glow_uv = UV;
+	vec2 normal_uv = UV;
+	vec2 gloss_uv = UV;
+#endif
+#ifdef HAS_SEQ_FLIP
+	vec4 t = !has_tex ? vec4(1.0) : seq_flip_base >= 0.0 && (flip_maps & 1) != 0 ? texture(flip_base_tex, vec3(base_uv, seq_flip_base)) : texture(base_tex, base_uv);
+#else
+	vec4 t = !has_tex ? vec4(1.0) : texture(base_tex, base_uv);
 #endif
 	// The opacity (ModelMesh.Opacity): the material alpha, or the NiAlphaController's value in its place, or the vertex alpha
 	// where the vertex colour is the term the opacity is split from (NiStandardMaterial.cpp:4436-4450), times the base map's
@@ -432,7 +457,7 @@ void fragment() {
 	vec3 tg = normalize(world_tangent);
 	vec3 bn = normalize(world_binormal);
 	if (has_normal) {
-		vec3 m = texture(normal_tex, UV).rgb * 2.0 - 1.0;
+		vec3 m = texture(normal_tex, normal_uv).rgb * 2.0 - 1.0;
 		n = normalize(tg * m.x + bn * m.y + n * m.z);
 	}
 	vec3 cam_pos = INV_VIEW_MATRIX[3].xyz;
@@ -546,7 +571,7 @@ void fragment() {
 
 	vec3 spec = vec3(0.0);
 	if (specular_on) {
-		vec3 g = has_gloss ? texture(gloss_tex, UV).rgb : vec3(1.0);
+		vec3 g = has_gloss ? texture(gloss_tex, gloss_uv).rgb : vec3(1.0);
 		spec = spec_light * mat_specular * g;
 	}
 
@@ -565,7 +590,7 @@ void fragment() {
 	vec3 alb = lighting_e ? vec3(0.0) : dif_m * boost * t.rgb;
 	vec3 extra = spec;
 	if (has_glow && !(chaos_on > 0.5)) {
-		extra += texture(glow_tex, UV).rgb * glow_scale;
+		extra += texture(glow_tex, glow_uv).rgb * glow_scale;
 	}
 	vec3 full = (chr && !lighting_e ? emi + ambient * amb_m + diffuse * dif_m : emi) * boost * t.rgb;
 	vec3 sky = chr && !lighting_e ? (ambient * amb_m + sun_ambient * (1.0 - chr_i) * dif_m) * boost * t.rgb : vec3(0.0);
@@ -595,9 +620,9 @@ void fragment() {
 	// a chaos material applies no glow map (GLOWMAPCOUNT && !m_bChaos)
 	if (has_glow && !chaos) {
 #ifdef HAS_SEQ_FLIP
-		c += (seq_flip_glow >= 0.0 && (flip_maps & 2) != 0 ? texture(flip_glow_tex, vec3(UV, seq_flip_glow)).rgb : texture(glow_tex, UV).rgb) * glow_scale;
+		c += (seq_flip_glow >= 0.0 && (flip_maps & 2) != 0 ? texture(flip_glow_tex, vec3(glow_uv, seq_flip_glow)).rgb : texture(glow_tex, glow_uv).rgb) * glow_scale;
 #else
-		c += texture(glow_tex, UV).rgb * glow_scale;
+		c += texture(glow_tex, glow_uv).rgb * glow_scale;
 #endif
 	}
 	c += spec;
