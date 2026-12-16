@@ -22,7 +22,7 @@ public interface IOptionTab
     /// <summary>ASSlider minimum / maximum. A tab without sliders of its own ranges ignores it.</summary>
     void SetRange(string name, float minimum, float maximum) { }
     /// <summary>True when a slider on the current own page may have changed since the last read. Tabs that track
-    /// slider events return false while idle so per-frame <see cref="GameOptionPage.Update"/> avoids AVM2 calls.</summary>
+    /// slider events return false while idle so per-frame <see cref="OptionPage.Update"/> avoids AVM2 calls.</summary>
     bool TakeOwnSliderChanged() => true;
     int? GetSelectedIndex(string name);
     void SetSelectedIndex(string name, int index);
