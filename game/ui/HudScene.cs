@@ -6224,7 +6224,7 @@ public partial class HudScene : Node, IUiStageHost
         int? fieldId = live?.FieldId;
         var worn = (live != null ? live.Me : OfflineMe())?.Equips;
         if (slotRefreshStamp.Take(live?.SkillBook, hudModel.Player.SubJob, fieldId, worn)
-            | slotRefreshWorld == null | !ReferenceEquals(slotRefreshWorld.Jobs, jobs) | slotField == null)
+            || slotRefreshWorld == null || !ReferenceEquals(slotRefreshWorld.Jobs, jobs) || slotField == null)
         {
             slotRefreshWorld = QuickSlotWorld();
             return slotRefreshWorld;
