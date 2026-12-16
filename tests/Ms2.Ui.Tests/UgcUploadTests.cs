@@ -907,4 +907,32 @@ public class UgcUploadTests
         Assert.That(posted, Is.EqualTo(0));
         Assert.That(m.Locked, Is.False);
     }
+
+    [Test]
+    public void WriteStagedBytesSkipsWriteWhenCancelledAndPreservesNewerUploadFile()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "ms2_ugc_staged_" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(dir);
+            string path = Path.Combine(dir, "upload.m2u");
+            var gate = new object();
+            int gen = 1;
+            byte[] newer = { 0x78, 0x9c, 0x22, 0x33 };
+            byte[] stale = { 0x78, 0x9c, 0x99, 0x88 };
+
+            // Current generation writes cleanly
+            Assert.That(UgcUploadFormat.WriteStagedBytes(gate, () => Volatile.Read(ref gen) != 1, newer, path, 0x55), Is.EqualTo(0));
+            Assert.That(File.ReadAllBytes(path), Is.EqualTo(newer));
+
+            // After cancel bumps generation, a stale worker skips the write and never overwrites the shared file
+            lock (gate) Interlocked.Increment(ref gen);
+            Assert.That(UgcUploadFormat.WriteStagedBytes(gate, () => Volatile.Read(ref gen) != 1, stale, path, 0x55), Is.EqualTo(0xd));
+            Assert.That(File.ReadAllBytes(path), Is.EqualTo(newer));
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, true);
+        }
+    }
 }

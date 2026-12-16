@@ -83,6 +83,12 @@ public class UgcFileSiteTests
         Assert.That(Block(svc, "static Texture2D Load("), Does.Contain("string g = UnderUgc(dir + name);").And.Contain("if (g == null) return null;"));
         Assert.That(Block(svc, "void Fetch("), Does.Contain("string targetGlobal = UnderUgc(dir + name);")
             .And.Contain("if (part == null || targetGlobal == null || UnderUgc(part) == null) { done(false); return; }"));
+        Assert.That(Block(svc, "public static void PrepareUgcUploadAsync("), Does.Contain("UgcFileService.GlobalUnderRoot(")
+            .And.Contain("Volatile.Read(ref svc.uploadGen)"));
+        Assert.That(Block(svc, "void CancelAllUploads("), Does.Contain("uploadPrepares.Clear();")
+            .And.Contain("uploadPrepares.Count == 0")
+            .And.Contain("Interlocked.Increment(ref uploadGen)"));
+        Assert.That(svc, Does.Contain("UgcUploadFormat.WriteStagedBytes(uploadWriteGate, () => UploadCancelled(gen)"));
     }
 
     [Test]

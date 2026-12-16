@@ -326,6 +326,7 @@ public sealed partial class ProfileImageService : Node
         }
         for (int i = fileReads.Count - 1; i >= 0; i--)
         {
+            if (i >= fileReads.Count) { i = fileReads.Count; continue; }
             var (work, then) = fileReads[i];
             if (!work.IsCompleted) continue;
             fileReads.RemoveAt(i);
@@ -334,6 +335,7 @@ public sealed partial class ProfileImageService : Node
         }
         for (int i = uploadPrepares.Count - 1; i >= 0; i--)
         {
+            if (i >= uploadPrepares.Count) { i = uploadPrepares.Count; continue; }
             var (work, then) = uploadPrepares[i];
             if (!work.IsCompleted) continue;
             uploadPrepares.RemoveAt(i);
@@ -354,8 +356,12 @@ public sealed partial class ProfileImageService : Node
         instance.SetProcess(true);
     }
 
+    readonly object uploadWriteGate = new();
+
+    bool UploadCancelled(int gen) => System.Threading.Volatile.Read(ref uploadGen) != gen;
+
     sealed record UploadPrepareJob(
-        int Kind, bool IsCn, int TextureSize,
+        int Gen, int Kind, bool IsCn, int TextureSize,
         Ms2.Ui.Hud.UgcUser User, long Uid, string Name, int UploadType, Ms2.Ui.Hud.IUgcViewer Viewer,
         string SrcGlobal, string DstGlobal, string DstClientPath, string M2uGlobal,
         string CaptureClientPath, string CaptureGlobal, string IconGlobal);
@@ -418,16 +424,18 @@ public sealed partial class ProfileImageService : Node
             iconGlobal = UgcFileService.GlobalUnderRoot(Ms2.Ui.Hud.UgcManager.UploadIconPath);
         }
 
-        var job = new UploadPrepareJob(
-            ctrl.Kind, isCn, size, ctrl.User, ctrl.Uid, ctrl.Name, ctrl.UploadType, ctrl.Viewer,
-            srcGlobal, dstGlobal, dstClient, m2uGlobal, captureFile ?? "", capGlobal, iconGlobal);
         var svc = instance;
+        int gen = System.Threading.Volatile.Read(ref svc.uploadGen);
+        var job = new UploadPrepareJob(
+            gen, ctrl.Kind, isCn, size, ctrl.User, ctrl.Uid, ctrl.Name, ctrl.UploadType, ctrl.Viewer,
+            srcGlobal, dstGlobal, dstClient, m2uGlobal, captureFile ?? "", capGlobal, iconGlobal);
         svc.uploadPrepares.Add((System.Threading.Tasks.Task.Run(() => svc.PrepareUploadOffThread(job)), done));
         svc.SetProcess(true);
     }
 
     Ms2.Ui.Hud.UgcPrepareOutcome PrepareUploadOffThread(UploadPrepareJob job)
     {
+        if (UploadCancelled(job.Gen)) return new Ms2.Ui.Hud.UgcPrepareOutcome(0xd, "", null);
         int r;
         if (job.Kind is 1 or 2 or Ms2.Ui.Hud.UgcManager.BannerKind or 7)
         {
@@ -444,10 +452,11 @@ public sealed partial class ProfileImageService : Node
             {
                 r = DecodeResizeRgbaOffThread(job.SrcGlobal, job.TextureSize, out var rgba, out int w, out int h);
                 if (r != 0) return new Ms2.Ui.Hud.UgcPrepareOutcome(r, "", null);
+                if (UploadCancelled(job.Gen)) return new Ms2.Ui.Hud.UgcPrepareOutcome(0xd, "", null);
                 r = Ms2.Ui.Hud.UgcUploadFormat.EncodeDxt5Dds(rgba.AsSpan(0, w * h * 4), w, h, out payload);
                 if (r != 0) return new Ms2.Ui.Hud.UgcPrepareOutcome(r, "", null);
             }
-            r = WriteM2uOffThread(payload, job.M2uGlobal);
+            r = WriteM2uOffThread(job.Gen, payload, job.M2uGlobal);
             if (r != 0) return new Ms2.Ui.Hud.UgcPrepareOutcome(r, "", null);
         }
         else if (job.Kind == Ms2.Ui.Hud.UgcManager.BlueprintKind)
@@ -456,7 +465,7 @@ public sealed partial class ProfileImageService : Node
             if (job.DstGlobal.Length == 0) return new Ms2.Ui.Hud.UgcPrepareOutcome(0x4a, "", null);
             r = DecodeResizePngOffThread(job.SrcGlobal, Ms2.Ui.Hud.UgcUploadFormat.BannerMaxWidth, Ms2.Ui.Hud.UgcUploadFormat.BannerMaxHeight, fitBanner: true, out var png);
             if (r != 0) return new Ms2.Ui.Hud.UgcPrepareOutcome(r, "", null);
-            r = WriteBytesOffThread(png, job.DstGlobal, 0x49);
+            r = WriteBytesOffThread(job.Gen, png, job.DstGlobal, 0x49);
             if (r != 0) return new Ms2.Ui.Hud.UgcPrepareOutcome(r, "", null);
         }
         else
@@ -465,16 +474,16 @@ public sealed partial class ProfileImageService : Node
             if (job.DstGlobal.Length == 0) return new Ms2.Ui.Hud.UgcPrepareOutcome(0x49, "", null);
             r = DecodeResizePngOffThread(job.SrcGlobal, Ms2.Ui.Hud.UgcUploadFormat.IconSize, Ms2.Ui.Hud.UgcUploadFormat.IconSize, fitBanner: false, out var png);
             if (r != 0) return new Ms2.Ui.Hud.UgcPrepareOutcome(r, "", null);
-            r = WriteBytesOffThread(png, job.DstGlobal, 0x49);
+            r = WriteBytesOffThread(job.Gen, png, job.DstGlobal, 0x49);
             if (r != 0) return new Ms2.Ui.Hud.UgcPrepareOutcome(r, "", null);
         }
 
         // FUN_1418a3db0 (@0x1418a3db0, ugcviewerequip.cpp:1528): chained 48x48 icon upload when capture exists
         Ms2.Ui.Hud.UgcUploadCtrl chained = null;
-        if (job.CaptureGlobal.Length > 0 && job.IconGlobal.Length > 0 && System.IO.File.Exists(job.CaptureGlobal))
+        if (!UploadCancelled(job.Gen) && job.CaptureGlobal.Length > 0 && job.IconGlobal.Length > 0 && System.IO.File.Exists(job.CaptureGlobal))
         {
             int ir = DecodeResizePngOffThread(job.CaptureGlobal, Ms2.Ui.Hud.UgcUploadFormat.IconSize, Ms2.Ui.Hud.UgcUploadFormat.IconSize, fitBanner: false, out var iconPng);
-            if (ir == 0 && WriteBytesOffThread(iconPng, job.IconGlobal, 0x49) == 0)
+            if (ir == 0 && WriteBytesOffThread(job.Gen, iconPng, job.IconGlobal, 0x49) == 0)
             {
                 var iconFile = new Ms2.Ui.Hud.UgcUploadFile();
                 iconFile.Set(job.CaptureClientPath, "upload_i.png", 0, 0);
@@ -491,7 +500,7 @@ public sealed partial class ProfileImageService : Node
                 };
             }
         }
-        return new Ms2.Ui.Hud.UgcPrepareOutcome(0, job.DstClientPath, chained);
+        return new Ms2.Ui.Hud.UgcPrepareOutcome(UploadCancelled(job.Gen) ? 0xd : 0, job.DstClientPath, chained);
     }
 
     static bool ReadUploadSourceImage(string srcGlobal, out byte[] bytes, out Ms2.Ui.Hud.UgcImageInfo.Kind kind)
@@ -558,24 +567,16 @@ public sealed partial class ProfileImageService : Node
         }
     }
 
-    static int WriteBytesOffThread(byte[] data, string dstGlobal, int failCode)
-    {
-        try
-        {
-            if (System.IO.File.Exists(dstGlobal)) System.IO.File.Delete(dstGlobal);
-            System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(dstGlobal)!);
-            System.IO.File.WriteAllBytes(dstGlobal, data);
-            return 0;
-        }
-        catch (Exception) { return failCode; }
-    }
+    int WriteBytesOffThread(int gen, byte[] data, string dstGlobal, int failCode) =>
+        Ms2.Ui.Hud.UgcUploadFormat.WriteStagedBytes(uploadWriteGate, () => UploadCancelled(gen), data, dstGlobal, failCode);
 
-    static int WriteM2uOffThread(byte[] raw, string m2uGlobal)
+    int WriteM2uOffThread(int gen, byte[] raw, string m2uGlobal)
     {
+        if (UploadCancelled(gen)) return 0xd;
         try
         {
             var m2u = Ms2.Ui.Hud.UgcUploadFormat.CompressZlib(raw);
-            return WriteBytesOffThread(m2u, m2uGlobal, 0x55);
+            return WriteBytesOffThread(gen, m2u, m2uGlobal, 0x55);
         }
         catch (Exception) { return 0x55; }
     }
@@ -832,17 +833,18 @@ public sealed partial class ProfileImageService : Node
     readonly HashSet<HttpRequest> uploadRequests = new();
     int uploadGen;
 
-    /// <summary>Cancels all in-flight UGC upload POST requests, drops pending off-thread file reads, and invalidates pending retry timers (logout, server switch, quit).</summary>
+    /// <summary>Cancels all in-flight UGC upload POST requests, drops pending off-thread file reads and upload prepares, and invalidates pending retry timers (logout, server switch, quit).</summary>
     public static void CancelUploads() => instance?.CancelAllUploads();
 
     void CancelAllUploads()
     {
-        uploadGen++;
+        lock (uploadWriteGate) System.Threading.Interlocked.Increment(ref uploadGen);
         fileReads.Clear();
+        uploadPrepares.Clear();
         foreach (var h in uploadRequests)
             if (IsInstanceValid(h)) { h.CancelRequest(); h.QueueFree(); }
         uploadRequests.Clear();
-        if (decoding.Count == 0 && fileReads.Count == 0) SetProcess(false);
+        if (decoding.Count == 0 && fileReads.Count == 0 && uploadPrepares.Count == 0) SetProcess(false);
     }
 
     /// <summary>
@@ -854,13 +856,13 @@ public sealed partial class ProfileImageService : Node
     {
         var url = Images.UploadUrl;
         if (instance == null || url == null) return false;
-        instance.Post(url, body, 3, instance.uploadGen, (_, text) => done(text));
+        instance.Post(url, body, 3, System.Threading.Volatile.Read(ref instance.uploadGen), (_, text) => done(text));
         return true;
     }
 
     void Post(string url, byte[] body, int tries, int gen, Action<int, string> done)
     {
-        if (gen != uploadGen || !IsInsideTree()) { body = null; return; }
+        if (gen != System.Threading.Volatile.Read(ref uploadGen) || !IsInsideTree()) { body = null; return; }
         var http = new HttpRequest { Timeout = 20, BodySizeLimit = MaxReplySize, UseThreads = true };
         uploadRequests.Add(http);
         AddChild(http);

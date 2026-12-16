@@ -94,6 +94,29 @@ public static class UgcUploadFormat
         return 0;
     }
 
+    /// <summary>
+    /// Writes staged upload bytes to <paramref name="dstPath"/> under <paramref name="writeGate"/> only if
+    /// <paramref name="cancelled"/> is false, preventing a cancelled background worker from overwriting or racing
+    /// with a newer upload's shared staging file (e.g. upload.m2u / upload_i.png). Returns 0 on write, 0xd when
+    /// cancelled, or <paramref name="failCode"/> on I/O error.
+    /// </summary>
+    public static int WriteStagedBytes(object writeGate, Func<bool> cancelled, ReadOnlySpan<byte> data, string dstPath, int failCode)
+    {
+        lock (writeGate)
+        {
+            if (cancelled()) return 0xd;
+            try
+            {
+                if (File.Exists(dstPath)) File.Delete(dstPath);
+                Directory.CreateDirectory(Path.GetDirectoryName(dstPath)!);
+                using var fs = File.Create(dstPath);
+                fs.Write(data);
+                return 0;
+            }
+            catch (Exception) { return failCode; }
+        }
+    }
+
     /// <summary>CUgcCompress::DoCompress (@0x141869e90, ugcmanager_1.cpp:284-330): standard RFC 1950 zlib deflate stream.</summary>
     public static byte[] CompressZlib(ReadOnlySpan<byte> raw)
     {
