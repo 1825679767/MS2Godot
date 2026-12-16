@@ -332,6 +332,35 @@ public class GameOptionTests
         Assert.That(c.GetText("m_devicename"), Is.EqualTo("Test GPU"));
     }
 
+    /// <summary>When the Experimental page grows past 524px, BuildOwnTab sizes the dynamic GameOptionTab so
+    /// GameOptionTab.scrollBarEnable() activates m_scrollBar and scrolling reaches the bottom Chat options.</summary>
+    [Test]
+    [GameData]
+    public void ExperimentalTabEnablesScrollbarAndScrollsToChatSection()
+    {
+        var (h, host) = Load(0, setup: x => x.Dialog.AddOwnPage(new ExperimentalOptionPage(new Store())));
+        var option = h.Get(h.Entity, "m_option");
+        h.Set(option, "selectedIndex", 5);
+        h.Invoke(h.Entity, "onOption", (object)null);
+        for (int i = 0; i < 5; i++) h.Player.Tick();
+
+        var tab = host.Movie.OwnTab;
+        Assert.That(tab, Is.Not.Null);
+        Assert.That(Rt.ToNumber(h.Get(tab, "height")), Is.GreaterThan(524), "tab height exceeds 524px");
+        var sb = h.Get(h.Entity, "m_scrollBar");
+        Assert.That(Rt.ToBoolean(h.Get(sb, "enabled")), Is.True, "m_scrollBar enabled for overflowing Experimental tab");
+        h.Set(sb, "position", 1000.0);
+        double maxPos = Rt.ToNumber(h.Get(sb, "position"));
+        Assert.That(maxPos, Is.GreaterThan(0), "m_scrollBar has positive scroll range");
+        for (int i = 0; i < 3; i++) h.Player.Tick();
+
+        double tabY = Rt.ToNumber(h.Get(tab, "y"));
+        var lastBox = h.Invoke(h.Entity, "getTabChild", "m_chatLogFile", -1);
+        double visibleY = tabY + Rt.ToNumber(h.Get(lastBox, "y"));
+        Assert.That(visibleY, Is.InRange(0, 500), "scrolling brings the last Chat checkbox inside the viewport");
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+
     /// <summary>At login and character select (simple mode) the movie's setLobbyTab keeps only the client's buttons 1, 2
     /// and 4 usable; our page holds graphics settings like Graphics, so its button stays usable and opens its tab.</summary>
     [TestCase(0x6200009)]
