@@ -163,6 +163,41 @@ public partial class Player : CharacterBody3D
         Weapons is { WeaponsHeld: true, HasAction: true });
     /// <summary>The last controller move touched something below (NXCC_COLLISION_DOWN).</summary>
     public bool Grounded => (nxHit & NxController.Hit.Down) != 0;
+
+    // ---- the "smooth stair steps" option (Settings.StairSmooth, ours): the drawn model and the camera target over a step
+    Ms2.Formats.World.StairSmooth stairSmooth;
+    Node3D stairNode;
+    float stairLastY, stairShown;
+    bool stairWasGrounded;
+
+    /// <summary>Where the own pc is drawn: the body's position raised by the stair smoothing's offset (Settings.StairSmooth,
+    /// 0 when off); the follow camera looks here. The body, its collision and the position sent to the server stay at
+    /// GlobalPosition.</summary>
+    public Vector3 ShownPosition => GlobalPosition + new Vector3(0, stairShown, 0);
+
+    /// <summary>The stair smoothing's height offset now (0 when off or settled).</summary>
+    public float StairOffset => stairShown;
+
+    /// <summary>The stair smoothing's frame, after the step's move: the body's height change feeds the filter when it stood
+    /// on the ground before and after the frame; its offset moves the drawn root (the mount's while riding) and nothing else.
+    /// The root's local position is set only when the offset changed.</summary>
+    void StairSmoothFrame(float dt)
+    {
+        var node = Mount?.Visual ?? Visual;
+        float y = GlobalPosition.Y;
+        bool g = Grounded;
+        if (!ReferenceEquals(node, stairNode)) { stairSmooth.Reset(); stairNode = node; stairShown = float.NaN; }
+        else if (Settings.StairSmooth) stairSmooth.Step(y - stairLastY, dt, stairWasGrounded && g);
+        else stairSmooth.Reset();
+        stairLastY = y;
+        stairWasGrounded = g;
+        // a settled offset snaps to 0 so a flat walk sets nothing
+        float off = Math.Abs(stairSmooth.Offset) < 0.01f ? 0 : stairSmooth.Offset;
+        if (node == null) { stairShown = 0; return; }
+        if (off == stairShown) return;
+        stairShown = off;
+        node.Position = new Vector3(0, off, 0);
+    }
     /// <summary>The last landing's drop (the height the client sends in StateFallDamage; the server applies damage).</summary>
     public float LastFallHeight { get; private set; }
     public event Action<float> FallDamageHeight;
@@ -829,6 +864,7 @@ public partial class Player : CharacterBody3D
 
         StateSync(dt);                                   // the state sync and, offline, the server's out-of-bounds return
         PoseRideBox();
+        StairSmoothFrame(dt);
     }
 
     /// <summary>Unk_PCMove::UpdateMoveDirection: releasing one key of a diagonal keeps the diagonal for 50 ms. The crisp

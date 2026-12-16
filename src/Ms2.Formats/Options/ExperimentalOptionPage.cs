@@ -853,6 +853,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 "Feet stay on steps running down. Applies at once.", true),
             B("ceiling_bump", "m_ceilingBump", "Bounce off low ceilings",
                 "A jump under a ceiling falls at once. Applies at once.", false),
+            B("stair_smooth", "m_stairSmooth", "Smooth stair steps",
+                "The model and camera glide over steps; collision is unchanged. Applies at once.", true),
         }),
 
         // ---- Interface (InterfaceOptionPage) ----

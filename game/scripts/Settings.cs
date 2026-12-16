@@ -1714,6 +1714,17 @@ public static class Settings
     }
     static bool? ceilingBump;
 
+    /// <summary>When true (default), the own pc's model and the follow camera's target go over a stair step along a smooth
+    /// curve instead of jumping its height in one frame (not in the original client; Ms2.Formats.World.StairSmooth). Visual
+    /// only: the body, its collision and the position sent to the server are untouched. [movement] stair_smooth in local.cfg
+    /// or user://settings.cfg; false is the original.</summary>
+    public static bool StairSmooth
+    {
+        get => stairSmooth ??= CfgBool("movement", "stair_smooth", true);
+        set => stairSmooth = value;
+    }
+    static bool? stairSmooth;
+
     /// <summary>Whether enemy ground AoE telegraphs (OwnerKind 5/6, onGround) project onto stepped terrain with a
     /// detonation fill ring ([combat] aoe_telegraph_projection in local.cfg or user://settings.cfg;
     /// MS2_AOE_TELEGRAPH_PROJECTION overrides; off by default).</summary>

@@ -273,7 +273,7 @@ public class GameOptionDialogTests
                     or "tts" or "tts_notices" or "tts_chat" or "readable_font" or "reduce_flashing"
                     or "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file"
                     or "screenshot_png" or "original_hit_shake" or "quick_prop_fade" or "smooth_camera_switch" or "smooth_camera_cuts" or "mount_glide_camera" or "instant_hit_feedback" or "buff_expiring_pulse" or "damage_number_spread"
-                    or "aoe_telegraph_projection" or "ground_snap" or "ceiling_bump"
+                    or "aoe_telegraph_projection" or "ground_snap" or "ceiling_bump" or "stair_smooth"
                     or CombatOptions.QuickslotUnusableCuesKey or CombatOptions.InactiveBarCooldownsKey
                     or MovementOptions.OppositeKeysLastWinsKey or MovementOptions.CrispDiagonalReleaseKey
                     or MovementOptions.OriginalStickDeadzoneKey
@@ -820,6 +820,30 @@ public class GameOptionDialogTests
         d.ResetPages(1);
         d.Call("OnSave");
         Assert.That(store.Saves, Is.EqualTo(new[] { "ceiling_bump=False" }));
+    }
+
+    /// <summary>The Movement section's stair smoothing is on by default (visual only: the body and its collision are
+    /// untouched); off is the original, where the model jumps each step's height in one frame.</summary>
+    [Test]
+    public void CameraTabIncludesStairSmoothInMovementGroupDefaultOn()
+    {
+        var store = new Store();
+        var (d, h, _, _) = OpenWithOwn(13, store);
+        var cam = d.ExtrasOf(OwnOptionTab.Camera);
+        d.Call("OnOpenTab", 1);
+        d.Call("OnTabInit", 1);
+        Assert.That(ExperimentalOptionPage.Sections.Any(s => s.Header == "Movement" && s.Options.Any(o => o.Key == "stair_smooth")), Is.True);
+        Assert.That(ExperimentalOptionPage.DefaultOf("stair_smooth"), Is.True);
+        Assert.That(cam.Has("stair_smooth"), Is.True);
+        Assert.That(cam.Value("stair_smooth"), Is.True);
+        Assert.That(h.T.Selected["m_stairSmooth"], Is.True);
+        h.T.Selected["m_stairSmooth"] = false;
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EqualTo(new[] { "stair_smooth=False" }));
+        store.Saves.Clear();
+        d.ResetPages(1);
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EqualTo(new[] { "stair_smooth=True" }));
     }
 
     [Test]
@@ -2435,6 +2459,7 @@ public class GameOptionDialogTests
             ["mount_glide_camera"] = OwnOptionTab.Camera,
             ["ground_snap"] = OwnOptionTab.Camera,
             ["ceiling_bump"] = OwnOptionTab.Camera,
+            ["stair_smooth"] = OwnOptionTab.Camera,
             // Interface
             ["ui_scale"] = OwnOptionTab.Interface,
             ["hud_max_aspect"] = OwnOptionTab.Interface,
