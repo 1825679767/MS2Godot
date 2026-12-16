@@ -522,6 +522,7 @@ namespace Ms2.Avm2.Flash
                             removedAt[cur.Depth] = cur;
                             removedNext[cur] = idx + 1 < mc.Children.Count ? mc.Children[idx + 1] : null;
                             mc.RemoveChildInternal(cur, true);
+                            AsDisplayObject.MarkUnloaded(cur);
                             KeepSpare(mc, pl, cur);
                         }
                     }
@@ -563,6 +564,7 @@ namespace Ms2.Avm2.Flash
             ApplyPlacement(s, pl, initial: true);
             PlaceChild(mc, s);
             s.Parent = mc;
+            s.Unloaded = false;
             return s;
         }
 
@@ -628,7 +630,7 @@ namespace Ms2.Avm2.Flash
             {
                 // going back: placements first shown after the target frame go; ones shown before it are kept or rebuilt
                 foreach (var (pl, o) in mc.Live.ToList())
-                    if (!AliveAt(pl, f) || J.Iv(pl["first"]) > f) { mc.Live.Remove(pl); if (o.Parent == mc) { mc.RemoveChildInternal(o, true); KeepSpare(mc, pl, o); } }
+                    if (!AliveAt(pl, f) || J.Iv(pl["first"]) > f) { mc.Live.Remove(pl); if (o.Parent == mc) { mc.RemoveChildInternal(o, true); AsDisplayObject.MarkUnloaded(o); KeepSpare(mc, pl, o); } }
             }
             BuildFrame(mc, f);
             MarkScript(mc);
@@ -907,6 +909,7 @@ namespace Ms2.Avm2.Flash
             foreach (var c in loader.Children.ToList())
             {
                 loader.RemoveChildInternal(c, true);
+                AsDisplayObject.MarkUnloaded(c);
                 if (dropAll) StopContent(c);
                 if (movieRoots.Remove(c, out var key) && --movieUsers[key] == 0)
                 {
@@ -1080,7 +1083,7 @@ namespace Ms2.Avm2.Flash
                         try
                         {
                             foreach (var (pl, ch) in wrapBuf)
-                                if (J.Iv(pl["first"]) > 0) { mc.Live.Remove(pl); if (ch.Parent == mc) { mc.RemoveChildInternal(ch, true); KeepSpare(mc, pl, ch); } }
+                                if (J.Iv(pl["first"]) > 0) { mc.Live.Remove(pl); if (ch.Parent == mc) { mc.RemoveChildInternal(ch, true); AsDisplayObject.MarkUnloaded(ch); KeepSpare(mc, pl, ch); } }
                         }
                         finally { wrapBuf.Clear(); }
                     }
@@ -1973,31 +1976,63 @@ namespace Ms2.Avm2.Flash
             Hover(covered ? null : MouseTarget(MouseX, MouseY));
         }
 
-        /// <summary>The mouse's top-most entity becomes t: mouseOut and rollOut up from the old one, then mouseOver and
-        /// rollOver down to the new one.</summary>
+        /// <summary>
+        /// The mouse's top-most entity becomes t: MovieRoot::GenerateMouseEvents' roll over/out block (sfr_as3_17.cpp:7072-7109,
+        /// :7194-7251). The mouse state keeps a rollover stack, the objects that got rollOver and no rollOut yet, outermost
+        /// first. The active (last) entity counts as none for mouseOut / relatedObject once unloaded (:7023-7024: timeline
+        /// removal or Loader.unload, sfr_gfx_06.cpp:900-910; AS3 removeChild does not set Mask_Unloaded, sfr_as3_18.cpp:3367-3399),
+        /// while leaving to empty stage or a covering movie (t == null) still enters the rollOut block whenever over != null so
+        /// stacked ancestors roll out and over is cleared (:7275). On a change, each stacked object from the innermost that is
+        /// not t nor an ancestor of it gets rollOut and leaves the stack, the first that is ends the walk; then the active entity
+        /// gets mouseOut. Unless t is stacked, rollOver runs from t up to the stage (not the stage) until the object below the
+        /// old top of the stack, each pushed in under the inner ones; then t gets mouseOver. No change and no entity: the stack
+        /// is cleared without events (:7248-7251).
+        /// The stack, not the old entity's parents, says what rolls out: a rollOver listener that swaps the child under the
+        /// pointer (gotoAndPlay("over") on a timeline whose next frame holds another instance) leaves the old child off the
+        /// display list, and its parents still get their rollOut when the mouse leaves them.
+        /// </summary>
         void Hover(AsInteractiveObject t)
         {
-            // a change of the top-most entity sets IsMouseInsideEntityLast (sfr_as3_17.cpp:7246), after the drag block cleared
-            // it for the change (:7060-7068): only a release in the same call sees it cleared (MouseButton)
+            var active = over is { Unloaded: false } ? over : null;
             if (t != over)
             {
+                // a change of the top-most entity sets IsMouseInsideEntityLast (sfr_as3_17.cpp:7246), after the drag block
+                // cleared it for the change (:7060-7068): only a release in the same call sees it cleared (MouseButton)
                 mouseInsideEntityLast = true;
-                var old = over; over = t;
-                if (old != null) { MouseEv(old, "mouseOut", t); for (var o = (AsDisplayObject)old; o != null && !Contains(o, t); o = o.Parent) if (o is AsInteractiveObject io) MouseEv(io, "rollOut", t); }
+                over = t;
+                int i = rollOvers.Count - 1;
+                for (; i >= 0; i--)
+                {
+                    var o = rollOvers[i];
+                    if (t != null && Contains(o, t)) break;
+                    MouseEv(o, "rollOut", t);
+                }
+                rollOvers.RemoveRange(i + 1, rollOvers.Count - i - 1);
+                if (active != null) MouseEv(active, "mouseOut", t);
                 if (t != null)
                 {
-                    MouseEv(t, "mouseOver", old);
-                    // the rollOver chain is fixed before its events run (a listener may move the objects): a rented copy
-                    int n = 0;
-                    for (var o = (AsDisplayObject)t; o != null && !Contains(o, old); o = o.Parent) if (o is AsInteractiveObject) n++;
-                    var chain = System.Buffers.ArrayPool<AsInteractiveObject>.Shared.Rent(n);
-                    n = 0;
-                    for (var o = (AsDisplayObject)t; o != null && !Contains(o, old); o = o.Parent) if (o is AsInteractiveObject io) chain[n++] = io;
-                    try { for (int i = n - 1; i >= 0; i--) MouseEv(chain[i], "rollOver", old); }
-                    finally { Array.Clear(chain, 0, n); System.Buffers.ArrayPool<AsInteractiveObject>.Shared.Return(chain); }
+                    if (!Stacked(t))
+                    {
+                        // the walk reads each parent after the object's rollOver ran (a listener that removes it ends the walk)
+                        int idx = rollOvers.Count;
+                        for (var o = (AsDisplayObject)t; o != null && o != Stage; o = o.Parent)
+                        {
+                            if (idx != 0 && rollOvers[idx - 1] == o) break;
+                            if (o is not AsInteractiveObject io) continue;
+                            MouseEv(io, "rollOver", active);
+                            rollOvers.Insert(idx, io);
+                        }
+                    }
+                    MouseEv(t, "mouseOver", active);
                 }
             }
+            else if (t == null) rollOvers.Clear();
         }
+
+        /// <summary>MouseState's rollover stack (<see cref="Hover"/>), outermost first; reused, so a mouse move allocates nothing.</summary>
+        readonly List<AsInteractiveObject> rollOvers = new();
+
+        bool Stacked(AsInteractiveObject t) { foreach (var o in rollOvers) if (o == t) return true; return false; }
 
         static bool Contains(AsDisplayObject a, AsDisplayObject b) { for (var o = b; o != null; o = o.Parent) if (o == a) return true; return false; }
 
