@@ -323,7 +323,8 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     public int Spawn(string effect, Xform at, bool always, int randomIndex, int casterKind, bool danger, EffectOpacityGroup opacityGroup)
     {
         int h = nextHandle;
-        var nodes = Play(effect, at, true, h, null, casterKind, (uint)randomIndex, danger: danger, opacityGroup: opacityGroup);
+        var nodes = Play(effect, at, true, h, null, casterKind, (uint)randomIndex, danger: danger, opacityGroup: opacityGroup,
+            suppressOnGround: projector != null && projector.HasRegion(randomIndex));
         if (nodes == null) return 0;
         nextHandle++;
         kept[h] = nodes;
@@ -574,7 +575,8 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     /// false without one, so CreateEffect makes nothing and the part does not count); it has no view test.</summary>
     List<Node3D> Play(string xml, Xform at, bool keep, int handle, Node3D actor = null,
         int casterKind = Ms2.Audio.SoundMusicEffectState.CasterSystem, uint randomIndex = 0, bool noCull = false,
-        LightningPoints points = null, bool ownerHidden = false, bool danger = false, EffectOpacityGroup opacityGroup = EffectOpacityGroup.Full)
+        LightningPoints points = null, bool ownerHidden = false, bool danger = false, EffectOpacityGroup opacityGroup = EffectOpacityGroup.Full,
+        bool suppressOnGround = false)
     {
         var all = table.Get(xml);
         if (all == null) return null;
@@ -829,7 +831,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
                 {
                     fx.Transform = EffectGround.OnGround(Transform3D.Identity, this, FieldBuilder.ToGodotPoint(at.Compose(local).T));
                     fx.SetOnGround(true, Transform3D.Identity);
-                    if (keep && projector != null && projector.HasRegion((int)randomIndex)) fx.Visible = false;
+                    if (suppressOnGround) fx.Visible = false;
                 }
                 AddChild(fx);
             }
