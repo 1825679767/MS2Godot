@@ -67,6 +67,20 @@ public partial class HudTests
         Assert.That((PageIndex(hA2), PageLabel(hA2), RowCount(hA2)), Is.EqualTo((1, "2", 2)), "reopen after field move restores page 2");
         Assert.That(hA2.RT.Errors, Is.Empty);
 
+        // Teardown after LiveSession clears entry (CharacterId() == 0 on HudScene._ExitTree) still saves under the loaded character id
+        long liveCharId = 3003;
+        var cC = new QuestGuideController { Table = t, State = state, CharacterId = () => liveCharId, SavedPages = savedPages };
+        var hC = Load(cC, model);
+        hC.Invoke("onClickNextPage", (object)null);
+        Assert.That(PageIndex(hC), Is.EqualTo(1));
+        liveCharId = 0;
+        cC.SavePageIndex();
+        Assert.That(savedPages[3003], Is.EqualTo(1), "saves under the loaded character id when session entry is already cleared");
+        liveCharId = 3003;
+        var cC2 = new QuestGuideController { Table = t, State = state, CharacterId = () => liveCharId, SavedPages = savedPages };
+        var hC2 = Load(cC2, model);
+        Assert.That((PageIndex(hC2), PageLabel(hC2)), Is.EqualTo((1, "2")), "re-entering same character restores saved page");
+
         // Character B starts on page 0 without overwriting character A's saved page
         var cB = Make(2002);
         var hB = Load(cB, model);

@@ -132,10 +132,19 @@ public sealed class QuestGuideController : UiController
         if (!Loaded) return;
         int page = (int)Rt.ToInt32(Host.Get(Host.Entity, "m_pageIndex"));
         if (page < 0) page = 0;
-        Pages[CharacterId()] = page;
+        Pages[ResolveCharacterId()] = page;
     }
 
-    int SavedPageIndex() => Pages.TryGetValue(CharacterId(), out int page) && page > 0 ? page : 0;
+    int SavedPageIndex() => Pages.TryGetValue(ResolveCharacterId(), out int page) && page > 0 ? page : 0;
+
+    long ResolveCharacterId()
+    {
+        long id = CharacterId();
+        if (id != 0) loadedCharacterId = id;
+        return id != 0 ? id : loadedCharacterId;
+    }
+
+    long loadedCharacterId;
 
     IDictionary<long, int> Pages => SavedPages ??= new Dictionary<long, int>();
 
