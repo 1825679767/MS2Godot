@@ -119,12 +119,12 @@ public partial class HudScene
         if (partyBook == null) return;
         if (live != null) live.PartyWindowOpen = () => PartyWindowOpen;
         if (live != null) WatchClubs(live);
-        Action opened = () => { OpenParty(); PartyDpsOnEntry(); };
-        Action closed = () => { if (PartyWindowOpen) party.Close(); };
-        Action<PartyMember> added = m => { if (PartyWindowOpen) party.AddMember(m); };
-        Action<PartyMember> removed = m => { if (PartyWindowOpen) party.RemoveMember(m); };
+        Action opened = () => { OpenParty(); PartyDpsOnEntry(); UpdateDiscordPresence(); };
+        Action closed = () => { if (PartyWindowOpen) party.Close(); UpdateDiscordPresence(); };
+        Action<PartyMember> added = m => { if (PartyWindowOpen) party.AddMember(m); UpdateDiscordPresence(); };
+        Action<PartyMember> removed = m => { if (PartyWindowOpen) party.RemoveMember(m); UpdateDiscordPresence(); };
         Action<PartyMember, int> updated = (m, f) => { if (PartyWindowOpen) party.UpdateMember(m, f); };
-        Action refreshed = () => { if (PartyWindowOpen) party.RefreshAllMembers(); };
+        Action refreshed = () => { if (PartyWindowOpen) party.RefreshAllMembers(); UpdateDiscordPresence(); };
         Action<PartyMember, PartyMember> chief = (o, n) => { if (PartyWindowOpen) party.ChangeChief(o, n); };
         // CPartyManager's chat lines, notices, boxes and sounds (partymanager.cpp): the handlers' lines after the book's state
         var tables = (menuModel ??= NewModel()).Tables;

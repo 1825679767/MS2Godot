@@ -38,6 +38,9 @@ public partial class ExperimentalOptionsCheck : Node
             if (System.IO.File.Exists(given)) System.IO.File.Copy(given, copy);
             GameOptions.FilePathOverride = copy;
         }
+        // Isolate Discord IPC in the check so toggling discord_presence never touches a live Discord client
+        System.Environment.SetEnvironmentVariable("MS2_DISCORD_IPC_PATH",
+            System.IO.Path.Combine(ProjectSettings.GlobalizePath("user://"), "no-discord.sock"));
         GetTree().Root.Size = new Vector2I(1280, 720);
         GetTree().Root.CallDeferred(Node.MethodName.AddChild, new ExperimentalOptionsDriver());
         GameFlow.Start(GetTree());
@@ -47,7 +50,7 @@ public partial class ExperimentalOptionsCheck : Node
 /// <summary>The check's driver, at the tree root.</summary>
 public partial class ExperimentalOptionsDriver : Node
 {
-    static readonly string[] Keys = { "day_night", "hdr_output", "path_tracing", "rt_shadows", "rt_ao", "fsr", "screenshot_png" };
+    static readonly string[] Keys = { "day_night", "hdr_output", "path_tracing", "rt_shadows", "rt_ao", "fsr", "screenshot_png", "discord_presence", "discord_hide_map" };
     string shotDir;
     int failures;
     UiAssets assets;
@@ -79,7 +82,14 @@ public partial class ExperimentalOptionsDriver : Node
     {
         var cfg = new ConfigFile();
         on = false;
-        if (cfg.Load(Settings.UserConfig) != Error.Ok || !cfg.HasSectionKey("render", key)) return false;
+        if (cfg.Load(Settings.UserConfig) != Error.Ok) return false;
+        if (Settings.DiscordCfgKey(key) is { } discordKey)
+        {
+            if (!cfg.HasSectionKey("discord", discordKey)) return false;
+            on = cfg.GetValue("discord", discordKey).AsBool();
+            return true;
+        }
+        if (!cfg.HasSectionKey("render", key)) return false;
         var v = cfg.GetValue("render", key);
         on = key == "fsr" ? FsrScaling.IsOn(FsrScaling.Parse(v.AsString(), out _)) : v.AsBool();   // fsr is stored as a mode name
         return true;
@@ -93,6 +103,8 @@ public partial class ExperimentalOptionsDriver : Node
         "rt_shadows" => Settings.RtShadows,
         "fsr" => FsrScaling.IsOn(Settings.Fsr),
         "screenshot_png" => Settings.ScreenshotPng,
+        "discord_presence" => Settings.DiscordPresence,
+        "discord_hide_map" => Settings.DiscordHideMap,
         _ => Settings.RtAo,
     };
 
@@ -220,15 +232,21 @@ public partial class ExperimentalOptionsDriver : Node
         await Select(o, 5);
         Shot("11_experimental.png");
         if (c.OwnTab == null || !page.Active || d.Tab != d.OwnIndex) { Done($"our tab did not open (built {c.OwnTab != null}, active {page.Active}, tab {d.Tab})"); return; }
-        // Verify scrollbar activates for overflowing Experimental sections and scrolls bottom Combat readability rows into view
+        // Verify scrollbar activates for overflowing Experimental sections and scrolls bottom Discord & Combat readability rows into view
         var sb = h.Get(h.Entity, "m_scrollBar");
         if (!Ms2.Avm2.Rt.ToBoolean(h.Get(sb, "enabled"))) Fail("Experimental tab scrollbar is disabled despite overflowing rows");
         h.Set(sb, "position", 10000.0);
-        await Frames(3);
+        await Frames(5);
         if (Ms2.Avm2.Rt.ToNumber(h.Get(sb, "position")) <= 0) Fail("Experimental tab scrollbar position did not advance");
         Shot("11b_experimental_scrolled.png");
+        double scrolledTabY = Ms2.Avm2.Rt.ToNumber(h.Get(c.OwnTab, "y"));
+        var lastCtrlName = page.Rows.Last(r => r.Kind is OwnRowKind.Check or OwnRowKind.Choice or OwnRowKind.Slider or OwnRowKind.Button).Name;
+        double lastY = scrolledTabY + Ms2.Avm2.Rt.ToNumber(h.Get(h.Invoke(h.Entity, "getTabChild", lastCtrlName, -1), "y"));
+        if (lastY < 0 || lastY > 500) Fail($"scrolling did not bring {lastCtrlName} into view (y={lastY:F1})");
+        double discordRawY = Ms2.Avm2.Rt.ToNumber(h.Get(h.Invoke(h.Entity, "getTabChild", Control("discord_hide_map"), -1), "y"));
+        if (discordRawY < 0 || scrolledTabY + discordRawY > 500) Fail($"scrolling cannot reach discord_hide_map (rawY={discordRawY:F1}, tabY={scrolledTabY:F1})");
         h.Set(sb, "position", 0.0);
-        await Frames(2);
+        await Frames(3);
         bool rrPlugin = PathTracer.RayReconstructionReady;
         bool rrUpscale = rrPlugin && PathTracer.Denoiser.Upscale;
         foreach (var (key, want) in new[] { ("pt_ray_reconstruction", rrPlugin), ("pt_rr_upscale", rrUpscale) })
@@ -320,7 +338,7 @@ public partial class ExperimentalOptionsDriver : Node
 
         // a GPU without ray tracing, day and night set by the environment: every row greyed with its reason
         System.Environment.SetEnvironmentVariable("MS2_DAY_NIGHT", "0");
-        var store = new ExperimentalOptions { PathTracingDevice = () => false, RayQueryDevice = () => false };
+        var store = new ExperimentalOptions { PathTracingDevice = () => false, RayQueryDevice = () => false, DiscordAppId = () => "" };
         o = await OpenDialog("unsupported", store);
         if (o == null) { Done(null); return; }
         c = o.Host.Movie;
@@ -333,6 +351,7 @@ public partial class ExperimentalOptionsDriver : Node
             ["path_tracing"] = "Needs an NVIDIA GPU with ray tracing.",
             ["rt_shadows"] = "Needs a GPU with ray queries.",
             ["rt_ao"] = "Needs a GPU with ray queries.",
+            ["discord_presence"] = "Needs [discord] app_id in settings.cfg.",
         };
         foreach (var (k, reason) in reasons)
         {

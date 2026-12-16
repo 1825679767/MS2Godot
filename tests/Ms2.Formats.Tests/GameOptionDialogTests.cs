@@ -267,7 +267,8 @@ public class GameOptionDialogTests
                     or "tts" or "tts_notices" or "tts_chat" or "readable_font" or "reduce_flashing"
                     or "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file"
                     or "screenshot_png" or "original_hit_shake" or "buff_expiring_pulse" or "damage_number_spread"
-                    or CombatOptions.QuickslotUnusableCuesKey or CombatOptions.InactiveBarCooldownsKey => "Applies at once.",
+                    or CombatOptions.QuickslotUnusableCuesKey or CombatOptions.InactiveBarCooldownsKey
+                    or "discord_presence" or "discord_hide_map" => "Applies at once.",
                 var k when k.StartsWith("alert_", StringComparison.Ordinal) => "Applies at once.",
                 _ => "Applies on the next map.",
             }), o.Key);
@@ -493,6 +494,34 @@ public class GameOptionDialogTests
         Assert.That(h2.T.Enabled["m_ttsVoice"], Is.False);
         Assert.That(h2.T.Text["m_ttsNote"], Is.EqualTo("No system text-to-speech voices found."));
         Assert.That(h2.T.Text["m_ttsVoiceNote"], Is.EqualTo("No system text-to-speech voices found."));
+    }
+
+    /// <summary>The Discord Rich Presence rows live on the Experimental page, default to off, and when locked
+    /// (empty application ID) stay greyed with the reason and are not written on OK.</summary>
+    [Test]
+    public void ExperimentalPageDiscordRowsRespectLockAndSave()
+    {
+        const string noAppId = "Needs [discord] app_id in settings.cfg.";
+        var store = new Store { Locks = { ["discord_presence"] = noAppId } };
+        var (d, h, page, _) = OpenWithOwn(13, store);
+        var t = h.T;
+        d.Call("OnOpenTab", 13);
+        d.Call("OnTabInit", 13);
+
+        Assert.That(page.Has("discord_presence"), Is.True);
+        Assert.That(page.Has("discord_hide_map"), Is.True);
+        Assert.That(t.Selected["m_discordPresence"], Is.False);
+        Assert.That(t.Selected["m_discordHideMap"], Is.False);
+        Assert.That(t.Enabled["m_discordPresence"], Is.False);
+        Assert.That(t.Enabled["m_discordHideMap"], Is.True);
+        Assert.That(t.Text["m_discordPresenceNote"], Is.EqualTo(noAppId));
+
+        t.Selected["m_discordPresence"] = true;   // greyed: ignored on save
+        t.Selected["m_discordHideMap"] = true;
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EqualTo(new[] { "discord_hide_map=True" }));
+        Assert.That(page.Value("discord_presence"), Is.False);
+        Assert.That(page.Value("discord_hide_map"), Is.True);
     }
 
     [Test]

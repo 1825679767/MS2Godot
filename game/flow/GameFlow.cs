@@ -284,8 +284,12 @@ public partial class GameFlow : Node
         Current = next;
         switch (next)
         {
-            case State.Launcher: Change(LauncherScene); break;
+            case State.Launcher:
+                DiscordPresence.SetMenus();
+                Change(LauncherScene);
+                break;
             case State.Login:
+                DiscordPresence.SetMenus();
                 // the music the scene's audio holds (the select map's, a field's) goes on into the login audio, which opens
                 // before the old scene leaves: PlayMusic then crossfades to the login cue or goes on with the same cue
                 if (FieldAudio.Instance is { } held && IsInstanceValid(held) && held != loginAudio) held.HandOverMusic();
@@ -293,6 +297,7 @@ public partial class GameFlow : Node
                 Change(LoginScene);
                 break;
             case State.Lobby:
+                DiscordPresence.SetMenus();
                 Ui.HudScene.ChatLog.Clear();                 // CSceneStateMulti::OnEnter -> FUN_141275500 (scenestatemulti.cpp:345)
                 if (GetTree().CurrentScene is Ui.LoginScene login) EnterLobbyFrom(login, gen);
                 else if (GetTree().CurrentScene is Node fromScene && fromScene.GetViewport()?.GetCamera3D() != null) EnterLobbyFromScene(fromScene, gen);
@@ -300,6 +305,7 @@ public partial class GameFlow : Node
                 break;
             case State.Create:
             {
+                DiscordPresence.SetMenus();
                 int scriptedJob = int.TryParse(TestHooks.Env(Hook.LIVE_CREATE_JOB), out int j) ? j : 0;   // scripted runs: the job page opens on this job code
                 if (GetTree().CurrentScene is Node fromScene && fromScene.GetViewport()?.GetCamera3D() != null) EnterCreateFromScene(fromScene, scriptedJob, gen);
                 else CharacterCreateScene.Enter(GetTree(), scriptedJob);

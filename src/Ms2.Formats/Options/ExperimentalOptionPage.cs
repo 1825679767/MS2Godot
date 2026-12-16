@@ -210,6 +210,13 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             new Option("reduce_flashing", "m_reduceFlashing", "Reduce flashing",
                 "Caps bright full-screen flashes. Applies at once."),
         }),
+        ("Discord", new[]
+        {
+            new Option("discord_presence", "m_discordPresence", "Discord Rich Presence",
+                "Show status, level and job in Discord. Applies at once."),
+            new Option("discord_hide_map", "m_discordHideMap", "Hide map name in Discord",
+                "Hide map and dungeon names in Discord. Applies at once."),
+        }),
     };
 
     /// <summary>The page's dropdown choices per section header. Entries whose header matches one in <see cref="Sections"/>

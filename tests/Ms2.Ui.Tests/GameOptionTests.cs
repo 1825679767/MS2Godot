@@ -450,8 +450,8 @@ public class GameOptionTests
     }
 
     /// <summary>When the Experimental page grows past 524px, BuildOwnTab sizes the dynamic GameOptionTab via setSize
-    /// so GameOptionTab.scrollBarEnable() activates m_scrollBar and scrolling reaches the bottom Combat readability
-    /// dropdowns and Settings backup buttons.</summary>
+    /// so GameOptionTab.scrollBarEnable() activates m_scrollBar and scrolling reaches Discord, Combat readability
+    /// dropdowns, and Settings backup buttons.</summary>
     [Test]
     [GameData]
     public void ExperimentalTabEnablesScrollbarAndScrollsToBottomSection()
@@ -484,6 +484,15 @@ public class GameOptionTests
         Assert.That(tabY + Rt.ToNumber(h.Get(scaleDd, "y")), Is.InRange(0, 500), "scrolling brings m_damageTextScale inside viewport");
         Assert.That(tabY + Rt.ToNumber(h.Get(cbDd, "y")), Is.InRange(0, 500), "scrolling brings m_colourBlind inside viewport");
         Assert.That(tabY + Rt.ToNumber(h.Get(lastBtn, "y")), Is.InRange(0, 500), "scrolling brings Settings backup buttons inside viewport");
+        foreach (var key in new[] { "discord_presence", "discord_hide_map" })
+        {
+            string ctrl = ExperimentalOptionPage.Options.First(o => o.Key == key).Control;
+            var box = h.Invoke(h.Entity, "getTabChild", ctrl, -1);
+            Assert.That(box, Is.Not.Null, $"{key} ({ctrl}) present");
+            double boxY = Rt.ToNumber(h.Get(box, "y"));
+            Assert.That(boxY, Is.GreaterThan(0), $"{key} ({ctrl}) placed below top");
+            Assert.That(tabY + boxY, Is.LessThanOrEqualTo(500), $"scrolling can reach {key} ({ctrl})");
+        }
         // Verify the bottom-most interactive control on ExperimentalOptionPage also scrolls into view
         var lastCtrlName = page.Rows.Last(r => r.Kind is OwnRowKind.Check or OwnRowKind.Choice or OwnRowKind.Slider or OwnRowKind.Button).Name;
         var lastCtrl = h.Invoke(h.Entity, "getTabChild", lastCtrlName, -1);

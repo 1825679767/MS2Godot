@@ -610,6 +610,104 @@ public static class Settings
     }
 
     /// <summary>
+    /// Opt-in Discord Rich Presence over the local Discord IPC socket (no proprietary SDK). Off by default;
+    /// MS2_DISCORD_PRESENCE=1 or [discord] enabled=true in res://local.cfg or user://settings.cfg turns it on.
+    /// Requires a non-empty <see cref="DiscordAppId"/>; without one the feature stays off.
+    /// </summary>
+    public static bool DiscordPresence
+    {
+        get => discordPresence ??= Flag("MS2_DISCORD_PRESENCE", "discord", "enabled", false);
+        set => discordPresence = value;
+    }
+    static bool? discordPresence;
+
+    /// <summary>
+    /// Sub-toggle for Discord Rich Presence: hides map and dungeon names while keeping generic status, level and job.
+    /// Off by default; MS2_DISCORD_HIDE_MAP=1 or [discord] hide_map=true in res://local.cfg or user://settings.cfg.
+    /// </summary>
+    public static bool DiscordHideMap
+    {
+        get => discordHideMap ??= Flag("MS2_DISCORD_HIDE_MAP", "discord", "hide_map", false);
+        set => discordHideMap = value;
+    }
+    static bool? discordHideMap;
+
+    /// <summary>
+    /// Built-in default Discord application ID (<see cref="Ms2.Net.Discord.DiscordPresenceClient.DefaultAppId"/>).
+    /// Used when <c>[discord] app_id</c> / <c>MS2_DISCORD_APP_ID</c> is unset; settings still override.
+    /// </summary>
+    public const string DefaultDiscordAppId = Ms2.Net.Discord.DiscordPresenceClient.DefaultAppId;
+
+    /// <summary>
+    /// The Discord application ID used for Rich Presence handshakes. Order: MS2_DISCORD_APP_ID, then [discord] app_id
+    /// in res://local.cfg, then user://settings.cfg, else <see cref="DefaultDiscordAppId"/>.
+    /// </summary>
+    public static string DiscordAppId =>
+        Ms2.Net.Discord.DiscordPresenceClient.ResolveAppId(Text("MS2_DISCORD_APP_ID", "discord", "app_id"), DefaultDiscordAppId);
+
+    /// <summary>
+    /// Asset key for Discord Rich Presence <c>activity.assets.large_image</c>. Defaults to <c>"logo"</c> when unset;
+    /// setting <c>[discord] large_image=""</c> (or <c>MS2_DISCORD_LARGE_IMAGE=""</c>) omits <c>activity.assets</c>.
+    /// Read once and cached like <see cref="DiscordPresence"/> and <see cref="DiscordHideMap"/> so field and party
+    /// updates never re-read config files.
+    /// </summary>
+    public static string DiscordLargeImage
+    {
+        get => discordLargeImage ??= LoadDiscordLargeImage();
+        set => discordLargeImage = value?.Trim() ?? "";
+    }
+    static string discordLargeImage;
+    static int discordLargeImageLoads;
+
+    static string LoadDiscordLargeImage()
+    {
+        discordLargeImageLoads++;
+        return OptionalText("MS2_DISCORD_LARGE_IMAGE", "discord", "large_image", Ms2.Net.Discord.DiscordPresenceFormatter.DefaultLargeImage);
+    }
+
+    internal static int DiscordLargeImageLoads => discordLargeImageLoads;
+    internal static void ReloadDiscordLargeImage() => discordLargeImage = null;
+
+    static string OptionalText(string env, string section, string key, string fallback)
+    {
+        var v = System.Environment.GetEnvironmentVariable(env);
+        if (v != null) return v.Trim();
+        foreach (var path in new[] { "res://local.cfg", UserConfig })
+        {
+            var cfg = new ConfigFile();
+            if (cfg.Load(path) != Error.Ok || !cfg.HasSectionKey(section, key)) continue;
+            return ((string)cfg.GetValue(section, key, "")).Trim();
+        }
+        return fallback;
+    }
+
+    /// <summary>The environment variable that overrides a [discord] option row on the Experimental page.</summary>
+    public static string DiscordFlagEnv(string key) => key switch
+    {
+        "discord_presence" => "MS2_DISCORD_PRESENCE",
+        "discord_hide_map" => "MS2_DISCORD_HIDE_MAP",
+        _ => null,
+    };
+
+    /// <summary>The [discord] config key in settings.cfg / local.cfg for an Experimental page key.</summary>
+    public static string DiscordCfgKey(string key) => key switch
+    {
+        "discord_presence" => "enabled",
+        "discord_hide_map" => "hide_map",
+        _ => null,
+    };
+
+    /// <summary>The <see cref="Source"/> of a [discord] flag row on the Experimental page.</summary>
+    public static Source SourceOfDiscordFlag(string key)
+    {
+        var env = DiscordFlagEnv(key) ?? throw new System.ArgumentException("no [discord] flag " + key);
+        var cfgKey = DiscordCfgKey(key);
+        if (!string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable(env))) return Source.Environment;
+        var local = new ConfigFile();
+        return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("discord", cfgKey) ? Source.LocalCfg : Source.Player;
+    }
+
+    /// <summary>
     /// Optional damage text scale percentage override from the Experimental readability section: 0 (default) uses the
     /// Interface tab's DamageTextScaleStep; 50..200 overrides it live (125/150/175/200 in the dropdown).
     /// [readability] damage_text_scale in res://local.cfg or user://settings.cfg, MS2_DAMAGE_TEXT_SCALE overrides.
@@ -841,6 +939,9 @@ public static class Settings
         textSize = null;
         reduceFlashing = null;
         UiFontRevision++;
+        discordPresence = null;
+        discordHideMap = null;
+        discordLargeImage = null;
         ReloadCombatOptions();
         screenshotPng = null;
         photoModeRadius = null;
@@ -865,6 +966,7 @@ public static class Settings
         RendererSettings.ApplyColourBlind();
         NotifyChatOptionsChanged();
         NotifyCombatOptionsChanged();
+        DiscordPresence.ApplySettings();
     }
 
     static bool CfgFlag(string section, string key, bool otherwise)

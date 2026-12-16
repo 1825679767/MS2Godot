@@ -4,14 +4,17 @@ using Ms2.Formats.Options;
 namespace Ms2Godot.Ui;
 
 /// <summary>
-/// The Experimental options page's store (<see cref="ExperimentalOptionPage"/>): the [render] keys of the game's own
-/// settings (<see cref="Settings"/>), never the client's option file. A value the environment or res://local.cfg sets
-/// wins over user://settings.cfg (Settings reads them in that order), so its row is greyed with the reason; so is a
-/// ray tracing row on a GPU that cannot run it. OK writes only the changed keys to user://settings.cfg and puts them in
-/// force through Settings' setters: the fields read them as they load. Path tracing is for the next start only: the
-/// value goes into the startup file when the options save (StartupDisplay) and the running game keeps the state it
-/// started with (Settings.PathTracingNextStart). The Ray Reconstruction rows exist only when the engine reports the
-/// player's denoiser plugin ready (and, for upscaling, its upscale mode).
+/// The Experimental options page's store (<see cref="ExperimentalOptionPage"/>): the [render], [chat], [readability], and
+/// [discord] keys of the game's own settings (<see cref="Settings"/>), never the client's option file. A value the
+/// environment or res://local.cfg sets wins over user://settings.cfg (Settings reads them in that order), so its row is
+/// greyed with the reason; so is a ray tracing row on a GPU that cannot run it, or Discord Rich Presence when no
+/// [discord] app_id is configured. OK writes only the changed keys to user://settings.cfg and puts them in force through
+/// Settings' setters: the fields read render flags as they load, while FSR, chat, readability, and Discord apply at once
+/// (Discord once after all changed [discord] keys are written so enabling Rich Presence together with Hide-map never
+/// leaks a map name). Path tracing is for the next start only: the value goes into the startup file when the options save
+/// (StartupDisplay) and the running game keeps the state it started with (Settings.PathTracingNextStart). The Ray
+/// Reconstruction rows exist only when the engine reports the player's denoiser plugin ready (and, for upscaling, its
+/// upscale mode).
 /// </summary>
 public sealed class ExperimentalOptions : IExperimentalStore
 {
@@ -27,9 +30,12 @@ public sealed class ExperimentalOptions : IExperimentalStore
     public Action<bool> RememberUtilityPanelsChanged;
     /// <summary>Whether the host has at least one system text-to-speech voice (<see cref="GameTts.Available"/>).</summary>
     public Func<bool> TtsAvailable = TtsAvailableNow;
+    /// <summary>The configured Discord application ID (<see cref="Settings.DiscordAppId"/>). Empty disables Rich Presence.</summary>
+    public Func<string> DiscordAppId = CurrentDiscordAppId;
 
     static PathTracer.DenoiserPlugin PluginStatus() => PathTracer.Denoiser;
     static bool TtsAvailableNow() => GameTts.Available;
+    static string CurrentDiscordAppId() => Settings.DiscordAppId;
 
     // a method, not a lambda in the field's initializer: the lambda's compiler-made class was compiled when the
     // dialog first opened and made this store, before the probe is ever asked
@@ -81,6 +87,8 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "damage_number_spread" => Settings.DamageNumberSpread,
         CombatOptions.QuickslotUnusableCuesKey => Settings.QuickslotUnusableCues,
         CombatOptions.InactiveBarCooldownsKey => Settings.InactiveBarCooldowns,
+        "discord_presence" => Settings.DiscordPresence,
+        "discord_hide_map" => Settings.DiscordHideMap,
         _ => throw new ArgumentException("no experimental option " + key),
     };
 
@@ -139,6 +147,8 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "damage_number_spread": Settings.DamageNumberSpread = on; break;
             case CombatOptions.QuickslotUnusableCuesKey: Settings.QuickslotUnusableCues = on; break;
             case CombatOptions.InactiveBarCooldownsKey: Settings.InactiveBarCooldowns = on; break;
+            case "discord_presence": Settings.DiscordPresence = on; break;
+            case "discord_hide_map": Settings.DiscordHideMap = on; break;
         }
     }
 
@@ -203,6 +213,17 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 Settings.Source.LocalCfg => "Set in local.cfg.",
                 _ => null,
             };
+        }
+        if (Settings.DiscordFlagEnv(key) is { } discordEnv)
+        {
+            switch (Settings.SourceOfDiscordFlag(key))
+            {
+                case Settings.Source.Environment: return $"Set by the environment ({discordEnv}).";
+                case Settings.Source.LocalCfg: return "Set in local.cfg.";
+            }
+            if (key == "discord_presence" && !Ms2.Net.Discord.DiscordIpcCodec.IsValidAppId(DiscordAppId()))
+                return "Needs [discord] app_id in settings.cfg.";
+            return null;
         }
         string section = SectionOf(key);
         if (section != "render")
@@ -336,7 +357,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
     {
         var cfg = new ConfigFile();
         cfg.Load(Settings.UserConfig);   // a missing file starts empty
-        bool chatChanged = false, combatChanged = false;
+        bool chatChanged = false, combatChanged = false, discordChanged = false;
         foreach (var (key, on) in values)
         {
             Set(key, on);
@@ -360,6 +381,11 @@ public sealed class ExperimentalOptions : IExperimentalStore
             {
                 cfg.SetValue("accessibility", key, on);
             }
+            else if (Settings.DiscordCfgKey(key) is { } discordKey)
+            {
+                cfg.SetValue("discord", discordKey, on);
+                discordChanged = true;
+            }
             else if (key == "fsr")
             {
                 // fsr stores a mode, not a flag. Only a switched row is saved: switched on writes quality, switched off writes off.
@@ -370,6 +396,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
             else cfg.SetValue(SectionOf(key), key, on);
             GD.Print($"options: experimental {key} {(on ? "on" : "off")}");
         }
+        if (discordChanged) DiscordPresence.ApplySettings();
         var err = cfg.Save(Settings.UserConfig);
         if (err != Error.Ok) GD.PushWarning($"options: {Settings.UserConfig} not saved ({err})");
         if (chatChanged) Settings.NotifyChatOptionsChanged();
