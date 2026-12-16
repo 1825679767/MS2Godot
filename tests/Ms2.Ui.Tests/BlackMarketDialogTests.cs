@@ -718,6 +718,82 @@ public class BlackMarketDialogTests
         Assert.That(lhsLh?["itemGrade"], Is.EqualTo(4), "Shift compares left-hand weapon");
         shift = false;
 
+        // Multi-slot compare (CEquipment::PutOn via WornEquipment.Of(..., ItemModels)):
+        // wearing a 2-handed weapon on RH (covering RH+LH) compares against a listed off-hand (LH) item
+        ItemData twoHand = null, offHand = null, nonEquip = null, exchangeScroll = null;
+        for (int id = 15000001; id <= 15600500 && twoHand == null; id++)
+            if (items.Get(id) is { HasSkinType: false } d && WornEquipment.IsTwoHanded(d, tables.ItemModels)
+                && tables.ItemModels.Get(d.ItemPreset)?.SlotTypes is { Count: > 1 } st && st.Contains(4) && st.Contains(5))
+                twoHand = d;
+        for (int id = 14000001; id <= 14100500 && offHand == null; id++)
+            if (items.Get(id) is { HasSkinType: false } d && tables.ItemModels.Get(d.ItemPreset)?.FirstSlotType == 4
+                && !WornEquipment.IsTwoHanded(d, tables.ItemModels))
+                offHand = d;
+        for (int id = 20000001; id <= 20000600 && (nonEquip == null || exchangeScroll == null); id++)
+        {
+            if (items.Get(id) is not { } d) continue;
+            if (nonEquip == null && d.Type != 1 && d.FunctionName != "ItemExchangeScroll"
+                && (tables.ItemModels.Get(d.ItemPreset)?.FirstSlotType ?? 0) == 0)
+                nonEquip = d;
+            if (exchangeScroll == null && d.FunctionName == "ItemExchangeScroll" && tables.ExchangeScroll(id) != null)
+                exchangeScroll = d;
+        }
+        Assert.That(twoHand, Is.Not.Null, "2H weapon covering RH+LH in item/model tables");
+        Assert.That(offHand, Is.Not.Null, "off-hand LH item in item/model tables");
+        Assert.That(nonEquip, Is.Not.Null, "non-equipment consumable in item table");
+        Assert.That(exchangeScroll, Is.Not.Null, "ItemExchangeScroll item in item/exchange tables");
+
+        var savedWearer = wearer;
+        wearer = new PcInfo
+        {
+            IsLocal = true, CharacterId = 42, Name = "Hero", Level = 50,
+            Equips = new[] { new EquipItem { Id = twoHand.Id, Uid = 9101, Rarity = 5, Amount = 1, Slot = EquipSlot.RH } },
+        };
+        var extraProducts = new[]
+        {
+            searchProduct,
+            new BlackMarketProduct
+            {
+                Id = 502, Count = 1, UnitPrice = 6000, ListedTime = 10, ExpireTime = 200, ItemId = offHand.Id, SellerAccountId = 5,
+                Item = new EquipItem { Id = offHand.Id, Uid = 5020, Rarity = 3, Amount = 1 },
+            },
+            new BlackMarketProduct
+            {
+                Id = 503, Count = 10, UnitPrice = 200, ListedTime = 10, ExpireTime = 200, ItemId = nonEquip.Id, SellerAccountId = 5,
+                Item = new EquipItem { Id = nonEquip.Id, Uid = 5030, Rarity = 1, Amount = 10 },
+            },
+            new BlackMarketProduct
+            {
+                Id = 504, Count = 1, UnitPrice = 8000, ListedTime = 10, ExpireTime = 200, ItemId = exchangeScroll.Id, SellerAccountId = 5,
+                Item = new EquipItem { Id = exchangeScroll.Id, Uid = 5040, Rarity = 1, Amount = 1 },
+            },
+        };
+        r.Search(extraProducts);
+        for (int i = 0; i < 4; i++) r.H.Player.Tick();
+
+        var twoHandCmp = r.C.GetUserData("getEquipmentItemTooltip", new object[] { "502" });
+        Assert.That(twoHandCmp?["tooltip"], Is.EqualTo("export_common_tooltip_tooltipCompare"),
+            "worn 2H weapon (RH) compares against listed off-hand (LH) via ItemModels multi-slot coverage");
+        Assert.That((twoHandCmp["lhsTooltip"] as IDictionary<string, object>)?["itemGrade"], Is.EqualTo(5));
+        Assert.That((twoHandCmp["rhsTooltip"] as IDictionary<string, object>)?["enablePuton"], Is.EqualTo("#758"));
+
+        var nonEquipTip = r.C.GetUserData("getEquipmentItemTooltip", new object[] { "503" });
+        Assert.That(nonEquipTip, Is.Not.Null);
+        Assert.That(nonEquipTip["tooltip"], Is.Not.EqualTo("export_common_tooltip_tooltipCompare"),
+            "non-equipment listing produces a single tooltip even while wearing gear");
+        Assert.That(nonEquipTip["enablePuton"], Is.EqualTo("#758"), "non-equipment search listing carries buy caption #758");
+
+        var scrollTip = r.C.GetUserData("getEquipmentItemTooltip", new object[] { "504" });
+        Assert.That(scrollTip?["tooltip"], Is.EqualTo("export_common_tooltip_tooltipCompare"),
+            "ItemExchangeScroll listing builds result-vs-scroll compare tooltip");
+        var scrollLhs = scrollTip["lhsTooltip"] as IDictionary<string, object>;
+        var scrollRhs = scrollTip["rhsTooltip"] as IDictionary<string, object>;
+        Assert.That(scrollLhs?["itemName"], Is.EqualTo(tables.ItemName(tables.ExchangeScroll(exchangeScroll.Id).Exchange.Id)));
+        Assert.That(scrollRhs?["itemName"], Is.EqualTo(tables.ItemName(exchangeScroll.Id)));
+        Assert.That(scrollLhs?["itemEquip"], Is.EqualTo(tables.Common("s_word_compose_result") ?? ""));
+        Assert.That(scrollRhs?["enablePuton"], Is.EqualTo("#758"), "exchange scroll on search page carries buy caption #758");
+        wearer = savedWearer;
+
         // Register/manage page (curPage 1): own listing compare omits search buy caption (bCaption = false), and getRegisterItemTooltip reads bag item
         var bagItem = Item.Create(items, listed.Id, 3);
         bagItem.Uid = 7777;

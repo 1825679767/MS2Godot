@@ -329,7 +329,7 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
     {
         if (Model == null || Book.FindItem(uid) is not { } item) return null;
         var record = Wearer?.Invoke();
-        var equipment = WornEquipment.Of(record, Model.Tables.Items);
+        var equipment = WornEquipment.Of(record, Model.Tables.Items, Model.Tables.ItemModels);
         var tip = NewTooltip(0x80, record, equipment);
         if (!tip.Fill(item)) return null;
         tip.SetEnablePreview(item);
@@ -347,7 +347,7 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
         if (Model == null || PageProduct(sn)?.Item is not { } item || item.Data == null) return null;
         bool onSearch = curPage == 0;
         var record = Wearer?.Invoke();
-        var equipment = WornEquipment.Of(record, Model.Tables.Items);
+        var equipment = WornEquipment.Of(record, Model.Tables.Items, Model.Tables.ItemModels);
         if (string.Equals(item.Data.FunctionName, "ItemExchangeScroll", StringComparison.Ordinal))
         {
             var info = Model.Tables.ExchangeScroll(item.ItemId);
