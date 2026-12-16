@@ -545,4 +545,20 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
     public int Shown => current is { Visible: true } c ? c.Id : 0;
     /// <summary>The shown entry's movie entity (UpperHPBarEntity), or null.</summary>
     public object ShownClip => current is { Visible: true } c ? c.Clip : null;
+
+    /// <summary>True while an upper HP bar for a boss (accumulated-damage slot, or boss/elite NPC slot) is visible.</summary>
+    public bool BossBarShown => current is { Visible: true, Id: not 0 } c
+        && (c.Kind == 0 || (c.Kind is 1 or 2 && FindActor(c.Id) is { IsNpc: true, IsBoss: true }));
+
+    /// <summary>Stage-space bottom Y of the visible boss upper HP bar, or 0 when no boss bar is shown.</summary>
+    public double BossBarBottom
+    {
+        get
+        {
+            if (!BossBarShown) return 0;
+            if (current.Clip is AsDisplayObject d && d.GetBounds(null) is { H: > 0 } b)
+                return b.Y + b.H;
+            return RevivalDialogController.DefaultBossBarBottom;
+        }
+    }
 }

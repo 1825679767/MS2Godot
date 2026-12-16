@@ -27,7 +27,11 @@ public partial class HudScene
         var live = Ms2Godot.Net.LiveSession.Instance;
         if (live != revivalLive) { RevivalUnwatch(); if (live != null) { revivalLive = live; live.AutoReviveStarted = OpenAutoRevive; live.Me.Died += OnOwnDied; live.BuffsDisableRevival = () => ownBuffs?.IsDisableRevivalHere == true; } }
         if (RevivalOpen && !(live?.Me.Dead ?? false)) revival.Close();
-        if (RevivalOpen) revival.Update((uint)Time.GetTicksMsec());
+        if (RevivalOpen)
+        {
+            revival.SyncBossBarPlacement();
+            revival.Update((uint)Time.GetTicksMsec());
+        }
         if (autoRevive is { IsClosed: false }) autoRevive.Update((uint)Time.GetTicksMsec());     // UIAutoReviveCountDownDialog::vfunc_72
     }
 
@@ -91,6 +95,8 @@ public partial class HudScene
         RevivalWiring.Connect(e, live.Me, () => live.FieldId, _ => RevivalFieldData(live),
             live.SendRevival, text => SystemNoticeText(text), id => hudModel.Tables.Common(id),
             id => hudModel.Tables.MapName(id), PaidInputs(live), RoomInputs(live));
+        e.BossBarShown = () => TargetBar?.BossBarShown == true;
+        e.BossBarBottom = () => TargetBar?.BossBarBottom ?? 0;
         c.Unloaded += () => { revivalMovie?.Host.Unload(); revivalMovie?.QueueFree(); revivalMovie = null; };
         revival = c;
         revivalMovie = new MovieDialog(assets, revival, hudModel, ScreenMode.PixelSize(GetWindow()));
