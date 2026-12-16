@@ -187,20 +187,12 @@ public sealed partial class EquipApplier
     /// (18000002's hammer, 18100005's train) name models of the Map pack.</summary>
     ModelData Nif(string xmlPath)
     {
-        const string root = "Data/Resource/Model/";
-        string archive = ItemArchive, entry = xmlPath.Replace('\\', '/');
-        if (entry.StartsWith(root, StringComparison.OrdinalIgnoreCase) && entry.IndexOf('/', root.Length) is int slash and > 0)
-        {
-            archive = "Resource/Model/" + entry[root.Length..slash];
-            entry = entry[(slash + 1)..];
-        }
-        entry = entry.ToLowerInvariant();
-        string key = archive == ItemArchive ? entry : archive + "/" + entry;
+        var (archive, entry, key) = NifKey(xmlPath);
         if (nifs.TryGetValue(key, out var md)) return md;
         // the model's textures sit in its own pack too (the lift train's ca_liftup_train_A01_M.dds in the Map pack): it is searched
         // after the item and texture packs, which keep their textures first
         if (Array.IndexOf(mb.TextureArchives, archive) < 0 && packs.Exists(archive, entry)) mb.TextureArchives = [.. mb.TextureArchives, archive];
-        md = packs.Exists(archive, entry) ? mb.LoadModel(archive, entry) : null;
+        if (packs.Exists(archive, entry)) { md = mb.LoadModel(archive, entry); GearMainReads++; }
         return nifs[key] = md;
     }
 
@@ -2739,7 +2731,8 @@ public sealed partial class EquipApplier
         string nifEntry;
         try
         {
-            var kfm = kfmSeqs = KfmFile.Load(packs, kfmArchive, kfmEntry);
+            // the worker prep reads item-archive kfms only; other archives load here
+            var kfm = kfmSeqs = (kfmArchive == ItemArchive ? preppedKfms.GetValueOrDefault(kfmEntry) : null) ?? KfmFile.Load(packs, kfmArchive, kfmEntry);
             string nif = System.IO.Path.GetFileName(kfm.Nif.Replace('\\', '/')).ToLowerInvariant();
             nifEntry = kfmEntry[..(kfmEntry.LastIndexOf('/') + 1)] + nif;
             md = Nif(kfmArchive == ItemArchive ? nifEntry : "Data/" + kfmArchive + "/" + nifEntry);
