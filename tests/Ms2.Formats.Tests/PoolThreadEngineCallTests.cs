@@ -19,10 +19,10 @@ public class PoolThreadEngineCallTests
 
     static readonly Site[] Reviewed =
     {
-        new("audio/FieldAudio.cs", "SafeDecode.Try(clip, () => MpegStream.Open(clip.Mp3), out var failure)", "poolGate",
-            "DecodeSegment, every music segment made ready (the cue's, the next one's, an outgoing voice's): MpegStream, MpegFrameRun, " +
-            "SafeDecode and ToBytes are Ms2.Audio (no engine); the warnings and the stream builds run under poolGate while " +
-            "poolClosed is unset (_ExitTree sets it); the segment goes to the main thread"),
+        new("audio/FieldAudio.cs", "SafeDecode.Try(clip, () => MpegStream.Open(clip.Mp3), out var failure)", "sink.Gate",
+            "DecodeSegmentInto, every music segment made ready (the cue's, the next one's, an outgoing voice's): MpegStream, MpegFrameRun, " +
+            "SafeDecode and ToBytes are Ms2.Audio (no engine); the warnings and the stream builds run under sink.Gate while " +
+            "sink.Closed is unset (closed on uncarried _ExitTree, DropCarriedMusic, and MusicCarrier._ExitTree); the segment goes to the main thread"),
         new("audio/FieldAudio.cs", "if (!System.Threading.Volatile.Read(ref poolClosed)) result = work();", null,
             "OnPool, PredecodeHitSounds' attack materials read ahead (SkillDamageTable.AttackMaterials, Ms2.Ui, its load under " +
             "the table's lock), no engine; skipped once _ExitTree sets poolClosed; the warning goes through EngineCalls and the " +
