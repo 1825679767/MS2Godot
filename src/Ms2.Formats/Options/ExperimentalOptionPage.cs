@@ -137,7 +137,7 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             new ChoiceOption("tts_rate", "m_ttsRate", "Speech rate",
                 "Speaking speed for text-to-speech. Applies at once.", null, "1.0"),
             new ChoiceOption("text_size", "m_textSize", "UI text size",
-                "Scales text except fixed HUD bars and tooltips. Applies at once.", null, "100"),
+                "Scales reading text (not fixed HUD). Applies at once.", null, "100"),
         }),
         ("Combat readability", new[]
         {
