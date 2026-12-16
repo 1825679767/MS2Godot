@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Godot;
 using Ms2.Avm2;
 using Ms2.Avm2.Flash;
@@ -29,6 +30,8 @@ public partial class TextCaret : Node2D
     AsTextField field;
     int pos = -1, version = -1, imeVersion;
     int compStart, compEnd, compCaret, clauseStart, clauseEnd;
+    string compText;
+    string[] compLines;
     bool blink, lastBlink, blocked;
     double timer;
     Rect2? box;
@@ -37,11 +40,11 @@ public partial class TextCaret : Node2D
 
     public TextCaret() { Name = "Caret"; }
 
-    /// <summary>Viewport-space caret rectangle for OS IME candidate window positioning, false when no caret box is visible.</summary>
+    /// <summary>Window-space caret rectangle for OS IME candidate window positioning, false when no caret box is visible.</summary>
     public bool TryGetScreenRect(out Rect2 rect)
     {
         if (field == null || box is not Rect2 b || !IsInsideTree()) { rect = default; return false; }
-        var xf = GetGlobalTransformWithCanvas();
+        var xf = GetViewport().GetFinalTransform() * GetGlobalTransformWithCanvas();
         var p0 = xf * b.Position;
         var p1 = xf * b.End;
         rect = new Rect2(MathF.Min(p0.X, p1.X), MathF.Min(p0.Y, p1.Y), MathF.Abs(p1.X - p0.X), MathF.Abs(p1.Y - p0.Y));
@@ -62,6 +65,8 @@ public partial class TextCaret : Node2D
             version = field?.Version ?? -1;
             imeVersion = 0;
             compStart = compEnd = compCaret = clauseStart = clauseEnd = 0;
+            compText = null;
+            compLines = null;
         }
         if (field == null)
         {
@@ -78,20 +83,27 @@ public partial class TextCaret : Node2D
             version = field.Version;
             imeVersion = cv;
             if (cv != 0)
-                comp.Compose(field.Text, field.SelBegin, field.SelEnd, out compStart, out compEnd, out compCaret, out clauseStart, out clauseEnd);
+            {
+                compText = comp.Compose(field.Text, field.SelBegin, field.SelEnd, out compStart, out compEnd, out compCaret, out clauseStart, out clauseEnd);
+                compLines = compText.Split('\n');
+            }
             else
+            {
+                compText = null;
+                compLines = null;
                 compStart = compEnd = compCaret = clauseStart = clauseEnd = 0;
+            }
         }
         Advance(delta);
         var node = (content as FieldText)?.Node;
         int at = cv != 0 ? compCaret : field.caretIndex;
-        int textLen = cv != 0 ? (node?.Source?.Length ?? (field.Text.Length + (compEnd - compStart))) : field.Text.Length;
-        var b = Box(field, node, at, textLen);
+        int textLen = cv != 0 ? (node?.Source?.Length ?? compText?.Length ?? (field.Text.Length + (compEnd - compStart))) : field.Text.Length;
+        var b = Box(field, node, at, textLen, compLines);
         Rect2? ul = null, cl = null;
         if (cv != 0 && compEnd > compStart)
         {
-            ul = UnderlineRect(field, node, compStart, compEnd, textLen, 1f);
-            if (clauseEnd > clauseStart) cl = UnderlineRect(field, node, clauseStart, clauseEnd, textLen, 2f);
+            ul = UnderlineRect(field, node, compStart, compEnd, textLen, 1f, compLines);
+            if (clauseEnd > clauseStart) cl = UnderlineRect(field, node, clauseStart, clauseEnd, textLen, 2f, compLines);
         }
         var c = node != null && cv == 0 && node.SelectedUtf16(field.caretIndex) ? node.SelectionText : Color(field);
         bool vis = ul.HasValue || blink;
@@ -128,7 +140,7 @@ public partial class TextCaret : Node2D
     }
 
     /// <summary>The cursor box in field units, null when the text rect does not hold it.</summary>
-    Rect2? Box(AsTextField tf, TextNode node, int caretAt, int textLen)
+    Rect2? Box(AsTextField tf, TextNode node, int caretAt, int textLen, string[] composedLines)
     {
         var text = new Rect2((float)tf.Box.X + 2, (float)tf.Box.Y + 2, (float)tf.Box.W - 4, (float)tf.Box.H - 4);
         int at = Math.Clamp(caretAt, 0, Math.Max(0, textLen));
@@ -136,7 +148,7 @@ public partial class TextCaret : Node2D
         float height = (float)TextMeasure.LineHeight(tf.FontClass, tf.FontSize, 0);
         int line; float x;
         if (node != null) (line, x) = LabelCursor(node, at);
-        else (line, x) = MeasuredCursor(tf, at, text);
+        else (line, x) = MeasuredCursor(tf, at, text, composedLines);
         float y = (float)tf.FirstLineTop(Math.Max(1, tf.numLines)) + (line - (tf.scrollV - 1)) * lineH;
         var r = new Rect2(x, y, 0, height);
         bool shown = line >= tf.scrollV - 1 && line <= tf.bottomScrollV - 1;
@@ -147,7 +159,7 @@ public partial class TextCaret : Node2D
     }
 
     /// <summary>Inline IME composition underline rect for [<paramref name="start"/>, <paramref name="end"/>) in field units.</summary>
-    Rect2? UnderlineRect(AsTextField tf, TextNode node, int start, int end, int textLen, float thickness)
+    Rect2? UnderlineRect(AsTextField tf, TextNode node, int start, int end, int textLen, float thickness, string[] composedLines)
     {
         var text = new Rect2((float)tf.Box.X + 2, (float)tf.Box.Y + 2, (float)tf.Box.W - 4, (float)tf.Box.H - 4);
         int a = Math.Clamp(start, 0, Math.Max(0, textLen));
@@ -157,7 +169,7 @@ public partial class TextCaret : Node2D
         float height = (float)TextMeasure.LineHeight(tf.FontClass, tf.FontSize, 0);
         int line0, line1; float x0, x1;
         if (node != null) { (line0, x0) = LabelCursor(node, a); (line1, x1) = LabelCursor(node, b); }
-        else { (line0, x0) = MeasuredCursor(tf, a, text); (line1, x1) = MeasuredCursor(tf, b, text); }
+        else { (line0, x0) = MeasuredCursor(tf, a, text, composedLines); (line1, x1) = MeasuredCursor(tf, b, text, composedLines); }
         float y = (float)tf.FirstLineTop(Math.Max(1, tf.numLines)) + (line0 - (tf.scrollV - 1)) * lineH + height - thickness;
         if (line1 != line0) x1 = text.End.X;
         float left = MathF.Max(text.Position.X, MathF.Min(x0, x1));
@@ -205,12 +217,13 @@ public partial class TextCaret : Node2D
 
     /// <summary>The cursor's line and x for a field drawn from the runtime's lines (FieldNode): the measured width of the
     /// line's text before the cursor from where FieldNode puts the line.</summary>
-    static (int Line, float X) MeasuredCursor(AsTextField tf, int at, Rect2 text)
+    static (int Line, float X) MeasuredCursor(AsTextField tf, int at, Rect2 text, string[] composedLines)
     {
-        var (lines, fit) = tf.Fitted();
+        var (fittedLines, fit) = tf.Fitted();
+        IReadOnlyList<string> lines = composedLines ?? (IReadOnlyList<string>)fittedLines;
         double size = tf.FontSize * fit;
         int li = 0, start = 0;
-        for (; li < lines.Count - 1 && at > start + lines[li].Length; li++) start += lines[li].Length;
+        for (; li < lines.Count - 1 && at > start + lines[li].Length; li++) start += lines[li].Length + (composedLines != null ? 1 : 0);
         string s = lines.Count > 0 ? lines[li] : "";
         double w = TextMeasure.Width(tf.FontClass, size, s), before = TextMeasure.Width(tf.FontClass, size, s[..Math.Clamp(at - start, 0, s.Length)]);
         double x = text.Position.X + tf.AlignOffset(w);              // the align and the format's margins, as FieldNode draws the line

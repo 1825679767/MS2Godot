@@ -115,7 +115,7 @@ public class ImeCompositionTests
     }
 
     [Test]
-    public void As3ViewHandlesOsImeUpdateAndPositionsCandidateWindow()
+    public void As3ViewAndCaretWireOsImeTransformFocusGuardAndHudGate()
     {
         var root = Path.GetFullPath(Path.Combine(TestContext.CurrentContext.TestDirectory, "..", "..", "..", "..", ".."));
         var view = File.ReadAllText(Path.Combine(root, "game", "ui", "As3View.cs"));
@@ -124,5 +124,22 @@ public class ImeCompositionTests
         Assert.That(view, Does.Contain("DisplayServer.ImeGetSelection()"));
         Assert.That(view, Does.Contain("DisplayServer.WindowSetImePosition"));
         Assert.That(view, Does.Contain("DisplayServer.WindowSetImeRect"));
+        int focusedIdx = view.IndexOf("static AsTextField FocusedImeField()", StringComparison.Ordinal);
+        Assert.That(focusedIdx, Is.GreaterThan(0));
+        string focusedBody = view.Substring(focusedIdx, Math.Min(350, view.Length - focusedIdx));
+        Assert.That(focusedBody, Does.Contain("UiFocus.IsTyping"), "Godot native text controls must yield FocusedImeField");
+
+        var caret = File.ReadAllText(Path.Combine(root, "game", "ui", "TextCaret.cs"));
+        Assert.That(caret, Does.Contain("GetViewport().GetFinalTransform()"), "IME screen rect must include viewport final transform");
+        int measuredIdx = caret.IndexOf("MeasuredCursor(", StringComparison.Ordinal);
+        Assert.That(measuredIdx, Is.GreaterThan(0));
+        Assert.That(caret, Does.Contain("composedLines"), "FieldNode fallback cursor must measure active IME composition text");
+
+        var hud = File.ReadAllText(Path.Combine(root, "game", "ui", "HudScene.cs"));
+        int imeGuard = hud.IndexOf("As3View.ImeComposing", StringComparison.Ordinal);
+        int chatKeys = hud.IndexOf("if (ChatKeys(e))", StringComparison.Ordinal);
+        int cubeEnter = hud.IndexOf("if (CubePaletteEnterKey(e))", StringComparison.Ordinal);
+        Assert.That(imeGuard, Is.GreaterThan(0).And.LessThan(cubeEnter), "IME composing guard must run before CubePaletteEnterKey");
+        Assert.That(imeGuard, Is.LessThan(chatKeys), "IME composing guard must run before ChatKeys");
     }
 }

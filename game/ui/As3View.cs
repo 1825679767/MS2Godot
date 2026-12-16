@@ -1053,6 +1053,7 @@ public partial class As3View : Node2D
     /// <summary>The focused input field that takes the window's IME (no password or IME-disabled field), or null.</summary>
     static AsTextField FocusedImeField()
     {
+        if (UiFocus.IsTyping) return null;
         foreach (var v in inTree)
             if (v.Player?.Focus is AsTextField tf && Ms2.Ui.WindowIme.WantsIme(tf) && v.TakesKeys?.Invoke() != false
                 && v.IsVisibleInTree() && v.IsProcessingUnhandledInput())

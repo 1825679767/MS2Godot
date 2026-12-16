@@ -2767,7 +2767,7 @@ public partial class HudScene : Node, IUiStageHost
     public override void _Input(InputEvent e)
     {
         var vp = GetViewport();   // taken before the dispatches, which can change the scene
-        if (Ms2Godot.Movement.PadPoll.Enabled && (e is InputEventJoypadButton { Pressed: true } || (e is InputEventJoypadMotion jm && Mathf.Abs(jm.AxisValue) >= Ms2.Ui.PadInput.DeadZone)))
+        if (Ms2Godot.Movement.PadPoll.Enabled && Ms2Godot.Movement.MoveInput.IsAppActive && (e is InputEventJoypadButton { Pressed: true } || (e is InputEventJoypadMotion jm && Mathf.Abs(jm.AxisValue) >= Ms2.Ui.PadInput.DeadZone)))
         {
             if (Ms2Godot.Movement.PadPoll.NoteActivity(e.Device))
                 hudModel?.Keys?.LoadDefaultPadKeysIfUnset(GameOptionHost.DetectPadKind(PadFeature()));
@@ -2784,6 +2784,7 @@ public partial class HudScene : Node, IUiStageHost
             // fishing, pickup, camera edit, pad menu, or cast handler. Mouse motion/wheel stay unhandled for Field.
             if (e is InputEventKey pmKey)
             {
+                if (pmKey.Pressed && !Ms2Godot.Movement.MoveInput.IsAppActive) return;
                 bool sceneHandled = pmKey.Pressed && !pmKey.Echo && SceneGameHotkey(pmKey);
                 var action = Ms2.Ui.Hud.PhotoModeState.DecideKeyInput(true, pmKey.Pressed, pmKey.Echo,
                     pmKey.Keycode == Key.Escape, sceneHandled);
@@ -2797,6 +2798,9 @@ public partial class HudScene : Node, IUiStageHost
         MinimapKey(e);        // UIMinimapDialog::vfunc_13: the held minimapExtendView action (Tab)
         TriggerEditorKey(e);  // UITriggerEditorDialog::vfunc_13: Tab folds/unfolds the trigger editor
         CameraEditInput(e);   // UICameraEditDialog's mouse slots (the beauty shop's turn); leaves the event unhandled
+        // Unfocused key presses do not trigger hotkeys/dialogs/casts (MS2InputService g_bAppActive == 0);
+        // key releases already passed through the held-state trackers above.
+        if (e is InputEventKey { Pressed: true } && !Ms2Godot.Movement.MoveInput.IsAppActive) return;
         if (DebugInfoKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }
 #if MS2_DEVTOOLS
         // The debug item browser: Pause/Break toggles it, and while it is open the HUD's hotkeys stay out of its way (typing
@@ -2819,6 +2823,11 @@ public partial class HudScene : Node, IUiStageHost
         }
         if (GamePadMenuInput(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // UIGamePadMenuDialog::vfunc_13
         if (TalkPanelSettingKeys(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // UITalkPanelSettingDialog::vfunc_13
+        if (e is InputEventKey { Pressed: true } imeKey && As3View.ImeComposing && !(imeKey.Keycode == Key.None && imeKey.Unicode != 0))
+        {
+            if (IsInstanceValid(vp)) vp.SetInputAsHandled();
+            return;
+        }
         if (CubePaletteEnterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // ahead of the chat's Return (HudScene.CubePalette)
         if (ChatKeys(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }
         if (CartoonKeys(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // the story book's page keys (HudScene.CartoonBook)
@@ -5589,7 +5598,8 @@ public partial class HudScene : Node, IUiStageHost
     /// <summary>A key event that names its side (InputEventKey.Location) sets that side's held flag (<see cref="IdOfKey"/>).</summary>
     static void TrackKeySides(InputEvent e)
     {
-        if (e is InputEventKey { Echo: false } k && k.Location != KeyLocation.Unspecified) keySides.Set(IdOfKey(k), k.Pressed);
+        if (e is InputEventKey { Echo: false } k && k.Location != KeyLocation.Unspecified && (!k.Pressed || Ms2Godot.Movement.MoveInput.IsAppActive))
+            keySides.Set(IdOfKey(k), k.Pressed);
     }
 
     /// <summary>
