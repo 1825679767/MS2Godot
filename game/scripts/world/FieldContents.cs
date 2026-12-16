@@ -769,6 +769,7 @@ public partial class FieldContents : Node3D
                          $"{System.Diagnostics.Stopwatch.GetElapsedTime(pipelinesSince).TotalMilliseconds:0} ms (process frame {Engine.GetProcessFrames()})" +
                          (pipelines.Capped ? $"; cap of {PipelineWait.CapFrames} frames / {PipelineWait.CapMs:0} ms reached with compiles still coming" : ""));
             if (shotDir != null) Shot("loading_100.png");
+            (GetTree()?.CurrentScene as HudScene)?.ShowFieldNameOnEntry();   // CUIService::FUN_141adba40: field-name banner as HideLoadingProgress starts
             loading.Stop(true);       // UILoadingProgress::StopProgress: the 500 ms fade
         }
         if (shotWait > 0 && --shotWait == 0) { shotWait = -1; NextStep(true); }

@@ -77,6 +77,17 @@ public class WiringGuardTests
     }
 
     [Test]
+    public void HudFeedsFieldNameBannerOnFieldEntry()
+    {
+        // CUIService::FUN_141adba40 (uiservice.cpp:1346-1360): field entry feeds UISystemText::ShowMessage(name, 7, 0)
+        var hud = Source("game/ui/HudScene.cs");
+        var fc = Source("game/scripts/world/FieldContents.cs");
+        Assert.That(hud, Does.Contain("SystemText.ShowFieldNameOnEntry("));
+        Assert.That(hud, Does.Contain("fieldNamePending = true;"));
+        Assert.That(fc, Does.Contain("ShowFieldNameOnEntry();"));
+    }
+
+    [Test]
     public void DummyAnchorAsksTheMemoBeforeTheMatricesAndStoresTheAnswer()
     {
         var s = Source("game/scripts/world/DummyAnchor.cs");

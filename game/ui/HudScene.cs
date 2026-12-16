@@ -2195,6 +2195,7 @@ public partial class HudScene : Node, IUiStageHost
     }
     Node fieldScene;                        // field.tscn's instance, this scene's child
     bool worldLoadPending;                  // a move's field is loading: WorldLoadComplete runs at its load complete
+    bool fieldNamePending = true;           // the first field, then each move's (SwapField): CUIService::FUN_141adba40 field-name banner
     QuestButtonInputs questGuideInputs;
 
     /// <summary>The number of field moves this scene has run, for checks.</summary>
@@ -2282,6 +2283,7 @@ public partial class HudScene : Node, IUiStageHost
         if (questLogSide?.Detail != null) questLogSide.Detail.FieldId = xblockFieldId;
         StubHudData.Instance.LoadedFields.Add(xblockFieldId);      // FUN_141bd7bf0's candidates, tested when the tiles are read
         fieldEnterMoviePending = true;
+        fieldNamePending = true;
         houseMarkEntry.FieldMoved();
         if (worldMapSide != null) { worldMapSide.FieldId = xblockFieldId; worldMapSide.VisitedFields = VisitedFieldIds(); }
         SystemMenuFacts();
@@ -2390,6 +2392,28 @@ public partial class HudScene : Node, IUiStageHost
         var args = TestHooks.Args();
         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == Flag.FIELD) return args[i + 1];
         return null;
+    }
+
+    /// <summary>
+    /// CUIService::FUN_141adba40 (@0x141adba40, uiservice.cpp:1346-1360): on field entry, feeds UISystemText::ShowMessage
+    /// with type 7 (<see cref="Ms2.Ui.Hud.SystemTextController.FieldName"/>) when the field's &lt;ui fieldName&gt; is
+    /// non-zero and no cinematic sub-scene (0x6200041 / 0x620007f) is active, using the house name if non-empty else the
+    /// map name (CubeMapInformationService::FUN_1410c3330, cubemapinformationservice_3.cpp:1602).
+    /// </summary>
+    internal void ShowFieldNameOnEntry()
+    {
+        if (!fieldNamePending) return;
+        fieldNamePending = false;
+        if (SystemText == null || assets == null) return;
+        FieldData fd = null;
+        try { fd = FieldData.FindByXBlock(assets.Packs, xblock); }
+        catch (Exception e) { GD.PushWarning("field name data: " + e.Message); }
+        int fieldNameId = fd?.FieldNameId ?? 0;   // CUIService::GetFieldNameId returns 0 when !spField (uiservice.cpp:1489)
+        var live = Ms2Godot.Net.LiveSession.Instance;
+        int subScene = MovieLayerHost.Layers.CurrentSubScene;
+        if (live?.Guide?.World.SubSceneId is int gs && Ms2.Ui.Hud.SystemTextController.SuppressesFieldNameSubScene(gs))
+            subScene = gs;
+        SystemText.ShowFieldNameOnEntry(fieldNameId, subScene, live?.CubeMap.Name, MapName());
     }
 
     /// <summary>
@@ -6781,6 +6805,7 @@ public partial class HudScene : Node, IUiStageHost
         if (worldLoadPending) WorldLoadComplete();
         if (houseMarkEntry.Due(Field.LoadComplete)) HouseMarksOnEntry();   // the first field's and each move's (HouseMarkEntry)
         if (fieldEnterMoviePending) FieldEnterMovie();
+        if (fieldNamePending && !Ms2.Ui.FieldMoveCover.Up) ShowFieldNameOnEntry();
         if (!minimapOpened && minimap == null && minimapSlot != null && GetTree().GetFirstNodeInGroup(World.FieldContents.Group) is World.FieldContents { Portals: not null } mfc) OpenMinimap(mfc);
         if (!questNavigationOpened && questNavigationSlot != null && GetTree().GetFirstNodeInGroup(World.FieldContents.Group) is World.FieldContents { Portals: not null } qfc) OpenQuestNavigation(qfc);
         QuestNavigationTick();               // CQuestNavigator FUN_140c99ee0, then UIQuestNavigation::vfunc_15
