@@ -61,19 +61,9 @@ public partial class HudScene
 
     void ApplyPhotoModeCamera(bool on)
     {
-        if (on) ClearHeldActionKeysForPhotoMode();
+        if (on) ClearHeldActionKeys();
         var f = ActivePhotoField();
         if (f != null) f.SetPhotoModeCamera(on, Settings.PhotoModeRadius);
-    }
-
-    void ClearHeldActionKeysForPhotoMode()
-    {
-        keyPickupHeld = keyAttackHeld = padPickupHeld = padAttackHeld = false;
-        if (Net.LiveSession.Instance is { } live)
-        {
-            live.PickupKeyHeld = false;
-            live.AttackKeyHeld = false;
-        }
     }
 
     PhotoModeContext BuildPhotoModeContext()

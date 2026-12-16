@@ -16,6 +16,7 @@ public partial class HudScene
 {
     FishingFloatDialogController fishingFloat;
     MovieDialog fishingFloatMovie;
+    bool keyFishingHeld;
     readonly long[] fishingLoopHandles = new long[3];
     long fishingReelHandle;   // m_nReelSound
 
@@ -207,7 +208,7 @@ public partial class HudScene
         {
             m.Host.Unload();
             m.QueueFree();
-            if (fishingFloatMovie == m) { fishingFloatMovie = null; fishingFloat = null; }
+            if (fishingFloatMovie == m) { fishingFloatMovie = null; fishingFloat = null; keyFishingHeld = false; }
         };
         fishingFloat = c;
         fishingFloatMovie = m;
@@ -223,8 +224,17 @@ public partial class HudScene
     void TrackFishingKey(InputEvent e)
     {
         if (!FishingFloatOpen || e is not InputEventKey { Echo: false } k) return;
+        if (k.Pressed && !Ms2Godot.Movement.MoveInput.IsAppActive) return;
         foreach (int dik in hudModel.Keys.KeysOfAction(FishingAction))
-            if (EventIsKey(k, dik)) { fishingFloat.ActionKeyEvent(k.Pressed); return; }
+            if (EventIsKey(k, dik)) { keyFishingHeld = k.Pressed; fishingFloat.ActionKeyEvent(k.Pressed); return; }
+    }
+
+    /// <summary>Releases a held fishing float key when the window loses focus (its key-up goes to the other window).</summary>
+    void ReleaseFishingKey()
+    {
+        if (!keyFishingHeld) return;
+        keyFishingHeld = false;
+        if (FishingFloatOpen) fishingFloat.ActionKeyEvent(false);
     }
 
     /// <summary>Scripted runs: the state of the float dialog, for the log.</summary>

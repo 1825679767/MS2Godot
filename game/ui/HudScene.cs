@@ -293,6 +293,9 @@ public partial class HudScene : Node, IUiStageHost
         // back here, or the next login starts with the action keys off and the next modal leaves the own pc frozen
         KeyInput.ReleaseAll();
         keySides.Clear();
+        Ms2Godot.Movement.MoveInput.WindowFocused = true;
+        ClearHeldActionKeys();
+        keyFishingHeld = false;
         if (Ms2Godot.Movement.MoveInput.ActionKeyDown == moveActionKeyDown) Ms2Godot.Movement.MoveInput.ActionKeyDown = null;
         if (hudModel != null && KeyTable.Game == hudModel.Keys) KeyTable.Game = null;
         if (Ms2Godot.Movement.MoveInput.ActionKeyPressed == moveActionKeyPressed) Ms2Godot.Movement.MoveInput.ActionKeyPressed = null;
@@ -2745,6 +2748,7 @@ public partial class HudScene : Node, IUiStageHost
     void TrackPickupKey(InputEvent e)
     {
         if (e is not InputEventKey { Echo: false } k) return;
+        if (k.Pressed && !Ms2Godot.Movement.MoveInput.IsAppActive) return;
         if (Ms2Godot.Net.LiveSession.Instance is not { } live) return;
         foreach (int dik in hudModel.Keys.KeysOfAction(PickupAction))
             if (EventIsKey(k, dik)) { keyPickupHeld = k.Pressed; live.PickupKeyHeld = k.Pressed || padPickupHeld; break; }
@@ -5588,9 +5592,9 @@ public partial class HudScene : Node, IUiStageHost
     /// IsKeyDownGated: a button under a held modifier is up); false for any other id. A clicked quick slot's key is down
     /// from its injected press to its release (<see cref="TickClickedKeys"/>).
     /// </summary>
-    static bool KeyIdDown(int id) => clickedKeys.Down(id) || (MouseButtonOfId(id) is { } mb ? Input.IsMouseButtonPressed(mb)   // IsKeyDown of a mouse key id (ms2inputservice.cpp:415)
+    static bool KeyIdDown(int id) => Ms2Godot.Movement.MoveInput.IsAppActive && (clickedKeys.Down(id) || (MouseButtonOfId(id) is { } mb ? Input.IsMouseButtonPressed(mb)   // IsKeyDown of a mouse key id (ms2inputservice.cpp:415)
         : GodotKeyOfId(id) is { } g ? keySides.IsDown(id, Input.IsPhysicalKeyPressed(g))
-        : id > 0x91 && Ms2.Ui.PadInput.Shared.IsKeyDownGated(id));   // a pad key or combo: MS2InputService::IsKeyDownGated
+        : id > 0x91 && Ms2.Ui.PadInput.Shared.IsKeyDownGated(id)));   // a pad key or combo: MS2InputService::IsKeyDownGated
 
     /// <summary>A key event is the press or release of client key <paramref name="id"/>: its physical key, and its side when
     /// the event names one.</summary>

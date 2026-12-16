@@ -53,7 +53,7 @@ public static class PadPoll
         if (keys != null) pad.Keys = keys;
         // the option off: nothing read, the state cleared once (the cursor mode with it, also one a pulled pad kept)
         if (!Enabled) { if (pad.Present || pad.CursorMode) pad.Clear(); return pad; }
-        pad.AppActive = Ms2.Formats.Options.SoundMix.Shared.AppActive;   // g_bAppActive
+        pad.AppActive = MoveInput.IsAppActive;   // g_bAppActive
         ulong frame = Engine.GetProcessFrames();
         if (frame == polledFrame) return pad;
         polledFrame = frame;

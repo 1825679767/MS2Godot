@@ -124,7 +124,7 @@ public partial class HudScene
     /// pad option is on; a shoulder key alone binds once it is let go. No allocation.</summary>
     void OptionPadKeys()
     {
-        if (optionDialog is not { IsEditingKey: true } d || !appFocused || !GameOptions.GamePad.Use) return;
+        if (optionDialog is not { IsEditingKey: true } d || !appFocused || !Ms2Godot.Movement.MoveInput.IsAppActive || !GameOptions.GamePad.Use) return;
         var keys = hudModel?.Keys;
         if (keys == null) return;
         d.OnPadKeys(Ms2.Ui.KeyTable.FindActiveComboPrefixKey(padKeyDown), keys.FindActivePadKey(padKeyDown));
@@ -137,7 +137,7 @@ public partial class HudScene
         skillCompact.KeySet = Ms2.Ui.KeyTable.PromptPriority;   // CKeyTable::FUN_1414319f0
         // CKeyTable::FindActiveKey / FindActiveComboPrefixKey (keytable.cpp:1648, :1672) and MS2InputService::IsKeyDownGated
         // (ms2inputservice.cpp:236) return 0/false when g_bAppActive == 0.
-        if (!appFocused || !skillCompact.CapturingKey || !GameOptions.GamePad.Use) return;
+        if (!appFocused || !Ms2Godot.Movement.MoveInput.IsAppActive || !skillCompact.CapturingKey || !GameOptions.GamePad.Use) return;
         var keys = hudModel?.Keys;
         if (keys == null) return;
         skillCompact.OnPadKeys(Ms2.Ui.KeyTable.FindActiveComboPrefixKey(padKeyDown), keys.FindActivePadKey(padKeyDown));

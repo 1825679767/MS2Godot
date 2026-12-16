@@ -234,7 +234,7 @@ public partial class HudScene
         clickedQuickSlotKey ??= k => hudModel?.Keys?.IsQuickSlotKey(k) == true;
         clickedPress ??= k => { if (!Ms2.Ui.InputBlock.ClickedKeyBlocked) CastKey(k); };
         clickedRelease ??= _ => { };
-        clickedKeys.AppActive = Ms2.Formats.Options.SoundMix.Shared.AppActive;   // g_bAppActive
+        clickedKeys.AppActive = Ms2Godot.Movement.MoveInput.IsAppActive;   // g_bAppActive
         clickedKeys.PadPresent = Ms2.Ui.PadInput.Shared.Present;                 // m_spGamePad
         clickedKeys.Tick(clickedKeyDown, clickedQuickSlotKey, clickedPress, clickedRelease);
     }
