@@ -206,9 +206,34 @@ public partial class PlayerMountStateCheck : Node3D
             $"mount gait walk+50%: playing {walkSlowSpeed:F3}, want {wantWalkSlow:F3}");
 
         GD.Print($"player mount gait: 100%={normalSpeed:F3} (want {wantNormal:F3}), 150%={buffSpeed:F3} (want {wantBuff:F3}), 60%={slowSpeed:F3} (want {wantSlow:F3}), walk50%={walkSlowSpeed:F3} (want {wantWalkSlow:F3})");
+
+        // StateSwim::vfunc_9 (stateswim.cpp:228-259): speed change while swimming on a mount must NOT restart the clip
+        // (Anim.Seek(0) must not reset mid-clip position), and walkSpeedRate must not be mutated by Swim.
+        // Mark the mount as a water-runner (Type = 1) so StateSwim plays RUN (which exists on 20910001).
+        int savedType = m.Data.Type;
+        m.Data.Type = 1;
+        pc.Input2 = new Vector2(1, 0);
+        pc.WalkMode = false;
+        pc.MoveSpeed.Apply(MountStatRow(100));
+        typeof(Player).GetField("hitGroup", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(pc, MoveConfig.WaterGroup);
+        typeof(Player).GetMethod("Enter", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(pc, new object[] { Player.MoveState.Swim });
+        Steps(1);
+        m.Anim.Seek(0.25, true);
+        float walkRateBeforeSwim = (float)typeof(Player).GetField("walkSpeedRate", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(pc);
+        pc.MoveSpeed.Apply(MountStatRow(150));
+        typeof(Player).GetMethod("MountStateAnimation", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(pc, new object[] { m });
+        double posAfterSpeedChange = m.Anim.CurrentAnimationPosition;
+        float walkRateAfterSwim = (float)typeof(Player).GetField("walkSpeedRate", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(pc);
+        m.Data.Type = savedType;
+        Expect(posAfterSpeedChange > 0.20,
+            $"mount swim speed change must not restart clip: pos={posAfterSpeedChange:F3}, want >= 0.20");
+        Expect(Mathf.IsEqualApprox(walkRateAfterSwim, walkRateBeforeSwim),
+            $"mount swim must not mutate walkSpeedRate: before={walkRateBeforeSwim:F3} after={walkRateAfterSwim:F3}");
+        typeof(Player).GetField("hitGroup", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(pc, -1);
         pc.Input2 = Vector2.Zero;
         pc.WalkMode = false;
         pc.MoveSpeed.Apply(MountStatRow(100));
+        pc.ResetMotion();
         Steps(3);
     }
 
@@ -268,7 +293,8 @@ public partial class PlayerMountStateCheck : Node3D
         pc.Input2 = Vector2.Zero;
         pc.ResetMotion();
 
-        // 4. Online callback path: walking mounted into a ladder sends RequestRideOffTakeLR ONCE, enters Idle, then takes ladder on RideOff + follow-up
+        // 4. Online callback path: walking mounted into a ladder sends RequestRideOffTakeLR ONCE within cooldown,
+        // enters Idle, retries cleanly if the server drops mode 1 after cooldown elapses, then takes ladder on RideOff + follow-up.
         var m4 = FindMount();
         int sentCount = 0; byte sentSide = 0; int sentType = 0;
         pc.RequestRideOffTakeLR = (side, type) => { sentCount++; sentSide = side; sentType = type; return true; };
@@ -281,11 +307,22 @@ public partial class PlayerMountStateCheck : Node3D
             pc.Input2 = new Vector2(0, 1);
             Steps(3);   // enter MoveState.Walk first
             pc.Climbs.All.Add(new Climbables.Climb { Name = "online_ladder", Position = pc.GlobalPosition, YawDeg = 0, Extrude = 0, Usable = true });
-            Steps(5);
+            Steps(1);
             Expect(sentCount == 1 && sentSide == 1 && sentType == Ms2.Ui.RideOff.LadderType,
                 $"online mount->ladder send: count={sentCount} side={sentSide} type=0x{sentType:x}");
             Expect(pc.Mount == m4 && pc.State == Player.MoveState.Idle,
-                $"online mount->ladder pending: mounted={pc.Mount == m4} state={pc.State}");
+                $"online mount->ladder enters Idle on send: mounted={pc.Mount == m4} state={pc.State}");
+            Steps(4);   // within 0.5s cooldown: no duplicate send, and player is not trapped in Idle
+            Expect(sentCount == 1,
+                $"online mount->ladder cooldown suppresses duplicate send: count={sentCount}");
+            // Simulate dropped ResponseRide mode 1: wait past the 0.5s cooldown (>30 frames at 60fps), then walk into ladder again -> must retry!
+            pc.Input2 = Vector2.Zero;
+            Steps(35);
+            pc.Climbs.All[0].Position = pc.GlobalPosition;
+            pc.Input2 = new Vector2(0, 1);
+            Steps(3);
+            Expect(sentCount == 2,
+                $"online mount->ladder retry after cooldown: count={sentCount}, want 2");
             // Simulate server ResponseRide mode 1 + RideOffTakeLR follow-up
             pc.RideOff();
             pc.TryTakeLadderOrRope(sentSide, sentType);
@@ -299,6 +336,61 @@ public partial class PlayerMountStateCheck : Node3D
             pc.ResetMotion();
         }
 
-        GD.Print("player mount auto-dismount climb: walk->ladder, idle->rope, jump->wall, online send/follow-up checked");
+        // 5. Mounted MoveState.Fall with an active skill (StateSkill) landing beside a ladder must NOT auto-dismount
+        var m5 = FindMount();
+        int fallSkillSends = 0;
+        pc.RequestRideOffTakeLR = (_, _) => { fallSkillSends++; return true; };
+        try
+        {
+            pc.Climbs = new Climbables();
+            pc.GlobalPosition = new Vector3(0, 5, 0);
+            pc.ResetMotion();
+            pc.RideOn(m5);
+            Steps(10);  // settle firmly on floor (Grounded == true)
+            Expect(pc.Grounded, "fall skill guard setup: expected Grounded == true before Fall");
+            pc.Climbs.All.Add(new Climbables.Climb { Name = "fall_skill_ladder", Position = pc.GlobalPosition, YawDeg = 0, Extrude = 0, Usable = true });
+            bool playedSkill = pc.PlaySkillSequence("Idle_A", 1f, default, 0f);
+            Expect(playedSkill, "fall skill guard setup: PlaySkillSequence returned false");
+            typeof(Player).GetMethod("Enter", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(pc, new object[] { Player.MoveState.Fall });
+            Steps(2);
+            Expect(pc.Mount == m5 && fallSkillSends == 0,
+                $"mounted fall during skill must not dismount: mounted={pc.Mount == m5} sends={fallSkillSends}");
+        }
+        finally
+        {
+            pc.RequestRideOffTakeLR = null;
+            pc.CancelSkillSequence();
+            pc.Input2 = Vector2.Zero;
+            pc.ResetMotion();
+        }
+
+        // 6. Mounted MoveState.Jump held Up (not fresh press) beside a rope must NOT auto-dismount onto the rope (pc.cpp:3196-3203);
+        // a fresh Up press DOES auto-dismount onto the rope.
+        var m6 = FindMount();
+        pc.Climbs = new Climbables();
+        pc.GlobalPosition = new Vector3(0, 5, 0);
+        pc.ResetMotion();
+        pc.RideOn(m6);
+        pc.Input2 = new Vector2(0, 1);
+        Steps(2);   // Up is already held before jump so upPressed == false during jump
+        typeof(Player).GetMethod("StartJump", BindingFlags.Instance | BindingFlags.NonPublic)
+            .Invoke(pc, new object[] { new Vector3(0, 0, -1), true, 0x25, Vector3.Zero });
+        Steps(4);   // advance past 0.05s jump delay while holding Up
+        pc.Climbs.All.Add(new Climbables.Climb { Name = "jump_rope", IsRope = true, Position = pc.GlobalPosition, YawDeg = 0, Extrude = 0, Usable = true });
+        Steps(2);   // held Up (upPressed == false): must NOT grab rope
+        Expect(pc.Mount == m6 && pc.State == Player.MoveState.Jump,
+            $"mounted jump held Up must not grab rope: mounted={pc.Mount == m6} state={pc.State}");
+        // Release Up for 1 frame, then fresh Up press -> MUST auto-dismount onto rope
+        pc.Input2 = Vector2.Zero;
+        Steps(1);
+        pc.Climbs.All[0].Position = pc.GlobalPosition;
+        pc.Input2 = new Vector2(0, 1);
+        Steps(1);
+        Expect(pc.Mount == null && pc.State == Player.MoveState.Rope,
+            $"mounted jump fresh Up grabs rope: mounted={pc.Mount != null} state={pc.State}");
+        pc.Input2 = Vector2.Zero;
+        pc.ResetMotion();
+
+        GD.Print("player mount auto-dismount climb: walk->ladder, idle->rope, jump->wall, online send/cooldown/follow-up, fall-skill guard, jump-rope held-Up guard checked");
     }
 }

@@ -48,11 +48,11 @@ public partial class Player
     bool TryRideOffForAutoClimb()
     {
         if (Mount == null || !CheckClimb || !wallHit || !ClimbWallAhead(false)) return false;
-        if (rideOffClimbPending) return true;
+        if (RideOffClimbCooling) return false;
         if (RequestRideOffAutoClimb != null)
         {
             bool sent = RequestRideOffAutoClimb();
-            if (sent) rideOffClimbPending = true;
+            if (sent) rideOffClimbSentAt = gameTime;
             return sent;
         }
         RideOff();

@@ -173,10 +173,11 @@ public sealed class Mount
     {
         var key = Key(type);
         if (key == null) return false;
-        if (key == Current && !restart) return false;
+        bool same = key == Current;
+        if (same && !restart) return false;
         Anim.Play(AnimName(key), 0.15, speed);
         Anim.SpeedScale = 1f;
-        if (restart) Anim.Seek(0, true);
+        if (restart && same) Anim.Seek(0, true);
         Current = key;
         return true;
     }
@@ -192,10 +193,11 @@ public sealed class Mount
     {
         var key = SequenceKey(seq);
         if (key == null) return false;
-        if (key == Current && !restart) return true;
+        bool same = key == Current;
+        if (same && !restart) return true;
         Anim.Play(AnimName(key), 0.15, speed);
         Anim.SpeedScale = 1f;
-        if (restart) Anim.Seek(0, true);
+        if (restart && same) Anim.Seek(0, true);
         Current = key;
         return true;
     }
@@ -643,7 +645,9 @@ public partial class Player
     /// <summary>MyPC::SendRequestRideMode1(RideOffActionAutoClimb(1)) (statejump.cpp:260, statefall.cpp:183): wired by
     /// LiveSession to send RequestRide mode 1; null offline (dismounts directly).</summary>
     public Func<bool> RequestRideOffAutoClimb;
-    bool rideOffClimbPending;
+    const double RideOffClimbCooldownSeconds = 0.5;
+    double rideOffClimbSentAt = double.NegativeInfinity;
+    bool RideOffClimbCooling => gameTime - rideOffClimbSentAt < RideOffClimbCooldownSeconds;
 
     /// <summary>PC::FUN_141659af0: finds a ladder or rope at <paramref name="side"/> and returns its RideOff type constant
     /// (0xbadf0a13 ladder, 0xc13e30c8 rope), or 0 when none is in reach or in cube mode.</summary>
@@ -663,13 +667,13 @@ public partial class Player
     bool TryRideOffForClimb(int side, int type, bool enterIdleOnSend)
     {
         if (Mount == null || Craft.InCubeMode || type == 0) return false;
-        if (rideOffClimbPending) { if (enterIdleOnSend) Enter(MoveState.Idle); return true; }
+        if (RideOffClimbCooling) return false;
         if (RequestRideOffTakeLR != null)
         {
             bool sent = RequestRideOffTakeLR((byte)side, type);
             if (sent)
             {
-                rideOffClimbPending = true;
+                rideOffClimbSentAt = gameTime;
                 if (enterIdleOnSend) Enter(MoveState.Idle);
             }
             return sent;
@@ -684,7 +688,7 @@ public partial class Player
         RunX = walkRunX = landRunX = false;
         mountAnimSpeed = riderMountSpeed = 1f;
         mountWalkMode = false;
-        rideOffClimbPending = false;
+        rideOffClimbSentAt = double.NegativeInfinity;
         runXEpAt = runXNoticeAt = runFxUntil = runFx2Until = double.NegativeInfinity;
     }
 
@@ -782,7 +786,7 @@ public partial class Player
         if (!SkillSequencePlaying()) MountStateAnimation(m);
         var (rs, rsub) = RideeStateIds;
         var key = Anims?.Sequence(Ms2.Net.Replay.StateRideAnim.For(rs, rsub, m.Data.Rider, RunX));
-        // StateRide::vfunc_9 (@0x1417d9a70, statemanager.cpp:1131-1155): plays the rider's run sequence at the ridee's AnimSpeed
+        // StateRide::vfunc_9 (@0x1417e0780, statemanager.cpp:1118-1155): plays the rider's run sequence at the ridee's AnimSpeed
         float riderSpeed = State is MoveState.Walk or MoveState.Swim ? mountAnimSpeed : 1f;
         if (key != null && (key != CurrentAnim || riderSpeed != riderMountSpeed))
         {
@@ -820,22 +824,15 @@ public partial class Player
             case MoveState.Swim:
             {
                 // StateSwim::vfunc_9 (@0x1417fac90, stateswim.cpp:228-260): water-runners use row runSpeed and RUN/runXMotion;
-                // swimming mounts use swimSpeed and WATER_SWIM (0x31)
+                // swimming mounts use swimSpeed and WATER_SWIM (0x31), without restarting the playing clip on speed changes
                 float scaleRate = Ms2.Net.Replay.RemotePcStates.ScaleRate(BuffScaleA8, 1f);
                 float rate = Ms2.Net.Replay.OwnMoveSpeed.MountSwimGait(
                     RatedSpeed(baseSpeed), m.Data.RunSpeed * 100f, m.Data.SwimSpeed * 100f,
                     m.Data.WalkSpeed * 100f, scaleRate, WaterRunner);
-                bool rateChanged = MoveSpeed.RideeRate != walkSpeedRate || scaleRate != walkScaleRate
-                    || rate != mountAnimSpeed;
                 bool played = SwimRunX
-                    ? m.PlaySequence(m.Data.RunXMotion, restart: rateChanged, speed: rate)
-                    : m.Play(WaterRunner ? "RUN" : "WATER_SWIM", restart: rateChanged, speed: rate);
-                if (played)
-                {
-                    walkSpeedRate = MoveSpeed.RideeRate;
-                    walkScaleRate = scaleRate;
-                }
-                mountAnimSpeed = rate;
+                    ? m.PlaySequence(m.Data.RunXMotion, restart: false, speed: rate)
+                    : m.Play(WaterRunner ? "RUN" : "WATER_SWIM", restart: false, speed: rate);
+                if (played) mountAnimSpeed = rate;
                 break;
             }
             case MoveState.Jump:

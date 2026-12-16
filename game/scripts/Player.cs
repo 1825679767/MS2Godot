@@ -258,7 +258,7 @@ public partial class Player : CharacterBody3D
         airTime = 0;
         fallTimerRunning = false;
         fallStartY = float.NaN;
-        rideOffClimbPending = false;
+        rideOffClimbSentAt = double.NegativeInfinity;
         ClearHitReport();                 // FUN_1416629d0 clears the hit report after placing the PC
         Enter(MoveState.Idle);
     }
@@ -567,8 +567,11 @@ public partial class Player : CharacterBody3D
                 baseSpeed = Mount != null ? RideSpeed() : MoveConfig.SwimSpeed;      // StateSwim::vfunc_3 the same way (stateswim.cpp:141-166)
                 if (!OnWater && grounded) { Enter(MoveState.Idle); break; }
                 if (InAirFor(MoveConfig.IdleFallDelay)) { ClearHitReport(); Enter(MoveState.Idle); break; }   // StateSwim::vfunc_8 clears the report
-                if (input.Y > 0 && upPressed && (TryLadder(1) || TryRope(1))) break;       // stateswim.cpp:202-205
-                if (input.Y < 0 && downPressed && TryLadder(2)) break;                     // stateswim.cpp:206-209
+                if (OnWater)
+                {
+                    if (input.Y > 0 && upPressed && (TryLadder(1) || TryRope(1))) break;       // stateswim.cpp:202-205
+                    if (input.Y < 0 && downPressed && TryLadder(2)) break;                     // stateswim.cpp:206-209
+                }
                 if (grounded && JumpHeld) { StartJump(dir, hasInput, 0x25, dir * RatedSpeed(baseSpeed)); break; }
                 if (!hasInput) { Enter(MoveState.Idle); break; }
                 kVel = dir * RatedSpeed(baseSpeed);     // stateswim.cpp:170
@@ -616,9 +619,10 @@ public partial class Player : CharacterBody3D
                 {
                     if (Mount != null)
                     {
-                        // StateJump::FUN_1417d6620 (statejump.cpp:382-396): mounted mid-air ladder/rope grab (side 0)
-                        int lrType = FindLadderOrRopeType(0);
-                        if (lrType != 0 && TryRideOffForClimb(0, lrType, enterIdleOnSend: true)) break;
+                        // StateJump::FUN_1417d6620 (statejump.cpp:382-396) + PC::FUN_141659b80 (pc.cpp:3196-3203):
+                        // side 0 takes ladders on held Up; ropes require a fresh Up press (handled above).
+                        if (Climbs != null && !Craft.InCubeMode && Climbs.Find(GlobalPosition, 0) != null
+                            && TryRideOffForClimb(0, Ms2.Ui.RideOff.LadderType, enterIdleOnSend: true)) break;
                     }
                     else if (TryLadder(3)) break;
                 }
@@ -634,14 +638,17 @@ public partial class Player : CharacterBody3D
                 if (hasInput) kVel = dir * RatedSpeed(baseSpeed) * MoveConfig.FallMoveSpeed;   // statefall.cpp:154
                 if (Mount != null)
                 {
-                    // StateFall::vfunc_9 (statefall.cpp:196-215): landing beside a ladder sends RideOffActionTakeLR(1)
-                    if (grounded && Climbs != null && !Craft.InCubeMode)
+                    if (!skill)
                     {
-                        int nSide = input.Y < 0 ? 2 : 3;
-                        if (Climbs.Find(GlobalPosition, nSide) != null
-                            && TryRideOffForClimb(nSide, Ms2.Ui.RideOff.LadderType, enterIdleOnSend: true)) break;
+                        // StateFall::vfunc_9 (statefall.cpp:196-215): landing beside a ladder sends RideOffActionTakeLR(1)
+                        if (grounded && Climbs != null && !Craft.InCubeMode)
+                        {
+                            int nSide = input.Y < 0 ? 2 : 3;
+                            if (Climbs.Find(GlobalPosition, nSide) != null
+                                && TryRideOffForClimb(nSide, Ms2.Ui.RideOff.LadderType, enterIdleOnSend: true)) break;
+                        }
+                        if (TryRideOffForAutoClimb()) break;                  // statefall.cpp:180-184
                     }
-                    if (!skill && TryRideOffForAutoClimb()) break;                  // statefall.cpp:180-184
                 }
                 else
                 {

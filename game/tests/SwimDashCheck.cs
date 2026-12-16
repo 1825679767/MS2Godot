@@ -312,6 +312,22 @@ public partial class SwimDashCheck : Node3D
         Steps(Dt);
         Expect(pc.State == Player.MoveState.Rope, $"swimdash -> rope up: state {pc.State}, want Rope");
 
+        // 6. MoveState.Swim off water (!OnWater && !grounded before IdleFallDelay) must NOT grab a ladder (stateswim.cpp:185)
+        PlaceOnWater();
+        pc.GlobalPosition = Land + new Vector3(0, 400, 0);
+        // Step 1 frame in air while hitGroup is still WaterGroup so Grounded becomes false while State stays Swim
+        pc.Input2 = new Vector2(1, 0);
+        Steps(Dt);
+        // Now clear water hit report (as swimming off a water edge) while still airborne in Swim (< IdleFallDelay)
+        typeof(Player).GetField("hitGroup", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(pc, -1);
+        Expect(!pc.OnWater && !pc.Grounded && pc.State == Player.MoveState.Swim,
+            $"swim off-water setup: water={pc.OnWater} grounded={pc.Grounded} state={pc.State}");
+        pc.Climbs.All.Add(new Climbables.Climb { Name = "air_ladder", Position = pc.GlobalPosition, YawDeg = 0, Extrude = 0, Usable = true });
+        pc.Input2 = new Vector2(0, 1);
+        Steps(Dt);
+        Expect(!pc.OnWater && pc.State != Player.MoveState.Ladder,
+            $"swim off-water must not grab ladder: water {pc.OnWater}, state {pc.State}");
+
         GD.Print("swim dash: swim & swimdash ladder/rope grabs checked");
     }
 }
