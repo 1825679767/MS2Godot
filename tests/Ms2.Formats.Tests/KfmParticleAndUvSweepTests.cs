@@ -126,9 +126,10 @@ public class KfmParticleAndUvSweepTests
 
         int totalKfms = 0, psKfms = 0, psDrawable = 0, psSystems = 0, psMeshSystems = 0, psQuadSystems = 0;
         int emitBound = 0, emitUnbound = 0, forceBound = 0, forceUnbound = 0, emitFloatBound = 0;
-        int ttKfms = 0, ttMeshEvals = 0, ttPsEvals = 0, ttMissingEvals = 0;
+        int ttKfms = 0, ttMeshEvals = 0, ttMeshNoHasSeqUv = 0, ttPsEvals = 0, ttMissingEvals = 0, ttMissingInNif = 0;
         var psByArch = new SortedDictionary<string, int>(StringComparer.Ordinal);
         var ttByArch = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        var ttMeshByMap = new Dictionary<int, int>();
         var bad = new List<string>();
 
         foreach (var arch in Archives)
@@ -218,9 +219,24 @@ public class KfmParticleAndUvSweepTests
                     {
                         foreach (var tt in direct.TextureTransforms)
                         {
-                            if (md.Meshes.Exists(m => m.Name == tt.Node)) ttMeshEvals++;
+                            var matched = md.Meshes.FindAll(m => m.Name == tt.Node);
+                            if (matched.Count > 0)
+                            {
+                                ttMeshEvals++;
+                                ttMeshByMap[tt.Map] = ttMeshByMap.GetValueOrDefault(tt.Map) + 1;
+                                foreach (var m in matched)
+                                    if (!m.HasSeqUv)
+                                    {
+                                        ttMeshNoHasSeqUv++;
+                                        bad.Add($"{arch}/{kfe} [{s.Name}] {tt.Node} map {tt.Map}: matched ModelMesh lacks HasSeqUv");
+                                    }
+                            }
                             else if (ps != null && ps.Systems.Exists(x => x.Name == tt.Node)) ttPsEvals++;
-                            else ttMissingEvals++;
+                            else
+                            {
+                                ttMissingEvals++;
+                                if (nif.Blocks.Any(b => nif.StrField(b, "Name") == tt.Node)) ttMissingInNif++;
+                            }
                         }
                     }
                 }
@@ -230,10 +246,109 @@ public class KfmParticleAndUvSweepTests
         TestContext.Progress.WriteLine($"{env}: {totalKfms} KFMs; {psKfms} with particle systems ({psDrawable} drawable, {psSystems} systems: {psQuadSystems} quad, {psMeshSystems} mesh; " +
             string.Join(", ", psByArch.Select(kv => $"{kv.Key}={kv.Value}")) + ")");
         TestContext.Progress.WriteLine($"{env}: PS KF bindings: emits {emitBound} bound / {emitUnbound} unbound, forces {forceBound} bound / {forceUnbound} unbound, emitter floats {emitFloatBound} bound");
-        TestContext.Progress.WriteLine($"{env}: {ttKfms} KFMs with texture transforms ({string.Join(", ", ttByArch.Select(kv => $"{kv.Key}={kv.Value}"))}); evals: {ttMeshEvals} on mesh, {ttPsEvals} on PS, {ttMissingEvals} missing node");
+        TestContext.Progress.WriteLine($"{env}: {ttKfms} KFMs with texture transforms ({string.Join(", ", ttByArch.Select(kv => $"{kv.Key}={kv.Value}"))}); evals: {ttMeshEvals} on mesh ({ttMeshNoHasSeqUv} without HasSeqUv; by map: {string.Join(", ", ttMeshByMap.OrderBy(kv => kv.Key).Select(kv => $"{kv.Key}={kv.Value}"))}), {ttPsEvals} on PS, {ttMissingEvals} non-mesh ({ttMissingInNif} exist in NIF as culled/master/other, {ttMissingEvals - ttMissingInNif} absent from NIF)");
         Assert.That(bad, Is.Empty, string.Join("\n", bad.Take(30)));
+        Assert.That(ttMeshNoHasSeqUv, Is.EqualTo(0));
         Assert.That(psDrawable, Is.EqualTo(psKfms).And.GreaterThan(150));
         Assert.That(ttKfms, Is.GreaterThan(50));
+    }
+
+    /// <summary>
+    /// Gamebryo's <c>NiBoolEvaluator::SetEvalChannelTypes</c> (NiBoolEvaluator.cpp:370-373) and
+    /// <c>NiFloatEvaluator::SetEvalChannelTypes</c> (NiFloatEvaluator.cpp:378-381) set <c>EVALPOSEDFLAG</c> when a
+    /// keyed evaluator has exactly 1 key, so <c>NiPSEmitParticlesCtlr::UpdateParticleSystemEval</c> takes the posed
+    /// branch. Without posed normalization, a 1-key active emitter enters <c>EmitterDef.Births</c> with start == stop and
+    /// emits 0 particles forever. Verified on both <see cref="KfAnimation.Load"/> and <see cref="KfAnimation.ReadDirect"/>.
+    /// </summary>
+    [Test]
+    public void SingleKeyBoolAndFloatEvaluatorsBehaveAsPosed()
+    {
+        var spec = new NifSpec(NifEnv.NifXml());
+        byte[] kfBytes = BuildSingleKeyEmitterKf(rate: 10f, active: true);
+        var viaLoad = KfAnimation.Load(NifFile.Load(spec, kfBytes), "single");
+        var viaDirect = KfAnimation.ReadDirect(spec, kfBytes, "single");
+        Assert.That(viaDirect, Is.Not.Null);
+
+        foreach (var (tag, anim) in new[] { ("Load", viaLoad), ("ReadDirect", viaDirect) })
+        {
+            Assert.That(anim.ParticleEmits.Count, Is.EqualTo(1), tag);
+            var pe = anim.ParticleEmits[0];
+            Assert.That(pe.Active, Is.Not.Null, tag);
+            Assert.That(pe.Active.Times.Length, Is.EqualTo(0), $"{tag}: 1-key NiBoolEvaluator must normalize to posed BoolTrack");
+            Assert.That(pe.Active.Pose, Is.True, $"{tag}: 1-key active Pose");
+            Assert.That(pe.CanEmit, Is.True, $"{tag}: CanEmit");
+            Assert.That(pe.RatePosed, Is.True, $"{tag}: 1-key NiFloatEvaluator must set RatePosed");
+
+            int births = 0;
+            double last = 0;
+            for (int f = 1; f <= 60; f++)
+            {
+                double cur = f / 60.0;
+                births += EmitterDef.PosedBirths(pe.Rate, pe.RatePosed, pe.RateBegin, pe.RateEnd, last, cur);
+                last = cur;
+            }
+            Assert.That(births, Is.EqualTo(10), $"{tag}: 10/s posed emitter over 1.0 s must emit 10 particles");
+            // loop wrap (0.98 -> 0.15): must still emit across wrap
+            int wrapBirths = EmitterDef.PosedBirths(pe.Rate, pe.RatePosed, pe.RateBegin, pe.RateEnd, 0.98, 0.15);
+            Assert.That(wrapBirths, Is.EqualTo(1), $"{tag}: loop-wrap birth count");
+        }
+    }
+
+    /// <summary>Builds a minimal Gamebryo 20.6.5.0 KF binary with one NiSequenceData containing a 1-key NiFloatEvaluator
+    /// (BirthRate) and a 1-key NiBoolEvaluator (EmitterActive) for an NiPSEmitParticlesCtlr.</summary>
+    static byte[] BuildSingleKeyEmitterKf(float rate, bool active)
+    {
+        var types = new[] { "NiSequenceData", "NiFloatEvaluator", "NiFloatData", "NiBoolEvaluator", "NiBoolData" };
+        var strings = new[] { "single", "PSys01", "NiPSEmitParticlesCtlr", "Emit01", "BirthRate", "EmitterActive" };
+        byte[] b0;
+        using (var m = new MemoryStream()) using (var w = new BinaryWriter(m))
+        {
+            w.Write(0u); w.Write(2u); w.Write(1); w.Write(3); w.Write(-1); w.Write(1.0f); w.Write(0u); w.Write(1.0f); w.Write(-1); w.Write(0u);
+            b0 = m.ToArray();
+        }
+        byte[] b1;
+        using (var m = new MemoryStream()) using (var w = new BinaryWriter(m))
+        {
+            w.Write(1u); w.Write(-1); w.Write(2u); w.Write(3u); w.Write(4u); w.Write((uint)0); w.Write(2);
+            b1 = m.ToArray();
+        }
+        byte[] b2;
+        using (var m = new MemoryStream()) using (var w = new BinaryWriter(m))
+        {
+            w.Write(1u); w.Write(1u); w.Write(0.25f); w.Write(rate);
+            b2 = m.ToArray();
+        }
+        byte[] b3;
+        using (var m = new MemoryStream()) using (var w = new BinaryWriter(m))
+        {
+            w.Write(1u); w.Write(-1); w.Write(2u); w.Write(3u); w.Write(5u); w.Write((uint)0); w.Write(4);
+            b3 = m.ToArray();
+        }
+        byte[] b4;
+        using (var m = new MemoryStream()) using (var w = new BinaryWriter(m))
+        {
+            w.Write(1u); w.Write(5u); w.Write(0.25f); w.Write((byte)(active ? 1 : 0));
+            b4 = m.ToArray();
+        }
+        var blocks = new[] { b0, b1, b2, b3, b4 };
+        using var ms = new MemoryStream();
+        using var bw = new BinaryWriter(ms, Encoding.ASCII);
+        bw.Write(Encoding.ASCII.GetBytes("Gamebryo File Format, Version 20.6.5.0\n"));
+        bw.Write(0x14060500u);
+        bw.Write((byte)1);
+        bw.Write(0u);
+        bw.Write((uint)blocks.Length);
+        bw.Write((ushort)types.Length);
+        foreach (var t in types) { bw.Write((uint)t.Length); bw.Write(Encoding.ASCII.GetBytes(t)); }
+        for (ushort i = 0; i < blocks.Length; i++) bw.Write(i);
+        foreach (var bl in blocks) bw.Write((uint)bl.Length);
+        bw.Write((uint)strings.Length);
+        bw.Write((uint)strings.Max(s => s.Length));
+        foreach (var s in strings) { bw.Write((uint)s.Length); bw.Write(Encoding.ASCII.GetBytes(s)); }
+        bw.Write(0u);
+        foreach (var bl in blocks) bw.Write(bl);
+        bw.Write(1u); bw.Write(0);
+        return ms.ToArray();
     }
 
     [Test]

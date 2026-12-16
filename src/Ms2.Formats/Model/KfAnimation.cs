@@ -879,6 +879,8 @@ public sealed partial class KfAnimation
         if (di < 0 || di >= kf.Blocks.Count) return null;
         if (!kf.Blocks[(int)di].TryGetValue("Data", out var g) || g is not NifStruct grp || grp.IntOr("Num Keys", 0) == 0) return null;
         var src = grp.Structs("Keys");
+        // NiBoolEvaluator::SetEvalChannelTypes (NiBoolEvaluator.cpp:370-373): a 1-key evaluator sets EVALPOSEDFLAG
+        if (src.Length == 1) return new BoolTrack { Pose = Convert.ToInt64(src[0]["Value"]) != 0 };
         var times = new double[src.Length];
         var vals = new bool[src.Length];
         for (int i = 0; i < src.Length; i++)
@@ -893,16 +895,16 @@ public sealed partial class KfAnimation
     /// value (no keys and FLT_MAX / -FLT_MAX), which does not update. With <paramref name="step"/> step keys hold their value
     /// to the next key (the flip index); without, they are read as linear, as the transform and alpha paths always have.</summary>
     static Func<double, double> FloatOf(NifFile kf, NifStruct e, bool step = false)
-        => FloatOf(kf, e, step, out _, out _, out _);
+        => FloatOf(kf, e, step, out _, out _, out _, out _);
 
-    static Func<double, double> FloatOf(NifFile kf, NifStruct e, bool step, out bool constant, out double beginTime, out double endTime)
+    static Func<double, double> FloatOf(NifFile kf, NifStruct e, bool step, out bool constant, out bool posed, out double beginTime, out double endTime)
     {
-        constant = false; beginTime = 0; endTime = 0;
+        constant = false; posed = false; beginTime = 0; endTime = 0;
         var B = kf.Blocks;
         switch (e.Type)
         {
             case "NiConstFloatEvaluator":
-                constant = true;
+                constant = true; posed = true;
                 return ConstFloat(e.Float("Value"));
             case "NiFloatEvaluator":
             {
@@ -911,6 +913,8 @@ public sealed partial class KfAnimation
                 if (keys == null) return null;
                 beginTime = keys.Time[0]; endTime = keys.Time[^1];
                 constant = IsConstant(keys);
+                // NiFloatEvaluator::SetEvalChannelTypes (NiFloatEvaluator.cpp:378-381): 1 key sets EVALPOSEDFLAG
+                posed = keys.Time.Length == 1;
                 return KeyedFloat(keys, step);
             }
             case "NiBSplineFloatEvaluator" or "NiBSplineCompFloatEvaluator":
@@ -1002,7 +1006,7 @@ public sealed partial class KfAnimation
         if (ct == "NiTextureTransformController" && kf.StrField(e, "Property Type") == "NiTexturingProperty")
         {
             if (ParseTextureTransformId(kf.StrField(e, "Controller ID"), out bool sm, out int map, out int op)
-                && FloatOf(kf, e, false, out bool constant, out _, out _) is { } f)
+                && FloatOf(kf, e, false, out bool constant, out _, out _, out _) is { } f)
                 anim.TextureTransforms.Add(new KfTextureTransform { Node = node, ShaderMap = sm, Map = map, Operation = op, Curve = f, Constant = constant });
         }
         else if (ct == "NiPSEmitParticlesCtlr")
@@ -1012,11 +1016,11 @@ public sealed partial class KfAnimation
             if (string.IsNullOrEmpty(cid) || string.IsNullOrEmpty(iid)) return;
             if (string.Equals(iid, "BirthRate", StringComparison.OrdinalIgnoreCase))
             {
-                if (FloatOf(kf, e, false, out _, out double t0, out double t1) is { } f)
+                if (FloatOf(kf, e, false, out _, out bool posed, out double t0, out double t1) is { } f)
                 {
                     var pe = EmitEntry(anim, node, cid);
                     pe.Rate = f;
-                    pe.RatePosed = e.Type == "NiConstFloatEvaluator";
+                    pe.RatePosed = posed;
                     pe.RateBegin = t0; pe.RateEnd = t1;
                 }
             }

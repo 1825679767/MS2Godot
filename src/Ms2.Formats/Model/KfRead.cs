@@ -238,7 +238,7 @@ public sealed partial class KfAnimation
                     uint pt = U32(at + 4), ct = U32(at + 8);
                     if (StrIs(pt, "NiMaterialProperty") && StrIs(ct, "NiAlphaController"))
                     {
-                        if (!Float(kind, p, false, out var f, out _, out _, out _)) return false;
+                        if (!Float(kind, p, false, out var f, out _, out _, out _, out _)) return false;
                         if (f == null) return true;
                         var node = Str(U32(at));
                         if (node == null) return false;
@@ -247,7 +247,7 @@ public sealed partial class KfAnimation
                     else if (StrIs(pt, "NiTexturingProperty") && StrIs(ct, "NiFlipController")
                              && int.TryParse(Str(U32(at + 12)), NumberStyles.None, CultureInfo.InvariantCulture, out int map))
                     {
-                        if (!Float(kind, p, true, out var f, out _, out _, out _)) return false;
+                        if (!Float(kind, p, true, out var f, out _, out _, out _, out _)) return false;
                         if (f != null) anim.TextureFlip[(Str(U32(at)), map)] = f;
                     }
                     else if (StrIs(pt, "NiTexturingProperty") && StrIs(ct, "NiTextureTransformController"))
@@ -255,7 +255,7 @@ public sealed partial class KfAnimation
                         var node = Str(U32(at));
                         if (!string.IsNullOrEmpty(node) && ParseTextureTransformId(Str(U32(at + 12)), out bool sm, out int ttMap, out int op))
                         {
-                            if (!Float(kind, p, false, out var f, out bool constant, out _, out _)) return false;
+                            if (!Float(kind, p, false, out var f, out bool constant, out _, out _, out _)) return false;
                             if (f != null)
                                 anim.TextureTransforms.Add(new KfTextureTransform { Node = node, ShaderMap = sm, Map = ttMap, Operation = op, Curve = f, Constant = constant });
                         }
@@ -267,12 +267,12 @@ public sealed partial class KfAnimation
                         var iid = Str(U32(at + 16));
                         if (!string.IsNullOrEmpty(node) && !string.IsNullOrEmpty(cid) && string.Equals(iid, "BirthRate", StringComparison.OrdinalIgnoreCase))
                         {
-                            if (!Float(kind, p, false, out var f, out _, out double t0, out double t1)) return false;
+                            if (!Float(kind, p, false, out var f, out _, out bool posed, out double t0, out double t1)) return false;
                             if (f != null)
                             {
                                 var pe = EmitEntry(anim, node, cid);
                                 pe.Rate = f;
-                                pe.RatePosed = kind == KfKind.ConstFloatEval;
+                                pe.RatePosed = posed;
                                 pe.RateBegin = t0; pe.RateEnd = t1;
                             }
                         }
@@ -283,7 +283,7 @@ public sealed partial class KfAnimation
                         var cid = Str(U32(at + 12));
                         if (!string.IsNullOrEmpty(node) && !string.IsNullOrEmpty(cid))
                         {
-                            if (!Float(kind, p, false, out var f, out _, out _, out _)) return false;
+                            if (!Float(kind, p, false, out var f, out _, out _, out _, out _)) return false;
                             if (f != null) anim.ParticleEmitterFloats.Add(new KfEmitterFloat { System = node, Emitter = cid, Field = field, Curve = f });
                         }
                     }
@@ -378,12 +378,12 @@ public sealed partial class KfAnimation
         }
 
         /// <summary>A float evaluator's curve (FloatOf); false when the generic path must decide.</summary>
-        bool Float(KfKind kind, int p, bool step, out Func<double, double> f, out bool constant, out double t0, out double t1)
+        bool Float(KfKind kind, int p, bool step, out Func<double, double> f, out bool constant, out bool posed, out double t0, out double t1)
         {
-            f = null; constant = false; t0 = 0; t1 = 0;
+            f = null; constant = false; posed = false; t0 = 0; t1 = 0;
             switch (kind)
             {
-                case KfKind.ConstFloatEval: constant = true; f = ConstFloat(F(p)); return true;
+                case KfKind.ConstFloatEval: constant = true; posed = true; f = ConstFloat(F(p)); return true;
                 case KfKind.FloatEval:
                 {
                     int di = I32(p);
@@ -392,7 +392,7 @@ public sealed partial class KfAnimation
                     if (a < 0) return false;
                     int c = a, end = a + Size(di);
                     if (!KeyGroup(ref c, end, 1, out var keys) || c != end) return false;
-                    if (keys != null) { t0 = keys.Time[0]; t1 = keys.Time[^1]; constant = IsConstant(keys); }
+                    if (keys != null) { t0 = keys.Time[0]; t1 = keys.Time[^1]; constant = IsConstant(keys); posed = keys.Time.Length == 1; }
                     f = KeyedFloat(keys, step);
                     return true;
                 }
@@ -434,6 +434,14 @@ public sealed partial class KfAnimation
             if (it != 1 && it != 5) return false;
             if (nk > (uint)Math.Max(0, end - c) / 5u) return false;
             int n = (int)nk;
+            // NiBoolEvaluator::SetEvalChannelTypes (NiBoolEvaluator.cpp:370-373): a 1-key evaluator sets EVALPOSEDFLAG
+            if (n == 1)
+            {
+                bool v = b[c + 4] != 0;
+                if (c + 5 != end) return false;
+                bt = new BoolTrack { Pose = v };
+                return true;
+            }
             var times = new double[n];
             var vals = new bool[n];
             for (int i = 0; i < n; i++)

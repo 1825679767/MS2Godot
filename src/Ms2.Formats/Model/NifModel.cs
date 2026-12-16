@@ -1037,12 +1037,12 @@ public sealed class ModelData
                     if (sources.Length > 0) (mesh.FlipMaps ??= new())[(int)cb.IntOr("Texture Slot", -1)] = sources;
                     continue;
                 }
-                // a manager-controlled texture transform (flag 0x20, driven by KF sequences): NiTextureTransformController::Update
-                // (NiTextureTransformController.cpp:110) returns immediately when manager-controlled, so it never free-runs
-                if (cb.Type == "NiTextureTransformController" && (cb.IntOr("Flags", 0) & 0x20) != 0)
+                // any NiTextureTransformController on the property can be targeted by a KF sequence (NiMultiTargetPoseHandler::FillInfo);
+                // a manager-controlled one (flag 0x20) returns immediately in NiTextureTransformController::Update (:110) so it never free-runs
+                if (cb.Type == "NiTextureTransformController")
                 {
                     mesh.HasSeqUv = true;
-                    continue;
+                    if ((cb.IntOr("Flags", 0) & 0x20) != 0) continue;
                 }
                 long flags = cb.IntOr("Flags", 0);
                 int cycle = (int)((flags >> 1) & 3);
