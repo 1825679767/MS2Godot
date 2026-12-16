@@ -125,4 +125,68 @@ public class RevivalFlowTests
             Assert.That(Rt.ToNumber(hr.Get(hr.Entity, "y")), Is.EqualTo(baseY).Within(0.01), $"{rw}x{rh}: returns to original Y once boss bar hides");
         }
     }
+
+    [Test]
+    public void MesoAndMeratReviveCostsFormatWithThousandsSeparators()
+    {
+        Assert.That(RevivalDialogController.FormatCost(0), Is.EqualTo("0"));
+        Assert.That(RevivalDialogController.FormatCost(20), Is.EqualTo("20"));
+        Assert.That(RevivalDialogController.FormatCost(57599), Is.EqualTo("57,599"));
+        Assert.That(RevivalDialogController.FormatCost(1_234_567), Is.EqualTo("1,234,567"));
+
+        var boxes = new List<MessageBoxData>();
+        var c = new RevivalDialogController
+        {
+            CommonById = id => id switch
+            {
+                0x280 => "merat:{0}",
+                0x283 => "box:{0}",
+                0x285 => "meso:{0}:{1}",
+                0x286 => "event:{0}",
+                _ => $"#{id:x}",
+            },
+            CommonByKey = k => k + "|{0}",
+        };
+        var e = c.Env;
+        e.Field = () => new RevivalField(0, 1, false, false);
+        e.FieldId = () => 100;
+        e.Level = () => 60;
+        e.MesoRateCap = () => 0.5f;
+        e.MeratRateCap = () => 0.5f;
+        e.MesoAbilityRate = () => 0.04f; // 60000 * 0.96 = 57600; test exact 57,599 via 57599/60000
+        e.MesoRevivalRemaining = () => 3;
+        e.Meso = () => 1_000_000;
+        e.CanPayMerat = _ => true;
+        e.ShowBox = boxes.Add;
+        e.ReplaceBox = _ => { };
+
+        // Level 60 base meso = 60,000; with 0.0400167 reduction -> ScaleValue = 57,599
+        e.MesoAbilityRate = () => 1f - (57599f / 60000f);
+        c.Refresh();
+        Assert.That(c.MesoCost, Is.EqualTo(57599));
+        Assert.That(c.Label2, Is.EqualTo("meso:57,599:3"));
+
+        // Event rule flat 10,000
+        e.MesoAbilityRate = () => 0f;
+        e.MesoRevivalRule = () => 1;
+        c.Refresh();
+        Assert.That(c.Label2, Is.EqualTo("event:10,000"));
+
+        // Merat mode with high overlap (10 * 100 + 20 = 1,020): button label & confirm box both grouped
+        e.MesoRevivalRule = () => 0;
+        e.MesoRevivalRemaining = () => 0;
+        e.RevivalOverlapCount = () => 100;
+        c.Refresh();
+        Assert.That(c.MeratCost, Is.EqualTo(1020));
+        Assert.That(c.Label2, Is.EqualTo("merat:1,020"));
+        c.OnRevival(2);
+        Assert.That(boxes, Has.Count.EqualTo(1));
+        Assert.That(boxes[0].Msg, Is.EqualTo("box:1,020"));
+
+        // Open confirm box updates with grouped cost when overlap changes
+        e.RevivalOverlapCount = () => 200;
+        c.Update(2000);
+        Assert.That(c.Label2, Is.EqualTo("merat:2,020"));
+        Assert.That(c.ConfirmBox.Msg, Is.EqualTo("box:2,020"));
+    }
 }

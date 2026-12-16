@@ -1,3 +1,4 @@
+using System.Globalization;
 using Ms2.Avm2;
 using Ms2.Net;
 using Ms2.Net.Packets;
@@ -365,7 +366,7 @@ public sealed class RevivalDialogController : UiController, IMessageBoxListener,
         if (!hasCoupon && !canPay) { Env.PaymentShort(); return; }
         if (!field.InfiniteMeratRevival && Env.PaidReviveStopped()) { Env.NoticeById(0x281); return; }
         if (coupon) { Env.Send(new RevivalRequest(1, true)); return; }
-        ConfirmBox = MessageBoxQueue.CreateWithCallback(ClientFormat.Format(Id(0x283), MeratCost), 1, SendMode1);
+        ConfirmBox = MessageBoxQueue.CreateWithCallback(ClientFormat.Format(Id(0x283), FormatCost(MeratCost)), 1, SendMode1);
         ConfirmBox.Extra = "revival_merat";             // FUN_141a01540 (the box tag)
         Env.ShowBox(ConfirmBox);
     }
@@ -384,7 +385,7 @@ public sealed class RevivalDialogController : UiController, IMessageBoxListener,
             long cost = ScaleValue(CalcMerat(Env.Level(), 0), 1f - Math.Min(Env.MeratRateCap(), Env.MeratAbilityRate()));
             if (cost < 0) cost = 0;
             if (!MeratRevivalAllowed() || !Env.CanPayMerat(cost)) { Env.NoticeById(0x34); return; }
-            ConfirmBox = MessageBoxQueue.CreateWithCallback(ClientFormat.Format(Key("s_msg_revival_meso_cannot_merat_msg_box"), cost), 1, SendMode1);
+            ConfirmBox = MessageBoxQueue.CreateWithCallback(ClientFormat.Format(Key("s_msg_revival_meso_cannot_merat_msg_box"), FormatCost(cost)), 1, SendMode1);
             ConfirmBox.Extra = "revival_merat";             // FUN_141a01540 (the box tag)
             Env.ShowBox(ConfirmBox);
             return;
@@ -458,6 +459,10 @@ public sealed class RevivalDialogController : UiController, IMessageBoxListener,
     /// is 13.9999998 before the epsilon and 14 after it.</summary>
     public static long ScaleValue(long value, float factor) => (long)((double)value * (double)factor + 0.000001);
 
+    /// <summary>FUN_1409404f0 (@0x1409404f0, achievemanager.cpp:1589; called by uirevivaldialog.cpp:697, :730, :735):
+    /// thousands-separated integer text for meso and merat revive costs (also applied to the confirmation boxes).</summary>
+    public static string FormatCost(long cost) => NumberText.Group(cost.ToString(CultureInfo.InvariantCulture));
+
     /// <summary>RefreshMeratButton (@0x141abccb0): the cost, and on a change the death text, the button label and the open box text.</summary>
     void RefreshMeratButton()
     {
@@ -466,11 +471,11 @@ public sealed class RevivalDialogController : UiController, IMessageBoxListener,
         if (cost < 0) cost = 0;
         if (MeratCost == cost) return;
         SetDeathMessage();
-        SetLabel(2, ClientFormat.Format(Id(0x280), cost));
+        SetLabel(2, ClientFormat.Format(Id(0x280), FormatCost(cost)));
         MeratCost = cost;
         if (ConfirmBox != null)
         {
-            ConfirmBox.Msg = ClientFormat.Format(Id(0x283), MeratCost);
+            ConfirmBox.Msg = ClientFormat.Format(Id(0x283), FormatCost(MeratCost));
             Env.ReplaceBox(ConfirmBox);
         }
     }
@@ -485,7 +490,7 @@ public sealed class RevivalDialogController : UiController, IMessageBoxListener,
         if (cost < 0) cost = 0;
         if (Env.FieldRevivesForFree(Env.FieldId())) cost = 0;
         SetDeathMessage();
-        SetLabel(2, rule != 0 ? ClientFormat.Format(Id(0x286), cost) : ClientFormat.Format(Id(0x285), cost, count));
+        SetLabel(2, rule != 0 ? ClientFormat.Format(Id(0x286), FormatCost(cost)) : ClientFormat.Format(Id(0x285), FormatCost(cost), count));
         MesoCost = cost;
         mesoRemaining = count;
         mesoRule = rule;
