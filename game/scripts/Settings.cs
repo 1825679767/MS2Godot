@@ -360,8 +360,8 @@ public static class Settings
     static bool? discordHideMap;
 
     /// <summary>
-    /// Built-in default Discord application ID (<see cref="Ms2.Net.Discord.DiscordPresenceClient.DefaultAppId"/>; empty
-    /// until filled in). Used when <c>[discord] app_id</c> / <c>MS2_DISCORD_APP_ID</c> is unset; settings still override.
+    /// Built-in default Discord application ID (<see cref="Ms2.Net.Discord.DiscordPresenceClient.DefaultAppId"/>).
+    /// Used when <c>[discord] app_id</c> / <c>MS2_DISCORD_APP_ID</c> is unset; settings still override.
     /// </summary>
     public const string DefaultDiscordAppId = Ms2.Net.Discord.DiscordPresenceClient.DefaultAppId;
 

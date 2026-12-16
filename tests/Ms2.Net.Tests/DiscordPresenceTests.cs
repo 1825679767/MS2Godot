@@ -645,13 +645,13 @@ public class DiscordPresenceTests
                 ioTimeoutMs: 500,
                 idlePollMs: 40);
 
-            client.Configure(true, "123456789012345678", pingServer.SocketPath);
             client.SetPresence(new DiscordPresenceInput(DiscordPresenceKind.Menus));
+            client.Configure(true, "123456789012345678", pingServer.SocketPath);
             Assert.That(pingServer.WaitFor(f => f.Count(x => x.Op == DiscordIpcOp.Pong) >= DiscordPresenceClient.MaxConsecutivePings), Is.True);
             Thread.Sleep(100);
             client.Shutdown(2000);
 
-            Assert.That(pongsSeen, Is.EqualTo(DiscordPresenceClient.MaxConsecutivePings));
+            Assert.That(pongsSeen, Is.EqualTo(pingServer.Connections * DiscordPresenceClient.MaxConsecutivePings));
             Assert.That(pingServer.Snapshot(), Has.None.Matches<DiscordIpcFrame>(f => f.Op == DiscordIpcOp.Frame));
         }
 
@@ -853,19 +853,38 @@ public class DiscordPresenceTests
     [Test]
     public void DefaultAppIdUsedWhenUnsetAndOverriddenBySettings()
     {
-        // Built-in default is empty for now
-        Assert.That(DiscordPresenceClient.DefaultAppId, Is.EqualTo(""));
-        Assert.That(DiscordIpcCodec.IsValidAppId(DiscordPresenceClient.ResolveAppId(null)), Is.False);
-
-        // Once a built-in DefaultAppId is filled in, unset/blank settings use it and unlock the option
-        const string builtIn = "111222333444555666";
+        const string expectedDefault = "1582581953952223424";
         const string userOverride = "999888777666555444";
-        Assert.That(DiscordPresenceClient.ResolveAppId(null, builtIn), Is.EqualTo(builtIn));
-        Assert.That(DiscordPresenceClient.ResolveAppId("", builtIn), Is.EqualTo(builtIn));
-        Assert.That(DiscordPresenceClient.ResolveAppId("   ", builtIn), Is.EqualTo(builtIn));
-        Assert.That(DiscordIpcCodec.IsValidAppId(DiscordPresenceClient.ResolveAppId(null, builtIn)), Is.True);
 
-        // Explicit settings.cfg / env app_id overrides the built-in default
-        Assert.That(DiscordPresenceClient.ResolveAppId(userOverride, builtIn), Is.EqualTo(userOverride));
+        // Built-in default application ID is valid and used when settings leave app_id empty
+        Assert.That(DiscordPresenceClient.DefaultAppId, Is.EqualTo(expectedDefault));
+        Assert.That(DiscordIpcCodec.IsValidAppId(DiscordPresenceClient.DefaultAppId), Is.True);
+        Assert.That(DiscordPresenceClient.ResolveAppId(null), Is.EqualTo(expectedDefault));
+        Assert.That(DiscordPresenceClient.ResolveAppId(""), Is.EqualTo(expectedDefault));
+        Assert.That(DiscordPresenceClient.ResolveAppId("   "), Is.EqualTo(expectedDefault));
+
+        // Explicit settings.cfg / env app_id still overrides the built-in default
+        Assert.That(DiscordPresenceClient.ResolveAppId(userOverride), Is.EqualTo(userOverride));
+
+        // End-to-end handshake with resolved default ID + default "logo" / "MS2Godot" assets
+        using var server = new FakeDiscordIpcServer();
+        using var client = new DiscordPresenceClient(
+            clock: () => 1_700_012_000,
+            reconnectInitialMs: 30,
+            reconnectMaxMs: 80,
+            ioTimeoutMs: 1000,
+            idlePollMs: 40);
+
+        client.Configure(true, DiscordPresenceClient.ResolveAppId(""), server.SocketPath);
+        client.SetPresence(new DiscordPresenceInput(DiscordPresenceKind.Field, MapId: 2000001, MapName: "Tria", Level: 50, JobName: "Knight"));
+        Assert.That(server.WaitForCount(2), Is.True, "handshake + activity with built-in default ID");
+        client.Shutdown(2000);
+
+        var recorded = server.Snapshot();
+        Assert.That(recorded[0].Op, Is.EqualTo(DiscordIpcOp.Handshake));
+        Assert.That(Parse(recorded[0].Json).GetProperty("client_id").GetString(), Is.EqualTo(expectedDefault));
+        var act = Parse(recorded[1].Json).GetProperty("args").GetProperty("activity");
+        Assert.That(act.GetProperty("assets").GetProperty("large_image").GetString(), Is.EqualTo("logo"));
+        Assert.That(act.GetProperty("assets").GetProperty("large_text").GetString(), Is.EqualTo("MS2Godot"));
     }
 }

@@ -38,6 +38,9 @@ public partial class ExperimentalOptionsCheck : Node
             if (System.IO.File.Exists(given)) System.IO.File.Copy(given, copy);
             GameOptions.FilePathOverride = copy;
         }
+        // Isolate Discord IPC in the check so toggling discord_presence never touches a live Discord client
+        System.Environment.SetEnvironmentVariable("MS2_DISCORD_IPC_PATH",
+            System.IO.Path.Combine(ProjectSettings.GlobalizePath("user://"), "no-discord.sock"));
         GetTree().Root.Size = new Vector2I(1280, 720);
         GetTree().Root.CallDeferred(Node.MethodName.AddChild, new ExperimentalOptionsDriver());
         GameFlow.Start(GetTree());
@@ -47,7 +50,7 @@ public partial class ExperimentalOptionsCheck : Node
 /// <summary>The check's driver, at the tree root.</summary>
 public partial class ExperimentalOptionsDriver : Node
 {
-    static readonly string[] Keys = { "day_night", "path_tracing", "rt_shadows", "rt_ao", "fsr", "discord_hide_map" };
+    static readonly string[] Keys = { "day_night", "path_tracing", "rt_shadows", "rt_ao", "fsr", "discord_presence", "discord_hide_map" };
     string shotDir;
     int failures;
     UiAssets assets;
@@ -235,11 +238,6 @@ public partial class ExperimentalOptionsDriver : Node
             if (!page.Has(opt.Key)) continue;
             string lockReason = page.LockOf(opt.Key);
             GD.Print($"experimental options: {opt.Key} label '{ Ms2.Avm2.Rt.ToString(h.Get(h.Invoke(h.Entity, "getTabChild", opt.Control, -1), "label"))}' note '{c.GetText(ExperimentalOptionPage.NoteName(opt.Control))}' lock '{lockReason}'");
-            if (opt.Key == "discord_presence")
-            {
-                if (lockReason != "Needs [discord] app_id in settings.cfg.") Fail($"discord_presence lock is '{lockReason}', want missing app_id reason");
-                continue;
-            }
             if (lockReason != null) Fail($"{opt.Key} is greyed on this machine: {lockReason}");
         }
 
@@ -301,7 +299,7 @@ public partial class ExperimentalOptionsDriver : Node
 
         // a GPU without ray tracing, day and night set by the environment: every row greyed with its reason
         System.Environment.SetEnvironmentVariable("MS2_DAY_NIGHT", "0");
-        var store = new ExperimentalOptions { PathTracingDevice = () => false, RayQueryDevice = () => false };
+        var store = new ExperimentalOptions { PathTracingDevice = () => false, RayQueryDevice = () => false, DiscordAppId = () => "" };
         o = await OpenDialog("unsupported", store);
         if (o == null) { Done(null); return; }
         c = o.Host.Movie;
@@ -314,6 +312,7 @@ public partial class ExperimentalOptionsDriver : Node
             ["path_tracing"] = "Needs an NVIDIA GPU with ray tracing.",
             ["rt_shadows"] = "Needs a GPU with ray queries.",
             ["rt_ao"] = "Needs a GPU with ray queries.",
+            ["discord_presence"] = "Needs [discord] app_id in settings.cfg.",
         };
         foreach (var (k, reason) in reasons)
         {

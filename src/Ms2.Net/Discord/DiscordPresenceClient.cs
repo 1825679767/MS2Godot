@@ -18,10 +18,10 @@ public sealed class DiscordPresenceClient : IDisposable
     public const int MaxConsecutivePings = 8;
 
     /// <summary>
-    /// Built-in default Discord application ID (empty until filled in for a release). Used when
-    /// <c>[discord] app_id</c> / <c>MS2_DISCORD_APP_ID</c> is unset; a configured setting always overrides it.
+    /// Built-in default MS2Godot Discord application ID. Used when <c>[discord] app_id</c> /
+    /// <c>MS2_DISCORD_APP_ID</c> is unset; a configured setting always overrides it.
     /// </summary>
-    public const string DefaultAppId = "";
+    public const string DefaultAppId = "1582581953952223424";
 
     /// <summary>Resolves the effective application ID: configured setting when non-empty, else <paramref name="defaultAppId"/>.</summary>
     public static string ResolveAppId(string configuredAppId, string defaultAppId = DefaultAppId) =>
