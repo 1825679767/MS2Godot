@@ -510,7 +510,7 @@ public sealed partial class ProfileImageService : Node
     {
         Ms2.Ui.Hud.UgcImageInfo.Kind.Png => img.LoadPngFromBuffer(bytes),
         Ms2.Ui.Hud.UgcImageInfo.Kind.Jpeg => img.LoadJpgFromBuffer(bytes),
-        Ms2.Ui.Hud.UgcImageInfo.Kind.Dds => img.LoadDdsFromBuffer(bytes),
+        Ms2.Ui.Hud.UgcImageInfo.Kind.Dds => img.LoadDdsFromBuffer(Ms2.Formats.Pixels.DdsPixels.ForGodotReader(bytes)),
         _ => Error.FileUnrecognized,
     };
 

@@ -37,11 +37,11 @@ public class RegionTelegraphRangeTests
         return false;
     }
 
-    static NifSpec cachedSpec;
+    static readonly PerDataSet<NifSpec> cachedSpec = new();
 
     static NifSpec LoadNifSpec()
     {
-        if (cachedSpec != null) return cachedSpec;
+        if (cachedSpec.Value != null) return cachedSpec.Value;
         var nx = Environment.GetEnvironmentVariable("MS2_NIFXML");
         if (string.IsNullOrEmpty(nx))
         {
@@ -52,7 +52,7 @@ public class RegionTelegraphRangeTests
                     if (System.IO.File.Exists(f)) { nx = f; break; }
                 }
         }
-        return !string.IsNullOrEmpty(nx) && System.IO.File.Exists(nx) ? cachedSpec = new NifSpec(nx) : null;
+        return !string.IsNullOrEmpty(nx) && System.IO.File.Exists(nx) ? cachedSpec.Value = new NifSpec(nx) : null;
     }
 
     [Test]

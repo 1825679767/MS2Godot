@@ -27,6 +27,7 @@ public class SkillInternTests
         Vector3 p => p + new Vector3(1, 2, 3),
         SkillPause p => p with { Amp = p.Amp + 1 },
         PushCylinder c => c with { Height = c.Height + 1 },
+        SkillRegionRange r => r with { Distance = r.Distance + 1 },
         Dictionary<string, string> => new Dictionary<string, string> { ["k"] = "v" },
         null when t == typeof(string) => "x",
         null when t == typeof(Dictionary<string, string>) => new Dictionary<string, string> { ["k"] = "v" },
