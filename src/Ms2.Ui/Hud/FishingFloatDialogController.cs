@@ -39,6 +39,10 @@ public sealed class FishingFloatDialogController : UiController
     public event Action<string> PlaySystemSound;
     /// <summary>StartSound/StopSound of the loops: (index, started).</summary>
     public event Action<int, bool> LoopSound;
+    /// <summary>MS2InputService::StartRumbleFor (uifishingfloatdialog.cpp:136, DBL_MAX on load).</summary>
+    public Action<double> StartRumble;
+    /// <summary>MS2InputService::StopRumble (uifishingfloatdialog.cpp:147, on close).</summary>
+    public Action StopRumble;
 
     int sizeClass;   // m_178
     int rank;        // m_17c
@@ -68,6 +72,7 @@ public sealed class FishingFloatDialogController : UiController
         }
         StartSound(0);
         PlaySystemSound?.Invoke(ActionPopupSound);
+        StartRumble?.Invoke(double.MaxValue);   // UIFishingFloatDialog::OnLoadComplete (uifishingfloatdialog.cpp:133-137)
     }
 
     /// <summary>StartSound (@0x140f44520): a running loop of the index stops first.</summary>
@@ -92,6 +97,7 @@ public sealed class FishingFloatDialogController : UiController
         StopSound(0);
         StopSound(1);
         StopSound(2);
+        StopRumble?.Invoke();   // UIFishingFloatDialog::vfunc_67 (uifishingfloatdialog.cpp:147)
     }
 
     /// <summary>vfunc_13 (@0x140f44180): the action key's press runs onFishUp, its release onFishUpRelease; true when it took the key.</summary>

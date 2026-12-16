@@ -385,6 +385,53 @@ public static class Settings
     }
 
     /// <summary>
+    /// Opt-in HDR display output (<see cref="HdrOutput"/>): requests an HDR swapchain from Godot 4.8 when supported by the
+    /// display and driver (Windows Vulkan/D3D12, Linux Wayland Vulkan), falling back to SDR when unsupported (X11, SDR
+    /// displays). Off by default so SDR output is unchanged; MS2_HDR_OUTPUT=1, or [render] hdr_output=true in
+    /// res://local.cfg or user://settings.cfg, turns it on. Applies live through <see cref="HdrOutput.Apply"/>.
+    /// </summary>
+    public static bool HdrOutput
+    {
+        get => hdrOutput ??= RenderFlag("hdr_output", false);
+        set => hdrOutput = value;
+    }
+    static bool? hdrOutput;
+
+    /// <summary>
+    /// HDR peak highlight brightness in nits (<see cref="Ms2.Formats.Options.HdrDisplay.PeakMinNits"/>..
+    /// <see cref="Ms2.Formats.Options.HdrDisplay.PeakMaxNits"/>, default 1000): [render] hdr_peak_nits or
+    /// MS2_HDR_PEAK_NITS. Applies live through <see cref="HdrOutput.Apply"/>.
+    /// </summary>
+    public static float HdrPeakNits
+    {
+        get => hdrPeakNits ??= ParseHdrPeak(Text("MS2_HDR_PEAK_NITS", "render", "hdr_peak_nits"));
+        set => hdrPeakNits = Ms2.Formats.Options.HdrDisplay.ClampPeak(value);
+    }
+    internal static float ParseHdrPeak(string v)
+    {
+        var n = Ms2.Formats.Options.HdrDisplay.ParsePeak(v, out var known);
+        return known ? n : Unknown("hdr_peak_nits", v, "200 to 2000", n, n);
+    }
+    static float? hdrPeakNits;
+
+    /// <summary>
+    /// HDR paper-white (SDR and UI reference white) brightness in nits (<see cref="Ms2.Formats.Options.HdrDisplay.PaperWhiteMinNits"/>..
+    /// <see cref="Ms2.Formats.Options.HdrDisplay.PaperWhiteMaxNits"/>, default 200): [render] hdr_paper_white_nits or
+    /// MS2_HDR_PAPER_WHITE_NITS. Applies live through <see cref="HdrOutput.Apply"/>.
+    /// </summary>
+    public static float HdrPaperWhiteNits
+    {
+        get => hdrPaperWhiteNits ??= ParseHdrPaperWhite(Text("MS2_HDR_PAPER_WHITE_NITS", "render", "hdr_paper_white_nits"));
+        set => hdrPaperWhiteNits = Ms2.Formats.Options.HdrDisplay.ClampPaperWhite(value);
+    }
+    internal static float ParseHdrPaperWhite(string v)
+    {
+        var n = Ms2.Formats.Options.HdrDisplay.ParsePaperWhite(v, out var known);
+        return known ? n : Unknown("hdr_paper_white_nits", v, "80 to 400", n, n);
+    }
+    static float? hdrPaperWhiteNits;
+
+    /// <summary>
     /// Optional damage text scale percentage override from the Experimental readability section: 0 (default) uses the
     /// Interface tab's DamageTextScaleStep; 50..200 overrides it live (125/150/175/200 in the dropdown).
     /// [readability] damage_text_scale in res://local.cfg or user://settings.cfg, MS2_DAMAGE_TEXT_SCALE overrides.
@@ -440,10 +487,13 @@ public static class Settings
     }
 
     /// <summary>The environment variable that overrides the [render] flag <paramref name="key"/> (the flags' getters read
-    /// it through <see cref="RenderFlag"/>); null when <paramref name="key"/> is not one (fsr is a value, not a flag, but is locked the same way).</summary>
+    /// it through <see cref="RenderFlag"/>); null when <paramref name="key"/> is not one (fsr and hdr nits are values, not flags, but are locked the same way).</summary>
     public static string RenderFlagEnv(string key) => key switch
     {
         "day_night" => "MS2_DAY_NIGHT",
+        "hdr_output" => "MS2_HDR_OUTPUT",
+        "hdr_peak_nits" => "MS2_HDR_PEAK_NITS",
+        "hdr_paper_white_nits" => "MS2_HDR_PAPER_WHITE_NITS",
         "path_tracing" => "MS2_PATH_TRACING",
         "rt_shadows" => "MS2_RT_SHADOWS",
         "rt_ao" => "MS2_RT_AO",
@@ -581,6 +631,30 @@ public static class Settings
             "chat_copy" => local.HasSectionKey("chat", "copy") ? Source.LocalCfg : Source.Player,
             "chat_log_file" => local.HasSectionKey("chat", "log_to_file") ? Source.LocalCfg : Source.Player,
             _ => throw new System.ArgumentException("no [chat] option " + key),
+        };
+    }
+
+    // ---- [combat] quality-of-life options (saved in user://settings.cfg, live on next frame) ------------------------
+
+    /// <summary>When true, hit NPCs use the original per-frame random jitter (CNpcVibrate::Update @0x14108e300); false
+    /// (default) uses framerate-independent damped oscillation. [combat] original_hit_shake in local.cfg or
+    /// user://settings.cfg.</summary>
+    public static bool OriginalHitShake
+    {
+        get => originalHitShake ??= CfgBool("combat", "original_hit_shake", false);
+        set => originalHitShake = value;
+    }
+    static bool? originalHitShake;
+
+    /// <summary>Where a [combat] option comes from: LocalCfg when res://local.cfg sets it, else Player.</summary>
+    public static Source SourceOfCombatOption(string key)
+    {
+        var local = new ConfigFile();
+        if (local.Load("res://local.cfg") != Error.Ok) return Source.Player;
+        return key switch
+        {
+            "original_hit_shake" => local.HasSectionKey("combat", "original_hit_shake") ? Source.LocalCfg : Source.Player,
+            _ => throw new System.ArgumentException("no [combat] option " + key),
         };
     }
 

@@ -96,6 +96,12 @@ public sealed partial class EffectInstance : Node3D
         // drawn at copies (SetCopies): the copies' culling box, the MultiMesh's CustomAabb (DrawCopies); the key's bound, the
         // merged sphere of the system's bound at every copy (HasCopyKey once one is made, in this effect's space)
         public Aabb CopyBox; public bool HasCopyBox, HasCopyKey; public Vector3 CopyKeyC; public float CopyKeyR;
+        // sequence-driven KFM actor particle overrides (EffectInstance.Sequence.cs): allocated once on BindSequence, null for regular effects
+        public KfParticleEmit[] SeqEmits;
+        public KfForceActive[] SeqForces;
+        public bool[] SeqForceState;
+        public Func<double, double>[][] SeqEmitFloats;
+        public List<KfTextureTransform> SeqSystemUv;
     }
 
     /// <summary>One particle's clone of a master particle (NiPSMeshParticleSystem::InitializeParticle,
@@ -117,7 +123,7 @@ public sealed partial class EffectInstance : Node3D
     readonly Transform3D[] world; readonly bool[] done;
     // each node's file transform in Godot form, with its orthonormal basis and X scale (the animated pose's rest parts)
     readonly Transform3D[] rest; readonly Basis[] restBasis; readonly float[] restScale;
-    readonly int[] dynNodes;             // the nodes whose world transform changes over time (an animated or billboard node on the way to the root)
+    int[] dynNodes;                      // the nodes whose world transform changes over time (an animated, billboard, or actor-skeleton node on the way to the root)
     // each node's hidden state on this frame (Hidden) and whether it is worked out yet; visDyn: a node has a vis track, so
     // the states are worked out again each frame (else once)
     readonly bool[] hidden, hidDone; readonly bool visDyn;
@@ -150,11 +156,39 @@ public sealed partial class EffectInstance : Node3D
         }
     }
     Vector3 worldX = new(1, 0, 0), worldZ = new(0, 0, 1);
+    Basis lastAxesBasis; bool haveAxes;
     bool inTree, shown = true;           // shown: z's Visible as last set (a new node is visible)
     readonly Random rng;
     readonly float emitUntil, life;
     float t;
+    NifEffectFade fade;
     public bool Finished { get; private set; }
+    /// <summary>CNifEffectParam::m_bNotForceStop (nifeffectparam.cpp:374): kept on CEffectService::FUN_1411a6060
+    /// when not looping (CNifEffect::vfunc_5, :888-893).</summary>
+    public bool NotForceStop;
+    /// <summary>CNifEffectParam::m_bOffFadeOut (nifeffectparam.cpp:377): CNifEffect::vfunc_6 (:899-902) ignores fade-out.</summary>
+    public bool OffFadeOut;
+    /// <summary>CEffect::m_b2c (loop attribute): a looping part returns 0 from vfunc_11 so it still stops on vfunc_5.</summary>
+    public bool LoopPart;
+    /// <summary>CNifEffectParam::m_nAttachType == 1 (Node / attachToNode): vfunc_11 moves it under the world effect root.</summary>
+    public bool AttachNode;
+    /// <summary>Whether <see cref="StartFadeOut"/> is actively ramping alpha down.</summary>
+    public bool IsFading => fade.Active;
+    /// <summary>Current fade alpha multiplier in [0, 1] (1 when not fading).</summary>
+    public float FadeScale => fade.Scale;
+
+    /// <summary>CNifEffect::vfunc_6 (@0x14154af40, nifeffectparam.cpp:899-918): fades every material's alpha to 0 over
+    /// <paramref name="seconds"/>, then ends the effect. Ignored when <see cref="OffFadeOut"/> is set.</summary>
+    public void StartFadeOut(float seconds)
+    {
+        if (Finished || OffFadeOut) return;
+        fade.Start(seconds, false);
+        if (fade.Duration <= 1e-6f)
+        {
+            Finished = true;
+            if (Release != null) Release(this); else QueueFree();
+        }
+    }
     public int ParticlesEmitted;
     public float Delay;                  // seconds before it starts (the effect xml's startDelay)
     /// <summary>Placement in file space (Z up): translate, rotate, scale from the effect xml.</summary>
@@ -1068,7 +1102,7 @@ void fragment() {
         var dyn = new bool?[scene.Nodes.Count];
         bool Dyn(int i) => i >= 0 && (dyn[i] ??= scene.Nodes[i].Anim != null || scene.Nodes[i].Billboard || Dyn(scene.Nodes[i].Parent));
         dynNodes = Enumerable.Range(0, scene.Nodes.Count).Where(Dyn).ToArray();
-        needCam = scene.Nodes.Any(n => n.Billboard) || scene.Systems.Any(d => d.Emitters.Count > 0);
+        needCam = scene.Nodes.Any(n => n.Billboard) || scene.Systems.Any(d => d.Emitters.Count > 0 && !d.MeshParticles);
         needAxes = scene.Systems.Any(d => d.Aligned || (d.MeshParticles && d.WorldSpace));
         anyWorld = scene.Systems.Any(d => d.WorldSpace && d.Emitters.Count > 0);
         AddChild(z);
@@ -1233,7 +1267,9 @@ void fragment() {
     public void Restart(float delay)
     {
         if (lodCulled != null) { Array.Clear(lodCulled); lodLevel = 0; ApplyLod(); }   // a new CNifEffect: the walk runs afresh
-        t = 0; Finished = false; Delay = delay; ParticlesEmitted = 0; haveZg = false;
+        bool wasFading = fade.Active;
+        t = 0; Finished = false; Delay = delay; ParticlesEmitted = 0; haveZg = false; haveAxes = false;
+        fade.Reset();
         bird?.Reset();
         worldX = new Vector3(1, 0, 0); worldZ = new Vector3(0, 0, 1);
         if (!shown) { z.Visible = true; shown = true; }
@@ -1242,7 +1278,25 @@ void fragment() {
         {
             ps.Count = 0; Array.Clear(ps.Accum); ps.HasBox = false; ps.HaveSys = false; ps.LastScaled = double.NegativeInfinity; ps.HasKey = false; ps.HasCopyKey = false;
         }
+        if (wasFading)
+        {
+            foreach (var ms in meshes) RestoreAlpha(ms);
+            foreach (var ps in systems)
+            {
+                if (ps.Shading != null) RestoreAlpha(ps.Shading);
+                if (ps.Clones != null)
+                    foreach (var cl in ps.Clones)
+                        if (cl != null) foreach (var ms in cl.Meshes) RestoreAlpha(ms);
+            }
+        }
         Advance(0);
+    }
+
+    static void RestoreAlpha(MeshState ms)
+    {
+        if (ms.Ho != null) { HoShade(ms, 0, false, true, 1f); return; }
+        float a = (float)ms.Def.Opacity(0, false);
+        if (a != ms.LastAlpha) { ms.Mat.SetShaderParameter(FxParam.Alpha, ms.LastAlpha = a); ms.Glow?.SetShaderParameter(FxParam.Alpha, a); }
     }
 
     /// <summary>A mesh's drawn state: its material with the shader parameters at time 0 and its MeshInstance3D (not yet in the
@@ -1536,10 +1590,10 @@ void fragment() {
 
     /// <summary>An _HO block's c0 (the emissive with the opacity: ho_emi) and c1 (the specular: ho_spec, under a glow
     /// technique) at effect time t (EffectMesh.HoColors, Opacity), each set only when it changed (always when force).</summary>
-    static void HoShade(MeshState ms, double t, bool started, bool force)
+    static void HoShade(MeshState ms, double t, bool started, bool force, float alphaScale = 1f)
     {
         ms.Def.HoColors(t, started, ms.Lit, ms.Amb);
-        var c = new Vector4((float)ms.Lit[0], (float)ms.Lit[1], (float)ms.Lit[2], (float)ms.Def.Opacity(t, started));
+        var c = new Vector4((float)ms.Lit[0], (float)ms.Lit[1], (float)ms.Lit[2], (float)ms.Def.Opacity(t, started) * alphaScale);
         if (force || c != ms.LastTint) ms.Mat.SetShaderParameter(FxParam.HoEmi, ms.LastTint = c);
         if (!ms.Ho.Glow) return;
         var s = new Vector3((float)ms.Amb[0], (float)ms.Amb[1], (float)ms.Amb[2]);
@@ -1590,6 +1644,13 @@ void fragment() {
     void Tick(double delta)
     {
         if (Finished) return;
+        // CNifEffect::vfunc_9 (@0x14154a7e0, nifeffectparam.cpp:808-830): fade runs before CEffect::vfunc_9's start check
+        if (fade.Active && fade.Step((float)delta))
+        {
+            Finished = true;
+            if (Release != null) Release(this); else QueueFree();
+            return;
+        }
         if (Delay > 0)
         {
             // the bird takes its first target when the part is made, before its start delay (CNifEffect::vfunc_3 updates the
@@ -2065,6 +2126,13 @@ void fragment() {
         if (i < 0) return Transform3D.Identity;
         if (done[i]) return world[i];
         var n = scene.Nodes[i];
+        if (actorSkel != null && nodeBone[i] >= 0)
+        {
+            var bw = actorRootLocal * actorSkel.GetBoneGlobalPose(nodeBone[i]);
+            if (n.Billboard) bw = Face(i, bw, camLocal);
+            done[i] = true; world[i] = bw;
+            return bw;
+        }
         var l = Local(i, t);
         var p = n.Parent >= 0 ? World(n.Parent, t, camLocal) : Transform3D.Identity;
         var w = p * l;
@@ -2135,7 +2203,7 @@ void fragment() {
         long q0 = ProbeOn ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         var cam = needCam ? FrameCamera() : null;
         // the effect's world transform, fetched once for the camera and the aligned quads below
-        bool zIn = (needAxes || anyWorld || shimmerSystems && ShimmerPass.NearTest) && z.IsInsideTree();
+        bool zIn = (needAxes || anyWorld || shimmerSystems && ShimmerPass.NearTest) && inTree;
         var zg = cam != null || zIn ? z.GlobalTransform : Transform3D.Identity;
         if (anyWorld && zIn) KeepWorld(zg);
         var camLocal = cam != null ? zg.AffineInverse() * cam.GlobalPosition : new Vector3(0, -1000, 300);
@@ -2155,8 +2223,12 @@ void fragment() {
         {
             // (the first step runs in the constructor, before the effect is in the tree: its own transform until then)
             var zb = zIn ? zg.Basis : Transform.Basis * z.Transform.Basis;
-            var zi = zb.Inverse();
-            worldX = (zi * Vector3.Right).Normalized(); worldZ = (zi * Vector3.Up).Normalized();
+            if (!haveAxes || zb != lastAxesBasis)
+            {
+                lastAxesBasis = zb; haveAxes = true;
+                var zi = zb.Inverse();
+                worldX = (zi * Vector3.Right).Normalized(); worldZ = (zi * Vector3.Up).Normalized();
+            }
         }
         // a static node's world transform depends on neither the time nor the camera: it is kept from the first frame
         foreach (int i in dynNodes) done[i] = false;
@@ -2180,13 +2252,14 @@ void fragment() {
             if (sm == null) { }                                       // a mesh-particle system: its clones are shaded (DrawClones)
             else
             {
-                if (sm.Ho != null) { if (sm.Def.Colors.Count > 0 || sm.Def.Alpha != null) HoShade(sm, t, false, false); }
+                if (sm.Ho != null) { if (sm.Def.Colors.Count > 0 || sm.Def.Alpha != null || fade.Active) HoShade(sm, t, false, false, fade.Scale); }
                 else
                 {
                     if (sm.Def.Colors.Count > 0) Shade(sm, t, false, false);
-                    if (sm.Def.Alpha != null) { float a = (float)sm.Def.Opacity(t, false); if (a != sm.LastAlpha) sm.Mat.SetShaderParameter(FxParam.Alpha, sm.LastAlpha = a); }
+                    if (sm.Def.Alpha != null || fade.Active) { float a = (float)sm.Def.Opacity(t, false) * fade.Scale; if (a != sm.LastAlpha) sm.Mat.SetShaderParameter(FxParam.Alpha, sm.LastAlpha = a); }
                 }
                 if (sm.Def.Uv.Count > 0) AnimateUv(sm, t, false);
+                if (ps.SeqSystemUv is { Count: > 0 }) AnimateSeqSystemUv(ps);
                 if (sm.Flips != null) StepFlips(sm, t, false);
             }
             // NiPSResetOnLoopCtlr::Update (NiPSResetOnLoopCtlr.cpp:29-50): when its scaled time goes back (the loop wrapped)
@@ -2251,11 +2324,11 @@ void fragment() {
     void Animate(MeshState ms, float t, bool started)
     {
         var d = ms.Def;
-        if (ms.Ho != null) { if (d.Colors.Count > 0 || d.Alpha != null) HoShade(ms, t, started, false); }
+        if (ms.Ho != null) { if (d.Colors.Count > 0 || d.Alpha != null || fade.Active) HoShade(ms, t, started, false, fade.Scale); }
         else
         {
             if (d.Colors.Count > 0) Shade(ms, t, started, false);
-            if (d.Alpha != null) { float a = (float)d.Opacity(t, started); if (a != ms.LastAlpha) { ms.Mat.SetShaderParameter(FxParam.Alpha, ms.LastAlpha = a); ms.Glow?.SetShaderParameter(FxParam.Alpha, a); } }
+            if (d.Alpha != null || fade.Active) { float a = (float)d.Opacity(t, started) * fade.Scale; if (a != ms.LastAlpha) { ms.Mat.SetShaderParameter(FxParam.Alpha, ms.LastAlpha = a); ms.Glow?.SetShaderParameter(FxParam.Alpha, a); } }
         }
         if (d.Uv.Count > 0) AnimateUv(ms, t, started);
         if (ms.Morph != null) SetMorphWeights(ms, t, false);
@@ -2372,12 +2445,55 @@ void fragment() {
     void Step(PSys ps, float dt, bool hide, Vector3 camLocal, Vector3 camRight, Vector3 camUp)
     {
         var d = ps.Def;
+        Transform3D sysWorld = default;
+        float psScale = 1f;
+        // Fast path when no particles are alive before emission: skip World(d.Node), forces, colliders, and simulation
+        // loop; run emitters first and only fetch sysWorld if particles are actually born (or if previous frame's
+        // clones/quads still need hiding).
+        if (ps.Count == 0)
+        {
+            bool haveSys = false;
+            if (t <= emitUntil)
+                for (int ei = 0; ei < d.Emitters.Count; ei++)
+                {
+                    var e = d.Emitters[ei];
+                    if (!StepEmitter(ps, ei, e, dt)) continue;
+                    if (ps.Accum[ei] >= 1 && ps.Count < ps.Pos.Length)
+                    {
+                        if (!haveSys)
+                        {
+                            sysWorld = World(d.Node, t, camLocal);
+                            psScale = sysWorld.Basis.Scale.X;
+                            if (ps.FollowNode && Usable(sysWorld)) { ps.LastSys = sysWorld; ps.HaveSys = true; }
+                            haveSys = true;
+                        }
+                        var ev = EmitterValuesAt(ps, ei, e);
+                        while (ps.Accum[ei] >= 1 && ps.Count < ps.Pos.Length) { ps.Accum[ei] -= 1; Emit(ps, e, in ev, camLocal, psScale); }
+                    }
+                    if (ps.Count >= ps.Pos.Length) ps.Accum[ei] = 0;
+                }
+            if (ps.Count == 0 && ps.LastCount == 0 && copies == null)
+            {
+                ps.HaveSys = false;
+                return;
+            }
+            if (ps.Clones != null) { DrawClones(ps, sysWorld, psScale, hide, camLocal); return; }
+            if (ps.Count == 0 && copies == null)
+            {
+                ps.MM.VisibleInstanceCount = 0;
+                ps.LastCount = 0;
+                ps.HaveSys = false;
+                return;
+            }
+            if (!haveSys) { sysWorld = World(d.Node, t, camLocal); psScale = sysWorld.Basis.Scale.X; }
+            goto drawQuads;
+        }
         // The particles live in the system's model space and the system's world transform, its scale too, is applied when
         // they are drawn (NiPSParticleSystem::UpdateWorldData keeps the scale of a world-space system, NiPSParticleSystem.cpp:
         // 510-520); an emitter only rotates the velocity into that space (NiPSBoxEmitter.cpp:100-103). Here the particles
         // are kept in the effect's space, so the system node's scale multiplies their size, emitted speed and the forces.
-        var sysWorld = World(d.Node, t, camLocal);
-        float psScale = sysWorld.Basis.Scale.X;
+        sysWorld = World(d.Node, t, camLocal);
+        psScale = sysWorld.Basis.Scale.X;
         // A local-space system's particles live in the system node's space (NiPSParticleSystem with "World Space" off is drawn
         // with its world transform, UpdateWorldData NiPSParticleSystem.cpp:509-520), so a node keyframed in the file carries
         // the live particles with it; kept in this effect's space here, they are moved by the node's change since the last step.
@@ -2399,11 +2515,10 @@ void fragment() {
         // (ForceDef.StrengthAt). All three run in the list's order.
         // STILL-OPEN: gravity turbulence (random, NiPSForceHelpers.inl:786-800) is not read or applied.
         forcesNow.Clear();
-        foreach (var f in d.Forces)
+        for (int fi = 0; fi < d.Forces.Count; fi++)
         {
-            bool on = f.Active;
-            if (f.On != null) on = f.On(f.OnCtl.Local(t)) > 0.5;
-            if (!on) continue;
+            var f = d.Forces[fi];
+            if (!ForceActive(ps, fi, f)) continue;
             if (f.Kind == ForceKind.Drag || f.Kind == ForceKind.Bomb || f.Kind == ForceKind.Gravity)
             {
                 if (f.Node < 0 || (f.Kind == ForceKind.Drag && f.Percentage <= 0)) continue;
@@ -2484,30 +2599,17 @@ void fragment() {
             for (int ei = 0; ei < d.Emitters.Count; ei++)
             {
                 var e = d.Emitters[ei];
-                if (e.OnKeys != null)
-                {
-                    // keyed on/off: the births over this step's span of scaled time (EmitterDef.Births), so an on span
-                    // shorter than a step still emits; those past the system's maximum are dropped below
-                    int born = e.Births(e.OnCtl.Local(t - dt), e.OnCtl.Local(t));
-                    if (born <= 0) continue;
-                    ps.Accum[ei] += born;
-                }
-                else
-                {
-                    double rate = e.Rate != null ? e.Rate(e.RateCtl.Local(t)) : 0;
-                    bool on = e.On == null || e.On(e.OnCtl.Local(t)) > 0.5;
-                    if (!on || rate <= 0) continue;
-                    ps.Accum[ei] += rate * dt;
-                }
+                if (!StepEmitter(ps, ei, e, dt)) continue;
                 if (ps.Accum[ei] >= 1 && ps.Count < ps.Pos.Length)
                 {
                     // the emitter's values at this time, its float controllers' values in place of the stored ones (EmitterDef.At)
-                    var ev = e.At(t);
+                    var ev = EmitterValuesAt(ps, ei, e);
                     while (ps.Accum[ei] >= 1 && ps.Count < ps.Pos.Length) { ps.Accum[ei] -= 1; Emit(ps, e, in ev, camLocal, psScale); }
                 }
                 if (ps.Count >= ps.Pos.Length) ps.Accum[ei] = 0;
             }
         if (ps.Clones != null) { DrawClones(ps, sysWorld, psScale, hide, camLocal); return; }
+        drawQuads:
         long qd = ProbeOn ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         // draw
         // The MultiMesh holds Cap instances, not the system's full capacity: multimesh_set_buffer takes exactly Cap * 20 floats
@@ -3004,7 +3106,7 @@ void fragment() {
     void DrawClones(PSys ps, in Transform3D sysWorld, float psScale, bool hide, Vector3 camLocal)
     {
         var d = ps.Def;
-        if (ps.ClonesOk)
+        if (ps.ClonesOk && ps.Count > 0)
         {
             var r = sysWorld.Basis.Orthonormalized();
             var frame = d.WorldSpace ? new Basis(worldX, worldZ.Cross(worldX), worldZ) : r;

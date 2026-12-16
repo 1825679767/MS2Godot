@@ -25,6 +25,7 @@ public sealed class WeddingHallListDialogController : UiController
     public override AsObject FindEntity() => FindByClass(EntityClass);
     /// <summary>GetTypeName (@0x140fd8ec0).</summary>
     public override string TypeName => "WeddingHallListDialog";
+    public override bool KeysWhileTextFocused => true;   // FUN_1422dc3b0(1) in the ctor (uiweddinghalllistdialog.cpp:49)
 
     /// <summary>The manager (tickets, the enabled check, the error notices).</summary>
     public WeddingManagerState Manager = new();

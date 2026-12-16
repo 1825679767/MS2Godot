@@ -89,6 +89,19 @@ const float seq_flip_glow = -1.0;
 // where the vertex alpha comes from: 0 none, 1 CUSTOM0 (field meshes), 2 COLOR (character meshes); vc_opacity: it is the opacity
 uniform int vc_source = 0;
 uniform bool vc_opacity = false;
+#ifdef SEQ_UV
+// Per-instance 2x3 texture transform rows driven by a playing KF sequence's NiTextureTransformController evaluators
+// (ModelBuilder.SeqUvForm, ActorSeqEffects): bit 0 base, bit 1 glow, bit 2 detail. Overrides map_uv on raw UV/UV2 so
+// static field_uv transforms are not applied twice. Zero extra varying slots and zero instance uniforms.
+uniform vec3 seq_base_r0 = vec3(1.0, 0.0, 0.0);
+uniform vec3 seq_base_r1 = vec3(0.0, 1.0, 0.0);
+uniform vec3 seq_glow_r0 = vec3(1.0, 0.0, 0.0);
+uniform vec3 seq_glow_r1 = vec3(0.0, 1.0, 0.0);
+uniform vec3 seq_detail_r0 = vec3(1.0, 0.0, 0.0);
+uniform vec3 seq_detail_r1 = vec3(0.0, 1.0, 0.0);
+uniform int seq_uv_mask = 0;
+vec2 seq_uv(vec2 uv, vec3 r0, vec3 r1) { return vec2(dot(r0, vec3(uv, 1.0)), dot(r1, vec3(uv, 1.0))); }
+#endif
 
 varying vec2 base_uv;
 varying vec2 glow_uv;
@@ -114,27 +127,36 @@ void vertex() {
 }
 
 void fragment() {
+#ifdef SEQ_UV
+	vec2 b_uv = (seq_uv_mask & 1) != 0 ? seq_uv(base_uv2 ? UV2 : UV, seq_base_r0, seq_base_r1) : base_uv;
+	vec2 g_uv = (seq_uv_mask & 2) != 0 ? seq_uv(glow_uv2 ? UV2 : UV, seq_glow_r0, seq_glow_r1) : glow_uv;
+	vec2 d_uv = (seq_uv_mask & 4) != 0 ? seq_uv(detail_uv2 ? UV2 : UV, seq_detail_r0, seq_detail_r1) : (detail_uv2 ? UV2 : UV);
+#else
+	vec2 b_uv = base_uv;
+	vec2 g_uv = glow_uv;
+	vec2 d_uv = detail_uv2 ? UV2 : UV;
+#endif
 #ifdef HAS_SEQ_FLIP
-	float a = (!has_tex ? 1.0 : seq_flip_base >= 0.0 && (flip_maps & 1) != 0 ? texture(flip_base_tex, vec3(base_uv, seq_flip_base)).a : texture(base_tex, base_uv).a)
+	float a = (!has_tex ? 1.0 : seq_flip_base >= 0.0 && (flip_maps & 1) != 0 ? texture(flip_base_tex, vec3(b_uv, seq_flip_base)).a : texture(base_tex, b_uv).a)
 		* (vc_opacity && vc_source != 0 ? valpha : (seq_alpha >= 0.0 ? seq_alpha : alpha_anim_count > 0 ? alpha_anim() : mat_alpha));
 #else
-	float a = (!has_tex ? 1.0 : texture(base_tex, base_uv).a)
+	float a = (!has_tex ? 1.0 : texture(base_tex, b_uv).a)
 		* (vc_opacity && vc_source != 0 ? valpha : (seq_alpha >= 0.0 ? seq_alpha : alpha_anim_count > 0 ? alpha_anim() : mat_alpha));
 #endif
 	if (alpha_test && (alpha_clip.x > 0.5 && a > alpha_ref || alpha_clip.y > 0.5 && a < alpha_ref || alpha_clip.z > 0.5 && a == alpha_ref)) {
 		discard;
 	}
 #if defined(NIGHT_GLOW)
-	vec3 t = has_tex ? texture(base_tex, base_uv).rgb : vec3(1.0);
+	vec3 t = has_tex ? texture(base_tex, b_uv).rgb : vec3(1.0);
 	float g = clamp((night_glow.y < 0.0 ? 1.0 : smoothstep(night_glow.y, night_glow.z, max(max(t.r, t.g), t.b)))
 		* night_glow.x * ms2_night_glow, 0.0, 1.0);
 #elif defined(HAS_SEQ_FLIP)
-	float g = chaos_glow ? 1.0 : seq_flip_glow >= 0.0 && (flip_maps & 2) != 0 ? texture(flip_glow_tex, vec3(glow_uv, seq_flip_glow)).a : texture(glow_tex, glow_uv).a;
+	float g = chaos_glow ? 1.0 : seq_flip_glow >= 0.0 && (flip_maps & 2) != 0 ? texture(flip_glow_tex, vec3(g_uv, seq_flip_glow)).a : texture(glow_tex, g_uv).a;
 #else
-	float g = chaos_glow ? 1.0 : texture(glow_tex, glow_uv).a;
+	float g = chaos_glow ? 1.0 : texture(glow_tex, g_uv).a;
 #endif
 	if (has_detail) {
-		g *= texture(detail_tex, detail_uv2 ? UV2 : UV).a;
+		g *= texture(detail_tex, d_uv).a;
 	}
 	// the height fog share as in field_lit (CalculateHeightFog), lerped towards the fog colour
 	float hf = ms2_hfog.z * (1.0 - clamp((world_pos.y - ms2_hfog.y) / (ms2_hfog.x - ms2_hfog.y), 0.0, 1.0));

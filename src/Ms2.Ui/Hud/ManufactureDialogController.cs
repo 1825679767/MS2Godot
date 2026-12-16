@@ -38,6 +38,7 @@ public sealed class ManufactureDialogController : UiController, IMessageBoxListe
     public ManufactureDialogController() { Unloaded += keys.Give; }
 
     public override string TypeName => "ManufactureDialog";
+    public override bool KeysWhileTextFocused => true;   // FUN_1422dc3b0(1) in the ctor (uimanufacturedialog.cpp:235)
     public override int LoadLayer => CommonDepth.Scene;     // m_2c = 0xc (uimanufacturedialog.cpp:234), visible during NpcTalk
 
     /// <summary>m_nNpcId: the maid npc's object id.</summary>

@@ -22,6 +22,7 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
     public const int UiId = 0x4e42;
     protected override string EntityMethod => "initializeIsland";
     public override string TypeName => "WorldMapDialog";
+    public override bool KeysWhileTextFocused => true;   // m_5c = 1 in the ctor (uiworldmapdialog.cpp:262)
 
     public WorldMapTable Table;
     public FieldMeta Meta;

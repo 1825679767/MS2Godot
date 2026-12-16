@@ -64,7 +64,7 @@ public sealed partial class RemoteLayer : Ms2.Ui.Skills.NpcCastLoop.IKeys
     /// <summary>CPetManager::OnPetSummoned for another PC (FUN_141676a50, petmanager.cpp:797): its summoned pet's object id.</summary>
     public void SetPcPet(int objectId, bool replaceItem, Ms2.Net.Packets.EquipItem item, int petObjectId)
     {
-        if (!TakeUser(objectId, out var r)) return;
+        if (!users.TryGetValue(objectId, out var r)) return;
         if (replaceItem) r.PetItem = item;
         r.PetObjectId = petObjectId;
         r.WornAbilities = null;   // CEquipment::FUN_1411e7660 (petmanager.cpp:800, :826): the pet term is taken again

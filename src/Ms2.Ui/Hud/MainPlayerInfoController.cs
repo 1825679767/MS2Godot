@@ -259,12 +259,17 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     /// <summary>GetBuffEffectId (uimainplayerinfo.cpp:1455): a custom effect's strip key, its id + 1000000000.</summary>
     public static int GetBuffEffectId(int id) => id + 1000000000;
 
+    /// <summary>The local player's invincible tracker (<c>LiveSession.Invincible</c>), so post-revive / portal protection
+    /// countdowns follow its exact existing expiry with no clock drift or per-frame allocation; null uses server ticks.</summary>
+    public InvincibleBlink Invincible;
+    Func<uint> invincibleRemain;
+
     /// <summary>AddCustomBuffEffect @0x1419f1200: nothing without a local player; else the id's old custom effect removed, a
     /// new AdditionalCustomCli (key GetBuffEffectId, level 1 of the id, ending at <paramref name="endTick"/>, count 1) added
     /// when valid, then FUN_1419f37f0(5).</summary>
     public void AddCustomBuffEffect(int id, int endTick)
     {
-        if (!Model.HasLocalPlayer || OwnBuffs == null) return;
+        if (Host?.Model?.HasLocalPlayer != true || OwnBuffs == null) return;
         RemoveCustomBuffEffect(id);
         var buff = OwnBuffs.Custom(GetBuffEffectId(id), (uint)id, (uint)endTick, 1, LocalObjectId());
         if (buff.IsValid) AddBuffEffect(buff);
@@ -279,11 +284,30 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     }
 
     /// <summary>The MyPC part of PC::FUN_141661370 (pc.cpp:3386-3406): the running timer's custom effect removed, then on a
-    /// start with an end tick (<see cref="InvincibleBlink.BuffEnd"/>, 0 for other timers) the new timer's added.</summary>
+    /// start with an end tick (<see cref="InvincibleBlink.BuffEnd"/>, 0 for other timers) or active <see cref="Invincible"/>
+    /// the new timer's icon is added to the local buff row with an immediate countdown tied to <see cref="Invincible"/>'s
+    /// existing expiry when bound.</summary>
     public void InvincibleBuff(int oldTimerId, int timerId, int endTick)
     {
         if (oldTimerId != 0) RemoveCustomBuffEffect(oldTimerId);
-        if (timerId != 0 && endTick != 0) AddCustomBuffEffect(timerId, endTick);
+        if (timerId == 0) return;
+        bool tracked = Invincible is { Active: true } inv && inv.TimerId == timerId;
+        if (endTick == 0 && !tracked) return;
+        if (Host?.Model?.HasLocalPlayer != true || OwnBuffs == null) return;
+        RemoveCustomBuffEffect(timerId);
+        uint tickEnd = endTick != 0 ? (uint)endTick : Invincible.EndMs;
+        var buff = OwnBuffs.Custom(GetBuffEffectId(timerId), (uint)timerId, tickEnd, 1, LocalObjectId());
+        if (buff.IsValid)
+        {
+            buff.ImmediateTimer = true;
+            if (tracked)
+            {
+                buff.DurationOverride = (uint)Invincible.Duration;
+                buff.RemainOverride = invincibleRemain ??= () => Invincible?.RemainingMs(TickMs()) ?? 0u;
+            }
+            AddBuffEffect(buff);
+        }
+        QueueSlotRefresh(RefreshGray | RefreshRecharge);
     }
 
     /// <summary>The custom buff id of the revival penalty (0x5f5e103, pc.cpp:2027).</summary>
@@ -819,12 +843,54 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         if (SlotFieldsPage < 0 && Model.ServerKeys is { } t)
         {
             SlotFieldsPage = t.CurrentPage;
-            for (int k = 0; k < SlotCount; k++) slotFields[k] = t.Entry(t.CurrentPage, k);
+            for (int k = 0; k < SlotCount; k++)
+                slotFields[k] = predicted != null ? predicted.Expected(t, t.CurrentPage, k) : t.Entry(t.CurrentPage, k);
         }
         return slotFields[i];
     }
 
     static readonly int[] UpdateOrder = { 4, 5, 6, 7, 0, 1, 2, 3, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24 };
+
+    /// <summary>The quick slot edits sent and not yet answered (<see cref="Skills.QuickSlotPrediction"/>, not in the client):
+    /// their slots show the server's expected answer at once, and a page notify, a timeout or a field move settles them.</summary>
+    Skills.QuickSlotPrediction predicted;
+    Skills.QuickSlotPrediction Predicted => predicted ??= new Skills.QuickSlotPrediction(ReshowSlot);
+    /// <summary>The clock of <see cref="Predicted"/>'s timeout, in ms.</summary>
+    public Func<long> NowMs = () => Environment.TickCount64;
+    /// <summary>The quick slot edits waiting for the server's answer.</summary>
+    public int PredictedEdits => predicted?.Pending ?? 0;
+
+    /// <summary>A slot of a settled or dropped edit on the shown page takes its expected entry (the page, or a later waiting
+    /// edit's) and is pushed.</summary>
+    void ReshowSlot(int page, int slot)
+    {
+        if (Model.ServerKeys is not { } t || page != t.CurrentPage || page != SlotFieldsPage || slot < 0 || slot >= SlotCount) return;
+        ShowExpected(t, page, slot);
+    }
+
+    void ShowExpected(Ms2.Net.Packets.ServerKeyTable t, int page, int slot)
+    {
+        var e = Predicted.Expected(t, page, slot);
+        if (e.IsEmpty) ClearSlot(slot); else slotFields[slot] = e;
+        Host.Push(SlotBag + "." + slot);
+    }
+
+    /// <summary>A mode 3 / 4 edit sent on the shown page: the slots the server is expected to change show it at once.</summary>
+    void PredictMove(Ms2.Net.Packets.ServerKeyTable t, int page, int target, Ms2.Net.Packets.QuickSlotEntry q)
+    {
+        int at = Predicted.Move(t, page, target, q, NowMs(), out int source);
+        if (page != t.CurrentPage || page != SlotFieldsPage) return;
+        if (at >= 0) ShowExpected(t, page, at);
+        if (source >= 0) ShowExpected(t, page, source);
+    }
+
+    /// <summary>The waiting edits sent <see cref="Skills.QuickSlotPrediction.TimeoutMs"/> ago or more are dropped: their slots
+    /// show the server's page again.</summary>
+    public void ExpirePredictions() { if (predicted is { Pending: > 0 }) predicted.Expire(NowMs()); }
+
+    /// <summary>A field move: the waiting edits are dropped and their slots show the server's page; a later answer still
+    /// reloads the slots through <see cref="OnShortkeyPageNotify"/>.</summary>
+    public void DropPredictions() => predicted?.Clear(true);
 
     /// <summary>
     /// UIMainPlayerInfo::OnShortkeyPageNotify (uimainplayerinfo.cpp:997), which CKeyTable::SetQuickSlotPage (keytable.cpp:2547)
@@ -841,9 +907,10 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         if (Model.ServerKeys is not { } t) return;
         bool force = prev != cur || SlotFieldsPage < 0;
         SlotFieldsPage = t.CurrentPage;
+        predicted?.Reconcile(t);                                                // the waiting edits: confirmed, kept or dropped
         foreach (int i in UpdateOrder)
         {
-            var e = t.Entry(t.CurrentPage, i);
+            var e = predicted != null ? predicted.Expected(t, t.CurrentPage, i) : t.Entry(t.CurrentPage, i);
             if (!e.IsEmpty && !force && e.Equals(slotFields[i])) continue;
             if (e.IsEmpty) ClearSlot(i);                                        // vfunc_11
             else slotFields[i] = e;
@@ -888,6 +955,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     public void ApplySkillSetToQuickSlots(Skills.SkillSet set)
     {
         if (set == null || Model.ServerKeys is not { } t) return;
+        predicted?.Clear(false);                                                // the set fills the slots and the page
         t.Locked = true;
         Model.Keys.Locked = true;
         t.ClearPages();
@@ -932,6 +1000,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     public void ApplyItemListToQuickSlots(IReadOnlyList<int> itemIds)
     {
         if (Model.ServerKeys is not { } t) return;
+        predicted?.Clear(false);                                                // the list fills the slots and the page
         t.Locked = true;
         Model.Keys.Locked = true;
         t.ClearPages();
@@ -963,6 +1032,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     public void ReleaseSkillSet()
     {
         if (Model.ServerKeys is not { Locked: true } t) return;
+        predicted?.Clear(false);
         if (Host?.Entity != null)
             foreach (int i in UpdateOrder)
             {
@@ -1092,7 +1162,9 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         bool countKind = w.Tables.GetSkillData((uint)skill)?.IsItemCountKind == true;
         long uid = d.IsConsumable && !countKind ? 0 : item.Uid;
         int page = Model.ServerKeys?.CurrentPage ?? 0;
-        return Skills.QuickSlotEdit.Append(w, Model.IsFeatureEnabled, Send, Notice, QuickSlotsFull(), skill, item.ItemId, uid, page);
+        if (!Skills.QuickSlotEdit.Append(w, Model.IsFeatureEnabled, Send, Notice, QuickSlotsFull(), skill, item.ItemId, uid, page)) return false;
+        if (!w.SkillSetActive && Model.ServerKeys is { } t) PredictMove(t, page, -1, new Ms2.Net.Packets.QuickSlotEntry(skill, item.ItemId, uid));
+        return true;
     }
 
     /// <summary>
@@ -1103,7 +1175,10 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     public bool AddSkillFromBook(int skillId)
     {
         int page = Model.ServerKeys?.CurrentPage ?? 0;
-        return Skills.QuickSlotEdit.Append(World(), Model.IsFeatureEnabled, Send, Notice, QuickSlotsFull(), skillId, 0, 0, page);
+        var w = World();
+        if (!Skills.QuickSlotEdit.Append(w, Model.IsFeatureEnabled, Send, Notice, QuickSlotsFull(), skillId, 0, 0, page)) return false;
+        if (!w.SkillSetActive && Model.ServerKeys is { } t) PredictMove(t, page, -1, new Ms2.Net.Packets.QuickSlotEntry(skillId, 0, 0));
+        return true;
     }
 
     /// <summary>
@@ -1123,7 +1198,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     /// FUN_141761990 test it (skillslot.cpp:725, :1433).</summary>
     readonly bool[] fixedSlots = new bool[SlotCount];
 
-    bool IsFixed(int slot) => fixedSlots[slot];
+    internal bool IsFixed(int slot) => fixedSlots[slot];
 
     /// <summary>SkillSlot::FUN_141761990 (skillslot.cpp:1433): IsFixed or a key bound slot (22..24).</summary>
     bool IsFixedOrBound(int slot) => IsFixed(slot) || SlotKeys.ContainsKey(slot);
@@ -1149,8 +1224,9 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     ///   taken this slot holds it (the page is not written);
     /// - a bag slot (InvenSlot, <see cref="IInvenSlotOwner.InvenSlotUid"/>): <see cref="Skills.QuickSlotEdit.AddFromInventory"/>;
     ///   when taken this slot holds its entry, written to the page only with a skill set.
-    /// Outside a skill set the page changes only by the server's KeyTable mode 0 / 7 (<see cref="OnShortkeyPageNotify"/>).
-    /// Then the source and this slot are pushed again (vfunc_10).
+    /// Outside a skill set the page changes only by the server's KeyTable mode 0 / 7 (<see cref="OnShortkeyPageNotify"/>); there
+    /// (ours) the slots do not take the client's copies but the slots the server is expected to change (<see cref="PredictMove"/>),
+    /// which a refused or unanswered edit puts back. Then the source and this slot are pushed again (vfunc_10).
     /// STILL-OPEN: a lapenshard ItemSlot source.
     /// </summary>
     public void SlotDroppedOn(string name, string source, IDragSlotOwner sourceOwner)
@@ -1166,27 +1242,36 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
                 var to = Shown(i);
                 if (Skills.QuickSlotEdit.Add(w, Model.IsFeatureEnabled, Send, Notice, from.SkillId, from.ItemId, from.ItemUid, page, i))
                 {
-                    slotFields[j] = to;                                         // skillslot.cpp:516-530
-                    slotFields[i] = from;
                     if (w.SkillSetActive)                                       // :531-545
                     {
+                        slotFields[j] = to;                                     // skillslot.cpp:516-530
+                        slotFields[i] = from;
                         t.SetEntry(t.CurrentPage, i, from);
                         t.SetEntry(t.CurrentPage, j, to);
                     }
+                    else PredictMove(t, page, i, from);                         // ours: the slots the server swaps
                 }
             }
             else if (sourceOwner is SkillBookTreeController book)
             {
                 int skill = (int)book.BookSkillId(source);
                 if (Skills.QuickSlotEdit.Add(w, Model.IsFeatureEnabled, Send, Notice, skill, 0, 0, page, i))
-                    slotFields[i] = new Ms2.Net.Packets.QuickSlotEntry(skill, 0, 0);
+                {
+                    var e = new Ms2.Net.Packets.QuickSlotEntry(skill, 0, 0);
+                    if (w.SkillSetActive) slotFields[i] = e;
+                    else PredictMove(t, page, i, e);                            // ours: the slots the server changes
+                }
             }
             else if (sourceOwner is IInvenSlotOwner bag && bag.InvenSlotUid(source) is long uid)
             {
                 if (Skills.QuickSlotEdit.AddFromInventory(w, Model.IsFeatureEnabled, Send, Notice, NoticeBox, uid, page, i) is { } e)
                 {
-                    slotFields[i] = e;                                          // skillslot.cpp:590-604
-                    if (w.SkillSetActive) t.SetEntry(t.CurrentPage, i, e);
+                    if (w.SkillSetActive)                                       // skillslot.cpp:590-604
+                    {
+                        slotFields[i] = e;
+                        t.SetEntry(t.CurrentPage, i, e);
+                    }
+                    else PredictMove(t, page, i, e);                            // ours: the slots the server changes
                 }
             }
             // STILL-OPEN: the lapenshard ItemSlot source (skillslot.cpp:612-640, FUN_140a6fef0) has no owner here.
@@ -1207,6 +1292,8 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     /// may put the bag's job item of slot 8 or 9 back on the page (and on the slot when the page is the current one); it reads
     /// the shown slots before the slot empties, and vfunc_11 still empties the shown slot until the next page notify.
     /// vfunc_14 runs the icon tween (<see cref="StartIconTween"/>) after the fixed or bound check, before vfunc_17.
+    /// Outside a skill set (ours) the slot the server empties (<see cref="Skills.QuickSlotPrediction.Remove"/>) and this slot show
+    /// their expected entries instead of vfunc_11, so a refused or unanswered remove is put back.
     /// </summary>
     public void RemoveSlot(int i)
     {
@@ -1216,10 +1303,17 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         int page = t.CurrentPage;
         var e = Shown(i);
         var w = World();
+        int k = -1;
         if (!Skills.QuickSlotEdit.Remove(w, Send, e.SkillId, e.ItemId, e.ItemUid, page, i,
-                () => Skills.QuickSlotEdit.PutBackJobItem(w, Model.IsFeatureEnabled, Send, Notice, Shown,
-                    (slot, entry) => { t.SetEntry(page, slot, entry); if (page == t.CurrentPage) slotFields[slot] = entry; }, page, i,
-                    () => Model.Keys?.RebuildActionKeyMaps())))
+                () =>
+                {
+                    // ours: recorded over the page before the put back writes it, so the slot shows empty until the
+                    // answer or the timeout, as vfunc_11 leaves it until the next page notify
+                    k = Predicted.Remove(t, page, e.SkillId, e.ItemUid, NowMs());
+                    Skills.QuickSlotEdit.PutBackJobItem(w, Model.IsFeatureEnabled, Send, Notice, Shown,
+                        (slot, entry) => { t.SetEntry(page, slot, entry); if (page == t.CurrentPage && page == SlotFieldsPage) slotFields[slot] = entry; }, page, i,
+                        () => Model.Keys?.RebuildActionKeyMaps());
+                }))
         {
             Host.Push(SlotBag + "." + i);                                       // vfunc_12
             return;
@@ -1228,9 +1322,14 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         {
             int found = t.FindQuickSlotBySkillAndItem(e.SkillId, e.ItemId, e.ItemUid);
             if (found != -1) t.SetEntry(t.CurrentPage, found, default);
+            ClearSlot(i);                                                       // vfunc_11
+            Host.Push(SlotBag + "." + i);
+            return;
         }
-        ClearSlot(i);                                                           // vfunc_11
-        Host.Push(SlotBag + "." + i);
+        // ours: the slot the server empties (its first with the skill and uid) shows it, and this slot its expected entry
+        if (page != SlotFieldsPage) { Host.Push(SlotBag + "." + i); return; }
+        if (k >= 0) ShowExpected(t, page, k);
+        if (k != i) ShowExpected(t, page, i);
     }
 
     /// <summary>A clicked slot's key press (WorldService::FUN_141bc9fd0: the key queued as pressed).</summary>
@@ -1313,9 +1412,9 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
                 {
                     if (nextTable.PageCount == 0) return true;
                     int next = (nextTable.CurrentPage + 1) % nextTable.PageCount;
+                    int was = nextTable.CurrentPage;
                     nextTable.SetCurrentPage(next);
-                    SyncQuickSlotPage();
-                    RebindSlots();
+                    OnShortkeyPageNotify(was, next);  // SetQuickSlotPage posts NotifyShortkeyPage (keytable.cpp:2556)
                     QuickSlotPageChanged?.Invoke(next);
                 }
                 else { ShortkeyPage++; Host.Invoke("setShortkeyPageNumber", ShortkeyPage); }
@@ -1328,9 +1427,9 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
                     if (prevTable.PageCount == 0) return true;
                     int prev = prevTable.CurrentPage - 1;
                     if (prev < 0) prev += prevTable.PageCount;
+                    int was = prevTable.CurrentPage;
                     prevTable.SetCurrentPage(prev);
-                    SyncQuickSlotPage();
-                    RebindSlots();
+                    OnShortkeyPageNotify(was, prev);  // SetQuickSlotPage posts NotifyShortkeyPage (keytable.cpp:2556)
                     QuickSlotPageChanged?.Invoke(prev);
                 }
                 else if (ShortkeyPage > 1) { ShortkeyPage--; Host.Invoke("setShortkeyPageNumber", ShortkeyPage); }

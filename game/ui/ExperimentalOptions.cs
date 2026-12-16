@@ -34,6 +34,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
     public bool Get(string key) => key switch
     {
         "day_night" => Settings.DayNight,
+        "hdr_output" => Settings.HdrOutput,
         "path_tracing" => Settings.PathTracingNextStart,   // the stored value; the run keeps the one it started with
         "rt_shadows" => Settings.RtShadows,
         "rt_ao" => Settings.RtAo,
@@ -45,8 +46,16 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "chat_timestamp_seconds" => Settings.ChatTimestampSeconds,
         "chat_copy" => Settings.ChatCopy,
         "chat_log_file" => Settings.ChatLogFile,
+        "original_hit_shake" => Settings.OriginalHitShake,
         "screenshot_png" => Settings.ScreenshotPng,
         _ => throw new ArgumentException("no experimental option " + key),
+    };
+
+    public float GetNumber(string key) => key switch
+    {
+        "hdr_peak_nits" => Settings.HdrPeakNits,
+        "hdr_paper_white_nits" => Settings.HdrPaperWhiteNits,
+        _ => throw new ArgumentException("no experimental slider " + key),
     };
 
     void Set(string key, bool on)
@@ -54,6 +63,10 @@ public sealed class ExperimentalOptions : IExperimentalStore
         switch (key)
         {
             case "day_night": Settings.DayNight = on; break;
+            case "hdr_output":
+                Settings.HdrOutput = on;
+                HdrOutput.Apply();
+                break;
             case "path_tracing": Settings.PathTracingNextStart = on; break;   // next start only (Settings.PathTracingNextStart)
             case "rt_shadows": Settings.RtShadows = on; break;
             case "rt_ao": Settings.RtAo = on; break;
@@ -68,16 +81,35 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "chat_timestamp_seconds": Settings.ChatTimestampSeconds = on; break;
             case "chat_copy": Settings.ChatCopy = on; break;
             case "chat_log_file": Settings.ChatLogFile = on; break;
+            case "original_hit_shake": Settings.OriginalHitShake = on; break;
             case "screenshot_png": Settings.ScreenshotPng = on; break;
         }
     }
 
+    void SetNumber(string key, float value)
+    {
+        switch (key)
+        {
+            case "hdr_peak_nits":
+                Settings.HdrPeakNits = value;
+                HdrOutput.Apply();
+                break;
+            case "hdr_paper_white_nits":
+                Settings.HdrPaperWhiteNits = value;
+                HdrOutput.Apply();
+                break;
+        }
+    }
+
     static bool IsChatKey(string key) => key is "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file";
+    static bool IsCombatKey(string key) => key is "original_hit_shake";
 
     public string Lock(string key)
     {
         if (IsChatKey(key))
             return Settings.SourceOfChatOption(key) == Settings.Source.LocalCfg ? "Set in local.cfg." : null;
+        if (IsCombatKey(key))
+            return Settings.SourceOfCombatOption(key) == Settings.Source.LocalCfg ? "Set in local.cfg." : null;
         if (Settings.ReadabilityEnv(key) != null)
         {
             return Settings.SourceOfReadability(key) switch
@@ -164,6 +196,10 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 else if (key == "chat_copy") cfg.SetValue("chat", "copy", on);
                 else if (key == "chat_log_file") cfg.SetValue("chat", "log_to_file", on);
             }
+            else if (IsCombatKey(key))
+            {
+                cfg.SetValue("combat", key, on);
+            }
             else if (key == "fsr")
             {
                 // fsr stores a mode, not a flag. Only a switched row is saved: switched on writes quality, switched off writes off.
@@ -176,5 +212,19 @@ public sealed class ExperimentalOptions : IExperimentalStore
         var err = cfg.Save(Settings.UserConfig);
         if (err != Error.Ok) GD.PushWarning($"options: {Settings.UserConfig} not saved ({err})");
         if (chatChanged) Settings.NotifyChatOptionsChanged();
+    }
+
+    public void SaveNumbers(IReadOnlyList<KeyValuePair<string, float>> values)
+    {
+        var cfg = new ConfigFile();
+        cfg.Load(Settings.UserConfig);
+        foreach (var (key, value) in values)
+        {
+            cfg.SetValue("render", key, value);
+            SetNumber(key, value);
+            GD.Print($"options: experimental {key} {value:F0}");
+        }
+        var err = cfg.Save(Settings.UserConfig);
+        if (err != Error.Ok) GD.PushWarning($"options: {Settings.UserConfig} not saved ({err})");
     }
 }

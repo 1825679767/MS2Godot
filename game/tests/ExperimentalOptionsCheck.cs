@@ -47,7 +47,7 @@ public partial class ExperimentalOptionsCheck : Node
 /// <summary>The check's driver, at the tree root.</summary>
 public partial class ExperimentalOptionsDriver : Node
 {
-    static readonly string[] Keys = { "day_night", "path_tracing", "rt_shadows", "rt_ao", "fsr", "screenshot_png" };
+    static readonly string[] Keys = { "day_night", "hdr_output", "path_tracing", "rt_shadows", "rt_ao", "fsr", "screenshot_png" };
     string shotDir;
     int failures;
     UiAssets assets;
@@ -88,6 +88,7 @@ public partial class ExperimentalOptionsDriver : Node
     static bool InForce(string key) => key switch
     {
         "day_night" => Settings.DayNight,
+        "hdr_output" => Settings.HdrOutput,
         "path_tracing" => Settings.PathTracingNextStart,   // the run keeps its own (PathTracingStays)
         "rt_shadows" => Settings.RtShadows,
         "fsr" => FsrScaling.IsOn(Settings.Fsr),
@@ -105,6 +106,17 @@ public partial class ExperimentalOptionsDriver : Node
             : vp.Scaling3DMode == Viewport.Scaling3DModeEnum.Bilinear && vp.Scaling3DScale == 1f;
         if (!ok) Fail($"{where}: the viewport is {vp.Scaling3DMode} at {vp.Scaling3DScale}, want {(on ? "Fsr at 2/3" : "Bilinear at 1")}");
     }
+
+    static bool StoredNumber(string key, out float value)
+    {
+        var cfg = new ConfigFile();
+        value = 0f;
+        if (cfg.Load(Settings.UserConfig) != Error.Ok || !cfg.HasSectionKey("render", key)) return false;
+        value = cfg.GetValue("render", key).AsSingle();
+        return true;
+    }
+
+    static string SliderControl(string key) => ExperimentalOptionPage.Sliders.First(s => s.Key == key).Control;
 
     static string Control(string key) => ExperimentalOptionPage.Options.First(o => o.Key == key).Control;
 
@@ -211,7 +223,7 @@ public partial class ExperimentalOptionsDriver : Node
         // Verify scrollbar activates for overflowing Experimental sections and scrolls bottom Combat readability rows into view
         var sb = h.Get(h.Entity, "m_scrollBar");
         if (!Ms2.Avm2.Rt.ToBoolean(h.Get(sb, "enabled"))) Fail("Experimental tab scrollbar is disabled despite overflowing rows");
-        h.Set(sb, "position", 1000.0);
+        h.Set(sb, "position", 10000.0);
         await Frames(3);
         if (Ms2.Avm2.Rt.ToNumber(h.Get(sb, "position")) <= 0) Fail("Experimental tab scrollbar position did not advance");
         Shot("11b_experimental_scrolled.png");
@@ -229,11 +241,19 @@ public partial class ExperimentalOptionsDriver : Node
             if (lockReason != null) Fail($"{opt.Key} is greyed on this machine: {lockReason}");
         }
 
-        // every choice on, OK
+        // every choice on + HDR sliders adjusted, OK
         var allOn = Keys.ToDictionary(k => k, _ => true);
         foreach (var k in Keys) c.SetSelected(Control(k), true);
+        c.SetValue(SliderControl("hdr_peak_nits"), 1400f);
+        c.SetValue(SliderControl("hdr_paper_white_nits"), 260f);
         c.OnCallback("OnSave", System.Array.Empty<object>());
         CheckStored("OK", allOn);
+        bool hasPk = StoredNumber("hdr_peak_nits", out float pk);
+        if (Settings.HdrPeakNits != 1400f || !hasPk || pk != 1400f)
+            Fail($"OK: hdr_peak_nits in force={Settings.HdrPeakNits}, stored={(hasPk ? pk.ToString() : "missing")}, want 1400");
+        bool hasPw = StoredNumber("hdr_paper_white_nits", out float pw);
+        if (Settings.HdrPaperWhiteNits != 260f || !hasPw || pw != 260f)
+            Fail($"OK: hdr_paper_white_nits in force={Settings.HdrPaperWhiteNits}, stored={(hasPw ? pw.ToString() : "missing")}, want 260");
         PathTracingStays("OK", true);
         if (!OptionFile().SequenceEqual(optionFile)) Fail("OK with only our page changed rewrote the option file with other bytes");
         await Close("OK", o);
@@ -244,11 +264,15 @@ public partial class ExperimentalOptionsDriver : Node
         c = o.Host.Movie;
         await Select(o, 5);
         CheckShown("reopen", o, allOn);
+        if (c.GetValue(SliderControl("hdr_peak_nits")) != 1400f) Fail($"reopen: hdr_peak_nits shows {c.GetValue(SliderControl("hdr_peak_nits"))}, want 1400");
+        if (c.GetValue(SliderControl("hdr_paper_white_nits")) != 260f) Fail($"reopen: hdr_paper_white_nits shows {c.GetValue(SliderControl("hdr_paper_white_nits"))}, want 260");
         c.SetSelected(Control("rt_shadows"), false);
+        c.SetValue(SliderControl("hdr_peak_nits"), 1800f);
         await Close("cancel", o);
         CheckStored("cancel", allOn);
+        if (Settings.HdrPeakNits != 1400f) Fail($"cancel: hdr_peak_nits changed to {Settings.HdrPeakNits}, want 1400");
 
-        // Reset (this page), OK: all off
+        // Reset (this page), OK: all off and sliders back to defaults
         o = await OpenDialog("reset");
         if (o == null) { Done(null); return; }
         c = o.Host.Movie;
@@ -257,8 +281,12 @@ public partial class ExperimentalOptionsDriver : Node
         o.Dialog.ResetPages(1);
         var allOff = Keys.ToDictionary(k => k, _ => false);
         CheckShown("reset", o, allOff);
+        if (c.GetValue(SliderControl("hdr_peak_nits")) != HdrDisplay.DefaultPeakNits) Fail($"reset: hdr_peak_nits shows {c.GetValue(SliderControl("hdr_peak_nits"))}, want {HdrDisplay.DefaultPeakNits}");
+        if (c.GetValue(SliderControl("hdr_paper_white_nits")) != HdrDisplay.DefaultPaperWhiteNits) Fail($"reset: hdr_paper_white_nits shows {c.GetValue(SliderControl("hdr_paper_white_nits"))}, want {HdrDisplay.DefaultPaperWhiteNits}");
         c.OnCallback("OnSave", System.Array.Empty<object>());
         CheckStored("reset", allOff);
+        if (Settings.HdrPeakNits != HdrDisplay.DefaultPeakNits || Settings.HdrPaperWhiteNits != HdrDisplay.DefaultPaperWhiteNits)
+            Fail($"reset save: peak={Settings.HdrPeakNits} paperWhite={Settings.HdrPaperWhiteNits}");
         PathTracingStays("reset", false);
         if (!OptionFile().SequenceEqual(optionFile)) Fail("the reset's OK rewrote the option file with other bytes");
         await Close("reset", o);

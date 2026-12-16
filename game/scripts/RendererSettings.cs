@@ -109,9 +109,11 @@ public static class RendererSettings
         root.AnisotropicFilteringLevel = Settings.Anisotropic;
         root.ScreenSpaceAA = Settings.ScreenAa;
         ApplyFsr(root);
+        HdrOutput.Apply(root);
         ApplyColourBlind();
         GD.Print($"renderer: multisampling {g.MultisamplingIndex} ({root.Msaa3D}), vsync {(g.Vsync ? "on" : "off")}, " +
                  $"anisotropic {root.AnisotropicFilteringLevel}, screen aa {root.ScreenSpaceAA}, " +
-                 $"3D scale {(root.Scaling3DMode == Viewport.Scaling3DModeEnum.Fsr ? $"fsr {FsrScaling.Name(root.Scaling3DScale)} sharpness {root.FsrSharpness}" : "off")}");
+                 $"3D scale {(root.Scaling3DMode == Viewport.Scaling3DModeEnum.Fsr ? $"fsr {FsrScaling.Name(root.Scaling3DScale)} sharpness {root.FsrSharpness}" : "off")}, " +
+                 $"hdr {(HdrOutput.Active ? $"on (maxLinear {HdrOutput.MaxLinear:F2})" : Settings.HdrOutput ? "requested (sdr fallback)" : "off")}");
     }
 }

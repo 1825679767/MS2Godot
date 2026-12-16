@@ -12,6 +12,78 @@ public sealed class KfChannel
     public long KeyBytes;
 }
 
+/// <summary>
+/// A KF sequence's paired <c>NiPSEmitParticlesCtlr</c> evaluators for one emitter of one particle system: the
+/// <c>BirthRate</c> (interpolator index 0) and <c>EmitterActive</c> (index 1) evaluators that
+/// <c>NiMultiTargetPoseHandler::Update</c> (NiMultiTargetPoseHandler.cpp:307-324) passes to
+/// <c>NiPSEmitParticlesCtlr::UpdateValue</c> (NiPSEmitParticlesCtlr.cpp:95-137) and
+/// <c>UpdateParticleSystemEval</c> (:629-1095).
+/// </summary>
+public sealed class KfParticleEmit
+{
+    public string System;
+    public string Emitter;
+    public Func<double, double> Rate;
+    /// <summary>BirthRate evaluator is a constant/posed value (NiConstFloatEvaluator or 0-key NiFloatEvaluator).</summary>
+    public bool RatePosed;
+    /// <summary>First and last key times of a keyed BirthRate evaluator (NiPSEmitParticlesCtlr.cpp:757-763).</summary>
+    public double RateBegin, RateEnd;
+    /// <summary>EmitterActive track (step bool keys, or posed bool when <see cref="BoolTrack.Times"/> is empty).</summary>
+    public BoolTrack Active;
+    /// <summary>True when this sequence's emitter can ever be active (posed true, or at least one true key).</summary>
+    public bool CanEmit
+    {
+        get
+        {
+            if (Rate == null || Active == null) return false;
+            if (Active.Times.Length == 0) return Active.Pose;
+            for (int i = 0; i < Active.Values.Length; i++) if (Active.Values[i]) return true;
+            return false;
+        }
+    }
+}
+
+/// <summary>
+/// A KF sequence's <c>NiPSForceActiveCtlr</c> evaluator (<c>NiPSForceBoolCtlr::UpdateValue</c>,
+/// NiPSForceBoolCtlr.cpp:112-120; <c>NiPSForceActiveCtlr::SetTargetBoolValue</c>, NiPSForceActiveCtlr.cpp:41-48).
+/// </summary>
+public sealed class KfForceActive
+{
+    public string System;
+    public string Force;
+    public BoolTrack Active;
+}
+
+/// <summary>
+/// A KF sequence's <c>NiPSEmitterFloatCtlr</c> evaluator (e.g. <c>NiPSEmitterLifeSpanCtlr</c>,
+/// NiPSEmitterFloatCtlr.cpp:87-125).
+/// </summary>
+public sealed class KfEmitterFloat
+{
+    public string System;
+    public string Emitter;
+    public EmitterField Field;
+    public Func<double, double> Curve;
+}
+
+/// <summary>
+/// A KF sequence's <c>NiTextureTransformController</c> evaluator on an <c>NiTexturingProperty</c>
+/// (<c>NiMultiTargetPoseHandler::FillInfo</c>, NiMultiTargetPoseHandler.cpp:1142-1199;
+/// <c>NiTextureTransformController::GetCtlrID</c>, NiTextureTransformController.cpp:233-263;
+/// <c>UpdateValue</c>, :132-184): replaces one component (0 translate U, 1 translate V, 2 rotate, 3 scale U, 4 scale V)
+/// of one map's <c>NiTextureTransform</c>.
+/// </summary>
+public sealed class KfTextureTransform
+{
+    public string Node;
+    public bool ShaderMap;
+    public int Map;
+    public int Operation;
+    public Func<double, double> Curve;
+    /// <summary>True when the evaluator has a constant value (NiConstFloatEvaluator, or all keys equal).</summary>
+    public bool Constant;
+}
+
 /// <summary>A KF sequence (NiSequenceData) with evaluators for keyed and B-spline transform channels.</summary>
 public sealed partial class KfAnimation
 {
@@ -35,6 +107,14 @@ public sealed partial class KfAnimation
     /// the nif's (<see cref="ModelMesh.FlipMaps"/>). Empty for a sequence without one, as most are.
     /// </summary>
     public Dictionary<(string Node, int Map), Func<double, double>> TextureFlip = new();
+    /// <summary>Paired <c>NiPSEmitParticlesCtlr</c> evaluators in this sequence (empty for sequences without particle emission).</summary>
+    public List<KfParticleEmit> ParticleEmits = new();
+    /// <summary><c>NiPSForceActiveCtlr</c> evaluators in this sequence (empty for sequences without force toggles).</summary>
+    public List<KfForceActive> ParticleForceActives = new();
+    /// <summary><c>NiPSEmitterFloatCtlr</c> evaluators in this sequence (empty for most sequences).</summary>
+    public List<KfEmitterFloat> ParticleEmitterFloats = new();
+    /// <summary><c>NiTextureTransformController</c> evaluators in this sequence (empty for sequences without UV transforms).</summary>
+    public List<KfTextureTransform> TextureTransforms = new();
     public List<(double time, string text)> TextKeys = new();
 
     /// <summary>The same sequence with <paramref name="textKeys"/> as its text keys: the channels and curves are this one's, not
@@ -55,7 +135,7 @@ public sealed partial class KfAnimation
     {
         long b = 0;
         foreach (var ch in Channels.Values) b += ch.KeyBytes + 160;
-        b += 96L * (MaterialAlpha.Count + TextureFlip.Count);
+        b += 96L * (MaterialAlpha.Count + TextureFlip.Count + TextureTransforms.Count + ParticleEmits.Count + ParticleForceActives.Count + ParticleEmitterFloats.Count);
         for (int i = 0; i < TextKeys.Count; i++) b += 48 + 2L * (TextKeys[i].text?.Length ?? 0);
         return b;
     }
@@ -759,19 +839,83 @@ public sealed partial class KfAnimation
         return FloatOf(kf, e, step: true) is { } f ? (map, f) : null;
     }
 
+    /// <summary>
+    /// Parses an <c>NiTextureTransformController</c> evaluator's Controller ID (<c>NiTextureTransformController::GetCtlrID</c>,
+    /// NiTextureTransformController.cpp:233-263): <c>"{shaderMap}-{mapIndex}-{TT_*}"</c>.
+    /// </summary>
+    public static bool ParseTextureTransformId(string ctlrId, out bool shaderMap, out int mapIndex, out int operation)
+    {
+        shaderMap = false; mapIndex = 0; operation = 0;
+        if (string.IsNullOrEmpty(ctlrId)) return false;
+        int d1 = ctlrId.IndexOf('-');
+        if (d1 <= 0) return false;
+        int d2 = ctlrId.IndexOf('-', d1 + 1);
+        if (d2 <= d1 + 1) return false;
+        if (!int.TryParse(ctlrId.AsSpan(0, d1), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int sm)) return false;
+        if (!int.TryParse(ctlrId.AsSpan(d1 + 1, d2 - d1 - 1), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out mapIndex)) return false;
+        var opStr = ctlrId.AsSpan(d2 + 1);
+        if (opStr.Equals("TT_TRANSLATE_U", StringComparison.Ordinal)) operation = 0;
+        else if (opStr.Equals("TT_TRANSLATE_V", StringComparison.Ordinal)) operation = 1;
+        else if (opStr.Equals("TT_ROTATE", StringComparison.Ordinal)) operation = 2;
+        else if (opStr.Equals("TT_SCALE_U", StringComparison.Ordinal)) operation = 3;
+        else if (opStr.Equals("TT_SCALE_V", StringComparison.Ordinal)) operation = 4;
+        else return false;
+        shaderMap = sm != 0;
+        return true;
+    }
+
+    /// <summary>The <see cref="BoolTrack"/> of an <c>NiBoolEvaluator</c>, <c>NiBoolTimelineEvaluator</c> or
+    /// <c>NiConstBoolEvaluator</c>; null for any other block or one without a valid value.</summary>
+    public static BoolTrack BoolOf(NifFile kf, NifStruct e)
+    {
+        if (e.Type == "NiConstBoolEvaluator")
+        {
+            double v = e.Float("Value");
+            if (Math.Abs(v) >= FltMax) return null;
+            return new BoolTrack { Pose = v >= 0.5 };
+        }
+        if (e.Type is not ("NiBoolEvaluator" or "NiBoolTimelineEvaluator")) return null;
+        long di = e.IntOr("Data", -1);
+        if (di < 0 || di >= kf.Blocks.Count) return null;
+        if (!kf.Blocks[(int)di].TryGetValue("Data", out var g) || g is not NifStruct grp || grp.IntOr("Num Keys", 0) == 0) return null;
+        var src = grp.Structs("Keys");
+        // NiBoolEvaluator::SetEvalChannelTypes (NiBoolEvaluator.cpp:370-373): a 1-key evaluator sets EVALPOSEDFLAG
+        if (src.Length == 1) return new BoolTrack { Pose = Convert.ToInt64(src[0]["Value"]) != 0 };
+        var times = new double[src.Length];
+        var vals = new bool[src.Length];
+        for (int i = 0; i < src.Length; i++)
+        {
+            times[i] = src[i].Float("Time");
+            vals[i] = Convert.ToInt64(src[i]["Value"]) != 0;
+        }
+        return new BoolTrack { Times = times, Values = vals, KeyType = (int)grp.IntOr("Interpolation", 0) };
+    }
+
     /// <summary>The value of a float evaluator (keyed, constant or B-spline); null for any other, or for one without a valid
     /// value (no keys and FLT_MAX / -FLT_MAX), which does not update. With <paramref name="step"/> step keys hold their value
     /// to the next key (the flip index); without, they are read as linear, as the transform and alpha paths always have.</summary>
     static Func<double, double> FloatOf(NifFile kf, NifStruct e, bool step = false)
+        => FloatOf(kf, e, step, out _, out _, out _, out _);
+
+    static Func<double, double> FloatOf(NifFile kf, NifStruct e, bool step, out bool constant, out bool posed, out double beginTime, out double endTime)
     {
+        constant = false; posed = false; beginTime = 0; endTime = 0;
         var B = kf.Blocks;
         switch (e.Type)
         {
-            case "NiConstFloatEvaluator": return ConstFloat(e.Float("Value"));
+            case "NiConstFloatEvaluator":
+                constant = true; posed = true;
+                return ConstFloat(e.Float("Value"));
             case "NiFloatEvaluator":
             {
                 long di = e.IntOr("Data", -1);
-                return KeyedFloat(di >= 0 ? KeyGroup(B[(int)di].Struct("Data"), Scalar) : null, step);
+                var keys = di >= 0 ? KeyGroup(B[(int)di].Struct("Data"), Scalar) : null;
+                if (keys == null) return null;
+                beginTime = keys.Time[0]; endTime = keys.Time[^1];
+                constant = IsConstant(keys);
+                // NiFloatEvaluator::SetEvalChannelTypes (NiFloatEvaluator.cpp:378-381): 1 key sets EVALPOSEDFLAG
+                posed = keys.Time.Length == 1;
+                return KeyedFloat(keys, step);
             }
             case "NiBSplineFloatEvaluator" or "NiBSplineCompFloatEvaluator":
             {
@@ -781,10 +925,30 @@ public sealed partial class KfAnimation
                 var cp = e.Type == "NiBSplineCompFloatEvaluator"
                     ? CompCps(B[(int)di].Ints("Compact Control Points"), h, nq, e.Float("Offset"), e.Float("Half Range"))
                     : FloatCps(B[(int)di].Floats("Float Control Points"), h, nq);
-                return BSplineFloat(cp, nq, e.Float("Start Time"), e.Float("End Time"));
+                beginTime = e.Float("Start Time"); endTime = e.Float("End Time");
+                return BSplineFloat(cp, nq, beginTime, endTime);
             }
             default: return null;
         }
+    }
+
+    static bool IsConstant(Keys k)
+    {
+        if (k == null || k.Time.Length <= 1) return true;
+        float v0 = k.V[0];
+        for (int i = 1; i < k.V.Length; i++) if (k.V[i] != v0) return false;
+        if (k.Fwd != null)
+            for (int i = 0; i < k.Fwd.Length; i++) if (k.Fwd[i] != 0 || k.Bwd[i] != 0) return false;
+        return true;
+    }
+
+    static KfParticleEmit EmitEntry(KfAnimation anim, string sys, string emitter)
+    {
+        for (int i = 0; i < anim.ParticleEmits.Count; i++)
+            if (anim.ParticleEmits[i].System == sys && anim.ParticleEmits[i].Emitter == emitter) return anim.ParticleEmits[i];
+        var pe = new KfParticleEmit { System = sys, Emitter = emitter };
+        anim.ParticleEmits.Add(pe);
+        return pe;
     }
 
     // the float curves, on either reader
@@ -825,12 +989,58 @@ public sealed partial class KfAnimation
             if (ch != null) anim.Channels[node] = ch;
             else if (MaterialAlphaOf(kf, e) is { } alpha) anim.MaterialAlpha[node] = alpha;
             else if (TextureFlipOf(kf, e) is { } flip) anim.TextureFlip[(node, flip.Map)] = flip.Index;
+            else ReadExtraEvaluator(kf, e, node, anim);
         }
         long tki = seq.Int("Text Keys");
         if (tki >= 0)
             foreach (var k in B[(int)tki].Structs("Text Keys"))
                 anim.TextKeys.Add((k.Float("Time"), kf.StrField(k, "Value")));
         return anim;
+    }
+
+    static void ReadExtraEvaluator(NifFile kf, NifStruct e, string node, KfAnimation anim)
+    {
+        if (string.IsNullOrEmpty(node)) return;
+        var ct = kf.StrField(e, "Controller Type");
+        if (string.IsNullOrEmpty(ct)) return;
+        if (ct == "NiTextureTransformController" && kf.StrField(e, "Property Type") == "NiTexturingProperty")
+        {
+            if (ParseTextureTransformId(kf.StrField(e, "Controller ID"), out bool sm, out int map, out int op)
+                && FloatOf(kf, e, false, out bool constant, out _, out _, out _) is { } f)
+                anim.TextureTransforms.Add(new KfTextureTransform { Node = node, ShaderMap = sm, Map = map, Operation = op, Curve = f, Constant = constant });
+        }
+        else if (ct == "NiPSEmitParticlesCtlr")
+        {
+            var cid = kf.StrField(e, "Controller ID");
+            var iid = kf.StrField(e, "Interpolator ID");
+            if (string.IsNullOrEmpty(cid) || string.IsNullOrEmpty(iid)) return;
+            if (string.Equals(iid, "BirthRate", StringComparison.OrdinalIgnoreCase))
+            {
+                if (FloatOf(kf, e, false, out _, out bool posed, out double t0, out double t1) is { } f)
+                {
+                    var pe = EmitEntry(anim, node, cid);
+                    pe.Rate = f;
+                    pe.RatePosed = posed;
+                    pe.RateBegin = t0; pe.RateEnd = t1;
+                }
+            }
+            else if (string.Equals(iid, "EmitterActive", StringComparison.OrdinalIgnoreCase))
+            {
+                if (BoolOf(kf, e) is { } bt) EmitEntry(anim, node, cid).Active = bt;
+            }
+        }
+        else if (ct == "NiPSForceActiveCtlr")
+        {
+            var cid = kf.StrField(e, "Controller ID");
+            if (!string.IsNullOrEmpty(cid) && BoolOf(kf, e) is { } bt)
+                anim.ParticleForceActives.Add(new KfForceActive { System = node, Force = cid, Active = bt });
+        }
+        else if (EffectScene.EmitterFloatCtlrs.TryGetValue(ct, out var field))
+        {
+            var cid = kf.StrField(e, "Controller ID");
+            if (!string.IsNullOrEmpty(cid) && FloatOf(kf, e) is { } f)
+                anim.ParticleEmitterFloats.Add(new KfEmitterFloat { System = node, Emitter = cid, Field = field, Curve = f });
+        }
     }
 
     /// <summary>Cycle type: a KF sequence's own (NiSequenceData "Cycle Type", NiAnimationConstants::CycleType), or for

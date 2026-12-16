@@ -49,9 +49,20 @@ public static class MoveInput
         };
     }
 
+    static bool windowFocused = true;
+
+    /// <summary>The window focus mirror for WM_ACTIVATE (windowservice.cpp:793-843, g_bAppActive): updated by HudScene on
+    /// ApplicationFocusIn/Out and WMWindowFocusIn/Out, combined with <see cref="Ms2.Formats.Options.SoundMix.AppActive"/>.</summary>
+    internal static bool WindowFocused { get => windowFocused; set => windowFocused = value; }
+
+    /// <summary>g_bAppActive: true while the application and main window have focus. MS2InputService::IsKeyDownGated,
+    /// WasKeyPressedGated, WasKeyReleasedGated, IsMouseButtonDown and GetLeftStickMoveDir (ms2inputservice.cpp:236, :265,
+    /// :321, :341, :789) all return false / zero while g_bAppActive == 0.</summary>
+    public static bool IsAppActive => Ms2.Formats.Options.SoundMix.Shared.AppActive && windowFocused;
+
     /// <summary>A key the key table binds to the action is down (<see cref="ActionKeyDown"/>): the move, jump and walk reads here
     /// and the action key's poll (FieldContents) read it, so a preset or rebind moves every one of them.</summary>
-    public static bool ActionDown(long action) => ActionKeyDown?.Invoke(action) ?? DefaultKeyDown(action);
+    public static bool ActionDown(long action) => IsAppActive && (ActionKeyDown?.Invoke(action) ?? DefaultKeyDown(action));
 
     /// <summary>
     /// CInputKeyHandler::IsActionKeyPressed (@0x14116dd30) over CKeyTable::IsActionKeyPressed (@0x14142c4b0): a key the key table
@@ -77,7 +88,7 @@ public static class MoveInput
     /// <summary>The edge read: the key event <paramref name="e"/> is a fresh press (not an echo) of a key the key table binds to
     /// the action (<see cref="ActionKeyPressed"/>); DefaultKey.xml's keys without a table answer (it has no cancel row: Esc is its system row, a fixed key read by the callers).</summary>
     public static bool ActionPressed(long action, InputEventKey e) =>
-        e is { Pressed: true, Echo: false } && (ActionKeyPressed?.Invoke(action, e) ?? DefaultKeyPressed(action, e));
+        IsAppActive && e is { Pressed: true, Echo: false } && (ActionKeyPressed?.Invoke(action, e) ?? DefaultKeyPressed(action, e));
 
     /// <summary>
     /// Unk_PCMove::GetMoveDirection (@0x141683290, unit_141682f80.cpp:313-317) gives no direction while the guide holds
@@ -102,14 +113,14 @@ public static class MoveInput
     public static State Read()
     {
         var s = ReadKeys();
-        if (s.Move != Vector2.Zero && Ms2.Formats.Options.SoundMix.Shared.AppActive) Ms2.Net.WorldIdleTimer.Current?.ResetIdleTimer();
+        if (s.Move != Vector2.Zero && IsAppActive) Ms2.Net.WorldIdleTimer.Current?.ResetIdleTimer();
         return s;
     }
 
     static State ReadKeys()
     {
         var s = new State();
-        if (Blocked()) return s;
+        if (!IsAppActive || Blocked()) return s;
         if (PadPoll.Enabled && ReadPad(ref s)) return Hold(s);
         var (x, y) = KeyTable.MoveDirection(ActionDown);   // Unk_PCMove::GetMoveDirection: left wins over right, up over down
         s.Move = new Vector2(x, y);

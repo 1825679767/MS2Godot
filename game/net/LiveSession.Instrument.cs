@@ -134,7 +134,7 @@ public partial class LiveSession
 
     /// <summary>PlayEvents: returns true if actor <paramref name="objectId"/> exists in the field (WorldService::FindPCById).</summary>
     public bool InstrumentActorExists(int objectId) =>
-        objectId == selfObject ? HasOwnPlayer : (remote?.HasUserOrHeld(objectId) ?? false);
+        objectId == selfObject ? HasOwnPlayer : (remote?.HasUser(objectId) ?? false);
 
     /// <summary>PlayEvents: returns true if actor <paramref name="objectId"/> is currently in state 0x2f (GetCurStateId() == 0x2f).</summary>
     public bool InstrumentActorInPlayState(int objectId) =>

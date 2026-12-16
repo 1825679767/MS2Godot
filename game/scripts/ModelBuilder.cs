@@ -262,24 +262,13 @@ public sealed class ModelBuilder
     /// joint has its NiPhysX chain read from the same parse (<see cref="ChainOf"/>).</summary>
     ModelData ReadModel(string archive, string entry)
     {
-        var warnings = new List<string>();
-        var md = ReadModelOff(archive, entry, warnings);
-        foreach (var w in warnings) GD.PushWarning(w);
-        return md;
-    }
-
-    /// <summary><see cref="ReadModel"/>'s read with no engine call, for a worker: its load warnings go to
-    /// <paramref name="warnings"/> for the main thread to push (<see cref="Adopt"/> makes the model the builder's).</summary>
-    internal ModelData ReadModelOff(string archive, string entry, List<string> warnings)
-    {
         var nif = NifFile.Load(spec, packs.Read(archive, entry));
-        var md = ModelData.Load(nif);
-        foreach (var w in md.Warnings) warnings.Add($"model {archive}/{entry}: {w}");
+        var md = Read(nif, archive + "/" + entry);
         for (int i = 0; i < nif.Blocks.Count; i++)
         {
             if (nif.Blocks[i].Type != "NiPhysXD6JointDesc") continue;
             try { if (PhysXChain.Read(nif, md) is { } chain) chains.AddOrUpdate(md, chain); }
-            catch (System.Exception ex) { warnings.Add($"model {archive}/{entry} physx: {ex.Message}"); }
+            catch (System.Exception ex) { GD.PushWarning($"model {archive}/{entry} physx: {ex.Message}"); }
             break;
         }
         // the nif's own transform controllers (a worn item's spinning propeller, turning ring: EquipApplier), read from the same parse
@@ -287,35 +276,10 @@ public sealed class ModelBuilder
         {
             if (nif.Blocks[i].Type != "NiTransformController") continue;
             try { if (KfAnimation.FromControllers(nif, loopWhenAnyLoops: true) is { } c) controllers.AddOrUpdate(md, c); }
-            catch (System.Exception ex) { warnings.Add($"model {archive}/{entry} controllers: {ex.Message}"); }
+            catch (System.Exception ex) { GD.PushWarning($"model {archive}/{entry} controllers: {ex.Message}"); }
             break;
         }
         return md;
-    }
-
-    /// <summary>A model a worker read (<see cref="ReadModelOff"/>) taken as <see cref="LoadModel(string, string)"/>'s answer
-    /// for the entry (main thread): a kept builder keeps it, or the one it has already.</summary>
-    internal ModelData Adopt(string archive, string entry, ModelData md) =>
-        keep == null ? md : keep.Get(keep.Models, (archive + "/" + entry).ToLowerInvariant(), () => md);
-
-    /// <summary>The texture names a model's meshes draw with: their maps, environment map and flip frames, and the sources a
-    /// sequence's flip evaluator can put on the base or the glow map (<see cref="SeqFlipFrames"/>). A worker's lookup list
-    /// for the textures it decodes ahead (no engine call).</summary>
-    internal static void TextureNames(ModelData md, HashSet<string> names)
-    {
-        void Name(string n) { if (!string.IsNullOrEmpty(n)) names.Add(n); }
-        foreach (var m in md.Meshes)
-        {
-            foreach (var t in m.Textures.Values) Name(t);
-            foreach (var t in m.Maps.Values) Name(t.File);
-            Name(m.EnvMap);
-            if (m.FlipFrames != null) foreach (var t in m.FlipFrames) Name(t);
-            if (m.FlipMaps != null)
-            {
-                if (SeqFlipFrames(m, 0) is { } baseFlip) foreach (var t in baseFlip) Name(t);
-                if (SeqFlipFrames(m, 4) is { } glowFlip) foreach (var t in glowFlip) Name(t);
-            }
-        }
     }
 
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ModelData, PhysXChain> chains = new();
@@ -419,16 +383,20 @@ public sealed class ModelBuilder
         return map;
     });
 
-    public Node3D Build(ModelData md, string name, Dictionary<ModelMesh, ArrayMesh> meshes)
+    public Node3D Build(ModelData md, string name, Dictionary<ModelMesh, ArrayMesh> meshes, Dictionary<ModelMesh, Material> glowMats = null)
     {
         var was = buildMeshes;
+        var wasGlow = buildGlowMats;
         buildMeshes = meshes;
+        buildGlowMats = glowMats;
         try { return Build(md, name); }
-        finally { buildMeshes = was; }
+        finally { buildMeshes = was; buildGlowMats = wasGlow; }
     }
 
     /// <summary>The mesh table of the <see cref="Build"/> running (null: none).</summary>
     Dictionary<ModelMesh, ArrayMesh> buildMeshes;
+    /// <summary>The glow twin material table of the <see cref="Build"/> running (null: none).</summary>
+    Dictionary<ModelMesh, Material> buildGlowMats;
 
     /// <summary>The mesh of a model mesh (<see cref="BuildMesh"/> with its defaults); a kept builder, or the mesh table of the
     /// build running, hands out the one it built before.</summary>
@@ -975,9 +943,24 @@ public sealed class ModelBuilder
     /// <summary>A mesh with a glow map also joins the glow pass: a twin on the glow layer sharing its mesh, parent and skin.</summary>
     public void AddGlowTwin(MeshInstance3D mi, ModelMesh m, Skin skin, float frozenAt = -1f)
     {
-        bool uv2 = mi.Mesh is ArrayMesh am && (am.SurfaceGetFormat(0) & Mesh.ArrayFormat.FormatTexUV2) != 0;
-        bool field = !(mi.Mesh?.SurfaceGetMaterial(0) is ShaderMaterial cm && IsCharacterShader(cm.Shader));
-        if (!GlowPass.Wanted || GlowMaterial(m, uv2, frozenAt, field) is not { } gm) return;
+        if (!GlowPass.Wanted) return;
+        Material gm;
+        if (buildGlowMats != null && frozenAt < 0f)
+        {
+            if (!buildGlowMats.TryGetValue(m, out gm))
+            {
+                bool uv2 = mi.Mesh is ArrayMesh am && (am.SurfaceGetFormat(0) & Mesh.ArrayFormat.FormatTexUV2) != 0;
+                bool field = !(mi.Mesh?.SurfaceGetMaterial(0) is ShaderMaterial cm && IsCharacterShader(cm.Shader));
+                buildGlowMats[m] = gm = GlowMaterial(m, uv2, frozenAt, field);
+            }
+        }
+        else
+        {
+            bool uv2 = mi.Mesh is ArrayMesh am && (am.SurfaceGetFormat(0) & Mesh.ArrayFormat.FormatTexUV2) != 0;
+            bool field = !(mi.Mesh?.SurfaceGetMaterial(0) is ShaderMaterial cm && IsCharacterShader(cm.Shader));
+            gm = GlowMaterial(m, uv2, frozenAt, field);
+        }
+        if (gm == null) return;
         var g = new MeshInstance3D { Name = mi.Name + GlowSuffix, Mesh = mi.Mesh, Layers = GlowPass.Bit, MaterialOverride = gm, Transform = mi.Transform, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
         mi.GetParent().AddChild(g);
         if (skin != null) { g.Skin = skin; g.Skeleton = ".."; }
@@ -1704,6 +1687,27 @@ public sealed class ModelBuilder
         return s;
     }
 
+    /// <summary>The define of the shaders' SEQ_UV form (ActorSeqEffects): per-instance KF texture transform rows in fragment().</summary>
+    internal const string SeqUvDefine = "#define SEQ_UV\n";
+
+    /// <summary>The SEQ_UV form of a character or glow shader form (preserving all other defines, including INSTANCE_PARAMS
+    /// and BAKED_SKIN), or null when <paramref name="s"/> is not one of those shaders.</summary>
+    internal static Shader SeqUvForm(Shader s)
+    {
+        if (s == null) return null;
+        if (s == characterShader) return CharacterShaderOf("cull_back", SeqUvDefine);
+        if (characterForms.TryGetValue(s, out var f))
+            return f.Defines.Contains(SeqUvDefine, StringComparison.Ordinal) ? s : CharacterShaderOf(f.Modes, f.Defines + SeqUvDefine);
+        if (glowDefines.TryGetValue(s, out var g))
+            return g.Contains(SeqUvDefine, StringComparison.Ordinal) ? s : GlowVariantOf(g + SeqUvDefine);
+        return null;
+    }
+
+    /// <summary>Whether <paramref name="s"/> is a character or glow shader in its SEQ_UV form.</summary>
+    internal static bool HasSeqUv(Shader s) => s != null
+        && (characterForms.TryGetValue(s, out var f) && f.Defines.Contains(SeqUvDefine, StringComparison.Ordinal)
+            || glowDefines.TryGetValue(s, out var g) && g.Contains(SeqUvDefine, StringComparison.Ordinal));
+
     /// <summary>The define of the shaders' BAKED_SKIN form (AnimBake): the vertex is posed from a baked pose texture.</summary>
     internal const string BakedSkinDefine = "#define BAKED_SKIN\n";
 
@@ -1809,10 +1813,26 @@ public sealed class ModelBuilder
             made++;
         }
         bakedPending.Clear();
+        for (int i = 0; i < seqUvPending.Count; i++)
+        {
+            if (!instanceMade.Add(seqUvPending[i])) continue;
+            instanceWarm.Add(new ShaderMaterial { Shader = seqUvPending[i] });
+            MaterialCopy.UniformNames(seqUvPending[i]);
+            made++;
+        }
+        seqUvPending.Clear();
         return made;
     }
 
     static readonly List<Shader> bakedPending = new();
+    static readonly List<Shader> seqUvPending = new();
+
+    /// <summary>Marks the SEQ_UV form of <paramref name="form"/> to be warmed by the next <see cref="WarmInstanceForms"/>.</summary>
+    internal static void WantSeqUvForm(Shader form)
+    {
+        var su = SeqUvForm(form);
+        if (su != null && !instanceMade.Contains(su) && !seqUvPending.Contains(su)) seqUvPending.Add(su);
+    }
 
     /// <summary>Marks the BAKED_SKIN form of <paramref name="form"/> (<see cref="BakedForm"/>: a mesh of a body that takes or
     /// will take the baked route) to be warmed by the next <see cref="WarmInstanceForms"/>, so the bake's materials
@@ -1880,7 +1900,16 @@ public sealed class ModelBuilder
         }
         // a fade, a chaos layer or a portrait copy (PortraitView.OwnLights) puts the mesh in its form's instance form: warmed
         // with the load (WarmInstanceForms), not compiled in the frame of that first use
-        if (mi.Mesh?.SurfaceGetMaterial(0) is ShaderMaterial drawn && IsCharacterShader(drawn.Shader)) WantInstanceForm(drawn.Shader);
+        if (mi.Mesh?.SurfaceGetMaterial(0) is ShaderMaterial drawn && IsCharacterShader(drawn.Shader))
+        {
+            WantInstanceForm(drawn.Shader);
+            if (m.HasSeqUv)
+            {
+                WantSeqUvForm(drawn.Shader);
+                if (mi.GetParent()?.GetNodeOrNull<MeshInstance3D>(mi.Name + GlowSuffix)?.MaterialOverride is ShaderMaterial gm)
+                    WantSeqUvForm(gm.Shader);
+            }
+        }
         // SetNodeAlpha (NodeFade) turns blending on with the mesh's own NiAlphaProperty factors (SRCALPHA / INVSRCALPHA without
         // one, alphaanimation.cpp:478-545) and skips a material with an NiAlphaController of any kind (HasAlphaControllerProperty
         // :412, used at :497: a controller a kf sequence drives too) and a node flagged 0x400 (IS_PARTICLE_SYSTEM, FUN_14098dfc0 :392-395)
@@ -2200,7 +2229,7 @@ public sealed class ModelBuilder
         {
             // the decoded pixels let go once the texture has them (the texture keeps no reference to its image); pixels a
             // worker decoded for it (Stage) are taken in place of a read and decode here
-            if (!staged.Remove(key, out var img)) { img = Decode(archive, entry); Decodes++; DecodedKeys?.Add(key); }
+            if (!staged.Remove(key, out var img)) { img = Decode(archive, entry); Decodes++; }
             using (img) return img == null ? null : ImageTexture.CreateFromImage(img);
         });
     }
@@ -2210,8 +2239,6 @@ public sealed class ModelBuilder
 
     /// <summary>The texture files this builder read and decoded on the main thread (a texture or flipbook frame with no staged pixels).</summary>
     internal int Decodes;
-    /// <summary>When set (tests), the keys of those main-thread decodes.</summary>
-    internal List<string> DecodedKeys;
 
     /// <summary>Texture pixels a worker decoded (<see cref="DecodeOffThread"/>) by their <see cref="TextureKey"/>, waiting for
     /// the main thread's first <see cref="Texture"/> of them: that makes only the texture from them.</summary>

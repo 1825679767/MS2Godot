@@ -144,7 +144,18 @@ public sealed partial class NpcLayer
             if (!packs.Exists(NpcArchive, nif)) return;
             var md = ModelData.Load(NifFile.Load(mb.Spec, packs.Read(NpcArchive, nif)));
             var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            ModelBuilder.TextureNames(md, names);
+            void Name(string n) { if (!string.IsNullOrEmpty(n)) names.Add(n); }
+            foreach (var m in md.Meshes)
+            {
+                foreach (var t in m.Textures.Values) Name(t);
+                foreach (var t in m.Maps.Values) Name(t.File);
+                Name(m.EnvMap);
+                if (m.FlipFrames != null) foreach (var t in m.FlipFrames) Name(t);
+                // the sources a sequence's flip evaluator can put on the base or the glow map (ModelBuilder.SeqFlipFrames)
+                if (m.FlipMaps != null)
+                    foreach (int map in new[] { 0, 4 })
+                        if (ModelBuilder.SeqFlipFrames(m, map) is { } seqFlip) foreach (var t in seqFlip) Name(t);
+            }
             var textures = new List<(string, string, string)>();
             var keys = new HashSet<string>();
             foreach (var n in names)

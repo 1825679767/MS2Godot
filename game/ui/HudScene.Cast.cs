@@ -234,7 +234,7 @@ public partial class HudScene
         clickedQuickSlotKey ??= k => hudModel?.Keys?.IsQuickSlotKey(k) == true;
         clickedPress ??= k => { if (!Ms2.Ui.InputBlock.ClickedKeyBlocked) CastKey(k); };
         clickedRelease ??= _ => { };
-        clickedKeys.AppActive = Ms2.Formats.Options.SoundMix.Shared.AppActive;   // g_bAppActive
+        clickedKeys.AppActive = Ms2Godot.Movement.MoveInput.IsAppActive;   // g_bAppActive
         clickedKeys.PadPresent = Ms2.Ui.PadInput.Shared.Present;                 // m_spGamePad
         clickedKeys.Tick(clickedKeyDown, clickedQuickSlotKey, clickedPress, clickedRelease);
     }
@@ -1918,12 +1918,14 @@ public partial class HudScene
         player.SkillPauseHoldsMotion = running && ownPauseHoldsMotion == 1;
     }
 
-    /// <summary>StartPause's camera shake (:249-256): added when the field camera is set (FUN_140a18070, a field's camera)
-    /// and on (FUN_140aed0f0, <see cref="Ms2.Formats.World.CameraEffects.Add"/>'s test).</summary>
+    /// <summary>StartPause's camera shake (:249-256) and gamepad rumble (:258-266): camera shake added when the field camera
+    /// is set and on; gamepad rumble triggered via <see cref="Ms2Godot.Movement.PadPoll.StartSkillShakeRumble"/> when feature
+    /// 0xc3, gamepad use, and GameOptions.GamePad.Vibration are enabled.</summary>
     void OwnPauseShake(double at)
     {
-        if (Field.Active == null || ownPause.Attack is not { } a) return;
-        Net.CameraShakes.Effects.Add(SkillPauseEvent.Shake(a.Pause, at), Net.CameraShakes.Option);
+        if (ownPause.Attack is not { } a) return;
+        if (Field.Active != null) Net.CameraShakes.Effects.Add(SkillPauseEvent.Shake(a.Pause, at), Net.CameraShakes.Option);
+        Ms2Godot.Movement.PadPoll.StartSkillShakeRumble(a.Pause.ShakeDuration);
     }
 
     /// <summary>StateSkill::vfunc_3's UpdatePause (stateskill.cpp:624) and FUN_1417edc20's hold (:2846-2853): with feature

@@ -87,7 +87,13 @@ static class ShaderParam
         VcAmbient = "vc_ambient",
         VcOpacity = "vc_opacity",
         VcSource = "vc_source",
-        LightingE = "lighting_e";
+        LightingE = "lighting_e",
+        SeqBaseR0 = "seq_base_r0", SeqBaseR1 = "seq_base_r1",
+        SeqGlowR0 = "seq_glow_r0", SeqGlowR1 = "seq_glow_r1",
+        SeqNormalR0 = "seq_normal_r0", SeqNormalR1 = "seq_normal_r1",
+        SeqGlossR0 = "seq_gloss_r0", SeqGlossR1 = "seq_gloss_r1",
+        SeqDetailR0 = "seq_detail_r0", SeqDetailR1 = "seq_detail_r1",
+        SeqUvMask = "seq_uv_mask";
 
     /// <summary>"color0".."color2", the character shader's three recolour parameters.</summary>
     public static readonly StringName[] Color = { "color0", "color1", "color2" };

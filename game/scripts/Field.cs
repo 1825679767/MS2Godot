@@ -277,10 +277,32 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         Ui.WindowTables.Prefetch(packs, GameOptions.StringLanguage);   // the world map, guild and mail windows' tables, read once per pack set
         var spec = ModelBuilder.SharedSpec(nifxml);
         var builder = new ModelBuilder(spec, packs);
-        var assets = AssetIndex.For(packs);
-        var flats = new FlatLibrary(packs);
-        await Budget();
-        var map = FieldMap.Load(packs, flats, fieldName);
+        AssetIndex assets;
+        FlatLibrary flats;
+        FieldMap map;
+        if (staged)
+        {
+            // Parse XBlock, flat definitions, and asset index off the main thread so the loading spinner never freezes
+            // at 0% during heavy field loads (EntityWorldManager::LoadMap, worldservice_1.cpp:3320-3383).
+            _ = UiCode.RootPath;
+            var loadTask = System.Threading.Tasks.Task.Run(() =>
+            {
+                var a = AssetIndex.For(packs);
+                var f = new FlatLibrary(packs);
+                var m = FieldMap.Load(packs, f, fieldName);
+                return (a, f, m);
+            });
+            _ = loadTask.ContinueWith(static t => _ = t.Exception, System.Threading.Tasks.TaskContinuationOptions.OnlyOnFaulted);
+            while (!loadTask.IsCompleted) await NextFrame();
+            (assets, flats, map) = await loadTask;
+        }
+        else
+        {
+            assets = AssetIndex.For(packs);
+            flats = new FlatLibrary(packs);
+            await Budget();
+            map = FieldMap.Load(packs, flats, fieldName);
+        }
         // the navmesh (F9 / --nav: its overlay) loads on a worker thread beside the build: a first visit builds it, seconds of
         // CPU and hundreds of MB of allocations, so the loading screen waits for it (below) rather than the play's first seconds
         var nav = NavDebug.Start(this, packs, assets, spec, flats, fieldName, navOn);
@@ -324,11 +346,16 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             if (GodotObject.IsInstanceValid(contents) && contents.GetParent() == null) contents.Free();
         };
         int shownPct = -1;
-        contents.Load.Changed += (c, t) =>
+        void ReportScaledProgress(int scaled)
         {
-            int pct = t > 0 ? (int)((double)c / t * 100) : 0;
-            if (pct != shownPct) { shownPct = pct; World.FieldContents.CoverProgress(c, t); }
-        };
+            int pct = scaled * 100 / Ms2.Ui.LoadingProgressController.ProgressScaleTotal;
+            if (pct > shownPct)
+            {
+                shownPct = pct;
+                World.FieldContents.CoverProgress(scaled, Ms2.Ui.LoadingProgressController.ProgressScaleTotal);
+            }
+        }
+        contents.Load.Changed += (c, t) => ReportScaledProgress(Ms2.Ui.LoadingProgressController.StaticProgress(c, t));
         // the field enter's FUN_141739450(false) (CSceneStateGame::vfunc_1, scenestategame.cpp:2006): a closed taxi station
         // draws its DisabledAsset, so the swap comes before the build reads NifAsset; the open one's effect after it
         int taxiField = fd?.Id ?? 0;
@@ -500,6 +527,13 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         if (player != null) { Triggers.Bind(player.Climbs); player.ForceRegions = regionSkills.Objects; player.Platforms = Net.LiveSession.Instance?.Breakables ?? devBreakables; }   // FUN_141bc8420's zones
         if (player?.Platforms != null) AddChild(new World.MarkerStep { Markers = player.Platforms, Live = Net.LiveSession.Instance != null });   // the markers move before the player steps
         await Budget();
+        // Build animated props, actors, stand-in NPCs, mobs, and NPC presence time-sliced under the carried cover
+        // (before Restore and CompactUnderCover) so the loading screen stays responsive and advances from 70% to 99%.
+        AddChild(contents);
+        contents.Animations.Sun = sunLight;
+        bool offlineContents = SpawnsLocalPlayer && !Net.LiveSession.Active;
+        await contents.PrepareAsync(map, fieldName, player, offlineContents, staged ? Budget : null,
+            (c, t) => ReportScaledProgress(Ms2.Ui.LoadingProgressController.ContentsProgress(c, t)));
         // the navmesh's load ends under the loading screen (only there: a field built in one frame does not wait for it)
         if (staged)
         {
@@ -509,14 +543,12 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             GD.Print($"MS2Godot navmesh {fieldName}: {how}, the loading screen waited {sw.ElapsedMilliseconds - waitFrom} ms for it");
             UiCode.CompactUnderCover(fieldName);   // the build's last step, under the loading screen (its settle frames follow, still covered)
         }
-        // From here to the end of the load, one frame: FieldContents.Start adopts the loading screen into the field, so no
-        // frame is drawn between it and Loaded. The field is enabled again first, as it was throughout the one-frame build:
-        // its colliders are back in the physics space for what follows (the camera's near-plane test in its first placement).
+        // From here to the end of the load, one frame: FieldContents.FinishStart adopts the loading screen into the field,
+        // so no frame is drawn between it and Loaded. The field is enabled again first, as it was throughout the one-frame
+        // build: its colliders are back in the physics space for what follows (the camera's near-plane test in its first placement).
         Restore();
-        AddChild(contents);
         abandon = null;
-        contents.Animations.Sun = sunLight;
-        contents.Start(map, fieldName, player, SpawnsLocalPlayer && !Net.LiveSession.Active);
+        contents.FinishStart(map, fieldName, player, offlineContents);
         fb.DropPrep();   // the prepped pixels the field's effects and props did not take either
         dropPrep = null;
         Fade.WarmProps();   // and the animated props' (built just now), not in the first test's frame
@@ -574,6 +606,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             Player.CancelSwingKeyIsDown = k.Int("CancelSwing_KeyIsDown", 0);   // StateSkill::FUN_1417ed7f0 (stateskill.cpp:1523)
             shimmerRadius = k.Float("FastShimmerRadius", shimmerRadius);
             extraDistanceConst = k.Float("CameraExtraDistance", extraDistanceConst);
+            portalCamVelocity = k.Float("CameraVelocityInPortalMove", portalCamVelocity);   // unit_1402ab440_constantsblocks.cpp:836 (default 600, table 6000)
             guideCamDistance = k.Float("ConstructionGuideCamDistance", guideCamDistance);
             guideCamZoomVelocity = k.Float("ConstructionGuideCamZoomVelocity", guideCamZoomVelocity);
             zoom.ExtraDistance = ExtraDistance();   // the follow mode made at the field entry (targetcameramode.cpp:128)
@@ -654,6 +687,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         {
             player.TurnsTowardTargetYaw = () => TriggerCamera.Local is not { } l || (!CameraOffOwnPlayer && l.Setup.CharacterMovable);
             player.SuppressIdleSync = static () => Active?.PhotoModeOn == true;
+            player.PortalCameraFlyBy = StartPortalFlyBy;
         }
         Net.RemotePc.CameraTurnGate = static pc => Active?.RemoteCameraLetsTurn(pc) ?? true;
         // Unk_PCMove::FUN_141683ef0's camera term (unit_141682f80.cpp:515): the active field's camera mode (Ms2.Ui.InputBlock),
@@ -1810,16 +1844,17 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             zoomInput = 0;
         }
         freeCamera.MaxRadius = photoModeOn ? photoModeRadius : 0f;
+        bool active = Movement.MoveInput.IsAppActive;
         bool held = Ms2.Ui.FieldMoveCover.Up || Ms2.Ui.InputBlock.TextFieldFocused();   // FUN_14116d7a0(0xb), camera.cpp:1912; the typing game is not ported
-        bool keys = !held;
+        bool keys = active && !held;
         bool overUi = Ui.As3View.AnyMouseOverUi(GetViewport());
         var input = new ToolCameraInput
         {
             W = keys && Input.IsKeyPressed(Key.W), S = keys && Input.IsKeyPressed(Key.S),
             A = keys && Input.IsKeyPressed(Key.A), D = keys && Input.IsKeyPressed(Key.D),
-            Shift = Input.IsKeyPressed(Key.Shift),
-            LeftButton = !overUi && Input.IsMouseButtonPressed(MouseButton.Left),
-            RightButton = !overUi && Input.IsMouseButtonPressed(MouseButton.Right),
+            Shift = active && Input.IsKeyPressed(Key.Shift),
+            LeftButton = active && !overUi && Input.IsMouseButtonPressed(MouseButton.Left),
+            RightButton = active && !overUi && Input.IsMouseButtonPressed(MouseButton.Right),
             MouseX = (int)freeMouseX, MouseY = (int)freeMouseY, Wheel = zoomInput, InputHeld = held,
         };
         freeMouseX = freeMouseY = 0;
@@ -2004,6 +2039,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     // (SetLoose); the CTargetCameraMode constructor's unscaled read (targetcameramode.cpp:166-168) is replaced at the
     // field load by CameraMgr::FUN_140aec4c0's scaled one.
     float looseFinalConst = 0.08f, looseNowConst = 0.002f, looseUpdateConst = 0.03f;
+    float portalCamVelocity = 600f;   // Client::Constants CameraVelocityInPortalMove (unit_1402ab440_constantsblocks.cpp:836)
     float looseFinal = 0.08f, looseNow = 0.002f, looseUpdate = 0.03f;
     float looseScale = 1f;   // the camera option's speed scale (m_n04 / 100) the loose was last set with
     Transform3D? shownCam;
@@ -2124,6 +2160,40 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         Position = zoom.PlacedEye is { } e ? new Vector3(e.X, -e.Z, e.Y) : default,
         Rotation = player?.CameraEuler ?? default,
     };
+
+    /// <summary>CameraMgr::SetMode (camera.cpp:2076-2081): the target's current position raised by vfunc_27 plus the
+    /// follow eye offset (FUN_14183c370), in MS2 axes.</summary>
+    Vector3? World.ITargetCamera.FollowEyeAtTarget()
+    {
+        if (CameraTarget is not { } p) return null;
+        float ms2yaw = Mathf.DegToRad(cam.HAngleDeg + 180f) + camYaw;
+        zoom.Place(new System.Numerics.Vector3(p.X, p.Y, p.Z), zoom.Distance, ms2yaw, out var eye, out _, out _);
+        return new Vector3(eye.X, -eye.Z, eye.Y);
+    }
+
+    /// <summary>
+    /// MyPC::FUN_141528e50 (@0x141528e50, mypc.cpp:2773-2788): when a same-field portal warp arrives in follow mode (2)
+    /// with bFlyCamera set, start a linear fly-by from the current camera setting to the new follow position over
+    /// (oldPos - newPos).Length() / CameraVelocityInPortalMove seconds.
+    /// </summary>
+    void StartPortalFlyBy(Vector3 oldMs2, Vector3 newMs2)
+    {
+        if (TriggerCamera == null || TriggerCamera.ModeType != World.TriggerCamera.Target) return;
+        if (freeCameraOn || freeCameraPending || photoModeOn || photoModePending || homeCameraOn || homeCameraPending != null) return;
+        float dist = (oldMs2 - newMs2).Length();
+        float dur = portalCamVelocity > 0f ? dist / portalCamVelocity : 0f;
+        if (dur <= 1e-4f) return;
+        var cur = ((World.ITargetCamera)this).Setting;
+        if (shownCam is { } sc)
+        {
+            var pose = PoseOf(sc);
+            cur.Position = new Vector3(pose.Position.X, pose.Position.Y, pose.Position.Z);
+            cur.Rotation = new Vector3(pose.Rotation.X, pose.Rotation.Y, pose.Rotation.Z);
+        }
+        var fb = new World.CameraFlyBy { Kind = 1, Duration = dur, From = cur, To = cur };
+        TriggerCamera.SetFlyBy(fb, 1, 1f);
+        TriggerCamera.SetMode(World.TriggerCamera.Target, true);
+    }
 
     static System.Numerics.Vector3 ToMs2(Vector3 g) => new(g.X, -g.Z, g.Y);
 
@@ -2504,6 +2574,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         if (Ms2.Ui.FieldMoveCover.Up) return;       // no field under a move's loading screen
         if (e is InputEventMouseButton mb && mb.Pressed)
         {
+            if (Ui.HudScene.PadWheelSending) return;   // cursor-mode right-stick scroll drives UI only, never zooms the 3D camera
             if (Ui.As3View.AnyMouseOverUi(GetViewport())) return;   // the UI movie's sampled flag (FUN_1422aeed0(2)) holds the wheel from the game
             // CameraMgr::FUN_140aea7f0 (camera.cpp:1912-1915) skips every mode's vfunc_9, where the camera reads the wheel, while a text field
             // has the focus (FUN_14116d7a0(0xb)); a wheel turn keeps the focus (only a left press moves it), so it zooms nothing then

@@ -293,6 +293,9 @@ public partial class HudScene : Node, IUiStageHost
         // back here, or the next login starts with the action keys off and the next modal leaves the own pc frozen
         KeyInput.ReleaseAll();
         keySides.Clear();
+        Ms2Godot.Movement.MoveInput.WindowFocused = true;
+        ClearHeldActionKeys();
+        keyFishingHeld = false;
         if (Ms2Godot.Movement.MoveInput.ActionKeyDown == moveActionKeyDown) Ms2Godot.Movement.MoveInput.ActionKeyDown = null;
         if (hudModel != null && KeyTable.Game == hudModel.Keys) KeyTable.Game = null;
         if (Ms2Godot.Movement.MoveInput.ActionKeyPressed == moveActionKeyPressed) Ms2Godot.Movement.MoveInput.ActionKeyPressed = null;
@@ -372,6 +375,7 @@ public partial class HudScene : Node, IUiStageHost
         if (Ms2Godot.Net.LiveSession.Instance is { } liveChannel) { liveChannel.ChannelsChanged -= ChannelsChanged; liveChannel.GameToGameFailed -= OnGameToGameFailed; if (liveChannel.ChannelNoticeSink == (Action<int, int>)ChannelNotice) liveChannel.ChannelNoticeSink = null; }
         UnwatchReconnect();
         RevivalUnwatch();
+        UnwatchDungeonReviveCounter();
         unwatchQuickSlotState?.Invoke();
         unwatchBuffs?.Invoke();
         unwatchQuickSlotState = null;
@@ -583,6 +587,7 @@ public partial class HudScene : Node, IUiStageHost
         if (!IsInsideTree()) return;     // queued before the scene left the tree
         var window = ScreenMode.PixelSize(GetWindow());
         u = UiScale.For(window);
+        LayoutDungeonReviveCounter(u);
         resizing.Clear();
         CollectMovies(this, resizing);
         foreach (var m in new[] { MessageBoxLayer.LayerMovie, TooltipLayer.LayerMovie })     // the root's message box and tooltip layers
@@ -694,6 +699,7 @@ public partial class HudScene : Node, IUiStageHost
         UpperHud(uiRoot);
         TargetHpBar(uiRoot);
         LapenshardShieldBarPane();      // under the target bar, fed by its hits
+        DungeonReviveCounterPane(uiRoot);
         KillCounter(uiRoot);
         ActionTooltipPane(uiRoot, constants);
         GuildFlagTooltipPane(uiRoot);
@@ -1173,6 +1179,7 @@ public partial class HudScene : Node, IUiStageHost
         // a Godot signal, not a C# event: dropping a handler that was never connected logs an error, so the flag guards both ways
         if (!joyConnectionHooked) { Input.JoyConnectionChanged += OnJoyConnection; joyConnectionHooked = true; }
         Ms2Godot.Movement.PadPoll.Watch();   // the pads' mapping and connect lines, also with the pad option off
+        FrontEndPadLayer.Ensure(this);       // virtual keyboard sync on text field focus while pad is in use
         upperHudSide.ToggleDictionary += ToggleGameDictionary;
         upperHudSide.ToggleFishingBook += ToggleFishingBook;
         upperHudSide.ToggleTokenPocket += ToggleTokenPocket;
@@ -2196,6 +2203,7 @@ public partial class HudScene : Node, IUiStageHost
     }
     Node fieldScene;                        // field.tscn's instance, this scene's child
     bool worldLoadPending;                  // a move's field is loading: WorldLoadComplete runs at its load complete
+    bool fieldNamePending = true;           // the first field, then each move's (SwapField): CUIService::FUN_141adba40 field-name banner
     QuestButtonInputs questGuideInputs;
 
     /// <summary>The number of field moves this scene has run, for checks.</summary>
@@ -2283,6 +2291,7 @@ public partial class HudScene : Node, IUiStageHost
         if (questLogSide?.Detail != null) questLogSide.Detail.FieldId = xblockFieldId;
         StubHudData.Instance.LoadedFields.Add(xblockFieldId);      // FUN_141bd7bf0's candidates, tested when the tiles are read
         fieldEnterMoviePending = true;
+        fieldNamePending = true;
         houseMarkEntry.FieldMoved();
         if (worldMapSide != null) { worldMapSide.FieldId = xblockFieldId; worldMapSide.VisitedFields = VisitedFieldIds(); }
         SystemMenuFacts();
@@ -2391,6 +2400,35 @@ public partial class HudScene : Node, IUiStageHost
         var args = TestHooks.Args();
         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == Flag.FIELD) return args[i + 1];
         return null;
+    }
+
+    /// <summary>
+    /// CUIService::FUN_141adba40 (@0x141adba40, uiservice.cpp:1346-1360): on field entry, feeds UISystemText::ShowMessage
+    /// with type 7 (<see cref="Ms2.Ui.Hud.SystemTextController.FieldName"/>) when the field's &lt;ui fieldName&gt; is
+    /// non-zero and no cinematic sub-scene (0x6200041 / 0x620007f) is active, using the house name if non-empty else the
+    /// map name (CubeMapInformationService::FUN_1410c3330, cubemapinformationservice_3.cpp:1602).
+    /// </summary>
+    internal void ShowFieldNameOnEntry()
+    {
+        if (!fieldNamePending) return;
+        var live = Ms2Godot.Net.LiveSession.Instance;
+        if (live != null && !live.FieldEntryAnswered) return;
+        fieldNamePending = false;
+        if (SystemText == null || assets == null) return;
+        FieldData fd = null;
+        try
+        {
+            fd = live?.FieldId is int fid && fid != 0
+                ? FieldData.FindById(assets.Packs, fid)
+                : FieldData.FindByXBlock(assets.Packs, xblock);
+        }
+        catch (Exception e) { GD.PushWarning("field name data: " + e.Message); }
+        int fieldNameId = fd?.FieldNameId ?? 0;   // CUIService::GetFieldNameId returns 0 when !spField (uiservice.cpp:1489)
+        string mapName = fd != null ? (GameTables.Shared(assets.Packs, assets.Language).MapName(fd.Id) ?? "") : "";
+        int subScene = MovieLayerHost.Layers.CurrentSubScene;
+        if (live?.Guide?.World.SubSceneId is int gs && Ms2.Ui.Hud.SystemTextController.SuppressesFieldNameSubScene(gs))
+            subScene = gs;
+        SystemText.ShowFieldNameOnEntry(fieldNameId, subScene, live?.CubeMap.Name, mapName);
     }
 
     /// <summary>
@@ -2746,6 +2784,7 @@ public partial class HudScene : Node, IUiStageHost
     void TrackPickupKey(InputEvent e)
     {
         if (e is not InputEventKey { Echo: false } k) return;
+        if (k.Pressed && !Ms2Godot.Movement.MoveInput.IsAppActive) return;
         if (Ms2Godot.Net.LiveSession.Instance is not { } live) return;
         foreach (int dik in hudModel.Keys.KeysOfAction(PickupAction))
             if (EventIsKey(k, dik)) { keyPickupHeld = k.Pressed; live.PickupKeyHeld = k.Pressed || padPickupHeld; break; }
@@ -2764,6 +2803,11 @@ public partial class HudScene : Node, IUiStageHost
     public override void _Input(InputEvent e)
     {
         var vp = GetViewport();   // taken before the dispatches, which can change the scene
+        if (Ms2Godot.Movement.PadPoll.Enabled && Ms2Godot.Movement.MoveInput.IsAppActive && (e is InputEventJoypadButton { Pressed: true } || (e is InputEventJoypadMotion jm && Mathf.Abs(jm.AxisValue) >= Ms2.Ui.PadInput.DeadZone)))
+        {
+            if (Ms2Godot.Movement.PadPoll.NoteActivity(e.Device))
+                hudModel?.Keys?.LoadDefaultPadKeysIfUnset(GameOptionHost.DetectPadKind(PadFeature()));
+        }
         if (MouseKeyInput(e)) return;   // a mouse key button (the middle and side buttons) reads as a key first (HudScene.MouseKeys)
         ScriptedInput?.Invoke(e);
         // the held-state trackers see every key, also while the debug item browser is open: a release that arrives then
@@ -2776,6 +2820,7 @@ public partial class HudScene : Node, IUiStageHost
             // fishing, pickup, camera edit, pad menu, or cast handler. Mouse motion/wheel stay unhandled for Field.
             if (e is InputEventKey pmKey)
             {
+                if (pmKey.Pressed && !Ms2Godot.Movement.MoveInput.IsAppActive) return;
                 bool sceneHandled = pmKey.Pressed && !pmKey.Echo && SceneGameHotkey(pmKey);
                 var action = Ms2.Ui.Hud.PhotoModeState.DecideKeyInput(true, pmKey.Pressed, pmKey.Echo,
                     pmKey.Keycode == Key.Escape, sceneHandled);
@@ -2789,6 +2834,9 @@ public partial class HudScene : Node, IUiStageHost
         MinimapKey(e);        // UIMinimapDialog::vfunc_13: the held minimapExtendView action (Tab)
         TriggerEditorKey(e);  // UITriggerEditorDialog::vfunc_13: Tab folds/unfolds the trigger editor
         CameraEditInput(e);   // UICameraEditDialog's mouse slots (the beauty shop's turn); leaves the event unhandled
+        // Unfocused key presses do not trigger hotkeys/dialogs/casts (MS2InputService g_bAppActive == 0);
+        // key releases already passed through the held-state trackers above.
+        if (e is InputEventKey { Pressed: true } && !Ms2Godot.Movement.MoveInput.IsAppActive) return;
         if (DebugInfoKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }
 #if MS2_DEVTOOLS
         // The debug item browser: Pause/Break toggles it, and while it is open the HUD's hotkeys stay out of its way (typing
@@ -2811,6 +2859,11 @@ public partial class HudScene : Node, IUiStageHost
         }
         if (GamePadMenuInput(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // UIGamePadMenuDialog::vfunc_13
         if (TalkPanelSettingKeys(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // UITalkPanelSettingDialog::vfunc_13
+        if (e is InputEventKey { Pressed: true } imeKey && As3View.ImeComposing && !(imeKey.Keycode == Key.None && imeKey.Unicode != 0))
+        {
+            if (IsInstanceValid(vp)) vp.SetInputAsHandled();
+            return;
+        }
         if (CubePaletteEnterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // ahead of the chat's Return (HudScene.CubePalette)
         if (ChatKeys(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }
         if (CartoonKeys(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // the story book's page keys (HudScene.CartoonBook)
@@ -2903,6 +2956,8 @@ public partial class HudScene : Node, IUiStageHost
     {
         InstrumentKeyEvent(e);
         if (e is not InputEventKey { Pressed: true, Echo: false } k) return false;
+        // UISwfEntityManager::FUN_1422d1c20 (uiswfentitymanager.cpp:301, :317): skip dialog keys while OS IME composition is active
+        if (As3View.ImeComposing) return true;
         // a Godot text control has the focus: only the walk runs, over the dialogs with m_5c (uiswfentitymanager.cpp:296)
         if (UiFocus.IsTyping) return k.Keycode == Key.Escape && Ms2.Ui.Hud.DialogGates.EscapeKey(MovieDialog.Live, true);
         // the NPC talk scene (0x6200031) holds the field's scene keys: the entity manager's key walk (FUN_1422d1c20,
@@ -4581,12 +4636,14 @@ public partial class HudScene : Node, IUiStageHost
             PressKey = ClickedSlotKey,
             UseSkill = ClickedSlotSkill,
             UseUgcOxSlotItem = data => ExecuteUgcOxSlotItem(data),
+            TickMs = () => (uint)Time.GetTicksMsec(),
         };
         playerInfo.SkillSetModeChanged += mode => upperHudSide?.OnSkillSetMode(mode);   // NotifySkillSetMode's other listener
         PadInput.Shared.ModifiedKeySelect -= PadModifiedKeySelect;
         PadInput.Shared.ModifiedKeySelect += PadModifiedKeySelect;   // MS2InputService::WasKeyPressedGated's UIMainPlayerInfo::ShowModifiedKeySelect
         OwnBuffs();
         playerInfoMovie = new MovieDialog(assets, playerInfo, hudModel, window);
+        SyncOwnCustomBuffs();
         RideeAvatarLookup(playerInfoMovie);
         ui.AddChild(playerInfoMovie);
         WatchQuickSlotState();
@@ -5582,7 +5639,8 @@ public partial class HudScene : Node, IUiStageHost
     /// <summary>A key event that names its side (InputEventKey.Location) sets that side's held flag (<see cref="IdOfKey"/>).</summary>
     static void TrackKeySides(InputEvent e)
     {
-        if (e is InputEventKey { Echo: false } k && k.Location != KeyLocation.Unspecified) keySides.Set(IdOfKey(k), k.Pressed);
+        if (e is InputEventKey { Echo: false } k && k.Location != KeyLocation.Unspecified && (!k.Pressed || Ms2Godot.Movement.MoveInput.IsAppActive))
+            keySides.Set(IdOfKey(k), k.Pressed);
     }
 
     /// <summary>
@@ -5592,9 +5650,9 @@ public partial class HudScene : Node, IUiStageHost
     /// IsKeyDownGated: a button under a held modifier is up); false for any other id. A clicked quick slot's key is down
     /// from its injected press to its release (<see cref="TickClickedKeys"/>).
     /// </summary>
-    static bool KeyIdDown(int id) => clickedKeys.Down(id) || (MouseButtonOfId(id) is { } mb ? Input.IsMouseButtonPressed(mb)   // IsKeyDown of a mouse key id (ms2inputservice.cpp:415)
+    static bool KeyIdDown(int id) => Ms2Godot.Movement.MoveInput.IsAppActive && (clickedKeys.Down(id) || (MouseButtonOfId(id) is { } mb ? Input.IsMouseButtonPressed(mb)   // IsKeyDown of a mouse key id (ms2inputservice.cpp:415)
         : GodotKeyOfId(id) is { } g ? keySides.IsDown(id, Input.IsPhysicalKeyPressed(g))
-        : id > 0x91 && Ms2.Ui.PadInput.Shared.IsKeyDownGated(id));   // a pad key or combo: MS2InputService::IsKeyDownGated
+        : id > 0x91 && Ms2.Ui.PadInput.Shared.IsKeyDownGated(id)));   // a pad key or combo: MS2InputService::IsKeyDownGated
 
     /// <summary>A key event is the press or release of client key <paramref name="id"/>: its physical key, and its side when
     /// the event names one.</summary>
@@ -5966,6 +6024,13 @@ public partial class HudScene : Node, IUiStageHost
     /// The local player's buffs onto the main player info panel (AddBuffUI / UpdateBuffUI / RemoveBuffUI): live, the session's
     /// own FieldAddUser list and OnBuff packets on the server tick; offline, <see cref="StubHudData.Buffs"/> on the local tick.
     /// </summary>
+    void SyncOwnCustomBuffs()
+    {
+        if (playerInfo == null || Ms2Godot.Net.LiveSession.Instance is not { } live) return;
+        if (live.Invincible.Active) playerInfo.InvincibleBuff(0, live.Invincible.TimerId, live.InvincibleBuffEnd);
+        if (live.Me.RevivalEndTick != 0) playerInfo.RevivalPenaltyBuff(live.Me.RevivalEndTick);
+    }
+
     void OwnBuffs()
     {
         var live = Ms2Godot.Net.LiveSession.Instance;
@@ -6043,15 +6108,14 @@ public partial class HudScene : Node, IUiStageHost
         };
         foreach (var b in live.TakeBuffs()) onBuff(b);
         live.BuffReceived += onBuff;
-        // PC::FUN_141661370's custom buff icon of the invincible time (pc.cpp:3388-3406); one started before the HUD shows now
+        // PC::FUN_141661370's custom buff icon of the invincible time (pc.cpp:3388-3406); initial sync runs once playerInfoMovie binds Model
         playerInfo.OwnBuffs = ownBuffs;
+        playerInfo.Invincible = live.Invincible;
         playerInfo.LocalObjectId = () => live.SelfObjectId;
         Action<int, int, int> onInvincibleBuff = playerInfo.InvincibleBuff;
-        if (live.Invincible.Active) playerInfo.InvincibleBuff(0, live.Invincible.TimerId, live.InvincibleBuffEnd);
         live.InvincibleBuffChanged += onInvincibleBuff;
-        // PC::FUN_1416619d0's revival penalty icon (pc.cpp:2021-2030); a penalty set before the HUD shows now
+        // PC::FUN_1416619d0's revival penalty icon (pc.cpp:2021-2030); initial sync runs once playerInfoMovie binds Model
         Action<uint> onRevivalEnd = playerInfo.RevivalPenaltyBuff;
-        if (live.Me.RevivalEndTick != 0) playerInfo.RevivalPenaltyBuff(live.Me.RevivalEndTick);
         live.Me.RevivalEndTickSet += onRevivalEnd;
         unwatchBuffs = () =>
         {
@@ -6187,6 +6251,9 @@ public partial class HudScene : Node, IUiStageHost
         // vfunc_127 / vfunc_128 change the layer 5 hands, so PC::UpdateWeaponAction and GetNormalAttackSkillId answer for the
         // new hands at once; an own put-on / put-off of a worn item does the same (EquipChanged, OwnHandsChanged)
         Action onHeld = OwnHandsChanged;
+        // ours: a field move drops the quick slot edits and bag moves still waiting for their answer (their slots show the
+        // server's page and bag)
+        Action<Ms2.Net.Packets.RequestFieldEnter> onFieldMove = _ => { playerInfo.DropPredictions(); inventory?.DropMoves(); };
         live.SkillBookChanged += onBook;
         live.Items.Changed += onBag;
         live.KeyTableChanged += onKeys;
@@ -6195,6 +6262,7 @@ public partial class HudScene : Node, IUiStageHost
         live.OwnSkillSetApplied += onSkillSet;
         live.HeldItem.Changed += onHeld;
         live.Me.EquipChanged += onHeld;
+        live.FieldMoveStarted += onFieldMove;
         live.OwnSkillSets.SaveKeySetting = playerInfo.SaveKeySetting;           // CKeyTable::SaveKeySetting of an open set
         unwatchQuickSlotState = () =>
         {
@@ -6208,6 +6276,7 @@ public partial class HudScene : Node, IUiStageHost
             live.OwnSkillSetApplied -= onSkillSet;
             live.HeldItem.Changed -= onHeld;
             live.Me.EquipChanged -= onHeld;
+            live.FieldMoveStarted -= onFieldMove;
             live.OwnSkillSets.SaveKeySetting = null;
         };
     }
@@ -6780,11 +6849,14 @@ public partial class HudScene : Node, IUiStageHost
         {
             slotRefreshTick = Time.GetTicksMsec();
             playerInfo.FlushSlotRefresh();
+            playerInfo.ExpirePredictions();         // quick slot edits without an answer show the server's page again (ours)
+            inventory?.ExpireMoves();               // bag moves without an answer show the bag again (ours)
         }
         if (!Field.LoadComplete) return;            // the field builds over several frames behind the loading screen
         if (worldLoadPending) WorldLoadComplete();
         if (houseMarkEntry.Due(Field.LoadComplete)) HouseMarksOnEntry();   // the first field's and each move's (HouseMarkEntry)
         if (fieldEnterMoviePending) FieldEnterMovie();
+        if (fieldNamePending && !Ms2.Ui.FieldMoveCover.Up) ShowFieldNameOnEntry();
         if (!minimapOpened && minimap == null && minimapSlot != null && GetTree().GetFirstNodeInGroup(World.FieldContents.Group) is World.FieldContents { Portals: not null } mfc) OpenMinimap(mfc);
         if (!questNavigationOpened && questNavigationSlot != null && GetTree().GetFirstNodeInGroup(World.FieldContents.Group) is World.FieldContents { Portals: not null } qfc) OpenQuestNavigation(qfc);
         QuestNavigationTick();               // CQuestNavigator FUN_140c99ee0, then UIQuestNavigation::vfunc_15

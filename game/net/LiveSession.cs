@@ -727,6 +727,8 @@ public partial class LiveSession : Node
     public long CharacterId => entry?.Enter?.CharacterId ?? 0;
     /// <summary>The field the server sent the character to (RequestFieldEnter), null before the field enter.</summary>
     public int? FieldId => entry?.Field?.MapId;
+    /// <summary>True once the current field entry has been answered with ResponseFieldEnter (after LoadUgcMap has populated CubeMap).</summary>
+    public bool FieldEntryAnswered => fieldEntry.Answered;
     /// <summary>FUN_140930b40 (unit_14092f420_accountsessionstate.cpp:784-791): the field the server sent the character to is a dungeon
     /// (its field type, DAT_143ab2878, is 2 or its instance type, DAT_143ab287c, is 8; OnRequestFieldEnter keeps both,
     /// scenestategame.cpp:2341-2342). The dungeon room window's enter buttons are shut there. A refused entry keeps the field.</summary>
@@ -1421,7 +1423,7 @@ public partial class LiveSession : Node
         Send = packet => { if (game != null) Send(packet); },
         Common = key => Ms2.Ui.Hud.MessageBoxData.CommonByKey(key) ?? "",
         ServerTime = () => ServerTime,
-        FindPlayer = id => id == selfObject || (remote?.HasUserOrHeld(id) ?? false),
+        FindPlayer = id => id == selfObject || (remote?.HasUser(id) ?? false),
         SelfObject = () => selfObject,
     };
     Ms2.Ui.MentoringBook mentoring;
@@ -2992,7 +2994,7 @@ public partial class LiveSession : Node
         RandomTargetEffects.Stop(0);   // WorldService::LoadMap (worldservice_1.cpp:3324): new CRandomTargetEffectController on every map load
         randomTargetHost?.Clear();
         randomTargetHost = new RandomTargetEffectHost(
-            id => id == selfObject && player != null && IsInstanceValid(player) ? player : remote?.NodeOfTaken(id),
+            id => id == selfObject && player != null && IsInstanceValid(player) ? player : remote?.NodeOf(id),
             SpawnKeptEffect, StopKeptEffect);
         RandomTargetEffects.Host = randomTargetHost;
         expOrbs = BuildExpOrbs(field);

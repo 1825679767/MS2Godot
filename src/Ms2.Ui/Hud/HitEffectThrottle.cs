@@ -1,11 +1,15 @@
 namespace Ms2.Ui.Hud;
 
 /// <summary>
-/// The hit effect throttle of CMagicService::FUN_14146c990 @0x14146c990 (magicdata.cpp:2991). The state is the looked-up
-/// object's: its last play tick (GameObject +0x11c, 0 at first) and the last tick per effect key (m_map120,
-/// GameObject::FUN_14123dc30 / FUN_14123dcb0 @0x14123dcb0, which sets both). Every caller of FUN_14146c990 reads the same
-/// state (an arrow's bounce-off, the damage's effectHit FUN_14146b440, the dot's FUN_14146bc80), so one instance serves them
-/// all; it goes with the object (<see cref="Remove"/>) and with the field (<see cref="Clear"/>).
+/// Per-target hit effect throttle based on CMagicService::FUN_14146c990 @0x14146c990 (magicdata.cpp:2991-3025). The
+/// original client kept a single last play tick (GameObject +0x11c, 0 at first) and last tick per effect key (m_map120,
+/// GameObject::FUN_14123dc30 / FUN_14123dcb0 @0x14123dcb0) shared across every caster, so party members' rapid hits on a
+/// boss starved the local player's own hit sparks. Deliberate improvement: each target keeps two independent buckets —
+/// one for the local player and own pet (caster kind 1 or 2, <see cref="IsOwn"/>) and one for all other casters — each
+/// keeping the original 150 ms object gap and 300 ms per-key gap. Solo play is identical to the original client; in
+/// groups other players can no longer suppress local hit feedback. Every caller (arrow bounce-off, mode 1 effectHit
+/// FUN_14146b440, mode 5/6 FUN_14146bc80) shares one instance; state goes with the object (<see cref="Remove"/>) and with
+/// the field (<see cref="Clear"/>).
 /// </summary>
 /// <remarks>
 /// The client's key is the damage's m_nNameIndex, SkillDataTable::IndexSensors' number for the effectHit name (one per
@@ -18,23 +22,35 @@ public sealed class HitEffectThrottle
     /// <summary>FUN_14146c990's nShort and nLong.</summary>
     public const uint ObjectGapMs = 150, KeyGapMs = 300;
 
+    /// <summary>Whether <paramref name="casterKind"/> (WorldService::GetObjectKind, <see cref="DamageHitEffects.KindOf"/>)
+    /// uses the local player's isolated throttle bucket: 1 (local PC) or 2 (local PC's pet).</summary>
+    public static bool IsOwn(int casterKind) => casterKind is 1 or 2;
+
     sealed class Times
     {
         public uint Last;
         public readonly Dictionary<string, uint> ByKey = new(StringComparer.Ordinal);
     }
 
-    readonly Dictionary<int, Times> objects = new();
+    sealed class Entry
+    {
+        public Times Own;
+        public Times Other;
+    }
+
+    readonly Dictionary<int, Entry> objects = new();
 
     /// <summary>
     /// Whether the effect <paramref name="key"/> plays on the object <paramref name="objectId"/> at <paramref name="nowMs"/>:
-    /// not with an empty key, nor before 150 ms after the object's last play, nor before 300 ms after the key's last play on
-    /// it (unsigned compares, as GetTickCountMs2 is); a play sets both.
+    /// not with an empty key, nor before 150 ms after the bucket's last play on that object, nor before 300 ms after the key's
+    /// last play in that bucket (unsigned compares, as GetTickCountMs2 is); a play sets both. <paramref name="own"/> selects
+    /// the local-player/own-pet bucket (isolated from other casters).
     /// </summary>
-    public bool TryPlay(int objectId, string key, uint nowMs)
+    public bool TryPlay(int objectId, string key, uint nowMs, bool own = false)
     {
         if (string.IsNullOrEmpty(key)) return false;
-        if (!objects.TryGetValue(objectId, out var t)) objects[objectId] = t = new Times();
+        if (!objects.TryGetValue(objectId, out var entry)) objects[objectId] = entry = new Entry();
+        var t = own ? (entry.Own ??= new Times()) : (entry.Other ??= new Times());
         if (nowMs < t.Last + ObjectGapMs) return false;
         t.ByKey.TryGetValue(key, out uint last);
         if (nowMs < last + KeyGapMs) return false;

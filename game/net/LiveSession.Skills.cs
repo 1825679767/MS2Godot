@@ -71,7 +71,7 @@ public partial class LiveSession
     public bool LeaveSkillHeldItem(int skillId, int heldSkill) => HeldItem.LeaveSkill(skillId, heldSkill, Send);
 
     /// <summary>A target id for the packet log, with what it is here: the own pc, another pc or an npc.</summary>
-    string TargetTag(int id) => id == selfObject ? $"{id}(own)" : remote?.HasUserOrHeld(id) == true ? $"{id}(pc)" : remote?.HasNpc(id) == true ? $"{id}(npc)" : $"{id}";
+    string TargetTag(int id) => id == selfObject ? $"{id}(own)" : remote?.HasUser(id) == true ? $"{id}(pc)" : remote?.HasNpc(id) == true ? $"{id}(npc)" : $"{id}";
 
     /// <summary>The mode 1 sub-mode 0 send of an own attack's targets (StateSkill::FUN_1417ecce0, stateskill.cpp:1370). False offline.</summary>
     public bool SendDamage(Ms2.Net.Packets.SkillDamageRequest req)
@@ -158,6 +158,10 @@ public partial class LiveSession
     /// <summary>Whether an object id is a hostile NPC (Friendly == 0, not a pet or player).</summary>
     public bool IsHostileOwner(int objectId) =>
         objectId != 0 && objectId != SelfObjectId && (remote?.IsHostileOwner(objectId) ?? false);
+
+    /// <summary>COptimizer::FUN_14161ce60 (@0x14161ce60, optimizer.cpp:559-573): true for another PC hidden by the
+    /// optimizer.</summary>
+    public bool OptimalHidden(int objectId) => remote?.OptimalHidden(objectId) == true;
 
     /// <summary>A kept effect on <paramref name="actor"/> (FUN_1411a49c0, SetActor) in the field's region skill node: its id,
     /// 0 when it did not spawn.</summary>
@@ -335,7 +339,7 @@ public partial class LiveSession
             {
                 if (LogPackets) GD.Print($"live: state skill 6, skill {st.SkillId} level {st.Level}");
             }
-            else remote?.TakeRecordsAgain(st.ActorId);
+            else remote?.PcOf(st.ActorId)?.States.SetTakesRecords(true);
             return false;
         }
         else return false;

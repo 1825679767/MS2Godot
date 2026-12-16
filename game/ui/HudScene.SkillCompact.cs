@@ -101,15 +101,9 @@ public partial class HudScene
         return false;
     }
 
-    /// <summary>The pad's held keys for the hot key capture: Godot's pad 0 buttons by their slot (<see cref="Ms2.Ui.GamePadKeys"/>),
-    /// the triggers by the client's analog threshold.</summary>
-    internal static bool PadKeyDown(int key)
-    {
-        if (key == Ms2.Ui.GamePadKeys.L2) return Ms2.Ui.GamePadKeys.AnalogDown(Input.GetJoyAxis(0, JoyAxis.TriggerLeft));
-        if (key == Ms2.Ui.GamePadKeys.R2) return Ms2.Ui.GamePadKeys.AnalogDown(Input.GetJoyAxis(0, JoyAxis.TriggerRight));
-        int button = Ms2.Ui.GamePadKeys.ButtonOfKey(key, Ms2Godot.Movement.PadPoll.Kind);
-        return button >= 0 && Input.IsJoyButtonPressed(0, (JoyButton)button);
-    }
+    /// <summary>The pad's held keys for the hot key capture: the active joypad's buttons by their slot
+    /// (<see cref="Ms2Godot.Movement.PadPoll.KeyDown"/>), the triggers by the client's analog threshold.</summary>
+    internal static bool PadKeyDown(int key) => Ms2Godot.Movement.PadPoll.KeyDown(key);
 
     internal static readonly System.Func<int, bool> padKeyDown = PadKeyDown;
 
@@ -124,7 +118,7 @@ public partial class HudScene
     /// pad option is on; a shoulder key alone binds once it is let go. No allocation.</summary>
     void OptionPadKeys()
     {
-        if (optionDialog is not { IsEditingKey: true } d || !appFocused || !GameOptions.GamePad.Use) return;
+        if (optionDialog is not { IsEditingKey: true } d || !appFocused || !Ms2Godot.Movement.MoveInput.IsAppActive || !GameOptions.GamePad.Use) return;
         var keys = hudModel?.Keys;
         if (keys == null) return;
         d.OnPadKeys(Ms2.Ui.KeyTable.FindActiveComboPrefixKey(padKeyDown), keys.FindActivePadKey(padKeyDown));
@@ -137,7 +131,7 @@ public partial class HudScene
         skillCompact.KeySet = Ms2.Ui.KeyTable.PromptPriority;   // CKeyTable::FUN_1414319f0
         // CKeyTable::FindActiveKey / FindActiveComboPrefixKey (keytable.cpp:1648, :1672) and MS2InputService::IsKeyDownGated
         // (ms2inputservice.cpp:236) return 0/false when g_bAppActive == 0.
-        if (!appFocused || !skillCompact.CapturingKey || !GameOptions.GamePad.Use) return;
+        if (!appFocused || !Ms2Godot.Movement.MoveInput.IsAppActive || !skillCompact.CapturingKey || !GameOptions.GamePad.Use) return;
         var keys = hudModel?.Keys;
         if (keys == null) return;
         skillCompact.OnPadKeys(Ms2.Ui.KeyTable.FindActiveComboPrefixKey(padKeyDown), keys.FindActivePadKey(padKeyDown));

@@ -21,6 +21,8 @@ public static class SoundBuses
     static readonly StringName[] Bus = System.Array.ConvertAll(Ms2.Audio.SoundCategories.BusNames, n => new StringName(n));
     const int MusicSlot = SoundMix.CategoryCount, MovieSlot = SoundMix.CategoryCount + 1;
     static readonly StringName MasterBus = "Master";
+    /// <summary>The master bus (pre-interned StringName).</summary>
+    public static StringName Master => MasterBus;
     /// <summary>The music system's bus.</summary>
     public static StringName Music => Bus[MusicSlot];
     /// <summary>The movie sound's bus (cut scene and hud videos).</summary>

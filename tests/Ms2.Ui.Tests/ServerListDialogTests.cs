@@ -288,4 +288,108 @@ public sealed class ServerListDialogTests
         Assert.That(LobbyFeatures.ServerTypeId, Is.EqualTo(id));
         Assert.That(LobbyFeatures.IsTestServerType, Is.EqualTo(test));
     }
+
+    /// <summary>
+    /// ServerListDialog registers stage MOUSE_WHEEL (hangeStageWheel) while the channel dropdown is open so scrolling
+    /// outside the dialog dismisses the dropdown. Player.WheelStage(1) delivers that stage wheel event without needing
+    /// the pointer over the movie's shapes.
+    /// </summary>
+    [Test, GameData]
+    public void OutsideStageWheelClosesOpenChannelDropdown()
+    {
+        var model = HudTests.Model();
+        var c = new ServerListDialogController
+        {
+            ServerName = "Alpha",
+            SavedChannel = 1,
+            ShowServerList = true,
+            ChannelLimit = () => 3,
+        };
+        c.ReceiveServerList(SampleList());
+        var host = HudTests.Load(c, model);
+        for (int i = 0; i < 15; i++) host.Player.Tick();
+
+        var chBtn = host.Child("m_ch");
+        var chList = host.Child("m_channel");
+        Assert.That(host.Player.Stage.hasEventListener("mouseWheel"), Is.False, "no stage wheel listener while dropdown is closed");
+
+        // Open channel dropdown via toggle button select + click callback
+        host.Set(chBtn, "selected", true);
+        host.Invoke(host.Entity, "onClickChannelButton", new object[] { null });
+        host.Player.Tick();
+        Assert.That(Rt.ToBoolean(host.Get(chList, "visible")), Is.True, "channel dropdown opened");
+        Assert.That(host.Player.Stage.hasEventListener("mouseWheel"), Is.True, "open channel dropdown registers stage mouseWheel");
+
+        // Outside wheel via WheelStage dismisses the dropdown and unregisters the stage listener
+        host.Player.MouseMove(-100, -100, covered: true);
+        host.Player.WheelStage(1);
+        host.Player.Tick();
+        Assert.That(Rt.ToBoolean(host.Get(chBtn, "selected")), Is.False, "stage wheel unselected channel toggle");
+        Assert.That(host.RT.Errors, Is.Empty);
+    }
+
+    /// <summary>
+    /// Live movie proof for gamepad StepServer / StepChannel / EnterKey / BackToLogin on uiserverlistdialog (KMS + GMS2):
+    /// stepping servers updates m_serverlist.selectedIndex without re-running buildServerList/startPopup (which would leave
+    /// mouseState=false and softlock EnterKey), keeps C# Channel synced when a server lacks channel 1, and connects once.
+    /// </summary>
+    [Test, GameData]
+    public void PadStepServerAndChannelConnectsWithoutSoftlockingMovie()
+    {
+        var model = HudTests.Model();
+        var savedChannels = new List<int>();
+        var connects = new List<(string Name, int Id, int Ch, string Host, ushort Port)>();
+        int toLogin = 0;
+
+        var list = new ServerList("dev", new List<ServerListChannelEntry>
+        {
+            new(1, "Alpha", 3, new[] { ("192.0.2.1", (ushort)1000) }, 15, new ushort[] { 1, 2, 3 }),
+            new(2, "Beta", 1, new[] { ("192.0.2.2", (ushort)1000) }, 40, new ushort[] { 1, 2, 3, 4 }),
+            new(3, "Gamma", 0, new[] { ("192.0.2.3", (ushort)1000) }, 10, new ushort[] { 5, 6 }),
+        });
+
+        var c = new ServerListDialogController
+        {
+            ServerName = "Alpha",
+            SavedChannel = 1,
+            ShowServerList = true,
+            SaveChannel = savedChannels.Add,
+            ConnectRequested = (n, id, ch, h, p) => connects.Add((n, id, ch, h, p)),
+            EndPopdownToLogin = () => toLogin++,
+            PickAddressIndex = _ => 0,
+        };
+        c.ReceiveServerList(list);
+
+        var host = HudTests.Load(c, model);
+        for (int i = 0; i < 60; i++) host.Player.Tick();   // complete initial popup animation so mouseState is enabled
+        Assert.That(host.RT.Errors, Is.Empty);
+
+        // Step down to Beta (channels 1..4), then step channel to 2, then confirm via EnterKey
+        Assert.That(c.StepServer(1), Is.True);
+        Assert.That((c.ServerName, c.ServerId, c.Channel), Is.EqualTo(("Beta", 2, 1)));
+        Assert.That(c.StepChannel(1), Is.True);
+        Assert.That(c.Channel, Is.EqualTo(2));
+        Assert.That(savedChannels, Does.Contain(2));
+        Assert.That(c.EnterKey(), Is.True);
+        Assert.That(connects, Has.Count.EqualTo(1), "EnterKey must connect after StepServer without softlocking mouseState");
+        Assert.That(connects[0], Is.EqualTo(("Beta", 2, 2, "192.0.2.2", (ushort)1000)));
+
+        // FailConnect re-enables input; step down to Gamma whose channels are [5, 6] (no channel 1)
+        c.FailConnect();
+        connects.Clear();
+        Assert.That(c.StepServer(1), Is.True);
+        Assert.That((c.ServerName, c.ServerId, c.Channel), Is.EqualTo(("Gamma", 3, 5)),
+            "StepServer onto a server without channel 1 must sync Channel to its first available channel");
+        Assert.That(c.EnterKey(), Is.True);
+        Assert.That(connects, Has.Count.EqualTo(1));
+        Assert.That(connects[0], Is.EqualTo(("Gamma", 3, 5, "192.0.2.3", (ushort)1000)));
+
+        // FailConnect, then BackToLogin pops down and routes OnEndPopdown to login
+        c.FailConnect();
+        Assert.That(c.BackToLogin(), Is.True);
+        Assert.That(c.SceneId, Is.EqualTo(ServerListDialogController.SceneLoginId));
+        for (int i = 0; i < 60 && toLogin == 0; i++) host.Player.Tick();
+        Assert.That(toLogin, Is.EqualTo(1));
+        Assert.That(host.RT.Errors, Is.Empty);
+    }
 }

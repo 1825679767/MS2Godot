@@ -26,7 +26,6 @@ public sealed partial class RemoteLayer
     /// dropped; the guide starts at the owner's point + 50 in z with the packet's direction.</summary>
     public bool OnConstructionGuideCreate(long ownerUid, int guideId, System.Numerics.Vector3 direction, int itemId)
     {
-        TakeHeldByCharacter(ownerUid);
         var r = ByCharacter(ownerUid);
         if (r == null || PositionOf(r.ObjectId) is not { } at) return false;
         r.Cube.CreateGuide(guideId, ownerUid, at, direction, itemId);
@@ -35,11 +34,8 @@ public sealed partial class RemoteLayer
 
     /// <summary>Mode 1 (:12312-12337): the owner found (or dropped), then its guide with that id goes (vfunc_128). Another
     /// player's guide ends no craft of the local pc.</summary>
-    public bool OnConstructionGuideRemove(long ownerUid, int guideId)
-    {
-        TakeHeldByCharacter(ownerUid);
-        return ByCharacter(ownerUid) is { } r && r.Cube.RemoveGuide(guideId, false, false) != CubeCraftState.GuideRemoval.None;
-    }
+    public bool OnConstructionGuideRemove(long ownerUid, int guideId) =>
+        ByCharacter(ownerUid) is { } r && r.Cube.RemoveGuide(guideId, false, false) != CubeCraftState.GuideRemoval.None;
 
     /// <summary>Mode 2 (:12341-12350): the guide found by its object id (FindObjectById), whoever owns it, takes the
     /// records (vfunc_129).</summary>

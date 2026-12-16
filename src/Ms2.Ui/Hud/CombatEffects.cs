@@ -109,6 +109,18 @@ public sealed class InvincibleBlink
     public int Duration { get; private set; }
     /// <summary>FUN_140976c10: m_n1058 != 0.</summary>
     public bool Active => Duration != 0;
+    /// <summary>Start tick (GetTickCountMs2) of the active invincible window.</summary>
+    public uint StartMs => start;
+    /// <summary>Expiry tick (GetTickCountMs2) of the active invincible window, or 0 when inactive.</summary>
+    public uint EndMs => Active ? start + (uint)Duration : 0;
+
+    /// <summary>Remaining milliseconds until <see cref="EndMs"/> at <paramref name="now"/> (0 when inactive or expired).</summary>
+    public uint RemainingMs(uint now)
+    {
+        if (!Active) return 0;
+        uint end = start + (uint)Duration;
+        return end <= now ? 0 : end - now;
+    }
 
     /// <summary>The length a timer id's constant gives (UserRevivalInvincibleTick / UserPortalInvincibleTick).</summary>
     public static int TickFor(int timerId, ClientConstants c) => timerId switch

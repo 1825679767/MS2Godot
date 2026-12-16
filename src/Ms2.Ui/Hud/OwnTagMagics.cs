@@ -14,9 +14,11 @@ namespace Ms2.Ui.Hud;
 /// the row's distance (CMagic::FUN_14145ec50, magicdata.cpp:983-996); false for an npc, a pet or a gone owner. Every caller
 /// names it: a new owner kind must not take the PC stop by default.
 /// <paramref name="MyPcId"/> is the local player's object id (0 when unknown): a record's target of that id is of object kind 1
-/// (WorldService::FUN_141bd19d0), which the bounce-off's effect tests for another owner (<see cref="OwnTagMagics.UpdateEnabled"/>).</summary>
+/// (WorldService::FUN_141bd19d0), which the bounce-off's effect tests for another owner (<see cref="OwnTagMagics.UpdateEnabled"/>).
+/// <paramref name="OwnPet"/> is true for a pet owned by the local player (caster kind 2): keeps retail kind-1 sight/update
+/// checks while routing bounce-off hit-effect throttling to the local player's own bucket.</summary>
 public readonly record struct MagicOwner(Vector3 Position, float RotZ, bool LocalPlayer, bool Dead, bool Stunned, bool Pc,
-    int WeaponMaterial = 0, FieldSight Sight = default, int MyPcId = 0);
+    int WeaponMaterial = 0, FieldSight Sight = default, int MyPcId = 0, bool OwnPet = false);
 
 /// <summary>One hit sound an own magic's fill plays (CEffectService::PlayHitSound, effectservice.cpp:1355): the attack and
 /// defence materials the hit sound table pairs, at the hit object's position (client space), at <paramref name="Volume"/>.</summary>
@@ -1491,7 +1493,7 @@ public sealed class OwnTagMagics
         if (!found) return;
         if (!owner.LocalPlayer && owner.Sight.IsOutside(m.Current)) return;
         if (effect.Length == 0 || !updateGate) return;
-        if (HitEffects.TryPlay(m.TargetId, effect, (uint)nowMs))
+        if (HitEffects.TryPlay(m.TargetId, effect, (uint)nowMs, owner.LocalPlayer || owner.OwnPet))
             endEffects.Add(new MagicEndEffect(effect, false, m.Current, Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ));
     }
 
