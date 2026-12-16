@@ -73,7 +73,7 @@ public partial class HudScene
             OpenChapterBook = ShowChapterBook,
             ShowExpToast = (exp, bonus) => EnsureRewardNotify().ShowExp(exp, bonus),
             ShowMoneyToast = (money, bonus) => EnsureRewardNotify().ShowMoney(money, bonus),
-            ShowItemToast = (itemId, count) => EnsureRewardNotify().ShowItemReward(itemId, count),
+            ShowItemToast = (itemId, grade) => EnsureRewardNotify().ShowItemReward(itemId, grade),
             ShowIconToast = (icon, text, effect) => EnsureRewardNotify().ShowIconNotice(icon, text, effect),
             FieldMissionReward = round => (fieldMissionTable ??= WindowTables.Missions(assets.Packs)).GetReward(round),
             ShowSkillPointToast = (points, subJob) => EnsureRewardNotify().ShowSkillPoint(points, subJob),

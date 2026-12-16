@@ -80,7 +80,7 @@ public class QuestRewardNoticeTests
         long meso = table.Rewards.Meso(d, ctx);
         if (meso != 0) want.Add($"money {meso} 0");
         foreach (var item in d.Complete.ChoiceRewards)
-            if (item.ItemId != 0 && item.ItemId % 2 == 0) want.Add($"item {item.ItemId} {item.Count}");
+            if (item.ItemId != 0 && item.ItemId % 2 == 0) want.Add($"item {item.ItemId} {item.Rank}");
         if (WeddingToast(d))
             want.Add($"icon {QuestNotices.WeddingExpIcon} 0 {ClientFormat.Format(table.Common("s_system_quest_reward_wedding_exp") ?? "", d.Complete.WeddingExp)}");
         if (MissionLine(d))
@@ -94,18 +94,20 @@ public class QuestRewardNoticeTests
     public void EveryQuestAcceptShowsItsAcceptItemsOnly(string variable, string region)
     {
         var table = Table(region);
-        int withItems = 0;
+        int withItems = 0, rankNotCount = 0;
         var problems = new List<string>();
         foreach (var d in table.Quests)
         {
             var r = new Rig(table);
             r.Start(d);
-            var want = d.AcceptRewards.Select(i => $"item {i.ItemId} {i.Count}").ToList();   // no exp, meso, line or filter on accept
+            var want = d.AcceptRewards.Select(i => $"item {i.ItemId} {i.Rank}").ToList();   // no exp, meso, line or filter on accept; the rank is the grade
             if (want.Count != 0) withItems++;
+            rankNotCount += d.AcceptRewards.Count(i => i.Rank != i.Count);
             if (!r.Log.SequenceEqual(want)) problems.Add($"{d.Id}: {string.Join("|", r.Log)} != {string.Join("|", want)}");
         }
         Assert.That(problems, Is.Empty, string.Join("\n", problems.Take(20)));
         Assert.That(withItems, Is.GreaterThan(0), "the data has quests with accept items");
+        Assert.That(rankNotCount, Is.GreaterThan(0), "the data has accept items whose rank differs from their count, so the grade is checked");
     }
 
     [DataCase("MS2_DATA", "KR")]
