@@ -87,6 +87,15 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 _ => null,
             };
         }
+        if (Settings.CombatEnv(key) != null)
+        {
+            return Settings.SourceOfCombat(key) switch
+            {
+                Settings.Source.Environment => $"Set by the environment ({Settings.CombatEnv(key)}).",
+                Settings.Source.LocalCfg => "Set in local.cfg.",
+                _ => null,
+            };
+        }
         switch (Settings.SourceOfRenderFlag(key))
         {
             case Settings.Source.Environment: return $"Set by the environment ({Settings.RenderFlagEnv(key)}).";
@@ -105,6 +114,9 @@ public sealed class ExperimentalOptions : IExperimentalStore
     {
         "damage_text_scale" => ReadabilityOptions.DamageTextScaleToIndex(Settings.DamageTextScale),
         "colour_blind" => (int)Settings.ColourBlind,
+        "party_effect_opacity" => EffectOpacityOptions.OpacityToIndex(Settings.PartyEffectOpacity),
+        "other_effect_opacity" => EffectOpacityOptions.OpacityToIndex(Settings.OtherEffectOpacity),
+        "party_support_zones" => EffectOpacityOptions.KeepSupportZonesToIndex(Settings.KeepPartySupportZones),
         _ => throw new ArgumentException("no experimental choice " + key),
     };
 
@@ -112,6 +124,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
     {
         var cfg = new ConfigFile();
         cfg.Load(Settings.UserConfig);
+        bool opacityChanged = false;
         foreach (var (key, index) in values)
         {
             if (key == "damage_text_scale")
@@ -129,7 +142,32 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 RendererSettings.ApplyColourBlind();
                 GD.Print($"options: experimental {key} {ReadabilityOptions.ColourBlindName(mode)}");
             }
+            else if (key == "party_effect_opacity")
+            {
+                int pct = EffectOpacityOptions.OpacityFromIndex(index);
+                cfg.SetValue("combat", key, EffectOpacityOptions.OpacityName(pct));
+                Settings.PartyEffectOpacity = pct;
+                opacityChanged = true;
+                GD.Print($"options: experimental {key} {EffectOpacityOptions.OpacityName(pct)}");
+            }
+            else if (key == "other_effect_opacity")
+            {
+                int pct = EffectOpacityOptions.OpacityFromIndex(index);
+                cfg.SetValue("combat", key, EffectOpacityOptions.OpacityName(pct));
+                Settings.OtherEffectOpacity = pct;
+                opacityChanged = true;
+                GD.Print($"options: experimental {key} {EffectOpacityOptions.OpacityName(pct)}");
+            }
+            else if (key == "party_support_zones")
+            {
+                bool keep = EffectOpacityOptions.KeepSupportZonesFromIndex(index);
+                cfg.SetValue("combat", key, EffectOpacityOptions.KeepSupportZonesName(keep));
+                Settings.KeepPartySupportZones = keep;
+                opacityChanged = true;
+                GD.Print($"options: experimental {key} {EffectOpacityOptions.KeepSupportZonesName(keep)}");
+            }
         }
+        if (opacityChanged) RendererSettings.ApplyEffectOpacity();
         var err = cfg.Save(Settings.UserConfig);
         if (err != Error.Ok) GD.PushWarning($"options: {Settings.UserConfig} not saved ({err})");
     }

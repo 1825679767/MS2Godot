@@ -439,6 +439,76 @@ public static class Settings
         return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("readability", key) ? Source.LocalCfg : Source.Player;
     }
 
+    // ---- [combat] experimental effect opacity options (100% / full support zones by default = original look) -------
+
+    /// <summary>Party members' skill effect opacity (0..100%; 100 = original, 0 = skip spawn).
+    /// [combat] party_effect_opacity in res://local.cfg or user://settings.cfg, MS2_PARTY_EFFECT_OPACITY overrides;
+    /// live through <see cref="RendererSettings.ApplyEffectOpacity"/>.</summary>
+    public static int PartyEffectOpacity
+    {
+        get => partyEffectOpacity ??= ParseEffectOpacity("party_effect_opacity", Text("MS2_PARTY_EFFECT_OPACITY", "combat", "party_effect_opacity"));
+        set => partyEffectOpacity = System.Math.Clamp(value, 0, 100);
+    }
+    static int? partyEffectOpacity;
+
+    /// <summary>Non-party other players' skill effect opacity (0..100%; 100 = original, 0 = skip spawn).
+    /// [combat] other_effect_opacity in res://local.cfg or user://settings.cfg, MS2_OTHER_EFFECT_OPACITY overrides;
+    /// live through <see cref="RendererSettings.ApplyEffectOpacity"/>.</summary>
+    public static int OtherEffectOpacity
+    {
+        get => otherEffectOpacity ??= ParseEffectOpacity("other_effect_opacity", Text("MS2_OTHER_EFFECT_OPACITY", "combat", "other_effect_opacity"));
+        set => otherEffectOpacity = System.Math.Clamp(value, 0, 100);
+    }
+    static int? otherEffectOpacity;
+
+    /// <summary>Whether friendly heals and party buff zones stay at 100% opacity when party/other effect opacity is lowered.
+    /// True by default. [combat] party_support_zones ("full" or "match"), MS2_PARTY_SUPPORT_ZONES overrides;
+    /// live through <see cref="RendererSettings.ApplyEffectOpacity"/>.</summary>
+    public static bool KeepPartySupportZones
+    {
+        get => keepPartySupportZones ??= ParseKeepSupportZones(Text("MS2_PARTY_SUPPORT_ZONES", "combat", "party_support_zones"));
+        set => keepPartySupportZones = value;
+    }
+    static bool? keepPartySupportZones;
+
+    internal static int ParseEffectOpacity(string key, string v)
+    {
+        int p = Ms2.Formats.Options.EffectOpacityOptions.ParseOpacity(v, out var known);
+        return known ? p : Unknown(key, v, "0..100 or default", "100", p);
+    }
+
+    internal static bool ParseKeepSupportZones(string v)
+    {
+        bool keep = Ms2.Formats.Options.EffectOpacityOptions.ParseKeepSupportZones(v, out var known);
+        return known ? keep : Unknown("party_support_zones", v, "full or match", "full", keep);
+    }
+
+    /// <summary>The environment variable that overrides the [combat] option <paramref name="key"/>, or null.</summary>
+    public static string CombatEnv(string key) => key switch
+    {
+        "party_effect_opacity" => "MS2_PARTY_EFFECT_OPACITY",
+        "other_effect_opacity" => "MS2_OTHER_EFFECT_OPACITY",
+        "party_support_zones" => "MS2_PARTY_SUPPORT_ZONES",
+        _ => null,
+    };
+
+    /// <summary>The <see cref="Source"/> of a [combat] key: Environment, LocalCfg, else Player.</summary>
+    public static Source SourceOfCombat(string key)
+    {
+        var env = CombatEnv(key) ?? throw new System.ArgumentException("no [combat] key " + key);
+        if (!string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable(env))) return Source.Environment;
+        var local = new ConfigFile();
+        return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("combat", key) ? Source.LocalCfg : Source.Player;
+    }
+
+    /// <summary>Clears cached [combat] opacity values so the next read reloads from user://settings.cfg (used by checks).</summary>
+    internal static void ReloadCombatOptions()
+    {
+        partyEffectOpacity = null;
+        otherEffectOpacity = null;
+        keepPartySupportZones = null;
+    }
+
     /// <summary>The environment variable that overrides the [render] flag <paramref name="key"/> (the flags' getters read
     /// it through <see cref="RenderFlag"/>); null when <paramref name="key"/> is not one (fsr is a value, not a flag, but is locked the same way).</summary>
     public static string RenderFlagEnv(string key) => key switch

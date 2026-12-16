@@ -58,6 +58,10 @@ ms2_cb_mode={
 "type": "int",
 "value": 0
 }
+ms2_fx_opacity={
+"type": "vec4",
+"value": Vector4(1, 1, 1, 1)
+}
 ms2_shimmer={
 "type": "vec4",
 "value": Vector4(1, 600, 450, 0)

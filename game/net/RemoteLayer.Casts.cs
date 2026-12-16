@@ -168,7 +168,7 @@ public sealed partial class RemoteLayer : Ms2.Ui.Skills.NpcCastLoop.IKeys
             {
                 // PlayCastStartEffect for a level without a sequence (stateskill.cpp:1829-1838): InsertEffect on the caster,
                 // which nothing keeps, past the sight test (:1837)
-                InsertOnRemote(r, motion.MotionEffect);
+                InsertOnRemote(r, motion.MotionEffect, skillId);
             }
             return;   // a sequence the body lacks never activates, so AnimActivated plays no motion effect
         }
@@ -227,13 +227,14 @@ public sealed partial class RemoteLayer : Ms2.Ui.Skills.NpcCastLoop.IKeys
 
     /// <summary>An effect of another PC's skill state kept on it (FUN_1411a49c0, SetActor, object kind 3) past the sight test;
     /// its id, 0 for none.</summary>
-    int KeepOnRemote(Remote r, string fx) => KeepOnRemote(r.Pc, r.Visual, fx);
+    int KeepOnRemote(Remote r, string fx, int skillId = 0) => KeepOnRemote(r.ObjectId, r.Pc, r.Visual, fx, skillId);
 
-    /// <summary><see cref="KeepOnRemote(Remote, string)"/> on the skill state's owner <paramref name="owner"/> and its node
+    /// <summary><see cref="KeepOnRemote(Remote, string, int)"/> on the skill state's owner <paramref name="owner"/> and its node
     /// <paramref name="actor"/> (a riding PC's casts: its ridee, the mount's visual).</summary>
-    int KeepOnRemote(RemotePc owner, Node3D actor, string fx)
+    int KeepOnRemote(int ownerId, RemotePc owner, Node3D actor, string fx, int skillId = 0)
     {
-        int h = OutOfSight(owner) ? 0 : SpawnKeptEffect(fx, actor, Ms2.Audio.SoundMusicEffectState.CasterOtherPc);
+        var og = OpacityGroupOf(ownerId, Ms2.Audio.SoundMusicEffectState.CasterOtherPc, IsSupportSkill(skillId));
+        int h = OutOfSight(owner) ? 0 : SpawnKeptEffect(fx, actor, Ms2.Audio.SoundMusicEffectState.CasterOtherPc, opacityGroup: og);
         if (FxTrace) { GD.Print($"fx: remote keep {fx} -> {h} at {Time.GetTicksMsec()}, {RegionFx?.PartsOutOfView ?? 0} part(s) out of view so far"); RemoteEffectKept?.Invoke(fx); }
         return h;
     }
@@ -246,12 +247,13 @@ public sealed partial class RemoteLayer : Ms2.Ui.Skills.NpcCastLoop.IKeys
 
     /// <summary>An effect of another PC's skill state inserted on it and kept by nothing (InsertEffect, SetActor) past the
     /// sight test.</summary>
-    void InsertOnRemote(Remote r, string fx) => InsertOnRemote(r.Pc, r.Visual, fx);
+    void InsertOnRemote(Remote r, string fx, int skillId = 0) => InsertOnRemote(r.ObjectId, r.Pc, r.Visual, fx, skillId);
 
-    void InsertOnRemote(RemotePc owner, Node3D actor, string fx)
+    void InsertOnRemote(int ownerId, RemotePc owner, Node3D actor, string fx, int skillId = 0)
     {
         bool far = OutOfSight(owner);
-        if (!far) ReleaseKeptEffect(SpawnKeptEffect(fx, actor, Ms2.Audio.SoundMusicEffectState.CasterOtherPc));
+        var og = OpacityGroupOf(ownerId, Ms2.Audio.SoundMusicEffectState.CasterOtherPc, IsSupportSkill(skillId));
+        if (!far) ReleaseKeptEffect(SpawnKeptEffect(fx, actor, Ms2.Audio.SoundMusicEffectState.CasterOtherPc, opacityGroup: og));
         if (FxTrace) GD.Print($"fx: remote insert {fx}{(far ? " (out of sight)" : "")} at {Time.GetTicksMsec()}, {RegionFx?.PartsOutOfView ?? 0} part(s) out of view so far");
     }
 

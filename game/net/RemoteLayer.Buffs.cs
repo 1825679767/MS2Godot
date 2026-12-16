@@ -267,26 +267,34 @@ public partial class RemoteLayer
         int KindOf(int casterId) => LiveSession.Instance is { } s ? s.ObjectKind(casterId) : layer.ObjectKind(casterId);
         bool HostileOf(int casterId) => LiveSession.Instance is { } s ? s.IsHostileOwner(casterId) : layer.IsHostileOwner(casterId);
 
-        public int Keep(string effect, int ownerId, int casterId) => Keep(effect, ownerId, casterId, false);
+        public int Keep(string effect, int ownerId, int casterId) => Keep(effect, ownerId, casterId, false, false);
 
         public bool OptimalHidden(int objectId) => layer.OptimalHidden(objectId);
 
-        public int Keep(string effect, int ownerId, int casterId, bool ownerHidden)
+        public int Keep(string effect, int ownerId, int casterId, bool ownerHidden) => Keep(effect, ownerId, casterId, ownerHidden, false);
+
+        public int Keep(string effect, int ownerId, int casterId, bool ownerHidden, bool support)
         {
             var actor = layer.BuffActor(ownerId);
             if (actor == null) return 0;
-            int h = layer.SpawnKeptEffect(effect, actor, KindOf(casterId), noCull: true, ownerHidden: ownerHidden, danger: HostileOf(casterId));
+            int kind = KindOf(casterId);
+            int h = layer.SpawnKeptEffect(effect, actor, kind, noCull: true, ownerHidden: ownerHidden, danger: HostileOf(casterId),
+                opacityGroup: layer.OpacityGroupOf(casterId, kind, support));
             if (h != 0) Trace(effect, ownerId, h);
             return h;
         }
 
-        public void Insert(string effect, int ownerId, int casterId) => Insert(effect, ownerId, casterId, false);
+        public void Insert(string effect, int ownerId, int casterId) => Insert(effect, ownerId, casterId, false, false);
 
-        public void Insert(string effect, int ownerId, int casterId, bool ownerHidden)
+        public void Insert(string effect, int ownerId, int casterId, bool ownerHidden) => Insert(effect, ownerId, casterId, ownerHidden, false);
+
+        public void Insert(string effect, int ownerId, int casterId, bool ownerHidden, bool support)
         {
             var actor = layer.BuffActor(ownerId);
             if (actor == null) return;
-            int inserted = layer.SpawnKeptEffect(effect, actor, KindOf(casterId), ownerHidden: ownerHidden, danger: HostileOf(casterId));
+            int kind = KindOf(casterId);
+            int inserted = layer.SpawnKeptEffect(effect, actor, kind, ownerHidden: ownerHidden, danger: HostileOf(casterId),
+                opacityGroup: layer.OpacityGroupOf(casterId, kind, support));
             if (inserted != 0) Trace(effect, ownerId, -1);
             layer.ReleaseKeptEffect(inserted);
         }

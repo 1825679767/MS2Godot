@@ -87,6 +87,7 @@ public static class RendererSettings
     static bool fsrIgnoredLogged;
 
     static readonly StringName CbModeParam = "ms2_cb_mode";
+    static readonly StringName FxOpacityParam = "ms2_fx_opacity";
 
     /// <summary>Pushes <see cref="Settings.ColourBlind"/> to the global shader uniform <c>ms2_cb_mode</c> (used only by
     /// enemy danger effects with <c>cb_danger</c> set) and notifies live <see cref="Ui.DamageText"/> instances. One shader
@@ -95,6 +96,15 @@ public static class RendererSettings
     {
         RenderingServer.GlobalShaderParameterSet(CbModeParam, (int)Settings.ColourBlind);
         Settings.NotifyColourBlindChanged();
+    }
+
+    /// <summary>Pushes <see cref="Settings.PartyEffectOpacity"/>, <see cref="Settings.OtherEffectOpacity"/> and
+    /// <see cref="Settings.KeepPartySupportZones"/> to the global shader uniform <c>ms2_fx_opacity</c>. One shader parameter
+    /// update on change; zero per-frame work and zero material duplication.</summary>
+    public static void ApplyEffectOpacity()
+    {
+        var (p, o, ps, os) = EffectOpacityOptions.ShaderVector(Settings.PartyEffectOpacity, Settings.OtherEffectOpacity, Settings.KeepPartySupportZones);
+        RenderingServer.GlobalShaderParameterSet(FxOpacityParam, new Vector4(p, o, ps, os));
     }
 
     /// <summary>CreateRendererSized at startup: the saved option's multisampling on the root viewport and its vsync.</summary>
@@ -110,6 +120,7 @@ public static class RendererSettings
         root.ScreenSpaceAA = Settings.ScreenAa;
         ApplyFsr(root);
         ApplyColourBlind();
+        ApplyEffectOpacity();
         GD.Print($"renderer: multisampling {g.MultisamplingIndex} ({root.Msaa3D}), vsync {(g.Vsync ? "on" : "off")}, " +
                  $"anisotropic {root.AnisotropicFilteringLevel}, screen aa {root.ScreenSpaceAA}, " +
                  $"3D scale {(root.Scaling3DMode == Viewport.Scaling3DModeEnum.Fsr ? $"fsr {FsrScaling.Name(root.Scaling3DScale)} sharpness {root.FsrSharpness}" : "off")}");

@@ -68,7 +68,7 @@ public sealed partial class RemoteLayer
                 bool hostile = npcs.IsHostileNpc(id);
                 foreach (var fx in magicEndEffects)
                 {
-                    combat.PlayEffect(fx.File, new Vector3(fx.At.X, fx.At.Z, -fx.At.Y), MagicEffectBasis(fx), kind, danger: hostile);
+                    combat.PlayEffect(fx.File, new Vector3(fx.At.X, fx.At.Z, -fx.At.Y), MagicEffectBasis(fx), kind, danger: hostile, opacityGroup: OpacityGroupOf(id, kind, IsSupportSkill(fx.SkillId)));
                     NpcMagicEndEffects++;
                     if (FxTrace) GD.Print($"fx: npc magic end {fx.File} of {id} kind {kind} at {Time.GetTicksMsec()}");
                 }
@@ -84,8 +84,8 @@ public sealed partial class RemoteLayer
         }
         foreach (var (scene, rays) in npcMagicEffects.Values)
         {
-            if (scene.Now.Count != 0 || scene.Count != 0) scene.Sync(RegionFx);
-            if (rays.Now.Count != 0 || rays.Count != 0) rays.Sync(RegionFx);
+            if (scene.Now.Count != 0 || scene.Count != 0) scene.Sync(RegionFx, this);
+            if (rays.Now.Count != 0 || rays.Count != 0) rays.Sync(RegionFx, this);
         }
         foreach (var keep in npcTargetKeepEffects.Values)
             if (keep.Now.Count != 0 || keep.Count != 0) keep.Sync(RegionFx, this);

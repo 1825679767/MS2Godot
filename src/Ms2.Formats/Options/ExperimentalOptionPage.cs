@@ -111,6 +111,15 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             new ChoiceOption("colour_blind", "m_colourBlind", "Colour-blind mode",
                 "Remaps damage and enemy telegraphs. Applies at once.", ReadabilityOptions.ColourBlindLabels),
         }),
+        ("Combat", new[]
+        {
+            new ChoiceOption("party_effect_opacity", "m_partyEffectOpacity", "Party effect opacity",
+                "Dims party skill effects (0% hides). Applies at once.", EffectOpacityOptions.OpacityLabels),
+            new ChoiceOption("other_effect_opacity", "m_otherEffectOpacity", "Other player effect opacity",
+                "Dims non-party effects (0% hides). Applies at once.", EffectOpacityOptions.OpacityLabels),
+            new ChoiceOption("party_support_zones", "m_partySupportZones", "Party heal & buff zones",
+                "Keeps heals & party buffs bright. Applies at once.", EffectOpacityOptions.SupportZoneLabels),
+        }),
     };
 
     // Built with plain loops, no LINQ: the page is made when the options dialog first opens, and LINQ over these value-type
