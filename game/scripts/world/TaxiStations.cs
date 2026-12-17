@@ -35,9 +35,10 @@ namespace Ms2Godot.World;
 /// list (Tria's station found).
 /// The house-taxi privilege is <see cref="Net.LiveSession.HasHomeTaxiPrivilege"/> (offline: none, the station is closed);
 /// OnResponseCube 0x14's re-run is <see cref="Net.LiveSession.HomeTaxiRerun"/>, taken only in a house-privilege field.
-/// STILL-OPEN: a station opened by OnTaxi while in its field keeps its DisabledAsset model until the next field load (the
-/// batched field model is not rebuilt); the reveal and default effects do play. OnTaxi's notice, system sound, minimap
-/// EnableTaxiFrame and guide trigger 0x10 run on the HUD (<see cref="Ms2.Ui.TaxiFoundOpen"/>).
+/// Both the enabled NifAsset (<see cref="FieldBuilder.TaxiEnabledDraws"/>) and DisabledAsset
+/// (<see cref="FieldBuilder.TaxiDisabledDraws"/>) are batched into the field and switched in place by <see cref="Run"/> so
+/// OnTaxi and OnResponseCube 0x14 swap the station's drawn model live in-field without reloading. OnTaxi's notice, system sound,
+/// minimap EnableTaxiFrame and guide trigger 0x10 run on the HUD (<see cref="Ms2.Ui.TaxiFoundOpen"/>).
 /// OnTaxi ends with CAutoFindTaxiStation::FUN_1409f1970 (@0x1409f1970, autofindtaxistation.cpp:307), which arms a 1500 ms timer
 /// for the camera's fly back (FUN_1409f1af0) when an auto-find is active and not done: the session's
 /// (<see cref="Ms2.Ui.AutoFindTaxiStation.OnTaxiFound"/>).
@@ -57,8 +58,10 @@ public partial class TaxiStations : Node3D
     readonly Func<bool> open;
     readonly Dictionary<string, EffectScene> scenes = new(StringComparer.OrdinalIgnoreCase);
     readonly List<Node3D> running = new();   // m_nTaxiEffect
+    readonly Dictionary<FieldEntity, (TriggerFade.Target Enabled, TriggerFade.Target Disabled)> drawTargets = new();
     int seed;
     public int Played;
+    public FieldFade Fade { get; set; }
 
     TaxiStations(PackSet packs, ModelBuilder builder, List<FieldEntity> stations, int fieldId, Func<bool> open)
     {
@@ -83,23 +86,39 @@ public partial class TaxiStations : Node3D
     public static bool? HomeTaxiField(PackSet packs, int fieldId) =>
         FieldMeta.EntryOf(packs) != null && QuestMapGraph.SharedMeta(packs).TaxiStations.TryGetValue(fieldId, out bool h) ? h : null;
 
-    /// <summary>The closed branch, before the field build reads NifAsset: a closed station with a DisabledAsset draws that model.
-    /// Returns the stations. The two models share the PhysX shape (co_fi_struc_station_a01(_off).nif), so the collision is the same.</summary>
-    public static List<FieldEntity> BeforeBuild(FieldMap map, bool isOpen)
-    {
-        var list = Of(map);
-        if (!isOpen)
-            foreach (var e in list)
-                if (e.Get("DisabledAsset") is { Length: > 0 } disabled) e.Raw.Props["NifAsset"] = disabled;
-        return list;
-    }
+    /// <summary>Collects the field's MS2TaxiStation entities before the field build. Both NifAsset and DisabledAsset are
+    /// built as twin draws (<see cref="FieldBuilder.TaxiEnabledDraws"/> / <see cref="FieldBuilder.TaxiDisabledDraws"/>) so
+    /// <see cref="Run"/> can switch them live on field enter, OnTaxi, and OnResponseCube 0x14. The two models share the PhysX
+    /// shape (co_fi_struc_station_a01(_off).nif), so collision is unchanged.</summary>
+    public static List<FieldEntity> BeforeBuild(FieldMap map, bool isOpen) => Of(map);
 
-    /// <summary>The field enter's FUN_141739450(false), after the build: the open station's default effect.</summary>
-    public static TaxiStations Start(PackSet packs, ModelBuilder builder, List<FieldEntity> stations, int fieldId)
+    /// <summary>The field enter's FUN_141739450(false), after the build: switches the station's enabled/disabled draws and
+    /// plays the open station's default effect.</summary>
+    public static TaxiStations Start(PackSet packs, ModelBuilder builder, List<FieldEntity> stations, int fieldId,
+        IReadOnlyDictionary<FieldEntity, List<(MultiMesh Mm, int Index)>> enabledDraws = null,
+        IReadOnlyDictionary<FieldEntity, List<(MultiMesh Mm, int Index)>> disabledDraws = null,
+        FieldFade fade = null)
     {
-        var t = new TaxiStations(packs, builder, stations, fieldId, () => IsOpen(packs, fieldId));
+        var t = new TaxiStations(packs, builder, stations, fieldId, () => IsOpen(packs, fieldId)) { Fade = fade };
+        t.BindDraws(enabledDraws, disabledDraws);
         t.Run(false);
         return t;
+    }
+
+    void BindDraws(IReadOnlyDictionary<FieldEntity, List<(MultiMesh Mm, int Index)>> enabledDraws,
+        IReadOnlyDictionary<FieldEntity, List<(MultiMesh Mm, int Index)>> disabledDraws)
+    {
+        if (enabledDraws == null || disabledDraws == null) return;
+        foreach (var e in stations)
+        {
+            if (!enabledDraws.TryGetValue(e, out var enList) || enList.Count == 0) continue;
+            if (!disabledDraws.TryGetValue(e, out var disList) || disList.Count == 0) continue;
+            var en = new TriggerFade.Target();
+            foreach (var (mm, i) in enList) en.All.Add((mm, i, InstanceRows.Transform(mm, i)));
+            var dis = new TriggerFade.Target();
+            foreach (var (mm, i) in disList) dis.All.Add((mm, i, InstanceRows.Transform(mm, i)));
+            drawTargets[e] = (en, dis);
+        }
     }
 
     public override void _EnterTree() { if (Net.LiveSession.Instance is { } ls) { ls.TaxiFound += OnTaxi; ls.HomeTaxiRerun += OnHomeInfo; } }
@@ -120,6 +139,12 @@ public partial class TaxiStations : Node3D
         bool isOpen = open();
         foreach (var e in stations)
         {
+            if (drawTargets.TryGetValue(e, out var pair))
+            {
+                Fade?.Release(e);
+                TriggerFade.Switch(pair.Enabled, isOpen);
+                TriggerFade.Switch(pair.Disabled, !isOpen);
+            }
             StopTaxiEffect();
             var at = FieldBuilder.ToGodotPoint(e.Position);
             if (reveal) Play(RevealEffect, at, false);
