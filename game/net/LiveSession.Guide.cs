@@ -205,8 +205,7 @@ public partial class LiveSession
     /// <summary>
     /// What the guide reads from the live session. The scene is the game scene (0x620000c) once the field is entered;
     /// the guide event pane (UIGuideEvent 0x4e53) is the HUD's, so an event takes a step only while the field's HUD runs.
-    /// STILL-OPEN: every member the base class answers with its default; GuideConditionReadSweepTests lists the reads the
-    /// game files' conditions make that this world does not give, with their causes.
+    /// GuideConditionReadSweepTests checks that every read the game files' guide conditions make is overridden here.
     /// </summary>
     sealed class LiveGuideWorld : GuideWorld
     {
@@ -325,18 +324,35 @@ public partial class LiveSession
         public override int QuickSlotSkill(int slot) => s.KeyTable.Entry(s.KeyTable.CurrentPage, slot).SkillId;
         /// <summary>ExistItem (unit_1413a8370.cpp:400): Unk_Inventory::HasItemCount (inventory.cpp:731), the count of any rarity, the items the character can use (FUN_140a5f180).</summary>
         public override bool HasItemCount(int itemId, int count) => s.ItemCount(itemId, 0) >= count;
-        /// <summary>HasMoney (unit_1413a9df0_2.cpp:229-): type 0 is the meso balance DAT_143ab2898. STILL-OPEN: types 1-8
-        /// (merat, karma, honor, lu and the four unnamed globals) have no balance here and read 0.</summary>
-        public override long Balance(int moneyType) => moneyType == 0 ? s.Me.Meso : 0;
+        /// <summary>HasMoney (unit_1413a9df0_2.cpp:229-256): meso (0), merat (1), karma (2), honor (3), lu (4), and token globals 5-8.</summary>
+        public override long Balance(int moneyType) => s.Me.GuideBalance(moneyType);
         /// <summary>HasStatPoint (unit_1413a9df0_2.cpp:699-705): the stat point manager's GetRemaining, none without the player.</summary>
         public override int? StatPointsLeft => HasPlayer ? s.Me.StatPoints.Remaining : null;
         /// <summary>Title (unit_1413a9df0.cpp:745): the count of the title list DAT_143ab3268 (UserEnv titles, scenestategame.cpp:4427-4442).</summary>
         public override int TitleCount => s.Me.Titles.Count;
         /// <summary>CGuideConditionInventoryTab::vfunc_3 (unit_1413a76f0.cpp:135): UIInventoryDialog 0x4e2d shown (vfunc_55 == 0), its GetSelectedTab.</summary>
         public override int? InventoryTab => s.GuideHud?.InventoryTab;
+        /// <summary>CGuideConditionCanObserveMode::vfunc_3 (unit_1413a9df0.cpp:404-410): UIPartyDialog::IsObserveModeAvailable.</summary>
+        public override bool? CanObserveMode => s.GuideHud?.CanObserveMode;
+        /// <summary>CGuideConditionChatEmoticon::vfunc_3 (unit_1413a9df0_2.cpp:993-996): UIChatEmoticonDialog +0x178 non-empty.</summary>
+        public override bool? ChatEmoticonFlag => s.GuideHud?.ChatEmoticonFlag;
         /// <summary>CGuideConditionMasteryMainTabIndex / SubTabIndex::vfunc_3 (unit_1413a9df0_2.cpp:572, 590): UIMasteryDialog 0x4f1e, its tab indexes.</summary>
         public override int? MasteryMainTab => s.GuideHud?.MasteryMainTab;
         public override int? MasterySubTab => s.GuideHud?.MasterySubTab;
+        /// <summary>CGuideConditionMentoringPage::vfunc_3 (unit_1413a9df0_2.cpp:726-741): UIMentoringDialog 0x4f4b open and showing page.</summary>
+        public override bool MentoringPageShown(string page) => s.GuideHud?.MentoringPageShown(page) ?? false;
+        /// <summary>CGuideConditionPlayInstrumentHasSelectItem / TabIndex::vfunc_3 (unit_1413a9df0_2.cpp:614-641): UIPlayInstrumentDialog 0x4eec.</summary>
+        public override bool? InstrumentHasScore => s.GuideHud?.InstrumentHasScore;
+        public override int? InstrumentTab => s.GuideHud?.InstrumentTab;
+        /// <summary>CGuideConditionPosition::vfunc_3 (unit_1413a6e30.cpp:185-186): GetConstructionGuide() and GetActiveCubeCraft()->GetPtCell().</summary>
+        public override System.Numerics.Vector3? ConstructionCell =>
+            !s.Me.Dead && s.CubeCraft.InCubeMode && s.CubeCraft.Guide != null && s.CubeCraft.Current is { } craft ? craft.Cell : null;
+        /// <summary>CGuideConditionPetSummon::vfunc_3 (PCBase m_nUidB78 != 0): whether the local player has a summoned pet.</summary>
+        public override bool PetSummoned => s.SummonedPetUid != 0;
+        /// <summary>CGuideConditionGuildPvpPeriod::vfunc_3 (unit_1413a9df0_2.cpp:295-298): CGuildInfo::GetSeason()->FUN_1404c6160().</summary>
+        public override bool GuildPvpSeason => s.Guilds.IsInPvpSeason();
+        /// <summary>CGuideConditionMeratMarketSale::vfunc_3 (unit_1413a9df0_2.cpp:347-357): CMeratMarketMan::GetEarliestSaleEnd().</summary>
+        public override long? EarliestSaleEnd => s.MeratHeld.EarliestSaleEnd;
         /// <summary>CGuideConditionMenuExpand::vfunc_3 (unit_1413a9df0_2.cpp:519): UIGameMenuDialog 0x4e28's IsMenuExpanded(name).</summary>
         public override bool? MenuExpanded(string name) => s.GuideHud?.MenuExpanded(name);
         /// <summary>CGuideActionMinimapMaximize::vfunc_3 (guideaction.cpp:331): the minimap's guide hold and OnTabKeyDown / OnTabKeyUp.</summary>
@@ -375,8 +391,8 @@ public partial class LiveSession
         /// <summary>
         /// CEquipment::GetItemAt(FUN_1405451c0(slot name), layer) (equipment.cpp:806): the item at the slot's layer, null
         /// when the slot is empty or the name is not a slot. Layers 0 and 1 are the worn gear (by the item's worn layer),
-        /// 2 the second outfit. Valid is CItem::FUN_140528980 (item.cpp:1717) without its pet, maid and score exceptions
-        /// (STILL-OPEN): not expired (IsExpired, item.cpp:1303: expiry &gt; 0 and not after the server time).
+        /// 2 the second outfit. Valid is CItem::FUN_140528980 (@0x140528980, item.cpp:1717-1738) including its pet, maid and
+        /// music score rules (<see cref="Ms2.Ui.Hud.InstrumentManager.IsValidRecord"/>).
         /// </summary>
         public override GuideEquipSlot? Equip(string slotName, int slotType)
         {
@@ -388,7 +404,7 @@ public partial class LiveSession
                 if (it.Slot != slot) continue;
                 if (slotType != 2 && (WornLayer(it.Id) ?? 0) != slotType) continue;
                 long now = ServerTime;
-                return new GuideEquipSlot(it.Id, !(it.ExpiryTime > 0 && it.ExpiryTime <= now));
+                return new GuideEquipSlot(it.Id, Ms2.Ui.Hud.InstrumentManager.IsValidRecord(it, s.GuideHud?.GuideItemData(it.Id), now));
             }
             return null;
         }
@@ -438,14 +454,24 @@ public interface IGuideHudState
 {
     /// <summary>UIInventoryDialog's GetSelectedTab (m_194) while it is shown; null otherwise.</summary>
     int? InventoryTab { get; }
+    /// <summary>UIPartyDialog::IsObserveModeAvailable; null when no party dialog exists.</summary>
+    bool? CanObserveMode { get; }
+    /// <summary>UIChatEmoticonDialog +0x178 m_setNewGroups non-empty; null when no dialog exists.</summary>
+    bool? ChatEmoticonFlag { get; }
     /// <summary>UIMasteryDialog's GetMainTabIndex / GetSubTabIndex (-1 without its movie); null without the dialog.</summary>
     int? MasteryMainTab { get; }
     int? MasterySubTab { get; }
+    /// <summary>UIMentoringDialog (0x4f4b) is open and its active page matches <paramref name="page"/>.</summary>
+    bool MentoringPageShown(string page);
+    /// <summary>UIPlayInstrumentDialog (0x4eec): HasAnyScore / GetSelectedTabIndex; null when no dialog exists.</summary>
+    bool? InstrumentHasScore { get; }
+    int? InstrumentTab { get; }
     /// <summary>UIGameMenuDialog's IsMenuExpanded(name); null without the dialog.</summary>
     bool? MenuExpanded(string name);
     /// <summary>The minimap's guide hold (UIMinimapDialog::FUN_141a3ad80) with OnTabKeyDown or OnTabKeyUp; nothing without the minimap.</summary>
     void SetMinimapMaximized(bool on);
-    /// <summary>The item table's type and cube texture mesh of an item id (0 and false for an unknown id).</summary>
+    /// <summary>The item table's record, type and cube texture mesh of an item id (null, 0 and false for an unknown id).</summary>
+    Ms2.Ui.Items.ItemData GuideItemData(int itemId);
     int ItemType(int itemId);
     bool ItemHasCubeTextureMesh(int itemId);
 }

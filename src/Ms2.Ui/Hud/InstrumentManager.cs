@@ -842,6 +842,22 @@ public sealed partial class InstrumentManager
         return IsValidScore(it);
     }
 
+    /// <summary>CItem::FUN_140528980 (@0x140528980, item.cpp:1717-1738) over a worn/packet <see cref="EquipItem"/> and its
+    /// <see cref="ItemData"/>: expired items stay valid when pet or maid; score items also need a remaining use (or an empty
+    /// custom score) and, when custom, a music block in state 0 or 1.</summary>
+    public static bool IsValidRecord(EquipItem record, ItemData data, long serverTime)
+    {
+        if (record == null) return false;
+        if (record.ExpiryTime > 0 && record.ExpiryTime <= serverTime && !(data?.IsPetItem ?? false) && !(data?.HasMaidId ?? false))
+            return false;
+        if (data?.IsScoreItem != true) return true;
+        bool custom = data.CustomNote;
+        bool empty = custom && record.HasMusic && record.MusicWriter.Length == 0;   // FUN_140525730 (item.cpp:813)
+        if (!empty && record.RemainUses < 1) return false;
+        if (custom && (!record.HasMusic || record.MusicState > 1)) return false;
+        return true;
+    }
+
     /// <summary>Score-item portion of CItem::FUN_140528980 (item.cpp:1724-1736).</summary>
     public static bool IsValidScore(Item it)
     {

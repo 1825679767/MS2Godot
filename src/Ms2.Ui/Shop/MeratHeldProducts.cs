@@ -326,10 +326,21 @@ public sealed class MeratHeldProducts
     /// <summary>~CMeratMarketMan (meratmarketman.cpp:322-333): everything held; see the class text for when the client runs it.</summary>
     public void Clear()
     {
-        products.Clear(); bookMarks.Clear(); bookMarkEntries.Clear(); SalesTotal = 0; SettledTotal = 0;
+        products.Clear(); bookMarks.Clear(); bookMarkEntries.Clear(); SalesTotal = 0; SettledTotal = 0; EarliestSaleEnd = 0;
         ClearAdProducts(); AdFlags = 0; SellerState = 0;
         sellers.Clear(); basket.Clear(); hasBoughtBasketLines = false; SettleSettings = Array.Empty<int>();
         ClearLists();
+    }
+
+    /// <summary>CMeratMarketMan::GetEarliestSaleEnd (@0x140d59980, meratmarketman.cpp:1504-1507): m_n1a8, the earliest sale
+    /// end among the player's own products currently on sale (state 2); 0 when none.</summary>
+    public long EarliestSaleEnd { get; private set; }
+
+    /// <summary>CMeratMarketMan::UpdateEarliestSaleEnd (@0x140d601c0, meratmarketman.cpp:2238-2246).</summary>
+    void UpdateEarliestSaleEnd(MeratProduct p)
+    {
+        if (p?.Ugc is not { State: 2 } ugc) return;
+        EarliestSaleEnd = EarliestSaleEnd != 0 ? Math.Min(EarliestSaleEnd, ugc.SaleEnd) : ugc.SaleEnd;
     }
 
     readonly List<MeratProduct> adProducts = new();
@@ -426,7 +437,8 @@ public sealed class MeratHeldProducts
             case 0x0b:
                 products.Clear();
                 SalesTotal = m.SalesTotal;
-                foreach (var p in m.Products) Add(p);
+                EarliestSaleEnd = 0;
+                foreach (var p in m.Products) { UpdateEarliestSaleEnd(p); Add(p); }
                 MyShopLoaded?.Invoke();
                 break;
             case 0x0c:                                       // OnSellerList (meratmarketman.cpp:2250)

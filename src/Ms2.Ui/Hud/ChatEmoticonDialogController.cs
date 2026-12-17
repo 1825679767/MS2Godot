@@ -60,6 +60,8 @@ public sealed class ChatEmoticonDialogController : UiController
     public IReadOnlyList<int> Tabs => tabs;
     public int SelectedTab => selTab;
     public long NextExpire => nextExpire;
+    /// <summary>Unk_GcNoPoint (@0x1413b57d0, unit_1413a9df0_5.cpp:87-90): whether m_setNewGroups (+0x178) is non-empty.</summary>
+    public bool HasNewGroups => newGroups.Count > 0;
     public bool IsNewTab(int id) => newTabs.Contains(id);
     public IReadOnlyList<(bool New, uint Id)> TabEmoticons(int tab) => emoticons.TryGetValue(tab, out var l) ? l : Array.Empty<(bool, uint)>();
     /// <summary>The last buildTab / buildItem arrays.</summary>

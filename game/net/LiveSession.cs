@@ -3855,7 +3855,7 @@ public partial class LiveSession : Node
             }
             else if (game.Is(p, Inbound.Meret)) { var m = MeretUpdate.Read(p.Reader()); Me.Apply(m); MeretReceived?.Invoke(m); }
             else if (game.Is(p, Inbound.MeretUse)) MeretUseReceived?.Invoke(MeretUseUpdate.Read(p.Reader()));
-            else if (game.Is(p, Inbound.CurrencyToken)) CurrencyTokenReceived?.Invoke(CurrencyTokenUpdate.Read(p.Reader()));
+            else if (game.Is(p, Inbound.CurrencyToken)) { var ct = CurrencyTokenUpdate.Read(p.Reader()); Me.Apply(ct); CurrencyTokenReceived?.Invoke(ct); }
             else if (game.Is(p, Inbound.PlaySystemSound)) SystemSoundReceived?.Invoke(SystemSound.Read(p.Reader()));
             else if (game.Is(p, Inbound.SmartPush)) SmartPushReceived?.Invoke(SmartPushMessage.Read(p.Reader()));
             else if (game.Is(p, Inbound.GlobalPortal)) GlobalPortalReceived?.Invoke(GlobalPortalPacket.Read(p.Reader()));   // no ExpectEnd: mode 1 leaves its event id unread, as the client
