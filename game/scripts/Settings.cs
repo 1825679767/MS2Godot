@@ -658,6 +658,25 @@ public static class Settings
     }
 
     /// <summary>
+    /// Classic system banners (uisystemtext): off by default (enhanced separate warning/quest timers, repeat xN,
+    /// queued quest updates and backlog drain). Set [ui] classic_system_banners=true in local.cfg or settings.cfg
+    /// to restore the original shared 800 ms timer and queues.
+    /// </summary>
+    public static bool ClassicSystemBanners
+    {
+        get => classicSystemBanners ??= CfgBool("ui", "classic_system_banners", false);
+        set => classicSystemBanners = value;
+    }
+    static bool? classicSystemBanners;
+
+    /// <summary>Where <see cref="ClassicSystemBanners"/> comes from: res://local.cfg [ui], or player.</summary>
+    public static Source SourceOfClassicSystemBanners()
+    {
+        var local = new ConfigFile();
+        return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("ui", "classic_system_banners") ? Source.LocalCfg : Source.Player;
+    }
+
+    /// <summary>
     /// Opt-in Discord Rich Presence over the local Discord IPC socket (no proprietary SDK). Off by default;
     /// MS2_DISCORD_PRESENCE=1 or [discord] enabled=true in res://local.cfg or user://settings.cfg turns it on.
     /// Requires a non-empty <see cref="DiscordAppId"/>; without one the feature stays off.
@@ -1218,6 +1237,7 @@ public static class Settings
         hdrPaperWhiteNits = null;
         monitor = null;
         rememberUtilityPanels = null;
+        classicSystemBanners = null;
         tts = null;
         ttsNotices = null;
         ttsChat = null;

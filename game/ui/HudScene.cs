@@ -1650,7 +1650,12 @@ public partial class HudScene : Node, IUiStageHost
         TopLayer ??= new Ms2.Ui.Hud.TopLayerNotifyController { LoadMovie = LoadTopLayer, UnloadMovie = UnloadTopLayer };
         CommunityPopupSlot(ui);
         if (SystemText != null) return;     // unloaded by a field move: loaded again at the new field's load complete
-        SystemText = new Ms2.Ui.Hud.SystemTextController { UpperHpBar = TargetBar, TickMs = () => (uint)Time.GetTicksMsec() };
+        SystemText = new Ms2.Ui.Hud.SystemTextController
+        {
+            UpperHpBar = TargetBar,
+            TickMs = () => (uint)Time.GetTicksMsec(),
+            IsClassicBanners = () => Settings.ClassicSystemBanners,
+        };
         SystemText.SystemSound += Ms2.Ui.UiSound.PlayName;   // PlaySystemSound (the emergency line's "emergency_notice")
         SystemText.MessageShown += GameTts.SpeakNotice;      // opt-in accessibility TTS across all system notice paths
         LoadSystemText();
