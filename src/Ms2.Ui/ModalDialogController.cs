@@ -16,6 +16,9 @@ public abstract class ModalDialogController : UiController
     /// <summary>IsModalDialogShown (@0x141a55620).</summary>
     public static bool IsModalDialogShown => ModalDialogId != 0;
 
+    /// <summary>Raised whenever <see cref="ModalDialogId"/> changes so non-modal HUD banners can yield without polling.</summary>
+    public static event System.Action ModalChanged;
+
     /// <summary>m_e0 = 0 (uimodaldialog.cpp:21): the first layer the key walk asks.</summary>
     public override int EntityLayer => 0;
 
@@ -35,7 +38,10 @@ public abstract class ModalDialogController : UiController
         if (!visible && !tookLayer) return;
         tookLayer = visible;
         KeyInput.MoveAndAttack(!visible, TypeId);
-        if (visible) ModalDialogId = TypeId;
+        if (visible)
+        {
+            if (ModalDialogId != TypeId) { ModalDialogId = TypeId; ModalChanged?.Invoke(); }
+        }
         else ClearModalDialogId();
     }
 
@@ -56,5 +62,5 @@ public abstract class ModalDialogController : UiController
     }
 
     /// <summary>ClearModalDialogId (@0x141a55670): only this dialog's own id.</summary>
-    void ClearModalDialogId() { if (ModalDialogId == TypeId) ModalDialogId = 0; }
+    void ClearModalDialogId() { if (ModalDialogId == TypeId) { ModalDialogId = 0; ModalChanged?.Invoke(); } }
 }

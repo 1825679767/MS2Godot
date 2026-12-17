@@ -1067,14 +1067,16 @@ public static class Settings
     /// <summary>
     /// On a fresh install (no <c>user://settings.cfg</c>, no <c>GameOption.xml</c>, and no env/local.cfg override),
     /// initializes <see cref="UiScale"/> to a readable step on 1440p/4K or HiDPI displays and persists it to
-    /// <c>user://settings.cfg</c> when <paramref name="persist"/> is true. Never alters an existing player's scale.
+    /// <c>user://settings.cfg</c> when <paramref name="persist"/> is true. Never alters an existing player's scale and
+    /// skips embedded editor viewports or small non-fullscreen windows.
     /// </summary>
-    public static int ApplyFirstRunUiScale(int displayWidth, int displayHeight, float osScale, bool hasGameOptionFile, bool persist = true)
+    public static int ApplyFirstRunUiScale(int displayWidth, int displayHeight, float osScale, bool hasGameOptionFile,
+        bool persist = true, bool isFullscreen = true, bool isEmbedded = false, bool? hasSettingsFile = null)
     {
-        bool hasSettings = Godot.FileAccess.FileExists(UserConfig);
+        bool hasSettings = hasSettingsFile ?? Godot.FileAccess.FileExists(UserConfig);
         bool hasOverride = SourceOfRenderFlag("ui_scale") != Source.Player;
-        int? suggested = Ms2.Formats.Options.GameOption.Interface.ResolveFirstRunScale(
-            hasSettings, hasGameOptionFile, hasOverride, displayWidth, displayHeight, osScale);
+        int? suggested = Ms2.Formats.Options.GameOption.Interface.ResolveFirstRunScaleForWindow(
+            hasSettings, hasGameOptionFile, hasOverride, displayWidth, displayHeight, isFullscreen, isEmbedded, osScale);
         if (suggested is not int pct) return 0;
         UiScale = pct;
         Ui.UiScale.SetExtraScale(pct);

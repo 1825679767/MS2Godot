@@ -270,6 +270,20 @@ public sealed class GameOption
             return suggested > DefaultExperimentalScale ? suggested : null;
         }
 
+        /// <summary>
+        /// Startup window-aware wrapper around <see cref="ResolveFirstRunScale"/>: skips embedded editor viewports and
+        /// small non-fullscreen windows (&lt; 2560x1440 with OS DPI scale &lt; 1.25x) so fallback/windowed launches never
+        /// persist a high-res scale meant for a fullscreen 1440p/4K display.
+        /// </summary>
+        public static int? ResolveFirstRunScaleForWindow(bool hasSettingsFile, bool hasGameOptionFile, bool hasOverride,
+            int windowWidth, int windowHeight, bool isFullscreen, bool isEmbedded, float osScale = 1f)
+        {
+            if (isEmbedded) return null;
+            if (!isFullscreen && (windowWidth < 2560 || windowHeight < 1440) && (!float.IsFinite(osScale) || osScale < 1.25f))
+                return null;
+            return ResolveFirstRunScale(hasSettingsFile, hasGameOptionFile, hasOverride, windowWidth, windowHeight, osScale);
+        }
+
         /// <summary>The smallest option a window this wide applies: 0.8 up to 2400 wide, then the one that keeps the stage
         /// <see cref="DesignWidth"/> wide (0.75 at 2560, 0.5 at 3840 and wider).</summary>
         public static float MinScaleFor(float windowWidth) =>

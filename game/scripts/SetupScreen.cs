@@ -175,15 +175,18 @@ public partial class SetupScreen : Control
 
     void OnStart()
     {
-        if (DisplayServer.GetName() != "headless")
-        {
-            int scr = ScreenMode.Screen;
-            var desk = DisplayServer.ScreenGetSize(scr);
-            Settings.ApplyFirstRunUiScale(desk.X, desk.Y, DisplayServer.ScreenGetScale(scr),
-                hasGameOptionFile: System.IO.File.Exists(GameOptions.FilePath));
-        }
+        bool hadSettings = Godot.FileAccess.FileExists(Settings.UserConfig);
+        bool hadGameOption = System.IO.File.Exists(GameOptions.FilePath);
         var err = Settings.Save(dataDir, showNifRow ? nifPath : null);
         if (err != Error.Ok) { status.Text = "Could not save the settings: " + err; return; }
+        if (DisplayServer.GetName() != "headless" && !Engine.IsEmbeddedInEditor())
+        {
+            int scr = GetWindow()?.CurrentScreen ?? -1;
+            if (scr < 0 || scr >= DisplayServer.GetScreenCount()) scr = ScreenMode.Screen;
+            var desk = DisplayServer.ScreenGetSize(scr);
+            Settings.ApplyFirstRunUiScale(desk.X, desk.Y, DisplayServer.ScreenGetScale(scr),
+                hasGameOptionFile: hadGameOption, hasSettingsFile: hadSettings);
+        }
         GameOptions.Load();
         // the environment overrides the file; nothing to do for it here
         if (formCenter != null) { formCenter.QueueFree(); formCenter = null; }

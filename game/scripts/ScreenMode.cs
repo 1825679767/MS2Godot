@@ -103,18 +103,23 @@ public static class ScreenMode
     /// </summary>
     public static void ApplyAtStartup()
     {
-        if (!Headless && Root != null)
+        if (Headless || Root == null)
         {
-            var desk0 = Desktop();
-            Settings.ApplyFirstRunUiScale(desk0.Width, desk0.Height, DisplayServer.ScreenGetScale(Screen),
-                hasGameOptionFile: !GameOptions.FromDefault);
+            Ui.UiScale.SetExtraScale(Settings.UiScale);
+            Ui.UiScale.SetHudMaxAspect(Settings.HudMaxAspect);
+            return;
         }
-        Ui.UiScale.SetExtraScale(Settings.UiScale);
-        Ui.UiScale.SetHudMaxAspect(Settings.HudMaxAspect);
-        if (Headless || Root == null) return;
         var g = GameOptions.Current.GraphicOption;
         var desk = Desktop();
         var req = Modes.Startup(g, GameOptions.FromDefault, desk.Width, desk.Height, out bool save);
+        bool embedded = Engine.IsEmbeddedInEditor();
+        var winSize = PixelSize(Root);
+        int targetW = embedded ? winSize.X : req.Width;
+        int targetH = embedded ? winSize.Y : req.Height;
+        Settings.ApplyFirstRunUiScale(targetW, targetH, DisplayServer.ScreenGetScale(Screen),
+            hasGameOptionFile: !GameOptions.FromDefault, isFullscreen: req.Borderless, isEmbedded: embedded);
+        Ui.UiScale.SetExtraScale(Settings.UiScale);
+        Ui.UiScale.SetHudMaxAspect(Settings.HudMaxAspect);
         GD.Print($"display: {Modes.Modes.Count} modes ({Modes.Modes.Count(ScreenModes.Usable)} usable), desktop {desk.Width}x{desk.Height}, start {(req.Borderless ? (req.Maximize ? "full window" : "full screen") : "window")} {req.Width}x{req.Height}");
         Apply(req);
         if (save) GameOptions.Save();
