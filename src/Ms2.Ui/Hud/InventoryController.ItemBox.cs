@@ -99,7 +99,7 @@ public sealed partial class InventoryController
     public static int BagCountSameRarity(InventoryView view, ItemDataTable table, Item item)
     {
         if (view == null || item == null) return 0;
-        if (item.Record != null && !InventoryCount.CanUse(item.Record, table, view.CharacterId(), view.ServerTime())) return 0;
+        if (item.Record != null && !InventoryCount.CanUse(view, item.Record, table)) return 0;
         int gacha = item.Record?.GachaDismantleId ?? 0, perMatch = (int)item.Count, n = 0;
         foreach (var c in view.Cells(view.TabOfItem(item.ItemId)))
             if (!c.Empty && c.ItemId == item.ItemId && view.FindByUid(c.Uid) is { } o && o.Rarity == item.Rarity && o.GachaDismantleId == gacha) n += perMatch;

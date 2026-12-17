@@ -128,14 +128,23 @@ public sealed class InventoryView {
     }
 
     /// <summary>Unk_Inventory::FUN_140a5fe70 @0x140a5fe70 (inventory.cpp:904): the room left in the stacks of the tab that hold the
-    /// reference's item id (slotMax - amount of each, never below 0); 0 for an item with slotMax 1 or no known max. STILL-OPEN: the
-    /// client's stacks of a cube-texture item only count where the owners agree (HasCubeTextureMesh, the UGC info), not carried here.</summary>
+    /// reference's item id (slotMax - amount of each, never below 0); 0 for an item with slotMax 1 or no known max. For a
+    /// cube-texture item (HasCubeTextureMesh, inventory.cpp:915-920), stacks only match when their UGC identity (+0x30
+    /// CUgcItemLook::m_n18, <see cref="UgcLook.Uid"/>) agrees (when both carry UGC info).</summary>
     public int StackRoom(int tab, EquipItem reference) {
         if (reference == null || (uint) tab >= ItemBook.Tabs) return 0;
         if (book.MaxStackOf?.Invoke(reference.Id) is not uint max || max == 1) return 0;
+        bool cubeMesh = book.HasCubeTextureMesh?.Invoke(reference.Id) == true;
         long room = 0;
-        foreach (var c in Cells(tab))
-            if (!c.Empty && c.ItemId == reference.Id) room += Math.Max(0, (long) max - c.Amount);
+        foreach (var c in Cells(tab)) {
+            if (c.Empty || c.ItemId != reference.Id) continue;
+            if (cubeMesh) {
+                var item = book.Get(c.Uid);
+                if (item == null) continue;
+                if (reference.Ugc != null && item.Ugc != null && reference.Ugc.Uid != item.Ugc.Uid) continue;
+            }
+            room += Math.Max(0, (long) max - c.Amount);
+        }
         return (int) Math.Min(room, int.MaxValue);
     }
 
@@ -192,6 +201,10 @@ public sealed class InventoryView {
     /// <summary>The local player's character id (PC::FUN_141656a80) for PC::CanUseItem's binding check (FUN_1406343b0) in the
     /// bag counts; 0 until the owner sets it.</summary>
     public Func<long> CharacterId { get; set; } = () => 0;
+
+    /// <summary>PC::CanUseItem (pc.cpp:4683) for the local player: when set, bag counts and finds read this full check
+    /// (expiry, score state, PC bang, VIP, wedding, bindings, skin layer) instead of character id + time alone.</summary>
+    public Func<EquipItem, bool> CanUseItem { get; set; }
 
     /// <summary>What <see cref="ClickSort"/> did.</summary>
     public enum SortClick { Nothing, Sent, Confirm }

@@ -79,6 +79,9 @@ public sealed class ItemKinds
     /// <summary>CItem::GetSlotMax: the max stack of an item; 0 for an unknown item.</summary>
     public uint SlotMax(int id) => Row(id)?.SlotMax ?? 0;
 
+    /// <summary>CItemData::HasCubeTextureMesh (itemdata.cpp:987): the item has a UCC cube texture mesh.</summary>
+    public bool HasCubeTextureMesh(int id) => Row(id)?.Ucc == true;
+
     bool? pieceTabOn;
 
     /// <summary>The inventory tab of an item (CItemData::FUN_14053e530); 7 when the item is unknown (Unk_Inventory::FUN_140a61870).

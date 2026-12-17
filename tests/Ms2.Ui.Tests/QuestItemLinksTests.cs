@@ -111,4 +111,62 @@ public class QuestItemLinksTests
         Assert.That(ItemTooltip.QuestItemLinks(t, c, Item.Create(new ItemData { Id = 1 }, 1)), Is.Empty);
         Assert.That(ItemTooltip.QuestItemLinks(null, c, item), Is.Empty);
     }
+
+    [Test]
+    public void DirectQuestItemStateMatchesLinksWithoutAllocating()
+    {
+        var t = Table();
+        var c = new Ctx();
+        c.Records[2] = new QuestRecord(2, 1, 0, 0, 0, false, false);
+        c.Records[3] = new QuestRecord(3, 2, 0, 0, 0, true, false);
+        c.Records[4] = new QuestRecord(4, 2, 0, 0, 0, true, false);
+        c.Tags["on"] = new TermTag(0, long.MaxValue, false);
+        var item = Item.Create(new ItemData { Id = ItemId }, 1);
+        var unrelated = Item.Create(new ItemData { Id = 1 }, 1);
+
+        Assert.That(ItemTooltip.QuestItemState(t, c, item), Is.EqualTo(1));         // in-progress beats can-start
+        c.Records[2] = new QuestRecord(2, 2, 0, 0, 0, true, false);
+        Assert.That(ItemTooltip.QuestItemState(t, c, item), Is.EqualTo(0));         // can-start remains (1, 4, 7, 9, 10)
+        Assert.That(ItemTooltip.QuestItemState(t, c, unrelated), Is.EqualTo(4));    // no quest references item 1
+        Assert.That(ItemTooltip.QuestItemState(null, c, item), Is.EqualTo(4));
+
+        // Hot path (ASSlot::SetItemQuestMark on every bag slot): 0 B allocated per call
+        for (int i = 0; i < 8; i++)
+        {
+            ItemTooltip.QuestItemState(t, c, item);
+            ItemTooltip.QuestItemState(t, c, unrelated);
+        }
+        long alloc = Alloc.Least(() =>
+        {
+            for (int i = 0; i < 100; i++)
+            {
+                ItemTooltip.QuestItemState(t, c, item);
+                ItemTooltip.QuestItemState(t, c, unrelated);
+            }
+        });
+        Assert.That(alloc, Is.EqualTo(0), "direct QuestItemState must not allocate");
+
+        // Lightweight cached-delegate overload used by HudScene.ItemQuestMark (0 B even without IQuestContext)
+        Func<int, int?> stateReader = id => c.Records.TryGetValue(id, out var r) ? r.State : null;
+        Func<string, bool> tagReader = name => c.Tags.ContainsKey(name);
+        Assert.That(ItemTooltip.QuestItemState(t, stateReader, tagReader, c.JobGroup, item), Is.EqualTo(0));
+        c.Records[2] = new QuestRecord(2, 1, 0, 0, 0, false, false);
+        Assert.That(ItemTooltip.QuestItemState(t, stateReader, tagReader, c.JobGroup, item), Is.EqualTo(1));
+        Assert.That(ItemTooltip.QuestItemState(t, stateReader, tagReader, c.JobGroup, unrelated), Is.EqualTo(4));
+        Assert.That(ItemTooltip.QuestItemState(null, stateReader, tagReader, c.JobGroup, item), Is.EqualTo(4));
+        for (int i = 0; i < 8; i++)
+        {
+            ItemTooltip.QuestItemState(t, stateReader, tagReader, c.JobGroup, item);
+            ItemTooltip.QuestItemState(t, stateReader, tagReader, c.JobGroup, unrelated);
+        }
+        long readerAlloc = Alloc.Least(() =>
+        {
+            for (int i = 0; i < 100; i++)
+            {
+                ItemTooltip.QuestItemState(t, stateReader, tagReader, c.JobGroup, item);
+                ItemTooltip.QuestItemState(t, stateReader, tagReader, c.JobGroup, unrelated);
+            }
+        });
+        Assert.That(readerAlloc, Is.EqualTo(0), "delegate QuestItemState must not allocate");
+    }
 }

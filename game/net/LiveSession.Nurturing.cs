@@ -47,7 +47,7 @@ public partial class LiveSession
         bool termRunning = !string.IsNullOrEmpty(tag) && TermTagStore.Instance.Running(tag) != null;
         bool ownHome = CubeMap.Owner == OwnAccountId;
         var tables = CaptionTables();
-        bool hasFeed = NurturingState.HasUsableFeedItem(Items, tables.Items, CharacterId, ServerTime);
+        bool hasFeed = NurturingState.HasUsableFeedItem(Items, tables.Items, CharacterId, ServerTime, OwnItemUsePc());
         var rec = NurturingRecords;
         int eaten = rec?.Eaten.Count ?? 0;
         int played = rec?.Played.Count ?? 0;

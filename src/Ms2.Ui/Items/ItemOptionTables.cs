@@ -132,8 +132,14 @@ public sealed class ItemOptionTables
     /// s_word_stat_wap_u_v ("Min Attack {0}", "Max Attack {0}", commonstringtable.cpp:2841-2842); the rest are the option's name.</summary>
     static string TextKey(string option) => option switch { "wapmin" => "wap_d", "wapmax" => "wap_u", _ => option };
 
+    /// <summary>The common-string key of a stat's name in a pack without statStringTable.xml (GMS2):
+    /// GMS2_64 @0x1404789b0 maps both wapmin (0x1b @0x140479f35) and wapmax (0x1c @0x140479ffd) to common string 0x4bd
+    /// (s_word_stat_wap, "Weapon Attack"); every other stat uses s_word_stat_&lt;option&gt;.</summary>
+    public static string FallbackStatNameKey(string option) =>
+        option is "wapmin" or "wapmax" ? "s_word_stat_wap" : "s_word_stat_" + option;
+
     /// <summary>The value format texts of <see cref="DefaultStats"/> by valueStringID (1000 + stat id), from the common strings.
-    /// The name texts (s_word_stat_&lt;option&gt;) of wapmin and wapmax have no key of their own and stay empty (STILL-OPEN).</summary>
+    /// Name texts use <see cref="FallbackStatNameKey"/>.</summary>
     public static void FallbackStatTexts(Dictionary<string, string> common, Dictionary<string, string> valueNames)
     {
         for (int i = 0; i < DefaultStats.Length; i++)

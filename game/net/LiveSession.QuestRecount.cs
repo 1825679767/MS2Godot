@@ -75,7 +75,7 @@ public partial class LiveSession
         {
             case 3: case 4:
                 if (ItemDataOf(0) == null && itemData == null) return 0;    // FUN_14053f870: no item data, no count
-                return Ms2.Ui.Items.InventoryCount.ById(Items.All, itemData, (int)c.FirstCode, 0, CharacterId, ServerTime);
+                return Ms2.Ui.Items.InventoryCount.ById(Items.All, itemData, (int)c.FirstCode, 0, CharacterId, ServerTime, OwnItemUsePc());
             case 0x49: return Me.Meso;
             case 0xad: return QuestBook.WornCount(c.Ids, Me.Equips, Me.Outfit2);
             default: return 0;

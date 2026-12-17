@@ -186,13 +186,15 @@ public sealed class ItemBook {
         return n;
     }
     /// <summary>Unk_Inventory::FUN_140a5f180 (inventory.cpp:782-803), what HasItemCount (:731) compares: the summed count
-    /// of the items with <paramref name="id"/> in the item's tab, of any rarity when <paramref name="rarity"/> is 0. An
-    /// item lives only in its own tab here, so every tab is walked. STILL-OPEN: the client skips the items the player
-    /// cannot use (CanUseItem, :798). 0 B.</summary>
+    /// of the items with <paramref name="id"/> in the item's tab, of any rarity when <paramref name="rarity"/> is 0, skipping
+    /// items the player cannot use (<see cref="CanUseItem"/>, PC::CanUseItem :798). An item lives only in its own tab here, so
+    /// every tab is walked. 0 B.</summary>
     public int CountById(int id, int rarity) {
         if (id == 0) return 0;
         int n = 0;
-        foreach (var it in items.Values) if (it.Id == id && (rarity == 0 || it.Rarity == rarity)) n += it.Amount;
+        var canUse = CanUseItem;
+        foreach (var it in items.Values)
+            if (it.Id == id && (rarity == 0 || it.Rarity == rarity) && (canUse == null || canUse(it))) n += it.Amount;
         return n;
     }
     /// <summary>Unk_Inventory::FUN_140a60c20 (inventory.cpp:1023-1034), CGuideConditionCountItem's count: the items (not their
@@ -243,6 +245,10 @@ public sealed class ItemBook {
     public Func<int?> SelectedTab { get; set; }
     /// <summary>The item's max stack (CItemData property slotMax, CItem::GetSlotMax). Without it an Amount is stored as sent.</summary>
     public Func<int, uint> MaxStackOf { get; set; }
+    /// <summary>CItemData::HasCubeTextureMesh (itemdata.cpp:987) for <see cref="InventoryView.StackRoom"/> (inventory.cpp:915).</summary>
+    public Func<int, bool> HasCubeTextureMesh { get; set; }
+    /// <summary>PC::CanUseItem (pc.cpp:4683) for <see cref="CountById"/> (inventory.cpp:798); null counts all matching items.</summary>
+    public Func<EquipItem, bool> CanUseItem { get; set; }
     /// <summary>The base slot count of a tab (FUN_140a66510). Without it the slot range and the shrink of SetExtraSlots are not enforced.</summary>
     public Func<int, int> BaseSlots { get; set; }
     /// <summary>The tabs: the KMS2 client's 15 categories (0-14) and the GMS2 survival tab (<see cref="SurvivalTab"/>).</summary>

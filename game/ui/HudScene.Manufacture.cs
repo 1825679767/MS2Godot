@@ -100,7 +100,7 @@ public partial class HudScene
             TalkWindow = () => World.NpcTalk.Current is { } talk ? (talk.LowerCutGlobalY, talk.IllustGlobalX) : null,
             PlaySystemSound = Ms2.Ui.UiSound.PlayName,
             AbilityRate = type => live.OwnAbilityRate(type),
-            CountById = (id, rarity) => Ms2.Ui.Items.InventoryCount.ById(live.Items.All, t.Items, id, rarity, live.CharacterId, MasteryNow()),
+            CountById = (id, rarity) => Ms2.Ui.Items.InventoryCount.ById(live.Items.All, t.Items, id, rarity, live.CharacterId, MasteryNow(), live.OwnItemUsePc()),
             CountByTag = (tag, rarity) => Ms2.Ui.Shop.ShopController.CountItemsByTag(live.Items.All, t.Items, tag, item => itemUse?.Error(item) ?? 11, rarity),
             HasMerat = cost => hudModel.HasLocalPlayer && Ms2.Ui.Shop.CurrencyWallet.Merat(hudModel.Player) >= cost,
             HasRedMerat = cost => hudModel.HasLocalPlayer && hudModel.Player.RedMerat >= cost,

@@ -142,7 +142,7 @@ public partial class HudScene
             Meso = () => hudModel.HasLocalPlayer ? hudModel.Player.Mesos : 0,
             HasMerat = price => hudModel.HasLocalPlayer && hudModel.Player.Merats + hudModel.Player.RedMerat >= price,
             LackMerat = () => SmartPushNotices.ShowLackMeratAsk(),
-            ItemCount = id => Ms2.Ui.Items.InventoryCount.ById(live.Items.All, tables.Items, id, 0, live.CharacterId, MasteryNow()),
+            ItemCount = id => Ms2.Ui.Items.InventoryCount.ById(live.Items.All, tables.Items, id, 0, live.CharacterId, MasteryNow(), live.OwnItemUsePc()),
             CubeMessage = code => MessageBoxData.CommonByKey(Ms2.Ui.BuildNotice.TextKey(code)) ?? "",
             Checker = homeNameChecker ??= Ms2.Formats.Text.BanTextChecker.FromPacks(assets.Packs, assets.Language),
             UpdateBoxError = text => MessageBoxQueue.Layer?.UpdateErrorMessage(text),

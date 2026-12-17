@@ -51,7 +51,7 @@ public partial class HudScene
         if (id == 0 || live == null) return null;
         var table = hudModel.Tables.Items;
         // CPetInventory::FindUsableItemById (petmanager.cpp:252) skips what PC::CanUseItem refuses, then FUN_140a5e2e0 (inventory.cpp:663) does the same
-        var found = Ms2.Ui.Items.InventoryCount.FirstByIdPetBagFirst(live.Pets.Inventory?.All, live.Items.All, table, id, live.CharacterId, live.ServerTime);
+        var found = Ms2.Ui.Items.InventoryCount.FirstByIdPetBagFirst(live.Pets.Inventory?.All, live.Items.All, table, id, live.CharacterId, live.ServerTime, live.OwnItemUsePc());
         return found != null ? InventoryController.ToItem(found, table) : null;
     }
 
@@ -60,7 +60,7 @@ public partial class HudScene
     {
         if (live == null) return 0;
         // CPetInventory::GetItemCount (petmanager.cpp:396) skips what PC::CanUseItem refuses, as FUN_140a5f180 does (inventory.cpp:798)
-        return Ms2.Ui.Items.InventoryCount.ByIdWithPetBag(live.Pets.Inventory?.All, live.Items.All, hudModel.Tables.Items, id, live.CharacterId, live.ServerTime);
+        return Ms2.Ui.Items.InventoryCount.ByIdWithPetBag(live.Pets.Inventory?.All, live.Items.All, hudModel.Tables.Items, id, live.CharacterId, live.ServerTime, live.OwnItemUsePc());
     }
 
     internal bool OpenItemAutoUseScripted() => OpenItemAutoUse() && ItemAutoUseOpen;

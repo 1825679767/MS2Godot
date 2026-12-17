@@ -70,6 +70,7 @@ public partial class HudScene : Ms2Godot.Net.IGuideHudState
             case 0x4ee6: OpenFishingBook(); return;
             case KeySettingSelectController.UiId: OpenKeySettingSelect(); return;
             case KeyboardGuideDialogController.UiId: OpenKeyboardGuide(); return;
+            case TimeRunEventDialogController.UiId: OpenTimeRun(); return;
             default: GameMenuToggle(id); return;
         }
     }

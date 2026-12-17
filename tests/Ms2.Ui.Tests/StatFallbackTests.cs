@@ -43,5 +43,30 @@ public class StatFallbackTests
         var t = Tables();
         Assert.That(t.StatValueText(27), Is.EqualTo("Min Attack {0}"));
         Assert.That(t.StatValueText(28), Is.EqualTo("Max Attack {0}"));
+        Assert.That(ItemOptionTables.FallbackStatNameKey("wapmin"), Is.EqualTo("s_word_stat_wap"));
+        Assert.That(ItemOptionTables.FallbackStatNameKey("wapmax"), Is.EqualTo("s_word_stat_wap"));
+        Assert.That(ItemOptionTables.FallbackStatNameKey("str"), Is.EqualTo("s_word_stat_str"));
+    }
+}
+
+[DataFixture]
+public class StatFallbackDataTests
+{
+    [Test]
+    [GameData]
+    public void WeaponMinAndMaxStatNamesAreNonEmptyOnBothDataSets()
+    {
+        // GMS2_64 @0x1404789b0 maps both wapmin (0x1b @0x140479f35) and wapmax (0x1c @0x140479ffd) to common string 0x4bd (s_word_stat_wap).
+        var packs = TestData.Packs(DataSets.Dir());
+        var tables = new GameTables(packs, "en");
+        Assert.That(tables.StatName(0x1b), Is.Not.Empty, "wapmin stat name");
+        Assert.That(tables.StatName(0x1c), Is.Not.Empty, "wapmax stat name");
+        if (Ms2.Formats.Pack.TablePath.Resolve(packs, "statstringtable.xml") == null)
+        {
+            string expected = tables.Common("s_word_stat_wap");
+            Assert.That(expected, Is.Not.Empty);
+            Assert.That(tables.StatName(0x1b), Is.EqualTo(expected));
+            Assert.That(tables.StatName(0x1c), Is.EqualTo(expected));
+        }
     }
 }

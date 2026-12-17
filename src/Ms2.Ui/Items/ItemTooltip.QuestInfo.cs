@@ -106,4 +106,63 @@ public sealed partial class ItemTooltip
         }
         return best switch { 2 => 0, 3 => 1, 1 => 2, _ => 4 };
     }
+
+    /// <summary>CQuestManager::FUN_1416ce6a0 (@0x1416ce6a0, questmanager_2.cpp:1280) directly from the quest table and
+    /// context without allocating a link list (0 B): 0 can start, 1 in progress, 2 complete, 4 none.</summary>
+    public static int QuestItemState(QuestTable table, IQuestContext quests, Item item)
+    {
+        if (table == null || quests == null || item == null) return 4;
+        int best = 0;
+        for (int kind = 0; kind < 2; kind++)
+        {
+            var ids = table.QuestIdsByKey((uint)item.ItemId, kind);
+            for (int i = 0; i < ids.Count; i++)
+            {
+                uint id = ids[i];
+                var d = table.Quest(id);
+                if (d == null || d.Locking) continue;
+                if (d.Schedule.Length != 0 && quests.TermTag(d.Schedule).Tag == null) continue;
+                if (d.Require.Job.Length != 0 && (quests.JobGroup is not int job || Array.IndexOf(d.Require.Job, job) < 0)) continue;
+                if (kind == 1 && item.Record?.HeaderFlagD4 == true) continue;
+                int state = 4;
+                var q = quests.Get((int)id);
+                if (q == null) state = 0;
+                else if (q.State == 2) { if (d.Repeat != 0) state = 0; }
+                else if (q.State == 1) state = 1;
+                int rank = state switch { 0 => 2, 1 => 3, 2 => 1, _ => 0 };
+                if (rank > best) best = rank;
+            }
+        }
+        return best switch { 2 => 0, 3 => 1, 1 => 2, _ => 4 };
+    }
+
+    /// <summary>CQuestManager::FUN_1416ce6a0 (@0x1416ce6a0, questmanager_2.cpp:1280) directly from lightweight cached
+    /// state readers without allocating a <see cref="IQuestContext"/>, <see cref="QuestRecord"/>, or <see cref="TermTag"/>
+    /// (0 B even on quest-linked slots): 0 can start, 1 in progress, 2 complete, 4 none.</summary>
+    public static int QuestItemState(QuestTable table, Func<int, int?> questState, Func<string, bool> termTagRunning, int? jobGroup, Item item)
+    {
+        if (table == null || questState == null || item == null) return 4;
+        int best = 0;
+        for (int kind = 0; kind < 2; kind++)
+        {
+            var ids = table.QuestIdsByKey((uint)item.ItemId, kind);
+            for (int i = 0; i < ids.Count; i++)
+            {
+                uint id = ids[i];
+                var d = table.Quest(id);
+                if (d == null || d.Locking) continue;
+                if (d.Schedule.Length != 0 && termTagRunning?.Invoke(d.Schedule) != true) continue;
+                if (d.Require.Job.Length != 0 && (jobGroup is not int job || Array.IndexOf(d.Require.Job, job) < 0)) continue;
+                if (kind == 1 && item.Record?.HeaderFlagD4 == true) continue;
+                int state = 4;
+                int? qs = questState((int)id);
+                if (qs == null) state = 0;
+                else if (qs == 2) { if (d.Repeat != 0) state = 0; }
+                else if (qs == 1) state = 1;
+                int rank = state switch { 0 => 2, 1 => 3, 2 => 1, _ => 0 };
+                if (rank > best) best = rank;
+            }
+        }
+        return best switch { 2 => 0, 3 => 1, 1 => 2, _ => 4 };
+    }
 }

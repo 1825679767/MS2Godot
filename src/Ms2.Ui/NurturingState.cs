@@ -24,9 +24,9 @@ public sealed class NurturingState : ICastingEventListener
     public const int SubEat = NurturingPetStates.SubEat, SubPlay = NurturingPetStates.SubPlay, SubGift = NurturingPetStates.SubGift;
 
     /// <summary>CNurturingCubeObject::FUN_14122bda0 (functioncubeobject.cpp:1951): Unk_Inventory::GetItemCountByTag(0x79, 0) &gt; 0,
-    /// counting only items usable by the local player (PC::CanUseItem -&gt; CItem::FUN_140528980 expiry and owner bind). Zero allocations.</summary>
-    public static bool HasUsableFeedItem(ItemBook items, ItemDataTable table, long characterId, long serverTime) =>
-        InventoryCount.ByTag(items, table, FeedItemTag, 0, characterId, serverTime) > 0;
+    /// counting only items usable by the local player (PC::CanUseItem). Zero allocations.</summary>
+    public static bool HasUsableFeedItem(ItemBook items, ItemDataTable table, long characterId, long serverTime, PcItemUse.Pc pc = null) =>
+        InventoryCount.ByTag(items, table, FeedItemTag, 0, characterId, serverTime, pc) > 0;
 
     readonly List<FunctionCubes.Cube> activeCubes = new();
     readonly List<string> sendIds = new();

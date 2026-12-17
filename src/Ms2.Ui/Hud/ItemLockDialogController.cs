@@ -16,10 +16,10 @@ public interface IItemLockSlotOwner
 /// The item lock window, UIItemLockDialog (client/ms2/uiitemlockdialog.cpp, UI id 0x4f08, type name "ItemLockDialog", movie
 /// uiitemlockdialog) with its ItemLockSlotBag of ItemLockSlots (itemlockslot.cpp), named "ItemLockDialog.%d". The state is
 /// <see cref="ItemLockBook"/> (CItemLockManager); this controller shows it and runs the dialog's own paths: the mode 0 send
-/// on load and on close, the lock / unlock buttons' confirm boxes, the tab change, and the drops.
-/// <para>STILL-OPEN: the dialog's tab control itself (SetTab on the movie: the movie's own tab buttons are not driven from
-/// here); UIInventoryDialog::UpdateButtonState / FUN_141999e00 after a load, close and tab change; RequestUnlockMissingItems
-/// per frame while the bag is hidden (the bag is never hidden here); vfunc_43 / vfunc_66 placement beside the inventory.</para>
+/// on load and on close, the lock / unlock buttons' confirm boxes, the tab change (note: SetTab @0x140f57f40 sets
+/// CItemLockManager::m_nTab only; uiitemlockdialog.swf drives its own m_tab and calls OnChangeTab), inventory button/flag
+/// sync on load, unload and tab change, placement beside the inventory (vfunc_43 / vfunc_66), per-frame missing-item
+/// unlock (vfunc_15), and the drops.
 /// </summary>
 public sealed class ItemLockDialogController : UiController, IDragSlotOwner, IItemLockSlotOwner
 {
@@ -67,8 +67,46 @@ public sealed class ItemLockDialogController : UiController, IDragSlotOwner, IIt
     /// <summary>Inventory UpdateButtonState + FUN_141999e00 (0x4e2d) after the load (OnLoadComplete @0x140f56b00) and the unload
     /// (vfunc_26 @0x140f57160, uiitemlockdialog.cpp:160-185).</summary>
     public event Action InventoryButtons;
+    /// <summary>Inventory FUN_141999e00 (0x4e2d, m_19c = 7) after a tab change while the inventory is open
+    /// (UIItemLockDialog::vfunc_28 OnChangeTab, uiitemlockdialog.cpp:260-262).</summary>
+    public event Action InventoryReset;
+    /// <summary>The inventory window (0x4e2d) when it is open (Unk_BreakDialog&lt;UIInventoryDialog&gt;(0x4e2d) and FUN_141924630), else null.</summary>
+    public Func<UiController> OpenInventory = () => null;
+    /// <summary>vfunc_66 (@0x140f578f0, uiitemlockdialog.cpp:269-287) with the inventory closed: the "openWindowPos" message to the inventory with this dialog's id (0x4f08).</summary>
+    public event Action<int> InventoryWindowPos;
 
     public ItemLockDialogController() { Unloaded += () => InventoryButtons?.Invoke(); }
+
+    /// <summary>UIItemLockDialog::vfunc_43 (@0x140f57ab0, uiitemlockdialog.cpp:307-330): with the inventory open, sits left of it
+    /// (its x minus this width, its y); else UIDialog's.</summary>
+    public override void Layout(double stageW, double stageH)
+    {
+        if (Host?.Entity != null && OpenInventory() is { } inv) { PlaceLeftOf(inv); return; }
+        base.Layout(stageW, stageH);
+    }
+
+    /// <summary>UIItemLockDialog::vfunc_66 (@0x140f578f0, uiitemlockdialog.cpp:269-287): with the inventory closed, sends
+    /// "openWindowPos" with this dialog's id (0x4f08). With it open, docking is <see cref="Layout"/>'s.</summary>
+    public void PlaceBesideInventory()
+    {
+        if (Host?.Entity == null || OpenInventory() != null) return;
+        InventoryWindowPos?.Invoke(UiId);
+    }
+
+    /// <summary>The inventory that "openWindowPos" opened (UIInventoryDialog::vfunc_66, uiinventorydialog.cpp:1569): places the
+    /// two side by side from this dialog's open position.</summary>
+    public void PlaceBesideOpenedInventory()
+    {
+        if (Host?.Entity == null || OpenInventory() is not { } inv) return;
+        PlaceSideBySide(this, OpenPosition(), inv);
+    }
+
+    /// <summary>UIItemLockDialog::vfunc_15 (@0x140f57c20, uiitemlockdialog.cpp:333-340): while the dialog is open (vfunc_55 == 0),
+    /// asks CItemLockManager::RequestUnlockMissingItems to remove any bag slot whose item left the inventory. 0 B steady-state.</summary>
+    public void Tick()
+    {
+        if (!IsClosed) Book?.RequestUnlockMissing();
+    }
 
     bool closing;
     object bagChild;
@@ -229,13 +267,14 @@ public sealed class ItemLockDialogController : UiController, IDragSlotOwner, IIt
         }
     }
 
-    /// <summary>OnChangeTab: with an item in the bag the bag is dropped (mode 0 send), then SetTab(tab). The client stores the
-    /// tab as given; the use mode only knows two tabs here, so any tab other than 1 (unlock) is the lock tab.</summary>
+    /// <summary>OnChangeTab (uiitemlockdialog.cpp:248-264): with an item in the bag the bag is dropped (mode 0 send), then
+    /// SetTab(mgr, tab) (m_nTab = tab) and the open inventory's FUN_141999e00 (m_19c = 7) refreshes the item seals.</summary>
     public void ChangeTab(int tab)
     {
         if (Book.HasLockedItem) { Book.SendReset(); BindItemBag(); }
         Book.Mode = (byte)(tab == 1 ? 1 : 0);
         UpdateLockButtons();
+        InventoryReset?.Invoke();
     }
 
     // ---- the slots (ItemLockSlot) ------------------------------------------------------------------------------------

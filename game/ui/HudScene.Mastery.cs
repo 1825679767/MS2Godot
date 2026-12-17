@@ -50,11 +50,11 @@ public partial class HudScene
                 World = () => hudModel,
                 CastingBar = CastingBar,
                 ItemCount = id => live == null ? 0 : Ms2.Ui.Items.InventoryCount.ById(live.Items.All, hudModel.Tables.Items, id, 0,
-                    live.CharacterId, MasteryNow()),
+                    live.CharacterId, MasteryNow(), live.OwnItemUsePc()),
                 ItemCountRank = (id, rank) => live == null ? 0 : Ms2.Ui.Items.InventoryCount.ById(live.Items.All, hudModel.Tables.Items, id, rank,
-                    live.CharacterId, MasteryNow()),
+                    live.CharacterId, MasteryNow(), live.OwnItemUsePc()),
                 ItemCountByTag = tag => live == null ? 0 : Ms2.Ui.Items.InventoryCount.ByTag(live.Items, hudModel.Tables.Items, tag, 0,
-                    live.CharacterId, MasteryNow()),   // FUN_140a5f7b0 (uimasterydialog.cpp:862): the items the character can use
+                    live.CharacterId, MasteryNow(), live.OwnItemUsePc()),   // FUN_140a5f7b0 (uimasterydialog.cpp:862): the items the character can use
                 IsQuestActive = id => live?.Quests.Get((int)id)?.State == 1,
                 WorldMapLink = (id, color) => MasteryQuestTable().Words.GetWorldMapLink(id, color),
                 AbilityRate = type => live?.OwnAbilityRate(type) ?? 0f,

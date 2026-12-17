@@ -952,8 +952,8 @@ public partial class LiveSession : Node
     public event Action<BossKillNotice> BossKillNoticed;
     /// <summary>AppendMessageAssistBonus (UIMessengerBrowser::FUN_141a22fc0): the field boss assist line for the chat log.</summary>
     public event Action<BossAssistNotice> BossAssistNoticed;
-    /// <summary>ItemUse mode 4 named a dialog to open (the item function's notifyDlg, e.g. "TimeRunEventDialog"); the dialog's own
-    /// show (FUN_141924680) is the subscriber's. STILL-OPEN: no subscriber yet.</summary>
+    /// <summary>ItemUse mode 4 named a dialog to open (the item function's notifyDlg, e.g. "TimeRunEventDialog"); the HUD
+    /// opens it by type name (Unk_GaGetUIByName&lt;UIDialog&gt;(notifyDlg)->FUN_141924680, scenestategame.cpp:8629-8630).</summary>
     public event Action<string> ItemNotifyDialog;
 
     /// <summary>CSceneStateGame::OnItemUse mode 4 (scenestategame.cpp:8627): the item's function notifyDlg names a dialog to open; else its notifyMsg
@@ -2522,8 +2522,10 @@ public partial class LiveSession : Node
             ItemReader.Known ??= id => { try { return Kinds().Known(id); } catch { return true; } };   // data unavailable: read every id
             Items.TabOf = id => { try { return Kinds().TabOf(id); } catch { return 7; } };
             Items.BaseSlots ??= BaseSlotTable();
-            if (Inventory == null) { Inventory = new InventoryView(Items); Inventory.RequestSort = (tab, stack) => Send(new ItemInventorySortRequest((byte) tab, stack)); Inventory.RequestMove = (uid, slot) => Send(new ItemInventoryMoveRequest(uid, slot)); Inventory.RequestEquip = (uid, slot, mode) => Send(new ItemEquipRequest(uid, slot, mode)); Inventory.RequestUnequip = uid => Send(new ItemUnequipRequest(uid)); Inventory.RequestSwapEquip = (uid, slot) => Send(new ItemSwapEquipRequest(uid, slot)); Inventory.RequestEquipGem = (uid, slot) => Send(new GemEquipRequest(uid, slot)); Inventory.RequestUnequipGem = slot => Send(new GemUnequipRequest(slot)); Inventory.RequestUse = (uid, arg) => Send(new ItemUseRequest(uid, arg)); Inventory.RequestDrop = (uid, n) => Send(new ItemInventoryDropRequest(uid, n)); Inventory.RequestDestroy = uid => Send(new ItemInventoryDestroyRequest(uid)); Inventory.RequestExpand = tab => Send(new ItemInventoryExpandRequest((byte) tab)); Inventory.ServerTime = () => GameSession?.ServerTime ?? 0; Inventory.CharacterId = () => CharacterId; }
+            if (Inventory == null) { Inventory = new InventoryView(Items); Inventory.RequestSort = (tab, stack) => Send(new ItemInventorySortRequest((byte) tab, stack)); Inventory.RequestMove = (uid, slot) => Send(new ItemInventoryMoveRequest(uid, slot)); Inventory.RequestEquip = (uid, slot, mode) => Send(new ItemEquipRequest(uid, slot, mode)); Inventory.RequestUnequip = uid => Send(new ItemUnequipRequest(uid)); Inventory.RequestSwapEquip = (uid, slot) => Send(new ItemSwapEquipRequest(uid, slot)); Inventory.RequestEquipGem = (uid, slot) => Send(new GemEquipRequest(uid, slot)); Inventory.RequestUnequipGem = slot => Send(new GemUnequipRequest(slot)); Inventory.RequestUse = (uid, arg) => Send(new ItemUseRequest(uid, arg)); Inventory.RequestDrop = (uid, n) => Send(new ItemInventoryDropRequest(uid, n)); Inventory.RequestDestroy = uid => Send(new ItemInventoryDestroyRequest(uid)); Inventory.RequestExpand = tab => Send(new ItemInventoryExpandRequest((byte) tab)); Inventory.ServerTime = () => GameSession?.ServerTime ?? 0; Inventory.CharacterId = () => CharacterId; Inventory.CanUseItem = CanUseOwnItem; }
             Items.MaxStackOf = id => { try { return Kinds().SlotMax(id); } catch { return uint.MaxValue; } };
+            Items.HasCubeTextureMesh = id => { try { return Kinds().HasCubeTextureMesh(id); } catch { return false; } };
+            Items.CanUseItem = CanUseOwnItem;
             StartGuide();   // before the early packets: the guide record (0x89) is among them
             // what the server sent before the field enter, in arrival order, through the read loop's handler (no HUD exists yet):
             // the adventure level, quest, item, trophy, title and key table loads among them

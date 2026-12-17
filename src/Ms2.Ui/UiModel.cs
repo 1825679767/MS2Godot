@@ -292,7 +292,7 @@ public sealed class UiModel
     /// <summary>The item slot bindings by name (CreateItemInfoSlot's Unk_NotifyContext::RegisterBinding), which every
     /// movie of the model reads through <see cref="UiController.GetBinding"/>.</summary>
     public readonly Dictionary<string, Items.ItemInfoSlot> ItemSlots = new();
-    /// <summary>The look-ups item slots need from tables not ported yet (<see cref="Items.ItemSlot.Sources"/>).</summary>
+    /// <summary>Host look-ups and overrides for item slot badges and state (<see cref="Items.ItemSlot.Sources"/>).</summary>
     public Items.ItemSlot.Sources ItemSlotSources;
     /// <summary>WorldService::GetLocalPlayer is set: a field with the player's character. A model over another's local
     /// player reads (and sets) that model's answer, as the client asks WorldService at each use.</summary>

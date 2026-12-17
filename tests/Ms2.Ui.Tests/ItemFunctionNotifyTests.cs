@@ -1,4 +1,6 @@
 using System.Xml.Linq;
+using Ms2.Ui.Guide;
+using Ms2.Ui.Hud;
 using Ms2.Ui.Items;
 using NUnit.Framework;
 
@@ -24,5 +26,15 @@ public class ItemFunctionNotifyTests
     {
         var i = Item(parameter);
         Assert.That((i.NotifyMsg, i.NotifyDlg), Is.EqualTo(("", "")));
+    }
+
+    [Test]
+    public void TimeRunNotifyDialogResolvesInDialogNamesTable()
+    {
+        // CSceneStateGame::OnItemUse mode 4 (scenestategame.cpp:8629-8630): Unk_GaGetUIByName<UIDialog>(notifyDlg)->FUN_141924680()
+        var d = Item("<v questID='89000211' notifyDlg=\"TimeRunEventDialog\"/>");
+        Assert.That(GuideDialogNames.IdByName.TryGetValue(d.NotifyDlg, out int uiId), Is.True);
+        Assert.That(uiId, Is.EqualTo(TimeRunEventDialogController.UiId));
+        Assert.That(GuideDialogNames.ById[TimeRunEventDialogController.UiId], Is.EqualTo("TimeRunEventDialog"));
     }
 }

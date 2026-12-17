@@ -242,10 +242,11 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         Func<long> serverTime = null,
         Func<FameBook> fame = null,
         FameTable fameTable = null,
-        Func<int, long, string> stringTableText = null)
+        Func<int, long, string> stringTableText = null,
+        Func<Ms2.Ui.Hud.PcItemUse.Pc> usePc = null)
     {
         // FUN_140a5f180(id, rank) (uishopdialog.cpp:866, :2126): the items the character can use (PC::CanUseItem), any rarity when rank is 0
-        ItemCount = (id, rank) => InventoryCount.ById(items?.Invoke(), itemTable, id, rank, characterId?.Invoke() ?? 0, serverTime?.Invoke() ?? 0);
+        ItemCount = (id, rank) => InventoryCount.ById(items?.Invoke(), itemTable, id, rank, characterId?.Invoke() ?? 0, serverTime?.Invoke() ?? 0, usePc?.Invoke());
         ItemTagCount = tag => CountItemsByTag(items?.Invoke(), itemTable, tag, itemUseError);
         GuildFund = () => guilds?.Invoke()?.Info?.Fund ?? 0;
         IsInGuild = () => guilds?.Invoke()?.InGuild ?? false;

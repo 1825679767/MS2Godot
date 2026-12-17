@@ -8,9 +8,8 @@ namespace Ms2.Ui;
 /// collect item group events (CGameEventValueCollectItemGroup::GetAll), the character's user value 0x898 of an event (attend list 0, under the
 /// event id; above 0 once the reward is received), the bag's item counts and the worn equipment. The condition rules are the client's:
 /// HasItem (@0x140be86c0) and IsComplete (@0x140be8790) on the event's condition map; OnReceive (@0x140be8ba0) sends EventReward mode 0x13
-/// once a second per SendPacketThrottled key 0x13.
-/// STILL-OPEN: the client's bag count skips the items the player cannot use (Unk_Inventory::GetItemCountByFilter, CanUseItem), see
-/// <see cref="ItemBook.CountById"/>; the worn check reads the worn equipment and gems here.
+/// once a second per SendPacketThrottled key 0x13. The bag count skips items the player cannot use
+/// (Unk_Inventory::GetItemCountByFilter, PC::CanUseItem); the worn check reads the worn equipment and gems here.
 /// </summary>
 public sealed class CollectItemGroupBoard
 {

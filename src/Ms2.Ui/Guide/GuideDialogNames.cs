@@ -56,6 +56,7 @@ public static class GuideDialogNames
         [0x4ee6] = "FishingBookDialog",
         [KeySettingSelectController.UiId] = "KeySettingSelectDialog",
         [KeyboardGuideDialogController.UiId] = "KeyboardGuideDialog",
+        [TimeRunEventDialogController.UiId] = "TimeRunEventDialog",
     };
 
     public static readonly Dictionary<string, int> IdByName = Build();

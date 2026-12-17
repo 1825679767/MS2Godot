@@ -13,8 +13,8 @@ namespace Ms2.Ui.Hud;
 /// the item the scroll makes from it (the row's ResultItemID with the item's look); onOk asks for the row's ScrollCount, and
 /// the yes sends ItemExtractionScroll; GlamourAnvil answers with the made item's look and the item's tries left, then closes.
 /// <para>STILL-OPEN: a drag source that is not an inventory slot (the client casts any MS2DragSlot to InvenSlot; only
-/// inventory slots count here). The inventory's seal of items without tries (ASItemSlot mode 4, asitemslot.cpp:1208) is not
-/// ported for any of the inventory's modes.</para>
+/// inventory slots count here). The inventory's seal of items without tries (ASItemSlot mode 4, asitemslot.cpp:1208) is
+/// handled by <see cref="InventoryController.Sealed"/>.</para>
 /// </summary>
 public sealed class ItemExtractionScrollDialogController : UiController, IDragSlotOwner
 {

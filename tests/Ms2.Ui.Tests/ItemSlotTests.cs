@@ -188,7 +188,158 @@ public class ItemSlotTests
     {
         var model = NewModel();
         var item = Item.Create(model.Tables.Items, 20300327, 0);
-        Assert.Throws<NotImplementedException>(() => ItemSlot.Build(new(), item, false, 0x11 | 0x80, model));
+        Assert.Throws<NotImplementedException>(() => ItemSlot.Build(new(), item, false, 0x11 | 0x200, model));
+    }
+
+    [Test]
+    [GameData]
+    public void Flag0x80SetsSlotHintString()
+    {
+        // ASSlot::FUN_1409c3860 flag 0x80 -> SetSlotHintString(Name_14021c050(pItem->FUN_140526c30())) (asitemslot.cpp:982, :1360)
+        var model = NewModel();
+        var tables = model.Tables;
+        var gear = Item.Create(tables.Items, 13100313, 0);
+        Assert.That(gear, Is.Not.Null);
+        int expectedSlot = gear.Data.EquipSubtype is 0x1f or 0x22
+            ? 5
+            : tables.ItemModels.Get(gear.Data.ItemPreset)?.FirstSlotType ?? 0;
+        string expectedHint = ItemModelTable.SlotName(expectedSlot);
+        Assert.That(expectedHint, Is.Not.Empty);
+        Assert.That(Slot(model, gear, 0x11 | 0x80)["slotHint"], Is.EqualTo(expectedHint));
+        Assert.That(Slot(model, gear, 0x11).ContainsKey("slotHint"), Is.False);
+
+        // One-handed weapon subtype 0x1f / 0x22: defaults to RH (5) per CItem::FUN_140523c40 (item.cpp:2782-2783), or worn hand when set
+        var oneHand = tables.Items.Get(13100313)?.EquipSubtype is 0x1f or 0x22
+            ? gear
+            : Enumerable.Range(13100001, 500).Select(tables.Items.Get)
+                .FirstOrDefault(d => d != null && d.EquipSubtype is 0x1f or 0x22) is { } ohData
+                ? Item.Create(ohData, 0) : null;
+        if (oneHand != null)
+        {
+            Assert.That(Slot(model, oneHand, 0x80)["slotHint"], Is.EqualTo("RH"));
+            oneHand.Record = new Ms2.Net.Packets.EquipItem { Id = oneHand.ItemId, Slot = Ms2.Net.Packets.EquipSlot.LH };
+            Assert.That(Slot(model, oneHand, 0x80)["slotHint"], Is.EqualTo("LH"));
+        }
+
+        // Non-equipment has no equip slot -> ""
+        var stack = Item.Create(tables.Items, 20300327, 0);
+        Assert.That(Slot(model, stack, 0x80)["slotHint"], Is.EqualTo(""));
+
+        // Sweep across real equipment items: all unworn 0x1f/0x22 weapons yield "RH", and wearable gear across subtypes yields valid non-empty slot names
+        int oneHandChecked = 0, subtypesChecked = 0;
+        var seenSubtypes = new HashSet<int>();
+        foreach (int id in ItemFunctionSweepTests.ItemIds(Packs()))
+        {
+            var d = tables.Items.Get(id);
+            if (d == null || !d.IsEquip) continue;
+            if (d.EquipSubtype is 0x1f or 0x22)
+            {
+                var oh = Item.Create(d, 0);
+                Assert.That(ItemSlot.SlotHint(oh, model), Is.EqualTo("RH"), $"one-hand weapon {id} (subtype 0x{d.EquipSubtype:x})");
+                oneHandChecked++;
+            }
+            else if (seenSubtypes.Add(d.EquipSubtype))
+            {
+                int slotType = tables.ItemModels.Get(d.ItemPreset)?.FirstSlotType ?? 0;
+                if (slotType != 0)
+                {
+                    string hint = (string)Slot(model, Item.Create(d, 0), 0x80)["slotHint"];
+                    Assert.That(hint, Is.EqualTo(ItemModelTable.SlotName(slotType)), $"equip {id} (subtype 0x{d.EquipSubtype:x})");
+                    Assert.That(hint, Is.Not.Empty);
+                    subtypesChecked++;
+                }
+            }
+        }
+        Assert.That(oneHandChecked, Is.GreaterThan(0), "swept one-hand weapons (0x1f/0x22)");
+        Assert.That(subtypesChecked, Is.GreaterThan(5), "swept wearable gear subtypes");
+        TestContext.Out.WriteLine($"slotHint sweep: {oneHandChecked} one-hand weapons, {subtypesChecked} equip subtypes");
+    }
+
+    [Test]
+    [GameData]
+    public void GemstoneAndLapenshardLevelsPopulateEnchantFromTables()
+    {
+        // ASSlot::SetGemstoneLevel (@0x1409c3040, asitemslot.cpp:1112) & SetLapenshardLevel (@0x1409c30f0, :1123):
+        // FUN_1409c48f0("enchant", ushort level) whenever level != 0, for both Build and BuildById.
+        var model = NewModel();
+        var tables = model.Tables;
+        int checkedGems = 0;
+        foreach (int id in tables.GemstoneUpgrades.ItemIds)
+        {
+            int level = tables.GemstoneUpgrades.Level(id);
+            var item = Item.Create(tables.Items, id, 0);
+            if (item == null || !item.Data.IsGemstone) continue;
+            var s = Slot(model, item, 0x1);
+            var byId = new List<(string, object)>();
+            Assert.That(ItemSlot.BuildById(byId, id, item.Rarity, 1, model), Is.True);
+            var byIdMap = new Dictionary<string, object>();
+            foreach (var (k, v) in byId) byIdMap[k] = v;
+            if ((ushort)level != 0)
+            {
+                Assert.That(s["enchant"], Is.EqualTo((ushort)level), $"gemstone {id} Build");
+                Assert.That(byIdMap["enchant"], Is.EqualTo((ushort)level), $"gemstone {id} BuildById");
+            }
+            else
+            {
+                Assert.That(s.ContainsKey("enchant"), Is.False, $"gemstone {id} level 0");
+            }
+            checkedGems++;
+        }
+        Assert.That(checkedGems, Is.GreaterThan(0), "at least one gemstone checked");
+
+        int checkedLapens = 0;
+        foreach (int id in tables.Lapenshards.ItemIds())
+        {
+            int level = tables.Lapenshards.Level(id);
+            var item = Item.Create(tables.Items, id, 0);
+            if (item == null || !item.Data.IsLapenshard) continue;
+            var s = Slot(model, item, 0x1);
+            var byId = new List<(string, object)>();
+            Assert.That(ItemSlot.BuildById(byId, id, item.Rarity, 1, model), Is.True);
+            var byIdMap = new Dictionary<string, object>();
+            foreach (var (k, v) in byId) byIdMap[k] = v;
+            if ((ushort)level != 0)
+            {
+                Assert.That(s["enchant"], Is.EqualTo((ushort)level), $"lapenshard {id} Build");
+                Assert.That(byIdMap["enchant"], Is.EqualTo((ushort)level), $"lapenshard {id} BuildById");
+            }
+            else
+            {
+                Assert.That(s.ContainsKey("enchant"), Is.False, $"lapenshard {id} level 0");
+            }
+            checkedLapens++;
+        }
+        Assert.That(checkedLapens, Is.GreaterThan(0), "at least one lapenshard checked");
+        TestContext.Out.WriteLine($"checked {checkedGems} gemstones, {checkedLapens} lapenshards");
+    }
+
+    [Test]
+    [GameData]
+    public void QuestMarkFallsBackToModelLinksAndUsesDirectStateWithoutAllocating()
+    {
+        // ASSlot::SetItemQuestMark (@0x1409c3430, asitemslot.cpp:1175) -> CQuestManager::FUN_1416ce6a0 (questmanager_2.cpp:1280)
+        var model = NewModel();
+        var item = Item.Create(model.Tables.Items, 20300327, 0);
+
+        // Fallback via UiModel.QuestItemLinks when ItemSlotSources.QuestMark is null
+        model.QuestItemLinks = _ => new[] { new QuestItemLink(1, 0, 0) };
+        var beginSlot = Slot(model, item, 0x4000);
+        Assert.That(beginSlot["questBeginAble"], Is.EqualTo(1));
+        Assert.That(beginSlot.ContainsKey("questProgress"), Is.False);
+
+        model.QuestItemLinks = _ => new[] { new QuestItemLink(1, 0, 0), new QuestItemLink(2, 1, 0) };
+        var progressSlot = Slot(model, item, 0x4000);
+        Assert.That(progressSlot["questProgress"], Is.EqualTo(1));
+        Assert.That(progressSlot.ContainsKey("questBeginAble"), Is.False);
+
+        model.QuestItemLinks = _ => new[] { new QuestItemLink(1, 2, 0) };
+        var completeSlot = Slot(model, item, 0x4000);
+        Assert.That(completeSlot.ContainsKey("questBeginAble") || completeSlot.ContainsKey("questProgress"), Is.False);
+
+        // Explicit Sources.QuestMark takes precedence
+        var list = new List<(string, object)>();
+        ItemSlot.Build(list, item, true, 0x4000, model, new ItemSlot.Sources { QuestMark = _ => 0 });
+        Assert.That(list.Exists(p => p.Item1 == "questBeginAble" && Equals(p.Item2, 1)), Is.True);
     }
 
     [Test, GameData]
