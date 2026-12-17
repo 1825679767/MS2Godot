@@ -45,6 +45,18 @@ public partial class LiveSession
         return rideeFieldUse;
     }
 
+    /// <summary>WorldService::FUN_141bcb210 (worldservice_1.cpp:5476-5484): no mount where the house's permission 5 applies to the
+    /// own pc (CubeMapInformationService::FUN_1410c3cd0(5), <see cref="Ms2.Net.CubeMapInfo.PermissionApplies"/>), else the
+    /// field's useRidee.</summary>
+    bool RideeMapAllows() => FieldUsesRidee() && !HouseForbidsRidee();
+
+    /// <summary>FUN_141bcb210's house part: the cube map's permission 5 holds for the own pc.</summary>
+    bool HouseForbidsRidee() =>
+        CubeMap.PermissionApplies(RideeHousePermission, OwnAccountId, player != null && IsInstanceValid(player), Party.IsMemberByAccountId);
+
+    /// <summary>The house permission kind FUN_141bcb210 tests (FUN_1410c3cd0(5)).</summary>
+    public const int RideeHousePermission = 5;
+
     /// <summary>The current field's &lt;ui useEPSkill&gt; (CFieldData m_nA4, default 1), which Ridee::UpdateRunEffects reads
     /// (ridee.cpp:752); no field or unreadable field data reads the default.</summary>
     bool FieldUsesEp()
@@ -72,9 +84,9 @@ public partial class LiveSession
     /// MyPC::UseRideeItem (@0x14152ba80, mypc.cpp:4627) for the item <paramref name="uid"/>: CanUseItem
     /// (unit_140d1ae30_itemfunctiondispatch.cpp:430-490: cooldown, usable/expired, PC bang, VIP, wedding, level, job, gender,
     /// owner bind), FUN_1415271e0 (mypc.cpp:4946-4959: water check against enableSwim, battle/object type, and event buff type 3),
-    /// then <see cref="RideItemUse.Decide"/>.
-    /// STILL-OPEN: the kept mount action (m_spB00) is not kept here; FUN_141bcb210's cube map flag 5 (a house's permission)
-    /// is taken as off.
+    /// then <see cref="RideItemUse.Decide"/>. The kept ride-on action (m_spB00, <see cref="OwnRideAction"/>) of a type other than
+    /// 1 (UseItem) refuses first (mypc.cpp:4629-4633), and FUN_141bcb210 (worldservice_1.cpp:5476-5484) is
+    /// <see cref="RideeMapAllows"/>.
     /// </summary>
     public void UseRideeItem(long uid)
     {
@@ -131,7 +143,9 @@ public partial class LiveSession
             CanUseItem = canUse,
             SkillUsable = RideItemUse.SkillUsable(player.OnWater, row?.EnableSwim ?? false, row?.Type ?? 0, OwnEventBuff(3)),
             StateAllows = LiveInteractObjects.StateAllowsInteraction(InteractPlayerStateId()),
-            MapAllows = FieldUsesRidee(),
+            MapAllows = RideeMapAllows(),
+            HasMountAction = OwnRideAction != null,
+            MountActionType = OwnRideAction?.Type ?? 0,
             Expired = expired,
             PcBangRefused = pcBangRefused, VipRefused = vipRefused, WeddingRefused = weddingRefused, BindRefused = bindRefused,
         };

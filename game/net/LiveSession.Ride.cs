@@ -171,6 +171,7 @@ public partial class LiveSession
                 // 3 (Taxi), 4 (CashCall), 6 (TakeLR), 7 (Hold), 8 (Recall), 9/10 (Pet), 0xb (HomeCall), 0x13 (CoupleEmotion).
                 // A react ride-off reads null (no case 20 in ReadRideOffAction, rideonaction.cpp:159), so it is a plain ride off.
                 bool wasRiding = player.Mount != null;
+                OwnRideAction = null;   // PCBase::vfunc_121's SetRideOnAction(0), ridden or not (pcbase.cpp:3353, :3406)
                 OwnSkillSetOff(player.Mount?.Data?.SkillSetId ?? 0);
                 string skillEffect = r.RideOff?.Type == RemoteLayer.UnRideSkillType ? player.Mount?.Data?.RideOffBySkillEffect : null;
                 player.RideOff();
@@ -200,16 +201,22 @@ public partial class LiveSession
         }
     }
 
+    /// <summary>The own PC's kept ride-on action (PCBase m_spB00, pcbase.h:521; SetRideOnAction / GetRideOnAction,
+    /// pcbase.cpp:3159-3168): set by the ride on, cleared by the ride off and with the own PC (<see cref="DropOwnPc"/>).</summary>
+    public RideOnAction OwnRideAction { get; private set; }
+
     /// <summary>PCBase::vfunc_120 (pcbase.cpp:3289) and MyPC::vfunc_120 (mypc.cpp:3295) of the own pc.</summary>
     void OwnRideOn(RideOnAction a)
     {
-        if (fieldBuilder == null) return;
+        // SetRideOnAction(spAction) (pcbase.cpp:3303 unloaded, :3315 after the ridee was made): kept for UseRideeItem
+        if (fieldBuilder == null) { OwnRideAction = a; return; }
         Mount m;
         // Ridee::FUN_1417043a0 (ridee.cpp:411) returns 0 for an unknown riding id: no ridee, no state change
         try { m = Mount.Load(PackSet.Shared(Settings.DataDir), fieldBuilder, a.RideId, Me?.User?.Gender ?? 1); }
         catch (Exception ex) { GD.PushWarning($"live: ride {a.RideId}: {ex.Message}"); return; }
         autoInteraction?.Cancel();   // PCBase::vfunc_120 enters StateRide (state change runs StateAutoInteraction::vfunc_5)
         player.RideOn(m);
+        OwnRideAction = a;
         if (remote != null) remote.OwnRideeObjectId = a.ObjectId;   // the ridee's id (pcbase.cpp:3308), a damage record's owner
         PlayOwnCommonEffect(RideOnEffectKey);
         OwnNoBoarding = a.Flag;           // PC::FUN_1416642c0(m_b28), pcbase.cpp:3341-3343

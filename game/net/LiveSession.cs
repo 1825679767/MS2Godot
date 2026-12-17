@@ -3152,6 +3152,7 @@ public partial class LiveSession : Node
     void DropOwnPc()
     {
         DropOwnPcInvincible();
+        OwnRideAction = null;   // ~PC: the new MyPC starts with m_spB00 null (pcbase.cpp:790)
         summonCast?.Cancel();
         recallCast?.Cancel();
         autoInteraction?.Cancel();
