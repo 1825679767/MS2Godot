@@ -3460,6 +3460,21 @@ public partial class HudScene : Node, IUiStageHost
         catch (Exception e) { GD.PushWarning("quest log: " + e.Message); return null; }
     }
 
+    Ms2Godot.Net.LiveQuestState MakeItemQuestState(Ms2Godot.Net.LiveSession live) =>
+        new(live.Quests, questTable, live.GameSession, live.CharacterId, PlayerLevel, live.FieldId, null)
+        {
+            JobGroup = live.Me.User?.JobCode,
+            SubJobSource = () => live.Me.User?.Job,
+            FameGradeSource = a => FameGradeNow(a),
+            MasteryGradeSource = t => live.MasteryGradeOf(t),
+            HelperRewardSource = live.DungeonRecords.HelperRewardFlag,
+            DungeonEnterStateSource = live.QuestDungeonEnterState,
+            AchievementDoneSource = id => live.Achieves.Find((int)id)?.State == 3,
+            AchievementGradeClearedSource = (id, g) => live.Achieves.IsGradeCleared((int)id, g),
+            StampSource = live.HasStamp,
+            EquipmentSource = live.WearsAny,
+        };
+
     /// <summary>
     /// CQuestManager::GetQuestItemLinks (questmanager_2.cpp:1304) for an item tooltip: the quests of the item in the quest
     /// tables, checked against the live session's quest records and job (<see cref="Ms2.Ui.Items.ItemTooltip.QuestItemLinks"/>);
@@ -3470,12 +3485,23 @@ public partial class HudScene : Node, IUiStageHost
         var live = Ms2Godot.Net.LiveSession.Instance;
         if (live?.GameSession == null || questTable == null && QuestLogSource() == null) return null;
         hudModel.Quests = questTable;
-        var state = new Ms2Godot.Net.LiveQuestState(live.Quests, questTable, live.GameSession, live.CharacterId, PlayerLevel,
-                                                    live.FieldId, null)
-        { JobGroup = live.Me.User?.JobCode, SubJobSource = () => live.Me.User?.Job, FameGradeSource = a => FameGradeNow(a), MasteryGradeSource = t => live.MasteryGradeOf(t), HelperRewardSource = live.DungeonRecords.HelperRewardFlag, DungeonEnterStateSource = live.QuestDungeonEnterState,
-          AchievementDoneSource = id => live.Achieves.Find((int)id)?.State == 3, AchievementGradeClearedSource = (id, g) => live.Achieves.IsGradeCleared((int)id, g),
-          StampSource = live.HasStamp, EquipmentSource = live.WearsAny };
-        return Ms2.Ui.Items.ItemTooltip.QuestItemLinks(questTable, state, item);
+        return Ms2.Ui.Items.ItemTooltip.QuestItemLinks(questTable, MakeItemQuestState(live), item);
+    }
+
+    /// <summary>
+    /// CQuestManager::FUN_1416ce6a0 (@0x1416ce6a0, questmanager_2.cpp:1280) for an item slot's quest mark
+    /// (ASSlot::SetItemQuestMark, asitemslot.cpp:1175): 0 can start, 1 in progress, 2 complete, 4 none.
+    /// Returns 4 immediately without allocating when the item id has no quest links.
+    /// </summary>
+    int ItemQuestMark(Ms2.Ui.Items.Item item)
+    {
+        if (item == null) return 4;
+        var live = Ms2Godot.Net.LiveSession.Instance;
+        if (live?.GameSession == null || (questTable == null && QuestLogSource() == null)) return 4;
+        if (questTable.QuestIdsByKey((uint)item.ItemId, 0).Count == 0 && questTable.QuestIdsByKey((uint)item.ItemId, 1).Count == 0)
+            return 4;
+        hudModel.Quests = questTable;
+        return Ms2.Ui.Items.ItemTooltip.QuestItemState(questTable, MakeItemQuestState(live), item);
     }
 
     List<MovieDialog> eventWidgets;     // the event widgets opened at field entry, kept across a window relayout
@@ -4687,10 +4713,14 @@ public partial class HudScene : Node, IUiStageHost
         };
         // the PC bang, VIP and wedding requirements (inventory.cpp:1590) read the own player's states (offline: none)
         if (session != null) itemUse.FeedPlayerStates(() => session.Me.User?.PcBangGrade ?? 0, () => session.Me.PremiumTime, () => session.Wedding.IsInProgress);
-        (hudModel.ItemSlotSources ??= new()).UsableState = itemUse.UsableState;
-        hudModel.ItemSlotSources.SkillCooldown = BagItemCooldown;
+        var slotSources = hudModel.ItemSlotSources ??= new();
+        slotSources.UsableState = itemUse.UsableState;
+        slotSources.SkillCooldown = BagItemCooldown;
+        slotSources.GemstoneLevel = hudModel.Tables.GemstoneUpgrades.Level;         // FUN_140626f20 (itemsocketsystemutil.cpp:205)
+        slotSources.LapenshardLevel = hudModel.Tables.Lapenshards.Level;            // CItemLapenshardTable::GetLevel (itemlapensharddata.cpp:356)
+        slotSources.QuestMark = ItemQuestMark;                                      // CQuestManager::FUN_1416ce6a0 (questmanager_2.cpp:1280)
         // PC::GetEquipByUid over the worn layers (offline: none worn)
-        hudModel.ItemSlotSources.Wears = session == null ? null : uid => session.Me is { } me && (WornHas(me.Equips, uid) || WornHas(me.Outfit2, uid) || WornHas(me.Gems, uid));
+        slotSources.Wears = session == null ? null : uid => session.Me is { } me && (WornHas(me.Equips, uid) || WornHas(me.Outfit2, uid) || WornHas(me.Gems, uid));
         WatchLivePlayer(hudModel);
     }
 

@@ -4,19 +4,18 @@ namespace Ms2.Ui.Items;
 /// ASSlot's item path (ms2/client/ms2/asitemslot.cpp): the members ASSlot::FUN_1409c3860 (:1262) sets on a slot object
 /// for an item, in its order, as (name, value) pairs for <see cref="UiHost.Obj"/>. Ported: 1 (the item) and 0x10 (the count),
 /// which ItemInfoSlot's item slots use (ItemSlotBinder: 0x11), and the rest of the inventory's 0x1c01f (InvenSlot::vfunc_8,
-/// invenslot.cpp:1601): 2, 4, 8, 0x2000, 0x4000, 0x8000, 0x10000, 0x20000, 0x40000; 0x400 (the npc shop's rows, 0x415); 0x20 (the worn mark: the limit break bag's 0x525); 0x800 (the item name: the trade slots' 0x1c81f); 0x100 (the uid: the item preview's 0xd01); and 0x1000 (the
-/// category name: the Meret market register dialog's 0x1d15, uimeratmarketregisterdialog.cpp:788). Any other flag throws until its branch is. The branches that read
-/// state not ported here take it from <see cref="Sources"/>; a null source sets nothing.
+/// invenslot.cpp:1601): 2, 4, 8, 0x2000, 0x4000, 0x8000, 0x10000, 0x20000, 0x40000; 0x400 (the npc shop's rows, 0x415); 0x20 (the worn mark: the limit break bag's 0x525); 0x80 (the equip slot hint: SetSlotHintString, :982, :1360); 0x800 (the item name: the trade slots' 0x1c81f); 0x100 (the uid: the item preview's 0xd01); and 0x1000 (the
+/// category name: the Meret market register dialog's 0x1d15, uimeratmarketregisterdialog.cpp:788). Any other flag throws until its branch is. Live session look-ups come from <see cref="Sources"/> (with table defaults for gemstone/lapenshard levels and <see cref="UiModel.QuestItemLinks"/> fallback for quest marks); a null host look-up sets nothing.
 /// </summary>
 public static class ItemSlot
 {
     /// <summary>The flags <see cref="Build"/> handles.</summary>
     /// <remarks>0x40 is not tested by FUN_1409c3860 (asitemslot.cpp:1262-1384); EquipSlot / GemSlot pass it (0x49).</remarks>
-    public const int Ported = 0x1 | 0x2 | 0x4 | 0x8 | 0x10 | 0x20 | 0x40 | 0x100 | 0x400 | 0x800 | 0x1000 | 0x2000 | 0x4000 | 0x8000 | 0x10000 | 0x20000 | 0x40000;
+    public const int Ported = 0x1 | 0x2 | 0x4 | 0x8 | 0x10 | 0x20 | 0x40 | 0x80 | 0x100 | 0x400 | 0x800 | 0x1000 | 0x2000 | 0x4000 | 0x8000 | 0x10000 | 0x20000 | 0x40000;
     /// <summary>The feature FUN_1409c3860 tests for pet ranks (CFeatureManager::IsFeatureEnabled(0x8c)).</summary>
     public const int PetRankFeature = 0x8c;
 
-    /// <summary>The look-ups of tables not ported yet; null leaves the member out.</summary>
+    /// <summary>Host look-ups and overrides for slot badges and state; null leaves host-only members out (table look-ups fall back to <see cref="UiModel.Tables"/>).</summary>
     public sealed class Sources
     {
         /// <summary>FUN_140626f20 (itemsocketsystemutil.cpp:205): a gemstone's level from the gemstone upgrade table.</summary>
@@ -84,8 +83,16 @@ public static class ItemSlot
             IconLock(slot, item, model);
             slot.Add(("itemPiece", data.IsPieceItem ? 1 : 0));
             // SetGemstoneLevel (:1112) / SetLapenshardLevel (:1123): FUN_1409c48f0("enchant", ushort level), not for 0
-            if (data.IsGemstone && sources?.GemstoneLevel?.Invoke(data.Id) is int gem && (ushort)gem != 0) slot.Add(("enchant", (ushort)gem));
-            if (data.IsLapenshard && sources?.LapenshardLevel?.Invoke(data.Id) is int lapen && (ushort)lapen != 0) slot.Add(("enchant", (ushort)lapen));
+            if (data.IsGemstone)
+            {
+                int gem = sources?.GemstoneLevel != null ? sources.GemstoneLevel(data.Id) : model.Tables.GemstoneUpgrades.Level(data.Id);
+                if ((ushort)gem != 0) slot.Add(("enchant", (ushort)gem));
+            }
+            if (data.IsLapenshard)
+            {
+                int lapen = sources?.LapenshardLevel != null ? sources.LapenshardLevel(data.Id) : model.Tables.Lapenshards.Level(data.Id);
+                if ((ushort)lapen != 0) slot.Add(("enchant", (ushort)lapen));
+            }
             Season(slot, data, model.Tables.GachaBoxes);
         }
         if ((flags & 0x400) != 0) slot.Add(("disableDrag", 1));                     // DisableDrag (:946)
@@ -115,16 +122,21 @@ public static class ItemSlot
         if ((flags & 8) != 0 && sources?.Color?.Invoke(item) is uint color) slot.Add(("itemColor", color));   // SetItemColor
         // SetItemCountFromItem (:873): "{0}" of the count for a stackable item, else ""
         if ((flags & 0x10) != 0) slot.Add(("itemCount", data.IsStackable ? item.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) : ""));
-        // (0x80 SetSlotHintString: not ported, it throws above)
+        if ((flags & 0x80) != 0) slot.Add(("slotHint", SlotHint(item, model)));   // SetSlotHintString(Name_14021c050(pItem->FUN_140526c30())) (:982, :1360)
         if ((flags & 0x100) != 0) slot.Add(("itemGUID", MailTexts.IdText(item.Uid)));   // SetItemGUID(FUN_141b71910(uid)) (:1361)
         if ((flags & 0x1000) != 0) slot.Add(("itemCategory", CategoryName(item.ItemId, model)));   // SetItemCategory (:1366)
         if ((flags & 0x2000) != 0) slot.Add(("dropShadowDisable", 1));              // DisableDropShadow (:1372)
-        if ((flags & 0x4000) != 0 && sources?.QuestMark is { } quest)              // SetItemQuestMark (:1175)
-            switch (quest(item))
+        if ((flags & 0x4000) != 0)                                                  // SetItemQuestMark (:1175)
+        {
+            int mark = sources?.QuestMark != null
+                ? sources.QuestMark(item)
+                : model.QuestItemLinks?.Invoke(item) is { Count: > 0 } links ? ItemTooltip.QuestItemState(links) : 4;
+            switch (mark)
             {
                 case 0: slot.Add(("questBeginAble", 1)); break;
                 case 1: slot.Add(("questProgress", 1)); break;
             }
+        }
         if ((flags & 0x8000) != 0 && sources?.Sealed?.Invoke(item) == true) slot.Add(("itemSeal", 1));   // FUN_1409c34e0
         if ((flags & 0x20000) != 0) slot.Add(("enchant", 0));                       // ClearEnchant (:1378)
         if ((flags & 0x40000) != 0) slot.Add(("gradeBG", 0));                        // ClearGradeBG (:1380)
@@ -161,11 +173,31 @@ public static class ItemSlot
         slot.Add(("itemName", model.Tables.ItemName(itemId)));                     // SetItemName(FUN_141811980(1, id))
         if (count > 0) slot.Add(("itemCount", count.ToString(System.Globalization.CultureInfo.InvariantCulture)));   // SetItemCountValue
         slot.Add(("disableDrag", 1));                                              // DisableDrag
-        if (data.IsGemstone && sources?.GemstoneLevel?.Invoke(itemId) is int gem && (ushort)gem != 0) slot.Add(("enchant", (ushort)gem));
-        if (data.IsLapenshard && sources?.LapenshardLevel?.Invoke(itemId) is int lapen && (ushort)lapen != 0) slot.Add(("enchant", (ushort)lapen));
+        if (data.IsGemstone)
+        {
+            int gem = sources?.GemstoneLevel != null ? sources.GemstoneLevel(itemId) : model.Tables.GemstoneUpgrades.Level(itemId);
+            if ((ushort)gem != 0) slot.Add(("enchant", (ushort)gem));
+        }
+        if (data.IsLapenshard)
+        {
+            int lapen = sources?.LapenshardLevel != null ? sources.LapenshardLevel(itemId) : model.Tables.Lapenshards.Level(itemId);
+            if ((ushort)lapen != 0) slot.Add(("enchant", (ushort)lapen));
+        }
         Season(slot, data, model.Tables.GachaBoxes);                               // SetItemSeason
         slot.Add(("itemPiece", data.IsPieceItem ? 1 : 0));                         // SetItemPiece
         return true;
+    }
+
+    /// <summary>ASSlot::SetSlotHintString(Name_14021c050(pItem->FUN_140526c30())) (@0x1409c2820, asitemslot.cpp:982, :1360):
+    /// CItem::m_68 (item.cpp:280, :2782-2785) is 5 (RH) for a one-handed weapon of subtype 0x1f / 0x22 (unless worn in another
+    /// hand, e.g. LH), else the item model's first slot group (GetFirstGroupType); formatted by Name_14021c050.</summary>
+    public static string SlotHint(Item item, UiModel model)
+    {
+        if (item?.Data == null) return "";
+        int slot = item.Data.EquipSubtype is 0x1f or 0x22
+            ? (item.Record is { Slot: > 0 and < Ms2.Net.Packets.EquipSlot.Unknown } ? (int)item.Record.Slot : 5)
+            : model?.Tables.ItemModels.Get(item.Data.ItemPreset)?.FirstSlotType ?? 0;
+        return ItemModelTable.SlotName(slot);
     }
 
     /// <summary>CStringTable::FUN_141812f60 (@0x141812f60, stringtable.cpp:886): "" without item data, the empty common
