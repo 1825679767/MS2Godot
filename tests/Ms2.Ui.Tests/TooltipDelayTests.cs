@@ -308,6 +308,36 @@ public class TooltipDelayTests
     [GameData]
     [DataCase("MS2_DATA")]
     [DataCase("MS2_GMS2_DATA")]
+    public void AFieldChangeLeavesNoTimer(string env)
+    {
+        // a field or scene change: the owner movie leaves the tree (MovieDialog._ExitTree: DestroyOwnedTooltips) or unloads
+        // (UiHost.Unload); its waiting tooltip never shows and no timer is left
+        TooltipDelay.Mode = TooltipDelay.Smooth;
+        var m = TooltipPlacementTests.Movie.Open(720);
+        UiHost.Tooltips = m.C;
+        var packs = TestData.Packs(DataSets.Dir());
+        foreach (bool unload in new[] { false, true })
+        {
+            var c = new MouseCursorController();
+            var (_, p) = TestData.Movies(packs).Open(c.Movie, r => r.Budget = 20_000_000);
+            var owner = new UiHost(p, c, new UiModel(GameTables.Shared(packs, "en")));
+            owner.Load();      // a movie with no UI entity (false): its ExternalInterface calls still reach the host
+            owner.Player.External("Tooltip", new object[] { "createTooltip", 1, owner.ToAs(TooltipPlacementTests.ItemData()), owner.ToAs(Rect(600, 300)) });
+            Assert.That(m.C.Held, Is.EqualTo(1), "held at create");
+            var tip = m.C.TooltipById(m.C.Open[0]);
+            if (unload) owner.Unload(); else owner.DestroyOwnedTooltips();
+            string how = unload ? "Unload" : "DestroyOwnedTooltips";
+            Assert.That(m.C.Held, Is.EqualTo(0), how + ": the timer stopped");
+            Assert.That(m.C.Open, Is.Empty, how + ": closed");
+            m.P.AdvanceTime(200);
+            Assert.That(tip.visible, Is.False, how + ": never shown");
+        }
+        Assert.That(m.Errors, Is.Empty, string.Join("; ", m.Errors));
+    }
+
+    [GameData]
+    [DataCase("MS2_DATA")]
+    [DataCase("MS2_GMS2_DATA")]
     public void ATooltipTheMovieDroppedFirstLeavesNoTimer(string env)
     {
         // the movie takes the tooltip off its root before its own "Tooltip" close call reaches the host
