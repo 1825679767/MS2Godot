@@ -599,6 +599,7 @@ public sealed partial class AvatarView : Node
         if (me != null) { me.Changed -= Redress; me = null; }
         if (live != null) { live.OwnGemHiddenChanged -= Redress; live = null; }
         EndSkinPreview();
+        cloneBuffs?.ClearAll(); cloneSource = null;   // the cloned keep effects end with the avatar (ClearAll stops each one)
         instrument.Exit(); instrumentFxBacking?.Drop(); DropInstrumentModels(false); DropGem(false);   // the avatar leaves the tree playing: its state and kept effects end with it
         if (control == null) return;
         control.Turned -= Turn;

@@ -149,7 +149,7 @@ public sealed partial class LiveBuffBalloons : CanvasLayer, IMovieLayer
     static void Apply(BuffBalloonController.Actor a, PcHudState s) { a.StateHidden = s.StateHidden; a.Hidden = s.Hidden; a.Dead = s.Dead; }
 
     /// <summary>Another player's actor takes Entity::vfunc_8's PC inputs (state 0x3f, hidden, buff list, IsDead; uihudentity.cpp
-    /// :185-214) from the field's feed on each change; the local player's and an npc's read their dead flag per frame.</summary>
+    /// :185-214) from the field's feed on each change; the local player's and an npc's read Target.State per frame.</summary>
     void FeedPc(int objectId, Tracked t)
     {
         if (objectId == SelfObjectId() || Feed?.Invoke() is not { } feed) return;
