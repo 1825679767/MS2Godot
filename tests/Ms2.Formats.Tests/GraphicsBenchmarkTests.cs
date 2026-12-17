@@ -103,19 +103,25 @@ public class GraphicsBenchmarkTests
         var benchXml = PackXml.Parse(packs.Read("Xml", "table/benchmark.xml"));
         var benchOptXml = PackXml.Parse(packs.Read("Xml", "table/benchmarkoption.xml"));
 
-        // Named modern high-tier discrete GPUs + GTX 1060 6GB variant get top tier (3)
+        // Named modern high-tier discrete GPUs + real vendor trademark/spacing strings + GTX 1060 6GB / 1070 Ti / 1080 Ti get top tier (3)
         foreach (var modern in new[]
         {
             "NVIDIA GeForce RTX 2060", "NVIDIA GeForce RTX 3060", "NVIDIA GeForce RTX 3080", "NVIDIA GeForce RTX 4090",
+            "NVIDIA  GeForce(R)  RTX 3060", "NVIDIA GeForce(R) GTX 1060 6GB",
             "NVIDIA GeForce GTX 1650", "NVIDIA GeForce GTX 1060 6GB",
+            "NVIDIA GeForce GTX 1070 Ti", "NVIDIA GeForce GTX 1080 Ti",
             "AMD Radeon RX 580", "AMD Radeon RX 5600 XT", "AMD Radeon RX 6800 XT", "AMD Radeon RX 7900 XTX",
-            "Intel Arc A750",
+            "Intel Arc A750", "Intel(R) Arc(TM) A750 Graphics", "Intel(R) Arc(tm) B580 Graphics",
         })
         {
             Assert.That(GraphicsBenchmark.Evaluate(0, modern, benchXml, benchOptXml, deviceKind: GpuDeviceKind.Discrete),
                 Is.EqualTo(3), modern);
         }
         Assert.That(GraphicsBenchmark.Evaluate(0, "NVIDIA GeForce GTX 1060 6GB", benchXml, benchOptXml), Is.EqualTo(3));
+
+        // Legacy listed GPUs keep their table tiers (including GTX 1050 = tier 2, no false positive from 1070 Ti / 1080 Ti)
+        Assert.That(GraphicsBenchmark.Evaluate(0, "NVIDIA GeForce GTX 1050", benchXml, benchOptXml, deviceKind: GpuDeviceKind.Discrete), Is.EqualTo(2));
+        Assert.That(GraphicsBenchmark.Evaluate(0, "NVIDIA GeForce(R) GTX 1050", benchXml, benchOptXml, deviceKind: GpuDeviceKind.Discrete), Is.EqualTo(2));
 
         // Unlisted old/low-end discrete GPUs must NOT jump to tier 3; they keep client fallback tier 1
         foreach (var lowEnd in new[]

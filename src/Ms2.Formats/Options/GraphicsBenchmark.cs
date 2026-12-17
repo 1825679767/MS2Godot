@@ -32,7 +32,7 @@ public static class GraphicsBenchmark
 
     static readonly string[] ModernDiscreteTokens =
     {
-        "rtx ", "rtx a", "rtx pro", "gtx 16", "titan xp",
+        "rtx ", "rtx a", "rtx pro", "gtx 16", "gtx 1070 ti", "gtx 1080 ti", "titan xp",
         "rx 570", "rx 580", "rx 590", "rx 5500", "rx 5600", "rx 5700",
         "rx 6", "rx 7", "rx 8", "rx 9",
         "arc a", "arc b", "radeon vii", "rx vega",
@@ -41,7 +41,7 @@ public static class GraphicsBenchmark
 
     static readonly string[] VariantSuffixes =
     {
-        " laptop gpu", " /pcie/sse2", " (r)", " (tm)",
+        " laptop gpu", " /pcie/sse2",
         " 24gb", " 20gb", " 16gb", " 12gb", " 11gb", " 10gb", " 8gb", " 6gb", " 4gb", " 3gb", " 2gb",
     };
 
@@ -52,9 +52,10 @@ public static class GraphicsBenchmark
     /// <item><paramref name="deviceKind"/> == <see cref="GpuDeviceKind.Cpu"/> or a software adapter: tier 0.</item>
     /// <item><paramref name="isVendor2"/> with <paramref name="bandwidth"/> &gt; 0 (GPUManager::GetVendor() == 2): matches
     /// <paramref name="bandwidth"/> against <c>benchmarkOption.xml</c> &lt;option level bandWidth/&gt; in ascending level order.</item>
-    /// <item>Otherwise: strips leading "NVIDIA " / "AMD ", lowercases, looks up &lt;vga name value/&gt; in
-    /// <c>benchmark.xml</c> (exact match first, then stripped of trailing VRAM/variant suffixes such as " 6gb"); if found
-    /// with non-zero value, matches &lt;option level value/&gt; in <c>benchmarkOption.xml</c>.</item>
+    /// <item>Otherwise: lowercases, removes trademark markers (<c>(r)</c>, <c>(tm)</c>) and repeated spaces, strips leading
+    /// "nvidia " / "amd ", and looks up &lt;vga name value/&gt; in <c>benchmark.xml</c> (exact match first, then stripped of
+    /// trailing VRAM/variant suffixes such as " 6gb"); if found with non-zero value, matches &lt;option level value/&gt; in
+    /// <c>benchmarkOption.xml</c>.</item>
     /// <item>When unlisted: only named post-2016 high-tier discrete families receive the table's top tier so modern hardware
     /// is never downgraded; all other unlisted cards (old low-end discrete and unknown integrated GPUs) keep the client's
     /// tier 1 fallback (:2033).</item>
@@ -71,8 +72,8 @@ public static class GraphicsBenchmark
     {
         if (videoMemMb > 0 && videoMemMb <= LowVideoMemMb) return 0;
 
-        string rawLower = (adapterName ?? "").Trim().ToLowerInvariant();
-        if (deviceKind == GpuDeviceKind.Cpu || IsSoftwareAdapter(rawLower)) return 0;
+        string cleaned = CleanAdapterName(adapterName ?? "");
+        if (deviceKind == GpuDeviceKind.Cpu || IsSoftwareAdapter(cleaned)) return 0;
 
         if (isVendor2 && bandwidth > 0)
         {
@@ -86,7 +87,7 @@ public static class GraphicsBenchmark
             return tier;
         }
 
-        string name = StripVendorPrefix(adapterName ?? "").ToLowerInvariant();
+        string name = StripVendorPrefix(cleaned);
         int vgaValue = FindVgaValue(benchmarkXml, name);
         if (vgaValue == 0)
         {
@@ -97,7 +98,7 @@ public static class GraphicsBenchmark
         var optLevels = ReadOptionThresholds(benchmarkOptionXml, "value");
         if (vgaValue == 0)
         {
-            if (IsModernDiscreteGpu(rawLower))
+            if (IsModernDiscreteGpu(cleaned))
             {
                 int top = 3;
                 foreach (var level in optLevels.Keys) top = level;
@@ -115,13 +116,33 @@ public static class GraphicsBenchmark
         return result;
     }
 
-    static string StripVendorPrefix(string adapterName)
+    static string CleanAdapterName(string adapterName)
     {
-        string s = adapterName.Trim();
-        int nv = s.IndexOf("NVIDIA ", StringComparison.OrdinalIgnoreCase);
-        if (nv >= 0) s = s[(nv + "NVIDIA ".Length)..].TrimStart();
-        else if (s.StartsWith("AMD ", StringComparison.OrdinalIgnoreCase)) s = s["AMD ".Length..].TrimStart();
-        return s;
+        string s = adapterName.ToLowerInvariant().Replace("(r)", "").Replace("(tm)", "");
+        var sb = new System.Text.StringBuilder(s.Length);
+        bool prevSpace = true;
+        foreach (char c in s)
+        {
+            if (char.IsWhiteSpace(c))
+            {
+                if (!prevSpace) { sb.Append(' '); prevSpace = true; }
+            }
+            else
+            {
+                sb.Append(c);
+                prevSpace = false;
+            }
+        }
+        if (sb.Length > 0 && sb[^1] == ' ') sb.Length--;
+        return sb.ToString();
+    }
+
+    static string StripVendorPrefix(string cleanedLower)
+    {
+        int nv = cleanedLower.IndexOf("nvidia ", StringComparison.Ordinal);
+        if (nv >= 0) return cleanedLower[(nv + "nvidia ".Length)..].TrimStart();
+        if (cleanedLower.StartsWith("amd ", StringComparison.Ordinal)) return cleanedLower["amd ".Length..].TrimStart();
+        return cleanedLower;
     }
 
     static string StripVariantSuffixes(string lowered)
