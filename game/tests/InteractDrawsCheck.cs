@@ -741,6 +741,20 @@ public partial class InteractDrawsCheck : Node
             if (placedOutlines != 2) fails.Add($"outline effects: placed cube real meshes got {placedOutlines} outline copies, want 2");
             if (placedLeaked != 0) fails.Add($"outline effects: placed cube effect/shadow subtrees leaked {placedLeaked} outline copies");
 
+            // Item 269: gear/visual swap while highlight is active must rebuild player outline via RefreshPlayerOutline
+            var swapMesh = new MeshInstance3D { Name = "GearSwapMesh", Mesh = box };
+            visual.AddChild(swapMesh);
+            testDraws.RefreshPlayerOutline();
+            int afterSwap = CountOutlines(visual);
+            if (afterSwap != visualOutlines + 1)
+                fails.Add($"outline refresh (269): expected {visualOutlines + 1} player outlines after adding mesh and RefreshPlayerOutline, got {afterSwap}");
+            visual.RemoveChild(swapMesh);
+            swapMesh.Free();
+            testDraws.RefreshPlayerOutline();
+            int afterRemove = CountOutlines(visual);
+            if (afterRemove != visualOutlines)
+                fails.Add($"outline refresh (269): expected {visualOutlines} player outlines after removing mesh, got {afterRemove}");
+
             // also test passing pc directly (covering BlobShadow and Mount loopEffect even if root is Player) and a real mantle swoosh
             testDraws.HighlightPlaced(1, false);
             var swooshVisual = mb.Build(md, "SwooshPc"); AddChild(swooshVisual);
@@ -890,6 +904,48 @@ public partial class InteractDrawsCheck : Node
         if (CountOutlines(ownlessB) <= 0 || !sDraws.Outline.Active)
             fails.Add($"ownless spawned mesh state 1: NodeB={CountOutlines(ownlessB)}, active={sDraws.Outline.Active}");
         sDraws.Highlight(ownless, false);
+        sDraws.Detach();
+
+        // Item 268 + M1: field-placed MS2InteractMesh PlayReactAni naming a 3rd asset URN (neither AssetA nor AssetB)
+        var thirdHost = new Host();
+        var thirdRoot = new Node3D { Name = "ReactAniThirdRoot" };
+        AddChild(thirdRoot);
+        var thirdDraws = new FieldInteractDraws(fb.InteractMeshDraws, null)
+        {
+            OutlineParent = thirdRoot,
+            Outline = OutlinePass.Attach(this, cam),
+        };
+        AddChild(thirdDraws.Fader);
+        thirdHost.Draws = thirdDraws;
+        var thirdLive = new LiveInteractObjects(thirdHost, InteractObjectTable.Shared(packs));
+        thirdLive.Attach(live.All.Where(x => x.Entity != null).Select(x => x.Entity).ToList());
+        thirdDraws.SpawnWith(fnpcs, thirdRoot, fb);
+        thirdDraws.Bind(thirdLive, null);
+        var targetMesh = thirdLive.All.FirstOrDefault(x => x.Entity != null && x.AssetType == 1);
+        if (targetMesh == null)
+        {
+            fails.Add("reactAni 3rd asset (268): no field-placed MS2InteractMesh on test field");
+        }
+        else
+        {
+            thirdLive.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeState, Name = targetMesh.Name, State = 0, Kind = targetMesh.Kind });
+            string thirdUrn = "urn:gamebryo-scenegraph:" + stems[0];
+            thirdDraws.ReactObjectAni(targetMesh, thirdUrn);
+            var reactNode = thirdRoot.GetNodeOrNull<Node3D>(targetMesh.Name + "_React");
+            if (reactNode == null || !reactNode.Visible)
+                fails.Add($"reactAni 3rd asset (268): expected visible {targetMesh.Name}_React node for {thirdUrn}");
+            thirdDraws.Highlight(targetMesh, true);
+            if (reactNode != null && CountOutlines(reactNode) <= 0)
+                fails.Add("reactAni 3rd asset (268): highlighted 3rd-asset mesh got 0 outline copies");
+            thirdLive.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeState, Name = targetMesh.Name, State = 0, Kind = targetMesh.Kind });
+            if (reactNode != null && reactNode.Visible)
+                fails.Add("reactAni 3rd asset (268): 3rd-asset node stayed visible after state reset");
+            thirdDraws.ReactObjectAni(targetMesh, thirdUrn);
+            thirdDraws.Detach();
+            if (reactNode != null && GodotObject.IsInstanceValid(reactNode) && !reactNode.IsQueuedForDeletion())
+                fails.Add("reactAni 3rd asset (268/M1): Detach() leaked 3rd-asset reactAniMesh node");
+        }
+        thirdRoot.QueueFree();
 
         // sweep 2: FieldProps interact mesh swap while highlighted (02000332_bf has ownProps; 02000312_bf has reactable twins)
         foreach (var (px, wantOwn, wantTwin) in new[] { ("02000332_bf", true, false), ("02000312_bf", false, true) })

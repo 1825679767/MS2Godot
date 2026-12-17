@@ -226,6 +226,19 @@ public partial class LocalCameraCheck : Node
             fails.Add($"700 npc re-enter 0: prior FadeOthers not restored (count={fades.Count})");
         c.SetMode(TriggerCamera.Target, false);
 
+        // Item 300: SetMode(LocalTarget, true) while already in LocalTarget (without StartLocal) must not early-return
+        c.EnterLocal(700, 0, true);
+        f.Taken = null;
+        c.SetMode(TriggerCamera.LocalTarget, true);
+        Mode("300 re-enter LocalTarget direct", c, TriggerCamera.LocalTarget);
+        if (f.Taken == null) fails.Add("300 re-enter LocalTarget direct: SetMode early-returned without handing shown camera to follow");
+        c.SetFlyBy(c.MakeFlyBy(0.2f, c.Current), 1, 0.2f);
+        c.SetMode(TriggerCamera.LocalTarget, true);
+        Mode("300 re-enter LocalTarget fly-by", c, TriggerCamera.FlyBy);
+        Frames(c, 0.25f);
+        Mode("300 re-enter LocalTarget fly-by landed", c, TriggerCamera.LocalTarget);
+        c.SetMode(TriggerCamera.Target, false);
+
         // Self-abort (LocalCamerasOn = false) must clear NPC target and restore fades when returning to Target
         fades.Clear(); camOff.Clear();
         c.EnterLocal(700, 42, true);
