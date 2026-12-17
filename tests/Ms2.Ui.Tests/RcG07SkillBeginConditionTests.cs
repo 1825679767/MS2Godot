@@ -69,11 +69,13 @@ public class RcG07SkillBeginConditionTests
         Assert.That((b.Weapons.Single(), b.Condition.OnlyShadowWorld, b.Condition.OnlyFlyableMap), Is.EqualTo((new SkillWeapon(0, 40), true, false)));
     }
 
+    /// <summary>GMS2 per-level &lt;beginCondition allowBattleRidingState&gt; checks on 50101304 and 50101315 (KMS companion:
+    /// <see cref="TheKmsSkillKeepsItsCooldownAndWeapons"/>).</summary>
     [Test]
     [GameData("gms2")]
     public void TheGms2PerLevelAllowBattleRidingStateIsCheckedPerLevel()
     {
-        using var packs = new PackSet(DataSets.Dir());
+        var packs = TestData.Packs(DataSets.Dir());
         var tables = GameTables.Shared(packs, "en").Skills.Skills;
         var w = new SlotWorld
         {

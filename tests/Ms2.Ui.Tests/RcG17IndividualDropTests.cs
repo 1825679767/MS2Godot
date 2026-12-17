@@ -36,11 +36,12 @@ public class RcG17IndividualDropTests
         Assert.That(list.Select(e => e.ItemId), Does.Contain(30000064));
     }
 
+    /// <summary>GMS2 PackageUIShowGrade populates ItemDropResult.Rank (KMS companion: <see cref="TheKmsDropBoxKeepsItsItems"/>).</summary>
     [Test]
     [GameData("gms2")]
     public void TheGms2DropBoxesKeepPackageUiShowGradeAsRank()
     {
-        using var packs = new PackSet(DataSets.Dir());
+        var packs = TestData.Packs(DataSets.Dir());
         var t = new IndividualDropTable(packs);
         var ranks = new HashSet<int>();
         int ranked = 0;

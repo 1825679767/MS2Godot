@@ -76,11 +76,20 @@ public class Gms2SetItemOptionShapeTests
 [DataFixture]
 public class Gms2SetItemTooltipDataTests
 {
+    static string FormatPrefix(string fmt)
+    {
+        if (string.IsNullOrEmpty(fmt)) return "";
+        int i = fmt.IndexOf('{');
+        return (i > 0 ? fmt[..i] : fmt).Trim();
+    }
+
+    /// <summary>GMS2 table/setitemoption.xml special ability loading and tooltip rendering (KMS companion:
+    /// <see cref="Gms2SetItemOptionShapeTests.TheKmsSetReadsItsOwnParts"/> and <see cref="EquipmentSetNameTests"/>).</summary>
     [Test]
     [GameData("gms2")]
     public void Gms2SetItemsLoadSpecialAbilitiesAndRenderBossAndTotalDamageInTooltip()
     {
-        using var packs = new PackSet(DataSets.Dir());
+        var packs = TestData.Packs(DataSets.Dir());
         var t = GameTables.Shared(packs, "en");
         var parts = t.SetItems.All.SelectMany(s => s.Parts.Values).ToList();
         Assert.That(parts.Count(p => p.Specials.ContainsKey(12)), Is.GreaterThan(0), "sgi_boss set bonuses");
@@ -88,7 +97,10 @@ public class Gms2SetItemTooltipDataTests
         Assert.That(parts.Count(p => p.Specials.ContainsKey(11)), Is.GreaterThan(0), "sgi_elite set bonuses");
         Assert.That(parts.Count(p => p.Stats.ContainsKey(19)), Is.GreaterThan(0), "car stat 19 set bonuses");
         Assert.That(t.SpecialAbilityName(12), Is.Not.Empty, "s_item_opt_sa_improve_damage_bossNpc");
-        Assert.That(t.ItemOptions.SpecialValueText(12), Is.Not.Empty, "s_item_opt_sa_improve_damage_bossNpc_r");
+        string bossPrefix = FormatPrefix(t.ItemOptions.SpecialValueText(12));
+        string totalPrefix = FormatPrefix(t.ItemOptions.SpecialValueText(7));
+        Assert.That(bossPrefix, Is.Not.Empty, "s_item_opt_sa_improve_damage_bossNpc_r");
+        Assert.That(totalPrefix, Is.Not.Empty, "s_item_opt_sa_improve_damage_final_r");
 
         var model = new UiModel(t);
         var bossSet = t.SetItems.All.First(s => !s.DisableTooltip && s.Parts.Values.Any(p => p.Specials.ContainsKey(12)) && s.ItemIds.Any(id => t.Items.Get(id) != null));
@@ -96,13 +108,13 @@ public class Gms2SetItemTooltipDataTests
         var bossTip = new ItemTooltip(model, 0x200);
         Assert.That(bossTip.Fill(bossItem), Is.True);
         var bossLines = string.Join("\n", ((IEnumerable<object>)bossTip.Data["itemStatusSet"]).Select(o => o?.ToString() ?? ""));
-        Assert.That(bossLines, Does.Contain("Boss"), "set tooltip shows boss damage bonus line");
+        Assert.That(bossLines, Does.Contain(bossPrefix), "set tooltip shows boss damage bonus line");
 
         var finalSet = t.SetItems.All.First(s => !s.DisableTooltip && s.Parts.Values.Any(p => p.Specials.ContainsKey(7)) && s.ItemIds.Any(id => t.Items.Get(id) != null));
         var finalItem = Item.Create(t.Items, finalSet.ItemIds.First(id => t.Items.Get(id) != null), 4);
         var finalTip = new ItemTooltip(model, 0x200);
         Assert.That(finalTip.Fill(finalItem), Is.True);
         var finalLines = string.Join("\n", ((IEnumerable<object>)finalTip.Data["itemStatusSet"]).Select(o => o?.ToString() ?? ""));
-        Assert.That(finalLines, Does.Contain("Total Damage"), "set tooltip shows final additional damage bonus line");
+        Assert.That(finalLines, Does.Contain(totalPrefix), "set tooltip shows final additional damage bonus line");
     }
 }
