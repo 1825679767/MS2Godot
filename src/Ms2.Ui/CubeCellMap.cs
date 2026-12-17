@@ -1170,7 +1170,8 @@ public sealed class CubeCellMap : ICubeCells
         // CreateCube's spNotice (:2697): the answer's notice when its flag was set, else none (a replace passes none, :2767)
         if (noticeText != null) notices[key] = new CubeNotice(noticeText, noticeType);
         else notices.Remove(key);
-        if (InstallObjectOf?.Invoke(item.ItemId) is { } o) Functions.Place(key, o.Subtype, o.Object, item.ItemId, 0, at, rotation);
+        // CubeMapInformationService::FUN_1410d0000 (@0x1410d0000, cubemapinformationservice_3.cpp:3349): GetOwnerId(field50, field54)
+        if (InstallObjectOf?.Invoke(item.ItemId) is { } o) Functions.Place(key, o.Subtype, o.Object, item.ItemId, OwnerIdOf(group, floor), at, rotation);
         Changed?.Invoke(new CubeChange(CubeChangeKind.Placed, key, item, rotation));
         return true;
     }
