@@ -110,4 +110,83 @@ public class TooltipDelayTests
         Destroy(m, 5);
         Assert.That(m.Errors, Is.Empty, string.Join("; ", m.Errors));
     }
+
+    // every way a held tooltip ends: the timer never shows a tooltip the movie no longer holds, and no timer is left
+
+    [GameData]
+    [DataCase("MS2_DATA")]
+    [DataCase("MS2_GMS2_DATA")]
+    public void AClosedTooltipLeavesNoTimer(string env)
+    {
+        // destroyTooltip (the pointer leaves the owner) before the wait ends
+        TooltipDelay.Mode = TooltipDelay.Smooth;
+        var m = TooltipPlacementTests.Movie.Open(720);
+        m.Create(1, TooltipPlacementTests.ItemData(), Rect(600, 300));
+        var tip = m.C.TooltipById(1);
+        Assert.That(m.C.Held, Is.EqualTo(1), "held at create");
+        m.P.AdvanceTime(50);
+        Destroy(m, 1);
+        Assert.That(m.C.Held, Is.EqualTo(0), "the timer stopped");
+        m.P.AdvanceTime(200);
+        Assert.That(tip.visible, Is.False, "never shown");
+        Assert.That(m.Errors, Is.Empty, string.Join("; ", m.Errors));
+    }
+
+    [GameData]
+    [DataCase("MS2_DATA")]
+    [DataCase("MS2_GMS2_DATA")]
+    public void CloseTooltipsLeavesNoTimer(string env)
+    {
+        // DestroyTooltips: the first Esc on the field (CloseTooltips) and a relog or session reset
+        TooltipDelay.Mode = TooltipDelay.Smooth;
+        var m = TooltipPlacementTests.Movie.Open(720);
+        m.Create(1, TooltipPlacementTests.ItemData(), Rect(600, 300));
+        var tip = m.C.TooltipById(1);
+        Assert.That(m.C.DestroyTooltips(), Is.True);
+        Assert.That(m.C.Held, Is.EqualTo(0), "the timer stopped");
+        Assert.That(m.C.Open, Is.Empty);
+        m.P.AdvanceTime(200);
+        Assert.That(tip.visible, Is.False, "never shown");
+        Assert.That(m.Errors, Is.Empty, string.Join("; ", m.Errors));
+    }
+
+    [GameData]
+    [DataCase("MS2_DATA")]
+    [DataCase("MS2_GMS2_DATA")]
+    public void ATooltipTheMovieDroppedFirstLeavesNoTimer(string env)
+    {
+        // the movie takes the tooltip off its root before its own "Tooltip" close call reaches the host
+        TooltipDelay.Mode = TooltipDelay.Smooth;
+        var m = TooltipPlacementTests.Movie.Open(720);
+        m.Create(1, TooltipPlacementTests.ItemData(), Rect(600, 300));
+        var tip = m.C.TooltipById(1);
+        tip.Parent.removeChild(tip);
+        Destroy(m, 1);
+        Assert.That(m.C.Held, Is.EqualTo(0), "the timer stopped");
+        m.P.AdvanceTime(200);
+        Assert.That(tip.visible, Is.False, "never shown");
+        Assert.That(m.Errors, Is.Empty, string.Join("; ", m.Errors));
+    }
+
+    [GameData]
+    [DataCase("MS2_DATA")]
+    [DataCase("MS2_GMS2_DATA")]
+    public void ATooltipMadeAgainUnderItsIdShowsOnlyTheNewOne(string env)
+    {
+        // createTooltip of an id already shown: the movie replaces the old tooltip; only the new one shows when its wait ends
+        TooltipDelay.Mode = TooltipDelay.Smooth;
+        var m = TooltipPlacementTests.Movie.Open(720);
+        m.Create(1, TooltipPlacementTests.ItemData(), Rect(600, 300));
+        var old = m.C.TooltipById(1);
+        old.Parent.removeChild(old);
+        m.Create(1, TooltipPlacementTests.ItemData(), Rect(640, 300));
+        var now = m.C.TooltipById(1);
+        Assert.That(now, Is.Not.SameAs(old));
+        m.P.AdvanceTime(150);
+        Assert.That(now.visible, Is.True, "the new one shown");
+        Assert.That(old.visible, Is.False, "the old one stays hidden");
+        Assert.That(m.C.Held, Is.EqualTo(0));
+        Destroy(m, 1);
+        Assert.That(m.Errors, Is.Empty, string.Join("; ", m.Errors));
+    }
 }

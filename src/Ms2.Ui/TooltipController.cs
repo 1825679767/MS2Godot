@@ -24,6 +24,9 @@ public sealed class TooltipController : UiController, ITooltipMovie
     double lastCloseMs = double.NegativeInfinity;   // the movie clock when the last tooltip closed (TooltipDelay.Smooth)
     readonly Dictionary<AsDisplayObject, int> held = new();   // tooltips the delay option keeps hidden: their show timer
 
+    /// <summary>How many tooltips the delay option keeps hidden on a timer now.</summary>
+    public int Held => held.Count;
+
     /// <summary>The ids of the tooltips shown, oldest first.</summary>
     public IReadOnlyList<object> Open => open;
 
@@ -73,8 +76,10 @@ public sealed class TooltipController : UiController, ITooltipMovie
     void CreateTooltip(object id, object data, object rect)
     {
         var rt = Host.Player.RT;
-        bool another = open.Count > (Find(id) >= 0 ? 1 : 0);
-        double? wait = TooltipDelay.Wait(TooltipDelay.Mode, another ? 0 : rt.TimerMs - lastCloseMs);
+        // Classic (the default) adds nothing to the open: no lookup, no timer
+        int mode = TooltipDelay.Mode;
+        double? wait = mode == TooltipDelay.Classic ? null
+            : TooltipDelay.Wait(mode, open.Count > (Find(id) >= 0 ? 1 : 0) ? 0 : rt.TimerMs - lastCloseMs);
         // a text or world map tooltip hides itself for data.onDelay (setTimeout; 1 ms at least, a 0 would mean 300 to
         // the sender's TooltipManager); every other kind ignores it
         if (wait is { } w && !(Host.Get(data, "onDelay") is null or Undefined)) Host.Set(data, "onDelay", Math.Max(1, w));
@@ -103,18 +108,31 @@ public sealed class TooltipController : UiController, ITooltipMovie
         var rt = Host.Player.RT;
         held[tip] = rt.AddTimeout(new AsPlainFunction(rt, new NativeMethod("tooltipDelay", (_, _) =>
         {
-            held.Remove(tip);
-            tip.visible = true;
+            // one the movie took off its root meanwhile (replaced under its id, or closed before its own close call
+            // reached the host) stays hidden
+            if (held.Remove(tip) && tip.Parent == root) tip.visible = true;
             return null;
         })), (uint)ms, Array.Empty<object>(), false);
     }
 
-    /// <summary>A tooltip closes: its delay timer stops, and the movie clock is kept for <see cref="TooltipDelay.Smooth"/>.</summary>
+    /// <summary>A tooltip closes: its delay timer stops, and the movie clock is kept for <see cref="TooltipDelay.Smooth"/>.
+    /// When the movie already took it off its root (no tooltip has the id now), every held one off the root stops.</summary>
     void Closed(object id)
     {
         lastCloseMs = Host.Player.RT.TimerMs;
-        if (held.Count > 0 && TooltipById(id) is { } tip && held.Remove(tip, out int timer)) Host.Player.RT.ClearTimeout(timer);
+        if (held.Count == 0) return;
+        if (TooltipById(id) is { } tip)
+        {
+            if (held.Remove(tip, out int timer)) Host.Player.RT.ClearTimeout(timer);
+            return;
+        }
+        foreach (var (t, timer) in held)
+            if (t.Parent != root) { gone.Add(t); Host.Player.RT.ClearTimeout(timer); }
+        foreach (var t in gone) held.Remove(t);
+        gone.Clear();
     }
+
+    readonly List<AsDisplayObject> gone = new();   // Closed's scratch: held tooltips off the root
 
     /// <summary>The shown tooltip of <paramref name="id"/> (as the root's private getTooltipByID: the root's child whose
     /// getTooltipID is the id), null when none.</summary>
