@@ -14,7 +14,9 @@ namespace Ms2Godot.Tests;
 /// Headless check (res://tests/tooltip_reset.tscn, needs the game data): the ways the game ends a tooltip the Smooth delay
 /// option still holds hidden, in the tooltip layer's movie as the game runs it. The option changed while one waits (the
 /// settings reload: Instant and Classic show it at once). The window losing focus (the application's and the window's
-/// own focus out): a waiting tooltip closes and never shows, one already shown stays. Quits with 0 when all hold, else 1.
+/// own focus out): a waiting tooltip closes and never shows, one already shown stays. The cursor movie's hover kind is
+/// cleared when the window loses focus or the mouse leaves it, so a release outside does not keep the interact cursor.
+/// Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class TooltipResetCheck : Node
 {
@@ -93,11 +95,12 @@ public partial class TooltipResetCheck : Node
 
         await Clean(); await OptionChanged();
         await Clean(); await FocusLost();
+        await Clean(); await CursorLeft();
 
         Option("");
         GD.Print($"tooltip reset: {checks} checks, {fails.Count} failed");
         foreach (var f in fails) GD.PrintErr("tooltip reset FAIL: " + f);
-        GetTree().Quit(fails.Count == 0 && checks >= 20 ? 0 : 1);
+        GetTree().Quit(fails.Count == 0 && checks >= 25 ? 0 : 1);
     }
 
     /// <summary>The option changed while a Smooth tooltip waits: Instant and Classic show it at once, no timer is left, and
@@ -155,6 +158,27 @@ public partial class TooltipResetCheck : Node
             await Frames(2);
         }
         Option("");
+    }
+
+    /// <summary>The cursor movie's hover kind (the last hover check's pick) is cleared when the window loses focus or the
+    /// mouse leaves it.</summary>
+    async System.Threading.Tasks.Task CursorLeft()
+    {
+        var cursors = MouseCursorLayer.Ensure(this);
+        Is(cursors != null, "the cursor layer");
+        if (cursors == null) return;
+        for (int i = 0; i < 600 && MouseCursorLayer.Cursor is not { Ready: true }; i++) await Frames(1);
+        var c = MouseCursorLayer.Cursor;
+        Is(c is { Ready: true }, "the cursor movie loaded");
+        if (c == null) return;
+        foreach (var (what, name) in new[] { ((int)NotificationApplicationFocusOut, "application focus out"), ((int)NotificationWMWindowFocusOut, "window focus out"), ((int)NotificationWMMouseExit, "mouse exit") })
+        {
+            c.HoverKind = 1;
+            cursors._Notification(what);
+            Is(c.HoverKind == 0, $"{name}: the hover kind cleared (kind {c.HoverKind})");
+            cursors._Notification((int)NotificationApplicationFocusIn);
+            await Frames(1);
+        }
     }
 }
 #endif

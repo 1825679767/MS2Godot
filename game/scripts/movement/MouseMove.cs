@@ -476,7 +476,7 @@ public partial class MouseMove : Node
         hoverT = 0;
         var vp = GetViewport();
         var mouse = vp.GetMousePosition();
-        if (!vp.GetVisibleRect().HasPoint(mouse)) return;
+        if (!vp.GetVisibleRect().HasPoint(mouse)) { Ui.MouseCursorLayer.MouseLeft(); return; }
         string hint = "";
         int kind = 0;
         if (!UiTakesMouse(vp) && IsInstanceValid(player)) kind = CursorKind(mouse, out hint);

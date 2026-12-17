@@ -139,11 +139,21 @@ public partial class MouseCursorLayer : CanvasLayer
         if (Settings.SystemCursor) ApplySystemCursor();
     }
 
-    /// <summary>vfunc_19 / vfunc_20: the window became active (mode 1) or inactive (mode 2).</summary>
+    /// <summary>vfunc_19 / vfunc_20: the window became active (mode 1) or inactive (mode 2), by the application's focus or
+    /// the window's own. Losing it, or the mouse leaving the window, ends the last hover check's pick
+    /// (<see cref="MouseLeft"/>).</summary>
     public override void _Notification(int what)
     {
-        if (what == NotificationApplicationFocusIn) { active = true; ApplyMode(); }
-        else if (what == NotificationApplicationFocusOut) { active = false; ApplyMode(); }
+        if (what is (int)NotificationApplicationFocusIn or (int)NotificationWMWindowFocusIn) { active = true; ApplyMode(); }
+        else if (what is (int)NotificationApplicationFocusOut or (int)NotificationWMWindowFocusOut) { active = false; MouseLeft(); ApplyMode(); }
+        else if (what == NotificationWMMouseExit) MouseLeft();
+    }
+
+    /// <summary>The mouse is no longer over the game: no pick under it, so a release does not keep the interact cursor
+    /// (<see cref="MouseCursorController.KeepOnRelease"/>).</summary>
+    public static void MouseLeft()
+    {
+        if (Cursor is { } c) c.HoverKind = 0;
     }
 
     /// <summary>A Godot window (Window and its kinds: FileDialog, PopupMenu, a tooltip panel) entering the tree: its showing
