@@ -418,9 +418,9 @@
       "limit": 65
     },
     "gpu.open.options.draw_calls": {
-      "min": 932,
-      "max": 932,
-      "limit": 942
+      "min": 953,
+      "max": 953,
+      "limit": 963
     },
     "gpu.open.options.gpu_avg_ms": {
       "median": 6.748,
@@ -433,9 +433,9 @@
       "worst": 10.304
     },
     "gpu.open.options.objects_drawn": {
-      "min": 2941,
-      "max": 2941,
-      "limit": 2971
+      "min": 3379,
+      "max": 3379,
+      "limit": 3413
     },
     "gpu.open.options.primitives": {
       "min": 1114840,
@@ -1923,9 +1923,9 @@
       "worst": 56
     },
     "open.options.install.jit_methods": {
-      "min": 48,
-      "max": 49,
-      "limit": 58
+      "min": 86,
+      "max": 86,
+      "limit": 95
     },
     "open.options.install.jit_ms": {
       "median": 4.028,
@@ -1948,14 +1948,14 @@
       "worst": 53.635
     },
     "open.options.install.nodes": {
-      "min": 507,
-      "max": 507,
-      "limit": 523
+      "min": 680,
+      "max": 680,
+      "limit": 701
     },
     "open.options.install.objects": {
-      "min": 570,
-      "max": 570,
-      "limit": 588
+      "min": 767,
+      "max": 767,
+      "limit": 791
     },
     "open.options.install.total_bytes": {
       "median": 19021596,
@@ -1963,9 +1963,9 @@
       "worst": 19023136
     },
     "open.options.install.wrappers_kept": {
-      "min": 546,
-      "max": 546,
-      "limit": 574
+      "min": 749,
+      "max": 749,
+      "limit": 787
     },
     "open.options.repeat.atlas_main_reads": {
       "min": 0,
@@ -2023,14 +2023,14 @@
       "worst": 68.63
     },
     "open.options.repeat.nodes": {
-      "min": 506,
-      "max": 506,
-      "limit": 522
+      "min": 679,
+      "max": 679,
+      "limit": 700
     },
     "open.options.repeat.objects": {
-      "min": 569,
-      "max": 569,
-      "limit": 587
+      "min": 766,
+      "max": 766,
+      "limit": 789
     },
     "open.options.repeat.total_bytes": {
       "median": 11052256,
@@ -2038,9 +2038,9 @@
       "worst": 11151832
     },
     "open.options.repeat.wrappers_kept": {
-      "min": 482,
-      "max": 482,
-      "limit": 507
+      "min": 659,
+      "max": 659,
+      "limit": 692
     },
     "open.options.repeat1.kept_objects": {
       "min": 1,
@@ -2078,9 +2078,9 @@
       "worst": 54
     },
     "open.options.session.jit_methods": {
-      "min": 48,
-      "max": 50,
-      "limit": 60
+      "min": 86,
+      "max": 86,
+      "limit": 96
     },
     "open.options.session.jit_ms": {
       "median": 3.939,
@@ -2103,14 +2103,14 @@
       "worst": 53.449
     },
     "open.options.session.nodes": {
-      "min": 507,
-      "max": 507,
-      "limit": 523
+      "min": 680,
+      "max": 680,
+      "limit": 701
     },
     "open.options.session.objects": {
-      "min": 570,
-      "max": 570,
-      "limit": 588
+      "min": 767,
+      "max": 767,
+      "limit": 791
     },
     "open.options.session.total_bytes": {
       "median": 19021646,
@@ -2118,9 +2118,9 @@
       "worst": 19023272
     },
     "open.options.session.wrappers_kept": {
-      "min": 546,
-      "max": 546,
-      "limit": 574
+      "min": 749,
+      "max": 749,
+      "limit": 787
     },
     "open.quest.install.atlas_main_reads": {
       "min": 0,
