@@ -89,6 +89,15 @@ public partial class MountUgcLookCheck : Node3D
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
     }
 
+    static bool IsLookReadySubscribed(object target)
+    {
+        if (typeof(CubeLooks).GetField("Ready", Any)?.GetValue(ProfileImageService.Looks) is not Delegate d)
+            return false;
+        foreach (var del in d.GetInvocationList())
+            if (ReferenceEquals(del.Target, target)) return true;
+        return false;
+    }
+
     public override async void _Ready()
     {
         int pid = System.Environment.ProcessId;
@@ -107,6 +116,8 @@ public partial class MountUgcLookCheck : Node3D
         string missingKey = $"item/ms2/01/50600045/{pid}9999.m2u";
         string missingFile = CubeLooks.FileName(missingKey);
         Action<string, IReadOnlyList<long>> cancelWatcher = null;
+        Action<string, IReadOnlyList<long>> postExitWatcher = null;
+        Node postExitHost = null;
         try
         {
             var packs = PackSet.Shared(Settings.DataDir);
@@ -398,21 +409,47 @@ public partial class MountUgcLookCheck : Node3D
             Expect(!layer.HasUser(UserB) && layer.RideeOf(UserB) == null,
                 "remote leave (UserRemovedEvent) did not remove user and free Ridee");
 
-            // RemoteLayer._ExitTree unhooks static ProfileImageService.Looks.Ready
+            // RemoteLayer._ExitTree unhooks static ProfileImageService.Looks.Ready; verify live Ready dispatch after field.Free()
             var hookedField = typeof(RemoteLayer).GetField("rideLookHooked", Any);
-            Expect((bool)hookedField.GetValue(layer), "RemoteLayer did not subscribe Looks.Ready");
+            Expect((bool)hookedField.GetValue(layer) && IsLookReadySubscribed(layer),
+                "RemoteLayer did not subscribe Looks.Ready");
             field.Free();
-            Expect(!(bool)hookedField.GetValue(layer), "RemoteLayer._ExitTree did not unsubscribe Looks.Ready");
+            Expect(!(bool)hookedField.GetValue(layer) && !IsLookReadySubscribed(layer),
+                "RemoteLayer._ExitTree did not unsubscribe Looks.Ready");
 
-            // LiveSession._ExitTree unhooks static ProfileImageService.Looks.Ready
+            ProfileImageService.ReleaseLooks();
+            bool postFieldReadyFired = false;
+            postExitWatcher = (k, _) => { if (k == testKey) postFieldReadyFired = true; };
+            ProfileImageService.Looks.Ready += postExitWatcher;
+            ProfileImageService.Looks.Download(testKey, 998);
+            await WaitUntil(() => postFieldReadyFired);
+            Expect(postFieldReadyFired, "Looks.Ready did not fire after RemoteLayer._ExitTree");
+            ProfileImageService.Looks.Ready -= postExitWatcher;
+            postExitWatcher = null;
+
+            // LiveSession._ExitTree unhooks static ProfileImageService.Looks.Ready; attach a fresh ProfileImageService
+            // after live.Free() so Looks.Ready genuinely dispatches with both RemoteLayer and LiveSession freed
             var ownHookedField = liveType.GetField("ownRideLookHooked", Any);
+            Expect((bool)ownHookedField.GetValue(live) && IsLookReadySubscribed(live),
+                "LiveSession did not subscribe Looks.Ready");
             live.Free();
-            Expect(!(bool)ownHookedField.GetValue(live), "LiveSession._ExitTree did not unsubscribe Looks.Ready");
+            Expect(!(bool)ownHookedField.GetValue(live) && !IsLookReadySubscribed(live),
+                "LiveSession._ExitTree did not unsubscribe Looks.Ready");
             pc.Free();
 
-            // Post-_ExitTree Looks.Ready delivery (M2): unhooked handlers must not throw or touch freed nodes
+            postExitHost = new Node { Name = "PostExitProfileHost" };
+            AddChild(postExitHost);
+            ProfileImageService.Attach(postExitHost);
+            bool postLiveReadyFired = false;
+            postExitWatcher = (k, _) => { if (k == testKey) postLiveReadyFired = true; };
+            ProfileImageService.Looks.Ready += postExitWatcher;
             ProfileImageService.Looks.Download(testKey, 999);
-            ProfileImageService.Looks.Downloaded(testKey, ok: true);
+            await WaitUntil(() => postLiveReadyFired);
+            Expect(postLiveReadyFired, "Looks.Ready did not fire after LiveSession._ExitTree");
+            ProfileImageService.Looks.Ready -= postExitWatcher;
+            postExitWatcher = null;
+            postExitHost.Free();
+            postExitHost = null;
             GD.Print("mount ugc look: own + remote + async decode + late download + in-flight cancel + failed download + reset paths ok");
         }
         catch (Exception e)
@@ -422,6 +459,8 @@ public partial class MountUgcLookCheck : Node3D
         finally
         {
             if (cancelWatcher != null) ProfileImageService.Looks.Ready -= cancelWatcher;
+            if (postExitWatcher != null) ProfileImageService.Looks.Ready -= postExitWatcher;
+            if (postExitHost != null && GodotObject.IsInstanceValid(postExitHost)) postExitHost.Free();
             ProfileImageService.ReleaseLooks();
             foreach (var f in new[] { userFile, ownLateUserFile, cancelUserFile, remoteLateUserFile })
             {
