@@ -25,6 +25,10 @@ public static class InputBlock
     /// <summary>FUN_14116d7a0(0xf): the loading screen is up, a text field has the focus, instrument keyboard play is active, or the typing game is on.</summary>
     public static bool Active => FieldMoveCover.Up || TextFieldFocused() || InstrumentEnsemble() || TypingGame;
 
+    /// <summary>FUN_14116d7a0(0xb) (CameraMgr::FUN_140aea7f0, camera.cpp:1912; inputkeyhandler.cpp:130): loading screen (1),
+    /// text field focus (2), or typing game (8); omits instrument ensemble (4).</summary>
+    public static bool ToolCameraBlocked => FieldMoveCover.Up || TextFieldFocused() || TypingGame;
+
     /// <summary>The own pc's PCBase m_unk_158 (AddStateFlags), 0 without a pc; the game sets it.</summary>
     public static Func<uint> OwnStateFlags = () => 0;
 
