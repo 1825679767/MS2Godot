@@ -320,6 +320,42 @@ public class ItemLockDialogTests
         Assert.That(GameTables.Shared(packs, "en").ItemUnLockTime, Is.GreaterThan(0u));
     }
 
+    [Test]
+    [GameData]
+    public void TabChangeRefreshesInventorySealsAndPlacementAndTickFollowClient()
+    {
+        // UIItemLockDialog::vfunc_28 OnChangeTab (uiitemlockdialog.cpp:260-262): open inventory's FUN_141999e00
+        // UIItemLockDialog::vfunc_66 (:269-287): openWindowPos(0x4f08) when inventory is closed
+        // UIItemLockDialog::vfunc_43 (:307-330): PlaceLeftOf(inv) when inventory is open
+        // UIItemLockDialog::vfunc_15 (:333-340): RequestUnlockMissingItems while open
+        var r = new Rig();
+        int resets = 0;
+        r.C.InventoryReset += () => resets++;
+        r.C.ChangeTab(1);
+        Assert.That((r.Book.Mode, resets), Is.EqualTo(((byte)1, 1)), "tab change to unlock refreshes inventory");
+        r.C.ChangeTab(0);
+        Assert.That((r.Book.Mode, resets), Is.EqualTo(((byte)0, 2)), "tab change back to lock refreshes inventory");
+
+        // vfunc_66: closed inventory requests openWindowPos with UiId 0x4f08
+        int requestedWindowPos = 0;
+        r.C.InventoryWindowPos += id => requestedWindowPos = id;
+        r.C.PlaceBesideInventory();
+        Assert.That(requestedWindowPos, Is.EqualTo(ItemLockDialogController.UiId));
+
+        // vfunc_15: Tick sends mode 2 unlock for an item in the lock bag that disappeared from inventory
+        r.Add(42);
+        r.Put(42, 0);
+        r.Sent.Clear();
+        r.C.Tick();
+        Assert.That(r.Sent, Is.Empty, "item still in bag -> nothing sent");
+        r.Inv.Remove(42);
+        r.C.Tick();
+        Assert.That(r.Sent.Count, Is.EqualTo(1), "missing item sends mode 2 once");
+        Assert.That(Bytes(r.Sent[0])[0], Is.EqualTo((byte)2));
+        r.C.Tick();
+        Assert.That(r.Sent.Count, Is.EqualTo(1), "pending set prevents duplicate mode 2");
+    }
+
     sealed class InvOwner : IInvenSlotOwner
     {
         public long? Uid; public Ms2.Ui.Items.Item Found; public int Refreshed;

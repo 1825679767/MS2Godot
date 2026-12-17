@@ -8,9 +8,9 @@ namespace Ms2Godot.Ui;
 /// <summary>
 /// The item lock: CItemLockManager (the session's <see cref="ItemLockBook"/>, the ItemLock packets 0xDB) and its dialog
 /// UIItemLockDialog (0x4f08) with its C++ side as <see cref="ItemLockDialogController"/>. Live only: the inventory's lock
-/// button opens it. STILL-OPEN: the inventory slot redraw on the lock packets, the dialog's tab control, the black
-/// market's CanUseItem test (invenslot.cpp:1357/1410; no black market in this client). The shop sell and the trade add run
-/// CanUseItem already (ItemTradeRules.NotLocked in ShopController.CanSellItem and InventoryController.TryAddToTrade).
+/// button opens it, docks it beside the inventory (vfunc_43 / vfunc_66), syncs inventory buttons/seals on load, unload and
+/// tab change, refreshes slots on lock packets, and runs vfunc_15 per frame. The shop sell and trade add run
+/// CanUseItem (ItemTradeRules.NotLocked in ShopController.CanSellItem and InventoryController.TryAddToTrade).
 /// </summary>
 public partial class HudScene
 {
@@ -39,10 +39,17 @@ public partial class HudScene
             IsPreviewHudOn = () => itemPreviewHudOn,
             PreviewItem = item => OpenItemPreview(item, 0),
             LinkItem = ChatLog.LinkItem,
+            OpenInventory = () => inventory != null && !inventory.IsClosed ? inventory : null,
+        };
+        c.InventoryWindowPos += _ =>
+        {
+            if (inventory == null || inventory.IsClosed) OpenInventory();
+            itemLock?.PlaceBesideOpenedInventory();
         };
         c.Button += name => GD.Print($"item lock: {name} is not ported");
         c.NoticeText += SystemNoticeText;
         c.InventoryButtons += InventoryButtonsAndFlags;
+        c.InventoryReset += () => { if (inventory is { IsClosed: false }) inventory.AddFlags(); };
         c.InventorySlotRefresh += uid => inventory?.RefreshItemSlot(uid);
         c.Unloaded += () =>
         {
@@ -52,5 +59,6 @@ public partial class HudScene
         itemLockMovie = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
         GD.Print($"item lock: load={itemLockMovie.Loaded}");
         uiRoot.AddChild(itemLockMovie);
+        c.PlaceBesideInventory();
     }
 }
