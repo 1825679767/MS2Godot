@@ -1353,11 +1353,12 @@ void fragment() {
     public override void _Process(double delta)
     {
         if (movie == null) return;
-        clock += delta * 1000;
+        double real = GameClock.Real(delta);                          // UIDamageText runs on real time (GFx + GetTickCountMs2), not GameTimeClock
+        clock += real * 1000;
         camera ??= GetViewport().GetCamera3D();
         if (camera == null) return;
         // the clips play on their own and dispatch RemoveAni at their script frames; the slot clips loop
-        double step = delta * movie.Fps;
+        double step = real * movie.Fps;
         int kept = 0;
         for (int i = 0; i < clips.Count; i++)
         {

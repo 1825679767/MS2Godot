@@ -266,6 +266,9 @@ public sealed class TriggerCamera
         saved = s;
     }
 
+    /// <summary>FUN_140aed1c0 (@0x140aed1c0, camera.cpp:1312-1315): m_248 = 0, forgets the remembered camera setting.</summary>
+    public void ForgetSetting() => Effects.Forget();
+
     /// <summary>
     /// CameraMgr::FUN_140af1a90 (@0x140af1a90, camera.cpp:1658-1684), stopping the camera effects: a cameraMove part's camera
     /// node is detached and its path dropped (m_pCamera, m_spCameraNode, m_spScene, m_fMaxTime, :1660-1669), the effect
@@ -345,17 +348,17 @@ public sealed class TriggerCamera
     /// adds up the time (the client's path time is the game clock's, :2330).</summary>
     public bool MoveAllowed => moveAllowed;
 
-    /// <summary>What <see cref="MoveFrame"/> did: placed the camera, and the path ended (or its root was detached).</summary>
-    [System.Flags] public enum MoveStep { None = 0, Placed = 1, Ended = 2 }
+    /// <summary>What <see cref="MoveFrame"/> did: placed the camera, ended, and whether the root was detached (camera.cpp:2322-2327).</summary>
+    [System.Flags] public enum MoveStep { None = 0, Placed = 1, Ended = 2, Detached = 4 }
 
     /// <summary>
     /// CameraMgr::FUN_140af1f70 (@0x140af1f70, camera.cpp:2318-2379), after the mode's frame (CameraMgr::Update, :838-839):
-    /// with the root detached (its model left the field) the move ends at once. Before the start nothing is placed; then the
+    /// with the root detached (its model left the field) the move ends at once with <see cref="MoveStep.Detached"/> so the
+    /// caller runs SetTarget(local player, 1) (:2326). Before the start nothing is placed; then the
     /// path runs at min(now - start, m_fMaxTime) and the shown camera takes the "Camera01" camera's world transform
     /// (m_28, :2333-2337), the fov the path's fov controller when it has one. At m_fMaxTime the move ends (:2370-2374).
     /// An end gives back the fov (vfunc_11 of m_fFOV, the caller's) and clears the camera effects (FUN_140af1a90,
     /// <see cref="StopEffects"/>). The time is this frame's <paramref name="dt"/> added up (GetGameTime).
-    /// STILL-OPEN: the detached case's SetTarget(local player, 1) (:2326) is not made again here.
     /// </summary>
     public MoveStep MoveFrame(float dt, out Transform3D shown, out float? fov)
     {
@@ -370,7 +373,7 @@ public sealed class TriggerCamera
         if (!GodotObject.IsInstanceValid(moveParent) || !moveParent.IsInsideTree())
         {
             StopEffects();
-            return MoveStep.Ended;
+            return MoveStep.Ended | MoveStep.Detached;
         }
         moveTime += dt;
         if (moveTime < moveStart) return MoveStep.None;
@@ -426,10 +429,6 @@ public sealed class TriggerCamera
     public void SetMode(int nMode, bool keep)
     {
         if (nMode is not (Target or Lock or Action or LocalTarget or BossTarget or LookCenter)) return;
-        if ((flyBy || mode == FlyBy) && (nMode == LocalTarget || mode == LocalTarget) && !starting) return;   // STILL-OPEN: no fly-by with the local mode
-        // a fly-by from the boss mode (a trigger camera's start or end on its field) flies from its shown camera like any mode's
-        if ((flyBy || mode == FlyBy) && nMode == BossTarget) return;     // STILL-OPEN: no fly-by into the boss mode (the map camera clears it first)
-        if (nMode == LocalTarget && mode == LocalTarget && !starting) return;   // STILL-OPEN: the local mode again with no setup (class summary)
         pendingMode = 0;
         LeaveMode();
         // the old mode's vfunc_7 (localtargetcameramode.cpp:147-155): a local mode started from the follow one hands it its

@@ -303,4 +303,41 @@ public class ToolCameraModeTests
         Run();
         Assert.That(Alloc.Least(Run), Is.EqualTo(0));
     }
+
+    [Test]
+    public void FieldProperty0xbPositionLimiterRevertsOutOfBoundsAxesWithZeroAlloc()
+    {
+        var min = new Vector3(-500f, -400f, -100f);
+        var max = new Vector3(500f, 400f, 600f);
+        var prev = new Vector3(100f, 50f, 200f);
+
+        // Inside bounds -> unchanged
+        var inside = new Vector3(450f, -350f, 550f);
+        Assert.That(ToolCameraMode.ClampToBounds(prev, inside, min, max), Is.EqualTo(inside));
+
+        // Out-of-bounds X/Y (below min or above max) revert only those axes to prev
+        Assert.That(ToolCameraMode.ClampToBounds(prev, new Vector3(600f, 100f, 250f), min, max), Is.EqualTo(new Vector3(prev.X, 100f, 250f)));
+        Assert.That(ToolCameraMode.ClampToBounds(prev, new Vector3(-600f, -500f, 250f), min, max), Is.EqualTo(new Vector3(prev.X, prev.Y, 250f)));
+
+        // Z checks upper bound only (WorldService::FUN_141bd36f0, worldservice_1.cpp:7078)
+        Assert.That(ToolCameraMode.ClampToBounds(prev, new Vector3(120f, 60f, 700f), min, max), Is.EqualTo(new Vector3(120f, 60f, prev.Z)));
+        Assert.That(ToolCameraMode.ClampToBounds(prev, new Vector3(120f, 60f, -999f), min, max), Is.EqualTo(new Vector3(120f, 60f, -999f)));
+
+        // Integrated in Update when LimitToBounds is true vs unbounded when false
+        var bounded = new ToolCameraMode { LimitToBounds = true, BoundsMin = min, BoundsMax = max, Framed = true, Position = new Vector3(490f, 0f, 595f), Rotation = new Vector3(90f, 0f, 0f) };
+        bounded.Update(0.1f, Target, null, new ToolCameraInput { W = true });
+        Assert.That(bounded.Position.X, Is.EqualTo(490f), "X move past max reverted to previous X");
+        bounded.Update(0.1f, Target, null, new ToolCameraInput { LeftButton = true, RightButton = true, MouseY = -10 });
+        Assert.That(bounded.Position.Z, Is.EqualTo(595f), "Z lift past max reverted to previous Z");
+
+        var unbounded = new ToolCameraMode { LimitToBounds = false, BoundsMin = min, BoundsMax = max, Framed = true, Position = new Vector3(490f, 0f, 595f), Rotation = new Vector3(90f, 0f, 0f) };
+        unbounded.Update(0.1f, Target, null, new ToolCameraInput { W = true });
+        Assert.That(unbounded.Position.X, Is.GreaterThan(500f), "without LimitToBounds, camera moves freely");
+
+        // Zero allocations in per-frame Update with LimitToBounds enabled
+        var input = new ToolCameraInput { W = true, A = true };
+        long Run() { long b = GC.GetAllocatedBytesForCurrentThread(); for (int i = 0; i < 1000; i++) bounded.Update(0.016f, Target, null, input); return GC.GetAllocatedBytesForCurrentThread() - b; }
+        Run();
+        Assert.That(Alloc.Least(Run), Is.EqualTo(0));
+    }
 }
