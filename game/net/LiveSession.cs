@@ -286,6 +286,7 @@ public partial class LiveSession : Node
         LongTermAttends.Started += _ => SendEventBox(new Ms2.Net.Packets.LongTermAttendSyncRequest());   // GameEventLongTermAttendGiftCli::OnStart (gameeventcli.cpp:1191): EventReward 0x1b
         AutoEquip.FeatureEnabled = AutoEquipFeature;
         WireMe();
+        WireGuideItemListeners();
     }
 
     void WireMe()

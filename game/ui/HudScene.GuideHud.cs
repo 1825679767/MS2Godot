@@ -39,9 +39,10 @@ public partial class HudScene : Ms2Godot.Net.IGuideHudState
     /// <summary>FindGameMenuDialog(0x4e28) (unit_1413a9df0_2.cpp:521): the HUD's game menu, an always-on dialog.</summary>
     public bool? MenuExpanded(string name) => gameMenu?.IsMenuExpanded(name);
 
-    /// <summary>CItemData's record, type and HasCubeTextureMesh, as the guide's equip and inventory checks read them.</summary>
+    /// <summary>CItemData's record, type, icon code and HasCubeTextureMesh, as the guide's equip and inventory checks read them.</summary>
     public Ms2.Ui.Items.ItemData GuideItemData(int itemId) => hudModel?.Tables.Items.Get(itemId);
     public int ItemType(int itemId) => hudModel?.Tables.Items.Get(itemId)?.Type ?? 0;
+    public int ItemIconCode(int itemId) => hudModel?.Tables.Items.Get(itemId)?.IconCode ?? 0;
     public bool ItemHasCubeTextureMesh(int itemId) => hudModel?.Tables.Items.Get(itemId)?.HasCubeTextureMesh ?? false;
     public string ItemFunctionScripted(int itemId) => hudModel?.Tables.Items.Get(itemId)?.FunctionName ?? "";
 

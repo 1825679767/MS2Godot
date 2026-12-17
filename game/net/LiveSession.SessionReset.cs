@@ -286,6 +286,7 @@ public partial class LiveSession
             guideField = null;
             guideItemHud = null;
             guideItemType = null;
+            guideItemIconCode = null;
             guideItemMesh = null;
             guideStatusShown = null;
             guideStatusAt = 0;

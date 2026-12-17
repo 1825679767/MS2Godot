@@ -66,21 +66,38 @@ public partial class LiveSession
         return guideField;
     }
     /// <summary>The item table reads the guide's item conditions pass on, made once per HUD (a tick allocates no delegate).</summary>
-    Func<int, int> GuideItemTypeOf(IGuideHudState hud)
+    void CacheGuideItemFuncs(IGuideHudState hud)
     {
-        if (guideItemHud != hud)
-        {
-            guideItemHud = hud;
-            guideItemType = hud.ItemType;
-            guideItemMesh = hud.ItemHasCubeTextureMesh;
-        }
-        return guideItemType;
+        if (guideItemHud == hud) return;
+        guideItemHud = hud;
+        guideItemType = hud.ItemType;
+        guideItemIconCode = hud.ItemIconCode;
+        guideItemMesh = hud.ItemHasCubeTextureMesh;
     }
+    Func<int, int> GuideItemTypeOf(IGuideHudState hud) { CacheGuideItemFuncs(hud); return guideItemType; }
+    Func<int, int> GuideItemIconCodeOf(IGuideHudState hud) { CacheGuideItemFuncs(hud); return guideItemIconCode; }
     IGuideHudState guideItemHud;
     Func<int, int> guideItemType;
+    Func<int, int> guideItemIconCode;
     Func<int, bool> guideItemMesh;
     int guideFieldId = int.MinValue;
     Ms2.Formats.World.FieldData guideField;
+
+    bool GuideItemValid(EquipItem it)
+    {
+        if (it == null) return false;
+        long now = GameSession?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        return !(it.ExpiryTime > 0 && it.ExpiryTime <= now);
+    }
+
+    /// <summary>CGuideManager's UIItemEventListener slots (vfunc_2 @0x14138e940, vfunc_3 @0x14138ea00, vfunc_4/5
+    /// @0x14138ead0/@0x14138ea70, guideentity_1b.cpp:1001-1042): subscribed once on <see cref="Items"/> at startup.</summary>
+    void WireGuideItemListeners()
+    {
+        Items.Added += it => guide?.OnItemAdded(it.Id, GuideItemValid(it));
+        Items.Removed += (it, _) => guide?.OnItemRemoved(GuideItemValid(it));
+        Items.Changed += uid => { if (uid != 0 && Items.Get(uid) is { } it) guide?.OnItemChanged(GuideItemValid(it)); };
+    }
 
     void StartGuide()
     {
@@ -324,6 +341,14 @@ public partial class LiveSession
         public override int QuickSlotSkill(int slot) => s.KeyTable.Entry(s.KeyTable.CurrentPage, slot).SkillId;
         /// <summary>ExistItem (unit_1413a8370.cpp:400): Unk_Inventory::HasItemCount (inventory.cpp:731), the count of any rarity, the items the character can use (FUN_140a5f180).</summary>
         public override bool HasItemCount(int itemId, int count) => s.ItemCount(itemId, 0) >= count;
+        /// <summary>ExistItem (unit_1413a8370.cpp:402): Unk_Inventory::HasItemOfType (@0x140a60ad0, inventory.cpp:1010).</summary>
+        public override bool HasItemOfType(int itemType) =>
+            s.GuideHud is { } hud && s.Items.HasItemOfType(itemType, s.GuideItemTypeOf(hud), ServerTime);
+        /// <summary>ExistItem (unit_1413a8370.cpp:404): Unk_Inventory::HasItemWithIconCode (@0x140a60d70, inventory.cpp:1037).</summary>
+        public override bool HasItemWithIconCode(int iconCode) =>
+            s.GuideHud is { } hud && s.Items.HasItemWithIconCode(iconCode, s.GuideItemIconCodeOf(hud), ServerTime);
+        /// <summary>CGuideManager::vfunc_2 (@0x14138e940, guideentity_1b.cpp:1008): CItemData::GetIconCode for AddItemByIconType.</summary>
+        public override int IconCodeOf(int itemId) => s.GuideHud?.ItemIconCode(itemId) ?? ItemDataOf(itemId)?.IconCode ?? 0;
         /// <summary>HasMoney (unit_1413a9df0_2.cpp:229-256): meso (0), merat (1), karma (2), honor (3), lu (4), and token globals 5-8.</summary>
         public override long Balance(int moneyType) => s.Me.GuideBalance(moneyType);
         /// <summary>HasStatPoint (unit_1413a9df0_2.cpp:699-705): the stat point manager's GetRemaining, none without the player.</summary>
@@ -470,8 +495,9 @@ public interface IGuideHudState
     bool? MenuExpanded(string name);
     /// <summary>The minimap's guide hold (UIMinimapDialog::FUN_141a3ad80) with OnTabKeyDown or OnTabKeyUp; nothing without the minimap.</summary>
     void SetMinimapMaximized(bool on);
-    /// <summary>The item table's record, type and cube texture mesh of an item id (null, 0 and false for an unknown id).</summary>
+    /// <summary>The item table's record, type, icon code and cube texture mesh of an item id (null, 0, 0 and false for an unknown id).</summary>
     Ms2.Ui.Items.ItemData GuideItemData(int itemId);
     int ItemType(int itemId);
+    int ItemIconCode(int itemId);
     bool ItemHasCubeTextureMesh(int itemId);
 }

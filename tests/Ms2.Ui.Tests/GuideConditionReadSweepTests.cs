@@ -26,7 +26,7 @@ public class GuideConditionReadSweepTests
     /// <summary>The reads the live world does not give yet, each with what it needs (empty: every read is wired).</summary>
     static readonly Dictionary<string, string> StillOpen = new();
 
-    sealed class RecordingWorld : GuideWorld
+    sealed class RecordingWorld(bool truthy) : GuideWorld
     {
         public readonly HashSet<string> Reads = new();
         void R(string name) => Reads.Add(name);
@@ -34,80 +34,80 @@ public class GuideConditionReadSweepTests
         public override long ServerTime { get { R("ServerTime"); return 0L; } }
         public override int SceneId { get { R("SceneId"); return 0; } }
         public override int SubSceneId { get { R("SubSceneId"); return 0; } }
-        public override bool TextFocused { get { R("TextFocused"); return false; } }
-        public override bool IsKeyDown(int key) { R("IsKeyDown"); return false; }
-        public override bool IsActionKeyDown(int action) { R("IsActionKeyDown"); return false; }
-        public override int FindKeyByActionAndPriority(int action, int priority) { R("FindKeyByActionAndPriority"); return 0; }
-        public override bool GetPairKey(int key, out int pair) { R("GetPairKey"); pair = 0; return false; }
+        public override bool TextFocused { get { R("TextFocused"); return truthy; } }
+        public override bool IsKeyDown(int key) { R("IsKeyDown"); return truthy; }
+        public override bool IsActionKeyDown(int action) { R("IsActionKeyDown"); return truthy; }
+        public override int FindKeyByActionAndPriority(int action, int priority) { R("FindKeyByActionAndPriority"); return truthy ? 1 : 0; }
+        public override bool GetPairKey(int key, out int pair) { R("GetPairKey"); pair = 0; return truthy; }
         public override int GamepadState { get { R("GamepadState"); return 0; } }
         public override int GuideMode { get { R("GuideMode"); return 0; } }
-        public override bool Migrating { get { R("Migrating"); return false; } }
-        public override bool CutScenePlaying { get { R("CutScenePlaying"); return false; } }
+        public override bool Migrating { get { R("Migrating"); return truthy; } }
+        public override bool CutScenePlaying { get { R("CutScenePlaying"); return truthy; } }
         public override IGuideEventPane Pane { get { R("Pane"); return default; } }
-        public override bool AppActive { get { R("AppActive"); return false; } }
+        public override bool AppActive { get { R("AppActive"); return truthy; } }
         public override GuideDialog FindDialog(int id) { R("FindDialog"); return default; }
         public override GuideDialog FindDialog(string name) { R("FindDialog"); return default; }
         public override int? AchieveTab { get { R("AchieveTab"); return 1; } }
         public override int? InventoryTab { get { R("InventoryTab"); return 1; } }
-        public override bool? CanObserveMode { get { R("CanObserveMode"); return true; } }
-        public override bool? ChatEmoticonFlag { get { R("ChatEmoticonFlag"); return true; } }
+        public override bool? CanObserveMode { get { R("CanObserveMode"); return truthy; } }
+        public override bool? ChatEmoticonFlag { get { R("ChatEmoticonFlag"); return truthy; } }
         public override int? MasteryMainTab { get { R("MasteryMainTab"); return 1; } }
         public override int? MasterySubTab { get { R("MasterySubTab"); return 1; } }
-        public override bool MentoringPageShown(string page) { R("MentoringPageShown"); return false; }
-        public override bool? MenuExpanded(string name) { R("MenuExpanded"); return true; }
-        public override bool? InstrumentHasScore { get { R("InstrumentHasScore"); return true; } }
+        public override bool MentoringPageShown(string page) { R("MentoringPageShown"); return truthy; }
+        public override bool? MenuExpanded(string name) { R("MenuExpanded"); return truthy; }
+        public override bool? InstrumentHasScore { get { R("InstrumentHasScore"); return truthy; } }
         public override int? InstrumentTab { get { R("InstrumentTab"); return 1; } }
-        public override bool? EnchantHasItem { get { R("EnchantHasItem"); return true; } }
-        public override bool UgcManagementShown { get { R("UgcManagementShown"); return false; } }
+        public override bool? EnchantHasItem { get { R("EnchantHasItem"); return truthy; } }
+        public override bool UgcManagementShown { get { R("UgcManagementShown"); return truthy; } }
         public override int CubePaletteSelection { get { R("CubePaletteSelection"); return 1; } }
         public override bool HasPlayer { get { R("HasPlayer"); return true; } }
         public override Vector3 PlayerPosition { get { R("PlayerPosition"); return default; } }
         public override Vector3? ConstructionCell { get { R("ConstructionCell"); return System.Numerics.Vector3.Zero; } }
-        public override bool InBattle { get { R("InBattle"); return false; } }
-        public override bool CubeMode { get { R("CubeMode"); return false; } }
-        public override bool Constructable { get { R("Constructable"); return false; } }
-        public override bool Dead { get { R("Dead"); return false; } }
-        public override int FindQuickSlotBySkill(int skillId) { R("FindQuickSlotBySkill"); return 0; }
+        public override bool InBattle { get { R("InBattle"); return truthy; } }
+        public override bool CubeMode { get { R("CubeMode"); return truthy; } }
+        public override bool Constructable { get { R("Constructable"); return truthy; } }
+        public override bool Dead { get { R("Dead"); return truthy; } }
+        public override int FindQuickSlotBySkill(int skillId) { R("FindQuickSlotBySkill"); return truthy ? 0 : -1; }
         public override int QuickSlotSkill(int slot) { R("QuickSlotSkill"); return 0; }
         public override int? StatPointsLeft { get { R("StatPointsLeft"); return 1; } }
         public override int JobGroup { get { R("JobGroup"); return 0; } }
         public override int SubJob { get { R("SubJob"); return 0; } }
         public override int Level { get { R("Level"); return 0; } }
-        public override int PlayerState { get { R("PlayerState"); return 0; } }
-        public override int InstrumentMotion { get { R("InstrumentMotion"); return 0; } }
-        public override bool PetSummoned { get { R("PetSummoned"); return false; } }
+        public override int PlayerState { get { R("PlayerState"); return truthy ? 0x2f : 0; } }
+        public override int InstrumentMotion { get { R("InstrumentMotion"); return truthy ? 0x7f : 0; } }
+        public override bool PetSummoned { get { R("PetSummoned"); return truthy; } }
         public override int TitleCount { get { R("TitleCount"); return 0; } }
         public override int CountItemsOfType(int itemType) { R("CountItemsOfType"); return 0; }
         public override int CountIndoorInstallItems { get { R("CountIndoorInstallItems"); return 0; } }
-        public override bool HasDesignItem(int itemType) { R("HasDesignItem"); return false; }
+        public override bool HasDesignItem(int itemType) { R("HasDesignItem"); return truthy; }
         public override GuideEquipSlot? Equip(string slotName, int slotType) { R("Equip"); return default; }
-        public override bool HasItemCount(int itemId, int count) { R("HasItemCount"); return false; }
-        public override bool HasItemOfType(int itemType) { R("HasItemOfType"); return false; }
-        public override bool HasItemWithIconCode(int iconCode) { R("HasItemWithIconCode"); return false; }
+        public override bool HasItemCount(int itemId, int count) { R("HasItemCount"); return truthy; }
+        public override bool HasItemOfType(int itemType) { R("HasItemOfType"); return truthy; }
+        public override bool HasItemWithIconCode(int iconCode) { R("HasItemWithIconCode"); return truthy; }
         public override int IconCodeOf(int itemId) { R("IconCodeOf"); return 0; }
         public override int FieldId { get { R("FieldId"); return 0; } }
         public override int? ContinentCode { get { R("ContinentCode"); return 1; } }
         public override int DungeonEnterState(int dungeonId) { R("DungeonEnterState"); return 0; }
-        public override bool? NearestInteractableUsable { get { R("NearestInteractableUsable"); return true; } }
+        public override bool? NearestInteractableUsable { get { R("NearestInteractableUsable"); return truthy; } }
         public override (float Distance, int State)? InteractObject(int interactId) { R("InteractObject"); return default; }
-        public override bool PortalNearby { get { R("PortalNearby"); return false; } }
-        public override bool ReturnPortal { get { R("ReturnPortal"); return false; } }
-        public override bool IsQuestRewarded(int questId) { R("IsQuestRewarded"); return false; }
-        public override bool IsQuestActive(int questId) { R("IsQuestActive"); return false; }
-        public override bool IsQuestComplete(int questId) { R("IsQuestComplete"); return false; }
-        public override bool HasTrophyOfType(int? type) { R("HasTrophyOfType"); return false; }
-        public override bool InGuild { get { R("InGuild"); return false; } }
-        public override bool GuildPvpSeason { get { R("GuildPvpSeason"); return false; } }
-        public override bool HasManufacture { get { R("HasManufacture"); return false; } }
+        public override bool PortalNearby { get { R("PortalNearby"); return truthy; } }
+        public override bool ReturnPortal { get { R("ReturnPortal"); return truthy; } }
+        public override bool IsQuestRewarded(int questId) { R("IsQuestRewarded"); return truthy; }
+        public override bool IsQuestActive(int questId) { R("IsQuestActive"); return truthy; }
+        public override bool IsQuestComplete(int questId) { R("IsQuestComplete"); return truthy; }
+        public override bool HasTrophyOfType(int? type) { R("HasTrophyOfType"); return truthy; }
+        public override bool InGuild { get { R("InGuild"); return truthy; } }
+        public override bool GuildPvpSeason { get { R("GuildPvpSeason"); return truthy; } }
+        public override bool HasManufacture { get { R("HasManufacture"); return truthy; } }
         public override long Balance(int moneyType) { R("Balance"); return 0L; }
         public override int HouseMode { get { R("HouseMode"); return 0; } }
-        public override bool IsMyHome { get { R("IsMyHome"); return false; } }
-        public override bool HasCubeOfItem(int itemId) { R("HasCubeOfItem"); return false; }
+        public override bool IsMyHome { get { R("IsMyHome"); return truthy; } }
+        public override bool HasCubeOfItem(int itemId) { R("HasCubeOfItem"); return truthy; }
         public override int CubeCount { get { R("CubeCount"); return 0; } }
-        public override bool HasCubeWithIconCode(int iconCode) { R("HasCubeWithIconCode"); return false; }
-        public override bool? CubeAttachableAt(Vector3 pos) { R("CubeAttachableAt"); return true; }
+        public override bool HasCubeWithIconCode(int iconCode) { R("HasCubeWithIconCode"); return truthy; }
+        public override bool? CubeAttachableAt(Vector3 pos) { R("CubeAttachableAt"); return truthy; }
         public override long? UgcMapExpire { get { R("UgcMapExpire"); return 1L; } }
-        public override bool UgcMoneyToCollect { get { R("UgcMoneyToCollect"); return false; } }
+        public override bool UgcMoneyToCollect { get { R("UgcMoneyToCollect"); return truthy; } }
         public override long? EarliestSaleEnd { get { R("EarliestSaleEnd"); return 1L; } }
         public override Ms2.Formats.World.IRegionSkillEffects Effects { get { R("Effects"); return default; } }
         public override int CameraMode { get { R("CameraMode"); return 0; } }
@@ -171,12 +171,18 @@ public class GuideConditionReadSweepTests
                 GuideCondition c;
                 try { c = GuideCondition.Create(e); }
                 catch (GuideLoadException) { unknown.Add($"{sets[si].Name} {type}"); continue; }
-                var w = new RecordingWorld();
-                try { c.Check(new GuideManager(w)); } catch (Exception) { }
+                var reads = new HashSet<string>();
+                for (int p = 0; p < 2; p++)
+                {
+                    var w = new RecordingWorld(p == 1);
+                    try { c.Check(new GuideManager(w)); } catch (Exception) { }
+                    reads.UnionWith(w.Reads);
+                    c.Reset();
+                }
                 if (!typeReads.TryGetValue(type, out var tr)) typeReads[type] = tr = new SortedSet<string>();
-                tr.UnionWith(w.Reads);
+                tr.UnionWith(reads);
                 bool stub = false;
-                foreach (var r in w.Reads)
+                foreach (var r in reads)
                 {
                     if (!readCount.TryGetValue(r, out var rc)) readCount[r] = rc = new int[sets.Count];
                     rc[si]++;

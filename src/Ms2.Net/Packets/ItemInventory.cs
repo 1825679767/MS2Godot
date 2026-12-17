@@ -208,6 +208,28 @@ public sealed class ItemBook {
         }
         return n;
     }
+    /// <summary>Unk_Inventory::HasItemOfType (@0x140a60ad0, inventory.cpp:1010-1020), CGuideConditionExistItem's type
+    /// check (unit_1413a8370.cpp:402): any item of data type <paramref name="type"/> that is not expired
+    /// (CItem::FUN_140528980) at <paramref name="now"/>. 0 B.</summary>
+    public bool HasItemOfType(int type, Func<int, int> typeOf, long now) {
+        foreach (var it in items.Values) {
+            if (typeOf(it.Id) != type) continue;
+            if (Expired(it, now)) continue;
+            return true;
+        }
+        return false;
+    }
+    /// <summary>Unk_Inventory::HasItemWithIconCode (@0x140a60d70, inventory.cpp:1037-1047), CGuideConditionExistItem's
+    /// icon code check (unit_1413a8370.cpp:404): any item with icon code <paramref name="iconCode"/> that is not expired
+    /// (CItem::FUN_140528980) at <paramref name="now"/>. 0 B.</summary>
+    public bool HasItemWithIconCode(int iconCode, Func<int, int> iconCodeOf, long now) {
+        foreach (var it in items.Values) {
+            if (iconCodeOf(it.Id) != iconCode) continue;
+            if (Expired(it, now)) continue;
+            return true;
+        }
+        return false;
+    }
     /// <summary>CGuideConditionDesignItem::vfunc_3 (unit_1413a8370.cpp:332): an item that is not expired, has a cube texture
     /// mesh, has no UGC id and is of the data type <paramref name="type"/> (0 any).</summary>
     public bool HasDesignItem(int type, Func<int, int> typeOf, Func<int, bool> hasCubeTextureMesh, long now) {
