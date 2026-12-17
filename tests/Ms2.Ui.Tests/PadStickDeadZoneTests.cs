@@ -106,6 +106,53 @@ public class PadStickDeadZoneTests
         Assert.That(Frame(p, 0f, -1f, true, out _, out _), Is.True);
     }
 
+    [TestCase(false), TestCase(true)]
+    public void RepeatedReadsInSameFrameAgreeOnBothPaths(bool round)
+    {
+        var p = new PadInput();
+        p.Update(true, 0, PadInput.AxisValue(1f), PadInput.AxisValue(0f), 0, 0);
+        p.SetLeftStickRound(1f, 0f);
+        Assert.That(p.StickKept(round), Is.True);
+        Assert.That(p.StickKept(round), Is.True, "second read on steady frame agrees");
+
+        // flick to the opposite side: two reads in the same frame (e.g. MouseMove and Player) must both see dropped
+        p.Update(true, 0, PadInput.AxisValue(-1f), PadInput.AxisValue(0f), 0, 0);
+        p.SetLeftStickRound(-1f, 0f);
+        Assert.That(p.StickKept(round), Is.False, "first read on flick frame drops");
+        Assert.That(p.StickKept(round), Is.False, "second read in same frame still drops");
+        if (!round) Assert.That(p.StickKeptSign(), Is.False, "direct StickKeptSign read in same frame still drops");
+
+        // next frame steady at -1: both reads agree it is kept
+        p.Update(true, 0, PadInput.AxisValue(-1f), PadInput.AxisValue(0f), 0, 0);
+        p.SetLeftStickRound(-1f, 0f);
+        Assert.That(p.StickKept(round), Is.True);
+        Assert.That(p.StickKept(round), Is.True);
+    }
+
+    [Test]
+    public void NoisyRestAndNaNStayCentred()
+    {
+        var p = new PadInput();
+        (float h, float v)[] restSamples =
+        {
+            (0f, 0f), (0.04f, -0.06f), (-0.08f, 0.05f), (0.14f, 0.14f), (-0.14f, -0.14f),
+            (0.199f, 0f), (0f, -0.199f), (-0.12f, 0.15f), (0.15f, -0.12f),
+            (float.NaN, 0f), (0f, float.NaN), (float.NaN, 0.8f), (0.8f, float.NaN), (float.NaN, float.NaN),
+        };
+        foreach (var (h, v) in restSamples)
+        {
+            p.Update(true, 0, PadInput.AxisValue(h), PadInput.AxisValue(v), 0, 0);
+            p.SetLeftStickRound(h, v);
+            Assert.That(p.LeftStickMoveDir(true, out _, out _), Is.False, $"round ({h}, {v}) must stay centred");
+            Assert.That(p.LeftStickPercent(true), Is.Zero, $"round pct ({h}, {v}) must be 0");
+            if (!float.IsNaN(h) && !float.IsNaN(v))
+            {
+                Assert.That(p.LeftStickMoveDir(false, out _, out _), Is.False, $"per-axis ({h}, {v}) must stay centred");
+                Assert.That(p.LeftStickPercent(false), Is.Zero, $"per-axis pct ({h}, {v}) must be 0");
+            }
+        }
+    }
+
     [TestCase(0.5f, 0f), TestCase(0.15f, -0.5f), TestCase(0.4f, 0.4f), TestCase(0.9f, 0.05f), TestCase(0.25f, -0.1f)]
     public void WalkPercentIsTheSameStickDeflectionInBoth(float h, float v)
     {

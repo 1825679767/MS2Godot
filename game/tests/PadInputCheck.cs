@@ -370,16 +370,24 @@ public partial class PadInputDriver : Node
                 break;
             case 3:
             {
-                var flick = Read(false);
-                GD.Print($"pad input: flick right to left: first frame {flick}");
-                Check(flick == Vector2.Zero, $"round dead zone: the flick's frame moves {flick}, want dropped");
+                var flickRound1 = Read(false);
+                var flickRound2 = Read(false);
+                var flickAxis1 = Read(true);
+                var flickAxis2 = Read(true);
+                GD.Print($"pad input: flick right to left: round {flickRound1}/{flickRound2}, per-axis {flickAxis1}/{flickAxis2}");
+                Check(flickRound1 == Vector2.Zero && flickRound2 == Vector2.Zero,
+                    $"round dead zone: repeated reads on flick frame moved {flickRound1} / {flickRound2}, want dropped");
+                Check(flickAxis1 == Vector2.Zero && flickAxis2 == Vector2.Zero,
+                    $"per-axis dead zone: repeated reads on flick frame moved {flickAxis1} / {flickAxis2}, want dropped");
                 break;
             }
             case 4:
             {
-                var next = Read(false);
-                GD.Print($"pad input: flick right to left: later frame {next}");
-                Check(next.X < -0.99f, $"round dead zone: after the flick moves {next}, want left");
+                var nextRound = Read(false);
+                var nextAxis = Read(true);
+                GD.Print($"pad input: flick right to left: later frame round {nextRound}, per-axis {nextAxis}");
+                Check(nextRound.X < -0.99f && nextAxis.X < -0.99f,
+                    $"after the flick moves round {nextRound} / per-axis {nextAxis}, want left");
                 Settings.OriginalStickDeadzone = prevOriginalStick;
                 Axis(JoyAxis.LeftX, 0f);
                 Button(JoyButton.A, true);

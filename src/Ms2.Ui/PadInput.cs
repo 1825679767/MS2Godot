@@ -45,7 +45,6 @@ public sealed class PadInput
     uint buttons, lastButtons;                       // bit (key - 0x92)
     int lh, lv, rh, rv, lastLh, lastLv, lastRh, lastRv;
     int mh, mv, lastMh, lastMv;                      // the left stick's round dead zone values (SetLeftStickRound), the move's
-    float flipX, flipY;                              // FUN_140d8c550's DAT_143ac30a8 / DAT_143ac30ac
     bool leftDown, rightDown;                        // m_nLeftDown / m_nRightDown
     bool releaseLeft, releaseRight;                  // a held click a Clear let go, its up not given yet
     float cursorRestX, cursorRestY;
@@ -119,7 +118,6 @@ public sealed class PadInput
         buttons = lastButtons = 0;
         lh = lv = rh = rv = lastLh = lastLv = lastRh = lastRv = 0;
         mh = mv = lastMh = lastMv = 0;
-        flipX = flipY = 0;
         LetGoClicks();
         if (!keepCursorMode) CursorMode = false;
         cursorRestX = cursorRestY = 0;
@@ -348,26 +346,20 @@ public sealed class PadInput
     /// (<see cref="StickKeptSign"/>: dropped in a frame an axis changed sign); with it true the move is dropped only when the
     /// round dead zone direction turned back by more than a right angle since the last frame (a flick across, which the
     /// original drops too), not when it crosses an axis while turning, which the round values do without passing 0.
-    /// <see cref="StickKeptSign"/> runs in both, so its state stays current when the option changes.
+    /// Both paths compare only this frame's and the last <see cref="Update"/>'s stick values without mutating state, so
+    /// repeated reads in the same frame agree.
     /// </summary>
-    public bool StickKept(bool round)
-    {
-        bool kept = StickKeptSign();
-        if (!round) return kept;
-        return Present && (long)lastMh * mh + (long)lastMv * mv >= 0;
-    }
+    public bool StickKept(bool round) =>
+        round ? Present && (long)lastMh * mh + (long)lastMv * mv >= 0 : StickKeptSign();
 
     /// <summary>
-    /// FUN_140d8c550 (@0x140d8c550, :831-850), with feature 0xb5: false when the left stick's H or V value changed sign since the
-    /// last call (the move direction is dropped for that frame), true otherwise; the call keeps the values for the next one.
+    /// FUN_140d8c550 (@0x140d8c550, :831-850), with feature 0xb5: false when the left stick's H or V value changed sign from
+    /// the last <see cref="Update"/> frame (the move direction is dropped for that frame), true otherwise. Compares against
+    /// <c>lastLh</c>/<c>lastLv</c> updated once per frame in <see cref="Update"/> rather than mutating on read, so a second
+    /// read in the same frame sees the same result.
     /// </summary>
-    public bool StickKeptSign()
-    {
-        if (!Present) return false;
-        bool kept = !(flipX * lh < 0) && !(flipY * lv < 0);
-        flipX = lh; flipY = lv;
-        return kept;
-    }
+    public bool StickKeptSign() =>
+        Present && (long)lastLh * lh >= 0 && (long)lastLv * lv >= 0;
 
     /// <summary>
     /// Unk_PCMove's left stick direction (GetLeftStickMoveDir, unit_141682f80.cpp:380-396): the stick's H and V as a unit
