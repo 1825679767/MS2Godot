@@ -4786,7 +4786,7 @@ public partial class LiveSession : Node
                 MoveEventFieldReceived?.Invoke(m.Mode);
             }
             else if (game.Is(p, Inbound.BannerList))
-                AdBanners.Apply(Ms2.Net.Packets.BannerList.Read(p.Reader()));   // CAdBannerManagerCli::OnBannerList (adbannermanagercli.cpp:31): the list kept; the merat market reads it (its other consumers, the cash shop and the titles, are not ported)
+                AdBanners.Apply(Ms2.Net.Packets.BannerList.Read(p.Reader()));   // CAdBannerManagerCli::OnBannerList (adbannermanagercli.cpp:31): read by Merat Market, Cash Shop, AdPushLimited, and Title/BannerAdvertising
             else if (game.Is(p, Inbound.ServerList)) { }   // the server list sent again after the field entry: CSceneStateGame::OnPacket has no case for it (only CSceneStateLogin::OnPacket reads it, scenestatelogin.cpp:117), so the client drops it unread
             else if (game.Is(p, Inbound.World)) { }   // CSceneStateGame::OnWorld (scenestategame.cpp:3883) reads no field: it sets WorldService m_2bc = 1 (worldservice_1.cpp:459), which no port code reads
             else if (game.Is(p, Inbound.Wedding))

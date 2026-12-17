@@ -76,7 +76,9 @@ public sealed class ClientSession {
     public long VersionTime => Interlocked.Read(ref versionTime);
     long versionTime;
 
-    /// <summary>Raised on a command 4 time sync with (ServerTime, bonus) for UIUpperHudDialog::SetVersionText (networkservice.cpp:783-787).</summary>
+    /// <summary>Raised on the network reader thread when a command 4 time sync arrives with (ServerTime, bonus) for
+    /// UIUpperHudDialog::SetVersionText (networkservice.cpp:783-787). UI code should subscribe to LiveSession.VersionTimeReceived,
+    /// which dispatches packet 0x11 command 4 on the Godot main thread.</summary>
     public event Action<long, long> VersionTimeReceived;
 
     /// <summary>

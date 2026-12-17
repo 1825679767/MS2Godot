@@ -12,8 +12,8 @@ namespace Ms2Godot.Ui;
 /// <summary>
 /// The merat market's three dialogs over the HUD: UIMeratMarketDialog (0x4ec1), UIMeratMarketRegisterDialog (0x4ec5) and
 /// UIBlueprintMarketDialog (0x4f7f), each with the sends of its controller going out on the talk channel
-/// (<c>CNetworkService::Send</c>, the MeretMarket opcode). STILL-OPEN: the controllers' own lists (rows of the main dialog,
-/// the trade-start check of FUN_14193b630, the star shop, the avatars).
+/// (<c>CNetworkService::Send</c>, the MeretMarket opcode); trade-start gating (FUN_14193b630), star shop, interior preview,
+/// and avatar previews are wired here and in HudScene. See each controller for any remaining STILL-OPEN details.
 /// </summary>
 public partial class HudScene
 {
