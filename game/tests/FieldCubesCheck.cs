@@ -139,13 +139,16 @@ public partial class FieldCubesCheck : Node3D
         }));
         // a replace is a new entity: CCubeMotionManager::Update finds no entity for the old turn and drops it
         // (cubemotionmanager.cpp:241-327), so a cube replaced mid-turn stands at its own rotation, not the old turn's end
+        bool turningAfterReplace = true;
         steps.Add(("replace mid-turn", () =>
         {
             cells.Rotate(on, 180);
             cells.Replace(on, Item(Preset2), Exists, 0);
+            turningAfterReplace = cubes?.IsTurning(on) ?? false;
             settleAt = Time.GetTicksMsec() + 300;
         }, () =>
         {
+            Expect(!turningAfterReplace, "IsTurning is false immediately after mid-turn replace");
             var b = cubes?.NodeAt(on)?.Transform.Basis ?? new Basis(Vector3.Up, 1f);
             Expect(b.X.X > 0.99f && Mathf.Abs(b.X.Y) < 0.01f, $"cube replaced mid-turn stands at rotation 0 (basis x {b.X})");
         }));
@@ -550,7 +553,22 @@ public partial class FieldCubesCheck : Node3D
     {
         SetProcess(false);
         int drawn = cubes?.Count ?? 0;
-        if (cubes != null) { RemoveChild(cubes); cubes.Free(); }
+        if (cubes != null)
+        {
+            // ~CCubeMotionManager (cubemotionmanager.cpp:224-230): exiting the tree drops turns in flight and stops _Process
+            int exitKey = 0;
+            foreach (int k in cells.PlacedKeys) { if (cubes.NodeAt(k) != null) { exitKey = k; break; } }
+            if (exitKey != 0)
+            {
+                cells.TryRotation(exitKey, out float r);
+                cells.Rotate(exitKey, (r + 270f) % 360f);
+                Expect(cubes.IsTurning(exitKey), "IsTurning is true before FieldCubes._ExitTree");
+            }
+            RemoveChild(cubes);
+            if (exitKey != 0) Expect(!cubes.IsTurning(exitKey), "IsTurning is false after FieldCubes._ExitTree");
+            Expect(!cubes.IsProcessing(), "FieldCubes stops processing after _ExitTree");
+            cubes.Free();
+        }
         RemoveChild(world);
         world.Free();
         world = null;

@@ -258,7 +258,7 @@ public partial class LiveSession : Node
         CubeSelection = new Ms2.Ui.Hud.CubeSelection(() => CraftHolder);
         Vibrates.Cells = FieldCubeCells;   // a cube vibrate object's Transparency goes with its cube
         CubeCraft.CurrentItemSelected += CubeSelection.CraftItemSelected;
-        CubeCraft.CubeTurning = key => triggerField != null && IsInstanceValid(triggerField) && triggerField.PlacedCubes?.IsTurning(key) == true;   // CCubeMotionManager::FUN_14115b500 (cubecraft_2.cpp:1087-1089)
+        CubeCraft.CubeTurning = key => triggerField != null && IsInstanceValid(triggerField) && triggerField.PlacedCubes?.IsTurning(key) == true;   // CCubeMotionManager::FUN_14115b500 (cubecraft_2.cpp:1094-1096)
         Party.BattleRecords = BattleRecords;
         WireCashMarket();
         Wedding.FieldId = () => FieldId ?? 0;   // WeddingManager::OnInvitationTicket (weddingmanager.cpp:260): GetFieldId and FUN_14092f660

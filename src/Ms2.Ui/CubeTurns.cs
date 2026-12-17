@@ -59,6 +59,9 @@ public sealed class CubeTurns
     /// <summary>Drops the cube's turn (its entity is gone).</summary>
     public void Remove(int key) => turns.Remove(key);
 
+    /// <summary>Drops every turn in flight (~CCubeMotionManager @0x14115b120, cubemotionmanager.cpp:224-230: m_rotate.RemoveAll).</summary>
+    public void Clear() => turns.Clear();
+
     /// <summary>
     /// Update's rotate pass: each turn advances by <paramref name="elapsedMs"/> and hands its z rotation to
     /// <paramref name="apply"/>; one whose apply answers false (no entity) or whose time ran out is dropped.

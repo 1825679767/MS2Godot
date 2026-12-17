@@ -139,4 +139,17 @@ public class CubeTurnsTests
         Assert.That(turns.TryAt(4, out float d), Is.True);
         Assert.That(d, Is.EqualTo(1e-5f));
     }
+
+    [Test]
+    public void ClearDropsAllTurnsInFlight()
+    {
+        var turns = new CubeTurns();
+        turns.Add(1, 0f, 270f, CubeCellMap.RotateMilliseconds);
+        turns.Add(2, 90f, 0f, CubeCellMap.RotateMilliseconds);
+        Assert.That(turns.Count, Is.EqualTo(2));
+        turns.Clear();
+        Assert.That(turns.Count, Is.EqualTo(0));
+        Assert.That(turns.TryAt(1, out _), Is.False);
+        Assert.That(turns.TryAt(2, out _), Is.False);
+    }
 }

@@ -186,6 +186,7 @@ public sealed partial class FieldCubes : Node
         cells.AreaApplied -= OnArea;
         Net.ProfileImageService.Looks.Ready -= OnLookReady;
         ClearSets();   // the field's clear stops the set and house effects (:5519-5530)
+        turns.Clear();
         DetachAnimatedTracker();
     }
 
