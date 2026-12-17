@@ -366,6 +366,16 @@ public sealed class ExperimentalOptions : IExperimentalStore
         }
         if (key == "classic_system_banners")
             return Settings.SourceOfClassicSystemBanners() == Settings.Source.LocalCfg ? "Set in local.cfg." : null;
+        if (key is "msgbox_close_fade" or "msgbox_key_hints")
+        {
+            bool fade = key == "msgbox_close_fade";
+            return (fade ? Settings.SourceOfMsgBoxCloseFade() : Settings.SourceOfMsgBoxKeyHints()) switch
+            {
+                Settings.Source.Environment => fade ? "Set by the environment (MS2_MSGBOX_CLOSE_FADE)." : "Set by the environment (MS2_MSGBOX_KEY_HINTS).",
+                Settings.Source.LocalCfg => "Set in local.cfg.",
+                _ => null,
+            };
+        }
         if (key == "minimap_tab_toggle")
         {
             return Settings.SourceOfMinimapTabToggle() switch

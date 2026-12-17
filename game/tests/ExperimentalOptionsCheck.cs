@@ -374,6 +374,23 @@ public partial class ExperimentalOptionsDriver : Node
         byte[] optionFile = OptionFile();
         await Frames(60);
 
+        // every option key through the store the dialog uses: a key the store does not know throws when its tab builds
+        var keyStore = new ExperimentalOptions();
+        foreach (var opt in ExperimentalOptionPage.Options)
+        {
+            try { keyStore.Get(opt.Key); keyStore.Lock(opt.Key); }
+            catch (System.Exception e) { Fail($"store: {opt.Key} throws {e.GetType().Name}: {e.Message}"); }
+        }
+        foreach (var (env, key) in new[] { ("MS2_MSGBOX_CLOSE_FADE", "msgbox_close_fade"), ("MS2_MSGBOX_KEY_HINTS", "msgbox_key_hints") })
+        {
+            if (!string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable(env))) continue;
+            System.Environment.SetEnvironmentVariable(env, "1");
+            string lockText = keyStore.Lock(key);
+            System.Environment.SetEnvironmentVariable(env, null);
+            if (lockText != $"Set by the environment ({env}).") Fail($"store: {key} with {env} set is locked as '{lockText}'");
+            if (keyStore.Lock(key) != null) Fail($"store: {key} with no {env} is locked as '{keyStore.Lock(key)}'");
+        }
+
         // the dialog as a field opens it: our entry, the tab not built until opened
         var swOpen = System.Diagnostics.Stopwatch.StartNew();
         var o = await OpenDialog("first open");

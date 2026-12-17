@@ -765,6 +765,19 @@ public static class Settings
     }
     static bool? msgBoxKeyHints;
 
+    /// <summary>Where <see cref="MsgBoxCloseFade"/> comes from: MS2_MSGBOX_CLOSE_FADE env, res://local.cfg [ui], or player.</summary>
+    public static Source SourceOfMsgBoxCloseFade() => SourceOfUiFlag("MS2_MSGBOX_CLOSE_FADE", "msgbox_close_fade");
+
+    /// <summary>Where <see cref="MsgBoxKeyHints"/> comes from: MS2_MSGBOX_KEY_HINTS env, res://local.cfg [ui], or player.</summary>
+    public static Source SourceOfMsgBoxKeyHints() => SourceOfUiFlag("MS2_MSGBOX_KEY_HINTS", "msgbox_key_hints");
+
+    static Source SourceOfUiFlag(string env, string key)
+    {
+        if (!string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable(env))) return Source.Environment;
+        var local = new ConfigFile();
+        return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("ui", key) ? Source.LocalCfg : Source.Player;
+    }
+
     /// <summary>Where <see cref="RememberUtilityPanels"/> comes from: MS2_REMEMBER_UTILITY_PANELS env, res://local.cfg [ui], or player.</summary>
     public static Source SourceOfRememberUtilityPanels()
     {
@@ -1521,6 +1534,7 @@ public static class Settings
         originalRewardToasts = null;
         worldMapZoomGlide = null;
         msgBoxCloseFade = null;
+        msgBoxKeyHints = null;
         tts = null;
         ttsNotices = null;
         ttsChat = null;
@@ -1578,6 +1592,11 @@ public static class Settings
         NotifyCombatOptionsChanged();
         NotifyMinimapOptionsChanged();
         NotifyWorldMapZoomGlideChanged();
+        if (Ms2.Ui.Hud.MessageBoxQueue.Layer is { } messageBox)
+        {
+            messageBox.CloseFade = MsgBoxCloseFade;
+            messageBox.KeyHints = MsgBoxKeyHints;
+        }
         global::Ms2Godot.DiscordPresence.ApplySettings();
     }
 
