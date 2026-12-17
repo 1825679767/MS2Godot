@@ -2,6 +2,7 @@ using Godot;
 using Ms2.Formats.Model;
 using Ms2.Formats.Pack;
 using Ms2.Formats.World;
+using Ms2.Ui;
 using Ms2Godot.World;
 
 namespace Ms2Godot.Tests;
@@ -274,6 +275,7 @@ public partial class FieldFadeCheck : Node
         else fails.Add("late: no fade target left that is not held");
         GD.Print($"field fade check: settle {n} fade targets on 02000110_bf");
         if (n == 0) fails.Add("settle: no fade target with a standard material on 02000110_bf");
+        QuickFade(b);
         Cells(b, "02000110_bf");
         Drop(b);
     }
@@ -396,6 +398,79 @@ public partial class FieldFadeCheck : Node
     /// <summary>The camera option's background transparency (BGTransparencyMgr::SetUserFlags @0x140a0d0c0,
     /// bgtransparencymgr.cpp:242-249): off sends a fading-out target back to fade-in at once and the 300 ms test fades
     /// nothing (vfunc_1 returns at flags 0, :380); on again, the test fades as before.</summary>
+    /// <summary>The quick fade (the [camera] quick_prop_fade option; PropFadeTiming): out over 150 ms, a turn back in goes on
+    /// from the alpha shown (the original's fade-in restarts at the floor), a target fading in turns back out from its alpha
+    /// (the original skips it), and the test runs 80 ms after the last while the feet move, 300 ms while still.</summary>
+    void QuickFade(Built b)
+    {
+        b.Fade.ApplyNone();
+        b.Fade.StepFrame(Past);
+        b.Fade.StepFrame(Past);
+        var e = b.Fb.FadeDraws.Where(kv => kv.Value.Any(d => ModelData.IsStandardMaterial(d.Mesh.ActiveMaterial)) && !b.Fade.Holds(kv.Key)).Select(kv => kv.Key).FirstOrDefault();
+        if (e == null) { fails.Add("quick: no fade target left that is not held"); return; }
+        b.Fade.QuickOn = static () => true;
+        try
+        {
+            feet = null;
+            b.Fade.FadeOutNow(e);
+            b.Fade.StepFrame(50);
+            QuickAt(b, e, 1f - 50f / 150f, "50 ms into its fade-out");
+            b.Fade.ApplyNone();
+            b.Fade.StepFrame(0);
+            QuickAt(b, e, 1f - 50f / 150f, "turned back in after 50 ms out");
+            b.Fade.StepFrame(50);
+            QuickAt(b, e, 1f - 50f / 150f + 50f / 250f, "50 ms into its turn back in");
+            b.Fade.FadeOutNow(e);
+            if (b.Fade.Faded != 1) fails.Add($"quick: {e.Name} hit while fading in is not fading out ({b.Fade.Faded} fading out)");
+            b.Fade.StepFrame(15);
+            QuickAt(b, e, 1f - 50f / 150f + 50f / 250f - 15f / 150f, "15 ms into its turn back out");
+            b.Fade.ApplyNone();
+            b.Fade.StepFrame(Past);
+            b.Fade.StepFrame(Past);
+            if (b.Fade.Holds(e)) fails.Add($"quick: {e.Name} still held after its fade back in");
+
+            // the test's timing in 16 ms frames: the feet 3 units on each frame, then still
+            var c = DrawCentre(b, e) ?? Vector3.Zero;
+            cam.LookAtFromPosition(c + new Vector3(0, 900, 900), c, Vector3.Up);
+            feet = c;
+            b.Fade.TickFrame(16);
+            double t0 = b.Fade.LastTest, walked = double.NaN, still = double.NaN;
+            for (int i = 1; i <= 30 && double.IsNaN(walked); i++)
+            {
+                feet = c + Vector3.Right * (3f * i);
+                b.Fade.TickFrame(16);
+                if (b.Fade.LastTest > t0) walked = b.Fade.LastTest - t0;
+            }
+            t0 = b.Fade.LastTest;
+            for (int i = 1; i <= 30 && double.IsNaN(still); i++)
+            {
+                b.Fade.TickFrame(16);
+                if (b.Fade.LastTest > t0) still = b.Fade.LastTest - t0;
+            }
+            GD.Print($"field fade check: quick: next test {walked} ms on while walking, {still} ms while still");
+            if (!(walked >= PropFadeTiming.QuickTestMs && walked <= PropFadeTiming.QuickTestMs + 16)) fails.Add($"quick: the test ran {walked} ms after the last while the feet moved, want 80-96");
+            if (!(still >= PropFadeTiming.TestMs && still <= PropFadeTiming.TestMs + 16)) fails.Add($"quick: the test ran {still} ms after the last with the view still, want 300-316");
+        }
+        finally
+        {
+            b.Fade.QuickOn = null;
+            feet = null;
+            b.Fade.ApplyNone();
+            b.Fade.StepFrame(Past);
+            b.Fade.StepFrame(Past);
+            cam.Transform = Transform3D.Identity;
+        }
+    }
+
+    void QuickAt(Built b, FieldEntity e, float want, string when)
+    {
+        var mats = b.Fade.FadeMaterials(e);
+        if (mats.Count == 0) { fails.Add($"quick: {e.Name} not held {when}"); return; }
+        foreach (var (mat, mesh) in mats)
+            if (Math.Abs(Alpha(mat) - mesh.MaterialAlpha * want) > 1e-4f)
+            { fails.Add($"quick: {e.Name} at {Alpha(mat):0.####} {when}, not {mesh.MaterialAlpha * want:0.####}"); return; }
+    }
+
     void UserFlags(Built b)
     {
         var std = b.Fb.FadeDraws.Where(kv => kv.Value.Any(d => ModelData.IsStandardMaterial(d.Mesh.ActiveMaterial))).Select(kv => kv.Key).ToList();

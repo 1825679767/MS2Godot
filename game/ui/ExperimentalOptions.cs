@@ -46,6 +46,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
     {
         "streamer_mode" => "privacy",
         "update_check" => "updates",
+        "quick_prop_fade" => "camera",
         var k when k.StartsWith("alert_", StringComparison.Ordinal) => "alerts",
         _ => "render",
     };
@@ -93,6 +94,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         CombatOptions.InactiveBarCooldownsKey => Settings.InactiveBarCooldowns,
         "discord_presence" => Settings.DiscordPresence,
         "discord_hide_map" => Settings.DiscordHideMap,
+        "quick_prop_fade" => Settings.QuickPropFade,
         _ => throw new ArgumentException("no experimental option " + key),
     };
 
@@ -178,6 +180,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case CombatOptions.InactiveBarCooldownsKey: Settings.InactiveBarCooldowns = on; break;
             case "discord_presence": Settings.DiscordPresence = on; break;
             case "discord_hide_map": Settings.DiscordHideMap = on; break;
+            case "quick_prop_fade": Settings.QuickPropFade = on; break;
         }
     }
 

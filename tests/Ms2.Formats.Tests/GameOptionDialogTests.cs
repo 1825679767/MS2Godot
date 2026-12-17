@@ -272,7 +272,7 @@ public class GameOptionDialogTests
                     or "bg_frame_limit_on"
                     or "tts" or "tts_notices" or "tts_chat" or "readable_font" or "reduce_flashing"
                     or "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file"
-                    or "screenshot_png" or "original_hit_shake" or "instant_hit_feedback" or "buff_expiring_pulse" or "damage_number_spread"
+                    or "screenshot_png" or "original_hit_shake" or "quick_prop_fade" or "instant_hit_feedback" or "buff_expiring_pulse" or "damage_number_spread"
                     or "aoe_telegraph_projection"
                     or CombatOptions.QuickslotUnusableCuesKey or CombatOptions.InactiveBarCooldownsKey
                     or "discord_presence" or "discord_hide_map" => "Applies at once.",
@@ -596,6 +596,28 @@ public class GameOptionDialogTests
         d.ResetPages(1);
         d.Call("OnSave");
         Assert.That(store.Saves, Is.EqualTo(new[] { "classic_system_banners=False" }));
+    }
+
+    [Test]
+    public void CameraTabIncludesQuickPropFadeDefaultOn()
+    {
+        var store = new Store();
+        var (d, h, _, _) = OpenWithOwn(13, store);
+        var page = d.ExtrasOf(OwnOptionTab.Camera);
+        d.Call("OnOpenTab", 1);
+        d.Call("OnTabInit", 1);
+        Assert.That(ExperimentalOptionPage.Sections.Any(s => s.Header == "Camera" && s.Options.Any(o => o.Key == "quick_prop_fade")), Is.True);
+        Assert.That(page.Has("quick_prop_fade"), Is.True);
+        Assert.That(page.Value("quick_prop_fade"), Is.True, "default on = the quick see-through fade; off = the original's 300 ms test and fades");
+        Assert.That(h.T.Selected["m_quickPropFade"], Is.True);
+        h.T.Selected["m_quickPropFade"] = false;
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EqualTo(new[] { "quick_prop_fade=False" }));
+        Assert.That(page.Value("quick_prop_fade"), Is.False);
+        store.Saves.Clear();
+        d.ResetPages(1);
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EqualTo(new[] { "quick_prop_fade=True" }));
     }
 
     [Test]
@@ -2224,6 +2246,7 @@ public class GameOptionDialogTests
             // Camera
             ["camera_fov"] = OwnOptionTab.Camera,
             ["camera_zoom_max"] = OwnOptionTab.Camera,
+            ["quick_prop_fade"] = OwnOptionTab.Camera,
             // Interface
             ["ui_scale"] = OwnOptionTab.Interface,
             ["hud_max_aspect"] = OwnOptionTab.Interface,

@@ -838,6 +838,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             Slide("camera_zoom_max", "m_cameraZoomMax", "Max zoom-out",
                 "Extends follow camera zoom-out range. Applies at once.",
                 CameraOptions.DefaultZoomMaxPercent, CameraOptions.MinZoomMaxPercent, CameraOptions.MaxZoomMaxPercent, 25, "%"),
+            B("quick_prop_fade", "m_quickPropFade", "Quick see-through props",
+                "Trees and walls in front of you fade sooner; off = original. Applies at once.", def: true),
         }),
 
         // ---- Interface (InterfaceOptionPage) ----

@@ -1466,6 +1466,18 @@ public static class Settings
         };
     }
 
+    // ---- [camera] feel options (Experimental page, Camera; saved in user://settings.cfg, live on the next frame) ------
+
+    /// <summary>The quick camera fade of the props in front of the player (world/FieldFade, Ms2.Ui.PropFadeTiming): tested
+    /// sooner while the view moves, a shorter fade that turns either way from the alpha shown. On by default; off is the
+    /// original's 300 ms test and 300 ms fades. [camera] quick_prop_fade in local.cfg or user://settings.cfg.</summary>
+    public static bool QuickPropFade
+    {
+        get => quickPropFade ??= CfgBool("camera", "quick_prop_fade", true);
+        set => quickPropFade = value;
+    }
+    static bool? quickPropFade;
+
     // ---- [combat] quality-of-life options (saved in user://settings.cfg, live on next frame) ------------------------
 
     /// <summary>When true, hit NPCs use the original per-frame random jitter (CNpcVibrate::Update @0x14108e300); false
