@@ -300,7 +300,7 @@ public partial class MovieDialog : Node2D
         if (stage != null) stage.Add(Host, view.StageMouse, DrawOrder, view.IsVisibleInTree, ToLayerFront);
         else if (!OwnMovie) OffStageTextFocus.Add(Host.Player, view.IsVisibleInTree);   // a layer outside the scene's stage (the message box)
         if (Host?.Controller is { } c) Live.Add(c);        // CUIService's registry: in while the tree holds it
-        view.Visible = MovieLayerHost.Layers.IsVisible(depthLayer);
+        view.Visible = MovieLayerHost.Layers.IsVisibleOnLoad(depthLayer);
         MovieLayerHost.Layers.Changed += LayerChanged;
         view.Hidden += ViewHidden;
     }

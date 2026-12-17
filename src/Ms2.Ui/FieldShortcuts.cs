@@ -21,6 +21,14 @@ public static class FieldShortcuts
     /// MyPC::SendCraftModeOff().</summary>
     public const long InstallAction = 0x493ed;
 
+    /// <summary>The "toggleHeadupDIsplay" action (300036), the hide-UI key: UISceneGamePlay::vfunc_14 (uiscenegame.cpp:1110) and
+    /// HandleDebugHotkeys (:1491). Neither data set's defaultkey.xml binds it.</summary>
+    public const long HudToggleAction = 0x49404;
+
+    /// <summary>Whether <paramref name="dik"/> is bound to <see cref="HudToggleAction"/>; IsActionKeyPressed is not the
+    /// ExecuteActionKey path, so no ride gate.</summary>
+    public static bool IsHudToggleKey(KeyTable keys, int dik) => dik > 0 && keys != null && keys.IsKeyBoundToAction(dik, HudToggleAction);
+
     /// <summary>Outcome of <see cref="ResolveInstallKey"/> for UISceneGame::vfunc_13 (uiscenegame.cpp:1442-1450).</summary>
     public enum InstallKeyAction { None, Blocked, Enter, Exit }
 

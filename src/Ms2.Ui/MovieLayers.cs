@@ -35,6 +35,7 @@ public sealed class MovieLayers
 {
     readonly bool[] visible = new bool[CommonDepth.Max];
     bool moviesVisible = true;
+    bool hudHidden, moviesHidden;
     int visibleStep;
 
     public MovieLayers() { Array.Fill(visible, true); }
@@ -51,7 +52,68 @@ public sealed class MovieLayers
     /// <summary>CUIService::m_nCursor (0..3, uiservice.cpp:1798): the active CommonDepth.setVisibleStep step.</summary>
     public int VisibleStep => visibleStep;
 
-    public bool IsVisible(int layer) => moviesVisible && (layer < 0 || layer >= visible.Length || visible[layer]);
+    public bool IsVisible(int layer) => moviesVisible && !moviesHidden && (layer < 0 || layer >= visible.Length || visible[layer]);
+
+    /// <summary>The visible a movie entering the tree takes: <see cref="IsVisible"/> without the hide-UI key's hold, which
+    /// GFxManager::FUN_1422aed30 (gfxmanager.cpp:418-428) puts only on the movies loaded at the time; a movie loaded later shows.</summary>
+    public bool IsVisibleOnLoad(int layer) => moviesVisible && (layer < 0 || layer >= visible.Length || visible[layer]);
+
+    /// <summary>UISwfEntityManager m_0a: the hide-UI key's state (<see cref="SetHudHidden"/>), kept while a cinematic sub scene shows
+    /// the movies again.</summary>
+    public bool HudHidden => hudHidden;
+
+    /// <summary>GFxManager::FUN_1422aed30's state: every movie's own visible off. The tooltip and cursor movies are no layer's,
+    /// so they follow it themselves (<see cref="MoviesHiddenChanged"/>).</summary>
+    public bool MoviesHidden => moviesHidden;
+
+    /// <summary><see cref="MoviesHidden"/> switched. The tooltip movie (map id 5, LoadTooltipMovie gfxmanager.cpp:1133-1139) and the cursor
+    /// movie (map id 6, LoadMouseCursorMovie gfxmanager.cpp:1151-1166) are in the map FUN_1422aed30 walks; the cursor's
+    /// GFxMovieMouseCursor::vfunc_5 (gfxmoviemousecursor.cpp:128-135) skips the hide only for the CN font.</summary>
+    public event Action<bool> MoviesHiddenChanged;
+
+    /// <summary>
+    /// UISwfEntityManager::SetEnabled (@0x1422d4a30, uiswfentitymanager.cpp:794-798): m_0a = <paramref name="on"/>, then
+    /// GFxManager::FUN_1422aed30 (gfxmanager.cpp:418-428) runs GFxMovie::vfunc_5 on every movie, which sets the movie's own
+    /// visible to the opposite (gfxmovie.cpp:106-109). That visible is the movie's, apart from the loader's setVisible
+    /// (<see cref="SetMoviesVisible"/>) and the layers, so each hides every movie on its own. CUIService::FUN_141adbcd0(0)
+    /// (uiservice.cpp:1215) shows them again at a field move's StartProgress (:1330) and at the character list (uiscenelobbyselect.cpp:210).
+    /// </summary>
+    public void SetHudHidden(bool on)
+    {
+        hudHidden = on;
+        HideMovies(on);
+    }
+
+    /// <summary>The hide-UI key, action 0x49404 ("toggleHeadupDIsplay"): UISceneGamePlay::vfunc_14 (uiscenegame.cpp:1110-1112) and
+    /// HandleDebugHotkeys (:1491-1493) call CUIService::FUN_141adbbb0 (uiservice.cpp:1067), whose UISwfEntityManager::FUN_1422d49f0
+    /// (uiswfentitymanager.cpp:787-790) is SetEnabled(!m_0a). Its region-CN part (the build guide and cube craft guide) is not
+    /// ported (no CN region here).</summary>
+    public void ToggleHudHidden() => SetHudHidden(!hudHidden);
+
+    /// <summary>GFxManager::FUN_1422aed30(<paramref name="on"/>): every movie's own visible off (true) or on (false).</summary>
+    void HideMovies(bool on)
+    {
+        if (moviesHidden == on) return;
+        moviesHidden = on;
+        MoviesHiddenChanged?.Invoke(on);
+        if (!moviesVisible) return;
+        for (int i = 0; i < visible.Length; i++)
+            if (visible[i]) Changed?.Invoke(i, !on);
+    }
+
+    /// <summary>FUN_141acc6c0 (uiscenegame.cpp:1640-1650): the sub scenes the play scene (0x620001d's UISceneGamePlay) gives way to
+    /// with its vfunc_49 and comes back from with its vfunc_48: beauty shop, mini game, talk, cut scene (0x620007f has no
+    /// counterpart here).</summary>
+    static bool LeavesPlay(int id) => id is SubSceneId.BeautyShop or SubSceneId.MiniGame or SubSceneId.Talk or SubSceneId.CutScene;
+
+    /// <summary>The play scene's hold on the hidden movies across a sub scene change from <paramref name="from"/>: UISceneGamePlay::vfunc_49
+    /// (@0x141aca0d0, uiscenegame.cpp:1071-1072) shows them as it leaves for a <see cref="LeavesPlay"/> scene while m_0a is set, and
+    /// vfunc_48 (@0x141ac9f20, :1048-1050) hides them again as it comes back from one; m_0a stays.</summary>
+    void PlayCrossed(int from)
+    {
+        bool was = LeavesPlay(from), now = LeavesPlay(CurrentSubScene);
+        if (hudHidden && was != now) HideMovies(!now);
+    }
 
     /// <summary>CUIService::SetMovieLayerVisible. setVisibleLayer ignores a layer CommonDepth has no sprite for.</summary>
     public void SetVisible(int layer, bool on)
@@ -69,6 +131,7 @@ public sealed class MovieLayers
     {
         if (moviesVisible == on) return;
         moviesVisible = on;
+        if (moviesHidden) return;
         for (int i = 0; i < visible.Length; i++)
             if (visible[i]) Changed?.Invoke(i, on);
     }
@@ -181,10 +244,12 @@ public sealed class MovieLayers
     /// </summary>
     public void EnterTalk()
     {
+        int from = CurrentSubScene;
         LeaveUiHidden();
         DropInstanceEntry();
         InTalk = true;
         ShowTalkLayers();
+        PlayCrossed(from);
     }
 
     /// <summary>SetSubScene(talk or cut scene) replaces 0x6200086 as the one current sub scene, and the scene's end goes to 0x620001d, so
@@ -214,6 +279,7 @@ public sealed class MovieLayers
     /// </summary>
     public void LeaveTalk()
     {
+        int from = CurrentSubScene;
         InTalk = false;
         SetVisible(CommonDepth.Emoticon, false);
         // a cut scene or beauty shop entered over the talk still holds the field's layers hidden, and keeps its own layer set
@@ -221,6 +287,7 @@ public sealed class MovieLayers
         if (InCutScene) ShowCutSceneLayers();
         else if (HidesField(OtherSubScene)) ShowBeautyShopLayers();
         else SetFieldLayersVisible(true);
+        PlayCrossed(from);
     }
 
     /// <summary>The cut scene cinematic sub scene (0x6200041) is the current sub scene: from <see cref="EnterCutScene"/> to
@@ -272,10 +339,12 @@ public sealed class MovieLayers
     {
         if (OtherSubScene == SubSceneId.UiHidden && id != SubSceneId.UiHidden)
             SetMoviesVisible(true);
+        int from = CurrentSubScene;
         int prev = OtherSubScene;
         OtherSubScene = id;
         if (HidesField(id)) ShowBeautyShopLayers();
         else if (HidesField(prev)) RestoreLayersAfterBeautyShop();
+        PlayCrossed(from);
     }
 
     /// <summary>The sub scene <paramref name="id"/> is left for the field's: nothing when another sub scene replaced it meanwhile.
@@ -283,8 +352,10 @@ public sealed class MovieLayers
     public void LeaveSubScene(int id)
     {
         if (OtherSubScene != id) return;
+        int from = CurrentSubScene;
         OtherSubScene = 0;
         if (HidesField(id)) RestoreLayersAfterBeautyShop();
+        PlayCrossed(from);
     }
 
     /// <summary>
@@ -323,10 +394,12 @@ public sealed class MovieLayers
     public void EnterCutScene()
     {
         if (InCutScene) return;
+        int from = CurrentSubScene;
         LeaveUiHidden();
         DropInstanceEntry();
         InCutScene = true;
         ShowCutSceneLayers();
+        PlayCrossed(from);
     }
 
     void ShowCutSceneLayers()
@@ -344,10 +417,28 @@ public sealed class MovieLayers
     public void LeaveCutScene()
     {
         if (!InCutScene) return;
+        int from = CurrentSubScene;
         InCutScene = false;
         // a talk or beauty shop still open gets its layers back
         if (InTalk) ShowTalkLayers();
         else if (HidesField(OtherSubScene)) ShowBeautyShopLayers();
         else SetFieldLayersVisible(true);
+        PlayCrossed(from);
+    }
+
+    /// <summary>
+    /// UISceneGame::vfunc_56 (WorldUnLoadComplete, @0x141ac78f0, uiscenegame.cpp:300-306): a sub scene other than the field's
+    /// (0x620001d) still current when the old field is unloaded is replaced by the field's (SetSubSceneId(0x620001d)); the
+    /// scenes left on the way give the field its layers back as their own leave does. Its UITalkManager::SendNpcTalkMode0 is the
+    /// talk's end, which the field move has already run (FieldContents.BeginMove). Returns whether a scene was left.
+    /// </summary>
+    public bool ResetToFieldScene()
+    {
+        if (CurrentSubScene == SubSceneId.Field) return false;
+        LeaveCutScene();
+        if (InTalk) LeaveTalk();
+        if (OtherSubScene == SubSceneId.UiHidden) LeaveUiHidden();
+        else if (OtherSubScene != 0) LeaveSubScene(OtherSubScene);
+        return true;
     }
 }

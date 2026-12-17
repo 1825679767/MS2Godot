@@ -37,7 +37,7 @@ public static class MovieLayerHost
     public static void Bind(CanvasLayer node, int layer)
     {
         void Apply(int l, bool on) { if (l == layer) node.Visible = on; }
-        node.TreeEntered += () => { node.Visible = Layers.IsVisible(layer); Layers.Changed += Apply; };
+        node.TreeEntered += () => { node.Visible = Layers.IsVisibleOnLoad(layer); Layers.Changed += Apply; };
         node.TreeExited += () => Layers.Changed -= Apply;
     }
 }

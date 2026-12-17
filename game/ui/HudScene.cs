@@ -2430,12 +2430,13 @@ public partial class HudScene : Node, IUiStageHost
     /// background movie is the login's here, none in a field); FUN_141ad9dc0 (uiservice.cpp:626) =
     /// GFxMovieDamage::UnloadExpiredFonts (@0x140b61ce0), whose UIDamageText::ClearAll is <see cref="DamageText.ClearAll"/>
     /// (its font expiry has no counterpart); the cutscene's ClearTalks (no cutscene dialog here); FUN_141adbcd0(0) =
-    /// UISwfEntityManager::SetEnabled(false) (uiswfentitymanager.cpp:794, m_0a, the hide-UI toggle's state; STILL-OPEN:
-    /// the toggle is not ported, so there is nothing to reset); m_b120 = 1 (a SetMode is deferred while it is set,
+    /// UISwfEntityManager::SetEnabled(false) (uiswfentitymanager.cpp:794, m_0a, the hide-UI key's state:
+    /// <see cref="MovieLayers.SetHudHidden"/>); m_b120 = 1 (a SetMode is deferred while it is set,
     /// uiservice.cpp:1375; no mode change is ported).</item>
     /// <item>UISceneGame::vfunc_56 (WorldUnLoadComplete, @0x141ac78f0, uiscenegame.cpp:300):
     /// <see cref="WorldUnLoadComplete"/>, with the play scene's part and the non-0x620001d sub-scene reset +
     /// UITalkManager::SendNpcTalkMode0 (:303-306).</item>
+    /// STILL-OPEN: the AS scene's WorldUnLoadComplete in the UISceneEntity::vfunc_56 base call has no counterpart.</item>
     /// </list>
     /// Then the new field's load complete runs vfunc_55 (<see cref="WorldLoadComplete"/>). The HUD's own hold on the old
     /// field (the own PC's name tag, HP bar and damage numbers, the minimap, the field facts) is dropped and found again in
@@ -2453,6 +2454,7 @@ public partial class HudScene : Node, IUiStageHost
         TargetBar?.RemoveAllBuffDisplays();          // FUN_141adb900 -> UIUpperHpBar FUN_141b4d0a0
         damageText?.ClearAll();                      // FUN_141ad9dc0 -> UIDamageText::ClearAll
         RoomTimerMapChange();
+        MovieLayerHost.Layers.SetHudHidden(false);   // FUN_141adb900 (uiservice.cpp:1330): FUN_141adbcd0(0)
         int fieldAt = -1;
         if (fieldScene != null && IsInstanceValid(fieldScene))
         {
@@ -2542,6 +2544,7 @@ public partial class HudScene : Node, IUiStageHost
 
     void WorldUnLoadComplete()
     {
+        MovieLayerHost.Layers.ResetToFieldScene();   // UISceneGame::vfunc_56 (uiscenegame.cpp:303-306): SetSubSceneId(0x620001d)
         massiveEvent?.ClearStage();         // UISceneGamePlay::vfunc_56 (@0x141aca500): FindMassiveEvent(0x4e4c)->ClearStage
         gameMenu?.OnFieldUnloaded();        // UIGameMenuDialog::vfunc_67 (uigamemenudialog.cpp:831-832): clear m_order and m_enabled
         CloseClosableDialogs();

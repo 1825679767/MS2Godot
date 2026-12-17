@@ -113,6 +113,7 @@ public partial class HudScene
     {
         ExitPhotoMode(PhotoModeExitReason.SceneLeft);
         MovieLayerHost.Layers.LeaveUiHidden();
+        MovieLayerHost.Layers.SetHudHidden(false);   // the character list's FUN_141adbcd0(0) (uiscenelobbyselect.cpp:210)
         MovieLayerHost.Layers.SetMoviesVisible(true);
         if (MovieLayerHost.Layers.VisibleStep != 0) MovieLayerHost.Layers.SetVisibleStep(0);
         if (cursorHiddenByHotkey)

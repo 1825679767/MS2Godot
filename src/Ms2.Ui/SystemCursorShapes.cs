@@ -26,11 +26,14 @@ public static class SystemCursorShapes
     /// The cursor mode for the window's state. Without the option (or before the shapes are drawn): SetCursorMode, the movie
     /// while active (the OS cursor hidden), the OS arrow while inactive or under a Godot window. With it: the OS cursor shows
     /// the shape while active (<c>Custom</c>), and the movie is shown only for <see cref="KeepsMovie"/>; while inactive the
-    /// OS arrow comes back as without the option.
+    /// OS arrow comes back as without the option. While the hide-UI key holds every movie hidden (<paramref name="hidden"/>,
+    /// GFxMovieMouseCursor::vfunc_5 gfxmoviemousecursor.cpp:128-135 outside the CN font) the active window shows no cursor:
+    /// the movie is hidden and the OS cursor stays hidden as for the movie.
     /// </summary>
-    public static (bool Movie, bool HideOs, bool Custom) Mode(bool active, bool ready, bool popup, bool system, int type)
+    public static (bool Movie, bool HideOs, bool Custom) Mode(bool active, bool ready, bool popup, bool system, int type, bool hidden = false)
     {
         bool soft = active && ready && !popup;
+        if (soft && hidden) return (false, true, false);
         if (!system) return (soft, soft, false);
         return soft ? (KeepsMovie(type), false, true) : (false, false, false);
     }
