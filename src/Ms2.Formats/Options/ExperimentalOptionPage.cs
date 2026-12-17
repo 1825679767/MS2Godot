@@ -133,7 +133,7 @@ public sealed class OwnOptionSlice
     }
 
     ExperimentalOptionPage.ActionItem[] ActiveActions =>
-        Tab == OwnOptionTab.Interface ? (simpleMode ? Array.Empty<ExperimentalOptionPage.ActionItem>() : actions)
+        Tab == OwnOptionTab.Interface ? (simpleMode ? ExperimentalOptionPage.NoActions : actions)
         : Tab == OwnOptionTab.Experimental ? (simpleMode ? ExperimentalOptionPage.Actions : actions)
         : actions;
 
@@ -771,6 +771,7 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
     // precompiled image, so each one was JIT-compiled (declared before the tables below, which use them in their init)
     static readonly SectionItem[] NoItems = new SectionItem[0];
     static readonly ChoiceOption[] NoChoices = new ChoiceOption[0];
+    internal static readonly ActionItem[] NoActions = new ActionItem[0];
 
     /// <summary>All port-added sections in display order inside each owning tab. Empty <c>Items</c> sections hold
     /// choices/sliders/actions defined in <see cref="ChoiceSections"/>, <see cref="SectionSliders"/> or
