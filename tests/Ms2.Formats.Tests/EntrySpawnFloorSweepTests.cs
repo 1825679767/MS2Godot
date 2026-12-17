@@ -33,11 +33,53 @@ public class EntrySpawnFloorSweepTests
         Assert.That(SpawnGroundSnap.CheckCapsuleOverlapGroups, Is.EqualTo(0x289u));
         Assert.That(SpawnGroundSnap.DownRayGroups & (1u << 8), Is.Not.EqualTo(0u), "down ray includes water group 8");
         Assert.That(SpawnGroundSnap.CheckCapsuleOverlapGroups & (1u << 8), Is.EqualTo(0u), "CheckCapsuleOverlap excludes water group 8");
+        Assert.That(SpawnGroundSnap.NearRayLength, Is.EqualTo(200f));
+        Assert.That(SpawnGroundSnap.NearRayOverlap, Is.GreaterThan(10f), "stage 2 overlap clears the 10-unit UnlimitedRay blind zone");
+        Assert.That(SpawnGroundSnap.SurfaceRayEps, Is.GreaterThan(1e-5f * (SpawnGroundSnap.NearRayLength + SpawnGroundSnap.SurfaceRayEps)),
+            "surface lift clears Geometry3D::segment_intersects_triangle CMP_EPSILON (via GodotFaceShape3D::intersect_segment) and _cull_segment d > 0 on the near ray");
+        Assert.That(SpawnGroundSnap.CoplanarTol, Is.LessThan(SpawnGroundSnap.SurfaceRayEps));
 
         Assert.That(SpawnGroundSnap.RaisedZ(1950f), Is.EqualTo(1975f));
+        Assert.That(SpawnGroundSnap.IsAtOrBelowOrigin(2700f, 2700f), Is.True, "coplanar hit at t=0 accepted");
+        Assert.That(SpawnGroundSnap.IsAtOrBelowOrigin(2700f, 2699f), Is.True, "hit below origin accepted");
+        Assert.That(SpawnGroundSnap.IsAtOrBelowOrigin(2700f, 2700.004f), Is.True, "float-ulp coplanar hit accepted");
+        Assert.That(SpawnGroundSnap.IsAtOrBelowOrigin(2700f, 2700.03f), Is.False, "face strictly above origin rejected");
         Assert.That(SpawnGroundSnap.ResolveZ(1950f, null, false), Is.EqualTo(1975f), "no ground hit keeps raised Z");
         Assert.That(SpawnGroundSnap.ResolveZ(1950f, 1740f, false), Is.EqualTo(1765f), "clear capsule snaps to hit + 25");
         Assert.That(SpawnGroundSnap.ResolveZ(1950f, 1740f, true), Is.EqualTo(1975f), "overlapped capsule keeps raised Z");
+        Assert.That(SpawnGroundSnap.ResolveZ(2675f, 2700f, false), Is.EqualTo(2725f), "coplanar floor at raised Z snaps to 2725");
+    }
+
+    /// <summary>
+    /// Portal arrival spot matching retail / server placement: <c>Position</c> moved by <c>frontOffset</c> along the
+    /// portal's front axis (-Y rotated by Z yaw), and pushed past the box edge (+15) for touch portals (ActionType 1).
+    /// </summary>
+    static Vec3 PortalArrivalPos(FieldEntity e)
+    {
+        var p = e.Position;
+        double deg = e.Vector("Rotation").Z;
+        double rad = deg * Math.PI / 180.0;
+        // Front axis: MS2 -Y rotated by Z yaw (matches retail sniffs: rot=0 frontOffset=200 -> (0, -200, 0))
+        double fx = Math.Sin(rad), fy = -Math.Cos(rad);
+        double fo = e.Number("frontOffset");
+        double ax = p.X + fx * fo, ay = p.Y + fy * fo, az = p.Z;
+        if ((int)e.Number("ActionType") == 1)
+        {
+            var dim = e.Vector("PortalDimension");
+            var off = e.Vector("PortalOffset");
+            double cx = p.X + off.X, cy = p.Y + off.Y, cz = p.Z + off.Z;
+            double lx = ax - cx, ly = ay - cy, lz = az - cz;
+            double c = Math.Cos(-rad), s = Math.Sin(-rad);
+            double rx = lx * c - ly * s, ry = lx * s + ly * c;
+            if (Math.Abs(rx) <= Math.Abs(dim.X) * 0.5 && Math.Abs(ry) <= Math.Abs(dim.Y) * 0.5 && Math.Abs(lz) <= Math.Abs(dim.Z) * 0.5)
+            {
+                double along = lx * fx + ly * fy;
+                double push = Math.Abs(dim.Y) * 0.5 + 15.0 - along;
+                ax += fx * push;
+                ay += fy * push;
+            }
+        }
+        return new Vec3(ax, ay, az);
     }
 
     static double RayTriDown(Vec3 o, Vec3 a, Vec3 b, Vec3 c)
@@ -153,7 +195,9 @@ public class EntrySpawnFloorSweepTests
         int spawnAbove50 = 0, portalAbove50 = 0;
         int spawnOverlap289 = 0, portalOverlap289 = 0;
         int spawnWaterOnlyOverlap = 0, portalWaterOnlyOverlap = 0;
-        bool sawHideoutSpawn = false, sawHideoutPortal = false;
+        int spawnBlindZoneMesh = 0, spawnCoplanarMesh = 0, spawnCoplanarGen = 0, spawnAboveSurfaceEps = 0;
+        int portalBlindZoneMesh = 0, portalCoplanarMesh = 0, portalCoplanarGen = 0, portalAboveSurfaceEps = 0;
+        bool sawHideoutSpawn = false, sawHideoutPortal = false, sawNewGoldusExitPortal = false;
         double pad = SpawnGroundSnap.CapsuleRadius + CapsuleTouchEps + 1.0;
 
         foreach (var xbPath in xblocks)
@@ -164,13 +208,13 @@ public class EntrySpawnFloorSweepTests
             catch (Exception) { continue; }
             maps++;
 
-            var entries = new List<(bool isSpawn, string name, Vec3 pos)>();
+            var entries = new List<(bool isSpawn, string name, Vec3 pos, Vec3 arrivalPos)>();
             foreach (var e in map.Entities)
             {
                 if (e.ModelName == "SpawnPointPC" || e.ModelName.StartsWith("SpawnPointPC", StringComparison.Ordinal))
-                    entries.Add((true, e.Name, e.Position));
+                    entries.Add((true, e.Name, e.Position, e.Position));
                 else if (e.HasMixin("Portal") || e.HasMixin("MS2Portal"))
-                    entries.Add((false, e.Name, e.Position));
+                    entries.Add((false, e.Name, e.Position, PortalArrivalPos(e)));
             }
             if (entries.Count == 0) continue;
 
@@ -201,11 +245,13 @@ public class EntrySpawnFloorSweepTests
                 }
             }
 
-            foreach (var (isSpawn, name, pos) in entries)
+            foreach (var (isSpawn, name, rawPos, arrPos) in entries)
             {
+                var pos = isSpawn ? rawPos : arrPos;
                 if (isSpawn) spawnsTotal++; else portalsTotal++;
                 double rx = pos.X, ry = pos.Y, rz = SpawnGroundSnap.RaisedZ((float)pos.Z);
-                double bestZ = double.NegativeInfinity;
+                double bestZ = double.NegativeInfinity, bestBelow10 = double.NegativeInfinity;
+                bool bestIsMesh = false, hasFaceInEpsAbove = false;
                 var near = new List<(FieldEntity e, int grp, bool gen, Vec3 dim, List<MeshWithRadius> meshes, double reach)>();
 
                 foreach (var c in colliders)
@@ -218,7 +264,9 @@ public class EntrySpawnFloorSweepTests
                         if (Math.Abs(rx - ep.X) <= c.dim.X * 0.5 && Math.Abs(ry - ep.Y) <= c.dim.Y * 0.5)
                         {
                             double top = ep.Z + c.dim.Z;
-                            if (top <= rz && top > bestZ) bestZ = top;
+                            if (top <= rz + 1e-4 && top > bestZ) { bestZ = top; bestIsMesh = false; }
+                            if (top <= rz + 1e-4 && top > bestBelow10) bestBelow10 = top;
+                            if (top > rz + SpawnGroundSnap.CoplanarTol && top <= rz + SpawnGroundSnap.SurfaceRayEps) hasFaceInEpsAbove = true;
                         }
                     }
                     else
@@ -233,10 +281,30 @@ public class EntrySpawnFloorSweepTests
                                 var a = xf.Apply(new Vec3(m.Vertices[i0], m.Vertices[i0 + 1], m.Vertices[i0 + 2]));
                                 var b = xf.Apply(new Vec3(m.Vertices[i1], m.Vertices[i1 + 1], m.Vertices[i1 + 2]));
                                 var cv = xf.Apply(new Vec3(m.Vertices[i2], m.Vertices[i2 + 1], m.Vertices[i2 + 2]));
-                                double hz = RayTriDown(new Vec3(rx, ry, rz), a, b, cv);
-                                if (hz > bestZ) bestZ = hz;
+                                double hz = RayTriDown(new Vec3(rx, ry, rz + 1e-4), a, b, cv);
+                                if (hz > bestZ) { bestZ = hz; bestIsMesh = true; }
+                                if (hz <= rz - 10.0 && hz > bestBelow10) bestBelow10 = hz;
+                                double hzUp = RayTriDown(new Vec3(rx, ry, rz + SpawnGroundSnap.SurfaceRayEps), a, b, cv);
+                                if (hzUp > rz + SpawnGroundSnap.CoplanarTol && hzUp <= rz + SpawnGroundSnap.SurfaceRayEps) hasFaceInEpsAbove = true;
                             }
                         }
+                    }
+                }
+
+                if (hasFaceInEpsAbove)
+                {
+                    if (isSpawn) spawnAboveSurfaceEps++; else portalAboveSurfaceEps++;
+                }
+                if (!double.IsNegativeInfinity(bestZ))
+                {
+                    if (Math.Abs(rz - bestZ) <= SpawnGroundSnap.CoplanarTol)
+                    {
+                        if (isSpawn) { if (bestIsMesh) spawnCoplanarMesh++; else spawnCoplanarGen++; }
+                        else { if (bestIsMesh) portalCoplanarMesh++; else portalCoplanarGen++; }
+                    }
+                    if (bestIsMesh && rz - bestZ <= 10.001 && (double.IsNegativeInfinity(bestBelow10) || bestZ - bestBelow10 > 1.0))
+                    {
+                        if (isSpawn) spawnBlindZoneMesh++; else portalBlindZoneMesh++;
                     }
                 }
 
@@ -329,16 +397,34 @@ public class EntrySpawnFloorSweepTests
                         Assert.That(bestZ, Is.EqualTo(1800.0).Within(1.0), "02000208_IN portal 1 stands on platform");
                     }
                 }
+                if (xbName.Equals("02000166_bf", StringComparison.OrdinalIgnoreCase) && !isSpawn && name == "10_to_02000208")
+                {
+                    sawNewGoldusExitPortal = true;
+                    Assert.That(pos.X, Is.EqualTo(-295.0).Within(0.5), "02000166_bf portal 10 arrival X");
+                    Assert.That(pos.Y, Is.EqualTo(-1975.0).Within(0.5), "02000166_bf portal 10 arrival Y (frontOffset 200)");
+                    Assert.That(pos.Z, Is.EqualTo(2675.0).Within(0.5), "02000166_bf portal 10 arrival Z");
+                    Assert.That(bestIsMesh, Is.True, "02000166_bf portal 10 stands on ConcavePolygonShape3D walkway");
+                    Assert.That(bestZ, Is.EqualTo(2700.0).Within(0.5), "02000166_bf portal 10 walkway top is coplanar with raised Z=2700");
+                    Assert.That(bestBelow10, Is.EqualTo(1650.0).Within(1.0), "missing the coplanar walkway drops 1050 units to rock at 1650");
+                    Assert.That(ov289, Is.False, "02000166_bf portal 10 capsule at 2725 is clear");
+                    Assert.That(resolved, Is.EqualTo(2725f).Within(0.5f), "02000166_bf portal 10 snaps to walkway top + 25");
+                }
             }
         }
 
         TestContext.Out.WriteLine(
-            $"[{env}] maps={maps} | SpawnPointPC: total={spawnsTotal}, noHit={spawnNoHit}, above>50={spawnAbove50}, above>30&overlap0x289={spawnOverlap289}, waterOnly={spawnWaterOnlyOverlap} | " +
-            $"Portals: total={portalsTotal}, noHit={portalNoHit}, above>50={portalAbove50}, above>30&overlap0x289={portalOverlap289}, waterOnly={portalWaterOnlyOverlap}");
+            $"[{env}] maps={maps} | SpawnPointPC: total={spawnsTotal}, noHit={spawnNoHit}, above>50={spawnAbove50}, above>30&overlap0x289={spawnOverlap289}, waterOnly={spawnWaterOnlyOverlap}, " +
+            $"blindZoneMesh0..10={spawnBlindZoneMesh}, coplanarMesh={spawnCoplanarMesh}, coplanarGen={spawnCoplanarGen}, faceInSurfaceEps={spawnAboveSurfaceEps} | " +
+            $"Portals (arrival): total={portalsTotal}, noHit={portalNoHit}, above>50={portalAbove50}, above>30&overlap0x289={portalOverlap289}, waterOnly={portalWaterOnlyOverlap}, " +
+            $"blindZoneMesh0..10={portalBlindZoneMesh}, coplanarMesh={portalCoplanarMesh}, coplanarGen={portalCoplanarGen}, faceInSurfaceEps={portalAboveSurfaceEps}");
 
         Assert.That(maps, Is.GreaterThan(1000), "swept all maps");
         Assert.That(sawHideoutSpawn, Is.True, "02000208_IN SpawnPointPC0 checked");
         Assert.That(sawHideoutPortal, Is.True, "02000208_IN portal 1 checked");
+        Assert.That(sawNewGoldusExitPortal, Is.True, "02000166_bf portal 10 (hideout exit arrival) checked");
+        Assert.That(portalBlindZoneMesh, Is.GreaterThanOrEqualTo(8), "all blind-zone mesh portal arrivals swept");
+        Assert.That(spawnAboveSurfaceEps, Is.EqualTo(0), "no SpawnPointPC has a stray floor face in (CoplanarTol, SurfaceRayEps]");
+        Assert.That(portalAboveSurfaceEps, Is.EqualTo(0), "no portal arrival has a stray floor face in (CoplanarTol, SurfaceRayEps]");
         Assert.That(spawnOverlap289, Is.GreaterThan(20), "multiple SpawnPointPC entries reject the ground snap and fall");
         Assert.That(portalOverlap289, Is.GreaterThan(20), "multiple Portal entries reject the ground snap and fall");
     }
