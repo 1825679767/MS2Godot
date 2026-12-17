@@ -366,6 +366,44 @@ public class ViewMouseGateTests
         Assert.That(widgetClicks, Is.EqualTo(0));
     }
 
+    [Test]
+    public void ResetPath_FocusLossDuringDrag_ReleasesDragBeforeRollingOutResidualHover()
+    {
+        var p = MakeSyntheticButtonPlayer(out var widget, out _);
+        int rollOvers = 0, rollOuts = 0, stageUps = 0;
+        widget.addEventListener("rollOver", CountListener(p.RT, _ => rollOvers++));
+        widget.addEventListener("rollOut", CountListener(p.RT, _ => rollOuts++));
+        p.Stage.addEventListener("mouseUp", CountListener(p.RT, _ =>
+        {
+            stageUps++;
+            p.StopDrag(widget);
+        }));
+
+        var gate = new ViewMouseGate();
+        p.MouseMove(80, 70);
+        Assert.That(rollOvers, Is.EqualTo(1));
+
+        gate.OnButton(Player.LeftButton, true, shown: true, inClip: true, occluded: false);
+        p.MouseButton(true, Player.LeftButton);
+        p.StartDrag(widget, false, null);
+        Assert.That(p.Dragging, Is.True);
+
+        // FocusOut releases held buttons first (covered mouseUp on Stage ends the drag) and then runs
+        // TryBeginSuppressedRollOut(..., force: true) so residual hover rolls out immediately.
+        byte held = gate.ClearHeldButtons(markCovered: true);
+        for (int b = 0; b <= 2; b++)
+            if ((held & (1 << b)) != 0)
+                p.MouseButton(false, b, covered: true);
+
+        Assert.That(stageUps, Is.EqualTo(1));
+        Assert.That(p.Dragging, Is.False, "covered release on FocusOut must end the active drag");
+        Assert.That(p.MouseDown, Is.False);
+        Assert.That(gate.TryBeginSuppressedRollOut(p.MouseActivated, p.Dragging, force: true), Is.True,
+            "forced suppressed rollout must run after the drag ends so residual hover clears");
+        p.MouseRetest(covered: true);
+        Assert.That(rollOuts, Is.EqualTo(1), "residual hover must roll out after FocusOut ends the drag");
+    }
+
     /// <summary>
     /// HIGH-2: Syncing Player.MouseX/MouseY before un-covering MouseRetest(false) prevents a ghost rollOver at stale
     /// pre-hide coordinates when the cursor moved away while hidden.
@@ -448,6 +486,19 @@ public class ViewMouseGateTests
         Assert.That(as3View, Does.Contain("CoveredAt(vp, mb.Position, higherLayerOnly: true)"));
         Assert.That(as3View, Does.Contain("NotificationVisibilityChanged && !ViewShown()"));
         Assert.That(as3View, Does.Contain("Player.MouseRetest(covered: true);"));
+
+        // FocusOut must call ReleaseHeldButtonsCovered() before TryBeginSuppressedRollOut so a drag ended by
+        // focus loss also rolls out any residual hover immediately.
+        int focusUnfocused = as3View.IndexOf("windowUnfocused = true;", StringComparison.Ordinal);
+        int focusEnd = as3View.IndexOf("ime.WindowFocusChanged();", focusUnfocused, StringComparison.Ordinal);
+        Assert.That(focusUnfocused, Is.GreaterThan(0));
+        Assert.That(focusEnd, Is.GreaterThan(focusUnfocused));
+        string focusOutBlock = as3View.Substring(focusUnfocused, focusEnd - focusUnfocused);
+        int releasePos = focusOutBlock.IndexOf("ReleaseHeldButtonsCovered();", StringComparison.Ordinal);
+        int rolloutPos = focusOutBlock.IndexOf("mouseGate.TryBeginSuppressedRollOut(", StringComparison.Ordinal);
+        Assert.That(releasePos, Is.GreaterThan(-1));
+        Assert.That(rolloutPos, Is.GreaterThan(releasePos),
+            "FocusOut must call ReleaseHeldButtonsCovered() before TryBeginSuppressedRollOut");
     }
 
     static (double X, double Y)? FindHoverTooltipPoint(UiHost host, TooltipSpy spy, AsDisplayObject root)

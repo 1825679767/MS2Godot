@@ -84,12 +84,12 @@ public partial class As3View : Node2D
                 windowUnfocused = true;
                 MouseOverUi = false; hitResult = false; hitMarks = -1;
                 ClearOwnLinkHover();
+                ReleaseHeldButtonsCovered();
                 if (IsInsideTree() && Player != null && mouseGate.TryBeginSuppressedRollOut(Player.MouseActivated, Player.Dragging, force: true))
                 {
                     retestMarks = Player.RT.DisplayMarks; retestOther = Player.RT.HitMarks; retestMoves = moves;
                     Player.MouseRetest(covered: true);
                 }
-                ReleaseHeldButtonsCovered();
             }
             if (what == (int)NotificationApplicationFocusIn || what == (int)NotificationApplicationFocusOut)
             {
