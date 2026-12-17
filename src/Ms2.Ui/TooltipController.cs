@@ -211,6 +211,21 @@ public sealed class TooltipController : UiController, ITooltipMovie
         return any;
     }
 
+    /// <summary>The delay option changed (<see cref="TooltipDelay.Mode"/>): the Smooth grace ends, and outside Smooth every
+    /// tooltip still held shows at once (Instant shows at once; Classic shows an item tooltip at once, and the movie's own
+    /// onDelay timer still holds a label it hid).</summary>
+    public void DelayModeChanged()
+    {
+        lastCloseMs = double.NegativeInfinity;
+        if (TooltipDelay.Mode == TooltipDelay.Smooth || held.Count == 0) return;
+        foreach (var (t, timer) in held)
+        {
+            Host.Player.RT.ClearTimeout(timer);
+            if (t.Parent == root) t.visible = true;
+        }
+        held.Clear();
+    }
+
     /// <summary>Every delay timer stops; the tooltips stay as they are.</summary>
     void StopHeld()
     {

@@ -260,6 +260,54 @@ public class TooltipDelayTests
     [GameData]
     [DataCase("MS2_DATA")]
     [DataCase("MS2_GMS2_DATA")]
+    public void TheOptionChangedWhileATooltipWaitsShowsIt(string env)
+    {
+        // the option set to Instant or Classic while a Smooth tooltip waits: it shows at once and no timer is left
+        foreach (int to in new[] { TooltipDelay.Instant, TooltipDelay.Classic })
+        {
+            TooltipDelay.Mode = TooltipDelay.Smooth;
+            var m = TooltipPlacementTests.Movie.Open(720);
+            UiHost.Tooltips = m.C;
+            m.Create(1, TooltipPlacementTests.ItemData(), Rect(600, 300));
+            Assert.That(Shown(m, 1), Is.False, "hidden at create");
+            TooltipDelay.Mode = to;
+            Assert.That(m.C.Held, Is.EqualTo(0), $"mode {to}: the timer stopped");
+            Assert.That(Shown(m, 1), Is.True, $"mode {to}: shown at once");
+            m.P.AdvanceTime(200);
+            Assert.That(Shown(m, 1), Is.True, $"mode {to}: still shown");
+            Destroy(m, 1);
+            Assert.That(m.Errors, Is.Empty, string.Join("; ", m.Errors));
+        }
+    }
+
+    [GameData]
+    [DataCase("MS2_DATA")]
+    [DataCase("MS2_GMS2_DATA")]
+    public void TheOptionChangedEndsTheGrace(string env)
+    {
+        // Smooth set again right after a tooltip closed: the next one waits as a first one does
+        TooltipDelay.Mode = TooltipDelay.Smooth;
+        var m = TooltipPlacementTests.Movie.Open(720);
+        UiHost.Tooltips = m.C;
+        var item = TooltipPlacementTests.ItemData();
+        m.Create(1, item, Rect(600, 300));
+        m.P.AdvanceTime(110);
+        Assert.That(Shown(m, 1), Is.True, "shown after 100 ms");
+        Destroy(m, 1);
+        TooltipDelay.Mode = TooltipDelay.Instant;
+        TooltipDelay.Mode = TooltipDelay.Smooth;
+        m.P.AdvanceTime(10);
+        m.Create(2, item, Rect(640, 300));
+        Assert.That(Shown(m, 2), Is.False, "the next: hidden at create");
+        m.P.AdvanceTime(110);
+        Assert.That(Shown(m, 2), Is.True, "the next: shown after 100 ms");
+        Destroy(m, 2);
+        Assert.That(m.Errors, Is.Empty, string.Join("; ", m.Errors));
+    }
+
+    [GameData]
+    [DataCase("MS2_DATA")]
+    [DataCase("MS2_GMS2_DATA")]
     public void ATooltipTheMovieDroppedFirstLeavesNoTimer(string env)
     {
         // the movie takes the tooltip off its root before its own "Tooltip" close call reaches the host
