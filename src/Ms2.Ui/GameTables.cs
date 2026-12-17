@@ -449,7 +449,7 @@ public sealed partial class GameTables
             {
                 var o = Ms2.Ui.Items.ItemOptionTables.DefaultStats[i].Option;
                 r.StatOptions[i] = o;
-                r.StatNames[i] = r.CommonStrings.TryGetValue("s_word_stat_" + o, out var n) && n != null ? n : "";
+                r.StatNames[i] = r.CommonStrings.TryGetValue(Ms2.Ui.Items.ItemOptionTables.FallbackStatNameKey(o), out var n) && n != null ? n : "";
             }
         }
         // CFishingTable::LoadSpots (fishsimultedata.cpp:331) and CMasteryTable::LoadMastery (masterytable.cpp:173)
