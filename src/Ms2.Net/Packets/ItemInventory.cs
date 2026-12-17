@@ -227,6 +227,14 @@ public sealed class ItemBook {
     }
     /// <summary>The negation of CItem::FUN_140528980: an expiry time that has passed.</summary>
     static bool Expired(EquipItem it, long now) => it.ExpiryTime > 0 && it.ExpiryTime <= now;
+
+    /// <summary>Unk_Inventory::FUN_140a616e0 (@0x140a616e0, inventory.cpp:1131-1140): bag items whose IsNew mark is set.</summary>
+    public int NewCount() {
+        int n = 0;
+        foreach (var i in items.Values) if (i.IsNew) n++;
+        return n;
+    }
+
     public IReadOnlyDictionary<int, int> ExtraSlots => extra;
     readonly Dictionary<int, int> extra = new();
     public Func<int, int> TabOf { get; set; }

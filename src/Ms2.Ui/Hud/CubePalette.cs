@@ -163,6 +163,29 @@ public sealed class FurnishingStock
         foreach (var s in stock.Values) if (s.ItemId == itemId && s.LookId == lookId) n += s.Amount;
         return n;
     }
+
+    /// <summary>
+    /// CubeMapInformationService::FUN_1410d4940 (@0x1410d4940, cubemapinformationservice_3.cpp:3564-3602): walks the cube
+    /// stock (DAT_143ab2e50), counts entries per bonus housing category (UGCCubeCategoryTable::GetBonusInteriors), and sums
+    /// the bonus points of every category whose entry count reaches its bonus threshold.
+    /// </summary>
+    public ulong BonusInteriorPoints(HousingTable housing, CubeInteriorTable interiors)
+    {
+        if (stock.Count == 0 || housing == null || interiors == null) return 0;
+        Dictionary<int, int> counts = null;
+        foreach (var s in stock.Values)
+        {
+            if (housing.Get(s.ItemId) is not { } row) continue;
+            if (interiors.Bonus(row.CategoryIndex) == null) continue;
+            counts ??= new Dictionary<int, int>();
+            counts[row.CategoryIndex] = counts.TryGetValue(row.CategoryIndex, out int n) ? n + 1 : 1;
+        }
+        if (counts == null) return 0;
+        ulong total = 0;
+        foreach (var (cat, count) in counts)
+            if (interiors.Bonus(cat) is { } b && (uint)count >= b.Count) total += b.Point;
+        return total;
+    }
 }
 
 /// <summary>What the palette asks the game while it builds a list; every member may stay null (the client's answer for no
