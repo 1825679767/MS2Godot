@@ -153,10 +153,16 @@ public partial class HudScene
             gameMenu?.UpdateHomeNotifyCount();
         };
         Action<int> onHomemadePending = type => mastery?.SetPendingSub(type);
+        Action onMasteryEnv = () =>
+        {
+            mastery?.RefreshProductionSub();
+            mastery?.UpdateSubTabsAndRewards();
+        };
         if (live != null)
         {
             live.Items.Changed += onBag;
             live.MasteryReceived += onMastery;
+            live.MasteryEnvChanged += onMasteryEnv;
             live.SelfDamaged += onDamage;
             live.HousingGradeChanged += onHousingGrade;
             live.HomemadeMasteryPending += onHomemadePending;
@@ -167,6 +173,7 @@ public partial class HudScene
             if (live == null) return;
             live.Items.Changed -= onBag;
             live.MasteryReceived -= onMastery;
+            live.MasteryEnvChanged -= onMasteryEnv;
             live.SelfDamaged -= onDamage;
             live.HousingGradeChanged -= onHousingGrade;
             live.HomemadeMasteryPending -= onHomemadePending;

@@ -291,11 +291,22 @@ public partial class LiveSession
     void OnInteractObject(InteractObjectMessage m)
     {
         if (InteractObjects == null) return;
+        InteractObjects.RecipeGathered ??= OnInteractGathered;
         InteractObjects.Apply(m);
         if (m.Mode == InteractObjectMessage.ModeStates)
             if (LiveCheck) GD.Print($"live: InteractObject mode 8 ({m.Entries?.Count ?? 0} states)");
         else if (m.Mode is InteractObjectMessage.ModeState or InteractObjectMessage.ModeAdd or InteractObjectMessage.ModeRemove or InteractObjectMessage.ModeResult or InteractObjectMessage.ModeMessage)
             if (LiveCheck) GD.Print($"live: InteractObject mode {m.Mode} name '{m.Name}' kind {m.Kind} state {m.State} result {m.Result}");
+    }
+
+    /// <summary>CInteractGatheringObject::vfunc_2 (interactobject.cpp:1475-1476): keeps g_143ab3150 (Mastery.Gathering)
+    /// synced on field gather completions when LiveInteractObjects holds its own map, and notifies UIMasteryDialog.</summary>
+    void OnInteractGathered(int recipeId, int count)
+    {
+        if (InteractObjects == null || !ReferenceEquals(InteractObjects.GatherCounts, Mastery.Gathering))
+            Mastery.AddGathering(recipeId, count);
+        if (MasteryRecipesNow.Find(recipeId) is { } r)
+            HomemadeMasteryPending?.Invoke(r.Type);
     }
 
     /// <summary>

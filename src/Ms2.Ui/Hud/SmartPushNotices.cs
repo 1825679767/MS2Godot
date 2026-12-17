@@ -68,6 +68,9 @@ public sealed class SmartPushNotices
     /// <summary>g_143ab3150: the gather count per recipe id, which AutoInteraction results add to.</summary>
     public Dictionary<int, int> GatherCounts { get; }
 
+    /// <summary>Raised after CSmartPushAutoInteraction::vfunc_4 (smartpush.cpp:1104-1105) adds to GatherCounts.</summary>
+    public Action<int, int> GatherAdded;
+
     /// <summary>FUN_140dd86a0 (smartpushmanager.cpp:133) then the push's vfunc_4. The push exists only when the content has a class
     /// (CreatePushes), and the class decides: the base (:309) says an additionalEffect row's effect, at level 1, is active
     /// ("s_smartpush_active" with its name); the toggle shows nothing; AutoInteraction (:1096) says
@@ -87,6 +90,7 @@ public sealed class SmartPushNotices
                 MasteryNotice?.Invoke(ClientFormat.Format(common("s_mastery_autointeraction_result"), value, RecipeName?.Invoke(recipe) ?? ""));
                 GatherCounts.TryGetValue(recipe, out int used);
                 GatherCounts[recipe] = used + value;
+                GatherAdded?.Invoke(recipe, value);
                 break;
         }
     }

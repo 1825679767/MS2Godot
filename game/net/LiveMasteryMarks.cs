@@ -19,6 +19,7 @@ public sealed partial class LiveMasteryMarks : CanvasLayer, IMovieLayer
 {
     readonly MasteryObjectMarkController controller;
     readonly MovieDialog movie;
+    readonly UiModel markModel;
     readonly Dictionary<LiveInteractObject, MasteryObjectMarkController.Node> nodes = new();
     readonly Dictionary<string, LiveInteractObject> byName = new();
     readonly Dictionary<string, MasteryObjectMarkController.Cube> cubes = new();
@@ -69,11 +70,12 @@ public sealed partial class LiveMasteryMarks : CanvasLayer, IMovieLayer
                 LocalAccountId = () => LiveSession.Instance?.OwnAccountId ?? 0,
                 ItemName = id => tables.ItemName(id) ?? "",
                 Insufficient = id => Insufficient(id),
-                Gathered = () => LiveSession.Instance?.InteractObjects?.GatherCounts ?? Empty,
+                Gathered = () => LiveSession.Instance?.Mastery.Gathering ?? Empty,
                 ObjectName = id => tables.ReservedWords.Lookup("stringinteractobjectaction", id),
             };
             if (live != null) c.Data = live.Mastery;
-            movie = new MovieDialog(FieldContents.Ui(packs), c, new UiModel(tables), new Vector2(1280, 720));
+            markModel = new UiModel(tables) { HasLocalPlayer = live?.HasLocalPlayer == true };
+            movie = new MovieDialog(FieldContents.Ui(packs), c, markModel, new Vector2(1280, 720));
             AddChild(movie);
             controller = c;
         }
@@ -217,6 +219,13 @@ public sealed partial class LiveMasteryMarks : CanvasLayer, IMovieLayer
         if (camera == null) return;
         field ??= GetTree().GetFirstNodeInGroup(Field.Group) as Field;
         layer = MovieLayerHost.Layers.IsVisible(CommonDepth.ChatBalloon);
+        if (LiveSession.Instance is { } liveSession)
+        {
+            if (!ReferenceEquals(controller.Data, liveSession.Mastery)) controller.Data = liveSession.Mastery;
+            markModel.HasLocalPlayer = liveSession.HasLocalPlayer;
+        }
+        else
+            markModel.HasLocalPlayer = false;
         controller.Process();
         if (nodes.Count > controller.Nodes.Count || cubes.Count > controller.Cubes.Count) Prune();
     }

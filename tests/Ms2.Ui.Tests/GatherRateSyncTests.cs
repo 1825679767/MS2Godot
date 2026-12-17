@@ -1,0 +1,528 @@
+using Ms2.Avm2;
+using Ms2.Avm2.Flash;
+using Ms2.Formats.Pack;
+using Ms2.Formats.World;
+using Ms2.Net.Packets;
+using Ms2.Ui.Hud;
+using Ms2.Ui.Items;
+using NUnit.Framework;
+
+namespace Ms2.Ui.Tests;
+
+/// <summary>
+/// Gathering success-rate text synchronization (g_143ab3150, CMasteryTable::LimitState @0x14066bc40,
+/// UIMasteryObjectMark::UpdateRecipeMarkTexts @0x140e5b720, CFunctionCubeService::FUN_14122f270 case 9
+/// functioncubeobject.cpp:2517-2518, CInteractGatheringObject::vfunc_2 interactobject.cpp:1475-1476,
+/// CSmartPushAutoInteraction::vfunc_4 smartpush.cpp:1104-1105, CSceneStateGame::OnUserEnv mode 8
+/// scenestategame.cpp:4469-4478) across homemade cubes, field gathering nodes, SmartPush auto-interaction,
+/// and UIMasteryDialog on both data sets.
+/// </summary>
+[DataFixture]
+public class GatherRateSyncTests
+{
+    static PackSet packs { get => packsBySet.Value; set => packsBySet.Value = value; }
+    static readonly PerDataSet<PackSet> packsBySet = new();
+    static MovieSource src { get => srcBySet.Value; set => srcBySet.Value = value; }
+    static readonly PerDataSet<MovieSource> srcBySet = new();
+    static GameTables tables { get => tablesBySet.Value; set => tablesBySet.Value = value; }
+    static readonly PerDataSet<GameTables> tablesBySet = new();
+    static InteractObjectTable interactTable { get => interactBySet.Value; set => interactBySet.Value = value; }
+    static readonly PerDataSet<InteractObjectTable> interactBySet = new();
+
+    static GameTables Tables()
+    {
+        if (packs == null)
+        {
+            packs = TestData.Packs(DataSets.Dir());
+            src = TestData.Movies(packs);
+            tables = GameTables.Shared(packs, "en");
+            interactTable = InteractObjectTable.Shared(packs);
+        }
+        return tables;
+    }
+
+    static string FindPropText(object obj)
+    {
+        if (obj is AsTextField tf && tf.name == "prop") return tf.Text;
+        if (obj is AsContainer doc)
+            for (int i = 0; i < doc.Children.Count; i++)
+                if (FindPropText(doc.Children[i]) is { } s) return s;
+        return null;
+    }
+
+    static string MarkProp(GameTables t, int limit) => t.Common(limit switch
+    {
+        0 => "s_mastery_mark_success_prop_high",
+        1 => "s_mastery_mark_success_prop_normal",
+        2 => "s_mastery_mark_success_prop_low",
+        _ => "s_mastery_mark_success_prop_zero",
+    }) ?? "";
+
+    sealed class StubInteractHost : IInteractHost
+    {
+        public bool HasPlayer => true;
+        public bool IsRestricted(int kind) => false;
+        public int FieldId => 2000001;
+        public ushort Channel => 1;
+        public long NowMs => 1000;
+        public int PlayerStateId => 1;
+        public bool PlayerRiding => false;
+        public bool RideOffForInteract(int rowId, string name) => false;
+        public int LocalObjectId => 1;
+        public bool ItemExists(int itemId) => true;
+        public bool IsInteractObjectShutdown(int fieldId, int rowId) => false;
+        public void FlushPlayerState() { }
+        public float MasteryInteractionDistance => 150f;
+        public QuestMaskTable.QuestStatus QuestStatusOf(int questId) => default;
+        public bool HasRequiredItem(uint code, int rank, uint consume) => true;
+        public bool HasAdditionalEffect(uint effectId, ushort level) => false;
+        public string AdditionalEffectName(uint effectId, ushort level) => "";
+        public bool IsPartyLeader => false;
+        public int MasteryGrade(int masteryType) => 1;
+        public bool HasHomeInteractPrivilege(int rowId) => false;
+        public int OwnPvpPoint => 0;
+        public bool CanGatherRecipe(int recipeId) => true;
+        public void Send(Ms2.Net.Wire.IOutPacket packet) { }
+        public string Common(int id) => "";
+        public string CommonByKey(string key) => "";
+        public string ItemName(uint itemCode) => "";
+        public string InteractActionName(int rowId) => "";
+        public string InteractNoticeText(int nameId) => "";
+        public string MasteryTypeName(int type) => "";
+        public string MasteryGradeName(int type, int value) => "";
+        public void SystemNotice(string text, int style = 1) { }
+        public void ChatNotice(string text) { }
+        public bool StartCasting(ICastingEventListener listener, string text, int durationMs) => false;
+        public void CancelCasting() { }
+        public void PlayPlayerAnim(string animName, bool loop) { }
+        public void StopPlayerInteractAnim() { }
+        public void OnObjectStateChanged(LiveInteractObject obj) { }
+        public void OnObjectSuccessEffect(LiveInteractObject obj, string effectAsset) { }
+        public int OnOpenUiDialog(string swf, string value) => 0;
+        public void OnGuideTrigger(int triggerType, int rowId) { }
+        public void StillOpen(string what) { }
+    }
+
+    [Test]
+    [GameData]
+    public void LocalPlayerPositionPopulatesMarkStatusAndDisablesExhaustedMarksEvenWhenUiModelFlagIsUnset()
+    {
+        // Regression for LiveMasteryMarks passing new UiModel(tables) (HasLocalPlayer == false):
+        // UIMasteryObjectMark::UpdateRecipeMarkTexts (@0x140e5b720, uimasteryobjectmark.cpp:454-463) checks
+        // WorldService::GetLocalPlayer() != 0 (PlayerPosition() != null), setting DifferentialName status and
+        // nEnabled = (nFactor != 0 && nLimit != 3) ? 1 : 0.
+        var t = Tables();
+        var ricePaddy = t.MasteryRecipes.Find(60000011) ?? t.MasteryRecipes.Recipes(6).First();
+        var mastery = new MasteryData();
+        mastery.Exp[ricePaddy.Type] = ricePaddy.RequireMastery;
+
+        var c = new MasteryObjectMarkController
+        {
+            Table = t.MasteryRecipes,
+            Data = mastery,
+            PlayerPosition = () => (0, 0, 0),
+            ProjectCube = _ => new MasteryObjectMarkController.Screen(100, 200, 0),
+            LocalAccountId = () => 42,
+            ItemName = id => t.ItemName(id) ?? "",
+            Gathered = () => mastery.Gathering,
+        };
+        var cube = new MasteryObjectMarkController.Cube { Id = "4_1", ItemId = 50400191, RecipeId = ricePaddy.Id, X = 10, Y = 0, Z = 0, OwnerAccountId = 42 };
+        c.FindCube = id => id == cube.Id ? cube : null;
+
+        var (rt, p) = src.Open(c.Movie, r => r.Budget = 20_000_000, c.Libraries);
+        p.StageW = 1920; p.StageH = 1080;
+        p.Translate = k => k.TrimStart('$');
+        var host = new UiHost(p, c, new UiModel(t)); // HasLocalPlayer intentionally false
+        Assert.That(host.Load(), Is.True, string.Join("; ", rt.Errors));
+        for (int i = 0; i < 5; i++) p.Tick();
+
+        c.AddCubeMark(cube);
+        c.Process();
+        p.Tick();
+
+        var m = c.Cubes[cube.Id];
+        int factor = t.MasteryRecipes.Factor(ricePaddy.Id, ricePaddy.RequireMastery);
+        string expectedStatus = factor == 0 ? "disable" : t.MasteryRecipes.DifferentialName(ricePaddy.Id, ricePaddy.RequireMastery);
+        Assert.That(m.Status, Is.EqualTo(expectedStatus), "differential status must be set when local player exists");
+        Assert.That(m.Enabled, Is.EqualTo(factor != 0 ? 1 : 0));
+
+        // Exhaust the recipe to LimitState == 3 (Impossible): Enabled must drop to 0 so the mark hides when walking away.
+        int maxCount = MasteryRecipeTable.LuaGatheringMaxCount(ricePaddy.HighPropLimit, ricePaddy.NormalPropLimit);
+        mastery.Gathering[ricePaddy.Id] = maxCount;
+        c.Process();
+        p.Tick();
+        Assert.That(m.Prop, Is.EqualTo(MarkProp(t, 3)));
+        Assert.That(m.Enabled, Is.EqualTo(0), "nEnabled must be 0 when LimitState == 3 (uimasteryobjectmark.cpp:462)");
+
+        // Walk out of tooltip distance while exhausted: clip must hide because Enabled == 0 and Shown == 0.
+        c.PlayerPosition = () => (300, 0, 0);
+        c.Process();
+        p.Tick();
+        Assert.That(m.Shown, Is.EqualTo(0));
+        Assert.That(m.Visible, Is.False, "exhausted mark hides when player walks past TooltipDistance");
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
+    [Test]
+    [GameData]
+    public void RicePaddyMarkUpdatesPerHarvestThroughCoolingRespawnAndDailyReset()
+    {
+        var t = Tables();
+        var rice = t.MasteryRecipes.Find(60000011);
+        Assert.That(rice, Is.Not.Null, "Rice Paddy recipe 60000011 present");
+        int high = (int)rice.HighPropLimit;
+        int normal = (int)rice.NormalPropLimit;
+        int max = MasteryRecipeTable.LuaGatheringMaxCount(rice.HighPropLimit, rice.NormalPropLimit);
+
+        var mastery = new MasteryData();
+        mastery.Exp[rice.Type] = rice.RequireMastery;
+        // Login UserEnv mode 8 arrives with prior count (high - 2): still High before harvesting.
+        mastery.Apply(new UserEnvMessage.GatheringCounts(new Dictionary<int, int> { [rice.Id] = high - 2 }));
+
+        var c = new MasteryObjectMarkController
+        {
+            Table = t.MasteryRecipes,
+            Data = mastery,
+            PlayerPosition = () => (0, 0, 0),
+            ProjectCube = _ => new MasteryObjectMarkController.Screen(100, 200, 0),
+            LocalAccountId = () => 42,
+            ItemName = id => t.ItemName(id) ?? "",
+            Gathered = () => mastery.Gathering,
+        };
+        var cube = new MasteryObjectMarkController.Cube { Id = "4_10", ItemId = 50400191, RecipeId = rice.Id, X = 10, Y = 0, Z = 0, OwnerAccountId = 42 };
+        c.FindCube = id => id == cube.Id ? cube : null;
+
+        var (rt, p) = src.Open(c.Movie, r => r.Budget = 20_000_000, c.Libraries);
+        p.StageW = 1920; p.StageH = 1080;
+        p.Translate = k => k.TrimStart('$');
+        var model = new UiModel(t) { HasLocalPlayer = true };
+        model.Features.Add(0x59);
+        var host = new UiHost(p, c, model);
+        Assert.That(host.Load(), Is.True, string.Join("; ", rt.Errors));
+        for (int i = 0; i < 5; i++) p.Tick();
+        c.AddCubeMark(cube);
+
+        void StepHarvest(int expectedLimit)
+        {
+            // Server sends UpdateFunctionCube(state=1) + LifeSkillSuccess(count=1)
+            cube.State = 1;
+            mastery.AddGathering(rice.Id, 1);
+            c.Process(); p.Tick();
+            // Server respawns cube (state=0)
+            cube.State = 0;
+            c.Process(); p.Tick();
+            var m = c.Cubes[cube.Id];
+            Assert.That(m.Prop, Is.EqualTo(MarkProp(t, expectedLimit)), $"count={mastery.Gathering[rice.Id]}");
+            Assert.That(m.Enabled, Is.EqualTo(expectedLimit == 3 ? 0 : 1));
+            Assert.That(FindPropText(p.Stage), Is.Not.Null.And.Not.Empty);
+        }
+
+        c.Process(); p.Tick();
+        string highText = FindPropText(p.Stage);
+        Assert.That(c.Cubes[cube.Id].Prop, Is.EqualTo(MarkProp(t, 0)));
+
+        // Harvest to high - 1 (still High), then to high (Average)
+        StepHarvest(0);
+        StepHarvest(1);
+        string avgText = FindPropText(p.Stage);
+        Assert.That(avgText, Is.Not.EqualTo(highText), "rendered tooltip text must change from High to Average");
+
+        // Harvest up to normal (Low)
+        while (mastery.Gathering[rice.Id] < normal - 1) StepHarvest(1);
+        StepHarvest(2);
+        string lowText = FindPropText(p.Stage);
+        Assert.That(lowText, Is.Not.EqualTo(avgText), "rendered tooltip text must change from Average to Low");
+
+        // Harvest up to max (Impossible)
+        while (mastery.Gathering[rice.Id] < max - 1) StepHarvest(2);
+        StepHarvest(3);
+        string zeroText = FindPropText(p.Stage);
+        Assert.That(zeroText, Is.Not.EqualTo(lowText), "rendered tooltip text must change from Low to Impossible");
+
+        // Daily reset: UserEnv mode 8 with empty map restores High and Enabled=1
+        mastery.Apply(new UserEnvMessage.GatheringCounts(new Dictionary<int, int>()));
+        c.Process(); p.Tick();
+        Assert.That(c.Cubes[cube.Id].Prop, Is.EqualTo(MarkProp(t, 0)));
+        Assert.That(c.Cubes[cube.Id].Enabled, Is.EqualTo(1));
+        Assert.That(FindPropText(p.Stage), Is.EqualTo(highText), "daily reset restores rendered tooltip text to High");
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
+    [Test]
+    [GameData]
+    public void EveryProductionRecipeHomemadeCubeAndGatheringInteractObjectStepsThroughAllRatesAndDailyReset()
+    {
+        // Whole-list sweep over all 4 gathering/production mastery types (3 mining, 4 foraging, 5 breeding, 6 farming),
+        // all homemade cubes (ControlType 7/8), and all kind-6 gathering interact objects with a known recipe.
+        var t = Tables();
+        var mastery = new MasteryData();
+        var c = new MasteryObjectMarkController
+        {
+            Table = t.MasteryRecipes,
+            Data = mastery,
+            PlayerPosition = () => (0, 0, 0),
+            Gathered = () => mastery.Gathering,
+            ItemName = id => t.ItemName(id) ?? "",
+            ObjectName = id => t.ReservedWords.Lookup("stringinteractobjectaction", id),
+        };
+        var (_, p) = src.Open(c.Movie, r => r.Budget = 20_000_000, c.Libraries);
+        p.StageW = 1920; p.StageH = 1080;
+        p.Translate = k => k.TrimStart('$');
+        var model = new UiModel(t) { HasLocalPlayer = true };
+        model.Features.Add(0x59);
+        var host = new UiHost(p, c, model);
+        Assert.That(host.Load(), Is.True);
+
+        int recipesChecked = 0, finiteChecked = 0, cubesChecked = 0, interactChecked = 0;
+
+        // 1. Every production recipe (types 3, 4, 5, 6)
+        foreach (int type in new[] { 3, 4, 5, 6 })
+        {
+            foreach (var r in t.MasteryRecipes.Recipes(type))
+            {
+                recipesChecked++;
+                mastery.Clear();
+                mastery.Exp[r.Type] = r.RequireMastery;
+                var m = new MasteryObjectMarkController.Mark();
+                Assert.That(c.UpdateRecipeMarkTexts(r.Id, m), Is.True, $"recipe {r.Id} initial");
+                Assert.That(m.Prop, Is.EqualTo(MarkProp(t, 0)), $"recipe {r.Id} count 0 must be High");
+
+                if (r.HighPropLimit >= 10000) continue; // sentinel unlimited recipes (e.g. 99999)
+                finiteChecked++;
+                int max = MasteryRecipeTable.LuaGatheringMaxCount(r.HighPropLimit, r.NormalPropLimit);
+
+                // Count = HighPropLimit -> LimitState 1 (Average)
+                mastery.AddGathering(r.Id, (int)r.HighPropLimit);
+                Assert.That(c.UpdateRecipeMarkTexts(r.Id, m), Is.True, $"recipe {r.Id} -> Average");
+                Assert.That(m.Prop, Is.EqualTo(MarkProp(t, 1)), $"recipe {r.Id} at high limit");
+
+                // Count = NormalPropLimit -> LimitState 2 (Low)
+                mastery.AddGathering(r.Id, (int)(r.NormalPropLimit - r.HighPropLimit));
+                Assert.That(c.UpdateRecipeMarkTexts(r.Id, m), Is.True, $"recipe {r.Id} -> Low");
+                Assert.That(m.Prop, Is.EqualTo(MarkProp(t, 2)), $"recipe {r.Id} at normal limit");
+
+                // Count = Max -> LimitState 3 (Impossible) and Enabled = 0
+                mastery.AddGathering(r.Id, max - (int)r.NormalPropLimit);
+                Assert.That(c.UpdateRecipeMarkTexts(r.Id, m), Is.True, $"recipe {r.Id} -> Impossible");
+                Assert.That(m.Prop, Is.EqualTo(MarkProp(t, 3)), $"recipe {r.Id} at max count");
+                Assert.That(m.Enabled, Is.EqualTo(0), $"recipe {r.Id} disabled at max count");
+
+                // Daily reset (UserEnv mode 8 empty) -> back to High
+                mastery.Apply(new UserEnvMessage.GatheringCounts(new Dictionary<int, int>()));
+                Assert.That(c.UpdateRecipeMarkTexts(r.Id, m), Is.True, $"recipe {r.Id} -> reset High");
+                Assert.That(m.Prop, Is.EqualTo(MarkProp(t, 0)), $"recipe {r.Id} after daily reset");
+            }
+        }
+
+        // 2. Every homemade breeding (7) and farming (8) cube item
+        for (int itemId = 50400000; itemId <= 50400350; itemId++)
+        {
+            var item = t.Items.Get(itemId);
+            if (item == null || item.InstallObjCode == 0) continue;
+            var cubeData = t.ObjectDataOf(item.InstallObjCode)?.Cube;
+            if (cubeData is not { Enabled: true, ControlType: 7 or 8 }) continue;
+            var r = t.MasteryRecipes.Find(cubeData.RecipeId);
+            Assert.That(r, Is.Not.Null, $"homemade item {itemId} recipe {cubeData.RecipeId} must exist");
+            cubesChecked++;
+
+            mastery.Clear();
+            mastery.Exp[r.Type] = r.RequireMastery;
+            var cube = new MasteryObjectMarkController.Cube { Id = $"4_{itemId}", ItemId = itemId, RecipeId = r.Id };
+            var m = new MasteryObjectMarkController.Mark();
+            c.UpdateCubeMarkTexts(cube, m);
+            Assert.That(m.Prop, Is.EqualTo(MarkProp(t, 0)), $"cube {itemId} initial High");
+            Assert.That(m.Type, Is.EqualTo(cubeData.ControlType == 7 ? "breeding" : "farming"));
+
+            int max = MasteryRecipeTable.LuaGatheringMaxCount(r.HighPropLimit, r.NormalPropLimit);
+            mastery.AddGathering(r.Id, max);
+            c.UpdateCubeMarkTexts(cube, m);
+            Assert.That(m.Prop, Is.EqualTo(MarkProp(t, 3)), $"cube {itemId} exhausted");
+            Assert.That(m.Enabled, Is.EqualTo(0));
+
+            mastery.Apply(new UserEnvMessage.GatheringCounts(new Dictionary<int, int>()));
+            c.UpdateCubeMarkTexts(cube, m);
+            Assert.That(m.Prop, Is.EqualTo(MarkProp(t, 0)), $"cube {itemId} reset High");
+        }
+
+        // 3. Every InteractObject kind=6 row whose recipe exists in MasteryRecipes
+        foreach (var row in interactTable.Rows)
+        {
+            if (row.Type != InteractObjectMessage.KindGathering) continue;
+            var r = t.MasteryRecipes.Find(row.GatheringRecipeId);
+            if (r == null) continue;
+            interactChecked++;
+
+            mastery.Clear();
+            mastery.Exp[r.Type] = r.RequireMastery;
+            var node = new MasteryObjectMarkController.Node { Name = $"n_{row.Id}", RowId = row.Id, RecipeId = r.Id };
+            var m = new MasteryObjectMarkController.Mark();
+            c.UpdateNodeMarkTexts(node, m);
+            Assert.That(m.Prop, Is.EqualTo(MarkProp(t, 0)), $"interact {row.Id} initial High");
+            if (r.HighPropLimit < 10000)
+            {
+                int max = MasteryRecipeTable.LuaGatheringMaxCount(r.HighPropLimit, r.NormalPropLimit);
+                mastery.AddGathering(r.Id, max);
+                c.UpdateNodeMarkTexts(node, m);
+                Assert.That(m.Prop, Is.EqualTo(MarkProp(t, 3)), $"interact {row.Id} exhausted");
+                Assert.That(m.Enabled, Is.EqualTo(0));
+            }
+        }
+
+        Assert.That(recipesChecked, Is.GreaterThanOrEqualTo(60));
+        Assert.That(finiteChecked, Is.GreaterThanOrEqualTo(50));
+        Assert.That(cubesChecked, Is.GreaterThanOrEqualTo(30));
+        Assert.That(interactChecked, Is.GreaterThan(1000));
+    }
+
+    [Test]
+    [GameData]
+    public void FieldGatherInteractObjectAndSmartPushShareSingleSessionMapAcrossFieldTransitionsAndResets()
+    {
+        var t = Tables();
+        var miningRow = interactTable.Rows.First(r => r.Type == InteractObjectMessage.KindGathering && t.MasteryRecipes.Find(r.GatheringRecipeId) is { Type: 3, HighPropLimit: < 10000 });
+        var recipe = t.MasteryRecipes.Find(miningRow.GatheringRecipeId)!;
+        var mastery = new MasteryData();
+
+        // Login UserEnv mode 8 sets prior count = 3
+        mastery.Apply(new UserEnvMessage.GatheringCounts(new Dictionary<int, int> { [recipe.Id] = 3 }));
+
+        static FieldEntity MakeGatherEntity(string id, int rowId)
+        {
+            var raw = new XEntity { Id = id, ModelName = "MS2InteractObject", Name = "obj_" + id };
+            raw.Props["interactID"] = rowId.ToString();
+            raw.Props["Position"] = "0, 0, 0";
+            raw.Props["Rotation"] = "0, 0, 0";
+            var flat = new FlatModel { Name = "MS2InteractMesh" };
+            flat.Mixins.Add("MS2InteractObject");
+            return new FieldEntity { Raw = raw, Flat = flat };
+        }
+
+        // Field 1: LiveInteractObjects attaches a gathering node and receives ModeMessage (KindGathering)
+        var field1 = new LiveInteractObjects(new StubInteractHost(), interactTable);
+        field1.RecipeGathered = (rid, cnt) =>
+        {
+            if (!ReferenceEquals(field1.GatherCounts, mastery.Gathering))
+                mastery.AddGathering(rid, cnt);
+        };
+        field1.Attach(new[] { MakeGatherEntity("ore_1", miningRow.Id) });
+        // Failed gather (GatherType != 0) must not increment
+        field1.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeMessage, Name = "ore_1", Kind = InteractObjectMessage.KindGathering, GatherType = 1, GatherCount = 1 });
+        Assert.That(mastery.Gathering[recipe.Id], Is.EqualTo(3), "failed gather must not increment count");
+
+        // Successful gather adds 2 -> total 5
+        field1.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeMessage, Name = "ore_1", Kind = InteractObjectMessage.KindGathering, GatherType = 0, GatherCount = 2 });
+        Assert.That(mastery.Gathering[recipe.Id], Is.EqualTo(5));
+
+        // Field transition creates a new LiveInteractObjects; session count in Mastery.Gathering must persist!
+        var field2 = new LiveInteractObjects(new StubInteractHost(), interactTable);
+        field2.RecipeGathered = (rid, cnt) =>
+        {
+            if (!ReferenceEquals(field2.GatherCounts, mastery.Gathering))
+                mastery.AddGathering(rid, cnt);
+        };
+        field2.Attach(new[] { MakeGatherEntity("ore_2", miningRow.Id) });
+        field2.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeMessage, Name = "ore_2", Kind = InteractObjectMessage.KindGathering, GatherType = 0, GatherCount = 1 });
+        Assert.That(mastery.Gathering[recipe.Id], Is.EqualTo(6), "count must persist across field transitions");
+
+        // SmartPush auto-interaction shares the same Mastery.Gathering dictionary
+        var autoPush = t.SmartPush.All.First(d => d.Content is "AutoMining" or "AutoGathering" or "AutoFarming" or "AutoBreeding");
+        int notifiedRecipe = 0, notifiedCount = 0;
+        var notices = new SmartPushNotices(t.SmartPush, k => t.Common(k) ?? "", (_, _) => "", sharedGatherCounts: mastery.Gathering)
+        {
+            RecipeOf = _ => recipe.Id,
+            RecipeName = _ => "ore",
+            GatherAdded = (rid, cnt) => { notifiedRecipe = rid; notifiedCount = cnt; },
+        };
+        notices.OnPositional(autoPush.Id, 2);
+        Assert.That(mastery.Gathering[recipe.Id], Is.EqualTo(8), "SmartPush auto-interaction updates shared Mastery.Gathering");
+        Assert.That((notifiedRecipe, notifiedCount), Is.EqualTo((recipe.Id, 2)));
+
+        // Daily reset (UserEnv mode 8) clears the shared map for all readers
+        mastery.Apply(new UserEnvMessage.GatheringCounts(new Dictionary<int, int>()));
+        Assert.That(mastery.Gathering, Is.Empty);
+        Assert.That(notices.GatherCounts, Is.Empty);
+
+        // Session reset clears the shared map
+        mastery.AddGathering(recipe.Id, 4);
+        Assert.That(mastery.Gathering[recipe.Id], Is.EqualTo(4));
+        mastery.Clear();
+        Assert.That(mastery.Gathering, Is.Empty);
+    }
+
+    [Test]
+    [GameData]
+    public void MasteryDialogRefreshesProductionSubTabOnDailyResetAndHarvest()
+    {
+        var t = Tables();
+        var rice = t.MasteryRecipes.Find(60000011) ?? t.MasteryRecipes.Recipes(6).First();
+        var mastery = new MasteryData();
+        mastery.Exp[rice.Type] = rice.RequireMastery;
+
+        var c = new MasteryController
+        {
+            Table = t.MasteryRecipes,
+            Data = mastery,
+            World = () => new UiModel(t) { HasLocalPlayer = true },
+            HomeField = () => true,
+            MyHome = () => true,
+        };
+        var (rt, p) = src.Open(c.Movie, r => r.Budget = 20_000_000, c.Libraries);
+        p.StageW = 1280; p.StageH = 720;
+        p.Translate = k => k.TrimStart('$');
+        var model = new UiModel(t) { HasLocalPlayer = true };
+        model.Features.Add(0x59);
+        var host = new UiHost(p, c, model);
+        Assert.That(host.Load(), Is.True, string.Join("; ", rt.Errors));
+        for (int i = 0; i < 10; i++) p.Tick();
+
+        // Select main tab 0 (production), then Farming sub-tab (slot 3 -> type 6)
+        Assert.That(MasteryController.TypeForSlot(3), Is.EqualTo(6));
+        host.Invoke(host.Child("m_mainTab"), "setSelectedButtonByIndex", 0);
+        c.OnCallback("onSelectCategory", new object[] { 0 });
+        host.Set(host.Child("m_subTab"), "selectedIndex", 3);
+        c.OnCallback("onSelectMastery", new object[] { 3 });
+        p.Tick();
+
+        string FirstRowState()
+        {
+            var dp = host.Get(host.Child("m_objectList"), "dataProvider");
+            var row = host.Invoke(dp, "requestItemAt", 0);
+            return Rt.ToString(host.Get(row, "state"));
+        }
+
+        string initialState = FirstRowState();
+        Assert.That(initialState, Does.Contain(t.Common("s_mastery_success_prop_high") is { } hs ? Ms2.Quest.ClientFormat.Format(hs, MasteryRecipeTable.TypeName(rice.Type, k => t.Common(k) ?? "")) : ""));
+
+        // Exhaust Rice Paddy and trigger SetPendingSub (as OnHomemadeResult does)
+        int max = MasteryRecipeTable.LuaGatheringMaxCount(rice.HighPropLimit, rice.NormalPropLimit);
+        mastery.AddGathering(rice.Id, max);
+        Assert.That(t.MasteryRecipes.LimitState(rice.Id, mastery.Gathering), Is.EqualTo(3));
+        c.SetPendingSub(rice.Type);
+        c.Process(1000);
+        p.Tick();
+        string zeroState = FirstRowState();
+        Assert.That(zeroState, Is.Not.EqualTo(initialState), "exhausted harvest must update open MasteryDialog list");
+
+        // Daily reset clears Mastery.Gathering and RefreshProductionSub queues refresh while open on production tab
+        mastery.Apply(new UserEnvMessage.GatheringCounts(new Dictionary<int, int>()));
+        Assert.That(t.MasteryRecipes.LimitState(rice.Id, mastery.Gathering), Is.EqualTo(0));
+        c.RefreshProductionSub();
+        c.Process(2000);
+        p.Tick();
+        Assert.That(FirstRowState(), Is.EqualTo(initialState), "daily reset RefreshProductionSub must restore MasteryDialog list text");
+        Assert.That(rt.Errors.Where(e => !e.Contains("setRendererData")), Is.Empty);
+    }
+
+    [Test]
+    public void AddGatheringIgnoresZeroRecipeOrNonPositiveCount()
+    {
+        var m = new MasteryData();
+        m.AddGathering(0, 1);
+        m.AddGathering(60000011, 0);
+        m.AddGathering(60000011, -3);
+        Assert.That(m.Gathering, Is.Empty);
+        m.AddGathering(60000011, 1);
+        m.AddGathering(60000011, 2);
+        Assert.That(m.Gathering[60000011], Is.EqualTo(3));
+    }
+}

@@ -328,7 +328,8 @@ public sealed class MasteryObjectMarkController : UiController
                 _ => "",
             };
             type = TypeClass(r.Type);
-            if (Model.HasLocalPlayer)
+            // uimasteryobjectmark.cpp:454-463: WorldService::GetLocalPlayer() != 0 (PlayerPosition() is non-null in live fields)
+            if (Model.HasLocalPlayer || PlayerPosition() != null)
             {
                 uint level = Data.Get(r.Type);
                 int factor = Table.Factor(recipeId, level);

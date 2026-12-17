@@ -350,6 +350,10 @@ public sealed class LiveInteractObjects : ICastingEventListener
         gatherCounts[recipeId] = have + count;
     }
 
+    /// <summary>Raised after CInteractGatheringObject::vfunc_2 (interactobject.cpp:1475-1476) records a successful
+    /// gathering completion (recipeId, count) into g_143ab3150.</summary>
+    public Action<int, int> RecipeGathered;
+
     public LiveInteractObject ByName(string name) =>
         string.IsNullOrEmpty(name) ? null : byName.TryGetValue(name, out var o) ? o : null;
 
@@ -705,6 +709,7 @@ public sealed class LiveInteractObjects : ICastingEventListener
                 {
                     gatherCounts.TryGetValue(recipeId, out int have);
                     gatherCounts[recipeId] = have + m.GatherCount;
+                    RecipeGathered?.Invoke(recipeId, m.GatherCount);
                 }
                 if (host.HasPlayer && obj.Row != null)
                 {

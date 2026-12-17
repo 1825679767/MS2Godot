@@ -363,6 +363,15 @@ public sealed class MasteryController : UiController, IMessageBoxListener, ICast
         pendingSub = type;
     }
 
+    /// <summary>Refreshes the open production sub-tab (types 3..6) when daily gather counts (g_143ab3150) change,
+    /// e.g. UserEnv mode 8 at login or daily reset (scenestategame.cpp:4469-4478).</summary>
+    public void RefreshProductionSub()
+    {
+        if (IsClosed) return;
+        int type = CurrentType();
+        if (MasteryRecipeTable.IsProductionType(type)) pendingSub = type;
+    }
+
     /// <summary>SetPendingList (@0x140eb52c0).</summary>
     public void SetPendingList(int type)
     {
