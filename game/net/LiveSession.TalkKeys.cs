@@ -96,6 +96,19 @@ public partial class LiveSession
             shot($"talkkeys_{id}_digit_after.png");
             check($"{step}: key 1 picked the first choice", !talk.Open || talk.ScriptId != script || talk.Page != page);
         }
+        else if (how == "job")
+        {
+            // the JobChangeDialog talk action (uitalkcinematic.cpp:1123) run through the talk dialog queue while the talk is up
+            string job = a.Length > 3 ? a[3] : "10";
+            bool queued = TalkDialogs.Dispatch("JobChangeDialog", job);
+            static Ms2.Ui.UiController Dialog() => Ms2Godot.Ui.MovieDialog.Live.FirstOrDefault(c => c.TypeName == "JobChangeDialog" && !c.IsClosed);
+            await until(() => Dialog() != null, 60 * 10);
+            await frames(90);
+            check($"{step}: the job change dialog opened (dispatched {queued})", Dialog() != null);
+            shot($"talkkeys_{id}_job.png");
+            Dialog()?.Close();
+            await frames(30);
+        }
         else
         {
             int last = talk.Page, lastScript = talk.ScriptId;
