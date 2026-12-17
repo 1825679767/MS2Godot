@@ -3518,13 +3518,29 @@ public partial class HudScene : Node, IUiStageHost
         if (Ms2Godot.Net.LiveSession.Instance is not { } live) return;
         Action<int> onQuest = id =>
         {
-            if (id == 0) return;
+            if (id == 0)
+            {
+                // Bulk quest list load/reload (OnQuest mode 0x16): refresh quest-driven menu badges
+                gameMenu?.UpdateNotifyCount(0x4efa);
+                gameMenu?.UpdateNotifyCount(0x4f53);
+                gameMenu?.UpdateNotifyCount(0x4f18);
+                gameMenu?.UpdateNotifyCount(0x4f2f);
+                return;
+            }
             // by index from the end: an update with no quest left closes the widget, whose unload takes it out of the list
             for (int i = eventWidgets.Count - 1; i >= 0; i--)
                 if (i < eventWidgets.Count && eventWidgets[i].Host.Controller is Ms2.Ui.Hud.LevelUpPackageWidgetController w) w.OnQuestUpdated(id);
             levelUpGuide?.OnQuestUpdated(id);
             levelUpPackage?.OnQuestUpdated(id);
-            gameMenu?.UpdateNotifyCount(0x4f2f);       // the package quests' complete count
+            int qtype = questTable?.Quest(id)?.Type ?? -1;
+            if (qtype == 3 && QuestLogSource()?.State.Get(id) is { } rec3)
+                gameMenu?.OnType3QuestChanged(rec3.Complete, rec3.IsRewarded);   // vfunc_o178_8 (uigamemenudialog.cpp:979-987)
+            else if (qtype == 5)
+                gameMenu?.OnType5QuestChanged();                                 // vfunc_o178_10 (uigamemenudialog.cpp:1013-1021)
+            else if (qtype == 7)
+                gameMenu?.OnType7QuestChanged();                                 // vfunc_o178_11 (uigamemenudialog.cpp:1024-1027)
+            else
+                gameMenu?.UpdateNotifyCount(0x4f2f);       // the package quests' complete count
             if (DailyMissionOpen) dailyMission.OnQuestUpdated(id);     // vfunc_o178_8 @0x140bffd70, a listener while open
             if (WeddingOpen) weddingSide.OnQuestUpdated(id);      // the mission page's vfunc_o178_12 @0x140fe8e20, a listener while open
         };
@@ -3885,6 +3901,7 @@ public partial class HudScene : Node, IUiStageHost
                 levelUpGuideMovie?.Host.Unload();
                 levelUpGuideMovie?.QueueFree();
                 levelUpGuideMovie = null;
+                gameMenu?.OnDialogClosed(0x4efa);
             };
         }
         levelUpGuide.Table = questTable;
@@ -4016,9 +4033,11 @@ public partial class HudScene : Node, IUiStageHost
             learningQuestMovie?.QueueFree();
             learningQuestMovie = null;
             learningQuestVideo = null;
+            gameMenu?.OnDialogClosed(0x4f18);
         };
         c.LoadSeen();
         if (gameStart) { c.OnGameStart(); c.MarkDirty(); }
+        gameMenu?.UpdateNotifyCount(0x4f18);   // if GameMenu opened synchronously before LearningQuest(), refresh 0x4f18 now
         Action<int> onQuest = _ => c.MarkDirty();
         Action<Ms2.Ui.StatusEvent> onStatus = e => { if (e == Ms2.Ui.StatusEvent.Level) c.MarkDirty(); };
         hudModel.Changed += onStatus;
@@ -4247,6 +4266,7 @@ public partial class HudScene : Node, IUiStageHost
                 adventureLevelMovie?.Host.Unload();
                 adventureLevelMovie?.QueueFree();
                 adventureLevelMovie = null;
+                gameMenu?.OnDialogClosed(hudModel.IsFeatureEnabled(Ms2.Ui.Hud.AdventureLevelTable.MissionFeature) ? 0x4f67 : 0x4f87);
             };
         }
         adventureLevelMovie = new MovieDialog(assets, adventureLevel, hudModel, ScreenMode.PixelSize(GetWindow()));
@@ -5038,6 +5058,9 @@ public partial class HudScene : Node, IUiStageHost
         var c = gameMenu = new Ms2.Ui.Hud.GameMenuController
         {
             Table = gameMenuTable, NotifyCount = CommunityNotifyCount, EnabledBy = GameMenuEnabledBy, FilterPasses = GameMenuFilterPasses, ChangeJobStartQuest = ChangeJobStartQuest,
+            HomeNotifyCount = HomeNotifyCount,
+            StatPointsLeft = () => Ms2Godot.Net.LiveSession.Instance?.Me?.StatPoints.Remaining ?? 0,
+            CanUpgradeAnySkill = CanUpgradeAnySkill,
             AdventureBarCount = () => Ms2Godot.Net.LiveSession.Instance?.AdventurerBarCount ?? 0,
             PostboxQuests = PostboxQuests, QuestType = PostboxQuestType,
         };
@@ -6278,6 +6301,7 @@ public partial class HudScene : Node, IUiStageHost
             m.Host.Unload();
             m.QueueFree();
             if (inventoryMovie == m) inventoryMovie = null;
+            gameMenu?.OnDialogClosed(0x4e2d);
         };
         inventory = c; inventoryMovie = m;
         uiRoot.AddChild(m);
@@ -6892,6 +6916,7 @@ public partial class HudScene : Node, IUiStageHost
             m.Host.Unload();
             m.QueueFree();
             if (skillBookMovie == m) skillBookMovie = null;
+            gameMenu?.OnDialogClosed(0x4f2d);
         };
         skillBook = c; skillBookMovie = m;
         uiRoot.AddChild(m);

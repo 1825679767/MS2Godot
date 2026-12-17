@@ -51,10 +51,22 @@ public partial class HudScene
     /// <summary>The sub job's start quest, for the menu's FUN_14193b4a0.</summary>
     int ChangeJobStartQuest() => hudModel.HasLocalPlayer ? ChangeJobs().GetStartQuestId(LocalJobs().SubJob) : 0;
 
+    /// <summary>UIGameMenuDialog::UpdateSkillUpgradeNotify (@0x141938700, uigamemenudialog.cpp:1256-1275).</summary>
+    bool CanUpgradeAnySkill()
+    {
+        if (!hudModel.HasLocalPlayer || Ms2Godot.Net.LiveSession.Instance is not { SkillBook: not null } live) return false;
+        var t = hudModel.Tables;
+        var jobs = LocalJobs();
+        ushort level = (ushort)hudModel.Player.Level;
+        return SkillBookTreeController.HasUpgradableSkill(jobs, t.Skills, level,
+            rank => live.SkillPoints.Remaining(rank, level, jobs.GetUsedPoint(rank), t.SkillPointLimitLevel1, t.SkillPointLimitLevel2),
+            id => live.Quests.Get((int)id)?.State == 2);
+    }
+
     Action unwatchChangeJob;
 
-    /// <summary>The game menu's UIQuestEventListener slot 1 (vfunc_o178_1): UIQuestEventDispatcher::vfunc_1 (@0x141aa88e0)
-    /// sends a started quest of type 3, 4, 5, 7 or 10 to slots 8 to 12 instead.</summary>
+    /// <summary>The game menu's UIQuestEventListener slot 1 (vfunc_o178_1), skill/stat notify up hooks, and bag new-item count
+    /// listener (UIItemEventListener vfunc_3/4/5, uigamemenudialog.cpp:956-976).</summary>
     void WatchChangeJob()
     {
         if (unwatchChangeJob != null || Ms2Godot.Net.LiveSession.Instance is not { } live) return;
@@ -64,19 +76,34 @@ public partial class HudScene
             gameMenu?.OnQuestStarted(id);
         };
         live.Quests.Started += onStarted;
-        // OnJob for the local player: the menu's skill book count; mode 2 (scenestategame.cpp:7489-7497): with feature 0xca,
-        // UIChangeJobEffect when the new sub job is a job change's target
+        // OnJob for the local player: the menu's FUN_141937e00 (0x4f2d count + UpdateSkillUpgradeNotify); mode 2
+        // (scenestategame.cpp:7489-7497): with feature 0xca, UIChangeJobEffect when the new sub job is a job change's target
         Action<int> onJob = mode =>
         {
-            // any mode (scenestategame.cpp:7567-7569): the menu's FUN_141937e00, the skill book count (FUN_141938ae0(0x4f2d));
-            // STILL-OPEN: its UpdateSkillUpgradeNotify
-            if (mode >= 0) gameMenu?.UpdateNotifyCount(0x4f2d);
+            if (mode >= 0)
+            {
+                gameMenu?.UpdateNotifyCount(0x4f2d);
+                gameMenu?.UpdateSkillUpgradeNotify();
+            }
             if (mode != 2 || !hudModel.IsFeatureEnabled(0xca)) return;
             int sub = LocalJobs().SubJob;
             if (ChangeJobs().IsChangeTarget(sub)) ShowChangeJobEffect(sub);
         };
+        Action onSkillPoints = () => gameMenu?.UpdateSkillUpgradeNotify();
+        Action onStatPoints = () => gameMenu?.UpdateStatPointNotify();
+        Action<long> onBagNew = uid => { if (uid != 0) gameMenu?.UpdateNotifyCount(0x4e2d); };
         live.SkillBookChanged += onJob;
-        unwatchChangeJob = () => { live.Quests.Started -= onStarted; live.SkillBookChanged -= onJob; };
+        live.SkillPointsChanged += onSkillPoints;
+        live.Me.StatPoints.Changed += onStatPoints;
+        live.Items.Changed += onBagNew;
+        unwatchChangeJob = () =>
+        {
+            live.Quests.Started -= onStarted;
+            live.SkillBookChanged -= onJob;
+            live.SkillPointsChanged -= onSkillPoints;
+            live.Me.StatPoints.Changed -= onStatPoints;
+            live.Items.Changed -= onBagNew;
+        };
     }
 
     MovieDialog changeJobEffectMovie;

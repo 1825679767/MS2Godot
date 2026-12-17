@@ -55,6 +55,7 @@ public partial class HudScene
                 dailyMissionMovie?.Host.Unload();
                 dailyMissionMovie?.QueueFree();
                 dailyMissionMovie = null;
+                gameMenu?.OnDialogClosed(0x4f53);
             };
         }
         dailyMission.Table = questTable;

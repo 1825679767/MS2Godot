@@ -34,19 +34,22 @@ public partial class HudScene
     }
 
     /// <summary>
-    /// FUN_141938ae0 (uigamemenudialog.cpp:1318) for the ids this HUD has: 0x4e49 is CUserMail::GetUnreadCount, the
-    /// unread mails; 0x4e73 is CAchieveManager::GetRewardTotal(0), the trophies whose reward can be taken; 0x4f1e is
-    /// CMasteryManager::GetTotalClaimableRewardLevels + FUN_140930e10 housing grades.
-    /// STILL-OPEN: the client leaves the count as it was when there is no local player
-    /// (the early return before setNotifyCount); here the count is still set.
+    /// FUN_141938ae0 (uigamemenudialog.cpp:1318) for every dialog id this HUD handles: 0x4e2d is Unk_Inventory::FUN_140a616e0
+    /// (bag items with IsNew), 0x4e49 is CUserMail::GetUnreadCount, 0x4e73 is CAchieveManager::GetRewardTotal(0), 0x4efa is
+    /// CQuestManager::CountCompletedLevelGuideQuests, 0x4f53 is CountCompletedDailyMissionQuests, 0x4f18 is
+    /// CountAvailableLearningQuests, 0x4f1e is CMasteryManager::GetTotalClaimableRewardLevels + FUN_140930e10 housing grades.
     /// </summary>
     int CommunityNotifyCount(int id) => id switch
     {
+        0x4e2d => Ms2Godot.Net.LiveSession.Instance?.Items.NewCount() ?? 0,          // Unk_Inventory::FUN_140a616e0 (inventory.cpp:1131)
         0x4e49 => Ms2Godot.Net.LiveSession.Instance?.Mails.Unread ?? 0,      // CUserMail::GetUnreadCount
         0x4e4d => Ms2Godot.Net.LiveSession.Instance?.Buddies.ReceivedCount ?? 0,   // CBuddyManager::FUN_140ae5070, the requests from others
         0x4e4f => Ms2Godot.Net.LiveSession.Instance?.Guilds.NotificationCount ?? 0,   // CGuildManager::GetGuildNotificationCount
         0x4e73 => Ms2Godot.Net.LiveSession.Instance?.Achieves.GetRewardTotal(0) ?? 0,
-        0x4f1e => mastery?.TotalClaimableRewardLevels() ?? 0,      // CMasteryManager::GetTotalClaimableRewardLevels
+        0x4efa => QuestLogSource() is { } lq ? QuestCommon.CountCompletedLevelGuideQuests(questTable, lq.State) : 0,   // CQuestManager::CountCompletedLevelGuideQuests
+        0x4f53 => QuestLogSource() is { } dm ? QuestCommon.CountCompletedDailyMissionQuests(questTable, dm.State) : 0, // CQuestManager::CountCompletedDailyMissionQuests
+        0x4f18 => learningQuest?.CountAvailable() ?? 0,                              // CQuestManager::CountAvailableLearningQuests
+        0x4f1e => mastery?.TotalClaimableRewardLevels() ?? 0,      // CMasteryManager::GetTotalClaimableRewardLevels + FUN_140930e10
         0x4f67 or 0x4f87 => AdventureNotifyCount(id),             // CAdventureLevelTable::CountUnclaimedRewards (+ the missions)
         0x4f2f => LevelUpPackageNotifyCount(),                   // uigamemenudialog.cpp:1342-1349
         0x4eb8 => Ms2Godot.Net.LiveSession.Instance?.AttendDialog.GetTotalUsablePoints() ?? 0,     // UIAttendGiftDialog::GetTotalUsablePoints (uigamemenudialog.cpp:1359)
@@ -61,6 +64,17 @@ public partial class HudScene
         0x4f4b => Mentoring().Count(),                                       // UIMentoringDialog::Count (uigamemenudialog.cpp:1367)
         _ => 0,
     };
+
+    /// <summary>UIGameMenuDialog::FUN_1419391c0 (@0x1419391c0, uigamemenudialog.cpp:1404-1414): 1 when today's interior bonus
+    /// has not been taken (!FUN_1409301c0) and CubeMapInformationService::FUN_1410d4940 over the cube stock is above 0.</summary>
+    int HomeNotifyCount()
+    {
+        if (Ms2Godot.Net.LiveSession.Instance is not { } live) return 0;
+        bool takenToday = Ms2.Net.MsTime.IsNotRecentDayChange(live.Housing.DayChangeTime, live.ServerTime) == 0;
+        if (takenToday) return 0;
+        ulong pts = live.Furnishing.BonusInteriorPoints(hudModel.Tables.Housing, hudModel.Tables.CubeInteriors);
+        return GameMenuController.HomeBonusNotifyCount(takenToday, pts);
+    }
 
     /// <summary>
     /// The game menu's trophy count follows the Achieve packets: CAchieveManager::OnPacket mode 2 of a trophy not of type 8

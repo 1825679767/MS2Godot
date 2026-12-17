@@ -80,6 +80,7 @@ public partial class HudScene
             m.Host.Unload();
             m.QueueFree();
             if (attendGiftMovie == m) attendGiftMovie = null;
+            gameMenu?.OnDialogClosed(0x4eb8);
         };
         attendGift = c; attendGiftMovie = m;
         GD.Print($"attend gift: load={m.Loaded}");

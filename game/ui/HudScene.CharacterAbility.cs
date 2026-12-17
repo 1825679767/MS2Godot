@@ -84,6 +84,7 @@ public partial class HudScene
             if (e != StatusEvent.Level) return;
             characterAbility.OnChangeMyLevel((ushort)hudModel.Player.Level);
             gameMenu?.OnChangeMyLevel();
+            gameMenu?.UpdateSkillUpgradeNotify();
         };
         hudModel.Changed += onStatus;
         Action<Ms2.Net.Packets.CharacterAbilityMessage> onPacket = m =>

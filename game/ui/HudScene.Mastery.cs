@@ -106,6 +106,7 @@ public partial class HudScene
                 masteryMovie?.Host.Unload();
                 masteryMovie?.QueueFree();
                 masteryMovie = null;
+                gameMenu?.OnDialogClosed(0x4f1e);
             };
         }
         Action<long> onBag = _ => { if (masteryMovie != null) mastery.OnItemChanged(-1); };
@@ -142,12 +143,13 @@ public partial class HudScene
         // MyPC::vfunc_113 posts the damage record of a hit on the own player (mypc.cpp:1265); the dialog cancels the
         // craft when its total damage is negative (OnDamagedMyPC).
         Action<long> onDamage = total => { if (MasteryEvents.CancelsCraft(total)) mastery.OnDamaged(total); };
-        // ResponseCube mode 0x27 (scenestategame.cpp:10578-10588): refreshes housing tab, sub-tabs/rewards, and game menu badge
+        // ResponseCube mode 0x27 (scenestategame.cpp:10578-10588): refreshes housing tab, sub-tabs/rewards, and game menu badges (0x4f1e + 0x16)
         Action onHousingGrade = () =>
         {
             mastery.UpdateHousing();
             mastery.UpdateSubTabsAndRewards();
             gameMenu?.UpdateNotifyCount(0x4f1e);
+            gameMenu?.UpdateHomeNotifyCount();
         };
         Action<int> onHomemadePending = type => mastery?.SetPendingSub(type);
         if (live != null)
@@ -158,6 +160,7 @@ public partial class HudScene
             live.HousingGradeChanged += onHousingGrade;
             live.HomemadeMasteryPending += onHomemadePending;
         }
+        gameMenu?.UpdateNotifyCount(0x4f1e);   // if GameMenu opened synchronously before Mastery(), refresh 0x4f1e now
         unwatchMastery = () =>
         {
             if (live == null) return;
