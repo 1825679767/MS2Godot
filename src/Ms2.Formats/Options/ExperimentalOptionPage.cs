@@ -849,9 +849,9 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             B("void_fall_fade", "m_voidFallFade", "Void fall fade",
                 "Fade out over a fall off the map. Applies at once."),
             B("camera_smooth_collision", "m_cameraSmoothCollision", "Smooth wall collision",
-                "Camera moves in at walls; keeps your zoom. Live."),
+                "Moves in at walls, keeps your zoom. Applies at once."),
             B("camera_smooth_follow", "m_cameraSmoothFollow", "Smooth follow",
-                "Camera follows at an even pace; no jump on long moves. Live."),
+                "Follows at an even pace, no jumps. Applies at once."),
         }),
         (OwnOptionTab.Camera, "Movement", new[]
         {
