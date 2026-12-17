@@ -141,7 +141,7 @@ public partial class Player
         if (input.Y > 0 && upPressed && (TryLadder(1) || TryRope(1))) return;
         if (input.Y < 0 && downPressed && TryLadder(2)) return;
         if (Grounded && JumpHeld) { StartJump(dir, hasInput, 0x25); return; }
-        if (CrawlHeld) { Enter(MoveState.Crawl); return; }   // :289-292
+        if (CrawlHeld) { TakeCrawl(); return; }   // :289-292
         if (emotionRow != null && EmotionLearned != null && !EmotionLearned((int)emotionRow.Id)) { Enter(MoveState.Idle); return; }
         if (emotionLoop == null) { Enter(MoveState.Idle); return; }
         if (!EmotionSequenceEnded(dt)) return;
@@ -163,7 +163,7 @@ public partial class Player
         if (input.Y < 0 && downPressed && TryLadder(2)) return;
         if (Grounded && JumpHeld) { StartJump(dir, hasInput, 0x25); return; }
         if (hasInput) { Enter(MoveState.Walk); return; }
-        if (CrawlHeld) { Enter(MoveState.Crawl); return; }   // :767-770
+        if (CrawlHeld) { TakeCrawl(); return; }   // :767-770
         emotionIdle.Tick((long)(gameTime * 1000), BoreWaitingTickMs, EmotionBoreChance, EmotionRandom, k => EmotionAnimation(k) != null);
         if (emotionRow != null && EmotionLearned != null && !EmotionLearned((int)emotionRow.Id)) { Enter(MoveState.Idle); return; }
         if (EmotionSequenceEnded(dt)) emotionIdle.EndOfSequence();

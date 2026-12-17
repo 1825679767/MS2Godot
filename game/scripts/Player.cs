@@ -613,7 +613,7 @@ public partial class Player : CharacterBody3D
                 if (grounded && JumpHeld) { StartJump(dir, hasInput, 0x25); break; }
                 if (ropeHeld && TryRope(1)) break;      // the held-Up rope option: after the client's own pressed keys and jump
                 if (hasInput) { Enter(OnWater ? MoveState.Swim : MoveState.Walk); break; }
-                if (CrawlHeld && !OnWater) { Enter(MoveState.Crawl); break; }   // stateidle.cpp:281-284 (nWater 0)
+                if (CrawlHeld && !OnWater && TakeCrawl()) break;   // stateidle.cpp:281-284 (nWater 0); refused on a mount
                 if (!OnWater && InAirFor(MoveConfig.IdleFallDelay)) Enter(MoveState.Fall);
                 break;
 
@@ -628,7 +628,13 @@ public partial class Player : CharacterBody3D
                 if (input.Y > 0 && upPressed && (TryLadder(1) || TryRope(1))) break;
                 if (input.Y < 0 && downPressed && TryLadder(2)) break;
                 if (grounded && JumpHeld) { StartJump(dir, hasInput, 0x25, dir * RatedSpeed(baseSpeed)); break; }   // statejump.cpp:125
-                if (CrawlHeld) { Enter(MoveState.Crawl); break; }   // statewalk.cpp:273-277, after the jump
+                if (CrawlHeld)
+                {
+                    // statewalk.cpp:273-277, after the jump: vfunc_59(3) then return. On a mount the ridee refuses it and the
+                    // walk keeps the move its vfunc_3 set (statewalk.cpp:207)
+                    if (!TakeCrawl()) kVel = dir * RatedSpeed(baseSpeed);
+                    break;
+                }
                 if (input.Y > 0)
                 {
                     if (Mount != null)

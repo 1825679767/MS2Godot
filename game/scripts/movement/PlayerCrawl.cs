@@ -39,6 +39,15 @@ public partial class Player
         RestFace();
     }
 
+    /// <summary>The crawl key's vfunc_59(3): on a mount PCBase::vfunc_59 hands it to the ridee (pcbase.cpp:1107-1110), which has
+    /// no state 3 (ridee.cpp:365-374), so nothing changes. True when the crawl was entered.</summary>
+    bool TakeCrawl()
+    {
+        if (RideeRefuses(3)) return false;
+        Enter(MoveState.Crawl);
+        return true;
+    }
+
     /// <summary>StateCrawl::vfunc_5 (@0x1417bf020, state.cpp:1650-1656): the crawl sub, the speed back to the run speed (the speed
     /// config's m_f8).</summary>
     void CrawlExit()

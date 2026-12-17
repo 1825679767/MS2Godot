@@ -86,7 +86,7 @@ public partial class Player
             case Ms2.Ui.BodyEntry.Crawl:
                 // StateCrawl::vfunc_4 (state.cpp:1640-1646): the crawl sub, not crawling, the rest face; with the crawl key up
                 // its first input step stands (vfunc_8, state.cpp:1687-1688)
-                if (StateKept(MoveState.Crawl, false)) break;
+                if (StateKept(MoveState.Crawl, false) || RideeRefuses(3)) break;   // on a mount the ridee has no state 3
                 LeaveForServerState();
                 Enter(MoveState.Crawl);
                 break;

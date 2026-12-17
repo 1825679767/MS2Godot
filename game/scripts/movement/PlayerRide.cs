@@ -469,7 +469,9 @@ public partial class Player
     public void RideOn(Mount m)
     {
         if (Mount != null) RideOff();
-        if (State is MoveState.Ladder or MoveState.Rope or MoveState.Climb or MoveState.Dash) ResetMotion();
+        // the pc's StateRide (0x21) replaces these states: their exit runs first, so StateCrawl::vfunc_5's run speed comes before the
+        // ride speed below (state.cpp:1650-1656)
+        if (State is MoveState.Ladder or MoveState.Rope or MoveState.Climb or MoveState.Dash or MoveState.Crawl) ResetMotion();
         ClearStairSmooth();   // the rider's root leaves the smoothing before the mount's takes it
         Mount = m;
         MountSyncBegin();

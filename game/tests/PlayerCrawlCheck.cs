@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using Godot;
 using Ms2.Formats.Pack;
@@ -15,7 +16,10 @@ namespace Ms2Godot.Tests;
 ///   against 3.5 m/s);
 /// - the move key let go leaves the crawl sub for the still one (0x1b, state.cpp:1689-1692) and the body stays put;
 /// - the crawl key let go stands (StateIdle, state.cpp:1687-1688);
-/// - held in the walk it enters from there too (statewalk.cpp:273-277).
+/// - held in the walk it enters from there too (statewalk.cpp:273-277);
+/// - on a mount the crawl key changes nothing: PCBase::vfunc_59 hands state 3 to the ridee (pcbase.cpp:1107-1110), which
+///   has no StateCrawl (ridee.cpp:365-374); the mounted walk keeps moving at the ride speed;
+/// - getting on a mount while crawling leaves the crawl before the ride (its exit's run speed does not replace the ride speed).
 /// Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class PlayerCrawlCheck : Node3D
@@ -23,14 +27,17 @@ public partial class PlayerCrawlCheck : Node3D
     readonly NxController.FaceGrids faceGrids = new();
     readonly List<string> fails = new();
     Player pc;
+    PackSet packs;
+    ModelBuilder builder;
+    int rideId;
     MethodInfo step;
     int frames;
     const float Dt = 1f / 60;
 
     public override void _Ready()
     {
-        var packs = PackSet.Shared(Settings.DataDir);
-        var builder = new ModelBuilder(ModelBuilder.SharedSpec(Settings.NifXml), packs);
+        packs = PackSet.Shared(Settings.DataDir);
+        builder = new ModelBuilder(ModelBuilder.SharedSpec(Settings.NifXml), packs);
         builder.TextureArchives = builder.TextureArchives.Prepend(ModelBuilder.ModelArchive).ToArray();
         var sb = new StaticBody3D { Position = new Vector3(0, -50, 0) };
         sb.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(4000, 100, 4000) } });
@@ -47,7 +54,17 @@ public partial class PlayerCrawlCheck : Node3D
         pc.BoundsMax = new Vector3(2000, 2000, 1000);
         pc.GlobalPosition = new Vector3(0, 5, 0);
         step = typeof(Player).GetMethod("Step", BindingFlags.Instance | BindingFlags.NonPublic);
+        // the first riding row that loads
+        foreach (var e in packs.List("Xml").Where(e => e.StartsWith("riding/", System.StringComparison.OrdinalIgnoreCase)).Order(System.StringComparer.Ordinal))
+        {
+            if (!int.TryParse(System.IO.Path.GetFileNameWithoutExtension(e), out int id)) continue;
+            try { var m = Mount.Load(packs, builder, id); m.Visual.Free(); rideId = id; break; }
+            catch (System.Exception) { }
+        }
     }
+
+    float BaseSpeed => (float)typeof(Player).GetField("baseSpeed", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(pc);
+    float RideSpeed => (float)typeof(Player).GetMethod("RideSpeed", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(pc, null);
 
     void Steps(int n)
     {
@@ -115,10 +132,50 @@ public partial class PlayerCrawlCheck : Node3D
         Expect(pc.State == Player.MoveState.Idle, $"both keys up: {pc.State}");
     }
 
+    void Mounted()
+    {
+        if (rideId == 0) { fails.Add("no riding row loads"); return; }
+        Steps(30);
+        pc.RideOn(Mount.Load(packs, builder, rideId));
+        Steps(30);
+        Expect(pc.State == Player.MoveState.Idle, $"mounted, settled in {pc.State}");
+        Key(Godot.Key.Period, true);
+        Steps(10);
+        Expect(pc.State == Player.MoveState.Idle, $"the crawl key held on a mount, idle: {pc.State}");
+        var start = pc.GlobalPosition;
+        Key(Godot.Key.Up, true);
+        Steps(60);
+        Expect(pc.State == Player.MoveState.Walk, $"the crawl and move keys held on a mount: {pc.State}");
+        // 1 s at the ride speed; the crawl's creep would be 0.01
+        Expect(Flat(pc.GlobalPosition, start) > 0.5f * RideSpeed, $"the mounted walk with the crawl key held moved {Flat(pc.GlobalPosition, start)}, ride speed {RideSpeed}");
+        Key(Godot.Key.Up, false);
+        Key(Godot.Key.Period, false);
+        Steps(10);
+        pc.RideOff();
+        Steps(10);
+    }
+
+    void RideOnWhileCrawling()
+    {
+        if (rideId == 0) return;
+        Steps(30);
+        Key(Godot.Key.Period, true);
+        Steps(3);
+        Expect(pc.State == Player.MoveState.Crawl, $"crawling before the ride: {pc.State}");
+        pc.RideOn(Mount.Load(packs, builder, rideId));
+        Expect(pc.State == Player.MoveState.Idle && pc.CrawlSub == Player.CrawlMoveSub, $"got on a mount while crawling: {pc.State} sub {pc.CrawlSub:x}");
+        Expect(Mathf.IsEqualApprox(BaseSpeed, RideSpeed), $"got on a mount while crawling: speed {BaseSpeed}, ride speed {RideSpeed}");
+        Steps(10);
+        Expect(pc.State == Player.MoveState.Idle, $"mounted with the crawl key still held: {pc.State}");
+        Key(Godot.Key.Period, false);
+        pc.RideOff();
+        Steps(10);
+    }
+
     public override void _Process(double delta)
     {
         if (++frames != 5) return;
-        try { FromIdle(); FromWalk(); }
+        try { FromIdle(); FromWalk(); Mounted(); RideOnWhileCrawling(); }
         catch (System.Exception e) { fails.Add($"{e.InnerException ?? e}"); }
         Key(Godot.Key.Period, false);
         Key(Godot.Key.Up, false);

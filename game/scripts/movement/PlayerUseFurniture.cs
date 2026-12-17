@@ -136,7 +136,7 @@ public partial class Player
                 Enter(MoveState.Walk);
                 return;
             case UseFurnitureState.OwnInput.Crawl:
-                Enter(MoveState.Crawl);
+                TakeCrawl();
                 return;
         }
         UseFurniturePose();
