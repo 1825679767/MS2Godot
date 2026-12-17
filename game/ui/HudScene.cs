@@ -332,6 +332,8 @@ public partial class HudScene : Node, IUiStageHost
         blueMarble?.LeaveSceneAtHudExit();
         cardReverse?.LeaveSceneAtHudExit();
         questGuideSide?.SavePageIndex(persist: false);   // UIQuestGuideDialog::vfunc_67 (@0x141aa9cb0): persist tracker page per character; UnwatchSessionLeftovers owns SaveTransform
+        inventory = null;
+        itemUseInventory = null;
         CleanupAdPush();
         UnhookCubePalette();             // the build palette's movie goes with the scene; the session's hooks into it go here
         // the same for the world map's tile reads: a map still open here has no close to drop the ones no frame took, and the
@@ -6334,20 +6336,29 @@ public partial class HudScene : Node, IUiStageHost
     /// </summary>
     Ms2.Ui.Hud.InventoryController itemUseInventory;
 
-    /// <summary>The open inventory controller when one is shown, else a headless wired one for global UseItem callers
-    /// (CKeyTable::FUN_14142bb10 quick-slot function items, UIHighlightGameMenu).</summary>
-    Ms2.Ui.Hud.InventoryController ActiveInventory() => inventory ?? EnsureItemUseInventory();
+    /// <summary>The open inventory controller when one is shown and still bound to the current bag/model, else a
+    /// headless wired one for global UseItem callers (CKeyTable::FUN_14142bb10 quick-slot function items,
+    /// UIHighlightGameMenu).</summary>
+    Ms2.Ui.Hud.InventoryController ActiveInventory()
+    {
+        var live = Ms2Godot.Net.LiveSession.Instance;
+        var view = live != null ? live.Inventory : OfflineInventory();
+        if (inventory is { } open && open.IsOpenFor(view, hudModel))
+            return open;
+        return EnsureItemUseInventory(live, view);
+    }
 
     /// <summary>Global UseItem(item, 0) (@0x140d1bd60, unit_140d1ae30_itemfunctiondispatch.cpp:490) callable before the
     /// inventory window has been opened.</summary>
     bool UseBagItem(Ms2.Ui.Items.Item item) => item != null && (ActiveInventory()?.Use(item) ?? false);
 
-    Ms2.Ui.Hud.InventoryController EnsureItemUseInventory()
+    Ms2.Ui.Hud.InventoryController EnsureItemUseInventory(Ms2Godot.Net.LiveSession live, Ms2.Net.Packets.InventoryView view)
     {
-        var live = Ms2Godot.Net.LiveSession.Instance;
-        var view = live != null ? live.Inventory : OfflineInventory();
-        if (view == null) return null;
-        if (itemUseInventory != null && ReferenceEquals(itemUseInventory.View, view)) return itemUseInventory;
+        if (view == null || hudModel == null) return null;
+        if (itemUseInventory != null
+            && ReferenceEquals(itemUseInventory.View, view)
+            && ReferenceEquals(itemUseInventory.BoundModel, hudModel))
+            return itemUseInventory;
         itemUseInventory = CreateInventoryController(live, view);
         BindBoxAnswers();
         return itemUseInventory;

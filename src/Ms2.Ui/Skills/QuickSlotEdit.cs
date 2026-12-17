@@ -330,10 +330,36 @@ public static class QuickSlotEdit
             }
             if (found == null)
             {
+                short bestSlot = short.MaxValue;
                 for (int i = 0; i < list.Count; i++)
                 {
                     var it = list[i];
-                    if (it != null && it.Id == itemId && w.CanUse(it)) { found = it; break; }
+                    if (it != null && it.Id == itemId && w.CanUse(it) && (found == null || it.InventorySlot < bestSlot))
+                    {
+                        found = it;
+                        bestSlot = it.InventorySlot;
+                    }
+                }
+            }
+        }
+        else if (w.Inventory is Dictionary<long, EquipItem>.ValueCollection vals)
+        {
+            // Concrete struct enumerator over ItemBook.All / ItemBook.Values (0 B; avoids boxing IEnumerator)
+            if (itemUid != 0)
+            {
+                foreach (var it in vals)
+                    if (it != null && it.Uid == itemUid) { found = it; break; }
+            }
+            if (found == null)
+            {
+                short bestSlot = short.MaxValue;
+                foreach (var it in vals)
+                {
+                    if (it != null && it.Id == itemId && w.CanUse(it) && (found == null || it.InventorySlot < bestSlot))
+                    {
+                        found = it;
+                        bestSlot = it.InventorySlot;
+                    }
                 }
             }
         }
@@ -346,8 +372,15 @@ public static class QuickSlotEdit
             }
             if (found == null)
             {
+                short bestSlot = short.MaxValue;
                 foreach (var it in w.Inventory)
-                    if (it != null && it.Id == itemId && w.CanUse(it)) { found = it; break; }
+                {
+                    if (it != null && it.Id == itemId && w.CanUse(it) && (found == null || it.InventorySlot < bestSlot))
+                    {
+                        found = it;
+                        bestSlot = it.InventorySlot;
+                    }
+                }
             }
         }
         if (found != null)

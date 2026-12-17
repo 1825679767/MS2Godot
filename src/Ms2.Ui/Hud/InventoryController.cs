@@ -69,8 +69,11 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     public InventoryView View;
     /// <summary>Model used by <see cref="Use"/> and box confirmations before the inventory movie has ever been opened.</summary>
     public UiModel BoundModel;
-    new UiModel Model => Host?.Model ?? BoundModel;
+    new UiModel Model => Host != null && !IsClosed ? Host.Model : BoundModel;
     new PlayerState Pc => Model?.Player;
+    /// <summary>True while this dialog controller is open and still bound to <paramref name="view"/> and <paramref name="model"/>.</summary>
+    public bool IsOpenFor(InventoryView view, UiModel model) =>
+        !IsClosed && ReferenceEquals(View, view) && ReferenceEquals(BoundModel, model);
     /// <summary>FUN_140a66510 / FUN_140a66750: a tab's base slot count and its expand maximum (<see cref="BagSlots"/>).</summary>
     public Func<int, int> BaseSlots = _ => BagSlots.Default, MaxSlots = _ => BagSlots.Default;
     /// <summary>The local player's record (MyPC): its equipment answers the hover's compare and "equipped" line; null: no

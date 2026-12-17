@@ -280,7 +280,7 @@ public class QuickSlotEditTests
         // Unusable fallback item is skipped by FUN_140a5e2e0 (:663)
         w.CanUseItem = _ => false;
         Assert.That(QuickSlotEdit.ResolveQuickSlotItemKey(w, 32000001, 999, out _, out _), Is.EqualTo(QuickSlotEdit.QuickSlotItemKeyOutcome.MissingItemNotice));
-        // Zero allocation steady-state check
+        // Zero allocation steady-state check on list
         w.CanUseItem = _ => true;
         long alloc = Alloc.Least(() =>
         {
@@ -288,6 +288,87 @@ public class QuickSlotEditTests
                 QuickSlotEdit.ResolveQuickSlotItemKey(w, 32000001, 101, out _, out _);
         });
         Assert.That(alloc, Is.EqualTo(0));
+
+        // Live ItemBook.All (Dictionary<long, EquipItem>.ValueCollection): picks lowest InventorySlot on id fallback
+        // (Unk_Inventory::FUN_140a5e2e0, inventory.cpp:650-668) and allocates 0 B on both uid hit and id fallback
+        var book = new ItemBook();
+        var rodHigh = new EquipItem { Id = 32000001, Uid = 501, Amount = 1, InventorySlot = 7 };
+        var rodLow = new EquipItem { Id = 32000001, Uid = 502, Amount = 1, InventorySlot = 2 };
+        book.Apply(new ItemMessage.Add(rodHigh));
+        book.Apply(new ItemMessage.Add(rodLow));
+        var wb = new SlotWorld { HasPc = true, ItemData = w.ItemData, Inventory = book.All, CanUseItem = _ => true };
+        Assert.That(QuickSlotEdit.ResolveQuickSlotItemKey(wb, 32000001, 999, out var fbLow, out _),
+            Is.EqualTo(QuickSlotEdit.QuickSlotItemKeyOutcome.UseFunctionItem));
+        Assert.That(fbLow, Is.SameAs(rodLow), "id fallback picks lowest InventorySlot regardless of dictionary order");
+        long allocBookUid = Alloc.Least(() =>
+        {
+            for (int i = 0; i < 64; i++)
+                QuickSlotEdit.ResolveQuickSlotItemKey(wb, 32000001, 501, out _, out _);
+        });
+        long allocBookFallback = Alloc.Least(() =>
+        {
+            for (int i = 0; i < 64; i++)
+                QuickSlotEdit.ResolveQuickSlotItemKey(wb, 32000001, 999, out _, out _);
+        });
+        Assert.That(allocBookUid, Is.EqualTo(0), "ValueCollection uid lookup must allocate 0 B");
+        Assert.That(allocBookFallback, Is.EqualTo(0), "ValueCollection id fallback must allocate 0 B");
+    }
+
+    [Test]
+    public void InventoryControllerChecksBoundModelViewAndClosedState()
+    {
+        var modelA = new UiModel(null) { HasLocalPlayer = true };
+        var modelB = new UiModel(null) { HasLocalPlayer = true };
+        modelB.Features.Add(0xb);   // Fishing enabled only on fresh modelB, not stale modelA
+        var viewA = new InventoryView(new ItemBook());
+        var viewB = new InventoryView(new ItemBook());
+
+        var rodData = ItemData.Load(32000001, XElement.Parse("<e><property type=\"14\" slotMax=\"1\"/><function name=\"FishingRod\" parameter=\"32000001\"/></e>"));
+        var rod = Item.Create(rodData, 1);
+
+        int fishingCalls = 0;
+        var c = new Hud.InventoryController
+        {
+            BoundModel = modelA,
+            View = viewA,
+            SlotWorld = () => new SlotWorld { HasPc = true },
+            ToggleFishing = _ => fishingCalls++,
+        };
+
+        // Unopened (IsClosed == true by default) controller is never reported as an open dialog
+        Assert.That(c.IsClosed, Is.True);
+        Assert.That(c.IsOpenFor(viewA, modelA), Is.False, "unopened/closed controller must not match as open");
+
+        // Stale modelA lacks Fishing feature -> ToggleFishing not invoked; switching BoundModel to fresh modelB invokes it
+        Assert.That(c.Use(rod), Is.True);
+        Assert.That(fishingCalls, Is.EqualTo(0));
+        c.BoundModel = modelB;
+        Assert.That(c.Use(rod), Is.True);
+        Assert.That(fishingCalls, Is.EqualTo(1));
+
+        // Opening the dialog with a real UiHost makes IsOpenFor true only for the matching (View, BoundModel) pair
+        var host = new UiHost(
+            new Ms2.Avm2.Flash.Player(new Ms2.Avm2.Runtime(), new System.Text.Json.Nodes.JsonObject { ["movie"] = "test" }),
+            c, modelA);
+        c.BoundModel = modelA;
+        c.OnLoadComplete();
+        Assert.That(c.IsClosed, Is.False);
+        Assert.That(c.IsOpenFor(viewA, modelA), Is.True);
+        Assert.That(c.IsOpenFor(viewB, modelA), Is.False, "different InventoryView must invalidate");
+        Assert.That(c.IsOpenFor(viewA, modelB), Is.False, "replaced UiModel (BoundModel) must invalidate");
+        // Open dialog reads Host.Model (modelA, which lacks feature 0xb -> ToggleFishing not invoked)
+        Assert.That(c.Use(rod), Is.True);
+        Assert.That(fishingCalls, Is.EqualTo(1));
+
+        // Closing the dialog marks IsClosed, makes IsOpenFor return false, and stops reading the closed Host's stale model
+        c.Close();
+        c.DialogCallback("onEndClose");
+        host.Unload();
+        Assert.That(c.IsClosed, Is.True);
+        Assert.That(c.IsOpenFor(viewA, modelA), Is.False, "closed controller must not be returned as active");
+        c.BoundModel = modelB;
+        Assert.That(c.Use(rod), Is.True);
+        Assert.That(fishingCalls, Is.EqualTo(2), "closed host must not shadow updated BoundModel");
     }
 
     [Test]
