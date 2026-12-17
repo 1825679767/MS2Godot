@@ -509,7 +509,10 @@ public partial class LocalCameraCheck : Node
                 fails.Add($"photo studio free cam off: distance {zoom.Distance}, velocity {zoom.Velocity}, height distance {zoom.HeightDistance} (want the kept {Follow.ZoomedIn}, 40, the farthest {zoom.MaxZoom})");
             // the local mode's hand-over keeps the field's zoom on its entry
             zoom.SetView(Follow.ZoomedIn, null);
+            int pullResets = field.PullInResets;
             ((ILocalCameraFollow)field).TakeShown(new Ms2.Ui.CameraPose(default, default));
+            // not in the original: the smooth collision's arm from before the local mode does not carry over
+            if (field.PullInResets != pullResets + 1) fails.Add($"field hand-over: the smooth collision's arm started again {field.PullInResets - pullResets} times, want 1");
             ((ILocalCameraFollow)field).EnterFollow();
             if (zoom.Distance != Follow.ZoomedIn || zoom.HeightDistance != null) fails.Add($"field hand-over: distance {zoom.Distance}, height distance {zoom.HeightDistance} (want the kept {Follow.ZoomedIn}, none)");
         }
