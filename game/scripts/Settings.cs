@@ -1972,7 +1972,7 @@ public static class Settings
         set => inactiveBarCooldowns = value;
     }
 
-    // ---- [movement]: feel options on the Experimental page (off = the original client) -----------------------------
+    // ---- [movement]: rope and void fall options (Interface -> Movement, Camera -> Camera; off = the original client) ---
 
     /// <summary>Responsive rope ([movement] responsive_rope in local.cfg or user://settings.cfg; off by default): on a rope
     /// a side key turns at once instead of after the client's 500 ms hold (StateRope::vfunc_8, statemanager.cpp:1360), and
