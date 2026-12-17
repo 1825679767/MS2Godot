@@ -229,6 +229,7 @@ public static class FieldShadows
     {
         if (model.HasMeta(CastersOffMeta)) model.RemoveMeta(CastersOffMeta);
         RestoreCasters(model);
+        if (ShadowDisabledAbove(model)) Hold(model);   // its owner's shadow is disabled: still nothing cast
     }
 
     static readonly StringName CastersOffMeta = "casters_off";
@@ -307,6 +308,9 @@ public static class FieldShadows
                 if (cast == GeometryInstance3D.ShadowCastingSetting.ShadowsOnly) g.Visible = true;
                 else g.CastShadow = cast;
             }
+            // Off for the level: the level's own record takes it, so a live level rise (On) gives it back.
+            else if (cast == GeometryInstance3D.ShadowCastingSetting.ShadowsOnly) g.SetMeta(ShadowHiddenMeta, true);
+            else if (!g.HasMeta(OrigCastMeta)) g.SetMeta(OrigCastMeta, (int)cast);
         }
         foreach (var c in n.Kids()) Release(c, levelOff);
     }
