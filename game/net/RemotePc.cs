@@ -183,6 +183,7 @@ public sealed partial class RemotePc : IRemotePc
         TickBlendHold(dt);
         SequencePassTick();
         States.Update(dt);
+        if (FishingModels.Active) FishingModels.SyncRod(States.FishingRodId);   // StateFishing::vfunc_3 (:268-273): gem slot 8 override
         DrawOffset();
         flash.Tick(gameTime);                         // UpdateBoosts (pcbase.cpp:3733)
         Push.Tick(dt, this);

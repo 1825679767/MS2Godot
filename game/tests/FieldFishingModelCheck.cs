@@ -96,6 +96,8 @@ public partial class FieldFishingModelCheck : Node3D
                 chairEffectsWithRow++;
                 if (own.FishingModels.ChairEffect != 0 && fx.IsKept(own.FishingModels.ChairEffect))
                     chairEffectsSpawned++;
+                else
+                    fails.Add($"rod {rod.Code}: chairEffect '{row.Value.ChairEffect}' did not spawn in RegionSkills");
             }
 
             if (!EquipApplier.KfmWeaponBone(ownVisual, EquipSlot.RH, EndPoint, out var rodSkel, out int endIdx))
@@ -141,6 +143,72 @@ public partial class FieldFishingModelCheck : Node3D
             fails.Add("after exit: chair still kept in RegionSkills");
         if (lastChairFx != 0 && fx.IsKept(lastChairFx))
             fails.Add("after exit: chairEffect still kept in RegionSkills");
+
+        // Verify remote PC fishing lifecycle: CasterOtherPc chairEffect, gem swap via RemotePc.Tick -> SyncRod,
+        // and Drop() cleanup on despawn (StateFishing::vfunc_3 :268-273 / ~StateFishing)
+        var plainRod = rods.All.OrderBy(r => r.Code).FirstOrDefault(r => string.IsNullOrEmpty(r.ChairEffect));
+        var fxRod = rods.All.OrderBy(r => r.Code).FirstOrDefault(r => !string.IsNullOrEmpty(r.ChairEffect));
+        if (plainRod != null && fxRod != null)
+        {
+            var equip = new EquipApplier(packs, builder);
+            var (remoteWorn, _) = Look.StarterLook.Build(packs, 1, 10, new Dictionary<string, int>(), 0);
+            if (ownWorn.FirstOrDefault(i => i.Slot == EquipSlot.RH) is { } w)
+            {
+                remoteWorn.RemoveAll(i => i.Slot == EquipSlot.RH);
+                remoteWorn.Add(w.Clone());
+            }
+            for (int i = 0; i < remoteWorn.Count; i++) remoteWorn[i].Uid = 4001 + i;
+            var remoteVisual = builder.Build(md, "Female");
+            equip.Apply(remoteVisual, md, 1, remoteWorn);
+            var remoteAnim = remoteVisual.GetNode<AnimationPlayer>("Model/AnimationPlayer");
+            var remote = RemotePc.Create("RemoteFisher", remoteVisual, remoteAnim, ActionAnims.Load(packs, builder, md, remoteAnim, bodyDir),
+                MoveConfig.SceneGravity, new Vector3(150, 25, 0), 0, faceGrids);
+            AddChild(remote.Body);
+            int remoteGem = 0;
+            FieldFishingModels.Wire(remote.FishingModels, () => 0, () => remoteVisual, () => fx,
+                () => (remote.Body.GlobalPosition, remote.RotationZ), Ms2.Audio.SoundMusicEffectState.CasterOtherPc,
+                () => equip.Reapply(remoteVisual, remoteWorn, null, remote.FishingModels.Held));
+            remote.FishingModels.Lookup = rodId => FieldFishingModels.Row(packs, rodId);
+            remote.FishingModels.FishingGemId = () => remoteGem;
+            remote.States.FishingEntered = rodId => remote.FishingModels.Enter(rodId);
+            remote.States.FishingLeft = () => remote.FishingModels.Exit();
+            remote.Spawn();
+            await Frames(2);
+
+            remote.States.EnterFishingFromPacket(RemotePcStates.StateFishing, RemotePcStates.SubFishingIdle, plainRod.Code);
+            remote.Tick(1f / 60f);
+            await Frames(2);
+            int chair1 = remote.FishingModels.Chair;
+            if (!remote.FishingModels.Active || chair1 == 0 || !fx.IsKept(chair1))
+                fails.Add($"remote: rod {plainRod.Code} did not enter fishing with chair");
+            if (!EquipApplier.KfmWeaponBone(remoteVisual, EquipSlot.RH, EndPoint, out _, out _))
+                fails.Add($"remote: rod {plainRod.Code} missing {EndPoint}");
+
+            // Equip fishing gem with chairEffect -> RemotePc.Tick runs FishingModels.SyncRod(States.FishingRodId)
+            remoteGem = fxRod.Code;
+            remote.Tick(1f / 60f);
+            await Frames(2);
+            int chair2 = remote.FishingModels.Chair;
+            int chairFx2 = remote.FishingModels.ChairEffect;
+            var fxRow = FieldFishingModels.Row(packs, fxRod.Code);
+            if (remote.FishingModels.ActiveRodId != fxRod.Code || remote.FishingModels.Held?.Id != fxRow?.HeldItemId)
+                fails.Add($"remote: SyncRod did not switch to gem rod {fxRod.Code} (active {remote.FishingModels.ActiveRodId})");
+            if (fx.IsKept(chair1))
+                fails.Add("remote: old chair stayed kept after gem swap SyncRod");
+            if (chair2 == 0 || !fx.IsKept(chair2))
+                fails.Add($"remote: gem rod {fxRod.Code} chair did not spawn after SyncRod");
+            if (chairFx2 == 0 || !fx.IsKept(chairFx2))
+                fails.Add($"remote: gem rod {fxRod.Code} chairEffect did not spawn (CasterOtherPc)");
+
+            // Despawn while fishing -> RemotePc.Free calls FishingModels.Drop()
+            remote.Free();
+            remote.Body.QueueFree();
+            await Frames(2);
+            if (remote.FishingModels.Active || remote.FishingModels.Chair != 0 || remote.FishingModels.ChairEffect != 0 || remote.FishingModels.Held != null)
+                fails.Add("remote: FishingModels state not cleared on Free/Drop");
+            if (fx.IsKept(chair2) || fx.IsKept(chairFx2))
+                fails.Add("remote: chair or chairEffect leaked in RegionSkills after Free/Drop");
+        }
 
         // Verify fishing tile preview square (FISHING_CURSOR_ENABLED / FISHING_CURSOR_DISABLED) loads and tracks guide
         var fishingState = new FishingState();
