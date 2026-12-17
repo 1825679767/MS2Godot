@@ -455,11 +455,13 @@ public static class ItemReader {
     }
 
     /// <summary>OnBadgeEquip mode 0 after the mode (scenestategame.cpp:11011-11022): i32 object id, i32 item id, i64 uid, i32
-    /// rarity, u8 slot (SetSlot: the gem's BadgeSlot), then CItem::ReadFromStream (a gem item: the gem block).</summary>
+    /// rarity, u8 slot (SetSlot: the gem's BadgeSlot), then CItem::ReadFromStream (a gem item: the gem block). FUN_140523c40
+    /// (item id, rarity) runs before ReadFromStream and an unknown id stops the read there: the item is null, no body read.</summary>
     public static (int ObjectId, EquipItem Item) ReadBadgeEquip(ByteReader r) {
         int obj = r.ReadInt();
         var it = new EquipItem { IsBadge = true, Id = r.ReadInt(), Uid = r.ReadLong(), Rarity = r.ReadInt() };
         it.BadgeSlot = r.ReadByte();
+        if (Known != null && !Known(it.Id)) return (obj, null);
         ReadBody(r, it, EquipSlot.Unknown, badge: true);
         return (obj, it);
     }
@@ -471,6 +473,7 @@ public static class ItemReader {
         int obj = r.ReadInt();
         var it = new EquipItem { IsBadge = true, Id = r.ReadInt(), Uid = r.ReadLong(), Rarity = r.ReadInt() };
         it.BadgeSlot = r.ReadByte();
+        if (Known != null && !Known(it.Id)) return (obj, null);
         ReadBody(r, it, EquipSlot.Unknown, badge: true, gms2: true);
         return (obj, it);
     }

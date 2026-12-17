@@ -55,4 +55,37 @@ public class Gms2BadgeEquipTests {
             if (m.Mode == 0) { Assert.That(m.Item, Is.Not.Null, file); Assert.That(m.Item.IsBadge, Is.True, file); }
         }
     }
+
+    /// <summary>OnBadgeEquip mode 0 (scenestategame.cpp:11011-11022) reads the 21-byte head, then FUN_140523c40 (item id, rarity)
+    /// before ReadFromStream: an unknown id stops the read right after the head on both profiles; known ids still read whole.</summary>
+    [Test, NonParallelizable]
+    public void AnUnknownGemIdStopsAfterTheHead() {
+        var was = ItemReader.Known;
+        try {
+            ItemReader.Known = id => id != 40200001;
+            foreach (var profile in new[] { ProtocolProfile.Kms2525, ProtocolProfile.Gms2 }) {
+                var w = new ByteWriter();
+                w.WriteByte(0); w.WriteInt(77); w.WriteInt(40200001); w.WriteLong(5); w.WriteInt(3); w.WriteByte(2);
+                w.WriteInt(unchecked((int) 0xDEADBEEF));   // not a gem body: must stay unread
+                var r = new ByteReader(w.Buffer.AsSpan(0, w.Length).ToArray());
+                var m = BadgeEquipMessage.Read(r, profile);
+                Assert.That((m.Mode, m.ObjectId, m.Item, m.GemType), Is.EqualTo(((byte) 0, 77, (EquipItem) null, (byte) 0)), profile.ToString());
+                Assert.That(r.Available, Is.EqualTo(4), $"{profile}: the body after the head is not read");
+            }
+        } finally { ItemReader.Known = was; }
+    }
+
+    [Test, NonParallelizable]
+    public void KnownGemIdsStillReadTheWholeRecordedBody() {
+        var was = ItemReader.Known;
+        try {
+            ItemReader.Known = id => id != 40200001;
+            foreach (var (file, d) in Gms2Sniffs.Inbound("gms2", 0x81).Where(x => x.Item2[0] == 0)) {
+                var r = new ByteReader(d);
+                var m = BadgeEquipMessage.Read(r, ProtocolProfile.Gms2);
+                Assert.That(m.Item, Is.Not.Null, file);
+                Assert.That(r.Available, Is.EqualTo(0), file);
+            }
+        } finally { ItemReader.Known = was; }
+    }
 }
