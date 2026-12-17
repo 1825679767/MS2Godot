@@ -579,16 +579,19 @@ public class GameOptionDialogTests
     {
         var store = new Store();
         var (d, h, page, _) = OpenWithOwn(13, store);
-        d.Call("OnOpenTab", 13);
-        d.Call("OnTabInit", 13);
+        var iface = d.ExtrasOf(OwnOptionTab.Interface);
+        d.Call("OnOpenTab", 2);
+        d.Call("OnTabInit", 2);
         Assert.That(ExperimentalOptionPage.Sections.Any(s => s.Header == "Interface" && s.Options.Any(o => o.Key == "classic_system_banners")), Is.True);
-        Assert.That(page.Has("classic_system_banners"), Is.True);
-        Assert.That(page.Value("classic_system_banners"), Is.False, "default off = enhanced banners active");
+        Assert.That(ExperimentalOptionPage.TabOf("classic_system_banners"), Is.EqualTo(OwnOptionTab.Interface));
+        Assert.That(page.Has("classic_system_banners"), Is.False);
+        Assert.That(iface.Has("classic_system_banners"), Is.True);
+        Assert.That(iface.Value("classic_system_banners"), Is.False, "default off = enhanced banners active");
         Assert.That(h.T.Selected["m_classicSystemBanners"], Is.False);
         h.T.Selected["m_classicSystemBanners"] = true;
         d.Call("OnSave");
         Assert.That(store.Saves, Is.EqualTo(new[] { "classic_system_banners=True" }));
-        Assert.That(page.Value("classic_system_banners"), Is.True);
+        Assert.That(iface.Value("classic_system_banners"), Is.True);
         store.Saves.Clear();
         d.ResetPages(1);
         d.Call("OnSave");
