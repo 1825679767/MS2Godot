@@ -94,7 +94,7 @@ public class RidePacketTests
         var sent = new UgcLook
         {
             Uid = 9001001,
-            Uuid = "abc-def",
+            FileName = "abc-def",
             ItemName = "Custom Jeep",
             Flag30 = 1,
             Url = "item/ms2/01/50600045/9001001.m2u",
@@ -102,7 +102,7 @@ public class RidePacketTests
             CharacterId = 202,
             Author = "Maker",
             CreationTime = 1700000000,
-            ExtraUrl = "",
+            State = 0,
         };
         foreach (var profile in new[] { ProtocolProfile.Kms2525, ProtocolProfile.Gms2 })
         {
