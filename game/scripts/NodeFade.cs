@@ -95,6 +95,19 @@ public static class NodeFade
         Set(cache, alpha);
     }
 
+    /// <summary>SetNodeAlpha(<paramref name="root"/>, <paramref name="alpha"/>, false) on a node that holds effects, not a
+    /// character tree (a tail link, the random target's node): each effect under it takes the factor on its parts
+    /// (<see cref="Net.EffectInstance.ExternalAlpha"/>). The walk stops at an effect, whose own nodes hold no other effect.
+    /// A character tree keeps <see cref="Set(Node, float, bool)"/>: the effects the client hangs on a PC live under the effect
+    /// service's roots, not under the PC's node, so its SetNodeAlpha does not reach them.</summary>
+    public static void SetParts(Node root, float alpha)
+    {
+        if (root == null) return;
+        if (root is Net.EffectInstance fx) { fx.ExternalAlpha = alpha; return; }
+        int count = root.GetChildCount();
+        for (int i = 0; i < count; i++) SetParts(root.GetChild(i), alpha);
+    }
+
     static void Walk(Node n, float alpha, bool force, bool restore)
     {
         if (n is MeshInstance3D mi && (force || mi.Visible) && mi.HasMeta(Meta)) Apply(mi, alpha, restore);

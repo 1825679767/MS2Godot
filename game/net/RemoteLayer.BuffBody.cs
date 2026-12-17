@@ -25,7 +25,7 @@ public sealed partial class RemoteLayer
         public void SetAlpha(float alpha)
         {
             NodeFade.Set(r.Visual, alpha, true);
-            Tails?.Set.SetAlpha(alpha);   // PC::vfunc_42's tail loop (pc.cpp:4564-4568)
+            PartsAlpha(r, alpha);   // PC::vfunc_42's tail loop and random target (pc.cpp:4564-4570)
         }
         /// <summary>PC::m_mapTail1280, made with the first tail.</summary>
         public PcTails Tails;

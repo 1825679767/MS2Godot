@@ -15,6 +15,8 @@ public sealed class RemoteInvincible
     public readonly InvincibleBlink Blink = new();
     /// <summary>m_n1060: the kept effect's handle, 0 when none.</summary>
     public int Effect;
+    /// <summary>The rest of PC::vfunc_42 after the tree (the tails and the random target, pc.cpp:4564-4570), or null.</summary>
+    public Action<float> Parts;
 
     /// <summary>FUN_141661370(1, <paramref name="durationMs"/>, <paramref name="timerId"/>): the times start now and the effect
     /// spawns at the actor. A restart overwrites the handle and leaves the old effect running, as the m_n1060 store does
@@ -39,6 +41,7 @@ public sealed class RemoteInvincible
         if (!Blink.Active || !Blink.Tick(now, out float alpha, out bool ended)) return false;
         if (ended) return true;
         if (GodotObject.IsInstanceValid(tree)) NodeFade.Set(tree, alpha, false);
+        Parts?.Invoke(alpha);
         return false;
     }
 
@@ -50,5 +53,6 @@ public sealed class RemoteInvincible
         if (Effect != 0 && fx != null && GodotObject.IsInstanceValid(fx)) fx.FadeOut(Effect, 0);
         Effect = 0;
         if (tree != null && GodotObject.IsInstanceValid(tree)) NodeFade.Set(tree, 1f, true);
+        Parts?.Invoke(1f);
     }
 }

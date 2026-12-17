@@ -20,6 +20,8 @@ namespace Ms2Godot.Tests;
 /// - The bind of a body added dead enters the load's held fall once the state hooks are wired (the server state left).
 /// - A repeat own FieldAddUser on the same field (TryBindPlayer keeps the body): added dead, the held fall; added alive
 ///   after a death, the death is left.
+/// - The invincible blink (PC::vfunc_42, pc.cpp:4545-4571) hands its factor to the own tails and the random target's kept
+///   factor (CRandomTargetEffect::SetScale) and 1 at the end, for the own pc and another pc.
 /// Quits with 0 when clean, else 1.
 /// </summary>
 public partial class RandomTargetBodyHideCheck : Node3D
@@ -130,6 +132,25 @@ public partial class RandomTargetBodyHideCheck : Node3D
         AddAgain();
         Expect(!pc.DeadFlag && pc.State == Player.MoveState.Idle && pc.Visual.Visible && ownAnchor.Visible,
             $"added again alive after a death: flag {pc.DeadFlag}, {pc.State}, body shown {pc.Visual.Visible}, random target shown {ownAnchor.Visible}");
+
+        // the invincible blink's vfunc_42 (pc.cpp:4545-4571): the tree, the tails, then the random target's kept factor
+        var setAlpha = typeof(Ms2.Ui.Skills.BuffTailSet).GetField("alpha", Any);
+        float OwnTailAlpha() => (float)setAlpha.GetValue(session.OwnTails.Set);
+        uint now = (uint)Time.GetTicksMsec();
+        session.Invincible.Start(10000, Ms2.Ui.Hud.InvincibleBlink.RevivalTimer, now);
+        typeof(LiveSession).GetMethod("TickCombatEffects", Any).Invoke(session, null);
+        Expect(Math.Abs(host.AlphaOf(Self) - 0.9f) < 1e-4f && Math.Abs(OwnTailAlpha() - 0.9f) < 1e-4f && host.AlphaOf(Other) == 1f,
+            $"own blink: random target factor {host.AlphaOf(Self)}, tails {OwnTailAlpha()}, other's factor {host.AlphaOf(Other)}, want 0.9, 0.9, 1");
+        typeof(LiveSession).GetMethod("EndInvincible", Any).Invoke(session, new object[] { session.Invincible.TimerId });
+        Expect(host.AlphaOf(Self) == 1f && OwnTailAlpha() == 1f, $"own blink end: random target factor {host.AlphaOf(Self)}, tails {OwnTailAlpha()}, want 1");
+        var users = (System.Collections.IDictionary)typeof(RemoteLayer).GetField("users", Any).GetValue(layer);
+        typeof(RemoteLayer).GetMethod("StartInvincible", Any, null, new[] { users[Other].GetType() }, null).Invoke(layer, new[] { users[Other] });
+        var inv = layer.InvincibleOf(Other);
+        inv.Tick((uint)Time.GetTicksMsec(), rpc.Body);   // its start took the clock after now
+        Expect(Math.Abs(host.AlphaOf(Other) - 0.9f) < 1e-4f && host.AlphaOf(Self) == 1f,
+            $"other's blink: its random target factor {host.AlphaOf(Other)}, own {host.AlphaOf(Self)}, want 0.9, 1");
+        inv.End(rpc.Body, null);
+        Expect(host.AlphaOf(Other) == 1f, $"other's blink end: its random target factor {host.AlphaOf(Other)}, want 1");
 
         typeof(LiveSession).GetField("randomTargetHost", Any).SetValue(session, null);
         session.RandomTargetShown(Other, false);   // no host (between fields): no throw

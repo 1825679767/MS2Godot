@@ -66,7 +66,14 @@ public partial class RemoteLayer
     void SetBodyAlpha(Remote r, float alpha)
     {
         NodeFade.SetCached(r.Visual, r.SightMeshes, alpha);
+        PartsAlpha(r, alpha);
+    }
+
+    /// <summary>The rest of PC::vfunc_42 after the tree (pc.cpp:4564-4570): the tail loop and the random target's SetScale.</summary>
+    static void PartsAlpha(Remote r, float alpha)
+    {
         r.Body?.Tails?.Set.SetAlpha(alpha);
+        LiveSession.Instance?.RandomTargetAlpha(r.ObjectId, alpha);
     }
 
     /// <summary>A bush write goes into the band memo too: the band's next edge-band write (every frame in the client) then

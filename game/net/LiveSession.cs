@@ -587,7 +587,7 @@ public partial class LiveSession : Node
         public void SetAlpha(float alpha)
         {
             NodeFade.Set(P?.Visual, alpha, true);
-            s.ownTails?.Set.SetAlpha(alpha);   // PC::vfunc_42's tail loop (pc.cpp:4564-4568)
+            s.OwnPartsAlpha(alpha);   // PC::vfunc_42's tail loop and random target (pc.cpp:4564-4570)
         }
         public void SetListHidden(bool hidden) { if (P is { } p) p.BuffHidden = hidden; }
         public void ApplyCostumeSet(uint costumeSetId)
@@ -2702,6 +2702,17 @@ public partial class LiveSession : Node
     /// as in the client.</summary>
     public void RandomTargetShown(int objectId, bool on) => randomTargetHost?.SetVisible(objectId, on);
 
+    /// <summary>PC::vfunc_42's m_spRandomTarget12c8 SetScale (pc.cpp:4569-4570): the factor kept for the pc's next random
+    /// target effect (<see cref="RandomTargetEffectHost.SetAlpha"/>).</summary>
+    public void RandomTargetAlpha(int objectId, float alpha) => randomTargetHost?.SetAlpha(objectId, alpha);
+
+    /// <summary>The rest of PC::vfunc_42 on the own pc after its tree (pc.cpp:4564-4570): the tails and the random target.</summary>
+    void OwnPartsAlpha(float alpha)
+    {
+        ownTails?.Set.SetAlpha(alpha);
+        RandomTargetAlpha(selfObject, alpha);
+    }
+
     /// <summary>
     /// Trigger (RecvOp 0x4E): CSceneStateGame::OnTrigger (@0x141721270, scenestategame.cpp:3653) hands it to
     /// CTriggerService::FUN_141861840; the object events of types 2 and 3 go to the field's trigger objects
@@ -3034,7 +3045,7 @@ public partial class LiveSession : Node
         // the sight band's and the bushes' own pc (MyPC in m_0e8, UpdateZoneFading's first test): SetAlpha(a, false)
         remote.OwnPlayer = () => player != null && IsInstanceValid(player) ? player : null;
         remote.OwnBuffAlpha = () => OwnBuffList?.ComputeAlphaBlending() ?? 1f;
-        remote.OwnSetAlpha = a => { if (player != null && IsInstanceValid(player)) NodeFade.Set(player.Visual, a, false); ownTails?.Set.SetAlpha(a); };
+        remote.OwnSetAlpha = a => { if (player != null && IsInstanceValid(player)) NodeFade.Set(player.Visual, a, false); OwnPartsAlpha(a); };
         remote.PetAdded = OnFieldPetAdded;
         remote.Numbered = (n, npc, pc) => DamageNumbered?.Invoke(n, npc, pc);
         remote.BindLocalCamera(field);

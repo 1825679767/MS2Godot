@@ -1877,6 +1877,7 @@ public sealed partial class RemoteLayer : Node3D
     {
         const int timer = Ms2.Ui.Hud.InvincibleBlink.RevivalTimer;
         var tables = Ms2.Ui.GameTables.Shared(packs, Ms2Godot.GameOptions.StringLanguage);
+        r.Invincible.Parts ??= a => PartsAlpha(r, a);   // made once per pc, at its first invincible
         r.Invincible.Start(Ms2.Ui.Hud.InvincibleBlink.TickFor(timer, World.FieldContents.Constants(packs)), timer, (uint)Time.GetTicksMsec(),
             r.Root, RegionFx, tables.CommonResource("Revival_Invincible"));
     }
