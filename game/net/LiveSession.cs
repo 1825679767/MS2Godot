@@ -3167,6 +3167,7 @@ public partial class LiveSession : Node
         if (OwnFieldCharacterId is long ownCharacter) PvpManager.Teams.MarkOffline(ownCharacter);
         player = null;
         ownGear.BodyDropped();   // the dropped body wore it; the next body is spawned without it (Field.SpawnPlayer)
+        ownCostume.Clear();      // ~PC (pc.cpp:730): CostumeManager belongs to the PC
         selfObject = -1;
         OwnHideAndSeek = null;   // the record is the PC's (PC::GetHideAndSeekInfo)
         hideAndSeekRecords.Clear();
@@ -3475,7 +3476,7 @@ public partial class LiveSession : Node
         if (FieldProperties.HidesMyPC) OnHideMyPC(true);
         if (FieldProperties.LocksMyPC) OnLockMyPC(true);   // likewise kind 4
         InitOwnSkillSets();      // the new MyPC's CSkillSystem::Init
-        if (HeldItem.Held) RedressOwn();   // the AddUser hold (PC::vfunc_12, pc.cpp:853-855) can come before the body is dressed
+        if (HeldItem.Held || ownCostume.Items.Count > 0) RedressOwn();   // the AddUser hold (PC::vfunc_12, pc.cpp:853-855) or an early costume buff can come before the body is dressed
         player.Live = true;
         player.WalkRecordByAge = game?.Profile.IsGms2 ?? false;   // the recorded GMS2 client's walk cadence, see Player.WalkRecordByAge
         player.TaxiHold = TaxiHoldsMove;

@@ -194,19 +194,23 @@ public partial class Gms2ParityCheck : Node3D
                 Check(bossSet != null, "1292 no gms2 boss-damage set");
                 if (bossSet != null)
                 {
+                    string bossPrefix = FormatPrefix(tables.ItemOptions.SpecialValueText(12));
+                    Check(!string.IsNullOrEmpty(bossPrefix), "1292 gms2 SpecialValueText(12) empty");
                     var bossItem = Item.Create(tables.Items, bossSet.ItemIds.First(id => tables.Items.Get(id) != null), 4);
                     string text = await ShowItemTooltip(layer, model, bossItem, $"{tag}_set_boss_tooltip.png");
-                    Check(text.Contains("Boss", StringComparison.Ordinal), $"1292 boss set {bossSet.Id} tooltip missing Boss line");
-                    GD.Print($"gms2 parity: 1292 gms2 boss set {bossSet.Id} item {bossItem.ItemId} bossLine={text.Contains("Boss", StringComparison.Ordinal)}");
+                    Check(text.Contains(bossPrefix, StringComparison.Ordinal), $"1292 boss set {bossSet.Id} tooltip missing '{bossPrefix}'");
+                    GD.Print($"gms2 parity: 1292 gms2 boss set {bossSet.Id} item {bossItem.ItemId} bossLine={text.Contains(bossPrefix, StringComparison.Ordinal)}");
                 }
                 var totalSet = tables.SetItems.All.FirstOrDefault(s => !s.DisableTooltip && s.Parts.Values.Any(p => p.Specials.ContainsKey(7)) && s.ItemIds.Any(id => tables.Items.Get(id) != null));
                 Check(totalSet != null, "1292 no gms2 total-damage set");
                 if (totalSet != null)
                 {
+                    string totalPrefix = FormatPrefix(tables.ItemOptions.SpecialValueText(7));
+                    Check(!string.IsNullOrEmpty(totalPrefix), "1292 gms2 SpecialValueText(7) empty");
                     var totalItem = Item.Create(tables.Items, totalSet.ItemIds.First(id => tables.Items.Get(id) != null), 4);
                     string text = await ShowItemTooltip(layer, model, totalItem, $"{tag}_set_total_tooltip.png");
-                    Check(text.Contains("Total Damage", StringComparison.Ordinal), $"1292 total set {totalSet.Id} tooltip missing Total Damage line");
-                    GD.Print($"gms2 parity: 1292 gms2 total set {totalSet.Id} item {totalItem.ItemId} totalLine={text.Contains("Total Damage", StringComparison.Ordinal)}");
+                    Check(text.Contains(totalPrefix, StringComparison.Ordinal), $"1292 total set {totalSet.Id} tooltip missing '{totalPrefix}'");
+                    GD.Print($"gms2 parity: 1292 gms2 total set {totalSet.Id} item {totalItem.ItemId} totalLine={text.Contains(totalPrefix, StringComparison.Ordinal)}");
                 }
             }
             else
@@ -271,7 +275,51 @@ public partial class Gms2ParityCheck : Node3D
                 GD.Print($"gms2 parity: 1410 {tag} before CL={starterCl} -> buff 70000124 CL=11400751 PA=11500658 SH=11700860 -> removed CL={view.BuiltItemIn(EquipSlot.CL)}");
                 view.QueueFree();
             }
+
+            // LiveSession own-PC costume lifecycle: early buff before BindPlayer redresses at bind, and DropOwnPc clears ownCostume
+            var ls = new LiveSession { Name = "ParityLiveSession" };
+            AddChild(ls);
+            ls.SetProcess(false);
+            ls.Me.User = new UserBlock { Name = "costume", CharacterId = 7, Gender = 0, JobCode = 10 };
+            ls.Me.Equips = starterItems;
+            var ownBuffs = new AdditionalBuffList(tables.Additional.GetLevel) { Body = ls.OwnBuffBody };
+            ls.OwnBuffList = ownBuffs;
+            ownBuffs.Apply(new BuffPacket(BuffPacket.Add, 7, 1, 7, 0, new BuffState(0, 10000, 70000124, 1, 1, 1), 0));
+
+            const System.Reflection.BindingFlags Priv = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            var ownCostumeField = typeof(LiveSession).GetField("ownCostume", Priv);
+            var ownCostume = (CostumeManager)ownCostumeField?.GetValue(ls);
+            Check(ownCostume != null && ownCostume.ActiveSetId == 10000001u && ownCostume.Items.Count > 0, "1410 early ownCostume not populated before bind");
+
+            var (visual, _, _, _) = Look.PlayerLook.Build(ModelBuilder.Ui(packs, Settings.NifXml), packs, other: look);
+            var ownPlayer = new Player { Name = "ParityOwnPlayer", Visual = visual };
+            ownPlayer.AddChild(visual);
+            AddChild(ownPlayer);
+            ownPlayer.SetProcess(false);
+            ownPlayer.SetPhysicsProcess(false);
+            Check(Look.PlayerLook.BuiltItem(ownPlayer, EquipSlot.CL) == starterCl, $"1410 pre-bind CL={Look.PlayerLook.BuiltItem(ownPlayer, EquipSlot.CL)}");
+
+            typeof(LiveSession).GetMethod("BindPlayer", Priv)?.Invoke(ls, new object[] { ownPlayer });
+            Check(Look.PlayerLook.BuiltItem(ownPlayer, EquipSlot.CL) == 11400751
+                && Look.PlayerLook.BuiltItem(ownPlayer, EquipSlot.PA) == 11500658
+                && Look.PlayerLook.BuiltItem(ownPlayer, EquipSlot.SH) == 11700860,
+                $"1410 BindPlayer did not redress early ownCostume (CL={Look.PlayerLook.BuiltItem(ownPlayer, EquipSlot.CL)})");
+
+            typeof(LiveSession).GetMethod("DropOwnPc", Priv)?.Invoke(ls, null);
+            Check(ownCostume != null && ownCostume.ActiveSetId == 0u && ownCostume.Items.Count == 0,
+                $"1410 DropOwnPc left ownCostume active={ownCostume?.ActiveSetId} items={ownCostume?.Items.Count}");
+
+            ownPlayer.QueueFree();
+            ls.QueueFree();
+            GD.Print($"gms2 parity: 1410 {tag} LiveSession BindPlayer + DropOwnPc lifecycle ok");
         }
+    }
+
+    static string FormatPrefix(string fmt)
+    {
+        if (string.IsNullOrEmpty(fmt)) return "";
+        int i = fmt.IndexOf('{');
+        return (i > 0 ? fmt[..i] : fmt).Trim();
     }
 
     sealed class CostumeTestBody : IBuffBody

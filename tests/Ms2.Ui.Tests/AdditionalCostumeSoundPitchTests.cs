@@ -165,5 +165,39 @@ public class AdditionalCostumeSoundPitchTests
         var afterRemove = WornEquips.Drawn(CostumeManager.With(baseGear, mgr.Items).ToList(), _ => Array.Empty<EquipSlot>(), _ => true, it => WornEquips.Layer(it, _ => 0));
         Assert.That(afterRemove.Single(e => e.Slot == EquipSlot.CL).Id, Is.EqualTo(11400001));
         Assert.That(afterRemove.Single(e => e.Slot == EquipSlot.CP).Id, Is.EqualTo(11300001));
+
+        // Reset path 1: ClearAll() clears active costume set via IBuffBody.ClearCostumeSet()
+        list.Add(new BuffPacket(BuffPacket.Add, 5, 2, 5, 0, new BuffState(0, 10000, 70000124, 1, 1, 1), 0));
+        Assert.That(mgr.ActiveSetId, Is.EqualTo(10000001u));
+        list.ClearAll();
+        Assert.That((mgr.ActiveSetId, mgr.Items.Count), Is.EqualTo((0u, 0)));
+
+        // Reset path 2: field change (DropOwnPc clears CostumeManager, AddHeldTails re-applies held CostumeSetId buff)
+        list.Add(new BuffPacket(BuffPacket.Add, 5, 3, 5, 0, new BuffState(0, 10000, 70000124, 1, 1, 1), 0));
+        Assert.That(mgr.Clear(), Is.True);
+        Assert.That((mgr.ActiveSetId, mgr.Items.Count), Is.EqualTo((0u, 0)));
+        list.AddHeldTails();
+        Assert.That(mgr.ActiveSetId, Is.EqualTo(10000001u));
+        Assert.That(mgr.Items, Is.Not.Empty);
+    }
+
+    [Test]
+    public void CostumeManagerApplyReplacesActiveSetAndIgnoresStaleRemove()
+    {
+        var table = CostumeSetTable.Load(XDocument.Parse("""
+            <ms2>
+              <costumeSet id="1"><set gender="0" slot_CL="11400751" /></costumeSet>
+              <costumeSet id="2"><set gender="0" slot_CL="11400752" /></costumeSet>
+            </ms2>
+            """), null);
+        var cm = new CostumeManager();
+        Assert.That(cm.Apply(1, 0, table, _ => true), Is.True);
+        Assert.That((cm.ActiveSetId, cm.Items.Single().Id), Is.EqualTo((1u, 11400751)));
+        Assert.That(cm.Apply(2, 0, table, _ => true), Is.True);
+        Assert.That((cm.ActiveSetId, cm.Items.Single().Id), Is.EqualTo((2u, 11400752)));
+        Assert.That(cm.Remove(1), Is.False, "removing replaced set id is a no-op");
+        Assert.That((cm.ActiveSetId, cm.Items.Single().Id), Is.EqualTo((2u, 11400752)));
+        Assert.That(cm.Remove(2), Is.True);
+        Assert.That((cm.ActiveSetId, cm.Items.Count), Is.EqualTo((0u, 0)));
     }
 }
