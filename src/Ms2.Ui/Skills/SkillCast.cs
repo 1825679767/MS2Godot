@@ -634,8 +634,8 @@ public static class SkillCast
     /// Last, AdditionalCliList::TryGetFixedZRotation (:2823; additionalcli_2.cpp:686-691) overwrites the rotation's z with the
     /// owner's buff list's fixed z rotation <paramref name="fixedZRotation"/> (<see cref="AdditionalBuffList.FixedZRotation"/>)
     /// when it is not 0; the direction (the move keys' CalcMoveDirection) stays.
-    /// STILL-OPEN: the same rotation also fixes the body's own turns (PCBase::vfunc_21, pcbase.cpp:930-936) and the ridee's
-    /// (ridee.cpp:580); neither is ported, so with no move key the direction here is the unfixed facing's forward.
+    /// The same rotation fixes the body's own turns (PCBase::vfunc_21, pcbase.cpp:930-936) and the ridee's (ridee.cpp:575-584,
+    /// the rider's list) in the player's facing setter, so the facing <paramref name="rotZ"/> the caller reads is already fixed.
     /// </summary>
     public static void Aim(CastRecord r, Vector3 position, float rotZ, Vector3 moveDir, CastRecord running, bool feature0xca,
         float fixedZRotation = 0f)
