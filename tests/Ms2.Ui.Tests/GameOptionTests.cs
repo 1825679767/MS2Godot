@@ -245,8 +245,9 @@ public class GameOptionTests
         public readonly List<string> NumberSaves = new();
         public readonly List<string> Actions = new();
         public int Reads;
-        public bool Get(string key) { Reads++; return Values.TryGetValue(key, out var v) ? v : ExperimentalOptionPage.DefaultOf(key); }
-        public float GetNumber(string key) { Reads++; return Numbers.TryGetValue(key, out var v) ? v : ExperimentalOptionPage.DefaultNumber(key); }
+        public readonly List<string> ReadKeys = new();
+        public bool Get(string key) { Reads++; ReadKeys.Add(key); return Values.TryGetValue(key, out var v) ? v : ExperimentalOptionPage.DefaultOf(key); }
+        public float GetNumber(string key) { Reads++; ReadKeys.Add(key); return Numbers.TryGetValue(key, out var v) ? v : ExperimentalOptionPage.DefaultNumber(key); }
         public string Lock(string key) => Locks.GetValueOrDefault(key);
         public void Save(IReadOnlyList<KeyValuePair<string, bool>> values)
         {
@@ -281,7 +282,11 @@ public class GameOptionTests
         Assert.That(tabs.Items.Select(g => ((AsArray)g).Items.Count), Is.EqualTo(new[] { 5, 1, 1, 4, 1, 1, 1 }));
         Assert.That(host.Dialog.OwnIndex, Is.EqualTo(13), "after the 12 tabs of the client's entries");
         Assert.That(c.OwnTab, Is.Null, "nothing built until opened");
-        Assert.That(store.Reads, Is.Zero, "the store is not read until the page fills");
+        // The dialog opens on the Camera tab, which fills its own port-added rows at once; no other tab's key
+        // (the Experimental page's least of all) is read until that tab fills.
+        Assert.That(host.Dialog.Tab, Is.EqualTo(1), "the dialog opens on the Camera tab");
+        Assert.That(store.ReadKeys.Where(k => ExperimentalOptionPage.TabOf(k) != OwnOptionTab.Camera), Is.Empty,
+            "the store is not read for a tab until that tab fills");
         Assert.That(host.Dialog.GetPageByIndex(12), Is.SameAs(host.Dialog.Page(14)), "language keeps its index");
         Assert.That(host.Dialog.GetPageByIndex(14), Is.SameAs(host.Dialog.Page(16)), "the account tab follows ours");
         Assert.That(host.Dialog.GetPageByIndex(13), Is.SameAs(page));
@@ -303,6 +308,8 @@ public class GameOptionTests
         Assert.That(host.Dialog.Tab, Is.EqualTo(13));
         Assert.That(c.OwnTab, Is.Not.Null, "built on open");
         Assert.That(page.Active, Is.True, "the tab's OnTabInit reached the page");
+        Assert.That(store.ReadKeys.Any(k => ExperimentalOptionPage.TabOf(k) == OwnOptionTab.Experimental), Is.True,
+            "the Experimental page reads its keys when it fills");
         Assert.That(Rt.ToBoolean(h.Get(h.Invoke(h.Entity, "getTabChild", "m_pathTracing", -1), "enabled")), Is.False, "greyed");
         Assert.That(c.GetText("m_pathTracingNote"), Is.EqualTo("Needs an NVIDIA GPU with ray tracing."));
         Assert.That(h.Invoke(h.Entity, "getTabChild", "m_dayNight", -1), Is.Null, "day_night moved to Graphics");
