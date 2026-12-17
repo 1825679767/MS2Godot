@@ -22,6 +22,9 @@ public partial class LiveSession
     Func<int, uint> homemadeMasteryExpFn;
     Func<int, uint> homemadeRequiredMasteryFn;
     Func<FunctionCubes.Cube, bool> homemadeLoopAllowed;
+    Func<FunctionCubes.Cube, bool> homemadeCanUseNoWatchFn;
+    Func<FunctionCubes.Cube, bool> homemadeCanUseWatchFn;
+    Func<int, int> homemadeLimitStateFn;
 
     /// <summary>CFunctionCubeService::FUN_14122f270 case 9 (functioncubeobject.cpp:2522-2524): mastery type whose
     /// recipe list needs SetPendingSub in UIMasteryDialog (0x4f1e) after a homemade harvest succeeds.</summary>
@@ -41,6 +44,10 @@ public partial class LiveSession
     bool CanUseHomemadeCube(FunctionCubes.Cube c, bool watchCooldown) =>
         FunctionCubes.CanUseHomemade(c, watchCooldown, CubeMap?.PlotMode == 1,
             MasteryExpOf(c.MasteryType), RequiredMasteryForRecipe(c.RecipeId));
+
+    bool CanUseHomemadeNoWatch(FunctionCubes.Cube c) => CanUseHomemadeCube(c, watchCooldown: false);
+    bool CanUseHomemadeWatch(FunctionCubes.Cube c) => CanUseHomemadeCube(c, watchCooldown: true);
+    int HomemadeLimitState(int recipeId) => MasteryRecipesNow.LimitState(recipeId, Mastery.Gathering);
 
     bool CanPlayHomemadeLoopSound(FunctionCubes.Cube c) =>
         FunctionCubes.CanPlayHomemadeLoopSound(c, selfObject >= 0 && player != null && IsInstanceValid(player),
@@ -76,13 +83,15 @@ public partial class LiveSession
         return c.RecipeId;
     }
 
-    /// <summary>Hooks StateHomemade's enter, complete, and exit events onto the local player once per Player instance.</summary>
+    /// <summary>Hooks StateHomemade's enter, complete, sequence-end, wait-restart, and exit events onto the local player once per Player instance.</summary>
     void WireHomemadePlayer(Player p)
     {
         if (p == null || ReferenceEquals(homemadePlayer, p)) return;
         homemadePlayer = p;
         p.HomemadeEntered += sub => OnHomemadeEntered(p, sub);
         p.HomemadeCompleted += () => OnHomemadeCompleted(p);
+        p.HomemadeSequenceEnded += () => OnHomemadeSequenceEnded(p);
+        p.HomemadeShouldRestart += () => OnHomemadeShouldRestart(p);
         p.HomemadeExited += () => OnHomemadeExited(p);
     }
 
@@ -172,7 +181,7 @@ public partial class LiveSession
         var g = p.GlobalPosition;
         var pos = new System.Numerics.Vector3(g.X, -g.Z, g.Y);
         p.Homemade.Enter(sub, pos, HomemadeInteractionDistance, OwnAccountId, cubes,
-            c => CanUseHomemadeCube(c, watchCooldown: false), out var mode4Ids);
+            homemadeCanUseNoWatchFn ??= CanUseHomemadeNoWatch, out var mode4Ids);
         if (sub != HomemadeState.SubHarvest) return;
         if (CastingBar == null)
         {
@@ -194,15 +203,36 @@ public partial class LiveSession
             var g = p.GlobalPosition;
             var pos = new System.Numerics.Vector3(g.X, -g.Z, g.Y);
             if (!p.Homemade.TryCompleteGms2(pos, HomemadeInteractionDistance, OwnAccountId, FieldCubeCells()?.Functions,
-                c => CanUseHomemadeCube(c, watchCooldown: true), out ids)) return;
+                homemadeCanUseWatchFn ??= CanUseHomemadeWatch, out ids)) return;
         }
         else
         {
-            if (!p.Homemade.TryComplete(c => CanUseHomemadeCube(c, watchCooldown: false), out ids)) return;
+            if (!p.Homemade.TryComplete(homemadeCanUseNoWatchFn ??= CanUseHomemadeNoWatch, out ids)) return;
         }
         CastingBar?.Cancel();
         if (game != null)
             FunctionCubeHomemadeRequest.SendEnd(ids, game.Profile, Send);
+    }
+
+    /// <summary>StateHomemade::EndOfSequence (@0x140ca4d50, statehomemade.cpp:268-280): checks HasCubeInReach(0) with
+    /// slot-9 Auto-Gathering Badge and recipe LimitState. Zero allocations.</summary>
+    HomemadeState.SequenceEndAction OnHomemadeSequenceEnded(Player p)
+    {
+        var g = p.GlobalPosition;
+        var pos = new System.Numerics.Vector3(g.X, -g.Z, g.Y);
+        return p.Homemade.OnSequenceEnded(HasOwnGem(GemEquip.AutoMasteryType), pos, HomemadeInteractionDistance,
+            OwnAccountId, FieldCubeCells()?.Functions, homemadeLimitStateFn ??= HomemadeLimitState);
+    }
+
+    /// <summary>StateHomemade::vfunc_8 (@0x140ca4ad0, statehomemade.cpp:251-255): while in SubWait (0x92), checks
+    /// HasCubeInReach(1) to restart sub 0x8f harvest. Zero allocations.</summary>
+    bool OnHomemadeShouldRestart(Player p)
+    {
+        var g = p.GlobalPosition;
+        var pos = new System.Numerics.Vector3(g.X, -g.Z, g.Y);
+        return p.Homemade.ShouldRestartHarvest(HasOwnGem(GemEquip.AutoMasteryType), pos, HomemadeInteractionDistance,
+            OwnAccountId, FieldCubeCells()?.Functions, homemadeCanUseWatchFn ??= CanUseHomemadeWatch,
+            homemadeLimitStateFn ??= HomemadeLimitState);
     }
 
     void OnHomemadeExited(Player p)
@@ -222,7 +252,7 @@ public partial class LiveSession
         if (!success) return;
         if (c.RecipeId != 0)
         {
-            InteractObjects?.AddGatherCount(c.RecipeId, count);
+            Mastery.AddGathering(c.RecipeId, count);
             if (MasteryRecipesNow.Find(c.RecipeId) is { } r)
                 HomemadeMasteryPending?.Invoke(r.Type);
         }

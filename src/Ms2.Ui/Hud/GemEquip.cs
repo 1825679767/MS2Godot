@@ -40,6 +40,9 @@ public sealed class GemEquip
     public const int EffectType = Ms2.Ui.EffectGems.GemType;
     /// <summary>GEM_CHAREFFECT (itemgem.h): the buddy badge.</summary>
     public const int CharEffectType = Ms2.Ui.CharEffectGems.GemType;
+    /// <summary>GEM_AUTOMASTERY (itemgem.h:134): auto-gathering badge (slot 9), read by StateHomemade::HasCubeInReach
+    /// (statehomemade.cpp:323) and StateInteraction::CanUseObject (stateinteractdata.cpp:549).</summary>
+    public const int AutoMasteryType = 9;
 
     /// <summary>
     /// A worn gem item: its item id and its gem's id (CGemBase m_nGemId), with the packet's item record (the CItem the

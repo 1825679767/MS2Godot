@@ -203,13 +203,14 @@ public sealed class HomemadeCubeActionState
 }
 
 /// <summary>
-/// PC state 0x37 StateHomemade (client/ms2/statehomemade.cpp:151-399): plays Object_React_C (0x8f) / Breed_End_A (0x90) /
-/// Breed_End_B (0x91) / Breed_Idle_A (other), opens casting bar 0x4e72 with MasteryReduce.Apply(HarvestDuration) and
-/// s_action_harvesting on sub 0x8f, collects usable homemade cubes within MasteryObjectInteractionDistance on the same
-/// cube Z layer (FUN_141229000(0)), sends FunctionCube mode 4 on enter and mode 5 on cast completion (GMS2: one mode 4
-/// per cube on enter, none on end), cancels on move input (vfunc_8 -> Walk) or hit (vfunc_7), and ends on animation end
-/// for sub != 0x8f (EndOfSequence).
-/// STILL-OPEN: auto-harvest badge loop (PCGemEquip slot 9 -> sub 0x92 in HasCubeInReach / vfunc_8 / EndOfSequence).
+/// PC state 0x37 StateHomemade (client/ms2/statehomemade.cpp:151-399; GMS2 0x1406b89e0-0x1406b9830): plays
+/// Object_React_C (0x8f) / Breed_End_A (0x90) / Breed_End_B (0x91) / Breed_Idle_A (other), opens casting bar 0x4e72
+/// with MasteryReduce.Apply(HarvestDuration) and s_action_harvesting on sub 0x8f, collects usable homemade cubes within
+/// MasteryObjectInteractionDistance on the same cube Z layer (FUN_141229000(0)), sends FunctionCube mode 4 on enter and
+/// mode 5 on cast completion (GMS2: nothing on enter, one mode 4 per cube on completion), cancels on move input
+/// (vfunc_8 -> Walk) or hit (vfunc_7), and on animation end for sub != 0x8f (EndOfSequence) transitions to sub 0x92
+/// (SubWait) when HasCubeInReach(0) holds with the Auto-Gathering Badge (PCGemEquip slot 9) worn, then re-enters sub
+/// 0x8f in vfunc_8 once HasCubeInReach(1) holds.
 /// </summary>
 public sealed class HomemadeState : ICastingEventListener
 {
@@ -221,12 +222,17 @@ public sealed class HomemadeState : ICastingEventListener
     /// <summary>Client::Constants HarvestDuration default (unit_1402ab440_constantsblocks.cpp:1058, 3000 ms).</summary>
     public const uint DefaultHarvestDurationMs = 3000u;
 
+    /// <summary>Outcome of <see cref="OnSequenceEnded"/> (StateHomemade::EndOfSequence, statehomemade.cpp:268-280).</summary>
+    public enum SequenceEndAction { Stay, Wait, ExitToIdle }
+
     readonly List<FunctionCubes.Cube> scratch = new();
     readonly List<FunctionCubes.Cube> activeCubes = new();
     readonly List<string> sendIds = new();
 
     public bool Active { get; private set; }
     public int Sub { get; private set; }
+    /// <summary>StateHomemade::m_spHarvest != 0 (statehomemade.cpp:156, :213, :251): set on Enter, cleared on Exit.</summary>
+    public bool HasHarvestData { get; private set; }
     public bool CastFinished { get; private set; }
     public bool CastCancelled { get; private set; }
     public IReadOnlyList<FunctionCubes.Cube> ActiveCubes => activeCubes;
@@ -255,6 +261,7 @@ public sealed class HomemadeState : ICastingEventListener
     {
         Active = true;
         Sub = sub;
+        HasHarvestData = true;
         CastFinished = false;
         CastCancelled = false;
         activeCubes.Clear();
@@ -339,11 +346,70 @@ public sealed class HomemadeState : ICastingEventListener
         return true;
     }
 
+    /// <summary>
+    /// StateHomemade::HasCubeInReach (@0x140ca4fd0, statehomemade.cpp:318-346; GMS2 @0x1406b9570):
+    /// returns true when the local PC wears a usable Auto-Gathering Badge (PCGemEquip::FUN_141270740(9)) and at least
+    /// one homemade cube collected for <paramref name="accountId"/> passes:
+    /// when <paramref name="watchReady"/> is true (nMode != 0), <paramref name="canUseWatch"/> (FUN_141229000(1));
+    /// 3D distance &lt;= <paramref name="interactionDistance"/>; same 150-unit cube Z layer (FUN_1408a1360);
+    /// cube has FunctionCubeData; and CMasteryTable::LimitState(recipeId) != 3. Zero allocations.
+    /// </summary>
+    public bool HasCubeInReach(bool watchReady, bool hasAutoGatherBadge, Vector3 playerPos, float interactionDistance,
+        long accountId, FunctionCubes cubes, Func<FunctionCubes.Cube, bool> canUseWatch, Func<int, int> limitStateOf)
+    {
+        if (!hasAutoGatherBadge || cubes == null) return false;
+        cubes.CollectHomemade(scratch, accountId);
+        for (int i = 0; i < scratch.Count; i++)
+        {
+            var c = scratch[i];
+            if (watchReady && canUseWatch != null && !canUseWatch(c)) continue;
+            if (Vector3.Distance(playerPos, c.Position) > interactionDistance) continue;
+            if (!FunctionCubes.SameCubeLayer(playerPos, c.Position)) continue;
+            if (c.Data == null) continue;
+            if (limitStateOf == null || limitStateOf(c.RecipeId) == 3) continue;
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// StateHomemade::EndOfSequence (@0x140ca4d50, statehomemade.cpp:268-280; GMS2 @0x1406b9370):
+    /// does nothing while harvesting (0x8f). For any other sub (0x8e, 0x90, 0x91, 0x92), checks HasCubeInReach(0):
+    /// if true, transitions Sub to SubWait (0x92) and returns <see cref="SequenceEndAction.Wait"/> (caller plays action 0);
+    /// else returns <see cref="SequenceEndAction.ExitToIdle"/>. Zero allocations.
+    /// </summary>
+    public SequenceEndAction OnSequenceEnded(bool hasAutoGatherBadge, Vector3 playerPos, float interactionDistance,
+        long accountId, FunctionCubes cubes, Func<int, int> limitStateOf)
+    {
+        if (!Active || Sub == SubHarvest) return SequenceEndAction.Stay;
+        if (HasCubeInReach(watchReady: false, hasAutoGatherBadge, playerPos, interactionDistance, accountId, cubes,
+                canUseWatch: null, limitStateOf))
+        {
+            Sub = SubWait;
+            return SequenceEndAction.Wait;
+        }
+        return SequenceEndAction.ExitToIdle;
+    }
+
+    /// <summary>
+    /// StateHomemade::vfunc_8 (@0x140ca4ad0, statehomemade.cpp:251-255; GMS2 @0x1406b91d0):
+    /// while waiting in SubWait (0x92) with active harvest data, returns true when HasCubeInReach(1) holds so the caller
+    /// re-enters StateHomemade (0x37) with SubHarvest (0x8f). Zero allocations.
+    /// </summary>
+    public bool ShouldRestartHarvest(bool hasAutoGatherBadge, Vector3 playerPos, float interactionDistance,
+        long accountId, FunctionCubes cubes, Func<FunctionCubes.Cube, bool> canUseWatch, Func<int, int> limitStateOf)
+    {
+        if (!Active || Sub != SubWait || !HasHarvestData) return false;
+        return HasCubeInReach(watchReady: true, hasAutoGatherBadge, playerPos, interactionDistance, accountId, cubes,
+            canUseWatch, limitStateOf);
+    }
+
     /// <summary>StateHomemade::vfunc_5 (@0x140ca4930, statehomemade.cpp:204-219): resets state on exit.</summary>
     public void Exit()
     {
         Active = false;
         Sub = 0;
+        HasHarvestData = false;
         CastFinished = false;
         CastCancelled = false;
         activeCubes.Clear();
