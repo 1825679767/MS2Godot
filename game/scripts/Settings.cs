@@ -2031,5 +2031,8 @@ public static class Settings
         oppositeKeysLastWins = null;
         crispDiagonalRelease = null;
         originalStickDeadzone = null;
+        groundSnap = null;
+        ceilingBump = null;
+        stairSmooth = null;
     }
 }
