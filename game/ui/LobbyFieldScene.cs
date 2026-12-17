@@ -111,25 +111,11 @@ public partial class LobbyFieldScene : Field
     bool SnapPreview()
     {
         if (preview == null || !IsInsideTree()) return false;
-        var q = PhysicsRayQueryParameters3D.Create(spawnPos, spawnPos + Vector3.Down * 1000000f);
-        var exclude = new Godot.Collections.Array<Rid>();
-        var space = GetWorld3D().DirectSpaceState;
-        for (int i = 0; i < 16; i++)
-        {
-            using var hit = space.IntersectRay(q);
-            if (hit.Count == 0) return false;
-            using var colV = hit[PhysicsKeys.Collider];   // an object Variant carries a finalizable disposer
-            var col = colV.AsGodotObject();
-            int group = ColliderTags.Group(col);
-            if ((GroundGroups & (1u << group)) != 0)
-            {
-                preview.GlobalPosition = (Vector3)hit[PhysicsKeys.Position] + Vector3.Up;
-                return true;
-            }
-            exclude.Add((Rid)hit[PhysicsKeys.Rid]);
-            q.Exclude = exclude;
-        }
-        return false;
+        // RayQuery.CastDownUnlimited: one-sided on mesh faces as CastRay is, the down groups, and a mesh floor within 10 of
+        // the spawn point is hit too (one ray of 1,000,000 passes through it in Godot's physics)
+        if (RayQuery.CastDownUnlimited(GetWorld3D().DirectSpaceState, spawnPos, GroundGroups) is not { } hit) return false;
+        preview.GlobalPosition = hit.Position + Vector3.Up;
+        return true;
     }
 
     /// <summary>Takes the preview out of the tree at once: a queued free leaves it drawn until the frame's end.</summary>
