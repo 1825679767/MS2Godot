@@ -1691,7 +1691,7 @@ public static class Settings
     }
     static bool? instantHitFeedback;
 
-    // ---- [movement]: movement feel options (Experimental options page, Movement section) -------------------------------
+    // ---- [movement]: movement feel options (Camera options tab, Movement section) ------------------------------------
 
     /// <summary>When true (default), a walk on the ground keeps its feet on stairs and slopes going down instead of leaving
     /// the ground on most frames (not in the original client; the jump then works on every step). A drop deeper than the step
