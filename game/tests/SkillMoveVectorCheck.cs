@@ -19,6 +19,8 @@ namespace Ms2Godot.Tests;
 ///   state's first step keeps its move (the enter's zero is done at the enter, not on a later step).
 /// - a side key held turns the body (the target yaw) in a moveType 3 skill, and in a moveType 2 one without feature 0xca;
 ///   with the feature a moveType 2 skill holds the cast's yaw (StateSkill::vfunc_18, stateskill.cpp:730-738).
+/// - a moveType 2 / 3 frame's second step that does not move still runs the fall time (a timer, GetFallTime), and the cast's
+///   end, a teleport, death, revival and the ride off leave no second move pending.
 /// Knight ShieldRush's sequence (10100091) plays both, its move record with moveType 0 and then 2.
 /// Quits with 0 when all hold, else 1.
 /// </summary>
@@ -159,12 +161,68 @@ public partial class SkillMoveVectorCheck : Node3D
             return d;
         }
         float drop0 = Drop(0), drop2 = Drop(2);
+        var inputMoves = typeof(Player).GetField("skillInputMoves", BindingFlags.Instance | BindingFlags.NonPublic);
+        float HeldFall()
+        {
+            const BindingFlags F = BindingFlags.Instance | BindingFlags.NonPublic;
+            var integrate = typeof(Player).GetMethod("IntegrateStep", F);
+            var air = typeof(Player).GetField("airTime", F);
+            var hit = typeof(Player).GetField("nxHit", F);
+            pc.GlobalPosition = new Vector3(0, 1000, 0);
+            hit.SetValue(pc, System.Enum.ToObject(hit.FieldType, 0));
+            // a rising zone whose top is the body's feet (field axes x, y, z up): it lifts by 0 and holds the body (bNoVelocity)
+            pc.ForceNpcs.Add(new Ms2.Formats.World.ForceZone.Source(new System.Numerics.Vector3(0, 0, 700),
+                new Ms2.Formats.World.PushCylinder(0, 200, 500, 0, 300)));
+            Expect(pc.PlaySkillSequence(Sequence, 1, AirMove(2), 0), $"{Sequence} (moveType 2 at a zone's top) did not play");
+            air.SetValue(pc, 0f);
+            for (int i = 0; i < 10; i++)
+            {
+                inputMoves.SetValue(pc, true);
+                integrate.Invoke(pc, new object[] { Dt, new Vector3(1, 0, 0), 0u, false });   // the motion's move
+                integrate.Invoke(pc, new object[] { Dt, Vector3.Zero, 0u, true });            // no key held: no move
+            }
+            float t = (float)air.GetValue(pc);
+            Expect(Mathf.Abs(pc.GlobalPosition.Y - 1000) < 0.01f, $"the rising zone's top did not hold the body: y {pc.GlobalPosition.Y}");
+            pc.ForceNpcs.Clear();
+            pc.CancelSkillSequence();
+            Steps(60, Vector2.Zero);
+            return t;
+        }
         // the second step adds at least g dt^2 / 2 a frame (FUN_1412407f0's fall step with the fall time at 0)
         float least = 5 * 0.5f * -MoveConfig.SceneGravity * Dt * Dt * 0.9f;
         Expect(drop2 - drop0 >= least, $"moveType 2 in the air: fell {drop2} vs moveType 0's {drop0}, not a second gravity step (>= {least} more)");
         // both calls read the frame's one fall time (a timer, GetFallTime), so the second step is the first again: twice the drop
         Expect(Mathf.Abs(drop2 - 2 * drop0) < 0.05f * drop0, $"moveType 2 in the air: fell {drop2}, not twice moveType 0's {drop0} (one fall time a frame)");
-        GD.Print($"skill move vector: turn 3: {turn3} 2: {turn2} 2+0xca: {held2}; moveType 0 kept {kept}, moveType 2 took {input}, chained {chained}, early sync {early}, air drop 0: {drop0} 2: {drop2}");
+        // the fall time is a timer: a moveType 2 / 3 frame whose second step does not move (:1822, a rising zone's top with no
+        // key held) still runs it by the frame's dt, though the first step put it back for the second
+        float held = HeldFall();
+        Expect(Mathf.Abs(held - 10 * Dt) < Dt / 2, $"moveType 2 at a rising zone's top, a second step that does not move: the fall time ran {held}, not {10 * Dt}");
+        // the cast's end, a teleport, death, revival and the ride off leave no second move (or its fall-time hold) pending
+        var cleared = new List<string>();
+        void Cleared(string what, System.Action path)
+        {
+            Expect(pc.PlaySkillSequence(Sequence, 1, AirMove(2), 0), $"{Sequence} ({what}) did not play");
+            Steps(1, new Vector2(1, 0));
+            inputMoves.SetValue(pc, true);
+            path();
+            if (pc.SkillInputMovePending) Expect(false, $"{what} left the skill's second move pending");
+            else cleared.Add(what);
+            pc.CancelSkillSequence();
+            Steps(20, Vector2.Zero);
+        }
+        Cleared("cancel", pc.CancelSkillSequence);
+        Cleared("teleport", pc.ResetMotion);
+        Cleared("death", () => pc.EnterDead(false, 0));
+        Cleared("revival", pc.EnterRevival);
+        pc.LeaveDeath();
+        Steps(20, Vector2.Zero);
+        pc.RideOn(new Mount { Data = new RideData { Id = 1, RunSpeed = 5 }, Visual = new Node3D() });
+        Steps(2, Vector2.Zero);
+        inputMoves.SetValue(pc, true);
+        pc.RideOff();
+        if (pc.SkillInputMovePending) Expect(false, "the ride off left the skill's second move pending");
+        else cleared.Add("ride off");
+        GD.Print($"skill move vector: turn 3: {turn3} 2: {turn2} 2+0xca: {held2}; moveType 0 kept {kept}, moveType 2 took {input}, chained {chained}, early sync {early}, air drop 0: {drop0} 2: {drop2}; held fall time {held}; cleared by {string.Join(", ", cleared)}");
     }
 
     public override void _Process(double delta)

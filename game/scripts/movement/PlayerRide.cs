@@ -511,6 +511,7 @@ public partial class Player
     public void RideOff()
     {
         if (Mount == null) return;
+        ClearSkillInputMove();       // a rider's moveType 2 / 3 cast leaves no second move for the body on foot
         // PCBase::vfunc_121 reads m_spB10->FUN_141671a30() first (pcbase.cpp:3395): m_spB10 is the mount, a Ridee with
         // no mount of its own, so it is its controller's IsOnGround (pcbase.cpp:2532-2540): the last move touched down,
         // and no jump or lift (gameobjectcontrollerphysxhelpers.cpp:487-490). Our mount moves the rider's one body.

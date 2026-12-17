@@ -326,6 +326,7 @@ public partial class Player : CharacterBody3D
         Velocity = Vector3.Zero;
         airTime = 0;
         fallTimerRunning = false;
+        ClearSkillInputMove();
         fallStartY = float.NaN;
         rideOffClimbSentAt = double.NegativeInfinity;
         ropeUpLatch = false;
@@ -1262,11 +1263,18 @@ public partial class Player : CharacterBody3D
                    && !skillCast && skillMove == Vector3.Zero && (v.X != 0 || v.Z != 0) && delta.Y <= 0;
         // :1822: the controller moves only when the frame's move is not ZERO; a still frame keeps the last move's flags
         float airBefore = airTime;
+        if (!inputPass) skillFallHeld = false;
         var firstHit = delta == Vector3.Zero ? nxHit : MoveStep(delta, dt, exclude);
         snapDown = false;
         // the fall time is a timer (GetFallTime): both calls of a moveType 2 / 3 frame read the same time, so the first does not
-        // advance it and the second advances it once (a landing in either still resets it)
-        if (skillCast && !inputPass && skillInputMoves && airTime > airBefore) airTime = airBefore;
+        // advance it and the second advances it once (a landing in either still resets it). A second call that does not move
+        // (:1822, a rising zone's zero push with no key held) still lets the frame's time run, as the timer does
+        if (skillCast && !inputPass && skillInputMoves && airTime > airBefore) { airTime = airBefore; skillFallHeld = true; }
+        if (inputPass)
+        {
+            if (skillFallHeld && delta == Vector3.Zero && fallTimerRunning) airTime += dt;
+            skillFallHeld = false;
+        }
         // StateSkill's m_bMoved = the motion controller's vfunc_5 | vfunc_68's bMoved (stateskill.cpp:2859-2865, pcbase.cpp:1863)
         if (skillCast) skillMoved = (inputPass ? skillMoved : skillMotionMoved) || GlobalPosition != before;
         // vfunc_68: a zone (or the ride's carry) that acted, on a frame that moves, calls vfunc_110 (pcbase.cpp:1772-1775,

@@ -221,6 +221,15 @@ public partial class Player : ISkillMotionOwner
     bool skillInputMoves;
     /// <summary>That second move's step: the held move input at the rated speed (vfunc_95, :2870).</summary>
     Vector3 skillInputStep;
+    /// <summary>The first move of such a frame put the fall time back for the second (one timer read a frame); the second
+    /// lets the frame's time run even when it does not move.</summary>
+    bool skillFallHeld;
+
+    /// <summary>No second move pending: the cast's end, a teleport and the ride off leave none for a later frame.</summary>
+    void ClearSkillInputMove() { skillInputMoves = false; skillInputStep = Vector3.Zero; skillFallHeld = false; }
+
+    /// <summary>Whether a moveType 2 / 3 second move or its fall-time hold is pending (the headless checks).</summary>
+    public bool SkillInputMovePending => skillInputMoves || skillFallHeld || skillInputStep != Vector3.Zero;
 
     /// <summary>The own cast's motion for this frame (StateSkill::FUN_1417edc20, stateskill.cpp:2844-2878), in Godot units:
     /// the sequence's move keys passed since the last read (TextKeyEvent :958-977), then the controller's step and, for a
@@ -457,6 +466,7 @@ public partial class Player : ISkillMotionOwner
     public void CancelSkillSequence()
     {
         skillSequence = null; skillHeld = false; skillAttachId = 0; nodeTurn = false;
+        ClearSkillInputMove();
         SetSkillPaused(false);
     }
 
