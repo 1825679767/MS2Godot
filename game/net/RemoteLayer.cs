@@ -1962,6 +1962,7 @@ public sealed partial class RemoteLayer : Node3D
                     bakes?.Remove(gone.Baked);
                     ClearRemoteFurniture(rem.ObjectId);
                     gone.Invincible.End(null, RegionFx);   // ~PC, pc.cpp:764-768
+                    LiveSession.Instance?.RandomTargetPcGone(rem.ObjectId);   // ~PC: m_spRandomTarget12c8 (pc.cpp:738) and its factor go
                     Hud?.Remove(gone.ObjectId);
                     if (gone.Pvp.HasPoint) PvpPcLeft?.Invoke(gone.CharacterId);   // ~PC, pc.cpp:759-761
                     gone.Body?.Tails?.Set.Clear();           // ~PC's tail loop (pc.cpp:785-789)

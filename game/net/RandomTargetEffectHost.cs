@@ -66,6 +66,14 @@ public sealed class RandomTargetEffectHost : IRandomTargetEffectHost
         if (e.Anchor != null && GodotObject.IsInstanceValid(e.Anchor)) e.Anchor.QueueFree();
     }
 
+    /// <summary>The PC leaves: its CRandomTargetEffect (made in PC::PC, pc.cpp:738) goes with ~PC, so its effect and its kept
+    /// factor go; a PC that comes back gets a new one at 1 (randomtargeteffect.cpp:149).</summary>
+    public void Remove(int objectId)
+    {
+        Destroy(objectId);
+        scales.Remove(objectId);
+    }
+
     public void Clear()
     {
         foreach (var e in active.Values)

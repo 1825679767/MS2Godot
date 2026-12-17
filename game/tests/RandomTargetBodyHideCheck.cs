@@ -27,7 +27,7 @@ namespace Ms2Godot.Tests;
 public partial class RandomTargetBodyHideCheck : Node3D
 {
     const BindingFlags Any = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
-    const int Self = 7, Other = 9, Without = 11;
+    const int Self = 7, Other = 9, Without = 11, Leaver = 13;
     readonly NxController.FaceGrids faceGrids = new();
     readonly List<string> fails = new();
     LiveSession session;
@@ -151,6 +151,19 @@ public partial class RandomTargetBodyHideCheck : Node3D
             $"other's blink: its random target factor {host.AlphaOf(Other)}, own {host.AlphaOf(Self)}, want 0.9, 1");
         inv.End(rpc.Body, null);
         Expect(host.AlphaOf(Other) == 1f, $"other's blink end: its random target factor {host.AlphaOf(Other)}, want 1");
+        // a pc that never went invincible (its blink end, which writes 1 through vfunc_42, never runs) keeps a factor from the
+        // sight fade's vfunc_42, then leaves: ~PC drops its CRandomTargetEffect (made in PC::PC, pc.cpp:738) and the factor
+        var lu = new FieldAddUser { ObjectId = Leaver, User = new UserBlock { Name = "l", CharacterId = 141, Gender = 0 } };
+        lu.Stats[0].Health = 100; lu.Stats[2].Health = 100;
+        layer.Tracker.Events.Enqueue(new UserAddedEvent(0, lu, false));
+        layer._Process(0);
+        Expect(layer.PcOf(Leaver) != null, "leaver: the layer made no pc");
+        session.RandomTargetAlpha(Leaver, 0.5f);
+        Expect(Math.Abs(host.AlphaOf(Leaver) - 0.5f) < 1e-4f, $"leaver's sight fade: its random target factor {host.AlphaOf(Leaver)}, want 0.5");
+        layer.Tracker.Events.Enqueue(new UserRemovedEvent(0, Leaver));
+        layer._Process(0);
+        Expect(layer.PcOf(Leaver) == null && host.AlphaOf(Leaver) == 1f && host.AlphaOf(Other) == 1f,
+            $"leaver left: pc kept {layer.PcOf(Leaver) != null}, its random target factor {host.AlphaOf(Leaver)}, other's {host.AlphaOf(Other)}, want gone, 1, 1");
 
         typeof(LiveSession).GetField("randomTargetHost", Any).SetValue(session, null);
         session.RandomTargetShown(Other, false);   // no host (between fields): no throw

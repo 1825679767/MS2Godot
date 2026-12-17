@@ -2706,6 +2706,9 @@ public partial class LiveSession : Node
     /// target effect (<see cref="RandomTargetEffectHost.SetAlpha"/>).</summary>
     public void RandomTargetAlpha(int objectId, float alpha) => randomTargetHost?.SetAlpha(objectId, alpha);
 
+    /// <summary>~PC drops the pc's m_spRandomTarget12c8 (<see cref="RandomTargetEffectHost.Remove"/>).</summary>
+    public void RandomTargetPcGone(int objectId) => randomTargetHost?.Remove(objectId);
+
     /// <summary>The rest of PC::vfunc_42 on the own pc after its tree (pc.cpp:4564-4570): the tails and the random target.</summary>
     void OwnPartsAlpha(float alpha)
     {
