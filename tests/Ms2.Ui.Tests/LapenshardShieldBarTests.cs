@@ -163,6 +163,38 @@ public partial class HudTests
         Assert.That(g.UpperHost.RT.Errors, Is.Empty);
     }
 
+    [Test, GameData]
+    public void TheShieldBarsSkillSlotShowsTheCooldownGrayStateAndTheFirstQuickSlotsKey()
+    {
+        // OpenShieldBar's SkillSlot(m_strBind, 0, uiTypeValue, 0, 0) is built by SkillSlot::vfunc_8: IsDisabled, GetHotkey(0)
+        // (FindKeyByQuickSlot(0, 0) for index 0), the cooldown's total and remaining time, fixed
+        var g = LapenshardOpen();
+        var keys = new KeyTable(packs, "en");
+        keys.LoadDefaultKeys();
+        int key = keys.FindKeyByQuickSlot(0, 0);
+        Assume.That(key, Is.Not.Zero, "DefaultKey.xml binds the first quick slot");
+        g.Upper.Model.Keys = keys; // the bar loads into the same model
+        var w = new SlotWorld { Tables = tables.Skills, HasPc = false };
+        g.Bar.SlotWorld = () => w;
+        g.List.Apply(LapenshardAdd(g, 7));
+        g.Upper.Damaged(g.Boss.ObjectId, 1, 1);
+        object Slot() => g.Bar.GetBinding(LapenshardShieldBarController.BindName);
+        double Num(string f) => Rt.ToNumber(g.Host.Get(Slot(), f));
+        Assert.That(Rt.ToString(g.Host.Get(Slot(), "iconPath")), Is.EqualTo(tables.Skills.GetSkillData(60300114).Icon));
+        Assert.That((Num("grayColor"), Num("disableDrag"), Num("totalTime"), Num("remainTime")), Is.EqualTo((1d, 1d, 0d, 0d)),
+            "no local player: IsDisabled 1, no cooldown");
+        Assert.That(Rt.ToString(g.Host.Get(Slot(), "shortcutKey")), Is.EqualTo(keys.GetKeyName(key)).And.Not.Empty, "the first quick slot's key");
+        Assert.That(Rt.ToString(g.Host.Get(Slot(), "cooldownSecStr")), Is.EqualTo(tables.Common("s_word_sec")));
+
+        w.HasPc = true;
+        w.CooldownRemain = (id, _) => id == 60300114 ? 3f : 0f;
+        // vfunc_8 zeroes both times of a skill whose condition has no useCoolDownShowUI (skillslot.cpp:801-805)
+        bool shows = tables.Skills.GetSkillData(60300114).Condition.UseCoolDownShowUI;
+        Assert.That(Num("remainTime"), Is.EqualTo(shows ? 3d : 0d), "the skill's cooldown left, shown only with useCoolDownShowUI");
+        Assert.That(Num("grayColor"), Is.EqualTo(new SkillSlotState(w, 60300114, 0, 0).IsDisabled(key) ? 1d : 0d), "IsDisabled(GetHotkey) of the same world");
+        Assert.That(g.Host.RT.Errors, Is.Empty);
+    }
+
     /// <summary>FUN_140c5f9e0's "{0:02}:{1:02}" of a span past the end: fmt counts the minus sign in the width of two.</summary>
     [Test, GameData]
     public void ATimeLeftPastTheEndIsWrittenTheClientsWay()
