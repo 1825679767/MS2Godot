@@ -1029,21 +1029,12 @@ public partial class HudScene
     SkillFollow.Window holdRefusedWindow;
     bool holdRefusedNoRecord;
 
-    /// <summary>The own skill state's exit to another state (vfunc_5, stateskill.cpp:515-565): its magics and tag effects end
-    /// and the charge tick is cleared (<see cref="SkillLoop.LeaveSkillState"/>).</summary>
+    /// <summary>The own skill state's exit to another state than a skill state (vfunc_5, stateskill.cpp:515-565): the exit
+    /// (<see cref="ExitOwnSkillState"/>) and the charge tick cleared (:564-565, n != 0x10; <see cref="SkillLoop.LeaveSkillState"/>).</summary>
     void EndOwnState()
     {
-        LeaveOwnHeldItem(ownCast);
-        CancelOwnMagics();
-        EndOwnTagEffects();
-        StopOwnPause();                            // vfunc_5's StopPause (stateskill.cpp:512)
-        ownCastingBar.Stop(OwnCastingBar, false);  // :570
+        ExitOwnSkillState();
         ownLoop.LeaveSkillState();
-        if (ownCast != null) ownCast.Ended = true;   // :515-516 FUN_141759fe0 unless already done
-        ownCast = null;
-        ownNext = null;
-        ownEnded = false;
-        ownNoSequence = false;
     }
 
     /// <summary>StateSkill's exits vfunc_5 and vfunc_7 (stateskill.cpp:548-555, :585-589): leaving the state of the held item's
@@ -1383,11 +1374,16 @@ public partial class HudScene
             live?.OwnKept.Keep(r);   // :1214: the PC keeps the record (m_unk_8e8)
             // :1213-1216: a level with a sequence enters the skill state (vfunc_59(0x10), which also ends a taxi call in 0x65); the cooldown counts the old state's time off
             live?.TaxiSkillCast(true);
+            // CStateManager::ChangeState (statemanager.cpp:291-316) runs the old state's exit (vfunc_5) before the new state's
+            // enter (vfunc_4), whose SetTargetYaw / vfunc_21 / FUN_141663d00 (stateskill.cpp:442-450) turn the body and the
+            // effect objects to the record's rotation: the old cast's attach-to-node parts go to the world (:516-524) where
+            // they are, not turned with the new cast (Flame Wave, then a dash the other way)
+            bool wasRunning = ExitOwnStateForCast(r);
             if (motion != null && !string.IsNullOrEmpty(motion.SequenceName) && me.PlaySkillSequence(motion.SequenceName, SkillCast.MotionSpeedScale(r, OwnAttackSpeed()),
                     OwnCastMove((int)r.Skill.Id, r.Level.Level, r.Motion, r.Direction, r.TargetDistance), r.Rotation.Z, r.Skill, motion.WeaponSequenceName,
                     r.AttachId, r.AttachNode, (castMotions ??= Ms2.Formats.World.SkillTable.For(assets.Packs)).Motion((int)r.Skill.Id, r.Level.Level, r.Motion)))
                 StartOwnAttacks(me, r);
-            else if (OwnSkillStateRuns() && me.SkillSequence != null)
+            else if (wasRunning && me.SkillSequence != null)
                 EnterOwnSkillStateWithoutSequence(me, r);
             delay = elapsed;
         }
@@ -1475,16 +1471,48 @@ public partial class HudScene
         UseOwnRecord(player, r);
     }
 
-    /// <summary>StateSkill::vfunc_4's enter (stateskill.cpp:395-421, 481-483) and the motion start's clears (FUN_1417f0940
-    /// :2206-2225) for <paramref name="r"/>: the old state's exit, the record, the next press and the follow fields.</summary>
-    void EnterOwnSkillState(CastRecord r)
+    /// <summary>The own skill state's exit (StateSkill::vfunc_5, stateskill.cpp:501-570), which CStateManager::ChangeState
+    /// (statemanager.cpp:291-316) runs before the next state's enter: the held item (:548-555), the magics (:520), the tag
+    /// effects (:516-524, stopped or released by the body's state: 0xd in a hit), the pause (:512), the casting bar (:570)
+    /// and the record's Ended (:515-516). The state's record is gone after it, so a second exit does no more than the stops.
+    /// A change to another skill state (0x10) keeps the charge tick (:564-565); <see cref="EndOwnState"/> clears it.</summary>
+    void ExitOwnSkillState(CastRecord next = null)
     {
-        LeaveOwnHeldItem(ownCast);                 // the running skill state's exit
+        LeaveOwnHeldItem(ownCast);
         CancelOwnMagics();
         EndOwnTagEffects();
-        StopOwnPause();                            // the motion's start (FUN_1417f0940 :2225)
-        ownCastingBar.Stop(OwnCastingBar, false);  // vfunc_5's StopCastingBar (stateskill.cpp:570)
-        if (ownCast != null && ownCast != r) ownCast.Ended = true;   // vfunc_5 :515-516 (CStateManager::ChangeState exits the old state)
+        StopOwnPause();
+        ownCastingBar.Stop(OwnCastingBar, false);
+        if (ownCast != null && ownCast != next) ownCast.Ended = true;   // FUN_141759fe0 unless already done
+        ownCast = null;
+        ownNext = null;
+        ownEnded = false;
+        ownNoSequence = false;
+    }
+
+    /// <summary>
+    /// The skill state's exit to another skill state ahead of the new cast's turn: CStateManager::ChangeState runs the old
+    /// state's vfunc_5 before the new state's vfunc_4, whose SetTargetYaw / vfunc_21 / FUN_141663d00 (stateskill.cpp:442-450)
+    /// turn the body and the effect objects to the new record, so the old cast's attach-to-node parts go to the world
+    /// (:516-524) where they are, not turned with the new cast (Flame Wave, then a dash the other way). A record whose
+    /// sequence was already cut (a hit or a cancel this frame, before <see cref="TickOwnAttacks"/> ran its exit) gets the
+    /// exit to that state instead (<see cref="EndOwnState"/>): in a hit its tag effects stop (0xd) and the charge tick clears.
+    /// Without a record only the stops run, as before a first cast. True when a skill state ran.
+    /// </summary>
+    bool ExitOwnStateForCast(CastRecord next)
+    {
+        bool running = OwnSkillStateRuns();
+        if (ownCast != null && !running) EndOwnState();
+        else ExitOwnSkillState(next);
+        return running;
+    }
+
+    /// <summary>StateSkill::vfunc_4's enter (stateskill.cpp:395-421, 481-483) and the motion start's clears (FUN_1417f0940
+    /// :2206-2225) for <paramref name="r"/>: the record, the next press and the follow fields. The callers ran the old state's
+    /// exit before the body turned (<see cref="ExitOwnStateForCast"/>); a state still held here is exited first.</summary>
+    void EnterOwnSkillState(CastRecord r)
+    {
+        if (ownCast != null) ExitOwnSkillState(r);
         ownCast = r;
         // vfunc_4 (stateskill.cpp:481-483): a releaseObjectWeapon skill lets the held item go, without a send
         Net.LiveSession.Instance?.HeldItem.EnterSkill(r.Skill.ReleaseObjectWeapon);
@@ -2473,14 +2501,7 @@ public partial class HudScene
     {
         bool? offer = OfferOwnRecord(r);
         if (offer == false) return;
-        if (offer == true)
-        {
-            CancelOwnMagics();
-            EndOwnTagEffects();   // the running state's exit (vfunc_5 :515-524)
-            StopOwnPause();       // :512
-            if (ownCast != null) ownCast.Ended = true;   // :515-516
-            ownCast = null;
-        }
+        if (offer == true) ExitOwnStateForCast(r);   // the old state's exit before the body turns
         castMotions ??= Ms2.Formats.World.SkillTable.For(assets.Packs);
         var motion = castMotions.Motion((int)r.Skill.Id, r.Level.Level, r.Motion);
         if (motion == null) return;
@@ -2491,7 +2512,7 @@ public partial class HudScene
                 OwnCastMove((int)r.Skill.Id, r.Level.Level, r.Motion, r.Direction, r.TargetDistance), r.Rotation.Z, r.Skill,
                 motion.WeaponSequenceName, r.AttachId, r.AttachNode, motion);
             // AnimActivated's offset (stateskill.cpp:771): the charge tick of a skill state this one follows, none otherwise
-            if (!running) ownLoop.LeaveSkillState();
+            if (!running) ownLoop.LeaveSkillState();   // (a cut record's exit above cleared it already)
             if (played) StartOwnAttacks(player, r);
         }
         // the motion effect on the player as the cast's state keeps it (AnimActivated, stateskill.cpp:750-761), or inserted on
