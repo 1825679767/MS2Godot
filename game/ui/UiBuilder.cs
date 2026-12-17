@@ -1091,8 +1091,10 @@ public partial class TextNode : Node2D
     /// <summary>
     /// The IMG url's image when it is no exported name: the movie's image loader (GFxImageLoader::LoadProtocolImage,
     /// gfxui/gfximageloader.cpp:171). Its emoticon and icon types are given here (<see cref="UiAssets.ProtocolImage"/>,
-    /// chat lines' "img://emoticon:&lt;id&gt;" and HTML tooltip icons' "img://icon:&lt;path&gt;"). STILL-OPEN: the loader's
-    /// other url types inside a text field (ugc, keepMem).
+    /// chat lines' "img://emoticon:&lt;id&gt;" and HTML tooltip icons' "img://icon:&lt;path&gt;"). The loader's other hosts never
+    /// reach a text field: no code builds an "img://ugc:" url (Protocol::Parse's ugc branch, gfximageloader.cpp:85-89, has no
+    /// maker in the client or in either data set's movies), and "img://keepMem:" (type 4, :178-183) comes only from
+    /// Common.getKeepMemUrl, which only the world map's MapTile hands to Common.loadImage (a Loader, not an &lt;img&gt;).
     /// </summary>
     Texture2D LoadedImage(string src) => imageScope?.Assets.ProtocolImage(src);
 
