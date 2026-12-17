@@ -113,16 +113,17 @@ public class MusicSegmentPayloadTests
     }
 
     /// <summary>
-    /// The login music's first segment is read ahead while the launcher shows (<see cref="SoundLibrary.ReadAheadCueStart"/>)
-    /// and the first cue start takes that clip, its payload read, so the pool work of the cue start (the frame scan) finishes
-    /// inside the frame that builds the login screen. Before, the cue start's pool work read the payload (up to 4.3 MB) and
-    /// missed that frame's end; the music waited out the next frame (the login screen's first draw, 170 to 300 ms). The read
-    /// ahead is the cue start's one read (the same bytes), for the first cue start only: a later start of the same cue reads
-    /// at its own decode, a read ahead after the first start does nothing, and a read ahead of another cue is dropped there.
-    /// The cue whose start segment has the largest payload, on a fresh library.
+    /// A cue's first segment is read ahead before its start (<see cref="SoundLibrary.ReadAheadCueStart"/>: the login music
+    /// at the process start, a field's music at the start of its load) and the next cue start takes that clip, its payload
+    /// read, so the pool work of the cue start (the frame scan) finishes inside the frame that starts it (the login screen's
+    /// build, the field's load end). Before, the cue start's pool work read the payload (up to 4.3 MB) and missed that
+    /// frame's end; the music waited out the next, long frame. The read ahead is the cue start's one read (the same bytes)
+    /// for the next cue start only: a start without one reads at its own decode, and a read ahead of another cue is dropped
+    /// there. A read ahead after a cue start (a field's, after the login music started) is taken by the next start; before,
+    /// only the process's first cue start took one. The cue whose start segment has the largest payload, on a fresh library.
     /// </summary>
     [Test, GameData]
-    public void TheFirstCueStartTakesItsSegmentReadAhead()
+    public void TheNextCueStartTakesItsSegmentReadAhead()
     {
         var dir = Path.Combine(DataSets.Dir(), "Sound");
         var shared = Library();
@@ -145,16 +146,21 @@ public class MusicSegmentPayloadTests
         watch.Restart();
         Assert.That(MpegStream.Open(clip.Mp3), Is.Not.Null);
         double openMs = watch.Elapsed.TotalMilliseconds;
-        Assert.That(lib.ResolveCueStart(cue, start).PayloadRead, Is.False, "the read ahead is for the first cue start only");
-        lib.ReadAheadCueStart(cue.Id);
-        Assert.That(lib.ResolveCueStart(cue, start).PayloadRead, Is.False, "a read ahead after the first cue start");
+        Assert.That(lib.ResolveCueStart(cue, start).PayloadRead, Is.False, "the read ahead is for the next cue start only");
 
-        // a read ahead of another cue is dropped at the first cue start, and not read again
-        var lib2 = new SoundLibrary(dir);
-        lib2.ReadAheadCueStart(other.Id);
-        Assert.That(lib2.ResolveCueStart(cue, start).PayloadRead, Is.False, "another cue's segment read ahead taken");
-        Assert.That(lib2.ResolveCueStart(other, Start(other)).PayloadRead, Is.False, "the dropped read ahead kept");
+        // a field's music: read ahead after the login music's start, taken by the next start
+        var otherStart = Start(other);
+        lib.ReadAheadCueStart(other.Id);
+        var next = lib.ResolveCueStart(other, otherStart);
+        Assert.That(next.PayloadRead, Is.True, $"cue {other.Id}: a read ahead after a cue start was not taken by the next one");
+        Assert.That(next.Mp3, Is.EqualTo(lib.Bank(otherStart.Bank).ReadPayload(shared.Bank(otherStart.Bank).Samples[otherStart.Index])),
+            $"segment {otherStart.Id} {next.Name}");
+
+        // a read ahead of another cue is dropped at the next cue start, and not kept for a later one
+        lib.ReadAheadCueStart(other.Id);
+        Assert.That(lib.ResolveCueStart(cue, start).PayloadRead, Is.False, "another cue's segment read ahead taken");
+        Assert.That(lib.ResolveCueStart(other, otherStart).PayloadRead, Is.False, "the dropped read ahead kept");
         TestContext.Progress.WriteLine($"{DataSets.Var}: cue {cue.Id} segment {start.Id} {clip.Name} {sample.DataSize / 1048576.0:0.00} MB, " +
-            $"read ahead (with the bank open) {readMs:0.0} ms, frame scan at the cue start {openMs:0.0} ms");
+            $"read ahead (with the bank open) {readMs:0.0} ms, frame scan at the cue start {openMs:0.0} ms; next cue {other.Id} {next.Name}");
     }
 }

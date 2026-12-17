@@ -267,6 +267,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         }
         BeginLoad();
         if (coverStarted) await NextFrame();         // the new loading screen enters the tree and is drawn before the build
+        FieldAudio.ReadAheadFieldBgm(data, packs, fieldName);   // its cue starts at the load's end (FieldAudio.Start)
         AssetIndex.Prefetch(packs);
         packs.Prefetch("Resource/Exported", "Resource/Model/Map", "Resource/Model/Effect", "Resource/Model/Npc", "Resource/Model/Textures", "Resource/Image", "Resource/Model/Character", "Resource/Model/Item");   // every field's build opens these; their indexes open side by side
         World.FieldContents.Prefetch(packs);   // the npc and region spawn tables

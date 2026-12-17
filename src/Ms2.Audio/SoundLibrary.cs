@@ -274,7 +274,7 @@ public sealed class SoundLibrary
 
     /// <summary>
     /// <see cref="ResolveSegment"/> for a cue's first segment (the clip read ahead for it, <see cref="ReadAheadCueStart"/>,
-    /// at the first cue start), and the banks of every segment the cue can reach (its own
+    /// when there is one), and the banks of every segment the cue can reach (its own
     /// segments and their links' targets) opened on a pool thread (<see cref="CueBanksOpening"/>): the later segments'
     /// resolves (the predecode of the next one, on the main thread) find their bank open. A bank's open reads its sample
     /// table (under 3 KB for a music bank); a cue's second bank (BGM3's bridge after BGM2's Tria) was opened by the predecode
@@ -285,11 +285,11 @@ public sealed class SoundLibrary
         SoundClip clip = null;
         lock (gate)
         {
-            // the first cue start ends the read ahead: its segment's clip is taken (its payload read, or the read in
-            // progress waited for), another segment's is dropped
+            // a cue start ends the read ahead: its segment's clip is taken (its payload read, or the read in progress
+            // waited for), another segment's is dropped; a read ahead still resolving then keeps nothing
             if (readAhead.Clip != null && start != null && readAhead.SegmentId == start.Id) clip = readAhead.Clip;
             readAhead = default;
-            readAheadOver = true;
+            cueStarts++;
         }
         clip ??= ResolveSegment(start);
         if (clip == null || cue == null) return clip;
@@ -310,33 +310,35 @@ public sealed class SoundLibrary
     }
 
     /// <summary>
-    /// Reads the first segment of cue <paramref name="cueId"/> ahead, for the process's first cue start
-    /// (<see cref="ResolveCueStart"/>): the login screen's music, which starts in the frame that builds the login screen and
-    /// whose payload read (up to 4.3 MB) the pool thread making it ready did not finish before that frame's end; the next
-    /// frame (the login screen's first draw) is long, and the music waited for its end. Run on a pool thread while the
-    /// launcher shows: the cue's start segment resolved (its bank opened) and its payload read once, kept for that cue start
-    /// only. Does nothing after the first cue start; a read ahead of another cue is dropped there.
+    /// Reads the first segment of cue <paramref name="cueId"/> ahead, for the next cue start (<see cref="ResolveCueStart"/>):
+    /// a cue that starts in a frame that ends a load (the login screen's build, a field's load end), whose payload read (up
+    /// to 4.3 MB) the pool thread making it ready did not finish before that frame's end; the next frame (the login screen's
+    /// first draw, the field's first) is long, and the music waited for its end. Run on a pool thread while the load goes
+    /// on: the cue's start segment resolved (its bank opened) and its payload read once, kept for the next cue start only,
+    /// which takes it when it starts that segment and drops it otherwise. A cue start while this resolves keeps nothing
+    /// (that start read its own); a later read ahead replaces one not yet taken.
     /// </summary>
     public void ReadAheadCueStart(int cueId)
     {
         var cue = Fev.GetMusicCue(cueId);
         if (cue == null || cue.Segments.Count == 0) return;
         var start = Fev.GetMusicSegment(cue.StartSegmentId) ?? cue.Segments[0];
-        lock (gate)
-            if (readAheadOver) return;
+        int starts;
+        lock (gate) starts = cueStarts;
         var clip = ResolveSegment(start);
         if (clip == null) return;
         lock (gate)
         {
-            if (readAheadOver) return;
+            if (cueStarts != starts) return;
             readAhead = (start.Id, clip);
         }
         _ = clip.Mp3;
     }
 
-    /// <summary>The segment read ahead (<see cref="ReadAheadCueStart"/>) and its clip, until the first cue start.</summary>
+    /// <summary>The segment read ahead (<see cref="ReadAheadCueStart"/>) and its clip, until the next cue start.</summary>
     (int SegmentId, SoundClip Clip) readAhead;
-    bool readAheadOver;
+    /// <summary>The cue starts so far (<see cref="ResolveCueStart"/>): a read ahead keeps its clip only if none came while it resolved.</summary>
+    int cueStarts;
 
     /// <summary>The last <see cref="ResolveCueStart"/>'s bank opens (a completed task when there were none to open).</summary>
     public Task CueBanksOpening { get; private set; } = Task.CompletedTask;

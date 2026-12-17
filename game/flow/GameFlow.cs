@@ -381,10 +381,11 @@ public partial class GameFlow : Node
     /// <summary>
     /// Reads the login music's first segment ahead at the start (_Ready, once per process), while the message box, tooltip
     /// and cursor movies and the launcher or login screen load: the row and cue are picked here as
-    /// <see cref="StartLoginBgBgm"/> picks them (its draws kept for it), and the sound library (MS2Sound.fev) is made and the
-    /// segment's payload read on a pool thread (<see cref="SoundLibrary.ReadAheadCueStart"/>). The login cue starts in the
-    /// frame that builds the login screen; a payload read in that cue start's pool work missed the frame's end and the music
-    /// waited out the next, long frame (the login screen's first draw).
+    /// <see cref="StartLoginBgBgm"/> picks them (its draws kept for it; without a table row the login field's own cue, as
+    /// <see cref="FieldAudio.PlayLoginBgm"/> falls back to, found on the pool thread), and the sound library (MS2Sound.fev) is
+    /// made and the segment's payload read on a pool thread (<see cref="SoundLibrary.ReadAheadCueStart"/>). The login cue
+    /// starts in the frame that builds the login screen; a payload read in that cue start's pool work missed the frame's end
+    /// and the music waited out the next, long frame (the login screen's first draw).
     /// </summary>
     void ReadAheadLoginBgm()
     {
@@ -394,23 +395,30 @@ public partial class GameFlow : Node
         if (string.IsNullOrEmpty(data)) return;
         try
         {
-            LoadLoginBgBgm(PackSet.Shared(data));
-            if (loginBgBgm == null) return;   // no table (GMS2 data): the login field's own cue, started as before
-            var draws = new List<uint>();
-            Func<int, int> pick = shotDir != null ? _ => 0 : n => { uint r = GD.Randi(); draws.Add(r); return (int)(r % (uint)n); };
-            loginBgBgm.SelectCurrent(LoginMonth(), pick);
-            int cue = loginBgBgm.GetBgm(pick).CueId;
-            loginDraws = draws;
+            var packs = PackSet.Shared(data);
+            LoadLoginBgBgm(packs);
+            int cue = 0;
+            if (loginBgBgm != null)
+            {
+                var draws = new List<uint>();
+                Func<int, int> pick = shotDir != null ? _ => 0 : n => { uint r = GD.Randi(); draws.Add(r); return (int)(r % (uint)n); };
+                loginBgBgm.SelectCurrent(LoginMonth(), pick);
+                cue = loginBgBgm.GetBgm(pick).CueId;
+                loginDraws = draws;
+            }
             var dir = System.IO.Path.Combine(data, "Sound");
             int voice = GameOptions.Voice;
-            if (cue == 0 || !System.IO.File.Exists(System.IO.Path.Combine(dir, "MS2Sound.fev"))) return;
+            if (!System.IO.File.Exists(System.IO.Path.Combine(dir, "MS2Sound.fev"))) return;
             System.Threading.Tasks.Task.Run(() =>
             {
                 try
                 {
                     var sw = System.Diagnostics.Stopwatch.StartNew();
-                    SoundLibrary.Shared(dir, voice).ReadAheadCueStart(cue);
-                    EngineCalls.Print($"audio: login music cue {cue} read ahead in {sw.ElapsedMilliseconds} ms");
+                    // no table row's cue (GMS2 data has no loginbgbgm table): the login field's own, as PlayLoginBgm falls back
+                    int login = cue != 0 ? cue : FieldAudio.FieldBgmById(packs, 1).BgmId;
+                    if (login == 0) return;
+                    SoundLibrary.Shared(dir, voice).ReadAheadCueStart(login);
+                    EngineCalls.Print($"audio: login music cue {login} read ahead in {sw.ElapsedMilliseconds} ms");
                 }
                 catch (Exception ex) { EngineCalls.Warn("audio: login music read ahead: " + ex.Message); }   // the cue start reads it
             });
