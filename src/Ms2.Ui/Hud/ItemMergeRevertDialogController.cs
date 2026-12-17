@@ -15,7 +15,8 @@ namespace Ms2.Ui.Hud;
 /// <see cref="CheckItem"/>, and onOk sends ItemMerge mode 6 (scroll uid, item uid). The server's mode 6 answer
 /// (<see cref="ShowReverted"/>) is a notice and the close.
 /// <para>STILL-OPEN: the revert price (CLua::CalcItemMergeRevertMeso is a game Lua function: <see cref="RevertMeso"/> is the
-/// host's), the notice kind 3 look, the slot's drag-out (FUN_1422aeed0 unrecovered), the inventory slot redraws.</para>
+/// host's), the slot's drag-out (FUN_1422aeed0 unrecovered), the inventory slot redraws. The revert notice's kind 3
+/// (ShowSystemNotice(text, 3, 1), :216) is the host's <see cref="DoneNotice"/>.</para>
 /// </summary>
 public sealed class ItemMergeRevertDialogController : UiController, IItemScrollSlotOwner
 {
