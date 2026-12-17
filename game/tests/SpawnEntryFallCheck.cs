@@ -38,6 +38,7 @@ namespace Ms2Godot.Tests;
 public partial class SpawnEntryFallCheck : Node3D
 {
     readonly record struct SweptMapCase(string XBlock, string Label, System.Numerics.Vector3 Ms2Pos, float Tolerance);
+    readonly record struct BlindZoneMapCase(string XBlock, string Label, System.Numerics.Vector3 Ms2Pos, float WantSpawnY, float? WantLandY);
 
     static readonly SweptMapCase[] SweptCases =
     {
@@ -47,6 +48,22 @@ public partial class SpawnEntryFallCheck : Node3D
         new("02000207_bf", "portal50", new(1950, -1650, 2200), 5f),
         new("02000218_bf", "spawn", new(150, -900, 1650), 5f),
         new("02000371_bf", "portal100", new(600, -1000, 2800), 5f),
+    };
+
+    // All 8 swept portals whose ConcavePolygonShape3D floor falls in Godot's [0, 10] UnlimitedRay blind zone
+    // (coplanar d = 0 and near-surface d = 2.03..6.26): none may fall through the floor.
+    // The three co_fluid_water_D01_ portals (02000204_bf, 02000327_bf, 02000501_bf) omit WantLandY because they snap onto
+    // a group-8 water surface (not solid ground), so Player enters water instead of settling with Grounded == true.
+    static readonly BlindZoneMapCase[] BlindZoneCases =
+    {
+        new("02000166_bf", "10_to_02000208", new(-295f, -1975f, 2675f), 2725f, 2701f),
+        new("02000204_bf", "01_to_02000067", new(-3450f, 600f, 4425f), 4475f, null),
+        new("02000327_bf", "01_Enter", new(-3450f, -300f, 4425f), 4475f, null),
+        new("02000501_bf", "01_Enter", new(-3450f, -300f, 4425f), 4475f, null),
+        new("52100042_qd", "Portal1000", new(-110f, 2555f, 9425f), 9475f, 9451f),
+        new("50000009_dl", "Portal_Type_A0", new(-600f, -450f, 900f), 925f, 924f), // capsule at 947.97 overlaps prop; stays at raised 925 and lands on prop 923.97
+        new("50000009_dl", "MS2TriggerPortal0", new(450f, -455f, 930f), 973.74f, 950f),
+        new("02000142_bf", "07_to_02000161", new(5025f, 75f, 2850f), 2893.75f, 2870f),
     };
 
     readonly List<string> fails = new();
@@ -185,6 +202,45 @@ public partial class SpawnEntryFallCheck : Node3D
         solidVol.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(20, 40, 40) } });
         stage.AddChild(solidVol);
 
+        // One-sided ConcavePolygonShape3D walkway at X = 4000, Y = 2700 above a lower floor at Y = 1650 (drop = 1050)
+        var meshFloor = new StaticBody3D { CollisionLayer = 1u << 9 };
+        meshFloor.SetMeta(FieldBuilder.GroupMeta, 9);
+        var mv0 = new Vector3(3900, 2700, 100);
+        var mv1 = new Vector3(4100, 2700, 100);
+        var mv2 = new Vector3(4100, 2700, -100);
+        var mv3 = new Vector3(3900, 2700, -100);
+        var meshShape = new ConcavePolygonShape3D { Data = new[] { mv0, mv2, mv1, mv0, mv3, mv2 }, BackfaceCollision = false };
+        meshFloor.AddChild(new CollisionShape3D { Shape = meshShape });
+        stage.AddChild(meshFloor);
+
+        var lowerFloor = new StaticBody3D { CollisionLayer = 1u << 9, Position = new Vector3(4000, 1600, 0) };
+        lowerFloor.SetMeta(FieldBuilder.GroupMeta, 9);
+        lowerFloor.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(400, 100, 400) } });
+        stage.AddChild(lowerFloor);
+
+        // Standalone ConcavePolygonShape3D platform at X = 5000, Y = 2700 with void underneath (for CouplePlaceProbe.EntityBelow)
+        var voidMeshFloor = new StaticBody3D { CollisionLayer = 1u << 9 };
+        voidMeshFloor.SetMeta(FieldBuilder.GroupMeta, 9);
+        var vv0 = new Vector3(4900, 2700, 100);
+        var vv1 = new Vector3(5100, 2700, 100);
+        var vv2 = new Vector3(5100, 2700, -100);
+        var vv3 = new Vector3(4900, 2700, -100);
+        var voidMeshShape = new ConcavePolygonShape3D { Data = new[] { vv0, vv2, vv1, vv0, vv3, vv2 }, BackfaceCollision = false };
+        voidMeshFloor.AddChild(new CollisionShape3D { Shape = voidMeshShape });
+        stage.AddChild(voidMeshFloor);
+
+        // CoupleBlocked-tagged ConcavePolygonShape3D platform at X = 6000, Y = 2700 with void underneath
+        var blockedMeshFloor = new StaticBody3D { CollisionLayer = 1u << 9 };
+        blockedMeshFloor.SetMeta(FieldBuilder.GroupMeta, 9);
+        var bv0 = new Vector3(5900, 2700, 100);
+        var bv1 = new Vector3(6100, 2700, 100);
+        var bv2 = new Vector3(6100, 2700, -100);
+        var bv3 = new Vector3(5900, 2700, -100);
+        var blockedMeshCs = new CollisionShape3D { Shape = new ConcavePolygonShape3D { Data = new[] { bv0, bv2, bv1, bv0, bv3, bv2 }, BackfaceCollision = false } };
+        blockedMeshCs.SetMeta(FieldBuilder.CoupleBlockedMeta, true);
+        blockedMeshFloor.AddChild(blockedMeshCs);
+        stage.AddChild(blockedMeshFloor);
+
         var (visual, anim, md, bodyDir) = Ms2Godot.Look.PlayerLook.Build(builder, packs);
         pc = Player.Create(visual, anim, new NxController.FaceGrids());
         pc.Gender = bodyDir == "male" ? 0 : 1;
@@ -281,10 +337,38 @@ public partial class SpawnEntryFallCheck : Node3D
 
                 phase++;
                 if (phase <= SweptCases.Length) SetupStageForMap(SweptCases[phase - 1].XBlock);
+                else SetupStageForMap(BlindZoneCases[0].XBlock);
+                return;
+            }
+            if (phase > SweptCases.Length && phase <= SweptCases.Length + BlindZoneCases.Length)
+            {
+                var b = BlindZoneCases[phase - SweptCases.Length - 1];
+                // Pre-bind arrival sits at Ms2Pos.Z + 5 (like FieldContents.Arrive), which is under the walkway on 02000166_bf
+                pc.GlobalPosition = new Vector3(b.Ms2Pos.X, b.Ms2Pos.Z + 5f, -b.Ms2Pos.Y);
+                StepPc(10);
+                CallPlaceAtAddUser(b.Ms2Pos);
+                float placedY = pc.GlobalPosition.Y;
+                Expect(Mathf.Abs(placedY - b.WantSpawnY) < 1.5f,
+                    $"{b.XBlock} {b.Label} SpawnPoint gave y={placedY:0.##}, want {b.WantSpawnY:0.##} (must hit near/coplanar mesh floor)");
+                if (b.WantLandY is { } wantLand)
+                {
+                    StepPc(40);
+                    GD.Print($"spawn entry fall: {b.XBlock} {b.Label} <{b.Ms2Pos.X:0},{b.Ms2Pos.Y:0},{b.Ms2Pos.Z:0}> placed y={placedY:0.##} -> landed y={pc.GlobalPosition.Y:0.##} grounded={pc.Grounded}");
+                    Expect(pc.Grounded && Mathf.Abs(pc.GlobalPosition.Y - wantLand) < 3f,
+                        $"{b.XBlock} {b.Label} landed y={pc.GlobalPosition.Y:0.##} grounded={pc.Grounded}, want ~{wantLand:0.##}");
+                }
+                else
+                {
+                    GD.Print($"spawn entry fall: {b.XBlock} {b.Label} <{b.Ms2Pos.X:0},{b.Ms2Pos.Y:0},{b.Ms2Pos.Z:0}> placed y={placedY:0.##} (want {b.WantSpawnY:0.##})");
+                }
+
+                phase++;
+                int bi = phase - SweptCases.Length - 1;
+                if (bi < BlindZoneCases.Length) SetupStageForMap(BlindZoneCases[bi].XBlock);
                 else SetupSyntheticStage();
                 return;
             }
-            if (phase == SweptCases.Length + 1)
+            if (phase == SweptCases.Length + BlindZoneCases.Length + 1)
             {
                 // 3. All CPhysXHelper::CheckCapsuleOverlap ports use 0x289 (water group 8 excluded; group 0 solid blocks)
                 var overWater = remote.SpawnPoint(new Vector3(2000, 200, 0));
@@ -293,7 +377,22 @@ public partial class SpawnEntryFallCheck : Node3D
                 Expect(Mathf.Abs(overWater.Y - 25f) < 1f, $"SpawnPoint over group-8 water volume gave y={overWater.Y:0.#}, want 25 (0x289 excludes water)");
                 Expect(Mathf.Abs(overSolid.Y - 225f) < 1f, $"SpawnPoint over group-0 solid volume gave y={overSolid.Y:0.#}, want 225");
 
-                // 3b. HudScene.CoupleCast CouplePlaceProbe.CapsuleOverlaps (0x289)
+                // 3a. ConcavePolygonShape3D blind-zone & coplanar checks (d = 0, 2, 6.25, 9.9, >200, and face strictly above at +0.03)
+                var meshCoplanar = remote.SpawnPoint(new Vector3(4000, 2675f, 0));
+                var meshD2 = remote.SpawnPoint(new Vector3(4000, 2677f, 0));
+                var meshD6 = remote.SpawnPoint(new Vector3(4000, 2681.25f, 0));
+                var meshD99 = remote.SpawnPoint(new Vector3(4000, 2684.9f, 0));
+                var meshStage2 = remote.SpawnPoint(new Vector3(4000, 2880f, 0));
+                var meshAbove03 = remote.SpawnPoint(new Vector3(4000, 2674.97f, 0));
+                GD.Print($"spawn entry fall: mesh snap d=0:{meshCoplanar.Y:0.##} d=2:{meshD2.Y:0.##} d=6.25:{meshD6.Y:0.##} d=9.9:{meshD99.Y:0.##} stage2:{meshStage2.Y:0.##} above+0.03:{meshAbove03.Y:0.##}");
+                Expect(Mathf.Abs(meshCoplanar.Y - 2725f) < 0.5f, $"coplanar mesh snap y={meshCoplanar.Y:0.##}, want 2725");
+                Expect(Mathf.Abs(meshD2.Y - 2725f) < 0.5f, $"d=2 mesh snap y={meshD2.Y:0.##}, want 2725");
+                Expect(Mathf.Abs(meshD6.Y - 2725f) < 0.5f, $"d=6.25 mesh snap y={meshD6.Y:0.##}, want 2725");
+                Expect(Mathf.Abs(meshD99.Y - 2725f) < 0.5f, $"d=9.9 mesh snap y={meshD99.Y:0.##}, want 2725");
+                Expect(Mathf.Abs(meshStage2.Y - 2725f) < 0.5f, $"stage-2 mesh snap (d=205) y={meshStage2.Y:0.##}, want 2725");
+                Expect(Mathf.Abs(meshAbove03.Y - 1675f) < 0.5f, $"face +0.03 above origin must not snap up (got y={meshAbove03.Y:0.##}, want 1675)");
+
+                // 3b. HudScene.CoupleCast CouplePlaceProbe.CapsuleOverlaps (0x289) and EntityBelow (coplanar mesh over void)
                 var probeType = typeof(HudScene).GetNestedType("CouplePlaceProbe", BindingFlags.NonPublic);
                 Expect(probeType != null, "CouplePlaceProbe nested type found");
                 if (probeType != null)
@@ -301,9 +400,13 @@ public partial class SpawnEntryFallCheck : Node3D
                     var probe = (ICouplePlaceProbe)Activator.CreateInstance(probeType, GetWorld3D().DirectSpaceState);
                     bool waterOv = probe.CapsuleOverlaps(new System.Numerics.Vector3(2000, 0, 25));
                     bool solidOv = probe.CapsuleOverlaps(new System.Numerics.Vector3(3000, 0, 25));
-                    GD.Print($"spawn entry fall: CouplePlaceProbe water={waterOv} (want False), solid={solidOv} (want True)");
+                    bool belowCoplanar = probe.EntityBelow(new System.Numerics.Vector3(5000, 0, 2700), out bool unblockedFlag);
+                    bool belowBlocked = probe.EntityBelow(new System.Numerics.Vector3(6000, 0, 2700), out bool blockedFlag);
+                    GD.Print($"spawn entry fall: CouplePlaceProbe water={waterOv} (want False), solid={solidOv} (want True), belowCoplanarMesh={belowCoplanar}/blocked={unblockedFlag} (want True/False), belowBlockedMesh={belowBlocked}/blocked={blockedFlag} (want True/True)");
                     Expect(!waterOv, "CouplePlaceProbe.CapsuleOverlaps must ignore group-8 water (0x289)");
                     Expect(solidOv, "CouplePlaceProbe.CapsuleOverlaps must detect group-0 solid (0x289)");
+                    Expect(belowCoplanar && !unblockedFlag, "CouplePlaceProbe.EntityBelow must hit coplanar ConcavePolygonShape3D floor with blocked=False");
+                    Expect(belowBlocked && blockedFlag, "CouplePlaceProbe.EntityBelow must report blocked=True on a CoupleBlocked-tagged coplanar mesh");
                 }
 
                 // 3c. Player.StartGlide uses CheckCapsuleOverlap (0x289, no +2 offset), while Player.Overlaps stays 0x389
