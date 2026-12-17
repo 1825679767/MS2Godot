@@ -317,6 +317,60 @@ public class SystemTextStyleTests
     }
 
     /// <summary>
+    /// CStore::OnError (@0x140de4360, store.cpp:885-920): case 0xc (string 0xf1) passes bLog = 0 while every other
+    /// storage notice string passes (1, 1).
+    /// </summary>
+    [Test]
+    public void StoreDispatchErrorNoticeLogFlagMatchesClient()
+    {
+        var notices = new List<(string Text, bool Log)>();
+        var boxes = new List<string>();
+        int lackMerat = 0;
+
+        StoreDialogController.DispatchError(
+            new StorageErrorText(StorageErrorKind.Notice, 0xf1, null),
+            id => $"#{id:x}",
+            (msg, log) => notices.Add((msg, log)),
+            boxes.Add,
+            () => lackMerat++);
+        Assert.That(notices, Is.EqualTo(new[] { ("#f1", false) }), "0xf1 suppresses chat log (store.cpp:885)");
+
+        notices.Clear();
+        StoreDialogController.DispatchError(
+            StorageBook.ErrorText(0xc),
+            id => $"#{id:x}",
+            (msg, log) => notices.Add((msg, log)),
+            boxes.Add,
+            () => lackMerat++);
+        Assert.That(notices, Is.EqualTo(new[] { ("#f1", false) }), "CStore::OnError case 0xc maps to 0xf1 with log=false");
+
+        foreach (int code in new[] { 0xd, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x99 })
+        {
+            notices.Clear();
+            var err = StorageBook.ErrorText(code);
+            StoreDialogController.DispatchError(
+                err,
+                id => $"#{id:x}",
+                (msg, log) => notices.Add((msg, log)),
+                boxes.Add,
+                () => lackMerat++);
+            Assert.That(notices.Count, Is.EqualTo(1), $"code 0x{code:x} should emit one notice");
+            Assert.That(notices[0].Log, Is.True, $"code 0x{code:x} (string 0x{err.StringId:x}) passes bLog=1 (store.cpp:888-920)");
+        }
+
+        notices.Clear();
+        StoreDialogController.DispatchError(
+            new StorageErrorText(StorageErrorKind.Notice, 0x2b6, null),
+            id => $"#{id:x}",
+            (msg, log) => notices.Add((msg, log)),
+            boxes.Add,
+            () => lackMerat++);
+        Assert.That(notices, Is.EqualTo(new[] { ("#2b6", true) }), "other storage notice ids log to chat");
+        Assert.That(boxes, Is.Empty);
+        Assert.That(lackMerat, Is.EqualTo(0));
+    }
+
+    /// <summary>
     /// Source census over game/ui/, game/net/, and game/scripts/: verifies that no notice wiring discards a notice
     /// style/type/kind parameter into 1-arg Warning SystemNoticeText(text) or SystemNoticeSink, and that every audited
     /// non-Warning / typed / bLog notice site matches its client ShowSystemNotice call.
@@ -324,7 +378,8 @@ public class SystemTextStyleTests
     [Test]
     public void HudSceneNoticeWiringMatchesClientTypes()
     {
-        var gameDir = GameDir();
+        var repoDir = RepoDir();
+        var gameDir = Path.Combine(repoDir, "game");
         var uiDir = Path.Combine(gameDir, "ui");
         var netDir = Path.Combine(gameDir, "net");
         var problems = new List<string>();
@@ -348,7 +403,7 @@ public class SystemTextStyleTests
             }
         }
 
-        // 2. Every audited non-Warning / typed / bLog site in game/ui and game/net matches its client ShowSystemNotice call.
+        // 2. Every audited non-Warning / typed / bLog site in game/ui, game/net, and controller helpers matches its client ShowSystemNotice call.
         var required = new (string RelPath, string Snippet, int MinCount, string Why)[]
         {
             ("ui/HudScene.QuestNotices.cs", "ShowNotice = (text, kind, log) =>", 1, "CStoryQuest::DecodeStart / Complete (stringtable.cpp:194, :238) pass (3, 0)"),
@@ -357,7 +412,9 @@ public class SystemTextStyleTests
             ("ui/HudScene.Bingo.cs", "c.SystemNotice = text => SystemNoticeText(text, SystemTextController.Info);", 1, "UIBingoEventDialog (uibingoeventdialog.cpp:1169, :1180) passes type 3"),
             ("ui/HudScene.Quiz.cs", "SystemNoticeText(UgcOxTexts.Created(QuizCommon(UgcOxTexts.CreateCompleteKey), c.Fee), SystemTextController.Info);", 1, "UgcOxEvent (unit_140dfef30_ugcoxevent.cpp:484) passes type 3"),
             ("ui/HudScene.WeddingInvitation.cs", "SystemNoticeText(hudModel.Tables.Common(\"s_wedding_invitation_ok\") ?? \"\", SystemTextController.Letter);", 1, "WeddingManager::OnInvitationOk (weddingmanager.cpp:298) passes type 8"),
-            ("ui/HudScene.Storage.cs", "SystemNoticeText(text, SystemTextController.Warning, t.StringId != 0xf1);", 1, "CStore::OnError (store.cpp:885) passes bLog 0 for 0xf1 and (1, 1) for the rest"),
+            ("ui/HudScene.Storage.cs", "StoreDialogController.DispatchError(t,", 1, "HudScene.Storage routes CStore::OnError (store.cpp:876-923) through StoreDialogController.DispatchError"),
+            ("ui/HudScene.Storage.cs", "(msg, log) => SystemNoticeText(msg, SystemTextController.Warning, log),", 1, "HudScene.Storage forwards DispatchError's bLog flag into SystemNoticeText Warning (store.cpp:885)"),
+            ("src/Ms2.Ui/Hud/StoreDialogController.cs", "showNotice?.Invoke(text, t.StringId != 0xf1);", 1, "CStore::OnError (store.cpp:885) passes bLog 0 for 0xf1 and (1, 1) for the rest"),
             ("ui/HudScene.Shop.cs", "NoticeWithType = (text, kind) => ChatLog.AddSystemLine(text, kind),", 1, "UIShopDialog::ReadPurchaseResult (uishopdialog.cpp:1850) calls FUN_1412751b0 chat only"),
             ("ui/HudScene.HomeAccess.cs", "void SystemNoticeTyped(string text, int type) => SystemNoticeText(text, type);", 1, "SystemNoticeTyped must forward any UISystemText type"),
             ("ui/HudScene.Beauty.cs", "c.ShowNotice += SystemNoticeText;", 2, "BeautyShop & BeautyStyle forward (text, type, bLog) so 0x270 cap preview passes bLog 0"),
@@ -379,7 +436,8 @@ public class SystemTextStyleTests
         };
         foreach (var (relPath, snippet, minCount, why) in required)
         {
-            var src = File.ReadAllText(Path.Combine(gameDir, relPath));
+            var baseDir = relPath.StartsWith("src/", StringComparison.Ordinal) ? repoDir : gameDir;
+            var src = File.ReadAllText(Path.Combine(baseDir, relPath));
             int count = 0, pos = 0;
             while ((pos = src.IndexOf(snippet, pos, StringComparison.Ordinal)) >= 0) { count++; pos += snippet.Length; }
             if (count < minCount)
@@ -389,11 +447,11 @@ public class SystemTextStyleTests
         Assert.That(problems, Is.Empty, string.Join("\n", problems));
     }
 
-    static string GameDir()
+    static string RepoDir()
     {
         for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)
             if (Directory.Exists(Path.Combine(d.FullName, "src", "Ms2.Ui")) && File.Exists(Path.Combine(d.FullName, "game", "project.godot")))
-                return Path.Combine(d.FullName, "game");
+                return d.FullName;
         Assert.Ignore("source tree not found");
         return null!;
     }
