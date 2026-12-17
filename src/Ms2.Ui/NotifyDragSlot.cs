@@ -19,8 +19,9 @@ public interface IDragSlotOwner
     void SlotDroppedOn(string name, string source, IDragSlotOwner sourceOwner) { }
 
     /// <summary>
-    /// A drag that ended on no drag slot. The client picks vfunc_12 or vfunc_17 by GFxManager FUN_1422aeed0(2), which is
-    /// not recovered (STILL-OPEN), so the owner is told only that this branch was reached.
+    /// A drag that ended on no drag slot. The client picks vfunc_12 (over the UI) or vfunc_17 (over the world) by GFxManager
+    /// FUN_1422aeed0(2) (gfxmanager.cpp:453, the UI movie's cursor hit flag, GFxMovie::FUN_1422be360); the owner reads that
+    /// flag itself.
     /// </summary>
     void SlotDropUnresolved(string name);
 
@@ -59,7 +60,7 @@ public static class NotifyDragSlot
     /// <summary>
     /// SlotDragEnd (@0x1423025d0): fewer than two arguments or no source name, nothing. The destination name is the second
     /// argument when it is a string. A source that is a drag slot: dropped on itself, vfunc_12; on another drag slot, the
-    /// destination's vfunc_18 with the source; on none, the open FUN_1422aeed0(2) branch
+    /// destination's vfunc_18 with the source; on none, the FUN_1422aeed0(2) branch
     /// (<see cref="IDragSlotOwner.SlotDropUnresolved"/>); then always the source's vfunc_21.
     /// </summary>
     public static void SlotDragEnd(BindingRegistry slots, object[] args)

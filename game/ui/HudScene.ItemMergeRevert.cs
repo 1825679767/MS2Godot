@@ -37,6 +37,7 @@ public partial class HudScene
             Text = key => tables.Common(key) ?? key,
             ItemName = item => ItemTooltip.FormatName(tables, item),
             ModelOf = tables.ItemModels.Get,
+            CursorOverUi = () => As3View.AnyMouseOverUi(GetViewport()),
         };
         c.SetItemUid(scroll);
         c.Unloaded += () =>

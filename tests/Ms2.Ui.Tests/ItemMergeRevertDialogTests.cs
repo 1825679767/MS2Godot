@@ -193,6 +193,26 @@ public class ItemMergeRevertDialogTests
         Assert.That(r.C.Picked, Is.Null);
     }
 
+    /// <summary>NotifyDragSlot::SlotDragEnd (notifydragslot.cpp:113-118): a drag off the slot that ends on no slot keeps the item
+    /// over the UI (vfunc_12) and takes it out over the world (ItemScrollSlot::vfunc_17, itemscrollslot.cpp:104-110).</summary>
+    [GameData]
+    [Test]
+    public void ADragOffTheSlotTakesTheItemOutOnlyOverTheWorld()
+    {
+        var r = new Rig();
+        var (_, item) = r.Pair();
+        var reg = new BindingRegistry();
+        reg.Add(r.C);
+        r.C.UseFromInventory(item);
+        bool overUi = true;
+        r.C.CursorOverUi = () => overUi;
+        NotifyDragSlot.SlotDragEnd(reg, new object[] { r.C.TypeName, null });
+        Assert.That(r.C.Picked, Is.SameAs(item), "over the UI the item stays");
+        overUi = false;
+        NotifyDragSlot.SlotDragEnd(reg, new object[] { r.C.TypeName, "nowhere" });
+        Assert.That(r.C.Picked, Is.Null, "over the world the item is taken out");
+    }
+
     [GameData]
     [Test]
     public void ATierOptionShowsItsTierText()

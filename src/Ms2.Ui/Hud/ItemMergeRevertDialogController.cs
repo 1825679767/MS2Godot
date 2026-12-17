@@ -14,9 +14,9 @@ namespace Ms2.Ui.Hud;
 /// revert; it is picked by a drop from the inventory or by the inventory's right-click (use mode 17), checked by
 /// <see cref="CheckItem"/>, and onOk sends ItemMerge mode 6 (scroll uid, item uid). The server's mode 6 answer
 /// (<see cref="ShowReverted"/>) is a notice and the close.
-/// <para>STILL-OPEN: the revert price (CLua::CalcItemMergeRevertMeso is a game Lua function: <see cref="RevertMeso"/> is the
-/// host's), the slot's drag-out (FUN_1422aeed0 unrecovered), the inventory slot redraws. The revert notice's kind 3
-/// (ShowSystemNotice(text, 3, 1), :216) is the host's <see cref="DoneNotice"/>.</para>
+/// <para>The revert price is <see cref="CalcRevertMeso"/>; the revert notice's kind 3 (ShowSystemNotice(text, 3, 1), :216) is the
+/// host's <see cref="DoneNotice"/>. A drag off the slot onto no slot follows the cursor's UI hit (<see cref="SlotDropUnresolved"/>);
+/// the dialog redraws no inventory slot itself (the dragged slot's DragSlot::vfunc_10 is <see cref="SlotDroppedOn"/>'s).</para>
 /// </summary>
 public sealed class ItemMergeRevertDialogController : UiController, IItemScrollSlotOwner
 {
@@ -225,7 +225,19 @@ public sealed class ItemMergeRevertDialogController : UiController, IItemScrollS
         return true;
     }
 
-    public void SlotDropUnresolved(string name) => RefreshSlot(name);
+    /// <summary>GFxManager::FUN_1422aeed0(2) (gfxmanager.cpp:453 -> GFxMovie::FUN_1422be360, gfxmovie.cpp:345): the cursor is over
+    /// the UI, as last sampled. True by default: a drag off the slot keeps the item.</summary>
+    public Func<bool> CursorOverUi = () => true;
+
+    /// <summary>NotifyDragSlot::SlotDragEnd (notifydragslot.cpp:113-118) for a drag that ended on no drag slot: over the UI the
+    /// slot's vfunc_12 (pushed again), else vfunc_17 (ItemScrollSlot::vfunc_17, itemscrollslot.cpp:104-110: the item taken out,
+    /// the remove callback, pushed again).</summary>
+    public void SlotDropUnresolved(string name)
+    {
+        if (name != TypeName) return;
+        if (CursorOverUi()) RefreshSlot(name);
+        else RemoveFromSlot();
+    }
 
     /// <summary>ItemScrollSlot::vfunc_14 / vfunc_17 (the remove action): the slot emptied and OnItemRemoved's FUN_140e4c440.</summary>
     public void RemoveFromSlot() => ShowEmpty();
