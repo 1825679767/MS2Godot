@@ -147,16 +147,23 @@ public partial class LiveSession
         GuideQuests.OnQuest(guide, q, Quests, existedBefore, TargetPortalExists);
     }
 
-    /// <summary>WorldService::FUN_141bc2800 (worldservice_1.cpp:4003): whether the current field holds the portal of
-    /// an id, the registry the summon portal's trigger asks (questmanager_2.cpp:1129). The field's portals are the
-    /// xblock's here (FieldPortals.ById); a portal the server alone knows (an object it adds at runtime, not in the
-    /// xblock) is not found, and the client's registry of server-added field objects is STILL-OPEN with the live
-    /// world's own object list.</summary>
-    bool TargetPortalExists(int id) => FieldPortalById(id) != null;
+    /// <summary>WorldService::FUN_141bc2800 (@0x141bc2800, worldservice_1.cpp:4003): whether the current field's portal
+    /// registry (<see cref="Portals"/>, m_350 — both xblock-bound and server-added runtime portals) holds the portal of
+    /// <paramref name="id"/>, the check the summon portal's guide trigger asks (questmanager_2.cpp:1129).</summary>
+    bool TargetPortalExists(int id) => FieldPortalPose(id) != null;
 
-    Ms2Godot.World.FieldPortals.Portal FieldPortalById(int id) =>
+    Func<int, (Ms2.Formats.Model.Vec3 Position, Ms2.Formats.Model.Vec3 Rotation)?> xblockPortalPose;
+
+    (Ms2.Formats.Model.Vec3 Position, Ms2.Formats.Model.Vec3 Rotation)? XblockPortalPose(int id) =>
         GetTree().GetFirstNodeInGroup(Ms2Godot.World.FieldContents.Group) is Ms2Godot.World.FieldContents { Portals: { } fc }
-            ? fc.ById(id) : null;
+        && fc.ById(id) is { } p
+            ? (p.Position, p.Entity?.RotationDeg ?? default) : null;
+
+    /// <summary>WorldService::FUN_141bc2800 (@0x141bc2800, worldservice_1.cpp:4003): the portal's position and rotation
+    /// from <see cref="Portals"/> when attached (detecting server-added runtime portals, mode-3 moves and mode-1
+    /// removals), falling back to xblock portals only when no attached live registry is present.</summary>
+    (Ms2.Formats.Model.Vec3 Position, Ms2.Formats.Model.Vec3 Rotation)? FieldPortalPose(int id) =>
+        Ms2.Ui.LivePortals.ResolvePose(Portals, id, xblockPortalPose ??= XblockPortalPose);
 
     readonly Ms2.Net.Replay.PortalSummonRequest portalSummon = new();
 
@@ -178,7 +185,7 @@ public partial class LiveSession
         if (portalSummon.Tick == 0 || GameSession is not { } gs) return null;
         uint time = PortalSummonTime();
         portalSummon.Expire(gs.ElapsedMs, time);
-        if (!portalSummon.Active(gs.ServerTick, time) || FieldPortalById(portalSummon.Target) is not { } portal) return null;
+        if (!portalSummon.Active(gs.ServerTick, time) || FieldPortalPose(portalSummon.Target) is not { } portal) return null;
         var p = portal.Position;
         return p.X == 0f && p.Y == 0f && p.Z == 0f ? null : new System.Numerics.Vector3((float)p.X, (float)p.Y, (float)p.Z);
     }
@@ -187,10 +194,10 @@ public partial class LiveSession
     /// portal (<see cref="QuestSummonPortalEffect"/>); no portal in the field, no effect.</summary>
     void SpawnQuestSummonPortalEffect(int targetObject)
     {
-        if (remote == null || FieldPortalById(targetObject) is not { } portal) return;
+        if (remote == null || FieldPortalPose(targetObject) is not { } portal) return;
         string path = CommonEffectPath(QuestSummonPortalEffect.CommonKey);
         if (string.IsNullOrEmpty(path)) return;
-        var xf = QuestSummonPortalEffect.Placement(portal.Position, portal.Entity?.RotationDeg ?? default);
+        var xf = QuestSummonPortalEffect.Placement(portal.Position, portal.Rotation);
         if (LiveCheck) GD.Print($"live: quest summon portal {targetObject} effect at {xf.T.X:0.0} {xf.T.Y:0.0} {xf.T.Z:0.0}");
         remote.InsertEffectAt(path, xf, Ms2.Audio.SoundMusicEffectState.CasterSystem);
     }

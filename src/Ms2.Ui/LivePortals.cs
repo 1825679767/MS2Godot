@@ -206,6 +206,20 @@ public sealed class LivePortals
         if (portal != null && byId.ContainsKey(portal.Id)) FadeStarted?.Invoke(portal);
     }
     public LivePortal ById(int id) => byId.GetValueOrDefault(id);
+
+    /// <summary>
+    /// WorldService::FUN_141bc2800 (@0x141bc2800, worldservice_1.cpp:4003): looks up a portal's position and rotation
+    /// in the live field portal registry (m_350), covering both xblock-bound and server-added runtime portals (types 3,
+    /// 4, 5, 6, 7, 10, 0xb, 0x10; RegisterPortal, worldservice_1.cpp:9024-9115) as well as mode-3 moves and mode-1
+    /// removals. Falls back to <paramref name="xblockFallback"/> only when no attached live registry is active.
+    /// </summary>
+    public static (Vec3 Position, Vec3 Rotation)? ResolvePose(LivePortals live, int id,
+        Func<int, (Vec3 Position, Vec3 Rotation)?> xblockFallback = null)
+    {
+        if (live is { Attached: true })
+            return live.ById(id) is { } p ? (p.Position, p.Rotation) : null;
+        return xblockFallback?.Invoke(id);
+    }
     /// <summary>The field's entities are attached (the portal messages before it are held, as the client's field is built
     /// before it reads the field's packets).</summary>
     public bool Attached => entities != null;
