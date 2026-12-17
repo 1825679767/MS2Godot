@@ -879,7 +879,7 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             B(MovementOptions.CrispDiagonalReleaseKey, "m_crispDiagonalRelease", "Crisp diagonal release",
                 "Skips 50 ms diagonal hold on release. Applies at once."),
             B(MovementOptions.OriginalStickDeadzoneKey, "m_originalStickDeadzone", "Per-axis stick dead zone",
-                "Old square stick dead zone: snaps near axes. Applies at once."),
+                "Original square stick dead zone. Applies at once."),
         }),
         (OwnOptionTab.Interface, "Screenshots", new[]
         {
