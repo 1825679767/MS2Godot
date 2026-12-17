@@ -126,7 +126,8 @@ public sealed class SlotWorld
     /// (FUN_14176a8c0 :3168-3178). Unfed: in the air, no ground.</summary>
     public Func<bool> Grounded = () => false;
     public Func<float> GroundDistance = () => float.PositiveInfinity;
-    /// <summary>WorldService::FindPetByKind finds the player's pet near them.</summary>
+    /// <summary>WorldService::FindPetByKind (worldservice_1.cpp:6555) finds a field pet the player tames within its trap
+    /// distance (TamingBarController.InTrapArea).</summary>
     public bool PetNearby;
     /// <summary>FUN_14165f150 and the held item's FUN_14053dc90: the skill of the held item, 0 without one.</summary>
     public int HeldItemSkill;

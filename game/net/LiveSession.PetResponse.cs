@@ -84,10 +84,6 @@ public partial class LiveSession
         return (id, at, remote.NpcInBattle(id), ownPetRow.Row);
     }
 
-    /// <summary>WorldService::FindPetByKind (worldservice_1.cpp:6555) with the own object id: the own pet is in the field.
-    /// STILL-OPEN: the client also skips a pet whose FUN_140f4a450 value is above its FUN_140b11020 one (a range).</summary>
-    public bool OwnPetInField => Me.PetObjectId != 0 && (remote?.HasNpc(Me.PetObjectId) ?? false);
-
     /// <summary>The own pet is in the field and in its idle state (StateIdlePet, state 1): the state whose vfunc_3
     /// (stateidle.cpp:812-822) runs CPet::FUN_140b11180, the auto potion (<see cref="Ms2.Ui.Items.PetAutoPotion"/>).</summary>
     public bool OwnPetIdles => Me.PetObjectId != 0 && (remote?.NpcState(Me.PetObjectId) ?? 0) == 1;

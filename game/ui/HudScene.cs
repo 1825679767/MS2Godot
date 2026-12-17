@@ -6930,13 +6930,13 @@ public partial class HudScene : Node, IUiStageHost
     }
 
     /// <summary>The gate inputs of FUN_14176a8c0 that change without a field change: the held object's skill (0x21), the instance
-    /// type (DAT_143ab287c, 0x20) and the own pet in the field (0x1d). A world kept across checks (the compact tab's, the own
+    /// type (DAT_143ab287c, 0x20) and a pet the local player tames in its trap area (0x1d). A world kept across checks (the compact tab's, the own
     /// skill state's poll and hold) takes them again at each check, as the client reads them there. 0 B.</summary>
     void SlotWorldLive(Ms2.Ui.Skills.SlotWorld world, Ms2Godot.Net.LiveSession live)
     {
         world.HeldItemSkill = HeldItemSkillOf(live);
         world.GameMode = live?.CurrentEntry?.InstanceType ?? 0;
-        world.PetNearby = live?.OwnPetInField == true;
+        world.PetNearby = live != null && Ms2Godot.Net.LiveTamingBars.Live?.TamingPetInTrapArea() == true;
     }
 
     Func<uint, bool> slotSkillUseDisabled;     // the slot worlds' own-buff checks, made once (they read ownBuffs at the call)
