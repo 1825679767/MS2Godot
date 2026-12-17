@@ -44,23 +44,23 @@ public class RenderFilterOptionsTests
     }
 
     [Test]
-    public void ExperimentalPageSurfacesAnisotropicScreenAaAndFsrSharpnessWithDefaults()
+    public void GraphicsTabSurfacesAnisotropicScreenAaAndFsrSharpnessWithDefaults()
     {
         var store = new MemStore();
-        var page = new ExperimentalOptionPage(store);
         var host = new MiniHost();
         var d = new GameOptionDialog(host);
-        d.AddOwnPage(page);
+        d.AddOwnPage(new ExperimentalOptionPage(store));
         d.OnLoadComplete();
-        d.Call("OnOpenTab", 13);
-        d.Call("OnTabInit", 13);
+        var gfx = d.ExtrasOf(OwnOptionTab.Graphics);
+        d.Call("OnOpenTab", 6);
+        d.Call("OnTabInit", 6);
 
-        Assert.That(page.Has("anisotropic"), Is.True);
-        Assert.That(page.Has("screen_aa"), Is.True);
-        Assert.That(page.Has("fsr_sharpness"), Is.True);
-        Assert.That(page.IntValue("anisotropic"), Is.EqualTo(4));
-        Assert.That(page.IntValue("screen_aa"), Is.EqualTo(0));
-        Assert.That(page.IntValue("fsr_sharpness"), Is.EqualTo(2));
+        Assert.That(gfx.Has("anisotropic"), Is.True);
+        Assert.That(gfx.Has("screen_aa"), Is.True);
+        Assert.That(gfx.Has("fsr_sharpness"), Is.True);
+        Assert.That(gfx.IntValue("anisotropic"), Is.EqualTo(4));
+        Assert.That(gfx.IntValue("screen_aa"), Is.EqualTo(0));
+        Assert.That(gfx.IntValue("fsr_sharpness"), Is.EqualTo(2));
         Assert.That(host.T.SelectedIndex["m_anisotropic"], Is.EqualTo(2)); // 4x
         Assert.That(host.T.SelectedIndex["m_screenAa"], Is.EqualTo(0));    // Off
         Assert.That(host.T.Text[ExperimentalOptionPage.ValueName("m_fsrSharpness")], Is.EqualTo("0.2"));

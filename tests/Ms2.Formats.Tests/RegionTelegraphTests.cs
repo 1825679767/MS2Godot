@@ -182,8 +182,8 @@ public class RegionTelegraphTests
         Assert.That(opt.Note, Does.EndWith("Applies at once."));
 
         var store = new FakeStore();
-        var page = new ExperimentalOptionPage(store);
-        Assert.That(page.Value("aoe_telegraph_projection"), Is.False);
+        var slice = new OwnOptionSlice(OwnOptionTab.Battle, store);
+        Assert.That(slice.Value("aoe_telegraph_projection"), Is.False);
     }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]

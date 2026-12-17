@@ -181,16 +181,16 @@ public sealed class SettingsArchiveTests
     }
 
     [Test]
-    public void ExperimentalOptionPageDispatchesBackupButtonActions()
+    public void InterfaceTabDispatchesBackupButtonActions()
     {
         var store = new ActionStore();
-        var page = new ExperimentalOptionPage(store);
-        Assert.That(page.Rows.Any(r => r.Kind == OwnRowKind.Button && r.Name == "m_exportSettings"), Is.True);
-        Assert.That(page.Rows.Any(r => r.Kind == OwnRowKind.Button && r.Name == "m_importSettings"), Is.True);
+        var slice = new OwnOptionSlice(OwnOptionTab.Interface, store);
+        Assert.That(slice.Rows.Any(r => r.Kind == OwnRowKind.Button && r.Name == "m_exportSettings"), Is.True);
+        Assert.That(slice.Rows.Any(r => r.Kind == OwnRowKind.Button && r.Name == "m_importSettings"), Is.True);
 
-        Assert.That(page.OnMovieCall("OnOwnAction", new object[] { "m_exportSettings" }), Is.EqualTo(1));
-        Assert.That(page.OnMovieCall("OnOwnAction", new object[] { "m_importSettings" }), Is.EqualTo(1));
-        Assert.That(page.OnMovieCall("OnOwnAction", new object[] { "m_unknown" }), Is.EqualTo(0));
+        Assert.That(slice.OnMovieCall("OnOwnAction", new object[] { "m_exportSettings" }), Is.EqualTo(1));
+        Assert.That(slice.OnMovieCall("OnOwnAction", new object[] { "m_importSettings" }), Is.EqualTo(1));
+        Assert.That(slice.OnMovieCall("OnOwnAction", new object[] { "m_unknown" }), Is.EqualTo(0));
         Assert.That(store.Invoked, Is.EqualTo(new[] { "export_settings", "import_settings" }));
     }
 

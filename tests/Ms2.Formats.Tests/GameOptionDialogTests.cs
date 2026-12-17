@@ -241,24 +241,29 @@ public class GameOptionDialogTests
         Assert.Throws<ArgumentException>(() => d.AddOwnPage(new OptionPage(14, 14)));
     }
 
-    /// <summary>The Experimental page fills its check boxes from the store, greys a locked row with the reason, stores
-    /// only the changed free rows on OK, drops changes on Cancel and resets the free rows to off.</summary>
+    /// <summary>Port-added options on Graphics and Experimental fill from the store, grey locked rows with their
+    /// reason, store only changed free rows on OK, drop changes on Cancel and reset unlocked rows to defaults.</summary>
     [Test]
     public void ExperimentalPageFillsSavesDropsAndResets()
     {
         var store = new Store { Values = { ["rt_ao"] = true, ["path_tracing"] = true }, Locks = { ["path_tracing"] = "Set by the environment (MS2_PATH_TRACING)." } };
         var (d, h, page, _) = OpenWithOwn(13, store);
+        var gfx = d.ExtrasOf(OwnOptionTab.Graphics);
         var t = h.T;
-        d.Call("OnOpenTab", 13);
-        d.Call("OnTabInit", 13);
+        d.Call("OnOpenTab", 6);
+        d.Call("OnTabInit", 6);
         Assert.That(t.Selected["m_dayNight"], Is.False);
         Assert.That(t.Selected["m_rtAo"], Is.True);
-        Assert.That(t.Selected["m_pathTracing"], Is.True);
-        Assert.That(t.Enabled["m_pathTracing"], Is.False);
         Assert.That(t.Enabled["m_dayNight"], Is.True);
-        Assert.That(t.Text["m_pathTracingNote"], Is.EqualTo("Set by the environment (MS2_PATH_TRACING)."));
         Assert.That(t.Text["m_rtShadowsNote"], Does.EndWith("Applies on the next map."));
         Assert.That(t.Text["m_dayNightNote"], Does.EndWith("Applies on the next map."));
+
+        d.Call("OnOpenTab", 13);
+        d.Call("OnTabInit", 13);
+        Assert.That(t.Selected["m_pathTracing"], Is.True);
+        Assert.That(t.Enabled["m_pathTracing"], Is.False);
+        Assert.That(t.Text["m_pathTracingNote"], Is.EqualTo("Set by the environment (MS2_PATH_TRACING)."));
+
         foreach (var o in ExperimentalOptionPage.Options)
             Assert.That(o.Note, Does.EndWith(o.Key switch
             {
@@ -275,15 +280,16 @@ public class GameOptionDialogTests
                 _ => "Applies on the next map.",
             }), o.Key);
 
-        // Cancel
+        // Cancel on Graphics
+        d.Call("OnOpenTab", 6);
         t.Selected["m_dayNight"] = true;
         t.Selected["m_pathTracing"] = false;   // greyed: not read back
         d.Call("OnCloseTab");
         Assert.That(d.IsNoPageChanged(), Is.False);
         d.DropAllChanges();
-        Assert.That(page.Value("day_night"), Is.False);
+        Assert.That(gfx.Value("day_night"), Is.False);
         Assert.That(store.Saves, Is.Empty);
-        d.Call("OnOpenTab", 13);   // the page shows the stored values again
+        d.Call("OnOpenTab", 6);   // the page shows the stored values again
         Assert.That(t.Selected["m_dayNight"], Is.False);
         Assert.That(d.IsNoPageChanged(), Is.True);
 
@@ -295,12 +301,12 @@ public class GameOptionDialogTests
         Assert.That(page.Value("path_tracing"), Is.True);
         Assert.That(d.IsNoPageChanged(), Is.True);
 
-        // Reset this page, then OK
+        // Reset this page (Graphics), then OK; locked path_tracing on Experimental stays untouched
         store.Saves.Clear();
         d.ResetPages(1);
         Assert.That(t.Selected["m_dayNight"], Is.False);
         Assert.That(t.Selected["m_rtAo"], Is.False);
-        Assert.That(t.Selected["m_pathTracing"], Is.True);
+        Assert.That(page.Value("path_tracing"), Is.True);
         d.Call("OnSave");
         Assert.That(store.Saves, Is.EquivalentTo(new[] { "day_night=False", "rt_ao=False" }));
 
@@ -308,7 +314,7 @@ public class GameOptionDialogTests
         int reads = store.Reads;
         store.Values["rt_shadows"] = true;
         d.OnLoadComplete();
-        d.Call("OnOpenTab", 13);
+        d.Call("OnOpenTab", 6);
         Assert.That(store.Reads, Is.GreaterThan(reads));
         Assert.That(t.Selected["m_rtShadows"], Is.True);
     }
@@ -319,7 +325,7 @@ public class GameOptionDialogTests
     public void ExperimentalPageLeavesHiddenChoicesOut()
     {
         string[] rr = { "pt_ray_reconstruction", "pt_rr_upscale" };
-        var store = new Store { Values = { ["pt_ray_reconstruction"] = true, ["rt_ao"] = true } };
+        var store = new Store { Values = { ["pt_ray_reconstruction"] = true, ["pt_effect_glow"] = true } };
         foreach (var k in rr) store.Hidden.Add(k);
         var (d, h, page, _) = OpenWithOwn(13, store);
         var full = new ExperimentalOptionPage(new Store());
@@ -328,22 +334,22 @@ public class GameOptionDialogTests
         Assert.That(fullNames, Does.Contain("m_ptRayReconstruction").And.Contain("m_ptRrUpscaleNote"));
         Assert.That(names, Is.EqualTo(fullNames.Where(n => !n.StartsWith("m_ptR")).ToList()));
         Assert.That(page.Has("pt_ray_reconstruction"), Is.False);
-        Assert.That(page.Has("rt_ao"), Is.True);
+        Assert.That(page.Has("pt_effect_glow"), Is.True);
 
         var t = h.T;
         d.Call("OnOpenTab", 13);
         d.Call("OnTabInit", 13);
         Assert.That(t.Selected.Keys, Has.None.StartsWith("m_ptR"));
-        Assert.That(t.Selected["m_rtAo"], Is.True);
+        Assert.That(t.Selected["m_ptEffectGlow"], Is.True);
         Assert.That(page.Value("pt_ray_reconstruction"), Is.False);
         t.Selected["m_ptRayReconstruction"] = false;   // no such control: never read back
         d.ResetPages(1);
         d.Call("OnSave");
-        Assert.That(store.Saves, Is.EqualTo(new[] { "rt_ao=False" }));
+        Assert.That(store.Saves, Is.EqualTo(new[] { "pt_effect_glow=False" }));
         Assert.That(store.Values["pt_ray_reconstruction"], Is.True);
     }
 
-    /// <summary>The Experimental page's HDR toggle and peak/paper-white sliders fill, snap, save, drop on Cancel,
+    /// <summary>The Graphics tab's HDR monitor toggle and peak/paper-white sliders fill, snap, save, drop on Cancel,
     /// respect locks and reset to defaults.</summary>
     [Test]
     public void ExperimentalPageHdrSlidersFillSaveDropAndReset()
@@ -354,10 +360,11 @@ public class GameOptionDialogTests
             Numbers = { ["hdr_peak_nits"] = 1400f, ["hdr_paper_white_nits"] = 250f },
             Locks = { ["hdr_paper_white_nits"] = "Set by the environment (MS2_HDR_PAPER_WHITE_NITS)." },
         };
-        var (d, h, page, _) = OpenWithOwn(13, store);
+        var (d, h, _, _) = OpenWithOwn(13, store);
+        var gfx = d.ExtrasOf(OwnOptionTab.Graphics);
         var t = h.T;
-        d.Call("OnOpenTab", 13);
-        d.Call("OnTabInit", 13);
+        d.Call("OnOpenTab", 6);
+        d.Call("OnTabInit", 6);
         Assert.That(t.Selected["m_hdrOutput"], Is.True);
         Assert.That(t.Values["m_hdrPeakNits"], Is.EqualTo(1400f));
         Assert.That(t.Values["m_hdrPaperWhiteNits"], Is.EqualTo(250f));
@@ -380,17 +387,17 @@ public class GameOptionDialogTests
         d.Call("OnCloseTab");
         Assert.That(d.IsNoPageChanged(), Is.False);
         d.DropAllChanges();
-        Assert.That(page.SliderValue("hdr_peak_nits"), Is.EqualTo(1400f));
+        Assert.That(gfx.SliderValue("hdr_peak_nits"), Is.EqualTo(1400f));
         Assert.That(store.NumberSaves, Is.Empty);
 
         // Save snaps and persists free slider only
-        d.Call("OnOpenTab", 13);
+        d.Call("OnOpenTab", 6);
         t.Values["m_hdrPeakNits"] = 1626f;   // snaps to 1650 (step 50)
         t.Values["m_hdrPaperWhiteNits"] = 120f;
         d.Call("OnSave");
         Assert.That(store.NumberSaves, Is.EqualTo(new[] { "hdr_peak_nits=1650" }));
-        Assert.That(page.SliderValue("hdr_peak_nits"), Is.EqualTo(1650f));
-        Assert.That(page.SliderValue("hdr_paper_white_nits"), Is.EqualTo(250f));
+        Assert.That(gfx.SliderValue("hdr_peak_nits"), Is.EqualTo(1650f));
+        Assert.That(gfx.SliderValue("hdr_paper_white_nits"), Is.EqualTo(250f));
 
         // Reset restores free slider to default (1000), leaves locked slider at 250
         store.NumberSaves.Clear();
@@ -405,7 +412,7 @@ public class GameOptionDialogTests
     }
 
     /// <summary>The client's Graphics page HDR option (GameOption displayHdr: bloom/glow + light dimmer) and the
-    /// Experimental page's HDR monitor output toggle are completely independent across all four combinations.</summary>
+    /// Graphics tab's HDR monitor output toggle are completely independent across all four combinations.</summary>
     [TestCase(false, true)]
     [TestCase(true, false)]
     [TestCase(true, true)]
@@ -413,28 +420,24 @@ public class GameOptionDialogTests
     public void GraphicHdrAndExperimentalHdrMonitorOutputAreIndependent(bool graphicHdr, bool monitorHdr)
     {
         var store = new Store { Values = { ["hdr_output"] = !monitorHdr } };
-        var (d, h, page, _) = OpenWithOwn(13, store);
+        var (d, h, _, _) = OpenWithOwn(13, store);
+        var gfx = d.ExtrasOf(OwnOptionTab.Graphics);
         h.Opt.GraphicOption.DisplayHdr = !graphicHdr;
         d.OnLoadComplete();
 
-        // Set Graphics -> m_hdr
+        // Set Graphics -> m_hdr and m_hdrOutput on the same tab
         d.Call("OnOpenTab", 6);
         d.Call("OnTabInit", 6);
         h.T.Selected["m_hdr"] = graphicHdr;
-        d.Call("OnCloseTab");
-
-        // Set Experimental -> m_hdrOutput
-        d.Call("OnOpenTab", 13);
-        d.Call("OnTabInit", 13);
         h.T.Selected["m_hdrOutput"] = monitorHdr;
         d.Call("OnSave");
 
         Assert.That(h.Opt.GraphicOption.DisplayHdr, Is.EqualTo(graphicHdr), "GameOption displayHdr reflects Graphics m_hdr only");
-        Assert.That(store.Values["hdr_output"], Is.EqualTo(monitorHdr), "settings.cfg hdr_output reflects Experimental toggle only");
-        Assert.That(page.Value("hdr_output"), Is.EqualTo(monitorHdr));
+        Assert.That(store.Values["hdr_output"], Is.EqualTo(monitorHdr), "settings.cfg hdr_output reflects HDR monitor output toggle only");
+        Assert.That(gfx.Value("hdr_output"), Is.EqualTo(monitorHdr));
     }
 
-    /// <summary>Dropdown choices on the Experimental page fill, save changed values only, drop changes on Cancel,
+    /// <summary>Accessibility dropdown choices on the Interface tab fill, save changed values only, drop changes on Cancel,
     /// reset to defaults, and grey with their reason when locked (e.g. TTS unavailable).</summary>
     [Test]
     public void ExperimentalPageChoicesFillSaveCancelResetAndLock()
@@ -448,10 +451,11 @@ public class GameOptionDialogTests
             },
             ChoiceValues = { ["tts_voice"] = "auto", ["tts_rate"] = "1.0" },
         };
-        var (d, h, page, _) = OpenWithOwn(13, store);
+        var (d, h, _, _) = OpenWithOwn(13, store);
+        var iface = d.ExtrasOf(OwnOptionTab.Interface);
         var t = h.T;
-        d.Call("OnOpenTab", 13);
-        d.Call("OnTabInit", 13);
+        d.Call("OnOpenTab", 2);
+        d.Call("OnTabInit", 2);
         Assert.That(t.Index["m_ttsVoice"], Is.EqualTo(0));
         Assert.That(t.Index["m_ttsRate"], Is.EqualTo(1));
         Assert.That(t.Enabled["m_ttsVoice"], Is.True);
@@ -462,11 +466,11 @@ public class GameOptionDialogTests
         d.Call("OnCloseTab");
         Assert.That(d.IsNoPageChanged(), Is.False);
         d.DropAllChanges();
-        Assert.That(page.ChoiceStringValue("tts_rate"), Is.EqualTo("1.0"));
+        Assert.That(iface.ChoiceStringValue("tts_rate"), Is.EqualTo("1.0"));
         Assert.That(store.Saves, Is.Empty);
 
         // OK saves changed dropdown choices
-        d.Call("OnOpenTab", 13);
+        d.Call("OnOpenTab", 2);
         t.Index["m_ttsVoice"] = 2;
         t.Index["m_ttsRate"] = 2;
         d.Call("OnSave");
@@ -490,28 +494,29 @@ public class GameOptionDialogTests
             },
         };
         var (d2, h2, _, _) = OpenWithOwn(13, locked);
-        d2.Call("OnOpenTab", 13);
-        d2.Call("OnTabInit", 13);
+        d2.Call("OnOpenTab", 2);
+        d2.Call("OnTabInit", 2);
         Assert.That(h2.T.Enabled["m_tts"], Is.False);
         Assert.That(h2.T.Enabled["m_ttsVoice"], Is.False);
         Assert.That(h2.T.Text["m_ttsNote"], Is.EqualTo("No system text-to-speech voices found."));
         Assert.That(h2.T.Text["m_ttsVoiceNote"], Is.EqualTo("No system text-to-speech voices found."));
     }
 
-    /// <summary>The Discord Rich Presence rows live on the Experimental page, default to off, and when locked
+    /// <summary>The Discord Rich Presence rows live on the Community tab, default to off, and when locked
     /// (empty application ID) stay greyed with the reason and are not written on OK.</summary>
     [Test]
     public void ExperimentalPageDiscordRowsRespectLockAndSave()
     {
         const string noAppId = "Needs [discord] app_id in settings.cfg.";
         var store = new Store { Locks = { ["discord_presence"] = noAppId } };
-        var (d, h, page, _) = OpenWithOwn(13, store);
+        var (d, h, _, _) = OpenWithOwn(13, store);
+        var comm = d.ExtrasOf(OwnOptionTab.Community);
         var t = h.T;
-        d.Call("OnOpenTab", 13);
-        d.Call("OnTabInit", 13);
+        d.Call("OnOpenTab", 5);
+        d.Call("OnTabInit", 5);
 
-        Assert.That(page.Has("discord_presence"), Is.True);
-        Assert.That(page.Has("discord_hide_map"), Is.True);
+        Assert.That(comm.Has("discord_presence"), Is.True);
+        Assert.That(comm.Has("discord_hide_map"), Is.True);
         Assert.That(t.Selected["m_discordPresence"], Is.False);
         Assert.That(t.Selected["m_discordHideMap"], Is.False);
         Assert.That(t.Enabled["m_discordPresence"], Is.False);
@@ -522,24 +527,25 @@ public class GameOptionDialogTests
         t.Selected["m_discordHideMap"] = true;
         d.Call("OnSave");
         Assert.That(store.Saves, Is.EqualTo(new[] { "discord_hide_map=True" }));
-        Assert.That(page.Value("discord_presence"), Is.False);
-        Assert.That(page.Value("discord_hide_map"), Is.True);
+        Assert.That(comm.Value("discord_presence"), Is.False);
+        Assert.That(comm.Value("discord_hide_map"), Is.True);
     }
 
     [Test]
     public void ExperimentalPageIncludesLosslessPngScreenshotOptionDefaultOff()
     {
         var store = new Store();
-        var (d, h, page, _) = OpenWithOwn(13, store);
-        d.Call("OnOpenTab", 13);
-        d.Call("OnTabInit", 13);
-        Assert.That(page.Has("screenshot_png"), Is.True);
-        Assert.That(page.Value("screenshot_png"), Is.False, "default is JPEG (off)");
+        var (d, h, _, _) = OpenWithOwn(13, store);
+        var iface = d.ExtrasOf(OwnOptionTab.Interface);
+        d.Call("OnOpenTab", 2);
+        d.Call("OnTabInit", 2);
+        Assert.That(iface.Has("screenshot_png"), Is.True);
+        Assert.That(iface.Value("screenshot_png"), Is.False, "default is JPEG (off)");
         Assert.That(h.T.Selected["m_screenshotPng"], Is.False);
         h.T.Selected["m_screenshotPng"] = true;
         d.Call("OnSave");
         Assert.That(store.Saves, Is.EqualTo(new[] { "screenshot_png=True" }));
-        Assert.That(page.Value("screenshot_png"), Is.True);
+        Assert.That(iface.Value("screenshot_png"), Is.True);
         store.Saves.Clear();
         d.ResetPages(1);
         d.Call("OnSave");
@@ -550,17 +556,18 @@ public class GameOptionDialogTests
     public void ExperimentalPageIncludesOriginalHitShakeInCombatGroupDefaultOff()
     {
         var store = new Store();
-        var (d, h, page, _) = OpenWithOwn(13, store);
-        d.Call("OnOpenTab", 13);
-        d.Call("OnTabInit", 13);
+        var (d, h, _, _) = OpenWithOwn(13, store);
+        var battle = d.ExtrasOf(OwnOptionTab.Battle);
+        d.Call("OnOpenTab", 4);
+        d.Call("OnTabInit", 4);
         Assert.That(ExperimentalOptionPage.Sections.Any(s => s.Header == "Combat" && s.Options.Any(o => o.Key == "original_hit_shake")), Is.True);
-        Assert.That(page.Has("original_hit_shake"), Is.True);
-        Assert.That(page.Value("original_hit_shake"), Is.False, "default off = framerate-independent damped shake on");
+        Assert.That(battle.Has("original_hit_shake"), Is.True);
+        Assert.That(battle.Value("original_hit_shake"), Is.False, "default off = framerate-independent damped shake on");
         Assert.That(h.T.Selected["m_originalHitShake"], Is.False);
         h.T.Selected["m_originalHitShake"] = true;
         d.Call("OnSave");
         Assert.That(store.Saves, Is.EqualTo(new[] { "original_hit_shake=True" }));
-        Assert.That(page.Value("original_hit_shake"), Is.True);
+        Assert.That(battle.Value("original_hit_shake"), Is.True);
         store.Saves.Clear();
         d.ResetPages(1);
         d.Call("OnSave");
@@ -571,17 +578,18 @@ public class GameOptionDialogTests
     public void ExperimentalPageIncludesInstantHitFeedbackInCombatGroupDefaultOff()
     {
         var store = new Store();
-        var (d, h, page, _) = OpenWithOwn(13, store);
-        d.Call("OnOpenTab", 13);
-        d.Call("OnTabInit", 13);
+        var (d, h, _, _) = OpenWithOwn(13, store);
+        var battle = d.ExtrasOf(OwnOptionTab.Battle);
+        d.Call("OnOpenTab", 4);
+        d.Call("OnTabInit", 4);
         Assert.That(ExperimentalOptionPage.Sections.Any(s => s.Header == "Combat" && s.Options.Any(o => o.Key == "instant_hit_feedback")), Is.True);
-        Assert.That(page.Has("instant_hit_feedback"), Is.True);
-        Assert.That(page.Value("instant_hit_feedback"), Is.False, "default off = the hit feedback waits for the server's reply, as in the original");
+        Assert.That(battle.Has("instant_hit_feedback"), Is.True);
+        Assert.That(battle.Value("instant_hit_feedback"), Is.False, "default off = the hit feedback waits for the server's reply, as in the original");
         Assert.That(h.T.Selected["m_instantHitFeedback"], Is.False);
         h.T.Selected["m_instantHitFeedback"] = true;
         d.Call("OnSave");
         Assert.That(store.Saves, Is.EqualTo(new[] { "instant_hit_feedback=True" }));
-        Assert.That(page.Value("instant_hit_feedback"), Is.True);
+        Assert.That(battle.Value("instant_hit_feedback"), Is.True);
         store.Saves.Clear();
         d.ResetPages(1);
         d.Call("OnSave");
@@ -592,17 +600,18 @@ public class GameOptionDialogTests
     public void ExperimentalPageIncludesCombatQuickslotCuesOptionDefaultOff()
     {
         var store = new Store();
-        var (d, h, page, _) = OpenWithOwn(13, store);
-        d.Call("OnOpenTab", 13);
-        d.Call("OnTabInit", 13);
-        Assert.That(page.Has(CombatOptions.QuickslotUnusableCuesKey), Is.True);
-        Assert.That(page.Value(CombatOptions.QuickslotUnusableCuesKey), Is.False, "default is original flat gray");
+        var (d, h, _, _) = OpenWithOwn(13, store);
+        var battle = d.ExtrasOf(OwnOptionTab.Battle);
+        d.Call("OnOpenTab", 4);
+        d.Call("OnTabInit", 4);
+        Assert.That(battle.Has(CombatOptions.QuickslotUnusableCuesKey), Is.True);
+        Assert.That(battle.Value(CombatOptions.QuickslotUnusableCuesKey), Is.False, "default is original flat gray");
         Assert.That(h.T.Selected["m_quickslotUnusableCues"], Is.False);
-        Assert.That(page.Rows.Any(r => r.Kind == OwnRowKind.Header && r.Text == "Combat"), Is.True);
+        Assert.That(battle.Rows.Any(r => r.Kind == OwnRowKind.Header && r.Text == "Combat"), Is.True);
         h.T.Selected["m_quickslotUnusableCues"] = true;
         d.Call("OnSave");
         Assert.That(store.Saves, Is.EqualTo(new[] { $"{CombatOptions.QuickslotUnusableCuesKey}=True" }));
-        Assert.That(page.Value(CombatOptions.QuickslotUnusableCuesKey), Is.True);
+        Assert.That(battle.Value(CombatOptions.QuickslotUnusableCuesKey), Is.True);
     }
 
     static (GameOptionDialog, FakeHost) Open(FakeHost h = null)
@@ -1938,24 +1947,24 @@ public class GameOptionDialogTests
     }
 
     [Test]
-    public void DisconnectedSavedMonitorKeepsExperimentalPageCleanOnOpen()
+    public void DisconnectedSavedMonitorKeepsGraphicsTabCleanOnOpen()
     {
         var store = new DisconnectedMonitorStore { Monitor = 1 };
         var h = new FakeHost { OwnTabIndex = 13 };
         var d = new GameOptionDialog(h);
-        var page = new ExperimentalOptionPage(store);
-        d.AddOwnPage(page);
+        d.AddOwnPage(new ExperimentalOptionPage(store));
         d.OnLoadComplete();
-        d.Call("OnOpenTab", 13);
-        d.Call("OnTabInit", 13);
-        Assert.That(d.IsNoPageChanged(), Is.True, "opening Experimental with a disconnected saved monitor must not mark the page dirty");
-        Assert.That(page.HasChanges(), Is.Zero);
+        var gfx = d.ExtrasOf(OwnOptionTab.Graphics);
+        d.Call("OnOpenTab", 6);
+        d.Call("OnTabInit", 6);
+        Assert.That(d.IsNoPageChanged(), Is.True, "opening Graphics with a disconnected saved monitor must not mark the page dirty");
+        Assert.That(gfx.HasChanges(), Is.Zero);
         Assert.That(h.T.GetSelectedItemIndex("m_monitor"), Is.EqualTo(1), "disconnected saved monitor remains selected");
 
         // Explicitly switching to Primary (row 0 -> Index -1) marks the page dirty and saves -1.
         h.T.SetSelectedIndex("m_monitor", 0);
         Assert.That(d.IsNoPageChanged(), Is.False);
-        Assert.That(page.HasChanges(), Is.EqualTo(1));
+        Assert.That(gfx.HasChanges(), Is.EqualTo(1));
         d.Call("OnSave");
         Assert.That(store.Saved, Is.EqualTo(new[] { "monitor=-1" }));
         Assert.That(store.Monitor, Is.EqualTo(MonitorChoice.Primary));
@@ -2094,20 +2103,339 @@ public class GameOptionDialogTests
         var page = new ExperimentalOptionPage(store);
         d.AddOwnPage(page);
         d.OnLoadComplete();
-        // Opening the dialog (default Graphics tab) must not touch Experimental tab Shown/Choices or layout.
-        Assert.That(store.ShownCalls, Is.Zero, "Shown is not queried before Experimental tab is opened");
-        Assert.That(store.ChoicesCalls, Is.Zero, "dynamic Choices (monitor list) is not queried before Experimental tab is opened");
+        // Opening the dialog must not touch any tab's Shown/Choices or layout before that tab is opened.
+        Assert.That(store.ShownCalls, Is.Zero, "Shown is not queried before a tab is opened");
+        Assert.That(store.ChoicesCalls, Is.Zero, "dynamic Choices (monitor list) is not queried before Graphics is opened");
         Assert.That(page.HasChanges(), Is.Zero);
-        Assert.That(store.ShownCalls, Is.Zero, "HasChanges on unopened Experimental tab does not trigger layout");
+        Assert.That(d.ExtrasOf(OwnOptionTab.Graphics).HasChanges(), Is.Zero);
+        Assert.That(store.ShownCalls, Is.Zero, "HasChanges on unopened tabs does not trigger layout");
 
-        // Accessing Rows or opening the Experimental tab builds the layout and queries the store once.
+        // Accessing Experimental Rows queries only Experimental's keys (never Graphics' monitor list).
         Assert.That(page.Rows.Count, Is.GreaterThan(0));
-        Assert.That(store.ShownCalls, Is.GreaterThan(0));
+        Assert.That(store.ShownCalls, Is.EqualTo(4), "Experimental queries Shown only for its 4 path-tracing keys");
+        Assert.That(store.ChoicesCalls, Is.Zero, "opening Experimental never enumerates monitors");
+        int shownAfterExp = store.ShownCalls;
+        Assert.That(page.Has("path_tracing"), Is.True);
+        Assert.That(store.ShownCalls, Is.EqualTo(shownAfterExp), "Experimental layout is cached after first build");
+
+        // Accessing Graphics Rows queries Graphics' keys including dynamic monitor Choices once.
+        var gfx = d.ExtrasOf(OwnOptionTab.Graphics);
+        Assert.That(gfx.Rows.Count, Is.GreaterThan(0));
+        Assert.That(store.ChoicesCalls, Is.EqualTo(1), "Graphics queries dynamic monitor Choices once");
+        int shownAfterGfx = store.ShownCalls;
+        Assert.That(gfx.Has("day_night"), Is.True);
+        Assert.That(store.ShownCalls, Is.EqualTo(shownAfterGfx), "Graphics layout is cached after first build");
         Assert.That(store.ChoicesCalls, Is.EqualTo(1));
-        int shownAfterFirst = store.ShownCalls;
-        int choicesAfterFirst = store.ChoicesCalls;
-        Assert.That(page.Has("instant_hit_feedback"), Is.True);
-        Assert.That(store.ShownCalls, Is.EqualTo(shownAfterFirst), "layout is cached after first build");
-        Assert.That(store.ChoicesCalls, Is.EqualTo(choicesAfterFirst));
+    }
+
+    sealed class FullTabStore : IExperimentalStore
+    {
+        public readonly Dictionary<string, bool> Bools = new();
+        public readonly Dictionary<string, int> Ints = new();
+        public readonly Dictionary<string, float> Numbers = new();
+        public readonly Dictionary<string, int> ChoiceInts = new();
+        public readonly Dictionary<string, string> ChoiceStrings = new();
+        public readonly Dictionary<string, string> Locks = new();
+        public readonly HashSet<string> Hidden = new();
+        public readonly List<string> Saves = new();
+        public readonly List<string> Actions = new();
+
+        public bool Shown(string key) => !Hidden.Contains(key);
+
+        public bool Get(string key) => Bools.TryGetValue(key, out var v) ? v : ExperimentalOptionPage.DefaultOf(key);
+        public int GetInt(string key) => Ints.TryGetValue(key, out var v) ? v : ExperimentalOptionPage.DefaultInt(key);
+        public float GetNumber(string key) => Numbers.TryGetValue(key, out var v) ? v : ExperimentalOptionPage.DefaultNumber(key);
+        public string Lock(string key) => Locks.GetValueOrDefault(key);
+        public IReadOnlyList<(string Label, int Index)> Choices(string key) => key == "monitor"
+            ? MonitorChoice.BuildRows(new[] { new MonitorInfo(0, 1920, 1080, true), new MonitorInfo(1, 2560, 1440, false) })
+            : null;
+        public int GetChoice(string key) => ChoiceInts.TryGetValue(key, out var v) ? v : (key == "monitor" ? MonitorChoice.Primary : 0);
+        public string GetChoiceValue(string key) => ChoiceStrings.GetValueOrDefault(key) ?? "";
+        public IReadOnlyList<(string Value, string Label)> ChoicesOf(string key) => key switch
+        {
+            "tts_voice" => new[] { ("auto", "Auto"), ("v1", "Voice 1") },
+            "tts_rate" => new[] { ("0.75", "0.75x"), ("1.0", "1.0x"), ("1.5", "1.5x") },
+            "text_size" => new[] { ("100", "100%"), ("125", "125%") },
+            _ => Array.Empty<(string, string)>(),
+        };
+        public void Save(IReadOnlyList<KeyValuePair<string, bool>> values) { foreach (var (k, v) in values) { Bools[k] = v; Saves.Add($"{k}={v}"); } }
+        public void SaveInts(IReadOnlyList<KeyValuePair<string, int>> values) { foreach (var (k, v) in values) { Ints[k] = v; Saves.Add($"{k}={v}"); } }
+        public void SaveNumbers(IReadOnlyList<KeyValuePair<string, float>> values) { foreach (var (k, v) in values) { Numbers[k] = v; Saves.Add($"{k}={v:0}"); } }
+        public void SaveChoices(IReadOnlyList<KeyValuePair<string, int>> values) { foreach (var (k, v) in values) { ChoiceInts[k] = v; Saves.Add($"{k}={v}"); } }
+        public void SaveChoiceValues(IReadOnlyList<KeyValuePair<string, string>> values) { foreach (var (k, v) in values) { ChoiceStrings[k] = v; Saves.Add($"{k}={v}"); } }
+        public void InvokeAction(string key) => Actions.Add(key);
+    }
+
+    /// <summary>Every port-added setting and action key is shown on exactly one target tab (never missing, never
+    /// duplicated), with the target section headers in order on each tab.</summary>
+    [Test]
+    public void EveryPortAddedKeyAppearsOnExactlyOneTargetTab()
+    {
+        var store = new FullTabStore();
+        var h = new FakeHost { OwnTabIndex = 13 };
+        var d = new GameOptionDialog(h);
+        d.AddOwnPage(new ExperimentalOptionPage(store));
+        d.OnLoadComplete();
+
+        var expectedTabs = new Dictionary<string, OwnOptionTab>
+        {
+            // Graphics
+            ["frame_limit"] = OwnOptionTab.Graphics,
+            ["bg_frame_limit_on"] = OwnOptionTab.Graphics,
+            ["bg_frame_limit"] = OwnOptionTab.Graphics,
+            ["fsr"] = OwnOptionTab.Graphics,
+            ["fsr_sharpness"] = OwnOptionTab.Graphics,
+            ["anisotropic"] = OwnOptionTab.Graphics,
+            ["screen_aa"] = OwnOptionTab.Graphics,
+            ["view_distance"] = OwnOptionTab.Graphics,
+            ["day_night"] = OwnOptionTab.Graphics,
+            ["hdr_output"] = OwnOptionTab.Graphics,
+            ["hdr_peak_nits"] = OwnOptionTab.Graphics,
+            ["hdr_paper_white_nits"] = OwnOptionTab.Graphics,
+            ["monitor"] = OwnOptionTab.Graphics,
+            ["rt_shadows"] = OwnOptionTab.Graphics,
+            ["rt_ao"] = OwnOptionTab.Graphics,
+            // Sound
+            ["bg_volume"] = OwnOptionTab.Sound,
+            // Camera
+            ["camera_fov"] = OwnOptionTab.Camera,
+            ["camera_zoom_max"] = OwnOptionTab.Camera,
+            // Interface
+            ["ui_scale"] = OwnOptionTab.Interface,
+            ["hud_max_aspect"] = OwnOptionTab.Interface,
+            ["remember_utility_panels"] = OwnOptionTab.Interface,
+            ["screenshot_png"] = OwnOptionTab.Interface,
+            ["tts"] = OwnOptionTab.Interface,
+            ["tts_notices"] = OwnOptionTab.Interface,
+            ["tts_chat"] = OwnOptionTab.Interface,
+            ["readable_font"] = OwnOptionTab.Interface,
+            ["reduce_flashing"] = OwnOptionTab.Interface,
+            ["tts_voice"] = OwnOptionTab.Interface,
+            ["tts_rate"] = OwnOptionTab.Interface,
+            ["text_size"] = OwnOptionTab.Interface,
+            ["update_check"] = OwnOptionTab.Interface,
+            ["export_settings"] = OwnOptionTab.Interface,
+            ["import_settings"] = OwnOptionTab.Interface,
+            // Battle
+            ["original_hit_shake"] = OwnOptionTab.Battle,
+            ["instant_hit_feedback"] = OwnOptionTab.Battle,
+            ["buff_expiring_pulse"] = OwnOptionTab.Battle,
+            ["damage_number_spread"] = OwnOptionTab.Battle,
+            ["aoe_telegraph_projection"] = OwnOptionTab.Battle,
+            [CombatOptions.QuickslotUnusableCuesKey] = OwnOptionTab.Battle,
+            [CombatOptions.InactiveBarCooldownsKey] = OwnOptionTab.Battle,
+            ["low_hp_urgency"] = OwnOptionTab.Battle,
+            ["boss_debuff_filter"] = OwnOptionTab.Battle,
+            ["boss_hp_format"] = OwnOptionTab.Battle,
+            ["damage_number_format"] = OwnOptionTab.Battle,
+            [CombatOptions.CooldownReadyAlertKey] = OwnOptionTab.Battle,
+            ["party_effect_opacity"] = OwnOptionTab.Battle,
+            ["other_effect_opacity"] = OwnOptionTab.Battle,
+            ["party_support_zones"] = OwnOptionTab.Battle,
+            ["damage_text_scale"] = OwnOptionTab.Battle,
+            ["colour_blind"] = OwnOptionTab.Battle,
+            // Community
+            ["chat_timestamps"] = OwnOptionTab.Community,
+            ["chat_timestamp_seconds"] = OwnOptionTab.Community,
+            ["chat_copy"] = OwnOptionTab.Community,
+            ["chat_log_file"] = OwnOptionTab.Community,
+            ["alert_flash"] = OwnOptionTab.Community,
+            ["alert_desktop"] = OwnOptionTab.Community,
+            ["alert_whisper"] = OwnOptionTab.Community,
+            ["alert_party_invite"] = OwnOptionTab.Community,
+            ["alert_trade_request"] = OwnOptionTab.Community,
+            ["alert_ready_check"] = OwnOptionTab.Community,
+            ["alert_guild_invite"] = OwnOptionTab.Community,
+            ["alert_own_death"] = OwnOptionTab.Community,
+            ["streamer_mode"] = OwnOptionTab.Community,
+            ["discord_presence"] = OwnOptionTab.Community,
+            ["discord_hide_map"] = OwnOptionTab.Community,
+            // Experimental
+            ["path_tracing"] = OwnOptionTab.Experimental,
+            ["pt_ray_reconstruction"] = OwnOptionTab.Experimental,
+            ["pt_rr_upscale"] = OwnOptionTab.Experimental,
+            ["pt_effect_glow"] = OwnOptionTab.Experimental,
+        };
+
+        // Every defined key must be in expectedTabs and vice versa (a dropped or unmapped key fails)
+        Assert.That(ExperimentalOptionPage.AllKeys, Is.EquivalentTo(expectedTabs.Keys), "every setting/action key is mapped");
+
+        var seenControls = new HashSet<string>();
+        foreach (var (key, expectedTab) in expectedTabs)
+        {
+            Assert.That(ExperimentalOptionPage.TabOf(key), Is.EqualTo(expectedTab), $"TabOf({key})");
+            string ctrl = ExperimentalOptionPage.ControlOf(key);
+            Assert.That(seenControls.Add(ctrl), Is.True, $"control {ctrl} ({key}) must be unique across all tabs");
+
+            var owningPages = new List<int>();
+            foreach (var p in d.Pages)
+            {
+                if (p.Extras == null) continue;
+                bool inRows = p.Extras.Rows.Any(r => r.Name == ctrl && r.Kind is OwnRowKind.Check or OwnRowKind.Choice or OwnRowKind.Slider or OwnRowKind.Button);
+                if (inRows) owningPages.Add(p.Id);
+            }
+            Assert.That(owningPages, Is.EqualTo(new[] { (int)expectedTab }),
+                $"key '{key}' ({ctrl}) must appear on exactly one tab ({expectedTab}), found on [{string.Join(",", owningPages)}]");
+        }
+
+        // Verify section header order per tab
+        string[] HeadersOf(OwnOptionTab tab) => d.ExtrasOf(tab).Rows.Where(r => r.Kind == OwnRowKind.Header).Select(r => r.Text).ToArray();
+        Assert.That(HeadersOf(OwnOptionTab.Graphics), Is.EqualTo(new[] { "Frame rate", "Performance", "Lighting", "HDR monitor", "Display", "Ray tracing" }));
+        Assert.That(HeadersOf(OwnOptionTab.Sound), Is.EqualTo(new[] { "Background audio" }));
+        Assert.That(HeadersOf(OwnOptionTab.Camera), Is.EqualTo(new[] { "Camera" }));
+        Assert.That(HeadersOf(OwnOptionTab.Interface), Is.EqualTo(new[] { "Display", "Interface", "Screenshots", "Accessibility", "Client" }));
+        Assert.That(HeadersOf(OwnOptionTab.Battle), Is.EqualTo(new[] { "Combat", "Combat readability" }));
+        Assert.That(HeadersOf(OwnOptionTab.Community), Is.EqualTo(new[] { "Chat", "Tab-out alerts", "Privacy", "Discord" }));
+        Assert.That(HeadersOf(OwnOptionTab.Experimental), Is.EqualTo(new[] { "Ray tracing" }));
+    }
+
+    /// <summary>Save, Cancel, tab-only Reset (ResetPages(1)), and Reset-All (ResetPages(0)) round-trip cleanly on
+    /// every one of the seven tabs holding port-added settings without leaking keys to the client option file.</summary>
+    [Test]
+    public void PerTabExtrasSaveCancelResetRoundTrip()
+    {
+        var store = new FullTabStore();
+        var h = new FakeHost { OwnTabIndex = 13 };
+        var d = new GameOptionDialog(h);
+        d.AddOwnPage(new ExperimentalOptionPage(store));
+        d.OnLoadComplete();
+
+        var tabSamples = new (OwnOptionTab Tab, int MovieIndex, string Key, Action SetChanged, Func<bool> IsChanged)[]
+        {
+            (OwnOptionTab.Camera, 1, "camera_fov", () => h.T.Values["m_cameraFov"] = 20f, () => store.GetInt("camera_fov") == 20),
+            (OwnOptionTab.Interface, 2, "screenshot_png", () => h.T.Selected["m_screenshotPng"] = true, () => store.Get("screenshot_png")),
+            (OwnOptionTab.Battle, 4, "instant_hit_feedback", () => h.T.Selected["m_instantHitFeedback"] = true, () => store.Get("instant_hit_feedback")),
+            (OwnOptionTab.Community, 5, "streamer_mode", () => h.T.Selected["m_streamerMode"] = true, () => store.Get("streamer_mode")),
+            (OwnOptionTab.Graphics, 6, "day_night", () => h.T.Selected["m_dayNight"] = true, () => store.Get("day_night")),
+            (OwnOptionTab.Sound, 7, "bg_volume", () => h.T.Values["m_bgVolume"] = 35f, () => store.GetInt("bg_volume") == 35),
+            (OwnOptionTab.Experimental, 13, "path_tracing", () => h.T.Selected["m_pathTracing"] = true, () => store.Get("path_tracing")),
+        };
+
+        // 1. Per-tab Cancel drops changes without saving
+        foreach (var s in tabSamples)
+        {
+            d.Call("OnOpenTab", s.MovieIndex);
+            d.Call("OnTabInit", s.MovieIndex);
+            s.SetChanged();
+            d.Call("OnCloseTab");
+            Assert.That(d.IsNoPageChanged(), Is.False, $"{s.Tab} edit marks dialog dirty");
+            d.DropAllChanges();
+            Assert.That(s.IsChanged(), Is.False, $"{s.Tab} cancel does not write store");
+            d.Call("OnOpenTab", s.MovieIndex);
+            Assert.That(d.IsNoPageChanged(), Is.True, $"{s.Tab} clean after DropAllChanges");
+        }
+        Assert.That(store.Saves, Is.Empty);
+
+        // 2. Per-tab Save writes only changed keys
+        foreach (var s in tabSamples)
+        {
+            store.Saves.Clear();
+            d.Call("OnOpenTab", s.MovieIndex);
+            s.SetChanged();
+            d.Call("OnSave");
+            Assert.That(s.IsChanged(), Is.True, $"{s.Tab} saved to store");
+            Assert.That(store.Saves.Count, Is.EqualTo(1), $"{s.Tab} saves only the one changed key");
+            Assert.That(d.IsNoPageChanged(), Is.True, $"{s.Tab} clean after save");
+        }
+
+        // 3. Per-tab Reset (ResetPages(1)) resets ONLY the active tab, leaving other tabs' values intact
+        store.Saves.Clear();
+        d.Call("OnOpenTab", 6);   // Graphics
+        d.ResetPages(1);
+        d.Call("OnSave");
+        Assert.That(store.Get("day_night"), Is.False, "Graphics reset cleared day_night");
+        Assert.That(store.Get("streamer_mode"), Is.True, "Graphics reset did not touch Community");
+        Assert.That(store.Get("path_tracing"), Is.True, "Graphics reset did not touch Experimental");
+        Assert.That(store.GetInt("bg_volume"), Is.EqualTo(35), "Graphics reset did not touch Sound");
+
+        // 4. Reset All (ResetPages(0)) resets every tab back to defaults
+        store.Saves.Clear();
+        d.ResetPages(0);
+        d.Call("OnSave");
+        foreach (var s in tabSamples)
+            Assert.That(s.IsChanged(), Is.False, $"ResetPages(0) restored {s.Tab} ({s.Key}) to default");
+    }
+
+    /// <summary>Hidden bools, float sliders, and int controls with non-zero defaults stay clean on Reset and never
+    /// write to the store on Save.</summary>
+    [Test]
+    public void HiddenSliderIntAndBoolStayCleanOnResetAndNeverSave()
+    {
+        var store = new FullTabStore();
+        store.Hidden.Add("hdr_peak_nits");     // float slider, default 1000f
+        store.Hidden.Add("camera_zoom_max");   // int slider, default 100
+        store.Hidden.Add("alert_whisper");     // bool, default true
+
+        var h = new FakeHost { OwnTabIndex = 13 };
+        var d = new GameOptionDialog(h);
+        d.AddOwnPage(new ExperimentalOptionPage(store));
+        d.OnLoadComplete();
+
+        var gfx = d.ExtrasOf(OwnOptionTab.Graphics);
+        var cam = d.ExtrasOf(OwnOptionTab.Camera);
+        var comm = d.ExtrasOf(OwnOptionTab.Community);
+
+        Assert.That(gfx.Has("hdr_peak_nits"), Is.False);
+        Assert.That(cam.Has("camera_zoom_max"), Is.False);
+        Assert.That(comm.Has("alert_whisper"), Is.False);
+
+        gfx.ResetToDefaults();
+        cam.ResetToDefaults();
+        comm.ResetToDefaults();
+
+        Assert.That(gfx.HasChanges(), Is.Zero, "hidden float slider with non-zero default must not mark Graphics dirty on Reset");
+        Assert.That(cam.HasChanges(), Is.Zero, "hidden int slider with non-zero default must not mark Camera dirty on Reset");
+        Assert.That(comm.HasChanges(), Is.Zero, "hidden bool with true default must not mark Community dirty on Reset");
+
+        gfx.Save();
+        cam.Save();
+        comm.Save();
+        Assert.That(store.Saves, Is.Empty, "hidden controls must never write to the store on Save");
+    }
+
+    /// <summary>Settings Export/Import live under Interface -> Client in game and move to Experimental in lobby
+    /// Simple Mode (Login / Character Select where the native Game tab is disabled), never shown on both tabs at once.</summary>
+    [TestCase(0x6200009)]
+    [TestCase(0x620000d)]
+    public void SettingsBackupButtonsMoveToExperimentalInLobbySimpleModeOnly(int lobbyScene)
+    {
+        // In-game (field mode): Interface has export/import; Experimental does not.
+        var gameStore = new FullTabStore();
+        var gameHost = new FakeHost { OwnTabIndex = 13, Scene = 0 };
+        var gameDlg = new GameOptionDialog(gameHost);
+        var gameExp = new ExperimentalOptionPage(gameStore);
+        gameDlg.AddOwnPage(gameExp);
+        gameDlg.OnLoadComplete();
+
+        Assert.That(gameDlg.Simple, Is.False);
+        var gameIface = gameDlg.ExtrasOf(OwnOptionTab.Interface);
+        Assert.That(gameIface.Has("export_settings"), Is.True, "in-game: Interface shows export_settings");
+        Assert.That(gameIface.Has("import_settings"), Is.True, "in-game: Interface shows import_settings");
+        Assert.That(gameExp.Has("export_settings"), Is.False, "in-game: Experimental hides export_settings");
+        Assert.That(gameExp.Has("import_settings"), Is.False, "in-game: Experimental hides import_settings");
+        Assert.That(gameExp.Rows.Any(r => r.Name == "m_exportSettings" || r.Name == "m_importSettings"), Is.False);
+
+        // Lobby (Simple Mode): Experimental shows export/import; Interface does not (never both visible).
+        var lobbyStore = new FullTabStore();
+        var lobbyHost = new FakeHost { OwnTabIndex = 13, Scene = lobbyScene };
+        var lobbyDlg = new GameOptionDialog(lobbyHost);
+        var lobbyExp = new ExperimentalOptionPage(lobbyStore);
+        lobbyDlg.AddOwnPage(lobbyExp);
+        lobbyDlg.OnLoadComplete();
+
+        Assert.That(lobbyDlg.Simple, Is.True);
+        var lobbyIface = lobbyDlg.ExtrasOf(OwnOptionTab.Interface);
+        Assert.That(lobbyIface.Has("export_settings"), Is.False, "lobby: Interface does not also show export_settings");
+        Assert.That(lobbyIface.Has("import_settings"), Is.False, "lobby: Interface does not also show import_settings");
+        Assert.That(lobbyIface.Rows.Any(r => r.Name == "m_exportSettings" || r.Name == "m_importSettings"), Is.False);
+        Assert.That(lobbyExp.Has("export_settings"), Is.True, "lobby: Experimental shows export_settings");
+        Assert.That(lobbyExp.Has("import_settings"), Is.True, "lobby: Experimental shows import_settings");
+        Assert.That(lobbyExp.Rows.Any(r => r.Kind == OwnRowKind.Button && r.Name == "m_exportSettings"), Is.True);
+        Assert.That(lobbyExp.Rows.Any(r => r.Kind == OwnRowKind.Button && r.Name == "m_importSettings"), Is.True);
+
+        lobbyDlg.Call("OnOpenTab", lobbyDlg.OwnIndex);
+        Assert.That(lobbyDlg.Call("OnOwnAction", "m_exportSettings"), Is.True);
+        Assert.That(lobbyDlg.Call("OnOwnAction", "m_importSettings"), Is.True);
+        Assert.That(lobbyStore.Actions, Is.EqualTo(new[] { "export_settings", "import_settings" }));
     }
 }

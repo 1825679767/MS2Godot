@@ -13,7 +13,9 @@ namespace Ms2Godot.Tests;
 
 /// <summary>
 /// On-display verification for Item (d) Settings export/import (res://tests/settings_backup_check.tscn):
-/// 1. Shows the Experimental options page scrolled to the Settings backup buttons (d_options_backup.png).
+/// 1. Opens Options from the lobby (Login Simple Mode) and verifies Settings backup buttons on Experimental
+///    (d_options_backup_lobby.png) while absent from Interface; then opens in-game Options and verifies them under
+///    Interface -> Client (d_options_backup.png) while absent from Experimental.
 /// 2. Configures custom settings.cfg, GameOption.xml, keyboard+gamepad keybinds, Inventory dialog position, and
 ///    custom chat window tab name, then captures d_before_export.png.
 /// 3. Exports to a .zip archive via SettingsBackupHost.ExportNow.
@@ -62,9 +64,37 @@ public partial class SettingsBackupDriver : Node
         const ulong AcctB = 5555, CharB = 9999;
         CharacterFolder.Shot = new CharacterFolder((long)AcctA, (long)CharA);
 
-        // 1) Show Experimental options scrolled to Settings backup section.
+        // 1a) Lobby (Login Simple Mode): native Game tab is disabled, so Settings backup buttons live on Experimental.
         var assets = UiAssets.Shared(Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir));
-        var frontOpts = new FrontEndOptions(assets, 0x6200009);
+        var lobbyOpts = new FrontEndOptions(assets, GameFlow.SceneIdFor(GameFlow.State.Login));
+        AddChild(lobbyOpts);
+        lobbyOpts.Open();
+        if (!await Until(() => lobbyOpts.IsOpen && lobbyOpts.Host.Movie?.Host?.Entity != null, 300))
+        {
+            Done("FrontEndOptions (lobby) did not open");
+            return;
+        }
+        await Frames(10);
+        if (!lobbyOpts.Dialog.Simple)
+            Fail("lobby FrontEndOptions did not enter Simple Mode");
+        if (lobbyOpts.Dialog.ExtrasOf(OwnOptionTab.Interface)?.Has("export_settings") != false)
+            Fail("lobby: Interface slice should not also expose export_settings");
+        var lobbyEntity = lobbyOpts.Host.Movie.Host.Entity;
+        var lobbyOptBar = lobbyOpts.Host.Movie.Host.Get(lobbyEntity, "m_option");
+        lobbyOpts.Host.Movie.Host.Set(lobbyOptBar, "selectedIndex", 5);   // Experimental
+        lobbyOpts.Host.Movie.Host.Invoke(lobbyEntity, "onOption", (object)null);
+        await Frames(15);
+        var lobbyExpBtn = lobbyOpts.Host.Movie.Host.Invoke(lobbyEntity, "getTabChild", "m_exportSettings", -1);
+        var lobbyImpBtn = lobbyOpts.Host.Movie.Host.Invoke(lobbyEntity, "getTabChild", "m_importSettings", -1);
+        if (Rt.IsNullish(lobbyExpBtn) || Rt.IsNullish(lobbyImpBtn))
+            Fail("lobby: Settings backup buttons missing on Experimental tab");
+        Shot("d_options_backup_lobby.png");
+        lobbyOpts.Close();
+        lobbyOpts.QueueFree();
+        await Frames(10);
+
+        // 1b) In-game (field mode): Settings backup buttons live under Interface -> Client and NOT on Experimental.
+        var frontOpts = new FrontEndOptions(assets, 0);
         AddChild(frontOpts);
         frontOpts.Open();
         if (!await Until(() => frontOpts.IsOpen && frontOpts.Host.Movie?.Host?.Entity != null, 300))
@@ -74,21 +104,28 @@ public partial class SettingsBackupDriver : Node
         }
         await Frames(10);
         var optEntity = frontOpts.Host.Movie.Host.Entity;
-        var mOption = frontOpts.Host.Movie.Host.Get(optEntity, "m_option");
-        frontOpts.Host.Movie.Host.Set(mOption, "selectedIndex", 5);
-        frontOpts.Host.Movie.Host.Invoke(optEntity, "onOption", (object)null);
+        var mCategory = frontOpts.Host.Movie.Host.Get(optEntity, "m_category");
+        frontOpts.Host.Movie.Host.Set(mCategory, "selectedIndex", 1);   // Game -> Interface
+        frontOpts.Host.Movie.Host.Invoke(optEntity, "onCategory", (object)null);
         await Frames(15);
-        if (frontOpts.Host.Movie.OwnTab is { } ownTab)
-        {
-            // Scroll to the bottom via the native m_scrollBar (clamped to max position by CLIK ScrollBar).
-            var sb = frontOpts.Host.Movie.Host.Get(optEntity, "m_scrollBar");
-            if (!Rt.IsNullish(sb))
-            {
-                frontOpts.Host.Movie.Host.Set(sb, "position", 1000.0);
-            }
-        }
+        // Scroll to the bottom via the native m_scrollBar (clamped to max position by CLIK ScrollBar).
+        var sb = frontOpts.Host.Movie.Host.Get(optEntity, "m_scrollBar");
+        if (!Rt.IsNullish(sb))
+            frontOpts.Host.Movie.Host.Set(sb, "position", 10000.0);
         await Frames(10);
+        var expBtn = frontOpts.Host.Movie.Host.Invoke(optEntity, "getTabChild", "m_exportSettings", -1);
+        var impBtn = frontOpts.Host.Movie.Host.Invoke(optEntity, "getTabChild", "m_importSettings", -1);
+        if (Rt.IsNullish(expBtn) || Rt.IsNullish(impBtn))
+            Fail("in-game: Settings backup buttons missing on Interface tab");
         Shot("d_options_backup.png");
+        // Verify Experimental does not duplicate the backup buttons in-game.
+        var optBar = frontOpts.Host.Movie.Host.Get(optEntity, "m_option");
+        frontOpts.Host.Movie.Host.Set(optBar, "selectedIndex", 5);   // Experimental
+        frontOpts.Host.Movie.Host.Invoke(optEntity, "onOption", (object)null);
+        await Frames(10);
+        if (!Rt.IsNullish(frontOpts.Host.Movie.Host.Invoke(optEntity, "getTabChild", "m_exportSettings", -1))
+            || !Rt.IsNullish(frontOpts.Host.Movie.Host.Invoke(optEntity, "getTabChild", "m_importSettings", -1)))
+            Fail("in-game: Settings backup buttons should not appear on Experimental tab");
         frontOpts.Close();
         frontOpts.QueueFree();
         await Frames(10);

@@ -420,6 +420,10 @@ public class OptionPage
     protected GameOptionDialog Dialog { get; private set; }
     protected IGameOptionDialogHost Host => Dialog.Host;
     protected IOptionTab Tab => Dialog.Host.Tab;
+    /// <summary>Port-added settings shown on this tab; null when none are attached.</summary>
+    public OwnOptionSlice Extras { get; internal set; }
+    /// <summary>True when this tab is initialized and is the currently selected tab of the dialog.</summary>
+    protected bool IsCurrentTab => Active && (Dialog == null || ReferenceEquals(Dialog.GetPageByIndex(Dialog.Tab), this));
 
     public OptionPage(int id, int type) { Id = id; Type = type; }
     internal void Attach(GameOptionDialog dialog) => Dialog = dialog;
@@ -438,6 +442,7 @@ public class OptionPage
     /// <summary>CBaseOption::vfunc_3 (baseoption.cpp:46): the page opens (n 1) or the dialog refreshes (n 0): fill when active, else on OnTabInit.</summary>
     public virtual void Open(int n)
     {
+        if (n == 0) Extras?.ResetLoaded();
         if (Active) FillControls();
         else Pending = true;
     }
@@ -450,7 +455,7 @@ public class OptionPage
     }
 
     /// <summary>CBaseOption::vfunc_5 (baseoption.cpp:64): a movie call the dialog did not handle; nonzero when handled.</summary>
-    public virtual int OnMovieCall(string method, object[] args) => 0;
+    public virtual int OnMovieCall(string method, object[] args) => Extras?.OnMovieCall(method, args) ?? 0;
     /// <summary>CBaseOption::vfunc_6 (baseoption.cpp:70): fill the controls from the page state.</summary>
     public virtual void FillControls() { }
     /// <summary>CBaseOption::vfunc_7 (baseoption.cpp:75): read the controls into the page state.</summary>
@@ -466,7 +471,7 @@ public class OptionPage
     /// held (FindActiveKey(0)); true when the page took a key.</summary>
     public virtual bool CapturePadKeys(int prefix, int active) => false;
     /// <summary>CBaseOption::vfunc_9 (baseoption.cpp:86): the changes are dropped (FUN_141943d80).</summary>
-    public virtual void DropChanges() { }
+    public virtual void DropChanges() => Extras?.DropChanges();
     /// <summary>CBaseOption::vfunc_10 (baseoption.cpp:91): read the controls when active, then the page applies.</summary>
     public virtual void Save()
     {
@@ -475,9 +480,9 @@ public class OptionPage
     /// <summary>CBaseOption::vfunc_11 (baseoption.cpp:98): after SaveGameSettings.</summary>
     public virtual void AfterSave() { }
     /// <summary>CBaseOption::vfunc_12 (baseoption.cpp:103): reset to the defaults.</summary>
-    public virtual void ResetToDefaults() { }
+    public virtual void ResetToDefaults() => Extras?.ResetToDefaults();
     /// <summary>CBaseOption::vfunc_13 (baseoption.cpp:108): each frame while the dialog is open (UIGameOptionDialog::vfunc_15).</summary>
-    public virtual void Update() { }
+    public virtual void Update() => Extras?.Update(Tab, IsCurrentTab);
     /// <summary>IMessageListener::OnMessage: the answer of a box the page opened (0 yes).</summary>
     public virtual void OnMessage(string tag, int answer) { }
     /// <summary>CBaseOption::vfunc_14 (baseoption.cpp:113): the page state differs from the stored option.</summary>
@@ -562,21 +567,24 @@ public sealed class GameOptionDialog
     /// their order around it.</remarks>
     public OptionPage GetPageByIndex(int index)
     {
-        int count = pages.Count;
+        var snap = frameSnapshot ??= pages.Values.ToArray();
+        int count = snap.Length;
         if (own != null)
         {
             if (ownIndex > 0 && index == ownIndex) return own;
             if (ownIndex > 0 && index > ownIndex) index--;
             count--;   // its key is the highest, so the client's pages come first in map order
         }
-        return index >= 1 && index <= count ? pages.Values.ElementAt(index - 1) : null;
+        return index >= 1 && index <= count ? snap[index - 1] : null;
     }
 
     OptionPage own;
     int ownIndex;
 
     /// <summary>A page of our own, after the client's pages (its key must be higher than theirs). It is saved, dropped and
-    /// reset with them; the movie shows it once <see cref="OnLoadComplete"/> has asked the host for its entry.</summary>
+    /// reset with them; the movie shows it once <see cref="OnLoadComplete"/> has asked the host for its entry. When
+    /// <paramref name="page"/> is an <see cref="ExperimentalOptionPage"/>, its store also supplies the port-added sections
+    /// attached to the matching original client tabs.</summary>
     public void AddOwnPage(OptionPage page)
     {
         if (pages.Count > 0 && page.Id <= pages.Keys.Max()) throw new ArgumentException("own page key must follow the client's");
@@ -584,7 +592,20 @@ public sealed class GameOptionDialog
         pages[page.Id] = page;
         frameSnapshot = null;
         own = page;
+        if (page is ExperimentalOptionPage exp && exp.Store != null)
+        {
+            for (int i = 0; i < ExperimentalOptionPage.AllTabs.Length; i++)
+            {
+                var tab = ExperimentalOptionPage.AllTabs[i];
+                if (tab == OwnOptionTab.Experimental) continue;
+                if (pages.TryGetValue((int)tab, out var target))
+                    target.Extras = new OwnOptionSlice(tab, exp.Store);
+            }
+        }
     }
+
+    /// <summary>The port-added option slice attached to <paramref name="tab"/>, or null when none is attached.</summary>
+    public OwnOptionSlice ExtrasOf(OwnOptionTab tab) => pages.TryGetValue((int)tab, out var p) ? p.Extras : null;
 
     /// <summary>The movie index of our own page, 0 while the movie has not placed it.</summary>
     public int OwnIndex => ownIndex;
@@ -620,6 +641,7 @@ public sealed class GameOptionDialog
         foreach (var p in pages.Values)
         {
             p.Enabled = !Simple || p.Type == 6 || p.Type == 7 || p.Type == 0xe;
+            p.Extras?.SetSimpleMode(Simple);
             p.Open(0);
         }
         Host.Invoke("setTabComponent", Tab, Simple, false);
@@ -889,6 +911,7 @@ public sealed class CameraOptionPage : OptionPage
         Tab.SetText(VibrateStrengthValueControl, FormatVibrateStrengthLabel(ShakeStrength, ShakeStrengthLock != null));
         Tab.SetValue("m_cameraLooseStep", State.CameraLooseStep);
         Tab.SetValue("m_cameraFovStep", FovStep);
+        if (Active) Extras?.FillControls(Tab);
     }
 
     /// <summary>@0x141248c40; the fov step goes back by SetCameraFovStep @0x14125b720. Port extension: reads m_vibrateStrength
@@ -916,6 +939,7 @@ public sealed class CameraOptionPage : OptionPage
             if (Host.MouseCameraMode) State.CameraFovStepMouseMode = (int)f;
             else State.CameraFovStep = (int)f;
         }
+        Extras?.ReadControls(Tab);
     }
 
     /// <summary>@0x141248f10: stored, then the camera follows. Writes vibrateEffect=ShakeStrength&gt;0 to GameOption.Camera and
@@ -941,6 +965,7 @@ public sealed class CameraOptionPage : OptionPage
             Host.Options.CameraOption = State.Clone();
         }
         Host.ApplyCamera(State);
+        Extras?.Save();
     }
 
     /// <summary>@0x1412491c0: reset, the default document's camera block, refill.</summary>
@@ -962,9 +987,9 @@ public sealed class CameraOptionPage : OptionPage
         FillControls();
     }
 
-    /// <summary>@0x141249270: memcmp of the 0x10-byte block, plus the port extension strength percent.</summary>
+    /// <summary>@0x141249270: memcmp of the 0x10-byte block, plus the port extension strength percent and tab extras.</summary>
     public override int HasChanges() =>
-        GameOption.SameFields(State, Host.Options.CameraOption) && ShakeStrength == savedShakeStrength ? 0 : 1;
+        GameOption.SameFields(State, Host.Options.CameraOption) && ShakeStrength == savedShakeStrength && (Extras?.HasChanges() ?? 0) == 0 ? 0 : 1;
 }
 
 /// <summary>CGameOptionInterface (gameoptionstruct.cpp:189-431): the interface block and the character file's mouse
@@ -991,8 +1016,11 @@ public sealed class InterfaceOptionPage : OptionPage
     public override int OnMovieCall(string method, object[] args)
     {
         if (string.Equals(method, "onResetUILayout", StringComparison.OrdinalIgnoreCase))
+        {
             Host.PageMessageBox(0x852, "resetSwfLayout", this);
-        return 0;
+            return 0;
+        }
+        return base.OnMovieCall(method, args);
     }
 
     /// <summary>@0x141255b50: yes resets the layout; then the box closes (FUN_14151f200).</summary>
@@ -1046,6 +1074,7 @@ public sealed class InterfaceOptionPage : OptionPage
         Tab.SetEnabled("m_damageTextScaleStep", !Host.IsDamageTextScaleOverridden);
         Tab.SetValue("m_damageTextScaleStep", State.DamageTextScaleStep);
         Tab.SetValue("m_damageEffectAlphaStep", State.DamageEffectAlpha);
+        if (Active) Extras?.FillControls(Tab);
     }
 
     /// <summary>@0x1412562f0. The chaos meter switch is read only with feature 0xbe (PartyDamageMeter).</summary>
@@ -1063,6 +1092,7 @@ public sealed class InterfaceOptionPage : OptionPage
         if (!Host.IsDamageTextScaleOverridden && Tab.GetValue("m_damageTextScaleStep") is float ds)
             State.DamageTextScaleStep = Math.Clamp((int)ds, GameOption.Interface.MinDamageTextScaleStep, GameOption.Interface.ClientMaxDamageTextScaleStep);
         if (Tab.GetValue("m_damageEffectAlphaStep") is float da) State.DamageEffectAlpha = (int)da;
+        Extras?.ReadControls(Tab);
     }
 
     /// <summary>@0x1412569a0: the meters and the damage effect, the mouse control switch (FUN_14125bd20), the blocks back,
@@ -1077,6 +1107,7 @@ public sealed class InterfaceOptionPage : OptionPage
         Host.SetMouseControl(MouseControl);
         Host.Options.InterfaceOption = State.Clone();
         Host.SaveCharacterSettings();
+        Extras?.Save();
     }
 
     /// <summary>@0x141256b50.</summary>
@@ -1096,8 +1127,8 @@ public sealed class InterfaceOptionPage : OptionPage
         Host.ResetUiLayout();
     }
 
-    /// <summary>@0x141256ca0: memcmp of the 0x18-byte interface block only (the mouse switch is not compared).</summary>
-    public override int HasChanges() => GameOption.SameFields(State, Host.Options.InterfaceOption) ? 0 : 1;
+    /// <summary>@0x141256ca0: memcmp of the 0x18-byte interface block only (the mouse switch is not compared), plus tab extras.</summary>
+    public override int HasChanges() => GameOption.SameFields(State, Host.Options.InterfaceOption) && (Extras?.HasChanges() ?? 0) == 0 ? 0 : 1;
 }
 
 /// <summary>CGameOptionStatus (gameoptionstruct.cpp:704-1067): the status block and the character file's learning quest
@@ -1242,6 +1273,7 @@ public sealed class BattleOptionPage : OptionPage
         foreach (var (suffix, value) in Forms) if (State.TakeDamage == value) Tab.SetSelected("m_takeDamage" + suffix, true);
         Tab.SetSelected("m_diffSize", (State.OtherDamageForm & 1) != 0);
         Tab.SetSelected("m_diffAlpha", (State.OtherDamageForm & 2) != 0);
+        if (Active) Extras?.FillControls(Tab);
     }
 
     /// <summary>@0x141247770: the first selected radio of each group; the other form is rebuilt from the boxes there are.</summary>
@@ -1263,6 +1295,7 @@ public sealed class BattleOptionPage : OptionPage
             if (alpha) diff |= 2;
             State.OtherDamageForm = diff;
         }
+        Extras?.ReadControls(Tab);
     }
 
     /// <summary>@0x141248140.</summary>
@@ -1270,6 +1303,7 @@ public sealed class BattleOptionPage : OptionPage
     {
         base.Save();
         Host.Options.BattleOption = State.Clone();
+        Extras?.Save();
     }
 
     /// <summary>@0x141248190.</summary>
@@ -1281,8 +1315,8 @@ public sealed class BattleOptionPage : OptionPage
         FillControls();
     }
 
-    /// <summary>@0x141248240: memcmp of the 0x14-byte block.</summary>
-    public override int HasChanges() => GameOption.SameFields(State, Host.Options.BattleOption) ? 0 : 1;
+    /// <summary>@0x141248240: memcmp of the 0x14-byte block, plus tab extras.</summary>
+    public override int HasChanges() => GameOption.SameFields(State, Host.Options.BattleOption) && (Extras?.HasChanges() ?? 0) == 0 ? 0 : 1;
 }
 
 /// <summary>CGameOptionCommunity (gameoption.cpp:560-783): the game file's balloons and riding switch, and the account
@@ -1326,6 +1360,7 @@ public sealed class CommunityOptionPage : OptionPage
         Tab.SetSelected("m_displayOtherChatBalloon", State.DisplayOtherChatBalloon);
         Tab.SetSelected("m_disableSingleRiding", State.DisableSingleRiding);
         foreach (var r in Requests) Tab.SetSelected(r.Name, r.Get(Account));
+        if (Active) Extras?.FillControls(Tab);
     }
 
     /// <summary>@0x141249e50.</summary>
@@ -1335,6 +1370,7 @@ public sealed class CommunityOptionPage : OptionPage
         if (Tab.IsSelected("m_displayOtherChatBalloon") is bool o) State.DisplayOtherChatBalloon = o;
         if (Tab.IsSelected("m_disableSingleRiding") is bool r) State.DisableSingleRiding = r;
         foreach (var q in Requests) if (Tab.IsSelected(q.Name) is bool v) q.Set(Account, v);
+        Extras?.ReadControls(Tab);
     }
 
     /// <summary>@0x14124a8d0: a changed riding switch goes to the server, then both blocks back.</summary>
@@ -1344,6 +1380,7 @@ public sealed class CommunityOptionPage : OptionPage
         if (Host.Options.CommunityOption.DisableSingleRiding != State.DisableSingleRiding) Host.SendRideMode(State.DisableSingleRiding);
         Host.Options.CommunityOption = State.Clone();
         Host.AccountCommunity = Account.Clone();
+        Extras?.Save();
     }
 
     /// <summary>@0x14124a990: the account block from DefaultAccountOption.xml, the game block from the default game
@@ -1358,9 +1395,10 @@ public sealed class CommunityOptionPage : OptionPage
         FillControls();
     }
 
-    /// <summary>@0x14124aa70: FUN_14125d2d0 / FUN_14125d740 compare every switch.</summary>
+    /// <summary>@0x14124aa70: FUN_14125d2d0 / FUN_14125d740 compare every switch, plus tab extras.</summary>
     public override int HasChanges() =>
-        !GameOption.SameFields(State, Host.Options.CommunityOption) || !GameOption.SameFields(Account, Host.AccountCommunity) ? 1 : 0;
+        !GameOption.SameFields(State, Host.Options.CommunityOption) || !GameOption.SameFields(Account, Host.AccountCommunity)
+        || (Extras?.HasChanges() ?? 0) != 0 ? 1 : 0;
 }
 
 /// <summary>CGameOptionInputDefault (gameoptioninputdefault.cpp), pages 9..13: the key list of keySetting.xml's category
@@ -2177,7 +2215,7 @@ public sealed class GraphicOptionPage : OptionPage
     public override int OnMovieCall(string method, object[] args)
     {
         if (!string.Equals(method, "onDisplayQuality", StringComparison.OrdinalIgnoreCase) || !filled || args.Length == 0)
-            return 0;
+            return base.OnMovieCall(method, args);
         int level = Convert.ToInt32(args[0]);
         Tab.SetSelected("m_hdr", Host.IsHdrSupported(level));
         if (level >= 3) Tab.SetSelectedIndex("m_shadow", 2);
@@ -2217,6 +2255,7 @@ public sealed class GraphicOptionPage : OptionPage
         Tab.SetText("m_customInput", State2.CustomCount.ToString(System.Globalization.CultureInfo.InvariantCulture));
         Tab.SetSelected("m_showPhysx", State2.ShowPhysx);
         filled = true;
+        if (Active) Extras?.FillControls(Tab);
     }
 
     /// <summary>@0x14124bf20.</summary>
@@ -2252,6 +2291,7 @@ public sealed class GraphicOptionPage : OptionPage
         if (Tab.IsSelected("m_showCustom") is bool sc) State2.ShowCustom = sc;
         if (Tab.GetText("m_customInput") is string ci) State2.CustomCount = Wtoi(ci);
         if (Tab.IsSelected("m_showPhysx") is bool ph) State2.ShowPhysx = ph;
+        Extras?.ReadControls(Tab);
     }
 
     /// <summary>FUN_1407181a0, _wtoi: leading blanks, a sign, then digits; 0 when there are none.</summary>
@@ -2312,6 +2352,7 @@ public sealed class GraphicOptionPage : OptionPage
         Host.Options.OptimizerOption = State2.Clone();
         if (State.ShowEnchantEffect != oldEnchant)
             Host.EnchantEffectChanged(State.ShowEnchantEffect);
+        Extras?.Save();
     }
 
     /// <summary>@0x14124d7a0: the defaults (FUN_14125d8c0, then LoadGameOptionGraphic of the default document in its
@@ -2328,8 +2369,8 @@ public sealed class GraphicOptionPage : OptionPage
         FillControls();
     }
 
-    /// <summary>@0x14124d890: either block differs from the stored option.</summary>
-    public override int HasChanges() => GameOption.SameFields(State, Global) && GameOption.SameFields(State2, Global2) ? 0 : 1;
+    /// <summary>@0x14124d890: either block differs from the stored option, or tab extras differ.</summary>
+    public override int HasChanges() => GameOption.SameFields(State, Global) && GameOption.SameFields(State2, Global2) && (Extras?.HasChanges() ?? 0) == 0 ? 0 : 1;
 
     /// <summary>@0x14124d080.</summary>
     public void FillResolutionCombo()
@@ -2497,6 +2538,7 @@ public sealed class SoundOptionPage : OptionPage
         }
         else Tab.SetClipShown("m_playInstrumentStep", false);
         Tab.SetValue("m_charSoundStep", State.CharSoundStep);
+        if (Active) Extras?.FillControls(Tab);
     }
 
     /// <summary>@0x141257a90.</summary>
@@ -2513,6 +2555,7 @@ public sealed class SoundOptionPage : OptionPage
             if (Tab.IsSelected("m_playInstrumentStep.m_isOffBgm") is bool off) State.OffBgmWhilePlayInstrument = off;
         }
         if (Tab.GetValue("m_charSoundStep") is float c) State.CharSoundStep = (int)c;
+        Extras?.ReadControls(Tab);
     }
 
     /// <summary>@0x1412585a0: the page's volumes are set (FUN_14125fe20 on the page state), then stored, the instruments
@@ -2525,6 +2568,7 @@ public sealed class SoundOptionPage : OptionPage
         Host.SoundFlag.DisableJobSound = Flag.DisableJobSound;
         Host.UpdateInstrumentVolume();
         Host.SaveCharacterSettings();
+        Extras?.Save();
     }
 
     /// <summary>@0x141258650: the defaults (FUN_14125f740 + LoadGameOptionSound of the default document, FUN_1412603b0 +
@@ -2540,10 +2584,11 @@ public sealed class SoundOptionPage : OptionPage
         FillControls();
     }
 
-    /// <summary>@0x141258730: as the client has it, the page counts as changed only when both the state and the flag
-    /// differ.</summary>
+    /// <summary>@0x141258730: as the client has it, the native page counts as changed only when both the state and the flag
+    /// differ; tab extras count on their own.</summary>
     public override int HasChanges()
     {
+        if ((Extras?.HasChanges() ?? 0) != 0) return 1;
         if (GameOption.SameFields(State, Host.Options.SoundOption)) return 0;
         if (Flag.DisableJobSound == Host.SoundFlag.DisableJobSound) return 0;
         return 1;

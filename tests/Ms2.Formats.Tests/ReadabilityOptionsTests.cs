@@ -113,40 +113,40 @@ public class ReadabilityOptionsTests
         var store = new ChoiceStore { Choices = { ["damage_text_scale"] = 4 } };   // 200%
         var host = new GameOptionDialogTests.FakeHost { OwnTabIndex = 13 };
         var dialog = new GameOptionDialog(host);
-        var page = new ExperimentalOptionPage(store);
-        dialog.AddOwnPage(page);
+        dialog.AddOwnPage(new ExperimentalOptionPage(store));
         dialog.OnLoadComplete();
+        var battle = dialog.ExtrasOf(OwnOptionTab.Battle);
 
-        Assert.That(page.Rows.Any(r => r.Kind == OwnRowKind.Header && r.Text == "Combat readability"), Is.True);
-        Assert.That(page.Rows.Any(r => r.Kind == OwnRowKind.Choice && r.Name == "m_damageTextScale"), Is.True);
+        Assert.That(battle.Rows.Any(r => r.Kind == OwnRowKind.Header && r.Text == "Combat readability"), Is.True);
+        Assert.That(battle.Rows.Any(r => r.Kind == OwnRowKind.Choice && r.Name == "m_damageTextScale"), Is.True);
 
         var tab = host.T;
-        dialog.Call("OnOpenTab", 13);
-        dialog.Call("OnTabInit", 13);
+        dialog.Call("OnOpenTab", 4);
+        dialog.Call("OnTabInit", 4);
         Assert.That(tab.Index["m_damageTextScale"], Is.EqualTo(4));
         Assert.That(tab.Enabled["m_damageTextScale"], Is.True);
         Assert.That(tab.Text["m_damageTextScaleNote"], Does.EndWith("Applies at once."));
-        Assert.That(page.HasChanges(), Is.EqualTo(0));
+        Assert.That(battle.HasChanges(), Is.EqualTo(0));
 
         // Change and cancel
         tab.Index["m_damageTextScale"] = 2;
         dialog.Call("OnCloseTab");
-        Assert.That(page.HasChanges(), Is.EqualTo(1));
+        Assert.That(battle.HasChanges(), Is.EqualTo(1));
         dialog.DropAllChanges();
-        Assert.That(page.ChoiceValue("damage_text_scale"), Is.EqualTo(4));
+        Assert.That(battle.ChoiceValue("damage_text_scale"), Is.EqualTo(4));
         Assert.That(store.SavedChoices, Is.Empty);
 
         // Change and save
-        dialog.Call("OnOpenTab", 13);
+        dialog.Call("OnOpenTab", 4);
         tab.Index["m_damageTextScale"] = 3;
         dialog.Call("OnSave");
         Assert.That(store.SavedChoices, Is.EqualTo(new[] { "damage_text_scale=3" }));
-        Assert.That(page.HasChanges(), Is.EqualTo(0));
+        Assert.That(battle.HasChanges(), Is.EqualTo(0));
 
         // Reset restores default (0)
         store.SavedChoices.Clear();
         dialog.ResetPages(1);
-        Assert.That(page.ChoiceValue("damage_text_scale"), Is.EqualTo(0));
+        Assert.That(battle.ChoiceValue("damage_text_scale"), Is.EqualTo(0));
         dialog.Call("OnSave");
         Assert.That(store.SavedChoices, Is.EqualTo(new[] { "damage_text_scale=0" }));
 
@@ -154,12 +154,12 @@ public class ReadabilityOptionsTests
         store.Locks["damage_text_scale"] = "Set by the environment (MS2_DAMAGE_TEXT_SCALE).";
         store.Choices["damage_text_scale"] = 4;
         dialog.OnLoadComplete();
-        dialog.Call("OnOpenTab", 13);
+        dialog.Call("OnOpenTab", 4);
         Assert.That(tab.Enabled["m_damageTextScale"], Is.False);
         Assert.That(tab.Text["m_damageTextScaleNote"], Is.EqualTo("Set by the environment (MS2_DAMAGE_TEXT_SCALE)."));
         tab.Index["m_damageTextScale"] = 1;
         dialog.Call("OnSave");
-        Assert.That(page.ChoiceValue("damage_text_scale"), Is.EqualTo(4));
+        Assert.That(battle.ChoiceValue("damage_text_scale"), Is.EqualTo(4));
     }
 
     [Test]
@@ -188,22 +188,22 @@ public class ReadabilityOptionsTests
             Assert.That(ok, Is.True);
         }
 
-        // Experimental page has colour_blind in Combat readability and saves/resets it
+        // Battle tab has colour_blind in Combat readability and saves/resets it
         var store = new ChoiceStore { Choices = { ["colour_blind"] = 1 } };
         var host = new GameOptionDialogTests.FakeHost { OwnTabIndex = 13 };
         var dialog = new GameOptionDialog(host);
-        var page = new ExperimentalOptionPage(store);
-        dialog.AddOwnPage(page);
+        dialog.AddOwnPage(new ExperimentalOptionPage(store));
         dialog.OnLoadComplete();
-        Assert.That(page.Rows.Any(r => r.Kind == OwnRowKind.Choice && r.Name == "m_colourBlind"), Is.True);
-        dialog.Call("OnOpenTab", 13);
-        dialog.Call("OnTabInit", 13);
+        var battle = dialog.ExtrasOf(OwnOptionTab.Battle);
+        Assert.That(battle.Rows.Any(r => r.Kind == OwnRowKind.Choice && r.Name == "m_colourBlind"), Is.True);
+        dialog.Call("OnOpenTab", 4);
+        dialog.Call("OnTabInit", 4);
         Assert.That(host.T.Index["m_colourBlind"], Is.EqualTo(1));
         host.T.Index["m_colourBlind"] = 4;
         dialog.Call("OnSave");
         Assert.That(store.SavedChoices, Is.EqualTo(new[] { "colour_blind=4" }));
         dialog.ResetPages(1);
-        Assert.That(page.ChoiceValue("colour_blind"), Is.EqualTo(0));
+        Assert.That(battle.ChoiceValue("colour_blind"), Is.EqualTo(0));
     }
 
     sealed class FakeRegionFx : Ms2.Formats.World.IRegionSkillEffects
