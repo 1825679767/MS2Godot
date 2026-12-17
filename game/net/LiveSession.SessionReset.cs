@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Ms2.Net;
 using Ms2.Net.Packets;
 using Ms2.Ui;
+using Ms2.Ui.Guide;
 using Ms2Godot.Flow;
 
 namespace Ms2Godot.Net;
@@ -96,7 +97,7 @@ public partial class LiveSession
 
         // 4. Social, community, trade, market, and wedding caches
         r.Register(nameof(Party), () => Party.ClearPartyAndRecruitment());
-        r.Register(nameof(guilds), () => Guilds.LeaveGame());
+        r.Register(nameof(guilds), () => guilds?.LeaveGame());
         r.Register(nameof(GroupChats), () => GroupChats.Clear());
         r.Register(nameof(clubs), () => clubs?.Clear());
         r.Register(nameof(mails), () => mails?.Clear());
@@ -236,6 +237,8 @@ public partial class LiveSession
         r.Register(nameof(TreeWaterings), () => TreeWaterings.Clear());
         r.Register(nameof(ReactorRules), () => ReactorRules.Clear());
         r.Register(nameof(MapleSurvivalPassBundle), () => MapleSurvivalPassBundle.Clear());
+        r.Register(nameof(StarShop), () => StarShop.Clear());
+        r.Register("termTags", () => TermTagStore.Instance.Clear());
 
         // 7. Field/character transient caches, dialogs, and global UI state
         r.Register(nameof(proxyHomes), () => { proxyHomes.Clear(); proxyCharacters.Clear(); });
@@ -261,7 +264,24 @@ public partial class LiveSession
             Portals = null;
             NpcQuestMasks = null;
         });
-        r.Register(nameof(guide), () => { guide = null; GuidePane = null; GuideHud = null; portalSummon.Clear(); portalSummonTime = null; });
+        r.Register(nameof(guide), () =>
+        {
+            if (GuideManager.Current == guide) GuideManager.Current = null;
+            guideWorld?.ClearCamera();
+            guideWorld = null;
+            guide = null;
+            GuidePane = null;
+            GuideHud = null;
+            guideFieldId = int.MinValue;
+            guideField = null;
+            guideItemHud = null;
+            guideItemType = null;
+            guideItemMesh = null;
+            guideStatusShown = null;
+            guideStatusAt = 0;
+            portalSummon.Clear();
+            portalSummonTime = null;
+        });
         r.Register(nameof(displayRanking), () => { displayRanking = null; guildPosters = null; });
         r.Register(nameof(cashCall), () => { cashCall = null; homeCall = null; recall = null; recallCast = null; summonCast = null; taxiCall = null; treeWatering = null; registUgcAction = null; functionCubeAction = default; billState = null; pendingHomeSetting = null; });
         r.Register(nameof(talkUi), () => { talkUi = null; talkDialogs = null; TalkNpcId = 0; });

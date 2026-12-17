@@ -59,12 +59,21 @@ public class SessionResetTests
         Assert.That(sessionReset, Does.Contain("KeyTable.Reset()"), "session reset must call KeyTable.Reset()");
         Assert.That(sessionReset, Does.Not.Contain("KeyTable.ClearPages()"), "session reset must not use ClearPages()");
 
+        string sessionResetCode = StripCommentsAndStrings(sessionReset);
         // Timers stopped, central SessionResetRegistry used, and preserved user settings / chat log handle left intact.
         Assert.That(sessionReset, Does.Contain("SessionResetRegistry"), "session reset must use SessionResetRegistry");
         Assert.That(sessionReset, Does.Contain("AutoFindFieldLeave()"), "must disarm AutoFind timer");
         Assert.That(sessionReset, Does.Contain("idleTimer?.Clear()"), "must disarm WorldIdleTimer");
         Assert.That(sessionReset, Does.Contain("FieldTimer.Clear()"), "must clear WorldTimer");
-        string sessionResetCode = StripCommentsAndStrings(sessionReset);
+        // GuideManager.Current + guideWorld, StarShop, lazy guilds?.LeaveGame(), and TermTagStore cleared.
+        Assert.That(sessionResetCode, Does.Contain("GuideManager.Current = null"), "session reset must clear static GuideManager.Current");
+        Assert.That(sessionResetCode, Does.Contain("guideWorld?.ClearCamera()"), "session reset must clear guideWorld camera");
+        Assert.That(sessionResetCode, Does.Contain("guideWorld = null"), "session reset must null guideWorld");
+        Assert.That(sessionResetCode, Does.Contain("StarShop.Clear()"), "session reset must clear StarShop");
+        Assert.That(sessionResetCode, Does.Contain("guilds?.LeaveGame()"), "session reset must use guilds?.LeaveGame() without instantiating lazy Guilds");
+        Assert.That(sessionResetCode, Does.Not.Contain("Guilds.LeaveGame()"), "session reset must not instantiate lazy Guilds on front-end disconnect");
+        Assert.That(sessionResetCode, Does.Contain("TermTagStore.Instance.Clear()"), "session reset must clear TermTagStore");
+
         Assert.That(sessionResetCode, Does.Not.Contain("GameOptions.Reset"), "GameOptions must stay intact across relogs");
         Assert.That(sessionResetCode, Does.Not.Contain("FileLogger"), "ChatLog file handle must stay intact across relogs");
 
@@ -191,6 +200,7 @@ public class SessionResetTests
         var userValues = new GameEventUserValues(() => 1000L);
         var meratHeld = new MeratHeldProducts();
         var adBanners = new AdBannerStore();
+        var starShop = new StarShopEventValue();
 
         var reg = new SessionResetRegistry();
         reg.Register("items", items.Clear);
@@ -234,6 +244,8 @@ public class SessionResetTests
         reg.Register("userValues", userValues.Clear);
         reg.Register("meratHeld", meratHeld.Clear);
         reg.Register("adBanners", adBanners.Clear);
+        reg.Register("starShop", starShop.Clear);
+        reg.Register("termTags", () => TermTagStore.Instance.Clear());
 
         for (int cycle = 1; cycle <= 2; cycle++)
         {
@@ -289,6 +301,11 @@ public class SessionResetTests
             stats[MoveSpeedRate.MovementSpeedStat] = 150;
             stats[MoveSpeedRate.MountSpeedStat] = 150;
             moveSpeed.Apply(stats);
+            starShop.Apply(new GameEventMessage(0, Array.Empty<ShutdownInteractObjectEvent>(), Array.Empty<int>(), false)
+            {
+                EventContexts = new object[] { new StarShopEvent(700 + cycle, 2001) },
+            });
+            TermTagStore.Instance.Apply(new TermTagMessage(0, Array.Empty<TermTagContext>(), new[] { new TermTagContext(10 + cycle, "Tag" + cycle, 0, 9999, false) }));
 
             reg.ResetAll();
 
@@ -343,6 +360,9 @@ public class SessionResetTests
             Assert.That(taxiAction.Requested, Is.Empty, $"cycle {cycle}: taxi requested");
             Assert.That(factors.Applied, Is.False, $"cycle {cycle}: global factor");
             Assert.That(moveSpeed.PcRate, Is.EqualTo(1f), $"cycle {cycle}: move speed");
+            Assert.That(starShop.Value, Is.EqualTo(0), $"cycle {cycle}: star shop");
+            Assert.That(TermTagStore.Instance.RunningCount, Is.EqualTo(0), $"cycle {cycle}: term tags running");
+            Assert.That(TermTagStore.Instance.Loaded, Is.False, $"cycle {cycle}: term tags loaded");
         }
     }
 
@@ -401,9 +421,6 @@ public class SessionResetTests
         ["reactState"] = "field-scoped ReactState replaced on field entry",
         ["fieldFacts"] = "field-scoped FieldData metadata replaced on field entry",
         ["treeFieldEntities"] = "field-scoped entity list replaced on field entry",
-        ["guideWorld"] = "field-scoped LiveGuideWorld adapter",
-        ["guideItemHud"] = "field-scoped IGuideHudState adapter",
-        ["guideField"] = "field-scoped FieldData ref replaced on field entry",
         ["Hold"] = "field-scoped HoldAction state replaced on field entry",
         ["HoldPc"] = "field-scoped HoldPcAction state replaced on field entry",
         ["losRay"] = "reusable physics RayQuery scratch",
@@ -435,6 +452,11 @@ public class SessionResetTests
         ["npcCaptionNpc"] = "field-scoped HUD action tooltip cache",
         ["reactorCaptionState"] = "field-scoped HUD action tooltip cache",
         ["DungeonMissionHandlers"] = "handler list cleaned by SetStage(null) and HUD exit",
+        ["constructionGuideSyncOut"] = "reusable per-frame outbound GuideObjectSyncOut packet scratch",
+        ["floatSyncOut"] = "reusable per-frame outbound GuideObjectSyncOut packet scratch",
+        ["floatSyncRecord"] = "reusable per-frame StateSync scratch for fishing float",
+        ["guideSyncOut"] = "reusable per-frame outbound GuideObjectSyncOut packet scratch",
+        ["guideSyncRecord"] = "reusable per-frame StateSync scratch for magic guide",
 
         // Live-test harness scratch (only populated by automated test-run scripts)
         ["buddySeen"] = "live-test CommunityRuns scratch list",
@@ -453,6 +475,51 @@ public class SessionResetTests
         "System.Numerics.Vector2", "System.Numerics.Vector3", "System.Numerics.Vector3?",
         "Vec3", "Vec3?",
     };
+
+    [Test]
+    public void FieldWalkerCatchesUnregisteredPlainAndBracedInitializerFields()
+    {
+        const string synthetic = @"
+namespace Ms2Godot.Net;
+public partial class LiveSession
+{
+    public readonly List<int> PlantedPlainCache = new();
+    public readonly Dictionary<int, string> PlantedBracedCache = new() { [1] = ""a"", [2] = ""b"" };
+    public Dictionary<int, string> PlantedPropBraced { get; } = new() { [3] = ""c"" };
+    public readonly MyBook KnownResetBook = new() { Flag = true };
+}";
+        var fields = new List<(string File, string TypeName, string FieldName)>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        ParseLiveSessionFieldsFromSource("LiveSession.Synthetic.cs", synthetic, fields, seen);
+
+        var names = fields.Select(f => f.FieldName).ToList();
+        Assert.That(names, Is.EquivalentTo(new[]
+        {
+            "PlantedPlainCache",
+            "PlantedBracedCache",
+            "PlantedPropBraced",
+            "KnownResetBook",
+        }));
+
+        var resetIds = new HashSet<string>(StringComparer.Ordinal) { "KnownResetBook" };
+        var unaccounted = FindUnaccountedFields(fields, resetIds);
+        Assert.That(unaccounted.Count, Is.EqualTo(3));
+        Assert.That(unaccounted.Any(u => u.StartsWith("PlantedPlainCache ", StringComparison.Ordinal)), Is.True);
+        Assert.That(unaccounted.Any(u => u.StartsWith("PlantedBracedCache ", StringComparison.Ordinal)), Is.True);
+        Assert.That(unaccounted.Any(u => u.StartsWith("PlantedPropBraced ", StringComparison.Ordinal)), Is.True);
+    }
+
+    static List<string> FindUnaccountedFields(List<(string File, string TypeName, string FieldName)> fields, HashSet<string> resetIds)
+    {
+        var unaccounted = new List<string>();
+        foreach (var (file, typeName, fieldName) in fields)
+        {
+            if (resetIds.Contains(fieldName)) continue;
+            if (NonSessionLiveSessionFields.ContainsKey(fieldName)) continue;
+            unaccounted.Add($"{fieldName} ({typeName} in {file})");
+        }
+        return unaccounted;
+    }
 
     [Test]
     public void AllLiveSessionCacheFieldsAreAccountedForInSessionReset()
@@ -478,15 +545,8 @@ public class SessionResetTests
         var fields = WalkLiveSessionNonPrimitiveFields(netDir);
         Assert.That(fields.Count, Is.GreaterThan(150), "LiveSession field walker should discover all non-primitive fields");
 
-        var unaccounted = new List<string>();
-        var discoveredNames = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var (file, typeName, fieldName) in fields)
-        {
-            discoveredNames.Add(fieldName);
-            if (resetIds.Contains(fieldName)) continue;
-            if (NonSessionLiveSessionFields.ContainsKey(fieldName)) continue;
-            unaccounted.Add($"{fieldName} ({typeName} in {file})");
-        }
+        var unaccounted = FindUnaccountedFields(fields, resetIds);
+        var discoveredNames = new HashSet<string>(fields.Select(f => f.FieldName), StringComparer.Ordinal);
 
         Assert.That(unaccounted, Is.Empty,
             "Unclassified LiveSession cache/state field(s) found. Register them in LiveSession.SessionReset.cs (SessionResetRegistry) " +
@@ -503,36 +563,69 @@ public class SessionResetTests
         var result = new List<(string, string, string)>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (string path in Directory.GetFiles(netDir, "LiveSession*.cs").OrderBy(p => p, StringComparer.Ordinal))
+            ParseLiveSessionFieldsFromSource(Path.GetFileName(path), File.ReadAllText(path), result, seen);
+        return result;
+    }
+
+    static bool HasFieldInitializerEquals(StringBuilder buf)
+    {
+        int parDepth = 0;
+        for (int k = 0; k < buf.Length; k++)
         {
-            string file = Path.GetFileName(path);
-            string clean = StripCommentsAndStrings(File.ReadAllText(path));
-            foreach (Match cls in Regex.Matches(clean, @"\bclass\s+LiveSession\b[^{]*\{"))
+            char c = buf[k];
+            if (c == '(') { parDepth++; continue; }
+            if (c == ')') { parDepth--; continue; }
+            if (parDepth != 0 || c != '=') continue;
+            bool nextGt = k + 1 < buf.Length && buf[k + 1] == '>';
+            bool nextEq = k + 1 < buf.Length && buf[k + 1] == '=';
+            bool prevOp = k > 0 && buf[k - 1] is '=' or '!' or '<' or '>';
+            if (!nextGt && !nextEq && !prevOp) return true;
+        }
+        return false;
+    }
+
+    static void ParseLiveSessionFieldsFromSource(string file, string source, List<(string File, string TypeName, string FieldName)> result, HashSet<string> seen)
+    {
+        string clean = StripCommentsAndStrings(source);
+        foreach (Match cls in Regex.Matches(clean, @"\bclass\s+LiveSession\b[^{]*\{"))
+        {
+            int i = cls.Index + cls.Length;
+            int depth = 1;
+            bool inInitializer = false;
+            var buf = new StringBuilder();
+            while (i < clean.Length && depth > 0)
             {
-                int i = cls.Index + cls.Length;
-                int depth = 1;
-                var buf = new StringBuilder();
-                while (i < clean.Length && depth > 0)
+                char c = clean[i];
+                if (depth == 1)
                 {
-                    char c = clean[i];
-                    if (depth == 1)
+                    if (c == '{')
                     {
-                        if (c == '{') { buf.Append(c); depth++; }
-                        else if (c == '}') { depth--; }
-                        else if (c == ';')
-                        {
-                            ParseMemberStatement(file, buf.ToString(), result, seen);
-                            buf.Clear();
-                        }
-                        else buf.Append(c);
+                        inInitializer = HasFieldInitializerEquals(buf);
+                        if (!inInitializer) buf.Append(c);
+                        depth++;
                     }
-                    else
+                    else if (c == '}') { depth--; }
+                    else if (c == ';')
                     {
-                        if (depth == 2) buf.Append(c);
-                        if (c == '{') depth++;
-                        else if (c == '}')
+                        ParseMemberStatement(file, buf.ToString(), result, seen);
+                        buf.Clear();
+                    }
+                    else buf.Append(c);
+                }
+                else
+                {
+                    if (!inInitializer && depth == 2) buf.Append(c);
+                    if (c == '{') depth++;
+                    else if (c == '}')
+                    {
+                        depth--;
+                        if (depth == 1)
                         {
-                            depth--;
-                            if (depth == 1)
+                            if (inInitializer)
+                            {
+                                inInitializer = false;
+                            }
+                            else
                             {
                                 string stmt = buf.ToString();
                                 if (Regex.IsMatch(stmt, @"\{\s*(?:(?:public|private|internal|protected)\s+)?get\s*;"))
@@ -541,7 +634,14 @@ public class SessionResetTests
                                     while (j < clean.Length && char.IsWhiteSpace(clean[j])) j++;
                                     if (j < clean.Length && clean[j] == '=')
                                     {
-                                        while (j < clean.Length && clean[j] != ';') j++;
+                                        int initDepth = 0;
+                                        while (j < clean.Length)
+                                        {
+                                            if (clean[j] == '{') initDepth++;
+                                            else if (clean[j] == '}') initDepth--;
+                                            else if (clean[j] == ';' && initDepth == 0) break;
+                                            j++;
+                                        }
                                         i = j;
                                     }
                                     ParseMemberStatement(file, stmt, result, seen);
@@ -550,11 +650,10 @@ public class SessionResetTests
                             }
                         }
                     }
-                    i++;
                 }
+                i++;
             }
         }
-        return result;
     }
 
     static void ParseMemberStatement(string file, string raw, List<(string, string, string)> output, HashSet<string> seen)
