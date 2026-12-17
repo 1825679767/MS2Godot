@@ -30,6 +30,8 @@ namespace Ms2Godot.Tests;
 /// (the name the live copies' counts look for);</item>
 /// <item>the camera option's background transparency off (SetUserFlags 0) sends a fading-out target back to fade-in and
 /// stops the test; on again, the test fades;</item>
+/// <item>the smooth camera collision option looks through a point in a target (FieldFade.Holds) only while the flags are on
+/// and the target's Transparency is on now;</item>
 /// <item>a new fade reads the entity's Transparency as set now (bgtransparencymgr.cpp:498-500): off (a broken vibrate
 /// object), the aimed target is not faded; a fade already running goes on;</item>
 /// <item>the same through the session's vibrate objects (Ms2.Ui.FieldVibrates.TransparencyOf): on the first of a few small
@@ -182,6 +184,7 @@ public partial class FieldFadeCheck : Node
         if (b.Fade.Warmed == 0) fails.Add("warm: 02000110_bf: no hidden copies of the fade passes");
         Cost(b, "02000110_bf");
         UserFlags(b);
+        PullThrough(b);
         int n = 0;
         foreach (var (e, draws) in b.Fb.FadeDraws)
         {
@@ -492,6 +495,26 @@ public partial class FieldFadeCheck : Node
         foreach (var (mat, mesh) in mats)
             if (Math.Abs(Alpha(mat) - mesh.MaterialAlpha * want) > 1e-4f)
             { fails.Add($"quick: {e.Name} at {Alpha(mat):0.####} {when}, not {mesh.MaterialAlpha * want:0.####}"); return; }
+    }
+
+    /// <summary>The smooth camera collision option's casts go on through a point <see cref="FieldFade.Holds(Vector3)"/> takes:
+    /// a target's draw centre is held with the flags on, not with them off (nothing fades then) nor while the target's
+    /// Transparency is off now (a broken vibrate object stays solid).</summary>
+    void PullThrough(Built b)
+    {
+        b.Fade.SetUserFlags(1);
+        Vector3? at = null;
+        foreach (var e in b.Fb.FadeDraws.Keys)
+            if (DrawCentre(b, e) is { } c && b.Fade.Holds(c)) { at = c; break; }
+        if (at is not { } p) { fails.Add("pull through: no fade target's draw centre is held on 02000110_bf"); return; }
+        b.Fade.SetUserFlags(0);
+        if (b.Fade.Holds(p)) fails.Add("pull through: a point is held with the background transparency off");
+        b.Fade.SetUserFlags(1);
+        var live = b.Fade.LiveTransparency;
+        b.Fade.LiveTransparency = _ => false;
+        if (b.Fade.Holds(p)) fails.Add("pull through: a point is held in targets whose Transparency is off");
+        b.Fade.LiveTransparency = live;
+        if (!b.Fade.Holds(p)) fails.Add("pull through: the point is not held again with the flags on");
     }
 
     void UserFlags(Built b)

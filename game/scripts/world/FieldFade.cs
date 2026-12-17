@@ -258,11 +258,15 @@ public partial class FieldFade : Node
 
     /// <summary>Whether <paramref name="p"/> lies in a prop this manager can fade (an entity with Transparency): in its draws' box,
     /// or, for one drawn by world/FieldProps alone, in its sphere. The smooth camera collision option (Field) looks through such
-    /// a prop, so the prop fades as it does in the client instead of pulling the camera in.</summary>
+    /// a prop, so the prop fades as it does in the client instead of pulling the camera in. None while the flags are 0 (the
+    /// camera option's background transparency off: nothing fades) and not one whose Transparency is off now
+    /// (<see cref="LiveTransparency"/>, a broken vibrate object): those stay solid and pull the camera in.</summary>
     public bool Holds(Vector3 p)
     {
+        if (flags == 0) return false;
         foreach (var t in targets)
         {
+            if (LiveTransparency?.Invoke(t.Entity) == false) continue;
             if (t.HasDrawsBox) { if (t.DrawsBox.Grow(1f).HasPoint(p)) return true; }
             else if (t.Radius >= 0 && t.Centre.DistanceSquaredTo(p) <= t.Radius * t.Radius) return true;
         }
