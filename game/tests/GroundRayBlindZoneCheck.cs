@@ -127,7 +127,7 @@ public partial class GroundRayBlindZoneCheck : Node3D
             switch (phase)
             {
                 case 0:
-                    SyntheticFloor(effectCastPath: false);
+                    SyntheticFloor();
                     phase = 1;
                     frame = 0;
                     return;
@@ -152,7 +152,7 @@ public partial class GroundRayBlindZoneCheck : Node3D
         }
     }
 
-    void SyntheticFloor(bool effectCastPath)
+    void SyntheticFloor()
     {
         foreach (float d in Depths)
         {
@@ -268,15 +268,20 @@ public partial class GroundRayBlindZoneCheck : Node3D
             PlaceAt(new Vector3(0, oy, 0));
             rpc.Body.GlobalPosition = new Vector3(0, oy, 0);
             var from = new System.Numerics.Vector3(0, 0, oy);
+            // EffectGround.Snap on its node cast path (its RayCast3D is in the tree from phase 1 on)
+            var root = new Vector3(0, oy - EffectOnGround.RayUp, 0);
             probe(); rprobe(); pc.GroundBelow(from, 0f, out _); rpc.GroundBelow(from, 0f, out _); rpc.CastDown(from, 0x389);
+            EffectGround.Snap(this, root, out _);
             long a = CheckAlloc.Least(() => { for (int i = 0; i < 1000; i++) probe(); });
             long b = CheckAlloc.Least(() => { for (int i = 0; i < 1000; i++) pc.GroundBelow(from, 0f, out _); });
             long c = CheckAlloc.Least(() => { for (int i = 0; i < 1000; i++) rprobe(); });
             long e = CheckAlloc.Least(() => { for (int i = 0; i < 1000; i++) rpc.GroundBelow(from, 0f, out _); });
             long f = CheckAlloc.Least(() => { for (int i = 0; i < 1000; i++) rpc.CastDown(from, 0x389); });
-            GD.Print($"ground ray: alloc per 1000 calls d={d}: ProbeGround {a} B, GroundBelow {b} B, RemotePc.ProbeGround {c} B, RemotePc.GroundBelow {e} B, RemotePc.CastDown {f} B");
-            Expect(a == 0 && b == 0 && c == 0 && e == 0 && f == 0,
-                $"per-frame ground rays allocate (d={d}): {a}/{b}/{c}/{e}/{f} B per 1000 calls, want 0");
+            long g = CheckAlloc.Least(() => { for (int i = 0; i < 1000; i++) EffectGround.Snap(this, root, out _); });
+            GD.Print($"ground ray: alloc per 1000 calls d={d}: ProbeGround {a} B, GroundBelow {b} B, RemotePc.ProbeGround {c} B, "
+                + $"RemotePc.GroundBelow {e} B, RemotePc.CastDown {f} B, EffectGround.Snap (node cast) {g} B");
+            Expect(a == 0 && b == 0 && c == 0 && e == 0 && f == 0 && g == 0,
+                $"per-frame ground rays allocate (d={d}): {a}/{b}/{c}/{e}/{f}/{g} B per 1000 calls, want 0");
         }
         rpc.Body.GlobalPosition = new Vector3(2000, 5000, 0);
         PlaceAt(new Vector3(2000, 5000, 0));
