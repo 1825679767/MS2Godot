@@ -18,8 +18,10 @@ namespace Ms2Godot.Tests;
 ///   the frames with the option on (off: the controller's down pass leaves it in the air on most of them);
 /// - a 50 ms jump press on any frame of the way down starts a jump, as high as one on flat ground (off: lost presses);
 /// - it walks as far with the option on as off;
-/// - a ledge deeper than the step offset, a ramp steeper than the slope limit, flat ground, stairs up, a walk on a mount and a
-///   walk under a knockback push give the same per-frame positions on and off;
+/// - stairs of thin treads (2 high, open risers) hold the body as box stairs do;
+/// - a ledge deeper than the step offset (also with another character's capsule standing past its edge, its top a step
+///   under it), a ramp steeper than the slope limit, flat ground, stairs up, a walk on a mount and a walk under a
+///   knockback push give the same per-frame positions on and off;
 /// - the snap never leaves the body inside a riser that leans out at its foot (a graze on its side goes on one skin off it;
 ///   the body must then be clear where it lands, not only one skin off);
 /// - the option adds no managed allocation per frame.
@@ -144,6 +146,28 @@ public partial class GroundFeelCheck : Node3D
         Ledge(150);
         courses.Add(new Course { Name = "flat", Kind = Kind.Flat, Start = new Vector3(LaneX(), 0, 0), Input = new Vector2(0, 1), Secs = 1.5f, MustMatch = true });
 
+        // thin treads: 2 high slabs, nothing under them but the floor, 15/30 as the first stairs
+        {
+            float x = LaneX(), rise = 15, tread = 30, h = rise * 16;
+            Box(new Vector3(x, h / 2, PlatEdge + 350), new Vector3(400, h, 700));
+            for (int i = 1; i < 16; i++) Box(new Vector3(x, h - rise * i - 1, PlatEdge - tread * (i - 0.5f)), new Vector3(400, 2, tread));
+            courses.Add(new Course { Name = "thin stairs down 15/30", Kind = Kind.StairsDown, Start = new Vector3(x, h, PlatEdge + 100), Input = new Vector2(0, 1),
+                                     Secs = (100 + tread * 16 + 250) / MoveConfig.RunSpeed, WinFrom = PlatEdge - MoveConfig.Radius, WinTo = PlatEdge - tread * 15,
+                                     MustStick = true, Jumps = true });
+        }
+        // a ledge 60 with an npc's capsule (another controller) just past its edge, its top 15 under the ledge: the snap
+        // never stands on another character
+        {
+            float x = LaneX(), h = 60;
+            Box(new Vector3(x, h / 2, PlatEdge + 350), new Vector3(400, h, 700));
+            // built as a live npc's capsule (NpcPresence.CapsuleBody): its group's layer and group, marked a controller
+            var npc = new StaticBody3D { Position = new Vector3(x, h - 15 - MoveConfig.Height, PlatEdge - 30) };
+            Ms2Godot.World.NpcPresence.SetGroup(npc, 4);
+            npc.SetMeta(MoveConfig.ControllerMeta, true);
+            npc.AddChild(new CollisionShape3D { Shape = new CapsuleShape3D { Radius = MoveConfig.Radius, Height = MoveConfig.Height }, Position = new Vector3(0, MoveConfig.Height / 2, 0) });
+            AddChild(npc);
+            courses.Add(new Course { Name = "ledge 60 over an npc", Kind = Kind.Ledge, Start = new Vector3(x, h, PlatEdge + 100), Input = new Vector2(0, 1), Secs = 1.5f, MustMatch = true });
+        }
         // a riser 30 high leaning out at its foot (its face at x = 0.04 (30 - y) from the edge, normal 0.04 up: a side graze)
         {
             wedgeX = LaneX();

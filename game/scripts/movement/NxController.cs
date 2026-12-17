@@ -268,7 +268,9 @@ public sealed class NxController
     /// <returns>true when the body now stands on a floor</returns>
     public bool SnapDown(float maxDrop, float floorY, uint exclude = 0)
     {
-        if (!(maxDrop > 0) || float.IsNaN(floorY)) return false;
+        // standing on or under another character the moves pass through characters (IgnoreGroups, Move's :231/:233): the
+        // snap never takes the body off one (a sweep through it would drop the body as deep as the floor under it)
+        if (!(maxDrop > 0) || float.IsNaN(floorY) || IgnoreGroups != 0) return false;
         ApplyGroups(IgnoreGroups | exclude);
         var from = body.GlobalPosition;
         float reach = maxDrop + skin;
