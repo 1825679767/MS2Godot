@@ -19,6 +19,8 @@ public enum ActionKeyTarget
     Lift,
     /// <summary>BillBoardInteractAction (0x18).</summary>
     BillBoard,
+    /// <summary>BannerAction (0x19, actionkeyobject.cpp:2757-2857), in the normal map only: join another player's RPS or Couple Dance banner.</summary>
+    Banner,
     /// <summary>PutDownLiftableAction (0xc), in the cube-mode map only (actionkeyobject.cpp:534).</summary>
     PutDownLiftable,
     /// <summary>ReactorAction (0x1a, actionkeyobject.cpp:2860-2990), in the normal map only.</summary>
@@ -72,10 +74,10 @@ public struct ActionKeyPoll
     }
 
     /// <summary>The first action that applies, by key: function cube (1), homemade cube (2), nurturing (3), interact (4 / 0x11 / 0x12), fitting doll (0xe),
-    /// portal (0x13), talk (0x14), lift (0x15), billboard (0x18), reactor (0x1a), hold pc (0x1b), tree watering (0x1c).</summary>
+    /// portal (0x13), talk (0x14), lift (0x15), billboard (0x18), banner (0x19), reactor (0x1a), hold pc (0x1b), tree watering (0x1c).</summary>
     public static ActionKeyTarget Pick(bool interact, bool portal, bool talk, bool lift, bool billBoard, bool reactor = false,
         bool holdPc = false, bool treeWatering = false, bool functionCube = false, bool fittingDoll = false, bool nurturing = false,
-        bool homemadeCube = false) =>
+        bool homemadeCube = false, bool banner = false) =>
         functionCube ? ActionKeyTarget.FunctionCube
         : homemadeCube ? ActionKeyTarget.HomemadeCube
         : nurturing ? ActionKeyTarget.Nurturing
@@ -85,6 +87,7 @@ public struct ActionKeyPoll
         : talk ? ActionKeyTarget.Talk
         : lift ? ActionKeyTarget.Lift
         : billBoard ? ActionKeyTarget.BillBoard
+        : banner ? ActionKeyTarget.Banner
         : reactor ? ActionKeyTarget.Reactor
         : holdPc ? ActionKeyTarget.HoldPc
         : treeWatering ? ActionKeyTarget.TreeWatering
@@ -110,7 +113,7 @@ public struct ActionKeyPoll
         if (picked is ActionKeyTarget.FunctionCube or ActionKeyTarget.HomemadeCube or ActionKeyTarget.Nurturing) return false;
         if (picked == ActionKeyTarget.Interact && interactCode is > 0 and < 0x10) return false;
         return picked is ActionKeyTarget.Interact or ActionKeyTarget.Portal or ActionKeyTarget.Talk
-            or ActionKeyTarget.Lift or ActionKeyTarget.BillBoard or ActionKeyTarget.Reactor
+            or ActionKeyTarget.Lift or ActionKeyTarget.BillBoard or ActionKeyTarget.Banner or ActionKeyTarget.Reactor
             or ActionKeyTarget.HoldPc or ActionKeyTarget.TreeWatering or ActionKeyTarget.None;
     }
 

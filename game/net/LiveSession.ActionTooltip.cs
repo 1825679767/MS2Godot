@@ -28,6 +28,7 @@ public partial class LiveSession
         ActionKeyTarget.Talk => 0x14,
         ActionKeyTarget.Lift => 0x15,
         ActionKeyTarget.BillBoard => 0x18,
+        ActionKeyTarget.Banner => BannerActionState.ActionKey,
         ActionKeyTarget.Reactor => 0x1a,
         ActionKeyTarget.HoldPc => 0x1b,
         ActionKeyTarget.TreeWatering => TreeWateringAction.ActionKey,
@@ -86,6 +87,7 @@ public partial class LiveSession
             case RegistUgcActionState.ActionKey: return UgcBannerCaption(); // RegistUgcAction::vfunc_6 (@0x140959ae0, :1779)
             case 0x12: return InteractObjects?.ActionPickCaption(billBoard: false) ?? "";
             case 0x18: return InteractObjects?.ActionPickCaption(billBoard: true) ?? "";
+            case BannerActionState.ActionKey: return BannerActionCaption();
             case 0x13:
                 var p = PortalAction.Current;
                 if (p == null) return "";

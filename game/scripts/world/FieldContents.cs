@@ -1001,13 +1001,15 @@ public partial class FieldContents : Node3D
                     bool before = onFunctionCube || onHomemadeCube || onNurturing || onInteract || onFittingDoll || onPortal || onTalk;
                     bool onLift = !before && LiveLiftPoll(playerMs2);
                     bool onBoard = !before && !onLift && LiveInteractBillBoardPoll(playerMs2);
-                    bool onReactor = !before && !onLift && !onBoard && LiveReactorPoll(playerMs2);
-                    bool onHoldPc = !before && !onLift && !onBoard && !onReactor
+                    bool onBanner = !before && !onLift && !onBoard
+                        && Ms2Godot.Net.LiveSession.Instance is { } bnls && bnls.PollBannerAction(playerMs2);
+                    bool onReactor = !before && !onLift && !onBoard && !onBanner && LiveReactorPoll(playerMs2);
+                    bool onHoldPc = !before && !onLift && !onBoard && !onBanner && !onReactor
                         && Ms2Godot.Net.LiveSession.Instance is { } hls && hls.PollHoldPc();
-                    bool onTree = !before && !onLift && !onBoard && !onReactor && !onHoldPc
+                    bool onTree = !before && !onLift && !onBoard && !onBanner && !onReactor && !onHoldPc
                         && Ms2Godot.Net.LiveSession.Instance is { } tws && tws.PollTreeWatering(playerMs2);
                     var polled = Ms2.Ui.ActionKeyPoll.Pick(onInteract, onPortal, onTalk, onLift, onBoard, onReactor, onHoldPc, onTree,
-                        functionCube: onFunctionCube, fittingDoll: onFittingDoll, nurturing: onNurturing, homemadeCube: onHomemadeCube);
+                        functionCube: onFunctionCube, fittingDoll: onFittingDoll, nurturing: onNurturing, homemadeCube: onHomemadeCube, banner: onBanner);
                     // the hold (6) is polled inside the interact part, between gathering (4) and the taxi (8)
                     if (onInteract && Ms2Godot.Net.LiveSession.Instance is { HoldPolled: true })
                         polled = Ms2.Ui.ActionKeyTarget.Hold;
@@ -1097,6 +1099,7 @@ public partial class FieldContents : Node3D
             case Ms2.Ui.ActionKeyTarget.RegistUgc: if (Ms2Godot.Net.LiveSession.Instance is { } ubs) ubs.UseUgcBanner(); break;
             case Ms2.Ui.ActionKeyTarget.Interact:
             case Ms2.Ui.ActionKeyTarget.BillBoard: LiveInteractUse(playerMs2); break;
+            case Ms2.Ui.ActionKeyTarget.Banner: if (Ms2Godot.Net.LiveSession.Instance is { } bnus) bnus.UseBannerAction(playerMs2); break;
             case Ms2.Ui.ActionKeyTarget.Portal: LivePortalUse(); break;
             case Ms2.Ui.ActionKeyTarget.Lift: if (Ms2Godot.Net.LiveSession.Instance is { } lls) lls.UseLift(); break;
             case Ms2.Ui.ActionKeyTarget.PullWeapon: if (Ms2Godot.Net.LiveSession.Instance is { } pws) pws.UseWeaponPull(); break;

@@ -172,7 +172,7 @@ public partial class LiveSession
             OwnHideAndSeek = null;
         });
         r.Register(nameof(mapleSurvival), () => mapleSurvival = null);
-        r.Register(nameof(rpsGame), () => rpsGame = null);
+        r.Register(nameof(rpsGame), () => { rpsGame = null; bannerAction.Reset(); bannerCaptionType = -1; bannerCaption = null; });
 
         // 6. Events, attendance boards, and premium/shop state
         r.Register(nameof(ContentShutdown), () => ContentShutdown.Clear());
@@ -283,7 +283,7 @@ public partial class LiveSession
             portalSummonTime = null;
         });
         r.Register(nameof(displayRanking), () => { displayRanking = null; guildPosters = null; });
-        r.Register(nameof(cashCall), () => { cashCall = null; homeCall = null; recall = null; recallCast = null; summonCast = null; taxiCall = null; treeWatering = null; registUgcAction = null; functionCubeAction = default; billState = null; pendingHomeSetting = null; });
+        r.Register(nameof(cashCall), () => { cashCall = null; homeCall = null; recall = null; recallCast = null; summonCast = null; autoInteraction = null; autoGatherRecipeType = null; taxiCall = null; treeWatering = null; registUgcAction = null; functionCubeAction = default; billState = null; pendingHomeSetting = null; });
         r.Register(nameof(talkUi), () => { talkUi = null; talkDialogs = null; TalkNpcId = 0; });
         r.Register("hudControllers", () => { TargetBar = null; StanceBar = null; KillCount = null; DuelBar = null; SystemMailNotify.Clear(); });
         r.Register("playerFlags", () =>
