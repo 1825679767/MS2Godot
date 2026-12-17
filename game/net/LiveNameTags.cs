@@ -37,6 +37,7 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
         public bool Hidden;                           // the actor's hidden flag (m_unk_b0, its hide reasons)
         public bool BuffHidden;                       // its buff list's IsHidden (FUN_141674bc0)
         public long CharacterId; public bool Self;    // players
+        public bool Foe;                              // players: the local player's vfunc_122 on it this frame (colour and DisplayEnemyName)
         public int ObjectId;                          // players: the FieldAddUser object id
         public Color Color;
         public string Title = "", Name = "", GuildName = "";   // players: the title prefix ("{title} "), PC::vfunc_77's name, and guild name
@@ -535,13 +536,14 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
         if (root != null && tags.Remove(root, out var t)) t.Node.QueueFree();
     }
 
-    /// <summary>UINameTag::Entity::FUN_141a60920: the game option that shows the tag (all on without the option store).</summary>
+    /// <summary>UINameTag::Entity::FUN_141a60920: the game option that shows the tag (all on without the option store); a player
+    /// the local player's vfunc_122 finds hostile this frame (<see cref="Tag.Foe"/>) by DisplayEnemyName (<see cref="Ms2.Ui.Hud.PcNameTagRules.NameShown"/>).</summary>
     static bool Shown(Tag t)
     {
         if (t.Row != null) return NpcPresence.NameShown(t.Row);
         var status = GameOptions.Current?.StatusOption;
         if (status == null) return true;
-        return t.Self ? status.DisplayMyName : status.DisplayFriendlyName;
+        return Ms2.Ui.Hud.PcNameTagRules.NameShown(t.Self, t.Foe, status);
     }
 
     /// <summary>UIHudEntity::Entity::vfunc_8's state, culled and buff tests (uihudentity.cpp:185-214): an npc's tag by its buff
@@ -566,8 +568,8 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
             if (t.Row == null)
             {
                 // PC::vfunc_53: the relation colour every frame
-                var c = Ms2.Ui.Hud.PcTagColors.Of(t.Self, !t.Self && Hostile != null && Hostile(t.ObjectId),
-                                                  !t.Self && InParty != null && InParty(t.CharacterId)) switch
+                t.Foe = !t.Self && Hostile != null && Hostile(t.ObjectId);
+                var c = Ms2.Ui.Hud.PcTagColors.Of(t.Self, t.Foe, !t.Self && InParty != null && InParty(t.CharacterId)) switch
                 {
                     Ms2.Ui.Hud.PcTagColor.MyPc => myColor,
                     Ms2.Ui.Hud.PcTagColor.Hostile => hostileColor,
