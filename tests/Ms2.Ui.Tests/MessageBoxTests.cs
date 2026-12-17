@@ -92,7 +92,7 @@ public class MessageBoxTests
         Assert.That(opened, Has.Count.EqualTo(1));
     }
 
-    static (UiHost, MessageBoxController) Load(Func<string, string> translate = null)
+    static (UiHost, MessageBoxController) Load(Func<string, string> translate = null, Func<string, bool> features = null)
     {
         if (packs == null)
         {
@@ -108,7 +108,7 @@ public class MessageBoxTests
         errors = rt.Errors;
         p.StageW = 1280; p.StageH = 720;
         p.Translate = translate;
-        var h = new UiHost(p, c, new UiModel(tables));
+        var h = new UiHost(p, c, new UiModel(tables) { FeatureEnabledByName = features });
         Assert.That(h.Load(), Is.True, "load: " + string.Join("; ", rt.Errors));
         for (int i = 0; i < 10; i++) p.Tick();
         MessageBoxQueue.Clear(0);
@@ -848,18 +848,26 @@ public class MessageBoxTests
 
     /// <summary>The game shell runs Common.init (Main.addedToStage, CommonInit.init): it turns on the tooltip over a
     /// drop-down item whose text is cut (SHOW_TOOLTIP_FOR_LONG_TEXT), so registerDropDownForLongText hooks the item's
-    /// mouse-over. The members the game's common callback sets after it (the format, meso and numeric functions) stay
-    /// the host's.</summary>
+    /// mouse-over. The members the game's common callback sets after it (the format, meso and numeric functions, the
+    /// feature list, the stage margins and the tooltip label width) stay the host's.</summary>
     [Test]
     [GameData]
     public void CommonInitTurnsOnLongTextTooltipsAndKeepsTheHostMembers()
     {
-        var (h, _) = Load();
+        Func<string, bool> features = n => n == FeatureTable.Names[0] || n == FeatureTable.Names[StageMargins.AdventureLevelFeature - 1];
+        var (h, _) = Load(features: features);
         var rt = h.Player.RT;
         var common = rt.GetClass("scaleform.ms2.common.Common");
         Assert.That(rt.GetProperty(common, Name.Public("SHOW_TOOLTIP_FOR_LONG_TEXT")), Is.EqualTo(true));
         foreach (var m in new[] { "m_getFormatFunction", "m_getMesoTextFunction", "m_getNumericFunction" })
             Assert.That(rt.GetProperty(common, Name.Public(m)), Is.Not.Null, m);
+        string list = FeatureTable.EnabledString(features);
+        Assert.That(list, Is.Not.Empty);
+        Assert.That(Rt.ToString(rt.GetProperty(common, Name.Public("m_currentFeatureByString"))), Is.EqualTo(list), "the feature list");
+        Assert.That(Rt.ToNumber(rt.GetProperty(common, Name.Public("m_bottomMarginOfStage"))), Is.EqualTo(StageMargins.BottomOfStage(true)).And.GreaterThan(0));
+        Assert.That(Rt.ToNumber(rt.GetProperty(common, Name.Public("m_bottomMarginOfGamePlayScene"))), Is.EqualTo(StageMargins.BottomOfGamePlayScene(true)));
+        TestContext.Out.WriteLine($"TooltipLabelMaxWidth {tables.TooltipLabelMaxWidth}");
+        Assert.That(Rt.ToNumber(rt.GetProperty(common, Name.Public("m_tooltipLabelMaxWidth"))), Is.EqualTo(tables.TooltipLabelMaxWidth));
         var item = rt.GetClass("flash.display.MovieClip").Construct();
         rt.CallProperty(common, Name.Public("registerDropDownForLongText"), new object[] { item });
         Assert.That(rt.CallProperty(item, Name.Public("hasEventListener"), new object[] { "mouseOver" }), Is.EqualTo(true));

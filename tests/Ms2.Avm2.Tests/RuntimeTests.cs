@@ -441,7 +441,8 @@ public class RuntimeTests
     /// <summary>
     /// The dialog's own unload (unloadAndStop of the host loader, the movie definition's last user): the stage drops the
     /// listeners the movie's code added to it (EventDispatcher::RemoveListenersForMovieDef, sfr_as3_19.cpp:8543), those whose
-    /// function is a method of an object of a class the movie defines; a method of another movie's object and a function
+    /// function is a method of an object of a class the movie defines, or a static method of such a class; a method of
+    /// another movie's object or class and a function
     /// literal (the traits of Function come from no file) keep listening.
     /// </summary>
     [Test]
@@ -450,8 +451,10 @@ public class RuntimeTests
         var (rt, p) = Empty();
         Runtime.Current = rt;
         Assert.That(p.Start(), Is.True);
-        int own = 0, other = 0, literal = 0, frames = 0;
+        int own = 0, other = 0, literal = 0, frames = 0, ownStatic = 0, otherStatic = 0;
         var mine = MovieTimerClass(rt, "t").Construct(10.0, 0);
+        p.Stage.addEventListener("ms2Probe", StageListener(rt, MovieTimerClass(rt, "t"), () => ownStatic++));
+        p.Stage.addEventListener("ms2Probe", StageListener(rt, MovieTimerClass(rt, "lib"), () => otherStatic++));
         p.Stage.addEventListener("ms2Probe", StageListener(rt, mine, () => own++));
         p.Stage.addEventListener("ms2Probe", StageListener(rt, mine, () => own++), true);
         p.Stage.addEventListener("ms2Probe", StageListener(rt, MovieTimerClass(rt, "lib").Construct(10.0, 0), () => other++));
@@ -464,6 +467,7 @@ public class RuntimeTests
         p.Tick();
         p.Stage.dispatchEvent((AsEvent)rt.GetClass("flash.events.Event").Construct("ms2Probe"));
         Assert.That((own, other, literal, frames - f), Is.EqualTo((0, 1, 1, 0)));
+        Assert.That((ownStatic, otherStatic), Is.EqualTo((0, 1)), "a static method goes with its class's movie");
         Assert.That(p.Stage.ListenerCount("ms2Probe", true), Is.Zero, "the capture listener went too");
     }
 
