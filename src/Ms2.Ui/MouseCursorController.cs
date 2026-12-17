@@ -84,7 +84,7 @@ public sealed class MouseCursorController : UiController, ITooltipMovie
     /// </summary>
     public void MouseUp()
     {
-        if (!KeepOnRelease(GetCursorType(), HoverKind)) Call("fireCursorEvent", HandArgs);
+        if (HoverKind == 0 || !KeepOnRelease(GetCursorType(), HoverKind)) Call("fireCursorEvent", HandArgs);   // no pick: no type to ask
         Call("fireCursorMouseEvent", UpArgs);
     }
 
