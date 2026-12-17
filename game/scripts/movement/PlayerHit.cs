@@ -82,7 +82,7 @@ public partial class Player : IHitBody, IPushBody
         : State switch
     {
         MoveState.Idle => Ms2.Ui.OwnCallHits.TakesHits(OnWater, CallRuns?.Invoke() == true),   // a call state keeps m_n14 = 1 on water
-        MoveState.Walk or MoveState.Hit or MoveState.Hold or MoveState.TriggerEmotion or MoveState.Emotion or MoveState.EmotionIdle or MoveState.CoupleEmotion or MoveState.Banner or MoveState.MicroGameRps or MoveState.PlayInstrument or MoveState.Nurturing or MoveState.MicroGameCoupleDance => true,
+        MoveState.Walk or MoveState.Hit or MoveState.Hold or MoveState.TriggerEmotion or MoveState.Emotion or MoveState.EmotionIdle or MoveState.CoupleEmotion or MoveState.Banner or MoveState.MicroGameRps or MoveState.PlayInstrument or MoveState.Homemade or MoveState.Nurturing or MoveState.MicroGameCoupleDance => true,
         _ => false,
     };
 

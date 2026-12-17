@@ -49,8 +49,8 @@ public sealed class FunctionCubes
         public int State { get; internal set; }
         /// <summary>m_b21: a pending cube got a state record (FUN_1412271c0 @0x1412271c0); AddCube passes the state on only then.</summary>
         public bool StateSet { get; internal set; }
-        /// <summary>m_spData->m_bBuff (FUN_14122e710): a Switch-kind (3) or PVP (9) cube changed by the action key
-        /// (StateChangeAction 1; vfunc_2 :536-539).</summary>
+        /// <summary>m_spData->m_bBuff (FUN_14122e710): a Switch (3), Breeding (7), Farming (8) or PVP (9) cube changed by
+        /// the action key (StateChangeAction 1; vfunc_2 :536-539, :1471-1472, :1666-1667).</summary>
         public bool ByActionKey { get; internal set; }
         /// <summary>m_spData->m_bLike (FUN_141236a60): a kind 3 cube changed by an attack (StateChangeAction 2, :540-541).</summary>
         public bool ByAttack { get; internal set; }
@@ -74,8 +74,22 @@ public sealed class FunctionCubes
         /// <summary>m_spBooty: the object has a booty popup (firstAdditionalPopup; vfunc_2 :574-582).</summary>
         public bool HasBootyPopup => Data != null && Data.FirstEffect.Popup != 0;
 
-        /// <summary>vfunc_15 (@0x141226f30): the action key uses the cube: an action key cube of kind 3 or 9.</summary>
-        public bool Usable => ByActionKey && Kind is 3 or 9;
+        /// <summary>vfunc_15 (@0x141226f30 :774-783; CHomemadeCubeObject::vfunc_15 @0x141228680 :1234-1242): the action key
+        /// can target the cube (kind 3, 7, 8 or 9 with StateChangeAction == 1).</summary>
+        public bool Usable => ByActionKey && Kind is 3 or 7 or 8 or 9;
+        /// <summary>CHomemadeCubeObject (CreateCubeObject @0x141225470, :2223-2226): kind 7 (Breeding) or 8 (Farming).</summary>
+        public bool IsHomemade => Kind is 7 or 8;
+        /// <summary>CHomemadeCubeObject::vfunc_16 (CBreedingCubeObject @0x14122a350 :1586 -> 5; CFarmingCubeObject @0x14122b040 :1723 -> 6).</summary>
+        public int MasteryType => Kind == 7 ? 5 : Kind == 8 ? 6 : 0;
+        /// <summary>CHomemadeCubeObject m_n100 (pRow->m_n170, :1473, :1668): the breeding/farming mastery recipe id.</summary>
+        public int RecipeId => Data?.RecipeId ?? 0;
+        /// <summary>FUN_140e5cc00: ForbidExceptOwner == 1.</summary>
+        public bool ForbidExceptOwner => Data != null && Data.ForbidExceptOwner == 1;
+        /// <summary>CHomemadeCubeObject::m_nB0 (FUN_141228fb0 @0x141228fb0, :1348): server time of the last harvest result.</summary>
+        public long HarvestTime { get; internal set; }
+        /// <summary>CFunctionCubeObject::m_bAlt (FUN_1412277d0 @0x1412277d0 :884-893; FUN_140967140): whether HomemadeCubeAction
+        /// currently highlights this cube's entity.</summary>
+        public bool Highlighted { get; internal set; }
         /// <summary>FUN_14122e6d0 (@0x14122e6d0): state 2 or its move 5, the only states OpenSubKindDialog opens in.</summary>
         public bool InSecondState => State is 2 or 5;
         /// <summary>HasModel (@0x1412271f0): the row's first pc animation (row +0x110 / +0x118: firstPcAnimation's animation
@@ -140,9 +154,13 @@ public sealed class FunctionCubes
         LeaveFurniture,
         /// <summary>The cube's web link: open type 0 the system browser (FUN_1418fe220), 1 and 2 the in-game browser 0x4e6a.</summary>
         OpenWeb,
+        /// <summary>FUN_14122f270 case 9 (LifeSkillSuccess, :2492-2529): homemade cube harvest succeeded (enter 0x37 sub 0x90, add gather count, set pending mastery sub).</summary>
+        HomemadeSuccess,
+        /// <summary>FUN_14122f270 case 10 (LifeSkillFail, :2531-2553): homemade cube harvest failed (enter 0x37 sub 0x91).</summary>
+        HomemadeFail,
     }
 
-    public readonly record struct UseResult(UseAction Action, Cube Cube, int Dialog = 0);
+    public readonly record struct UseResult(UseAction Action, Cube Cube, int Dialog = 0, int Count = 0);
 
     readonly Dictionary<string, Cube> cubes = new(StringComparer.Ordinal);
     readonly Dictionary<string, Cube> pending = new(StringComparer.Ordinal);
@@ -219,7 +237,7 @@ public sealed class FunctionCubes
         {
             Id = id, Service = this, Data = obj.Cube, CellKey = cellKey, ObjectId = (int)obj.Id, Kind = obj.Cube.ControlType, ItemId = itemId, Owner = owner, Position = position,
             Rotation = rotation,
-            ByActionKey = obj.Cube.StateChangeAction == 1 && obj.Cube.ControlType is 3 or 9,
+            ByActionKey = obj.Cube.StateChangeAction == 1 && obj.Cube.ControlType is 3 or 7 or 8 or 9,
             ByAttack = obj.Cube.ControlType == 3 && obj.Cube.StateChangeAction == 2,
         };
         SetState(c, obj.Cube.DefaultState, true);
@@ -652,6 +670,22 @@ public sealed class FunctionCubes
                 if (c.HasWebLink) return new UseResult(UseAction.OpenWeb, c);
                 return new UseResult(UseAction.None, c);
             }
+            case FunctionCubeKind.LifeSkillSuccess:
+            {
+                // FUN_14122f270 case 9 (@0x14122f270, functioncubeobject.cpp:2492-2529): local pc == owner, homemade cube
+                if (!hasOwnPc || ownCharacterId != r.Owner) return default;
+                if (Find(r.CubeId) is not { IsHomemade: true } c || c.Data == null) return default;
+                c.HarvestTime = r.Time;
+                return new UseResult(UseAction.HomemadeSuccess, c, Count: r.Count);
+            }
+            case FunctionCubeKind.LifeSkillFail:
+            {
+                // FUN_14122f270 case 10 (@0x14122f270, functioncubeobject.cpp:2531-2553): local pc == owner, homemade cube
+                if (!hasOwnPc || ownCharacterId != r.Owner) return default;
+                if (Find(r.CubeId) is not { IsHomemade: true } c) return default;
+                c.HarvestTime = r.Time;
+                return new UseResult(UseAction.HomemadeFail, c);
+            }
         }
         return default;
     }
@@ -661,16 +695,17 @@ public sealed class FunctionCubes
 
     /// <summary>
     /// FUN_141230f60 (@0x141230f60, functioncubeobject.cpp:2700-2720): the nearest usable cube (vfunc_15) within
-    /// <paramref name="range"/> of <paramref name="point"/> (the 3D distance; a tie keeps the later one, `fDist &gt; fBest`).
+    /// <paramref name="range"/> of <paramref name="point"/> (the 3D distance; a tie keeps the later one, `fDist &gt; fBest`),
+    /// skipping cubes with ForbidExceptOwner == 1 owned by another account (:2705).
     /// Uses Dictionary&lt;string, Cube&gt;.ValueCollection's struct enumerator (0 B allocated).
-    /// STILL-OPEN: the home-made cube owner skip (FUN_140e5cc00 / FUN_140e5cbf0) needs the home-made subclass.
     /// </summary>
-    public Cube NearestUsable(Vector3 point, float range)
+    public Cube NearestUsable(Vector3 point, float range, long accountId = 0)
     {
         float best = float.MaxValue;
         Cube found = null;
         foreach (var c in cubes.Values)
         {
+            if (c.ForbidExceptOwner && c.Owner != accountId) continue;
             if (!c.Usable) continue;
             float d = Vector3.Distance(point, c.Position);
             if (d > range || d > best) continue;
@@ -678,6 +713,37 @@ public sealed class FunctionCubes
             best = d;
         }
         return found;
+    }
+
+    /// <summary>
+    /// CFunctionCubeService::CollectHomemadeCubes (@0x141232660, functioncubeobject.cpp:2976-2992): fills
+    /// <paramref name="into"/> with every kind 7 (Breeding) or 8 (Farming) cube not forbidden to
+    /// <paramref name="accountId"/> (ForbidExceptOwner == 1 &amp;&amp; Owner != accountId). Zero allocations when
+    /// <paramref name="into"/> is reused.
+    /// </summary>
+    public void CollectHomemade(List<Cube> into, long accountId)
+    {
+        into.Clear();
+        foreach (var c in cubes.Values)
+        {
+            if (c.ForbidExceptOwner && c.Owner != accountId) continue;
+            if (!c.IsHomemade) continue;
+            into.Add(c);
+        }
+    }
+
+    /// <summary>
+    /// CHomemadeCubeObject::FUN_141229000 (@0x141229000, functioncubeobject.cpp:1360-1370) + CBreedingCubeObject::vfunc_17
+    /// (@0x14122a670, :1635-1646) / CFarmingCubeObject::vfunc_17 (@0x14122b060, :1729-1740):
+    /// rejects state 1 when <paramref name="watchCooldown"/> is true, rejects design/planner mode (PlotMode == 1),
+    /// and requires <paramref name="requiredMastery"/> &lt;= <paramref name="masteryExp"/>.
+    /// </summary>
+    public static bool CanUseHomemade(Cube c, bool watchCooldown, bool designMode, uint masteryExp, uint requiredMastery)
+    {
+        if (c == null || !c.IsHomemade) return false;
+        if (watchCooldown && c.State == 1) return false;
+        if (designMode) return false;
+        return requiredMastery <= masteryExp;
     }
 
     /// <summary>
@@ -735,10 +801,10 @@ public struct FunctionCubeActionState
     /// refused poll leaves the highlight as it is; only <see cref="Clear"/> (vfunc_3, as another action takes the key)
     /// switches it off. Zero allocations.
     /// </summary>
-    public bool Poll(FunctionCubes cubes, Vector3 playerPos, float range, bool inFurnitureState)
+    public bool Poll(FunctionCubes cubes, Vector3 playerPos, float range, bool inFurnitureState, long accountId = 0)
     {
         if (inFurnitureState || cubes == null) return false;
-        var found = cubes.NearestUsable(playerPos, range);
+        var found = cubes.NearestUsable(playerPos, range, accountId);
         if (found == null) return false;
         Changed = !string.Equals(found.Id, CurrentId ?? "", StringComparison.Ordinal);
         CurrentId = found.Id;

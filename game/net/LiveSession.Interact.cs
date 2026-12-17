@@ -840,6 +840,15 @@ public partial class LiveSession
                     GD.Print($"live: trigger editor {(TriggerEditor.IsOpen ? "open on " + TriggerEditor.CubeId : "closed")}");
                 if (r.Action != Ms2.Ui.FunctionCubes.UseAction.None) OnFunctionCubeUse(r);
                 return;
+            case Ms2.Net.Packets.FunctionCubeKind.LifeSkillSuccess:
+            case Ms2.Net.Packets.FunctionCubeKind.LifeSkillFail:
+            {
+                bool ok = r.Action == Ms2.Ui.FunctionCubes.UseAction.HomemadeSuccess;
+                if (LiveCheck) GD.Print($"live: function cube homemade {(ok ? "success" : "fail")} {m.CubeId} owner {m.Owner}{(m.Owner == CharacterId ? " (own)" : "")} count {m.Count}");
+                if (r.Action is Ms2.Ui.FunctionCubes.UseAction.HomemadeSuccess or Ms2.Ui.FunctionCubes.UseAction.HomemadeFail)
+                    OnHomemadeResult(r.Cube, ok, r.Count);
+                return;
+            }
             case Ms2.Net.Packets.FunctionCubeKind.NurtureDone:
             case Ms2.Net.Packets.FunctionCubeKind.NurtureUpdate:
             case Ms2.Net.Packets.FunctionCubeKind.NurtureRecords:
@@ -1000,7 +1009,7 @@ public partial class LiveSession
         var cubes = FieldCubeCells()?.Functions;
         if (cubes == null || cubes.Count == 0) return false;
         return functionCubeAction.Poll(cubes, new System.Numerics.Vector3((float)playerMs2.X, (float)playerMs2.Y, (float)playerMs2.Z),
-            FunctionCubeDistance, OwnCurStateIdNow == 0x29);
+            FunctionCubeDistance, OwnCurStateIdNow == 0x29, OwnAccountId);
     }
 
     /// <summary>FunctionCubeAction::vfunc_3 (@0x14095b6b0, actionkeyobject.cpp:2110-2119): clears the polled cube when another

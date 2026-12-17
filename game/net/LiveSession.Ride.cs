@@ -191,6 +191,7 @@ public partial class LiveSession
                 HomeCallAfterRideOff(r.RideOff); // case 0xb (mypc.cpp:3488-3493)
                 PetAfterRideOff(r.RideOff);      // cases 9 and 10 (mypc.cpp:3474-3486)
                 if (r.RideOff is RideOffCoupleEmotion couple) CoupleAfterRideOff?.Invoke(couple.Value30, couple.Value28);
+                if (r.RideOff is RideOffHomemade hm) HomemadeAfterRideOff(hm);
                 if (r.RideOff is RideOffNurturing nur) UseNurturing(nur.Text28);
                 if (OwnRide.SummonsAfterRideOff(r, selfObject)) SummonAfterRideOff(r);
                 break;

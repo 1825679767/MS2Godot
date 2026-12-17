@@ -1,0 +1,175 @@
+using System;
+using Godot;
+using Ms2.Formats.Model;
+using Ms2.Net.Packets;
+using Ms2.Ui;
+using Ms2.Ui.Hud;
+
+namespace Ms2Godot.Net;
+
+/// <summary>
+/// HomemadeCubeAction (action key 2, actionkeyobject.cpp:523, :2600-2683), CHomemadeCubeObject::vfunc_8
+/// (functioncubeobject.cpp:1265-1316), StateHomemade (PC state 0x37, statehomemade.cpp:151-399), and
+/// FunctionCube modes 9/10 (LifeSkillSuccess / LifeSkillFail, functioncubeobject.cpp:2492-2553).
+/// </summary>
+public partial class LiveSession
+{
+    readonly HomemadeCubeActionState homemadeCubeAction = new();
+    Player homemadePlayer;
+    float? homemadeInteractDist;
+    uint? harvestDurationMs;
+    Func<int, uint> homemadeMasteryExpFn;
+    Func<int, uint> homemadeRequiredMasteryFn;
+
+    /// <summary>CFunctionCubeService::FUN_14122f270 case 9 (functioncubeobject.cpp:2522-2524): mastery type whose
+    /// recipe list needs SetPendingSub in UIMasteryDialog (0x4f1e) after a homemade harvest succeeds.</summary>
+    public event Action<int> HomemadeMasteryPending;
+
+    float HomemadeInteractionDistance => homemadeInteractDist ??=
+        Constants()?.Float("MasteryObjectInteractionDistance", HomemadeCubeActionState.DefaultInteractionDistance)
+        ?? HomemadeCubeActionState.DefaultInteractionDistance;
+
+    uint HarvestBaseDurationMs => harvestDurationMs ??=
+        (uint)(Constants()?.Int("HarvestDuration", (int)HomemadeState.DefaultHarvestDurationMs)
+        ?? (int)HomemadeState.DefaultHarvestDurationMs);
+
+    uint RequiredMasteryForRecipe(int recipeId) =>
+        recipeId != 0 && MasteryRecipesNow.Find(recipeId) is { } r ? r.RequireMastery : 0u;
+
+    bool CanUseHomemadeCube(FunctionCubes.Cube c, bool watchCooldown) =>
+        FunctionCubes.CanUseHomemade(c, watchCooldown, CubeMap?.PlotMode == 1,
+            MasteryExpOf(c.MasteryType), RequiredMasteryForRecipe(c.RecipeId));
+
+    /// <summary>Hooks StateHomemade's enter, complete, and exit events onto the local player once per Player instance.</summary>
+    void WireHomemadePlayer(Player p)
+    {
+        if (p == null || ReferenceEquals(homemadePlayer, p)) return;
+        homemadePlayer = p;
+        p.HomemadeEntered += sub => OnHomemadeEntered(p, sub);
+        p.HomemadeCompleted += () => OnHomemadeCompleted(p);
+        p.HomemadeExited += () => OnHomemadeExited(p);
+    }
+
+    /// <summary>Clears any in-progress homemade harvest state and casting bar on field leave, disconnect, or relogin.</summary>
+    internal void ResetHomemadeOnLeave()
+    {
+        homemadeCubeAction.Clear();
+        if (homemadePlayer != null && IsInstanceValid(homemadePlayer) && homemadePlayer.State == Player.MoveState.Homemade)
+            homemadePlayer.LeaveHomemade();
+        else if (homemadePlayer != null && IsInstanceValid(homemadePlayer) && homemadePlayer.Homemade.Active)
+            OnHomemadeExited(homemadePlayer);
+    }
+
+    /// <summary>HomemadeCubeAction::vfunc_1 (@0x14095dd20, actionkeyobject.cpp:2604-2637): polls usable breeding (7)
+    /// and farming (8) cubes within MasteryObjectInteractionDistance on the same cube Z layer. Zero allocations.</summary>
+    public bool PollHomemadeCube(Vec3 playerMs2)
+    {
+        if (selfObject < 0 || OwnPlayer == null || Me.Dead) return false;
+        var cubes = FieldCubeCells()?.Functions;
+        if (cubes == null || cubes.Count == 0) return false;
+        homemadeMasteryExpFn ??= MasteryExpOf;
+        homemadeRequiredMasteryFn ??= RequiredMasteryForRecipe;
+        var pos = new System.Numerics.Vector3((float)playerMs2.X, (float)playerMs2.Y, (float)playerMs2.Z);
+        return homemadeCubeAction.Poll(cubes, pos, HomemadeInteractionDistance, OwnAccountId,
+            CubeMap?.PlotMode == 1, homemadeMasteryExpFn, homemadeRequiredMasteryFn, FunctionCubeHighlight);
+    }
+
+    /// <summary>HomemadeCubeAction::vfunc_6 (@0x14095e110, actionkeyobject.cpp:2640-2661): tooltip caption.</summary>
+    string HomemadeCubeCaption()
+    {
+        var t = CaptionTables();
+        return homemadeCubeAction.Caption(t.Common, t.ItemName);
+    }
+
+    /// <summary>HomemadeCubeAction::vfunc_2 -> CHomemadeCubeObject::vfunc_8 (@0x141228810, functioncubeobject.cpp:1265-1316):
+    /// checks meso for state 0, dismounts via RideOffActionHomemade (16) if riding, or enters StateHomemade (0x37).</summary>
+    public bool UseHomemadeCube(string cubeId = null)
+    {
+        if (player == null || !IsInstanceValid(player) || Me.Dead) return false;
+        var cubes = FieldCubeCells()?.Functions;
+        if (cubes == null) return false;
+        string id = string.IsNullOrEmpty(cubeId) ? homemadeCubeAction.CurrentId : cubeId;
+        var c = cubes.Find(id);
+        if (c == null) return false;
+        var recipe = c.RecipeId != 0 ? MasteryRecipesNow.Find(c.RecipeId) : null;
+        var d = homemadeCubeAction.DecideUse(cubes, id, CubeMap?.PlotMode == 1,
+            MasteryExpOf(c.MasteryType), recipe?.RequireMastery ?? 0u,
+            recipe != null, recipe?.RequireMeso ?? 0L, Me.Meso,
+            player.Mount != null, OwnCurStateIdNow);
+        switch (d.Outcome)
+        {
+            case HomemadeCubeActionState.UseOutcome.LackMeso:
+                if (MessageBoxData.CommonByKey(HomemadeCubeActionState.LackMesoNoticeKey) is { Length: > 0 } msg)
+                    SystemNoticeSink?.Invoke(msg);
+                return false;
+            case HomemadeCubeActionState.UseOutcome.RideOff:
+            {
+                var ride = player.Mount?.Data;
+                if (game != null && RideOff.Request(true, ride != null, ride?.Type ?? 0, ride?.EnableRideOffUI ?? false,
+                        d.RideOff.Type, false, new RideOffSkillRequest(d.RideOff), Send) == RideOff.Outcome.CantRide)
+                    SystemNoticeSink?.Invoke(MessageBoxData.Common(RideOff.CantRideNoticeId));
+                return false;
+            }
+            case HomemadeCubeActionState.UseOutcome.EnterState:
+                WireHomemadePlayer(player);
+                return player.EnterHomemade(d.SubState);
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>MyPC::vfunc_121 case 0x10 (mypc.cpp:3495-3504): after dismounting for RideOffActionHomemade, enters
+    /// StateHomemade (0x37) with m_n38.</summary>
+    void HomemadeAfterRideOff(RideOffHomemade hm)
+    {
+        if (player == null || !IsInstanceValid(player) || Me.Dead) return;
+        WireHomemadePlayer(player);
+        player.EnterHomemade(hm.Value38);
+    }
+
+    void OnHomemadeEntered(Player p, int sub)
+    {
+        var cubes = FieldCubeCells()?.Functions;
+        var g = p.GlobalPosition;
+        var pos = new System.Numerics.Vector3(g.X, -g.Z, g.Y);
+        p.Homemade.Enter(sub, pos, HomemadeInteractionDistance, OwnAccountId, cubes,
+            c => CanUseHomemadeCube(c, watchCooldown: false), out var mode4Ids);
+        if (sub != HomemadeState.SubHarvest) return;
+        int durationMs = HomemadeState.HarvestDurationMs(HarvestBaseDurationMs, MasteryReduce);
+        string label = CaptionTables().Common(HomemadeState.CastLabelKey) ?? "";
+        CastingBar?.StartCastingText(p.Homemade, label, durationMs, showTime: false, activeBar: true, endText: "");
+        if (game != null && mode4Ids.Count > 0)
+            FunctionCubeHomemadeRequest.SendBegin(mode4Ids, game.Profile, Send);
+    }
+
+    void OnHomemadeCompleted(Player p)
+    {
+        if (!p.Homemade.TryComplete(c => CanUseHomemadeCube(c, watchCooldown: false), out var mode5Ids)) return;
+        CastingBar?.Cancel();
+        if (game != null)
+            FunctionCubeHomemadeRequest.SendEnd(mode5Ids, game.Profile, Send);
+    }
+
+    void OnHomemadeExited(Player p)
+    {
+        CastingBar?.Cancel();
+        p.Homemade.Exit();
+    }
+
+    /// <summary>CFunctionCubeService::FUN_14122f270 cases 9 and 10 (functioncubeobject.cpp:2492-2553): enters StateHomemade
+    /// sub 0x90 (success) or 0x91 (fail); on success adds <paramref name="count"/> to the shared daily gather counts
+    /// (g_143ab3150) and notifies UIMasteryDialog's pending sub-tab.</summary>
+    void OnHomemadeResult(FunctionCubes.Cube c, bool success, int count)
+    {
+        if (c == null || player == null || !IsInstanceValid(player)) return;
+        WireHomemadePlayer(player);
+        player.EnterHomemade(success ? HomemadeState.SubSuccess : HomemadeState.SubFail);
+        if (!success) return;
+        if (c.RecipeId != 0)
+        {
+            InteractObjects?.AddGatherCount(c.RecipeId, count);
+            if (MasteryRecipesNow.Find(c.RecipeId) is { } r)
+                HomemadeMasteryPending?.Invoke(r.Type);
+        }
+    }
+}

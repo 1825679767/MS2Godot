@@ -58,14 +58,35 @@ public sealed record FunctionCubeStoreCloseRequest(string Key) : IProfileOutPack
 /// :350-362), u8 4, i32 count and one use record (unicode id, u8 count 1, FUN_1401fc610) per homemade cube in reach; its end sends
 /// SendFunctionCubeMode5 (@0x140ca54f0, :367-386) with the same records for the cubes still usable (FUN_141229000(0)).
 /// <para>GMS2's start (0x1406b9061-0x1406b90ab) sends one FunctionCube packet per cube: u8 4 and one record (0x1401fcb70: unicode
-/// id, u8), no count; its end sends none. STILL-OPEN: that shape needs one packet per cube from the state's sender, which is not
-/// ported (StateHomemade waits in OwnStateExit); this record writes the KMS one.</para>
+/// id, u8 1), no count; its end sends none (<see cref="SendBegin"/> / <see cref="SendEnd"/>).</para>
 /// </summary>
 public sealed record FunctionCubeHomemadeRequest(byte Mode, IReadOnlyList<string> CubeIds) : IOutPacket
 {
     public const byte Begin = 4, End = 5;
 
     public Outbound Op => Outbound.FunctionCube;
+
+    /// <summary>Sends StateHomemade's begin request for <paramref name="cubeIds"/> in the profile's wire shape:
+    /// one batched mode 4 packet on KMS; one single-cube mode 4 packet per cube on GMS2 (0x1406b9061-0x1406b90ab).</summary>
+    public static void SendBegin(IReadOnlyList<string> cubeIds, ProtocolProfile profile, Action<IOutPacket> send)
+    {
+        if (send == null || cubeIds == null || cubeIds.Count == 0) return;
+        if (profile.IsGms2)
+        {
+            for (int i = 0; i < cubeIds.Count; i++)
+                send(new FunctionCubeUseRequest(cubeIds[i]));
+            return;
+        }
+        send(new FunctionCubeHomemadeRequest(Begin, new List<string>(cubeIds)));
+    }
+
+    /// <summary>Sends StateHomemade's end request for <paramref name="cubeIds"/> in the profile's wire shape:
+    /// one batched mode 5 packet on KMS; nothing on GMS2 (mode 4 already completed the harvest).</summary>
+    public static void SendEnd(IReadOnlyList<string> cubeIds, ProtocolProfile profile, Action<IOutPacket> send)
+    {
+        if (send == null || profile.IsGms2 || cubeIds == null) return;
+        send(new FunctionCubeHomemadeRequest(End, new List<string>(cubeIds)));
+    }
 
     public void Write(ByteWriter w)
     {
