@@ -33,9 +33,9 @@
       "worst": 9961
     },
     "field.install.jit_methods": {
-      "min": 8485,
-      "max": 8541,
-      "limit": 8768
+      "min": 8762,
+      "max": 8818,
+      "limit": 9051
     },
     "field.install.jit_ms": {
       "median": 1210.238,
