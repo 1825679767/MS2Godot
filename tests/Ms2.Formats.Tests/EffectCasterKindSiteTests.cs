@@ -90,6 +90,8 @@ public class EffectCasterKindSiteTests
             "1: the window avatar's cloned keep effects (ClonePC::vfunc_151, clonepc.cpp:580-650): the caster's FUN_141bd19d0 (additionalcli_1.cpp:346), only self-cast effects are cloned and CloneFrom makes the avatar the caster (additionalcli_1.cpp:103-114; AvatarPC::vfunc_58 = 1, avatarpc.cpp:743-747)"),
         new("ui/AvatarView.Gems.cs", "chairEffect = fx.SpawnOn(rod.ChairEffect, copy,", "CasterMyPc",
             "1: the window avatar's fishing chair effect, StateFishing::EquipRod passes WorldService::GetObjectKind(m_pOwner) (statefishingdata.cpp:531-537; AvatarPC::vfunc_58 = 1, avatarpc.cpp:743-747)"),
+        new("net/FieldFishingModels.cs", "fx.SpawnOn(effect, v, casterKind)", "casterKind",
+            "the PC's GetObjectKind (StateFishing::EquipRod, statefishingdata.cpp:531-537): own PC CasterMyPc (1, LiveSession.Ride.cs), other PC CasterOtherPc (3, RemoteLayer.cs)"),
         new("ui/AvatarView.Gems.cs", "swimEffect = EffectLayer().SpawnOn(SwimGems.EffectName(ActWaterSwim, swimGem, bodyDir == \"male\" ? 0 : 1), copy,", "CasterMyPc",
             "1: the window avatar's swim gem effect, StateSwim::FUN_1417fb440 passes WorldService::GetObjectKind(m_pOwner) (stateswim.cpp:323-336; AvatarPC::vfunc_58 = 1, avatarpc.cpp:743-747)"),
         new("scripts/world/RegionSkills.cs", "=> SpawnOn(effect, actor, casterKind, noCull: false)", "casterKind", PassThrough),

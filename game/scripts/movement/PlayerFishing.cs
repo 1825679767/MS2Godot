@@ -130,13 +130,16 @@ public partial class Player
         // StateFishing::vfunc_3 (:268-273): re-equip if the worn fishing gem changed
         if (FishingModels.SyncRod(fishingRodId))
             fishingPlayedSub = 0;
-        // StateFishing::vfunc_3 (:283-298): face the fishing guide once it spawns
+        // StateFishing::vfunc_3 (:274-282): mirror owner's hidden state onto the fishing chair
+        FishingModels.SyncHidden(Visual != null && !Visual.Visible);
+        // StateFishing::vfunc_3 (:283-298): face the fishing guide once it spawns and rotate the chair to match
         if (!fishingFaced && FishingGuidePosition?.Invoke() is { } guidePos)
         {
             var g = GlobalPosition;
             var feet = new System.Numerics.Vector3(g.X, -g.Z, g.Y);
             float yaw = Ms2.Net.Replay.RemotePcStates.RpsFacing(feet, guidePos);
             FaceRotZ(yaw);
+            FishingModels.SetYaw(yaw);
             fishingFaced = true;
         }
         // StateFishing::vfunc_8 (:366-380): idle bore timer (0x76 -> 0x77)

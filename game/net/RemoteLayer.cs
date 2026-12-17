@@ -1773,7 +1773,8 @@ public sealed partial class RemoteLayer : Node3D
         FieldInstrumentModels.Wire(pc.InstrumentModels, () => visual, () => RegionFx,
             () => (new Ms2.Formats.Model.Vec3(pc.Position.X, pc.Position.Y, pc.Position.Z), pc.RotationZ),
             () => FieldInstrumentModels.Actors(IsInsideTree() ? GetTree() : null), () => Redress(r), "remote");
-        FieldFishingModels.Wire(pc.FishingModels, () => r.ObjectId, () => Redress(r));
+        FieldFishingModels.Wire(pc.FishingModels, () => r.ObjectId, () => visual, () => RegionFx,
+            () => (pc.Body.GlobalPosition, pc.RotationZ), Ms2.Audio.SoundMusicEffectState.CasterOtherPc, () => Redress(r));
         pc.HookPlayInstrument();
         HookMagics(r);
         pc.Spawn();

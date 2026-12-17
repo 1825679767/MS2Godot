@@ -73,4 +73,75 @@ public class FishingModelsTests
         m.Drop();
         Assert.That((m.Active, m.ActiveRodId, m.Held, changes), Is.EqualTo((false, 0, (EquipItem)null, 2)));
     }
+
+    [Test]
+    public void ChairAndChairEffectSpawnRotateHideSwapAndRespectLayer()
+    {
+        object currentLayer = new();
+        int nextChair = 10, nextFx = 100;
+        var spawnedChairs = new System.Collections.Generic.List<string>();
+        var freedChairs = new System.Collections.Generic.List<int>();
+        var spawnedFx = new System.Collections.Generic.List<string>();
+        var stoppedFx = new System.Collections.Generic.List<int>();
+        float lastYaw = float.NaN;
+        int visCalls = 0;
+        bool lastVis = true;
+        bool hidden = false;
+
+        var m = new FishingModels
+        {
+            Lookup = Table,
+            Layer = () => currentLayer,
+            OwnerHidden = () => hidden,
+            SpawnChair = path => { spawnedChairs.Add(path); return nextChair++; },
+            RotateChair = (_, yaw) => lastYaw = yaw,
+            SetChairVisible = (_, vis) => { visCalls++; lastVis = vis; },
+            FreeChair = h => freedChairs.Add(h),
+            SpawnChairEffect = fx => { spawnedFx.Add(fx); return nextFx++; },
+            StopChairEffect = h => stoppedFx.Add(h),
+        };
+
+        // Enter with chair nif only (no chair effect)
+        Assert.That(m.Enter(32000001), Is.True);
+        Assert.That((m.Chair, m.ChairEffect), Is.EqualTo((10, 0)));
+        Assert.That(spawnedChairs, Is.EqualTo(new[] { "Data/Resource/Model/Item/3/20/32000001_fishingChair001.nif" }));
+        Assert.That(spawnedFx, Is.Empty);
+
+        // Rotate chair when facing guide
+        m.SetYaw(135f);
+        Assert.That(lastYaw, Is.EqualTo(135f));
+
+        // Hide / show chair only fires when changed, 0 B steady-state
+        m.SyncHidden(false);
+        Assert.That(visCalls, Is.EqualTo(0));
+        long b0 = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 64; i++) m.SyncHidden(false);
+        long alloc = GC.GetAllocatedBytesForCurrentThread() - b0;
+        Assert.That(alloc, Is.EqualTo(0));
+        m.SyncHidden(true);
+        Assert.That((visCalls, lastVis), Is.EqualTo((1, false)));
+        m.SyncHidden(false);
+        Assert.That((visCalls, lastVis), Is.EqualTo((2, true)));
+
+        // Swapping to rod with chairEffect tears down old chair and spawns new chair + effect
+        Assert.That(m.Enter(32000002), Is.True);
+        Assert.That(freedChairs, Is.EqualTo(new[] { 10 }));
+        Assert.That((m.Chair, m.ChairEffect), Is.EqualTo((11, 100)));
+        Assert.That(spawnedFx, Is.EqualTo(new[] { "ETC/Fishing/Eff_chair.xml" }));
+
+        // Exit frees both chair and chair effect
+        m.Exit();
+        Assert.That((m.Chair, m.ChairEffect), Is.EqualTo((0, 0)));
+        Assert.That(freedChairs, Is.EqualTo(new[] { 10, 11 }));
+        Assert.That(stoppedFx, Is.EqualTo(new[] { 100 }));
+
+        // Drop in a replaced field layer does NOT free handles belonging to the dead layer
+        Assert.That(m.Enter(32000002), Is.True);
+        Assert.That((m.Chair, m.ChairEffect), Is.EqualTo((12, 101)));
+        currentLayer = new();
+        m.Drop();
+        Assert.That((m.Chair, m.ChairEffect), Is.EqualTo((0, 0)));
+        Assert.That(freedChairs, Is.EqualTo(new[] { 10, 11 }));
+        Assert.That(stoppedFx, Is.EqualTo(new[] { 100 }));
+    }
 }

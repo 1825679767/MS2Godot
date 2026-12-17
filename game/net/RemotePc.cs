@@ -245,6 +245,7 @@ public sealed partial class RemotePc : IRemotePc
         {
             if (FixedZBuffs != null) value = FixedZBuffs.FixRotationZ(value);   // vfunc_21: TryGetFixedZRotation
             rotZ = value; Visual.Rotation = new Vector3(0, Mathf.DegToRad(value), 0);
+            if (FishingModels.Active) FishingModels.SetYaw(value);
         }
     }
 
@@ -258,6 +259,7 @@ public sealed partial class RemotePc : IRemotePc
         if (Ms2Godot.Net.LiveSession.LiveCheck && (angles.X != 0f || angles.Y != 0f))
             GD.Print($"remote pc turn: x {angles.X:0.0} y {angles.Y:0.0} z {angles.Z:0.0}");
         rotZ = angles.Z;
+        if (FishingModels.Active) FishingModels.SetYaw(angles.Z);
         var (r0, r1, r2) = RemotePcStates.FromEulerXYZ(angles * (1f / -57.2957764f));
         var m = new Basis(new Vector3(r0.X, r1.X, r2.X), new Vector3(r0.Y, r1.Y, r2.Y), new Vector3(r0.Z, r1.Z, r2.Z));
         Visual.Quaternion = (Ms2ToGodot * m * GodotToMs2).Orthonormalized().GetRotationQuaternion();
@@ -983,6 +985,7 @@ public sealed partial class RemotePc : IRemotePc
     {
         if (Visual.Visible == visible) return;
         Visual.Visible = visible;
+        if (FishingModels.Active) FishingModels.SyncHidden(!visible);
         ItemEffectsShown?.Invoke(visible);
     }
 

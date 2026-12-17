@@ -46,10 +46,14 @@ public partial class FieldFishingModelCheck : Node3D
         own.Anims = ActionAnims.Load(packs, builder, md, ownAnim, bodyDir);
         AddChild(own);
         own.SetProcess(false); own.SetPhysicsProcess(false);
+        var fx = new World.RegionSkills(packs, builder);
+        AddChild(fx);
         var ownWorn = Look.PlayerLook.OfflineWorn.ToList();
         if (!Look.PlayerLook.Redress(own, ownWorn)) { fails.Add("own: Redress refused the body PlayerLook built"); return; }
+        FieldFishingModels.Wire(own.FishingModels, () => 0, () => own.Visual, () => fx,
+            () => (own.GlobalPosition, own.FacingRotZ), Ms2.Audio.SoundMusicEffectState.CasterMyPc,
+            () => Look.PlayerLook.Redress(own, ownWorn, null, own.FishingModels.Held));
         own.FishingModels.Lookup = rodId => FieldFishingModels.Row(packs, rodId);
-        own.FishingModels.HeldChanged = () => Look.PlayerLook.Redress(own, ownWorn, null, own.FishingModels.Held);
         await Frames(2);
         int wornRh = Look.PlayerLook.BuiltItem(own, EquipSlot.RH);
 
@@ -57,7 +61,7 @@ public partial class FieldFishingModelCheck : Node3D
         int handIdx = bodySkel.FindBone(HandBone);
         if (handIdx < 0) { fails.Add($"body skeleton missing {HandBone}"); return; }
 
-        // Put player in Fishing_Idle_A facing forward (rotZ = 0 -> Godot +Z? Check forward from FacingRotZ = 0)
+        // Put player in Fishing_Idle_A facing forward (rotZ = 0 -> Godot +Z)
         string idleSeq = own.Anims.Sequence("Fishing_Idle_A");
         if (idleSeq == null) { fails.Add("body missing Fishing_Idle_A sequence"); return; }
         own.PlaySequence(idleSeq, 1f, restart: true);
@@ -65,7 +69,7 @@ public partial class FieldFishingModelCheck : Node3D
 
         // Player forward direction in Godot when rotZ = 0 (MS2 forward (0, -1, 0) -> Godot (0, 0, +1))
         var playerForward = ownVisual.GlobalBasis.Z.Normalized();
-        int checkedRods = 0, forwardOk = 0, endPointsFound = 0;
+        int checkedRods = 0, forwardOk = 0, endPointsFound = 0, chairsOk = 0, chairEffectsWithRow = 0, chairEffectsSpawned = 0;
 
         foreach (var rod in rods.All.OrderBy(r => r.Code))
         {
@@ -80,6 +84,20 @@ public partial class FieldFishingModelCheck : Node3D
             if (builtRh != row.Value.HeldItemId)
                 fails.Add($"rod {rod.Code}: built RH {builtRh}, expected {row.Value.HeldItemId}");
 
+            if (!string.IsNullOrEmpty(row.Value.Chair))
+            {
+                if (own.FishingModels.Chair == 0 || !fx.IsKept(own.FishingModels.Chair))
+                    fails.Add($"rod {rod.Code}: chair '{row.Value.Chair}' did not spawn in RegionSkills");
+                else
+                    chairsOk++;
+            }
+            if (!string.IsNullOrEmpty(row.Value.ChairEffect))
+            {
+                chairEffectsWithRow++;
+                if (own.FishingModels.ChairEffect != 0 && fx.IsKept(own.FishingModels.ChairEffect))
+                    chairEffectsSpawned++;
+            }
+
             if (!EquipApplier.KfmWeaponBone(ownVisual, EquipSlot.RH, EndPoint, out var rodSkel, out int endIdx))
             {
                 fails.Add($"rod {rod.Code}: KfmWeaponBone missed {EndPoint}");
@@ -93,12 +111,25 @@ public partial class FieldFishingModelCheck : Node3D
             float fwdDot = delta.Dot(playerForward);
             float upDot = delta.Y;
             if (checkedRods <= 3)
-                GD.Print($"  rod {rod.Code}: hand={handWorld} tip={tipWorld} delta={delta} len={len:F1} fwd={fwdDot:F1} up={upDot:F1} playerFwd={playerForward}");
+                GD.Print($"  rod {rod.Code}: hand={handWorld} tip={tipWorld} delta={delta} len={len:F1} fwd={fwdDot:F1} up={upDot:F1} chair={own.FishingModels.Chair}");
             // Retail rod extends ~180 units forward-and-up out over the water (not straight up inside body)
             if (len < 80f) fails.Add($"rod {rod.Code}: tip too close to hand (len={len:F1})");
             else if (fwdDot > 40f) forwardOk++;
             else fails.Add($"rod {rod.Code}: not held out in front (delta={delta}, fwd={fwdDot:F1}, up={upDot:F1})");
         }
+
+        // Verify chair rotation and hide/show on the last active chair before exit
+        int lastChair = own.FishingModels.Chair;
+        int lastChairFx = own.FishingModels.ChairEffect;
+        own.FishingModels.SetYaw(90f);
+        var chairNode = fx.GetChildren().OfType<EffectInstance>().LastOrDefault(n => n.Name.ToString().StartsWith("WorldModel_", StringComparison.Ordinal));
+        if (chairNode == null) fails.Add("chair node not found under RegionSkills");
+        else if (Mathf.Abs(Mathf.Wrap(chairNode.RotationDegrees.Y - 90f, -180f, 180f)) > 0.5f)
+            fails.Add($"chair rotation after SetYaw(90): {chairNode.RotationDegrees.Y:F1}");
+        own.FishingModels.SyncHidden(true);
+        if (chairNode != null && chairNode.Visible) fails.Add("chair stayed visible after SyncHidden(true)");
+        own.FishingModels.SyncHidden(false);
+        if (chairNode != null && !chairNode.Visible) fails.Add("chair stayed hidden after SyncHidden(false)");
 
         own.FishingModels.Exit();
         await Frames(2);
@@ -106,8 +137,12 @@ public partial class FieldFishingModelCheck : Node3D
         if (afterRh != wornRh) fails.Add($"after exit: RH is {afterRh}, expected worn {wornRh}");
         if (EquipApplier.KfmWeaponBone(ownVisual, EquipSlot.RH, EndPoint, out _, out _))
             fails.Add("after exit: rod End_Point01 still present");
+        if (lastChair != 0 && fx.IsKept(lastChair))
+            fails.Add("after exit: chair still kept in RegionSkills");
+        if (lastChairFx != 0 && fx.IsKept(lastChairFx))
+            fails.Add("after exit: chairEffect still kept in RegionSkills");
 
-        GD.Print($"field fishing model: rods={checkedRods}, endPoints={endPointsFound}, forwardOk={forwardOk}, wornRh={wornRh}->{afterRh}");
+        GD.Print($"field fishing model: rods={checkedRods}, endPoints={endPointsFound}, forwardOk={forwardOk}, chairs={chairsOk}/{checkedRods}, chairFx={chairEffectsSpawned}/{chairEffectsWithRow}, wornRh={wornRh}->{afterRh}");
     }
 
     async System.Threading.Tasks.Task Frames(int n)
