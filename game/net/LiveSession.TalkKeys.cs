@@ -7,10 +7,12 @@ using Godot;
 namespace Ms2Godot.Net;
 
 /// <summary>
-/// The live run's talk key step (MS2_LIVE_COMBAT_STEP): talkkeys:&lt;npc id&gt;:&lt;digit|hold&gt; (npc id 0: the field's first npc with a job script beside its talk) puts the own pc in front of
+/// The live run's talk key step (MS2_LIVE_COMBAT_STEP): talkkeys:&lt;npc id&gt;:&lt;digit|hold|job|fade&gt; (npc id 0: the field's first npc with a job script beside its talk) puts the own pc in front of
 /// the field's npc of that id, opens the talk with the action key and logs the milliseconds from the key to the talk's loaded
-/// movie. digit: on a page with choices, the number key of the first choice goes through the engine's input (the HUD's key
-/// read) and the page after it is logged and shot. hold: the action key is held down through the talk's pages for up to
+/// movie. digit: on a page with choices, once its script, page and choices have held for half a second and then stayed put
+/// for one more second with no key (a late server echo would move them on its own), the number key of the first choice goes
+/// through the engine's input (the HUD's key read) and the page after it is logged and shot. fade: the talk's own screen fade
+/// layer runs a mask_black fadeout, is shot, and must cover the whole stage. hold: the action key is held down through the talk's pages for up to
 /// 20 seconds (fast talk walks plain pages and stops at the next choice, reward or the last page) and every page shown is
 /// logged with its time.
 /// </summary>
@@ -86,8 +88,21 @@ public partial class LiveSession
         shot($"talkkeys_{id}_{how}_open.png");
         if (how == "digit")
         {
+            string State() => $"{talk.Open} {talk.ScriptId} {talk.Page} {string.Join("|", talk.ShownChoices)}";
+            // the page shown ahead of the server's echo: wait until script, page and choices hold for 30 frames (5 s at most)
+            string held = State();
+            for (int f = 0, same = 0; f < 60 * 5 && same < 30; f++)
+            {
+                await frames(1);
+                string now = State();
+                same = now == held ? same + 1 : 0;
+                held = now;
+            }
             int script = talk.ScriptId, page = talk.Page, choices = talk.ShownChoices.Count;
             check($"{step}: the first page has choices", choices > 0);
+            // control: with no key the page stays put, so a change after key 1 is the key's
+            await frames(60);
+            check($"{step}: the page settled before key 1 ({held} -> {State()})", State() == held);
             Press(Godot.Key.Key1, true);
             await frames(2);
             Press(Godot.Key.Key1, false);
@@ -95,6 +110,24 @@ public partial class LiveSession
             GD.Print($"live: talkkeys {id}: after key 1: open {talk.Open}, script {script} -> {talk.ScriptId}, page {page} -> {talk.Page}, choices [{string.Join(" | ", talk.ShownChoices)}]");
             shot($"talkkeys_{id}_digit_after.png");
             check($"{step}: key 1 picked the first choice", !talk.Open || talk.ScriptId != script || talk.Page != page);
+        }
+        else if (how == "fade")
+        {
+            // the page's screen fade as a content's screenEffect drives it (TalkCinematicScreenEffect.setData), on the live window
+            var host = talk.Cinematic?.Host;
+            var fx = host?.Get(host.Get(host.Entity, "m_container"), "m_screenEffect") as Ms2.Avm2.Flash.AsDisplayObject;
+            check($"{step}: the talk has its fade layer", fx != null);
+            if (fx != null)
+            {
+                host.Invoke(fx, "setData", host.Obj(("movie", "mask_black"), ("action", "fadeout"), ("value", (uint)500)));
+                await frames(90);
+                var b = fx.GetBounds(null);
+                double sw = host.Player.StageW, sh = host.Player.StageH;
+                var vp = player.GetViewport().GetVisibleRect().Size;
+                GD.Print($"live: talkkeys {id}: fade bounds {b} on stage {sw}x{sh}, viewport {vp.X}x{vp.Y}");
+                shot($"talkkeys_{id}_fade.png");
+                check($"{step}: the fade covers the stage", b.X <= 1.5 && b.Y <= 1.5 && b.X + b.W >= sw - 1.5 && b.Y + b.H >= sh - 1.5);
+            }
         }
         else if (how == "job")
         {
