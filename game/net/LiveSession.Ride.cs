@@ -275,7 +275,7 @@ public partial class LiveSession
     string ownRideLookKey, ownRideLookMesh;
     bool ownRideLookHooked;
 
-    /// <summary>PCBase::FUN_1416766b0(0) (pcbase.cpp:3354, :3407): clears the own PC's kept RideeItemInfo look state.</summary>
+    /// <summary>PCBase::FUN_1416766b0(0) (pcbase.cpp:3354 and its second call site): clears the own PC's kept RideeItemInfo look state.</summary>
     void ClearOwnRideLook()
     {
         ownRideLookKey = null;
