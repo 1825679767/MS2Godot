@@ -102,7 +102,7 @@ public static class InputBlock
 
     /// <summary>
     /// The same gate for the own mount's Unk_PCMove (Ridee m_unk_6d8, whose IsActionKeyDown(0x49401) Ridee::UpdateRunEffects
-    /// reads, ridee.cpp:719): FUN_141683ef0 asks its owner, the ridee, so the rider's state flags and stun are not its terms.
+    /// reads, ridee.cpp:719): FUN_141683ef0 asks its owner, the ridee, so the rider's stun is not its term.
     /// Its camera term (CameraMgr::FUN_140aed3e0, unit_141682f80.cpp:515) is asked for every owner, the own mount too: a
     /// running local camera without CharacterMovable shuts the mount's keys (<see cref="OwnCameraAllowsMove"/>).
     /// The local pc's dead test (:504, <see cref="OwnDead"/>) is asked for every owner, the mount too. The ridee's vfunc_63 (:507)
