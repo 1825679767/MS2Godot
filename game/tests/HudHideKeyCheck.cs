@@ -18,7 +18,10 @@ namespace Ms2Godot.Tests;
 /// <item>a talk while hidden draws its window (vfunc_49, :1071) and its end hides the HUD again (vfunc_48, :1048);</item>
 /// <item>a field move shows the HUD (FUN_141adb900's FUN_141adbcd0(0), uiservice.cpp:1330), and a sub scene still current at the
 /// field unload is set back to 0x620001d (UISceneGame::vfunc_56, uiscenegame.cpp:303);</item>
-/// <item>the HUD scene's leave (the character list's FUN_141adbcd0(0), uiscenelobbyselect.cpp:210) and the own death show it.</item>
+/// <item>a dialog opened while hidden stays hidden: it loads under GFxMovieMain, which the hide holds (gfxmanager.cpp:1114-1196,
+/// gfxmovie.cpp:106-109); the second press draws it;</item>
+/// <item>the HUD scene's leave (the character list's FUN_141adbcd0(0), uiscenelobbyselect.cpp:210) shows it; the own death keeps
+/// it hidden (MyPC::vfunc_137, mypc.cpp:1347-1355, leaves m_0a) and the key still shows it while dead.</item>
 /// </list>
 /// Quits with 0 when all hold, else 1.
 /// </summary>
@@ -137,6 +140,32 @@ public partial class HudHideKeyDriver : Node
         if (layers.HudHidden) Fail("key again: the HUD is still hidden");
         AllBack("key again", before);
 
+        // 1b. a dialog opened while hidden
+        await Tap(key);
+        var known = new List<MovieDialog>();
+        Collect(GetTree().Root, known);
+        Call(hud, "ToggleMyInfo");
+        MovieDialog opened = null;
+        bool loaded = await Until(() =>
+        {
+            var now = new List<MovieDialog>();
+            Collect(GetTree().Root, now);
+            opened = now.FirstOrDefault(d => !known.Contains(d) && d.IsInsideTree() && d.Host?.Controller is Ms2.Ui.Hud.MyInfoController);
+            return opened != null;
+        }, 900);
+        if (!loaded) Fail("open while hidden: the character window did not open");
+        else
+        {
+            await Frames(10);
+            if (Drawn(opened)) Fail("open while hidden: the character window is drawn over the hidden HUD");
+            await Tap(key);
+            if (!Drawn(opened)) Fail("open while hidden, key again: the character window is not drawn");
+            GD.Print($"hud hide key: open while hidden: drawn after the second press {Drawn(opened)}");
+            Call(hud, "ToggleMyInfo");
+            await Frames(10);
+        }
+        if (layers.HudHidden) await Tap(key);
+
         // 2. a talk while hidden
         await Tap(key);
         var talk = NpcTalk.Current;
@@ -179,11 +208,13 @@ public partial class HudHideKeyDriver : Node
         await Tap(key);
         if (!layers.HudHidden) Fail("death: the key did not hide the HUD");
         Call(hud, "OnOwnDied");
-        if (layers.HudHidden) Fail("death: the own death kept the HUD hidden");
-        AllBack("death", after);
+        if (!layers.HudHidden) Fail("death: the own death showed the HUD (the client keeps the hide)");
+        await Tap(key);
+        if (layers.HudHidden) Fail("death, key again: the key did not show the HUD");
+        AllBack("death, key again", after);
 
         table.RestoreKeysFromBackup();
-        Finish("the hide-UI key hides and shows the HUD; talk, field move, relog and death paths hold");
+        Finish("the hide-UI key hides and shows the HUD; open-while-hidden, talk, field move, relog and death paths hold");
     }
 
     public override void _Process(double delta)

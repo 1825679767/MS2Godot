@@ -46,11 +46,10 @@ public partial class HudScene
     }
 
     /// <summary>MyPC::vfunc_137's dead branch (mypc.cpp:1347-1355), each time it runs: ClosePopupMenu and open 0x4e38 when the
-    /// field has no auto revival (RevivalWiring.OpensDialog). The hide-UI key's hold ends here too (not in the client, which
-    /// keeps UISwfEntityManager m_0a through a death): the revival choice and the HP come up with the HUD.</summary>
+    /// field has no auto revival (RevivalWiring.OpensDialog). The hide-UI key's hold stays: the client keeps UISwfEntityManager
+    /// m_0a through a death, and the key still toggles while dead (uiscenegame.cpp:1110-1112 has no dead check).</summary>
     void OnOwnDied()
     {
-        MovieLayerHost.Layers.SetHudHidden(false);
         var live = revivalLive;
         if (live == null) return;
         if (!RevivalWiring.OpensDialog(RevivalFieldData(live))) return;

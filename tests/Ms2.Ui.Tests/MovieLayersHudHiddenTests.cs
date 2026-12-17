@@ -25,13 +25,17 @@ public class MovieLayersHudHiddenTests
         Assert.That(events, Does.Contain((CommonDepth.HpBar, true)));
     }
 
+    /// <summary>A dialog loads under GFxMovieMain (gfxmanager.cpp:1114-1196), which the hide keeps hidden: a dialog opened
+    /// while hidden stays hidden
+    /// until the second press.</summary>
     [Test]
-    public void AMovieLoadedAfterTheHideShows()
+    public void ADialogOpenedWhileHiddenStaysHidden()
     {
         var l = new MovieLayers();
         l.SetHudHidden(true);
         Assert.That(l.IsVisible(CommonDepth.Dialog), Is.False);
-        Assert.That(l.IsVisibleOnLoad(CommonDepth.Dialog), Is.True);
+        l.SetHudHidden(false);
+        Assert.That(l.IsVisible(CommonDepth.Dialog), Is.True);
     }
 
     [Test]

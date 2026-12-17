@@ -52,11 +52,10 @@ public sealed class MovieLayers
     /// <summary>CUIService::m_nCursor (0..3, uiservice.cpp:1798): the active CommonDepth.setVisibleStep step.</summary>
     public int VisibleStep => visibleStep;
 
+    /// <summary>The layer is drawn. Also the visible a movie entering the tree takes: GFxManager's m_mapMovies holds only the
+    /// root movies (gfxmanager.cpp:1114-1196) and every dialog loads under GFxMovieMain (id 2), so a dialog opened while the
+    /// hide-UI key holds the movies hidden stays hidden with its parent (gfxmovie.cpp:106-109).</summary>
     public bool IsVisible(int layer) => moviesVisible && !moviesHidden && (layer < 0 || layer >= visible.Length || visible[layer]);
-
-    /// <summary>The visible a movie entering the tree takes: <see cref="IsVisible"/> without the hide-UI key's hold, which
-    /// GFxManager::FUN_1422aed30 (gfxmanager.cpp:418-428) puts only on the movies loaded at the time; a movie loaded later shows.</summary>
-    public bool IsVisibleOnLoad(int layer) => moviesVisible && (layer < 0 || layer >= visible.Length || visible[layer]);
 
     /// <summary>UISwfEntityManager m_0a: the hide-UI key's state (<see cref="SetHudHidden"/>), kept while a cinematic sub scene shows
     /// the movies again.</summary>
