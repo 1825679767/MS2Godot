@@ -13,8 +13,8 @@ namespace Ms2.Formats.Tests;
 /// and then plays Idle_A (vfunc_6, :403-408), whose controllers stay bound to that node and keep writing its local there. The
 /// clip writes the self bone's pose straight, which is that local only while the placement (the target node's offset times the
 /// dummy) is the identity. Restore: 652 kfm assets with a selfnode (499 kfm files), 630 with self bones, 350 of them with an
-/// Idle_A, 249 self nodes keyed (112 on weapons, whose dummy moves the stance carrier, StanceCarrier, not the self node); GMS2:
-/// 704 (453), 685, 329, 223 (111). No keyed non-weapon has a dummy or a target that is a body mesh rather than a bone.
+/// Idle_A, 250 self nodes keyed (113 on weapons, whose dummy moves the stance carrier, StanceCarrier, not the self node); GMS2:
+/// 704 (453), 685, 329, 224 (112). No keyed non-weapon has a dummy or a target that is a body mesh rather than a bone.
 /// </summary>
 [DataFixture]
 public class ItemKfmSelfBoneIdleSweepTests
