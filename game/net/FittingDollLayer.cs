@@ -47,6 +47,7 @@ public sealed partial class FittingDollLayer : Node3D
         foreach (var kv in spawned.Values)
             if (GodotObject.IsInstanceValid(kv.Root)) kv.Root.QueueFree();
         spawned.Clear();
+        bodyModels.Clear();
     }
 
     void OnSpawned(FittingDollEntity doll)
@@ -126,19 +127,22 @@ public sealed partial class FittingDollLayer : Node3D
     {
         int gender = doll.Gender == 0 ? 0 : 1;
         string dir = gender == 0 ? "male" : "female";
+        string fallbackNif = $"{dir}/{(gender == 0 ? "m_body.nif" : "f_body.nif")}";
         string kfmEntry = ResolveKfmEntry(packs, doll.Asset);
-        string key = kfmEntry ?? $"{dir}/{(gender == 0 ? "m_body.nif" : "f_body.nif")}";
+        string key = kfmEntry ?? fallbackNif;
         if (!bodyModels.TryGetValue(key, out var loaded))
         {
             if (kfmEntry != null)
             {
                 var kfm = KfmFile.Load(packs, ModelBuilder.ModelArchive, kfmEntry);
                 string nifEntry = KfmFile.Resolve(kfmEntry, kfm.Nif);
-                loaded = (builder.LoadModel(nifEntry), kfm, kfmEntry);
+                loaded = !string.IsNullOrEmpty(nifEntry) && packs.Exists(ModelBuilder.ModelArchive, nifEntry)
+                    ? (builder.LoadModel(nifEntry), kfm, kfmEntry)
+                    : (builder.LoadModel(fallbackNif), null, null);
             }
             else
             {
-                loaded = (builder.LoadModel(key), null, null);
+                loaded = (builder.LoadModel(fallbackNif), null, null);
             }
             bodyModels[key] = loaded;
         }
