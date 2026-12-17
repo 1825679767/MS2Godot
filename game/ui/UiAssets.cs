@@ -163,13 +163,16 @@ public sealed class UiAssets
         if (Settings.ReadableFont)
         {
             var setR = Fonts;
-            string keyR = readable ? "#readableFont#h" + oversampling.ToString("R", System.Globalization.CultureInfo.InvariantCulture) : "#readableFont";
+            string keyR = readable ? "#readableFont#h" + oversampling.ToString("R", System.Globalization.CultureInfo.InvariantCulture)
+                : halfSubpixel ? "#readableFont#half" : "#readableFont";
             if (setR.Fonts.TryGetValue(keyR, out var fr)) return fr;
             Font resR = Fallback;
             if (ReadableBaseFont() is { } rb)
             {
                 var ff = (FontFile)rb.Duplicate();
                 if (readable) { ff.Hinting = TextServer.Hinting.Light; ff.Oversampling = oversampling; }
+                // the same half grid as the game fonts' body text below
+                else if (halfSubpixel) ff.SubpixelPositioning = TextServer.SubpixelPositioning.OneHalf;
                 resR = ff;
             }
             return setR.Fonts[keyR] = resR;

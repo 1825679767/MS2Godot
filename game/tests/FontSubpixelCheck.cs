@@ -14,6 +14,7 @@ namespace Ms2Godot.Tests;
 /// <item>up to 20 px it is the half grid font, above it the Auto font itself;</item>
 /// <item>drawn at quarter-pixel x steps, its 16 px raster cache holds at most two variants per glyph (Auto: up to four) and
 /// stays on one 256 px atlas page, as do 26 and 32 px (the 1080p ramp sizes of 12-14 px text).</item>
+/// <item>the same for the readable UI font setting (Fira Sans).</item>
 /// </list>
 /// Needs MS2_DATA (or local.cfg). Quits with 0 when it holds, else 1.
 /// </summary>
@@ -51,6 +52,18 @@ public partial class FontSubpixelCheck : Node
             Is(plain.SubpixelPositioning == TextServer.SubpixelPositioning.Auto, $"{fc}: plain font is {plain.SubpixelPositioning}, not Auto");
             Check(fc, plain, px => assets.FontFor(fc, false, 0, UiAssets.HalfSubpixel(px)));
         }
+        // the readable UI font setting (Fira Sans for every class) takes the same grid
+        Settings.ReadableFont = true;
+        try
+        {
+            Is(assets.FontFor(Classes[0]) is FontFile, "the readable UI font is a font file");
+            if (assets.FontFor(Classes[0]) is FontFile fira)
+            {
+                Is(fira.SubpixelPositioning == TextServer.SubpixelPositioning.Auto, $"readable UI font: plain font is {fira.SubpixelPositioning}, not Auto");
+                Check("Fira Sans", fira, px => assets.FontFor(Classes[0], false, 0, UiAssets.HalfSubpixel(px)));
+            }
+        }
+        finally { Settings.ReadableFont = false; }
     }
 
     /// <summary>The gated font of <paramref name="gated"/> against an Auto copy of <paramref name="plain"/>.</summary>
