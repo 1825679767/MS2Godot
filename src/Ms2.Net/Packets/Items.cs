@@ -103,6 +103,32 @@ public sealed class ItemOptions {
     public static ItemOptions ForGms2() => new(9);
     /// <summary>m_n2f0 (CItemOption::GetMergeId, itemoptiondata_1.cpp:89).</summary>
     public int MergeId;
+
+    /// <summary>CItemStatus::CopyGroup4From (@0x1406308a0, itemsocketsystemutil.cpp:2060): every group 4 (merge) stat option of
+    /// id below 0x23 and special option of id below 0xcf the other has is set here, and the merge id taken when this one has
+    /// none; true when one was copied.</summary>
+    public bool CopyGroup4From(ItemOptions other)
+    {
+        if (other == null || other.Stat.Length <= 4 || Stat.Length <= 4) return false;
+        bool changed = false;
+        foreach (var (id, v) in other.Stat[4])
+        {
+            if ((uint)id >= 0x23) continue;
+            Stat[4][id] = v;
+            if (other.StatRate.Length > 4 && StatRate.Length > 4 && other.StatRate[4].TryGetValue(id, out float r)) StatRate[4][id] = r;
+            if (MergeId == 0) MergeId = other.MergeId;
+            changed = true;
+        }
+        foreach (var (id, v) in other.Special[4])
+        {
+            if ((uint)id >= 0xcf) continue;
+            Special[4][id] = v;
+            if (other.SpecialRate.Length > 4 && SpecialRate.Length > 4 && other.SpecialRate[4].TryGetValue(id, out float r)) SpecialRate[4][id] = r;
+            if (MergeId == 0) MergeId = other.MergeId;
+            changed = true;
+        }
+        return changed;
+    }
 }
 
 /// <summary>CItemEnchantInfo::Read (itemenchantinfo.cpp:194): level, charge, version, the history (Unk_EnchantHistory::Read
