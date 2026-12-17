@@ -965,7 +965,7 @@ public partial class Player : CharacterBody3D
 
     void Enter(MoveState s)
     {
-        if (DeadFlag && s is not (MoveState.Dead or MoveState.Revival or MoveState.Observer)) return;   // PC::vfunc_124 (pc.cpp:1199-1202), PlayerDeath; its HP-0 refusal (pc.cpp:1201) is open, as the Player holds no HP
+        if (DeadFlag && !loadEntry && s is not (MoveState.Dead or MoveState.Revival or MoveState.Observer)) return;   // PC::vfunc_124 (pc.cpp:1199-1202), PlayerDeath; its HP-0 refusal (pc.cpp:1201) is open, as the Player holds no HP
         var old = State;
         nodeTurn = false;      // every state after a node placement turns the body by its yaw again
         // the fall start (FUN_141676060(ZERO) clears it, pcbase.cpp:3644-3653): StateJump::vfunc_5 clears it unless the next

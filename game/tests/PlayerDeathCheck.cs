@@ -102,7 +102,7 @@ public partial class PlayerDeathCheck : Node3D
             {
                 case 5: Dead(); break;
                 case 30: Shot("dead.png"); TombHeld(); Revival(); break;
-                case 60: Shot("revival.png"); TombGone(); AfterRevival(); InPlace(); FlagHold(); FlagCleared(); FallDamage(); ObserverExitVisibility(); ObserverNameTag(); Bar(); Effects(); Finish(); break;
+                case 60: Shot("revival.png"); TombGone(); AfterRevival(); InPlace(); FlagHold(); FlagCleared(); AddedDead(); FallDamage(); ObserverExitVisibility(); ObserverNameTag(); Bar(); Effects(); Finish(); break;
             }
         }
         catch (System.Exception e) { fails.Add($"{e.InnerException ?? e}"); Finish(); }
@@ -304,6 +304,32 @@ public partial class PlayerDeathCheck : Node3D
         GD.Print($"player death: dead flag cleared, then a teleport: {pc.State}, body shown {shown}, shadow on {lit}");
         Expect(hidden && pc.State == Player.MoveState.Idle && shown && lit,
             $"dead flag cleared then a teleport: dead and hidden first {hidden}, {pc.State}, body shown {shown}, shadow on {lit}");
+    }
+
+    /// <summary>A body the own FieldAddUser added dead: the load enters its queued StateFall past the dead flag (pcbase.cpp:922,
+    /// :3557-3567, 792), so it falls with gravity and JUMP_FALL, stays in the fall on the ground (the touchdown's land
+    /// refused, statefall.cpp:218) and takes no move input; the Revival leaves it.</summary>
+    void AddedDead()
+    {
+        pc.ResetMotion();
+        pc.GlobalPosition = new Vector3(0, 150, 0);
+        pc.DeadFlag = true;
+        pc.EnterAddedDead();
+        var entered = pc.State;
+        pc.Input2 = new Vector2(0, 1);
+        Steps(120);
+        pc.Input2 = Vector2.Zero;
+        var at = pc.GlobalPosition;
+        string fall = pc.Anims?.Name(Act.JumpFall);
+        GD.Print($"player death: added dead: entered {entered}, after 2 s {pc.State} at height {at.Y:0.##}, moved {Flat(at, Vector3.Zero):0.##}, anim {pc.CurrentAnim} (fall {fall})");
+        Expect(entered == Player.MoveState.Fall && pc.State == Player.MoveState.Fall, $"added dead: entered {entered}, then {pc.State}");
+        Expect(at.Y < 5f && Flat(at, Vector3.Zero) < 0.01f, $"added dead: height {at.Y:0.##}, moved {Flat(at, Vector3.Zero):0.##}");
+        Expect(fall == null || pc.CurrentAnim == fall, $"added dead: anim {pc.CurrentAnim}, not {fall}");
+        pc.DeadFlag = false;
+        pc.EnterRevival();
+        int n = 0;
+        while (pc.State == Player.MoveState.Revival && n < 600) { Steps(1); n++; }
+        Expect(pc.State == Player.MoveState.Idle, $"added dead, after the revival: {pc.State}");
     }
 
     /// <summary>
