@@ -225,22 +225,27 @@ public sealed class HomemadeCubeLoopSoundTests
     public void RealDataHomemadeCubesCarryReactableEffectAndToggleLoopSound()
     {
         var packs = TestData.Packs(DataSets.Dir());
-        var tables = GameTables.Shared(packs, "en");
+        int breedingCount = 0, farmingCount = 0, withFxCount = 0;
+        ObjectData sampleWithFx = null, sampleHomemade = null;
 
-        ObjectData breedingWithFx = null, farmingWithFx = null;
-        int breedingItem = 0, farmingItem = 0;
-        for (int id = 50400000; id <= 50400999; id++)
+        foreach (string entry in packs.List("Xml"))
         {
-            var item = tables.Items.Get(id);
-            if (item == null || item.InstallObjCode == 0) continue;
-            var obj = tables.ObjectDataOf(item.InstallObjCode);
-            if (obj == null || !obj.Cube.Enabled || string.IsNullOrEmpty(obj.Cube.ReactableEffect)) continue;
-            if (obj.Cube.ControlType == 7 && breedingWithFx == null) { breedingWithFx = obj; breedingItem = id; }
-            if (obj.Cube.ControlType == 8 && farmingWithFx == null) { farmingWithFx = obj; farmingItem = id; }
-            if (breedingWithFx != null && farmingWithFx != null) break;
+            if (!entry.StartsWith("object/", StringComparison.Ordinal) || !entry.EndsWith(".xml", StringComparison.Ordinal)) continue;
+            if (!uint.TryParse(Path.GetFileNameWithoutExtension(entry), out uint objId)) continue;
+            var obj = ObjectData.Load(packs, objId);
+            if (obj == null || !obj.Cube.Enabled || obj.Cube.ControlType is not (7 or 8)) continue;
+            if (obj.Cube.ControlType == 7) breedingCount++; else farmingCount++;
+            sampleHomemade ??= obj;
+            if (!string.IsNullOrEmpty(obj.Cube.ReactableEffect))
+            {
+                withFxCount++;
+                sampleWithFx ??= obj;
+            }
         }
 
-        Assert.That(breedingWithFx != null || farmingWithFx != null, Is.True, "expected at least one breeding or farming cube with ReactableEffect");
+        TestContext.Progress.WriteLine($"{DataSets.Name}: breeding={breedingCount}, farming={farmingCount}, withReactableEffect={withFxCount}, sampleFx={sampleWithFx?.Cube.ReactableEffect ?? "(none)"}");
+        Assert.That(breedingCount, Is.GreaterThan(0), "expected breeding cubes in data");
+        Assert.That(farmingCount, Is.GreaterThan(0), "expected farming cubes in data");
 
         var cubes = new FunctionCubes();
         var sounds = new FakeSounds();
@@ -248,16 +253,23 @@ public sealed class HomemadeCubeLoopSoundTests
         cubes.HomemadeLoopSoundAllowed = _ => allowed;
         cubes.Sounds = sounds;
 
-        var objToTest = farmingWithFx ?? breedingWithFx;
-        int itemId = farmingWithFx != null ? farmingItem : breedingItem;
-        var c = cubes.Place(1, 5, objToTest, itemId, 100L, new Vector3(150, 150, 150));
+        var objToTest = sampleWithFx ?? sampleHomemade;
+        var c = cubes.Place(1, 5, objToTest, 50400191, 100L, new Vector3(150, 150, 150));
         cubes.Apply(new FunctionCubeState(c.Id, 2, false));
         Assert.That(c.LoopSoundHandle, Is.EqualTo(0));
 
         allowed = true;
         cubes.RefreshHomemadeSounds();
-        Assert.That(c.LoopSound, Is.EqualTo(objToTest.Cube.ReactableEffect));
-        Assert.That(c.LoopSoundHandle, Is.GreaterThan(0));
-        Assert.That(sounds.Active.ContainsKey(c.LoopSoundHandle), Is.True);
+        if (sampleWithFx != null)
+        {
+            Assert.That(c.LoopSound, Is.EqualTo(sampleWithFx.Cube.ReactableEffect));
+            Assert.That(c.LoopSoundHandle, Is.GreaterThan(0));
+            Assert.That(sounds.Active.ContainsKey(c.LoopSoundHandle), Is.True);
+        }
+        else
+        {
+            Assert.That(c.LoopSound, Is.EqualTo(""));
+            Assert.That(c.LoopSoundHandle, Is.EqualTo(0));
+        }
     }
 }

@@ -202,7 +202,9 @@ public sealed class BannerActionTests
         string live = File.ReadAllText(Path.Combine(FindRepoRoot(), "game", "net", "LiveSession.cs"));
         int idx = live.IndexOf("void DropOwnPc()", StringComparison.Ordinal);
         Assert.That(idx, Is.GreaterThan(0));
-        string block = live.Substring(idx, Math.Min(1600, live.Length - idx));
+        int end = live.IndexOf("\n    }", idx, StringComparison.Ordinal);
+        Assert.That(end, Is.GreaterThan(idx));
+        string block = live.Substring(idx, end - idx);
         Assert.That(block, Does.Contain("ResetBannerAction();"));
     }
 
