@@ -13,10 +13,8 @@ namespace Ms2Godot.Ui;
 /// UGC PvP control (0x4f64). Each dialog's controller is made on first use, as the client's Unk_SSGGetDialog finds its object,
 /// and its movie is loaded by <c>FUN_141924680</c> (no local player, no dialog).
 /// STILL-OPEN: where the client creates these dialog objects (Unk_SSGGetDialog's lookup) is not traced; the controllers here exist
-/// from the first packet or open. The PlayArcade mode 0 HUD hiding (SetHideReason(2), CUIService::FUN_141add0b0 of 0x4e3d and
-/// 0x4e51, SetMovieLayerVisible(8), the HP bar refresh) and mode 14's player state flag 0x200 are engine plumbing this HUD does
-/// not have. Mode 2 opens the result dialog 0x4ee5 in its arcade mode (<see cref="ShowStreamResult"/>); mode 7 is the dance
-/// buttons (0x4f70, <see cref="MicroGameCoupleDanceController"/> in its arcade mode).
+/// from the first packet or open. Mode 2 opens the result dialog 0x4ee5 in its arcade mode (<see cref="ShowStreamResult"/>);
+/// mode 7 is the dance buttons (0x4f70, <see cref="MicroGameCoupleDanceController"/> in its arcade mode).
 /// </summary>
 public partial class HudScene
 {
@@ -30,6 +28,8 @@ public partial class HudScene
     UgcPvpControlDialogController ugcPvp;        MovieDialog ugcPvpMovie;
     CardReverseGameDialogController cardReverse; MovieDialog cardReverseMovie;
     BlueMarbleGameDialogController blueMarble;   MovieDialog blueMarbleMovie;
+    readonly PlayArcadeHud playArcadeHud = new();
+    PlayArcadeHudHost playArcadeHudHost;
     bool minigamesWatched;
     Action unwatchMinigames;                     // WatchMinigames' handlers, removed as the HUD leaves the tree
 
@@ -100,6 +100,7 @@ public partial class HudScene
             arcadeMain?.RunUnload();
             arcadeMain?.DetachRankingSource?.Invoke();   // the dialog object goes with the HUD (the client's dtor waits for the worker)
             arcadeMain = null;
+            RestorePlayArcadeHud();
             minigamesWatched = false;
         };
     }
@@ -120,6 +121,7 @@ public partial class HudScene
                 s.SetAlign(6);
                 if (m.Type == 3) { s.SetOffsetY(100); s.SetAlign(1); }
                 OpenScoreDialog(s);
+                playArcadeHud.OnStart(playArcadeHudHost ??= new PlayArcadeHudHost(this));
                 break;
             }
             case PlayArcadeMessage.ScoreUpdate: EnsureScoreDialog().SetCur(m.Score); break;
@@ -138,6 +140,9 @@ public partial class HudScene
                 OpenScoreDialog(s);
                 break;
             }
+            case PlayArcadeMessage.Input:
+                PlayArcadeHud.OnInputMode(m.On, playArcadeHudHost ??= new PlayArcadeHudHost(this));
+                break;
         }
         EnsureArcadeMain().OnPlayArcade(m);
         EnsureArcadeLife().OnPlayArcade(m);
@@ -149,6 +154,27 @@ public partial class HudScene
             else microDance?.Hide();
         }
         EnsureArcadeText().OnPlayArcade(m);
+    }
+
+    void RestorePlayArcadeHud() => playArcadeHud.Restore(playArcadeHudHost ??= new PlayArcadeHudHost(this));
+
+    sealed class PlayArcadeHudHost(HudScene hud) : IPlayArcadeHudHost
+    {
+        Player OwnPlayer => hud.player != null && IsInstanceValid(hud.player) ? hud.player : null;
+        public bool HasLocalPlayer => OwnPlayer != null;
+        public void SetMainPlayerInfoHide(uint mask, bool show) => hud.playerInfo?.SetHideReason(mask, show);
+        public void SetUpperHpBarLoaded(bool loaded) => hud.UpperHpBarLoaded(loaded);
+        public void ResetKillCount() => hud.KillCount?.Reset();
+        public void SetMovieLayerVisible(int layer, bool visible) => MovieLayerHost.Layers.SetVisible(layer, visible);
+        public void SetOwnNameTagHidden(bool hidden) => hud.playerNameTag?.SetArcadeHidden(hidden);
+        public void RefreshOwnHpBar() => hud.playerBar?.RefreshForArcade();
+        public void ZeroOwnMotion() => OwnPlayer?.ZeroMotion();
+        public void SetOwnStateFlags(uint flags, bool on)
+        {
+            if (OwnPlayer is not { } p) return;
+            if (on) p.AddStateFlags(flags);
+            else p.RemoveStateFlags(flags);
+        }
     }
 
     DarkStreamScoreDialogController EnsureScoreDialog() => ScoreDialogOpen ? scoreDialog : (scoreDialog = new DarkStreamScoreDialogController());

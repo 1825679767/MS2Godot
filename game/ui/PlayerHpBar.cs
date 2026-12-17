@@ -81,6 +81,13 @@ public sealed partial class PlayerHpBar : CanvasLayer
         clip?.Rescale(u);
     }
 
+    /// <summary>CSceneStateGame::OnPlayArcade mode 0 (scenestategame.cpp:8246): RefreshHpBar(pPC->GetObjectId()) on UIHpBar (0x4e36).</summary>
+    public void RefreshForArcade()
+    {
+        state.Reset();
+        clip?.Hide();
+    }
+
     /// <summary>The field was swapped under the HUD (HudScene.SwapField): release the old MyPC's HP bar entity
     /// (PCBase::vfunc_16 @0x14166b9e0 -&gt; RefreshHpBar -&gt; UIHpBar::Entity::vfunc_4) and drop the old camera.</summary>
     public void FieldChanged()

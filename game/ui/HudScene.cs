@@ -2297,6 +2297,12 @@ public partial class HudScene : Node, IUiStageHost
                 AdventureReached = () => AdventureLevelTable().IsReached((uint)hudModel.Player.AdventureLevel),   // vfunc_141 = m_n1208, the prestige level
                 FishingAllowed = () => Ms2Godot.Net.LiveSession.Instance?.Fishing.Fishing == true,                // CFishingManager::FUN_140954150
                 Instrument = () => instrumentManager is { Performing: true, Remote: false } ? (instrumentManager.Ensemble ? 2 : 1) : 0,
+                FindNearbyGatheringRecipe = kind => Ms2Godot.Net.LiveSession.Instance?.FindNearbyGatheringRecipeForSmartPush(kind) ?? 0,
+                RecipeName = id => hudModel.Tables.MasteryRecipeName(id),
+                RecipeMaxGatherCount = id => hudModel.Tables.MasteryRecipes.MaxGatherCount(id),
+                CountInventoryItem = (id, tag) => Ms2Godot.Net.LiveSession.Instance?.CountInventoryItemForSmartPush(hudModel.Tables.Items, id, tag) ?? 0,
+                ItemName = id => hudModel.Tables.ItemName((int)id),
+                StartAutoInteraction = (id, count, recipe) => Ms2Godot.Net.LiveSession.Instance?.StartAutoInteraction(id, count, recipe),
                 FirstUseRedMerat = id => SmartPushTable.IsFirstUseRedMerat(id, hudModel.IsFeatureEnabled(0x10c)),
                 GetAutoFishingCount = GetFishingAutoCount,                                // the one count SystemShop mode 4 shows
                 SetAutoFishingCount = SetFishingAutoCount,
@@ -2385,6 +2391,7 @@ public partial class HudScene : Node, IUiStageHost
         ExitPhotoMode(PhotoModeExitReason.FieldChange);
         ExitStateObserverCleanly();                  // StateObserver::vfunc_5 on field unload
         RestoreHideAndSeekHud();                     // HideAndSeek mode 2/3 & hidden props cleanup on field leave
+        RestorePlayArcadeHud();                      // PlayArcade mode 0 HUD hiding & mode 14 flag 0x200 cleanup on field leave
         ResetPvpObserverForFieldExit();              // UIPvPObserverDialog::vfunc_67: clear UIDamageText observer mode on field leave
         TargetBar?.RemoveAllBuffDisplays();          // FUN_141adb900 -> UIUpperHpBar FUN_141b4d0a0
         damageText?.ClearAll();                      // FUN_141ad9dc0 -> UIDamageText::ClearAll

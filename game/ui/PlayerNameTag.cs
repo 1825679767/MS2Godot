@@ -121,8 +121,18 @@ public sealed partial class PlayerNameTag : CanvasLayer
     /// dropped and found again in the new field; the tag hides until then.</summary>
     public void FieldChanged()
     {
+        arcadeHidden = false;
         field = null; player = null; model = null; dummies = null; camera = null;
         if (node != null) node.Visible = false;
+    }
+
+    bool arcadeHidden;
+
+    /// <summary>CSceneStateGame::OnPlayArcade mode 0 (scenestategame.cpp:8235-8242): pPC->vfunc_82() hidden (FUN_140f48dc0(0), vfunc_3).</summary>
+    public void SetArcadeHidden(bool hidden)
+    {
+        arcadeHidden = hidden;
+        if (hidden && node != null) node.Visible = false;
     }
 
     /// <summary>The PC's name changed (the own FieldAddUser, OnAddUser's SetName): setData's name line again.</summary>
@@ -239,7 +249,7 @@ public sealed partial class PlayerNameTag : CanvasLayer
         var anchor = DummyAnchor.Point(dummies, "Eff_UI", model, player.RootName) ?? player.GlobalPosition;
         Anchor = anchor;
         var ride = Ride;
-        bool on = !camera.IsPositionBehind(anchor) && ride is not { NameTagHide: true }   // vfunc_8 (uinametag.cpp:327-333)
+        bool on = !arcadeHidden && !camera.IsPositionBehind(anchor) && ride is not { NameTagHide: true }   // vfunc_8 (uinametag.cpp:327-333)
             && !player.HidesNameTag;                                                                           // :320-334, uihudentity.cpp:195-213
         node.Visible = on;
         if (!on) return;
