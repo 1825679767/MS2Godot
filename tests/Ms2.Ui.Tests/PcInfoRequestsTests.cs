@@ -1,3 +1,5 @@
+using System.Xml.Linq;
+using Ms2.Formats.World;
 using Ms2.Net.Packets;
 using Ms2.Ui.Hud;
 using NUnit.Framework;
@@ -54,5 +56,30 @@ public class PcInfoRequestsTests
         r.OnAnswer(new CharacterInfoAnswer(5, 0, null), true, false);
         Assert.That(boxes, Is.EqualTo(new[] { 0x26 }));
         Assert.That(r.Info, Is.Null);
+    }
+
+    [Test]
+    public void TheAnswersAddressIsFormatBuddyOfItsHome()
+    {
+        // FUN_14132c330 (uipcinfodialog.cpp:313): m_3f0 = CAddressTable::FormatBuddy(m_n20, m_n3c8, m_n3cc, m_n3d0, m_str3c0)
+        var maps = new UgcMapTable(new Dictionary<int, XDocument> { [70] = XDocument.Parse("<ugcmap><group no=\"4\"/></ugcmap>") });
+        BuddyInfo buddy = null;
+        var r = New(() => 1000);
+        r.FormatBuddy = i => AddressTable.FormatBuddy(buddy, maps, id => "Map" + id, i.HomeMapId, i.HomeGroup, i.HomeName);
+        CharacterInfoAnswer Home(long id, int map, int group) =>
+            new(id, 1, new PcInfo { CharacterId = id, HomeMapId = map, HomeGroup = group, HomeName = "Cosy" });
+
+        r.TryBeginRequest(5, false);
+        r.OnAnswer(Home(5, 70, 4), true, false);
+        Assert.That(r.Info.HomeAddress, Is.EqualTo("Map70" + AddressTable.Separator + "Cosy"));
+        r.Info = null;
+        r.TryBeginRequest(6, false);
+        r.OnAnswer(Home(6, 70, 3), true, false);
+        Assert.That(r.Info.HomeAddress, Is.EqualTo("Cosy"), "no such group: the home name alone");
+        r.Info = null;
+        buddy = new BuddyInfo { Blocked = true };
+        r.TryBeginRequest(7, false);
+        r.OnAnswer(Home(7, 70, 4), true, false);
+        Assert.That(r.Info.HomeAddress, Is.EqualTo("Cosy"), "GetBuddyText: a blocked buddy shows no map name");
     }
 }

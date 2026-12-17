@@ -29,6 +29,9 @@ public sealed class PcInfoRequests
     public event Action Refresh;
     /// <summary>FUN_140d73bc0(0x26, 0, 0, ""): the common string 0x26 box (<see cref="MessageBoxQueue.ShowCommon"/>).</summary>
     public event Action<int> CommonBox;
+    /// <summary>CAddressTable::FormatBuddy(m_n20, m_n3c8, m_n3cc, m_n3d0, m_str3c0) (FUN_14132c330, uipcinfodialog.cpp:313;
+    /// <see cref="AddressTable.FormatBuddy"/>) of the answer's record, its m_3f0; null leaves the address empty.</summary>
+    public Func<PcInfo, string> FormatBuddy;
 
     /// <summary>
     /// TryBeginRequest (@0x14132c080): 1 while the same character's request is unanswered and younger than 5000 ms
@@ -66,6 +69,7 @@ public sealed class PcInfoRequests
         if (answer.Result == 1)
         {
             Info = answer.Info;
+            if (FormatBuddy != null) Info.HomeAddress = FormatBuddy(Info) ?? "";
             if (windowClosed) Open?.Invoke();
             else if (windowLoaded) Refresh?.Invoke();
         }

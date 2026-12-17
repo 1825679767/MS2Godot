@@ -296,10 +296,13 @@ public partial class MyInfoTests
             remote.IsLocal = false;
             remote.Trophy = 77;
             remote.Level = 33;
-            req.Info = remote;
+            req.FormatBuddy = i => i == remote ? "Map" + AddressTable.Separator + "Cosy" : "";   // FUN_14132c330 (:313)
+            req.TryBeginRequest(remote.CharacterId, false);
+            req.OnAnswer(new CharacterInfoAnswer(remote.CharacterId, 1, remote), true, false);
             return new MyInfoController { PcInfoDialog = true, Requests = req, Record = () => req.Info };
         });
         Assert.That(errors, Is.Empty);
+        Assert.That(Rt.ToString(h.Get(h.Child("m_address"), "text")), Is.EqualTo("Map" + AddressTable.Separator + "Cosy"));
         Assert.That(Rt.ToString(h.Get(h.Child("m_trophyPoint"), "text")), Is.EqualTo("77"));
         Assert.That(Rt.ToString(h.Get(h.Child("m_level"), "text")), Is.EqualTo("33"));
         Assert.That(c.ShownBag, Is.EqualTo(MyInfoController.PcEquipBag));

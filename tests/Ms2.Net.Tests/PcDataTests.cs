@@ -73,6 +73,8 @@ public class PcDataTests {
         // UIPCInfoDialog::FUN_14132c330 (uipcinfodialog.cpp:339-340) + FUN_141b6dea0 (util.cpp:245): skin colour pair unpacked 0xAARRGGBB -> Rgba(B,G,R,A)
         Assert.That(i.Skin, Is.EqualTo(new SkinColor(new Rgba(0x33, 0x22, 0x11, 0), new Rgba(0x66, 0x55, 0x44, 0))));
         Assert.That(WornEquips.Look(i.Equips, i.Outfit2, i.CodiActive).Select(e => e.Uid), Is.EqualTo(new[] { 501L, 502L, 503L }));
+        // FUN_14132c330 (uipcinfodialog.cpp:313): FormatBuddy's m_n3c8, m_n3cc and m_str3c0 stay on the record
+        Assert.That((i.HomeMapId, i.HomeGroup, i.HomeName), Is.EqualTo((1, 2, "home")));
         var gem = i.Gems.Single();
         Assert.That((gem.Id, gem.Uid, gem.IsBadge, gem.BadgeSlot), Is.EqualTo((40000001, 601L, true, (byte) 0)), "the slot byte is not kept");
         var pack = PcDataPack.Read(new ByteReader(Bytes(w => { w.WriteLong(1); w.WriteLong(2); w.WriteLong(3);

@@ -1,6 +1,7 @@
 using System;
 using Godot;
 using Ms2.Net.Packets;
+using Ms2.Ui;
 using Ms2.Ui.Hud;
 
 namespace Ms2Godot.Ui;
@@ -44,6 +45,9 @@ public partial class HudScene
         Action<int> box = id => MessageBoxQueue.ShowCommon(id, 0, null, "");    // FUN_140d73bc0(0x26, 0, 0, "")
         pcInfoRequests.Open += open; pcInfoRequests.Refresh += refresh; pcInfoRequests.CommonBox += box;
         var live = Ms2Godot.Net.LiveSession.Instance;
+        // FUN_14132c330 (uipcinfodialog.cpp:313): FormatBuddy with the buddy list (FindByAccount) and the ugc map rows
+        pcInfoRequests.FormatBuddy = live == null ? null : i => AddressTable.FormatBuddy(live.Buddies.FindByAccount(i.CharacterId),
+            live.UgcMaps(), id => hudModel.Tables.MapName(id), i.HomeMapId, i.HomeGroup, i.HomeName);
         // vfunc_79: vfunc_55 == 1 (closed) opens; FUN_1422dc430 (m_54, the movie loaded) refreshes
         Action<CharacterInfoAnswer> answered = a => pcInfoRequests.OnAnswer(a, pcInfo == null || pcInfo.IsClosed,
                                                                            PcInfoOpen && pcInfo.Host?.Entity != null);
