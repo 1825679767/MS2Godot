@@ -15,6 +15,9 @@ namespace Ms2Godot.Net;
 /// </summary>
 public sealed partial class FittingDollLayer : Node3D
 {
+    static readonly StringName DollKfmMeta = "doll_kfm";
+    static readonly NodePath AnimPlayerPath = "Model/AnimationPlayer";
+
     readonly ModelBuilder builder;
     readonly PackSet packs;
     readonly EquipApplier equip;
@@ -143,7 +146,7 @@ public sealed partial class FittingDollLayer : Node3D
         var visual = builder.Build(md, gender == 0 ? "Male" : "Female");
         if (loaded.KfmEntry != null)
         {
-            visual.SetMeta("doll_kfm", loaded.KfmEntry);
+            visual.SetMeta(DollKfmMeta, loaded.KfmEntry);
             AttachDollIdle(visual, builder, md, loaded.Kfm, loaded.KfmEntry);
         }
         var tables = Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage);
@@ -165,7 +168,7 @@ public sealed partial class FittingDollLayer : Node3D
         if (seq == null || string.IsNullOrEmpty(seq.KfPath)) return;
         string kfEntry = KfmFile.Resolve(kfmEntry, seq.KfPath);
         if (string.IsNullOrEmpty(kfEntry) || !builder.HasKf(kfEntry)) return;
-        var anim = visual.GetNodeOrNull<AnimationPlayer>("Model/AnimationPlayer");
+        var anim = visual.GetNodeOrNull<AnimationPlayer>(AnimPlayerPath);
         var lib = anim?.GetAnimationLibrary("");
         if (lib == null) return;
         string clipName = string.IsNullOrEmpty(seq.Name) ? "idle" : seq.Name;

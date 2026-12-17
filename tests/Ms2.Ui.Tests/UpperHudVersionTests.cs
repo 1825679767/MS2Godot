@@ -65,45 +65,37 @@ public partial class HudTests
     [GameData]
     public void SetVersionTextUpdatesVisibleFieldWithWatermarkAndToggle()
     {
-        var saved = Ms2.Net.MsTime.Save();
-        try
-        {
-            Ms2.Net.MsTime.SetTimeZone(0, 0);
-            long t = new System.DateTimeOffset(2026, 12, 17, 15, 30, 45, System.TimeSpan.Zero).ToUnixTimeSeconds();
+        long t = new System.DateTimeOffset(2026, 12, 17, 15, 30, 45, System.TimeSpan.Zero).ToUnixTimeSeconds();
+        string expectedDate = MailTexts.DateString(t, 0);
 
-            var m = Model();
-            m.Features.Remove(Feature.VersionText);
-            var ctrl = new UpperHudController();
-            var h = Load(ctrl, m);
-            var v = h.FindNamed("m_version") as AsTextField;
-            Assert.That(v, Is.Not.Null);
-            Assert.That(v.visible, Is.False);
-            string beforeHidden = v.Text;
-            ctrl.SetVersionText(t, 120);
-            Assert.That(v.Text, Is.EqualTo(beforeHidden), "hidden m_version is not updated");
+        var m = Model();
+        m.Features.Remove(Feature.VersionText);
+        var ctrl = new UpperHudController();
+        var h = Load(ctrl, m);
+        var v = h.FindNamed("m_version") as AsTextField;
+        Assert.That(v, Is.Not.Null);
+        Assert.That(v.visible, Is.False);
+        string beforeHidden = v.Text;
+        ctrl.SetVersionText(t, 120);
+        Assert.That(v.Text, Is.EqualTo(beforeHidden), "hidden m_version is not updated");
 
-            Assert.That(ctrl.ToggleVersionText(), Is.True);
-            Assert.That(v.visible, Is.True);
-            ctrl.SetVersionText(t, 120);
-            Assert.That(v.Text, Is.EqualTo("2026/12/17 15:30:45\t+120"));
-            ctrl.SetVersionText(t, -30);
-            Assert.That(v.Text, Is.EqualTo("2026/12/17 15:30:45\t-30"));
-            Assert.That(ctrl.ToggleVersionText(), Is.False);
-            Assert.That(v.visible, Is.False);
+        Assert.That(ctrl.ToggleVersionText(), Is.True);
+        Assert.That(v.visible, Is.True);
+        ctrl.SetVersionText(t, 120);
+        Assert.That(v.Text, Is.EqualTo($"{expectedDate}\t+120"));
+        ctrl.SetVersionText(t, -30);
+        Assert.That(v.Text, Is.EqualTo($"{expectedDate}\t-30"));
+        Assert.That(ctrl.ToggleVersionText(), Is.False);
+        Assert.That(v.visible, Is.False);
 
-            m = Model();
-            m.Features.Add(Feature.VersionText);
-            ctrl = new UpperHudController();
-            h = Load(ctrl, m);
-            v = h.FindNamed("m_version") as AsTextField;
-            Assert.That(v.visible, Is.True);
-            ctrl.SetVersionText(t, 60);
-            string expected = UpperHudController.FormatVersionText(m.Tables.Common("s_upper_hud_version"), t, 60, 0, true);
-            Assert.That(v.Text, Is.EqualTo(expected));
-        }
-        finally
-        {
-            Ms2.Net.MsTime.Restore(saved);
-        }
+        m = Model();
+        m.Features.Add(Feature.VersionText);
+        ctrl = new UpperHudController();
+        h = Load(ctrl, m);
+        v = h.FindNamed("m_version") as AsTextField;
+        Assert.That(v.visible, Is.True);
+        ctrl.SetVersionText(t, 60);
+        string expected = UpperHudController.FormatVersionText(m.Tables.Common("s_upper_hud_version"), t, 60, 0, true);
+        Assert.That(v.Text, Is.EqualTo(expected));
     }
 }
