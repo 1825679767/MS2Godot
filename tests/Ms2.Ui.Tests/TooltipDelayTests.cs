@@ -207,6 +207,59 @@ public class TooltipDelayTests
     [GameData]
     [DataCase("MS2_DATA")]
     [DataCase("MS2_GMS2_DATA")]
+    public void CloseTooltipsEndsTheGrace(string env)
+    {
+        // Esc, a relog or a session reset (DestroyTooltips): the next tooltip waits as a first one does
+        TooltipDelay.Mode = TooltipDelay.Smooth;
+        var m = TooltipPlacementTests.Movie.Open(720);
+        var item = TooltipPlacementTests.ItemData();
+        m.Create(1, item, Rect(600, 300));
+        m.P.AdvanceTime(110);
+        Assert.That(Shown(m, 1), Is.True, "shown after 100 ms");
+        Assert.That(m.C.DestroyTooltips(), Is.True, "one was open");
+        m.P.AdvanceTime(10);
+        m.Create(2, item, Rect(640, 300));
+        Assert.That(Shown(m, 2), Is.False, "the next: hidden at create");
+        m.P.AdvanceTime(110);
+        Assert.That(Shown(m, 2), Is.True, "the next: shown after 100 ms");
+        Assert.That(m.C.DestroyTooltips(), Is.True);
+        Assert.That(m.C.DestroyTooltips(), Is.False, "none open: the Esc goes on");
+        Assert.That(m.Errors, Is.Empty, string.Join("; ", m.Errors));
+    }
+
+    [GameData]
+    [DataCase("MS2_DATA")]
+    [DataCase("MS2_GMS2_DATA")]
+    public void AReplacedTooltipLeavesNoTimerWhenItsIdCloses(string env)
+    {
+        // the movie replaced a waiting tooltip under its id (the old one is off the root, its timer still runs); closing the
+        // id, or closing every tooltip, stops both timers
+        TooltipDelay.Mode = TooltipDelay.Smooth;
+        var m = TooltipPlacementTests.Movie.Open(720);
+        var item = TooltipPlacementTests.ItemData();
+        AsDisplayObject Replace(int id)
+        {
+            m.Create(id, item, Rect(600, 300));
+            var old = m.C.TooltipById(id);
+            old.Parent.removeChild(old);
+            m.Create(id, item, Rect(640, 300));
+            Assert.That(m.C.Held, Is.EqualTo(2), "both wait");
+            return old;
+        }
+        var first = Replace(1);
+        Destroy(m, 1);
+        Assert.That(m.C.Held, Is.EqualTo(0), "destroyTooltip: both timers stopped");
+        var second = Replace(2);
+        m.C.DestroyTooltips();
+        Assert.That(m.C.Held, Is.EqualTo(0), "DestroyTooltips: both timers stopped");
+        m.P.AdvanceTime(200);
+        Assert.That(first.visible || second.visible, Is.False, "the old ones never show");
+        Assert.That(m.Errors, Is.Empty, string.Join("; ", m.Errors));
+    }
+
+    [GameData]
+    [DataCase("MS2_DATA")]
+    [DataCase("MS2_GMS2_DATA")]
     public void ATooltipTheMovieDroppedFirstLeavesNoTimer(string env)
     {
         // the movie takes the tooltip off its root before its own "Tooltip" close call reaches the host

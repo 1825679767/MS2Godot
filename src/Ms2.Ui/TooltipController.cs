@@ -128,19 +128,15 @@ public sealed class TooltipController : UiController, ITooltipMovie
 
     /// <summary>A tooltip closes: its delay timer stops, and when it showed, the movie clock is kept for
     /// <see cref="TooltipDelay.Smooth"/> (one closed while it still waited, as on a sweep over a bag, starts no grace).
-    /// When the movie already took it off its root (no tooltip has the id now), every held one off the root stops.
-    /// Classic with nothing held does no lookup.</summary>
+    /// Every held one off the root stops too: one the movie replaced under the id (or took off before its own close call
+    /// reached the host) has no other close. Classic with nothing held does no lookup.</summary>
     void Closed(object id)
     {
         if (TooltipDelay.Mode == TooltipDelay.Classic && held.Count == 0) return;
         var shown = TooltipById(id);
         if (shown is { visible: true }) lastCloseMs = Host.Player.RT.TimerMs;
         if (held.Count == 0) return;
-        if (shown is { } tip)
-        {
-            if (held.Remove(tip, out int timer)) Host.Player.RT.ClearTimeout(timer);
-            return;
-        }
+        if (shown != null && held.Remove(shown, out int own)) Host.Player.RT.ClearTimeout(own);
         foreach (var (t, timer) in held)
             if (t.Parent != root) { gone.Add(t); Host.Player.RT.ClearTimeout(timer); }
         foreach (var t in gone) held.Remove(t);
@@ -202,17 +198,24 @@ public sealed class TooltipController : UiController, ITooltipMovie
         Host.Invoke(root, "destroyTooltip", id);
     }
 
-    /// <summary>DestroyTooltips @0x1422f1020: every shown tooltip is destroyed.</summary>
+    /// <summary>DestroyTooltips @0x1422f1020: every shown tooltip is destroyed (false when none was: the Esc goes on). Every
+    /// delay timer stops and the Smooth grace ends: after an Esc or a relog the next tooltip waits as a first one.</summary>
     public bool DestroyTooltips()
     {
-        if (open.Count == 0) return false;
-        foreach (var id in open)
-            if (root != null)
-            {
-                Closed(id);
-                Host.Invoke(root, "destroyTooltip", id);
-            }
+        bool any = open.Count > 0;
+        if (root != null)
+            foreach (var id in open) Host.Invoke(root, "destroyTooltip", id);
         open.Clear();
-        return true;
+        StopHeld();
+        lastCloseMs = double.NegativeInfinity;
+        return any;
+    }
+
+    /// <summary>Every delay timer stops; the tooltips stay as they are.</summary>
+    void StopHeld()
+    {
+        if (held.Count == 0) return;
+        foreach (var (_, timer) in held) Host.Player.RT.ClearTimeout(timer);
+        held.Clear();
     }
 }
