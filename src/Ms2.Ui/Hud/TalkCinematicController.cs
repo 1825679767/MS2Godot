@@ -572,13 +572,18 @@ public sealed class TalkCinematicController : UiController
     object ScriptPanel() => Host.Get(Host.Entity, "script");
 
     /// <summary>Focuses the choice at place <paramref name="at"/> of the list as TalkScript.onPressKeyDown does (the group's
-    /// selection, m_distractorIndex = that button's m_index) and sends it as a next key (<see cref="Message"/>).</summary>
-    void PickChoice(object script, object group, int at)
+    /// selection, m_distractorIndex = that button's m_index) and sends it as a next key (<see cref="Message"/>). Nothing, and
+    /// false, while the next key would be dropped (the entity's canNext false in a screen fade) or the shown page has already
+    /// sent its request (more requests out than pages shown ahead): the focus does not move to a choice that is not picked. On
+    /// a page shown ahead, with only the requests for the pages before it out, the pick is kept as a next key is.</summary>
+    bool PickChoice(object script, object group, int at)
     {
+        if (Host.Entity == null || inFlight > predicted.Count || !Rt.ToBoolean(Host.Invoke("canNext"))) return false;
         Host.Invoke(group, "setSelectedButtonByIndex", at);
         var button = Host.Invoke(group, "getButtonAt", at);
         Host.SetSlot(script, "m_distractorIndex", button != null ? Host.Get(button, "m_index") : at);
         Message(0x493e2);
+        return true;
     }
 
     /// <summary>The shown page's choice went by a single click: the double click's own onSelect (handleDistractorDbClick) that
@@ -593,7 +598,10 @@ public sealed class TalkCinematicController : UiController
     /// (TalkScript.appendDistractor adds handleDistractorClick, which only focuses, and handleDistractorDbClick, which calls onSelect).
     /// With the option on, a click on a choice of the shown page, once the page is typed, picks it as the number key of its place
     /// does (<see cref="PickChoice"/>): one pick per page, and the double click's own onSelect that follows sends nothing more
-    /// (<see cref="clickPicked"/>). Added after setScript, when appendDistractor has made the buttons.
+    /// (<see cref="clickPicked"/>). Added after setScript, when appendDistractor has made the buttons. The option is read again
+    /// on each click, so turning it off on an open choice page gives the double click back at once; turning it on takes effect
+    /// on the next choice page (off adds no listener). A click the page cannot take (a fade, a request in flight) picks nothing
+    /// and leaves the page open to the next pick.
     /// </summary>
     void HookSingleClickChoices(TalkContent page)
     {
@@ -610,11 +618,9 @@ public sealed class TalkCinematicController : UiController
             if (button == null) continue;
             Host.Invoke(button, "addEventListener", "click", (Func<object[], object>)(_ =>
             {
-                if (ReferenceEquals(shown, page) && loaded && talkComplete && component is { IsChoice: true } && !clickPicked)
-                {
-                    PickChoice(script, group, at);
+                if (ReferenceEquals(shown, page) && loaded && talkComplete && SingleClickChoices?.Invoke() == true
+                    && component is { IsChoice: true } && !clickPicked && PickChoice(script, group, at))
                     clickPicked = true;
-                }
                 return null;
             }), false, 0, false);
         }

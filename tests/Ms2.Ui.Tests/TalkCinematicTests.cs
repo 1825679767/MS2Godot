@@ -313,6 +313,50 @@ public partial class TalkCinematicTests
         Assert.That(rt.Errors, Is.Empty);
     }
 
+    /// <summary>A choice page in its screen fade (the entity's canNext false): a single click or a number key picks nothing (the
+    /// key leaves the focus where it was); once the fade is over the next click or number key picks as usual.</summary>
+    [GameData]
+    [TestCase("click")]
+    [TestCase("key")]
+    public void APickInTheFadeIsDroppedAndTheNextPickWorks(string how)
+    {
+        var page = Choices();
+        page.ScreenEffectMovie = "mask_black"; page.ScreenEffectAction = "fadeout"; page.ScreenEffectValue = 500;
+        var (h, c, p, rt) = Load(page, 9, x => x.SingleClickChoices = () => true);
+        var picks = new List<int>();
+        c.SendNext += picks.Add;
+        Assert.That(Rt.ToBoolean(h.Invoke("canNext")), Is.False, "the fade holds the next key");
+        void Pick() { if (how == "click") Click(h, 2); else c.ChoiceKey(3); }
+        Pick();
+        Assert.That(picks, Is.Empty, "nothing picked in the fade");
+        // a click focuses through the movie's own handleDistractorClick, as in the client; a number key moves nothing
+        if (how == "key") Assert.That(Rt.ToInt32(h.GetSlot(Panel(h), "m_distractorIndex")), Is.EqualTo(0), "the focus did not move");
+        for (int i = 0; i < 2000 && !Rt.ToBoolean(h.Invoke("canNext")); i++) p.Tick();
+        Assert.That(Rt.ToBoolean(h.Invoke("canNext")), Is.True, "the fade ended");
+        Pick();
+        Assert.That(picks, Is.EqualTo(new[] { 2 }), "the pick after the fade goes");
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
+    /// <summary>The single-click option turned off on an open choice page (an options change, a settings reload or import):
+    /// the next click only focuses again and the double click picks, as the client does.</summary>
+    [Test]
+    [GameData]
+    public void SingleClickTurnedOffOnAnOpenPageGivesTheDoubleClickBack()
+    {
+        bool on = true;
+        var (h, c, _, rt) = Load(Choices(), 9, x => x.SingleClickChoices = () => on);
+        var picks = new List<int>();
+        c.SendNext += picks.Add;
+        on = false;
+        Click(h, 2);
+        Assert.That(picks, Is.Empty, "one click picks nothing once the option is off");
+        Assert.That(Rt.ToInt32(h.GetSlot(Panel(h), "m_distractorIndex")), Is.EqualTo(2), "it focuses the choice");
+        Click(h, 2, "doubleClick");
+        Assert.That(picks, Is.EqualTo(new[] { 2 }), "the double click picks it");
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
     [Test]
     [GameData]
     public void PagesAdvanceAndTheLastHasOnlyClose()
