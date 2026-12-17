@@ -463,16 +463,23 @@ public partial class TextNode : Node2D
         if (Readable || HasSizedRuns || HasImages || Label == null || shrunk) return false;
         float size = defSize, asx = (float)sx, asy = (float)sy;
         float screen = size * asy, ramp = CachedSize(screen, false);
-        RasterScale = screen / ramp;
-        ScreenScale = asy;
-        placeScale = new Vector2(asx, asy);
-        var (lsx, lsy) = Ms2.Ui.TextRescale.LabelScale(size, ramp, asx, asy, false, RasterScale);
+        float rasterScale = screen / ramp;
+        var (lsx, lsy) = Ms2.Ui.TextRescale.LabelScale(size, ramp, asx, asy, false, rasterScale);
         var nextScale = new Vector2(lsx, lsy);
         bool sameRamp = (int)ramp == builtRamp;
         bool sameScale = nextScale == cachedLabelScale;
-        if (sameRamp && sameScale) return true;
+        if (sameRamp && sameScale)
+        {
+            RasterScale = rasterScale;
+            ScreenScale = asy;
+            placeScale = new Vector2(asx, asy);
+            return true;
+        }
         if (Label.LabelSettings is not { } ls) return false;
         if (ls.FontSize != builtRamp) { labelFontSize = ls.FontSize; shrunk = true; return false; }
+        RasterScale = rasterScale;
+        ScreenScale = asy;
+        placeScale = new Vector2(asx, asy);
         if (!sameRamp) ls.FontSize = builtRamp = labelFontSize = (int)ramp;
         if (!sameScale) Label.Scale = cachedLabelScale = nextScale;
         BaselineShift = 2 + AscentRatio * size - GodotBaseline(ls.Font, (int)ramp) * lsy;
@@ -1279,6 +1286,14 @@ public partial class TextNode : Node2D
         int before = ls.FontSize;
         while (ls.FontSize > 1 && TextWidths.Of(ls.Font, LabelText, ls.FontSize) > room) ls.FontSize--;
         if (ls.FontSize != before) { labelFontSize = ls.FontSize; shrunk = true; }
+    }
+
+    /// <summary>Overrides the label's raster font size, keeping cached rescale/shadow state in sync.</summary>
+    public void SetFontSize(int size)
+    {
+        if (Label?.LabelSettings is not { } ls) return;
+        ls.FontSize = labelFontSize = size;
+        shrunk = size != builtRamp;
     }
 
     /// <summary>

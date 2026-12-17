@@ -194,6 +194,40 @@ public partial class FieldTextFiltersCheck : Node
         shrunkNode.ShrinkToFit();
         Is(!shrunkNode.Rescale(0.96, 0.96, out _), "ShrinkToFit node unexpectedly succeeded Rescale");
 
+        // NpcPresence.SetLabel with an explicit font size keeps cached font size in sync and invalidates same-ramp Rescale
+        var tagNode = new TextNode(scope, def14, box14, "dynamicText", 1.0, 1.0);
+        var tagClip = new MovieClipNode(null, scope, null, null, 1.0, 1.0);
+        tagClip.Children.Add(new MovieClipNode.Child { Name = "textField", Node = tagNode });
+        tagClip.AddChild(tagNode);
+        AddChild(tagClip);
+        Ms2Godot.World.NpcPresence.SetLabel(tagClip, "Tag", 10, Colors.White);
+        Is(tagNode.LabelFontSize == 10, $"NpcPresence.SetLabel(size=10) left cached LabelFontSize={tagNode.LabelFontSize}, want 10");
+        Is(!tagNode.Rescale(0.96, 0.96, out _), "NpcPresence.SetLabel(size=10) unexpectedly succeeded same-ramp Rescale");
+
+        // rejected ramp-crossing Rescale leaves RasterScale and ScreenScale untouched (both FontSize mismatch and null LabelSettings)
+        var rejNode = new TextNode(scope, def14, box14, "dynamicText", 1.0, 1.0);
+        AddChild(rejNode);
+        float r0 = rejNode.RasterScale, s0 = rejNode.ScreenScale;
+        rejNode.Label.LabelSettings.FontSize = 10;
+        Is(!rejNode.Rescale(1.8, 1.8, out _), "externally resized node unexpectedly succeeded ramp-crossing Rescale");
+        Is(rejNode.RasterScale == r0 && rejNode.ScreenScale == s0,
+            $"rejected Rescale (FontSize mismatch) mutated scale state: RasterScale={rejNode.RasterScale:F4} (want {r0:F4}), ScreenScale={rejNode.ScreenScale:F4} (want {s0:F4})");
+
+        var nullLsNode = new TextNode(scope, def14, box14, "dynamicText", 1.0, 1.0);
+        AddChild(nullLsNode);
+        float nr0 = nullLsNode.RasterScale, ns0 = nullLsNode.ScreenScale;
+        var savedNullLs = nullLsNode.Label.LabelSettings;
+        bool nullRescaled = true;
+        try
+        {
+            nullLsNode.Label.LabelSettings = null;
+            nullRescaled = nullLsNode.Rescale(1.8, 1.8, out _);
+        }
+        finally { nullLsNode.Label.LabelSettings = savedNullLs; }
+        Is(!nullRescaled, "null LabelSettings node unexpectedly succeeded ramp-crossing Rescale");
+        Is(nullLsNode.RasterScale == nr0 && nullLsNode.ScreenScale == ns0,
+            $"rejected Rescale (null LabelSettings) mutated scale state: RasterScale={nullLsNode.RasterScale:F4} (want {nr0:F4}), ScreenScale={nullLsNode.ScreenScale:F4} (want {ns0:F4})");
+
         GD.Print($"field text filters: {(fails.Count == 0 ? "ok" : "FAIL " + string.Join("; ", fails))}");
         GetTree().Quit(fails.Count == 0 ? 0 : 1);
     }

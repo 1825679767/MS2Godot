@@ -43,9 +43,10 @@ public partial class GlyphShadow : Node2D
         text.Label.Draw += QueueRedraw;
     }
 
-    void RecordKey()
+    void RecordKey() => RecordKey(text.LabelFontSize);
+
+    void RecordKey(int fontSize)
     {
-        int fontSize = text.LabelFontSize;
         if (!text.HasSizedRuns && fontSize > 0)
         {
             float screen = fontSize * text.RasterScale;
@@ -97,7 +98,7 @@ public partial class GlyphShadow : Node2D
         var label = text.Label;
         var ls = label.LabelSettings;
         if (ls?.Font == null) return;
-        RecordKey();
+        RecordKey(ls.FontSize);
         if (string.IsNullOrEmpty(text.EngineText) || color.A <= 0) return;
         var font = ls.Font;
         var lines = text.ShownLines();
