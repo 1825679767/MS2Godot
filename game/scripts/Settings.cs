@@ -1332,6 +1332,45 @@ public static class Settings
     static int? cameraZoomMax;
 
     /// <summary>
+    /// Smooth camera collision (Ms2.Formats.World.CameraPullIn), off by default: the client's blocked view zooms the camera
+    /// out by 10 a pass, which moves the player's zoom and can throw the camera past a wall or roof; with this on the field keeps
+    /// the zoom and draws the camera nearer, in front of the obstacle, and back once the way is clear. [game]
+    /// camera_smooth_collision in res://local.cfg or user://settings.cfg, MS2_CAMERA_SMOOTH_COLLISION overrides. Live.
+    /// </summary>
+    public static bool CameraSmoothCollision
+    {
+        get => cameraSmoothCollision ??= Flag("MS2_CAMERA_SMOOTH_COLLISION", "game", "camera_smooth_collision", false);
+        set => cameraSmoothCollision = value;
+    }
+    static bool? cameraSmoothCollision;
+
+    /// <summary>
+    /// Smooth follow camera (Ms2.Formats.World.CameraFollow), off by default: the client's follow camera closes a share of
+    /// its gap that grows with the gap, so it creeps for seconds on small moves, jumps in one frame past 750 units and is slow
+    /// for 2.6 s after each field load or cutscene; with this on it closes the same share each second at any gap. [game]
+    /// camera_smooth_follow in res://local.cfg or user://settings.cfg, MS2_CAMERA_SMOOTH_FOLLOW overrides. Live.
+    /// </summary>
+    public static bool CameraSmoothFollow
+    {
+        get => cameraSmoothFollow ??= Flag("MS2_CAMERA_SMOOTH_FOLLOW", "game", "camera_smooth_follow", false);
+        set => cameraSmoothFollow = value;
+    }
+    static bool? cameraSmoothFollow;
+
+    /// <summary>
+    /// Zoom out in one go (TargetCameraZoom / HomeCameraMode PassFarthest), off by default: the client stops every zoom glide
+    /// that crosses the farthest zoom, so a wheel-out halts there and another notch reaches the last 200 units; with this on
+    /// the player's own zoom glides through to the same farthest distance. [game] camera_zoom_no_stop in res://local.cfg or
+    /// user://settings.cfg, MS2_CAMERA_ZOOM_NO_STOP overrides. Live.
+    /// </summary>
+    public static bool CameraZoomNoStop
+    {
+        get => cameraZoomNoStop ??= Flag("MS2_CAMERA_ZOOM_NO_STOP", "game", "camera_zoom_no_stop", false);
+        set => cameraZoomNoStop = value;
+    }
+    static bool? cameraZoomNoStop;
+
+    /// <summary>
     /// Ultrawide HUD horizontal safe-zone aspect cap (0 = full width default, 21 = 21:9, 16 = 16:9).
     /// [game] hud_max_aspect in res://local.cfg or user://settings.cfg, MS2_HUD_MAX_ASPECT overrides.
     /// </summary>
@@ -1391,6 +1430,9 @@ public static class Settings
         "ui_scale" => "MS2_UI_SCALE",
         "camera_fov" => "MS2_CAMERA_FOV",
         "camera_zoom_max" => "MS2_CAMERA_ZOOM_MAX",
+        "camera_smooth_collision" => "MS2_CAMERA_SMOOTH_COLLISION",
+        "camera_smooth_follow" => "MS2_CAMERA_SMOOTH_FOLLOW",
+        "camera_zoom_no_stop" => "MS2_CAMERA_ZOOM_NO_STOP",
         "hud_max_aspect" => "MS2_HUD_MAX_ASPECT",
         "view_distance" => "MS2_VIEW_DISTANCE",
         _ => null,
@@ -1399,7 +1441,7 @@ public static class Settings
     /// <summary>The settings file section ([render] or [game]) that stores <paramref name="key"/>.</summary>
     public static string SectionOfKey(string key) => key switch
     {
-        "camera_fov" or "camera_zoom_max" or "hud_max_aspect" => "game",
+        "camera_fov" or "camera_zoom_max" or "camera_smooth_collision" or "camera_smooth_follow" or "camera_zoom_no_stop" or "hud_max_aspect" => "game",
         _ => "render",
     };
 
@@ -1553,6 +1595,7 @@ public static class Settings
         uiScale = null;
         cameraFovOffset = null;
         cameraZoomMax = null;
+        cameraSmoothCollision = null; cameraSmoothFollow = null; cameraZoomNoStop = null;
         quickPropFade = null; smoothCameraSwitch = null; smoothCameraCuts = null; mountGlideCamera = null;
         hudMaxAspect = null;
         viewDistance = null;

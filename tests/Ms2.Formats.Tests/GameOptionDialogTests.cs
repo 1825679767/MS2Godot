@@ -272,7 +272,7 @@ public class GameOptionDialogTests
                     or "bg_frame_limit_on"
                     or "tts" or "tts_notices" or "tts_chat" or "readable_font" or "reduce_flashing"
                     or "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file"
-                    or "screenshot_png" or "original_hit_shake" or "quick_prop_fade" or "smooth_camera_switch" or "smooth_camera_cuts" or "mount_glide_camera" or "instant_hit_feedback" or "buff_expiring_pulse" or "damage_number_spread"
+                    or "screenshot_png" or "original_hit_shake" or "quick_prop_fade" or "smooth_camera_switch" or "smooth_camera_cuts" or "mount_glide_camera" or "camera_smooth_collision" or "camera_smooth_follow" or "camera_zoom_no_stop" or "instant_hit_feedback" or "buff_expiring_pulse" or "damage_number_spread"
                     or "meso_pickup_sum"
                     or "aoe_telegraph_projection" or "ground_snap" or "ceiling_bump" or "stair_smooth" or "responsive_rope" or "void_fall_fade"
                     or CombatOptions.QuickslotUnusableCuesKey or CombatOptions.InactiveBarCooldownsKey
@@ -2533,6 +2533,9 @@ public class GameOptionDialogTests
             ["smooth_camera_switch"] = OwnOptionTab.Camera,
             ["smooth_camera_cuts"] = OwnOptionTab.Camera,
             ["mount_glide_camera"] = OwnOptionTab.Camera,
+            ["camera_smooth_collision"] = OwnOptionTab.Camera,
+            ["camera_smooth_follow"] = OwnOptionTab.Camera,
+            ["camera_zoom_no_stop"] = OwnOptionTab.Camera,
             ["ground_snap"] = OwnOptionTab.Camera,
             ["ceiling_bump"] = OwnOptionTab.Camera,
             ["stair_smooth"] = OwnOptionTab.Camera,

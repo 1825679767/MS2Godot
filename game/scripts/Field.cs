@@ -699,7 +699,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             player.TurnsTowardTargetYaw = () => TriggerCamera.Local is not { } l || (!CameraOffOwnPlayer && l.Setup.CharacterMovable);
             player.SuppressIdleSync = static () => Active?.PhotoModeOn == true;
             player.PortalCameraFlyBy = StartPortalFlyBy;
-            player.CameraSnap = ResetCameraBlend;
+            player.CameraSnap = SnapCamera;
         }
         Net.RemotePc.CameraTurnGate = static pc => Active?.RemoteCameraLetsTurn(pc) ?? true;
         // Unk_PCMove::FUN_141683ef0's camera term (unit_141682f80.cpp:515): the active field's camera mode (Ms2.Ui.InputBlock),
@@ -1737,6 +1737,11 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     void UpdateCamera(double dt = 0)
     {
         if (player == null || !player.IsInsideTree()) return;   // a player that failed to build never entered the tree
+        pullStepped = false;
+        zoom.PassFarthest = homeCamera.PassFarthest = Settings.CameraZoomNoStop;   // the option, live (off = the client's stop)
+#if MS2_TESTHOOKS
+        PullClockPasses = 0;
+#endif
         if (freeCameraOn || freeCameraPending || photoModeOn || photoModePending)
         {
             ResetCameraBlend();   // the follow camera's option blends end with it
@@ -1770,7 +1775,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             }
         }
         followPass = true;
-        LastFollowPasses = zoom.Update(new System.Numerics.Vector3(p.X, p.Y, p.Z), ms2yaw, (float)dt, ZoomAxis(), this);
+        LastFollowPasses = zoom.Update(new System.Numerics.Vector3(p.X, p.Y, p.Z), ms2yaw, (float)dt, ZoomAxis(), this, WheelNotches());
         LastCameraDt = (float)dt;
         followPass = false;
         zoomInput = 0;
@@ -2028,6 +2033,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     {
         // the mode follows CameraMgr's target (FUN_140a38d60, CHomeCameraMode::vfunc_8, homecameramode.cpp:210): the own construction guide while
         // the camera is on it (GuideCameraFocus), else the own player
+        pullStepped = false;
         var p = CameraTarget ?? player.GlobalPosition;
         var target = new System.Numerics.Vector3(p.X, p.Y, p.Z);
         if (homeCameraPending is { } pend)
@@ -2043,7 +2049,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             shownCam = null;   // the mode's m_c0 is 0: the first shown camera is the placed one (homecameramode.cpp:166, :379)
             camBlending = false;
         }
-        homeCamera.Update(target, (float)dt, ZoomAxis(), this);
+        homeCamera.Update(target, (float)dt, ZoomAxis(), this, WheelNotches());
         zoomInput = 0;
         SetFogBias(homeCamera.Distance);
         // the home mode takes CCameraMode::vfunc_3 (@0x140afd570, cameramode.cpp:97; CHomeCameraMode has none): the shake moves
@@ -2090,13 +2096,31 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         }
         var ideal = Transform3D.Identity.LookingAt(look - e, up);
         ideal.Origin = e;
-        var eased = EaseCamera(ideal, dt);
+        var eased = EaseCamera(ideal, dt, out bool snapped);
+        if (snapped) ResetPullIn();   // a new mode, a cut, a teleport the ease jumps: the pull starts again from the full arm
+        FollowGap = eased == ideal ? 0 : eased.Origin.DistanceTo(e);
+        // the smooth camera collision option: the shown eye comes in front of an obstacle and the view is never blocked, so
+        // the client's zoom-out passes do not run and the player's zoom stays (a deviation, Ms2.Formats.World.CameraPullIn)
+        bool smooth = Settings.CameraSmoothCollision;
+        bool pullMoved = false;
+        var pulled = eased;
+        if (smooth)
+        {   // the zoom can run more than one pass (a Show each) in a frame: the pull's clock goes once a frame, while every
+            // pass still caps the arm at the obstacle
+#if MS2_TESTHOOKS
+            if (!pullStepped && dt > 0) PullClockPasses++;
+#endif
+            pulled = PullIn(eased, look, pullStepped ? 0f : dt, out pullMoved);
+            pullStepped = true;
+        }
+        else { pullIn.Reset(); pullArm = 0f; }
         // the smooth_camera_cuts blend is drawn only: the near plane test (the zoom's pull in) takes the follow camera's own pose
         bool blend = followPass && cutting;
-        var shown = blend ? CutBlend(eased, cutWeight) : eased;
-        CameraAtPlacedView = !blend && shown == ideal;
+        var shown = blend ? CutBlend(pulled, cutWeight) : pulled;
+        CameraAtPlacedView = !blend && eased == ideal && !pullMoved;
+        ShownArm = shown.Origin.DistanceTo(look);
         camera.GlobalTransform = shown;
-        bool blocked = NearPlaneBlocked(eased, look);
+        bool blocked = !smooth && NearPlaneBlocked(eased, look);
 #if MS2_TESTHOOKS
         if (followPass && ForceBlockedPasses > 0) { ForceBlockedPasses--; blocked = true; }   // scene checks: extra zoom passes
 #endif
@@ -2139,12 +2163,100 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         else mountGlide.Reset();
     }
 
+    /// <summary><see cref="Player.CameraSnap"/>: a same-field warp, death and revival. The option blends stop and the smooth
+    /// camera collision's arm starts again from the full one at the new place, so a pull from the old place does not ease
+    /// out there. Not in <see cref="ResetCameraBlend"/>: the home camera, which also pulls in, calls that every frame.</summary>
+    void SnapCamera() { ResetCameraBlend(); ResetPullIn(); }
+
+    /// <summary>The smooth camera collision's arm starts again from the full one on the next pass.</summary>
+    void ResetPullIn()
+    {
+        pullIn.Reset();
+        pullArm = 0f;
+#if MS2_TESTHOOKS
+        PullInResets++;
+#endif
+    }
+#if MS2_TESTHOOKS
+    /// <summary>Scene checks: how many times the smooth collision's arm was started again (a snap, a hand-over, a teleport).</summary>
+    public int PullInResets;
+    /// <summary>Scene checks: the passes in the last frame that moved the smooth collision's clock (one at most).</summary>
+    public int PullClockPasses;
+#endif
+
     /// <summary>The shown camera <see cref="Ms2.Ui.CameraSwitchBlend.CutWeight"/> of the way from the camera before the cut
     /// to the follow camera's: its origin along the line, its turn along the shortest arc.</summary>
     Transform3D CutBlend(Transform3D to, float w)
     {
         var q = cutFrom.Basis.GetRotationQuaternion().Slerp(to.Basis.GetRotationQuaternion(), w);
         return new Transform3D(new Basis(q), cutFrom.Origin.Lerp(to.Origin, w));
+    }
+
+    /// <summary>The shown eye's distance from the look point, the last time the follow or home mode showed the camera.</summary>
+    public float ShownArm { get; private set; }
+
+    /// <summary>The eased eye's distance from the placed one (the follow ease's gap), the last time the follow or home mode
+    /// showed the camera; 0 once the ease has ended.</summary>
+    public float FollowGap { get; private set; }
+
+    /// <summary>The smooth camera collision option's arm (<see cref="CameraPullIn"/>) and the arm it drew last.</summary>
+    CameraPullIn pullIn;
+    float pullArm;
+    bool pullStepped;   // the pull's clock went this frame (one of the zoom's passes)
+    /// <summary>The arm rests this far in front of an obstacle, and starts to come in this far before one.</summary>
+    const float PullInPad = 30f;
+    /// <summary>The shortest arm the pull leaves (the eye stays out of the player's head).</summary>
+    const float PullInMinArm = 20f;
+    /// <summary>A cast that meets a prop the field fades goes on past it this many times at most.</summary>
+    const int PullInFadePasses = 3;
+
+    /// <summary>
+    /// The smooth camera collision option: five casts (the near plane's centre and corners at the drawn FOV, each lengthened
+    /// by <see cref="PullInPad"/>) from the look point outward give the free arm; the shown eye moves along the arm to it through
+    /// <see cref="CameraPullIn"/>. A prop BGTransparencyMgr fades (world/FieldFade) does not stop a cast: it fades, as it does
+    /// in the client. <paramref name="moved"/>: the pulled arm changed this frame.
+    /// </summary>
+    Transform3D PullIn(Transform3D shown, Vector3 look, float dt, out bool moved)
+    {
+        moved = false;
+        var arm = shown.Origin - look;
+        float full = arm.Length();
+        if (full < 1e-3f) { pullIn.Reset(); pullArm = 0f; return shown; }
+        var dir = arm / full;
+        var fwd = -shown.Basis.Z.Normalized();
+        float near = camera.Near;
+        float hh = near * Mathf.Tan(Mathf.DegToRad(camera.Fov) * 0.5f);   // the camera keeps its height: Fov is vertical
+        var vp = GetViewport().GetVisibleRect().Size;
+        float hw = hh * (vp.Y > 0 ? vp.X / vp.Y : 1f);
+        var c = shown.Origin + fwd * near;
+        Vector3 hx = shown.Basis.X.Normalized() * hw, hy = shown.Basis.Y.Normalized() * hh;
+        float stretch = (full + PullInPad) / full;
+        var skip = player.GetRid();
+        float hit = float.MaxValue;   // the nearest obstacle, as a length on the arm
+        for (int k = 0; k < 5; k++)
+        {
+            var p = k switch { 0 => c, 1 => c - hx + hy, 2 => c + hx + hy, 3 => c - hx - hy, _ => c + hx - hy };
+            var to = look + (p - look) * stretch;
+            float len = to.DistanceTo(look);
+            if (len < 1e-3f) continue;
+            var rd = (to - look) / len;
+            var from = look;
+            for (int pass = 0; pass <= PullInFadePasses; pass++)
+            {
+                if (!occRay.Cast(this, from, to, skip, out var at)) break;
+                if (pass < PullInFadePasses && Fade != null && Fade.Holds(at)) { from = at + rd; continue; }
+                hit = Mathf.Min(hit, at.DistanceTo(look) / len * (full + PullInPad));
+                break;
+            }
+        }
+        float rest = hit == float.MaxValue ? float.MaxValue : Mathf.Max(hit - PullInPad, PullInMinArm);
+        float clear = hit == float.MaxValue ? float.MaxValue : Mathf.Max(hit, PullInMinArm);
+        float a = pullIn.Step(full, rest, clear, dt);
+        moved = pullIn.Held && Mathf.Abs(a - pullArm) > 1e-3f;
+        pullArm = a;
+        if (a >= full) return shown;
+        shown.Origin = look + dir * a;
+        return shown;
     }
 
     /// <summary>The shown camera is the placed one, not on its way to it: the follow ease (vfunc_39's loose and its 3 s blend) has
@@ -2154,13 +2266,21 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
 
     bool eulerLogged;
     int zoomInput;
+    int wheelIn, wheelOut;   // the frame's wheel notches in and out, read while zoomInput holds the wheel
     bool zoomInHeld, zoomOutHeld;
     /// <summary>The zoom actions' held state (300008 / 300009, read through the key table by the HUD each frame): the target and home
     /// modes' vfunc_9 take them with the wheel as one axis (<see cref="Ms2.Formats.World.CameraZoomInput"/>).</summary>
     public void HoldZoom(bool zoomIn, bool zoomOut) { zoomInHeld = zoomIn; zoomOutHeld = zoomOut; }
     int ZoomAxis() => Ms2.Formats.World.CameraZoomInput.Axis(zoomInput, zoomInHeld, zoomOutHeld);
-    /// <summary>A wheel notch, as the mouse handler sets it (+1 in, -1 out), for scripted runs (MoveProof wheel).</summary>
-    public void Wheel(int notch) => zoomInput = notch;
+    /// <summary>The frame's wheel notches (+ in, - out; zoom in wins), 0 once the frame's wheel was taken (zoomInput 0).</summary>
+    int WheelNotches() => Ms2.Formats.World.CameraZoomInput.Notches(zoomInput, wheelIn, wheelOut, zoomInHeld);
+    /// <summary>Wheel notches, as the mouse handler counts them (+ in, - out), for scripted runs (MoveProof wheel).</summary>
+    public void Wheel(int notches)
+    {
+        zoomInput = Math.Sign(notches);
+        wheelIn = Math.Max(notches, 0);
+        wheelOut = Math.Max(-notches, 0);
+    }
     /// <summary>The zoom distance (m_50), for scripted runs (MoveProof cam).</summary>
     public float CameraDistance => zoom.Distance;
     /// <summary>CCameraMode::vfunc_17 (m_54): the follow camera's farthest zoom, for the popup menu's height offset.</summary>
@@ -2210,10 +2330,15 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     bool camBlending;
     float camBlendTime;
 
-    Transform3D EaseCamera(Transform3D placed, float dt)
+    /// <summary>The follow ease: the shown camera toward <paramref name="placed"/>. <paramref name="snapped"/>: the shown camera
+    /// jumped to the placed one as a new start (none shown yet, a teleport the ease does not follow); a shake's snap and the
+    /// end of the ease are not one.</summary>
+    Transform3D EaseCamera(Transform3D placed, float dt, out bool snapped)
     {
+        snapped = false;
         if (shakeSnap) { shakeSnap = false; return (shownCam = placed).Value; }
-        if (shownCam is not { } shown || dt <= 0) return (shownCam = placed).Value;
+        if (shownCam is not { } shown) { snapped = true; return (shownCam = placed).Value; }
+        if (dt <= 0) return (shownCam = placed).Value;
         var gap = placed.Origin - shown.Origin;
         float dist = gap.Length(), blend = 0;
         if (camBlending)
@@ -2231,16 +2356,38 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         float speed = Mathf.Abs(looseUpdate) * dt;
         if (looseNow != looseFinal)
             looseNow = Mathf.Abs(looseNow - looseFinal) < speed ? looseFinal : looseNow + (looseNow > looseFinal ? -speed : speed);
+        if (Settings.CameraSmoothFollow)
+        {
+            // the smooth follow option (Ms2.Formats.World.CameraFollow): the same share of the gap each second at any gap,
+            // no 750 unit jump, no 3 s blend tail and no slow start; a teleport past SnapUnits is taken at once
+            camBlending = false;
+            if (dist > Ms2.Formats.World.CameraFollow.SnapUnits) { snapped = true; return (shownCam = placed).Value; }
+            float s = Ms2.Formats.World.CameraFollow.Share(looseScale, dt);
+            var eye = shown.Origin + s * gap;
+            if (eye.DistanceTo(placed.Origin) <= Ms2.Formats.World.CameraFollow.SettleUnits) return (shownCam = placed).Value;
+            return (shownCam = Toward(shown, placed, s, eye)).Value;
+        }
         // vfunc_39 closes t = dt * distance * loose (+ the blend) of the gap each frame: at the client's 60 fps that is
         // t60 = distance * loose / 60 + blend a frame, taken here as the same share per second at any frame rate
         float t60 = dist * looseNow / FrameRate.Reference + blend;
-        if (t60 > 1f) return (shownCam = placed).Value;
+        if (t60 > 1f)
+        {
+            snapped = dist >= 10f;   // under 10 it is the blend tail settling, not a jump
+            return (shownCam = placed).Value;
+        }
         float t = FrameRate.Ease(t60, dt);
+        return (shownCam = Toward(shown, placed, t, shown.Origin + t * gap)).Value;
+    }
+
+    /// <summary>The shown camera <paramref name="t"/> of the way to the placed one at <paramref name="eye"/>: the rotation goes
+    /// the same share by its view and up axes (CCameraMode::FUN_140afdec0).</summary>
+    static Transform3D Toward(Transform3D shown, Transform3D placed, float t, Vector3 eye)
+    {
         var view = (shown.Basis.Z + t * (placed.Basis.Z - shown.Basis.Z)).Normalized();
         var up = (shown.Basis.Y + t * (placed.Basis.Y - shown.Basis.Y)).Normalized();
         var side = up.Cross(view).Normalized();
         up = view.Cross(side).Normalized();
-        return (shownCam = new Transform3D(new Basis(side, up, view), shown.Origin + t * gap)).Value;
+        return new Transform3D(new Basis(side, up, view), eye);
     }
 
     /// <summary>The camera manager the camera trigger objects drive; while its mode is not the follow one it places the camera.</summary>
@@ -2405,6 +2552,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         shownCam = new World.CameraSetting { Position = new Vector3(p.X, p.Y, p.Z), Rotation = new Vector3(r.X, r.Y, r.Z) }.Transform();
         zoom.HandOver();            // m_f8 = 1
         cutting = false;            // the follow camera eases on from the local mode's shown camera itself
+        ResetPullIn();              // not in the original: a pull from before the local mode does not carry over
     }
 
     void World.ILocalCameraFollow.EnterFollow()
@@ -2766,9 +2914,12 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             // palette's mode 1 does that each frame, so there the wheel moves the construction cursor only
             if (Net.LiveSession.Instance?.CubeKeys.WheelHeld == true) return;
             // Unk_PCMove::IsActionKeyDown: wheel forward reads as zoom in (300008), back as zoom out (300009), for the one
-            // frame whose mouse delta holds it; zoom in wins when both come in one frame
-            if (mb.ButtonIndex == MouseButton.WheelUp) zoomInput = 1;
-            if (mb.ButtonIndex == MouseButton.WheelDown && zoomInput != 1) zoomInput = -1;
+            // frame whose mouse delta holds it; zoom in wins when both come in one frame. Each notch is counted, so a fast
+            // turn at a low frame rate zooms as far as at 60 fps (WheelNotches)
+            if (mb.ButtonIndex != MouseButton.WheelUp && mb.ButtonIndex != MouseButton.WheelDown) return;
+            if (zoomInput == 0) wheelIn = wheelOut = 0;   // a new frame's notches
+            if (mb.ButtonIndex == MouseButton.WheelUp) { zoomInput = 1; wheelIn++; }
+            else { wheelOut++; if (zoomInput != 1) zoomInput = -1; }
         }
         else if (e is InputEventMouseMotion mm && (freeCameraOn || freeCameraPending || photoModeOn || photoModePending))
         {

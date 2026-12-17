@@ -87,7 +87,7 @@ public class TargetCameraZoomTests
     }
 
     [Test]
-    public void TheZoomPushScalesWithTheFramesTimeUpTo1Over15()
+    public void TheHeldZoomKeysPushScalesWithTheFramesTimeUpTo1Over15()
     {
         // targetcameramode.cpp:257-271: the push is x * |x| * clamp(fTime, 0, 1/15) * 2000, so a held key zooms as far a second at 144 Hz as at 60
         foreach (var (dt, expect) in new[] { (1f / 60, 2000f / 60), (1f / 144, 2000f / 144), (1f / 30, 2000f / 30), (0.5f, 2000f / 15) })
@@ -95,8 +95,102 @@ public class TargetCameraZoomTests
             var z = new TargetCameraZoom { Setting = new FieldCamera() };
             z.Reset();
             z.Update(new Vector3(0, 0, 0), Yaw, dt, 1, new View());
-            Assert.That(z.Velocity, Is.EqualTo(expect).Within(0.01f), $"one notch in a {dt} s frame");
+            Assert.That(z.Velocity, Is.EqualTo(expect).Within(0.01f), $"a held key in a {dt} s frame");
         }
+    }
+
+    /// <summary>Runs <paramref name="seconds"/> at <paramref name="fps"/> after a wheel turn of <paramref name="notches"/> in
+    /// the first frame, from <paramref name="from"/>; the settled distance.</summary>
+    static float AfterWheel(float fps, int notches, float from, float seconds = 2f, bool passFarthest = false)
+    {
+        var z = new TargetCameraZoom { Setting = new FieldCamera(), PassFarthest = passFarthest };
+        z.Reset();
+        z.SetView(from, null);
+        var view = new View();
+        float dt = 1f / fps;
+        int frames = (int)MathF.Ceiling(seconds * fps);
+        for (int f = 0; f < frames; f++) z.Update(Vector3.Zero, Yaw, dt, 0, view, f == 0 ? notches : 0);
+        Assert.That(z.Velocity, Is.EqualTo(0f), "the coast has ended");
+        return z.Distance;
+    }
+
+    [TestCase(30f)]
+    [TestCase(60f)]
+    [TestCase(144f)]
+    [TestCase(240f)]
+    [TestCase(400f)]
+    public void AWheelNotchZoomsAsFarAtAnyFrameRate(float fps)
+    {
+        // a notch pushes as a 60 fps frame does (2000 / 60), and the coast runs on its 60 fps grid, so it settles where it
+        // does at 60 fps; the client's push scaled by the frame's time zoomed 2.4 times less far at 144 fps
+        float at60 = AfterWheel(60f, 1, 700f);
+        Assert.That(at60, Is.LessThan(700f - 100f), "one notch in moves the camera in");
+        Assert.That(AfterWheel(fps, 1, 700f), Is.EqualTo(at60).Within(0.5f), "one notch in");
+        Assert.That(AfterWheel(fps, -1, 500f), Is.EqualTo(AfterWheel(60f, -1, 500f)).Within(0.5f), "one notch out");
+    }
+
+    [Test]
+    public void NotchesInOneFrameEachPush()
+    {
+        // at a low frame rate a fast turn lands several notches in one frame: each pushes, as over several 60 fps frames
+        var z = new TargetCameraZoom { Setting = new FieldCamera() };
+        z.Reset();
+        z.Update(Vector3.Zero, Yaw, 1f / 30, 0, new View(), 3);
+        Assert.That(z.Velocity, Is.EqualTo(3 * 2000f / 60).Within(0.01f));
+        z.Update(Vector3.Zero, Yaw, 1f / 30, 0, new View(), 9);
+        Assert.That(z.Velocity, Is.EqualTo(150f), "still within 150");
+    }
+
+    [TestCase(30f)]
+    [TestCase(60f)]
+    [TestCase(144f)]
+    public void AWheelOutStopsOnTheFarthestZoomByDefault(float fps)
+    {
+        // the client stops any coast that crosses the farthest zoom (1100, FUN_14183bfd0); another notch reaches the last 200
+        Assert.That(AfterWheel(fps, -2, 1000f), Is.EqualTo(1100f).Within(0.01f), "out");
+        Assert.That(AfterWheel(fps, 2, 1250f), Is.EqualTo(1100f).Within(0.01f), "in from the last 200");
+        Assert.That(AfterWheel(fps, -2, 1100f), Is.EqualTo(1100f + 200f).Within(0.01f), "a notch out from the farthest zoom");
+    }
+
+    [TestCase(30f)]
+    [TestCase(60f)]
+    [TestCase(144f)]
+    public void WithThePassOptionAWheelOutGlidesPastTheFarthestZoomToTheLast200(float fps)
+    {
+        // the option: the player's own zoom glides on to 1100 + 200 in one go (the same reach)
+        Assert.That(AfterWheel(fps, -2, 1000f, passFarthest: true), Is.EqualTo(1100f + 200f).Within(0.01f));
+        float back = AfterWheel(fps, 2, 1250f, passFarthest: true);
+        Assert.That(back, Is.LessThan(1100f - 1f), "zooming in from the last 200 passes the farthest zoom too");
+    }
+
+    [Test]
+    public void AGuidePushStillStopsOnTheFarthestZoom()
+    {
+        // the construction guide camera sets m_54 and pushes the zoom (SetZoomVelocity); that coast stops on m_54 as the client's
+        var z = new TargetCameraZoom { Setting = new FieldCamera() };
+        z.Reset();
+        z.SetView(700f, null);
+        z.SetMaxZoom(900f);
+        z.Push(-80f);
+        var view = new View();
+        for (int f = 0; f < 120; f++) z.Update(Vector3.Zero, Yaw, Dt, 0, view);
+        Assert.That(z.Distance, Is.EqualTo(900f).Within(0.01f));
+    }
+
+    [Test]
+    public void AFrameWithWheelNotchesAllocatesNothing()
+    {
+        var z = new TargetCameraZoom { Setting = new FieldCamera() };
+        z.Reset();
+        var view = new View();
+        long Run()
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 1000; i++) z.Update(Vector3.Zero, Yaw, 1f / 144, 0, view, i % 50 == 0 ? 2 : i % 77 == 0 ? -3 : 0);
+            return GC.GetAllocatedBytesForCurrentThread() - before;
+        }
+        Run();
+        Assert.That(Alloc.Least(Run), Is.EqualTo(0), "the least of up to 5 windows");
     }
 
     /// <summary>The farthest zoom is the field's distance + m_b4, and m_b4 is WorldService::GetPlayerHeight (@0x141bd4120,

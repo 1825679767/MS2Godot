@@ -58,7 +58,7 @@ public partial class ExperimentalOptionsCheck : Node
 /// <summary>The check's driver, at the tree root.</summary>
 public partial class ExperimentalOptionsDriver : Node
 {
-    static readonly string[] Keys = { "day_night", "hdr_output", "path_tracing", "rt_shadows", "rt_ao", "fsr", "screenshot_png", "bg_frame_limit_on", "discord_presence", "discord_hide_map" };
+    static readonly string[] Keys = { "day_night", "hdr_output", "path_tracing", "rt_shadows", "rt_ao", "fsr", "screenshot_png", "bg_frame_limit_on", "discord_presence", "discord_hide_map", "camera_smooth_collision", "camera_smooth_follow", "camera_zoom_no_stop" };
     static readonly (string Key, int Changed, int Default)[] IntKeys =
     {
         ("frame_limit", 60, 0),
@@ -136,6 +136,9 @@ public partial class ExperimentalOptionsDriver : Node
     static bool InForce(string key) => key switch
     {
         "day_night" => Settings.DayNight,
+        "camera_smooth_collision" => Settings.CameraSmoothCollision,
+        "camera_smooth_follow" => Settings.CameraSmoothFollow,
+        "camera_zoom_no_stop" => Settings.CameraZoomNoStop,
         "hdr_output" => Settings.HdrOutput,
         "path_tracing" => Settings.PathTracingNextStart,   // the run keeps its own (PathTracingStays)
         "rt_shadows" => Settings.RtShadows,
@@ -621,6 +624,9 @@ public partial class ExperimentalOptionsDriver : Node
             cfg.SetValue("render", "view_distance", 200);
             cfg.SetValue("game", "hud_max_aspect", 16);
             cfg.SetValue("game", "camera_fov", 15);
+            cfg.SetValue("game", "camera_smooth_collision", true);
+            cfg.SetValue("game", "camera_smooth_follow", true);
+            cfg.SetValue("game", "camera_zoom_no_stop", true);
             cfg.SetValue("accessibility", "tts", true);
             cfg.SetValue("combat", "party_effect_opacity", "50");
             cfg.Save(Settings.UserConfig);
@@ -632,6 +638,9 @@ public partial class ExperimentalOptionsDriver : Node
             if (Settings.HdrPeakNits != 1200f) Fail($"reload: HdrPeakNits is {Settings.HdrPeakNits}, want 1200");
             if (Settings.ViewDistance != 200) Fail($"reload: ViewDistance is {Settings.ViewDistance}, want 200");
             if (Settings.CameraFovOffset != 15) Fail($"reload: CameraFovOffset is {Settings.CameraFovOffset}, want 15");
+            if (!Settings.CameraSmoothCollision) Fail("reload: CameraSmoothCollision stayed false");
+            if (!Settings.CameraSmoothFollow) Fail("reload: CameraSmoothFollow stayed false");
+            if (!Settings.CameraZoomNoStop) Fail("reload: CameraZoomNoStop stayed false");
             if (Settings.PartyEffectOpacity != 50) Fail($"reload: PartyEffectOpacity is {Settings.PartyEffectOpacity}, want 50");
 
             // Restore defaults via ReloadFromDisk and verify live hosts return to defaults immediately.
@@ -642,6 +651,9 @@ public partial class ExperimentalOptionsDriver : Node
             cfg.SetValue("render", "view_distance", ViewDistanceOptions.DefaultPercent);
             cfg.SetValue("game", "hud_max_aspect", 0);
             cfg.SetValue("game", "camera_fov", CameraOptions.DefaultExtraFovDeg);
+            cfg.SetValue("game", "camera_smooth_collision", false);
+            cfg.SetValue("game", "camera_smooth_follow", false);
+            cfg.SetValue("game", "camera_zoom_no_stop", false);
             cfg.SetValue("accessibility", "tts", false);
             cfg.SetValue("combat", "party_effect_opacity", "100");
             cfg.Save(Settings.UserConfig);
@@ -650,6 +662,9 @@ public partial class ExperimentalOptionsDriver : Node
             if (SoundMix.Shared.BackgroundVolumePercent != FrameLimiter.DefaultBgVolume) Fail($"reload restore: BackgroundVolumePercent is {SoundMix.Shared.BackgroundVolumePercent}");
             if (UiScale.ExtraScalePercent != GameOption.Interface.DefaultExperimentalScale) Fail($"reload restore: UiScale.ExtraScalePercent is {UiScale.ExtraScalePercent}");
             if (UiScale.HudMaxAspect != 0) Fail($"reload restore: UiScale.HudMaxAspect is {UiScale.HudMaxAspect}");
+            if (Settings.CameraSmoothCollision) Fail("reload restore: CameraSmoothCollision stayed true");
+            if (Settings.CameraSmoothFollow) Fail("reload restore: CameraSmoothFollow stayed true");
+            if (Settings.CameraZoomNoStop) Fail("reload restore: CameraZoomNoStop stayed true");
         }
 
         Done(null);

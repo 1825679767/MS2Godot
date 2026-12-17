@@ -127,12 +127,15 @@ public partial class FieldCameraCheck : Node
                     {
                         worstClock = Mathf.Max(worstClock, Mathf.Abs(secs - prevCut - field.LastCameraDt));
                         maxPasses = Math.Max(maxPasses, field.LastFollowPasses);
+                        maxPullClock = Math.Max(maxPullClock, field.PullClockPasses);
                     }
                     if (secs < 0f || cutFrames > 600)
                     {
                         GD.Print($"field camera: cut clock: worst step off the frame time {worstClock * 1000f:F4} ms, most passes in a frame {maxPasses}");
                         Check(maxPasses >= 5, $"cut clock: a frame ran {maxPasses} zoom passes, want 5 (4 forced blocked)");
                         Check(worstClock < 1e-5f, $"cut clock: each frame adds its own time once, worst off by {worstClock * 1000f:F4} ms");
+                        // smooth_camera_collision on: the pull's clock also goes once a frame over the same passes
+                        if (Settings.CameraSmoothCollision) Check(maxPullClock == 1, $"pull clock: {maxPullClock} passes moved it in one frame, want 1");
                         done = true;
                     }
                     break;
@@ -144,17 +147,34 @@ public partial class FieldCameraCheck : Node
                     if (cutFrames == 2) field.SetFreeCamera(true);
                     if (cutFrames == 4) { Check(secs < 0f, $"the free camera ends the blend ({secs:F3} s)"); field.SetFreeCamera(false); done = true; }
                     break;
+                // the same snaps also start the smooth collision's arm again (a pull from the old place does not ease out
+                // at the new one): the same-spot warp is no teleport for the follow ease, so only the snap counts
                 case 3:   // a same-field warp (no fly-by) where the player stands
-                    if (cutFrames == 2 && pl != null) { var g = pl.GlobalPosition; pl.ServerMoveByPortal(new Vector3(g.X, -g.Z, g.Y), 0f); }
-                    if (cutFrames == 4) { Check(secs < 0f, $"a same-field warp ends the blend ({secs:F3} s)"); done = true; }
+                    if (cutFrames == 2 && pl != null) { pullResets = field.PullInResets; var g = pl.GlobalPosition; pl.ServerMoveByPortal(new Vector3(g.X, -g.Z, g.Y), 0f); }
+                    if (cutFrames == 4)
+                    {
+                        Check(secs < 0f, $"a same-field warp ends the blend ({secs:F3} s)");
+                        Check(field.PullInResets > pullResets, $"a same-field warp starts the smooth collision's arm again ({field.PullInResets - pullResets})");
+                        done = true;
+                    }
                     break;
                 case 4:   // death
-                    if (cutFrames == 2) pl?.EnterDead(false, 0);
-                    if (cutFrames == 3) { Check(secs < 0f, $"death ends the blend ({secs:F3} s)"); done = true; }
+                    if (cutFrames == 2) { pullResets = field.PullInResets; pl?.EnterDead(false, 0); }
+                    if (cutFrames == 3)
+                    {
+                        Check(secs < 0f, $"death ends the blend ({secs:F3} s)");
+                        Check(field.PullInResets > pullResets, $"death starts the smooth collision's arm again ({field.PullInResets - pullResets})");
+                        done = true;
+                    }
                     break;
                 case 5:   // revival (the camera follows the dead body)
-                    if (cutFrames == 2) pl?.EnterRevival();
-                    if (cutFrames == 3) { Check(secs < 0f, $"revival ends the blend ({secs:F3} s)"); done = true; }
+                    if (cutFrames == 2) { pullResets = field.PullInResets; pl?.EnterRevival(); }
+                    if (cutFrames == 3)
+                    {
+                        Check(secs < 0f, $"revival ends the blend ({secs:F3} s)");
+                        Check(field.PullInResets > pullResets, $"revival starts the smooth collision's arm again ({field.PullInResets - pullResets})");
+                        done = true;
+                    }
                     break;
             }
             prevCut = secs;
@@ -167,6 +187,35 @@ public partial class FieldCameraCheck : Node
         if (stage == 22)
         {
             if (++cutFrames < 90) return;   // the revival plays out
+            stage = 23; cutFrames = 0; snapWait = 0f;
+            return;
+        }
+        if (stage == 23)
+        {
+            // a teleport without a warp's snap (the follow ease jumps it, Field.EaseCamera): the smooth collision's arm starts
+            // again too. First 3 s standing (the ease's loose reaches its final value), which must not start it again.
+            var pl = FindPlayer(field);
+            cutFrames++;
+            if (cutFrames == 5) pullResets = field.PullInResets;
+            if (cutFrames > 5) snapWait += (float)delta;
+            if (cutFrames <= 5 || snapWait < 3f) return;
+            if (snapTeleport == 0)
+            {
+                Check(field.PullInResets == pullResets, $"standing does not start the smooth collision's arm again ({field.PullInResets - pullResets} over {snapWait:F1} s)");
+                if (pl != null) pl.GlobalPosition += new Vector3(5000f, 0f, 0f);
+                pullResets = field.PullInResets;
+                snapTeleport = cutFrames;
+                return;
+            }
+            if (cutFrames < snapTeleport + 2) return;
+            Check(field.PullInResets > pullResets, $"a 5000 u teleport the follow ease jumps starts the smooth collision's arm again ({field.PullInResets - pullResets})");
+            if (pl != null) pl.GlobalPosition -= new Vector3(5000f, 0f, 0f);
+            stage = 24; cutFrames = 0;
+            return;
+        }
+        if (stage == 24)
+        {
+            if (++cutFrames < 10) return;   // back where the fly-by below starts
             stage = 2;
         }
         if (stage == 2)
@@ -216,7 +265,14 @@ public partial class FieldCameraCheck : Node
             {
                 Check(portalCheckedMid, "portal fly-by observed mid-flight sample");
                 Check(field.TriggerCamera.ModeType == TriggerCamera.Target, $"portal fly-by end t={portalElapsed:F3}s: mode {field.TriggerCamera.ModeType}, want Target (2)");
-                Check(Mathf.Abs(dx - 1800f) < 25f, $"portal fly-by end eye dx={dx:F1}, want ~1800");
+                // smooth_camera_collision on: a wall stands between the player and the placed eye at this spot, so the drawn eye
+                // comes in along the arm; the fly-by still hands over to the placed follow eye, which is the one checked then
+                if (Settings.CameraSmoothCollision && field.CameraEye is { } placedEye)
+                {
+                    float pdx = placedEye.X - portalStartEye.X;
+                    Check(Mathf.Abs(pdx - 1800f) < 25f, $"portal fly-by end placed eye dx={pdx:F1}, want ~1800 (drawn dx={dx:F1}, arm {field.ShownArm:F1})");
+                }
+                else Check(Mathf.Abs(dx - 1800f) < 25f, $"portal fly-by end eye dx={dx:F1}, want ~1800");
                 // smooth_camera_cuts on: the kept fly-by ends on the follow camera, no cut blend after it
                 Check(field.CameraCutSeconds < 0f, $"portal fly-by end: no smooth cut blend after it ({field.CameraCutSeconds:F3} s)");
                 Settings.SmoothCameraCuts = false;
@@ -281,8 +337,8 @@ public partial class FieldCameraCheck : Node
 
     CameraSetting lockSetting;
     Vector3 cutFrom, cutEnd, lastFeet;
-    int stillFrames, cutFrames, cutCase, maxPasses;
-    float cutT, cutFirst, prevCut, worstClock;
+    int stillFrames, cutFrames, cutCase, maxPasses, maxPullClock, pullResets, snapTeleport;
+    float cutT, cutFirst, prevCut, worstClock, snapWait;
 
     void LockThen(Field field)
     {
