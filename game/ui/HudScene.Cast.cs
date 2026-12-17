@@ -1383,12 +1383,18 @@ public partial class HudScene
             live?.OwnKept.Keep(r);   // :1214: the PC keeps the record (m_unk_8e8)
             // :1213-1216: a level with a sequence enters the skill state (vfunc_59(0x10), which also ends a taxi call in 0x65); the cooldown counts the old state's time off
             live?.TaxiSkillCast(true);
+            // CStateManager::ChangeState (statemanager.cpp:291-316) runs the old state's exit (vfunc_5) before the new state's
+            // enter (vfunc_4), whose SetTargetYaw / vfunc_21 / FUN_141663d00 (stateskill.cpp:442-450) turn the body and the
+            // effect objects to the record's rotation: the old cast's attach-to-node parts go to the world (:516-524) where
+            // they are, not turned with the new cast (Flame Wave, then a dash the other way)
+            ExitOwnSkillState(r);
             if (motion != null && !string.IsNullOrEmpty(motion.SequenceName) && me.PlaySkillSequence(motion.SequenceName, SkillCast.MotionSpeedScale(r, OwnAttackSpeed()),
                     OwnCastMove((int)r.Skill.Id, r.Level.Level, r.Motion, r.Direction, r.TargetDistance), r.Rotation.Z, r.Skill, motion.WeaponSequenceName,
                     r.AttachId, r.AttachNode, (castMotions ??= Ms2.Formats.World.SkillTable.For(assets.Packs)).Motion((int)r.Skill.Id, r.Level.Level, r.Motion)))
                 StartOwnAttacks(me, r);
             else if (OwnSkillStateRuns() && me.SkillSequence != null)
                 EnterOwnSkillStateWithoutSequence(me, r);
+            ownExitedFor = null;
             delay = elapsed;
         }
         else if (started)
@@ -1477,14 +1483,27 @@ public partial class HudScene
 
     /// <summary>StateSkill::vfunc_4's enter (stateskill.cpp:395-421, 481-483) and the motion start's clears (FUN_1417f0940
     /// :2206-2225) for <paramref name="r"/>: the old state's exit, the record, the next press and the follow fields.</summary>
-    void EnterOwnSkillState(CastRecord r)
+    CastRecord ownExitedFor;                       // the record whose state change already ran the old state's exit
+
+    /// <summary>The running skill state's exit on a change to the skill state of <paramref name="next"/> (StateSkill::vfunc_5,
+    /// stateskill.cpp:501-570, from CStateManager::ChangeState before the new state's vfunc_4): the held item, the magics,
+    /// the tag effects (released to the world at their transform, the next state being a skill state, not a hit), the pause
+    /// and the casting bar.</summary>
+    void ExitOwnSkillState(CastRecord next)
     {
-        LeaveOwnHeldItem(ownCast);                 // the running skill state's exit
+        LeaveOwnHeldItem(ownCast);
         CancelOwnMagics();
-        EndOwnTagEffects();
+        EndOwnTagEffects(toSkill: true);
         StopOwnPause();                            // the motion's start (FUN_1417f0940 :2225)
         ownCastingBar.Stop(OwnCastingBar, false);  // vfunc_5's StopCastingBar (stateskill.cpp:570)
-        if (ownCast != null && ownCast != r) ownCast.Ended = true;   // vfunc_5 :515-516 (CStateManager::ChangeState exits the old state)
+        if (ownCast != null && ownCast != next) ownCast.Ended = true;   // vfunc_5 :515-516
+        ownExitedFor = next;
+    }
+
+    void EnterOwnSkillState(CastRecord r)
+    {
+        if (ownExitedFor != r) ExitOwnSkillState(r);
+        ownExitedFor = null;
         ownCast = r;
         // vfunc_4 (stateskill.cpp:481-483): a releaseObjectWeapon skill lets the held item go, without a send
         Net.LiveSession.Instance?.HeldItem.EnterSkill(r.Skill.ReleaseObjectWeapon);
@@ -1950,14 +1969,17 @@ public partial class HudScene
         SyncOwnPause();
     }
 
-    void EndOwnTagEffects()
+    /// <summary>vfunc_5's tag effect end (stateskill.cpp:516-524). Its state argument is the next state: 0xd for a hit,
+    /// never for a change to another skill state (<paramref name="toSkill"/>), whatever the body's state before the new
+    /// sequence plays.</summary>
+    void EndOwnTagEffects(bool toSkill = false)
     {
         var fx = ownFx;
         ownFx = default;
         if (ownTagIds.Count == 0 && string.IsNullOrEmpty(fx.End)) return;
         bool hard = player == null || Ms2.Net.Replay.SkillTagEffects.ExitStops(
             player.DeadFlag || player.State is Player.MoveState.Dead, Net.LiveSession.Instance?.OwnBuffList?.IsStunned ?? false,
-            player.State is Player.MoveState.Hit ? 0xd : 0, ownCast != null && castMotions?.NotKeepEffect((int)ownCast.Skill.Id) == true);
+            !toSkill && player.State is Player.MoveState.Hit ? 0xd : 0, ownCast != null && castMotions?.NotKeepEffect((int)ownCast.Skill.Id) == true);
         ownTagIds.End(hard, StopOwnEffect, ReleaseOwnEffect, player != null ? fx.End : null, InsertOwnEffect);
     }
 
