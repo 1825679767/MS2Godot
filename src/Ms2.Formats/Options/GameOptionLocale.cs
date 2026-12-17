@@ -87,6 +87,24 @@ public sealed class GameOptionLocale
         return false;
     }
 
+    /// <summary>Whether <paramref name="voice"/> is one of the selectable voices in <paramref name="row"/>
+    /// (<c>table/gameoptionlocale.xml</c>, <see cref="Row.Voices"/>). A missing or empty row allows any voice.</summary>
+    public static bool IsRegionVoice(Row row, int voice)
+    {
+        if (row == null || row.Voices.Length == 0) return true;
+        string want = LanguageCode(voice);
+        if (want.Length == 0) return false;
+        foreach (var code in row.Voices)
+            if (string.Equals(code, want, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    /// <summary>The voice to run with: <paramref name="voice"/> when selectable in <paramref name="localeRow"/>
+    /// (<see cref="IsRegionVoice"/>), else <paramref name="region"/> (the region's default voice, Unk_LgState reset
+    /// gameoptionstruct.cpp:2466).</summary>
+    public static int VoiceForRegion(int voice, int region, Row localeRow) =>
+        IsRegionVoice(localeRow, voice) ? voice : region;
+
     /// <summary>The language the strings are read in: <paramref name="language"/> when the data has its string folder, else the
     /// region's own language (a fresh file's pick, Unk_LgState reset gameoptionstruct.cpp:2466-2490). A saved index the data has
     /// no strings for (a KMS2 run's GameOption.xml on the GMS2 data) would otherwise leave every UI text unresolved.</summary>

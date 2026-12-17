@@ -355,11 +355,17 @@ public static class GameOptions
         // ours for a data folder the file was not written for. The options dialog and the running voice then hold the same pick.
         if (argument == null && packs != null)
         {
-            int picked = GameOptionLocale.LanguageWithStrings(lang, regionIndex, ReadLocaleRow(packs, regionIndex), HasStrings(packs));
+            var localeRow = ReadLocaleRow(packs, regionIndex);
+            int picked = GameOptionLocale.LanguageWithStrings(lang, regionIndex, localeRow, HasStrings(packs));
             if (picked != lang)
             {
                 lang = o.LanguageOption.LanguageIndex = picked;
                 voice = o.LanguageOption.VoiceIndex = regionIndex;
+            }
+            else
+            {
+                int pickedVoice = GameOptionLocale.VoiceForRegion(voice, regionIndex, localeRow);
+                if (pickedVoice != voice) voice = o.LanguageOption.VoiceIndex = pickedVoice;
             }
         }
         Voice = voice;

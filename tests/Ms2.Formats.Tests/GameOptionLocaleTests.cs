@@ -50,10 +50,17 @@ public class GameOptionLocaleTests
         Assert.That(GameOptionLocale.LanguageWithStrings(5, 2, naRow, gmsFolders.Contains), Is.EqualTo(5), "DE stays on NA");
         Assert.That(GameOptionLocale.LanguageWithStrings(6, 2, naRow, gmsFolders.Contains), Is.EqualTo(6), "PT stays on NA");
         Assert.That(GameOptionLocale.LanguageWithStrings(2, 0, null, kmsFolders.Contains), Is.EqualTo(2), "missing locale row falls back to string-folder check");
+
+        Assert.That(GameOptionLocale.IsRegionVoice(krRow, 0), Is.True);
+        Assert.That(GameOptionLocale.IsRegionVoice(krRow, 2), Is.False, "EN voice is not selectable in the KR locale row");
+        Assert.That(GameOptionLocale.VoiceForRegion(2, 0, krRow), Is.EqualTo(0));
+        Assert.That(GameOptionLocale.VoiceForRegion(0, 2, naRow), Is.EqualTo(2), "KR voice on NA falls back to NA voice when not in row.Voices");
+        Assert.That(GameOptionLocale.VoiceForRegion(2, 2, naRow), Is.EqualTo(2));
+        Assert.That(GameOptionLocale.VoiceForRegion(0, 2, null), Is.EqualTo(0), "missing locale row keeps saved voice");
     }
 
-    /// <summary>Real data (KMS and GMS2): a saved language from the other region resets to this data's region language,
-    /// while every selectable language in table/gameoptionlocale.xml whose string folder exists is kept.</summary>
+    /// <summary>Real data (KMS and GMS2): a saved language or voice outside the region's table/gameoptionlocale.xml row
+    /// resets to this data's region default, while every selectable entry in the row is kept.</summary>
     [Test]
     [GameData]
     public void RegionLocaleRowRejectsCrossRegionLanguageOnRealData()
@@ -76,6 +83,18 @@ public class GameOptionLocaleTests
             if (Has(lang))
                 Assert.That(GameOptionLocale.LanguageWithStrings(lang, region, row, Has), Is.EqualTo(lang), $"{DataSets.Name}: {code}");
         }
+
+        var allowedVoices = new HashSet<int>();
+        foreach (var code in row.Voices)
+        {
+            int v = GameOptionLocale.LanguageByCode(code, -1);
+            Assert.That(v, Is.GreaterThanOrEqualTo(0), code);
+            allowedVoices.Add(v);
+            Assert.That(GameOptionLocale.VoiceForRegion(v, region, row), Is.EqualTo(v), $"{DataSets.Name}: voice {code}");
+        }
+        int disallowedVoice = Enumerable.Range(0, 8).First(v => !allowedVoices.Contains(v));
+        Assert.That(GameOptionLocale.VoiceForRegion(disallowedVoice, region, row), Is.EqualTo(region),
+            $"{DataSets.Name}: out-of-region voice {disallowedVoice} must reset to {region}");
     }
 
     [Test]
