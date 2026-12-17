@@ -243,30 +243,26 @@ public class OwnStateStillTests
         }
     }
 
-    [Test] public void OnlyTheCrawlsEnterRestsTheFaceAndItsBodyIdleDoesNot()
+    [Test] public void TheCrawlIsTheBodysOwnStateAndItsIdleRestsTheFace()
     {
-        // StateCrawl::vfunc_4 ends with FUN_14166f8f0(0, 1) (state.cpp:1645); its first input step enters StateIdle
+        // StateCrawl::vfunc_4 ends with FUN_14166f8f0(0, 1) (state.cpp:1645), the body's own crawl enter (Player.CrawlEnter);
+        // with the crawl key up its first input step enters StateIdle (state.cpp:1687-1688), whose vfunc_4 rests the face
+        // (stateidle.cpp:190): nothing of it runs here, so the body's idle entry after it rests
         var (me, exit) = Pc();
         me.ApplyUserState(Self, 0x3);
-        Assert.That((exit.Runs(me.State), exit.TakeRestFace(), exit.TakeRestFace()), Is.EqualTo((true, true, false)));
-        Assert.That(OwnPcState.IdleEntryRestsFace(false, false, exit.Runs(me.State)), Is.False);
-        me.ApplyUserState(Self, 0x3);   // kept: no vfunc_4
-        Assert.That(exit.TakeRestFace(), Is.False);
-        Assert.That(exit.Advance(0.01, me.State) && me.LeaveServerState(0x3), Is.True);
+        Assert.That((me.State, exit.Runs(me.State), OwnStateExit.BodyEntryOf(0x3)), Is.EqualTo((0x3, false, BodyEntry.Crawl)));
         Assert.That(OwnPcState.IdleEntryRestsFace(false, false, exit.Runs(me.State)), Is.True);
-        // the whole list: no other state's enter rests the face (the client's FUN_14166f8f0 callers among the state
-        // classes are StateIdle, StateCrawl, StateGlide, StateBanner, StateCoupleEmotion, StateEmotionIdle, StateMicroGame,
-        // StateWaitingSelect and StateRide's unforced one; of these only StateCrawl runs here); a state left at once enters
-        // StateIdle
+        // the states run here are not the crawl: each one's body entry is another
         int runs = 0;
-        foreach (var row in OwnStateExit.Classes.Where(r => r.Id is > 2 and not 0x3 && r.Cause != StateExitCause.NotOwn))
+        foreach (var row in OwnStateExit.Classes.Where(r => r.Id > 2 && r.Cause != StateExitCause.NotOwn))
         {
             var (m, e) = Pc();
             m.ApplyUserState(Self, row.Id);
-            Assert.That(e.TakeRestFace(), Is.False, row.Class);
-            if (e.Runs(m.State)) runs++;
+            if (!e.Runs(m.State)) continue;
+            runs++;
+            Assert.That(OwnStateExit.BodyEntryOf(row.Id), Is.Not.EqualTo(BodyEntry.Crawl), row.Class);
         }
-        TestContext.Out.WriteLine($"states run here besides StateCrawl: {runs}");
+        TestContext.Out.WriteLine($"states run here: {runs}");
         Assert.That(runs, Is.GreaterThanOrEqualTo(9));
     }
 

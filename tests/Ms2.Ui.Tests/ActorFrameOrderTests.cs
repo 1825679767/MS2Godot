@@ -127,7 +127,7 @@ public class ActorFrameOrderTests
         public void StateFrame()
         {
             int st = exit.State;
-            if (st != 0 && exit.Advance(Dt, me.State, false, list.IsStunned)) me.LeaveServerState(st);
+            if (st != 0 && exit.Advance(Dt, me.State, list.IsStunned)) me.LeaveServerState(st);
         }
 
         public void BuffUpdate()

@@ -165,6 +165,7 @@ public partial class Player
             if (Ms2.Net.Replay.GroundEffectGate.StepKey(key, p.ClientStateId, ClassPc)) p.StepKey?.Invoke(key);
             p.EffectKeys.Key(key, p.CurrentAnim);
             p.FaceEmotion?.TextKey(key, p.FaceMs);
+            p.CrawlTextKey(key);   // CStateManager::OnTextKeyEvent (pcbase.cpp:1041): StateCrawl::TextKeyEvent
             return true;
         }
     }

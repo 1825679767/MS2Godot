@@ -56,6 +56,9 @@ public sealed class SkillCompactControlController : UiController, IMessageBoxLis
     public event Action<IReadOnlyList<SkillMacroTab>> ConfigsChanged;
     /// <summary>CSkillSystem::FUN_141767df0(on): the hot key field takes keys (1) or not (0).</summary>
     public event Action<bool> HotKeyCapture;
+    /// <summary>The own pc's state flag FUN_141767df0 holds while the hot key field takes keys (skillslot.cpp:2562-2564): the
+    /// move gate is closed, so the key typed into the field neither moves nor casts.</summary>
+    public const uint HotKeyStateFlag = 0x80;
 
     /// <summary>CSkillCompactControlConfig: the name, m_30 (the key action, 0 for none) and m_skills (a std::set).</summary>
     public sealed class Tab

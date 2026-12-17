@@ -134,6 +134,12 @@ public static class PlayerLook
         visual != null && GodotObject.IsInstanceValid(visual) && items != null && dressers.TryGetValue(visual, out var d)
         && d.Equip.Reapply(visual, items, null, held);
 
+    /// <summary>The cape wind's crawl gate (<see cref="Net.EquipApplier.SetWindStill"/>) of a body <see cref="Build"/> dressed.</summary>
+    public static void SetWindStill(Node3D visual, Func<bool> still)
+    {
+        if (visual != null && dressers.TryGetValue(visual, out var d)) d.Equip.SetWindStill(visual, still);
+    }
+
 #if MS2_TESTHOOKS
     /// <summary>The item whose model is built in a slot of the body <see cref="Build"/> dressed, else 0.</summary>
     public static int BuiltItem(Player player, EquipSlot slot) =>

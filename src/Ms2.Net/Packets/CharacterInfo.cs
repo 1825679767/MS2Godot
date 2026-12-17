@@ -492,8 +492,9 @@ public sealed class MyCharacter {
     /// <summary>
     /// CStateManager m_nCur (GetCurStateId) of the local player as the inbound packets set it: 0 after FieldAddUser (a new
     /// MyPC, scenestategame.cpp:11119), then <see cref="EnterState"/>; left for the body's own state by
-    /// <see cref="LeaveFallOnGround"/> and <see cref="LeaveForBodyState"/>. STILL-OPEN: a server state the body has no move
-    /// state for (emotion, react, talk ...) is left only when the body itself changes state, not at the end of its sequence.
+    /// <see cref="LeaveFallOnGround"/> and <see cref="LeaveForBodyState"/>; a server state the body has no move state for is
+    /// left by its own exit (<see cref="LeaveServerState"/>: Ms2.Ui.OwnStateExit's timer, sequence end, casting bar or the
+    /// at-once StateIdle of a class entered without its data), or stays while the client's has none (StateTalk).
     /// </summary>
     public int State { get; private set; }
     /// <summary>The server put the player into <see cref="State"/> (the client's state manager left the one it was in).</summary>
@@ -556,7 +557,8 @@ public sealed class MyCharacter {
     /// StateIdle; from then the body's own move state is the state (0 here, as after FieldAddUser). The server sends this fall
     /// at every field entry (OnUserState), so without it the put-down and the other polls that want the standing state (1)
     /// never see it. Returns whether the fall was left.
-    /// STILL-OPEN: the chair, bed and ride-off take at the touchdown (statefall.cpp:200-216) is not modelled here.
+    /// The ladder take at the touchdown (statefall.cpp:200-216: TryUseChairOrBed's StateLadder, or the mount's ride off) is the
+    /// body's (Player's fall step): the body's ladder state then leaves this one (<see cref="LeaveForBodyState"/>).
     /// </summary>
     public bool LeaveFallOnGround(bool grounded) {
         if (State != 5 || !grounded) return false;

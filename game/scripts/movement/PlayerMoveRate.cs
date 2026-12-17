@@ -7,8 +7,8 @@ namespace Ms2Godot;
 /// The states that call vfunc_95: StateWalk::vfunc_3 (statewalk.cpp:207) and its gait (vfunc_9, :356-370), StateSwim::vfunc_3
 /// (stateswim.cpp:170) and its gait (vfunc_9, :257), StateSwimDash::vfunc_3 (stateswimdash.cpp:122) and its gait (vfunc_9,
 /// :184), StateJump's launch (vfunc_4, statejump.cpp:125) and drift (vfunc_3, :206), StateFall::vfunc_3 (statefall.cpp:154),
-/// StateDash::vfunc_3 (state.cpp:1815-1843) and StateSkill's move input (stateskill.cpp:2870).
-/// STILL-OPEN: StateCrawl::vfunc_3 (state.cpp:1669) reads it too, and the own pc has no crawl state.
+/// StateDash::vfunc_3 (state.cpp:1815-1843), StateCrawl::vfunc_3 (state.cpp:1669) and StateSkill's move input
+/// (stateskill.cpp:2870).
 /// </summary>
 public partial class Player
 {

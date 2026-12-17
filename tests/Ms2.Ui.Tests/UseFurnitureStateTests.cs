@@ -239,18 +239,19 @@ public class UseFurnitureStateTests
     [Test]
     public void OwnInputFollowsTheClientOrder()
     {
-        // vfunc_8 (:287-315): up, down, jump on the ground, move, else the skill poll
+        // vfunc_8 (:287-315): up, down, jump on the ground, move, the crawl key, else the skill poll
         var cubes = MakeCubes(out string key, new Vector3(300f, 450f, 150f));
         var st = new UseFurnitureState();
-        Assert.That(st.CheckOwnInput(true, true, true, true, true), Is.EqualTo(UseFurnitureState.OwnInput.None));
+        Assert.That(st.CheckOwnInput(true, true, true, true, true, true), Is.EqualTo(UseFurnitureState.OwnInput.None));
         st.Enter(key, cubes, Vector3.Zero);
-        Assert.That(st.CheckOwnInput(true, true, true, true, true), Is.EqualTo(UseFurnitureState.OwnInput.TakeUp));
-        Assert.That(st.CheckOwnInput(false, true, true, true, true), Is.EqualTo(UseFurnitureState.OwnInput.TakeDown));
-        Assert.That(st.CheckOwnInput(false, false, true, true, true), Is.EqualTo(UseFurnitureState.OwnInput.Jump));
+        Assert.That(st.CheckOwnInput(true, true, true, true, true, true), Is.EqualTo(UseFurnitureState.OwnInput.TakeUp));
+        Assert.That(st.CheckOwnInput(false, true, true, true, true, true), Is.EqualTo(UseFurnitureState.OwnInput.TakeDown));
+        Assert.That(st.CheckOwnInput(false, false, true, true, true, true), Is.EqualTo(UseFurnitureState.OwnInput.Jump));
         // the jump needs the ground (FUN_141671a30)
-        Assert.That(st.CheckOwnInput(false, false, false, true, true), Is.EqualTo(UseFurnitureState.OwnInput.Move));
-        Assert.That(st.CheckOwnInput(false, false, false, true, false), Is.EqualTo(UseFurnitureState.OwnInput.CastPoll));
-        Assert.That(st.CheckOwnInput(false, false, true, false, false), Is.EqualTo(UseFurnitureState.OwnInput.CastPoll));
+        Assert.That(st.CheckOwnInput(false, false, false, true, true, true), Is.EqualTo(UseFurnitureState.OwnInput.Move));
+        Assert.That(st.CheckOwnInput(false, false, false, true, false, true), Is.EqualTo(UseFurnitureState.OwnInput.Crawl));
+        Assert.That(st.CheckOwnInput(false, false, false, true, false, false), Is.EqualTo(UseFurnitureState.OwnInput.CastPoll));
+        Assert.That(st.CheckOwnInput(false, false, true, false, false, false), Is.EqualTo(UseFurnitureState.OwnInput.CastPoll));
     }
 
     [Test]

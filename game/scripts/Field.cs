@@ -1329,6 +1329,8 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         }
 
         player = Player.Create(visual, anim, FaceGrids);
+        var own = player;
+        Look.PlayerLook.SetWindStill(visual, () => own.State == Player.MoveState.Crawl);   // the cape wind skips a crawler (GetCurStateId 3)
         // the other players' bodies draw the local player's shader forms in their BAKED_SKIN form once on the bake
         // (RemoteBakes): marked here, compiled with the load (WarmInstanceForms), not in the first body's move onto it
         if (Settings.BakedRemoteAnimation) AnimBake.WantForms(visual);

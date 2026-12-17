@@ -60,7 +60,11 @@ public partial class HudScene
             c.Save += tabs => GD.Print($"skill compact: {tabs.Count} tabs are not sent (no live session)");
             c.ConfigsChanged += tabs => FeedCompactConfigs(tabs, true);   // SetCompactConfigs (FUN_140fa1400)
         }
-        c.HotKeyCapture += on => compact.HotKeyCapture(on, (uint)Time.GetTicksMsec());   // FUN_141767df0
+        c.HotKeyCapture += on =>   // CSkillSystem::FUN_141767df0 (skillslot.cpp:2558-2567)
+        {
+            Player.SetOwnStateFlags(Ms2.Ui.Hud.SkillCompactControlController.HotKeyStateFlag, on);
+            compact.HotKeyCapture(on, (uint)Time.GetTicksMsec());
+        };
         var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
         c.Unloaded += () =>
         {

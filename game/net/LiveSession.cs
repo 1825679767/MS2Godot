@@ -679,7 +679,7 @@ public partial class LiveSession : Node
         bool stunned = OwnBuffList?.IsStunned ?? false;   // FUN_1409709b0
         int st = ownStateExit.State;
         if (st == 0) return;
-        if (ownStateExit.Advance(delta, Me.State, false, stunned) && Me.LeaveServerState(st))
+        if (ownStateExit.Advance(delta, Me.State, stunned) && Me.LeaveServerState(st))
         {
             if (LiveCheck) GD.Print($"live: server state 0x{st:x} left by its own exit");
             // the own exit enters StateIdle (vfunc_59(1), StateStun's at statestun.cpp:137-170), whose vfunc_4 rests the face

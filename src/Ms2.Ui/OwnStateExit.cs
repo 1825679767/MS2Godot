@@ -13,8 +13,6 @@ public enum StateExitCause
     /// <summary>StateMoveSkill's enter finds no state data (vfunc_38, statemanager.cpp:770-779) and enters the class's
     /// fallback state at once (FUN_1417df370, :720-723), here not StateIdle: StateSwimDash's StateSwim.</summary>
     Fallback,
-    /// <summary>The input step leaves when a key is not held.</summary>
-    InputStep,
     /// <summary>A timer of the state's own.</summary>
     Timer,
     /// <summary>The end of the sequence the state plays.</summary>
@@ -86,6 +84,8 @@ public enum BodyEntry
     FallDamage,
     /// <summary>No StateTriggerEmotionData: no emotion list, nothing plays.</summary>
     TriggerEmotion,
+    /// <summary>StateCrawl: the crawl sub, the rest face; with the crawl key up its first input step stands.</summary>
+    Crawl,
 }
 
 /// <summary>One state class and what its enter plays with no state data (<see cref="StateEnterPlay"/>), with the cite.</summary>
@@ -102,7 +102,7 @@ public sealed record StateEnterRow(string Class, int Id, StateEnterPlay Play, st
 /// StateTalk chooses TALK_UP or IDLE (<see cref="TalkUp"/>), after TALK_UP the talk or listen idle (<see cref="TalkPhase"/>),
 /// holds the body and ends the open talk when left or hit (<see cref="TakeTalkEnds"/>); StateSwimDash enters StateSwim inside its enter and keeps
 /// the dash effect (<see cref="TakeFallback"/>, <see cref="TakeDashEffect"/>); StateStun's enter plays the "Stun" face
-/// (<see cref="TakeFace"/>) and StateCrawl's rests it (<see cref="TakeRestFace"/>).
+/// (<see cref="TakeFace"/>).
 /// </summary>
 public sealed class OwnStateExit
 {
@@ -113,7 +113,7 @@ public sealed class OwnStateExit
         new("StateIdlePet", 0x1, StateExitCause.NotOwn, "", "an NPC, pet or doll state"),
         new("StateWalk", 0x2, StateExitCause.Body, "statewalk.cpp:329", "the body's Walk runs the exit"),
         new("StateWalkNPC", 0x2, StateExitCause.NotOwn, "", "an NPC, pet or doll state"),
-        new("StateCrawl", 0x3, StateExitCause.InputStep, "state.cpp:1687-1688", "the input step enters StateIdle when the crawl key (0x493e5) is not held; the port binds no crawl key, so the first step leaves"),
+        new("StateCrawl", 0x3, StateExitCause.Body, "state.cpp:1687-1688", "the body's Crawl runs the exit (its input step enters StateIdle when the crawl key 0x493e5 is up)"),
         new("StateLand", 0x4, StateExitCause.Body, "stateland.cpp:158", "the body's Land runs the exit"),
         new("StateFall", 0x5, StateExitCause.Body, "statefall.cpp:213", "the body's Fall runs the exit"),
         new("StateJump", 0x6, StateExitCause.Body, "statejump.cpp:212", "the body's Jump runs the exit"),
@@ -152,7 +152,7 @@ public sealed class OwnStateExit
         new("StateRecall", 0x2c, StateExitCause.CastingBar, "statesummon.cpp:489-517, 520-531, 534-575, 577-587", "the casting bar (string 0x657, RecallCastingTime); its finish enters StateIdle (no StateRecallData: no party packet), as a hit does (vfunc_6)"),
         new("StateFishing", 0x2d, StateExitCause.AtOnce, "statefishingdata.cpp:206-209", "no StateFishingData: the enter goes on to StateIdle"),
         new("StateFishingFloat", 0x2e, StateExitCause.NotOwn, "cubecraft_1.cpp:928", "the fishing float's state (CFishingGuideObject), not the pc's"),
-        new("StatePlayInstrument", 0x2f, StateExitCause.Later, "stateplayinstrumentdata.cpp:427", "its feature (instruments) is under Later; client exit: the frame at stateplayinstrumentdata.cpp:427 -> 5"),
+        new("StatePlayInstrument", 0x2f, StateExitCause.AtOnce, "stateplayinstrumentdata.cpp:231-235", "no StatePlayInstrumentData: the enter goes on to StateIdle"),
         new("StateSummonRevive", 0x30, StateExitCause.NotOwn, "", "an NPC, pet or doll state"),
         new("StateTriggerEmotion", 0x35, StateExitCause.Body, "stateemotionidle.cpp:438", "the body's TriggerEmotion runs the exit"),
         new("StateHomeConvenient", 0x36, StateExitCause.AtOnce, "statehomeconvenient.cpp:245-248", "no StateHomeConvenientData: the enter goes on to StateIdle"),
@@ -166,7 +166,7 @@ public sealed class OwnStateExit
         new("StateNurturing", 0x40, StateExitCause.Later, "statenurturing.cpp:286", "its feature (nurturing) is under Later; client exit: the frame at statenurturing.cpp:286 -> 1"),
         new("StateMicroGameCoupleDance", 0x45, StateExitCause.Later, "statemicrogame.cpp:862", "its feature (minigames) is under Later; client exit: statemicrogame.cpp:862 -> 1"),
         new("StateTriggerFollowNpc", 0x46, StateExitCause.AtOnce, "stateemotionidle.cpp:508-510", "no StateDataTriggerFollowNpc: the enter goes on to StateIdle"),
-        new("StateWeddingEmotion", 0x47, StateExitCause.Later, "stateweddingemotiondata.cpp:199", "its feature (wedding) is under Later; client exit: the sequence end at stateweddingemotiondata.cpp:199 -> 1"),
+        new("StateWeddingEmotion", 0x47, StateExitCause.AtOnce, "stateweddingemotiondata.cpp:120-125", "no StateWeddingEmotionData: the enter goes on to StateIdle"),
         new("StateGoToHome", -1, StateExitCause.NotOwn, "", "no object registers it"),
         new("StateMoveSkill", -1, StateExitCause.NotOwn, "pc.cpp:668-721", "not registered on the pc: StateGlide's base only"),
         new("StateSummonIdle", -1, StateExitCause.NotOwn, "", "an NPC, pet or doll state"),
@@ -180,7 +180,7 @@ public sealed class OwnStateExit
         new("StateIdlePet", 0x1, StateEnterPlay.NotOwn, "", ""),
         new("StateWalk", 0x2, StateEnterPlay.BodyState, "Walk: with no move key held the next input step stands", "statewalk.cpp:101-155"),
         new("StateWalkNPC", 0x2, StateEnterPlay.NotOwn, "", ""),
-        new("StateCrawl", 0x3, StateEnterPlay.Nothing, "the rest face; the crawl sequence's one frame (the update runs before the input step leaves)", "state.cpp:1640-1646, statemanager.cpp:232-233, mypc.cpp:2966"),
+        new("StateCrawl", 0x3, StateEnterPlay.BodyState, "Crawl: the rest face; with the crawl key up the first input step stands", "state.cpp:1640-1646, 1687-1688"),
         new("StateLand", 0x4, StateEnterPlay.BodyState, "Land", "stateland.cpp:74-104"),
         new("StateFall", 0x5, StateEnterPlay.BodyState, "Fall", "statefall.cpp:93-131"),
         new("StateJump", 0x6, StateEnterPlay.BodyState, "Jump", "statejump.cpp:95-146"),
@@ -219,7 +219,7 @@ public sealed class OwnStateExit
         new("StateRecall", 0x2c, StateEnterPlay.Sequence, "Object_React_A, and the casting bar (string 0x657, RecallCastingTime)", "statesummon.cpp:503-516"),
         new("StateFishing", 0x2d, StateEnterPlay.Nothing, "Idle at once", "statefishingdata.cpp:206-209"),
         new("StateFishingFloat", 0x2e, StateEnterPlay.NotOwn, "", ""),
-        new("StatePlayInstrument", 0x2f, StateEnterPlay.Later, "", "stateplayinstrumentdata.cpp:227"),
+        new("StatePlayInstrument", 0x2f, StateEnterPlay.Nothing, "Idle at once", "stateplayinstrumentdata.cpp:227-235"),
         new("StateSummonRevive", 0x30, StateEnterPlay.NotOwn, "", ""),
         new("StateTriggerEmotion", 0x35, StateEnterPlay.Nothing, "no emotion list, nothing plays", "stateemotionidle.cpp:384-416"),
         new("StateHomeConvenient", 0x36, StateEnterPlay.Nothing, "Idle at once", "statehomeconvenient.cpp:245-248"),
@@ -233,7 +233,7 @@ public sealed class OwnStateExit
         new("StateNurturing", 0x40, StateEnterPlay.Later, "", "statenurturing.cpp:286"),
         new("StateMicroGameCoupleDance", 0x45, StateEnterPlay.Later, "", "statemicrogame.cpp:862"),
         new("StateTriggerFollowNpc", 0x46, StateEnterPlay.Nothing, "Idle at once", "stateemotionidle.cpp:508-510"),
-        new("StateWeddingEmotion", 0x47, StateEnterPlay.Later, "", "stateweddingemotiondata.cpp:199"),
+        new("StateWeddingEmotion", 0x47, StateEnterPlay.Nothing, "Idle at once", "stateweddingemotiondata.cpp:116-125"),
         new("StateGoToHome", -1, StateEnterPlay.NotOwn, "", ""),
         new("StateMoveSkill", -1, StateEnterPlay.NotOwn, "", ""),
         new("StateSummonIdle", -1, StateEnterPlay.NotOwn, "", ""),
@@ -260,7 +260,7 @@ public sealed class OwnStateExit
 
     /// <summary>
     /// The body's move state a server-set state leaves it in, as ChangeState runs the old state's vfunc_5 and the class's
-    /// enter with no data: an at-once class and StateCrawl (whose first input step leaves) go on to StateIdle; a
+    /// enter with no data: an at-once class goes on to StateIdle; a
     /// <see cref="StateEnterPlay.BodyState"/> class enters the body's own state; a state run here (<see cref="Enter"/>: its
     /// sequence, hide or timer) stands the body while it runs; a class a controller of its own runs, and StateSwimDash,
     /// leave the body as it is (<see cref="BodyEntry.None"/>). StateClimb goes on to StateIdle with the shadow hidden
@@ -272,7 +272,7 @@ public sealed class OwnStateExit
         if (row == null) return BodyEntry.None;
         if (id == 0x1d) return BodyEntry.Climb;
         if (row.Cause == StateExitCause.Fallback) return BodyEntry.Swim;
-        if (row.Cause is StateExitCause.AtOnce or StateExitCause.InputStep) return BodyEntry.Idle;
+        if (row.Cause == StateExitCause.AtOnce) return BodyEntry.Idle;
         if (id is 0x11 or 0x12 or 0x16 or 0x22 or 0x28) return BodyEntry.Idle;
         if (row.Cause == StateExitCause.CastingBar) return BodyEntry.Idle;   // StateSummon / StateTreeWatering's vfunc_3 moves by a zero vector
         if (row.Cause != StateExitCause.Body) return BodyEntry.None;
@@ -280,6 +280,7 @@ public sealed class OwnStateExit
         {
             0x1 => BodyEntry.Idle,
             0x2 => BodyEntry.Walk,
+            0x3 => BodyEntry.Crawl,
             0x4 => BodyEntry.Land,
             0x5 => BodyEntry.Fall,
             0x6 => BodyEntry.Jump,
@@ -432,10 +433,6 @@ public sealed class OwnStateExit
                 Fallback = SwimDashFallback;
                 DashEffect = true;
                 return true;
-            case StateExitCause.InputStep:
-                Left = 0;
-                RestsFace = true;   // StateCrawl::vfunc_4's last line, FUN_14166f8f0(0, 1) (@0x1417befc0, state.cpp:1645)
-                break;
             case StateExitCause.Timer:
                 Left = SpawnDelayMs(objectId) / 1000.0;
                 break;
@@ -546,7 +543,7 @@ public sealed class OwnStateExit
     /// has replaced it and nothing runs. StateStun runs its frame (<paramref name="stunned"/>: a buff holds it,
     /// AdditionalCliList::FUN_1409709b0) and its sequence ends. Returns true when the state's own exit enters StateIdle now.
     /// </summary>
-    public bool Advance(double dt, int current, bool crawlKeyDown = false, bool stunned = false)
+    public bool Advance(double dt, int current, bool stunned = false)
     {
         if (State == 0) return false;
         if (current != State) { Clear(); return false; }
@@ -557,7 +554,6 @@ public sealed class OwnStateExit
             // StateSummon / StateRecall / StateTreeWatering::vfunc_8 and StateAutoInteraction::vfunc_3: m_n48 enters StateIdle
             if (!castDone) return false;
         }
-        else if (Cause == StateExitCause.InputStep) { if (crawlKeyDown) return false; }
         else
         {
             if (Left < 0) return false;
@@ -613,17 +609,6 @@ public sealed class OwnStateExit
         return e;
     }
 
-    /// <summary>The enter rested the face (forced), as StateCrawl's does: the only one of the states run here whose enter
-    /// rests it; StateStun's plays "Stun" (<see cref="Face"/>), the others leave the face as it is.</summary>
-    public bool RestsFace { get; private set; }
-
-    /// <summary>The enter's rest face (<see cref="RestsFace"/>), once.</summary>
-    public bool TakeRestFace()
-    {
-        bool r = RestsFace;
-        RestsFace = false;
-        return r;
-    }
 
     /// <summary>A state the server put the own pc into runs here: it is the pc's current state (<paramref name="current"/>,
     /// MyCharacter.State), which replaced the body's StateIdle or StateSwim; the body only stands, falls or lands for it.</summary>
@@ -742,6 +727,6 @@ public sealed class OwnStateExit
         Cast = null;
         State = 0; Sequence = null; Left = -1; Played = null; PlayedLoops = false; PlayedIsAction = false; Effect = null;
         stunEnd = SequenceEndClock.None;
-        Face = null; RestsFace = false; Fallback = 0; DashEffect = false; TalkPhase = 0;
+        Face = null; Fallback = 0; DashEffect = false; TalkPhase = 0;
     }
 }

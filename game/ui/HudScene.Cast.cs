@@ -120,10 +120,11 @@ public partial class HudScene
     /// camera, lock-my-pc): the client's casts are off, but the slot tween is not. StateIdle::vfunc_8 runs State::vfunc_8, and so
     /// MyPC::vfunc_104 and its tween, before its vfunc_63 check (stateidle.cpp:224), and the tween's key read
     /// (CKeyTable::IsActionKeyPressed, keytable.cpp:1079, then MS2InputService::WasKeyPressedGated, ms2inputservice.cpp:263)
-    /// asks only whether the app is active. A focused text field, the ensemble, the field's move cover, the stun and the talk
-    /// still hold everything: the tween refuses on FUN_14116d7a0(0xf) and StateStun / StateTalk have an empty vfunc_8.</summary>
+    /// asks only whether the app is active. A focused text field, the ensemble, the field's move cover, death, the stun and the
+    /// talk still hold everything: the tween refuses on FUN_14116d7a0(0xf) and StateDead / StateStun / StateTalk have an empty
+    /// vfunc_8.</summary>
     static bool OwnKeysBlockedByStateFlagsOnly() =>
-        !Ms2.Ui.InputBlock.Active && !Ms2.Ui.InputBlock.OwnStunned() && Ms2.Ui.InputBlock.OwnStateFlags() != 0
+        !Ms2.Ui.InputBlock.Active && !Ms2.Ui.InputBlock.OwnDead() && !Ms2.Ui.InputBlock.OwnStunned() && Ms2.Ui.InputBlock.OwnStateFlags() != 0
         && Ms2Godot.World.NpcTalk.Current?.Open != true;
 
     /// <summary>MyPC::vfunc_104 (mypc.cpp:1687-1729) for a key: 0 when it gives no skill, 1 when its quick slot item refuses,

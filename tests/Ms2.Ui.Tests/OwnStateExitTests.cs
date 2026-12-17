@@ -34,12 +34,12 @@ public class OwnStateExitTests
     }
 
     /// <summary>Frames of <paramref name="seconds"/> with LiveSession.TickOwnStateExit's leave.</summary>
-    static void Run(MyCharacter me, OwnStateExit exit, double seconds, bool crawlKey = false)
+    static void Run(MyCharacter me, OwnStateExit exit, double seconds)
     {
         for (double t = 0; t < seconds - 1e-9; t += 0.01)
         {
             int st = exit.State;
-            if (exit.Advance(System.Math.Min(0.01, seconds - t), me.State, crawlKey)) me.LeaveServerState(st);
+            if (exit.Advance(System.Math.Min(0.01, seconds - t), me.State)) me.LeaveServerState(st);
         }
     }
 
@@ -59,9 +59,9 @@ public class OwnStateExitTests
         Assert.That(OwnStateExit.Classes.Select(r => r.Class).Distinct().Count(), Is.EqualTo(61));
         Assert.That(counts, Is.EquivalentTo(new Dictionary<StateExitCause, int>
         {
-            [StateExitCause.AtOnce] = 14, [StateExitCause.Fallback] = 1, [StateExitCause.InputStep] = 1, [StateExitCause.Timer] = 1,
+            [StateExitCause.AtOnce] = 16, [StateExitCause.Fallback] = 1, [StateExitCause.Timer] = 1,
             [StateExitCause.SequenceEnd] = 2, [StateExitCause.NoSelfExit] = 2, [StateExitCause.CastingBar] = 4,
-            [StateExitCause.Body] = 13, [StateExitCause.Apart] = 5, [StateExitCause.NotOwn] = 12, [StateExitCause.Later] = 6,
+            [StateExitCause.Body] = 14, [StateExitCause.Apart] = 5, [StateExitCause.NotOwn] = 12, [StateExitCause.Later] = 4,
         }));
         // the pc registers one class per id (pc.cpp:668-721)
         var own = OwnStateExit.Classes.Where(r => r.Id >= 0 && r.Cause != StateExitCause.NotOwn).GroupBy(r => r.Id);
@@ -87,12 +87,6 @@ public class OwnStateExitTests
                 if (OwnStateExit.BodyEntryOf(row.Id) != BodyEntry.Swim) return "the body is not left in Swim";
                 if (exit.TakeFallback() != OwnStateExit.SwimDashFallback || !exit.TakeDashEffect()) return "no fallback or dash effect";
                 return exit.TakeFallback() == 0 && !exit.TakeDashEffect() ? null : "taken twice";
-            case StateExitCause.InputStep:
-                if (me.State != row.Id || exit.HoldsBody) return "not entered, or the body is held";
-                Run(me, exit, 0.5, crawlKey: true);
-                if (me.State != row.Id) return "left with the crawl key held";
-                Run(me, exit, 0.01);
-                return me.State == 0 ? null : "kept without the crawl key";
             case StateExitCause.Timer:
             {
                 double d = OwnStateExit.SpawnDelayMs(Self) / 1000.0;

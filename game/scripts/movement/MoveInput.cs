@@ -6,7 +6,7 @@ namespace Ms2Godot.Movement;
 /// <summary>
 /// Keyboard state for the local player, by the client's key actions (guideentity: moveUp 0x30d41 ... jump 0x493e1,
 /// walkPress 0x493ea), read through the key table (<see cref="ActionKeyDown"/>). With table/default/defaultkey.xml arrows
-/// move, C and Alt jump, comma holds walk, and W, A, S and D are skill slot keys (500002, 500005, 500006, 500007), so a
+/// move, C and Alt jump, comma holds walk, period holds crawl, and W, A, S and D are skill slot keys (500002, 500005, 500006, 500007), so a
 /// skill on one of them is not also a move (a move held in the skill's input window would cancel it at "combo",
 /// <see cref="Ms2.Ui.Skills.SkillSwingCancel"/>). The upper HUD's input-mode dialog (UIKeySettingSelectDialog) loads
 /// table/default/defaultmousecontrolkey.xml instead: W, S, A, D move, Space and Alt jump, the arrows are unbound.
@@ -21,11 +21,16 @@ public static class MoveInput
     /// </summary>
     public static Func<bool> Blocked = () => Ui.UiFocus.IsTyping || Ms2.Ui.InputBlock.OwnKeysBlocked;
 
+    /// <summary>The same block for the own construction guide's move buffer (<see cref="ReadGuide"/>): FUN_141683ef0 with the
+    /// guide as its owner, whose terms leave out the own pc's cube mode 1 (<see cref="Ms2.Ui.InputBlock.GuideKeysBlocked"/>).</summary>
+    public static Func<bool> GuideBlocked = () => Ui.UiFocus.IsTyping || Ms2.Ui.InputBlock.GuideKeysBlocked;
+
     public struct State
     {
         public Vector2 Move;      // x = right, y = forward (camera relative), each -1 / 0 / 1
         public bool Jump;         // held
         public bool Walk;         // walkPress held
+        public bool Crawl;        // the crawl action (0x493e5) held: no pad key binds it (DefaultXboxKey.xml has no row)
     }
 
     /// <summary>The --gamepad switch: the pad is read as with the pad option (gamepad/bGamePadUse) on (<see cref="PadPoll"/>).</summary>
@@ -50,6 +55,7 @@ public static class MoveInput
             KeyTable.MoveUpAction => K(Key.Up), KeyTable.MoveDownAction => K(Key.Down),
             KeyTable.MoveLeftAction => K(Key.Left), KeyTable.MoveRightAction => K(Key.Right),
             KeyTable.JumpAction => K(Key.C) || K(Key.Alt), KeyTable.WalkAction => K(Key.Comma),
+            KeyTable.CrawlAction => K(Key.Period),
             KeyTable.InteractAction => K(Key.Space),
             _ => false,
         };
@@ -89,6 +95,7 @@ public static class MoveInput
             KeyTable.MoveUpAction => Key.Up, KeyTable.MoveDownAction => Key.Down,
             KeyTable.MoveLeftAction => Key.Left, KeyTable.MoveRightAction => Key.Right,
             KeyTable.JumpAction => Key.C, KeyTable.WalkAction => Key.Comma,
+            KeyTable.CrawlAction => Key.Period,
             KeyTable.InteractAction => Key.Space,
             _ => Key.None,
         };
@@ -112,7 +119,11 @@ public static class MoveInput
     /// PlayerMove holds only the move actions.</summary>
     static bool GuideHoldsJump() => Ms2.Ui.Guide.GuideManager.Current?.IsSkillRestricted(JumpAction) == true;
 
-    const int JumpAction = (int)KeyTable.JumpAction;
+    /// <summary>The crawl action (0x493e5) reads through the same FUN_1416840c0 (StateCrawl::vfunc_8, state.cpp:1687, and the
+    /// input steps that enter it, stateidle.cpp:281, statewalk.cpp:273): the guide's IsSkillRestricted holds it as it holds the jump.</summary>
+    static bool GuideHoldsCrawl() => Ms2.Ui.Guide.GuideManager.Current?.IsSkillRestricted(CrawlAction) == true;
+
+    const int JumpAction = (int)KeyTable.JumpAction, CrawlAction = (int)KeyTable.CrawlAction;
 
     /// <summary>
     /// A move direction while the app has the focus (g_bAppActive) is a move action key down: Unk_PCMove::IsActionKeyDown (@0x141682fe0,
@@ -120,9 +131,15 @@ public static class MoveInput
     /// (FUN_1416840c0) and the input block (FUN_141683ef0) let it through; GetMoveDirection (@0x141683290, :313-338) asks for the eight move actions
     /// 0x30d41-0x30d48. The jump key is not read through it. The other users of IsActionKeyDown: the get key (0x493e3) and the attack key (0x49401) are held state in the HUD (TrackPickupKey), the camera zoom actions (300008, 300009) are polled each frame (HudScene.TickCameraZoomKeys). STILL-OPEN: the console and RPG camera modes' zoom reads (consolecameramode.cpp:142, rpgcameramode.cpp:145), whose camera modes are not ported.
     /// </summary>
-    public static State Read()
+    public static State Read() => Read(Blocked());
+
+    /// <summary>The own construction guide's read (CConstructionGuideObject's Unk_PCMove, read by its StateFloat): the same keys
+    /// through its owner's gate (<see cref="GuideBlocked"/>).</summary>
+    public static State ReadGuide() => Read(GuideBlocked());
+
+    static State Read(bool blocked)
     {
-        var s = ReadKeys();
+        var s = ReadKeys(blocked);
         if (s.Move != Vector2.Zero && IsAppActive) Ms2.Net.WorldIdleTimer.Current?.ResetIdleTimer();
         return s;
     }
@@ -130,10 +147,11 @@ public static class MoveInput
     /// <summary>The opposite move keys' press order (<see cref="OppositeMoveKeys"/>), kept across reads.</summary>
     static OppositeMoveKeys keyOrder;
 
-    static State ReadKeys()
+    static State ReadKeys(bool blocked)
     {
         var s = new State();
-        if (!IsAppActive || Blocked()) { keyOrder.Clear(); return s; }
+        if (!IsAppActive || blocked) { keyOrder.Clear(); return s; }
+        s.Crawl = ActionDown(CrawlAction);   // DefaultKey.xml binds it to period (keyCode 52), the pad to nothing
         if (PadPoll.Enabled && ReadPad(ref s)) { keyOrder.Clear(); return Hold(s); }
         // Unk_PCMove::GetMoveDirection: left wins over right, up over down; the option lets the newer key win instead
         var (x, y) = KeyTable.MoveDirection(ActionDown, ref keyOrder, Settings.OppositeKeysLastWins);
@@ -143,11 +161,12 @@ public static class MoveInput
         return Hold(s);
     }
 
-    /// <summary>The guide's holds over a read (GuideHoldsMove, GuideHoldsJump).</summary>
+    /// <summary>The guide's holds over a read (GuideHoldsMove, GuideHoldsJump, GuideHoldsCrawl).</summary>
     static State Hold(State s)
     {
         if (GuideHoldsMove()) s.Move = Vector2.Zero;
         if (s.Jump && GuideHoldsJump()) s.Jump = false;
+        if (s.Crawl && GuideHoldsCrawl()) s.Crawl = false;
         return s;
     }
 

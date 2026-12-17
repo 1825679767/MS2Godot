@@ -37,6 +37,8 @@ public sealed class UseFurnitureState
         Jump,
         /// <summary>A move direction (FUN_1416749c0): StateWalk (2).</summary>
         Move,
+        /// <summary>The crawl key held (0x493e5): StateCrawl (3).</summary>
+        Crawl,
         /// <summary>No key: the skill poll (vfunc_104), whose record casts from <see cref="SavedPosition"/>.</summary>
         CastPoll,
     }
@@ -161,16 +163,16 @@ public sealed class UseFurnitureState
 
     /// <summary>
     /// StateUseFurniture::vfunc_8 (@0x141283d80, stateusefurnituredata.cpp:287-315): the first of the up key, the down key,
-    /// the jump on the ground, the move, else the skill poll. The crawl key (0x493e5, StateCrawl 3) is not bound by the port
-    /// (OwnStateExit's StateCrawl row), so it never wins.
+    /// the jump on the ground, the move, the crawl key held (0x493e5, StateCrawl 3), else the skill poll.
     /// </summary>
-    public OwnInput CheckOwnInput(bool upPressed, bool downPressed, bool onGround, bool jumpDown, bool moveInput)
+    public OwnInput CheckOwnInput(bool upPressed, bool downPressed, bool onGround, bool jumpDown, bool moveInput, bool crawlDown)
     {
         if (!Active) return OwnInput.None;
         if (upPressed) return OwnInput.TakeUp;
         if (downPressed) return OwnInput.TakeDown;
         if (onGround && jumpDown) return OwnInput.Jump;
         if (moveInput) return OwnInput.Move;
+        if (crawlDown) return OwnInput.Crawl;
         return OwnInput.CastPoll;
     }
 

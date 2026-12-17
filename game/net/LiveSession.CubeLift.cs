@@ -91,7 +91,7 @@ public partial class LiveSession
     (System.Numerics.Vector3 Input, System.Numerics.Vector3 World) OwnGuideMove()
     {
         if (CubeCraft.Guide == null || player == null || !IsInstanceValid(player) || Me.Dead) return default;
-        var k = Movement.MoveInput.Read().Move;
+        var k = Movement.MoveInput.ReadGuide().Move;
         if (k == Vector2.Zero) return default;
         return (new System.Numerics.Vector3(-k.X, k.Y, 0f), player.SteerDirection(k));
     }

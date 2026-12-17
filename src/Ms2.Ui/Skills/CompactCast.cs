@@ -171,7 +171,7 @@ public sealed class CompactCast
     }
 
     /// <summary>FUN_141767df0 (:2560-2567), the compact control window's key capture: off holds the picks for 1000 ms from
-    /// <paramref name="now"/> (m_nLapenTick). The state flag 0x80 it sets while on has no reader here.</summary>
+    /// <paramref name="now"/> (m_nLapenTick). The state flag 0x80 it holds while on is the HUD's (SkillCompactControlController.HotKeyStateFlag).</summary>
     public void HotKeyCapture(bool on, uint now)
     {
         if (!on) lapenTick = now + 1000;

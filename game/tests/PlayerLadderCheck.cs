@@ -27,6 +27,8 @@ namespace Ms2Godot.Tests;
 /// - the floor far below, a cube far above, the capsule overlapping at the hit: sub 0x2a (:404-405, :419), the pc stays at the
 ///   top idle;
 /// - a cube whose top is at the ladder's top: the landing (0x2d, :414-416), the pc ends standing on it.
+/// A fall touching down with a ladder in reach takes it, with no key (StateFall::vfunc_9, statefall.cpp:196-216); a rope does
+/// not.
 /// "At the top": the up probe (feet + 90) has left the last segment, and the feet are at most one climb step past that point.
 /// A cast on a ladder or a rope: both states poll the cast keys through State::vfunc_8 only (stateladder.cpp:246-248,
 /// statemanager.cpp:1342-1344), which asks MyPC::vfunc_104(false, ...), and FUN_141769b70 (skillslot.cpp:3011-3012) refuses a skill
@@ -134,7 +136,7 @@ public partial class PlayerLadderCheck : Node3D
         if (++frames < 5) return;
         if (frames == 5)
         {
-            try { Run(); Rope(); Tops(); Casts(); ClimbWall(); ClimbCastWall(); ClimbEdge(); ClimbCastDown(); ClimbCastDownHang(); FallStart(); Portal(); CubeMode(); SwingJumpAsk(); }
+            try { Run(); Rope(); Tops(); Casts(); ClimbWall(); ClimbCastWall(); ClimbEdge(); ClimbCastDown(); ClimbCastDownHang(); FallStart(); FallTouchDown(); Portal(); CubeMode(); SwingJumpAsk(); }
             catch (System.Exception e) { fails.Add($"{e.InnerException ?? e}"); }
             return;
         }
@@ -171,6 +173,37 @@ public partial class PlayerLadderCheck : Node3D
         float h = pc.LastFallHeight;
         Expect(pc.GlobalPosition.Y < 5f && Mathf.Abs(h - off) < 30f,
             $"fall start: off the ladder at y {off:0.#} onto the floor (y {pc.GlobalPosition.Y:0.#}) sent {h:0.#}, want about {off:0.#}");
+    }
+
+    /// <summary>StateFall::vfunc_9 (statefall.cpp:196-216): a fall touching down with a ladder in reach takes it with no key
+    /// (TryUseChairOrBed(3, 0xbadf0a13), StateLadder sub 0x2a); with a rope there alone (FUN_141659af0 finds it, the ladder
+    /// type does not take it) the fall lands.</summary>
+    void FallTouchDown()
+    {
+        var portal = typeof(Player).GetMethod("UserMoveByPortal", BindingFlags.Instance | BindingFlags.NonPublic);
+        var onFloor = new Vector3(0, 0, 0);                  // a ladder standing on the floor
+        var over = new Vector3(20, 0, 40);                   // MS2 z-up: 20 off its base, 40 up
+        foreach (bool rope in new[] { false, true })
+        {
+            pc.Climbs = new Climbables();
+            pc.Climbs.All.Add(new Climbables.Climb { Name = rope ? "rope" : "ladder", IsRope = rope, Position = onFloor, YawDeg = 0, Extrude = 0, Usable = true });
+            pc.Input2 = Vector2.Zero;
+            pc.ResetMotion();
+            portal.Invoke(pc, new object[] { over, 0f });
+            Expect(pc.State == Player.MoveState.Fall, $"fall touchdown ({(rope ? "rope" : "ladder")}): {pc.State} after the move, want Fall");
+            var seen = new HashSet<Player.MoveState>();
+            for (int i = 0; i < 60 && pc.State is not (Player.MoveState.Ladder or Player.MoveState.Idle); i++) { Steps(1); seen.Add(pc.State); }
+            if (!rope)
+                Expect(pc.State == Player.MoveState.Ladder && !seen.Contains(Player.MoveState.Land),
+                    $"fall touchdown beside a ladder: {pc.State} (went through {string.Join(",", seen)}), want Ladder with no landing");
+            else
+                Expect(pc.State is not (Player.MoveState.Ladder or Player.MoveState.Rope) && seen.Contains(Player.MoveState.Land),
+                    $"fall touchdown beside a rope: {pc.State} (went through {string.Join(",", seen)}), want the landing");
+            SetUsable(false);
+            Steps(120);
+        }
+        pc.Climbs = new Climbables();
+        Steps(10);
     }
 
     /// <summary>The portal move (MyPC::FUN_141528e50, mypc.cpp:2738-2791) with a push running: m_pushControl.Reset() (:2758)

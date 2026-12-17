@@ -36,6 +36,14 @@ public static class InputBlock
     /// <see cref="Skills.AdditionalBuffList.IsStunned"/>), false without a pc; the game sets it.</summary>
     public static Func<bool> OwnStunned = () => false;
 
+    /// <summary>PCBase::IsDead of the local pc (WorldService::GetLocalPlayer), false without a pc; the game sets it. Unk_PCMove::
+    /// FUN_141683ef0 asks it first for every owner (unit_141682f80.cpp:504), the own construction guide's and mount's too.</summary>
+    public static Func<bool> OwnDead = () => false;
+
+    /// <summary>PC::FUN_1416596d0 (@0x1416596d0, pc.cpp:1862) of the own pc: cube mode 1 (m_nCubeModeFFC == 1, building), false
+    /// without a pc; the game sets it. FUN_141683ef0 asks it only when the owner is the local pc (unit_141682f80.cpp:513-514).</summary>
+    public static Func<bool> OwnCubeMode1 = () => false;
+
     /// <summary>True while client-only Photo Mode is active; the game wires this to the active field Photo Mode state.</summary>
     public static Func<bool> PhotoMode = () => false;
 
@@ -48,16 +56,28 @@ public static class InputBlock
     public static Func<bool> OwnCameraAllowsMove = () => true;
 
     /// <summary>
-    /// What Unk_PCMove::FUN_141683ef0 (@0x141683ef0) asks before every own key read (move, jump, casts, pickup, the attack key):
-    /// input held (<see cref="Active"/>), PCBase::vfunc_63 is 0, a state flag held (the move channel of s_keyInput, flag
-    /// 0x20, <see cref="KeyInputLayers"/>; the auto find camera, 0x100), or, with m_ready 0, the pc's buffs stun it
-    /// (unit_141682f80.cpp:509-511, <see cref="OwnStunned"/>), or the camera mode refuses (:515, <see cref="OwnCameraAllowsMove"/>:
-    /// a local camera whose setup has CharacterMovable off). The cast keys are read through it (Unk_PCMove::WasKeyPressed
-    /// @0x1416830b0 and IsKeyDown @0x141682f80 -> FUN_141684170 -> FUN_1416840c0 -> FUN_141683ef0, from
-    /// MyPC::FUN_141526730 mypc.cpp:1767-1808), so a stunned pc's keys cast nothing.
-    /// STILL-OPEN: the gate's dead and cube mode 1 terms are <see cref="MoveGate"/>'s only.
+    /// What Unk_PCMove::FUN_141683ef0 (@0x141683ef0, unit_141682f80.cpp:495-518) asks before every own key read (move, jump,
+    /// casts, pickup, the attack key), in its order: the local pc is dead (:504, <see cref="OwnDead"/>), input held
+    /// (<see cref="Active"/>), PCBase::vfunc_63 is 0, a state flag held (the move channel of s_keyInput, flag 0x20,
+    /// <see cref="KeyInputLayers"/>; the auto find camera, 0x100), or, with m_ready 0, the pc's buffs stun it (:509-511,
+    /// <see cref="OwnStunned"/>), or the own pc is in cube mode 1 (:513-514, <see cref="OwnCubeMode1"/>: the construction
+    /// guide reads the keys instead, <see cref="GuideKeysBlocked"/>), or the camera mode refuses (:515,
+    /// <see cref="OwnCameraAllowsMove"/>: a local camera whose setup has CharacterMovable off). The cast keys are read through
+    /// it (Unk_PCMove::WasKeyPressed @0x1416830b0 and IsKeyDown @0x141682f80 -> FUN_141684170 -> FUN_1416840c0 ->
+    /// FUN_141683ef0, from MyPC::FUN_141526730 mypc.cpp:1767-1808), so a stunned, dead or building pc's keys cast nothing.
     /// </summary>
-    public static bool OwnKeysBlocked => Active || PhotoModeActive || OwnStateFlags() != 0 || OwnStunned() || !OwnCameraAllowsMove();
+    public static bool OwnKeysBlocked => OwnDead() || Active || PhotoModeActive || OwnStateFlags() != 0 || OwnStunned()
+        || OwnCubeMode1() || !OwnCameraAllowsMove();
+
+    /// <summary>
+    /// The same gate for the own construction guide's Unk_PCMove (CConstructionGuideObject, kind 0x6200081, whose move buffer
+    /// StateFloat reads, statefloat.cpp:74-145): FUN_141683ef0 asks its owner, the guide, so the local pc's dead test
+    /// (unit_141682f80.cpp:504), the held input and the camera (:515) are its terms, and the cube mode 1 test (:513, only for
+    /// the local pc) is not: in cube mode 1 the keys move the guide, not the pc.
+    /// STILL-OPEN: the guide's own vfunc_63 and buff stun are not kept (no flag word or buff list is kept for a guide); taken
+    /// as none.
+    /// </summary>
+    public static bool GuideKeysBlocked => OwnDead() || Active || PhotoModeActive || !OwnCameraAllowsMove();
 
     /// <summary>PCBase::vfunc_63 (@0x14166ce00, pcbase.cpp:1248) of the own pc: no state flag held (<see cref="MoveGate.CanAct"/>).
     /// The own skill state's swing cancel asks it first (StateSkill::FUN_1417ed7f0, stateskill.cpp:1515).</summary>
@@ -72,22 +92,24 @@ public static class InputBlock
     /// camera mode refuses (:515, <see cref="OwnCameraAllowsMove"/>).
     /// It is read at the world tick the key is injected (<see cref="ClickedKeyQueue"/>), so FUN_14116d7a0(0xf)'s loading,
     /// ensemble and typing game terms are its terms too.
-    /// STILL-OPEN: the dead and cube mode terms are <see cref="MoveGate"/>'s only; the text focus term
-    /// (<see cref="TextFieldFocused"/>) is not asked: the click moved the client's one focus off a text field, but ours keeps a
-    /// focus per movie, so the chat's focus is not cleared by a click on the quick slots.
+    /// The dead (:504, <see cref="OwnDead"/>) and cube mode 1 (:513-514, <see cref="OwnCubeMode1"/>) terms are its terms too.
+    /// The text focus term (<see cref="TextFieldFocused"/>) is not asked: the click moved the client's one focus off a text
+    /// field, but ours keeps a focus per movie, so the chat's focus is not cleared by a click on the quick slots. The click
+    /// move's direction (Unk_PCMove::FUN_141683900, :428-430, through the same gate) asks it for the same reason.
     /// </summary>
-    public static bool ClickedKeyBlocked => FieldMoveCover.Up || PhotoModeActive || InstrumentEnsemble() || TypingGame
-        || !OwnCanAct || OwnStunned() || !OwnCameraAllowsMove();
+    public static bool ClickedKeyBlocked => OwnDead() || FieldMoveCover.Up || PhotoModeActive || InstrumentEnsemble() || TypingGame
+        || !OwnCanAct || OwnStunned() || OwnCubeMode1() || !OwnCameraAllowsMove();
 
     /// <summary>
     /// The same gate for the own mount's Unk_PCMove (Ridee m_unk_6d8, whose IsActionKeyDown(0x49401) Ridee::UpdateRunEffects
     /// reads, ridee.cpp:719): FUN_141683ef0 asks its owner, the ridee, so the rider's state flags and stun are not its terms.
     /// Its camera term (CameraMgr::FUN_140aed3e0, unit_141682f80.cpp:515) is asked for every owner, the own mount too: a
     /// running local camera without CharacterMovable shuts the mount's keys (<see cref="OwnCameraAllowsMove"/>).
-    /// STILL-OPEN: the ridee's own terms (its vfunc_63 / state flags, its buff list's stun) and the local player's dead test are
-    /// not kept here (no buff list is kept for the own mount); taken as none.
+    /// The local pc's dead test (:504, <see cref="OwnDead"/>) is asked for every owner, the mount too.
+    /// STILL-OPEN: the ridee's own terms (its vfunc_63 / state flags, its buff list's stun) are not kept here (no buff list is
+    /// kept for the own mount); taken as none.
     /// </summary>
-    public static bool RideeKeysBlocked => Active || PhotoModeActive || !OwnCameraAllowsMove();
+    public static bool RideeKeysBlocked => OwnDead() || Active || PhotoModeActive || !OwnCameraAllowsMove();
 
     /// <summary>
     /// The interact key's gate, the field scene's read of action 0x493e2: a press in UISceneGamePlay::vfunc_14 (@0x141aca2b0,
