@@ -59,6 +59,31 @@ public sealed class MessageBoxData
     public bool EnterAllowed = true;
     /// <summary>m_20f: set by FUN_141a024c0, Esc then does nothing (FUN_141a03100).</summary>
     public bool NoEscape;
+
+    /// <summary>The button Enter answers in the movie, for this port's key hints: MessageBoxBase.onEnterKey and every override
+    /// submit 0. -1 when Enter does not answer (<see cref="EnterAllowed"/> off; an input_textarea box, 0xb, keeps its Enter
+    /// for the text) or button 0 has no label.</summary>
+    public int EnterButton => EnterAllowed && Type != 0xb && Btn0.Length > 0 ? 0 : -1;
+
+    /// <summary>The button Escape answers in the movie, for this port's key hints: MessageBoxBase.onEscapeKey submits 0 with no
+    /// button 1, 1 with no button 2, else 2 (a button is made only for a label); imageYesNo (0x17), ugcterms (0x1e) and
+    /// itemlock_confirm (0x21) submit 1, itemlock_notify (0x22) submits 0, vertical (0x18) and clubbuff (0x25) submit -1.
+    /// -1 when <see cref="NoEscape"/> is set or the button has no label.</summary>
+    public int EscapeButton
+    {
+        get
+        {
+            if (NoEscape) return -1;
+            int b = Type switch
+            {
+                0x17 or 0x1e or 0x21 => 1,
+                0x22 => 0,
+                0x18 or 0x25 => -1,
+                _ => Btn1.Length == 0 ? 0 : Btn2.Length == 0 ? 1 : 2,
+            };
+            return b switch { 0 => Btn0.Length > 0 ? 0 : -1, 1 => Btn1.Length > 0 ? 1 : -1, 2 => 2, _ => -1 };
+        }
+    }
     /// <summary>m_20c (false in the ctor): set by FUN_141a02460, read by FUN_141a03050; a box with it does not take the input
     /// block of vfunc_47 (FUN_14151f8b0: every queued box has it). The input block is the movie's modal background here.</summary>
     public bool NoInputBlock;

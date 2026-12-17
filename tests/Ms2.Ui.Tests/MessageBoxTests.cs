@@ -1602,4 +1602,99 @@ public class MessageBoxTests
         c.EndOverdueFade();
         Assert.That((c.Fading, Rt.ToBoolean(h.Get(h.Entity, "visible"))), Is.EqualTo((false, false)));
     }
+
+    /// <summary>The key hints (MessageBoxController.KeyHints, this port's option, off by default) go on the button each key
+    /// answers, as the movie's box classes do: Enter submits button 0 (MessageBoxBase.onEnterKey and every override; an
+    /// input_textarea box keeps its Enter for the text), Escape submits 0 with one button, 1 with two and 2 with three
+    /// (MessageBoxBase.onEscapeKey), button 1 on imageYesNo, itemlock_confirm and ugcterms, 0 on itemlock_notify, and none on
+    /// clubbuff and vertical (submit(-1)). A key the box refuses (EnterAllowed, NoEscape) gets no hint.</summary>
+    [TestCase(1, "a", "b", "", true, false, 0, 1)]
+    [TestCase(0, "a", "", "", true, false, 0, 0)]
+    [TestCase(3, "a", "b", "c", true, false, 0, 2)]
+    [TestCase(0x17, "a", "b", "", true, false, 0, 1)]
+    [TestCase(0x21, "a", "b", "", true, false, 0, 1)]
+    [TestCase(0x1e, "a", "b", "", true, false, 0, 1)]
+    [TestCase(0x22, "a", "b", "", true, false, 0, 0)]
+    [TestCase(0x25, "a", "b", "", true, false, 0, -1)]
+    [TestCase(0x18, "a", "b", "", true, false, 0, -1)]
+    [TestCase(0xb, "a", "b", "", true, false, -1, 1)]
+    [TestCase(1, "a", "b", "", false, false, -1, 1)]
+    [TestCase(1, "a", "b", "", true, true, 0, -1)]
+    [TestCase(1, "", "b", "", true, false, -1, 1)]
+    public void KeyHintsGoOnTheButtonEachKeyAnswers(int type, string b0, string b1, string b2, bool enter, bool noEscape, int enterButton, int escapeButton)
+    {
+        var box = new MessageBoxData(type) { Btn0 = b0, Btn1 = b1, Btn2 = b2, EnterAllowed = enter, NoEscape = noEscape };
+        Assert.That((box.EnterButton, box.EscapeButton), Is.EqualTo((enterButton, escapeButton)));
+    }
+
+    static double Lines(UiHost h, int i) => Rt.ToNumber(h.Get(h.Get(h.Child("m_button" + i, Box(h)), "textField"), "numLines"));
+
+    /// <summary>The buttons keep their size: a hint that wraps the label onto another line of the button's text field (the
+    /// next line is cut off) is cut back to " [Enter]" on a button both keys answer, else to the box's own label.</summary>
+    [Test]
+    [GameData]
+    public void KeyHintsThatDoNotFitTheButtonAreCutBack()
+    {
+        var (h, c) = Load();
+        c.KeyHints = true;
+        string Label(int i) => Rt.ToString(h.Get(h.Child("m_button" + i, Box(h)), "label"));
+        foreach (var (type, b0, b1) in new[] { (1, "Accept the long request", "Decline the long request"), (0, "OK", "") })
+        {
+            var l = new Listener { OnAnswer = MessageBoxQueue.Next };
+            var box = MessageBoxQueue.Create(type, "x", l, "t");
+            box.Btn0 = b0; box.Btn1 = b1; box.Btn2 = "";
+            MessageBoxQueue.Show(box);
+            for (int i = 0; i < 10; i++) h.Player.Tick();
+            if (type == 1)
+            {
+                Assert.That((Label(0), Label(1)), Is.EqualTo((b0, b1)), "long labels keep no hint");
+                Assert.That(Rt.ToString(h.Get(h.Get(h.Child("m_button0", Box(h)), "textField"), "text")), Is.EqualTo(b0), "the field shows the label");
+            }
+            else
+            {
+                Assert.That(Label(0), Is.AnyOf("OK [Enter] [Esc]", "OK [Enter]"), "one button: both keys, or Enter alone");
+                Assert.That(Lines(h, 0), Is.EqualTo(1));
+            }
+            Assert.That(c.ProcessKey("enter"), Is.True);
+            for (int i = 0; i < 5; i++) h.Player.Tick();
+            Assert.That(l.Answers.Select(a => a.Item1), Is.EqualTo(new[] { 0 }));
+        }
+    }
+
+    /// <summary>With the hints on, the shown box's buttons carry them, and the hinted button is the one the key answers in the
+    /// movie (ProcessKey); off, the labels are the box's own.</summary>
+    [Test]
+    [GameData]
+    public void KeyHintsLabelTheButtonsTheKeysPress([Values(0, 1, 3)] int type)
+    {
+        var (h, c) = Load();
+        string Label(int i) => h.Child("m_button" + i, Box(h)) is { } b ? Rt.ToString(h.Get(b, "label")) : null;
+        foreach (var key in new[] { "enter", "escape" })
+        {
+            foreach (bool on in new[] { false, true })
+            {
+                c.KeyHints = on;
+                var l = new Listener { OnAnswer = MessageBoxQueue.Next };
+                var box = MessageBoxQueue.Create(type, "x", l, "t");
+                box.Btn0 = "b0"; box.Btn1 = type == 0 ? "" : "b1"; box.Btn2 = type == 3 ? "b2" : "";
+                MessageBoxQueue.Show(box);
+                for (int i = 0; i < 10; i++) h.Player.Tick();
+                int buttons = type == 0 ? 1 : type == 3 ? 3 : 2;
+                for (int i = 0; i < buttons; i++)
+                {
+                    string own = i == 0 ? "b0" : i == 1 ? "b1" : "b2";
+                    string want = own + (on && i == box.EnterButton ? " [Enter]" : "") + (on && i == box.EscapeButton ? " [Esc]" : "");
+                    // The one button both keys answer is cut back to " [Enter]" when " [Enter] [Esc]" would wrap its label.
+                    string cut = on && i == box.EnterButton && i == box.EscapeButton ? own + " [Enter]" : want;
+                    Assert.That(Label(i), Is.AnyOf(want, cut), $"type {type} button {i} hints {on}");
+                    Assert.That(Lines(h, i), Is.EqualTo(1), $"type {type} button {i} label on one line");
+                }
+                Assert.That(c.ProcessKey(key), Is.True);
+                for (int i = 0; i < 5; i++) h.Player.Tick();
+                Assert.That(l.Answers, Has.Count.EqualTo(1), $"{key} answers the box");
+                Assert.That(l.Answers[0].Item1, Is.EqualTo(key == "enter" ? box.EnterButton : box.EscapeButton), $"{key} presses the hinted button");
+                Assert.That(c.IsIdle, Is.True);
+            }
+        }
+    }
 }

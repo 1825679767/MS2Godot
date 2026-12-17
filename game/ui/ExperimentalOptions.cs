@@ -91,6 +91,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "original_reward_toasts" => Settings.OriginalRewardToasts,
         "world_map_zoom_glide" => Settings.WorldMapZoomGlide,
         "msgbox_close_fade" => Settings.MsgBoxCloseFade,
+        "msgbox_key_hints" => Settings.MsgBoxKeyHints,
         "tts" => Settings.Tts,
         "tts_notices" => Settings.TtsNotices,
         "tts_chat" => Settings.TtsChat,
@@ -185,6 +186,10 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "msgbox_close_fade":
                 Settings.MsgBoxCloseFade = on;
                 if (Ms2.Ui.Hud.MessageBoxQueue.Layer is { } messageBox) messageBox.CloseFade = on;
+                break;
+            case "msgbox_key_hints":
+                Settings.MsgBoxKeyHints = on;
+                if (Ms2.Ui.Hud.MessageBoxQueue.Layer is { } hintBox) hintBox.KeyHints = on;
                 break;
             case "remember_utility_panels":
                 Settings.RememberUtilityPanels = on;
@@ -659,7 +664,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 // A row that stays checked is not written, so a mode the file names (performance...) is kept.
                 cfg.SetValue(Settings.SectionOfKey(key), key, on ? FsrScaling.Name(FsrScaling.Quality) : "off");
             }
-            else if (key is "remember_utility_panels" or "classic_system_banners" or "window_edge_snap" or "original_reward_toasts" or "world_map_zoom_glide" or "msgbox_close_fade") cfg.SetValue("ui", key, on);
+            else if (key is "remember_utility_panels" or "classic_system_banners" or "window_edge_snap" or "original_reward_toasts" or "world_map_zoom_glide" or "msgbox_close_fade" or "msgbox_key_hints") cfg.SetValue("ui", key, on);
             else if (key is "minimap_tab_toggle" or "minimap_wheel_zoom") { cfg.SetValue("ui", key, on); minimapChanged = true; }
             else if (SectionOf(key) is var sec && sec != "render") cfg.SetValue(sec, key, on);
             else cfg.SetValue(Settings.SectionOfKey(key), key, on);

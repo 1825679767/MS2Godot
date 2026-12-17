@@ -109,6 +109,7 @@ public partial class MessageBoxLayer : CanvasLayer
         view = movie.View;
         if (view != null) view.TakesKeys = () => Drawn;
         controller.CloseFade = Settings.MsgBoxCloseFade;
+        controller.KeyHints = Settings.MsgBoxKeyHints;
         controller.FadingChanged += OnFadingChanged;
         controller.Tweening += open => { if (view != null && IsInstanceValid(view)) view.StepTweensFor(TweenHz, open ? OpenTweenSeconds : CloseTweenSeconds); };
         MessageBoxQueue.Layer = controller;

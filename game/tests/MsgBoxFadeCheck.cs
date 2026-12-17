@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Linq;
 using Godot;
 using Ms2.Formats.Options;
 using Ms2.Avm2.Flash;
@@ -15,8 +17,9 @@ namespace Ms2Godot.Tests;
 /// (MS2_MSGBOX_CLOSE_FADE, default on) the layer stays drawn while the box's 100 ms close tween runs, takes no mouse, and hides
 /// once the movie's OnEndClose comes; with it off the layer hides at once. It counts the box's distinct (alpha, y) states during
 /// the open and the close tweens (the movie runs at 30 fps; the layer steps the tweens at 60). Args after --: --size WxH,
-/// --shots DIR (a shot 50 ms into the close), --min-open N and --min-close N (the state counts asked for; 0 skips), --no-grace (the grace off: the
-/// check then fails, as the Enter in the grace answers the box). Quits with 0
+/// --shots DIR (a shot of the open box, one 50 ms into the close and one at 200 ms), --min-open N and --min-close N (the state counts asked for; 0 skips), --no-grace (the grace off: the
+/// check then fails, as the Enter in the grace answers the box). With the key hints on (MS2_MSGBOX_KEY_HINTS=1) the open box's
+/// buttons must end in the hints of the keys that answer them; --type N sets the first box's type. Quits with 0
 /// when all of that holds, else 1.
 /// </summary>
 public partial class MsgBoxFadeCheck : Node
@@ -35,6 +38,7 @@ public partial class MsgBoxFadeCheck : Node
         for (int i = 0; i < args.Length; i++)
         {
             if (args[i] == "--no-grace") driver.NoGrace = true;
+            if (args[i] == "--type") driver.FirstType = int.Parse(args[i + 1]);
         }
         Engine.MaxFps = 120;
         if (driver.Size is { } s) ScreenMode.ApplyRequest(new WindowRequest(false, true, s.X, s.Y));
@@ -56,12 +60,16 @@ public partial class MsgBoxFadeDriver : Node
     public int MinOpen = 10, MinClose = 5;
     /// <summary>--no-grace: the grace set to 0, the run that shows the Enter in the grace reaches the box (it must then fail).</summary>
     public bool NoGrace;
+    /// <summary>--type N: the first box's type (default 1, yes/no; 0 is the one-button notice).</summary>
+    public int FirstType = 1;
     int stage, frames;
     ulong at;
     readonly ulong startMs = Time.GetTicksMsec();
     readonly HashSet<(double, double)> states = new();
     MessageBoxData first, second;
     int openStates, reopenStates, closeStates;
+    bool lateShot;
+    string labels = "";
     bool shot;
 
     static void Enter()
@@ -106,7 +114,7 @@ public partial class MsgBoxFadeDriver : Node
             case 0:     // the first box, opened by nothing on screen: no grace
                 if (++frames < 20) return;
                 if (NoGrace) ctl.InputGraceMs = 0;
-                first = MessageBoxQueue.Create(1, "Confirm the first box?", new FadeCheckListener(), "first");
+                first = MessageBoxQueue.Create(FirstType, "Confirm the first box?", new FadeCheckListener(), "first");
                 MessageBoxQueue.Show(first);
                 if (ctl.InputGuarded) { Finish(false, "a box shown over nothing is guarded"); return; }
                 states.Clear(); at = Now; stage = 1;
@@ -147,6 +155,10 @@ public partial class MsgBoxFadeDriver : Node
                 if (Now - at < 400) return;
                 reopenStates = states.Count;
                 closing = layer.Controller.MovieBox() as AsDisplayObject;
+                Shot(Settings.MsgBoxKeyHints ? "open-key-hints" : "open");
+                if (MessageBoxLayer.LayerMovie?.Host is { } host)
+                    labels = string.Join(" | ", new[] { 0, 1, 2 }.Select(i => host.Child("m_button" + i, closing) is { } btn ? Ms2.Avm2.Rt.ToString(host.Get(btn, "label")) : "-"));
+                if (Settings.MsgBoxKeyHints && !HintsOn(labels.Split(" | "), first)) { Finish(false, $"the key hints are not on the buttons ({labels})"); return; }
                 Enter();       // the last box closes
                 frames = 0; stage = 6;
                 return;
@@ -169,15 +181,31 @@ public partial class MsgBoxFadeDriver : Node
                     if (Now - at > MessageBoxController.CloseFadeLimitMs + 100) { Finish(false, "the fade outlived its limit"); return; }
                     return;
                 }
-                if (Now - at < 80) return;
+                if (Now - at < 200) return;
+                if (!lateShot) { lateShot = true; Shot(Settings.MsgBoxCloseFade ? "close-fade-on-200ms" : "close-fade-off-200ms"); return; }
                 closeStates = states.Count;
                 if (LayerVisible(layer)) { Finish(false, "the layer is still drawn after the fade"); return; }
                 bool ok = (MinOpen == 0 || reopenStates >= MinOpen) && (!Settings.MsgBoxCloseFade || MinClose == 0 || closeStates >= MinClose);
-                Finish(ok, $"grace held, fade={Settings.MsgBoxCloseFade} open tween states {openStates} first, {reopenStates} warm (asked {MinOpen}), close tween states {closeStates} (asked {MinClose}), fps {Engine.GetFramesPerSecond()}");
+                Finish(ok, $"grace held, fade={Settings.MsgBoxCloseFade} open tween states {openStates} first, {reopenStates} warm (asked {MinOpen}), close tween states {closeStates} (asked {MinClose}), labels {labels}, fps {Engine.GetFramesPerSecond()}");
                 return;
         }
     }
 
     /// <summary>The box movie's root is drawn (MessageBoxController hides it with SetShown(false) or at the fade's end).</summary>
+    /// <summary>Each button ends with the hints of the keys that answer it (MessageBoxData.EnterButton, EscapeButton).</summary>
+    static bool HintsOn(string[] labels, MessageBoxData box)
+    {
+        for (int i = 0; i < 3; i++)
+        {
+            string hint = (i == box.EnterButton ? " [Enter]" : "") + (i == box.EscapeButton ? " [Esc]" : "");
+            if (hint.Length == 0) continue;
+            string label = i < labels.Length ? labels[i] : "";
+            // A button both keys answer may be cut back to " [Enter]" when the full hint would wrap its label.
+            if (!label.EndsWith(hint, StringComparison.Ordinal)
+                && !(hint == " [Enter] [Esc]" && label.EndsWith(" [Enter]", StringComparison.Ordinal))) return false;
+        }
+        return box.EnterButton >= 0;
+    }
+
     static bool LayerVisible(MessageBoxLayer layer) => MessageBoxLayer.LayerMovie?.Host?.Entity is AsDisplayObject d && d.visible;
 }

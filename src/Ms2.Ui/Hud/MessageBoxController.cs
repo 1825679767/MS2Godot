@@ -322,6 +322,52 @@ public sealed class MessageBoxController : UiController
     /// there: an addition of this port, off by default (the host turns it on from its option). The layer is idle at once
     /// (<see cref="IsIdle"/>), its keys go back at once, and the draw layer stays until the hide.</summary>
     public bool CloseFade;
+    /// <summary>When set, the button Enter answers gets " [Enter]" after its label and the one Escape answers " [Esc]"
+    /// (<see cref="MessageBoxData.EnterButton"/>, <see cref="MessageBoxData.EscapeButton"/>); a key the box refuses gets no
+    /// hint. The buttons keep their size: a hint that would wrap the label onto another line of the button's text field (it
+    /// word-wraps, and the next line is cut off) is cut back (a button both keys answer keeps " [Enter]") or left off. An
+    /// addition of this port, off by default; a box already open keeps its labels.</summary>
+    public bool KeyHints;
+
+    static string Hint(int button, MessageBoxData box) =>
+        (button == box.EnterButton ? " [Enter]" : "") + (button == box.EscapeButton ? " [Esc]" : "");
+
+    /// <summary>Appends the hints to the open object's labels; returns the box's own labels (as the open shows them).</summary>
+    static string[] AddKeyHints(Dictionary<string, object> obj, MessageBoxData box)
+    {
+        var own = new string[3];
+        for (int i = 0; i < 3; i++)
+        {
+            own[i] = obj.TryGetValue("btnLabel" + i, out var v) ? v as string ?? "" : "";
+            if (Hint(i, box) is { Length: > 0 } hint) obj["btnLabel" + i] = own[i] + hint;
+        }
+        return own;
+    }
+
+    /// <summary>After the open: each hinted label that takes more lines of its button's text field than the box's own label
+    /// goes to the shorter hint, then to the own label.</summary>
+    void FitKeyHints(MessageBoxData box, string[] ownLabels)
+    {
+        if (MovieBox() is not { } clip) return;
+        for (int i = 0; i < 3; i++)
+        {
+            string hint = Hint(i, box);
+            if (hint.Length == 0 || Host.Child("m_button" + i, clip) is not { } button
+                || Host.Get(button, "textField") is not Avm2.AsObject field) continue;
+            string own = ownLabels[i];
+            Host.Set(field, "text", own);
+            double lines = Avm2.Rt.ToNumber(Host.Get(field, "numLines"));
+            string label = own;
+            foreach (var h in hint == " [Enter] [Esc]" ? new[] { hint, " [Enter]" } : new[] { hint })
+            {
+                Host.Set(field, "text", own + h);
+                if (Avm2.Rt.ToNumber(Host.Get(field, "numLines")) <= lines) { label = own + h; break; }
+            }
+            Host.Set(field, "text", label);
+            Host.Set(button, "label", label);
+        }
+    }
+
     /// <summary>The longest wait for the movie's OnEndClose before <see cref="EndOverdueFade"/> hides the layer anyway.</summary>
     public const int CloseFadeLimitMs = 400;
     bool fading;            // the closed box's tween runs: the layer is drawn but idle
@@ -586,7 +632,10 @@ public sealed class MessageBoxController : UiController
         bool allModaless = MessageBoxQueue.AllModaless();
         shownModal = !(data.Modaless && allModaless);
         UpdateDrawLayer();
-        Host.Invoke(Host.Entity, "open", data.FillObj(allModaless, RbMerat, Host.Model));
+        var obj = data.FillObj(allModaless, RbMerat, Host.Model);
+        var ownLabels = KeyHints ? AddKeyHints(obj, data) : null;
+        Host.Invoke(Host.Entity, "open", obj);
+        if (ownLabels != null) FitKeyHints(data, ownLabels);
         SetShown(true);
         Tweening?.Invoke(true);
     }

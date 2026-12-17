@@ -753,6 +753,18 @@ public static class Settings
     }
     static bool? msgBoxCloseFade;
 
+    /// <summary>
+    /// Message box buttons show the key that presses them ("[Enter]", "[Esc]"), only where that key answers the box. The
+    /// client shows no hints; off by default. <c>MS2_MSGBOX_KEY_HINTS=1</c>, or <c>[ui] msgbox_key_hints=true</c> in
+    /// <c>res://local.cfg</c> or <c>user://settings.cfg</c>, turns them on.
+    /// </summary>
+    public static bool MsgBoxKeyHints
+    {
+        get => msgBoxKeyHints ??= Flag("MS2_MSGBOX_KEY_HINTS", "ui", "msgbox_key_hints", false);
+        set => msgBoxKeyHints = value;
+    }
+    static bool? msgBoxKeyHints;
+
     /// <summary>Where <see cref="RememberUtilityPanels"/> comes from: MS2_REMEMBER_UTILITY_PANELS env, res://local.cfg [ui], or player.</summary>
     public static Source SourceOfRememberUtilityPanels()
     {
