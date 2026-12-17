@@ -229,4 +229,129 @@ public class QuickSlotEditTests
         Assert.That((Use(100), Use(101), Use(999)), Is.EqualTo((true, false, false)));
         Assert.That(jobs, Is.EqualTo(new uint[] { 100 }), "only the learnt skill without the charging flag reaches the job cast");
     }
+
+    [Test]
+    public void QuickSlotItemKeyDispatchesFunctionItemsAndChecksGates()
+    {
+        // CKeyTable::FUN_14142bb10 (@0x14142bb10, keytable.cpp:917-1006): gates + bag lookup (uid, else usable id) +
+        // HasFunction -> UseItem, absent -> ugcevent or notice 0xe6; non-function bag item -> None (falls through to skill).
+        Assert.That(QuickSlotEdit.CanRunQuickSlotItemKeys(true, true, false, 2, false), Is.True);
+        Assert.That(QuickSlotEdit.CanRunQuickSlotItemKeys(false, true, false, 2, false), Is.False, "FUN_141431fc0 off");
+        Assert.That(QuickSlotEdit.CanRunQuickSlotItemKeys(true, false, false, 2, false), Is.False, "no player");
+        Assert.That(QuickSlotEdit.CanRunQuickSlotItemKeys(true, true, true, 2, false), Is.False, "cube mode");
+        Assert.That(QuickSlotEdit.CanRunQuickSlotItemKeys(true, true, false, 6, false), Is.False, "camera mode 6");
+        Assert.That(QuickSlotEdit.CanRunQuickSlotItemKeys(true, true, false, 7, false), Is.False, "camera mode 7");
+        Assert.That(QuickSlotEdit.CanRunQuickSlotItemKeys(true, true, false, 2, true), Is.False, "short key");
+
+        var localItems = new Dictionary<int, ItemData>(items)
+        {
+            [32000001] = ItemData.Load(32000001, XElement.Parse("<e><property type=\"14\" slotMax=\"1\"/><function name=\"FishingRod\" parameter=\"32000001\"/></e>")),
+            [35000001] = ItemData.Load(35000001, XElement.Parse("<e><property type=\"15\" slotMax=\"1\"/><function name=\"OpenInstrument\" parameter=\"1\"/></e>")),
+            [20009999] = ItemData.Load(20009999, XElement.Parse("<e><basic stringTag=\"UGCMapOX\"/><property type=\"2\" slotMax=\"1\"/><function name=\"OpenUGCEvent\" parameter=\"ugcevent,1\"/></e>")),
+        };
+        var rod = new EquipItem { Id = 32000001, Uid = 101 };
+        var inst = new EquipItem { Id = 35000001, Uid = 102 };
+        var pot = new EquipItem { Id = 20000002, Uid = 103 };
+        var w = new SlotWorld
+        {
+            HasPc = true,
+            ItemData = id => localItems.GetValueOrDefault(id),
+            Inventory = new[] { rod, inst, pot },
+        };
+
+        // FishingRod by uid and by fallback id when uid is stale
+        Assert.That(QuickSlotEdit.ResolveQuickSlotItemKey(w, 32000001, 101, out var f1, out _), Is.EqualTo(QuickSlotEdit.QuickSlotItemKeyOutcome.UseFunctionItem));
+        Assert.That(f1, Is.SameAs(rod));
+        Assert.That(QuickSlotEdit.ResolveQuickSlotItemKey(w, 32000001, 999, out var f2, out _), Is.EqualTo(QuickSlotEdit.QuickSlotItemKeyOutcome.UseFunctionItem));
+        Assert.That(f2, Is.SameAs(rod));
+        // OpenInstrument by uid
+        Assert.That(QuickSlotEdit.ResolveQuickSlotItemKey(w, 35000001, 102, out var f3, out _), Is.EqualTo(QuickSlotEdit.QuickSlotItemKeyOutcome.UseFunctionItem));
+        Assert.That(f3, Is.SameAs(inst));
+        // Non-function item in bag -> None (falls through to skill cast)
+        Assert.That(QuickSlotEdit.ResolveQuickSlotItemKey(w, 20000002, 103, out var f4, out _), Is.EqualTo(QuickSlotEdit.QuickSlotItemKeyOutcome.None));
+        Assert.That(f4, Is.SameAs(pot));
+        // Absent UGCMapOX ugcevent item -> UgcOxEvent
+        Assert.That(QuickSlotEdit.ResolveQuickSlotItemKey(w, 20009999, 0, out var f5, out var d5), Is.EqualTo(QuickSlotEdit.QuickSlotItemKeyOutcome.UgcOxEvent));
+        Assert.That(f5, Is.Null);
+        Assert.That(d5?.Id, Is.EqualTo(20009999));
+        // Absent rod -> MissingItemNotice (0xe6)
+        var empty = new SlotWorld { HasPc = true, ItemData = w.ItemData, Inventory = Array.Empty<EquipItem>() };
+        Assert.That(QuickSlotEdit.ResolveQuickSlotItemKey(empty, 32000001, 101, out _, out _), Is.EqualTo(QuickSlotEdit.QuickSlotItemKeyOutcome.MissingItemNotice));
+        // Unusable fallback item is skipped by FUN_140a5e2e0 (:663)
+        w.CanUseItem = _ => false;
+        Assert.That(QuickSlotEdit.ResolveQuickSlotItemKey(w, 32000001, 999, out _, out _), Is.EqualTo(QuickSlotEdit.QuickSlotItemKeyOutcome.MissingItemNotice));
+        // Zero allocation steady-state check
+        w.CanUseItem = _ => true;
+        QuickSlotEdit.ResolveQuickSlotItemKey(w, 32000001, 101, out _, out _);
+        long b0 = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 64; i++)
+            QuickSlotEdit.ResolveQuickSlotItemKey(w, 32000001, 101, out _, out _);
+        Assert.That(GC.GetAllocatedBytesForCurrentThread() - b0, Is.EqualTo(0));
+    }
+
+    [Test]
+    public void BoundInventoryControllerUsesFishingRodAndInstrumentWithoutOpenMovie()
+    {
+        // A hotbar key pressed before the inventory movie has ever been opened uses InventoryController with BoundModel.
+        var rodData = ItemData.Load(32000001, XElement.Parse("<e><property type=\"14\" slotMax=\"1\"/><function name=\"FishingRod\" parameter=\"32000001\"/></e>"));
+        var instData = ItemData.Load(35000001, XElement.Parse("<e><property type=\"15\" slotMax=\"1\"/><function name=\"OpenInstrument\" parameter=\"1\"/></e>"));
+        var model = new UiModel(null) { HasLocalPlayer = true };
+        model.Features.Add(0xb);
+        var book = new ItemBook();
+        var view = new InventoryView(book);
+        int sentUses = 0;
+        view.RequestUse = (_, _) => sentUses++;
+        Item fished = null, played = null;
+        var inv = new Hud.InventoryController
+        {
+            BoundModel = model,
+            View = view,
+            SlotWorld = () => new SlotWorld { HasPc = true },
+            ToggleFishing = it => fished = it,
+            OpenInstrument = it => played = it,
+        };
+        var rod = Item.Create(rodData, 1); rod.Uid = 501; rod.Record = new EquipItem { Id = 32000001, Uid = 501, Amount = 1 };
+        var inst = Item.Create(instData, 1); inst.Uid = 502; inst.Record = new EquipItem { Id = 35000001, Uid = 502, Amount = 1 };
+        Assert.That(inv.Host, Is.Null, "no Flash movie host");
+        Assert.That(inv.Use(rod), Is.True);
+        Assert.That(fished, Is.SameAs(rod));
+        Assert.That(inv.Use(inst), Is.True);
+        Assert.That(played, Is.SameAs(inst));
+        Assert.That(sentUses, Is.EqualTo(1), "OpenInstrument sends ItemUse before opening");
+    }
+}
+
+/// <summary>Whole-list check over every FishingRod and OpenInstrument item in KMS and GMS2 data: hotbar keys route through
+/// CKeyTable::FUN_14142bb10 (UseItem) rather than MyPC::vfunc_104 (skill cast).</summary>
+[DataFixture]
+public class QuickSlotToolItemDataTests
+{
+    [Test, GameData]
+    public void EveryFishingRodInstrumentAndFunctionItemRoutesThroughQuickSlotFunctionUse()
+    {
+        var packs = TestData.Packs(DataSets.Dir());
+        var tables = GameTables.Shared(packs, "en");
+        int rodItems = 0, instItems = 0, reactorItems = 0, otherFuncItems = 0;
+        var world = new SlotWorld { HasPc = true, ItemData = id => tables.Items.Get(id) };
+
+        foreach (int id in ItemFunctionSweepTests.ItemIds(packs))
+        {
+            var d = tables.Items.Get(id);
+            if (d == null || !d.HasFunction) continue;
+            var bag = new EquipItem { Id = d.Id, Uid = 10000L + d.Id, Amount = 1 };
+            world.Inventory = new[] { bag };
+            Assert.That(QuickSlotEdit.ResolveQuickSlotItemKey(world, d.Id, bag.Uid, out var found, out _),
+                Is.EqualTo(QuickSlotEdit.QuickSlotItemKeyOutcome.UseFunctionItem), $"item {d.Id} ({d.FunctionName})");
+            Assert.That(found, Is.SameAs(bag), $"item {d.Id}");
+            Assert.That((QuickSlotEdit.KeyItemSkill(world, bag.Uid, out bool refused), refused),
+                Is.EqualTo((0, true)), $"item {d.Id} refused by skill cast path");
+            if (d.FunctionName == "FishingRod") rodItems++;
+            else if (d.FunctionName == "OpenInstrument") instItems++;
+            else if (d.FunctionName == "CreateReactor") reactorItems++;
+            else otherFuncItems++;
+        }
+        Assert.That(rodItems, Is.GreaterThan(0), "data has FishingRod items");
+        Assert.That(instItems, Is.GreaterThan(0), "data has OpenInstrument items");
+        TestContext.Out.WriteLine($"{DataSets.Var}: FishingRod={rodItems}, OpenInstrument={instItems}, CreateReactor={reactorItems}, otherFunc={otherFuncItems}");
+    }
 }

@@ -90,7 +90,7 @@ public partial class HudScene
     bool? CastKey(int dik)
     {
         TweenPressedSlots(dik);
-        if (TryExecuteUgcOxQuickSlotKey(dik)) return true;
+        if (TryExecuteQuickSlotItemKey(dik)) return true;
         int k = KeyRequest(dik, out var r);
         if (k == 0) return null;
         if (k == 1) return false;
@@ -98,6 +98,37 @@ public partial class HudScene
         framePressFrame = Engine.GetProcessFrames();
         if (r != null) RouteOwn(r);
         return true;
+    }
+
+    /// <summary>
+    /// CKeyTable::FUN_14142bb10 (@0x14142bb10, keytable.cpp:917-1006): when a quick-slot key bound to an item is pressed,
+    /// runs UseItem(item, 0) for any function item found in the bag (FishingRod, OpenInstrument, boxes, scrolls, ...),
+    /// UGCMapOX host commands when absent from the bag, or notice 0xe6 when absent. Returns false for empty slots and
+    /// non-function bag items so <see cref="KeyRequest"/> (MyPC::vfunc_104) casts their skill.
+    /// </summary>
+    bool TryExecuteQuickSlotItemKey(int dik)
+    {
+        if (hudModel?.Keys is not { } keys || playerInfo == null || hudModel.Tables == null) return false;
+        int camMode = (field ?? FindField(this))?.CameraModeType ?? 2;
+        if (!QuickSlotEdit.CanRunQuickSlotItemKeys(Ms2.Ui.InputBlock.ActionKeys, hudModel.HasLocalPlayer, CubeModeHoldsPick(), camMode, keys.IsShortKey(dik)))
+            return false;
+        int slotIdx = keys.FindQuickSlotIndexByKey(dik);
+        if (slotIdx < 0) return false;
+        var entry = playerInfo.ShownEntry(slotIdx);
+        if (entry.ItemId == 0) return false;
+        switch (QuickSlotEdit.ResolveQuickSlotItemKey(QuickSlotWorld(), entry.ItemId, entry.ItemUid, out var found, out var data))
+        {
+            case QuickSlotEdit.QuickSlotItemKeyOutcome.UseFunctionItem:
+                UseBagItem(InventoryController.ToItem(found, hudModel.Tables.Items));
+                return true;
+            case QuickSlotEdit.QuickSlotItemKeyOutcome.UgcOxEvent:
+                return ExecuteUgcOxSlotItem(data);
+            case QuickSlotEdit.QuickSlotItemKeyOutcome.MissingItemNotice:
+                SystemNoticeText(Ms2.Ui.Hud.MessageBoxData.Common(QuickSlotEdit.MissingItemNoticeId));
+                return true;
+            default:
+                return false;
+        }
     }
 
     /// <summary>MyPC::vfunc_104's first step for a key just pressed (mypc.cpp:1672-1681): past the cube mode, state 0x2f and

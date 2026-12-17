@@ -276,6 +276,87 @@ public static class QuickSlotEdit
         return d.SkillId;
     }
 
+    /// <summary>FUN_141275260(0xe6, 1, 1) (keytable.cpp:999): the notice when a pressed quick-slot item is absent from the bag.</summary>
+    public const int MissingItemNoticeId = 0xe6;
+
+    /// <summary>What <see cref="ResolveQuickSlotItemKey"/> asks the host to run for a quick-slot item key press.</summary>
+    public enum QuickSlotItemKeyOutcome
+    {
+        /// <summary>Empty slot, unknown item data, or a non-function bag item (falls through to skill cast).</summary>
+        None,
+        /// <summary>CKeyTable::FUN_14142bb10 (keytable.cpp:980-989): item found in the bag and HasFunction -> UseItem(item, 0).</summary>
+        UseFunctionItem,
+        /// <summary>CKeyTable::FUN_14142bb10 (keytable.cpp:991-996): absent from the bag, tag 0xd9 and arg 0 == "ugcevent".</summary>
+        UgcOxEvent,
+        /// <summary>CKeyTable::FUN_14142bb10 (keytable.cpp:997-1000): absent from the bag -> notice 0xe6.</summary>
+        MissingItemNotice,
+    }
+
+    /// <summary>
+    /// CKeyTable::FUN_14142bb10 (@0x14142bb10, client/ms2/keytable.cpp:919-932, :969) entry and per-key gates:
+    /// FUN_141431fc0 (<paramref name="actionKeys"/>), local player present, not in cube mode, camera mode not 6 or 7,
+    /// and the key is not a dialog short key (<paramref name="isShortKey"/>). Zero allocations.
+    /// </summary>
+    public static bool CanRunQuickSlotItemKeys(bool actionKeys, bool hasPlayer, bool inCubeMode, int cameraMode, bool isShortKey) =>
+        actionKeys && hasPlayer && !inCubeMode && cameraMode is not (6 or 7) && !isShortKey;
+
+    /// <summary>
+    /// CKeyTable::FUN_14142bb10 (@0x14142bb10, client/ms2/keytable.cpp:971-1002) for a pressed quick slot holding
+    /// <paramref name="itemId"/> / <paramref name="itemUid"/>: looks up by uid (Unk_Inventory::FindItemByUid, :977),
+    /// else first usable item of <paramref name="itemId"/> in the bag (Unk_Inventory::FUN_140a5e2e0 @0x140a5e2e0,
+    /// inventory.cpp:650-668, checking PC::CanUseItem). A found item with <see cref="ItemData.HasFunction"/> gives
+    /// <see cref="QuickSlotItemKeyOutcome.UseFunctionItem"/> (UseItem(item, 0)); a found non-function item gives
+    /// <see cref="QuickSlotItemKeyOutcome.None"/> so MyPC::vfunc_104 can cast its skill; an absent item gives
+    /// <see cref="QuickSlotItemKeyOutcome.UgcOxEvent"/> for tag 0xd9 with arg0 "ugcevent" else
+    /// <see cref="QuickSlotItemKeyOutcome.MissingItemNotice"/> (0xe6). Zero allocations.
+    /// </summary>
+    public static QuickSlotItemKeyOutcome ResolveQuickSlotItemKey(SlotWorld w, int itemId, long itemUid,
+        out EquipItem found, out Items.ItemData data)
+    {
+        found = null;
+        data = null;
+        if (w == null || !w.HasPc || itemId == 0) return QuickSlotItemKeyOutcome.None;
+        data = w.ItemData(itemId);
+        if (data == null) return QuickSlotItemKeyOutcome.None;
+        if (w.Inventory is IReadOnlyList<EquipItem> list)
+        {
+            if (itemUid != 0)
+            {
+                for (int i = 0; i < list.Count; i++)
+                {
+                    var it = list[i];
+                    if (it != null && it.Uid == itemUid) { found = it; break; }
+                }
+            }
+            if (found == null)
+            {
+                for (int i = 0; i < list.Count; i++)
+                {
+                    var it = list[i];
+                    if (it != null && it.Id == itemId && w.CanUse(it)) { found = it; break; }
+                }
+            }
+        }
+        else if (w.Inventory != null)
+        {
+            if (itemUid != 0)
+            {
+                foreach (var it in w.Inventory)
+                    if (it != null && it.Uid == itemUid) { found = it; break; }
+            }
+            if (found == null)
+            {
+                foreach (var it in w.Inventory)
+                    if (it != null && it.Id == itemId && w.CanUse(it)) { found = it; break; }
+            }
+        }
+        if (found != null)
+            return data.HasFunction ? QuickSlotItemKeyOutcome.UseFunctionItem : QuickSlotItemKeyOutcome.None;
+        if (data.IsUgcMapOX && data.FunctionArgs.Count > 0 && string.Equals(data.FunctionArgs[0], "ugcevent", StringComparison.Ordinal))
+            return QuickSlotItemKeyOutcome.UgcOxEvent;
+        return QuickSlotItemKeyOutcome.MissingItemNotice;
+    }
+
     /// <summary>The first bag item that matches (Unk_Inventory's lookups walk the bag; the first match is kept).</summary>
     /// <summary>
     /// Unk_Inventory::FindItemBySkillId(skill, 0) (inventory.cpp:570) as FUN_140a62d30 (inventory.cpp:1313) asks it: the first bag

@@ -67,6 +67,10 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
 
     /// <summary>The inventory the dialog shows.</summary>
     public InventoryView View;
+    /// <summary>Model used by <see cref="Use"/> and box confirmations before the inventory movie has ever been opened.</summary>
+    public UiModel BoundModel;
+    new UiModel Model => Host?.Model ?? BoundModel;
+    new PlayerState Pc => Model?.Player;
     /// <summary>FUN_140a66510 / FUN_140a66750: a tab's base slot count and its expand maximum (<see cref="BagSlots"/>).</summary>
     public Func<int, int> BaseSlots = _ => BagSlots.Default, MaxSlots = _ => BagSlots.Default;
     /// <summary>The local player's record (MyPC): its equipment answers the hover's compare and "equipped" line; null: no
