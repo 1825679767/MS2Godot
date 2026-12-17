@@ -94,6 +94,34 @@ public class UltrawideStageSizeTests
         Assert.That(ours, Is.EqualTo(movie), $"{w}x{h}");
     }
 
+    /// <summary>16:9, 16:10 and 4:3 on a page without a screen fade: the whole talk movie (entity, bars, script panel, its
+    /// buttons) lies where setStageSize alone puts it. The fade fit only moves the empty fade layer, which a fade page fills.</summary>
+    [Test]
+    [GameData]
+    public void TalkLayoutIsTheMoviesOnAPageWithoutAFadeBelowTwoToOne([Values(0, 1, 2, 3)] int size)
+    {
+        var (w, h) = Sizes[size];
+        var (f, sw, sh) = Window(w, h);
+        RectD[] Parts(UiHost host)
+        {
+            var container = host.Get(host.Entity, "m_container");
+            Assert.That(Rt.ToNumber(host.Get(host.Get(container, "m_screenEffect"), "numChildren")), Is.EqualTo(0), "no fade on the page");
+            var script = host.Invoke(container, "getChildByName", "m_script");
+            return new[] { Bounds(host.Entity), Bounds(Bar(host, "m_upperCut")), Bounds(Bar(host, "m_lowerCut")), Bounds(script),
+                Bounds(host.Get(script, "m_buttons")) };
+        }
+        // ours: the controller's layout (align, setStageSize, then the bar and fade fits)
+        var t = Talk(w, h, f);
+        var (ours, _) = Open(t, sw, sh);
+        t.Layout(sw, sh);
+        // the movie's: a second talk laid out by align and setStageSize alone, the same number of times (the movie's own
+        // setStageSize moves the talk's page art again on every call, so both sides take exactly one)
+        var (movie, _) = Open(Talk(w, h, f), sw, sh);
+        movie.Align(movie.Entity, 5, 0, 0);
+        movie.Invoke("setStageSize", w, h, (double)f);
+        Assert.That(Parts(ours), Is.EqualTo(Parts(movie)), $"{w}x{h}");
+    }
+
     /// <summary>A page's screen fade (setData "mask_black" fadeout) covers the whole stage at every window shape, also after
     /// a second layout (a resize).</summary>
     [Test]
