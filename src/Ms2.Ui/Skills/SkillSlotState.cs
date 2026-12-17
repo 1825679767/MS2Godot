@@ -235,7 +235,7 @@ public static class CastGate
         uint id = level.Skill.Id;
         uint bas = w.OutputSkill(id);
         if (bas != 0 && bas != id && w.Jobs?.LevelData(bas) is { } other) level = other;
-        int why = Condition(w, level.Skill, id, itemUid);
+        int why = Condition(w, level.Skill, id, itemUid, level.Level);
         return why != 0 ? why : Cost(w, level, castAllowed);
     }
 
@@ -251,7 +251,7 @@ public static class CastGate
         bool recharge = skill.RechargeMaxCount > 0;
         if ((!recharge && cool > 0f) || (recharge && w.RechargeRemain(skill) == 0))
         {
-            if (skill.Condition.UseCoolDownShowUI) return w.CooldownRemain(skill.Id, 1) > 0f ? 2 : 0x22;
+            if (lv.Condition.UseCoolDownShowUI) return w.CooldownRemain(skill.Id, 1) > 0f ? 2 : 0x22;
             if (!castAllowed) return 0x23;
         }
         return 0;
@@ -279,10 +279,10 @@ public static class CastGate
     /// FUN_14176a8c0 (:3150): the skill's conditions. <paramref name="requestSkill"/> is the request's skill (m_nSkillId), whose
     /// learnt rank is checked; <paramref name="itemUid"/> its item (m_n40), 0 from a quick slot.
     /// </summary>
-    public static int Condition(SlotWorld w, SkillData d, uint requestSkill, long itemUid)
+    public static int Condition(SlotWorld w, SkillData d, uint requestSkill, long itemUid, ushort skillLevel = 0)
     {
         if (w.Field is not { } map) return 0xd;
-        var c = d.Condition;
+        var c = skillLevel != 0 ? d.ConditionAt(skillLevel) : d.Condition;
         if (d.ActionKind == 0x1e)
         {
             // :3156-3189: the glide id of the request's item (m_n40, FindItemByUid's CItemData::GetGlideItemId; a quick slot

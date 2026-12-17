@@ -68,4 +68,30 @@ public class RcG07SkillBeginConditionTests
         var b = SkillData.Load(both, Rows, gms2Row: true);
         Assert.That((b.Weapons.Single(), b.Condition.OnlyShadowWorld, b.Condition.OnlyFlyableMap), Is.EqualTo((new SkillWeapon(0, 40), true, false)));
     }
+
+    [Test]
+    [GameData("gms2")]
+    public void TheGms2PerLevelAllowBattleRidingStateIsCheckedPerLevel()
+    {
+        using var packs = new PackSet(DataSets.Dir());
+        var tables = GameTables.Shared(packs, "en").Skills.Skills;
+        var w = new SlotWorld
+        {
+            Field = new SlotField { Id = 2000001 },
+            IsBattleRiding = true,
+            Hp = 100,
+            Sp = 1000,
+            Ep = 1000,
+        };
+        var s304 = tables.GetSkillData(50101304);
+        Assert.That(s304, Is.Not.Null);
+        Assert.That(CastGate.Why(w, s304.GetLevelData(1), castAllowed: true), Is.EqualTo(0x19), "50101304 lv 1 disallows battle riding");
+        Assert.That(CastGate.Why(w, s304.GetLevelData(3), castAllowed: true), Is.Not.EqualTo(0x19), "50101304 lv 3 allows battle riding");
+        Assert.That(CastGate.Why(w, s304.GetLevelData(4), castAllowed: true), Is.EqualTo(0x19), "50101304 lv 4 disallows battle riding");
+
+        var s315 = tables.GetSkillData(50101315);
+        Assert.That(s315, Is.Not.Null);
+        Assert.That(CastGate.Why(w, s315.GetLevelData(1), castAllowed: true), Is.Not.EqualTo(0x19), "50101315 lv 1 allows battle riding");
+        Assert.That(CastGate.Why(w, s315.GetLevelData(2), castAllowed: true), Is.EqualTo(0x19), "50101315 lv 2 disallows battle riding");
+    }
 }
