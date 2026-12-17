@@ -63,10 +63,12 @@ public partial class Player
     /// <summary>
     /// MyPC::vfunc_121 case 0x12 (@0x14152c670, mypc.cpp:3522-3528): RideOffActionAutoClimb follow-up after
     /// ResponseRide mode 1: if FUN_14165b500(1) finds a climbable cube wall ahead, snap onto it and enter StateClimb.
+    /// Dead: PCBase::FUN_1416788d0 (pcbase.cpp:4095-4114) reaches vfunc_102, which refuses while IsDead, so no StateClimb;
+    /// ours refuses before the snap so the body keeps its place, yaw, velocity and state.
     /// </summary>
     public bool TryAutoClimbAfterRideOff()
     {
-        if (!CheckClimb || Mount != null || !SnapToWall()) return false;
+        if (DeadFlag || !CheckClimb || Mount != null || !SnapToWall()) return false;
         climbSkill = ClimbSkillId; climbEp = 0;
         Enter(MoveState.Climb);
         ClimbEnter(ClimbSub.TakeUp);
@@ -96,11 +98,12 @@ public partial class Player
     /// The client snaps inside the gate, before MyPC::FUN_141527650 reads the field's checkClimb (mypc.cpp:1940-1941), so in a field
     /// with checkClimb 0 a refused cast still moves the pc (on an edge: off the cube top, then a fall). Ours snaps only once the
     /// whole gate passed (the caller's <c>StateSkillAllowed</c>); a refused cast leaves the pc where it was.
+    /// Dead: the state entry refuses while IsDead (PC::vfunc_124 in PC::vfunc_59, pc.cpp:1189-1205), so ours refuses before the snap.
     /// </summary>
-    /// <returns>false (nothing changed) when neither test passes here.</returns>
+    /// <returns>false (nothing changed) when dead or when neither test passes here.</returns>
     public bool StartClimbSkill(int skill = ClimbSkillId, long ep = 0)
     {
-        if (!ClimbWallAhead(true) && !ClimbDownEdge(true)) return false;
+        if (DeadFlag || (!ClimbWallAhead(true) && !ClimbDownEdge(true))) return false;
         climbSkill = skill; climbEp = ep;
         Enter(MoveState.Climb);
         ClimbEnter(ClimbWallAhead(true) ? ClimbSub.TakeUp : ClimbSub.TakeDown);

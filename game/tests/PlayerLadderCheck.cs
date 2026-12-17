@@ -307,6 +307,38 @@ public partial class PlayerLadderCheck : Node3D
         bool climbed = (bool)climb.Invoke(pc, null);
         Expect(!climbed, "dead before the wall: the climb returned true");
         Held("wall hit in the air", air, airYaw);
+        // the ride-off auto climb (ResponseRide mode 1, mypc.cpp:3522-3528) and the climb skill's entry refuse too
+        // (FUN_1416788d0 -> vfunc_102 refuses while IsDead, pcbase.cpp:4095-4114): nothing of the climb state is touched
+        var kVelField = typeof(Player).GetField("kVel", F);
+        var skillField = typeof(Player).GetField("climbSkill", F);
+        var epField = typeof(Player).GetField("climbEp", F);
+        var inputTField = typeof(Player).GetField("climbInputT", F);
+        var hangTField = typeof(Player).GetField("climbHangT", F);
+        foreach (var (what, call) in new (string, System.Func<bool>)[]
+            { ("ride-off auto climb", pc.TryAutoClimbAfterRideOff), ("climb skill entry", () => pc.StartClimbSkill(Player.ClimbSkillId, 7)) })
+        {
+            var vel = new Vector3(0, -3, 0);
+            var kv = new Vector3(1, 0, 2);
+            pc.Velocity = vel;
+            kVelField.SetValue(pc, kv);
+            skillField.SetValue(pc, -1);
+            epField.SetValue(pc, -1L);
+            inputTField.SetValue(pc, 0.25f);
+            hangTField.SetValue(pc, 0.5f);
+            string sub0 = Csub;
+            bool went = call();
+            Expect(!went, $"dead before the wall, {what}: returned true");
+            Held($"{what} before the wall", air, airYaw);
+            Expect(pc.Velocity == vel && (Vector3)kVelField.GetValue(pc) == kv && (int)skillField.GetValue(pc) == -1
+                    && (long)epField.GetValue(pc) == -1L && (float)inputTField.GetValue(pc) == 0.25f
+                    && (float)hangTField.GetValue(pc) == 0.5f && Csub == sub0,
+                $"dead before the wall, {what}: velocity {pc.Velocity} kVel {kVelField.GetValue(pc)} skill {skillField.GetValue(pc)} ep {epField.GetValue(pc)} "
+                + $"inputT {inputTField.GetValue(pc)} hangT {hangTField.GetValue(pc)} sub {Csub} (was {sub0}), want unchanged");
+            pc.Velocity = Vector3.Zero;
+            kVelField.SetValue(pc, Vector3.Zero);
+            skillField.SetValue(pc, Player.ClimbSkillId);
+            epField.SetValue(pc, 0L);
+        }
         Steps(60);
         Expect(pc.State == Player.MoveState.Fall && new Vector2(pc.GlobalPosition.X - air.X, pc.GlobalPosition.Z - air.Z).Length() < 0.01f,
             $"dead before the wall: {pc.State} at {pc.GlobalPosition} after 1 s, want the fall straight down from {air}");
