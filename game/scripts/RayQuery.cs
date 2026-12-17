@@ -95,30 +95,81 @@ sealed class RayQuery
     }
 
     /// <summary>
+    /// <see cref="Nearest"/> straight down from <paramref name="from"/> for <paramref name="len"/> (0 = unlimited,
+    /// <see cref="Movement.MoveConfig.UnlimitedRay"/>), without the engine's near-origin blind zone: the stand-in for
+    /// CPhysXHelper::CastRay's down casts (physxhelper.cpp:187-234, NxScene::raycastAllShapes; m_maxDist 0 reads as FLT_MAX at
+    /// :200-201), which hit a triangle at any distance from the origin, a face through the origin too. Allocates nothing.
+    /// See <see cref="CastDownSplit"/>.
+    /// </summary>
+    public Hit? NearestDown(PhysicsDirectSpaceState3D space, Vector3 from, float len, Rid self, uint groups)
+    {
+        var c = new NearestCast(this, space, self, groups);
+        return CastDownSplit(ref c, from, len > 0f ? len : Movement.MoveConfig.UnlimitedRay, out var hit) ? hit : null;
+    }
+
+    /// <summary>One straight cast of a <see cref="CastDownSplit"/> stage: the nearest hit on the segment, or false.</summary>
+    public interface ISegmentCast
+    {
+        bool Cast(Vector3 from, Vector3 to, out Hit hit);
+    }
+
+    readonly struct NearestCast : ISegmentCast
+    {
+        readonly RayQuery q;
+        readonly PhysicsDirectSpaceState3D space;
+        readonly Rid self;
+        readonly uint groups;
+
+        public NearestCast(RayQuery q, PhysicsDirectSpaceState3D space, Rid self, uint groups)
+        {
+            this.q = q; this.space = space; this.self = self; this.groups = groups;
+        }
+
+        public bool Cast(Vector3 from, Vector3 to, out Hit hit)
+        {
+            if (q.Nearest(space, from, to, self, groups) is { } h) { hit = h; return true; }
+            hit = default;
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// A down cast of <paramref name="len"/> from <paramref name="from"/> in stages, so it hits what CPhysXHelper::CastRay
+    /// hits (raycastAllShapes from t = 0). GodotPhysics3D takes a triangle hit only at t &gt; CMP_EPSILON (1e-5 of the
+    /// segment: Geometry3D::segment_intersects_triangle via GodotFaceShape3D::intersect_segment) and d &gt; 0
+    /// (GodotConcavePolygonShape3D::_cull_segment), so one ray of 1,000,000 passes through every mesh face within 10 of its
+    /// origin (1 on a ray of 100,000), a face through the origin too; a box has no such zone. The stages
+    /// (<see cref="Ms2.Formats.World.SpawnGroundSnap"/>'s constants): a near ray of up to 200 from 0.05 above the origin
+    /// (zone 0.002), whose hit counts when it is not above the origin (a face in the lift is cast again from the origin
+    /// itself); then the rest from 150 below the origin (its zone of up to 10 lies inside the near ray's 200). Nothing
+    /// allocates for a struct <typeparamref name="T"/>.
+    /// </summary>
+    public static bool CastDownSplit<T>(ref T caster, Vector3 from, float len, out Hit hit) where T : struct, ISegmentCast
+    {
+        float near = System.MathF.Min(len, Ms2.Formats.World.SpawnGroundSnap.NearRayLength);
+        var nearTo = from + Vector3.Down * near;
+        if (caster.Cast(from + Vector3.Up * Ms2.Formats.World.SpawnGroundSnap.SurfaceRayEps, nearTo, out hit))
+        {
+            if (Ms2.Formats.World.SpawnGroundSnap.IsAtOrBelowOrigin(from.Y, hit.Position.Y)) return true;
+            if (caster.Cast(from, nearTo, out hit)) return true;
+        }
+        if (len <= near) { hit = default; return false; }
+        return caster.Cast(from + Vector3.Down * (near - Ms2.Formats.World.SpawnGroundSnap.NearRayOverlap), from + Vector3.Down * len, out hit);
+    }
+
+    // CastDownUnlimited's query, main thread only: its mask is set per call
+    static RayQuery unlimited;
+
+    /// <summary>
     /// Unlimited-length downward stand-in for CPhysXHelper::RayCastFixedDirection (physxhelper.cpp:451-470 -> CastRay,
-    /// physxhelper.cpp:187-234, NxScene::raycastAllShapes with fMaxDist = FLT_MAX).
-    /// Closes the GodotPhysics3D triangle-ray blind zone (Geometry3D::segment_intersects_triangle via
-    /// GodotFaceShape3D::intersect_segment requires t &gt; CMP_EPSILON = 1e-5 of segment length, 10 units on a 1,000,000-unit
-    /// ray, and GodotConcavePolygonShape3D::_cull_segment requires d &gt; 0, rejecting coplanar t = 0 hits) by casting a
-    /// lifted near ray first and falling back to the far ray with overlap.
-    /// Main thread only.
+    /// physxhelper.cpp:187-234, NxScene::raycastAllShapes with fMaxDist = FLT_MAX) for a caller with no query of its own:
+    /// <see cref="NearestDown"/> on one shared query, nothing excluded. Main thread only.
     /// </summary>
     public static Hit? CastDownUnlimited(PhysicsDirectSpaceState3D space, Vector3 from, uint groups)
     {
-        using var q = new PhysicsRayQueryParameters3D { CollisionMask = groups, HitBackFaces = false };
-        q.From = from + Vector3.Up * Ms2.Formats.World.SpawnGroundSnap.SurfaceRayEps;
-        q.To = from + Vector3.Down * Ms2.Formats.World.SpawnGroundSnap.NearRayLength;
-        if (Cast(space, q, out var hit, out _))
-        {
-            if (Ms2.Formats.World.SpawnGroundSnap.IsAtOrBelowOrigin(from.Y, hit.Position.Y))
-                return hit;
-            q.From = from;
-            if (Cast(space, q, out hit, out _))
-                return hit;
-        }
-        q.From = from + Vector3.Down * (Ms2.Formats.World.SpawnGroundSnap.NearRayLength - Ms2.Formats.World.SpawnGroundSnap.NearRayOverlap);
-        q.To = from + Vector3.Down * Movement.MoveConfig.UnlimitedRay;
-        return Cast(space, q, out hit, out _) ? hit : null;
+        unlimited ??= CastRay();
+        unlimited.query.CollisionMask = groups;
+        return unlimited.NearestDown(space, from, 0f, default, groups);
     }
 }
 

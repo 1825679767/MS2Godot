@@ -220,6 +220,12 @@ public partial class Player
             ? (hit.Position, hit.Normal) : null;
     }
 
+    /// <summary><see cref="Ray"/> straight down for <paramref name="len"/> (0 = unlimited) through
+    /// <see cref="RayQuery.NearestDown"/>: it also hits a mesh face within the engine's near-origin blind zone, which the
+    /// client's CastRay hits (physxhelper.cpp:187-234).</summary>
+    (Vector3 pos, Vector3 normal)? RayDown(Vector3 from, float len, uint groups) =>
+        rayQ.NearestDown(GetWorld3D().DirectSpaceState, from, len, GetRid(), groups) is { } hit ? (hit.Position, hit.Normal) : null;
+
     /// <summary><see cref="Ray"/>'s nearest hit as the collider and its shape index (Unk_RayCastInfo's entity comes from it).</summary>
     (GodotObject collider, int shape)? RayHit(Vector3 from, Vector3 dir, float len, uint groups)
     {
