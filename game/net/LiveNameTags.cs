@@ -38,6 +38,7 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
         public bool BuffHidden;                       // its buff list's IsHidden (FUN_141674bc0)
         public long CharacterId; public bool Self;    // players
         public bool Foe;                              // players: the local player's vfunc_122 on it this frame (colour and DisplayEnemyName)
+        public bool NameOn = true;                    // players: visibleName (m_78) last applied to m_name, m_guild and m_bgSkin
         public int ObjectId;                          // players: the FieldAddUser object id
         public Color Color;
         public string Title = "", Name = "", GuildName = "";   // players: the title prefix ("{title} "), PC::vfunc_77's name, and guild name
@@ -426,7 +427,28 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
     void Symbol(Tag t)
     {
         SymbolLine(t);
+        SetSkinLine(t);
+    }
+
+    /// <summary>setSkin (uinametag.gfx): the skin built, then m_bgSkin.visible = visibleName (<see cref="Tag.NameOn"/>).</summary>
+    void SetSkinLine(Tag t)
+    {
         t.SkinLine.Set(t.Node, movie, u, t.Skin);
+        if (!t.NameOn) t.Node.SetNamedVisible("m_bgSkin", false);
+    }
+
+    /// <summary>
+    /// NameTag.setData's visibleName (uinametag.gfx): m_name and m_guild follow it, and setSkin sets m_bgSkin by it (the skin's
+    /// m_bg stays hidden without a skin). FUN_141a60b90 (uinametag.cpp:594-603) marks the entity dirty only when the flag
+    /// changes, so the clips are set on a change alone.
+    /// </summary>
+    static void ApplyName(Tag t, bool on)
+    {
+        if (t.NameOn == on) return;
+        t.NameOn = on;
+        t.Node.SetNamedVisible("m_name", on);
+        t.Node.SetNamedVisible("m_guild", on);
+        t.Node.SetNamedVisible("m_bgSkin", on && t.Skin.Length > 0);
     }
 
     /// <summary>
@@ -437,7 +459,7 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
     {
         if (root == null || !tags.TryGetValue(root, out var t) || t.Row != null) return false;
         t.Skin = skin ?? "";
-        t.SkinLine.Set(t.Node, movie, u, t.Skin);
+        SetSkinLine(t);
         return true;
     }
 
@@ -482,7 +504,7 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
             : Ms2.Formats.Options.StreamerMode.NameTagPlayer(t.Name, t.Self, sm);
         string prefix = Ms2.Formats.Options.StreamerMode.NameTagTitlePrefix(t.Title, sm);
         if (t.Node.FindClip("m_name") is { } clip) NpcPresence.SetLabel(clip, prefix + name, null, t.Color);
-        if (t.Skin.Length > 0) t.SkinLine.Set(t.Node, movie, u, t.Skin);      // setData ends with setSkin: the width follows the name
+        if (t.Skin.Length > 0) SetSkinLine(t);      // setData ends with setSkin: the width follows the name
     }
 
     /// <summary>
@@ -536,14 +558,17 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
         if (root != null && tags.Remove(root, out var t)) t.Node.QueueFree();
     }
 
-    /// <summary>UINameTag::Entity::FUN_141a60920: the game option that shows the tag (all on without the option store); a player
-    /// the local player's vfunc_122 finds hostile this frame (<see cref="Tag.Foe"/>) by DisplayEnemyName (<see cref="Ms2.Ui.Hud.PcNameTagRules.NameShown"/>).</summary>
+    /// <summary>UINameTag::Entity::FUN_141a60920: the game option that shows the tag (all on without the option store). A player's
+    /// name line follows its name option, a player the local player's vfunc_122 finds hostile this frame (<see cref="Tag.Foe"/>) by
+    /// DisplayEnemyName (<see cref="Ms2.Ui.Hud.PcNameTagRules.NameShown"/>, <see cref="ApplyName"/>); the tag stays while the name
+    /// or DisplayPlayerSymbol is on (<see cref="Ms2.Ui.Hud.PcNameTagRules.TagShown"/>).</summary>
     static bool Shown(Tag t)
     {
         if (t.Row != null) return NpcPresence.NameShown(t.Row);
         var status = GameOptions.Current?.StatusOption;
-        if (status == null) return true;
-        return Ms2.Ui.Hud.PcNameTagRules.NameShown(t.Self, t.Foe, status);
+        if (status == null) { ApplyName(t, true); return true; }
+        ApplyName(t, Ms2.Ui.Hud.PcNameTagRules.NameShown(t.Self, t.Foe, status));
+        return Ms2.Ui.Hud.PcNameTagRules.TagShown(t.Self, t.Foe, status);
     }
 
     /// <summary>UIHudEntity::Entity::vfunc_8's state, culled and buff tests (uihudentity.cpp:185-214): an npc's tag by its buff

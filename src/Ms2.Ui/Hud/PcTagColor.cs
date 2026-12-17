@@ -47,4 +47,13 @@ public static class PcNameTagRules
     /// </summary>
     public static bool NameShown(bool self, bool hostile, Ms2.Formats.Options.GameOption.Status status) =>
         self ? status.DisplayMyName : hostile ? status.DisplayEnemyName : status.DisplayFriendlyName;
+
+    /// <summary>
+    /// Whether a player's tag entity is shown (FUN_141a60920's return, uinametag.cpp:566 and :578): FUN_141a60b90 (:594-603) keeps
+    /// visibleSymbol = DisplayPlayerSymbol (m_1) in m_7c and visibleName = <see cref="NameShown"/> in m_78, and the tag shows while
+    /// either is on. With the name off and the symbol on, NameTag.setData (uinametag.gfx) hides only m_name and m_guild, and setSkin
+    /// m_bgSkin, so the symbol (insignia, field property 5 or PvP team mark) stays above the player.
+    /// </summary>
+    public static bool TagShown(bool self, bool hostile, Ms2.Formats.Options.GameOption.Status status) =>
+        NameShown(self, hostile, status) || status.DisplayPlayerSymbol;
 }
