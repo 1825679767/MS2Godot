@@ -44,7 +44,7 @@ public static class MoveInput
     public static Func<long, bool?> ActionKeyDown
     {
         get => actionKeyDown;
-        set { actionKeyDown = value; keyOrder.Clear(); }
+        set { actionKeyDown = value; ClearKeyOrder(); }
     }
 
     static bool DefaultKeyDown(long action)
@@ -66,10 +66,10 @@ public static class MoveInput
     /// <summary>The window focus mirror for WM_ACTIVATE (windowservice.cpp:793-843, g_bAppActive): updated by HudScene on
     /// ApplicationFocusIn/Out and WMWindowFocusIn/Out, combined with <see cref="Ms2.Formats.Options.SoundMix.AppActive"/>.
     /// Losing focus clears any stored opposite-key order immediately even if no <see cref="Read"/> runs while unfocused.</summary>
-    internal static bool WindowFocused { get => windowFocused; set { windowFocused = value; if (!value) keyOrder.Clear(); } }
+    internal static bool WindowFocused { get => windowFocused; set { windowFocused = value; if (!value) ClearKeyOrder(); } }
 
     /// <summary>Clears any stored opposite-key press order (called on key-preset swaps, focus loss, or pad handoff).</summary>
-    public static void ClearKeyOrder() => keyOrder.Clear();
+    public static void ClearKeyOrder() { keyOrder.Clear(); guideKeyOrder.Clear(); }
 
     /// <summary>g_bAppActive: true while the application and main window have focus. MS2InputService::IsKeyDownGated,
     /// WasKeyPressedGated, WasKeyReleasedGated, IsMouseButtonDown and GetLeftStickMoveDir (ms2inputservice.cpp:236, :265,
@@ -131,30 +131,32 @@ public static class MoveInput
     /// (FUN_1416840c0) and the input block (FUN_141683ef0) let it through; GetMoveDirection (@0x141683290, :313-338) asks for the eight move actions
     /// 0x30d41-0x30d48. The jump key is not read through it. The other users of IsActionKeyDown: the get key (0x493e3) and the attack key (0x49401) are held state in the HUD (TrackPickupKey), the camera zoom actions (300008, 300009) are polled each frame (HudScene.TickCameraZoomKeys). STILL-OPEN: the console and RPG camera modes' zoom reads (consolecameramode.cpp:142, rpgcameramode.cpp:145), whose camera modes are not ported.
     /// </summary>
-    public static State Read() => Read(Blocked());
+    public static State Read() => Read(Blocked(), ref keyOrder);
 
     /// <summary>The own construction guide's read (CConstructionGuideObject's Unk_PCMove, read by its StateFloat): the same keys
     /// through its owner's gate (<see cref="GuideBlocked"/>).</summary>
-    public static State ReadGuide() => Read(GuideBlocked());
+    public static State ReadGuide() => Read(GuideBlocked(), ref guideKeyOrder);
 
-    static State Read(bool blocked)
+    static State Read(bool blocked, ref OppositeMoveKeys order)
     {
-        var s = ReadKeys(blocked);
+        var s = ReadKeys(blocked, ref order);
         if (s.Move != Vector2.Zero && IsAppActive) Ms2.Net.WorldIdleTimer.Current?.ResetIdleTimer();
         return s;
     }
 
-    /// <summary>The opposite move keys' press order (<see cref="OppositeMoveKeys"/>), kept across reads.</summary>
-    static OppositeMoveKeys keyOrder;
+    /// <summary>The opposite move keys' press order (<see cref="OppositeMoveKeys"/>), kept across reads: one per reader, the own
+    /// pc's (<see cref="Read"/>) and the construction guide's (<see cref="ReadGuide"/>), as each has its own Unk_PCMove. In cube
+    /// mode 1 the pc's read is blocked and forgets its order each frame while the guide's read keeps its own.</summary>
+    static OppositeMoveKeys keyOrder, guideKeyOrder;
 
-    static State ReadKeys(bool blocked)
+    static State ReadKeys(bool blocked, ref OppositeMoveKeys order)
     {
         var s = new State();
-        if (!IsAppActive || blocked) { keyOrder.Clear(); return s; }
+        if (!IsAppActive || blocked) { order.Clear(); return s; }
         s.Crawl = ActionDown(CrawlAction);   // DefaultKey.xml binds it to period (keyCode 52), the pad to nothing
-        if (PadPoll.Enabled && ReadPad(ref s)) { keyOrder.Clear(); return Hold(s); }
+        if (PadPoll.Enabled && ReadPad(ref s)) { order.Clear(); return Hold(s); }
         // Unk_PCMove::GetMoveDirection: left wins over right, up over down; the option lets the newer key win instead
-        var (x, y) = KeyTable.MoveDirection(ActionDown, ref keyOrder, Settings.OppositeKeysLastWins);
+        var (x, y) = KeyTable.MoveDirection(ActionDown, ref order, Settings.OppositeKeysLastWins);
         s.Move = new Vector2(x, y);
         s.Jump = ActionDown(JumpAction) || (PadPoll.Enabled && PadJump(PadInput.Shared));
         s.Walk = ActionDown(KeyTable.WalkAction);

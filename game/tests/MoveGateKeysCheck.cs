@@ -11,6 +11,8 @@ namespace Ms2Godot.Tests;
 /// on the own player's key and click reads (Ms2.Ui.InputBlock):
 /// - with the jump key (C) held the body jumps; in cube mode 1 (:513-514, PC::FUN_1416596d0) it does not, while the
 ///   construction guide's read (MoveInput.ReadGuide) still gets the key;
+/// - in cube mode 1 with "opposite keys: last pressed wins" on, the guide's read keeps its own key order: left held, then
+///   right pressed, the guide goes right while the own pc's blocked read forgets its order each frame;
 /// - a click move walks the body; under a stun (m_ready 0) FUN_141683900 (:428-430) gives it no direction and the body
 ///   stays put;
 /// - the arcade's input off (OnPlayArcade mode 14, scenestategame.cpp:8292-8304) stops a walking body and holds it with the
@@ -91,6 +93,24 @@ public partial class MoveGateKeysCheck : Node3D
         Expect(!MoveInput.Read().Jump, "cube mode 1: the own key read gets the jump key");
         Expect(MoveInput.ReadGuide().Jump, "cube mode 1: the construction guide's read misses the jump key");
         Key(Godot.Key.C, false);
+        bool keepLastWins = Settings.OppositeKeysLastWins;
+        Settings.OppositeKeysLastWins = true;
+        try
+        {
+            // the frame's order: Player.Step's Read, then LiveSession.OwnGuideMove's ReadGuide
+            Key(Godot.Key.Left, true);
+            MoveInput.Read(); MoveInput.ReadGuide();
+            Key(Godot.Key.Right, true);
+            MoveInput.Read();
+            var guide = MoveInput.ReadGuide();
+            Expect(guide.Move.X > 0, $"cube mode 1, last pressed wins: left held, right pressed, the guide reads x {guide.Move.X}");
+        }
+        finally
+        {
+            Settings.OppositeKeysLastWins = keepLastWins;
+            Key(Godot.Key.Left, false);
+            Key(Godot.Key.Right, false);
+        }
         pc.Craft = default;
         Steps(5);
     }
