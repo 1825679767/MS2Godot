@@ -362,6 +362,8 @@ public class PhysXChainTests
         Assert.That(Closure("GameObject"), Does.Not.Contain("PhysXProp"), "field actors");
         Assert.That(Closure("MS2EquipItem"), Does.Contain("PhysXProp"), "worn items");
         Assert.That(Closure("MS2MannequinEquipItem"), Does.Contain("PhysXProp"), "mannequin items");
+        Assert.That(flats.Get("MS2EquipItemNoPhysX"), Is.Not.Null);
+        Assert.That(Closure("MS2EquipItemNoPhysX"), Does.Not.Contain("PhysXProp"), "remote PC worn items when ShowPhysx is off");
 
         // The npc nifs do hold chains (11000041_warrior has one of four bodies): the rule above is what keeps them still.
         const string NpcArchive = "Resource/Model/Npc";
@@ -369,6 +371,17 @@ public class PhysXChainTests
             && packs.Read(NpcArchive, e).AsSpan().IndexOf("NiPhysXD6JointDesc"u8) >= 0);
         TestContext.Out.WriteLine($"{npcChains} npc nifs with chains");
         Assert.That(npcChains, Is.GreaterThan(0));
+    }
+
+    /// <summary>CEquipModel::FUN_141201780 (@0x141201780, equipmodel.cpp:852-872): own PC and mannequins always get
+    /// PhysXProp; other PCs get it only when GameOption.Optimizer.ShowPhysx (default false) is enabled.</summary>
+    [Test]
+    public void AllowChainGatesOnlyOtherPcOnShowPhysx()
+    {
+        Assert.That(PhysXChainSim.AllowChain(isOtherPc: false, showPhysx: false), Is.True, "own PC / mannequin when ShowPhysx is off");
+        Assert.That(PhysXChainSim.AllowChain(isOtherPc: false, showPhysx: true), Is.True, "own PC / mannequin when ShowPhysx is on");
+        Assert.That(PhysXChainSim.AllowChain(isOtherPc: true, showPhysx: false), Is.False, "other PC when ShowPhysx is off (default)");
+        Assert.That(PhysXChainSim.AllowChain(isOtherPc: true, showPhysx: true), Is.True, "other PC when ShowPhysx is on");
     }
 
     /// <summary>A hanging chain on a root that starts running lags behind it and still swings ten seconds after the stop, its

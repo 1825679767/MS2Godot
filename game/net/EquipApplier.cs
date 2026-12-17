@@ -1589,6 +1589,8 @@ public sealed partial class EquipApplier
     public int SlotsRebuilt { get; private set; }
     /// <summary>The graphic option "show enchant effect" (GameOption m_bEnchantEffect, gameoption.cpp:1442-1448); tests set it.</summary>
     public static Func<bool> EnchantEffectShown = () => GameOptions.Current?.GraphicOption?.ShowEnchantEffect ?? true;
+    /// <summary>The optimizer option "show physx" on other PCs (GameOption.Optimizer.ShowPhysx, CEquipModel::FUN_141201780 @0x141201780, equipmodel.cpp:866; default false); tests set it.</summary>
+    public static Func<bool> OtherPcPhysxShown = () => GameOptions.Current?.OptimizerOption?.ShowPhysx ?? false;
     /// <summary>Enchant glow effects hung since start, and the glow parts left out (not attached to their node).</summary>
     public int EnchantGlows, EnchantGlowsOpen;
     readonly List<(MeshInstance3D Mesh, Transform3D Point)> glowPoints = new();
@@ -2829,8 +2831,11 @@ public sealed partial class EquipApplier
             if (!pony) part.Roots.Add(sr);
         }
         // the nif's NiPhysX chain swings on the model's skeleton (CKfmModel::vfunc_33, kfmmodel.cpp:430, adds the prop to the
-        // field's PhysX scene); a cape (ModelGroup type 7) takes the wind (CreateForceApplier @0x141209640)
-        if (ModelBuilder.ChainOf(md) is { } chain)
+        // field's PhysX scene); other PCs use MS2EquipItemNoPhysX (no PhysXProp) unless OptimizerOption.ShowPhysx is on
+        // (CEquipModel::FUN_141201780 @0x141201780, equipmodel.cpp:852-872; attach-time check per FUN_14125ef90,
+        // gameoptionstruct.cpp:2361-2381); a cape (ModelGroup type 7) takes the wind (CreateForceApplier @0x141209640)
+        bool allowPhysx = PhysXChainSim.AllowChain(OwnerKind == Ms2.Audio.SoundMusicEffectState.CasterOtherPc, OtherPcPhysxShown());
+        if (allowPhysx && ModelBuilder.ChainOf(md) is { } chain)
         {
             float partScale = 1;
             if (pony)
