@@ -5,6 +5,7 @@ using Godot;
 using Ms2.Formats.Pack;
 using Ms2.Formats.Text;
 using Ms2.Net.Packets;
+using Ms2Godot.Net;
 using Ms2Godot.Ui;
 
 namespace Ms2Godot.Tests;
@@ -16,7 +17,11 @@ namespace Ms2Godot.Tests;
 /// <list type="bullet">
 /// <item>without a mark the copy is not dressed again, however many frames pass;</item>
 /// <item>marked, the next frame dresses the copy in the source's items: a cap put on hangs its model on the copy, once;</item>
-/// <item>marked again after the cap is taken off, the copy wears no cap.</item>
+/// <item>marked again after the cap is taken off, the copy wears no cap;</item>
+/// <item>a stand-in session put in <see cref="LiveSession.Instance"/> is subscribed and marks the copy once (the own
+/// AddUser's CreatePortraitPC); its <see cref="LiveSession.OwnLookChanged"/> dresses the copy again, once;</item>
+/// <item>a second session in its place (a relog) is subscribed in turn and marks once; the first session's change no longer
+/// dresses the copy, the second's does.</item>
 /// </list>
 /// Needs MS2_DATA and MS2_NIFXML (or local.cfg). Quits with 0 when it holds, else 1.
 /// </summary>
@@ -76,5 +81,51 @@ public partial class PortraitRefreshCheck : Node
         int off = Look.PlayerLook.BuiltItemOn(copy, EquipSlot.CP);
         if (off != 0) fails.Add($"cap taken off and marked: the copy still wears {off}");
         if (pv.Recopies != once + 1) fails.Add($"cap taken off: {pv.Recopies - once} copies, expected 1");
+
+        // The live session: the view listens to LiveSession.Instance's OwnLookChanged and follows a new one (a relog).
+        var instance = typeof(LiveSession).GetProperty("Instance")!;
+        var first = new LiveSession();
+        var second = new LiveSession();
+        try
+        {
+            int n = pv.Recopies;
+            instance.SetValue(null, first);
+            await Frames(2);
+            if (pv.Recopies != n + 1) fails.Add($"session attached: {pv.Recopies - n} copies, expected 1");
+
+            n = pv.Recopies;
+            shown = start.Append(new EquipItem { Id = cap, Uid = 9001, Slot = EquipSlot.CP }).ToList();
+            RaiseOwnLookChanged(first);
+            await Frames(2);
+            if (pv.Recopies != n + 1) fails.Add($"own look changed: {pv.Recopies - n} copies, expected 1");
+            if (Look.PlayerLook.BuiltItemOn(copy, EquipSlot.CP) != cap) fails.Add("own look changed: the cap is not on the copy");
+
+            n = pv.Recopies;
+            instance.SetValue(null, second);
+            await Frames(2);
+            if (pv.Recopies != n + 1) fails.Add($"relog: {pv.Recopies - n} copies, expected 1");
+
+            n = pv.Recopies;
+            shown = start;
+            RaiseOwnLookChanged(first);
+            await Frames(2);
+            if (pv.Recopies != n) fails.Add($"relog: the old session's change dressed the copy {pv.Recopies - n} times");
+            RaiseOwnLookChanged(second);
+            await Frames(2);
+            if (pv.Recopies != n + 1) fails.Add($"relog: the new session's change gave {pv.Recopies - n} copies, expected 1");
+            if (Look.PlayerLook.BuiltItemOn(copy, EquipSlot.CP) != 0) fails.Add("relog: the new session's change left the cap on");
+        }
+        finally
+        {
+            instance.SetValue(null, null);
+            await Frames(1);
+            first.Free();
+            second.Free();
+        }
     }
+
+    /// <summary>Fires <paramref name="live"/>'s OwnLookChanged as its RedressOwn / OnSetCraftMode / worn enchant do.</summary>
+    static void RaiseOwnLookChanged(LiveSession live) =>
+        ((Action)typeof(LiveSession).GetField("OwnLookChanged", System.Reflection.BindingFlags.Instance
+            | System.Reflection.BindingFlags.NonPublic)!.GetValue(live))?.Invoke();
 }
