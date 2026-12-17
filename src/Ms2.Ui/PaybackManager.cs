@@ -93,17 +93,21 @@ public sealed class PaybackManager
     public bool IsAvailable(bool notify = false) => IsEnabled(notify) && Table.InPeriod(ServerNow());
 
     /// <summary>PaybackManagerClient::FUN_140a8b490 (@0x140a8b490, paybackmanagerclient.cpp:179-225): when payback is available
-    /// and a market bill row buys the first selling payback product with pay type 3 (merat), sets <see cref="Shop.MarketBillParam.Extra"/>
-    /// to <c>s_payback_bill_bottom_detail_text</c>.</summary>
+    /// and a Merat Market buy bill row (<c>ASMeratMarketBuyBillData</c>) buys the first selling payback product with pay type 3
+    /// (merat), sets <see cref="Shop.MarketBillParam.Extra"/> to <c>s_payback_bill_bottom_detail_text</c>.</summary>
     public void ApplyBillBottomLine(Ms2.Ui.Shop.MarketBillParam param)
     {
         if (!IsAvailable() || products.Count == 0 || param == null || param.Rows.Count == 0) return;
+        if (param.DialogId == Hud.CashShopDialogController.UiId) return;
         var first = FirstSellingProduct();
         if (first?.Premium == null) return;
         int firstId = first.Premium.Id;
+        bool meratDialog = param.DialogId == Shop.MeratMarketDialogController.UiId;
         foreach (var row in param.Rows)
         {
             if (row == null || row.PayType != 3) continue;
+            // PaybackManagerClient::FUN_140a8b490 (paybackmanagerclient.cpp:197-199): dynamic_cast<ASMeratMarketBuyBillData*>(spBill).
+            if (!meratDialog && row.MarketProduct == null && row.Premium == null) continue;
             if (row.SerialId == firstId || row.MarketProduct?.Premium?.Id == firstId || row.Premium?.Id == firstId)
             {
                 param.Extra = Text("s_payback_bill_bottom_detail_text") ?? "";

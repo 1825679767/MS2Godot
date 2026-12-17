@@ -236,32 +236,49 @@ public class PaybackTests
         var p2 = Product(202, now - 5, now + 10);
         m.OnPacket(new PaybackProducts(new List<MeratProduct> { p2, p1 }));
 
-        // Match via SerialId with PayType 3
-        var bill1 = new Ms2.Ui.Shop.MarketBillParam();
+        // Match via SerialId with PayType 3 on a Merat Market bill (0x4ec1)
+        var bill1 = new Ms2.Ui.Shop.MarketBillParam { DialogId = Ms2.Ui.Shop.MeratMarketDialogController.UiId };
         bill1.Rows.Add(new Ms2.Ui.Shop.MarketBillRow { SerialId = 101, PayType = 3 });
         m.ApplyBillBottomLine(bill1);
         Assert.That(bill1.Extra, Is.EqualTo("PAYBACK_BOTTOM"));
 
-        // Match via MarketProduct.Premium.Id with PayType 3
-        var bill2 = new Ms2.Ui.Shop.MarketBillParam();
+        // Match via MarketProduct.Premium.Id with PayType 3 (e.g., PaybackDialog 0x4f93)
+        var bill2 = new Ms2.Ui.Shop.MarketBillParam { DialogId = Ms2.Ui.Hud.PaybackDialogController.UiId };
         bill2.Rows.Add(new Ms2.Ui.Shop.MarketBillRow { SerialId = 0, MarketProduct = p1, PayType = 3 });
         m.ApplyBillBottomLine(bill2);
         Assert.That(bill2.Extra, Is.EqualTo("PAYBACK_BOTTOM"));
 
+        // Match via Premium.Id with PayType 3 (star shop ASMeratMarketBuyBillData row)
+        var billStarShop = new Ms2.Ui.Shop.MarketBillParam { DialogId = 0x4e3b };
+        billStarShop.Rows.Add(new Ms2.Ui.Shop.MarketBillRow { SerialId = 0, Premium = new PremiumProduct { Id = 101 }, PayType = 3 });
+        m.ApplyBillBottomLine(billStarShop);
+        Assert.That(billStarShop.Extra, Is.EqualTo("PAYBACK_BOTTOM"));
+
+        // Non-MeratMarket bills (CashShop 0x4ebc, non-Merat shop row without MarketProduct/Premium) do not match dynamic_cast<ASMeratMarketBuyBillData*>
+        var billCashShop = new Ms2.Ui.Shop.MarketBillParam { DialogId = Ms2.Ui.Hud.CashShopDialogController.UiId };
+        billCashShop.Rows.Add(new Ms2.Ui.Shop.MarketBillRow { SerialId = 101, PayType = 3 });
+        m.ApplyBillBottomLine(billCashShop);
+        Assert.That(billCashShop.Extra, Is.EqualTo(""), "CashShop bill is not ASMeratMarketBuyBillData");
+
+        var billNonMerat = new Ms2.Ui.Shop.MarketBillParam { DialogId = 0x4e3b };
+        billNonMerat.Rows.Add(new Ms2.Ui.Shop.MarketBillRow { SerialId = 101, PayType = 3 });
+        m.ApplyBillBottomLine(billNonMerat);
+        Assert.That(billNonMerat.Extra, Is.EqualTo(""), "non-Merat row without MarketProduct/Premium is skipped");
+
         // Non-merat PayType (1 = meso) or second product does not trigger
-        var billWrongPay = new Ms2.Ui.Shop.MarketBillParam();
+        var billWrongPay = new Ms2.Ui.Shop.MarketBillParam { DialogId = Ms2.Ui.Shop.MeratMarketDialogController.UiId };
         billWrongPay.Rows.Add(new Ms2.Ui.Shop.MarketBillRow { SerialId = 101, PayType = 1 });
         m.ApplyBillBottomLine(billWrongPay);
         Assert.That(billWrongPay.Extra, Is.EqualTo(""));
 
-        var billSecond = new Ms2.Ui.Shop.MarketBillParam();
+        var billSecond = new Ms2.Ui.Shop.MarketBillParam { DialogId = Ms2.Ui.Shop.MeratMarketDialogController.UiId };
         billSecond.Rows.Add(new Ms2.Ui.Shop.MarketBillRow { SerialId = 202, PayType = 3 });
         m.ApplyBillBottomLine(billSecond);
         Assert.That(billSecond.Extra, Is.EqualTo(""));
 
         // Shutdown suppresses bottom line
         m.ContentShutdown = () => true;
-        var billShut = new Ms2.Ui.Shop.MarketBillParam();
+        var billShut = new Ms2.Ui.Shop.MarketBillParam { DialogId = Ms2.Ui.Shop.MeratMarketDialogController.UiId };
         billShut.Rows.Add(new Ms2.Ui.Shop.MarketBillRow { SerialId = 101, PayType = 3 });
         m.ApplyBillBottomLine(billShut);
         Assert.That(billShut.Extra, Is.EqualTo(""));
