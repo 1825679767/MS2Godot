@@ -31,7 +31,24 @@ public class CubeLooksTests
         Assert.That(CubeLooks.KeyOf(Item(url: "")), Is.Null, "an empty url is not loaded (DownloadCubeLook)");
         Assert.That(CubeLooks.KeyOf(Item(itemId: 0)), Is.Null);
         Assert.That(CubeLooks.KeyOf(new CubeItemInfo { ItemId = 50200399 }), Is.Null, "no look");
-        Assert.That(CubeLooks.KeyOf(null), Is.Null);
+        Assert.That(CubeLooks.KeyOf((CubeItemInfo)null), Is.Null);
+    }
+
+    [Test]
+    public void OnlyATypeOneRideWithAnUploadedLookAndUrlHasAKey()
+    {
+        const string rideKey = "item/ms2/01/50600045/9001.m2u";
+        RideOnAction Ride(byte type = 1, int itemId = 50600045, long uid = 9001, string url = rideKey) =>
+            new(type, 50600045, 500, false, itemId, 77, 0, 0, new UgcLook { Uid = uid, Url = url });
+        Assert.That(CubeLooks.RideeDownloadKind, Is.EqualTo(7));
+        Assert.That(CubeLooks.KeyOf(Ride()), Is.EqualTo(rideKey));
+        Assert.That(CubeLooks.KeyOf(Ride(type: 0)), Is.Null, "type 0 is not RideOnActionUseItem");
+        Assert.That(CubeLooks.KeyOf(Ride(type: 2)), Is.Null, "type 2 is a battle mount");
+        Assert.That(CubeLooks.KeyOf(Ride(itemId: 0)), Is.Null, "RideeItemInfo::IsValid requires item id != 0");
+        Assert.That(CubeLooks.KeyOf(Ride(uid: 0)), Is.Null, "RideeItemInfo::IsValid requires look uid != 0");
+        Assert.That(CubeLooks.KeyOf(Ride(url: "")), Is.Null, "DownloadRideeLook requires non-empty url");
+        Assert.That(CubeLooks.KeyOf(new RideOnAction(1, 50600045, 500, false, 50600045, 77, 0, 0, null)), Is.Null);
+        Assert.That(CubeLooks.KeyOf((RideOnAction)null), Is.Null);
     }
 
     [Test]
@@ -151,6 +168,65 @@ public class CubeLooksTests
         }
         TestContext.Out.WriteLine($"{env}: {found} designable furnishing items with a model");
         Assert.That(found, Is.GreaterThan(0));
+        Assert.That(bad, Is.Empty);
+    }
+
+    /// <summary>Every designable ride item (Type 9 with &lt;ucc mesh&gt;) across the whole data set: its riding row exists,
+    /// its mount KFM/NIF loads, CubeLooks.MeshOf resolves the &lt;ucc mesh&gt; (CUgcManager::FUN_141887810 -> FindMeshByName),
+    /// and that mesh has a base map for the UGC look's decal stage.</summary>
+    [GameData]
+    [DataCase("MS2_DATA")]
+    [DataCase("MS2_GMS2_DATA")]
+    public void EveryDesignableRideItemHasItsLookMesh(string env)
+    {
+        var nx = CoupleEmotionTableTests.NifXmlPath();
+        if (nx == null) Assert.Ignore("MS2_NIFXML is not set and external/nifxml is not checked out");
+        var spec = new NifSpec(nx);
+        var packs = TestData.Packs(DataSets.Dir());
+        var items = new ItemDataTable(packs);
+        var archives = new[] { "Resource/Model/Npc", "Resource/Model/Map", "Resource/Model/Item", "Resource/Model/Effect" };
+        var ids = new HashSet<int>();
+        foreach (var e in packs.List("Xml"))
+        {
+            if (e.StartsWith("itemdata/", StringComparison.Ordinal) && e.EndsWith(".xml", StringComparison.Ordinal))
+            {
+                foreach (var it in Ms2.Formats.Text.PackXml.Parse(packs.Read("Xml", e)).Root.Elements("item"))
+                    if (int.TryParse((string)it.Attribute("id"), out int id)) ids.Add(id);
+            }
+            else if (e.StartsWith("item/", StringComparison.Ordinal) && e.EndsWith(".xml", StringComparison.Ordinal))
+            {
+                if (int.TryParse(e[(e.LastIndexOf('/') + 1)..^4], out int id)) ids.Add(id);
+            }
+        }
+        int found = 0;
+        var bad = new List<string>();
+        foreach (int id in ids)
+        {
+            if (items.Get(id) is not { Type: 9, HasCubeTextureMesh: true } d) continue;
+            found++;
+            string rpath = $"riding/{d.RideeId:D8}.xml";
+            if (d.RideeId == 0 || !packs.Exists("Xml", rpath)) { bad.Add($"{id}: missing riding row {d.RideeId}"); continue; }
+            var basic = Ms2.Formats.Text.PackXml.Parse(packs.Read("Xml", rpath)).Root.Element("riding")?.Element("basic");
+            var kfms = new[] { (string)basic?.Attribute("kfm") ?? "", (string)basic?.Attribute("kfm2") ?? "" }
+                .Where(s => s.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (kfms.Count == 0) { bad.Add($"{id}: riding {d.RideeId} has no kfm"); continue; }
+            foreach (var kname in kfms)
+            {
+                string arc = null, kfmEntry = null;
+                foreach (var a in archives)
+                    if (packs.FindByFileName(a, kname.ToLowerInvariant() + ".kfm") is { } hit) { arc = a; kfmEntry = hit; break; }
+                if (kfmEntry == null) { bad.Add($"{id}: kfm {kname} not found"); continue; }
+                var kfm = KfmFile.Load(packs, arc, kfmEntry);
+                string nif = KfmFile.Resolve(kfmEntry, kfm.Nif);
+                if (!nif.EndsWith(".nif", StringComparison.OrdinalIgnoreCase)) nif += ".nif";
+                var md = ModelData.Load(NifFile.Load(spec, packs.Read(arc, nif)));
+                var mesh = CubeLooks.MeshOf(md, d.UccMesh);
+                if (mesh == null) bad.Add($"{id} {kname} {d.UccMesh}: no look mesh");
+                else if (!mesh.Textures.ContainsKey("base")) bad.Add($"{id} {kname} {d.UccMesh}: {mesh.Name} has no base map");
+            }
+        }
+        TestContext.Out.WriteLine($"{env}: {found} designable ride items checked");
+        Assert.That(found, Is.GreaterThanOrEqualTo(10));
         Assert.That(bad, Is.Empty);
     }
 }

@@ -89,6 +89,52 @@ public class RidePacketTests
     }
 
     [Test]
+    public void TypeOneRideOnActionKeepsItemUgcLookOnKmsAndGms2()
+    {
+        var sent = new UgcLook
+        {
+            Uid = 9001001,
+            Uuid = "abc-def",
+            ItemName = "Custom Jeep",
+            Flag30 = 1,
+            Url = "item/ms2/01/50600045/9001001.m2u",
+            AccountId = 101,
+            CharacterId = 202,
+            Author = "Maker",
+            CreationTime = 1700000000,
+            ExtraUrl = "",
+        };
+        foreach (var profile in new[] { ProtocolProfile.Kms2525, ProtocolProfile.Gms2 })
+        {
+            var r = Reader(w =>
+            {
+                w.WriteByte(0); w.WriteInt(77);
+                w.WriteByte(1); w.WriteInt(50600045); w.WriteInt(501);
+                if (!profile.IsGms2) w.WriteBool(true);
+                w.WriteInt(50600045); w.WriteLong(888001);
+                ItemReader.WriteUgcLook(w, sent);
+            });
+            var p = ResponseRide.Read(r, 1, profile);
+            Assert.That(r.Available, Is.EqualTo(0), $"{profile.Name} reads the full type-1 action");
+            Assert.That(p.RideOn.Type, Is.EqualTo((byte)1));
+            Assert.That((p.RideOn.RideId, p.RideOn.ObjectId, p.RideOn.ItemId, p.RideOn.ItemUid), Is.EqualTo((50600045, 501, 50600045, 888001L)));
+            Assert.That(p.RideOn.Flag, Is.EqualTo(!profile.IsGms2));
+            Assert.That(p.RideOn.Look, Is.Not.Null, $"{profile.Name} keeps RideOnActionUseItem's UgcLook");
+            Assert.That(p.RideOn.Look.Uid, Is.EqualTo(sent.Uid));
+            Assert.That(p.RideOn.Look.Url, Is.EqualTo(sent.Url));
+            Assert.That(p.RideOn.Look.ItemName, Is.EqualTo(sent.ItemName));
+            Assert.That(p.RideOn.Look.Author, Is.EqualTo(sent.Author));
+            Assert.That(p.RideOn.HasUploadedLook, Is.True);
+        }
+
+        // RideeItemInfo::IsValid (@0x140897300, ugcdef.cpp:2358-2364): type 1 with item id != 0 and look uid != 0
+        Assert.That(new RideOnAction(1, 50600045, 501, false, 50600045, 1, 0, 0, new UgcLook { Uid = 0, Url = sent.Url }).HasUploadedLook, Is.False);
+        Assert.That(new RideOnAction(1, 50600045, 501, false, 0, 1, 0, 0, sent).HasUploadedLook, Is.False);
+        Assert.That(new RideOnAction(0, 50600045, 501, false, 50600045, 1, 0, 0, sent).HasUploadedLook, Is.False);
+        Assert.That(new RideOnAction(1, 50600045, 501, false, 50600045, 1, 0, 0, null).HasUploadedLook, Is.False);
+    }
+
+    [Test]
     public void ARideOnTypeAboveThreeIsNullAndStopsAfterTheType()
     {
         var r = Reader(w => { w.WriteByte(0); w.WriteInt(5); w.WriteByte(4); w.WriteInt(123); });
