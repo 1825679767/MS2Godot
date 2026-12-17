@@ -93,11 +93,11 @@ public class MovieLayersHudHiddenTests
         else if (id == SubSceneId.UiHidden) l.EnterUiHidden();
         else l.EnterSubScene(id);
         Assert.That(l.CurrentSubScene, Is.EqualTo(id));
-        Assert.That(l.ResetToFieldScene(), Is.True);
+        Assert.That(l.ResetToField(), Is.True);
         Assert.That(l.CurrentSubScene, Is.EqualTo(SubSceneId.Field));
         Assert.That(l.IsVisible(CommonDepth.HpBar), Is.True);
         Assert.That(l.IsVisible(CommonDepth.Dialog), Is.True);
-        Assert.That(l.ResetToFieldScene(), Is.False);
+        Assert.That(l.ResetToField(), Is.False);
     }
 
     /// <summary>The tooltip and cursor movies are no layer's: they follow MoviesHiddenChanged, raised once per switch, also
@@ -115,5 +115,24 @@ public class MovieLayersHudHiddenTests
         l.ToggleHudHidden();
         Assert.That(seen, Is.EqualTo(new[] { true, false, true, false }));
         Assert.That(l.MoviesHidden, Is.False);
+    }
+
+    /// <summary>A talk entered with the HUD hidden shows the movies (UISceneGamePlay::vfunc_49, uiscenegame.cpp:1071-1072); the field
+    /// unload's reset leaves it as the talk's end does, so the play scene takes the hide back (vfunc_48, :1048-1050) and the
+    /// tooltip and cursor movies follow it (MoviesHiddenChanged).</summary>
+    [Test]
+    public void TheFieldUnloadOfATalkWhileHiddenHidesTheMoviesAgain()
+    {
+        var l = new MovieLayers();
+        l.SetHudHidden(true);
+        l.EnterTalk();
+        Assert.That(l.MoviesHidden, Is.False);
+        var seen = new List<bool>();
+        l.MoviesHiddenChanged += seen.Add;
+        Assert.That(l.ResetToField(), Is.True);
+        Assert.That(l.HudHidden, Is.True);
+        Assert.That(l.MoviesHidden, Is.True);
+        Assert.That(seen, Is.EqualTo(new[] { true }));
+        Assert.That(l.IsVisible(CommonDepth.HpBar), Is.False);
     }
 }

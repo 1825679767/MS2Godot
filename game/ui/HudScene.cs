@@ -2448,8 +2448,8 @@ public partial class HudScene : Node, IUiStageHost
     /// uiservice.cpp:1375; no mode change is ported).</item>
     /// <item>UISceneGame::vfunc_56 (WorldUnLoadComplete, @0x141ac78f0, uiscenegame.cpp:300):
     /// <see cref="WorldUnLoadComplete"/>, with the play scene's part and the non-0x620001d sub-scene reset +
-    /// UITalkManager::SendNpcTalkMode0 (:303-306).</item>
-    /// STILL-OPEN: the AS scene's WorldUnLoadComplete in the UISceneEntity::vfunc_56 base call has no counterpart.</item>
+    /// UITalkManager::SendNpcTalkMode0 (:303-306, <see cref="MovieLayers.ResetToField"/>). STILL-OPEN: the AS scene's
+    /// WorldUnLoadComplete in the UISceneEntity::vfunc_56 base call has no counterpart.</item>
     /// </list>
     /// Then the new field's load complete runs vfunc_55 (<see cref="WorldLoadComplete"/>). The HUD's own hold on the old
     /// field (the own PC's name tag, HP bar and damage numbers, the minimap, the field facts) is dropped and found again in
@@ -2557,7 +2557,6 @@ public partial class HudScene : Node, IUiStageHost
 
     void WorldUnLoadComplete()
     {
-        MovieLayerHost.Layers.ResetToFieldScene();   // UISceneGame::vfunc_56 (uiscenegame.cpp:303-306): SetSubSceneId(0x620001d)
         massiveEvent?.ClearStage();         // UISceneGamePlay::vfunc_56 (@0x141aca500): FindMassiveEvent(0x4e4c)->ClearStage
         gameMenu?.OnFieldUnloaded();        // UIGameMenuDialog::vfunc_67 (uigamemenudialog.cpp:831-832): clear m_order and m_enabled
         CloseClosableDialogs();

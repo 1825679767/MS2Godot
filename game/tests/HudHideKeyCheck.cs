@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Threading.Tasks;
 using Godot;
 using Ms2.Ui;
+using Ms2Godot.Net;
 using Ms2Godot.Ui;
 using Ms2Godot.World;
 
@@ -16,12 +17,15 @@ namespace Ms2Godot.Tests;
 /// <list type="number">
 /// <item>the key hides every HUD window drawn before it; the second press draws them again;</item>
 /// <item>a talk while hidden draws its window (vfunc_49, :1071) and its end hides the HUD again (vfunc_48, :1048);</item>
-/// <item>a field move shows the HUD (FUN_141adb900's FUN_141adbcd0(0), uiservice.cpp:1330), and a sub scene still current at the
-/// field unload is set back to 0x620001d (UISceneGame::vfunc_56, uiscenegame.cpp:303);</item>
+/// <item>a field move shows the HUD (FUN_141adb900's FUN_141adbcd0(0), uiservice.cpp:1330), the tooltip and cursor movies with it
+/// (GFxManager::FUN_1422aed30 walks them too, gfxmanager.cpp:418-428), and a sub scene still current at the field unload is set
+/// back to 0x620001d (UISceneGame::vfunc_56, uiscenegame.cpp:303);</item>
 /// <item>a dialog opened while hidden stays hidden: it loads under GFxMovieMain, which the hide holds (gfxmanager.cpp:1114-1196,
 /// gfxmovie.cpp:106-109); the second press draws it;</item>
 /// <item>the HUD scene's leave (the character list's FUN_141adbcd0(0), uiscenelobbyselect.cpp:210) shows it; the own death keeps
-/// it hidden (MyPC::vfunc_137, mypc.cpp:1347-1355, leaves m_0a) and the key still shows it while dead.</item>
+/// it hidden (MyPC::vfunc_137, mypc.cpp:1347-1355, leaves m_0a) and the key still shows it while dead;</item>
+/// <item>the field unload ends an open talk (UITalkManager::SendNpcTalkMode0, uiscenegame.cpp:305) only when a sub scene other
+/// than the field's was current, on a stand-in session in <see cref="LiveSession.Instance"/>.</item>
 /// </list>
 /// Quits with 0 when all hold, else 1.
 /// </summary>
@@ -187,7 +191,13 @@ public partial class HudHideKeyDriver : Node
         AllBack("talk, key again", before);
 
         // 3. a field move with the HUD hidden and a sub scene current
+        var tip = TooltipLayer.Instance;   // the hide holds the tooltip movie by its own layer (TooltipLayer.MoviesHiddenChanged)
+        var cursor = MouseCursorLayer.LayerMovie;
+        bool cursorDrawn = cursor?.Visible ?? false;
         await Tap(key);
+        if (tip == null) Fail("move: no tooltip layer");
+        else if (tip.Visible) Fail("move: the tooltip layer is drawn while the HUD is hidden");
+        if (cursorDrawn && cursor.Visible) Fail("move: the cursor movie is drawn while the HUD is hidden");
         layers.EnterSubScene(SubSceneId.MiniGame);
         FieldContents.ServerMove(GetTree(), Route[0]);
         await Frames(5);
@@ -196,6 +206,8 @@ public partial class HudHideKeyDriver : Node
         if (layers.HudHidden) Fail("move: the HUD is still hidden after the field move");
         if (layers.CurrentSubScene != SubSceneId.Field) Fail($"move: the sub scene is 0x{layers.CurrentSubScene:x}, not the field's");
         if (!layers.IsVisible(CommonDepth.HpBar) || !layers.IsVisible(CommonDepth.Dialog)) Fail("move: the field's layers are not visible");
+        if (tip != null && !tip.Visible) Fail("move: the tooltip layer is still hidden after the field move");
+        if (cursorDrawn && !cursor.Visible) Fail("move: the cursor movie is still hidden after the field move");
         var after = DrawnNow();
         if (after.Count < 5) Fail($"move: only {after.Count} windows drawn after the move");
         GD.Print($"hud hide key: move: hidden {layers.HudHidden}, sub scene 0x{layers.CurrentSubScene:x}, {after.Count} windows drawn");
@@ -213,8 +225,30 @@ public partial class HudHideKeyDriver : Node
         if (layers.HudHidden) Fail("death, key again: the key did not show the HUD");
         AllBack("death, key again", after);
 
+        // 5. the field unload's talk end (UISceneGame::vfunc_56): an npc-less talk sends nothing, so only TalkEnded counts
+        var instance = typeof(LiveSession).GetProperty("Instance")!;
+        var live = new LiveSession { IsTalking = () => true };
+        int ended = 0;
+        live.TalkEnded += () => ended++;
+        try
+        {
+            instance.SetValue(null, live);
+            Call(hud, "WorldUnLoadComplete");
+            if (ended != 0) Fail($"unload: the field's own sub scene ended the talk {ended} times");
+            layers.EnterSubScene(SubSceneId.MiniGame);
+            Call(hud, "WorldUnLoadComplete");
+            if (ended != 1) Fail($"unload: a sub scene at the field unload ended the talk {ended} times, expected 1");
+            if (layers.CurrentSubScene != SubSceneId.Field) Fail($"unload: the sub scene is 0x{layers.CurrentSubScene:x}, not the field's");
+            GD.Print($"hud hide key: unload: talk ended {ended}, sub scene 0x{layers.CurrentSubScene:x}");
+        }
+        finally
+        {
+            instance.SetValue(null, null);
+            live.Free();
+        }
+
         table.RestoreKeysFromBackup();
-        Finish("the hide-UI key hides and shows the HUD; open-while-hidden, talk, field move, relog and death paths hold");
+        Finish("the hide-UI key hides and shows the HUD; open-while-hidden, talk, field move, relog, death and unload paths hold");
     }
 
     public override void _Process(double delta)

@@ -368,18 +368,20 @@ public sealed class MovieLayers
     /// talk (0x6200031) when one is entered, else one of the <see cref="OtherSubScene"/>s, else the field's 0x620001d.</summary>
     public int CurrentSubScene => InCutScene ? SubSceneId.CutScene : InTalk ? SubSceneId.Talk : OtherSubScene != 0 ? OtherSubScene : SubSceneId.Field;
 
-    /// <summary>UISceneGame::vfunc_56 (@0x141ac78f0, uiscenegame.cpp:303-306): when GetSubSceneId() != 0x620001d,
-    /// SetSubSceneId(0x620001d) resets the sub-scene back to the field and restores field layer visibility (and global
-    /// movie visibility when leaving UiHidden). Returns true when a non-field sub-scene was active so the caller also
-    /// invokes UITalkManager::SendNpcTalkMode0.</summary>
+    /// <summary>
+    /// UISceneGame::vfunc_56 (WorldUnLoadComplete, @0x141ac78f0, uiscenegame.cpp:300-306): a sub scene other than the field's
+    /// (0x620001d) still current when the old field is unloaded is replaced by the field's (SetSubSceneId(0x620001d)); the
+    /// scenes left on the way give the field its layers back as their own leave does, the screenshot scene its movies
+    /// (<see cref="LeaveUiHidden"/>). Returns whether a scene was left, so the caller runs UITalkManager::SendNpcTalkMode0 (:305).
+    /// The hide-UI key's own reset is the field move's (<see cref="SetHudHidden"/>(false) at StartProgress).
+    /// </summary>
     public bool ResetToField()
     {
         if (CurrentSubScene == SubSceneId.Field) return false;
-        if (OtherSubScene == SubSceneId.UiHidden) SetMoviesVisible(true);
-        InCutScene = false;
-        InTalk = false;
-        OtherSubScene = 0;
-        SetFieldLayersVisible(true);
+        LeaveCutScene();
+        if (InTalk) LeaveTalk();
+        if (OtherSubScene == SubSceneId.UiHidden) LeaveUiHidden();
+        else if (OtherSubScene != 0) LeaveSubScene(OtherSubScene);
         return true;
     }
 
@@ -423,21 +425,5 @@ public sealed class MovieLayers
         else if (HidesField(OtherSubScene)) ShowBeautyShopLayers();
         else SetFieldLayersVisible(true);
         PlayCrossed(from);
-    }
-
-    /// <summary>
-    /// UISceneGame::vfunc_56 (WorldUnLoadComplete, @0x141ac78f0, uiscenegame.cpp:300-306): a sub scene other than the field's
-    /// (0x620001d) still current when the old field is unloaded is replaced by the field's (SetSubSceneId(0x620001d)); the
-    /// scenes left on the way give the field its layers back as their own leave does. Its UITalkManager::SendNpcTalkMode0 is the
-    /// talk's end, which the field move has already run (FieldContents.BeginMove). Returns whether a scene was left.
-    /// </summary>
-    public bool ResetToFieldScene()
-    {
-        if (CurrentSubScene == SubSceneId.Field) return false;
-        LeaveCutScene();
-        if (InTalk) LeaveTalk();
-        if (OtherSubScene == SubSceneId.UiHidden) LeaveUiHidden();
-        else if (OtherSubScene != 0) LeaveSubScene(OtherSubScene);
-        return true;
     }
 }
