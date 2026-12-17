@@ -122,6 +122,32 @@ public class TooltipPlacementTests
         Assert.That(b.X, Is.EqualTo(600), "x as the movie put it");
     }
 
+    /// <summary>The host's fix reads where the movie put a new tooltip and its align on every open (Classic included): the
+    /// values the movie holds, with nothing allocated once the tooltip's class was seen.</summary>
+    [GameData]
+    [DataCase("MS2_DATA")]
+    [DataCase("MS2_GMS2_DATA")]
+    public void PlacingReadsTheTooltipWithoutAllocating(string env)
+    {
+        var data = ItemData();
+        data["tooltipAlign"] = 7;
+        var m = Movie.Open(720);
+        m.Create(1, data, Rect(600, 300, 40, 30));
+        var tip = m.C.TooltipById(1);
+        var b = m.Bounds(1);
+        var spot = m.C.Spot(tip);
+        Assert.That((spot.X, spot.Y), Is.EqualTo((b.X, b.Y)), "x and y as the movie holds them");
+        Assert.That(spot.Align, Is.EqualTo(7), "m_tooltipAlign");
+        long best = long.MaxValue;
+        for (int pass = 0; pass < 3; pass++)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 100; i++) m.C.Spot(tip);
+            best = Math.Min(best, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+        Assert.That(best, Is.Zero, "bytes for 100 reads");
+    }
+
     [GameData]
     [DataCase("MS2_DATA")]
     [DataCase("MS2_GMS2_DATA")]

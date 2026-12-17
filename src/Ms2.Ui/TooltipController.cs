@@ -159,14 +159,17 @@ public sealed class TooltipController : UiController, ITooltipMovie
     /// once (calcInitPosition, Tooltip.setPositionInStage); only its y is moved.</summary>
     void Place(AsDisplayObject tip, object rect)
     {
-        double x = Rt.ToNumber(Host.Get(tip, "x")), y = Rt.ToNumber(Host.Get(tip, "y"));
+        var (x, y, align) = Spot(tip);
         double w = Rt.ToNumber(Host.Invoke(tip, "getRealW")), h = Rt.ToNumber(Host.Invoke(tip, "getRealH"));
         var owner = (Rt.ToNumber(Host.Get(rect, "x")), Rt.ToNumber(Host.Get(rect, "y")), Rt.ToNumber(Host.Get(rect, "width")), Rt.ToNumber(Host.Get(rect, "height")));
-        int align = (int)Rt.ToNumber(Slot(tip, "m_tooltipAlign"));
         if (double.IsNaN(x + y + w + h) || h <= 0) return;
         var (_, ny) = TooltipPlacement.Fix(x, y, w, h, owner, align, Host.Player.StageW, Host.Player.StageH);
         if (ny != y) Host.Set(tip, "y", ny);
     }
+
+    /// <summary>Where the movie put <paramref name="tip"/> (its display x and y) and its align (Tooltip's m_tooltipAlign),
+    /// read on every open.</summary>
+    internal (double X, double Y, int Align) Spot(AsDisplayObject tip) => (tip.x, tip.y, (int)Rt.ToNumber(Align(tip)));
 
     /// <summary><paramref name="o"/>'s class has a method <paramref name="local"/> (the root also holds the movie's other
     /// clips, which have no getTooltipID).</summary>
@@ -178,15 +181,21 @@ public sealed class TooltipController : UiController, ITooltipMovie
         return false;
     }
 
-    /// <summary>The value of <paramref name="o"/>'s slot <paramref name="local"/> in whatever namespace the movie keeps it
-    /// (Tooltip's m_tooltipAlign is not public there: the host's public Get does not reach it); undefined when none.</summary>
-    object Slot(AsObject o, string local)
+    /// <summary>The value of <paramref name="o"/>'s slot m_tooltipAlign in whatever namespace the movie keeps it (it is not
+    /// public there: the host's public Get does not reach it); undefined when none. The slot's name is found once per class.</summary>
+    object Align(AsObject o)
     {
-        if (o.Traits != null)
+        if (o.Traits == null) return Rt.Undef;
+        if (!alignNames.TryGetValue(o.Traits, out var name))
+        {
             foreach (var b in o.Traits.All)
-                if (b.Local == local && b.Kind == BindingKind.Slot) return Host.Player.RT.GetProperty(o, new Name(local, new[] { b.Ns }));
-        return Rt.Undef;
+                if (b.Local == "m_tooltipAlign" && b.Kind == BindingKind.Slot) { name = new Name(b.Local, new[] { b.Ns }); break; }
+            alignNames[o.Traits] = name;
+        }
+        return name == null ? Rt.Undef : Host.Player.RT.GetProperty(o, name.Value);
     }
+
+    readonly Dictionary<TraitTable, Name?> alignNames = new();   // a class's m_tooltipAlign slot name, null when it has none
 
     /// <summary>DestroyTooltip @0x1422f12b0: the id leaves the list, then the root's destroyTooltip.</summary>
     void DestroyTooltip(object id)
