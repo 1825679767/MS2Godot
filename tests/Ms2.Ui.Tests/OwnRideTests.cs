@@ -93,4 +93,58 @@ public class OwnRideTests
         RidePassengers.Load(new List<(int, byte)> { (8, 1), (9, 0) }, map);
         Assert.That(map, Is.EquivalentTo(new Dictionary<int, int> { [8] = 1, [9] = 0 }));
     }
+
+    [TestCase((byte)0)]
+    [TestCase((byte)1)]
+    [TestCase((byte)2)]
+    [TestCase((byte)3)]
+    public void OwnFieldAddUserMountsAllFourRideOnActionTypesWhenNotAlreadyMounted(byte type)
+    {
+        // OnAddUser (scenestategame.cpp:11200-11214) -> PCBase::vfunc_10 (pcbase.cpp:921) -> MyPC::vfunc_120 (mypc.cpp:3295):
+        // types 0 (base), 1 (UseItem), 2 (AdditionalEffect / battle), 3 (HideAndSeek / object)
+        var ride = new RideOnAction(type, 30000001 + type, 500 + type, type == 1, 50600001, 99, 1001, 2);
+        var add = new FieldAddUser { ObjectId = Self, Ride = ride, Passengers = new[] { (701, (byte)0), (702, (byte)1) } };
+        var map = new Dictionary<int, int> { [999] = 3 };
+        var prepared = OwnRide.PrepareFieldAdd(add, map);
+        Assert.That(prepared, Is.SameAs(ride));
+        Assert.That(map, Is.EquivalentTo(new Dictionary<int, int> { [701] = 0, [702] = 1 }));
+        Assert.That(OwnRide.ForPending(prepared, mounted: false), Is.EqualTo(OwnRide.Step.RideOn));
+        Assert.That(OwnRide.ForPending(prepared, mounted: true), Is.EqualTo(OwnRide.Step.None));
+    }
+
+    [Test]
+    public void OwnFieldAddUserWithoutRideClearsPassengersAndDoesNotMount()
+    {
+        var add = new FieldAddUser { ObjectId = Self, Ride = null, Passengers = new[] { (701, (byte)0) } };
+        Assert.That(OwnRide.ForPending(null, mounted: false), Is.EqualTo(OwnRide.Step.None));
+
+        var map = new Dictionary<int, int> { [5] = 0, [6] = 1 };
+        var prepared = OwnRide.PrepareFieldAdd(add, map);
+        Assert.That(prepared, Is.Null);
+        Assert.That(OwnRide.ForPending(prepared, mounted: false), Is.EqualTo(OwnRide.Step.None));
+        Assert.That(map, Is.Empty);
+
+        map[7] = 0;
+        Assert.That(OwnRide.PrepareFieldAdd(null, map), Is.Null);
+        Assert.That(map, Is.Empty);
+    }
+
+    [Test]
+    public void OwnFieldAddUserRideHelpersAllocateZeroBytes()
+    {
+        var add = new FieldAddUser { ObjectId = Self, Ride = Action, Passengers = new[] { (8, (byte)0), (9, (byte)1) } };
+        var map = new Dictionary<int, int>(4);
+        // warm up dictionary buckets and JIT
+        var pending = OwnRide.PrepareFieldAdd(add, map);
+        OwnRide.ForPending(pending, false);
+
+        long before = System.GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 64; i++)
+        {
+            var r = OwnRide.PrepareFieldAdd(add, map);
+            _ = OwnRide.ForPending(r, false);
+        }
+        long bytes = System.GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.That(bytes, Is.Zero, "ForPending and PrepareFieldAdd must allocate 0 B");
+    }
 }

@@ -143,13 +143,65 @@ public partial class LiveSession
     public readonly System.Collections.Generic.Dictionary<int, int> OwnPassengers = new();
     public bool OwnNoBoarding { get; private set; }
 
+    /// <summary>The own FieldAddUser's ride-on action (scenestategame.cpp:11204), mounted when MyPC's load runs
+    /// (PCBase::vfunc_10 -> vfunc_120(GetRideOnAction()), pcbase.cpp:921) in <see cref="BindPlayer"/> or on a repeat own
+    /// FieldAddUser. Cleared by <see cref="DropOwnPc"/>, <see cref="ResetSessionCaches"/>, and a ride-off before bind.</summary>
+    RideOnAction pendingOwnRide;
+
+    /// <summary>
+    /// CSceneStateGame::OnAddUser (@0x14170fda0, scenestategame.cpp:11200-11213) for the own MyPC: a new PC starts with
+    /// m_b1224 false (pc.cpp:646) and an empty passenger map (pcbase.cpp:790); when the packet carries a ride block
+    /// (ReadRideOnAction types 0-3, rideonaction.cpp:46-67), its RideOnAction and passengers are recorded for
+    /// <see cref="MountPendingOwnRide"/> (PCBase::vfunc_10 -> vfunc_120, pcbase.cpp:921).
+    /// </summary>
+    void PrepareOwnAddUserRide(FieldAddUser u)
+    {
+        OwnNoBoarding = false;
+        pendingOwnRide = OwnRide.PrepareFieldAdd(u, OwnPassengers);
+    }
+
+    /// <summary>PCBase::vfunc_10 (@0x14166b550, pcbase.cpp:921): vfunc_120(GetRideOnAction()) once the own MyPC is bound.</summary>
+    void MountPendingOwnRide()
+    {
+        var ride = pendingOwnRide;
+        pendingOwnRide = null;
+        if (player != null && IsInstanceValid(player) && OwnRide.ForPending(ride, player.Mount != null) == OwnRide.Step.RideOn)
+            OwnRideOn(ride);
+    }
+
+    /// <summary>
+    /// Repeat own FieldAddUser on the same field: OnAddUser creates a new MyPC (replacing the old one, whose
+    /// PCBase::vfunc_14 releases its ridee without an effect, pcbase.cpp:855-859), then vfunc_10 mounts the new
+    /// packet's ride block if present. <see cref="OwnPassengers"/> was already replaced by <see cref="PrepareOwnAddUserRide"/>.
+    /// </summary>
+    void ReapplyOwnRideOnAddedAgain()
+    {
+        if (player != null && IsInstanceValid(player) && (player.Mount != null || OwnRideAction != null))
+        {
+            bool wasRiding = player.Mount != null;
+            OwnRideAction = null;
+            ClearOwnRideLook();
+            ReleasePc.Clear();
+            OwnSkillSetOff(player.Mount?.Data?.SkillSetId ?? 0);
+            player.RideOff();
+            if (remote != null) remote.OwnRideeObjectId = 0;
+            if (wasRiding) OwnRideChanged?.Invoke(null);
+        }
+        MountPendingOwnRide();
+    }
+
     void OnResponseRide(ResponseRide r)
     {
         if (r != null && r.Mode >= 3)
         {
             // FindPCById(owner) for modes 3-6: the own pc's map here, another player's in the remote layer; no owner, nothing
             if (r.ObjectId != selfObject) { if (remote == null || !remote.OnRide(r)) return; }
-            else if (!RidePassengers.Apply(r, OwnPassengers) && r.Mode == 6) OwnNoBoarding = r.Flag;
+            else if (!RidePassengers.Apply(r, OwnPassengers) && r.Mode == 6)
+            {
+                OwnNoBoarding = r.Flag;
+                // scenestategame.cpp:12120-12122: mode 6 also updates GetRideOnAction()->m_b28
+                if (pendingOwnRide != null) pendingOwnRide = pendingOwnRide with { Flag = r.Flag };
+            }
             if (player == null || !IsInstanceValid(player)) return;
             // mode 3 with the own pc as the rider: vfunc_59(0x20, StateHoldData{owner, the seat's rideBone}) (:12073-12087)
             if (RidePassengers.BoardsSelf(r, selfObject)) player.HoldOn(r.ObjectId, remote?.SeatBone(r.ObjectId, r.Seat) ?? "");
@@ -162,17 +214,29 @@ public partial class LiveSession
         bool own = player != null && IsInstanceValid(player);
         switch (OwnRide.For(r, selfObject, own && player.Mount != null))
         {
-            case OwnRide.Step.RideOn when own:
-                OwnRideOn(r.RideOn);
+            case OwnRide.Step.RideOn:
+                if (own)
+                {
+                    pendingOwnRide = null;
+                    OwnRideOn(r.RideOn);
+                }
+                else if (pendingOwnRide == null)
+                {
+                    // PCBase::vfunc_120 unloaded path (pcbase.cpp:3302-3306): store action for vfunc_10 on bind
+                    pendingOwnRide = r.RideOn;
+                    OwnRideOn(r.RideOn);
+                }
                 break;
-            case OwnRide.Step.RideOff when own:
+            case OwnRide.Step.RideOff:
                 // MyPC::vfunc_121 (mypc.cpp:3348-3495): RemoveSkillSet of the ridee's skillSetId (OwnSkillSetOff), PC::vfunc_121,
                 // NotifyStatusChanged(0xc, 0), then the action's switch: cases 1 (UseSkill), 0x19 (UseGlideItem), 2 (Interact),
                 // 3 (Taxi), 4 (CashCall), 6 (TakeLR), 7 (Hold), 8 (Recall), 9/10 (Pet), 0xb (HomeCall), 0x13 (CoupleEmotion).
                 // A react ride-off reads null (no case 20 in ReadRideOffAction, rideonaction.cpp:159), so it is a plain ride off.
-                bool wasRiding = player.Mount != null;
+                pendingOwnRide = null;
                 OwnRideAction = null;   // PCBase::vfunc_121's SetRideOnAction(0), ridden or not (pcbase.cpp:3353, :3406)
                 ClearOwnRideLook();
+                if (!own) { OwnPassengers.Clear(); break; }
+                bool wasRiding = player.Mount != null;
                 ReleasePc.Clear();
                 OwnSkillSetOff(player.Mount?.Data?.SkillSetId ?? 0);
                 string skillEffect = r.RideOff?.Type == RemoteLayer.UnRideSkillType ? player.Mount?.Data?.RideOffBySkillEffect : null;
@@ -262,8 +326,9 @@ public partial class LiveSession
     /// <summary>PCBase::vfunc_120 (pcbase.cpp:3289) and MyPC::vfunc_120 (mypc.cpp:3295) of the own pc.</summary>
     void OwnRideOn(RideOnAction a)
     {
+        if (a == null) return;   // PCBase::vfunc_120 (pcbase.cpp:3291)
         // SetRideOnAction(spAction) (pcbase.cpp:3303 unloaded, :3315 after the ridee was made): kept for UseRideeItem
-        if (fieldBuilder == null) { ClearOwnRideLook(); OwnRideAction = a; return; }
+        if (fieldBuilder == null || player == null || !IsInstanceValid(player)) { ClearOwnRideLook(); OwnRideAction = a; return; }
         Mount m;
         // Ridee::FUN_1417043a0 (ridee.cpp:411) returns 0 for an unknown riding id: no ridee, no state change
         try { m = Mount.Load(PackSet.Shared(Settings.DataDir), fieldBuilder, a.RideId, Me?.User?.Gender ?? 1); }

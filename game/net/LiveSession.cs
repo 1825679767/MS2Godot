@@ -3235,6 +3235,8 @@ public partial class LiveSession : Node
         DropOwnPcInvincible();
         OwnRideAction = null;   // ~PC: the new MyPC starts with m_spB00 null (pcbase.cpp:790)
         ClearOwnRideLook();     // and m_spB18 (RideeItemInfo) null
+        pendingOwnRide = null;
+        OwnNoBoarding = false;  // ~PC: a new PC starts with m_b1224 false (pc.cpp:646)
         ReleasePc.Clear();      // and a new ReleasePCAction with m_n18 0 (actionkeyobject.cpp:2383)
         summonCast?.Cancel();
         recallCast?.Cancel();
@@ -3524,7 +3526,7 @@ public partial class LiveSession : Node
         if (again) SyncDeadFlag();   // its health first: the placement below must not run on the old body's flag
         PlaceAtAddUser(found);
         CubeCraft.ModelAttached();   // PC::vfunc_12 (pc.cpp:844-852): a craft that waited for the model is made
-        if (again) { player.EnterAddedAgain(); return; }
+        if (again) { ReapplyOwnRideOnAddedAgain(); player.EnterAddedAgain(); return; }
         BindPlayer(found);
         RefreshHomemadeCubeSounds();   // CHomemadeCubeObject::vfunc_4 once MyPC exists on the field
         ReplayOwnSetEffects();   // the new body: the set's effects, ground and name go on it
@@ -3654,9 +3656,11 @@ public partial class LiveSession : Node
             if (LogPackets) GD.Print($"live: State sent, mode {mode} arg {arg}");
         };
         player.BodyShownSet = OwnBodyShown;
-        // an own FieldAddUser with no health: the flag (scenestategame.cpp:11185), then the load's queued fall past it
+        // an own FieldAddUser with no health: the flag (scenestategame.cpp:11185), then PCBase::vfunc_10 mounts the
+        // packet's ride block (vfunc_120(GetRideOnAction()), pcbase.cpp:921) before the load's queued fall past it
         // (pcbase.cpp:922, :3557-3567), once the state hooks above see the state change
         SyncDeadFlag();
+        MountPendingOwnRide();
         player.EnterAddedDead();
         PrefetchOwnCasts(triggerFieldOf(this));   // the book listed before the body was built
         OwnPlayerBound?.Invoke();
@@ -3755,6 +3759,7 @@ public partial class LiveSession : Node
                     if (u.CubeMode != 0) EnsureCubeLocks();
                     CubeCraft.NewPc(); if (CubeCraft.Set(u.CubeMode, u.CraftMode, u.CubeItem, Me.Dead) is { } modeSound) FieldAudio.Instance?.PlayUi(modeSound);
                     BuildGuidesAfterMode(u.CubeMode, u.CraftMode);
+                    PrepareOwnAddUserRide(u);   // OnAddUser's ride block (scenestategame.cpp:11200-11213)
                     bindPending = true; TryBindPlayer();   // OnAddUser builds the MyPC
                     // NotifyCompleteMyPC: CQuestManager FUN_1416ca7a0 (questmanager_2.cpp:749) once the own PC is in (MyPC::vfunc_10,
                     // mypc.cpp:1004); the field answer comes before it, when the level every start check reads is not known yet
