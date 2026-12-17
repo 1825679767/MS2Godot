@@ -44,9 +44,9 @@ public partial class LiveSession
         try { return FieldContents.Constants(PackSet.Shared(Settings.DataDir)); } catch { return null; }
     }
 
-    /// <summary>PC::vfunc_137's PvP slow motion for another PC that ran the dying (<see cref="TimeScaleRamp.PcDied"/>), with
-    /// the TimeScalePCScale / TimeScalePCDuration constants.</summary>
-    internal void RemotePcDied(Ms2.Ui.Skills.PvpInfo pvp)
+    /// <summary>PC::vfunc_137's PvP slow motion for a PC that ran the dying, the own one or another
+    /// (<see cref="TimeScaleRamp.PcDied"/>), with the TimeScalePCScale / TimeScalePCDuration constants.</summary>
+    internal void PcDied(Ms2.Ui.Skills.PvpInfo pvp)
     {
         if (!(pvp.IsMode1 || pvp.IsMode10)) return;
         var c = Constants();
@@ -142,11 +142,10 @@ public partial class LiveSession
     /// <summary>PC::FUN_1416615f0's invincible end and blink, each frame of the game: the blink's 0.5 / 0.9 through
     /// vfunc_42 (SetNodeAlpha on the own player's tree, <see cref="NodeFade"/>), then 1.0 forced at the end. The tree is walked
     /// every frame of the blink as FUN_1416616a0 (pc.cpp:3609-3624) calls vfunc_42 every frame, so a mesh shown mid-blink takes
-    /// the factor on the next frame.
-    /// STILL-OPEN: vfunc_42 also hands the factor to the tails (CTailEffectObject::SetAlpha, taileffectobject.cpp:372-386:
-    /// SetNodeAlpha on each link node) and to the random target (FUN_140aab3c0 -> CRandomTargetEffect::SetScale,
-    /// randomtargeteffect.cpp:243-250, kept and applied by SetNodeAlpha only at its next Create, :175). Both land on effect
-    /// parts, which <see cref="NodeFade"/> does not mark (see <see cref="PcTails"/>), so they wait on effect-part alpha.</summary>
+    /// the factor on the next frame. vfunc_42 also hands the factor to the tails (CTailEffectObject::SetAlpha,
+    /// taileffectobject.cpp:372-386: SetNodeAlpha on each link node's effect parts) and to the random target
+    /// (FUN_140aab3c0 -> CRandomTargetEffect::SetScale, randomtargeteffect.cpp:243-250, kept and applied only at its next
+    /// Create, :175): <see cref="OwnPartsAlpha"/>.</summary>
     void TickCombatEffects()
     {
         uint now = TickMs;
@@ -158,6 +157,7 @@ public partial class LiveSession
             return;
         }
         if (IsInstanceValid(player)) NodeFade.Set(player, alpha, false);
+        OwnPartsAlpha(alpha);
     }
 
     /// <summary>FUN_141661370(0, 0, 0): the running timer's icon removed, then the effect; vfunc_42(1.0, true).</summary>
@@ -168,6 +168,7 @@ public partial class LiveSession
         InvincibleBuffChanged?.Invoke(timer, 0, 0);
         InvincibleChanged?.Invoke(false);
         if (IsInstanceValid(player)) NodeFade.Set(player, 1f, true);
+        OwnPartsAlpha(1f);
     }
 
     /// <summary>The own PC goes with its field (SetMyPC(0) on a field change or GameToGame, <see cref="DropOwnPc"/>): ~PC
@@ -180,6 +181,7 @@ public partial class LiveSession
         Invincible.Stop();
         InvincibleChanged?.Invoke(false);
         if (IsInstanceValid(player)) NodeFade.Set(player, 1f, true);
+        OwnPartsAlpha(1f);
     }
 
     /// <summary>The game went (the link lost, back to the login server, the quit, the session's end): a running time scale

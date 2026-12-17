@@ -305,6 +305,7 @@ public partial class LiveSession : Node
         Me.StateEntered += EnterOwnStateExit;   // a server state the body has no move state for runs the client's own exit
         // PCBase::vfunc_59 (pcbase.cpp:1107-1110): a riding pc hands every state to its ridee and stays in StateRide
         Me.RidesRidee = () => player != null && IsInstanceValid(player) && player.Mount != null;
+        Me.Dying = () => PcDied(OwnPvp);   // PC::vfunc_137's PvP slow motion for the own pc (pc.cpp:4601-4605)
         ownStateExit.TalkUp = OwnTalkUp;
         ownStateExit.OwnBalloonActive = OwnBalloonActive;
     }
@@ -586,7 +587,7 @@ public partial class LiveSession : Node
         public void SetAlpha(float alpha)
         {
             NodeFade.Set(P?.Visual, alpha, true);
-            s.ownTails?.Set.SetAlpha(alpha);   // PC::vfunc_42's tail loop (pc.cpp:4564-4568)
+            s.OwnPartsAlpha(alpha);   // PC::vfunc_42's tail loop and random target (pc.cpp:4564-4570)
         }
         public void SetListHidden(bool hidden) { if (P is { } p) p.BuffHidden = hidden; }
         public void ApplyCostumeSet(uint costumeSetId)
@@ -612,8 +613,7 @@ public partial class LiveSession : Node
                 // and local player bind, keep it pending and attach on bind (AddHeldTails).
                 if (s.remote == null || P is not { } p) { s.ownTailsAgain = true; return; }
                 s.ownTails = s.remote.NewTails();
-                s.ownTails.Set.SetVisible(p.Visual?.Visible ?? true);
-                p.BodyShownSet = on => s.ownTails?.Set.SetVisible(on);   // PC::vfunc_23's tail loop (pc.cpp:4647-4653)
+                s.ownTails.Set.SetVisible(p.Visual?.Visible ?? true);   // the bind's BodyShownSet keeps it (OwnBodyShown)
             }
             s.ownTails.Set.Add(additionalId, tailId, overlapCount);
         }
@@ -2689,6 +2689,33 @@ public partial class LiveSession : Node
     public readonly Ms2.Ui.RandomTargetEffectController RandomTargetEffects = new();
     RandomTargetEffectHost randomTargetHost;
 
+    /// <summary>PC::vfunc_23 (pc.cpp:4633-4660) for the own pc, past the body and its item effects: the tail loop
+    /// (pc.cpp:4647-4653) and m_spRandomTarget12c8's Hide/Show (CRandomTargetEffect, randomtargeteffect.cpp:222-240).</summary>
+    void OwnBodyShown(bool on)
+    {
+        ownTails?.Set.SetVisible(on);
+        RandomTargetShown(selfObject, on);
+    }
+
+    /// <summary>PC::vfunc_23's m_spRandomTarget12c8 Hide/Show (pc.cpp:4654-4660): the pc's random target effect, when
+    /// it has one, hides with the body. The controller's next toggle shows it again (CRandomTargetEffectController::Update),
+    /// as in the client.</summary>
+    public void RandomTargetShown(int objectId, bool on) => randomTargetHost?.SetVisible(objectId, on);
+
+    /// <summary>PC::vfunc_42's m_spRandomTarget12c8 SetScale (pc.cpp:4569-4570): the factor kept for the pc's next random
+    /// target effect (<see cref="RandomTargetEffectHost.SetAlpha"/>).</summary>
+    public void RandomTargetAlpha(int objectId, float alpha) => randomTargetHost?.SetAlpha(objectId, alpha);
+
+    /// <summary>~PC drops the pc's m_spRandomTarget12c8 (<see cref="RandomTargetEffectHost.Remove"/>).</summary>
+    public void RandomTargetPcGone(int objectId) => randomTargetHost?.Remove(objectId);
+
+    /// <summary>The rest of PC::vfunc_42 on the own pc after its tree (pc.cpp:4564-4570): the tails and the random target.</summary>
+    void OwnPartsAlpha(float alpha)
+    {
+        ownTails?.Set.SetAlpha(alpha);
+        RandomTargetAlpha(selfObject, alpha);
+    }
+
     /// <summary>
     /// Trigger (RecvOp 0x4E): CSceneStateGame::OnTrigger (@0x141721270, scenestategame.cpp:3653) hands it to
     /// CTriggerService::FUN_141861840; the object events of types 2 and 3 go to the field's trigger objects
@@ -3021,7 +3048,7 @@ public partial class LiveSession : Node
         // the sight band's and the bushes' own pc (MyPC in m_0e8, UpdateZoneFading's first test): SetAlpha(a, false)
         remote.OwnPlayer = () => player != null && IsInstanceValid(player) ? player : null;
         remote.OwnBuffAlpha = () => OwnBuffList?.ComputeAlphaBlending() ?? 1f;
-        remote.OwnSetAlpha = a => { if (player != null && IsInstanceValid(player)) NodeFade.Set(player.Visual, a, false); ownTails?.Set.SetAlpha(a); };
+        remote.OwnSetAlpha = a => { if (player != null && IsInstanceValid(player)) NodeFade.Set(player.Visual, a, false); OwnPartsAlpha(a); };
         remote.PetAdded = OnFieldPetAdded;
         remote.Numbered = (n, npc, pc) => DamageNumbered?.Invoke(n, npc, pc);
         remote.BindLocalCamera(field);
@@ -3440,9 +3467,11 @@ public partial class LiveSession : Node
         var found = GetTree().Root.FindChild("Player", true, false) as Player;
         if (found == null || found.IsQueuedForDeletion()) return;
         bindPending = false;
+        bool again = found == player && player.Live;   // a repeat of the own FieldAddUser on the same field
+        if (again) SyncDeadFlag();   // its health first: the placement below must not run on the old body's flag
         PlaceAtAddUser(found);
         CubeCraft.ModelAttached();   // PC::vfunc_12 (pc.cpp:844-852): a craft that waited for the model is made
-        if (found == player && player.Live) return;   // a repeat of the own FieldAddUser on the same field
+        if (again) { player.EnterAddedAgain(); return; }
         BindPlayer(found);
         RefreshHomemadeCubeSounds();   // CHomemadeCubeObject::vfunc_4 once MyPC exists on the field
         ReplayOwnSetEffects();   // the new body: the set's effects, ground and name go on it
@@ -3525,7 +3554,6 @@ public partial class LiveSession : Node
         player.SetBattleStance(SelfInBattle);
         player.ServerTick = () => game?.Session.ServerTick ?? 0;
         player.CameraModeType = () => triggerField != null && IsInstanceValid(triggerField) ? triggerField.CameraModeId : 2;
-        SyncDeadFlag();   // an own FieldAddUser with no health: the flag, no state (scenestategame.cpp:11185)
         player.InteractAnimEnded += () => { reactState?.SequenceEnded(); InteractObjects?.EndOwnResult(); };   // StateInteraction::EndOfSequence (0x8b / 0x8c)
         player.StateSyncOut += records => SendSync(records, false);
         player.RideSyncOut += records => SendSync(records, true);   // StateRideeController::vfunc_0 (state.cpp:537-562)
@@ -3569,6 +3597,11 @@ public partial class LiveSession : Node
             Send(new StateChange(mode, arg, game.Session.ServerTick, new System.Numerics.Vector3(pos.X, pos.Y, pos.Z)));   // mypc.cpp:3661: GetServerTick
             if (LogPackets) GD.Print($"live: State sent, mode {mode} arg {arg}");
         };
+        player.BodyShownSet = OwnBodyShown;
+        // an own FieldAddUser with no health: the flag (scenestategame.cpp:11185), then the load's queued fall past it
+        // (pcbase.cpp:922, :3557-3567), once the state hooks above see the state change
+        SyncDeadFlag();
+        player.EnterAddedDead();
         PrefetchOwnCasts(triggerFieldOf(this));   // the book listed before the body was built
         OwnPlayerBound?.Invoke();
     }

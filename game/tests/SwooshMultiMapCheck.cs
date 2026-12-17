@@ -1,0 +1,176 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using Godot;
+using Ms2.Formats.Model;
+using Ms2.Formats.Nif;
+using Ms2.Formats.Options;
+using Ms2.Formats.Pack;
+using Ms2.Formats.World;
+using Ms2Godot.Net;
+
+namespace Ms2Godot.Tests;
+
+/// <summary>
+/// Headless check (res://tests/swoosh_multi_map.tscn, game data) of the nif swoosh's multi-map form (SwooshEffect.MultiMap,
+/// swoosheffectparam.cpp:347-405 with the CMesh's NiStandardMaterial, mesh.cpp:27):
+/// - The 2 walked meshes whose texture transform controllers scroll their maps (the soulbird ball trail, the ballet ground
+///   tail) draw through their own material with the base, detail and glow maps; each moved map's rows follow its controllers
+///   looped on the game time (the map's own transform with each controller's value set on it), come back after the period,
+///   and an unmoved map keeps its own transform's rows. A second swoosh of the same nif has its own material, and the
+///   opacity group goes on that material without a rebind.
+/// - A walked mesh with a detail and glow map and no controller (a mount trail) shares its form per opacity group: a group
+///   change rebinds that swoosh alone.
+/// - A walked mesh with neither keeps the shared single-map material.
+/// Needs MS2_DATA and MS2_NIFXML (or local.cfg). Quits with 0 when all hold, else 1.
+/// </summary>
+public partial class SwooshMultiMapCheck : Node3D
+{
+    const string Archive = "Resource/Model/Effect";
+    const BindingFlags Any = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+    static readonly string[] Moved = { "ch/skill/soulbinder/eff_soulbinder_soulbird_ball_01_trail.nif", "item/specialskin/ballet01/eff_ballet01_groundeffect_tail.nif" };
+    const string Static = "ch/fly/40400040_f_hooverboard_run_a_trail_01.nif", Plain = "ch/common/eff_exp_trail.nif";
+    static readonly string[] Slots = { "base", "detail", "glow" };
+    readonly List<string> fails = new();
+    readonly Dictionary<string, EffectScene> scenes = new();
+    ModelBuilder builder;
+    NifSpec spec;
+    PackSet packs;
+    Node3D actor;
+
+    public override void _Ready()
+    {
+        try { Run(); }
+        catch (Exception e) { fails.Add($"{e.InnerException ?? e}"); }
+        foreach (var f in fails) GD.PrintErr("swoosh multi map: FAIL " + f);
+        GD.Print(fails.Count == 0 ? "swoosh multi map: PASS" : $"swoosh multi map: FAIL ({fails.Count})");
+        GetTree().Quit(fails.Count == 0 ? 0 : 1);
+    }
+
+    void Expect(bool ok, string what) { if (!ok) fails.Add(what); }
+
+    EffectScene Scene(string nif)
+    {
+        if (!scenes.TryGetValue(nif, out var sc)) scenes[nif] = sc = EffectScene.Load(NifFile.Load(spec, packs.Read(Archive, nif)));
+        return sc;
+    }
+
+    SwooshEffect Make(string nif)
+    {
+        var part = new EffectPart { Type = "swoosh", TypeId = EffectSkipTable.TypeSwoosh, Loop = true, Strip = new EffectStripParam { NifPath = nif, Node1 = "A", Node2 = "B" } };
+        var sw = SwooshEffect.Make(new[] { part }, part, actor, 1, builder, Scene);
+        if (sw != null) AddChild(sw);
+        return sw;
+    }
+
+    static Material MaterialOf(SwooshEffect sw) => (Material)typeof(SwooshEffect).GetField("material", Any).GetValue(sw);
+
+    /// <summary>The rows the client's transform takes at <paramref name="t"/>: the map's own transform (or the controller
+    /// default), each controller on the map setting its component.</summary>
+    static (Vector3, Vector3) Expected(ModelMesh m, string slot, double t)
+    {
+        var on = m.UvAnims.Concat(m.UvHolds).Where(u => u.Slot == slot).ToList();
+        var tt = m.Maps[slot].Transform?.Clone() ?? (on.Count > 0 ? TexTransform.ControllerDefault() : null);
+        if (tt == null) return (new(1, 0, 0), new(0, 1, 0));
+        foreach (var u in on) tt.Set(u.Operation, u.At((float)t));
+        var r = tt.Rows();
+        return (new(r[0], r[1], r[2]), new(r[3], r[4], r[5]));
+    }
+
+    static bool Near(Vector3 a, Vector3 b) => (a - b).Length() < 1e-4f;
+
+    void Run()
+    {
+        packs = PackSet.Shared(Settings.DataDir);
+        spec = ModelBuilder.SharedSpec(Settings.NifXml);
+        builder = new ModelBuilder(spec, packs) { TextureArchives = new[] { ModelBuilder.TextureArchive, Archive } };
+        actor = new Node3D { Name = "Actor" };
+        actor.AddChild(new Node3D { Name = "A" });
+        actor.AddChild(new Node3D { Name = "B", Position = new Vector3(0, 100, 0) });
+        AddChild(actor);
+        int movedMaps = 0, rowChecks = 0;
+        foreach (var nif in Moved)
+        {
+            var m = Scene(nif).WalkedMesh;
+            var sw = Make(nif);
+            if (m == null || sw == null) { fails.Add($"{nif}: walked mesh {m != null}, swoosh {sw != null}"); continue; }
+            var mm = sw.Multi;
+            if (mm == null || mm.Shared) { fails.Add($"{nif}: multi form {mm != null}, shared {mm?.Shared}, want its own moved form"); continue; }
+            var mat = mm.Mat;
+            Expect(MaterialOf(sw) == mat, $"{nif}: the swoosh draws another material than its form's");
+            Expect(mat.GetShaderParameter("has_detail").AsBool() && mat.GetShaderParameter("detail_tex").As<Texture2D>() != null,
+                $"{nif}: detail map not set ({m.Textures.GetValueOrDefault("detail")})");
+            Expect(mat.GetShaderParameter("has_glow").AsBool() && mat.GetShaderParameter("glow_tex").As<Texture2D>() != null,
+                $"{nif}: glow map not set ({m.Textures.GetValueOrDefault("glow")})");
+            Expect(mat.GetShaderParameter("tex").As<Texture2D>() != null, $"{nif}: base map not set");
+            for (int k = 0; k < 3; k++)
+                if (m.Maps.TryGetValue(Slots[k], out var map))
+                {
+                    Expect(mat.GetShaderParameter(Slots[k] + "_clamp").AsInt32() == ((map.ClampS ? 1 : 0) | (map.ClampT ? 2 : 0)), $"{nif}: {Slots[k]} clamp");
+                    Expect(mat.GetShaderParameter(Slots[k] + "_filter").AsInt32() == map.Filter, $"{nif}: {Slots[k]} filter");
+                }
+            Expect(mm.Period > 0, $"{nif}: no controller period");
+            foreach (double t in new[] { 0.05, 0.37, 1.3, 7.9, 23.42 })
+            {
+                mm.Animate(t);
+                for (int k = 0; k < 3; k++)
+                {
+                    if (!m.Maps.ContainsKey(Slots[k])) continue;
+                    var (r0, r1) = Expected(m, Slots[k], t);
+                    rowChecks++;
+                    Expect(Near(mm.Last[2 * k], r0) && Near(mm.Last[2 * k + 1], r1), $"{nif} t {t}: {Slots[k]} rows {mm.Last[2 * k]} {mm.Last[2 * k + 1]}, want {r0} {r1}");
+                    Expect(Near(mat.GetShaderParameter(Slots[k] + "_r0").AsVector3(), mm.Last[2 * k]) && Near(mat.GetShaderParameter(Slots[k] + "_r1").AsVector3(), mm.Last[2 * k + 1]),
+                        $"{nif} t {t}: {Slots[k]} rows not on the material");
+                }
+            }
+            for (int k = 0; k < 3; k++)
+            {
+                if (!mm.Moves(k)) continue;
+                movedMaps++;
+                double t0 = 3.1;
+                mm.Animate(t0);
+                Vector3 a0 = mm.Last[2 * k], a1 = mm.Last[2 * k + 1];
+                mm.Animate(t0 + mm.Period * 0.25);
+                Expect(!Near(a0, mm.Last[2 * k]) || !Near(a1, mm.Last[2 * k + 1]), $"{nif}: {Slots[k]} rows do not move over a quarter period ({mm.Period} s)");
+                mm.Animate(t0 + mm.Period);
+                Expect((a0 - mm.Last[2 * k]).Length() < 1e-3f && (a1 - mm.Last[2 * k + 1]).Length() < 1e-3f, $"{nif}: {Slots[k]} rows after a period {mm.Last[2 * k]}, want {a0}");
+            }
+            var sw2 = Make(nif);
+            Expect(sw2?.Multi != null && sw2.Multi.Mat != mat, $"{nif}: a second swoosh shares the moved material");
+            sw.SetOpacityGroup(EffectOpacityGroup.Party);
+            Expect(MaterialOf(sw) == mat && mat.GetShaderParameter("fx_opacity_group").AsInt32() == (int)EffectOpacityGroup.Party
+                && sw2?.Multi?.Mat.GetShaderParameter("fx_opacity_group").AsInt32() == 0, $"{nif}: the opacity group did not go on its own material alone");
+            sw.QueueFree(); sw2?.QueueFree();
+        }
+        Expect(movedMaps >= 2, $"coverage: {movedMaps} moved maps");
+
+        // a mount trail: detail and glow maps, no controller, the form shared per opacity group
+        var s1 = Make(Static);
+        var s2 = Make(Static);
+        if (s1?.Multi == null || s2?.Multi == null) fails.Add($"{Static}: no multi form ({s1 != null}, {s2 != null})");
+        else
+        {
+            var shared = s1.Multi.Mat;
+            Expect(s1.Multi.Shared && s2.Multi.Mat == shared && MaterialOf(s2) == shared, $"{Static}: the form is not shared");
+            Expect(shared.GetShaderParameter("has_detail").AsBool() && shared.GetShaderParameter("has_glow").AsBool(), $"{Static}: detail or glow not set");
+            s1.SetOpacityGroup(EffectOpacityGroup.Party);
+            var party = MaterialOf(s1);
+            Expect(party != shared && ((ShaderMaterial)party).GetShaderParameter("fx_opacity_group").AsInt32() == (int)EffectOpacityGroup.Party
+                && shared.GetShaderParameter("fx_opacity_group").AsInt32() == 0 && MaterialOf(s2) == shared, $"{Static}: the group change did not rebind that swoosh alone");
+            s2.SetOpacityGroup(EffectOpacityGroup.Party);
+            Expect(MaterialOf(s2) == party, $"{Static}: the party form is not shared");
+            s1.SetOpacityGroup(EffectOpacityGroup.Full);
+            Expect(MaterialOf(s1) == shared, $"{Static}: back to full did not take the shared form");
+        }
+        s1?.QueueFree(); s2?.QueueFree();
+
+        // neither: the shared single-map material
+        var p = Make(Plain);
+        Expect(p != null && p.Multi == null && MaterialOf(p) is ShaderMaterial pm
+            && (pm.Shader == ((ShaderMaterial)SwooshEffect.MaterialFor(null, EffectStripParam.AlphaStandard, 1f)).Shader
+                || pm.Shader == ((ShaderMaterial)SwooshEffect.MaterialFor(null, EffectStripParam.AlphaAdd, 1f)).Shader), $"{Plain}: not on the single-map material");
+        p?.QueueFree();
+        GD.Print($"swoosh multi map: {movedMaps} moved maps, {rowChecks} row checks");
+    }
+}

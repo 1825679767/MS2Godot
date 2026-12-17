@@ -407,6 +407,17 @@ public partial class RemoteRideCheck : Node3D
         played.Clear();
         layer.OnRide(new ResponseRide(1, User, null, new RideOffAction(RemoteLayer.UnRideSkillType, 0), 0, 0, 0, 0, false));
         if (played.Count != 2 || played[0] != $"{User}:{off}" || played[1] != $"{User}:{on}") fails.Add($"UnRideSkill ride off effects: {string.Join(", ", played)}");
+        // PCBase::vfunc_120 / vfunc_121 (pcbase.cpp:3324, :3416): a PC the optimal hide hides (vfunc_25) plays no common
+        // ride effect; the rideOffBySkillEffect has no such test (:3423-3429)
+        var pc = layer.PcOf(User);
+        pc?.ApplyOptimal(true, false);
+        played.Clear();
+        layer.OnRide(Mount());
+        if (played.Count != 0) fails.Add($"optimal-hidden ride on effects: {string.Join(", ", played)}");
+        layer.RideeRow(User).RideOffBySkillEffect = on;
+        layer.OnRide(new ResponseRide(1, User, null, new RideOffAction(RemoteLayer.UnRideSkillType, 0), 0, 0, 0, 0, false));
+        if (played.Count != 1 || played[0] != $"{User}:{on}") fails.Add($"optimal-hidden UnRideSkill ride off effects: {string.Join(", ", played)}");
+        pc?.ApplyOptimal(false, false);
         layer.RideEffectsPlayed = null;
         GD.Print($"remote ride: ride effects on '{on}', off '{off}', UnRideSkill adds the row's effect ({played.Count} played)");
     }

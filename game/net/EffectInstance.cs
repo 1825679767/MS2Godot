@@ -223,20 +223,37 @@ public sealed partial class EffectInstance : Node3D
     public float FadeScale => fade.Scale;
 
     float externalAlpha = 1f;
-    bool externalAlphaDirty;
 
-    /// <summary>External alpha multiplier (0..1) applied on top of <see cref="FadeScale"/> for scene-graph fades
-    /// (AlphaAnimation::SetNodeAlpha on attached effects, world/TriggerFade).</summary>
+    /// <summary>SetNodeAlpha (@0x14098b3e0, alphaanimation.cpp:478-545) on a node holding this effect, the one node factor
+    /// (0..1) its callers hand down: CTailEffectObject::SetAlpha (taileffectobject.cpp:372-386, :224), CRandomTargetEffect::
+    /// Create (randomtargeteffect.cpp:175) and a scene-graph fade over an object's attached effects (world/TriggerFade). Each
+    /// mesh of the effect's graph whose material has no NiAlphaController (HasAlphaControllerProperty, :414-424) takes its
+    /// material alpha (or the _HO block's ho_emi.w) times the factor, at once and on every frame after (the effect shaders
+    /// all blend, so no blending change is needed); a factor of 1 or more restores it. A particle system is flagged 0x400
+    /// (FUN_14098dfc0, :392-395) and skipped, and a mesh-particle system's clones live in its m_spParticleContainer
+    /// (NiPSMeshParticleSystem.cpp:129), not under the node, so the walk reaches neither. A hidden (AppCulled) mesh takes the
+    /// factor too: the client skips it unless forced, but its callers set the factor again on every blink or fade frame and
+    /// force the restore, so a mesh shown mid-fade draws the same either way. The factor multiplies the effect's fade-out
+    /// (<see cref="StartFadeOut"/>); a restart (<see cref="Restart"/>, a new CNifEffect) drops it.</summary>
     public float ExternalAlpha
     {
         get => externalAlpha;
         set
         {
-            float clamped = Math.Clamp(value, 0f, 1f);
-            if (clamped == externalAlpha) return;
-            externalAlpha = clamped;
-            externalAlphaDirty = true;
+            float a = Math.Clamp(value, 0f, 1f);
+            if (a == externalAlpha) return;
+            externalAlpha = a;
+            foreach (var ms in meshes) if (ms.Def.Alpha == null) PartAlpha(ms);
         }
+    }
+
+    /// <summary>A graph mesh's material alpha at the current time with the fade and the node factor.</summary>
+    void PartAlpha(MeshState ms)
+    {
+        float scale = fade.Scale * externalAlpha;
+        if (ms.Ho != null) { HoShade(ms, t, false, true, scale); return; }
+        float a = (float)ms.Def.Opacity(t, false) * scale;
+        if (a != ms.LastAlpha) { ms.Mat.SetShaderParameter(FxParam.Alpha, ms.LastAlpha = a); ms.Glow?.SetShaderParameter(FxParam.Alpha, a); }
     }
 
     /// <summary>CNifEffect::vfunc_6 (@0x14154af40, nifeffectparam.cpp:899-918): fades every material's alpha to 0 over
@@ -806,7 +823,7 @@ void light_vert(vec3 n, out vec3 amb, out vec3 dif) {
     // NEAREST (0) point and BILERP (1) linear read the top level only, TRILERP (2) blends the two mip levels the footprint
     // falls between. A clamped axis holds the coordinate half a texel of the level read inside the edge, which is what
     // CLAMP addressing reads; a wrapped trilinear map takes the sampler as it is.
-    const string MapDecl = @"vec2 map_uv(vec2 uv, vec3 r0, vec3 r1) { return vec2(dot(r0, vec3(uv, 1.0)), dot(r1, vec3(uv, 1.0))); }
+    internal const string MapDecl = @"vec2 map_uv(vec2 uv, vec3 r0, vec3 r1) { return vec2(dot(r0, vec3(uv, 1.0)), dot(r1, vec3(uv, 1.0))); }
 vec2 map_hold(vec2 o, int cl, ivec2 size) {
     vec2 h = 0.5 / vec2(max(size, ivec2(1)));
     if ((cl & 1) != 0) o.x = clamp(o.x, h.x, 1.0 - h.x);
@@ -1384,7 +1401,6 @@ void fragment() {
         t = 0; Finished = false; Delay = delay; ParticlesEmitted = 0; haveZg = false; haveAxes = false;
         fade.Reset();
         externalAlpha = 1f;
-        externalAlphaDirty = false;
         bird?.Reset();
         worldX = new Vector3(1, 0, 0); worldZ = new Vector3(0, 0, 1);
         if (!shown) { z.Visible = true; shown = true; }
@@ -2359,11 +2375,9 @@ void fragment() {
             // a mesh on still bones hidden at its first placement posed nothing (PlaceBones: Repose) and is placed again
             if (!ms.Static || !ms.Placed || ms.Repose) { Place(ms, World(ms.Def.Node, t, camLocal), hide); ms.Placed = true; }
             else Show(ms, !ms.NotFinite && !hide);
-            Animate(ms, t, false);
+            Animate(ms, t, false, externalAlpha);
         }
 
-        bool alphaScaled = fade.Active || externalAlpha != 1f || externalAlphaDirty;
-        float alphaScale = fade.Scale * externalAlpha;
         long q2 = ProbeOn ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         foreach (var ps in systems)
         {
@@ -2371,11 +2385,12 @@ void fragment() {
             if (sm == null) { }                                       // a mesh-particle system: its clones are shaded (DrawClones)
             else
             {
-                if (sm.Ho != null) { if (sm.Def.Colors.Count > 0 || sm.Def.Alpha != null || alphaScaled) HoShade(sm, t, false, false, alphaScale); }
+                // a particle system takes no node factor (ExternalAlpha): SetNodeAlpha skips it (0x400)
+                if (sm.Ho != null) { if (sm.Def.Colors.Count > 0 || sm.Def.Alpha != null || fade.Active) HoShade(sm, t, false, false, fade.Scale); }
                 else
                 {
                     if (sm.Def.Colors.Count > 0) Shade(sm, t, false, false);
-                    if (sm.Def.Alpha != null || alphaScaled) { float a = (float)sm.Def.Opacity(t, false) * alphaScale; if (a != sm.LastAlpha) sm.Mat.SetShaderParameter(FxParam.Alpha, sm.LastAlpha = a); }
+                    if (sm.Def.Alpha != null || fade.Active) { float a = (float)sm.Def.Opacity(t, false) * fade.Scale; if (a != sm.LastAlpha) sm.Mat.SetShaderParameter(FxParam.Alpha, sm.LastAlpha = a); }
                 }
                 if (sm.Def.Uv.Count > 0) AnimateUv(sm, t, false);
                 if (ps.SeqSystemUv is { Count: > 0 }) AnimateSeqSystemUv(ps);
@@ -2397,7 +2412,6 @@ void fragment() {
             Step(ps, dt, hide, camLocal, camRight, camUp);
         }
         if (ProbeOn) { long q3 = System.Diagnostics.Stopwatch.GetTimestamp(); seg[0] += q1 - q0; seg[1] += q2 - q1; seg[2] += q3 - q2; }
-        externalAlphaDirty = false;
     }
     /// <summary>
     /// A world-space system's particles stay where they are in the world when the effect moves (an attach type 1 part on a
@@ -2440,12 +2454,13 @@ void fragment() {
     }
 
     /// <summary>A mesh's controllers at time t: the colours and alpha (or an _HO block's), the uv transforms, the morph weights
-    /// and the flipbook frame. started: every uv controller runs (a clone's, AnimateUv).</summary>
-    void Animate(MeshState ms, float t, bool started)
+    /// and the flipbook frame. started: every uv controller runs (a clone's, AnimateUv). <paramref name="part"/>: the node
+    /// factor (<see cref="ExternalAlpha"/>) of a graph mesh, which a material with an alpha controller does not take.</summary>
+    void Animate(MeshState ms, float t, bool started, float part = 1f)
     {
         var d = ms.Def;
-        bool alphaScaled = fade.Active || externalAlpha != 1f || externalAlphaDirty;
-        float alphaScale = fade.Scale * externalAlpha;
+        bool alphaScaled = fade.Active || part != 1f;
+        float alphaScale = d.Alpha == null ? fade.Scale * part : fade.Scale;
         if (ms.Ho != null) { if (d.Colors.Count > 0 || d.Alpha != null || alphaScaled) HoShade(ms, t, started, false, alphaScale); }
         else
         {

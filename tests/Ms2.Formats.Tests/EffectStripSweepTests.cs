@@ -19,6 +19,13 @@ namespace Ms2.Formats.Tests;
 public class EffectStripSweepTests
 {
     static readonly string[] Types = { "swoosh", "ribbon", "lightning", "beam", "afterImage", "status" };
+    /// <summary>The swoosh nifs whose walked mesh scrolls its maps by texture transform controllers (KMS and GMS2 data): a glow
+    /// map scroll, and a base, detail and glow map scroll.</summary>
+    static readonly HashSet<string> SwooshUvMoved = new()
+    {
+        "ch/skill/soulbinder/eff_soulbinder_soulbird_ball_01_trail.nif",
+        "item/specialskin/ballet01/eff_ballet01_groundeffect_tail.nif",
+    };
 
     [Test, GameData]
     public void EveryStripPartReadsAsTheClientReadsIt()
@@ -179,7 +186,7 @@ public class EffectStripSweepTests
                 }
             }
         }
-        int withSystems = 0, notFirst = 0, zeroAlpha = 0;
+        int withSystems = 0, notFirst = 0, zeroAlpha = 0, multiMap = 0;
         var spec = new Ms2.Formats.Nif.NifSpec(NifEnv.NifXml());
         foreach (var nif in swooshNifs)
         {
@@ -204,6 +211,22 @@ public class EffectStripSweepTests
             foreach (var pi in n.Blocks[w.Block].TryGetValue("Properties", out var pv) && pv is long[] pl ? pl : Array.Empty<long>())
                 if (pi >= 0 && n.Blocks[(int)pi].Type == "NiMaterialProperty" && n.Blocks[(int)pi].IntOr("Controller", -1) >= 0)
                     bad.Add($"swoosh nif {nif}: walked mesh {w.Name} has a material controller");
+            // its NiTexturingProperty's controllers (flip, texture transform) loop from their begin key and the mesh's own move
+            // to the swoosh mesh (:379-386, :408-409). No walked mesh has a flip or alpha controller or a controller of its own;
+            // the texture transform ones are only on the 2 known multi-map meshes (SwooshUvMoved), which SwooshEffect.MultiMap
+            // draws with their detail and glow maps and runs (the swoosh_multi_map scene): a new one fails here, to be checked there
+            foreach (var pi in n.Blocks[w.Block].TryGetValue("Properties", out var pv2) && pv2 is long[] pl2 ? pl2 : Array.Empty<long>())
+                if (pi >= 0 && n.Blocks[(int)pi].Type == "NiTexturingProperty" && n.Blocks[(int)pi].IntOr("Controller", -1) >= 0 && !SwooshUvMoved.Contains(nif))
+                    bad.Add($"swoosh nif {nif}: walked mesh {w.Name} has a texturing controller");
+            if (n.Blocks[w.Block].IntOr("Controller", -1) >= 0) bad.Add($"swoosh nif {nif}: walked mesh {w.Name} has its own controller");
+            if (w.FlipSlot != null || w.AlphaAnim != null || (w.UvAnims.Count > 0 && !SwooshUvMoved.Contains(nif)))
+                bad.Add($"swoosh nif {nif}: walked mesh {w.Name} animates its material (flip {w.FlipSlot != null}, uv {w.UvAnims.Count}, alpha {w.AlphaAnim != null})");
+            // the walked meshes SwooshEffect draws through its multi-map form (a detail or glow map, or a uv controller)
+            if (w.Textures.ContainsKey("detail") || w.Textures.ContainsKey("glow") || w.UvAnims.Count > 0 || w.UvHolds.Count > 0)
+            {
+                multiMap++;
+                TestContext.Out.WriteLine($"  swoosh nif {nif}: walked mesh {w.Name} multi-map (detail {w.Textures.ContainsKey("detail")}, glow {w.Textures.ContainsKey("glow")}, uv {w.UvAnims.Count}+{w.UvHolds.Count})");
+            }
             if (w.MaterialAlpha <= 0) { zeroAlpha++; TestContext.Out.WriteLine($"  swoosh nif {nif}: walked mesh {w.Name} has material alpha {w.MaterialAlpha} (drawn unseen, as the client)"); }
             if (sc.Meshes.Count == 0 || w.Block != sc.Meshes[0].Mesh.Block)
             {
@@ -212,7 +235,7 @@ public class EffectStripSweepTests
                 TestContext.Out.WriteLine($"  swoosh nif {nif}: walked mesh {w.Name} (block {w.Block}{(sc.Meshes.Any(m => m.Mesh.Block == w.Block) ? "" : ", culled")}: base {w.Textures.GetValueOrDefault("base")}, blend {w.Blend}, alpha {w.MaterialAlpha}), not {f?.Name} (base {f?.Textures.GetValueOrDefault("base")}, blend {f?.Blend}, alpha {f?.MaterialAlpha})");
             }
         }
-        TestContext.Out.WriteLine($"{DataSets.Var}: {swooshNifs.Count} swoosh nifs, {withSystems} with a particle system, {notFirst} whose walked mesh is not the scene's first, {zeroAlpha} at material alpha 0");
+        TestContext.Out.WriteLine($"{DataSets.Var}: {swooshNifs.Count} swoosh nifs, {withSystems} with a particle system, {notFirst} whose walked mesh is not the scene's first, {zeroAlpha} at material alpha 0, {multiMap} multi-map");
         string Of(string k) => $"{count.GetValueOrDefault(k)} parts / {xmlsOf.GetValueOrDefault(k)?.Count ?? 0} xmls";
         TestContext.Out.WriteLine($"{DataSets.Var}: {xmls} xmls ({unreadable} unreadable); swoosh {Of("swoosh")}, ribbon {Of("ribbon")}, lightning {Of("lightning")}, beam {Of("beam")}, afterImage {Of("afterImage")}, status {Of("status")}; {nested} nested, {notMade} not made (no loop, duration 0)");
         TestContext.Out.WriteLine($"{DataSets.Var}: swoosh: {swooshTex} texture, {swooshNif} nif, {swooshNeither} neither; quality cut to 4 on {qualityCut}, sampling cut to 60 on {samplingCut}; alpha swoosh/standard/add {alpha[0]}/{alpha[1]}/{alpha[2]}; step 3 makes {step3}, step 2 makes none of {step2None}; most curve samples {maxCurve}");

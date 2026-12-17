@@ -1600,7 +1600,11 @@ public sealed partial class RemoteLayer : Node3D
         pc.CubeState = r.Cube;              // PC::IsInCubeMode (pc.cpp:1845): no ladder or rope in cube mode
         pc.SwimKfOf = () => LiveSession.Instance?.SwimGemOf(r.ObjectId)?.Kf;   // PC::GetSwimAnimName (pc.cpp:3509-3527)
         pc.FixedZBuffs = r.Buffs;           // PCBase::vfunc_21 (pcbase.cpp:930-936): the list's fixed Z rotation
-        pc.BodyShownSet = on => r.Body?.Tails?.Set.SetVisible(on);   // PC::vfunc_23's tail loop (pc.cpp:4647-4653)
+        pc.BodyShownSet = on =>   // PC::vfunc_23's tail loop (pc.cpp:4647-4653), then its random target (pc.cpp:4654-4660)
+        {
+            r.Body?.Tails?.Set.SetVisible(on);
+            LiveSession.Instance?.RandomTargetShown(r.ObjectId, on);
+        };
         pc.ItemEffectsShown = on => equip.SetItemEffectsShown(pc.Visual, on);   // the tagged models' effects (CEquipModel::vfunc_17)
         // the HUD entity parts' PC tests, on each change of their inputs (the state change below, the dead flag, a hide
         // reason, a ride on or off, the buff list's hide)
@@ -1873,6 +1877,7 @@ public sealed partial class RemoteLayer : Node3D
     {
         const int timer = Ms2.Ui.Hud.InvincibleBlink.RevivalTimer;
         var tables = Ms2.Ui.GameTables.Shared(packs, Ms2Godot.GameOptions.StringLanguage);
+        r.Invincible.Parts ??= a => PartsAlpha(r, a);   // made once per pc, at its first invincible
         r.Invincible.Start(Ms2.Ui.Hud.InvincibleBlink.TickFor(timer, World.FieldContents.Constants(packs)), timer, (uint)Time.GetTicksMsec(),
             r.Root, RegionFx, tables.CommonResource("Revival_Invincible"));
     }
@@ -1906,7 +1911,7 @@ public sealed partial class RemoteLayer : Node3D
     static void PcDied(Remote r)
     {
         r.Death.Died();
-        LiveSession.Instance?.RemotePcDied(r.Pvp);
+        LiveSession.Instance?.PcDied(r.Pvp);
     }
 
     void Drain(int budget = 200)
@@ -1923,8 +1928,9 @@ public sealed partial class RemoteLayer : Node3D
         {
             case UserAddedEvent add:
                 if (add.User.User.CharacterId == selfCharacter) break;
-                // a replaced or leaving PC: PCBase::vfunc_15 (pcbase.cpp:873) clears buffs while the PC is still in the map (worldservice_1.cpp:3216-3220)
-                if (users.TryGetValue(add.User.ObjectId, out var old)) { old.Buffs?.ClearAll(); ReleaseSetEffects(old); users.Remove(add.User.ObjectId); playerHide?.RemovePlayer(old.ObjectId); Hud?.Remove(old.ObjectId); ClearRemoteFurniture(old.ObjectId); old.Body?.Tails?.Set.Clear(); remoteMagics.Remove(old.ObjectId); hitEffects.Remove(old.ObjectId); old.Invincible.End(null, RegionFx); tags.Remove(old.Root); bars.Remove(old.Root); banners?.Remove(old.ObjectId); old.Death.Free(); FreeRidee(old); bakes?.Remove(old.Baked); old.Pc.Free(); }
+                // a replaced or leaving PC: PCBase::vfunc_15 (pcbase.cpp:873) clears buffs while the PC is still in the map (worldservice_1.cpp:3216-3220);
+                // ~PC drops its m_spRandomTarget12c8 (pc.cpp:738), and the new PC's starts at 1 (randomtargeteffect.cpp:149)
+                if (users.TryGetValue(add.User.ObjectId, out var old)) { old.Buffs?.ClearAll(); ReleaseSetEffects(old); users.Remove(add.User.ObjectId); playerHide?.RemovePlayer(old.ObjectId); Hud?.Remove(old.ObjectId); ClearRemoteFurniture(old.ObjectId); old.Body?.Tails?.Set.Clear(); remoteMagics.Remove(old.ObjectId); hitEffects.Remove(old.ObjectId); old.Invincible.End(null, RegionFx); LiveSession.Instance?.RandomTargetPcGone(old.ObjectId); tags.Remove(old.Root); bars.Remove(old.Root); banners?.Remove(old.ObjectId); old.Death.Free(); FreeRidee(old); bakes?.Remove(old.Baked); old.Pc.Free(); }
                 if (old != null) { TargetBar()?.Untrack(old.ObjectId); PcLeft?.Invoke(old.ObjectId); PcDestroyed?.Invoke(old.Name ?? ""); }
                 var gear = TakeGear(add);
                 Remote added;
@@ -1957,6 +1963,7 @@ public sealed partial class RemoteLayer : Node3D
                     bakes?.Remove(gone.Baked);
                     ClearRemoteFurniture(rem.ObjectId);
                     gone.Invincible.End(null, RegionFx);   // ~PC, pc.cpp:764-768
+                    LiveSession.Instance?.RandomTargetPcGone(rem.ObjectId);   // ~PC: m_spRandomTarget12c8 (pc.cpp:738) and its factor go
                     Hud?.Remove(gone.ObjectId);
                     if (gone.Pvp.HasPoint) PvpPcLeft?.Invoke(gone.CharacterId);   // ~PC, pc.cpp:759-761
                     gone.Body?.Tails?.Set.Clear();           // ~PC's tail loop (pc.cpp:785-789)

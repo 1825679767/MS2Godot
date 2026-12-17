@@ -18,11 +18,41 @@ public partial class Player
     /// MyCharacter.DeathOnlyStates. A player the own FieldAddUser added dead (scenestategame.cpp:11185: FUN_14166ce50(1), no
     /// vfunc_59) has the flag and no state: CStateManager starts at m_nCur 0 (statemanager.cpp:195), nothing registered there.
     /// Here the body stays in the state it had and takes no other; the move, jump and click-move input is not read (MyPC's
-    /// input paths return while IsDead, mypc.cpp:1346, 2210, 4518). The server's Revival clears it.
-    /// STILL-OPEN: the client's state 0 plays no sequence and runs no vfunc_3 (no gravity); this body keeps its idle loop and
-    /// its gravity.
+    /// input paths return while IsDead, mypc.cpp:1346, 2210, 4518). The server's Revival clears it. The new body's load
+    /// enters its first state past the flag (<see cref="EnterAddedDead"/>).
     /// </summary>
     public bool DeadFlag;
+
+    bool loadEntry;   // the load's own ChangeState, which PC::vfunc_124 does not gate
+
+    /// <summary>
+    /// The new body's load (pcbase.cpp:922, FUN_1416795e0 at :3557-3567) enters the state queued since the constructor, 5
+    /// (m_unk_c48(5), pcbase.cpp:792), through CStateManager::ChangeState itself: PC::vfunc_124's refusal is only in
+    /// PC::vfunc_59 (pc.cpp:1189-1193), so a body the own FieldAddUser added dead is in StateFall, not state 0: it plays
+    /// JUMP_FALL with the fall's gravity, and its touchdown's vfunc_59(4) (statefall.cpp:218) is refused, so it stays in the
+    /// fall on the ground until the Revival. Called by the live session for the new own body with <see cref="DeadFlag"/> set.
+    /// STILL-OPEN: an alive body's load also enters the fall (then lands, StateLand); the own body here starts in the idle.
+    /// </summary>
+    public void EnterAddedDead()
+    {
+        if (!DeadFlag || State is MoveState.Fall or MoveState.Dead or MoveState.Revival) return;
+        loadEntry = true;
+        try { Enter(MoveState.Fall); }
+        finally { loadEntry = false; }
+    }
+
+    /// <summary>
+    /// A repeat of the own FieldAddUser on the same field, which keeps this body: OnAddUser makes a new MyPC for every
+    /// FieldAddUser (scenestategame.cpp:11115-11120), whose load enters its queued state past the dead flag (pcbase.cpp:922,
+    /// :3557-3567). Dead (the flag already synced from the packet): <see cref="EnterAddedDead"/>, the held fall; a body
+    /// already in StateDead or StateRevival keeps that state (the same death). Alive: the new body has no death, so a
+    /// StateDead or StateRevival left from before is left (<see cref="LeaveDeath"/>).
+    /// </summary>
+    public void EnterAddedAgain()
+    {
+        if (DeadFlag) EnterAddedDead();
+        else LeaveDeath();
+    }
 
     /// <summary>True in StateDead or StateRevival, or with <see cref="DeadFlag"/>: the move, jump and click-move input is not read.</summary>
     public bool DeathHoldsMove => DeadFlag || State is MoveState.Dead or MoveState.Revival;
@@ -40,7 +70,7 @@ public partial class Player
     /// field camera keeps following the player's position (Field.UpdateCamera) with the body hidden, and zoom and rotation
     /// stay live.
     /// Both cases turn the shadow off (vfunc_31(false)); leaving StateDead turns it on (StateDead::vfunc_5, statedead.cpp:182).
-    /// STILL-OPEN: vfunc_23's random target effect is not hidden (its tails are, <see cref="BodyShownSet"/>). The live session (LiveSession.OwnDeathState) raises the guide trigger for a revival-blocked death and plays the MyPC death effect:
+    /// vfunc_23's tails and random target effect hide with the body (<see cref="BodyShownSet"/>). The live session (LiveSession.OwnDeathState) raises the guide trigger for a revival-blocked death and plays the MyPC death effect:
     /// dead_Start_MyPC once at the body's place, dead_Start_MyPC_PvP (in place) kept on the body until <see cref="DeadExit"/>.
     /// </summary>
     public void EnterDead(bool reviveInPlace, int reviveAnim)

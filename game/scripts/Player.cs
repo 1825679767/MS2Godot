@@ -965,7 +965,7 @@ public partial class Player : CharacterBody3D
 
     void Enter(MoveState s)
     {
-        if (DeadFlag && s is not (MoveState.Dead or MoveState.Revival or MoveState.Observer)) return;   // PC::vfunc_124 (pc.cpp:1199-1202), PlayerDeath; its HP-0 refusal (pc.cpp:1201) is open, as the Player holds no HP
+        if (DeadFlag && !loadEntry && s is not (MoveState.Dead or MoveState.Revival or MoveState.Observer)) return;   // PC::vfunc_124 (pc.cpp:1199-1202), PlayerDeath; its HP-0 refusal (pc.cpp:1201) is open, as the Player holds no HP
         var old = State;
         nodeTurn = false;      // every state after a node placement turns the body by its yaw again
         // the fall start (FUN_141676060(ZERO) clears it, pcbase.cpp:3644-3653): StateJump::vfunc_5 clears it unless the next
@@ -1311,8 +1311,8 @@ public partial class Player : CharacterBody3D
     /// A marker with a point velocity under the body is rebuilt there first (:1804-1805, CBreakableObject::UpdateTimeScale,
     /// breakableobject.cpp:645-653): its box made again at m_ptPos once per game time. Update already put the box there
     /// (setGlobalPosition, breakableobject.cpp:435-444), as FieldBreakables moves this one at once, so the rebuild moves nothing.
-    /// STILL-OPEN: the rebuild also turns the box to the marker's present rotation z (rotZ, :690), which setGlobalPosition
-    /// leaves; a moving marker that also turns keeps its old box turn here while stood on.
+    /// The rebuild also turns the box to the marker's present rotation z (rotZ, :690), but a moving marker turns only by 180
+    /// degrees about z (move mode 2's way back, :411, :419), which leaves a box centred on its pose as it was: nothing to port.
     /// </summary>
     Vector3 Carry(ref bool pushed)
     {
@@ -1466,8 +1466,9 @@ public partial class Player : CharacterBody3D
 
     bool TryLadder(int side)
     {
-        // PC::FUN_141659b80 (pc.cpp:3170-3171) finds no ladder or rope in cube mode
-        if (Mount != null || Craft.InCubeMode) return false;
+        // PC::FUN_141659b80 (pc.cpp:3170-3171) finds no ladder or rope in cube mode; a dead body takes none: the take's
+        // vfunc_59(StateLadder) is refused by PC::vfunc_124 (pc.cpp:1189-1205), so nothing here may move or turn it first
+        if (DeadFlag || Mount != null || Craft.InCubeMode) return false;
         var l = Climbs.Find(GlobalPosition, side);
         if (l == null) return false;
         Enter(MoveState.Ladder);

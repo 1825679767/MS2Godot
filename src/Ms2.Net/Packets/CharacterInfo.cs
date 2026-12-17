@@ -610,22 +610,29 @@ public sealed class MyCharacter {
     /// MyPC::vfunc_137 (mypc.cpp:1343) with the dead flag set enters the death state (vfunc_59(0xc)). Other objects: nothing.
     /// MyPC::vfunc_137's dead branch (mypc.cpp:1346-1355) runs whenever the player is dead at the end, not only when the flag
     /// flips, so <see cref="Died"/> is raised each time (a player who entered dead gets the dialog from a later DeadUser).
-    /// Returns whether the dead flag changed. STILL-OPEN: the PvP time scale.
+    /// Returns whether the dead flag changed. PC::vfunc_137's dying (not in the death state, no health) raises <see cref="Dying"/>
+    /// for its PvP slow motion (pc.cpp:4601-4605).
     /// </summary>
     public bool Die(int objectId, bool flag = false) {
         if (objectId != ObjectId || User == null) return false;
         if (flag) RevivalFlag = true;      // OnDeadUser's flag: FUN_14028d780 -> PC::FUN_141661ba0(1)
         bool changed = false;
-        if (State != 0xc && Stats2[PlayerStat.Health] == 0) SeenDying = true;      // PC::vfunc_137 (pc.cpp:4595-4597)
-        if (State != 0xc && Stats2[PlayerStat.Health] == 0 && !Dead)
+        bool dying = State != 0xc && Stats2[PlayerStat.Health] == 0;
+        if (dying) SeenDying = true;      // PC::vfunc_137 (pc.cpp:4595-4597)
+        if (dying && !Dead)
         {
             Dead = true; changed = true;
             if (RevivalConfirmCount > 0) RevivalFlag = true;      // PC::vfunc_137 (pc.cpp:4598-4599): m_n10f0 = 1 when m_n10ec > 0
         }
+        if (dying) Dying?.Invoke();      // PC::vfunc_137's PvP slow motion (pc.cpp:4601-4605), before MyPC's dead branch
         if (Dead) { EnterState(0xc); Died?.Invoke(); }
         if (changed) Changed?.Invoke();
         return changed;
     }
+
+    /// <summary>Raised when PC::vfunc_137 runs the dying for the own player (pc.cpp:4595-4606: not in the death state and no
+    /// current health): the session starts the PvP slow motion of its CPvPInfo mode 1 or 10 (pc.cpp:4601-4605).</summary>
+    public Action Dying;
 
     /// <summary>Raised when MyPC::vfunc_137's dead branch runs (mypc.cpp:1346): each DeadUser or user state 12 that leaves the own
     /// player dead, also when already dead; not from a FieldAddUser of a dead player, which does not run it.</summary>

@@ -19,8 +19,13 @@ namespace Ms2Godot.Net;
 /// - The texture-path form's DECAL apply mode (SetApplyMode(1), :420) is drawn as modulate, as the client's: the standard
 ///   material's descriptor takes every apply mode but replace as APPLY_MODULATE (NiStandardMaterialDescriptor.cpp:921-930), so
 ///   with the white emissive vertex colour (SOURCE_EMISSIVE, LIGHTING_E, :425-427) the colour is the texture's.
-/// STILL-OPEN: the nif's texturing and material controllers (flip, uv, alpha; their first keys are applied, :379-386, and the
-/// mesh's own controllers moved over, :408-409) are not played: the swoosh's material is a shared cached one per texture.
+/// - The nif's texturing and material controllers loop from their begin key (:379-386) and the mesh's own move over
+///   (:408-409): of the data's walked meshes, none has a flip, alpha or own controller (EffectStripSweepTests).
+/// - A walked mesh with a detail or glow map (most mount trails) or a texture transform controller (the soulbird ball trail,
+///   the ballet ground tail) draws through the multi-map form (<see cref="MultiMap"/>): the strip takes the nif's texturing property, maps,
+///   modes and transforms included (:371-390), and draws through the NiStandardMaterial the CMesh applies (mesh.cpp:27), so
+///   the detail map doubles the base colour and the glow map adds its whole colour. Every texturing controller runs as a
+///   loop (SetCycleType(LOOP), :380-381) on the game time, as the actor's update drives it.
 /// </summary>
 public sealed partial class SwooshEffect : MeshInstance3D
 {
@@ -43,8 +48,13 @@ public sealed partial class SwooshEffect : MeshInstance3D
     {
         if (opacityGroup == group) return;
         opacityGroup = group;
-        material = MaterialFor(matTex, matAlphaMode, matAlpha, matDanger, group);
+        if (multi is { Shared: false }) multi.Mat.SetShaderParameter(OpacityGroup, (int)group);   // its own material: the parameter
+        else if (multi != null) material = (multi = MultiMap.Of(multi.Mesh, multi.Builder, matTex, matAlphaMode, matAlpha, matDanger, group)).Mat;
+        else material = MaterialFor(matTex, matAlphaMode, matAlpha, matDanger, group);
     }
+    /// <summary>The multi-map form's material and uv controllers, null for a swoosh on a single-map material.</summary>
+    MultiMap multi;
+    internal MultiMap Multi => multi;
     float delay, life;
     bool started, tracking;
     // a trail node: a bone (skeleton, index), a named node, or an effect instance's node (instance, index)
@@ -62,9 +72,9 @@ public sealed partial class SwooshEffect : MeshInstance3D
     static readonly bool FxTrace = TestHooks.Env(Hook.LIVE_FX_TRACE) == "1";
 
     SwooshEffect(EffectStripParam param, SwooshTrail trail, Node3D actor, IReadOnlyList<Node3D> within, Material material,
-        Texture2D matTex, int matAlphaMode, float matAlpha, bool matDanger, EffectOpacityGroup opacityGroup, float delay, float life)
+        Texture2D matTex, int matAlphaMode, float matAlpha, bool matDanger, EffectOpacityGroup opacityGroup, float delay, float life, MultiMap multi)
     {
-        this.param = param; this.trail = trail; this.actor = actor; this.within = within; this.material = material;
+        this.param = param; this.trail = trail; this.actor = actor; this.within = within; this.material = material; this.multi = multi;
         this.matTex = matTex; this.matAlphaMode = matAlphaMode; this.matAlpha = matAlpha; this.matDanger = matDanger; this.opacityGroup = opacityGroup;
         this.delay = delay; this.life = life;
         Name = NodeName;
@@ -90,6 +100,7 @@ public sealed partial class SwooshEffect : MeshInstance3D
         Texture2D matTex;
         int matAlphaMode;
         float matAlpha;
+        MultiMap multi = null;
         if (p.NifPath.Length > 0)
         {
             // the first NiMesh the client's node walk meets (Unk_SceneWalker, swoosheffectparam.cpp:353-366, EffectScene.WalkedMesh);
@@ -106,7 +117,8 @@ public sealed partial class SwooshEffect : MeshInstance3D
                 _ => EffectStripParam.AlphaSwoosh,
             };
             matAlpha = m.MaterialAlpha;
-            mat = MaterialFor(matTex, matAlphaMode, matAlpha, danger, opacityGroup);
+            multi = MultiMap.Of(m, mb, matTex, matAlphaMode, matAlpha, danger, opacityGroup);
+            mat = multi?.Mat ?? MaterialFor(matTex, matAlphaMode, matAlpha, danger, opacityGroup);
         }
         else
         {
@@ -118,7 +130,7 @@ public sealed partial class SwooshEffect : MeshInstance3D
         float life = part.Loop ? float.MaxValue : part.Duration;
         Made++;
         return ScriptKeep.Hold(new SwooshEffect(p, new SwooshTrail(segments, curve, interval), actor, within, mat,
-            matTex, matAlphaMode, matAlpha, danger, opacityGroup, part.StartDelay, life));
+            matTex, matAlphaMode, matAlpha, danger, opacityGroup, part.StartDelay, life, multi));
     }
 
     /// <summary>The graphic option's effect step (CEffectService m_unk_188, FUN_1411a8880 clamps it to 1..3; 3 from the service's
@@ -131,7 +143,7 @@ public sealed partial class SwooshEffect : MeshInstance3D
     // strong key here would keep every swoosh texture ever drawn)
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Texture2D, Dictionary<(int, float, bool, int), Material>> byTexture = new();
     static readonly Dictionary<(int, float, bool, int), Material> untextured = new();
-    static Shader add, mix;
+    static Shader add, mix, addMulti, mixMulti;
 
     /// <summary>The strip material of a texture (null: untextured) blended by <paramref name="alphaMode"/>, shared per texture,
     /// mode, alpha, enemy-danger flag and opacity group (at most 1 shared material per group, never per player or slider step);
@@ -165,9 +177,17 @@ public sealed partial class SwooshEffect : MeshInstance3D
     {
         yield return ("SwooshEffect.mix", CodeFor(false));
         yield return ("SwooshEffect.add", CodeFor(true));
+        yield return ("SwooshEffect.mix.multi", CodeFor(false, true));
+        yield return ("SwooshEffect.add.multi", CodeFor(true, true));
     }
 
-    static string CodeFor(bool additive) =>
+    // The single-map form samples tex at UV as it is. The multi-map form (MultiMap) samples each map as the nif's texturing
+    // property sets it: its transform's rows, clamp and filter modes (EffectInstance.MapDecl); every uv set of the strip
+    // holds the same (k / (n - 1), 0 or 1) (UpdateTrail, :571-617), so each map reads UV. Its colour is NiStandardMaterial's:
+    // the base map, times twice the detail map's colour (the default material takes the detail colour alone,
+    // NiStandardMaterial::HandleDetailMap, NiStandardMaterial.cpp:4765-4774), then the glow map's colour added whole
+    // (HandleGlowMap, :4816-4824).
+    static string CodeFor(bool additive, bool multiMap = false) =>
         "shader_type spatial;\nrender_mode unshaded, cull_disabled, depth_draw_never, fog_disabled, " + (additive ? "blend_add" : "blend_mix") + @";
 global uniform int ms2_cb_mode;
 uniform bool cb_danger = false;
@@ -180,8 +200,7 @@ float ms2_fx_owner_alpha() {
     if (fx_opacity_group == 4) return ms2_fx_opacity.w;
     return 1.0;
 }
-uniform sampler2D tex : repeat_disable, filter_nearest;
-uniform bool has_tex = true;
+" + (multiMap ? MultiDecl : "uniform sampler2D tex : repeat_disable, filter_nearest;\n") + @"uniform bool has_tex = true;
 uniform float opacity = 1.0;
 uniform bool unweighted = false;
 vec3 ms2_cb_remap(vec3 c, int mode) {
@@ -194,12 +213,142 @@ vec3 ms2_cb_remap(vec3 c, int mode) {
 void fragment() {
     float fx_oa = ms2_fx_owner_alpha();
     if (fx_oa <= 0.001) discard;
-    vec4 c = has_tex ? texture(tex, UV) : vec4(1.0);
-    vec3 col = c.rgb;
-    if (cb_danger && ms2_cb_mode != 0) col = ms2_cb_remap(col, ms2_cb_mode);
+" + (multiMap ? MultiColour : "    vec4 c = has_tex ? texture(tex, UV) : vec4(1.0);\n    vec3 col = c.rgb;\n") + @"    if (cb_danger && ms2_cb_mode != 0) col = ms2_cb_remap(col, ms2_cb_mode);
 " + (additive
         ? "    ALBEDO = col * fx_oa;\n    ALPHA = unweighted ? 1.0 : c.a * opacity;\n}"
         : "    ALBEDO = col;\n    ALPHA = (unweighted ? 1.0 : c.a * opacity) * fx_oa;\n}");
+
+    const string MultiDecl = @"uniform sampler2D tex : repeat_enable, filter_linear_mipmap;
+uniform sampler2D detail_tex : repeat_enable, filter_linear_mipmap;
+uniform sampler2D glow_tex : repeat_enable, filter_linear_mipmap;
+uniform bool has_detail = false;
+uniform bool has_glow = false;
+uniform vec3 base_r0 = vec3(1.0, 0.0, 0.0);
+uniform vec3 base_r1 = vec3(0.0, 1.0, 0.0);
+uniform vec3 detail_r0 = vec3(1.0, 0.0, 0.0);
+uniform vec3 detail_r1 = vec3(0.0, 1.0, 0.0);
+uniform vec3 glow_r0 = vec3(1.0, 0.0, 0.0);
+uniform vec3 glow_r1 = vec3(0.0, 1.0, 0.0);
+uniform int base_clamp = 0;
+uniform int detail_clamp = 0;
+uniform int glow_clamp = 0;
+uniform int base_filter = 1;
+uniform int detail_filter = 1;
+uniform int glow_filter = 1;
+" + EffectInstance.MapDecl + "\n";
+    const string MultiColour = @"    vec4 c = has_tex ? map_tex(tex, map_uv(UV, base_r0, base_r1), base_clamp, base_filter) : vec4(1.0);
+    if (has_detail) c.rgb *= map_tex(detail_tex, map_uv(UV, detail_r0, detail_r1), detail_clamp, detail_filter).rgb * 2.0;
+    vec3 col = c.rgb;
+    if (has_glow) col += map_tex(glow_tex, map_uv(UV, glow_r0, glow_r1), glow_clamp, glow_filter).rgb;
+";
+
+    /// <summary>
+    /// The multi-map form of a nif swoosh: its own material over the walked mesh's base, detail and glow maps, and the texture
+    /// transform controllers of its texturing property, every one looped (SetCycleType(0), swoosheffectparam.cpp:380-381; an
+    /// active CLAMP one, ModelMesh.UvHolds, loops too) on the game time from its begin key (Update(GetBeginKeyTime()), :382).
+    /// A controller's value replaces one component of its map's transform (NiTextureTransformController::UpdateValue,
+    /// NiTextureTransformController.cpp:132-184; TexTransform.Set). Made only for such a mesh; the others keep the single-map
+    /// material. A form no controller moves is shared per walked mesh, enemy-danger flag and opacity group (as MaterialFor);
+    /// a moved one is the swoosh's own.
+    /// </summary>
+    internal sealed class MultiMap
+    {
+        static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ModelMesh, Dictionary<(bool, int), MultiMap>> shared = new();
+        public readonly ModelMesh Mesh;
+        public readonly ModelBuilder Builder;
+        /// <summary>No controller moves a map: the form is shared.</summary>
+        public bool Shared => anims.Length == 0;
+        static readonly string[] Slots = { "base", "detail", "glow" };
+        static readonly StringName[] R0 = { "base_r0", "detail_r0", "glow_r0" }, R1 = { "base_r1", "detail_r1", "glow_r1" };
+        static readonly StringName[] Clamp = { "base_clamp", "detail_clamp", "glow_clamp" }, Filter = { "base_filter", "detail_filter", "glow_filter" };
+        static readonly StringName HasDetail = "has_detail", HasGlow = "has_glow", DetailTex = "detail_tex", GlowTex = "glow_tex";
+        public readonly ShaderMaterial Mat;
+        readonly UvAnim[] anims;
+        readonly int[] animMap;                                   // each controller's map: 0 base, 1 detail, 2 glow
+        readonly TexTransform[] rest = new TexTransform[3], work = new TexTransform[3];   // a moved map's own transform, and this frame's
+        readonly bool[] moved = new bool[3];
+        readonly float[] rows = new float[6];
+        /// <summary>The rows last set per map (r0, r1 at 2 * map, 2 * map + 1), for the checks.</summary>
+        public readonly Vector3[] Last = new Vector3[6];
+        /// <summary>A controller moves the map (0 base, 1 detail, 2 glow), for the checks.</summary>
+        public bool Moves(int map) => moved[map];
+        /// <summary>The longest controller period, (stop - start) / frequency, for the checks.</summary>
+        public float Period { get; private set; }
+
+        MultiMap(ModelMesh mesh, ModelBuilder builder, ShaderMaterial mat, UvAnim[] anims, int[] animMap)
+        {
+            Mesh = mesh; Builder = builder; Mat = mat; this.anims = anims; this.animMap = animMap;
+        }
+
+        /// <summary>The form for walked mesh <paramref name="m"/>, null when it has no detail or glow map and no texture
+        /// transform controller on a map the strip draws.</summary>
+        public static MultiMap Of(ModelMesh m, ModelBuilder mb, Texture2D baseTex, int alphaMode, float alpha, bool danger, EffectOpacityGroup group)
+        {
+            var list = new List<UvAnim>();
+            var mapOf = new List<int>();
+            foreach (var src in new[] { m.UvAnims, m.UvHolds })
+                foreach (var ua in src)
+                {
+                    int k = System.Array.IndexOf(Slots, ua.Slot);
+                    if (k < 0 || !m.Maps.ContainsKey(ua.Slot)) continue;   // a map the strip does not draw
+                    list.Add(ua); mapOf.Add(k);
+                }
+            m.Textures.TryGetValue("detail", out var d);
+            m.Textures.TryGetValue("glow", out var g);
+            if (d == null && g == null && list.Count == 0) return null;
+            Dictionary<(bool, int), MultiMap> set = null;
+            if (list.Count == 0)
+            {
+                set = shared.GetValue(m, static _ => new());
+                if (set.TryGetValue((danger, (int)group), out var have)) return have;
+            }
+            Texture2D detail = d != null ? mb.Texture(d) : null, glow = g != null ? mb.Texture(g) : null;
+            bool isMix = alphaMode == EffectStripParam.AlphaStandard || alphaMode == -1;
+            var sm = new ShaderMaterial { Shader = isMix ? mixMulti ??= new Shader { Code = CodeFor(false, true) } : addMulti ??= new Shader { Code = CodeFor(true, true) } };
+            sm.SetShaderParameter(Tex, baseTex);
+            sm.SetShaderParameter(HasTex, baseTex != null);
+            sm.SetShaderParameter(Opacity, alpha);
+            sm.SetShaderParameter(Unweighted, alphaMode == EffectStripParam.AlphaAdd);
+            if (danger) sm.SetShaderParameter(CbDanger, true);
+            if (group != EffectOpacityGroup.Full) sm.SetShaderParameter(OpacityGroup, (int)group);
+            if (detail != null) { sm.SetShaderParameter(HasDetail, true); sm.SetShaderParameter(DetailTex, detail); }
+            if (glow != null) { sm.SetShaderParameter(HasGlow, true); sm.SetShaderParameter(GlowTex, glow); }
+            var mm = new MultiMap(m, mb, sm, list.ToArray(), mapOf.ToArray());
+            if (set != null) set[(danger, (int)group)] = mm;
+            foreach (var ua in list)
+                if (ua.Frequency > 0) mm.Period = System.Math.Max(mm.Period, (ua.Stop - ua.Start) / ua.Frequency);
+            for (int k = 0; k < 3; k++)
+            {
+                if (!m.Maps.TryGetValue(Slots[k], out var map)) { mm.SetRows(k, null, true); continue; }
+                sm.SetShaderParameter(Clamp[k], (map.ClampS ? 1 : 0) | (map.ClampT ? 2 : 0));
+                sm.SetShaderParameter(Filter[k], map.Filter);
+                mm.moved[k] = mapOf.Contains(k);
+                // a controller on a map with no transform starts from the controller default (NiTextureTransformController.cpp:146-151)
+                mm.rest[k] = map.Transform ?? (mm.moved[k] ? TexTransform.ControllerDefault() : null);
+                mm.work[k] = new TexTransform();
+                mm.SetRows(k, mm.rest[k], true);
+            }
+            return mm;
+        }
+
+        /// <summary>The controllers at game time <paramref name="now"/> (seconds) on the moved maps' rows; a row is set only when
+        /// it changes. No allocation.</summary>
+        public void Animate(double now)
+        {
+            if (anims.Length == 0) return;
+            for (int k = 0; k < 3; k++) if (moved[k]) work[k].CopyFrom(rest[k]);
+            for (int i = 0; i < anims.Length; i++) work[animMap[i]].Set(anims[i].Operation, anims[i].At((float)now));
+            for (int k = 0; k < 3; k++) if (moved[k]) SetRows(k, work[k], false);
+        }
+
+        void SetRows(int k, TexTransform tt, bool force)
+        {
+            Vector3 a = new(1, 0, 0), b = new(0, 1, 0);
+            if (tt != null) { tt.Rows(rows); a = new(rows[0], rows[1], rows[2]); b = new(rows[3], rows[4], rows[5]); }
+            if (force || a != Last[2 * k]) Mat.SetShaderParameter(R0[k], Last[2 * k] = a);
+            if (force || b != Last[2 * k + 1]) Mat.SetShaderParameter(R1[k], Last[2 * k + 1] = b);
+        }
+    }
 
     public override void _Process(double delta)
     {
@@ -216,6 +365,7 @@ void fragment() {
         if (!tracking || !Visible) return;   // an app-culled root lays nothing (vfunc_9 @0x14181ecd0)
         // UpdateTrail (:552-556) against the game time, m_dLastSample 0 from the constructor (:270): the first update samples
         double now = Time.GetTicksUsec() * 1e-6;
+        multi?.Animate(now);   // the strip's texturing controllers, updated with the actor (:386, :408-409)
         if (!trail.Due(now)) return;
         // a trail node gone with its skeleton, node or effect (the actor's model rebuilt, the effect ended): the trail stops
         // two nodes on one skeleton (a weapon's two trail bones) take its pose and world transform once

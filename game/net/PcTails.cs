@@ -25,8 +25,7 @@ public interface ITailEffects
 /// (FUN_1411a49c0 with the node as the request's actor), the end effect inserted at the link's place when it goes.
 /// <see cref="Tick"/> is PC::Update's tail loop (pc.cpp:4478-4484); the owner is read from the PC's visual (its world place,
 /// its turn about the up axis and its scale), in client space.
-/// STILL-OPEN: SetNodeAlpha on a link reaches only meshes <see cref="NodeFade"/> marks, which effect parts are not, so the
-/// owner's fade leaves the links drawn at full alpha (the tail keeps the alpha and hands it to <see cref="NodeFade"/>).
+/// SetNodeAlpha on a link reaches the effect parts under it (<see cref="NodeFade.SetParts"/>).
 /// </summary>
 public sealed class PcTails : ITailLinks
 {
@@ -137,7 +136,7 @@ public sealed class PcTails : ITailLinks
 
     public void SetAlpha(int link, float alpha)
     {
-        if (links.TryGetValue(link, out var l) && GodotObject.IsInstanceValid(l.Node)) NodeFade.Set(l.Node, alpha, false);
+        if (links.TryGetValue(link, out var l) && GodotObject.IsInstanceValid(l.Node)) NodeFade.SetParts(l.Node, alpha);
     }
 
     public void SetVisible(int link, bool visible)
