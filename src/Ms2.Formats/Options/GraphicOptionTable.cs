@@ -59,7 +59,19 @@ public sealed class GraphicOptionTable
 
     /// <summary>@0x141376510.</summary>
     public bool IsHdrSupported(int quality) => Supported("hdr", quality);
-    /// <summary>@0x141376580.</summary>
+    /// <summary>
+    /// @0x141376580 (graphicoptiontable.cpp:131): sets Unk_GraphicState m_b1f (gameoptionstruct.cpp:1988, 2064), which
+    /// Unk_PPGraphicsOptions::IsReflectionEnabled (+0x1f, postprocessingservice.cpp:1249-1258) reads. With it on, a
+    /// CPlaneReflectionSetting entity with Enabled set (planereflectionsetting.cpp; postprocessingservice.cpp:1602-1655) turns on
+    /// click 7 (SetClickActive, :2163-2185), a second render of the scene through a mirrored camera (CreateMirroredClick and
+    /// MirroredRenderStep, :2633-2703; CMirrored3DRenderView, mirrored3drenderview.cpp) that :2900-3005 places at the entity's
+    /// point and normal and draws on the nodes named PlaneReflection.
+    /// STILL-OPEN: no mirror pass is ported. On KMS and GMS2 data alike (65,742 / 64,083 nif and kf files over Map, Item, Effect,
+    /// Npc and Character, every xblock and flat) the only PlaneReflectionSetting entity is in xblock skillmovie2, which only the
+    /// development field 99999990 (skill video background) uses, and the only model with a PlaneReflection node is the test
+    /// model Map test/checker/checker_ref.nif; no live map, house or item has one. The pass would cost nothing with no mirror on
+    /// screen but a second full 3D scene render with one, so it waits for content that needs it.
+    /// </summary>
     public bool IsMirrorSupported(int quality) => Supported("mirror", quality);
     /// <summary>@0x1413765f0.</summary>
     public bool IsShimmerSupported(int quality) => Supported("shimmer", quality);

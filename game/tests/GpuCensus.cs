@@ -10,6 +10,9 @@
 //                                 the PC (a walk record every 6 frames) with a normal attack cast every 120 (the perf gate's
 //                                 remotes traffic), on the ground below each point (a downward ray per walk step, cast at
 //                                 spawn; a fixed height walks them through the terrain, which a server never sends)
+//   MS2_CENSUS_WEAR=id:SLOT,...   items the remotes wear over their look, each in place of that slot's (11800015:MT a cape,
+//                                 10200055:HR a pony hair: chain items for the ShowPhysx A/B); every window then prints a
+//                                 census-chain line (the chain swings under the remotes, their runs, ms and managed bytes a frame)
 //   MS2_CENSUS_CROWD=1            the remotes are a town crowd: both genders, every job in turn, each in its job's starter
 //                                 look (every third one of the PC's gender in the PC's own look); a third of them stand idle,
 //                                 a third walk and cast as above, a third stand and play an emotion every 4 s (the emotion
@@ -47,6 +50,8 @@ namespace Ms2Godot.Tests;
 
 public sealed partial class GpuCensus : Node
 {
+    bool chainAb;
+    long chainRuns, chainTicks, chainBytes;
     static string Env(string k, string d = "") => System.Environment.GetEnvironmentVariable(k) is { Length: > 0 } v ? v : d;
     static int EnvI(string k, int d) => int.TryParse(Env(k), out var v) ? v : d;
 
@@ -269,6 +274,11 @@ public sealed partial class GpuCensus : Node
         Ground(count, at);
         var worn = Look.PlayerLook.OfflineWorn ?? Array.Empty<EquipItem>();
         int[] jobs = { 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110 };
+        var wear = new List<EquipItem>();
+        foreach (var w in Env("MS2_CENSUS_WEAR").Split(',', StringSplitOptions.RemoveEmptyEntries))
+            if (w.Split(':') is [var id, var slot] && int.TryParse(id, out int wid) && Enum.TryParse<EquipSlot>(slot, true, out var ws))
+                wear.Add(new EquipItem { Id = wid, Slot = ws });
+        chainAb = wear.Count > 0;
         crowdGroup = new int[count];
         if (crowd)
         {
@@ -289,6 +299,7 @@ public sealed partial class GpuCensus : Node
                 if (!(i % 3 == 0 && gender == Look.PlayerLook.OfflineGender)) look = Look.StarterLook.Build(field.Packs, gender, job).items;
             }
             else crowdGroup[i] = 1;
+            if (wear.Count > 0) look = look.Where(e => !wear.Any(w => w.Slot == e.Slot)).Concat(wear.Select((w, k) => new EquipItem { Id = w.Id, Uid = 9100 + k, Slot = w.Slot })).ToList();
             var u = new FieldAddUser
             {
                 ObjectId = RemoteBase + i,
@@ -446,6 +457,7 @@ public sealed partial class GpuCensus : Node
             wall = start = System.Diagnostics.Stopwatch.GetTimestamp();
             t0 = ThreadTimes.Read();
             glue = new GlueProbe();
+            chainRuns = Look.ChainSwing.Runs; chainTicks = Look.ChainSwing.Ticks; chainBytes = Look.ChainSwing.Bytes;
             // the bake's own frame time over the measured frames only (its swaps ran in the warm-up)
             RemoteBakes.ProcessMs = RemoteBakes.MaxProcessMs = 0; RemoteBakes.ProcessFrames = 0;
             RemoteBakes.ResetCheck();
@@ -483,6 +495,14 @@ public sealed partial class GpuCensus : Node
         double wallMs = System.Diagnostics.Stopwatch.GetElapsedTime(wall).TotalMilliseconds / Win; wall = System.Diagnostics.Stopwatch.GetTimestamp();
         GD.Print($"census {name} w{n / Win} wall ms {wallMs:F2} frame ms {ms / Win:F2} max {maxMs:F1} process ms {procMs / Win:F2} physics ms {physMs / Win:F2} (per-second max) span ms {spanMs / Win:F2} physics span ms {pspanMs / Win:F2} ticks {pticks} | {probe.Line()}");
         GD.Print($"census-glue {name} w{n / Win} {glue.Line(Win)}");
+        if (chainAb && remotes != null)
+        {
+            // the remotes' chain swings (ShowPhysx on other PCs, EquipApplier.OtherPcPhysxShown): none when it is off
+            int swings = Under<Look.ChainSwing>(remotes).Count();
+            double cms = (Look.ChainSwing.Ticks - chainTicks) * 1000.0 / System.Diagnostics.Stopwatch.Frequency / Win;
+            GD.Print($"census-chain {name} w{n / Win} showphysx {EquipApplier.OtherPcPhysxShown()} swings {swings} runs/frame {(Look.ChainSwing.Runs - chainRuns) / (double)Win:F1} ms/frame {cms:F3} B/frame {(Look.ChainSwing.Bytes - chainBytes) / (double)Win:F1}");
+        }
+        chainRuns = Look.ChainSwing.Runs; chainTicks = Look.ChainSwing.Ticks; chainBytes = Look.ChainSwing.Bytes;
         if (glowAb)
         {
             // A/B under the same load: this window's glow lights shown or hidden (sampling runs in both), the next one the other

@@ -36,4 +36,24 @@ public static class PcNameTagRules
     /// </summary>
     public static bool Hidden(int state, bool dead, bool culled, bool buffHidden) =>
         state == FieldSightBand.StateObserver || (!dead && (culled || buffHidden));
+
+    /// <summary>
+    /// The status option that shows a player's name (UINameTag::Entity::FUN_141a60920 @0x141a60920, uinametag.cpp:554-579): the
+    /// local player's own tag (exact class MyPC) by DisplayMyName (m_0); another player by DisplayFriendlyName (m_2) while the
+    /// local player's PC::vfunc_122 on it is 0, else by DisplayEnemyName (m_3). vfunc_122 decides where the enemy flag applies
+    /// (<see cref="Skills.SkillHit.PcHostile"/>): every player on a pk field (CFieldData::GetPkMode) except a party member or one
+    /// with pvp on/off set, and off a pk field a player of another team with the same HasPvPPoint (PvP maps, duels, guild war,
+    /// hide and seek, water gun). The tag reads it each time it is drawn, so a changed option shows on the next frame.
+    /// </summary>
+    public static bool NameShown(bool self, bool hostile, Ms2.Formats.Options.GameOption.Status status) =>
+        self ? status.DisplayMyName : hostile ? status.DisplayEnemyName : status.DisplayFriendlyName;
+
+    /// <summary>
+    /// Whether a player's tag entity is shown (FUN_141a60920's return, uinametag.cpp:566 and :578): FUN_141a60b90 (:594-603) keeps
+    /// visibleSymbol = DisplayPlayerSymbol (m_1) in m_7c and visibleName = <see cref="NameShown"/> in m_78, and the tag shows while
+    /// either is on. With the name off and the symbol on, NameTag.setData (uinametag.gfx) hides only m_name and m_guild, and setSkin
+    /// m_bgSkin, so the symbol (insignia, field property 5 or PvP team mark) stays above the player.
+    /// </summary>
+    public static bool TagShown(bool self, bool hostile, Ms2.Formats.Options.GameOption.Status status) =>
+        NameShown(self, hostile, status) || status.DisplayPlayerSymbol;
 }
