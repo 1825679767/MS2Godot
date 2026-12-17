@@ -846,6 +846,25 @@ public class MessageBoxTests
         Assert.That((tf.restrict, tf.text, h.Get(input, "text")), Is.EqualTo(((string)null, "ab1_C d01234", "ab1_C d01234")));
     }
 
+    /// <summary>The game shell runs Common.init (Main.addedToStage, CommonInit.init): it turns on the tooltip over a
+    /// drop-down item whose text is cut (SHOW_TOOLTIP_FOR_LONG_TEXT), so registerDropDownForLongText hooks the item's
+    /// mouse-over. The members the game's common callback sets after it (the format, meso and numeric functions) stay
+    /// the host's.</summary>
+    [Test]
+    [GameData]
+    public void CommonInitTurnsOnLongTextTooltipsAndKeepsTheHostMembers()
+    {
+        var (h, _) = Load();
+        var rt = h.Player.RT;
+        var common = rt.GetClass("scaleform.ms2.common.Common");
+        Assert.That(rt.GetProperty(common, Name.Public("SHOW_TOOLTIP_FOR_LONG_TEXT")), Is.EqualTo(true));
+        foreach (var m in new[] { "m_getFormatFunction", "m_getMesoTextFunction", "m_getNumericFunction" })
+            Assert.That(rt.GetProperty(common, Name.Public(m)), Is.Not.Null, m);
+        var item = rt.GetClass("flash.display.MovieClip").Construct();
+        rt.CallProperty(common, Name.Public("registerDropDownForLongText"), new object[] { item });
+        Assert.That(rt.CallProperty(item, Name.Public("hasEventListener"), new object[] { "mouseOver" }), Is.EqualTo(true));
+    }
+
     [Test]
     [GameData]
     public void PartyInviteRefusesOrShowsItsBoxAndAnswers()
