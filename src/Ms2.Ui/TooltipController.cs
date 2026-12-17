@@ -1,4 +1,5 @@
 using Ms2.Avm2;
+using Ms2.Avm2.Flash;
 
 namespace Ms2.Ui;
 
@@ -72,7 +73,43 @@ public sealed class TooltipController : UiController, ITooltipMovie
         if (Find(id) < 0) open.Add(id);
         // the root makes the class data.tooltip names (getDefinitionByName); it takes the client's private method names first
         if (Host.Get(data, "tooltip") is string cls && cls.Length > 0 && Host.Player.RT.GetClass(cls) is { } c) ScaleformPrivateNames.Share(c);
+        int before = (root as AsContainer)?.numChildren ?? 0;
         Host.Invoke(root, "createTooltip", id, data, rect);
+        // the root adds the new tooltip as its last child (addChild, then the placement)
+        if (root is AsContainer r && r.numChildren > before) Place(r.getChildAt(r.numChildren - 1), rect);
+    }
+
+    /// <summary>The shown tooltip of <paramref name="id"/> (as the root's private getTooltipByID: the root's child whose
+    /// getTooltipID is the id), null when none.</summary>
+    public AsDisplayObject TooltipById(object id)
+    {
+        if (root is not AsContainer r) return null;
+        for (int i = 0; i < r.numChildren; i++)
+            if (r.getChildAt(i) is { } c && Rt.ToNumber(Host.Invoke(c, "getTooltipID")) == Rt.ToNumber(id)) return c;
+        return null;
+    }
+
+    /// <summary>The host's fix to where the movie put a new tooltip (<see cref="TooltipPlacement"/>): the root placed it
+    /// once (calcInitPosition, Tooltip.setPositionInStage); only its y is moved.</summary>
+    void Place(AsDisplayObject tip, object rect)
+    {
+        double x = Rt.ToNumber(Host.Get(tip, "x")), y = Rt.ToNumber(Host.Get(tip, "y"));
+        double w = Rt.ToNumber(Host.Invoke(tip, "getRealW")), h = Rt.ToNumber(Host.Invoke(tip, "getRealH"));
+        var owner = (Rt.ToNumber(Host.Get(rect, "x")), Rt.ToNumber(Host.Get(rect, "y")), Rt.ToNumber(Host.Get(rect, "width")), Rt.ToNumber(Host.Get(rect, "height")));
+        int align = (int)Rt.ToNumber(Slot(tip, "m_tooltipAlign"));
+        if (double.IsNaN(x + y + w + h) || h <= 0) return;
+        var (_, ny) = TooltipPlacement.Fix(x, y, w, h, owner, align, Host.Player.StageW, Host.Player.StageH);
+        if (ny != y) Host.Set(tip, "y", ny);
+    }
+
+    /// <summary>The value of <paramref name="o"/>'s slot <paramref name="local"/> in whatever namespace the movie keeps it
+    /// (Tooltip's m_tooltipAlign is not public there: the host's public Get does not reach it); undefined when none.</summary>
+    object Slot(AsObject o, string local)
+    {
+        if (o.Traits != null)
+            foreach (var b in o.Traits.All)
+                if (b.Local == local && b.Kind == BindingKind.Slot) return Host.Player.RT.GetProperty(o, new Name(local, new[] { b.Ns }));
+        return Rt.Undef;
     }
 
     /// <summary>DestroyTooltip @0x1422f12b0: the id leaves the list, then the root's destroyTooltip.</summary>
