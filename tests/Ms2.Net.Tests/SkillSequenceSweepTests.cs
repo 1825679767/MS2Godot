@@ -524,5 +524,8 @@ public class SkillSequenceSweepTests
         TestContext.Progress.WriteLine($"{variable}: skills {skills}, levels swept {levelsSwept}, rows {list.Count}, fails {fails.Count}, missing job sequences {missingJob.Count}, row mismatches {rowMismatch.Count}");
         Assert.That(levelsSwept, Is.GreaterThan(100), "the data has job skills");
         Assert.That(fails.Select(f => $"{f.Skill} {f.Level} {f.Body} {f.Side}: expected [{f.Expected}] played [{f.Played}]").Take(40), Is.Empty);
+        // PlayerSkill.CastSuperArmor relies on it: a job level whose sequence a body lacks enters StateSkill in the client
+        // (mypc.cpp:1213-1216) and would play nothing here
+        Assert.That(missingJob.Take(40), Is.Empty, "job skill levels whose sequence a body lacks");
     }
 }
