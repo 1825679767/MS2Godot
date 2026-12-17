@@ -101,9 +101,9 @@ public class TargetCameraZoomTests
 
     /// <summary>Runs <paramref name="seconds"/> at <paramref name="fps"/> after a wheel turn of <paramref name="notches"/> in
     /// the first frame, from <paramref name="from"/>; the settled distance.</summary>
-    static float AfterWheel(float fps, int notches, float from, float seconds = 2f)
+    static float AfterWheel(float fps, int notches, float from, float seconds = 2f, bool passFarthest = false)
     {
-        var z = new TargetCameraZoom { Setting = new FieldCamera() };
+        var z = new TargetCameraZoom { Setting = new FieldCamera(), PassFarthest = passFarthest };
         z.Reset();
         z.SetView(from, null);
         var view = new View();
@@ -144,12 +144,22 @@ public class TargetCameraZoomTests
     [TestCase(30f)]
     [TestCase(60f)]
     [TestCase(144f)]
-    public void AWheelOutGlidesPastTheFarthestZoomToTheLast200(float fps)
+    public void AWheelOutStopsOnTheFarthestZoomByDefault(float fps)
     {
-        // the client stops any coast that crosses the farthest zoom (1100) and needs another notch for the last 200 units;
-        // the player's own zoom glides on to 1100 + 200 (the same reach)
-        Assert.That(AfterWheel(fps, -2, 1000f), Is.EqualTo(1100f + 200f).Within(0.01f));
-        float back = AfterWheel(fps, 2, 1250f);
+        // the client stops any coast that crosses the farthest zoom (1100, FUN_14183bfd0); another notch reaches the last 200
+        Assert.That(AfterWheel(fps, -2, 1000f), Is.EqualTo(1100f).Within(0.01f), "out");
+        Assert.That(AfterWheel(fps, 2, 1250f), Is.EqualTo(1100f).Within(0.01f), "in from the last 200");
+        Assert.That(AfterWheel(fps, -2, 1100f), Is.EqualTo(1100f + 200f).Within(0.01f), "a notch out from the farthest zoom");
+    }
+
+    [TestCase(30f)]
+    [TestCase(60f)]
+    [TestCase(144f)]
+    public void WithThePassOptionAWheelOutGlidesPastTheFarthestZoomToTheLast200(float fps)
+    {
+        // the option: the player's own zoom glides on to 1100 + 200 in one go (the same reach)
+        Assert.That(AfterWheel(fps, -2, 1000f, passFarthest: true), Is.EqualTo(1100f + 200f).Within(0.01f));
+        float back = AfterWheel(fps, 2, 1250f, passFarthest: true);
         Assert.That(back, Is.LessThan(1100f - 1f), "zooming in from the last 200 passes the farthest zoom too");
     }
 

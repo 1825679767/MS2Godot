@@ -1319,6 +1319,19 @@ public static class Settings
     static bool? cameraSmoothFollow;
 
     /// <summary>
+    /// Zoom out in one go (TargetCameraZoom / HomeCameraMode PassFarthest), off by default: the client stops every zoom glide
+    /// that crosses the farthest zoom, so a wheel-out halts there and another notch reaches the last 200 units; with this on
+    /// the player's own zoom glides through to the same farthest distance. [game] camera_zoom_no_stop in res://local.cfg or
+    /// user://settings.cfg, MS2_CAMERA_ZOOM_NO_STOP overrides. Live.
+    /// </summary>
+    public static bool CameraZoomNoStop
+    {
+        get => cameraZoomNoStop ??= Flag("MS2_CAMERA_ZOOM_NO_STOP", "game", "camera_zoom_no_stop", false);
+        set => cameraZoomNoStop = value;
+    }
+    static bool? cameraZoomNoStop;
+
+    /// <summary>
     /// Ultrawide HUD horizontal safe-zone aspect cap (0 = full width default, 21 = 21:9, 16 = 16:9).
     /// [game] hud_max_aspect in res://local.cfg or user://settings.cfg, MS2_HUD_MAX_ASPECT overrides.
     /// </summary>
@@ -1380,6 +1393,7 @@ public static class Settings
         "camera_zoom_max" => "MS2_CAMERA_ZOOM_MAX",
         "camera_smooth_collision" => "MS2_CAMERA_SMOOTH_COLLISION",
         "camera_smooth_follow" => "MS2_CAMERA_SMOOTH_FOLLOW",
+        "camera_zoom_no_stop" => "MS2_CAMERA_ZOOM_NO_STOP",
         "hud_max_aspect" => "MS2_HUD_MAX_ASPECT",
         "view_distance" => "MS2_VIEW_DISTANCE",
         _ => null,
@@ -1388,7 +1402,7 @@ public static class Settings
     /// <summary>The settings file section ([render] or [game]) that stores <paramref name="key"/>.</summary>
     public static string SectionOfKey(string key) => key switch
     {
-        "camera_fov" or "camera_zoom_max" or "camera_smooth_collision" or "camera_smooth_follow" or "hud_max_aspect" => "game",
+        "camera_fov" or "camera_zoom_max" or "camera_smooth_collision" or "camera_smooth_follow" or "camera_zoom_no_stop" or "hud_max_aspect" => "game",
         _ => "render",
     };
 
@@ -1542,7 +1556,7 @@ public static class Settings
         uiScale = null;
         cameraFovOffset = null;
         cameraZoomMax = null;
-        cameraSmoothCollision = null; cameraSmoothFollow = null;
+        cameraSmoothCollision = null; cameraSmoothFollow = null; cameraZoomNoStop = null;
         quickPropFade = null; smoothCameraSwitch = null; smoothCameraCuts = null; mountGlideCamera = null;
         hudMaxAspect = null;
         viewDistance = null;

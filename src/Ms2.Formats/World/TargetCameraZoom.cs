@@ -65,11 +65,15 @@ public sealed class TargetCameraZoom
     float coastLeft;
     float coastDist, coastPhase;   // the coast's distance at its last 1/60 s grid step, and the frames since it
     float? lastYaw, enterPitch;    // the last pass's yaw and the angle at the entry: a change measures m_50 again
-    // the coast is the player's own zoom (wheel or zoom keys): it glides through the farthest zoom (m_54) to the
-    // farthest + ExtraDistance instead of stopping on it. Deviation: the client stops every coast that crosses m_54
-    // (FUN_14183bfd0), so a wheel-out halts there and only a second notch reaches the last 200 units, an invisible
-    // step. The reach is the same; a guide camera's Push and the blocked view's push still stop on m_54.
+    // the coast is the player's own zoom (wheel or zoom keys). With PassFarthest it glides through the farthest zoom
+    // (m_54) to the farthest + ExtraDistance instead of stopping on it.
     bool playerCoast;
+
+    /// <summary>Option, off by default (off = the client): the player's own zoom passes the farthest zoom (m_54) in one
+    /// glide. The client stops every coast that crosses m_54 (FUN_14183bfd0), so a wheel-out halts there and only a
+    /// second notch reaches the last 200 units. The reach is the same; a guide camera's Push and the blocked view's
+    /// push still stop on m_54.</summary>
+    public bool PassFarthest;
 
     /// <summary>Experimental wider zoom-out multiplier (1.0 = original default, up to 2.5).</summary>
     public float ZoomOutScale = 1f;
@@ -292,7 +296,7 @@ public sealed class TargetCameraZoom
     /// <summary>
     /// One client coast frame from distance d (targetcameramode.cpp:219-247): m_84 *= 0.9, the eye moves by m_84 toward
     /// the target, and the distance is clamped and snapped as <see cref="SetDistance"/> does (the player's own zoom passes
-    /// the farthest zoom, see <see cref="playerCoast"/>).
+    /// the farthest zoom with <see cref="PassFarthest"/> on).
     /// </summary>
     float CoastStep(Vector3 target, float d, float yaw, ref float v)
     {
@@ -302,7 +306,7 @@ public sealed class TargetCameraZoom
         float maxDist = Farthest, stop = ScaledMaxZoom, nd = Planar(look, pos);
         bool outside = d < Nearest || d > maxDist;
         if (!(outside && ((v > 0 && d > maxDist) || (v < 0 && d < Nearest)))) nd = Math.Clamp(nd, Nearest, maxDist);
-        if (!playerCoast && ((v < 0 && nd > stop && d < stop) || (v > 0 && d > stop && nd < stop))) { nd = stop; v = 0; }
+        if (!(playerCoast && PassFarthest) && ((v < 0 && nd > stop && d < stop) || (v > 0 && d > stop && nd < stop))) { nd = stop; v = 0; }
         return nd;
     }
 

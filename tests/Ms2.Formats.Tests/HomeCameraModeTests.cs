@@ -113,10 +113,23 @@ public class HomeCameraModeTests
     }
 
     [Test]
-    public void APlayerZoomAcrossTheFarthestZoomGoesOn()
+    public void AStepAcrossTheFarthestZoomStopsOnIt()
     {
-        // the client stops every coast that crosses the farthest zoom (FUN_140b66730); the player's own zoom passes it
+        // FUN_140b66730 (:443-454): a coast that crosses the farthest zoom stops on it, the player's own zoom too (the client)
         var m = Make(Iso, UpZ);
+        var v = new View();
+        for (int i = 0; i < 30; i++) m.Update(Player, 1f / 60, -1, v);
+        Assert.That(m.Distance, Is.GreaterThan(1100f));
+        for (int i = 0; i < 300 && m.Distance > 1100f; i++) m.Update(Player, 1f / 60, 1, v);
+        Assert.That(m.Distance, Is.EqualTo(1100f), "it stops on the farthest zoom, not past it");
+    }
+
+    [Test]
+    public void WithThePassOptionAPlayerZoomAcrossTheFarthestZoomGoesOn()
+    {
+        // the option: the player's own zoom passes the farthest zoom in one glide
+        var m = Make(Iso, UpZ);
+        m.PassFarthest = true;
         var v = new View();
         for (int i = 0; i < 30; i++) m.Update(Player, 1f / 60, -1, v);       // out past the farthest zoom
         for (int i = 0; i < 120; i++) m.Update(Player, 1f / 60, 0, v);        // the coast ends

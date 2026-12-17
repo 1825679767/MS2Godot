@@ -60,7 +60,11 @@ public sealed class HomeCameraMode
     float farAngle;        // m_4c: acos(offset.z), the angle from the up axis at the farthest zoom, radians
     bool upIsMs2Y, upIsMs2Z;   // m_10c against efd::Point3::UNIT_Y / UNIT_Z
     float frameAcc;        // 60 fps client frames not yet run
-    bool playerCoast;      // the coast is the player's own zoom: it passes the farthest zoom (see TargetCameraZoom's)
+    bool playerCoast;      // the coast is the player's own zoom: with PassFarthest it passes the farthest zoom
+
+    /// <summary>Option, off by default (off = the client): the player's own zoom passes the farthest zoom (m_54) in one
+    /// glide (see <see cref="TargetCameraZoom.PassFarthest"/>).</summary>
+    public bool PassFarthest;
 
     /// <summary>Experimental wider zoom-out multiplier (1.0 = original default, up to 2.5).</summary>
     public float ZoomOutScale = 1f;
@@ -229,7 +233,7 @@ public sealed class HomeCameraMode
 
     /// <summary>FUN_140b66730 (@0x140b66730, :431-470): the distance becomes the eye's distance from the look point (in the ground plane
     /// for a Z up axis, with the up component of the offset 1 for a Y up axis), clamped when asked; a step that crosses the farthest
-    /// zoom (m_54) stops on it, except for the player's own zoom (<see cref="playerCoast"/>). The eye is then placed at that distance.</summary>
+    /// zoom (m_54) stops on it, except for the player's own zoom with <see cref="PassFarthest"/> on. The eye is then placed at that distance.</summary>
     void Place(Vector3 pos, bool clamp)
     {
         dir.Y = MathF.Cos(AngleAt(Distance));
@@ -239,7 +243,7 @@ public sealed class HomeCameraMode
         Distance = (Look - pos).Length();
         if (clamp) Distance = Math.Clamp(Distance, Nearest, Farthest);
         float stop = ScaledMaxZoom;
-        if (!playerCoast && (Velocity < 0 && Distance > stop && prev < stop
+        if (!(playerCoast && PassFarthest) && (Velocity < 0 && Distance > stop && prev < stop
             || Velocity > 0 && prev > stop && Distance < stop))
         {
             Distance = stop;

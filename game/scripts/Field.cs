@@ -1738,6 +1738,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     {
         if (player == null || !player.IsInsideTree()) return;   // a player that failed to build never entered the tree
         pullStepped = false;
+        zoom.PassFarthest = homeCamera.PassFarthest = Settings.CameraZoomNoStop;   // the option, live (off = the client's stop)
 #if MS2_TESTHOOKS
         PullClockPasses = 0;
 #endif

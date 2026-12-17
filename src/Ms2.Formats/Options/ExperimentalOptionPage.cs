@@ -852,6 +852,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 "Moves in at walls, keeps your zoom. Applies at once."),
             B("camera_smooth_follow", "m_cameraSmoothFollow", "Smooth follow",
                 "Follows at an even pace, no jumps. Applies at once."),
+            B("camera_zoom_no_stop", "m_cameraZoomNoStop", "Zoom out in one go",
+                "No stop before the last zoom step. Applies at once."),
         }),
         (OwnOptionTab.Camera, "Movement", new[]
         {
