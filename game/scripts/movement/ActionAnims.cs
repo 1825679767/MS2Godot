@@ -198,7 +198,8 @@ public sealed class ActionAnims
     /// The text keys of the action's list entries (the names the table gives, as <see cref="PrefetchAct"/> takes them), with
     /// the companion keys, read on a pool thread after this body's queued prefetch: the kfs it read are the pack set's shared
     /// ones by then (<see cref="KfShare"/>), so this reads none again. An entry the body lacks gives no key. The own body's
-    /// BORE keys name the face emotions and effects its first idle bore plays (the field preloads them).
+    /// BORE keys name the face emotions and effects its first idle bore plays (the field preloads them). A body dropped
+    /// (<see cref="DropPrefetch"/>) before or while they are read stops reading: no field wants them.
     /// </summary>
     public Task<List<string>> ActTextKeys(Act a)
     {
@@ -208,8 +209,11 @@ public sealed class ActionAnims
         {
             var keys = new List<string>();
             foreach (var seq in seqs)
+            {
+                if (prefetchDropped) return keys;   // the field left (DropPrefetch): no kf read for it
                 if (SharedKf(seq.ToLowerInvariant(), seq) is { } kf)
                     foreach (var (_, text) in kf.TextKeys) keys.Add(text);
+            }
             return keys;
         }
         var after = prefetchWork;
