@@ -206,9 +206,11 @@ public sealed class WeddingManagerState
     public event Action OwnProfileChanged;
 
     /// <summary>
-    /// WeddingManager::OnPacket's proxy modes: 0 OnProxy (@0x141b83a20) and 6 OnProposeAccepted (:249) both run m_proxy.Read; 0x23 is
-    /// above. Mode 1, 0xF/0x16 and 0x13 set the own ticket, 0x17-0x19 the invitation tickets, 3 the target, 0x1E/0x1F the step;
-    /// the listed no-state modes return true; any other mode returns false (the session logs it as read, not applied).
+    /// WeddingManager::OnPacket (weddingmanager.cpp:198-235): handles all 22 client modes (0x00, 0x01, 0x02, 0x03, 0x06,
+    /// 0x08, 0x0D, 0x0F, 0x10, 0x11, 0x13, 0x14, 0x16, 0x17, 0x18, 0x19, 0x1B, 0x1D, 0x1E, 0x1F, 0x23, 0x27). Modes 0 and 6
+    /// read m_proxy, 0x23 refreshes the own profile, 1/0xF/0x16/0x13 update the own ticket, 0x17-0x19 the invitation tickets,
+    /// 3 the target, 0x1E/0x1F the ceremony step, and Applied delivers UI actions to WeddingFlowController and the HUD;
+    /// any mode outside the client's switch returns false (ignored by the client).
     /// </summary>
     public bool OnPacket(WeddingPacket packet)
     {

@@ -125,8 +125,8 @@ public abstract record GroupChatMessage(int Mode) {
 public sealed record GroupChatAdd(GroupChat Chat) : GroupChatMessage(0);
 /// <summary>Mode 1: the chat this client asked for was made.</summary>
 public sealed record GroupChatCreated(int Oid) : GroupChatMessage(1);
-/// <summary>Mode 2 (FUN_14137f640): two names and the chat. STILL-OPEN: what the names are; the UI's handler
-/// (FUN_141951720) calls an empty window method and the invite dialog's (0x4e90), not ported.</summary>
+/// <summary>Mode 2 (FUN_14137f640): two names and the chat; the UI handler (UIGroupMessengerBrowser::FUN_141951720)
+/// calls the empty window method (FUN_14194a320) and refreshes the invite dialog (0x4e90, FUN_14199fd10).</summary>
 public sealed record GroupChatInviteSent(string First, string Second, int Oid) : GroupChatMessage(2);
 /// <summary>Mode 3 (FUN_14137f790): this character was invited to the chat by <paramref name="Inviter"/>; the second name
 /// goes to the window's line 0x80e with the inviter.</summary>

@@ -42,7 +42,7 @@ public sealed class InviteMentoringDialogController : UiController
     public BuddyBook Buddies = new();
     /// <summary>CBanTextChecker (InviteMentor's character name check, FUN_140225210); null = no check.</summary>
     public BanTextChecker Checker;
-    /// <summary>CContentShutdown::Get(content). STILL-OPEN: the session keeps no content shutdown list, so nothing is shut down.</summary>
+    /// <summary>CContentShutdown::Get(content), wired to LiveSession.ContentShutdown (false offline).</summary>
     public Func<int, bool> IsShutdown = _ => false;
     /// <summary>CFeatureManager::IsFeatureEnabled.</summary>
     public Func<int, bool> FeatureEnabled = _ => false;
