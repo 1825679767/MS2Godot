@@ -59,13 +59,27 @@ public class StunGateTests
     }
 
     [Test]
-    public void TheMountsKeyGateIsNotTheRidersStunOrStateFlags()
+    public void TheMountsKeyGateIsNotTheRidersStunButItsStateFlagsAndDeath()
     {
         // Ridee::UpdateRunEffects reads the ridee's own Unk_PCMove (ridee.cpp:719), whose FUN_141683ef0 asks its owner, the ridee
-        // (unit_141682f80.cpp:496-517): the rider's stun and state flags block the rider's keys, not the mount's run
-        InputBlock.OwnStunned = () => true;
-        InputBlock.OwnStateFlags = () => 1;
-        Assert.That((InputBlock.OwnKeysBlocked, InputBlock.RideeKeysBlocked), Is.EqualTo((true, InputBlock.Active)));
+        // (unit_141682f80.cpp:496-517): the rider's stun is its own list's, not the mount's run
+        var savedDead = InputBlock.OwnDead;
+        try
+        {
+            InputBlock.OwnStunned = () => true;
+            InputBlock.OwnDead = () => false;
+            Assert.That((InputBlock.OwnKeysBlocked, InputBlock.RideeKeysBlocked), Is.EqualTo((true, InputBlock.Active)));
+            // the ridee's flags are the rider's (the ride on's copy, pcbase.cpp:3310; AddStateFlags passes each on, :1228-1234),
+            // so its vfunc_63 term (:507) shuts the mount's keys with the rider's
+            InputBlock.OwnStunned = () => false;
+            InputBlock.OwnStateFlags = () => KeyInputLayers.MoveStateFlag;
+            Assert.That(InputBlock.RideeKeysBlocked, Is.True, "the rider's state flag");
+            // and the local player's dead test (:503) is asked for every owner
+            InputBlock.OwnStateFlags = () => 0;
+            InputBlock.OwnDead = () => true;
+            Assert.That(InputBlock.RideeKeysBlocked, Is.True, "the local player dead");
+        }
+        finally { InputBlock.OwnDead = savedDead; }
     }
 
     [Test]
