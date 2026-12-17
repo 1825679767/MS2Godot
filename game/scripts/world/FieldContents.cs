@@ -1031,12 +1031,12 @@ public partial class FieldContents : Node3D
             }
             LiveInteractTick(playerMs2, player.State != Player.MoveState.Idle);
             if (!action) return;
-            if (talk != null && talk.Open) { if (pressed) talk.ActionKey(); return; }
+            if (talk != null && talk.Open) { if (pressed && talk.IsViewShown) talk.ActionKey(); return; }   // a hidden talk keeps the key, takes nothing
             if (!ActionKeyRuns()) return;   // UISceneGamePlay::vfunc_14 / UISceneGame::vfunc_13 (uiscenegame.cpp:1112-1115, :1429-1436): field scene, alive, no state flag
             RunCurrentAction(playerMs2, cubeMode, fromKey: true, pressed: pressed);
             return;
         }
-        if (talk != null && talk.Open) { if (pressed) talk.ActionKey(); return; }
+        if (talk != null && talk.Open) { if (pressed && talk.IsViewShown) talk.ActionKey(); return; }   // a hidden talk keeps the key, takes nothing
         if (pressed && TryEnter()) return;
         if (pressed) talk?.ActionKey();
     }

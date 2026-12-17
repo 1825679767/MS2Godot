@@ -651,14 +651,19 @@ public partial class TalkCinematicTests
     /// (<see cref="TalkCinematicController.ReleaseHold"/>); a close or a talk ui: the hide lets go and a hidden talk holds nothing.</summary>
     [Test]
     [GameData]
-    public void EveryResetPathStartsTheHoldDelayAgain([Values("none", "focus", "option", "typing", "cover")] string reset)
+    public void EveryResetPathStartsTheHoldDelayAgain([Values("none", "focus", "option", "typing", "cover", "messagebox",
+        "messageboxkey", "hidden", "cutscene", "inputblock", "photo", "dead")] string reset)
     {
         var r = LoadAhead(predict: true);
         r.C.FastTalk = () => true;
         for (int f = 0; f < 22; f++)
         {
-            bool down = TalkCinematicController.HoldKeyDown(true, appActive: !(f == 11 && reset == "focus"),
-                typing: f == 11 && reset == "typing", coverUp: f == 11 && reset == "cover", keyDown: true);
+            bool at = f == 11;
+            bool open = TalkCinematicController.KeysOpen(viewShown: !(at && reset == "hidden"), inCutScene: at && reset == "cutscene",
+                messageBox: at && reset is "messagebox" or "messageboxkey", inputBlocked: at && reset == "inputblock",
+                photoMode: at && reset == "photo", dead: at && reset == "dead");
+            bool down = TalkCinematicController.HoldKeyDown(true, appActive: !(at && reset == "focus"), keysOpen: open,
+                typing: at && reset == "typing", coverUp: at && reset == "cover", keyDown: true);
             if (f == 11 && reset == "option") r.C.ReleaseHold();
             else r.C.Hold(down, 1 / 30.0);
             r.P.Tick();
@@ -688,6 +693,16 @@ public partial class TalkCinematicTests
         Assert.That(r.Rt.Errors, Is.Empty);
     }
 
+    /// <summary>Each of the talk key gates alone closes the added keys (number keys, held key): a hidden window, a cutscene
+    /// over it, a modal message box, an input block, photo mode, death.</summary>
+    [Test]
+    public void EachTalkKeyGateAloneClosesTheKeys()
+    {
+        Assert.That(TalkCinematicController.KeysOpen(true, false, false, false, false, false), Is.True);
+        for (int i = 0; i < 6; i++)
+            Assert.That(TalkCinematicController.KeysOpen(i != 0, i == 1, i == 2, i == 3, i == 4, i == 5), Is.False, $"gate {i}");
+    }
+
     /// <summary>The per-frame and per-key talk work allocates nothing: the hold below its delay (fast talk on), the hold let go
     /// (fast talk off: the host only calls ReleaseHold), the key test, and a number key on a page without choices.</summary>
     [Test]
@@ -702,10 +717,10 @@ public partial class TalkCinematicTests
             for (int f = 0; f < 10; f++)
             {
                 on = true;
-                r.C.Hold(TalkCinematicController.HoldKeyDown(true, true, false, false, keyDown: true), 1 / 30.0);
+                r.C.Hold(TalkCinematicController.HoldKeyDown(true, true, true, false, false, keyDown: true), 1 / 30.0);
                 on = false;
                 r.C.ReleaseHold();
-                r.C.Hold(TalkCinematicController.HoldKeyDown(false, true, false, false, keyDown: true), 1 / 30.0);
+                r.C.Hold(TalkCinematicController.HoldKeyDown(false, true, true, false, false, keyDown: true), 1 / 30.0);
                 r.C.ChoiceKey(1);
             }
         }

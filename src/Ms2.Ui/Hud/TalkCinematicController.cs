@@ -810,9 +810,16 @@ public sealed class TalkCinematicController : UiController
     public void ReleaseHold() => held = 0;
 
     /// <summary>Whether the host's action key counts as held for <see cref="Hold"/>: fast talk on, the game window active (a focus
-    /// loss lets go, the pad's key too), no text typed and no field move cover up.</summary>
-    public static bool HoldKeyDown(bool fastTalk, bool appActive, bool typing, bool coverUp, bool keyDown) =>
-        fastTalk && appActive && !typing && !coverUp && keyDown;
+    /// loss lets go, the pad's key too), the talk's keys open (<see cref="KeysOpen"/>), no text typed and no field move cover up.</summary>
+    public static bool HoldKeyDown(bool fastTalk, bool appActive, bool keysOpen, bool typing, bool coverUp, bool keyDown) =>
+        fastTalk && appActive && keysOpen && !typing && !coverUp && keyDown;
+
+    /// <summary>Whether the added talk keys (the number keys, the held key of fast talk) reach the talk: as the client's key walk
+    /// (UISwfEntityManager::FUN_1422d1c20) gives a key to a visible entity only, after the message box layer, the talk window is
+    /// shown and no cutscene covers it, no modal message box is up (nor its key still down), no input block (typing game,
+    /// instrument ensemble, a text field, the field move cover) or photo mode holds the keys, and the player is alive.</summary>
+    public static bool KeysOpen(bool viewShown, bool inCutScene, bool messageBox, bool inputBlocked, bool photoMode, bool dead) =>
+        viewShown && !inCutScene && !messageBox && !inputBlocked && !photoMode && !dead;
 
     bool HoldGoesOn() =>
         Talking && loaded && shown is { OpenTalkReward: false, ScreenEffectMovie.Length: 0 } && component is { IsNext: true }

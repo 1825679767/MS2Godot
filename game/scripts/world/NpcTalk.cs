@@ -183,7 +183,7 @@ public sealed partial class NpcTalk : Node
     public override void _EnterTree()
     {
         Current = this;
-        Ui.MessageBoxLayer.Ensure(this);    // the accept's unrequire-group box (CUIService::CreateAllDialogs has the one layer)
+        MessageBoxLayer.Ensure(this);    // the accept's unrequire-group box (CUIService::CreateAllDialogs has the one layer)
         if (live == null) return;
         live.NpcTalkReceived += OnLiveTalk;
         // a talk without an npc stops talking at its ResetTalk (SendNpcTalkMode0 sets m_nTalking 0 first, :1443), so a dialog that
@@ -1415,7 +1415,7 @@ public sealed partial class NpcTalk : Node
     /// input).</summary>
     public bool ChoiceKey(InputEventKey k)
     {
-        if (window == null || side == null || Ms2.Ui.FieldMoveCover.Up) return false;
+        if (window == null || side == null || Ms2.Ui.FieldMoveCover.Up || !KeysOpen(false)) return false;
         int n = ChoiceNumberOf(k);
         return n != 0 && side.ChoiceKey(n);
     }
@@ -1430,12 +1430,22 @@ public sealed partial class NpcTalk : Node
         return true;
     }
 
+    /// <summary>The talk window is shown and no cutscene covers it: the client gives keys to a visible entity only.</summary>
+    public bool IsViewShown => MovieDialog.IsViewShown(window) && !MovieLayerHost.Layers.InCutScene;
+
+    /// <summary><see cref="TalkCinematicController.KeysOpen"/> for the added talk keys; <paramref name="interactConsumed"/> is a
+    /// message box's action key still down (MessageBoxLayer.ConsumedInteract), for the held key.</summary>
+    bool KeysOpen(bool interactConsumed) => TalkCinematicController.KeysOpen(MovieDialog.IsViewShown(window),
+        MovieLayerHost.Layers.InCutScene, MessageBoxLayer.Instance?.Shown == true || interactConsumed,
+        Ms2.Ui.InputBlock.Active, Ms2.Ui.InputBlock.PhotoModeActive, player?.IsDead == true);
+
     public override void _Input(InputEvent e)
     {
         if (Ms2.Ui.FieldMoveCover.Up) return;       // the talk ended at the move; the next field's has not begun
         if (e is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape }) PopupKey(PopupNpcTalkController.PopupKey.Escape);
         if (window == null || side == null) return;
         if (e is not InputEventKey { Pressed: true } k) return;
+        if (!IsViewShown) return;   // a hidden or covered talk window takes no key (the client's key walk skips it)
         var key = TalkKeyOf(k);
         if (key == null) return;
         var vp = GetViewport();   // taken before the dispatch, which can change the scene
@@ -1458,7 +1468,7 @@ public sealed partial class NpcTalk : Node
         // off: the original timing and no key read (an option turned off mid-hold lets the hold go)
         if (!Settings.TalkFast) { window.FrameSpeed = 1; side.ReleaseHold(); return; }
         window.FrameSpeed = side.FrameSpeed;
-        bool down = TalkCinematicController.HoldKeyDown(true, MoveInput.IsAppActive,
+        bool down = TalkCinematicController.HoldKeyDown(true, MoveInput.IsAppActive, KeysOpen(MessageBoxLayer.ConsumedInteract),
             Ms2.Ui.InputBlock.TextFieldFocused() || UiFocus.IsTyping, Ms2.Ui.FieldMoveCover.Up,
             MoveInput.ActionDown(Ms2.Ui.KeyTable.InteractAction) || Ms2.Ui.PadInput.Shared.IsActionKeyDown(Ms2.Ui.KeyTable.InteractAction));
         side.Hold(down, Ms2Godot.GameClock.Real(delta));
