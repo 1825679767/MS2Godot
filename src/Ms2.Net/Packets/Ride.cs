@@ -302,6 +302,29 @@ public sealed record RideOffCashCallRequest(int FieldId, byte Kind, long ItemUid
     }
 }
 
+/// <summary>
+/// Outbound RequestRide mode 1 with a RideOffActionAutoInteraction (commonfiles/rideonaction.cpp:700-720,
+/// writer @0x140780890): u8 1, u8 type 17, u8 argument 0, i32 pushId (m_n28), u16 count (m_n2c), i32 recipeId (m_n30).
+/// CSmartPushAutoInteraction::FUN_140dd3a70 (smartpush.cpp:1187-1193) sends it when the own pc rides; the answer's
+/// case 0x11 starts StateAutoInteraction (0x39) with the three (mypc.cpp:3512-3521).
+/// </summary>
+public sealed record RideOffAutoInteractionRequest(int PushId, ushort Count, int RecipeId) : IOutPacket
+{
+    public const byte ActionType = 17;
+
+    public Outbound Op => Outbound.RequestRide;
+
+    public void Write(ByteWriter w)
+    {
+        w.WriteByte(1);
+        w.WriteByte(ActionType);
+        w.WriteByte(0);
+        w.WriteInt(PushId);
+        w.WriteShort((short)Count);
+        w.WriteInt(RecipeId);
+    }
+}
+
 /// <summary>Outbound RequestRide mode 2, ride along (MyPC, mypc.cpp:4684-4692): u8 2, then WriteRideRequest (@0x1401fcc90):
 /// i32 ridee id, i64 item uid.</summary>
 public sealed record RideAlongRequest(int RideeId, long ItemUid) : IOutPacket

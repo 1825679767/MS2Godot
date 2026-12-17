@@ -1361,6 +1361,22 @@ public partial class HudScene : Node, IUiStageHost
         ui.AddChild(killCount);
     }
 
+    /// <summary>CUIService::FUN_141add0b0(0x4e51) / FUN_141add040(0x4e51) on UIKillCount (scenestategame.cpp:8231,
+    /// uiservice.cpp:809): unloading resets, hides, and detaches LiveSession.KillCount so kills during PlayArcade stay hidden.</summary>
+    void KillCountLoaded(bool loaded)
+    {
+        if (!loaded)
+        {
+            KillCount?.Reset();
+            if (Ms2Godot.Net.LiveSession.Instance is { } live && live.KillCount == KillCount) live.KillCount = null;
+        }
+        else if (Ms2Godot.Net.LiveSession.Instance is { } live && KillCount != null)
+        {
+            live.KillCount = KillCount;
+        }
+        if (killCount != null && IsInstanceValid(killCount)) killCount.Visible = loaded;
+    }
+
     /// <summary>
     /// The action key's tooltip (UIActionTooltip 0x4e5c, uiactiontooltip.cpp), run by its movie; kept across relayouts. It
     /// reads the action key poll's current action from the field and the live session; the field asks for the refresh.
@@ -2304,6 +2320,13 @@ public partial class HudScene : Node, IUiStageHost
                 AdventureReached = () => AdventureLevelTable().IsReached((uint)hudModel.Player.AdventureLevel),   // vfunc_141 = m_n1208, the prestige level
                 FishingAllowed = () => Ms2Godot.Net.LiveSession.Instance?.Fishing.Fishing == true,                // CFishingManager::FUN_140954150
                 Instrument = () => instrumentManager is { Performing: true, Remote: false } ? (instrumentManager.Ensemble ? 2 : 1) : 0,
+                FindNearbyGatheringRecipe = kind => Ms2Godot.Net.LiveSession.Instance?.FindNearbyGatheringRecipeForSmartPush(kind) ?? 0,
+                FindNearbyFunctionCubeRecipe = kind => Ms2Godot.Net.LiveSession.Instance?.FindNearbyFunctionCubeRecipeForSmartPush(kind) ?? 0,
+                RecipeName = id => hudModel.Tables.MasteryRecipeName(id),
+                RecipeMaxGatherCount = id => hudModel.Tables.MasteryRecipes.MaxGatherCount(id),
+                CountInventoryItem = (id, tag) => Ms2Godot.Net.LiveSession.Instance?.CountInventoryItemForSmartPush(hudModel.Tables.Items, id, tag) ?? 0,
+                ItemName = id => hudModel.Tables.ItemName((int)id),
+                StartAutoInteraction = (id, count, recipe) => Ms2Godot.Net.LiveSession.Instance?.StartAutoInteraction(id, count, recipe),
                 FirstUseRedMerat = id => SmartPushTable.IsFirstUseRedMerat(id, hudModel.IsFeatureEnabled(0x10c)),
                 GetAutoFishingCount = GetFishingAutoCount,                                // the one count SystemShop mode 4 shows
                 SetAutoFishingCount = SetFishingAutoCount,
@@ -2392,6 +2415,7 @@ public partial class HudScene : Node, IUiStageHost
         ExitPhotoMode(PhotoModeExitReason.FieldChange);
         ExitStateObserverCleanly();                  // StateObserver::vfunc_5 on field unload
         RestoreHideAndSeekHud();                     // HideAndSeek mode 2/3 & hidden props cleanup on field leave
+        RestorePlayArcadeHud();                      // PlayArcade mode 0 HUD hiding & mode 14 flag 0x200 cleanup on field leave
         ResetPvpObserverForFieldExit();              // UIPvPObserverDialog::vfunc_67: clear UIDamageText observer mode on field leave
         TargetBar?.RemoveAllBuffDisplays();          // FUN_141adb900 -> UIUpperHpBar FUN_141b4d0a0
         damageText?.ClearAll();                      // FUN_141ad9dc0 -> UIDamageText::ClearAll

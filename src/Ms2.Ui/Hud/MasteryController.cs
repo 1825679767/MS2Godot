@@ -19,11 +19,10 @@ namespace Ms2.Ui.Hud;
 /// are the enchant, restore, fracto and protected scroll recipe types; the slot and grade filters (onChangeFilter) pick the
 /// recipes of CEnchantScrollTable; a craft sends EnchantScroll mode 4 per cast (OnCastingFinished @0x140eaf840).
 /// A production recipe's state text in a house field starts with "my home" or "other's home" for types 5 and 6
-/// (<see cref="HomeField"/>, <see cref="MyHome"/>). OnMastery mode 0 redoes the field's category 6 objects' state effects for
-/// the production types (<see cref="MasteryEvents.OnExpChanged"/>).
-/// STILL-OPEN: OnMastery mode 0's CFunctionCubeService::FUN_141232260 for types 5 and 6 (functioncubeobject.cpp:2925): each
-/// function cube's vfunc_4, which only the homemade cube overrides to restart its loop sound (:1199); the homemade cubes'
-/// sound is not ported. The mode 1/2 item lists for
+/// (<see cref="HomeField"/>, <see cref="MyHome"/>). OnMastery mode 0 refreshes homemade cube loop sounds for types 5 and 6
+/// (CFunctionCubeService::FUN_141232260, functioncubeobject.cpp:2925) and redoes the field's category 6 objects' state effects
+/// for the production types (<see cref="MasteryEvents.OnExpChanged"/>).
+/// STILL-OPEN: the mode 1/2 item lists for
 /// the reward notice (URewardNotify 0x4e5d); the fishing, instrument and pet taming branches of mode 0 (their notices, the
 /// fishing book 0x4ee6, the instrument dialog 0x4eec) are other systems'. The client's OnMastery returns early without a
 /// local player; the live session raises these messages only with the own user block (LiveSession.MasteryReceived).

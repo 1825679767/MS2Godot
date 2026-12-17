@@ -60,6 +60,8 @@ public sealed class MicrogameManager
     public Func<long, bool> IsSelf = _ => false;
     /// <summary>FUN_140b883c0 / IsWithinMicroGameDistance / FUN_140b884e0 / FUN_140b887b0 of the banner listeners (true = passes).</summary>
     public Func<bool> RpsCheckA = () => true, WithinDistance = () => true, PositionOk = () => true, StateOk = () => true;
+    /// <summary>Target-specific IsWithinMicroGameDistance (@0x140b88470) override taking the target character id; null falls back to <see cref="WithinDistance"/>.</summary>
+    public Func<long, bool> TargetWithinDistance;
     /// <summary>The banner's running couple dance event (CoupleDanceContext) exists.</summary>
     public Func<bool> DanceEventRunning = () => true;
     /// <summary>The couple dance context's event id, 0 with none.</summary>
@@ -368,7 +370,7 @@ public sealed class MicrogameManager
         }
         if (IsBlocked(target)) { Notice(StringId(0xd08)); return false; }
         if (!RpsCheckA()) { Notice(StringId(0xd00)); return false; }
-        if (!WithinDistance()) { Notice(StringId(0xd01)); return false; }
+        if (!(TargetWithinDistance?.Invoke(target) ?? WithinDistance())) { Notice(StringId(0xd01)); return false; }
         if (!PositionOk()) { Notice(StringId(0xd02)); return false; }
         if (!StateOk()) { Notice(StringId(0xd03)); return false; }
         Send(new RpsChallenge(target));
@@ -386,7 +388,7 @@ public sealed class MicrogameManager
         }
         if (!DanceEventRunning()) { Notice(StringKey("s_microgame_couple_dance_end_event")); return false; }
         if (IsBlocked(target)) { Notice(StringKey("s_microgame_couple_dance_request_failed_blocked_user")); return false; }
-        if (!WithinDistance()) { Notice(StringKey("s_microgame_couple_dance_request_failed_wrong_distance")); return false; }
+        if (!(TargetWithinDistance?.Invoke(target) ?? WithinDistance())) { Notice(StringKey("s_microgame_couple_dance_request_failed_wrong_distance")); return false; }
         if (!PositionOk()) { Notice(StringKey("s_microgame_couple_dance_request_failed_wrong_position")); return false; }
         if (!StateOk()) { Notice(StringKey("s_microgame_couple_dance_request_failed_wrong_state")); return false; }
         Send(new DanceChallenge(DanceEventId(), target));

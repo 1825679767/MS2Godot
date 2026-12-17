@@ -21,6 +21,7 @@ public partial class LiveSession
     uint? harvestDurationMs;
     Func<int, uint> homemadeMasteryExpFn;
     Func<int, uint> homemadeRequiredMasteryFn;
+    Func<FunctionCubes.Cube, bool> homemadeLoopAllowed;
 
     /// <summary>CFunctionCubeService::FUN_14122f270 case 9 (functioncubeobject.cpp:2522-2524): mastery type whose
     /// recipe list needs SetPendingSub in UIMasteryDialog (0x4f1e) after a homemade harvest succeeds.</summary>
@@ -40,6 +41,40 @@ public partial class LiveSession
     bool CanUseHomemadeCube(FunctionCubes.Cube c, bool watchCooldown) =>
         FunctionCubes.CanUseHomemade(c, watchCooldown, CubeMap?.PlotMode == 1,
             MasteryExpOf(c.MasteryType), RequiredMasteryForRecipe(c.RecipeId));
+
+    bool CanPlayHomemadeLoopSound(FunctionCubes.Cube c) =>
+        FunctionCubes.CanPlayHomemadeLoopSound(c, selfObject >= 0 && player != null && IsInstanceValid(player),
+            CubeMap?.PlotMode == 1, OwnAccountId, MasteryExpOf(c.MasteryType), RequiredMasteryForRecipe(c.RecipeId));
+
+    /// <summary>Binds CHomemadeCubeObject::FUN_141229120 predicate on the field's FunctionCubes before Sounds attach.</summary>
+    void BindHomemadeLoopSounds(FunctionCubes functions)
+    {
+        if (functions == null) return;
+        functions.HomemadeLoopSoundAllowed = homemadeLoopAllowed ??= CanPlayHomemadeLoopSound;
+    }
+
+    /// <summary>CFunctionCubeService::FUN_141232260 (@0x141232260, functioncubeobject.cpp:2925-2934): refreshes every
+    /// homemade cube's second/reactable loop sound on mastery 5/6 changes or local player bind.</summary>
+    public void RefreshHomemadeCubeSounds() => FieldCubeCells()?.Functions.RefreshHomemadeSounds();
+
+    /// <summary>CSmartPushAutoFunctionCubeObject::vfunc_6 + FUN_140dd4230 (@0x140dd40a0 / @0x140dd4230,
+    /// smartpush.cpp:1261-1320): nearby breeding (5 -> kind 7) or farming (6 -> kind 8) cube recipe inside own home
+    /// when not in cube mode and usable (FUN_141229000(1)), or 0.</summary>
+    public int FindNearbyFunctionCubeRecipeForSmartPush(int masteryKind)
+    {
+        if (selfObject < 0 || player == null || !IsInstanceValid(player)) return 0;
+        if (CubeCraft.InCubeMode) return 0;
+        if (!HomeOptionRows.CanChange(CurrentFieldData()?.MapType == 3, CubeMap.PlotMode == 1, CubeMap.Owner, OwnAccountId)) return 0;
+        int cubeKind = masteryKind == 5 ? 7 : masteryKind == 6 ? 8 : 0;
+        if (cubeKind == 0) return 0;
+        var cubes = FieldCubeCells()?.Functions;
+        if (cubes == null || cubes.Count == 0) return 0;
+        var g = player.GlobalPosition;
+        var pos = new System.Numerics.Vector3(g.X, -g.Z, g.Y);
+        var c = cubes.FindNearestCubeOfKind(pos, FunctionCubeDistance, OwnAccountId, cubeKind);
+        if (c == null || !CanUseHomemadeCube(c, watchCooldown: true)) return 0;
+        return c.RecipeId;
+    }
 
     /// <summary>Hooks StateHomemade's enter, complete, and exit events onto the local player once per Player instance.</summary>
     void WireHomemadePlayer(Player p)

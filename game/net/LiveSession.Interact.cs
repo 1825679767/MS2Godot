@@ -1828,6 +1828,7 @@ public partial class LiveSession
         InteractNpcs?.Tick(at, playerMoved);
         summonCast?.Tick(playerMoved);   // StateSummon::vfunc_8, the body's move standing in for the move input
         recallCast?.Tick(playerMoved);   // StateRecall::vfunc_8, likewise
+        autoInteraction?.Tick(playerMoved);   // StateAutoInteraction::vfunc_3 & vfunc_8 (stateinteractdata.cpp:727-761)
     }
 
     /// <summary>The field's ugc banner and prop entities (the MS2UccProp model) by position, MS2 axes.</summary>
@@ -1867,6 +1868,7 @@ public partial class LiveSession
         if (TaxiCalling) return TaxiStationAction.StateTaxiCall;
         if (recallCast is { IsCasting: true }) return RecallChecks.StateRecall;
         if (CashCalling) return CashCall.StateId;
+        if (AutoInteracting) return AutoInteractionState.StateId;
         if (TreeWateringRuns) return TreeWateringAction.StateId;
         int move;
         if (player.Mount != null) move = 0x21;
@@ -1892,6 +1894,7 @@ public partial class LiveSession
         if (TaxiCalling) return TaxiStationAction.StateTaxiCall;
         if (recallCast is { IsCasting: true }) return RecallChecks.StateRecall;
         if (CashCalling) return CashCall.StateId;
+        if (AutoInteracting) return AutoInteractionState.StateId;
         return InteractKey.StateId(InteractObjects, InteractNpcs, reactState,
             Ms2.Ui.OwnPcState.CurStateId(Me.State, player.Mount != null, skillStateRuns, player.MoveStateId));
     }

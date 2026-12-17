@@ -288,6 +288,31 @@ public sealed class LiveInteractObjects : ICastingEventListener
     public int Version { get; private set; }
     public LiveInteractObject Current => polled;
     public bool IsGatheringCurrent => polledGathering;
+
+    /// <summary>
+    /// CSmartPushAutoInteractObject::vfunc_6 + FUN_140dd3dd0 (@0x140dd3cb0 / @0x140dd3dd0, smartpush.cpp:1209-1255):
+    /// returns the recipe id of the first category-6 (gathering) object whose recipe mastery type matches
+    /// <paramref name="masteryKind"/>, whose 3D distance to <paramref name="playerPos"/> is &lt;= InteractionDistance,
+    /// and which can currently show its gathering effect (CInteractGatheringObject::FUN_141402c90). Zero allocations.
+    /// </summary>
+    public int FindNearbyGatheringRecipe(Vec3 playerPos, int masteryKind, Func<int, int> recipeTypeOf)
+    {
+        if (recipeTypeOf == null || masteryKind <= 0) return 0;
+        for (int i = 0; i < list.Count; i++)
+        {
+            var o = list[i];
+            if (o.Kind != InteractObjectMessage.KindGathering || o.Row == null) continue;
+            int recipeId = o.Row.GatheringRecipeId;
+            if (recipeId == 0 || recipeTypeOf(recipeId) != masteryKind) continue;
+            float range = o.Row.InteractionDistance;
+            double dx = playerPos.X - o.Position.X, dy = playerPos.Y - o.Position.Y, dz = playerPos.Z - o.Position.Z;
+            if (dx * dx + dy * dy + dz * dz > (double)range * range) continue;
+            // smartpush.cpp:1211-1254: FUN_140dd3dd0 returns the first in-range category-6 node of matching type,
+            // and vfunc_6 gates on FUN_141402c90 (CanShowGatheringEffect) for that node alone.
+            return host.CanShowGatheringEffect(recipeId) ? recipeId : 0;
+        }
+        return 0;
+    }
     public bool IsCasting => castingActive;
     /// <summary>The local pc's held item (PC::GetHeldItem), shared with the npc interaction; null: none is tracked.</summary>
     public HeldItem Held { get; set; }

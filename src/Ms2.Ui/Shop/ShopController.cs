@@ -135,11 +135,26 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
     /// leaves this unset and <see cref="NeedsUgcAgreement"/> asks for the agreement box (the client would buy at once only
     /// when the package fits the player's home).</summary>
     public Func<UgcHomeState> UgcHome;
-    /// <summary>The indoor size type of a UGCMapPackage item (GetUGCMapPackageData(function arg 0)->m_strIndoorSizeType);
-    /// STILL-OPEN: the package table is not ported, null = unknown.</summary>
+    /// <summary>The indoor size type of a UGCMapPackage item (GetUGCMapPackageData(function arg 0)->m_strIndoorSizeType,
+    /// uicommon.cpp:1198-1200); null when unknown.</summary>
     public Func<ItemData, string> PackageIndoorSize;
 
-    public readonly record struct UgcHomeState(bool Known, int PlotId, string PlotIndoorSize, bool HasNoHome);
+    public readonly record struct UgcHomeState(bool Known, int PlotId, string PlotIndoorSize, bool HasNoHome)
+    {
+        /// <summary>FUN_1408a0d30(1, sal, pInfo->m_nField1c) (uicommon.cpp:1196): resolves the player's home state and plot indoor size.</summary>
+        public static UgcHomeState From(OwnHome home, Ms2.Formats.World.UgcMapTable maps) =>
+            home == null
+                ? new UgcHomeState(false, 0, null, true)
+                : new UgcHomeState(home.HasInfo, home.PlotId,
+                    home.HasInfo && home.PlotId > 0 ? maps?.GroupOf(home.PlotId, 1)?.IndoorSizeType : null,
+                    home.HasNoHome);
+    }
+
+    /// <summary>GetUGCMapPackageData(item->m_args[0])->m_strIndoorSizeType (uicommon.cpp:1198-1200): indoor size of a UGCMapPackage item, or null.</summary>
+    public static string ResolvePackageIndoorSize(ItemData data, Ms2.Formats.World.UgcMapPackages packages) =>
+        data is { FunctionName: "UGCMapPackage", FunctionArgs.Count: > 0 } && packages != null
+            ? packages.IndoorSizeType(data.FunctionArgs[0])
+            : null;
 
     /// <summary>FUN_1418ffba0 (uicommon.cpp:1183-1209): the agreement box is needed when the package's indoor size differs
     /// from the player's plot, or the player has a home but no plot. State not wired = ask (never buy silently).</summary>

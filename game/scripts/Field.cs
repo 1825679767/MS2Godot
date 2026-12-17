@@ -1908,7 +1908,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         }
         freeCamera.MaxRadius = photoModeOn ? photoModeRadius : 0f;
         bool active = Movement.MoveInput.IsAppActive;
-        bool held = Ms2.Ui.FieldMoveCover.Up || Ms2.Ui.InputBlock.TextFieldFocused();   // FUN_14116d7a0(0xb), camera.cpp:1912; the typing game is not ported
+        bool held = Ms2.Ui.InputBlock.ToolCameraBlocked;   // FUN_14116d7a0(0xb), camera.cpp:1912
         bool keys = active && !held;
         bool overUi = Ui.As3View.AnyMouseOverUi(GetViewport());
         var input = new ToolCameraInput

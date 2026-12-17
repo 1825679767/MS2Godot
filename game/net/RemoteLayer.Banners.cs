@@ -22,4 +22,22 @@ public sealed partial class RemoteLayer
             return new(r.Root, r.FootAnchor ?? r.Anchor, r.CharacterId, () => r.Pc?.States.Dead ?? false);
         return null;
     }
+
+    /// <summary>
+    /// BannerAction::FindNearestMicroGamePC (@0x14095edf0, actionkeyobject.cpp:2809-2854): nearest living remote PC in
+    /// StateBanner (0x3b) within +/-50 Z and planar <paramref name="maxDistance"/>. Zero allocations.
+    /// </summary>
+    public int FindNearestBannerPc(Ms2.Formats.Model.Vec3 myPos, float maxDistance)
+    {
+        int bestId = 0;
+        float bestDist = float.MaxValue;
+        foreach (var r in users.Values)
+        {
+            if (r.Root == null || !IsInstanceValid(r.Root) || r.Pc == null) continue;
+            var pos = World.FieldPortals.ToMs2(r.Root.GlobalPosition);
+            if (Ms2.Ui.Hud.BannerActionState.IsCloserCandidate(myPos, pos, r.Pc.States.Cur, r.HpCur, maxDistance, ref bestDist))
+                bestId = r.ObjectId;
+        }
+        return bestId;
+    }
 }

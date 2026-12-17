@@ -22,8 +22,7 @@ namespace Ms2.Ui;
 /// (FUN_14122edc0 @0x14122edc0), and a move's sequence ending does the same (EndOfSequence @0x141226d70).</para>
 /// The cube entities are drawn (FieldCubes) and the animated cubes play their state sequences (AnimatedFunctionCubeTracker,
 /// FieldCubes.Animated.cs); the state sound plays through <see cref="Sounds"/> at the cube's point.
-/// STILL-OPEN: the home-made cube's second sound (CHomemadeCubeObject::vfunc_11, :1319-1339: m_str108 when
-/// FUN_141229120), the collision groups (FUN_141227cd0), the forbid flags' notices (FUN_141227dd0 @0x141227dd0), the
+/// STILL-OPEN: the collision groups (FUN_141227cd0), the forbid flags' notices (FUN_141227dd0 @0x141227dd0), the
 /// home-made, nurturing and notice cube
 /// subclasses' own fields beyond the nurturing record, pet and near flags (<see cref="Nurturing"/>), and the furniture state 0x29
 /// (StateUseFurnitureData). The camera modes of UpdateCameraEffect (@0x141227950) have no content: only the objects
@@ -68,6 +67,10 @@ public sealed class FunctionCubes
         public string Sound { get; internal set; } = "";
         /// <summary>m_nSoundHandle: the kept effect id of <see cref="Sound"/> (CEffectService::FUN_1411a49c0), 0 for none.</summary>
         public int SoundHandle { get; internal set; }
+        /// <summary>CHomemadeCubeObject::vfunc_4 / vfunc_11 (:1206, :1327): active reactable loop sound (m_str108), "" for none.</summary>
+        public string LoopSound { get; internal set; } = "";
+        /// <summary>CHomemadeCubeObject::m_nSoundHandle2 (:1185, :1215, :1336): kept effect id of <see cref="LoopSound"/>, 0 for none.</summary>
+        public int LoopSoundHandle { get; internal set; }
         /// <summary>The service the cube is of: its <see cref="FunctionCubes.Sounds"/> plays the state sounds. Null for a
         /// pending cube.</summary>
         internal FunctionCubes Service;
@@ -192,13 +195,17 @@ public sealed class FunctionCubes
         set
         {
             if (ReferenceEquals(value, sounds)) return;
-            foreach (var c in cubes.Values) StopSound(c);
+            foreach (var c in cubes.Values) { StopSound(c); StopLoopSound(c); }
             sounds = value;
             if (value == null) return;
-            foreach (var c in cubes.Values) PlaySound(c);
+            foreach (var c in cubes.Values) { PlaySound(c); UpdateHomemadeLoopSound(c); }
         }
     }
     ICubeSounds sounds;
+
+    /// <summary>CHomemadeCubeObject::FUN_141229120 (@0x141229120, functioncubeobject.cpp:1391-1407) host predicate deciding
+    /// whether a breeding (7) or farming (8) cube should play its second/reactable sound (<see cref="Cube.LoopSound"/>).</summary>
+    public Func<Cube, bool> HomemadeLoopSoundAllowed { get; set; }
 
     /// <summary>A cube was added (AddCube) or removed (RemoveCube); the host follows it (the booty popups, the action key).</summary>
     public Action<Cube> Added, Removed;
@@ -268,6 +275,8 @@ public sealed class FunctionCubes
         }
         if (cubes.TryGetValue(c.Id, out var was))
         {
+            StopSound(was);
+            StopLoopSound(was);
             if (was.Nurture != null) nests.Remove(was);
             if (was.IsHomemade) homemade.Remove(was);
         }
@@ -366,6 +375,7 @@ public sealed class FunctionCubes
     {
         if (!cubes.Remove(id, out var c)) return false;
         StopSound(c);                                                // the dtor (@0x141225270, :425-428)
+        StopLoopSound(c);                                            // ~CHomemadeCubeObject (@0x141228430, :1185-1189)
         if (c.Nurture != null) nests.Remove(c);
         if (c.IsHomemade) homemade.Remove(c);
         Version++;
@@ -414,6 +424,7 @@ public sealed class FunctionCubes
         c.Sequence = c.Kind == 7 || c.Data.UseKfm != 0 ? seq : "";
         c.Sound = c.Data.Effects[state];
         PlaySound(c);
+        UpdateHomemadeLoopSound(c);
     }
 
     /// <summary>vfunc_11 (@0x141226950, functioncubeobject.cpp:656-670): the kept sound stops, then the state's sound, when
@@ -431,6 +442,48 @@ public sealed class FunctionCubes
         if (c.SoundHandle == 0) return;
         c.Service?.Sounds?.Stop(c.SoundHandle);
         c.SoundHandle = 0;
+    }
+
+    /// <summary>CHomemadeCubeObject::FUN_141229120 (@0x141229120, functioncubeobject.cpp:1391-1407) + vfunc_17 (:1635, :1729):
+    /// true when a homemade cube may play its second/reactable sound (m_str108 / Data.ReactableEffect).</summary>
+    public static bool CanPlayHomemadeLoopSound(Cube c, bool hasPlayer, bool designMode, long accountId, uint masteryExp, uint requiredMastery)
+    {
+        if (!hasPlayer || c == null || !c.IsHomemade || !c.Usable) return false;
+        if (c.State == 1) return false;
+        if (c.OwnerOnlyUse && c.Owner != accountId) return false;
+        if (designMode) return false;
+        return requiredMastery <= masteryExp;
+    }
+
+    /// <summary>CFunctionCubeService::FUN_141232260 (@0x141232260, functioncubeobject.cpp:2925-2934): calls
+    /// CHomemadeCubeObject::vfunc_4 (:1199-1218) on every homemade cube when mastery 5 (breeding) or 6 (farming) changes.
+    /// Zero allocations.</summary>
+    public void RefreshHomemadeSounds()
+    {
+        for (int i = 0; i < homemade.Count; i++) UpdateHomemadeLoopSound(homemade[i]);
+    }
+
+    /// <summary>CHomemadeCubeObject::vfunc_4 (@0x1412284d0, :1199-1218) and vfunc_11 (@0x141228e40, :1319-1339):
+    /// stops any kept m_nSoundHandle2, then plays m_str108 (ReactableEffect) when FUN_141229120 passes.</summary>
+    static void UpdateHomemadeLoopSound(Cube c)
+    {
+        StopLoopSound(c);
+        if (c == null || !c.IsHomemade) return;
+        string effect = c.Data?.ReactableEffect ?? "";
+        if (effect.Length == 0) return;
+        if (c.Service?.HomemadeLoopSoundAllowed is { } allow && allow(c))
+        {
+            c.LoopSound = effect;
+            if (c.Service.Sounds is { } fx) c.LoopSoundHandle = fx.Play(effect, c.Position);
+        }
+    }
+
+    static void StopLoopSound(Cube c)
+    {
+        c.LoopSound = "";
+        if (c.LoopSoundHandle == 0) return;
+        c.Service?.Sounds?.Stop(c.LoopSoundHandle);
+        c.LoopSoundHandle = 0;
     }
 
     /// <summary>EndOfSequence (@0x141226d70): a move's sequence ended; the cube goes to the move's still state.</summary>
@@ -753,6 +806,41 @@ public sealed class FunctionCubes
         if (watchCooldown && c.State == 1) return false;
         if (designMode) return false;
         return requiredMastery <= masteryExp;
+    }
+
+    /// <summary>CFunctionCubeService::FindNearestCubeOfKind (@0x1412312d0, functioncubeobject.cpp:2726-2753):
+    /// nearest usable cube of <paramref name="kind"/> within 3D <paramref name="range"/> whose owner permission allows
+    /// <paramref name="ownerAccountId"/>. Used by CSmartPushAutoFunctionCubeObject::FUN_140dd4230 (smartpush.cpp:1295).
+    /// Zero allocations.</summary>
+    public Cube FindNearestCubeOfKind(Vector3 playerPos, float range, long ownerAccountId, int kind)
+    {
+        if (kind <= 0) return null;
+        float best = float.MaxValue;
+        Cube found = null;
+        if (kind is 7 or 8)
+        {
+            for (int i = 0; i < homemade.Count; i++)
+            {
+                var c = homemade[i];
+                if (c.Kind != kind || !c.Usable) continue;
+                if (c.OwnerOnlyUse && c.Owner != ownerAccountId) continue;
+                float dist = Vector3.Distance(playerPos, c.Position);
+                if (dist > range || dist > best) continue;
+                best = dist;
+                found = c;
+            }
+            return found;
+        }
+        foreach (var c in cubes.Values)
+        {
+            if (c.Kind != kind || !c.Usable) continue;
+            if (c.OwnerOnlyUse && c.Owner != ownerAccountId) continue;
+            float dist = Vector3.Distance(playerPos, c.Position);
+            if (dist > range || dist > best) continue;
+            best = dist;
+            found = c;
+        }
+        return found;
     }
 
     /// <summary>

@@ -581,9 +581,12 @@ public sealed class SmartPushManager
         var box = MessageBoxQueue.CreateWithCallback(msg, 0x26, (result, b) =>
         {
             if (result != 0) return true;
+            // smartpush.cpp:1185: FUN_140dd3a70 re-evaluates vfunc_14() on OK so a player who walked away does not cast on a stale node
+            int currentRecipe = ResolveAutoInteractionRecipe(p);
+            if (currentRecipe == 0) return true;
             string raw = (b?.ClickedTag ?? "").Replace(",", "");
             int count = int.TryParse(raw, out int parsed) && parsed > 0 ? Math.Min(parsed, useCount) : useCount;
-            field.StartAutoInteraction?.Invoke(p.Id, count, recipeId);
+            field.StartAutoInteraction?.Invoke(p.Id, count, currentRecipe);
             return true;
         });
         box.SetButtonPreset(1);

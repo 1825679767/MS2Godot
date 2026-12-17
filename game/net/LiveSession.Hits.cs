@@ -86,6 +86,7 @@ public partial class LiveSession : IOwnHitField
             if ((change != HitReaction.Change.None || total < 0)
                 && InteractKey.LeaveForHit(InteractObjects, InteractNpcs, reactState, summonCast, recallCast) && LiveCheck)
                 Godot.GD.Print($"live: own cast left by a hit, change {change}, total {total}");
+            if (change != HitReaction.Change.None || total < 0) autoInteraction?.Cancel();
             if (change == HitReaction.Change.Hit) player.EnterHit(ownHitData, ownHitData.Duration > 0f);   // vfunc_59(0xd, data, 0, duration > 0), pc.cpp:943
             else if (change == HitReaction.Change.Idle) player.ReactIdle();
             else if (change == HitReaction.Change.Grab) player.GrabOn(record.OwnerId, grabNode);   // PC::FUN_1416538d0's vfunc_59(0x2b)
@@ -133,6 +134,7 @@ public partial class LiveSession : IOwnHitField
         {
             LeaveCallsByHit();   // vfunc_59 runs the left state's vfunc_5 before the new one
             InteractKey.LeaveForHit(InteractObjects, InteractNpcs, reactState, summonCast, recallCast);
+            autoInteraction?.Cancel();
             player.EnterHit(null, false);
         }
         player.HitFlash();

@@ -2169,7 +2169,7 @@ public partial class LiveSession
                 await frames(120);
                 continue;
             }
-            if (step.StartsWith("mclick:"))    // mclick:<portal|taxi|object|banner|talkend|hold|npc>[:<portal id>]: mouse control on, the own pc put 500 from the nearest such target (or the portal of that id) facing it, a left click at the target's middle on screen; checks the hover cursor and hint first (a shot), then that the pick is kept and (but for the banner, whose action is not ported) that it runs. talkend[:<npc id>|any|plain] opens the talk with that npc by the action key, then clicks the screen while the talk shows. hold: the nearest npc with hold nodes (hold:<npc id> spawns one); its hint is s_mouse_interact_hold and the run holds on to it. npc: talkagain's npc (or the nearest plain one); its hint is s_mouse_interact_talk and the run opens its talk
+            if (step.StartsWith("mclick:"))    // mclick:<portal|taxi|object|banner|talkend|hold|npc>[:<portal id>]: mouse control on, the own pc put 500 from the nearest such target (or the portal of that id) facing it, a left click at the target's middle on screen; checks the hover cursor and hint first (a shot), then that the pick is kept and (UgcBanner checks pick only) that it runs. talkend[:<npc id>|any|plain] opens the talk with that npc by the action key, then clicks the screen while the talk shows. hold: the nearest npc with hold nodes (hold:<npc id> spawns one); its hint is s_mouse_interact_hold and the run holds on to it. npc: talkagain's npc (or the nearest plain one); its hint is s_mouse_interact_talk and the run opens its talk
             {
                 var a = step.Split(':');
                 string kind = a[1];

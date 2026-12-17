@@ -111,8 +111,8 @@ public partial class HudScene
         }
         Action<long> onBag = _ => { if (masteryMovie != null) mastery.OnItemChanged(-1); };
         // CSceneStateGame::OnMastery (scenestategame.cpp:3920) over MasteryEvents' decisions. The client's early return
-        // without a local player is the live session's (it raises these only with the own user block). STILL-OPEN: types
-        // 5 and 6's CFunctionCubeService::FUN_141232260 (the homemade cubes' loop sound, not ported); the item lists go to
+        // without a local player is the live session's (it raises these only with the own user block). Types 5 and 6
+        // refresh homemade cube loop sounds via CFunctionCubeService::FUN_141232260 (:3987-3988); the item lists go to
         // the reward notice 0x4e5d.
         Action<MasteryMessage, uint, int, bool> onMastery = (m, gain, oldGrade, up) =>
         {
@@ -125,6 +125,7 @@ public partial class HudScene
                     var u = MasteryEvents.OnExpChanged(e.Type, up);
                     if (u.Dialog) mastery.OnMasteryChanged(e.Type, u.Tabs);        // FUN_140eb4c10(nType, bGradeUp)
                     if (u.GameMenu) gameMenu?.UpdateNotifyCount(0x4f1e);           // FUN_141938190 on a grade up
+                    if (u.HomemadeCubeSounds) live?.RefreshHomemadeCubeSounds();   // scenestategame.cpp:3987-3988: CFunctionCubeService::FUN_141232260
                     if (u.FieldObjects != 0) live?.InteractObjects?.RefreshStateEffects(u.FieldObjects);   // FUN_141bc5e20(6)
                     break;
                 }
