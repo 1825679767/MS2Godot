@@ -55,7 +55,7 @@ public partial class KeyPresetMoveDriver : Node
     Func<long, InputEventKey, bool?> hudPressed;
     int ticks, step, wait;
     int socd = -1;   // the opposite-keys sub-steps after step 4 (-1: not running)
-    bool socdWas;
+    bool socdWas, padUseWas;
 
     void Check(bool ok, string what) { if (!ok) fails.Add(what); }
 
@@ -247,6 +247,44 @@ public partial class KeyPresetMoveDriver : Node
                 break;
             case 9:
                 Check(s.Move == new Vector2(-1, 0), $"option off, D then A again: move {s.Move}, want left (-1, 0) (the original's pick)");
+                Release(Key.A, Key.D);
+                // focus-out setter clears keyOrder even with no Read() while unfocused
+                Settings.OppositeKeysLastWins = true;
+                Press(Key.A);
+                break;
+            case 10:
+                Check(s.Move == new Vector2(-1, 0), $"focus-out reset, A: move {s.Move}, want (-1, 0)");
+                MoveInput.WindowFocused = false;
+                MoveInput.WindowFocused = true;
+                Press(Key.D);
+                break;
+            case 11:
+                Check(s.Move == new Vector2(-1, 0), $"focus-out setter reset, A then focus-out/in then D: move {s.Move}, want original (-1, 0)");
+                Release(Key.D);
+                break;
+            case 12:
+                Check(s.Move == new Vector2(-1, 0), $"key-table reset, A: move {s.Move}, want (-1, 0)");
+                MoveInput.ActionKeyDown = hudReader;
+                Press(Key.D);
+                break;
+            case 13:
+                Check(s.Move == new Vector2(-1, 0), $"key-table reset, A then ActionKeyDown reset then D: move {s.Move}, want original (-1, 0)");
+                Release(Key.D);
+                break;
+            case 14:
+                Check(s.Move == new Vector2(-1, 0), $"pad handoff, A: move {s.Move}, want (-1, 0)");
+                padUseWas = GameOptions.GamePad.Use;
+                GameOptions.GamePad.Use = true;
+                Input.ParseInputEvent(new InputEventJoypadMotion { Device = 0, Axis = JoyAxis.LeftY, AxisValue = -0.9f });
+                break;
+            case 15:
+                Check(s.Move.Y > 0.5f, $"pad handoff, stick up: move {s.Move}, want forward");
+                Press(Key.D);
+                Input.ParseInputEvent(new InputEventJoypadMotion { Device = 0, Axis = JoyAxis.LeftY, AxisValue = 0f });
+                break;
+            case 16:
+                Check(s.Move == new Vector2(-1, 0), $"pad handoff reset, A held across stick move then D pressed: move {s.Move}, want original (-1, 0)");
+                GameOptions.GamePad.Use = padUseWas;
                 Release(Key.A, Key.D);
                 Settings.OppositeKeysLastWins = socdWas;
                 socd = -1;

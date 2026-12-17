@@ -95,6 +95,18 @@ public class OppositeMoveKeysTests
     }
 
     [Test]
+    public void ReleasingBothKeysClearsAxisOrder()
+    {
+        l = true; Read(true);
+        r = true; Assert.That(Read(true), Is.EqualTo((1, 0)));
+        u = true; Read(true);
+        d = true; Assert.That(Read(true), Is.EqualTo((1, -1)));
+        l = r = u = d = false;
+        Assert.That(Read(true), Is.EqualTo((0, 0)));
+        Assert.That(order, Is.EqualTo(default(OppositeMoveKeys)), "releasing both keys of each axis leaves no stale tie-breaker");
+    }
+
+    [Test]
     public void ReadingAllocatesNothing()
     {
         Func<long, bool> down = Down;

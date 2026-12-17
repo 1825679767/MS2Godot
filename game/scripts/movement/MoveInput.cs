@@ -31,10 +31,16 @@ public static class MoveInput
     /// <summary>The --gamepad switch: the pad is read as with the pad option (gamepad/bGamePadUse) on (<see cref="PadPoll"/>).</summary>
     public static bool GamePad;
 
+    static Func<long, bool?> actionKeyDown;
+
     /// <summary>Unk_PCMove::IsActionKeyDown: a key the key table binds to the action is down (CKeyTable::IsActionKeyDown over
     /// NiInputKeyboard::KeyIsDown). The HUD sets it to its model's key table: null (no HUD) or a null result (the HUD has
-    /// no key table yet) reads DefaultKey.xml's keys.</summary>
-    public static Func<long, bool?> ActionKeyDown;
+    /// no key table yet) reads DefaultKey.xml's keys. Replacing or clearing the reader drops any stored opposite-key order.</summary>
+    public static Func<long, bool?> ActionKeyDown
+    {
+        get => actionKeyDown;
+        set { actionKeyDown = value; keyOrder.Clear(); }
+    }
 
     static bool DefaultKeyDown(long action)
     {
@@ -52,8 +58,12 @@ public static class MoveInput
     static bool windowFocused = true;
 
     /// <summary>The window focus mirror for WM_ACTIVATE (windowservice.cpp:793-843, g_bAppActive): updated by HudScene on
-    /// ApplicationFocusIn/Out and WMWindowFocusIn/Out, combined with <see cref="Ms2.Formats.Options.SoundMix.AppActive"/>.</summary>
-    internal static bool WindowFocused { get => windowFocused; set => windowFocused = value; }
+    /// ApplicationFocusIn/Out and WMWindowFocusIn/Out, combined with <see cref="Ms2.Formats.Options.SoundMix.AppActive"/>.
+    /// Losing focus clears any stored opposite-key order immediately even if no <see cref="Read"/> runs while unfocused.</summary>
+    internal static bool WindowFocused { get => windowFocused; set { windowFocused = value; if (!value) keyOrder.Clear(); } }
+
+    /// <summary>Clears any stored opposite-key press order (called on key-preset swaps, focus loss, or pad handoff).</summary>
+    public static void ClearKeyOrder() => keyOrder.Clear();
 
     /// <summary>g_bAppActive: true while the application and main window have focus. MS2InputService::IsKeyDownGated,
     /// WasKeyPressedGated, WasKeyReleasedGated, IsMouseButtonDown and GetLeftStickMoveDir (ms2inputservice.cpp:236, :265,
@@ -124,7 +134,7 @@ public static class MoveInput
     {
         var s = new State();
         if (!IsAppActive || Blocked()) { keyOrder.Clear(); return s; }
-        if (PadPoll.Enabled && ReadPad(ref s)) return Hold(s);
+        if (PadPoll.Enabled && ReadPad(ref s)) { keyOrder.Clear(); return Hold(s); }
         // Unk_PCMove::GetMoveDirection: left wins over right, up over down; the option lets the newer key win instead
         var (x, y) = KeyTable.MoveDirection(ActionDown, ref keyOrder, Settings.OppositeKeysLastWins);
         s.Move = new Vector2(x, y);

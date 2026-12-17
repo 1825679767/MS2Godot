@@ -37,6 +37,7 @@ public partial class HudScene
         // FUN_1412533f0, gameoptioninputdefault.cpp:851-855).
         c.ModeSelected += mouseControl =>
         {
+            Ms2Godot.Movement.MoveInput.ClearKeyOrder();
             GameOptions.MouseControl.Value = mouseControl;
             GameOptions.SaveCharacterSettings();
             (field ?? FindField(this))?.SetMouseControl(mouseControl);

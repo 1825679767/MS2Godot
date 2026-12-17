@@ -21,6 +21,8 @@ public struct OppositeMoveKeys
         newerX = Newer(leftDown && !left, rightDown && !right, -1, 1, newerX);
         newerY = Newer(upDown && !up, downDown && !down, 1, -1, newerY);
         left = leftDown; right = rightDown; up = upDown; down = downDown;
+        if (!leftDown && !rightDown) newerX = 0;
+        if (!upDown && !downDown) newerY = 0;
         int x = Axis(leftDown, rightDown, -1, 1, lastWins ? newerX : (sbyte)0);
         int y = Axis(upDown, downDown, 1, -1, lastWins ? newerY : (sbyte)0);
         return (x, y);
