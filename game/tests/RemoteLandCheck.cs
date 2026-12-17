@@ -111,9 +111,8 @@ public partial class RemoteLandCheck : Node3D
             {
                 var u = adds[i].U;
                 var at = new Vector3(u.Position.X, u.Position.Z, -u.Position.Y);
-                using var q = PhysicsRayQueryParameters3D.Create(at, at + Vector3.Down * Movement.MoveConfig.UnlimitedRay, Movement.MoveConfig.DownRayGroups);
-                using var hit = space.IntersectRay(q);
-                adds[i] = (u, hit.Count > 0, hit.Count > 0 ? ((Vector3)hit[PhysicsKeys.Position]).Y : 0);
+                var hit = RayQuery.CastDownUnlimited(space, at, Movement.MoveConfig.DownRayGroups);
+                adds[i] = (u, hit != null, hit?.Position.Y ?? 0);
                 layer.Tracker.Events.Enqueue(new UserAddedEvent(0, u, false));
             }
             if (own != null)

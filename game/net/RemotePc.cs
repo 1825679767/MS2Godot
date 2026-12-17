@@ -455,7 +455,9 @@ public sealed partial class RemotePc : IRemotePc
 
     /// <summary>The nearest hit straight down from <paramref name="from"/> on groups 0x389 (CPhysXHelper's default down
     /// groups), <paramref name="len"/> 0 = unlimited: its point, collider and shape.</summary>
-    (Vector3 pos, ulong colId, int shape)? Ray(Vector3 from, float len) => Ray(from, Vector3.Down, len);
+    (Vector3 pos, ulong colId, int shape)? Ray(Vector3 from, float len) =>
+        rayQ.NearestDown(Body.GetWorld3D().DirectSpaceState, from, len, Body.GetRid(), MoveConfig.DownRayGroups) is { } hit
+            ? (hit.Position, hit.ColliderId, hit.Shape) : null;
 
     /// <summary>The nearest hit from <paramref name="from"/> along the unit <paramref name="dir"/> on groups 0x389
     /// (CPhysXHelper::RayCastFromPoint's default groups), <paramref name="len"/> 0 = unlimited.</summary>
@@ -637,7 +639,7 @@ public sealed partial class RemotePc : IRemotePc
     {
         if (!Body.IsInsideTree()) return null;
         var at = Body.GlobalPosition + (G(from) - Body.Position);
-        var h = rayQ.Nearest(Body.GetWorld3D().DirectSpaceState, at, at + Vector3.Down * MoveConfig.UnlimitedRay, Body.GetRid(), groups);
+        var h = rayQ.NearestDown(Body.GetWorld3D().DirectSpaceState, at, 0f, Body.GetRid(), groups);
         return h is { } hit ? M(hit.Position - Body.GlobalPosition + Body.Position) : null;
     }
 
