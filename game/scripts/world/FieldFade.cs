@@ -594,7 +594,8 @@ public partial class FieldFade : Node
     {
         double since = now - lastTest;
         if (since >= PropFadeTiming.TestMs) return true;
-        return Quick && since >= PropFadeTiming.QuickTestMs && Moved();
+        // the quick test only when a test can run (Test does nothing while the flags are 0); the 300 ms one keeps its time
+        return flags != 0 && Quick && since >= PropFadeTiming.QuickTestMs && Moved();
     }
 
     /// <summary>Whether the feet, the eye or the camera's facing moved since the last test (PropFadeTiming.Moved).</summary>
@@ -896,7 +897,7 @@ public partial class FieldFade : Node
     }
 
     /// <summary>For the headless check: a test that hit nothing (Apply with no target), every fade turned back in.</summary>
-    internal void ApplyNone() => Apply(testHits, clock);
+    internal void ApplyNone() { testHits.Clear(); Apply(testHits, clock); }
 
     /// <summary>For the headless check: the fade clock of the last test (negative infinity: none yet).</summary>
     internal double LastTest => lastTest;
@@ -1026,8 +1027,10 @@ public partial class FieldFade : Node
     {
         foreach (var el in fadeOut.Values)
         {
-            if (!el.Running(now)) continue;
-            el.Show(PropFadeTiming.OutAlpha(el.Ratio(now), el.Alpha));
+            if (el.Running(now)) el.Show(PropFadeTiming.OutAlpha(el.Ratio(now), el.Alpha));
+            // a timer no longer than a clock step (the quick fade's 150 ms, MaxStepMs) can pass whole in one hitch before a
+            // frame showed it: it ends at its alpha instead of staying opaque. The original's 300 ms always gets a frame.
+            else if (el.Length <= MaxStepMs && el.Shown > el.Alpha) el.Show(el.Alpha);
         }
     }
 

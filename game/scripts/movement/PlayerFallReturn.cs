@@ -195,6 +195,10 @@ public partial class Player
     /// <summary>MyPC::FUN_141528e50 (@0x141528e50, mypc.cpp:2773-2788): called with (oldPosMs2, newPosMs2) when a
     /// same-field portal warp runs with <see cref="PortalFlyCamera"/> set, so the field starts the linear camera fly-by.</summary>
     public Action<Vector3, Vector3> PortalCameraFlyBy;
+
+    /// <summary>The field's follow camera option blends stop (Field.ResetCameraBlend, not in the original): a same-field
+    /// warp, death and revival are cuts the smooth_camera_cuts blend and the mount_glide_camera ease do not carry over.</summary>
+    public Action CameraSnap;
     /// <summary>The server's MoveByPortal (live): the warp runs at the next frame through UserMoveByPortal.</summary>
     public void ServerMoveByPortal(Vector3 pos, float rotZ, bool isPortal = false) { portal = pos; portalRot = rotZ; PortalFlyCamera = isPortal; }
 
@@ -631,6 +635,7 @@ public partial class Player
         fallTimerRunning = false;
         ClearHitReport();                                                           // GetHitReport()->FUN_140cfaf30()
         Push.Reset();                                                               // m_pushControl.Reset() (mypc.cpp:2758)
+        CameraSnap?.Invoke();                                                       // not in the original (option blends)
         if (flyCamera) PortalCameraFlyBy?.Invoke(oldMs2, pos);                      // mypc.cpp:2773-2788
         CoupleTeleport();                                                           // FUN_14166ccb0()->vfunc_24() (mypc.cpp:2789-2790)
         // CSceneStateGame::OnUserMoveByPortal (@0x141721a30, scenestategame.cpp:5789-5794) ->

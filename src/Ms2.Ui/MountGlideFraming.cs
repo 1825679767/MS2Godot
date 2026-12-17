@@ -59,6 +59,13 @@ public sealed class MountGlideFraming
         Drop = Approach(Drop, d, k, 1e-5f);
     }
 
+    /// <summary>At once to the aimed framing (a warp, death or revival: no ease from the old place).</summary>
+    public void Snap(float mountHeight, bool gliding)
+    {
+        Aim(mountHeight, gliding, out float s, out float r, out float d);
+        Scale = s; Raise = r; Drop = d;
+    }
+
     /// <summary>Back to the original's framing at once (option off, the follow camera not shown).</summary>
     public void Reset() { Scale = 1f; Raise = 0f; Drop = 0f; }
 

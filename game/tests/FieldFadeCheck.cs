@@ -428,6 +428,14 @@ public partial class FieldFadeCheck : Node
             b.Fade.StepFrame(Past);
             b.Fade.StepFrame(Past);
             if (b.Fade.Holds(e)) fails.Add($"quick: {e.Name} still held after its fade back in");
+            // a hitch right after the start (one clock step of 250 ms, past the 150 ms timer before any frame showed it) ends
+            // at the floor, not opaque
+            b.Fade.FadeOutNow(e);
+            b.Fade.StepFrame(Past);
+            QuickAt(b, e, 0.3f, "a 400 ms frame right after its fade-out started");
+            b.Fade.ApplyNone();
+            b.Fade.StepFrame(Past);
+            b.Fade.StepFrame(Past);
 
             // the test's timing in 16 ms frames: the feet 3 units on each frame, then still
             var c = DrawCentre(b, e) ?? Vector3.Zero;
@@ -450,6 +458,21 @@ public partial class FieldFadeCheck : Node
             GD.Print($"field fade check: quick: next test {walked} ms on while walking, {still} ms while still");
             if (!(walked >= PropFadeTiming.QuickTestMs && walked <= PropFadeTiming.QuickTestMs + 16)) fails.Add($"quick: the test ran {walked} ms after the last while the feet moved, want 80-96");
             if (!(still >= PropFadeTiming.TestMs && still <= PropFadeTiming.TestMs + 16)) fails.Add($"quick: the test ran {still} ms after the last with the view still, want 300-316");
+            // flags 0 (the test does nothing): no quick test while the feet move, the 300 ms one keeps its time
+            b.Fade.SetUserFlags(0);
+            if (b.Fade.Flags == 0)
+            {
+                t0 = b.Fade.LastTest; double off = double.NaN;
+                for (int i = 1; i <= 30 && double.IsNaN(off); i++)
+                {
+                    feet = c + Vector3.Right * (90f + 3f * i);
+                    b.Fade.TickFrame(16);
+                    if (b.Fade.LastTest > t0) off = b.Fade.LastTest - t0;
+                }
+                GD.Print($"field fade check: quick: flags 0: next test {off} ms on while walking");
+                if (!(off >= PropFadeTiming.TestMs && off <= PropFadeTiming.TestMs + 16)) fails.Add($"quick: flags 0: the test ran {off} ms after the last while the feet moved, want 300-316");
+            }
+            b.Fade.SetUserFlags(1);
         }
         finally
         {

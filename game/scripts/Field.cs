@@ -418,7 +418,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         AddChild(new AlphaSort(fb.AlphaEntries, fieldWorld));   // the client's alpha key on the field's blended draws
         Fade = new World.FieldFade(fb.FadeDraws, () => player?.GlobalPosition, () => camera);   // BGTransparencyMgr
         Fade.QuickOn = static () => Settings.QuickPropFade;   // the quick fade, an option (not in the original)
-        Fade.MountHeight = () => player?.Mount?.Data.Height ?? 0f;
+        Fade.MountHeight = () => player?.Mount?.Data?.Height ?? 0f;
         if (Net.LiveSession.Instance?.Vibrates is { } liveVibrates) Fade.LiveTransparency = liveVibrates.TransparencyOf;
         AddChild(Fade);
         Triggers = new World.FieldTriggers(map.Entities, fb.TriggerMeshDraws, fb.TriggerColliders, fb.TriggerFadeDraws) { FieldName = fieldName };
@@ -697,6 +697,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             player.TurnsTowardTargetYaw = () => TriggerCamera.Local is not { } l || (!CameraOffOwnPlayer && l.Setup.CharacterMovable);
             player.SuppressIdleSync = static () => Active?.PhotoModeOn == true;
             player.PortalCameraFlyBy = StartPortalFlyBy;
+            player.CameraSnap = ResetCameraBlend;
         }
         Net.RemotePc.CameraTurnGate = static pc => Active?.RemoteCameraLetsTurn(pc) ?? true;
         // Unk_PCMove::FUN_141683ef0's camera term (unit_141682f80.cpp:515): the active field's camera mode (Ms2.Ui.InputBlock),
@@ -1698,11 +1699,13 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         if (player == null || !player.IsInsideTree()) return;   // a player that failed to build never entered the tree
         if (freeCameraOn || freeCameraPending || photoModeOn || photoModePending)
         {
+            ResetCameraBlend();   // the follow camera's option blends end with it
             UpdateFreeCamera(dt);
             return;
         }
         if (homeCameraOn || homeCameraPending != null)
         {
+            ResetCameraBlend();
             UpdateHomeCamera(dt);
             return;
         }
@@ -1710,11 +1713,25 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         if (CameraTarget is not { } p) return;   // vfunc_8 stops without a target: the camera holds where it is
         var ms2yaw = Mathf.DegToRad(cam.HAngleDeg + 180f) + camYaw;
         CameraYaw = ms2yaw;
-        // the mount_glide_camera option (not in the original): framed in Show, the follow mode's passes only (home also shows)
-        if (Settings.MountGlideCamera) mountGlide.Step(player.Mount?.Data?.Height ?? 0f, player.IsGliding, (float)dt);
+        // the mount_glide_camera option (not in the original): framed in Show, the follow mode's passes only (home also shows);
+        // the own player's mount and glide only, so not while the camera follows someone else (party spectate, a guide focus)
+        if (MountGlideFramed) mountGlide.Step(player.Mount?.Data?.Height ?? 0f, player.IsGliding, (float)dt);
         else mountGlide.Reset();
+        // the smooth_camera_cuts option's clock: once a frame here, as the zoom runs up to TargetCameraZoom.MaxPasses passes
+        // (each a Show) in one frame; turning the option off ends a blend under way
+        if (cutting)
+        {
+            if (!Settings.SmoothCameraCuts) cutting = false;
+            else
+            {
+                cutElapsed += Mathf.Max((float)dt, 0f);
+                cutWeight = Ms2.Ui.CameraSwitchBlend.CutWeight(cutElapsed);
+                if (cutWeight >= 1f) cutting = false;
+            }
+        }
         followPass = true;
-        zoom.Update(new System.Numerics.Vector3(p.X, p.Y, p.Z), ms2yaw, (float)dt, ZoomAxis(), this);
+        LastFollowPasses = zoom.Update(new System.Numerics.Vector3(p.X, p.Y, p.Z), ms2yaw, (float)dt, ZoomAxis(), this);
+        LastCameraDt = (float)dt;
         followPass = false;
         zoomInput = 0;
         SetFogBias(zoom.Distance);
@@ -1849,6 +1866,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         photoModeOn = false;
         shownCam = null;
         camBlending = false;
+        ResetCameraBlend();
     }
 
     /// <summary>The current free camera pose in MS2 units (for tests and diagnostics).</summary>
@@ -1866,6 +1884,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         freeCameraOn = false;
         shownCam = null;
         camBlending = false;
+        ResetCameraBlend();
     }
 
     /// <summary>The player's model bound, as vfunc_24 reads its centre and radius (toolcameramode.cpp:104-110). STILL-OPEN: the
@@ -2033,10 +2052,15 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         ideal.Origin = e;
         var eased = EaseCamera(ideal, dt);
         // the smooth_camera_cuts blend is drawn only: the near plane test (the zoom's pull in) takes the follow camera's own pose
-        var shown = cutting ? CutBlend(eased, dt) : eased;
-        CameraAtPlacedView = !cutting && shown == ideal;
+        bool blend = followPass && cutting;
+        var shown = blend ? CutBlend(eased, cutWeight) : eased;
+        CameraAtPlacedView = !blend && shown == ideal;
         camera.GlobalTransform = shown;
-        return NearPlaneBlocked(eased, look);
+        bool blocked = NearPlaneBlocked(eased, look);
+#if MS2_TESTHOOKS
+        if (followPass && ForceBlockedPasses > 0) { ForceBlockedPasses--; blocked = true; }   // scene checks: extra zoom passes
+#endif
+        return blocked;
     }
 
     // the smooth_camera_cuts option (not in the original): the camera shown before a cut back to the follow camera, and the
@@ -2049,16 +2073,36 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
 
     /// <summary>The follow camera's framing by the mount_glide_camera option (scene checks read it).</summary>
     public Ms2.Ui.MountGlideFraming MountGlide => mountGlide;
-    float cutElapsed;
+    float cutElapsed, cutWeight;
     Transform3D cutFrom;
+
+    bool MountGlideFramed => Settings.MountGlideCamera && !CameraOffOwnPlayer;
+
+    /// <summary>Seconds into the smooth_camera_cuts blend, -1 with none; the follow mode's zoom passes (Shows) in the last
+    /// frame and that frame's seconds (scene checks).</summary>
+    public float CameraCutSeconds => cutting ? cutElapsed : -1f;
+    public int LastFollowPasses { get; private set; }
+    public float LastCameraDt { get; private set; }
+#if MS2_TESTHOOKS
+    /// <summary>Scene checks: the next follow passes report a blocked near plane, so the zoom runs that many more passes in
+    /// the frame (TargetCameraZoom.MaxPasses), as a blocked view or a coast the target outruns does.</summary>
+    public int ForceBlockedPasses;
+#endif
+
+    /// <summary>The follow camera's option blends (not in the original) stop at once: the smooth_camera_cuts blend ends and the
+    /// mount_glide_camera framing snaps to the one for the player's state now. A same-field warp, death and revival
+    /// (<see cref="Player.CameraSnap"/>) and the free, photo and home cameras call it, so nothing eases in from the old place.</summary>
+    public void ResetCameraBlend()
+    {
+        cutting = false;
+        if (player != null && MountGlideFramed) mountGlide.Snap(player.Mount?.Data?.Height ?? 0f, player.IsGliding);
+        else mountGlide.Reset();
+    }
 
     /// <summary>The shown camera <see cref="Ms2.Ui.CameraSwitchBlend.CutWeight"/> of the way from the camera before the cut
     /// to the follow camera's: its origin along the line, its turn along the shortest arc.</summary>
-    Transform3D CutBlend(Transform3D to, float dt)
+    Transform3D CutBlend(Transform3D to, float w)
     {
-        cutElapsed += Mathf.Max(dt, 0f);
-        float w = Ms2.Ui.CameraSwitchBlend.CutWeight(cutElapsed);
-        if (w >= 1f) { cutting = false; return to; }
         var q = cutFrom.Basis.GetRotationQuaternion().Slerp(to.Basis.GetRotationQuaternion(), w);
         return new Transform3D(new Basis(q), cutFrom.Origin.Lerp(to.Origin, w));
     }
@@ -2341,7 +2385,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     {
         if (!Settings.SmoothCameraCuts || shownCam != null || camera == null || !camera.IsInsideTree()) return;
         cutFrom = camera.GlobalTransform;
-        cutElapsed = 0;
+        cutElapsed = cutWeight = 0;
         cutting = true;
         looseNow = looseFinal;
     }
@@ -2411,6 +2455,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         otherModeFarthest.Clear();   // SetMode(2): the follow mode is current
         shownCam = null;
         camBlending = false;
+        ResetCameraBlend();
         Triggers?.ResetCamera(seconds);
         TriggerCamera?.ClearNpcTarget();
     }

@@ -115,6 +115,7 @@ public sealed class TriggerCamera
     readonly ITargetCamera target;
     int mode = Target;          // the current mode's type (GetModeType, camera.h:248)
     int flyToMode;              // CFlyByCameraMode::m_nMode
+    bool flyOntoFollow;         // not in the original: the fly-by kept onto the follow camera's setting (smooth_camera_cuts)
     CameraSetting modeSetting;  // the current lock / fly-by mode's m_setting
     CameraSetting setting;      // m_setting
     bool flyBy;                 // m_bFlyBy
@@ -453,6 +454,7 @@ public sealed class TriggerCamera
             modeSetting = Current;
             mode = FlyBy;
             flyToMode = nMode;
+            flyOntoFollow = keep && nMode == Target;   // the smooth_camera_cuts option (below)
             flyBy = false;
             moveAllowed = false;   // CFlyByCameraMode::vfunc_6 (flybycameramode.cpp:112)
             // CFlyByCameraMode::vfunc_6 (flybycameramode.cpp:115-150): a new interpolator over m_flyBy
@@ -462,6 +464,7 @@ public sealed class TriggerCamera
         }
         if (nMode == Target)
         {
+            bool flewOntoFollow = mode == FlyBy && flyOntoFollow;   // the smooth_camera_cuts option (below)
             mode = Target;
             setting = target.Setting;
             local = null;
@@ -470,7 +473,9 @@ public sealed class TriggerCamera
             // m_1b8: the depth of field is handed back only to the follow mode (m_spMode == m_spTargetMode, :2176-2183)
             Effects.FollowModeSet(setting.DofNear, setting.DofFar);
             follow?.EnterFollow();   // m_spMode->vfunc_6(1) (:2186): trigger, fly-by, action and reset ends
-            follow?.SoftenCut();     // the smooth_camera_cuts option, not in the original
+            // the smooth_camera_cuts option, not in the original; a kept fly-by into the follow mode (a same-field portal's)
+            // already ends on the follow camera, so there is no cut to soften
+            if (!flewOntoFollow) follow?.SoftenCut();
             return;
         }
         if (nMode == LocalTarget)

@@ -54,6 +54,7 @@ public partial class Player
         Enter(MoveState.Dead);
         kVel = Vector3.Zero;
         SetBodyShown(reviveInPlace);
+        CameraSnap?.Invoke();           // not in the original: the field camera's option blends stop
         FieldShadows.SetShadowEnabled(this, false);
         if (deadSequence != null && Anim != null && Anim.HasAnimation(deadSequence)) PlaySequence(deadSequence, 1f, true);
     }
@@ -77,6 +78,7 @@ public partial class Player
         CancelSkillSequence();
         Enter(MoveState.Revival);
         kVel = Vector3.Zero;
+        CameraSnap?.Invoke();             // not in the original: the field camera's option blends stop
         var name = Anims?.Name(Act.Revival, WeaponPrefix);
         if (name == null || Anim == null || !Anim.HasAnimation(name)) { Enter(MoveState.Idle); return; }
         PlaySequence(name, 1f, true);

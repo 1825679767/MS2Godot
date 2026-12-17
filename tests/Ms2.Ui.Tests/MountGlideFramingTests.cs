@@ -90,6 +90,19 @@ public class MountGlideFramingTests
     }
 
     [Test]
+    public void SnapJumpsWithoutEasing()
+    {   // a warp, death or revival: the framing is at its aim at once, and a snap to nothing is the original's camera
+        var f = new MountGlideFraming();
+        f.Snap(300f, true);
+        MountGlideFraming.Aim(300f, true, out float s, out float r, out float d);
+        Assert.That((f.Scale, f.Raise, f.Drop), Is.EqualTo((s, r, d)));
+        f.Step(300f, true, 1 / 60f);
+        Assert.That((f.Scale, f.Raise, f.Drop), Is.EqualTo((s, r, d)), "a frame after a snap stays at the aim");
+        f.Snap(0f, false);
+        Assert.That(f.Idle, Is.True);
+    }
+
+    [Test]
     public void AFrameAllocatesNothing()
     {
         var f = new MountGlideFraming();

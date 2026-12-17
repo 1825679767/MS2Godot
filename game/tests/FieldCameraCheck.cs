@@ -91,7 +91,7 @@ public partial class FieldCameraCheck : Node
             var end = cam?.GlobalPosition ?? default;
             if (smooth) Check(end.DistanceTo(cutEnd) < 0.5f, $"cut back (smooth cuts): ends at {end}, the original's at {cutEnd}");
             else cutEnd = end;
-            if (smooth) { Settings.SmoothCameraCuts = false; stage = 2; return; }
+            if (smooth) { cutCase = 0; LockThen(field); return; }
             field.TriggerCamera.SetSetting(lockSetting);
             field.TriggerCamera.SetMode(TriggerCamera.Lock, false);
             stage = 11; cutT = 0;
@@ -102,6 +102,72 @@ public partial class FieldCameraCheck : Node
             if ((cutT += 1) < 3) return;   // the lock mode is shown
             CutBack(field, cam, smooth: true);
             return;
+        }
+        // the smooth_camera_cuts blend's clock and its ends (not in the original): each case shows the lock mode, cuts back
+        // with the option on, then acts on the blend under way
+        if (stage == 20)
+        {
+            if (++cutFrames < 3) return;   // the lock mode is shown
+            field.TriggerCamera.SetMode(TriggerCamera.Target, false);
+            stage = 21; cutFrames = 0; prevCut = -1f;
+            return;
+        }
+        if (stage == 21)
+        {
+            cutFrames++;
+            float secs = field.CameraCutSeconds;
+            var pl = FindPlayer(field);
+            bool done = false;
+            if (cutFrames == 1) Check(secs >= 0f, $"cut case {cutCase}: the smooth cut blend runs ({secs:F3} s)");
+            switch (cutCase)
+            {
+                case 0:   // the clock goes once a frame, however many zoom passes (Shows) the frame runs
+                    if (cutFrames == 1) field.ForceBlockedPasses = 4;
+                    else if (secs >= 0f && prevCut >= 0f)
+                    {
+                        worstClock = Mathf.Max(worstClock, Mathf.Abs(secs - prevCut - field.LastCameraDt));
+                        maxPasses = Math.Max(maxPasses, field.LastFollowPasses);
+                    }
+                    if (secs < 0f || cutFrames > 600)
+                    {
+                        GD.Print($"field camera: cut clock: worst step off the frame time {worstClock * 1000f:F4} ms, most passes in a frame {maxPasses}");
+                        Check(maxPasses >= 5, $"cut clock: a frame ran {maxPasses} zoom passes, want 5 (4 forced blocked)");
+                        Check(worstClock < 1e-5f, $"cut clock: each frame adds its own time once, worst off by {worstClock * 1000f:F4} ms");
+                        done = true;
+                    }
+                    break;
+                case 1:   // the option turned off mid-blend ends it
+                    if (cutFrames == 2) Settings.SmoothCameraCuts = false;
+                    if (cutFrames == 4) { Check(secs < 0f, $"smooth_camera_cuts off mid-blend ends the blend ({secs:F3} s)"); done = true; }
+                    break;
+                case 2:   // the free camera (photo mode takes the same branch)
+                    if (cutFrames == 2) field.SetFreeCamera(true);
+                    if (cutFrames == 4) { Check(secs < 0f, $"the free camera ends the blend ({secs:F3} s)"); field.SetFreeCamera(false); done = true; }
+                    break;
+                case 3:   // a same-field warp (no fly-by) where the player stands
+                    if (cutFrames == 2 && pl != null) { var g = pl.GlobalPosition; pl.ServerMoveByPortal(new Vector3(g.X, -g.Z, g.Y), 0f); }
+                    if (cutFrames == 4) { Check(secs < 0f, $"a same-field warp ends the blend ({secs:F3} s)"); done = true; }
+                    break;
+                case 4:   // death
+                    if (cutFrames == 2) pl?.EnterDead(false, 0);
+                    if (cutFrames == 3) { Check(secs < 0f, $"death ends the blend ({secs:F3} s)"); done = true; }
+                    break;
+                case 5:   // revival (the camera follows the dead body)
+                    if (cutFrames == 2) pl?.EnterRevival();
+                    if (cutFrames == 3) { Check(secs < 0f, $"revival ends the blend ({secs:F3} s)"); done = true; }
+                    break;
+            }
+            prevCut = secs;
+            if (!done) return;
+            if (++cutCase <= 5) { LockThen(field); return; }
+            Settings.SmoothCameraCuts = true;   // the portal fly-by below runs with the option on
+            stage = 22; cutFrames = 0;
+            return;
+        }
+        if (stage == 22)
+        {
+            if (++cutFrames < 90) return;   // the revival plays out
+            stage = 2;
         }
         if (stage == 2)
         {
@@ -151,6 +217,9 @@ public partial class FieldCameraCheck : Node
                 Check(portalCheckedMid, "portal fly-by observed mid-flight sample");
                 Check(field.TriggerCamera.ModeType == TriggerCamera.Target, $"portal fly-by end t={portalElapsed:F3}s: mode {field.TriggerCamera.ModeType}, want Target (2)");
                 Check(Mathf.Abs(dx - 1800f) < 25f, $"portal fly-by end eye dx={dx:F1}, want ~1800");
+                // smooth_camera_cuts on: the kept fly-by ends on the follow camera, no cut blend after it
+                Check(field.CameraCutSeconds < 0f, $"portal fly-by end: no smooth cut blend after it ({field.CameraCutSeconds:F3} s)");
+                Settings.SmoothCameraCuts = false;
                 GD.Print($"portal fly-by trace: f={portalFrames} t={portalElapsed:F3}s mode={field.TriggerCamera.ModeType} dx={dx:F1}");
                 // Non-portal warp (isPortal=false) back to grounded spawn must NOT enter FlyBy
                 portalPlayer.ServerMoveByPortal(portalStartMs2, 0f, isPortal: false);
@@ -212,8 +281,16 @@ public partial class FieldCameraCheck : Node
 
     CameraSetting lockSetting;
     Vector3 cutFrom, cutEnd, lastFeet;
-    int stillFrames;
-    float cutT, cutFirst;
+    int stillFrames, cutFrames, cutCase, maxPasses;
+    float cutT, cutFirst, prevCut, worstClock;
+
+    void LockThen(Field field)
+    {
+        Settings.SmoothCameraCuts = true;
+        field.TriggerCamera.SetSetting(lockSetting);
+        field.TriggerCamera.SetMode(TriggerCamera.Lock, false);
+        stage = 20; cutFrames = 0;
+    }
 
     void CutBack(Field field, Camera3D cam, bool smooth)
     {
