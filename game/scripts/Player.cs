@@ -1219,7 +1219,7 @@ public partial class Player : CharacterBody3D
 
         // m_unk_c68 is taken from the first move's flags, before the world box's slide (pcbase.cpp:1835-1840 vs 1844-1862)
         wallHit = (firstHit & NxController.Hit.Sides) != 0 && (firstHit & NxController.Hit.Down) == 0 && v.Y < 0;
-        if ((nxHit & NxController.Hit.Up) != 0 && jumping && JumpCurveTime < jumpApex)
+        if ((nxHit & NxController.Hit.Up) != 0 && jumping && JumpCurveTime < jumpApex && !nx.UpHitController)
         {
             // the controller stays under the ceiling until the jump curve comes back down (the client's StateJump has no
             // ceiling case). Ours, option, off by default: the curve skips to its apex, so the fall starts on the next frame

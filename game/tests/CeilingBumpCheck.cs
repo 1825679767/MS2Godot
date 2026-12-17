@@ -17,7 +17,8 @@ namespace Ms2Godot.Tests;
 /// - on, the body stays at its highest point for at most <see cref="MaxStuckOn"/> frames (off: until the curve's apex time,
 ///   about 0.28 s under the 145 ceiling);
 /// - on, it gets no higher, stays in the air no longer and moves no farther in the air than off (no reach or timing gain);
-/// - a jump with no ceiling gives the same per-frame positions on and off;
+/// - a jump with no ceiling gives the same per-frame positions on and off, and so does a jump under another character's
+///   capsule (an npc standing on a ledge overhead: the jump passes through it, as the original's does, so it is no ceiling);
 /// - the option adds no managed allocation per frame (both passes start from the same random jump variant: Player's rng
 ///   seeded).
 /// Quits with 0 when all hold, else 1. Needs MS2_DATA.
@@ -45,7 +46,7 @@ public partial class CeilingBumpCheck : Node3D
         public string Name;
         public Vector3 Start;
         public Vector2 Input;
-        public bool Ceiling;   // false: open sky, the trace must match
+        public bool Ceiling;   // false: open sky or another character overhead, the trace must match
     }
 
     readonly List<Course> courses = new();
@@ -78,6 +79,15 @@ public partial class CeilingBumpCheck : Node3D
             }
         foreach (bool run in new[] { false, true })
             courses.Add(new Course { Name = $"open sky {(run ? "running" : "standing")}", Start = new Vector3(X0 + lane++ * Lane, 0, 0), Input = run ? new Vector2(0, 1) : Vector2.Zero });
+        // an npc's capsule (another controller, the npc layer) with its feet 145 over the floor, over the start
+        foreach (bool run in new[] { false, true })
+        {
+            float x = X0 + lane++ * Lane;
+            var npc = new CharacterBody3D { Position = new Vector3(x, 145, 0), CollisionLayer = MoveConfig.NpcLayer, CollisionMask = 0 };
+            npc.AddChild(new CollisionShape3D { Shape = new CapsuleShape3D { Radius = MoveConfig.Radius, Height = MoveConfig.Height }, Position = new Vector3(0, MoveConfig.Height / 2, 0) });
+            AddChild(npc);
+            courses.Add(new Course { Name = $"npc overhead 145 {(run ? "running" : "standing")}", Start = new Vector3(x, 0, 0), Input = run ? new Vector2(0, 1) : Vector2.Zero });
+        }
     }
 
     void Box(Vector3 centre, Vector3 size)

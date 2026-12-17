@@ -96,6 +96,10 @@ public sealed class NxController
     /// pass runs with the callbacks off, :1036).</summary>
     public bool HitController { get; private set; }
 
+    /// <summary>Ours: the last move's up pass touched another controller (its callbacks are off, so
+    /// <see cref="HitController"/> leaves it out). A jump's rise under another character is no ceiling.</summary>
+    public bool UpHitController { get; private set; }
+
     // SweepTest state
     bool validateCallback, walkExperiment, normalizeResponse, hitNonWalkable, validTri;
     Vector3 touchedNormal;
@@ -116,6 +120,7 @@ public sealed class NxController
         ApplyGroups(IgnoreGroups | exclude);
         var backup = body.GlobalPosition;
         HitController = false;
+        UpHitController = false;
         walkExperiment = false;
         var flags = MoveCharacter(disp);
         if (hitNonWalkable)
@@ -214,6 +219,7 @@ public sealed class NxController
                 // another character controller: UserHitCallback, which leaves the shape hit report alone; a first down hit
                 // on one gets more iterations so the body slides off it (:891-903)
                 if (validateCallback) HitController = true;
+                else if (upPass) UpHitController = true;
                 if (downPass && nbCollisions == 0) maxIter += 9;
             }
             else
