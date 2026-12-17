@@ -698,24 +698,24 @@ public sealed class CashShopDialogController : UiController, IMessageBoxListener
         pay != null && pay.TryGetValue(0, out long v) ? v : 0;     // FUN_141037ea0 (:1027): the pay type 0 sum
 
     /// <summary>CItemTabNameTable::FindIndex / FUN_1402912d0 (commonfiles/commonutil.cpp:1278-1383): maps an inventory tab
-    /// name (ExpandInven parameter arg 1) to its 0..14 tab index, or -1 when unknown.</summary>
+    /// name (English or localized alias from <c>CItemTabNameTable::Init</c>, ExpandInven arg 1) to its 0..14 tab index, or -1.</summary>
     public static int InventoryTabByName(string name) => (name?.Trim().ToLowerInvariant()) switch
     {
-        "game" or "equip" => 0,
-        "skin" => 1,
-        "summon" => 2,
-        "material" => 3,
-        "life" => 4,
-        "quest" => 5,
-        "gem" or "gemstone" => 6,
-        "misc" or "etc" => 7,
-        "mastery" => 8,
-        "pet" => 9,
-        "activeskill" => 10,
-        "coin" => 11,
-        "badge" => 12,
-        "lapenshard" => 13,
-        "piece" => 14,
+        "game" or "equip" or "\uc7a5\ube44" => 0,                 // commonutil.cpp:1304 (equip)
+        "skin" or "\uc2a4\ud0a8" => 1,                            // :1305 (skin)
+        "summon" or "\uc18c\ud658" => 2,                          // :1306 (summon)
+        "material" or "\uc7ac\ub8cc" => 3,                        // :1307 (material)
+        "life" or "\uc0dd\ud65c" => 4,                            // :1308 (life)
+        "quest" or "\ud018\uc2a4\ud2b8" => 5,                     // :1309 (quest)
+        "gem" or "gemstone" or "\uc82c\uc2a4\ud1a4" => 6,         // :1311 (gemstone)
+        "misc" or "etc" or "\uae30\ud0c0" => 7,                   // :1313 (misc)
+        "mastery" or "\uc0dd\ud65c\uae30\uc220" => 8,             // :1314 (life skill / mastery)
+        "pet" or "\ud3ab" => 9,                                   // :1315 (pet)
+        "activeskill" or "\uc18c\ube44" => 10,                    // :1317 (consumable / activeskill)
+        "coin" or "\ud654\ud3d0" => 11,                           // :1318 (currency / coin)
+        "badge" or "\ubc30\uc9c0" => 12,                          // :1319 (badge)
+        "lapenshard" or "\ub77c\ud39c\uc0e4\ub4dc" => 13,         // :1316 (lapenshard)
+        "piece" or "\uc870\uac01" => 14,                          // :1320 (piece)
         _ => -1,
     };
 

@@ -141,6 +141,22 @@ public class CashShopDialogTests
         Assert.That(CashShopDialogController.CanReceiveItem(expandChar, _ => false, 0, 0),
             Is.EqualTo((0, -1)), "offline / before CharMaxCount does not falsely block");
 
+        Assert.That(CashShopDialogController.InventoryTabByName("\uc7a5\ube44"), Is.EqualTo(0), "CItemTabNameTable equip alias");
+        Assert.That(CashShopDialogController.InventoryTabByName("\uc2a4\ud0a8"), Is.EqualTo(1), "CItemTabNameTable skin alias");
+        Assert.That(CashShopDialogController.InventoryTabByName("\uc18c\ud658"), Is.EqualTo(2), "CItemTabNameTable summon alias");
+        Assert.That(CashShopDialogController.InventoryTabByName("\uc7ac\ub8cc"), Is.EqualTo(3), "CItemTabNameTable material alias");
+        Assert.That(CashShopDialogController.InventoryTabByName("\uc0dd\ud65c"), Is.EqualTo(4), "CItemTabNameTable life alias");
+        Assert.That(CashShopDialogController.InventoryTabByName("\ud018\uc2a4\ud2b8"), Is.EqualTo(5), "CItemTabNameTable quest alias");
+        Assert.That(CashShopDialogController.InventoryTabByName("\uc82c\uc2a4\ud1a4"), Is.EqualTo(6), "CItemTabNameTable gemstone alias");
+        Assert.That(CashShopDialogController.InventoryTabByName("\uae30\ud0c0"), Is.EqualTo(7), "CItemTabNameTable misc alias");
+        Assert.That(CashShopDialogController.InventoryTabByName("\uc0dd\ud65c\uae30\uc220"), Is.EqualTo(8), "CItemTabNameTable mastery alias");
+        Assert.That(CashShopDialogController.InventoryTabByName("\ud3ab"), Is.EqualTo(9), "CItemTabNameTable pet alias");
+        Assert.That(CashShopDialogController.InventoryTabByName("\uc18c\ube44"), Is.EqualTo(10), "CItemTabNameTable activeskill alias");
+        Assert.That(CashShopDialogController.InventoryTabByName("\ud654\ud3d0"), Is.EqualTo(11), "CItemTabNameTable coin alias");
+        Assert.That(CashShopDialogController.InventoryTabByName("\ubc30\uc9c0"), Is.EqualTo(12), "CItemTabNameTable badge alias");
+        Assert.That(CashShopDialogController.InventoryTabByName("\ub77c\ud39c\uc0e4\ub4dc"), Is.EqualTo(13), "CItemTabNameTable lapenshard alias");
+        Assert.That(CashShopDialogController.InventoryTabByName("\uc870\uac01"), Is.EqualTo(14), "CItemTabNameTable piece alias");
+
         var packs = TestData.Packs(DataSets.Dir());
         var tables = GameTables.Shared(packs, "en");
         int expandInvenCount = 0, expandCharCount = 0;
@@ -151,12 +167,10 @@ public class CashShopDialogTests
             if (d.FunctionName == "ExpandInven" && d.FunctionArgs.Count > 1)
             {
                 int tab = CashShopDialogController.InventoryTabByName(d.FunctionArgs[1]);
-                if (tab >= 0)
-                {
-                    expandInvenCount++;
-                    Assert.That(CashShopDialogController.CanReceiveItem(d, t => t == tab, 0, 0),
-                        Is.EqualTo((CashShopDialogController.ReceiveExpandInvenMaxStringId, tab)), $"item {d.Id} ({d.FunctionArgs[1]})");
-                }
+                Assert.That(tab, Is.GreaterThanOrEqualTo(0), $"unmapped ExpandInven tab '{d.FunctionArgs[1]}' on item {d.Id}");
+                expandInvenCount++;
+                Assert.That(CashShopDialogController.CanReceiveItem(d, t => t == tab, 0, 0),
+                    Is.EqualTo((CashShopDialogController.ReceiveExpandInvenMaxStringId, tab)), $"item {d.Id} ({d.FunctionArgs[1]})");
             }
             else if (d.FunctionName == "ExpendCharacterSlot")
             {
