@@ -2092,6 +2092,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         ideal.Origin = e;
         if (shownCam == null) pullIn.Reset();   // a new mode, a cut, a warp: the pull starts again from the full arm
         var eased = EaseCamera(ideal, dt);
+        FollowGap = eased == ideal ? 0 : eased.Origin.DistanceTo(e);
         // the smooth camera collision option: the shown eye comes in front of an obstacle and the view is never blocked, so
         // the client's zoom-out passes do not run and the player's zoom stays (a deviation, Ms2.Formats.World.CameraPullIn)
         bool smooth = Settings.CameraSmoothCollision;
@@ -2158,6 +2159,10 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
 
     /// <summary>The shown eye's distance from the look point, the last time the follow or home mode showed the camera.</summary>
     public float ShownArm { get; private set; }
+
+    /// <summary>The eased eye's distance from the placed one (the follow ease's gap), the last time the follow or home mode
+    /// showed the camera; 0 once the ease has ended.</summary>
+    public float FollowGap { get; private set; }
 
     /// <summary>The smooth camera collision option's arm (<see cref="CameraPullIn"/>) and the arm it drew last.</summary>
     CameraPullIn pullIn;
@@ -2310,16 +2315,34 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         float speed = Mathf.Abs(looseUpdate) * dt;
         if (looseNow != looseFinal)
             looseNow = Mathf.Abs(looseNow - looseFinal) < speed ? looseFinal : looseNow + (looseNow > looseFinal ? -speed : speed);
+        if (Settings.CameraSmoothFollow)
+        {
+            // the smooth follow option (Ms2.Formats.World.CameraFollow): the same share of the gap each second at any gap,
+            // no 750 unit jump, no 3 s blend tail and no slow start; a teleport past SnapUnits is taken at once
+            camBlending = false;
+            if (dist > Ms2.Formats.World.CameraFollow.SnapUnits) return (shownCam = placed).Value;
+            float s = Ms2.Formats.World.CameraFollow.Share(looseScale, dt);
+            var eye = shown.Origin + s * gap;
+            if (eye.DistanceTo(placed.Origin) <= Ms2.Formats.World.CameraFollow.SettleUnits) return (shownCam = placed).Value;
+            return (shownCam = Toward(shown, placed, s, eye)).Value;
+        }
         // vfunc_39 closes t = dt * distance * loose (+ the blend) of the gap each frame: at the client's 60 fps that is
         // t60 = distance * loose / 60 + blend a frame, taken here as the same share per second at any frame rate
         float t60 = dist * looseNow / FrameRate.Reference + blend;
         if (t60 > 1f) return (shownCam = placed).Value;
         float t = FrameRate.Ease(t60, dt);
+        return (shownCam = Toward(shown, placed, t, shown.Origin + t * gap)).Value;
+    }
+
+    /// <summary>The shown camera <paramref name="t"/> of the way to the placed one at <paramref name="eye"/>: the rotation goes
+    /// the same share by its view and up axes (CCameraMode::FUN_140afdec0).</summary>
+    static Transform3D Toward(Transform3D shown, Transform3D placed, float t, Vector3 eye)
+    {
         var view = (shown.Basis.Z + t * (placed.Basis.Z - shown.Basis.Z)).Normalized();
         var up = (shown.Basis.Y + t * (placed.Basis.Y - shown.Basis.Y)).Normalized();
         var side = up.Cross(view).Normalized();
         up = view.Cross(side).Normalized();
-        return (shownCam = new Transform3D(new Basis(side, up, view), shown.Origin + t * gap)).Value;
+        return new Transform3D(new Basis(side, up, view), eye);
     }
 
     /// <summary>The camera manager the camera trigger objects drive; while its mode is not the follow one it places the camera.</summary>

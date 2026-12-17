@@ -16,7 +16,7 @@ namespace Ms2Godot.Movement;
 ///   cam                       print the camera zoom distance
 ///   view DIST [PITCH [TURN]]  set the camera zoom distance (400 = the nearest), its angle from the up axis in degrees
 ///                             (as Ctrl + up/down; - = the distance's own) and a Ctrl + left/right turn in degrees
-///   camtrace S                print the zoom distance, the shown arm and the time since the command every frame for S seconds
+///   camtrace S                print the zoom distance, the shown arm, the follow gap and the time since the command every frame for S seconds
 ///   click X Y Z               click to move to a point (needs --mouse-move)
 ///   ropes N                   print the N rope segments nearest the player
 ///   walls R                   print cube walls within R whose face the snap ray (+X / +Y) reaches from the floor in front
@@ -243,7 +243,7 @@ hold 0.8
         if (!sameFrame && camTraceLeft > 0)
         {
             // the camera steps after this node in the frame, so the distance read here is the one camTraceT after the trace began
-            GD.Print($"[move] camtrace t {camTraceT:0.0000} dist {(player.GetParent() as Field)?.CameraDistance:0.000} arm {(player.GetParent() as Field)?.ShownArm:0.000} at {Ms2Pos()}");
+            GD.Print($"[move] camtrace t {camTraceT:0.0000} dist {(player.GetParent() as Field)?.CameraDistance:0.000} arm {(player.GetParent() as Field)?.ShownArm:0.000} gap {(player.GetParent() as Field)?.FollowGap:0.000} at {Ms2Pos()}");
             camTraceT += delta;
             camTraceLeft -= delta;
         }

@@ -66,6 +66,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "bg_frame_limit_on" => Settings.BgFrameLimitOn,
         "day_night" => Settings.DayNight,
         "camera_smooth_collision" => Settings.CameraSmoothCollision,
+        "camera_smooth_follow" => Settings.CameraSmoothFollow,
         "hdr_output" => Settings.HdrOutput,
         "path_tracing" => Settings.PathTracingNextStart,   // the stored value; the run keeps the one it started with
         "rt_shadows" => Settings.RtShadows,
@@ -161,6 +162,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 break;
             case "day_night": Settings.DayNight = on; break;
             case "camera_smooth_collision": Settings.CameraSmoothCollision = on; break;
+            case "camera_smooth_follow": Settings.CameraSmoothFollow = on; break;
             case "hdr_output":
                 Settings.HdrOutput = on;
                 HdrOutput.Apply();
