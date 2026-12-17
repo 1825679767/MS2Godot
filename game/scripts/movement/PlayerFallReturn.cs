@@ -234,6 +234,8 @@ public partial class Player
         hitGroup = -1;
         hitFallReturn = -1;
         hitOwner = 0;
+        hitSub = -1;
+        hitBreakable = null;
         hitCell = ShapeTag.NoCell;
         ground.Entity = null;
     }
@@ -651,10 +653,13 @@ public partial class Player
         float r = Mathf.DegToRad(rotZ);
         Face(new Vector3(Mathf.Sin(r), 0, Mathf.Cos(r)));                           // forward (sin z, -cos z) in MS2 axes
         jumping = false;                                                            // StopJump (@0x141240730)
+        lift.End();
         kVel = Vector3.Zero;
         airTime = 0;
         fallTimerRunning = false;
+        nxHit = 0;                                                                  // Step tests StateFall -> Land before Integrate; clear pre-warp NXCC_COLLISION_DOWN so a warp into air falls on frame 1 (client runs StateFall::vfunc_3 -> Move before vfunc_9, statefall.cpp:159, 196)
         ClearHitReport();                                                           // GetHitReport()->FUN_140cfaf30()
+        carry.Anchor(null, default);
         Push.Reset();                                                               // m_pushControl.Reset() (mypc.cpp:2758)
         CameraSnap?.Invoke();                                                       // not in the original (option blends)
         if (flyCamera) PortalCameraFlyBy?.Invoke(oldMs2, pos);                      // mypc.cpp:2773-2788

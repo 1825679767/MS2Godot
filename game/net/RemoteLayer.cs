@@ -1808,13 +1808,13 @@ public sealed partial class RemoteLayer : Node3D
         using var hit = space.IntersectRay(q);
         if (hit.Count == 0) return at;
         var p = (Vector3)hit[PhysicsKeys.Position] + Vector3.Up * 25f;
-        // CPhysXHelper::CheckCapsuleOverlap: the PC capsule at the point on 0x389
+        // CPhysXHelper::CheckCapsuleOverlap (@0x14168a770, physxhelper.cpp:529-556): the PC capsule at the point on 0x289
         using var shape = new CapsuleShape3D { Radius = MoveConfig.Radius, Height = MoveConfig.Height };
-        using var sq = new PhysicsShapeQueryParameters3D { Shape = shape, CollisionMask = MoveConfig.DownRayGroups,
+        using var sq = new PhysicsShapeQueryParameters3D { Shape = shape, CollisionMask = MoveConfig.SpawnOverlapGroups,
             Transform = new Transform3D(Basis.Identity, p + Vector3.Up * (MoveConfig.Height / 2)) };
         using var over = (Godot.Collections.Array)space.IntersectShape(sq, 1);
         // the overlap test has no sides: the field's one-sided mesh triangles count from behind too (NxController.Overlaps)
-        return over.Count == 0 && !TwoSidedSpace.Overlaps(GetWorld3D(), shape, sq.Transform, MoveConfig.DownRayGroups) ? p : at;
+        return over.Count == 0 && !TwoSidedSpace.Overlaps(GetWorld3D(), shape, sq.Transform, MoveConfig.SpawnOverlapGroups) ? p : at;
     }
 
     /// <summary>
