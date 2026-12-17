@@ -858,9 +858,9 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             B("classic_system_banners", "m_classicSystemBanners", "Classic system banners",
                 "Original banner timers and repeats. Applies at once."),
             B("minimap_tab_toggle", "m_minimapTabToggle", "Toggle large minimap with Tab",
-                "Press Tab to open or close large minimap (Esc closes). Applies at once."),
+                "Tab toggles large map (Esc closes). Applies at once."),
             B("minimap_wheel_zoom", "m_minimapWheelZoom", "Mouse wheel zooms minimap",
-                "Scroll over minimap zooms map (Shift+Wheel resizes frame). Applies at once."),
+                "Wheel zooms map (Shift+Wheel resizes). Applies at once."),
         }),
         (OwnOptionTab.Interface, "Screenshots", new[]
         {
