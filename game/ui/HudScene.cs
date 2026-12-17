@@ -1227,15 +1227,19 @@ public partial class HudScene : Node, IUiStageHost
     Ms2.Ui.Hud.HouseVisitQuestion houseVisit;
 
     /// <summary>The ResponseCube 0x14 tail (scenestategame.cpp:10231-10236): with a home, FUN_141262180 (the visit question) when the message box layer
-    /// is free. STILL-OPEN: FUN_141262650, the notice 0x4f7c's close after an answer, has no dialog here.</summary>
+    /// is free, then always FUN_141262650 (after an answer, the home menu's OnHomePriority).</summary>
     void OnHomeInfoApplied(bool _)
     {
-        if (liveHome == null || liveHome.Home.HasNoHome || !Ms2.Ui.Hud.MessageBoxQueue.IsIdle) return;
-        if (commonStrings == null) SystemMenuFacts();
-        EnsureOptionHost();
-        houseVisit ??= new Ms2.Ui.Hud.HouseVisitQuestion(new HouseVisitHost(liveHome, optionHost, commonStrings, FieldHasTutorial,
-            show => gameMenu?.SetNotifyRedCircle16Flag(show)));
-        houseVisit.Ask();
+        if (liveHome == null || liveHome.Home.HasNoHome) return;
+        if (Ms2.Ui.Hud.MessageBoxQueue.IsIdle)
+        {
+            if (commonStrings == null) SystemMenuFacts();
+            EnsureOptionHost();
+            houseVisit ??= new Ms2.Ui.Hud.HouseVisitQuestion(new HouseVisitHost(liveHome, optionHost, commonStrings, FieldHasTutorial,
+                show => gameMenu?.SetNotifyRedCircle16Flag(show), () => { if (HomeMenuOpen) homeMenu.OnHomePriority(); }));
+            houseVisit.Ask();
+        }
+        houseVisit?.AfterAnswer();     // only an answered question (made above) has work here
     }
     Ms2Godot.Net.LiveSession liveHome;
 

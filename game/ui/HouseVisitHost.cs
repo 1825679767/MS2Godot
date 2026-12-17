@@ -5,7 +5,7 @@ namespace Ms2Godot.Ui;
 
 /// <summary>The house visit question's outside (<see cref="IHouseVisitHost"/>) for the live session: the home state of
 /// <see cref="Net.LiveSession.Home"/> and <see cref="Net.LiveSession.Housing"/>, the options host's agreement and feature table, the game menu's red circle.</summary>
-sealed class HouseVisitHost(Net.LiveSession live, GameOptionHost options, Func<string, string> common, Func<bool> hasTutorial, Action<bool> redCircle) : IHouseVisitHost
+sealed class HouseVisitHost(Net.LiveSession live, GameOptionHost options, Func<string, string> common, Func<bool> hasTutorial, Action<bool> redCircle, Action homeMenuPriority) : IHouseVisitHost
 {
     public bool HasTutorial => hasTutorial();
     public bool PersonalInfoFeature => options.IsFeatureEnabled(0x117);
@@ -19,4 +19,5 @@ sealed class HouseVisitHost(Net.LiveSession live, GameOptionHost options, Func<s
     public string Text(string key) => common(key) ?? "";
     public string CommonText(string key) => common(key) ?? "";
     public string InputText(MessageBoxData box) => MessageBoxQueue.Layer?.InputText(box) ?? "";
+    public void HomeMenuPriority() => homeMenuPriority();
 }
