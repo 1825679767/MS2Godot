@@ -51,10 +51,10 @@ public class GraphicsBenchmarkTests
         Assert.That(GraphicsBenchmark.Evaluate(6144, "NVIDIA GeForce GTX 1060 6GB", BenchXml, BenchOptXml), Is.EqualTo(2));
         Assert.That(GraphicsBenchmark.Evaluate(10240, "NVIDIA GeForce RTX 3080", BenchXml, BenchOptXml), Is.EqualTo(3));
 
-        // Unlisted modern discrete GPUs get top tier; unknown integrated keeps client fallback tier 1 (gameoption.cpp:2033)
+        // Named post-2016 high-tier discrete GPUs get top tier; unknown discrete and integrated keep client fallback tier 1 (gameoption.cpp:2033)
         Assert.That(GraphicsBenchmark.Evaluate(0, "NVIDIA GeForce RTX 4090", BenchXml, BenchOptXml, deviceKind: GpuDeviceKind.Discrete), Is.EqualTo(3));
         Assert.That(GraphicsBenchmark.Evaluate(0, "AMD Radeon RX 7900 XTX", BenchXml, BenchOptXml, deviceKind: GpuDeviceKind.Discrete), Is.EqualTo(3));
-        Assert.That(GraphicsBenchmark.Evaluate(0, "Unknown Future Discrete GPU", BenchXml, BenchOptXml, deviceKind: GpuDeviceKind.Discrete), Is.EqualTo(3));
+        Assert.That(GraphicsBenchmark.Evaluate(0, "Unknown Discrete GPU", BenchXml, BenchOptXml, deviceKind: GpuDeviceKind.Discrete), Is.EqualTo(1));
         Assert.That(GraphicsBenchmark.Evaluate(8192, "Unknown Integrated GPU", BenchXml, BenchOptXml, deviceKind: GpuDeviceKind.Integrated), Is.EqualTo(1));
         Assert.That(GraphicsBenchmark.Evaluate(8192, "Unknown Adapter", BenchXml, BenchOptXml), Is.EqualTo(1));
 
@@ -103,15 +103,34 @@ public class GraphicsBenchmarkTests
         var benchXml = PackXml.Parse(packs.Read("Xml", "table/benchmark.xml"));
         var benchOptXml = PackXml.Parse(packs.Read("Xml", "table/benchmarkoption.xml"));
 
-        // Modern discrete GPUs (including RTX 20/30/40, RX 6000/7000, and GTX 1060 6GB variant) get top tier (3)
-        Assert.That(GraphicsBenchmark.Evaluate(0, "NVIDIA GeForce RTX 2060", benchXml, benchOptXml, deviceKind: GpuDeviceKind.Discrete), Is.EqualTo(3));
-        Assert.That(GraphicsBenchmark.Evaluate(0, "NVIDIA GeForce RTX 3060", benchXml, benchOptXml, deviceKind: GpuDeviceKind.Discrete), Is.EqualTo(3));
-        Assert.That(GraphicsBenchmark.Evaluate(0, "NVIDIA GeForce RTX 3080", benchXml, benchOptXml, deviceKind: GpuDeviceKind.Discrete), Is.EqualTo(3));
-        Assert.That(GraphicsBenchmark.Evaluate(0, "NVIDIA GeForce RTX 4090", benchXml, benchOptXml, deviceKind: GpuDeviceKind.Discrete), Is.EqualTo(3));
-        Assert.That(GraphicsBenchmark.Evaluate(0, "AMD Radeon RX 6800 XT", benchXml, benchOptXml, deviceKind: GpuDeviceKind.Discrete), Is.EqualTo(3));
-        Assert.That(GraphicsBenchmark.Evaluate(0, "AMD Radeon RX 7900 XTX", benchXml, benchOptXml, deviceKind: GpuDeviceKind.Discrete), Is.EqualTo(3));
-        Assert.That(GraphicsBenchmark.Evaluate(0, "NVIDIA GeForce GTX 1060 6GB", benchXml, benchOptXml, deviceKind: GpuDeviceKind.Discrete), Is.EqualTo(3));
+        // Named modern high-tier discrete GPUs + GTX 1060 6GB variant get top tier (3)
+        foreach (var modern in new[]
+        {
+            "NVIDIA GeForce RTX 2060", "NVIDIA GeForce RTX 3060", "NVIDIA GeForce RTX 3080", "NVIDIA GeForce RTX 4090",
+            "NVIDIA GeForce GTX 1650", "NVIDIA GeForce GTX 1060 6GB",
+            "AMD Radeon RX 580", "AMD Radeon RX 5600 XT", "AMD Radeon RX 6800 XT", "AMD Radeon RX 7900 XTX",
+            "Intel Arc A750",
+        })
+        {
+            Assert.That(GraphicsBenchmark.Evaluate(0, modern, benchXml, benchOptXml, deviceKind: GpuDeviceKind.Discrete),
+                Is.EqualTo(3), modern);
+        }
         Assert.That(GraphicsBenchmark.Evaluate(0, "NVIDIA GeForce GTX 1060 6GB", benchXml, benchOptXml), Is.EqualTo(3));
+
+        // Unlisted old/low-end discrete GPUs must NOT jump to tier 3; they keep client fallback tier 1
+        foreach (var lowEnd in new[]
+        {
+            "NVIDIA GeForce GT 610", "NVIDIA GeForce GT 710", "NVIDIA GeForce GT 730", "NVIDIA GeForce GT 1030",
+            "NVIDIA GeForce 210", "NVIDIA GeForce MX150", "NVIDIA GeForce MX250", "NVIDIA GeForce MX330",
+            "AMD Radeon R5 230", "AMD Radeon R7 240", "AMD Radeon HD 5450", "AMD Radeon HD 6450",
+            "AMD Radeon RX 550", "AMD Radeon RX 560",
+            "NVIDIA Quadro K420", "NVIDIA Quadro NVS 310",
+            "Unknown Discrete GPU",
+        })
+        {
+            Assert.That(GraphicsBenchmark.Evaluate(0, lowEnd, benchXml, benchOptXml, deviceKind: GpuDeviceKind.Discrete),
+                Is.EqualTo(1), lowEnd);
+        }
 
         // Legacy listed GPUs keep their table tiers
         Assert.That(GraphicsBenchmark.Evaluate(0, "NVIDIA GeForce GTX 1080", benchXml, benchOptXml, deviceKind: GpuDeviceKind.Discrete), Is.EqualTo(3));
@@ -124,6 +143,8 @@ public class GraphicsBenchmarkTests
         Assert.That(GraphicsBenchmark.Evaluate(0, "llvmpipe", benchXml, benchOptXml, deviceKind: GpuDeviceKind.Cpu), Is.EqualTo(0));
         Assert.That(GraphicsBenchmark.Evaluate(0, "Microsoft Basic Display Driver", benchXml, benchOptXml), Is.EqualTo(0));
         Assert.That(GraphicsBenchmark.Evaluate(0, "Intel UHD Graphics 999", benchXml, benchOptXml, deviceKind: GpuDeviceKind.Integrated), Is.EqualTo(1));
+        Assert.That(GraphicsBenchmark.Evaluate(0, "Intel UHD 630", benchXml, benchOptXml, deviceKind: GpuDeviceKind.Integrated), Is.EqualTo(1));
+        Assert.That(GraphicsBenchmark.Evaluate(0, "AMD Radeon 780M", benchXml, benchOptXml, deviceKind: GpuDeviceKind.Integrated), Is.EqualTo(1));
 
         // AMD bandwidth path preserved (benchmarkOption.xml: 76/128/264/50000)
         Assert.That(GraphicsBenchmark.Evaluate(0, "AMD Radeon", benchXml, benchOptXml, isVendor2: true, bandwidth: 64), Is.EqualTo(0));

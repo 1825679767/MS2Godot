@@ -32,8 +32,11 @@ public static class GraphicsBenchmark
 
     static readonly string[] ModernDiscreteTokens =
     {
-        "rtx ", "gtx 16", "rx 5", "rx 6", "rx 7", "rx 9", "arc a", "arc b",
-        "radeon vii", "rx vega", "quadro rtx", "titan rtx", "titan v", "radeon pro w6", "radeon pro w7",
+        "rtx ", "rtx a", "rtx pro", "gtx 16", "titan xp",
+        "rx 570", "rx 580", "rx 590", "rx 5500", "rx 5600", "rx 5700",
+        "rx 6", "rx 7", "rx 8", "rx 9",
+        "arc a", "arc b", "radeon vii", "rx vega",
+        "quadro rtx", "titan rtx", "titan v", "radeon pro w6", "radeon pro w7",
     };
 
     static readonly string[] VariantSuffixes =
@@ -43,7 +46,7 @@ public static class GraphicsBenchmark
     };
 
     /// <summary>
-    /// Evaluates the hardware tier (gameoption.cpp:1943-2035, extended for post-2016 GPUs not present in the 2016 table):
+    /// Evaluates the hardware tier (gameoption.cpp:1943-2035, extended for post-2016 high-tier GPUs not present in the 2016 table):
     /// <list type="bullet">
     /// <item><paramref name="videoMemMb"/> &gt; 0 and &lt;= 2048 MB: tier 0.</item>
     /// <item><paramref name="deviceKind"/> == <see cref="GpuDeviceKind.Cpu"/> or a software adapter: tier 0.</item>
@@ -52,9 +55,9 @@ public static class GraphicsBenchmark
     /// <item>Otherwise: strips leading "NVIDIA " / "AMD ", lowercases, looks up &lt;vga name value/&gt; in
     /// <c>benchmark.xml</c> (exact match first, then stripped of trailing VRAM/variant suffixes such as " 6gb"); if found
     /// with non-zero value, matches &lt;option level value/&gt; in <c>benchmarkOption.xml</c>.</item>
-    /// <item>When unlisted: modern discrete GPUs (<see cref="GpuDeviceKind.Discrete"/> or post-2016 discrete families) receive
-    /// the table's top tier so modern hardware is never downgraded; unknown/integrated GPUs keep the client's tier 1 fallback
-    /// (:2033).</item>
+    /// <item>When unlisted: only named post-2016 high-tier discrete families receive the table's top tier so modern hardware
+    /// is never downgraded; all other unlisted cards (old low-end discrete and unknown integrated GPUs) keep the client's
+    /// tier 1 fallback (:2033).</item>
     /// </list>
     /// </summary>
     public static int Evaluate(
@@ -94,7 +97,7 @@ public static class GraphicsBenchmark
         var optLevels = ReadOptionThresholds(benchmarkOptionXml, "value");
         if (vgaValue == 0)
         {
-            if (deviceKind == GpuDeviceKind.Discrete || IsModernDiscreteGpu(rawLower))
+            if (IsModernDiscreteGpu(rawLower))
             {
                 int top = 3;
                 foreach (var level in optLevels.Keys) top = level;
