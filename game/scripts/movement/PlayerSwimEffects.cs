@@ -21,12 +21,15 @@ public partial class Player
     /// CStateManager::ChangeState's vfunc_5 then vfunc_4 (statemanager.cpp:300-325) on a change, then the frame's tests
     /// (StateSwim::vfunc_9, stateswim.cpp:259-260; StateIdle::vfunc_9, stateidle.cpp:344-348 and PlayBoreWaitAnimation,
     /// stateidle.cpp:592-596).
-    /// STILL-OPEN: on a mount the rider's swim and water idle sequences are the mount's (RideAnimation), so no frame counts as
-    /// played there.
+    /// On a mount none of them runs: the rider is in StateRide (MyPC::vfunc_120's ride on leaves StateIdle or StateSwim, their
+    /// vfunc_5 stopping the effects; PCBase::vfunc_59 hands the rider's moves to the ridee in state 0x21, pcbase.cpp:1098-1112),
+    /// and the ridee's own StateSwim and StateIdle start no effect: StateSwim::FUN_1417fb440 (stateswim.cpp) and
+    /// StateIdle::StartIdleSound (stateidle.cpp:684-695) take their pc from FUN_1417b8370, DynamicCast&lt;PC&gt;(m_pOwner)
+    /// (state.cpp:789-792), which a Ridee (PCBase only) is not.
     /// </summary>
     void SwimEffectsFrame()
     {
-        int st = ServerStateRuns?.Invoke() == true ? 0 : ClientStateId;
+        int st = Mount != null || ServerStateRuns?.Invoke() == true ? 0 : ClientStateId;
         if (st != swimFxState)
         {
             SwimEffectsLeave(swimFxState);
@@ -34,16 +37,13 @@ public partial class Player
             if (st == SwimEffects.StateSwim) SwimTubes.SwimEntered();
             else if (st == SwimEffects.StateIdle) SwimTubes.IdleEntered(OnWater);
         }
-        bool played = swimActPlayed && Mount == null;
+        bool played = swimActPlayed;
         swimActPlayed = false;
-        if (st == SwimEffects.StateSwim)
-        {
-            if (!WaterRunner) SwimTubes.SwimPlayed(played);
-        }
+        if (st == SwimEffects.StateSwim) SwimTubes.SwimPlayed(played);
         else if (st == SwimEffects.StateIdle)
         {
-            // MyPC's branch (stateidle.cpp:300-318): sub 7 on water, where a water-running ridee counts as no water
-            int sub = OnWater && !WaterRunner ? SwimEffects.WaterIdleSub : 1;
+            // MyPC's branch (stateidle.cpp:300-318): sub 7 on water (its water-running ridee test is the mount's, left above)
+            int sub = OnWater ? SwimEffects.WaterIdleSub : 1;
             if (!SwimTubes.IdleSubLeft(sub) && sub == SwimEffects.WaterIdleSub) SwimTubes.WaterIdlePlayed(played);
         }
     }
