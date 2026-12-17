@@ -26,6 +26,16 @@ public sealed class QuestDetailContext
     public int GuildNpcLevel;
     /// <summary>The local player's job group (PC::GetJobGroupId), for the choice rewards (FUN_140748050).</summary>
     public int JobGroup;
+    /// <summary>FUN_140748050 (@0x140748050, questdata.cpp:909): whether an item exists and recommends the job group.</summary>
+    public Func<int, int, bool> ItemMatchesJob;
+    /// <summary>GetItemRank (itemdata.cpp:2084): the item's default rank (0 when absent).</summary>
+    public Func<int, int> ItemRank;
+    /// <summary>
+    /// UIQuestDialog::RewardIconName (@0x141a9cad0, uiquestdialog.cpp:980): opens an item info slot (0x11, 0x800) for
+    /// (itemId, rarity, count, bindName) and returns its binding name ("" when the item has no data). Null skips slot
+    /// hosting (for callers without a UI slot table).
+    /// </summary>
+    public Func<int, int, int, string, string> BindRewardIcon;
     /// <summary>CMsTime::GetLocalTm of a Unix time: the calendar time in the server's zone.</summary>
     public Func<long, DateTime> LocalTm = t => DateTimeOffset.FromUnixTimeSeconds(t).UtcDateTime;
     /// <summary>CQuestNavigationMap (NearestMap), null when the map graph is not loaded.</summary>
@@ -50,6 +60,8 @@ public sealed class QuestDetailContext
 public static class QuestDetail
 {
     const int MaxExpRateLevel = 0x32;     // AddRewardInfo: the exp rate is shown below level 50
+    /// <summary>Guild coin item id (0x1c9c6dd, uiquestdialog.cpp:1388).</summary>
+    public const int GuildCoinItemId = 0x1c9c6dd;
 
     /// <summary>
     /// RefreshDetail: id 0, empty title, level, date and story, the give-up button disabled, main on the main tab
@@ -87,7 +99,7 @@ public static class QuestDetail
                 .Set("story", QuestProgressStory(table, d, q, ctx))
                 .Set("progress", !q.IsRewarded);
             if (ctx.Buttons?.Invoke(d, q) is { } buttons) info.Set("gotoButton", (IReadOnlyList<object>)buttons.Cast<object>().ToList());
-            AddConditions(log, d, info);
+            AddConditions(log, d, ctx, info);
         }
         AddRewardInfo(log, d, subTabFilter, ctx, info);
         return info;
@@ -178,25 +190,33 @@ public static class QuestDetail
     }
 
     /// <summary>
-    /// AddConditions (:1397): "summary", one object per condition: its text (GetQuestConditionText) and the binding of its
-    /// item icon slot for an item condition (type 2), else "".
+    /// AddConditions (@0x141a9fab0, uiquestdialog.cpp:1397-1421): "summary", one object per condition: its text
+    /// (GetQuestConditionText) and the binding of its item icon slot for an item condition (type 2, RewardIconName with
+    /// GetItemRank, count 1, tag "summary{i}"), else "".
     /// </summary>
-    static void AddConditions(QuestLog log, QuestData d, QuestInfoObject info)
+    static void AddConditions(QuestLog log, QuestData d, QuestDetailContext ctx, QuestInfoObject info)
     {
         var summary = new List<object>();
         for (int i = 0; i < d.Conditions.Count; i++)
         {
-            // STILL-OPEN: a type 2 condition's binding is the name of the item info slot RewardIconName opens
-            // (CreateItemInfoSlot, :980); the slots are not hosted, so the binding stays empty.
-            summary.Add(new QuestInfoObject().Set("condition", log.Table.ConditionText(d.Id, i, log.State)).Set("binding", ""));
+            string binding = "";
+            var cond = d.Conditions[i];
+            if (cond.Type == 2 && ctx.BindRewardIcon != null)
+            {
+                int itemId = (int)cond.Code.FirstValue;
+                int rank = ctx.ItemRank?.Invoke(itemId) ?? 0;
+                binding = ctx.BindRewardIcon(itemId, rank, 1, $"summary{i}") ?? "";
+            }
+            summary.Add(new QuestInfoObject().Set("condition", log.Table.ConditionText(d.Id, i, log.State)).Set("binding", binding));
         }
         info.Set("summary", summary);
     }
 
     /// <summary>
-    /// AddRewardInfo (:1338): "reward" with meso, exp (as text), karma, lu, guildExp, guildFund and famePoint; below level
-    /// 50 and off the completed sub-tab, expRate = s_quest_reward_exp_percent of the exp over the level's next exp in
-    /// percent, rounded to 2 places in float, when above 0; then "items".
+    /// AddRewardInfo (@0x141a9f3c0, uiquestdialog.cpp:1338-1394): "reward" with meso, exp (as text), karma, lu, guildExp,
+    /// guildFund and famePoint; below level 50 and off the completed sub-tab, expRate = s_quest_reward_exp_percent of the
+    /// exp over the level's next exp in percent, rounded to 2 places in float, when above 0; then "items" for the job-matched
+    /// choice rewards (FUN_140748050) and guild coins (0x1c9c6dd, FUN_140761c60).
     /// </summary>
     static void AddRewardInfo(QuestLog log, QuestData d, int subTabFilter, QuestDetailContext ctx, QuestInfoObject info)
     {
@@ -220,9 +240,24 @@ public static class QuestDetail
             rate = MathF.Floor(rate * 100.0f + 0.5f) / 100.0f;
             if (0.0f < rate) reward.Set("expRate", ClientFormat.Format(table.Common("s_quest_reward_exp_percent"), rate));
         }
-        // STILL-OPEN: the choice rewards and the guild coin are item info slots (RewardIconName / CreateItemInfoSlot,
-        // :980), which are not hosted; the list stays empty.
-        reward.Set("items", new List<object>());
+        var items = new List<object>();
+        if (ctx.BindRewardIcon != null)
+        {
+            int index = 0;
+            foreach (var rItem in d.Complete.ChoiceRewards)
+            {
+                if (rItem.ItemId == 0) continue;
+                if (ctx.ItemMatchesJob != null && !ctx.ItemMatchesJob(rItem.ItemId, ctx.JobGroup)) continue;
+                items.Add(ctx.BindRewardIcon(rItem.ItemId, rItem.Rank, rItem.Count, $"reward{index++}") ?? "");
+            }
+            int coin = rewards.GuildCoin(d, c);
+            if (coin != 0)
+            {
+                int rank = ctx.ItemRank?.Invoke(GuildCoinItemId) ?? 0;
+                items.Add(ctx.BindRewardIcon(GuildCoinItemId, rank, coin, $"reward{index++}") ?? "");
+            }
+        }
+        reward.Set("items", items);
         info.Set("reward", reward);
     }
 }

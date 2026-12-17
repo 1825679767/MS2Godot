@@ -1,5 +1,6 @@
 using Ms2.Avm2;
 using Ms2.Quest;
+using Ms2.Ui.Items;
 
 namespace Ms2.Ui.Hud;
 
@@ -296,19 +297,70 @@ public sealed class QuestDialogController : UiController
     /// <summary>GetSubTabFilter (:932): the sub-tab 0, 1 or 2, else 4.</summary>
     public int GetSubTabFilter() => GetSubTab() switch { 0 => 0, 1 => 1, 2 => 2, _ => 4 };
 
-    /// <summary>RefreshDetail (:1228): the empty pane.</summary>
+    /// <summary>m_opened (uiquestdialog.cpp:1220): item info slot names opened by RewardIconName since the last ClearOpened.</summary>
+    readonly List<string> openedSlots = new();
+
+    /// <summary>ClearOpened (@0x141a9e7f0, uiquestdialog.cpp:1220-1225): destroys every reward and condition item info slot
+    /// opened for the previous detail pane.</summary>
+    void ClearOpened()
+    {
+        if (Model != null)
+            foreach (var name in openedSlots)
+                if (name.Length > 0) Model.ItemSlots.Remove(name);
+        openedSlots.Clear();
+    }
+
+    /// <summary>RewardIconName (@0x141a9cad0, uiquestdialog.cpp:980-992): creates an item (FUN_14052b130) with its clamped
+    /// count and registers an item info slot "{TypeName}_{bindName}" (index 0, iconType 0x11, flags 0x800); "" when the item
+    /// has no table row.</summary>
+    string RewardIconName(int itemId, int rarity, int count, string bindName)
+    {
+        if (Model?.Tables?.Items is not { } items) return "";
+        var made = Item.Create(items, itemId, rarity);
+        if (made == null) return "";
+        made.SetCountClamped(count);
+        string icon = $"{TypeName}_{bindName}";
+        Model.ItemSlots[icon] = new ItemInfoSlot(icon, made, 0, 0x11, 0x800);
+        openedSlots.Add(icon);
+        return icon;
+    }
+
+    /// <summary>RefreshDetail (@0x141a9e870, uiquestdialog.cpp:1228): clears opened slots and sets the empty pane.</summary>
     public void RefreshDetail()
     {
+        ClearOpened();
         if (Host.Child("m_questInfo") is { } info) Host.Invoke(info, "setData", Info(QuestDetail.Empty(GetTab())));
     }
 
-    /// <summary>SelectQuest (:777): the quest's detail, when the quest has data (and a record off sub-tab 0).</summary>
+    /// <summary>SelectQuest (@0x141a9bb30, uiquestdialog.cpp:777): clears opened slots and shows the quest's detail, when the
+    /// quest has data (and a record off sub-tab 0).</summary>
     public void SelectQuest(int id)
     {
-        if (Log == null) return;
+        if (Log == null || Log.Table.Quest(id) == null) return;
+        ClearOpened();
         if (Host.Child("m_questInfo") is not { } info) return;
-        var data = QuestDetail.Select(Log, id, GetSubTabFilter(), Detail);
+        var ctx = DetailForSelect();
+        var data = QuestDetail.Select(Log, id, GetSubTabFilter(), ctx);
         if (data != null) Host.Invoke(info, "setData", Info(data));
+    }
+
+    QuestDetailContext DetailForSelect()
+    {
+        var items = Model?.Tables?.Items;
+        if (items == null) return Detail;
+        return new QuestDetailContext
+        {
+            FieldId = Detail.FieldId,
+            GuildNpcLevel = Detail.GuildNpcLevel,
+            JobGroup = Detail.JobGroup != 0 ? Detail.JobGroup : Model.Player.JobGroup,
+            LocalTm = Detail.LocalTm,
+            Map = Detail.Map,
+            Buttons = Detail.Buttons,
+            EndTime = Detail.EndTime,
+            ItemMatchesJob = Detail.ItemMatchesJob ?? ((itemId, job) => items.Get(itemId) is { } d && d.IsJobRecommended(job)),
+            ItemRank = Detail.ItemRank ?? (itemId => items.Get(itemId)?.Rank ?? 0),
+            BindRewardIcon = Detail.BindRewardIcon ?? RewardIconName,
+        };
     }
 
     AsObject Info(QuestInfoObject o) => Host.Obj(o.Members.Select(m => (m.Name, Value(m.Value))).ToArray());
@@ -346,12 +398,13 @@ public sealed class QuestDialogController : UiController
     public override string TypeName => "QuestDialog";
 
     /// <summary>
-    /// vfunc_67 (uiquestdialog.cpp:544): the tab and sub-tab are kept for the next open (m_180 / m_184), then UIDialog's.
-    /// ClearOpened destroys the reward item info slots, which are not hosted here.
+    /// vfunc_67 (uiquestdialog.cpp:544): the tab and sub-tab are kept for the next open (m_180 / m_184), opened item info
+    /// slots are destroyed (ClearOpened, :546), then UIDialog's close runs.
     /// </summary>
     public override void Close()
     {
         if (Host?.Entity != null) (OpenTab, OpenSubTab) = (GetTab(), GetSubTab());
+        ClearOpened();
         base.Close();
     }
 

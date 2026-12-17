@@ -76,7 +76,6 @@ public partial class HudScene : Node, IUiStageHost
     string questState;                      // --questlog-state LEVEL:ID,ID,..[:TRACKING]: the shot's quest state is these quests in progress at that level
     MovieDialog questLog;                   // UIQuestDialog, the quest log, run from its own movie while it is loaded
     Ms2.Ui.Hud.QuestDialogController questLogSide;   // its C++ side, kept while it is closed (m_180 / m_184 and the filters)
-    Ms2.Ui.UiModel questLogModel;
     int[][] windowShot;                     // --uigen-window FULL,W,H,FRAME[;...]: the options dialog's window requests (screen mode / resolution changes) at those frames
     int optionShot = -1;                    // --uigen-options PAGE: the shot opens the options dialog on that page, as the system menu does
     long partyMenuShot;                     // --uigen-party-menu ID: the party slot menu of that member
@@ -3391,13 +3390,13 @@ public partial class HudScene : Node, IUiStageHost
                 log.State = new QuestShotState(questTable, int.Parse(parts[0]), parts[1].Split(',').Select(int.Parse), parts.Length > 2 ? int.Parse(parts[2]) : 0);
             }
             SetWordFeatures();
-            questLogModel = NewModel();
             questLogSide = new Ms2.Ui.Hud.QuestDialogController
             {
                 Log = log,
                 Detail = new QuestDetailContext
                 {
                     FieldId = xblockFieldId,
+                    GuildNpcLevel = Ms2Godot.Net.LiveSession.Instance?.Guilds.NpcLevel(6) ?? 0,
                     LocalTm = Ms2.Net.MsTime.LocalTm,
                     Map = QuestMapGraph.Shared(assets.Packs).Graph,
                     // the player is alive in this field; live, the field entry and the party search (QuestInputs)
@@ -3416,9 +3415,14 @@ public partial class HudScene : Node, IUiStageHost
             var logGoto = QuestGoto(() => log.State);
             questLogSide.Goto += (name, id) => logGoto.Handle(name, id);
         }
-        else if (focus != 0 && questLogSide.Log != null) questLogSide.Log.Focus = focus;   // m_188 of the kept log
+        else
+        {
+            if (focus != 0 && questLogSide.Log != null) questLogSide.Log.Focus = focus;   // m_188 of the kept log
+            questLogSide.Detail.FieldId = xblockFieldId;
+            questLogSide.Detail.GuildNpcLevel = Ms2Godot.Net.LiveSession.Instance?.Guilds.NpcLevel(6) ?? 0;
+        }
         var t = System.Diagnostics.Stopwatch.StartNew();
-        questLog = new MovieDialog(assets, questLogSide, questLogModel, ScreenMode.PixelSize(GetWindow()));
+        questLog = new MovieDialog(assets, questLogSide, hudModel, ScreenMode.PixelSize(GetWindow()));
         GD.Print($"quest log: load={questLog.Loaded} in {t.ElapsedMilliseconds} ms, compiled bodies {Ms2.Avm2.GeneratedCode.Count}");
         uiRoot.AddChild(questLog);
     }
