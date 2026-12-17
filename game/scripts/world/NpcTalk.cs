@@ -1395,6 +1395,29 @@ public sealed partial class NpcTalk : Node
         return null;
     }
 
+    /// <summary>The choice number of a press of the number keys 1 to 9 (the row or the keypad) without Ctrl, Alt, Shift or the
+    /// Windows key; 0 for any other key, a release or an echo.</summary>
+    public static int ChoiceNumberOf(InputEventKey k)
+    {
+        if (k is not { Pressed: true, Echo: false } || k.CtrlPressed || k.AltPressed || k.ShiftPressed || k.MetaPressed) return 0;
+        return k.PhysicalKeycode switch
+        {
+            >= Key.Key1 and <= Key.Key9 => (int)(k.PhysicalKeycode - Key.Key0),
+            >= Key.Kp1 and <= Key.Kp9 => (int)(k.PhysicalKeycode - Key.Kp0),
+            _ => 0,
+        };
+    }
+
+    /// <summary>A number key on the open window (<see cref="TalkCinematicController.ChoiceKey"/>): true when a choice page took
+    /// it, so the quick slot of that key does not also fire. The caller keeps typed text out (a focused text field, the chat
+    /// input).</summary>
+    public bool ChoiceKey(InputEventKey k)
+    {
+        if (window == null || side == null || Ms2.Ui.FieldMoveCover.Up) return false;
+        int n = ChoiceNumberOf(k);
+        return n != 0 && side.ChoiceKey(n);
+    }
+
     /// <summary>A pad key pressed this frame on the open window (<see cref="TalkCinematicController.PadKeyOf"/>): true when it moved
     /// the choice focus (the key is taken, as vfunc_13's non-zero return).</summary>
     public bool PadKey(int id, Ms2.Ui.KeyTable keys)

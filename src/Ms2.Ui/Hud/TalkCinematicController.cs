@@ -546,6 +546,40 @@ public sealed class TalkCinematicController : UiController
     }
 
     /// <summary>
+    /// DELIBERATE DEPARTURE (choice keys): the number keys 1 to 9 pick the choice of that place on a choice page (CSelectableDistractor,
+    /// CCustomSelectableDistractor, CSelectableTalk; uitalkcinematic.cpp:711-714). The client reads only Esc, the next key and the
+    /// focus keys (vfunc_13, :243-270), so a choice took the arrows and Space, or a double click (TalkScript.handleDistractorDbClick).
+    /// The press focuses that choice in the list (m_distGroup.setSelectedButtonByIndex, m_distractorIndex, as onPressKeyDown does)
+    /// and then goes as a next key (<see cref="Message"/>): the same checks, sound and onSelect as the arrows and Space. Nothing
+    /// changes on the screen beyond what those keys show. True when the open page is a choice page (the key is taken, so the
+    /// quick slot of the same key does not also fire); a press while the page still types, or past the last choice, picks nothing.
+    /// </summary>
+    public bool ChoiceKey(int number)
+    {
+        if (!loaded || shown == null || Host.Entity == null || component is not { IsChoice: true }) return false;
+        if (!talkComplete || number < 1) return true;
+        var script = ScriptPanel();
+        var group = Host.GetSlot(script, "m_distGroup");
+        if (group == null || number > Rt.ToInt32(Host.Get(group, "length"))) return true;
+        PickChoice(script, group, number - 1);
+        return true;
+    }
+
+    /// <summary>The talk movie's script panel (TalkCinematic.script, m_container.m_script: the TalkScript), which holds the choice
+    /// list m_distGroup.</summary>
+    object ScriptPanel() => Host.Get(Host.Entity, "script");
+
+    /// <summary>Focuses the choice at place <paramref name="at"/> of the list as TalkScript.onPressKeyDown does (the group's
+    /// selection, m_distractorIndex = that button's m_index) and sends it as a next key (<see cref="Message"/>).</summary>
+    void PickChoice(object script, object group, int at)
+    {
+        Host.Invoke(group, "setSelectedButtonByIndex", at);
+        var button = Host.Invoke(group, "getButtonAt", at);
+        Host.SetSlot(script, "m_distractorIndex", button != null ? Host.Get(button, "m_index") : at);
+        Message(0x493e2);
+    }
+
+    /// <summary>
     /// DELIBERATE DEPARTURE (reward skip): a reward page's talk is complete only when its reward clip (TalkScriptReward:
     /// talk_movie_reward, the maid ones) reaches the frame that stops it and dispatches playButton (frame 59, about a second;
     /// TalkScript.onButtonPlay then calls OnTalkComplete), and TalkCinematic.onSkip is empty, so the next key only played its
@@ -1265,6 +1299,9 @@ public sealed class TalkCinematicController : UiController
 
         /// <summary>CNextCinematicComponent: a plain next, the only page a kept or ahead next goes on from.</summary>
         public bool IsNext => kind == Kind.Next;
+
+        /// <summary>A choice page: the components whose next picks the focused choice (CDistractor::vfunc_2, :497).</summary>
+        public bool IsChoice => kind is Kind.SelectableDistractor or Kind.CustomSelectable or Kind.SelectableTalk;
 
         /// <summary>
         /// vfunc_5. CCinematicComponent's (:297): "npc" (no speaker npc, myTalk or otherNpcTalk: FUN_1401aa6a0 of the talk

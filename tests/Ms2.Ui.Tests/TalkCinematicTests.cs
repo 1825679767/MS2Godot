@@ -60,6 +60,12 @@ public partial class TalkCinematicTests
         return (h, c, p, rt);
     }
 
+    /// <summary>The talk type of a choice test's button set: the pick talk (set 5) lists the job and the talk choice (flags 1, 2, 8).</summary>
+    static void TalkFlags(TalkCinematicController x, int set) { if (set == 5) x.Flags = 1 | 2 | 8; }
+
+    /// <summary>The TalkScript itself (TalkCinematic.script), which holds the choice list.</summary>
+    static object Panel(UiHost h) => h.Get(h.Entity, "script");
+
     static object Script(UiHost h) => h.Invoke(h.Get(h.Entity, "m_container"), "getChildByName", "m_script");
 
     [Test]
@@ -193,6 +199,52 @@ public partial class TalkCinematicTests
         c.Key(TalkCinematicController.TalkKey.Down);
         c.Key(TalkCinematicController.TalkKey.Next);
         Assert.That(picked, Is.EqualTo(1), "Down then Next: onSelect calls back OnSelect(1), SendNpcTalkMode2(1)");
+    }
+
+    /// <summary>The number keys pick the choice of that place (TalkCinematicController.ChoiceKey) on the choice list (set 9), the pick
+    /// talk (set 5) and the custom pick (set 19), with the next key's sound, and focus it in the list; one pick per page.</summary>
+    [GameData]
+    [TestCase(9, 1)]
+    [TestCase(9, 3)]
+    [TestCase(5, 2)]
+    [TestCase(19, 3)]
+    public void ANumberKeyPicksTheChoiceOfThatPlace(int set, int number)
+    {
+        var (h, c, _, rt) = Load(Choices(), set, x => TalkFlags(x, set));
+        var picks = new List<int>(); var sounds = new List<string>();
+        c.SendNext += picks.Add;
+        c.SendCustomSelect += picks.Add;
+        c.PlaySystemSound += sounds.Add;
+        Assert.That(c.IsTalkComplete, Is.True);
+        Assert.That(c.ChoiceKey(number), Is.True, "a choice page takes the key");
+        Assert.That(picks, Is.EqualTo(new[] { number - 1 }));
+        Assert.That(sounds, Is.EqualTo(new[] { NextKey }));
+        Assert.That(Rt.ToInt32(h.Get(h.GetSlot(Panel(h), "m_distGroup"), "selectedIndex")), Is.EqualTo(number - 1), "the picked choice is the focused one");
+        Assert.That(c.ChoiceKey(1), Is.True);
+        c.Key(TalkCinematicController.TalkKey.Next);
+        Assert.That(picks, Is.EqualTo(new[] { number - 1 }), "one pick per page (m_nStarted)");
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
+    /// <summary>A number past the last choice, or 0, is taken but picks nothing; a page without choices does not take the key.</summary>
+    [Test]
+    [GameData]
+    public void ANumberKeyPastTheChoicesOrOffAChoicePagePicksNothing()
+    {
+        var (_, c, _, _) = Load(Choices(), 9);
+        var picks = new List<int>();
+        c.SendNext += picks.Add;
+        Assert.That(c.ChoiceKey(4), Is.True);
+        Assert.That(c.ChoiceKey(0), Is.True);
+        Assert.That(picks, Is.Empty);
+        c.Key(TalkCinematicController.TalkKey.Next);
+        Assert.That(picks, Is.EqualTo(new[] { 0 }), "the next key still picks the focused first choice");
+
+        var (_, plain, _, _) = Load(new() { Script = "Welcome to Tria." }, 1);
+        var sent = new List<int>();
+        plain.SendNext += sent.Add;
+        Assert.That(plain.ChoiceKey(1), Is.False, "a plain page leaves the key to the quick slots");
+        Assert.That(sent, Is.Empty);
     }
 
     [Test]
