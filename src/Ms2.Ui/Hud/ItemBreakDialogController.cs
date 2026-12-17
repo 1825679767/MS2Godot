@@ -20,7 +20,8 @@ public interface IItemBreakSlotOwner
 /// type and rank dropdowns, the break button's confirms, the progress calls, the preview (mode 5) and result (mode 3) rows.
 /// <para>The texts come from the table the client reads each from: <see cref="Loc"/> (GFxManager::Localize, the Flash table)
 /// and <see cref="Common"/> (GetStringByKey / GetStringCommonByKey / FUN_14028dfa0, the common table).</para>
-/// <para>STILL-OPEN: the movie's reward slot toggles.</para>
+/// <para>The reward rows' "toggle" is the movie's own: the client only sends it false in every row (vfunc_84 and the preview,
+/// uiinventorydialog.cpp:2739, :2885) and takes no toggle call back (vfunc_28, :2751-2830).</para>
 /// </summary>
 public sealed class ItemBreakDialogController : UiController, IDragSlotOwner, IItemBreakSlotOwner
 {
