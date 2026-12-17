@@ -36,6 +36,7 @@ public partial class ActionAnimsCheck : Node
                 GD.Print($"action anims: {dir} idle '{aa.Name(ActionAnims.Act.Idle)}' run '{aa.Name(ActionAnims.Act.Run)}' hit '{aa.Name(ActionAnims.Act.Hit)}'");
                 CheckActionSequenceBuildsNothing(aa, anim.GetAnimationLibrary(""), dir, fails);
                 CheckKfsShared(packs, builder, md, aa, dir, fails);
+                CheckDroppedBodyReadsNoKeys(packs, builder, md, dir, fails);
                 // a respawn (each field load) loads the body again on the same player: the KFM, the companion xml and the
                 // action table are read once per pack set, so the second load allocates no large array (KMS2 female.kfm 35 MB)
                 int names0 = LiveStringNames();
@@ -93,6 +94,27 @@ public partial class ActionAnimsCheck : Node
     /// set's share. The share keeps at most <see cref="ActionAnims.KfShareCapBytes"/>: after more than that is read, the share
     /// is under it, the first kf read left (read again) and the last one stays.
     /// </summary>
+    /// <summary>
+    /// A body whose field left (<see cref="ActionAnims.DropPrefetch"/>) before its bore's text keys were read
+    /// (<see cref="ActionAnims.ActTextKeys"/>, the field load's emotion preload) reads no kf for them: no field wants them.
+    /// </summary>
+    static void CheckDroppedBodyReadsNoKeys(PackSet packs, ModelBuilder builder, ModelData md, string dir, List<string> fails)
+    {
+        var view = builder.Build(md, dir == "male" ? "Male" : "Female");
+        try
+        {
+            var body = ActionAnims.Load(packs, builder, md, view.GetNode<AnimationPlayer>("Model/AnimationPlayer"), dir);
+            if (body.Count(ActionAnims.Act.Bore) == 0) { fails.Add($"{dir}: the body has no bore list"); return; }
+            body.DropPrefetch();
+            int read = ActionAnims.KfRead;
+            var keys = body.ActTextKeys(ActionAnims.Act.Bore).Result;
+            GD.Print($"action anims: {dir} dropped body's bore keys: {keys.Count} keys, {ActionAnims.KfRead - read} kf read");
+            if (keys.Count != 0 || ActionAnims.KfRead != read)
+                fails.Add($"{dir}: a dropped body still read its bore's keys ({keys.Count} keys, {ActionAnims.KfRead - read} kf read)");
+        }
+        finally { view.Free(); }
+    }
+
     static void CheckKfsShared(PackSet packs, ModelBuilder builder, ModelData md, ActionAnims aa, string dir, List<string> fails)
     {
         string bore = null;

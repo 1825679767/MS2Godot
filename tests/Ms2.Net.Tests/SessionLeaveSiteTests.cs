@@ -225,6 +225,52 @@ public class SessionLeaveSiteTests
         Assert.That(Block(rc, "void ResetReconnect()"), Does.Contain("ReconnectProgressHidden?.Invoke();"));
     }
 
+    /// <summary>
+    /// A music read ahead (a field's cue at its load start, the login cue at the start) keeps up to 4.3 MB for the next cue
+    /// start. Its token is taken on the main thread before the pool work is queued, so a cue start before the pool work ran
+    /// leaves it nothing to keep; a load freed while it loaded or failed drops its own read ahead, and the session's reset
+    /// (a return to the login scene, a lost login connection) and the flow's exit drop any. Before, the pool work took its
+    /// snapshot when it ran and nothing dropped a read ahead: an abandoned load's clip stayed until the next cue start.
+    /// </summary>
+    [Test]
+    public void AbandonedLoadsAndLeftSessionsKeepNoMusicReadAhead()
+    {
+        var game = GameDir();
+        string Read(params string[] p) => File.ReadAllText(Path.Combine(new[] { game }.Concat(p).ToArray())).Replace("\r\n", "\n");
+        var audio = Read("audio", "FieldAudio.cs");
+        var fieldBgm = Block(audio, "public static long ReadAheadFieldBgm(");
+        Assert.That(fieldBgm.IndexOf("SoundLibrary.BeginReadAhead()", StringComparison.Ordinal),
+            Is.InRange(0, fieldBgm.IndexOf("Task.Run(", StringComparison.Ordinal)), "the field's token is taken before the pool work");
+        Assert.That(fieldBgm, Does.Contain("ReadAheadCueStart(cue, token)"));
+        var loginBgm = Block(Read("flow", "GameFlow.cs"), "void ReadAheadLoginBgm(");
+        Assert.That(loginBgm.IndexOf("SoundLibrary.BeginReadAhead()", StringComparison.Ordinal),
+            Is.InRange(0, loginBgm.IndexOf("Task.Run(", StringComparison.Ordinal)), "the login token is taken before the pool work");
+        Assert.That(loginBgm, Does.Contain("ReadAheadCueStart(login, token)"));
+
+        var field = Read("scripts", "Field.cs");
+        Assert.That(field, Does.Contain("bgmReadAhead = FieldAudio.ReadAheadFieldBgm("));
+        Assert.That(Block(field, "if (began && !IsLoaded)"), Does.Contain("FieldAudio.DropReadAhead(bgmReadAhead);"), "freed while it loaded");
+        Assert.That(Block(Block(field, "public override async void _Ready()"), "catch (Exception ex)"),
+            Does.Contain("FieldAudio.DropReadAhead(bgmReadAhead);"), "a failed load");
+
+        Assert.That(Block(audio, "public static void ResetSession()"), Does.Contain("SoundLibrary.DropReadAhead();"));
+        Assert.That(Block(Read("net", "LiveSession.SessionReset.cs"), "SessionResetRegistry EnsureSessionResets()"),
+            Does.Contain("r.Register(\"musicReadAhead\", FieldAudio.ResetSession);"));
+        Assert.That(Block(Read("flow", "GameFlow.cs"), "public override void _ExitTree()"), Does.Contain("FieldAudio.ResetSession();"));
+    }
+
+    /// <summary>The flow's start resets the session before it reads the login music ahead: a reset there never drops the
+    /// read ahead the login screen's cue start takes.</summary>
+    [Test]
+    public void TheLoginReadAheadStartsAfterTheSessionReset()
+    {
+        var ready = Block(File.ReadAllText(Path.Combine(GameDir(), "flow", "GameFlow.cs")), "public override void _Ready()");
+        int reset = ready.IndexOf("Session.Reset();", StringComparison.Ordinal);
+        int read = ready.IndexOf("ReadAheadLoginBgm();", StringComparison.Ordinal);
+        Assert.That(reset, Is.GreaterThanOrEqualTo(0), "the start resets the session");
+        Assert.That(read, Is.GreaterThan(reset), "the login read ahead starts after the session reset");
+    }
+
     /// <summary>The text from <paramref name="header"/> to the brace that closes the block it opens.</summary>
     static string Block(string text, string header)
     {

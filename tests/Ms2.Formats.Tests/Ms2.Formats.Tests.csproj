@@ -45,6 +45,7 @@
     <Compile Include="../../game/scripts/PtTone.cs" Link="game/PtTone.cs" />
     <!-- the loading screen's bounded wait on the pipeline compiles, which names no Godot type -->
     <Compile Include="../../game/scripts/PipelineWait.cs" Link="game/PipelineWait.cs" />
+    <Compile Include="../../game/scripts/LoadWait.cs" Link="game/LoadWait.cs" />
     <!-- setup's pipeline warm-up stamp, which names no Godot type -->
     <Compile Include="../../game/scripts/PipelineWarmupStamp.cs" Link="game/PipelineWarmupStamp.cs" />
     <!-- the shader source hash the game project's build task makes, without the task (MS2_NO_MSBUILD_TASK) -->

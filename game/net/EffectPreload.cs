@@ -309,6 +309,32 @@ public sealed partial class EffectPreload : Node
     }
 
     /// <summary>
+    /// The own PC's effects that the text keys of its body's sequences play (PCBase::TextKeyEvent, pcbase.cpp:1009-1039, as
+    /// Player.BodyTextKeys hands them on), as the own PC's: an emo_ key's emotion effect files in <paramref name="group"/>
+    /// (the face item's group, <see cref="Ms2.Ui.FaceEmotion.TextKey"/> then Play) and an effect_ or ani_eff_ key's file
+    /// (<see cref="Ms2.Net.Replay.PcEffectKeys"/>). The field lists its idle bore's keys (ActionAnims.ActTextKeys): the first
+    /// bore otherwise reads, builds and voices Bore_A's emotion effect in its frame (the voice from the Emotion bank). Only
+    /// the own body's group: no other emotion group is listed.
+    /// </summary>
+    public void AddOwnBodyKeys(IEnumerable<string> keys, EmotionGroup group)
+    {
+        if (keys == null) return;
+        foreach (var key in keys)
+        {
+            if (string.IsNullOrEmpty(key)) continue;
+            if (key.Length > 4 && key.StartsWith("emo_", StringComparison.Ordinal))
+            {
+                if (group?.Find(key[4..]) is { } emotion)
+                    foreach (var file in emotion.Effects) AddFile(file, Ms2.Audio.SoundMusicEffectState.CasterMyPc);
+            }
+            else if (key.StartsWith(Ms2.Net.Replay.PcEffectKeys.EffectPrefix, StringComparison.Ordinal))
+                AddFile(key[Ms2.Net.Replay.PcEffectKeys.EffectPrefix.Length..], Ms2.Audio.SoundMusicEffectState.CasterMyPc);
+            else if (key.StartsWith(Ms2.Net.Replay.PcEffectKeys.KeptPrefix, StringComparison.Ordinal))
+                AddFile(key[Ms2.Net.Replay.PcEffectKeys.KeptPrefix.Length..], Ms2.Audio.SoundMusicEffectState.CasterMyPc);
+        }
+    }
+
+    /// <summary>
     /// A listed effect file and the work workers do for it before its steps, none of which makes an engine object but the
     /// decoded pixels (under <see cref="EngineCalls.Gate"/>): its parts' list (EffectTable takes its lock), then the scenes
     /// of its nif parts that neither this preload nor the model cache holds, read and parsed with their texture names looked

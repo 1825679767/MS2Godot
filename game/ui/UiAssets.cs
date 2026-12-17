@@ -500,7 +500,30 @@ public sealed class UiAssets
         internal bool Reading, Queued, Dropped;
         /// <summary>MS2_PERF: the atlases read on a reader and the ones of them a frame took.</summary>
         internal int Read, Taken;
+        /// <summary>Called on the main thread after a frame took one of them (read ahead or still queued), outside the
+        /// readers' lock: the owner waits for no frame before that.</summary>
+        internal Action OnTaken;
         internal AtlasReads(PackSet packs, string name) { Packs = packs; Name = name; }
+
+        /// <summary>Every one of them taken or let go: none is held or left to read.</summary>
+        internal bool AllGone
+        {
+            get { lock (readGate) { foreach (var r in Files) if (r.State != 3) return false; return true; } }
+        }
+
+        /// <summary>The ones read and taken so far, and the read ones held (decoded, waiting for a frame) with their bytes,
+        /// under the readers' lock: a reader changes them while frames go on.</summary>
+        internal (int Read, int Taken, int Held, long HeldBytes) Snapshot()
+        {
+            lock (readGate)
+            {
+                int held = 0;
+                long bytes = 0;
+                foreach (var r in Files)
+                    if (r.State == 2) { held++; bytes += r.Pixels?.Bytes.Count ?? 0; }
+                return (Read, Taken, held, bytes);
+            }
+        }
     }
 
     internal sealed class AtlasRead
@@ -641,6 +664,8 @@ public sealed class UiAssets
     /// </summary>
     AtlasCache.Pixels TakeAtlasRead(string file, ref double waitedMs, out bool named)
     {
+        AtlasReads owner;
+        AtlasCache.Pixels px = null;
         lock (readGate)
         {
             named = false;
@@ -649,7 +674,6 @@ public sealed class UiAssets
             long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
             while (r.State == 1) System.Threading.Monitor.Wait(readGate);
             waitedMs = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
-            AtlasCache.Pixels px = null;
             if (r.State == 2)
             {
                 px = r.Pixels;
@@ -660,8 +684,10 @@ public sealed class UiAssets
             r.State = 3;
             Forget(Packs, r);
             StartReads(r.Owner);
-            return px;
+            owner = r.Owner;
         }
+        owner.OnTaken?.Invoke();
+        return px;
     }
 
     /// <summary>

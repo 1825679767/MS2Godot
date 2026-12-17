@@ -20,7 +20,8 @@ public class PoolThreadEngineCallTests
     static readonly Site[] Reviewed =
     {
         new("audio/FieldAudio.cs", "SafeDecode.Try(clip, () => MpegStream.Open(clip.Mp3), out var failure)", "sink.Gate",
-            "DecodeSegmentInto, every music segment made ready (the cue's, the next one's, an outgoing voice's): MpegStream, MpegFrameRun, " +
+            "DecodeSegmentInto, every music segment made ready (the cue's, the next one's, an outgoing voice's): the bank payload " +
+            "read (SoundClip.Mp3, Fsb5.ReadPayload, a file read), MpegStream, MpegFrameRun, " +
             "SafeDecode and ToBytes are Ms2.Audio (no engine); the warnings and the stream builds run under sink.Gate while " +
             "sink.Closed is unset (closed on uncarried _ExitTree, DropCarriedMusic, and MusicCarrier._ExitTree); the segment goes to the main thread"),
         new("audio/FieldAudio.cs", "if (!System.Threading.Volatile.Read(ref poolClosed)) result = work();", null,
@@ -48,6 +49,17 @@ public class PoolThreadEngineCallTests
         new("audio/AmbientSounds.cs", "started.Enqueue(() => Start(sound, key, pcm))", null,
             "bytes only (EventLoopPcm, Ms2.Audio: no engine); the stream is built and the buffer returned on the main thread, or " +
             "returned here (EventLoopPcm.Release, no engine) when the field left while it decoded"),
+        new("flow/GameFlow.cs", "SoundLibrary.Shared(dir, voice).ReadAheadCueStart(login, token)", null,
+            "ReadAheadLoginBgm, the login music's first segment read ahead: the sound library (FevProject.Load, the table of " +
+            "libraries under its lock), the bank open and the payload read (SoundLibrary, Fsb5, under the library's gate and the " +
+            "clip's lock) are Ms2.Audio (no engine); without a table row the login field's cue (FieldAudio.FieldBgmById: " +
+            "FieldData and FieldBgmSpec, Ms2.Formats PackSet reads, no engine); the table cue, voice and read ahead's token are taken on " +
+            "the main thread first; the log lines go through EngineCalls"),
+        new("audio/FieldAudio.cs", "SoundLibrary.Shared(dir, voice).ReadAheadCueStart(cue, token)", null,
+            "ReadAheadFieldBgm, a field's music cue's first segment read ahead at its load start: the cue (FieldBgmCue: " +
+            "FieldData's shared index and FieldBgmSpec, Ms2.Formats PackSet reads, no engine), the sound library, the bank " +
+            "open and the payload read (Ms2.Audio, as ReadAheadLoginBgm's); the voice, the playing cue and the read ahead's token are " +
+            "taken on the main thread first; the log lines go through EngineCalls"),
         new("scripts/SetupScreen.cs", "UiCode.Build(data, progress)", null,
             "the setup build: UiGenerator, crossgen2, src tables; the folders are read on the main thread first (UiCode.RootPath, " +
             "Precompiled.AssemblyDirs) and its log lines go through EngineCalls (DataCache, UiCode, Precompiled.Compile too)"),
@@ -159,6 +171,12 @@ public class PoolThreadEngineCallTests
             "thread (TakePrefetched, ClipCache.Build)"),
         new("scripts/movement/ActionAnims.cs", ".ContinueWith(_ => Run(), TaskScheduler.Default)", null,
             "Prefetch's later batch for the same body, run after the one before it (the same Run as the Task.Run(Run) row)"),
+        new("scripts/movement/ActionAnims.cs", "Task.Run(ReadKeys)", null,
+            "ActTextKeys, the own body's idle bore text keys for the field's own preload: BodySequences.Entry (Ms2.Formats), the " +
+            "pack set's shared kfs (KfShare, under its own lock) or ModelBuilder.LoadKf on a miss (PackSet read, NifFile, " +
+            "KfAnimation: no engine) with the companion xml keys, an Interlocked count, and a new list of strings it returns"),
+        new("scripts/movement/ActionAnims.cs", ".ContinueWith(_ => ReadKeys(), TaskScheduler.Default)", null,
+            "ActTextKeys run after the body's queued prefetch (the same ReadKeys as the Task.Run(ReadKeys) row)"),
         new("net/EffectPreload.cs", "Task.Run(() => f.Parts = table.Get(f.Xml))", null,
             "an effect file's parts ahead of its preload steps: EffectTable.Get (Ms2.Formats under its own lock, no engine)"),
         new("net/EffectPreload.cs", "Task.Run(() => ParseScenes(f))", null,

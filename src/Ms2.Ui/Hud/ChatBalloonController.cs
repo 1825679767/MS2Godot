@@ -31,9 +31,14 @@ public sealed class ChatBalloonController : UiController
     protected override string EntityMethod => "createEntity";
     protected override bool IsDialog => false;          // a UIHudEntity (UIHeadUpDisplay)
     public override int LoadLayer => CommonDepth.ChatBalloon;   // LoadSwf(7) (uiservice.cpp:952)
+    // the first balloon shows a speaker's line during play: its clip and the plain skin its open() makes (a worn gem's skin and
+    // the dead one are the player's own, not read ahead)
+    public override IReadOnlyList<string> ReadAheadClasses => [EntityClass, PlainSkinClass];
 
     /// <summary>m_70: the movie class of each actor's clip.</summary>
     public const string EntityClass = "imageballoon_Ani";
+    /// <summary>The skin class open(obj) makes for an empty obj.skin (else "imageballoon_balloon_" + skin).</summary>
+    public const string PlainSkinClass = "imageballoon_balloon";
 
     /// <summary>What the balloon reads from an actor (PCBase / CNpc / PC / CubeSpawnObject).</summary>
     public sealed class Actor

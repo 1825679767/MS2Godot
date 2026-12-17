@@ -20,6 +20,13 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
     /// plays nowhere instead of reaching the freed players.</summary>
     public static FieldAudio Instance { get; private set; }
 
+    /// <summary>The music cue playing now, as a next field's load start sees it (<see cref="ReadAheadFieldBgm"/>): the
+    /// carried one between two fields' audio (<see cref="CarriedMusic"/>), else the open audio's while its music plays; 0 when
+    /// none plays. Stopped music (the launcher's, a field's StopMusic) leaves the session's music controller naming its last
+    /// cue, but that cue's next start reads its segment again. Main thread.</summary>
+    internal static int PlayingCue() =>
+        carriedMusic?.BgmCue ?? (Instance is { } i && IsInstanceValid(i) && i.MusicPlaying ? i.BgmCue : 0);
+
     public override void _EnterTree()
     {
         lock (poolGate) poolClosed = false;
@@ -132,6 +139,9 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
         public bool SelfLoop;
         public double Seconds;
         public int Rate, Channels;
+        /// <summary>When the pool thread made it ready (<see cref="System.Diagnostics.Stopwatch"/> ticks): a cue start's log
+        /// splits its delay into that pool work and the wait for the main thread's next frame.</summary>
+        public long ReadyTicks;
 
         /// <summary>Starts <paramref name="voice"/> on the segment from <paramref name="from"/> seconds.</summary>
         public void Play(MusicVoice voice, double from = 0)
@@ -631,7 +641,7 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
             ApplyGains(c);
             if (!selfLoop) Chain(c, inSlot);
             entry.Play(player);
-            GD.Print($"audio: bgm parked cue {cue.Id} seg {seg.Id} -> {entry.Clip.Name} ({entry.Seconds:F1} s, {entry.Rate} Hz, {entry.Channels} ch, loop={selfLoop}, xfade={crossfadeMs} ms, fading={isCrossfading}), playing={player.Playing}{StartDelay(promptUsec)}{StreamNote(entry)}");
+            GD.Print($"audio: bgm parked cue {cue.Id} seg {seg.Id} -> {entry.Clip.Name} ({entry.Seconds:F1} s, {entry.Rate} Hz, {entry.Channels} ch, loop={selfLoop}, xfade={crossfadeMs} ms, fading={isCrossfading}), playing={player.Playing}{StartDelay(promptUsec, entry)}{StreamNote(entry)}");
         }
 
         public void OnSegmentDecoded(int gen, MusicCue cue, MusicSegment seg, SegmentAudio entry, int crossfadeMs, ulong promptUsec)
@@ -1072,6 +1082,54 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
     public static int FieldBgmCue(PackSet packs, string xblockName) => FieldBgm(packs, xblockName).BgmId;
 
     /// <summary>
+    /// Reads the field's music cue's first segment ahead at the start of its load (<see cref="SoundLibrary.ReadAheadCueStart"/>),
+    /// for the cue start at the load's end (<see cref="Start"/>): that start's pool work read the payload (Tria 2.95 MB)
+    /// and could miss the load-end frame, and the music waited out the field's first frame. On a pool thread: the cue from
+    /// the fielddata entry (<see cref="FieldBgmCue"/>), the sound library, the bank open and the payload read. Nothing is
+    /// read when the field has no cue or its cue is the one playing (PlayMusic goes on with the same cue: no cue start).
+    /// The read ahead's token is taken here, on the main thread, before the pool work is queued
+    /// (<see cref="SoundLibrary.BeginReadAhead"/>): a cue start or a later load's read ahead before the pool work ran leaves
+    /// it nothing to keep. Returns the token (0 for none), for <see cref="DropReadAhead"/> when the load ends without its
+    /// cue start.
+    /// </summary>
+    public static long ReadAheadFieldBgm(string dataDir, PackSet packs, string fieldName)
+    {
+        if (string.IsNullOrEmpty(dataDir) || packs == null || string.IsNullOrEmpty(fieldName)) return 0;
+        var dir = System.IO.Path.Combine(dataDir, "Sound");
+        if (!System.IO.File.Exists(System.IO.Path.Combine(dir, "MS2Sound.fev"))) return 0;
+        int voice = GameOptions.Voice;
+        long token = SoundLibrary.BeginReadAhead();
+        int playing = PlayingCue();   // the carried music's (the last field's, the login's) or the open audio's
+        System.Threading.Tasks.Task.Run(() =>
+        {
+            try
+            {
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                int cue = FieldBgmCue(packs, fieldName);
+                if (cue == 0 || cue == playing) return;
+                SoundLibrary.Shared(dir, voice).ReadAheadCueStart(cue, token);
+                EngineCalls.Print($"audio: field music cue {cue} read ahead in {sw.ElapsedMilliseconds} ms");
+            }
+            catch (Exception ex) { EngineCalls.Warn("audio: field music read ahead: " + ex.Message); }   // the cue start reads it
+        });
+        return token;
+    }
+
+    /// <summary>The session's end (LiveSession's session reset, the flow's exit): a music read ahead not taken yet is not
+    /// kept for the next login's cue start, which reads its own.</summary>
+    public static void ResetSession()
+    {
+        SoundLibrary.DropReadAhead();
+    }
+
+    /// <summary>Drops the music read ahead of <paramref name="token"/> (<see cref="ReadAheadFieldBgm"/>) when it was not
+    /// taken or replaced yet: a load that ended without its cue start (freed while it loaded, or failed).</summary>
+    public static void DropReadAhead(long token)
+    {
+        if (token != 0) SoundLibrary.DropReadAhead(token);
+    }
+
+    /// <summary>
     /// PlayMusic(cue) with optional field parameter, following WorldService (@0x141bc7b80, worldservice_1.cpp:4866-4872)
     /// and CSoundEventMgr::PlayMusic (@0x14177c100, soundeventmgr.cpp:1151-1203). Decodes on a worker thread and plays the
     /// cue's segment graph (including bridge/intermission and intro-&gt;loop transitions). Returns false when the cue is unknown.
@@ -1331,7 +1389,9 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
         var cue = MusicState?.CurrentCue;
         var startSeg = MusicState?.CurrentSegment;
         if (cue == null || startSeg == null) return false;
-        var startClip = library.ResolveSegment(startSeg);
+        ulong promptUsec = Time.GetTicksUsec();
+        // the cue's other banks open on a pool thread: its later segments' resolves (the predecode) read no sample table
+        var startClip = library.ResolveCueStart(cue, startSeg);
         if (startClip == null)
         {
             // MusicState has already moved to the new cue; stop any previous cue's playback so stale audio does not linger.
@@ -1354,7 +1414,7 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
         (outgoingSegments, cueSegments) = (cueSegments, outgoingSegments);
         cueSegments.Clear();
 
-        DecodeAndPlaySegment(gen, cue, startSeg, startClip, cue.CrossfadeMs, promptUsec: Time.GetTicksUsec());
+        DecodeAndPlaySegment(gen, cue, startSeg, startClip, cue.CrossfadeMs, promptUsec: promptUsec);
         return true;
     }
 
@@ -1385,7 +1445,9 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
     /// Makes a music segment ready on a pool thread into <paramref name="sink"/>: a bank payload longer than
     /// <see cref="StreamOverSeconds"/> as its frames (<see cref="MpegStream.Open"/>: the frame offsets, no decode; the
     /// voice decodes as it plays), anything else decoded whole. Delivered on the main thread to whichever receiver
-    /// (<see cref="FieldAudio"/> or <see cref="MusicCarrier"/>) currently owns <paramref name="sink"/>.
+    /// (<see cref="FieldAudio"/> or <see cref="MusicCarrier"/>) currently owns <paramref name="sink"/>. The clip's payload is
+    /// read there too (<see cref="SoundClip.Mp3"/>, 0.7 to 4.5 MB; the login cue's and a field cue's start are read ahead,
+    /// <see cref="SoundLibrary.ReadAheadCueStart"/>).
     /// </summary>
     static void DecodeSegmentInto(MusicDecodeSink sink, SoundClip clip, bool selfLoop, Func<SegmentAudio, Action<IMusicReceiver>> onReady, Func<Action<IMusicReceiver>> onFail)
     {
@@ -1403,6 +1465,7 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
                         var entry = new SegmentAudio
                         {
                             Clip = clip, Mpeg = stream, SelfLoop = selfLoop, Seconds = stream.Seconds, Rate = stream.Rate, Channels = stream.Channels,
+                            ReadyTicks = System.Diagnostics.Stopwatch.GetTimestamp(),
                         };
                         sink.Ready.Enqueue(onReady(entry));
                     }
@@ -1437,6 +1500,7 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
                     var whole = new SegmentAudio
                     {
                         Clip = clip, Wav = Stream(rate, channels, data, selfLoop), SelfLoop = selfLoop, Seconds = seconds, Rate = rate, Channels = channels,
+                        ReadyTicks = System.Diagnostics.Stopwatch.GetTimestamp(),
                     };
                     sink.Ready.Enqueue(onReady(whole));
                 }
@@ -1519,14 +1583,20 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
         ApplyPlayerGains();
         if (!selfLoop) Chain(inSlot);
         entry.Play(player);
-        GD.Print($"audio: bgm cue {cue.Id} seg {seg.Id} -> {entry.Clip.Name} ({entry.Seconds:F1} s, {entry.Rate} Hz, {entry.Channels} ch, loop={selfLoop}, xfade={crossfadeMs} ms, fading={isCrossfading}), playing={player.Playing}{StartDelay(promptUsec)}{StreamNote(entry)}");
+        GD.Print($"audio: bgm cue {cue.Id} seg {seg.Id} -> {entry.Clip.Name} ({entry.Seconds:F1} s, {entry.Rate} Hz, {entry.Channels} ch, loop={selfLoop}, xfade={crossfadeMs} ms, fading={isCrossfading}), playing={player.Playing}{StartDelay(promptUsec, entry)}{StreamNote(entry)}");
     }
 
     static string StreamNote(SegmentAudio entry) => entry.Mpeg == null ? "" : ", from its frames";
 
-    /// <summary>", started N ms after the prompt" for a cue's first segment, else empty.</summary>
-    static string StartDelay(ulong promptUsec) =>
-        promptUsec == 0 ? "" : $", started {(Time.GetTicksUsec() - promptUsec) / 1000.0:F1} ms after the prompt";
+    /// <summary>How long after the cue's prompt its first segment was ready (the pool work: the payload read when it was
+    /// not read ahead, the frame scan or decode) and started (the next main-thread frame after that).</summary>
+    static string StartDelay(ulong promptUsec, SegmentAudio entry)
+    {
+        if (promptUsec == 0) return "";
+        double started = (Time.GetTicksUsec() - promptUsec) / 1000.0;
+        double ready = started - System.Diagnostics.Stopwatch.GetElapsedTime(entry.ReadyTicks).TotalMilliseconds;
+        return $", ready {ready:F1} and started {started:F1} ms after the prompt";
+    }
 
     void Chain(int slot)
     {

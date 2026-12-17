@@ -1066,6 +1066,14 @@ public abstract class UiController
     public virtual bool LoadSetsVisibility => true;
 
     /// <summary>
+    /// The classes of the clips a HUD movie makes when its first drawing comes on an event during play, not at its load (a
+    /// chat balloon over a speaker, a sale sign over a plot): the atlases those clips can draw are read ahead once the loading
+    /// screen is gone and kept until a frame takes each one, so that first show makes only the textures in its frame (the
+    /// host's read-ahead, MovieDialog). Null (the default) reads nothing ahead past the load's.
+    /// </summary>
+    public virtual IReadOnlyList<string> ReadAheadClasses => null;
+
+    /// <summary>
     /// What a subclass's vfunc_8(nVisible) does besides setting the entity's visibility, which the host calls after it set it
     /// (UIModalDialog takes and gives back the s_keyInput layers, <see cref="ModalDialogController"/>).
     /// </summary>
