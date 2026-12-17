@@ -136,7 +136,7 @@ public partial class PlayerLadderCheck : Node3D
         if (++frames < 5) return;
         if (frames == 5)
         {
-            try { Run(); Rope(); Tops(); Casts(); ClimbWall(); ClimbCastWall(); ClimbEdge(); ClimbCastDown(); ClimbCastDownHang(); FallStart(); FallTouchDown(); Portal(); CubeMode(); SwingJumpAsk(); }
+            try { Run(); Rope(); Tops(); Casts(); ClimbWall(); ClimbCastWall(); ClimbEdge(); ClimbCastDown(); ClimbCastDownHang(); FallStart(); FallTouchDown(); Portal(); CubeMode(); DeadNoTake(); SwingJumpAsk(); }
             catch (System.Exception e) { fails.Add($"{e.InnerException ?? e}"); }
             return;
         }
@@ -246,6 +246,77 @@ public partial class PlayerLadderCheck : Node3D
     }
 
     /// <summary>In cube mode PC::FUN_141659b80 (pc.cpp:3170-3171) finds no ladder or rope: neither is taken.</summary>
+    /// <summary>
+    /// A body added dead, held in StateFall with the dead flag, beside a ladder, a rope and a cube wall: the touchdown's
+    /// TryUseChairOrBed -> vfunc_59(StateLadder) (statefall.cpp:216) and the climb (statefall.cpp:188) are refused while dead
+    /// (PC::vfunc_124 in PC::vfunc_59, pc.cpp:1189-1205), so the body keeps its place, yaw and fall anim and holds no ladder.
+    /// </summary>
+    void DeadNoTake()
+    {
+        const BindingFlags F = BindingFlags.Instance | BindingFlags.NonPublic;
+        var ladderField = typeof(Player).GetField("ladder", F);
+        var yawField = typeof(Player).GetField("yawDeg", F);
+        var climb = typeof(Player).GetMethod("TryClimb", F);
+        var wallHitField = typeof(Player).GetField("wallHit", F);
+        string fallAnim = pc.Anims.Name(ActionAnims.Act.JumpFall);
+        void Dead(Vector3 at, float rotZ)
+        {
+            pc.DeadFlag = false;
+            pc.Input2 = Vector2.Zero;
+            pc.ResetMotion();
+            pc.GlobalPosition = at;
+            pc.SetRotZ(rotZ);
+            pc.DeadFlag = true;
+            pc.EnterAddedDead();
+        }
+        void Held(string what, Vector3 at, float yaw)
+        {
+            var now = pc.GlobalPosition;
+            Expect(pc.State == Player.MoveState.Fall && ladderField.GetValue(pc) == null && (float)yawField.GetValue(pc) == yaw
+                    && now.DistanceTo(at) < 0.01f && (fallAnim == null || pc.CurrentAnim == fallAnim),
+                $"dead, {what}: {pc.State} at {now} (was {at}), yaw {yawField.GetValue(pc)} (was {yaw}), ladder held {ladderField.GetValue(pc) != null}, anim {pc.CurrentAnim} (fall {fallAnim})");
+        }
+        foreach (bool rope in new[] { false, true })
+        {
+            string kind = rope ? "rope" : "ladder";
+            pc.Climbs = new Climbables();
+            pc.Climbs.All.Add(new Climbables.Climb { Name = kind, IsRope = rope, Position = Vector3.Zero, YawDeg = 0, Extrude = 0, Usable = true });
+            Dead(new Vector3(20, 40, 0), 90);
+            Steps(60);   // the drop onto the floor, then the touchdown frames beside it
+            var at = pc.GlobalPosition;
+            float yaw = (float)yawField.GetValue(pc);
+            Expect(at.Y < 5f, $"dead beside a {kind}: at {at} after 1 s, want on the floor");
+            Held($"touchdown beside a {kind}", at, yaw);
+            bool took = (bool)take.Invoke(pc, new object[] { 3 }) | (bool)takeRope.Invoke(pc, new object[] { 1 });
+            Expect(!took, $"dead beside a {kind}: a take returned true");
+            Held($"take beside a {kind}", at, yaw);
+        }
+        // the cube wall of ClimbWall, hit in the air facing it
+        pc.Climbs = new Climbables();
+        pc.Cubes = new CubeGrid();
+        for (int i = 0; i < WallCubes; i++)
+        {
+            var ms2 = CubeGrid.Ms2(new Vector3(WallAt.X, WallAt.Y + i * MoveConfig.CubeSize, WallAt.Z - 150));
+            pc.Cubes.Cells.AddMapCube(CubeGrid.Key(ms2), new System.Numerics.Vector3(ms2.X, ms2.Y, ms2.Z));
+        }
+        Dead(WallAt + new Vector3(0, 300, -40), 180);
+        Expect(pc.ClimbTargetAhead, "dead before the wall: no wall found ahead");
+        var air = pc.GlobalPosition;
+        float airYaw = (float)yawField.GetValue(pc);
+        wallHitField.SetValue(pc, true);
+        bool climbed = (bool)climb.Invoke(pc, null);
+        Expect(!climbed, "dead before the wall: the climb returned true");
+        Held("wall hit in the air", air, airYaw);
+        Steps(60);
+        Expect(pc.State == Player.MoveState.Fall && new Vector2(pc.GlobalPosition.X - air.X, pc.GlobalPosition.Z - air.Z).Length() < 0.01f,
+            $"dead before the wall: {pc.State} at {pc.GlobalPosition} after 1 s, want the fall straight down from {air}");
+        pc.DeadFlag = false;
+        for (int i = 0; i < 300 && pc.State != Player.MoveState.Idle; i++) Steps(1);
+        Expect(pc.State == Player.MoveState.Idle, $"dead flag cleared before the wall: {pc.State}, want Idle");
+        pc.Climbs = new Climbables();
+        pc.ResetMotion();
+    }
+
     void CubeMode()
     {
         pc.Craft.InCubeMode = true;

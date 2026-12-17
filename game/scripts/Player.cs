@@ -1466,8 +1466,9 @@ public partial class Player : CharacterBody3D
 
     bool TryLadder(int side)
     {
-        // PC::FUN_141659b80 (pc.cpp:3170-3171) finds no ladder or rope in cube mode
-        if (Mount != null || Craft.InCubeMode) return false;
+        // PC::FUN_141659b80 (pc.cpp:3170-3171) finds no ladder or rope in cube mode; a dead body takes none: the take's
+        // vfunc_59(StateLadder) is refused by PC::vfunc_124 (pc.cpp:1189-1205), so nothing here may move or turn it first
+        if (DeadFlag || Mount != null || Craft.InCubeMode) return false;
         var l = Climbs.Find(GlobalPosition, side);
         if (l == null) return false;
         Enter(MoveState.Ladder);

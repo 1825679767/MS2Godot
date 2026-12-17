@@ -33,7 +33,8 @@ public partial class Player
     /// <summary>PCBase::FUN_141678820 and PC::FUN_14165b500(1): a cube wall hit in the air, then the snap onto it.</summary>
     bool TryClimb()
     {
-        if (!CheckClimb || !wallHit || Mount != null || !SnapToWall()) return false;
+        // dead: StateFall::vfunc_8 runs no climb (FUN_1416788d0 refuses while IsDead, statefall.cpp:188), and the snap must not move the body
+        if (DeadFlag || !CheckClimb || !wallHit || Mount != null || !SnapToWall()) return false;
         climbSkill = ClimbSkillId; climbEp = 0;
         Enter(MoveState.Climb);
         ClimbEnter(ClimbSub.TakeUp);
