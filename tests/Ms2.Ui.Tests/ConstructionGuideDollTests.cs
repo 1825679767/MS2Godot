@@ -39,8 +39,15 @@ public class ConstructionGuideDollTests
                     $"{id} mode {mode}");
             if (!doll) { others++; continue; }
             dolls++;
-            // the doll's build data (InitFromItem): every doll item resolves
-            Assert.That(FittingDollStore.ResolveFromTables(t, id), Is.Not.Null, $"{id} doll data");
+            // the doll's build data (InitFromItem): every doll item resolves with a valid kfm asset in Resource/Model/Character
+            var meta = FittingDollStore.ResolveFromTables(t, id);
+            Assert.That(meta, Is.Not.Null, $"{id} doll data");
+            Assert.That(meta.Value.Asset, Is.Not.Empty, $"{id} doll asset");
+            string kfmEntry = $"fittingdoll/{meta.Value.Asset.ToLowerInvariant()}.kfm";
+            Assert.That(packs.Exists("Resource/Model/Character", kfmEntry), Is.True, $"{id} kfm {kfmEntry}");
+            var kfm = Ms2.Formats.Model.KfmFile.Load(packs, "Resource/Model/Character", kfmEntry);
+            string nifEntry = Ms2.Formats.Model.KfmFile.Resolve(kfmEntry, kfm.Nif);
+            Assert.That(packs.Exists("Resource/Model/Character", nifEntry), Is.True, $"{id} nif {nifEntry}");
         }
         TestContext.Out.WriteLine($"{DataSets.Name}: {dolls} fitting doll items, {others} other install items");
         Assert.That(dolls, Is.GreaterThan(0));

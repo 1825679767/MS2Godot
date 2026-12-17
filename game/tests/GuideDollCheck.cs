@@ -22,6 +22,7 @@ public partial class GuideDollCheck : Node3D
     {
         var packs = PackSet.Shared(Settings.DataDir);
         var builder = new ModelBuilder(ModelBuilder.SharedSpec(Settings.NifXml), packs);
+        var tables = Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage);
         var model = FittingDollLayer.BuildGuideDoll(builder, Doll);
         Expect(model != null, $"{Doll} has a guide doll");
         if (model != null)
@@ -30,8 +31,37 @@ public partial class GuideDollCheck : Node3D
             Expect(model.Position == Vector3.Zero, $"{Doll} doll at the origin (no hover)");
             int meshes = Meshes(model);
             Expect(meshes > 0, $"{Doll} doll body has meshes ({meshes})");
+            var meta = Ms2.Ui.Hud.FittingDollStore.ResolveFromTables(tables, Doll);
+            var visual = model.GetChildCount() > 0 ? model.GetChild(0) : null;
+            string wantKfm = $"fittingdoll/{meta!.Value.Asset.ToLowerInvariant()}.kfm";
+            string gotKfm = visual != null && visual.HasMeta("doll_kfm") ? (string)visual.GetMeta("doll_kfm") : "";
+            Expect(gotKfm == wantKfm, $"{Doll} doll uses kfm {wantKfm} (got '{gotKfm}')");
             model.Free();
         }
+        int animatedChecked = 0;
+        var seenAssets = new HashSet<string>(System.StringComparer.OrdinalIgnoreCase);
+        for (int id = 50000000; id < 51000000; id++)
+        {
+            var meta = Ms2.Ui.Hud.FittingDollStore.ResolveFromTables(tables, id);
+            if (meta == null || !seenAssets.Add(meta.Value.Asset)) continue;
+            var d = FittingDollLayer.BuildGuideDoll(builder, id);
+            Expect(d != null, $"{id} ({meta.Value.Asset}) builds");
+            if (d == null) continue;
+            var vis = d.GetChildCount() > 0 ? d.GetChild(0) : null;
+            string kfmEntry = $"fittingdoll/{meta.Value.Asset.ToLowerInvariant()}.kfm";
+            string got = vis != null && vis.HasMeta("doll_kfm") ? (string)vis.GetMeta("doll_kfm") : "";
+            Expect(got == kfmEntry, $"{id} uses kfm {kfmEntry} (got '{got}')");
+            var kfm = KfmFile.Load(packs, ModelBuilder.ModelArchive, kfmEntry);
+            if (kfm.Sequences.Count > 0)
+            {
+                animatedChecked++;
+                var ap = vis?.GetNodeOrNull<AnimationPlayer>("Model/AnimationPlayer");
+                Expect(ap != null && !string.IsNullOrEmpty(ap.Autoplay) && ap.HasAnimation(ap.Autoplay),
+                    $"{id} ({meta.Value.Asset}) plays kfm sequence (ap={ap != null}, autoplay='{ap?.Autoplay}')");
+            }
+            d.Free();
+        }
+        Expect(seenAssets.Count > 0, $"checked {seenAssets.Count} distinct doll assets ({animatedChecked} animated)");
         var none = FittingDollLayer.BuildGuideDoll(builder, NoData);
         Expect(none == null, "an item without data has no guide doll");
         none?.Free();

@@ -204,7 +204,7 @@ public class FittingDollDialogTests
         var store = new FittingDollStore
         {
             ResolveDollItem = id => id == 50100001
-                ? (1, true, new[] { 10200001 }, new SkinColor(new Rgba(0x33, 0x22, 0x11, 0), new Rgba(0x66, 0x55, 0x44, 0)))
+                ? (1, true, new[] { 10200001 }, new SkinColor(new Rgba(0x33, 0x22, 0x11, 0), new Rgba(0x66, 0x55, 0x44, 0)), "FittingDoll_F_Default01")
                 : null,
         };
         var events = new List<string>();

@@ -62,7 +62,7 @@ public partial class FaceRestViewsCheck : Node3D
         // the fitting doll layer on the scene: one doll per body gender, the face put on after the spawn
         var dolls = new FittingDollStore();
         var layer = new FittingDollLayer(this, builder, dolls);
-        dolls.ResolveDollItem = id => (id - 900000, false, Array.Empty<int>(), default);
+        dolls.ResolveDollItem = id => (id - 900000, false, Array.Empty<int>(), default, "");
         long nextDoll = 1;
 
         foreach (int gender in new[] { 0, 1 })

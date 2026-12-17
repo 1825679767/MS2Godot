@@ -21,6 +21,7 @@ public sealed class FittingDollEntity
     public int ItemId { get; init; }
     public bool Skin { get; init; }
     public int Gender { get; init; }
+    public string Asset { get; init; } = "";
     public Vector3 Position { get; init; }
     public Vector3 Rotation { get; init; }
     public int[] DefaultItems { get; init; } = Array.Empty<int>();
@@ -54,9 +55,9 @@ public sealed class FittingDollStore
     readonly Dictionary<long, FittingDollEntity> byUid = new();
     readonly Dictionary<int, FittingDollEntity> byObjectId = new();
 
-    /// <summary>Resolves doll metadata (gender, skin type, default items, skin colour pair) from a doll item id
+    /// <summary>Resolves doll metadata (gender, skin type, default items, skin colour pair, kfm asset name) from a doll item id
     /// (FittingDollPC::InitFromItem @0x14121bab0, fittingdollslot_1.cpp:258-289).</summary>
-    public Func<int, (int Gender, bool Skin, int[] DefaultItems, SkinColor SkinColor)?> ResolveDollItem;
+    public Func<int, (int Gender, bool Skin, int[] DefaultItems, SkinColor SkinColor, string Asset)?> ResolveDollItem;
 
     public event Action<FittingDollEntity> Spawned;
     public event Action<int, long> Removed;
@@ -78,7 +79,7 @@ public sealed class FittingDollStore
 
     /// <summary>Reads FittingDoll metadata from <see cref="GameTables"/> (ItemData.InstallObjCode -> ObjectData.Cube.Doll;
     /// fittingdollslot_1.cpp:270-288, :450-461).</summary>
-    public static (int Gender, bool Skin, int[] DefaultItems, SkinColor SkinColor)? ResolveFromTables(GameTables tables, int itemId)
+    public static (int Gender, bool Skin, int[] DefaultItems, SkinColor SkinColor, string Asset)? ResolveFromTables(GameTables tables, int itemId)
     {
         var item = tables?.Items.Get(itemId);
         if (item == null || item.InstallObjCode == 0) return null;
@@ -86,7 +87,7 @@ public sealed class FittingDollStore
         if (doll == null) return null;
         var c0 = doll.SkinColors[0] != 0 ? UserSkinColor.UnpackRgb(unchecked((int)doll.SkinColors[0])) : default;
         var c1 = doll.SkinColors[2] != 0 ? UserSkinColor.UnpackRgb(unchecked((int)doll.SkinColors[2])) : default;
-        return (doll.Gender, doll.Type != 0, doll.DefaultItems ?? Array.Empty<int>(), new SkinColor(c0, c1));
+        return (doll.Gender, doll.Type != 0, doll.DefaultItems ?? Array.Empty<int>(), new SkinColor(c0, c1), doll.Asset ?? "");
     }
 
     /// <summary>Applies an inbound <see cref="FittingDollMessage"/> (modes 0, 1, 6, 7, 8).</summary>
@@ -105,6 +106,7 @@ public sealed class FittingDollStore
                     ItemId = s.Field28,
                     Gender = meta?.Gender ?? 0,
                     Skin = meta?.Skin ?? false,
+                    Asset = meta?.Asset ?? "",
                     Position = s.Position,
                     Rotation = s.Rotation,
                     DefaultItems = meta?.DefaultItems ?? Array.Empty<int>(),

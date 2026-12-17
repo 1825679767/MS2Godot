@@ -19,7 +19,7 @@ public sealed partial class FittingDollLayer : Node3D
     readonly PackSet packs;
     readonly EquipApplier equip;
     readonly FittingDollStore store;
-    readonly Dictionary<int, ModelData> bodyModels = new();
+    readonly Dictionary<string, (ModelData Model, KfmFile Kfm, string KfmEntry)> bodyModels = new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<long, (Node3D Root, Node3D Visual)> spawned = new();
 
     public FittingDollLayer(Node parent, ModelBuilder builder, FittingDollStore store)
@@ -76,17 +76,76 @@ public sealed partial class FittingDollLayer : Node3D
         return PcItemUse.WornRule.Of(LiveSession.ItemDataOf, () => pc);
     }
 
-    /// <summary>The dressed body of a doll (InitFromItem's gender, default items and skin colours, fittingdollslot_1.cpp:258-288):
-    /// the gender's body nif, the visual equips, the face item's rest face (FUN_14166f380). <paramref name="bodyModels"/> keeps
-    /// each gender's body model.</summary>
+    /// <summary>Resolves a fitting doll asset name (FittingDollPC::InitFromItem "urn:gamebryo-animation:" + m_strAsset,
+    /// fittingdollslot_1.cpp:274-276) to its kfm entry in <see cref="ModelBuilder.ModelArchive"/>, or null when absent.</summary>
+    public static string ResolveKfmEntry(PackSet packs, string asset)
+    {
+        if (packs == null || string.IsNullOrWhiteSpace(asset)) return null;
+        string norm = asset.Trim();
+        if (norm.StartsWith("urn:gamebryo-animation:", StringComparison.OrdinalIgnoreCase))
+            norm = norm["urn:gamebryo-animation:".Length..];
+        else if (norm.StartsWith("urn:", StringComparison.OrdinalIgnoreCase))
+            norm = norm["urn:".Length..];
+        norm = norm.Replace('\\', '/').TrimStart('/').ToLowerInvariant();
+        if (norm.Length == 0) return null;
+        if (!norm.EndsWith(".kfm", StringComparison.Ordinal)) norm += ".kfm";
+        if (packs.Exists(ModelBuilder.ModelArchive, norm)) return norm;
+        if (!norm.Contains('/') && packs.Exists(ModelBuilder.ModelArchive, "fittingdoll/" + norm))
+            return "fittingdoll/" + norm;
+        string suffix = "/" + norm;
+        foreach (string e in packs.List(ModelBuilder.ModelArchive))
+            if (e.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) return e;
+        return null;
+    }
+
+    /// <summary>The dressed body of a doll (InitFromItem's gender, asset kfm, default items and skin colours,
+    /// fittingdollslot_1.cpp:258-288): loads the doll asset's kfm (falling back to the gender's body nif when no asset is given),
+    /// attaches its idle sequence when the kfm carries animations, dresses the visual equips, and attaches the face item's rest
+    /// face (FUN_14166f380).</summary>
     public static Node3D BuildBody(ModelBuilder builder, PackSet packs, EquipApplier equip, Dictionary<int, ModelData> bodyModels,
         FittingDollEntity doll)
     {
+        var keyed = new Dictionary<string, (ModelData Model, KfmFile Kfm, string KfmEntry)>(StringComparer.OrdinalIgnoreCase);
+        int gender = doll.Gender == 0 ? 0 : 1;
+        if (string.IsNullOrWhiteSpace(doll.Asset) && bodyModels != null && bodyModels.TryGetValue(gender, out var cached))
+            keyed[gender == 0 ? "male/m_body.nif" : "female/f_body.nif"] = (cached, null, null);
+        var visual = BuildBody(builder, packs, equip, keyed, doll);
+        if (string.IsNullOrWhiteSpace(doll.Asset) && bodyModels != null && !bodyModels.ContainsKey(gender)
+            && keyed.TryGetValue(gender == 0 ? "male/m_body.nif" : "female/f_body.nif", out var built))
+            bodyModels[gender] = built.Model;
+        return visual;
+    }
+
+    /// <summary>The dressed body of a doll (InitFromItem's gender, asset kfm, default items and skin colours,
+    /// fittingdollslot_1.cpp:258-288). <paramref name="bodyModels"/> caches loaded doll models by kfm or fallback nif entry.</summary>
+    public static Node3D BuildBody(ModelBuilder builder, PackSet packs, EquipApplier equip,
+        Dictionary<string, (ModelData Model, KfmFile Kfm, string KfmEntry)> bodyModels, FittingDollEntity doll)
+    {
         int gender = doll.Gender == 0 ? 0 : 1;
         string dir = gender == 0 ? "male" : "female";
-        if (!bodyModels.TryGetValue(gender, out var md))
-            bodyModels[gender] = md = builder.LoadModel($"{dir}/{(gender == 0 ? "m_body.nif" : "f_body.nif")}");
+        string kfmEntry = ResolveKfmEntry(packs, doll.Asset);
+        string key = kfmEntry ?? $"{dir}/{(gender == 0 ? "m_body.nif" : "f_body.nif")}";
+        if (!bodyModels.TryGetValue(key, out var loaded))
+        {
+            if (kfmEntry != null)
+            {
+                var kfm = KfmFile.Load(packs, ModelBuilder.ModelArchive, kfmEntry);
+                string nifEntry = KfmFile.Resolve(kfmEntry, kfm.Nif);
+                loaded = (builder.LoadModel(nifEntry), kfm, kfmEntry);
+            }
+            else
+            {
+                loaded = (builder.LoadModel(key), null, null);
+            }
+            bodyModels[key] = loaded;
+        }
+        var md = loaded.Model;
         var visual = builder.Build(md, gender == 0 ? "Male" : "Female");
+        if (loaded.KfmEntry != null)
+        {
+            visual.SetMeta("doll_kfm", loaded.KfmEntry);
+            AttachDollIdle(visual, builder, md, loaded.Kfm, loaded.KfmEntry);
+        }
         var tables = Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage);
         var slots = new BeautyItemSlots(tables.Items.Get, tables.ItemModels.Get);
         var items = doll.VisualEquips(slots.SlotOfId);
@@ -99,23 +158,39 @@ public sealed partial class FittingDollLayer : Node3D
         return visual;
     }
 
+    static void AttachDollIdle(Node3D visual, ModelBuilder builder, ModelData md, KfmFile kfm, string kfmEntry)
+    {
+        if (kfm == null || kfm.Sequences.Count == 0) return;
+        var seq = kfm.ByName("Idle_A") ?? kfm.Sequences[0];
+        if (seq == null || string.IsNullOrEmpty(seq.KfPath)) return;
+        string kfEntry = KfmFile.Resolve(kfmEntry, seq.KfPath);
+        if (string.IsNullOrEmpty(kfEntry) || !builder.HasKf(kfEntry)) return;
+        var anim = visual.GetNodeOrNull<AnimationPlayer>("Model/AnimationPlayer");
+        var lib = anim?.GetAnimationLibrary("");
+        if (lib == null) return;
+        string clipName = string.IsNullOrEmpty(seq.Name) ? "idle" : seq.Name;
+        var clip = ModelBuilder.BuildAnimation(builder.LoadKf(kfEntry, seq.Name), md);
+        if (!lib.HasAnimation(clipName)) lib.AddAnimation(clipName, clip);
+        anim.Autoplay = clipName;
+        anim.AssignedAnimation = clipName;
+    }
+
     /// <summary>
     /// A construction guide's doll (CFittingDollCubeGuide::CreateDoll(1, guide id, item), cubecraft_3.cpp:274-277, through
-    /// GetOrCreateDoll and InitFromItem, fittingdollslot_1.cpp:160-196, :258-288): the item's doll with its default items and
-    /// nothing worn, at the origin (the guide never sets its position: vfunc_2 and the +10 Z hover of vfunc_19 are not called,
-    /// cubecraft_1.cpp:611-616). Null for an item without doll data or when the body cannot be built.
-    /// STILL-OPEN: the client's doll model is the doll asset's kfm (InitFromItem's "urn:gamebryo-animation:" + m_strAsset);
-    /// here, as for the field's dolls, the gender's body nif.
+    /// GetOrCreateDoll and InitFromItem, fittingdollslot_1.cpp:160-196, :258-288): the item's doll asset kfm with its default
+    /// items and nothing worn, at the origin (the guide never sets its position: vfunc_2 and the +10 Z hover of vfunc_19 are not
+    /// called, cubecraft_1.cpp:611-616). Null for an item without doll data or when the body cannot be built.
     /// </summary>
     public static Node3D BuildGuideDoll(ModelBuilder builder, int itemId)
     {
         var packs = PackSet.Shared(Settings.DataDir);
         var tables = Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage);
         if (builder == null || FittingDollStore.ResolveFromTables(tables, itemId) is not { } meta) return null;
-        var doll = new FittingDollEntity { ItemId = itemId, Gender = meta.Gender, Skin = meta.Skin, DefaultItems = meta.DefaultItems, SkinColor = meta.SkinColor };
+        var doll = new FittingDollEntity { ItemId = itemId, Gender = meta.Gender, Skin = meta.Skin, Asset = meta.Asset, DefaultItems = meta.DefaultItems, SkinColor = meta.SkinColor };
         try
         {
-            var visual = BuildBody(builder, packs, new EquipApplier(packs, builder) { Palettes = ColorPalettes.Of(packs) }, new Dictionary<int, ModelData>(), doll);
+            var visual = BuildBody(builder, packs, new EquipApplier(packs, builder) { Palettes = ColorPalettes.Of(packs) },
+                new Dictionary<string, (ModelData Model, KfmFile Kfm, string KfmEntry)>(StringComparer.OrdinalIgnoreCase), doll);
             var root = new Node3D { Name = "GuideDoll" };
             root.AddChild(visual);
             return root;
