@@ -24,7 +24,11 @@ namespace Ms2Godot.Tests;
 ///   has no StateCrawl (ridee.cpp:365-374); the mounted walk keeps moving at the ride speed;
 /// - the crawl polls no sequence skill (StateCrawl::vfunc_8 calls State::vfunc_8 only, state.cpp:1678-1693) and a sequence
 ///   that does start (a bag item's cast) leaves the crawl with its exit (StateCrawl::vfunc_5, state.cpp:1650-1656);
-/// - getting on a mount while crawling leaves the crawl before the ride (its exit's run speed does not replace the ride speed).
+/// - getting on a mount while crawling leaves the crawl before the ride (its exit's run speed does not replace the ride speed);
+/// - the reset paths leave a crawl through its exit (the crawl sub, the run speed, StateCrawl::vfunc_5), the crawl key still
+///   held: a portal warp (MyPC::FUN_141528e50 -> StateFall, mypc.cpp:2747), a same-field reset (ResetMotion -> StateIdle), a
+///   death (StateDead) and the revival after it (StateRevival), and a window focus loss (g_bAppActive 0: the key reads are
+///   off, so the crawl key is up and the crawl stands, state.cpp:1687-1688). A field change and a relog build a new Player.
 /// Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class PlayerCrawlCheck : Node3D
@@ -216,10 +220,82 @@ public partial class PlayerCrawlCheck : Node3D
         Steps(10);
     }
 
+    /// <summary>Crawls a little and lies still, the crawl key held: the still sub and the crawl's own speed.</summary>
+    void LieStill(string what)
+    {
+        Steps(30);
+        Key(Godot.Key.Period, true);
+        Key(Godot.Key.Up, true);
+        Steps(30);
+        Key(Godot.Key.Up, false);
+        Steps(5);
+        Expect(pc.State == Player.MoveState.Crawl && pc.CrawlSub == Player.CrawlStillSub && !Mathf.IsEqualApprox(BaseSpeed, MoveConfig.RunSpeed),
+            $"lying still before {what}: {pc.State} sub {pc.CrawlSub:x} speed {BaseSpeed}");
+    }
+
+    /// <summary>The crawl was left through StateCrawl::vfunc_5: not crawling, the crawl sub, the run speed.</summary>
+    void Left(string what)
+    {
+        Expect(pc.State != Player.MoveState.Crawl && pc.CrawlSub == Player.CrawlMoveSub && Mathf.IsEqualApprox(BaseSpeed, MoveConfig.RunSpeed),
+            $"{what} with the crawl key held: {pc.State} sub {pc.CrawlSub:x} speed {BaseSpeed}");
+    }
+
+    void StandUp()
+    {
+        Key(Godot.Key.Period, false);
+        Key(Godot.Key.Up, false);
+        Steps(120);
+    }
+
+    void Warp()
+    {
+        LieStill("a portal warp");
+        pc.ServerMoveByPortal(new Vector3(100, 0, 5), 0f);   // field (x, y, z): 5 above the floor
+        Steps(1);
+        Left("a portal warp");
+        StandUp();
+    }
+
+    void SameFieldReset()
+    {
+        LieStill("a same-field reset");
+        pc.ResetMotion();
+        Left("a same-field reset");
+        Expect(pc.State == Player.MoveState.Idle, $"a same-field reset: {pc.State}");
+        StandUp();
+    }
+
+    void DeathAndRevival()
+    {
+        LieStill("a death");
+        pc.EnterDead(false, 1);
+        Left("a death");
+        Steps(10);
+        Expect(pc.State == Player.MoveState.Dead, $"dead with the crawl key held: {pc.State}");
+        pc.EnterRevival();
+        Left("a revival");
+        StandUp();
+        Expect(pc.State == Player.MoveState.Idle, $"after the revival: {pc.State}");
+    }
+
+    void FocusLoss()
+    {
+        LieStill("a focus loss");
+        MoveInput.WindowFocused = false;
+        try
+        {
+            Steps(3);
+            Left("a focus loss");
+            Expect(pc.State == Player.MoveState.Idle, $"a focus loss: {pc.State}");
+        }
+        finally { MoveInput.WindowFocused = true; }
+        StandUp();
+    }
+
     public override void _Process(double delta)
     {
         if (++frames != 5) return;
-        try { FromIdle(); FromWalk(); SyncsStillSub(); Casts(); Mounted(); RideOnWhileCrawling(); }
+        try { FromIdle(); FromWalk(); SyncsStillSub(); Casts(); Mounted(); RideOnWhileCrawling(); Warp(); SameFieldReset(); DeathAndRevival(); FocusLoss(); }
         catch (System.Exception e) { fails.Add($"{e.InnerException ?? e}"); }
         Key(Godot.Key.Period, false);
         Key(Godot.Key.Up, false);
