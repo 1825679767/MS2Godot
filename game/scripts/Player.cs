@@ -892,7 +892,7 @@ public partial class Player : CharacterBody3D
             Integrate(dt, skill ? SkillMotionMove(skillInput, dt) : glideMoves ? glideMove : Vector3.Zero,
                 skill ? SkillIgnoreGroups : glideMoves ? GlideIgnoreGroups : 0);
             // a moveType 2 / 3 skill's input move is a second vfunc_68 (stateskill.cpp:2866-2874, bNoVelocity 0)
-            if (skill && skillInputMoves) Integrate(dt, skillInputStep, SkillIgnoreGroups, inputPass: true);
+            if (skill && skillInputMoves) IntegrateStep(dt, skillInputStep, SkillIgnoreGroups, inputPass: true);
             if (State == MoveState.Dash) DashAfterMove(before, dt);
             else if (glideMoves) GlideAfterMove();
         }
@@ -1162,10 +1162,15 @@ public partial class Player : CharacterBody3D
 
     /// <summary>The frame's controller move (PCBase::vfunc_68); <paramref name="skillMove"/> is the own cast's motion
     /// (<see cref="SkillMotionMove"/>), added to the sweep, and <paramref name="exclude"/> the groups the move leaves out
-    /// (vfunc_68's nFlags: the skill motion's ignoreCollisionGroups, <see cref="SkillIgnoreGroups"/>). <paramref name="inputPass"/> is a moveType 2 / 3 skill's second
-    /// call (stateskill.cpp:2866-2874): bNoVelocity 0 whatever the motion's type, so it runs its own controller step
-    /// (gravity, jump clock, drift in the air) and force push, and its bMoved joins the first's (m_bMoved |=, :2873).</summary>
-    void Integrate(float dt, Vector3 skillMove, uint exclude = 0, bool inputPass = false)
+    /// (vfunc_68's nFlags: the skill motion's ignoreCollisionGroups, <see cref="SkillIgnoreGroups"/>). A moveType 2 / 3 skill's
+    /// second call (stateskill.cpp:2866-2874) is <see cref="IntegrateStep"/> with inputPass; this three-argument form stays
+    /// the one the headless checks bind by reflection.</summary>
+    void Integrate(float dt, Vector3 skillMove, uint exclude = 0) => IntegrateStep(dt, skillMove, exclude, inputPass: false);
+
+    /// <summary><see cref="Integrate"/>'s body; <paramref name="inputPass"/> is a moveType 2 / 3 skill's second vfunc_68
+    /// (stateskill.cpp:2866-2874): bNoVelocity 0 whatever the motion's type, so it runs its own controller step (gravity,
+    /// jump clock, drift in the air) and force push, and its bMoved joins the first's (m_bMoved |=, :2873).</summary>
+    void IntegrateStep(float dt, Vector3 skillMove, uint exclude, bool inputPass)
     {
         var v = new Vector3(kVel.X, 0, kVel.Z);
         if (State is MoveState.Idle or MoveState.Land or MoveState.Dead or MoveState.Hit or MoveState.FallDamage or MoveState.WaitingSelect) v = Vector3.Zero;
