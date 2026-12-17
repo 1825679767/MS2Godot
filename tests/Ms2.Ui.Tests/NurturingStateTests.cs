@@ -249,5 +249,14 @@ public class NurturingFeedItemTests
         // Per-frame zero allocation guard
         _ = NurturingState.HasUsableFeedItem(validBag, table, selfChar, now);
         Assert.That(Alloc.Least(() => { for (int i = 0; i < 100; i++) _ = NurturingState.HasUsableFeedItem(validBag, table, selfChar, now); }), Is.Zero, "HasUsableFeedItem runs from PollNurturing and must not allocate");
+
+        // PcItemUse.Pc forwarding (CNurturingCubeObject::FUN_14122bda0 -> GetItemCountByTag -> PC::CanUseItem) with 0 B alloc guard
+        var layer2Bag = BagWith(new EquipItem { Id = feedId, Uid = 5, InventorySlot = 0, Amount = 5, Rarity = 1, ExpiryTime = now + 3600, Variant = 2 });
+        var pc = new Ms2.Ui.Hud.PcItemUse.Pc { CharacterId = selfChar, ServerTime = () => now, LayerActive = false };
+        Assert.That(NurturingState.HasUsableFeedItem(layer2Bag, table, selfChar, now), Is.False, "layer-2 feed item refused when pc is null");
+        Assert.That(NurturingState.HasUsableFeedItem(layer2Bag, table, selfChar, now, pc), Is.False, "layer-2 feed item refused when pc.LayerActive is false");
+        pc.LayerActive = true;
+        Assert.That(NurturingState.HasUsableFeedItem(layer2Bag, table, selfChar, now, pc), Is.True, "layer-2 feed item allowed when pc.LayerActive is true");
+        Assert.That(Alloc.Least(() => { for (int i = 0; i < 100; i++) _ = NurturingState.HasUsableFeedItem(layer2Bag, table, selfChar, now, pc); }), Is.Zero, "HasUsableFeedItem with Pc must not allocate");
     }
 }
