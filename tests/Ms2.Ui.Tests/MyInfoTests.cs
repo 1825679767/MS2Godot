@@ -525,6 +525,8 @@ public partial class MyInfoTests
         {
             Assert.That(labels0, Is.EqualTo(9));
             Assert.That(Cell(0, 8, "m_statName"), Is.EqualTo(c.Model.Tables.Common("s_pc_info_name_shield")));
+            // BuildShieldRow (uipcinfodialog.cpp:1741-1762): StringFormat("{0}", 0) without a shield source
+            Assert.That(Cell(0, 8, "m_statValue"), Is.EqualTo("0"));
         }
         else
         {
@@ -533,6 +535,20 @@ public partial class MyInfoTests
             Assert.That(Cell(0, 7, "m_statName"), Is.EqualTo(c.Model.Tables.StatName(14)));
         }
         Assert.That(Cell(2, 0, "m_statValue"), Is.EqualTo("41"), "defense");
+    }
+
+    [Test]
+    [GameData]
+    public void TheShieldRowShowsTheLocalPlayersShieldTotal()
+    {
+        if (!UiDataRows.IsKr(Packs())) Assert.Ignore("GMS2 has no shield row (no s_pc_info_name_shield)");
+        long shield = 1234;
+        var (h, c, _, errors) = Load(x => x.Shield = () => shield);
+        h.Invoke(h.Entity, "onDetailInfo", new object[] { null });
+        for (int i = 0; i < 3; i++) { h.Player.Tick(); c.Process(1000 + i * 16); }
+        Assert.That(errors, Is.Empty);
+        var label = h.Invoke(h.Invoke(h.Child("m_statLabelManager"), "getChildAt", 0), "getChildAt", 9);
+        Assert.That(Rt.ToString(h.Get(h.Get(label, "m_statValue"), "text")), Is.EqualTo("1234"));
     }
 
     [Test]

@@ -378,6 +378,16 @@ public sealed class AdditionalBuffList
     /// <summary>GetShield (@0x140972690): m_spShield, the last added effect whose shield has a uiType; cleared when it goes.</summary>
     public AdditionalBuff ShieldBuff { get; private set; }
 
+    /// <summary>AdditionalCliList::GetTotalShieldValue (@0x1409708a0, additionalcli_2.cpp:521-534): the shield values of the
+    /// enabled effects with a shield.</summary>
+    public long TotalShieldValue()
+    {
+        long sum = 0;
+        foreach (var b in map.Values)
+            if (b.Shield != 0 && b.Enabled != 0) sum += b.Shield;
+        return sum;
+    }
+
     /// <param name="levelOf">SkillDataTableCli::FUN_140aafef0: the effect level, null when unknown.</param>
     public AdditionalBuffList(Func<uint, ushort, AdditionalLevelData> levelOf) => this.levelOf = levelOf;
 

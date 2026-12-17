@@ -5387,6 +5387,7 @@ public partial class HudScene : Node, IUiStageHost
             PreviewItem = item => OpenItemPreview(item, 0),
             SymbolId = () => me.Insignia, GmGrade = () => me.User?.GmGrade ?? 0,
             AchieveTally = () => live?.AchieveSum ?? 0,   // the fixture: an empty trophy book
+            Shield = () => ownBuffs?.TotalShieldValue() ?? 0,   // BuildShieldRow: the local player's AdditionalCliList
             SymbolPlayer = () => live?.SymbolPlayer(),
             LocalPlayerDead = () => me.Dead,              // PCBase::IsDead (FieldAddUser, UserState 12 / DeadUser, Revival)
             InBattle = () => live?.SelfInBattle ?? false,

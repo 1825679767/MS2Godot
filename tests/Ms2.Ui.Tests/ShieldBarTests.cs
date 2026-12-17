@@ -205,4 +205,21 @@ public class ShieldBarTests
         Assert.That(e.Opens, Is.EqualTo(2));
         Assert.That(g.H.RT.Errors, Is.Empty);
     }
+
+    [Test]
+    public void TheTotalShieldValueSumsTheEnabledShields()
+    {
+        // AdditionalCliList::GetTotalShieldValue (additionalcli_2.cpp:521-534): skips a zero shield and a disabled effect
+        var list = new AdditionalBuffList(Level);
+        Assert.That(list.TotalShieldValue(), Is.EqualTo(0));
+        list.Apply(Add(10, FlatShield, 1000));
+        list.Apply(Add(11, ShareShield, 300));
+        list.Apply(Add(12, Plain, 0));
+        list.Apply(new BuffPacket(BuffPacket.Add, 5, 13, 5, 0, new BuffState(0, 0, FlatShield, 1, 1, 0), 700L));
+        Assert.That(list.TotalShieldValue(), Is.EqualTo(1300));
+        list.Apply(Value(10, 400));
+        Assert.That(list.TotalShieldValue(), Is.EqualTo(700));
+        list.Apply(Remove(11));
+        Assert.That(list.TotalShieldValue(), Is.EqualTo(400));
+    }
 }
