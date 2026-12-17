@@ -720,6 +720,26 @@ public static class Settings
         return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("ui", "original_reward_toasts") ? Source.LocalCfg : Source.Player;
     }
 
+    /// <summary>
+    /// World map zoom animation: a wheel notch, key or button step glides to the next zoom level over a short ease-out
+    /// instead of jumping there in one frame. On by default; <c>MS2_WORLD_MAP_ZOOM_GLIDE=0</c>, or
+    /// <c>[ui] world_map_zoom_glide=false</c> in <c>res://local.cfg</c> or <c>user://settings.cfg</c>, turns it off.
+    /// </summary>
+    public static bool WorldMapZoomGlide
+    {
+        get => worldMapZoomGlide ??= Flag("MS2_WORLD_MAP_ZOOM_GLIDE", "ui", "world_map_zoom_glide", true);
+        set => worldMapZoomGlide = value;
+    }
+    static bool? worldMapZoomGlide;
+
+    /// <summary>Where <see cref="WorldMapZoomGlide"/> comes from: MS2_WORLD_MAP_ZOOM_GLIDE env, res://local.cfg [ui], or player.</summary>
+    public static Source SourceOfWorldMapZoomGlide()
+    {
+        if (!string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("MS2_WORLD_MAP_ZOOM_GLIDE"))) return Source.Environment;
+        var local = new ConfigFile();
+        return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("ui", "world_map_zoom_glide") ? Source.LocalCfg : Source.Player;
+    }
+
     /// <summary>Where <see cref="RememberUtilityPanels"/> comes from: MS2_REMEMBER_UTILITY_PANELS env, res://local.cfg [ui], or player.</summary>
     public static Source SourceOfRememberUtilityPanels()
     {
@@ -727,6 +747,11 @@ public static class Settings
         var local = new ConfigFile();
         return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("ui", "remember_utility_panels") ? Source.LocalCfg : Source.Player;
     }
+
+    /// <summary>Raised when <see cref="WorldMapZoomGlide"/> is read again from disk (a settings import), so the world map
+    /// follows at once: an open glide ends when it turns off, and the next open reads the new value.</summary>
+    public static event System.Action WorldMapZoomGlideChanged;
+    internal static void NotifyWorldMapZoomGlideChanged() => WorldMapZoomGlideChanged?.Invoke();
 
     /// <summary>Raised when a minimap QoL option changes so an open minimap updates live.</summary>
     public static event System.Action MinimapOptionsChanged;
@@ -1469,6 +1494,7 @@ public static class Settings
         windowAnimation = null;
         uiScrollSpeed = null;
         originalRewardToasts = null;
+        worldMapZoomGlide = null;
         tts = null;
         ttsNotices = null;
         ttsChat = null;
@@ -1525,6 +1551,7 @@ public static class Settings
         NotifyChatOptionsChanged();
         NotifyCombatOptionsChanged();
         NotifyMinimapOptionsChanged();
+        NotifyWorldMapZoomGlideChanged();
         global::Ms2Godot.DiscordPresence.ApplySettings();
     }
 

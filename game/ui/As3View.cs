@@ -37,6 +37,34 @@ public partial class As3View : Node2D
     AsTextField selField;                                     // the field whose selection was last shown (ShowSelection)
     FieldText selContent;
     readonly FieldText.Pool textPool = new();                 // the text nodes of fields that left the view (FieldText.Release)
+    readonly List<AsDisplayObject> scaleHeld = new(4);        // HoldScale: objects whose matrix change does not walk their subtree
+    readonly List<AsDisplayObject> scaleDeferred = new(4);    // the held objects a sync found marked deep (ReleaseScale marks them again)
+
+    /// <summary>
+    /// Holds the text under <paramref name="o"/> at its current screen scale: while held, a change of <paramref name="o"/>'s
+    /// matrix moves its node only, so what is under it (labels, shapes) is drawn scaled by the transform and is not laid out
+    /// again at each scale between. <see cref="ReleaseScale"/> then walks it once at the scale it ends at. The world map's
+    /// zoom glide holds its layers for the frames between two steps. A view no one holds syncs as before.
+    /// </summary>
+    public void HoldScale(AsDisplayObject o)
+    {
+        if (o != null && !scaleHeld.Contains(o)) scaleHeld.Add(o);
+    }
+
+    /// <summary>Ends every <see cref="HoldScale"/>: each held object a sync passed over is marked deep, so the next sync walks
+    /// its subtree once at the scale it is at now.</summary>
+    public void ReleaseScale()
+    {
+        scaleHeld.Clear();
+        foreach (var o in scaleDeferred) o.MarkChanged(true);
+        scaleDeferred.Clear();
+    }
+
+    /// <summary>Whether a <see cref="HoldScale"/> is on (tests).</summary>
+    public bool ScaleHeld => scaleHeld.Count > 0;
+
+    /// <summary>The held objects whose subtree walk waits for <see cref="ReleaseScale"/> (tests).</summary>
+    public int ScaleDeferred => scaleDeferred.Count;
 
     public override void _Notification(int what)
     {
@@ -66,6 +94,8 @@ public partial class As3View : Node2D
                 retestMarks = Player.RT.DisplayMarks; retestOther = Player.RT.HitMarks; retestMoves = moves;
                 Player.MouseRetest(covered: true);
             }
+            // a hidden view holds no text: the held layers lay out once at the scale they have when it shows again
+            if (scaleHeld.Count > 0 || scaleDeferred.Count > 0) ReleaseScale();
         }
         else if (what == NotificationWMMouseExit)
         {
@@ -699,6 +729,12 @@ public partial class As3View : Node2D
         bool shown = !fresh && ((Entry)o.Tag).Deferred;
         bool self = deep || fresh || shown || o.ChangedSelf;
         bool kidsDeep = deep || fresh || shown || o.ChangedDeep;
+        // a held object's own mark (HoldScale): its matrix moves its node; the subtree is walked at ReleaseScale
+        if (kidsDeep && !deep && !fresh && !shown && scaleHeld.Count > 0 && scaleHeld.Contains(o))
+        {
+            kidsDeep = false;
+            if (!scaleDeferred.Contains(o)) scaleDeferred.Add(o);
+        }
         o.ClearMarks();
         blend = BlendFor(o.Blend) ?? blend;
         if (fresh)
@@ -821,6 +857,8 @@ public partial class As3View : Node2D
     /// </summary>
     void Check()
     {
+        // a held subtree is left at its scale until ReleaseScale by design: the check runs on the syncs after it
+        if (scaleHeld.Count > 0) return;
         checking = true;
         try
         {
@@ -1303,6 +1341,9 @@ public partial class As3View : Node2D
         ClearOwnLinkHover();
         ReleaseHeldButtonsCovered();
         mouseGate.Reset();
+        // a view out of the tree holds no text (its next sync after a re-entry is a full one)
+        scaleHeld.Clear();
+        scaleDeferred.Clear();
         if (imeOwner != this) return;
         imeOwner = null;
         foreach (var v in inTree) { imeOwner = v; break; }

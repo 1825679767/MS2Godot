@@ -474,6 +474,8 @@ public partial class HudScene : Node, IUiStageHost
         Settings.CombatOptionsChanged -= ApplyCombatOptions;
         Settings.MinimapOptionsChanged -= ApplyMinimapOptions;
         MovieLayerHost.Layers.Changed -= OnMinimapLayerChanged;
+        Settings.WorldMapZoomGlideChanged -= ApplyWorldMapZoomGlide;
+        MovieLayerHost.Layers.Changed -= OnWorldMapLayerChanged;
         Ms2.Ui.FieldMoveCover.Raised -= OnFieldMoveCoverRaised;
         unwatchCommunityPopup?.Invoke();
         unwatchCommunityPopup = null;
@@ -1169,6 +1171,7 @@ public partial class HudScene : Node, IUiStageHost
         {
             RememberUtilityPanelsChanged = ApplyRememberUtilityPanels,
             OriginalRewardToastsChanged = on => { if (rewardNotify != null) rewardNotify.OriginalToasts = on; },
+            WorldMapZoomGlideChanged = _ => ApplyWorldMapZoomGlide(),
         }));
     }
 
@@ -1194,6 +1197,20 @@ public partial class HudScene : Node, IUiStageHost
     }
 
     void OnFieldMoveCoverRaised() => minimapSide?.DismissToggledTab();
+
+    /// <summary>The world map zoom animation option, from the option page or a settings import: an open glide ends at its
+    /// step when it turns off.</summary>
+    void ApplyWorldMapZoomGlide()
+    {
+        if (worldMapSide != null) worldMapSide.ZoomGlide = Settings.WorldMapZoomGlide;
+    }
+
+    /// <summary>The world map's layer hid (Hide UI, a cutscene, the screenshot mode): a glide ends at its step at once, so
+    /// nothing is held while the map is not drawn.</summary>
+    void OnWorldMapLayerChanged(int _, bool __)
+    {
+        if (worldMap != null && !MovieLayerHost.Layers.IsVisible(worldMap.DepthLayer)) worldMapSide?.Zoom?.Settle();
+    }
 
     Ms2.Ui.Hud.HouseVisitQuestion houseVisit;
 
@@ -3798,6 +3815,9 @@ public partial class HudScene : Node, IUiStageHost
                 Rooms = hudModel.Tables.DungeonRooms,
                 Missions = fieldMissions,       // the quest tracker's, read when the HUD starts
                 MissionRewards = fieldMissionTable ??= WindowTables.Missions(assets.Packs),
+                // a zoom glide's frames between two steps scale the map's labels by their transform; one layout at the end
+                ZoomHoldScale = o => worldMap?.View?.HoldScale(o),
+                ZoomReleaseScale = () => worldMap?.View?.ReleaseScale(),
             };
             WireTaxi(worldMapSide);
             WireWorldMapDungeons(worldMapSide);
@@ -3816,12 +3836,18 @@ public partial class HudScene : Node, IUiStageHost
                 worldMapTileReads ??= new UiAssets.ImageReadAhead();
                 assets.PrefetchImages(entries, worldMapTileReads);
             };
+            Settings.WorldMapZoomGlideChanged -= ApplyWorldMapZoomGlide;
+            Settings.WorldMapZoomGlideChanged += ApplyWorldMapZoomGlide;
+            MovieLayerHost.Layers.Changed -= OnWorldMapLayerChanged;
+            MovieLayerHost.Layers.Changed += OnWorldMapLayerChanged;
             worldMapSide.Unloaded += () =>
             {
                 if (worldMapTileReads != null) { assets.DropPrefetched(worldMapTileReads); worldMapTileReads = null; }
                 worldMap?.Host.Unload(); worldMap?.QueueFree(); worldMap = null;
             };
         }
+        // the controller is kept across opens: each open reads the option as it is now
+        worldMapSide.ZoomGlide = Settings.WorldMapZoomGlide;
         // DAT_143ab3078, the found-taxi list the taxi tiles read (FUN_141b5ee80)
         var foundTaxis = new HashSet<uint>(data.FoundTaxis.Count);
         foreach (int field in data.FoundTaxis) foundTaxis.Add((uint)field);
