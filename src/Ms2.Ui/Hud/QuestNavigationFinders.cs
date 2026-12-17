@@ -45,6 +45,35 @@ public static class QuestNavigationFinders
     }
 
     /// <summary>
+    /// WorldService::Update (@0x141bc8d90, worldservice_1.cpp:9677-9683) and PCBase::vfunc_18 (@0x14166bbe0,
+    /// pcbase.cpp:940-945): the focus position used for GameObject::FUN_14123daa0 distance bookkeeping
+    /// (FindNearestNpcById) and CQuestNavigator's player anchor — the mount's position while riding, else the player's.
+    /// </summary>
+    public static Vec3 FocusPosition(Vec3 playerPos, Vec3? mountPos) => mountPos ?? playerPos;
+
+    /// <summary>
+    /// WorldService::FindNearestNpcById (@0x141bd49d0, worldservice_1.cpp:7403-7431) over live NPCs using 3D distance
+    /// from <see cref="FocusPosition"/> (GameObject::FUN_14123daa0, gameobject.cpp:960-963; worldservice_1.cpp:9679-9696).
+    /// Zero allocations per call.
+    /// </summary>
+    public static (double X, double Y, double Z, float Dist)? NearestNpc(
+        IReadOnlyList<(int NpcId, Vec3 Position, bool Dead)> npcs, HashSet<int> ids, Vec3 playerPos, Vec3? mountPos)
+    {
+        if (ids == null || ids.Count == 0 || npcs == null || npcs.Count == 0) return null;
+        var focus = FocusPosition(playerPos, mountPos);
+        (double, double, double, float)? best = null;
+        float bestDist = float.MaxValue;
+        for (int i = 0; i < npcs.Count; i++)
+        {
+            var n = npcs[i];
+            if (n.Dead || !ids.Contains(n.NpcId)) continue;
+            float d = (float)Ms2.Quest.QuestTrace.Distance((focus.X, focus.Y, focus.Z), (n.Position.X, n.Position.Y, n.Position.Z));
+            if (d < bestDist) { bestDist = d; best = (n.Position.X, n.Position.Y, n.Position.Z, d); }
+        }
+        return best;
+    }
+
+    /// <summary>
     /// CQuestNavigator::CanShowBeam (@0x140c9af60, questnavigator.cpp:467-482): the beam and player distance tag show only in
     /// the play sub-scene (GFxSceneService::GetSubSceneId == 0x620001d), with a local player; while riding, only when the
     /// mount's default rider sets useRidingNavi (<see cref="RidingUi.RidingBeam"/>); otherwise only when the player is not
