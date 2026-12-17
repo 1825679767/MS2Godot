@@ -1760,12 +1760,14 @@ public sealed partial class EquipApplier
     static Vector3 V(Rgba c) => new(c.R / 255f, c.G / 255f, c.B / 255f);
 
     /// <summary>Sets the dye colours of a mesh drawn with the character shader: skin=true for the skin material only, false for the rest.
-    /// Returns the tinted override ShaderMaterial, or null when the mesh is not tinted.</summary>
+    /// Returns the tinted override ShaderMaterial, or null when the mesh is not tinted. Under a running texture override the
+    /// colours go to the material it puts back (<see cref="TextureOverrideEffect.DyeUnder"/>): they sit below its layer.</summary>
     internal static ShaderMaterial SetColors(MeshInstance3D n, bool skin, Rgba? c0, Rgba? c1, Rgba? c2)
     {
         var over = n.GetSurfaceOverrideMaterial(0) as ShaderMaterial;
         var sm = over ?? n.GetActiveMaterial(0) as ShaderMaterial;
         if (sm == null || sm.GetShaderParameter(ShaderParam.Skin).AsBool() != skin) return null;
+        if (over != null && TextureOverrideEffect.DyeUnder(n, 0) is { } under) over = under;
         var copy = over ?? MaterialCopy.Of(sm);
         if (c0 is { } a) copy.SetShaderParameter(ShaderParam.Color0, V(a));
         if (c1 is { } b) copy.SetShaderParameter(ShaderParam.Color1, V(b));
@@ -2417,13 +2419,17 @@ public sealed partial class EquipApplier
                     var mi = meshes[j];
                     if (!GodotObject.IsInstanceValid(mi) || mi.IsQueuedForDeletion()) continue;
                     var m = mi.GetSurfaceOverrideMaterial(0) as ShaderMaterial;
+                    // under a running texture override: the material it puts back (TextureOverrideEffect.DyeUnder)
+                    if (m != null && TextureOverrideEffect.DyeUnder(mi, 0) is { } under) m = under;
                     if (m != null)
                     {
                         m.SetShaderParameter(ShaderParam.Color0, c.C0);
                         m.SetShaderParameter(ShaderParam.Color1, c.C1);
                         m.SetShaderParameter(ShaderParam.Color2, c.C2);
                     }
-                    if (mi.MaterialOverride is ShaderMaterial ov && ov != m && !ov.GetShaderParameter(ShaderParam.Skin).AsBool())
+                    var ov = mi.MaterialOverride as ShaderMaterial;
+                    if (ov != null && TextureOverrideEffect.DyeUnder(mi, TextureOverrideEffect.Whole) is { } underWhole) ov = underWhole;
+                    if (ov != null && ov != m && !ov.GetShaderParameter(ShaderParam.Skin).AsBool())
                     {
                         ov.SetShaderParameter(ShaderParam.Color0, c.C0);
                         ov.SetShaderParameter(ShaderParam.Color1, c.C1);

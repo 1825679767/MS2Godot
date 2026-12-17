@@ -239,6 +239,9 @@ public sealed partial class ChaosGlowSource : RefCounted
     MeshInstance3D twin;
     bool tried;
 
+    /// <summary>The name suffix of the twin, a child of its mesh.</summary>
+    internal const string TwinSuffix = "_chaosglow";
+
     public ChaosGlowSource() { }
     public ChaosGlowSource(ModelBuilder builder, ModelMesh mesh) { this.builder = builder; this.mesh = mesh; }
 
@@ -250,7 +253,7 @@ public sealed partial class ChaosGlowSource : RefCounted
         tried = true;
         bool uv2 = mi.Mesh is ArrayMesh am && (am.SurfaceGetFormat(0) & Mesh.ArrayFormat.FormatTexUV2) != 0;
         if (builder.GlowMaterial(mesh, uv2, -1f, field: false, chaos: true) is not { } gm) return null;
-        twin = new MeshInstance3D { Name = mi.Name + "_chaosglow", Mesh = mi.Mesh, Layers = GlowPass.Bit, MaterialOverride = gm,
+        twin = new MeshInstance3D { Name = mi.Name + TwinSuffix, Mesh = mi.Mesh, Layers = GlowPass.Bit, MaterialOverride = gm,
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Visible = false };
         mi.AddChild(twin);
         if (mi.Skin != null) { twin.Skin = mi.Skin; twin.Skeleton = "../.."; }

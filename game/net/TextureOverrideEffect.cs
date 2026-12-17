@@ -8,10 +8,14 @@ namespace Ms2Godot.Net;
 /// A textureoverride part on its owner (TextureOverrideEffect, textureoverrideeffectparam.cpp; type 0xf), a child of the actor:
 /// - vfunc_3 @0x14184b840 (:88-112): the owner's nodes (GameObject::vfunc_44, the actor here) and the texture
 ///   (<see cref="EffectTextureOverride.Resolve"/>); none without an owner (<see cref="EffectTextureOverride.Makes"/>).
-/// - vfunc_4 @0x14184baa0 / FUN_14184bbb0 (:115-145): at the part's start every character mesh below the owner (the
-///   meshes <see cref="ChaosLayers.Meta"/> marks) shows the texture as its base texture and drops its control map
-///   (TextureLayer kind 2: SetBaseTexture, shader map 0 set to null, textureanimationdata.cpp:599-605): a copy of each
-///   surface's material in a surface override.
+/// - vfunc_4 @0x14184baa0 / FUN_14184bbb0 (:115-145): at the part's start every node below the owner's nodes (PC::vfunc_44,
+///   pc.cpp:4665-4678: the body and every shown equip model) that carries a NiTexturingProperty gets a kind 2 layer, which
+///   shows the texture as its base texture and drops the control map (SetBaseTexture, shader map 0 set to null,
+///   textureanimationdata.cpp:599-605): a copy of each textured surface's material in a surface override, whatever the
+///   material (a character mesh, a shimmer mesh's field form). A pass twin that draws a mesh with its own material (the glow
+///   twin, the shadow caster: MaterialOverride) draws from the same property in the client, so its material gets the copy too.
+///   The effects' own nodes are no part of the owner's model (CEffect objects hold them) and the chaos glow twin belongs to
+///   the chaos layer (ChaosLightEffect): both are left.
 /// - vfunc_7 @0x14184bb80 / FUN_14184bd70 (:148-163): when the part ends or the effect is stopped (the node leaves the
 ///   tree) each surface gets back what it had, unless something else replaced the override since; an override the
 ///   INSTANCE_PARAMS form took over (a chaos layer or a fade going on after this one) gets the old material in that form.
@@ -23,15 +27,18 @@ namespace Ms2Godot.Net;
 /// on goes under it (<see cref="Covers"/>) and is shown at its end; a face layer stopped meanwhile leaves the restore chain.
 /// Meshes added to the owner after the start (an equip change) get none, as in the client: vfunc_4 walks the nodes vfunc_3
 /// took once (FUN_14184bbb0), and a new item's properties carry no layer.
-/// STILL-OPEN: a dye change while the override is on stays under it in the client; here the last one to set the surface
-/// override shows. Meshes not in a character material (the walk takes every NiTexturingProperty) are not changed.
+/// A dye change while the override is on writes the material's colours, which sit below every texture layer: it shows when
+/// the last layer goes (LayerEntry::RemoveLayer :79-103). The dye goes to the material the oldest override puts back
+/// (<see cref="DyeUnder"/>, EquipApplier.SetColors, DyeCycleRig).
 /// </summary>
 public sealed partial class TextureOverrideEffect : Node3D
 {
     static readonly StringName NodeName = "TextureOverride";
     public static int Made;
     static readonly List<TextureOverrideEffect> Active = new();
+    /// <summary>A swapped material: Surface is the surface index, or <see cref="Whole"/> for the mesh's MaterialOverride.</summary>
     struct Swap { public MeshInstance3D Mesh; public int Surface; public Material Before; public ShaderMaterial Mine; }
+    internal const int Whole = -1;
     readonly List<Swap> swaps = new();
     List<Look.FaceTexture> under;       // face layers whose frame came while this was on (shown again at the end)
     Node3D owner;
@@ -108,6 +115,29 @@ public sealed partial class TextureOverrideEffect : Node3D
         return null;
     }
 
+    /// <summary>The material a dye written to that surface goes to while an override is on there: the one the oldest override
+    /// puts back (the dye sits below the texture layers and shows when they go), made a copy of the mesh's own when the surface
+    /// had no override at the start. Null when no override is on there.</summary>
+    internal static ShaderMaterial DyeUnder(MeshInstance3D mesh, int surface)
+    {
+        for (int i = 0; i < Active.Count; i++)
+        {
+            var fx = Active[i];
+            for (int j = 0; j < fx.swaps.Count; j++)
+            {
+                var s = fx.swaps[j];
+                if (s.Mesh != mesh || s.Surface != surface) continue;
+                if (s.Before is ShaderMaterial b && IsInstanceValid(b)) return b;
+                if (s.Before != null || surface < 0 || mesh.Mesh == null || mesh.Mesh.SurfaceGetMaterial(surface) is not ShaderMaterial own) return null;
+                var copy = MaterialCopy.Of(own);
+                s.Before = copy;
+                fx.swaps[j] = s;
+                return copy;
+            }
+        }
+        return null;
+    }
+
     public override void _Ready()
     {
         if (wait <= 0) Start();
@@ -139,27 +169,69 @@ public sealed partial class TextureOverrideEffect : Node3D
 
     void Walk(Node n)
     {
-        if (n is MeshInstance3D mi && mi.HasMeta(ChaosLayers.Meta) && mi.Mesh != null)
+        // the effects' own nodes (CEffect objects hold them, not the owner's model)
+        if (n is EffectInstance or EffectObjectNode or EffectDummyNode3D or ChaosLightEffect or TextureOverrideEffect) return;
+        if (n is MeshInstance3D mi && mi.Mesh != null)
         {
-            int count = mi.Mesh.GetSurfaceCount();
-            for (int i = 0; i < count; i++)
+            if (mi.HasMeta(ChaosLayers.Meta))
             {
-                var before = mi.GetSurfaceOverrideMaterial(i);
-                if ((before ?? mi.Mesh.SurfaceGetMaterial(i)) is not ShaderMaterial src || !ModelBuilder.IsCharacterShader(src.Shader)) continue;
-                var mine = MaterialCopy.Of(src);
-                mine.SetShaderParameter(ShaderParam.HasTex, texture != null);
-                if (texture != null)
+                int count = mi.Mesh.GetSurfaceCount();
+                for (int i = 0; i < count; i++)
                 {
-                    using var v = Variant.From(texture);
-                    mine.SetShaderParameter(ShaderParam.BaseTex, v);
+                    var before = mi.GetSurfaceOverrideMaterial(i);
+                    if ((before ?? mi.Mesh.SurfaceGetMaterial(i)) is ShaderMaterial src && ModelBuilder.IsCharacterShader(src.Shader))
+                        Put(mi, i, before, src);
                 }
-                mine.SetShaderParameter(ShaderParam.HasCtrl, false);
-                mi.SetSurfaceOverrideMaterial(i, mine);
-                swaps.Add(new Swap { Mesh = mi, Surface = i, Before = before, Mine = mine });
+                // its children (the shadow caster) but the chaos layer's glow twin (ChaosGlowSource)
+                int k = mi.GetChildCount();
+                for (int i = 0; i < k; i++)
+                {
+                    var ch = mi.GetChild(i);
+                    if (ch is not MeshInstance3D t || !t.Name.ToString().EndsWith(ChaosGlowSource.TwinSuffix, System.StringComparison.Ordinal)) Walk(ch);
+                }
+                return;
+            }
+            if (mi.MaterialOverride is ShaderMaterial whole)
+            {
+                // a pass twin drawing a mesh with its own material
+                if (Textured(whole)) Put(mi, Whole, whole, whole);
+            }
+            else
+            {
+                int count = mi.Mesh.GetSurfaceCount();
+                for (int i = 0; i < count; i++)
+                {
+                    var before = mi.GetSurfaceOverrideMaterial(i);
+                    if ((before ?? mi.Mesh.SurfaceGetMaterial(i)) is ShaderMaterial src && Textured(src)) Put(mi, i, before, src);
+                }
             }
         }
         int c = n.GetChildCount();
         for (int i = 0; i < c; i++) Walk(n.GetChild(i));
+    }
+
+    /// <summary>A material that draws a base map (character_lit, field_lit, field_glow: the has_tex switch).</summary>
+    static bool Textured(ShaderMaterial m)
+    {
+        using var v = m.GetShaderParameter(ShaderParam.HasTex);
+        return v.VariantType == Variant.Type.Bool;
+    }
+
+    /// <summary>The kind 2 layer on one surface (or the MaterialOverride): the texture as the base map; a character material
+    /// drops its control map (shader map 0).</summary>
+    void Put(MeshInstance3D mi, int surface, Material before, ShaderMaterial src)
+    {
+        var mine = MaterialCopy.Of(src);
+        mine.SetShaderParameter(ShaderParam.HasTex, texture != null);
+        if (texture != null)
+        {
+            using var v = Variant.From(texture);
+            mine.SetShaderParameter(ShaderParam.BaseTex, v);
+        }
+        if (ModelBuilder.IsCharacterShader(src.Shader)) mine.SetShaderParameter(ShaderParam.HasCtrl, false);
+        if (surface == Whole) mi.MaterialOverride = mine;
+        else mi.SetSurfaceOverrideMaterial(surface, mine);
+        swaps.Add(new Swap { Mesh = mi, Surface = surface, Before = before, Mine = mine });
     }
 
     void Stop()
@@ -173,14 +245,16 @@ public sealed partial class TextureOverrideEffect : Node3D
             var s = swaps[k];
             bool disposeMine = false;
             var before = s.Before != null && IsInstanceValid(s.Before) ? s.Before : null;
-            if (IsInstanceValid(s.Mesh) && s.Mesh.Mesh != null && s.Surface < s.Mesh.GetSurfaceOverrideMaterialCount())
+            bool whole = s.Surface == Whole;
+            if (IsInstanceValid(s.Mesh) && s.Mesh.Mesh != null && (whole || s.Surface < s.Mesh.GetSurfaceOverrideMaterialCount()))
             {
-                var now = s.Mesh.GetSurfaceOverrideMaterial(s.Surface);
+                var now = whole ? s.Mesh.MaterialOverride : s.Mesh.GetSurfaceOverrideMaterial(s.Surface);
                 // a makeup decal put on or taken off while the override showed went on our copy: it goes with the
                 // material put back (MaterialCopy.CarryDecal)
                 if (now == s.Mine)
                 {
-                    s.Mesh.SetSurfaceOverrideMaterial(s.Surface, MaterialCopy.CarryDecal(s.Mine, before, s.Mesh, s.Surface));
+                    if (whole) s.Mesh.MaterialOverride = before;
+                    else s.Mesh.SetSurfaceOverrideMaterial(s.Surface, MaterialCopy.CarryDecal(s.Mine, before, s.Mesh, s.Surface));
                     disposeMine = true;
                 }
                 // another active override stacked on top of ours: splice our slot out of its restore chain (TextureLayerManager::RemoveLayer);
@@ -191,9 +265,11 @@ public sealed partial class TextureOverrideEffect : Node3D
                 // and BaseTex so a dye-less material upgraded with a different texture is not clobbered
                 else if (now is ShaderMaterial cur && ModelBuilder.HasInstanceParams(cur.Shader) && !ModelBuilder.HasInstanceParams(s.Mine.Shader)
                     && !HasCtrlParam(cur) && SameOverrideTex(cur, texture) && !OwnedByActive(s.Mesh, s.Surface, cur)
-                    && (before ?? s.Mesh.Mesh.SurfaceGetMaterial(s.Surface)) is ShaderMaterial old)
+                    && (before ?? (whole ? null : s.Mesh.Mesh.SurfaceGetMaterial(s.Surface))) is ShaderMaterial old)
                 {
-                    s.Mesh.SetSurfaceOverrideMaterial(s.Surface, MaterialCopy.CarryDecal(cur, ModelBuilder.InstanceCopy(old) ?? old, s.Mesh, s.Surface));
+                    var back = ModelBuilder.InstanceCopy(old) ?? old;
+                    if (whole) s.Mesh.MaterialOverride = back;
+                    else s.Mesh.SetSurfaceOverrideMaterial(s.Surface, MaterialCopy.CarryDecal(cur, back, s.Mesh, s.Surface));
                     disposeMine = true;
                 }
             }
