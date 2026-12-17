@@ -394,6 +394,7 @@ public partial class ChainSwingCheck : Node3D
     /// </summary>
     async System.Threading.Tasks.Task OtherPcShowPhysxGate(ModelBuilder builder, PackSet packs, Ms2.Formats.Model.ModelData md, int gender, List<EquipItem> worn, List<string> fails)
     {
+        int before = fails.Count;
         var prev = EquipApplier.OtherPcPhysxShown;
         Node3D otherOff = null, ownOff = null, otherOn = null;
         try
@@ -433,7 +434,8 @@ public partial class ChainSwingCheck : Node3D
             if (swOn.Count == 0)
                 fails.Add("other pc ShowPhysx=true: expected >= 1 ChainSwing node, got 0");
 
-            GD.Print($"chain swing: ShowPhysx gate ok (other off={swOff.Count}, own off={swOwn.Count}, other on={swOn.Count})");
+            if (fails.Count == before)
+                GD.Print($"chain swing: ShowPhysx gate ok (other off={swOff.Count}, own off={swOwn.Count}, other on={swOn.Count})");
         }
         finally
         {
