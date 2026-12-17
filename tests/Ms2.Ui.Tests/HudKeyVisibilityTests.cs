@@ -111,7 +111,7 @@ public class HudKeyVisibilityTests
         Assert.That(tooltipInput, Does.Not.Contain("!view.IsInsideTree()"), "TooltipLayer._Input must not gate only on view.IsInsideTree()");
 
         string cursor = File.ReadAllText(Path.Combine(root, "game", "ui", "MouseCursorLayer.cs"));
-        Assert.That(cursor, Does.Contain("public override void _Ready() => view?.SetProcessUnhandledInput(false);"),
+        Assert.That(MethodBody(cursor, "public override void _Ready()"), Does.Contain("view?.SetProcessUnhandledInput(false);"),
             "MouseCursorLayer must disable view unhandled input in _Ready after Godot child _Ready re-enables it");
 
         string msgBox = File.ReadAllText(Path.Combine(root, "game", "ui", "MessageBoxLayer.cs"));

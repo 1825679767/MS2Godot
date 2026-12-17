@@ -204,6 +204,8 @@ public class DialogEscapeTests
         keys = keys.Replace("Key.Escape && !Ms2.Ui.InputBlock.TextFieldFocused() && popupMenu?.EscapeKey() == true", "");
         // photo mode is our own full-screen mode, not a walk dialog: Esc leaves it before any dialog sees the key
         keys = keys.Replace("Key.Escape && ExitPhotoModeOnEscape()", "");
+        // the optional minimap Tab toggle mode (off by default) is our own: Esc lets go of the toggled large map, as a Tab press would
+        keys = keys.Replace("Key.Escape && !Ms2.Ui.InputBlock.TextFieldFocused() && minimapSide?.EscapeKey() == true", "");
         foreach (var hand in new[] { "famePointBoard.Close", "FamePointBoardOpen", "levelUpGuide.Close", "learningQuest.Close",
                                      "ItemEnchantKeys", "itemEnchant.Close", "TreasureMapKeys", "treasureMap.Close",
                                      "ItemMergeKeys", "itemMerge.Close", "Key.Escape &&", "GuildKeys", "MailKeys", "TradeKeys",

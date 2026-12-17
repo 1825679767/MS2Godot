@@ -966,7 +966,7 @@ public abstract class UiController
 
     void StartOpenMotion()
     {
-        var mode = Model.EffectiveWindowAnimation;
+        var mode = Host?.Model?.EffectiveWindowAnimation ?? Ms2.Formats.Options.WindowAnimationMode.Classic;
         var inner = Host.Get(Host.Entity, "m_dialog") as AsObject;
         if (mode == Ms2.Formats.Options.WindowAnimationMode.Instant)
         {
@@ -992,7 +992,7 @@ public abstract class UiController
 
     void StartCloseMotion()
     {
-        var mode = Model.EffectiveWindowAnimation;
+        var mode = Host?.Model?.EffectiveWindowAnimation ?? Ms2.Formats.Options.WindowAnimationMode.Classic;
         bool snappy = mode == Ms2.Formats.Options.WindowAnimationMode.Snappy;
         var inner = Host.Get(Host.Entity, "m_dialog") as AsObject;
         ApplyMotionOffsets(Host.Entity, ref mainMotionState, snappy);
@@ -1024,7 +1024,7 @@ public abstract class UiController
             Guide.GuideManager.Current?.QueueOccurrence(Guide.GuideOccurrence.Dialog, 0);   // FUN_141924190 (uidialog.cpp:380)
             if (!AlwaysOn && PlaysDialogSound) UiSound.PlayDialog(DialogCloseSound, Host?.Id);                   // (:382) PlaySystemSound(m_d0, "")
         }
-        bool instant = Model.EffectiveWindowAnimation == Ms2.Formats.Options.WindowAnimationMode.Instant;
+        bool instant = Host?.Model?.EffectiveWindowAnimation == Ms2.Formats.Options.WindowAnimationMode.Instant;   // a controller with no host or model (tests) closes as Classic
         if (!TweenEnabled || closeAtOnce || instant)
         {
             if (TweenEnabled) StopTweens();

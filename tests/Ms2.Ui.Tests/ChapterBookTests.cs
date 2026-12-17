@@ -307,7 +307,9 @@ public class ChapterBookTests
         var packs = TestData.Packs(DataSets.Dir());
         var tables = GameTables.Shared(packs, "en");
         var model = new UiModel(tables) { HasLocalPlayer = true };
-        var nc = new RewardNotifyController { ItemOf = tables.Items.Get };
+        var nc = new RewardNotifyController { ItemOf = tables.Items.Get, OriginalToasts = true };
+        // the client's one-toast-per-reward queue: with our counted toasts a repeat of an item already waiting (from an
+        // earlier book here) joins that toast as xN instead of adding one, so the per-book count would read short
         var (nrt, np) = TestData.Movies(packs).Open(nc.Movie, r => r.Budget = 20_000_000);
         np.StageW = 1280; np.StageH = 720;
         var nh = new UiHost(np, nc, model);
