@@ -106,6 +106,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "screenshot_png" => Settings.ScreenshotPng,
         "aoe_telegraph_projection" => Settings.AoeTelegraphProjection,
         "damage_number_spread" => Settings.DamageNumberSpread,
+        "meso_pickup_sum" => Settings.MesoPickupSum,
         CombatOptions.QuickslotUnusableCuesKey => Settings.QuickslotUnusableCues,
         CombatOptions.InactiveBarCooldownsKey => Settings.InactiveBarCooldowns,
         "discord_presence" => Settings.DiscordPresence,
@@ -210,6 +211,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "screenshot_png": Settings.ScreenshotPng = on; break;
             case "aoe_telegraph_projection": Settings.AoeTelegraphProjection = on; break;
             case "damage_number_spread": Settings.DamageNumberSpread = on; break;
+            case "meso_pickup_sum": Settings.MesoPickupSum = on; break;
             case CombatOptions.QuickslotUnusableCuesKey: Settings.QuickslotUnusableCues = on; break;
             case CombatOptions.InactiveBarCooldownsKey: Settings.InactiveBarCooldowns = on; break;
             case "discord_presence": Settings.DiscordPresence = on; break;

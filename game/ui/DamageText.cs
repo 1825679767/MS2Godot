@@ -190,6 +190,7 @@ public sealed partial class DamageText : CanvasLayer
     static readonly NodePath ModelPath = "Model";
     readonly Queue<(int Value, int Type)> queue = new();     // m_queue: quest exp for the own PC (DamageQueueParam)
     double lastQueueTime;              // m_nLastQueueTime
+    readonly MesoPickupSum mesoSums = new();     // Experimental meso_pickup_sum: each picker's running sum (empty when off)
     double clock;                      // ms
     Camera3D camera;
     Field field;
@@ -638,6 +639,7 @@ void fragment() {
         clips.Clear();
         targets.Clear();
         queue.Clear();
+        mesoSums.Clear();
         camera = null; field = null; player = null; self = null;
         expired.Clear();
         fonts.Expire(ServerTime(), expired);
@@ -680,6 +682,16 @@ void fragment() {
 
     /// <summary>The numbers in the lists and the clips shown, for checks.</summary>
     public int Count => normals.Count + followers.Count + clips.Count;
+
+    /// <summary>For the checks: the numbers on the stage (not removed) showing <paramref name="value"/>, and the gain
+    /// numbers in the normals list.</summary>
+    public (int Shown, int Gains) GainsForCheck(string value)
+    {
+        int shown = 0, gains = 0;
+        foreach (var c in clips) if (!c.Gone && value.AsSpan().SequenceEqual(c.Value.AsSpan(0, c.ValueLen))) shown++;
+        for (var node = normals.First; node != null; node = node.Next) if (node.Value.Type == 1 && node.Value.Live) gains++;
+        return (shown, gains);
+    }
 
     /// <summary>A number on an npc; <paramref name="casterMe"/> when the local player dealt it.</summary>
     /// <para><paramref name="gem"/> the caster's gem font id when it shows (<see cref="DamageTextNames.GemShows"/>), 0 for none.</para>
@@ -742,7 +754,28 @@ void fragment() {
     public void OnMeso(DamageTarget pc, long meso)
     {
         if (!Ready() || (pc ?? self) is not { } t) return;
-        Gain(t, (int)meso, 1, null);
+        if (!Settings.MesoPickupSum) { Gain(t, (int)meso, 1, null); return; }
+        // Experimental meso_pickup_sum: the picker's pickups within MesoPickupSum.WindowMs show as one number, the
+        // number for the earlier part taken away and the sum shown in its place
+        long sum = mesoSums.Add(t, meso, clock, out var shown, out int gen);
+        if (shown is Clip c) TakeBack(c, gen);
+        if (Gain(t, (int)sum, 1, null) is { } now) mesoSums.SetShown(t, now, now.Gen);
+    }
+
+    /// <summary>A gain number replaced by a newer one: out of its list if it is still there and off the stage, jumped or not.</summary>
+    void TakeBack(Clip c, int gen)
+    {
+        if (c.Gen != gen || c.Gone) return;
+        for (var node = normals.First; node != null; node = node.Next)
+        {
+            var e = node.Value;
+            if (e.Clip != c || e.Gen != gen) continue;
+            normals.Remove(node);
+            normals.Decrement(e.Owner, 1, e.Mine);
+            Free(e);
+            break;
+        }
+        Kill(c);
     }
 
     /// <summary>An item drop of type 3 reached its picker (dropitem.cpp:686-694): FUN_141913060 with the count and the item's
@@ -829,14 +862,15 @@ void fragment() {
 
     /// <summary>
     /// FUN_141912b20 / FUN_141913060: the show test, the anchor (Eff_Body for exp, FUN_141912a80), nothing when the point
-    /// is behind the camera, then damageText / itemIcon and FUN_1419175c0 with type 1, grade 1, appended.
+    /// is behind the camera, then damageText / itemIcon and FUN_1419175c0 with type 1, grade 1, appended. Returns the
+    /// number's clip, or null when none was shown.
     /// </summary>
-    void Gain(DamageTarget t, int value, int type, string iconPath)
+    Clip Gain(DamageTarget t, int value, int type, string iconPath)
     {
         var b = GameOptions.Current?.BattleOption ?? defaultBattle;
-        if (!DamageTextNames.GainShows(type, b.DisplayGetMeso, b.DisplayGetExp) || !WithinShowDistance(t)) return;
+        if (!DamageTextNames.GainShows(type, b.DisplayGetMeso, b.DisplayGetExp) || !WithinShowDistance(t)) return null;
         var pos = type == 0 ? t.Body() : t.Point();
-        if (camera.IsPositionBehind(pos)) return;
+        if (camera.IsPositionBehind(pos)) return null;
         int len = DamageTextNames.GainValueChars(value, type, text);
         string target = DamageTextNames.TargetKindName(DamageTextNames.TargetKind(t.Pc), true);
         string grade = DamageTextNames.GainGradeName(type);
@@ -844,10 +878,11 @@ void fragment() {
         var clip = Build(look, text.AsSpan(0, len), true, grade, iconPath, 1, -1);
         // FUN_1419175c0 (@0x1419175c0) inserts only when the Invoke gave an object: a thrown DamageMovie init (no Exp glyph)
         // returns none, so no DamageInfo takes a list slot or lifts the others
-        if (clip == null) return;
+        if (clip == null) return null;
         var e = NewEntry(clip, t, pos);
         e.Type = 1; e.Grade = 1; e.Mine = t == self;
         if (normals.Insert(true, e, layout.MaxList) is { } old) Drop(old);
+        return clip;
     }
 
     /// <summary>IsWithinShowDistance (@0x1419141a0, uidamagetext.cpp:715-731): always true for PCBase in observer mode;
@@ -1354,6 +1389,7 @@ void fragment() {
         UpdateFollowers(now);
         UpdateNormals(now);
         if (normals.Count == 0 && followers.Count == 0 && targets.Count > 0) PruneTargets();
+        if (mesoSums.Count > 0 && clock - mesoSums.LastAt > MesoPickupSum.WindowMs) mesoSums.Clear();     // no sum can grow: let go of the pickers
     }
 
     /// <summary>The targets whose root is gone leave the map; the others keep their anchors for the next hit.</summary>

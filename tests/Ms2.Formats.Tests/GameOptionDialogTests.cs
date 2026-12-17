@@ -273,6 +273,7 @@ public class GameOptionDialogTests
                     or "tts" or "tts_notices" or "tts_chat" or "readable_font" or "reduce_flashing"
                     or "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file"
                     or "screenshot_png" or "original_hit_shake" or "quick_prop_fade" or "smooth_camera_switch" or "smooth_camera_cuts" or "mount_glide_camera" or "instant_hit_feedback" or "buff_expiring_pulse" or "damage_number_spread"
+                    or "meso_pickup_sum"
                     or "aoe_telegraph_projection" or "ground_snap" or "ceiling_bump" or "stair_smooth"
                     or CombatOptions.QuickslotUnusableCuesKey or CombatOptions.InactiveBarCooldownsKey
                     or MovementOptions.OppositeKeysLastWinsKey or MovementOptions.CrispDiagonalReleaseKey
@@ -576,6 +577,30 @@ public class GameOptionDialogTests
         d.ResetPages(1);
         d.Call("OnSave");
         Assert.That(store.Saves, Is.EqualTo(new[] { "original_reward_toasts=False" }));
+    }
+
+    [Test]
+    public void ExperimentalPageIncludesMesoPickupSumInCombatGroupDefaultOff()
+    {
+        var store = new Store();
+        var (d, h, page, _) = OpenWithOwn(13, store);
+        var battle = d.ExtrasOf(OwnOptionTab.Battle);
+        d.Call("OnOpenTab", 4);
+        d.Call("OnTabInit", 4);
+        Assert.That(ExperimentalOptionPage.Sections.Any(s => s.Header == "Combat" && s.Options.Any(o => o.Key == "meso_pickup_sum")), Is.True);
+        Assert.That(ExperimentalOptionPage.TabOf("meso_pickup_sum"), Is.EqualTo(OwnOptionTab.Battle));
+        Assert.That(page.Has("meso_pickup_sum"), Is.False);
+        Assert.That(battle.Has("meso_pickup_sum"), Is.True);
+        Assert.That(battle.Value("meso_pickup_sum"), Is.False, "default off = one number per pickup, as the original");
+        Assert.That(h.T.Selected["m_mesoPickupSum"], Is.False);
+        h.T.Selected["m_mesoPickupSum"] = true;
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EqualTo(new[] { "meso_pickup_sum=True" }));
+        Assert.That(battle.Value("meso_pickup_sum"), Is.True);
+        store.Saves.Clear();
+        d.ResetPages(1);
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EqualTo(new[] { "meso_pickup_sum=False" }));
     }
 
     [Test]

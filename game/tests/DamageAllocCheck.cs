@@ -1,5 +1,6 @@
 using Godot;
 using Ms2.Formats.Pack;
+using Ms2.Ui.Hud;
 using Ms2Godot.Ui;
 
 namespace Ms2Godot.Tests;
@@ -69,6 +70,43 @@ public partial class DamageAllocCheck : Node
         Measure("compact+spread", Ms2.Formats.Options.DamageNumberFormat.Compact, true);
         Settings.DamageNumberFormat = Ms2.Formats.Options.DamageNumberFormat.Original;
         Settings.DamageNumberSpread = false;
+
+        // the meso pickup sum: three pickups close together show one number with their sum (on), three numbers (off),
+        // and a series of pickups allocates nothing once warm
+        void Drain() { for (int i = 0; i < 200 && d.Count > 0; i++) d._Process(0.1); }
+        void Pickups() { d.OnMeso(null, 100); d._Process(0.016); d.OnMeso(null, 250); d._Process(0.016); d.OnMeso(null, 1100); d._Process(0.016); }
+        Settings.MesoPickupSum = false;
+        Drain();
+        Pickups();
+        var off = d.GainsForCheck("1450");
+        GD.Print($"meso sum (off): {d.GainsForCheck("100").Shown}+{d.GainsForCheck("250").Shown}+{d.GainsForCheck("1100").Shown} numbers, {off.Shown} with the sum, {off.Gains} gains in the list");
+        if (off.Gains != 3 || off.Shown != 0) Fail("meso sum off: each pickup must keep its own number");
+        Settings.MesoPickupSum = true;
+        Drain();
+        Pickups();
+        var on = d.GainsForCheck("1450");
+        int parts = d.GainsForCheck("100").Shown + d.GainsForCheck("350").Shown + d.GainsForCheck("1100").Shown;
+        GD.Print($"meso sum (on): {on.Shown} with the sum, {parts} part numbers left, {on.Gains} gains in the list");
+        if (on.Shown != 1 || on.Gains != 1 || parts != 0) Fail("meso sum on: the pickups must show one number with their sum");
+        Drain();
+        d._Process(MesoPickupSum.WindowMs / 1000 + 0.1);
+        d.OnMeso(null, 40);
+        if (d.GainsForCheck("40").Shown != 1) Fail("meso sum on: a pickup after the window must start a new sum");
+        void MesoSeries() { for (int i = 0; i < Rounds; i++) { d.OnMeso(null, 7); d._Process(0.1); } }
+        // a number of a value not seen yet grows the pools (its digits' glyphs) once, with or without the sum: warm them with
+        // varied amounts first, so the windows measure the pickups alone (the summed values keep changing)
+        Settings.MesoPickupSum = false;
+        for (int i = 0, v = 1000; i < 8 * Rounds; i++) { d.OnMeso(null, v += 7); d._Process(0.1); }
+        foreach (bool sum in new[] { false, true })
+        {
+            Settings.MesoPickupSum = sum;
+            MesoSeries();
+            MesoSeries();
+            long mesoLeast = CheckAlloc.Least(MesoSeries);
+            GD.Print($"meso pickups alloc (sum {(sum ? "on" : "off")}): {Rounds} pickups, {mesoLeast} bytes");
+            if (mesoLeast != 0) Fail($"meso pickups (sum {(sum ? "on" : "off")}): {mesoLeast} bytes over {Rounds} pickups");
+        }
+        Settings.MesoPickupSum = false;
         GD.Print($"damage alloc: {(failures == 0 ? "ok" : "FAIL")}, {failures} failures");
         GetTree().Quit(failures == 0 ? 0 : 1);
     }

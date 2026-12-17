@@ -927,6 +927,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 "Gently pulses icons under 3s left. Applies at once."),
             B("damage_number_spread", "m_damageNumberSpread", "Spread rapid damage numbers",
                 "Alternates rapid hits left and right. Applies at once."),
+            B("meso_pickup_sum", "m_mesoPickupSum", "Add up meso pickups",
+                "Sums nearby meso pickups into one. Applies at once."),
             B("aoe_telegraph_projection", "m_aoeTelegraphProjection", "Projected enemy AoE telegraphs",
                 "Project enemy AoEs on terrain. Applies at once."),
             B(CombatOptions.QuickslotUnusableCuesKey, "m_quickslotUnusableCues", "Distinct unusable quickslot cues",

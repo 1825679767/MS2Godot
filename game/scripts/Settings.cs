@@ -1928,6 +1928,15 @@ public static class Settings
     }
     static bool? damageNumberSpread;
 
+    /// <summary>Optional meso pickup sum ([combat] meso_pickup_sum; false by default = one number per pickup as the original):
+    /// a picker's meso pickups within 1.2 s show as one number with their sum (<see cref="Ms2.Ui.Hud.MesoPickupSum"/>).</summary>
+    public static bool MesoPickupSum
+    {
+        get => mesoPickupSum ??= CfgBool("combat", "meso_pickup_sum", false);
+        set => mesoPickupSum = value;
+    }
+    static bool? mesoPickupSum;
+
     /// <summary>Whether unusable quickslots show distinct visual cues (SP / EP / missing buff / locked) instead of the
     /// original flat gray ([combat] quickslot_unusable_cues in local.cfg or user://settings.cfg; off by default).</summary>
     public static bool QuickslotUnusableCues
@@ -1963,7 +1972,7 @@ public static class Settings
     /// <summary>Whether <paramref name="key"/> is a [combat] option on the Experimental page.</summary>
     public static bool IsCombatOption(string key) =>
         key is "original_hit_shake" or "instant_hit_feedback" or "low_hp_urgency" or "buff_expiring_pulse" or "boss_debuff_filter"
-            or "boss_hp_format" or "damage_number_format" or "damage_number_spread"
+            or "boss_hp_format" or "damage_number_format" or "damage_number_spread" or "meso_pickup_sum"
             or "aoe_telegraph_projection"
             or Ms2.Formats.Options.CombatOptions.QuickslotUnusableCuesKey
             or Ms2.Formats.Options.CombatOptions.CooldownReadyAlertKey
@@ -1992,6 +2001,7 @@ public static class Settings
         bossHpFormat = -1;
         damageNumberFormat = -1;
         damageNumberSpread = null;
+        mesoPickupSum = null;
         quickslotUnusableCues = null;
         cooldownReadyAlertSeconds = null;
         inactiveBarCooldowns = null;
