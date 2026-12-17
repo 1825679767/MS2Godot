@@ -38,8 +38,8 @@ public partial class LiveSession
     public bool OwnsHome => accountId != 0 && CubeMap?.Owner == accountId;
 
     /// <summary>
-    /// The facts of <see cref="HomeConvenient"/>. STILL-OPEN: FUN_141527160(0x36)'s own gates are taken as "no taxi, cash call or home
-    /// call runs and no skill casts", as the cash call takes them.
+    /// The facts of <see cref="HomeConvenient"/>. FUN_141527160(0x36) reads the own state as <see cref="OwnCurStateId"/> gives it, and
+    /// 0x36 itself while a home call runs (vfunc_59(0x36, ...), mypc.cpp:2232).
     /// </summary>
     HomeConvenientFacts HomeConvenientFactsNow()
     {
@@ -50,7 +50,8 @@ public partial class LiveSession
             OwnsHome = OwnsHome,                                           // FUN_1418fd280
             Dead = Me.Dead,
             Riding = has && player.Mount != null,
-            CanEnter = has && !TaxiCalling && !CashCalling && !HomeCalling && player.SkillSequence == null,
+            StateId = !has ? -1 : HomeCalling ? HomeConvenient.StateId : OwnCurStateId(OwnSkillStateRunsOf?.Invoke() ?? false),
+            SubState = OwnCurSubStateNow,
         };
     }
 
