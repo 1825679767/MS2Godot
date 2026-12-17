@@ -128,9 +128,11 @@ public static class MoveConfig
     /// which holds groups 0 and 4. GameObjectController::Move takes group 4 (0x10) out of the sweep after an UP-only move
     /// or a DOWN-only move that touched another controller (@0x14123ff80). CPhysXHelper's down rays (GetGroundDistance,
     /// FUN_14168a9b0) default to 0x389: groups 0, 3, 7, 8 and 9. CPhysXHelper::CheckCapsuleOverlap (@0x14168a770,
-    /// physxhelper.cpp:554) uses 0x289: groups 0, 3, 7 and 9 (water group 8 excluded).
+    /// physxhelper.cpp:554) uses 0x289: groups 0, 3, 7 and 9 (water group 8 excluded), shared by OnAddUser's spawn snap,
+    /// CouplePlaceProbe.CapsuleOverlaps and StateGlide::vfunc_4.
     /// </summary>
-    public const uint NpcLayer = 1u << 4, PcLayer = 1u << 2, PcGroups = 0x399, ControllerHitIgnore = 0x10, DownRayGroups = 0x389, SpawnOverlapGroups = 0x289;
+    public const uint NpcLayer = 1u << 4, PcLayer = 1u << 2, PcGroups = 0x399, ControllerHitIgnore = 0x10,
+        DownRayGroups = SpawnGroundSnap.DownRayGroups, CheckCapsuleOverlapGroups = SpawnGroundSnap.CheckCapsuleOverlapGroups;
     // Unk_PCMove::UpdateMoveDirection: a diagonal is kept for 50 ms after one of its keys is released
     public const float DiagonalHold = 0.05f;
 }

@@ -1714,6 +1714,11 @@ public partial class Player : CharacterBody3D
         return nx.OverlapsAt(t, CapsuleOverlapGroups);
     }
 
+    /// <summary>CPhysXHelper::CheckCapsuleOverlap (@0x14168a770, physxhelper.cpp:529-556): PC capsule at feet (center
+    /// feet + 52.5, no +2 offset) against 0x289 (groups 0, 3, 7 and 9, water group 8 excluded).</summary>
+    bool CheckCapsuleOverlap(Vector3 feet) =>
+        nx.OverlapsAt(new Transform3D(Basis.Identity, feet), MoveConfig.CheckCapsuleOverlapGroups);
+
     // ---- animation -----------------------------------------------------------------------------------------------------
 
     string interactAnim;
