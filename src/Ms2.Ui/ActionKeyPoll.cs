@@ -7,6 +7,8 @@ public enum ActionKeyTarget
     None,
     /// <summary>FunctionCubeAction (1, actionkeyobject.cpp:515, :2020-2120): the nearest usable function cube in reach.</summary>
     FunctionCube,
+    /// <summary>HomemadeCubeAction (2, actionkeyobject.cpp:523, :2600-2683): nearby usable breeding (7) or farming (8) cubes.</summary>
+    HomemadeCube,
     /// <summary>GatheringAction (4), TaxiStationAction (8), InteractNpcAction (0x11) and InteractAction (0x12).</summary>
     Interact,
     /// <summary>PortalAction (0x13).</summary>
@@ -69,11 +71,13 @@ public struct ActionKeyPoll
         return true;
     }
 
-    /// <summary>The first action that applies, by key: function cube (1), nurturing (3), interact (4 / 0x11 / 0x12), fitting doll (0xe),
+    /// <summary>The first action that applies, by key: function cube (1), homemade cube (2), nurturing (3), interact (4 / 0x11 / 0x12), fitting doll (0xe),
     /// portal (0x13), talk (0x14), lift (0x15), billboard (0x18), reactor (0x1a), hold pc (0x1b), tree watering (0x1c).</summary>
     public static ActionKeyTarget Pick(bool interact, bool portal, bool talk, bool lift, bool billBoard, bool reactor = false,
-        bool holdPc = false, bool treeWatering = false, bool functionCube = false, bool fittingDoll = false, bool nurturing = false) =>
+        bool holdPc = false, bool treeWatering = false, bool functionCube = false, bool fittingDoll = false, bool nurturing = false,
+        bool homemadeCube = false) =>
         functionCube ? ActionKeyTarget.FunctionCube
+        : homemadeCube ? ActionKeyTarget.HomemadeCube
         : nurturing ? ActionKeyTarget.Nurturing
         : interact ? ActionKeyTarget.Interact
         : fittingDoll ? ActionKeyTarget.FittingDoll
@@ -103,7 +107,7 @@ public struct ActionKeyPoll
     /// of a lower key already won.</summary>
     public static bool RegistUgcReached(ActionKeyTarget picked, int interactCode = 0)
     {
-        if (picked == ActionKeyTarget.FunctionCube) return false;
+        if (picked is ActionKeyTarget.FunctionCube or ActionKeyTarget.HomemadeCube or ActionKeyTarget.Nurturing) return false;
         if (picked == ActionKeyTarget.Interact && interactCode is > 0 and < 0x10) return false;
         return picked is ActionKeyTarget.Interact or ActionKeyTarget.Portal or ActionKeyTarget.Talk
             or ActionKeyTarget.Lift or ActionKeyTarget.BillBoard or ActionKeyTarget.Reactor

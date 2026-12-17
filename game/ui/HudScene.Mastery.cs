@@ -149,12 +149,14 @@ public partial class HudScene
             mastery.UpdateSubTabsAndRewards();
             gameMenu?.UpdateNotifyCount(0x4f1e);
         };
+        Action<int> onHomemadePending = type => mastery?.SetPendingSub(type);
         if (live != null)
         {
             live.Items.Changed += onBag;
             live.MasteryReceived += onMastery;
             live.SelfDamaged += onDamage;
             live.HousingGradeChanged += onHousingGrade;
+            live.HomemadeMasteryPending += onHomemadePending;
         }
         unwatchMastery = () =>
         {
@@ -163,6 +165,7 @@ public partial class HudScene
             live.MasteryReceived -= onMastery;
             live.SelfDamaged -= onDamage;
             live.HousingGradeChanged -= onHousingGrade;
+            live.HomemadeMasteryPending -= onHomemadePending;
         };
     }
 

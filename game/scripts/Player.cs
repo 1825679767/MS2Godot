@@ -17,7 +17,7 @@ public partial class Player : CharacterBody3D
     public static readonly StringName Group = "player";   // one interned name: a string here made a new tracked StringName at each lookup
     public Player() { AddToGroup(Group); }
 
-    public enum MoveState { Idle, Walk, Jump, Fall, Land, Swim, Ladder, Rope, Climb, Dash, Dead, Revival, Hit, Hold, FallDamage, TriggerEmotion, Emotion, EmotionIdle, CoupleEmotion, TriggerFollowNpc, SwimDash, Grab, Glide, Banner, MicroGameRps, WeddingEmotion, Observer, PlayInstrument, Fishing, UseFurniture, Nurturing, MicroGameCoupleDance, WaitingSelect }
+    public enum MoveState { Idle, Walk, Jump, Fall, Land, Swim, Ladder, Rope, Climb, Dash, Dead, Revival, Hit, Hold, FallDamage, TriggerEmotion, Emotion, EmotionIdle, CoupleEmotion, TriggerFollowNpc, SwimDash, Grab, Glide, Banner, MicroGameRps, WeddingEmotion, Observer, PlayInstrument, Fishing, UseFurniture, Homemade, Nurturing, MicroGameCoupleDance, WaitingSelect }
 
     public Node3D Visual;                 // the character root (faces +Z)
     /// <summary>The body's gender (0 male, 1 female) and its model root node name, for the player's effect dummies.</summary>
@@ -759,6 +759,10 @@ public partial class Player : CharacterBody3D
                 UseFurnitureUpdate(input, upPressed, downPressed, dir, hasInput);
                 break;
 
+            case MoveState.Homemade:
+                HomemadeUpdate(hasInput, dt);
+                break;
+
             case MoveState.Nurturing:
                 NurturingUpdate(hasInput, dt);
                 break;
@@ -873,6 +877,7 @@ public partial class Player : CharacterBody3D
         if (old == MoveState.PlayInstrument) PlayInstrumentExit();            // StatePlayInstrument::vfunc_5
         if (old == MoveState.Fishing) FishingExit();                          // StateFishing::vfunc_5 (@0x140dda770)
         if (old == MoveState.UseFurniture) UseFurnitureExit();                // StateUseFurniture::vfunc_5
+        if (old == MoveState.Homemade) HomemadeExit();                        // StateHomemade::vfunc_5
         if (old == MoveState.Nurturing) NurturingExit();                      // StateNurturing::vfunc_5
         if (old == MoveState.MicroGameCoupleDance) DanceExit();               // StateMicroGameCoupleDance::vfunc_5
         if (old == MoveState.WaitingSelect) WaitingSelectExit();              // StateWaitingSelect::vfunc_5 (@0x1417ff370)

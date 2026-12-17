@@ -17,6 +17,7 @@ public partial class LiveSession
     public int ActionKeyCode(ActionKeyTarget target) => target switch
     {
         ActionKeyTarget.FunctionCube => FunctionCubeActionState.ActionKey,
+        ActionKeyTarget.HomemadeCube => HomemadeCubeActionState.ActionKey,
         ActionKeyTarget.Interact => InteractObjects is { IsGatheringCurrent: true } ? 4
             : holdPolled ? 6 : taxiPolled ? 8 : pullPolled ? 0xd : npcPolled ? 0x11 : 0x12,
         ActionKeyTarget.Hold => 6,
@@ -65,6 +66,7 @@ public partial class LiveSession
                     functionCubeCaption = functionCubeAction.Caption(FieldCubeCells()?.Functions, t.Common, t.ItemName);
                 }
                 return functionCubeCaption;
+            case HomemadeCubeActionState.ActionKey: return HomemadeCubeCaption();
             case NurturingState.ActionKey: return NurturingCaption();
             case 4: return InteractObjects?.GatheringCaption() ?? "";
             case 6: return HoldCaption(CaptionTables());

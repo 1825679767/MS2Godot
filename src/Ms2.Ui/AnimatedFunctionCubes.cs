@@ -62,11 +62,13 @@ public sealed class AnimatedFunctionCubeTracker : IDisposable
 
     /// <summary>
     /// Whether a function cube uses the animated KFM path (<c>MS2FunctionCubeKFM</c>, cubemapinformationservice_3.cpp:2640):
-    /// excludes FittingDoll (UiFunction 2) and InstallNPC (ControlType 0xb).
+    /// excludes FittingDoll (UiFunction 2), Breeding (ControlType 7, whose CBreedingCubeObject::vfunc_10 drives m_entPet,
+    /// functioncubeobject.cpp:1592-1632), and InstallNPC (ControlType 0xb).
     /// </summary>
     public static bool IsAnimatedFunctionCube(ObjectData.FunctionCube cube) =>
         cube is { Enabled: true, UseKfm: not 0 }
         && !(cube.ControlType == 3 && cube.UiFunction == 2)
+        && cube.ControlType != 7
         && cube.ControlType != 0xb;
 
     void OnAdded(FunctionCubes.Cube c)

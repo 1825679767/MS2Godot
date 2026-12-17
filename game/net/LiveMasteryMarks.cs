@@ -153,7 +153,7 @@ public sealed partial class LiveMasteryMarks : CanvasLayer, IMovieLayer
         c.X = fc.Position.X; c.Y = fc.Position.Y; c.Z = fc.Position.Z;
         c.ItemId = fc.ItemId;
         c.RecipeId = fc.Data?.RecipeId ?? 0;
-        c.ForbidExceptOwner = fc.Data?.ForbidExceptOwner ?? 0;
+        c.ForbidExceptOwner = fc.Data?.StateChangePermission ?? 0;
         c.OwnerAccountId = fc.Owner;
         c.State = fc.State;
         return c;

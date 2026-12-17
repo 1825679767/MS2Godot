@@ -3151,6 +3151,7 @@ public partial class LiveSession : Node
         hideAndSeekRecords.Clear();
         mentoring?.ClearRoles();   // WorldService::FUN_141bbc580 destroys every PC with its role (worldservice_1.cpp:10072) and the MyPC (:10104)
         WaterGunInfos.Clear();   // the record is the PC's (PC::GetWaterGunInfo)
+        ResetHomemadeOnLeave();
         ResetNurturingOnLeave();
         Home.Clear();   // ~MyPC: m_sp1618 = 0 (mypc.cpp:897)
         HomeReturnMap = 0;   // a new MyPC starts with m_n1640 0 (mypc.cpp:880)
@@ -3593,7 +3594,7 @@ public partial class LiveSession : Node
         IdleTimer.CheckIdleTimeout();   // WorldService's update, among the sub-system updates (worldservice_1.cpp:9824)
         inGame ??= () => player != null && player.Live;   // IReconnectHost.InGame: the field was entered
         if (game.InGame != inGame) game.InGame = inGame;
-        if (game.IsClosed) { StopCombatEffects(); ResetNurturingOnLeave(); mentoring?.ClearRoles(); GameLinkLost?.Invoke(); GD.PushWarning("live: game connection closed" + (game.Failure != null ? ": " + game.Failure.Message : "")); int lost = game.ReconnectEnded ? 0 : Ms2.Ui.FrontEndConnection.CodeOf(game.Failure); game.Dispose(); game = null; if (player != null) { player.Live = false; player.DeadFlag = false; } OnGameConnectionLost(lost); }   // offline fall-return emulation comes back
+        if (game.IsClosed) { StopCombatEffects(); ResetHomemadeOnLeave(); ResetNurturingOnLeave(); mentoring?.ClearRoles(); GameLinkLost?.Invoke(); GD.PushWarning("live: game connection closed" + (game.Failure != null ? ": " + game.Failure.Message : "")); int lost = game.ReconnectEnded ? 0 : Ms2.Ui.FrontEndConnection.CodeOf(game.Failure); game.Dispose(); game = null; if (player != null) { player.Live = false; player.DeadFlag = false; } OnGameConnectionLost(lost); }   // offline fall-return emulation comes back
     }
 
     /// <summary>One game server packet: the read loop's, and at the entry the ones that came before the field enter

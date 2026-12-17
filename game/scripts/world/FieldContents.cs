@@ -337,6 +337,9 @@ public partial class FieldContents : Node3D
             // the nurturing nests' pets and their slime event bars (CNurturingCubeObject, UISlimeEventBar)
             try { AddChild(new NurturingPetLayer(packs) { Viewer = player, Spawner = Actors, ActorParent = ActorParent }); }
             catch (Exception ex) { GD.PushWarning("live nurturing pets: " + ex.Message); }
+            // the breeding pens' spawned animals (CBreedingCubeObject::m_entPet, functioncubeobject.cpp:1463-1632)
+            try { AddChild(new BreedingAnimalLayer(packs) { Viewer = player, Spawner = Actors, ActorParent = ActorParent }); }
+            catch (Exception ex) { GD.PushWarning("live breeding animals: " + ex.Message); }
         }
         if (offline && fnpcs.Spawned.Count > 0)
         {
@@ -986,15 +989,16 @@ public partial class FieldContents : Node3D
                 else
                 {
                     // key 1: FunctionCubeAction (actionkeyobject.cpp:515, 2040) comes first in Unk_ActionKeyManager::m_actions,
-                    // then key 3: NurturingCubeAction (actionkeyobject.cpp:2685)
+                    // then key 2: HomemadeCubeAction (:523, 2600), then key 3: NurturingCubeAction (:524, 2685)
                     bool onFunctionCube = LiveFunctionCubePoll(playerMs2);
-                    bool onNurturing = !onFunctionCube && Ms2Godot.Net.LiveSession.Instance is { } nls && nls.PollNurturing(playerMs2);
-                    bool onInteract = !onFunctionCube && !onNurturing && LiveInteractPoll(playerMs2);
-                    bool onFittingDoll = !onFunctionCube && !onNurturing && !onInteract && Ms2Godot.Net.LiveSession.Instance is { } fdls && fdls.PollFittingDoll(playerMs2);
-                    bool onPortal = !onFunctionCube && !onNurturing && !onInteract && !onFittingDoll && LivePortalPoll();
-                    bool onTalk = !onFunctionCube && !onNurturing && !onInteract && !onFittingDoll && !onPortal && talk != null && Ms2Godot.Net.LiveSession.Instance is { } tls
+                    bool onHomemadeCube = !onFunctionCube && Ms2Godot.Net.LiveSession.Instance is { } hmls && hmls.PollHomemadeCube(playerMs2);
+                    bool onNurturing = !onFunctionCube && !onHomemadeCube && Ms2Godot.Net.LiveSession.Instance is { } nls && nls.PollNurturing(playerMs2);
+                    bool onInteract = !onFunctionCube && !onHomemadeCube && !onNurturing && LiveInteractPoll(playerMs2);
+                    bool onFittingDoll = !onFunctionCube && !onHomemadeCube && !onNurturing && !onInteract && Ms2Godot.Net.LiveSession.Instance is { } fdls && fdls.PollFittingDoll(playerMs2);
+                    bool onPortal = !onFunctionCube && !onHomemadeCube && !onNurturing && !onInteract && !onFittingDoll && LivePortalPoll();
+                    bool onTalk = !onFunctionCube && !onHomemadeCube && !onNurturing && !onInteract && !onFittingDoll && !onPortal && talk != null && Ms2Godot.Net.LiveSession.Instance is { } tls
                         && talk.PollTalkAction(false, tls.OwnCurStateIdNow);
-                    bool before = onFunctionCube || onNurturing || onInteract || onFittingDoll || onPortal || onTalk;
+                    bool before = onFunctionCube || onHomemadeCube || onNurturing || onInteract || onFittingDoll || onPortal || onTalk;
                     bool onLift = !before && LiveLiftPoll(playerMs2);
                     bool onBoard = !before && !onLift && LiveInteractBillBoardPoll(playerMs2);
                     bool onReactor = !before && !onLift && !onBoard && LiveReactorPoll(playerMs2);
@@ -1003,7 +1007,7 @@ public partial class FieldContents : Node3D
                     bool onTree = !before && !onLift && !onBoard && !onReactor && !onHoldPc
                         && Ms2Godot.Net.LiveSession.Instance is { } tws && tws.PollTreeWatering(playerMs2);
                     var polled = Ms2.Ui.ActionKeyPoll.Pick(onInteract, onPortal, onTalk, onLift, onBoard, onReactor, onHoldPc, onTree,
-                        functionCube: onFunctionCube, fittingDoll: onFittingDoll, nurturing: onNurturing);
+                        functionCube: onFunctionCube, fittingDoll: onFittingDoll, nurturing: onNurturing, homemadeCube: onHomemadeCube);
                     // the hold (6) is polled inside the interact part, between gathering (4) and the taxi (8)
                     if (onInteract && Ms2Godot.Net.LiveSession.Instance is { HoldPolled: true })
                         polled = Ms2.Ui.ActionKeyTarget.Hold;
@@ -1088,6 +1092,7 @@ public partial class FieldContents : Node3D
         switch (target)
         {
             case Ms2.Ui.ActionKeyTarget.FunctionCube: if (Ms2Godot.Net.LiveSession.Instance is { } fcs) fcs.UseFunctionCube(); break;
+            case Ms2.Ui.ActionKeyTarget.HomemadeCube: if (Ms2Godot.Net.LiveSession.Instance is { } hms) hms.UseHomemadeCube(); break;
             case Ms2.Ui.ActionKeyTarget.Nurturing: if (Ms2Godot.Net.LiveSession.Instance is { } nus) nus.UseNurturing(); break;
             case Ms2.Ui.ActionKeyTarget.RegistUgc: if (Ms2Godot.Net.LiveSession.Instance is { } ubs) ubs.UseUgcBanner(); break;
             case Ms2.Ui.ActionKeyTarget.Interact:
@@ -1124,6 +1129,7 @@ public partial class FieldContents : Node3D
         var ls = Ms2Godot.Net.LiveSession.Instance;
         if (was == Ms2.Ui.ActionKeyTarget.Portal && polled != was) ls?.LeavePortal();
         else if (was == Ms2.Ui.ActionKeyTarget.FunctionCube && polled != was) ls?.ClearFunctionCubePoll();
+        else if (was == Ms2.Ui.ActionKeyTarget.HomemadeCube && polled != was) ls?.ClearHomemadeCubePoll();
         else if (was == Ms2.Ui.ActionKeyTarget.RegistUgc && polled != was) ls?.LeaveUgcBanner();
         else if (leaveWasCode >= 0) ls?.LeaveActionKey(leaveWasCode, polled);
     }

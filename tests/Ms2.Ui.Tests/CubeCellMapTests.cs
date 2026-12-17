@@ -267,4 +267,22 @@ public class CubeCellMapTests
         Assert.That(m.CubeAt(new Vector3(-8400, 0, 10)), Is.EqualTo(((int, int, int)?)(-56, 0, 0)));
         Assert.That(m.EntityPosition((-56, 0, 0)), Is.EqualTo(new Vector3(-8400, 0, 0)));
     }
+
+    [Test]
+    public void PlacedFunctionCubeReceivesPlotOwner()
+    {
+        // CubeMapInformationService::FUN_1410d0000 (@0x1410d0000, cubemapinformationservice_3.cpp:3349): GetOwnerId(field50, field54)
+        var m = new CubeCellMap();
+        m.Plots.SetOwner(plot: 1, block: 0, name: "Home", ownerId: 424242L);
+        var obj = new Ms2.Formats.World.ObjectData();
+        obj.Cube.Enabled = true;
+        obj.Cube.ControlType = 8;
+        m.InstallObjectOf = id => id == Known ? (5, obj) : null;
+
+        int key = CubeCell.Key(2, 3, 1);
+        Assert.That(m.Place(key, Item(Known), Exists, rotation: 0f, group: 1, floor: 0), Is.True);
+        var fc = m.Functions.Find(FunctionCubes.Key(4, key));
+        Assert.That(fc, Is.Not.Null);
+        Assert.That(fc.Owner, Is.EqualTo(424242L));
+    }
 }
