@@ -16,7 +16,7 @@ public static class TooltipPlacement
     /// The tooltip's place for its placed rect (<paramref name="x"/>, <paramref name="y"/>, <paramref name="w"/>,
     /// <paramref name="h"/>), the owner rect, the tooltip's align and the stage size: a tooltip above its owner that covers
     /// it goes below the owner when it fits there; one past the stage's bottom is moved up to end at it (its top at 0 when
-    /// it is taller than the stage).
+    /// it is taller than the stage). <paramref name="w"/> counts only for a tooltip above its owner (<see cref="AboveOwner"/>).
     /// </summary>
     public static (double X, double Y) Fix(double x, double y, double w, double h, (double X, double Y, double W, double H) owner,
         int align, double stageW, double stageH)

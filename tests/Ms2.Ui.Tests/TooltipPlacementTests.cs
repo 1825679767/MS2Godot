@@ -148,6 +148,30 @@ public class TooltipPlacementTests
         Assert.That(best, Is.Zero, "bytes for 100 reads");
     }
 
+    /// <summary>The host's fix asks the movie a new tooltip's width (getRealW, run in the movie on every open) only for a
+    /// tooltip above its owner (align 7 to 9), the one case the width decides; its height on every open.</summary>
+    [GameData]
+    [DataCase("MS2_DATA")]
+    [DataCase("MS2_GMS2_DATA")]
+    public void TheWidthIsAskedOnlyForATooltipAboveItsOwner(string env)
+    {
+        var m = Movie.Open(720);
+        var asked = new List<string>();
+        m.H.Invoked = (_, method, _) => { if (method is "getRealW" or "getRealH") asked.Add(method); };
+        foreach (var align in new[] { 1, 5, 7, 8, 9 })
+        {
+            var data = ItemData();
+            data["tooltipAlign"] = align;
+            asked.Clear();
+            m.Create(align, data, Rect(600, 300, 40, 30));
+            Assert.That(m.C.Spot(m.C.TooltipById(align)).Align, Is.EqualTo(align));
+            Assert.That(asked, Is.EqualTo(TooltipPlacement.AboveOwner(align) ? new[] { "getRealH", "getRealW" } : new[] { "getRealH" }),
+                $"align {align}");
+            m.C.Call("destroyTooltip", new object[] { align });
+        }
+        m.H.Invoked = null;
+    }
+
     [GameData]
     [DataCase("MS2_DATA")]
     [DataCase("MS2_GMS2_DATA")]

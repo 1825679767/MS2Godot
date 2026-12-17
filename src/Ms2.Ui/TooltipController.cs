@@ -156,11 +156,13 @@ public sealed class TooltipController : UiController, ITooltipMovie
     }
 
     /// <summary>The host's fix to where the movie put a new tooltip (<see cref="TooltipPlacement"/>): the root placed it
-    /// once (calcInitPosition, Tooltip.setPositionInStage); only its y is moved.</summary>
+    /// once (calcInitPosition, Tooltip.setPositionInStage); only its y is moved. The movie measures the tooltip on each ask
+    /// (an item tooltip's height alone is about 6 KB): its width is asked only where it decides, above the owner.</summary>
     void Place(AsDisplayObject tip, object rect)
     {
         var (x, y, align) = Spot(tip);
-        double w = Rt.ToNumber(Host.Invoke(tip, "getRealW")), h = Rt.ToNumber(Host.Invoke(tip, "getRealH"));
+        double h = Rt.ToNumber(Host.Invoke(tip, "getRealH"));
+        double w = TooltipPlacement.AboveOwner(align) ? Rt.ToNumber(Host.Invoke(tip, "getRealW")) : 0;
         var owner = (Rt.ToNumber(Host.Get(rect, "x")), Rt.ToNumber(Host.Get(rect, "y")), Rt.ToNumber(Host.Get(rect, "width")), Rt.ToNumber(Host.Get(rect, "height")));
         if (double.IsNaN(x + y + w + h) || h <= 0) return;
         var (_, ny) = TooltipPlacement.Fix(x, y, w, h, owner, align, Host.Player.StageW, Host.Player.StageH);
