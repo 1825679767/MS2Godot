@@ -97,6 +97,7 @@ public partial class LiveSession
         FieldInstrumentModels.Wire(p.InstrumentModels, () => p.Visual, () => remote?.EffectService,
             () => (World.FieldPortals.ToMs2(p.GlobalPosition), p.FacingRotZ), () => FieldInstrumentModels.Actors(p.IsInsideTree() ? p.GetTree() : null),
             () => RedressOwn(), "own");
+        FieldFishingModels.Wire(p.FishingModels, () => selfObject, () => RedressOwn());
         // the own mount sequence's effect keys (PCBase::TextKeyEvent on the Ridee, pcbase.cpp:1009-1031): at the mount, with
         // the own PC's kind (Ridee::vfunc_58, ridee.cpp:539-545)
         p.MountEffectKeys.Insert = path => { if (p.Mount?.Visual is { } mv) PlayOwnEffect(path, mv); };

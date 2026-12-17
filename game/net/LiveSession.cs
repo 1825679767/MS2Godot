@@ -1173,9 +1173,9 @@ public partial class LiveSession : Node
     /// and the item held on layer 5. Items null before the own equips are in.</summary>
     public (IEnumerable<EquipItem> items, EquipItem held) OwnShown() => OwnLook() == null ? default : (OwnWornWithGear(), OwnHeld());
 
-    /// <summary>The item worn on layer 5: the instrument state's preset item while it plays (StatePlayInstrument::vfunc_4's
-    /// vfunc_127, stateplayinstrumentdata.cpp:300-316), else the held object's weapon, which comes back at the state's end.</summary>
-    EquipItem OwnHeld() => player?.InstrumentModels.Held ?? HeldItem.WornEquip(WornLayer);
+    /// <summary>The item worn on layer 5: the instrument or fishing state's held item while active (StatePlayInstrument::vfunc_4
+    /// / StateFishing::EquipRod's vfunc_127), else the held object's weapon, which comes back at the state's end.</summary>
+    EquipItem OwnHeld() => player?.InstrumentModels.Held ?? player?.FishingModels.Held ?? HeldItem.WornEquip(WornLayer);
 
     void RedressOwnFromPreview() => RedressOwn();
 

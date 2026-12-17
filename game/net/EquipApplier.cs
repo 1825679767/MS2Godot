@@ -2459,6 +2459,22 @@ public sealed partial class EquipApplier
         weapon = bone >= 0 ? w : null;
         return bone >= 0;
     }
+
+    static readonly NodePath BodySkeletonPath = "Model/" + ModelBuilder.SkeletonName;
+
+    /// <summary>Finds a named bone (e.g. "End_Point01" on a fishing rod) on the kfm item currently worn in
+    /// <paramref name="slot"/> on <paramref name="visual"/>. Returns false when no kfm item or bone is present.</summary>
+    public static bool KfmWeaponBone(Node3D visual, EquipSlot slot, StringName boneName, out Skeleton3D weapon, out int bone)
+    {
+        weapon = null; bone = -1;
+        if (visual == null || !GodotObject.IsInstanceValid(visual)) return false;
+        var body = visual.GetNodeOrNull<Skeleton3D>(BodySkeletonPath);
+        if (body == null || !kfmWeapons.TryGetValue(body, out var bySlot) || !bySlot.TryGetValue(slot, out var w)) return false;
+        if (!GodotObject.IsInstanceValid(w) || !w.IsInsideTree()) { bySlot.Remove(slot); return false; }
+        bone = w.FindBone(boneName);
+        weapon = bone >= 0 ? w : null;
+        return bone >= 0;
+    }
     /// <summary>The weapon stance rig built for a character visual during <see cref="Apply"/>; null when it wears no weapon.</summary>
     public static WeaponRig RigOf(Node3D visual) => visual != null && rigs.TryGetValue(visual, out var r) ? r : null;
 

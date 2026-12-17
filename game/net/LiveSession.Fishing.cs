@@ -77,8 +77,6 @@ public partial class LiveSession
     void WirePlayerFishing(Player p)
     {
         p.FishingGuidePosition = () => Fishing.FloatPosition;
-        p.FishingEquipRod = rodId => fishingVisuals.EquipOwnRod(p, rodId);
-        p.FishingUnequipRod = fishingVisuals.UnequipOwnRod;
         p.FishingStateExited = OnPlayerFishingExited;
         p.FishingSequenceEnded = OnPlayerFishingSequenceEnded;
     }
@@ -250,7 +248,7 @@ public partial class LiveSession
                 }
                 else
                 {
-                    fishingVisuals.UnequipOwnRod();
+                    player?.FishingModels.Exit();
                 }
                 CastingBar?.Cancel();
                 FishingReelSound?.Invoke(false);   // FUN_140cdd030 :1333

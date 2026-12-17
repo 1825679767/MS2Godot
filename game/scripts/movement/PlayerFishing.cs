@@ -33,12 +33,10 @@ public partial class Player
     /// <summary>The move input this frame while in StateFishing (zero outside it): Unk_PCMove's move direction, which
     /// StateFishingFloat::vfunc_8 (@0x140ddc180, statefishingdata.cpp:597-607) gives the float as its move target.</summary>
     public Vector2 FishingSteer { get; private set; }
+    /// <summary>StateFishing's held rod model (StateFishing::EquipRod @0x140ddb740, statefishingdata.cpp:464-492); wired by LiveSession.</summary>
+    public readonly Ms2.Net.Replay.FishingModels FishingModels = new();
     /// <summary>Guide position in MS2 axes (for StateFishing::vfunc_3 facing, :285-297), null when no guide exists.</summary>
     public Func<System.Numerics.Vector3?> FishingGuidePosition;
-    /// <summary>StateFishing::EquipRod (@0x140ddb740, :464): attaches the rod visual to the player.</summary>
-    public Action<int> FishingEquipRod;
-    /// <summary>StateFishing::vfunc_5 (@0x140dda770, :236): detaches the rod visual and restores weapon stance.</summary>
-    public Action FishingUnequipRod;
     /// <summary>StateFishing::vfunc_5 (@0x140dda770, :228-246): notifies the session that StateFishing was left.</summary>
     public Action FishingStateExited;
     /// <summary>StateFishing::EndOfSequence (@0x140ddac60, :304-338): reports the sub-state whose sequence just ended (0x75, 0x77, 0x79).</summary>
@@ -65,7 +63,11 @@ public partial class Player
         fishingSeqLeft = -1;
         fishingPlayedSub = 0;
         kVel = Vector3.Zero;
-        FishingEquipRod?.Invoke(rodItemId);
+        if (!FishingModels.Enter(rodItemId))
+        {
+            LeaveFishing();
+            return false;
+        }
         return true;
     }
 
@@ -108,7 +110,7 @@ public partial class Player
         fishingFaced = false;
         fishingSeqLeft = -1;
         fishingPlayedSub = 0;
-        FishingUnequipRod?.Invoke();
+        FishingModels.Exit();
         FishingStateExited?.Invoke();
     }
 
@@ -125,6 +127,9 @@ public partial class Player
         // moves the pc by zero: the move keys steer the float instead (StateFishingFloat::vfunc_8, :597-607, the session's
         // TickFishingFloat) and the jump key does nothing.
         kVel = Vector3.Zero;
+        // StateFishing::vfunc_3 (:268-273): re-equip if the worn fishing gem changed
+        if (FishingModels.SyncRod(fishingRodId))
+            fishingPlayedSub = 0;
         // StateFishing::vfunc_3 (:283-298): face the fishing guide once it spawns
         if (!fishingFaced && FishingGuidePosition?.Invoke() is { } guidePos)
         {

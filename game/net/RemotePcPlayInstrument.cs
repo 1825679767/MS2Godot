@@ -21,6 +21,8 @@ public sealed partial class RemotePc
     public readonly PlayInstrumentEffects InstrumentFx = new();
     /// <summary>The state's models on this PC: the row's model, its kfm entity and the preset item held (vfunc_4 / vfunc_5).</summary>
     public readonly PlayInstrumentModels InstrumentModels = new();
+    /// <summary>StateFishing's held rod model on this PC (StateFishing::EquipRod @0x140ddb740 / vfunc_5 @0x140dda770).</summary>
+    public readonly FishingModels FishingModels = new();
 
     static readonly Func<int, int, int> RemoteInstrumentRandom = (range, @base) =>
         @base + (range <= 0 ? 0 : Random.Shared.Next(range));

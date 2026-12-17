@@ -1300,6 +1300,7 @@ public sealed partial class RemotePc : IRemotePc
         FreeFace();                                   // ~PCBase: ClearEffects (pcbase.cpp:830)
         InstrumentFx.Drop();                          // ~StatePlayInstrument: the kept instrument effects stop
         InstrumentModels.Drop();                      // its models and held item too (the body goes)
+        FishingModels.Drop();                         // ~StateFishing: held rod and chair go with the body
         EffectKeys.Clear();                           // ~PCBase: FUN_141679e90 (pcbase.cpp:831)
         DyeCycles = null;
         Anim.AnimationFinished -= OnAnimationFinished;
