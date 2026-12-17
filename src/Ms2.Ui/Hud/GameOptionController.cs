@@ -431,6 +431,9 @@ public sealed class GameOptionController : UiController, IOptionTab
         var button = tpl.Button;
         double headerX = Rt.ToNumber(Host.Get(header, "x"));
         double lastX = Rt.ToNumber(Host.Get(check, "x"));
+        // the rows are an array (OwnOptionSlice's layout): read as one, not through IReadOnlyList, whose array helper over
+        // the OwnRow struct no precompiled image holds (2 methods JIT-compiled at the first options open)
+        var rowArr = rows as OwnRow[] ?? CopyRows(rows);
 
         AsTextField Text(string name, string text, double ty, double? tx = null)
         {
@@ -448,9 +451,9 @@ public sealed class GameOptionController : UiController, IOptionTab
             return f;
         }
 
-        for (int r = 0; r < rows.Count; r++)
+        for (int r = 0; r < rowArr.Length; r++)
         {
-            var row = rows[r];
+            var row = rowArr[r];
             switch (row.Kind)
             {
                 case OwnRowKind.Line:
@@ -602,6 +605,13 @@ public sealed class GameOptionController : UiController, IOptionTab
         return y;
     }
 
+    static OwnRow[] CopyRows(IReadOnlyList<OwnRow> rows)
+    {
+        var a = new OwnRow[rows.Count];
+        for (int i = 0; i < a.Length; i++) a[i] = rows[i];
+        return a;
+    }
+
     /// <summary>Appends port-added rows (<see cref="OptionPage.Extras"/>) below the existing native controls of an
     /// original client tab on its first <c>OnTabInit</c>. Runs before <c>handleAddedToStage</c> configures
     /// <c>m_scrollBar</c> and <c>m_apply.registerChildControl</c>, so scrolling and the Apply button work automatically.</summary>
@@ -610,9 +620,9 @@ public sealed class GameOptionController : UiController, IOptionTab
         if (Host?.Entity == null || Dialog == null || builtExtraTabs.Contains(tabIndex)) return;
         var page = Dialog.GetPageByIndex(tabIndex);
         if (page?.Extras is not { } extras) return;
-        var rows = extras.Rows;
+        var rows = extras.Rows as OwnRow[] ?? CopyRows(extras.Rows);   // read as an array (see PopulateOwnRows)
         builtExtraTabs.Add(tabIndex);
-        if (rows.Count == 0) return;
+        if (rows.Length == 0) return;
         if (Host.Invoke(Host.Entity, "getTabComponent", tabIndex) is not AsDisplayObject tab) return;
         if (!TryGetTemplates(out var tpl)) return;
 
@@ -642,7 +652,7 @@ public sealed class GameOptionController : UiController, IOptionTab
         // Park each dropdown's m_dropdownAni clip past the appended rows rather than at y=0 so GameOptionInterface's
         // post-OnTabInit alignmentFeatureControl() never treats an inactive animation clip as a hidden top control.
         // AnimationDropDownMenu.showDropdown() repositions m_dropdownAni on open.
-        for (int i = 0; i < rows.Count; i++)
+        for (int i = 0; i < rows.Length; i++)
         {
             if (rows[i].Kind == OwnRowKind.Choice
                 && children.TryGetValue(rows[i].Name, out var ddObj)
