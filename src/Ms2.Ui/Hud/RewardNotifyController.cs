@@ -1,3 +1,4 @@
+using Ms2.Avm2;
 using Ms2.Quest;
 
 namespace Ms2.Ui.Hud;
@@ -22,7 +23,50 @@ public sealed class RewardNotifyController : UiController, IAchieveToasts
     public override int LoadLayer => CommonDepth.HeadUpDisplay;   // m_2c = 0x1f (uirewardnotify.cpp:155)
     public override string TypeName => "RewardNotify";   // GetTypeName @0x141abe240
 
-    readonly List<object> queue = new();                // m_queue
+    /// <summary>A toast not yet handed to the movie. CountMsg and the item fields (Key, Grade, TextColor, Piece, Name) are
+    /// set only for the toasts that may add up (<see cref="ShowItem"/>); Count is how many arrived.</summary>
+    sealed class Waiting
+    {
+        public object Reward;
+        public string Type;
+        public uint Key;
+        public int Grade;
+        public uint TextColor;
+        public bool Piece;
+        public string Name;
+        public Func<int, string> CountMsg;
+        public int Count = 1;
+    }
+
+    /// <summary>Two item toasts that read the same but for the count: the same item at the same grade (its frame and
+    /// colour), piece or not, under the same name. The same item at another grade is its own toast.</summary>
+    static bool SameCountable(Waiting a, Waiting b) =>
+        a.CountMsg != null && b.CountMsg != null && a.Type == b.Type && a.Key == b.Key && a.Grade == b.Grade
+        && a.TextColor == b.TextColor && a.Piece == b.Piece && a.Name == b.Name;
+
+    readonly List<Waiting> queue = new();               // m_queue
+
+    /// <summary>
+    /// The client's toasts (the Original reward toasts option): every toast goes to the movie's own queue, a repeat of the
+    /// shown or a queued item is dropped by the movie's checkDuplicate, and each toast plays its full length. Off (the
+    /// default): this controller keeps the toasts and hands the movie one at a time; a repeat of the same item adds up as
+    /// "xN" on the toast it joins (queued or shown) instead of being dropped, and while toasts wait the shown one is ended
+    /// after <see cref="QuickShowMs"/> (<see cref="BusyShowMs"/> with 4 or more waiting) by the movie's rewardComplete.
+    /// A box opening (its cash coupon follows on its own end) and a skill message (the lapenshard bar ends it) are never cut;
+    /// a skill point notice is cut after <see cref="SkillLevelUpShowMs"/>.
+    /// </summary>
+    public bool OriginalToasts;
+
+    /// <summary>How long a toast shows before a waiting one replaces it; the movie's own toasts run about 2 s.</summary>
+    public const int QuickShowMs = 1000, BusyShowMs = 600, SkillLevelUpShowMs = 3000;
+
+    /// <summary>The clock the quick toasts are timed by (ms); tests set their own.</summary>
+    public Func<long> NowMs = () => Environment.TickCount64;
+
+    Waiting shown;          // the toast handed over last, while its clip is m_notify
+    object shownClip;       // m_notify right after the hand-over
+    string shownType;
+    long shownSince;
 
     /// <summary>m_block: BlockToasts (@0x141abf1f0) sets it, UnblockToasts (@0x141abf210) clears it, vfunc_2 clears it on load.</summary>
     public bool Block;
@@ -42,30 +86,119 @@ public sealed class RewardNotifyController : UiController, IAchieveToasts
     /// <summary>Toasts waiting in m_queue.</summary>
     public int Pending => queue.Count;
 
+    /// <summary>The reward object of the i-th waiting toast (tests).</summary>
+    internal object PendingReward(int i) => queue[i].Reward;
+
     /// <summary>vfunc_3 (@0x141abe2d0, uirewardnotify.cpp:174-178): unload the movie and drop queued toasts (CUIService::FUN_141adad20, uiservice.cpp:883).</summary>
     public void Hide()
     {
         queue.Clear();
+        shown = null; shownClip = null; shownType = null;
         Block = false;
         UnloadMovie?.Invoke();
     }
 
     bool Held => Host?.Entity == null || (SubSceneId?.Invoke() ?? 0) == HeldSubScene || Block;
 
-    /// <summary>AppendReward (@0x141ac1fe0): queue the object while held, else appendReward on the entity.</summary>
-    public void AppendReward(object reward)
+    /// <summary>AppendReward (@0x141ac1fe0): queue the object while held, else appendReward on the entity. Without
+    /// <see cref="OriginalToasts"/> the toast waits here and goes over when the shown one ends (<see cref="Pump"/>).</summary>
+    public void AppendReward(object reward) => Append(new Waiting { Reward = reward });
+
+    void Append(Waiting w)
     {
-        if (Held) queue.Add(reward);
-        else Host.Invoke("appendReward", reward);
+        if (OriginalToasts)
+        {
+            if (Held) queue.Add(w);
+            else Host.Invoke("appendReward", w.Reward);
+            return;
+        }
+        if (w.CountMsg != null && AddUp(w)) return;
+        queue.Add(w);
+        Pump();
     }
 
-    /// <summary>vfunc_15 (@0x141abe740), each frame: hand over what was kept back once nothing holds it.</summary>
-    public void Update()
+    /// <summary>A repeat of the shown or a waiting toast (<see cref="SameCountable"/>): count it there and rewrite its text.
+    /// The shown one counts it only while it is still in full view (<see cref="ShownTakesACount"/>).</summary>
+    bool AddUp(Waiting w)
+    {
+        if (shown is { } s && SameCountable(s, w) && ShownTakesACount())
+        {
+            s.Count++;
+            // NotifyMovie.prepareNotify writes the message to title.textField.htmlText.
+            if (Host.Get(Host.Get(shownClip, "title"), "textField") is { } tf) Host.Set(tf, "htmlText", s.CountMsg(s.Count));
+            return true;
+        }
+        foreach (var q in queue)
+        {
+            if (!SameCountable(q, w)) continue;
+            q.Count++;
+            Host.Set(q.Reward, "msg", q.CountMsg(q.Count));
+            return true;
+        }
+        return false;
+    }
+
+    bool ShownIsUp() => shownClip != null && Host?.Entity != null && ReferenceEquals(Host.Get(Host.Entity, "m_notify"), shownClip);
+
+    /// <summary>The last frame of an item toast's clip (UIRewardNotify_icon, 120 frames at 60 fps) that still counts a
+    /// repeat; a repeat after it starts a toast of its own. The clip's title and icon children start to fade near frame
+    /// 103 (0 by frame 115, the root clip stays at alpha 1), so a count written by frame 85 is seen in full for about
+    /// 0.3 s.</summary>
+    public const int ShownCountLastFrame = 85;
+
+    /// <summary>The shown toast is up and not about to go: not fading out (<see cref="ShownCountLastFrame"/>), and with
+    /// others waiting not past <see cref="BusyShowMs"/>, the soonest <see cref="Pump"/> may end it. A count added later would
+    /// be seen for only a moment.</summary>
+    bool ShownTakesACount()
+    {
+        if (!ShownIsUp()) return false;
+        if (Rt.ToNumber(Host.Get(shownClip, "currentFrame")) > ShownCountLastFrame) return false;
+        return queue.Count == 0 || NowMs() - shownSince < BusyShowMs;
+    }
+
+    /// <summary>Hand the next waiting toast to the movie when it shows none, or end the shown one once it has had its time.</summary>
+    void Pump()
     {
         if (queue.Count == 0 || Held) return;
+        var clip = Host.Get(Host.Entity, "m_notify");
+        if (clip != null)
+        {
+            if (!ReferenceEquals(clip, shownClip))
+            {
+                // A clip this queue did not hand over: the cash coupon onOpenComplete starts after a box opening.
+                shown = null; shownClip = clip; shownSince = NowMs();
+                shownType = Rt.ToString(Host.Invoke(clip, "getType"));
+            }
+            if (!HadItsTime(shownType, NowMs() - shownSince)) return;
+            Host.Invoke("rewardComplete");
+            if (Host.Get(Host.Entity, "m_notify") != null) return;
+        }
+        var next = queue[0];
+        queue.RemoveAt(0);
+        Host.Invoke("appendReward", next.Reward);
+        shown = next;
+        shownClip = Host.Get(Host.Entity, "m_notify");
+        shownType = shownClip == null ? null : Rt.ToString(Host.Invoke(shownClip, "getType"));
+        shownSince = NowMs();
+    }
+
+    bool HadItsTime(string type, long ms) => type switch
+    {
+        "boxOpen" or "skill_msg" => false,
+        "skillLevelUp" => ms >= SkillLevelUpShowMs,
+        _ => ms >= (queue.Count >= 4 ? BusyShowMs : QuickShowMs),
+    };
+
+    /// <summary>vfunc_15 (@0x141abe740), each frame: hand over what was kept back once nothing holds it. Without
+    /// <see cref="OriginalToasts"/>: <see cref="Pump"/>. Nothing waiting: nothing is looked at.</summary>
+    public void Update()
+    {
+        if (queue.Count == 0) return;
+        if (!OriginalToasts) { Pump(); return; }
+        if (Held) return;
         var q = queue.ToArray();
         queue.Clear();
-        foreach (var r in q) AppendReward(r);
+        foreach (var w in q) Append(w);
     }
 
     /// <summary>The bottom bar heights and margin FUN_1418dd0d0 sums (uibuiltindialog.cpp:53), as PopupNpcTalk keeps them.</summary>
@@ -109,9 +242,18 @@ public sealed class RewardNotifyController : UiController, IAchieveToasts
             ("type", "icon"), ("icon", Res("meso_icon_path"))));
 
     /// <summary>FUN_141abf6e0 / FUN_141abfa10: an item toast (msg 0x687 with the grade's text colour and the item name).</summary>
+    /// <remarks>Without <see cref="OriginalToasts"/> repeats add up: the name reads "name xN" from the second one.</remarks>
     public void ShowItem(int itemId, int grade, uint textColor, string name, string icon, bool piece) =>
-        AppendReward(Host.Obj(("type", "icon"), ("msg", Fmt(0x687, textColor, name)), ("icon", icon), ("grade", grade),
-            ("itemPiece", piece), ("key", (uint)itemId)));
+        Append(new Waiting
+        {
+            Reward = Host.Obj(("type", "icon"), ("msg", Fmt(0x687, textColor, name)), ("icon", icon), ("grade", grade),
+                ("itemPiece", piece), ("key", (uint)itemId)),
+            Type = "icon", Key = (uint)itemId, Grade = grade, TextColor = textColor, Piece = piece, Name = name,
+            CountMsg = n => Fmt(0x687, textColor, CountedName(name, n)),
+        });
+
+    /// <summary>The item name with its count from the second one: "name x2".</summary>
+    public static string CountedName(string name, int count) => count > 1 ? name + " x" + count : name;
 
     /// <summary>The item data of an id (CItemDataTable::GetItemData); null uses the model's table.</summary>
     public Func<int, Ms2.Ui.Items.ItemData> ItemOf;
@@ -195,12 +337,19 @@ public sealed class RewardNotifyController : UiController, IAchieveToasts
     /// <summary>FUN_141ac05d0 (@0x141ac05d0, uirewardnotify.cpp:443): nothing without the skill's data; else RewardComplete and a
     /// "skill_msg" reward with the message, skillType (type 0: the skill is passive; else DAT_1439fa004) and the skill's
     /// icon.</summary>
+    /// <remarks>The skill_msg clip never ends itself: only the next <see cref="RewardComplete"/> (the lapenshard shield bar's)
+    /// ends it. Without <see cref="OriginalToasts"/> it goes ahead of the waiting toasts so it shows now, while its shield
+    /// is up, and the RewardComplete that ends the shield ends this toast, not one shown in its place.</remarks>
     public void ShowSkillMessage(uint skillId, string msg, int skillType)
     {
-        if (Model.Tables.Skills.GetSkillData(skillId) is not { } d) return;
-        RewardComplete();
-        AppendReward(Host.Obj(("type", "skill_msg"), ("msg", msg), ("skillType", skillType == 0 ? (d.IsPassive ? 1 : 0) : SkillMessageType1),
-            ("skillIconPath", d.Icon)));
+        if ((Skill ?? Model.Tables.Skills.GetSkillData)(skillId) is not { } d) return;
+        var reward = Host.Obj(("type", "skill_msg"), ("msg", msg), ("skillType", skillType == 0 ? (d.IsPassive ? 1 : 0) : SkillMessageType1),
+            ("skillIconPath", d.Icon));
+        if (OriginalToasts) { RewardComplete(); AppendReward(reward); return; }
+        EndShown();
+        DropWaitingSkillMessages();
+        queue.Insert(0, new Waiting { Reward = reward, Type = "skill_msg" });
+        Pump();
     }
 
     /// <summary>FUN_141ac0210 (@0x141ac0210), one learned skill: msg 0x804, skillType, skillIconPath; the caller plays PC_SkillGet once.</summary>
@@ -270,6 +419,7 @@ public sealed class RewardNotifyController : UiController, IAchieveToasts
     public override void OnLoadComplete()
     {
         base.OnLoadComplete();
+        shown = null; shownClip = null; shownType = null;       // a clip of a movie loaded before is not this one's
         if (skillBookOpen && Host?.Entity != null) Host.Invoke("OnSkillBookDialog", true);
     }
 
@@ -325,5 +475,30 @@ public sealed class RewardNotifyController : UiController, IAchieveToasts
     }
 
     /// <summary>The movie's rewardComplete (RewardComplete @0x141ac1f40).</summary>
-    public void RewardComplete() { if (Host?.Entity != null) Host.Invoke("rewardComplete"); }
+    /// <remarks>Without <see cref="OriginalToasts"/>: a skill message still waiting (its shield came and went while the
+    /// toasts were held) is dropped, as it would never be ended, and the next waiting toast follows at once.</remarks>
+    public void RewardComplete()
+    {
+        if (OriginalToasts) { if (Host?.Entity != null) Host.Invoke("rewardComplete"); return; }
+        DropWaitingSkillMessages();
+        EndShown();
+        Pump();
+    }
+
+    /// <summary>rewardComplete on the movie; the shown toast is forgotten once the movie shows none.</summary>
+    void EndShown()
+    {
+        if (Host?.Entity != null)
+        {
+            Host.Invoke("rewardComplete");
+            if (Host.Get(Host.Entity, "m_notify") != null) return;
+        }
+        shown = null; shownClip = null; shownType = null;
+    }
+
+    void DropWaitingSkillMessages()
+    {
+        for (int i = queue.Count - 1; i >= 0; i--)
+            if (queue[i].Type == "skill_msg") queue.RemoveAt(i);
+    }
 }

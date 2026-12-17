@@ -96,7 +96,9 @@ public sealed class QuestNotices
     public Action<long, long> ShowExpToast = (_, _) => { };
     /// <summary>UIRewardNotify::FUN_141abf450(money, bonus) (@0x141abf450).</summary>
     public Action<long, long> ShowMoneyToast = (_, _) => { };
-    /// <summary>UIRewardNotify::FUN_141abf6e0(itemId, count) (@0x141abf6e0); the client passes the count where the toast takes its grade.</summary>
+    /// <summary>UIRewardNotify::FUN_141abf6e0(itemId, grade) (@0x141abf6e0). CQuest::ShowRewards passes the reward row's rank
+    /// (questmanager_1.cpp:366-378): QuestRewardItem::LoadXml stores "rank" in the field the decomp names m_count
+    /// (questdata.cpp:895-903), so the toast takes the grade colour of the rank, never the count.</summary>
     public Action<int, int> ShowItemToast = (_, _) => { };
     /// <summary>UIRewardNotify::FUN_141ac1580(icon, text, effect) (@0x141ac1580): an icon toast.</summary>
     public Action<string, string, int> ShowIconToast = (_, _, _) => { };
@@ -259,7 +261,7 @@ public sealed class QuestNotices
                 foreach (var item in d.Complete.ChoiceRewards)
                 {
                     if (item.ItemId == 0 || !ItemFitsJob(item.ItemId, JobGroup())) continue;
-                    ShowItemToast(item.ItemId, item.Count);
+                    ShowItemToast(item.ItemId, item.Rank);
                     if (AdditionalItemRate(type, subtype, item.ItemId) != 0) eventBonus = true;
                 }
             }
@@ -267,7 +269,7 @@ public sealed class QuestNotices
             {
                 foreach (var item in d.AcceptRewards)
                 {
-                    ShowItemToast(item.ItemId, item.Count);
+                    ShowItemToast(item.ItemId, item.Rank);
                     if (AdditionalItemRate(type, subtype, item.ItemId) != 0) eventBonus = true;
                 }
             }

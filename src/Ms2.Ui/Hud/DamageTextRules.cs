@@ -781,3 +781,96 @@ public struct DamageNormalsPass
     /// <summary>Optional horizontal fan offset (stage px) for <paramref name="e"/> (<see cref="DamageTextNames.HorizontalSpread"/>).</summary>
     public float SpreadX(DamageInfo e) => DamageTextNames.HorizontalSpread(e.Index, e.Grade, e.Type, scaleStep, spread);
 }
+
+/// <summary>
+/// Optional meso pickup sum (Experimental <c>meso_pickup_sum</c>, off by default): meso drops a picker takes within
+/// <see cref="WindowMs"/> of the last one add up into one gain number instead of one number per drop. The original
+/// shows every pickup as its own number (FUN_141912a80 type 1 per CDropItem::SetState(3)). Each picker keeps its
+/// running sum, the time of its last pickup and the number now shown for it, so the caller can take that number away
+/// when the sum replaces it. A run and its picker slot are reused: a pickup allocates nothing once its picker is known.
+/// </summary>
+public sealed class MesoPickupSum
+{
+    /// <summary>A pickup later than this after the picker's last one starts a new sum.</summary>
+    public const double WindowMs = 1200;
+
+    sealed class Run
+    {
+        public long Sum;
+        public double At;
+        public object Shown;
+        public int ShownGen;
+    }
+
+    readonly Dictionary<object, Run> runs = new(ReferenceEqualityComparer.Instance);
+    readonly Stack<Run> free = new();
+
+    public int Count => runs.Count;
+
+    /// <summary>The time of the newest pickup: once <see cref="WindowMs"/> past it, no sum can grow and <see cref="Clear"/> may run.</summary>
+    public double LastAt { get; private set; }
+
+    /// <summary>
+    /// A pickup of <paramref name="meso"/> by <paramref name="picker"/> at <paramref name="nowMs"/>: the sum to show
+    /// (the meso alone when the last pickup is older than <see cref="WindowMs"/>, or a clock that went back). When the
+    /// pickup adds to a sum, <paramref name="shown"/> and <paramref name="shownGen"/> give the number shown for the
+    /// earlier part (null when none was recorded); the caller removes it and records the new one with <see cref="SetShown"/>.
+    /// The sum stops at <see cref="int.MaxValue"/>, the most a gain number holds.
+    /// </summary>
+    public long Add(object picker, long meso, double nowMs, out object shown, out int shownGen)
+    {
+        shown = null; shownGen = 0;
+        if (!runs.TryGetValue(picker, out var r))
+        {
+            r = free.TryPop(out var f) ? f : new Run();
+            runs[picker] = r;
+            r.Sum = 0;
+        }
+        else if (nowMs >= r.At && nowMs - r.At <= WindowMs)
+        {
+            shown = r.Shown; shownGen = r.ShownGen;
+        }
+        else r.Sum = 0;
+        r.Sum = Math.Min(int.MaxValue, r.Sum + Math.Max(0, meso));
+        r.At = LastAt = nowMs;
+        r.Shown = null; r.ShownGen = 0;
+        return r.Sum;
+    }
+
+    /// <summary>The number now shown for <paramref name="picker"/>'s sum (null: none was shown, the next pickup removes nothing).</summary>
+    public void SetShown(object picker, object shown, int gen)
+    {
+        if (runs.TryGetValue(picker, out var r)) { r.Shown = shown; r.ShownGen = gen; }
+    }
+
+    /// <summary>The picker left (its root gone): its sum ends.</summary>
+    public void Remove(object picker)
+    {
+        if (runs.Remove(picker, out var r)) { r.Shown = null; free.Push(r); }
+    }
+
+    /// <summary>
+    /// The pickers whose last pickup is more than <see cref="WindowMs"/> before <paramref name="nowMs"/> let go of their
+    /// runs (no sum of theirs can grow), so a picker that left while others keep picking up is not kept until the next
+    /// lull. Allocates nothing: removing the current entry while enumerating a Dictionary is allowed and the enumerator
+    /// is a struct.
+    /// </summary>
+    public void PruneExpired(double nowMs)
+    {
+        foreach (var kv in runs)
+        {
+            var r = kv.Value;
+            if (nowMs - r.At <= WindowMs) continue;
+            runs.Remove(kv.Key);
+            r.Shown = null;
+            free.Push(r);
+        }
+    }
+
+    /// <summary>Every sum ends (field change, numbers cleared).</summary>
+    public void Clear()
+    {
+        foreach (var r in runs.Values) { r.Shown = null; free.Push(r); }
+        runs.Clear();
+    }
+}

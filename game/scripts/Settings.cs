@@ -699,6 +699,27 @@ public static class Settings
     }
     static bool? rememberUtilityPanels;
 
+    /// <summary>
+    /// The reward toasts as the original client plays them: each toast its full length and a repeat of the same item
+    /// dropped. Off by default: repeats count up as "xN" and waiting toasts follow sooner (RewardNotifyController).
+    /// <c>MS2_ORIGINAL_REWARD_TOASTS=1</c>, or <c>[ui] original_reward_toasts=true</c> in <c>res://local.cfg</c> or
+    /// <c>user://settings.cfg</c>, turns it on.
+    /// </summary>
+    public static bool OriginalRewardToasts
+    {
+        get => originalRewardToasts ??= Flag("MS2_ORIGINAL_REWARD_TOASTS", "ui", "original_reward_toasts", false);
+        set => originalRewardToasts = value;
+    }
+    static bool? originalRewardToasts;
+
+    /// <summary>Where <see cref="OriginalRewardToasts"/> comes from: MS2_ORIGINAL_REWARD_TOASTS env, res://local.cfg [ui], or player.</summary>
+    public static Source SourceOfOriginalRewardToasts()
+    {
+        if (!string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("MS2_ORIGINAL_REWARD_TOASTS"))) return Source.Environment;
+        var local = new ConfigFile();
+        return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("ui", "original_reward_toasts") ? Source.LocalCfg : Source.Player;
+    }
+
     /// <summary>Where <see cref="RememberUtilityPanels"/> comes from: MS2_REMEMBER_UTILITY_PANELS env, res://local.cfg [ui], or player.</summary>
     public static Source SourceOfRememberUtilityPanels()
     {
@@ -1447,6 +1468,7 @@ public static class Settings
         windowEdgeSnap = null;
         windowAnimation = null;
         uiScrollSpeed = null;
+        originalRewardToasts = null;
         tts = null;
         ttsNotices = null;
         ttsChat = null;
@@ -1907,6 +1929,15 @@ public static class Settings
     }
     static bool? damageNumberSpread;
 
+    /// <summary>Optional meso pickup sum ([combat] meso_pickup_sum; false by default = one number per pickup as the original):
+    /// a picker's meso pickups within 1.2 s show as one number with their sum (<see cref="Ms2.Ui.Hud.MesoPickupSum"/>).</summary>
+    public static bool MesoPickupSum
+    {
+        get => mesoPickupSum ??= CfgBool("combat", "meso_pickup_sum", false);
+        set => mesoPickupSum = value;
+    }
+    static bool? mesoPickupSum;
+
     /// <summary>Whether unusable quickslots show distinct visual cues (SP / EP / missing buff / locked) instead of the
     /// original flat gray ([combat] quickslot_unusable_cues in local.cfg or user://settings.cfg; off by default).</summary>
     public static bool QuickslotUnusableCues
@@ -1942,7 +1973,7 @@ public static class Settings
     /// <summary>Whether <paramref name="key"/> is a [combat] option on the Experimental page.</summary>
     public static bool IsCombatOption(string key) =>
         key is "original_hit_shake" or "instant_hit_feedback" or "low_hp_urgency" or "buff_expiring_pulse" or "boss_debuff_filter"
-            or "boss_hp_format" or "damage_number_format" or "damage_number_spread"
+            or "boss_hp_format" or "damage_number_format" or "damage_number_spread" or "meso_pickup_sum"
             or "aoe_telegraph_projection"
             or Ms2.Formats.Options.CombatOptions.QuickslotUnusableCuesKey
             or Ms2.Formats.Options.CombatOptions.CooldownReadyAlertKey
@@ -1971,6 +2002,7 @@ public static class Settings
         bossHpFormat = -1;
         damageNumberFormat = -1;
         damageNumberSpread = null;
+        mesoPickupSum = null;
         quickslotUnusableCues = null;
         cooldownReadyAlertSeconds = null;
         inactiveBarCooldowns = null;

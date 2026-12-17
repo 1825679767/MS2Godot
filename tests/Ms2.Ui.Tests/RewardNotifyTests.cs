@@ -157,6 +157,7 @@ public class RewardNotifyTests
     public void SkillLevelUpAndFishingToastsAreQueuedByType()
     {
         var (h, c, p) = Load();
+        c.OriginalToasts = true;        // the movie's own queue takes the second toast
         c.ShowSkillLevelUp();
         for (int i = 0; i < 5; i++) p.Tick();
         Assert.That(NotifyType(h), Is.EqualTo("skillLevelUp"));
@@ -327,9 +328,7 @@ public class RewardNotifyTests
         Assert.That(c.Pending, Is.EqualTo(0), "FUN_141ac1d10: no item data, no toast");
         c.ShowCashCoupon(id);
         Assert.That(c.Pending, Is.EqualTo(1));
-        var queue = (System.Collections.Generic.List<object>)typeof(RewardNotifyController)
-            .GetField("queue", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(c)!;
-        object shown = queue[0];
+        object shown = c.PendingReward(0);
         Assert.That(Rt.ToString(h.Get(shown, "type")), Is.EqualTo("boxOpen"));
         Assert.That(Rt.ToString(h.Get(shown, "nextType")), Is.EqualTo("cashCoupon"));
         Assert.That(Rt.ToString(h.Get(shown, "icon")), Is.EqualTo(model.Tables.Items.Get(id).IconPath));
@@ -357,5 +356,291 @@ public class RewardNotifyTests
         int inset = 21 - 2 + 193;                      // FUN_1418dd0d0 without the adventure bar (feature 0xbd is off in this model)
         Assert.That(x, Is.EqualTo((int)((w - ew) * 0.5f) + 8), $"{w}x{h}: centred on the stage, not the movie's own corner");
         Assert.That(y, Is.EqualTo(h - eh - (inset + 0x2c)), $"{w}x{h}: the bottom inset and 0x2c over the stage's bottom");
+    }
+
+    // ---- quick toasts (the Original reward toasts option off, the default) ----
+
+    static string ShownText(UiHost h)
+    {
+        var n = h.Get(h.Entity, "m_notify");
+        return n == null ? null : Rt.ToString(h.Get(h.Get(h.Get(n, "title"), "textField"), "htmlText"));
+    }
+
+    static (UiHost Host, RewardNotifyController C, Player P, long[] Clock) LoadTimed(bool original = false)
+    {
+        var (h, c, p) = Load();
+        var clock = new long[1];
+        c.NowMs = () => clock[0];
+        c.OriginalToasts = original;
+        return (h, c, p, clock);
+    }
+
+    [Test]
+    [GameData]
+    public void RepeatedItemToastsAddUpAsACountInsteadOfBeingDropped()
+    {
+        var (h, c, p, _) = LoadTimed();
+        for (int i = 0; i < 3; i++) c.ShowItem(5, 2, 0xffffffff, "Apple", "icon.png", false);
+        for (int i = 0; i < 3; i++) p.Tick();
+        Assert.That(ShownText(h), Does.Contain("Apple x3"), "the shown toast counts the repeats");
+        Assert.That(c.Pending, Is.Zero);
+        c.ShowItem(6, 1, 0xffffffff, "Pear", "icon.png", false);
+        c.ShowItem(6, 1, 0xffffffff, "Pear", "icon.png", false);
+        c.ShowItem(6, 1, 0xffffffff, "Pear", "icon.png", false);
+        Assert.That(c.Pending, Is.EqualTo(1), "a waiting toast counts its repeats");
+        Assert.That(Rt.ToString(h.Get(c.PendingReward(0), "msg")), Does.Contain("Pear x3"));
+        c.ShowExp(10, 0);
+        c.ShowExp(10, 0);
+        Assert.That(c.Pending, Is.EqualTo(3), "only item toasts add up");
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+
+    [Test]
+    [GameData]
+    public void OriginalToastsDropTheRepeatAsTheMovieDoes()
+    {
+        var (h, c, p, _) = LoadTimed(original: true);
+        for (int i = 0; i < 3; i++) c.ShowItem(5, 2, 0xffffffff, "Apple", "icon.png", false);
+        for (int i = 0; i < 3; i++) p.Tick();
+        Assert.That(ShownText(h), Does.Contain("Apple").And.Not.Contain("x3").And.Not.Contain("x2"));
+        Assert.That(Rt.ToNumber(h.Get(h.Get(h.Entity, "m_queue"), "length")), Is.Zero, "checkDuplicate dropped both repeats");
+    }
+
+    /// <summary>Every toast is shown, in order, each for its time; two catches of the same fish (the movie would drop the
+    /// second as a duplicate) both show.</summary>
+    [Test]
+    [GameData]
+    public void WaitingToastsDrainOneAtATimeAndNoneIsDropped()
+    {
+        var (h, c, p, clock) = LoadTimed();
+        c.ShowMeratNotice(1);
+        c.ShowExp(10, 0);
+        c.ShowFishingSuccess(7, "Carp", "icon.png", 30, 1, 0);
+        c.ShowFishingSuccess(7, "Carp", "icon.png", 31, 1, 0);
+        c.ShowStamp("m", 0, "tag");
+        var seen = new System.Collections.Generic.List<string> { NotifyType(h) };
+        object clip = h.Get(h.Entity, "m_notify");
+        Assert.That(c.Pending, Is.EqualTo(4));
+        for (int step = 0; step < 4; step++)
+        {
+            int show = c.Pending >= 4 ? RewardNotifyController.BusyShowMs : RewardNotifyController.QuickShowMs;
+            clock[0] += show - 1;
+            c.Update();
+            p.Tick();
+            Assert.That(h.Get(h.Entity, "m_notify"), Is.SameAs(clip), $"step {step}: not before its time");
+            clock[0] += 1;
+            c.Update();
+            p.Tick();
+            var now = h.Get(h.Entity, "m_notify");
+            Assert.That(now, Is.Not.SameAs(clip), $"step {step}: the next one replaces it");
+            clip = now;
+            seen.Add(NotifyType(h));
+        }
+        Assert.That(seen, Is.EqualTo(new[] { "merat", "exp", "fishing_success", "fishing_success", "stamp" }));
+        Assert.That(c.Pending, Is.Zero);
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+
+    [Test]
+    [GameData]
+    public void FourOrMoreWaitingShortenTheShowTime()
+    {
+        var (h, c, p, clock) = LoadTimed();
+        for (int i = 0; i < 6; i++) c.ShowMeratNotice(i + 1);
+        object clip = h.Get(h.Entity, "m_notify");
+        clock[0] += RewardNotifyController.BusyShowMs;
+        c.Update();
+        Assert.That(h.Get(h.Entity, "m_notify"), Is.Not.SameAs(clip), "5 waiting: the busy time");
+        Assert.That(c.Pending, Is.EqualTo(4));
+    }
+
+    /// <summary>The clip rewardComplete removes early must not end the next toast when its own timeline would have ended.</summary>
+    [Test]
+    [GameData]
+    public void AToastEndedEarlyDoesNotCutTheNextShort()
+    {
+        var (h, c, p, clock) = LoadTimed();
+        c.ShowMeratNotice(1);
+        int natural = 0;
+        while (h.Get(h.Entity, "m_notify") != null && natural < 2000) { p.Tick(); natural++; }
+        Assert.That(natural, Is.InRange(10, 1999), "a lone toast ends on its own");
+
+        c.ShowMeratNotice(2);
+        c.ShowExp(10, 0);
+        c.ShowStamp("m", 0, "tag");
+        for (int i = 0; i < 3; i++) p.Tick();
+        clock[0] += RewardNotifyController.QuickShowMs;
+        c.Update();                                   // ends the merat toast 3 frames in
+        Assert.That(NotifyType(h), Is.EqualTo("exp"));
+        object exp = h.Get(h.Entity, "m_notify");
+        int frames = 0;                               // the clock stands, so only the exp clip's own end moves on
+        while (ReferenceEquals(h.Get(h.Entity, "m_notify"), exp) && frames < 2000) { p.Tick(); frames++; }
+        Assert.That(frames, Is.GreaterThan(natural - 5), "the exp toast had its own full length");
+    }
+
+    [Test]
+    [GameData]
+    public void ABoxOpeningAndASkillMessageAreNeverCutAndTheSkillPointNoticeWaitsLonger()
+    {
+        var (h, c, p, clock) = LoadTimed();
+        c.ShowBoxOpen("Box", "icon.png");
+        c.ShowMeratNotice(1);
+        clock[0] += 60_000;
+        c.Update();
+        Assert.That(NotifyType(h), Is.EqualTo("boxOpen"), "its cash coupon follows on its own end");
+
+        var (h2, c2, _, clock2) = LoadTimed();
+        c2.ShowSkillLevelUp();
+        c2.ShowMeratNotice(1);
+        clock2[0] += RewardNotifyController.QuickShowMs;
+        c2.Update();
+        Assert.That(NotifyType(h2), Is.EqualTo("skillLevelUp"));
+        clock2[0] = RewardNotifyController.SkillLevelUpShowMs;
+        c2.Update();
+        Assert.That(NotifyType(h2), Is.EqualTo("merat"));
+    }
+
+    [Test]
+    [GameData]
+    public void AQuickToastWaitsWhileHeldAndHideDropsTheWaitingOnes()
+    {
+        var (h, c, p, clock) = LoadTimed();
+        c.Block = true;
+        c.ShowMeratNotice(1);
+        c.ShowExp(1, 0);
+        Assert.That(c.Pending, Is.EqualTo(2));
+        Assert.That(h.Get(h.Entity, "m_notify"), Is.Null);
+        c.Block = false;
+        c.Update();
+        Assert.That(NotifyType(h), Is.EqualTo("merat"));
+        Assert.That(c.Pending, Is.EqualTo(1));
+        c.Hide();
+        Assert.That(c.Pending, Is.Zero, "vfunc_3 drops the queue");
+    }
+
+    /// <summary>The same item at another grade (another frame and colour), a piece of it or a trophy of the same name is a
+    /// toast of its own, shown or waiting; only the same item at the same grade counts up.</summary>
+    [Test]
+    [GameData]
+    public void AnItemAtAnotherGradeOrATrophyIsItsOwnToast()
+    {
+        var (h, c, p, _) = LoadTimed();
+        c.ShowItem(5, 1, 0xffffffff, "Apple", "icon.png", false);
+        c.ShowItem(5, 3, 0xff4f8bff, "Apple", "icon.png", false);
+        for (int i = 0; i < 3; i++) p.Tick();
+        Assert.That(ShownText(h), Does.Contain("Apple").And.Not.Contain("x2"), "the shown grade 1 toast does not take the grade 3 one");
+        Assert.That(c.Pending, Is.EqualTo(1));
+        c.ShowItem(5, 3, 0xff4f8bff, "Apple", "icon.png", false);
+        Assert.That(c.Pending, Is.EqualTo(1));
+        Assert.That(Rt.ToString(h.Get(c.PendingReward(0), "msg")), Does.Contain("Apple x2"), "the waiting grade 3 toast counts its own repeat");
+        c.ShowItem(5, 1, 0xffffffff, "Apple", "icon.png", false);
+        Assert.That(ShownText(h), Does.Contain("Apple x2"), "the shown grade 1 toast counts its own repeat");
+        Assert.That(c.Pending, Is.EqualTo(1));
+        c.ShowItem(5, 3, 0xff4f8bff, "Apple", "icon.png", true);
+        Assert.That(c.Pending, Is.EqualTo(2), "a piece is not the item");
+        c.ShowAchieve("Apple", "icon.png", 1);
+        c.ShowAchieve("Apple", "icon.png", 1);
+        Assert.That(c.Pending, Is.EqualTo(4), "a trophy never adds up, with an item or another trophy");
+        Assert.That(Rt.ToString(h.Get(c.PendingReward(0), "msg")), Does.Contain("Apple x2"));
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+
+    /// <summary>A repeat that comes once the shown toast is fading out, or after the soonest a waiting toast may replace it,
+    /// is a toast of its own: a count written then would be seen only for a moment.</summary>
+    [Test]
+    [GameData]
+    public void ARepeatOfAToastAboutToGoIsItsOwnToast()
+    {
+        var (h, c, p, _) = LoadTimed();
+        c.ShowItem(5, 2, 0xffffffff, "Apple", "icon.png", false);
+        var clip = h.Get(h.Entity, "m_notify");
+        for (int i = 0; i < 400 && Rt.ToNumber(h.Get(clip, "currentFrame")) <= RewardNotifyController.ShownCountLastFrame; i++) p.Tick();
+        Assert.That(h.Get(h.Entity, "m_notify"), Is.SameAs(clip), "still up, near its end");
+        c.ShowItem(5, 2, 0xffffffff, "Apple", "icon.png", false);
+        Assert.That(ShownText(h), Does.Not.Contain("x2"), "the fading toast keeps its text");
+        Assert.That(c.Pending, Is.EqualTo(1), "the repeat waits as a toast of its own");
+        Assert.That(Rt.ToString(h.Get(c.PendingReward(0), "msg")), Does.Contain("Apple").And.Not.Contain("x2"));
+
+        var (h2, c2, _, clock) = LoadTimed();
+        c2.ShowItem(5, 2, 0xffffffff, "Apple", "icon.png", false);
+        c2.ShowExp(10, 0);
+        clock[0] += RewardNotifyController.BusyShowMs - 1;
+        c2.ShowItem(5, 2, 0xffffffff, "Apple", "icon.png", false);
+        Assert.That(ShownText(h2), Does.Contain("Apple x2"), "in time: the shown toast counts it");
+        clock[0] += 1;
+        c2.ShowItem(5, 2, 0xffffffff, "Apple", "icon.png", false);
+        Assert.That(ShownText(h2), Does.Contain("Apple x2").And.Not.Contain("x3"), "past the busy time: not on the shown one");
+        Assert.That(c2.Pending, Is.EqualTo(2));
+        Assert.That(Rt.ToString(h2.Get(c2.PendingReward(1), "msg")), Does.Contain("Apple").And.Not.Contain("x2"));
+    }
+
+    /// <summary>A movie loaded again on the same controller: the toast shown before the load is not this one's, a repeat
+    /// does not count on it.</summary>
+    [Test]
+    [GameData]
+    public void ALoadForgetsTheToastShownBefore()
+    {
+        var (h, c, p, _) = LoadTimed();
+        c.ShowItem(5, 2, 0xffffffff, "Apple", "icon.png", false);
+        c.OnLoadComplete();
+        c.ShowItem(5, 2, 0xffffffff, "Apple", "icon.png", false);
+        Assert.That(ShownText(h), Does.Not.Contain("x2"));
+        Assert.That(c.Pending, Is.EqualTo(1));
+    }
+
+    static void SkillsOf(RewardNotifyController c) =>
+        c.Skill = id => id == 9 ? new Ms2.Ui.Skills.SkillData { Id = 9, MainType = 3, Icon = "skill.png" } : null;
+
+    /// <summary>FUN_141ac05d0's skill message (the lapenshard shield's): it ends the shown toast and shows at once, ahead of the
+    /// waiting ones; it is never cut and never ends itself; the shield bar's RewardComplete ends it and the waiting toasts
+    /// follow.</summary>
+    [Test]
+    [GameData]
+    public void ASkillMessageShowsAheadOfTheWaitingToastsUntilItsShieldEnds()
+    {
+        var (h, c, p, clock) = LoadTimed();
+        SkillsOf(c);
+        c.ShowMeratNotice(1);
+        c.ShowExp(10, 0);
+        c.ShowStamp("m", 0, "tag");
+        Assert.That(NotifyType(h), Is.EqualTo("merat"));
+        Assert.That(c.Pending, Is.EqualTo(2));
+        c.ShowSkillMessage(9, "shield", 1);
+        Assert.That(NotifyType(h), Is.EqualTo("skill_msg"), "shows now, ahead of the waiting ones");
+        Assert.That(c.Pending, Is.EqualTo(2));
+        clock[0] += 60_000;
+        for (int i = 0; i < 300; i++) { c.Update(); p.Tick(); }
+        Assert.That(NotifyType(h), Is.EqualTo("skill_msg"), "not cut, not ended by its own clip");
+        c.RewardComplete();                         // the shield bar ends
+        Assert.That(NotifyType(h), Is.EqualTo("exp"), "the waiting toasts follow at once");
+        Assert.That(c.Pending, Is.EqualTo(1));
+        clock[0] += RewardNotifyController.QuickShowMs;
+        c.Update();
+        Assert.That(NotifyType(h), Is.EqualTo("stamp"));
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+
+    /// <summary>A skill message whose shield came and went while the toasts were held is dropped: shown later, nothing would
+    /// end it and every toast after it would wait for ever.</summary>
+    [Test]
+    [GameData]
+    public void ASkillMessageWhoseShieldEndedWhileHeldIsDropped()
+    {
+        var (h, c, p, clock) = LoadTimed();
+        SkillsOf(c);
+        c.Block = true;
+        c.ShowMeratNotice(1);
+        c.ShowSkillMessage(9, "shield", 1);
+        Assert.That(c.Pending, Is.EqualTo(2));
+        Assert.That(Rt.ToString(h.Get(c.PendingReward(0), "type")), Is.EqualTo("skill_msg"), "it goes first");
+        c.RewardComplete();
+        Assert.That(c.Pending, Is.EqualTo(1));
+        c.Block = false;
+        c.Update();
+        Assert.That(NotifyType(h), Is.EqualTo("merat"));
+        c.ShowExp(10, 0);
+        clock[0] += RewardNotifyController.QuickShowMs;
+        c.Update();
+        Assert.That(NotifyType(h), Is.EqualTo("exp"), "the queue moves on");
     }
 }

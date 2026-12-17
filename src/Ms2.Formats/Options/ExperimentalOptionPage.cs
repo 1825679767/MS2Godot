@@ -880,6 +880,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 "Wheel zooms map (Shift+Wheel resizes). Applies at once."),
             B("window_edge_snap", "m_windowEdgeSnap", "Window edge snapping",
                 "Windows snap to edges (Alt off). Applies at once."),
+            B("original_reward_toasts", "m_originalRewardToasts", "Original reward toasts",
+                "Full-length toasts, no repeat count. Applies at once."),
         }),
         (OwnOptionTab.Interface, "Movement", new[]
         {
@@ -925,6 +927,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 "Gently pulses icons under 3s left. Applies at once."),
             B("damage_number_spread", "m_damageNumberSpread", "Spread rapid damage numbers",
                 "Alternates rapid hits left and right. Applies at once."),
+            B("meso_pickup_sum", "m_mesoPickupSum", "Add up meso pickups",
+                "Sums nearby meso pickups into one. Applies at once."),
             B("aoe_telegraph_projection", "m_aoeTelegraphProjection", "Projected enemy AoE telegraphs",
                 "Project enemy AoEs on terrain. Applies at once."),
             B(CombatOptions.QuickslotUnusableCuesKey, "m_quickslotUnusableCues", "Distinct unusable quickslot cues",

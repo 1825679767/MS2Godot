@@ -268,11 +268,12 @@ public class GameOptionDialogTests
             Assert.That(o.Note, Does.EndWith(o.Key switch
             {
                 "path_tracing" or "update_check" => "Applies after a restart.",
-                "fsr" or "hdr_output" or "remember_utility_panels" or "classic_system_banners" or "minimap_tab_toggle" or "minimap_wheel_zoom" or "window_edge_snap" or "streamer_mode"
+                "fsr" or "hdr_output" or "remember_utility_panels" or "classic_system_banners" or "minimap_tab_toggle" or "minimap_wheel_zoom" or "window_edge_snap" or "original_reward_toasts" or "streamer_mode"
                     or "bg_frame_limit_on"
                     or "tts" or "tts_notices" or "tts_chat" or "readable_font" or "reduce_flashing"
                     or "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file"
                     or "screenshot_png" or "original_hit_shake" or "quick_prop_fade" or "smooth_camera_switch" or "smooth_camera_cuts" or "mount_glide_camera" or "instant_hit_feedback" or "buff_expiring_pulse" or "damage_number_spread"
+                    or "meso_pickup_sum"
                     or "aoe_telegraph_projection" or "ground_snap" or "ceiling_bump" or "stair_smooth"
                     or CombatOptions.QuickslotUnusableCuesKey or CombatOptions.InactiveBarCooldownsKey
                     or MovementOptions.OppositeKeysLastWinsKey or MovementOptions.CrispDiagonalReleaseKey
@@ -552,6 +553,54 @@ public class GameOptionDialogTests
         d.ResetPages(1);
         d.Call("OnSave");
         Assert.That(store.Saves, Is.EqualTo(new[] { "screenshot_png=False" }));
+    }
+
+    [Test]
+    public void ExperimentalPageIncludesOriginalRewardToastsInInterfaceGroupDefaultOff()
+    {
+        var store = new Store();
+        var (d, h, page, _) = OpenWithOwn(13, store);
+        var iface = d.ExtrasOf(OwnOptionTab.Interface);
+        d.Call("OnOpenTab", 2);
+        d.Call("OnTabInit", 2);
+        Assert.That(ExperimentalOptionPage.Sections.Any(s => s.Header == "Interface" && s.Options.Any(o => o.Key == "original_reward_toasts")), Is.True);
+        Assert.That(ExperimentalOptionPage.TabOf("original_reward_toasts"), Is.EqualTo(OwnOptionTab.Interface));
+        Assert.That(page.Has("original_reward_toasts"), Is.False);
+        Assert.That(iface.Has("original_reward_toasts"), Is.True);
+        Assert.That(iface.Value("original_reward_toasts"), Is.False, "default off = repeats count up and toasts follow sooner");
+        Assert.That(h.T.Selected["m_originalRewardToasts"], Is.False);
+        h.T.Selected["m_originalRewardToasts"] = true;
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EqualTo(new[] { "original_reward_toasts=True" }));
+        Assert.That(iface.Value("original_reward_toasts"), Is.True);
+        store.Saves.Clear();
+        d.ResetPages(1);
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EqualTo(new[] { "original_reward_toasts=False" }));
+    }
+
+    [Test]
+    public void ExperimentalPageIncludesMesoPickupSumInCombatGroupDefaultOff()
+    {
+        var store = new Store();
+        var (d, h, page, _) = OpenWithOwn(13, store);
+        var battle = d.ExtrasOf(OwnOptionTab.Battle);
+        d.Call("OnOpenTab", 4);
+        d.Call("OnTabInit", 4);
+        Assert.That(ExperimentalOptionPage.Sections.Any(s => s.Header == "Combat" && s.Options.Any(o => o.Key == "meso_pickup_sum")), Is.True);
+        Assert.That(ExperimentalOptionPage.TabOf("meso_pickup_sum"), Is.EqualTo(OwnOptionTab.Battle));
+        Assert.That(page.Has("meso_pickup_sum"), Is.False);
+        Assert.That(battle.Has("meso_pickup_sum"), Is.True);
+        Assert.That(battle.Value("meso_pickup_sum"), Is.False, "default off = one number per pickup, as the original");
+        Assert.That(h.T.Selected["m_mesoPickupSum"], Is.False);
+        h.T.Selected["m_mesoPickupSum"] = true;
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EqualTo(new[] { "meso_pickup_sum=True" }));
+        Assert.That(battle.Value("meso_pickup_sum"), Is.True);
+        store.Saves.Clear();
+        d.ResetPages(1);
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EqualTo(new[] { "meso_pickup_sum=False" }));
     }
 
     [Test]
@@ -2473,6 +2522,7 @@ public class GameOptionDialogTests
             [MovementOptions.OppositeKeysLastWinsKey] = OwnOptionTab.Interface,
             [MovementOptions.CrispDiagonalReleaseKey] = OwnOptionTab.Interface,
             [MovementOptions.OriginalStickDeadzoneKey] = OwnOptionTab.Interface,
+            ["original_reward_toasts"] = OwnOptionTab.Interface,
             ["screenshot_png"] = OwnOptionTab.Interface,
             ["tts"] = OwnOptionTab.Interface,
             ["tts_notices"] = OwnOptionTab.Interface,
@@ -2490,6 +2540,7 @@ public class GameOptionDialogTests
             ["instant_hit_feedback"] = OwnOptionTab.Battle,
             ["buff_expiring_pulse"] = OwnOptionTab.Battle,
             ["damage_number_spread"] = OwnOptionTab.Battle,
+            ["meso_pickup_sum"] = OwnOptionTab.Battle,
             ["aoe_telegraph_projection"] = OwnOptionTab.Battle,
             [CombatOptions.QuickslotUnusableCuesKey] = OwnOptionTab.Battle,
             [CombatOptions.InactiveBarCooldownsKey] = OwnOptionTab.Battle,

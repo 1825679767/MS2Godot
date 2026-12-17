@@ -24,6 +24,7 @@ public partial class HudScene
             Sound = key => FieldAudio.Instance?.PlayUi(key),
             SubSceneId = () => Ms2Godot.Net.LiveSession.Instance?.Guide?.World.SubSceneId ?? 0,
             UnloadMovie = UnloadRewardNotify,
+            OriginalToasts = Settings.OriginalRewardToasts,
         };
         c.NotifySkillBookDialog(skillBookOpen);        // kept by the controller, sent when its movie loads
         c.OpenDialog += OpenRewardNotifyDialog;
