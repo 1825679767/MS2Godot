@@ -213,6 +213,20 @@ public sealed class AdPushLimitedDialogController : UiController
         return (x, y);
     }
 
+    protected override (float X, float Y) WindowDragOrigin()
+    {
+        if (Host?.Entity is Ms2.Avm2.Flash.AsDisplayObject d)
+        {
+            var b = d.GetBounds(d);
+            float ox = b.X < -10.0 ? (float)b.X : 0f;
+            float oy = b.Y < -10.0 ? (float)b.Y : 0f;
+            return (ox, oy);
+        }
+        return (0f, 0f);
+    }
+
+    protected override void OnAfterStopDrag() => SavePosition();
+
     void SavePosition()
     {
         if (Owner == null || Host?.Entity == null) return;
@@ -230,11 +244,6 @@ public sealed class AdPushLimitedDialogController : UiController
             Owner?.SetMinimized(true);
             if (Owner != null) MinimizeToggled?.Invoke(Owner, true);
             return true;
-        }
-        if (string.Equals(name, "OnStopDrag", StringComparison.OrdinalIgnoreCase))
-        {
-            SavePosition();
-            return false; // let UIDialog::StopDrag clear dragging and invoke stopDrag
         }
         return base.OnCallbackBeforeDialog(name, args);
     }

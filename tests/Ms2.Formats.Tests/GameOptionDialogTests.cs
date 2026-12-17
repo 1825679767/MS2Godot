@@ -2216,6 +2216,9 @@ public class GameOptionDialogTests
         // Monitor switch only runs when the imported value actually changed Monitor.
         Assert.That(reloadBody, Does.Contain("prevMonitor"), "ReloadFromDisk captures previous Monitor before clearing cache");
         Assert.That(reloadBody, Does.Contain("prevMonitor != nextMonitor"), "ReloadFromDisk calls ScreenMode.SetMonitor only when Monitor changed");
+        Assert.That(reloadBody, Does.Contain("windowEdgeSnap = null;"), "ReloadFromDisk clears cached window_edge_snap");
+        Assert.That(reloadBody, Does.Contain("windowAnimation = null;"), "ReloadFromDisk clears cached window_animation");
+        Assert.That(reloadBody, Does.Contain("uiScrollSpeed = null;"), "ReloadFromDisk clears cached ui_scroll_speed");
     }
 
     sealed class CountingStore : IExperimentalStore

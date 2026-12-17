@@ -29,15 +29,18 @@ public class WindowMotionTests
     static GameTables tables { get => tablesBySet.Value; set => tablesBySet.Value = value; }
     static readonly PerDataSet<GameTables> tablesBySet = new();
 
+    static void EnsureData()
+    {
+        if (packs != null) return;
+        var d = DataSets.Dir();
+        packs = TestData.Packs(d);
+        src = TestData.Movies(packs);
+        tables = GameTables.Shared(packs, "en");
+    }
+
     static UiHost OpenQuest(WindowAnimationMode mode, MemoryFolder folder = null)
     {
-        if (packs == null)
-        {
-            var d = DataSets.Dir();
-            packs = TestData.Packs(d);
-            src = TestData.Movies(packs);
-            tables = GameTables.Shared(packs, "en");
-        }
+        EnsureData();
         var c = new QuestDialogController();
         var (rt, p) = src.Open(c.Movie, r => { r.Budget = 20_000_000; r.FixedWallClock = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc); });
         p.StageW = 1920;
@@ -153,5 +156,58 @@ public class WindowMotionTests
         Assert.That(unloaded, Is.EqualTo(1), "Instant fires Unloaded synchronously");
         Assert.That(Rt.IsNullish(Slot(h, "m_closeTween")), Is.True, "Instant skips startClose tween");
         Assert.That(folder.Read("QuestDialog.xml"), Is.Not.Null, "Instant still saves dialog transform on close");
+    }
+
+    [Test]
+    [GameData]
+    public void ShopDialogProxyStopTweensAndSnappyAndInstantCoverInnerDialog()
+    {
+        EnsureData();
+        UiHost OpenShop(WindowAnimationMode mode)
+        {
+            var c = new Ms2.Ui.Shop.ShopController
+            {
+                Categories = new Ms2.Ui.Shop.ShopCategoryTable(packs),
+                Npcs = new Ms2.Formats.World.NpcTable(packs),
+            };
+            var (rt, p) = src.Open(c.Movie, r => { r.Budget = 20_000_000; r.FixedWallClock = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc); });
+            p.StageW = 1280; p.StageH = 720;
+            p.Translate = k => k.TrimStart('$');
+            var model = new UiModel(tables) { WindowAnimation = () => mode };
+            var h = new UiHost(p, c, model) { ClientStageW = 1280, ClientStageH = 720 };
+            c.ReadShopInfo(new Ms2.Net.Packets.ShopInfo
+            {
+                NpcId = 11000004, ShopId = 106, ResetTime = 0, ProductCount = 0, TabShopId = 5,
+                ResetEnable = true, ResetPrice = 1000, ResetCurrency = 0, HideReset = false, Icon = "", CheckEnableItems = false,
+            });
+            Assert.That(h.Load(), Is.True, string.Join("; ", rt.Errors));
+            return h;
+        }
+
+        // 1. Snappy scales start/top offsets and close tween duration on BOTH ShopDialogProxy and inner m_dialog,
+        // and CloseAtOnce clears m_closeTween on both.
+        var hSnappy = OpenShop(WindowAnimationMode.Snappy);
+        var inner = hSnappy.Get(hSnappy.Entity, "m_dialog") as AsObject;
+        Assert.That(inner, Is.Not.Null, "ShopDialogProxy owns inner m_dialog");
+        Assert.That(Rt.ToNumber(hSnappy.Invoke(hSnappy.Entity, "getStartOffsetY")), Is.EqualTo(12.0).Within(0.01));
+        Assert.That(Rt.ToNumber(hSnappy.Invoke(inner, "getStartOffsetY")), Is.EqualTo(12.0).Within(0.01), "inner m_dialog gets Snappy offsets");
+        for (int i = 0; i < 15; i++) hSnappy.Player.Tick();
+
+        hSnappy.Controller.Close();
+        Assert.That(TweenDuration(hSnappy, "m_closeTween"), Is.EqualTo(50.0).Within(0.01));
+        Assert.That(UiController.TryFindSlot(inner, "m_closeTween", out var innerCloseSlot), Is.True);
+        var innerCloseTween = hSnappy.RT.GetProperty(inner, innerCloseSlot) as AsObject;
+        if (innerCloseTween != null)
+            Assert.That(Rt.ToNumber(hSnappy.Get(innerCloseTween, "duration")), Is.EqualTo(50.0).Within(0.01), "inner m_dialog close tween scaled");
+
+        hSnappy.Controller.CloseAtOnce();
+        Assert.That(Rt.IsNullish(Slot(hSnappy, "m_closeTween")), Is.True, "proxy m_closeTween cleared");
+        Assert.That(Rt.IsNullish(hSnappy.RT.GetProperty(inner, innerCloseSlot)), Is.True, "inner m_dialog m_closeTween cleared");
+
+        // 2. Instant restores full alpha = 1.0 even if entity alpha was lowered before OnLoadComplete.
+        var hInstant = OpenShop(WindowAnimationMode.Instant);
+        if (hInstant.Entity is AsDisplayObject d) d.alpha = 0.0;
+        hInstant.Controller.OnLoadComplete();
+        Assert.That(Rt.ToNumber(hInstant.Get(hInstant.Entity, "alpha")), Is.EqualTo(1.0).Within(0.01), "Instant open restores full alpha");
     }
 }

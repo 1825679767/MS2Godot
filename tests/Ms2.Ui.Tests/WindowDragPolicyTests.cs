@@ -27,15 +27,18 @@ public class WindowDragPolicyTests
     static GameTables tables { get => tablesBySet.Value; set => tablesBySet.Value = value; }
     static readonly PerDataSet<GameTables> tablesBySet = new();
 
+    static void EnsureData()
+    {
+        if (packs != null) return;
+        var d = DataSets.Dir();
+        packs = TestData.Packs(d);
+        src = TestData.Movies(packs);
+        tables = GameTables.Shared(packs, "en");
+    }
+
     static UiHost OpenInventory(MemoryFolder folder, double stageW = 1920, double stageH = 1080, Action<UiModel> configure = null)
     {
-        if (packs == null)
-        {
-            var d = DataSets.Dir();
-            packs = TestData.Packs(d);
-            src = TestData.Movies(packs);
-            tables = GameTables.Shared(packs, "en");
-        }
+        EnsureData();
         var c = new InventoryController();
         var (rt, p) = src.Open(c.Movie, r => { r.Budget = 20_000_000; r.FixedWallClock = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc); });
         p.StageW = stageW;
@@ -259,5 +262,133 @@ public class WindowDragPolicyTests
         DragBarTo(h, 8.0 - p0.X, 100.0 - p0.Y);
         h.Player.ModifierKeys(shift: false, ctrl: false, alt: false);
         Assert.That(Pos(h).X, Is.EqualTo(8.0).Within(0.5), "Alt bypasses magnetic snap");
+    }
+
+    [Test]
+    [GameData]
+    public void DockingDialogIsNotHijackedByWindowEdgeSnap()
+    {
+        EnsureData();
+        var model = new UiModel(tables) { WindowEdgeSnap = () => true };
+        var mm = new MinimapController();
+        var (rt, p) = src.Open(mm.Movie, r => r.Budget = 20_000_000);
+        p.StageW = 1920; p.StageH = 1080;
+        var h = new UiHost(p, mm, model) { ClientStageW = 1920, ClientStageH = 1080 };
+        Assert.That(h.Load(), Is.True, string.Join("; ", rt.Errors));
+        for (int i = 0; i < 10; i++) p.Tick();
+
+        // Simulate DockingDialog.onMoveWindow: calls OnStartDrag without startDrag() (DraggedSprite stays null).
+        var ei = h.RT.GetClass("flash.external.ExternalInterface");
+        h.Invoke(ei, "call", h.Id, "OnStartDrag");
+        Assert.That(h.Player.DraggedSprite, Is.Null, "DockingDialog does not use startDrag()");
+        h.Set(h.Entity, "x", 8.0);
+        h.Set(h.Entity, "y", 100.0);
+        h.Player.MouseMove(100, 100);
+        h.Player.Tick();
+        mm.ApplyDragSnap();
+        Assert.That(Pos(h).X, Is.EqualTo(8.0).Within(0.01), "ApplyDragSnap must not overwrite DockingDialog position");
+        h.Invoke(ei, "call", h.Id, "OnStopDrag");
+    }
+
+    [Test]
+    [GameData]
+    public void ApplyDragSnapAllocatesZeroBytesDuringDrag()
+    {
+        var sibling = new DialogRect(300f, 100f, 400f, 500f);
+        var folder = new MemoryFolder();
+        var h = OpenInventory(folder, 1920, 1080, m =>
+        {
+            m.WindowEdgeSnap = () => true;
+            m.CollectSiblingDialogs = (_, dst) => dst.Add(sibling);
+        });
+        var bar = h.Child("m_dragBar") as AsDisplayObject;
+        Assert.That(bar, Is.Not.Null);
+        var b = bar.GetBounds(null);
+        h.Player.MouseMove(b.X + b.W * 0.5, b.Y + b.H * 0.5);
+        h.Player.MouseButton(true);
+        Assert.That(h.Player.DraggedSprite, Is.Not.Null, "Inventory drag uses startDrag()");
+
+        var ctrl = h.Controller;
+        for (int i = 0; i < 64; i++) ctrl.ApplyDragSnap();
+        long alloc = Ms2Godot.Tests.Alloc.Least(() =>
+        {
+            for (int i = 0; i < 100; i++) ctrl.ApplyDragSnap();
+        });
+        h.Player.MouseButton(false);
+        Assert.That(alloc, Is.EqualTo(0), "ApplyDragSnap must allocate 0 bytes per mouseMove/enterFrame during drag");
+    }
+
+    [Test]
+    [GameData]
+    public void ResolutionShrinkClampsRightAndBottomEdgeDialogsWithoutResettingToCenter()
+    {
+        var folder = new MemoryFolder();
+        var h = OpenInventory(folder, 1920, 1080);
+        float w = PanelWidth(h);
+        float titleH = TitleBarH(h);
+
+        // Drag to far right and bottom edges at 1920x1080 and save.
+        DragBarTo(h, 4000, 3000);
+        Assert.That(Pos(h).X, Is.EqualTo(1920.0 - w).Within(0.5));
+        Assert.That(Pos(h).Y, Is.EqualTo(1080.0 - titleH).Within(0.5));
+        h.Controller.SaveTransform();
+
+        // 1. Reopen at 1920x1080, shrink via RestoreDevice(1920, 1080, 1280, 720) + LayoutAndClear(1280, 720).
+        var hRestore = OpenInventory(folder, 1920, 1080);
+        hRestore.Player.StageW = 1280; hRestore.Player.StageH = 720;
+        hRestore.ClientStageW = 1280; hRestore.ClientStageH = 720;
+        hRestore.Controller.RestoreDevice(1920, 1080, 1280, 720);
+        hRestore.Controller.LayoutAndClear(1280, 720);
+        var pRestore = Pos(hRestore);
+        Assert.That(pRestore.X + w, Is.LessThanOrEqualTo(1280.5), "RestoreDevice keeps right edge / close button on screen");
+        Assert.That(pRestore.Y + titleH, Is.LessThanOrEqualTo(720.5), "RestoreDevice keeps title bar on screen");
+        Assert.That(pRestore.X, Is.GreaterThan(0.0), "RestoreDevice keeps clamped spot instead of resetting to center");
+
+        // 2. Reopen at 1920x1080, shrink via Resize(1920, 1080, 1280, 720).
+        var hResize = OpenInventory(folder, 1920, 1080);
+        hResize.Player.StageW = 1280; hResize.Player.StageH = 720;
+        hResize.ClientStageW = 1280; hResize.ClientStageH = 720;
+        hResize.Controller.Resize(1920, 1080, 1280, 720);
+        var pResize = Pos(hResize);
+        Assert.That(pResize.X + w, Is.LessThanOrEqualTo(1280.5), "Resize keeps right edge / close button on screen");
+        Assert.That(pResize.Y + titleH, Is.LessThanOrEqualTo(720.5), "Resize keeps title bar on screen");
+        Assert.That(pResize.X, Is.GreaterThan(0.0), "Resize keeps clamped spot instead of resetting to center");
+    }
+
+    [Test]
+    [GameData]
+    public void AdPushLimitedDialogSavesPostClampPositionAfterStopDrag()
+    {
+        EnsureData();
+        var model = new UiModel(tables);
+        var bundle = new AdPushEntityLimitedBundle(1, new Ms2.Net.Packets.MeratProduct
+        {
+            Premium = new Ms2.Net.Packets.MeratPremiumProduct
+            {
+                Id = 1, Type = 3, Name = "Test", Price = 100, SalePrice = 100, Currency = 1, Value104 = 3600,
+            },
+        });
+        var ctrl = new AdPushLimitedDialogController();
+        ctrl.SetOwner(bundle);
+        var (rt, p) = src.Open(ctrl.Movie, r => r.Budget = 20_000_000);
+        p.StageW = 1280; p.StageH = 720;
+        var h = new UiHost(p, ctrl, model) { ClientStageW = 1280, ClientStageH = 720 };
+        Assert.That(h.Load(), Is.True, string.Join("; ", rt.Errors));
+        for (int i = 0; i < 10; i++) p.Tick();
+
+        // Start a real sprite drag and push past the right edge; OnStopDrag must clamp before saving MaximizePos.
+        var entitySprite = h.Entity as AsSprite;
+        Assert.That(entitySprite, Is.Not.Null);
+        entitySprite.startDrag(false);
+        var ei = h.RT.GetClass("flash.external.ExternalInterface");
+        h.Invoke(ei, "call", h.Id, "OnStartDrag");
+        h.Set(h.Entity, "x", 2500.0);
+        h.Set(h.Entity, "y", 140.0);
+        h.Invoke(ei, "call", h.Id, "OnStopDrag");
+
+        var clamped = Pos(h);
+        Assert.That(clamped.X, Is.LessThan(1280.0), "AdPushLimitedDialog clamped back inside stage");
+        Assert.That(bundle.MaximizeX, Is.EqualTo((float)clamped.X).Within(0.01f), "Owner.MaximizeX saved post-clamp position");
+        Assert.That(bundle.MaximizeY, Is.EqualTo((float)clamped.Y).Within(0.01f), "Owner.MaximizeY saved post-clamp position");
     }
 }

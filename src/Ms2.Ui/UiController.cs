@@ -67,7 +67,8 @@ public abstract class UiController
     {
         if (realign || !placedFromFile || !HasDragBar) return false;
         var (x, y) = Position();
-        return WindowDragPolicy.IsWithinBounds(x, y, stageW, stageH, WindowClampWidth(), WindowClampHeight(), WindowTitleBarHeight());
+        var (ox, oy) = WindowDragOrigin();
+        return WindowDragPolicy.IsWithinBounds(x + ox, y + oy, stageW, stageH, WindowClampWidth(), WindowClampHeight(), WindowTitleBarHeight());
     }
 
     /// <summary>m_78: the dialog was placed from its settings file (LoadTransform), for a subclass's own vfunc_43.</summary>
@@ -343,7 +344,13 @@ public abstract class UiController
         if (unloadRan) return;
         unloadRan = true;
         DetachDragSnap();
-        motionOffsetEntity = null;
+        dragSnapFn = null;
+        draggedSprite = null;
+        dragSnapSiblings?.Clear();
+        mainMotionState = default;
+        innerMotionState = default;
+        mainSlotCache = default;
+        innerSlotCache = default;
         OnUnload();
     }
 
@@ -460,12 +467,30 @@ public abstract class UiController
 
     AsObject FindCloseButton() => (Host.Child("m_close") ?? Host.Child("m_btnClose") ?? Host.Child("m_closeBtn")) as AsObject;
 
+    /// <summary>
+    /// Local visual bounds origin offset (x, y) relative to <see cref="UiHost.Entity"/>'s registration point.
+    /// Zero for standard top-left-origin dialogs; subclasses whose movie centers or shifts its panel relative to (0,0)
+    /// (such as <c>AdPushLimitedBundleDialog</c>) override this so clamping keeps the visual box on screen.
+    /// </summary>
+    protected virtual (float X, float Y) WindowDragOrigin() => (0f, 0f);
+
+    /// <summary>Called at the end of <see cref="StopDrag"/> after snapping, clamping, and saving transform.</summary>
+    protected virtual void OnAfterStopDrag() { }
+
+    (float X, float Y) ClampEntityPosition(float x, float y, double stageW, double stageH)
+    {
+        var (ox, oy) = WindowDragOrigin();
+        var (vx, vy) = WindowDragPolicy.ClampPosition(x + ox, y + oy, stageW, stageH, WindowClampWidth(), WindowClampHeight(), WindowTitleBarHeight());
+        return (vx - ox, vy - oy);
+    }
+
     /// <summary>Current dialog bounds in stage units for sibling edge snapping.</summary>
     public DialogRect DialogBounds()
     {
         if (Host?.Entity == null) return default;
         var (x, y) = Position();
-        return new DialogRect(x, y, WindowClampWidth(), WindowClampHeight());
+        var (ox, oy) = WindowDragOrigin();
+        return new DialogRect(x + ox, y + oy, WindowClampWidth(), WindowClampHeight());
     }
 
     /// <summary>Whether this dialog has a drag bar (public read for sibling snap collection).</summary>
@@ -592,7 +617,7 @@ public abstract class UiController
             else
             {
                 var (sw, sh) = StageSize();
-                (x, y) = WindowDragPolicy.ClampPosition(x, y, sw, sh, WindowClampWidth(), WindowClampHeight(), WindowTitleBarHeight());
+                (x, y) = ClampEntityPosition(x, y, sw, sh);
             }
             SetPosition(x, y);
         }
@@ -636,7 +661,7 @@ public abstract class UiController
             var (x, y) = Position();
             float rateX = x / (float)(int)oldW, rateY = y / (float)(int)oldH;
             float fx = (float)(int)newW * rateX, fy = (float)(int)newH * rateY;
-            (fx, fy) = WindowDragPolicy.ClampPosition(fx, fy, newW, newH, WindowClampWidth(), WindowClampHeight(), WindowTitleBarHeight());
+            (fx, fy) = ClampEntityPosition(fx, fy, newW, newH);
             SetPosition(fx, fy);
             if (hasOpenPos) openPos = (fx, fy);
         }
@@ -656,7 +681,7 @@ public abstract class UiController
         var (x, y) = Position();
         float rateX = x / (float)(int)oldW, rateY = y / (float)(int)oldH;
         float fx = (float)(int)newW * rateX, fy = (float)(int)newH * rateY;
-        (fx, fy) = WindowDragPolicy.ClampPosition(fx, fy, newW, newH, WindowClampWidth(), WindowClampHeight(), WindowTitleBarHeight());
+        (fx, fy) = ClampEntityPosition(fx, fy, newW, newH);
         SetPosition(fx, fy);
         if (hasOpenPos) openPos = (fx, fy);
     }
@@ -679,37 +704,53 @@ public abstract class UiController
 
     AsFunction dragSnapFn;
     Ms2.Avm2.Flash.AsStage dragSnapStage;
+    Ms2.Avm2.Flash.AsSprite draggedSprite;
     List<DialogRect> dragSnapSiblings;
+    float dragW, dragH, dragTitleH, dragOriginX, dragOriginY, dragBottomHudMargin;
 
     /// <summary>vfunc_76 (uidialog.cpp:787): begins a drag, clamping the AS3 drag rect to keep the title bar and close button
     /// on screen and attaching optional magnetic edge snapping while dragged.</summary>
     void StartDrag()
     {
         dragging = true;
-        if (Host?.Entity == null) return;
+        draggedSprite = null;
+        if (Host?.Entity == null || Host.Player == null) return;
+        // Only clamp startDrag() bounds and attach magnetic snapping when startDrag() actually started a sprite drag;
+        // DockingDialog subclasses drive movement through their own onMoveWindow docking loop without startDrag().
+        if (Host.Player.DraggedSprite is not Ms2.Avm2.Flash.AsSprite dragged) return;
+        draggedSprite = dragged;
         var (sw, sh) = StageSize();
+        dragW = WindowClampWidth();
+        dragH = WindowClampHeight();
+        dragTitleH = WindowTitleBarHeight();
+        (dragOriginX, dragOriginY) = WindowDragOrigin();
         if (sw > 0 && sh > 0)
         {
-            var (minX, minY, maxX, maxY) = WindowDragPolicy.ClampBounds(sw, sh, WindowClampWidth(), WindowClampHeight(), WindowTitleBarHeight());
-            if (Host.Player.DraggedSprite is Ms2.Avm2.Flash.AsSprite dragged)
+            var (minX, minY, maxX, maxY) = WindowDragPolicy.ClampBounds(sw, sh, dragW, dragH, dragTitleH);
+            double gx0 = minX - dragOriginX, gy0 = minY - dragOriginY;
+            double gx1 = maxX - dragOriginX, gy1 = maxY - dragOriginY;
+            double lx0 = gx0, ly0 = gy0, lx1 = gx1, ly1 = gy1;
+            if (dragged.Parent != null)
             {
-                double lx0 = minX, ly0 = minY, lx1 = maxX, ly1 = maxY;
-                if (dragged.Parent != null)
-                {
-                    (lx0, ly0) = dragged.Parent.GlobalToLocal(minX, minY);
-                    (lx1, ly1) = dragged.Parent.GlobalToLocal(maxX, maxY);
-                }
-                double bx = Math.Min(lx0, lx1), by = Math.Min(ly0, ly1);
-                double bw = Math.Abs(lx1 - lx0), bh = Math.Abs(ly1 - ly0);
-                var rect = Ms2.Avm2.Flash.AsRectangle.New(Host.RT, bx, by, bw, bh);
-                dragged.startDrag(false, rect);
-                if (Host.Get(Host.Entity, "m_dragRect") is Ms2.Avm2.Flash.AsRectangle mr)
-                {
-                    mr.x = bx; mr.y = by; mr.width = bw; mr.height = bh;
-                }
+                (lx0, ly0) = dragged.Parent.GlobalToLocal(gx0, gy0);
+                (lx1, ly1) = dragged.Parent.GlobalToLocal(gx1, gy1);
+            }
+            double bx = Math.Min(lx0, lx1), by = Math.Min(ly0, ly1);
+            double bw = Math.Abs(lx1 - lx0), bh = Math.Abs(ly1 - ly0);
+            var rect = Ms2.Avm2.Flash.AsRectangle.New(Host.RT, bx, by, bw, bh);
+            dragged.startDrag(false, rect);
+            if (Host.Get(Host.Entity, "m_dragRect") is Ms2.Avm2.Flash.AsRectangle mr)
+            {
+                mr.x = bx; mr.y = by; mr.width = bw; mr.height = bh;
             }
         }
-        AttachDragSnap();
+        if (Model.IsWindowEdgeSnap)
+        {
+            dragSnapSiblings ??= new List<DialogRect>(8);
+            Model.GatherSiblingDialogs(this, dragSnapSiblings);
+            dragBottomHudMargin = Model.EffectiveBottomHudMargin();
+            AttachDragSnap();
+        }
     }
 
     void AttachDragSnap()
@@ -721,39 +762,42 @@ public abstract class UiController
             new NativeMethod("window drag snap", (_, _) => { ApplyDragSnap(); return null; }, (_, _) => { ApplyDragSnap(); return null; }));
         dragSnapStage = Host.Player.Stage;
         dragSnapStage.addEventListener("mouseMove", dragSnapFn, false, 0, true);
-        dragSnapStage.addEventListener("enterFrame", dragSnapFn, false, 0, true);
     }
 
     void DetachDragSnap()
     {
         if (dragSnapStage != null && dragSnapFn != null)
-        {
             dragSnapStage.removeEventListener("mouseMove", dragSnapFn);
-            dragSnapStage.removeEventListener("enterFrame", dragSnapFn);
-        }
         dragSnapStage = null;
-        dragSnapFn = null;
     }
 
-    void ApplyDragSnap()
+    internal void ApplyDragSnap()
     {
-        if (!dragging || Host?.Entity == null || Host.Player == null || !Model.IsWindowEdgeSnap || Host.Player.AltKeyDown) return;
-        var target = Host.Player.DraggedSprite ?? Host.Entity as Ms2.Avm2.Flash.AsDisplayObject;
-        if (target == null) return;
+        if (Host?.Player?.DraggedSprite is not Ms2.Avm2.Flash.AsSprite target) return;
+        ApplyDragSnapTo(target);
+    }
+
+    void ApplyDragSnapTo(Ms2.Avm2.Flash.AsSprite target)
+    {
+        if (!dragging || target == null || Host?.Entity == null || Host.Player == null || !Model.IsWindowEdgeSnap || Host.Player.AltKeyDown) return;
         var (sw, sh) = StageSize();
         if (sw <= 0 || sh <= 0) return;
-        dragSnapSiblings ??= new List<DialogRect>(8);
-        Model.GatherSiblingDialogs(this, dragSnapSiblings);
-        float tx = (float)target.Matrix.Tx;
-        float ty = (float)target.Matrix.Ty;
+        double gx = target.Matrix.Tx, gy = target.Matrix.Ty;
+        if (target.Parent != null) (gx, gy) = target.Parent.LocalToGlobal(gx, gy);
+        float vx = (float)gx + dragOriginX;
+        float vy = (float)gy + dragOriginY;
         var (sx, sy) = WindowDragPolicy.SnapAndClamp(
-            tx, ty, WindowClampWidth(), WindowClampHeight(), WindowTitleBarHeight(),
-            sw, sh, Model.EffectiveBottomHudMargin(), dragSnapSiblings);
-        if (MathF.Abs(sx - tx) > 1e-3f || MathF.Abs(sy - ty) > 1e-3f)
+            vx, vy, dragW, dragH, dragTitleH,
+            sw, sh, dragBottomHudMargin, dragSnapSiblings);
+        float targetGx = sx - dragOriginX;
+        float targetGy = sy - dragOriginY;
+        if (MathF.Abs(targetGx - (float)gx) > 1e-3f || MathF.Abs(targetGy - (float)gy) > 1e-3f)
         {
+            double lx = targetGx, ly = targetGy;
+            if (target.Parent != null) (lx, ly) = target.Parent.GlobalToLocal(targetGx, targetGy);
             var m = target.Matrix;
-            m.Tx = sx;
-            m.Ty = sy;
+            m.Tx = lx;
+            m.Ty = ly;
             target.Matrix = m;
             target.ScriptMoved();
         }
@@ -763,31 +807,47 @@ public abstract class UiController
     void StopDrag()
     {
         if (!dragging) return;
-        ApplyDragSnap();
+        var sprite = draggedSprite;
+        draggedSprite = null;
+        if (sprite != null) ApplyDragSnapTo(sprite);
         DetachDragSnap();
         Host.Invoke("stopDrag");
         dragging = false;
-        if (Host?.Entity != null)
+        if (sprite != null && Host?.Entity != null)
         {
             var (sw, sh) = StageSize();
             if (sw > 0 && sh > 0)
             {
                 var (x, y) = Position();
-                var (cx, cy) = WindowDragPolicy.ClampPosition(x, y, sw, sh, WindowClampWidth(), WindowClampHeight(), WindowTitleBarHeight());
+                var (cx, cy) = ClampEntityPosition(x, y, sw, sh);
                 if (MathF.Abs(cx - x) > 1e-3f || MathF.Abs(cy - y) > 1e-3f) SetPosition(cx, cy);
             }
         }
         EditAlign = 1;
         SaveTransform();
+        OnAfterStopDrag();
     }
 
     /// <summary>m_c4 (SetTweenEnabled, uidialog.cpp:363; 0 in the ctor): the dialog opens and closes with the movie's
     /// tween. The dialogs ported so far turn it on in their ctors; one that does not overrides this.</summary>
     protected virtual bool TweenEnabled => true;
 
-    AsObject motionOffsetEntity;
-    double origStartAlpha, origStartOffsetY, origTopOffsetY;
-    bool motionOffsetsScaled;
+    struct MotionOffsetState
+    {
+        public AsObject Entity;
+        public double OrigStartAlpha, OrigStartOffsetY, OrigTopOffsetY;
+        public bool Scaled;
+    }
+
+    struct TweenSlotCache
+    {
+        public AsClass Class;
+        public Name OpenTween, OpenTween2, CloseTween;
+        public bool HasOpenTween, HasOpenTween2, HasCloseTween;
+    }
+
+    MotionOffsetState mainMotionState, innerMotionState;
+    TweenSlotCache mainSlotCache, innerSlotCache;
 
     /// <summary>Finds an instance slot by local name across public, protected, and private namespaces on <paramref name="o"/>.</summary>
     internal static bool TryFindSlot(AsObject o, string local, out Name name)
@@ -797,18 +857,46 @@ public abstract class UiController
         foreach (var b in o.Class.InstanceTraits.All)
             if (b.Local == local && b.Kind == BindingKind.Slot)
             {
-                name = new Name(local, new[] { b.Ns });
+                name = b.Ns.Kind == NsKind.Public ? Name.Public(local) : new Name(local, new[] { b.Ns });
                 return true;
             }
         return false;
     }
 
-    object GetAnySlot(AsObject o, string local) =>
-        o != null && TryFindSlot(o, local, out var n) ? Host.RT.GetProperty(o, n) : null;
-
-    void SetAnySlot(AsObject o, string local, object value)
+    static void EnsureTweenSlots(AsObject o, ref TweenSlotCache cache)
     {
-        if (o != null && TryFindSlot(o, local, out var n)) Host.RT.SetProperty(o, n, value);
+        var cls = o?.Class;
+        if (cls == null || ReferenceEquals(cache.Class, cls)) return;
+        cache = new TweenSlotCache
+        {
+            Class = cls,
+            HasOpenTween = TryFindSlot(o, "m_openTween", out var open),
+            OpenTween = open,
+            HasOpenTween2 = TryFindSlot(o, "m_openTween2", out var open2),
+            OpenTween2 = open2,
+            HasCloseTween = TryFindSlot(o, "m_closeTween", out var close),
+            CloseTween = close,
+        };
+    }
+
+    bool TryGetTweenSlot(AsObject o, ref TweenSlotCache cache, string local, out Name name)
+    {
+        EnsureTweenSlots(o, ref cache);
+        switch (local)
+        {
+            case "m_openTween": name = cache.OpenTween; return cache.HasOpenTween;
+            case "m_openTween2": name = cache.OpenTween2; return cache.HasOpenTween2;
+            case "m_closeTween": name = cache.CloseTween; return cache.HasCloseTween;
+            default: return TryFindSlot(o, local, out name);
+        }
+    }
+
+    object GetTweenSlot(AsObject o, ref TweenSlotCache cache, string local) =>
+        o != null && TryGetTweenSlot(o, ref cache, local, out var n) ? Host.RT.GetProperty(o, n) : null;
+
+    void SetTweenSlot(AsObject o, ref TweenSlotCache cache, string local, object value)
+    {
+        if (o != null && TryGetTweenSlot(o, ref cache, local, out var n)) Host.RT.SetProperty(o, n, value);
     }
 
     /// <summary>
@@ -820,67 +908,85 @@ public abstract class UiController
     protected void StopTweens()
     {
         Host.Invoke("stopTweens");
-        StopActiveCloseTween(Host.Entity);
+        StopActiveCloseTween(Host.Entity, ref mainSlotCache);
         if (Host.Get(Host.Entity, "m_dialog") is AsObject inner)
-            StopActiveCloseTween(inner);
+            StopActiveCloseTween(inner, ref innerSlotCache);
     }
 
-    void StopActiveCloseTween(AsObject target)
+    void StopActiveCloseTween(AsObject target, ref TweenSlotCache cache)
     {
-        if (target == null || Rt.IsNullish(GetAnySlot(target, "m_closeTween"))) return;
+        if (target == null || Rt.IsNullish(GetTweenSlot(target, ref cache, "m_closeTween"))) return;
         Host.Invoke(target, "stopCloseTween");
-        SetAnySlot(target, "m_closeTween", null);
+        SetTweenSlot(target, ref cache, "m_closeTween", null);
     }
 
-    void ApplyMotionOffsets(bool snappy)
+    void ApplyMotionOffsets(AsObject target, ref MotionOffsetState state, bool snappy)
     {
-        if (Host?.Entity == null) return;
-        if (!ReferenceEquals(motionOffsetEntity, Host.Entity))
+        if (target == null) return;
+        if (!ReferenceEquals(state.Entity, target))
         {
             if (!snappy) return;
-            motionOffsetEntity = Host.Entity;
-            origStartAlpha = Rt.ToNumber(Host.Invoke(Host.Entity, "getStartAlpha"));
-            origStartOffsetY = Rt.ToNumber(Host.Invoke(Host.Entity, "getStartOffsetY"));
-            origTopOffsetY = Rt.ToNumber(Host.Invoke(Host.Entity, "getTopOffsetY"));
-            motionOffsetsScaled = false;
+            state.Entity = target;
+            state.OrigStartAlpha = Rt.ToNumber(Host.Invoke(target, "getStartAlpha"));
+            state.OrigStartOffsetY = Rt.ToNumber(Host.Invoke(target, "getStartOffsetY"));
+            state.OrigTopOffsetY = Rt.ToNumber(Host.Invoke(target, "getTopOffsetY"));
+            state.Scaled = false;
         }
-        if (double.IsNaN(origStartAlpha) || double.IsNaN(origStartOffsetY) || double.IsNaN(origTopOffsetY)) return;
+        if (double.IsNaN(state.OrigStartAlpha) || double.IsNaN(state.OrigStartOffsetY) || double.IsNaN(state.OrigTopOffsetY)) return;
         if (snappy)
         {
-            if (!motionOffsetsScaled)
+            if (!state.Scaled)
             {
-                Host.Invoke(Host.Entity, "setAniDetail",
-                    origStartAlpha,
-                    origStartOffsetY * Ms2.Formats.Options.WindowMotionOptions.SnappyStartOffsetScale,
-                    origTopOffsetY * Ms2.Formats.Options.WindowMotionOptions.SnappyTopOffsetScale);
-                motionOffsetsScaled = true;
+                Host.Invoke(target, "setAniDetail",
+                    state.OrigStartAlpha,
+                    state.OrigStartOffsetY * Ms2.Formats.Options.WindowMotionOptions.SnappyStartOffsetScale,
+                    state.OrigTopOffsetY * Ms2.Formats.Options.WindowMotionOptions.SnappyTopOffsetScale);
+                state.Scaled = true;
             }
         }
-        else if (motionOffsetsScaled)
+        else if (state.Scaled)
         {
-            Host.Invoke(Host.Entity, "setAniDetail", origStartAlpha, origStartOffsetY, origTopOffsetY);
-            motionOffsetsScaled = false;
+            Host.Invoke(target, "setAniDetail", state.OrigStartAlpha, state.OrigStartOffsetY, state.OrigTopOffsetY);
+            state.Scaled = false;
         }
     }
 
-    void ScaleTweenDuration(AsObject target, string field, double factor)
+    void ScaleTweenDuration(AsObject target, ref TweenSlotCache cache, string field, double factor)
     {
-        if (target == null || GetAnySlot(target, field) is not AsObject tween) return;
+        if (target == null || GetTweenSlot(target, ref cache, field) is not AsObject tween) return;
         double dur = Rt.ToNumber(Host.Get(tween, "duration"));
         if (!double.IsNaN(dur) && dur > 0) Host.Set(tween, "duration", dur * factor);
+    }
+
+    static void EnsureFullAlpha(AsObject target)
+    {
+        if (target is Ms2.Avm2.Flash.AsDisplayObject d && d.alpha < 1.0)
+            d.alpha = 1.0;
     }
 
     void StartOpenMotion()
     {
         var mode = Model.EffectiveWindowAnimation;
-        if (mode == Ms2.Formats.Options.WindowAnimationMode.Instant) return;
+        var inner = Host.Get(Host.Entity, "m_dialog") as AsObject;
+        if (mode == Ms2.Formats.Options.WindowAnimationMode.Instant)
+        {
+            EnsureFullAlpha(Host.Entity);
+            if (inner != null) EnsureFullAlpha(inner);
+            return;
+        }
         bool snappy = mode == Ms2.Formats.Options.WindowAnimationMode.Snappy;
-        ApplyMotionOffsets(snappy);
+        ApplyMotionOffsets(Host.Entity, ref mainMotionState, snappy);
+        if (inner != null) ApplyMotionOffsets(inner, ref innerMotionState, snappy);
         Host.Invoke("startOpen");
         if (snappy)
         {
-            ScaleTweenDuration(Host.Entity, "m_openTween", Ms2.Formats.Options.WindowMotionOptions.SnappyDurationScale);
-            ScaleTweenDuration(Host.Entity, "m_openTween2", Ms2.Formats.Options.WindowMotionOptions.SnappyDurationScale);
+            ScaleTweenDuration(Host.Entity, ref mainSlotCache, "m_openTween", Ms2.Formats.Options.WindowMotionOptions.SnappyDurationScale);
+            ScaleTweenDuration(Host.Entity, ref mainSlotCache, "m_openTween2", Ms2.Formats.Options.WindowMotionOptions.SnappyDurationScale);
+            if (inner != null)
+            {
+                ScaleTweenDuration(inner, ref innerSlotCache, "m_openTween", Ms2.Formats.Options.WindowMotionOptions.SnappyDurationScale);
+                ScaleTweenDuration(inner, ref innerSlotCache, "m_openTween2", Ms2.Formats.Options.WindowMotionOptions.SnappyDurationScale);
+            }
         }
     }
 
@@ -888,13 +994,15 @@ public abstract class UiController
     {
         var mode = Model.EffectiveWindowAnimation;
         bool snappy = mode == Ms2.Formats.Options.WindowAnimationMode.Snappy;
-        ApplyMotionOffsets(snappy);
+        var inner = Host.Get(Host.Entity, "m_dialog") as AsObject;
+        ApplyMotionOffsets(Host.Entity, ref mainMotionState, snappy);
+        if (inner != null) ApplyMotionOffsets(inner, ref innerMotionState, snappy);
         Host.Invoke("startClose");
         if (snappy)
         {
-            ScaleTweenDuration(Host.Entity, "m_closeTween", Ms2.Formats.Options.WindowMotionOptions.SnappyDurationScale);
-            if (Host.Get(Host.Entity, "m_dialog") is AsObject inner)
-                ScaleTweenDuration(inner, "m_closeTween", Ms2.Formats.Options.WindowMotionOptions.SnappyDurationScale);
+            ScaleTweenDuration(Host.Entity, ref mainSlotCache, "m_closeTween", Ms2.Formats.Options.WindowMotionOptions.SnappyDurationScale);
+            if (inner != null)
+                ScaleTweenDuration(inner, ref innerSlotCache, "m_closeTween", Ms2.Formats.Options.WindowMotionOptions.SnappyDurationScale);
         }
     }
 
