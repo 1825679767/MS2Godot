@@ -677,6 +677,7 @@ public sealed partial class NpcTalk : Node
         {
             GambleDialogOpen = () => GambleDialogOpen(),
             SingleClickChoices = () => Settings.TalkSingleClick,
+            FastTalk = () => Settings.TalkFast,
             Talking = true,
             TalkNpcId = row.Id,
             Content = ContentOf(script.Contents[page]),
@@ -1445,7 +1446,22 @@ public sealed partial class NpcTalk : Node
     public override void _Process(double delta)
     {
         if (window != null) player.Input2 = Vector2.Zero;
+        if (window != null && side != null) FastTalk(delta);
         EndTalkIfNpcGone();
+    }
+
+    /// <summary>The fast talk option (Settings.TalkFast): the movie's open and close speed (TalkCinematicController.FrameSpeed)
+    /// and the held action key (TalkCinematicController.Hold), the key the field gives the talk's press (FieldContents'
+    /// action key, keyboard or pad), never while text is typed.</summary>
+    void FastTalk(double delta)
+    {
+        // off: the original timing and no key read (an option turned off mid-hold lets the hold go)
+        if (!Settings.TalkFast) { window.FrameSpeed = 1; side.ReleaseHold(); return; }
+        window.FrameSpeed = side.FrameSpeed;
+        bool down = TalkCinematicController.HoldKeyDown(true, MoveInput.IsAppActive,
+            Ms2.Ui.InputBlock.TextFieldFocused() || UiFocus.IsTyping, Ms2.Ui.FieldMoveCover.Up,
+            MoveInput.ActionDown(Ms2.Ui.KeyTable.InteractAction) || Ms2.Ui.PadInput.Shared.IsActionKeyDown(Ms2.Ui.KeyTable.InteractAction));
+        side.Hold(down, Ms2Godot.GameClock.Real(delta));
     }
 
     /// <summary>

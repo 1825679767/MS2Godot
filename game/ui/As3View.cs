@@ -33,6 +33,10 @@ public partial class As3View : Node2D
     long marksSeen = -1;                                      // Player.RT.DisplayMarks after the last sync
     int gen;
     double frameTime, caretTime;
+
+    /// <summary>The movie frames per second over the movie's own rate (the fast talk's open and close,
+    /// TalkCinematicController.FrameSpeed); 1 for every other movie. Interval timers keep the real time.</summary>
+    public double FrameSpeed = 1;
     readonly TextCaret caret = new();
     AsTextField selField;                                     // the field whose selection was last shown (ShowSelection)
     FieldText selContent;
@@ -260,7 +264,7 @@ public partial class As3View : Node2D
     {
         if (AutoPlay)
         {
-            frameTime += delta;
+            frameTime += delta * FrameSpeed;
             double step = 1.0 / Math.Max(1, Player.FrameRate);
             int n = 0;
             while (frameTime >= step && n < 4) { frameTime -= step; n++; }

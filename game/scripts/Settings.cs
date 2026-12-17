@@ -723,12 +723,32 @@ public static class Settings
     }
     static bool? talkSingleClick;
 
-    /// <summary>Where an [ui] flag comes from: its environment variable, res://local.cfg [ui], or the player.</summary>
-    public static Source SourceOfUiFlag(string env, string key)
+    /// <summary>Where <see cref="TalkSingleClick"/> comes from: MS2_TALK_SINGLE_CLICK env, res://local.cfg [ui], or player.</summary>
+    public static Source SourceOfTalkSingleClick()
     {
-        if (!string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable(env))) return Source.Environment;
+        if (!string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("MS2_TALK_SINGLE_CLICK"))) return Source.Environment;
         var local = new ConfigFile();
-        return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("ui", key) ? Source.LocalCfg : Source.Player;
+        return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("ui", "talk_single_click") ? Source.LocalCfg : Source.Player;
+    }
+
+    /// <summary>
+    /// Fast NPC talk: the talk opens and closes at twice the speed, and the held action key goes through plain pages
+    /// (TalkCinematicController.FrameSpeed, Hold). Off by default.
+    /// <c>MS2_TALK_FAST=1</c>, or <c>[ui] talk_fast=true</c> in <c>res://local.cfg</c> or <c>user://settings.cfg</c>, turns it on.
+    /// </summary>
+    public static bool TalkFast
+    {
+        get => talkFast ??= Flag("MS2_TALK_FAST", "ui", "talk_fast", false);
+        set => talkFast = value;
+    }
+    static bool? talkFast;
+
+    /// <summary>Where <see cref="TalkFast"/> comes from: MS2_TALK_FAST env, res://local.cfg [ui], or player.</summary>
+    public static Source SourceOfTalkFast()
+    {
+        if (!string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("MS2_TALK_FAST"))) return Source.Environment;
+        var local = new ConfigFile();
+        return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("ui", "talk_fast") ? Source.LocalCfg : Source.Player;
     }
 
     /// <summary>Where <see cref="OriginalRewardToasts"/> comes from: MS2_ORIGINAL_REWARD_TOASTS env, res://local.cfg [ui], or player.</summary>
@@ -1554,6 +1574,7 @@ public static class Settings
         worldMapZoomGlide = null;
         msgBoxCloseFade = null;
         msgBoxKeyHints = null;
+        talkFast = null;
         talkSingleClick = null;
         tts = null;
         ttsNotices = null;

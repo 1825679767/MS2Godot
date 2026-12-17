@@ -565,4 +565,126 @@ public partial class TalkCinematicTests
         Assert.That(c.Content.Script, Is.EqualTo("Page 2."));
         Assert.That(rt.Errors, Is.Empty);
     }
+
+    /// <summary>The talk's open (to OnLoadComplete) and close (to OnCloseComplete) in game frames of the movie's rate, the movie
+    /// played at the controller's <see cref="TalkCinematicController.FrameSpeed"/> as the game's view plays it: 29 and 15 frames
+    /// as the client plays them, half that with fast talk on; the pages keep the movie's rate.</summary>
+    [Test]
+    [GameData]
+    public void FastTalkOpensAndClosesAtTwiceTheRate([Values(false, true)] bool fast)
+    {
+        var (_, c, p, rt) = Load(Choices(), 9, x => x.FastTalk = () => fast, open: false);
+        int Frames(Func<bool> done)
+        {
+            double t = 0;
+            int n = 0;
+            for (; n < 200 && !done(); n++)
+                for (t += c.FrameSpeed; t >= 1; t--) p.Tick();
+            return n;
+        }
+        int open = Frames(() => c.IsLoaded);
+        Assert.That(c.FrameSpeed, Is.EqualTo(1), "the pages play at the movie's rate");
+        bool closed = false;
+        c.CloseComplete += () => closed = true;
+        c.HideForTalkUi();
+        int close = Frames(() => closed);
+        Assert.That((open, close), Is.EqualTo(fast ? (15, 8) : (29, 15)));
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
+    /// <summary>Fast talk on, the action key held (<see cref="TalkCinematicController.Hold"/>, 30 frames a second) goes through
+    /// the plain pages whose next page is plain (the host's prediction) and stops on the first page that is a choice, has a screen
+    /// fade, shows a reward or has no prediction (the server decides it): three nexts, no end, and holding on sends nothing more.</summary>
+    [Test]
+    [GameData]
+    public void HoldingTheKeyGoesThroughPlainPagesToTheNextStop([Values("choice", "fade", "reward", "unpredicted")] string stop)
+    {
+        var pages = new[]
+        {
+            Plain(0), Plain(1), Plain(2), stop switch
+            {
+                "choice" => Plain(3, 3),
+                "fade" => FadePage(),
+                "reward" => new() { Script = "Here you go.", OpenTalkReward = true },
+                _ => Plain(3),
+            },
+        };
+        var sent = new List<int>();
+        int ends = 0;
+        var (_, c, p, rt) = Load(pages[0], 4, x =>
+        {
+            x.Flags = 2; x.ScriptId = 7; x.Page = 0; x.FastTalk = () => true;
+            if (stop == "reward") x.OnRewardMeso(500);
+            x.PredictNext = (sid, pg) => sid == 7 && pg < 3
+                ? new TalkCinematicController.PagePrediction(pages[pg + 1], pg + 1 == 3 && stop == "choice" ? 9 : 4, 7, pg + 1, 2)
+                : null;
+        });
+        c.SendNext += sent.Add;
+        c.SendEnd += () => ends++;
+        for (int f = 0; f < 30 * 8; f++) { c.Hold(true, 1 / 30.0); p.Tick(); }
+        Assert.That(c.Content, Is.SameAs(pages[3]), $"{stop}: it went to the stop");
+        Assert.That((sent.Count, ends), Is.EqualTo((3, 0)), $"{stop}: three nexts, no end");
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
+    /// <summary>The held key goes nowhere with fast talk off (the client takes the press only), nor with it on when each hold is
+    /// shorter than <see cref="TalkCinematicController.HoldDelay"/>.</summary>
+    [Test]
+    [GameData]
+    public void HoldingTheKeyWithoutFastTalkOrBelowTheDelayGoesNowhere()
+    {
+        var r = LoadAhead(predict: true);
+        for (int f = 0; f < 90; f++) { r.C.Hold(true, 1 / 30.0); r.P.Tick(); }
+        Assert.That(r.Sent, Is.Empty, "fast talk off");
+        r.C.FastTalk = () => true;
+        for (int k = 0; k < 5; k++)
+        {
+            for (int f = 0; f < 11; f++) { r.C.Hold(true, 1 / 30.0); r.P.Tick(); }
+            r.C.Hold(false, 1 / 30.0);
+        }
+        Assert.That(r.Sent, Is.Empty, "holds of 11 frames");
+        Assert.That(r.Rt.Errors, Is.Empty);
+    }
+    /// <summary>Each path that lets the held key go starts <see cref="TalkCinematicController.HoldDelay"/> again: 11 frames held,
+    /// the reset, 11 frames held send nothing (22 frames held through send a next). Focus loss: the game window inactive reads
+    /// as not held, the pad's key too (<see cref="TalkCinematicController.HoldKeyDown"/>); the option off: the host lets go
+    /// (<see cref="TalkCinematicController.ReleaseHold"/>); a close or a talk ui: the hide lets go and a hidden talk holds nothing.</summary>
+    [Test]
+    [GameData]
+    public void EveryResetPathStartsTheHoldDelayAgain([Values("none", "focus", "option", "typing", "cover")] string reset)
+    {
+        var r = LoadAhead(predict: true);
+        r.C.FastTalk = () => true;
+        for (int f = 0; f < 22; f++)
+        {
+            bool down = TalkCinematicController.HoldKeyDown(true, appActive: !(f == 11 && reset == "focus"),
+                typing: f == 11 && reset == "typing", coverUp: f == 11 && reset == "cover", keyDown: true);
+            if (f == 11 && reset == "option") r.C.ReleaseHold();
+            else r.C.Hold(down, 1 / 30.0);
+            r.P.Tick();
+        }
+        Assert.That(r.Sent.Count, reset == "none" ? Is.GreaterThan(0) : Is.EqualTo(0), reset);
+        Assert.That(r.Rt.Errors, Is.Empty);
+    }
+
+    /// <summary>The talk closed (the end key, a talk ui's hide) or its movie unloaded (a field change, a relog: the talk's teardown)
+    /// while the key is held: the hold sends nothing more, however long it stays down.</summary>
+    [Test]
+    [GameData]
+    public void AClosedOrUnloadedTalkHoldsNothing([Values("end", "talkui", "unload")] string how)
+    {
+        var r = LoadAhead(predict: true);
+        r.C.FastTalk = () => true;
+        for (int f = 0; f < 11; f++) { r.C.Hold(true, 1 / 30.0); r.P.Tick(); }
+        switch (how)
+        {
+            case "end": r.C.Key(TalkCinematicController.TalkKey.End); break;
+            case "talkui": r.C.HideForTalkUi(); break;
+            default: r.C.Host.Unload(); break;
+        }
+        int ends = r.Ends;
+        for (int f = 0; f < 90; f++) { r.C.Hold(true, 1 / 30.0); if (how != "unload") r.P.Tick(); }
+        Assert.That((r.Sent.Count, r.Ends), Is.EqualTo((0, ends)), how);
+        Assert.That(r.Rt.Errors, Is.Empty);
+    }
 }

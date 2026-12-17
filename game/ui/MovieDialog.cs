@@ -470,6 +470,9 @@ public partial class MovieDialog : Node2D
     /// layout, FUN_1422dc450.</summary>
     public void LayoutLoaded() => Host.Controller.LayoutAndClear(Player.StageW, Player.StageH);
 
+    /// <summary>The view's <see cref="As3View.FrameSpeed"/>.</summary>
+    public double FrameSpeed { get => view.FrameSpeed; set => view.FrameSpeed = value; }
+
     /// <summary>The movie's next frames now (a shot steps the timeline instead of waiting for real time).</summary>
     public void Step(int frames)
     {

@@ -35,7 +35,8 @@ public partial class TalkCinematicTests
     };
 
     static (UiHost, TalkCinematicController, Player, Runtime) Load(TalkCinematicController.TalkContent first, int buttons,
-                                                                   Action<TalkCinematicController> setup = null, int jobGroup = 0)
+                                                                   Action<TalkCinematicController> setup = null, int jobGroup = 0,
+                                                                   bool open = true)
     {
         Packs();
         var c = new TalkCinematicController
@@ -55,7 +56,7 @@ public partial class TalkCinematicTests
         model.Player.JobGroup = jobGroup;
         var h = new UiHost(p, c, model);
         Assert.That(h.Load(), Is.True, "load: " + string.Join("; ", rt.Errors));
-        for (int i = 0; i < 60 && !c.IsLoaded; i++) p.Tick();
+        for (int i = 0; i < 60 && open && !c.IsLoaded; i++) p.Tick();
         foreach (var e in rt.Errors) TestContext.WriteLine("  error: " + e);
         return (h, c, p, rt);
     }
@@ -245,6 +246,28 @@ public partial class TalkCinematicTests
         plain.SendNext += sent.Add;
         Assert.That(plain.ChoiceKey(1), Is.False, "a plain page leaves the key to the quick slots");
         Assert.That(sent, Is.Empty);
+    }
+
+    /// <summary>A number key after the talk's close (the end key, a talk ui's hide) or its movie's unload (a field change, a relog:
+    /// the talk's teardown) is not taken: it goes to the quick slot of that key, and nothing is sent.</summary>
+    [GameData]
+    [TestCase("end")]
+    [TestCase("talkui")]
+    [TestCase("unload")]
+    public void ANumberKeyAfterTheTalkClosedIsNotTaken(string how)
+    {
+        var (h, c, _, rt) = Load(Choices(), 9);
+        var picks = new List<int>();
+        c.SendNext += picks.Add;
+        switch (how)
+        {
+            case "end": c.Key(TalkCinematicController.TalkKey.End); break;
+            case "talkui": c.HideForTalkUi(); break;
+            default: h.Unload(); break;
+        }
+        Assert.That(c.ChoiceKey(1), Is.False, how);
+        Assert.That(picks, Is.Empty);
+        Assert.That(rt.Errors, Is.Empty);
     }
 
     static void Click(UiHost h, int place, string type = "click") =>

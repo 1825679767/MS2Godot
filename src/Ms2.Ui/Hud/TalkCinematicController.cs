@@ -452,6 +452,7 @@ public sealed class TalkCinematicController : UiController
                 LoadComplete?.Invoke();         // then OpenPendingDialogs (:276-279)
                 return true;
             case "onclosecomplete":
+                closing = false;
                 CloseComplete?.Invoke();
                 return true;
             case "ontalkcomplete":
@@ -766,6 +767,57 @@ public sealed class TalkCinematicController : UiController
         return true;
     }
 
+    /// <summary>Option "Fast talk" ([ui] talk_fast, off by default): <see cref="FrameSpeed"/> and <see cref="Hold"/>.</summary>
+    public Func<bool> FastTalk = () => false;
+
+    /// <summary>The "hide" label plays (<see cref="Hide"/> until OnCloseComplete).</summary>
+    bool closing;
+
+    /// <summary>How fast the open and the close play with the option on: twice the movie's rate.</summary>
+    public const double FastTalkSpeed = 2;
+
+    /// <summary>
+    /// DELIBERATE DEPARTURE (fast talk, an option, off by default): the movie's frame rate multiplier the host's view plays it at.
+    /// The client plays the open ("show", 29 frames to onShowScript's OnLoadComplete) and the close ("hide", 15 frames to
+    /// OnCloseComplete) at the movie's 30 fps; with the option on both play at <see cref="FastTalkSpeed"/> times that. The pages
+    /// themselves (typing, fades, the reward reveal) keep the movie's rate.
+    /// </summary>
+    public double FrameSpeed => Host?.Entity != null && (closing || !loaded) && FastTalk?.Invoke() == true ? FastTalkSpeed : 1;
+
+    /// <summary>How long the action key is held before the first page it moves on, and the time between pages after it.</summary>
+    public const double HoldDelay = 0.4, HoldRepeat = 0.25;
+
+    double held;
+
+    /// <summary>
+    /// DELIBERATE DEPARTURE (fast talk, an option, off by default): the action key held down, each frame with its state and the
+    /// frame's real time. The client takes a press only (UITalkCinematic::vfunc_13 on the key's press). With the option on, a key
+    /// held for <see cref="HoldDelay"/> presses next once every <see cref="HoldRepeat"/> while the shown page is a plain next
+    /// page whose next page is plain too (the host's <see cref="PredictNext"/>, the script's NextPageIsPlain): a press while it
+    /// types shows it out, a press on it shown out goes on. It stops on a choice, a reward, a page with a screen effect, the last
+    /// page and a page the server decides (no prediction); a release starts the delay again.
+    /// </summary>
+    public void Hold(bool down, double seconds)
+    {
+        if (!down || !Talking || FastTalk?.Invoke() != true) { held = 0; return; }
+        held += seconds;
+        if (held < HoldDelay) return;
+        held -= HoldRepeat;
+        if (HoldGoesOn()) Key(TalkKey.Next);
+    }
+
+    /// <summary>The held key let go without a key read: the option off (the host reads no key then), a close, a talk ui.</summary>
+    public void ReleaseHold() => held = 0;
+
+    /// <summary>Whether the host's action key counts as held for <see cref="Hold"/>: fast talk on, the game window active (a focus
+    /// loss lets go, the pad's key too), no text typed and no field move cover up.</summary>
+    public static bool HoldKeyDown(bool fastTalk, bool appActive, bool typing, bool coverUp, bool keyDown) =>
+        fastTalk && appActive && !typing && !coverUp && keyDown;
+
+    bool HoldGoesOn() =>
+        Talking && loaded && shown is { OpenTalkReward: false, ScreenEffectMovie.Length: 0 } && component is { IsNext: true }
+        && (talkComplete ? Ahead() != null : PredictNext != null && PredictNext(ScriptId, Page) != null);
+
     /// <summary>FUN_141b1b8b0 (:477): the state reset and the entity's "hide" (gotoAndPlay, asmovieclip.cpp:111).</summary>
     void Hide()
     {
@@ -773,6 +825,8 @@ public sealed class TalkCinematicController : UiController
         talkComplete = true;
         loaded = false;
         SetComponent(null);
+        held = 0;
+        closing = Host?.Entity != null;
         if (Host?.Entity != null) Host.Invoke(Host.Entity, "gotoAndPlay", (object)"hide");
         else CloseComplete?.Invoke();
     }

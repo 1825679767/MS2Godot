@@ -895,6 +895,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         {
             B("talk_single_click", "m_talkSingleClick", "Single-click talk choices",
                 "One click picks a talk choice. Applies at once."),
+            B("talk_fast", "m_talkFast", "Fast NPC talk",
+                "Faster talk; hold key through pages. Applies at once."),
         }),
         (OwnOptionTab.Interface, "Movement", new[]
         {
