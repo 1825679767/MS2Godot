@@ -1277,6 +1277,7 @@ public static class Settings
         uiScale = null;
         cameraFovOffset = null;
         cameraZoomMax = null;
+        quickPropFade = null; smoothCameraSwitch = null; smoothCameraCuts = null; mountGlideCamera = null;
         hudMaxAspect = null;
         viewDistance = null;
         dayNight = null;
@@ -1465,6 +1466,47 @@ public static class Settings
             _ => throw new System.ArgumentException("no [chat] option " + key),
         };
     }
+
+    // ---- [camera] feel options (Experimental page, Camera; saved in user://settings.cfg, live on the next frame) ------
+
+    /// <summary>The quick camera fade of the props in front of the player (world/FieldFade, Ms2.Ui.PropFadeTiming): tested
+    /// sooner while the view moves, a shorter fade that turns either way from the alpha shown. On by default; off is the
+    /// original's 300 ms test and 300 ms fades. [camera] quick_prop_fade in local.cfg or user://settings.cfg.</summary>
+    public static bool QuickPropFade
+    {
+        get => quickPropFade ??= CfgBool("camera", "quick_prop_fade", true);
+        set => quickPropFade = value;
+    }
+    static bool? quickPropFade;
+
+    /// <summary>The softened trigger camera switches (Ms2.Ui.CameraSwitchBlend): an auto local camera is left 40 units past
+    /// the edge it starts at (no flicker on the edge), and the boss camera blends between the boss and the player across
+    /// its detach distance instead of jumping. On by default; off is the original. [camera] smooth_camera_switch.</summary>
+    public static bool SmoothCameraSwitch
+    {
+        get => smoothCameraSwitch ??= CfgBool("camera", "smooth_camera_switch", true);
+        set => smoothCameraSwitch = value;
+    }
+    static bool? smoothCameraSwitch;
+
+    /// <summary>A trigger, local or reset camera ending back to the follow camera moves there over 0.3 s instead of the
+    /// original's cut. Off by default (the original). [camera] smooth_camera_cuts.</summary>
+    public static bool SmoothCameraCuts
+    {
+        get => smoothCameraCuts ??= CfgBool("camera", "smooth_camera_cuts", false);
+        set => smoothCameraCuts = value;
+    }
+    static bool? smoothCameraCuts;
+
+    /// <summary>The follow camera frames a tall mount and a glide (MountGlideFraming): a little farther back, the look point
+    /// raised on a tall mount and the view a little steeper on a glide, never past the farthest manual zoom. Off by
+    /// default (the original's framing). [camera] mount_glide_camera.</summary>
+    public static bool MountGlideCamera
+    {
+        get => mountGlideCamera ??= CfgBool("camera", "mount_glide_camera", false);
+        set => mountGlideCamera = value;
+    }
+    static bool? mountGlideCamera;
 
     // ---- [combat] quality-of-life options (saved in user://settings.cfg, live on next frame) ------------------------
 

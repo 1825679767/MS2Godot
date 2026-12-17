@@ -1,6 +1,7 @@
 using Godot;
 using Ms2.Formats.Model;
 using Ms2.Formats.World;
+using Ms2.Ui;
 
 namespace Ms2Godot.World;
 
@@ -60,10 +61,14 @@ namespace Ms2Godot.World;
 /// The camera option's background transparency switch is the user flags (<see cref="SetUserFlags"/>): off, the test stops
 /// and every faded entity goes back to fade-in. STILL-OPEN: vfunc_1's GameObject gate (FUN_14123c660 0 or class
 /// 0x6200004, bgtransparencymgr.cpp:390) is left out: it never stops the player.
+///
+/// <see cref="Quick"/> (the [camera] quick_prop_fade option, on by default; not in the original) keeps all of the above but
+/// the timing (Ms2.Ui.PropFadeTiming): the test also runs 80 ms after the last one while the feet, the eye or the camera's
+/// facing moved, fades out over 150 ms and in over 250 ms, a fade turns either way from the alpha it shows, and on a mount
+/// the upper ray reaches 3/4 of the mount's height. Off, every number is the original's.
 /// </summary>
 public partial class FieldFade : Node
 {
-    const double TestPeriodMs = 300, FadeMs = 300;
     /// <summary>GameTimeClock's m_maxDelta: the game clock moves at most 0.25 s per update (GameTimeClock.cpp:34, 108).</summary>
     const double MaxStepMs = 250;
     internal const float RayLow = 20f, RayHigh = 100f;
@@ -106,10 +111,15 @@ public partial class FieldFade : Node
         public float Alpha;
         /// <summary>When the timer started, on the fade clock (<see cref="clock"/>, milliseconds).</summary>
         public double Start;
+        /// <summary>The timer's length (ms): the original's 300 either way, the quick fade's per direction.</summary>
+        public double Length = PropFadeTiming.FadeMs;
+        /// <summary>The alpha its parts were last given (1 before the first frame).</summary>
+        public float Shown = 1f;
         /// <summary>The element's place in <see cref="Sort"/> (-1: not placed yet).</summary>
         public int Rank = -1;
-        public bool Running(double now) => now - Start < FadeMs;
-        public float Ratio(double now) => Math.Min((float)((now - Start) / FadeMs), 1f);
+        public bool Running(double now) => now - Start < Length;
+        public float Ratio(double now) => PropFadeTiming.Ratio(now - Start, Length);
+        public void Show(float a) { Shown = a; foreach (var p in Parts) p.SetFade(a); }
         public readonly List<Part> Parts = new();
     }
 
@@ -154,7 +164,15 @@ public partial class FieldFade : Node
     public int FacesBuilt { get; private set; }
     readonly Func<Vector3?> feet;
     readonly Func<Camera3D> camera;
-    double nextTest;
+    /// <summary>When the last test ran, on the fade clock, and the feet, eye and facing it read.</summary>
+    double lastTest = double.NegativeInfinity;
+    Vector3 testFeet, testEye, testFacing;
+    /// <summary>Whether the quick fade is on (Ms2.Ui.PropFadeTiming; [camera] quick_prop_fade), read each frame so the
+    /// option applies at once; null keeps the original's timing (the headless checks of the original leave it so).</summary>
+    public Func<bool> QuickOn;
+    bool Quick => QuickOn?.Invoke() == true;
+    /// <summary>The player's mount's collision height (0: on foot), for the quick fade's upper ray.</summary>
+    public Func<float> MountHeight;
     public int Faded => fadeOut.Count;
     /// <summary>An entity's Transparency (0x9004569a) as set at run time (the vibrate objects' writes); null: the map's
     /// value, which made it a target.</summary>
@@ -558,17 +576,35 @@ public partial class FieldFade : Node
         Tick();
     }
 
-    /// <summary>The tick (0x140a0d000) at the fade clock's time: UpdateFadeOut, UpdateFadeIn, then the test when its 300 ms are up.</summary>
+    /// <summary>The tick (0x140a0d000) at the fade clock's time: UpdateFadeOut, UpdateFadeIn, then the test when its 300 ms are
+    /// up, or with <see cref="Quick"/> its 80 ms while the view moved (<see cref="Moved"/>).</summary>
     void Tick()
     {
         UpdateFadeOut(clock);
         UpdateFadeIn(clock);
-        if (clock >= nextTest)
+        if (TestDue(clock))
         {
             Test(clock);
-            nextTest = clock + TestPeriodMs;
+            lastTest = clock;
         }
         Rekey();
+    }
+
+    bool TestDue(double now)
+    {
+        double since = now - lastTest;
+        if (since >= PropFadeTiming.TestMs) return true;
+        // the quick test only when a test can run (Test does nothing while the flags are 0); the 300 ms one keeps its time
+        return flags != 0 && Quick && since >= PropFadeTiming.QuickTestMs && Moved();
+    }
+
+    /// <summary>Whether the feet, the eye or the camera's facing moved since the last test (PropFadeTiming.Moved).</summary>
+    bool Moved()
+    {
+        var cam = camera();
+        if (cam == null || !cam.IsInsideTree() || feet() is not { } pos) return false;
+        var basis = cam.GlobalBasis;
+        return PropFadeTiming.Moved(pos.DistanceSquaredTo(testFeet), cam.GlobalPosition.DistanceSquaredTo(testEye), (-basis.Z).Dot(testFacing));
     }
 
     /// <summary>The held fades keyed again each frame, as PreRenderProcessList updates every shell group with the camera's
@@ -603,13 +639,15 @@ public partial class FieldFade : Node
         var cam = camera();
         if (cam == null || !cam.IsInsideTree() || feet() is not { } pos) return;
         var eye = cam.GlobalPosition;
+        testFeet = pos; testEye = eye; testFacing = -cam.GlobalBasis.Z;
         var planes = cam.GetFrustum();
         using var planesOwner = (Godot.Collections.Array)planes;   // a tracked Array per call until disposed
         // the planes read once into managed memory: each read of the Godot array is a call into the engine
         int np = Math.Min(planes.Count, frustum.Length);
         for (int i = 0; i < np; i++) frustum[i] = planes[i];
-        var hit = new HashSet<Target>();
-        Vector3 a = pos + Vector3.Up * RayLow, b = pos + Vector3.Up * RayHigh;
+        var hit = testHits;
+        hit.Clear();
+        Vector3 a = pos + Vector3.Up * RayLow, b = pos + Vector3.Up * PropFadeTiming.UpperRay(Quick, MountHeight?.Invoke() ?? 0f);
         Vector3 da = (eye - a).Normalized(), db = (eye - b).Normalized();
         foreach (var t in targets)
         {
@@ -634,7 +672,12 @@ public partial class FieldFade : Node
             if (RayHits(t, a, da) || RayHits(t, b, db)) Add(hit, t);
         }
         Apply(hit, now);
+        hit.Clear();
     }
+
+    // the test's hit set and Apply's leaving list, kept: the quick test runs up to every 80 ms
+    readonly HashSet<Target> testHits = new();
+    readonly List<Target> leaving = new();
 
     readonly List<(float Key, Element El)> sorted = new();
 
@@ -846,6 +889,19 @@ public partial class FieldFade : Node
         Rekey();
     }
 
+    /// <summary>For the headless check: a whole frame <paramref name="ms"/> after the last one, the test run when it is due.</summary>
+    internal void TickFrame(double ms)
+    {
+        Step(ms);
+        Tick();
+    }
+
+    /// <summary>For the headless check: a test that hit nothing (Apply with no target), every fade turned back in.</summary>
+    internal void ApplyNone() { testHits.Clear(); Apply(testHits, clock); }
+
+    /// <summary>For the headless check: the fade clock of the last test (negative infinity: none yet).</summary>
+    internal double LastTest => lastTest;
+
     /// <summary>For the headless check: the fade clock (milliseconds).</summary>
     internal double Now => clock;
 
@@ -871,21 +927,34 @@ public partial class FieldFade : Node
     void Apply(HashSet<Target> hit, double now)
     {
         if (hit.Count == 0) { MoveAllToFadeIn(now); return; }
-        foreach (var t in fadeOut.Keys.Where(t => !hit.Contains(t)).ToList())
+        leaving.Clear();
+        foreach (var t in fadeOut.Keys) if (!hit.Contains(t)) leaving.Add(t);
+        foreach (var t in leaving)
         {
             var el = fadeOut[t];
             fadeOut.Remove(t);
-            fadeIn[t] = el;
-            el.Start = now;
+            ToFadeIn(t, el, now);
         }
+        leaving.Clear();
         foreach (var t in hit)
         {
-            if (fadeOut.ContainsKey(t) || fadeIn.ContainsKey(t)) continue;
+            if (fadeOut.ContainsKey(t)) continue;
             // a new fade reads the entity's Transparency (0x9004569a) as set now (bgtransparencymgr.cpp:498-500): a broken
             // vibrate object has it off (entityvibrator.cpp:168-171) until its return; a fade already running goes on
+            if (fadeIn.TryGetValue(t, out var back))
+            {
+                // the original skips an entity fading in until it is released; the quick fade turns it back out from the
+                // alpha it shows, with the same copies
+                if (!Quick || LiveTransparency?.Invoke(t.Entity) == false) continue;
+                fadeIn.Remove(t);
+                back.Length = PropFadeTiming.QuickOutMs;
+                back.Start = PropFadeTiming.StartOut(now, back.Shown, back.Length);
+                fadeOut[t] = back;
+                continue;
+            }
             if (LiveTransparency?.Invoke(t.Entity) == false) continue;
             // the alpha floor is property 0x188f01c1, which no flat model carries, so it stays 0.3
-            var el = new Element { Alpha = 0.3f, Start = now };
+            var el = new Element { Alpha = 0.3f, Start = now, Length = PropFadeTiming.OutMs(Quick) };
             foreach (var d in t.Draws)
             {
                 // a hidden draw (an out-of-area/away placed cube, a state, a trigger, an interact mesh's other model) is not drawn, so not faded
@@ -934,8 +1003,17 @@ public partial class FieldFade : Node
 
     void MoveAllToFadeIn(double now)
     {
-        foreach (var (t, el) in fadeOut) { fadeIn[t] = el; el.Start = now; }
+        foreach (var (t, el) in fadeOut) ToFadeIn(t, el, now);
         fadeOut.Clear();
+    }
+
+    /// <summary>MoveMissingToFadeIn / MoveAllToFadeIn for one element: the original's timer starts again at now (its fade-in
+    /// shows the floor until its ratio passes it); the quick fade's goes on from the alpha shown.</summary>
+    void ToFadeIn(Target t, Element el, double now)
+    {
+        fadeIn[t] = el;
+        el.Length = PropFadeTiming.InMs(Quick);
+        el.Start = Quick ? PropFadeTiming.StartIn(now, el.Shown, el.Length) : now;
     }
 
     /// <summary>
@@ -949,9 +1027,10 @@ public partial class FieldFade : Node
     {
         foreach (var el in fadeOut.Values)
         {
-            if (!el.Running(now)) continue;
-            float a = Mathf.Clamp(1f - el.Ratio(now), el.Alpha, 1f);
-            foreach (var p in el.Parts) p.SetFade(a);
+            if (el.Running(now)) el.Show(PropFadeTiming.OutAlpha(el.Ratio(now), el.Alpha));
+            // a timer no longer than a clock step (the quick fade's 150 ms, MaxStepMs) can pass whole in one hitch before a
+            // frame showed it: it ends at its alpha instead of staying opaque. The original's 300 ms always gets a frame.
+            else if (el.Length <= MaxStepMs && el.Shown > el.Alpha) el.Show(el.Alpha);
         }
     }
 
@@ -961,8 +1040,7 @@ public partial class FieldFade : Node
         foreach (var (t, el) in fadeIn)
         {
             if (!el.Running(now)) { (done ??= new()).Add(t); continue; }
-            float a = Mathf.Clamp(el.Ratio(now), el.Alpha, 1f);
-            foreach (var p in el.Parts) p.SetFade(a);
+            el.Show(PropFadeTiming.InAlpha(el.Ratio(now), el.Alpha));
         }
         if (done == null) return;
         foreach (var t in done)

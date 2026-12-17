@@ -79,6 +79,11 @@ public interface ILocalCameraFollow
     /// height goes to the farthest zoom's (the shown zoom stays) and the follow camera is placed at once, see
     /// <see cref="Ms2.Formats.World.TargetCameraZoom.Enter"/>.</summary>
     void EnterFollow();
+    /// <summary>A trigger, local or reset camera just ended into the follow camera with <see cref="EnterFollow"/> or
+    /// <see cref="Retarget"/>: under the [camera] smooth_camera_cuts option (not in the original) the shown camera moves
+    /// from where it was to the placed follow camera over <see cref="Ms2.Ui.CameraSwitchBlend.CutSeconds"/> instead of at
+    /// once. Nothing when the option is off or the follow camera eases there itself.</summary>
+    void SoftenCut() { }
 }
 
 /// <summary>
@@ -110,6 +115,7 @@ public sealed class TriggerCamera
     readonly ITargetCamera target;
     int mode = Target;          // the current mode's type (GetModeType, camera.h:248)
     int flyToMode;              // CFlyByCameraMode::m_nMode
+    bool flyOntoFollow;         // not in the original: the fly-by kept onto the follow camera's setting (smooth_camera_cuts)
     CameraSetting modeSetting;  // the current lock / fly-by mode's m_setting
     CameraSetting setting;      // m_setting
     bool flyBy;                 // m_bFlyBy
@@ -121,6 +127,10 @@ public sealed class TriggerCamera
     System.Func<int, System.Numerics.Vector3, bool> localBoxContains;   // localTarget.BoxContains, made once in Bind: AutoCheck runs per frame
     Ms2.Ui.LocalTargetCamera local;
     Ms2.Ui.BossTargetCamera boss;
+    /// <summary>The [camera] smooth_camera_switch option (not in the original), read each frame: an auto local camera is left
+    /// <see cref="Ms2.Ui.CameraSwitchBlend.LocalExitMargin"/> past its edge, and the boss camera blends across its
+    /// detachDistance. Null (tests, no field): the original.</summary>
+    public System.Func<bool> SoftSwitches;
     Ms2.Ui.TargetLookCenterCamera lookCenter;
     System.Numerics.Vector3 move;   // m_138, the frame's camera move input (FUN_140a38d00)
     bool keepDistance;          // the follow mode's m_bc (FUN_14183cc80)
@@ -149,6 +159,7 @@ public sealed class TriggerCamera
         }
         public bool LocalCamerasOn => owner.LocalCamerasOn;
         public bool BoxContains(int boxId, System.Numerics.Vector3 p) => owner.localTarget?.BoxContains(boxId, p) ?? false;
+        public bool BoxContains(int boxId, System.Numerics.Vector3 p, float margin) => owner.localTarget?.BoxContains(boxId, p, margin) ?? false;
     }
 
     System.Numerics.Vector3? NpcTargetPosition() =>
@@ -443,6 +454,7 @@ public sealed class TriggerCamera
             modeSetting = Current;
             mode = FlyBy;
             flyToMode = nMode;
+            flyOntoFollow = keep && nMode == Target;   // the smooth_camera_cuts option (below)
             flyBy = false;
             moveAllowed = false;   // CFlyByCameraMode::vfunc_6 (flybycameramode.cpp:112)
             // CFlyByCameraMode::vfunc_6 (flybycameramode.cpp:115-150): a new interpolator over m_flyBy
@@ -452,6 +464,7 @@ public sealed class TriggerCamera
         }
         if (nMode == Target)
         {
+            bool flewOntoFollow = mode == FlyBy && flyOntoFollow;   // the smooth_camera_cuts option (below)
             mode = Target;
             setting = target.Setting;
             local = null;
@@ -460,6 +473,9 @@ public sealed class TriggerCamera
             // m_1b8: the depth of field is handed back only to the follow mode (m_spMode == m_spTargetMode, :2176-2183)
             Effects.FollowModeSet(setting.DofNear, setting.DofFar);
             follow?.EnterFollow();   // m_spMode->vfunc_6(1) (:2186): trigger, fly-by, action and reset ends
+            // the smooth_camera_cuts option, not in the original; a kept fly-by into the follow mode (a same-field portal's)
+            // already ends on the follow camera, so there is no cut to soften
+            if (!flewOntoFollow) follow?.SoftenCut();
             return;
         }
         if (nMode == LocalTarget)
@@ -531,10 +547,15 @@ public sealed class TriggerCamera
         else if (mode == Action) ActionFrame(dt);
         else if (mode == LocalTarget)
         {
+            local.ExitMargin = SoftSwitches?.Invoke() == true ? Ms2.Ui.CameraSwitchBlend.LocalExitMargin : 0f;
             local.Frame(dt, zoom, ActiveLocalTarget);
             if (local.PendingMode != 0) { pendingMode = local.PendingMode; local.PendingMode = 0; }
         }
-        else if (mode == BossTarget) boss.Frame(dt, move, localTarget?.Position, BossPosition());
+        else if (mode == BossTarget)
+        {
+            boss.SoftDetach = SoftSwitches?.Invoke() == true;
+            boss.Frame(dt, move, localTarget?.Position, BossPosition());
+        }
         else if (mode == LookCenter) lookCenter.Frame(dt, localTarget?.Position, (uint)Time.GetTicksMsec());
         move = default;   // FUN_140a38d90(0) after the mode's frame
     }
@@ -687,7 +708,11 @@ public sealed class TriggerCamera
             Cycle.Reset();   // m_27c = false, FUN_140aeb920 (camera.cpp:1180-1181)
             if (mode == LocalTarget) EnterLocalLeave();
             // SetTarget(player, 1): m_spMode->vfunc_24, the follow mode's when it is current
-            if (mode == Target) follow?.Retarget(keepDistance && keptDistance != 0 ? keptDistance : null);
+            if (mode == Target)
+            {
+                follow?.Retarget(keepDistance && keptDistance != 0 ? keptDistance : null);
+                follow?.SoftenCut();   // the smooth_camera_cuts option, not in the original
+            }
             else RetargetBoss();
             SetCameraOffOwnPlayer?.Invoke(false);
             if (wasTarget) keepDistance = false;

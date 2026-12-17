@@ -71,6 +71,8 @@ public sealed class TargetCameraZoom
 
     float ScaledMaxZoom => ZoomOutScale > 1f ? MaxZoom * ZoomOutScale : MaxZoom;
     float Farthest => ScaledMaxZoom + ExtraDistance;
+    /// <summary>The farthest distance the zoom reaches by hand now (the zoom-out option's and the extra distance included).</summary>
+    public float FarthestZoom => Farthest;
 
     /// <summary>WorldService::GetPlayerHeight (@0x141bd4120, worldservice_1.cpp:7258-7267): the constants' CameraExtraDistance, plus
     /// the field's &lt;ui cameraExtraDistance&gt; only while the own pc is in cube mode (PC::IsInCubeMode, m_nCubeModeFFC != 0).

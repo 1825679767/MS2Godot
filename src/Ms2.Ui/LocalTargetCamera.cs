@@ -117,9 +117,13 @@ public struct LocalCameraSetup
     /// TriggerObject::Contains (@0x140de5f60, triggeractioncli.cpp:400-427) for an MS2TriggerBox: the box of
     /// ShapeDimensions about Position turned by Rotation.z (NxMat34::rotZ, NxBoxContainsPoint), in MS2 axes.
     /// </summary>
-    public static bool BoxContains(Vector3 position, Vector3 size, float rotZDeg, Vector3 p)
+    public static bool BoxContains(Vector3 position, Vector3 size, float rotZDeg, Vector3 p) => BoxContains(position, size, rotZDeg, p, 0f);
+
+    /// <summary><see cref="BoxContains(Vector3, Vector3, float, Vector3)"/> with each half side grown by <paramref name="margin"/>
+    /// units (<see cref="CameraSwitchBlend.LocalExitMargin"/>; 0: the box as the original tests it).</summary>
+    public static bool BoxContains(Vector3 position, Vector3 size, float rotZDeg, Vector3 p, float margin)
     {
-        var half = size * 0.5f;
+        var half = size * 0.5f + new Vector3(margin);
         float a = rotZDeg * 3.1415927f / 180f, c = MathF.Cos(a), s = MathF.Sin(a);
         var d = p - position;
         return MathF.Abs(c * d.X + s * d.Y) <= half.X && MathF.Abs(-s * d.X + c * d.Y) <= half.Y && MathF.Abs(d.Z) <= half.Z;
@@ -139,6 +143,9 @@ public interface ILocalCameraTarget
     bool LocalCamerasOn { get; }
     /// <summary>CTriggerService::ObjectContains (@0x141863100, triggerservice.cpp:784).</summary>
     bool BoxContains(int boxId, Vector3 p);
+    /// <summary>The leave test of an Operate 3 local camera with the box's half sides grown by <paramref name="margin"/>
+    /// (<see cref="LocalTargetCamera.ExitMargin"/>); a target without a grown test keeps the box as it is.</summary>
+    bool BoxContains(int boxId, Vector3 p, float margin) => BoxContains(boxId, p);
 }
 
 /// <summary>
@@ -444,6 +451,10 @@ public sealed class LocalTargetCamera
         return new Vector3(x, y, z);
     }
 
+    /// <summary>The units an auto setup's Scope or box grows by for its leave test (the [camera] smooth_camera_switch option,
+    /// <see cref="CameraSwitchBlend.LocalExitMargin"/>); 0, the original, leaves at the edge it starts at.</summary>
+    public float ExitMargin;
+
     /// <summary>
     /// vfunc_8 (@0x140d4e390, :159-322): one frame of <paramref name="dt"/> seconds; <paramref name="zoom"/> is the frame's
     /// zoom input (CameraMgr::FUN_140a38d00's x: +1 in, -1 out, 0 none). The checks first: the local cameras turned off
@@ -455,11 +466,11 @@ public sealed class LocalTargetCamera
         if (!target.LocalCamerasOn) Abort();
         else if (nearAuto)
         {
-            if (target.Position is { } p && !returning && setup.Scope < (p - setup.Setting.Position).Length()) Abort();
+            if (target.Position is { } p && !returning && setup.Scope + ExitMargin < (p - setup.Setting.Position).Length()) Abort();
         }
         else if (boxAuto)
         {
-            if (target.Position is { } p && !returning && !target.BoxContains(setup.BoxId, p)) Abort();
+            if (target.Position is { } p && !returning && !(ExitMargin > 0 ? target.BoxContains(setup.BoxId, p, ExitMargin) : target.BoxContains(setup.BoxId, p))) Abort();
         }
 
         if (target.Position is not { } pos) return;
