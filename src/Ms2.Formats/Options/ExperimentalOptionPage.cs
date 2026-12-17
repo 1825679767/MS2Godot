@@ -869,6 +869,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 "Tab toggles large map (Esc closes). Applies at once."),
             B("minimap_wheel_zoom", "m_minimapWheelZoom", "Mouse wheel zooms minimap",
                 "Wheel zooms map (Shift+Wheel resizes). Applies at once."),
+            B("window_edge_snap", "m_windowEdgeSnap", "Window edge snapping",
+                "Snaps dragged windows to edges (Alt off). Applies at once."),
         }),
         (OwnOptionTab.Interface, "Screenshots", new[]
         {
@@ -1014,6 +1016,13 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         {
             new ChoiceOption("monitor", "m_monitor", "Display monitor",
                 "Monitor for full screen and window. Applies at once.", null, MonitorChoice.Primary),
+        }),
+        (OwnOptionTab.Interface, "Interface", new[]
+        {
+            new ChoiceOption(WindowMotionOptions.Key, "m_windowAnimation", "Window animation",
+                "Window open and close motion speed. Applies at once.", WindowMotionOptions.Labels),
+            new ChoiceOption(UiScrollOptions.Key, "m_uiScrollSpeed", "UI scroll speed",
+                "Lines per wheel notch in lists and text. Applies at once.", UiScrollOptions.Labels),
         }),
     };
 

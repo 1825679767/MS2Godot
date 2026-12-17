@@ -4515,10 +4515,14 @@ public partial class HudScene : Node, IUiStageHost
             NpcFriendly = id => World.FieldContents.Npcs(assets.Packs).Find(id)?.Friendly,   // FindNpcData
             OpenDungeonRoom = LinkOpenDungeonRoom,       // UIObject::vfunc_45 "dungeon" -> OpenRoom
             OpenPetCollectGroup = id => { if (PetSystemOpen) petSystem.OpenCollectTab(id); else OpenPetSystem(id); },   // "petCollectGroup" (uipetsystemdialog.cpp:226-240)
+            BottomHudMargin = BottomHudSnapMargin,
         };
         model.ShowCommonNotice = key => SystemNoticeText(model.Tables.Common(key));
         return model;
     }
+
+    float BottomHudSnapMargin() =>
+        MovieDialog.IsViewShown(playerInfoMovie) || MovieDialog.IsViewShown(expBarMovie) ? 78f : 0f;
 
     // ---- the UIObject::vfunc_45 text links (uiobject.cpp:131-183) the models above call ----
 

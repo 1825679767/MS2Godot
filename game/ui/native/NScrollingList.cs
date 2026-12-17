@@ -105,8 +105,8 @@ public partial class NScrollingList : Control
     {
         if (e is InputEventMouseButton { Pressed: true } mb)
         {
-            if (mb.ButtonIndex == MouseButton.WheelUp) { ScrollTo(scrollPosition - 1); AcceptEvent(); }
-            else if (mb.ButtonIndex == MouseButton.WheelDown) { ScrollTo(scrollPosition + 1); AcceptEvent(); }
+            if (mb.ButtonIndex == MouseButton.WheelUp) { ScrollTo(scrollPosition - Settings.UiScrollSpeed); AcceptEvent(); }
+            else if (mb.ButtonIndex == MouseButton.WheelDown) { ScrollTo(scrollPosition + Settings.UiScrollSpeed); AcceptEvent(); }
             else GrabFocus();
         }
         else if (e is InputEventKey { Pressed: true } k)

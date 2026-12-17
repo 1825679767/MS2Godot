@@ -268,7 +268,7 @@ public class GameOptionDialogTests
             Assert.That(o.Note, Does.EndWith(o.Key switch
             {
                 "path_tracing" or "update_check" => "Applies after a restart.",
-                "fsr" or "hdr_output" or "remember_utility_panels" or "classic_system_banners" or "minimap_tab_toggle" or "minimap_wheel_zoom" or "streamer_mode"
+                "fsr" or "hdr_output" or "remember_utility_panels" or "classic_system_banners" or "minimap_tab_toggle" or "minimap_wheel_zoom" or "window_edge_snap" or "streamer_mode"
                     or "bg_frame_limit_on"
                     or "tts" or "tts_notices" or "tts_chat" or "readable_font" or "reduce_flashing"
                     or "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file"
@@ -664,6 +664,48 @@ public class GameOptionDialogTests
         d.ResetPages(1);
         d.Call("OnSave");
         Assert.That(store.Saves, Is.EqualTo(new[] { "mount_glide_camera=False" }));
+    }
+
+    [Test]
+    public void InterfaceTabIncludesWindowDragMotionAndScrollOptionsWithClassicDefaults()
+    {
+        var store = new Store();
+        var (d, h, page, _) = OpenWithOwn(13, store);
+        var iface = d.ExtrasOf(OwnOptionTab.Interface);
+        d.Call("OnOpenTab", 2);
+        d.Call("OnTabInit", 2);
+
+        Assert.That(ExperimentalOptionPage.TabOf("window_edge_snap"), Is.EqualTo(OwnOptionTab.Interface));
+        Assert.That(ExperimentalOptionPage.TabOf(WindowMotionOptions.Key), Is.EqualTo(OwnOptionTab.Interface));
+        Assert.That(ExperimentalOptionPage.TabOf(UiScrollOptions.Key), Is.EqualTo(OwnOptionTab.Interface));
+        Assert.That(page.Has("window_edge_snap"), Is.False);
+        Assert.That(page.Has(WindowMotionOptions.Key), Is.False);
+        Assert.That(page.Has(UiScrollOptions.Key), Is.False);
+        Assert.That(iface.Has("window_edge_snap"), Is.True);
+        Assert.That(iface.HasChoice(WindowMotionOptions.Key), Is.True);
+        Assert.That(iface.HasChoice(UiScrollOptions.Key), Is.True);
+        Assert.That(iface.Has("classic_system_banners"), Is.True);
+
+        Assert.That(iface.Value("window_edge_snap"), Is.False);
+        Assert.That(iface.ChoiceValue(WindowMotionOptions.Key), Is.EqualTo(0));
+        Assert.That(iface.ChoiceValue(UiScrollOptions.Key), Is.EqualTo(0));
+        Assert.That(h.T.Selected["m_windowEdgeSnap"], Is.False);
+        Assert.That(h.T.GetSelectedIndex("m_windowAnimation"), Is.EqualTo(0));
+        Assert.That(h.T.GetSelectedIndex("m_uiScrollSpeed"), Is.EqualTo(0));
+
+        h.T.Selected["m_windowEdgeSnap"] = true;
+        h.T.SetSelectedIndex("m_windowAnimation", 2);
+        h.T.SetSelectedIndex("m_uiScrollSpeed", 3);
+        d.Call("OnSave");
+        Assert.That(iface.Value("window_edge_snap"), Is.True);
+        Assert.That(iface.ChoiceValue(WindowMotionOptions.Key), Is.EqualTo(2));
+        Assert.That(iface.ChoiceValue(UiScrollOptions.Key), Is.EqualTo(3));
+
+        d.ResetPages(1);
+        d.Call("OnSave");
+        Assert.That(iface.Value("window_edge_snap"), Is.False);
+        Assert.That(iface.ChoiceValue(WindowMotionOptions.Key), Is.EqualTo(0));
+        Assert.That(iface.ChoiceValue(UiScrollOptions.Key), Is.EqualTo(0));
     }
 
     [Test]
@@ -2174,6 +2216,9 @@ public class GameOptionDialogTests
         // Monitor switch only runs when the imported value actually changed Monitor.
         Assert.That(reloadBody, Does.Contain("prevMonitor"), "ReloadFromDisk captures previous Monitor before clearing cache");
         Assert.That(reloadBody, Does.Contain("prevMonitor != nextMonitor"), "ReloadFromDisk calls ScreenMode.SetMonitor only when Monitor changed");
+        Assert.That(reloadBody, Does.Contain("windowEdgeSnap = null;"), "ReloadFromDisk clears cached window_edge_snap");
+        Assert.That(reloadBody, Does.Contain("windowAnimation = null;"), "ReloadFromDisk clears cached window_animation");
+        Assert.That(reloadBody, Does.Contain("uiScrollSpeed = null;"), "ReloadFromDisk clears cached ui_scroll_speed");
     }
 
     sealed class CountingStore : IExperimentalStore
@@ -2303,6 +2348,9 @@ public class GameOptionDialogTests
             ["classic_system_banners"] = OwnOptionTab.Interface,
             ["minimap_tab_toggle"] = OwnOptionTab.Interface,
             ["minimap_wheel_zoom"] = OwnOptionTab.Interface,
+            ["window_edge_snap"] = OwnOptionTab.Interface,
+            ["window_animation"] = OwnOptionTab.Interface,
+            ["ui_scroll_speed"] = OwnOptionTab.Interface,
             ["screenshot_png"] = OwnOptionTab.Interface,
             ["tts"] = OwnOptionTab.Interface,
             ["tts_notices"] = OwnOptionTab.Interface,

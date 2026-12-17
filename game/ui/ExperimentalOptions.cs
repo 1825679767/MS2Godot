@@ -77,6 +77,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "classic_system_banners" => Settings.ClassicSystemBanners,
         "minimap_tab_toggle" => Settings.MinimapTabToggle,
         "minimap_wheel_zoom" => Settings.MinimapWheelZoom,
+        "window_edge_snap" => Settings.WindowEdgeSnap,
         "tts" => Settings.Tts,
         "tts_notices" => Settings.TtsNotices,
         "tts_chat" => Settings.TtsChat,
@@ -168,6 +169,9 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 break;
             case "minimap_tab_toggle": Settings.MinimapTabToggle = on; break;
             case "minimap_wheel_zoom": Settings.MinimapWheelZoom = on; break;
+            case "window_edge_snap":
+                Settings.WindowEdgeSnap = on;
+                break;
             case "tts": Settings.Tts = on; GameTts.ApplySettings(); break;
             case "tts_notices": Settings.TtsNotices = on; GameTts.ApplySettings(); break;
             case "tts_chat": Settings.TtsChat = on; GameTts.ApplySettings(); break;
@@ -314,6 +318,33 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 _ => null,
             };
         }
+        if (key == "window_edge_snap")
+        {
+            return Settings.SourceOfWindowEdgeSnap() switch
+            {
+                Settings.Source.Environment => "Set by the environment (MS2_WINDOW_EDGE_SNAP).",
+                Settings.Source.LocalCfg => "Set in local.cfg.",
+                _ => null,
+            };
+        }
+        if (key == WindowMotionOptions.Key)
+        {
+            return Settings.SourceOfWindowAnimation() switch
+            {
+                Settings.Source.Environment => "Set by the environment (MS2_WINDOW_ANIMATION).",
+                Settings.Source.LocalCfg => "Set in local.cfg.",
+                _ => null,
+            };
+        }
+        if (key == UiScrollOptions.Key)
+        {
+            return Settings.SourceOfUiScrollSpeed() switch
+            {
+                Settings.Source.Environment => "Set by the environment (MS2_UI_SCROLL_SPEED).",
+                Settings.Source.LocalCfg => "Set in local.cfg.",
+                _ => null,
+            };
+        }
         if (IsChatKey(key))
             return Settings.SourceOfChatOption(key) == Settings.Source.LocalCfg ? "Set in local.cfg." : null;
         if (Settings.IsCombatOption(key))
@@ -387,6 +418,8 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "party_effect_opacity" => EffectOpacityOptions.OpacityToIndex(Settings.PartyEffectOpacity),
         "other_effect_opacity" => EffectOpacityOptions.OpacityToIndex(Settings.OtherEffectOpacity),
         "party_support_zones" => EffectOpacityOptions.KeepSupportZonesToIndex(Settings.KeepPartySupportZones),
+        WindowMotionOptions.Key => (int)Settings.WindowAnimation,
+        UiScrollOptions.Key => UiScrollOptions.ToIndex(Settings.UiScrollSpeed),
         _ => throw new ArgumentException("no experimental choice " + key),
     };
 
@@ -483,6 +516,20 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 opacityChanged = true;
                 GD.Print($"options: experimental {key} {EffectOpacityOptions.KeepSupportZonesName(keep)}");
             }
+            else if (key == WindowMotionOptions.Key)
+            {
+                var mode = WindowMotionOptions.FromIndex(index);
+                cfg.SetValue("ui", key, WindowMotionOptions.Name(mode));
+                Settings.WindowAnimation = mode;
+                GD.Print($"options: experimental {key} {WindowMotionOptions.Name(mode)}");
+            }
+            else if (key == UiScrollOptions.Key)
+            {
+                int step = UiScrollOptions.FromIndex(index);
+                cfg.SetValue("ui", key, UiScrollOptions.ConfigText(step));
+                Settings.UiScrollSpeed = step;
+                GD.Print($"options: experimental {key} {UiScrollOptions.ConfigText(step)}");
+            }
         }
         if (opacityChanged) RendererSettings.ApplyEffectOpacity();
         var err = cfg.Save(Settings.UserConfig);
@@ -549,7 +596,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 // A row that stays checked is not written, so a mode the file names (performance...) is kept.
                 cfg.SetValue(Settings.SectionOfKey(key), key, on ? FsrScaling.Name(FsrScaling.Quality) : "off");
             }
-            else if (key is "remember_utility_panels" or "classic_system_banners") cfg.SetValue("ui", key, on);
+            else if (key is "remember_utility_panels" or "classic_system_banners" or "window_edge_snap") cfg.SetValue("ui", key, on);
             else if (key is "minimap_tab_toggle" or "minimap_wheel_zoom") { cfg.SetValue("ui", key, on); minimapChanged = true; }
             else if (SectionOf(key) is var sec && sec != "render") cfg.SetValue(sec, key, on);
             else cfg.SetValue(Settings.SectionOfKey(key), key, on);
