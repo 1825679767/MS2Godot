@@ -7,6 +7,9 @@ static class ShaderParam
 {
     public static readonly StringName
         OutlineWidth = "outline_width", OutlineColour = "outline_colour",
+        ForceColor = "force_color",
+        BakeTex = "bake_tex", BakeLo = "bake_lo", BakeSpan = "bake_span", BakeWidth = "bake_width", BakeBlockRows = "bake_block_rows",
+        BakeA = "bake_a", BakeB = "bake_b", BakeT = "bake_t",
         AlphaRef = "alpha_ref",
         AlphaTest = "alpha_test",
         AlphaClip = "alpha_clip",
