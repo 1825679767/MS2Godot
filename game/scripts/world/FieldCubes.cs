@@ -527,14 +527,16 @@ public sealed partial class FieldCubes : Node
             if (mesh.Shimmer)
             {
                 // a shimmer mesh is never drawn as colour (ms2renderlistprocessor.cpp:198, :693), for a placed cube's entity
-                // as for a field one (FieldBuilder): one draw of its field_lit SHIMMER form on the shimmer layer, no shadow
-                // or glow, watched with the copy's translate for fastshimmer mode 1's near test
+                // as for a field one (FieldBuilder): one draw of its field_lit SHIMMER form on the shimmer layer, no shadow,
+                // watched with the copy's translate for fastshimmer mode 1's near test; a glow map's mask joins the glow pass
                 var sm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, Mesh = built.Mesh, InstanceCount = 1 };
                 InstanceRows.SetTransform(sm, 0, local);
                 InstanceRows.SetColor(sm, 0, color);
                 var shim = new MultiMeshInstance3D { Multimesh = sm, Layers = Field.ShimmerLayer, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
                 node.AddChild(shim);
                 ShimmerPass.Watch(shim, sm.GetAabb(), new[] { local.Origin });
+                if (built.Glow != null)
+                    node.AddChild(new MultiMeshInstance3D { Multimesh = sm, Layers = GlowPass.Bit, MaterialOverride = built.Glow, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
                 drawn++;
                 continue;
             }

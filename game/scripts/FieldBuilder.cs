@@ -43,6 +43,8 @@ public sealed partial class FieldBuilder
     public int Instances, MultiMeshes, Boxes, Meshes, Whiteboxes, Missing, OwnShells, SplitObjects;
     /// <summary>The field's shimmer meshes (ModelMesh.Shimmer), each one draw on <see cref="Field.ShimmerLayer"/>.</summary>
     public int ShimmerDraws;
+    /// <summary>Of those, the ones with a glow map, each also one draw on the glow layer (GitHub issue #191).</summary>
+    public int ShimmerGlowDraws;
     /// <summary>The field's line list meshes (ModelMesh.Lines), each one MultiMesh of its group.</summary>
     public int LineDraws;
     /// <summary>GeneratePhysX entities whose NIF has PhysX meshes the client does not build (their box stands in).</summary>
@@ -1712,7 +1714,8 @@ public sealed partial class FieldBuilder
             foreach (var (mesh, local) in me.Meshes)
             {
                 // a shimmer mesh is never drawn as colour (ms2renderlistprocessor.cpp:198, :693): one draw of the heat shimmer's
-                // offset (field_lit SHIMMER) on its own layer, which the shimmer option turns off; no fade, shadow or glow.
+                // offset (field_lit SHIMMER) on its own layer, which the shimmer option turns off; no fade or shadow. A glow
+                // map's mask joins the glow pass on the same instances, whatever the shimmer option (ModelBuilder.HasGlowTwin).
                 // It stays in its entity's scene graph, and MS2ShimmerSortProcessor walks the visible array only
                 // (unit_14150c5e0.cpp:97-128), so an entity the trigger, interact, breakable or lift state hides drops its haze,
                 // and a vibrating one shakes it: each instance joins its entity's draws (AddTriggerDraw), as the colour ones do.
@@ -1740,6 +1743,13 @@ public sealed partial class FieldBuilder
                     var shim = new MultiMeshInstance3D { Name = $"{ents[0].ModelName}{mi++}_shimmer", Multimesh = sm, Layers = Field.ShimmerLayer, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
                     visuals.AddChild(shim);
                     ShimmerPass.Watch(shim, sm.GetAabb(), origins);   // ShimmerPass draws while one is on screen
+                    if (builder.GlowMaterial(mesh, mesh.Uvs1 != null, frozen ? freezeAt : -1f) is { } sgm)
+                    {
+                        var sg = new MultiMeshInstance3D { Name = $"{ents[0].ModelName}{mi - 1}_shimmer_glow", Multimesh = sm, Layers = GlowPass.Bit, MaterialOverride = sgm, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+                        visuals.AddChild(sg);
+                        SortBlended(sg, mesh, shell, ents, local);
+                        ShimmerGlowDraws++;
+                    }
                     ShimmerDraws++;
                     MultiMeshes++;
                     Instances += ents.Count;

@@ -189,19 +189,28 @@ public partial class FieldCubesCheck : Node3D
         }));
         steps.Add(("function cubes remove", () => { cells.RemoveCube(nest, true); cells.RemoveCube(maid, true); }, () =>
             Expect(cubes?.NodeAt(nest) == null, "removed nest has no node")));
-        // a placed cube's shimmer mesh draws as a field entity's: on the shimmer layer only, with its ShimmerWatch
+        // a placed cube's shimmer mesh draws as a field entity's: on the shimmer layer only, with its ShimmerWatch; its glow
+        // map's mask joins the glow pass on the same copy (GitHub issue #191: the glow click walks the visible array,
+        // SetUseMS2List(0), postprocessingservice.cpp:2834; the monitors' shimmer meshes have a glow map)
         int monitor = Key(-17, -5, 1);
         steps.Add(("shimmer", () => cells.Place(monitor, Item(ShimmerItem), Exists, 0), () =>
         {
-            int shims = 0, watched = 0;
+            int shims = 0, watched = 0, glows = 0;
+            var shimMms = new List<MultiMesh>();
             if (cubes?.NodeAt(monitor) is { } n)
+            {
                 for (int i = 0; i < n.GetChildCount(); i++)
                     if (n.GetChild(i) is MultiMeshInstance3D { Layers: Field.ShimmerLayer } mi)
                     {
                         shims++;
+                        shimMms.Add(mi.Multimesh);
                         for (int k = 0; k < mi.GetChildCount(); k++) if (mi.GetChild(k) is ShimmerWatch) watched++;
                     }
+                for (int i = 0; i < n.GetChildCount(); i++)
+                    if (n.GetChild(i) is MultiMeshInstance3D { Layers: GlowPass.Bit } g && shimMms.Contains(g.Multimesh)) glows++;
+            }
             Expect(shims > 0 && watched == shims, $"placed shimmer item {ShimmerItem}: {shims} shimmer draws, {watched} watched");
+            Expect(glows == shims, $"placed shimmer item {ShimmerItem}: {glows} glow draws on its {shims} shimmer copies");
         }));
         steps.Add(("shimmer remove", () => cells.RemoveCube(monitor, true), () =>
             Expect(cubes?.NodeAt(monitor) == null, "removed shimmer item has no node")));

@@ -654,10 +654,11 @@ public sealed class ModelBuilder
             {
                 // a shimmer mesh is never drawn as colour (ms2renderlistprocessor.cpp:198, :693): its field_lit SHIMMER
                 // form (ShimmerMesh) draws only on the shimmer layer, where ShimmerPass bends the scene behind it, as for
-                // field entities and effects
+                // field entities and effects; its glow map still joins the glow pass (HasGlowTwin)
                 mi.Layers = Field.ShimmerLayer;
                 mi.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
                 ShimmerPass.Watch(mi, mi.GetAabb());
+                AddGlowTwin(mi, m, skin);
                 continue;
             }
             // the traced sun leaves out a character's own light (its camera-locked key, in character_lit's traced emission)
@@ -1201,9 +1202,12 @@ public sealed class ModelBuilder
     static bool GlowBlendKept(ModelMesh m) => !m.AlphaBlendOn || (((m.AlphaFlags >> 1) & 15) == 6 && ((m.AlphaFlags >> 5) & 15) == 7);   // NiAlphaProperty SRCALPHA 6, INVSRCALPHA 7
 
     /// <summary>Whether <see cref="Build"/> gives mesh <paramref name="m"/> a glow twin (AddGlowTwin) in a field with the glow pass:
-    /// a glow map or a night glow (<see cref="NightGlowTwin"/>), a blend the glow click keeps, no shimmer. The animation tracks
+    /// a glow map or a night glow (<see cref="NightGlowTwin"/>), a blend the glow click keeps; a shimmer mesh too, whose colour
+    /// draws only on the shimmer layer: the glow click walks the visible array through NiShaderSortProcessor (SetUseMS2List(0),
+    /// CreateGlowClick @0x1416a92e0, postprocessingservice.cpp:2834; ms2materialswapprocessor.cpp:79-90), and only
+    /// MS2RenderListProcessor leaves shimmer objects out (ms2renderlistprocessor.cpp:198, :693). The animation tracks
     /// that name the twin rest on it.</summary>
-    internal static bool HasGlowTwin(ModelMesh m) => GlowPass.Wanted && !m.Shimmer && (m.Textures.ContainsKey("glow") || NightGlowTwin(m)) && GlowBlendKept(m);
+    internal static bool HasGlowTwin(ModelMesh m) => GlowPass.Wanted && (m.Textures.ContainsKey("glow") || NightGlowTwin(m)) && GlowBlendKept(m);
 
     /// <summary>A lamp part the day and night cycle lights (ModelMesh.NightGlow, set only where the cycle runs) with no glow
     /// map of its own: its glow twin draws field_lit's night glow on its base texture (field_glow NIGHT_GLOW), so the glass

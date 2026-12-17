@@ -82,6 +82,60 @@ public class ShimmerTagTests
         Assert.That(bad, Is.Empty);
     }
 
+    /// <summary>Census of the shimmer meshes that draw a glow mask (GitHub issue #191): the glow click walks the visible array
+    /// through NiShaderSortProcessor (SetUseMS2List(0), CreateGlowClick @0x1416a92e0, postprocessingservice.cpp:2834;
+    /// MS2MaterialSwapProcessor::PreRenderProcessList @0x1414cfc00, ms2materialswapprocessor.cpp:79-90), so a shimmer mesh
+    /// with a glow map and a blend the glow click keeps draws its glow as any mesh does. Counts per archive the shimmer meshes,
+    /// those with a glow map and those whose blend keeps it (no blend, or SRCALPHA / INVSRCALPHA); effects through
+    /// EffectScene.GlowMask.</summary>
+    [GameData]
+    [DataCase("MS2_DATA")]
+    [DataCase("MS2_GMS2_DATA")]
+    public void ShimmerGlowCensus(string env)
+    {
+        var dir = DataSets.Dir();
+        using var packs = new Ms2.Formats.Pack.PackSet(dir);
+        var spec = new NifSpec(NifEnv.NifXml());
+        int effectGlow = 0;
+        var effectNifs = new List<string>();
+        foreach (var archive in Archives)
+        {
+            int nifs = 0, shimmer = 0, glowMap = 0, kept = 0;
+            var examples = new List<string>();
+            foreach (var entry in packs.List(archive).Where(e => e.EndsWith(".nif", StringComparison.OrdinalIgnoreCase)).OrderBy(e => e, StringComparer.Ordinal))
+            {
+                var raw = packs.Read(archive, entry);
+                if (!MentionsShimmer(raw)) continue;
+                NifFile nif; ModelData md;
+                try { nif = NifFile.Load(spec, raw); md = ModelData.Load(nif); }
+                catch (Exception) { continue; }
+                nifs++;
+                bool here = false;
+                foreach (var m in md.Meshes)
+                {
+                    if (!m.Shimmer) continue;
+                    shimmer++;
+                    if (!m.Textures.ContainsKey("glow")) continue;
+                    glowMap++;
+                    if (m.AlphaBlendOn && !(((m.AlphaFlags >> 1) & 15) == 6 && ((m.AlphaFlags >> 5) & 15) == 7)) continue;
+                    kept++; here = true;
+                }
+                if (here && examples.Count < 8) examples.Add(entry);
+                if (archive == "Resource/Model/Effect")
+                {
+                    EffectScene sc;
+                    try { sc = EffectScene.Load(nif); } catch (Exception) { continue; }
+                    int n = sc.Meshes.Count(em => em.Mesh?.Shimmer == true && em.GlowMask);
+                    if (n > 0) { effectGlow += n; effectNifs.Add($"{entry} ({n})"); }
+                }
+            }
+            TestContext.Out.WriteLine($"{env}: {archive}: nifs naming shimmer {nifs}, shimmer meshes {shimmer}, with a glow map {glowMap}, glow kept {kept}; e.g. {string.Join(", ", examples)}");
+        }
+        TestContext.Out.WriteLine($"{env}: effect shimmer meshes drawing a glow mask {effectGlow} in {effectNifs.Count} nifs");
+        foreach (var e in effectNifs) TestContext.Out.WriteLine($"{env}:   {e}");
+        Assert.That(effectNifs.Any(e => e.Contains("eff_wizard_magicarmor", StringComparison.OrdinalIgnoreCase)), Is.True);
+    }
+
     /// <summary>A shimmer block that names an _HO technique still draws through the shimmer material (EffectMesh.Ho is null):
     /// the shimmer pass swaps every shimmer object's material (unit_14150c5e0.cpp:121-125, :165-169). The hoverboard's
     /// meshes and the portal's particle system name one.</summary>
