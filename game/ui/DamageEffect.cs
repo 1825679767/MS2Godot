@@ -27,7 +27,8 @@ namespace Ms2Godot.Ui;
 /// intentionally hides it when dead / HP &lt;= 0 (default-on). The client also hides it (FUN_141910660, "onHide") and shows it
 /// again (FUN_141910700) around spectating: StateObserver (state 0x3f, stateobserver.cpp:406, 426) and MyPC's
 /// StartObserving / StopObserving (mypc.cpp:3692, 3712, 3867). The party spectate runs both (<see cref="HideForObserving"/>,
-/// <see cref="ShowAfterObserving"/>). STILL-OPEN: StateObserver and the PvP team camera (mypc.cpp:3867) are not ported.
+/// <see cref="ShowAfterObserving"/>), as do StateObserver's enter and leave (<see cref="Ms2.Ui.Hud.StateObserverController"/>)
+/// and the PvP observer's team camera (MyPC FUN_14152a640, mypc.cpp:3861-3867: <see cref="Ms2.Ui.Hud.PartyObserving.ObserveCenter"/>).
 /// The rest of uidamageeffect.cpp:
 /// <list type="bullet">
 /// <item>The ctor (@0x141910480): low 0, threshold 30 until the load reads the constant, layer 1 (m_2c), UI layer 0.</item>
