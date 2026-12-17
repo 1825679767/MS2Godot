@@ -5,8 +5,8 @@ using NUnit.Framework;
 
 namespace Ms2.Net.Tests;
 
-/// <summary>The dungeon room records (0x1A) are read by RoomDungeonReply (DungeonRecordManagerCli::OnPacket, dungeonrecordcli.cpp:203).
-/// Layouts: the GMS2 packet layout notes. The GMS2 error and open-dialog numbers are in no recording.</summary>
+/// <summary>The dungeon room records (0x1A) are read by RoomDungeonReply (DungeonRecordManagerCli::OnPacket, dungeonrecordcli.cpp:203;
+/// GMS2 @0x1405d3bf0, jump table @0x1405d4030).</summary>
 public class RcRoomDungeonTests {
     static RoomDungeonReply Gms2(string hex, out ByteReader r) {
         r = new ByteReader(RcPkt.Hex(hex));
@@ -103,6 +103,30 @@ public class RcRoomDungeonTests {
     [Test] public void KmsOpenDialogHasNoBody() {
         var r = new ByteReader(new byte[] { 11 });
         Assert.That(RoomDungeonReply.Read(r, ProtocolProfile.Kms2525).Kind, Is.EqualTo(RoomDungeonKind.OpenDialog));
+        Assert.That(r.Available, Is.EqualTo(0));
+    }
+
+    [Test] public void Gms2ModesMatchClientSwitch() {
+        foreach (var (mode, kind) in new[] {
+            ((byte) 5, RoomDungeonKind.Records), ((byte) 6, RoomDungeonKind.AddRecord), ((byte) 7, RoomDungeonKind.RewardNotice),
+            ((byte) 0x0B, RoomDungeonKind.ClosingPhoto), ((byte) 0x0C, RoomDungeonKind.OpenDialog), ((byte) 0x13, RoomDungeonKind.Error),
+            ((byte) 0x14, RoomDungeonKind.Rewards), ((byte) 0x15, RoomDungeonKind.AddReward), ((byte) 0x17, RoomDungeonKind.BoostState) })
+            Assert.That(RoomDungeonReply.KindOf(mode, ProtocolProfile.Gms2), Is.EqualTo(kind), $"mode 0x{mode:X2}");
+        Assert.That(RoomDungeonReply.KindOf(0x12, ProtocolProfile.Gms2), Is.EqualTo(RoomDungeonKind.Unknown));
+    }
+
+    [Test] public void Gms2ErrorCarriesErrorAndArgument() {
+        var w = new ByteWriter();
+        w.WriteByte(0x13); w.WriteInt(0x20); w.WriteInt(7);
+        var r = new ByteReader(w.ToArray());
+        var m = RoomDungeonReply.Read(r, ProtocolProfile.Gms2);
+        Assert.That((m.Kind, m.Error, m.ErrorArg), Is.EqualTo((RoomDungeonKind.Error, 0x20, 7)));
+        Assert.That(r.Available, Is.EqualTo(0));
+    }
+
+    [Test] public void Gms2OpenDialogHasNoBody() {
+        var r = new ByteReader(new byte[] { 0x0C });
+        Assert.That(RoomDungeonReply.Read(r, ProtocolProfile.Gms2).Kind, Is.EqualTo(RoomDungeonKind.OpenDialog));
         Assert.That(r.Available, Is.EqualTo(0));
     }
 
