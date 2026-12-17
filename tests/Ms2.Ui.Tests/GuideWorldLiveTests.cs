@@ -100,9 +100,9 @@ public class GuideWorldLiveTests
             Mode = 0x0b,
             Products = new List<MeratProduct>
             {
-                new() { Kind = 1, Ugc = new MeratUgcProduct { Uid = 1, State = 1, SaleEnd = 500 } }, // not state 2
-                new() { Kind = 1, Ugc = new MeratUgcProduct { Uid = 2, State = 2, SaleEnd = 900 } },
-                new() { Kind = 1, Ugc = new MeratUgcProduct { Uid = 3, State = 2, SaleEnd = 700 } },
+                new() { Kind = 1, Key = new MeratKey(0, 1), Ugc = new MeratUgcProduct { Uid = 1, State = 1, SaleEnd = 500 } }, // not state 2
+                new() { Kind = 1, Key = new MeratKey(0, 2), Ugc = new MeratUgcProduct { Uid = 2, State = 2, SaleEnd = 900 } },
+                new() { Kind = 1, Key = new MeratKey(0, 3), Ugc = new MeratUgcProduct { Uid = 3, State = 2, SaleEnd = 700 } },
             },
         });
         Assert.That(held.EarliestSaleEnd, Is.EqualTo(700));
@@ -111,7 +111,7 @@ public class GuideWorldLiveTests
         held.Apply(new MeretMarketBrowse
         {
             Mode = 0x15,
-            Key = 1,
+            Key = new MeratKey(0, 1),
             State = 2,
             Time = 600,
         });
