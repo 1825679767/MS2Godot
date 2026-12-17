@@ -169,8 +169,8 @@ public sealed class TextInputWidget : Widget
         // puts textField at x 150, y 8; CLIK TextInput keeps that margin, constraints on textField with Constraints.ALL)
         if (fieldChild != null) b = new Rect2(fieldChild.Base * b.Position, b.Size);
         float asx = (float)Node.sx, asy = (float)Node.sy;
-        var font = Node.Scope.Assets.FontFor((string)tf?.Def["fontClass"]);
         int size = Math.Max(1, (int)Math.Round(UiBuilder.F(tf?.Def["size"], 12) * asy));
+        var font = Node.Scope.Assets.FontFor((string)tf?.Def["fontClass"], false, 0, UiAssets.HalfSubpixel(size));
         var empty = new StyleBoxEmpty();
         Edit = new LineEdit
         {

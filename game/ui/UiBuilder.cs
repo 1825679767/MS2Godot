@@ -388,7 +388,8 @@ public partial class TextNode : Node2D
         // size and the font's oversampling makes up the quarter.
         float screen = size * asy, cached = CachedSize(screen, Readable), ramp = Readable ? Math.Max(1, MathF.Round(cached)) : cached;
         RasterScale = screen / ramp;
-        var font = scope.Assets.FontFor((string)Def["fontClass"], Readable, Readable ? cached / ramp : 0);
+        halfFont = !Readable && UiAssets.HalfSubpixel((int)ramp);
+        var font = scope.Assets.FontFor((string)Def["fontClass"], Readable, Readable ? cached / ramp : 0, halfFont);
         ScreenScale = asy;
         labelText = engineText = scope.Assets.Str((string)Def["initial"] ?? "");
         var (lsx, lsy) = Ms2.Ui.TextRescale.LabelScale(size, ramp, asx, asy, Readable, RasterScale);
@@ -480,7 +481,11 @@ public partial class TextNode : Node2D
         RasterScale = rasterScale;
         ScreenScale = asy;
         placeScale = new Vector2(asx, asy);
-        if (!sameRamp) ls.FontSize = builtRamp = labelFontSize = (int)ramp;
+        if (!sameRamp)
+        {
+            FitHalfFont(ls, (int)ramp);
+            ls.FontSize = builtRamp = labelFontSize = (int)ramp;
+        }
         if (!sameScale) Label.Scale = cachedLabelScale = nextScale;
         BaselineShift = 2 + AscentRatio * size - GodotBaseline(ls.Font, (int)ramp) * lsy;
         Place();
@@ -543,7 +548,7 @@ public partial class TextNode : Node2D
         float size = UiBuilder.F(Def?["size"], 12);
         float cached = CachedSize(size * placeScale.Y, Readable);
         float ramp = Readable ? Math.Max(1, MathF.Round(cached)) : cached;
-        var font = imageScope.Assets.FontFor(fc, Readable, Readable ? cached / ramp : 0);
+        var font = imageScope.Assets.FontFor(fc, Readable, Readable ? cached / ramp : 0, halfFont);
         if (!ReferenceEquals(ls.Font, font))
         {
             ls.Font = font;
@@ -1310,7 +1315,7 @@ public partial class TextNode : Node2D
         float room = (Bounds.Size.X - 4 - MarginLeft - MarginRight) / Label.Scale.X;
         int before = ls.FontSize;
         while (ls.FontSize > 1 && TextWidths.Of(ls.Font, LabelText, ls.FontSize) > room) ls.FontSize--;
-        if (ls.FontSize != before) { labelFontSize = ls.FontSize; shrunk = true; }
+        if (ls.FontSize != before) { labelFontSize = ls.FontSize; shrunk = true; FitHalfFont(ls, ls.FontSize); }
     }
 
     /// <summary>Overrides the label's raster font size, keeping cached rescale/shadow state in sync.</summary>
@@ -1319,6 +1324,20 @@ public partial class TextNode : Node2D
         if (Label?.LabelSettings is not { } ls) return;
         ls.FontSize = labelFontSize = size;
         shrunk = size != builtRamp;
+        FitHalfFont(ls, size);
+    }
+
+    // whether the label's font is the half-pixel grid one (plain text rasterized at most 20 px, UiAssets.HalfSubpixel)
+    bool halfFont;
+
+    /// <summary>Takes the plain font of the label's grid for raster size <paramref name="px"/> when it crosses 20 px (the
+    /// same outlines and metrics: only the subpixel grid of the glyph rasters differs).</summary>
+    void FitHalfFont(LabelSettings ls, int px)
+    {
+        bool half = !Readable && UiAssets.HalfSubpixel(px);
+        if (half == halfFont || imageScope == null) return;
+        halfFont = half;
+        ls.Font = imageScope.Assets.FontFor((string)Def?["fontClass"], false, 0, half);
     }
 
     /// <summary>

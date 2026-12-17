@@ -2243,7 +2243,6 @@ public partial class FieldNode : Node2D
 
     void DrawFace()
     {
-        var font = assets.FontFor(tf.FontClass);
         var (fittedLines, fit) = tf.Fitted();
         IReadOnlyList<string> lines = imeComp is { Active: true }
             ? imeComp.Compose(tf.Text, tf.SelBegin, tf.SelEnd, out _, out _, out _, out _, out _).Split('\n')
@@ -2261,6 +2260,7 @@ public partial class FieldNode : Node2D
         // Scaleform's glyph cache rasterizes at the ramp size of the screen size (SnapFontSizeToRamp) and draws that raster
         // scaled to the exact screen size, as TextNode does: px is the raster size, k the raster's scale to field units
         int px = (int)TextNode.RampSize(size * screen);
+        var font = assets.FontFor(tf.FontClass, false, 0, UiAssets.HalfSubpixel(px));
         float k = size / px;
         var col = tf.Format?.color is { } cv && !Rt.IsNullish(cv) ? Rt.ToUint32(cv) : 0u;
         var color = new Color(((col >> 16) & 255) / 255f, ((col >> 8) & 255) / 255f, (col & 255) / 255f);

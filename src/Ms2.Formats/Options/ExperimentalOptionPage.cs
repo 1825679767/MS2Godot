@@ -133,7 +133,7 @@ public sealed class OwnOptionSlice
     }
 
     ExperimentalOptionPage.ActionItem[] ActiveActions =>
-        Tab == OwnOptionTab.Interface ? (simpleMode ? Array.Empty<ExperimentalOptionPage.ActionItem>() : actions)
+        Tab == OwnOptionTab.Interface ? (simpleMode ? ExperimentalOptionPage.NoActions : actions)
         : Tab == OwnOptionTab.Experimental ? (simpleMode ? ExperimentalOptionPage.Actions : actions)
         : actions;
 
@@ -767,6 +767,12 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         public bool IsDynamic => Items == null;
     }
 
+    // empty arrays of this assembly's record structs, not Array.Empty: its instantiation over them is not in any
+    // precompiled image, so each one was JIT-compiled (declared before the tables below, which use them in their init)
+    static readonly SectionItem[] NoItems = new SectionItem[0];
+    static readonly ChoiceOption[] NoChoices = new ChoiceOption[0];
+    internal static readonly ActionItem[] NoActions = new ActionItem[0];
+
     /// <summary>All port-added sections in display order inside each owning tab. Empty <c>Items</c> sections hold
     /// choices/sliders/actions defined in <see cref="ChoiceSections"/>, <see cref="SectionSliders"/> or
     /// <see cref="ActionSections"/> under the same <c>(Tab, Header)</c>.</summary>
@@ -812,7 +818,7 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             B("hdr_output", "m_hdrOutput", "HDR monitor output",
                 "Needs HDR display (Windows/Wayland). Applies at once."),
         }),
-        (OwnOptionTab.Graphics, "Display", Array.Empty<SectionItem>()),
+        (OwnOptionTab.Graphics, "Display", NoItems),
         (OwnOptionTab.Graphics, "Ray tracing", new[]
         {
             B("rt_shadows", "m_rtShadows", "Ray traced shadows",
@@ -964,7 +970,7 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             B(CombatOptions.InactiveBarCooldownsKey, "m_inactiveBarCooldowns", "Off-bar cooldown tracker",
                 "Shows cooldowns from other pages. Applies at once."),
         }),
-        (OwnOptionTab.Battle, "Combat readability", Array.Empty<SectionItem>()),
+        (OwnOptionTab.Battle, "Combat readability", NoItems),
 
         // ---- Community (CommunityOptionPage) ----
         (OwnOptionTab.Community, "Chat", new[]
@@ -1132,50 +1138,61 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         return m.DefaultLayout ??= BuildLayoutFor(tab);
     }
 
+    /// <summary>Each tab's options in section order. Counted, then filled into arrays: a List of these record structs is
+    /// a CoreLib generic over this assembly's value types, which no precompiled image holds, so the static init (run by
+    /// the first options open) JIT-compiled 40 methods of them.</summary>
     static TabMetadata[] BuildAllTabMetadata()
     {
         var arr = new TabMetadata[AllTabs.Length];
         for (int t = 0; t < AllTabs.Length; t++)
         {
             var tab = AllTabs[t];
-            var b = new List<Option>();
-            var x = new List<IntOption>();
-            var s = new List<SliderOption>();
-            var c = new List<ChoiceOption>();
-            var a = new List<ActionItem>();
+            int nb = 0, nx = 0, ns = 0, nc = 0, na = 0;
             for (int i = 0; i < PageSections.Length; i++)
             {
                 if (PageSections[i].Tab != tab) continue;
                 var items = PageSections[i].Items;
                 for (int j = 0; j < items.Length; j++)
                 {
-                    if (items[j].Bool is { } bo) b.Add(bo);
-                    else if (items[j].Int is { } io) x.Add(io);
+                    if (items[j].Bool.HasValue) nb++;
+                    else if (items[j].Int.HasValue) nx++;
+                }
+            }
+            for (int i = 0; i < SectionSliders.Length; i++) if (SectionSliders[i].Tab == tab) ns += SectionSliders[i].Sliders.Length;
+            for (int i = 0; i < ChoiceSections.Length; i++) if (ChoiceSections[i].Tab == tab) nc += ChoiceSections[i].Options.Length;
+            for (int i = 0; i < ActionSections.Length; i++) if (ActionSections[i].Tab == tab) na += ActionSections[i].Items.Length;
+            var m = new TabMetadata
+            {
+                Bools = new Option[nb], Ints = new IntOption[nx], Sliders = new SliderOption[ns],
+                Choices = new ChoiceOption[nc], Actions = new ActionItem[na],
+            };
+            nb = nx = ns = nc = na = 0;
+            for (int i = 0; i < PageSections.Length; i++)
+            {
+                if (PageSections[i].Tab != tab) continue;
+                var items = PageSections[i].Items;
+                for (int j = 0; j < items.Length; j++)
+                {
+                    if (items[j].Bool is { } bo) m.Bools[nb++] = bo;
+                    else if (items[j].Int is { } io) m.Ints[nx++] = io;
                 }
             }
             for (int i = 0; i < SectionSliders.Length; i++)
             {
                 if (SectionSliders[i].Tab != tab) continue;
-                for (int j = 0; j < SectionSliders[i].Sliders.Length; j++) s.Add(SectionSliders[i].Sliders[j]);
+                for (int j = 0; j < SectionSliders[i].Sliders.Length; j++) m.Sliders[ns++] = SectionSliders[i].Sliders[j];
             }
             for (int i = 0; i < ChoiceSections.Length; i++)
             {
                 if (ChoiceSections[i].Tab != tab) continue;
-                for (int j = 0; j < ChoiceSections[i].Options.Length; j++) c.Add(ChoiceSections[i].Options[j]);
+                for (int j = 0; j < ChoiceSections[i].Options.Length; j++) m.Choices[nc++] = ChoiceSections[i].Options[j];
             }
             for (int i = 0; i < ActionSections.Length; i++)
             {
                 if (ActionSections[i].Tab != tab) continue;
-                for (int j = 0; j < ActionSections[i].Items.Length; j++) a.Add(ActionSections[i].Items[j]);
+                for (int j = 0; j < ActionSections[i].Items.Length; j++) m.Actions[na++] = ActionSections[i].Items[j];
             }
-            arr[TabSlot(tab)] = new TabMetadata
-            {
-                Bools = b.ToArray(),
-                Ints = x.ToArray(),
-                Sliders = s.ToArray(),
-                Choices = c.ToArray(),
-                Actions = a.ToArray(),
-            };
+            arr[TabSlot(tab)] = m;
         }
         return arr;
     }
@@ -1275,7 +1292,7 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
     {
         for (int i = 0; i < ChoiceSections.Length; i++)
             if (ChoiceSections[i].Tab == tab && ChoiceSections[i].Header == header) return ChoiceSections[i].Options;
-        return Array.Empty<ChoiceOption>();
+        return NoChoices;
     }
 
     static ActionItem[] ActionsForSection(OwnOptionTab tab, string header)
@@ -1303,7 +1320,7 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         bool[] sliderShown = null, bool[] choiceShown = null, bool includeActions = true, bool lobbyBackupOnExperimental = false)
     {
         var meta = TabMetaOf(tab);
-        var rows = new List<OwnRow>();
+        var rows = new RowBuffer();
         int kb = 0, ki = 0, sec = 0;
         for (int i = 0; i < PageSections.Length; i++)
         {
@@ -1396,6 +1413,32 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             }
         }
         return rows.ToArray();
+    }
+
+    /// <summary>A growing OwnRow array: a List&lt;OwnRow&gt; is a CoreLib generic over this assembly's value type, which
+    /// no precompiled image holds (its first use JIT-compiled 8 methods in the first options open).</summary>
+    sealed class RowBuffer
+    {
+        OwnRow[] items = new OwnRow[16];
+        int count;
+
+        public void Add(OwnRow row)
+        {
+            if (count == items.Length)
+            {
+                var grown = new OwnRow[count * 2];
+                Array.Copy(items, grown, count);
+                items = grown;
+            }
+            items[count++] = row;
+        }
+
+        public OwnRow[] ToArray()
+        {
+            var a = new OwnRow[count];
+            Array.Copy(items, a, count);
+            return a;
+        }
     }
 
     /// <summary>The note field under a check box, slider, dropdown or button.</summary>
