@@ -26,7 +26,8 @@ public static class FrontEndBoxes
     /// CNetworkService::OnLoginResult (networkservice.cpp:991-1066): the refused result's box (<see cref="LoginRefusalBox.Build"/>),
     /// shown now (FUN_140d73c60). Result 7 sets <see cref="Ms2.Net.MsTime.SetTimeZone"/> and reads start and end as the two i64
     /// after the block type and an i32 and an i64 (LoginResultPacket.Restricted); result 0x1a's buy button opens the founders
-    /// page (OnFoundersMsgBoxResult). STILL-OPEN: 0x1a's scene change (FUN_1417e25a0(0x6200085), mode select) is not ported.
+    /// page (OnFoundersMsgBoxResult). STILL-OPEN: 0x1a's scene change (FUN_1417e25a0(0x6200085), mode select) is gated on
+    /// feature 0xd8 (MushKingRoyaleModeSelect, False on KMS restore and GMS2).
     /// </summary>
     public static void LoginRefused(LoginResult r)
     {

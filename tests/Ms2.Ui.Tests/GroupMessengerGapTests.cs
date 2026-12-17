@@ -72,22 +72,26 @@ public class GroupMessengerGapTests
             var host = OpenMovie(w, packs, model);
             Assert.That(host.Entity, Is.Not.Null);
 
-            // 1. Settings file save + load + delete
-            w.OnCallback("OnShowUserList", Array.Empty<object>());
-            Assert.That(w.UserListShown, Is.True);
-            w.SaveTransform();
+            // 1. Settings file save + load + delete (including alpha, minimize, name, userlist round-trip)
             string xmlPath = Path.Combine(tempDir, "GroupMessenger0.xml");
+            File.WriteAllText(xmlPath, """<GroupMessenger offsetX="12" offsetY="34" alignType="1" scrollPosition="5" width="320" height="420" name="RaidChat" alpha="65" userlist="1" minimize="1" />""");
+            var wSeed = new GroupMessengerController(browser, 501, 0, deleteSave: false);
+            wSeed.LoadTransform();
+            Assert.That((wSeed.Name, wSeed.Alpha, wSeed.UserListShown, wSeed.Minimized), Is.EqualTo(("RaidChat", 65, true, true)));
+            wSeed.SaveTransform();
             Assert.That(File.Exists(xmlPath), Is.True, "SaveTransform must write GroupMessenger0.xml");
 
             var w2 = new GroupMessengerController(browser, 501, 0, deleteSave: false);
             w2.LoadTransform();
-            Assert.That(w2.UserListShown, Is.True, "LoadTransform must restore userlist state from GroupMessenger0.xml");
+            Assert.That((w2.Name, w2.Alpha, w2.UserListShown, w2.Minimized), Is.EqualTo(("RaidChat", 65, true, true)),
+                "LoadTransform must round-trip name, alpha, userlist, and minimize from GroupMessenger0.xml");
 
             w2.DeleteSave(true);
             Assert.That(File.Exists(xmlPath), Is.False, "DeleteSave must remove GroupMessenger0.xml");
             Assert.That(w2.Saves, Is.False);
 
             // 2. Member list iconPath uses ProfileImagePath
+            w.OnCallback("OnShowUserList", Array.Empty<object>());
             w.OnCallback("OnBuildScrollingList", Array.Empty<object>());
             var userList = host.Child("m_userList") as Ms2.Avm2.AsObject;
             Assert.That(userList, Is.Not.Null);
@@ -108,6 +112,11 @@ public class GroupMessengerGapTests
             Assert.That(w.Tick(tick + 9999), Is.False, "must not flush before 10000 ms");
             Assert.That(w.Tick(tick + 10000), Is.True, "must flush at 10000 ms");
             Assert.That(w.Tick(tick + 20000), Is.False, "must not flush twice once cleared");
+
+            // 4. Close() clears pending profile updates and timer so Tick does not flush after close
+            w.OnProfileUpdated(20, "pic_bob_v3.png", tick + 25000);
+            w.Close();
+            Assert.That(w.Tick(tick + 40000), Is.False, "Close() must clear pending profile update timer");
         }
         finally
         {

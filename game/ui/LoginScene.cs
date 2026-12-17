@@ -163,7 +163,8 @@ public partial class LoginScene : Control
         Scene.OpenLoginDialogs += OpenLoginDialog;
         Scene.GameExit += ShowGameExitBox;
         Scene.GameOption += OpenGameOption;
-        Scene.Prev += () => GD.Print("login: OnPrev (the mode select scene is not ported)");
+        // STILL-OPEN: mode select scene (0x6200085) is gated on feature 0xd8 (MushKingRoyaleModeSelect, False on KMS restore and GMS2).
+        Scene.Prev += () => GD.Print("login: OnPrev (the mode select scene 0x6200085 is gated off by feature 0xd8)");
         // the launcher ticket's start (the Nexon platform's): no login dialog; the hidden movie's OnEndPopdown connects to the
         // configured server (UISceneLogin::OnEndPopdown, uiscenelogin.cpp:481-486) and the flow sends the ticket login
         Scene.Passport = Flow.GameFlow.PassportStart;

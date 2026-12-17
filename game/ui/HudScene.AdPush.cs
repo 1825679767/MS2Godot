@@ -64,6 +64,9 @@ public partial class HudScene
     /// <summary>GameMenuTable.NewBy / GamePadMenuController.NewBy (gameeventmanagercli.cpp:566): CMeratMarketMan::HasBuyableAdProduct.</summary>
     bool GameMenuNewBy(GameMenuDef def) => def?.NewBy == "CMeratMarketMan::HasBuyableAdProduct" && HasBuyableAdProduct();
 
+    /// <summary>Updates the game menu event badge for buyable ad products (uigamemenudialog.cpp:1076).</summary>
+    void RefreshBuyableAdMark() => gameMenu?.SetEventMark(HasBuyableAdProduct());
+
     /// <summary>
     /// Subscribes CMeratMarketMan's four server-driven push paths into <see cref="EnsureAdPush"/>:
     /// mode 0x67 (meratmarketman.cpp:2160), mode 0x1e buy update (:2652), achievement clear (:2977, achievemanager.cpp:569),
@@ -83,9 +86,9 @@ public partial class HudScene
             FindPendingProduct = idx => liveShop?.Purchases is { Items: var items } && idx >= 0 && idx < items.Count ? items[idx].Product : null,
         };
         adPushFlow = flow;
-        Action<int> onAdProducts = flags => { flow.OnAdProducts(flags); gameMenu?.SetEventMark(HasBuyableAdProduct()); };
-        Action<MeretMarketPacket> onBuy = p => { flow.OnBuySucceeded(p); gameMenu?.SetEventMark(HasBuyableAdProduct()); };
-        Action<int, int> onLevel = (_, _) => { flow.OnMyLevelChanged(); gameMenu?.SetEventMark(HasBuyableAdProduct()); };
+        Action<int> onAdProducts = flags => { flow.OnAdProducts(flags); RefreshBuyableAdMark(); };
+        Action<MeretMarketPacket> onBuy = p => { flow.OnBuySucceeded(p); RefreshBuyableAdMark(); };
+        Action<int, int> onLevel = (_, _) => { flow.OnMyLevelChanged(); RefreshBuyableAdMark(); };
         Action onOwnPc = () => adPush?.Refresh(AdPushDialogController.FlagLocalPc);
         live.MeratHeld.AdProductsArrived += onAdProducts;
         live.MeretMarketReceived += onBuy;

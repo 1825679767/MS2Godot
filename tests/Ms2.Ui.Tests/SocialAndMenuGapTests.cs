@@ -145,6 +145,14 @@ public class SocialAndMenuGapTests
         held.Apply(new MeretMarketBrowse { Mode = 0x67, Products = { hidden, ineligible, buyable } });
         Assert.That(held.HasBuyableAdProduct(p => p.Id == 3), Is.True);
 
+        // Achievement-gated ad product becomes buyable after achievement unlock (meratmarketman.cpp:2977)
+        bool achieveUnlocked = false;
+        var achieveGated = new MeratProduct { Kind = 0, Premium = new MeratPremiumProduct { Id = 4, Flag108 = false } };
+        held.Apply(new MeretMarketBrowse { Mode = 0x67, Products = { achieveGated } });
+        Assert.That(held.HasBuyableAdProduct(p => p.Id == 4 && achieveUnlocked), Is.False, "locked achievement-gated ad product is not buyable yet");
+        achieveUnlocked = true;
+        Assert.That(held.HasBuyableAdProduct(p => p.Id == 4 && achieveUnlocked), Is.True, "unlocking the achievement makes the ad product buyable");
+
         // Clear drops the ad products again (relog / session reset path)
         held.Clear();
         Assert.That(held.HasBuyableAdProduct(_ => true), Is.False);
@@ -158,22 +166,60 @@ public class SocialAndMenuGapTests
         var table = GameMenuTable.Load(packs, model.IsFeatureEnabled);
         var ugcDef = GameMenuTable.Defs.FirstOrDefault(d => d.NewBy == "CMeratMarketMan::HasBuyableAdProduct");
         Assert.That(ugcDef, Is.Not.Null);
+        Assert.That(ugcDef.Name, Is.EqualTo("ugcshop"));
 
-        long clock = 0;
-        var padMenu = new GamePadMenuController
+        List<string> CollectAddedMenuNames(bool hasBuyable)
         {
-            Table = table,
-            EnabledBy = _ => true,
-            NewBy = d => d.NewBy == "CMeratMarketMan::HasBuyableAdProduct",
-            Clock = () => clock,
-        };
-        var host = OpenMovie(padMenu, packs, model);
-        for (int i = 0; padMenu.PendingMenus.Count > 0 && i < 100; i++)
-        {
-            clock += GamePadMenuController.MoveMs;
-            padMenu.Tick(clock);
+            long clock = 0;
+            var padMenu = new GamePadMenuController
+            {
+                Table = table,
+                EnabledBy = _ => true,
+                FilterPasses = _ => true,
+                NewBy = d => hasBuyable && d.NewBy == "CMeratMarketMan::HasBuyableAdProduct",
+                Clock = () => clock,
+            };
+            var host = OpenMovie(padMenu, packs, model);
+            for (int i = 0; padMenu.PendingMenus.Count > 0 && i < 100; i++)
+            {
+                clock += GamePadMenuController.MoveMs;
+                padMenu.Tick(clock);
+            }
+            Assert.That(padMenu.PendingMenus.Count, Is.EqualTo(0));
+
+            var names = new List<string>();
+            if (host.Child("m_menus") is Ms2.Avm2.AsObject menusClip)
+            {
+                int count = (int)Ms2.Avm2.Rt.ToNumber(host.Get(menusClip, "numChildren"));
+                for (int i = 0; i < count; i++)
+                {
+                    if (host.Invoke(menusClip, "getChildAt", i) is not Ms2.Avm2.AsObject entry) continue;
+                    string entryName = Ms2.Avm2.Rt.ToString(host.Get(entry, "name"));
+                    if (!string.IsNullOrEmpty(entryName)) names.Add(entryName);
+                    if (host.Invoke(entry, "getChildByName", "m_button") is Ms2.Avm2.AsObject btn &&
+                        host.Get(btn, "dataProvider") is Ms2.Avm2.AsObject dp)
+                    {
+                        int n = (int)Ms2.Avm2.Rt.ToNumber(host.Get(dp, "length"));
+                        for (int j = 0; j < n; j++)
+                        {
+                            if (host.Invoke(dp, "requestItemAt", j) is Ms2.Avm2.AsObject row)
+                            {
+                                string rowName = Ms2.Avm2.Rt.ToString(host.Get(row, "name"));
+                                if (!string.IsNullOrEmpty(rowName)) names.Add(rowName);
+                            }
+                        }
+                    }
+                }
+            }
+            return names;
         }
-        Assert.That(host.Entity, Is.Not.Null);
-        Assert.That(padMenu.PendingMenus.Count, Is.EqualTo(0));
+
+        var withEvent = CollectAddedMenuNames(hasBuyable: true);
+        Assert.That(withEvent, Does.Contain("ugcshop_event"));
+        Assert.That(withEvent, Does.Not.Contain("ugcshop"));
+
+        var withoutEvent = CollectAddedMenuNames(hasBuyable: false);
+        Assert.That(withoutEvent, Does.Contain("ugcshop"));
+        Assert.That(withoutEvent, Does.Not.Contain("ugcshop_event"));
     }
 }
