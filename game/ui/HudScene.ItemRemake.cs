@@ -57,8 +57,13 @@ public partial class HudScene
         c.ChatLine += (text, kind) => ChatLog.AddSystemLine(text, kind);
         c.PlaySound += key => FieldAudio.Instance?.PlayUi(key);
         c.TalkModify += type => live.SendTalk(new NpcTalkModifyRequest((short)type));                       // vfunc_85
+        // NotifyGameEventChanged while the window is open (vfunc_8 :244 registers, vfunc_9 :317 unregisters): a SaleRemake
+        // change re-asks the picked item's cost (OnGameEventChanged :355-363)
+        Action<int, string, int> gameEventChanged = (_, name, _) => { if (itemRemake == c) c.OnGameEventChanged(name); };
+        live.EventStates.Changed += gameEventChanged;
         c.Unloaded += () =>
         {
+            live.EventStates.Changed -= gameEventChanged;
             itemRemakeMovie?.Host.Unload(); itemRemakeMovie?.QueueFree(); itemRemakeMovie = null;
         };
         itemRemake = c;
