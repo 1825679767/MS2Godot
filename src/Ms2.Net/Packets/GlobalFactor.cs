@@ -32,6 +32,13 @@ public sealed class GlobalFactor {
         return true;
     }
 
+    /// <summary>Resets all rate tables to 1.0 and clears <see cref="Applied"/> (used on disconnect / return to login).</summary>
+    public void Reset() {
+        for (int k = 0; k < ExpKinds; k++) Array.Fill(exp[k], 1f);
+        for (int k = 0; k < MesoKinds; k++) Array.Fill(meso[k], 1f);
+        Applied = false;
+    }
+
     public float ExpRate(int level, int kind) => level < 1 || level > LevelCap || kind < 0 || kind >= ExpKinds ? 1f : exp[kind][level];
     public float MesoRate(int level, int kind) => level < 1 || level > LevelCap || kind < 0 || kind >= MesoKinds ? 1f : meso[kind][level];
 

@@ -27,6 +27,15 @@ public sealed class MasteryData
         for (int i = 0; i < Types && i < userBlock.Length; i++) Exp[i] = (uint)userBlock[i];
     }
 
+    /// <summary>Clears mastery exp, received rewards, and gathering counts (used on disconnect / return to login).</summary>
+    public void Clear()
+    {
+        Loaded = false;
+        Array.Clear(Exp);
+        Received.Clear();
+        Gathering.Clear();
+    }
+
     public uint Get(int type) => (uint)type < Types ? Exp[type] : 0;
 
     /// <summary>OnUserEnv modes 8 and 9: clear, then fill. True when the message was one of them.</summary>

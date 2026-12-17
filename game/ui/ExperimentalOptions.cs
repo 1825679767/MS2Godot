@@ -73,6 +73,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "streamer_mode" => Settings.StreamerMode,
         "update_check" => Settings.UpdateCheck,
         "remember_utility_panels" => Settings.RememberUtilityPanels,
+        "classic_system_banners" => Settings.ClassicSystemBanners,
         "tts" => Settings.Tts,
         "tts_notices" => Settings.TtsNotices,
         "tts_chat" => Settings.TtsChat,
@@ -154,6 +155,9 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "remember_utility_panels":
                 Settings.RememberUtilityPanels = on;
                 RememberUtilityPanelsChanged?.Invoke(on);
+                break;
+            case "classic_system_banners":
+                Settings.ClassicSystemBanners = on;
                 break;
             case "tts": Settings.Tts = on; GameTts.ApplySettings(); break;
             case "tts_notices": Settings.TtsNotices = on; GameTts.ApplySettings(); break;
@@ -277,6 +281,8 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 _ => null,
             };
         }
+        if (key == "classic_system_banners")
+            return Settings.SourceOfClassicSystemBanners() == Settings.Source.LocalCfg ? "Set in local.cfg." : null;
         if (IsChatKey(key))
             return Settings.SourceOfChatOption(key) == Settings.Source.LocalCfg ? "Set in local.cfg." : null;
         if (Settings.IsCombatOption(key))
@@ -512,7 +518,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 // A row that stays checked is not written, so a mode the file names (performance...) is kept.
                 cfg.SetValue(Settings.SectionOfKey(key), key, on ? FsrScaling.Name(FsrScaling.Quality) : "off");
             }
-            else if (key == "remember_utility_panels") cfg.SetValue("ui", key, on);
+            else if (key is "remember_utility_panels" or "classic_system_banners") cfg.SetValue("ui", key, on);
             else if (SectionOf(key) is var sec && sec != "render") cfg.SetValue(sec, key, on);
             else cfg.SetValue(Settings.SectionOfKey(key), key, on);
             GD.Print($"options: experimental {key} {(on ? "on" : "off")}");

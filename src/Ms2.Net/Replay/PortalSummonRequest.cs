@@ -34,4 +34,7 @@ public sealed class PortalSummonRequest
         if (Tick == 0) return;
         if (unchecked((uint)localTick) > unchecked(Tick + time)) { Tick = 0; Target = 0; }
     }
+
+    /// <summary>Clears any pending portal summon request (used on disconnect / return to login).</summary>
+    public void Clear() { Target = 0; Tick = 0; }
 }

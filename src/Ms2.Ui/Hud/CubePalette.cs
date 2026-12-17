@@ -62,6 +62,9 @@ public sealed class FurnishingStock
     public int StorageCount => storage.Count;
     public int StockCount => stock.Count;
 
+    /// <summary>Clears both furnishing storage and stocked UGC items (used on disconnect / return to login).</summary>
+    public void Clear() { storage.Clear(); stock.Clear(); }
+
     /// <summary>OnFurnishingStorage (scenestategame.cpp:2734-2815): 1 clears, 3 adds a stack whose item the data knows (an
     /// unknown id reads no body and is skipped, :2749), 4 removes, 5 is the purchase notice, 7 sets an amount.</summary>
     public void Apply(FurnishingStorage m)
@@ -889,6 +892,13 @@ public sealed class CubeSelection
     {
         if (palette != null) palette.SelectionChanged = null;
         palette = null;
+    }
+
+    /// <summary>Detaches any palette holder and clears the selected cube id (used on disconnect / return to login).</summary>
+    public void Reset()
+    {
+        Detach();
+        ItemId = 0;
     }
 
     /// <summary>Unk_PCCubeCraft::SetCurrentItem (cubecraft_2.cpp:720-722) selects the local craft's new item in the manager:

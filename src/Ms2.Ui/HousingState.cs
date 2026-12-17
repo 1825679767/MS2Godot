@@ -133,4 +133,15 @@ public sealed class HousingState
         SecondOwnerId = 0;
         OwnerTrophies.Clear();
     }
+
+    /// <summary>Resets both own and house-owner housing state (used on disconnect / return to login).</summary>
+    public void ResetAll()
+    {
+        Grade = 0;
+        Exp = 0;
+        DayChangeTime = 0;
+        RewardedGrades.Clear();
+        VoteTime = 0;
+        ServerEnter();
+    }
 }

@@ -33,9 +33,25 @@ public partial class LiveSession
             await Frames(30);
             if (round > 0)
             {
+                // Disconnect box with "Return to Login" / "Exit Game" must be shown on the login screen; confirm Return to Login.
+                if (Ms2.Ui.Hud.MessageBoxQueue.Current() is { } discBox)
+                {
+                    GD.Print($"live: relogin {round}: disconnect box btn0='{discBox.Btn0}' btn1='{discBox.Btn1}'");
+                    if (discBox.Btn0 != DisconnectNotice.ReturnToLoginLabel || discBox.Btn1 != DisconnectNotice.ExitGameLabel)
+                    { Fail($"round {round}: unexpected disconnect box buttons"); return; }
+                    MessageBoxLayer.Instance?.Click(0);
+                    await Frames(15);
+                    if (!Ms2.Ui.Hud.MessageBoxQueue.IsIdle) { Fail($"round {round}: disconnect box did not close on Return to Login"); return; }
+                }
                 var s = Instance;
-                bool clean = s != null && s.game == null && s.entry == null && s.remote == null && !FieldMoveCover.Up;
-                GD.Print($"live: relogin {round}: login scene, game connection {(s?.game == null ? "none" : "kept")}, entry {(s?.entry == null ? "none" : "kept")}, game layer {(s?.remote == null ? "none" : "kept")}, cover {(FieldMoveCover.Up ? "up" : "down")}, map {s?.CurrentMapId}");
+                bool clean = s != null
+                    && s.game == null && s.login == null
+                    && s.entry == null && s.remote == null
+                    && !FieldMoveCover.Up
+                    && s.Items.All.Count == 0 && s.Storage.Count == 0 && s.Inventory == null
+                    && s.Quests.All.Count == 0 && s.Party.Members.Count == 0
+                    && !s.BattleRecords.AnyGroupActive() && s.DungeonRecordCount == 0;
+                GD.Print($"live: relogin {round}: login scene, game {(s?.game == null ? "none" : "kept")}, login {(s?.login == null ? "none" : "kept")}, entry {(s?.entry == null ? "none" : "kept")}, layer {(s?.remote == null ? "none" : "kept")}, items {s?.Items.All.Count}, quests {s?.Quests.All.Count}, storage {s?.Storage.Count}, party {s?.Party.Members.Count}, cover {(FieldMoveCover.Up ? "up" : "down")}, map {s?.CurrentMapId}");
                 if (!clean) { Fail($"round {round}: the login scene kept game state"); return; }
             }
             ulong t0 = Time.GetTicksMsec();
@@ -50,14 +66,14 @@ public partial class LiveSession
             bool inField = await Until(() => flow.Current == GameFlow.State.Game && tree.CurrentScene is HudScene
                 && Instance is { } l && l.game != null && l.entry != null && l.remote != null && l.CurrentMapId != 0 && !FieldMoveCover.Up, 60 * 60);
             var e = Instance;
-            GD.Print($"live: relogin {round}: entered map {e?.CurrentMapId} in {Time.GetTicksMsec() - t0} ms, game layer {(e?.remote == null ? "none" : "built")}, cover {(FieldMoveCover.Up ? "up" : "down")}");
+            GD.Print($"live: relogin {round}: entered map {e?.CurrentMapId} in {Time.GetTicksMsec() - t0} ms, game layer {(e?.remote == null ? "none" : "built")}, items {e?.Items.All.Count}, cover {(FieldMoveCover.Up ? "up" : "down")}");
             if (!inField) { Fail($"round {round}: the field did not come up"); return; }
             if (round == 0) map0 = e.CurrentMapId;
             else if (e.CurrentMapId != map0) GD.Print($"live: relogin {round}: map {e.CurrentMapId}, first entry {map0}");
             await Frames(180);
             if (round == rounds) break;
             _ = e.SendRequestQuitAndDisconnect();
-            e.ReturnToLoginScene();
+            e.ShowDisconnect(10054);
         }
         GD.Print($"live: relogin run done, {rounds} return(s) to the login scene and entries");
         tree.Quit(0);

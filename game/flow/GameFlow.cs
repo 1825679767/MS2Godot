@@ -60,6 +60,9 @@ public partial class GameFlow : Node
     /// <summary>Returns the flow to the login scene (e.g. forced-quit notice, scenestategame.cpp:9268).</summary>
     public static void ReturnToLogin() => instance?.Go(State.Login);
 
+    /// <summary>Cleanly sends RequestQuitAndDisconnect and exits the process (used by the disconnect box's "Exit Game" button).</summary>
+    public static void ExitGame() => instance?.QuitNow();
+
     /// <summary>GFxSceneService::GetSceneId of the scene shown now (<see cref="SceneIdFor"/>); 0 before the flow starts.</summary>
     public static int CurrentSceneId => instance is { } f ? SceneIdFor(f.Current) : 0;
 
@@ -170,11 +173,12 @@ public partial class GameFlow : Node
     void LoginConnectionLost(int code)
     {
         if (Current is not (State.Login or State.Lobby or State.Create)) return;
-        string text = Ms2.Ui.FrontEndConnection.Disconnected(code, Ms2.Ui.Hud.MessageBoxData.Common);
+        Net.LiveSession.Instance?.ResetSessionCaches();
+        string text = Ms2.Ui.FrontEndConnection.DisconnectedWithHint(code, Ms2.Ui.Hud.MessageBoxData.Common);
         GD.Print($"flow: the login connection was lost (socket error {code}): to the login scene, box '{text}'");
         if (Current != State.Login) Go(State.Login);
         Ui.MessageBoxLayer.Ensure(this);
-        Ms2.Ui.Hud.MessageBoxQueue.ShowMessageBox(text, 0, null, "");
+        Ms2.Ui.Hud.MessageBoxQueue.Show(Ms2.Ui.DisconnectNotice.BuildDisconnectBox(text, null, QuitNow));
     }
 
     /// <summary>GFxSceneService::GetSceneId of the scene a state shows.</summary>
@@ -517,7 +521,7 @@ public partial class GameFlow : Node
                         else if (live.LastConnectError != 0)
                         {
                             Ui.MessageBoxLayer.Ensure(this);
-                            string text = Ms2.Ui.FrontEndConnection.ConnectFailed(live.LastConnectError, Ms2.Ui.Hud.MessageBoxData.Common);
+                            string text = Ms2.Ui.FrontEndConnection.ConnectFailedWithHint(live.LastConnectError, Ms2.Ui.Hud.MessageBoxData.Common);
                             Ms2.Ui.Hud.MessageBoxQueue.ShowMessageBox(text, 0, null, "");
                         }
                         ls.ServerList?.FailConnect();
@@ -567,7 +571,7 @@ public partial class GameFlow : Node
             int code = live.LastConnectError;
             if (code != 0 || live.LastServerListEmpty)
             {
-                string text = Ms2.Ui.FrontEndConnection.ConnectFailed(code, Ms2.Ui.Hud.MessageBoxData.Common);
+                string text = Ms2.Ui.FrontEndConnection.ConnectFailedWithHint(code, Ms2.Ui.Hud.MessageBoxData.Common);
                 GD.Print(code != 0 ? $"login: connect failed (socket error {code}), box '{text}', then the dialog's failure state" : $"login: empty server list, box '{text}', then the dialog's failure state");
                 Ui.MessageBoxLayer.Ensure(this);
                 Ms2.Ui.Hud.MessageBoxQueue.ShowWithCallback(text, 0, (_, _) =>
@@ -665,7 +669,7 @@ public partial class GameFlow : Node
                 Go(State.Login);
                 Ui.MessageBoxLayer.Ensure(this);
                 if (live.LastLoginRefusal is { } r) FrontEndBoxes.LoginRefused(r);
-                else Ms2.Ui.Hud.MessageBoxQueue.ShowMessageBox(Ms2.Ui.FrontEndConnection.ConnectFailed(live.LastConnectError, Ms2.Ui.Hud.MessageBoxData.Common), 0, null, "");
+                else Ms2.Ui.Hud.MessageBoxQueue.ShowMessageBox(Ms2.Ui.FrontEndConnection.ConnectFailedWithHint(live.LastConnectError, Ms2.Ui.Hud.MessageBoxData.Common), 0, null, "");
                 break;
             case ServerListConnectEnd.LeftLoggedIn:
                 GD.Print("lobby: the flow left character select during the server list's login; the new login is dropped");
@@ -716,20 +720,24 @@ public partial class GameFlow : Node
             case Net.LiveSession.EnterEnd.Refused:
                 Ui.MessageBoxLayer.Ensure(this);
                 if (Ms2.Ui.StartRefusal.Build(r.Code, r.Answer?.Message, Ms2.Ui.Hud.MessageBoxData.CommonByKey, r.Answer?.CharacterId ?? 0) is { } box)
+                {
+                    if (r.Code is not (Ms2.Ui.StartRefusal.RenameRequired or Ms2.Ui.StartRefusal.Maintenance or Ms2.Ui.StartRefusal.Notice))
+                        box.Msg = Ms2.Ui.ErrorHints.AppendFieldMoveHint(box.Msg, r.Code);
                     Ms2.Ui.Hud.MessageBoxQueue.Show(box);
+                }
                 StartFailed();
                 return;
             case Net.LiveSession.EnterEnd.ConnectFailed:
             {
                 Ui.MessageBoxLayer.Ensure(this);
-                string text = Ms2.Ui.FrontEndConnection.ConnectFailed(r.Code, Ms2.Ui.Hud.MessageBoxData.Common);
+                string text = Ms2.Ui.FrontEndConnection.ConnectFailedWithHint(r.Code, Ms2.Ui.Hud.MessageBoxData.Common);
                 GD.Print($"flow: the game connect failed (socket error {r.Code}): box '{text}'");
                 Ms2.Ui.Hud.MessageBoxQueue.ShowWithCallback(text, 0, (_, _) => { StartFailed(); return true; });
                 return;
             }
             case Net.LiveSession.EnterEnd.MoveRefused:
                 Ui.MessageBoxLayer.Ensure(this);
-                Ms2.Ui.Hud.MessageBoxQueue.ShowMessageBox(Ms2.Ui.FieldMoveError.Text(r.Code, Ms2.Ui.Hud.MessageBoxData.CommonByKey), 0, null, "");
+                Ms2.Ui.Hud.MessageBoxQueue.ShowMessageBox(Ms2.Ui.FieldMoveError.TextWithHint(r.Code, Ms2.Ui.Hud.MessageBoxData.CommonByKey), 0, null, "");
                 StartFailed();
                 return;
             case Net.LiveSession.EnterEnd.Dropped when r.Code != 0:

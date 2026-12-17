@@ -28,4 +28,11 @@ public sealed class DungeonEnterStates
         Known = true;
         Changed?.Invoke();
     }
+
+    /// <summary>Clears stored dungeon enter states and resets <see cref="Known"/> (used on disconnect / return to login).</summary>
+    public void Clear()
+    {
+        states.Clear();
+        Known = false;
+    }
 }

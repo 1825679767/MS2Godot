@@ -174,6 +174,12 @@ public sealed class StorageBook {
         Capacity = BaseCapacity; Clear();
     }
 
+    /// <summary>Full session reset on return to login: resets items, slots, capacity and cached bank meso.</summary>
+    public void ResetAll() {
+        Reset();
+        Meso = 0;
+    }
+
     /// <summary>
     /// CStore::ResetId (@0x140de2a30) as CFunctionCubeObject::OpenObjectStore (@0x141228100) calls it with the cube's owner
     /// and its item: Clear, not ready, then SetId (@0x140de27e0): a nonzero <paramref name="id"/> takes

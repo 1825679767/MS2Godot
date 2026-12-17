@@ -66,6 +66,39 @@ public static class FrontEndConnection
     public static string ConnectFailed(int code, Func<int, string> common) => ClientFormat.Format(common(ConnectFailedId) ?? "", code);
 
     /// <summary>
+    /// Disconnect box text: preserves the client's exact <c>s_socket_error_*</c> reason when present and appends
+    /// <see cref="ErrorHints.AppendSocketHint"/> only when the client has no reason string for <paramref name="code"/>.
+    /// </summary>
+    public static string DisconnectedWithHint(int code, Func<int, string> common)
+    {
+        string raw = Disconnected(code, common);
+        int reasonId = ReasonId(code);
+        bool hasClientReason = reasonId != 0 && !string.IsNullOrEmpty(common(reasonId));
+        return hasClientReason ? raw : ErrorHints.AppendSocketHint(raw, code);
+    }
+
+    /// <summary>
+    /// Connect-failed box text: appends the client's own <c>s_socket_error_*</c> reason when mapped and non-empty,
+    /// falling back to <see cref="ErrorHints.AppendSocketHint"/> only when unmapped (keeping the numeric code visible).
+    /// </summary>
+    public static string ConnectFailedWithHint(int code, Func<int, string> common)
+    {
+        string raw = ConnectFailed(code, common);
+        int reasonId = ReasonId(code);
+        string clientReason = reasonId != 0 ? common(reasonId) ?? "" : "";
+        if (!string.IsNullOrEmpty(clientReason))
+        {
+            string codeText = code.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            if (string.IsNullOrEmpty(raw))
+                return $"Cannot connect (error {codeText}).\n{clientReason}";
+            return raw.Contains(codeText, StringComparison.Ordinal)
+                ? $"{raw}\n{clientReason}"
+                : $"{raw} (error {codeText})\n{clientReason}";
+        }
+        return ErrorHints.AppendSocketHint(raw, code);
+    }
+
+    /// <summary>
     /// The socket error code the client's socket would report for <paramref name="e"/>, the error that ended a connection:
     /// the Winsock code of the first <see cref="System.Net.Sockets.SocketException"/> in the chain (.NET reports the Winsock
     /// numbers on every platform), 0 for a clean close by the peer (the read returned nothing, FD_CLOSE with error 0) and

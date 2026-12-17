@@ -855,6 +855,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         {
             B("remember_utility_panels", "m_rememberUtilityPanels", "Remember utility panel state",
                 "Keep DPS, quest guide and minimap state. Applies at once."),
+            B("classic_system_banners", "m_classicSystemBanners", "Classic system banners",
+                "Original banner timers and repeats. Applies at once."),
         }),
         (OwnOptionTab.Interface, "Screenshots", new[]
         {

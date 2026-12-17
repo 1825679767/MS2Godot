@@ -91,6 +91,13 @@ public sealed class SavedServerAddress
         Port = port;
     }
 
+    /// <summary>Clears the saved game server address (used on disconnect / return to login).</summary>
+    public void Clear()
+    {
+        Host = "";
+        Port = 0;
+    }
+
     public void NoteServerEnter(short serverEnterChannel, string currentHost, ushort currentPort)
     {
         if (serverEnterChannel != 0) Save(currentHost, currentPort);

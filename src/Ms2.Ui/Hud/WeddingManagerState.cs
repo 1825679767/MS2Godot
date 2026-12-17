@@ -149,6 +149,20 @@ public sealed class WeddingManagerState
     /// <summary>m_strPartner (weddingmanager.cpp:352): partner name sent by mode 0x1E result 3.</summary>
     public string StepPartner { get; set; } = "";
 
+    /// <summary>Resets all session wedding state (used on disconnect / return to login).</summary>
+    public void Reset()
+    {
+        ProxyState = 0;
+        Proxy = null;
+        OwnTicket = Empty;
+        invited.Clear();
+        Tickets.Clear();
+        TicketsDirty = false;
+        Target = "";
+        Step = 0;
+        StepPartner = "";
+    }
+
     /// <summary>IsGenderPairAllowed (@0x1409005d0, weddingproxy.cpp:488): same gender disallowed when feature 0x105 is enabled.</summary>
     public static bool IsGenderPairAllowed(byte genderA, byte genderB, bool blockSameGenderFeature) =>
         !(blockSameGenderFeature && genderA == genderB);

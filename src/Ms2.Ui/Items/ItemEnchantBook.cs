@@ -430,6 +430,9 @@ public sealed class ItemEnchantBook
         Shown = null;
     }
 
+    /// <summary>Clears cached enchant selection and state without sending a packet (full session reset on return to login).</summary>
+    public void Clear() { Shown = null; Reset(); }
+
     void Reset()
     {
         SelectedUid = 0; State = 0; infoRead = false; Ingredients = Array.Empty<EnchantIngredient>();

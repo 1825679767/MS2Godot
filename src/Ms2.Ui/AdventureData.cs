@@ -24,6 +24,16 @@ public sealed class AdventureData
     /// values stay until a kind 0 replaces them.</summary>
     public void ServerEnter() => Missions.Clear();
 
+    /// <summary>Clears all adventure level progress, claimed rewards, and missions (used on disconnect / return to login).</summary>
+    public void Clear()
+    {
+        Exp = 0;
+        NextExp = 0;
+        FilledLevel = 0;
+        Claimed.Clear();
+        Missions.Clear();
+    }
+
     /// <summary>
     /// The globals OnPrestige writes for <paramref name="m"/>:
     /// <list type="bullet">

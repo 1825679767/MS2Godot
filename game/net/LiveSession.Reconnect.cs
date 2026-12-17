@@ -89,14 +89,15 @@ public partial class LiveSession
         ReconnectProgressHidden?.Invoke();
     }
 
-    /// <summary>CReconnectionManagerCli::OnReconnectPacket kind 3 in game (reconnectionmanagercli.cpp:317-325): SendRequestQuitAndDisconnect, scene 0x6200009, box 0x20f(0).</summary>
+    /// <summary>CReconnectionManagerCli::OnReconnectPacket kind 3 in game (reconnectionmanagercli.cpp:317-325): SendRequestQuitAndDisconnect, scene 0x6200009, disconnect box with Return to Login / Exit Game.</summary>
     void OnReconnectSessionEnded()
     {
         GD.PushWarning("live: reconnect session ended (kind 3)");
         _ = SendRequestQuitAndDisconnect();   // the progress notice hides in ReturnToLoginScene's ResetReconnect
         ReturnToLoginScene();
-        string text = Ms2.Ui.DisconnectNotice.FormatSessionEnded(Ms2.Ui.Hud.MessageBoxData.Common);
-        if (!string.IsNullOrEmpty(text)) Ms2.Ui.Hud.MessageBoxQueue.ShowMessageBox(text, 0, null, "");
+        string text = Ms2.Ui.DisconnectNotice.FormatSessionEndedWithHint(Ms2.Ui.Hud.MessageBoxData.Common);
+        if (!string.IsNullOrEmpty(text))
+            Ms2.Ui.Hud.MessageBoxQueue.Show(Ms2.Ui.DisconnectNotice.BuildDisconnectBox(text, null, GameFlow.ExitGame));
     }
 
     /// <summary>WindowService uMsg 0x465 when reconnect gave up (windowservice.cpp:482-555): scene 0x6200009 and the 0x20f / 0xc69 disconnect box.</summary>
@@ -119,13 +120,13 @@ public partial class LiveSession
         ShowDisconnect(code);
     }
 
-    /// <summary>WindowService uMsg 0x465's unhandled branch (windowservice.cpp:482-553): scene 0x6200009, then the disconnect box.</summary>
-    void ShowDisconnect(int code)
+    /// <summary>WindowService uMsg 0x465's unhandled branch (windowservice.cpp:482-553): scene 0x6200009, then the disconnect box with Return to Login / Exit Game.</summary>
+    internal void ShowDisconnect(int code)
     {
-        ContentShutdown.Clear();
-        ReturnToLoginScene();   // its ResetReconnect hides the progress notice
-        string text = Ms2.Ui.DisconnectNotice.FormatDisconnect(code, Ms2.Ui.Hud.MessageBoxData.Common);
-        if (!string.IsNullOrEmpty(text)) Ms2.Ui.Hud.MessageBoxQueue.ShowMessageBox(text, 0, null, "");
+        ReturnToLoginScene();   // resets all session state, sockets, and progress notice
+        string text = Ms2.Ui.DisconnectNotice.FormatDisconnectWithHint(code, Ms2.Ui.Hud.MessageBoxData.Common);
+        if (!string.IsNullOrEmpty(text))
+            Ms2.Ui.Hud.MessageBoxQueue.Show(Ms2.Ui.DisconnectNotice.BuildDisconnectBox(text, null, GameFlow.ExitGame));
     }
 
     /// <summary>OnGvg kind 7 (CContentShutdownManager::FUN_140cca720, networkservice.cpp:817): server content shutdown flags.</summary>

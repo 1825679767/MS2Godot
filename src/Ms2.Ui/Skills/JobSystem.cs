@@ -280,6 +280,14 @@ public sealed class SkillPoints
     public readonly Dictionary<int, int> ByRank = new();
     public int Extra;
 
+    /// <summary>Clears cached skill points across all sources and ranks (full session reset on return to login).</summary>
+    public void Clear()
+    {
+        BySource.Clear();
+        ByRank.Clear();
+        Extra = 0;
+    }
+
     public void Apply(SkillPointPacket p)
     {
         BySource.Clear();

@@ -100,11 +100,12 @@ public class DungeonRoomErrorNoticeTests
 
     [Test]
     [GameData]
-    public void TheCooldownCodeOfARoomTheTableLacksShowsNothing()
+    public void TheCooldownCodeOfARoomTheTableLacksShowsFallbackSystemNotice()
     {
         var t = Tables();
         var n = DungeonRoomErrorNotice.Of(4, 99999999, k => t.Common(k) ?? "", _ => null);
-        Assert.That(n.Kind, Is.EqualTo(None));
+        Assert.That(n.Kind, Is.EqualTo(SystemNotice));
+        Assert.That(n.Text, Is.EqualTo("Cannot enter dungeon (error 4)."));
     }
 
     // 6 is the extra ticket purchase prompt (ShowLackExtraTicket, tested below).
@@ -128,11 +129,19 @@ public class DungeonRoomErrorNoticeTests
 
     [TestCase(0)]
     [TestCase(0x22)]
+    [TestCase(99)]
     [TestCase(-1)]
     [GameData]
-    public void ACodeTheClientsSwitchDoesNotListShowsNothing(int code)
+    public void ACodeTheClientsSwitchDoesNotListShowsFallbackSystemNotice(int code)
     {
-        Assert.That(Of(code).Kind, Is.EqualTo(None));
+        var n = Of(code);
+        Assert.That(n.Kind, Is.EqualTo(SystemNotice));
+        Assert.That(n.Key, Is.Null);
+        Assert.That(n.Text, Is.EqualTo($"Cannot enter dungeon (error {code})."));
+        var notices = new List<string>();
+        var p = new PartyNotices { Tables = Tables(), Notice = notices.Add };
+        p.OnRoomDungeonError(code, 0);
+        Assert.That(notices, Is.EqualTo(new[] { $"Cannot enter dungeon (error {code})." }));
     }
 
     // The party notices show each kind the way the client does.

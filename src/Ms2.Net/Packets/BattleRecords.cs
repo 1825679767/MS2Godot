@@ -107,6 +107,8 @@ public sealed class BattleRecordManager {
 
     /// <summary>ClearPartyGroups (@0x140a05610): CPartyManager::ClearParty.</summary>
     public void ClearPartyGroups() { groups[1].Clear(); groups[2].Clear(); }
+    /// <summary>Clears every meter group (individual, party and chaos) on return to login.</summary>
+    public void ClearAll() { foreach (var g in groups) g.Clear(); }
     /// <summary>AddPartyMemberRecord (@0x140a05670): OnPartyInfo, OnPartyMemberJoin and a new member's OnPartyMemberOnline.</summary>
     public void AddPartyMemberRecord(long id) { AddRecord(1, id); AddRecord(2, id); }
     /// <summary>RemovePartyMemberRecord (@0x140a056c0): RemoveMemberAt.</summary>
@@ -151,7 +153,7 @@ public sealed class BattleRecordManager {
         }
     }
 
-    bool AnyGroupActive() {
+    public bool AnyGroupActive() {
         foreach (var g in groups) if (g.IsActive) return true;
         return false;
     }

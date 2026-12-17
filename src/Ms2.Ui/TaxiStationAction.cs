@@ -93,6 +93,15 @@ public sealed class TaxiStationAction
     /// <summary>OnServerEnter (scenestategame.cpp:2115): DAT_143ab3098.RemoveAll().</summary>
     public void ServerEnter() => requested.Clear();
 
+    /// <summary>Clears requested taxi fields and field station lists (used on disconnect / return to login).</summary>
+    public void Clear()
+    {
+        requested.Clear();
+        stations.Clear();
+        house.Clear();
+        rotations.Clear();
+    }
+
     /// <summary>The field's stations: the entities of model MS2TaxiStation, with their Position and IsHomePrivilege.</summary>
     public void Attach(IReadOnlyList<FieldEntity> entities)
     {

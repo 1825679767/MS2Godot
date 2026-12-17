@@ -21,6 +21,14 @@ public sealed class WorldTimer
         autoRemove = flag;
     }
 
+    /// <summary>Clears the active field timer (used on disconnect / return to login).</summary>
+    public void Clear()
+    {
+        start = 0;
+        duration = 0;
+        autoRemove = 0;
+    }
+
     /// <summary>
     /// WorldService::FUN_141bc6fb0 (@0x141bc6fb0): the remaining time at the server tick now, as minutes, seconds and
     /// hundredths (FUN_141b706a0: ms / 1000 / 60, ms / 1000 % 60, ms % 1000 / 10), and the auto-remove flag, which is cleared

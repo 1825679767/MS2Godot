@@ -130,6 +130,16 @@ public sealed class QuestBook {
     public IReadOnlyCollection<int> WeeklyCounts => weekly;
     public int Group { get; private set; }
     public int RefreshCount { get; private set; }
+    /// <summary>Clears every cached quest record, pinned/daily/weekly set and counters (full session reset on return to login).</summary>
+    public void Clear() {
+        quests.Clear();
+        pinned.Clear();
+        daily.Clear();
+        weekly.Clear();
+        Group = 0;
+        RefreshCount = 0;
+    }
+
     /// <summary>CQuestManager::ResetRefreshCount (@0x1416ca830, questmanager_2.cpp:766), on the daily reset packet: the refresh count back to 0.</summary>
     public void ResetRefreshCount() => RefreshCount = 0;
     /// <summary>CQuestManager::SendQuestMode15 (questmanager_2.cpp:1779): m_refreshCount++ before sending mode 0xf.</summary>

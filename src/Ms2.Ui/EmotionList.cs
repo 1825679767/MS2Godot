@@ -122,6 +122,9 @@ public sealed class EmotionList
         for (int i = 0; i < emotions.Count; i++) emotions[i].IsNew = false;
     }
 
+    /// <summary>Clears all learned emotions (used on disconnect / return to login).</summary>
+    public void Clear() => emotions.Clear();
+
     /// <summary>Unk_SsEmotionLess (@0x141764410, skillslot.cpp:1787): permanent first, then permanent ones by id, the
     /// others by sort time, ties by id (ids unsigned).</summary>
     public static int CompareAscending(Emotion a, Emotion b)
