@@ -36,6 +36,7 @@ public class ItemColoringDialogTests
         public int EditItemId { get; set; } = 11100000;
         public bool HasChanges { get; set; }
         public bool IsEditItemColorChanged { get; set; }
+        public bool IsDragging { get; set; }
         public List<string> Calls = new();
         public void SelectUid(long uid) => Calls.Add("select" + uid);
         public void RestoreUid(long uid) => Calls.Add("restore" + uid);
@@ -975,5 +976,34 @@ public class ItemColoringDialogTests
         r.C.OnActiveMyCodiTabChanged(true);
         Assert.That(left, Is.True);
         Assert.That(r.C.Host.RT.Errors, Is.Empty);
+    }
+
+    /// <summary>UIItemColoringDialog::vfunc_15 (@0x1419ac940, uiitemcoloringdialog.cpp:358-359) syncs camera edit enable
+    /// with !Customize.IsDragging each tick, and FUN_1419afe30 (@0x1419afe30, :923) calls vfunc_8(1) to show the dialog.</summary>
+    [GameData]
+    [Test]
+    public void TickSyncsCameraEnableWithDraggingAndBuildPageShowsEntity()
+    {
+        var r = new Rig();
+        var cam = new List<bool>();
+        r.C.CameraEnable = cam.Add;
+        r.C.Host.SetVisible(r.C.Host.Entity, false);
+        Assert.That(r.C.EntityShown, Is.False);
+
+        r.C.OnPacket(Rig.Open());
+        Assert.That(r.C.EntityShown, Is.True, "BuildPage must call vfunc_8(1) to show the dialog entity");
+
+        r.Cu.IsDragging = false;
+        r.C.Tick();
+        r.Cu.IsDragging = true;
+        r.C.Tick();
+        r.Cu.IsDragging = false;
+        r.C.Tick();
+        Assert.That(cam, Is.EqualTo(new[] { true, false, true }));
+
+        r.C.Close();
+        cam.Clear();
+        r.C.Tick();
+        Assert.That(cam, Is.Empty, "closed dialog does not drive CameraEnable");
     }
 }

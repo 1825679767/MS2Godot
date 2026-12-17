@@ -37,6 +37,8 @@ public interface IItemColoringCustomize
     BeautyColorItem GetModifiedAndSelect(long uid);
     /// <summary>The edit item's slot 0 colour (CItemExtraData::GetSlotPaletteId / GetSlotColorId), false without extra data.</summary>
     bool TryGetEditSlotColor(out uint palette, out uint color);
+    /// <summary>Customize::IsDragging (@0x140cd27f0): true while dragging an edit item on the avatar.</summary>
+    bool IsDragging => false;
     /// <summary>Customize::vfunc_24 (@0x140cd3c60, customize.cpp:2201) -> CloneItems::UpdateItem (:1045): keeps the dyed colour on RestoreUid / RestoreAll.</summary>
     void SyncItemById(int itemId) { }
     /// <summary>Customize::FUN_140cd3820 (@0x140cd3820, customize.cpp:2109-2117) -> RebuildEquipment: rebuilds clone snapshots from current worn equipment.</summary>
@@ -58,8 +60,6 @@ public sealed record ColoringBill(string Category, string PriceText, string Deta
 /// the Dye Workshop. The state is the shop packet (inbound 0x31 mode 1: <see cref="BeautyColoringPacket"/>); the dialog lists the worn
 /// dyeable items (BuildItems), previews a colour on the Customize, keeps a basket of items to dye (AddCurrentItemToBasket,
 /// RemoveBasketItem), shows the fee (SetFee), and sends the basket as Beauty mode 0x16 (@0x1419b0700, <see cref="BeautyColoringRequest"/>).
-/// <para>STILL-OPEN: the camera edit dialog 0x4ef2 drag-enable sync in Tick, the item-event listener's registration (the host calls
-/// <see cref="OnItemDyed"/>), and vfunc_8(1) of the page build.</para>
 /// </summary>
 public sealed class ItemColoringDialogController : UiController
 {
@@ -114,6 +114,8 @@ public sealed class ItemColoringDialogController : UiController
     public Func<bool> IsBillOpen = () => false;
     /// <summary>The name of an item id (the string table's item name, FUN_141811980(1, id)).</summary>
     public Func<int, string> ItemName = _ => "";
+    /// <summary>The camera edit dialog 0x4ef2 (m_2d8, uiitemcoloringdialog.cpp:358-359): SetEnableFlagIfHidden(!Customize.IsDragging) every frame.</summary>
+    public Action<bool> CameraEnable;
     /// <summary>FUN_1412761e0(m_30, enabled): the movie root's mouseChildren and mouseEnabled; the movie takes input again (true) or
     /// waits for the answer (false).</summary>
     void SetInputEnabled(bool enable)
@@ -186,10 +188,12 @@ public sealed class ItemColoringDialogController : UiController
         BuildPage();
     }
 
-    /// <summary>vfunc_15 (@0x1419ac940, uiitemcoloringdialog.cpp:349-366): periodically plays the edit item's dye pose every 5-10 s.</summary>
+    /// <summary>vfunc_15 (@0x1419ac940, uiitemcoloringdialog.cpp:349-366): syncs camera edit enable with !Customize.IsDragging
+    /// and periodically plays the edit item's dye pose every 5-10 s.</summary>
     public void Tick()
     {
         if (!Loaded || Closing || Customize == null) return;
+        CameraEnable?.Invoke(!Customize.IsDragging);
         uint now = ClockMs();
         if (unchecked(now - poseTimerTick) > poseDelayMs)
         {
@@ -249,12 +253,13 @@ public sealed class ItemColoringDialogController : UiController
 
     // ---- page ---------------------------------------------------------------------------------------------------------
 
-    /// <summary>FUN_1419afe30 (@0x1419afe30): needs the movie, a shop with an id, category 5 and kind 3; calls initData(default fee text,
-    /// free-price flag, option, object) and BuildItems. STILL-OPEN: vfunc_8(1).</summary>
+    /// <summary>FUN_1419afe30 (@0x1419afe30, uiitemcoloringdialog.cpp:913-933): needs the movie, a shop with an id, category 5
+    /// and kind 3; shows the entity (vfunc_8(1)), calls initData(default fee text, free-price flag, option, object) and BuildItems.</summary>
     public bool BuildPage()
     {
         if (Host?.Entity == null || Shop == null) return false;
         if (Shop.ShopId == 0 || Shop.Category != ShopCategory || Kind != ShopKindColoring) return false;
+        Host.SetVisible(Host.Entity, true);
         bool free = Sales.SaleIndex(SaleEventId, PlayerLevel()) == 0;
         bool option = IsFeatureEnabled(0xb6);
         var obj = new Dictionary<string, object>();

@@ -36,6 +36,7 @@ public sealed class ItemColoringOwnCustomize : IItemColoringCustomize
     public int GetSkinColor(int index) => cust.GetSkinColor(index);
     public bool HasChanges => cust.HasChanges;
     public bool IsEditItemColorChanged => cust.IsEditItemColorChanged;
+    public bool IsDragging => cust.IsDragging;
     public void SelectUid(long uid) => cust.SelectUid(uid);
     public void RestoreUid(long uid) => cust.RestoreUid(uid);
     public void ResetEdit() => cust.ResetEdit();
