@@ -152,9 +152,22 @@ public class ChatMarkupSweepTests
             c.Browser.OnUserChat(RawChat(type, $"<b>P{type:x}Raw</b> &lt;b&gt;P{type:x}Esc&lt;/b&gt; <unknown>P{type:x}Unk</unknown>"));
         }
 
-        // Player chat types 1, 2, 0x17 (RPS balloon), and 0x19 (wedding) also go through PlayerText.Chat
-        Assert.That(PlayerText.IsPlayerChatType(1), Is.True);
-        Assert.That(PlayerText.IsPlayerChatType(2), Is.True);
+        // Player chat types 1 and 2 (legacy channel chat: texttohtml.cpp:505 passes 9 args to 0x670):
+        // verify OnUserChat escapes them before ChatBalloon AND ChatHtml.Line carries escaped entities with no bold formatting.
+        var legacyCtx = new ChatHtml.Context { Tables = c.Browser.Model.Tables, FeatureEnabled = f => f == ChatHtml.ChatFormatFeature };
+        foreach (int type in new[] { 1, 2 })
+        {
+            string raw = $"<b>P{type:x}Raw</b> &lt;b&gt;P{type:x}Esc&lt;/b&gt;";
+            c.Browser.OnUserChat(RawChat(type, raw));
+            Assert.That(balloonTexts.Any(b => b.Type == type && b.Text == $"&lt;b&gt;P{type:x}Raw&lt;/b&gt; &lt;b&gt;P{type:x}Esc&lt;/b&gt;"),
+                Is.True, $"type {type} balloon escaped");
+            string html = ChatHtml.Line(legacyCtx, RawChat(type, raw), PlayerText.Chat(raw), 17);
+            Assert.That(html, Does.Contain($"&lt;b&gt;P{type:x}Raw&lt;/b&gt;").And.Not.Contain($"<b>P{type:x}Raw</b>"), $"type {type} ChatHtml.Line escaped");
+            var (_, legacyFormats) = HtmlText.Parse(html, multiline: true, newLine: '\n', literalNewLines: true);
+            Assert.That(legacyFormats.Any(f => f.Bold), Is.False, $"type {type} ChatHtml.Line has no bold runs");
+        }
+
+        // Player chat types 0x17 (RPS balloon) and 0x19 (wedding) also go through PlayerText.Chat
         Assert.That(PlayerText.IsPlayerChatType(0x17), Is.True);
         Assert.That(PlayerText.IsPlayerChatType(0x19), Is.True);
         c.Browser.OnUserChat(RawChat(0x17, "<b>RpsRaw</b>"));
@@ -170,8 +183,56 @@ public class ChatMarkupSweepTests
             c.Browser.OnUserChat(RawChat(type, $"<b>S{type:x}Bold</b> <unknown>S{type:x}Unk</unknown> &lt;b&gt;S{type:x}Lit&lt;/b&gt;"));
         }
 
-        // Group chat: QueueTalkLog escapes via PlayerText.Chat (keeping <b> literal), while AddNoticeLine keeps markup
-        Assert.That(PlayerText.Chat("<b>GroupPlayer</b>"), Is.EqualTo("&lt;b&gt;GroupPlayer&lt;/b&gt;"));
+        // Group chat: exercise real GroupMessengerBrowserController.QueueTalkLog and AddNoticeLine on a loaded window.
+        {
+            var packs = TestData.Packs(DataSets.Dir());
+            var movies = TestData.Movies(packs);
+            var gmModel = c.Browser.Model;
+            var groupHosts = new Dictionary<GroupMessengerController, UiHost>();
+            UiHost OpenGroupMovie(UiController ctrl)
+            {
+                var (rt, p) = movies.Open(ctrl.Movie, r => { r.Budget = 20_000_000; r.FixedWallClock = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc); });
+                p.StageW = 1280; p.StageH = 720;
+                var gh = new UiHost(p, ctrl, gmModel);
+                Assert.That(gh.Load(), Is.True, ctrl.Movie + " load: " + string.Join("; ", rt.Errors));
+                for (int i = 0; i < 10; i++) p.Tick();
+                return gh;
+            }
+            var gb = new GroupMessengerBrowserController
+            {
+                Common = id => gmModel.Tables.Common(id) ?? "",
+                LocalName = () => "Hero",
+                LocalCharacterId = () => 99,
+            };
+            gb.Names.Model = gmModel;
+            gb.Names.ServerTime = () => 0;
+            gb.Book.Common = gb.Common;
+            gb.Book.Send = _ => { };
+            gb.Book.LocalName = gb.LocalName;
+            gb.Book.Messenger = () => gb;
+            gb.Book.ShownBox = () => null;
+            gb.Book.ShowBox = _ => { };
+            gb.OpenWindow = w => { groupHosts[w] = OpenGroupMovie(w); return true; };
+            gb.Book.AddChat(new GroupChat { Oid = 1 }.With(99));
+            var gbh = OpenGroupMovie(gb);
+            gb.OpenJoinedChatWindows();
+            gb.QueueTalkLog(1, "Other", "<b>GroupPlayer</b>");
+            gb.AddNoticeLine(1, "System", "<b>GroupNotice</b> <unknown>GrpUnk</unknown> &lt;b&gt;GrpLit&lt;/b&gt;");
+            gb.Process();
+            var gwh = groupHosts[gb.FindWindowByGroupId(1)];
+            for (int i = 0; i < 10; i++) gwh.Player.Tick();
+            var groupFields = TooltipTests.TextFields(gwh.Player.Root);
+            var playerTf = groupFields.FirstOrDefault(t => (t.Text ?? "").Contains("<b>GroupPlayer</b>"));
+            Assert.That(playerTf, Is.Not.Null, "group chat player <b> stays literal");
+            AssertWordBold(playerTf, "<b>GroupPlayer</b>", false, "group chat player not bold");
+            var noticeTf = groupFields.FirstOrDefault(t => (t.Text ?? "").Contains("GroupNotice"));
+            Assert.That(noticeTf, Is.Not.Null, "group chat system notice displayed");
+            AssertWordBold(noticeTf, "GroupNotice", true, "group chat system notice bold");
+            Assert.That(noticeTf.Text, Does.Not.Contain("<b>GroupNotice</b>").And.Contain("GrpUnk").And.Contain("<b>GrpLit</b>"));
+            AssertWordBold(noticeTf, "<b>GrpLit</b>", false, "group chat notice literal entity not bold");
+            Assert.That(gbh.RT.Errors, Is.Empty);
+            Assert.That(gwh.RT.Errors, Is.Empty);
+        }
 
         c.Browser.Process();
         for (int i = 0; i < 3; i++) h.Player.Tick();
@@ -224,26 +285,32 @@ public class ChatMarkupSweepTests
             Assert.That(h.Load(), Is.True, string.Join("; ", rt.Errors));
             for (int i = 0; i < 3; i++) p.Tick();
 
-            var cases = new (int Type, int Opt, string Clip)[]
+            const string probe = "<b>SysBold</b> <unknown>SysUnk</unknown> &lt;b&gt;SysLit&lt;/b&gt;";
+            var cases = new (int Type, int Opt, string Clip, bool ExpectHtml)[]
             {
-                (SystemTextController.Info, 0, "m_gameInfoMessage"),
-                (SystemTextController.Warning2, 0, "m_gameWarnMessage2"),
-                (SystemTextController.Gm, 0, "m_gmMessage"),
-                (SystemTextController.Emergency, 3000, "m_emergency"),
+                (SystemTextController.Info, 0, "m_gameInfoMessage", false),
+                (SystemTextController.Warning2, 0, "m_gameWarnMessage2", false),
+                (SystemTextController.Gm, 0, "m_gmMessage", true),
+                (SystemTextController.Emergency, 3000, "m_emergency", false),
             };
-            foreach (var (type, opt, clipName) in cases)
+            foreach (var (type, opt, clipName, expectHtml) in cases)
             {
-                sys.ShowMessage("<b>SysBold</b> <unknown>SysUnk</unknown> &lt;b&gt;SysLit&lt;/b&gt;", type, opt);
+                sys.ShowMessage(probe, type, opt);
                 for (int i = 0; i < 4; i++) p.Tick();
                 var clip = h.Child(clipName) as AsDisplayObject;
                 Assert.That(clip, Is.Not.Null, clipName);
                 var tfs = TooltipTests.TextFields(clip).Where(t => (t.Text ?? "").Contains("SysBold")).ToList();
                 Assert.That(tfs, Is.Not.Empty, $"{clipName} should display SysBold");
                 var tf = tfs[0];
-                if (tf.IsHtml)
+                Assert.That(tf.IsHtml, Is.EqualTo(expectHtml), clipName);
+                if (expectHtml)
                 {
                     AssertWordBold(tf, "SysBold", true, clipName);
                     Assert.That(tf.Text, Does.Not.Contain("<b>SysBold</b>").And.Contain("SysUnk").And.Contain("<b>SysLit</b>"), clipName);
+                }
+                else
+                {
+                    Assert.That(tf.Text, Is.EqualTo(probe), $"{clipName} plain .text should keep raw server text");
                 }
             }
             Assert.That(rt.Errors, Is.Empty);
@@ -251,6 +318,7 @@ public class ChatMarkupSweepTests
 
         // 2. UITopLayerNotify (flags 0x200: the movie's own AS3 writes .text; the companion chat line uses htmlText)
         {
+            const string topProbe = "<b>TopBold</b> <unknown>TopUnk</unknown> &lt;b&gt;TopLit&lt;/b&gt;";
             var top = new TopLayerNotifyController();
             Player p = null;
             UiHost h = null;
@@ -262,11 +330,12 @@ public class ChatMarkupSweepTests
                 Assert.That(h.Load(), Is.True, string.Join("; ", rt.Errors));
             };
             top.UnloadMovie = () => h?.Unload();
-            top.ShowMessage("<b>TopBold</b> <unknown>TopUnk</unknown> &lt;b&gt;TopLit&lt;/b&gt;", 3000);
+            top.ShowMessage(topProbe, 3000);
             for (int i = 0; i < 4; i++) p.Tick();
             var tfs = TooltipTests.TextFields(p.Stage).Where(t => (t.Text ?? "").Contains("TopBold")).ToList();
             Assert.That(tfs, Is.Not.Empty, "uitoplayernotify should display TopBold");
             Assert.That(tfs[0].IsHtml, Is.False, "uitoplayernotify movie writes plain .text");
+            Assert.That(tfs[0].Text, Is.EqualTo(topProbe), "uitoplayernotify plain .text should keep raw server text");
             Assert.That(h.RT.Errors, Is.Empty);
         }
 
@@ -290,15 +359,23 @@ public class ChatMarkupSweepTests
         }
     }
 
-    /// <summary>Chat append path (MessengerBrowser.Process) allocates 0 B on steady-state no-op frames in Release.</summary>
+    /// <summary>Populated chat window (MessengerBrowser.Process + MessengerController.Process) allocates 0 B on idle frames in Release.</summary>
     [Test]
+    [GameData]
     public void IdleChatProcessAllocatesZeroBytes()
     {
-        var browser = new MessengerBrowser();
-        browser.Process();
+        var (c, _, _) = OpenChat();
+        c.Browser.AddSystemLine("<b>20 results for 'tria':</b>", TalkKind.SystemNotice);
+        c.Browser.OnUserChat(RawChat(0, "<b>literal</b>"));
+        c.Browser.Process();
+        c.Process();
         long alloc = Ms2Godot.Tests.Alloc.Least(() =>
         {
-            for (int i = 0; i < 100; i++) browser.Process();
+            for (int i = 0; i < 100; i++)
+            {
+                c.Browser.Process();
+                c.Process();
+            }
         });
         Assert.That(alloc, Is.EqualTo(0));
     }
