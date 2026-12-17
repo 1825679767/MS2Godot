@@ -1270,12 +1270,7 @@ public class GameOptionTests
     public void GraphicsTabMonitorDropdownRendersAndSaves()
     {
         var store = new MonitorStore();
-        var (h, host) = Load(0, setup: x =>
-        {
-            x.OverrideLocaleData = new GameOptionLocale.Row("NA", new[] { "EN", "KR" }, new[] { "NA" }, new[] { "EN", "KR" });
-            x.OverrideFileExists = true;
-            x.Dialog.AddOwnPage(new ExperimentalOptionPage(store));
-        });
+        var (h, host) = Load(0, setup: x => x.Dialog.AddOwnPage(new ExperimentalOptionPage(store)));
         var option = h.Get(h.Entity, "m_option");
         h.Set(option, "selectedIndex", 1);   // Graphics tab
         h.Invoke(h.Entity, "onOption", (object)null);

@@ -1463,7 +1463,7 @@ public class GameOptionDialogTests
         // MED-2: PT-off restore syncs ms2_sun_shadow and refits sun blur when raster shadows were enabled during PT
         string pt = FieldLightShaderMirrorTests.Flat(FieldLightShaderMirrorTests.GameFile("scripts", "Field.Pt.cs"));
         Assert.That(pt, Does.Contain("f.sunLight.ShadowEnabled = oldSunShadow; RenderingServer.GlobalShaderParameterSet(\"ms2_sun_shadow\", oldSunShadow ? 1f : 0f); if (oldSunShadow) f.RefitSunBlur();"),
-            "PtDriver.Stop must sync ms2_sun_shadow and refit sun blur when restoring oldSunShadow");
+            "PtDriver.Restore must sync ms2_sun_shadow and refit sun blur when restoring oldSunShadow");
 
         // LOW-1: ApplyShadowLevel short-circuits on unchanged effective level, and FieldShadows.Clear runs on field exit
         Assert.That(field, Does.Contain("if (!FieldShadows.ApplyLevel(packs, shadowLevel)) return sw.Elapsed.TotalMilliseconds;"),
