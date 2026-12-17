@@ -88,6 +88,35 @@ public class AsEventDispatcher : AsObject
         listenerCount = 0;
     }
 
+    /// <summary>
+    /// EventDispatcher::RemoveListenersForMovieDef (@0x14246c700, sfr_as3_09.cpp:3249, RemoveMovieDefListeners @0x14246c530):
+    /// the listeners, of both phases, whose function was loaded from the movie <paramref name="movieKey"/> go. A bound method
+    /// (kVTableInd / kVTableIndClosure) takes the file of its receiver's traits; any other function value takes the traits
+    /// of Function, which come from no file, so a function literal stays (as the movie's setInterval does in
+    /// <see cref="Runtime.ShutdownTimersForMovieDef"/>).
+    /// </summary>
+    internal void RemoveListenersForMovieDef(string movieKey)
+    {
+        int n = 0;
+        List<string> gone = null;
+        for (int i = 0; i < listenerCount; i++)
+        {
+            if (listeners[i].F is AsMethodClosure mc && string.Equals(mc.Receiver switch { AsClass c => c.MovieKey, AsObject o => o.Class?.MovieKey, _ => null },
+                    movieKey, StringComparison.OrdinalIgnoreCase))
+            {
+                if (BroadcastTypes.Contains(listeners[i].Type)) (gone ??= new()).Add(listeners[i].Type);
+                continue;
+            }
+            listeners[n++] = listeners[i];
+        }
+        if (n == listenerCount) return;
+        Array.Clear(listeners, n, listenerCount - n);
+        listenerCount = n;
+        if (gone != null)
+            foreach (var type in gone)
+                if (!hasEventListener(type)) RT.Player?.Broadcast(type, this, false);
+    }
+
     [As] public bool willTrigger(string type)
     {
         for (AsObject o = this; o != null; o = (o as AsDisplayObject)?.Parent)

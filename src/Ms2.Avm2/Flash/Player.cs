@@ -908,13 +908,16 @@ namespace Ms2.Avm2.Flash
         /// <summary>
         /// MovieRoot::UnloadMovie (@0x1425305f0, sfr_as3_19.cpp:8453), for Loader::unload (dropAll false) and unloadAndStop
         /// (dropAll true, sfr_as3_07.cpp:5160): the content's loaderInfo hears "unload" first (8457-8460), the content leaves
-        /// the loader, and its movie definition loses a user. With dropAll the content is also stopped (its listeners and
-        /// queued frame actions go: ForceShutdown) and, when that was the definition's last user, the definition's timers
-        /// shut down (ShutdownTimersForMovieDef, 8544). Content that is not a movie (an icon's Bitmap, Icon.loadImage and
-        /// the other image loaders) has no definition here, so its unload stops no timer.
-        /// STILL-OPEN: the client runs ForceShutdown for dropAll false too (outside the dropAll test); plain unload keeps the
-        /// content's listeners here as before. The per-definition drops of listeners (RemoveListenersForMovieDef on the
-        /// stage), fonts and registered display objects are not ported.
+        /// the loader and is shut down either way (OnEventUnload and ForceShutdown, 8479-8480: Sprite::ForceShutdown,
+        /// sfr_gfx_05b.cpp:1256, empties its display list and takes it off the play list, so it runs no more frames; here
+        /// its listeners and queued frame actions go), and its movie definition loses a user. When that was the
+        /// definition's last user and dropAll is set, the stage drops the listeners the definition's code added to it
+        /// (EventDispatcher::RemoveListenersForMovieDef, 8543) and the definition's timers shut down
+        /// (ShutdownTimersForMovieDef, 8544). Content that is not a movie (an icon's Bitmap, Icon.loadImage and the other
+        /// image loaders) has no definition here, so its unload drops no stage listener and stops no timer.
+        /// The definition's fonts (UnregisterFonts, 8545) have no counterpart: Font.registerFont registers nothing here.
+        /// STILL-OPEN: the per-mouse rollover objects of the definition (the movie root's mouse states, 8546-8556) are kept
+        /// until the next mouse move, and the per-definition chains at movie root +0x150 (8505-8527) are not ported.
         /// </summary>
         internal void UnloadMovie(AsLoader loader, bool dropAll)
         {
@@ -925,11 +928,15 @@ namespace Ms2.Avm2.Flash
             {
                 loader.RemoveChildInternal(c, true);
                 AsDisplayObject.MarkUnloaded(c);
-                if (dropAll) StopContent(c);
+                StopContent(c);
                 if (movieRoots.Remove(c, out var key) && --movieUsers[key] == 0)
                 {
                     movieUsers.Remove(key);
-                    if (dropAll) ShutdownTimersForMovieDef(key);
+                    if (dropAll)
+                    {
+                        Stage?.RemoveListenersForMovieDef(key);
+                        ShutdownTimersForMovieDef(key);
+                    }
                 }
             }
         }

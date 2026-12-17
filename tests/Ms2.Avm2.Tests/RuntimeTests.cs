@@ -430,6 +430,69 @@ public class RuntimeTests
         Assert.That((ticks, plain), Is.EqualTo((0, 2)));
     }
 
+    /// <summary>Counts the calls of a stage listener: a method of <paramref name="receiver"/> (a bound method) or, with
+    /// no receiver, a function literal.</summary>
+    static AsFunction StageListener(Runtime rt, object receiver, Action call)
+    {
+        var m = new NativeMethod("l", (s, a) => { call(); return Rt.Undef; });
+        return receiver == null ? new AsPlainFunction(rt, m) : new AsMethodClosure(rt, receiver, m);
+    }
+
+    /// <summary>
+    /// The dialog's own unload (unloadAndStop of the host loader, the movie definition's last user): the stage drops the
+    /// listeners the movie's code added to it (EventDispatcher::RemoveListenersForMovieDef, sfr_as3_19.cpp:8543), those whose
+    /// function is a method of an object of a class the movie defines; a method of another movie's object and a function
+    /// literal (the traits of Function come from no file) keep listening.
+    /// </summary>
+    [Test]
+    public void AHostUnloadDropsTheMovieMethodsFromTheStage()
+    {
+        var (rt, p) = Empty();
+        Runtime.Current = rt;
+        Assert.That(p.Start(), Is.True);
+        int own = 0, other = 0, literal = 0, frames = 0;
+        var mine = MovieTimerClass(rt, "t").Construct(10.0, 0);
+        p.Stage.addEventListener("ms2Probe", StageListener(rt, mine, () => own++));
+        p.Stage.addEventListener("ms2Probe", StageListener(rt, mine, () => own++), true);
+        p.Stage.addEventListener("ms2Probe", StageListener(rt, MovieTimerClass(rt, "lib").Construct(10.0, 0), () => other++));
+        p.Stage.addEventListener("ms2Probe", StageListener(rt, null, () => literal++));
+        p.Stage.addEventListener("enterFrame", StageListener(rt, mine, () => frames++));
+        p.Tick();
+        Assert.That(frames, Is.GreaterThan(0));
+        p.HostLoader.unloadAndStop();
+        int f = frames;
+        p.Tick();
+        p.Stage.dispatchEvent((AsEvent)rt.GetClass("flash.events.Event").Construct("ms2Probe"));
+        Assert.That((own, other, literal, frames - f), Is.EqualTo((0, 1, 1, 0)));
+        Assert.That(p.Stage.ListenerCount("ms2Probe", true), Is.Zero, "the capture listener went too");
+    }
+
+    /// <summary>
+    /// Loader.unload (dropAll false) shuts the content down as unloadAndStop does (OnEventUnload and ForceShutdown run for
+    /// both, sfr_as3_19.cpp:8479-8480: the content leaves the play list and runs no more frames), but leaves the stage's
+    /// listeners and the movie's timers alone: those go only with dropAll (8543-8544).
+    /// </summary>
+    [Test]
+    public void APlainUnloadStopsTheContentAndKeepsTheStageListenersAndTimers()
+    {
+        var (rt, p) = Empty();
+        Runtime.Current = rt;
+        Assert.That(p.Start(), Is.True);
+        int frames = 0, ticks = 0, own = 0;
+        p.Root.addEventListener("enterFrame", new AsPlainFunction(rt, new NativeMethod("f", (s, a) => { frames++; return Rt.Undef; })));
+        Counting(rt, MovieTimerClass(rt, "t"), () => ticks++);
+        p.Stage.addEventListener("ms2Probe", StageListener(rt, MovieTimerClass(rt, "t").Construct(10.0, 0), () => own++));
+        for (int i = 0; i < 4; i++) p.Tick();
+        Assert.That(frames * ticks, Is.GreaterThan(0));
+        p.HostLoader.unload();
+        int f = frames, t = ticks;
+        for (int i = 0; i < 4; i++) p.Tick();
+        p.Stage.dispatchEvent((AsEvent)rt.GetClass("flash.events.Event").Construct("ms2Probe"));
+        Assert.That(frames, Is.EqualTo(f), "no enterFrame of the unloaded movie");
+        Assert.That(ticks, Is.GreaterThan(t), "the movie's Timer keeps running");
+        Assert.That(own, Is.EqualTo(1), "the stage keeps the movie's listener");
+    }
+
     [Test]
     public void SetChildIndexIgnoresANonChildAndAnIndexPastTheEnd()
     {
