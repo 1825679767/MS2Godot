@@ -33,7 +33,7 @@ public sealed partial class ProfileImageService : Node
     /// <summary>The UGC blueprint icon folder (Custom/Download/Blueprint, FUN_141027d30(0xd1)).</summary>
     public const string BlueprintIconDir = "user://ugc/blueprint/";
 
-    /// <summary>The UGC item folder (Custom/Download/Item, FUN_141027d30(2)): the cube looks (<see cref="CubeLooks"/>).</summary>
+    /// <summary>The UGC item folder (Custom/Download/Item, FUN_141027d30(2/7)): the cube and mount looks (<see cref="CubeLooks"/>).</summary>
     public const string ItemDir = "user://ugc/item/";
 
     /// <summary>The field banner picture folder (GetDownloadFilePath(3): .\Custom\Download, FUN_141027d30(3), ugcimagepath.cpp:271;
@@ -81,7 +81,8 @@ public sealed partial class ProfileImageService : Node
     /// <summary>The run's Meret Market UGC product icon downloads (CUgcManager::FUN_1418841f0 / FUN_141885d20, kinds 0xc9 / 0xd1).</summary>
     public static UgcProductIcons ProductIcons => productIcons ??= NewProductIcons();
 
-    /// <summary>The run's cube look loads (CUgcDownloadCube, type 2); the host is the profile pictures' (one DAT_143accfc0).</summary>
+    /// <summary>The run's item look loads (CUgcDownloadCube type 2 and CUgcDownloadRidee type 7, sharing Custom/Download/Item);
+    /// the host is the profile pictures' (one DAT_143accfc0).</summary>
     public static CubeLooks Looks => looks ??= NewLooks();
 
     static CubeLooks NewLooks()
@@ -91,7 +92,7 @@ public sealed partial class ProfileImageService : Node
         {
             if (instance == null) { Looks.Downloaded(key, false); return; }
             if (local) instance.LoadLook(key, name);
-            else instance.Fetch(Looks.Host, ItemDir, key, url, name, lookTextures, ok => Looks.Downloaded(key, ok), look: true);
+            else instance.Fetch(Looks.Host, ItemDir, key, url, name, lookTextures, ok => Looks.Downloaded(key, ok), group: instance.lookGroup, look: true);
         };
         return cl;
     }
@@ -221,6 +222,15 @@ public sealed partial class ProfileImageService : Node
         blueprintIconTextures.Clear();
     }
 
+    /// <summary>Cancels in-flight UGC item look downloads (cubes and mounts), clears pending state, and disposes cached
+    /// look GPU textures (logout / server switch / quit).</summary>
+    public static void ReleaseLooks()
+    {
+        instance?.Cancel(instance.lookGroup);
+        looks?.Clear();
+        lookTextures.Clear();
+    }
+
     /// <summary>No decode is waiting at the start: processing runs only while one is (<see cref="Fetch"/> turns it on).</summary>
     public override void _Ready() => SetProcess(false);
 
@@ -237,6 +247,7 @@ public sealed partial class ProfileImageService : Node
         CancelAllDownloads();
         ReleaseProductIcons();
         ReleaseFieldBanners();
+        ReleaseLooks();
         lock (EngineCalls.Gate)
         {
             dropped = true;
@@ -269,6 +280,7 @@ public sealed partial class ProfileImageService : Node
 
     readonly DownloadGroup productIconGroup = new();
     readonly DownloadGroup fieldBannerGroup = new();
+    readonly DownloadGroup lookGroup = new();
 
     void CancelProductIconDownloads() => Cancel(productIconGroup);
 
@@ -291,6 +303,7 @@ public sealed partial class ProfileImageService : Node
     {
         productIconGroup.Forget();
         fieldBannerGroup.Forget();
+        lookGroup.Forget();
         foreach (var h in downloadRequests)
             if (IsInstanceValid(h)) { h.CancelRequest(); h.QueueFree(); }
         downloadRequests.Clear();
@@ -636,9 +649,11 @@ public sealed partial class ProfileImageService : Node
     {
         string g = Ms2.Ui.UgcPaths.SafeFileName(name) ? UnderUgc(ItemDir + name) : null;
         if (g == null) { Looks.Downloaded(key, false); return; }
+        int gen = lookGroup.Gen;
         var into = new Decoded();
         decoding.Add((DecodeLook(g, into), into, img =>
         {
+            if (gen != lookGroup.Gen) { img?.Dispose(); return; }
             bool ok = img != null;
             if (ok) lookTextures.Set(name, ImageTexture.CreateFromImage(img));
             else if (FileAccess.FileExists(ItemDir + name)) DirAccess.RemoveAbsolute(ItemDir + name);

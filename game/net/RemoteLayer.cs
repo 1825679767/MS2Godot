@@ -117,6 +117,9 @@ public sealed partial class RemoteLayer : Node3D
         public RemotePc Ridee;
         /// <summary>The mount's object id, its ride action's (spAction-&gt;m_n20, pcbase.cpp:3308; Ridee SetObjectId ridee.cpp:426).</summary>
         public int RideeObjectId;
+        /// <summary>Type-1 RideOnActionUseItem UGC look key and cubeTextureName mesh (PCBase m_spB18, RideeItemInfo;
+        /// Ridee::FUN_1417072b0, ridee.cpp:1050-1064; CUgcManager::FUN_141887810, ugcmanager_4.cpp:2244-2274).</summary>
+        public string RideLookKey, RideLookMesh;
         /// <summary>The last record whose reaction pushed this PC out of the grab state (bPush, PcHitFeedback.GrabPush), for
         /// its hit sound (PlayRecordSounds); default once played.</summary>
         public Ms2.Ui.Skills.CombatVoice.RecordKey GrabPushRecord;

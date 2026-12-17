@@ -172,6 +172,7 @@ public partial class LiveSession
                 // A react ride-off reads null (no case 20 in ReadRideOffAction, rideonaction.cpp:159), so it is a plain ride off.
                 bool wasRiding = player.Mount != null;
                 OwnRideAction = null;   // PCBase::vfunc_121's SetRideOnAction(0), ridden or not (pcbase.cpp:3353, :3406)
+                ClearOwnRideLook();
                 ReleasePc.Clear();
                 OwnSkillSetOff(player.Mount?.Data?.SkillSetId ?? 0);
                 string skillEffect = r.RideOff?.Type == RemoteLayer.UnRideSkillType ? player.Mount?.Data?.RideOffBySkillEffect : null;
@@ -206,11 +207,63 @@ public partial class LiveSession
     /// pcbase.cpp:3159-3168): set by the ride on, cleared by the ride off and with the own PC (<see cref="DropOwnPc"/>).</summary>
     public RideOnAction OwnRideAction { get; private set; }
 
+    // PCBase m_spB18 (RideeItemInfo): type-1 UGC mount look key and cubeTextureName mesh while riding
+    string ownRideLookKey, ownRideLookMesh;
+    bool ownRideLookHooked;
+
+    /// <summary>PCBase::FUN_1416766b0(0) (pcbase.cpp:3354, :3407): clears the own PC's kept RideeItemInfo look state.</summary>
+    void ClearOwnRideLook()
+    {
+        ownRideLookKey = null;
+        ownRideLookMesh = null;
+    }
+
+    /// <summary>Unsubscribes the static look-ready callback when the session leaves the tree.</summary>
+    void UnhookOwnRideLook()
+    {
+        if (!ownRideLookHooked) return;
+        ProfileImageService.Looks.Ready -= OnOwnRideLookReady;
+        ownRideLookHooked = false;
+    }
+
+    /// <summary>
+    /// PCBase::vfunc_120 (pcbase.cpp:3296-3301), Ridee::FUN_1417072b0 (@0x1417072b0, ridee.cpp:1050-1064) and
+    /// CUgcManager::FUN_141887810 (@0x141887810, ugcmanager_4.cpp:2244-2274): puts a type-1 ride item's UGC look
+    /// texture onto the own mount's cubeTextureName mesh, or starts a kind-7 download through
+    /// <see cref="ProfileImageService.Looks"/> when not yet cached. A missing or failed download keeps the base template texture.
+    /// </summary>
+    void ApplyOwnRideLook(RideOnAction a)
+    {
+        ClearOwnRideLook();
+        if (player?.Mount == null || CubeLooks.KeyOf(a) is not { } key) return;
+        string uccMesh = Ms2.Ui.GameTables.Shared(PackSet.Shared(Settings.DataDir), Ms2Godot.GameOptions.StringLanguage).Items.Get(a.ItemId)?.UccMesh;
+        if (string.IsNullOrEmpty(uccMesh)) return;
+        ownRideLookKey = key;
+        ownRideLookMesh = uccMesh;
+        if (!ownRideLookHooked)
+        {
+            ProfileImageService.Looks.Ready += OnOwnRideLookReady;
+            ownRideLookHooked = true;
+        }
+        var tex = ProfileImageService.LookTexture(CubeLooks.FileName(key));
+        if (tex != null) player.Mount.ApplyUgcLook(uccMesh, tex);
+        else ProfileImageService.Looks.Download(key, a.ObjectId);
+    }
+
+    // CUgcDownloadRidee::ProcessResult (@0x141872ac0, ugcmanager_2.cpp:1005-1022): apply once the kind-7 look is cached
+    void OnOwnRideLookReady(string key, System.Collections.Generic.IReadOnlyList<long> ids)
+    {
+        if (ownRideLookKey != key || string.IsNullOrEmpty(ownRideLookMesh) || player == null || !IsInstanceValid(player) || player.Mount == null)
+            return;
+        var tex = ProfileImageService.LookTexture(CubeLooks.FileName(key));
+        if (tex != null) player.Mount.ApplyUgcLook(ownRideLookMesh, tex);
+    }
+
     /// <summary>PCBase::vfunc_120 (pcbase.cpp:3289) and MyPC::vfunc_120 (mypc.cpp:3295) of the own pc.</summary>
     void OwnRideOn(RideOnAction a)
     {
         // SetRideOnAction(spAction) (pcbase.cpp:3303 unloaded, :3315 after the ridee was made): kept for UseRideeItem
-        if (fieldBuilder == null) { OwnRideAction = a; return; }
+        if (fieldBuilder == null) { ClearOwnRideLook(); OwnRideAction = a; return; }
         Mount m;
         // Ridee::FUN_1417043a0 (ridee.cpp:411) returns 0 for an unknown riding id: no ridee, no state change
         try { m = Mount.Load(PackSet.Shared(Settings.DataDir), fieldBuilder, a.RideId, Me?.User?.Gender ?? 1); }
@@ -218,6 +271,7 @@ public partial class LiveSession
         autoInteraction?.Cancel();   // PCBase::vfunc_120 enters StateRide (state change runs StateAutoInteraction::vfunc_5)
         player.RideOn(m);
         OwnRideAction = a;
+        ApplyOwnRideLook(a);
         if (remote != null) remote.OwnRideeObjectId = a.ObjectId;   // the ridee's id (pcbase.cpp:3308), a damage record's owner
         PlayOwnCommonEffect(RideOnEffectKey);
         OwnNoBoarding = a.Flag;           // PC::FUN_1416642c0(m_b28), pcbase.cpp:3341-3343
@@ -226,8 +280,7 @@ public partial class LiveSession
         // NotifyStatusChanged(0xc, 1) (mypc.cpp:3306-3317) are the HUD's (OwnRideChanged); its ClearRecords (:3298) is
         // Player.RideOn's (MountSyncBegin). CameraMgr::SetTarget(the ridee, 0) (pcbase.cpp:3322-3323) runs no mode
         // vfunc_24 without snap (camera.cpp:882-900), and the ridee is the rider's one body here, so the camera keeps its
-        // target. STILL-OPEN: a type 1 action's RideeItemInfo (pcbase.cpp:3296-3301), which only feeds the UGC mount look
-        // download (Ridee::FUN_1417072b0, ridee.cpp:1050-1062; CUgcManager::FUN_141887810, ugcmanager_4.cpp:2244-2256).
+        // target. A type-1 action's RideeItemInfo (pcbase.cpp:3296-3301) applies its UGC mount look via ApplyOwnRideLook.
         OwnRideChanged?.Invoke(m.Data.UiRow);
     }
 

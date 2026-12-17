@@ -88,6 +88,7 @@ public partial class LiveSession
             ProfileImageService.CancelRankings();
             ProfileImageService.ReleaseProductIcons();
             ProfileImageService.ReleaseFieldBanners();
+            ProfileImageService.ReleaseLooks();
             BannerImageService.ReleaseAll();
             AdBanners.Clear();
             BannerRegistry.Clear();
@@ -251,6 +252,7 @@ public partial class LiveSession
         r.Register(nameof(OneTimeEffectLog), () => OneTimeEffectLog.Clear());
         r.Register(nameof(OwnPassengers), () => OwnPassengers.Clear());
         r.Register(nameof(OwnRideAction), () => OwnRideAction = null);   // PCBase m_spB00 goes with the own pc
+        r.Register("ownRideLook", ClearOwnRideLook);   // PCBase m_spB18 (RideeItemInfo) goes with the own pc
         r.Register(nameof(ReleasePc), () => ReleasePc.Clear());          // ReleasePCAction m_n18 goes with MyPC
         r.Register(nameof(OwnBuffList), () => { OwnBuffList = null; LastOwnBuff = null; LastOwnStateCast = null; lastRemovedItem = null; });
         r.Register(nameof(PcHud), () => PcHud.Clear());
