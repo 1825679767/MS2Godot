@@ -94,10 +94,12 @@ public class GameOptionTests
         static KeyTable keyTable { get => keyTableBySet.Value; set => keyTableBySet.Value = value; }
         static readonly PerDataSet<KeyTable> keyTableBySet = new();
         public int Region => 0;
-        public GameOptionLocale.Row LocaleData =>
+        public GameOptionLocale.Row OverrideLocaleData;
+        public bool OverrideFileExists;
+        public GameOptionLocale.Row LocaleData => OverrideLocaleData ??
             GameOptionLocale.Parse(XDocument.Parse(System.Text.Encoding.UTF8.GetString(packs.Read("Xml", "table/gameoptionlocale.xml")).TrimStart('\ufeff'))).GetLocaleData(0, false);
         public int RunningVoice => 0;
-        public bool FileExists(string path) => false;
+        public bool FileExists(string path) => OverrideFileExists;
         public void TextNotice(string text) => Log.Add("text " + text);
         public void NextMessageBox() => Log.Add("next box");
         public void PageMessageBox(int id, string tag, OptionPage listener) => Log.Add($"pagebox {id:x} {tag}");
@@ -1268,7 +1270,12 @@ public class GameOptionTests
     public void GraphicsTabMonitorDropdownRendersAndSaves()
     {
         var store = new MonitorStore();
-        var (h, host) = Load(0, setup: x => x.Dialog.AddOwnPage(new ExperimentalOptionPage(store)));
+        var (h, host) = Load(0, setup: x =>
+        {
+            x.OverrideLocaleData = new GameOptionLocale.Row("NA", new[] { "EN", "KR" }, new[] { "NA" }, new[] { "EN", "KR" });
+            x.OverrideFileExists = true;
+            x.Dialog.AddOwnPage(new ExperimentalOptionPage(store));
+        });
         var option = h.Get(h.Entity, "m_option");
         h.Set(option, "selectedIndex", 1);   // Graphics tab
         h.Invoke(h.Entity, "onOption", (object)null);
@@ -1336,13 +1343,20 @@ public class GameOptionTests
     public void EveryOptionsTabDropdownDrawsAndHitsAboveAllRows()
     {
         var store = new MonitorStore();
-        var (h, host) = Load(0, setup: x => x.Dialog.AddOwnPage(new ExperimentalOptionPage(store)));
+        var (h, host) = Load(0, setup: x =>
+        {
+            x.OverrideLocaleData = new GameOptionLocale.Row("NA", new[] { "EN", "KR" }, new[] { "NA" }, new[] { "EN", "KR" });
+            x.OverrideFileExists = true;
+            x.Dialog.AddOwnPage(new ExperimentalOptionPage(store));
+        });
         var option = h.Get(h.Entity, "m_option");
         var tabs = (AsArray)h.Get(h.Entity, "m_tabInstance");
         var sb = h.Get(h.Entity, "m_scrollBar");
         int optionCount = Rt.ToInt32(h.Get(h.Get(option, "dataProvider"), "length"));
         int checkedDropdowns = 0;
         bool checkedFrameLimit = false;
+        bool checkedMonitorUp = false;
+        bool checkedShortTab = false;
         var checkedNames = new List<string>();
 
         for (int g = 0; g < tabs.Items.Count && g < optionCount; g++)
@@ -1436,6 +1450,43 @@ public class GameOptionTests
                         Assert.That(Rt.ToString(h.Get(dd, "menuDirection")), Is.EqualTo("down"),
                             "m_frameLimit scrolled into upper half of viewport opens downward over lower rows");
                     }
+                    else if (name == "m_monitor")
+                    {
+                        // Also verify m_monitor opens upward when scrolled into the lower half of the 524px viewport.
+                        if (!Rt.IsNullish(sb) && Rt.ToBoolean(h.Get(sb, "enabled")))
+                        {
+                            double ddY = Rt.ToNumber(h.Get(dd, "y"));
+                            double tabH = Rt.ToNumber(h.Get(tab, "height"));
+                            h.Set(sb, "position", 10000.0);
+                            double maxPos = Rt.ToNumber(h.Get(sb, "position"));
+                            double frac = Math.Clamp((ddY - 400.0) / Math.Max(1.0, tabH - 524.0), 0.0, 1.0);
+                            h.Set(sb, "position", Math.Round(frac * maxPos));
+                            for (int f = 0; f < 3; f++) h.Player.Tick();
+                        }
+                        h.Invoke(dd, "open");
+                        for (int f = 0; f < 2; f++) h.Player.Tick();
+                        Assert.That(Rt.ToString(h.Get(dd, "menuDirection")), Is.EqualTo("up"),
+                            "m_monitor in the lower half of scrolled Graphics tab opens upward inside the viewport");
+                        var upAni = h.Get(dd, "m_dropdownAni") as AsDisplayObject;
+                        int upTotal = Rt.ToInt32(h.Get(tab, "numChildren"));
+                        Assert.That(Rt.ToInt32(h.Invoke(tab, "getChildIndex", upAni)), Is.EqualTo(upTotal - 1),
+                            "m_monitor upward popup stays top child");
+                        var upList = h.Invoke(h.Get(upAni, "m_dummy"), "getChildAt", 0) as AsDisplayObject;
+                        int upPick = Rt.ToInt32(h.Get(dd, "selectedIndex")) == 0 ? 1 : 0;
+                        var upItem = h.Invoke(upList, "getRendererAt", upPick) as AsDisplayObject;
+                        var ub = upItem.GetBounds(null);
+                        h.Player.Click(ub.X + ub.W * 0.5, ub.Y + ub.H * 0.5);
+                        for (int f = 0; f < 2; f++) h.Player.Tick();
+                        Assert.That(Rt.ToInt32(h.Get(dd, "selectedIndex")), Is.EqualTo(upPick),
+                            "m_monitor upward popup click selects item cleanly");
+                        checkedMonitorUp = true;
+                    }
+                    else if (g == 4 && t == 0 && name == "m_languageSelect")
+                    {
+                        checkedShortTab = true;
+                        Assert.That(Rt.IsNullish(sb) || !Rt.ToBoolean(h.Get(sb, "enabled")), Is.True,
+                            "Language tab is non-scrollable (short tab coverage)");
+                    }
                     checkedNames.Add($"{g}:{t}/{name}");
                     checkedDropdowns++;
                 }
@@ -1444,8 +1495,48 @@ public class GameOptionTests
 
         TestContext.WriteLine($"checked {checkedDropdowns} dropdowns: {string.Join(", ", checkedNames)}");
         Assert.That(checkedFrameLimit, Is.True, "m_frameLimit dropdown must be covered by the sweep");
+        Assert.That(checkedMonitorUp, Is.True, "m_monitor bottom-of-tab upward menuDirection must be covered");
+        Assert.That(checkedShortTab, Is.True, "non-scrollable short tab dropdown (4:0/m_languageSelect) must be covered");
         Assert.That(checkedDropdowns, Is.GreaterThanOrEqualTo(10),
             $"swept all enabled dropdowns across every options tab (checked {checkedDropdowns})");
+
+        // Switch away to Camera (0:0) and re-open Graphics (1:0): tab re-open must keep dropdown raising idempotent.
+        h.Set(option, "selectedIndex", 0);
+        h.Invoke(h.Entity, "onOption", (object)null);
+        for (int f = 0; f < 3; f++) h.Player.Tick();
+        h.Set(option, "selectedIndex", 1);
+        h.Invoke(h.Entity, "onOption", (object)null);
+        for (int f = 0; f < 3; f++) h.Player.Tick();
+        var gfxTab = ((AsArray)tabs.Items[1]).Items[0] as AsDisplayObject;
+        Assert.That(gfxTab, Is.Not.Null);
+        var flReopen = h.Invoke(h.Entity, "getTabChild", "m_frameLimit", -1) as AsDisplayObject;
+        Assert.That(flReopen, Is.Not.Null);
+        if (!Rt.IsNullish(sb) && Rt.ToBoolean(h.Get(sb, "enabled")))
+        {
+            double ddY = Rt.ToNumber(h.Get(flReopen, "y"));
+            double tabH = Rt.ToNumber(h.Get(gfxTab, "height"));
+            h.Set(sb, "position", 10000.0);
+            double maxPos = Rt.ToNumber(h.Get(sb, "position"));
+            double frac = Math.Clamp((ddY - 140.0) / Math.Max(1.0, tabH - 524.0), 0.0, 1.0);
+            h.Set(sb, "position", Math.Round(frac * maxPos));
+            for (int f = 0; f < 3; f++) h.Player.Tick();
+        }
+        h.Invoke(flReopen, "open");
+        for (int f = 0; f < 2; f++) h.Player.Tick();
+        var flAni = h.Get(flReopen, "m_dropdownAni") as AsDisplayObject;
+        int gfxTotal = Rt.ToInt32(h.Get(gfxTab, "numChildren"));
+        Assert.That(Rt.ToInt32(h.Invoke(gfxTab, "getChildIndex", flAni)), Is.EqualTo(gfxTotal - 1),
+            "re-opened Graphics tab m_frameLimit m_dropdownAni must stay top child");
+        Assert.That(Rt.ToString(h.Get(flReopen, "menuDirection")), Is.EqualTo("down"),
+            "re-opened Graphics tab m_frameLimit keeps scroll-relative down direction");
+        var flList = h.Invoke(h.Get(flAni, "m_dummy"), "getChildAt", 0) as AsDisplayObject;
+        int reopenPick = Rt.ToInt32(h.Get(flReopen, "selectedIndex")) == 0 ? 1 : 0;
+        var reopenItem = h.Invoke(flList, "getRendererAt", reopenPick) as AsDisplayObject;
+        var rb = reopenItem.GetBounds(null);
+        h.Player.Click(rb.X + rb.W * 0.5, rb.Y + rb.H * 0.5);
+        for (int f = 0; f < 2; f++) h.Player.Tick();
+        Assert.That(Rt.ToInt32(h.Get(flReopen, "selectedIndex")), Is.EqualTo(reopenPick),
+            "re-opened Graphics tab m_frameLimit click must still select item cleanly");
     }
 
     static string FindRepoRoot()
