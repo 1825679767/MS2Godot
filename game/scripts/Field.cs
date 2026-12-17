@@ -1710,7 +1710,12 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         if (CameraTarget is not { } p) return;   // vfunc_8 stops without a target: the camera holds where it is
         var ms2yaw = Mathf.DegToRad(cam.HAngleDeg + 180f) + camYaw;
         CameraYaw = ms2yaw;
+        // the mount_glide_camera option (not in the original): framed in Show, the follow mode's passes only (home also shows)
+        if (Settings.MountGlideCamera) mountGlide.Step(player.Mount?.Data?.Height ?? 0f, player.IsGliding, (float)dt);
+        else mountGlide.Reset();
+        followPass = true;
         zoom.Update(new System.Numerics.Vector3(p.X, p.Y, p.Z), ms2yaw, (float)dt, ZoomAxis(), this);
+        followPass = false;
         zoomInput = 0;
         SetFogBias(zoom.Distance);
         Shake();
@@ -2018,6 +2023,12 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             if (!homeCameraOn) followCameraEuler = euler;
             if (!eulerLogged) { eulerLogged = true; GD.Print($"field: camera hAngle {cam.HAngleDeg} vAngle {cam.VAngleDeg} eye {e} look {look} -> CameraEuler ({ex:F2}, {ey:F2}, {ez:F2})"); }
         }
+        if (followPass && !mountGlide.Idle)
+        {   // the mount_glide_camera option: drawn only; the facing and the sync record above keep the placed camera
+            mountGlide.Apply(at, placed - at, zoom.FarthestZoom, out var fl, out var fe);
+            look = new Vector3(fl.X, fl.Y, fl.Z);
+            e = new Vector3(fe.X, fe.Y, fe.Z);
+        }
         var ideal = Transform3D.Identity.LookingAt(look - e, up);
         ideal.Origin = e;
         var eased = EaseCamera(ideal, dt);
@@ -2031,6 +2042,13 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     // the smooth_camera_cuts option (not in the original): the camera shown before a cut back to the follow camera, and the
     // seconds since it
     bool cutting;
+
+    /// <summary>The mount_glide_camera option's framing (not in the original), and whether the follow mode's passes run now.</summary>
+    readonly Ms2.Ui.MountGlideFraming mountGlide = new();
+    bool followPass;
+
+    /// <summary>The follow camera's framing by the mount_glide_camera option (scene checks read it).</summary>
+    public Ms2.Ui.MountGlideFraming MountGlide => mountGlide;
     float cutElapsed;
     Transform3D cutFrom;
 

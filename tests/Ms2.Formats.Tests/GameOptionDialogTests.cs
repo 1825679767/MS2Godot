@@ -272,7 +272,7 @@ public class GameOptionDialogTests
                     or "bg_frame_limit_on"
                     or "tts" or "tts_notices" or "tts_chat" or "readable_font" or "reduce_flashing"
                     or "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file"
-                    or "screenshot_png" or "original_hit_shake" or "quick_prop_fade" or "smooth_camera_switch" or "smooth_camera_cuts" or "instant_hit_feedback" or "buff_expiring_pulse" or "damage_number_spread"
+                    or "screenshot_png" or "original_hit_shake" or "quick_prop_fade" or "smooth_camera_switch" or "smooth_camera_cuts" or "mount_glide_camera" or "instant_hit_feedback" or "buff_expiring_pulse" or "damage_number_spread"
                     or "aoe_telegraph_projection"
                     or CombatOptions.QuickslotUnusableCuesKey or CombatOptions.InactiveBarCooldownsKey
                     or "discord_presence" or "discord_hide_map" => "Applies at once.",
@@ -643,6 +643,27 @@ public class GameOptionDialogTests
         d.ResetPages(1);
         d.Call("OnSave");
         Assert.That(store.Saves, Is.EquivalentTo(new[] { "smooth_camera_switch=True", "smooth_camera_cuts=False" }));
+    }
+
+    [Test]
+    public void CameraTabIncludesMountGlideCameraDefaultOff()
+    {
+        var store = new Store();
+        var (d, h, _, _) = OpenWithOwn(13, store);
+        var page = d.ExtrasOf(OwnOptionTab.Camera);
+        d.Call("OnOpenTab", 1);
+        d.Call("OnTabInit", 1);
+        var camera = ExperimentalOptionPage.Sections.Single(s => s.Header == "Camera");
+        Assert.That(camera.Options.Any(o => o.Key == "mount_glide_camera"), Is.True);
+        Assert.That(page.Value("mount_glide_camera"), Is.False, "default off = the original's framing on mounts and glides");
+        Assert.That(h.T.Selected["m_mountGlideCamera"], Is.False);
+        h.T.Selected["m_mountGlideCamera"] = true;
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EqualTo(new[] { "mount_glide_camera=True" }));
+        store.Saves.Clear();
+        d.ResetPages(1);
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EqualTo(new[] { "mount_glide_camera=False" }));
     }
 
     [Test]
@@ -2274,6 +2295,7 @@ public class GameOptionDialogTests
             ["quick_prop_fade"] = OwnOptionTab.Camera,
             ["smooth_camera_switch"] = OwnOptionTab.Camera,
             ["smooth_camera_cuts"] = OwnOptionTab.Camera,
+            ["mount_glide_camera"] = OwnOptionTab.Camera,
             // Interface
             ["ui_scale"] = OwnOptionTab.Interface,
             ["hud_max_aspect"] = OwnOptionTab.Interface,

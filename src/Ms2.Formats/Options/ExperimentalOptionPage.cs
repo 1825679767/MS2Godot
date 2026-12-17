@@ -844,6 +844,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 "Scene cameras stop flickering at their edge and boss framing blends; off = original. Applies at once.", def: true),
             B("smooth_camera_cuts", "m_smoothCameraCuts", "Ease out of scene cameras",
                 "Scene and reset cameras glide back behind you in 0.3 s instead of cutting. Applies at once."),
+            B("mount_glide_camera", "m_mountGlideCamera", "Mount and glide framing",
+                "The camera pulls back a little on tall mounts and while gliding; off = original. Applies at once."),
         }),
 
         // ---- Interface (InterfaceOptionPage) ----

@@ -1497,6 +1497,16 @@ public static class Settings
     }
     static bool? smoothCameraCuts;
 
+    /// <summary>The follow camera frames a tall mount and a glide (MountGlideFraming): a little farther back, the look point
+    /// raised on a tall mount and the view a little steeper on a glide, never past the farthest manual zoom. Off by
+    /// default (the original's framing). [camera] mount_glide_camera.</summary>
+    public static bool MountGlideCamera
+    {
+        get => mountGlideCamera ??= CfgBool("camera", "mount_glide_camera", false);
+        set => mountGlideCamera = value;
+    }
+    static bool? mountGlideCamera;
+
     // ---- [combat] quality-of-life options (saved in user://settings.cfg, live on next frame) ------------------------
 
     /// <summary>When true, hit NPCs use the original per-frame random jitter (CNpcVibrate::Update @0x14108e300); false

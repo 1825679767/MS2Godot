@@ -46,7 +46,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
     {
         "streamer_mode" => "privacy",
         "update_check" => "updates",
-        "quick_prop_fade" or "smooth_camera_switch" or "smooth_camera_cuts" => "camera",
+        "quick_prop_fade" or "smooth_camera_switch" or "smooth_camera_cuts" or "mount_glide_camera" => "camera",
         var k when k.StartsWith("alert_", StringComparison.Ordinal) => "alerts",
         _ => "render",
     };
@@ -97,6 +97,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "quick_prop_fade" => Settings.QuickPropFade,
         "smooth_camera_switch" => Settings.SmoothCameraSwitch,
         "smooth_camera_cuts" => Settings.SmoothCameraCuts,
+        "mount_glide_camera" => Settings.MountGlideCamera,
         _ => throw new ArgumentException("no experimental option " + key),
     };
 
@@ -185,6 +186,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "quick_prop_fade": Settings.QuickPropFade = on; break;
             case "smooth_camera_switch": Settings.SmoothCameraSwitch = on; break;
             case "smooth_camera_cuts": Settings.SmoothCameraCuts = on; break;
+            case "mount_glide_camera": Settings.MountGlideCamera = on; break;
         }
     }
 
