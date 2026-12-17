@@ -76,6 +76,7 @@ public static class WornEquips
         if (item == null) return false;
         int itemLayer = Layer(item, wornLayer);
         int lookupLayer = kind == 0 ? itemLayer : kind;
+        if ((uint)lookupLayer >= 6) return false;
         var targetSlot = (EquipSlot)p.Slot;
         var oldSlot = item.Slot;
         var targetList = lookupLayer == 2 ? outfit : gear;

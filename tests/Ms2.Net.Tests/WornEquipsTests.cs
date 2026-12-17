@@ -206,4 +206,16 @@ public class WornEquipsTests {
         Assert.That(WornEquips.MoveWorn(ref gear, ref outfit, new ItemPutOnOrOff.MoveWorn(1, 10, (byte)EquipSlot.LH, 3), DataLayer), Is.False);
         Assert.That(gear.Single(e => e.Uid == 10).Slot, Is.EqualTo(EquipSlot.RH));
     }
+
+    [Test] public void MoveWornRejectsOutOfRangeLookupLayer() {
+        // CEquipmentSlot::m_items has 6 entries (0..5, equipment.cpp:390): kind 0 with an out-of-range Variant must return false
+        var hi = It(13100001, 40, EquipSlot.RH); hi.Variant = 6;
+        var neg = It(13100002, 41, EquipSlot.RH); neg.Variant = -2;
+        IReadOnlyList<EquipItem> gear = new List<EquipItem> { hi, neg };
+        IReadOnlyList<EquipItem> outfit = new List<EquipItem>();
+        Assert.That(WornEquips.MoveWorn(ref gear, ref outfit, new ItemPutOnOrOff.MoveWorn(1, 40, (byte)EquipSlot.LH, 0), DataLayer), Is.False);
+        Assert.That(WornEquips.MoveWorn(ref gear, ref outfit, new ItemPutOnOrOff.MoveWorn(1, 41, (byte)EquipSlot.LH, 0), DataLayer), Is.False);
+        Assert.That(gear.Single(e => e.Uid == 40).Slot, Is.EqualTo(EquipSlot.RH));
+        Assert.That(gear.Single(e => e.Uid == 41).Slot, Is.EqualTo(EquipSlot.RH));
+    }
 }
