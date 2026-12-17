@@ -132,7 +132,7 @@ public partial class LiveSession
         Action<string> shot, Action<string, bool> check)
     {
         Settings.VoidFallFade = on;
-        var layer = player.GetTree().Root.FindChild("VoidFallFade", true, false) as VoidFallFadeLayer;
+        var layer = VoidFallFadeLayer.Current;
         check($"{step}: the dip layer", layer != null);
         if (layer == null) return;
         // a point whose ray found no ground can still hold the body (a collider the ray misses): when the body stands there
