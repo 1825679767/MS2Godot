@@ -62,7 +62,7 @@ public sealed class FurnishingStock
     public int StorageCount => storage.Count;
     public int StockCount => stock.Count;
 
-    /// <summary>Clears both furnishing storage and stocked UGC items (used on disconnect / return to login).</summary>
+    /// <summary>Clears both furnishing storage and stocked UGC items (used on disconnect / return to login / ServerEnter).</summary>
     public void Clear() { storage.Clear(); stock.Clear(); }
 
     /// <summary>OnFurnishingStorage (scenestategame.cpp:2734-2815): 1 clears, 3 adds a stack whose item the data knows (an

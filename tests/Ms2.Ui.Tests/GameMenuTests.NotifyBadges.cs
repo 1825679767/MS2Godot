@@ -167,9 +167,9 @@ public partial class GameMenuTests
 
     /// <summary>
     /// Whole-list sweep over every HUD menu icon and sub-menu entry that has a notification count in UIGameMenuDialog
-    /// (all 22 FUN_141938ae0 dialog ids + menu 0x16 home + menu 0x24 adventure bar) on KMS and GMS2 data: every entry
-    /// listed in table/gamemenu.xml updates its top button count (and sub-menu child count when nested) and clears to 0.
-    /// Unhandled dialog ids (such as 0x4f1c) return early without invoking NotifyCount or setNotifyCount.
+    /// (all 23 FUN_141938ae0 dialog ids across 22 menu entries + menu 0x16 home + menu 0x24 adventure bar) on KMS and GMS2
+    /// data: every entry listed in table/gamemenu.xml updates its top button count (and sub-menu child count when nested)
+    /// and clears to 0. Unhandled dialog ids (such as 0x4f1c) return early without invoking NotifyCount or setNotifyCount.
     /// </summary>
     [Test]
     [GameData]
@@ -182,7 +182,7 @@ public partial class GameMenuTests
         c.RefreshMenu();
         c.RefreshMenu();   // second refresh matches order so setNotifyNew does not shadow m_notifyCount in updateNotifyVisibility
 
-        // All 22 dialog ids in UIGameMenuDialog::FUN_141938ae0 (uigamemenudialog.cpp:1321-1396)
+        // All 23 dialog ids (22 menu entries) in UIGameMenuDialog::FUN_141938ae0 (uigamemenudialog.cpp:1321-1396)
         int[] uiIds =
         {
             0x4e2d, 0x4e49, 0x4e4d, 0x4e73, 0x4f2d, 0x4efa, 0x4f53, 0x4f1e, 0x4f18, 0x4f0c,
@@ -312,7 +312,7 @@ public partial class GameMenuTests
     [GameData]
     public void InventoryNewItemCountDrivesCharacterGroupBadgeAndClearsOnClose()
     {
-        var bag = new ItemBook();
+        var bag = new ItemBook { TabOf = _ => 1 };
         bag.Apply(new ItemMessage.Add(new EquipItem { Id = 20000001, Uid = 10, Amount = 1, InventorySlot = 0 }));
         bag.Apply(new ItemMessage.Add(new EquipItem { Id = 20000002, Uid = 11, Amount = 1, InventorySlot = 1 }));
         Assert.That(bag.NewCount(), Is.EqualTo(0));
@@ -436,10 +436,273 @@ public partial class GameMenuTests
         Assert.That(calls, Is.EqualTo(0), "unhandled dialog ids must not query NotifyCount");
     }
 
+    /// <summary>
+    /// UIGameMenuDialog::FUN_14193b320 (uigamemenudialog.cpp:795, 1753-1757): GameEventUserValueManager type 0x69
+    /// dispatches OnAttendUserValueChanged, refreshing both attendance (0x4eb8) and cash attendance (0x4eb9) counts.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void AttendUserValueType69RefreshesAttendAndCashAttendBadges()
+    {
+        var model = NewModel();
+        model.HasLocalPlayer = true;
+        var (h, c) = Load(model, enabledBy: _ => true);
+        c.FilterPasses = _ => true;
+        c.OnFieldUnloaded();
+        c.RefreshMenu();
+
+        var asked = new List<int>();
+        int attendCount = 2, cashAttendCount = 1;
+        c.NotifyCount = id =>
+        {
+            asked.Add(id);
+            return id switch { 0x4eb8 => attendCount, 0x4eb9 => cashAttendCount, _ => 0 };
+        };
+
+        var values = new GameEventUserValues(() => 100);
+        Action<GameEventVariable> listener = _ => c.OnAttendUserValueChanged();
+        values.RegisterListener(0x69, listener);
+        values.Apply(new GameEventUserValueMessage(1, 1, new[] { new GameEventVariable(0x69, 10, "1", 500) }));
+        Assert.That(asked, Is.EqualTo(new[] { 0x4eb8, 0x4eb9 }));
+
+        if (c.Table.FindIdByUiId(0x4eb8) is > 0 and var mAttend && c.Listed.Contains(mAttend))
+            Assert.That(ButtonNotifyCount(h, TopButton(h, c, mAttend)).Count, Is.GreaterThanOrEqualTo(2));
+        if (c.Table.FindIdByUiId(0x4eb9) is > 0 and var mCash && c.Listed.Contains(mCash))
+            Assert.That(ButtonNotifyCount(h, TopButton(h, c, mCash)).Count, Is.GreaterThanOrEqualTo(1));
+
+        // Claiming clears both counts on the next type-0x69 update; unregistered listener stops firing.
+        asked.Clear();
+        attendCount = 0; cashAttendCount = 0;
+        values.Apply(new GameEventUserValueMessage(1, 1, new[] { new GameEventVariable(0x69, 10, "0", 500) }));
+        Assert.That(asked, Is.EqualTo(new[] { 0x4eb8, 0x4eb9 }));
+        values.UnregisterListener(0x69, listener);
+        asked.Clear();
+        values.Apply(new GameEventUserValueMessage(1, 1, new[] { new GameEventVariable(0x69, 10, "2", 500) }));
+        Assert.That(asked, Is.Empty);
+    }
+
+    /// <summary>
+    /// UIGameMenuDialog::vfunc_67 (uigamemenudialog.cpp:831-832) + FUN_14092f420 (unit_14092f420_accountsessionstate.cpp:300-301):
+    /// FurnishingStock.Clear drops storage and stock so BonusInteriorPoints resets to 0; OnFieldUnloaded clears m_order
+    /// and m_enabled so the next field's RefreshMenu updates badges without raising spurious setNotifyNew marks.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void FieldUnloadAndFurnishingClearResetBadgesWithoutSpuriousNew()
+    {
+        var model = NewModel();
+        model.HasLocalPlayer = true;
+        var housing = model.Tables.Housing;
+        var interiors = model.Tables.CubeInteriors;
+        int sampleItemId = 0;
+        uint need = 0;
+        foreach (int cat in interiors.BonusCategories)
+        {
+            if (interiors.Bonus(cat) is not { Count: > 0, Point: > 0 } b) continue;
+            var item = housing.Rows.FirstOrDefault(r => r.CategoryIndex == cat);
+            if (item == null) continue;
+            sampleItemId = item.ItemId; need = b.Count; break;
+        }
+        Assert.That(sampleItemId, Is.GreaterThan(0));
+
+        var stock = new FurnishingStock();
+        for (uint i = 0; i < need; i++)
+            stock.Apply(new FurnishingInventory(1, sampleItemId, 500 + i, 0, false, null, 0));
+        stock.Apply(new FurnishingStorage(3, 1, sampleItemId, 900, 1, 0, new EquipItem { Id = sampleItemId, Uid = 900, Amount = 1 }, 1));
+        Assert.That(stock.BonusInteriorPoints(housing, interiors), Is.GreaterThan(0UL));
+        Assert.That(stock.StorageCount, Is.EqualTo(1));
+
+        stock.Clear();
+        Assert.That(stock.StockCount, Is.EqualTo(0));
+        Assert.That(stock.StorageCount, Is.EqualTo(0));
+        Assert.That(stock.BonusInteriorPoints(housing, interiors), Is.EqualTo(0UL));
+
+        bool allowFiltered = false;
+        int homeCount = 1;
+        var (h, c) = Load(model);
+        c.FilterPasses = _ => allowFiltered;
+        c.HomeNotifyCount = () => homeCount;
+        c.RefreshMenu();
+
+        // Simulate field unload -> field reload with changed filter and cleared home count.
+        c.OnFieldUnloaded();
+        Assert.That(c.Listed, Is.Empty);
+        allowFiltered = true;
+        homeCount = 0;
+        c.RefreshMenu();
+
+        var homeBtn = TopButton(h, c, 0x16);
+        Assert.That(ButtonNotifyCount(h, homeBtn).Count, Is.EqualTo(0));
+        // None of the newly listed items should have m_notifyNew visible after OnFieldUnloaded.
+        foreach (int id in c.Listed)
+        {
+            if (c.Table.IsChild(id)) continue;
+            var btn = TopButton(h, c, id);
+            if (btn == null) continue;
+            var nn = h.Get(btn, "m_notifyNew");
+            if (!Rt.IsNullish(nn))
+                Assert.That(Rt.ToBoolean(h.Get(nn, "visible")), Is.False, $"top menu {id} has no spurious notifyNew after field unload");
+        }
+    }
+
+    /// <summary>
+    /// UIGameMenuDialog::vfunc_dl_1 / vfunc_dl_2 / SetMenuButtonFocused (@0x14193ac40, uigamemenudialog.cpp:943-953, 1685-1698):
+    /// opening a top-level menu dialog focuses and selects its m_button; closing clears focus/selection and refreshes
+    /// its notify count (e.g. clearing 0x4f0c to 0).
+    /// </summary>
+    [Test]
+    [GameData]
+    public void DialogOpenAndCloseToggleTopButtonFocusAndRefreshNotifyCount()
+    {
+        var model = NewModel();
+        model.HasLocalPlayer = true;
+        var (h, c) = Load(model);
+
+        // Menu 7 (option, 0x4e21) is a top-level button in both KMS and GMS2 layouts.
+        var optionBtn = TopButton(h, c, 7);
+        Assert.That(optionBtn, Is.Not.Null, "option top-level button exists");
+        Assert.That(c.Table.IsChild(7), Is.False);
+
+        c.OnDialogOpened(0x4e21);
+        Assert.That(Rt.ToBoolean(h.Get(optionBtn, "selected")), Is.True);
+
+        c.OnDialogClosed(0x4e21);
+        Assert.That(Rt.ToBoolean(h.Get(optionBtn, "selected")), Is.False);
+
+        // With focusable enabled, SetMenuButtonFocused also drives UIComponent.focused (0 -> 1 -> 0).
+        h.Set(optionBtn, "focusable", true);
+        c.OnDialogOpened(0x4e21);
+        Assert.That((int)Rt.ToNumber(h.Get(optionBtn, "focused")), Is.EqualTo(1));
+        Assert.That(Rt.ToBoolean(h.Get(optionBtn, "selected")), Is.True);
+        c.OnDialogClosed(0x4e21);
+        Assert.That((int)Rt.ToNumber(h.Get(optionBtn, "focused")), Is.EqualTo(0));
+        Assert.That(Rt.ToBoolean(h.Get(optionBtn, "selected")), Is.False);
+
+        // Closing 0x4f0c (character ability) clears its badge to 0 (vfunc_dl_2 passes value 0).
+        c.UpdateNotifyCount(GameMenuController.CharacterAbilityUiId, 1);
+        var charBtn = TopButton(h, c, 20);
+        if (charBtn != null && c.Listed.Contains(20))
+        {
+            Assert.That(ButtonNotifyCount(h, charBtn).Count, Is.EqualTo(1));
+            c.OnDialogClosed(GameMenuController.CharacterAbilityUiId);
+            Assert.That(ButtonNotifyCount(h, charBtn).Count, Is.EqualTo(0));
+        }
+
+        // Unknown UI id safely no-ops.
+        Assert.DoesNotThrow(() => { c.OnDialogOpened(0x7fff); c.OnDialogClosed(0x7fff); });
+    }
+
+    /// <summary>
+    /// UIGameMenuDialog::FUN_141938100 (@0x141938100, uigamemenudialog.cpp:1179-1187): menu 0x2e (skyFortress) enable
+    /// state follows the current field and FUN_1409312f0 re-entry rule on RefreshMenu (:1512) and OnQuestRewarded (:1003).
+    /// </summary>
+    [Test]
+    [GameData]
+    public void SkyFortressMenuEnableFollowsFieldAndReEntryRules()
+    {
+        Assert.That(GameMenuGoto.SkyFortressMenuEnabled(fieldId: 2000001, targetField: 62000001, canLeaveHere: true), Is.True);
+        Assert.That(GameMenuGoto.SkyFortressMenuEnabled(fieldId: 62000001, targetField: 62000001, canLeaveHere: true), Is.False, "disabled on target map");
+        Assert.That(GameMenuGoto.SkyFortressMenuEnabled(fieldId: 2000001, targetField: 62000001, canLeaveHere: false), Is.False, "disabled outside 62000000 when cannot leave");
+        Assert.That(GameMenuGoto.SkyFortressMenuEnabled(fieldId: 62000000, targetField: 62000001, canLeaveHere: false), Is.True, "allowed inside 62000000 even when cannot leave");
+
+        var model = NewModel();
+        model.HasLocalPlayer = true;
+        bool skyEnabled = false;
+        int queried = 0;
+        var (h, c) = Load(model, enabledBy: _ => true);
+        c.FilterPasses = _ => true;
+        c.SkyFortressEnabled = () => { queried++; return skyEnabled; };
+        c.OnFieldUnloaded();
+        c.RefreshMenu();
+        Assert.That(queried, Is.EqualTo(1), "RefreshMenu runs UpdateSkyFortressMenu");
+
+        bool hasSky = c.Listed.Contains(0x2e);
+        if (hasSky)
+        {
+            var top = TopButton(h, c, 0x2e);
+            Assert.That(top, Is.Not.Null);
+        }
+
+        skyEnabled = true;
+        c.OnQuestRewarded(12345);
+        Assert.That(queried, Is.EqualTo(2), "OnQuestRewarded runs UpdateSkyFortressMenu");
+    }
+
+    /// <summary>
+    /// Removing/abandoning a completed type-3 quest drops CountCompletedLevelGuideQuests / CountCompletedDailyMissionQuests
+    /// to 0, and OnType3QuestChanged(complete: false, rewarded: true) recounts both 0x4efa and 0x4f53.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void RemovedType3QuestClearsLevelGuideAndDailyMissionCount()
+    {
+        var table = QuestTable.Load(Packs(), new[] { "en" }, LobbyFeatures.LocaleOf(Packs()), f => LobbyFeatures.IsEnabled(Packs(), f));
+        var dmQuest = table.CollectType3QuestsByGuideType(3).FirstOrDefault() ?? table.CollectType3QuestsByGuideType(4).FirstOrDefault()
+                      ?? table.CollectType3QuestsByGuideType(5).FirstOrDefault();
+        Assert.That(dmQuest, Is.Not.Null);
+
+        var state = new FakeQuestState();
+        state.Set(dmQuest.Id, state: 1, complete: true);
+        Assert.That(QuestCommon.CountCompletedDailyMissionQuests(table, state), Is.EqualTo(1));
+
+        var model = NewModel();
+        model.HasLocalPlayer = true;
+        var (h, c) = Load(model, enabledBy: _ => true);
+        c.NotifyCount = id => id switch
+        {
+            0x4efa => QuestCommon.CountCompletedLevelGuideQuests(table, state),
+            0x4f53 => QuestCommon.CountCompletedDailyMissionQuests(table, state),
+            _ => 0,
+        };
+        c.RefreshMenu();
+        var contentsBtn = TopButton(h, c, 43);
+        if (contentsBtn != null && c.Listed.Contains(43))
+            Assert.That(ButtonNotifyCount(h, contentsBtn).Count, Is.EqualTo(1));
+
+        // Quest removed from state (abandoned): Get(id) == null -> recount clears badge to 0.
+        state.Remove(dmQuest.Id);
+        Assert.That(QuestCommon.CountCompletedDailyMissionQuests(table, state), Is.EqualTo(0));
+        c.OnType3QuestChanged(complete: false, rewarded: true);
+        if (contentsBtn != null && c.Listed.Contains(43))
+            Assert.That(ButtonNotifyCount(h, contentsBtn).Count, Is.EqualTo(0));
+    }
+
+    /// <summary>
+    /// ItemMessage.Reset raises ItemBook.Changed(0) and drops NewCount to 0; an unguarded bag listener clears 0x4e2d.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void InventoryResetFiresZeroUidAndClearsNewItemCount()
+    {
+        var bag = new ItemBook { TabOf = _ => 1 };
+        var model = NewModel();
+        model.HasLocalPlayer = true;
+        var (h, c) = Load(model);
+        c.NotifyCount = id => id == 0x4e2d ? bag.NewCount() : 0;
+        var changedUids = new List<long>();
+        bag.Changed += uid =>
+        {
+            changedUids.Add(uid);
+            c.UpdateNotifyCount(0x4e2d);
+        };
+
+        bag.Apply(new ItemMessage.Add(new EquipItem { Id = 20000001, Uid = 77, Amount = 1, InventorySlot = 0 }));
+        bag.Apply(new ItemMessage.NotifyNew(77, 1, ""));
+        var charBtn = TopButton(h, c, 9);
+        Assert.That(ButtonNotifyCount(h, charBtn).Count, Is.EqualTo(1));
+
+        changedUids.Clear();
+        bag.Apply(new ItemMessage.Reset(1));
+        Assert.That(changedUids, Does.Contain(0L), "Reset fires Changed(0)");
+        Assert.That(bag.NewCount(), Is.EqualTo(0));
+        Assert.That(ButtonNotifyCount(h, charBtn).Count, Is.EqualTo(0), "unguarded bag listener clears 0x4e2d on Reset");
+    }
+
     sealed class FakeQuestState : IQuestState
     {
         readonly Dictionary<int, QuestRecord> map = new();
         public void Set(int id, int state, bool complete) => map[id] = new QuestRecord(id, state, 0, 0, 0, complete, false);
+        public void Remove(int id) => map.Remove(id);
         public IReadOnlyList<QuestRecord> Records => map.Values.ToList();
         public QuestRecord Get(int questId) => map.TryGetValue(questId, out var r) ? r : null;
         public bool CanStart(int questId) => false;

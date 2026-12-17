@@ -91,6 +91,16 @@ public static class GameMenuGoto
     /// <summary>The sky fortress map: CanEnterSkyFortress lets a player in it (62000000) go without the re-entry rule.</summary>
     public const int SkyFortressField = 62000000;
 
+    /// <summary>UIGameMenuDialog::FUN_141938100 (@0x141938100, uigamemenudialog.cpp:1179-1187): menu 0x2e (skyFortress) is
+    /// disabled in <paramref name="targetField"/> (FameContentsSkyFortressGotoMapID) and in any field other than
+    /// <see cref="SkyFortressField"/> where <paramref name="canLeaveHere"/> (FUN_1409312f0) is false.</summary>
+    public static bool SkyFortressMenuEnabled(int fieldId, int targetField, bool canLeaveHere)
+    {
+        if (fieldId == targetField) return false;
+        if (fieldId != SkyFortressField && !canLeaveHere) return false;
+        return true;
+    }
+
     /// <summary>FUN_14193dab0 (@0x14193dab0) through CQuestManager::SendQuestMode14 (@0x1416d0c10): the answer 0 checks the entry again (with notices) and sends Quest mode 0xe.</summary>
     public static QuestSkyFortressRequest SkyFortressAnswer(int answer, bool mayEnter) => answer == 0 && mayEnter ? new QuestSkyFortressRequest() : null;
 }
