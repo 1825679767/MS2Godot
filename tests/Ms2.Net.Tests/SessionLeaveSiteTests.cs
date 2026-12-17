@@ -106,7 +106,10 @@ public class SessionLeaveSiteTests
         foreach (var ev in new[] { "g.SessionEnded +=", "g.ReconnectGaveUp +=" })
             Assert.That(Block(attach, ev), Does.Not.Contain("game != g"), ev + " must not depend on game still being the transport");
         var quit = File.ReadAllText(Path.Combine(game, "net", "LiveSession.Quit.cs"));
-        Assert.That(Block(quit, "public void ReturnToLoginScene("), Does.Contain("gameGeneration++"));
+        Assert.That(Block(quit, "public void ReturnToLoginScene("), Does.Contain("ResetSessionCaches();"));
+        var reset = File.ReadAllText(Path.Combine(game, "net", "LiveSession.SessionReset.cs"));
+        Assert.That(Block(reset, "public void ResetSessionCaches()"), Does.Contain("EnsureSessionResets().ResetAll();"));
+        Assert.That(Block(reset, "r.Register(nameof(game),"), Does.Contain("gameGeneration++"));
         Assert.That(Block(quit, "void OnGameToLogin("), Does.Contain("gameGeneration++"));
         Assert.That(Block(File.ReadAllText(Path.Combine(game, "net", "LiveSession.Migration.cs")), "void OnGameToGame("), Does.Contain("gameGeneration++"));
         var live = File.ReadAllText(Path.Combine(game, "net", "LiveSession.cs"));
