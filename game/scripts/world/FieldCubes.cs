@@ -126,6 +126,25 @@ public sealed partial class FieldCubes : Node
         public bool ByProps;
     }
 
+    static readonly StringName CubeCanCastMeta = "ms2_cube_can_cast";
+
+    /// <summary>Updates shadow casting on all currently placed still cubes when the shadow level changes live.</summary>
+    public void ApplyShadowLevel(bool mapObjects)
+    {
+        fb.CastsShadows = mapObjects;
+        foreach (var p in placed.Values)
+        {
+            if (p.ByProps || p.Node == null || !GodotObject.IsInstanceValid(p.Node)) continue;
+            var setting = mapObjects && p.Entity != null && p.Entity.CastsShadow
+                ? GeometryInstance3D.ShadowCastingSetting.On
+                : GeometryInstance3D.ShadowCastingSetting.Off;
+            int count = p.Node.GetChildCount();
+            for (int i = 0; i < count; i++)
+                if (p.Node.GetChild(i) is MultiMeshInstance3D mm && mm.HasMeta(CubeCanCastMeta))
+                    mm.CastShadow = setting;
+        }
+    }
+
     // CCubeMotionManager's rotate map (CubeTurns), advanced in _Process; applyTurn is TurnAt, made once
     readonly CubeTurns turns = new();
     System.Func<int, float, bool> applyTurn;
@@ -524,8 +543,10 @@ public sealed partial class FieldCubes : Node
             InstanceRows.SetColor(mm, 0, color);
             // one copy: its box is the cube's own, so the colour draw casts the sun shadow itself (the static batches use
             // per-cell twins only because a MultiMesh is culled as a whole)
-            bool casts = shadows && !mesh.AlphaBlendOn && !mesh.NoShadow;
+            bool canCast = !mesh.AlphaBlendOn && !mesh.NoShadow;
+            bool casts = shadows && canCast;
             var colour = new MultiMeshInstance3D { Multimesh = mm, CastShadow = casts ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off };
+            if (canCast) colour.SetMeta(CubeCanCastMeta, true);
             node.AddChild(colour);
             fadeDraws?.Add(new FieldBuilder.FadeDraw { Mm = mm, Index = 0, Mesh = mesh, Parent = node });
             // a skinned mesh is drawn as its posed copy (FieldBuilder's model asset): the same name under the same node

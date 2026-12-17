@@ -35,9 +35,11 @@ public partial class RtSunShadow : Node
     public RtSunPass Pass { get; private set; }
     public Texture2Drd Visibility { get; } = new();
     readonly DirectionalLight3D sun;
-    readonly float far, fadeStart;
+    float far;
+    readonly float fadeStart;
     Rid shown;
     bool live;
+    bool enabled = true;
 
     public RtSunShadow() { }
 
@@ -56,7 +58,7 @@ public partial class RtSunShadow : Node
 
     public override void _Process(double delta)
     {
-        if (Pass == null) return;
+        if (Pass == null || !enabled) return;
         var vis = Pass.Visibility;
         if (vis.IsValid && vis != shown)
         {
@@ -76,10 +78,26 @@ public partial class RtSunShadow : Node
         Pass.SetSun(ToSun, Math.Min(far, zFar), fadeStart);
     }
 
+    /// <summary>Updates the traced shadow distance live when Experimental view_distance changes.</summary>
+    public void SetFar(float distance) => far = distance;
+
+    /// <summary>Enables or pauses the traced sun shadow live when the shadow option changes.</summary>
+    public void SetEnabled(bool on)
+    {
+        if (enabled == on) return;
+        enabled = on;
+        if (Pass != null) Pass.Enabled = on;
+        if (!on)
+        {
+            live = false;
+            RenderingServer.GlobalShaderParameterSet("ms2_sun_rt", 0f);
+        }
+    }
+
     /// <summary>The direction toward the sun (the light shines along its -Z).</summary>
     public Vector3 ToSun => sun != null && IsInstanceValid(sun) ? sun.GlobalBasis.Z.Normalized() : Vector3.Up;
 
-    /// <summary>The sun's shadow distance: the traced shadow fades out toward it like the map and stops there.</summary>
+    /// <summary>The sun's shadow distance.</summary>
     public float Far => far;
 
     /// <summary>Stops the shadow: field_lit reads the shadow map's term alone again and the pass frees its device objects.</summary>

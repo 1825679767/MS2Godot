@@ -144,8 +144,10 @@ public sealed class FieldProps
     public Node3D BuildSpawned(string llid, FieldEntity e)
     {
         if (e == null || llid == null || builtRoot == null || !GodotObject.IsInstanceValid(builtRoot) || !byLlid.TryGetValue(llid, out var m)) return null;
+        var list = new List<PropMesh>();
         var node = BuildOne(m.md, m.anim, FieldBuilder.ColorOf(e), e.Name ?? e.ModelName, e.CastsShadow && FieldShadows.MapObjects, true, false, 0, false,
-                            new List<PropMesh>());
+                            list);
+        meshesOf[e] = list;
         node.Transform = ModelBuilder.ToGodot(e.Transform);
         builtRoot.AddChild(node);
         var player = node.GetNode<AnimationPlayer>(PlayerPath);
@@ -245,6 +247,22 @@ public sealed class FieldProps
 
     /// <summary>Whether the entity's node is shown (as set, or as built: shown).</summary>
     public bool Shown(FieldEntity e) => e == null || !shown.TryGetValue(e, out bool s) || s;
+
+    /// <summary>Updates shadow casting on all built animated/spawned/placed props when the shadow level changes live.</summary>
+    public void ApplyShadowLevel(bool mapObjects)
+    {
+        foreach (var (e, list) in meshesOf)
+        {
+            bool entityCasts = mapObjects && e.CastsShadow;
+            for (int i = 0; i < list.Count; i++)
+            {
+                var pm = list[i];
+                if (pm.Node == null || !GodotObject.IsInstanceValid(pm.Node)) continue;
+                bool casts = entityCasts && !pm.Mesh.NoShadow && !pm.Mesh.Shimmer;
+                pm.Node.CastShadow = casts ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off;
+            }
+        }
+    }
 
     /// <summary>The entity's meshes once built, else none (world/FieldFade picks and fades them).</summary>
     public IReadOnlyList<PropMesh> MeshesOf(FieldEntity e) => e != null && meshesOf.TryGetValue(e, out var l) ? l : Array.Empty<PropMesh>();

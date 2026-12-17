@@ -249,6 +249,13 @@ public sealed class GameOptionHost : IGameOptionDialogHost
     /// <summary>CEffectService::FUN_1411a8880(step) (effectservice.cpp:2151-2155): the effect step, clamped to 1..3. The effects
     /// being made read it (<see cref="Ms2.Formats.World.EffectLod"/>), and a running one of duration 0 walks its Eff_LOD tags again.</summary>
     public void SetEffectStep(int step) => Ms2.Formats.World.EffectLod.Set(step);
+    /// <summary>Live shadow-level apply (CMainSystem::ApplyFrameLimit @0x141474450 -> SetFrameLimit @0x141610410 ->
+    /// FUN_141610490 @0x141610490): updates the active field's sun, map object, prop, cube and character shadows at once.</summary>
+    public void SetShadowLevel(GameOption.Graphic state, int level)
+    {
+        state.ShadowLevel = level;
+        Field.Active?.ApplyShadowLevel(level);
+    }
     /// <summary>FUN_14125e4b0: the world (root) viewport's multisampling at once (RendererSettings); the client's renderer
     /// takes it at its next start.</summary>
     public void SetMultisampling(GameOption.Graphic state, int fbMode) =>

@@ -1944,6 +1944,14 @@ public sealed partial class FieldBuilder
     /// <summary>Edge of a cell of the shadow casters (<see cref="AddShadowCells"/>), game units.</summary>
     const float ShadowCell = 3000f;
     public int ShadowCasters;
+    /// <summary>The per-cell shadow-only MultiMesh nodes built by <see cref="AddShadowCells"/>, toggled live when the
+    /// shadow option changes.</summary>
+    public readonly List<MultiMeshInstance3D> ShadowNodes = new();
+    /// <summary>Static caster group deferred when a field loads with <see cref="CastsShadows"/> off; built once on
+    /// demand if the player enables map-object shadows live without a field change.</summary>
+    public readonly record struct DeferredShadowGroup(Node Parent, string Name, Mesh Mesh, List<FieldEntity> Entities,
+        Transform3D Local, bool LampPart, bool OwnShadowFree);
+    public readonly List<DeferredShadowGroup> DeferredShadowGroups = new();
     /// <summary>The opaque static meshes' drawn groups (<see cref="AddDrawCells"/>).</summary>
     public int DrawCells;
     /// <summary>Triangles (mesh triangles times copies) from which <see cref="AddDrawCells"/> splits an opaque mesh's copies in
@@ -1990,22 +1998,29 @@ public sealed partial class FieldBuilder
         }
         Instances += ents.Count;
         if (!mesh.NoShadow && SkyCasters != null) SkyCasters.Add(mesh, ents, Affine(local), runtimeDrawn ??= RuntimeDrawn);
-        if (!mesh.NoShadow && (CastsShadows || RtCasters != null))
+        if (!mesh.NoShadow)
         {
-            if (RtCasters == null) AddShadowCells(parent, ents[0].ModelName, built, ents.Where(e => e.CastsShadow).ToList(), local, LampParts.Contains(mesh), OwnShadowFree.Contains(mesh));
+            bool lampPart = LampParts.Contains(mesh);
+            bool ownShadowFree = OwnShadowFree.Contains(mesh);
+            if (RtCasters == null)
+            {
+                if (CastsShadows) AddShadowCells(parent, ents[0].ModelName, built, ents.Where(e => e.CastsShadow).ToList(), local, lampPart, ownShadowFree);
+                else DeferShadowCells(parent, ents[0].ModelName, built, ents, local, lampPart, ownShadowFree);
+            }
             else if (RtSunTraced)
             {
                 // the static copies are traced; the map keeps the copies a runtime state hides or moves, and every copy of a
                 // mesh the trace does not take
                 var toMap = new List<FieldEntity>();
                 RtCasters.Add(mesh, ents, Affine(local), runtimeDrawn ??= RuntimeDrawn, toMap);
-                if (toMap.Count > 0 && CastsShadows) AddShadowCells(parent, ents[0].ModelName, built, toMap, local, LampParts.Contains(mesh), OwnShadowFree.Contains(mesh));
+                if (toMap.Count > 0 && CastsShadows) AddShadowCells(parent, ents[0].ModelName, built, toMap, local, lampPart, ownShadowFree);
             }
             else
             {
                 // the ambient occlusion alone traces them: the sun's map keeps every casting copy as without the option
                 RtCasters.Add(mesh, ents, Affine(local), runtimeDrawn ??= RuntimeDrawn);
-                if (CastsShadows) AddShadowCells(parent, ents[0].ModelName, built, ents.Where(e => e.CastsShadow).ToList(), local, LampParts.Contains(mesh), OwnShadowFree.Contains(mesh));
+                if (CastsShadows) AddShadowCells(parent, ents[0].ModelName, built, ents.Where(e => e.CastsShadow).ToList(), local, lampPart, ownShadowFree);
+                else DeferShadowCells(parent, ents[0].ModelName, built, ents, local, lampPart, ownShadowFree);
             }
         }
     }
@@ -2058,10 +2073,58 @@ public sealed partial class FieldBuilder
     static (int, int, int) CellKey(FieldEntity e) =>
         ((int)Math.Floor(e.Position.X / ShadowCell), (int)Math.Floor(e.Position.Y / ShadowCell), (int)Math.Floor(e.Position.Z / ShadowCell));
 
+    /// <summary>When a field loads with shadows off: runtime-drawn entities (triggers, cubes, breakables, interacts) build
+    /// hidden shadow cells now so their runtime draw lists stay wired; purely static entities defer until shadows turn on.</summary>
+    void DeferShadowCells(Node parent, string name, Mesh mesh, List<FieldEntity> ents, Transform3D local, bool lampPart, bool ownShadowFree)
+    {
+        List<FieldEntity> runtimeEnts = null, staticEnts = null;
+        for (int i = 0; i < ents.Count; i++)
+        {
+            var e = ents[i];
+            if (!e.CastsShadow) continue;
+            if (RuntimeDrawn(e)) (runtimeEnts ??= new()).Add(e);
+            else (staticEnts ??= new()).Add(e);
+        }
+        if (runtimeEnts != null) AddShadowCells(parent, name, mesh, runtimeEnts, local, lampPart, ownShadowFree, visible: false);
+        if (staticEnts != null) DeferredShadowGroups.Add(new DeferredShadowGroup(parent, name, mesh, staticEnts, local, lampPart, ownShadowFree));
+    }
+
+    /// <summary>Builds all deferred static shadow cells once when map-object shadows are turned on live after loading
+    /// with shadows off, appending the new nodes to <paramref name="shadowNodes"/> and clearing <paramref name="groups"/>.</summary>
+    public static int BuildDeferredShadowCells(List<DeferredShadowGroup> groups, List<MultiMeshInstance3D> shadowNodes)
+    {
+        if (groups == null || groups.Count == 0) return 0;
+        int built = 0;
+        for (int g = 0; g < groups.Count; g++)
+        {
+            var d = groups[g];
+            if (d.Parent == null || !GodotObject.IsInstanceValid(d.Parent)) continue;
+            var caster = ModelBuilder.FieldCaster(d.Mesh);
+            foreach (var cell in d.Entities.GroupBy(CellKey))
+            {
+                var list = cell.ToList();
+                var mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, Mesh = d.Mesh, InstanceCount = list.Count };
+                for (int i = 0; i < list.Count; i++)
+                {
+                    var xf = ModelBuilder.ToGodot(list[i].Transform) * d.Local;
+                    InstanceRows.SetTransform(mm, i, xf);
+                    InstanceRows.SetColor(mm, i, InstanceColor(list[i]));
+                }
+                var sn = new MultiMeshInstance3D { Name = d.Name + "_shadow", Multimesh = mm, Layers = d.OwnShadowFree ? 1u : LampShadows.StaticLayers, MaterialOverride = caster, CastShadow = GeometryInstance3D.ShadowCastingSetting.ShadowsOnly };
+                if (d.LampPart) sn.Set(ShadowRenderers, ShadowRasterizer);
+                d.Parent.AddChild(sn);
+                shadowNodes.Add(sn);
+                built++;
+            }
+        }
+        groups.Clear();
+        return built;
+    }
+
     /// <summary>The sun shadow casters of one mesh: per cell, the drawn mesh and material with the drawn transforms and
     /// instance colours, shadow only. The same triangles reach the shadow map as from the drawn MultiMesh, culled per cell.
     /// Only the copies whose FieldEntity.CastsShadow holds are passed (IsCastingShadow: grass, flowers, fences, water).</summary>
-    void AddShadowCells(Node parent, string name, Mesh mesh, List<FieldEntity> ents, Transform3D local, bool lampPart = false, bool ownShadowFree = false)
+    void AddShadowCells(Node parent, string name, Mesh mesh, List<FieldEntity> ents, Transform3D local, bool lampPart = false, bool ownShadowFree = false, bool visible = true)
     {
         // the drawn material in its form with no instance uniform (ModelBuilder.FieldCaster): a cell holds no block of the
         // instance uniform buffer (InstanceUniformCensus.BufferBlocks), of which the cells of a large field (82000000: about
@@ -2080,10 +2143,11 @@ public sealed partial class FieldBuilder
             }
             // the static batches' casters cast the raster's lamp shadows (LampShadows.StaticLayer) but a lamp's own model
             // (OwnShadowFree), whose shut-in its grid light holds
-            var sn = new MultiMeshInstance3D { Name = name + "_shadow", Multimesh = mm, Layers = ownShadowFree ? 1u : LampShadows.StaticLayers, MaterialOverride = caster, CastShadow = GeometryInstance3D.ShadowCastingSetting.ShadowsOnly };
+            var sn = new MultiMeshInstance3D { Name = name + "_shadow", Multimesh = mm, Layers = ownShadowFree ? 1u : LampShadows.StaticLayers, MaterialOverride = caster, CastShadow = GeometryInstance3D.ShadowCastingSetting.ShadowsOnly, Visible = visible };
             // a lamp's lit parts: the path tracer's lamp light is their sphere (NightLamps.Emitter), not shut in by them
             if (lampPart) sn.Set(ShadowRenderers, ShadowRasterizer);
             parent.AddChild(sn);
+            ShadowNodes.Add(sn);
             ShadowCasters++;
         }
     }

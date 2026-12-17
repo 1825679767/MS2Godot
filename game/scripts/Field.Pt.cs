@@ -133,8 +133,9 @@ void sky() {
         readonly bool oldFog;
         readonly Sky oldSky;
         readonly Color oldSunColour;
-        readonly bool oldSunShadow;
+        bool oldSunShadow;
         readonly float oldSunAngle;
+        public void SetRasterSunShadow(bool on) => oldSunShadow = on;
         readonly uint oldSunMask;
         ShaderMaterial sky;
         Node3D lights;
@@ -394,6 +395,8 @@ void sky() {
             {
                 f.sunLight.LightColor = oldSunColour;
                 f.sunLight.ShadowEnabled = oldSunShadow;
+                RenderingServer.GlobalShaderParameterSet("ms2_sun_shadow", oldSunShadow ? 1f : 0f);
+                if (oldSunShadow) f.RefitSunBlur();
                 f.skySight?.SetNight(f.dayNightOn ? f.dayNightState.Night : 0f);
                 f.sunLight.LightAngularDistance = oldSunAngle;
                 f.sunLight.LightCullMask = oldSunMask;

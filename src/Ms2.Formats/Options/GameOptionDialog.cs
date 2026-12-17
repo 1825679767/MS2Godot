@@ -264,6 +264,10 @@ public interface IGameOptionDialogHost
     void SetShimmer(GameOption.Graphic state, bool on);
     /// <summary>CEffectService::FUN_1411a8880(step).</summary>
     void SetEffectStep(int step);
+    /// <summary>Live shadow-level apply (CMainSystem::ApplyFrameLimit @0x141474450 / SetFrameLimit @0x141610410 /
+    /// FUN_141610490 @0x141610490): the client does not call this from FUN_14124ce20 so shadow changes only take effect
+    /// after a field change; our host updates the active field immediately.</summary>
+    void SetShadowLevel(GameOption.Graphic state, int level) { }
     /// <summary>FUN_14125e4b0(state, framebuffer mode) on a changed antialiasing index, the mode from
     /// <see cref="GraphicOptionTable.GetMultisampleValue"/>. The client's body is empty and its renderer takes the mode when it
     /// is created at the next start; the game applies it to the world viewport at once.</summary>
@@ -2309,13 +2313,13 @@ public sealed class GraphicOptionPage : OptionPage
 
     /// <summary>CGameOptionGraphicDefault::FUN_14124ce20 @0x14124ce20: carry out what changed against the stored option. A changed screen mode or row
     /// switches through FUN_14125e910 on the stored option and takes its size back. Multisampling and vsync call their
-    /// setters FUN_14125e4b0 / FUN_14125e5b0 and raise the notice 0x84e (gameoption.cpp:1329-1338). The client's setters
-    /// have empty bodies (gameoptionstruct.cpp:2112,2136), so the client applies both at its next start; the host applies
-    /// them at once.</summary>
+    /// setters FUN_14125e4b0 / FUN_14125e5b0 (gameoption.cpp:1329-1338). Intentional deviation from retail: in the client
+    /// those setters have empty bodies (gameoptionstruct.cpp:2112,2136) so it raises restart notice 0x84e (:1344) and does
+    /// not apply shadowLevel until the next field; our engine applies antialiasing, vsync and shadowLevel live, so none of
+    /// them raise 0x84e.</summary>
     public void ApplyChangedSettings()
     {
         var g = Global;
-        bool notify = false;
         if (State.ScreenMode != g.ScreenMode || State.ResolutionIndex != g.ResolutionIndex)
         {
             var req = Host.Modes.Switch(g, State.ScreenMode, State.ResolutionIndex, out _);
@@ -2327,18 +2331,12 @@ public sealed class GraphicOptionPage : OptionPage
         if (State.DisplayHdr != g.DisplayHdr) Host.SetHdr(State, State.DisplayHdr);
         if (State.DisplayShimmer != g.DisplayShimmer) Host.SetShimmer(State, State.DisplayShimmer);
         if (State.EffectStep != g.EffectStep) Host.SetEffectStep(State.EffectStep);
+        if (State.ShadowLevel != g.ShadowLevel) Host.SetShadowLevel(State, State.ShadowLevel);
         if (State.MultisamplingIndex != g.MultisamplingIndex)
-        {
             Host.SetMultisampling(State, GraphicOptionTable.GetMultisampleValue(State.MultisamplingIndex));
-            notify = true;
-        }
         if (State.Vsync != g.Vsync)
-        {
             Host.SetVsync(State, State.Vsync);
-            notify = true;
-        }
         Host.ShowFrameRate(State.ShowFrameRate);
-        if (notify) Host.Notice(0x84e);
     }
 
     /// <summary>@0x14124d6a0: apply, then the page state becomes the stored option (FUN_14125dff0 / FUN_14125ef60).

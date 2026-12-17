@@ -14,18 +14,110 @@ namespace Ms2Godot;
 /// </summary>
 public static class FieldShadows
 {
-    static GraphicOptionTable table;
+    sealed class Entry
+    {
+        public Node3D Owner, Model;
+        public string Kind;
+        public float Radius, Lift;
+        public CollisionObject3D Exclude;
+        public bool Visible = true, Enabled = true, ForcedOff;
+    }
 
-    /// <summary>The shadow level of the field being built.</summary>
+    static GraphicOptionTable table;
+    static int fieldHigh;
+    static readonly List<Entry> entries = new();
+
+    /// <summary>The shadow level of the field being built or running.</summary>
     public static int Level { get; private set; } = 2;
 
-    /// <summary>Sets <see cref="Level"/> for a field (its fielddata optionHighLevel, 0 without one).</summary>
+    /// <summary>Sets <see cref="Level"/> for a field (its fielddata optionHighLevel, 0 without one) and clears the
+    /// previous field's character shadow registrations.</summary>
     public static void Begin(PackSet packs, int fieldHighLevel)
     {
         table ??= packs.Exists("Xml", "table/graphicoption.xml")
             ? GraphicOptionTable.Parse(PackXml.Parse(packs.Read("Xml", "table/graphicoption.xml")))
             : new GraphicOptionTable();
+        fieldHigh = fieldHighLevel;
+        entries.Clear();
         Level = Math.Max(GameOptions.Current.GraphicOption.ShadowLevel, fieldHighLevel);
+    }
+
+    /// <summary>Clears registered character/NPC/mount shadow entries when leaving a field.</summary>
+    public static void Clear() => entries.Clear();
+
+    /// <summary>Live shadow-level change on the active field (CMainSystem::ApplyFrameLimit @0x141474450 ->
+    /// SetFrameLimit @0x141610410 -> FUN_141610490 @0x141610490): updates <see cref="Level"/> and refreshes every
+    /// registered character/NPC/mount's simple blob shadow and real shadow casters. Returns whether the effective
+    /// level changed.</summary>
+    public static bool ApplyLevel(PackSet packs, int optionLevel)
+    {
+        if (table == null && packs != null)
+            table = packs.Exists("Xml", "table/graphicoption.xml")
+                ? GraphicOptionTable.Parse(PackXml.Parse(packs.Read("Xml", "table/graphicoption.xml")))
+                : new GraphicOptionTable();
+        int next = Math.Max(optionLevel, fieldHigh);
+        if (next == Level) return false;
+        Level = next;
+        bool blobLoaded = false;
+        for (int i = entries.Count - 1; i >= 0; i--)
+        {
+            var e = entries[i];
+            if (e.Owner == null || !GodotObject.IsInstanceValid(e.Owner))
+            {
+                entries.RemoveAt(i);
+                continue;
+            }
+            bool wantSimple = SimpleShadow(e.Kind);
+            var existing = e.Owner.GetNodeOrNull<BlobShadow>(ShadowNode);
+            if (wantSimple)
+            {
+                if (existing == null)
+                {
+                    if (!blobLoaded && packs != null) { BlobShadow.Load(packs); blobLoaded = true; }
+                    existing = BlobShadow.Add(e.Owner, e.Radius, e.Lift, e.Exclude);
+                }
+                if (existing != null)
+                {
+                    existing.Off = !e.Visible;
+                    existing.Enabled = e.Enabled;
+                }
+            }
+            else if (existing != null)
+            {
+                e.Owner.RemoveChild(existing);
+                existing.QueueFree();
+            }
+            if (e.Model != null && GodotObject.IsInstanceValid(e.Model) && !e.ForcedOff)
+            {
+                if (RealShadow(e.Kind)) On(e.Model);
+                else Off(e.Model);
+            }
+        }
+        return true;
+    }
+
+    static Entry FindByOwner(Node3D owner)
+    {
+        if (owner == null) return null;
+        for (int i = entries.Count - 1; i >= 0; i--)
+        {
+            var e = entries[i];
+            if (e.Owner == null || !GodotObject.IsInstanceValid(e.Owner)) { entries.RemoveAt(i); continue; }
+            if (ReferenceEquals(e.Owner, owner)) return e;
+        }
+        return null;
+    }
+
+    static Entry FindByModel(Node3D model)
+    {
+        if (model == null) return null;
+        for (int i = entries.Count - 1; i >= 0; i--)
+        {
+            var e = entries[i];
+            if (e.Owner == null || !GodotObject.IsInstanceValid(e.Owner)) { entries.RemoveAt(i); continue; }
+            if (ReferenceEquals(e.Model, model)) return e;
+        }
+        return null;
     }
 
     /// <summary>The sun casts shadows and the field's objects are casters: level &gt;= GetShadowOption(5), mapObject
@@ -52,7 +144,23 @@ public static class FieldShadows
     /// that flag is off (ModelMesh.NoShadow) and clearing every mesh here gives the same result.</summary>
     public static void Character(Node3D owner, Node3D model, string kind, float radius, float lift, CollisionObject3D exclude = null)
     {
-        if (SimpleShadow(kind)) BlobShadow.Add(owner, radius, lift, exclude);
+        Entry entry = null;
+        if (owner != null)
+        {
+            entry = FindByOwner(owner);
+            if (entry == null) entries.Add(entry = new Entry { Owner = owner });
+            entry.Model = model;
+            entry.Kind = kind;
+            entry.Radius = radius;
+            entry.Lift = lift;
+            entry.Exclude = exclude;
+            entry.ForcedOff = false;
+        }
+        if (SimpleShadow(kind) && owner != null)
+        {
+            var blob = owner.GetNodeOrNull<BlobShadow>(ShadowNode) ?? BlobShadow.Add(owner, radius, lift, exclude);
+            if (blob != null && entry != null) { blob.Off = !entry.Visible; blob.Enabled = entry.Enabled; }
+        }
         ModelCasters(model, kind);
     }
 
@@ -60,7 +168,13 @@ public static class FieldShadows
     /// <see cref="RealShadow"/>, for a body built again under an owner that has its simple shadow.</summary>
     public static void ModelCasters(Node3D model, string kind)
     {
-        if (!RealShadow(kind)) Off(model);
+        if (model != null)
+        {
+            var entry = FindByModel(model) ?? (model.GetParent() is Node3D p ? FindByOwner(p) : null);
+            if (entry != null) { entry.Model = model; entry.Kind = kind; entry.ForcedOff = false; }
+            if (!RealShadow(kind)) Off(model);
+            else if (model.HasMeta(CastersOffMeta)) On(model);
+        }
         RtAmbientOcclusion.AddBody(model);   // its capsule in the ray traced ambient occlusion (nothing with the option off)
     }
 
@@ -68,7 +182,11 @@ public static class FieldShadows
     /// the model's meshes out of the sun's shadow.</summary>
     public static void CastersOff(Node3D model)
     {
-        if (model != null) Off(model);
+        if (model != null)
+        {
+            if (FindByModel(model) is { } entry) entry.ForcedOff = true;
+            Off(model);
+        }
         RtAmbientOcclusion.RemoveBody(model);
     }
 
@@ -88,7 +206,15 @@ public static class FieldShadows
         NoCasters(model);
     }
 
+    static void On(Node3D model)
+    {
+        if (model.HasMeta(CastersOffMeta)) model.RemoveMeta(CastersOffMeta);
+        RestoreCasters(model);
+    }
+
     static readonly StringName CastersOffMeta = "casters_off";
+    static readonly StringName OrigCastMeta = "ms2_orig_cast_shadow";
+    static readonly StringName ShadowHiddenMeta = "ms2_shadow_twin_hidden";
 
     /// <summary>The name <see cref="BlobShadow.Add"/> gives the shadow node under its owner.</summary>
     public const string ShadowNode = "Shadow";
@@ -96,6 +222,7 @@ public static class FieldShadows
     /// <summary>GameObject::SetShadowVisible on <paramref name="owner"/>: its simple shadow off or on (nothing without one).</summary>
     public static void SetShadowVisible(Node3D owner, bool shown)
     {
+        if (FindByOwner(owner) is { } e) e.Visible = shown;
         if (owner?.GetNodeOrNull<BlobShadow>(ShadowNode) is { } s) s.Off = !shown;
     }
 
@@ -104,6 +231,7 @@ public static class FieldShadows
     /// STILL-OPEN: the flag also gates the real shadow (UpdateVisibility's shown); the model's casters are not touched.</summary>
     public static void SetShadowEnabled(Node3D owner, bool enabled)
     {
+        if (FindByOwner(owner) is { } e) e.Enabled = enabled;
         if (owner?.GetNodeOrNull<BlobShadow>(ShadowNode) is { } s) s.Enabled = enabled;
     }
 
@@ -115,14 +243,48 @@ public static class FieldShadows
     /// unit_141567000.cpp:184-224): nothing of it goes into the shadow, and what it draws stays as drawn. A shadow-only twin
     /// (ModelBuilder.Attached's "_shadow" mesh of a blended mesh, NodeFade's fade twin) draws nothing but its shadow, so it is
     /// hidden: with its cast set Off it was drawn in colour with its caster material, the opaque form of the mesh's own
-    /// texture (a face item's default face drawn under the face layer: eyes and brows of another face over the shown one).</summary>
+    /// texture (a face item's default face drawn under the face layer: eyes and brows of another face over the shown one).
+    /// Original cast settings are recorded in metadata so raising the shadow level live restores them without enabling
+    /// meshes that never cast (NoShadow, glow twins, culled blended meshes).</summary>
     static void NoCasters(Node n)
     {
         if (n is GeometryInstance3D g)
         {
-            if (g.CastShadow == GeometryInstance3D.ShadowCastingSetting.ShadowsOnly) g.Visible = false;
-            else g.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+            if (g.CastShadow == GeometryInstance3D.ShadowCastingSetting.ShadowsOnly)
+            {
+                if (g.Visible)
+                {
+                    g.Visible = false;
+                    g.SetMeta(ShadowHiddenMeta, true);
+                }
+            }
+            else if (g.CastShadow != GeometryInstance3D.ShadowCastingSetting.Off)
+            {
+                if (!g.HasMeta(OrigCastMeta)) g.SetMeta(OrigCastMeta, (int)g.CastShadow);
+                g.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+            }
         }
-        foreach (var c in n.Kids()) NoCasters(c);
+        int count = n.GetChildCount();
+        for (int i = 0; i < count; i++) NoCasters(n.GetChild(i));
+    }
+
+    static void RestoreCasters(Node n)
+    {
+        if (n is GeometryInstance3D g)
+        {
+            if (g.HasMeta(ShadowHiddenMeta))
+            {
+                g.RemoveMeta(ShadowHiddenMeta);
+                if (g.CastShadow == GeometryInstance3D.ShadowCastingSetting.ShadowsOnly) g.Visible = true;
+            }
+            else if (g.HasMeta(OrigCastMeta))
+            {
+                var orig = (GeometryInstance3D.ShadowCastingSetting)g.GetMeta(OrigCastMeta).AsInt32();
+                g.RemoveMeta(OrigCastMeta);
+                g.CastShadow = orig;
+            }
+        }
+        int count = n.GetChildCount();
+        for (int i = 0; i < count; i++) RestoreCasters(n.GetChild(i));
     }
 }
