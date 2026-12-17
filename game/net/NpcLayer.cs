@@ -157,6 +157,8 @@ public sealed partial class NpcLayer
         public Godot.Vector3 VisualBase;          // the body's place under the root, which the shake moves off and back to
         public readonly Ms2.Ui.Skills.ColorBoost Boost = new();   // PCBase m_colorBoost
         public Ms2.Ui.FaceEmotion Face;           // PCBase's face emotion (m_spD10, m_sp638) on the body, null on a placeholder
+        public readonly Ms2.Net.Replay.TextKeyReader FaceKeys = new(); // PCBase::TextKeyEvent emo_ cursor on the npc's active sequence
+        public int FaceKeySeq = -1;               // sequence id FaceKeys is tracking (-1: none)
         public List<ShaderMaterial> BoostMaterials;                // the body's character-shader materials, gathered on the first boost
         public int[] AnchorBones;                 // the skeleton's bone per <nodeCollisions> row (-1: none), found on the first hit
         public Ms2.Ui.Skills.HitBox[] PartBoxes;  // the <nodeCollisions> rows' posed boxes for the area pick (CNpc m_arrE68)
@@ -739,6 +741,44 @@ public sealed partial class NpcLayer
 
     /// <summary>The npc's face emotion, null when there is no npc of the id or it has no body (a check's view).</summary>
     public Ms2.Ui.FaceEmotion Face(int objectId) => inst.TryGetValue(objectId, out var i) ? i.Face : null;
+
+    struct NpcFaceKeySink : Ms2.Net.Replay.ITextKeySink
+    {
+        public Ms2.Ui.FaceEmotion Face;
+        public long NowMs;
+        public bool Key(double time, string key)
+        {
+            Face.TextKey(key, NowMs);
+            return true;
+        }
+    }
+
+    /// <summary>PCBase::TextKeyEvent (@0x14166bf40, pcbase.cpp:1032-1039) on an npc body: steps emo_ text keys of the active sequence (0 B/frame).</summary>
+    void StepNpcFaceKeys(Inst i, long nowMs)
+    {
+        if (i.Face == null || !i.Face.TextKeys || i.Model == null || i.Sequence < 0) return;
+        if (!i.Model.Keys.TryGetValue(i.Sequence, out var keys) || keys == null || keys.Count == 0) return;
+        if (i.FaceKeySeq != i.Sequence)
+        {
+            i.FaceKeySeq = i.Sequence;
+            i.FaceKeys.Restart();
+        }
+        double pos;
+        if (i.Baked != null)
+        {
+            double elapsed = Math.Max(0.0, (Now - i.PlayedAt) * Math.Max(i.PlaySpeed, 0.01f));
+            double dur = i.Model.Ends.TryGetValue(i.Sequence, out var e) ? e.Duration : 0.0;
+            pos = i.PlayLoops && dur > 0.0 ? elapsed % dur : elapsed;
+        }
+        else if (i.Player != null && i.Player.IsPlaying())
+        {
+            pos = i.Player.CurrentAnimationPosition;
+        }
+        else return;
+        bool wrap = i.PlayLoops && i.FaceKeys.Backwards(pos);
+        var sink = new NpcFaceKeySink { Face = i.Face, NowMs = nowMs };
+        i.FaceKeys.Advance(keys, pos, wrap, ref sink);
+    }
 
     long NowMs => (long)(Now * 1000.0);
 
@@ -1456,6 +1496,7 @@ public sealed partial class NpcLayer
         bool again = force && OnAnimation(i.Player, key);
         i.Player.Play(key, 0.12);
         if (again) i.Player.Seek(0, true);
+        if (again || (force && i.FaceKeySeq == seqId)) i.FaceKeys.Restart();
         i.Player.SpeedScale = speed;
         SyncBaked(i, 0.12f);
         i.PlayedAt = Now; i.PlaySpeed = speed;
@@ -3734,6 +3775,7 @@ public sealed partial class NpcLayer
                 // something hung on a bone (an effect, a held node) follows the pose: the bake's, each frame while it is there
                 if (Hung(i)) BakedPlayer.Pose(i.Skel);
             }
+            StepNpcFaceKeys(i, nowMs);                        // PCBase::TextKeyEvent (pcbase.cpp:1032-1039): emo_ text keys
             i.Face?.Tick(nowMs);                              // PCBase::vfunc_53 (pcbase.cpp:3729): the face first (FUN_14166f940)
             // CNpc::vfunc_53 (:2354-2359): a live boss's distance from the camera point (GameObject m_unk_c4,
             // Ms2.Audio.BossBgmTracker.MusicPoint) against its bossSoundDistance / bossSoundEndDistance. The port's camera

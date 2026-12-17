@@ -16,8 +16,9 @@ namespace Ms2.Ui.Tests;
 public class LoginRefusalBoxTests
 {
     Func<string, string> saved;
-    [SetUp] public void Keys() { saved = MessageBoxData.CommonByKey; MessageBoxData.CommonByKey = k => "<" + k + ">"; }
-    [TearDown] public void Restore() => MessageBoxData.CommonByKey = saved;
+    Ms2.Net.MsTime.State savedZone;
+    [SetUp] public void Keys() { saved = MessageBoxData.CommonByKey; savedZone = Ms2.Net.MsTime.Save(); MessageBoxData.CommonByKey = k => "<" + k + ">"; }
+    [TearDown] public void Restore() { MessageBoxData.CommonByKey = saved; Ms2.Net.MsTime.Restore(savedZone); }
 
     static string Key(int id) => "<" + Ms2.Formats.Text.CommonStringIds.Key(id) + ">";
 
@@ -76,8 +77,14 @@ public class LoginRefusalBoxTests
         MessageBoxData.CommonByKey = k => k == "s_login_err_restrict" ? "{0}-{1}-{2} {3}:{4}:{5} / {6}-{7}-{8} {9}:{10}:{11} {12}" : "<" + k + ">";
         long start = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero).ToUnixTimeSeconds();
         long end = new DateTimeOffset(2026, 2, 3, 4, 5, 6, TimeSpan.Zero).ToUnixTimeSeconds();
-        var box = LoginRefusalBox.Build(7, 0, "why", start, end, 9 * 3600);
+        // CMsTime::SetTimeZone(zoneSeconds west of UTC, dstHours): KST is -32400 (UTC+9), DST 0
+        var box = LoginRefusalBox.Build(7, 0, "why", start, end, -9 * 3600, dstHours: 0);
+        Assert.That((Ms2.Net.MsTime.ZoneSet, Ms2.Net.MsTime.ZoneSeconds, Ms2.Net.MsTime.DstHours), Is.EqualTo((true, -9 * 3600, 0)));
         Assert.That((box.Type, box.Msg, box.Title, box.Extra), Is.EqualTo((0x10, "2026-1-2 12:4:5 / 2026-2-3 13:5:6 why", "<s_login_err_restrict_title>", "")));
+        // With DST = 1 hour on CST (+21600 west of UTC -> UTC-5)
+        var dstBox = LoginRefusalBox.Build(7, 0, "dst", start, end, 6 * 3600, dstHours: 1);
+        Assert.That((Ms2.Net.MsTime.ZoneSeconds, Ms2.Net.MsTime.DstHours), Is.EqualTo((6 * 3600, 1)));
+        Assert.That(dstBox.Msg, Is.EqualTo("2026-1-1 22:4:5 / 2026-2-2 23:5:6 dst"));
     }
 
     [Test]

@@ -16,10 +16,10 @@ namespace Ms2.Ui.Hud;
 /// FUN_140f4a450); 1 either way. Off: 0.
 /// </para>
 /// <para>
-/// STILL-OPEN: PCBase::ShowChatBalloon's first call, vfunc_94(0), is empty for another PC; for the local player
+/// PCBase::ShowChatBalloon's first call, vfunc_94(0), is empty for another PC; for the local player
 /// (MyPC::vfunc_94 @0x141523010, mypc.cpp:2908) it runs the current state's vfunc_21(0), which in the idle state
-/// (StateIdle::vfunc_21 @0x1417ce5b0) starts the leave timer (m_delayLeave) and moves to the idle sub state 6. The player's
-/// idle sub states are not ported, so <see cref="SpeakerTurn"/> has no handler in the game.
+/// (StateIdle::vfunc_21 @0x1417ce5b0) starts the leave timer (ChatBalloonDuration) and moves to idle sub-state 6
+/// (TalkIdle), wired through <see cref="SpeakerTurn"/> to <c>Player.OnChatSpeak</c> (<see cref="OwnIdleSub.Speak"/>).
 /// </para>
 /// </summary>
 public sealed class ChatSpeakerBalloon
@@ -38,7 +38,7 @@ public sealed class ChatSpeakerBalloon
     public Func<int, string> Common = _ => "";
     /// <summary>CReservedWordTable::ReplaceValueWords.</summary>
     public Func<string, string> ReplaceValueWords = t => t;
-    /// <summary>The speaker's vfunc_94(0): the local player's state vfunc_21(0) (see the STILL-OPEN above).</summary>
+    /// <summary>The speaker's vfunc_94(0): the local player's state vfunc_21(0) (<c>Player.OnChatSpeak</c>).</summary>
     public Action<ChatBalloonController.Actor> SpeakerTurn;
     /// <summary>The ChatBalloonDistance constant.</summary>
     public float Distance = 2000;

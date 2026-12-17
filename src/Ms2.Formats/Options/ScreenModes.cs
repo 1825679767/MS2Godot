@@ -88,16 +88,20 @@ public sealed class ScreenModes
     /// MS2RenderService::OnInit (ms2renderservice.cpp:699-743). A fresh or outdated option file (<paramref name="fresh"/>,
     /// IsOptionFileMissingOrOutdated) starts as a full window at the desktop size; otherwise the stored screen mode and size
     /// (the accessors named GetHeight / GetWidth there return the width and the height, ms2renderservice.cpp:140-141).
-    /// A size the adapter does not have falls back to 1024 x 768 (:720-745). A fresh start then stores full window and the
-    /// row of the size and saves (:746-750). The fresh start also sets the quality from the benchmark (:708-711), which is
-    /// not ported here.
+    /// A size the adapter does not have falls back to 1024 x 768 (:720-745). When <paramref name="fresh"/> and
+    /// <paramref name="benchmarkQuality"/> is provided, applies the hardware benchmark tier (:708-711,
+    /// <see cref="GraphicsBenchmark.ApplyQuality"/>). A fresh start then stores full window and the row of the size and
+    /// saves (:746-750).
     /// </summary>
-    public WindowRequest Startup(GameOption.Graphic g, bool fresh, int desktopWidth, int desktopHeight, out bool save)
+    public WindowRequest Startup(GameOption.Graphic g, bool fresh, int desktopWidth, int desktopHeight, out bool save,
+        int? benchmarkQuality = null, GraphicOptionTable qualityTable = null)
     {
         bool fullscreen = !fresh && g.ScreenMode == 0;
         bool fullWindow = fresh || g.ScreenMode == 2;
         int width = fresh ? desktopWidth : g.Width, height = fresh ? desktopHeight : g.Height;
         if (fullWindow) fullscreen = true;
+        if (fresh && benchmarkQuality is { } q)
+            GraphicsBenchmark.ApplyQuality(g, q, qualityTable);
         (width, height) = Available(width, height);
         save = fresh;
         if (fresh)

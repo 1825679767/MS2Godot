@@ -88,14 +88,15 @@ public sealed class CommunityQueryController : ModalDialogController, IMessageBo
         mode = 0;
     }
 
-    /// <summary>InitData (@0x1418db750): initData(mode, name, the text: 0x60a for a request, the block memo of the entry
-    /// for mode 4; mode 5's home block memo is STILL-OPEN, "").</summary>
+    /// <summary>InitData (@0x1418db750, uibuddyeventlistener.cpp:1831-1860): initData(mode, name, text): 0x60a for mode 1
+    /// (friend request), the buddy's memo for mode 4, or the home block's memo (HomeBlockManager::FindById) for mode 5.</summary>
     void InitData()
     {
         if (NoMovie) return;
         string text = "";
         if (mode == 1) text = Common(0x60a);
         else if (mode == 4) { if (id > 0 && Book.FindById(id) is { } b) text = b.Memo; }
+        else if (mode == 5) { if (id > 0 && HomeBlocks?.FindById(id) is { } h) text = h.Memo ?? ""; }
         Host.Invoke(Host.Entity, "initData", mode, name, text);
     }
 

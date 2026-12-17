@@ -633,6 +633,27 @@ public sealed class AdditionalBuffList
     }
 
     /// <summary>
+    /// AdditionalCliList::OnPCBangEffectAdded / OnPCBangEffectRemoved (@0x140973f40, @0x140974090, additionalcli_2.cpp:1296-1325)
+    /// and PC::FUN_141658fa0 (m_nFF9, pc.cpp:1830): returns the PC bang bonus bitmask from the active effect whose id matches
+    /// <paramref name="pcBangEffectId"/> (SA type 1 sets <paramref name="expFlag"/>, SA type 2 sets <paramref name="mesoFlag"/>).
+    /// Returns 0 when the effect is absent or disabled (automatically cleared on buff removal, field change, or session reset).
+    /// </summary>
+    public byte PcBangBonusFlags(uint pcBangEffectId, uint expFlag, uint mesoFlag)
+    {
+        foreach (var b in map.Values)
+        {
+            if (b.Id != pcBangEffectId || b.Enabled == 0) continue;
+            var sa = b.LevelData?.SpecialAbilities;
+            if (sa == null) return 0;
+            byte flags = 0;
+            if (sa.ContainsKey(1)) flags |= (byte)expFlag;
+            if (sa.ContainsKey(2)) flags |= (byte)mesoFlag;
+            return flags;
+        }
+        return 0;
+    }
+
+    /// <summary>
     /// GetSpecialAbility @0x140970c70 (additionalcli_2.cpp:844), m_status.m_mapSA[<paramref name="type"/>] as FUN_140972a00
     /// (:1058-1110) sums it: over the enabled, unsuspended effects with a level (FUN_14096d050), each level's
     /// <see cref="AdditionalLevelData.SpecialAbilities"/> value of the type times the overlap count.

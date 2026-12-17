@@ -11,7 +11,7 @@ namespace Ms2.Ui.Hud;
 /// then closes the menu (vfunc_28 @0x140c1afc0). The entries are the game menu's definitions (<see cref="GameMenuTable"/>).
 /// The ctor sets no open / close tween move (m_80 = 0: no transform saved or loaded) and keys while a text field has the focus (m_5c).
 /// The keys come as key table ids: the pad's buttons through <see cref="GamePadKeys"/>, the keyboard's through the host's key map.
-/// STILL-OPEN: m_hasNew (NewBy) is CMeratMarketMan::HasBuyableAdProduct, the only new mark of the table, which is not ported.
+/// <see cref="NewBy"/> wires CMeratMarketMan::HasBuyableAdProduct (meratmarketman.cpp:2939, <see cref="Shop.MeratHeldProducts.HasBuyableAdProduct"/>).
 /// </summary>
 public sealed class GamePadMenuController : UiController
 {

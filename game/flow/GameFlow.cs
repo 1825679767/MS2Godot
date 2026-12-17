@@ -575,6 +575,7 @@ public partial class GameFlow : Node
     {
         // The dialog's own fields (UILoginDialog::SendLoginRequest reads m_inputID and m_inputPW, uilogindialog.cpp:204-246);
         // MS2_LIVE_ACCOUNT overrides them when the run set it.
+        WireSessionBoxes(live);
         var login = GetTree().CurrentScene as Ui.LoginScene;
         var list = await live.FetchServerListAsync(login?.Controller.Id, login?.Controller.Password);
         if (list != null)
@@ -589,11 +590,14 @@ public partial class GameFlow : Node
                 ls.OpenServerList(list, showDialog: true,
                     onConnect: async (sName, sId, ch, sHost, sPort) =>
                     {
+                        WireSessionBoxes(live);
                         if (await live.ConnectServerAsync(list, sName, sId, ch, sHost, sPort))
                         {
                             ls.ServerList?.OnCharacterListReady();
                             return;
                         }
+                        if (live.LastVersionMismatch) return;
+                        if (live.LastWaitingTicketCancelled) { ls.ServerList?.FailConnect(); return; }
                         if (live.LastLoginRefusal is { } refusal)
                         {
                             Ui.MessageBoxLayer.Ensure(this);
@@ -630,6 +634,13 @@ public partial class GameFlow : Node
             }
         }
         var scene = GetTree().CurrentScene as Ui.LoginScene;
+        if (live.LastVersionMismatch) return;
+        if (live.LastWaitingTicketCancelled)
+        {
+            if (scene is { } waitScene && waitScene.Controller != null)
+                Ms2.Ui.LoginConnectFailure.Run(waitScene.DialogOpen ? waitScene.Controller.ShowConnectFailure : null, waitScene.Scene.FailConnect);
+            return;
+        }
         if (live.LastLoginRefusal is { } r)
         {
             // the refusal's box, then the dialog back up for the next try (CNetworkService::OnLoginResult ends every refusal on
@@ -666,6 +677,21 @@ public partial class GameFlow : Node
             GD.Print("login: connect failed, the dialog shows its failure state");
             Ms2.Ui.LoginConnectFailure.Run(shown.DialogOpen ? shown.Controller.ShowConnectFailure : null, shown.Scene.FailConnect);
         }
+    }
+
+    void WireSessionBoxes(Net.LiveSession live)
+    {
+        Ui.MessageBoxLayer.Ensure(this);
+        live.HideLoadingForVersionResult = AbandonLoading;
+        live.WaitingTicketCancelled = () =>
+        {
+            if (GetTree().CurrentScene is Ui.LoginScene ls)
+            {
+                if (ls.ServerList != null) ls.ServerList.FailConnect();
+                else if (ls.Controller != null)
+                    Ms2.Ui.LoginConnectFailure.Run(ls.DialogOpen ? ls.Controller.ShowConnectFailure : null, ls.Scene.FailConnect);
+            }
+        };
     }
 
     (int Level, uint Wait)? deleteConstants;
@@ -732,8 +758,10 @@ public partial class GameFlow : Node
         if (Current != State.Lobby) return;
         if (Net.LiveSession.Instance is not { } live) { if (!configured) Go(State.Login); return; }   // offline: no server list to connect to
         if (live.Busy) return;   // a request in flight owns the session (a server list connect too: set before its first await)
+        WireSessionBoxes(live);
         var end = await serverListConnect.RunAsync(() => Current == State.Lobby, async () =>
             new ServerListConnectResult(configured ? await live.ConnectConfiguredAgainAsync() : await live.ServerListAgainAsync(), live.LastLoginRefusal?.State));
+        if (live.LastVersionMismatch) return;
         if (Net.LiveSession.LiveCheck) GD.Print($"lobby: the server list's connect ended: {end}");
         switch (end)
         {

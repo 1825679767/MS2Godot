@@ -36,6 +36,38 @@ public partial class HudScene
     };
 
     /// <summary>
+    /// CMeratMarketMan::HasBuyableAdProduct (@0x140d5b6b0, meratmarketman.cpp:2939-2960): true when any ad product in
+    /// <see cref="MeratHeldProducts.AdProducts"/> is buyable by the local player.
+    /// </summary>
+    bool HasBuyableAdProduct()
+    {
+        var live = Net.LiveSession.Instance;
+        if (live == null || !live.HasLocalPlayer || live.MeratHeld.AdProducts.Count == 0) return false;
+        long now = live.ServerTime;
+        int jobGroup = live.Me.User?.JobCode ?? 0;
+        int level = live.Me.User?.Level ?? 0;
+        int levelCap = live.Factors.LevelCap;
+        int pcBang = live.Me.User?.PcBangGrade ?? 0;
+        return live.MeratHeld.HasBuyableAdProduct(m => MeratProductRules.CheckCanBuyPremium(
+            hudModel?.Tables,
+            m.JobFlags, m.MinLevel, m.MaxLevel, m.PcCafe,
+            m.AchievementId, m.AchievementRank,
+            MeratProductRules.IsSoldOut(m), MeratProductRules.IsSelling(m, now), MeratProductRules.IsEventPeriod(m, now),
+            jobGroup, level, levelCap, pcBang,
+            (id, rank) => live.Achieves.Find(id) is { } a && a.StartGrade > rank,
+            (_, _, _) => "",
+            (_, _) => "",
+            (_, _) => "",
+            null));
+    }
+
+    /// <summary>GameMenuTable.NewBy / GamePadMenuController.NewBy (gameeventmanagercli.cpp:566): CMeratMarketMan::HasBuyableAdProduct.</summary>
+    bool GameMenuNewBy(GameMenuDef def) => def?.NewBy == "CMeratMarketMan::HasBuyableAdProduct" && HasBuyableAdProduct();
+
+    /// <summary>Updates the game menu event badge for buyable ad products (uigamemenudialog.cpp:1076).</summary>
+    void RefreshBuyableAdMark() => gameMenu?.SetEventMark(HasBuyableAdProduct());
+
+    /// <summary>
     /// Subscribes CMeratMarketMan's four server-driven push paths into <see cref="EnsureAdPush"/>:
     /// mode 0x67 (meratmarketman.cpp:2160), mode 0x1e buy update (:2652), achievement clear (:2977, achievemanager.cpp:569),
     /// and level change (:2999, :1569); sends the field-entry mode 0x67 request (flag 1, unit_140e3efd0_uiadpushdialog.cpp:236)
@@ -54,9 +86,9 @@ public partial class HudScene
             FindPendingProduct = idx => liveShop?.Purchases is { Items: var items } && idx >= 0 && idx < items.Count ? items[idx].Product : null,
         };
         adPushFlow = flow;
-        Action<int> onAdProducts = flags => flow.OnAdProducts(flags);
-        Action<MeretMarketPacket> onBuy = p => flow.OnBuySucceeded(p);
-        Action<int, int> onLevel = (_, _) => flow.OnMyLevelChanged();
+        Action<int> onAdProducts = flags => { flow.OnAdProducts(flags); RefreshBuyableAdMark(); };
+        Action<MeretMarketPacket> onBuy = p => { flow.OnBuySucceeded(p); RefreshBuyableAdMark(); };
+        Action<int, int> onLevel = (_, _) => { flow.OnMyLevelChanged(); RefreshBuyableAdMark(); };
         Action onOwnPc = () => adPush?.Refresh(AdPushDialogController.FlagLocalPc);
         live.MeratHeld.AdProductsArrived += onAdProducts;
         live.MeretMarketReceived += onBuy;

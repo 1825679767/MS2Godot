@@ -1,3 +1,4 @@
+using Ms2.Formats.Text;
 using Ms2.Net.Packets;
 using Ms2.Net.Wire;
 using Ms2.Quest;
@@ -40,9 +41,21 @@ public sealed class ClubBook
     /// <summary>CClubDataTable::FindBuffByEffect(buff id, level) != null (clubBuff.xml, <see cref="ClubBuffTable"/>); the scene
     /// passes the table's, a book without one takes every buff as known.</summary>
     public Func<int, int, bool> BuffKnown = (_, _) => true;
-    /// <summary>CClubCli::CheckName(name, true, error) for an invite: 0 when the name passes, 10 for the first message (0x349), any
-    /// other value for the second (0x34a). STILL-OPEN: CheckName is not recovered, so every name passes.</summary>
+    /// <summary>CheckName(name, true, error) (unit_141274d10_uihelpers.cpp:859-883): 0 when the name passes, 10 for the local
+    /// player's own name (notice 0x349), any other non-zero CBanTextChecker result for 0x34a (<see cref="CheckInviteName"/>).</summary>
     public Func<string, int> InviteNameCheck = _ => 0;
+
+    /// <summary>
+    /// CheckName (@0x141276c80, unit_141274d10_uihelpers.cpp:859-883) with bCheckSelf = true: returns 10 when
+    /// <paramref name="name"/> matches <paramref name="localName"/> case-insensitively, else
+    /// <see cref="BanTextChecker.CheckCharacterName"/> (0 when valid or no checker).
+    /// </summary>
+    public static int CheckInviteName(string name, string localName, BanTextChecker checker)
+    {
+        if (!string.IsNullOrEmpty(localName) && string.Equals(name, localName, StringComparison.OrdinalIgnoreCase))
+            return 10;
+        return checker != null ? checker.CheckCharacterName(name ?? "", out _) : 0;
+    }
 
     /// <summary>ShowSystemNotice(text, 1, 1) and FUN_141275260(id, 1, 1): a system notice.</summary>
     public event Action<string> Notice;

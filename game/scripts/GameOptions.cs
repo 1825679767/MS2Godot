@@ -93,8 +93,9 @@ public static class GameOptions
     public static event Action GamepadSearchNotice;
 
     /// <summary>SetGamepadEnabled (gameoptionstruct.cpp:2589-2600): the block's switch, the followers, then the character file.
-    /// The input service's part (MS2InputService::SetGamePadEnabled @0x140d8b900, ms2inputservice.cpp:594-632) is the HUD's: the pad file
-    /// load, then <see cref="GamepadSearchNotice"/>. STILL-OPEN: the pad polling switch (SetGamePadPollEnabled) and the "controller" big data log.</summary>
+    /// The input service's part (MS2InputService::SetGamePadEnabled @0x140d8b900, ms2inputservice.cpp:594-632) is split between
+    /// <see cref="Movement.PadPoll.Enabled"/> (polling stops and state/rumble clear when Use is false) and the HUD (pad key file
+    /// load and <see cref="GamepadSearchNotice"/>); the publisher "controller" telemetry log is omitted.</summary>
     public static void SetGamepadEnabled(GameOption.GamePad stored, bool use, bool notify)
     {
         stored.Use = use;
@@ -411,7 +412,7 @@ public static class GameOptions
         finally { (g.ScreenMode, g.ResolutionIndex, g.Width, g.Height) = shown; }
         accountCommunity.Save(accountDoc);
         GameOption.SetOptionVersion(accountDoc);
-        try { GameOption.WriteFile(FilePath, doc); }
+        try { GameOption.WriteFile(FilePath, doc); FromDefault = false; }
         catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) { GD.PushWarning("options: " + ex.Message); }
         Write(accountPath, accountDoc);
         StartupDisplay.Write(g);
@@ -485,7 +486,7 @@ public static class GameOptions
     {
         GameOption.SetOptionVersion(doc);
         GameOption.SetOptionVersion(accountDoc);
-        try { GameOption.WriteFile(FilePath, doc); }
+        try { GameOption.WriteFile(FilePath, doc); FromDefault = false; }
         catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) { GD.PushWarning("options: " + ex.Message); }
         Write(accountPath, accountDoc);
     }

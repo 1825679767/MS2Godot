@@ -538,8 +538,6 @@ public sealed class GameMenuController : UiController
     /// <summary>
     /// vfunc_15 @0x141937980 (uigamemenudialog.cpp:1066), each frame: a dirty menu runs RefreshMenu once. Returns whether it ran.
     /// The vfunc_55 test (a closing dialog) never holds for this always-on dialog without a tween.
-    /// STILL-OPEN: the m_bPetUpdate step (calling <see cref="SetEventMark"/> for the merat market mark depends on
-    /// CMeratMarketMan::HasBuyableAdProduct in MeratHeldProducts, which is not ported yet).
     /// </summary>
     public bool Update()
     {

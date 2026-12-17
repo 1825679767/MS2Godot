@@ -171,3 +171,29 @@ public sealed record SyncWorldRequest(bool Idle) : IOutPacket
     public Outbound Op => Outbound.SyncWorld;
     public void Write(ByteWriter w) => w.WriteBool(Idle);
 }
+
+/// <summary>
+/// Outbound WaitingTicket mode 1 (SendOp::WaitingTicket, KMS 0x6D / GMS2 0x6E; UIServerListDialog::FUN_141ad3260 @0x141ad3260,
+/// uiserverlistdialog.cpp:723-725): u8 1 cancels the login queue ticket.
+/// </summary>
+public sealed record WaitingTicketCancelRequest : IOutPacket
+{
+    public Outbound Op => Outbound.WaitingTicket;
+    public void Write(ByteWriter w) => w.WriteByte(1);
+}
+
+/// <summary>
+/// Outbound RelocateWorld mode 5 (SendOp::RelocateWorld, KMS 0x3E / GMS2 0x3F; CNetworkService::OnRequestKey @0x14153b010,
+/// networkservice.cpp:867-868): u8 5, i32 payload length, payload bytes.
+/// </summary>
+public sealed record RelocateWorldContinueRequest(byte[] Payload) : IOutPacket
+{
+    public Outbound Op => Outbound.RelocateWorld;
+    public void Write(ByteWriter w)
+    {
+        var bytes = Payload ?? Array.Empty<byte>();
+        w.WriteByte(5);
+        w.WriteInt(bytes.Length);
+        if (bytes.Length > 0) w.WriteBytes(bytes);
+    }
+}

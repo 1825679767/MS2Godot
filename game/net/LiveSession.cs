@@ -2000,6 +2000,10 @@ public partial class LiveSession : Node
 
     /// <summary>The server's LoginResult when the last login was refused (null when it failed otherwise or succeeded).</summary>
     public LoginResult LastLoginRefusal { get; private set; }
+    /// <summary>True when the last login/server-list attempt received VersionResult (box 0x214 "forcelogin" already shown).</summary>
+    public bool LastVersionMismatch { get; private set; }
+    /// <summary>True when the player cancelled the "waitingticketdialog" queue box during the last login attempt.</summary>
+    public bool LastWaitingTicketCancelled { get; private set; }
 
     /// <summary>
     /// Login and the character list; the list replaces the stub list. The id and password come from the client's login
@@ -2091,6 +2095,8 @@ public partial class LiveSession : Node
         LastLoginRefusal = null;
         LastConnectError = 0;
         LastServerListEmpty = false;
+        LastVersionMismatch = false;
+        LastWaitingTicketCancelled = false;
         try
         {
             var args = LaunchArgs();
@@ -2114,7 +2120,12 @@ public partial class LiveSession : Node
             string machinePath = ticket != null ? ProjectSettings.GlobalizePath("user://machine-id") : null;
             ServerListAnswer listed;
             using (var first = new TcpTransport())
-                listed = await new LoginClient(first) { Ticket = ticket, MachineIdPath = machinePath }.ServerListAsync(host, port, user + "KR", pass, machine);
+                listed = await new LoginClient(first)
+                {
+                    Ticket = ticket, MachineIdPath = machinePath,
+                    OnVersionResult = ShowVersionResultBox,
+                    OnWaitingTicketUpdate = n => ShowWaitingTicketBox(n, first),
+                }.ServerListAsync(host, port, user + "KR", pass, machine);
             if (listed.Refusal is { } refused) { GD.PushWarning($"live: login refused, state {refused.State} {refused.Message}"); LastLoginRefusal = refused; return null; }
             var list = keptList = listed.List;
             keptUser = user; keptPassword = pass;
@@ -2128,6 +2139,12 @@ public partial class LiveSession : Node
             }
             return list;
         }
+        catch (VersionMismatchException ex)
+        {
+            LastVersionMismatch = true;
+            GD.PushWarning("live: version mismatch: " + ex.Message);
+            return null;
+        }
         catch (System.Net.Sockets.SocketException ex)
         {
             LastConnectError = (int)ex.SocketErrorCode;
@@ -2135,7 +2152,7 @@ public partial class LiveSession : Node
             return null;
         }
         catch (Exception ex) { GD.PushWarning("live: login failed: " + ex.Message); return null; }
-        finally { Busy = false; }
+        finally { Ms2.Ui.SessionBoxes.CloseWaitingTicket(); Busy = false; }
     }
 
     /// <summary>
@@ -2148,6 +2165,8 @@ public partial class LiveSession : Node
         Busy = true;
         LastLoginRefusal = null;
         LastConnectError = 0;
+        LastVersionMismatch = false;
+        LastWaitingTicketCancelled = false;
         try
         {
             var args = LaunchArgs();
@@ -2180,7 +2199,12 @@ public partial class LiveSession : Node
             gameRanking?.Clear();
             login?.Dispose();
             UseLogin(new TcpTransport());
-            var o = await new LoginClient(login) { Ticket = ticket, MachineIdPath = machinePath, Channel = (short)channel }.LoginAsync(serverHost, serverPort, user + "KR", pass, machine);
+            var o = await new LoginClient(login)
+            {
+                Ticket = ticket, MachineIdPath = machinePath, Channel = (short)channel,
+                OnVersionResult = ShowVersionResultBox,
+                OnWaitingTicketUpdate = n => ShowWaitingTicketBox(n, login),
+            }.LoginAsync(serverHost, serverPort, user + "KR", pass, machine);
             if (!o.Success) { GD.PushWarning($"live: login refused, state {o.Result.State} {o.Result.Message}"); LastLoginRefusal = o.Result; return false; }
             accountId = o.Result.AccountId;
             try
@@ -2212,6 +2236,12 @@ public partial class LiveSession : Node
             GD.Print($"live: logged in, {o.Characters.Count} character(s): {string.Join(", ", o.Characters.Select(c => c.User.Name))}");
             return true;
         }
+        catch (VersionMismatchException ex)
+        {
+            LastVersionMismatch = true;
+            GD.PushWarning("live: version mismatch: " + ex.Message);
+            return false;
+        }
         catch (System.Net.Sockets.SocketException ex)
         {
             LastConnectError = (int)ex.SocketErrorCode;
@@ -2219,7 +2249,7 @@ public partial class LiveSession : Node
             return false;
         }
         catch (Exception ex) { GD.PushWarning("live: login failed: " + ex.Message); return false; }
-        finally { Busy = false; }
+        finally { Ms2.Ui.SessionBoxes.CloseWaitingTicket(); Busy = false; }
     }
 
     async Task<bool> LoginAsync(string id, string password, bool again, bool configured = false)
@@ -2821,8 +2851,8 @@ public partial class LiveSession : Node
         return on;
     }
 
-    /// <summary>WeddingManager::OnPacket (weddingmanager.cpp:198): read only with feature 0x104; the proxy modes set the state, the own ticket and the invitation tickets
-    /// (<see cref="Ms2.Ui.Hud.WeddingManagerState.OnPacket"/>); a mode it does not take is logged once as read, not applied.</summary>
+    /// <summary>WeddingManager::OnPacket (weddingmanager.cpp:198-235): read only with feature 0x104; handles all 22 client modes
+    /// (<see cref="Ms2.Ui.Hud.WeddingManagerState.OnPacket"/>); any mode outside the client's switch is logged once.</summary>
     void OnWeddingPacket(Ms2.Net.Wire.RawPacket p)
     {
         if (!WeddingFeature()) return;
@@ -3580,6 +3610,7 @@ public partial class LiveSession : Node
         // StateEmotion / StateEmotionIdle: CSkillSystem::IsEmotionLearned(id, 1) of the own pc, and the bore constants
         player.EmotionLearned = id => Emotions.IsLearned(id, 1, ServerTime);
         player.BoreWaitingTickMs = Constants()?.Int("BoreWaitingTick", 20000) ?? 20000;
+        player.ChatBalloonDurationMs = Constants()?.Int("ChatBalloonDuration", 5000) ?? 5000;
         player.EmotionBoreChance = Constants()?.Int("EmotionBoreAnimProbability", 100) ?? 100;
         // StateIdle::UpdateIdleTimers' cinematic hold: GFxSceneService::FUN_1422b9ea0 (sub scene 0x6200041 cutscene cinematic or
         // 0x620007f game cinematic) or GFxManager::FUN_1422ae940 (UICutSceneMovie's flag, uicutscenemovie.cpp:87/121)

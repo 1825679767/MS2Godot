@@ -47,7 +47,7 @@ public sealed class MentoringDialogController : UiController
     public IQuestState State;
     /// <summary>The server time (GetServerTime), unix seconds.</summary>
     public Func<long> Now = () => 0;
-    /// <summary>CContentShutdown::Get(content). STILL-OPEN: the session keeps no content shutdown list, so nothing is shut down.</summary>
+    /// <summary>CContentShutdown::Get(content), wired to LiveSession.ContentShutdown (false offline).</summary>
     public Func<int, bool> IsShutdown = _ => false;
     /// <summary>FUN_140710590: the packet sent.</summary>
     public Action<IOutPacket> Send = _ => { };

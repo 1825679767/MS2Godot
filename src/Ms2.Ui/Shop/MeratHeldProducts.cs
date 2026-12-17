@@ -399,6 +399,32 @@ public sealed class MeratHeldProducts
         return result;
     }
 
+    /// <summary>
+    /// CMeratMarketMan::HasBuyableAdProduct (@0x140d5b6b0, meratmarketman.cpp:2939-2960) and its helper FUN_140d5b710
+    /// (@0x140d5b710): returns true when <see cref="AdProducts"/> holds at least one product whose <c>Flag108</c>
+    /// (<c>m_premium.m_b108</c>) is false and <c>CanBuyProduct(product, false)</c> holds (non-premium products return true,
+    /// premium products are checked by <paramref name="canBuyPremium"/>).
+    /// </summary>
+    public bool HasBuyableAdProduct(Func<MeratPremiumProduct, bool> canBuyPremium)
+    {
+        if (adProducts.Count == 0) return false;
+        for (int i = 0; i < adProducts.Count; i++)
+        {
+            var p = adProducts[i];
+            if (p == null) continue;
+            if (p.Premium != null && p.Premium.Flag108) continue;
+            if (p.Kind == 0 && p.Premium is { } prem)
+            {
+                if (canBuyPremium != null && canBuyPremium(prem)) return true;
+            }
+            else
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /// <summary>SendMeretMarketMode103 (@0x140d543c0, meratmarketman.cpp:420): the 0x67 request; the held ads are dropped
     /// (ClearAdProducts @0x140d59ce0) and the flag marked.</summary>
     public MeretMarketModeRequest RequestAds(int flag)

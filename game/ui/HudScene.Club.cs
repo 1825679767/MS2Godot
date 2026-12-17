@@ -28,12 +28,20 @@ public partial class HudScene
         if (ClubOpen) return;
         if (clubMovie != null) { clubMovie.Host.Unload(); clubMovie.QueueFree(); clubMovie = null; }
         var book = Ms2Godot.Net.LiveSession.Instance is { } live ? live.Clubs : (offlineClubs ??= new ClubBook());
+        if (Ms2Godot.Net.LiveSession.Instance == null)
+        {
+            book.Common = id => hudModel.Tables.Common(id) ?? "";
+            book.LocalName = () => hudModel.HasLocalPlayer ? hudModel.Player.Name : "";
+            book.InviteNameCheck = name => ClubBook.CheckInviteName(name, book.LocalName(), CommunityChecker());
+        }
         if (club == null || club.Book != book)
         {
             var t = hudModel.Tables;
             var c = new ClubDialogController
             {
                 Book = book,
+                IsShutdown = id => Ms2Godot.Net.LiveSession.Instance?.ContentShutdown.IsShutdown(id) == true,
+                Notice = SystemNoticeText,
                 Common = t.Common,
                 CommonKey = key => t.Common(key) ?? "",
                 JobName = t.JobName,
@@ -50,6 +58,7 @@ public partial class HudScene
             c.Unloaded += () => { clubMovie?.Host.Unload(); clubMovie?.QueueFree(); clubMovie = null; };
             club = c;
         }
+        if (!club.CanOpen()) return;
         clubMovie = new MovieDialog(assets, club, hudModel, ScreenMode.PixelSize(GetWindow()));
         GD.Print($"club: load={clubMovie.Loaded} (established {book.HasEstablishedClub})");
         uiRoot.AddChild(clubMovie);

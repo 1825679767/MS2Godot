@@ -27,8 +27,24 @@ public partial class Player
     /// <summary>FUN_141679120(0x27): rand() % the BORE list's count, -1 for an empty list.</summary>
     public Func<int, int> IdleRandom = n => Random.Shared.Next(n);
 
-    /// <summary>The idle sub that lasts past the frame (bore or pose), else -1.</summary>
-    int HeldIdleSub => idle.IsBore || idle.IsPose ? idle.Sub : -1;
+    /// <summary>Client::Constants::ChatBalloonDuration (+0x8a0, default 5000 ms) for StateIdle::vfunc_21 talk sub 6.</summary>
+    public int ChatBalloonDurationMs = 5000;
+
+    /// <summary>The idle sub that lasts past the frame (bore, talk, or pose), else -1.</summary>
+    int HeldIdleSub => idle.IsBore || idle.IsTalk || idle.IsPose ? idle.Sub : -1;
+
+    /// <summary>
+    /// PCBase::ShowChatBalloon -> MyPC::vfunc_94(0) (@0x141523010, mypc.cpp:2908-2937) -> StateIdle::vfunc_21(0)
+    /// (@0x1417ce5b0, stateidle.cpp:484-490): while in StateIdle (not mounted, no server/skill/interact state), starts
+    /// m_timerLeave (ChatBalloonDuration) and enters sub-state 6 (TalkIdle).
+    /// </summary>
+    public void OnChatSpeak()
+    {
+        if (State != MoveState.Idle || Mount != null || OnWater && !WaterRunner) return;
+        if (ServerStateRuns?.Invoke() == true || StateSequenceHolds || interactAnim != null || SkillSequencePlaying()) return;
+        idle.Speak((long)(gameTime * 1000), ChatBalloonDurationMs);
+        boreKey = null;
+    }
 
     /// <summary>StateIdle::vfunc_4's sub and timers on the move into idle (stateidle.cpp:166-190); no bore sequence of
     /// the last idle is left.</summary>
@@ -83,6 +99,15 @@ public partial class Player
             boreKey = key;
             PlaySequence(key, 1f, false);
             idleSeqPass.Start();
+            return true;
+        }
+        if (idle.IsTalk)
+        {
+            // StateIdle::FUN_1417ce9f0 (@0x1417ce9f0, stateidle.cpp:563-570): action 0x2e (TALK_IDLE) at rate 1.0
+            string key = Anims?.Name(ActionAnims.Act.TalkIdle);
+            if (key == null) return false;
+            if (SkillSequencePlaying()) return true;
+            if (key != CurrentAnim) PlaySequence(key, 1f, false);
             return true;
         }
         if (idle.IsPose)

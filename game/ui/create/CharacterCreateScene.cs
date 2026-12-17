@@ -643,14 +643,12 @@ public partial class CharacterCreateScene : LobbyFieldScene
 
     /// <summary>
     /// CUgcManager::FUN_141880600 (@0x141880600) on the create answer: the preview character's head from the scene alone
-    /// (GetScreenshotBuffer(1), the render without the UI), cut by <see cref="ProfileImages.ShotRect"/> between its Eff_UI
+    /// (GetScreenshotBuffer(1), textureutil.cpp:546; GFxRenderSingleThread::CopyBackBufferToRenderTexture,
+    /// gfxrendersinglethread.cpp:235-255, 300-315), cut by <see cref="ProfileImages.ShotRect"/> between its Eff_UI
     /// point and its Eff_Body bone, then ConvertThumbnail's 107x107 PNG. Null off the create page, without the points, or
-    /// for a rect outside the screen or a grab that stays empty. The grab is the main viewport with the UI canvases off.
-    /// The client copies the back buffer before the Scaleform step (GFxRenderSingleThread::CopyBackBufferToRenderTexture, the
-    /// ScaleformRC click's pre-processing callback, gfxrendersinglethread.cpp:235-255, 300-315; GetScreenshotBuffer(1)
-    /// textureutil.cpp:546), so its UI never leaves the screen.
-    /// STILL-OPEN: ours hides the canvases for the grab's frames (the UI blinks out for 8+ frames); a cleaner route is a
-    /// one-shot compositor effect on the page camera that copies the finished 3D image before the 2D pass.
+    /// for a rect outside the screen or a grab that stays empty. Renders the live 3D world into a one-shot offscreen
+    /// <see cref="SubViewport"/> (<see cref="Grab3DOffscreen"/>) so the main viewport's UI never blinks out; falls back to
+    /// <see cref="GrabWithoutUi"/> if the offscreen grab returns null.
     /// </summary>
     public static async System.Threading.Tasks.Task<byte[]> ProfileShot()
     {
@@ -681,21 +679,110 @@ public partial class CharacterCreateScene : LobbyFieldScene
             return null;
         }
 
-        // The scene without the UI, from the main viewport: it is the picture the player sees, with the sky and the bloom
-        // pass, and its shaders are compiled. A second viewport's draw came back black with rectangular pieces of the field
-        // (UpdateMode.Once, two post-draw waits; cause not settled), so the main viewport is read instead.
-        var png = await GrabWithoutUi(main, s, img =>
+        System.Func<Image, byte[]> crop = img =>
         {
-            var head = img.GetRegion(new Rect2I((int)r.Left, (int)r.Top, (int)(r.Right - r.Left), (int)(r.Bottom - r.Top)));
+            float sx = size.X > 0 ? img.GetWidth() / size.X : 1f;
+            float sy = size.Y > 0 ? img.GetHeight() / size.Y : 1f;
+            int lx = Mathf.Clamp(Mathf.RoundToInt(r.Left * sx), 0, img.GetWidth() - 1);
+            int ty = Mathf.Clamp(Mathf.RoundToInt(r.Top * sy), 0, img.GetHeight() - 1);
+            int rw = Mathf.Clamp(Mathf.RoundToInt((r.Right - r.Left) * sx), 1, img.GetWidth() - lx);
+            int rh = Mathf.Clamp(Mathf.RoundToInt((r.Bottom - r.Top) * sy), 1, img.GetHeight() - ty);
+            using var head = img.GetRegion(new Rect2I(lx, ty, rw, rh));
             head.Convert(Image.Format.Rgba8);
             head.Resize(ProfileImages.ThumbnailSize, ProfileImages.ThumbnailSize, Image.Interpolation.Trilinear);
             if (!ProfileImages.HasContent(head.GetData(), ProfileImages.ThumbnailSize, ProfileImages.ThumbnailSize)) return null;
             if (TestHooks.Env(Hook.PROFILE_SHOT) is { Length: > 0 } keep) head.SavePng(keep);   // the shot, for a look
             return head.SavePngToBuffer();
-        });
+        };
+
+        byte[] png = await Grab3DOffscreen(main, s.camera, s, crop);
+        if (png == null && GodotObject.IsInstanceValid(s) && current == s)
+            png = await GrabWithoutUi(main, s, crop);
         if (!GodotObject.IsInstanceValid(s) || current != s) return null;   // the page went away during the grab
         GD.Print(png == null ? $"profile shot: rect {r} of {size} came back empty" : $"profile shot: rect {r} of {size}");
         return png;
+    }
+
+    /// <summary>
+    /// Captures the live 3D scene (including its canvas-mode sky/backdrop layers) into a one-shot offscreen
+    /// <see cref="SubViewport"/> sharing <paramref name="main"/>'s <see cref="World3D"/> and matching
+    /// <paramref name="cam"/>, so no UI <see cref="CanvasLayer"/> is ever hidden or blinked out
+    /// (GetScreenshotBuffer(1), textureutil.cpp:546). Returns null if the scene frees or leaves the tree before the
+    /// render finishes.
+    /// </summary>
+    public static async System.Threading.Tasks.Task<byte[]> Grab3DOffscreen(Viewport main, Camera3D cam, Node scene, System.Func<Image, byte[]> take)
+    {
+        if (main == null || cam == null || !GodotObject.IsInstanceValid(cam) || !GodotObject.IsInstanceValid(scene) || !scene.IsInsideTree()) return null;
+        var sz = main.GetTexture()?.GetSize() ?? Vector2.Zero;
+        int w = Mathf.RoundToInt(sz.X), h = Mathf.RoundToInt(sz.Y);
+        if (w <= 0 || h <= 0) return null;
+
+        var tree = scene.GetTree();
+        var sub = new SubViewport
+        {
+            Size = new Vector2I(w, h),
+            World3D = main.World3D,
+            OwnWorld3D = false,
+            TransparentBg = false,
+            Msaa3D = main.Msaa3D,
+            ScreenSpaceAA = main.ScreenSpaceAA,
+            UseTaa = main.UseTaa,
+            UseDebanding = main.UseDebanding,
+            AnisotropicFilteringLevel = main.AnisotropicFilteringLevel,
+            TextureMipmapBias = main.TextureMipmapBias,
+            Scaling3DMode = main.Scaling3DMode,
+            Scaling3DScale = main.Scaling3DScale,
+            PositionalShadowAtlasSize = main.PositionalShadowAtlasSize,
+            RenderTargetUpdateMode = SubViewport.UpdateMode.Once,
+            GuiDisableInput = true,
+            HandleInputLocally = false,
+        };
+        var clone = new Camera3D
+        {
+            Projection = cam.Projection,
+            Fov = cam.Fov,
+            Size = cam.Size,
+            Near = cam.Near,
+            Far = cam.Far,
+            KeepAspect = cam.KeepAspect,
+            HOffset = cam.HOffset,
+            VOffset = cam.VOffset,
+            CullMask = cam.CullMask,
+            Environment = cam.Environment,
+            Attributes = cam.Attributes,
+            Compositor = cam.Compositor,
+        };
+        sub.AddChild(clone);
+        // FieldBackdrop draws the sky on a low CanvasLayer referenced by WorldEnvironment (BGMode.Canvas);
+        // duplicate those background canvas layers into sub so the offscreen capture shows the same sky as the page.
+        if ((cam.Environment ?? main.World3D?.Environment) is { BackgroundMode: Godot.Environment.BGMode.Canvas } env)
+        {
+            var raw = main.FindChildren("*", nameof(CanvasLayer), true, false); // perf-ok: once per profile shot
+            using var own = (Godot.Collections.Array)raw;
+            for (int i = 0; i < raw.Count; i++)
+                if (raw[i] is CanvasLayer { Visible: true } bg && bg.Layer <= env.BackgroundCanvasMaxLayer && bg.GetViewport() == main)
+                    sub.AddChild(bg.Duplicate());
+        }
+        tree.Root.AddChild(sub);
+        clone.GlobalTransform = cam.GlobalTransform;
+        clone.Current = true;
+        try
+        {
+            byte[] png = null;
+            for (int attempt = 0; attempt < 3 && png == null; attempt++)
+            {
+                sub.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
+                bool drawn = await DrawnFrame.Next(tree);
+                if (!drawn || !GodotObject.IsInstanceValid(scene) || !scene.IsInsideTree() || !GodotObject.IsInstanceValid(sub) || !sub.IsInsideTree()) return null;
+                using var img = sub.GetTexture()?.GetImage();
+                if (img != null) png = take(img);
+            }
+            return png;
+        }
+        finally
+        {
+            if (GodotObject.IsInstanceValid(sub)) sub.QueueFree();
+        }
     }
 
     /// <summary>

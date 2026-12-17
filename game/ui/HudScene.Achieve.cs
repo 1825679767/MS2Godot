@@ -126,7 +126,7 @@ public partial class HudScene
                 if (Ms2Godot.Net.LiveSession.LiveCheck) GD.Print($"live: achieve progress {type} {msg}");
             },
             HasPlayerInfo = () => playerInfo != null,
-            PushAdProducts = (id, grade) => adPushFlow?.PushAdProducts(id, grade),
+            PushAdProducts = (id, grade) => { adPushFlow?.PushAdProducts(id, grade); RefreshBuyableAdMark(); },
         };
         n.Cleared += id =>
         {

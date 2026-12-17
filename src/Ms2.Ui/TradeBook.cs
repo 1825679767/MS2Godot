@@ -248,7 +248,8 @@ public sealed class TradeBook
     }
 
     /// <summary>CanStartTrade @0x14185d8b0: the dialog open or a partner set: notice 0x841 (FUN_140f8ff40(0x841, 1, 1)), 0.
-    /// Its client callers: the game menu's ugcshop entry (uigamemenudialog.cpp:1815); uiinventorydialog.cpp:1559 is not ported.</summary>
+    /// Its client callers: the game menu's ugcshop entry (uigamemenudialog.cpp:1815); UIInventoryDialog::FUN_14199bfc0
+    /// (uiinventorydialog.cpp:1557) has zero callers/xrefs in the client binary.</summary>
     public bool CanStartTrade()
     {
         if (Dialog() != null || (ulong)Partner > 0)

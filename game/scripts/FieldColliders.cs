@@ -10,9 +10,10 @@ namespace Ms2Godot;
 /// (a GeneratePhysX box, FieldBuilder.KindMeta; <see cref="NoKind"/> otherwise), <see cref="FallReturn"/> the fall-return cube's
 /// entity index (FieldBuilder.FallReturnMeta, -1), <see cref="Breakable"/> the breakable's id (FieldBuilder.BreakableMeta) and
 /// <see cref="Cell"/> the cell key of the entity's Position property (FUN_1408a13d0, what PCBase::vfunc_68 keeps of the hit
-/// report's entity as m_unk_af4, pcbase.cpp:1800-1801; <see cref="NoCell"/> for a shape with no entity).
+/// report's entity as m_unk_af4, pcbase.cpp:1800-1801; <see cref="NoCell"/> for a shape with no entity) and
+/// <see cref="CoupleBlocked"/> whether the entity refuses couple emotion placement (statecoupleemotion.cpp:1298-1309).
 /// </summary>
-public readonly record struct ShapeTag(string Ground, int Kind = ShapeTag.NoKind, int FallReturn = -1, string Breakable = null, int Cell = ShapeTag.NoCell)
+public readonly record struct ShapeTag(string Ground, int Kind = ShapeTag.NoKind, int FallReturn = -1, string Breakable = null, int Cell = ShapeTag.NoCell, bool CoupleBlocked = false)
 {
     public const int NoKind = int.MinValue;
     /// <summary>PCBase m_unk_af4's first value (pcbase.cpp:789), never a key FUN_1408a13d0 makes (it packs three bytes).</summary>
@@ -224,7 +225,8 @@ public static class ColliderTags
             owner.HasMeta(FieldBuilder.GroundMeta) ? (string)owner.GetMeta(FieldBuilder.GroundMeta) : null,
             owner.HasMeta(FieldBuilder.KindMeta) ? (int)owner.GetMeta(FieldBuilder.KindMeta) : ShapeTag.NoKind,
             owner.HasMeta(FieldBuilder.FallReturnMeta) ? (int)owner.GetMeta(FieldBuilder.FallReturnMeta) : -1,
-            owner.HasMeta(FieldBuilder.BreakableMeta) ? (string)owner.GetMeta(FieldBuilder.BreakableMeta) : null);
+            owner.HasMeta(FieldBuilder.BreakableMeta) ? (string)owner.GetMeta(FieldBuilder.BreakableMeta) : null,
+            CoupleBlocked: owner.HasMeta(FieldBuilder.CoupleBlockedMeta) && (bool)owner.GetMeta(FieldBuilder.CoupleBlockedMeta));
     }
 
     /// <summary>The collider's PropCollisionGroup: a field body's <see cref="FieldBody.Group"/>, a node's GroupMeta, else 0.</summary>

@@ -2955,6 +2955,9 @@ public partial class HudScene : Node, IUiStageHost
             LocalName = localName,
             IsBlinded = name => GameOptions.Blind.IsBlocked(0, name),       // QueueTalkLog (uigroupmessenger.cpp:1757)
             LocalCharacterId = () => live?.CharacterId ?? (groupChatFixture ? PartyFixture.SelfCharacterId : 0),
+            SettingsDir = () => GameOptions.Folders()?.Character,
+            ProfileImagePath = (id, code) => Ms2Godot.Net.ProfileImageService.Images.Path(id, code, true),
+            TickMs = () => (long)Time.GetTicksMsec(),
             PlaySound = key => FieldAudio.Instance?.PlayUi(key),
             ShowSystemNotice = (text, type, log) =>     // ShowSystemNotice, as the user chat's (WireUserChat)
             {
@@ -4595,17 +4598,21 @@ public partial class HudScene : Node, IUiStageHost
     }
 
     /// <summary>
-    /// FUN_1413612c0 (uiworldshareinfoeventlistener.cpp:225): a gain is s_msg_take_meso (FormatStringId 0x2c3), a loss
+    /// FUN_1413612c0 (uiworldshareinfoeventlistener.cpp:225-245): a gain is s_msg_take_meso (FormatStringId 0x2c3), a loss
     /// s_msg_consume_meso (0x2c4), each with the grouped amount (FUN_1409404f0), as a chat line of kind 5 (FUN_1412751b0,
-    /// the Require "meso" switch); nothing for 0. STILL-OPEN: the PC cafe suffix s_msg_take_pcbang (0x2c5), added to a gain of
-    /// kind 0x15 or 0xea61 when the PC's FUN_141658fa0 flags meet the client constant at +0x5968, is not ported.
+    /// the Require "meso" switch); nothing for 0. Gains of kind 0x15 or 0xea61 append s_msg_take_pcbang (0x2c5) when the
+    /// local PC holds the server-applied PC bang buff with SA type 2 (<see cref="Ms2.Ui.Hud.MesoChatLine.Format"/>).
     /// </summary>
     void MesoLine(long delta, int kind)
     {
         if (delta == 0) return;
-        int id = delta > 0 ? 0x2c3 : 0x2c4;
-        string text = Ms2.Quest.ClientFormat.Format(hudModel.Tables.Common(id), Ms2.Ui.AchieveTexts.Group(Math.Abs(delta)));
-        ChatLog.AddSystemLine(text, Ms2.Ui.Hud.TalkKind.Meso);
+        var c = World.FieldContents.Constants(assets.Packs);
+        uint effId = (uint)c.Int("PCBangAdditionalEffectID", (int)Ms2.Ui.Hud.MesoChatLine.DefaultPcBangEffectId);
+        uint expFlag = (uint)c.Int("PCBangAdditionalEffectExp", (int)Ms2.Ui.Hud.MesoChatLine.DefaultPcBangExpFlag);
+        uint mesoFlag = (uint)c.Int("PCBangAdditionalEffectMeso", (int)Ms2.Ui.Hud.MesoChatLine.DefaultPcBangMesoFlag);
+        byte flags = Ms2Godot.Net.LiveSession.Instance?.OwnBuffList?.PcBangBonusFlags(effId, expFlag, mesoFlag) ?? 0;
+        string text = Ms2.Ui.Hud.MesoChatLine.Format(delta, kind, flags, mesoFlag, hudModel.Tables.Common);
+        if (!string.IsNullOrEmpty(text)) ChatLog.AddSystemLine(text, Ms2.Ui.Hud.TalkKind.Meso);
     }
 
     void ApplyPrestige(Ms2.Net.Packets.PrestigeMessage m, int selfObject)
@@ -5206,7 +5213,7 @@ public partial class HudScene : Node, IUiStageHost
         gameMenuTable ??= Ms2.Ui.Hud.GameMenuTable.Load(assets.Packs, hudModel.IsFeatureEnabled);
         var c = gameMenu = new Ms2.Ui.Hud.GameMenuController
         {
-            Table = gameMenuTable, NotifyCount = CommunityNotifyCount, EnabledBy = GameMenuEnabledBy, FilterPasses = GameMenuFilterPasses, ChangeJobStartQuest = ChangeJobStartQuest,
+            Table = gameMenuTable, NotifyCount = CommunityNotifyCount, EnabledBy = GameMenuEnabledBy, NewBy = GameMenuNewBy, FilterPasses = GameMenuFilterPasses, ChangeJobStartQuest = ChangeJobStartQuest,
             HomeNotifyCount = HomeNotifyCount,
             StatPointsLeft = () => Ms2Godot.Net.LiveSession.Instance?.Me?.StatPoints.Remaining ?? 0,
             CanUpgradeAnySkill = CanUpgradeAnySkill,

@@ -120,6 +120,10 @@ public sealed class LoginClient {
     public string MachineIdPath { get; init; }
     /// <summary>UIServerListDialog m_nChannel: the login type of the type 2 request (uiserverlistdialog.cpp:590), the channel the login asks for.</summary>
     public short Channel { get; init; }
+    /// <summary>CNetworkService::OnVersionResult @0x14153af70 (networkservice.cpp:854-857): called when RecvOp::VersionResult arrives on the login connection.</summary>
+    public Action OnVersionResult { get; init; }
+    /// <summary>CSceneStateMulti::OnWaitingTicketUpdate @0x14174f8d0 (scenestatemulti.cpp:733-763): called with the queue position on RecvOp::WaitingTicketUpdate.</summary>
+    public Action<int> OnWaitingTicketUpdate { get; init; }
     public LoginClient(TcpTransport transport) { this.transport = transport; }
 
     /// <summary>
@@ -142,6 +146,16 @@ public sealed class LoginClient {
                 continue;
             }
             if (transport.OpOf(p) is Inbound lop) switch (lop) {
+                case Inbound.VersionResult:
+                    VersionResult.Read(p.Reader());
+                    OnVersionResult?.Invoke();
+                    throw new VersionMismatchException();
+                case Inbound.WaitingTicketUpdate: {
+                    var w = WaitingTicketUpdate.Read(p.Reader());
+                    OnWaitingTicketUpdate?.Invoke(w.WaitingCount);
+                    deadline = Environment.TickCount64 + timeoutMs;
+                    break;
+                }
                 case Inbound.RequestLogin:
                     await transport.SendAsync(BuildLogin(ServerListType, user, password, machineId), ct);
                     break;
@@ -197,6 +211,16 @@ public sealed class LoginClient {
                 continue;
             }
             if (transport.OpOf(p) is Inbound lop) switch (lop) {
+                case Inbound.VersionResult:
+                    VersionResult.Read(p.Reader());
+                    OnVersionResult?.Invoke();
+                    throw new VersionMismatchException();
+                case Inbound.WaitingTicketUpdate: {
+                    var w = WaitingTicketUpdate.Read(p.Reader());
+                    OnWaitingTicketUpdate?.Invoke(w.WaitingCount);
+                    deadline = Environment.TickCount64 + timeoutMs;
+                    break;
+                }
                 case Inbound.RequestLogin:
                     await transport.SendAsync(BuildLogin(CharacterListType, user, password, machineId), ct);
                     break;
@@ -317,4 +341,9 @@ public sealed class CharacterCreateRefused : Exception {
 /// <summary>The client's give-up after the last reconnect timer: BlockFormat(0x20f, 7) in a box, then TerminateProcess(2) (scenestategame.cpp:1348-1357).</summary>
 public sealed class ReconnectGaveUpException(int attempts) : Exception($"no connection after {attempts} attempt(s)") {
     public int Attempts { get; } = attempts;
+}
+
+/// <summary>CNetworkService::OnVersionResult @0x14153af70 (networkservice.cpp:854-857): server refused the client version.</summary>
+public sealed class VersionMismatchException : Exception {
+    public VersionMismatchException() : base("client version mismatch (VersionResult)") { }
 }

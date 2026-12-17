@@ -24,16 +24,17 @@ public static class FrontEndBoxes
 
     /// <summary>
     /// CNetworkService::OnLoginResult (networkservice.cpp:991-1066): the refused result's box (<see cref="LoginRefusalBox.Build"/>),
-    /// shown now (FUN_140d73c60). Result 7's start and end are the two i64 after the block type and an i32 and an i64
-    /// (LoginResultPacket.Restricted); result 0x1a's buy button opens the founders page (OnFoundersMsgBoxResult). STILL-OPEN:
-    /// result 7's CMsTime::SetTimeZone and 0x1a's scene change (FUN_1417e25a0(0x6200085)) are not ported.
+    /// shown now (FUN_140d73c60). Result 7 sets <see cref="Ms2.Net.MsTime.SetTimeZone"/> and reads start and end as the two i64
+    /// after the block type and an i32 and an i64 (LoginResultPacket.Restricted); result 0x1a's buy button opens the founders
+    /// page (OnFoundersMsgBoxResult). STILL-OPEN: 0x1a's scene change (FUN_1417e25a0(0x6200085), mode select) is gated on
+    /// feature 0xd8 (MushKingRoyaleModeSelect, False on KMS restore and GMS2).
     /// </summary>
     public static void LoginRefused(LoginResult r)
     {
         long start = 0, end = 0;
         if (r.State == 7 && r.Tail is { Length: >= 28 } t) { start = System.BitConverter.ToInt64(t, 12); end = System.BitConverter.ToInt64(t, 20); }
         var box = LoginRefusalBox.Build(r.State, r.Const1, r.Message, start, end, r.TimeBase,
-            (button, _) => { if (button == 0) Godot.OS.ShellOpen(LoginRefusalBox.FoundersUrl); return true; });
+            (button, _) => { if (button == 0) Godot.OS.ShellOpen(LoginRefusalBox.FoundersUrl); return true; }, r.TimeZone);
         MessageBoxQueue.Show(LoginRefusalBox.EnrichHint(box, r.State, r.Const1));
     }
 

@@ -51,7 +51,7 @@ public sealed class AchieveController : UiController
     /// require's event name and Find of its id (GameEventStates).</summary>
     public Func<string, bool> EventEnabled = _ => false;
     public Func<long, bool> EventFound = _ => false;
-    /// <summary>DAT_143ab30e0.Lookup(id) != 0 (types 8 / 10, the item collection). STILL-OPEN: false.</summary>
+    /// <summary>DAT_143ab30e0.Lookup(id) != 0 (types 8 / 10, the item collection from UserEnv mode 3); false offline.</summary>
     public Func<long, bool> ItemCollected = _ => false;
     /// <summary>CFishingManager FUN_140cdc380 (type 0xd1, fishingmanager.cpp:1142): a catch record of the fish or of its companion.</summary>
     public Func<long, bool> FishCollected = _ => false;
