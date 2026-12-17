@@ -1,3 +1,8 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Xml.Linq;
 using Ms2.Quest;
 using Ms2.Avm2;
 using Ms2.Net.Packets;
@@ -11,11 +16,9 @@ namespace Ms2.Ui.Hud;
 /// AddMessageLine) and its member list (m_userList, OnBuildScrollingList :1135), sends the typed line to the chat
 /// (SendInput :1208, <see cref="GroupChatBook.SendTalk"/>) and answers its edit and leave boxes (OnMessage :555).
 /// <see cref="GroupMessengerBrowserController"/> makes and drops the windows (OpenChatWindow) and keeps their lines.
-/// STILL-OPEN: the settings file GroupMessenger&lt;index&gt;.xml (vfunc_4 :377, vfunc_5 :396, vfunc_53 / vfunc_54 :424,
-/// :446: offsetX, offsetY, alignType, scrollPosition, width, height, name, alpha, userlist, minimize; vfunc_84 deletes it)
-/// is neither written, read nor deleted; the typing profile timer (vfunc_15, updateProfile), the UGC picture listener and
-/// icons (FUN_1414842b0, the member entry's image), the emoticon events, the invite dialog (0x4e90) and the member popup
-/// menu (OpenMemberPopupMenu) are not ported.
+/// Window settings persist to GroupMessenger&lt;index&gt;.xml (vfunc_4/5/53/54/84, uigroupmessenger.cpp:377-475), member UGC
+/// profile icons resolve via <see cref="GroupMessengerBrowserController.ProfileImagePath"/>, and profile picture updates
+/// flush after 10 s via <see cref="Tick"/> (vfunc_15 :538, FUN_14194d6f0 :1355).
 /// </summary>
 public sealed class GroupMessengerController : UiController, IMessageBoxListener
 {
@@ -51,6 +54,11 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
     bool minimized;                // UIDialog m_6c (vfunc_64)
     bool saves = true;             // m_80
     bool closing;
+    int savedWidth, savedHeight;
+    long profileUpdateAt;          // m_nTypingTime (uigroupmessenger.cpp:541, 975): tick of last queued UGC profile update
+    Dictionary<long, string> pendingProfiles;   // m_typing (uigroupmessenger.cpp:976, 1360): characterId -> profile path
+    /// <summary>UIGroupMessenger::vfunc_15 (:543): 10 second debounce before flushing updateProfile to AS3.</summary>
+    public const int ProfileUpdateDelayMs = 10000;
     /// <summary>m_inputHistory: the links put in the input (SetInputText); cleared with the input.</summary>
     public readonly List<string> InputHistory = new();
 
@@ -83,16 +91,123 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
     /// <summary>m_80: the settings file is written (vfunc_84 clears it).</summary>
     public bool Saves => saves;
 
-    /// <summary>The window's own vfunc_4 / vfunc_53 (:377) write GroupMessenger&lt;index&gt;.xml, not UIDialog's file.
-    /// STILL-OPEN: not written.</summary>
-    public override void SaveTransform() { }
+    /// <summary>vfunc_4 / vfunc_53 (@0x1419482c0, @0x1419487c0, uigroupmessenger.cpp:377-444): writes GroupMessenger&lt;index&gt;.xml.</summary>
+    public override void SaveTransform()
+    {
+        if (!saves || Host?.Entity == null) return;
+        string dir = browser?.SettingsDir?.Invoke();
+        if (string.IsNullOrEmpty(dir)) return;
+        (alignType, offsetX, offsetY) = GroupMessengerBrowserController.AlignFromPlace(Host, alignType, offsetX, offsetY);
+        int w = (int)Math.Ceiling(Rt.ToNumber(Host.Get(Host.Entity, "width")));
+        int h = (int)Math.Ceiling(Rt.ToNumber(Host.Get(Host.Entity, "height")));
+        if (w > 0) savedWidth = w;
+        if (h > 0) savedHeight = h;
+        var root = new XElement(TypeName,
+            new XAttribute("offsetX", offsetX.ToString("R", CultureInfo.InvariantCulture)),
+            new XAttribute("offsetY", offsetY.ToString("R", CultureInfo.InvariantCulture)),
+            new XAttribute("alignType", alignType.ToString(CultureInfo.InvariantCulture)),
+            new XAttribute("scrollPosition", scrollPosition.ToString(CultureInfo.InvariantCulture)),
+            new XAttribute("width", savedWidth.ToString(CultureInfo.InvariantCulture)),
+            new XAttribute("height", savedHeight.ToString(CultureInfo.InvariantCulture)),
+            new XAttribute("name", Name ?? ""),
+            new XAttribute("alpha", alpha.ToString(CultureInfo.InvariantCulture)),
+            new XAttribute("userlist", userList ? "1" : "0"),
+            new XAttribute("minimize", minimized ? "1" : "0"));
+        try
+        {
+            Directory.CreateDirectory(dir);
+            new XDocument(root).Save(Path.Combine(dir, SettingsFile));
+        }
+        catch (IOException) { }
+    }
 
-    /// <summary>vfunc_5 (:396) reads GroupMessenger&lt;index&gt;.xml. STILL-OPEN: not read; the place is the ctor's.</summary>
-    public override void LoadTransform() { }
+    /// <summary>vfunc_5 / vfunc_54 (@0x141948520, @0x141948980, uigroupmessenger.cpp:396-466): reads GroupMessenger&lt;index&gt;.xml.</summary>
+    public override void LoadTransform()
+    {
+        if (!saves) return;
+        string dir = browser?.SettingsDir?.Invoke();
+        if (string.IsNullOrEmpty(dir)) return;
+        string path = Path.Combine(dir, SettingsFile);
+        if (!File.Exists(path)) return;
+        try
+        {
+            var doc = XDocument.Load(path);
+            var root = doc.Element(TypeName);
+            if (root == null) return;
+            if (float.TryParse((string)root.Attribute("offsetX"), NumberStyles.Float, CultureInfo.InvariantCulture, out float ox)) offsetX = ox;
+            if (float.TryParse((string)root.Attribute("offsetY"), NumberStyles.Float, CultureInfo.InvariantCulture, out float oy)) offsetY = oy;
+            if (int.TryParse((string)root.Attribute("alignType"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int al)) alignType = al;
+            if (int.TryParse((string)root.Attribute("scrollPosition"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int sp)) scrollPosition = sp;
+            if (int.TryParse((string)root.Attribute("width"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int w)) savedWidth = w;
+            if (int.TryParse((string)root.Attribute("height"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int h)) savedHeight = h;
+            if ((string)root.Attribute("name") is { Length: > 0 } savedName) Name = savedName;
+            if (int.TryParse((string)root.Attribute("alpha"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int a)) alpha = a;
+            userList = ParseXmlBool((string)root.Attribute("userlist"), userList);
+            minimized = ParseXmlBool((string)root.Attribute("minimize"), minimized);
+            if (Host?.Entity != null && savedWidth > 0 && savedHeight > 0)
+                Host.Invoke(Host.Entity, "setSize", savedWidth, savedHeight);
+        }
+        catch (Exception ex) when (ex is IOException or System.Xml.XmlException) { }
+    }
 
-    /// <summary>vfunc_84 (@0x141948b30, :470): the file is written again only when <paramref name="delete"/> is false
-    /// (m_80); the file is deleted (STILL-OPEN: no file to delete).</summary>
-    public void DeleteSave(bool delete) => saves = !delete;
+    static bool ParseXmlBool(string raw, bool fallback) => raw switch
+    {
+        "1" or "true" or "True" => true,
+        "0" or "false" or "False" => false,
+        _ => fallback,
+    };
+
+    /// <summary>vfunc_84 (@0x141948b30, :470): sets m_80 = !delete and deletes GroupMessenger&lt;index&gt;.xml.</summary>
+    public void DeleteSave(bool delete)
+    {
+        saves = !delete;
+        string dir = browser?.SettingsDir?.Invoke();
+        if (string.IsNullOrEmpty(dir)) return;
+        string path = Path.Combine(dir, SettingsFile);
+        try { if (File.Exists(path)) File.Delete(path); }
+        catch (IOException) { }
+    }
+
+    /// <summary>UIUGCEventListener::vfunc_ugc_1 (@0x14194b360, uigroupmessenger.cpp:965-978): queues a member profile update.</summary>
+    public void OnProfileUpdated(long characterId, string profileUrl, long nowMs)
+    {
+        if (closing || characterId == 0) return;
+        pendingProfiles ??= new Dictionary<long, string>();
+        pendingProfiles[characterId] = profileUrl ?? "";
+        profileUpdateAt = nowMs == 0 ? 1 : nowMs;
+    }
+
+    /// <summary>
+    /// UIGroupMessenger::vfunc_15 (@0x1419490b0, uigroupmessenger.cpp:538-550) and FUN_14194d6f0 (@0x14194d6f0, :1355-1367):
+    /// flushes queued profile picture updates to the movie via updateProfile(name, imagePath) 10 s after the last update.
+    /// 0 B/frame when no profile update is pending.
+    /// </summary>
+    public bool Tick(long nowMs)
+    {
+        if (profileUpdateAt == 0 || profileUpdateAt + ProfileUpdateDelayMs > nowMs) return false;
+        profileUpdateAt = 0;
+        if (pendingProfiles == null || pendingProfiles.Count == 0) return false;
+        if (Host?.Entity != null)
+        {
+            var chat = browser.Book.FindChat(GroupId);
+            foreach (var (charId, pic) in pendingProfiles)
+            {
+                string memberName = FindMemberNameById(chat, charId);
+                string img = browser.ProfileImagePath(charId, pic);
+                Host.Invoke(Host.Entity, "updateProfile", memberName, img);
+            }
+        }
+        pendingProfiles.Clear();
+        return true;
+    }
+
+    static string FindMemberNameById(GroupChat chat, long characterId)
+    {
+        if (chat == null) return "";
+        foreach (var m in chat.JoinedMembers) if (m.User.CharacterId == characterId) return m.Name;
+        foreach (var m in chat.OtherMembers) if (m.User.CharacterId == characterId) return m.Name;
+        return "";
+    }
 
     /// <summary>vfunc_43 (@0x141948f40, :508): placed by its align type and offsets, which are then taken back from the place
     /// (UIDialog::FUN_141926620). m_60 does not occur without the file.</summary>
@@ -136,6 +251,8 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
         closing = true;
         if (Host?.Entity != null) base.Close();
         InputHistory.Clear();
+        profileUpdateAt = 0;
+        pendingProfiles?.Clear();
         browser.CloseWindowByName(Name);
     }
 
@@ -313,8 +430,7 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
     /// <summary>
     /// AddMessageLine (@0x14194d3d0, :1335): an item on m_textOutput: frame (GetMessageFrameName: "notify" for a system
     /// line, "me" for the local player's name, else "other"), text, iconPath, characterName and visibleBg
-    /// (<see cref="ShowsLineBackground"/>); validated, then scrolled to the end. STILL-OPEN: the icon (FUN_1414842b0, the
-    /// UGC picture) is "".
+    /// (<see cref="ShowsLineBackground"/>); validated, then scrolled to the end.
     /// </summary>
     void AddMessageLine(string name, string msg, bool system)
     {
@@ -324,7 +440,10 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
         string frame = system ? "notify" : isMe ? "me" : "other";
         string shownName = Ms2.Formats.Options.StreamerMode.PlayerName(name, isMe, sm);
         string shownMsg = Ms2.Formats.Options.StreamerMode.GroupMessage(msg, sm);
-        var item = Host.Obj(("frame", frame), ("text", shownMsg), ("iconPath", ""), ("characterName", shownName),
+        string iconPath = "";
+        if (!system && browser.Book.FindChat(GroupId)?.FindMemberByName(name) is { } sender)
+            iconPath = browser.ProfileImagePath(sender.User.CharacterId, sender.User.Picture);
+        var item = Host.Obj(("frame", frame), ("text", shownMsg), ("iconPath", iconPath), ("characterName", shownName),
             ("visibleBg", ShowsLineBackground(shownMsg)));
         PushItem(output, item);
         Validate(output);
@@ -375,7 +494,6 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
     /// OnBuildScrollingList (@0x14194c060, :1135): shown, with the member list and the chat: m_userList cleared, then one
     /// item per member, the joined ones first (FUN_14137bdc0, then FUN_14137bee0): online (the entry's kind, 1 joined),
     /// iconPath, characterName and levelAndJobName (common 0x20 of the level and the job's name); at most 8 rows.
-    /// STILL-OPEN: the entry's image (the UGC picture) is "".
     /// </summary>
     public void BuildUserList()
     {
@@ -387,7 +505,8 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
         bool sm = IsStreamerMode || browser?.Host?.Model?.IsStreamerMode == true;
         string me = browser.LocalName();
         foreach (var m in chat.JoinedMembers.Concat(chat.OtherMembers))
-            PushItem(list, Host.Obj(("online", m.Joined ? 1 : 0), ("iconPath", ""),
+            PushItem(list, Host.Obj(("online", m.Joined ? 1 : 0),
+                ("iconPath", browser.ProfileImagePath(m.User.CharacterId, m.User.Picture)),
                 ("characterName", Ms2.Formats.Options.StreamerMode.PlayerName(m.Name, m.Name == me, sm)),
                 ("levelAndJobName", ClientFormat.Format(browser.Common(0x20), m.User.Level, Model.Tables.JobName(m.User.Job)))));
         int count = ItemCount(list);

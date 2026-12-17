@@ -32,6 +32,8 @@ public interface IGroupMessengerUi
     void ReadItemLinks(int oid, string name, ChatItemLinks links);
     /// <summary>AddNoticeLine: a system line in the chat's window.</summary>
     void AddNoticeLine(int oid, string name, string message);
+    /// <summary>OnPacketMemberPicture -> UIUGCEventListener::vfunc_ugc_1: a member's profile picture changed.</summary>
+    void OnMemberPicture(int oid, long characterId, string picture) { }
 }
 
 /// <summary>
@@ -214,8 +216,11 @@ public sealed class GroupChatBook
                 ui?.ReadItemLinks(l.Oid, l.Name, l.Links);
                 break;
             case GroupChatMemberPicture p:                          // OnPacketMemberPicture (:750)
-                // SetImage; STILL-OPEN: the UGC picture cache (FUN_141028be0) and its dispatcher's vfunc_1 are not ported
-                if (FindChat(p.Oid)?.FindMemberByName(p.Name) is { } pictured) pictured.User.Picture = p.Picture;
+                if (FindChat(p.Oid)?.FindMemberByName(p.Name) is { } pictured)
+                {
+                    pictured.User.Picture = p.Picture;
+                    ui?.OnMemberPicture(p.Oid, pictured.User.CharacterId, p.Picture);
+                }
                 break;
             case GroupChatResult res:                               // OnPacketResult (:768)
                 if (res.Code == 3) Box(Common(0x815));              // FUN_140d73bc0(0x815)

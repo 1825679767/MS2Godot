@@ -94,6 +94,12 @@ public sealed class GroupMessengerBrowserController : UiController, IGroupMessen
     /// (the last lines, newest first, tags stripped, up to 2000 characters).
     /// </summary>
     public Action<float, float, long, long, string, string> OpenMemberPopup;
+    /// <summary>GetCharacterFolder: directory where GroupMessenger&lt;index&gt;.xml settings files are stored; null disables disk I/O.</summary>
+    public Func<string> SettingsDir = () => null;
+    /// <summary>FUN_141028be0(characterId, picture, 1, ""): member UGC profile image path.</summary>
+    public Func<long, string, string> ProfileImagePath = (_, _) => "";
+    /// <summary>GetTickCountMs2() in ms for UIGroupMessenger::vfunc_15 profile update debounce (10 s).</summary>
+    public Func<long> TickMs = () => Environment.TickCount64;
 
     /// <summary>The open windows by slot.</summary>
     public IReadOnlyCollection<GroupMessengerController> Windows => windows.Values;
@@ -166,15 +172,22 @@ public sealed class GroupMessengerBrowserController : UiController, IGroupMessen
     /// </summary>
     public void Process()
     {
-        if (!Loaded || pending.Count == 0) return;
-        foreach (var (group, name, text) in pending)
+        if (Loaded && pending.Count > 0)
         {
-            string msg = ColorItemLinks(text);
-            if (FindWindowByGroupId(group) is not { } w) continue;
-            w.AddChatMessage(name, msg);
-            if (w.Minimized) RefreshWindowList();
+            foreach (var (group, name, text) in pending)
+            {
+                string msg = ColorItemLinks(text);
+                if (FindWindowByGroupId(group) is not { } w) continue;
+                w.AddChatMessage(name, msg);
+                if (w.Minimized) RefreshWindowList();
+            }
+            pending.Clear();
         }
-        pending.Clear();
+        if (windows.Count > 0)
+        {
+            long now = TickMs();
+            foreach (var w in windows.Values) w.Tick(now);
+        }
     }
 
     // ---- IGroupMessengerUi -----------------------------------------------------------------------------------------
@@ -266,6 +279,12 @@ public sealed class GroupMessengerBrowserController : UiController, IGroupMessen
 
     /// <summary>AddNoticeLine (@0x141951bf0, :1746): a system line in the chat's window.</summary>
     public void AddNoticeLine(int oid, string name, string message) => FindWindowByGroupId(oid)?.AddSystemMessage(name, message);
+
+    /// <summary>UIUGCEventListener::vfunc_ugc_1 (@0x14194b360, uigroupmessenger.cpp:965-978): queues a member profile refresh on the chat window.</summary>
+    public void OnMemberPicture(int oid, long characterId, string picture)
+    {
+        if (FindWindowByGroupId(oid) is { } w) w.OnProfileUpdated(characterId, picture, TickMs());
+    }
 
     // ---- the windows -----------------------------------------------------------------------------------------------
 
