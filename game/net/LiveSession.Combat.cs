@@ -4149,7 +4149,6 @@ public partial class LiveSession
                     Ms2.Ui.StateExitCause.AtOnce or Ms2.Ui.StateExitCause.Fallback => live.Me.State != st && took < 0.1,
                     // StateLadder / StateRope with nothing in reach: StateIdle at once
                     Ms2.Ui.StateExitCause.Body when st is 8 or 9 => live.Me.State != st && took < 0.1,
-                    Ms2.Ui.StateExitCause.InputStep => live.Me.State != st && took < 0.2,
                     Ms2.Ui.StateExitCause.Timer or Ms2.Ui.StateExitCause.SequenceEnd =>
                         expect > 0 && live.Me.State != st && System.Math.Abs(took - expect) < 0.15 && moved < 0.05f,
                     Ms2.Ui.StateExitCause.NoSelfExit => live.Me.State == st && moved < 0.05f,

@@ -8,9 +8,10 @@ public partial class LiveSession
     /// unit_141682f80.cpp:510: <see cref="Ms2.Ui.Skills.AdditionalBuffList.IsStunned"/>, which stays until the list's next
     /// sum), not in cube mode 1, and the camera mode lets it (<see cref="Ms2.Ui.InputBlock.OwnCameraAllowsMove"/>: a local
     /// camera whose setup has CharacterMovable off refuses). The action key's taxi, hold and
-    /// hold pc polls ask it. False without the own pc in the field.
-    /// STILL-OPEN: the move and jump keys still read only the input part (<see cref="Movement.MoveInput.Blocked"/>) and the
-    /// cube mode 1 part (Player Step, where the construction guide takes the keys: <see cref="OwnGuideMove"/>).
+    /// hold pc polls ask it. False without the own pc in the field. The move, jump and walk keys read through the same terms
+    /// (<see cref="Movement.MoveInput.Blocked"/> over <see cref="Ms2.Ui.InputBlock.OwnKeysBlocked"/>), the click move's
+    /// direction through <see cref="Ms2.Ui.InputBlock.ClickedKeyBlocked"/> (Player Step), and the construction guide's keys
+    /// through its own owner's terms (<see cref="OwnGuideMove"/>, <see cref="Ms2.Ui.InputBlock.GuideKeysBlocked"/>).
     /// </summary>
     public bool MoveGatePasses() =>
         player != null && IsInstanceValid(player)

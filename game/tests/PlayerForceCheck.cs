@@ -21,7 +21,8 @@ namespace Ms2Godot.Tests;
 /// - a pc at exactly the push zone's outer radius is not moved, but the zone acted (bPushed): vfunc_110 runs inside the
 ///   non-zero-move branch (pcbase.cpp:1820-1823), so a falling pc's frames force records, and a pc standing on the floor
 ///   (zero move, the velocity step skipped, :1778-1780) sends no more than idle;
-/// - a jump held by a rising zone keeps its jump clock still (bNoVelocity skips FUN_1412407f0), and runs on from there once out.
+/// - a jump held by a rising zone keeps its jump clock still (bNoVelocity skips FUN_1412407f0), and runs on from there once out;
+/// - a moving jump held by a rising zone drifts nothing (its drift is that step's), a walk in one still moves.
 /// Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class PlayerForceCheck : Node3D
@@ -202,5 +203,49 @@ public partial class PlayerForceCheck : Node3D
         Expect(Mathf.Abs(t1 - t0) < 1e-5f, $"the jump clock ran from {t0:0.###} to {t1:0.###} while held by the rising zone");
         Expect(Mathf.Abs(t2 - t1 - Dt) < 1e-4f, $"out of the zone the jump clock went {t1:0.###} -> {t2:0.###}, not on by a frame");
         regionsField?.SetValue(pc, null);
+        Steps(120);
+        RisingZoneDrift();
+    }
+
+    static float Flat(Vector3 a, Vector3 b) => new Vector2(a.X - b.X, a.Y - b.Y).Length();
+
+    /// <summary>A moving jump held by a rising zone: StateJump's move is the controller step's drift (m_kVelocity with a ZERO
+    /// move, statejump.cpp:205-208), which the zone's bNoVelocity skips, so it holds its place; StateWalk's move is its own
+    /// (statewalk.cpp:207-211, pcbase.cpp:1780-1791) and goes on.</summary>
+    void RisingZoneDrift()
+    {
+        var hold = new PushCylinder(0, 200, 500, 0, 1000);
+        Place(100, 0, null, default);
+        pc.Input2 = new Vector2(0, 1);
+        Steps(20);
+        pc.JumpHeld = true;
+        Steps(1);
+        pc.JumpHeld = false;
+        Steps(5);
+        var jumpState = pc.State;
+        regionsField?.SetValue(pc, Zone(new Vector3(Feet.X, Feet.Y, 0), hold));
+        Steps(1);
+        var start = Feet;
+        Steps(30);
+        float jumpDrift = Flat(Feet, start);
+        regionsField?.SetValue(pc, null);
+        pc.Input2 = Vector2.Zero;
+        Steps(120);
+
+        Place(100, 0, null, default);
+        pc.Input2 = new Vector2(0, 1);
+        Steps(20);
+        var walkState = pc.State;
+        regionsField?.SetValue(pc, Zone(new Vector3(Feet.X, Feet.Y, 0), hold));
+        Steps(1);
+        start = Feet;
+        Steps(30);
+        float walkMove = Flat(Feet, start);
+        regionsField?.SetValue(pc, null);
+        pc.Input2 = Vector2.Zero;
+        Steps(120);
+        GD.Print($"player force: in a rising zone a moving jump ({jumpState}) drifted {jumpDrift:0.##} in 0.5 s, a walk ({walkState}) moved {walkMove:0.#}");
+        Expect(jumpState == Player.MoveState.Jump && jumpDrift < 0.01f, $"a moving jump ({jumpState}) held by a rising zone drifted {jumpDrift:0.##}");
+        Expect(walkMove > 50f, $"a walk ({walkState}) in a rising zone moved {walkMove:0.#}: its own move is not the controller's drift");
     }
 }

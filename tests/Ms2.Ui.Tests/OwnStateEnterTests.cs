@@ -34,7 +34,7 @@ public class OwnStateEnterTests
     {
         ["StateIdle"] = (null, false, null, BodyEntry.Idle),
         ["StateWalk"] = (null, false, null, BodyEntry.Walk),
-        ["StateCrawl"] = (null, false, null, BodyEntry.Idle),
+        ["StateCrawl"] = (null, false, null, BodyEntry.Crawl),
         ["StateLand"] = (null, false, null, BodyEntry.Land),
         ["StateFall"] = (null, false, null, BodyEntry.Fall),
         ["StateJump"] = (null, false, null, BodyEntry.Jump),
@@ -67,7 +67,7 @@ public class OwnStateEnterTests
         ["StateGrabTarget"] = (null, false, null, BodyEntry.Idle),
         ["StateRecall"] = (new[] { "Object_React_A" }, false, null, BodyEntry.Idle),
         ["StateFishing"] = (null, false, null, BodyEntry.Idle),
-        ["StatePlayInstrument"] = (null, false, null, BodyEntry.None),
+        ["StatePlayInstrument"] = (null, false, null, BodyEntry.Idle),
         ["StateTriggerEmotion"] = (null, false, null, BodyEntry.TriggerEmotion),
         ["StateHomeConvenient"] = (null, false, null, BodyEntry.Idle),
         ["StateHomemade"] = (null, false, null, BodyEntry.None),
@@ -80,7 +80,7 @@ public class OwnStateEnterTests
         ["StateNurturing"] = (null, false, null, BodyEntry.None),
         ["StateMicroGameCoupleDance"] = (null, false, null, BodyEntry.None),
         ["StateTriggerFollowNpc"] = (null, false, null, BodyEntry.Idle),
-        ["StateWeddingEmotion"] = (null, false, null, BodyEntry.None),
+        ["StateWeddingEmotion"] = (null, false, null, BodyEntry.Idle),
     };
 
     [Test] public void EveryStateClassPlaysAsTheClient()
@@ -120,9 +120,9 @@ public class OwnStateEnterTests
         Assert.That(mismatches, Is.Empty);
         Assert.That(counts, Is.EquivalentTo(new Dictionary<StateEnterPlay, int>
         {
-            [StateEnterPlay.Nothing] = 19, [StateEnterPlay.BodyState] = 12, [StateEnterPlay.Sequence] = 5,
+            [StateEnterPlay.Nothing] = 20, [StateEnterPlay.BodyState] = 13, [StateEnterPlay.Sequence] = 5,
             [StateEnterPlay.Hide] = 1, [StateEnterPlay.Effect] = 1, [StateEnterPlay.CastingBar] = 2,
-            [StateEnterPlay.Apart] = 3, [StateEnterPlay.NotOwn] = 12, [StateEnterPlay.Later] = 6,
+            [StateEnterPlay.Apart] = 3, [StateEnterPlay.NotOwn] = 12, [StateEnterPlay.Later] = 4,
         }));
     }
 
@@ -183,7 +183,7 @@ public class OwnStateEnterTests
         for (double t = 0; t < seconds - 1e-9; t += 0.01)
         {
             int st = exit.State;
-            if (st != 0 && exit.Advance(System.Math.Min(0.01, seconds - t), me.State, false, buff != null)) me.LeaveServerState(st);
+            if (st != 0 && exit.Advance(System.Math.Min(0.01, seconds - t), me.State, buff != null)) me.LeaveServerState(st);
             if (buff is { } b && exit.EnterBuffStun(b.Stun, b.Sub, b.Anim)) me.EnterOwnState(0x12);
             if (exit.Played != null && exit.Plays != plays) { into.Add(exit.Played); plays = exit.Plays; }
         }

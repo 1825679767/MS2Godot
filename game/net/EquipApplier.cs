@@ -433,7 +433,7 @@ public sealed partial class EquipApplier
     readonly System.Runtime.CompilerServices.ConditionalWeakTable<Node3D, BuiltLook> looks = new();
 
     /// <summary>EquipModelWindApplier::OnTick (equipmodelforceapplier.cpp:171) gives no gust while the wearer's state is
-    /// StateCrawl (GetCurStateId 3): <paramref name="still"/> tells the look's cape swings so (a remote PC's state machine).
+    /// StateCrawl (GetCurStateId 3): <paramref name="still"/> tells the look's cape swings so (the PC's state).
     /// Call after <see cref="Apply"/>; later applies of the same visual keep it.</summary>
     public void SetWindStill(Node3D visual, Func<bool> still)
     {

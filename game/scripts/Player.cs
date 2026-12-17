@@ -17,7 +17,7 @@ public partial class Player : CharacterBody3D
     public static readonly StringName Group = "player";   // one interned name: a string here made a new tracked StringName at each lookup
     public Player() { AddToGroup(Group); }
 
-    public enum MoveState { Idle, Walk, Jump, Fall, Land, Swim, Ladder, Rope, Climb, Dash, Dead, Revival, Hit, Hold, FallDamage, TriggerEmotion, Emotion, EmotionIdle, CoupleEmotion, TriggerFollowNpc, SwimDash, Grab, Glide, Banner, MicroGameRps, WeddingEmotion, Observer, PlayInstrument, Fishing, UseFurniture, Homemade, Nurturing, MicroGameCoupleDance, WaitingSelect }
+    public enum MoveState { Idle, Walk, Jump, Fall, Land, Swim, Ladder, Rope, Climb, Dash, Dead, Revival, Hit, Hold, FallDamage, TriggerEmotion, Emotion, EmotionIdle, CoupleEmotion, TriggerFollowNpc, SwimDash, Grab, Glide, Banner, MicroGameRps, WeddingEmotion, Observer, PlayInstrument, Fishing, UseFurniture, Homemade, Nurturing, MicroGameCoupleDance, WaitingSelect, Crawl }
 
     public Node3D Visual;                 // the character root (faces +Z)
     /// <summary>The body's gender (0 male, 1 female) and its model root node name, for the player's effect dummies.</summary>
@@ -515,7 +515,11 @@ public partial class Player : CharacterBody3D
             var k = MoveInput.Read();
             Input2 = k.Move;
             WalkMode = k.Walk;
-            JumpHeld = JumpLimit.Filter(k.Jump, Craft.HoldsLift, Craft.CubeMode1) || JumpLimit.Mouse(MouseJumpRequest);   // the house's jump permission (Ms2.Ui.JumpLimit), on the click walk's jump too (FUN_140ad2830)
+            CrawlHeld = k.Crawl;
+            // the house's jump permission (Ms2.Ui.JumpLimit), on the click walk's jump too (FUN_140ad2830); the click walk's
+            // jump comes from its walk, which has no direction while FUN_141683900's gate holds (unit_141682f80.cpp:428-430)
+            JumpHeld = JumpLimit.Filter(k.Jump, Craft.HoldsLift, Craft.CubeMode1)
+                || (!Ms2.Ui.InputBlock.ClickedKeyBlocked && JumpLimit.Mouse(MouseJumpRequest));
             MouseJumpRequest = false;
             // Offline attack key (defaultkey.xml keyAttack = X): StateSkill::vfunc_4 (@0x1417e5350, stateskill.cpp:432)
             // enters battle stance for UserBattleDurationTick (5 s); the key is read as MyPC reads it, not while
@@ -533,15 +537,15 @@ public partial class Player : CharacterBody3D
             if (battleTimer <= 0) SetBattleStance(false);
         }
         // under a field move's loading screen the client's MyPC is gone (Ms2.Ui.FieldMoveCover): no key, click or script moves it
-        if (Ms2.Ui.FieldMoveCover.Up) { Input2 = Vector2.Zero; MouseInput = Vector2.Zero; JumpHeld = false; }
+        if (Ms2.Ui.FieldMoveCover.Up) { Input2 = Vector2.Zero; MouseInput = Vector2.Zero; JumpHeld = false; CrawlHeld = false; }
         // the guide's PlayerControl / PlayerMove limit: Unk_PCMove::GetMoveDirection returns before the click move too (MoveInput.GuideHoldsMove)
         if (!ScriptDriven && MoveInput.GuideHoldsMove()) MouseInput = Vector2.Zero;
-        // the own pc in cube mode 1: Unk_PCMove::FUN_141683ef0 (unit_141682f80.cpp:513-514, PC::FUN_1416596d0, pc.cpp:1862)
-        // shuts the own pc's move read; the construction guide's own move buffer reads the keys instead (LiveSession.OwnGuideMove)
-        if (!ScriptDriven && Craft.CubeMode1) { Input2 = Vector2.Zero; MouseInput = Vector2.Zero; }
-        // the camera term of the same gate (:515, Ms2.Ui.InputBlock.OwnCameraAllowsMove): the keys read nothing through
-        // MoveInput, and Unk_PCMove::FUN_141683900 (:428-430) gives no direction, the click move's included
-        if (!ScriptDriven && !Ms2.Ui.InputBlock.OwnCameraAllowsMove()) MouseInput = Vector2.Zero;
+        // Unk_PCMove::FUN_141683ef0 (unit_141682f80.cpp:495-518): the move, jump and walk keys read nothing through MoveInput
+        // while it says no (Ms2.Ui.InputBlock.OwnKeysBlocked: dead, held input, a state flag, a stun, cube mode 1 - the
+        // construction guide's own move buffer reads the keys then, LiveSession.OwnGuideMove - or the camera), and
+        // FUN_141683900 (:428-430) gives no direction through the same gate, the click move's included
+        // (Ms2.Ui.InputBlock.ClickedKeyBlocked, which leaves out the text focus a click took)
+        if (!ScriptDriven && Ms2.Ui.InputBlock.ClickedKeyBlocked) MouseInput = Vector2.Zero;
         bool skill = SkillHoldsMove();
         // the own buffs' confusion (Ms2.Ui.ConfusionMove): Unk_PCMove::GetMoveDirection turns the keys', the pad's or the click
         // move's direction around (unit_141682f80.cpp:380-381), so do the pressed axes and the held diagonal taken from it
@@ -550,13 +554,13 @@ public partial class Player : CharacterBody3D
         if (confused) skillInput = -skillInput;
         SkillSteer = skillInput;
         ReadSwingInput(skill && !DeathHoldsMove, skillInput, JumpHeld);   // the swing cancel's input, before the skill holds it
-        if (skill) { input2 = Vector2.Zero; MouseInput = Vector2.Zero; JumpHeld = false; }   // the skill state (PlayerSkill)
-        if (DeathHoldsMove || State is MoveState.Observer or MoveState.WaitingSelect or MoveState.Banner) { Input2 = Vector2.Zero; MouseInput = Vector2.Zero; JumpHeld = false; }    // StateDead / StateRevival / StateObserver / StateWaitingSelect / StateBanner (vfunc_8 empty)
+        if (skill) { input2 = Vector2.Zero; MouseInput = Vector2.Zero; JumpHeld = false; CrawlHeld = false; }   // the skill state (PlayerSkill)
+        if (DeathHoldsMove || State is MoveState.Observer or MoveState.WaitingSelect or MoveState.Banner) { Input2 = Vector2.Zero; MouseInput = Vector2.Zero; JumpHeld = false; CrawlHeld = false; }    // StateDead / StateRevival / StateObserver / StateWaitingSelect / StateBanner (vfunc_8 empty)
         // StateTaxiCall (0x25, statetaxicalldata.cpp:302-315): in phase 0x65 a move input leaves for the walk state, in the other phases the state holds the body
         // a click-move target (MouseMove) is kept: CMouseController::FUN_140ad23f0 sets it in any state and StateTaxiCall::vfunc_8 returns
         // before reading the move direction outside 0x65, so it neither reads nor clears it and it survives to idle
-        if (TaxiHold != null && TaxiHold(Input2 != Vector2.Zero || MouseInput != Vector2.Zero)) { Input2 = Vector2.Zero; MouseInput = Vector2.Zero; JumpHeld = false; }
-        if (ServerStateHold?.Invoke() == true) { Input2 = Vector2.Zero; MouseInput = Vector2.Zero; JumpHeld = false; }
+        if (TaxiHold != null && TaxiHold(Input2 != Vector2.Zero || MouseInput != Vector2.Zero)) { Input2 = Vector2.Zero; MouseInput = Vector2.Zero; JumpHeld = false; CrawlHeld = false; }
+        if (ServerStateHold?.Invoke() == true) { Input2 = Vector2.Zero; MouseInput = Vector2.Zero; JumpHeld = false; CrawlHeld = false; }
         var rawInput = Input2 != Vector2.Zero ? Input2 : MouseInput;
         if (confused) rawInput = -rawInput;
         var input = DiagonalHold(rawInput, dt);
@@ -612,6 +616,7 @@ public partial class Player : CharacterBody3D
                 if (grounded && JumpHeld) { StartJump(dir, hasInput, 0x25); break; }
                 if (ropeHeld && TryRope(1)) break;      // the held-Up rope option: after the client's own pressed keys and jump
                 if (hasInput) { Enter(OnWater ? MoveState.Swim : MoveState.Walk); break; }
+                if (CrawlHeld && !OnWater && TakeCrawl()) break;   // stateidle.cpp:281-284 (nWater 0); refused on a mount
                 if (!OnWater && InAirFor(MoveConfig.IdleFallDelay)) Enter(MoveState.Fall);
                 break;
 
@@ -626,6 +631,13 @@ public partial class Player : CharacterBody3D
                 if (input.Y > 0 && upPressed && (TryLadder(1) || TryRope(1))) break;
                 if (input.Y < 0 && downPressed && TryLadder(2)) break;
                 if (grounded && JumpHeld) { StartJump(dir, hasInput, 0x25, dir * RatedSpeed(baseSpeed)); break; }   // statejump.cpp:125
+                if (CrawlHeld)
+                {
+                    // statewalk.cpp:273-277, after the jump: vfunc_59(3) then return. On a mount the ridee refuses it and the
+                    // walk keeps the move its vfunc_3 set (statewalk.cpp:207)
+                    if (!TakeCrawl()) kVel = dir * RatedSpeed(baseSpeed);
+                    break;
+                }
                 if (input.Y > 0)
                 {
                     if (Mount != null)
@@ -722,7 +734,7 @@ public partial class Player : CharacterBody3D
                         // StateFall::vfunc_9 (statefall.cpp:196-215): landing beside a ladder sends RideOffActionTakeLR(1)
                         if (grounded && Climbs != null && !Craft.InCubeMode)
                         {
-                            int nSide = input.Y < 0 ? 2 : 3;
+                            int nSide = FallTouchSide;
                             if (Climbs.Find(GlobalPosition, nSide) != null
                                 && TryRideOffForClimb(nSide, Ms2.Ui.RideOff.LadderType, enterIdleOnSend: true)) break;
                         }
@@ -733,8 +745,15 @@ public partial class Player : CharacterBody3D
                 {
                     if (input.Y > 0 && TryLadder(3)) break;
                     if (!skill && TryClimb()) break;     // StateSkill has no climb check, as the jump above
+                    // StateFall::vfunc_9 (statefall.cpp:196-216): touching down with a ladder in reach takes it, with no key
+                    // (TryUseChairOrBed(nSide, 0xbadf0a13): StateLadder sub 0x2a, or 0x30 for side 2); a rope there alone lands
+                    if (!skill && grounded && Climbs != null && TryLadder(FallTouchSide)) break;
                 }
                 if (grounded) Enter(MoveState.Land);
+                break;
+
+            case MoveState.Crawl:
+                CrawlUpdate(dir, hasInput);
                 break;
 
             case MoveState.Land:
@@ -963,6 +982,7 @@ public partial class Player : CharacterBody3D
         if (old == MoveState.Nurturing) NurturingExit();                      // StateNurturing::vfunc_5
         if (old == MoveState.MicroGameCoupleDance) DanceExit();               // StateMicroGameCoupleDance::vfunc_5
         if (old == MoveState.WaitingSelect) WaitingSelectExit();              // StateWaitingSelect::vfunc_5 (@0x1417ff370)
+        if (old == MoveState.Crawl && s != MoveState.Crawl) CrawlExit();      // StateCrawl::vfunc_5 (@0x1417bf020)
         // StateDead::vfunc_5 (statedead.cpp:181) on any exit: the body shown and the shadow on, also when the dead flag was
         // cleared without a revival (the live link off or lost) and the next state is an ordinary one
         if (old == MoveState.Dead && s != MoveState.Dead) { SetBodyShown(true); FieldShadows.SetShadowEnabled(this, true); DeadExit?.Invoke(); }
@@ -984,6 +1004,7 @@ public partial class Player : CharacterBody3D
         landRunX = s == MoveState.Land && RunX;
         // StateIdle::vfunc_4 (stateidle.cpp:187-189) and StateDead::vfunc_4 (statedead.cpp:150-153) reset the own PC's push
         if (s is MoveState.Idle or MoveState.Dead) Push.Reset();
+        if (s == MoveState.Crawl && old != s) CrawlEnter();   // StateCrawl::vfunc_4 (@0x1417befc0)
         if (s == MoveState.Idle && old != s) IdleEntered();   // StateIdle::vfunc_4's sub and timers (stateidle.cpp:166-186)
         // StateIdle::vfunc_4 ends with the rest face, FUN_14166f8f0(0, 1) (stateidle.cpp:190); ChangeState into the state the pc
         // is in already runs no vfunc_4 (statemanager.cpp:300-325). A mounted pc's idle and walk are the mount's: the rider
@@ -1149,7 +1170,9 @@ public partial class Player : CharacterBody3D
         // (m_fJumpTime / m_fJumpHeight) and the lift's (m_fLiftTime / m_fLiftHeight, its falling switch) stand still. The fall
         // time is a timer (GetFallTime) and runs on. The push is in field units here, as the body moves; the client's 0.01 is
         // its PhysX scale.
-        // STILL-OPEN: in the jump and fall states the client's horizontal drift is part of that step too, and goes with it.
+        // In the jump and fall states (and a cast in the air) the horizontal move is that step's drift: StateJump and StateFall
+        // set m_kVelocity and pass a ZERO move (statejump.cpp:205-208, statefall.cpp:150-159), so under a rising zone they
+        // drift nothing; StateWalk's move is its own (statewalk.cpp:207-211) and stays.
         // the skill state (StateSkill::FUN_1417edc20, stateskill.cpp:2854-2865): vfunc_68 clears the controller step's x / y in
         // state 0x10 unless the body is jumping (pcbase.cpp:1783-1788; IsJumping holds from StartJump to the landing's
         // StopJump), so a cast in the air keeps the jump's drift and one on the ground or in a fall moves by its motion only;
@@ -1177,7 +1200,7 @@ public partial class Player : CharacterBody3D
         else if (still) { }
         else if (lifted)
         {
-            if (State == MoveState.Fall && !InAirFor(MoveConfig.IdleFallDelay)) { v.X = 0; v.Z = 0; }
+            if (State is MoveState.Fall or MoveState.Jump || skillCast) { v.X = 0; v.Z = 0; }
         }
         else if (!jumping && lift.Active) v.Y = LiftStep(dt) / dt;   // FUN_1412407f0's lift branch: the step only
         else if (jumping)
@@ -1249,7 +1272,11 @@ public partial class Player : CharacterBody3D
     /// scale), an upward one puts the body there at once (vfunc_19, no sweep). Any change sets bPushed. The report keeps its
     /// entity until another shape is touched (ClearHit clears m_bHit only, gameobjectcontrollerhitreport.cpp:140), so a body
     /// that jumped off still follows the platform it last touched, as the client's does.
-    /// STILL-OPEN: UpdateTimeScale on a marker with a point velocity (:1804-1805).
+    /// A marker with a point velocity under the body is rebuilt there first (:1804-1805, CBreakableObject::UpdateTimeScale,
+    /// breakableobject.cpp:645-653): its box made again at m_ptPos once per game time. Update already put the box there
+    /// (setGlobalPosition, breakableobject.cpp:435-444), as FieldBreakables moves this one at once, so the rebuild moves nothing.
+    /// STILL-OPEN: the rebuild also turns the box to the marker's present rotation z (rotZ, :690), which setGlobalPosition
+    /// leaves; a moving marker that also turns keeps its old box turn here while stood on.
     /// </summary>
     Vector3 Carry(ref bool pushed)
     {
@@ -1396,6 +1423,10 @@ public partial class Player : CharacterBody3D
     }
 
     // ---- StateLadder ---------------------------------------------------------------------------------------------------
+
+    /// <summary>StateFall::vfunc_9's side (statefall.cpp:201-203): 2 (the take down) when m_pos98's y is nearly -1 (the back
+    /// key, with or without a side key: the direction is not normalized; IsNearlyEqual 1e-6), else 3 (the take from the air).</summary>
+    int FallTouchSide => Mathf.Abs(moveDir.Y + 1f) < 1e-6f ? 2 : 3;
 
     bool TryLadder(int side)
     {
@@ -1738,6 +1769,9 @@ public partial class Player : CharacterBody3D
                 }
                 break;
             }
+            case MoveState.Crawl:
+                CrawlAnimation();   // StateCrawl::vfunc_9's sequences (PlayerCrawl)
+                break;
             case MoveState.Swim:
                 // StateSwim::vfunc_9 (stateswim.cpp:255-257): the rate vfunc_10(vfunc_95, swim speed, walk speed), taken when
                 // the sequence starts; vfunc_115 with nFlag 0 multiplies it by vfunc_97, the scale rate (pc.cpp:4354)

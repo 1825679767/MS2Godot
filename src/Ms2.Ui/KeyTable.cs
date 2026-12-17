@@ -830,11 +830,12 @@ public sealed class KeyTable : IKeyTable
 
     /// <summary>The move actions Unk_PCMove::GetMoveDirection asks for (guideentity moveUp .. ; GetMoveDirection reads
     /// 0x30d41-0x30d48: up, down, left, right, then up-left, up-right, down-left, down-right), the jump (0x493e1), the walk hold
-    /// (walkPress 0x493ea), the action key (interact, talk, portal: 0x493e2, FieldContents' action poll), and the confirm/cancel
+    /// (walkPress 0x493ea), the crawl hold (0x493e5, StateCrawl::vfunc_8 and the idle / walk / emotion / furniture input steps),
+    /// the action key (interact, talk, portal: 0x493e2, FieldContents' action poll), and the confirm/cancel
     /// actions (CInputKeyHandler::IsEnterPressed 0x49408 @0x14116d890, IsEscapePressed 0x49409 @0x14116d840).</summary>
     public const long MoveUpAction = 0x30d41, MoveDownAction = 0x30d42, MoveLeftAction = 0x30d43, MoveRightAction = 0x30d44,
         MoveUpLeftAction = 0x30d45, MoveUpRightAction = 0x30d46, MoveDownLeftAction = 0x30d47, MoveDownRightAction = 0x30d48,
-        JumpAction = 0x493e1, WalkAction = 0x493ea, InteractAction = 0x493e2, ConfirmAction = 0x49408, CancelAction = 0x49409;
+        JumpAction = 0x493e1, WalkAction = 0x493ea, CrawlAction = 0x493e5, InteractAction = 0x493e2, ConfirmAction = 0x49408, CancelAction = 0x49409;
 
     /// <summary>
     /// Unk_PCMove::GetMoveDirection's key part (@0x141683290, unit_141682f80.cpp:313-338): the direction is the move actions'

@@ -1,8 +1,12 @@
 namespace Ms2Godot;
 
-// The own pc's state flags (PCBase m_unk_158): features hold the pc with them (the auto-find taxi camera 0x100,
-// autofindtaxistation.cpp:226; the others below are not ported yet), and while any is held PCBase::vfunc_63 is 0, so the
-// move gate (Ms2.Ui.MoveGate) is closed and the hit and fall damage states read no move.
+// The own pc's state flags (PCBase m_unk_158): features hold the pc with them, and while any is held PCBase::vfunc_63 is 0,
+// so the move gate (Ms2.Ui.MoveGate) is closed and the hit and fall damage states read no move. The own pc's callers: the
+// rank duel 1 (pvprankduelcomponent.cpp:359), the web browser 8 (uiwebbrowser.cpp:261), the waiting select 0x10
+// (statewaitingselect.cpp:169), the key layers 0x20 (uicommon.cpp:1613), the compact control's key capture 0x80
+// (skillslot.cpp:2562), the auto-find taxi camera 0x100 (autofindtaxistation.cpp:226), the arcade's input off 0x200
+// (scenestategame.cpp:8302, Ms2.Ui.Hud.PlayArcadeHud) and the field's lock 0x400 (fieldpropertycli.cpp:182). 4 is set only on the avatar, portrait,
+// fitting doll and character-create bodies (avatarpc.cpp:428, portraitpc.cpp:134), never on the own pc.
 public partial class Player
 {
     /// <summary>PCBase m_unk_158 (+0x158).</summary>
@@ -41,6 +45,9 @@ public partial class Player
     {
         own = this;
         Ms2.Ui.InputBlock.OwnStateFlags = () => own is { } p && IsInstanceValid(p) ? p.StateFlags : 0;
+        // the move gate's dead and cube mode 1 terms (Unk_PCMove::FUN_141683ef0, unit_141682f80.cpp:504, :513-514)
+        Ms2.Ui.InputBlock.OwnDead = () => own is { } p && IsInstanceValid(p) && p.IsDead;
+        Ms2.Ui.InputBlock.OwnCubeMode1 = () => own is { } p && IsInstanceValid(p) && p.Craft.CubeMode1;
         // CMyPCKeyInputController::FUN_141901070 (@0x141901070): AddStateFlags(0x20) or RemoveStateFlags(0x20) on the local pc, if any
         Ms2.Ui.KeyInput.Shared.LocalPcFlag = block =>
         {

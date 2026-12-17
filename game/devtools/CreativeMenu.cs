@@ -107,6 +107,8 @@ public partial class CreativeMenu : Control
         movementHooked = true;
         var client = Ms2Godot.Movement.MoveInput.Blocked;
         Ms2Godot.Movement.MoveInput.Blocked = () => IsOpen || client();
+        var guide = Ms2Godot.Movement.MoveInput.GuideBlocked;
+        Ms2Godot.Movement.MoveInput.GuideBlocked = () => IsOpen || guide();
     }
 
     /// <summary>Pause/Break toggles the menu, also while it is open; true = the key was the menu's.</summary>

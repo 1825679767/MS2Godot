@@ -21,7 +21,7 @@ namespace Ms2Godot.Look;
 /// (<see cref="PhysXChainSim.WindGust"/>): the force waits for the next 1/60 substep and adds up until one runs, so from 60 fps
 /// up each substep is pushed about s/60, and below it harder: a client at 28 fps blows 60/28 times as hard. A
 /// crawling wearer (GetCurStateId 3, :171) gets none and its gust clock stands (<see cref="WindGate"/>; a remote PC's
-/// StateCrawl; the own PC has no crawl state, the crawl key is unbound, PlayerEmotion).</item>
+/// StateCrawl, the own PC's Player.MoveState.Crawl).</item>
 /// <item>The client has no level of detail or off-screen skip for these; PhysX puts still bodies to sleep (wake 0.4).</item>
 /// </list>
 /// A pony hair's chain takes the hair's joint rows first (<see cref="PhysXChain.WithPonyJoints"/>, CKfmModel::vfunc_31

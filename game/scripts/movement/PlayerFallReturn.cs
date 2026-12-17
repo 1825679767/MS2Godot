@@ -115,9 +115,9 @@ public partial class Player
     /// Unk_PCMove::GetMoveDirection (@0x141683290, unit_141682f80.cpp:313-383): x +1 / -1 and y +1 (forward) / -1, or the mouse
     /// move when no key is held. The receiver turns it by the sender's camera (PCBase::CalcMoveDirection, pcbase.cpp:2828-2840:
     /// y times vfunc_67's camera forward plus x times its side, side = -(forward x UP), so +x is left; vfunc_67 builds them from
-    /// m_posBF4, pcbase.cpp:1310-1340). Our input has x to the right, so x flips.
-    /// STILL-OPEN: the reversed-controls flip (bFlipped, AdditionalCliList FUN_140970a40, unit_141682f80.cpp:342-381) and the
-    /// gamepad stick are not ported.
+    /// m_posBF4, pcbase.cpp:1310-1340). Our input has x to the right, so x flips. The input comes in already turned around by
+    /// the reversed controls (bFlipped, AdditionalCliList FUN_140970a40, unit_141682f80.cpp:342-381: Player.Step through
+    /// Ms2.Ui.ConfusionMove), and the gamepad stick is one of its sources (MoveInput.ReadPad).
     /// </summary>
     static Vector3 MoveInputDir(Vector2 input) => new(-input.X, input.Y, 0f);
     Vector3 lastGround;                   // kms2525 FieldPlayer.LastGroundPosition: default (0, 0, 0) until a marked sync
@@ -151,11 +151,11 @@ public partial class Player
     {
         MoveState.Idle => 1, MoveState.Walk => 2, MoveState.Land => 4, MoveState.Fall => 5, MoveState.Jump => 6,
         MoveState.Ladder => 8, MoveState.Rope => 9, MoveState.Dead => 0xc, MoveState.Hit => 0xd, MoveState.Revival => 0x18, MoveState.Dash => 20, MoveState.Swim => 27, MoveState.SwimDash => 0x1c, MoveState.Climb => 29, MoveState.Hold => 0x20, MoveState.FallDamage => 0x1f, MoveState.TriggerEmotion => 0x35,
-        MoveState.Emotion => 0xb, MoveState.EmotionIdle => 0xf, MoveState.CoupleEmotion => 0x3a, MoveState.TriggerFollowNpc => 0x46, MoveState.Grab => 0x2b, MoveState.Glide => 0x1e, MoveState.Banner => 0x3b, MoveState.MicroGameRps => 0x3c, MoveState.WeddingEmotion => 0x47, MoveState.Observer => 0x3f, MoveState.PlayInstrument => 0x2f, MoveState.Fishing => 0x2d, MoveState.UseFurniture => 0x29, MoveState.Homemade => 0x37, MoveState.Nurturing => 0x40, MoveState.MicroGameCoupleDance => 0x45, MoveState.WaitingSelect => 0xe, _ => 1,
+        MoveState.Emotion => 0xb, MoveState.EmotionIdle => 0xf, MoveState.CoupleEmotion => 0x3a, MoveState.TriggerFollowNpc => 0x46, MoveState.Grab => 0x2b, MoveState.Glide => 0x1e, MoveState.Banner => 0x3b, MoveState.MicroGameRps => 0x3c, MoveState.WeddingEmotion => 0x47, MoveState.Observer => 0x3f, MoveState.PlayInstrument => 0x2f, MoveState.Fishing => 0x2d, MoveState.UseFurniture => 0x29, MoveState.Homemade => 0x37, MoveState.Nurturing => 0x40, MoveState.MicroGameCoupleDance => 0x45, MoveState.WaitingSelect => 0xe, MoveState.Crawl => 3, _ => 1,
     };
 
     /// <summary>The state's own sub id (FUN_14166cc80, mypc.cpp:2323): Walk 0x18 (statewalk.cpp:86; the gamepad 0x19 is not modelled), Swim 0x84,
-    /// Jump the Player's jumpSub 0x21-0x24, Land 0x86, Idle 1 (7 on water), or a mount's RunX ids (boredom variants 2-5 not modelled), Ladder/Rope/Climb/Dash their m_n10; Fall 0.</summary>
+    /// Jump the Player's jumpSub 0x21-0x24, Land 0x86, Idle 1 (7 on water), or a mount's RunX ids (boredom variants 2-5 not modelled), Ladder/Rope/Climb/Dash/Crawl their m_n10; Fall 0.</summary>
     byte SubOf(MoveState s)
     {
         // The mount's RunX ids (the flag m_unk_b80, FUN_141676b70, which Ridee::UpdateRunEffects sets): Walk 0x17, Swim 0x85,
@@ -173,6 +173,7 @@ public partial class Player
             MoveState.Idle => HeldIdleSub >= 0 ? (byte)HeldIdleSub : (byte)Ms2.Ui.OwnPcState.IdleSub(RunX, OnWater, WaterRunner, Craft.CubeMode1, Craft.HoldsLift),
             MoveState.Ladder => (byte)lsub,
             MoveState.Rope => (byte)rsub,
+            MoveState.Crawl => (byte)crawlSub,   // StateCrawl m_n10: 0x1c crawling, 0x1b still (state.cpp:1689-1692)
             MoveState.Climb => (byte)csub,
             MoveState.Dash => (byte)dsub,
             MoveState.EmotionIdle => EmotionIdleSubId,          // StateEmotionIdle m_n10 (0x6f, 0x70-0x72); StateEmotion's is 0
@@ -406,6 +407,9 @@ public partial class Player
             case MoveState.PlayInstrument:
                 // StatePlayInstrument::vfunc_22 (@0x140ddfb10, stateplayinstrumentdata.cpp:464-471): another sub than the record's
                 return current != null && PlayInstrument.RecordDiffers(current.Sub);
+            case MoveState.Crawl:
+                // StateCrawl::vfunc_22 (@0x1417bf7f0, state.cpp:1747-1755): another sub than the record's (0x1c <-> 0x1b)
+                return current != null && current.Sub != (byte)crawlSub;
             case MoveState.Fishing:
                 // StateFishing::vfunc_22 (@0x140ddb4e0, statefishingdata.cpp:418-425): sub state changed
                 return current != null && current.Sub != (byte)FishingSub;

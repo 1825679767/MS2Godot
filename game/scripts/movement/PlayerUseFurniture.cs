@@ -112,7 +112,8 @@ public partial class Player
     /// <summary>
     /// StateUseFurniture::vfunc_8 (@0x141283d80, stateusefurnituredata.cpp:287-315): a pressed up key takes a ladder or rope
     /// (TryUseChairOrBed(1)), a pressed down key a ladder (TryUseChairOrBed(2)), a pressed key ending the input either way;
-    /// the jump key on the ground (FUN_141671a30) jumps (vfunc_59(6, 0, 0x25)); a move goes to StateWalk; else the skill
+    /// the jump key on the ground (FUN_141671a30) jumps (vfunc_59(6, 0, 0x25)); a move goes to StateWalk; the crawl key held
+    /// (0x493e5) to StateCrawl (:302-303); else the skill
     /// poll, whose cast starts from the saved position (<see cref="FurnitureCastFrom"/>, the HUD's own cast). Then
     /// vfunc_3's pose (<see cref="UseFurniturePose"/>).
     /// </summary>
@@ -120,7 +121,7 @@ public partial class Player
     {
         kVel = Vector3.Zero;
         Velocity = Vector3.Zero;
-        switch (Furniture.CheckOwnInput(input.Y > 0 && upPressed, input.Y < 0 && downPressed, Grounded, JumpHeld, hasInput))
+        switch (Furniture.CheckOwnInput(input.Y > 0 && upPressed, input.Y < 0 && downPressed, Grounded, JumpHeld, hasInput, CrawlHeld))
         {
             case UseFurnitureState.OwnInput.TakeUp:
                 if (TryLadder(1) || TryRope(1)) return;
@@ -133,6 +134,9 @@ public partial class Player
                 return;
             case UseFurnitureState.OwnInput.Move:
                 Enter(MoveState.Walk);
+                return;
+            case UseFurnitureState.OwnInput.Crawl:
+                TakeCrawl();
                 return;
         }
         UseFurniturePose();

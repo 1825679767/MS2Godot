@@ -12,7 +12,7 @@ namespace Ms2Godot;
 /// Both states keep their state effects (State::FUN_1417b92a0, <see cref="StateEffects"/>): a chair emotion's chair.
 /// STILL-OPEN: vfunc_63 (the state flags) before StateEmotionIdle's input; a mounted pc (PCBase::vfunc_59 hands the change
 /// to the ridee, pcbase.cpp:1106-1108, which is not ported, so nothing is entered); the up key's ride off in StateEmotionIdle
-/// (RideOffActionTakeLR, :730-754); the crawl key (0x493e5, state 3), which the port does not bind.
+/// (RideOffActionTakeLR, :730-754).
 /// </summary>
 public partial class Player
 {
@@ -129,7 +129,7 @@ public partial class Player
     /// <summary>
     /// StateEmotion's frame. vfunc_8 @0x1417c3e00 (:265-297), the input: the held move goes to StateWalk (FUN_1416749c0); a
     /// pressed up key takes a ladder or rope (TryUseChairOrBed(1)), a pressed down key a ladder (TryUseChairOrBed(2)); the
-    /// jump key on the ground jumps (vfunc_59(6, 0, 0x25)); else the base cast poll (FUN_1417b9460, the HUD's own cast). The
+    /// jump key on the ground jumps (vfunc_59(6, 0, 0x25)); the crawl key held (0x493e5) goes to StateCrawl; else the base cast poll (FUN_1417b9460, the HUD's own cast). The
     /// facing (vfunc_22 of the move) is Step's shared line. vfunc_3 @0x1417c3fe0 (:300-322): an emotion no longer learned or
     /// without anim goes to StateIdle; else a zero move. EndOfSequence @0x1417c4150 (:325-336): with an idleAnim on to
     /// StateEmotionIdle, else StateIdle.
@@ -141,6 +141,7 @@ public partial class Player
         if (input.Y > 0 && upPressed && (TryLadder(1) || TryRope(1))) return;
         if (input.Y < 0 && downPressed && TryLadder(2)) return;
         if (Grounded && JumpHeld) { StartJump(dir, hasInput, 0x25); return; }
+        if (CrawlHeld) { TakeCrawl(); return; }   // :289-292
         if (emotionRow != null && EmotionLearned != null && !EmotionLearned((int)emotionRow.Id)) { Enter(MoveState.Idle); return; }
         if (emotionLoop == null) { Enter(MoveState.Idle); return; }
         if (!EmotionSequenceEnded(dt)) return;
@@ -150,7 +151,7 @@ public partial class Player
 
     /// <summary>
     /// StateEmotionIdle's frame. vfunc_8 @0x1417c6230 (:720-803): a pressed up key takes a ladder or rope, a pressed down key
-    /// a ladder, the jump key on the ground jumps, the held move goes to StateWalk; then the bore timer
+    /// a ladder, the jump key on the ground jumps, the held move goes to StateWalk, the crawl key held to StateCrawl; then the bore timer
     /// (<see cref="EmotionIdleSub.Tick"/>). vfunc_3 @0x1417c6070 (:691-706): an emotion no longer learned goes to StateIdle;
     /// else a zero move. vfunc_9 @0x1417c6810 (:806-829), each frame: the sub's kind is played without bForce, so a bore
     /// animation starts the frame after its pick and idleAnim again after its EndOfSequence (:832-840, back to 0x6f).
@@ -162,6 +163,7 @@ public partial class Player
         if (input.Y < 0 && downPressed && TryLadder(2)) return;
         if (Grounded && JumpHeld) { StartJump(dir, hasInput, 0x25); return; }
         if (hasInput) { Enter(MoveState.Walk); return; }
+        if (CrawlHeld) { TakeCrawl(); return; }   // :767-770
         emotionIdle.Tick((long)(gameTime * 1000), BoreWaitingTickMs, EmotionBoreChance, EmotionRandom, k => EmotionAnimation(k) != null);
         if (emotionRow != null && EmotionLearned != null && !EmotionLearned((int)emotionRow.Id)) { Enter(MoveState.Idle); return; }
         if (EmotionSequenceEnded(dt)) emotionIdle.EndOfSequence();
