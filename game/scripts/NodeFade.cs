@@ -129,9 +129,11 @@ public static class NodeFade
             mi.MaterialOverride = null;
             if (mi.GetNodeOrNull(ShadowName) is Node twin)
             {
-                // a twin FieldShadows hid (the model's casters cleared while it faded) gives back no cast
-                mi.CastShadow = twin is GeometryInstance3D { Visible: false } ? GeometryInstance3D.ShadowCastingSetting.Off
-                    : (GeometryInstance3D.ShadowCastingSetting)twin.GetMeta(Override).AsInt32();
+                // a twin FieldShadows hid (the model's casters cleared while it faded) gives back no cast; one hid while the
+                // owner's shadow is disabled hands its setting to the mesh, given back when it is enabled again
+                var cast = (GeometryInstance3D.ShadowCastingSetting)twin.GetMeta(Override).AsInt32();
+                mi.CastShadow = twin is GeometryInstance3D { Visible: false } ? GeometryInstance3D.ShadowCastingSetting.Off : cast;
+                if (twin.HasMeta(FieldShadows.HeldCastMeta)) mi.SetMeta(FieldShadows.HeldCastMeta, (int)cast);
                 if (twin is MeshInstance3D gone) BakedOf(mi)?.TwinRemoved(gone);
                 mi.RemoveChild(twin);
                 twin.QueueFree();

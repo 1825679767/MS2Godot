@@ -197,7 +197,17 @@ public static class FieldShadows
     /// shown, and a body twin hidden before came back with the body's shown state.</summary>
     public static void Recast(Node3D model)
     {
-        if (model != null && model.HasMeta(CastersOffMeta)) NoCasters(model);
+        if (model == null) return;
+        if (model.HasMeta(CastersOffMeta)) NoCasters(model);
+        else if (ShadowDisabledAbove(model)) Hold(model);
+    }
+
+    /// <summary>A node at or above <paramref name="n"/> had <see cref="SetShadowEnabled"/>(false).</summary>
+    static bool ShadowDisabledAbove(Node n)
+    {
+        for (; n != null; n = n.GetParent())
+            if (n.HasMeta(ShadowOffMeta)) return true;
+        return false;
     }
 
     static void Off(Node3D model)
@@ -226,13 +236,70 @@ public static class FieldShadows
         if (owner?.GetNodeOrNull<BlobShadow>(ShadowNode) is { } s) s.Off = !shown;
     }
 
-    /// <summary>GameObject::vfunc_31 on <paramref name="owner"/>: its simple shadow enabled or not (nothing without one).
-    /// PC::vfunc_31 (pc.cpp:1160-1169) forces it off in state 0x3f.
-    /// STILL-OPEN: the flag also gates the real shadow (UpdateVisibility's shown); the model's casters are not touched.</summary>
+    /// <summary>GameObject::vfunc_31 on <paramref name="owner"/> (gameobject.cpp:638, SetEnabled @0x14160fe10,
+    /// unit_14160fb10.cpp:186-190; PC::vfunc_31 pc.cpp:1160-1169 forces it off in state 0x3f): its simple shadow enabled or
+    /// not, and its sun shadow with it. UpdateVisibility (unit_14160fb10.cpp:310-333) makes "shown" need the enabled flag, and
+    /// UpdateShadow (unit_14160fb10.cpp:238-262) pushes "shown" to the owner's scene and its shown equip models as the caster
+    /// flag (FUN_141567540, unit_141567000.cpp:229-262): off clears every caster, on sets them again. Here the meshes under
+    /// the owner keep their own setting while it is off and get it back when it comes on; a model whose casters are off for
+    /// the level (<see cref="ModelCasters"/>, <see cref="CastersOff"/>) stays off, as "shown" is false there either way.</summary>
     public static void SetShadowEnabled(Node3D owner, bool enabled)
     {
+        if (owner == null) return;
         if (FindByOwner(owner) is { } e) e.Enabled = enabled;
-        if (owner?.GetNodeOrNull<BlobShadow>(ShadowNode) is { } s) s.Enabled = enabled;
+        if (owner.GetNodeOrNull<BlobShadow>(ShadowNode) is { } s) s.Enabled = enabled;
+        if (owner.HasMeta(ShadowOffMeta) != enabled) return;   // unchanged (SetEnabled sets dirty only on a change)
+        if (enabled)
+        {
+            owner.RemoveMeta(ShadowOffMeta);
+            Release(owner, false);
+        }
+        else
+        {
+            owner.SetMeta(ShadowOffMeta, true);
+            Hold(owner);
+        }
+    }
+
+    static readonly StringName ShadowOffMeta = "shadow_off";
+    /// <summary>A mesh's own cast setting, kept while its owner's shadow is disabled.</summary>
+    internal static readonly StringName HeldCastMeta = "held_cast";
+
+    /// <summary>The meshes under <paramref name="n"/> out of the sun's shadow for <see cref="SetShadowEnabled"/>(false), each
+    /// one's setting kept to give back (a shadow-only twin hidden, as in <see cref="NoCasters"/>).</summary>
+    static void Hold(Node n)
+    {
+        if (n is GeometryInstance3D g && !g.HasMeta(HeldCastMeta))
+        {
+            var cast = g.CastShadow;
+            if (cast == GeometryInstance3D.ShadowCastingSetting.ShadowsOnly)
+            {
+                if (g.Visible) { g.SetMeta(HeldCastMeta, (int)cast); g.Visible = false; }
+            }
+            else if (cast != GeometryInstance3D.ShadowCastingSetting.Off)
+            {
+                g.SetMeta(HeldCastMeta, (int)cast);
+                g.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+            }
+        }
+        foreach (var c in n.Kids()) Hold(c);
+    }
+
+    /// <summary>Gives back what <see cref="Hold"/> kept, except under a model whose casters are off for the level.</summary>
+    static void Release(Node n, bool levelOff)
+    {
+        levelOff |= n.HasMeta(CastersOffMeta);
+        if (n is GeometryInstance3D g && g.HasMeta(HeldCastMeta))
+        {
+            var cast = (GeometryInstance3D.ShadowCastingSetting)(int)g.GetMeta(HeldCastMeta);
+            g.RemoveMeta(HeldCastMeta);
+            if (!levelOff)
+            {
+                if (cast == GeometryInstance3D.ShadowCastingSetting.ShadowsOnly) g.Visible = true;
+                else g.CastShadow = cast;
+            }
+        }
+        foreach (var c in n.Kids()) Release(c, levelOff);
     }
 
     /// <summary>An npc's row: CNpc::vfunc_49 (unit_14108e1e0_npcactorandvibrate.cpp:2240-2249) takes bossMonster when IsBoss
