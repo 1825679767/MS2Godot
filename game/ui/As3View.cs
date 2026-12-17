@@ -54,19 +54,44 @@ public partial class As3View : Node2D
             parked.Clear();
             textPool.Clear();
         }
-        else if (what == NotificationEnterTree) { inTree.Add(this); imeOwner ??= this; }
+        else if (what == NotificationEnterTree) { inTree.Add(this); canvasLayer = GetCanvasLayerNode(); layerFrame = ulong.MaxValue; imeOwner ??= this; }
+        else if ((what == NotificationParented || what == NotificationEnterCanvas) && IsInsideTree()) { canvasLayer = GetCanvasLayerNode(); layerFrame = ulong.MaxValue; }
         else if (what == NotificationExitTree) LeaveTree();
-        else if (what == NotificationVisibilityChanged && !IsVisibleInTree()) { MouseOverUi = false; hitResult = false; hitMarks = -1; ClearOwnLinkHover(); }
+        else if (what == NotificationVisibilityChanged && !ViewShown())
+        {
+            MouseOverUi = false; hitResult = false; hitMarks = -1;
+            ClearOwnLinkHover();
+            if (IsInsideTree() && Player != null && mouseGate.TryBeginSuppressedRollOut(Player.MouseActivated, Player.Dragging, force: true))
+            {
+                retestMarks = Player.RT.DisplayMarks; retestOther = Player.RT.HitMarks; retestMoves = moves;
+                Player.MouseRetest(covered: true);
+            }
+        }
         else if (what == NotificationWMMouseExit)
         {
             MouseOverUi = false; hitResult = false; hitMarks = -1;
             ClearOwnLinkHover();
+            mouseGate.MarkCovered();
             Player?.MouseMove(-1, -1, covered: true);
         }
-        else if (what == (int)NotificationApplicationFocusIn || what == (int)NotificationApplicationFocusOut || what == NotificationWMWindowFocusOut)
+        else if (what == (int)NotificationApplicationFocusIn || what == (int)NotificationApplicationFocusOut
+            || what == NotificationWMWindowFocusIn || what == NotificationWMWindowFocusOut)
         {
-            if (what != (int)NotificationApplicationFocusIn) ClearOwnLinkHover();
-            if (what != NotificationWMWindowFocusOut)
+            if (what == (int)NotificationApplicationFocusIn || what == NotificationWMWindowFocusIn)
+                windowUnfocused = false;
+            else
+            {
+                windowUnfocused = true;
+                MouseOverUi = false; hitResult = false; hitMarks = -1;
+                ClearOwnLinkHover();
+                ReleaseHeldButtonsCovered();
+                if (IsInsideTree() && Player != null && mouseGate.TryBeginSuppressedRollOut(Player.MouseActivated, Player.Dragging, force: true))
+                {
+                    retestMarks = Player.RT.DisplayMarks; retestOther = Player.RT.HitMarks; retestMoves = moves;
+                    Player.MouseRetest(covered: true);
+                }
+            }
+            if (what == (int)NotificationApplicationFocusIn || what == (int)NotificationApplicationFocusOut)
             {
                 ime.WindowFocusChanged();
                 ClearActiveIme();
@@ -1032,15 +1057,50 @@ public partial class As3View : Node2D
 
     void SampleMouseOver()
     {
+        // Fast pure-C# check for loading cover, photo mode, or modal block so open tooltips roll out on the first frame
+        // without waiting for the 50 ms cadence or adding Godot interop calls on normal gameplay frames.
+        bool fastSuppressed = windowUnfocused || Blocked?.Invoke() == true
+            || ((Ms2.Ui.FieldMoveCover.Up || (Ms2.Ui.InputBlock.PhotoModeActive && !AllowInPhotoMode)) && SceneInputSuppressed());
+        if (fastSuppressed)
+        {
+            MouseOverUi = false; hitResult = false; hitMarks = -1;
+            if (IsInsideTree() && Player != null && mouseGate.TryBeginSuppressedRollOut(Player.MouseActivated, Player.Dragging))
+            {
+                ClearOwnLinkHover();
+                retestMarks = Player.RT.DisplayMarks; retestOther = Player.RT.HitMarks; retestMoves = moves;
+                Retests++;
+                long r0 = System.Diagnostics.Stopwatch.GetTimestamp();
+                Player.ModifierKeys(Input.IsKeyPressed(Key.Shift), Input.IsKeyPressed(Key.Ctrl), Input.IsKeyPressed(Key.Alt));
+                Player.MouseRetest(covered: true);
+                RetestMs += System.Diagnostics.Stopwatch.GetElapsedTime(r0).TotalMilliseconds;
+            }
+            if (mouseGate.PressedButtons != 0) ReleaseHeldButtonsCovered();
+            return;
+        }
         ulong now = Time.GetTicksMsec();
         if (now - lastMouseTest <= 50) return;
         lastMouseTest = now;
         // a view leaving the tree (a scene change) has no viewport: no sample
         if (!IsInsideTree() || GetViewport() is not { } vp) { MouseOverUi = false; hitResult = false; hitMarks = -1; return; }
+        if (!ViewShown())
+        {
+            MouseOverUi = false; hitResult = false; hitMarks = -1;
+            if (Player != null && mouseGate.TryBeginSuppressedRollOut(Player.MouseActivated, Player.Dragging))
+            {
+                ClearOwnLinkHover();
+                retestMarks = Player.RT.DisplayMarks; retestOther = Player.RT.HitMarks; retestMoves = moves;
+                Retests++;
+                long r0 = System.Diagnostics.Stopwatch.GetTimestamp();
+                Player.ModifierKeys(Input.IsKeyPressed(Key.Shift), Input.IsKeyPressed(Key.Ctrl), Input.IsKeyPressed(Key.Alt));
+                Player.MouseRetest(covered: true);
+                RetestMs += System.Diagnostics.Stopwatch.GetElapsedTime(r0).TotalMilliseconds;
+            }
+            return;
+        }
         var mp = MousePosition(vp);
         bool inClip = InClip(mp);
         var p = StagePoint(mp);
-        if (!IsVisibleInTree() || !inClip) { MouseOverUi = false; hitResult = false; hitMarks = -1; }
+        if (!inClip) { MouseOverUi = false; hitResult = false; hitMarks = -1; }
         else MouseOverUi = CachedHitShapes(p);
         // Flag_NeedMouseUpdate (set after each advanced frame, sfr_gfx_01i.cpp:4107): the mouse's top-most entity is found
         // again at its last position (a drag keeps its own). The answer can only differ when this movie's display objects
@@ -1048,17 +1108,21 @@ public partial class As3View : Node2D
         // object's hit-test disable or a bitmap's size changed (HitMarks: the top-most search reads both), the view moved on
         // screen, or another movie's object came over the mouse or left it, so only then is it searched again.
         if (Player.Dragging || !Player.MouseActivated) return;
-        bool covered = !inClip || Covered(vp);
+        bool covered = !inClip || CoveredAt(vp, mp);
         long seen = Player.RT.DisplayMarks, seenOther = Player.RT.HitMarks;
-        if (seen == retestMarks && seenOther == retestOther && moves == retestMoves && covered == retestCovered) return;
-        retestMarks = seen; retestOther = seenOther; retestMoves = moves; retestCovered = covered;
+        bool wasCovered = mouseGate.CoveredRetested;
+        if (seen == retestMarks && seenOther == retestOther && moves == retestMoves && covered == wasCovered) return;
+        retestMarks = seen; retestOther = seenOther; retestMoves = moves; mouseGate.CoveredRetested = covered;
+        // Sync Player.MouseX/Y from the current viewport cursor before un-covering so a cursor moved while hidden/covered
+        // cannot pop up a ghost tooltip at stale coordinates (MovieImpl::ProcessInput, sfr_gfx_01i.cpp:3126-3141).
+        if (!covered && wasCovered) { Player.MouseX = p.X; Player.MouseY = p.Y; }
         Retests++;
-        long r0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        long r1 = System.Diagnostics.Stopwatch.GetTimestamp();
         // the retest's mouseOut / rollOut and mouseOver / rollOver carry the keyboard state as it is now (GenerateMouseEvents
         // reads GetKeyModifiers when it runs, sfr_as3_17.cpp:7049), not the modifiers of this view's last mouse event
         Player.ModifierKeys(Input.IsKeyPressed(Key.Shift), Input.IsKeyPressed(Key.Ctrl), Input.IsKeyPressed(Key.Alt));
         Player.MouseRetest(covered);
-        RetestMs += System.Diagnostics.Stopwatch.GetElapsedTime(r0).TotalMilliseconds;
+        RetestMs += System.Diagnostics.Stopwatch.GetElapsedTime(r1).TotalMilliseconds;
     }
 
     // ---- the movies' one stage ---------------------------------------------------------------------------------------
@@ -1180,10 +1244,15 @@ public partial class As3View : Node2D
     void LeaveTree()
     {
         inTree.Remove(this);
+        canvasLayer = null;
+        layerFrame = ulong.MaxValue;
         MouseOverUi = false;
         hitResult = false;
         hitMarks = -1;
+        windowUnfocused = false;
         ClearOwnLinkHover();
+        ReleaseHeldButtonsCovered();
+        mouseGate.Reset();
         if (imeOwner != this) return;
         imeOwner = null;
         foreach (var v in inTree) { imeOwner = v; break; }
@@ -1203,27 +1272,92 @@ public partial class As3View : Node2D
     /// they took (frame-time runs).</summary>
     public static long HitTests;
     public static double HitMs;
-    bool retestCovered;                                     // whether another movie covered the point at the last retest
+    Ms2.Ui.ViewMouseGate mouseGate;                         // held-button and covered/hidden rollout state (0 B)
+    bool windowUnfocused;                                   // true between FocusOut and FocusIn so 50 ms sampling cannot re-hover
+    CanvasLayer canvasLayer;                                // cached enclosing CanvasLayer (refreshed on EnterTree/Parented/LeaveTree)
+    ulong layerFrame = ulong.MaxValue;                      // process frame cachedLayer was last read
+    int cachedLayer;                                        // cached CanvasLayer.Layer for O(1) pure-C# layer comparison
 
-    /// <summary>Whether the view takes the mouse: in the tree, shown, its input on.</summary>
-    bool TakesMouse => Player != null && IsInsideTree() && IsVisibleInTree() && IsProcessingUnhandledInput();
+    int CachedCanvasLayer(ulong frame)
+    {
+        if (frame != layerFrame)
+        {
+            layerFrame = frame;
+            cachedLayer = canvasLayer != null && IsInstanceValid(canvasLayer) ? canvasLayer.Layer : 0;
+        }
+        return cachedLayer;
+    }
+
+    /// <summary>Whether this view is drawn: in the tree, visible in its CanvasItem chain, and its enclosing
+    /// CanvasLayer (if any) is visible. CanvasItem.IsVisibleInTree() does not check CanvasLayer.Visible.</summary>
+    bool ViewShown() => IsInsideTree() && IsVisibleInTree() && (canvasLayer == null || !IsInstanceValid(canvasLayer) || canvasLayer.Visible);
+
+    /// <summary>Whether this view sits under the current scene while a field-move loading screen or Photo Mode suppresses scene input.</summary>
+    bool SceneInputSuppressed() =>
+        (Ms2.Ui.FieldMoveCover.Up || (Ms2.Ui.InputBlock.PhotoModeActive && !AllowInPhotoMode))
+        && IsInsideTree() && GetTree().CurrentScene is { } scene && scene.IsAncestorOf(this);
+
+    /// <summary>Whether the view takes the mouse: in the tree, shown, its input on, and not scene-suppressed.</summary>
+    bool TakesMouse => Player != null && ViewShown() && IsProcessingUnhandledInput() && !SceneInputSuppressed();
 
     /// <summary>Whether this view is drawn over the other: a higher canvas layer, or on the same one later in the tree.</summary>
     bool DrawnOver(As3View other)
     {
-        int a = GetCanvasLayerNode()?.Layer ?? 0, b = other.GetCanvasLayerNode()?.Layer ?? 0;
+        ulong f = Engine.GetProcessFrames();
+        int a = CachedCanvasLayer(f), b = other.CachedCanvasLayer(f);
         return a != b ? a > b : IsGreaterThan(other);
     }
 
-    /// <summary>Whether another view drawn over this one has its shapes under the mouse at its latest cached shape test
-    /// (refreshed at the frame's mouse position via <see cref="CachedHitShapes"/> so a previously covered intermediate view
-    /// cannot report a 50 ms-stale hitResult; O(1) cache hit when unchanged, 0 B alloc).</summary>
-    bool Covered(Viewport vp)
+    /// <summary>Whether another view drawn over this one has its shapes under <paramref name="mp"/> at its latest cached
+    /// shape test (O(1) cache hit when unchanged, 0 B alloc). When <paramref name="higherLayerOnly"/> is true (used in
+    /// _UnhandledInput where Godot already dispatches same-layer views in reverse tree order), skips all views with
+    /// layer &lt;= this view's layer using cached layer integers before any Godot interop call.</summary>
+    bool CoveredAt(Viewport vp, Vector2 mp, bool higherLayerOnly = false)
     {
-        var mp = MousePosition(vp);
+        ulong f = Engine.GetProcessFrames();
+        int myLayer = CachedCanvasLayer(f);
         foreach (var v in inTree)
-            if (v != this && v.TakesMouse && v.GetViewport() == vp && v.DrawnOver(this) && v.CachedHitShapes(v.StagePoint(mp))) return true;
+        {
+            if (v == this) continue;
+            int vLayer = v.CachedCanvasLayer(f);
+            if (higherLayerOnly) { if (vLayer <= myLayer) continue; }
+            else if (vLayer < myLayer) continue;
+            if (!v.TakesMouse || v.GetViewport() != vp) continue;
+            if (!higherLayerOnly && vLayer == myLayer && !v.IsGreaterThan(this)) continue;
+            if (v.InClip(mp) && v.CachedHitShapes(v.StagePoint(mp))) return true;
+        }
         return false;
+    }
+
+    static int FlashButtonIndex(MouseButton button) => button switch
+    {
+        MouseButton.Left => FlashPlayer.LeftButton,
+        MouseButton.Right => FlashPlayer.RightButton,
+        MouseButton.Middle => FlashPlayer.MiddleButton,
+        _ => -1,
+    };
+
+    void DeliverCoveredRelease(int btnIdx, Vector2 stagePoint)
+    {
+        Player.MouseMove(stagePoint.X, stagePoint.Y, covered: true);
+        Player.MouseButton(false, btnIdx, covered: true);
+    }
+
+    void ReleaseHeldButtonsCovered()
+    {
+        byte held = mouseGate.ClearHeldButtons(markCovered: true);
+        if (held == 0 || Player == null) return;
+        for (int b = 0; b <= 2; b++)
+            if ((held & (1 << b)) != 0)
+                Player.MouseButton(false, b, covered: true);
+    }
+
+    void ReleaseIfHeldCovered(InputEventMouseButton mb)
+    {
+        if (mouseGate.PressedButtons == 0 || Player == null) return;
+        int btnIdx = FlashButtonIndex(mb.ButtonIndex);
+        if (mouseGate.OnButton(btnIdx, false, shown: false, inClip: false, occluded: true) == Ms2.Ui.MouseButtonAction.DeliverCoveredRelease)
+            DeliverCoveredRelease(btnIdx, StagePoint(mb.Position));
     }
 
     /// <summary>Cached shape hit test at a stage point (MovieImpl::HitTest, HitTest_ShapesNoInvisible): reuses the last
@@ -1253,6 +1387,7 @@ public partial class As3View : Node2D
             if (v != this && v.TakesMouse && v.GetViewport() == vp && DrawnOver(v) && !v.Player.Dragging && !v.Player.TextMouseCaptured)
             {
                 var p = v.StagePoint(mm.Position);
+                v.mouseGate.MarkCovered();
                 v.Player.ModifierKeys(mm.ShiftPressed, mm.CtrlPressed, mm.AltPressed);
                 v.Player.MouseMove(p.X, p.Y, covered: true);
             }
@@ -1268,7 +1403,7 @@ public partial class As3View : Node2D
     /// point itself, not at the last 50 ms sample of <see cref="MouseOverUi"/>.</summary>
     public bool HitsShapesAt(Vector2 viewport)
     {
-        if (!IsInsideTree() || !IsVisibleInTree() || !InClip(viewport)) { hitResult = false; hitMarks = -1; return false; }
+        if (!ViewShown() || !InClip(viewport)) { hitResult = false; hitMarks = -1; return false; }
         return CachedHitShapes(StagePoint(viewport));
     }
 
@@ -1292,7 +1427,7 @@ public partial class As3View : Node2D
     public override void _Input(InputEvent ev)
     {
         // no capture for a hidden view, a drag sprite or a captured field that left the stage
-        if (Player == null || !IsVisibleInTree()) return;
+        if (Player == null || !ViewShown()) return;
         if (!(Player.Dragging && Player.DraggedSprite is { OnStage: true }) && !(Player.TextMouseCaptured && Player.TextCapture.OnStage)) return;
         // the dispatch can change the scene and take this view out of the tree: the viewport is taken before it
         var vp = GetViewport();
@@ -1304,6 +1439,7 @@ public partial class As3View : Node2D
             case InputEventMouseMotion mm when !Input.IsMouseButtonPressed(MouseButton.Left):
             {
                 var p = StagePoint(mm.Position);
+                mouseGate.ClearButton(FlashPlayer.LeftButton);
                 Player.MouseMove(p.X, p.Y);
                 Player.MouseButton(false);
                 break;
@@ -1317,6 +1453,7 @@ public partial class As3View : Node2D
             case InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: false } mb:
             {
                 var p = StagePoint(mb.Position);
+                mouseGate.ClearButton(FlashPlayer.LeftButton);
                 Player.MouseMove(p.X, p.Y);
                 Player.MouseButton(false);
                 break;
@@ -1342,12 +1479,17 @@ public partial class As3View : Node2D
     {
         if (Blocked?.Invoke() == true)
         {
+            if (ev is InputEventMouseButton { Pressed: false } bmb) ReleaseIfHeldCovered(bmb);
             if (ev is InputEventMouse && GetViewport() is { } bv) bv.SetInputAsHandled();
             return;
         }
         // under a field move's loading screen or client-only Photo Mode the scene's movies take no mouse or key input
         // (except the retail Photo Studio menu / Free Camera Help overlay); root layers (message box, tooltip) still do
-        if ((Ms2.Ui.FieldMoveCover.Up || (Ms2.Ui.InputBlock.PhotoModeActive && !AllowInPhotoMode)) && GetTree().CurrentScene is { } scene && scene.IsAncestorOf(this)) return;
+        if (SceneInputSuppressed())
+        {
+            if (ev is InputEventMouseButton { Pressed: false } smb) ReleaseIfHeldCovered(smb);
+            return;
+        }
         // the dispatch (AS3 -> controller -> scene change) can take this view out of the tree: the viewport is taken before it
         var vp = GetViewport();
         // the mouse event's Shift, Control and Alt keys, which the movie's own key events may not have seen
@@ -1356,10 +1498,12 @@ public partial class As3View : Node2D
         {
             case InputEventMouseMotion mm:
             {
-                if (!IsVisibleInTree()) { hitResult = false; hitMarks = -1; return; }
+                bool shown = ViewShown();
+                if (!shown) { hitResult = false; hitMarks = -1; return; }
                 long m0 = System.Diagnostics.Stopwatch.GetTimestamp();
                 var p = StagePoint(mm.Position);
-                if (!InClip(mm.Position))
+                var action = mouseGate.OnMotion(shown, InClip(mm.Position), CoveredAt(vp, mm.Position, higherLayerOnly: true));
+                if (action == Ms2.Ui.MouseMotionAction.MoveCovered)
                 {
                     Player.MouseMove(p.X, p.Y, covered: true);
                     MouseMs += System.Diagnostics.Stopwatch.GetElapsedTime(m0).TotalMilliseconds;
@@ -1376,20 +1520,21 @@ public partial class As3View : Node2D
             }
             case InputEventMouseButton mb:
             {
-                // Gate presses and wheel notches to view visibility and ClipRect; always deliver releases so controls
-                // dragged outside the safe-zone or hidden mid-click receive MOUSE_UP cleanly and never stick pressed.
-                if (mb.Pressed && !IsVisibleInTree()) return;
-                if (mb.Pressed && !InClip(mb.Position)) return;
-                bool over = HitsShapesAt(mb.Position);   // before the dispatch, which can take this view out of the tree
+                bool shown = ViewShown();
+                bool inClip = InClip(mb.Position);
+                bool occluded = shown && inClip && CoveredAt(vp, mb.Position, higherLayerOnly: true);
                 if (mb.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown)
                 {
-                    if (!over)
+                    if (!mouseGate.AllowsWheel(shown, inClip, occluded)) return;
+                    bool overWheel = HitsShapesAt(mb.Position);   // before the dispatch, which can take this view out of the tree
+                    if (!overWheel)
                     {
                         // Stage-level wheel-to-close listeners (PopupMenu, ServerListDialog) expect wheel events outside
                         // their shapes to reach stage without consuming the wheel for views or the 3D camera below.
-                        if (mb.Pressed && IsVisibleInTree() && Player.Stage.hasEventListener("mouseWheel"))
+                        if (mb.Pressed && Player.Stage.hasEventListener("mouseWheel"))
                         {
                             var wp = StagePoint(mb.Position);
+                            mouseGate.MarkCovered();
                             Player.MouseMove(wp.X, wp.Y, covered: true);
                             Player.WheelStage(mb.ButtonIndex == MouseButton.WheelUp ? 1 : -1);
                         }
@@ -1397,6 +1542,7 @@ public partial class As3View : Node2D
                     }
                     if (!mb.Pressed) break;
                     var wp2 = StagePoint(mb.Position);
+                    mouseGate.CoveredRetested = false;
                     Player.MouseMove(wp2.X, wp2.Y);
                     // GFxMovieEventHandler (gfxmovieeventhandler.cpp:190-199, 447-452), GFxMovieMain::vfunc_30
                     // (gfxmoviemain.cpp:240-245), InputEventsQueue::AddMouseWheel (sfr_gfx_06f.cpp:104): ±1 per notch
@@ -1404,11 +1550,21 @@ public partial class As3View : Node2D
                     Ms2.Ui.UiScrollPolicy.DispatchWheel(Player, mb.ButtonIndex == MouseButton.WheelUp ? 1 : -1, Settings.UiScrollSpeed);
                     break;
                 }
+                int btnIdx = FlashButtonIndex(mb.ButtonIndex);
+                // Scaleform DisplayObjContainer::GetTopMostMouseEntity (sfr_gfx_06d.cpp:298-308) skips hidden containers on
+                // every mouse message (press and release): ignore hidden/out-of-clip/occluded presses and unpressed releases,
+                // and deliver mid-click releases with covered=true so held controls clear without hovering hidden widgets.
+                var btnAction = mouseGate.OnButton(btnIdx, mb.Pressed, shown, inClip, occluded);
+                if (btnAction == Ms2.Ui.MouseButtonAction.Ignore) return;
+                if (btnAction == Ms2.Ui.MouseButtonAction.DeliverCoveredRelease)
+                {
+                    DeliverCoveredRelease(btnIdx, StagePoint(mb.Position));
+                    return;
+                }
+                bool over = HitsShapesAt(mb.Position);   // before the dispatch, which can take this view out of the tree
                 var p = StagePoint(mb.Position);
                 Player.MouseMove(p.X, p.Y);
-                if (mb.ButtonIndex == MouseButton.Left) Player.MouseButton(mb.Pressed);
-                else if (mb.ButtonIndex == MouseButton.Right) Player.MouseButton(mb.Pressed, FlashPlayer.RightButton);    // WM_RBUTTONDOWN/UP
-                else if (mb.ButtonIndex == MouseButton.Middle) Player.MouseButton(mb.Pressed, FlashPlayer.MiddleButton);
+                Player.MouseButton(mb.Pressed, btnIdx);
                 // `over`: whether the press is on this movie's shapes is asked at the press, not read from the 50 ms sample: the client's
                 // dialogs are clips of one movie, whose hit test finds the entity under the press, so a press next to a dialog the cursor
                 // left a moment ago reaches the dialog under it. Only the dialogs among themselves are decided here; what the game takes
@@ -1420,7 +1576,7 @@ public partial class As3View : Node2D
             }
             case InputEventKey k:
             {
-                if (!IsVisibleInTree()) return;
+                if (!ViewShown()) return;
                 if (TakesKeys?.Invoke() == false) return;
                 // the client's dialogs are clips of one movie (GFxManager's movie 2, which CUIService::IsTextFieldFocused asks,
                 // uiservice.cpp:1368) with one focus, so a key goes to the focused text field wherever it is: a view

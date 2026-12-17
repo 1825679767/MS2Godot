@@ -59,17 +59,23 @@ public class HudKeyVisibilityTests
         Assert.That(helper, Does.Contain("IsInstanceValid(v)"));
         Assert.That(helper, Does.Contain("v.IsVisibleInTree()"));
 
-        // As3View._UnhandledInput gates mouse button presses and key events on IsVisibleInTree()
+        // As3View._UnhandledInput gates mouse motion/buttons/wheel through ViewMouseGate + ViewShown() and key events on ViewShown()
         string as3View = File.ReadAllText(Path.Combine(root, "game", "ui", "As3View.cs"));
+        string viewShownFn = MethodBody(as3View, "bool ViewShown()");
+        Assert.That(viewShownFn, Does.Contain("IsVisibleInTree()"));
+        Assert.That(viewShownFn, Does.Contain("canvasLayer.Visible"));
+        Assert.That(as3View, Does.Contain("canvasLayer = GetCanvasLayerNode();"));
         string unhandled = MethodBody(as3View, "public override void _UnhandledInput(InputEvent ev)");
         int mouseCase = unhandled.IndexOf("case InputEventMouseButton mb:", StringComparison.Ordinal);
         int keyCase = unhandled.IndexOf("case InputEventKey k:", StringComparison.Ordinal);
         Assert.That(mouseCase, Is.GreaterThan(0));
         Assert.That(keyCase, Is.GreaterThan(mouseCase));
-        Assert.That(unhandled[mouseCase..keyCase], Does.Contain("if (mb.Pressed && !IsVisibleInTree()) return;"),
-            "As3View._UnhandledInput must gate mouse-button presses on IsVisibleInTree() while letting releases pass");
-        Assert.That(unhandled[keyCase..], Does.Contain("if (!IsVisibleInTree()) return;"),
-            "As3View._UnhandledInput must gate key events on IsVisibleInTree()");
+        Assert.That(unhandled[mouseCase..keyCase], Does.Contain("mouseGate.OnButton("),
+            "As3View._UnhandledInput must route mouse buttons through ViewMouseGate so hidden/covered views ignore presses and unpressed releases");
+        Assert.That(unhandled[mouseCase..keyCase], Does.Contain("DeliverCoveredRelease"),
+            "As3View._UnhandledInput must deliver mid-click releases on hidden/covered views with covered=true");
+        Assert.That(unhandled[keyCase..], Does.Contain("if (!ViewShown()) return;"),
+            "As3View._UnhandledInput must gate key events on ViewShown()");
 
         string hud = File.ReadAllText(Path.Combine(root, "game", "ui", "HudScene.cs"));
         string viewShown = MethodBody(hud, "static bool ViewShown(MovieDialog m)");
