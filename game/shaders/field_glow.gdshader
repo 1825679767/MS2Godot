@@ -123,7 +123,12 @@ void vertex() {
 		VERTEX = (bb_matrix(MODEL_MATRIX, INV_VIEW_MATRIX) * vec4(VERTEX, 1.0)).xyz;
 	}
 	base_uv = map_uv(0, base_uv2 ? UV2 : UV);
-	glow_uv = map_uv(2, glow_uv_custom ? CUSTOM1.xy : glow_uv2 ? UV2 : UV);
+	vec2 g_in = glow_uv_custom ? CUSTOM1.xy : glow_uv2 ? UV2 : UV;
+	glow_uv = map_uv(2, g_in);
+#ifdef SEQ_UV
+	// CUSTOM1 is a vertex-stage input: the sequence transform (affine, so exact per vertex) is applied here
+	if ((seq_uv_mask & 2) != 0) glow_uv = seq_uv(g_in, seq_glow_r0, seq_glow_r1);
+#endif
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	valpha = vc_source == 1 ? CUSTOM0.a : vc_source == 2 ? COLOR.a : 1.0;
 }
@@ -131,7 +136,7 @@ void vertex() {
 void fragment() {
 #ifdef SEQ_UV
 	vec2 b_uv = (seq_uv_mask & 1) != 0 ? seq_uv(base_uv2 ? UV2 : UV, seq_base_r0, seq_base_r1) : base_uv;
-	vec2 g_uv = (seq_uv_mask & 2) != 0 ? seq_uv(glow_uv_custom ? CUSTOM1.xy : glow_uv2 ? UV2 : UV, seq_glow_r0, seq_glow_r1) : glow_uv;
+	vec2 g_uv = glow_uv;   // the sequence transform is applied in vertex()
 	vec2 d_uv = (seq_uv_mask & 4) != 0 ? seq_uv(detail_uv2 ? UV2 : UV, seq_detail_r0, seq_detail_r1) : (detail_uv2 ? UV2 : UV);
 #else
 	vec2 b_uv = base_uv;
