@@ -18,6 +18,7 @@ namespace Ms2Godot.Tests;
 /// - on: the dip shows about 0.3 s before the crossing, is black at the crossing and until the warp, and clears 0.25 s after
 ///   it; the crossing frame, the warp frame and the landing frame are the same as with the option off (only the picture).
 /// - a fall onto ground above the floor never shows the dip.
+/// - a reload from disk (a settings import) re-applies the stored option to the live layer's frame loop.
 /// Also prints the layer's per-frame cost (mean us, bytes) off and on. Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class VoidFallFadeCheck : Node3D
@@ -37,6 +38,9 @@ public partial class VoidFallFadeCheck : Node3D
 
     public override void _Ready()
     {
+        // the reload check runs Settings.ReloadFromDisk: never touch a live Discord socket from it
+        System.Environment.SetEnvironmentVariable("MS2_DISCORD_IPC_PATH",
+            System.IO.Path.Combine(ProjectSettings.GlobalizePath("user://"), "no-discord.sock"));
         var packs = PackSet.Shared(Settings.DataDir);
         var builder = new ModelBuilder(ModelBuilder.SharedSpec(Settings.NifXml), packs);
         var field = new FieldStub(packs);
@@ -80,6 +84,7 @@ public partial class VoidFallFadeCheck : Node3D
                 var ground = Fall(fps, on: true, overVoid: false);
                 Check(float.IsNaN(ground.Shows), $"{fps} fps: a fall onto ground showed the dip at {ground.Shows:0.000} s");
             }
+            Reload();
         }
         catch (Exception e) { fails.Add(e.ToString()); }
         Settings.VoidFallFade = was;
@@ -92,6 +97,21 @@ public partial class VoidFallFadeCheck : Node3D
     }
 
     void Check(bool ok, string what) { if (!ok) fails.Add(what); }
+
+    // a reload from disk (what a settings import runs) re-applies the stored option to the live layer: with the
+    // option set the other way in memory, the reload brings the layer's frame loop back to the stored value
+    void Reload()
+    {
+        Settings.ReloadFromDisk();
+        bool stored = Settings.VoidFallFade;
+        Settings.VoidFallFade = !stored;
+        Check(layer.IsProcessing() == !stored, $"reload: the setter left the layer processing {layer.IsProcessing()}");
+        Settings.ReloadFromDisk();
+        Check(Settings.VoidFallFade == stored && layer.IsProcessing() == stored,
+            $"reload: stored {stored}, option {Settings.VoidFallFade}, layer processing {layer.IsProcessing()}");
+        GD.Print($"void fall fade: reload re-applies the stored option ({stored}): layer processing {layer.IsProcessing()}");
+        layer.SetProcess(false);
+    }
 
     struct Run
     {

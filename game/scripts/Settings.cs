@@ -1518,6 +1518,7 @@ public static class Settings
         Ui.UiScale.SetHudMaxAspect(HudMaxAspect);
         Field.Active?.ApplyExperimentalCamera();
         Net.CameraShakes.SyncOption();
+        World.VoidFallFadeLayer.Current?.ApplyOption();
         Field.Active?.ApplyViewDistance();
         int nextMonitor = Monitor;
         if (prevMonitor != nextMonitor) ScreenMode.SetMonitor(nextMonitor);
