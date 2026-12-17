@@ -770,7 +770,7 @@ public sealed partial class NpcLayer
             double dur = i.Model.Ends.TryGetValue(i.Sequence, out var e) ? e.Duration : 0.0;
             pos = i.PlayLoops && dur > 0.0 ? elapsed % dur : elapsed;
         }
-        else if (i.Player != null && !string.IsNullOrEmpty(i.Player.CurrentAnimation))
+        else if (i.Player != null && i.Player.IsPlaying())
         {
             pos = i.Player.CurrentAnimationPosition;
         }
@@ -1495,7 +1495,8 @@ public sealed partial class NpcLayer
         if (!lib.HasAnimation(key)) lib.AddAnimation(key, Clip(i, seqId, a));
         bool again = force && OnAnimation(i.Player, key);
         i.Player.Play(key, 0.12);
-        if (again) { i.Player.Seek(0, true); i.FaceKeys.Restart(); }
+        if (again) i.Player.Seek(0, true);
+        if (again || (force && i.FaceKeySeq == seqId)) i.FaceKeys.Restart();
         i.Player.SpeedScale = speed;
         SyncBaked(i, 0.12f);
         i.PlayedAt = Now; i.PlaySpeed = speed;

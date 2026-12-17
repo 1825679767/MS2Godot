@@ -2000,6 +2000,10 @@ public partial class LiveSession : Node
 
     /// <summary>The server's LoginResult when the last login was refused (null when it failed otherwise or succeeded).</summary>
     public LoginResult LastLoginRefusal { get; private set; }
+    /// <summary>True when the last login/server-list attempt received VersionResult (box 0x214 "forcelogin" already shown).</summary>
+    public bool LastVersionMismatch { get; private set; }
+    /// <summary>True when the player cancelled the "waitingticketdialog" queue box during the last login attempt.</summary>
+    public bool LastWaitingTicketCancelled { get; private set; }
 
     /// <summary>
     /// Login and the character list; the list replaces the stub list. The id and password come from the client's login
@@ -2091,6 +2095,8 @@ public partial class LiveSession : Node
         LastLoginRefusal = null;
         LastConnectError = 0;
         LastServerListEmpty = false;
+        LastVersionMismatch = false;
+        LastWaitingTicketCancelled = false;
         try
         {
             var args = LaunchArgs();
@@ -2133,6 +2139,12 @@ public partial class LiveSession : Node
             }
             return list;
         }
+        catch (VersionMismatchException ex)
+        {
+            LastVersionMismatch = true;
+            GD.PushWarning("live: version mismatch: " + ex.Message);
+            return null;
+        }
         catch (System.Net.Sockets.SocketException ex)
         {
             LastConnectError = (int)ex.SocketErrorCode;
@@ -2140,7 +2152,7 @@ public partial class LiveSession : Node
             return null;
         }
         catch (Exception ex) { GD.PushWarning("live: login failed: " + ex.Message); return null; }
-        finally { Busy = false; }
+        finally { Ms2.Ui.SessionBoxes.CloseWaitingTicket(); Busy = false; }
     }
 
     /// <summary>
@@ -2153,6 +2165,8 @@ public partial class LiveSession : Node
         Busy = true;
         LastLoginRefusal = null;
         LastConnectError = 0;
+        LastVersionMismatch = false;
+        LastWaitingTicketCancelled = false;
         try
         {
             var args = LaunchArgs();
@@ -2222,6 +2236,12 @@ public partial class LiveSession : Node
             GD.Print($"live: logged in, {o.Characters.Count} character(s): {string.Join(", ", o.Characters.Select(c => c.User.Name))}");
             return true;
         }
+        catch (VersionMismatchException ex)
+        {
+            LastVersionMismatch = true;
+            GD.PushWarning("live: version mismatch: " + ex.Message);
+            return false;
+        }
         catch (System.Net.Sockets.SocketException ex)
         {
             LastConnectError = (int)ex.SocketErrorCode;
@@ -2229,7 +2249,7 @@ public partial class LiveSession : Node
             return false;
         }
         catch (Exception ex) { GD.PushWarning("live: login failed: " + ex.Message); return false; }
-        finally { Busy = false; }
+        finally { Ms2.Ui.SessionBoxes.CloseWaitingTicket(); Busy = false; }
     }
 
     async Task<bool> LoginAsync(string id, string password, bool again, bool configured = false)

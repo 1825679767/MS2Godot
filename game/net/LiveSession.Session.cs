@@ -116,6 +116,7 @@ public partial class LiveSession
     void ShowVersionResultBox()
     {
         if (LiveCheck) GD.Print("live: VersionResult -> box 0x214 forcelogin");
+        Ui.MessageBoxLayer.Ensure(this);
         Ms2.Ui.SessionBoxes.ShowVersionResult(() => HideLoadingForVersionResult?.Invoke());
     }
 
@@ -123,18 +124,29 @@ public partial class LiveSession
     void ShowWaitingTicketBox(int waitingCount, TcpTransport transport)
     {
         if (LiveCheck) GD.Print($"live: WaitingTicketUpdate count {waitingCount}");
+        Ui.MessageBoxLayer.Ensure(this);
         Ms2.Ui.SessionBoxes.ShowWaitingTicketUpdate(
             waitingCount,
             (button, box) =>
             {
                 if (button == 0)
                 {
-                    if (transport != null && !transport.IsClosed) _ = transport.SendAsync(new WaitingTicketCancelRequest());
+                    LastWaitingTicketCancelled = true;
+                    CancelWaitingTicketTransport(transport);
                     WaitingTicketCancelled?.Invoke();
                 }
                 return true;
             },
             text => Ui.MessageBoxLayer.Instance?.Controller?.UpdateMessage(text));
+    }
+
+    static async void CancelWaitingTicketTransport(TcpTransport transport)
+    {
+        if (transport == null || transport.IsClosed) return;
+        try { await transport.SendAsync(new WaitingTicketCancelRequest()); }
+        catch (System.Exception) { }
+        try { transport.Dispose(); }
+        catch (System.Exception) { }
     }
 
     /// <summary>CSceneStateGame::OnCharacterList @0x141731b20 (scenestategame.cpp:6509-6529), the name change item's answer in a

@@ -62,6 +62,14 @@ public static class SessionBoxes
         return box;
     }
 
+    /// <summary>Closes the active "waitingticketdialog" box when a queued login completes or aborts.</summary>
+    public static bool CloseWaitingTicket()
+    {
+        if (MessageBoxQueue.Current()?.Extra != WaitingTicketTag) return false;
+        MessageBoxQueue.Next();
+        return true;
+    }
+
     /// <summary>CNetworkService::OnRelocateWorld mode 2 error @0x14153c0c0 (networkservice.cpp:971).</summary>
     public static MessageBoxData ShowRelocateWorldError(int result)
     {

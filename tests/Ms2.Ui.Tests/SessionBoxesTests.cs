@@ -92,6 +92,11 @@ public class SessionBoxesTests
         Assert.That(first.HasCallback, Is.True);
         first.Callback(0, first);
         Assert.That(cancelled, Is.EqualTo(0));
+
+        // CloseWaitingTicket dismisses the active waitingticketdialog box and ignores other boxes
+        Assert.That(SessionBoxes.CloseWaitingTicket(), Is.True);
+        Assert.That(MessageBoxQueue.Current(), Is.Null);
+        Assert.That(SessionBoxes.CloseWaitingTicket(), Is.False);
     }
 
     [Test, GameData]
