@@ -16,8 +16,9 @@ namespace Ms2.Ui.Hud;
 /// Inbound 0x11B kinds 4, 5, 6 (vfunc_9 @0x140c68870): 5 falls through into 6, as the client's switch has no break.</para>
 /// <para>The sale rate (CGameRule::GetLapenshardUpgradeSaleRate, set by the game event list's sale events) is the host's
 /// <see cref="SaleRate"/>.</para>
-/// <para>STILL-OPEN: OnFillIngredientDebug (debug key mode only: mode 6 with the item id and the sale rate); the panels and
-/// their movie bindings (the next slice); the inventory counts the ingredient check reads come from the host.</para>
+/// <para>OnFillIngredientDebug (debug key mode only) sends mode 6 with the item id and the sale rate; the panels and their movie
+/// bindings are in LapenshardUpgradePanels.cs; the inventory counts the ingredient check reads come from the host
+/// (<see cref="CountItems"/>, <see cref="CountByTag"/>).</para>
 /// </summary>
 public sealed partial class LapenshardUpgradeTabPage : LapenshardTabPage
 {

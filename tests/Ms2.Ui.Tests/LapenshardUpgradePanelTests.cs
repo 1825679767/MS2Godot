@@ -147,6 +147,46 @@ public class LapenshardUpgradePanelTests
 
     [Test]
     [GameData]
+    public void TheDebugKeyShowsTheFillIngredientButtonAndTheNamesShrink()
+    {
+        // FUN_140c67ce0 (vfunc_3): m_fillIngredientDebug is shown in debug key mode only (configUI hides it); the source and
+        // result names are SetChildTextAutoSize(.., "textField", 2), the shrink mode
+        foreach (bool debug in new[] { false, true })
+        {
+            var r = Load(t => { var x = Rows(t); return new[] { Make(t, x.Source, 11, 1), Make(t, x.Fodder, 12, 3) }; });
+            r.Page.DebugMode = () => debug;
+            int idx = r.Page.SourceItems.ToList().FindIndex(i => i.Uid == 11);
+            r.C.OnCallback("OnSelectSourceItem", new object[] { idx });
+            for (int i = 0; i < 40; i++) r.Tick();
+            var h = r.Host;
+            var body = h.Get(h.Get(h.Child("m_body"), "m_upgradePage"), "m_body");
+            Assert.That(h.Get(h.Get(body, "m_fillIngredientDebug"), "visible"), Is.EqualTo(debug), "debug " + debug);
+            foreach (var n in new[] { "m_sourceItemName", "m_resultItemName" })
+                Assert.That((h.Get(h.Get(body, n), "textField") as AsTextField)?.TextAutoSize, Is.EqualTo("shrink"), n);
+        }
+    }
+
+    [Test]
+    [GameData]
+    public void TheUpgradeBagsAreNotDraggedAndTakeNoRightClick()
+    {
+        // the bags are LapenshardSlotBags of kind 0: vfunc_8 adds 0x400 (disableDrag), so LapenshardSlot's drag sounds never
+        // run; the tab's movie has no RIGHT_CLICK listener, and a stray notifySlotUse equips nothing here
+        var r = Load(t => { var x = Rows(t); return new[] { Make(t, x.Source, 11, 1), Make(t, x.Fodder, 12, 3) }; });
+        int idx = r.Page.SourceItems.ToList().FindIndex(i => i.Uid == 11);
+        r.C.OnCallback("OnSelectSourceItem", new object[] { idx });
+        int sent = r.Sent.Count;
+        foreach (var name in new[] { LapenshardUpgradeTabPage.SourceBag + ".0", LapenshardUpgradeTabPage.IngredientBag + ".0" })
+        {
+            Assert.That(r.Host.Get(r.Page.GetBinding(name), "disableDrag"), Is.EqualTo(1), name);
+            Assert.That(r.C.IsDragSlot(name), Is.False, name);
+            r.C.OnCallback("notifySlotUse", new object[] { name, 1 });
+        }
+        Assert.That(r.Sent.Count, Is.EqualTo(sent), "no equip request from the upgrade bags");
+    }
+
+    [Test]
+    [GameData]
     public void SelectingAnIngredientTakesUpToTheNeedAndSelectingItAgainGivesItBack()
     {
         var r = Load(t => { var x = Rows(t); return new[] { Make(t, x.Source, 11, 1), Make(t, x.Fodder, 12, (uint)x.Row.MinCount + 5) }; });

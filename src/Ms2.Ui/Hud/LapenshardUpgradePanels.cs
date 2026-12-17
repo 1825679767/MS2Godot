@@ -11,9 +11,14 @@ namespace Ms2.Ui.Hud;
 /// LapenshardSourceItemSlotBagPanel (the lapenshards that can be upgraded, bag "LapenshardSourceItemSlotBag"),
 /// LapenshardIngredientItemSlotBagPanel (the fodder of the source's group, bag "LapenshardIngredientItemSlotBag") and
 /// LapenshardUpgradeSlotPanel (the body frames, the source, result and ingredient slots, the success rate and the result).
-/// <para>STILL-OPEN: the names' auto size mode 2 (SetTextHTMLW); the debug key's OnFillIngredientDebug and m_fillIngredientDebug; the money icon's feature variant
-/// (FUN_14036d6d0); the item sounds on select;
-/// FUN_1422dd1d0 and vfunc_24(true) of the tile lists; the equip page's drag is not wired here.</para>
+/// <para>The source and ingredient bags are LapenshardSlotBags of kind 0 (BindBag(.., 0), uilapenshardsystemdialog.cpp:1168, :1284;
+/// FUN_140a702f0, lapenshardslotbag.cpp:63), so their slots carry 0x400 (LapenshardSlot::vfunc_8, lapenshardslot.cpp:352): the movie's
+/// disableDrag. No drag starts from them, so LapenshardSlot's drag sounds and SelectSlot (vfunc_20/21, :212, :232) never run here.
+/// The tab's movie (LapenshardUpgradeTab.configUI) listens to INDEX_CHANGE and ITEM_CLICK only, never RIGHT_CLICK, so no
+/// notifySlotUse (vfunc_14) comes either; SelectSourceItem (@0x140c63bb0) and SelectIngredientItem (@0x140c64390) play no sound.
+/// The fee is FUN_1418fec00(1, meso, false) (:2391): the feature variant FUN_14036d6d0 only applies to currency 3 with bAlt
+/// (uicommon.cpp FUN_1418fec00), never to meso.</para>
+/// <para>STILL-OPEN: FUN_1422dd1d0 and vfunc_24(true) of the tile lists.</para>
 /// </summary>
 public sealed partial class LapenshardUpgradeTabPage
 {
@@ -257,6 +262,7 @@ public sealed partial class LapenshardUpgradeTabPage
         if (host == null || Owner?.Model == null || !Owner.Model.HasLocalPlayer) return;
         body = host.Get(root, "m_body");
         if (body == null) return;
+        ShowFillIngredientDebug();
         panelSource = Source;
         if (State == 0) host.Invoke(body, "gotoAndPlay", "start");
         else if (State == 1 && panelSource != null)
@@ -264,6 +270,14 @@ public sealed partial class LapenshardUpgradeTabPage
             UpdateSaleRate();
             SelectFrame();
         }
+    }
+
+    /// <summary>FUN_140c67ce0 (uilapenshardsystemdialog.cpp:2005), from vfunc_3 (:1528): in debug key mode the body's m_fillIngredientDebug
+    /// button is shown (vfunc_3(1), SetVisible); the movie's configUI hides it.</summary>
+    void ShowFillIngredientDebug()
+    {
+        if (!DebugMode()) return;
+        if (host.Get(body, "m_fillIngredientDebug") is { } button) host.SetVisible(button, true);
     }
 
     /// <summary>FUN_140c671d0: the "select" frame, the source and result slots and the ingredient list.</summary>
@@ -317,6 +331,7 @@ public sealed partial class LapenshardUpgradeTabPage
     void SetName(string child, Item item)
     {
         if (host.Get(body, child) is not { } c || host.Get(c, "textField") is not { } tf) return;
+        host.SetTextAutoSizeShrink(tf);                     // SetChildTextAutoSize(name clip, "textField", 2) (:2430, :2461)
         host.Set(tf, "htmlText", item == null ? "" : RankColored(item.ItemId, item.Rarity));
     }
 
