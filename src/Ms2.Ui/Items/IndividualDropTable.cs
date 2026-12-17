@@ -13,16 +13,16 @@ public sealed record ItemDropEntry(int ItemId, int Count, int Rank, int Enchant,
 /// LoadIndividualBoxes (@0x1402ed0a0) reads table/individualItemDrop_Final.xml: each available &lt;dropBox&gt; keeps its
 /// available &lt;group&gt;s (ItemDropIndividualBox::Load @0x1402e8f80; a box without a group is dropped) and each group keeps
 /// its available &lt;v&gt; items (ItemDropIndividualGroup::Load @0x1402e8a20; a group without an item is dropped).
-/// STILL-OPEN: ShutdownDropBox (CGameEventValueManager) is not ported, so no box is ever shut down; the count is the
-/// minimum of minCount/maxCount where the client's m_count.GetValue() draws from the range.
+/// Each entry exposes both <see cref="ItemDropEntry.Count"/> (minCount) and <see cref="ItemDropEntry.MaxCount"/> (maxCount)
+/// for client preview UI (random draws are server-side); CShutdownEventDropBox::AddShutdown (@0x1407d0150,
+/// shopeventmanager.cpp:222) has no client callers in gameevent.cpp.
 /// <para>The GMS2 data has no individualItemDrop_Final.xml: it writes one flat &lt;individualDropBox individualDropBoxID
-/// dropGroup item item2 minCount maxCount enchantLevel showTooltip smartDropRate isApplySmartGenderDrop&gt; per item over
-/// table/individualitemdrop*.xml and the region folder's (table/na/individualitemdrop_*.xml). <see cref="Gms2Boxes"/> reads
-/// them as the same boxes: the rows of a box and dropGroup are one group, in the order they come, the group's flags from
-/// its first row (isApplySmartGenderDrop is written True/TRUE/0). INFERRED from the data: of the 2785 boxes both data sets
-/// have, 2259 list the same items and counts, and showTooltip and the gender flag agree on every row of those. STILL-OPEN:
-/// GMS2 has no uiItemRank, and its PackageUIShowGrade does not follow it (KMS rank 3 rows are unset there), so the rank
-/// is 0; the GMS2 client's reader is packed, so unread.</para>
+/// dropGroup item item2 minCount maxCount enchantLevel showTooltip smartDropRate isApplySmartGenderDrop PackageUIShowGrade&gt;
+/// per item over table/individualitemdrop*.xml and the region folder's (table/na/individualitemdrop_*.xml).
+/// <see cref="Gms2Boxes"/> reads them as the same boxes: the rows of a box and dropGroup are one group, in the order they
+/// come, the group's flags from its first row (isApplySmartGenderDrop is written True/TRUE/0), and PackageUIShowGrade into
+/// Rank (GMS2 IndividualDropBox row loader @0x140272db0 -> +0x28 @0x140272e05, emitted by GetBoxItems/GetUniqueBoxItems
+/// @0x1402762c4).</para>
 /// </summary>
 public sealed class IndividualDropTable
 {
@@ -101,7 +101,7 @@ public sealed class IndividualDropTable
                 }
                 int min = e.Attribute("minCount") != null ? Int(e, "minCount") : 1;
                 int max = Math.Max(min, Int(e, "maxCount"));
-                list[at].Value.Items.Add(new Item(Int(e, "item"), Int(e, "item2"), 0, Int(e, "enchantLevel"), min, Int(e, "showTooltip"), Bool(e, "tradableCountDeduction"), GachaIcon(e), max));
+                list[at].Value.Items.Add(new Item(Int(e, "item"), Int(e, "item2"), Int(e, "PackageUIShowGrade"), Int(e, "enchantLevel"), min, Int(e, "showTooltip"), Bool(e, "tradableCountDeduction"), GachaIcon(e), max));
             }
         foreach (var (box, list) in groupsOf) into[box] = list.Select(g => g.Value).ToList();
         return into;
@@ -158,8 +158,6 @@ public sealed class IndividualDropTable
     /// the smart gender drop and the item's gender does not allow <paramref name="gender"/>, or when the group's smartDropRate is above 0
     /// and the item does not recommend <paramref name="job"/>. The first entry has count 1; an itemID2 adds a second one with the row's
     /// count, and marks that id seen too. Both carry the row's rank, enchant, showTooltip and tradable flag.
-    /// STILL-OPEN: ShutdownDropBox (CGameEventValueManager::IsShutdown, which makes the client answer false for a shut-down box) is not
-    /// ported, so no box is ever shut down.
     /// </summary>
     public bool GetUniqueBoxItems(ItemDataTable items, int boxId, int job, int gender, List<ItemDropEntry> output)
     {
