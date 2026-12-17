@@ -44,6 +44,13 @@ public sealed class CursorDelegate
     /// <summary>Raised when <see cref="HoveredLink"/> changes so views can show or clear subtle hover underline feedback.</summary>
     public static event System.Action<AsTextField, int, int> LinkHoverChanged;
 
+    /// <summary>Optional view-side zero-allocation glyph hit callback returning the UTF-16 character index at local point
+    /// (lx, ly), -1 when the point is outside every glyph of a registered view field, or -2 when the field has no view.</summary>
+    public static System.Func<AsTextField, double, double, int> TextFieldGlyphAt;
+
+    static readonly object[] HandArgs = { Hand };
+    static CursorDelegate activeLinkOwner;
+
     readonly Player player;
     readonly AsPlainFunction removed, linkMove;
     AsTextField watchedLinkField;
@@ -128,20 +135,23 @@ public sealed class CursorDelegate
         (dragManager != null && Rt.ToBoolean(player.RT.CallProperty(dragManager, Name.Public("inDrag"), System.Array.Empty<object>())))
         || (e as AsMouseEvent)?.buttonDown == true || rightDown;
 
+    static bool MayContainEventLink(string html) =>
+        html != null && html.Contains("href", System.StringComparison.OrdinalIgnoreCase)
+        && html.Contains("event:", System.StringComparison.OrdinalIgnoreCase);
+
     /// <summary>True when <paramref name="tf"/> has a "link" listener and at least one "event:" html link span.</summary>
     public static bool HasEventLinks(AsTextField tf)
     {
         if (tf == null || !tf.IsHtml || !tf.willTrigger("link")) return false;
-        var html = tf.Html ?? tf.RenderHtml;
-        return html != null && html.Contains("event:", System.StringComparison.OrdinalIgnoreCase);
+        return MayContainEventLink(FieldTextSource.Html(tf));
     }
 
     static void CollectEventLinkSpans(AsTextField tf, System.Collections.Generic.List<(int Begin, int End)> dst)
     {
         dst.Clear();
         if (tf == null || !tf.IsHtml) return;
-        var html = tf.Html ?? tf.RenderHtml;
-        if (string.IsNullOrEmpty(html) || !html.Contains("event:", System.StringComparison.OrdinalIgnoreCase)) return;
+        var html = FieldTextSource.Html(tf);
+        if (!MayContainEventLink(html)) return;
         var p = new HtmlText.Parser(tf.multiline, '\r', false, true, HtmlText.TextCapacity(html));
         p.Feed(html);
         var f = p.Formats;
@@ -159,7 +169,7 @@ public sealed class CursorDelegate
     /// <summary>
     /// Finds the UTF-16 span [<paramref name="begin"/>, <paramref name="end"/>) of the clickable "event:" html link at
     /// local point (<paramref name="lx"/>, <paramref name="ly"/>) inside <paramref name="tf"/>, using the view's
-    /// <see cref="AsTextField.LinkRunHit"/> when attached (0 B allocated when using cached spans) or
+    /// <see cref="TextFieldGlyphAt"/> / <see cref="AsTextField.LinkRunHit"/> when attached or
     /// <see cref="AsTextField.getCharBoundaries"/> otherwise.
     /// </summary>
     public static bool TryEventLinkSpanAt(AsTextField tf, double lx, double ly, out int begin, out int end)
@@ -171,12 +181,30 @@ public sealed class CursorDelegate
         return TryEventLinkSpanInList(tf, spans, lx, ly, out begin, out end);
     }
 
-    /// <summary>Zero-allocation span lookup over a pre-collected list of event link spans.</summary>
+    /// <summary>Zero-allocation span lookup over a pre-collected sorted list of event link spans.</summary>
     public static bool TryEventLinkSpanInList(AsTextField tf, System.Collections.Generic.List<(int Begin, int End)> spans,
         double lx, double ly, out int begin, out int end)
     {
         begin = end = 0;
         if (tf == null || spans == null || spans.Count == 0 || !tf.willTrigger("link")) return false;
+        if (TextFieldGlyphAt != null)
+        {
+            int idx = TextFieldGlyphAt(tf, lx, ly);
+            if (idx != -2)
+            {
+                if (idx < 0) return false;
+                int lo = 0, hi = spans.Count - 1;
+                while (lo <= hi)
+                {
+                    int mid = lo + ((hi - lo) >> 1);
+                    var s = spans[mid];
+                    if (idx < s.Begin) hi = mid - 1;
+                    else if (idx >= s.End) lo = mid + 1;
+                    else { begin = s.Begin; end = s.End; return true; }
+                }
+                return false;
+            }
+        }
         if (tf.LinkRunHit != null)
         {
             for (int i = 0; i < spans.Count; i++)
@@ -234,6 +262,7 @@ public sealed class CursorDelegate
         StopLinkWatch();
         watchedLinkField = tf;
         watchedTextVersion = -1;
+        activeLinkOwner = this;
         tf.addEventListener("mouseMove", linkMove);
     }
 
@@ -245,6 +274,32 @@ public sealed class CursorDelegate
         watchedTextVersion = -1;
         watchedLinkSpans.Clear();
         overLink = false;
+        if (ReferenceEquals(activeLinkOwner, this)) activeLinkOwner = null;
+    }
+
+    /// <summary>
+    /// Clears any active clickable-link hover state (underline, mouseMove watch, and Interact cursor -> Hand) when a view
+    /// hides, unloads, leaves the window, or loses focus. Pass <paramref name="onlyField"/> or <paramref name="onlyPlayer"/>
+    /// to scope the clear to a specific field or movie player.
+    /// </summary>
+    public static void ClearLinkHover(AsTextField onlyField = null, Player onlyPlayer = null)
+    {
+        var linkOwner = activeLinkOwner;
+        bool fieldMatches = onlyField == null
+            || ReferenceEquals(HoveredLink.Field, onlyField)
+            || ReferenceEquals(linkOwner?.watchedLinkField, onlyField);
+        bool playerMatches = onlyPlayer == null
+            || ReferenceEquals(linkOwner?.player, onlyPlayer)
+            || ReferenceEquals(HoveredLink.Field?.Class?.Runtime?.Player, onlyPlayer);
+        if (!fieldMatches || !playerMatches) return;
+        bool hadHover = HoveredLink.Field != null || linkOwner is { overLink: true };
+        linkOwner?.StopLinkWatch();
+        ClearHoveredLink();
+        if (hadHover && current == Interact)
+        {
+            current = Hand;
+            UiHost.MouseCursor?.Call("fireCursorEvent", HandArgs);
+        }
     }
 
     static void SetHoveredLink(AsTextField tf, int begin, int end)
@@ -353,10 +408,13 @@ public sealed class CursorDelegate
     {
         Classes();
         owner = id;
+        if (watchedLinkField != null && !ReferenceEquals(watchedLinkField, t)) StopLinkWatch();
         if (Is(t, dragButton)) { ClearHoveredLink(); Fire(Move); }
         else if (InputField(t)) { ClearHoveredLink(); Fire(Text); }
         else if (t is AsTextField tf && HasEventLinks(tf))
         {
+            StartLinkWatch(tf);
+            tf.addEventListener("removedFromStage", removed);
             var (lx, ly) = tf.GlobalToLocal(player.MouseX, player.MouseY);
             if (TryWatchedLinkSpan(tf, lx, ly, out int b, out int end))
             {

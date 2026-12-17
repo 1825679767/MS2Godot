@@ -306,24 +306,102 @@ public class CursorDelegateTests
             Assert.That(cursor.GetCursorType(), Is.EqualTo(CursorDelegate.Hand), "stage removal restores Hand");
             Assert.That(CursorDelegate.HoveredLink.Field, Is.Null);
 
-            // Zero-allocation check on cached span LinkRunHit path
-            tf.LinkRunHit = (x, y, b, e) => x >= 40 && x <= 100 && y >= 0 && y <= 20;
-            Assert.That(CursorDelegate.TryEventLinkSpanAt(tf, 50, 10, out int sb, out int se), Is.True);
-            Assert.That((sb, se), Is.EqualTo((6, 13)));
-            var cachedSpans = new List<(int Begin, int End)> { (6, 13) };
-            long least = long.MaxValue;
-            for (int pass = 0; pass < 4; pass++)
+            // Zero-allocation check on cached span path with single-call TextFieldGlyphAt binary search over 60 spans
+            var manySpans = new List<(int Begin, int End)>(60);
+            for (int k = 0; k < 60; k++) manySpans.Add((k * 10, k * 10 + 5));
+            int glyphCalls = 0;
+            CursorDelegate.TextFieldGlyphAt = (f, _, _) => { glyphCalls++; return ReferenceEquals(f, tf) ? 452 : -2; };
+            try
             {
-                long b0 = GC.GetAllocatedBytesForCurrentThread();
-                for (int i = 0; i < 200; i++)
-                    CursorDelegate.TryEventLinkSpanInList(tf, cachedSpans, 50, 10, out _, out _);
-                least = Math.Min(least, GC.GetAllocatedBytesForCurrentThread() - b0);
+                Assert.That(CursorDelegate.TryEventLinkSpanInList(tf, manySpans, 50, 10, out int sb, out int se), Is.True);
+                Assert.That((sb, se), Is.EqualTo((450, 455)));
+                Assert.That(glyphCalls, Is.EqualTo(1), "TextFieldGlyphAt is called once per mouseMove, not once per span");
+
+                long least = long.MaxValue;
+                for (int pass = 0; pass < 4; pass++)
+                {
+                    long b0 = GC.GetAllocatedBytesForCurrentThread();
+                    for (int i = 0; i < 200; i++)
+                        CursorDelegate.TryEventLinkSpanInList(tf, manySpans, 50, 10, out _, out _);
+                    least = Math.Min(least, GC.GetAllocatedBytesForCurrentThread() - b0);
+                }
+                Assert.That(least, Is.EqualTo(0), "TryEventLinkSpanInList with TextFieldGlyphAt allocates 0 B");
             }
-            Assert.That(least, Is.EqualTo(0), "TryEventLinkSpanInList with LinkRunHit allocates 0 B");
+            finally
+            {
+                CursorDelegate.TextFieldGlyphAt = null;
+            }
         }
         finally
         {
             CursorDelegate.LinkHoverChanged -= OnHover;
         }
+    }
+
+    [GameData]
+    [DataCase("MS2_DATA")]
+    [DataCase("MS2_GMS2_DATA")]
+    public void LinkHoverRestoresOnClearLinkHoverDragOnOffAndHandlesTranslatedAndPlainEventText(string env)
+    {
+        var cursor = Cursor(env);
+        var (_, rt, p) = Load(env, new HomePasswordDialogController());
+        p.Translate = s => s == "$s_test_link" ? "Go <a href=\"event:quest,1\">[Quest]</a>" : s;
+
+        // LOW-1: translated $s_... html link gets hover; plain text containing "event:" without href does not
+        var trField = (AsTextField)rt.GetClass("flash.text.TextField").Construct();
+        trField.width = 300;
+        trField.height = 40;
+        rt.SetProperty(trField, Name.Public("htmlText"), "$s_test_link");
+        trField.addEventListener("link", new AsPlainFunction(rt, new NativeMethod("noop", (_, _) => Rt.Undef)));
+        p.Stage.addChild(trField);
+        Assert.That(CursorDelegate.HasEventLinks(trField), Is.True, "translated $s_ html link is detected");
+
+        var plainEvent = (AsTextField)rt.GetClass("flash.text.TextField").Construct();
+        plainEvent.width = 300;
+        plainEvent.height = 40;
+        rt.SetProperty(plainEvent, Name.Public("htmlText"), "<font color='#fff'>Next event: world boss</font>");
+        plainEvent.addEventListener("link", new AsPlainFunction(rt, new NativeMethod("noop", (_, _) => Rt.Undef)));
+        p.Stage.addChild(plainEvent);
+        Assert.That(CursorDelegate.HasEventLinks(plainEvent), Is.False, "plain 'event:' without href does not trigger link watch");
+        Fire(rt, plainEvent, "mouseOver", localX: 10, localY: 10);
+        Assert.That(plainEvent.hasEventListener("mouseMove"), Is.False, "no mouseMove watch attached for non-link html");
+        Fire(rt, plainEvent, "mouseOut");
+
+        // HIGH-2: ClearLinkHover (mouse exit / focus loss / hide) clears hover, watch, and restores Hand
+        var linkBounds = trField.getCharBoundaries(4);  // inside "[Quest]"
+        var plainBounds = trField.getCharBoundaries(1); // inside "Go"
+        Assert.That(linkBounds, Is.Not.Null);
+        Assert.That(plainBounds, Is.Not.Null);
+        Fire(rt, trField, "mouseOver", localX: linkBounds.x + 1, localY: linkBounds.y + 1);
+        Assert.That(cursor.GetCursorType(), Is.EqualTo(CursorDelegate.Interact));
+        Assert.That(CursorDelegate.HoveredLink.Field, Is.EqualTo(trField));
+        CursorDelegate.ClearLinkHover(onlyPlayer: p);
+        Assert.That(cursor.GetCursorType(), Is.EqualTo(CursorDelegate.Hand), "ClearLinkHover restores Hand");
+        Assert.That(CursorDelegate.HoveredLink.Field, Is.Null);
+        Assert.That(trField.hasEventListener("mouseMove"), Is.False, "ClearLinkHover removes mouseMove watch");
+
+        // HIGH-2: Dragging onto a link (mouseOver while buttonDown=true, then mouseUp over link) attaches watch so moving onto plain text restores Hand
+        Fire(rt, trField, "mouseOver", buttonDown: true, localX: linkBounds.x + 1, localY: linkBounds.y + 1);
+        Assert.That(CursorDelegate.HoveredLink.Field, Is.Null, "mouseOver while dragging does not set hover");
+        p.MouseMove(linkBounds.x + 1, linkBounds.y + 1);
+        cursor.MouseUp();
+        Fire(rt, trField, "mouseUp", localX: linkBounds.x + 1, localY: linkBounds.y + 1);
+        Assert.That(cursor.GetCursorType(), Is.EqualTo(CursorDelegate.Interact), "mouseUp on link shows Interact");
+        Assert.That(trField.hasEventListener("mouseMove"), Is.True, "mouseUp on link attaches mouseMove watch");
+        Fire(rt, trField, "mouseMove", localX: plainBounds.x + 1, localY: plainBounds.y + 1);
+        Assert.That(cursor.GetCursorType(), Is.EqualTo(CursorDelegate.Hand), "moving onto plain text after drag-onto-link restores Hand");
+        Assert.That(CursorDelegate.HoveredLink.Field, Is.Null);
+
+        // HIGH-2: Dragging off a hovered link (mouseOut while buttonDown=true, then mouseUp on plain sprite) removes mouseMove watch
+        var sprite = (AsDisplayObject)rt.GetClass("flash.display.Sprite").Construct();
+        p.Stage.addChild(sprite);
+        Fire(rt, trField, "mouseMove", localX: linkBounds.x + 1, localY: linkBounds.y + 1);
+        Assert.That(cursor.GetCursorType(), Is.EqualTo(CursorDelegate.Interact));
+        Fire(rt, trField, "mouseOut", buttonDown: true);
+        cursor.MouseUp();
+        Fire(rt, sprite, "mouseUp");
+        Assert.That(trField.hasEventListener("mouseMove"), Is.False, "mouseUp off link stops mouseMove watch");
+        Assert.That(CursorDelegate.HoveredLink.Field, Is.Null);
+        Assert.That(cursor.GetCursorType(), Is.EqualTo(CursorDelegate.Hand));
     }
 }

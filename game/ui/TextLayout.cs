@@ -609,14 +609,50 @@ public partial class TextNode
     /// </summary>
     public List<Rect2> SelectionRects() => HasSelection ? RangeRects(Selected) : new List<Rect2>();
 
+    /// <summary>
+    /// Zero-allocation hit test returning the UTF-16 character index of the drawn glyph at label point <paramref name="p"/>
+    /// (label pixels), or -1 when outside every shown line or glyph. Prunes non-matching lines by Y without allocating a
+    /// line or rectangle list.
+    /// </summary>
+    public int GlyphUtf16At(Vector2 p)
+    {
+        if (string.IsNullOrEmpty(LabelText)) return -1;
+        var all = Layout();
+        int fit = FitLines(all);
+        int maxVis = Label.MaxLinesVisible;
+        float scaleY = Label.Scale.Y;
+        sizeAt ??= SizeAt;
+        float top = 0;
+        for (int i = firstLine, shown = 0; i < all.Count && shown < fit; i++, shown++)
+        {
+            if (maxVis >= 0 && shown >= maxVis) break;
+            var line = all[i];
+            float baseline = top + line.Ascent;
+            top = (float)(top + line.Pitch);
+            var (asc, height, advance) = ClientLine(line.Start, line.End, cpCount, sizeAt);
+            float lineTop = baseline - asc / scaleY, h = Math.Max(height, advance) / scaleY;
+            if (p.Y < lineTop || p.Y >= lineTop + h) continue;
+            var glyphs = line.Shaped;
+            for (int g = 0; g < glyphs.Length; g++)
+            {
+                ref readonly var gl = ref glyphs[g];
+                if (Hidden(gl)) continue;
+                float pen = line.LabelX + gl.Pen + line.Dx;
+                if (p.X >= pen && p.X < pen + gl.Advance * gl.Repeat)
+                    return gl.Index < utf16.Count ? utf16[gl.Index] : LabelText.Length;
+            }
+            return -1;
+        }
+        return -1;
+    }
+
     /// <summary>True when label point <paramref name="p"/> (label pixels) is over the glyphs of the UTF-16 range [begin, end) of
-    /// the text as drawn: the same rectangles as <see cref="SelectionRects"/> for that range, so only shown lines count and a
-    /// scrolled field is hit where it is drawn.</summary>
+    /// the text as drawn: zero-allocation Y-pruned hit test over shown lines only.</summary>
     public bool RangeHit(Vector2 p, int begin, int end)
     {
-        foreach (var r in RangeRects(i => { int at = i < utf16.Count ? utf16[i] : LabelText.Length; return at >= begin && at < end; }))
-            if (r.HasPoint(p)) return true;
-        return false;
+        if (end <= begin || string.IsNullOrEmpty(LabelText)) return false;
+        int at = GlyphUtf16At(p);
+        return at >= begin && at < end;
     }
 
     /// <summary>The UTF-16 index of the drawn line hit vertically at label point <paramref name="p"/>, or -1 when outside
