@@ -10,9 +10,10 @@ Each release holds one archive per platform and `SHA256SUMS.txt`:
 - `MS2Godot-<commit>-windows-x86_64.zip`
 
 The archives hold no game files. You need your own KMS2 or GMS2 client: on the first run the setup screen asks for
-its `Data` folder and for niftools `nif.xml` (it can download it). Both paths are saved in `settings.cfg` in the
-game's user folder (`~/.local/share/godot/app_userdata/MS2Godot` on Linux, `%APPDATA%\Godot\app_userdata\MS2Godot`
-on Windows). The environment variables `MS2_DATA` and `MS2_NIFXML` override them.
+its `Data` folder and saves it in `settings.cfg` in the game's user folder
+(`~/.local/share/godot/app_userdata/MS2Godot` on Linux, `%APPDATA%\Godot\app_userdata\MS2Godot` on Windows). niftools
+`nif.xml` is bundled in the `nifxml/` folder beside the executable. The environment variables `MS2_DATA` and
+`MS2_NIFXML` override them.
 
 After that, setup prepares the graphics once (12-17 s, about 33 s with path tracing on) behind a black screen that
 shows the time so far: it draws the start field so the GPU's pipelines are in the engine's cache before play. It runs
@@ -52,7 +53,8 @@ One build runs at a time. A newer push replaces an older one that is still waiti
    by the JIT, and the framework generics the libraries use (such as `Dictionary<int, long>`) are compiled by the
    JIT at their first call.
 4. `tools/release/package.py <platform> <export dir> <dist dir> <short commit>` makes the archive. It adds
-   `LICENSE.txt`, `THIRD-PARTY-NOTICES.txt` and a `README.txt`.
+   `LICENSE.txt`, `THIRD-PARTY-NOTICES.txt`, `README.txt`, `nifxml/` (niftools `nif.xml` and its GPL-3.0 `LICENSE`),
+   `denoiser-setup/`, and on Linux `webview/` when built.
 5. `tools/release/package-check.py` checks the export folder and the archive (below). If the check fails, nothing
    is published.
 6. `tools/release/publish.sh <dist dir>` creates the pre-release and writes the notes, which list the commits since

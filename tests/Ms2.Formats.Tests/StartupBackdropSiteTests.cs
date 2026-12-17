@@ -83,7 +83,7 @@ public class StartupBackdropSiteTests
         int nextMethod = setup.IndexOf("void PrepareUiCode(", onStart, StringComparison.Ordinal);
         string body = setup[onStart..nextMethod];
 
-        int save = body.IndexOf("Settings.Save(dataDir, nifPath)", StringComparison.Ordinal);
+        int save = body.IndexOf("Settings.Save(dataDir, showNifRow ? nifPath : null)", StringComparison.Ordinal);
         int load = body.IndexOf("GameOptions.Load();", StringComparison.Ordinal);
         int prep = body.IndexOf("PrepareUiCode(true);", StringComparison.Ordinal);
         Assert.That(new[] { save, load, prep }, Is.Ordered.Ascending.And.All.GreaterThan(0),

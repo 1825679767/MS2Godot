@@ -5,7 +5,8 @@
 
 The archive is <out dir>/MS2Godot-<short sha>-<platform>-x86_64.tar.xz (Linux, keeps the executable bits) or .zip
 (Windows). It holds a single folder of the same name: the export (tools/release/export.sh), LICENSE.txt,
-THIRD-PARTY-NOTICES.txt and README.txt (which names the GC: Satori, or stock when MS2_GC=stock). It also holds the
+THIRD-PARTY-NOTICES.txt, README.txt (which names the GC: Satori, or stock when MS2_GC=stock), and nifxml/
+(niftools nif.xml and its GPL-3.0 LICENSE from external/nifxml). It also holds the
 denoiser-setup/ folder: our scripts that fetch NVIDIA's DLSS SDK on the player's machine and build the optional Ray
 Reconstruction plugin (docs/dlss-ray-reconstruction.md), with the plugin source. No NVIDIA file goes in. A Linux
 package also holds the webview/ folder when MS2_WEBHOST names a built page renderer (engine/webhost/build.sh): the
@@ -30,6 +31,8 @@ REPO = os.path.dirname(os.path.dirname(HERE))
 # tools/release/package-check.py (DENOISER_SETUP); the scripts are programs.
 DENOISER_SETUP = ["setup-denoiser.sh", "setup-denoiser.ps1", "sdk-pin.txt", "build.sh", "pt_denoiser_api.h",
                   "ngx/pt_denoiser_ngx.cpp", "ngx/LICENSE-EXCEPTION.txt"]
+# nifxml/: niftools nif.xml and its GPL-3.0 licence from the external/nifxml submodule (package-check.py's NIFXML_FILES)
+NIFXML_FILES = ["nif.xml", "LICENSE"]
 # webview/ (Linux): engine/webhost files beside the built renderer; package-check.py's WEBVIEW is the whole folder
 WEBVIEW_SETUP = ["cef-pin.txt", "setup-webview.sh"]
 
@@ -52,6 +55,15 @@ def main():
              "README.txt": readme.encode("utf-8")}
     if platform == "windows":  # the Windows text files read best with CRLF line ends
         texts = {k: v.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n") for k, v in texts.items()}
+    # nifxml/ stays LF on every platform so nifxml/nif.xml matches its pinned SHA-256 in package-check.py even when a
+    # Windows checkout applies external/nifxml/.gitattributes (*.xml text)
+    for rel in NIFXML_FILES:
+        full = os.path.join(REPO, "external", "nifxml", rel)
+        if not os.path.isfile(full):
+            print(f"package.py: {full}: missing (run git submodule update --init external/nifxml)", file=sys.stderr)
+            return 1
+        with open(full, "rb") as f:
+            texts[f"nifxml/{rel}"] = f.read().replace(b"\r\n", b"\n")
     files = []
     for d, dirs, fs in os.walk(export):
         dirs.sort()

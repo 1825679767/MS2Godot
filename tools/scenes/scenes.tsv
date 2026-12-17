@@ -37,6 +37,7 @@ login_saved_id	live		--options-file @OPTS@ --shot-dir @TMP@
 front_end	live-script		
 shader_compile	-	SHADERCHECK_MODE=parse XDG_DATA_HOME=@TMP@/xdg	
 startup_display	-	XDG_DATA_HOME=@TMP@/xdg XDG_CONFIG_HOME=@TMP@/cfg	--set f1920x1080 ;; --verify f1920x1080
+setup_nifxml	-	XDG_DATA_HOME=@TMP@/xdg XDG_CONFIG_HOME=@TMP@/cfg	
 option_restart	-	XDG_DATA_HOME=@TMP@/xdg XDG_CONFIG_HOME=@TMP@/cfg	--set 1 --manifest @TMP@/manifest.txt ;; --verify 1 --manifest @TMP@/manifest.txt
 sun_shadow_contrast	-		--options-file @OPTS@ --field 02000001 --spawn -900,-900,3175 --no-npcs --view 1100 --pitch 30 --dir @TMP@ --label tria ;; --options-file @OPTS@ --field 02000062 --spawn 700,-300,900 --no-npcs --view 1100 --pitch 30 --dir @TMP@ --label lith --want 0.51	900
 # day_night: the cycle on Tria at noon, dusk, night and dawn from one camera (the sun moves, the light shines down, noon

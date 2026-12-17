@@ -21,6 +21,9 @@ https://github.com/AngeloTadeucci/Maple2.File
 
 Maple2.PacketLib, GPL-3.0: https://github.com/kOchirasu/Maple2.PacketLib
 
+niftools nif.xml (nifxml/nif.xml, full licence text in nifxml/LICENSE), GPL-3.0 (compatible with and combined under
+MS2Godot's AGPL-3.0 per section 13): https://github.com/niftools/nifxml (commit 970a6238218a106daaeb89a61bcda0eeaf9d08c4)
+
 K4os.Compression.LZ4, MIT licence: https://github.com/MiloszKrajewski/K4os.Compression.LZ4
 
 NLayer, MIT licence: https://github.com/naudio/NLayer

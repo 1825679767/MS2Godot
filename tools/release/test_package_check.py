@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Tests of tools/release/package-check.py on small fake exports: python3 tools/release/test_package_check.py"""
+import hashlib
 import importlib.util
 import io
 import json
@@ -19,6 +20,12 @@ _spec.loader.exec_module(pc)
 
 PE = b"MZ" + b"\0" * 62
 ELF = b"\x7fELF" + b"\0" * 60
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+with open(os.path.join(REPO, "external", "nifxml", "nif.xml"), "rb") as _f:
+    REAL_NIFXML = _f.read().replace(b"\r\n", b"\n")
+with open(os.path.join(REPO, "external", "nifxml", "LICENSE"), "rb") as _f:
+    REAL_NIFXML_LICENSE = _f.read().replace(b"\r\n", b"\n")
+NIFXML_NOTICE_BYTES = ("\n".join(pc.NIFXML_NOTICE) + "\n").encode("utf-8")
 
 
 def pck(files, version=3):
@@ -74,7 +81,10 @@ def export(root, platform="linux", extra=None, pck_files=None, package=False):
         [p[len(d) + 1:] for p in files if p.startswith(d + "/") and "/crossgen2/" not in p and not p.endswith(".json")])
     if package:
         files.update({n: b"text\n" for n in pc.LICENCES})
+        files["THIRD-PARTY-NOTICES.txt"] = NIFXML_NOTICE_BYTES
         files.update({f"{pc.DENOISER_DIR}/{n}": b"our file\n" for n in pc.DENOISER_SETUP})
+        files[pc.NIFXML_FILE] = REAL_NIFXML
+        files[pc.NIFXML_LICENSE] = REAL_NIFXML_LICENSE
     files.update(extra or {})
     for rel, data in files.items():
         full = os.path.join(root, rel)
@@ -276,7 +286,7 @@ class PackageCheckTest(unittest.TestCase):
 
     def test_the_web_pages_folder_is_optional_but_whole(self):
         webview = {f"{pc.WEBVIEW_DIR}/{n}": (ELF if n == "ms2-webhost" else b"our file\n") for n in pc.WEBVIEW}
-        webview["THIRD-PARTY-NOTICES.txt"] = "\n\n".join(pc.CEF_NOTICE).encode()
+        webview["THIRD-PARTY-NOTICES.txt"] = NIFXML_NOTICE_BYTES + "\n\n".join(pc.CEF_NOTICE).encode()
         self.assertEqual([], self.run_check(export(os.path.join(self.root, "a"), package=True), package=True))
         self.assertEqual([], self.run_check(export(os.path.join(self.root, "b"), package=True, extra=webview), package=True))
         part = {k: v for k, v in webview.items() if not k.endswith("cef-pin.txt")}
@@ -331,6 +341,71 @@ class PackageCheckTest(unittest.TestCase):
         self.assertEqual(sorted(pk.WEBVIEW_SETUP + ["ms2-webhost"]), sorted(pc.WEBVIEW))
         for rel in pk.WEBVIEW_SETUP:
             self.assertTrue(os.path.isfile(os.path.join(pk.REPO, "engine", "webhost", rel)), rel)
+        self.assertEqual(sorted(pk.NIFXML_FILES), sorted(pc.NIFXML_FILES))
+        for rel in pk.NIFXML_FILES:
+            self.assertTrue(os.path.isfile(os.path.join(pk.REPO, "external", "nifxml", rel)), rel)
+        with open(os.path.join(pk.REPO, "external", "nifxml", "nif.xml"), "rb") as f:
+            self.assertEqual(hashlib.sha256(f.read()).hexdigest(), pc.NIFXML_SHA256)
+        with open(os.path.join(os.path.dirname(__file__), "publish.sh"), encoding="utf-8") as f:
+            pub = f.read()
+        self.assertNotIn("which it can download", pub)
+        self.assertIn("nifxml/", pub)
+
+    def test_package_needs_nifxml(self):
+        root = export(self.root, package=True)
+        for rel in pc.NIFXML_FILES:
+            p = os.path.join(root, pc.NIFXML_DIR, rel)
+            if os.path.exists(p):
+                os.remove(p)
+        bad = self.run_check(root, package=True)
+        self.assert_fails(bad, "nifxml/nif.xml: missing")
+        self.assert_fails(bad, "nifxml/LICENSE: missing")
+
+    def test_shipped_nifxml_in_package(self):
+        with open(os.path.join(os.path.dirname(__file__), "THIRD-PARTY-NOTICES.txt"), "rb") as f:
+            real_notices = f.read()
+        nif_pkg = {
+            "nifxml/nif.xml": REAL_NIFXML,
+            "nifxml/LICENSE": REAL_NIFXML_LICENSE,
+            "THIRD-PARTY-NOTICES.txt": real_notices,
+        }
+        for platform in ("linux", "windows"):
+            self.assertEqual([], self.run_check(export(os.path.join(self.root, f"ok_{platform}"), platform,
+                                                       package=True, extra=nif_pkg), platform, package=True))
+        # altered nif.xml fails the SHA-256 pin
+        bad_hash = self.run_check(export(os.path.join(self.root, "hash"), package=True,
+                                         extra={**nif_pkg, "nifxml/nif.xml": b"<?xml version=\"1.0\"?><niftoolsxml/>\n"}), package=True)
+        self.assert_fails(bad_hash, "nifxml/nif.xml: SHA-256 does not match")
+        # nif.xml without its LICENSE fails
+        root_nolic = export(os.path.join(self.root, "nolic"), package=True, extra=nif_pkg)
+        os.remove(os.path.join(root_nolic, "nifxml", "LICENSE"))
+        self.assert_fails(self.run_check(root_nolic, package=True), "nifxml/LICENSE: missing")
+        # LICENSE without nif.xml fails
+        root_nonif = export(os.path.join(self.root, "nonif"), package=True, extra=nif_pkg)
+        os.remove(os.path.join(root_nonif, "nifxml", "nif.xml"))
+        self.assert_fails(self.run_check(root_nonif, package=True), "nifxml/nif.xml: missing")
+        # bogus LICENSE text fails
+        bad_lic = self.run_check(export(os.path.join(self.root, "badlic"), package=True,
+                                        extra={**nif_pkg, "nifxml/LICENSE": b"not a licence\n"}), package=True)
+        self.assert_fails(bad_lic, "nifxml/LICENSE: not the GPL-3.0")
+        # missing nifxml notice in THIRD-PARTY-NOTICES.txt fails
+        no_notice = {**nif_pkg, "THIRD-PARTY-NOTICES.txt": b"text\n"}
+        self.assert_fails(self.run_check(export(os.path.join(self.root, "nonotice"), package=True, extra=no_notice), package=True),
+                          "THIRD-PARTY-NOTICES.txt: no nifxml GPL-3.0")
+        # any other XML or extra file in nifxml/ still fails
+        for stray in ("nifxml/other.xml", "stray.xml", "Xml/item.xml"):
+            with self.subTest(stray=stray):
+                bad = self.run_check(export(os.path.join(self.root, stray.replace("/", "_")), package=True,
+                                            extra={**nif_pkg, stray: REAL_NIFXML}), package=True)
+                self.assert_fails(bad, f"{stray}: a .xml file")
+        bad_extra = self.run_check(export(os.path.join(self.root, "extra"), package=True,
+                                          extra={**nif_pkg, "nifxml/extra.txt": b"x"}), package=True)
+        self.assert_fails(bad_extra, "nifxml/extra.txt: not on the allow-list")
+        # not in a bare export folder (not a package), and never inside MS2Godot.pck
+        self.assert_fails(self.run_check(export(os.path.join(self.root, "exp"), extra={"nifxml/nif.xml": REAL_NIFXML})),
+                          "nifxml/nif.xml: a .xml file")
+        self.assert_fails(self.run_check(export(os.path.join(self.root, "pck"), pck_files={**GOOD_PCK, "nifxml/nif.xml": REAL_NIFXML})),
+                          "MS2Godot.pck:nifxml/nif.xml: a .xml file")
 
     def test_shipped_ofl_font_in_pack(self):
         ttf = b"\x00\x01\x00\x00" + struct.pack(">HHHH", 12, 128, 3, 64) + b"\0" * 52
