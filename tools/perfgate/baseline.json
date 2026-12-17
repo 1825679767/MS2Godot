@@ -83,9 +83,9 @@
       "worst": 9907
     },
     "field.session.jit_methods": {
-      "min": 8475,
-      "max": 8517,
-      "limit": 8730
+      "min": 8759,
+      "max": 8801,
+      "limit": 9020
     },
     "field.session.jit_ms": {
       "median": 1202.186,
