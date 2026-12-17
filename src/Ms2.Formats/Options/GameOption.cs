@@ -166,7 +166,15 @@ public sealed class GameOption
     /// <summary>Interface (Unk_InterfaceState): reset FUN_14125b7a0 gameoptionstruct.cpp:1201-1213, load :1217-1242, save :1246-1256.</summary>
     public sealed class Interface
     {
-        public bool EnableCloseAllDlg, EnableAutoDesc = true, EnableShowTipText = true, EnableIndividualDamageMeter, EnableChaosDamageMeter;
+        public bool EnableCloseAllDlg, EnableShowTipText = true, EnableIndividualDamageMeter, EnableChaosDamageMeter;
+        /// <summary>
+        /// EnableAutoDesc (Interface +0x01, CGameOption +0x19): kept for the file and the Interface tab's m_autoDesc check box only.
+        /// The client reads it nowhere else: KMS (singleton 0x143AB3DA8) only in load / save (gameoptionstruct.cpp:1220, 1249) and
+        /// the tab's get / set (:265, :322); GMS2 (singleton 0x14210f078) only in load 0x1409c6f90 and save 0x1409c7180 (the
+        /// "EnableAutoDesc" string's two references) and the tab's get 0x1409c2e80 / set 0x1409c32f0 ("m_autoDesc"'s two). So the
+        /// game has nothing to follow it.
+        /// </summary>
+        public bool EnableAutoDesc = true;
         public float UIScale = 1f;
         public int DamageEffectAlpha = 100, DamageTextScaleStep = 100;
         /// <summary>m_b14 / m_b15: the damage meter switches may be used (reset on, not in the file; the page enables its
