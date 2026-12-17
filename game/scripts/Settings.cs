@@ -1460,6 +1460,7 @@ public static class Settings
         discordHideMap = null;
         discordLargeImage = null;
         ReloadCombatOptions();
+        ReloadMovementOptions();
         screenshotPng = null;
         photoModeRadius = null;
         damageTextScale = null;
@@ -1942,5 +1943,35 @@ public static class Settings
         partyEffectOpacity = null;
         otherEffectOpacity = null;
         keepPartySupportZones = null;
+    }
+
+    // ---- [movement] input feel options (Experimental -> Movement, stored in user://settings.cfg under [movement]) -----
+
+    /// <summary>Holding both keys of an axis: false (default) is the original, left beats right and up beats down; true, the
+    /// key pressed last wins (<see cref="Ms2.Ui.OppositeMoveKeys"/>). [movement] opposite_keys_last_wins in local.cfg or
+    /// user://settings.cfg.</summary>
+    public static bool OppositeKeysLastWins
+    {
+        get => oppositeKeysLastWins ??= CfgBool("movement", Ms2.Formats.Options.MovementOptions.OppositeKeysLastWinsKey, false);
+        set => oppositeKeysLastWins = value;
+    }
+    static bool? oppositeKeysLastWins;
+
+    /// <summary>Whether <paramref name="key"/> is a [movement] option on the Experimental page.</summary>
+    public static bool IsMovementOption(string key) =>
+        key is Ms2.Formats.Options.MovementOptions.OppositeKeysLastWinsKey;
+
+    /// <summary>Where a [movement] option comes from: LocalCfg when res://local.cfg sets it, else Player.</summary>
+    public static Source SourceOfMovementOption(string key)
+    {
+        if (!IsMovementOption(key)) throw new System.ArgumentException("no [movement] option " + key);
+        var local = new ConfigFile();
+        return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("movement", key) ? Source.LocalCfg : Source.Player;
+    }
+
+    /// <summary>Clears cached [movement] values so the next read reloads from user://settings.cfg.</summary>
+    internal static void ReloadMovementOptions()
+    {
+        oppositeKeysLastWins = null;
     }
 }

@@ -872,6 +872,11 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             B("window_edge_snap", "m_windowEdgeSnap", "Window edge snapping",
                 "Snaps dragged windows to edges (Alt off). Applies at once."),
         }),
+        (OwnOptionTab.Interface, "Movement", new[]
+        {
+            B(MovementOptions.OppositeKeysLastWinsKey, "m_oppositeKeysLastWins", "Opposite keys: last pressed wins",
+                "Left+right or up+down: newest key moves. Applies at once."),
+        }),
         (OwnOptionTab.Interface, "Screenshots", new[]
         {
             B("screenshot_png", "m_screenshotPng", "Lossless PNG screenshots",

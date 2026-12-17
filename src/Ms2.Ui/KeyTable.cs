@@ -847,6 +847,23 @@ public sealed class KeyTable : IKeyTable
     {
         int x = actionDown(MoveLeftAction) ? -1 : actionDown(MoveRightAction) ? 1 : 0;
         int y = actionDown(MoveUpAction) ? 1 : actionDown(MoveDownAction) ? -1 : 0;
+        return Diagonal(actionDown, x, y);
+    }
+
+    /// <summary>
+    /// <see cref="MoveDirection(Func{long, bool})"/> with the opposite keys' press order kept in <paramref name="order"/>:
+    /// <paramref name="lastWins"/> false gives the original's direction; true lets the newer key of a held left+right or
+    /// up+down pair win (<see cref="OppositeMoveKeys"/>). The diagonal actions are read as in the original.
+    /// </summary>
+    public static (int X, int Y) MoveDirection(Func<long, bool> actionDown, ref OppositeMoveKeys order, bool lastWins)
+    {
+        var (x, y) = order.Resolve(actionDown(MoveLeftAction), actionDown(MoveRightAction), actionDown(MoveUpAction),
+            actionDown(MoveDownAction), lastWins);
+        return Diagonal(actionDown, x, y);
+    }
+
+    static (int X, int Y) Diagonal(Func<long, bool> actionDown, int x, int y)
+    {
         if (actionDown(MoveUpLeftAction)) return (-1, 1);
         if (actionDown(MoveUpRightAction)) return (1, 1);
         if (actionDown(MoveDownLeftAction)) return (-1, -1);

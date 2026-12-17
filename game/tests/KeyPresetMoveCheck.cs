@@ -15,7 +15,8 @@ namespace Ms2Godot.Tests;
 /// - the HUD gives <see cref="MoveInput.ActionKeyDown"/> on enter and takes it back on exit;
 /// - the key table the input-mode dialog's mouse button loads (DefaultMouseControlKey.xml) walks on W, A, S, D (the arrows do
 ///   nothing), jumps on Space only, reads the action key (0x493e2: interact, talk, portal) on F and not on Space; opposite keys held
-///   give left and up;
+///   give left and up; with the opposite-keys option (Experimental -> Movement) on, the newer key of a held pair moves and letting
+///   it go returns to the other, and with it off the order does not matter (left and up);
 /// - the keyboard button's table (DefaultKey.xml) walks on the arrows (W does nothing), jumps on C, and reads the action key on Space;
 /// - the NPC talk window's keys (Ms2Godot.World.NpcTalk.TalkKeyOf, UITalkCinematic::vfunc_13 @0x141b1a3b0): focus up and down are W and S in the
 ///   mouse preset (action 0x30d41, 0x30d42) and the arrows in the keyboard preset, and the arrows also move it in both (the fixed
@@ -53,6 +54,8 @@ public partial class KeyPresetMoveDriver : Node
     Func<long, bool?> hudReader;
     Func<long, InputEventKey, bool?> hudPressed;
     int ticks, step, wait;
+    int socd = -1;   // the opposite-keys sub-steps after step 4 (-1: not running)
+    bool socdWas;
 
     void Check(bool ok, string what) { if (!ok) fails.Add(what); }
 
@@ -98,6 +101,7 @@ public partial class KeyPresetMoveDriver : Node
     void Step()
     {
         var s = MoveInput.Read();
+        if (socd >= 0) { OppositeKeys(s); return; }
         switch (step++)
         {
             case 0:
@@ -123,7 +127,11 @@ public partial class KeyPresetMoveDriver : Node
                 break;
             case 4:
                 Check(s.Move == new Vector2(0, 1), $"mouse preset, W and S: move {s.Move}, want up (0, 1)");
-                Release(Key.W, Key.S); Press(Key.Space);
+                Release(Key.W, Key.S);
+                socdWas = Settings.OppositeKeysLastWins;
+                Settings.OppositeKeysLastWins = true;
+                socd = 0;
+                Press(Key.A);
                 break;
             case 5:
                 Check(s.Jump, "mouse preset, Space does not jump");
@@ -192,6 +200,57 @@ public partial class KeyPresetMoveDriver : Node
             case 14:
                 Check(MoveInput.ActionKeyDown == null && MoveInput.ActionKeyPressed == null, "the HUD's exit left its key table reads in MoveInput");
                 Done();
+                break;
+        }
+    }
+
+    /// <summary>The opposite-keys option's steps (mouse preset: A left, D right, W up, S down), then back to step 5.</summary>
+    void OppositeKeys(MoveInput.State s)
+    {
+        switch (socd++)
+        {
+            case 0:
+                Check(s.Move == new Vector2(-1, 0), $"last wins, A: move {s.Move}, want (-1, 0)");
+                Press(Key.D);
+                break;
+            case 1:
+                Check(s.Move == new Vector2(1, 0), $"last wins, A then D: move {s.Move}, want right (1, 0)");
+                Release(Key.D);
+                break;
+            case 2:
+                Check(s.Move == new Vector2(-1, 0), $"last wins, D let go with A held: move {s.Move}, want left (-1, 0)");
+                Release(Key.A); Press(Key.W);
+                break;
+            case 3:
+                Press(Key.S);
+                break;
+            case 4:
+                Check(s.Move == new Vector2(0, -1), $"last wins, W then S: move {s.Move}, want down (0, -1)");
+                Release(Key.S);
+                break;
+            case 5:
+                Check(s.Move == new Vector2(0, 1), $"last wins, S let go with W held: move {s.Move}, want up (0, 1)");
+                Release(Key.W);
+                Settings.OppositeKeysLastWins = false;
+                Press(Key.D);
+                break;
+            case 6:
+                Press(Key.A);
+                break;
+            case 7:
+                Check(s.Move == new Vector2(-1, 0), $"option off, D then A: move {s.Move}, want left (-1, 0)");
+                Release(Key.A);
+                break;
+            case 8:
+                Check(s.Move == new Vector2(1, 0), $"option off, A let go with D held: move {s.Move}, want right (1, 0)");
+                Press(Key.A);
+                break;
+            case 9:
+                Check(s.Move == new Vector2(-1, 0), $"option off, D then A again: move {s.Move}, want left (-1, 0) (the original's pick)");
+                Release(Key.A, Key.D);
+                Settings.OppositeKeysLastWins = socdWas;
+                socd = -1;
+                Press(Key.Space);   // step 5's key
                 break;
         }
     }

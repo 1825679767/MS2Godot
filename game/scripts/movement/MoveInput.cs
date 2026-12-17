@@ -117,12 +117,16 @@ public static class MoveInput
         return s;
     }
 
+    /// <summary>The opposite move keys' press order (<see cref="OppositeMoveKeys"/>), kept across reads.</summary>
+    static OppositeMoveKeys keyOrder;
+
     static State ReadKeys()
     {
         var s = new State();
-        if (!IsAppActive || Blocked()) return s;
+        if (!IsAppActive || Blocked()) { keyOrder.Clear(); return s; }
         if (PadPoll.Enabled && ReadPad(ref s)) return Hold(s);
-        var (x, y) = KeyTable.MoveDirection(ActionDown);   // Unk_PCMove::GetMoveDirection: left wins over right, up over down
+        // Unk_PCMove::GetMoveDirection: left wins over right, up over down; the option lets the newer key win instead
+        var (x, y) = KeyTable.MoveDirection(ActionDown, ref keyOrder, Settings.OppositeKeysLastWins);
         s.Move = new Vector2(x, y);
         s.Jump = ActionDown(JumpAction) || (PadPoll.Enabled && PadJump(PadInput.Shared));
         s.Walk = ActionDown(KeyTable.WalkAction);
