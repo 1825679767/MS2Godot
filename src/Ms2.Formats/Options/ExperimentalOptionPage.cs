@@ -846,6 +846,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 "Camera glides back behind you in 0.3 s. Applies at once."),
             B("mount_glide_camera", "m_mountGlideCamera", "Mount and glide framing",
                 "Wider view on tall mounts and gliding. Applies at once."),
+            B("void_fall_fade", "m_voidFallFade", "Void fall fade",
+                "Fade out over a fall off the map. Applies at once."),
         }),
         (OwnOptionTab.Camera, "Movement", new[]
         {
@@ -891,6 +893,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 "Skips 50 ms diagonal hold on release. Applies at once."),
             B(MovementOptions.OriginalStickDeadzoneKey, "m_originalStickDeadzone", "Per-axis stick dead zone",
                 "Original square stick dead zone. Applies at once."),
+            B("responsive_rope", "m_responsiveRope", "Responsive rope",
+                "Turn at once; held Up takes a rope. Applies at once."),
         }),
         (OwnOptionTab.Interface, "Screenshots", new[]
         {

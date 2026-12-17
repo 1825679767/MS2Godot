@@ -756,7 +756,11 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             player.StepKey += steps.Step;   // the body's run*/walk* keys (PCBase::TextKeyEvent)
             player.Landed += steps.Land;
         }
-        if (player != null) player.ValidPosition = nav.ValidPosition;
+        if (player != null)
+        {
+            player.ValidPosition = nav.ValidPosition;
+            AddChild(new World.VoidFallFadeLayer(player));   // the void fall fade option's dip (off = the client's cut)
+        }
         if (SpawnsLocalPlayer) Quest = World.QuestGuide.Start(this, packs, builder, map, player, hdrFieldId(fieldName), questNpc);   // --quest-npc ID: the quest guide beam
 
         if (shotDir != null)

@@ -215,6 +215,20 @@ public partial class Player
     /// <summary>The server's last ground position (field units), for probes.</summary>
     public Vector3 LastGround => lastGround;
 
+    /// <summary>Raised at every warp (UserMoveByPortal), for the void fall fade (<see cref="Ms2.Ui.VoidFallFade"/>).</summary>
+    public int PortalWarps { get; private set; }
+
+    /// <summary>The void fall fade's test: the body is in the air on foot and not held there (by water, a ladder, a rope, a
+    /// wall, a glide, a grab or a hold) or kept still (dead, reviving, an emotion, a follow, a furniture seat: no fall) and the ground below it (ProbeGround's ray, none = FLT_MAX) lies under the world
+    /// box's floor, so the fall ends in the return warp. Any other state counts: a warp over the void can leave the body
+    /// falling in the state it had (Land, Idle) until the air timer moves it to StateFall.</summary>
+    public bool FallsOverVoid => Mount == null && !Grounded
+        && State is not (MoveState.Swim or MoveState.SwimDash or MoveState.Ladder or MoveState.Rope or MoveState.Climb
+            or MoveState.Glide or MoveState.Grab or MoveState.Hold or MoveState.Observer
+            or MoveState.Dead or MoveState.Revival or MoveState.TriggerEmotion or MoveState.CoupleEmotion
+            or MoveState.TriggerFollowNpc or MoveState.WeddingEmotion or MoveState.UseFurniture)
+        && FieldPosition.Z - GroundDistance < BoundsMin.Z;
+
     void ClearHitReport()
     {
         hitGroup = -1;
@@ -608,6 +622,8 @@ public partial class Player
     {
         var oldGodot = GlobalPosition;
         var oldMs2 = new Vector3(oldGodot.X, -oldGodot.Z, oldGodot.Y);               // kOldPos (mypc.cpp:2741, :2779)
+        PortalWarps++;
+        ropeUpLatch = false;                                                        // the held-Up rope option: no latch across a warp
         bool flyCamera = PortalFlyCamera;
         PortalFlyCamera = false;
         current = null; queued.Clear();                                             // ClearRecords / Ridee::ResetStateController

@@ -1488,6 +1488,8 @@ public static class Settings
         damageTextScale = null;
         colourBlind = -1;
         originalHitShake = null;
+        responsiveRope = null;
+        voidFallFade = null;
         alertFlash = null;
         alertDesktop = null;
         alertWhisper = null;
@@ -1516,6 +1518,7 @@ public static class Settings
         Ui.UiScale.SetHudMaxAspect(HudMaxAspect);
         Field.Active?.ApplyExperimentalCamera();
         Net.CameraShakes.SyncOption();
+        World.VoidFallFadeLayer.Current?.ApplyOption();
         Field.Active?.ApplyViewDistance();
         int nextMonitor = Monitor;
         if (prevMonitor != nextMonitor) ScreenMode.SetMonitor(nextMonitor);
@@ -1969,6 +1972,30 @@ public static class Settings
         get => inactiveBarCooldowns ??= CfgBool("combat", Ms2.Formats.Options.CombatOptions.InactiveBarCooldownsKey, false);
         set => inactiveBarCooldowns = value;
     }
+
+    // ---- [movement]: rope and void fall options (Interface -> Movement, Camera -> Camera; off = the original client) ---
+
+    /// <summary>Responsive rope ([movement] responsive_rope in local.cfg or user://settings.cfg; off by default): on a rope
+    /// a side key turns at once instead of after the client's 500 ms hold (StateRope::vfunc_8, statemanager.cpp:1360), and
+    /// a held Up key takes a rope in reach like a fresh press does. Reach, climb speed and the 100 ms up/down key delay
+    /// stay the client's.</summary>
+    public static bool ResponsiveRope
+    {
+        get => responsiveRope ??= CfgBool("movement", "responsive_rope", false);
+        set => responsiveRope = value;
+    }
+    static bool? responsiveRope;
+
+    /// <summary>Void fall fade ([movement] void_fall_fade in local.cfg or user://settings.cfg; off by default): a fall off
+    /// the map darkens the picture over the last 0.3 s before the fall return's line and clears it after the return warp
+    /// (World.VoidFallFadeLayer), where the client cuts to the return point. The fall, its timing and the warp stay the
+    /// client's.</summary>
+    public static bool VoidFallFade
+    {
+        get => voidFallFade ??= CfgBool("movement", "void_fall_fade", false);
+        set { voidFallFade = value; World.VoidFallFadeLayer.Current?.ApplyOption(); }
+    }
+    static bool? voidFallFade;
 
     /// <summary>Whether <paramref name="key"/> is a [combat] option on the Experimental page.</summary>
     public static bool IsCombatOption(string key) =>

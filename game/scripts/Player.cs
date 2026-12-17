@@ -328,6 +328,7 @@ public partial class Player : CharacterBody3D
         fallTimerRunning = false;
         fallStartY = float.NaN;
         rideOffClimbSentAt = double.NegativeInfinity;
+        ropeUpLatch = false;
         ClearHitReport();                 // FUN_1416629d0 clears the hit report after placing the PC
         if (nx != null) nx.IgnoreClimb = null;   // a ladder jump's pass through the stack ends here too (Enter returns early when dead)
         Enter(MoveState.Idle);
@@ -561,6 +562,12 @@ public partial class Player : CharacterBody3D
         var input = DiagonalHold(rawInput, dt);
         bool jumpPressed = JumpHeld && !prevJump;
         bool upPressed = input.Y > 0 && prevInput.Y <= 0, downPressed = input.Y < 0 && prevInput.Y >= 0;
+        // Responsive rope (Settings.ResponsiveRope, off = the client): a held Up key takes a rope where the client wants a
+        // fresh press. The reach test stays FindRope's; after a rope the latch waits for Up to be let go, so jumping off
+        // a rope with Up held never takes it again
+        if (State == MoveState.Rope) ropeUpLatch = true;
+        else if (input.Y <= 0) ropeUpLatch = false;
+        bool ropeHeld = input.Y > 0 && !upPressed && !ropeUpLatch && Mount == null && Settings.ResponsiveRope;
         // Unk_PCMove::GetPressedMoveDirection: only the axes whose key went down this frame
         var pressedInput = new Vector2(input.X != prevInput.X ? input.X : 0, input.Y != prevInput.Y ? input.Y : 0);
         prevJump = JumpHeld;
@@ -603,6 +610,7 @@ public partial class Player : CharacterBody3D
                 }
                 if (input.Y < 0 && downPressed && TryLadder(2)) break;
                 if (grounded && JumpHeld) { StartJump(dir, hasInput, 0x25); break; }
+                if (ropeHeld && TryRope(1)) break;      // the held-Up rope option: after the client's own pressed keys and jump
                 if (hasInput) { Enter(OnWater ? MoveState.Swim : MoveState.Walk); break; }
                 if (!OnWater && InAirFor(MoveConfig.IdleFallDelay)) Enter(MoveState.Fall);
                 break;
@@ -626,7 +634,7 @@ public partial class Player : CharacterBody3D
                         if (Climbs != null && !Craft.InCubeMode && Climbs.Find(GlobalPosition, 1) != null
                             && TryRideOffForClimb(1, Ms2.Ui.RideOff.LadderType, enterIdleOnSend: true)) break;
                     }
-                    else if (TryLadder(1)) break;
+                    else if (TryLadder(1) || (ropeHeld && TryRope(1))) break;   // the held-Up rope option: a ladder first
                 }
                 if (input.Y < 0 && TryLadder(2)) break;
                 if (!hasInput) { Enter(MoveState.Idle); break; }
@@ -643,6 +651,7 @@ public partial class Player : CharacterBody3D
                     if (input.Y < 0 && downPressed && TryLadder(2)) break;                     // stateswim.cpp:206-209
                 }
                 if (grounded && JumpHeld) { StartJump(dir, hasInput, 0x25, dir * RatedSpeed(baseSpeed)); break; }
+                if (OnWater && ropeHeld && TryRope(1)) break;   // the held-Up rope option: after the jump
                 if (!hasInput) { Enter(MoveState.Idle); break; }
                 kVel = dir * RatedSpeed(baseSpeed);     // stateswim.cpp:170
                 break;
@@ -694,7 +703,7 @@ public partial class Player : CharacterBody3D
                         if (Climbs != null && !Craft.InCubeMode && Climbs.Find(GlobalPosition, 0) != null
                             && TryRideOffForClimb(0, Ms2.Ui.RideOff.LadderType, enterIdleOnSend: true)) break;
                     }
-                    else if (TryLadder(3)) break;
+                    else if (TryLadder(3) || (ropeHeld && TryRope(1))) break;
                 }
                 if (!skill)
                 {
@@ -750,11 +759,11 @@ public partial class Player : CharacterBody3D
                 break;
 
             case MoveState.Dash:
-                DashUpdate(input, upPressed, dt);
+                DashUpdate(input, upPressed || ropeHeld, dt);
                 break;
 
             case MoveState.SwimDash:
-                SwimDashUpdate(dir, input, upPressed, downPressed, hasInput, grounded, dt);
+                SwimDashUpdate(dir, input, upPressed, downPressed, ropeHeld, hasInput, grounded, dt);
                 break;
 
             case MoveState.Glide:
