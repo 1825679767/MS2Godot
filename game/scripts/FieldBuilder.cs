@@ -197,11 +197,14 @@ public sealed partial class FieldBuilder
     /// <summary>The colliders of every trigger mesh entity that has any (<see cref="TriggerCollider"/>).</summary>
     public readonly Dictionary<FieldEntity, TriggerCollider> TriggerColliders = new();
     /// <summary>
-    /// The body holding the NIF PhysX meshes of the field's ladder and rope entities (one per collision group, the chunk
-    /// bodies' layers), by entity: a jump off a ladder passes through its stack's bodies (Climbables.Climb.StackBodies,
-    /// NxController.IgnoreClimb, GitHub issue #158). A climbable whose colliders have a body of their own (a trigger or
-    /// vibrate mesh) names that one. Ropes are in only for completeness: retail ropes have no PhysX meshes (0 of 8266 on
-    /// the KMS data, 0 of 8029 on GMS2), so the rope jump (PlayerRope) has nothing to pass through and sets none.
+    /// When set (by ladder collision checks), splits ladder and rope NIF PhysX meshes into their own physics bodies per
+    /// collision group (<see cref="ClimbBodies"/>) instead of merging them into chunk bodies. Off on live field loads.
+    /// </summary>
+    public bool SeparateClimbBodies;
+
+    /// <summary>
+    /// Populated only when <see cref="SeparateClimbBodies"/> is set: the body holding each climbable entity's NIF PhysX
+    /// meshes (one per collision group, or the trigger / vibrate collider body when it owns one).
     /// </summary>
     public readonly Dictionary<FieldEntity, FieldBody> ClimbBodies = new();
 
@@ -1597,7 +1600,7 @@ public sealed partial class FieldBuilder
                 // when the first shape comes, in the group it has at field load: the PropCollisionGroup for the NIF's
                 // meshes, 9 for the GeneratePhysX box (one or the other, never both: see below)
                 TriggerCollider tc = null;
-                bool climb = Movement.Climbables.IsClimbable(e);
+                bool climb = SeparateClimbBodies && Movement.Climbables.IsClimbable(e);
                 FieldBody Body(int at)
                 {
                     if (!trigger && !vibrate && !banner && !lift && !swaps && !searchable)

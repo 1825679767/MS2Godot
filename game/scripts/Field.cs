@@ -519,7 +519,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         StartDayNight();
         await Budget();
         Movement.MoveProof.Effects = (packs, builder);   // the scripted run's fx step
-        if (SpawnsLocalPlayer) SpawnPlayer(builder, map, fb.ClimbBodies);
+        if (SpawnsLocalPlayer) SpawnPlayer(builder, map);
         // the placed cubes and the house area (CubeMapInformationService f98 / f2b8): own nodes and bodies, beside the static build
         if (player?.Cubes != null) AddChild(PlacedCubes = new World.FieldCubes(fb, player.Cubes.Cells, flats, Net.LiveSession.ItemDataOf) { Props = contents.Props, Fade = Fade });
         if (Interacts != null)
@@ -1321,7 +1321,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         return casts;
     }
 
-    void SpawnPlayer(ModelBuilder builder, FieldMap map, IReadOnlyDictionary<FieldEntity, FieldBody> climbBodies)
+    void SpawnPlayer(ModelBuilder builder, FieldMap map)
     {
         var (visual, anim, md, bodyDir) = Look.PlayerLook.Build(builder, packs, enchantGlow: true);
         if ((Net.LiveSession.Active ? Net.LiveSession.Instance.OwnLook() : Look.PlayerLook.OfflineWorn) is { Count: > 0 } worn)
@@ -1359,7 +1359,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         ownBoreKeys = player.Anims.ActTextKeys(Movement.ActionAnims.Act.Bore);
         if (System.Array.IndexOf(TestHooks.Args(), Flag.BATTLE) >= 0 || Net.LiveSession.Instance?.SelfInBattle == true)
             player.SetBattleStance(true);
-        player.Climbs = Movement.Climbables.From(map, climbBodies);
+        player.Climbs = Movement.Climbables.From(map);
         player.Cubes = Movement.CubeGrid.From(map);
         foreach (var (e, shown) in Triggers.CubesShown()) TriggerCubeVisible(e, shown);   // the trigger packets before the build
         player.Cubes.Cells.InstallObjectOf = Net.LiveSession.InstallObjectOf;
