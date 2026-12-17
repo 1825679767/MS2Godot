@@ -865,6 +865,10 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 "Keep DPS, quest guide and minimap state. Applies at once."),
             B("classic_system_banners", "m_classicSystemBanners", "Classic system banners",
                 "Original banner timers and repeats. Applies at once."),
+            B("minimap_tab_toggle", "m_minimapTabToggle", "Toggle large minimap with Tab",
+                "Tab toggles large map (Esc closes). Applies at once."),
+            B("minimap_wheel_zoom", "m_minimapWheelZoom", "Mouse wheel zooms minimap",
+                "Wheel zooms map (Shift+Wheel resizes). Applies at once."),
         }),
         (OwnOptionTab.Interface, "Screenshots", new[]
         {

@@ -707,6 +707,44 @@ public static class Settings
         return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("ui", "remember_utility_panels") ? Source.LocalCfg : Source.Player;
     }
 
+    /// <summary>Raised when a minimap QoL option changes so an open minimap updates live.</summary>
+    public static event System.Action MinimapOptionsChanged;
+    internal static void NotifyMinimapOptionsChanged() => MinimapOptionsChanged?.Invoke();
+
+    /// <summary>Opt-in toggle mode for the Tab large minimap (press Tab to toggle, Esc or unfocus closes). Off by default
+    /// (retail hold mode); MS2_MINIMAP_TAB_TOGGLE=1 or [ui] minimap_tab_toggle=true turns it on.</summary>
+    public static bool MinimapTabToggle
+    {
+        get => minimapTabToggle ??= Flag("MS2_MINIMAP_TAB_TOGGLE", "ui", "minimap_tab_toggle", false);
+        set => minimapTabToggle = value;
+    }
+    static bool? minimapTabToggle;
+
+    /// <summary>Where <see cref="MinimapTabToggle"/> comes from: MS2_MINIMAP_TAB_TOGGLE env, res://local.cfg [ui], or player.</summary>
+    public static Source SourceOfMinimapTabToggle()
+    {
+        if (!string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("MS2_MINIMAP_TAB_TOGGLE"))) return Source.Environment;
+        var local = new ConfigFile();
+        return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("ui", "minimap_tab_toggle") ? Source.LocalCfg : Source.Player;
+    }
+
+    /// <summary>Opt-in mouse-wheel zoom on the minimap (0.25 steps across 0.5..2.0; Shift+Wheel resizes frame). Off by default
+    /// (retail frame resize); MS2_MINIMAP_WHEEL_ZOOM=1 or [ui] minimap_wheel_zoom=true turns it on.</summary>
+    public static bool MinimapWheelZoom
+    {
+        get => minimapWheelZoom ??= Flag("MS2_MINIMAP_WHEEL_ZOOM", "ui", "minimap_wheel_zoom", false);
+        set => minimapWheelZoom = value;
+    }
+    static bool? minimapWheelZoom;
+
+    /// <summary>Where <see cref="MinimapWheelZoom"/> comes from: MS2_MINIMAP_WHEEL_ZOOM env, res://local.cfg [ui], or player.</summary>
+    public static Source SourceOfMinimapWheelZoom()
+    {
+        if (!string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("MS2_MINIMAP_WHEEL_ZOOM"))) return Source.Environment;
+        var local = new ConfigFile();
+        return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("ui", "minimap_wheel_zoom") ? Source.LocalCfg : Source.Player;
+    }
+
     /// <summary>
     /// Classic system banners (uisystemtext): off by default (enhanced separate warning/quest timers, repeat xN,
     /// queued quest updates and backlog drain). Set [ui] classic_system_banners=true in local.cfg or settings.cfg
@@ -1023,6 +1061,49 @@ public static class Settings
     }
     static int? uiScale;
 
+    /// <summary>When non-zero, the first-run UI scale percent suggested on this fresh install for a 1440p/4K display.</summary>
+    public static int FirstRunUiScaleSuggested { get; set; }
+
+    /// <summary>
+    /// On a fresh install (no <c>user://settings.cfg</c>, no <c>GameOption.xml</c>, and no env/local.cfg override),
+    /// initializes <see cref="UiScale"/> to a readable step on 1440p/4K or HiDPI displays and persists it to
+    /// <c>user://settings.cfg</c> when <paramref name="persist"/> is true. Never alters an existing player's scale and
+    /// skips embedded editor viewports or small non-fullscreen windows.
+    /// </summary>
+    public static int ApplyFirstRunUiScale(int displayWidth, int displayHeight, float osScale, bool hasGameOptionFile,
+        bool persist = true, bool isFullscreen = true, bool isEmbedded = false, bool? hasSettingsFile = null)
+    {
+        bool hasSettings = hasSettingsFile ?? Godot.FileAccess.FileExists(UserConfig);
+        bool hasOverride = SourceOfRenderFlag("ui_scale") != Source.Player;
+        int? suggested = Ms2.Formats.Options.GameOption.Interface.ResolveFirstRunScaleForWindow(
+            hasSettings, hasGameOptionFile, hasOverride, displayWidth, displayHeight, isFullscreen, isEmbedded, osScale);
+        if (suggested is not int pct) return 0;
+        UiScale = pct;
+        Ui.UiScale.SetExtraScale(pct);
+        FirstRunUiScaleSuggested = pct;
+        if (persist)
+        {
+            var cfg = new ConfigFile();
+            cfg.Load(UserConfig);
+            cfg.SetValue("render", "ui_scale", pct);
+            var err = cfg.Save(UserConfig);
+            if (err != Error.Ok) GD.PushWarning($"options: {UserConfig} first-run ui_scale not saved ({err})");
+        }
+        GD.Print($"options: first-run UI scale {pct}% for {displayWidth}x{displayHeight} (dpi {osScale:F2})");
+        return pct;
+    }
+
+    /// <summary>Sets <see cref="UiScale"/>, applies it live, and writes <c>[render] ui_scale</c> to <c>user://settings.cfg</c>.</summary>
+    public static Error SaveUiScale(int percent)
+    {
+        UiScale = percent;
+        Ui.UiScale.SetExtraScale(UiScale);
+        var cfg = new ConfigFile();
+        cfg.Load(UserConfig);
+        cfg.SetValue("render", "ui_scale", UiScale);
+        return cfg.Save(UserConfig);
+    }
+
     /// <summary>
     /// Experimental field camera FOV offset in degrees (-15..+45; default 0 = original field FOV).
     /// [game] camera_fov in res://local.cfg or user://settings.cfg, MS2_CAMERA_FOV overrides.
@@ -1289,6 +1370,8 @@ public static class Settings
         monitor = null;
         rememberUtilityPanels = null;
         classicSystemBanners = null;
+        minimapTabToggle = null;
+        minimapWheelZoom = null;
         tts = null;
         ttsNotices = null;
         ttsChat = null;
@@ -1340,6 +1423,7 @@ public static class Settings
         if (prevMonitor != nextMonitor) ScreenMode.SetMonitor(nextMonitor);
         NotifyChatOptionsChanged();
         NotifyCombatOptionsChanged();
+        NotifyMinimapOptionsChanged();
         global::Ms2Godot.DiscordPresence.ApplySettings();
     }
 

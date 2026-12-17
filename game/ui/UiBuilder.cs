@@ -906,7 +906,7 @@ public partial class TextNode : Node2D
         return 255;
     }
 
-    public string Text { get => LabelText; set { Source = value; SourceIsHtml = false; runStyles = null; runCount = 0; htmlParser = null; HasSizedRuns = false; images = null; labelText = value ?? ""; SyncWindow(); } }
+    public string Text { get => LabelText; set { Source = value; SourceIsHtml = false; runStyles = null; runCount = 0; htmlParser = null; HasSizedRuns = false; images = null; hoverUlBegin = hoverUlEnd = 0; labelText = value ?? ""; SyncWindow(); } }
 
     /// <summary>How many text nodes were built (tests).</summary>
     public static int Made;
@@ -937,6 +937,7 @@ public partial class TextNode : Node2D
     {
         bool multiline = Def?["multiline"] is JsonNode ml ? (bool)ml : true;
         html ??= "";
+        hoverUlBegin = hoverUlEnd = 0;
         Source = html; SourceIsHtml = true;
         // an html that goes on from the one last parsed is parsed from where that ended (DocView::AppendHtml, sfr_render_03b.cpp:277 /
         // :287: only the appended string goes through StyledText::ParseHtml, sfr_render_05i.cpp:1712 / :1721); anything else is
@@ -1158,6 +1159,30 @@ public partial class TextNode : Node2D
 
     /// <summary>True when the UTF-16 index <paramref name="at"/> is in the selection.</summary>
     public bool SelectedUtf16(int at) => at >= selBegin && at < selEnd;
+
+    int hoverUlBegin, hoverUlEnd;
+
+    /// <summary>True while a clickable html event link in this field has a hover underline.</summary>
+    public bool HasHoverUnderline => hoverUlEnd > hoverUlBegin;
+
+    /// <summary>True when the code point at <paramref name="index"/> lies inside the hovered link range.</summary>
+    public bool HoverUnderlined(int index)
+    {
+        if (hoverUlEnd <= hoverUlBegin) return false;
+        int at = index < utf16.Count ? utf16[index] : LabelText.Length;
+        return at >= hoverUlBegin && at < hoverUlEnd;
+    }
+
+    /// <summary>Shows or clears a subtle hover underline over UTF-16 range [<paramref name="begin"/>, <paramref name="end"/>)
+    /// without mutating AS3 htmlText or re-laying out the label.</summary>
+    public void SetHoverUnderline(int begin, int end)
+    {
+        if (end <= begin) { begin = 0; end = 0; }
+        if (begin == hoverUlBegin && end == hoverUlEnd) return;
+        hoverUlBegin = begin;
+        hoverUlEnd = end;
+        face?.QueueRedraw();
+    }
 
     /// <summary>
     /// The font's descent per pixel of font size (DefineFont layout: the line height less the ascent), the faux italic pivot and

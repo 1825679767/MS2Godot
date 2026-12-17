@@ -473,6 +473,9 @@ public partial class HudScene : Node, IUiStageHost
         ChatLog.FileLogger = null;
         Settings.ChatOptionsChanged -= ApplyChatOptions;
         Settings.CombatOptionsChanged -= ApplyCombatOptions;
+        Settings.MinimapOptionsChanged -= ApplyMinimapOptions;
+        MovieLayerHost.Layers.Changed -= OnMinimapLayerChanged;
+        Ms2.Ui.FieldMoveCover.Raised -= OnFieldMoveCoverRaised;
         unwatchCommunityPopup?.Invoke();
         unwatchCommunityPopup = null;
         unwatchNewItems?.Invoke();
@@ -735,6 +738,7 @@ public partial class HudScene : Node, IUiStageHost
         UiScale.SetOptionScale(GameOptions.Current.InterfaceOption.UIScale);
         UiScale.SetExtraScale(Settings.UiScale);
         UiScale.SetHudMaxAspect(Settings.HudMaxAspect);
+        FirstRunScaleBanner.Ensure(this);
         UiScale.Changed -= QueueRelayout;
         UiScale.Changed += QueueRelayout;
         u = UiScale.For(window);
@@ -1171,6 +1175,20 @@ public partial class HudScene : Node, IUiStageHost
         if (chaosDps != null) { chaosDps.RememberState = on; if (on) chaosDps.SaveTransform(); }
     }
 
+    void ApplyMinimapOptions()
+    {
+        if (minimapSide == null) return;
+        minimapSide.TabToggleMode = Settings.MinimapTabToggle;
+        minimapSide.WheelZoom = Settings.MinimapWheelZoom;
+    }
+
+    void OnMinimapLayerChanged(int _, bool __)
+    {
+        if (MovieLayerHost.Layers.CurrentSubScene != SubSceneId.Field) minimapSide?.DismissToggledTab();
+    }
+
+    void OnFieldMoveCoverRaised() => minimapSide?.DismissToggledTab();
+
     Ms2.Ui.Hud.HouseVisitQuestion houseVisit;
 
     /// <summary>The ResponseCube 0x14 tail (scenestategame.cpp:10231-10236): with a home, FUN_141262180 (the visit question) when the message box layer
@@ -1189,6 +1207,7 @@ public partial class HudScene : Node, IUiStageHost
     void OpenGameOption(int page)
     {
         if (GuideRefusesOpen("GameOptionDialog")) return;
+        minimapSide?.DismissToggledTab();
         EnsureOptionHost();
         if (page != 0) optionDialog.SetTab(page);
         if (!optionHost.IsClosed) return;
@@ -1992,7 +2011,15 @@ public partial class HudScene : Node, IUiStageHost
             HomeAddress = () => Ms2Godot.Net.LiveSession.Instance is { } hl
                 ? AddressTable.HomeAddress(hl.Home, hl.UgcMaps(), id => hudModel.Tables.MapName(id)) : "",
             RememberState = Settings.RememberUtilityPanels,
+            TabToggleMode = Settings.MinimapTabToggle,
+            WheelZoom = Settings.MinimapWheelZoom,
         };
+        Settings.MinimapOptionsChanged -= ApplyMinimapOptions;
+        Settings.MinimapOptionsChanged += ApplyMinimapOptions;
+        MovieLayerHost.Layers.Changed -= OnMinimapLayerChanged;
+        MovieLayerHost.Layers.Changed += OnMinimapLayerChanged;
+        Ms2.Ui.FieldMoveCover.Raised -= OnFieldMoveCoverRaised;
+        Ms2.Ui.FieldMoveCover.Raised += OnFieldMoveCoverRaised;
         WireMinimapDungeons(c);
         c.DepthLayerSwapped += MinimapDepthLayer;
         c.WorldMap += ToggleWorldMap;       // OnWorldMap (uiminimapentity.cpp:1253): ToggleDialog(0x4e42)
@@ -3142,6 +3169,7 @@ public partial class HudScene : Node, IUiStageHost
         if (SceneGameHotkey(k)) return true;                  // UISceneGame::vfunc_13: left Ctrl+T / Ctrl+U / Ctrl+Alt+U / screenshot 0x493ef / photo mode
         if (k.Keycode == Key.Escape && ExitPhotoModeOnEscape()) return true;
         if (MovieLayerHost.Layers.CurrentSubScene == SubSceneId.UiHidden) return false;   // UISceneGameScreenShot::vfunc_13
+        if (k.Keycode == Key.Escape && !Ms2.Ui.InputBlock.TextFieldFocused() && minimapSide?.EscapeKey() == true) return true;
         if (field && PartyDpsKeys(k)) return true;
         if (ItemOptionCreateKeys(k, field)) return true;          // UIItemOptionCreateDialog::vfunc_13 Enter/Tab, HandleDebugHotkeys left Ctrl+O
         bool actions = Ms2.Ui.InputBlock.ActionKeys && !observerActionKeysDisabled;   // FUN_141431fc0
@@ -3643,7 +3671,7 @@ public partial class HudScene : Node, IUiStageHost
     void ToggleWorldMap()
     {
         if (WorldMapOpen) worldMapSide.Close();
-        else OpenWorldMap();
+        else { minimapSide?.DismissToggledTab(); OpenWorldMap(); }
     }
 
     /// <summary>
@@ -5063,6 +5091,7 @@ public partial class HudScene : Node, IUiStageHost
     /// the system menu (0x4e21, as Esc toggles it), the quest log (0x4e3e), the world map (0x4e42) and the others below.</summary>
     void GameMenuToggle(int id)
     {
+        minimapSide?.DismissToggledTab();
         if (id == 0x4e21) { if (systemMenu == null || systemMenu.IsClosed) OpenSystemMenu(); else systemMenu.Close(); }
         else if (id == 0x4e3e) ToggleQuestLog();
         else if (id == WebBrowserDialogController.UiId) ToggleWebBrowser();    // entries 14 / 36 "maver", key row 400015

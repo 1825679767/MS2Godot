@@ -75,6 +75,8 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "update_check" => Settings.UpdateCheck,
         "remember_utility_panels" => Settings.RememberUtilityPanels,
         "classic_system_banners" => Settings.ClassicSystemBanners,
+        "minimap_tab_toggle" => Settings.MinimapTabToggle,
+        "minimap_wheel_zoom" => Settings.MinimapWheelZoom,
         "tts" => Settings.Tts,
         "tts_notices" => Settings.TtsNotices,
         "tts_chat" => Settings.TtsChat,
@@ -164,6 +166,8 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "classic_system_banners":
                 Settings.ClassicSystemBanners = on;
                 break;
+            case "minimap_tab_toggle": Settings.MinimapTabToggle = on; break;
+            case "minimap_wheel_zoom": Settings.MinimapWheelZoom = on; break;
             case "tts": Settings.Tts = on; GameTts.ApplySettings(); break;
             case "tts_notices": Settings.TtsNotices = on; GameTts.ApplySettings(); break;
             case "tts_chat": Settings.TtsChat = on; GameTts.ApplySettings(); break;
@@ -292,6 +296,24 @@ public sealed class ExperimentalOptions : IExperimentalStore
         }
         if (key == "classic_system_banners")
             return Settings.SourceOfClassicSystemBanners() == Settings.Source.LocalCfg ? "Set in local.cfg." : null;
+        if (key == "minimap_tab_toggle")
+        {
+            return Settings.SourceOfMinimapTabToggle() switch
+            {
+                Settings.Source.Environment => "Set by the environment (MS2_MINIMAP_TAB_TOGGLE).",
+                Settings.Source.LocalCfg => "Set in local.cfg.",
+                _ => null,
+            };
+        }
+        if (key == "minimap_wheel_zoom")
+        {
+            return Settings.SourceOfMinimapWheelZoom() switch
+            {
+                Settings.Source.Environment => "Set by the environment (MS2_MINIMAP_WHEEL_ZOOM).",
+                Settings.Source.LocalCfg => "Set in local.cfg.",
+                _ => null,
+            };
+        }
         if (IsChatKey(key))
             return Settings.SourceOfChatOption(key) == Settings.Source.LocalCfg ? "Set in local.cfg." : null;
         if (Settings.IsCombatOption(key))
@@ -492,7 +514,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
     {
         var cfg = new ConfigFile();
         cfg.Load(Settings.UserConfig);   // a missing file starts empty
-        bool chatChanged = false, combatChanged = false, discordChanged = false;
+        bool chatChanged = false, combatChanged = false, discordChanged = false, minimapChanged = false;
         foreach (var (key, on) in values)
         {
             Set(key, on);
@@ -528,6 +550,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 cfg.SetValue(Settings.SectionOfKey(key), key, on ? FsrScaling.Name(FsrScaling.Quality) : "off");
             }
             else if (key is "remember_utility_panels" or "classic_system_banners") cfg.SetValue("ui", key, on);
+            else if (key is "minimap_tab_toggle" or "minimap_wheel_zoom") { cfg.SetValue("ui", key, on); minimapChanged = true; }
             else if (SectionOf(key) is var sec && sec != "render") cfg.SetValue(sec, key, on);
             else cfg.SetValue(Settings.SectionOfKey(key), key, on);
             GD.Print($"options: experimental {key} {(on ? "on" : "off")}");
@@ -537,6 +560,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         if (err != Error.Ok) GD.PushWarning($"options: {Settings.UserConfig} not saved ({err})");
         if (chatChanged) Settings.NotifyChatOptionsChanged();
         if (combatChanged) Settings.NotifyCombatOptionsChanged();
+        if (minimapChanged) Settings.NotifyMinimapOptionsChanged();
     }
 
     public void SaveNumbers(IReadOnlyList<KeyValuePair<string, float>> values)

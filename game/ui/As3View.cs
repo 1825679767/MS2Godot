@@ -56,11 +56,21 @@ public partial class As3View : Node2D
         }
         else if (what == NotificationEnterTree) { inTree.Add(this); imeOwner ??= this; }
         else if (what == NotificationExitTree) LeaveTree();
-        else if (what == NotificationVisibilityChanged && !IsVisibleInTree()) { MouseOverUi = false; hitResult = false; hitMarks = -1; }
-        else if (what == (int)NotificationApplicationFocusIn || what == (int)NotificationApplicationFocusOut)
+        else if (what == NotificationVisibilityChanged && !IsVisibleInTree()) { MouseOverUi = false; hitResult = false; hitMarks = -1; ClearOwnLinkHover(); }
+        else if (what == NotificationWMMouseExit)
         {
-            ime.WindowFocusChanged();
-            ClearActiveIme();
+            MouseOverUi = false; hitResult = false; hitMarks = -1;
+            ClearOwnLinkHover();
+            Player?.MouseMove(-1, -1, covered: true);
+        }
+        else if (what == (int)NotificationApplicationFocusIn || what == (int)NotificationApplicationFocusOut || what == NotificationWMWindowFocusOut)
+        {
+            if (what != (int)NotificationApplicationFocusIn) ClearOwnLinkHover();
+            if (what != NotificationWMWindowFocusOut)
+            {
+                ime.WindowFocusChanged();
+                ClearActiveIme();
+            }
         }
         else if (what == NotificationOsImeUpdate && imeOwner == this)
         {
@@ -1162,12 +1172,18 @@ public partial class As3View : Node2D
         focusLosers.Clear();
     }
 
+    void ClearOwnLinkHover()
+    {
+        if (Player != null) Ms2.Ui.CursorDelegate.ClearLinkHover(onlyPlayer: Player);
+    }
+
     void LeaveTree()
     {
         inTree.Remove(this);
         MouseOverUi = false;
         hitResult = false;
         hitMarks = -1;
+        ClearOwnLinkHover();
         if (imeOwner != this) return;
         imeOwner = null;
         foreach (var v in inTree) { imeOwner = v; break; }
@@ -2173,6 +2189,7 @@ public partial class FieldText : Node2D
                     else node.Text = tf.Text;
                 }
             }
+            if (rebuilt || textChanged) SyncLinkRegistration();
             ApplyTextScale();
         }
         else if (tf.FirstShownLine == shownLine && tf.AtScrollEnd == shownAtEnd) return rebuilt;
@@ -2226,9 +2243,77 @@ public partial class FieldText : Node2D
     /// @0x1422f1150 calls the movie's createTooltip once per roll over); each took a new label, its settings, font and line
     /// nodes. An input field's node, or one that showed a selection, is not kept.
     /// </summary>
+    static readonly Dictionary<AsTextField, FieldText> linkFields = new();
+    static TextNode hoveredLinkNode;
+    static bool linkHoverHooked;
+    bool registeredLinkField;
+
+    void SyncLinkRegistration()
+    {
+        bool has = tf.IsHtml && Ms2.Ui.FieldTextSource.Html(tf) is { } h
+            && h.Contains("href", StringComparison.OrdinalIgnoreCase)
+            && h.Contains("event:", StringComparison.OrdinalIgnoreCase);
+        if (has == registeredLinkField) return;
+        if (has)
+        {
+            if (!linkHoverHooked)
+            {
+                linkHoverHooked = true;
+                Ms2.Ui.CursorDelegate.LinkHoverChanged += OnLinkHoverChanged;
+                Ms2.Ui.CursorDelegate.TextFieldGlyphAt = GlyphAtLinkField;
+            }
+            linkFields[tf] = this;
+            registeredLinkField = true;
+        }
+        else UnregisterLinkField();
+    }
+
+    static int GlyphAtLinkField(AsTextField tf, double x, double y)
+    {
+        if (!linkFields.TryGetValue(tf, out var ft)) return -2;
+        var n = ft.node;
+        if (n?.Label is not { } label || !GodotObject.IsInstanceValid(label) || !label.IsInsideTree() || !ft.IsInsideTree()) return -1;
+        return n.GlyphUtf16At(label.GetGlobalTransform().AffineInverse() * ft.ToGlobal(new Vector2((float)x, (float)y)));
+    }
+
+    void UnregisterLinkField()
+    {
+        if (!registeredLinkField) return;
+        registeredLinkField = false;
+        if (linkFields.TryGetValue(tf, out var cur) && ReferenceEquals(cur, this)) linkFields.Remove(tf);
+        if (ReferenceEquals(Ms2.Ui.CursorDelegate.HoveredLink.Field, tf))
+            Ms2.Ui.CursorDelegate.ClearLinkHover(onlyField: tf);
+        if (node != null && ReferenceEquals(hoveredLinkNode, node))
+        {
+            hoveredLinkNode = null;
+            if (GodotObject.IsInstanceValid(node)) node.SetHoverUnderline(0, 0);
+        }
+    }
+
+    static void OnLinkHoverChanged(AsTextField tf, int begin, int end)
+    {
+        TextNode next = null;
+        if (tf != null && linkFields.TryGetValue(tf, out var ft) && ft.node != null && GodotObject.IsInstanceValid(ft.node))
+            next = ft.node;
+        if (hoveredLinkNode != null && !ReferenceEquals(hoveredLinkNode, next))
+        {
+            if (GodotObject.IsInstanceValid(hoveredLinkNode)) hoveredLinkNode.SetHoverUnderline(0, 0);
+            hoveredLinkNode = null;
+        }
+        if (next != null)
+        {
+            next.SetHoverUnderline(begin, end);
+            hoveredLinkNode = next;
+        }
+    }
+
+    public override void _ExitTree() => UnregisterLinkField();
+
     public void Release()
     {
+        UnregisterLinkField();
         if (node == null || !GodotObject.IsInstanceValid(node)) { node = null; return; }
+        node.SetHoverUnderline(0, 0);
         if (!Keep()) return;
         node = null;
         hasBuilt = false;

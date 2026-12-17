@@ -28,7 +28,8 @@ public partial class LineFace : Node2D
     {
         if (text == null) return;
         bool overFace = !text.FaceByLine && text.SelectionOverFace;
-        if (!text.FaceByLine && !overFace) return;
+        bool hoverOnly = !text.FaceByLine && !overFace && text.HasHoverUnderline;
+        if (!text.FaceByLine && !overFace && !hoverOnly) return;
         var label = text.Label;
         var ls = label.LabelSettings;
         if (ls?.Font == null || string.IsNullOrEmpty(text.EngineText)) return;
@@ -36,7 +37,7 @@ public partial class LineFace : Node2D
         var ts = TextServerManager.GetPrimaryInterface();
         var canvas = GetCanvasItem();
         float scale = 1;                         // the draw transform's scale: label pixels per raster pixel
-        bool shadow = !overFace && text.FaceDrawsShadow;
+        bool shadow = !overFace && !hoverOnly && text.FaceDrawsShadow;
         foreach (var line in text.ShownLines())
         {
             float baseline = line.Baseline;
@@ -56,7 +57,7 @@ public partial class LineFace : Node2D
                     var style = text.StyleAt(g.Index);
                     var color = face ? text.GlyphColor(g.Index) : ls.ShadowColor;
                     float descent = text.DescentRatio * g.Size;
-                    Color? underline = face && !overFace && style.Underline ? color : null;
+                    Color? underline = face && !overFace && (hoverOnly ? text.HoverUnderlined(g.Index) : (style.Underline || text.HoverUnderlined(g.Index))) ? color : null;
                     if (underline != ulColor)
                     {
                         if (ulColor is Color uc) { Scale(ref scale, 1); Underline(ulX, ulY, ulLen, uc); }
@@ -64,6 +65,7 @@ public partial class LineFace : Node2D
                     }
                     else if (underline != null) ulLen += g.Advance * g.Repeat;
                     ulColor = underline;
+                    if (hoverOnly) continue;
                     if (face && text.ImageAt(g.Index) is TextNode.ImageBox img)
                     {
                         if (img.Tex != null && !overFace) { Scale(ref scale, 1); Image(img, pen, baseline); }

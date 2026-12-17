@@ -69,4 +69,51 @@ public class UiScaleOptionTests
         Assert.That(GameOption.Interface.ParseExperimentalScale(text, out bool ok), Is.EqualTo(want));
         Assert.That(ok, Is.EqualTo(known));
     }
+
+    [TestCase(1280, 720, 1.0f, 100)]
+    [TestCase(1920, 1080, 1.0f, 100)]
+    [TestCase(2560, 1080, 1.0f, 100)]   // 21:9 1080p stays 100% (same vertical density as 1080p)
+    [TestCase(2560, 1440, 1.0f, 130)]   // 1440p suggests readable 130% (10% slider step)
+    [TestCase(3440, 1440, 1.0f, 130)]   // 21:9 1440p suggests 130%
+    [TestCase(3840, 2160, 1.0f, 150)]   // 4K suggests 150%
+    [TestCase(1920, 1080, 1.25f, 130)]  // OS HiDPI 1.25x on 1080p suggests 130%
+    [TestCase(1920, 1080, 1.5f, 150)]   // OS HiDPI 1.5x on 1080p suggests 150%
+    [TestCase(1366, 768, 1.25f, 100)]   // small laptop stays 100% so stage stays >= 1280x720
+    public void SuggestsReadableFirstRunScaleByResolutionAndDpi(int w, int h, float dpi, int want)
+    {
+        int got = GameOption.Interface.SuggestedFirstRunScale(w, h, dpi);
+        Assert.That(got, Is.EqualTo(want));
+        Assert.That(got % 10, Is.Zero, "matches Experimental UI scale slider step");
+    }
+
+    [Test]
+    public void ResolveFirstRunScaleOnlyAppliesToFreshInstallWithoutExistingConfigOrOverride()
+    {
+        // Fresh install at 1440p and 4K
+        Assert.That(GameOption.Interface.ResolveFirstRunScale(false, false, false, 2560, 1440), Is.EqualTo(130));
+        Assert.That(GameOption.Interface.ResolveFirstRunScale(false, false, false, 3840, 2160), Is.EqualTo(150));
+        // Fresh install at 1080p stays untouched (null)
+        Assert.That(GameOption.Interface.ResolveFirstRunScale(false, false, false, 1920, 1080), Is.Null);
+        // Existing settings.cfg -> never touch existing player
+        Assert.That(GameOption.Interface.ResolveFirstRunScale(true, false, false, 3840, 2160), Is.Null);
+        // Existing GameOption.xml -> never touch existing player
+        Assert.That(GameOption.Interface.ResolveFirstRunScale(false, true, false, 3840, 2160), Is.Null);
+        // Explicit env/local.cfg override -> never override
+        Assert.That(GameOption.Interface.ResolveFirstRunScale(false, false, true, 3840, 2160), Is.Null);
+    }
+
+    [Test]
+    public void ResolveFirstRunScaleForWindowSkipsEmbeddedAndSmallNonFullscreenWindows()
+    {
+        // Embedded editor viewport on a 4K display must not persist a high-res scale
+        Assert.That(GameOption.Interface.ResolveFirstRunScaleForWindow(false, false, false, 3840, 2160, isFullscreen: true, isEmbedded: true), Is.Null);
+        // Fallback 1024x768 or small windowed 1280x720 / 1920x1080 at 1.0x DPI stays untouched
+        Assert.That(GameOption.Interface.ResolveFirstRunScaleForWindow(false, false, false, 1024, 768, isFullscreen: false, isEmbedded: false, osScale: 1.0f), Is.Null);
+        Assert.That(GameOption.Interface.ResolveFirstRunScaleForWindow(false, false, false, 1280, 720, isFullscreen: false, isEmbedded: false, osScale: 1.0f), Is.Null);
+        Assert.That(GameOption.Interface.ResolveFirstRunScaleForWindow(false, false, false, 1920, 1080, isFullscreen: false, isEmbedded: false, osScale: 1.0f), Is.Null);
+        // Fullscreen 1440p/4K or large 1440p/4K window or HiDPI 1080p window still suggests readable scale
+        Assert.That(GameOption.Interface.ResolveFirstRunScaleForWindow(false, false, false, 2560, 1440, isFullscreen: false, isEmbedded: false, osScale: 1.0f), Is.EqualTo(130));
+        Assert.That(GameOption.Interface.ResolveFirstRunScaleForWindow(false, false, false, 3840, 2160, isFullscreen: true, isEmbedded: false, osScale: 1.0f), Is.EqualTo(150));
+        Assert.That(GameOption.Interface.ResolveFirstRunScaleForWindow(false, false, false, 1920, 1080, isFullscreen: false, isEmbedded: false, osScale: 1.5f), Is.EqualTo(150));
+    }
 }

@@ -69,6 +69,11 @@ public static class MessageBoxQueue
     /// <summary>FUN_14151f6e0: no box is shown (true without the layer).</summary>
     public static bool IsIdle => Layer?.IsIdle ?? true;
 
+    /// <summary>Raised when the message box layer shows or returns to idle so non-modal banners can hide without polling.</summary>
+    public static event Action ShownChanged;
+
+    internal static void NotifyShownChanged() => ShownChanged?.Invoke();
+
     /// <summary>RemoveFromQueue @0x14151f720.</summary>
     public static void Remove(MessageBoxData data)
     {
@@ -511,6 +516,7 @@ public sealed class MessageBoxController : UiController
     {
         KeyBlock(!visible);
         Host.SetVisible(Host.Entity, visible);
+        MessageBoxQueue.NotifyShownChanged();
     }
 
     /// <summary>vfunc_47 (@0x1419f7f00, uimessagebox.cpp:549): <paramref name="release"/> is its bBlock (1 gives the layers back).
@@ -541,6 +547,7 @@ public sealed class MessageBoxController : UiController
         closing = false;
         shownModal = false;
         UpdateDrawLayer();
+        MessageBoxQueue.NotifyShownChanged();
     }
 
     /// <summary>FUN_1419f9250 (@0x1419f9250, uimessagebox.cpp:787-801): the movie closes the current box
