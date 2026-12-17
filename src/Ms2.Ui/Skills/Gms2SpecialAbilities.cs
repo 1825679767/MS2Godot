@@ -91,7 +91,7 @@ public static class Gms2SpecialAbilities
     public static readonly (int Id, string Stem)[] LegacyNameKeys =
     {
         (1, "improve_acquire_exp"), (2, "improve_acquire_meso"), (3, "improve_speed_swim"), (4, "improve_speed_dash"), (7, "improve_damage_final"),
-        (8, "improve_damage_critical"), (9, "improve_damage_normalNpc"), (11, "improve_damage_namedNpc"), (13, "improve_recovery_hp_dokill"),
+        (8, "improve_damage_critical"), (9, "improve_damage_normalNpc"), (11, "improve_damage_namedNpc"), (12, "improve_damage_bossNpc"), (13, "improve_recovery_hp_dokill"),
         (14, "improve_recovery_sp_dokill"), (15, "improve_recovery_ep_dokill"), (16, "improve_recovery_regen_doheal"),
         (17, "improve_recovery_regen_receiveheal"), (18, "improve_elements_ice"), (19, "improve_elements_fire"), (20, "improve_elements_dark"),
         (21, "improve_elements_light"), (22, "improve_elements_poison"), (23, "improve_elements_thunder"), (24, "improve_damage_nearrange"),

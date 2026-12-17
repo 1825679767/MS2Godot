@@ -1,4 +1,5 @@
 using System.Xml.Linq;
+using Ms2.Formats.Pack;
 using Ms2.Ui.Items;
 using NUnit.Framework;
 
@@ -8,10 +9,14 @@ namespace Ms2.Ui.Tests;
 /// in table/setitemoption.xml (set 15123101 of each data cut down).</summary>
 public class Gms2SetItemOptionShapeTests
 {
-    static readonly Dictionary<int, string> Names = new() { [0] = "str", [23] = "pap", [31] = "pen" };
+    static readonly Dictionary<int, string> Names = new() { [0] = "str", [19] = "car", [23] = "pap", [31] = "pen" };
+    static readonly Dictionary<int, string> Specials = new()
+    {
+        [7] = "finalAdditionalDamage", [9] = "sgi", [10] = "atpToBap", [11] = "sgi_elite", [12] = "sgi_boss", [25] = "lddincrease",
+    };
 
     static SetItemTable Table(string sets, string options) => new(XDocument.Parse(sets), (p, c, k) => p.Elements(c), _ => true,
-        k => Names.TryGetValue(k, out var n) ? n : "", _ => "", options == null ? null : XDocument.Parse(options));
+        k => Names.TryGetValue(k, out var n) ? n : "", k => Specials.TryGetValue(k, out var n) ? n : "", options == null ? null : XDocument.Parse(options));
 
     static void AssertParts(SetItemTable t)
     {
@@ -46,5 +51,58 @@ public class Gms2SetItemOptionShapeTests
             "<ms2><option id=\"7\"><part count=\"2\" str_value_base=\"9\"/><part count=\"4\" pap_value_base=\"6\"/></option></ms2>");
         Assert.That(t.Get(1).Parts.Keys, Is.EqualTo(new[] { 2 }));
         Assert.That(t.Get(1).Parts[2].Stats[0], Is.EqualTo(3));
+    }
+
+    [Test]
+    public void TheGms2SetReadsSpecialAbilitiesTargetRemapAndAllStats()
+    {
+        var t = Table(
+            "<ms2><set id=\"16082501\" itemIDs=\"11300001,11400001,11500001,11600001\" optionID=\"16082501\"/></ms2>",
+            "<ms2><option id=\"16082501\">"
+            + "<part count=\"2\" car_value_base=\"15\" finaladditionaldamage_rate_base=\"0.03\" lddincrease_rate_base=\"0.02\"/>"
+            + "<part count=\"3\" sgi_rate_base=\"0.04\" sgi_target=\"3\" sgi_boss_rate_base=\"0.05\" sgi_boss_target=\"4\"/>"
+            + "<part count=\"4\" sgi_rate_base=\"0.06\" sgi_target=\"4\"/></option></ms2>");
+        var s = t.Get(16082501);
+        Assert.That(s, Is.Not.Null);
+        Assert.That(s.Parts[2].Stats[19], Is.EqualTo(15), "car_value_base (stat 19)");
+        Assert.That(s.Parts[2].Specials[7], Is.EqualTo(30), "lowercase finaladditionaldamage_rate_base");
+        Assert.That(s.Parts[2].Specials[25], Is.EqualTo(20), "lddincrease_rate_base");
+        Assert.That(s.Parts[3].Specials[11], Is.EqualTo(40), "sgi_rate_base with sgi_target=3 -> sgi_elite (11)");
+        Assert.That(s.Parts[3].Specials[12], Is.EqualTo(50), "sgi_boss_rate_base with sgi_boss_target=4 -> sgi_boss (12)");
+        Assert.That(s.Parts[4].Specials[12], Is.EqualTo(60), "sgi_rate_base with sgi_target=4 -> sgi_boss (12)");
+    }
+}
+
+[DataFixture]
+public class Gms2SetItemTooltipDataTests
+{
+    [Test]
+    [GameData("gms2")]
+    public void Gms2SetItemsLoadSpecialAbilitiesAndRenderBossAndTotalDamageInTooltip()
+    {
+        using var packs = new PackSet(DataSets.Dir());
+        var t = GameTables.Shared(packs, "en");
+        var parts = t.SetItems.All.SelectMany(s => s.Parts.Values).ToList();
+        Assert.That(parts.Count(p => p.Specials.ContainsKey(12)), Is.GreaterThan(0), "sgi_boss set bonuses");
+        Assert.That(parts.Count(p => p.Specials.ContainsKey(7)), Is.GreaterThan(0), "finalAdditionalDamage set bonuses");
+        Assert.That(parts.Count(p => p.Specials.ContainsKey(11)), Is.GreaterThan(0), "sgi_elite set bonuses");
+        Assert.That(parts.Count(p => p.Stats.ContainsKey(19)), Is.GreaterThan(0), "car stat 19 set bonuses");
+        Assert.That(t.SpecialAbilityName(12), Is.Not.Empty, "s_item_opt_sa_improve_damage_bossNpc");
+        Assert.That(t.ItemOptions.SpecialValueText(12), Is.Not.Empty, "s_item_opt_sa_improve_damage_bossNpc_r");
+
+        var model = new UiModel(t);
+        var bossSet = t.SetItems.All.First(s => !s.DisableTooltip && s.Parts.Values.Any(p => p.Specials.ContainsKey(12)) && s.ItemIds.Any(id => t.Items.Get(id) != null));
+        var bossItem = Item.Create(t.Items, bossSet.ItemIds.First(id => t.Items.Get(id) != null), 4);
+        var bossTip = new ItemTooltip(model, 0x200);
+        Assert.That(bossTip.Fill(bossItem), Is.True);
+        var bossLines = string.Join("\n", ((IEnumerable<object>)bossTip.Data["itemStatusSet"]).Select(o => o?.ToString() ?? ""));
+        Assert.That(bossLines, Does.Contain("Boss"), "set tooltip shows boss damage bonus line");
+
+        var finalSet = t.SetItems.All.First(s => !s.DisableTooltip && s.Parts.Values.Any(p => p.Specials.ContainsKey(7)) && s.ItemIds.Any(id => t.Items.Get(id) != null));
+        var finalItem = Item.Create(t.Items, finalSet.ItemIds.First(id => t.Items.Get(id) != null), 4);
+        var finalTip = new ItemTooltip(model, 0x200);
+        Assert.That(finalTip.Fill(finalItem), Is.True);
+        var finalLines = string.Join("\n", ((IEnumerable<object>)finalTip.Data["itemStatusSet"]).Select(o => o?.ToString() ?? ""));
+        Assert.That(finalLines, Does.Contain("Total Damage"), "set tooltip shows final additional damage bonus line");
     }
 }

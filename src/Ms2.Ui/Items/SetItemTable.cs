@@ -10,9 +10,10 @@ namespace Ms2.Ui.Items;
 /// and additionalEffectLevel lists), keeping the sets read before it. Per item id the sets that list it, in file order
 /// (the std::multimap m_byItem). GMS2 has no &lt;part&gt; in a set: its optionID names an &lt;option id&gt; row of
 /// table/setitemoption.xml that holds the parts, their values as &lt;name&gt;_value_base and &lt;name&gt;_rate_base (the rate in
-/// the KMS rows' thousandths: pen_rate_base 0.02 is KMS's pen 20). INFERRED from the data, the GMS2 client's reader is not in
-/// the restored source; KMS has no table/setitemoption.xml. STILL-OPEN: GMS2 has no specialabilitystringtable.xml, so the
-/// specials (sgi, sgi_boss, finaladditionaldamage) have no option name there and are not read, nor sgi_target.
+/// the KMS rows' thousandths: pen_rate_base 0.02 is KMS's pen 20). GMS2 CSetItemTable::LoadSetItemOption (@0x140452c30)
+/// reads all 35 stats (0..0x22, @0x140453020..0x1404530ed) and special abilities (@0x1404530f3..0x140453277), remapping
+/// sgi / sgi_boss by sgi_target / sgi_boss_target via jump table @0x4535e4 (@0x14045313b..0x140453175: 1-&gt;9 sgi,
+/// 2-&gt;10 sgi_leader, 3|7-&gt;11 sgi_elite, 4|6-&gt;12 sgi_boss, 5-&gt;unchanged).
 /// </summary>
 public sealed class SetItemTable
 {
@@ -61,16 +62,32 @@ public sealed class SetItemTable
         var root = doc?.Root;
         if (root == null || root.Name.LocalName != "ms2" || collect == null) return;
         var options = new Dictionary<int, XElement>();
+        Dictionary<string, int> gms2Stats = null, gms2Specials = null;
         if (optionDoc?.Root is { } optionRoot && optionRoot.Name.LocalName == "ms2")
+        {
             foreach (var o in collect(optionRoot, "option", "id"))
                 options.TryAdd(I(o, "id"), o);
+            if (options.Count > 0)
+            {
+                gms2Stats = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                for (int k = 0; k < 0x23; k++)
+                    if (statName(k) is { Length: > 0 } sn) gms2Stats.TryAdd(sn, k);
+                gms2Specials = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                for (int k = 1; k < 0xcf; k++)
+                    if (specialName(k) is { Length: > 0 } sp) gms2Specials.TryAdd(sp, k);
+            }
+        }
         foreach (var e in collect(root, "set", "id"))
         {
             var s = new Set { Id = I(e, "id"), ShowEffect = I(e, "showEffectIfItsSetItemMotion") != 0, DisableTooltip = I(e, "isDisableTooltip") != 0 };
             s.ItemIds.AddRange(Tokens(e, "itemIDs"));
             var partRows = e.Elements("part").ToList();
+            bool fromOption = false;
             if (partRows.Count == 0 && options.TryGetValue(I(e, "optionID"), out var option))
+            {
+                fromOption = true;
                 partRows = option.Elements("part").Select(KmsPart).ToList();
+            }
             foreach (var pe in partRows)
             {
                 if (!available(pe)) continue;
@@ -81,10 +98,15 @@ public sealed class SetItemTable
                 var levels = Tokens(pe, "additionalEffectLevel");
                 if (ids.Count != levels.Count) return;
                 for (int i = 0; i < ids.Count; i++) p.Effects.Add((ids[i], (ushort)levels[i]));
-                foreach (int k in StatKeys)
-                    if (I(pe, statName(k)) is var v && v != 0) p.Stats[k] = v;
-                foreach (int k in SpecialKeys)
-                    if (I(pe, specialName(k)) is var v && v != 0) p.Specials[k] = v;
+                if (fromOption)
+                    ReadGms2PartStatsAndSpecials(pe, p, gms2Stats, gms2Specials);
+                else
+                {
+                    foreach (int k in StatKeys)
+                        if (I(pe, statName(k)) is var v && v != 0) p.Stats[k] = v;
+                    foreach (int k in SpecialKeys)
+                        if (I(pe, specialName(k)) is var v && v != 0) p.Specials[k] = v;
+                }
                 if (p.Count < 1 || s.Parts.ContainsKey(p.Count)) return;    // AddOptionPart
                 s.Parts[p.Count] = p;
             }
@@ -111,6 +133,31 @@ public sealed class SetItemTable
 
     /// <summary>IsShowEffect (@0x1407c5160, setitemtable.cpp:170): the set's showEffectIfItsSetItemMotion, false without the set.</summary>
     public bool IsShowEffect(int setId) => Get(setId)?.ShowEffect ?? false;
+
+    /// <summary>GMS2 CSetItemTable::LoadSetItemOption (@0x140453020..0x140453277): reads all 35 stats and special abilities
+    /// case-insensitively, remapping sgi/sgi_boss by sgi_target/sgi_boss_target via jump table @0x4535e4 (@0x14045313b..0x140453175).</summary>
+    static void ReadGms2PartStatsAndSpecials(XElement pe, Part p, Dictionary<string, int> stats, Dictionary<string, int> specials)
+    {
+        foreach (var a in pe.Attributes())
+        {
+            string n = a.Name.LocalName;
+            if (!int.TryParse(a.Value, out int v) || v == 0) continue;
+            if (stats.TryGetValue(n, out int sk)) { p.Stats[sk] = v; continue; }
+            if (!specials.TryGetValue(n, out int spk)) continue;
+            if (spk == 9) spk = Gms2SgiTargetKey(spk, I(pe, "sgi_target"));
+            else if (spk == 12) spk = Gms2SgiTargetKey(spk, I(pe, "sgi_boss_target"));
+            p.Specials[spk] = v;
+        }
+    }
+
+    static int Gms2SgiTargetKey(int baseKey, int target) => target switch
+    {
+        1 => 9,         // sgi (normal)
+        2 => 10,        // sgi_leader
+        3 or 7 => 11,   // sgi_elite
+        4 or 6 => 12,   // sgi_boss
+        _ => baseKey,   // 0, 5, or unset
+    };
 
     /// <summary>A GMS2 option part in the KMS part's shape: &lt;name&gt;_value_base as &lt;name&gt;, &lt;name&gt;_rate_base as
     /// &lt;name&gt; in thousandths, rounded; the other attributes as they are.</summary>
