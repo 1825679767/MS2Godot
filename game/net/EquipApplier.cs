@@ -2850,10 +2850,11 @@ public sealed partial class EquipApplier
             }
             ps.AddChild(new Look.ChainSwing(chain, md, ps, item.Slot == EquipSlot.MT ? skel : null, partScale, part.Wind));
         }
-        // CKfmModel::vfunc_6 (kfmmodel.cpp:403-408) plays the model's Idle_A once it has loaded
-        // STILL-OPEN: the clip is built with no accum-root filter, so an Idle_A that keys a self bone would override the self
-        // bone pose placed above; the cap census does not test this (its one self-bone kfm cap, 11300709, wears its model by
-        // itemPreset, not capAttach).
+        // CKfmModel::vfunc_6 (kfmmodel.cpp:403-408) plays the model's Idle_A once it has loaded. No filter: its controllers stay
+        // bound to the self nodes moved under the attach node, so a key on one is that node's local there, which the clip's
+        // track writes as the self bone's pose while the placement is the identity. ItemKfmSelfBoneIdleSweepTests: Idle_A keys
+        // 250 self nodes in the restore data (224 GMS2); the 113 (112) on weapons hang on the stance carrier, which takes the
+        // dummy, and no other has a dummy or a body-mesh target, so every one plays at its client place (kfm_self_idle.tscn).
         string kfDir = kfmEntry[..(kfmEntry.LastIndexOf('/') + 1)];
         KfAnimation LoadKf(KfmFile.Sequence s)
         {
