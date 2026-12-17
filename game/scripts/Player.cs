@@ -516,7 +516,10 @@ public partial class Player : CharacterBody3D
             Input2 = k.Move;
             WalkMode = k.Walk;
             CrawlHeld = k.Crawl;
-            JumpHeld = JumpLimit.Filter(k.Jump, Craft.HoldsLift, Craft.CubeMode1) || JumpLimit.Mouse(MouseJumpRequest);   // the house's jump permission (Ms2.Ui.JumpLimit), on the click walk's jump too (FUN_140ad2830)
+            // the house's jump permission (Ms2.Ui.JumpLimit), on the click walk's jump too (FUN_140ad2830); the click walk's
+            // jump comes from its walk, which has no direction while FUN_141683900's gate holds (unit_141682f80.cpp:428-430)
+            JumpHeld = JumpLimit.Filter(k.Jump, Craft.HoldsLift, Craft.CubeMode1)
+                || (!Ms2.Ui.InputBlock.ClickedKeyBlocked && JumpLimit.Mouse(MouseJumpRequest));
             MouseJumpRequest = false;
             // Offline attack key (defaultkey.xml keyAttack = X): StateSkill::vfunc_4 (@0x1417e5350, stateskill.cpp:432)
             // enters battle stance for UserBattleDurationTick (5 s); the key is read as MyPC reads it, not while

@@ -15,6 +15,8 @@ namespace Ms2Godot.Tests;
 ///   right pressed, the guide goes right while the own pc's blocked read forgets its order each frame;
 /// - a click move walks the body; under a stun (m_ready 0) FUN_141683900 (:428-430) gives it no direction and the body
 ///   stays put;
+/// - the click walk's ledge jump (MouseJumpRequest, FUN_140ad2830) does not jump a stunned body; the click walk pauses under
+///   the stun with no direction and goes on after it; cube mode 1 ends it even under a state flag (mousecontroller.cpp:726-729);
 /// - the arcade's input off (OnPlayArcade mode 14, scenestategame.cpp:8292-8304) stops a walking body and holds it with the
 ///   move key down; input on walks again.
 /// Quits with 0 when all hold, else 1.
@@ -128,8 +130,56 @@ public partial class MoveGateKeysCheck : Node3D
             start = pc.GlobalPosition;
             Steps(30, new Vector2(0, 1));
             Expect(Flat(pc.GlobalPosition, start) < 0.5f, $"a stun with the click move held: moved {Flat(pc.GlobalPosition, start)}");
+            float floor = pc.GlobalPosition.Y;
+            for (int i = 0; i < 10; i++) { pc.MouseJumpRequest = true; Steps(1); }
+            Expect(pc.State != Player.MoveState.Jump && Mathf.Abs(pc.GlobalPosition.Y - floor) < 0.5f,
+                $"a stun with the click walk's jump asked: {pc.State} at {pc.GlobalPosition.Y}, floor {floor}");
         }
         finally { Ms2.Ui.InputBlock.OwnStunned = keep; }
+        Steps(60);
+    }
+
+    void ClickWalkGate()
+    {
+        var cam = new Camera3D();
+        AddChild(cam);
+        var mm = new MouseMove(pc, cam);
+        AddChild(mm);
+        mm.SetProcess(false);
+        try
+        {
+            mm.Go(pc.GlobalPosition + new Vector3(1500, 0, 0));
+            mm._Process(Dt);
+            Expect(mm.Moving && pc.MouseInput != Vector2.Zero, "the click walk did not start");
+            var keep = Ms2.Ui.InputBlock.OwnStunned;
+            Ms2.Ui.InputBlock.OwnStunned = () => true;
+            try
+            {
+                mm._Process(Dt);
+                Expect(mm.Moving && pc.MouseInput == Vector2.Zero, $"a stun under the click walk: moving {mm.Moving}, direction {pc.MouseInput}");
+            }
+            finally { Ms2.Ui.InputBlock.OwnStunned = keep; }
+            mm._Process(Dt);
+            Expect(mm.Moving && pc.MouseInput != Vector2.Zero, "the click walk did not go on after the stun");
+            pc.AddStateFlags(Ms2.Ui.KeyInputLayers.MoveStateFlag);
+            pc.Craft = new Player.CraftStance { InCubeMode = true, CubeMode1 = true };
+            try
+            {
+                mm._Process(Dt);
+                Expect(!mm.Moving, "cube mode 1 under a state flag kept the click walk");
+            }
+            finally
+            {
+                pc.Craft = default;
+                pc.RemoveStateFlags(Ms2.Ui.KeyInputLayers.MoveStateFlag);
+            }
+        }
+        finally
+        {
+            pc.MouseInput = Vector2.Zero;
+            mm.QueueFree();
+            cam.QueueFree();
+        }
     }
 
     void ArcadeInputOff()
@@ -158,7 +208,7 @@ public partial class MoveGateKeysCheck : Node3D
     public override void _Process(double delta)
     {
         if (++frames != 5) return;
-        try { Jumps(); CubeMode1(); StunnedClick(); ArcadeInputOff(); }
+        try { Jumps(); CubeMode1(); StunnedClick(); ClickWalkGate(); ArcadeInputOff(); }
         catch (System.Exception e) { fails.Add($"{e.InnerException ?? e}"); }
         Key(Godot.Key.C, false);
         Key(Godot.Key.Up, false);

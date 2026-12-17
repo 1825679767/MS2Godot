@@ -298,11 +298,15 @@ public partial class MouseMove : Node
         }
         if (!Moving) { player.MouseInput = Vector2.Zero; return; }
         if (player.DeathHoldsMove) { Stop(); return; }   // StateDead::vfunc_4: CPushControl::Reset (statedead.cpp:152)
-        if (!player.CanAct)
+        // FUN_140ad3040 (mousecontroller.cpp:726-729): cube mode 1 ends the walk before anything else, a held pc's too
+        if (player.Craft.CubeMode1) { Stop(); return; }
+        if (!player.CanAct || Ms2.Ui.InputBlock.ClickedKeyBlocked)
         {
             // A state flag on the own pc (a cutscene's key layer, a dialog's): the pc states skip the move vector while
-            // PCBase::vfunc_63 is 0 (statewalk.cpp:169, :218) and FUN_140ad3040 (mousecontroller.cpp:700-757) keeps m_vMove, so the
-            // click walk resumes when the flag is gone. The distance bookkeeping below does not run: the pc stands still.
+            // PCBase::vfunc_63 is 0 (statewalk.cpp:169, :218); the rest of the move gate (a stun, the camera's hold, ...) gives
+            // FUN_141683900 no direction (unit_141682f80.cpp:428-430). FUN_140ad3040 (mousecontroller.cpp:700-757) keeps m_vMove,
+            // so the click walk resumes when the hold is gone. The distance bookkeeping and the ledge probe below do not run:
+            // the pc stands still and its walk asks no jump.
             player.MouseInput = Vector2.Zero;
             return;
         }
