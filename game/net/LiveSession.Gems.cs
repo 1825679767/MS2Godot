@@ -9,6 +9,14 @@ public partial class LiveSession
     /// <summary>The own transparency gem's hidden slots; <see cref="OwnLook"/> leaves them out.</summary>
     readonly HashSet<EquipSlot> ownGemHidden = new();
 
+    /// <summary>Counts the changes of the own transparency gem's hidden slots: a window avatar dressed from <see cref="OwnLook"/>
+    /// compares it to know its look is old.</summary>
+    public int OwnGemHiddenVersion { get; private set; }
+
+    /// <summary>The own transparency gem's slots changed: the open MyInfo avatar wears the gem too (UIMyInfoDialog::vfunc_30 /
+    /// vfunc_31, uimyinfodialog.cpp:562-579: PCGemEquip::EquipItem / RemoveItemOfSameGemType on its AvatarPC) and dresses again.</summary>
+    public event System.Action OwnGemHiddenChanged;
+
     /// <summary>
     /// CGemTransparency::vfunc_6 / vfunc_7 on a player's model (itemgem.cpp:300-346: the slot's layer 3 transparent item put on,
     /// PC::vfunc_127, or taken off, vfunc_128): the player's look without the gem's slots, the model dressed again. False when
@@ -20,7 +28,9 @@ public partial class LiveSession
         {
             ownGemHidden.Clear();
             foreach (var s in slots) ownGemHidden.Add(s);
+            OwnGemHiddenVersion++;
             RedressOwn();
+            OwnGemHiddenChanged?.Invoke();
             return true;
         }
         return remote?.SetGemTransparency(objectId, slots) == true;
@@ -33,6 +43,7 @@ public partial class LiveSession
     /// </summary>
     void ResetOwnGems()
     {
+        if (ownGemHidden.Count > 0) OwnGemHiddenVersion++;
         ownGemHidden.Clear();
         if (OwnNameTagSkin.Length == 0) return;
         OwnNameTagSkin = "";

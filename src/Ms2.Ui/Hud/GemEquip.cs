@@ -196,16 +196,42 @@ public sealed class GemEquip
 
     void ApplyTransparency(Gem gem)
     {
-        var flags = gem.Record?.GemHidden;
+        if (ApplyTransparency(gem.Record?.GemHidden, transparent)) TransparencyChanged?.Invoke();
+    }
+
+    /// <summary>CGemTransparency::vfunc_6 (itemgem.cpp:300-331): each gem slot's equipment slot hidden when the gem's flag for
+    /// it is set, shown again when not. True when the set changed.</summary>
+    static bool ApplyTransparency(bool[] flags, HashSet<Ms2.Net.Packets.EquipSlot> into)
+    {
         bool changed = false;
         for (int i = 0; i < 10; i++)
         {
             var slot = SlotOf(i);
             if (slot is not { } s) continue;
             bool hide = flags != null && i < flags.Length && flags[i];
-            changed |= hide ? transparent.Add(s) : transparent.Remove(s);
+            changed |= hide ? into.Add(s) : into.Remove(s);
         }
-        if (changed) TransparencyChanged?.Invoke();
+        return changed;
+    }
+
+    /// <summary>
+    /// The slots a character record's transparency gem hides on its window avatar: UIPCInfoDialog::FUN_14132c330
+    /// (uipcinfodialog.cpp:436-446) wears each of the record's gems on the AvatarPC (PCGemEquip::EquipItem, gemslot_2.cpp:270
+    /// -> EquipByGemType :280 -> FUN_1412712e0 :370, applied only when the avatar's CanUseItem passes and the field has the gem
+    /// system), whose CGemTransparency::vfunc_6 hides the flagged slots. Empty when no transparency gem applies.
+    /// </summary>
+    public static IReadOnlyCollection<Ms2.Net.Packets.EquipSlot> TransparentSlotsOf(IReadOnlyList<Ms2.Net.Packets.EquipItem> gems,
+        Func<Ms2.Net.Packets.EquipItem, bool> canUse, bool gemSystem)
+    {
+        HashSet<Ms2.Net.Packets.EquipSlot> slots = null;
+        if (gems == null || !gemSystem) return Array.Empty<Ms2.Net.Packets.EquipSlot>();
+        for (int i = 0; i < gems.Count; i++)
+        {
+            var g = gems[i];
+            if (g == null || g.GemType != TransparencyType || canUse?.Invoke(g) == false) continue;
+            ApplyTransparency(g.GemHidden, slots ??= new HashSet<Ms2.Net.Packets.EquipSlot>());
+        }
+        return (IReadOnlyCollection<Ms2.Net.Packets.EquipSlot>)slots ?? Array.Empty<Ms2.Net.Packets.EquipSlot>();
     }
 
     /// <summary>CItemGem::vfunc_7 of the type's gem.</summary>

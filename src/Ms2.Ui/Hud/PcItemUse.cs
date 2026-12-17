@@ -88,6 +88,23 @@ public static class PcItemUse
     }
 
     /// <summary>
+    /// The state of the window avatar a character record builds (CreateAvatarFromPCRecord @0x1409f3fd0, avatarpc.cpp:469-494): the
+    /// PC bang grade (FUN_141658ed0) and IsVip (FUN_141662da0) of the record's PC when the field has it (WorldService
+    /// FUN_141bd1530), else 1 and set; the record's character id (FUN_14107c030 -> TCreateCharInfo::ApplyToPC's FUN_141656a50,
+    /// unit_14107ac30_tcreatecharinfo.cpp:332). Its wedding state and premium time stay 0.
+    /// </summary>
+    public static Pc RecordAvatar(long characterId, Pc fieldPc, Func<long> serverTime = null)
+    {
+        var pc = new Pc { CharacterId = characterId, PcBangGrade = 1, VipFlag = true };
+        if (serverTime != null) pc.ServerTime = serverTime;
+        if (fieldPc != null) { pc.PcBangGrade = fieldPc.PcBangGrade; pc.VipFlag = IsVip(fieldPc); }
+        return pc;
+    }
+
+    /// <summary>PC::IsVip (pc.cpp:2209): m_n1198 set, or premium time left.</summary>
+    public static bool IsVip(Pc pc) => pc.VipFlag || pc.PremiumTime > pc.ServerTime();
+
+    /// <summary>
     /// The tags CEquipment::FUN_1411e46b0 (equipment.cpp:1290-1307) puts on a worn item from its own tests, each of which hides
     /// its models: "Expired" or "Invalid" when CItem::FUN_140528980 fails (<see cref="ItemUsable"/>), "PCBang" without a PC bang
     /// grade and "VIP" without IsVip. The wedding limit and the owner bind of <see cref="CanUseItem"/> give no tag: such an item
@@ -140,7 +157,7 @@ public static class PcItemUse
     public static bool PcBangOk(ItemData data, Pc pc) => !data.PCBang || pc.PcBangGrade != 0;
 
     /// <summary>FUN_140525db0 (the limit flag "vip", item.cpp:1013) against IsVip (pc.cpp:2209: m_n1198 is set or the premium time is ahead of the server time).</summary>
-    public static bool VipOk(ItemData data, Pc pc) => !data.Vip || pc.VipFlag || pc.PremiumTime > pc.ServerTime();
+    public static bool VipOk(ItemData data, Pc pc) => !data.Vip || IsVip(pc);
 
     /// <summary>
     /// HasWeddingLimit ("wedding", item.cpp:1022) against vfunc_146: MyPC's (mypc.cpp:1409) is WeddingManager::IsInProgress

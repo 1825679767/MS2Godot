@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using Godot;
+using Ms2.Formats.World;
 using Ms2.Net.Packets;
 using Ms2.Ui;
 using Ms2.Ui.Hud;
@@ -14,11 +16,9 @@ namespace Ms2Godot.Ui;
 /// (<see cref="PcInfoRequests"/>), and opens the window or refreshes the loaded one. The 3D paper doll
 /// (UIAvatarPC, uipcinfodialog.cpp:275, 332-371, 447-469, vfunc_25 :1809) is built once from the record's equips, active
 /// layer-2 outfits and unpacked skin colours (<see cref="Ms2Godot.Net.CharacterLook.FromPcInfo"/>) and freed on close
-/// (vfunc_67 :490).
-/// STILL-OPEN: transparency gem slot-hiding on UIAvatarPC (uipcinfodialog.cpp:436-446, PCGemEquip::EquipItem) is not
-/// modelled by AvatarView for own or remote paper dolls.
-/// STILL-OPEN: MyPC's ride with m_nHidePCInfo > 1 closes 0x4ec8 with the other info windows (mypc.cpp:3311); no ride is
-/// ported.
+/// (vfunc_67 :490). The record's gems are worn on the doll (uipcinfodialog.cpp:436-446): its transparency gem's slots stay
+/// off the look (<see cref="PcInfoGemHidden"/>). MyPC's ride with m_nHidePCInfo > 1 closes 0x4ec8 with the other info
+/// windows (mypc.cpp:3311, HudScene.Ride's CloseOnRide).
 /// </summary>
 public partial class HudScene
 {
@@ -96,7 +96,7 @@ public partial class HudScene
             if (!url.StartsWith(avatar, StringComparison.OrdinalIgnoreCase) || c.Avatar == null || c.IsClosed) return null;
             if (view != null && (!IsInstanceValid(view) || view.IsQueuedForDeletion())) view = null;
             if (view == null && AvatarView.SizeOf(url) is { } size
-                && Ms2Godot.Net.CharacterLook.FromPcInfo(c.Info) is { } look
+                && Ms2Godot.Net.CharacterLook.FromPcInfo(c.Info, PcInfoGemHidden(c.Info)) is { } look
                 && (view = AvatarView.Create(assets.Packs, Settings.NifXml, size, c.Avatar, other: look)) != null)
             {
                 pcInfoView = view;
@@ -118,5 +118,36 @@ public partial class HudScene
         };
         pcInfo = c; pcInfoMovie = m;
         uiRoot.AddChild(m);
+    }
+
+    /// <summary>
+    /// The slots the record's transparency gem hides on the doll (<see cref="GemEquip.TransparentSlotsOf"/>): each gem is worn
+    /// on the AvatarPC (uipcinfodialog.cpp:436-446), whose CanUseItem is the record avatar's (<see cref="PcItemUse.RecordAvatar"/>,
+    /// with the field PC of the record's character when there is one) and the field's gemSystem decides.
+    /// </summary>
+    IReadOnlyCollection<EquipSlot> PcInfoGemHidden(PcInfo info)
+    {
+        if (info?.Gems is not { Count: > 0 } gems) return null;
+        var live = Ms2Godot.Net.LiveSession.Active ? Ms2Godot.Net.LiveSession.Instance : null;
+        Func<long> now = live != null ? () => live.ServerTime : null;
+        PcItemUse.Pc fieldPc = null;
+        if (live != null && info.CharacterId != 0)
+        {
+            if (info.CharacterId == live.CharacterId) fieldPc = live.OwnItemUsePc();
+            else
+                foreach (var p in live.FieldPcs)
+                    if (p.CharacterId == info.CharacterId)
+                    {
+                        fieldPc = new PcItemUse.Pc { PcBangGrade = p.PcBangGrade, PremiumTime = p.PremiumTime };
+                        if (now != null) fieldPc.ServerTime = now;
+                        break;
+                    }
+        }
+        var avatar = PcItemUse.RecordAvatar(info.CharacterId, fieldPc, now);
+        var items = hudModel.Tables.Items;
+        bool gemSystem;
+        try { gemSystem = FieldData.FindByXBlock(assets.Packs, xblock)?.GemSystem ?? true; }
+        catch (Exception ex) { GD.PushWarning("field data: " + ex.Message); gemSystem = true; }
+        return GemEquip.TransparentSlotsOf(gems, g => PcItemUse.CanUseItem(g, items?.Get(g.Id), avatar), gemSystem);
     }
 }
