@@ -5279,6 +5279,7 @@ public partial class LiveSession : Node
         ProfileImageService.CancelUploads();
         ProfileImageService.ReleaseProductIcons();
         ProfileImageService.ReleaseFieldBanners();
+        ClearOwnRideLook();
         ProfileImageService.ReleaseLooks();
         BannerImageService.ReleaseAll();
         AdBanners.Clear();

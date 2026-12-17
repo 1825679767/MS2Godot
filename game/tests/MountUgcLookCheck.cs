@@ -24,11 +24,15 @@ namespace Ms2Godot.Tests;
 /// (PCBase::vfunc_120 pcbase.cpp:3296-3301, Ridee::FUN_1417072b0 ridee.cpp:1050-1064, CUgcManager::DownloadRideeLook /
 /// FUN_141887810 ugcmanager_4.cpp:1715-1744, :2244-2274):
 /// - Every designable ride item (Type 9 with &lt;ucc mesh&gt;) loads its mount model, applies a UGC texture as decal map 0 on
-///   its cubeTextureName mesh without mutating the shared mesh material, and keeps the template when inputs are empty.
+///   its cubeTextureName mesh without mutating the shared mesh material, keeps the template when inputs are empty, and
+///   returns false cleanly if called after Visual is freed.
 /// - Own mount (LiveSession.Ride.cs): applies via ProfileImageService.Looks async .m2u decode and sync cache hit, keeps
-///   the base template texture on a missing/failed download, and clears state on ride-off, DropOwnPc, and ResetSessionCaches.
+///   the base template texture on a missing/failed download, resists late download contamination after ride-off + mount
+///   switch, cancels a live in-flight LoadLook worker on ResetSessionCaches / ReleaseLooks (lookGroup.Gen), and clears
+///   state on ride-off, DropOwnPc, SendRequestQuitAndDisconnect, and ResetSessionCaches.
 /// - Remote mounts (RemoteLayer.Ride.cs): applies on FieldAddUser.Ride and OnRide mode 0 without contaminating another
-///   rider on the same mount model or a failed download, clears on RideOff / UserRemoved, and unhooks on _ExitTree.
+///   rider on the same mount model, a failed download, or a replacement mount after a late download; clears on RideOff,
+///   UserAddedEvent replacement, and UserRemovedEvent leave; unhooks on _ExitTree and ignores post-_ExitTree Looks.Ready.
 /// Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class MountUgcLookCheck : Node3D
@@ -87,11 +91,22 @@ public partial class MountUgcLookCheck : Node3D
 
     public override async void _Ready()
     {
-        string testKey = $"item/ms2/01/50600045/{System.Environment.ProcessId}9001.m2u";
+        int pid = System.Environment.ProcessId;
+        string testKey = $"item/ms2/01/50600045/{pid}9001.m2u";
         string testFile = CubeLooks.FileName(testKey);
         string userFile = ProfileImageService.ItemDir + testFile;
-        string missingKey = $"item/ms2/01/50600045/{System.Environment.ProcessId}9999.m2u";
+        string ownLateKey = $"item/ms2/01/50600045/{pid}9002.m2u";
+        string ownLateFile = CubeLooks.FileName(ownLateKey);
+        string ownLateUserFile = ProfileImageService.ItemDir + ownLateFile;
+        string cancelKey = $"item/ms2/01/50600045/{pid}9003.m2u";
+        string cancelFile = CubeLooks.FileName(cancelKey);
+        string cancelUserFile = ProfileImageService.ItemDir + cancelFile;
+        string remoteLateKey = $"item/ms2/01/50600045/{pid}9004.m2u";
+        string remoteLateFile = CubeLooks.FileName(remoteLateKey);
+        string remoteLateUserFile = ProfileImageService.ItemDir + remoteLateFile;
+        string missingKey = $"item/ms2/01/50600045/{pid}9999.m2u";
         string missingFile = CubeLooks.FileName(missingKey);
+        Action<string, IReadOnlyList<long>> cancelWatcher = null;
         try
         {
             var packs = PackSet.Shared(Settings.DataDir);
@@ -144,10 +159,22 @@ public partial class MountUgcLookCheck : Node3D
             }
             GD.Print($"mount ugc look: whole-list checked {checkedMounts} mount items");
 
-            // 2. Stage a valid .m2u look file in ProfileImageService.ItemDir and attach ProfileImageService
+            // 1b. Freed Visual guard (L1): ApplyUgcLook on a Mount whose Visual was freed returns false without throwing
+            {
+                var d0 = items.Get(rideIds[0]);
+                var disposedMount = Mount.Load(packs, builder, d0.RideeId);
+                disposedMount.Visual.Free();
+                Expect(!disposedMount.ApplyUgcLook(d0.UccMesh, tex),
+                    "ApplyUgcLook on a freed Visual must return false without throwing");
+            }
+
+            // 2. Stage valid .m2u look files in ProfileImageService.ItemDir and attach ProfileImageService
             DirAccess.MakeDirRecursiveAbsolute(ProfileImageService.ItemDir);
-            string globalFile = ProjectSettings.GlobalizePath(userFile);
-            File.WriteAllBytes(globalFile, MakeValidM2u());
+            var validM2u = MakeValidM2u();
+            File.WriteAllBytes(ProjectSettings.GlobalizePath(userFile), validM2u);
+            File.WriteAllBytes(ProjectSettings.GlobalizePath(ownLateUserFile), validM2u);
+            File.WriteAllBytes(ProjectSettings.GlobalizePath(cancelUserFile), validM2u);
+            File.WriteAllBytes(ProjectSettings.GlobalizePath(remoteLateUserFile), validM2u);
             string missingGlobal = ProjectSettings.GlobalizePath(ProfileImageService.ItemDir + missingFile);
             if (File.Exists(missingGlobal)) File.Delete(missingGlobal);
 
@@ -219,21 +246,64 @@ public partial class MountUgcLookCheck : Node3D
                 "missing/failed UGC download should keep base template texture");
             Expect(!ProfileImageService.Looks.Pending(missingKey), "failed look download left key pending");
 
-            // 2e. DropOwnPc (field change) clears kept action & look state
+            // 2e. Own late download after ride-off and mount switch (M1): start async decode of ownLateKey, immediately
+            // ride off and mount a plain mount before decode completes -> late Looks.Ready must not contaminate new mount
+            onResponseRide.Invoke(live, new object[] { new ResponseRide(1, 10, null, new RideOffAction(0, 0), 0, 0, 0, 0, false) });
+            var ownLateAction = new RideOnAction(1, sampleItem.RideeId, 5103, false, sampleId, 7703, 0, 0,
+                new UgcLook { Uid = 9002, Url = ownLateKey });
+            ownRideOn.Invoke(live, new object[] { ownLateAction });
+            Expect(ProfileImageService.Looks.Pending(ownLateKey), "ownLateKey async decode did not start");
+            onResponseRide.Invoke(live, new object[] { new ResponseRide(1, 10, null, new RideOffAction(0, 0), 0, 0, 0, 0, false) });
+            var plainOwnAction = new RideOnAction(1, sampleItem.RideeId, 5104, false, sampleId, 7704, 0, 0,
+                new UgcLook { Uid = 0, Url = "" });
+            ownRideOn.Invoke(live, new object[] { plainOwnAction });
+            var plainOwnTarget = CubeLookDraw.TargetIn(pc.Mount.Visual, pc.Mount.ModelData, sampleItem.UccMesh);
+            await WaitUntil(() => ProfileImageService.LookTexture(ownLateFile) != null);
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            Expect(ProfileImageService.LookTexture(ownLateFile) != null, "ownLateKey decode did not finish");
+            Expect(plainOwnTarget != null && !HasDecal(plainOwnTarget.GetSurfaceOverrideMaterial(0)),
+                "late own download contaminated replacement plain mount");
+
+            // 2f. DropOwnPc (field change) clears kept action & look state
+            onResponseRide.Invoke(live, new object[] { new ResponseRide(1, 10, null, new RideOffAction(0, 0), 0, 0, 0, 0, false) });
+            ownRideOn.Invoke(live, new object[] { ugcAction });
             dropOwnPc.Invoke(live, null);
             Expect(live.OwnRideAction == null, "DropOwnPc did not clear OwnRideAction");
             Expect(ownLookKeyField.GetValue(live) == null && ownLookMeshField.GetValue(live) == null,
                 "DropOwnPc did not clear ownRideLookKey/Mesh");
 
-            // 2f. ResetSessionCaches (relog) clears look state AND releases look texture cache
+            // 2g. SendRequestQuitAndDisconnect (N1) clears ownRideLookKey/Mesh and releases look texture cache
             liveType.GetField("player", Any).SetValue(live, pc);
             liveType.GetField("fieldBuilder", Any).SetValue(live, builder);
             ownRideOn.Invoke(live, new object[] { ugcAction });
+            Expect(ownLookKeyField.GetValue(live) != null, "ownRideLookKey not set before SendRequestQuitAndDisconnect");
+            await live.SendRequestQuitAndDisconnect();
+            Expect(ownLookKeyField.GetValue(live) == null && ownLookMeshField.GetValue(live) == null,
+                "SendRequestQuitAndDisconnect did not clear ownRideLookKey/Mesh");
+            Expect(ProfileImageService.LookTexture(testFile) == null,
+                "SendRequestQuitAndDisconnect did not release look texture cache");
+
+            // 2h. ResetSessionCaches / ReleaseLooks cancels a live in-flight LoadLook worker via lookGroup.Gen (M3)
+            liveType.GetField("player", Any).SetValue(live, pc);
+            liveType.GetField("fieldBuilder", Any).SetValue(live, builder);
+            bool cancelReadyFired = false;
+            cancelWatcher = (k, _) => { if (k == cancelKey) cancelReadyFired = true; };
+            ProfileImageService.Looks.Ready += cancelWatcher;
+            var cancelAction = new RideOnAction(1, sampleItem.RideeId, 5105, false, sampleId, 7705, 0, 0,
+                new UgcLook { Uid = 9003, Url = cancelKey });
+            ownRideOn.Invoke(live, new object[] { cancelAction });
+            Expect(ProfileImageService.Looks.Pending(cancelKey), "cancelKey in-flight decode did not start");
             live.ResetSessionCaches();
             Expect(live.OwnRideAction == null, "ResetSessionCaches did not clear OwnRideAction");
             Expect(ownLookKeyField.GetValue(live) == null && ownLookMeshField.GetValue(live) == null,
                 "ResetSessionCaches did not clear ownRideLookKey/Mesh");
-            Expect(ProfileImageService.LookTexture(testFile) == null, "ResetSessionCaches did not release look texture cache");
+            Expect(!ProfileImageService.Looks.Pending(cancelKey), "ResetSessionCaches did not clear pending looks");
+            for (int i = 0; i < 15; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            Expect(!cancelReadyFired, "stale cancelled LoadLook fired Looks.Ready");
+            Expect(ProfileImageService.LookTexture(cancelFile) == null,
+                "stale cancelled LoadLook repopulated lookTextures despite lookGroup.Gen bump");
+            ProfileImageService.Looks.Ready -= cancelWatcher;
+            cancelWatcher = null;
 
             // 3. Remote riders (RemoteLayer.Ride.cs): FieldAddUser.Ride, OnRide mode 0, isolation, failed download, resets
             var field = new FieldStub(packs);
@@ -296,6 +366,38 @@ public partial class MountUgcLookCheck : Node3D
             Expect(targetA2 != null && HasDecal(targetA2.GetSurfaceOverrideMaterial(0), remoteTex),
                 "remote rider A (OnRide mode 0 cached hit) did not apply UGC mount texture");
 
+            // Remote late download after ride-off and mount switch (M1): start async decode of remoteLateKey on UserB,
+            // immediately ride off and remount plain before decode completes -> late Looks.Ready must not contaminate
+            layer.OnRide(new ResponseRide(1, UserB, null, new RideOffAction(0, 0), 0, 0, 0, 0, false));
+            layer.OnRide(new ResponseRide(0, UserB,
+                new RideOnAction(1, sampleItem.RideeId, 6105, false, sampleId, 8805, 0, 0, new UgcLook { Uid = 9004, Url = remoteLateKey }),
+                null, 0, 0, 0, 0, false));
+            Expect(ProfileImageService.Looks.Pending(remoteLateKey), "remoteLateKey async decode did not start");
+            layer.OnRide(new ResponseRide(1, UserB, null, new RideOffAction(0, 0), 0, 0, 0, 0, false));
+            layer.OnRide(new ResponseRide(0, UserB,
+                new RideOnAction(1, sampleItem.RideeId, 6106, false, sampleId, 8806, 0, 0, new UgcLook { Uid = 0, Url = "" }),
+                null, 0, 0, 0, 0, false));
+            var plainRemoteTarget = CubeLookDraw.TargetIn(layer.RideeOf(UserB).Mount.Visual, layer.RideeOf(UserB).Mount.ModelData, sampleItem.UccMesh);
+            await WaitUntil(() => ProfileImageService.LookTexture(remoteLateFile) != null);
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            Expect(ProfileImageService.LookTexture(remoteLateFile) != null, "remoteLateKey decode did not finish");
+            Expect(plainRemoteTarget != null && !HasDecal(plainRemoteTarget.GetSurfaceOverrideMaterial(0)),
+                "late remote download contaminated replacement plain mount");
+
+            // Remote replace (UserAddedEvent same ObjectId UserA with no ride) clears old Ridee & look state (M2)
+            var replaceA = new FieldAddUser { ObjectId = UserA, User = new UserBlock { Name = "RiderA2", CharacterId = 144, Gender = 1 } };
+            replaceA.Stats[0].Health = 100; replaceA.Stats[2].Health = 100;
+            layer.Tracker.Events.Enqueue(new UserAddedEvent(0, replaceA, false));
+            layer._Process(0);
+            Expect(layer.HasUser(UserA) && layer.RideeOf(UserA) == null,
+                "remote replace (UserAddedEvent same id) did not free old Ridee");
+
+            // Remote leave (UserRemovedEvent on mounted UserB) clears Ridee & look state (M2)
+            layer.Tracker.Events.Enqueue(new UserRemovedEvent(0, UserB));
+            layer._Process(0);
+            Expect(!layer.HasUser(UserB) && layer.RideeOf(UserB) == null,
+                "remote leave (UserRemovedEvent) did not remove user and free Ridee");
+
             // RemoteLayer._ExitTree unhooks static ProfileImageService.Looks.Ready
             var hookedField = typeof(RemoteLayer).GetField("rideLookHooked", Any);
             Expect((bool)hookedField.GetValue(layer), "RemoteLayer did not subscribe Looks.Ready");
@@ -307,7 +409,11 @@ public partial class MountUgcLookCheck : Node3D
             live.Free();
             Expect(!(bool)ownHookedField.GetValue(live), "LiveSession._ExitTree did not unsubscribe Looks.Ready");
             pc.Free();
-            GD.Print("mount ugc look: own + remote + async decode + failed download + reset paths ok");
+
+            // Post-_ExitTree Looks.Ready delivery (M2): unhooked handlers must not throw or touch freed nodes
+            ProfileImageService.Looks.Download(testKey, 999);
+            ProfileImageService.Looks.Downloaded(testKey, ok: true);
+            GD.Print("mount ugc look: own + remote + async decode + late download + in-flight cancel + failed download + reset paths ok");
         }
         catch (Exception e)
         {
@@ -315,9 +421,13 @@ public partial class MountUgcLookCheck : Node3D
         }
         finally
         {
+            if (cancelWatcher != null) ProfileImageService.Looks.Ready -= cancelWatcher;
             ProfileImageService.ReleaseLooks();
-            string g = ProjectSettings.GlobalizePath(userFile);
-            if (File.Exists(g)) File.Delete(g);
+            foreach (var f in new[] { userFile, ownLateUserFile, cancelUserFile, remoteLateUserFile })
+            {
+                string g = ProjectSettings.GlobalizePath(f);
+                if (File.Exists(g)) File.Delete(g);
+            }
         }
 
         foreach (var f in fails) GD.PrintErr("mount ugc look: FAIL " + f);

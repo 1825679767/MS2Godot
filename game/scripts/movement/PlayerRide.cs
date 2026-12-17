@@ -108,7 +108,7 @@ public sealed class Mount
     /// </summary>
     public bool ApplyUgcLook(string uccMesh, Texture2D tex)
     {
-        if (Visual == null || md == null || string.IsNullOrEmpty(uccMesh) || tex == null) return false;
+        if (Visual == null || !GodotObject.IsInstanceValid(Visual) || md == null || string.IsNullOrEmpty(uccMesh) || tex == null) return false;
         var target = World.CubeLookDraw.TargetIn(Visual, md, uccMesh);
         return target != null && World.CubeLookDraw.Apply(target, tex);
     }
