@@ -90,6 +90,7 @@ public static class GuideDialogLookup
 /// children (GetChild&lt;ASDisplayObject&gt;).</summary>
 public sealed class GuideObjectNode : GuideNode
 {
+    static readonly Ns[] ProtectedSet = { Ns.Protected };
     readonly UiHost host;
     readonly object obj;
     readonly Ms2.Avm2.Flash.AsDisplayObject disp;
@@ -106,7 +107,7 @@ public sealed class GuideObjectNode : GuideNode
             var w = d.Traits?.FindPublic("width");
             if (w == null || w.Getter is NativeMethod) nativeWidth = true;
             else if (w.Getter?.Name == "scaleform.clik.core.UIComponent/width"
-                && d.Traits.FindAny("_width") is { Kind: BindingKind.Slot } ws)
+                && d.Traits.Find(new Name("_width", ProtectedSet)) is { Kind: BindingKind.Slot } ws)
                 clikWidthSlot = ws.Slot;
         }
     }
@@ -126,12 +127,12 @@ public sealed class GuideObjectNode : GuideNode
         : (Rt.ToNumber(host.Get(obj, "x")), Rt.ToNumber(host.Get(obj, "y")), Rt.ToNumber(host.Get(obj, "z")));
 
     /// <summary>ASDisplayObject::GetWidthCeil (@0x1422c1340, asdisplayobject.cpp:539): GetMember("width"), reading the
-    /// native DisplayObject.width or CLIK UIComponent._width slot directly when not overridden by another AS3 getter.</summary>
+    /// native DisplayObject.width (or AsTextField.width) or CLIK UIComponent._width slot directly when not overridden by another AS3 getter.</summary>
     public override double WidthCeil => Math.Ceiling(ReadWidth());
 
     double ReadWidth()
     {
-        if (nativeWidth) return disp.width;
+        if (nativeWidth) return disp is Ms2.Avm2.Flash.AsTextField tf ? tf.width : disp.width;
         if (clikWidthSlot >= 0 && disp.Slots is { } slots && (uint)clikWidthSlot < (uint)slots.Length)
             return Rt.ToNumber(slots[clikWidthSlot]);
         return Rt.ToNumber(host.Get(obj, "width"));
