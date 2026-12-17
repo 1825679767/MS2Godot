@@ -81,4 +81,7 @@ public sealed class FishingBookData
     {
         foreach (var f in fishes.Values) f.IsNew = false;
     }
+
+    /// <summary>Clears all caught fish records (used on disconnect / return to login).</summary>
+    public void Clear() => fishes.Clear();
 }

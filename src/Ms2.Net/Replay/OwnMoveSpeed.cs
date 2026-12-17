@@ -31,6 +31,13 @@ public sealed class OwnMoveSpeed
         rideeRate = MoveSpeedRate.Ridee(current[MoveSpeedRate.MountSpeedStat]);
     }
 
+    /// <summary>Resets move speed rates back to 1.0 (used on disconnect / return to login).</summary>
+    public void Reset()
+    {
+        pcRate = 1f;
+        rideeRate = 1f;
+    }
+
     /// <summary>The vfunc_96 of the body that moves: the ridee's while mounted, else the pc's.</summary>
     public float Rate(bool mounted) => mounted ? rideeRate : pcRate;
 

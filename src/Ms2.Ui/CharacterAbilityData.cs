@@ -42,6 +42,14 @@ public sealed class CharacterAbilityData
     /// <summary>FUN_140f2a0b0: the id is learned (m_abilities.Find).</summary>
     public bool IsLearned(int id) => Ids.Contains(id);
 
+    /// <summary>Clears learned character abilities, reset time, and points (used on disconnect / return to login).</summary>
+    public void Clear()
+    {
+        Ids.Clear();
+        ResetTime = 0;
+        Points = 0;
+    }
+
     /// <summary>FUN_140f2a210: any ability learned.</summary>
     public bool Any => Ids.Count > 0;
 

@@ -107,4 +107,12 @@ public sealed class LapenshardData
         }
         return false;
     }
+
+    /// <summary>Clears worn lapenshards and packet log (used on disconnect / return to login).</summary>
+    public void Clear()
+    {
+        worn.Clear();
+        log.Clear();
+        Version = 0;
+    }
 }

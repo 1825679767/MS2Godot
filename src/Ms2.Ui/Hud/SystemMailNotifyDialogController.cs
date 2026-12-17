@@ -77,6 +77,22 @@ public sealed class SystemMailNotifyDialogController : UiController
     public string Url => url;
     public string SlotKey => slot;
 
+    /// <summary>Clears pending/shown system mail notification state (used on disconnect / return to login).</summary>
+    public void Clear()
+    {
+        shown = 0;
+        pending = 0;
+        noticed = false;
+        first = true;
+        onTime = false;
+        hideAt = 0;
+        lastTick = null;
+        url = "";
+        slot = "";
+        evt = null;
+        onTimeEvent = null;
+    }
+
     /// <summary>
     /// FUN_1412a53e0 (@0x1412a53e0, uisystemmailnotifydialog.cpp:324), the UserConditionEvent packet: type 0 (the login's pending mail)
     /// keeps the id as both the shown and the pending mail; type 1 (a met condition) takes a mail with a row: the shown id, the row's

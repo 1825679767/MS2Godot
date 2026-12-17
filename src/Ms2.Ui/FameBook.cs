@@ -48,6 +48,13 @@ public sealed class FameBook
 
     /// <summary>The log in time order (key = the entry's time in Unix seconds, value = its fameLog id).</summary>
     public IEnumerable<KeyValuePair<long, int>> Log => log;
+
+    /// <summary>Clears alliance fame points and fame log (used on disconnect / return to login).</summary>
+    public void Clear()
+    {
+        points.Clear();
+        log.Clear();
+    }
 }
 
 /// <summary>

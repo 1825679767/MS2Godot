@@ -173,82 +173,13 @@ public partial class LiveSession
     /// <summary>
     /// Scene 0x6200009, the login scene, from the game state without a GameToLogin (WindowService uMsg 0x465, windowservice.cpp:482-553;
     /// the reconnect's session end, reconnectionmanagercli.cpp:317-325; the name change's quit, scenestategame.cpp:6509-6529; the
-    /// notice's forced quit): the game state's leave (<see cref="LeaveGame"/>), the reconnect reset, the game connection dropped
-    /// and no move cover left up, then the scene switch. The next login starts from no entry, so the login and select scenes'
-    /// fields build no game layers (<see cref="OnFieldBuilt"/>). Every return to the login screen goes through here.
+    /// notice's forced quit): the game state's leave (<see cref="LeaveGame"/>), the central session reset
+    /// (<see cref="ResetSessionCaches"/>, which cancels pending moves, clears timers/sockets/caches/UI locks),
+    /// and no move cover left up, then the scene switch.
     /// </summary>
-    /// <summary>
-    /// Drops all session sockets, caches, and global UI input locks so returning to the Login screen leaves zero
-    /// leftovers from the previous character or account (field, party, inventory, storage, quests, battle records,
-    /// sockets, tooltips, chat log, and stale message boxes).
-    /// </summary>
-    public void ResetSessionCaches()
-    {
-        ProfileImageService.CancelUploads();
-        ProfileImageService.CancelRankings();
-        ProfileImageService.ReleaseProductIcons();
-        ProfileImageService.ReleaseFieldBanners();
-        BannerImageService.ReleaseAll();
-        AdBanners.Clear();
-        gameRanking?.Clear();   // UIServerListDialog (uiserverlistdialog.cpp:368): CGameRankingCli::Clear
-        ResetReconnect();
-
-        var oldGame = game;
-        game = null;
-        gameGeneration++;   // a late give-up or session end of the dropped transport does not run a second leave
-        oldGame?.Dispose();
-
-        var oldLogin = login;
-        login = null;
-        oldLogin?.Dispose();
-
-        Party.ClearPartyAndRecruitment();
-        Guilds.LeaveGame();
-        GroupChats.Clear();
-        clubs?.Clear();
-        Items.Clear();
-        Storage.ResetAll();
-        LockBook.Clear();
-        EnchantBook.Clear();
-        ScrollBook.Clear();
-        Inventory = null;
-        Quests.Clear();
-        BattleRecords.ClearAll();
-        KeyTable.ClearPages();
-        SkillPoints.Clear();
-        SkillBook = null;
-        DungeonRecords.Clear();
-        mails?.Clear();
-        buddies?.Clear();
-        ContentShutdown.Clear();
-        LoginNotice.Clear();
-        Vip.Reset();
-        PcBang.ResetSession();
-        CashMarket.Reset();
-        pendingTriggers.Clear();
-        OneTimeEffectLog.Clear();
-        OwnPassengers.Clear();
-        OwnBuffList = null;
-        dungeonRoomId = 0;
-        gameStartPending = false;
-        selfObject = -1;
-        SelfInBattle = false;
-        PickupKeyHeld = false;
-        accountId = 0;
-        CharacterLimit = 0;
-        CharacterRows = 0;
-        CheckNames = false;
-
-        Session.Reset();
-        Ui.HudScene.ChatLog.Clear();
-        Ui.TooltipLayer.Instance?.Controller?.DestroyTooltips();
-        Ms2.Ui.KeyInput.ReleaseAll();
-        Ms2.Ui.Hud.MessageBoxQueue.Clear(1);
-    }
-
     public void ReturnToLoginScene()
     {
-        CancelPendingMove();   // a server move waiting on the next server's entry is abandoned, not loaded over the login scene
+        CancelPendingMove();   // abandon any server move before LeaveGame tears down the field
         Migrating = false;
         LeaveGame();
         ResetSessionCaches();

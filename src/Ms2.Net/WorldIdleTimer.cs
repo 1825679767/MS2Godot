@@ -75,4 +75,12 @@ public sealed class WorldIdleTimer
             sendSyncWorld(idle);
         }
     }
+
+    /// <summary>Disarms the idle timer without sending SyncWorld (used on disconnect / return to login).</summary>
+    public void Clear()
+    {
+        interval = 0;
+        deadline = 0;
+        idle = false;
+    }
 }

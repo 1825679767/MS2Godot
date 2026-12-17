@@ -37,6 +37,9 @@ public sealed class SpawnNpcGuarantees
     /// <summary>RemoveSpawnNpcGuarantee (@0x1406fc590).</summary>
     public void Remove(int fieldId) => rows.Remove(fieldId);
 
+    /// <summary>Clears all guaranteed spawn rows (used on disconnect / return to login).</summary>
+    public void Clear() => rows.Clear();
+
     /// <summary>FUN_1406fc620 / FUN_1406fc6d0 (@0x1406fc620): the time of the npc's first row in key order; null for none.</summary>
     public long? Find(int npcId)
     {

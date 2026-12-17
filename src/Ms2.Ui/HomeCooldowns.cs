@@ -31,6 +31,9 @@ public sealed class HomeCooldowns
     /// <summary>OnHomeDoctor (:6568): FUN_141662890 with the sent time.</summary>
     public void SetDoctor(long time) => LastDoctor = time;
 
+    /// <summary>Clears last bank and doctor call timestamps (used on disconnect / return to login).</summary>
+    public void Clear() { LastBank = 0; LastDoctor = 0; }
+
     /// <summary>UIHomeInfoDialog::GetBankCooldownRemaining (@0x1412c81d0, uihomeinfodialog.cpp:793-805).</summary>
     public uint BankRemainingMs(long now) => Remaining(LastBank, BankCooltimeMs, now);
     /// <summary>UIHomeInfoDialog::GetDoctorCooldownRemaining (@0x1412c8280, :809-821).</summary>

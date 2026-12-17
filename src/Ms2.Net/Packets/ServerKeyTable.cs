@@ -68,6 +68,20 @@ public sealed class ServerKeyTable {
         foreach (var p in pages) p.Clear();
     }
 
+    /// <summary>
+    /// Full session reset (used on disconnect / return to login): drops all pages, unlocks the table, and clears
+    /// server bindings and loaded state without touching local GameOptions / Settings keybind files.
+    /// </summary>
+    public void Reset() {
+        pages.Clear();
+        Loaded = false;
+        Locked = false;
+        UsesDefaultKeys = false;
+        Bindings = Array.Empty<KeyBinding>();
+        PageNotified = false;
+        CurrentPage = 0;
+    }
+
     /// <summary>GetQuickSlotPage(page) is not null: the page exists.</summary>
     public bool HasPage(int page) => page >= 0 && page < pages.Count;
 

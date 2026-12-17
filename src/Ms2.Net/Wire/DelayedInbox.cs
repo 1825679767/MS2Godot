@@ -39,4 +39,11 @@ public sealed class DelayedInbox<T>
         waiting.Clear();
         from = source;
     }
+
+    /// <summary>Drops all delayed packets and detaches the previous connection (used on disconnect / return to login).</summary>
+    public void Clear()
+    {
+        waiting.Clear();
+        from = null;
+    }
 }

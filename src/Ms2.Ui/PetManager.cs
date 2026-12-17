@@ -88,6 +88,17 @@ public sealed class PetManager
     /// </summary>
     public int GetCountByKey(int key) => counts.TryGetValue(key, out int v) ? v : 0;
 
+    /// <summary>Resets summoned pet state, loot flags, collected counts, and pet bag (used on disconnect / return to login).</summary>
+    public void Reset()
+    {
+        SummonUid = 0;
+        Auto = 1;
+        Loot = null;
+        Info = null;
+        counts.Clear();
+        Inventory.ResetSlots(0);
+    }
+
     /// <summary>s_strGemUpgradeSound (petmanager.cpp:58), played by the compose count answer.</summary>
     public const string FusionSound = "System_Gemstone_Upgrade_01";
 
