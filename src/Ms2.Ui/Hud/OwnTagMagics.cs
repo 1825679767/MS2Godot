@@ -969,8 +969,10 @@ public sealed class OwnTagMagics
     /// The GMS2 x64 client's copy (@0x140af0840) is the same past its gate (<see cref="SkillAttackData.RaySegments"/>).
     /// FUN_141464410 is 0 for another owner (m_n530); the local owner's lock-on is not kept here, so its pick runs at once
     /// too, which differs only before the start tick less the lead (the own magics start at the attack's tick, already past it).
-    /// STILL-OPEN: the pick context's kind flags and the hidden objects (the fill's flag 4) are not passed (the client's
-    /// CFillTargetContext here sets none); the owner's ridee rider (FUN_1417e95a0's m_n40).
+    /// The pick's context sets no kind flags and no flag 4 (m_n80, the hidden objects; magicdata.cpp:1242-1248), so neither is
+    /// passed. FUN_1417e95a0's m_bRideToRider is the range's includeCaster (+0x40, stateskill.cpp:1175), passed as
+    /// <see cref="SkillHit.Detect"/>'s includeCaster: its ridee-to-rider swap never runs, the Ridee objects being skipped
+    /// before the owner test (basecollision.cpp:232-252).
     /// </summary>
     void TickRay(Magic m, int nowMs, int leadMs, in MagicOwner owner, ReadOnlySpan<HitCandidate> objects, Func<int> rand,
         bool pkMode, List<MagicEndEffect> endEffects)
