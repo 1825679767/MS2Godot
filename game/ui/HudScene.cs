@@ -672,6 +672,7 @@ public partial class HudScene : Node, IUiStageHost
     public void ReloadLayoutAfterImport()
     {
         if (!IsInsideTree() || assets == null || hudModel == null) return;
+        if (rewardNotify != null) rewardNotify.OriginalToasts = Settings.OriginalRewardToasts;     // the imported option
         resizing.Clear();
         CollectMovies(this, resizing);
         for (int i = 0; i < resizing.Count; i++)

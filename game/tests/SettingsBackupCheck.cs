@@ -145,8 +145,14 @@ public partial class SettingsBackupDriver : Node
         cfg.Load(Settings.UserConfig);
         cfg.SetValue("alerts", "alert_desktop", true);
         cfg.SetValue("render", "day_night", true);
+        cfg.SetValue("ui", "original_reward_toasts", true);
         cfg.Save(Settings.UserConfig);
         Settings.ReloadFromDisk();
+        // the reward toasts keep the option they were made with until an import resets it
+        var toasts = (Ms2.Ui.Hud.RewardNotifyController)hud.GetType().GetMethod("EnsureRewardNotify",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).Invoke(hud, null);
+        if (!Settings.OriginalRewardToasts || !toasts.OriginalToasts)
+            Fail($"original_reward_toasts not on before export (setting={Settings.OriginalRewardToasts}, toasts={toasts.OriginalToasts})");
 
         // Write retail-compatible GameOption.xml
         GameOptions.Current.SoundOption.MainSoundStep = 3;
@@ -223,6 +229,8 @@ public partial class SettingsBackupDriver : Node
         GD.Print($"settings-backup-check: after wipe inv=({wipedX:F1},{wipedY:F1}) tab='{wipedTab}' desktop={Settings.AlertDesktop} mainSound={GameOptions.Current.SoundOption.MainSoundStep}");
         if (wipedTab == "RaidBackup") Fail("chat tab stayed RaidBackup after wipe");
         if (Settings.AlertDesktop) Fail("AlertDesktop stayed true after wipe");
+        if (Settings.OriginalRewardToasts || toasts.OriginalToasts)
+            Fail($"original_reward_toasts stayed on after wipe (setting={Settings.OriginalRewardToasts}, toasts={toasts.OriginalToasts})");
         if (KeyTable.Game.TryGetBinding(kbKey, out var kbWiped) && kbWiped.Code != 0) Fail("kbKey was not wiped");
         Shot("d_after_wipe.png");
 
@@ -238,6 +246,8 @@ public partial class SettingsBackupDriver : Node
             Fail("pre-import backup zip was not created");
         if (!Settings.AlertDesktop || !Settings.DayNight)
             Fail($"settings.cfg not restored (desktop={Settings.AlertDesktop}, dayNight={Settings.DayNight})");
+        if (!Settings.OriginalRewardToasts || !toasts.OriginalToasts)
+            Fail($"original_reward_toasts not restored (setting={Settings.OriginalRewardToasts}, toasts={toasts.OriginalToasts})");
         if (GameOptions.Current.SoundOption.MainSoundStep != 3)
             Fail($"GameOption.xml MainSoundStep not restored ({GameOptions.Current.SoundOption.MainSoundStep})");
         if (!KeyTable.Game.TryGetBinding(kbKey, out var kbRestored) || kbRestored.Code != kbAction)

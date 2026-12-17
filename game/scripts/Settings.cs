@@ -1468,6 +1468,7 @@ public static class Settings
         windowEdgeSnap = null;
         windowAnimation = null;
         uiScrollSpeed = null;
+        originalRewardToasts = null;
         tts = null;
         ttsNotices = null;
         ttsChat = null;
