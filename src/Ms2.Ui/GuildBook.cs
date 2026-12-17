@@ -244,7 +244,12 @@ public sealed class GuildBook
             for (int i = 1; i < 8; i++) if (Points[i] > score) return i - 1;
             return 7;
         }
+        /// <summary>Unk_GuildSeason::FUN_1404c6160 (@0x1404c6160, guilddef_1.cpp:148-154): begin &lt; now &amp;&amp; end &gt; now.</summary>
+        public bool IsActive(long now) => Begin < now && End > now;
     }
+
+    /// <summary>CGuideConditionGuildPvpPeriod::vfunc_3 (@0x1413ad460, unit_1413a9df0_2.cpp:295-298): GetSeason()->FUN_1404c6160().</summary>
+    public bool IsInPvpSeason() => GetSeason().IsActive(ServerTime());
 
     readonly GuildSeason season = new();
 

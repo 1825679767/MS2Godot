@@ -94,6 +94,10 @@ public sealed class PlayInstrumentDialogController : UiController
 
     // ---- the state (m_nMode, m_nKind, m_nTab, m_nOctave, the slots) -------------------------------------------------
     public int Mode { get; private set; }
+    /// <summary>UIPlayInstrumentDialog::GetSelectedTabIndex (@0x14100c8a0, uiplayinstrumentdialog.cpp:857-862): -1 without m_tab.</summary>
+    public int SelectedTabIndex => tab == null ? -1 : TabIndex;
+    /// <summary>UIPlayInstrumentDialog::HasAnyScore (@0x14100d8e0, uiplayinstrumentdialog.cpp:1008-1016): any of the 3 score slots filled.</summary>
+    public bool HasAnyScore => Scores[0] != null || Scores[1] != null || Scores[2] != null;
     /// <summary>0 solo, 1 ensemble (the radio of the score page).</summary>
     public int Kind { get; private set; }
     public int TabIndex { get; private set; }

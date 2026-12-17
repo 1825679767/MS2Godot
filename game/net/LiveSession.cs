@@ -1138,10 +1138,17 @@ public partial class LiveSession : Node
         {
             if (player != null && GodotObject.IsInstanceValid(player)
                 && Look.PlayerLook.RefreshWorn(player, OwnWornWithGear(), OwnHeld(), OwnTagged()) > 0)
+            {
                 OwnBuffList?.ApplyAlphaBlending();
+                OwnVisualRedressed?.Invoke();
+            }
         }
         else Items.Apply(new ItemMessage.Update(item.Uid, item));
     }
+
+    /// <summary>Raised after the own player's 3D meshes are redressed (equip, costume, craft gear, held tool), so active
+    /// outline copies on the player silhouette rebuild.</summary>
+    public Action OwnVisualRedressed;
 
     /// <summary>The own body follows a change of its worn items (<see cref="Look.PlayerLook.Redress"/>): MyPC::vfunc_127 /
     /// vfunc_128 (mypc.cpp:4892-4915) for a put-on or put-off, the worn item's model update for an ItemUpdate read again, and
@@ -1151,6 +1158,7 @@ public partial class LiveSession : Node
         if (player == null || !GodotObject.IsInstanceValid(player)) return;
         Look.PlayerLook.Redress(player, OwnWornWithGear(), force, OwnHeld(), OwnTagged());
         OwnBuffList?.ApplyAlphaBlending();   // PC::vfunc_127 / vfunc_128's FUN_141656710 (pc.cpp:1410, :1425): the new models take the buff alpha
+        OwnVisualRedressed?.Invoke();
     }
 
     /// <summary>The item worn on layer 5: the instrument state's preset item while it plays (StatePlayInstrument::vfunc_4's
@@ -3205,12 +3213,12 @@ public partial class LiveSession : Node
     /// LoadMap returns at once when the field is still loading the same map (worldservice_1.cpp:3295, m_state 2 and the
     /// same map id): a repeat entry for the map in load changes the entry's values only; the load goes on with the first
     /// entry's portal, and its field-loaded sends and answer go out once (<see cref="Ms2.Net.FieldEntry.Enter"/>).
-    /// STILL-OPEN: DAT_143ab2890 = 0 (the free-roam test field flag),
-    /// FUN_140930ba0's group type (DAT_143ab2888; the room id is kept for the battle records' chaos test), CUIService FUN_141adc400 (uiservice.cpp:1574: each
-    /// registered dialog with m_158 set and m_15c clear is opened again, vfunc_61(0) then vfunc_65; this HUD is rebuilt with
-    /// the field scene, so its dialogs come back with it, but no dialog registry with those flags exists), and, after either
-    /// outcome, GFxSceneService FUN_1422ba0d0 have no port here (<see cref="EnterInstanceSubScene"/> does the SetSubScene(0x6200086) when the
-    /// instance type, DAT_143ab287c, the entry's second byte or the last good entry's after an error, is 0xd).
+    /// Persistent HUD dialogs kept across field moves (CUIService::FUN_141adc400, uiservice.cpp:1574) stay open via
+    /// <see cref="Ms2.Ui.UiController.ReopenedAtFieldEnter"/> (DialogGates.CloseClosable); GFxSceneService::FUN_1422ba0d0
+    /// (gfxsceneservice.cpp:147) only forwards vfunc_52 to UISceneEntity::vfunc_52 with no leaf override in UISceneGame.
+    /// STILL-OPEN: DAT_143ab2890 = 0 (the free-roam test field flag) and FUN_140930ba0's group type (DAT_143ab2888; the
+    /// room id is kept for the battle records' chaos test). <see cref="EnterInstanceSubScene"/> does SetSubScene(0x6200086)
+    /// when the instance type (DAT_143ab287c, the entry's second byte or the last good entry's after an error) is 0xd.
     /// </summary>
     void OnRequestFieldEnter(RequestFieldEnter f)
     {
@@ -3855,7 +3863,7 @@ public partial class LiveSession : Node
             }
             else if (game.Is(p, Inbound.Meret)) { var m = MeretUpdate.Read(p.Reader()); Me.Apply(m); MeretReceived?.Invoke(m); }
             else if (game.Is(p, Inbound.MeretUse)) MeretUseReceived?.Invoke(MeretUseUpdate.Read(p.Reader()));
-            else if (game.Is(p, Inbound.CurrencyToken)) CurrencyTokenReceived?.Invoke(CurrencyTokenUpdate.Read(p.Reader()));
+            else if (game.Is(p, Inbound.CurrencyToken)) { var ct = CurrencyTokenUpdate.Read(p.Reader()); Me.Apply(ct); CurrencyTokenReceived?.Invoke(ct); }
             else if (game.Is(p, Inbound.PlaySystemSound)) SystemSoundReceived?.Invoke(SystemSound.Read(p.Reader()));
             else if (game.Is(p, Inbound.SmartPush)) SmartPushReceived?.Invoke(SmartPushMessage.Read(p.Reader()));
             else if (game.Is(p, Inbound.GlobalPortal)) GlobalPortalReceived?.Invoke(GlobalPortalPacket.Read(p.Reader()));   // no ExpectEnd: mode 1 leaves its event id unread, as the client

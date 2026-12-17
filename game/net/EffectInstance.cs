@@ -222,6 +222,23 @@ public sealed partial class EffectInstance : Node3D
     /// <summary>Current fade alpha multiplier in [0, 1] (1 when not fading).</summary>
     public float FadeScale => fade.Scale;
 
+    float externalAlpha = 1f;
+    bool externalAlphaDirty;
+
+    /// <summary>External alpha multiplier (0..1) applied on top of <see cref="FadeScale"/> for scene-graph fades
+    /// (AlphaAnimation::SetNodeAlpha on attached effects, world/TriggerFade).</summary>
+    public float ExternalAlpha
+    {
+        get => externalAlpha;
+        set
+        {
+            float clamped = Math.Clamp(value, 0f, 1f);
+            if (clamped == externalAlpha) return;
+            externalAlpha = clamped;
+            externalAlphaDirty = true;
+        }
+    }
+
     /// <summary>CNifEffect::vfunc_6 (@0x14154af40, nifeffectparam.cpp:899-918): fades every material's alpha to 0 over
     /// <paramref name="seconds"/>, then ends the effect. Ignored when <see cref="OffFadeOut"/> is set.</summary>
     public void StartFadeOut(float seconds)
@@ -1363,9 +1380,11 @@ void fragment() {
     public void Restart(float delay)
     {
         if (lodCulled != null) { Array.Clear(lodCulled); lodLevel = 0; ApplyLod(); }   // a new CNifEffect: the walk runs afresh
-        bool wasFading = fade.Active;
+        bool wasFading = fade.Active || externalAlpha != 1f;
         t = 0; Finished = false; Delay = delay; ParticlesEmitted = 0; haveZg = false; haveAxes = false;
         fade.Reset();
+        externalAlpha = 1f;
+        externalAlphaDirty = false;
         bird?.Reset();
         worldX = new Vector3(1, 0, 0); worldZ = new Vector3(0, 0, 1);
         if (!shown) { z.Visible = true; shown = true; }
@@ -2343,6 +2362,8 @@ void fragment() {
             Animate(ms, t, false);
         }
 
+        bool alphaScaled = fade.Active || externalAlpha != 1f || externalAlphaDirty;
+        float alphaScale = fade.Scale * externalAlpha;
         long q2 = ProbeOn ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         foreach (var ps in systems)
         {
@@ -2350,11 +2371,11 @@ void fragment() {
             if (sm == null) { }                                       // a mesh-particle system: its clones are shaded (DrawClones)
             else
             {
-                if (sm.Ho != null) { if (sm.Def.Colors.Count > 0 || sm.Def.Alpha != null || fade.Active) HoShade(sm, t, false, false, fade.Scale); }
+                if (sm.Ho != null) { if (sm.Def.Colors.Count > 0 || sm.Def.Alpha != null || alphaScaled) HoShade(sm, t, false, false, alphaScale); }
                 else
                 {
                     if (sm.Def.Colors.Count > 0) Shade(sm, t, false, false);
-                    if (sm.Def.Alpha != null || fade.Active) { float a = (float)sm.Def.Opacity(t, false) * fade.Scale; if (a != sm.LastAlpha) sm.Mat.SetShaderParameter(FxParam.Alpha, sm.LastAlpha = a); }
+                    if (sm.Def.Alpha != null || alphaScaled) { float a = (float)sm.Def.Opacity(t, false) * alphaScale; if (a != sm.LastAlpha) sm.Mat.SetShaderParameter(FxParam.Alpha, sm.LastAlpha = a); }
                 }
                 if (sm.Def.Uv.Count > 0) AnimateUv(sm, t, false);
                 if (ps.SeqSystemUv is { Count: > 0 }) AnimateSeqSystemUv(ps);
@@ -2376,6 +2397,7 @@ void fragment() {
             Step(ps, dt, hide, camLocal, camRight, camUp);
         }
         if (ProbeOn) { long q3 = System.Diagnostics.Stopwatch.GetTimestamp(); seg[0] += q1 - q0; seg[1] += q2 - q1; seg[2] += q3 - q2; }
+        externalAlphaDirty = false;
     }
     /// <summary>
     /// A world-space system's particles stay where they are in the world when the effect moves (an attach type 1 part on a
@@ -2422,11 +2444,13 @@ void fragment() {
     void Animate(MeshState ms, float t, bool started)
     {
         var d = ms.Def;
-        if (ms.Ho != null) { if (d.Colors.Count > 0 || d.Alpha != null || fade.Active) HoShade(ms, t, started, false, fade.Scale); }
+        bool alphaScaled = fade.Active || externalAlpha != 1f || externalAlphaDirty;
+        float alphaScale = fade.Scale * externalAlpha;
+        if (ms.Ho != null) { if (d.Colors.Count > 0 || d.Alpha != null || alphaScaled) HoShade(ms, t, started, false, alphaScale); }
         else
         {
             if (d.Colors.Count > 0) Shade(ms, t, started, false);
-            if (d.Alpha != null || fade.Active) { float a = (float)d.Opacity(t, started) * fade.Scale; if (a != ms.LastAlpha) { ms.Mat.SetShaderParameter(FxParam.Alpha, ms.LastAlpha = a); ms.Glow?.SetShaderParameter(FxParam.Alpha, a); } }
+            if (d.Alpha != null || alphaScaled) { float a = (float)d.Opacity(t, started) * alphaScale; if (a != ms.LastAlpha) { ms.Mat.SetShaderParameter(FxParam.Alpha, ms.LastAlpha = a); ms.Glow?.SetShaderParameter(FxParam.Alpha, a); } }
         }
         if (d.Uv.Count > 0) AnimateUv(ms, t, started);
         if (ms.Morph != null) SetMorphWeights(ms, t, false);

@@ -1937,7 +1937,9 @@ public partial class HudScene : Node, IUiStageHost
             MessageBox = (t, tag) => MessageBoxQueue.ShowMessageBox(t, 0, null, tag),
             SystemSound = Ms2.Ui.UiSound.PlayName,
             ForcedQuit = () => { live.SendRequestQuitAndDisconnect(); live.ReturnToLoginScene(); },
-            MaintenanceExit = () => GD.Print("notice: the maintenance exit call is not ported"),   // FUN_140d86260()->vfunc_58(0x289, 0)
+            // FUN_140d86260()->vfunc_58(0x289, 0) is an empty no-op in both CClientPlatformBase::vfunc_58
+            // (ms2clientplatformbase.cpp:425) and CClientPlatformTencent::vfunc_58 (ms2clientplatformtencent.cpp:352).
+            MaintenanceExit = () => { },
         };
     }
 
@@ -2428,9 +2430,8 @@ public partial class HudScene : Node, IUiStageHost
     /// the toggle is not ported, so there is nothing to reset); m_b120 = 1 (a SetMode is deferred while it is set,
     /// uiservice.cpp:1375; no mode change is ported).</item>
     /// <item>UISceneGame::vfunc_56 (WorldUnLoadComplete, @0x141ac78f0, uiscenegame.cpp:300):
-    /// <see cref="WorldUnLoadComplete"/>, with the play scene's part. STILL-OPEN: the AS scene's WorldUnLoadComplete in the
-    /// UISceneEntity::vfunc_56 base call and, when the sub scene is not 0x620001d, SetSubSceneId(0x620001d) with UITalkManager::SendNpcTalkMode0 (:303-306), have no
-    /// counterpart; the NPC talk is likely covered by FieldContents.BeginMove's talk?.End().</item>
+    /// <see cref="WorldUnLoadComplete"/>, with the play scene's part and the non-0x620001d sub-scene reset +
+    /// UITalkManager::SendNpcTalkMode0 (:303-306).</item>
     /// </list>
     /// Then the new field's load complete runs vfunc_55 (<see cref="WorldLoadComplete"/>). The HUD's own hold on the old
     /// field (the own PC's name tag, HP bar and damage numbers, the minimap, the field facts) is dropped and found again in
@@ -2542,6 +2543,8 @@ public partial class HudScene : Node, IUiStageHost
         CloseClosableDialogs();
         UnloadFieldHudOverlays();
         massiveEvent?.FieldReloaded();      // FUN_141adad20 / FUN_141ada6f0: the pane's unload and reload, its root shown again
+        if (MovieLayerHost.Layers.ResetToField())
+            Ms2Godot.Net.LiveSession.Instance?.EndTalkMode0();   // UISceneGame::vfunc_56 (@0x141ac78f0, uiscenegame.cpp:303-306)
         if (screenMask != null) { screenMask.Host.Unload(); screenMaskLayer.QueueFree(); }
         screenMask = null; screenMaskLayer = null;
         if (systemText != null) { systemText.Host.Unload(); systemText.GetParent()?.RemoveChild(systemText); systemText.QueueFree(); }
@@ -6153,6 +6156,34 @@ public partial class HudScene : Node, IUiStageHost
         boxes.LearnSkill = learnSkill;
         Action<long> useFunctionItem = uid => inventory?.ConfirmUseFunctionItem(uid);
         boxes.UseFunctionItem = useFunctionItem;
+        Action<long, string, long> openCurrencyOverflowAsk = (uid, name, _) => inventory?.ShowCurrencyOverflowAsk(uid, name);
+        boxes.OpenCurrencyOverflowAsk = openCurrencyOverflowAsk;
+        Action saveDontAskFuncItem = () =>
+        {
+            GameOptions.Etc.LastCheckDontAskOpenBoxMessage = Ms2Godot.Net.LiveSession.Instance?.GameSession?.ServerTime
+                ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            GameOptions.SaveCharacterSettings();
+        };
+        Action saveDontAskCurrencyOverflow = () =>
+        {
+            GameOptions.Etc.LastCheckDontAskCurrencyOverflow = Ms2Godot.Net.LiveSession.Instance?.GameSession?.ServerTime
+                ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            GameOptions.SaveCharacterSettings();
+        };
+        boxes.SaveDontAskFuncItem = saveDontAskFuncItem;
+        boxes.SaveDontAskCurrencyOverflow = saveDontAskCurrencyOverflow;
+        Action itemLockConfirm = () => Ms2Godot.Net.LiveSession.Instance?.LockBook.Confirm();
+        boxes.ItemLockConfirm = itemLockConfirm;
+        Action bannerClose = () => microgame?.ToIdle();
+        Action<int, string> answerRps = (b, _) => microgame?.RequestBoxResult(b);
+        Action<int, uint, long> answerDance = (b, _, _) => microgame?.RequestBoxResult(b);
+        boxes.BannerClose = bannerClose;
+        boxes.AnswerRpsRequest = answerRps;
+        boxes.AnswerCoupleDanceRequest = answerDance;
+        Func<int, bool> featureEnabled = id => hudModel.IsFeatureEnabled(id);
+        Action<long> destroyDollItem = ConfirmDestroyDollItem;
+        boxes.FeatureEnabled = featureEnabled;
+        boxes.DestroyDollItem = destroyDollItem;
         // HandleChangeGuildNameButton: CheckGuildName (CommonString GetChecker), ShowSystemNotice, the item used with the name
         Func<long, string, bool> useGuildName = (uid, name) => inventory?.ConfirmGuildName(uid, name) ?? false;
         Func<string, string> checkGuildName = name => CommunityChecker().CheckGuildName(name, hudModel.Tables.GuildNameLengthMin,
@@ -6199,6 +6230,15 @@ public partial class HudScene : Node, IUiStageHost
             if (boxes.LearnEmotion == learnEmotion) boxes.LearnEmotion = null;
             if (boxes.SummonBindPet == summonBindPet) boxes.SummonBindPet = null;
             if (boxes.UseFunctionItem == useFunctionItem) boxes.UseFunctionItem = null;
+            if (boxes.OpenCurrencyOverflowAsk == openCurrencyOverflowAsk) boxes.OpenCurrencyOverflowAsk = null;
+            if (boxes.SaveDontAskFuncItem == saveDontAskFuncItem) boxes.SaveDontAskFuncItem = null;
+            if (boxes.SaveDontAskCurrencyOverflow == saveDontAskCurrencyOverflow) boxes.SaveDontAskCurrencyOverflow = null;
+            if (boxes.ItemLockConfirm == itemLockConfirm) boxes.ItemLockConfirm = null;
+            if (boxes.BannerClose == bannerClose) boxes.BannerClose = null;
+            if (boxes.AnswerRpsRequest == answerRps) boxes.AnswerRpsRequest = null;
+            if (boxes.AnswerCoupleDanceRequest == answerDance) boxes.AnswerCoupleDanceRequest = null;
+            if (boxes.FeatureEnabled == featureEnabled) boxes.FeatureEnabled = null;
+            if (boxes.DestroyDollItem == destroyDollItem) boxes.DestroyDollItem = null;
             if (boxes.RequestTradeAnswer == tradeAnswer) boxes.RequestTradeAnswer = null;
             if (boxes.TradeIn == tradeIn) boxes.TradeIn = null;
             if (boxes.UseStoreIn == storeIn) boxes.UseStoreIn = null;

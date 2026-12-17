@@ -11,9 +11,9 @@ namespace Ms2.Ui.Hud;
 /// runs even while the dialog is closed: the ctor's SetFlag(3, 1), uiservice.cpp:1927) then opens the dialog, or refreshes it when
 /// open. An enter button sends GlobalPortal 2 with the event and the button (<see cref="GlobalPortalEnter"/>). Mode 1 ends the
 /// event and closes the dialog. The ctor (@0x1412c2020) also sets SetTweenEnabled(1) and SetFlag(0, 1): an always-on dialog.
-/// STILL-OPEN: FUN_1412c3240 (:244), which remembers the shown event and param and closes the dialog (so the same notice does not
-/// open again), has no caller in the recovered code (it is reached through a pointer); it is not wired, so a notice sent again
-/// with the same event and param opens again.
+/// FUN_1412c3240 (@0x1412c3240, uiglobalportaldialog.cpp:244), which remembers the shown event and param and closes the
+/// dialog, is unreferenced dead code in the retail executable (zero code or data references outside its .pdata unwind entry),
+/// so it is intentionally not wired.
 /// </summary>
 public sealed class GlobalPortalController : UiController
 {

@@ -163,7 +163,7 @@ public sealed partial class DamageEffect : CanvasLayer
     public override void _Process(double delta)
     {
         if (node == null || !state.NeedsProcess) return;
-        state.Advance(delta * 1000);
+        state.Advance(GameClock.Real(delta) * 1000);                  // UIDamageEffect runs on real time, not GameTimeClock
         Show();
         FireAudioIfDue();
     }

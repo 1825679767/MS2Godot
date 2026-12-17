@@ -32,6 +32,11 @@ public partial class MessageBoxLayer : CanvasLayer
     public static event Action<long, string> RenameInvalidName;
     /// <summary>The forced rename box's cancel (FUN_1418f20d0).</summary>
     public static event Action RenameInvalidNameCancelled;
+    /// <summary>A forcelogin box outside character select (HandleForceloginButton @0x1419fb3c0, uimessagebox.cpp:1215-1220):
+    /// return to the login scene, or run UISceneLogin::FUN_141acf470 if already on it.</summary>
+    public static event Action ForceLoginReturn;
+    /// <summary>An unlockcash box's OK (HandleUnlockcashButton @0x1419fb8e0, uimessagebox.cpp:1313-1322): UICashShopDialog::FUN_1410356f0.</summary>
+    public static event Action UnlockCash;
 
     static readonly string[] ClientLanguages = { "KR", "JP", "EN", "CN", "FR", "DE", "PT", "ES" };
 
@@ -76,6 +81,8 @@ public partial class MessageBoxLayer : CanvasLayer
         controller.ShowBannerAdvertising = () => OpenBannerAdvertising();   // UIMessageBox::FUN_1419f8ec0 (uimessagebox.cpp:747)
         controller.HideBannerAdvertising = ReleaseBannerAdvertising;        // UIMessageBox::ResetAfterClose (uimessagebox.cpp:775)
         controller.GameExit += () => GameExit?.Invoke();
+        controller.ForceLoginReturn += () => ForceLoginReturn?.Invoke();
+        controller.UnlockCash = () => UnlockCash?.Invoke();
         controller.MaintenanceExit += () => MaintenanceExit?.Invoke();
         controller.AlreadyReconnect += () => AlreadyReconnect?.Invoke();
         controller.SceneId = () => Ms2Godot.Flow.GameFlow.CurrentSceneId;   // HandleStartbypassButton's scene test

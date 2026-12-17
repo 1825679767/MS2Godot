@@ -99,6 +99,7 @@ public partial class InteractDrawsCheck : Node
                      ("spawned chests", CheckSpawnedChests), ("outline of every interact kind", CheckOutlineEveryKind),
                      ("noOutline on interact actors and meshes", CheckInteractNoOutline),
                      ("outline skips effects", CheckOutlineSkipsEffects), ("spawned mesh and swap outline", CheckSpawnedMeshAndSwapOutline),
+                     ("outline mask shader (269)", CheckOutlineMaskShader),
                  })
         {
             try { check(); }
@@ -705,6 +706,7 @@ public partial class InteractDrawsCheck : Node
                 Player = () => pc.Visual,
                 PlacedNode = k => k == 1 ? placedRoot : null,
             };
+            AddChild(testDraws.Fader);
             testDraws.HighlightPlaced(1, true);
 
             static int OwnOutline(MeshInstance3D mi)
@@ -740,6 +742,20 @@ public partial class InteractDrawsCheck : Node
             if (mountOutlines != 0) fails.Add($"outline effects: Mount.Visual leaked {mountOutlines} outline copies under Player = () => pc.Visual");
             if (placedOutlines != 2) fails.Add($"outline effects: placed cube real meshes got {placedOutlines} outline copies, want 2");
             if (placedLeaked != 0) fails.Add($"outline effects: placed cube effect/shadow subtrees leaked {placedLeaked} outline copies");
+
+            // Item 269: gear/visual swap while highlight is active must rebuild player outline via RefreshPlayerOutline
+            var swapMesh = new MeshInstance3D { Name = "GearSwapMesh", Mesh = box };
+            visual.AddChild(swapMesh);
+            testDraws.RefreshPlayerOutline();
+            int afterSwap = CountOutlines(visual);
+            if (afterSwap != visualOutlines + 1)
+                fails.Add($"outline refresh (269): expected {visualOutlines + 1} player outlines after adding mesh and RefreshPlayerOutline, got {afterSwap}");
+            visual.RemoveChild(swapMesh);
+            swapMesh.Free();
+            testDraws.RefreshPlayerOutline();
+            int afterRemove = CountOutlines(visual);
+            if (afterRemove != visualOutlines)
+                fails.Add($"outline refresh (269): expected {visualOutlines} player outlines after removing mesh, got {afterRemove}");
 
             // also test passing pc directly (covering BlobShadow and Mount loopEffect even if root is Player) and a real mantle swoosh
             testDraws.HighlightPlaced(1, false);
@@ -890,6 +906,48 @@ public partial class InteractDrawsCheck : Node
         if (CountOutlines(ownlessB) <= 0 || !sDraws.Outline.Active)
             fails.Add($"ownless spawned mesh state 1: NodeB={CountOutlines(ownlessB)}, active={sDraws.Outline.Active}");
         sDraws.Highlight(ownless, false);
+        sDraws.Detach();
+
+        // Item 268 + M1: field-placed MS2InteractMesh PlayReactAni naming a 3rd asset URN (neither AssetA nor AssetB)
+        var thirdHost = new Host();
+        var thirdRoot = new Node3D { Name = "ReactAniThirdRoot" };
+        AddChild(thirdRoot);
+        var thirdDraws = new FieldInteractDraws(fb.InteractMeshDraws, null)
+        {
+            OutlineParent = thirdRoot,
+            Outline = OutlinePass.Attach(this, cam),
+        };
+        AddChild(thirdDraws.Fader);
+        thirdHost.Draws = thirdDraws;
+        var thirdLive = new LiveInteractObjects(thirdHost, InteractObjectTable.Shared(packs));
+        thirdLive.Attach(live.All.Where(x => x.Entity != null).Select(x => x.Entity).ToList());
+        thirdDraws.SpawnWith(fnpcs, thirdRoot, fb);
+        thirdDraws.Bind(thirdLive, null);
+        var targetMesh = thirdLive.All.FirstOrDefault(x => x.Entity != null && x.AssetType == 1);
+        if (targetMesh == null)
+        {
+            fails.Add("reactAni 3rd asset (268): no field-placed MS2InteractMesh on test field");
+        }
+        else
+        {
+            thirdLive.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeState, Name = targetMesh.Name, State = 0, Kind = targetMesh.Kind });
+            string thirdUrn = "urn:gamebryo-scenegraph:" + stems[0];
+            thirdDraws.ReactObjectAni(targetMesh, thirdUrn);
+            var reactNode = thirdRoot.GetNodeOrNull<Node3D>(targetMesh.Name + "_React");
+            if (reactNode == null || !reactNode.Visible)
+                fails.Add($"reactAni 3rd asset (268): expected visible {targetMesh.Name}_React node for {thirdUrn}");
+            thirdDraws.Highlight(targetMesh, true);
+            if (reactNode != null && CountOutlines(reactNode) <= 0)
+                fails.Add("reactAni 3rd asset (268): highlighted 3rd-asset mesh got 0 outline copies");
+            thirdLive.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeState, Name = targetMesh.Name, State = 0, Kind = targetMesh.Kind });
+            if (reactNode != null && reactNode.Visible)
+                fails.Add("reactAni 3rd asset (268): 3rd-asset node stayed visible after state reset");
+            thirdDraws.ReactObjectAni(targetMesh, thirdUrn);
+            thirdDraws.Detach();
+            if (reactNode != null && GodotObject.IsInstanceValid(reactNode) && !reactNode.IsQueuedForDeletion())
+                fails.Add("reactAni 3rd asset (268/M1): Detach() leaked 3rd-asset reactAniMesh node");
+        }
+        thirdRoot.QueueFree();
 
         // sweep 2: FieldProps interact mesh swap while highlighted (02000332_bf has ownProps; 02000312_bf has reactable twins)
         foreach (var (px, wantOwn, wantTwin) in new[] { ("02000332_bf", true, false), ("02000312_bf", false, true) })
@@ -960,6 +1018,288 @@ public partial class InteractDrawsCheck : Node
         GD.Print($"interact draws check: spawned mesh ({stems[0]} <-> {stems[1]}), FieldProps and actor swap outlines verified");
         sDraws.Detach();
         spawnRoot.QueueFree();
+    }
+
+    /// <summary>
+    /// Item 269 (MS2ForceColorMaterial, ms2forcecolormaterial.cpp:20-41, @0x142776f60): surfaces with alpha test,
+    /// morph targets or billboard facing get per-surface <c>outline_mask.gdshader</c> copies carrying their
+    /// parameters and force_color (green for targets, black for the local player), while plain opaque static
+    /// surfaces share the flat unshaded material.
+    /// </summary>
+    void CheckOutlineMaskShader()
+    {
+        var cam = new Camera3D();
+        AddChild(cam);
+        var root = new Node3D { Name = "OutlineMaskRoot" };
+        AddChild(root);
+        var playerRoot = new Node3D { Name = "OutlineMaskPlayer" };
+        AddChild(playerRoot);
+
+        var fieldShader = GD.Load<Shader>("res://shaders/field_lit.gdshader");
+        var dummyTex = ImageTexture.CreateFromImage(Image.CreateEmpty(2, 2, false, Image.Format.Rgba8));
+
+        var opaqueMat = new ShaderMaterial { Shader = fieldShader };
+        opaqueMat.SetShaderParameter(ShaderParam.AlphaTest, false);
+
+        var alphaMat = new ShaderMaterial { Shader = fieldShader };
+        alphaMat.SetShaderParameter(ShaderParam.AlphaTest, true);
+        alphaMat.SetShaderParameter(ShaderParam.AlphaRef, 0.42f);
+        alphaMat.SetShaderParameter(ShaderParam.AlphaClip, new Vector3(0f, 1f, 0f));
+        alphaMat.SetShaderParameter(ShaderParam.MatAlpha, 0.85f);
+        alphaMat.SetShaderParameter(ShaderParam.HasTex, true);
+        alphaMat.SetShaderParameter(ShaderParam.BaseTex, dummyTex);
+
+        var morphMat = new ShaderMaterial { Shader = fieldShader };
+        morphMat.SetShaderParameter(ShaderParam.MorphCount, 2);
+        morphMat.SetShaderParameter(ShaderParam.MorphClamp, true);
+        morphMat.SetShaderParameter(ShaderParam.MorphStatic, new Vector3(0.5f, 0.25f, 0f));
+
+        var bbMat = new ShaderMaterial { Shader = fieldShader };
+        bbMat.SetShaderParameter(ShaderParam.BbMode, 1);
+
+        // field_lit (has_vcolor + vcolor_amb_diff -> vc_source 1) and character_lit (vc_opacity -> vc_source 2)
+        var fieldVcMat = new ShaderMaterial { Shader = fieldShader };
+        fieldVcMat.SetShaderParameter(ShaderParam.AlphaTest, true);
+        fieldVcMat.SetShaderParameter(ShaderParam.HasVcolor, true);
+        fieldVcMat.SetShaderParameter(ShaderParam.VcolorAmbDiff, true);
+
+        var charBaseMat = (ShaderMaterial)builder.CharacterMaterial(new ModelMesh { MaterialAlpha = 1f });
+        var charVcMat = new ShaderMaterial { Shader = charBaseMat.Shader };
+        charVcMat.SetShaderParameter(ShaderParam.AlphaTest, true);
+        charVcMat.SetShaderParameter(ShaderParam.VcOpacity, true);
+
+        // BAKED_SKIN mesh owned by a BakedPlayer with non-zero CustomAabb
+        var bakedShader = ModelBuilder.BakedForm(charBaseMat.Shader);
+        var bakedMat = new ShaderMaterial { Shader = bakedShader };
+        bakedMat.SetShaderParameter(ShaderParam.BakeTex, dummyTex);
+        bakedMat.SetShaderParameter(ShaderParam.BakeLo, new Vector4(-10f, -10f, -10f, 0f));
+        bakedMat.SetShaderParameter(ShaderParam.BakeSpan, new Vector4(20f, 20f, 20f, 1f));
+        bakedMat.SetShaderParameter(ShaderParam.BakeWidth, 64);
+        bakedMat.SetShaderParameter(ShaderParam.BakeBlockRows, 16);
+
+        var plainBox = new BoxMesh();
+        plainBox.SurfaceSetMaterial(0, opaqueMat);
+        var plainMi = new MeshInstance3D { Name = "PlainMesh", Mesh = plainBox };
+        root.AddChild(plainMi);
+
+        // mixed 2-surface mesh: surface 0 plain opaque, surface 1 alpha-tested
+        var mixed = new ArrayMesh();
+        var boxArrays = plainBox.SurfaceGetArrays(0);
+        mixed.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, boxArrays);
+        mixed.SurfaceSetMaterial(0, opaqueMat);
+        mixed.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, boxArrays);
+        mixed.SurfaceSetMaterial(1, alphaMat);
+        var mixedMi = new MeshInstance3D { Name = "MixedMesh", Mesh = mixed };
+        root.AddChild(mixedMi);
+
+        var morphBox = new BoxMesh();
+        morphBox.SurfaceSetMaterial(0, morphMat);
+        var morphMi = new MeshInstance3D { Name = "MorphMesh", Mesh = morphBox };
+        root.AddChild(morphMi);
+
+        var bbBox = new BoxMesh();
+        bbBox.SurfaceSetMaterial(0, bbMat);
+        var bbMm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = bbBox, InstanceCount = 1 };
+        InstanceRows.SetTransform(bbMm, 0, Transform3D.Identity);
+        var bbMmi = new MultiMeshInstance3D { Name = "BillboardMmi", Multimesh = bbMm };
+        root.AddChild(bbMmi);
+
+        var cubeBox = new BoxMesh();
+        cubeBox.SurfaceSetMaterial(0, alphaMat);
+        var cubeMm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = cubeBox, InstanceCount = 1 };
+        InstanceRows.SetTransform(cubeMm, 0, Transform3D.Identity);
+
+        var playerBox = new BoxMesh();
+        playerBox.SurfaceSetMaterial(0, alphaMat);
+        var playerMi = new MeshInstance3D { Name = "PlayerAlphaMesh", Mesh = playerBox };
+        playerRoot.AddChild(playerMi);
+
+        var fieldVcBox = new BoxMesh();
+        fieldVcBox.SurfaceSetMaterial(0, fieldVcMat);
+        var fieldVcMi = new MeshInstance3D { Name = "FieldVcAlphaMesh", Mesh = fieldVcBox };
+        root.AddChild(fieldVcMi);
+
+        var charVcBox = new BoxMesh();
+        charVcBox.SurfaceSetMaterial(0, charVcMat);
+        var charVcMi = new MeshInstance3D { Name = "CharVcAlphaMesh", Mesh = charVcBox };
+        root.AddChild(charVcMi);
+
+        var bakedBox = new BoxMesh();
+        bakedBox.SurfaceSetMaterial(0, bakedMat);
+        var bakedAabb = new Aabb(new Vector3(-5f, -2f, -3f), new Vector3(10f, 12f, 8f));
+        var bakedMi = new MeshInstance3D { Name = "BakedSkinMesh", Mesh = bakedBox, CustomAabb = bakedAabb };
+        root.AddChild(bakedMi);
+        var bakedPlayer = new BakedPlayer(null, new[] { bakedMi.GetInstance() });
+        BakedPlayer.Owners.AddOrUpdate(bakedMi, bakedPlayer);
+
+        var cubeParent = new Node3D { Name = "OutlineMaskCubeParent" };
+        AddChild(cubeParent);
+
+        var maskDraws = new FieldInteractDraws(new Dictionary<FieldEntity, List<(MultiMesh Mm, int Index)>>(), null)
+        {
+            OutlineParent = cubeParent,
+            Outline = OutlinePass.Attach(this, cam),
+            Player = () => playerRoot,
+            PlacedNode = k => k == 1 ? root : null,
+            CubeDraws = k => k == 2 ? new[] { (cubeMm, 0, Transform3D.Identity) } : null,
+        };
+        AddChild(maskDraws.Fader);
+        maskDraws.HighlightPlaced(1, true);
+        maskDraws.HighlightCube(2, true);
+
+        static MeshInstance3D FirstOutlineChild(Node parent)
+        {
+            for (int i = 0, c = parent.GetChildCount(); i < c; i++)
+                if (parent.GetChild(i) is MeshInstance3D { Layers: OutlinePass.Bit } ch && !ch.IsQueuedForDeletion()) return ch;
+            return null;
+        }
+
+        // 1. Plain opaque surface reuses flat shared StandardMaterial3D
+        var plainCopy = FirstOutlineChild(plainMi);
+        if (plainCopy == null) fails.Add("outline mask (269): plain mesh got no outline copy");
+        else if (plainCopy.MaterialOverride is not StandardMaterial3D)
+            fails.Add($"outline mask (269): plain opaque mesh did not reuse flat StandardMaterial3D (got {plainCopy.MaterialOverride?.GetType().Name ?? "null"})");
+
+        // 2. Mixed 2-surface mesh: surface 0 shares flat StandardMaterial3D, surface 1 uses outline_mask.gdshader with alpha_test + base_tex
+        var mixedCopy = FirstOutlineChild(mixedMi);
+        if (mixedCopy == null) fails.Add("outline mask (269): mixed mesh got no outline copy");
+        else
+        {
+            if (mixedCopy.MaterialOverride != null)
+                fails.Add("outline mask (269): mixed alpha-test mesh kept blanket MaterialOverride instead of per-surface materials");
+            var s0 = mixedCopy.GetSurfaceOverrideMaterial(0);
+            if (plainCopy != null && !ReferenceEquals(s0, plainCopy.MaterialOverride))
+                fails.Add($"outline mask (269): opaque surface 0 did not share flat material (got {s0?.GetType().Name ?? "null"})");
+            if (mixedCopy.GetSurfaceOverrideMaterial(1) is not ShaderMaterial sm1
+                || sm1.Shader == null || !sm1.Shader.ResourcePath.EndsWith("outline_mask.gdshader", StringComparison.Ordinal))
+                fails.Add($"outline mask (269): alpha-tested surface 1 did not get outline_mask.gdshader (got {mixedCopy.GetSurfaceOverrideMaterial(1)?.GetType().Name ?? "null"})");
+            else
+            {
+                using var at = sm1.GetShaderParameter(ShaderParam.AlphaTest);
+                using var ar = sm1.GetShaderParameter(ShaderParam.AlphaRef);
+                using var ht = sm1.GetShaderParameter(ShaderParam.HasTex);
+                using var bt = sm1.GetShaderParameter(ShaderParam.BaseTex);
+                using var ma = sm1.GetShaderParameter(ShaderParam.MatAlpha);
+                using var fc = sm1.GetShaderParameter(ShaderParam.ForceColor);
+                if (!at.AsBool() || Mathf.Abs(ar.AsSingle() - 0.42f) > 1e-4f || !ht.AsBool()
+                    || !ReferenceEquals(bt.AsGodotObject(), dummyTex) || Mathf.Abs(ma.AsSingle() - 0.85f) > 1e-4f
+                    || fc.AsVector3().DistanceTo(new Vector3(0f, 1f, 0f)) > 1e-4f)
+                    fails.Add($"outline mask (269): alpha-tested surface 1 params mismatch (alpha_test={at}, ref={ar}, has_tex={ht}, mat_alpha={ma}, force_color={fc})");
+            }
+        }
+
+        // 3. Morph mesh uses outline_mask.gdshader carrying morph_count/morph_clamp/morph_static
+        var morphCopy = FirstOutlineChild(morphMi);
+        if (morphCopy?.GetSurfaceOverrideMaterial(0) is not ShaderMaterial smMorph
+            || smMorph.Shader == null || !smMorph.Shader.ResourcePath.EndsWith("outline_mask.gdshader", StringComparison.Ordinal))
+            fails.Add("outline mask (269): morph mesh did not get outline_mask.gdshader");
+        else
+        {
+            using var mc = smMorph.GetShaderParameter(ShaderParam.MorphCount);
+            using var mcl = smMorph.GetShaderParameter(ShaderParam.MorphClamp);
+            using var ms = smMorph.GetShaderParameter(ShaderParam.MorphStatic);
+            if (mc.AsInt32() != 2 || !mcl.AsBool() || ms.AsVector3().DistanceTo(new Vector3(0.5f, 0.25f, 0f)) > 1e-4f)
+                fails.Add($"outline mask (269): morph params mismatch (count={mc}, clamp={mcl}, static={ms})");
+        }
+
+        // 4. Billboard MultiMeshInstance3D uses outline_mask.gdshader carrying bb_mode
+        var bbCopy = FirstOutlineChild(bbMmi);
+        if (bbCopy?.GetSurfaceOverrideMaterial(0) is not ShaderMaterial smBb
+            || smBb.Shader == null || !smBb.Shader.ResourcePath.EndsWith("outline_mask.gdshader", StringComparison.Ordinal))
+            fails.Add("outline mask (269): billboard MultiMeshInstance3D did not get outline_mask.gdshader");
+        else
+        {
+            using var bm = smBb.GetShaderParameter(ShaderParam.BbMode);
+            if (bm.AsInt32() != 1) fails.Add($"outline mask (269): billboard bb_mode={bm}, want 1");
+        }
+
+        // 5. InstanceOutline MultiMesh path carries alpha_test + base_tex
+        var cubeCopy = FirstOutlineChild(cubeParent);
+        if (cubeCopy?.GetSurfaceOverrideMaterial(0) is not ShaderMaterial smCube
+            || smCube.Shader == null || !smCube.Shader.ResourcePath.EndsWith("outline_mask.gdshader", StringComparison.Ordinal))
+            fails.Add("outline mask (269): InstanceOutline alpha-tested MultiMesh did not get outline_mask.gdshader");
+        else
+        {
+            using var at = smCube.GetShaderParameter(ShaderParam.AlphaTest);
+            using var bt = smCube.GetShaderParameter(ShaderParam.BaseTex);
+            if (!at.AsBool() || !ReferenceEquals(bt.AsGodotObject(), dummyTex))
+                fails.Add($"outline mask (269): InstanceOutline alpha-test params mismatch (alpha_test={at})");
+        }
+
+        // 6. Local player alpha-tested mesh gets black force_color (0, 0, 0)
+        var playerCopy = FirstOutlineChild(playerMi);
+        if (playerCopy?.GetSurfaceOverrideMaterial(0) is not ShaderMaterial smPlayer
+            || smPlayer.Shader == null || !smPlayer.Shader.ResourcePath.EndsWith("outline_mask.gdshader", StringComparison.Ordinal))
+            fails.Add("outline mask (269): local player alpha-tested mesh did not get outline_mask.gdshader");
+        else
+        {
+            using var at = smPlayer.GetShaderParameter(ShaderParam.AlphaTest);
+            using var fc = smPlayer.GetShaderParameter(ShaderParam.ForceColor);
+            if (!at.AsBool() || fc.AsVector3().DistanceTo(Vector3.Zero) > 1e-4f)
+                fails.Add($"outline mask (269): local player mask params mismatch (alpha_test={at}, force_color={fc})");
+        }
+
+        // 7. Vertex-alpha opacity derives vc_source = 1 for field_lit and vc_source = 2 for character_lit
+        var fieldVcCopy = FirstOutlineChild(fieldVcMi);
+        if (fieldVcCopy?.GetSurfaceOverrideMaterial(0) is not ShaderMaterial smFieldVc
+            || smFieldVc.Shader == null || !smFieldVc.Shader.ResourcePath.EndsWith("outline_mask.gdshader", StringComparison.Ordinal))
+            fails.Add("outline mask (269): field_lit vertex-alpha mesh did not get outline_mask.gdshader");
+        else
+        {
+            using var vs = smFieldVc.GetShaderParameter(ShaderParam.VcSource);
+            using var vo = smFieldVc.GetShaderParameter(ShaderParam.VcOpacity);
+            if (vs.AsInt32() != 1 || !vo.AsBool())
+                fails.Add($"outline mask (269): field_lit vertex-alpha expected vc_source=1, vc_opacity=true, got vc_source={vs}, vc_opacity={vo}");
+        }
+
+        var charVcCopy = FirstOutlineChild(charVcMi);
+        if (charVcCopy?.GetSurfaceOverrideMaterial(0) is not ShaderMaterial smCharVc
+            || smCharVc.Shader == null || !smCharVc.Shader.ResourcePath.EndsWith("outline_mask.gdshader", StringComparison.Ordinal))
+            fails.Add("outline mask (269): character_lit vertex-alpha mesh did not get outline_mask.gdshader");
+        else
+        {
+            using var vs = smCharVc.GetShaderParameter(ShaderParam.VcSource);
+            using var vo = smCharVc.GetShaderParameter(ShaderParam.VcOpacity);
+            if (vs.AsInt32() != 2 || !vo.AsBool())
+                fails.Add($"outline mask (269): character_lit vertex-alpha expected vc_source=2, vc_opacity=true, got vc_source={vs}, vc_opacity={vo}");
+        }
+
+        // 8. BAKED_SKIN outline copy gets BAKED_SKIN shader form with bake_tex, CustomAabb, and BakedPlayer twin registration
+        var bakedCopy = FirstOutlineChild(bakedMi);
+        if (bakedCopy == null) fails.Add("outline mask (269): BAKED_SKIN mesh got no outline copy");
+        else
+        {
+            if (bakedCopy.CustomAabb.Position.DistanceTo(bakedAabb.Position) > 1e-4f
+                || bakedCopy.CustomAabb.Size.DistanceTo(bakedAabb.Size) > 1e-4f)
+                fails.Add($"outline mask (269): BAKED_SKIN copy CustomAabb={bakedCopy.CustomAabb}, want {bakedAabb}");
+            if (bakedCopy.GetSurfaceOverrideMaterial(0) is not ShaderMaterial smBaked
+                || smBaked.Shader == null || !smBaked.Shader.Code.Contains(ModelBuilder.BakedSkinDefine, StringComparison.Ordinal))
+                fails.Add("outline mask (269): BAKED_SKIN copy did not get BAKED_SKIN outline_mask shader");
+            else
+            {
+                using var bt = smBaked.GetShaderParameter(ShaderParam.BakeTex);
+                using var bw = smBaked.GetShaderParameter(ShaderParam.BakeWidth);
+                using var br = smBaked.GetShaderParameter(ShaderParam.BakeBlockRows);
+                using var fc = smBaked.GetShaderParameter(ShaderParam.ForceColor);
+                if (!ReferenceEquals(bt.AsGodotObject(), dummyTex) || bw.AsInt32() != 64 || br.AsInt32() != 16
+                    || fc.AsVector3().DistanceTo(new Vector3(0f, 1f, 0f)) > 1e-4f)
+                    fails.Add($"outline mask (269): BAKED_SKIN params mismatch (bake_width={bw}, bake_block_rows={br}, force_color={fc})");
+            }
+            if (bakedPlayer.TwinCount != 1)
+                fails.Add($"outline mask (269): BakedPlayer.TwinCount={bakedPlayer.TwinCount} while highlighted, want 1");
+        }
+
+        maskDraws.HighlightPlaced(1, false);
+        if (bakedPlayer.TwinCount != 0)
+            fails.Add($"outline mask (269): BakedPlayer.TwinCount={bakedPlayer.TwinCount} after unhighlight, want 0");
+        BakedPlayer.Owners.Remove(bakedMi);
+        maskDraws.HighlightCube(2, false);
+        maskDraws.Detach();
+        cubeParent.QueueFree();
+        playerRoot.QueueFree();
+        root.QueueFree();
+        cam.QueueFree();
+        GD.Print("interact draws check: outline mask shader (269) verified (opaque flat reuse, alpha-test, morph, billboard, InstanceOutline, black player mask, vc_source 1/2, BAKED_SKIN twin + CustomAabb)");
     }
 
     /// <summary>02000348_bf: an interact mesh hidden at the load, drawn once registered.</summary>

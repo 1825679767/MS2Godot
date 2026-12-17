@@ -351,8 +351,9 @@ public sealed partial class FieldBuilder
     /// breakable, vibrate or lift list, and the twin has no particles or effect. Its collision is <see cref="InteractColliders"/>.
     /// A reactable model that animates itself has its twin drawn by world/FieldProps instead (<see cref="ReactableElsewhere"/>);
     /// an entity whose own model does is drawn there too (<see cref="DrawnElsewhere"/>), beside a twin here.
-    /// STILL-OPEN: a reactable model played as an effect, or one whose entity's own model is (its draw could not be hidden for
-    /// it), has no twin (<see cref="ReactableNotDrawn"/>).
+    /// Data census: 0 of 2,649 reactable MS2InteractMesh entities across 1,927 KMS xblocks and 0 of 2,531 across 1,869 GMS2
+    /// xblocks carry the EffectMesh mixin required by <see cref="FieldEntity.PlaysAsEffect"/>, so <see cref="ReactableNotDrawn"/>
+    /// is 0 on every KMS and GMS2 map.
     /// </summary>
     public readonly Dictionary<FieldEntity, List<(MultiMesh Mm, int Index)>> InteractReactableDraws = new();
     /// <summary>

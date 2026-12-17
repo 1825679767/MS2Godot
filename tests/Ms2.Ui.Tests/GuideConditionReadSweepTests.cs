@@ -23,21 +23,8 @@ public class GuideConditionReadSweepTests
     /// (overridden too), the text field focus (InputBlock) and the application's focus.</summary>
     static readonly HashSet<string> BaseGives = new() { "Now", "ServerTime", "TextFocused", "AppActive" };
 
-    /// <summary>The reads the live world does not give yet, each with what it needs.</summary>
-    static readonly Dictionary<string, string> StillOpen = new()
-    {
-        ["CanObserveMode"] = "the party dialog's IsObserveModeAvailable: the observe mode is not ported",
-        // the flag's getter is Unk_GcNoPoint in the client
-        ["ChatEmoticonFlag"] = "the chat emoticon dialog's (0x4f80) flag: what the client reads is not recovered",
-        ["ConstructionCell"] = "PC::GetConstructionGuide is not ported (CubeCraft.ConfirmPlacement holds it as none too), so the craft's "
-            + "cell is never used; null is the client's answer without a guide",
-        ["EarliestSaleEnd"] = "the merat market's sale list is not ported",
-        ["GuildPvpSeason"] = "the guild PvP season test is not ported",      // FUN_1404c6160
-        ["InstrumentHasScore"] = "the instrument dialog (0x4eec) is not ported",
-        ["InstrumentTab"] = "the instrument dialog (0x4eec) is not ported",
-        ["MentoringPageShown"] = "the mentoring dialog (0x4f4b) is not ported",
-        ["PetSummoned"] = "the own summoned pet's uid is not kept",          // PCBase m_nUidB78, set by FUN_1416769a0
-    };
+    /// <summary>The reads the live world does not give yet, each with what it needs (empty: every read is wired).</summary>
+    static readonly Dictionary<string, string> StillOpen = new();
 
     sealed class RecordingWorld : GuideWorld
     {

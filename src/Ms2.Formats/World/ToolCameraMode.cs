@@ -34,8 +34,10 @@ public readonly record struct ToolCameraBound(float Radius, float CenterZ);
 /// the angles in radians with their plain sign (:98-104, :158-164), where the shown camera negates them (cameramode.cpp:339): with
 /// the rotation's x = 90, which this mode never changes, column 0 is the view direction in both and column 2 is the shown camera's
 /// right vector negated, so A moves to the left.</para>
-/// <para>STILL-OPEN: the position limiter of vfunc_3 (:231-250) runs only when the world has field property 0xb (m_90); that property
-/// is not applied here (FieldProperties.Applies) so the eye is never held in. vfunc_9 is skipped when input state 0xb
+/// <para>CToolCameraMode::vfunc_3 (@0x141853a40, :231-250): when <see cref="LimitToBounds"/> is set (m_90, field property 0xb
+/// PhotoStudio present on the world), each position write tests WorldService::FUN_141bd36f0 (worldservice_1.cpp:7072-7083)
+/// against <see cref="BoundsMin"/> and <see cref="BoundsMax"/> and reverts any axis outside the field bounds to the current
+/// eye coordinate. vfunc_9 is skipped when input state 0xb
 /// (FUN_14116d7a0(0xb), camera.cpp:1912-1915) is set: the mask is InputBlock's bits 1, 2 and 8 (loading screen, text field focus, typing
 /// game), <see cref="ToolCameraInput.InputHeld"/>, and the last move axes then stay. vfunc_8's Shift read (:139, IsKeyDown(0x2a, false, 0))
 /// is not behind that mask in the client, so Shift is read as pressed; the mouse delta the skipped vfunc_9 would also keep
@@ -78,6 +80,12 @@ public sealed class ToolCameraMode
     /// <summary>When &gt; 0, clamps <see cref="Position"/> within this radius (MS2 units) of the target each frame
     /// (Photo Mode bound; 0 keeps housing / photo studio free camera unbounded).</summary>
     public float MaxRadius;
+    /// <summary>m_90 (CToolCameraMode::vfunc_6, toolcameramode.cpp:82): true when the world carries field property 0xb
+    /// (PhotoStudio), enabling the field bounds position limiter in vfunc_3 (:231-248).</summary>
+    public bool LimitToBounds;
+    /// <summary>WorldService m_boundsMin / m_boundsMax (worldservice_1.cpp:7072-7083), MS2 axes, used when
+    /// <see cref="LimitToBounds"/> is true.</summary>
+    public Vector3 BoundsMin, BoundsMax;
     /// <summary>m_78: the move axes, x along the view direction and y along the matrix's column 2.</summary>
     public Vector2 Move;
     /// <summary>m_84: the first framing was done.</summary>
@@ -113,12 +121,26 @@ public sealed class ToolCameraMode
         Axis(Rotation, 0, out var forward);
         float back = n == 0 ? 600f : 200f;
         var pos = target - forward * back;
-        Position = ClampToRadius(pos, target, MaxRadius);
+        SetPosition(ClampToRadius(pos, target, MaxRadius));
         if (bound is not { } b) return;
         float height = MathF.Max(b.CenterZ - pos.Z, 0f);
-        if (n != 0) Position = ClampToRadius(pos - forward * b.Radius + new Vector3(0, 0, height), target, MaxRadius);
+        if (n != 0) SetPosition(ClampToRadius(pos - forward * b.Radius + new Vector3(0, 0, height), target, MaxRadius));
         FramePending = false;
     }
+
+    /// <summary>CToolCameraMode::vfunc_3 (@0x141853a40, toolcameramode.cpp:231-248) with WorldService::FUN_141bd36f0
+    /// (@0x141bd36f0, worldservice_1.cpp:7072-7083): reverts any axis outside [min, max] (x, y) or above max (z) back to
+    /// <paramref name="prev"/>. Zero allocation.</summary>
+    public static Vector3 ClampToBounds(Vector3 prev, Vector3 next, Vector3 min, Vector3 max)
+    {
+        if (next.X < min.X || !(next.X <= max.X)) next.X = prev.X;
+        if (next.Y < min.Y || !(next.Y <= max.Y)) next.Y = prev.Y;
+        if (!(next.Z <= max.Z)) next.Z = prev.Z;
+        return next;
+    }
+
+    void SetPosition(Vector3 next) =>
+        Position = LimitToBounds ? ClampToBounds(Position, next, BoundsMin, BoundsMax) : next;
 
     /// <summary>Clamps a configured Photo Mode radius into [<see cref="MinPhotoModeRadius"/>, <see cref="MaxPhotoModeRadius"/>],
     /// rejecting non-finite values (NaN, Infinity) back to <see cref="DefaultPhotoModeRadius"/>.</summary>
@@ -193,7 +215,7 @@ public sealed class ToolCameraMode
         if (FramePending) Frame(target, FrameN, bound);            // :133-135
         float dx = input.MouseX, dy = input.MouseY;
         if (input.LeftButton && input.RightButton)
-            Position.Z -= dy * 2f;
+            SetPosition(new Vector3(Position.X, Position.Y, Position.Z - dy * 2f));
         else if (!input.Shift && input.RightButton && (!MinimapEditFlag || MinimapEditRotation))
         {
             if (dx != 0f || dy != 0f)
@@ -206,7 +228,7 @@ public sealed class ToolCameraMode
         {
             Axis(Rotation, 0, out var right);
             Axis(Rotation, 2, out var forward);
-            Position += (right * move.X + forward * move.Y) * Speed * dt;
+            SetPosition(Position + (right * move.X + forward * move.Y) * Speed * dt);
         }
         if (MaxRadius > 0f) Position = ClampToRadius(Position, target, MaxRadius);
     }

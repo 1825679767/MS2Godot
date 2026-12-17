@@ -858,13 +858,53 @@ public sealed class MyCharacter {
     /// <summary>GetMeratBalance (unit_14092f420_accountsessionstate.cpp:570,643): the four wallet kinds summed; the red merat is apart.</summary>
     public long MeratBalance => MeratWallet[0] + MeratWallet[1] + MeratWallet[2] + MeratWallet[3];
 
+    /// <summary>The nine currency token globals (DAT_143ab28b0..DAT_143ab28f0): ServerEnter stores Wallet[5..13]
+    /// (scenestategame.cpp:2093-2101), then CurrencyToken (OnCurrencyToken @0x14171bd90, scenestategame.cpp:7101-7112)
+    /// updates types 3..6 and 9..13 in place.</summary>
+    public readonly long[] CurrencyTokens = new long[9];
+
     public void Apply(ServerEnter e) {
         if (e == null) return;
         Exp = e.Exp; RestExp = e.RestExp; Meso = e.Meso;
         System.Array.Clear(MeratWallet);
-        if (e.Wallet is { Length: >= 4 } w) System.Array.Copy(w, MeratWallet, 4);
+        System.Array.Clear(CurrencyTokens);
+        if (e.Wallet is { Length: >= 4 } w) {
+            System.Array.Copy(w, MeratWallet, 4);
+            if (w.Length > 5) System.Array.Copy(w, 5, CurrencyTokens, 0, Math.Min(CurrencyTokens.Length, w.Length - 5));
+        }
         Changed?.Invoke();
     }
+
+    /// <summary>CSceneStateGame::OnCurrencyToken (@0x14171bd90, scenestategame.cpp:7101-7112): updates the matching token global.</summary>
+    public void Apply(CurrencyTokenUpdate m) {
+        if (m == null) return;
+        switch (m.Type) {
+            case 3: CurrencyTokens[0] = m.Value; break;
+            case 4: CurrencyTokens[1] = m.Value; break;
+            case 5: CurrencyTokens[2] = m.Value; break;
+            case 6: CurrencyTokens[3] = m.Value; break;
+            case 9: CurrencyTokens[4] = m.Value; break;
+            case 10: CurrencyTokens[5] = m.Value; break;
+            case 11: CurrencyTokens[6] = m.Value; break;
+            case 12: CurrencyTokens[7] = m.Value; break;
+            case 13: CurrencyTokens[8] = m.Value; break;
+        }
+    }
+
+    /// <summary>CGuideConditionHasMoney::vfunc_3 (@0x1413ad020, unit_1413a9df0_2.cpp:229-256): currency balance by guide moneyType
+    /// (0 meso, 1 merat, 2 karma DAT_143ab28b8, 3 honor DAT_143ab28b0, 4 lu DAT_143ab28c0, 5..8 DAT_143ab28c8..DAT_143ab28e0).</summary>
+    public long GuideBalance(int moneyType) => moneyType switch {
+        0 => Meso,
+        1 => MeratBalance,
+        2 => CurrencyTokens[1],
+        3 => CurrencyTokens[0],
+        4 => CurrencyTokens[2],
+        5 => CurrencyTokens[3],
+        6 => CurrencyTokens[4],
+        7 => CurrencyTokens[5],
+        8 => CurrencyTokens[6],
+        _ => 0,
+    };
 
     /// <summary>OnMeret (scenestategame.cpp:7032): FUN_1409304d0 stores the four kinds. No Changed here: the HUD's currency feed
     /// is the one that raises the merat status event.</summary>

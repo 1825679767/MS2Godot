@@ -95,6 +95,23 @@ public partial class HudScene
         c.PlaceBesideInventory();
     }
 
+    /// <summary>UIMessageBox::HandleDestroyDollItemButton @0x1419fc140 (uimessagebox.cpp:1416-1447) + MyPC::FUN_14152efa0
+    /// (@0x14152efa0, mypc.cpp:4075-4091): verifies local player, current doll, and plot ownership, finds the worn item by
+    /// uid, sends FittingDoll mode 9, and plays GetDefaultUiMaterialSound at the local player.</summary>
+    void ConfirmDestroyDollItem(long itemUid)
+    {
+        var live = Ms2Godot.Net.LiveSession.Instance;
+        if (live?.Me?.User == null || fittingDoll == null || fittingDoll.DollId == 0) return;
+        if (live.CubeMap is not { Owner: not 0 } cm || !FittingDollStore.OwnsPlot(cm.Owner, live.Me.User.AccountId)) return;
+        if (live.FittingDolls.Get(fittingDoll.DollId) is not { } doll) return;
+        bool found = false;
+        foreach (var kv in doll.Worn)
+            if (kv.Value.Uid == itemUid) { found = true; break; }
+        if (!found) return;
+        live.SendFittingDoll(new FittingDollItemRequest(doll.InstanceId, itemUid));
+        PlayDestroySound();
+    }
+
     void BuildFittingDollBag(Ms2Godot.Net.LiveSession live, string bag, long dollId)
     {
         FreeFittingDollBag(bag);

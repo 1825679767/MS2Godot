@@ -26,9 +26,9 @@ namespace Ms2Godot.World;
 /// the entity's scene graph whatever draws it. The node ticks only while a fade runs.
 /// STILL-OPEN: the start gates read property 0xa0b6b179 (set while the entity is out of its instancing) and the
 /// instancing's hidden state (0x23f9860e, HardwareInstancingService); here a hide starts only on a shown mesh and a show
-/// only on a hidden one, so a show of a shown mesh does not fade it in again from 0. The shadow of a fading mesh stays as
-/// it was until the fade ends. The blend mode of a mesh with blending off whose NiAlphaProperty's destination is ONE
-/// (SetNodeAlpha only turns blending on) follows ModelBuilder.FadeMaterial's choice.
+/// only on a hidden one, so a show of a shown mesh does not fade it in again from 0. The blend mode of a mesh with
+/// blending off whose NiAlphaProperty's destination is ONE (SetNodeAlpha only turns blending on) follows
+/// ModelBuilder.FadeMaterial's choice.
 /// </summary>
 public sealed partial class TriggerFade : Node
 {
@@ -65,19 +65,24 @@ public sealed partial class TriggerFade : Node
     {
         public FieldBuilder.FadeDraw Draw; public MultiMeshInstance3D Node; public ShaderMaterial Mat; public ModelMesh Model;
         public MeshInstance3D Prop; public Material Was;
+        public GeometryInstance3D.ShadowCastingSetting WasShadow;
         /// <summary>The copy's transform as last written (one-instance copies are never read back).</summary>
         public Transform3D Xf;
         /// <summary><see cref="Was"/> is a camera fade's shell (world/FieldFade).</summary>
         public bool WasShell;
 
-        /// <summary>The fade's draw goes: the copy is freed, or the prop mesh's override is put back (unless replaced since).
+        /// <summary>The fade's draw goes: the copy is freed, or the prop mesh's override and shadow mode are put back (unless replaced since).
         /// A camera fade's shell goes back only while that fade still holds the mesh, which then takes it off itself; one
         /// it has let go meanwhile would stay on for good, so the mesh gets no override.</summary>
         public void Free()
         {
             if (Node != null) Node.QueueFree();
-            else if (GodotObject.IsInstanceValid(Prop) && Prop.MaterialOverride == Mat)
-                Prop.MaterialOverride = WasShell && !ModelBuilder.IsFadeShell(Was) ? null : Was;
+            else if (GodotObject.IsInstanceValid(Prop))
+            {
+                Prop.CastShadow = WasShadow;
+                if (Prop.MaterialOverride == Mat)
+                    Prop.MaterialOverride = WasShell && !ModelBuilder.IsFadeShell(Was) ? null : Was;
+            }
         }
     }
 
@@ -121,7 +126,11 @@ public sealed partial class TriggerFade : Node
             Switched?.Invoke(mm, i);
         }
         t.Props?.SetShown(t.PropEntity, show);
-        foreach (var fx in t.Attached) FieldEffects.Show(fx, show);
+        foreach (var fx in t.Attached)
+        {
+            if (fx is Net.EffectInstance ei && GodotObject.IsInstanceValid(ei)) ei.ExternalAlpha = show ? 1f : 0f;
+            FieldEffects.Show(fx, show);
+        }
         t.Batch?.Set(t.Copy, show);
         t.Shown = show;
     }
@@ -159,8 +168,7 @@ public sealed partial class TriggerFade : Node
             // a hide's start takes the entity out of its instancing (WorldService, worldservice_1.cpp:8377-8379); a show
             // puts it back only at its end (CEntityShower::vfunc_2, alphaanimation.cpp:640, through Switch)
             if (!show) t.Batch?.Set(t.Copy, false);
-            // STILL-OPEN: SetNodeAlpha runs over the whole scene graph, the attached nifs with it; here an attached effect
-            // shows at a show's start and goes at a hide's end, without the alpha
+            // SetNodeAlpha runs over the whole scene graph, attached effects included: show at fade start and ramp their ExternalAlpha
             if (show) foreach (var fx in t.Attached) FieldEffects.Show(fx, true);
         }
         else return false;
@@ -187,7 +195,7 @@ public sealed partial class TriggerFade : Node
     {
         var copy = CopyOf(id, mm, index);
         if (copy != null) { copy.Xf = xf; copy.Node.Multimesh.SetInstanceTransform(0, xf); }
-        InstanceRows.SetTransform(mm, index, t.Shown && copy == null ? xf : new Transform3D(Zero, xf.Origin));
+        InstanceRows.SetTransform(mm, index, t.Shown && !Fading(id) ? xf : new Transform3D(Zero, xf.Origin));
     }
 
     /// <summary>Where a running fade draws its copy of the instance (null: no fade copies it).</summary>
@@ -227,10 +235,14 @@ public sealed partial class TriggerFade : Node
             if (d.NotReceiving) node.SetInstanceShaderParameter(ReceiveParam, 0f);
             if (d.LightOff != 0) node.SetInstanceShaderParameter(LightOffParam, (float)d.LightOff);   // nor the lights its draw does not take (as FieldFade's copy)
             d.Parent.AddChild(node, forceReadableName: true);   // the name stays findable beside its siblings
-            InstanceRows.SetTransform(d.Mm, d.Index, new Transform3D(Zero, xf.Origin));
-            Switched?.Invoke(d.Mm, d.Index);
             var part = new Part { Draw = d, Node = node, Mat = mat, Model = d.Mesh, Xf = xf };
             run.Parts.Add(part);
+        }
+        // Drop both drawn and shadow-only instances from their MultiMeshes while fading so the fading mesh casts no shadow
+        foreach (var (mm, i, xf) in run.Target.All)
+        {
+            InstanceRows.SetTransform(mm, i, new Transform3D(Zero, xf.Origin));
+            Switched?.Invoke(mm, i);
         }
         if (run.Target.Props != null) BeginProp(run);
         SetAlpha(run);
@@ -252,7 +264,8 @@ public sealed partial class TriggerFade : Node
             mat.SetShaderParameter(ShaderParam.FadeVcSwap, false);
             // a camera fade's shell (world/FieldFade) goes back at the end only if that fade still holds the mesh (Part.Free)
             var was = pm.Node.MaterialOverride;
-            run.Parts.Add(new Part { Mat = mat, Model = pm.Mesh, Prop = pm.Node, Was = was, WasShell = ModelBuilder.IsFadeShell(was) });
+            run.Parts.Add(new Part { Mat = mat, Model = pm.Mesh, Prop = pm.Node, Was = was, WasShadow = pm.Node.CastShadow, WasShell = ModelBuilder.IsFadeShell(was) });
+            pm.Node.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
             pm.Node.MaterialOverride = mat;
         }
     }
@@ -260,6 +273,24 @@ public sealed partial class TriggerFade : Node
     static void SetAlpha(Run run)
     {
         foreach (var p in run.Parts) p.Mat.SetShaderParameter(ShaderParam.FadeAlpha, p.Model.MaterialAlpha * run.Alpha);
+        foreach (var fx in run.Target.Attached)
+            if (fx is Net.EffectInstance ei && GodotObject.IsInstanceValid(ei)) ei.ExternalAlpha = run.Alpha;
+    }
+
+    public override void _ExitTree()
+    {
+        foreach (var run in showers.Values) CleanupRun(run);
+        foreach (var run in hiders.Values) CleanupRun(run);
+        showers.Clear();
+        hiders.Clear();
+        SetProcess(false);
+    }
+
+    static void CleanupRun(Run run)
+    {
+        foreach (var p in run.Parts) p.Free();
+        foreach (var fx in run.Target.Attached)
+            if (fx is Net.EffectInstance ei && GodotObject.IsInstanceValid(ei)) ei.ExternalAlpha = 1f;
     }
 
     public override void _Process(double delta)

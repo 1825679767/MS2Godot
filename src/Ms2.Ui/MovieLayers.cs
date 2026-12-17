@@ -298,6 +298,21 @@ public sealed class MovieLayers
     /// talk (0x6200031) when one is entered, else one of the <see cref="OtherSubScene"/>s, else the field's 0x620001d.</summary>
     public int CurrentSubScene => InCutScene ? SubSceneId.CutScene : InTalk ? SubSceneId.Talk : OtherSubScene != 0 ? OtherSubScene : SubSceneId.Field;
 
+    /// <summary>UISceneGame::vfunc_56 (@0x141ac78f0, uiscenegame.cpp:303-306): when GetSubSceneId() != 0x620001d,
+    /// SetSubSceneId(0x620001d) resets the sub-scene back to the field and restores field layer visibility (and global
+    /// movie visibility when leaving UiHidden). Returns true when a non-field sub-scene was active so the caller also
+    /// invokes UITalkManager::SendNpcTalkMode0.</summary>
+    public bool ResetToField()
+    {
+        if (CurrentSubScene == SubSceneId.Field) return false;
+        if (OtherSubScene == SubSceneId.UiHidden) SetMoviesVisible(true);
+        InCutScene = false;
+        InTalk = false;
+        OtherSubScene = 0;
+        SetFieldLayersVisible(true);
+        return true;
+    }
+
     /// <summary>
     /// The field gives way to the cut scene (0x6200041): UISceneGamePlay::vfunc_49 (@0x141aca0d0, uiscenegame.cpp:1067-1080;
     /// FUN_141acc6c0 is true for this scene) hides the field's layers (FUN_141adb4c0(0), uiservice.cpp:~1807), then

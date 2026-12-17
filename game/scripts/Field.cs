@@ -952,6 +952,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         ls.RegistUgcAction.Highlight = d.HighlightBanner;   // RegistUgcAction::HighlightUgcEntity (actionkeyobject.cpp:1801-1806)
         ls.Liftables.HighlightSet = d.HighlightLift;   // CLiftableObject::SetHighlight (liftableobject.cpp:348-353)
         ls.FunctionCubeHighlight = d.HighlightPlaced;   // FunctionCubeAction::vfunc_1 / vfunc_3 (actionkeyobject.cpp:2054-2059, :2112-2116)
+        ls.OwnVisualRedressed = d.RefreshPlayerOutline;
     }
 
     /// <summary>The hooks <see cref="BindInteracts"/> set, when they are still this field's: a packet between fields (a pull
@@ -965,6 +966,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         ls.Liftables.HighlightSet = null;
         // the poll's highlighted cube was this field's: forgotten with no draw left to switch off
         ls.FunctionCubeHighlight = null;
+        ls.OwnVisualRedressed = null;
         ls.ClearFunctionCubePoll();
     }
 
@@ -1675,9 +1677,9 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     }
 
     /// <summary>ApplyEffect::SetFogEffect (@0x1409a46a0, applyeffect.cpp:625): the height fog's colour, upper and lower heights
-    /// and percentage, as the load sets ms2_hfog (<see cref="Ms2.Ui.FieldFog.HeightFogGlobal"/>); off is no height fog here
-    /// (density 0), as a mapxblock without one.
-    /// STILL-OPEN: the client's off sets the upper height to -10000 and keeps the rest; field_lit's blend has no such case.</summary>
+    /// and percentage, as the load sets ms2_hfog (<see cref="Ms2.Ui.FieldFog.HeightFogGlobal"/>); off clears density to 0
+    /// (matching CalculateHeightFog's upper=-10000 disable for all geometry above -10000, verified across all KMS/GMS2 maps
+    /// by TelescopeTests).</summary>
     public void SetFogEffect(bool on, uint color, float upper, float lower, float percentage)
     {
         serverHeightFog = loadedFog is not { } own || on != own.HeightFog || color != own.HeightFogColor || upper != own.HeightFogUpper
@@ -1948,7 +1950,13 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         {
             if (freeCameraPending) { freeCameraPending = false; freeCameraOn = true; }
             if (photoModePending) { photoModePending = false; photoModeOn = true; }
-            freeCamera = new ToolCameraMode { MaxRadius = inPhoto ? photoModeRadius : 0f };   // SetMode(6) makes a new CToolCameraMode each time (camera.cpp:2030-2031): it frames again
+            freeCamera = new ToolCameraMode
+            {
+                MaxRadius = inPhoto ? photoModeRadius : 0f,
+                LimitToBounds = Net.LiveSession.Instance?.FieldProperties.IsPhotoStudio == true,   // CToolCameraMode::vfunc_6 (toolcameramode.cpp:82, property 0xb)
+                BoundsMin = new System.Numerics.Vector3(player.BoundsMin.X, player.BoundsMin.Y, player.BoundsMin.Z),
+                BoundsMax = new System.Numerics.Vector3(player.BoundsMax.X, player.BoundsMax.Y, player.BoundsMax.Z),
+            };   // SetMode(6) makes a new CToolCameraMode each time (camera.cpp:2030-2031): it frames again
             var from = PoseOf(shownCam ?? camera.GlobalTransform);   // CCameraMode::vfunc_6 takes the previous mode's pose
             freeCamera.Enter(from.Position, from.Rotation, target, cam.HAngleDeg, bound);
             zoomInput = 0;
@@ -2444,7 +2452,11 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             cameraMoveShown = true;
             CameraMoves++;
         }
-        if (ended) MoveFovBack();
+        if (ended)
+        {
+            MoveFovBack();
+            if ((step & World.TriggerCamera.MoveStep.Detached) != 0) SetCameraTarget(null, snap: true);   // CameraMgr::FUN_140af1f70 (camera.cpp:2326): SetTarget(local player, 1)
+        }
     }
 
     /// <summary>

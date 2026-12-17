@@ -407,6 +407,22 @@ public sealed partial class InventoryController
         if (ToItem(e, Model.Tables.Items) is { } item) RequestUseItem(item, "");
     }
 
+    /// <summary>UIMessageBox::FUN_1419fc810 @0x1419fc810 (uimessagebox.cpp:1536-1558): when a use_function_item box has
+    /// arg 0 != 0, opens the type 0x1a currency overflow confirmation box (common string 0x2a7, tag "currency_overflow_ask",
+    /// button preset 2, checkbox 0x29e unchecked).</summary>
+    public void ShowCurrencyOverflowAsk(long uid, string currencyName)
+    {
+        if (Model == null || View?.FindByUid(uid) is not { } e) return;
+        if (ToItem(e, Model.Tables.Items) is not { } item) return;
+        string text = ClientFormat.Format(Model.Tables.Common(0x2a7) ?? "", currencyName ?? "");
+        var box = MessageBoxQueue.Create(0x1a, text, null, MessageBoxController.CurrencyOverflowAskTag);
+        box.ItemUid = item.Uid;
+        box.SetItemEntry(item, ItemName(item), 1, 0, -1, -1, 1, Model.Tables.Items.TextColor);
+        box.SetButtonPreset(2);
+        box.SetCheckbox0(MessageBoxData.Common(0x29e), false);
+        ShowBox(box);
+    }
+
     /// <summary>SelectItemBox @0x140d22430: the dialog of the item (nothing when it is open).</summary>
     internal bool SelectItemBox(Item item)
     {

@@ -4,6 +4,7 @@ using System.IO;
 using System.Reflection;
 using System.Linq;
 using Godot;
+using Ms2.Formats.Nif;
 using Ms2.Formats.Pack;
 using Ms2.Formats.World;
 using Ms2.Net.Packets;
@@ -184,6 +185,7 @@ public partial class TriggerFadeCheck : Node
                 case 1: HideEnd(); break;
                 case 2: ShowAndReverse(); break;
                 case 3: ReverseEnd(); break;
+                case 4: ShadowAndEffectFade(); break;
                 default: Done(); return;
             }
         }
@@ -246,10 +248,86 @@ public partial class TriggerFadeCheck : Node
         if (showLeft != 0 || shown != ids.Count) fails.Add($"show with fade 0: {showLeft} copies left, {shown} of {ids.Count} shown");
     }
 
+    /// <summary>Items 302/303 + M2/M3: shadow-only MultiMesh instance zeroed during fade and kept zeroed across Place(),
+    /// prop CastShadow set to Off during fade and restored on _ExitTree(), and attached EffectInstance.ExternalAlpha
+    /// ramped during fade and restored on Switch(), _ExitTree(), and Restart().</summary>
+    void ShadowAndEffectFade()
+    {
+        var packs = PackSet.Shared(Settings.DataDir);
+        var mb = new ModelBuilder(ModelBuilder.SharedSpec(Settings.NifXml), packs);
+        var tf = new TriggerFade();
+        AddChild(tf);
+
+        // 302 + M2: shadow-only MultiMesh instance in Target.All (not in Target.Draws) stays hidden during fade and across Place()
+        var shadowMm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = new BoxMesh(), InstanceCount = 1 };
+        InstanceRows.SetTransform(shadowMm, 0, Transform3D.Identity);
+
+        // Prop CastShadow Off during fade and restored on _ExitTree
+        var propEntity = new FieldEntity { Raw = new XEntity { Id = "fade_prop_check", Name = "fade_prop_check" } };
+        var propMesh = new MeshInstance3D { Name = "FadePropCheckMesh", CastShadow = GeometryInstance3D.ShadowCastingSetting.On };
+        var propMat = new ShaderMaterial { Shader = new Shader { Code = "shader_type spatial; void fragment() { ALBEDO = vec3(1.0); }" } };
+        var boxMesh = new BoxMesh();
+        boxMesh.SurfaceSetMaterial(0, propMat);
+        propMesh.Mesh = boxMesh;
+        AddChild(propMesh);
+        var fakeProps = new FieldProps(mb);
+        var meshesField = (Dictionary<FieldEntity, List<FieldProps.PropMesh>>)typeof(FieldProps).GetField("meshesOf", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(fakeProps);
+        meshesField[propEntity] = new List<FieldProps.PropMesh> { new(propMesh, new Ms2.Formats.Model.ModelMesh { MaterialAlpha = 1f }, null) };
+
+        // 303 + M2 + M3: attached EffectInstance ExternalAlpha ramped during fade, restored on _ExitTree/Switch/Restart
+        string fxNif = packs.List("Resource/Model/Effect").First(e => e.EndsWith(".nif", StringComparison.OrdinalIgnoreCase));
+        var fxScene = Ms2.Formats.Model.EffectScene.Load(NifFile.Load(mb.Spec, packs.Read("Resource/Model/Effect", fxNif)));
+        var ei = new Net.EffectInstance(fxScene, mb, 100f, 4) { Name = "TriggerFadeCheckFx" };
+        AddChild(ei);
+
+        var target = new TriggerFade.Target { Props = fakeProps, PropEntity = propEntity, Shown = true };
+        target.All.Add((shadowMm, 0, Transform3D.Identity));
+        target.Attached.Add(ei);
+
+        if (!tf.FadeEntity(9901, target, false, 1f)) fails.Add("302/303: FadeEntity did not start");
+        if (Mathf.Abs(InstanceRows.Transform(shadowMm, 0).Basis.Determinant()) > 1e-6f)
+            fails.Add("302: shadow-only MultiMesh instance was not zeroed at fade begin");
+        tf.Place(9901, target, shadowMm, 0, Transform3D.Identity);
+        if (Mathf.Abs(InstanceRows.Transform(shadowMm, 0).Basis.Determinant()) > 1e-6f)
+            fails.Add("302/M2: TriggerFade.Place restored shadow-only MultiMesh instance mid-fade");
+        if (propMesh.CastShadow != GeometryInstance3D.ShadowCastingSetting.Off)
+            fails.Add($"302: prop CastShadow was {propMesh.CastShadow} mid-fade (want Off)");
+
+        tf._Process(0.5);
+        if (Mathf.Abs(ei.ExternalAlpha - 0.5f) > 0.05f)
+            fails.Add($"303: attached EffectInstance ExternalAlpha was {ei.ExternalAlpha:0.###} at half fade (want ~0.5)");
+
+        // M2: removing TriggerFade mid-fade must restore prop CastShadow/MaterialOverride and EffectInstance.ExternalAlpha
+        RemoveChild(tf);
+        if (propMesh.CastShadow != GeometryInstance3D.ShadowCastingSetting.On)
+            fails.Add($"302/M2: prop CastShadow not restored on TriggerFade._ExitTree ({propMesh.CastShadow})");
+        if (propMesh.MaterialOverride != null)
+            fails.Add("302/M2: prop MaterialOverride not restored on TriggerFade._ExitTree");
+        if (Mathf.Abs(ei.ExternalAlpha - 1f) > 1e-4f)
+            fails.Add($"303/M2: attached EffectInstance ExternalAlpha not restored on TriggerFade._ExitTree ({ei.ExternalAlpha})");
+
+        // Switch restores ExternalAlpha on show/hide
+        TriggerFade.Switch(target, false);
+        if (Mathf.Abs(ei.ExternalAlpha) > 1e-4f) fails.Add($"303: Switch(false) left ExternalAlpha {ei.ExternalAlpha} (want 0)");
+        TriggerFade.Switch(target, true);
+        if (Mathf.Abs(ei.ExternalAlpha - 1f) > 1e-4f) fails.Add($"303: Switch(true) left ExternalAlpha {ei.ExternalAlpha} (want 1)");
+
+        // M3: EffectInstance.Restart resets externalAlpha across pooled reuse
+        ei.ExternalAlpha = 0.25f;
+        ei.Restart(0f);
+        if (Mathf.Abs(ei.ExternalAlpha - 1f) > 1e-4f)
+            fails.Add($"303/M3: EffectInstance.Restart left ExternalAlpha {ei.ExternalAlpha} (want 1)");
+
+        tf.Free();
+        ei.QueueFree();
+        propMesh.QueueFree();
+    }
+
     void Done()
     {
         if (frame < 0) return;
         frame = -1000;
+        if (fader != null && GodotObject.IsInstanceValid(fader) && !fader.IsInsideTree()) { fader.Free(); fader = null; }
         GD.Print($"trigger fade check: {(fails.Count == 0 ? "OK" : "FAIL\n  " + string.Join("\n  ", fails))}");
         GetTree().Quit(fails.Count == 0 ? 0 : 1);
     }

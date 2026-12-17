@@ -263,6 +263,14 @@ public partial class BossCameraCheck : Node
         c.SetMode(TriggerCamera.Target, true);
         Frames(c, 0.7f);
         if (c.ModeType != TriggerCamera.Target) fails.Add($"fly-by: mode {c.ModeType} after the end (want 2)");
+
+        // Item 299: fly-by transition INTO BossTarget (camera.cpp:2063-2095) must enter FlyBy and land in BossTarget
+        c.SetFlyBy(c.MakeFlyBy(0.5f, to), 1, 0.5f);
+        c.SetMode(TriggerCamera.BossTarget, true);
+        if (c.ModeType != TriggerCamera.FlyBy) fails.Add($"fly-by into BossTarget (299): mode {c.ModeType} (want 3)");
+        Frames(c, 0.6f);
+        if (c.ModeType != TriggerCamera.BossTarget || c.Boss == null)
+            fails.Add($"fly-by into BossTarget (299): landed mode {c.ModeType}, boss={(c.Boss != null)} (want 0x12, True)");
     }
 
     void NotBoss()

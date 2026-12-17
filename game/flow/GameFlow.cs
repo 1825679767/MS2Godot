@@ -50,7 +50,7 @@ public partial class GameFlow : Node
     string shotDir;
     bool boxScript;
     Action onSelectCharacter;
-    Action onGameExit, onAlreadyReconnect;
+    Action onGameExit, onForceLoginReturn, onAlreadyReconnect;
     Action<string, bool> onExternalBlock;
     Action onGameToLogin, onListReturned;
     Action<int> onLoginLost;
@@ -117,6 +117,20 @@ public partial class GameFlow : Node
         onGameExit = QuitNow;
         Ui.MessageBoxLayer.GameExit += onGameExit;
         Ui.MessageBoxLayer.MaintenanceExit += onGameExit;   // HandleMaintenanceExitButton: the same quit (uimessagebox.cpp:1515-1519)
+        // HandleForceloginButton (uimessagebox.cpp:1215-1220): switch to login scene, or run UISceneLogin::FUN_141acf470 if already there
+        onForceLoginReturn = () =>
+        {
+            if (Current == State.Login)
+            {
+                if (GetTree().CurrentScene is Ui.LoginScene { Controller: not null } ls)
+                {
+                    Ms2.Ui.LoginConnectFailure.Run(ls.DialogOpen ? ls.Controller.ShowConnectFailure : null, ls.Scene.FailConnect);
+                    ls.ServerList?.FailConnect();
+                }
+            }
+            else Go(State.Login);
+        };
+        Ui.MessageBoxLayer.ForceLoginReturn += onForceLoginReturn;
         // HandleAlreadyReconnectButton: ConnectToConfiguredServer, and the login server's RequestLogin gets the login again
         onAlreadyReconnect = () =>
         {
@@ -260,6 +274,7 @@ public partial class GameFlow : Node
         Net.LiveSession.ClearServer();
         if (onSelectCharacter != null) { Ui.HudScene.SystemMenuSelectCharacter -= onSelectCharacter; onSelectCharacter = null; }
         if (onGameExit != null) { Ui.MessageBoxLayer.GameExit -= onGameExit; Ui.MessageBoxLayer.MaintenanceExit -= onGameExit; onGameExit = null; }
+        if (onForceLoginReturn != null) { Ui.MessageBoxLayer.ForceLoginReturn -= onForceLoginReturn; onForceLoginReturn = null; }
         if (onAlreadyReconnect != null) { Ui.MessageBoxLayer.AlreadyReconnect -= onAlreadyReconnect; onAlreadyReconnect = null; }
         if (onExternalBlock != null) { Ui.MessageBoxLayer.ExternalBlock -= onExternalBlock; onExternalBlock = null; }
         if (onRename != null) { Ui.MessageBoxLayer.RenameInvalidName -= onRename; onRename = null; }

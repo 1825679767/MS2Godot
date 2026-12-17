@@ -101,6 +101,41 @@ public partial class TimeScaleExitCheck : Node
         ulong t0 = Time.GetTicksMsec();
         while (Time.GetTicksMsec() - t0 < 300) await ToSignal(tree, SceneTree.SignalName.ProcessFrame);
         Check(box.Modulate.A == 0f, $"the eased tween under scale 0 reached alpha {box.Modulate.A} after 0.3 s");
+
+        // Item 180: PlayerHpBar, DamageEffect, and DamageText _Process advance on GameClock.Real(delta) under scale 0
+        double scaledHalfSec = 0.5 * GameClock.MinEngineScale;
+        var hpBar = new Ms2Godot.Ui.PlayerHpBar { OptionOverride = () => true };
+        AddChild(hpBar);
+        hpBar.Spawn(50, 100);
+        hpBar.Stat(100, 100);
+        hpBar.State.RestartTimer();
+        double timerBefore = hpBar.State.TimerLeft;
+        hpBar._Process(scaledHalfSec);
+        Check(timerBefore - hpBar.State.TimerLeft > 400.0, $"PlayerHpBar timer advanced {timerBefore - hpBar.State.TimerLeft:0.###} ms under scale 0 (want ~500 ms)");
+        RemoveChild(hpBar);
+        hpBar.Free();
+
+        var dmgFx = new Ms2Godot.Ui.DamageEffect();
+        var dummyClip = new Ms2Godot.Ui.MovieClipNode(null, null, null, null, 1, 1);
+        typeof(Ms2Godot.Ui.DamageEffect).GetField("node", Private).SetValue(dmgFx, dummyClip);
+        var dmgFxState = (Ms2.Ui.Hud.DamageEffectState)typeof(Ms2Godot.Ui.DamageEffect).GetField("state", Private).GetValue(dmgFx);
+        dmgFxState.Init(30f, 100);
+        dmgFxState.Hp(10, 100);
+        dmgFx._Process(scaledHalfSec);
+        Check(dmgFxState.Alpha > 0.25, $"DamageEffect alpha {dmgFxState.Alpha:0.###} after 0.5s real under scale 0 (want > 0.25)");
+        dummyClip.Free();
+        dmgFx.Free();
+
+        var dmgText = new Ms2Godot.Ui.DamageText();
+        var dummyMovie = System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Ms2Godot.Ui.UiMovie));
+        typeof(Ms2Godot.Ui.DamageText).GetField("movie", Private).SetValue(dmgText, dummyMovie);
+        AddChild(dmgText);
+        dmgText._Process(scaledHalfSec);
+        double dtClock = (double)typeof(Ms2Godot.Ui.DamageText).GetField("clock", Private).GetValue(dmgText);
+        Check(dtClock > 400.0, $"DamageText clock {dtClock:0.###} ms after 0.5s real under scale 0 (want ~500 ms)");
+        RemoveChild(dmgText);
+        dmgText.Free();
+
         GameClock.SetScale(1);
 
         GD.Print($"time scale exit: {(fails.Count == 0 ? "ok" : "FAIL " + string.Join("; ", fails))}");

@@ -193,6 +193,13 @@ public partial class TriggerCameraCheck : Node
         c.Update(0.2f);
         c.Update(0.01f);
         Mode("reset during a fly-by, after it", c, TriggerCamera.Target);
+
+        // Item 276: ResetCamera calls CameraMgr::FUN_140aed1c0 (ForgetSetting) to drop any remembered camera setting
+        c.Effects.Remember();
+        if (!c.Effects.Remembered) fails.Add("reset 276: setup did not mark remembered setting");
+        t.ResetCamera(0f);
+        if (c.Effects.Remembered) fails.Add("reset 276: ResetCamera left remembered setting set (ForgetSetting missing)");
+
         notes.Add($"8014 half fov {half}, landed {landed.Fov}");
 
         Eased();

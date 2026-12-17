@@ -11,7 +11,7 @@ namespace Ms2Godot.Tests;
 /// Headless check (res://tests/local_camera.tscn) of the local camera mode (0x10) through <see cref="TriggerCamera"/> over
 /// a field's local camera setups and its trigger boxes (<see cref="FieldTriggers.Contains"/>):
 /// - 52000066: the LocalCamera packet of id 700 enters its Operate 2 setup from the follow mode and ends at the setup's
-///   view; an unknown id or id 0 does nothing; from the lock mode the enter does nothing (STILL-OPEN in TriggerCamera);
+///   view; an unknown id or id 0 does nothing; re-entering LocalTarget without StartLocal runs SetMode;
 ///   the leave goes back to the follow mode, which takes the local mode's shown camera (vfunc_7) and is placed again at
 ///   its own kept distance (FUN_14183cc80(1) then SetTarget(player, 1)). Turning the local cameras off moves the camera
 ///   back and sets the follow mode pending, which the next Update sets.
@@ -204,14 +204,17 @@ public partial class LocalCameraCheck : Node
             fails.Add($"700 npc cut SetMode: FadeOthers not restored (count={fades.Count})");
         if (camOff.Count < 2 || camOff[^1]) fails.Add("700 npc cut SetMode: SetCameraOffOwnPlayer(false) not called");
 
-        // Cut via timed FieldTriggers.ResetCamera(0.5f) must not wedge on flyBy guard and must restore NPC target/fades
+        // Cut via timed FieldTriggers.ResetCamera(0.5f) flies back to Target (triggerservice.cpp:861-880, camera.cpp:2005-2095)
+        // and immediately restores NPC target/fades before landing in Target after 0.5s
         fades.Clear(); camOff.Clear();
         c.EnterLocal(700, 42, true);
         p.Triggers.ResetCamera(0.5f);
-        Mode("700 npc cut timed ResetCamera", c, TriggerCamera.Target);
+        Mode("700 npc cut timed ResetCamera fly-by", c, TriggerCamera.FlyBy);
         if (c.HasNpcTarget || c.NpcTargetId != 0) fails.Add("700 npc cut timed ResetCamera: HasNpcTarget/NpcTargetId leaked");
         if (fades.Count != 2 || fades[1].Enter || fades[1].SkipId != 42)
             fails.Add($"700 npc cut timed ResetCamera: FadeOthers not restored (count={fades.Count})");
+        Frames(c, 0.55f);
+        Mode("700 npc cut timed ResetCamera landed", c, TriggerCamera.Target);
 
         // Re-entry with objectId 0 must clear prior NPC target and restore fades
         fades.Clear(); camOff.Clear();
@@ -221,6 +224,19 @@ public partial class LocalCameraCheck : Node
         if (c.HasNpcTarget || c.NpcTargetId != 0) fails.Add("700 npc re-enter 0: prior NPC target leaked");
         if (fades.Count != 2 || fades[1].Enter || fades[1].SkipId != 42)
             fails.Add($"700 npc re-enter 0: prior FadeOthers not restored (count={fades.Count})");
+        c.SetMode(TriggerCamera.Target, false);
+
+        // Item 300: SetMode(LocalTarget, true) while already in LocalTarget (without StartLocal) must not early-return
+        c.EnterLocal(700, 0, true);
+        f.Taken = null;
+        c.SetMode(TriggerCamera.LocalTarget, true);
+        Mode("300 re-enter LocalTarget direct", c, TriggerCamera.LocalTarget);
+        if (f.Taken == null) fails.Add("300 re-enter LocalTarget direct: SetMode early-returned without handing shown camera to follow");
+        c.SetFlyBy(c.MakeFlyBy(0.2f, c.Current), 1, 0.2f);
+        c.SetMode(TriggerCamera.LocalTarget, true);
+        Mode("300 re-enter LocalTarget fly-by", c, TriggerCamera.FlyBy);
+        Frames(c, 0.25f);
+        Mode("300 re-enter LocalTarget fly-by landed", c, TriggerCamera.LocalTarget);
         c.SetMode(TriggerCamera.Target, false);
 
         // Self-abort (LocalCamerasOn = false) must clear NPC target and restore fades when returning to Target

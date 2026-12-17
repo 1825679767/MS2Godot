@@ -626,16 +626,17 @@ public sealed class FieldTriggers
     }
 
     /// <summary>
-    /// CTriggerService::FUN_141863460 (@0x141863460, triggerservice.cpp:859-883), the camera reset (OnCameraInterpolation,
-    /// :508-512): the camera step queue is cleared, then the camera goes back to the follow mode, flying (kind 1) for
-    /// <paramref name="seconds"/> when it is not 0, from whatever mode is current. A trigger's camera paths sent without
-    /// their end (returnView 0) leave the lock mode on until this comes.
-    /// STILL-OPEN: FUN_140aed1c0 (m_248, the remembered setting).
+    /// CTriggerService::FUN_141863460 (@0x141863460, triggerservice.cpp:859-881), the camera reset (OnCameraInterpolation,
+    /// :508-512): the camera step queue is cleared, the remembered setting is forgotten (CameraMgr::FUN_140aed1c0, m_248 = 0),
+    /// and the camera goes back to the follow mode, flying (kind 1) for <paramref name="seconds"/> when it is not 0, from
+    /// whatever mode is current. A trigger's camera paths sent without their end (returnView 0) leave the lock mode on until
+    /// this comes.
     /// </summary>
     public void ResetCamera(float seconds)
     {
         cameraSteps.Clear();
         if (camera == null) return;
+        camera.ForgetSetting();   // CameraMgr::FUN_140aed1c0 (@0x140aed1c0, triggerservice.cpp:879)
         FlyToFollow(seconds, 1);
     }
 
@@ -644,7 +645,7 @@ public sealed class FieldTriggers
     /// mode's position (SetMode(2, 1)); else at once (SetMode(2, 0)).</summary>
     void FlyToFollow(float dur, int kind)
     {
-        if (dur != 0f && camera.ModeType != TriggerCamera.LocalTarget)
+        if (dur != 0f)
         {
             var from = camera.Current;
             from.Ortho = false;

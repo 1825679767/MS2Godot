@@ -18,14 +18,29 @@ public partial class HudScene : Ms2Godot.Net.IGuideHudState
     public int? InventoryTab =>
         inventory != null && inventoryMovie != null && !inventory.IsClosed ? inventory.SelectedTab : null;
 
+    /// <summary>CGuideConditionCanObserveMode::vfunc_3 (unit_1413a9df0.cpp:404-410): UIPartyDialog::IsObserveModeAvailable.</summary>
+    public bool? CanObserveMode => party?.IsObserveModeAvailable();
+
+    /// <summary>CGuideConditionChatEmoticon::vfunc_3 (unit_1413a9df0_2.cpp:993-996): UIChatEmoticonDialog +0x178 non-empty.</summary>
+    public bool? ChatEmoticonFlag => chatEmoticon?.HasNewGroups;
+
     /// <summary>GetUIDialog&lt;UIMasteryDialog&gt;(0x4f1e): the controller, built with the HUD; its getter answers -1 without the movie.</summary>
     public int? MasteryMainTab => mastery?.MainTabIndex();
     public int? MasterySubTab => mastery?.SubTabIndex();
 
+    /// <summary>CGuideConditionMentoringPage::vfunc_3 (unit_1413a9df0_2.cpp:726-741): UIMentoringDialog (0x4f4b) open, visible and showing page.</summary>
+    public bool MentoringPageShown(string page) =>
+        MentoringOpen && mentoring.EntityShown && string.Equals(mentoring.Page, page, StringComparison.Ordinal);
+
+    /// <summary>CGuideConditionPlayInstrumentHasSelectItem / TabIndex (unit_1413a9df0_2.cpp:614-641): UIPlayInstrumentDialog (0x4eec).</summary>
+    public bool? InstrumentHasScore => instrumentDialog?.HasAnyScore;
+    public int? InstrumentTab => instrumentDialog?.SelectedTabIndex;
+
     /// <summary>FindGameMenuDialog(0x4e28) (unit_1413a9df0_2.cpp:521): the HUD's game menu, an always-on dialog.</summary>
     public bool? MenuExpanded(string name) => gameMenu?.IsMenuExpanded(name);
 
-    /// <summary>CItemData's type and HasCubeTextureMesh, as the inventory's arrows read them (<see cref="GuideInventoryOf"/>).</summary>
+    /// <summary>CItemData's record, type and HasCubeTextureMesh, as the guide's equip and inventory checks read them.</summary>
+    public Ms2.Ui.Items.ItemData GuideItemData(int itemId) => hudModel?.Tables.Items.Get(itemId);
     public int ItemType(int itemId) => hudModel?.Tables.Items.Get(itemId)?.Type ?? 0;
     public bool ItemHasCubeTextureMesh(int itemId) => hudModel?.Tables.Items.Get(itemId)?.HasCubeTextureMesh ?? false;
     public string ItemFunctionScripted(int itemId) => hudModel?.Tables.Items.Get(itemId)?.FunctionName ?? "";

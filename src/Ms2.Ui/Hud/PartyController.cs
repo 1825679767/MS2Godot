@@ -351,6 +351,17 @@ public sealed class PartyController : UiController
         return null;
     }
 
+    /// <summary>UIPartyDialog::IsObserveModeAvailable (@0x141a75820, uipartydialog.cpp:520-535): true when the party dialog
+    /// movie is loaded, the local player is dead in a globalSplit field, and the movie's isCanObserveMode() returns true.</summary>
+    public bool IsObserveModeAvailable()
+    {
+        if (Host?.Entity == null) return false;
+        if (!LocalPlayerDead()) return false;
+        if (Field == null || !Field.GlobalSplit) return false;
+        var ret = Host.Invoke(Host.Entity, "isCanObserveMode");
+        return ret is bool b && b;
+    }
+
     /// <summary>ASPartyVotePage::OnInit @0x141a73a70 (:310) on m_partyVote: the page hidden, its yes / no buttons' clicks.</summary>
     void VotePageInit()
     {

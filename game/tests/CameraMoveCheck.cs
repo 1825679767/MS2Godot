@@ -440,6 +440,17 @@ public partial class CameraMoveCheck : Node
         yield return 0;
         Check(Mathf.Abs(camera.Fov - fov0) < 0.01f, $"after the shake's stop the fov is {camera.Fov}, the field's {fov0}");
 
+        // Item 297: detaching moveParent mid-path ends MoveFrame with MoveStep.Detached so Field snaps camera back to player (camera.cpp:2326)
+        var detachParent = new Node3D { Name = "DetachMoveParent" };
+        field.AddChild(detachParent);
+        Check(tc.StartMove(front, 0f, path, detachParent), "297: path starts on temporary parent");
+        field.RemoveChild(detachParent);
+        var detachStep = tc.MoveFrame(0.016f, out _, out _);
+        Check((detachStep & (TriggerCamera.MoveStep.Ended | TriggerCamera.MoveStep.Detached)) == (TriggerCamera.MoveStep.Ended | TriggerCamera.MoveStep.Detached),
+            $"297: detached parent returned {detachStep} (want Ended | Detached)");
+        Check(!tc.MoveOn, "297: detached parent ended the running path");
+        detachParent.Free();
+
         // leaving the field ends a running path (FUN_140aead90)
         Check(tc.StartMove(front, 0f, path, model), "the front path starts before the field is left");
         for (int i = 0; i < 5; i++) yield return 0;

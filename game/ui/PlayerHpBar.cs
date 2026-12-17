@@ -122,11 +122,12 @@ public sealed partial class PlayerHpBar : CanvasLayer
     public override void _Process(double delta)
     {
         if (!state.Active) return;                                    // UIHudEntity::vfunc_15 (uihudentity.cpp:375): skip when m_4c == 0
+        double real = GameClock.Real(delta);                          // UIHpBar runs on real time (GetTickCountMs2), not GameTimeClock
         bool optionOn = OptionEnabled;
-        if (!optionOn) { state.ShouldDraw(delta, false); clip?.Hide(); return; }
+        if (!optionOn) { state.ShouldDraw(real, false); clip?.Hide(); return; }
         var ride = tag?.Ride;
         bool hasPoint = HasPvpPoint != null && HasPvpPoint();
-        if (!state.ShouldDraw(delta, optionOn, ride is { NameTagHide: true }, hasPoint,
+        if (!state.ShouldDraw(real, optionOn, ride is { NameTagHide: true }, hasPoint,
                 tag?.BuffHidden == true, tag?.BarCulled == true, tag?.InObserver == true))
         {
             clip?.Hide();
