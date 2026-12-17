@@ -293,14 +293,14 @@ public static class InventoryCount
         {
             if (data.IsScoreItem)
             {
-                bool empty = data.CustomNote && e.HasMusic && e.MusicWriter.Length == 0;                 // FUN_140525730 (item.cpp:813)
+                bool empty = data.CustomNote && e.HasMusic && string.IsNullOrEmpty(e.MusicWriter);        // FUN_140525730 (item.cpp:813)
                 if (!empty && e.RemainUses < 1) return false;                                            // FUN_140527340 (item.cpp:371)
                 if (data.CustomNote && (!e.HasMusic || e.MusicState > 1)) return false;                  // FUN_140525680 / m_n38 (item.cpp:1731-1733)
             }
             if (data.PCBang || data.Vip || data.Wedding) return false;                                   // pc.cpp:4689-4693 (no PC state -> all off)
         }
-        if (e.Transfer.HasBinding && e.Transfer.BindingId != 0 && e.Transfer.BindingId != characterId)
-            return false;                                                                                // FUN_1406343b0
+        if (e.Transfer is { HasBinding: true } t && t.BindingId != characterId)
+            return false;                                                                                // FUN_1406343b0 / FUN_140634790
         if (e.Socket != null)
             foreach (var g in e.Socket.Gems)
                 if (g != null && g.HasBind && g.BindCharacterId != 0 && g.BindCharacterId != characterId)

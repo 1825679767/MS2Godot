@@ -182,7 +182,7 @@ public static class PcItemUse
         if (expired && !data.IsPetItem && !data.HasMaidId) return false;
         if (data.IsScoreItem)
         {
-            bool empty = data.CustomNote && item.HasMusic && item.MusicWriter.Length == 0;   // FUN_140525730 (item.cpp:813)
+            bool empty = data.CustomNote && item.HasMusic && string.IsNullOrEmpty(item.MusicWriter);   // FUN_140525730 (item.cpp:813)
             if (!empty && item.RemainUses < 1) return false;                                 // FUN_140527340 (item.cpp:371)
             if (data.CustomNote && (!item.HasMusic || item.MusicState > 1)) return false;    // FUN_140525680 / m_n38 (item.cpp:1731-1733)
         }

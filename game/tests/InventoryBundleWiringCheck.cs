@@ -367,8 +367,10 @@ public partial class InventoryBundleWiringDriver : Node
         }
         if (weapon != null)
         {
+            bool codiFeature = model.IsFeatureEnabled(0x8e);
             session.Me.CodiStart = 0; session.Me.CodiEnd = 0;
-            Check(!session.CanUseOwnItem(new EquipItem { Id = 13100313, Uid = 920005, Amount = 1, Rarity = 1, Variant = 2 }), "layer 2 item usable while codi inactive");
+            bool usableZero = session.CanUseOwnItem(new EquipItem { Id = 13100313, Uid = 920005, Amount = 1, Rarity = 1, Variant = 2 });
+            Check(usableZero == !codiFeature, $"layer 2 item with CodiStart=0 expected {!codiFeature} (feature 0x8e={codiFeature}), got {usableZero}");
             session.Me.CodiStart = 1; session.Me.CodiEnd = session.ServerTime + 3600;
             Check(session.CanUseOwnItem(new EquipItem { Id = 13100313, Uid = 920005, Amount = 1, Rarity = 1, Variant = 2 }), "layer 2 item refused while codi active");
         }

@@ -131,12 +131,20 @@ public partial class InventoryTests
         pc.WeddingState = 3;
         Assert.That(InventoryCount.CanUse(wedding, table, Me, Now, pc), Is.True, "wedding allowed when state in 2..4");
 
-        // Skin layer 2 (CItem::FUN_14052a170 == 2 && !CEquipment::IsLayerActive, pc.cpp:4704)
+        // Skin layer 2 (CItem::FUN_14052a170 == 2 && !CEquipment::IsLayerActive, pc.cpp:4704 -> WornEquips.OutfitShown)
         var layer2 = new EquipItem { Id = plainId, Uid = 4, Amount = 1, Variant = 2 };
         Assert.That(InventoryCount.CanUse(layer2, table, Me, Now), Is.False, "layer 2 refused without PC state");
-        Assert.That(InventoryCount.CanUse(layer2, table, Me, Now, pc), Is.False, "layer 2 refused when codi inactive");
-        pc.LayerActive = true;
+        pc.LayerActive = WornEquips.OutfitShown(true, 0, 0, Now);
+        Assert.That(InventoryCount.CanUse(layer2, table, Me, Now, pc), Is.False, "layer 2 refused when feature 0x8e on and codi inactive");
+        pc.LayerActive = WornEquips.OutfitShown(false, 0, 0, Now);
+        Assert.That(InventoryCount.CanUse(layer2, table, Me, Now, pc), Is.True, "layer 2 allowed when feature 0x8e off (GMS2 NA) even with CodiStart 0");
+        pc.LayerActive = WornEquips.OutfitShown(true, 1, Now + 3600, Now);
         Assert.That(InventoryCount.CanUse(layer2, table, Me, Now, pc), Is.True, "layer 2 allowed when codi active");
+
+        // Owner bind consistency with PcItemUse.OwnerBindOk (CItemBinding::FUN_140634790): HasBinding with BindingId 0 does not match Me
+        var boundZero = new EquipItem { Id = plainId, Uid = 14, Amount = 1, Transfer = new ItemTransfer { HasBinding = true, BindingId = 0 } };
+        Assert.That(InventoryCount.CanUse(boundZero, table, Me, Now), Is.False, "HasBinding with BindingId 0 refused for Me (pc == null)");
+        Assert.That(InventoryCount.CanUse(boundZero, table, Me, Now, pc), Is.False, "HasBinding with BindingId 0 refused for Me (pc != null)");
 
         // Score items (CItem::FUN_140528980, item.cpp:1724-1736)
         if (presetScoreId != 0)
@@ -150,10 +158,13 @@ public partial class InventoryTests
         if (customScoreId != 0)
         {
             var emptyBlank = new EquipItem { Id = customScoreId, Uid = 7, Amount = 1, HasMusic = true, MusicWriter = "", MusicState = 0, RemainUses = 0 };
+            var nullWriter = new EquipItem { Id = customScoreId, Uid = 17, Amount = 1, HasMusic = true, MusicWriter = null, MusicState = 0, RemainUses = 0 };
             var badState = new EquipItem { Id = customScoreId, Uid = 8, Amount = 1, HasMusic = true, MusicWriter = "Author", MusicState = 2, RemainUses = 5 };
             var spent = new EquipItem { Id = customScoreId, Uid = 9, Amount = 1, HasMusic = true, MusicWriter = "Author", MusicState = 1, RemainUses = 0 };
             var playable = new EquipItem { Id = customScoreId, Uid = 10, Amount = 1, HasMusic = true, MusicWriter = "Author", MusicState = 1, RemainUses = 3 };
             Assert.That(InventoryCount.CanUse(emptyBlank, table, Me, Now, pc), Is.True, "blank custom score allowed");
+            Assert.That(InventoryCount.CanUse(nullWriter, table, Me, Now), Is.True, "null MusicWriter treated as empty (pc == null)");
+            Assert.That(InventoryCount.CanUse(nullWriter, table, Me, Now, pc), Is.True, "null MusicWriter treated as empty (pc != null)");
             Assert.That(InventoryCount.CanUse(badState, table, Me, Now, pc), Is.False, "custom score state > 1 refused");
             Assert.That(InventoryCount.CanUse(spent, table, Me, Now, pc), Is.False, "written custom score with 0 uses refused");
             Assert.That(InventoryCount.CanUse(playable, table, Me, Now, pc), Is.True, "written custom score with uses and state 1 allowed");

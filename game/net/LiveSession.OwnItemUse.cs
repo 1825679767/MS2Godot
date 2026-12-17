@@ -19,7 +19,7 @@ public partial class LiveSession
         pc.PremiumTime = Me.PremiumTime;
         pc.Manager = Wedding;
         pc.CharacterId = CharacterId;
-        pc.LayerActive = Me.CodiStart != 0 && !(Me.CodiEnd > 0 && ServerTime >= Me.CodiEnd);
+        pc.LayerActive = WornEquips.OutfitShown(CodiFeature(), Me.CodiStart, Me.CodiEnd, ServerTime);
         return pc;
     }
 
