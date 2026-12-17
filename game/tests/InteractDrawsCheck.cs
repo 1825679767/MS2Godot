@@ -1057,6 +1057,26 @@ public partial class InteractDrawsCheck : Node
         var bbMat = new ShaderMaterial { Shader = fieldShader };
         bbMat.SetShaderParameter(ShaderParam.BbMode, 1);
 
+        // field_lit (has_vcolor + vcolor_amb_diff -> vc_source 1) and character_lit (vc_opacity -> vc_source 2)
+        var fieldVcMat = new ShaderMaterial { Shader = fieldShader };
+        fieldVcMat.SetShaderParameter(ShaderParam.AlphaTest, true);
+        fieldVcMat.SetShaderParameter(ShaderParam.HasVcolor, true);
+        fieldVcMat.SetShaderParameter(ShaderParam.VcolorAmbDiff, true);
+
+        var charBaseMat = (ShaderMaterial)builder.CharacterMaterial(new ModelMesh { MaterialAlpha = 1f });
+        var charVcMat = new ShaderMaterial { Shader = charBaseMat.Shader };
+        charVcMat.SetShaderParameter(ShaderParam.AlphaTest, true);
+        charVcMat.SetShaderParameter(ShaderParam.VcOpacity, true);
+
+        // BAKED_SKIN mesh owned by a BakedPlayer with non-zero CustomAabb
+        var bakedShader = ModelBuilder.BakedForm(charBaseMat.Shader);
+        var bakedMat = new ShaderMaterial { Shader = bakedShader };
+        bakedMat.SetShaderParameter(ShaderParam.BakeTex, dummyTex);
+        bakedMat.SetShaderParameter(ShaderParam.BakeLo, new Vector4(-10f, -10f, -10f, 0f));
+        bakedMat.SetShaderParameter(ShaderParam.BakeSpan, new Vector4(20f, 20f, 20f, 1f));
+        bakedMat.SetShaderParameter(ShaderParam.BakeWidth, 64);
+        bakedMat.SetShaderParameter(ShaderParam.BakeBlockRows, 16);
+
         var plainBox = new BoxMesh();
         plainBox.SurfaceSetMaterial(0, opaqueMat);
         var plainMi = new MeshInstance3D { Name = "PlainMesh", Mesh = plainBox };
@@ -1093,6 +1113,24 @@ public partial class InteractDrawsCheck : Node
         playerBox.SurfaceSetMaterial(0, alphaMat);
         var playerMi = new MeshInstance3D { Name = "PlayerAlphaMesh", Mesh = playerBox };
         playerRoot.AddChild(playerMi);
+
+        var fieldVcBox = new BoxMesh();
+        fieldVcBox.SurfaceSetMaterial(0, fieldVcMat);
+        var fieldVcMi = new MeshInstance3D { Name = "FieldVcAlphaMesh", Mesh = fieldVcBox };
+        root.AddChild(fieldVcMi);
+
+        var charVcBox = new BoxMesh();
+        charVcBox.SurfaceSetMaterial(0, charVcMat);
+        var charVcMi = new MeshInstance3D { Name = "CharVcAlphaMesh", Mesh = charVcBox };
+        root.AddChild(charVcMi);
+
+        var bakedBox = new BoxMesh();
+        bakedBox.SurfaceSetMaterial(0, bakedMat);
+        var bakedAabb = new Aabb(new Vector3(-5f, -2f, -3f), new Vector3(10f, 12f, 8f));
+        var bakedMi = new MeshInstance3D { Name = "BakedSkinMesh", Mesh = bakedBox, CustomAabb = bakedAabb };
+        root.AddChild(bakedMi);
+        var bakedPlayer = new BakedPlayer(null, new[] { bakedMi.GetInstance() });
+        BakedPlayer.Owners.AddOrUpdate(bakedMi, bakedPlayer);
 
         var cubeParent = new Node3D { Name = "OutlineMaskCubeParent" };
         AddChild(cubeParent);
@@ -1201,23 +1239,67 @@ public partial class InteractDrawsCheck : Node
                 fails.Add($"outline mask (269): local player mask params mismatch (alpha_test={at}, force_color={fc})");
         }
 
-        // 7. BAKED_SKIN form of outline_mask.gdshader parses cleanly and exposes bake_tex
-        var maskSrc = GD.Load<Shader>("res://shaders/outline_mask.gdshader").Code;
-        int insertAt = maskSrc.IndexOf('\n', maskSrc.IndexOf("shader_type", StringComparison.Ordinal)) + 1;
-        var bakedMaskShader = new Shader { Code = maskSrc.Insert(insertAt, ModelBuilder.BakedSkinDefine) };
-        bool hasBakeTex = false;
-        foreach (Godot.Collections.Dictionary u in bakedMaskShader.GetShaderUniformList())
-            if (u.TryGetValue("name", out var un) && un.AsString() == "bake_tex") { hasBakeTex = true; break; }
-        if (!hasBakeTex) fails.Add("outline mask (269): BAKED_SKIN form of outline_mask.gdshader missing bake_tex uniform");
+        // 7. Vertex-alpha opacity derives vc_source = 1 for field_lit and vc_source = 2 for character_lit
+        var fieldVcCopy = FirstOutlineChild(fieldVcMi);
+        if (fieldVcCopy?.GetSurfaceOverrideMaterial(0) is not ShaderMaterial smFieldVc
+            || smFieldVc.Shader == null || !smFieldVc.Shader.ResourcePath.EndsWith("outline_mask.gdshader", StringComparison.Ordinal))
+            fails.Add("outline mask (269): field_lit vertex-alpha mesh did not get outline_mask.gdshader");
+        else
+        {
+            using var vs = smFieldVc.GetShaderParameter(ShaderParam.VcSource);
+            using var vo = smFieldVc.GetShaderParameter(ShaderParam.VcOpacity);
+            if (vs.AsInt32() != 1 || !vo.AsBool())
+                fails.Add($"outline mask (269): field_lit vertex-alpha expected vc_source=1, vc_opacity=true, got vc_source={vs}, vc_opacity={vo}");
+        }
+
+        var charVcCopy = FirstOutlineChild(charVcMi);
+        if (charVcCopy?.GetSurfaceOverrideMaterial(0) is not ShaderMaterial smCharVc
+            || smCharVc.Shader == null || !smCharVc.Shader.ResourcePath.EndsWith("outline_mask.gdshader", StringComparison.Ordinal))
+            fails.Add("outline mask (269): character_lit vertex-alpha mesh did not get outline_mask.gdshader");
+        else
+        {
+            using var vs = smCharVc.GetShaderParameter(ShaderParam.VcSource);
+            using var vo = smCharVc.GetShaderParameter(ShaderParam.VcOpacity);
+            if (vs.AsInt32() != 2 || !vo.AsBool())
+                fails.Add($"outline mask (269): character_lit vertex-alpha expected vc_source=2, vc_opacity=true, got vc_source={vs}, vc_opacity={vo}");
+        }
+
+        // 8. BAKED_SKIN outline copy gets BAKED_SKIN shader form with bake_tex, CustomAabb, and BakedPlayer twin registration
+        var bakedCopy = FirstOutlineChild(bakedMi);
+        if (bakedCopy == null) fails.Add("outline mask (269): BAKED_SKIN mesh got no outline copy");
+        else
+        {
+            if (bakedCopy.CustomAabb.Position.DistanceTo(bakedAabb.Position) > 1e-4f
+                || bakedCopy.CustomAabb.Size.DistanceTo(bakedAabb.Size) > 1e-4f)
+                fails.Add($"outline mask (269): BAKED_SKIN copy CustomAabb={bakedCopy.CustomAabb}, want {bakedAabb}");
+            if (bakedCopy.GetSurfaceOverrideMaterial(0) is not ShaderMaterial smBaked
+                || smBaked.Shader == null || !smBaked.Shader.Code.Contains(ModelBuilder.BakedSkinDefine, StringComparison.Ordinal))
+                fails.Add("outline mask (269): BAKED_SKIN copy did not get BAKED_SKIN outline_mask shader");
+            else
+            {
+                using var bt = smBaked.GetShaderParameter(ShaderParam.BakeTex);
+                using var bw = smBaked.GetShaderParameter(ShaderParam.BakeWidth);
+                using var br = smBaked.GetShaderParameter(ShaderParam.BakeBlockRows);
+                using var fc = smBaked.GetShaderParameter(ShaderParam.ForceColor);
+                if (!ReferenceEquals(bt.AsGodotObject(), dummyTex) || bw.AsInt32() != 64 || br.AsInt32() != 16
+                    || fc.AsVector3().DistanceTo(new Vector3(0f, 1f, 0f)) > 1e-4f)
+                    fails.Add($"outline mask (269): BAKED_SKIN params mismatch (bake_width={bw}, bake_block_rows={br}, force_color={fc})");
+            }
+            if (bakedPlayer.TwinCount != 1)
+                fails.Add($"outline mask (269): BakedPlayer.TwinCount={bakedPlayer.TwinCount} while highlighted, want 1");
+        }
 
         maskDraws.HighlightPlaced(1, false);
+        if (bakedPlayer.TwinCount != 0)
+            fails.Add($"outline mask (269): BakedPlayer.TwinCount={bakedPlayer.TwinCount} after unhighlight, want 0");
+        BakedPlayer.Owners.Remove(bakedMi);
         maskDraws.HighlightCube(2, false);
         maskDraws.Detach();
         cubeParent.QueueFree();
         playerRoot.QueueFree();
         root.QueueFree();
         cam.QueueFree();
-        GD.Print("interact draws check: outline mask shader (269) verified (opaque flat reuse, alpha-test, morph, billboard, InstanceOutline, black player mask)");
+        GD.Print("interact draws check: outline mask shader (269) verified (opaque flat reuse, alpha-test, morph, billboard, InstanceOutline, black player mask, vc_source 1/2, BAKED_SKIN twin + CustomAabb)");
     }
 
     /// <summary>02000348_bf: an interact mesh hidden at the load, drawn once registered.</summary>

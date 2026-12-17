@@ -76,6 +76,7 @@ public sealed class FieldInteractDraws
     static StandardMaterial3D outlineColour, outlineBlack;
     static Shader outlineMaskShader, outlineMaskBakedShader;
     static ShaderMaterial outlineMaskGreen, outlineMaskBlack, outlineMaskBakedGreen, outlineMaskBakedBlack;
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<MeshInstance3D, BakedPlayer> bakedTwinOwners = new();
 
     /// <summary>The outline mask (texture 10); null: no outline is drawn.</summary>
     public OutlinePass Outline { get; set; }
@@ -584,9 +585,27 @@ public sealed class FieldInteractDraws
             for (int i = 0; i < collectBuf.Count; i++)
             {
                 var mi = collectBuf[i];
-                var copy = new MeshInstance3D { Name = "Outline", Mesh = mi.Mesh, Skin = mi.Skin, Layers = OutlinePass.Bit, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
-                ApplyOutlineMaterials(copy, mi.Mesh, mi, null, black);
+                var copy = new MeshInstance3D
+                {
+                    Name = "Outline", Mesh = mi.Mesh, Skin = mi.Skin, Layers = OutlinePass.Bit,
+                    CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, CustomAabb = mi.CustomAabb,
+                };
+                bool anyBaked = ApplyOutlineMaterials(copy, mi.Mesh, mi, null, black);
                 mi.AddChild(copy);
+                if (anyBaked)
+                {
+                    if (BakedPlayer.Owners.TryGetValue(mi, out var bp))
+                    {
+                        bp.TwinAdded(mi.GetInstance(), copy);
+                        bakedTwinOwners.AddOrUpdate(copy, bp);
+                    }
+                    else
+                    {
+                        CopyInstanceParam(mi, copy, ShaderParam.BakeA);
+                        CopyInstanceParam(mi, copy, ShaderParam.BakeB);
+                        CopyInstanceParam(mi, copy, ShaderParam.BakeT);
+                    }
+                }
                 if (mi.Skin != null && mi.GetNodeOrNull(mi.Skeleton) is Node skel) copy.Skeleton = copy.GetPathTo(skel);
                 copies.Add(copy);
             }
@@ -671,7 +690,7 @@ public sealed class FieldInteractDraws
     static Material SurfaceMaterial(Mesh mesh, MeshInstance3D sourceMi, Material sourceOverride, int surface) =>
         sourceMi != null ? sourceMi.GetActiveMaterial(surface) : (sourceOverride ?? mesh.SurfaceGetMaterial(surface));
 
-    static void ApplyOutlineMaterials(MeshInstance3D copy, Mesh mesh, MeshInstance3D sourceMi, Material sourceOverride, bool black)
+    static bool ApplyOutlineMaterials(MeshInstance3D copy, Mesh mesh, MeshInstance3D sourceMi, Material sourceOverride, bool black)
     {
         int count = mesh.GetSurfaceCount();
         bool anyMask = false;
@@ -684,7 +703,7 @@ public sealed class FieldInteractDraws
         if (!anyMask)
         {
             copy.MaterialOverride = FlatOutlineMaterial(black);
-            return;
+            return false;
         }
         bool anyBaked = false;
         for (int s = 0; s < count; s++)
@@ -693,12 +712,7 @@ public sealed class FieldInteractDraws
             copy.SetSurfaceOverrideMaterial(s, mat);
             if (baked) anyBaked = true;
         }
-        if (anyBaked && sourceMi != null)
-        {
-            CopyInstanceParam(sourceMi, copy, ShaderParam.BakeA);
-            CopyInstanceParam(sourceMi, copy, ShaderParam.BakeB);
-            CopyInstanceParam(sourceMi, copy, ShaderParam.BakeT);
-        }
+        return anyBaked;
     }
 
     /// <summary>The outline mask material for one surface (MS2ForceColorMaterial, ms2forcecolormaterial.cpp:20-41): shares
@@ -720,8 +734,21 @@ public sealed class FieldInteractDraws
             CopyParam(src, m, ShaderParam.HasTex);
             CopyParam(src, m, ShaderParam.BaseTex);
             CopyParam(src, m, ShaderParam.BaseUv2);
-            CopyParam(src, m, ShaderParam.VcSource);
-            CopyParam(src, m, ShaderParam.VcOpacity);
+            if (IntParam(src, ShaderParam.VcSource) is > 0 and int vs)
+            {
+                m.SetShaderParameter(ShaderParam.VcSource, vs);
+                CopyParam(src, m, ShaderParam.VcOpacity);
+            }
+            else if (BoolParam(src, ShaderParam.HasVcolor) && BoolParam(src, ShaderParam.VcolorAmbDiff))
+            {
+                m.SetShaderParameter(ShaderParam.VcSource, 1);
+                m.SetShaderParameter(ShaderParam.VcOpacity, true);
+            }
+            else if (BoolParam(src, ShaderParam.VcOpacity))
+            {
+                m.SetShaderParameter(ShaderParam.VcSource, 2);
+                m.SetShaderParameter(ShaderParam.VcOpacity, true);
+            }
             CopyParam(src, m, ShaderParam.FrozenTime);
             CopyParam(src, m, ShaderParam.UvTt);
             CopyParam(src, m, ShaderParam.UvTtMethod);
@@ -801,7 +828,15 @@ public sealed class FieldInteractDraws
 
     static void Free(List<Node> copies)
     {
-        foreach (var c in copies) if (GodotObject.IsInstanceValid(c)) c.QueueFree();
+        foreach (var c in copies)
+        {
+            if (c is MeshInstance3D mi && bakedTwinOwners.TryGetValue(mi, out var bp))
+            {
+                bp.TwinRemoved(mi);
+                bakedTwinOwners.Remove(mi);
+            }
+            if (GodotObject.IsInstanceValid(c)) c.QueueFree();
+        }
         copies.Clear();
     }
 
