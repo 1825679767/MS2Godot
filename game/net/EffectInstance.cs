@@ -823,7 +823,7 @@ void light_vert(vec3 n, out vec3 amb, out vec3 dif) {
     // NEAREST (0) point and BILERP (1) linear read the top level only, TRILERP (2) blends the two mip levels the footprint
     // falls between. A clamped axis holds the coordinate half a texel of the level read inside the edge, which is what
     // CLAMP addressing reads; a wrapped trilinear map takes the sampler as it is.
-    const string MapDecl = @"vec2 map_uv(vec2 uv, vec3 r0, vec3 r1) { return vec2(dot(r0, vec3(uv, 1.0)), dot(r1, vec3(uv, 1.0))); }
+    internal const string MapDecl = @"vec2 map_uv(vec2 uv, vec3 r0, vec3 r1) { return vec2(dot(r0, vec3(uv, 1.0)), dot(r1, vec3(uv, 1.0))); }
 vec2 map_hold(vec2 o, int cl, ivec2 size) {
     vec2 h = 0.5 / vec2(max(size, ivec2(1)));
     if ((cl & 1) != 0) o.x = clamp(o.x, h.x, 1.0 - h.x);
