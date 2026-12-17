@@ -52,6 +52,8 @@ rules apply tree-wide.
   field. A typed wrapper over a disposed raw array (`using var raw = new Godot.Collections.Array(); ... new Array<RDUniform>(raw)`)
   passes
 - `new RDUniform` whose variable is neither disposed nor returned in its method
+- a `var img = ...GetImage()` disposed by hand (`img.Dispose()`) with a `return` before that Dispose: the early return leaves the
+  Image to a GC; `using var img = ...GetImage();` disposes it on every path
 - a `_RenderCallback` that does not dispose its RenderData parameter (any parameter name, one-line bodies too)
 - a new primitive `*Shape3D` (Box/Sphere/Capsule/Cylinder) inside a loop without a TryGetValue/`??=` cache, also the target-typed
   `x.Shape = new() {..}`: share one shape per size (FieldBuilder.BoxOf); mesh shapes carry their own data and are not flagged

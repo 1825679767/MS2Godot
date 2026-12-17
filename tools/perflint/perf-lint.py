@@ -222,6 +222,13 @@ def lint(f, ns, lines):
             elif not a: ok = re.search(r"\??\.Dispose\(\)", b) is not None
             if not ok:
                 hit(f, n, "new RDUniform without Dispose (tracked until a GC finalizes it)", "Dispose after UniformSetCacheRD.GetCache copied it")
+        gi = re.match(r"\s*var\s+(\w+)\s*=\s*[^;]*\.GetImage\s*\(\s*\)", s)
+        if gi and h is not None:
+            # an Image disposed by hand after a return: the return leaves it to a GC (`using var` disposes it on every path)
+            v = gi.group(1); rest = [code(x) for x in lines[n:h + len(body(lines, h))]]
+            d = next((i for i, x in enumerate(rest) if re.search(r"\b%s\s*\??\.\s*Dispose\s*\(\)" % v, x)), None)
+            if d is not None and any(re.search(r"\breturn\b", x) for x in rest[:d]):
+                hit(f, n, "GetImage() result disposed by hand after a return (that return leaves it to a GC)", f"`using var {v} = ...GetImage();`")
         if h is not None and name == "_RenderCallback" and h not in seen_render:
             seen_render.add(h)
             pm = re.search(r"RenderData\s+(\w+)", params or "")

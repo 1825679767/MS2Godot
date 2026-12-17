@@ -122,7 +122,7 @@ public partial class SystemCursor : SubViewport
     bool Read()
     {
         using var tex = GetTexture();
-        var img = tex?.GetImage();
+        using var img = tex?.GetImage();
         if (img == null || img.IsEmpty()) return false;
         if (img.GetFormat() != Image.Format.Rgba8) img.Convert(Image.Format.Rgba8);
         int w = img.GetWidth(), h = img.GetHeight();
@@ -140,7 +140,6 @@ public partial class SystemCursor : SubViewport
                     if (y > maxY) maxY = y;
                 }
         }
-        img.Dispose();
         if (maxX < 0) return false;
         var c = SystemCursorShapes.Crop(minX, minY, maxX, maxY, Hot, Hot);
         var cut = new byte[c.W * c.H * 4];
