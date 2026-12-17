@@ -186,6 +186,7 @@ public partial class HudScene
         mastery.CastingBar = CastingBar;
         masteryMovie = new MovieDialog(assets, mastery, hudModel, ScreenMode.PixelSize(GetWindow()));
         uiRoot.AddChild(masteryMovie);
+        gameMenu?.OnDialogOpened(0x4f1e);
     }
 
     int masteryHomeFieldId = int.MinValue;

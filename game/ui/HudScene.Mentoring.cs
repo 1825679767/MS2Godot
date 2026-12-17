@@ -56,6 +56,7 @@ public partial class HudScene
                 mentoringMovie.Host.Unload();
                 mentoringMovie.QueueFree();
                 mentoringMovie = null;
+                gameMenu?.OnDialogClosed(MentoringDialogController.UiId);
             };
             mentoring = c;
         }
@@ -169,6 +170,7 @@ public partial class HudScene
         mentoringMovie = m;
         GD.Print($"mentoring: load={m.Loaded} role={c.Book?.LocalRole()}");
         uiRoot.AddChild(m);
+        gameMenu?.OnDialogOpened(MentoringDialogController.UiId);
     }
 
     /// <summary>The mentoring dialog's invite buttons: FUN_140b6f4c0(0x4f4c), then ShowMentorPage / ShowMenteePage, placed beside the

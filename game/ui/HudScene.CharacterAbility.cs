@@ -76,6 +76,7 @@ public partial class HudScene
                 characterAbilityMovie?.Host.Unload();
                 characterAbilityMovie?.QueueFree();
                 characterAbilityMovie = null;
+                gameMenu?.OnDialogClosed(GameMenuController.CharacterAbilityUiId);
             };
         }
         gameMenu?.SetCharacterAbility(table, abilities, rewarded);   // the game menu is built first: its mark is redone
@@ -125,5 +126,6 @@ public partial class HudScene
         if (characterAbilityMovie != null) { characterAbilityMovie.Host.Unload(); characterAbilityMovie.QueueFree(); characterAbilityMovie = null; }
         characterAbilityMovie = new MovieDialog(assets, characterAbility, hudModel, ScreenMode.PixelSize(GetWindow()));
         uiRoot.AddChild(characterAbilityMovie);
+        gameMenu?.OnDialogOpened(GameMenuController.CharacterAbilityUiId);
     }
 }

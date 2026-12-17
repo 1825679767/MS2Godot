@@ -83,10 +83,12 @@ public partial class HudScene
             m.Host.Unload();
             m.QueueFree();
             if (rpsMovie == m) { rpsMovie = null; rps = null; }
+            gameMenu?.OnDialogClosed(0x4f5f);
         };
         rps = c; rpsMovie = m;
         GD.Print($"rps event: load={m.Loaded}");
         uiRoot.AddChild(m);
+        gameMenu?.OnDialogOpened(0x4f5f);
     }
 
     /// <summary>The window's tick: RefreshBannerButton (@0x140e83e40).</summary>

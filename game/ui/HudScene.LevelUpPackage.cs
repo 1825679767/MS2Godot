@@ -59,6 +59,7 @@ public partial class HudScene
                 levelUpPackageMovie?.Host.Unload();
                 levelUpPackageMovie?.QueueFree();
                 levelUpPackageMovie = null;
+                gameMenu?.OnDialogClosed(0x4f2f);
             };
         }
         levelUpPackage.Table = questTable;
@@ -66,6 +67,7 @@ public partial class HudScene
         levelUpPackage.Rule = live.LevelUpPackage;
         levelUpPackageMovie = new MovieDialog(assets, levelUpPackage, hudModel, ScreenMode.PixelSize(GetWindow()));
         uiRoot.AddChild(levelUpPackageMovie);
+        gameMenu?.OnDialogOpened(0x4f2f);
     }
 
     /// <summary>The game menu's count (uigamemenudialog.cpp:1342-1349) and entry state follow the package event and the quests.</summary>

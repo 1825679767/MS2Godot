@@ -91,7 +91,7 @@ public partial class HudScene
         };
         Action onSkillPoints = () => gameMenu?.UpdateSkillUpgradeNotify();
         Action onStatPoints = () => gameMenu?.UpdateStatPointNotify();
-        Action<long> onBagNew = uid => { if (uid != 0) gameMenu?.UpdateNotifyCount(0x4e2d); };
+        Action<long> onBagNew = _ => gameMenu?.UpdateNotifyCount(0x4e2d);
         live.SkillBookChanged += onJob;
         live.SkillPointsChanged += onSkillPoints;
         live.Me.StatPoints.Changed += onStatPoints;

@@ -75,6 +75,17 @@ public partial class HudScene
         return GameMenuGoto.SkyFortressWarning(reqDone, reqName, live.FieldId ?? 0, target, canLeave, hudModel.Tables.Common);
     }
 
+    /// <summary>UIGameMenuDialog::FUN_141938100 (@0x141938100, uigamemenudialog.cpp:1179-1187) over the live state.</summary>
+    bool SkyFortressMenuEnabled()
+    {
+        var live = Ms2Godot.Net.LiveSession.Instance;
+        if (live == null) return true;
+        int target = Ms2.Ui.FeatureElements.Constants(assets.Packs).Int("FameContentsSkyFortressGotoMapID", 62000000);
+        var qi = QuestInputs();
+        bool canLeave = qi.Flag1439f4a7c && qi.ServiceType == 0 && qi.LocalPlayerAlive && qi.HasFieldData;   // FUN_1409312f0
+        return GameMenuGoto.SkyFortressMenuEnabled(live.FieldId ?? 0, target, canLeave);
+    }
+
     /// <summary>The sky fortress entry's click (FUN_14193d030): the box "s_sky_fortress_goto_map" once the player may enter; its answer 0 checks again and sends Quest mode 0xe (FUN_14193dab0).</summary>
     void SkyFortressMenu()
     {

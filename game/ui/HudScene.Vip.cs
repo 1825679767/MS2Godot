@@ -79,11 +79,13 @@ public partial class HudScene
             m.Host.Unload();
             m.QueueFree();
             if (vipMovie == m) { vipMovie = null; vipDialog = null; }
+            gameMenu?.OnDialogClosed(0x4f1b);
         };
         vipDialog = c;
         vipMovie = m;
         GD.Print($"vip dialog: load={m.Loaded}");
         uiRoot.AddChild(m);
+        gameMenu?.OnDialogOpened(0x4f1b);
     }
 
     /// <summary>Hook for UIVIPDialog::vfunc_28 onClickBuyGoods (0x4f1d); wired to ToggleVipGoodsShop in the goods shop commit.</summary>

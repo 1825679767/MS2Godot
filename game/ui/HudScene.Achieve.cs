@@ -247,13 +247,14 @@ public partial class HudScene
                 // FUN_140d2cca0: the trophy's link (FUN_140d2d440) into the chat log's input, then the group messenger's
                 if (Ms2Godot.Net.LiveSession.Instance?.Achieves?.Notices is { } notices) ChatLog?.LinkText(notices.AchieveLink((int)id, (int)rank));
             };
-            c.Unloaded += () => { achieveMovie?.Host.Unload(); achieveMovie?.QueueFree(); achieveMovie = null; };
+            c.Unloaded += () => { achieveMovie?.Host.Unload(); achieveMovie?.QueueFree(); achieveMovie = null; gameMenu?.OnDialogClosed(0x4e73); };
             achieve = c;
         }
         var t = System.Diagnostics.Stopwatch.StartNew();
         achieveMovie = new MovieDialog(assets, achieve, hudModel, ScreenMode.PixelSize(GetWindow()));
         GD.Print($"trophy: load={achieveMovie.Loaded} in {t.ElapsedMilliseconds} ms");
         uiRoot.AddChild(achieveMovie);
+        gameMenu?.OnDialogOpened(0x4e73);
     }
 
     /// <summary>The offline book: the trophy data in its load order, no trophy of the player's.</summary>

@@ -99,10 +99,12 @@ public partial class HudScene
             m.Host.Unload();
             m.QueueFree();
             if (stampEventMovie == m) { stampEventMovie = null; stampEvent = null; }
+            gameMenu?.OnDialogClosed(StampEventDialogController.UiId);
         };
         stampEvent = c; stampEventMovie = m;
         GD.Print($"stamp event: load={m.Loaded}");
         uiRoot.AddChild(m);
+        gameMenu?.OnDialogOpened(StampEventDialogController.UiId);
     }
 
     /// <summary>NotifyGameStart (FUN_140ed7f90): once per game start, in a field without a tutorial, an event with its key set opens the board.</summary>

@@ -2616,6 +2616,8 @@ public partial class LiveSession : Node
         entry.Replay(Handle, () =>
         {
             AutoEquip.ResetAutoEquip();   // OnServerEnter's FUN_14092f420 (scenestategame.cpp:2070): Unk_Inventory::Clear, inventory.cpp:407
+            Furnishing.Clear();           // OnServerEnter's FUN_14092f420 (unit_14092f420_accountsessionstate.cpp:300-301): DAT_143ab2e20 & DAT_143ab2e50
+            StoredFurnishing.Clear();
             ClearStageAtServerEnter();    // the same FUN_14092f420: CMyCharacter::ClearDungeonState -> ClearStage (notifydebugstate.cpp:121-129)
             Adventure.ServerEnter();
             StubHudData.Instance.Wallet = entry.Enter?.Wallet;
