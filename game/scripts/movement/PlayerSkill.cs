@@ -28,7 +28,9 @@ public partial class Player : ISkillMotionOwner
     /// Whether the move state polls the sequence skills of the cast keys. The ladder (StateLadder::vfunc_8, stateladder.cpp:246-248),
     /// the rope (statemanager.cpp:1342-1344) and the climb wall (state.cpp:1084-1086) call only State::vfunc_8, which asks
     /// MyPC::vfunc_104(false, ...): the request's m_b38 is false, and CSkillSystem::FUN_141769b70 (skillslot.cpp:3011-3012) refuses
-    /// every skill whose level has a sequence name with reason 1, silently; the pc stays on the ladder, the rope or the wall. The walking,
+    /// every skill whose level has a sequence name with reason 1, silently; the pc stays on the ladder, the rope or the wall.
+    /// StateCrawl::vfunc_8 (@0x1417bf2a0, state.cpp:1678-1693) is the same: State::vfunc_8 only, so the crawl casts no
+    /// sequence skill until the crawl key is let go. The walking,
     /// standing, jumping and swimming states also call State::FUN_1417b9460 (state.cpp:984-991), which asks with m_b38 true.
     /// StateHit::vfunc_8 (statehit.cpp:178-198) calls State::vfunc_8 (m_b38 false) each frame, and FUN_1417b9460 only when its
     /// escape order reaches the skill entry (EscapeHitMethodSkill set, vfunc_63 not 0, move and jump not taken first:
@@ -40,7 +42,7 @@ public partial class Player : ISkillMotionOwner
     /// empty) do not poll skills (State::vfunc_8 is skipped): no cast and no quick slot icon tween.</summary>
     bool InNoSkillPollState => State is MoveState.Banner or MoveState.MicroGameRps or MoveState.MicroGameCoupleDance or MoveState.Grab;
 
-    public bool PollsSequenceSkills => !InClimbState && !InNoSkillPollState && (!InHitState || HitCastPoll == Ms2.Ui.Skills.HitSkillPoll.Sequence);
+    public bool PollsSequenceSkills => !InClimbState && State != MoveState.Crawl && !InNoSkillPollState && (!InHitState || HitCastPoll == Ms2.Ui.Skills.HitSkillPoll.Sequence);
 
     /// <summary>Whether the move state asks for a cast at all (State::vfunc_8): StateHit::vfunc_8 returns before it while the
     /// hit's lift rises (statehit.cpp:180-181), and banner / microgame / grab target states have empty or idle-only vfunc_8.</summary>
@@ -139,6 +141,9 @@ public partial class Player : ISkillMotionOwner
         else if (State == MoveState.Banner) Enter(MoveState.Idle);
         // a skill/item cast in StateHomemade runs StateHomemade::vfunc_5 (@0x140ca4930), cancelling the harvest bar and state
         else if (State == MoveState.Homemade) Enter(MoveState.Idle);
+        // a bag item's or the server's cast while crawling runs StateCrawl::vfunc_5 (@0x1417bf020, state.cpp:1650-1656): the
+        // crawl sub and the run speed back
+        else if (State == MoveState.Crawl) Enter(MoveState.Idle);
         // FUN_1417f0940 (stateskill.cpp:2241-2250): bNoBlend from the state's last sequence (m_strSequence), then m_strSequence
         // takes this one; a forced play has no transition (SetTargetAnimation's Reset), so the motion's keys and its end come
         // from the start, not a blend's hold later (GitHub issue #143: an immediate dash's end 0.1 s late, so fewer dashes).

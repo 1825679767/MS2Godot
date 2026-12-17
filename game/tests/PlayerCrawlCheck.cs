@@ -3,6 +3,7 @@ using System.Linq;
 using System.Reflection;
 using Godot;
 using Ms2.Formats.Pack;
+using Ms2.Net.Replay;
 using Ms2Godot.Movement;
 
 namespace Ms2Godot.Tests;
@@ -19,6 +20,8 @@ namespace Ms2Godot.Tests;
 /// - held in the walk it enters from there too (statewalk.cpp:273-277);
 /// - on a mount the crawl key changes nothing: PCBase::vfunc_59 hands state 3 to the ridee (pcbase.cpp:1107-1110), which
 ///   has no StateCrawl (ridee.cpp:365-374); the mounted walk keeps moving at the ride speed;
+/// - the crawl polls no sequence skill (StateCrawl::vfunc_8 calls State::vfunc_8 only, state.cpp:1678-1693) and a sequence
+///   that does start (a bag item's cast) leaves the crawl with its exit (StateCrawl::vfunc_5, state.cpp:1650-1656);
 /// - getting on a mount while crawling leaves the crawl before the ride (its exit's run speed does not replace the ride speed).
 /// Quits with 0 when all hold, else 1.
 /// </summary>
@@ -132,6 +135,21 @@ public partial class PlayerCrawlCheck : Node3D
         Expect(pc.State == Player.MoveState.Idle, $"both keys up: {pc.State}");
     }
 
+    static readonly CastMove StandCast = new(0, 0, 0, 0, 0, false, false, default);
+
+    void Casts()
+    {
+        Steps(30);
+        Key(Godot.Key.Period, true);
+        Steps(3);
+        Expect(pc.State == Player.MoveState.Crawl, $"crawling before the cast: {pc.State}");
+        Expect(!pc.PollsSequenceSkills && pc.PollsSkills, $"crawling: sequence skills polled {pc.PollsSequenceSkills}, skills polled {pc.PollsSkills}");
+        Expect(pc.PlaySkillSequence("attack_01_a", 1f, StandCast, 0f), "crawling: attack_01_a did not play");
+        Expect(pc.State != Player.MoveState.Crawl && pc.CrawlSub == Player.CrawlMoveSub, $"an item cast while crawling: {pc.State} sub {pc.CrawlSub:x}");
+        Key(Godot.Key.Period, false);
+        Steps(120);
+    }
+
     void Mounted()
     {
         if (rideId == 0) { fails.Add("no riding row loads"); return; }
@@ -175,7 +193,7 @@ public partial class PlayerCrawlCheck : Node3D
     public override void _Process(double delta)
     {
         if (++frames != 5) return;
-        try { FromIdle(); FromWalk(); Mounted(); RideOnWhileCrawling(); }
+        try { FromIdle(); FromWalk(); Casts(); Mounted(); RideOnWhileCrawling(); }
         catch (System.Exception e) { fails.Add($"{e.InnerException ?? e}"); }
         Key(Godot.Key.Period, false);
         Key(Godot.Key.Up, false);
