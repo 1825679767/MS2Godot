@@ -127,8 +127,20 @@ public class StairSmoothTests
     {
         var s = new StairSmooth();
         s.Step(-15, 1 / 60f, true);
+        Steps(ref s, 200);
+        // The JIT can tier Step up (call counting, backpatching) inside a measured window and charge its own bytes to this
+        // thread (24 B in a Release run). A real allocation in Step shows on every pass, so the least of five passes must be 0.
+        long least = long.MaxValue;
+        for (int pass = 0; pass < 5 && least != 0; pass++) least = Math.Min(least, Steps(ref s, 10000));
+        Assert.That(least, Is.EqualTo(0));
+    }
+
+    // fully optimized from the start: a Release build's tiered loop (on-stack replacement) allocates on its own
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
+    static long Steps(ref StairSmooth s, int count)
+    {
         long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 10000; i++) s.Step(i % 7 == 0 ? -15 : 0, 1 / 144f, i % 50 != 0);
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.EqualTo(0));
+        for (int i = 0; i < count; i++) s.Step(i % 7 == 0 ? -15 : 0, 1 / 144f, i % 50 != 0);
+        return GC.GetAllocatedBytesForCurrentThread() - before;
     }
 }
