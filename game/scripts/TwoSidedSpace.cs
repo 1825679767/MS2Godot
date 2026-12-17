@@ -15,6 +15,11 @@ namespace Ms2Godot;
 public sealed partial class TwoSidedSpace : Node3D
 {
     static readonly StringName Meta = "ms2_two_sided_space";
+    // the last space looked up by its world: GetMeta's object Variant costs 112 managed bytes a call, and the controller's
+    // overlap tests run on the main thread only. Set and cleared with the meta (the world reference is held only while
+    // the space is in the tree).
+    static World3D lastWorld;
+    static TwoSidedSpace lastSpace;
 
     readonly List<(Shape3D shape, Transform3D xform, int group)> shapes = new();
     readonly Dictionary<int, Rid> bodies = new();
@@ -133,12 +138,15 @@ public sealed partial class TwoSidedSpace : Node3D
         }
         foreach (var (shape, xform, own) in ownShapes) PhysicsServer3D.BodyAddShape(owns[own].body, shape.GetRid(), at * xform);
         GetWorld3D().SetMeta(Meta, this);
+        lastWorld = null;
+        lastSpace = null;
     }
 
     public override void _ExitTree()
     {
         var world = GetWorld3D();
         if (world != null && world.HasMeta(Meta) && world.GetMeta(Meta).AsGodotObject() == this) world.RemoveMeta(Meta);
+        if (lastSpace == this) { lastWorld = null; lastSpace = null; }
         foreach (var body in bodies.Values) PhysicsBodies.Free(body);
         bodies.Clear();
         for (int i = 0; i < owns.Count; i++)
@@ -154,11 +162,21 @@ public sealed partial class TwoSidedSpace : Node3D
 
     /// <summary>Whether <paramref name="shape"/> at <paramref name="xform"/> (global) touches any mesh triangle of a group in
     /// <paramref name="groups"/>, from either side.</summary>
+    static TwoSidedSpace Lookup(World3D world)
+    {
+        if (!world.HasMeta(Meta)) return null;
+        using var v = world.GetMeta(Meta);                                      // an object Variant: disposed, not left to the finalizer
+        if (v.AsGodotObject() is not TwoSidedSpace s) return null;
+        lastWorld = world;
+        lastSpace = s;
+        return s;
+    }
+
     public static bool Overlaps(World3D world, Shape3D shape, Transform3D xform, uint groups)
     {
-        if (world == null || !world.HasMeta(Meta)) return false;
-        using var v = world.GetMeta(Meta);                                      // an object Variant: disposed, not left to the finalizer
-        if (v.AsGodotObject() is not TwoSidedSpace s || !s.space.IsValid) return false;
+        if (world == null) return false;
+        var s = ReferenceEquals(world, lastWorld) ? lastSpace : Lookup(world);
+        if (s == null || !s.space.IsValid) return false;
         s.query.Shape = shape;
         s.query.Transform = xform;
         s.query.CollisionMask = groups;

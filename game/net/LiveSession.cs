@@ -6936,6 +6936,55 @@ public partial class LiveSession : Node
                     var end = hop.GlobalPosition;
                     GD.Print($"live: move {n}: hops from ({q[0]}, {q[1]}, {q[2]}) toward ({q[3]}, {q[4]}), ended at godot ({end.X:F1}, {end.Y:F1}, {end.Z:F1}), {rows.ToString().Count(ch => ch == '\n')} frames");
                 }
+                else if (step.StartsWith("feel:") && tree.GetFirstNodeInGroup(FieldContents.Group) is FieldContents feelField && feelField.LivePlayer is { } feel)
+                {
+                    // "feel:<x>:<y>:<z>:<tx>:<ty>:<secs>:<jumpMs>:<on>": the movement-feel options in <on> turned on (g stick to stairs
+                    // and slopes, c bounce off low ceilings, s smooth stair steps; "-" none) and the rest off, the pc put at that field
+                    // point (MS2 axes) and run toward (tx, ty) for secs (in place when the target is the start), the jump key held
+                    // from jumpMs for 50 ms and at least one frame (-1 none); then the options as they were. Each frame goes to
+                    // <MS2_LIVE_MOVE_SHOTS>/feel_<n>.tsv as seconds, frame ms, the body's x y z (Godot axes), the drawn height
+                    // (Player.ShownPosition), grounded, state
+                    var a = step[5..].Split(':');
+                    var q = a[..7].Select(v => float.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+                    string optsOn = a.Length > 7 ? a[7] : "-";
+                    bool snap0 = Settings.GroundSnap, bump0 = Settings.CeilingBump, smooth0 = Settings.StairSmooth;
+                    Settings.GroundSnap = optsOn.Contains('g');
+                    Settings.CeilingBump = optsOn.Contains('c');
+                    Settings.StairSmooth = optsOn.Contains('s');
+                    var target = FieldBuilder.ToGodotPoint(new Ms2.Formats.Model.Vec3(q[3], q[4], 0));
+                    bool move = q[3] != q[0] || q[4] != q[1];
+                    feel.ScriptDriven = true;
+                    feel.Input2 = Vector2.Zero;
+                    feel.JumpHeld = false;
+                    feel.EnterIdleOrFall(true);
+                    feel.GlobalPosition = FieldBuilder.ToGodotPoint(new Ms2.Formats.Model.Vec3(q[0], q[1], q[2]));
+                    feel.ResetMotion();
+                    await Frames(30);
+                    var rows = new System.Text.StringBuilder();
+                    var clock = System.Diagnostics.Stopwatch.StartNew();
+                    double last = 0;
+                    int pressFrames = 0;
+                    while (clock.Elapsed.TotalSeconds < q[5])
+                    {
+                        double t = clock.Elapsed.TotalSeconds;
+                        var w = (target - feel.GlobalPosition) with { Y = 0 };
+                        w = move && w.LengthSquared() > 1e-6f ? w.Normalized() : Vector3.Zero;
+                        float sy = Mathf.Sin(feel.CameraYaw), cy = Mathf.Cos(feel.CameraYaw);
+                        feel.Input2 = new Vector2(w.X * cy - w.Z * sy, w.X * -sy + w.Z * -cy);
+                        // held from jumpMs for 50 ms and at least one frame, so a slow frame cannot skip the press
+                        feel.JumpHeld = q[6] >= 0 && t * 1000 >= q[6] && (t * 1000 < q[6] + 50 || pressFrames == 0);
+                        if (feel.JumpHeld) pressFrames++;
+                        await Frames(1);
+                        double now = clock.Elapsed.TotalSeconds;
+                        var g = feel.GlobalPosition;
+                        rows.Append(System.FormattableString.Invariant($"{now:F4}\t{(now - last) * 1000:F2}\t{g.X:F2}\t{g.Y:F2}\t{g.Z:F2}\t{feel.ShownPosition.Y:F2}\t{(feel.Grounded ? 1 : 0)}\t{feel.State}\n"));
+                        last = now;
+                    }
+                    feel.Input2 = Vector2.Zero; feel.JumpHeld = false; feel.ScriptDriven = false;
+                    (Settings.GroundSnap, Settings.CeilingBump, Settings.StairSmooth) = (snap0, bump0, smooth0);
+                    if (!string.IsNullOrEmpty(moveShots)) System.IO.File.WriteAllText(System.IO.Path.Combine(moveShots, $"feel_{n}.tsv"), rows.ToString());
+                    GD.Print($"live: move {n}: feel {step[5..]}: {rows.ToString().Count(ch => ch == '\n')} frames, ended at godot ({feel.GlobalPosition.X:F1}, {feel.GlobalPosition.Y:F1}, {feel.GlobalPosition.Z:F1})");
+                }
                 else if (step.StartsWith("room:") && tree.CurrentScene is Ui.HudScene rh)
                 {
                     // "room:<room>": the dungeon room window opened on that room through the party link, left open (a level change

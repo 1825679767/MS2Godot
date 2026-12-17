@@ -839,13 +839,22 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 "Extends follow camera zoom-out range. Applies at once.",
                 CameraOptions.DefaultZoomMaxPercent, CameraOptions.MinZoomMaxPercent, CameraOptions.MaxZoomMaxPercent, 25, "%"),
             B("quick_prop_fade", "m_quickPropFade", "Quick see-through props",
-                "Trees and walls in front of you fade sooner; off = original. Applies at once.", def: true),
+                "Props in front of you fade sooner. Applies at once.", def: true),
             B("smooth_camera_switch", "m_smoothCameraSwitch", "Smooth scene camera switches",
-                "Scene cameras stop flickering at their edge and boss framing blends; off = original. Applies at once.", def: true),
+                "Scene cameras blend, no edge flicker. Applies at once.", def: true),
             B("smooth_camera_cuts", "m_smoothCameraCuts", "Ease out of scene cameras",
-                "Scene and reset cameras glide back behind you in 0.3 s instead of cutting. Applies at once."),
+                "Camera glides back behind you in 0.3 s. Applies at once."),
             B("mount_glide_camera", "m_mountGlideCamera", "Mount and glide framing",
-                "The camera pulls back a little on tall mounts and while gliding; off = original. Applies at once."),
+                "Wider view on tall mounts and gliding. Applies at once."),
+        }),
+        (OwnOptionTab.Camera, "Movement", new[]
+        {
+            B("ground_snap", "m_groundSnap", "Stick to stairs and slopes",
+                "Feet stay on steps running down. Applies at once.", true),
+            B("ceiling_bump", "m_ceilingBump", "Bounce off low ceilings",
+                "A jump under a ceiling falls at once. Applies at once.", false),
+            B("stair_smooth", "m_stairSmooth", "Smooth stair steps",
+                "Model and camera glide over steps. Applies at once.", true),
         }),
 
         // ---- Interface (InterfaceOptionPage) ----
@@ -870,7 +879,7 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             B("minimap_wheel_zoom", "m_minimapWheelZoom", "Mouse wheel zooms minimap",
                 "Wheel zooms map (Shift+Wheel resizes). Applies at once."),
             B("window_edge_snap", "m_windowEdgeSnap", "Window edge snapping",
-                "Snaps dragged windows to edges (Alt off). Applies at once."),
+                "Windows snap to edges (Alt off). Applies at once."),
         }),
         (OwnOptionTab.Interface, "Movement", new[]
         {

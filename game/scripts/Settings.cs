@@ -1691,6 +1691,40 @@ public static class Settings
     }
     static bool? instantHitFeedback;
 
+    // ---- [movement]: movement feel options (Camera options tab, Movement section) ------------------------------------
+
+    /// <summary>When true (default), a walk on the ground keeps its feet on stairs and slopes going down instead of leaving
+    /// the ground on most frames (not in the original client; the jump then works on every step). A drop deeper than the step
+    /// offset falls as before. [movement] ground_snap in local.cfg or user://settings.cfg; false is the original.</summary>
+    public static bool GroundSnap
+    {
+        get => groundSnap ??= CfgBool("movement", "ground_snap", true);
+        set => groundSnap = value;
+    }
+    static bool? groundSnap;
+
+    /// <summary>When true, a jump that bumps a ceiling while rising starts its fall on the next frame instead of the body
+    /// pressing on the ceiling until the jump curve passes its apex (not in the original client). The apex and the clock the
+    /// ladder grab and landing read stay the client's. Default false = the original. [movement] ceiling_bump in local.cfg or
+    /// user://settings.cfg.</summary>
+    public static bool CeilingBump
+    {
+        get => ceilingBump ??= CfgBool("movement", "ceiling_bump", false);
+        set => ceilingBump = value;
+    }
+    static bool? ceilingBump;
+
+    /// <summary>When true (default), the own pc's model and the follow camera's target go over a stair step along a smooth
+    /// curve instead of jumping its height in one frame (not in the original client; Ms2.Formats.World.StairSmooth). Visual
+    /// only: the body, its collision and the position sent to the server are untouched. [movement] stair_smooth in local.cfg
+    /// or user://settings.cfg; false is the original.</summary>
+    public static bool StairSmooth
+    {
+        get => stairSmooth ??= CfgBool("movement", "stair_smooth", true);
+        set => stairSmooth = value;
+    }
+    static bool? stairSmooth;
+
     /// <summary>Whether enemy ground AoE telegraphs (OwnerKind 5/6, onGround) project onto stepped terrain with a
     /// detonation fill ring ([combat] aoe_telegraph_projection in local.cfg or user://settings.cfg;
     /// MS2_AOE_TELEGRAPH_PROJECTION overrides; off by default).</summary>
@@ -1997,5 +2031,8 @@ public static class Settings
         oppositeKeysLastWins = null;
         crispDiagonalRelease = null;
         originalStickDeadzone = null;
+        groundSnap = null;
+        ceilingBump = null;
+        stairSmooth = null;
     }
 }

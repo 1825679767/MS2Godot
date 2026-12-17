@@ -48,6 +48,9 @@ public sealed class ExperimentalOptions : IExperimentalStore
         var k when Settings.IsMovementOption(k) => "movement",
         "update_check" => "updates",
         "quick_prop_fade" or "smooth_camera_switch" or "smooth_camera_cuts" or "mount_glide_camera" => "camera",
+        "ground_snap" => "movement",
+        "ceiling_bump" => "movement",
+        "stair_smooth" => "movement",
         var k when k.StartsWith("alert_", StringComparison.Ordinal) => "alerts",
         _ => "render",
     };
@@ -93,6 +96,9 @@ public sealed class ExperimentalOptions : IExperimentalStore
         Ms2.Formats.Options.MovementOptions.CrispDiagonalReleaseKey => Settings.CrispDiagonalRelease,
         Ms2.Formats.Options.MovementOptions.OriginalStickDeadzoneKey => Settings.OriginalStickDeadzone,
         "instant_hit_feedback" => Settings.InstantHitFeedback,
+        "ground_snap" => Settings.GroundSnap,
+        "ceiling_bump" => Settings.CeilingBump,
+        "stair_smooth" => Settings.StairSmooth,
         "buff_expiring_pulse" => Settings.BuffExpiringPulse,
         "screenshot_png" => Settings.ScreenshotPng,
         "aoe_telegraph_projection" => Settings.AoeTelegraphProjection,
@@ -190,6 +196,9 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case Ms2.Formats.Options.MovementOptions.CrispDiagonalReleaseKey: Settings.CrispDiagonalRelease = on; break;
             case Ms2.Formats.Options.MovementOptions.OriginalStickDeadzoneKey: Settings.OriginalStickDeadzone = on; break;
             case "instant_hit_feedback": Settings.InstantHitFeedback = on; break;
+            case "ground_snap": Settings.GroundSnap = on; break;
+            case "ceiling_bump": Settings.CeilingBump = on; break;
+            case "stair_smooth": Settings.StairSmooth = on; break;
             case "buff_expiring_pulse": Settings.BuffExpiringPulse = on; break;
             case "screenshot_png": Settings.ScreenshotPng = on; break;
             case "aoe_telegraph_projection": Settings.AoeTelegraphProjection = on; break;

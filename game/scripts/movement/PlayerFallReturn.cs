@@ -628,6 +628,7 @@ public partial class Player
             fallStartY = float.NaN;                                                 // FUN_141676060(ZERO): m_posC10 = ZERO
         }
         GlobalPosition = new Vector3(pos.X, pos.Z, -pos.Y);                         // field (x, y, z) -> Godot (x, z, -y)
+        ClearStairSmooth();                                                         // ours: no drawn stair offset carried over a warp
         float r = Mathf.DegToRad(rotZ);
         Face(new Vector3(Mathf.Sin(r), 0, Mathf.Cos(r)));                           // forward (sin z, -cos z) in MS2 axes
         jumping = false;                                                            // StopJump (@0x141240730)

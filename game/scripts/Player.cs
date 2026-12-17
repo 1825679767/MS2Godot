@@ -163,6 +163,65 @@ public partial class Player : CharacterBody3D
         Weapons is { WeaponsHeld: true, HasAction: true });
     /// <summary>The last controller move touched something below (NXCC_COLLISION_DOWN).</summary>
     public bool Grounded => (nxHit & NxController.Hit.Down) != 0;
+
+    // ---- the "smooth stair steps" option (Settings.StairSmooth, ours): the drawn model and the camera target over a step
+    Ms2.Formats.World.StairSmooth stairSmooth;
+    Node3D stairNode;
+    float stairLastY, stairShown;
+    bool stairWasGrounded;
+
+    /// <summary>Where the own pc is drawn: the body's position raised by the stair smoothing's offset (Settings.StairSmooth,
+    /// 0 when off); the follow camera looks here. The body, its collision and the position sent to the server stay at
+    /// GlobalPosition.</summary>
+    public Vector3 ShownPosition => GlobalPosition + new Vector3(0, stairShown, 0);
+
+    /// <summary>The stair smoothing's height offset now (0 when off or settled).</summary>
+    public float StairOffset => stairShown;
+
+    /// <summary>The stair smoothing's frame, after the step's move: the body's height change feeds the filter when it walked
+    /// or stood on the ground before and after the frame (<see cref="StairWalkGround"/>); its offset moves the drawn root (the
+    /// mount's while riding) and nothing else. The root's local position is set only when the offset changed. With the
+    /// option off nothing here touches the scene; dead, reviving or watching, the model is drawn at the body.</summary>
+    void StairSmoothFrame(float dt)
+    {
+        if (!Settings.StairSmooth || State is MoveState.Dead or MoveState.Revival or MoveState.Observer)
+        {
+            if (stairNode != null || stairShown != 0f) ClearStairSmooth();
+            return;
+        }
+        var node = Mount?.Visual ?? Visual;
+        float y = GlobalPosition.Y;
+        bool g = StairWalkGround();
+        if (!ReferenceEquals(node, stairNode)) { stairSmooth.Reset(); stairNode = node; stairShown = float.NaN; }
+        else stairSmooth.Step(y - stairLastY, dt, stairWasGrounded && g);
+        stairLastY = y;
+        stairWasGrounded = g;
+        // a settled offset snaps to 0 so a flat walk sets nothing
+        float off = Math.Abs(stairSmooth.Offset) < 0.01f ? 0 : stairSmooth.Offset;
+        if (node == null) { stairShown = 0; return; }
+        if (off == stairShown) return;
+        stairShown = off;
+        node.Position = new Vector3(0, off, 0);
+    }
+
+    /// <summary>A walk or a stand on the ground by the body's own move: the states that skip the controller move (ladder,
+    /// rope, climb, hold, emotions, ...) keep the last move's ground contact and are left out, as are a jump, a lift and a
+    /// skill's sequence (its move is the skill's, not a step).</summary>
+    bool StairWalkGround() =>
+        Grounded && State is (MoveState.Walk or MoveState.Idle or MoveState.Land) && !jumping && !lift.Active && skillSequence == null;
+
+    /// <summary>The stair smoothing's offset goes at once: the drawn root back at the body (unless it is the rider's own node
+    /// on a mount's seat, which the seat places), the camera target at the body, the filter empty. On a reset of the motion,
+    /// a warp, death and revival, the ride on and off, and the option turned off.</summary>
+    void ClearStairSmooth()
+    {
+        stairSmooth.Reset();
+        stairShown = 0f;
+        stairWasGrounded = false;
+        if (stairNode != null && GodotObject.IsInstanceValid(stairNode) && !(ReferenceEquals(stairNode, Visual) && Mount != null))
+            stairNode.Position = Vector3.Zero;
+        stairNode = null;
+    }
     /// <summary>The last landing's drop (the height the client sends in StateFallDamage; the server applies damage).</summary>
     public float LastFallHeight { get; private set; }
     public event Action<float> FallDamageHeight;
@@ -186,6 +245,7 @@ public partial class Player : CharacterBody3D
     NxController nx;
     NxController.Hit nxHit;               // GameObjectController m_nCollisionFlags of the last move
     bool fallTimerRunning;                // GameObjectController m_kFallTimer is running (airTime is its elapsed time)
+    bool snapDown;                        // ours: this frame's first move may stick to the ground below (Settings.GroundSnap)
     bool moveShapeHit;                    // GameObjectControllerHitReport m_bHit: ClearHit before the move, set by onShapeHit
     float fallStartY = float.NaN;         // PCBase m_posC10
     Vector2 prevInput, prevRawInput;
@@ -198,13 +258,21 @@ public partial class Player : CharacterBody3D
     // jump (GameObjectController + StateJump)
     bool jumping;
     float jumpTime, jumpV0, jumpApex, jumpH;
+    /// <summary>
+    /// Ours, not the client's: the time the jump curve skipped at a ceiling bump (<see cref="Settings.CeilingBump"/>). The curve
+    /// and the up/down animation read <see cref="JumpCurveTime"/>; jumpTime itself keeps the client's clock for the ladder grab,
+    /// the landing check and the held-zone stop, so the option gives no timing slack.
+    /// </summary>
+    float jumpSkip;
+    float JumpCurveTime => jumpTime + jumpSkip;
     Vector3 jumpDir;
     bool jumpHadInput, jumpFirstSteer;
     bool skillHeldLastFrame;   // the last step ran in the own cast's skill state (StateSkill, not the jump, was the current state)
     float jumpSavedSpeed = MoveConfig.RunSpeed;
     int jumpSub;                          // 0x21 Jump, 0x22 JumpSpecial, 0x23 Jump2, 0x24 JumpSpecial2
     static int jumpToggle;
-    static readonly Random rng = new();
+    // not readonly: the headless movement checks seed it, so both passes of a jump pick the same variant
+    static Random rng = new();
 
     // ladder (StateLadder)
     enum Ladder { Idle = 0x2a, Up = 0x2b, Down = 0x2c, UpLand = 0x2d, DownLand = 0x2e, TakeUp = 0x2f, TakeDown = 0x30, TakeAir = 0x31 }
@@ -263,6 +331,7 @@ public partial class Player : CharacterBody3D
         ClearHitReport();                 // FUN_1416629d0 clears the hit report after placing the PC
         if (nx != null) nx.IgnoreClimb = null;   // a ladder jump's pass through the stack ends here too (Enter returns early when dead)
         Enter(MoveState.Idle);
+        ClearStairSmooth();
     }
 
     /// <summary>PCBase::vfunc_59 (pcbase.cpp:1098) with state 1 (StateIdle) or, with <paramref name="fall"/>, 5 (StateFall),
@@ -821,6 +890,7 @@ public partial class Player : CharacterBody3D
 
         StateSync(dt);                                   // the state sync and, offline, the server's out-of-bounds return
         PoseRideBox();
+        StairSmoothFrame(dt);
     }
 
     /// <summary>Unk_PCMove::UpdateMoveDirection: releasing one key of a diagonal keeps the diagonal for 50 ms. The crisp
@@ -1047,6 +1117,7 @@ public partial class Player : CharacterBody3D
         jumpApex = jumpV0 / -Gravity;
         jumpTime = 0;
         jumpH = 0;
+        jumpSkip = 0;
         jumping = true;
         kVel = frameVel;
         StateChangeOut?.Invoke(0, 6, new Vector3(GlobalPosition.X, -GlobalPosition.Z, GlobalPosition.Y));   // StateJump::vfunc_4 (statejump.cpp:134: SendStateChange(0, 6) with the position)
@@ -1103,7 +1174,8 @@ public partial class Player : CharacterBody3D
         else if (jumping)
         {
             jumpTime += dt;
-            float h = jumpV0 * jumpTime + 0.5f * Gravity * jumpTime * jumpTime;
+            float t = JumpCurveTime;
+            float h = jumpV0 * t + 0.5f * Gravity * t * t;
             v.Y = (h - jumpH) / dt;
             jumpH = h;
         }
@@ -1124,8 +1196,17 @@ public partial class Player : CharacterBody3D
         // ride's upward set (below) counts as a move
         var before = GlobalPosition;
         delta += Carry(ref pushed);
+        // ours, not the client's (Settings.GroundSnap, "stick to stairs and slopes"): a walk on the ground that goes on down
+        // stairs or a slope keeps its feet on them (NxController.SnapDown) instead of leaving the ground on most frames, so
+        // the next frame's jump finds the ground. Only a walk that stood on the ground and moves along it by its own speed
+        // takes it: no jump, lift, force zone, ride carry, skill move, mount or knockback push, and only the frame's first
+        // move. A drop deeper than the step offset (the height a walk steps up) falls as before.
+        snapDown = Settings.GroundSnap && Grounded && State == MoveState.Walk && Mount == null && !Push.Running
+                   && !jumping && !lift.Active && !lifted && !pushed
+                   && !skillCast && skillMove == Vector3.Zero && (v.X != 0 || v.Z != 0) && delta.Y <= 0;
         // :1822: the controller moves only when the frame's move is not ZERO; a still frame keeps the last move's flags
         var firstHit = delta == Vector3.Zero ? nxHit : MoveStep(delta, dt, exclude);
+        snapDown = false;
         // StateSkill's m_bMoved = the motion controller's vfunc_5 | vfunc_68's bMoved (stateskill.cpp:2859-2865, pcbase.cpp:1863)
         if (skillCast) skillMoved = skillMotionMoved || GlobalPosition != before;
         // vfunc_68: a zone (or the ride's carry) that acted, on a frame that moves, calls vfunc_110 (pcbase.cpp:1772-1775,
@@ -1138,9 +1219,17 @@ public partial class Player : CharacterBody3D
 
         // m_unk_c68 is taken from the first move's flags, before the world box's slide (pcbase.cpp:1835-1840 vs 1844-1862)
         wallHit = (firstHit & NxController.Hit.Sides) != 0 && (firstHit & NxController.Hit.Down) == 0 && v.Y < 0;
-        if ((nxHit & NxController.Hit.Up) != 0 && jumping && jumpTime < jumpApex)
+        if ((nxHit & NxController.Hit.Up) != 0 && jumping && JumpCurveTime < jumpApex && !nx.UpHitController)
         {
-            // the controller stays under the ceiling until the jump curve comes back down
+            // the controller stays under the ceiling until the jump curve comes back down (the client's StateJump has no
+            // ceiling case). Ours, option, off by default: the curve skips to its apex, so the fall starts on the next frame
+            // instead of the body pressing on the ceiling for the rest of the rise; the apex is not raised and the clock
+            // the ladder grab and landing read runs on unchanged
+            if (Settings.CeilingBump)
+            {
+                jumpSkip = jumpApex - jumpTime;
+                jumpH = 0.5f * jumpV0 * jumpApex;                                    // h(apex) = v0^2 / (2|g|) = v0 * apex / 2
+            }
         }
     }
 
@@ -1224,6 +1313,12 @@ public partial class Player : CharacterBody3D
     {
         moveShapeHit = false;                                                       // m_hitReport.ClearHit()
         nxHit = nx.Move(delta, exclude);
+        if (snapDown)
+        {
+            snapDown = false;                                                       // the first move only, not the world box's slide
+            if ((nxHit & NxController.Hit.Down) == 0 && nx.SnapDown(MoveConfig.StepOffset, FloorBelowFeet(MoveConfig.StepOffset), exclude))
+                nxHit |= NxController.Hit.Down;
+        }
         bool other = nx.HitController;
         if (nxHit == NxController.Hit.Up) nx.IgnoreGroups = MoveConfig.ControllerHitIgnore;                    // :231
         if (nxHit == NxController.Hit.Down && other) nx.IgnoreGroups = MoveConfig.ControllerHitIgnore;         // :233
@@ -1255,6 +1350,17 @@ public partial class Player : CharacterBody3D
         }
         else if (fallTimerRunning) airTime += dt;
     }
+
+    static readonly float SnapSlope = Mathf.Cos(Mathf.DegToRad(MoveConfig.SlopeLimitDeg));
+
+    /// <summary>Ours (the ground snap's gate): the height of the floor straight under the feet' centre, when it is no steeper
+    /// than the slope limit and within reach of a step down from the lowest edge the round bottom can still touch
+    /// (<paramref name="maxDrop"/> plus the radius below the feet); NaN for none. <see cref="NxController.SnapDown"/> takes
+    /// the body down only when that floor is no more than <paramref name="maxDrop"/> under the edge it lands on, so stairs
+    /// whose treads are shorter than the capsule's radius keep it on them while a walk off a deeper ledge falls as before.</summary>
+    float FloorBelowFeet(float maxDrop) =>
+        Ray(GlobalPosition + Vector3.Up, Vector3.Down, maxDrop + MoveConfig.Radius + 1f + MoveConfig.SkinWidth, GroundGroups) is var (p, n) && n.Y >= SnapSlope
+            ? p.Y : float.NaN;
 
     /// <summary>PCBase::SendFallDamage (pcbase.cpp:4350-4373), once on the ground: the height from the fall start to the
     /// landing, skipped on water or when not above 0; the start is cleared either way.</summary>
@@ -1635,8 +1741,8 @@ public partial class Player : CharacterBody3D
                 bool special = jumpSub is 0x22 or 0x24;
                 if (airTime >= MoveConfig.JumpFallAnimDelay + Mathf.Round(jumpApex * 1000f) / 1000f) PlayAct(Act.JumpFall);
                 // statejump.cpp:290-298: in cube mode with the carried model, CRAFT_JUMP_UP while rising, else CRAFT_JUMP_DOWN
-                else if (Craft.Carries) PlayAct(jumpTime < jumpApex ? Act.CraftJumpUp : Act.CraftJumpDown);
-                else if (jumpTime < jumpApex) PlayAct(special && Anims.Has(Act.SpecialJumpUp) ? Act.SpecialJumpUp : Act.JumpUp);
+                else if (Craft.Carries) PlayAct(JumpCurveTime < jumpApex ? Act.CraftJumpUp : Act.CraftJumpDown);
+                else if (JumpCurveTime < jumpApex) PlayAct(special && Anims.Has(Act.SpecialJumpUp) ? Act.SpecialJumpUp : Act.JumpUp);
                 else PlayAct(special && Anims.Has(Act.SpecialJumpDown) ? Act.SpecialJumpDown : Act.JumpDown);
                 break;
             }

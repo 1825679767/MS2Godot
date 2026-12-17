@@ -2408,7 +2408,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     public Vector3? CameraTarget =>
         cameraTargetNone ? null
         : cameraTargetOther != null ? cameraTargetOther.Position()
-        : player != null && IsInstanceValid(player) && player.IsInsideTree() ? player.GlobalPosition : null;
+        : player != null && IsInstanceValid(player) && player.IsInsideTree() ? player.ShownPosition : null;
 
     /// <summary>The camera's target other than the own player (<see cref="SetCameraTarget"/>), null for the own player or none.</summary>
     public OtherCameraTarget CameraTargetOther => cameraTargetNone ? null : cameraTargetOther;
