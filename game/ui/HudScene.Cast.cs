@@ -2078,7 +2078,9 @@ public partial class HudScene
     /// <see cref="CastKeyDown"/>) up outside m_bLoop skips the sequence to "charging_attack" (at 1/frequency, the kf's time
     /// here) and returns before the sync that frame.
     /// The record's rotation stays the cast's (m_ptRot is set once, skillrecord.cpp:189): FUN_1417edc20 (stateskill.cpp:2865-2873)
-    /// moves a moveType 2/3 skill along the move keys without a turn (CalcMoveDirectionNoYaw, the target yaw put back).
+    /// moves a moveType 2/3 skill along the move keys (CalcMoveDirectionNoYaw), and only the body turns: MyPC::vfunc_53's
+    /// UpdateTargetYawFromLook (mypc.cpp:2955-2956) unless StateSkill::vfunc_18 says no, a moveType 2 skill with feature 0xca
+    /// (stateskill.cpp:730-738; Player.Step).
     /// </summary>
     void TickOwnSync()
     {

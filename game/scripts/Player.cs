@@ -396,6 +396,10 @@ public partial class Player : CharacterBody3D
     /// <see cref="FacingRotZ"/> convention (MS2 Z rotation, degrees).</summary>
     public float TargetRotZ => targetYawDeg;
 
+    /// <summary>CFeatureManager::IsFeatureEnabled(0xca) (JobChange_01) on the data's feature list, read once; set to fix it.</summary>
+    public static bool? SkillFeature0xca;
+    static bool Feature0xca => SkillFeature0xca ??= GameOptions.FeatureEnabled(0xca);
+
     /// <summary><see cref="Face"/> by an MS2 Z rotation in degrees (the <see cref="FacingRotZ"/> convention): PCBase's
     /// SetTargetYaw with vfunc_21, the facing and the target yaw at once.</summary>
     public void FaceRotZ(float rotZ)
@@ -589,6 +593,16 @@ public partial class Player : CharacterBody3D
         {
             moveDir = skillMotion.ReadsMoveDirection ? MoveInputDir(skillInput) : skillMoveEnter ? Vector3.Zero : lastMoveDir;
             skillMoveEnter = false;
+            // MyPC::vfunc_53 (mypc.cpp:2955-2956) asks the state's vfunc_18 each frame and, when it says so, UpdateTargetYawFromLook
+            // (pcbase.cpp:1418-1427) turns the target yaw to m_pos98 (FUN_14166dad0 against the camera's flat forward: the walk's
+            // CalcMoveDirection yaw). StateSkill::vfunc_18 (stateskill.cpp:730-738) says no only for a moveType 2 skill with
+            // feature 0xca, so a moveType 3 skill (and 2 without the feature) turns the body to the held keys; the record's
+            // rotation, the cast's aim, stays (skillrecord.cpp:189)
+            if (moveDir != Vector3.Zero && !(skillMotion.Move.SkillMoveType == 2 && Feature0xca))
+            {
+                var look = WorldDir(new Vector2(-moveDir.X, moveDir.Y));
+                if (look != Vector3.Zero) targetYawDeg = Mathf.RadToDeg(Mathf.Atan2(look.X, look.Z));
+            }
         }
         bool hasInput = dir != Vector3.Zero;
         bool grounded = Grounded;

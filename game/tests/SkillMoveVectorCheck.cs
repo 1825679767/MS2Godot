@@ -17,6 +17,8 @@ namespace Ms2Godot.Tests;
 /// - a moveType 2 skill takes the move input each frame over it;
 /// - a skill chained straight from a moveType 2 one zeroes it again on its enter, and a sync that comes before the skill
 ///   state's first step keeps its move (the enter's zero is done at the enter, not on a later step).
+/// - a side key held turns the body (the target yaw) in a moveType 3 skill, and in a moveType 2 one without feature 0xca;
+///   with the feature a moveType 2 skill holds the cast's yaw (StateSkill::vfunc_18, stateskill.cpp:730-738).
 /// Knight ShieldRush's sequence (10100091) plays both, its move record with moveType 0 and then 2.
 /// Quits with 0 when all hold, else 1.
 /// </summary>
@@ -113,6 +115,28 @@ public partial class SkillMoveVectorCheck : Node3D
         pc.CancelSkillSequence();
         Steps(40, Vector2.Zero);
 
+        // MyPC::vfunc_53's UpdateTargetYawFromLook (mypc.cpp:2955-2956) under StateSkill::vfunc_18 (stateskill.cpp:730-738): a side
+        // key held turns a moveType 3 skill's body (and a moveType 2 one's without feature 0xca); with the feature a moveType 2
+        // skill holds the cast's yaw
+        float Turn(int moveType, bool feature)
+        {
+            Player.SkillFeature0xca = feature;
+            Steps(20, keys);
+            Steps(40, Vector2.Zero);
+            float r0 = pc.TargetRotZ;
+            Expect(pc.PlaySkillSequence(Sequence, 1, AirMove(moveType), r0), $"{Sequence} (moveType {moveType} turn) did not play");
+            Steps(3, new Vector2(1, 0));
+            float turned = Mathf.Abs(Mathf.Wrap(pc.TargetRotZ - r0, -180f, 180f));
+            pc.CancelSkillSequence();
+            Steps(40, Vector2.Zero);
+            return turned;
+        }
+        float turn3 = Turn(3, true), turn2 = Turn(2, false), held2 = Turn(2, true);
+        Player.SkillFeature0xca = null;
+        Expect(Mathf.Abs(turn3 - 90f) < 1f, $"moveType 3 with a side key: the target yaw turned {turn3}, not 90");
+        Expect(Mathf.Abs(turn2 - 90f) < 1f, $"moveType 2 without feature 0xca and a side key: the target yaw turned {turn2}, not 90");
+        Expect(held2 < 0.01f, $"moveType 2 with feature 0xca and a side key: the target yaw turned {held2}, not held");
+
         // a moveType 2 / 3 skill's input move is a second vfunc_68 (stateskill.cpp:2866-2874) with its own controller step,
         // so a cast in the air falls by two gravity steps a frame, a zero input step included; moveType 0 by one. ShieldRush is
         // a movingInMovekey skill, whose record has no time left here (no second step, :2867), so the cast drops that flag
@@ -140,7 +164,7 @@ public partial class SkillMoveVectorCheck : Node3D
         Expect(drop2 - drop0 >= least, $"moveType 2 in the air: fell {drop2} vs moveType 0's {drop0}, not a second gravity step (>= {least} more)");
         // both calls read the frame's one fall time (a timer, GetFallTime), so the second step is the first again: twice the drop
         Expect(Mathf.Abs(drop2 - 2 * drop0) < 0.05f * drop0, $"moveType 2 in the air: fell {drop2}, not twice moveType 0's {drop0} (one fall time a frame)");
-        GD.Print($"skill move vector: moveType 0 kept {kept}, moveType 2 took {input}, chained {chained}, early sync {early}, air drop 0: {drop0} 2: {drop2}");
+        GD.Print($"skill move vector: turn 3: {turn3} 2: {turn2} 2+0xca: {held2}; moveType 0 kept {kept}, moveType 2 took {input}, chained {chained}, early sync {early}, air drop 0: {drop0} 2: {drop2}");
     }
 
     public override void _Process(double delta)
