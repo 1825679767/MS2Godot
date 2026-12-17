@@ -220,6 +220,9 @@ public sealed partial class QuestTable
     public sealed record Chapter(int Id, string Name, bool Tutorial);
 
     readonly SortedDictionary<uint, QuestData> quests = new();          // m_quests, a std::map: quest id order
+    // the same quests for a lookup by id: SortedDictionary.TryGetValue allocates 24 B per call on .NET 8 (QuestItemState and
+    // QuestUserFindAction look quests up per bag slot and per poll)
+    readonly Dictionary<uint, QuestData> questById = new();
     readonly Dictionary<int, List<uint>> chapterQuests = new();         // m_chapter
     readonly Dictionary<int, List<uint>> groupQuests = new();           // m_390: group id -> its quests in id order
     readonly List<uint> autoStartQuests = new();                        // m_128: the auto start quests that are not field missions
@@ -371,7 +374,7 @@ public sealed partial class QuestTable
         {
             if (!FeatureEnabled(q)) continue;
             var d = Load(q, featureOn);
-            quests.TryAdd((uint)d.Id, d);
+            if (quests.TryAdd((uint)d.Id, d)) questById.Add((uint)d.Id, d);
         }
     }
 
@@ -906,7 +909,7 @@ public sealed partial class QuestTable
     // ---- QuestDataTable / CQuestUIData lookups -------------------------------------------------------------------
 
     /// <summary>GetQuestData, null when the quest is not in the table.</summary>
-    public QuestData Quest(uint id) => quests.TryGetValue(id, out var q) ? q : null;
+    public QuestData Quest(uint id) => questById.TryGetValue(id, out var q) ? q : null;
     public QuestData Quest(int id) => Quest((uint)id);
 
     /// <summary>Every quest of the table, in quest id order.</summary>
