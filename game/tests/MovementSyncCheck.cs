@@ -201,10 +201,13 @@ public partial class MovementSyncCheck : Node3D
         runner.RideOff();
         Frames(1);
         bool offHeld = (bool)held.GetValue(runner);
-        bool ok = idle == 0 && zoneMoved > 100f && zone >= 25 && !zoneHeld && pushMoved > 1f && push == 0 && pushHeld && foot > 0 && !offHeld;
+        // the ride on cleared the rider's records (ClearRecords, mypc.cpp:3298), so the forced first record after the ride off is
+        // the controller's current one, unsent until the next record or the traffic limit (StateLocalController::vfunc_0, state.cpp:483-505)
+        var made = typeof(Player).GetField("current", Private).GetValue(runner);
+        bool ok = idle == 0 && zoneMoved > 100f && zone >= 25 && !zoneHeld && pushMoved > 1f && push == 0 && pushHeld && made != null && foot == 0 && !offHeld;
         GD.Print($"movement sync check: mount standing sent {idle} RideSync record(s) in 30 frames; a zone moved it {zoneMoved:0.#} with {zone}"
                  + $" (rider's flag {zoneHeld}); a hit's push moved it {pushMoved:0.#} with {push} (rider's flag {pushHeld}); on foot"
-                 + $" {foot} UserSync record(s) in the first frame (flag {offHeld}): {(ok ? "OK" : "FAIL")}");
+                 + $" the first frame made a record {made != null}, sent {foot} UserSync record(s) (flag {offHeld}): {(ok ? "OK" : "FAIL")}");
         return ok;
     }
 
