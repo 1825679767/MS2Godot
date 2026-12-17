@@ -200,7 +200,8 @@ public static class DataCache
         var archives = PackIndex.Archives(packs.DataDir).ToList();
         for (var i = 0; i < archives.Count; i++)
         {
-            if (PackIndex.BuildCache(archives[i], System.IO.Path.Combine(packs.DataDir, archives[i] + ".m2d"), s)) built.Add("index " + archives[i]);
+            var m2d = PackSet.ResolveFile(packs.DataDir, archives[i] + ".m2d") ?? System.IO.Path.Combine(packs.DataDir, archives[i] + ".m2d");
+            if (PackIndex.BuildCache(archives[i], m2d, s)) built.Add("index " + archives[i]);
             progress?.Invoke(phase, 0.99 + 0.01 * (i + 1) / archives.Count);
         }
         // the asset-web catalog (keyed by its own archive): a field build resolves its models' llids from this file
