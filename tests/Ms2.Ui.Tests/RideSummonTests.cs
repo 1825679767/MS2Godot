@@ -349,4 +349,35 @@ public class RideSummonTests
         Assert.That(h.Sent, Is.Empty);
         Assert.That(s.IsCasting, Is.False);
     }
+
+    [Test]
+    public void AKeptRideOnActionOfAnotherTypeRefusesWith0x655()
+    {
+        Assert.That(RideItemUse.MountActionRefusal(true, 0), Is.EqualTo(RideItemUse.RefusedNotice));
+        Assert.That(RideItemUse.MountActionRefusal(true, 2), Is.EqualTo(RideItemUse.RefusedNotice));
+        Assert.That(RideItemUse.MountActionRefusal(true, 1), Is.Zero, "type 1 (UseItem) goes on");
+        Assert.That(RideItemUse.MountActionRefusal(false, 0), Is.Zero, "no kept action goes on");
+    }
+
+    /// <summary>mypc.cpp:4629-4633 return before CanUseItem: the session's UseRideeItem tests the kept action before it reads the
+    /// item, so a refused item that also fails CanUseItem shows only 0x655, not the CanUseItem notice or box first.</summary>
+    [Test]
+    public void TheSessionTestsTheKeptRideOnActionBeforeCanUseItem()
+    {
+        string game = null;
+        for (var d = new System.IO.DirectoryInfo(System.AppContext.BaseDirectory); d != null && game == null; d = d.Parent)
+            if (System.IO.File.Exists(System.IO.Path.Combine(d.FullName, "game", "project.godot")))
+                game = System.IO.Path.Combine(d.FullName, "game");
+        if (game == null) Assert.Ignore("source tree not found");
+        var s = System.IO.File.ReadAllText(System.IO.Path.Combine(game, "net", "LiveSession.RideItem.cs"));
+        int body = s.IndexOf("public void UseRideeItem(long uid)", System.StringComparison.Ordinal);
+        Assert.That(body, Is.GreaterThanOrEqualTo(0), "UseRideeItem not found");
+        int refusal = s.IndexOf("RideItemUse.MountActionRefusal(", body, System.StringComparison.Ordinal);
+        int item = s.IndexOf("Items.Get(uid)", body, System.StringComparison.Ordinal);
+        int canUse = s.IndexOf("RideItemUse.CanUseItem(", body, System.StringComparison.Ordinal);
+        Assert.That(refusal, Is.GreaterThan(body), "UseRideeItem does not test the kept action itself");
+        Assert.That(refusal, Is.LessThan(item), "the kept action is tested after the item is read");
+        Assert.That(refusal, Is.LessThan(canUse), "the kept action is tested after CanUseItem");
+        Assert.That(s.IndexOf("return;", refusal, System.StringComparison.Ordinal), Is.LessThan(item), "the refusal does not return");
+    }
 }

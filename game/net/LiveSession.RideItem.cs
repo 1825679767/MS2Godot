@@ -91,6 +91,14 @@ public partial class LiveSession
     public void UseRideeItem(long uid)
     {
         if (player == null || !IsInstanceValid(player) || selfObject <= 0) return;
+        // m_spB00 of another type refuses before GetRideeData and CanUseItem, so no CanUseItem notice or box comes first
+        int refusal = RideItemUse.MountActionRefusal(OwnRideAction != null, OwnRideAction?.Type ?? 0);
+        if (refusal != 0)
+        {
+            var refused = MessageBoxData.Common(refusal);
+            if (!string.IsNullOrEmpty(refused)) SystemNoticeSink?.Invoke(refused);
+            return;
+        }
         var item = Items.Get(uid);
         var data = item != null ? ItemDataOf(item.Id) : null;
         int rideeId = data?.RideeId ?? 0;
