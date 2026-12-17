@@ -216,6 +216,8 @@ public partial class LiveSession
         try { m = Mount.Load(PackSet.Shared(Settings.DataDir), fieldBuilder, a.RideId, Me?.User?.Gender ?? 1); }
         catch (Exception ex) { GD.PushWarning($"live: ride {a.RideId}: {ex.Message}"); return; }
         autoInteraction?.Cancel();   // PCBase::vfunc_120 enters StateRide (state change runs StateAutoInteraction::vfunc_5)
+        InteractObjects?.CancelCast();
+        player.LeaveHomemade();
         player.RideOn(m);
         OwnRideAction = a;
         if (remote != null) remote.OwnRideeObjectId = a.ObjectId;   // the ridee's id (pcbase.cpp:3308), a damage record's owner

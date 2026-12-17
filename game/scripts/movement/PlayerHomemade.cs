@@ -1,6 +1,7 @@
 using System;
 using Godot;
 using Ms2.Ui;
+using Act = Ms2Godot.Movement.ActionAnims.Act;
 
 namespace Ms2Godot;
 
@@ -22,6 +23,12 @@ public partial class Player
     public event Action HomemadeCompleted;
     /// <summary>Raised on any exit from StateHomemade (vfunc_5): cancels casting bar and clears state.</summary>
     public event Action HomemadeExited;
+    /// <summary>StateHomemade::EndOfSequence (@0x140ca4d50, statehomemade.cpp:268-280): checks HasCubeInReach(0) for
+    /// non-0x8f subs to decide between entering/staying in SubWait (0x92) or returning to Idle.</summary>
+    public event Func<HomemadeState.SequenceEndAction> HomemadeSequenceEnded;
+    /// <summary>StateHomemade::vfunc_8 (@0x140ca4ad0, statehomemade.cpp:251-255): while in SubWait (0x92), checks
+    /// HasCubeInReach(1) to re-enter SubHarvest (0x8f).</summary>
+    public event Func<bool> HomemadeShouldRestart;
 
     /// <summary>CHomemadeCubeObject::vfunc_8 (@0x141228810) and CFunctionCubeService::FUN_14122f270 cases 9/10:
     /// enters StateHomemade (0x37) with sub 0x8e (feed), 0x8f (harvest), 0x90 (success), or 0x91 (fail).</summary>
@@ -56,8 +63,8 @@ public partial class Player
     /// <summary>
     /// StateHomemade::vfunc_3 (@0x140ca49d0), vfunc_8 (@0x140ca4ad0), and EndOfSequence (@0x140ca4d50):
     /// zero velocity; on casting finished, raises HomemadeCompleted and enters Idle; on cast cancel, enters Idle;
-    /// on move input, enters Walk; when a non-0x8f sequence (0x90/0x91 finish anim) is absent or ends, enters Idle
-    /// (STILL-OPEN: slot-9 auto-harvest badge -> 0x92).
+    /// on move input, enters Walk; while in SubWait (0x92), re-enters SubHarvest (0x8f) when HasCubeInReach(1) holds;
+    /// when a non-0x8f sequence ends, enters SubWait (0x92) + PlayAnimationById(0) if HasCubeInReach(0) holds, else Idle.
     /// </summary>
     void HomemadeUpdate(bool hasInput, float dt)
     {
@@ -78,7 +85,23 @@ public partial class Player
             Enter(MoveState.Walk);
             return;
         }
+        if (Homemade.Sub == HomemadeState.SubWait && HomemadeShouldRestart?.Invoke() == true)
+        {
+            EnterHomemade(HomemadeState.SubHarvest);
+            return;
+        }
         if (Homemade.Sub != HomemadeState.SubHarvest && (emotionLeft < 0 || EmotionSequenceEnded(dt)))
-            Enter(MoveState.Idle);
+        {
+            var action = HomemadeSequenceEnded?.Invoke() ?? HomemadeState.SequenceEndAction.ExitToIdle;
+            if (action == HomemadeState.SequenceEndAction.Wait)
+            {
+                // StateHomemade::EndOfSequence (statehomemade.cpp:274-275): m_n10 = 0x92; m_pOwner->PlayAnimationById(0);
+                PlayEmotion(Anims?.Name(Act.Idle, WeaponPrefix) ?? "Idle_A", force: false);
+            }
+            else if (action == HomemadeState.SequenceEndAction.ExitToIdle)
+            {
+                Enter(MoveState.Idle);
+            }
+        }
     }
 }

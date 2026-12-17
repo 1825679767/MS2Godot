@@ -27,11 +27,13 @@ public sealed class SmartPushNotices
     /// <summary>SendOp SmartPush: id, the push's m_n1c, 0, accept.</summary>
     public Action<int, int, bool> SendAnswer;
 
-    public SmartPushNotices(SmartPushTable table, Func<string, string> commonByKey, Func<int, ushort, string> additionalEffectName)
+    public SmartPushNotices(SmartPushTable table, Func<string, string> commonByKey, Func<int, ushort, string> additionalEffectName,
+        Dictionary<int, int> sharedGatherCounts = null)
     {
         this.table = table ?? SmartPushTable.Empty;
         common = commonByKey;
         effectName = additionalEffectName;
+        GatherCounts = sharedGatherCounts ?? new();
     }
 
     /// <summary>The push classes CSmartPushManager::CreatePushes finds by "CSmartPush{content}" (smartpushmanager.cpp:79), the
@@ -64,7 +66,7 @@ public sealed class SmartPushNotices
     public Action AutoFishingResult;
 
     /// <summary>g_143ab3150: the gather count per recipe id, which AutoInteraction results add to.</summary>
-    public Dictionary<int, int> GatherCounts { get; } = new();
+    public Dictionary<int, int> GatherCounts { get; }
 
     /// <summary>FUN_140dd86a0 (smartpushmanager.cpp:133) then the push's vfunc_4. The push exists only when the content has a class
     /// (CreatePushes), and the class decides: the base (:309) says an additionalEffect row's effect, at level 1, is active
