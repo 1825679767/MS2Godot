@@ -14,15 +14,36 @@ public static class PcBangEffect
     /// <summary>ClientConstants PCBangAdditionalEffectID (Define default 100000006, unit_1402ab440_constantsblocks.cpp:988).</summary>
     public const uint EffectId = 100000006;
 
-    /// <summary>The special ability type the effect's level data is asked for (HasSA((SAType)1)); the meso bonus (SAType 2) is STILL-OPEN.</summary>
-    public const int ExpSpecialAbility = 1;
+    /// <summary>The special ability types the effect's level data is asked for (HasSA((SAType)1) exp, HasSA((SAType)2) meso).</summary>
+    public const int ExpSpecialAbility = 1, MesoSpecialAbility = 2;
 
     /// <summary>FUN_141658fa0() &amp; PCBangAdditionalEffectExp != 0 for the own effect list (null: no effects, no flag).</summary>
-    public static bool HasExpBonus(AdditionalBuffList own)
+    public static bool HasExpBonus(AdditionalBuffList own) => HasBonus(own, ExpSpecialAbility);
+
+    /// <summary>FUN_141658fa0() &amp; PCBangAdditionalEffectMeso != 0 for the own effect list (null: no effects, no flag).</summary>
+    public static bool HasMesoBonus(AdditionalBuffList own) => HasBonus(own, MesoSpecialAbility);
+
+    static bool HasBonus(AdditionalBuffList own, int specialAbility)
     {
         if (own == null) return false;
         foreach (var b in own.Buffs)
-            if (b.Id == EffectId && b.LevelData?.SpecialAbilities is { } sa && sa.ContainsKey(ExpSpecialAbility)) return true;
+            if (b.Id == EffectId && b.LevelData?.SpecialAbilities is { } sa && sa.ContainsKey(specialAbility)) return true;
         return false;
+    }
+
+    /// <summary>FUN_1413612c0 (uiworldshareinfoeventlistener.cpp:225-247): formats a meso change chat line (0x2c3 gain, 0x2c4
+    /// loss) and appends s_msg_take_pcbang (0x2c5) to a gain of kind 0x15 or 0xea61 when <paramref name="pcBangMeso"/> holds.</summary>
+    public static string FormatMesoLine(long delta, int kind, bool pcBangMeso, Func<int, string> common)
+    {
+        if (delta == 0) return null;
+        string num = AchieveTexts.Group(Math.Abs(delta));
+        if (delta > 0)
+        {
+            string text = Ms2.Quest.ClientFormat.Format(common(0x2c3), num);
+            if (pcBangMeso && (kind == 0x15 || kind == 0xea61))
+                text += Ms2.Quest.ClientFormat.Format(common(0x2c5), num);
+            return text;
+        }
+        return Ms2.Quest.ClientFormat.Format(common(0x2c4), num);
     }
 }

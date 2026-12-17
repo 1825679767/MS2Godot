@@ -110,6 +110,35 @@ public class LevelExpTests
     }
 
     [Test]
+    public void ThePcCafeMesoBonusAppendsSuffixOnTypes0x15And0xea61()
+    {
+        AdditionalLevelData Level(uint id, ushort level) => id switch
+        {
+            PcBangEffect.EffectId => new AdditionalLevelData { Level = 1, SpecialAbilities = new Dictionary<int, int> { [2] = 5 } },
+            100000007 => new AdditionalLevelData { Level = 1, SpecialAbilities = new Dictionary<int, int> { [2] = 5 } },
+            _ => null,
+        };
+        BuffPacket Add(int key, uint id) => new(BuffPacket.Add, 5, key, 5, 0, new BuffState(0, 6000, id, 1, 1, 1), 0);
+        var list = new AdditionalBuffList(Level);
+        Assert.That(PcBangEffect.HasMesoBonus(list), Is.False);
+        Assert.That(PcBangEffect.HasMesoBonus(null), Is.False);
+        list.Apply(Add(1, 100000007));
+        Assert.That(PcBangEffect.HasMesoBonus(list), Is.False, "wrong effect id");
+        list.Apply(Add(2, PcBangEffect.EffectId));
+        Assert.That(PcBangEffect.HasMesoBonus(list), Is.True);
+        list.Apply(new BuffPacket(BuffPacket.Remove, 5, 2, 5, 0, null, null));
+        Assert.That(PcBangEffect.HasMesoBonus(list), Is.False, "cleared on removal");
+
+        string Common(int id) => $"{id:x}:{{0}}";
+        Assert.That(PcBangEffect.FormatMesoLine(0, 0x15, true, Common), Is.Null);
+        Assert.That(PcBangEffect.FormatMesoLine(12345, 0x15, true, Common), Is.EqualTo("2c3:12,3452c5:12,345"));
+        Assert.That(PcBangEffect.FormatMesoLine(12345, 0xea61, true, Common), Is.EqualTo("2c3:12,3452c5:12,345"));
+        Assert.That(PcBangEffect.FormatMesoLine(12345, 0x15, false, Common), Is.EqualTo("2c3:12,345"));
+        Assert.That(PcBangEffect.FormatMesoLine(12345, 0x14, true, Common), Is.EqualTo("2c3:12,345"));
+        Assert.That(PcBangEffect.FormatMesoLine(-500, 0x15, true, Common), Is.EqualTo("2c4:500"));
+    }
+
+    [Test]
     public void SkillPointNoticeFromLevel10UpToTheHigherLimit()
     {
         // KMS2 / GMS2 / restore constants: SkillPointLimitLevel1 80, SkillPointLimitLevel2 70 (80 with JobChange_02)
