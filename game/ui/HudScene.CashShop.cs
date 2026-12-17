@@ -101,6 +101,8 @@ public partial class HudScene
         if (CashShopOpen) return;
         if (cashShopMovie != null) { cashShopMovie.Host.Unload(); cashShopMovie.QueueFree(); cashShopMovie = null; }
         var live = Ms2Godot.Net.LiveSession.Instance;
+        var baseSlots = Ms2Godot.Net.BagSlotTable.Load(assets.Packs);
+        var maxSlots = Ms2Godot.Net.BagSlotTable.LoadMax(assets.Packs);
         var c = new CashShopDialogController(ActiveCashMarket)
         {
             Send = p => live?.SendCash(p),
@@ -108,6 +110,12 @@ public partial class HudScene
             ServerTime = () => live?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
             TextId = id => hudModel.Tables.Common(id) ?? "",
             TextKey = key => hudModel.Tables.Common(key) ?? "",
+            TabName = tab => InventoryController.InventoryTabName(hudModel.Tables, tab),
+            ReceiveBlock = itemId => CashShopDialogController.CanReceiveItem(
+                hudModel.Tables.Items.Get(itemId),
+                tab => live?.Inventory != null && live.Inventory.Capacity(tab) - baseSlots(tab) >= maxSlots(tab),
+                live?.CharacterLimit ?? 0,
+                live?.CharacterRows ?? 0),
             OpenMarketBill = OpenMarketBill,
             OpenUrl = WebBrowser.OpenExternal,
             PostLink = ChatLog.AppendToInput,

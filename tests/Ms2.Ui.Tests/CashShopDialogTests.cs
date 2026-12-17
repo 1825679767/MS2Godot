@@ -119,4 +119,53 @@ public class CashShopDialogTests
             host.Unload();
         }
     }
+
+    /// <summary>UICashShopDialog::CanReceiveItem (@0x141037cd0, uicashshopdialog.cpp:1003-1024): checks maxed ExpandInven
+    /// tabs (0xa5b) and maxed ExpendCharacterSlot accounts (0xa5c), and parses real game data items on both data sets.</summary>
+    [Test, GameData]
+    public void CanReceiveItemBlocksMaxedExpandInvenAndCharacterSlotItems()
+    {
+        var expandEquip = new Ms2.Ui.Items.ItemData { FunctionName = "ExpandInven" };
+        expandEquip.FunctionArgs.Add("6");
+        expandEquip.FunctionArgs.Add("equip");
+        Assert.That(CashShopDialogController.CanReceiveItem(expandEquip, tab => tab == 0, 3, 10),
+            Is.EqualTo((CashShopDialogController.ReceiveExpandInvenMaxStringId, 0)));
+        Assert.That(CashShopDialogController.CanReceiveItem(expandEquip, _ => false, 3, 10),
+            Is.EqualTo((0, -1)));
+
+        var expandChar = new Ms2.Ui.Items.ItemData { FunctionName = "ExpendCharacterSlot" };
+        Assert.That(CashShopDialogController.CanReceiveItem(expandChar, _ => false, 10, 10),
+            Is.EqualTo((CashShopDialogController.ReceiveExpandCharSlotMaxStringId, -1)));
+        Assert.That(CashShopDialogController.CanReceiveItem(expandChar, _ => false, 9, 10),
+            Is.EqualTo((0, -1)));
+        Assert.That(CashShopDialogController.CanReceiveItem(expandChar, _ => false, 0, 0),
+            Is.EqualTo((0, -1)), "offline / before CharMaxCount does not falsely block");
+
+        var packs = TestData.Packs(DataSets.Dir());
+        var tables = GameTables.Shared(packs, "en");
+        int expandInvenCount = 0, expandCharCount = 0;
+        for (int id = 20300000; id < 20400000; id++)
+        {
+            var d = tables.Items.Get(id);
+            if (d == null) continue;
+            if (d.FunctionName == "ExpandInven" && d.FunctionArgs.Count > 1)
+            {
+                int tab = CashShopDialogController.InventoryTabByName(d.FunctionArgs[1]);
+                if (tab >= 0)
+                {
+                    expandInvenCount++;
+                    Assert.That(CashShopDialogController.CanReceiveItem(d, t => t == tab, 0, 0),
+                        Is.EqualTo((CashShopDialogController.ReceiveExpandInvenMaxStringId, tab)), $"item {d.Id} ({d.FunctionArgs[1]})");
+                }
+            }
+            else if (d.FunctionName == "ExpendCharacterSlot")
+            {
+                expandCharCount++;
+                Assert.That(CashShopDialogController.CanReceiveItem(d, _ => false, 11, 11),
+                    Is.EqualTo((CashShopDialogController.ReceiveExpandCharSlotMaxStringId, -1)), $"item {d.Id}");
+            }
+        }
+        TestContext.Out.WriteLine($"{DataSets.Name}: {expandInvenCount} ExpandInven(tab) items, {expandCharCount} ExpendCharacterSlot items");
+        Assert.That(expandInvenCount + expandCharCount, Is.GreaterThan(0));
+    }
 }
