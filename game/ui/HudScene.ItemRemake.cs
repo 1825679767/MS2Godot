@@ -48,6 +48,7 @@ public partial class HudScene
             CountByTag = (tag, rarity) => (int)Ms2.Ui.Shop.ShopController.CountItemsByTag(live.Items.All, table, tag, itemUse.Error, rarity),
             Meso = () => hudModel.HasLocalPlayer ? hudModel.Player.Mesos : 0,
             AbilityRate = () => live.OwnAbilityRate(0xa9),                                                        // GetAbilityRate(0xa9)
+            SaleRate = live.GameRuleSales.RemakeRateOf,                                                          // CGameRule::FUN_140478cd0
             Store = item => StoreRemade(live, item),
             LowerCutGlobalY = () => World.NpcTalk.Current?.LowerCutGlobalY ?? -1,
             IllustGlobalX = () => World.NpcTalk.Current?.IllustGlobalX ?? -1,

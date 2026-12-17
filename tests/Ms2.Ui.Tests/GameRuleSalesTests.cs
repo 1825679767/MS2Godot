@@ -1,0 +1,93 @@
+using Ms2.Net.Packets;
+using NUnit.Framework;
+
+namespace Ms2.Ui.Tests;
+
+/// <summary>CGameRule's gem upgrade (m_588), pet compose (m_e78) and remake (m_568) sale rates as the game event list sets them
+/// (GameEventManagerCli Add, Remove, Update and Clear with the events' OnStart and vfunc_6).</summary>
+public class GameRuleSalesTests
+{
+    static GameEventMessage Events(byte kind, params GameRuleSaleEvent[] e) =>
+        new(kind, Array.Empty<ShutdownInteractObjectEvent>(), Array.Empty<int>(), false) { GameRuleSaleEvents = e };
+
+    static GameEventMessage Removed(params int[] ids) =>
+        new(2, Array.Empty<ShutdownInteractObjectEvent>(), ids, false);
+
+    static GameRuleSaleEvent Gem(int id, int rate) => new(GameRuleSaleKind.GemStoneUpgrade, id, rate);
+    static GameRuleSaleEvent Pet(int id, int rate) => new(GameRuleSaleKind.PetCompose, id, rate);
+    static GameRuleSaleEvent Remake(int id, int rate, int cls) => new(GameRuleSaleKind.Remake, id, rate, cls);
+
+    [Test]
+    public void EachKindKeepsTheLargestRunningRate()
+    {
+        var s = new GameRuleSales();
+        Assert.That((s.GemStoneUpgradeRate, s.PetComposeRate, s.RemakeRate(3)), Is.EqualTo((0u, 0u, 0u)), "no event");
+        s.Apply(Events(0, Gem(1, 2000), Gem(2, 3000), Pet(3, 1500)));
+        Assert.That(s.GemStoneUpgradeRate, Is.EqualTo(3000u), "the largest gem rate");
+        Assert.That(s.PetComposeRate, Is.EqualTo(1500u), "the pet compose rate on its own map");
+        s.Apply(Events(1, Gem(1, 9000)));
+        Assert.That(s.GemStoneUpgradeRate, Is.EqualTo(3000u), "an id already held is not started again");
+        s.Apply(Removed(2));
+        Assert.That(s.GemStoneUpgradeRate, Is.EqualTo(2000u), "the largest of the rest");
+        s.Apply(Events(3, Gem(1, 500)));
+        Assert.That(s.GemStoneUpgradeRate, Is.EqualTo(500u), "an update replaces the held event's rate");
+        s.Apply(Removed(1, 3));
+        Assert.That((s.GemStoneUpgradeRate, s.PetComposeRate), Is.EqualTo((0u, 0u)), "no event left");
+    }
+
+    [Test]
+    public void TheRemakeRateIsTheLargerOfTheClassAndAll()
+    {
+        // GetRemakeSaleRate (@0x140478db0): max(m_568[type], m_568[0])
+        var s = new GameRuleSales();
+        s.Apply(Events(0, Remake(10, 2000, 3), Remake(11, 1000, 0), Remake(12, 4000, 1)));
+        Assert.That(s.RemakeRate(3), Is.EqualTo(2000u), "the pet class over all");
+        Assert.That(s.RemakeRate(2), Is.EqualTo(1000u), "a class with none takes the all rate");
+        Assert.That(s.RemakeRate(1), Is.EqualTo(4000u));
+        s.Apply(Removed(10));
+        Assert.That(s.RemakeRate(3), Is.EqualTo(1000u), "the removal finds the class of its id");
+        s.Apply(Events(3, Remake(11, 3000, 3)));
+        Assert.That((s.RemakeRate(3), s.RemakeRate(2)), Is.EqualTo((3000u, 0u)), "an update can move the event's class");
+    }
+
+    [Test]
+    public void TheRemakeRateOfAnItemFollowsItsClass()
+    {
+        // FUN_140478cd0: armor (equip subtype 0xd-0x11, 0x16) 1, accessory (0xc, 0x12-0x15) 2, pet 3, else 0
+        static Items.ItemData Equip(int sub) => new() { Type = 1, Subtype = sub };
+        var s = new GameRuleSales();
+        s.Apply(Events(0, Remake(1, 1000, 1), Remake(2, 2000, 2), Remake(3, 3000, 3)));
+        foreach (int sub in new[] { 0xd, 0xe, 0xf, 0x10, 0x11, 0x16 })
+            Assert.That(s.RemakeRateOf(Equip(sub)), Is.EqualTo(1000u), $"armor subtype {sub:x}");
+        foreach (int sub in new[] { 0xc, 0x12, 0x13, 0x14, 0x15 })
+            Assert.That(s.RemakeRateOf(Equip(sub)), Is.EqualTo(2000u), $"accessory subtype {sub:x}");
+        Assert.That(s.RemakeRateOf(new Items.ItemData { Type = 0xb }), Is.EqualTo(3000u), "a pet");
+        Assert.That(s.RemakeRateOf(Equip(0x32)), Is.Zero, "a weapon has no class rate");
+        Assert.That(s.RemakeRateOf(null), Is.Zero);
+        s.Apply(Events(0, Remake(4, 500, 0)));
+        Assert.That(s.RemakeRateOf(Equip(0x32)), Is.EqualTo(500u), "the all rate reaches any item");
+    }
+
+    [Test]
+    public void ApplyPetComposeSaleScalesOnlyWithARate()
+    {
+        // ApplyPetComposeSale (@0x14047f670): the value at rate 0, else FUN_140482050 (value * (1 - rate / 10000) + 1e-06)
+        var s = new GameRuleSales();
+        Assert.That(s.ApplyPetComposeSale(12345), Is.EqualTo(12345));
+        s.Apply(Events(0, Pet(3, 2500)));
+        Assert.That(s.ApplyPetComposeSale(12345), Is.EqualTo(9258));
+        Assert.That(s.ApplyPetComposeSale(1000), Is.EqualTo(750));
+    }
+
+    [Test]
+    public void ANewGameSceneEndsEveryEvent()
+    {
+        var s = new GameRuleSales();
+        s.Apply(Events(3, Gem(8, 4000), Pet(9, 2000), Remake(10, 1000, 0)));
+        Assert.That((s.GemStoneUpgradeRate, s.PetComposeRate, s.RemakeRate(3)), Is.EqualTo((4000u, 2000u, 1000u)), "an update of an id not held starts it");
+        s.Clear();
+        Assert.That((s.GemStoneUpgradeRate, s.PetComposeRate, s.RemakeRate(3)), Is.EqualTo((0u, 0u, 0u)));
+        s.Apply(Events(0, Gem(8, 1500)));
+        Assert.That(s.GemStoneUpgradeRate, Is.EqualTo(1500u), "the id can start again after the clear");
+    }
+}

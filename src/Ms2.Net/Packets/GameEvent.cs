@@ -245,6 +245,21 @@ public sealed record MasteryReduceEvent(int Id, int Rate);
 /// GameEventSale (vfunc_4 :1952); OnStart (:6921) sets it on CGameRule::SetLapenshardUpgradeSaleRate, vfunc_6 (:6925) removes it.</summary>
 public sealed record LapenshardUpgradeSaleEvent(int Id, int Rate);
 
+/// <summary>The CGameRule rate map a <see cref="GameRuleSaleEvent"/> sets.</summary>
+public enum GameRuleSaleKind
+{
+    /// <summary>GameEventSaleGemStoneUpgrade (commonfiles/gameevent.cpp:2023-2034): SetSaleGemStoneUpgradeRate (m_588).</summary>
+    GemStoneUpgrade,
+    /// <summary>GameEventPetComposeSale (gameevent.cpp:4149-4161): SetPetComposeSaleRate (m_e78).</summary>
+    PetCompose,
+    /// <summary>GameEventSaleRemake (gameevent.cpp:1959-2010): SetRemakeSaleRate (m_568) under the item class.</summary>
+    Remake,
+}
+
+/// <summary>One sale event the game rule keeps a rate of: the event id, the rate m_d0 (out of 10000) and, for SaleRemake, the
+/// item class m_d4 (vfunc_4 :1995 reads the rate then the class byte; 0 all, 1 armour, 2 accessory, 3 pet).</summary>
+public sealed record GameRuleSaleEvent(GameRuleSaleKind Kind, int Id, int Rate, int ItemClass = 0);
+
 /// <summary>One GameEventUGCMapContractSale or GameEventUGCMapExtensionSale (commonfiles/gameevent.cpp:3617-3712): the event id
 /// and the rate m_d0 (per 10000). OnStart sets it on CGameRule::SetUgcMapContractSaleRate / SetUgcMapExtensionSaleRate
 /// (@0x140479640 / @0x140479790, gamerule.cpp:1389-1440); vfunc_6 removes it.</summary>
@@ -429,6 +444,9 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
     /// <summary>The SaleLapenshardUpgradeRGB events of a kind 0, 1 or 3 message, in packet order.</summary>
     public IReadOnlyList<LapenshardUpgradeSaleEvent> LapenshardUpgradeSaleEvents { get; init; } = Array.Empty<LapenshardUpgradeSaleEvent>();
 
+    /// <summary>The SaleGemStoneUpgrade, PetComposeSale and SaleRemake events of a kind 0, 1 or 3 message, in packet order.</summary>
+    public IReadOnlyList<GameRuleSaleEvent> GameRuleSaleEvents { get; init; } = Array.Empty<GameRuleSaleEvent>();
+
     /// <summary>The UGCMapContractSale and UGCMapExtensionSale events of a kind 0, 1 or 3 message, in packet order.</summary>
     public IReadOnlyList<UgcMapSaleEvent> UgcMapSaleEvents { get; init; } = Array.Empty<UgcMapSaleEvent>();
 
@@ -493,6 +511,7 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
         var stampEvents = new List<StampEventEvent>();
         var eventFields = new List<EventFieldPopupEvent>();
         var lapenshardSales = new List<LapenshardUpgradeSaleEvent>();
+        var ruleSales = new List<GameRuleSaleEvent>();
         var ugcMapSales = new List<UgcMapSaleEvent>();
         var transferBounds = new List<TransferItemBoundEvent>();
         var mentorings = new List<MentoringEvent>();
@@ -517,7 +536,7 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                 {
                     string name = r.ReadUnicodeString();
                     names.Add((name != "MeratMarketNotice" && r.Position + 4 <= r.Buffer.Length ? BitConverter.ToInt32(r.Buffer, r.Position) : 0, name));
-                    if (!ReadBody(name, r, shutdowns, hotTimes, saleEvents, construction, beautySales, reactors, mesoRevivals, masteryReduces, extraRewards, attendGifts, dungeonRoom, shutdownItems, questRewards, stampEvents, eventFields, lapenshardSales, mentorings, userConditions, itemBoxes, levelUpPackages, treeWaterings, exchangeSales, blueMarbles, coupleDances, contexts, ugcMapSales, transferBounds))
+                    if (!ReadBody(name, r, shutdowns, hotTimes, saleEvents, construction, beautySales, reactors, mesoRevivals, masteryReduces, extraRewards, attendGifts, dungeonRoom, shutdownItems, questRewards, stampEvents, eventFields, lapenshardSales, mentorings, userConditions, itemBoxes, levelUpPackages, treeWaterings, exchangeSales, blueMarbles, coupleDances, contexts, ugcMapSales, transferBounds, ruleSales))
                     {
                         truncated = true;     // Create failed (:144-147): the client returns here
                         names.RemoveAt(names.Count - 1);
@@ -543,7 +562,7 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
             LevelUpPackageEvents = levelUpPackages, TreeWateringEvents = treeWaterings,
             ExchangeScrollSaleEvents = exchangeSales, BlueMarbleEvents = blueMarbles,
             CoupleDanceEvents = coupleDances, EventContexts = contexts, UgcMapSaleEvents = ugcMapSales,
-            TransferItemBoundEvents = transferBounds, Names = names };
+            TransferItemBoundEvents = transferBounds, GameRuleSaleEvents = ruleSales, Names = names };
     }
 
     /// <summary>
@@ -566,7 +585,8 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                                   List<ExchangeScrollSaleEvent> exchangeSales = null,
                                   List<BlueMarbleEvent> blueMarbles = null,
                                   List<CoupleDanceEvent> coupleDances = null, List<object> contexts = null,
-                                  List<UgcMapSaleEvent> ugcMapSales = null, List<TransferItemBoundEvent> transferBounds = null)
+                                  List<UgcMapSaleEvent> ugcMapSales = null, List<TransferItemBoundEvent> transferBounds = null,
+                                  List<GameRuleSaleEvent> ruleSales = null)
     {
         switch (name)
         {
@@ -705,10 +725,9 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                 return true;
             }
             case "LobbyMap": case "CharacterCountRestricted": case "ItemBuff": case "UGCMapSaleCoupon":
-            case "SaleGemStoneUpgrade":
             case "SaleUGCDesign": case "GuildFund":
             case "GuildCoin":
-            case "PetBattleExp": case "PetComposeSale":
+            case "PetBattleExp":
             case "SalePetCrystal":
                 r.ReadInt(); r.ReadInt();
                 return true;
@@ -783,9 +802,19 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                 beautySales?.Add(new BeautyShopSaleEvent(id, saleEventId, rate, r.ReadByte()));
                 return true;
             }
-            case "SaleRemake":          // :1995: id, I, B
-                r.ReadInt(); r.ReadInt(); r.ReadByte();
+            case "SaleRemake":          // :1995: id, I (rate), B (item class)
+            {
+                int id = r.ReadInt(), rate = r.ReadInt();
+                ruleSales?.Add(new GameRuleSaleEvent(GameRuleSaleKind.Remake, id, rate, r.ReadByte()));
                 return true;
+            }
+            case "SaleGemStoneUpgrade":   // a GameEventSale (gameevent.h:1260), read as it (:1952): id, I
+            case "PetComposeSale":        // :4149-4153: id, I
+            {
+                int id = r.ReadInt(), rate = r.ReadInt();
+                ruleSales?.Add(new GameRuleSaleEvent(name == "PetComposeSale" ? GameRuleSaleKind.PetCompose : GameRuleSaleKind.GemStoneUpgrade, id, rate));
+                return true;
+            }
             case "EventFieldPopup":     // :1529: id, I (the field)
             {
                 int id = r.ReadInt();

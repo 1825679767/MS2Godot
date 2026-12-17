@@ -2601,6 +2601,7 @@ public partial class LiveSession : Node
         MesoRevivals.Clear();
         MasteryReduce.Clear();
         LapenshardUpgradeSales.Clear();
+        GameRuleSales.Clear();
         UgcMapSales.Clear();
         TransferItemBound.Clear();
         ExchangeScrollSales.Clear();

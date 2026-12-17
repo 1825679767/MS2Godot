@@ -260,6 +260,72 @@ public class ItemSocketSystemDialogTests
         Assert.That(it.Record.Socket.Gems[0]?.GemId, Is.EqualTo(r.GemId + 1), "a gem is set");
     }
 
+    sealed class SaleProbe : ItemSocketSystemPage
+    {
+        public (int Enabled, uint Rate) Gem(uint mask) { var p = GemStoneUpgradeSale(mask); return (p.Enabled, p.Rate); }
+        public (int Enabled, uint Rate) Unlock(Item item) { var p = SocketUnlockSaleOf(item); return (p.Enabled, p.Rate); }
+        public int NeedGem(int count, uint mask) => NeededCount(count, GemStoneUpgradeSale(mask));
+        public int NeedUnlock(int count, Item item) => NeededCount(count, SocketUnlockSaleOf(item));
+        public string DescGem(uint mask) => SaleDesc(GemStoneUpgradeSale(mask));
+        public string DescUnlock(Item item) => SaleDesc(SocketUnlockSaleOf(item));
+    }
+
+    [GameData]
+    [Test]
+    public void TheGemUpgradeSaleIsTheLargerOfTheGameRuleAndTheAbility()
+    {
+        // FUN_140627a20: code 1 for the SaleGemStoneUpgrade rule's rate, 2 for the SA 0xac rate, none on a mask 8 gem; the
+        // counts through FUN_140627b80 (capped at IngredientFeeReduceLimit, at least 1)
+        var r = new Rig(0);
+        var probe = new SaleProbe();
+        probe.Attach(r.C);
+        uint rule = 0; float ability = 0f;
+        r.C.GemStoneUpgradeSaleRate = () => rule;
+        r.C.AbilityRate = t => t == 0xac ? ability : 0f;
+        Assert.That(probe.Gem(0), Is.EqualTo((0, 0u)));
+        Assert.That(probe.NeedGem(10, 0), Is.EqualTo(10));
+        Assert.That(probe.DescGem(0), Is.Empty);
+        rule = 3000; ability = 0.2f;
+        Assert.That(probe.Gem(0), Is.EqualTo((1, 3000u)), "the rule's rate is larger");
+        Assert.That(probe.NeedGem(10, 0), Is.EqualTo(7));
+        string ruleText = probe.DescGem(0);
+        Assert.That(ruleText, Is.Not.Empty);
+        rule = 1000;
+        Assert.That(probe.Gem(0), Is.EqualTo((2, 2000u)), "the ability's rate is larger");
+        Assert.That(probe.NeedGem(10, 0), Is.EqualTo(8));
+        Assert.That(probe.DescGem(0), Is.Not.Empty.And.Not.EqualTo(ruleText), "the SA text");
+        Assert.That(probe.Gem(8), Is.EqualTo((0, 0u)), "mask 8 takes no sale");
+        Assert.That(probe.NeedGem(10, 8), Is.EqualTo(10));
+        rule = 9000;
+        float limit = r.Model.Tables.IngredientFeeReduceLimit;
+        Assert.That(probe.NeedGem(10, 0), Is.EqualTo(ItemRemakeOptionDialogController.DiscountedIngredientCount(10, 9000, limit)));
+        Assert.That(probe.NeedGem(1, 0), Is.EqualTo(1), "at least one");
+    }
+
+    [GameData]
+    [Test]
+    public void TheSocketUnlockSaleIsTheAbilityOnlyAndNoneOnASkin()
+    {
+        // FUN_140627ac0: no game rule (rate 0), the SA 0xb3 bonus as code 2, none for an item with a skin type
+        var r = new Rig(2);
+        var probe = new SaleProbe();
+        probe.Attach(r.C);
+        float ability = 0f;
+        r.C.GemStoneUpgradeSaleRate = () => 5000;
+        r.C.AbilityRate = t => t == 0xb3 ? ability : 0f;
+        var plain = r.Equip(61);
+        var skin = Item.Create(new ItemData { Id = 11200002, Type = 1, Subtype = AccessorySubtype, SkinType = 1 }, 1);
+        Assert.That(probe.Unlock(plain), Is.EqualTo((0, 0u)), "the gem upgrade rule is not the unlock's");
+        Assert.That(probe.NeedUnlock(200, plain), Is.EqualTo(200));
+        Assert.That(probe.DescUnlock(plain), Is.Empty);
+        ability = 0.1f;
+        Assert.That(probe.Unlock(plain), Is.EqualTo((2, 1000u)));
+        Assert.That(probe.NeedUnlock(200, plain), Is.EqualTo(180));
+        Assert.That(probe.DescUnlock(plain), Is.Not.Empty);
+        Assert.That(probe.Unlock(skin), Is.EqualTo((0, 0u)), "a skin takes no sale");
+        Assert.That(probe.NeedUnlock(690, skin), Is.EqualTo(690));
+    }
+
     [GameData]
     [Test]
     public void UpgradeStagesABagGemWithoutAnEquipment()

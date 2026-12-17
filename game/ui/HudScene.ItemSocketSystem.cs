@@ -59,13 +59,19 @@ public partial class HudScene
             PcBang = () => (live.Me.User?.PcBangGrade ?? 0) > 0,                    // FUN_141658f30
             Vip = () => live.Me.PremiumTime > live.ServerTime,                       // PC::IsVip
             RestoreInventory = RefreshOwnWorn,                                        // FUN_1411e7660
+            GemStoneUpgradeSaleRate = () => live.GameRuleSales.GemStoneUpgradeRate,   // CGameRule::GetSaleGemStoneUpgradeRate
+            AbilityRate = type => live.OwnAbilityRate(type),                          // CEquipment::GetAbilityRate (0xac)
         };
         c.SelectTab(itemSocketSystemTab);
         itemSocketSystemTab = 0;
         c.NoticeText += SystemNoticeText;
         c.PlaySound += key => FieldAudio.Instance?.PlayUi(key);
+        // NotifyGameEventChanged while the window is open (the gem page's vfunc_7 registers, its reset unregisters)
+        Action<int, string, int> gameEventChanged = (_, name, _) => { if (itemSocketSystem == c) c.OnGameEventChanged(name); };
+        live.EventStates.Changed += gameEventChanged;
         c.Unloaded += () =>
         {
+            live.EventStates.Changed -= gameEventChanged;
             itemSocketSystemMovie?.Host.Unload(); itemSocketSystemMovie?.QueueFree(); itemSocketSystemMovie = null;
         };
         itemSocketSystem = c;
