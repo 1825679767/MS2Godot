@@ -3597,7 +3597,7 @@ public partial class LiveSession : Node
         IdleTimer.CheckIdleTimeout();   // WorldService's update, among the sub-system updates (worldservice_1.cpp:9824)
         inGame ??= () => player != null && player.Live;   // IReconnectHost.InGame: the field was entered
         if (game.InGame != inGame) game.InGame = inGame;
-        if (game.IsClosed) { StopCombatEffects(); ResetHomemadeOnLeave(); ResetNurturingOnLeave(); ResetBannerAction(); mentoring?.ClearRoles(); GameLinkLost?.Invoke(); GD.PushWarning("live: game connection closed" + (game.Failure != null ? ": " + game.Failure.Message : "")); int lost = game.ReconnectEnded ? 0 : Ms2.Ui.FrontEndConnection.CodeOf(game.Failure); game.Dispose(); game = null; if (player != null) { player.Live = false; player.DeadFlag = false; } OnGameConnectionLost(lost); }   // offline fall-return emulation comes back
+        if (game.IsClosed) { StopCombatEffects(); autoInteraction?.Cancel(); ResetHomemadeOnLeave(); ResetNurturingOnLeave(); ResetBannerAction(); mentoring?.ClearRoles(); GameLinkLost?.Invoke(); GD.PushWarning("live: game connection closed" + (game.Failure != null ? ": " + game.Failure.Message : "")); int lost = game.ReconnectEnded ? 0 : Ms2.Ui.FrontEndConnection.CodeOf(game.Failure); game.Dispose(); game = null; if (player != null) { player.Live = false; player.DeadFlag = false; } OnGameConnectionLost(lost); }   // offline fall-return emulation comes back
     }
 
     /// <summary>One game server packet: the read loop's, and at the entry the ones that came before the field enter
@@ -3922,7 +3922,7 @@ public partial class LiveSession : Node
             {
                 var m = UserMoveByPortal.Read(p.Reader());
                 if (LiveCheck) GD.Print($"live: MoveByPortal object {m.ObjectId} pos {m.Position} rot {m.Rotation} portal {m.IsPortal}");
-                if (m.ObjectId == selfObject) { ServerMoves++; player?.ServerMoveByPortal(new Vector3(m.Position.X, m.Position.Y, m.Position.Z), m.Rotation.Z, m.IsPortal); }
+                if (m.ObjectId == selfObject) { ServerMoves++; autoInteraction?.Cancel(); player?.ServerMoveByPortal(new Vector3(m.Position.X, m.Position.Y, m.Position.Z), m.Rotation.Z, m.IsPortal); }
             }
             else if (game.Is(p, Inbound.NpcTalk))
             {

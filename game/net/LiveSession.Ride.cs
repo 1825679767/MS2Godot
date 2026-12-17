@@ -207,6 +207,7 @@ public partial class LiveSession
         // Ridee::FUN_1417043a0 (ridee.cpp:411) returns 0 for an unknown riding id: no ridee, no state change
         try { m = Mount.Load(PackSet.Shared(Settings.DataDir), fieldBuilder, a.RideId, Me?.User?.Gender ?? 1); }
         catch (Exception ex) { GD.PushWarning($"live: ride {a.RideId}: {ex.Message}"); return; }
+        autoInteraction?.Cancel();   // PCBase::vfunc_120 enters StateRide (state change runs StateAutoInteraction::vfunc_5)
         player.RideOn(m);
         if (remote != null) remote.OwnRideeObjectId = a.ObjectId;   // the ridee's id (pcbase.cpp:3308), a damage record's owner
         PlayOwnCommonEffect(RideOnEffectKey);

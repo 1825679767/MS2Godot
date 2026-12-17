@@ -183,24 +183,43 @@ public sealed class BannerActionTests
     }
 
     [Test]
-    public void BannerActionUsesOwnCurStateIdNowAndResetsOnFieldLeaveDisconnectAndSessionReset()
+    public void BannerActionUsesOwnCurStateIdNowAndCachesDistance()
     {
         var root = FindRepoRoot();
         string rps = File.ReadAllText(Path.Combine(root, "game", "net", "LiveSession.MicroGameRps.cs"));
         string hud = File.ReadAllText(Path.Combine(root, "game", "ui", "HudScene.Microgame.cs"));
-        string live = File.ReadAllText(Path.Combine(root, "game", "net", "LiveSession.cs"));
-        string reset = File.ReadAllText(Path.Combine(root, "game", "net", "LiveSession.SessionReset.cs"));
 
         Assert.That(rps, Does.Contain("BannerState.CanJoinMicroGame(OwnCurStateIdNow,"));
         Assert.That(rps, Does.Not.Contain("BannerState.CanJoinMicroGame(player.ClientStateId"));
         Assert.That(rps, Does.Contain("microGameMaxDistance ??="));
         Assert.That(hud, Does.Contain("BannerState.CanJoinMicroGame(live.OwnCurStateIdNow,"));
         Assert.That(hud, Does.Not.Contain("BannerState.CanJoinMicroGame(player.ClientStateId"));
+    }
 
-        // Field leave (DropOwnPc) and disconnect (game.IsClosed) both reset BannerAction; SessionReset clears cache + state
-        Assert.That(live, Does.Contain("ResetBannerAction();"));
-        int resetBannerCalls = System.Text.RegularExpressions.Regex.Matches(live, @"ResetBannerAction\(\);").Count;
-        Assert.That(resetBannerCalls, Is.GreaterThanOrEqualTo(2));
+    [Test]
+    public void ResetPath_FieldLeaveDropOwnPcResetsBannerAction()
+    {
+        string live = File.ReadAllText(Path.Combine(FindRepoRoot(), "game", "net", "LiveSession.cs"));
+        int idx = live.IndexOf("void DropOwnPc()", StringComparison.Ordinal);
+        Assert.That(idx, Is.GreaterThan(0));
+        string block = live.Substring(idx, Math.Min(1600, live.Length - idx));
+        Assert.That(block, Does.Contain("ResetBannerAction();"));
+    }
+
+    [Test]
+    public void ResetPath_DisconnectResetsBannerAction()
+    {
+        string live = File.ReadAllText(Path.Combine(FindRepoRoot(), "game", "net", "LiveSession.cs"));
+        int idx = live.IndexOf("if (game.IsClosed)", StringComparison.Ordinal);
+        Assert.That(idx, Is.GreaterThan(0));
+        string block = live.Substring(idx, Math.Min(300, live.Length - idx));
+        Assert.That(block, Does.Contain("ResetBannerAction();"));
+    }
+
+    [Test]
+    public void ResetPath_SessionResetClearsBannerActionAndDistanceCache()
+    {
+        string reset = File.ReadAllText(Path.Combine(FindRepoRoot(), "game", "net", "LiveSession.SessionReset.cs"));
         Assert.That(reset, Does.Contain("microGameMaxDistance = null;"));
         Assert.That(reset, Does.Contain("bannerAction.Reset();"));
     }

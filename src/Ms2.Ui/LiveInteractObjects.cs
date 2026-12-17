@@ -307,8 +307,9 @@ public sealed class LiveInteractObjects : ICastingEventListener
             float range = o.Row.InteractionDistance;
             double dx = playerPos.X - o.Position.X, dy = playerPos.Y - o.Position.Y, dz = playerPos.Z - o.Position.Z;
             if (dx * dx + dy * dy + dz * dz > (double)range * range) continue;
-            if (!host.CanShowGatheringEffect(recipeId)) continue;
-            return recipeId;
+            // smartpush.cpp:1211-1254: FUN_140dd3dd0 returns the first in-range category-6 node of matching type,
+            // and vfunc_6 gates on FUN_141402c90 (CanShowGatheringEffect) for that node alone.
+            return host.CanShowGatheringEffect(recipeId) ? recipeId : 0;
         }
         return 0;
     }

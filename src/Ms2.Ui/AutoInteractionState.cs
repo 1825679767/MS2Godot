@@ -24,7 +24,7 @@ public interface IAutoInteractionHost
     bool StartCasting(ICastingEventListener listener, string text, int durationMs);
     /// <summary>UICastingBar (0x4e72) FUN_1418e1390 (stateinteractdata.cpp:721, 736).</summary>
     void CancelCasting();
-    /// <summary>PCBase::PlayAnimation("Object_React_C", 1.0f, false, false) (stateinteractdata.cpp:689).</summary>
+    /// <summary>PCBase::PlayAnimation("Object_React_C", 1.0f, bNotLoop: false, false) (stateinteractdata.cpp:689): loop is true.</summary>
     void PlayAnimation(string animName, bool loop);
     void StopAnimation();
     /// <summary>Sends outbound packets (SendOp::SmartPush on completion).</summary>
@@ -76,10 +76,10 @@ public sealed class AutoInteractionState : ICastingEventListener
     /// RideOffActionAutoInteraction when riding, else enters StateAutoInteraction (0x39).</summary>
     public void Start(int pushId, int count, int recipeId)
     {
-        if (!host.HasPlayer) return;
+        if (!host.HasPlayer || count <= 0 || recipeId <= 0) return;
         if (host.IsRiding)
         {
-            host.RideOffForAutoInteraction(pushId, (ushort)count, recipeId);
+            host.RideOffForAutoInteraction(pushId, (ushort)Math.Clamp(count, 1, ushort.MaxValue), recipeId);
             return;
         }
         Enter(pushId, count, recipeId);
@@ -88,14 +88,14 @@ public sealed class AutoInteractionState : ICastingEventListener
     /// <summary>StateAutoInteraction::vfunc_4 (@0x1417d3220, stateinteractdata.cpp:684-712): enters state 0x39.</summary>
     public void Enter(int pushId, int count, int recipeId)
     {
-        if (!host.HasPlayer) return;
+        if (!host.HasPlayer || count <= 0 || recipeId <= 0) return;
         if (IsCasting) Cancel();
         IsCasting = true;
         finished = false;
         this.pushId = pushId;
         this.count = count;
         this.recipeId = recipeId;
-        host.PlayAnimation(CastingAnimation, false);
+        host.PlayAnimation(CastingAnimation, true);
         if (host.HasHeldItem) host.DropHeldItem();
         string key = ProgressTextKey(host.ActionValueOf(pushId));
         string text = key.Length > 0 ? host.CommonText(key) ?? "" : "";

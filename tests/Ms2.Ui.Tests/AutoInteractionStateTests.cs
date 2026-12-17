@@ -1,3 +1,4 @@
+using System.Xml.Linq;
 using Maple2.PacketLib.Tools;
 using Ms2.Formats.Model;
 using Ms2.Formats.World;
@@ -72,7 +73,7 @@ public sealed class AutoInteractionStateTests
         Assert.That(host.LastCastDuration, Is.EqualTo(2000));
         Assert.That(host.Calls, Is.EqualTo(new[]
         {
-            "anim:Object_React_C:False",
+            "anim:Object_React_C:True",
             "dropHeld",
             "cast:txt:s_mastery_autogathering_progress:2000",
         }));
@@ -160,6 +161,229 @@ public sealed class AutoInteractionStateTests
         state.Tick(moveInput: false);
         Assert.That(state.IsCasting, Is.False);
         Assert.That(host.Sent, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public void FindNearbyGatheringRecipeStopsOnFirstInRangeNodeOfMatchingType()
+    {
+        var rowWrongType = new InteractObjectRow { Id = 1, Type = InteractObjectMessage.KindGathering, GatheringRecipeId = 1001, InteractionDistance = 300f };
+        var rowOutOfRange = new InteractObjectRow { Id = 2, Type = InteractObjectMessage.KindGathering, GatheringRecipeId = 2001, InteractionDistance = 100f };
+        var rowIneligible = new InteractObjectRow { Id = 3, Type = InteractObjectMessage.KindGathering, GatheringRecipeId = 2002, InteractionDistance = 300f };
+        var rowEligible = new InteractObjectRow { Id = 4, Type = InteractObjectMessage.KindGathering, GatheringRecipeId = 2003, InteractionDistance = 300f };
+
+        static FieldEntity MakeEntity(string name, int rowId, string pos)
+        {
+            var raw = new XEntity { Id = name, ModelName = "MS2InteractObject", Name = name };
+            raw.Props["interactID"] = rowId.ToString();
+            raw.Props["Position"] = pos;
+            raw.Props["Rotation"] = "0, 0, 0";
+            var flat = new FlatModel { Name = "MS2InteractMesh" };
+            flat.Mixins.Add("MS2InteractObject");
+            return new FieldEntity { Raw = raw, Flat = flat };
+        }
+
+        var host = new LiveInteractObjectsTests.Host();
+        host.GatherEffectRecipes.Add(2003);
+        var table = new InteractObjectTable(new Dictionary<int, InteractObjectRow>
+        {
+            [1] = rowWrongType,
+            [2] = rowOutOfRange,
+            [3] = rowIneligible,
+            [4] = rowEligible,
+        });
+        var live = new LiveInteractObjects(host, table);
+        live.Attach(new[]
+        {
+            MakeEntity("wrong", 1, "10, 0, 0"),
+            MakeEntity("far", 2, "250, 0, 0"),
+            MakeEntity("first_ineligible", 3, "50, 0, 0"),
+            MakeEntity("second_eligible", 4, "60, 0, 0"),
+        });
+
+        int RecipeType(int r) => r == 1001 ? 3 : 4;
+
+        // smartpush.cpp:1211-1254: stops at first in-range node of matching type (2002); because it fails
+        // CanShowGatheringEffect, must return 0 rather than skipping ahead to 2003.
+        Assert.That(live.FindNearbyGatheringRecipe(default, 4, RecipeType), Is.EqualTo(0));
+
+        // Once the first in-range node (2002) becomes eligible, it is returned (still skipping wrong-type and out-of-range).
+        host.GatherEffectRecipes.Add(2002);
+        Assert.That(live.FindNearbyGatheringRecipe(default, 4, RecipeType), Is.EqualTo(2002));
+    }
+
+    [Test]
+    public void InvalidCountOrRecipeIgnoredAndRideOffCountClamped()
+    {
+        var host = new FakeHost();
+        var state = new AutoInteractionState(host);
+
+        state.Start(101, 0, 30000001);
+        state.Start(101, -5, 30000001);
+        state.Start(101, 3, 0);
+        state.Start(101, 3, -1);
+        state.Enter(101, 0, 30000001);
+        state.Enter(101, 3, 0);
+        Assert.That(state.IsCasting, Is.False);
+        Assert.That(host.Calls, Is.Empty);
+
+        host.IsRiding = true;
+        state.Start(101, 70000, 30000001);
+        Assert.That(host.RideOffSent, Is.EqualTo((101, ushort.MaxValue, 30000001)));
+    }
+
+    [Test]
+    public void SmartPushConfirmReEvaluatesNearbyRecipeOnOk()
+    {
+        var table = new SmartPushTable(
+            XDocument.Parse("<ms2><push id='5' content='AutoMining' actionType='autoInteraction' actionValue='3' requireMerat='0' requireItem='30000100:,1,1' imgPath='mine.png'/></ms2>"),
+            _ => true,
+            XDocument.Parse("<ms2/>"));
+        var boxes = new List<MessageBoxData>();
+        var started = new List<(int PushId, int Count, int RecipeId)>();
+        var notices = new SmartPushNotices(table, k => k, (_, _) => "") { ShowBox = boxes.Add };
+
+        int nearbyRecipe = 30000001;
+        var field = new SmartPushField
+        {
+            HasPlayer = () => true,
+            FindNearbyGatheringRecipe = _ => nearbyRecipe,
+            RecipeName = r => $"Node{r}",
+            RecipeMaxGatherCount = _ => 10,
+            CountInventoryItem = (_, _) => 5,
+            ItemName = _ => "Ticket",
+            StartAutoInteraction = (id, count, recipe) => started.Add((id, count, recipe)),
+        };
+        var mgr = new SmartPushManager(table, notices, k => k, field);
+
+        // Open confirm box while near 30000001, then walk away before pressing OK -> must not start.
+        mgr.Update(100);
+        mgr.OnPushClicked(5);
+        Assert.That(boxes, Has.Count.EqualTo(1));
+        nearbyRecipe = 0;
+        boxes[0].ClickedTag = "3";
+        boxes[0].Callback(0, boxes[0]);
+        Assert.That(started, Is.Empty);
+
+        // Move to a different node 30000009 before pressing OK -> starts with current recipe 30000009.
+        nearbyRecipe = 30000009;
+        boxes[0].Callback(0, boxes[0]);
+        Assert.That(started, Is.EqualTo(new[] { (5, 3, 30000009) }));
+    }
+
+    static string RepoRoot() => Path.GetFullPath(Path.Combine(TestContext.CurrentContext.TestDirectory, "..", "..", "..", "..", ".."));
+
+    [Test]
+    public void ResetPath_MoveInputCancelsAutoInteraction()
+    {
+        var host = new FakeHost();
+        var state = new AutoInteractionState(host);
+        state.Start(101, 2, 30000001);
+        state.Tick(moveInput: true);
+        Assert.That(state.IsCasting, Is.False);
+        Assert.That(host.Sent, Is.Empty);
+        Assert.That(host.Calls, Does.Contain("cancelCast"));
+        Assert.That(host.Calls, Does.Contain("stopAnim"));
+    }
+
+    [Test]
+    public void ResetPath_CastingReplacedCancelsAutoInteractionWithoutCancellingReplacement()
+    {
+        var host = new FakeHost();
+        var state = new AutoInteractionState(host);
+        state.Start(101, 2, 30000001);
+        host.Calls.Clear();
+
+        state.OnCastingCancelled();
+
+        Assert.That(state.IsCasting, Is.False);
+        Assert.That(host.Sent, Is.Empty);
+        Assert.That(host.Calls, Is.EqualTo(new[] { "stopAnim" }));
+    }
+
+    [Test]
+    public void ResetPath_ServerStateChangeCancelsAutoInteraction()
+    {
+        var host = new FakeHost();
+        var state = new AutoInteractionState(host);
+        state.Start(101, 2, 30000001);
+        state.Cancel();
+        Assert.That(state.IsCasting, Is.False);
+        Assert.That(host.Sent, Is.Empty);
+
+        string live = File.ReadAllText(Path.Combine(RepoRoot(), "game", "net", "LiveSession.cs"));
+        string auto = File.ReadAllText(Path.Combine(RepoRoot(), "game", "net", "LiveSession.AutoInteraction.cs"));
+        Assert.That(live, Does.Contain("Me.StateEntered += LeaveAutoInteractionForServerState;"));
+        Assert.That(auto, Does.Contain("if (state != AutoInteractionState.StateId) autoInteraction?.Cancel();"));
+    }
+
+    [Test]
+    public void ResetPath_HitCancelsAutoInteraction()
+    {
+        var host = new FakeHost();
+        var state = new AutoInteractionState(host);
+        state.Start(101, 2, 30000001);
+        state.Cancel();
+        Assert.That(state.IsCasting, Is.False);
+
+        string hits = File.ReadAllText(Path.Combine(RepoRoot(), "game", "net", "LiveSession.Hits.cs"));
+        Assert.That(hits, Does.Contain("if (change != HitReaction.Change.None || total < 0) autoInteraction?.Cancel();"));
+    }
+
+    [Test]
+    public void ResetPath_FieldLeaveDropOwnPcCancelsAutoInteraction()
+    {
+        string live = File.ReadAllText(Path.Combine(RepoRoot(), "game", "net", "LiveSession.cs"));
+        int dropIdx = live.IndexOf("void DropOwnPc()", StringComparison.Ordinal);
+        Assert.That(dropIdx, Is.GreaterThan(0));
+        string dropBlock = live.Substring(dropIdx, Math.Min(600, live.Length - dropIdx));
+        Assert.That(dropBlock, Does.Contain("autoInteraction?.Cancel();"));
+    }
+
+    [Test]
+    public void ResetPath_SameFieldTeleportCancelsAutoInteraction()
+    {
+        string live = File.ReadAllText(Path.Combine(RepoRoot(), "game", "net", "LiveSession.cs"));
+        int idx = live.IndexOf("Inbound.UserMoveByPortal", StringComparison.Ordinal);
+        Assert.That(idx, Is.GreaterThan(0));
+        string block = live.Substring(idx, Math.Min(400, live.Length - idx));
+        Assert.That(block, Does.Contain("autoInteraction?.Cancel();"));
+    }
+
+    [Test]
+    public void ResetPath_RideOnCancelsAutoInteraction()
+    {
+        string ride = File.ReadAllText(Path.Combine(RepoRoot(), "game", "net", "LiveSession.Ride.cs"));
+        int idx = ride.IndexOf("void OwnRideOn(", StringComparison.Ordinal);
+        Assert.That(idx, Is.GreaterThan(0));
+        string block = ride.Substring(idx, Math.Min(600, ride.Length - idx));
+        Assert.That(block, Does.Contain("autoInteraction?.Cancel();"));
+    }
+
+    [Test]
+    public void ResetPath_LocalSkillCastCancelsAutoInteraction()
+    {
+        string cast = File.ReadAllText(Path.Combine(RepoRoot(), "game", "ui", "HudScene.Cast.cs"));
+        int idx = cast.IndexOf("bool ExitOwnStateForCast(", StringComparison.Ordinal);
+        Assert.That(idx, Is.GreaterThan(0));
+        string block = cast.Substring(idx, Math.Min(350, cast.Length - idx));
+        Assert.That(block, Does.Contain("CancelAutoInteraction()"));
+    }
+
+    [Test]
+    public void ResetPath_DisconnectCancelsAutoInteraction()
+    {
+        string live = File.ReadAllText(Path.Combine(RepoRoot(), "game", "net", "LiveSession.cs"));
+        int idx = live.IndexOf("if (game.IsClosed)", StringComparison.Ordinal);
+        Assert.That(idx, Is.GreaterThan(0));
+        string block = live.Substring(idx, Math.Min(300, live.Length - idx));
+        Assert.That(block, Does.Contain("autoInteraction?.Cancel();"));
+    }
+
+    [Test]
+    public void ResetPath_SessionResetCancelsAndClearsAutoInteraction()
+    {
+        string reset = File.ReadAllText(Path.Combine(RepoRoot(), "game", "net", "LiveSession.SessionReset.cs"));
+        Assert.That(reset, Does.Contain("autoInteraction?.Cancel(); autoInteraction = null;"));
     }
 
     [Test]

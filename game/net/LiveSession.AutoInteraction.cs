@@ -35,6 +35,9 @@ public partial class LiveSession
         if (action is RideOffAutoInteraction a) AutoInteraction.Enter(a.Value28, a.Value2C, a.Value30);
     }
 
+    /// <summary>Cancels StateAutoInteraction on local state transitions (skill cast, ride-on, teleport, disconnect).</summary>
+    public void CancelAutoInteraction() => autoInteraction?.Cancel();
+
     /// <summary>Cancels StateAutoInteraction on server state change unless the server set 0x39 (State::vfunc_25).</summary>
     void LeaveAutoInteractionForServerState(int state)
     {
