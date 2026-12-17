@@ -86,7 +86,7 @@ public sealed partial class RemoteLayer
         HookRideeSkill(r, ridee);          // the rider's casts run the ridee's StateSkill (PCBase::vfunc_59)
         r.RideeObjectId = a.ObjectId;
         r.Pc.States.RideOn(ridee.States, r.HpCur, r.HpMax);
-        PlayRideEffect(r, CommonPath(ref rideOnPath, LiveSession.RideOnEffectKey));   // pcbase.cpp:3324-3330
+        if (!r.Pc.OptimalHidden) PlayRideEffect(r, CommonPath(ref rideOnPath, LiveSession.RideOnEffectKey));   // vfunc_25() == 0 (pcbase.cpp:3324-3330)
         if (m.Data.HideRider) r.Pc.SetHideReason(RemotePc.HideReasonRide, true);       // :3331-3333
         tags.Ride(r.Root, m.Data);        // the tag refresh (vfunc_82()->FUN_140f48d80, pcbase.cpp:3335-3339)
         bars.Ride(r.Root, m.Data);
@@ -115,8 +115,8 @@ public sealed partial class RemoteLayer
         bars.Ride(r.Root, null);
         SyncTargetBar(r);
         FeedHud(r);
-        PlayRideEffect(r, CommonPath(ref rideOffPath, LiveSession.RideOffEffectKey));   // pcbase.cpp:3416-3422
-        PlayRideEffect(r, skillEffect);                                                  // :3423-3429
+        if (r.Pc?.OptimalHidden != true) PlayRideEffect(r, CommonPath(ref rideOffPath, LiveSession.RideOffEffectKey));   // vfunc_25() == 0 (pcbase.cpp:3416-3422)
+        PlayRideEffect(r, skillEffect);                                                  // no vfunc_25 test (:3423-3429)
     }
 
     /// <summary>
@@ -235,8 +235,8 @@ public sealed partial class RemoteLayer
     /// <summary>
     /// CEffectService::InsertEffect with the PC as its actor (SetActor, its object kind): inserted on the rider's model and let
     /// go of (InsertEffect keeps no id), so its attach type 1 parts follow the rider and the rest play out in the world.
-    /// PCBase::vfunc_120 / vfunc_121 test vfunc_25 first (GameObject m_unk_40, set by PC's hide option, pc.cpp:2735); the
-    /// other players are always shown here, so it reads 0.
+    /// PCBase::vfunc_120 / vfunc_121 play their common effect only when vfunc_25 reads 0 (GameObject m_unk_40, set by
+    /// PC::vfunc_24's optimal hide, pc.cpp:2735: <see cref="RemotePc.OptimalHidden"/>); the rideOffBySkillEffect has no test.
     /// </summary>
     void PlayRideEffect(Remote r, string path)
     {
