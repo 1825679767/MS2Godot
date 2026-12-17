@@ -91,6 +91,7 @@ public partial class MouseCursorLayer : CanvasLayer
         sizeSource.SizeChanged += Relayout;
         UiScale.Changed += Relayout;
         GetTree().NodeAdded += NodeAdded;
+        MovieLayerHost.Layers.MoviesHiddenChanged += MoviesHiddenChanged;
         foreach (var n in GetTree().Root.FindChildren("*", nameof(Window), true, false)) TrackWindow(n);
         Relayout();
     }
@@ -127,6 +128,7 @@ public partial class MouseCursorLayer : CanvasLayer
         if (sizeSource != null) { sizeSource.SizeChanged -= Relayout; sizeSource = null; }
         UiScale.Changed -= Relayout;
         GetTree().NodeAdded -= NodeAdded;
+        MovieLayerHost.Layers.MoviesHiddenChanged -= MoviesHiddenChanged;
         foreach (var (w, exiting) in windows)
             if (IsInstanceValid(w)) { w.VisibilityChanged -= ApplyMode; w.TreeExiting -= exiting; }
         windows.Clear();
@@ -210,6 +212,10 @@ public partial class MouseCursorLayer : CanvasLayer
 
     /// <summary>SetCursorMode: mode 1 hides the system cursor and shows the clip; mode 2 the other way round. Before the clip is
     /// known, and while a Godot window is shown (<see cref="PopupShown"/>), the system cursor stays.</summary>
+    /// <summary>The hide-UI key hid or showed every movie (<see cref="MovieLayers.MoviesHiddenChanged"/>): the cursor movie's
+    /// GFxMovieMouseCursor::vfunc_5 (gfxmoviemousecursor.cpp:128-135).</summary>
+    void MoviesHiddenChanged(bool hidden) => ApplyMode();
+
     void ApplyMode()
     {
         bool ready = controller is { Ready: true };
@@ -217,7 +223,7 @@ public partial class MouseCursorLayer : CanvasLayer
         int type = system ? controller.GetCursorType() : -1;
         if (system && (type < 0 || type >= shapes.Length || shapes[type] == null)) system = false;   // a type with no art: the movie
         if (system) seenRevision = controller.Revision;
-        var m = SystemCursorShapes.Mode(active, ready, PopupShown, system, type);
+        var m = SystemCursorShapes.Mode(active, ready, PopupShown, system, type, MovieLayerHost.Layers.MoviesHidden);
         if (movie != null) movie.Visible = m.Movie;
         var mode = m.HideOs ? Input.MouseModeEnum.Hidden : Input.MouseModeEnum.Visible;
         if (Input.MouseMode != mode) Input.MouseMode = mode;

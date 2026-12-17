@@ -95,12 +95,15 @@ public partial class PetSystemDialogController : UiController, IPetEquipSlotOwne
     /// <summary>The evolution's follow-up (OnEvolutionSuccess @0x140ac9520): UIInventoryDialog::RefreshItemSlot of the pet, then
     /// PC::SetPetItem when the player's pet item is this pet.</summary>
     public Action<long> PetEvolved = _ => { };
+    /// <summary>The remade pet applied (TabContentsPetRemakeOption::ApplyRemadeItem, tabcontentspetremakeoption.cpp:1216-1220):
+    /// the own equipment's refresh flag (CEquipment::FUN_1411e7660, m_54) and the MyInfo dialog's (0x2711) MarkDirty.</summary>
+    public Action RemadeApplied = () => { };
     /// <summary>CInputKeyHandler::IsDebugMode (the evolution tab's debug buttons); off in the release client.</summary>
     public Func<bool> DebugMode = () => false;
     /// <summary>DAT_143ab2914, the account's GM grade: the remake tab's debug sends need 0x32.</summary>
     public Func<int> GmGrade = () => 0;
-    /// <summary>CGameRule::ApplyPetComposeSale (gamerule.cpp:2837): the value itself while the sale rate is 0. STILL-OPEN: the
-    /// "PetComposeSale" game event rule (m_e78) is not kept, so the rate stays 0.</summary>
+    /// <summary>CGameRule::ApplyPetComposeSale (gamerule.cpp:2837): the value itself while the sale rate is 0; the rate is the
+    /// "PetComposeSale" game event rule (m_e78, <see cref="GameRuleSales"/>).</summary>
     public Func<long, long> ComposeSale = v => v;
     /// <summary>CGameRule::GetPetComposeSaleRate (gamerule.cpp:2813).</summary>
     public Func<long> ComposeSaleRate = () => 0;
@@ -110,7 +113,8 @@ public partial class PetSystemDialogController : UiController, IPetEquipSlotOwne
     public Func<long> Meso = () => 0;
     /// <summary>The equipment's GetAbilityRate of an ability (0xad the pet remake sale); 0 without the HUD.</summary>
     public Func<int, float> AbilityRate = _ => 0f;
-    /// <summary>The game rule's remake sale rate of the item (FUN_140616c50's first rate). STILL-OPEN: the rule is not kept, 0.</summary>
+    /// <summary>The game rule's remake sale rate of the item (FUN_140616c50's first rate): CGameRule::FUN_140478cd0, the
+    /// "SaleRemake" game event rule of the item's class (<see cref="GameRuleSales.RemakeRateOf"/>).</summary>
     public Func<ItemData, uint> SaleRate = _ => 0;
     /// <summary>FUN_1412a1650: the remade item stored over the inventory's.</summary>
     public Action<Item> Store = _ => { };

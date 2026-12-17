@@ -205,20 +205,23 @@ public sealed class GemStoneUpgradePage : ItemSocketSystemPage
         selectedUid = valid ? p.ItemUid : selected.Uid;
     }
 
-    /// <summary>FUN_140f77950: the ingredient rows, the next tier's slot and name, the fee and the sale text (no sale here).</summary>
+    /// <summary>FUN_140f77950: the sale (:1933-1940), the ingredient rows with it, the next tier's slot and name, the fee and the
+    /// sale text (:1955-1965: s_itemsocketsystem_gemstoneupgrade_sale_desc for the game rule's rate, ..._sa_sale_desc for the
+    /// ability's, with rate * 0.01).</summary>
     void FillIngredients(List<(string, object)> data)
     {
         ClearIngredients();
         var row = Table.Find(selected.ItemId);
         if (row == null) return;
-        var rows = BuildIngredientRows(IngredientsName, row.Ingredients, row.IngredientCounts, ingredients, selected, out long fee);
+        var sale = GemStoneUpgradeSale(row.Mask);
+        var rows = BuildIngredientRows(IngredientsName, row.Ingredients, row.IngredientCounts, ingredients, selected, out long fee, sale);
         data.Add(("ingredient", rows));
         next = CreateItemFromSource(row.NextItemId, 0, false, selected);
         CreateItemInfoSlot(NextName, next, 0x405, 0x20);
         data.Add(("newItemName", ColoredName(next)));
         data.Add(("newItemBinding", NextName));
         if (fee != 0) data.Add(("upgradeFee", ClientFormat.Format(Owner.T("s_itemenchant_fee"), AchieveTexts.Group(fee))));
-        data.Add(("saleDesc", ""));
+        data.Add(("saleDesc", SaleDesc(sale)));
     }
 
     /// <summary>FUN_140f76970: the checks (owner, record, max tier, each ingredient: a missing meso-tag one adds its fee, another
@@ -233,10 +236,11 @@ public sealed class GemStoneUpgradePage : ItemSocketSystemPage
         if (!CheckRecord(rec, owner)) return;
         var row = Table.Find(selected.ItemId);
         if (row == null || Table.IsLastTier(row)) { Error("s_itemsocketsystem_error_gemstone_maxlevel"); return; }
+        var sale = GemStoneUpgradeSale(row.Mask);           // :1810-1815
         long fee = 0;
         foreach (var ing in ingredients)
         {
-            int need = (int)ing.Count, have = GetOwnedItemCount(ing, selected);
+            int need = NeededCount((int)ing.Count, sale), have = GetOwnedItemCount(ing, selected);
             if (have >= need) continue;
             if (IsMesoTag(ing)) { fee = (long)(need - have) * FeePerUnit; continue; }
             Error("s_itemsocketsystem_error_lack_price");
@@ -324,12 +328,32 @@ public sealed class GemStoneUpgradePage : ItemSocketSystemPage
         SetHighlightUid(resultUid);
     }
 
-    /// <summary>FUN_140f78f30 (op 16, a GM fill): the ingredient counts again.</summary>
+    /// <summary>FUN_140f78f30 (op 16, a GM fill): the ingredient counts again with the sale (:2088-2094).</summary>
     void OnRefresh()
     {
         if (selected == null || Owner.GmLevel() < 0x32) return;
         State = 1;
-        if (Table.Find(selected.ItemId) != null) UpdateIngredientCounts(IngredientsName, ingredients, selected);
+        if (Table.Find(selected.ItemId) is { } row) UpdateIngredientCounts(IngredientsName, ingredients, selected, GemStoneUpgradeSale(row.Mask));
+    }
+
+    /// <summary>OnGameEventChanged (@0x140f7a440): a "SaleGemStoneUpgrade" change with a gem staged (state 1) runs FUN_140f78110
+    /// (:1969-2000): the ingredient counts again with the sale, m_content.m_saleDesc (s_itemsocketsystem_gemstoneupgrade_sale_desc
+    /// with rate * 0.01 while a sale is on, else empty) and the fee (s_itemenchant_fee). The exe finds m_upgradeFee but writes the
+    /// fee text into m_saleDesc, over the sale text it just set (:1993-1997); here the fee goes to m_upgradeFee and the sale text
+    /// stays.</summary>
+    public void OnGameEventChanged(string eventName)
+    {
+        if (Root == null || State != 1 || selected == null || eventName != "SaleGemStoneUpgrade") return;
+        var row = Table.Find(selected.ItemId);
+        if (row == null) return;
+        var sale = GemStoneUpgradeSale(row.Mask);
+        long fee = UpdateIngredientCounts(IngredientsName, ingredients, selected, sale);
+        var content = Host.Child("m_content", Root);
+        if (content == null) return;
+        if (Host.Child("m_saleDesc", content) is { } desc)
+            Host.Set(desc, "htmlText", sale.Enabled != 0 ? ClientFormat.Format(Owner.T("s_itemsocketsystem_gemstoneupgrade_sale_desc"), sale.Rate * 0.01f) : "");
+        if (Host.Child("m_upgradeFee", content) is { } feeField)
+            Host.Set(feeField, "htmlText", ClientFormat.Format(Owner.T("s_itemenchant_fee"), AchieveTexts.Group(fee)));
     }
 
     void ClearSelectionIfMissing()

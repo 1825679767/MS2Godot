@@ -13,8 +13,7 @@ namespace Ms2.Ui.Hud;
 /// options). The item bag holds the items that can be remade; a pick sends mode 4, the server's kind 4 fills the selected item, its
 /// ingredients and options; a remake sends mode 0 (with an option to lock), kind 1 shows the old and the new options; the apply
 /// sends mode 2 (the new) or 3 (keep the old).
-/// <para>STILL-OPEN: the remake sale (CGameRule::FUN_140478cd0's GameEventSaleRemake rates, the reader skips them) is
-/// <see cref="SaleRate"/>, 0 by default; the debug buttons and the kind 8 resend (onClickForceRemake,
+/// <para>STILL-OPEN: the debug buttons and the kind 8 resend (onClickForceRemake,
 /// onClickCompareEnchant, m_debugBtnFillIngredient*); what the type argument of FUN_1412752d0 changes.</para>
 /// </summary>
 public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOwner
@@ -70,7 +69,7 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
     public Func<long> Meso = () => 0;
     /// <summary>The equipment's GetAbilityRate(0xa9); 0 without the HUD.</summary>
     public Func<float> AbilityRate = () => 0f;
-    /// <summary>CGameRule::FUN_140478cd0: the remake sale of the item's kind (STILL-OPEN, 0).</summary>
+    /// <summary>CGameRule::FUN_140478cd0: the "SaleRemake" game event rate of the item's class (<see cref="GameRuleSales.RemakeRateOf"/>).</summary>
     public Func<ItemData, uint> SaleRate = _ => 0;
     /// <summary>FUN_1412a1650: the item goes back into the inventory (ReplaceItem) or onto the worn slot.</summary>
     public Action<Item> Store = _ => { };

@@ -179,6 +179,10 @@ public partial class LiveSession
     /// <summary>The game event list's lapenshard upgrade sale rates (GameEventSaleLapenshardUpgradeRGB into CGameRule m_f38), the
     /// upgrade page's sale rate; kept across fields, cleared with a new game scene.</summary>
     public readonly Ms2.Ui.LapenshardUpgradeSaleRule LapenshardUpgradeSales = new();
+    /// <summary>The game event list's gem upgrade, pet compose and remake sale rates (SaleGemStoneUpgrade, PetComposeSale and
+    /// SaleRemake into CGameRule m_588, m_e78 and m_568), the socket and pet windows' sale rates; kept across fields, cleared with a
+    /// new game scene.</summary>
+    public readonly Ms2.Ui.GameRuleSales GameRuleSales = new();
     /// <summary>The game event list's housing contract and extension sale rates (GameEventUGCMapContractSale /
     /// GameEventUGCMapExtensionSale into CGameRule m_6b0 / m_6d0), the plot prices' sale rates; kept across fields, cleared with
     /// a new game scene.</summary>
@@ -299,8 +303,9 @@ public partial class LiveSession
     /// A pc not in the cube mode yet goes to StateIdle, or StateFall while its model is not in (PC::vfunc_135's vfunc_59,
     /// pc.cpp:3072-3078), which also ends a taxi call (ChangeState's vfunc_5).
     /// For MyPC the client then refreshes the game menu's portrait copy (FUN_141bd3620 is the PortraitPC, CreatePortraitPC
-    /// portraitpc.cpp:120; its vfunc_149 @0x141699d60, :145-174, re-copies the source pc's shown equips and gems). STILL-OPEN,
-    /// not a housing gap: <see cref="Ms2Godot.Ui.PortraitView"/> builds the copy once and re-copies on no change at all.
+    /// portraitpc.cpp:120; its vfunc_149 @0x141699d60, :145-174, re-copies the source pc's shown equips and gems,
+    /// scenestategame.cpp:7846-7851): <see cref="OwnLookChanged"/>, which <see cref="Ms2Godot.Ui.PortraitView"/> copies at its
+    /// next frame.
     /// </summary>
     void OnSetCraftMode(SetCraftMode m)
     {
@@ -319,6 +324,7 @@ public partial class LiveSession
         EnsureCubeLocks();
         if (CubeCraft.Set(m.CubeMode, m.CraftMode, m.Item, Me.Dead) is { } modeSound) FieldAudio.Instance?.PlayUi(modeSound);   // MyPC::vfunc_135
         BuildGuidesAfterMode(m.CubeMode, m.CraftMode);
+        OwnLookChanged?.Invoke();   // the portrait PC's vfunc_149 (scenestategame.cpp:7846-7851)
         GD.Print($"live: SetCraftMode mode {m.CubeMode} craft {m.CraftMode} item {m.Item?.ItemId ?? 0}");
     }
 
@@ -1544,6 +1550,7 @@ public partial class LiveSession
         MesoRevivals.Apply(m);
         MasteryReduce.Apply(m);
         LapenshardUpgradeSales.Apply(m);
+        GameRuleSales.Apply(m);
         UgcMapSales.Apply(m);
         TransferItemBound.Apply(m);
         ExchangeScrollSales.Apply(m);

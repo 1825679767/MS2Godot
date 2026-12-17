@@ -1412,7 +1412,6 @@ public partial class HudScene : Node, IUiStageHost
     /// <summary>
     /// The action key's tooltip (UIActionTooltip 0x4e5c, uiactiontooltip.cpp), run by its movie; kept across relayouts. It
     /// reads the action key poll's current action from the field and the live session; the field asks for the refresh.
-    /// STILL-OPEN: the dialog checks of its busy switch (0x4e56, 0x4e77, 0x4ebd) read as closed.
     /// </summary>
     void ActionTooltipPane(Control ui, ClientConstants constants)
     {
@@ -1427,6 +1426,7 @@ public partial class HudScene : Node, IUiStageHost
             Target = () => Ms2Godot.Net.LiveSession.Instance is { } ls ? ls.ActionKeyTargetPoint(Code()) : null,
             Talking = () => GetTree().GetFirstNodeInGroup(World.FieldContents.Group) is World.FieldContents { Talk.Open: true },
             OwnState = () => Ms2Godot.Net.LiveSession.Instance is { } ls ? ls.OwnCurStateIdNow : 0,
+            DialogOpen = ActionTooltipDialogOpen,
             Gamepad = () => KeyTable.GamepadInUse,
             Keys = () => hudModel?.Keys,
             Project = ProjectActionTarget,
@@ -1436,6 +1436,19 @@ public partial class HudScene : Node, IUiStageHost
         actionTooltip = new MovieDialog(assets, ActionTooltip, NewModel(), ScreenMode.PixelSize(GetWindow()));
         ui.AddChild(actionTooltip);
     }
+
+    /// <summary>
+    /// FUN_1418b2140's IsDialogClosed(id) == 0 (uiactiontooltip.cpp:276, :287, :289): the image upload dialog (0x4e56) for
+    /// action 0x10, the fitting doll window (0x4e77) for 0xe and the dungeon room window (0x4ebd) for the portal (0x13); open
+    /// until the close ends, as IsDialogClosed reads it.
+    /// </summary>
+    bool ActionTooltipDialogOpen(int id) => id switch
+    {
+        Ms2.Ui.Hud.UgcManager.UploadDialogId => uploadDialog is { IsClosed: false },
+        FittingDollDialogId => FittingDollOpen,
+        DungeonRoomDialogId => DungeonRoomOpen,
+        _ => false,
+    };
 
     /// <summary>The current action's vfunc_6: the talk's from the field's talk (TalkAction keeps its npc there), the rest from
     /// the live session.</summary>
@@ -2430,12 +2443,13 @@ public partial class HudScene : Node, IUiStageHost
     /// background movie is the login's here, none in a field); FUN_141ad9dc0 (uiservice.cpp:626) =
     /// GFxMovieDamage::UnloadExpiredFonts (@0x140b61ce0), whose UIDamageText::ClearAll is <see cref="DamageText.ClearAll"/>
     /// (its font expiry has no counterpart); the cutscene's ClearTalks (no cutscene dialog here); FUN_141adbcd0(0) =
-    /// UISwfEntityManager::SetEnabled(false) (uiswfentitymanager.cpp:794, m_0a, the hide-UI toggle's state; STILL-OPEN:
-    /// the toggle is not ported, so there is nothing to reset); m_b120 = 1 (a SetMode is deferred while it is set,
+    /// UISwfEntityManager::SetEnabled(false) (uiswfentitymanager.cpp:794, m_0a, the hide-UI key's state:
+    /// <see cref="MovieLayers.SetHudHidden"/>); m_b120 = 1 (a SetMode is deferred while it is set,
     /// uiservice.cpp:1375; no mode change is ported).</item>
     /// <item>UISceneGame::vfunc_56 (WorldUnLoadComplete, @0x141ac78f0, uiscenegame.cpp:300):
     /// <see cref="WorldUnLoadComplete"/>, with the play scene's part and the non-0x620001d sub-scene reset +
-    /// UITalkManager::SendNpcTalkMode0 (:303-306).</item>
+    /// UITalkManager::SendNpcTalkMode0 (:303-306, <see cref="MovieLayers.ResetToField"/>). STILL-OPEN: the AS scene's
+    /// WorldUnLoadComplete in the UISceneEntity::vfunc_56 base call has no counterpart.</item>
     /// </list>
     /// Then the new field's load complete runs vfunc_55 (<see cref="WorldLoadComplete"/>). The HUD's own hold on the old
     /// field (the own PC's name tag, HP bar and damage numbers, the minimap, the field facts) is dropped and found again in
@@ -2453,6 +2467,7 @@ public partial class HudScene : Node, IUiStageHost
         TargetBar?.RemoveAllBuffDisplays();          // FUN_141adb900 -> UIUpperHpBar FUN_141b4d0a0
         damageText?.ClearAll();                      // FUN_141ad9dc0 -> UIDamageText::ClearAll
         RoomTimerMapChange();
+        MovieLayerHost.Layers.SetHudHidden(false);   // FUN_141adb900 (uiservice.cpp:1330): FUN_141adbcd0(0)
         int fieldAt = -1;
         if (fieldScene != null && IsInstanceValid(fieldScene))
         {
@@ -4315,6 +4330,7 @@ public partial class HudScene : Node, IUiStageHost
         if (live != null)
         {
             c.InventoryItems = cat => LapenshardBagItems(live, cat);
+            c.Me = () => (live.CharacterId, live.Me.User?.Name ?? "");
             var use = new Ms2.Ui.Hud.PcItemUse.Pc { ServerTime = () => live.ServerTime };
             c.CanUseItem = Ms2.Ui.Hud.LapenshardSystemController.CanUseFrom(hudModel.Tables.Items, () =>
             {
@@ -5370,6 +5386,7 @@ public partial class HudScene : Node, IUiStageHost
             PreviewItem = item => OpenItemPreview(item, 0),
             SymbolId = () => me.Insignia, GmGrade = () => me.User?.GmGrade ?? 0,
             AchieveTally = () => live?.AchieveSum ?? 0,   // the fixture: an empty trophy book
+            Shield = () => ownBuffs?.TotalShieldValue() ?? 0,   // BuildShieldRow: the local player's AdditionalCliList
             SymbolPlayer = () => live?.SymbolPlayer(),
             LocalPlayerDead = () => me.Dead,              // PCBase::IsDead (FieldAddUser, UserState 12 / DeadUser, Revival)
             InBattle = () => live?.SelfInBattle ?? false,
@@ -5444,11 +5461,43 @@ public partial class HudScene : Node, IUiStageHost
             {
                 if (!url.StartsWith(avatar, StringComparison.OrdinalIgnoreCase) || c.Avatar == null) return null;
                 if (view == null && AvatarView.SizeOf(url) is { } size
-                    && (view = AvatarView.Create(assets.Packs, Settings.NifXml, size, c.Avatar)) != null) AddChild(view);
+                    && (view = AvatarView.Create(assets.Packs, Settings.NifXml, size, c.Avatar)) != null)
+                {
+                    AddChild(view);
+                    // the AvatarPC clones the own player's continuous keep effects of its shown items (ClonePC::vfunc_151)
+                    view.CloneBuffsFrom(() => ownBuffs, id => hudModel.Tables.Items?.Get(id));
+                }
                 return view?.Image;
             };
+        c.AvatarBuffsDirty += () => view?.MarkBuffsDirty();
         c.Unloaded += () => { view?.QueueFree(); view = null; };
         uiRoot.AddChild(m);
+    }
+
+    /// <summary>
+    /// CSceneStateGame::OnBuff (@0x141720480, scenestategame.cpp:7600-7672) for MyPC, to the character window (0x2711): an add the
+    /// list took, any remove and a modify of a held effect call FUN_141a5a560 (<see cref="MyInfoController.MarkChanged"/>); an add
+    /// or a remove of a found effect posts NotifyChangeBuff with that effect (<see cref="MyInfoController.OnBuffChanged"/>).
+    /// </summary>
+    void OwnBuffToMyInfo(Ms2.Net.Packets.BuffPacket b, Ms2.Ui.Skills.AdditionalBuff before, Ms2.Ui.Skills.AdditionalBuff after)
+    {
+        if (myInfo == null || myInfo.IsClosed) return;
+        long now = (long)Time.GetTicksMsec();
+        switch (b.Mode)
+        {
+            case Ms2.Net.Packets.BuffPacket.Add:
+                if (after == null || after == before) return;
+                myInfo.MarkChanged(now);
+                myInfo.OnBuffChanged(after);
+                break;
+            case Ms2.Net.Packets.BuffPacket.Remove:
+                myInfo.MarkChanged(now);
+                myInfo.OnBuffChanged(before);
+                break;
+            case Ms2.Net.Packets.BuffPacket.Modify:
+                if (after != null) myInfo.MarkChanged(now);
+                break;
+        }
     }
 
     /// <summary>
@@ -6620,7 +6669,12 @@ public partial class HudScene : Node, IUiStageHost
         {
             ownBuffs.UpperTargetId = live.UpperTargetId;
             if (b == null) ownBuffs.ClearAll();
-            else ownBuffs.Apply(b);
+            else
+            {
+                var before = ownBuffs.Find(b.Key);
+                ownBuffs.Apply(b);
+                OwnBuffToMyInfo(b, before, ownBuffs.Find(b.Key));
+            }
             // AdditionalCliList::FUN_140972a00 refreshes the equipment after each sum (CEquipment::FUN_1411e7660,
             // additionalcli_2.cpp:1111-1112): of the buffs' terms only the disabled item slot is in the kept worn sums
             if (ownBuffs.ItemSlotDisable != ownWornSlotDisable) { RefreshOwnWorn(); SampleAbilityRate(); }
@@ -6929,13 +6983,13 @@ public partial class HudScene : Node, IUiStageHost
     }
 
     /// <summary>The gate inputs of FUN_14176a8c0 that change without a field change: the held object's skill (0x21), the instance
-    /// type (DAT_143ab287c, 0x20) and the own pet in the field (0x1d). A world kept across checks (the compact tab's, the own
+    /// type (DAT_143ab287c, 0x20) and a pet the local player tames in its trap area (0x1d). A world kept across checks (the compact tab's, the own
     /// skill state's poll and hold) takes them again at each check, as the client reads them there. 0 B.</summary>
     void SlotWorldLive(Ms2.Ui.Skills.SlotWorld world, Ms2Godot.Net.LiveSession live)
     {
         world.HeldItemSkill = HeldItemSkillOf(live);
         world.GameMode = live?.CurrentEntry?.InstanceType ?? 0;
-        world.PetNearby = live?.OwnPetInField == true;
+        world.PetNearby = live != null && Ms2Godot.Net.LiveTamingBars.Live?.TamingPetInTrapArea() == true;
     }
 
     Func<uint, bool> slotSkillUseDisabled;     // the slot worlds' own-buff checks, made once (they read ownBuffs at the call)

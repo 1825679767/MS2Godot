@@ -237,8 +237,7 @@ public class ItemBrowserTests
             int sockets = ItemBrowserLimits.SocketMax(tables, model.IsFeatureEnabled, d, e.Rank);
             Assert.That(sockets, Is.InRange(0, ItemBrowserLimits.MaxSockets), $"{label} {e.Id} sockets");
             if (sockets > 0) socketed++;
-            var table = tables.ItemSockets.GetMaxSocketCount(d, e.Rank, model.IsFeatureEnabled);
-            if (table == null && sockets > 0)
+            if (d.SocketDataId == 0 && sockets > 0)
             {
                 luaSockets++;
                 Assert.That(d.SkinType, Is.Zero, $"{label} {e.Id}: the Lua rule gives a non-skin no sockets");

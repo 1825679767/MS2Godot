@@ -223,6 +223,29 @@ public class PetRemakeOptionPageTests
     }
 
     [Test, GameData]
+    public void AnAppliedRollRefreshesTheEquipmentAndMarksMyInfo()
+    {
+        // ApplyRemadeItem (tabcontentspetremakeoption.cpp:1216-1220): CEquipment::FUN_1411e7660 and MyInfo 0x2711's MarkDirty
+        // after every applied item, summoned or not; a pick nobody holds stops before them.
+        foreach (long summon in new[] { 0L, PetUid })
+        {
+            var r = new Rig { Summon = summon };
+            int applied = 0;
+            r.C.RemadeApplied = () => applied++;
+            var page = r.Picked();
+            page.OnPetRemakeOption(false);
+            page.OnPacket(new ChangeAttributesPacket(1) { ApplyUid = PetUid, HasBody = true }, Rig.Body(3, 30));
+            Assert.That(applied, Is.Zero, "a roll shown is not applied");
+            page.OnPacket(new ChangeAttributesPacket(2) { ApplyUid = PetUid, HasBody = true }, Rig.Body(3, 31));
+            Assert.That(applied, Is.EqualTo(1), $"summoned {summon}");
+
+            r.Items.Remove(PetUid);
+            page.OnPacket(new ChangeAttributesPacket(2) { ApplyUid = PetUid, HasBody = true }, Rig.Body(3, 32));
+            Assert.That(applied, Is.EqualTo(1), "the pet is no longer held: nothing");
+        }
+    }
+
+    [Test, GameData]
     public void ARollLeftFromBeforeIsShownInStateFour()
     {
         var r = new Rig();
@@ -321,6 +344,101 @@ public class PetRemakeOptionPageTests
         Assert.That(boxes.HandlePlainTag(0, PetRemakeOptionPage.BindPetTag), Is.False, "no local player: 0");
         boxes.data = null;
         Assert.That(boxes.HandlePlainTag(0, PetRemakeOptionPage.BindPetTag), Is.True, "no record: 1");
+    }
+
+    static int? lockItemId { get => lockItemBySet.Value; set => lockItemBySet.Value = value; }
+    static readonly PerDataSet<int?> lockItemBySet = new();
+
+    /// <summary>The first LockItemOptionPet item of the data (string tag 0x68, a lock count above 0); 0 when there is none.</summary>
+    static int LockItemId(GameTables t)
+    {
+        if (lockItemId is { } known) return known;
+        var ids = new SortedSet<int>();
+        foreach (var name in packs.List("Xml"))
+        {
+            var m = System.Text.RegularExpressions.Regex.Match(name, @"itemdata/(\d{3})\.xml$");
+            if (m.Success) { int f = int.Parse(m.Groups[1].Value); for (int i = 0; i < 100000; i++) ids.Add(f * 100000 + i); continue; }
+            m = System.Text.RegularExpressions.Regex.Match(name, @"^item/.*?(\d{8})\.xml$");
+            if (m.Success) ids.Add(int.Parse(m.Groups[1].Value));
+        }
+        int found = 0;
+        foreach (int id in ids)
+            if (t.Items.Get(id) is { } d && d.FunctionName == PetRemakeOptionPage.LockFunction && ItemTags.ByName(d.StringTag) == 0x68
+                && d.FunctionArgInt(0, 0) > 0) { found = id; break; }
+        lockItemId = found;
+        return found;
+    }
+
+    /// <summary>Every display object name under <paramref name="root"/> (for a failure message).</summary>
+    static void Names(UiHost host, object root, string path, List<string> into, int depth)
+    {
+        if (depth > 5 || root == null) return;
+        int n = Rt.ToInt32(host.Get(root, "numChildren"));
+        for (int i = 0; i < n; i++)
+        {
+            var child = host.Invoke(root, "getChildAt", i);
+            string name = Rt.ToString(host.Get(child, "name"));
+            into.Add(path + "." + name);
+            Names(host, child, path + "." + name, into, depth + 1);
+        }
+    }
+
+    static object Find(UiHost host, object root, string name, int depth = 0)
+    {
+        if (depth > 5 || root == null) return null;
+        int n = Rt.ToInt32(host.Get(root, "numChildren"));
+        for (int i = 0; i < n; i++)
+        {
+            var child = host.Invoke(root, "getChildAt", i);
+            if (Rt.ToString(host.Get(child, "name")) == name) return child;
+            if (Find(host, child, name, depth + 1) is { } hit) return hit;
+        }
+        return null;
+    }
+
+    [Test, GameData]
+    public void TheAnsweredBindBoxMovesTheQueueOnBeforeTheLockedAsk()
+    {
+        // FUN_140b95280(bUsePoint) (tabcontentspetremakeoption.cpp:986-991): with locks, the lock item and the pet's lock id, a
+        // call from the answered bind box (1) runs FUN_14151f200 (the box queue's next) before the lock ask is queued; the
+        // submit's call (0) does not.
+        var r = new Rig();
+        int lockId = LockItemId(r.Model.Tables);
+        Assert.That(lockId, Is.Not.Zero, "a LockItemOptionPet item in the data");
+        var lockItem = Item.Create(r.Model.Tables.Items, lockId, 1);
+        lockItem.Uid = 20;
+        lockItem.Count = 3;
+        r.Items[20] = lockItem;
+        var pets = r.Items.Values.Where(i => i.Uid != 20).ToList();
+        r.C.TabItems = tab => tab == PetRemakeOptionPage.PetTab ? pets
+            : tab == PetRemakeOptionPage.IngredientTab ? new List<Item> { lockItem } : new List<Item>();
+        var order = new List<string>();
+        r.C.NextBox = () => order.Add("next");
+        r.C.ShowBox = b => order.Add("box " + b.Msg);
+        var page = r.Picked();
+        page.OnSelectPetIngredient(0);
+        Assert.That(page.UidIngredient, Is.EqualTo(20L), "the lock item picked");
+        for (int i = 0; i < 5; i++) r.Host.Player.Tick();
+
+        var board = r.Host.Child("m_petRemakeOptionBoard", r.C.Remake.Root);
+        var names = new List<string>();
+        Names(r.Host, board, "board", names, 0);
+        var box = Find(r.Host, board, "m_lock0");
+        Assert.That(box, Is.Not.Null, "m_lock0 under the board: " + string.Join(" ", names.Take(120)));
+        r.Host.Set(box, "selected", true);
+        Assert.That(r.Host.Invoke(board, "getLockOptionIndex") is AsArray { Items.Count: 1 }, Is.True, "row 0 locked");
+
+        order.Clear();
+        page.OnPetRemakeOption(true);
+        Assert.That(order.Count, Is.EqualTo(2), string.Join(" | ", order));
+        Assert.That(order[0], Is.EqualTo("next"), "the queue moves on first");
+        Assert.That(order[1], Does.StartWith("box "), "then the lock ask");
+        Assert.That(r.Sent, Is.Empty, "the ask waits for its yes");
+
+        order.Clear();
+        page.OnPetRemakeOption(false);
+        Assert.That(order.Count, Is.EqualTo(1), string.Join(" | ", order));
+        Assert.That(order[0], Does.StartWith("box "), "the submit's call: the ask alone");
     }
 
     [Test, GameData]

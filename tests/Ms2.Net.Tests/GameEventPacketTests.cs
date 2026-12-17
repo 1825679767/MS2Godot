@@ -285,6 +285,29 @@ public class GameEventPacketTests
     }
 
     [Test]
+    public void GameRuleSaleEventsKeepTheirIdRateAndItemClass()
+    {
+        // SaleGemStoneUpgrade (a GameEventSale, gameevent.cpp:1952) and PetComposeSale (:4149): id, then ReadInt m_d0;
+        // SaleRemake (:1995): id, ReadInt m_d0, ReadByte m_d4; the entries around them are still read
+        var m = GameEventMessage.Read(Reader(w =>
+        {
+            w.WriteByte(0); w.WriteInt(4);
+            w.WriteUnicodeString("SaleGemStoneUpgrade"); w.WriteInt(70); w.WriteInt(1000);
+            w.WriteUnicodeString("SaleRemake"); w.WriteInt(72); w.WriteInt(2500); w.WriteByte(3);
+            w.WriteUnicodeString("PetComposeSale"); w.WriteInt(73); w.WriteInt(4000);
+            w.WriteUnicodeString("MasteryReduce"); w.WriteInt(50); w.WriteInt(20000);
+        }));
+        Assert.That(m.Truncated, Is.False);
+        Assert.That(m.GameRuleSaleEvents, Is.EqualTo(new[]
+        {
+            new GameRuleSaleEvent(GameRuleSaleKind.GemStoneUpgrade, 70, 1000),
+            new GameRuleSaleEvent(GameRuleSaleKind.Remake, 72, 2500, 3),
+            new GameRuleSaleEvent(GameRuleSaleKind.PetCompose, 73, 4000),
+        }));
+        Assert.That(m.MasteryReduceEvents, Is.EqualTo(new[] { new MasteryReduceEvent(50, 20000) }));
+    }
+
+    [Test]
     public void UgcMapSaleEventsKeepTheirIdRateAndKind()
     {
         // GameEventUGCMapContractSale / GameEventUGCMapExtensionSale::vfunc_4 (@0x1403c8800 / @0x1403c8a70): id, then ReadInt

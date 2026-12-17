@@ -33,6 +33,17 @@ public class SystemCursorShapesTests
         }
     }
 
+    /// <summary>GFxMovieMouseCursor::vfunc_5 (gfxmoviemousecursor.cpp:128-135): the hide-UI key hides the cursor movie too.</summary>
+    [Test]
+    public void TheHideKeyHidesTheCursorInEitherMode()
+    {
+        Assert.That(SystemCursorShapes.Mode(true, true, false, false, 0, hidden: true), Is.EqualTo((false, true, false)), "movie mode");
+        for (int t = 0; t < SystemCursorShapes.Count; t++)
+            Assert.That(SystemCursorShapes.Mode(true, true, false, true, t, hidden: true), Is.EqualTo((false, true, false)), $"type {t}");
+        Assert.That(SystemCursorShapes.Mode(false, true, false, false, 0, hidden: true), Is.EqualTo((false, false, false)), "inactive: the OS arrow");
+        Assert.That(SystemCursorShapes.Mode(true, true, true, false, 0, hidden: true), Is.EqualTo((false, false, false)), "under a Godot window");
+    }
+
     [Test]
     public void OnlyTalkAndInteractKeepTheMovie()
     {

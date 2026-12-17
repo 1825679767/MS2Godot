@@ -47,6 +47,7 @@ public sealed partial class AvatarView : Node
     string nifXml;
     object dressedWith;
     Ms2.Net.Packets.MyCharacter me;
+    Ms2Godot.Net.LiveSession live;      // the own avatar's session, for its gem transparency changes
     Ms2Godot.Net.CharacterLook otherLook;
     Ms2.Net.Packets.SkinColor? skinOverride;
     int currentPose;
@@ -124,6 +125,8 @@ public sealed partial class AvatarView : Node
         {
             av.me = me;
             me.Changed += av.Redress;
+            av.live = Ms2Godot.Net.LiveSession.Instance;
+            av.live.OwnGemHiddenChanged += av.Redress;   // the own gems worn on the avatar too (uimyinfodialog.cpp:562-579)
         }
         av.Turn();
         av.Place();
@@ -175,8 +178,10 @@ public sealed partial class AvatarView : Node
         pivot = PivotHeight(copy);
     }
 
-    /// <summary>The live equip lists the model was dressed from (replaced, not edited, on a put-on / put-off).</summary>
-    object Worn() => otherLook != null ? otherLook.Items : Ms2Godot.Net.LiveSession.Active && Ms2Godot.Net.LiveSession.Instance.Me is { } m ? (m.Equips, m.Outfit2) : null;
+    /// <summary>The live equip lists the model was dressed from (replaced, not edited, on a put-on / put-off) and the own
+    /// transparency gem's version (<see cref="Ms2Godot.Net.LiveSession.OwnGemHiddenVersion"/>).</summary>
+    object Worn() => otherLook != null ? otherLook.Items : Ms2Godot.Net.LiveSession.Active && Ms2Godot.Net.LiveSession.Instance.Me is { } m
+        ? (m.Equips, m.Outfit2, Ms2Godot.Net.LiveSession.Instance.OwnGemHiddenVersion) : null;
 
     /// <summary>The worn items changed (the shop preview's list): the model is built again once, on the main thread, keeping the turn and
     /// the zoom. Nothing is polled; an idle view costs no allocation. A burst of changes (a try-on and a MyCharacter change in one frame)
@@ -197,6 +202,7 @@ public sealed partial class AvatarView : Node
                 Turn();
                 if (currentPose != 0) ApplyPose(currentPose);
                 ReapplySkinPreview();
+                MarkBuffsDirty();   // the new model's items: ClonePC::vfunc_151 again (AvatarView.Buffs)
                 Refreshed?.Invoke();
             }
             catch (Exception ex) { GD.PushWarning("avatar view: refresh: " + ex.Message); }
@@ -591,7 +597,9 @@ public sealed partial class AvatarView : Node
     public override void _ExitTree()
     {
         if (me != null) { me.Changed -= Redress; me = null; }
+        if (live != null) { live.OwnGemHiddenChanged -= Redress; live = null; }
         EndSkinPreview();
+        cloneBuffs?.ClearAll(); cloneSource = null;   // the cloned keep effects end with the avatar (ClearAll stops each one)
         instrument.Exit(); instrumentFxBacking?.Drop(); DropInstrumentModels(false); DropGem(false);   // the avatar leaves the tree playing: its state and kept effects end with it
         if (control == null) return;
         control.Turned -= Turn;

@@ -66,6 +66,32 @@ public class TamingBarTests
         Assert.That(new[] { 0, 69, 70, 94, 95, 100 }.Select(TamingBarController.CalcTamingPetRank), Is.EqualTo(new[] { 1, 1, 2, 2, 3, 3 }));
     }
 
+    [Test, GameData]
+    public void TheSkillGateFindsOnlyAPetTheLocalPlayerTamesWithinItsTrapDistance()
+    {
+        // WorldService::FindPetByKind: GetKind() == the owner's object id and FUN_140f4a450 (the distance) not above
+        // FUN_140b11020 (FUN_140291d10 of the grade: PetTrapAreaDistanceEasy / Normal / Hard, other grades 0)
+        if (tables == null) Load(new TamingBarController());
+        // the data (KMS and GMS2 table/constants.xml) sets all three to 150; 300 and 600 are the defaults the client defines
+        // (constantsblocks.cpp:1098-1100), kept here so the grade mapping shows
+        Assert.That((tables.PetTrapAreaDistanceEasy, tables.PetTrapAreaDistanceNormal, tables.PetTrapAreaDistanceHard),
+            Is.EqualTo((150f, 150f, 150f)), "the data's constants");
+        var c = new TamingBarController { SelfObjectId = () => Self };
+        Assert.That(new[] { 0, 1, 2, 3, 4 }.Select(c.TrapAreaDistance), Is.EqualTo(new[] { 0f, 150f, 300f, 600f, 0f }));
+        var a = new TamingBarController.Actor { ObjectId = 600, GradeFx = 2 };
+        Assert.That(c.InTrapArea(a, Self, 10), Is.False, "not tamed by anyone (kind 0)");
+        c.SetKind(a, 9);
+        Assert.That(c.InTrapArea(a, Self, 10), Is.False, "another player tames it");
+        c.SetKind(a, Self);
+        Assert.That(c.InTrapArea(a, Self, 300), Is.True, "at the normal distance");
+        Assert.That(c.InTrapArea(a, Self, 300.5f), Is.False, "past it");
+        a.GradeFx = 3;
+        Assert.That(c.InTrapArea(a, Self, 600), Is.True, "hard grade: 600");
+        a.GradeFx = 1;
+        Assert.That(c.InTrapArea(a, Self, 150.5f), Is.False, "easy grade: 150");
+        Assert.That(c.InTrapArea(null, Self, 0), Is.False);
+    }
+
     [Test]
     public void APointReachingOrLeavingTheMaximumRenamesThePet()
     {

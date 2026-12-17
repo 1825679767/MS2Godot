@@ -282,6 +282,44 @@ public partial class MyInfoTests
 
     [Test]
     [GameData]
+    public void AnOwnContinuousKeepEffectMarksTheAvatarWhenTheStatTimerRunsOut()
+    {
+        // FUN_141a5a640 (uimyinfodialog.cpp:670-682) sets m_210 for an own continuous keep effect; vfunc_15 (:340-366) marks the
+        // avatar (AvatarPC::FUN_1409f64a0) when m_218 runs out and clears m_210; Unload (:253-261) clears it too
+        Packs();
+        var (_, c, _, errors) = Load();
+        Assert.That(errors, Is.Empty);
+        int marks = 0;
+        c.AvatarBuffsDirty += () => marks++;
+        var aura = new Ms2.Ui.Skills.AdditionalLevelData { Level = 1, KeepEffect = "aura.xml" };
+        var timed = new Ms2.Ui.Skills.AdditionalLevelData { Level = 1, KeepEffect = "timed.xml", DurationTick = 5000 };
+        var buffs = new Ms2.Ui.Skills.AdditionalBuffList((id, _) => id == 100 ? aura : timed);
+        BuffPacket Add(int key, uint id, int caster) => new(BuffPacket.Add, 5, key, caster, 0, new BuffState(0, 0, id, 1, 1, 1), 0);
+        Assert.That(buffs.Add(Add(1, 100, 5)) && buffs.Add(Add(2, 101, 5)) && buffs.Add(Add(3, 100, 7)), Is.True);
+
+        c.OnBuffChanged(buffs.Find(2));                                // a duration: not continuous
+        c.OnBuffChanged(buffs.Find(3));                                // another caster's
+        c.MarkChanged(0); c.Process(0); c.Process(100);
+        Assert.That(marks, Is.EqualTo(0));
+
+        c.OnBuffChanged(buffs.Find(1));
+        c.MarkChanged(1000); c.Process(1000);
+        Assert.That(marks, Is.EqualTo(0), "only when the stat timer runs out");
+        c.Process(1100);
+        Assert.That(marks, Is.EqualTo(1));
+        c.MarkChanged(2000); c.Process(2100);
+        Assert.That(marks, Is.EqualTo(1), "m_210 cleared after the mark");
+
+        c.OnBuffChanged(buffs.Find(1));
+        var m210 = typeof(MyInfoController).GetField("avatarBuffsDirty",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        Assert.That(m210.GetValue(c), Is.True);
+        c.Close();                                                     // Unload clears m_210
+        Assert.That(m210.GetValue(c), Is.False);
+    }
+
+    [Test]
+    [GameData]
     public void OtherCharactersWindowShowsTheAnswersRecord()
     {
         // UIPCInfoDialog (0x4ec8): the same movie over the answer's record; its own bag names, the record's trophy count
@@ -296,10 +334,13 @@ public partial class MyInfoTests
             remote.IsLocal = false;
             remote.Trophy = 77;
             remote.Level = 33;
-            req.Info = remote;
+            req.FormatBuddy = i => i == remote ? "Map" + AddressTable.Separator + "Cosy" : "";   // FUN_14132c330 (:313)
+            req.TryBeginRequest(remote.CharacterId, false);
+            req.OnAnswer(new CharacterInfoAnswer(remote.CharacterId, 1, remote), true, false);
             return new MyInfoController { PcInfoDialog = true, Requests = req, Record = () => req.Info };
         });
         Assert.That(errors, Is.Empty);
+        Assert.That(Rt.ToString(h.Get(h.Child("m_address"), "text")), Is.EqualTo("Map" + AddressTable.Separator + "Cosy"));
         Assert.That(Rt.ToString(h.Get(h.Child("m_trophyPoint"), "text")), Is.EqualTo("77"));
         Assert.That(Rt.ToString(h.Get(h.Child("m_level"), "text")), Is.EqualTo("33"));
         Assert.That(c.ShownBag, Is.EqualTo(MyInfoController.PcEquipBag));
@@ -525,6 +566,8 @@ public partial class MyInfoTests
         {
             Assert.That(labels0, Is.EqualTo(9));
             Assert.That(Cell(0, 8, "m_statName"), Is.EqualTo(c.Model.Tables.Common("s_pc_info_name_shield")));
+            // BuildShieldRow (uipcinfodialog.cpp:1741-1762): StringFormat("{0}", 0) without a shield source
+            Assert.That(Cell(0, 8, "m_statValue"), Is.EqualTo("0"));
         }
         else
         {
@@ -533,6 +576,22 @@ public partial class MyInfoTests
             Assert.That(Cell(0, 7, "m_statName"), Is.EqualTo(c.Model.Tables.StatName(14)));
         }
         Assert.That(Cell(2, 0, "m_statValue"), Is.EqualTo("41"), "defense");
+    }
+
+    /// <summary>KMS only: GMS2 has no shield row (no s_pc_info_name_shield); <see cref="AdvancedShowsTheStatLabels"/> checks that
+    /// GMS2 row list instead.</summary>
+    [Test]
+    [GameData("kms")]
+    public void TheShieldRowShowsTheLocalPlayersShieldTotal()
+    {
+        Assert.That(UiDataRows.IsKr(Packs()), Is.True, "the KMS data has the shield row");
+        long shield = 1234;
+        var (h, c, _, errors) = Load(x => x.Shield = () => shield);
+        h.Invoke(h.Entity, "onDetailInfo", new object[] { null });
+        for (int i = 0; i < 3; i++) { h.Player.Tick(); c.Process(1000 + i * 16); }
+        Assert.That(errors, Is.Empty);
+        var label = h.Invoke(h.Invoke(h.Child("m_statLabelManager"), "getChildAt", 0), "getChildAt", 9);
+        Assert.That(Rt.ToString(h.Get(h.Get(label, "m_statValue"), "text")), Is.EqualTo("1234"));
     }
 
     [Test]
@@ -578,6 +637,23 @@ public partial class MyInfoTests
         // korItemDescription.xml 11400021: the description and the outfit guide line (as the Green Hood capture's)
         Assert.That(shown, Has.Some.Contains("A simple yet elegant striped shirt."));
         Assert.That(shown, Has.Some.Contains("Outfit items replace the look of your gear when equipped."));
+    }
+
+    [Test]
+    [GameData]
+    public void AMadeItemBoundToTheCharacterShowsItsBinding()
+    {
+        // CItem::BindToCharacter on a made item (the lapenshard source bag's worn copies, FUN_140c60920) gives its transfer
+        // block the binding, so the trade lines name the character instead of the bind-on-get line
+        var m = NewModel();
+        var made = Item.Create(m.Tables.Items, 12200398, 1);
+        var tip = new ItemTooltip(m, 0x200) { Owner = (2, "Solo") };
+        Assert.That(tip.Fill(made), Is.True);
+        Assert.That((string)tip.Data["notExchange"], Does.Not.Contain("Bound to Solo"));
+        made.MadeBinding = (2, "Solo");
+        tip = new ItemTooltip(m, 0x200) { Owner = (2, "Solo") };
+        Assert.That(tip.Fill(made), Is.True);
+        Assert.That((string)tip.Data["notExchange"], Does.Contain("Bound to Solo"));
     }
 
     [Test]
@@ -685,8 +761,9 @@ public partial class MyInfoTests
             "<font color='#ffd200'>Enchantment Effects\n  • " + Ms2.Quest.ClientFormat.Format(t.Common("s_word_stat_increase_near_zero"), S(0x17)) + "\n  • " + V(0x1b, 10) + "\n</font>"));
         // level 10 is below its enchant limit: no gauge
         Assert.That(Tip(weapon).Data.ContainsKey("itemEnchantExpString"), Is.False);
-        // the compact block: 15000001 has no socketDataId (the Lua max count, STILL-OPEN), so no member
-        Assert.That(Status(Tip(weapon, 0x800)), Is.Null);
+        // the compact block: 15000001 has no socketDataId, so the Lua max count (calcItemSocketMaxCount) gives a weapon 0
+        // sockets and the block is the option count alone
+        Assert.That(Status(Tip(weapon, 0x800)), Is.EqualTo("<font color='#ffffff'>Random Attributes: 2</font>"));
 
         // a skin with socketDataId 1002 (max 2): 2 options less its own stat 0x14, no random option; flag 0x4000 hides the sockets.
         // GMS2 has no item 11300379; its CP skin 11300425 has the same socketDataId and no random option.

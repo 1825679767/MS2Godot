@@ -72,6 +72,10 @@ public sealed class ItemSocketSystemDialogController : ModalDialogController
     public Func<bool> PcBang = () => false;
     /// <summary>IsVip: the premium time is running (the unlock page's vip equipment).</summary>
     public Func<bool> Vip = () => false;
+    /// <summary>CGameRule::GetSaleGemStoneUpgradeRate (@0x140478f60): the running SaleGemStoneUpgrade events' largest rate.</summary>
+    public Func<uint> GemStoneUpgradeSaleRate = () => 0;
+    /// <summary>The local player's CEquipment::GetAbilityRate of an ability (0xac the gem upgrade sale); 0 without the HUD.</summary>
+    public Func<int, float> AbilityRate = _ => 0f;
     /// <summary>GenerateUniqueId: a uid for an item the page builds.</summary>
     public Func<long> NextUid;
     /// <summary>ShowMessageBox: show a box.</summary>
@@ -106,6 +110,9 @@ public sealed class ItemSocketSystemDialogController : ModalDialogController
     }
 
     void SetPage(int tab, ItemSocketSystemPage p) { pages[tab] = p; p?.Attach(this); }
+
+    /// <summary>NotifyGameEventChanged: the gem upgrade page's OnGameEventChanged (@0x140f7a440, registered by its vfunc_7 :1569).</summary>
+    public void OnGameEventChanged(string eventName) => (pages[0] as GemStoneUpgradePage)?.OnGameEventChanged(eventName);
 
     /// <summary>The page of a tab id (null when its feature is off, vfunc_65's creation).</summary>
     public ItemSocketSystemPage PageOf(int tab) =>
@@ -386,10 +393,67 @@ public abstract class ItemSocketSystemPage
     protected string ColoredName(Item item) => item == null ? "" :
         $"<FONT color='#{Model.Tables.Items.TextColor(item.Rarity).ToString("x", CultureInfo.InvariantCulture)}'>{Model.Tables.ItemName(item.ItemId)}</FONT>";
 
-    /// <summary>BuildIngredientRows(name, ingredients, data, items, excluded, &amp;price, sale): an item per (id, count) row, the bag,
-    /// a row {binding, countText} each; a meso-tag ingredient the bag lacks adds 1000 a unit to the price. The sale (SaleParam)
-    /// is never on (STILL-OPEN: FUN_140627a20's GameRule rate).</summary>
-    protected List<object> BuildIngredientRows(string name, IReadOnlyList<int> ids, IReadOnlyList<int> counts, List<Item> items, Item excluded, out long price)
+    /// <summary>SaleParam (ctor @0x140f7b1f0): enabled, the sale code of FUN_140627a20 (0 none, 1 the game rule's rate, 2 a
+    /// larger ability rate), and the rate out of 10000.</summary>
+    protected readonly record struct SaleParam(int Enabled, uint Rate);
+
+    /// <summary>FUN_140627a20 (itemsocketsystemutil.cpp:346): the larger of the game rule's gem upgrade sale rate and the wanted
+    /// (ability) rate, 0 for a gem whose equip part mask has bit 8; the code is 0 without a rate, 1 when it is the game rule's,
+    /// else 2.</summary>
+    public static int GemStoneSale(uint mask, uint ruleRate, uint wanted, out uint rate)
+    {
+        rate = ruleRate > wanted ? ruleRate : wanted;
+        if ((mask & 8) > 0) rate = 0;
+        if (rate == 0) return 0;
+        return ruleRate == rate ? 1 : 2;
+    }
+
+    /// <summary>The gem upgrade page's sale (FUN_140f77950, unit_140f6c680_itemsocketsystempagesbase.cpp:1933-1940; the same
+    /// at :1811-1815, :1979-1984 and :2089-2094): the bonus is (unsigned)(GetAbilityRate(0xac) * 10000), then FUN_140627a20
+    /// with the gem row's mask.</summary>
+    protected SaleParam GemStoneUpgradeSale(uint mask)
+    {
+        uint bonus = (uint)(Owner.AbilityRate(0xac) * 10000.0f);
+        int enabled = GemStoneSale(mask, Owner.GemStoneUpgradeSaleRate(), bonus, out uint rate);
+        return new SaleParam(enabled, rate);
+    }
+
+    /// <summary>FUN_140627ac0 (itemsocketsystemutil.cpp:366): the socket unlock has no game rule (its rule rate is 0), so the
+    /// rate is the SA bonus, none for an item with a skin type; any rate is code 2 (the SA's).</summary>
+    public static int SocketUnlockSale(int skinType, uint wanted, out uint rate)
+    {
+        rate = skinType > 0 ? 0 : wanted;
+        return rate == 0 ? 0 : 2;
+    }
+
+    /// <summary>The unlock page's SaleParam (unit_140f7d060 :774-781, :938-946): the bonus is GetAbilityRate(0xb3) × 10000 of
+    /// the local player's equipment.</summary>
+    protected SaleParam SocketUnlockSaleOf(Item item)
+    {
+        uint bonus = (uint)(Owner.AbilityRate(0xb3) * 10000.0f);
+        int enabled = SocketUnlockSale(item?.Data?.SkinType ?? 0, bonus, out uint rate);
+        return new SaleParam(enabled, rate);
+    }
+
+    /// <summary>The saleDesc text of a sale: code 1 s_itemsocketsystem_gemstoneupgrade_sale_desc, code 2 ..._sa_sale_desc, with
+    /// rate × 0.01; else empty (both pages use the gem upgrade's keys).</summary>
+    protected string SaleDesc(SaleParam sale) => sale.Enabled switch
+    {
+        1 => ClientFormat.Format(Owner.T("s_itemsocketsystem_gemstoneupgrade_sale_desc"), sale.Rate * 0.01f),
+        2 => ClientFormat.Format(Owner.T("s_itemsocketsystem_gemstoneupgrade_sa_sale_desc"), sale.Rate * 0.01f),
+        _ => "",
+    };
+
+    /// <summary>An ingredient's needed count under a sale: FUN_140627b80 (itemsocketsystemutil.cpp:393, the rate capped by
+    /// IngredientFeeReduceLimit, at least 1) while the sale is on, else the count.</summary>
+    protected int NeededCount(int count, SaleParam sale) =>
+        sale.Enabled != 0 ? ItemRemakeOptionDialogController.DiscountedIngredientCount(count, sale.Rate, Model.Tables.IngredientFeeReduceLimit) : count;
+
+    /// <summary>BuildIngredientRows(name, ingredients, data, items, excluded, &amp;price, sale) (@0x140f6dc70): an item per (id,
+    /// count) row, the bag, a row {binding, countText} each with the count the sale leaves; a meso-tag ingredient the bag lacks
+    /// adds 1000 a unit to the price.</summary>
+    protected List<object> BuildIngredientRows(string name, IReadOnlyList<int> ids, IReadOnlyList<int> counts, List<Item> items, Item excluded, out long price,
+        SaleParam sale = default)
     {
         price = 0;
         items.Clear();
@@ -408,22 +472,23 @@ public abstract class ItemSocketSystemPage
         for (int i = 0; i < items.Count; i++)
         {
             var it = items[i];
-            int owned = GetOwnedItemCount(it, excluded), needed = (int)it.Count;
+            int owned = GetOwnedItemCount(it, excluded), needed = NeededCount((int)it.Count, sale);
             rows.Add(Host.Obj(("binding", Idx(name, i)), ("countText", GetIngredientCountText(owned, needed))));
             if (owned < needed && IsMesoTag(it)) price += (long)(needed - owned) * FeePerUnit;
         }
         return rows;
     }
 
-    /// <summary>UpdateIngredientCounts: each ingredient slot's count text again, and the price.</summary>
-    protected long UpdateIngredientCounts(string name, IReadOnlyList<Item> items, Item excluded)
+    /// <summary>UpdateIngredientCounts (@0x140f6e250): each ingredient slot's count text again with the count the sale leaves,
+    /// and the price.</summary>
+    protected long UpdateIngredientCounts(string name, IReadOnlyList<Item> items, Item excluded, SaleParam sale = default)
     {
         long price = 0;
         for (int i = 0; i < items.Count; i++)
         {
             var it = items[i];
             if (it == null) continue;
-            int owned = GetOwnedItemCount(it, excluded), needed = (int)it.Count;
+            int owned = GetOwnedItemCount(it, excluded), needed = NeededCount((int)it.Count, sale);
             if (infos.TryGetValue(Idx(name, i), out var slot)) { slot.CountText = GetIngredientCountText(owned, needed); Host.Push(slot.Name); }
             if (owned < needed && IsMesoTag(it)) price += (long)(needed - owned) * FeePerUnit;
         }

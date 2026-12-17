@@ -221,6 +221,7 @@ public partial class LiveSession
         r.Register(nameof(MesoRevivals), () => MesoRevivals.Clear());
         r.Register(nameof(MasteryReduce), () => MasteryReduce.Clear());
         r.Register(nameof(LapenshardUpgradeSales), () => LapenshardUpgradeSales.Clear());
+        r.Register(nameof(GameRuleSales), () => GameRuleSales.Clear());
         r.Register(nameof(UgcMapSales), () => UgcMapSales.Clear());
         r.Register(nameof(TransferItemBound), () => TransferItemBound.Clear());
         r.Register(nameof(ExchangeScrollSales), () => ExchangeScrollSales.Clear());

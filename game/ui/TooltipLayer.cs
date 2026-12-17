@@ -56,11 +56,19 @@ public partial class TooltipLayer : CanvasLayer
     {
         sizeSource = GetViewport();
         sizeSource.SizeChanged += Relayout;
+        MovieLayerHost.Layers.MoviesHiddenChanged += MoviesHiddenChanged;
+        Visible = !MovieLayerHost.Layers.MoviesHidden;
         Relayout();
     }
 
+    /// <summary>The hide-UI key hid or showed every movie (<see cref="MovieLayers.MoviesHiddenChanged"/>), the tooltip movie with
+    /// them: GFxManager::FUN_1422aed30 (gfxmanager.cpp:418-428) walks the map LoadTooltipMovie put it in. The layer's visible is
+    /// the movie's own, apart from the tooltip's shown state.</summary>
+    void MoviesHiddenChanged(bool hidden) => Visible = !hidden;
+
     public override void _ExitTree()
     {
+        MovieLayerHost.Layers.MoviesHiddenChanged -= MoviesHiddenChanged;
         if (sizeSource != null) { sizeSource.SizeChanged -= Relayout; sizeSource = null; }
         if (UiHost.Tooltips == controller) UiHost.Tooltips = null;
         if (instance == this) instance = null;

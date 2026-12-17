@@ -26,6 +26,7 @@ public partial class HudScene
             CloseRequested = CloseLapenshardBar,
             SkillMessage = (skill, msg) => EnsureRewardNotify().ShowSkillMessage(skill, msg, 1),
             RewardComplete = () => rewardNotify?.RewardComplete(),
+            SlotWorld = RefreshSlotWorld,
         };
         lapenshardBar.UpperHpBar = TargetBar;
         TargetBar.Lapenshard = lapenshardBar;

@@ -10,7 +10,11 @@ namespace Ms2.Ui.Hud;
 /// setData{bindID "<bag>.<slot-1>", slotIndex, isEquip}; SetEquipEffect (@0x140c5d9c0) lights m_equipEffect of the slots
 /// whose kind is the selected one. OnUnmountEquipSlot (UILapenshardEquipTab::vfunc_6 @0x140c5e140) takes the worn lapenshard
 /// off (mode 2) behind the use check FUN_140c62520. Inbound modes 0 to 2 rebuild the panel (events 2, 0, 1).
-/// <para>STILL-OPEN: the bag's refresh on inventory changes (the item events listener).</para>
+/// <para>Inventory changes: the dialog's UIItemEventListener overrides only slot 3, which UIItemEventDispatcher::vfunc_2
+/// (@0x1419cafe0, uiitemenchantdialog.cpp:2115) sends for a removed item (Unk_Inventory::SetExtraSlots, inventory.cpp:456);
+/// UILapenshardSystemDialog::vfunc_3 (@0x140c61f60, uilapenshardsystemdialog.cpp:803) rebuilds the page (event 2) for a
+/// lapenshard, LapenshardSystemController.OnItemEvent fed by the bag's Removed event. An added or recounted item sends
+/// nothing to the dialog (slots 2 and 4 keep the base no-ops).</para>
 /// </summary>
 public sealed class LapenshardEquipTabPage : LapenshardTabPage
 {

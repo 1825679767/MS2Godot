@@ -18,8 +18,9 @@ namespace Ms2.Ui.Hud;
 /// <item>Load: the ctor sets m_2c 0x12 (the UpperHpBar depth) and m_58 0 (hidden at load); SetBuff loads it (vfunc_2) when
 /// it is not, and the load's OnLoadComplete opens the bar; vfunc_3 unloads it.</item>
 /// </list>
-/// STILL-OPEN: OnLoadInit registers the bar as a UIEntityEventListener (FUN_1419308c0) whose events are not traced; the slot's
-/// binding gives the skill's icon only (SkillSlot::vfunc_8's cooldown, gray and key parts are not fed for this fixed slot).
+/// STILL-OPEN: OnLoadInit registers the bar as a UIEntityEventListener (FUN_1419308c0) whose events are not traced; the slot
+/// is built once at the open (<see cref="GetBinding"/>): the cooldown events a registered SkillSlot gets later (vfunc_23,
+/// NotifyCooldownStart, skillslot.cpp:880) are not traced to this slot, which sits in no SkillSlotBag.
 /// </summary>
 public sealed class LapenshardShieldBarController : UiController, ILapenshardShieldBar
 {
@@ -54,6 +55,8 @@ public sealed class LapenshardShieldBarController : UiController, ILapenshardShi
     public Action<uint, string> SkillMessage;
     /// <summary>FindRewardNotify(0x4e5d)->RewardComplete(); null without the reward notify.</summary>
     public Action RewardComplete;
+    /// <summary>The local player's state the slot reads (cooldowns, gray state); null = one with only the model's tables.</summary>
+    public Func<SlotWorld> SlotWorld;
 
     AdditionalBuff buff;      // m_spBuff
     bool pending;             // m_nPending
@@ -222,12 +225,47 @@ public sealed class LapenshardShieldBarController : UiController, ILapenshardShi
             Host.Invoke(root, "alignmentWithHpBarOffsetY", offset, x0, y0, x1, y1);
     }
 
-    /// <summary>The skill slot bound as <see cref="BindName"/> (SkillSlot::vfunc_8 of uiTypeValue's skill, fixed so not
-    /// draggable): its icon.</summary>
+    /// <summary>
+    /// The skill slot bound as <see cref="BindName"/>: SkillSlot(m_strBind, 0, uiTypeValue, 0, 0), fixed (OpenShieldBar,
+    /// uilapenshardsystemdialog.cpp:2236-2239), whose object is SkillSlot::vfunc_8 (@0x14175e9e0, skillslot.cpp:793-868):
+    /// the icon, the gray state (IsDisabled), the key of index 0 (GetHotkey(0), :1235: no m_kKeys entry for 0, so
+    /// FindKeyByQuickSlot(0, 0), the first quick slot's key), the cooldown's total and remaining time (0 for a skill whose
+    /// UseCoolDownShowUI is off) and the cooldown strings; disableDrag 1 (IsFixed, FUN_141761990 :1433). Built at the open.
+    /// </summary>
     public override object GetBinding(string name)
     {
         if (name != BindName || bind.Length == 0 || buff?.LevelData is not { } level) return base.GetBinding(name);
-        var d = Model.Tables.Skills.GetSkillData(level.ShieldUiTypeValue);
-        return Host.Obj(("iconPath", d?.Icon ?? ""), ("disableDrag", 1));
+        var w = SlotWorld?.Invoke() ?? new SlotWorld
+        {
+            Tables = Model.Tables.Skills, ItemData = Model.Tables.Items.Get, Level = Model.Player.Level, HasPc = Model.HasLocalPlayer,
+        };
+        var s = new SkillSlotState(w, level.ShieldUiTypeValue, 0, 0);
+        float total = s.CooldownDuration(), remain = s.CooldownRemain();
+        if (w.HasPc && s.SkillId != 0 && w.Tables.GetSkillData(s.SkillId) is { Condition.UseCoolDownShowUI: false })
+        {
+            total = 0;
+            remain = 0;
+        }
+        string icon = s.IconName();
+        if (s.Replacement() is { } r && r.Icon.Length != 0) icon = r.Icon;   // FUN_141761530: the replacement's own icon
+        int hotkey = Model.Keys.FindKeyByQuickSlot(0, 0);
+        var d = new List<(string, object)>(18);                                // ASSlot(2) (asitemslot.cpp:740)
+        if (!Model.IsFeatureEnabled(0x8c)) d.Add(("itemPet", s.IsPetItem ? 1 : 0));   // on, the pet rank parts need an item: none here
+        d.Add(("iconPath", icon));
+        d.Add(("grayColor", s.IsDisabled(hotkey) ? 1 : 0));
+        d.Add(("itemCount", s.ItemCount(false)));
+        d.Add(("itemPcBang", s.IsPcBangItem ? 1 : 0));
+        d.Add(("itemLock", 0));                                                // FUN_14175cc60 returns 0
+        d.Add(("shortcutKey", Model.Keys.GetKeyName(hotkey)));
+        d.Add(("itemVIP", s.IsVipItem ? 1 : 0));
+        d.Add(("disableDrag", 1));
+        if (s.RechargeMax > 0) d.Add(("rechargeRemainCount", s.RechargeRemaining));
+        d.Add(("totalTime", (double)total));                                   // ASSlot::SetTotalTime / SetRemainTime
+        d.Add(("remainTime", (double)remain));
+        d.Add(("cooldownSecStr", Model.Tables.Common("s_word_sec") ?? ""));    // SetCooldownStrings: GetStringCommon 0x5cb/0x5ca/0x5cc/0x5ce
+        d.Add(("cooldownMinStr", Model.Tables.Common("s_word_min") ?? ""));
+        d.Add(("cooldownHourStr", Model.Tables.Common("s_word_hour") ?? ""));
+        d.Add(("cooldownDayStr", Model.Tables.Common("s_word_day") ?? ""));
+        return Host.Obj(d.ToArray());
     }
 }

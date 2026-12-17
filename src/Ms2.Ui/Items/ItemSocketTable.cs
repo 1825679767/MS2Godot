@@ -64,14 +64,28 @@ public sealed class ItemSocketTable
 
     /// <summary>
     /// CItemSocketTable::GetMaxSocketCount (:1448): 0 with the socket feature off or for a Lapenshard; without a
-    /// socketDataId the client asks its Lua CalcItemSocketMaxCount (equip subtype, grade, level limit, skin type):
-    /// STILL-OPEN, null here; else the row's maxCount, 0 without the row.
+    /// socketDataId the client's Lua (<see cref="LuaMaxCount"/>); else the row's maxCount, 0 without the row.
     /// </summary>
-    public uint? GetMaxSocketCount(ItemData d, int grade, Func<int, bool> feature)
+    public uint GetMaxSocketCount(ItemData d, int grade, Func<int, bool> feature)
     {
         if (d == null || !SocketFeature(d, feature) || d.IsLapenshard) return 0;
-        if (d.SocketDataId == 0) return null;
+        if (d.SocketDataId == 0) return LuaMaxCount(d.EquipSubtype, grade, (ushort)d.LevelLimit, d.SkinType);
         return Find(d.SocketDataId, grade)?.MaxCount ?? 0;
+    }
+
+    /// <summary>
+    /// CLua::CalcItemSocketMaxCount (luautil.cpp:1048, called at itemsocketsystemutil.cpp:1462 with the equip subtype,
+    /// the grade, the level limit as an unsigned short and the skin type): calcItemSocketMaxCount of the client chunk
+    /// (Data/lua/Precompiled.m2d luapack64.o, source lines 623-653 in KMS and 1246-1276 in GMS2, the same code): 0 for a skin; 0 unless an earring, necklace or ring (equip subtype 19, 20, 12);
+    /// 0 below level 50; grade 3 one socket, grade 4 and up three, else 0.
+    /// </summary>
+    public static uint LuaMaxCount(int equipSubtype, int grade, ushort level, int skinType)
+    {
+        if (skinType > 0) return 0;
+        if (equipSubtype is not (19 or 20 or 12)) return 0;
+        if (level < 50) return 0;
+        if (grade < 3) return 0;
+        return grade == 3 ? 1u : 3u;
     }
 
     /// <summary>

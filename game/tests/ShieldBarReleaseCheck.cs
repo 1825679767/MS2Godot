@@ -21,7 +21,7 @@ public partial class ShieldBarReleaseCheck : Node
         var root = new Node3D();
         AddChild(root);
         var bars = new LiveShieldBars(packs) { SelfObjectId = () => self };
-        bars.Resolve = id => id == self ? new LiveShieldBars.Target(root, null, 0, () => false, () => 0) : null;
+        bars.Resolve = id => id == self ? new LiveShieldBars.Target(root, null, 0, () => default, () => 0) : null;
         AddChild(bars);
         var c = bars.Controller;
         Is(c != null, "no shield bar movie");

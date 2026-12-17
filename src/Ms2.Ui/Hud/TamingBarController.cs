@@ -42,6 +42,27 @@ public sealed class TamingBarController : UiController
     /// <summary>The local player's object id (WorldService::GetLocalPlayer()->GetObjectId()); 0 without one.</summary>
     public Func<int> SelfObjectId = () => 0;
 
+    /// <summary>PetTrapAreaDistanceEasy / Normal / Hard (client constants +0x8068 / +0x80c0 / +0x8118, constantsblocks.cpp:1098-1100;
+    /// 150 / 300 / 600 by default, 150 each in the KMS and GMS2 data): how near a pet being tamed must be for <see cref="InTrapArea"/>.</summary>
+    public float TrapAreaDistanceEasy = 150, TrapAreaDistanceNormal = 300, TrapAreaDistanceHard = 600;
+
+    /// <summary>CPet::FUN_140b11020 (unit_140b0f4c0_petactor.cpp:638): FUN_140291d10 (commonutil.cpp:1551) of the pet's
+    /// m_nGradeFx: grade 1, 2 and 3 give the easy, normal and hard trap distance, any other grade 0.</summary>
+    public float TrapAreaDistance(int gradeFx) => gradeFx switch
+    {
+        1 => TrapAreaDistanceEasy,
+        2 => TrapAreaDistanceNormal,
+        3 => TrapAreaDistanceHard,
+        _ => 0,
+    };
+
+    /// <summary>WorldService::FindPetByKind (@0x141bd2bf0, worldservice_1.cpp:6555) for one field pet: its tamer (GetKind,
+    /// m_nKind) is <paramref name="tamer"/> and its distance to the focus (FUN_140f4a450, m_unk_bc) is not above its
+    /// <see cref="TrapAreaDistance"/>. The skill slot (FUN_14176a8c0, skillslot.cpp:3305-3310) asks it with the owner's object
+    /// id for a main type 0x11 skill and refuses with 0x1d on a find. The position argument is unused.</summary>
+    public bool InTrapArea(Actor a, int tamer, float distance) =>
+        a != null && a.Kind == tamer && !(distance > TrapAreaDistance(a.GradeFx));
+
     /// <summary>calc_TamingPetRank (the Lua script CLua::CalcTamingPetRank calls from CPet::SetGrade): the bar's rank frame
     /// of a pet's taming rank (FieldAddPet's TamingRank): 3 from 95, 2 from 70, else 1.</summary>
     public static int CalcTamingPetRank(int rank) => rank >= 95 ? 3 : rank >= 70 ? 2 : 1;

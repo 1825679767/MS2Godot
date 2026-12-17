@@ -151,10 +151,9 @@ public sealed partial class LiveHpBars : CanvasLayer, IMovieLayer
         if (root != null && bars.TryGetValue(root, out var e)) e.Extra = offset;
     }
 
-    /// <summary>PCBase::FUN_141670390 (pcbase.cpp:2327-2334) of a player: OffsetPcHpbar, plus the bar's m_f174 and its
-    /// mount's hpBarOffsetY when the player has a bar here (OffsetPcHpbar alone for none).</summary>
-    public float PcHpBarHeight(Node3D root) =>
-        pcOffset + (root != null && bars.TryGetValue(root, out var e) ? e.Extra + (e.Ride?.HpBarOffsetY ?? 0) : 0);
+    /// <summary>PCBase::FUN_141670390 (pcbase.cpp:2327-2334) of a player: OffsetPcHpbar (m_f164), its m_f174 and its ridee's
+    /// hpBarOffsetY (none on foot), whether or not the player has a bar here.</summary>
+    public float PcHpBarHeight(float extra, Movement.RideData ride) => pcOffset + extra + (ride?.HpBarOffsetY ?? 0);
 
     /// <summary>PCBase::FUN_141670390 of an npc (a CPet's included): OffsetNpcHpbar, plus the bar's m_f174 when it has a bar
     /// here.</summary>

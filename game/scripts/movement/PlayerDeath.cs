@@ -189,7 +189,12 @@ public partial class Player
     /// by vfunc_23(1) (without a visible ridee) or buff-hidden (FUN_141674bc0) hides its name tag while a dead one keeps it.
     /// OnRevival clears IsDead before entering StateRevival 0x18 (scenestategame.cpp:7397-7401), so StateRevival is not dead
     /// even while DeadFlag is still waiting on the HP PlayerStat.</summary>
-    public bool HidesNameTag => Ms2.Ui.Hud.PcNameTagRules.Hidden(
+    public bool HidesNameTag => HudState.HidesPart;
+
+    /// <summary>What UIHudEntity::Entity::vfunc_8 (uihudentity.cpp:185-214) reads from the local player for every HUD part over
+    /// it (the name tag, the buff balloon @0x14128ec60, the shield bar @0x140e85dd0): its client state (0x3f hides), the hide
+    /// flag (FUN_14123c660: the body hidden without a visible ridee), the buff list's hide (FUN_141674bc0) and IsDead.</summary>
+    public Ms2.Ui.Hud.PcHudState HudState => Ms2.Ui.Hud.PcHudState.Of(
         ClientStateId,
         IsDead,
         Visual is { Visible: false } && Mount?.Visual is not { Visible: true },

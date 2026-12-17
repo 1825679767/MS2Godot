@@ -538,6 +538,23 @@ public class ItemRemakeOptionDialogTests
 
     [GameData]
     [Test]
+    public void ASaleRemakeChangeAsksForThePickedItemAgain()
+    {
+        // OnGameEventChanged (:355-363): only SaleRemake, only with the movie and an item picked (state 2): mode 4 again
+        var r = new Rig();
+        r.AddGood(41);
+        r.Open();
+        r.C.OnGameEventChanged("SaleRemake");
+        Assert.That(r.Sent, Is.Empty, "state 1: nothing picked");
+        r.Accept(41);
+        r.C.OnGameEventChanged("SaleGemStoneUpgrade");
+        Assert.That(r.Sent, Is.Empty, "another event");
+        r.C.OnGameEventChanged("SaleRemake");
+        Assert.That(r.Sent.Select(Hex), Is.EqualTo(new[] { Hex(ChangeAttributesRequest.Select(41)) }));
+    }
+
+    [GameData]
+    [Test]
     public void ErrorShowsTheCodesNoticeAndEndsTheRemake()
     {
         // OnRemakeError (:1152)

@@ -78,6 +78,9 @@ public sealed partial class LiveTamingBars : CanvasLayer, IMovieLayer
         try
         {
             var tables = GameTables.Shared(packs, GameOptions.StringLanguage);
+            c.TrapAreaDistanceEasy = tables.PetTrapAreaDistanceEasy;
+            c.TrapAreaDistanceNormal = tables.PetTrapAreaDistanceNormal;
+            c.TrapAreaDistanceHard = tables.PetTrapAreaDistanceHard;
             movie = new MovieDialog(FieldContents.Ui(packs), c, new UiModel(tables), new Vector2(1280, 720));
             AddChild(movie);
             controller = c;
@@ -123,6 +126,23 @@ public sealed partial class LiveTamingBars : CanvasLayer, IMovieLayer
     public void Remove(int petId)
     {
         if (controller != null) Drop(petId);
+    }
+
+    /// <summary>WorldService::FindPetByKind (worldservice_1.cpp:6555) with the local player's object id, as the skill slot asks
+    /// it for a main type 0x11 skill (skillslot.cpp:3305-3310): a field pet the local player tames
+    /// (<see cref="TamingBarController.InTrapArea"/>) within its trap distance of the local player (GameObject::FUN_14123daa0,
+    /// gameobject.cpp:962: the length from the focus to the pet). Only pets with a taming sync are held; a pet that leaves the
+    /// field (<see cref="Remove"/>, a freed node) and every pet of a left field go with this layer. 0 B.</summary>
+    public bool TamingPetInTrapArea()
+    {
+        if (controller == null || actors.Count == 0) return false;
+        int self = SelfObjectId();
+        var viewer = Viewer?.Invoke();
+        if (self == 0 || viewer == null || !IsInstanceValid(viewer)) return false;
+        var eye = viewer.GlobalPosition;
+        foreach (var t in actors.Values)
+            if (IsInstanceValid(t.Root) && controller.InTrapArea(t.Actor, self, eye.DistanceTo(t.Root.GlobalPosition))) return true;
+        return false;
     }
 
     Tracked Track(int objectId)

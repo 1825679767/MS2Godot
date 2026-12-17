@@ -70,27 +70,14 @@ public static class ItemBrowserLimits
     public static int LimitBreakMax(ItemData d) => d?.UnlimitedEnchantMaxGrade ?? 0;
 
     /// <summary>
-    /// The most sockets the client gives the item at a rarity (CItemSocketTable::GetMaxSocketCount, capped at the server's
-    /// 5). Without a socketDataId the client asks its precompiled Lua CalcItemSocketMaxCount (itemsocketsystemutil.cpp:1462):
-    /// a non-skin earring, necklace or ring (subtypes 12, 19, 20) of level 50 and up, grade 3 one socket, a higher grade
-    /// three. The chunk is in the data's Precompiled.m2d; the rule here is the one the Maple2 server's Lua.CalcItemSocketMaxCount
-    /// ports from it, and it is what the server's own item creation gives those items.
+    /// The most sockets the client gives the item at a rarity (CItemSocketTable::GetMaxSocketCount, which asks the client's
+    /// Lua for an item without a socketDataId), capped at the server's 5.
     /// </summary>
     public static int SocketMax(GameTables tables, Func<int, bool> feature, ItemData d, int rarity)
     {
         if (d == null) return 0;
         int grade = rarity > 0 ? rarity : d.Rank;
-        uint? table = tables.ItemSockets.GetMaxSocketCount(d, grade, feature);
-        int n = table is { } v ? (int)v : LuaSocketMax(d, grade);
-        return Math.Min(MaxSockets, n);
-    }
-
-    static int LuaSocketMax(ItemData d, int grade)
-    {
-        if (d.SkinType > 0) return 0;
-        if (d.Subtype is not (12 or 19 or 20)) return 0;
-        if ((ushort)d.LevelLimit < 50) return 0;
-        return grade == 3 ? 1 : grade >= 4 ? 3 : 0;
+        return Math.Min(MaxSockets, (int)tables.ItemSockets.GetMaxSocketCount(d, grade, feature));
     }
 
     /// <summary>The item's normal roll range of a stat at its rarity (GetRandomOptionRange); (0, 0) when it cannot roll it.</summary>

@@ -142,6 +142,9 @@ public sealed class LapenshardSystemController : ModalDialogController, IDragSlo
     /// <summary>FUN_140c60920's source: the local inventory's items of a category (0xd holds the lapenshards), the bag's own
     /// copies. Unset: none.</summary>
     public Func<int, IEnumerable<Item>> InventoryItems = _ => Array.Empty<Item>();
+    /// <summary>The local character's id and name (MyPC FUN_141656a80 and vfunc_77): FUN_140c60920 binds a worn lapenshard of
+    /// transfer type 2 to them. Unset: id 0, no name.</summary>
+    public Func<(long Id, string Name)> Me = () => (0, "");
     /// <summary>PC::CanUseItem of a bag item (FUN_140c60920 with bCheckUse). Unset: usable.</summary>
     public Func<Item, bool> CanUseItem = _ => true;
     /// <summary>The host's <see cref="CanUseItem"/>: PC::CanUseItem (<see cref="PcItemUse"/>) on the item's packet record, the owner's state

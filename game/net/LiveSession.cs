@@ -1136,6 +1136,7 @@ public partial class LiveSession : Node
     {
         if (Me.ReplaceWornItem(item))
         {
+            OwnLookChanged?.Invoke();   // the portrait PC's item update listener (PortraitPC::vfunc_24, portraitpc.cpp:287-291)
             if (player != null && GodotObject.IsInstanceValid(player)
                 && Look.PlayerLook.RefreshWorn(player, OwnWornWithGear(), OwnHeld(), OwnTagged()) > 0)
             {
@@ -1155,11 +1156,21 @@ public partial class LiveSession : Node
     /// the held item on layer 5 (FUN_14165f1f0's vfunc_127 / vfunc_128, pc.cpp:3434-3460) when one is held or let go.</summary>
     void RedressOwn(EquipSlot? force = null)
     {
+        OwnLookChanged?.Invoke();
         if (player == null || !GodotObject.IsInstanceValid(player)) return;
         Look.PlayerLook.Redress(player, OwnWornWithGear(), force, OwnHeld(), OwnTagged());
         OwnBuffList?.ApplyAlphaBlending();   // PC::vfunc_127 / vfunc_128's FUN_141656710 (pc.cpp:1410, :1425): the new models take the buff alpha
         OwnVisualRedressed?.Invoke();
     }
+
+    /// <summary>The own body's items changed (a put-on, put-off, worn item update, outfit, costume, gear, held item, tag or gem
+    /// transparency change, an enchant re-read): the portrait PC's item event listeners mark it for a copy
+    /// (<see cref="Ui.PortraitView.MarkDirty"/>).</summary>
+    public event Action OwnLookChanged;
+
+    /// <summary>The own PC's shown items (CEquipment::CollectShownItems, equipment.cpp:850, all six layers): the body's items
+    /// and the item held on layer 5. Items null before the own equips are in.</summary>
+    public (IEnumerable<EquipItem> items, EquipItem held) OwnShown() => OwnLook() == null ? default : (OwnWornWithGear(), OwnHeld());
 
     /// <summary>The item worn on layer 5: the instrument state's preset item while it plays (StatePlayInstrument::vfunc_4's
     /// vfunc_127, stateplayinstrumentdata.cpp:300-316), else the held object's weapon, which comes back at the state's end.</summary>
@@ -2601,6 +2612,7 @@ public partial class LiveSession : Node
         MesoRevivals.Clear();
         MasteryReduce.Clear();
         LapenshardUpgradeSales.Clear();
+        GameRuleSales.Clear();
         UgcMapSales.Clear();
         TransferItemBound.Clear();
         ExchangeScrollSales.Clear();
@@ -3521,6 +3533,7 @@ public partial class LiveSession : Node
         if (FieldProperties.HidesMyPC) OnHideMyPC(true);
         if (FieldProperties.LocksMyPC) OnLockMyPC(true);   // likewise kind 4
         InitOwnSkillSets();      // the new MyPC's CSkillSystem::Init
+        OwnLookChanged?.Invoke();   // OnAddUser's CreatePortraitPC (scenestategame.cpp:11297): the portrait copies the new MyPC
         if (HeldItem.Held || ownCostume.Items.Count > 0) RedressOwn();   // the AddUser hold (PC::vfunc_12, pc.cpp:853-855) or an early costume buff can come before the body is dressed
         player.Live = true;
         player.WalkRecordByAge = game?.Profile.IsGms2 ?? false;   // the recorded GMS2 client's walk cadence, see Player.WalkRecordByAge

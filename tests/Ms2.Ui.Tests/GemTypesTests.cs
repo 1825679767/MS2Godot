@@ -88,6 +88,42 @@ public class GemTypesTests
         Assert.That(g.TransparentSlots, Is.EquivalentTo(new[] { EquipSlot.CP }));
     }
 
+    // UIPCInfoDialog::FUN_14132c330 (uipcinfodialog.cpp:436-446): the record's gems worn on the window avatar, whose transparency
+    // gem hides its flagged slots when the avatar's CanUseItem passes and the field has the gem system
+    [Test]
+    public void ARecordsTransparencyGemHidesItsSlotsOnTheWindowAvatar()
+    {
+        var balloon = new EquipItem { Id = 11300001, Uid = 1, GemType = GemEquip.ChatBalloonType, GemId = 11300001 };
+        var gems = new[] { balloon, Gem(11000001, 2, 0, 4).Record };
+        Assert.That(GemEquip.TransparentSlotsOf(gems, _ => true, true), Is.EquivalentTo(new[] { EquipSlot.CP, EquipSlot.MT }));
+        Assert.That(GemEquip.TransparentSlotsOf(gems, _ => true, false), Is.Empty, "no gem system");
+        Assert.That(GemEquip.TransparentSlotsOf(gems, g => g.GemType != GemEquip.TransparencyType, true), Is.Empty, "CanUseItem refused");
+        Assert.That(GemEquip.TransparentSlotsOf(new[] { balloon }, _ => true, true), Is.Empty, "no transparency gem");
+        Assert.That(GemEquip.TransparentSlotsOf(null, _ => true, true), Is.Empty);
+    }
+
+    // CreateAvatarFromPCRecord (avatarpc.cpp:469-494): the field PC's PC bang grade and IsVip, else 1 and set; the record's
+    // character id (TCreateCharInfo::ApplyToPC), which the owner bind of a bound gem reads
+    [Test]
+    public void TheRecordAvatarTakesTheFieldPcsGradeAndVipAndTheRecordsCharacter()
+    {
+        const long Now = 1_000_000;
+        var away = PcItemUse.RecordAvatar(42, null, () => Now);
+        Assert.That((away.CharacterId, away.PcBangGrade, PcItemUse.IsVip(away)), Is.EqualTo((42L, (byte)1, true)));
+        var plain = PcItemUse.RecordAvatar(42, new PcItemUse.Pc { PcBangGrade = 0, ServerTime = () => Now }, () => Now);
+        Assert.That((plain.PcBangGrade, PcItemUse.IsVip(plain)), Is.EqualTo(((byte)0, false)));
+        var vip = PcItemUse.RecordAvatar(42, new PcItemUse.Pc { PremiumTime = Now + 60, ServerTime = () => Now }, () => Now);
+        Assert.That(PcItemUse.IsVip(vip), Is.True, "premium time left");
+
+        var bound = Gem(11000001, 2, 0).Record;
+        bound.Transfer.HasBinding = true; bound.Transfer.BindingId = 42;
+        var data = new ItemData { PCBang = true };
+        Assert.That(PcItemUse.CanUseItem(bound, data, away), Is.True, "bound to the record's character, PC bang 1");
+        Assert.That(PcItemUse.CanUseItem(bound, data, plain), Is.False, "the field PC has no PC bang grade");
+        bound.Transfer.BindingId = 43;
+        Assert.That(PcItemUse.CanUseItem(bound, new ItemData(), away), Is.False, "bound to another character");
+    }
+
     [Test]
     public void AnEffectGemKeepsItsEffectByItemUid()
     {

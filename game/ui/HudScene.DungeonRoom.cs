@@ -27,6 +27,7 @@ public partial class HudScene
     Action unwatchDungeonRoom;
 
     bool DungeonRoomOpen => dungeonRoom != null && !dungeonRoom.IsClosed;
+    const int DungeonRoomDialogId = 0x4ebd;   // UIDungeonRoomDialog's eUIClassID
 
     /// <summary>The portal and record hooks of the session, the 0x53 and 0x1A feeds; once per scene, after <see cref="WatchParty"/>.</summary>
     void WatchDungeonRoom()

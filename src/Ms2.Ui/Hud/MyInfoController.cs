@@ -29,7 +29,7 @@ public interface IEquipSlotOwner : IDragSlotOwner
 /// <see cref="Button"/>; the dialogs the buttons open as <see cref="ToggleDialog"/> / <see cref="OpenDialog"/>.</para>
 /// <para>The parts whose data or code is not ported take it from a source that may be null; a null source leaves the
 /// member unset (or the row's value and detail empty): the Lua scores and crit rate, the equipment abilities, the item
-/// level, the shield, the achievement tally and the profile image path.</para>
+/// level, the achievement tally and the profile image path. A null <see cref="Shield"/> reads 0 (no local player).</para>
 /// </summary>
 /// <summary>A gem slot (GemSlot) as the source of a drop on a bag slot.</summary>
 public interface IGemSlotOwner
@@ -95,8 +95,11 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     public Func<PcInfo> Record;
     /// <summary>MyPC::GetStatPointManager (vfunc_87 reads it for the local record).</summary>
     public StatPointBook StatPoints;
-    /// <summary>GetOffenseScore (@0x141334890) without feature 0xdf: Lua CalcPcDamage (not ported). With the feature the port's
-    /// <see cref="CombatScore"/> is used.</summary>
+    /// <summary>GetOffenseScore (@0x141334890, uipcinfodialog.cpp:1431-1494). With feature 0xdf (StatScore_01) the port's
+    /// <see cref="CombatScore"/> is used. Without it the client asks CLua::CalcPcDamage (luautil.cpp:1506-1524, the call through
+    /// FUN_1406747a0 :528-543) for the Lua calc_pc_damage (s = p0 + p1 / 1.07 + p2 / 0.95; max(s * max(1 - p4, 0) + s * p4 * p3,
+    /// 1)); that branch is not ported because feature 0xdf is on in the KMS and GMS2 feature.xml, so neither data set reaches
+    /// it.</summary>
     public Func<PcInfo, long> OffenseScore;
     /// <summary>CLua::FUN_140674a70(value, 0, critical): the critical damage rate GetBasicStat(0x12) shows, by default
     /// <see cref="CombatScore.CriticalDamageRate"/>.</summary>
@@ -104,7 +107,8 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     /// <summary>The record's m_3cc / m_3d0 (vfunc_126: the worn items' levels) where the port's own sum does not know them
     /// (Lua); null leaves the port's sum.</summary>
     public Func<PcInfo, (uint Total, uint Additional)?> ItemLevel;
-    /// <summary>AdditionalCliList::GetTotalShieldValue of the local player.</summary>
+    /// <summary>AdditionalCliList::GetTotalShieldValue of the local player (BuildShieldRow reads it in either dialog, also for
+    /// another player's record); null reads 0.</summary>
     public Func<long> Shield;
     /// <summary>UIMyInfoDialog::vfunc_104 (@0x141a5ae90): CAchieveManager::GetTally()->Sum().</summary>
     public Func<uint> AchieveTally;
@@ -149,6 +153,7 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     bool dirty;            // m_208 (profile at the next vfunc_15)
     bool bagDirty;         // m_20c (and the bag with it)
     long statsDueMs = -1;  // m_218 (the stat lists 100 ms later)
+    bool avatarBuffsDirty; // m_210 (the avatar's effects cloned again when m_218 runs out)
     int pendingPoints;     // m_250: the points a held plus button added, not sent yet
     bool heldPointsSent;   // m_254: the held points went out; the stat point rows wait for the status change
 
@@ -264,6 +269,7 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
         if (Requests != null) Requests.Info = null;           // UIPCInfoDialog::vfunc_67: m_spInfo = 0
         tab = 0;
         dirty = false; bagDirty = false; statsDueMs = -1;
+        avatarBuffsDirty = false;   // (uimyinfodialog.cpp:261)
         base.Close();
     }
 
@@ -291,8 +297,31 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     {
         if (IsClosed || Host.Entity == null || PcInfoDialog) return;
         if (dirty) { Rebuild(true, false, bagDirty); dirty = false; bagDirty = false; }
-        if (statsDueMs >= 0 && nowMs >= statsDueMs) { Rebuild(false, true); statsDueMs = -1; }
+        if (statsDueMs >= 0 && nowMs >= statsDueMs)
+        {
+            Rebuild(false, true);
+            if (avatarBuffsDirty)
+            {
+                if (Avatar != null) AvatarBuffsDirty?.Invoke();   // m_spAvatar's AvatarPC::FUN_1409f64a0 (uimyinfodialog.cpp:353-361)
+                avatarBuffsDirty = false;
+            }
+            statsDueMs = -1;
+        }
     }
+
+    /// <summary>FUN_141a5a640 (@0x141a5a640, uimyinfodialog.cpp:670-682), the NotifyChangeBuff listener (registered at :309): once
+    /// the movie is loaded (m_30), an added or removed own effect that is an own continuous keep effect (FUN_14096d6b0,
+    /// <see cref="Skills.AdditionalBuff.IsOwnContinuousKeepEffect"/>) sets m_210, so the timer's run-out in <see cref="Process"/>
+    /// marks the avatar (<see cref="AvatarBuffsDirty"/>). Only the own window listens.</summary>
+    public void OnBuffChanged(Skills.AdditionalBuff changed)
+    {
+        if (Host.Entity == null || PcInfoDialog) return;
+        if (changed != null && changed.IsOwnContinuousKeepEffect) avatarBuffsDirty = true;
+    }
+
+    /// <summary>AvatarPC::FUN_1409f64a0 (m_bDirty) of the window's avatar: its next update clones the own continuous keep
+    /// effects again (AvatarPC::vfunc_53, avatarpc.cpp:822-836: ClonePC::vfunc_151).</summary>
+    public event Action AvatarBuffsDirty;
 
     /// <summary>RebuildPCInfo (@0x141a5ab10): a new record from MyPC::vfunc_125, then vfunc_84, vfunc_86 and / or vfunc_88
     /// (the bag of the shown tab).</summary>
@@ -728,9 +757,10 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
         return Row(container, label, name, value, detail);
     }
 
-    /// <summary>BuildShieldRow (@0x1413369a0): "s_pc_info_name_shield", the shield total, detail "-".</summary>
+    /// <summary>BuildShieldRow (@0x1413369a0, uipcinfodialog.cpp:1741-1762): "s_pc_info_name_shield", the local player's
+    /// shield total ("{0}", 0 without a local player), detail "-".</summary>
     object ShieldRow(int container, int label) =>
-        Row(container, label, Common("s_pc_info_name_shield"), Shield == null ? "" : Shield().ToString(CultureInfo.InvariantCulture), "-");
+        Row(container, label, Common("s_pc_info_name_shield"), (Shield?.Invoke() ?? 0).ToString(CultureInfo.InvariantCulture), "-");
 
     /// <summary>
     /// vfunc_87 (@0x1413322c0): per cost stat (GetCostIds) m_statPoint{i+1}: m_Label the stat name, m_point Stats0[4] for

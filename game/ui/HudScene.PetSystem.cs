@@ -126,7 +126,11 @@ public partial class HudScene
         c.CountByTag = (tag, rarity) => (int)Ms2.Ui.Shop.ShopController.CountItemsByTag(live.Items.All, table, tag, itemUse.Error, rarity);
         c.Meso = () => hudModel.HasLocalPlayer ? hudModel.Player.Mesos : 0;
         c.AbilityRate = type => live.OwnAbilityRate(type);
+        c.ComposeSale = live.GameRuleSales.ApplyPetComposeSale;               // CGameRule::ApplyPetComposeSale
+        c.ComposeSaleRate = () => live.GameRuleSales.PetComposeRate;          // CGameRule::GetPetComposeSaleRate
+        c.SaleRate = live.GameRuleSales.RemakeRateOf;                         // CGameRule::FUN_140478cd0
         c.Store = item => StoreRemade(live, item);
+        c.RemadeApplied = () => { RefreshOwnWorn(); myInfo?.MarkDirty((long)Time.GetTicksMsec()); };   // FUN_1411e7660 + MarkDirty (0x2711)
         c.ReplaceWords = SidePopupWords();
         c.NoticeText = SystemNoticeText;
         c.ChatLine = (text, kind) => ChatLog.AddSystemLine(text, kind);

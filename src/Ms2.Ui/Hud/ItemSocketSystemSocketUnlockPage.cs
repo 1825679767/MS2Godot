@@ -345,9 +345,10 @@ public sealed class SocketUnlockPage : ItemSocketSystemPage
                 picks.Add(item);
             }
         }
-        foreach (var (tag, count) in UnlockCost(selected, Owner.Region))
+        var sale = SocketUnlockSaleOf(selected);                                 // :650-657
+        foreach (var (tag, baseCount) in UnlockCost(selected, Owner.Region))
         {
-            int have = Owner.CountByTag(tag);
+            int have = Owner.CountByTag(tag), count = NeededCount(baseCount, sale);
             if (have >= count) continue;
             if (tag == MesoTag && (long)(count - have) * FeePerUnit <= Owner.Meso()) continue;
             Error("s_itemsocketsystem_error_lack_price");
@@ -392,7 +393,7 @@ public sealed class SocketUnlockPage : ItemSocketSystemPage
 
     /// <summary>GetSocketUnlockCost(rarity, required level, skin type) (itemsocketsystemutil.cpp @0x140628390): a skin takes 690
     /// of tag 0x58; else tag 0x60 at (max(level, 50) capped to 56 (region 3: 50) − 50) × 20 + 200, times max(rarity − 3, 1).
-    /// The sale (FUN_140627ac0) is never on here (STILL-OPEN, as the upgrade page's).</summary>
+    /// The sale (<see cref="ItemSocketSystemPage.SocketUnlockSale"/>) lowers each count after this.</summary>
     public static IReadOnlyList<(int Tag, int Count)> UnlockCost(int rarity, int requiredLevel, int skinType, int region)
     {
         if (skinType > 0) return new[] { (0x58, 0x2b2) };
@@ -444,7 +445,7 @@ public sealed class SocketUnlockPage : ItemSocketSystemPage
 
     /// <summary>FUN_140f81100: the cost rows (BuildIngredientRows), the fee, the ingredient equipment slot (two pieces: a 0x415
     /// slot of the item's id, rarity and open count with flags 0x6800, no effect; one piece: an empty 0x405 slot with the
-    /// effect), the needed count and its text, the sale text (none here).</summary>
+    /// effect), the needed count and its text, the sale text (:809-819).</summary>
     void FillIngredients(List<(string, object)> data)
     {
         ClearIngredients();
@@ -452,7 +453,8 @@ public sealed class SocketUnlockPage : ItemSocketSystemPage
         var cost = UnlockCost(selected, Owner.Region);
         var ids = cost.Select(c => Model.Tables.Items.TagItemId(c.Tag)).ToList();
         var counts = cost.Select(c => c.Count).ToList();
-        var rows = BuildIngredientRows(IngredientsName, ids, counts, ingredients, selected, out long fee);
+        var sale = SocketUnlockSaleOf(selected);                                 // :774-781
+        var rows = BuildIngredientRows(IngredientsName, ids, counts, ingredients, selected, out long fee, sale);
         data.Add(("ingredient", rows));
         if (fee != 0) data.Add(("unlockFee", ClientFormat.Format(Owner.T("s_itemenchant_fee"), AchieveTexts.Group(fee))));
         int need = NeedCount;
@@ -478,7 +480,7 @@ public sealed class SocketUnlockPage : ItemSocketSystemPage
         data.Add(("showIngredientEquipSlotEffect", showEffect));
         data.Add(("needIngredientEquipCount", need));
         data.Add(("ingredientEquipCountText", need > 1 ? GetIngredientCountText(0, need) : ""));
-        data.Add(("saleDesc", ""));
+        data.Add(("saleDesc", SaleDesc(sale)));
     }
 
     /// <summary>FillSocketRows (@0x140f81a40): a row per open slot (socket_empty, or row_socket_stat of the gem's name, option
@@ -562,7 +564,7 @@ public sealed class SocketUnlockPage : ItemSocketSystemPage
     {
         if (selected?.Data == null || Owner.GmLevel() < 0x32 || State != 1) return;
         BuildIngredientEquips();
-        UpdateIngredientCounts(IngredientsName, ingredients, selected);
+        UpdateIngredientCounts(IngredientsName, ingredients, selected, SocketUnlockSaleOf(selected));   // :938-948
     }
 
     /// <summary>UpdateIngredientEquipCount (@0x140f83170): two pieces: updateIngredientEquipCount(picked, need, text).</summary>
