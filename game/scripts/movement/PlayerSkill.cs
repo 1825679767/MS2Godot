@@ -19,8 +19,8 @@ public partial class Player : ISkillMotionOwner
     /// <see cref="Ms2.Ui.Skills.SkillData.CastSuperArmor"/>); 0 in any other state, with no row, and while riding: the
     /// skill state is the mount's then (PCBase::vfunc_59, pcbase.cpp:1107-1110) and the PC's own state is not 0x10.
     /// A level with a sequence the body lacks would enter StateSkill in the client (mypc.cpp:1213-1216) and play nothing; no
-    /// job skill level of either data set names one (SkillSequenceSweepTests' "job sequences missing" is 0), so every cast
-    /// that enters StateSkill has its sequence here.
+    /// job skill level of either data set names one, nor any non-job super armor level with a sequence on a PC body
+    /// (SkillSequenceSweepTests: both "missing" counts are 0), so every cast that enters StateSkill has its sequence here.
     /// </summary>
     public uint CastSuperArmor(bool mapType9) =>
         skillSequence != null && Mount == null && castSkill != null ? castSkill.CastSuperArmor(mapType9) : 0;

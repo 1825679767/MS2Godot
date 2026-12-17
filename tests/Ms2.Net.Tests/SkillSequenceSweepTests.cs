@@ -447,6 +447,10 @@ public class SkillSequenceSweepTests
         $"{m.SequenceName} loopCount {m.LoopCount}: " + (body.Get(m.SequenceName ?? "") is { } kf
             ? string.Join(",", kf.TextKeys.Select(k => $"{k.text}@{k.time:0.###}")) + $" len {kf.Duration:0.###}" : "no kf")));
 
+    /// <summary>The PC body's sequences that npc skill levels also name beside their own (generic attack, idle and damage
+    /// motions): a non-job level holding one of them and a sequence the PC body lacks is an npc's.</summary>
+    static readonly HashSet<string> NpcSharedSequences = new() { "Attack_01_A", "Attack_Idle_A", "Damg_A" };
+
     static void Sweep(string variable)
     {
         string data = DataDir(variable);
@@ -459,6 +463,8 @@ public class SkillSequenceSweepTests
         var list = new List<Row>();
         int skills = 0, npcSkills = 0, levelsSwept = 0;
         var missingJob = new List<string>();
+        var missingArmored = new List<string>();
+        int armoredPc = 0, armoredNpc = 0;
         var rowMismatch = new List<string>();
         foreach (int id in rows.Ids.OrderBy(i => i))
         {
@@ -467,6 +473,7 @@ public class SkillSequenceSweepTests
             if (skill == null) continue;
             skills++;
             bool isJob = job.Contains(uid);
+            bool armored = skill.CastSuperArmor(false) != 0 || skill.CastSuperArmor(true) != 0;
             var seen = new HashSet<string>();
             foreach (var lr in rows.Levels(id))
             {
@@ -481,6 +488,29 @@ public class SkillSequenceSweepTests
                 if (remoteSig != ownSig) rowMismatch.Add($"{id} level {level.Level}: own {ownSig} / remote {remoteSig}");
                 // a PC skill: every sequence of the level is on the PC body; else an npc's (its kfm, not swept here)
                 bool pcBody = level.Motions.All(m => string.IsNullOrEmpty(m.SequenceName) || bodies["male"].Has(m.SequenceName));
+                // a non-job skill with super armor (PlayerSkill.CastSuperArmor): the skill data does not say whether a PC casts it,
+                // so the body decides. A level whose sequences are all on the PC body is swept below as a PC cast, and every body
+                // must hold them. A level a PC body lacks a sequence of is an npc's (its kfm): the PC-body names such a level holds
+                // are only the generic npc ones (NpcSharedSequences), so no PC sequence sits in a level a body cannot play.
+                if (!isJob && armored)
+                {
+                    if (pcBody)
+                    {
+                        armoredPc++;
+                        foreach (var (bname, body) in bodies)
+                            foreach (var m in level.Motions)
+                                if (!string.IsNullOrEmpty(m.SequenceName) && !body.Has(m.SequenceName))
+                                    missingArmored.Add($"{id} level {level.Level} {bname}: {m.SequenceName}");
+                    }
+                    else
+                    {
+                        armoredNpc++;
+                        foreach (var m in level.Motions)
+                            if (!string.IsNullOrEmpty(m.SequenceName) && !NpcSharedSequences.Contains(m.SequenceName)
+                                && bodies.Values.Any(b => b.Has(m.SequenceName)))
+                                missingArmored.Add($"{id} level {level.Level}: {m.SequenceName} is on a PC body, beside a sequence it lacks");
+                    }
+                }
                 if (!pcBody && !isJob) { npcSkills++; continue; }
                 levelsSwept++;
                 foreach (var (bname, body) in bodies)
@@ -506,10 +536,12 @@ public class SkillSequenceSweepTests
         {
             var sb = new StringBuilder();
             sb.AppendLine($"# {variable} {data}");
-            sb.AppendLine($"skills {skills}, job-related {job.Count}, npc-body skills not swept {npcSkills}, levels swept {levelsSwept}, rows {list.Count}, fails {fails.Count}, job sequences missing {missingJob.Count}, own/remote row mismatches {rowMismatch.Count}");
+            sb.AppendLine($"skills {skills}, job-related {job.Count}, npc-body skills not swept {npcSkills}, levels swept {levelsSwept}, rows {list.Count}, fails {fails.Count}, job sequences missing {missingJob.Count}, non-job super armor levels on the PC body {armoredPc} (npc {armoredNpc}, missing {missingArmored.Count}), own/remote row mismatches {rowMismatch.Count}");
             sb.AppendLine();
             sb.AppendLine("## missing job sequences");
             foreach (var m in missingJob) sb.AppendLine("- " + m);
+            sb.AppendLine("## missing non-job super armor sequences");
+            foreach (var m in missingArmored) sb.AppendLine("- " + m);
             sb.AppendLine("## own/remote row mismatches");
             foreach (var m in rowMismatch) sb.AppendLine("- " + m);
             sb.AppendLine("## failing rows' data");
@@ -521,11 +553,13 @@ public class SkillSequenceSweepTests
                 sb.AppendLine($"| {r.Skill} | {r.Kind} | {r.Level} | {r.Body} | {r.Side} | {r.Expected} | {r.Played} | {r.Verdict} |");
             File.AppendAllText(outPath, sb.ToString());
         }
-        TestContext.Progress.WriteLine($"{variable}: skills {skills}, levels swept {levelsSwept}, rows {list.Count}, fails {fails.Count}, missing job sequences {missingJob.Count}, row mismatches {rowMismatch.Count}");
+        TestContext.Progress.WriteLine($"{variable}: skills {skills}, levels swept {levelsSwept}, rows {list.Count}, fails {fails.Count}, missing job sequences {missingJob.Count}, non-job super armor levels on the PC body {armoredPc} (npc {armoredNpc}, missing {missingArmored.Count}), row mismatches {rowMismatch.Count}");
         Assert.That(levelsSwept, Is.GreaterThan(100), "the data has job skills");
         Assert.That(fails.Select(f => $"{f.Skill} {f.Level} {f.Body} {f.Side}: expected [{f.Expected}] played [{f.Played}]").Take(40), Is.Empty);
         // PlayerSkill.CastSuperArmor relies on it: a job level whose sequence a body lacks enters StateSkill in the client
         // (mypc.cpp:1213-1216) and would play nothing here
         Assert.That(missingJob.Take(40), Is.Empty, "job skill levels whose sequence a body lacks");
+        Assert.That(armoredPc, Is.GreaterThan(0), "the data has non-job super armor skills on the PC body");
+        Assert.That(missingArmored.Take(40), Is.Empty, "non-job super armor skill levels with a PC sequence a body lacks");
     }
 }
