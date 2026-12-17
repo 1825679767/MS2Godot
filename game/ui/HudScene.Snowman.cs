@@ -65,6 +65,7 @@ public partial class HudScene
         CloseSnowmanMovie();
         var c = new SnowmanEventDialogController(live.SnowmanBoard);
         snowmanBuilt = live.Snowmen.Current;
+        c.ReadLayout(snowmanBuilt?.Layout);                          // OnStart: FUN_140e96a90(m_e0) before the movie opens
         var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
         c.Unloaded += () =>
         {
