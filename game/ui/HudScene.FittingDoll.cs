@@ -24,6 +24,7 @@ public partial class HudScene
     System.Action unwatchFittingDoll;
 
     bool FittingDollOpen => fittingDoll != null && !fittingDoll.IsClosed;
+    const int FittingDollDialogId = 0x4e77;   // UIFittingDollDialog's eUIClassID
 
     /// <summary>Opens the window for a doll (UIFittingDollDialog, OpenDialog 0x4e77 with DAT_143af25f0 = the doll id).</summary>
     public void OpenFittingDoll(long dollId, System.Func<long, FittingDollView> doll)

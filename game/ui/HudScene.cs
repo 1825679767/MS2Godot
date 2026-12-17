@@ -1412,7 +1412,6 @@ public partial class HudScene : Node, IUiStageHost
     /// <summary>
     /// The action key's tooltip (UIActionTooltip 0x4e5c, uiactiontooltip.cpp), run by its movie; kept across relayouts. It
     /// reads the action key poll's current action from the field and the live session; the field asks for the refresh.
-    /// STILL-OPEN: the dialog checks of its busy switch (0x4e56, 0x4e77, 0x4ebd) read as closed.
     /// </summary>
     void ActionTooltipPane(Control ui, ClientConstants constants)
     {
@@ -1427,6 +1426,7 @@ public partial class HudScene : Node, IUiStageHost
             Target = () => Ms2Godot.Net.LiveSession.Instance is { } ls ? ls.ActionKeyTargetPoint(Code()) : null,
             Talking = () => GetTree().GetFirstNodeInGroup(World.FieldContents.Group) is World.FieldContents { Talk.Open: true },
             OwnState = () => Ms2Godot.Net.LiveSession.Instance is { } ls ? ls.OwnCurStateIdNow : 0,
+            DialogOpen = ActionTooltipDialogOpen,
             Gamepad = () => KeyTable.GamepadInUse,
             Keys = () => hudModel?.Keys,
             Project = ProjectActionTarget,
@@ -1436,6 +1436,19 @@ public partial class HudScene : Node, IUiStageHost
         actionTooltip = new MovieDialog(assets, ActionTooltip, NewModel(), ScreenMode.PixelSize(GetWindow()));
         ui.AddChild(actionTooltip);
     }
+
+    /// <summary>
+    /// FUN_1418b2140's IsDialogClosed(id) == 0 (uiactiontooltip.cpp:276, :287, :289): the image upload dialog (0x4e56) for
+    /// action 0x10, the fitting doll window (0x4e77) for 0xe and the dungeon room window (0x4ebd) for the portal (0x13); open
+    /// until the close ends, as IsDialogClosed reads it.
+    /// </summary>
+    bool ActionTooltipDialogOpen(int id) => id switch
+    {
+        Ms2.Ui.Hud.UgcManager.UploadDialogId => uploadDialog is { IsClosed: false },
+        FittingDollDialogId => FittingDollOpen,
+        DungeonRoomDialogId => DungeonRoomOpen,
+        _ => false,
+    };
 
     /// <summary>The current action's vfunc_6: the talk's from the field's talk (TalkAction keeps its npc there), the rest from
     /// the live session.</summary>
