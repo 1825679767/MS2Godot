@@ -96,7 +96,7 @@ public partial class HudAtlasReadAheadCheck : Node
         {
             await Frames(1);
             reads = movie.ClassAtlasReads;
-            if (reads != null && reads.Read >= Math.Min(reads.Files.Count, UiAssets.AtlasesWaiting) || reads == null && i >= 30) break;
+            if (reads != null && reads.Snapshot().Read >= Math.Min(reads.Files.Count, UiAssets.AtlasesWaiting) || reads == null && i >= 30) break;
         }
         Is(reads != null, $"{c.Movie}: no read-ahead started");
         // no frame processes the movie for its read atlases before a show takes one (its open's own read atlases go first)
@@ -104,16 +104,13 @@ public partial class HudAtlasReadAheadCheck : Node
         while (movie.IsProcessing() && polled < 90) { polled++; await Frames(1); }
         Is(!movie.IsProcessing(), $"{c.Movie}: processed every frame while no show took a read atlas");
         int mainLoad = UiAssets.AtlasMainReads - main0;
-        // what the read-ahead holds until the first show: the decoded pixels of the read files
-        long held = 0;
-        int heldFiles = 0;
-        foreach (var r in reads?.Files ?? [])
-            if (r.State == 2) { heldFiles++; held += r.Pixels?.Bytes.Count ?? 0; }
+        // what the read-ahead holds until the first show: the decoded pixels of the read files (read under the readers' lock)
+        var (read, _, heldFiles, held) = reads?.Snapshot() ?? default;
         int main1 = UiAssets.AtlasMainReads;
         show();
         await Frames(3);
         int mainShow = UiAssets.AtlasMainReads - main1;
-        GD.Print($"hud atlas read-ahead: {c.Movie} names {files.Count} ({string.Join(", ", files)}), {reads?.Read ?? 0} read ({heldFiles} held before the show, {held / 1048576.0:0.0} MB decoded), {mainLoad} read on the main thread at the load, the first show took {reads?.Taken ?? 0} and read {mainShow} on the main thread");
+        GD.Print($"hud atlas read-ahead: {c.Movie} names {files.Count} ({string.Join(", ", files)}), {read} read ({heldFiles} held before the show, {held / 1048576.0:0.0} MB decoded), {mainLoad} read on the main thread at the load, the first show took {reads?.Taken ?? 0} and read {mainShow} on the main thread");
         Is(reads?.Taken > 0, $"{c.Movie}: the first show took no read atlas (it drew none, or read them itself)");
         Is(mainShow == 0, $"{c.Movie}: the first show read {mainShow} atlases on the main thread");
         // a show that took them all lets the read-ahead go at once, not AtlasShowFrames later
@@ -124,7 +121,7 @@ public partial class HudAtlasReadAheadCheck : Node
         after?.Invoke();
         await Frames(90);
         int mainAfter = UiAssets.AtlasMainReads - main2;
-        int kept = reads?.Files.Count(r => r.State == 2) ?? 0;
+        int kept = reads?.Snapshot().Held ?? 0;
         GD.Print($"hud atlas read-ahead: {c.Movie} took {taken} at the first show, {reads?.Taken ?? 0} with the later show ({mainAfter} read on the main thread), let go of {(reads?.Files.Count ?? 0) - (reads?.Taken ?? 0)}");
         Is(mainAfter == 0, $"{c.Movie}: the later show read {mainAfter} atlases on the main thread");
         Is(movie.ClassAtlasReads == null && kept == 0, $"{c.Movie}: {kept} read atlases kept past the first show");

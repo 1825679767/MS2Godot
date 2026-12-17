@@ -510,6 +510,20 @@ public sealed class UiAssets
         {
             get { lock (readGate) { foreach (var r in Files) if (r.State != 3) return false; return true; } }
         }
+
+        /// <summary>The ones read and taken so far, and the read ones held (decoded, waiting for a frame) with their bytes,
+        /// under the readers' lock: a reader changes them while frames go on.</summary>
+        internal (int Read, int Taken, int Held, long HeldBytes) Snapshot()
+        {
+            lock (readGate)
+            {
+                int held = 0;
+                long bytes = 0;
+                foreach (var r in Files)
+                    if (r.State == 2) { held++; bytes += r.Pixels?.Bytes.Count ?? 0; }
+                return (Read, Taken, held, bytes);
+            }
+        }
     }
 
     internal sealed class AtlasRead
