@@ -97,6 +97,22 @@ public sealed class Mount
     ModelBuilder mb;
     ModelData md;
 
+    /// <summary>The loaded NIF model data, for resolving the mount's UGC look mesh (CUgcManager::FUN_141887810).</summary>
+    public ModelData ModelData => md;
+
+    /// <summary>
+    /// CUgcManager::FUN_141887810 (@0x141887810, ugcmanager_4.cpp:2244-2274) and ApplyTextureToRidee (@0x141887160,
+    /// :2179-2205): sets the downloaded UGC texture as decal map 0 on the mount's cubeTextureName mesh
+    /// (FindMeshByName -&gt; FUN_1414232f0, <see cref="World.CubeLookDraw"/>). Keeps the base template texture when the
+    /// mesh name is empty, the texture is missing, or the model lacks that mesh.
+    /// </summary>
+    public bool ApplyUgcLook(string uccMesh, Texture2D tex)
+    {
+        if (Visual == null || !GodotObject.IsInstanceValid(Visual) || md == null || string.IsNullOrEmpty(uccMesh) || tex == null) return false;
+        var target = World.CubeLookDraw.TargetIn(Visual, md, uccMesh);
+        return target != null && World.CubeLookDraw.Apply(target, tex);
+    }
+
     /// <summary>
     /// Ridee::FUN_1417043a0 (ridee.cpp:411-445): the row's model for a rider of <paramref name="gender"/>
     /// (CRideeData::GetKfmName: kfm2 for gender 0 when the row has one; a rider that is not a PC passes 1). A row with a kfm

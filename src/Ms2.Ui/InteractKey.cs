@@ -19,7 +19,7 @@ public static class InteractKey
     /// from (mypc.cpp:1873-1882).</summary>
     public static int StateId(LiveInteractObjects objects, LiveInteractNpc npcs, int otherState)
     {
-        if (objects != null && objects.IsCasting) return StateInteraction;
+        if (objects != null && objects.IsInInteraction) return StateInteraction;
         if (npcs != null && npcs.IsCasting) return StateInteractionNpc;
         return otherState;
     }
@@ -78,7 +78,7 @@ public static class InteractKey
         RecallCast recall)
     {
         bool left = false;
-        if (objects != null && objects.IsCasting) { objects.CancelCast(); left = true; }
+        if (objects != null && objects.IsInInteraction) { objects.CancelCast(); left = true; }
         if (npcs != null && npcs.IsCasting) { npcs.CancelCast(); left = true; }
         if (react != null && react.Active) { react.End(); left = true; }
         if (summon != null && summon.IsCasting) { summon.Cancel(); left = true; }

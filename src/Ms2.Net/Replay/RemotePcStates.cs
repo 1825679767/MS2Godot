@@ -362,12 +362,14 @@ public sealed class RemotePcStates
         StateObserver = 0x3f, StateNurturing = 0x40, StateTaxiCall = 0x25,
         StateInteraction = 0x19, StateInteractionNpc = 0x1a, StateCashCall = 0x2a, StateHomeConvenient = 0x36,
         StateHomemade = 0x37, StateAutoInteraction = 0x39;
-    /// <summary>StateInteraction's subs (m_n10, stateinteractdata.cpp:256-319): the react, the success and fail results.</summary>
-    public const int SubInteractReact = 0x8a, SubInteractSuccess = 0x8b, SubInteractFail = 0x8c;
+    /// <summary>StateInteraction's subs (m_n10, stateinteractdata.cpp:256-426): the react, the success and fail results,
+    /// and the Auto-Gathering Badge respawn wait (0x8d).</summary>
+    public const int SubInteractReact = 0x8a, SubInteractSuccess = 0x8b, SubInteractFail = 0x8c, SubInteractWait = 0x8d;
     /// <summary>StateHomeConvenient's subs (statehomeconvenient.cpp:252, Finish's 0x89).</summary>
     public const int SubHomeCall = 0x88, SubHomeDone = 0x89;
-    /// <summary>StateHomemade's subs (statehomemade.cpp:296-305): the harvest, the two breed ends; 0x92 is the wait.</summary>
-    public const int SubHomemadeHarvest = 0x8f, SubHomemadeEndA = 0x90, SubHomemadeEndB = 0x91;
+    /// <summary>StateHomemade's subs (statehomemade.cpp:296-305): feed/try (0x8e), harvest (0x8f), the two breed ends
+    /// (0x90/0x91), and the Auto-Gathering Badge wait (0x92).</summary>
+    public const int SubHomemadeTry = 0x8e, SubHomemadeHarvest = 0x8f, SubHomemadeEndA = 0x90, SubHomemadeEndB = 0x91, SubHomemadeWait = 0x92;
     /// <summary>StateTalk's subs (m_n10, statetalk.cpp:101-247): no talk (another PC's enter), the enchant success and
     /// fail results (SelectDialogueBranch 1 and 2-3).</summary>
     public const int SubTalkNone = 0x49, SubTalkSuccess = 0x4a, SubTalkFail = 0x4b;
@@ -4506,9 +4508,11 @@ public sealed class RemotePcStates
         }
         if (Cur == StateHomemade)
         {
-            // StateHomemade::EndOfSequence (@0x140ca4d50, statehomemade.cpp:268-280): outside the harvest (0x8f) the wait
-            // (0x92) needs HasCubeInReach (@0x140ca4fd0, :318-345), which reads MyPC's own cubes and gem (FUN_1417b84b0):
-            // the viewer's cubes would decide another PC's wait. Taken as none here, so the PC goes to Idle.
+            // StateHomemade::EndOfSequence (@0x140ca4d50, statehomemade.cpp:268-280; GMS2 @0x1406b9370): for any sub
+            // other than harvest (0x8f) — including breed ends (0x90/0x91) and the Auto-Gathering Badge wait (0x92) —
+            // HasCubeInReach(0) (@0x140ca4fd0, :318-346) checks State::FUN_1417b84b0() (@0x1417b84b0, state.cpp:824-832),
+            // which dynamic_casts m_pOwner to MyPC and is always null on another PC, so another PC always goes to Idle.
+            // A remote PC wearing the badge instead drives sub 0x92 via its sync records (vfunc_4 plays "Breed_Idle_A").
             if (subs[StateHomemade] != SubHomemadeHarvest) ChangeState(StateIdle);
             return;
         }

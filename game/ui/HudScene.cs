@@ -4559,7 +4559,8 @@ public partial class HudScene : Node, IUiStageHost
 
     SmartPushNotices SmartPushNotices => smartPushNotices ??= new SmartPushNotices(
         hudModel.Tables.SmartPush, key => hudModel.Tables.Common(key) ?? "",
-        (id, level) => hudModel.Tables.AdditionalDescription((uint)id, level, "name") ?? "")
+        (id, level) => hudModel.Tables.AdditionalDescription((uint)id, level, "name") ?? "",
+        sharedGatherCounts: Ms2Godot.Net.LiveSession.Instance?.Mastery.Gathering)
     {
         SystemNotice = SystemNoticeText,
         // CSmartPushAutoInteraction::vfunc_4 (smartpush.cpp:1101): ShowSystemNotice(..., 3, 1)

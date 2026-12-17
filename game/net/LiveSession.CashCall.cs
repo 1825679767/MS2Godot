@@ -289,7 +289,7 @@ public partial class LiveSession
     {
         if (player == null || !IsInstanceValid(player)) return;
         var io = InteractObjects;
-        if (io != null && io.OwnSub != 0 && player.State != Player.MoveState.Idle) io.EndOwnResult();
+        if (io != null && io.OwnSub != 0 && player.State != Player.MoveState.Idle) io.CancelCast();
         Player.IdleStateRecord r = default;
         if (cashCall is { Finished: false } c) r = new Player.IdleStateRecord { Id = CashCall.StateId, Sub = (byte)c.Phase, Text = IntText(c.Kind) };
         else if (homeCall is { Finished: false } h) r = new Player.IdleStateRecord { Id = HomeConvenient.StateId, Sub = (byte)h.Phase, Text = IntText(h.Kind) };

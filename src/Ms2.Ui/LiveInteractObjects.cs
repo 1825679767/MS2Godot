@@ -62,6 +62,12 @@ public interface IInteractHost
     /// FUN_140b6d470(recipe) is 0 (a local player, and the recipe's mastery, quest, meso and items all met, or no such
     /// recipe). vfunc_13 (@0x1414028c0, :1504-1509) shows the state effect only then.</summary>
     bool CanShowGatheringEffect(int recipeId) => false;
+    /// <summary>PCGemEquip::FUN_141270740(9) != 0 (stateinteractdata.cpp:549; GMS2 @0x140c6fb37): the local PC wears a
+    /// usable Auto-Gathering Badge (GEM_AUTOMASTERY, slot 9).</summary>
+    bool HasAutoGatherBadge => false;
+    /// <summary>CMasteryTable::LimitState(recipeId) (masterytable.cpp:613, CInteractGatheringObject::vfunc_16
+    /// @0x141402ad0, interactobject.cpp:1539): 0 high, 1 normal, 2 low, 3 none (daily gather limit reached).</summary>
+    int GatheringLimitState(int recipeId, IReadOnlyDictionary<int, int> gathered) => 3;
 
     void Send(IOutPacket packet);
     string Common(int id);
@@ -253,13 +259,16 @@ public sealed class LiveInteractObjects : ICastingEventListener
     readonly List<InteractObjectMessage> pending = new();
     readonly HashSet<int> collectedIds = new();                  // DAT_143ab3128 (telescope / collection first-use notice)
     readonly List<FieldEntity> telescopes = new();               // WorldService m_208's MS2Telescope tag (0x62f7a42c)
-    readonly Dictionary<int, int> gatherCounts = new();          // g_143ab3150 (recipe -> gathered count)
+    readonly Dictionary<int, int> gatherCounts;                  // g_143ab3150 (recipe -> gathered count)
     // reused buffers for zero-allocation Poll / Tick / gathering sends
     readonly List<LiveInteractObject> gatherInRange = new();
     readonly List<LiveInteractObject> activeGatherTargets = new();
     readonly Func<int, QuestMaskTable.QuestStatus> questLookup;
     /// <summary>StateInteraction::m_nEffect is up (<see cref="CreateReactionEffect"/>).</summary>
     bool reactionUp;
+
+    /// <summary>StateInteraction m_n10 sub-states (stateinteractdata.cpp:257-426).</summary>
+    public const int SubInteractReact = 0x8a, SubInteractSuccess = 0x8b, SubInteractFail = 0x8c, SubInteractWait = 0x8d;
 
     /// <summary>CGameEventValueManager's MasteryReduce (the game event list's), for the gathering cast time and caption; the
     /// session sets its own, kept across fields.</summary>
@@ -273,19 +282,23 @@ public sealed class LiveInteractObjects : ICastingEventListener
 
     LiveInteractObject polled, gatherPick, interactPick, boardPick;
     bool polledGathering;
-    // StateInteraction (0x19) active cast state
+    // StateInteraction (0x19) active cast and result/wait state (StateInteractData m_strObjectId / m_nFlag)
     LiveInteractObject castingTarget;
     bool castingFinished;
     /// <summary>The cast's end on <see cref="IInteractHost.NowMs"/> when no casting bar runs it; 0 otherwise.</summary>
     long castEndMs;
     bool castingActive;
+    string ownObjectName = "";
+    bool ownAutoFlag;
 
-    public LiveInteractObjects(IInteractHost host, InteractObjectTable table, int seed = 0)
+    public LiveInteractObjects(IInteractHost host, InteractObjectTable table, int seed = 0,
+        Dictionary<int, int> sharedGatherCounts = null)
     {
         this.host = host;
         this.table = table;
         rng = new Random(seed);
         questLookup = host.QuestStatusOf;
+        gatherCounts = sharedGatherCounts ?? new();
     }
 
     public bool Attached { get; private set; }
@@ -320,6 +333,9 @@ public sealed class LiveInteractObjects : ICastingEventListener
         return 0;
     }
     public bool IsCasting => castingActive;
+    /// <summary>True whenever the own PC is in StateInteraction (0x19): active cast (0x8a), gather result (0x8b/0x8c),
+    /// or Auto-Gathering Badge respawn wait (0x8d).</summary>
+    public bool IsInInteraction => castingActive || OwnSub != 0;
     /// <summary>The local pc's held item (PC::GetHeldItem), shared with the npc interaction; null: none is tracked.</summary>
     public HeldItem Held { get; set; }
     public LiveInteractObject CastingTarget => castingTarget;
@@ -684,20 +700,24 @@ public sealed class LiveInteractObjects : ICastingEventListener
                 // CInteractGatheringObject::vfunc_2 (@0x141402490, interactobject.cpp:1450-1478)
                 SetState(obj, 0);
                 if (obj.Row != null) obj.RespawnTickMs = host.NowMs + obj.Row.ResetTimeMs;
-                if (host.HasPlayer && obj.Row != null)
-                {
-                    // StateInteraction::vfunc_4 sub 0x8b (successAni) when gatherType == 0, else 0x8c (failAni)
-                    // (stateinteractdata.cpp:299-318)
-                    string anim = m.GatherType == 0 ? obj.Row.SuccessAni : obj.Row.FailAni;
-                    if (!string.IsNullOrEmpty(anim)) host.PlayPlayerAnim(anim, loop: false);
-                    // the message's StateInteractData: m_nObjectId the row, no m_strAnim (interactobject.cpp:1460-1469)
-                    SetOwnState(m.GatherType == 0 ? 0x8b : 0x8c, obj.RowId, "");
-                }
                 int recipeId = obj.Row?.GatheringRecipeId ?? 0;
                 if (recipeId != 0 && m.GatherType == 0)
                 {
                     gatherCounts.TryGetValue(recipeId, out int have);
                     gatherCounts[recipeId] = have + m.GatherCount;
+                }
+                if (host.HasPlayer && obj.Row != null)
+                {
+                    // StateInteraction::vfunc_4 sub 0x8b (successAni) when gatherType == 0, else 0x8c (failAni)
+                    // (stateinteractdata.cpp:299-318)
+                    string anim = m.GatherType == 0 ? obj.Row.SuccessAni : obj.Row.FailAni;
+                    // CInteractGatheringObject::vfunc_2 (interactobject.cpp:1460-1469): StateInteractData carries
+                    // m_nObjectId, m_strObjectId = GetName(), m_nFlag = 1, and empty m_strAnim
+                    SetOwnState(m.GatherType == 0 ? SubInteractSuccess : SubInteractFail, obj.RowId, "", obj.Name, autoFlag: true);
+                    if (string.IsNullOrEmpty(anim))
+                        EndOwnResult();
+                    else
+                        host.PlayPlayerAnim(anim, loop: false);
                 }
                 break;
             }
@@ -1352,14 +1372,14 @@ public sealed class LiveInteractObjects : ICastingEventListener
         CreateReactionEffect(row, playerPos);
         string anim = row.ReactAnis.Length > 0 ? row.ReactAnis[rng.Next(row.ReactAnis.Length)] : "";
         if (anim.Length > 0) host.PlayPlayerAnim(anim, loop: true);
-        SetOwnState(0x8a, obj.RowId, anim);    // StateInteractData m_nObjectId and the m_strAnim FUN_1417d25e0 kept
+        SetOwnState(SubInteractReact, obj.RowId, anim, obj.Name, autoFlag: false);    // StateInteractData m_nObjectId, m_strObjectId, m_nFlag=0, m_strAnim
         Held?.SendRequestCube(host.Send);     // GetHeldItem, then PC::SendRequestCube (stateinteractdata.cpp:264-265)
 
         var target = FindNearest(playerPos, skipDisabled: true);
         if (target == null)
         {
             host.StopPlayerInteractAnim();
-            OwnSub = 0;     // vfunc_59(1): the idle
+            ClearOwnState();     // vfunc_59(1): the idle
             return;
         }
         castingTarget = obj;
@@ -1450,17 +1470,63 @@ public sealed class LiveInteractObjects : ICastingEventListener
         host.OnReactObjectAni(o, o.Row.ReactObjectAni);
     }
 
-    /// <summary>The own pc's StateInteraction (0x19) for its sync records: m_n10 (0x8a the cast, 0x8b / 0x8c the gather's result), 0
-    /// when the body is not in it; <see cref="OwnRow"/> and <see cref="OwnAnim"/> are StateInteractData's m_nObjectId and m_strAnim
-    /// (vfunc_1 @0x1417d0cb0). The result's sub holds while its animation plays (<see cref="EndOwnResult"/>).</summary>
+    /// <summary>The own pc's StateInteraction (0x19) for its sync records: m_n10 (0x8a the cast, 0x8b / 0x8c the gather's result,
+    /// 0x8d the Auto-Gathering Badge respawn wait), 0 when the body is not in it; <see cref="OwnRow"/> and <see cref="OwnAnim"/>
+    /// are StateInteractData's m_nObjectId and m_strAnim (vfunc_1 @0x1417d0cb0). The result's sub holds while its animation plays
+    /// (<see cref="EndOwnResult"/>).</summary>
     public int OwnSub { get; private set; }
     public int OwnRow { get; private set; }
     public string OwnAnim { get; private set; } = "";
 
-    void SetOwnState(int sub, int row, string anim) { OwnSub = sub; OwnRow = row; OwnAnim = anim ?? ""; }
+    void SetOwnState(int sub, int row, string anim, string objectName = "", bool autoFlag = false)
+    {
+        OwnSub = sub;
+        OwnRow = row;
+        OwnAnim = anim ?? "";
+        ownObjectName = objectName ?? "";
+        ownAutoFlag = autoFlag;
+    }
 
-    /// <summary>The result's animation ended (EndOfSequence, stateinteractdata.cpp:412-425): the idle.</summary>
-    public void EndOwnResult() { if (OwnSub is 0x8b or 0x8c) OwnSub = 0; }
+    void ClearOwnState()
+    {
+        OwnSub = 0;
+        OwnRow = 0;
+        OwnAnim = "";
+        ownObjectName = "";
+        ownAutoFlag = false;
+    }
+
+    /// <summary>
+    /// StateInteraction::CanUseObject (@0x1417d2880, stateinteractdata.cpp:544-562; GMS2 @0x140c6fb00) +
+    /// CInteractGatheringObject::vfunc_16 (@0x141402ad0, interactobject.cpp:1535-1542):
+    /// local player exists, Auto-Gathering Badge (PCGemEquip slot 9) is worn and usable, StateInteractData m_nFlag != 0,
+    /// the tracked prop exists and is a gathering object (base CInteractObject::vfunc_16 returns 0),
+    /// FUN_141402c90 (CanShowGatheringEffect) passes, and CMasteryTable::LimitState(recipeId) != 3. Zero allocations.
+    /// </summary>
+    public bool CanUseAutoGatherObject()
+    {
+        if (!host.HasPlayer || !host.HasAutoGatherBadge || !ownAutoFlag) return false;
+        var obj = ByName(ownObjectName);
+        if (obj == null || obj.Kind != InteractObjectMessage.KindGathering || obj.Row == null) return false;
+        int recipeId = obj.Row.GatheringRecipeId;
+        if (!host.CanShowGatheringEffect(recipeId)) return false;
+        return host.GatheringLimitState(recipeId, gatherCounts) != 3;
+    }
+
+    /// <summary>StateInteraction::EndOfSequence (@0x1417d1e00, stateinteractdata.cpp:412-426; GMS2 @0x140c6f170):
+    /// when a 0x8b/0x8c result animation ends, enters sub 0x8d (respawn wait) and plays idle (PlayAnimationById(0)) when
+    /// <see cref="CanUseAutoGatherObject"/> holds; otherwise leaves StateInteraction to Idle. Zero allocations.</summary>
+    public void EndOwnResult()
+    {
+        if (OwnSub is not (SubInteractSuccess or SubInteractFail)) return;
+        if (CanUseAutoGatherObject())
+        {
+            OwnSub = SubInteractWait;
+            host.StopPlayerInteractAnim();
+            return;
+        }
+        ClearOwnState();
+    }
 
     /// <summary>ICastingEventListener::OnCastingFinished (@0x1417d2210, stateinteractdata.cpp:467).</summary>
     public void OnCastingFinished() => castingFinished = true;
@@ -1476,13 +1542,13 @@ public sealed class LiveInteractObjects : ICastingEventListener
         activeGatherTargets.Clear();
         EndReactionEffect();
         host.StopPlayerInteractAnim();
-        OwnSub = 0;
+        ClearOwnState();
     }
 
     /// <summary>
     /// Per-frame tick: gathering respawn timers (CInteractGatheringObject::vfunc_11 @0x141402750, interactobject.cpp:1481-1492),
     /// the UI objects' dialogs, the watch towers' near rule (<see cref="TickWatchTower"/>)
-    /// and StateInteraction::vfunc_8 (@0x1417d18c0, stateinteractdata.cpp:353-402). Zero allocations when no cast completes.
+    /// and StateInteraction::vfunc_8 (@0x1417d18c0, stateinteractdata.cpp:353-402; GMS2 @0x140c6ed70). Zero allocations when no cast completes.
     /// </summary>
     public void Tick(Vec3 playerPos, bool playerMoved)
     {
@@ -1499,7 +1565,33 @@ public sealed class LiveInteractObjects : ICastingEventListener
             else if (o.Kind == InteractObjectMessage.KindWatchTower) TickWatchTower(o, playerPos);
         }
 
-        if (!castingActive) return;
+        // StateInteraction::vfunc_8 (@0x1417d18c0, stateinteractdata.cpp:359-372; GMS2 @0x140c6edbc):
+        // while waiting in sub 0x8d (Auto-Gathering Badge), re-enter sub 0x8a once the tracked node becomes usable (vfunc_4 != 0).
+        if (OwnSub == SubInteractWait && ownObjectName.Length > 0)
+        {
+            if (playerMoved) { CancelCast(); return; }
+            var waitObj = ByName(ownObjectName);
+            if (waitObj == null) { CancelCast(); return; }
+            if (waitObj.Row != null && Distance(playerPos, waitObj.Position) > waitObj.Row.InteractionDistance)
+            {
+                CancelCast();
+                return;
+            }
+            if (CanUse(waitObj)) EnterInteraction(waitObj, playerPos);
+            return;
+        }
+
+        if (!castingActive)
+        {
+            if (OwnSub != 0)
+            {
+                if (playerMoved) { CancelCast(); return; }
+                var resObj = ByName(ownObjectName);
+                if (resObj?.Row != null && Distance(playerPos, resObj.Position) > resObj.Row.InteractionDistance)
+                    CancelCast();
+            }
+            return;
+        }
         var obj = castingTarget;
         if (obj == null || obj.Row == null) { CancelCast(); return; }
 
@@ -1532,7 +1624,7 @@ public sealed class LiveInteractObjects : ICastingEventListener
         castingTarget = null;
         EndReactionEffect();
         host.StopPlayerInteractAnim();
-        OwnSub = 0;
+        ClearOwnState();
 
         if (obj.Kind == InteractObjectMessage.KindGathering)
         {
@@ -1575,16 +1667,20 @@ public sealed class LiveInteractObjects : ICastingEventListener
 
     public void CancelCast()
     {
-        if (!castingActive) return;
+        if (!castingActive && OwnSub == 0) return;
+        bool wasCasting = castingActive;
         castingActive = false;
         castingFinished = false;
         castEndMs = 0;
         castingTarget = null;
         activeGatherTargets.Clear();
-        host.CancelCasting();
-        EndReactionEffect();
+        if (wasCasting)
+        {
+            host.CancelCasting();
+            EndReactionEffect();
+        }
         host.StopPlayerInteractAnim();
-        OwnSub = 0;
+        ClearOwnState();
     }
 
     static float Distance(Vec3 a, Vec3 b)

@@ -43,7 +43,7 @@ public partial class Player : ISkillMotionOwner
     /// empty) do not poll skills (State::vfunc_8 is skipped): no cast and no quick slot icon tween.</summary>
     bool InNoSkillPollState => State is MoveState.Banner or MoveState.MicroGameRps or MoveState.MicroGameCoupleDance or MoveState.Grab;
 
-    public bool PollsSequenceSkills => !InClimbState && State != MoveState.Crawl && !InNoSkillPollState && (!InHitState || HitCastPoll == Ms2.Ui.Skills.HitSkillPoll.Sequence);
+    public bool PollsSequenceSkills => !InClimbState && State != MoveState.Crawl && State != MoveState.Homemade && !InNoSkillPollState && (!InHitState || HitCastPoll == Ms2.Ui.Skills.HitSkillPoll.Sequence);
 
     /// <summary>Whether the move state asks for a cast at all (State::vfunc_8): StateHit::vfunc_8 returns before it while the
     /// hit's lift rises (statehit.cpp:180-181), and banner / microgame / grab target states have empty or idle-only vfunc_8.</summary>

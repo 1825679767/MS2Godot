@@ -302,6 +302,7 @@ public partial class LiveSession : Node
         Me.StateEntered += st => InteractKey.LeaveForServerState(st, InteractObjects, InteractNpcs, reactState, summonCast);
         Me.StateEntered += LeaveRecallForServerState;
         Me.StateEntered += LeaveAutoInteractionForServerState;
+        Me.StateEntered += LeaveHomemadeForServerState;
         Me.StateEntered += EnterOwnStateExit;   // a server state the body has no move state for runs the client's own exit
         // PCBase::vfunc_59 (pcbase.cpp:1107-1110): a riding pc hands every state to its ridee and stays in StateRide
         Me.RidesRidee = () => player != null && IsInstanceValid(player) && player.Mount != null;
@@ -1977,6 +1978,8 @@ public partial class LiveSession : Node
         ProfileImageService.Images.Arrived -= PictureArrived;
         if (boardMarksReady != null) ProfileImageService.Marks.Ready -= boardMarksReady;     // static events: the boards' fill
         if (boardImagesReady != null) ProfileImageService.Images.Ready -= boardImagesReady;  // must not outlive the session
+        UnhookOwnRideLook();
+        ClearOwnRideLook();
         displayRanking?.Clear();
         exitCts.Cancel();
         CancelPendingMove();
@@ -1990,6 +1993,7 @@ public partial class LiveSession : Node
         ProfileImageService.CancelUploads();
         ProfileImageService.ReleaseProductIcons();
         ProfileImageService.ReleaseFieldBanners();
+        ProfileImageService.ReleaseLooks();
         BannerImageService.ReleaseAll();
         AdBanners.Clear();
         gameRanking?.Clear();
@@ -3230,6 +3234,7 @@ public partial class LiveSession : Node
     {
         DropOwnPcInvincible();
         OwnRideAction = null;   // ~PC: the new MyPC starts with m_spB00 null (pcbase.cpp:790)
+        ClearOwnRideLook();     // and m_spB18 (RideeItemInfo) null
         ReleasePc.Clear();      // and a new ReleasePCAction with m_n18 0 (actionkeyobject.cpp:2383)
         summonCast?.Cancel();
         recallCast?.Cancel();
@@ -3575,6 +3580,7 @@ public partial class LiveSession : Node
         player.WalkRecordByAge = game?.Profile.IsGms2 ?? false;   // the recorded GMS2 client's walk cadence, see Player.WalkRecordByAge
         player.TaxiHold = TaxiHoldsMove;
         player.CallRuns = CallRuns;
+        player.InInteractionState = inInteractionStateFn ??= InInteractionStateNow;
         player.ServerStateHold = ServerStateHoldsBody;
         player.ServerStateRuns = ServerStateRuns;
         player.ServerState = () => ServerStateRuns() ? Me.State : 0;
@@ -3715,7 +3721,7 @@ public partial class LiveSession : Node
         IdleTimer.CheckIdleTimeout();   // WorldService's update, among the sub-system updates (worldservice_1.cpp:9824)
         inGame ??= () => player != null && player.Live;   // IReconnectHost.InGame: the field was entered
         if (game.InGame != inGame) game.InGame = inGame;
-        if (game.IsClosed) { StopCombatEffects(); autoInteraction?.Cancel(); ReleasePc.Clear(); ResetHomemadeOnLeave(); ResetNurturingOnLeave(); ResetBannerAction(); mentoring?.ClearRoles(); GameLinkLost?.Invoke(); GD.PushWarning("live: game connection closed" + (game.Failure != null ? ": " + game.Failure.Message : "")); int lost = game.ReconnectEnded ? 0 : Ms2.Ui.FrontEndConnection.CodeOf(game.Failure); game.Dispose(); game = null; if (player != null) { player.Live = false; player.DeadFlag = false; } OnGameConnectionLost(lost); }   // offline fall-return emulation comes back
+        if (game.IsClosed) { StopCombatEffects(); autoInteraction?.Cancel(); InteractObjects?.CancelCast(); ReleasePc.Clear(); ResetHomemadeOnLeave(); ResetNurturingOnLeave(); ResetBannerAction(); mentoring?.ClearRoles(); GameLinkLost?.Invoke(); GD.PushWarning("live: game connection closed" + (game.Failure != null ? ": " + game.Failure.Message : "")); int lost = game.ReconnectEnded ? 0 : Ms2.Ui.FrontEndConnection.CodeOf(game.Failure); game.Dispose(); game = null; if (player != null) { player.Live = false; player.DeadFlag = false; } OnGameConnectionLost(lost); }   // offline fall-return emulation comes back
     }
 
     /// <summary>One game server packet: the read loop's, and at the entry the ones that came before the field enter
@@ -4040,7 +4046,7 @@ public partial class LiveSession : Node
             {
                 var m = UserMoveByPortal.Read(p.Reader());
                 if (LiveCheck) GD.Print($"live: MoveByPortal object {m.ObjectId} pos {m.Position} rot {m.Rotation} portal {m.IsPortal}");
-                if (m.ObjectId == selfObject) { ServerMoves++; autoInteraction?.Cancel(); ReleasePc.Clear(); ClearQuestUserFind(); player?.ServerMoveByPortal(new Vector3(m.Position.X, m.Position.Y, m.Position.Z), m.Rotation.Z, m.IsPortal); }
+                if (m.ObjectId == selfObject) { ServerMoves++; autoInteraction?.Cancel(); InteractObjects?.CancelCast(); player?.LeaveHomemade(); ReleasePc.Clear(); ClearQuestUserFind(); player?.ServerMoveByPortal(new Vector3(m.Position.X, m.Position.Y, m.Position.Z), m.Rotation.Z, m.IsPortal); }
             }
             else if (game.Is(p, Inbound.NpcTalk))
             {
@@ -4546,7 +4552,7 @@ public partial class LiveSession : Node
             {
                 var o = ItemPutOnOrOff.Read(p.Reader());   // CSceneStateGame::OnItemPutOnOrOff (scenestategame.cpp:2575); no c2s answer
                 if (LiveCheck) GD.Print($"live: item put on/off {o}");
-                if (o is ItemPutOnOrOff.MoveWorn move) Me.Apply(move);   // mode 5: the hub's vfunc_22 for an own worn item
+                if (o is ItemPutOnOrOff.MoveWorn move && Me.Apply(move, WornLayer, out bool movedWorn) && movedWorn) RedressOwn();   // mode 5: FUN_1411e4150 + redress + hub vfunc_22
             }
             else if (game.Is(p, Inbound.KeyTable))
             {
@@ -5275,6 +5281,8 @@ public partial class LiveSession : Node
         ProfileImageService.CancelUploads();
         ProfileImageService.ReleaseProductIcons();
         ProfileImageService.ReleaseFieldBanners();
+        ClearOwnRideLook();
+        ProfileImageService.ReleaseLooks();
         BannerImageService.ReleaseAll();
         AdBanners.Clear();
         gameRanking?.Clear();

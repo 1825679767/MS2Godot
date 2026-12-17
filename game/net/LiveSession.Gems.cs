@@ -70,4 +70,21 @@ public partial class LiveSession
         }
         return remote?.SetNameTagSkin(objectId, skin) == true;
     }
+
+    /// <summary>
+    /// PCGemEquip::FUN_141270740(type) != 0 (@0x141270740, gemslot_2.cpp:228-245): returns true when the local PC wears
+    /// a gem item of <paramref name="gemType"/> that passes PC::CanUseItem. Zero allocations.
+    /// </summary>
+    public bool HasOwnGem(int gemType)
+    {
+        var gems = Me.Gems;
+        if (gems == null) return false;
+        var canUse = CanUseOwnItem;
+        for (int i = 0; i < gems.Count; i++)
+        {
+            var g = gems[i];
+            if (g != null && g.GemType == gemType && canUse(g)) return true;
+        }
+        return false;
+    }
 }

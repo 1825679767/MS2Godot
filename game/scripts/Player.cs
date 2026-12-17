@@ -485,6 +485,9 @@ public partial class Player : CharacterBody3D
     /// <summary>A call state (StateCashCall, StateTaxiCall) is the own state: the body stays idle under it, and it takes hits on water
     /// (<see cref="Ms2.Ui.OwnCallHits.TakesHits"/>).</summary>
     public System.Func<bool> CallRuns;
+    /// <summary>StateInteraction (0x19) is active under MoveState.Idle (sub 0x8a/0x8b/0x8c/0x8d): StateInteraction::vfunc_8
+    /// (@0x1417d18c0, stateinteractdata.cpp:353-402) polls move input and sequence skills only, never Jump/Crawl/Ladder/Rope/SwingJump.</summary>
+    public System.Func<bool> InInteractionState;
     /// <summary>A state the server put the own pc into whose input step reads no move key (Ms2.Ui.OwnStateExit.HoldsBody:
     /// StateStun, StateSpawn, StateTransform, StatePvPWinLose): true holds the move, jump and click-move input.</summary>
     public System.Func<bool> ServerStateHold;
@@ -625,21 +628,27 @@ public partial class Player : CharacterBody3D
             case MoveState.Idle:
                 kVel = Vector3.Zero;
                 IdleTick();     // StateIdle::vfunc_8's subs and UpdateIdleTimers (stateidle.cpp:222-292)
-                if (SwingJump(skill)) break;
-                if (input.Y > 0 && upPressed)
+                // StateInteraction::vfunc_8 (@0x1417d18c0, stateinteractdata.cpp:353-402): polls move input and
+                // sequence skills only, never SwingJump, Ladder/Rope, Jump (0x493e1), or Crawl (0x493e5)
+                bool inInteract = InInteractionState?.Invoke() == true;
+                if (!inInteract)
                 {
-                    if (Mount != null)
+                    if (SwingJump(skill)) break;
+                    if (input.Y > 0 && upPressed)
                     {
-                        int lrType = FindLadderOrRopeType(1);
-                        if (lrType != 0 && TryRideOffForClimb(1, lrType, enterIdleOnSend: false)) break;   // stateidle.cpp:249-262
+                        if (Mount != null)
+                        {
+                            int lrType = FindLadderOrRopeType(1);
+                            if (lrType != 0 && TryRideOffForClimb(1, lrType, enterIdleOnSend: false)) break;   // stateidle.cpp:249-262
+                        }
+                        else if (TryLadder(1) || TryRope(1)) break;
                     }
-                    else if (TryLadder(1) || TryRope(1)) break;
+                    if (input.Y < 0 && downPressed && TryLadder(2)) break;
+                    if (grounded && JumpHeld) { StartJump(dir, hasInput, 0x25); break; }
+                    if (ropeHeld && TryRope(1)) break;      // the held-Up rope option: after the client's own pressed keys and jump
                 }
-                if (input.Y < 0 && downPressed && TryLadder(2)) break;
-                if (grounded && JumpHeld) { StartJump(dir, hasInput, 0x25); break; }
-                if (ropeHeld && TryRope(1)) break;      // the held-Up rope option: after the client's own pressed keys and jump
                 if (hasInput) { Enter(OnWater ? MoveState.Swim : MoveState.Walk); break; }
-                if (CrawlHeld && !OnWater && TakeCrawl()) break;   // stateidle.cpp:281-284 (nWater 0); refused on a mount
+                if (!inInteract && CrawlHeld && !OnWater && TakeCrawl()) break;   // stateidle.cpp:281-284 (nWater 0); refused on a mount
                 if (!OnWater && InAirFor(MoveConfig.IdleFallDelay)) Enter(MoveState.Fall);
                 break;
 
@@ -1732,10 +1741,18 @@ public partial class Player : CharacterBody3D
     /// </summary>
     public void StartInteractAnim(string animName, bool loop)
     {
-        if (string.IsNullOrEmpty(animName) || Anims == null || Anim == null) return;
+        if (string.IsNullOrEmpty(animName) || Anims == null || Anim == null)
+        {
+            if (!loop) InteractAnimEnded?.Invoke();
+            return;
+        }
         if (loop) { PlayStateAnimation(animName, holdsAtEnd: true); return; }
         string key = Anims.Sequence(animName);
-        if (key == null) return;
+        if (key == null)
+        {
+            InteractAnimEnded?.Invoke();
+            return;
+        }
         interactAnim = key;
         interactLoop = false;
         PlaySequence(key, 1f, restart: true);

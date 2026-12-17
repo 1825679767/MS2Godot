@@ -374,9 +374,30 @@ public class CharacterInfoTests {
         me.Apply(u);
         Assert.That(me.Apply(new ItemPutOnOrOff.MoveWorn(7, 11, 1, 0)), Is.False, "another pc");
         Assert.That(me.Apply(new ItemPutOnOrOff.MoveWorn(1, 99, 1, 0)), Is.False, "an uid not worn");
-        Assert.That(me.Apply(new ItemPutOnOrOff.MoveWorn(1, 11, 1, 0)), Is.True);
+        Assert.That(me.Apply(new ItemPutOnOrOff.MoveWorn(1, 11, (byte)EquipSlot.LH, 0)), Is.True);
         Assert.That(moved, Is.EqualTo(new long[] { 11 }));
-        Assert.That(me.Equips.Single().Uid, Is.EqualTo(11L), "the lists stay");
+        Assert.That(me.Equips.Single().Slot, Is.EqualTo(EquipSlot.LH), "FUN_1411e4150 moves the worn item to the target slot");
+    }
+
+    [Test]
+    public void MoveWornReportsMovedFlagSwapsAndFiresEquipChanged()
+    {
+        var me = new MyCharacter();
+        var u = new FieldAddUser { ObjectId = 1, User = new UserBlock { Name = "a" } };
+        u.Equips.Add(new EquipItem { Id = 15000001, Uid = 11, Slot = EquipSlot.RH });
+        u.Equips.Add(new EquipItem { Id = 15000002, Uid = 12, Slot = EquipSlot.LH });
+        me.Apply(u);
+        int equipChanges = 0;
+        var moved = new List<long>();
+        me.EquipChanged += () => equipChanges++;
+        me.OwnWornItemMoved += e => moved.Add(e.Uid);
+        Assert.That(me.Apply(new ItemPutOnOrOff.MoveWorn(1, 11, (byte)EquipSlot.LH, 0), null, out bool swapped), Is.True);
+        Assert.That((swapped, equipChanges), Is.EqualTo((true, 1)));
+        Assert.That(me.Equips.Single(e => e.Uid == 11).Slot, Is.EqualTo(EquipSlot.LH));
+        Assert.That(me.Equips.Single(e => e.Uid == 12).Slot, Is.EqualTo(EquipSlot.RH));
+        // out-of-range slot: FUN_1411e4150 skips the move, hub vfunc_22 still fires (scenestategame.cpp:2601-2603)
+        Assert.That(me.Apply(new ItemPutOnOrOff.MoveWorn(1, 11, 20, 0), null, out bool invalidMoved), Is.True);
+        Assert.That((invalidMoved, equipChanges, moved.Count, me.Equips.Single(e => e.Uid == 11).Slot), Is.EqualTo((false, 1, 2, EquipSlot.LH)));
     }
 
     /// <summary>The item event hub's vfunc_20 (scenestategame.cpp:3117) follows PC::vfunc_127 for the own PC only.</summary>

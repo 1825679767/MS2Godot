@@ -291,7 +291,11 @@ public sealed class ProxyGameObj {
 }
 
 /// <summary>RideOnAction (ReadRideOnAction, commonfiles/rideonaction.cpp): u8 type, i32, i32, bool; type 1 adds i32 item id, i64 uid, a ugc look; type 2 adds i32, i16.</summary>
-public sealed record RideOnAction(byte Type, int RideId, int ObjectId, bool Flag, int ItemId, long ItemUid, int Extra, short ExtraShort) {
+public sealed record RideOnAction(byte Type, int RideId, int ObjectId, bool Flag, int ItemId, long ItemUid, int Extra, short ExtraShort, UgcLook Look = null) {
+    /// <summary>PCBase::vfunc_120 (pcbase.cpp:3296-3301) and RideeItemInfo::IsValid (@0x140897300, ugcdef.cpp:2358-2364):
+    /// type 1 (RideOnActionUseItem) with nonzero item id and look uid (CUgcItemLook m_n18).</summary>
+    public bool HasUploadedLook => Type == 1 && ItemId != 0 && Look != null && Look.Uid != 0;
+
     public static RideOnAction Read(ByteReader r) => Read(r, ProtocolProfile.Kms2525);
 
     /// <summary>The ride action for a profile. GMS2 (upstream RideOnAction.WriteTo): type, ride id, object id, then the subclass fields, without
@@ -304,10 +308,10 @@ public sealed record RideOnAction(byte Type, int RideId, int ObjectId, bool Flag
 
     static RideOnAction ReadBody(ByteReader r, byte type, ProtocolProfile profile) {
         int rideId = r.ReadInt(), obj = r.ReadInt(); bool flag = !profile.IsGms2 && r.ReadBool();
-        int itemId = 0; long uid = 0; int extra = 0; short es = 0;
-        if (type == 1) { itemId = r.ReadInt(); uid = r.ReadLong(); ItemReader.ReadUgcLook(r); }
+        int itemId = 0; long uid = 0; int extra = 0; short es = 0; UgcLook look = null;
+        if (type == 1) { itemId = r.ReadInt(); uid = r.ReadLong(); look = ItemReader.ReadUgcLook(r); }
         else if (type == 2) { extra = r.ReadInt(); es = r.ReadShort(); }
-        return new RideOnAction(type, rideId, obj, flag, itemId, uid, extra, es);
+        return new RideOnAction(type, rideId, obj, flag, itemId, uid, extra, es, look);
     }
 
     /// <summary>ReadRideOnAction (@0x14077deb0, rideonaction.cpp:46) as OnResponseRide uses it: a type above 3 has no case,

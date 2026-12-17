@@ -34,6 +34,8 @@ public partial class LiveSession
         MasteryRecipesNow.CanGather(recipeId, MasteryExpOf, q => Quests.Get((int)q)?.State == 1);
 
     public LiveInteractObjects InteractObjects { get; private set; }
+    Func<bool> inInteractionStateFn;
+    bool InInteractionStateNow() => InteractObjects is { IsInInteraction: true };
     Ms2.Ui.InteractDisplayRanking displayRanking;
     /// <summary>The ranking boards' fill (CInteractDisplayImage::GetURLFromGameRanking -> ApplyRankEntry), per field.</summary>
     public Ms2.Ui.InteractDisplayRanking DisplayRanking => displayRanking ??= NewDisplayRanking();
@@ -258,7 +260,7 @@ public partial class LiveSession
         InteractObjectTable tbl = null;
         try { tbl = InteractObjectTable.Shared(packs); }
         catch (Exception e) { GD.Print($"live: interact object table unavailable ({e.Message})"); }
-        InteractObjects = new LiveInteractObjects(new InteractHost(this, mapId), tbl) { Held = HeldItem, MasteryReduce = MasteryReduce, SingleNameInteract = game?.Profile.IsGms2 == true };
+        InteractObjects = new LiveInteractObjects(new InteractHost(this, mapId), tbl, sharedGatherCounts: Mastery.Gathering) { Held = HeldItem, MasteryReduce = MasteryReduce, SingleNameInteract = game?.Profile.IsGms2 == true };
     }
 
     /// <summary>Binds the loaded field's xblock MS2InteractObject, MS2Breakable and MS2Liftable entities and applies any held
@@ -1903,6 +1905,10 @@ public partial class LiveSession
         return outcome is RideOff.Outcome.Sent or RideOff.Outcome.NotRiding;
     }
 
+    /// <summary>StateInteraction::vfunc_5 (@0x1417d1780, stateinteractdata.cpp:330-350): cancels active interaction cast,
+    /// result, or Auto-Gathering Badge respawn wait when a skill cast enters StateSkill (0x10).</summary>
+    public void CancelInteractForCast() => InteractObjects?.CancelCast();
+
     /// <summary>Per-frame tick for gathering respawns and active StateInteraction cast (0 B/frame).</summary>
     public void TickInteract(Vec3 at, bool playerMoved)
     {
@@ -2154,6 +2160,9 @@ public partial class LiveSession
         public bool CanGatherRecipe(int recipeId) => s.CanGatherRecipeOf(recipeId);
         /// <summary>FUN_140b6d470(recipe) == 0 (FUN_141402c90), from the mastery dialog's CraftBlocked.</summary>
         public bool CanShowGatheringEffect(int recipeId) => !LiveMasteryMarks.Insufficient(recipeId);
+        public bool HasAutoGatherBadge => s.HasOwnGem(GemEquip.AutoMasteryType);
+        public int GatheringLimitState(int recipeId, IReadOnlyDictionary<int, int> gathered) =>
+            s.MasteryRecipesNow.LimitState(recipeId, gathered);
 
         public void Send(Ms2.Net.Wire.IOutPacket packet)
         {

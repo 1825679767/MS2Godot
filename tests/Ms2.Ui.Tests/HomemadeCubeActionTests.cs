@@ -11,6 +11,7 @@ using Ms2.Formats.World;
 using Ms2.Net;
 using Ms2.Net.Packets;
 using Ms2.Net.Wire;
+using Ms2.Ui.Hud;
 using Ms2.Ui.Items;
 using NUnit.Framework;
 
@@ -338,6 +339,228 @@ public sealed class HomemadeCubeActionTests
         });
         Assert.That(bytes, Is.Zero, "per-poll homemade cube poll, GameTables cached caption, pick, and KMS/GMS2 completion check must allocate 0 bytes");
     }
+
+    static GemEquip MakeGemEquip(bool usable = true)
+    {
+        var c = new ChatBalloonController { TickMs = () => 0, Duration = 5000 };
+        return new GemEquip(c, new ChatBalloonController.Actor { ObjectId = 1, IsPc = true }) { CanUse = _ => usable };
+    }
+
+    [Test]
+    public void AutoGatherBadgeHomemadeLoopRestartsOnReadyCubeAndStopsOnEveryCondition()
+    {
+        // StateHomemade::HasCubeInReach (@0x140ca4fd0, statehomemade.cpp:318-346; GMS2 @0x1406b9570),
+        // EndOfSequence (@0x140ca4d50, :268-280), and vfunc_8 (@0x140ca4ad0, :251-255).
+        var cubes = new FunctionCubes();
+        var rice = cubes.Place(10, 5, MakeCubeObject(8, recipeId: 60000011), 50400191, 100L, new Vector3(100, 0, 0));
+        cubes.Apply(new FunctionCubeState(rice.Id, 2, false));
+
+        var gems = MakeGemEquip();
+        var mastery = new MasteryData();
+        var recipeXml = XDocument.Parse(
+            "<ms2>" +
+            "<receipe id='60000011' masteryType='6' requireMastery='0' highPropLimitCount='2' normalPropLimitCount='3'/>" +
+            "<receipe id='50000001' masteryType='5' requireMastery='100' highPropLimitCount='2' normalPropLimitCount='3'/>" +
+            "</ms2>");
+        var table = new MasteryRecipeTable(recipeXml);
+        var pos = new Vector3(100, 0, 0);
+        bool designMode = false;
+        uint masteryExp = 200u;
+        Func<FunctionCubes.Cube, bool> canUseWatch = c => FunctionCubes.CanUseHomemade(c, watchCooldown: true, designMode,
+            masteryExp, table.Find(c.RecipeId)?.RequireMastery ?? 0u);
+        Func<int, int> limitState = id => table.LimitState(id, mastery.Gathering);
+
+        var st = new HomemadeState();
+
+        // 1. Without Auto-Gathering Badge (slot 9): EndOfSequence exits to Idle; never enters SubWait (0x92).
+        Assert.That(gems.Worn(GemEquip.AutoMasteryType), Is.False);
+        st.Enter(HomemadeState.SubSuccess, pos, 300f, 100L, cubes, _ => true, out _);
+        Assert.That(st.OnSequenceEnded(gems.Worn(GemEquip.AutoMasteryType), pos, 300f, 100L, cubes, limitState),
+            Is.EqualTo(HomemadeState.SequenceEndAction.ExitToIdle));
+        Assert.That(st.Sub, Is.EqualTo(HomemadeState.SubSuccess));
+
+        // 2. Equip Auto-Gathering Badge (GEM_AUTOMASTERY = 9): EndOfSequence on 0x90/0x91 enters SubWait (0x92),
+        // even when the cube is in cooldown (State == 1) because HasCubeInReach(0) skips FUN_141229000(1).
+        gems.Equip(GemEquip.AutoMasteryType, new GemEquip.Gem(70100002, 70100002));
+        Assert.That(gems.Worn(GemEquip.AutoMasteryType), Is.True);
+        cubes.Apply(new FunctionCubeState(rice.Id, 1, false));
+        Assert.That(st.HasCubeInReach(watchReady: false, true, pos, 300f, 100L, cubes, canUseWatch, limitState), Is.True,
+            "HasCubeInReach(0) ignores State == 1 cooldown");
+        Assert.That(st.HasCubeInReach(watchReady: true, true, pos, 300f, 100L, cubes, canUseWatch, limitState), Is.False,
+            "HasCubeInReach(1) requires FUN_141229000(1) (State != 1)");
+
+        Assert.That(st.OnSequenceEnded(gems.Worn(GemEquip.AutoMasteryType), pos, 300f, 100L, cubes, limitState),
+            Is.EqualTo(HomemadeState.SequenceEndAction.Wait));
+        Assert.That(st.Sub, Is.EqualTo(HomemadeState.SubWait));
+        Assert.That(st.ShouldRestartHarvest(gems.Worn(GemEquip.AutoMasteryType), pos, 300f, 100L, cubes, canUseWatch, limitState),
+            Is.False, "waits in 0x92 while only cube is cooling down");
+
+        // 3. Another cube in reach is ready (or the cube regenerates to State 2): ShouldRestartHarvest -> true -> re-enter 0x8f!
+        var pen = cubes.Place(11, 5, MakeCubeObject(7, recipeId: 50000001), 50400159, 100L, new Vector3(150, 0, 0));
+        cubes.Apply(new FunctionCubeState(pen.Id, 2, false));
+        Assert.That(st.ShouldRestartHarvest(gems.Worn(GemEquip.AutoMasteryType), pos, 300f, 100L, cubes, canUseWatch, limitState),
+            Is.True, "restarts harvest as soon as a ready cube is in reach");
+
+        // Re-entering 0x8f sends the exact same harvest packets as a manual harvest (no extra packets)
+        st.Enter(HomemadeState.SubHarvest, pos, 300f, 100L, cubes, c => FunctionCubes.CanUseHomemade(c, false, false, masteryExp,
+            table.Find(c.RecipeId)?.RequireMastery ?? 0u), out var beginIds);
+        Assert.That(beginIds, Is.EquivalentTo(new[] { rice.Id, pen.Id }));
+        Assert.That(st.OnSequenceEnded(true, pos, 300f, 100L, cubes, limitState),
+            Is.EqualTo(HomemadeState.SequenceEndAction.Stay), "EndOfSequence does nothing during 0x8f harvest");
+
+        // Fail sub (0x91) also loops into SubWait (0x92) when badge worn and cube in reach
+        st.Enter(HomemadeState.SubFail, pos, 300f, 100L, cubes, _ => true, out _);
+        Assert.That(st.OnSequenceEnded(true, pos, 300f, 100L, cubes, limitState),
+            Is.EqualTo(HomemadeState.SequenceEndAction.Wait));
+        Assert.That(st.Sub, Is.EqualTo(HomemadeState.SubWait));
+
+        // 4. Exact reach & layer & ownership & design mode & mastery checks (no extra slack)
+        Assert.That(st.HasCubeInReach(false, true, new Vector3(400f, 0, 0), 300f, 100L, cubes, canUseWatch, limitState), Is.True,
+            "exact 300.0 distance passes (fDist > dist skips)");
+        Assert.That(st.HasCubeInReach(false, true, new Vector3(450.1f, 0, 0), 300f, 100L, cubes, canUseWatch, limitState), Is.False,
+            "beyond 300.0 distance from both cubes fails");
+        Assert.That(st.HasCubeInReach(false, true, new Vector3(100, 0, 160), 300f, 100L, cubes, canUseWatch, limitState), Is.False,
+            "different 150-unit Z layer fails SameCubeLayer");
+
+        // Owner permission: StateChangePermission == 1 excludes non-owner, == 0 includes visitor
+        var foreignLocked = new FunctionCubes();
+        var fl = foreignLocked.Place(20, 5, MakeCubeObject(8, recipeId: 60000011, stateChangePermission: 1), 50400191, 999L, pos);
+        foreignLocked.Apply(new FunctionCubeState(fl.Id, 2, false));
+        Assert.That(st.HasCubeInReach(true, true, pos, 300f, 100L, foreignLocked, canUseWatch, limitState), Is.False);
+        Assert.That(st.HasCubeInReach(true, true, pos, 300f, 999L, foreignLocked, canUseWatch, limitState), Is.True);
+
+        // Design mode and insufficient mastery refuse watchReady = true
+        designMode = true;
+        Assert.That(st.ShouldRestartHarvest(true, pos, 300f, 100L, cubes, canUseWatch, limitState), Is.False, "design mode stops restart");
+        designMode = false;
+        masteryExp = 50u; // pen requires 100, rice is in cooldown state 1
+        Assert.That(st.ShouldRestartHarvest(true, pos, 300f, 100L, cubes, canUseWatch, limitState), Is.False, "insufficient mastery stops restart");
+        masteryExp = 200u;
+
+        // 5. Stop path: badge removed
+        gems.Remove(GemEquip.AutoMasteryType);
+        Assert.That(gems.Worn(GemEquip.AutoMasteryType), Is.False);
+        Assert.That(st.ShouldRestartHarvest(gems.Worn(GemEquip.AutoMasteryType), pos, 300f, 100L, cubes, canUseWatch, limitState), Is.False);
+        Assert.That(st.OnSequenceEnded(gems.Worn(GemEquip.AutoMasteryType), pos, 300f, 100L, cubes, limitState),
+            Is.EqualTo(HomemadeState.SequenceEndAction.ExitToIdle));
+
+        // 6. Stop path: badge worn but unusable (PC::CanUseItem returns false)
+        var unusableGems = MakeGemEquip(usable: false);
+        unusableGems.Equip(GemEquip.AutoMasteryType, new GemEquip.Gem(70100002, 70100002));
+        Assert.That(unusableGems.Worn(GemEquip.AutoMasteryType), Is.False);
+
+        // 7. Stop path: daily gather limit reached (LimitState == 3)
+        gems.Equip(GemEquip.AutoMasteryType, new GemEquip.Gem(70100002, 70100002));
+        int maxRice = table.MaxGatherCount(60000011);
+        int maxPen = table.MaxGatherCount(50000001);
+        mastery.AddGathering(60000011, maxRice);
+        mastery.AddGathering(50000001, maxPen);
+        Assert.That(table.LimitState(60000011, mastery.Gathering), Is.EqualTo(3));
+        Assert.That(table.LimitState(50000001, mastery.Gathering), Is.EqualTo(3));
+        Assert.That(st.ShouldRestartHarvest(true, pos, 300f, 100L, cubes, canUseWatch, limitState), Is.False, "limit reached stops restart");
+        Assert.That(st.OnSequenceEnded(true, pos, 300f, 100L, cubes, limitState),
+            Is.EqualTo(HomemadeState.SequenceEndAction.ExitToIdle), "limit reached exits to Idle");
+
+        // 8. Stop path: out of nodes (cubes removed)
+        mastery.Clear();
+        cubes.Remove(rice.Id);
+        cubes.Remove(pen.Id);
+        Assert.That(st.ShouldRestartHarvest(true, pos, 300f, 100L, cubes, canUseWatch, limitState), Is.False);
+        Assert.That(st.OnSequenceEnded(true, pos, 300f, 100L, cubes, limitState),
+            Is.EqualTo(HomemadeState.SequenceEndAction.ExitToIdle));
+
+        // 9. Reset paths (move / skill / hit / death / field change / relog): Exit() clears Active, Sub, HasHarvestData
+        var fresh = cubes.Place(12, 5, MakeCubeObject(8, recipeId: 60000011), 50400191, 100L, pos);
+        cubes.Apply(new FunctionCubeState(fresh.Id, 2, false));
+        st.Enter(HomemadeState.SubSuccess, pos, 300f, 100L, cubes, _ => true, out _);
+        Assert.That(st.OnSequenceEnded(true, pos, 300f, 100L, cubes, limitState), Is.EqualTo(HomemadeState.SequenceEndAction.Wait));
+        Assert.That((st.Active, st.Sub, st.HasHarvestData), Is.EqualTo((true, HomemadeState.SubWait, true)));
+        st.Exit();
+        Assert.That((st.Active, st.Sub, st.HasHarvestData), Is.EqualTo((false, 0, false)));
+        Assert.That(st.ShouldRestartHarvest(true, pos, 300f, 100L, cubes, canUseWatch, limitState), Is.False);
+    }
+
+    [Test]
+    public void AutoGatherBadgeHomemadeLoopAllocatesZeroBytes()
+    {
+        var cubes = new FunctionCubes();
+        for (int i = 0; i < 6; i++)
+        {
+            var c = cubes.Place(i + 1, 5, MakeCubeObject(8, recipeId: 60000011), 50400191, 100L, new Vector3(i * 40f, 0, 0));
+            cubes.Apply(new FunctionCubeState(c.Id, 2, false));
+        }
+        var gems = MakeGemEquip();
+        gems.Equip(GemEquip.AutoMasteryType, new GemEquip.Gem(70100002, 70100002));
+        var table = new MasteryRecipeTable(XDocument.Parse(
+            "<ms2><receipe id='60000011' masteryType='6' requireMastery='0' highPropLimitCount='5' normalPropLimitCount='10'/></ms2>"));
+        var gathered = new Dictionary<int, int>();
+        var state = new HomemadeState();
+        var pos = new Vector3(40, 0, 0);
+        Func<FunctionCubes.Cube, bool> canUse = c => FunctionCubes.CanUseHomemade(c, true, false, 100u, 0u);
+        Func<int, int> limitOf = id => table.LimitState(id, gathered);
+
+        state.Enter(HomemadeState.SubSuccess, pos, 300f, 100L, cubes, canUse, out _);
+        state.OnSequenceEnded(gems.Worn(GemEquip.AutoMasteryType), pos, 300f, 100L, cubes, limitOf);
+        _ = state.ShouldRestartHarvest(gems.Worn(GemEquip.AutoMasteryType), pos, 300f, 100L, cubes, canUse, limitOf);
+
+        long bytes = Alloc.Least(() =>
+        {
+            for (int i = 0; i < 500; i++)
+            {
+                bool worn = gems.Worn(GemEquip.AutoMasteryType);
+                var endAct = state.OnSequenceEnded(worn, pos, 300f, 100L, cubes, limitOf);
+                bool restart = state.ShouldRestartHarvest(worn, pos, 300f, 100L, cubes, canUse, limitOf);
+                if (endAct != HomemadeState.SequenceEndAction.Wait || !restart) Assert.Fail();
+            }
+        });
+        Assert.That(bytes, Is.Zero, "per-frame StateHomemade badge wait & EndOfSequence checks must allocate 0 bytes");
+    }
+
+    [Test]
+    public void GameWiringCoversAllHomemadeAndInteractBadgeResetPaths()
+    {
+        string root = Path.GetFullPath(Path.Combine(TestContext.CurrentContext.TestDirectory, "..", "..", "..", "..", ".."));
+        string player = File.ReadAllText(Path.Combine(root, "game", "scripts", "Player.cs"));
+        string playerHomemade = File.ReadAllText(Path.Combine(root, "game", "scripts", "movement", "PlayerHomemade.cs"));
+        string playerSkill = File.ReadAllText(Path.Combine(root, "game", "scripts", "movement", "PlayerSkill.cs"));
+        string liveHomemade = File.ReadAllText(Path.Combine(root, "game", "net", "LiveSession.Homemade.cs"));
+        string liveInteract = File.ReadAllText(Path.Combine(root, "game", "net", "LiveSession.Interact.cs"));
+        string liveCashCall = File.ReadAllText(Path.Combine(root, "game", "net", "LiveSession.CashCall.cs"));
+        string liveSession = File.ReadAllText(Path.Combine(root, "game", "net", "LiveSession.cs"));
+        string liveRide = File.ReadAllText(Path.Combine(root, "game", "net", "LiveSession.Ride.cs"));
+        string liveReset = File.ReadAllText(Path.Combine(root, "game", "net", "LiveSession.SessionReset.cs"));
+        string hudCast = File.ReadAllText(Path.Combine(root, "game", "ui", "HudScene.Cast.cs"));
+        string hudScene = File.ReadAllText(Path.Combine(root, "game", "ui", "HudScene.cs"));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(playerHomemade, Does.Contain("HomemadeShouldRestart"), "vfunc_8 SubWait -> SubHarvest");
+            Assert.That(playerHomemade, Does.Contain("HomemadeSequenceEnded"), "EndOfSequence -> SubWait / Idle");
+            Assert.That(playerHomemade, Does.Not.Contain("STILL-OPEN"), "badge loop STILL-OPEN resolved");
+            Assert.That(playerSkill, Does.Contain("State != MoveState.Homemade"), "StateHomemade does not poll sequence skills");
+            Assert.That(playerSkill, Does.Contain("State == MoveState.Homemade) Enter(MoveState.Idle)"), "skill cast exits StateHomemade");
+            Assert.That(player, Does.Contain("InInteractionState"), "Player Idle suppresses SwingJump/Ladder/Rope/Jump/Crawl while in StateInteraction");
+            Assert.That(player, Does.Contain("if (!inInteract && CrawlHeld"), "StateInteraction does not poll Crawl");
+            Assert.That(player, Does.Contain("if (!loop) InteractAnimEnded?.Invoke();"), "missing interact anim sequence ends non-loop sub state without stalling");
+            Assert.That(liveHomemade, Does.Contain("HasOwnGem(GemEquip.AutoMasteryType)"), "slot 9 badge check");
+            Assert.That(liveHomemade, Does.Contain("Mastery.AddGathering"), "shared daily gather counts");
+            Assert.That(liveHomemade, Does.Contain("LeaveHomemadeForServerState"), "server-set states leave StateHomemade");
+            Assert.That(liveInteract, Does.Contain("sharedGatherCounts: Mastery.Gathering"), "unified daily gather counts");
+            Assert.That(liveInteract, Does.Contain("HasAutoGatherBadge"), "StateInteraction slot 9 badge check");
+            Assert.That(liveInteract, Does.Contain("InInteractionStateNow"), "cached zero-alloc InInteractionState delegate");
+            Assert.That(liveCashCall, Does.Contain("io.CancelCast()"), "non-Idle transitions (walk, fall, server-forced) cancel StateInteraction instead of calling EndOwnResult");
+            Assert.That(hudCast, Does.Contain("CancelInteractForCast()"), "skill cast exits StateInteraction");
+            Assert.That(hudScene, Does.Contain("Mastery.Gathering"), "SmartPushNotices shares Mastery.Gathering daily counts");
+            Assert.That(liveSession, Does.Contain("InteractObjects?.CancelCast()"), "disconnect and UserMoveByPortal cancel StateInteraction");
+            Assert.That(liveSession, Does.Contain("player?.LeaveHomemade()"), "UserMoveByPortal cancels StateHomemade");
+            Assert.That(liveSession, Does.Contain("Me.StateEntered += LeaveHomemadeForServerState"), "server-set states (stun/freeze/dead) exit StateHomemade");
+            Assert.That(liveSession, Does.Contain("player.InInteractionState = inInteractionStateFn"), "BindPlayer wires InInteractionState");
+            Assert.That(liveRide, Does.Contain("InteractObjects?.CancelCast()"), "OwnRideOn cancels StateInteraction");
+            Assert.That(liveRide, Does.Contain("player.LeaveHomemade()"), "OwnRideOn cancels StateHomemade");
+            Assert.That(liveReset, Does.Contain("homemadeLimitStateFn = null"), "SessionReset clears cached homemade delegates");
+            Assert.That(liveReset, Does.Contain("inInteractionStateFn = null"), "SessionReset clears cached interaction state delegate");
+        });
+    }
 }
 
 /// <summary>
@@ -531,5 +754,116 @@ public sealed class HomemadeCubeDataSweepTests
             }
         });
         Assert.That(capBytes, Is.Zero, "GameTables HomemadeCubeActionState.Caption cache hit must allocate 0 bytes");
+    }
+
+    [Test]
+    [GameData]
+    public void EveryGatheringRecipeCubeAndBadgeItemMatchesAutoGatherLoop()
+    {
+        var packs = TestData.Packs(DataSets.Dir());
+        var tables = GameTables.Shared(packs, "en");
+        var allIds = AllItemIds(packs, tables.Items);
+        var recipes = tables.MasteryRecipes;
+
+        // 1. Sweep every gathering recipe across all four production types (3=mining, 4=foraging, 5=breeding, 6=farming)
+        int[] gatherTypes = { 3, 4, 5, 6 };
+        int totalRecipes = 0;
+        var countsByType = new int[7];
+        var failures = new List<string>();
+        var gathered = new Dictionary<int, int>();
+        foreach (int type in gatherTypes)
+        {
+            var list = recipes.Recipes(type);
+            countsByType[type] = list.Count;
+            totalRecipes += list.Count;
+            foreach (var r in list)
+            {
+                gathered.Clear();
+                int lim0 = recipes.LimitState(r.Id, gathered);
+                int max = recipes.MaxGatherCount(r.Id);
+                if (r.HighPropLimit > 0 && lim0 != 0)
+                    failures.Add($"recipe {r.Id} (type {type}): expected LimitState 0 at count 0, got {lim0}");
+                if (max > 0)
+                {
+                    gathered[r.Id] = max;
+                    int limMax = recipes.LimitState(r.Id, gathered);
+                    if (limMax != 3)
+                        failures.Add($"recipe {r.Id} (type {type}): expected LimitState 3 at max {max}, got {limMax}");
+                }
+            }
+        }
+
+        // 2. Sweep every homemade breeding (kind 7) and farming (kind 8) cube through HasCubeInReach(0/1) & LimitState
+        int cubesTested = 0;
+        var hmState = new HomemadeState();
+        var pos = new Vector3(150, 150, 150);
+        foreach (int id in allIds)
+        {
+            var item = tables.Items.Get(id);
+            if (item == null || item.InstallObjCode == 0) continue;
+            var obj = tables.ObjectDataOf(item.InstallObjCode);
+            if (obj == null || !obj.Cube.Enabled || obj.Cube.ControlType is not (7 or 8)) continue;
+            var rec = recipes.Find(obj.Cube.RecipeId);
+            if (rec == null) { failures.Add($"cube {id}: missing recipe {obj.Cube.RecipeId}"); continue; }
+            cubesTested++;
+
+            var cubes = new FunctionCubes();
+            var placed = cubes.Place(CubeCell.Key(1, 1, 1), item.Subtype, obj, id, owner: 100L, pos);
+            cubes.Apply(new FunctionCubeState(placed.Id, 1, false)); // cooldown
+
+            gathered.Clear();
+            Func<int, int> lim = rid => recipes.LimitState(rid, gathered);
+            Func<FunctionCubes.Cube, bool> canUse = c => FunctionCubes.CanUseHomemade(c, true, false, rec.RequireMastery, rec.RequireMastery);
+
+            hmState.Enter(HomemadeState.SubSuccess, pos, 300f, 100L, cubes, _ => true, out _);
+            if (hmState.OnSequenceEnded(hasAutoGatherBadge: false, pos, 300f, 100L, cubes, lim) != HomemadeState.SequenceEndAction.ExitToIdle)
+                failures.Add($"cube {id}: did not exit without badge");
+            if (hmState.OnSequenceEnded(hasAutoGatherBadge: true, pos, 300f, 100L, cubes, lim) != HomemadeState.SequenceEndAction.Wait)
+                failures.Add($"cube {id}: did not enter SubWait with badge in state 1");
+            if (hmState.ShouldRestartHarvest(true, pos, 300f, 100L, cubes, canUse, lim))
+                failures.Add($"cube {id}: restarted while cooling down (state 1)");
+
+            cubes.Apply(new FunctionCubeState(placed.Id, 2, false)); // ready
+            if (!hmState.ShouldRestartHarvest(true, pos, 300f, 100L, cubes, canUse, lim))
+                failures.Add($"cube {id}: failed to restart in state 2");
+
+            int max = recipes.MaxGatherCount(rec.Id);
+            if (max > 0)
+            {
+                gathered[rec.Id] = max;
+                if (hmState.ShouldRestartHarvest(true, pos, 300f, 100L, cubes, canUse, lim))
+                    failures.Add($"cube {id}: restarted despite LimitState == 3");
+                if (hmState.OnSequenceEnded(true, pos, 300f, 100L, cubes, lim) != HomemadeState.SequenceEndAction.ExitToIdle)
+                    failures.Add($"cube {id}: did not exit on LimitState == 3");
+            }
+        }
+
+        // 3. Sweep every Auto-Gathering Badge item (GemSubtype == 9) in the dataset
+        var badgeIds = new List<int>();
+        var balloons = new ChatBalloonController { TickMs = () => 0, Duration = 5000 };
+        var gemEquip = new GemEquip(balloons, new ChatBalloonController.Actor { ObjectId = 1, IsPc = true });
+        foreach (int id in allIds)
+        {
+            var item = tables.Items.Get(id);
+            if (item == null || !item.IsGemItem || item.GemSubtype != GemEquip.AutoMasteryType) continue;
+            badgeIds.Add(id);
+            gemEquip.Equip(GemEquip.AutoMasteryType, new GemEquip.Gem(id, id));
+            if (!gemEquip.Worn(GemEquip.AutoMasteryType))
+                failures.Add($"badge {id}: GemEquip.Worn(9) returned false after equip");
+            gemEquip.Remove(GemEquip.AutoMasteryType);
+            if (gemEquip.Worn(GemEquip.AutoMasteryType))
+                failures.Add($"badge {id}: GemEquip.Worn(9) remained true after remove");
+        }
+
+        TestContext.Out.WriteLine($"{DataSets.Var}: gathering recipes total={totalRecipes} (mining={countsByType[3]}, foraging={countsByType[4]}, breeding={countsByType[5]}, farming={countsByType[6]}), homemade cubes={cubesTested}, slot-9 badge items={badgeIds.Count} [{string.Join(",", badgeIds.Take(10))}]");
+        Assert.Multiple(() =>
+        {
+            Assert.That(countsByType[3], Is.GreaterThan(0), "mining recipes present");
+            Assert.That(countsByType[4], Is.GreaterThan(0), "foraging recipes present");
+            Assert.That(countsByType[5], Is.GreaterThan(0), "breeding recipes present");
+            Assert.That(countsByType[6], Is.GreaterThan(0), "farming recipes present");
+            Assert.That(cubesTested, Is.EqualTo(31), "all 15 breeding + 16 farming cubes swept");
+            Assert.That(failures, Is.Empty, string.Join("\n", failures.Take(20)));
+        });
     }
 }

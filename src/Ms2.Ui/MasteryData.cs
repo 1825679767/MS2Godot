@@ -58,6 +58,14 @@ public sealed class MasteryData
     /// <summary>OnMastery mode 1: the reward id is marked received (DAT_143ab31a0.SetAt(id, 1)).</summary>
     public void MarkReceived(int rewardId) => Received[(uint)rewardId] = 1;
 
+    /// <summary>g_143ab3150 increment (functioncubeobject.cpp:2517-2518, interactobject.cpp:1475-1476).</summary>
+    public void AddGathering(int recipeId, int count)
+    {
+        if (recipeId == 0 || count <= 0) return;
+        Gathering.TryGetValue(recipeId, out int have);
+        Gathering[recipeId] = have + count;
+    }
+
     /// <summary>OnMastery mode 0 (scenestategame.cpp:3930-3934): stores the new exp; returns the gain, the old grade and
     /// whether the grade changed. <paramref name="grade"/> is CMasteryTable::Grade.</summary>
     public (uint Gain, int OldGrade, bool GradeUp) SetExp(int type, int exp, Func<int, uint, int> grade)

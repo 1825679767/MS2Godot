@@ -826,17 +826,28 @@ public sealed class MyCharacter {
 
     /// <summary>
     /// CSceneStateGame::OnItemPutOnOrOff mode 5 (scenestategame.cpp:2588-2603): only for the own PC (the MyPC cast of
-    /// FindPCById) that wears the uid (CEquipment::FindItemByUid), the item event hub's vfunc_22
-    /// (<see cref="OwnWornItemMoved"/>). Returns whether it was raised.
-    /// STILL-OPEN: the move itself (CEquipment::FUN_1411e4150 with the packet's slot and FUN_140222f60 of its type) is not
-    /// ported; the lists stay.
+    /// FindPCById) that wears the uid (CEquipment::FindItemByUid), moves/swaps the worn item via
+    /// <see cref="WornEquips.MoveWorn"/> (CEquipment::FUN_1411e4150, equipment.cpp:1246-1279), then raises the item event
+    /// hub's vfunc_22 (<see cref="OwnWornItemMoved"/>). Returns whether the worn item was found and the event raised;
+    /// <paramref name="moved"/> reports whether the equipment lists changed (for redress and weapon action refresh).
     /// </summary>
-    public bool Apply(ItemPutOnOrOff.MoveWorn p) {
+    public bool Apply(ItemPutOnOrOff.MoveWorn p, Func<int, int?> wornLayer, out bool moved) {
+        moved = false;
         if (User == null || p.ObjectId != ObjectId) return false;
         if (!WornEquips.IsWorn(Equips, Outfit2, p.Uid) || EquipByUid(p.Uid) is not { } worn) return false;
+        var equips = Equips; var outfit = Outfit2;
+        if (WornEquips.MoveWorn(ref equips, ref outfit, p, wornLayer)) {
+            Equips = equips; Outfit2 = outfit;
+            moved = true;
+            EquipChanged?.Invoke();
+            Changed?.Invoke();
+        }
         OwnWornItemMoved?.Invoke(worn);
         return true;
     }
+
+    /// <summary><see cref="Apply(ItemPutOnOrOff.MoveWorn, Func{int, int?}, out bool)"/> with default data layer.</summary>
+    public bool Apply(ItemPutOnOrOff.MoveWorn p, Func<int, int?> wornLayer = null) => Apply(p, wornLayer, out _);
 
     /// <summary>
     /// CSceneStateGame::OnBadgeEquip (scenestategame.cpp:11006) for the own object's PCGemEquip: mode 0 EquipItem

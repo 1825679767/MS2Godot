@@ -85,6 +85,7 @@ public sealed partial class RemoteLayer
         r.Pc.Ridee = ridee;
         HookRideeSkill(r, ridee);          // the rider's casts run the ridee's StateSkill (PCBase::vfunc_59)
         r.RideeObjectId = a.ObjectId;
+        ApplyRideLook(r, a);
         r.Pc.States.RideOn(ridee.States, r.HpCur, r.HpMax);
         if (!r.Pc.OptimalHidden) PlayRideEffect(r, CommonPath(ref rideOnPath, LiveSession.RideOnEffectKey));   // vfunc_25() == 0 (pcbase.cpp:3324-3330)
         if (m.Data.HideRider) r.Pc.SetHideReason(RemotePc.HideReasonRide, true);       // :3331-3333
@@ -304,9 +305,56 @@ public sealed partial class RemoteLayer
         r.Ridee?.SetStat(kind, stat, value);
     }
 
+    bool rideLookHooked;
+
+    /// <summary>
+    /// PCBase::vfunc_120 (pcbase.cpp:3296-3301), Ridee::FUN_1417072b0 (@0x1417072b0, ridee.cpp:1050-1064) and
+    /// CUgcManager::FUN_141887810 (@0x141887810, ugcmanager_4.cpp:2244-2274) for another player's mount: applies a
+    /// type-1 ride item's UGC look texture to the mount's cubeTextureName mesh, or starts a kind-7 download through
+    /// <see cref="ProfileImageService.Looks"/> when not yet cached. A missing or failed download keeps the base template texture.
+    /// </summary>
+    void ApplyRideLook(Remote r, RideOnAction a)
+    {
+        r.RideLookKey = null;
+        r.RideLookMesh = null;
+        if (r.Ridee?.Mount == null || Ms2.Ui.CubeLooks.KeyOf(a) is not { } key) return;
+        string uccMesh = Ms2.Ui.GameTables.Shared(packs, Ms2Godot.GameOptions.StringLanguage).Items.Get(a.ItemId)?.UccMesh;
+        if (string.IsNullOrEmpty(uccMesh)) return;
+        r.RideLookKey = key;
+        r.RideLookMesh = uccMesh;
+        if (!rideLookHooked)
+        {
+            ProfileImageService.Looks.Ready += OnRideLookReady;
+            rideLookHooked = true;
+        }
+        var tex = ProfileImageService.LookTexture(Ms2.Ui.CubeLooks.FileName(key));
+        if (tex != null) r.Ridee.Mount.ApplyUgcLook(uccMesh, tex);
+        else ProfileImageService.Looks.Download(key, a.ObjectId);
+    }
+
+    // CUgcDownloadRidee::ProcessResult (@0x141872ac0, ugcmanager_2.cpp:1005-1022): apply to every riding remote PC waiting on this key
+    void OnRideLookReady(string key, IReadOnlyList<long> ids)
+    {
+        var tex = ProfileImageService.LookTexture(Ms2.Ui.CubeLooks.FileName(key));
+        if (tex == null) return;
+        foreach (var r in users.Values)
+            if (r.Ridee?.Mount != null && r.RideLookKey == key && !string.IsNullOrEmpty(r.RideLookMesh))
+                r.Ridee.Mount.ApplyUgcLook(r.RideLookMesh, tex);
+    }
+
+    /// <summary>Unsubscribes the static look-ready callback when the field's remote layer leaves the tree.</summary>
+    void UnhookRideLook()
+    {
+        if (!rideLookHooked) return;
+        ProfileImageService.Looks.Ready -= OnRideLookReady;
+        rideLookHooked = false;
+    }
+
     /// <summary>The ridee released: ~Ridee stops its loop effect (ridee.cpp:402-406), then the body goes.</summary>
     void FreeRidee(Remote r)
     {
+        r.RideLookKey = null;
+        r.RideLookMesh = null;
         if (r.Ridee == null) return;
         r.Ridee.Mount?.LoopFx.Stop(RegionFx, StopKeptEffect);
         r.Ridee.Free();
