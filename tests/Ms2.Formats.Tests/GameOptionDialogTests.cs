@@ -1447,6 +1447,35 @@ public class GameOptionDialogTests
     }
 
     [Test]
+    public void LiveShadowApplyNoPerFrameInteropAndCleanRestore()
+    {
+        // MED-1: RtSunShadow keeps a cached float far pushed from Field.ApplyViewDistance (no per-frame Godot interop)
+        string rt = FieldLightShaderMirrorTests.Flat(FieldLightShaderMirrorTests.GameFile("scripts", "RtSunShadow.cs"));
+        Assert.That(rt, Does.Contain("public void SetFar(float distance) => far = distance;"),
+            "RtSunShadow must expose SetFar to push view-distance changes without per-frame polling");
+        Assert.That(rt, Does.Contain("public float Far => far;"),
+            "RtSunShadow.Far must return cached far without Godot interop");
+
+        string field = FieldLightShaderMirrorTests.Flat(FieldLightShaderMirrorTests.GameFile("scripts", "Field.cs"));
+        Assert.That(field, Does.Contain("rtShadow?.SetFar(sunLight.DirectionalShadowMaxDistance);"),
+            "Field.ApplyViewDistance must push updated shadow distance to RtSunShadow");
+
+        // MED-2: PT-off restore syncs ms2_sun_shadow and refits sun blur when raster shadows were enabled during PT
+        string pt = FieldLightShaderMirrorTests.Flat(FieldLightShaderMirrorTests.GameFile("scripts", "Field.Pt.cs"));
+        Assert.That(pt, Does.Contain("f.sunLight.ShadowEnabled = oldSunShadow; RenderingServer.GlobalShaderParameterSet(\"ms2_sun_shadow\", oldSunShadow ? 1f : 0f); if (oldSunShadow) f.RefitSunBlur();"),
+            "PtDriver.Stop must sync ms2_sun_shadow and refit sun blur when restoring oldSunShadow");
+
+        // LOW-1: ApplyShadowLevel short-circuits on unchanged effective level, and FieldShadows.Clear runs on field exit
+        Assert.That(field, Does.Contain("if (!FieldShadows.ApplyLevel(packs, shadowLevel)) return sw.Elapsed.TotalMilliseconds;"),
+            "Field.ApplyShadowLevel must return early when FieldShadows.ApplyLevel reports no effective level change");
+        Assert.That(field, Does.Contain("if (Active == this) { Active = null; FieldShadows.Clear();"),
+            "Field._ExitTree must clear static FieldShadows entries when the active field exits");
+        string shadows = FieldLightShaderMirrorTests.Flat(FieldLightShaderMirrorTests.GameFile("scripts", "FieldShadows.cs"));
+        Assert.That(shadows, Does.Contain("public static void Clear() => entries.Clear();"),
+            "FieldShadows must expose Clear() to release disposed field entries on exit");
+    }
+
+    [Test]
     public void CloseAsksWhenAPageChanged()
     {
         var (d, h) = Open();

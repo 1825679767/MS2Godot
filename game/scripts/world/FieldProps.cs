@@ -248,7 +248,6 @@ public sealed class FieldProps
     /// <summary>Whether the entity's node is shown (as set, or as built: shown).</summary>
     public bool Shown(FieldEntity e) => e == null || !shown.TryGetValue(e, out bool s) || s;
 
-    /// <summary>The entity's meshes once built, else none (world/FieldFade picks and fades them).</summary>
     /// <summary>Updates shadow casting on all built animated/spawned/placed props when the shadow level changes live.</summary>
     public void ApplyShadowLevel(bool mapObjects)
     {
@@ -265,6 +264,7 @@ public sealed class FieldProps
         }
     }
 
+    /// <summary>The entity's meshes once built, else none (world/FieldFade picks and fades them).</summary>
     public IReadOnlyList<PropMesh> MeshesOf(FieldEntity e) => e != null && meshesOf.TryGetValue(e, out var l) ? l : Array.Empty<PropMesh>();
 
     /// <summary>The entity's node once built, else null.</summary>

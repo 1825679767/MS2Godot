@@ -35,7 +35,8 @@ public partial class RtSunShadow : Node
     public RtSunPass Pass { get; private set; }
     public Texture2Drd Visibility { get; } = new();
     readonly DirectionalLight3D sun;
-    readonly float far, fadeStart;
+    float far;
+    readonly float fadeStart;
     Rid shown;
     bool live;
     bool enabled = true;
@@ -73,10 +74,12 @@ public partial class RtSunShadow : Node
             RenderingServer.GlobalShaderParameterSet("ms2_sun_rt", 1f);
         }
         // Godot's directional shadow ends at the light's distance or the camera's far plane, the nearer
-        float maxDist = Far;
-        float zFar = GetViewport()?.GetCamera3D() is { } cam ? cam.Far : maxDist;
-        Pass.SetSun(ToSun, Math.Min(maxDist, zFar), fadeStart);
+        float zFar = GetViewport()?.GetCamera3D() is { } cam ? cam.Far : far;
+        Pass.SetSun(ToSun, Math.Min(far, zFar), fadeStart);
     }
+
+    /// <summary>Updates the traced shadow distance live when Experimental view_distance changes.</summary>
+    public void SetFar(float distance) => far = distance;
 
     /// <summary>Enables or pauses the traced sun shadow live when the shadow option changes.</summary>
     public void SetEnabled(bool on)
@@ -94,9 +97,8 @@ public partial class RtSunShadow : Node
     /// <summary>The direction toward the sun (the light shines along its -Z).</summary>
     public Vector3 ToSun => sun != null && IsInstanceValid(sun) ? sun.GlobalBasis.Z.Normalized() : Vector3.Up;
 
-    /// <summary>The sun's shadow distance: follows <see cref="DirectionalLight3D.DirectionalShadowMaxDistance"/> live so
-    /// view-distance changes update traced sun shadows immediately.</summary>
-    public float Far => sun != null && IsInstanceValid(sun) ? sun.DirectionalShadowMaxDistance : far;
+    /// <summary>The sun's shadow distance.</summary>
+    public float Far => far;
 
     /// <summary>Stops the shadow: field_lit reads the shadow map's term alone again and the pass frees its device objects.</summary>
     public void Release()

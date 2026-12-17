@@ -42,6 +42,9 @@ public static class FieldShadows
         Level = Math.Max(GameOptions.Current.GraphicOption.ShadowLevel, fieldHighLevel);
     }
 
+    /// <summary>Clears registered character/NPC/mount shadow entries when leaving a field.</summary>
+    public static void Clear() => entries.Clear();
+
     /// <summary>Live shadow-level change on the active field (CMainSystem::ApplyFrameLimit @0x141474450 ->
     /// SetFrameLimit @0x141610410 -> FUN_141610490 @0x141610490): updates <see cref="Level"/> and refreshes every
     /// registered character/NPC/mount's simple blob shadow and real shadow casters. Returns whether the effective

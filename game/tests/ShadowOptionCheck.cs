@@ -19,7 +19,7 @@ public partial class ShadowOptionCheck : Node
     const int LoadFrames = 60 * 300;
     int frames, fails, stage;
     Field first;
-    int liveCastersAt3, livePlayerCastMeshesAt3;
+    int liveCastersAt3, livePropCastersAt3, livePlayerCastMeshesAt3, liveNpcCastersAt3;
 
     public override void _Ready()
     {
@@ -84,6 +84,43 @@ public partial class ShadowOptionCheck : Node
         return n;
     }
 
+    static int CountBlobShadows(Node root)
+    {
+        if (root == null) return 0;
+        int n = root is BlobShadow ? 1 : 0;
+        int count = root.GetChildCount();
+        for (int i = 0; i < count; i++) n += CountBlobShadows(root.GetChild(i));
+        return n;
+    }
+
+    static int CountNpcCasters(Node npcsRoot)
+    {
+        if (npcsRoot == null) return 0;
+        int n = 0;
+        int count = npcsRoot.GetChildCount();
+        for (int i = 0; i < count; i++)
+        {
+            var c = npcsRoot.GetChild(i);
+            if (c.Name.ToString().StartsWith("Npc_", StringComparison.Ordinal))
+                n += CountActiveCasters(c);
+        }
+        return n;
+    }
+
+    static bool HasBlob(Node owner) => CountBlobShadows(owner) > 0;
+
+    static (Node3D Owner, Node3D Model, MeshInstance3D Mesh) SpawnTestActor(Field field, string name, string kind)
+    {
+        var owner = new Node3D { Name = name };
+        var model = new Node3D { Name = "Model" };
+        var mesh = new MeshInstance3D { Name = "Body", Mesh = new BoxMesh(), CastShadow = GeometryInstance3D.ShadowCastingSetting.On };
+        model.AddChild(mesh);
+        owner.AddChild(model);
+        field.AddChild(owner);
+        FieldShadows.Character(owner, model, kind, 40f, 0f);
+        return (owner, model, mesh);
+    }
+
     public override void _Process(double delta)
     {
         if (!(Field.LoadComplete && GetTree().CurrentScene is Field field) || (stage == 1 && field == first))
@@ -110,13 +147,20 @@ public partial class ShadowOptionCheck : Node
         var player = FindPlayer(field);
         Check(player != null, "player spawned");
         if (player == null) return;
+        var propsRoot = field.GetNodeOrNull<Node3D>("FieldContents/AnimatedProps");
+        var npcsRoot = field.GetNodeOrNull<Node3D>("FieldContents/Characters");
+        Check(propsRoot != null, "AnimatedProps root exists");
+        Check(npcsRoot != null, "Characters (NPCs) root exists");
 
-        // Initial load at ShadowLevel 0: no sun shadow, no static casters, no blob shadow, no real player casters
+        // Initial load at ShadowLevel 0: no sun shadow, no static/prop casters, no blob shadows, no real character/NPC casters
         Check(FieldShadows.Level == 0 && !FieldShadows.MapObjects, $"load at 0: FieldShadows.Level={FieldShadows.Level}, MapObjects={FieldShadows.MapObjects}");
         Check(!field.SunShadowEnabled, $"load at 0: SunShadowEnabled={field.SunShadowEnabled}");
         Check(field.VisibleStaticShadowCasters == 0, $"load at 0: VisibleStaticShadowCasters={field.VisibleStaticShadowCasters}");
+        Check(CountActiveCasters(propsRoot) == 0, $"load at 0: prop active casters={CountActiveCasters(propsRoot)}");
         Check(!player.HasSimpleShadow, $"load at 0: player HasSimpleShadow={player.HasSimpleShadow}");
         Check(CountActiveCasters(player.Visual) == 0, $"load at 0: player active casters={CountActiveCasters(player.Visual)}");
+        Check(CountBlobShadows(npcsRoot) == 0, $"load at 0: npc blobs={CountBlobShadows(npcsRoot)}");
+        Check(CountNpcCasters(npcsRoot) == 0, $"load at 0: npc active casters={CountNpcCasters(npcsRoot)}");
 
         var host = new GameOptionHost(this, field.Packs, s => s);
         var dialog = new GameOptionDialog(host);
@@ -124,47 +168,91 @@ public partial class ShadowOptionCheck : Node
         page.Open(0);
         page.State = GameOptions.Current.GraphicOption.Clone();
 
-        // Transition 0 -> 2 (Medium): sun shadow + static casters + blob shadow ON, real player casters still OFF
+        // Transition 0 -> 2 (Medium): sun shadow + static/prop casters + player/NPC blob shadows ON, real character casters OFF
         MessageBoxQueue.Clear(-1);
         var sw = System.Diagnostics.Stopwatch.StartNew();
         page.State.ShadowLevel = 2;
         page.Save();
         double ms0to2 = sw.Elapsed.TotalMilliseconds;
-        GD.Print($"shadow option: live 0 -> 2 took {ms0to2:F2} ms (static casters {field.VisibleStaticShadowCasters})");
+        int npcBlobsAt2 = CountBlobShadows(npcsRoot);
+        int propCastersAt2 = CountActiveCasters(propsRoot);
+        GD.Print($"shadow option: live 0 -> 2 took {ms0to2:F2} ms (static casters {field.VisibleStaticShadowCasters}, props {propCastersAt2}, npc blobs {npcBlobsAt2})");
         Check(FieldShadows.Level == 2 && FieldShadows.MapObjects, $"live 0->2: Level={FieldShadows.Level}, MapObjects={FieldShadows.MapObjects}");
         Check(field.SunShadowEnabled, $"live 0->2: SunShadowEnabled={field.SunShadowEnabled}");
         Check(field.VisibleStaticShadowCasters > 0, $"live 0->2: VisibleStaticShadowCasters={field.VisibleStaticShadowCasters}");
+        Check(propCastersAt2 > 0, $"live 0->2: prop active casters={propCastersAt2}");
         Check(player.HasSimpleShadow, $"live 0->2: player HasSimpleShadow={player.HasSimpleShadow}");
         Check(CountActiveCasters(player.Visual) == 0, $"live 0->2: player active casters={CountActiveCasters(player.Visual)}");
+        Check(npcBlobsAt2 > 0, $"live 0->2: npc blobs={npcBlobsAt2}");
+        Check(CountNpcCasters(npcsRoot) == 0, $"live 0->2: npc active casters={CountNpcCasters(npcsRoot)}");
         Check(MessageBoxQueue.IsIdle, "live 0->2: no restart notice queued");
 
-        // Transition 2 -> 3 (High): sun shadow + static casters stay ON, blob shadow removed, real player casters ON
+        // Post-toggle actor registered at level 2 must get simple blob shadow and 0 real casters
+        var postAt2 = SpawnTestActor(field, "PostToggleAt2", "PC");
+        Check(HasBlob(postAt2.Owner), "post-toggle actor at 2: has BlobShadow");
+        Check(CountActiveCasters(postAt2.Model) == 0, $"post-toggle actor at 2: active casters={CountActiveCasters(postAt2.Model)}");
+
+        // Transition 2 -> 3 (High): sun shadow + static/prop casters stay ON, blob shadows removed, real player/NPC/post-actor casters ON
         sw.Restart();
         page.State.ShadowLevel = 3;
         page.Save();
         double ms2to3 = sw.Elapsed.TotalMilliseconds;
         liveCastersAt3 = field.VisibleStaticShadowCasters;
+        livePropCastersAt3 = CountActiveCasters(propsRoot);
         livePlayerCastMeshesAt3 = CountActiveCasters(player.Visual);
-        GD.Print($"shadow option: live 2 -> 3 took {ms2to3:F2} ms (static casters {liveCastersAt3}, player casters {livePlayerCastMeshesAt3})");
+        liveNpcCastersAt3 = CountNpcCasters(npcsRoot);
+        GD.Print($"shadow option: live 2 -> 3 took {ms2to3:F2} ms (static {liveCastersAt3}, props {livePropCastersAt3}, player {livePlayerCastMeshesAt3}, npcs {liveNpcCastersAt3})");
         Check(FieldShadows.Level == 3 && FieldShadows.MapObjects, $"live 2->3: Level={FieldShadows.Level}, MapObjects={FieldShadows.MapObjects}");
         Check(field.SunShadowEnabled, $"live 2->3: SunShadowEnabled={field.SunShadowEnabled}");
         Check(liveCastersAt3 > 0, $"live 2->3: VisibleStaticShadowCasters={liveCastersAt3}");
+        Check(livePropCastersAt3 == propCastersAt2, $"live 2->3: prop active casters={livePropCastersAt3} (want {propCastersAt2})");
         Check(!player.HasSimpleShadow, $"live 2->3: player HasSimpleShadow={player.HasSimpleShadow}");
         Check(livePlayerCastMeshesAt3 > 0, $"live 2->3: player active casters={livePlayerCastMeshesAt3}");
+        Check(CountBlobShadows(npcsRoot) == 0, $"live 2->3: npc blobs={CountBlobShadows(npcsRoot)}");
+        Check(liveNpcCastersAt3 > 0, $"live 2->3: npc active casters={liveNpcCastersAt3}");
+        Check(!HasBlob(postAt2.Owner), "live 2->3: postAt2 blob removed");
+        Check(CountActiveCasters(postAt2.Model) == 1, $"live 2->3: postAt2 active casters={CountActiveCasters(postAt2.Model)}");
         Check(MessageBoxQueue.IsIdle, "live 2->3: no restart notice queued");
 
-        // Transition 3 -> 0 (Off): sun shadow OFF, static casters hidden, blob shadow OFF, real player casters OFF
+        // Post-toggle actor registered at level 3 must get real caster and no blob shadow
+        var postAt3 = SpawnTestActor(field, "PostToggleAt3", "PC");
+        Check(!HasBlob(postAt3.Owner), "post-toggle actor at 3: no BlobShadow");
+        Check(CountActiveCasters(postAt3.Model) == 1, $"post-toggle actor at 3: active casters={CountActiveCasters(postAt3.Model)}");
+
+        // Transition 3 -> 2 (High -> Medium): real character/NPC casters OFF, blob shadows back ON, map objects/props stay ON
+        sw.Restart();
+        page.State.ShadowLevel = 2;
+        page.Save();
+        double ms3to2 = sw.Elapsed.TotalMilliseconds;
+        GD.Print($"shadow option: live 3 -> 2 took {ms3to2:F2} ms");
+        Check(FieldShadows.Level == 2 && FieldShadows.MapObjects, $"live 3->2: Level={FieldShadows.Level}, MapObjects={FieldShadows.MapObjects}");
+        Check(field.SunShadowEnabled && field.VisibleStaticShadowCasters == liveCastersAt3,
+              $"live 3->2: SunShadowEnabled={field.SunShadowEnabled}, static casters={field.VisibleStaticShadowCasters}");
+        Check(CountActiveCasters(propsRoot) == livePropCastersAt3, $"live 3->2: prop active casters={CountActiveCasters(propsRoot)}");
+        Check(player.HasSimpleShadow && CountActiveCasters(player.Visual) == 0,
+              $"live 3->2: player HasSimpleShadow={player.HasSimpleShadow}, casters={CountActiveCasters(player.Visual)}");
+        Check(CountBlobShadows(npcsRoot) == npcBlobsAt2 && CountNpcCasters(npcsRoot) == 0,
+              $"live 3->2: npc blobs={CountBlobShadows(npcsRoot)} (want {npcBlobsAt2}), casters={CountNpcCasters(npcsRoot)}");
+        Check(HasBlob(postAt3.Owner) && CountActiveCasters(postAt3.Model) == 0,
+              $"live 3->2: postAt3 blob restored and casters={CountActiveCasters(postAt3.Model)}");
+
+        // Transition 2 -> 0 (Medium -> Off): sun shadow OFF, static/prop casters OFF, all blobs OFF
         sw.Restart();
         page.State.ShadowLevel = 0;
         page.Save();
-        double ms3to0 = sw.Elapsed.TotalMilliseconds;
-        GD.Print($"shadow option: live 3 -> 0 took {ms3to0:F2} ms");
-        Check(FieldShadows.Level == 0 && !FieldShadows.MapObjects, $"live 3->0: Level={FieldShadows.Level}");
-        Check(!field.SunShadowEnabled, $"live 3->0: SunShadowEnabled={field.SunShadowEnabled}");
-        Check(field.VisibleStaticShadowCasters == 0, $"live 3->0: VisibleStaticShadowCasters={field.VisibleStaticShadowCasters}");
-        Check(!player.HasSimpleShadow, $"live 3->0: player HasSimpleShadow={player.HasSimpleShadow}");
-        Check(CountActiveCasters(player.Visual) == 0, $"live 3->0: player active casters={CountActiveCasters(player.Visual)}");
-        Check(MessageBoxQueue.IsIdle, "live 3->0: no restart notice queued");
+        double ms2to0 = sw.Elapsed.TotalMilliseconds;
+        GD.Print($"shadow option: live 2 -> 0 took {ms2to0:F2} ms");
+        Check(FieldShadows.Level == 0 && !FieldShadows.MapObjects, $"live 2->0: Level={FieldShadows.Level}");
+        Check(!field.SunShadowEnabled, $"live 2->0: SunShadowEnabled={field.SunShadowEnabled}");
+        Check(field.VisibleStaticShadowCasters == 0, $"live 2->0: VisibleStaticShadowCasters={field.VisibleStaticShadowCasters}");
+        Check(CountActiveCasters(propsRoot) == 0, $"live 2->0: prop active casters={CountActiveCasters(propsRoot)}");
+        Check(!player.HasSimpleShadow && CountActiveCasters(player.Visual) == 0,
+              $"live 2->0: player HasSimpleShadow={player.HasSimpleShadow}, casters={CountActiveCasters(player.Visual)}");
+        Check(CountBlobShadows(npcsRoot) == 0 && CountNpcCasters(npcsRoot) == 0,
+              $"live 2->0: npc blobs={CountBlobShadows(npcsRoot)}, casters={CountNpcCasters(npcsRoot)}");
+        Check(!HasBlob(postAt3.Owner) && CountActiveCasters(postAt3.Model) == 0,
+              "live 2->0: postAt3 blob and casters off");
+        Check(MessageBoxQueue.IsIdle, "live 2->0: no restart notice queued");
 
         // Transition 0 -> 3 (Off -> High directly): restores exact caster counts
         sw.Restart();
@@ -174,8 +262,20 @@ public partial class ShadowOptionCheck : Node
         GD.Print($"shadow option: live 0 -> 3 took {ms0to3:F2} ms");
         Check(field.SunShadowEnabled && field.VisibleStaticShadowCasters == liveCastersAt3,
               $"live 0->3: SunShadowEnabled={field.SunShadowEnabled}, static casters={field.VisibleStaticShadowCasters} (want {liveCastersAt3})");
+        Check(CountActiveCasters(propsRoot) == livePropCastersAt3,
+              $"live 0->3: prop casters={CountActiveCasters(propsRoot)} (want {livePropCastersAt3})");
         Check(!player.HasSimpleShadow && CountActiveCasters(player.Visual) == livePlayerCastMeshesAt3,
               $"live 0->3: HasSimpleShadow={player.HasSimpleShadow}, player casters={CountActiveCasters(player.Visual)} (want {livePlayerCastMeshesAt3})");
+        Check(CountBlobShadows(npcsRoot) == 0 && CountNpcCasters(npcsRoot) == liveNpcCastersAt3,
+              $"live 0->3: npc blobs={CountBlobShadows(npcsRoot)}, npc casters={CountNpcCasters(npcsRoot)} (want {liveNpcCastersAt3})");
+
+        // Transition 3 -> 0 -> 3 also clean (no-op re-apply at 3 keeps counts intact)
+        field.ApplyShadowLevel(3);
+        Check(field.VisibleStaticShadowCasters == liveCastersAt3 && CountActiveCasters(player.Visual) == livePlayerCastMeshesAt3,
+              "no-op ApplyShadowLevel(3): preserves exact shadow state");
+
+        field.RemoveChild(postAt2.Owner); postAt2.Owner.QueueFree();
+        field.RemoveChild(postAt3.Owner); postAt3.Owner.QueueFree();
 
         // Changing AA and VSync applies live and queues NO restart notice
         page.State.MultisamplingIndex = 2;
@@ -192,11 +292,18 @@ public partial class ShadowOptionCheck : Node
         var player = FindPlayer(field);
         Check(player != null, "reload: player spawned");
         if (player == null) return;
+        var propsRoot = field.GetNodeOrNull<Node3D>("FieldContents/AnimatedProps");
+        var npcsRoot = field.GetNodeOrNull<Node3D>("FieldContents/Characters");
         int reloadCasters = field.VisibleStaticShadowCasters;
+        int reloadPropCasters = CountActiveCasters(propsRoot);
         int reloadPlayerCasters = CountActiveCasters(player.Visual);
+        int reloadNpcCasters = CountNpcCasters(npcsRoot);
         Check(FieldShadows.Level == 3 && field.SunShadowEnabled, $"reload at 3: Level={FieldShadows.Level}, SunShadowEnabled={field.SunShadowEnabled}");
         Check(reloadCasters == liveCastersAt3, $"reload parity: static casters={reloadCasters} vs live={liveCastersAt3}");
+        Check(reloadPropCasters == livePropCastersAt3, $"reload parity: prop casters={reloadPropCasters} vs live={livePropCastersAt3}");
         Check(!player.HasSimpleShadow, $"reload parity: player HasSimpleShadow={player.HasSimpleShadow}");
         Check(reloadPlayerCasters == livePlayerCastMeshesAt3, $"reload parity: player casters={reloadPlayerCasters} vs live={livePlayerCastMeshesAt3}");
+        Check(CountBlobShadows(npcsRoot) == 0 && reloadNpcCasters == liveNpcCastersAt3,
+              $"reload parity: npc blobs={CountBlobShadows(npcsRoot)}, npc casters={reloadNpcCasters} vs live={liveNpcCastersAt3}");
     }
 }

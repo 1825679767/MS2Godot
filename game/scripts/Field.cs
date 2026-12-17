@@ -891,7 +891,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     /// on the next frame).</summary>
     public override void _ExitTree()
     {
-        if (Active == this) { Active = null; Net.CameraShakes.Effects.Clear(); }   // CameraMgr::FUN_140aead90 (camera.cpp:853-866)
+        if (Active == this) { Active = null; FieldShadows.Clear(); Net.CameraShakes.Effects.Clear(); }   // CameraMgr::FUN_140aead90 (camera.cpp:853-866)
         TriggerCamera?.StopEffects();   // FUN_140aead90's FUN_140af1a90 (:866): a running camera path lets go of this field's model
         if (TriggerCamera != null && Net.CameraShakes.Effects.Emptied?.Target == TriggerCamera) Net.CameraShakes.Effects.Emptied = null;
         Breakables?.Detach();
@@ -1549,9 +1549,16 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         if (sunLight != null && IsInstanceValid(sunLight))
         {
             sunLight.DirectionalShadowMaxDistance = Ms2.Formats.Options.ViewDistanceOptions.ScaleShadowDistance(4000f, Settings.ViewDistance);
-            sunFitFov = -1f;   // force FitSunBlur recalculation for new shadow distance
-            FitSunBlur();
+            rtShadow?.SetFar(sunLight.DirectionalShadowMaxDistance);
+            RefitSunBlur();
         }
+    }
+
+    /// <summary>Forces FitSunBlur to recompute blur scaling for the current sun shadow state.</summary>
+    internal void RefitSunBlur()
+    {
+        sunFitFov = -1f;
+        FitSunBlur();
     }
 
     bool sunCasts, hasRtCasters;
@@ -1586,7 +1593,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     public double ApplyShadowLevel(int shadowLevel)
     {
         var sw = System.Diagnostics.Stopwatch.StartNew();
-        FieldShadows.ApplyLevel(packs, shadowLevel);
+        if (!FieldShadows.ApplyLevel(packs, shadowLevel)) return sw.Elapsed.TotalMilliseconds;
         bool mapObjects = FieldShadows.MapObjects;
         int built = 0;
         if (mapObjects && deferredShadowGroups is { Count: > 0 } && staticShadowNodes != null)
@@ -1605,7 +1612,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         {
             sunLight.ShadowEnabled = wantSunShadow;
             RenderingServer.GlobalShaderParameterSet("ms2_sun_shadow", wantSunShadow ? 1f : 0f);
-            if (wantSunShadow) { sunFitFov = -1f; FitSunBlur(); }
+            if (wantSunShadow) RefitSunBlur();
         }
         rtShadow?.SetEnabled(wantSunShadow);
         if (mapObjects && lampGrid != null && !hasRtCasters && Settings.LampShadows > 0 && lampShadows == null)
