@@ -76,6 +76,19 @@ public class GuideHookTests
         Assert.That(g.CheckTrigger(GuideTrigger.DarkTombStone, 0, 0), Is.True);
     }
 
+    /// <summary>MyPC::vfunc_102 (mypc.cpp:1206): every cast that reaches the send posts NotifyUseSKill, whose handler
+    /// (CGuideManager::OnUseSkill, guideentity_1b.cpp:1064) adds the guide's UseSkill trigger for the skill id.</summary>
+    [Test]
+    public void ACastRaisesTheUseSkillTrigger()
+    {
+        var w = new World();
+        var g = Make(w);
+        Ms2.Ui.Skills.SkillCast.NotifyUse(g, 10200001);
+        Assert.That(g.CheckTrigger(GuideTrigger.UseSkill, 10200001, null), Is.True);
+        Assert.That(g.CheckTrigger(GuideTrigger.UseSkill, 10200002, null), Is.False);
+        Assert.DoesNotThrow(() => Ms2.Ui.Skills.SkillCast.NotifyUse(null, 10200001), "no guide loaded");
+    }
+
     [Test]
     public void NoTriggerWhileACutScenePlays()
     {

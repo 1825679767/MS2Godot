@@ -386,10 +386,11 @@ public partial class HudScene
     /// motion on the own body, the cast's cooldown (FUN_141525ff0) and the charge use (OnRechargeSkillUsed), then the motion
     /// effect.
     /// The pet bag lookup of a storage item record (:1172-1174, m_bStorageItem) is <see cref="ItemSkillBind.Find"/>.
-    /// STILL-OPEN, not fired here: NotifyUseSKill (:1206); CDPSMeterSystem::AddSkillUse (:1210) is the developer-only log (only the GfxDebug.m2d DPS dialog
-    /// starts it), nothing to port; a level with a sequence while riding, and a level without one's
-    /// ridee FUN_141706650 / FUN_141524a80 (:1220-1224); its StateSkill::FireFirstAttack (:1225) is
-    /// <see cref="FireOwnAttack"/>.
+    /// NotifyUseSKill (:1206) is <see cref="SkillCast.NotifyUse"/> (the guide's UseSkill trigger). CDPSMeterSystem::AddSkillUse
+    /// (:1210) is the developer-only log (only the GfxDebug.m2d DPS dialog starts it), nothing to port. A level with a sequence
+    /// plays it on the ridee while riding (PCBase::vfunc_59, <see cref="Player.PlaySkillSequence"/>); a level without one forces
+    /// the ridee's or the PC's sync (Ridee::FUN_141706650 / MyPC::FUN_141524a80 (true), :1220-1224, <see cref="Player.ForceSyncStep"/>);
+    /// its StateSkill::FireFirstAttack (:1225) is <see cref="FireOwnAttack"/>.
     /// <paramref name="key"/>: the key id of the press (kReq.m_n34, mypc.cpp:1690-1729), 0 for a clicked slot without a key;
     /// the record keeps it (m_nA4, skillrecord.cpp:192) for the charging skill's release (<see cref="TickOwnSync"/>).
     /// </summary>
@@ -1358,6 +1359,7 @@ public partial class HudScene
         bool sent = !waterHeld && !stateRefused && !glideHeld && (live?.SendCast(r, hudModel.IsFeatureEnabled(174)) ?? false);
         // FUN_1417ebc00 after the send (stateskill.cpp:2114-2119): the held item's main type 4 skill clears m_n1050
         if (sent) live.HeldItem.CastSent(r.Skill.MainType, (int)r.Skill.Id, HeldObjectSkill(live));
+        SkillCast.NotifyUse(Ms2.Ui.Guide.GuideManager.Current, r.Skill.Id);
         SkillCast.Casted(castWorld, r);
         SampleAbilityRate();   // FUN_141766cc0 (skillslot.cpp:2350): DAT_143aea120, before the cooldown starts (mypc.cpp:2627)
         float delay = 0f;
@@ -1420,7 +1422,7 @@ public partial class HudScene
     /// enters StateEmotion on the body (<see cref="Player.EnterEmotion"/>) and sends Emote mode 2; it returns 0, so neither the
     /// skill state nor a first attack starts (:1207-1227). FUN_141766cc0's reuse record, FUN_141767990, the cast's cooldown when
     /// it was handled (*pResult, FUN_141525ff0, :1230-1231) and the charge use (:1232-1233) follow as for any cast.
-    /// Main type 0xf (the couple emotion) is <see cref="UseOwnCouple"/>. STILL-OPEN: NotifyUseSKill (:1206).
+    /// Main type 0xf (the couple emotion) is <see cref="UseOwnCouple"/>. NotifyUseSKill (:1206) is <see cref="SkillCast.NotifyUse"/>.
     /// </summary>
     bool UseOwnEmotion(Player me, Net.LiveSession live, CastRecord r, uint now)
     {
@@ -1433,6 +1435,7 @@ public partial class HudScene
             if (live != null) sent = live.SendEmote(o.Send);
             else GD.Print($"cast: emotion {r.Skill.Id} \"{o.Send.Param}\" not sent (offline)");
         }
+        SkillCast.NotifyUse(Ms2.Ui.Guide.GuideManager.Current, r.Skill.Id);
         SkillCast.Casted(castWorld, r);
         SampleAbilityRate();
         CompactUsed(r);

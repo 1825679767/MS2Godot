@@ -887,6 +887,11 @@ public static class SkillCast
     public static bool QueuedReady(SkillCooltimes c, CastRecord queued, uint now) =>
         c.CanUseRechargeSkill(queued.Skill, now) || SkillCooltimes.NearlyZero(c.Remain(queued.Skill.Id, false, now));
 
+    /// <summary>MyPC::vfunc_102 (mypc.cpp:1206-1207), after StateSkill::FUN_1417ea570 for every record that gets there (emotions
+    /// too): NotifySystem::Post (unit_140da50e0_observermanagers.cpp:197) hands NotifyUseSKill(id, level) to its one handler,
+    /// CGuideManager::OnUseSkill @0x14138ebd0 (guideentity_1b.cpp:1064), the guide's UseSkill trigger (the level is unused).</summary>
+    public static void NotifyUse(Ms2.Ui.Guide.GuideManager guide, uint skillId) => guide?.OnUseSkill((int)skillId);
+
     /// <summary>CSkillSystem::FUN_141766cc0 (skillslot.cpp:2343), after a cast: a skill without a sequence records the game time
     /// (as a float) and its id for the cast reuse check.</summary>
     public static void Casted(CastWorld c, CastRecord r)
