@@ -98,6 +98,29 @@ public class CharacterInfoTests {
         Assert.That((me.State, me.SeenDying), Is.EqualTo((0xc, false)), "user state 12 enters the death state before vfunc_137");
     }
 
+    [Test] public void TheOwnDyingRaisesThePvpSlowMotionHookOncePerDying() {
+        // PC::vfunc_137 (pc.cpp:4595-4606): the dying (not in the death state, no health) starts the PvP slow motion for the
+        // own pc as for any pc; user state 12 enters the death state first (scenestategame.cpp:5765-5768), so no dying runs
+        FieldAddUser Add(long hp) { var u = new FieldAddUser { ObjectId = 9, User = new UserBlock { Name = "a" } }; u.Stats[0].Health = 500; u.Stats[2].Health = hp; return u; }
+        var me = new MyCharacter();
+        int dying = 0; me.Dying = () => dying++;
+        me.Apply(Add(480));
+        me.Apply(new PlayerStat(9, new Dictionary<byte, long[]> { [PlayerStat.Health] = new long[] { 500, 400, 0 } }));
+        me.Die(8);
+        Assert.That(dying, Is.Zero, "another object");
+        me.Die(9);
+        Assert.That(dying, Is.EqualTo(1), "the dying");
+        me.Die(9);
+        Assert.That(dying, Is.EqualTo(1), "already in the death state: vfunc_137 does nothing");
+
+        me.Apply(Add(480));
+        me.Die(9);
+        Assert.That(dying, Is.EqualTo(1), "health left: no dying");
+        me.Apply(new PlayerStat(9, new Dictionary<byte, long[]> { [PlayerStat.Health] = new long[] { 500, 400, 0 } }));
+        me.ApplyUserState(9, 12);
+        Assert.That(dying, Is.EqualTo(1), "user state 12: the death state is entered before vfunc_137");
+    }
+
     [Test] public void TheDeadStateIsTheOwnPlayersPackets() {
         Assert.That(DeadUser.Read(R(w => { w.WriteInt(9); w.WriteByte(1); w.WriteByte(7); })), Is.EqualTo(new DeadUser(9, true)), "trailing bytes ignored");
         Assert.That(Revival.Read(R(w => { w.WriteInt(9); w.WriteByte(2); })), Is.EqualTo(new Revival(9, 2)));

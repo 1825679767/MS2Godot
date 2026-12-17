@@ -1906,7 +1906,7 @@ public sealed partial class RemoteLayer : Node3D
     static void PcDied(Remote r)
     {
         r.Death.Died();
-        LiveSession.Instance?.RemotePcDied(r.Pvp);
+        LiveSession.Instance?.PcDied(r.Pvp);
     }
 
     void Drain(int budget = 200)

@@ -305,6 +305,7 @@ public partial class LiveSession : Node
         Me.StateEntered += EnterOwnStateExit;   // a server state the body has no move state for runs the client's own exit
         // PCBase::vfunc_59 (pcbase.cpp:1107-1110): a riding pc hands every state to its ridee and stays in StateRide
         Me.RidesRidee = () => player != null && IsInstanceValid(player) && player.Mount != null;
+        Me.Dying = () => PcDied(OwnPvp);   // PC::vfunc_137's PvP slow motion for the own pc (pc.cpp:4601-4605)
         ownStateExit.TalkUp = OwnTalkUp;
         ownStateExit.OwnBalloonActive = OwnBalloonActive;
     }

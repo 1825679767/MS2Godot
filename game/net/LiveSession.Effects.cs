@@ -44,9 +44,9 @@ public partial class LiveSession
         try { return FieldContents.Constants(PackSet.Shared(Settings.DataDir)); } catch { return null; }
     }
 
-    /// <summary>PC::vfunc_137's PvP slow motion for another PC that ran the dying (<see cref="TimeScaleRamp.PcDied"/>), with
-    /// the TimeScalePCScale / TimeScalePCDuration constants.</summary>
-    internal void RemotePcDied(Ms2.Ui.Skills.PvpInfo pvp)
+    /// <summary>PC::vfunc_137's PvP slow motion for a PC that ran the dying, the own one or another
+    /// (<see cref="TimeScaleRamp.PcDied"/>), with the TimeScalePCScale / TimeScalePCDuration constants.</summary>
+    internal void PcDied(Ms2.Ui.Skills.PvpInfo pvp)
     {
         if (!(pvp.IsMode1 || pvp.IsMode10)) return;
         var c = Constants();
