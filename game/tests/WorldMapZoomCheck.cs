@@ -286,8 +286,9 @@ public partial class WorldMapZoomDriver : Node
                 openX = Zoom.X; openY = Zoom.Y;
                 if (FieldHit() is not { } openFieldHit) { Finish(false, $"no hit area for field {field}"); return; }
                 openHit = Bounds(openFieldHit);
-                // the instant steps first (the reopen's view takes the controller's setting too); the glide stages turn it on
-                map.ZoomGlide = false;
+                // the instant steps first; the glide stages turn it on. The option is set as the player sets it: each open
+                // reads Settings.WorldMapZoomGlide again, so the reopen stage steps on the setting the test left
+                Settings.WorldMapZoomGlide = map.ZoomGlide = false;
                 CheckView("open");
                 GD.Print($"world map zoom: open on field {field} at {openX},{openY}");
                 zoomShadowCreated0 = GlyphShadow.Created;
@@ -327,7 +328,7 @@ public partial class WorldMapZoomDriver : Node
                     if (shapedIn > 200) bad.Add($"return zoom sweep ran TextServer shaping {shapedIn} times instead of hitting SharedText");
                     sweepLayouts = labelLayouts;
                 }
-                map.ZoomGlide = true;
+                Settings.WorldMapZoomGlide = map.ZoomGlide = true;
                 // the glide stages check after each sync that nothing was left out (the hold's frames skip the check)
                 View.Checks = true;
                 checkDiffs0 = As3View.CheckDiffs;
@@ -446,7 +447,7 @@ public partial class WorldMapZoomDriver : Node
                         break;
                 }
                 View.Checks = As3View.SyncCheck;
-                map.ZoomGlide = false;
+                Settings.WorldMapZoomGlide = map.ZoomGlide = false;
                 Zoom.StepTo(WorldMapZoom.Steps / 2, 900, 600);
                 if (map.LocateButton is not { } button) { Finish(false, "no locate button"); return; }
                 var r = button.GetBounds(null);
