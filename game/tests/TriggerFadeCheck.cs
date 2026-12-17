@@ -327,6 +327,7 @@ public partial class TriggerFadeCheck : Node
     {
         if (frame < 0) return;
         frame = -1000;
+        if (fader != null && GodotObject.IsInstanceValid(fader) && !fader.IsInsideTree()) { fader.Free(); fader = null; }
         GD.Print($"trigger fade check: {(fails.Count == 0 ? "OK" : "FAIL\n  " + string.Join("\n  ", fails))}");
         GetTree().Quit(fails.Count == 0 ? 0 : 1);
     }
