@@ -250,14 +250,13 @@ public sealed partial class NpcEmoticons : CanvasLayer
         }
         catch (Exception e) { GD.PushWarning("emoticon movie: " + e.Message); controller = null; movie = null; }
         if (controller == null) return;
-        var community = GameOptions.Current.CommunityOption;
         balloons = new ChatBalloonController
         {
             Duration = constants.Int("ChatBalloonDuration", 5000),
             VisibleDistance = constants.Float("ChatBalloonDistance", 2000),
             DefaultImage = tables.CommonResource("DEFAULT_PROFILE_IMAGE_PATH"),
-            DisplayMyBalloon = () => community.DisplayMyChatBalloon,
-            DisplayOtherBalloon = () => community.DisplayOtherChatBalloon,
+            DisplayMyBalloon = () => GameOptions.Current.CommunityOption.DisplayMyChatBalloon,
+            DisplayOtherBalloon = () => GameOptions.Current.CommunityOption.DisplayOtherChatBalloon,
             ProgressiveLoading = ProgressiveLoading.Value,
             // uichatballoon.cpp:200: shown in the field scene (0x620001d) and the cut scene sub scenes (FUN_1422b9ea0)
             SceneShowsBalloons = () => !MovieLayerHost.Layers.InTalk,

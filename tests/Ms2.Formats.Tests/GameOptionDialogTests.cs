@@ -1433,6 +1433,19 @@ public class GameOptionDialogTests
             "Voice change genuinely needs a restart and must keep its restart notice");
     }
 
+    /// <summary>CommunityOptionPage.Save replaces Host.Options.CommunityOption with a new clone, so NpcEmoticons must
+    /// read GameOptions.Current.CommunityOption dynamically inside DisplayMyBalloon / DisplayOtherBalloon instead of
+    /// capturing the old CommunityOption reference at field load.</summary>
+    [Test]
+    public void NpcEmoticonsReadsCommunityChatBalloonOptionsLive()
+    {
+        string src = FieldLightShaderMirrorTests.Flat(FieldLightShaderMirrorTests.GameFile("scripts", "world", "NpcEmoticons.cs"));
+        Assert.That(src, Does.Contain("DisplayMyBalloon = () => GameOptions.Current.CommunityOption.DisplayMyChatBalloon,"),
+            "DisplayMyBalloon must read GameOptions.Current.CommunityOption live");
+        Assert.That(src, Does.Contain("DisplayOtherBalloon = () => GameOptions.Current.CommunityOption.DisplayOtherChatBalloon,"),
+            "DisplayOtherBalloon must read GameOptions.Current.CommunityOption live");
+    }
+
     [Test]
     public void CloseAsksWhenAPageChanged()
     {
