@@ -203,10 +203,19 @@ public static class FieldShadows
     }
 
     /// <summary>A node at or above <paramref name="n"/> had <see cref="SetShadowEnabled"/>(false).</summary>
-    static bool ShadowDisabledAbove(Node n)
+    internal static bool ShadowDisabledAbove(Node n)
     {
         for (; n != null; n = n.GetParent())
             if (n.HasMeta(ShadowOffMeta)) return true;
+        return false;
+    }
+
+    /// <summary>A model at or above <paramref name="n"/> had its casters cleared (<see cref="ModelCasters"/> below the level,
+    /// <see cref="CastersOff"/>).</summary>
+    internal static bool CastersClearedAbove(Node n)
+    {
+        for (; n != null; n = n.GetParent())
+            if (n.HasMeta(CastersOffMeta)) return true;
         return false;
     }
 
@@ -308,7 +317,7 @@ public static class FieldShadows
 
     /// <summary>Below the level the client clears the model's shadow casters (SetShadowCaster @0x141567330,
     /// unit_141567000.cpp:184-224): nothing of it goes into the shadow, and what it draws stays as drawn. A shadow-only twin
-    /// (ModelBuilder.Attached's "_shadow" mesh of a blended mesh, NodeFade's fade twin) draws nothing but its shadow, so it is
+    /// (ModelBuilder.Attached's "_shadow" mesh of a blended mesh) draws nothing but its shadow, so it is
     /// hidden: with its cast set Off it was drawn in colour with its caster material, the opaque form of the mesh's own
     /// texture (a face item's default face drawn under the face layer: eyes and brows of another face over the shown one).
     /// Original cast settings are recorded in metadata so raising the shadow level live restores them without enabling

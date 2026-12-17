@@ -11,8 +11,13 @@ namespace Ms2Godot.Tests;
 /// Headless check (res://tests/node_fade.tscn, no game data): SetNodeAlpha on a built character (NodeFade) and the own
 /// player's invincible blink driving it (LiveSession's combat effects tick, PC::FUN_1416615f0 pc.cpp:2612).
 /// - ModelBuilder.Attached marks the character meshes without an alpha controller with their blended form;
-/// - a factor below 1 swaps an opaque mesh to the blended form (a material override) with a shadow-only twin in its place
-///   and sets the node_alpha instance uniform; a blended mesh keeps its material and takes the factor;
+/// - a factor below 1 swaps an opaque mesh to the blended form (a material override) and sets the node_alpha instance
+///   uniform; a blended mesh keeps its material and takes the factor;
+/// - the faded tree casts no shadow (SetNodeAlpha's blended root, which ShadowCullingProcess::Process skips with everything
+///   under it, unit_141753550.cpp:114-118): the meshes cast nothing and the blended mesh's shadow-only twin is hidden, no node
+///   is added, and the restore gives the casts back; an owner's shadow disabled during the fade keeps them until it is
+///   enabled again, one enabled during the fade gives none back before the restore, and a model whose casters were cleared
+///   during the fade gets none back (FieldShadows);
 /// - the meshes draw in their shaders' form that declares no instance uniform until a fade (the opaque mesh's swapped form,
 ///   the blended mesh's own material copied) puts them in the INSTANCE_PARAMS form; the alpha-controller mesh is built in it;
 /// - the instance forms of the built meshes' forms are warmed (ModelBuilder.WarmInstanceForms, as the load does): no fade,
@@ -123,6 +128,60 @@ public partial class NodeFadeCheck : Node
         }
     }
 
+    /// <summary>The faded tree casts nothing, and the restore gives the casts back or leaves them to FieldShadows.</summary>
+    void FadeCasts(ModelBuilder mb)
+    {
+        var cast = Quad("cast"); cast.AlphaFlags = 0xED;   // blended, material alpha 1: the shadow culling keeps it, a twin casts
+        var md = new ModelData { RootLocal = Xform.Identity };
+        md.Meshes.AddRange(new[] { cast, Quad("opaque") });
+        var root = mb.Build(md, "caster");
+        AddChild(root);
+        var skel = root.GetNode("Model/" + ModelBuilder.SkeletonName);
+        var o = skel.GetNode<MeshInstance3D>("opaque");
+        var c = skel.GetNode<MeshInstance3D>("cast");
+        var twin = c.GetNodeOrNull<MeshInstance3D>("cast_shadow");
+        var oCast = o.CastShadow;
+        var cCast = c.CastShadow;
+        Check(oCast != GeometryInstance3D.ShadowCastingSetting.Off && twin is { Visible: true, CastShadow: GeometryInstance3D.ShadowCastingSetting.ShadowsOnly },
+            "the caster model has no casting opaque mesh or no shown shadow-only twin");
+        if (twin == null) { RemoveChild(root); root.Free(); return; }
+        int kids = c.GetChildCount();
+        bool None() => o.CastShadow == GeometryInstance3D.ShadowCastingSetting.Off && c.CastShadow == GeometryInstance3D.ShadowCastingSetting.Off && !twin.Visible;
+        bool Back() => o.CastShadow == oCast && c.CastShadow == cCast && twin.Visible && twin.CastShadow == GeometryInstance3D.ShadowCastingSetting.ShadowsOnly;
+        string State() => $"opaque {o.CastShadow}, blended {c.CastShadow}, twin {(twin.Visible ? "shown" : "hidden")}";
+
+        NodeFade.Set(root, 0.5f, false);
+        Check(None() && c.GetChildCount() == kids && o.GetChildCount() == 0, $"the faded model casts or got a node: {State()}");
+        NodeFade.Set(root, 0.7f, false);
+        Check(None(), $"the fade's next factor gave a cast back: {State()}");
+        NodeFade.Set(root, 1f, true);
+        Check(Back(), $"the restore did not give the casts back: {State()}");
+
+        // the owner's shadow disabled during the fade: the restore keeps the casts for SetShadowEnabled(true)
+        NodeFade.Set(root, 0.5f, false);
+        FieldShadows.SetShadowEnabled(root, false);
+        NodeFade.Set(root, 1f, true);
+        Check(None() && o.HasMeta(FieldShadows.HeldCastMeta), $"the restore under a disabled shadow gave a cast back or kept none: {State()}");
+        FieldShadows.SetShadowEnabled(root, true);
+        Check(Back(), $"the shadow enabled after the fade did not give the casts back: {State()}");
+
+        // disabled before the fade and enabled during it: nothing comes back until the restore
+        FieldShadows.SetShadowEnabled(root, false);
+        NodeFade.Set(root, 0.5f, false);
+        FieldShadows.SetShadowEnabled(root, true);
+        Check(None(), $"the shadow enabled during the fade gave a cast back: {State()}");
+        NodeFade.Set(root, 1f, true);
+        Check(Back(), $"the restore after the shadow came back did not give the casts back: {State()}");
+
+        // the casters cleared during the fade: the restore gives none back
+        NodeFade.Set(root, 0.5f, false);
+        FieldShadows.CastersOff(root);
+        NodeFade.Set(root, 1f, true);
+        Check(None(), $"the restore gave a cast back to a model whose casters were cleared: {State()}");
+        RemoveChild(root);
+        root.Free();
+    }
+
     public override void _Ready()
     {
         var mb = new ModelBuilder(null, null);
@@ -185,14 +244,12 @@ public partial class NodeFadeCheck : Node
         Check(b.MaterialOverride == null, "the blended mesh got an override");
         Check(b.GetSurfaceOverrideMaterial(0) is ShaderMaterial bs && bs != bMat && bs.Shader == ModelBuilder.InstanceForm(bMat.Shader),
             "the faded blended mesh does not draw a copy of its material in the instance form");
-        var twin = o.GetNodeOrNull<MeshInstance3D>("node_fade_shadow");
-        Check(twin != null && twin.CastShadow == GeometryInstance3D.ShadowCastingSetting.ShadowsOnly && twin.MaterialOverride == oMat && twin.Mesh == o.Mesh
-              && o.CastShadow == GeometryInstance3D.ShadowCastingSetting.Off, "no opaque shadow twin of the faded mesh");
+        Check(o.CastShadow == GeometryInstance3D.ShadowCastingSetting.Off && o.GetChildCount() == 0, $"the faded opaque mesh casts ({o.CastShadow}) or got {o.GetChildCount()} child(ren)");
         Check(Param(h) == 1f && h.MaterialOverride == null, "the hidden mesh was faded without force");
         Check(Param(u) == 0.5f, $"the shown mesh under a hidden node has node_alpha {Param(u)}, want 0.5 (its children are walked)");
         Check(Param(bm) == 0f, $"the material-less mesh has node_alpha {Param(bm)}, want 0 (the root's -1 times 0.5)");
         NodeFade.Set(root, 0.9f, false);
-        Check(Param(o) == 0.9f && o.GetChildCount() == 1, "a second factor made another override or twin");
+        Check(Param(o) == 0.9f && o.GetChildCount() == 0 && o.CastShadow == GeometryInstance3D.ShadowCastingSetting.Off, "a second factor added a node or gave the cast back");
         Check(ModelBuilder.UseInstanceParamsCalls - calls == fadeCalls, $"the fade's next frame made {ModelBuilder.UseInstanceParamsCalls - calls - fadeCalls} more UseInstanceParams calls, want 0 (once when a fade starts)");
 
         NodeFade.Set(root, 0.5f, true);
@@ -200,7 +257,7 @@ public partial class NodeFadeCheck : Node
         NodeFade.Set(root, 1f, true);
         Check(o.MaterialOverride == null && h.MaterialOverride == null && Param(o) == 1f && Param(b) == 1f && Param(h) == 1f && Param(bm) == 1f && Param(u) == 1f,
             "1 forced did not restore every mesh");
-        Check(o.CastShadow == oCast && o.GetNodeOrNull("node_fade_shadow") == null, "the shadow twin outlived the restore");
+        Check(o.CastShadow == oCast && o.GetChildCount() == 0, $"the restore gave the opaque mesh {o.CastShadow}, not its cast {oCast}");
         // an instance value set while the swapped form's override is on (a chaos layer going on mid-fade, ChaosLayers.Apply)
         // is still declared by the material that draws once the restore drops the override
         NodeFade.Set(root, 0.5f, true);
@@ -217,6 +274,7 @@ public partial class NodeFadeCheck : Node
         Check(ModelBuilder.ColdInstanceForms == cold, $"{ModelBuilder.ColdInstanceForms - cold} instance form(s) got their first material (a compile) at a fade or chaos use, not with the load");
         PortraitCopy(mb);
         FaceLayer(mb);
+        FadeCasts(mb);
 
         // the own player's blink: the first frame is 0.9 (not dimmed), the end restores
         var ls = new LiveSession();
