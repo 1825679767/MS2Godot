@@ -474,6 +474,8 @@ public partial class HudScene : Node, IUiStageHost
         Settings.ChatOptionsChanged -= ApplyChatOptions;
         Settings.CombatOptionsChanged -= ApplyCombatOptions;
         Settings.MinimapOptionsChanged -= ApplyMinimapOptions;
+        MovieLayerHost.Layers.Changed -= OnMinimapLayerChanged;
+        Ms2.Ui.FieldMoveCover.Raised -= OnFieldMoveCoverRaised;
         unwatchCommunityPopup?.Invoke();
         unwatchCommunityPopup = null;
         unwatchNewItems?.Invoke();
@@ -1180,6 +1182,13 @@ public partial class HudScene : Node, IUiStageHost
         minimapSide.WheelZoom = Settings.MinimapWheelZoom;
     }
 
+    void OnMinimapLayerChanged(int _, bool __)
+    {
+        if (MovieLayerHost.Layers.CurrentSubScene != SubSceneId.Field) minimapSide?.DismissToggledTab();
+    }
+
+    void OnFieldMoveCoverRaised() => minimapSide?.DismissToggledTab();
+
     Ms2.Ui.Hud.HouseVisitQuestion houseVisit;
 
     /// <summary>The ResponseCube 0x14 tail (scenestategame.cpp:10231-10236): with a home, FUN_141262180 (the visit question) when the message box layer
@@ -1198,6 +1207,7 @@ public partial class HudScene : Node, IUiStageHost
     void OpenGameOption(int page)
     {
         if (GuideRefusesOpen("GameOptionDialog")) return;
+        minimapSide?.DismissToggledTab();
         EnsureOptionHost();
         if (page != 0) optionDialog.SetTab(page);
         if (!optionHost.IsClosed) return;
@@ -2006,6 +2016,10 @@ public partial class HudScene : Node, IUiStageHost
         };
         Settings.MinimapOptionsChanged -= ApplyMinimapOptions;
         Settings.MinimapOptionsChanged += ApplyMinimapOptions;
+        MovieLayerHost.Layers.Changed -= OnMinimapLayerChanged;
+        MovieLayerHost.Layers.Changed += OnMinimapLayerChanged;
+        Ms2.Ui.FieldMoveCover.Raised -= OnFieldMoveCoverRaised;
+        Ms2.Ui.FieldMoveCover.Raised += OnFieldMoveCoverRaised;
         WireMinimapDungeons(c);
         c.DepthLayerSwapped += MinimapDepthLayer;
         c.WorldMap += ToggleWorldMap;       // OnWorldMap (uiminimapentity.cpp:1253): ToggleDialog(0x4e42)
@@ -3657,7 +3671,7 @@ public partial class HudScene : Node, IUiStageHost
     void ToggleWorldMap()
     {
         if (WorldMapOpen) worldMapSide.Close();
-        else OpenWorldMap();
+        else { minimapSide?.DismissToggledTab(); OpenWorldMap(); }
     }
 
     /// <summary>
@@ -5077,6 +5091,7 @@ public partial class HudScene : Node, IUiStageHost
     /// the system menu (0x4e21, as Esc toggles it), the quest log (0x4e3e), the world map (0x4e42) and the others below.</summary>
     void GameMenuToggle(int id)
     {
+        minimapSide?.DismissToggledTab();
         if (id == 0x4e21) { if (systemMenu == null || systemMenu.IsClosed) OpenSystemMenu(); else systemMenu.Close(); }
         else if (id == 0x4e3e) ToggleQuestLog();
         else if (id == WebBrowserDialogController.UiId) ToggleWebBrowser();    // entries 14 / 36 "maver", key row 400015

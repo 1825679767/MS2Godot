@@ -120,6 +120,7 @@ public sealed partial class MinimapController
         {
             wheelZoomAttached = false;
             wheelZoomEntity = Host.Entity;
+            wheelZoomHandler = zoomInHandler = zoomOutHandler = null;
             hasMovieWheel = MethodName(Host.Entity, "onMouseWheel", out movieWheelName);
             hasMovieZoomIn = MethodName(Host.Entity, "onClickZoomIn", out movieZoomInName);
             hasMovieZoomOut = MethodName(Host.Entity, "onClickZoomOut", out movieZoomOutName);
@@ -167,8 +168,10 @@ public sealed partial class MinimapController
                 if (zoomOutHandler != null) zoomOutBtn.removeEventListener("click", zoomOutHandler);
                 if (movieZoomOut != null) zoomOutBtn.addEventListener("click", movieZoomOut);
             }
-            // Clamp zoom back to retail's [0.5, 1.5] bounds if above 1.5 so retail buttons stay consistent
-            if (CurrentZoom > 1.5 + 1e-4) Host.Invoke("setScale", 1.5, false);
+            // Clear any saved fine pre-Tab zoom and restore retail zoom stop + +/- button enabled state.
+            hasPreTabZoom = false;
+            if (!Rt.ToBoolean(Host.Invoke("isUsingTab")))
+                Host.Invoke("setScale", Math.Clamp(CurrentZoom, 0.5, 1.5), FullMap);
             wheelZoomAttached = false;
         }
     }

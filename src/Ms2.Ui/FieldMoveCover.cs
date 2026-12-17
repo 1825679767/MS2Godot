@@ -16,11 +16,19 @@ public static class FieldMoveCover
     /// <summary>True from the move's start until the next field's loading screen has faded.</summary>
     public static bool Up { get; private set; }
 
+    /// <summary>Raised when the loading cover transitions from down to up.</summary>
+    public static event System.Action Raised;
+
     /// <summary>The field, the player and the HUD take input.</summary>
     public static bool TakesInput => !Up;
 
     /// <summary>A field move started (its loading screen comes up), or a field was entered under a loading screen.</summary>
-    public static void Raise() => Up = true;
+    public static void Raise()
+    {
+        if (Up) return;
+        Up = true;
+        Raised?.Invoke();
+    }
 
     /// <summary>The loading screen faded, or the field shows without one.</summary>
     public static void Lower() => Up = false;

@@ -138,6 +138,7 @@ public partial class HudScene
                 SystemNoticeText(msg);
             return false;
         }
+        minimapSide?.DismissToggledTab();
         photoModeLastHp = OwnHpForPhotoMode();
         OpenPhotoStudioMenu(PhotoStudioOrigin.ClientHotkey);
         SetCameraModeHelp(true);

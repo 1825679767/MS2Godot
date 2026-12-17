@@ -48,8 +48,8 @@ public partial class HudScene
             return true;
         }
         if (RideRefusesKey((int)action)) return true;
-        if (id is FieldShortcuts.DungeonFinder or FieldShortcuts.DungeonSearch) ToggleDungeonSearch();
-        else if (id == FieldShortcuts.DungeonRoom) ToggleDungeonRoom();
+        if (id is FieldShortcuts.DungeonFinder or FieldShortcuts.DungeonSearch) { minimapSide?.DismissToggledTab(); ToggleDungeonSearch(); }
+        else if (id == FieldShortcuts.DungeonRoom) { minimapSide?.DismissToggledTab(); ToggleDungeonRoom(); }
         else GameMenuToggle(id);
         return true;
     }
@@ -78,7 +78,7 @@ public partial class HudScene
     {
         if (minimapSide == null) return;
         bool canShow = !FieldMoveCover.Up && MovieLayerHost.Layers.InFieldScene && ViewShown(minimap) && !GamePadMenuShown;
-        minimapSide.PadPoll(pad, canShow, padTyping ??= () => UiFocus.IsTyping || InputBlock.TextFieldFocused());
+        minimapSide.PadPoll(pad, canShow, padTyping ??= () => UiFocus.IsTyping || InputBlock.TextFieldFocused(), Ms2Godot.Movement.MoveInput.IsAppActive);
     }
 
     Func<bool> padTyping;

@@ -1285,7 +1285,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
             if (RememberState && !initializingUi) saveDirty = true;
             return true;
         }     // m_212 (:1303)
-        if (Is(name, "OnWorldMap")) { WorldMap?.Invoke(); return true; }      // ToggleDialog(0x4e42) (uiminimapentity.cpp:1252)
+        if (Is(name, "OnWorldMap")) { DismissToggledTab(); WorldMap?.Invoke(); return true; }      // ToggleDialog(0x4e42) (uiminimapentity.cpp:1252)
         if (Is(name, "OnChangeChannel"))
         {
             // PopInt; WorldService::FUN_141bc80c0(channel) false: ApplySelectedChannel (uiminimapentity.cpp:1274)
@@ -1298,6 +1298,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
             if (args.Length > 0)
             {
                 Minimize = Rt.ToBoolean(args[0]);
+                if (Minimize) DismissToggledTab();
                 ToggleModeChanged?.Invoke(Minimize);
                 if (RememberState && !initializingUi) SaveTransform();
             }
@@ -1322,6 +1323,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         if (Is(name, "OnMorePlayers"))
         {
             // uiminimapentity.cpp:1255-1263: SetTab(0) when 0x4e4d closed, then ToggleDialog(0x4e4d)
+            DismissToggledTab();
             MorePlayers?.Invoke();
             return true;
         }

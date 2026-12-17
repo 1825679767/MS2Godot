@@ -19,7 +19,14 @@ namespace Ms2.Ui.Tests;
 [DataFixture]
 public class MinimapOptionsTests
 {
-    static (MinimapController Controller, UiHost Host) OpenMinimap(string env, Action<MinimapController> configure = null)
+    sealed class MemoryFolder : ICharacterFolder
+    {
+        public readonly Dictionary<string, string> Files = new();
+        public string Read(string file) => Files.TryGetValue(file, out var t) ? t : null;
+        public void Write(string file, string text) => Files[file] = text;
+    }
+
+    static (MinimapController Controller, UiHost Host) OpenMinimap(string env, Action<MinimapController> configure = null, ICharacterFolder folder = null)
     {
         var packs = TestData.Packs(RcGap.Data(env));
         var (rt, player) = TestData.Movies(packs).Open("uiminimapdialog", r => r.Budget = 30_000_000);
@@ -38,6 +45,7 @@ public class MinimapOptionsTests
         };
         configure?.Invoke(c);
         var host = new UiHost(player, c, model);
+        if (folder != null) { host.Folder = folder; host.ClientStageW = 1920; host.ClientStageH = 1080; }
         Assert.That(host.Load(), Is.True, "uiminimapdialog load: " + string.Join("; ", rt.Errors));
         for (int i = 0; i < 4; i++) player.Tick();
         // Simulate field image loaded (width 512) so OnTabKeyDown and scale changes run on a loaded field
@@ -201,6 +209,127 @@ public class MinimapOptionsTests
         double hAfterRetail = Rt.ToNumber(h.Get(h.Entity, "m_windowHeight"));
         Assert.That(hAfterRetail, Is.GreaterThan(hAfterShift + 10), "retail wheel resizes when option is off");
         Assert.That(h.RT.Errors, Is.Empty);
+    }
+
+    [GameData]
+    [DataCase("MS2_DATA")]
+    [DataCase("MS2_GMS2_DATA")]
+    public void ToggledLargeMapDismissesOnDialogCallbacksMinimizeAndPadTransitions(string env)
+    {
+        var (c, h) = OpenMinimap(env, m => m.TabToggleMode = true);
+        var layers = new List<int>();
+        c.DepthLayerSwapped += layers.Add;
+
+        // Opening WorldMap from minimap dismisses toggled large map and restores LoadLayer
+        c.TabKeyPoll(true, false, false, true);
+        Assert.That(c.TabHeld, Is.True);
+        c.OnCallback("OnWorldMap", Array.Empty<object>());
+        Assert.That(c.TabHeld, Is.False, "OnWorldMap dismisses toggled large map");
+        Assert.That(layers[^1], Is.EqualTo(c.LoadLayer));
+
+        // Opening MorePlayers from minimap dismisses toggled large map
+        c.TabKeyPoll(true, false, false, true);
+        Assert.That(c.TabHeld, Is.True);
+        c.OnCallback("OnMorePlayers", Array.Empty<object>());
+        Assert.That(c.TabHeld, Is.False, "OnMorePlayers dismisses toggled large map");
+
+        // Minimizing minimap while toggled open dismisses large map
+        c.TabKeyPoll(true, false, false, true);
+        Assert.That(c.TabHeld, Is.True);
+        c.OnCallback("OnToggleMode", new object[] { true });
+        Assert.That(c.TabHeld, Is.False, "OnToggleMode(true) dismisses toggled large map");
+        c.OnCallback("OnToggleMode", new object[] { false });
+
+        // DismissToggledTab does not disturb hold mode or a guide hold
+        c.GuideMaximize(true);
+        Assert.That(c.TabHeld, Is.True);
+        c.DismissToggledTab();
+        Assert.That(c.TabHeld, Is.True, "DismissToggledTab leaves guide hold intact");
+        c.GuideMaximize(false);
+
+        // PadPoll in TabToggleMode: press opens, release keeps open, second press closes; !canShow or !appActive dismisses
+        var keys = new KeyTable(TestData.Packs(RcGap.Data(env)), "en");
+        Assert.That(keys.LoadDefaultPadKeys(1), Is.True);
+        var pad = new PadInput { Keys = keys };
+        uint dpadUp = PadInput.ButtonBit(GamePadKeys.DpadUp);
+
+        pad.Update(true, dpadUp, 0, 0, 0, 0);
+        c.PadPoll(pad, canShow: true, () => false, appActive: true);
+        Assert.That(c.TabHeld, Is.True, "pad press toggles large map open");
+        Assert.That(c.PadTabHeld, Is.True);
+
+        pad.Update(true, 0, 0, 0, 0, 0);
+        c.PadPoll(pad, canShow: true, () => false, appActive: true);
+        Assert.That(c.TabHeld, Is.True, "pad release keeps large map open in toggle mode");
+
+        // Leaving field / opening gamepad menu (canShow = false) dismisses toggled pad large map
+        c.PadPoll(pad, canShow: false, () => false, appActive: true);
+        Assert.That(c.TabHeld, Is.False, "canShow=false dismisses toggled pad large map");
+        Assert.That(c.PadTabHeld, Is.False);
+
+        // App focus loss in PadPoll also dismisses toggled large map
+        pad.Update(true, dpadUp, 0, 0, 0, 0);
+        c.PadPoll(pad, canShow: true, () => false, appActive: true);
+        pad.Update(true, 0, 0, 0, 0, 0);
+        c.PadPoll(pad, canShow: true, () => false, appActive: true);
+        Assert.That(c.TabHeld, Is.True);
+        c.PadPoll(pad, canShow: true, () => false, appActive: false);
+        Assert.That(c.TabHeld, Is.False, "appActive=false dismisses toggled large map");
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+
+    [GameData]
+    [DataCase("MS2_DATA")]
+    [DataCase("MS2_GMS2_DATA")]
+    public void WheelZoomOffRestoresRetailButtonStateClearsPreTabZoomAndHandlesZoomOutAndRememberState(string env)
+    {
+        var (c, h) = OpenMinimap(env, m => m.WheelZoom = true);
+        var ctrl = h.Get(h.Entity, "m_controller") as AsObject;
+        var zoomIn = h.Get(ctrl, "m_zoomin") as AsObject;
+        var zoomOut = h.Get(ctrl, "m_zoomout") as AsObject;
+        Assert.That(zoomIn, Is.Not.Null);
+        Assert.That(zoomOut, Is.Not.Null);
+
+        // Hover m_zoomout click steps down by 0.25 to 0.5 (fullmap)
+        DispatchClick(h, zoomOut);
+        Assert.That(c.CurrentZoom, Is.EqualTo(0.75).Within(1e-3), "m_zoomout click 1.0 -> 0.75");
+        DispatchClick(h, zoomOut);
+        Assert.That(c.CurrentZoom, Is.EqualTo(0.5).Within(1e-3), "m_zoomout click 0.75 -> 0.5");
+        Assert.That(c.FullMap, Is.True);
+
+        // Zoom up to 1.5 (retail max); under WheelZoom m_zoomin stays enabled (for 1.75/2.0)
+        for (int i = 0; i < 4; i++) DispatchWheel(h, +1);
+        Assert.That(c.CurrentZoom, Is.EqualTo(1.5).Within(1e-3));
+        Assert.That(Rt.ToBoolean(h.Get(zoomIn, "enabled")), Is.True, "WheelZoom enables m_zoomin at 1.5");
+
+        // Turning WheelZoom off at 1.5 restores retail setScale so m_zoomin becomes disabled
+        c.WheelZoom = false;
+        Assert.That(Rt.ToBoolean(h.Get(zoomIn, "enabled")), Is.False, "retail disables m_zoomin at 1.5");
+
+        // Turning WheelZoom off while Tab large map is open clears saved preTabZoom (1.75) so OnTabKeyUp does not restore >1.5
+        c.WheelZoom = true;
+        DispatchWheel(h, +1);
+        Assert.That(c.CurrentZoom, Is.EqualTo(1.75).Within(1e-3));
+        c.TabKeyPoll(true, false, false, true);
+        Assert.That(c.TabHeld, Is.True);
+        c.WheelZoom = false;
+        c.TabKeyPoll(false, true, false, true);
+        Assert.That(c.TabHeld, Is.False);
+        Assert.That(c.CurrentZoom, Is.LessThanOrEqualTo(1.5 + 1e-3), "OnTabKeyUp after WheelZoom=false does not restore >1.5");
+
+        // RememberState fine-zoom round trip across a fresh reload restores 1.75
+        var folder = new MemoryFolder();
+        var (c1, h1) = OpenMinimap(env, m => { m.RememberState = true; m.WheelZoom = true; }, folder);
+        DispatchWheel(h1, +1);
+        DispatchWheel(h1, +1);
+        DispatchWheel(h1, +1);
+        Assert.That(c1.CurrentZoom, Is.EqualTo(1.75).Within(1e-3));
+        c1.SaveTransform();
+
+        var (c2, h2) = OpenMinimap(env, m => { m.RememberState = true; m.WheelZoom = true; }, folder);
+        Assert.That(c2.CurrentZoom, Is.EqualTo(1.75).Within(1e-3), "RememberState restores fine 1.75 zoom on reload");
+        Assert.That(h1.RT.Errors, Is.Empty);
+        Assert.That(h2.RT.Errors, Is.Empty);
     }
 
     [GameData]

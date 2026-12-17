@@ -77,6 +77,13 @@ public sealed partial class MinimapController
         return true;
     }
 
+    /// <summary>Dismisses a toggled large map (e.g., when opening a dialog, leaving the field sub-scene, or raising the field move cover).
+    /// Does nothing in Hold mode or under a guide hold.</summary>
+    public void DismissToggledTab()
+    {
+        if (tabToggleMode && tabHeld && !tabGuideHeld && Host?.Entity != null) OnTabKeyUp();
+    }
+
     /// <summary>
     /// The pad's half of <see cref="TabKeyPoll"/>, once per pad frame: vfunc_13's IsActionKeyPressed / IsActionKeyReleased
     /// (keytable.cpp:1079-1105) walk every key bound to the action, the pad keys too (WasKeyPressedGated / WasKeyReleasedGated
@@ -86,7 +93,7 @@ public sealed partial class MinimapController
     /// holding the large map, the hold is let go without disturbing a keyboard or guide hold. <paramref name="textFieldFocused"/>
     /// is read only on a press.
     /// </summary>
-    public void PadPoll(PadInput pad, bool canShow, Func<bool> textFieldFocused)
+    public void PadPoll(PadInput pad, bool canShow, Func<bool> textFieldFocused, bool appActive = true)
     {
         if (pad == null || !pad.Present)
         {
@@ -97,12 +104,22 @@ public sealed partial class MinimapController
             }
             return;
         }
+        if (tabHeld && !appActive && !tabGuideHeld)
+        {
+            OnTabKeyUp();
+            return;
+        }
+        if (!canShow && tabToggleMode && padTabHeld && !tabGuideHeld)
+        {
+            OnTabKeyUp();
+            return;
+        }
         bool pressed = pad.IsActionKeyPressed(FieldShortcuts.MinimapExtendViewAction);
         bool released = pad.IsActionKeyReleased(FieldShortcuts.MinimapExtendViewAction);
         if (pressed || released)
         {
             bool was = tabHeld;
-            TabKeyPoll(pressed && canShow, released, pressed && textFieldFocused(), true);
+            TabKeyPoll(pressed && canShow, released, pressed && textFieldFocused(), appActive);
             if (pressed && !was && tabHeld) padTabHeld = true;
             if ((released && !tabToggleMode) || !tabHeld) padTabHeld = false;
         }
