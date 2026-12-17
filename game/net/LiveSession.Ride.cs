@@ -172,6 +172,7 @@ public partial class LiveSession
                 // A react ride-off reads null (no case 20 in ReadRideOffAction, rideonaction.cpp:159), so it is a plain ride off.
                 bool wasRiding = player.Mount != null;
                 OwnRideAction = null;   // PCBase::vfunc_121's SetRideOnAction(0), ridden or not (pcbase.cpp:3353, :3406)
+                ReleasePc.Clear();
                 OwnSkillSetOff(player.Mount?.Data?.SkillSetId ?? 0);
                 string skillEffect = r.RideOff?.Type == RemoteLayer.UnRideSkillType ? player.Mount?.Data?.RideOffBySkillEffect : null;
                 player.RideOff();

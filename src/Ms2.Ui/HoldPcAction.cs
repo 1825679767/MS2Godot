@@ -170,4 +170,10 @@ public sealed class ReleasePcAction
 
     /// <summary>vfunc_6: the label key in StateHold while m_n18 is set, else none.</summary>
     public string Label(int state) => state == HoldPcAction.StateHold && Target != 0 ? LabelKey : null;
+
+    /// <summary>Drops m_n18. The action is MyPC's (m_kActionKeys, mypc.cpp:2973) and a new MyPC starts with m_n18 0
+    /// (actionkeyobject.cpp:2383): the field change and the session reset. Ours, not the client's: the own death, revival,
+    /// server move, ride off and a lost connection drop it too, so a kept player never reaches a later hold before the
+    /// next poll.</summary>
+    public void Clear() => Target = 0;
 }

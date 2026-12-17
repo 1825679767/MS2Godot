@@ -91,7 +91,7 @@ public partial class LiveSession : Node
     /// </summary>
     void OwnDeathState()
     {
-        if (Me.Dead || Me.State == 0xc) ClearQuestUserFind();
+        if (Me.Dead || Me.State == 0xc) { ClearQuestUserFind(); ReleasePc.Clear(); }
         if (player == null || !IsInstanceValid(player) || Me.State != 0xc) return;
         bool inPlace = false; int anim = 1;
         try
@@ -3153,6 +3153,7 @@ public partial class LiveSession : Node
     {
         DropOwnPcInvincible();
         OwnRideAction = null;   // ~PC: the new MyPC starts with m_spB00 null (pcbase.cpp:790)
+        ReleasePc.Clear();      // and a new ReleasePCAction with m_n18 0 (actionkeyobject.cpp:2383)
         summonCast?.Cancel();
         recallCast?.Cancel();
         autoInteraction?.Cancel();
@@ -3623,7 +3624,7 @@ public partial class LiveSession : Node
         IdleTimer.CheckIdleTimeout();   // WorldService's update, among the sub-system updates (worldservice_1.cpp:9824)
         inGame ??= () => player != null && player.Live;   // IReconnectHost.InGame: the field was entered
         if (game.InGame != inGame) game.InGame = inGame;
-        if (game.IsClosed) { StopCombatEffects(); autoInteraction?.Cancel(); ResetHomemadeOnLeave(); ResetNurturingOnLeave(); ResetBannerAction(); mentoring?.ClearRoles(); GameLinkLost?.Invoke(); GD.PushWarning("live: game connection closed" + (game.Failure != null ? ": " + game.Failure.Message : "")); int lost = game.ReconnectEnded ? 0 : Ms2.Ui.FrontEndConnection.CodeOf(game.Failure); game.Dispose(); game = null; if (player != null) { player.Live = false; player.DeadFlag = false; } OnGameConnectionLost(lost); }   // offline fall-return emulation comes back
+        if (game.IsClosed) { StopCombatEffects(); autoInteraction?.Cancel(); ReleasePc.Clear(); ResetHomemadeOnLeave(); ResetNurturingOnLeave(); ResetBannerAction(); mentoring?.ClearRoles(); GameLinkLost?.Invoke(); GD.PushWarning("live: game connection closed" + (game.Failure != null ? ": " + game.Failure.Message : "")); int lost = game.ReconnectEnded ? 0 : Ms2.Ui.FrontEndConnection.CodeOf(game.Failure); game.Dispose(); game = null; if (player != null) { player.Live = false; player.DeadFlag = false; } OnGameConnectionLost(lost); }   // offline fall-return emulation comes back
     }
 
     /// <summary>One game server packet: the read loop's, and at the entry the ones that came before the field enter
@@ -3948,7 +3949,7 @@ public partial class LiveSession : Node
             {
                 var m = UserMoveByPortal.Read(p.Reader());
                 if (LiveCheck) GD.Print($"live: MoveByPortal object {m.ObjectId} pos {m.Position} rot {m.Rotation} portal {m.IsPortal}");
-                if (m.ObjectId == selfObject) { ServerMoves++; autoInteraction?.Cancel(); ClearQuestUserFind(); player?.ServerMoveByPortal(new Vector3(m.Position.X, m.Position.Y, m.Position.Z), m.Rotation.Z, m.IsPortal); }
+                if (m.ObjectId == selfObject) { ServerMoves++; autoInteraction?.Cancel(); ReleasePc.Clear(); ClearQuestUserFind(); player?.ServerMoveByPortal(new Vector3(m.Position.X, m.Position.Y, m.Position.Z), m.Rotation.Z, m.IsPortal); }
             }
             else if (game.Is(p, Inbound.NpcTalk))
             {
@@ -4355,7 +4356,7 @@ public partial class LiveSession : Node
                 bool revived = Me.Revive(v.ObjectId, v.Flag);
                 // MyPC's vfunc_59(0x18) (scenestategame.cpp:7400), run for the own actor whatever the flag: StateRevival on the body
                 if (v.ObjectId == selfObject && player != null && IsInstanceValid(player)) { SyncDeadFlag(); player.EnterRevival(); }
-                if (v.ObjectId == selfObject) OwnRevivalStopsObserving?.Invoke();   // MyPC::StopObserving (scenestategame.cpp:7402)
+                if (v.ObjectId == selfObject) { ReleasePc.Clear(); OwnRevivalStopsObserving?.Invoke(); }   // MyPC::StopObserving (scenestategame.cpp:7402)
                 if (revived)
                 {
                     GD.Print("live: own player revived");
