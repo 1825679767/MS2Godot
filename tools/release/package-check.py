@@ -406,7 +406,7 @@ def check(path, platform, package, tracked):
     need = [exe, "MS2Godot.pck", f"{data_dir}/MS2Godot.dll", f"{data_dir}/MS2Godot.deps.json",
             f"{data_dir}/GodotSharp.dll", compiler]
     if package:
-        need += LICENCES + [f"{DENOISER_DIR}/{f}" for f in DENOISER_SETUP]
+        need += LICENCES + [f"{DENOISER_DIR}/{f}" for f in DENOISER_SETUP] + [f"{NIFXML_DIR}/{f}" for f in NIFXML_FILES]
     webview = [f"{WEBVIEW_DIR}/{f}" for f in WEBVIEW]
     if any(n in seen for n in webview):   # the web pages' folder is optional, but whole
         need += webview
@@ -418,13 +418,10 @@ def check(path, platform, package, tracked):
         text = " ".join(notices.data().decode("utf-8", "replace").split())
         if not all(" ".join(n.split()) in text for n in OFL_NOTICE):
             bad.append("THIRD-PARTY-NOTICES.txt: no SIL OFL 1.1 licence text (MS2Godot.pck ships Fira Sans Regular)")
-    nifxml = [f"{NIFXML_DIR}/{f}" for f in NIFXML_FILES]
-    if package and any(n in seen for n in nifxml):
-        need += nifxml
-        if notices is not None:
-            text = " ".join(notices.data().decode("utf-8", "replace").split())
-            if not all(" ".join(n.split()) in text for n in NIFXML_NOTICE):
-                bad.append("THIRD-PARTY-NOTICES.txt: no nifxml GPL-3.0 licence notice (nifxml/nif.xml is bundled)")
+    if package and notices is not None:
+        text = " ".join(notices.data().decode("utf-8", "replace").split())
+        if not all(" ".join(n.split()) in text for n in NIFXML_NOTICE):
+            bad.append("THIRD-PARTY-NOTICES.txt: no nifxml GPL-3.0 licence notice (nifxml/nif.xml is bundled)")
     bad += [f"{n}: missing" for n in need if n not in seen]
     # the compiler must run where the package runs: a Windows export made on Linux ships the Linux compiler
     other = f"{data_dir}/crossgen2/" + ("crossgen2" if platform == "windows" else "crossgen2.exe")
