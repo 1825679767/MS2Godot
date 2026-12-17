@@ -25,7 +25,7 @@ public sealed class UgcItemViewer : IUgcViewer
 
     public int Kind { get; }
     public int ItemId { get; }
-    public long ItemUid { get; }
+    public long ItemUid { get; private set; }
     /// <summary>CUgcItemProxy fields filled by CUgcManager::SendItemUpload (@0x141881b90, ugcmanager_4.cpp:1141-1148).</summary>
     public int Count { get; set; }
     public string Name { get; set; } = "";
@@ -52,6 +52,9 @@ public sealed class UgcItemViewer : IUgcViewer
 
     public void Restore() => RestoreAvatar?.Invoke();
     public void MarkRefreshed() => Refreshed = true;
+    /// <summary>CUgcViewerEquip/Cube/Ridee::vfunc_12 (@0x14189f700/@0x1418a00e0, ugcviewerequip.cpp:351,483,1144):
+    /// updates m_item.m_itemUid and m_icon.m_itemUid when OnItemLookChanged arrives.</summary>
+    public void SetItemUid(long itemUid) => ItemUid = itemUid;
 }
 
 /// <summary>

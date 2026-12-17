@@ -2839,10 +2839,11 @@ public partial class HudScene : Node, IUiStageHost
                         GD.Print($"live: new item {item.ItemId} uid {uid}: auto-equip pending {live.AutoEquip.PendingItem}, queued {live.AutoEquip.QueuedCount}");
                 };
                 live.Items.NotifiedNew += onNew;
-                // UGC modes 0x0d-0x10 (ugcmanager_4.cpp:3665-3667, :3691-3693): an open item design dialog shows its rename box, an
-                // open blueprint dialog its result box, for the own bag item that took the new look
+                // UGC modes 0x0d-0x10 (ugcmanager_4.cpp:3663-3667, :3691-3693): update the active upload viewer's item uid
+                // (m_spViewer->vfunc_12), then an open item design dialog shows its rename box (or blueprint dialog its result box)
                 Action<byte, Ms2.Net.Packets.EquipItem> onItemLook = (mode, e) =>
                 {
+                    ugc?.OnItemLookChanged(e.Uid);
                     if (ugcItemEdit is not { IsClosed: false } d || Ms2.Ui.Hud.InventoryController.ToItem(e, hudModel.Tables.Items) is not { } item) return;
                     d.ShowRenameBox(item);
                 };

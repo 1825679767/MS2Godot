@@ -5079,8 +5079,8 @@ public partial class LiveSession : Node
     /// <summary>
     /// CUgcManager::OnItemLookChanged (@0x14188e5b0): only the local player's own item; modes 0x0d / 0x0f take the bag item
     /// (g_143ab2a90), mode 0x0e the furnishing storage item (DAT_143ab2e20, the warehouse item table, <see cref="Furnishing"/>);
-    /// then the rename box of an open 0x4e69. STILL-OPEN: the upload viewer's vfunc_12(uid) refresh (GetCurrentUpload's
-    /// m_spViewer, ugcmanager_4.cpp:3664-3666).
+    /// subscribers update the active upload viewer's item uid (m_spViewer->vfunc_12, ugcmanager_4.cpp:3663-3664) and show the
+    /// rename box of an open 0x4e69 (:3665-3667).
     /// </summary>
     void OnUgcItemLook(UgcItemLookChanged m)
     {

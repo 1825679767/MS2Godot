@@ -108,6 +108,9 @@ public interface IUgcViewer
     long Value { get; }
     /// <summary>vfunc_9 (@0x1418a71a0, ugcviewerequip.cpp:1364): the texture size the upload converts to; the base's 0x200.</summary>
     int TextureSize => UgcUploadFormat.ItemTextureSize;
+    /// <summary>vfunc_12(itemUid) (ugcmanager_4.cpp:3664; CUgcViewerEquip/Cube/Ridee::vfunc_12 @0x14189f700/@0x1418a00e0,
+    /// ugcviewerequip.cpp:351,483,1144): updates the viewer's item uid when OnItemLookChanged arrives.</summary>
+    void SetItemUid(long itemUid) { }
 }
 
 /// <summary>
@@ -493,6 +496,9 @@ public sealed class UgcManager
     public Func<int> Mode = () => 0;
     /// <summary>GetCurrentUpload.</summary>
     public UgcUploadCtrl Current { get; private set; }
+    /// <summary>CUgcManager::OnItemLookChanged (@0x14188e5b0, ugcmanager_4.cpp:3663-3664): forwards itemUid to the
+    /// current upload's viewer (m_spViewer->vfunc_12) when an upload is active.</summary>
+    public void OnItemLookChanged(long itemUid) => Current?.Viewer?.SetItemUid(itemUid);
     /// <summary>The upload lock (LockForUpload / UnlockUpload).</summary>
     public bool Locked { get; private set; }
 
