@@ -174,7 +174,7 @@ public partial class LiveSession
         {
             var data = itemData.Get(e.Id);
             if (data == null) continue;
-            yield return (e.Uid, e.ExpiryTime, Ms2.Ui.Items.InventoryCount.CanUse(e, itemData, CharacterId, now),
+            yield return (e.Uid, e.ExpiryTime, Ms2.Ui.Items.InventoryCount.CanUse(e, itemData, CharacterId, now, OwnItemUsePc()),
                 Ms2.Ui.Items.ItemTags.ByName(data.StringTag));
         }
     }

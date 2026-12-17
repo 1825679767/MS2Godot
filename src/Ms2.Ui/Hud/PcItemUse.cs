@@ -53,18 +53,23 @@ public static class PcItemUse
         public bool VipFlag;
         /// <summary>PC::CanUseItem's owner bind skip (pc.cpp:4696-4699): with feature 0xd4 on, a FittingDollPC (class id 0x06200046) does not check the bind.</summary>
         public bool OwnerBindSkipped;
+        /// <summary>CEquipment::IsLayerActive (pc.cpp:4704): whether the layer-2 outfit tab (codi tab) is active. True by default when not tracking codi period.</summary>
+        public bool LayerActive = true;
         public Func<long> ServerTime = () => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
     }
 
-    /// <summary>PC::CanUseItem: false for no item; no data (an id the item data does not know is never created,
-    /// CItem::FUN_140523c40 fails), then the item, then the four requirements.</summary>
+    /// <summary>PC::CanUseItem (pc.cpp:4683-4707): false for no item; no data (an id the item data does not know is never created,
+    /// CItem::FUN_140523c40 fails), then CItem::FUN_140528980, PC bang, VIP, wedding, owner bind and layer-2 activity.</summary>
     public static bool CanUseItem(EquipItem item, ItemData data, Pc pc)
     {
         if (item == null || pc == null || data == null) return false;
         if (!ItemUsable(item, data, pc)) return false;
         // FUN_14052a2d0 / FUN_14052a330 / FUN_14052a390: the data flag when the preview's flag 1 is not set
         if (!PcBangOk(data, pc) || !VipOk(data, pc) || !WeddingOk(data, pc)) return false;
-        return pc.OwnerBindSkipped || OwnerBindOk(item, pc);
+        if (!pc.OwnerBindSkipped && !OwnerBindOk(item, pc)) return false;
+        // PC::CanUseItem (pc.cpp:4704): CItem::FUN_14052a170() == 2 (layer-2 outfit) requires CEquipment::IsLayerActive()
+        if (item.Variant == 2 && !pc.LayerActive) return false;
+        return true;
     }
 
     /// <summary>

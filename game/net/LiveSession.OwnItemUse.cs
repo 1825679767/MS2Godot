@@ -9,9 +9,9 @@ public partial class LiveSession
     PcItemUse.Pc ownItemUsePc;
     Func<EquipItem, bool> canUseOwnItem;
 
-    /// <summary>The own player's PC::CanUseItem inputs (MyPC, pc.cpp:4683): the PC bang grade, the premium time, the wedding
-    /// manager and the character id, read again on each call into one kept object (0 B). The inventory's item requirements
-    /// (invenslot.cpp:2090-2120) and <see cref="CanUseOwnItem"/> read it.</summary>
+    /// <summary>The own player's PC::CanUseItem inputs (MyPC, pc.cpp:4683-4707): the PC bang grade, the premium time, the wedding
+    /// manager, the character id and layer-2 outfit activity (CEquipment::IsLayerActive), read again on each call into one kept object (0 B). The inventory's item requirements
+    /// (invenslot.cpp:2090-2120), bag counts and <see cref="CanUseOwnItem"/> read it.</summary>
     public PcItemUse.Pc OwnItemUsePc()
     {
         var pc = ownItemUsePc ??= new PcItemUse.Pc { ServerTime = () => ServerTime };
@@ -19,6 +19,7 @@ public partial class LiveSession
         pc.PremiumTime = Me.PremiumTime;
         pc.Manager = Wedding;
         pc.CharacterId = CharacterId;
+        pc.LayerActive = Me.CodiStart != 0 && !(Me.CodiEnd > 0 && ServerTime >= Me.CodiEnd);
         return pc;
     }
 

@@ -63,14 +63,14 @@ public partial class LiveSession
     public long FirstItemUid(int itemId)
     {
         if (ItemDataOf(0) == null && itemData == null) return 0;
-        return Ms2.Ui.Items.InventoryCount.FirstUidById(Items.All, itemData, itemId, CharacterId, ServerTime);
+        return Ms2.Ui.Items.InventoryCount.FirstUidById(Items.All, itemData, itemId, CharacterId, ServerTime, OwnItemUsePc());
     }
 
     /// <summary>Unk_Inventory::FUN_140a5e5c0(id, rarity) (@0x140a5e5c0, inventory.cpp:671): the bag's first usable item of the id and exactly the rarity; null for none.</summary>
     public EquipItem FirstItemByIdAndRarity(int itemId, int rarity)
     {
         if (ItemDataOf(0) == null && itemData == null) return null;
-        return Ms2.Ui.Items.InventoryCount.FirstByIdAndRarity(Items, itemData, itemId, rarity, CharacterId, ServerTime);
+        return Ms2.Ui.Items.InventoryCount.FirstByIdAndRarity(Items, itemData, itemId, rarity, CharacterId, ServerTime, OwnItemUsePc());
     }
 
     /// <summary>Unk_Inventory::FUN_140a5f180(id, rarity) (@0x140a5f180, inventory.cpp:782): the bag count of the id the character can
@@ -78,7 +78,7 @@ public partial class LiveSession
     public int ItemCount(int itemId, int rarity)
     {
         if (ItemDataOf(0) == null && itemData == null) return 0;
-        return Ms2.Ui.Items.InventoryCount.ById(Items, itemData, itemId, rarity, CharacterId, ServerTime);
+        return Ms2.Ui.Items.InventoryCount.ById(Items, itemData, itemId, rarity, CharacterId, ServerTime, OwnItemUsePc());
     }
 
     /// <summary>The live run's raw GameEvent add (kind 0) of one AttendGift event (gameeventcontext.cpp:424-443): the server's debug

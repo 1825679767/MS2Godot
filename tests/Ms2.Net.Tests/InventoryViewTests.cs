@@ -72,6 +72,40 @@ public class InventoryViewTests {
         Assert.That(v.FindEmptySlot(ItemBook.Tabs), Is.EqualTo(-1));
     }
 
+    [Test] public void StackRoomMatchesUgcIdentityForCubeTextureItems() {
+        // Unk_Inventory::FUN_140a5fe70 (@0x140a5fe70, inventory.cpp:915-920): cube-texture stacks only count where UGC +0x30 agrees
+        var b = Book(); b.MaxStackOf = _ => 10;
+        b.HasCubeTextureMesh = id => id == 20000001;
+        var a = It(20000001, 1, 0, 4); a.HasUgc = true; a.Ugc = new UgcLook { Uid = 100 };
+        var c = It(20000001, 2, 1, 7); c.HasUgc = true; c.Ugc = new UgcLook { Uid = 200 };
+        var d = It(20000001, 3, 2, 9); d.HasUgc = true; d.Ugc = new UgcLook { Uid = 100 };
+        var plain = It(20000001, 4, 3, 8);   // no Ugc block (GetUgcInfo() == nullptr)
+        b.TryAdd(a); b.TryAdd(c); b.TryAdd(d); b.TryAdd(plain);
+        var v = new InventoryView(b);
+
+        var refA = It(20000001, 99, 0); refA.HasUgc = true; refA.Ugc = new UgcLook { Uid = 100 };
+        // matches a (6 room) + d (1 room) + plain (2 room, second == nullptr), skips c (different Ugc.Uid 200)
+        Assert.That(v.StackRoom(2, refA), Is.EqualTo(9));
+
+        var refC = It(20000001, 98, 0); refC.HasUgc = true; refC.Ugc = new UgcLook { Uid = 200 };
+        // matches c (3 room) + plain (2 room), skips a and d
+        Assert.That(v.StackRoom(2, refC), Is.EqualTo(5));
+
+        var refNone = It(20000001, 97, 0);   // first == nullptr -> every stack of the id matches
+        Assert.That(v.StackRoom(2, refNone), Is.EqualTo(12));
+    }
+
+    [Test] public void CountByIdSkipsItemsRejectedByCanUseItem() {
+        // Unk_Inventory::FUN_140a5f180 (@0x140a5f180, inventory.cpp:782-803): skips items PC::CanUseItem refuses (:798)
+        var b = Book();
+        b.TryAdd(It(20000001, 1, 0, 5));
+        b.TryAdd(It(20000001, 2, 1, 3));
+        Assert.That(b.CountById(20000001, 0), Is.EqualTo(8), "without predicate counts all");
+        b.CanUseItem = it => it.Uid != 1;
+        Assert.That(b.CountById(20000001, 0), Is.EqualTo(3), "skips unusable uid 1");
+        Assert.That(b.CountById(0, 0), Is.EqualTo(0));
+    }
+
     [Test] public void NewFlagIsSetByNotifyNewAndClearedByTheClientPaths() {
         var b = Book(); b.TryAdd(It(20000001, 1, 0)); b.TryAdd(It(30000001, 2, 0));
         var v = new InventoryView(b); var r = new Rec(); v.Bind(r, 4, true);

@@ -37,8 +37,9 @@ public partial class HudScene
         if (!PetAutoPotion.CanUseSkill(live.OwnCurStateIdNow, level?.HasSequenceName ?? false)) return;
         if (GetTree().GetFirstNodeInGroup(Player.Group) is not Player me) return;
         var table = hudModel.Tables.Items;
-        var petItem = InventoryCount.FirstById(live.Pets.Inventory?.All, table, id, live.CharacterId, live.ServerTime);   // FindUsableItemById (:252)
-        var bagItem = InventoryCount.FirstById(live.Items.All, table, id, live.CharacterId, live.ServerTime);             // FUN_140a5e2e0
+        var pc = live.OwnItemUsePc();
+        var petItem = InventoryCount.FirstById(live.Pets.Inventory?.All, table, id, live.CharacterId, live.ServerTime, pc);   // FindUsableItemById (:252)
+        var bagItem = InventoryCount.FirstById(live.Items.All, table, id, live.CharacterId, live.ServerTime, pc);             // FUN_140a5e2e0
         if (petItem == null && bagItem == null) return;
         bool used = PetAutoPotion.Use(petItem != null ? Ms2.Ui.Hud.InventoryController.ToItem(petItem, table) : null,
             bagItem != null ? Ms2.Ui.Hud.InventoryController.ToItem(bagItem, table) : null, i => UseConsumableItemSkill(me, i));

@@ -111,7 +111,7 @@ public partial class LiveSession
         {
             var data = itemData.Get(e.Id);
             if (data == null) continue;
-            list.Add((e.Uid, e.ExpiryTime, Ms2.Ui.Items.InventoryCount.CanUse(e, itemData, CharacterId, now),
+            list.Add((e.Uid, e.ExpiryTime, Ms2.Ui.Items.InventoryCount.CanUse(e, itemData, CharacterId, now, OwnItemUsePc()),
                 Ms2.Ui.Items.ItemTags.ByName(data.StringTag), e.Amount));
         }
         return list;

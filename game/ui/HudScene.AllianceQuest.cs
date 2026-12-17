@@ -59,7 +59,7 @@ public partial class HudScene
                 ? s => scripts.Resolve(s, live.Me.User?.Name ?? hudModel.Player.Name, live.Me.User?.Gender ?? hudModel.Player.Gender)
                 : null,
             NpcIllust = id => npc != null && id == npc.Id ? npc.Illust ?? "" : "",
-            ItemCountByTag = tag => Ms2.Ui.Items.InventoryCount.ByTag(live.Items, hudModel.Tables.Items, tag, 0, live.CharacterId, live.ServerTime),   // FUN_140a5f7b0 (uialliancequestdialog.cpp:664): the items the character can use
+            ItemCountByTag = tag => Ms2.Ui.Items.InventoryCount.ByTag(live.Items, hudModel.Tables.Items, tag, 0, live.CharacterId, live.ServerTime, live.OwnItemUsePc()),   // FUN_140a5f7b0 (uialliancequestdialog.cpp:664): the items the character can use
             Send = live.SendTalk,
             EndTalk = live.EndTalk,
         };
