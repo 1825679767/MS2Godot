@@ -219,6 +219,11 @@ public sealed class UiModel
     public Ms2.Formats.Options.WindowAnimationMode EffectiveWindowAnimation =>
         WindowAnimation?.Invoke() ?? localPlayerOf?.EffectiveWindowAnimation ?? Ms2.Formats.Options.WindowAnimationMode.Classic;
 
+    /// <summary>Lines per mouse wheel notch in UI lists/scrollbars/text (1 = Classic retail default; &gt; 1 also enables faster held scrollbar arrows).</summary>
+    public Func<int> UiScrollSpeed;
+    public int EffectiveUiScrollSpeed =>
+        UiScrollSpeed?.Invoke() ?? localPlayerOf?.EffectiveUiScrollSpeed ?? Ms2.Formats.Options.UiScrollOptions.DefaultStep;
+
     /// <summary>Populates <paramref name="dst"/> with open draggable sibling dialog bounds (stage units) for edge snapping.</summary>
     public Action<UiController, List<DialogRect>> CollectSiblingDialogs;
 

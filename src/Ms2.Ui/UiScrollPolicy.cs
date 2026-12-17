@@ -144,18 +144,19 @@ public static class UiScrollPolicy
 
     /// <summary>
     /// Installs a single capture-phase <c>mouseDown</c> listener on <paramref name="player"/>'s stage (zero tree walk
-    /// on open, zero per-frame cost) that tunes held <c>ScrollBar</c> arrow buttons from retail 500 ms / 200 ms down to
-    /// <see cref="UiScrollOptions.ScrollbarRepeatDelayMs"/> / <see cref="UiScrollOptions.ScrollbarRepeatIntervalMs"/>
-    /// right before CLIK <c>Button.handleMousePress</c> starts its repeat timer.
+    /// on open, zero per-frame cost) that tunes held <c>ScrollBar</c> arrow buttons right before CLIK
+    /// <c>Button.handleMousePress</c> starts its repeat timer: keeps/restores retail 500 ms / 200 ms at Classic (1 line)
+    /// and speeds up to <see cref="UiScrollOptions.ScrollbarRepeatDelayMs"/> /
+    /// <see cref="UiScrollOptions.ScrollbarRepeatIntervalMs"/> when scroll speed is above Classic.
     /// </summary>
-    public static void AttachScrollbarArrowRepeat(Player player)
+    public static void AttachScrollbarArrowRepeat(Player player, Func<int> scrollSpeed = null)
     {
         if (player?.Stage == null) return;
         var rt = player.RT;
         var fn = new AsPlainFunction(rt, new NativeMethod(
             "scrollbar arrow repeat",
-            (_, a) => { OnStageMouseDownCapture(rt, a.Length > 0 ? a[0] : null); return null; },
-            (_, ev) => { OnStageMouseDownCapture(rt, ev); return null; }));
+            (_, a) => { OnStageMouseDownCapture(rt, a.Length > 0 ? a[0] : null, scrollSpeed); return null; },
+            (_, ev) => { OnStageMouseDownCapture(rt, ev, scrollSpeed); return null; }));
         player.Stage.addEventListener("mouseDown", fn, useCapture: true, priority: 0, useWeakReference: false);
     }
 
@@ -164,7 +165,7 @@ public static class UiScrollPolicy
     static readonly Name RepeatDelayName = Name.Public("repeatDelay");
     static readonly Name RepeatIntervalName = Name.Public("repeatInterval");
 
-    static void OnStageMouseDownCapture(Runtime rt, object ev)
+    static void OnStageMouseDownCapture(Runtime rt, object ev, Func<int> scrollSpeed)
     {
         if (ev is not AsEvent e || e.target is not AsDisplayObject target) return;
         for (AsDisplayObject cur = target; cur != null; cur = cur.Parent)
@@ -173,7 +174,8 @@ public static class UiScrollPolicy
             if (parent == null) break;
             if (IsScrollBar(parent) && IsScrollBarArrow(rt, parent, cur))
             {
-                TuneArrowButton(rt, cur);
+                bool faster = scrollSpeed != null && scrollSpeed() > UiScrollOptions.DefaultStep;
+                TuneArrowButton(rt, cur, faster);
                 return;
             }
         }
@@ -194,13 +196,15 @@ public static class UiScrollPolicy
         return false;
     }
 
-    static void TuneArrowButton(Runtime rt, AsDisplayObject button)
+    static void TuneArrowButton(Runtime rt, AsDisplayObject button, bool faster)
     {
+        double targetDelay = faster ? UiScrollOptions.ScrollbarRepeatDelayMs : UiScrollOptions.RetailScrollbarRepeatDelayMs;
+        double targetInterval = faster ? UiScrollOptions.ScrollbarRepeatIntervalMs : UiScrollOptions.RetailScrollbarRepeatIntervalMs;
         double delay = Rt.ToNumber(rt.GetProperty(button, RepeatDelayName));
-        if (!double.IsNaN(delay) && delay > UiScrollOptions.ScrollbarRepeatDelayMs)
-            rt.SetProperty(button, RepeatDelayName, UiScrollOptions.ScrollbarRepeatDelayMs);
+        if (!double.IsNaN(delay) && Math.Abs(delay - targetDelay) > 0.1)
+            rt.SetProperty(button, RepeatDelayName, targetDelay);
         double interval = Rt.ToNumber(rt.GetProperty(button, RepeatIntervalName));
-        if (!double.IsNaN(interval) && interval > UiScrollOptions.ScrollbarRepeatIntervalMs)
-            rt.SetProperty(button, RepeatIntervalName, UiScrollOptions.ScrollbarRepeatIntervalMs);
+        if (!double.IsNaN(interval) && Math.Abs(interval - targetInterval) > 0.1)
+            rt.SetProperty(button, RepeatIntervalName, targetInterval);
     }
 }

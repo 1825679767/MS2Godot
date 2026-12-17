@@ -25,10 +25,16 @@ public static class UiScrollOptions
         "5 lines",
     };
 
-    /// <summary>Held scrollbar arrow initial repeat delay in ms (retail CLIK Button default is 500 ms).</summary>
+    /// <summary>Retail CLIK Button held-arrow initial repeat delay in ms (kept in Classic 1-line mode).</summary>
+    public const double RetailScrollbarRepeatDelayMs = 500.0;
+
+    /// <summary>Retail CLIK Button held-arrow repeat interval in ms (kept in Classic 1-line mode).</summary>
+    public const double RetailScrollbarRepeatIntervalMs = 200.0;
+
+    /// <summary>Faster held scrollbar arrow initial repeat delay in ms when UI scroll speed is above Classic.</summary>
     public const double ScrollbarRepeatDelayMs = 300.0;
 
-    /// <summary>Held scrollbar arrow repeat interval in ms (retail CLIK Button default is 200 ms).</summary>
+    /// <summary>Faster held scrollbar arrow repeat interval in ms when UI scroll speed is above Classic.</summary>
     public const double ScrollbarRepeatIntervalMs = 60.0;
 
     public static int FromIndex(int index) =>

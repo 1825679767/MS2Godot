@@ -279,22 +279,40 @@ public partial class UiWindowMotionScrollDriver : Node
                     await Frames(2);
                     await Shot("p11_scroll_step5");
 
-                    // Held downArrow auto-repeat
+                    // Held downArrow auto-repeat: Classic (1) keeps retail 500/200, faster (> 1) uses 300/60, back to 1 restores 500/200
                     var downArrow = invScroll.Host.Get(scroll, "downArrow") as AsDisplayObject;
                     if (downArrow == null) Fail("P11: downArrow missing");
                     else
                     {
                         var ab = downArrow.GetBounds(null);
                         invScroll.Player.MouseMove(ab.X + ab.W * 0.5, ab.Y + ab.H * 0.5);
+
+                        Settings.UiScrollSpeed = 1;
+                        invScroll.Player.MouseButton(true);
+                        double cDelay = Rt.ToNumber(invScroll.Host.Get(downArrow, "repeatDelay"));
+                        double cInterval = Rt.ToNumber(invScroll.Host.Get(downArrow, "repeatInterval"));
+                        if (Math.Abs(cDelay - 500.0) > 0.1 || Math.Abs(cInterval - 200.0) > 0.1)
+                            Fail($"P11 Classic arrow repeat expected 500/200, got {cDelay}/{cInterval}");
+                        invScroll.Player.MouseButton(false);
+
+                        Settings.UiScrollSpeed = 5;
                         invScroll.Player.MouseButton(true);
                         double delay = Rt.ToNumber(invScroll.Host.Get(downArrow, "repeatDelay"));
                         double interval = Rt.ToNumber(invScroll.Host.Get(downArrow, "repeatInterval"));
                         if (Math.Abs(delay - 300.0) > 0.1 || Math.Abs(interval - 60.0) > 0.1)
-                            Fail($"P11 arrow repeat expected 300/60, got {delay}/{interval}");
+                            Fail($"P11 fast arrow repeat expected 300/60, got {delay}/{interval}");
                         for (int i = 0; i < 40; i++) invScroll.Player.Tick();
                         invScroll.Player.MouseButton(false);
                         double pHeld = Rt.ToNumber(invScroll.Host.Get(scroll, "position"));
                         if (pHeld < 12.0) Fail($"P11 held downArrow expected >= 12, got {pHeld}");
+
+                        Settings.UiScrollSpeed = 1;
+                        invScroll.Player.MouseButton(true);
+                        double rDelay = Rt.ToNumber(invScroll.Host.Get(downArrow, "repeatDelay"));
+                        double rInterval = Rt.ToNumber(invScroll.Host.Get(downArrow, "repeatInterval"));
+                        if (Math.Abs(rDelay - 500.0) > 0.1 || Math.Abs(rInterval - 200.0) > 0.1)
+                            Fail($"P11 Classic restore arrow repeat expected 500/200, got {rDelay}/{rInterval}");
+                        invScroll.Player.MouseButton(false);
                     }
                     Settings.UiScrollSpeed = 1;
                 }

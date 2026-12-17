@@ -32,13 +32,15 @@ public class UiScrollPolicyTests
         tables = GameTables.Shared(packs, "en");
     }
 
-    static UiHost OpenMovie(UiController c, double stageW = 1920, double stageH = 1080)
+    static UiHost OpenMovie(UiController c, double stageW = 1920, double stageH = 1080, Action<UiModel> configure = null)
     {
         EnsureData();
         var (rt, p) = src.Open(c.Movie, r => { r.Budget = 20_000_000; r.FixedWallClock = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc); });
         p.StageW = stageW;
         p.StageH = stageH;
-        var h = new UiHost(p, c, new UiModel(tables)) { ClientStageW = stageW, ClientStageH = stageH };
+        var model = new UiModel(tables);
+        configure?.Invoke(model);
+        var h = new UiHost(p, c, model) { ClientStageW = stageW, ClientStageH = stageH };
         Assert.That(h.Load(), Is.True, string.Join("; ", rt.Errors));
         for (int i = 0; i < 30; i++) p.Tick();
         return h;
@@ -215,8 +217,9 @@ public class UiScrollPolicyTests
     [GameData]
     public void HeldScrollbarArrowRepeatsFasterThanRetail()
     {
+        int speed = 1;
         var c = new InventoryController();
-        var h = OpenMovie(c);
+        var h = OpenMovie(c, configure: m => m.UiScrollSpeed = () => speed);
         var scroll = h.Child("m_scroll") as AsDisplayObject;
         Assert.That(scroll, Is.Not.Null);
         h.Invoke(scroll, "setScrollProperties", 8.0, 0.0, 30.0);
@@ -227,9 +230,18 @@ public class UiScrollPolicyTests
         var downArrow = h.Get(scroll, "downArrow") as AsDisplayObject;
         Assert.That(downArrow, Is.Not.Null, "ScrollBar.downArrow missing");
         HoverCenter(h.Player, downArrow);
-        h.Player.MouseButton(true);
 
-        // Capture mouseDown listener must have tuned repeatDelay (500 -> 300) and repeatInterval (200 -> 60).
+        // Classic (1 line) keeps retail CLIK repeatDelay (500 ms) and repeatInterval (200 ms).
+        h.Player.MouseButton(true);
+        Assert.That(Rt.ToNumber(h.Get(downArrow, "repeatDelay")), Is.EqualTo(UiScrollOptions.RetailScrollbarRepeatDelayMs).Within(0.01));
+        Assert.That(Rt.ToNumber(h.Get(downArrow, "repeatInterval")), Is.EqualTo(UiScrollOptions.RetailScrollbarRepeatIntervalMs).Within(0.01));
+        h.Player.MouseButton(false);
+
+        // Faster scroll speed (> 1) tunes held arrow repeat down to 300 ms / 60 ms.
+        speed = 3;
+        h.Set(scroll, "position", 0.0);
+        h.Player.Tick();
+        h.Player.MouseButton(true);
         Assert.That(Rt.ToNumber(h.Get(downArrow, "repeatDelay")), Is.EqualTo(UiScrollOptions.ScrollbarRepeatDelayMs).Within(0.01));
         Assert.That(Rt.ToNumber(h.Get(downArrow, "repeatInterval")), Is.EqualTo(UiScrollOptions.ScrollbarRepeatIntervalMs).Within(0.01));
 
@@ -239,6 +251,13 @@ public class UiScrollPolicyTests
 
         double pos = Rt.ToNumber(h.Get(scroll, "position"));
         Assert.That(pos, Is.GreaterThanOrEqualTo(6.0), $"held arrow advanced {pos} steps in 650 ms (retail is 2)");
+
+        // Switching back to Classic (1 line) restores retail 500 ms / 200 ms.
+        speed = 1;
+        h.Player.MouseButton(true);
+        Assert.That(Rt.ToNumber(h.Get(downArrow, "repeatDelay")), Is.EqualTo(UiScrollOptions.RetailScrollbarRepeatDelayMs).Within(0.01));
+        Assert.That(Rt.ToNumber(h.Get(downArrow, "repeatInterval")), Is.EqualTo(UiScrollOptions.RetailScrollbarRepeatIntervalMs).Within(0.01));
+        h.Player.MouseButton(false);
     }
 
     [Test]
