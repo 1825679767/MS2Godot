@@ -44,6 +44,10 @@ public class RenderThreadWaitTests
         new("scripts/world/FieldProps.cs", "src.SurfaceGetArrays(0)", "the field build, once per prop mesh"),
         new("ui/native/NativeArt.cs", "img = tex.GetImage()", "once per atlas, kept in atlasImages"),
         new("ui/HudScene.Ride.cs", "rideeAvatar?.Image?.GetImage()", "the ridee avatar check (RideeAvatarScripted), a test step"),
+        new("ui/SystemCursor.cs", "img = tex?.GetImage()",
+            "this SubViewport's own picture (its texture held in a using line before it): the system cursor option's art build, " +
+            "once per cursor type (up to Tries while nothing is drawn yet) when the option is turned on or the screen scale changes, " +
+            "then Finish frees the copy"),
         new("scripts/MaterialCopy.cs", "shader.GetShaderUniformList()", "once per shader, kept in uniforms"),
         new("devtools/DevEndpoint.Material.cs", "shader.GetShaderUniformList()", "a dev endpoint request (material dump), not per frame"),
         new("devtools/DevEndpoint.Material.cs", "RenderingServer.ShaderGetParameterDefault(", "a dev endpoint request (material dump), not per frame"),
