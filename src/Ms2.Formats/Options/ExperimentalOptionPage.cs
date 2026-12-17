@@ -897,7 +897,7 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             B("msgbox_key_hints", "m_msgboxKeyHints", "Message box key hints",
                 "Buttons show [Enter] or [Esc]. Applies at once."),
             B("system_cursor", "m_systemCursor", "System cursor",
-                "Game cursor art as the OS cursor (no lag). Applies at once."),
+                "OS draws the game cursor (no lag). Applies at once."),
             Drop("tooltip_delay", "m_tooltipDelay", "Tooltip delay",
                 "How long tooltips wait to show. Applies at once.",
                 0, new[] { "Classic", "Instant", "Smooth" }, new[] { 0, 1, 2 }),
