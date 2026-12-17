@@ -18,10 +18,13 @@ namespace Ms2.Formats.Model;
 /// (FUN_141047ac0, chaoslighttransitiondata.cpp:221-233: added, or the one it has overwritten). So a later entry that reaches
 /// an object again wins. MS2StandardMaterial then adds the glow map times that value in place of the whole map
 /// (ms2standardmaterial.cpp:252-257 marks the descriptor, :455-456 the pixel program; HandleGlowModifier :1352-1365, picked
-/// at :1545); MS2ShimmerMaterial builds on that descriptor (ms2shimmermaterial.cpp:38-54), so a shimmer mesh's offset
-/// value is scaled too.
-/// The 40 weight files of both data sets are all in the effect package (Magic Armor's Sphere02 at 30, the frost nova and
-/// resurrection rings, the Shield of the Archon at 60); the character, item, map and npc packages have none.
+/// at :1545 with no material-type test), and so does every material name MS2MaterialLibrary builds as one (standard,
+/// character, skin, hair, alpha boost; the chaos ones skip the glow map) and the subclasses that keep its post-light stage
+/// (EffectMesh.GlowScale, EffectMesh.UsesGlowModifier). MS2ShimmerMaterial overrides only the pre-light stage
+/// (ms2shimmermaterial.cpp @0x142773d60), so a shimmer mesh's offset value carries the scaled glow too.
+/// 40 files of both data sets hold a "glow" element, all in the effect package; 39 are active (the wizard thunderwhip
+/// one has its entries commented out). Among them Magic Armor's Sphere02 at 30, the frost nova and resurrection rings and
+/// the Shield of the Archon at 60. The character, item, map and npc packages have none.
 /// </summary>
 public static class GlowWeights
 {
