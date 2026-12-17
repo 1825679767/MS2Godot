@@ -18,8 +18,8 @@ public sealed record InteractObjectStartRequest(IReadOnlyList<string> Names) : I
 
     public void Write(ByteWriter w) => Write(w, ProtocolProfile.Kms2525);
 
-    /// <summary>GMS2 has no count: u8 mode, then one name (every recorded request). STILL-OPEN: a GMS2 request for several
-    /// gathering objects at once is not in the recordings; the GMS2 form writes the first name.</summary>
+    /// <summary>GMS2 has no count: u8 mode, then one name (CInteractObject::vfunc_8 @0x140ab1ad0, CInteractGatheringObject::vfunc_8
+    /// @0x140ab2890; GMS2 StateInteraction::Enter @0x140c6e910 calls vfunc_8 on the targeted node only).</summary>
     public void Write(ByteWriter w, ProtocolProfile profile)
     {
         w.WriteByte(0x0b);
@@ -43,8 +43,8 @@ public sealed record InteractObjectCompleteRequest(IReadOnlyList<string> Names) 
 
     public void Write(ByteWriter w) => Write(w, ProtocolProfile.Kms2525);
 
-    /// <summary>GMS2 has no count: u8 mode, then one name (every recorded request). STILL-OPEN: a GMS2 request for several
-    /// gathering objects at once is not in the recordings; the GMS2 form writes the first name.</summary>
+    /// <summary>GMS2 has no count: u8 mode, then one name (CInteractObject::vfunc_10 @0x140ab1bb0; for multi-node gathering,
+    /// GMS2 StateInteraction::Complete @0x140c6f370 loops @0x140c6f400..0x140c6f4e7 and sends one packet per usable node).</summary>
     public void Write(ByteWriter w, ProtocolProfile profile)
     {
         w.WriteByte(0x0c);

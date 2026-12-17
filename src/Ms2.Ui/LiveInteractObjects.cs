@@ -265,6 +265,12 @@ public sealed class LiveInteractObjects : ICastingEventListener
     /// session sets its own, kept across fields.</summary>
     public MasteryReduceRule MasteryReduce = new();
 
+    /// <summary>GMS2 sends single-name InteractObject packets (u8 0x0b/0x0c, str name; CInteractObject::vfunc_8 @0x140ab1ad0,
+    /// CInteractGatheringObject::vfunc_8 @0x140ab2890, CInteractObject::vfunc_10 @0x140ab1bb0): StateInteraction::Enter
+    /// (@0x140c6e910) sends 0x0b for the targeted node only, and StateInteraction::Complete (@0x140c6f370, loop
+    /// @0x140c6f400..0x140c6f4e7) sends one 0x0c packet per usable gathering node in reach. False on KMS (counted batches).</summary>
+    public bool SingleNameInteract;
+
     LiveInteractObject polled, gatherPick, interactPick, boardPick;
     bool polledGathering;
     // StateInteraction (0x19) active cast state
@@ -1348,10 +1354,20 @@ public sealed class LiveInteractObjects : ICastingEventListener
                 activeGatherTargets.Add(g);
             }
             if (activeGatherTargets.Count == 0) return;
-            var names = new string[activeGatherTargets.Count];
-            for (int i = 0; i < activeGatherTargets.Count; i++) names[i] = activeGatherTargets[i].Name;
-            host.Send(new InteractObjectStartRequest(names));
-            for (int i = 0; i < activeGatherTargets.Count; i++) PlayReactAni(activeGatherTargets[i]);   // :437-445
+            if (SingleNameInteract)
+            {
+                // GMS2 StateInteraction::Enter (@0x140c6e620 -> @0x140c6e910) calls CInteractGatheringObject::vfunc_8 (@0x140ab2890)
+                // on the single targeted node, sending u8 0x0b + str name (no count).
+                if (CanUse(target)) host.Send(new InteractObjectStartRequest(target.Name));
+                PlayReactAni(target);
+            }
+            else
+            {
+                var names = new string[activeGatherTargets.Count];
+                for (int i = 0; i < activeGatherTargets.Count; i++) names[i] = activeGatherTargets[i].Name;
+                host.Send(new InteractObjectStartRequest(names));
+                for (int i = 0; i < activeGatherTargets.Count; i++) PlayReactAni(activeGatherTargets[i]);   // :437-445
+            }
         }
         else
         {
@@ -1497,15 +1513,26 @@ public sealed class LiveInteractObjects : ICastingEventListener
         {
             if (activeGatherTargets.Count > 0)
             {
-                // SendInteractObjectMode12 (@0x1417d2070, stateinteractdata.cpp:449-464)
-                int usable = 0;
-                for (int i = 0; i < activeGatherTargets.Count; i++)
-                    if (CanUse(activeGatherTargets[i])) usable++;
-                var names = new string[usable];
-                int k = 0;
-                for (int i = 0; i < activeGatherTargets.Count; i++)
-                    if (CanUse(activeGatherTargets[i])) names[k++] = activeGatherTargets[i].Name;
-                host.Send(new InteractObjectCompleteRequest(names));
+                if (SingleNameInteract)
+                {
+                    // GMS2 StateInteraction::Complete (@0x140c6f370, loop @0x140c6f400..0x140c6f4e7): calls vfunc_10 (@0x140c6f4d5 ->
+                    // CInteractObject::vfunc_10 @0x140ab1bb0) once per usable gathering node in reach (one 0x0c packet per node).
+                    for (int i = 0; i < activeGatherTargets.Count; i++)
+                        if (CanUse(activeGatherTargets[i]))
+                            host.Send(new InteractObjectCompleteRequest(activeGatherTargets[i].Name));
+                }
+                else
+                {
+                    // SendInteractObjectMode12 (@0x1417d2070, stateinteractdata.cpp:449-464)
+                    int usable = 0;
+                    for (int i = 0; i < activeGatherTargets.Count; i++)
+                        if (CanUse(activeGatherTargets[i])) usable++;
+                    var names = new string[usable];
+                    int k = 0;
+                    for (int i = 0; i < activeGatherTargets.Count; i++)
+                        if (CanUse(activeGatherTargets[i])) names[k++] = activeGatherTargets[i].Name;
+                    host.Send(new InteractObjectCompleteRequest(names));
+                }
                 activeGatherTargets.Clear();
             }
         }
