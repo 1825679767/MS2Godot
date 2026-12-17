@@ -565,7 +565,9 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     /// CEffectParam::vfunc_7's filters (<see cref="Ms2.Formats.World.EffectPart.SkippedFor"/>) or by the view. Kind 0 (the
     /// triggers, reactors, lift markers, the invincible effect) is never out of view. A nif part whose lodSkipLevel is above the
     /// effect step (<see cref="Ms2.Formats.World.EffectLod.PartSkipped"/>) is not made and does not count. The per-name count
-    /// limit is not ported. A random part makes one child (<see cref="Ms2.Formats.World.EffectRandom.PlayList"/>: the
+    /// limit (EffectSkipMgr::CanPlay / AddCount, effectskipmgr.cpp:304-337, from Table/effectLimitCount.xml) limits nothing:
+    /// both data sets have &lt;default maxcount="0"/&gt;, &lt;adaptive baseframe="0"/&gt; and no &lt;effects&gt; unit, and CanPlay
+    /// lets every name play when neither is above 0. A random part makes one child (<see cref="Ms2.Formats.World.EffectRandom.PlayList"/>: the
     /// target's m_nRandomIndex <paramref name="randomIndex"/>, a region skill's object id, else the weighted pick on
     /// EffectRandom.Tick), and counts as made when that child is made and passes the random part's own view test.
     /// <paramref name="noCull"/>: the target's m_b30 (<see cref="SpawnOn"/>), no nif part is out of view.
