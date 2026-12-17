@@ -2560,6 +2560,8 @@ public class GameOptionDialogTests
             ["responsive_rope"] = OwnOptionTab.Interface,
             ["msgbox_close_fade"] = OwnOptionTab.Interface,
             ["msgbox_key_hints"] = OwnOptionTab.Interface,
+            ["system_cursor"] = OwnOptionTab.Interface,
+            ["tooltip_delay"] = OwnOptionTab.Interface,
             ["screenshot_png"] = OwnOptionTab.Interface,
             ["tts"] = OwnOptionTab.Interface,
             ["tts_notices"] = OwnOptionTab.Interface,
