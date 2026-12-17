@@ -1505,9 +1505,9 @@ public sealed partial class FieldBuilder
                     bool asEffect = ea != null && ee != null && (portal ? e.IsEffectModel(ea, me.Data) : e.PlaysAsEffect(ea, me.Data));
                     if (portal && !asEffect) PortalsNotFollowing++;
                     // a ugc banner's entity is built whatever its load IsVisible too: UgcBannerObject::SetVisible shows and
-                    // hides it (ugcbannerobject.cpp:38-45; world/FieldBannerDraws hides the ones loaded hidden).
-                    // STILL-OPEN: a banner model drawn as an animated prop (Elsewhere) keeps its load IsVisible
-                    bool shown = e.Bool("IsVisible", true) || stateShown.Contains(e) || (IsUgcBanner(e) && !me.Elsewhere);
+                    // hides it (ugcbannerobject.cpp:38-45; world/FieldBannerDraws hides the ones loaded hidden, the static draws
+                    // here and the animated props by FieldBannerDraws.UseProps)
+                    bool shown = e.Bool("IsVisible", true) || stateShown.Contains(e) || IsUgcBanner(e);
                     // a trigger mesh, rope / ladder or cube is built whatever its load IsVisible as well: the client makes
                     // the entity either way and the Trigger packet's event shows or hides it (TriggerObjectMesh::vfunc_2,
                     // triggeractioncli.cpp:651,679: FadeEntity and FUN_140b60e40; TriggerObjectCube::vfunc_2, :821), so

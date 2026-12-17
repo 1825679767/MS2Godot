@@ -448,6 +448,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         foreach (var e in fb.DrawnElsewhere) if (FieldBuilder.IsLiftable(e)) liftsElsewhere++;
         if (Liftables.Count + liftsElsewhere > 0) GD.Print($"MS2Godot lifts: {Liftables.Count} drawn, {liftsElsewhere} drawn as props (no fade)");
         Banners = new World.FieldBannerDraws(Net.LiveSession.Instance?.BannerRegistry, fb.BannerMeshDraws, fb.BannerOutlineDraws, fb.BannerColliders);
+        Banners.UseProps(contents.Props, fb.DrawnElsewhere);   // the animated banners' SetVisible
         Interacts.BannerDraws = Banners.DrawsOf;   // RegistUgcAction::HighlightUgcEntity's outline
         RankingBoards = new World.FieldRankingBoards(fb.RankingBoardDecals);
         BannerPictures = new World.FieldBannerPictures(fb.BannerDecals);
