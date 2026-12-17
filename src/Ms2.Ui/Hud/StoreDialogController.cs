@@ -834,4 +834,34 @@ public class StoreDialogController : UiController, IStoreSlotOwner
     public bool Storable(Item item) => Book?.IsStorable(item.Data.Id) ?? true;
 
     public void SlotDropUnresolved(string name) => RefreshSlot(name);
+
+    /// <summary>
+    /// Routes a <see cref="StorageErrorText"/> from CStore::OnError (@0x140de4360, store.cpp:876-923) and the matching
+    /// request checks to notice, box, or CUIService::FUN_141add1f0 (<see cref="SmartPushNotices.ShowLackMeratAsk"/> for code 0xf).
+    /// </summary>
+    public static void DispatchError(StorageErrorText t, Func<int, string> common,
+        Action<string, bool> showNotice, Action<string> showBox, Action showLackMeratAsk)
+    {
+        if (t.Kind == StorageErrorKind.Service)
+        {
+            showLackMeratAsk?.Invoke();
+            return;
+        }
+        string text = common?.Invoke(t.StringId) ?? "";
+        switch (t.Kind)
+        {
+            case StorageErrorKind.Notice:
+                if (t.Number is long n0)
+                    text = t.StringId == 0xee ? ClientFormat.Format(text, 1, n0) : ClientFormat.Format(text, n0);
+                // CStore::OnError (@0x140de4360, store.cpp:885): case 0xc (0xf1) passes bLog = 0; store.cpp:888-920 pass (1, 1)
+                showNotice?.Invoke(text, t.StringId != 0xf1);
+                break;
+            case StorageErrorKind.Box:
+                showBox?.Invoke(text);
+                break;
+            case StorageErrorKind.BoxWithNumber:
+                showBox?.Invoke(ClientFormat.Format(text, t.Number ?? 0));
+                break;
+        }
+    }
 }
