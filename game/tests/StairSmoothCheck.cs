@@ -22,6 +22,7 @@ namespace Ms2Godot.Tests;
 /// - a ledge's fall and a jump draw the body's own curve: no offset is fed in the air (it only decays there), and a ledge
 ///   shows at most the roll-off over the edge (<see cref="MaxLedgeOffset"/>);
 /// - the option adds no managed allocation per frame.
+/// Both passes of a course start from the same random jump variant (Player's rng seeded), so their allocations compare.
 /// Quits with 0 when all hold, else 1. Needs MS2_DATA.
 /// </summary>
 public partial class StairSmoothCheck : Node3D
@@ -228,6 +229,7 @@ public partial class StairSmoothCheck : Node3D
     {
         Settings.StairSmooth = smooth;
         trace.Clear();
+        SeedJumps();
         pc.Input2 = Vector2.Zero;
         pc.JumpHeld = false;
         pc.EnterIdleOrFall(true);
@@ -254,4 +256,21 @@ public partial class StairSmoothCheck : Node3D
         pc.JumpHeld = false;
         return bytes;
     }
+
+    static readonly FieldInfo RngField = typeof(Player).GetField("rng", BindingFlags.Static | BindingFlags.NonPublic);
+    static readonly FieldInfo JumpToggleField = typeof(Player).GetField("jumpToggle", BindingFlags.Static | BindingFlags.NonPublic);
+
+    /// <summary>StartJump picks the jump variant by Player's rng and alternates by jumpToggle; the variants allocate
+    /// differently, so both passes of a course start from the same seed.</summary>
+    void SeedJumps()
+    {
+        if (RngField == null || JumpToggleField == null || RngField.IsInitOnly)
+        {
+            if (!fails.Contains(SeedFail)) fails.Add(SeedFail);
+            return;
+        }
+        RngField.SetValue(null, new Random(1));
+        JumpToggleField.SetValue(null, 0);
+    }
+    const string SeedFail = "Player's jump rng cannot be seeded (both passes of a course must pick the same jump variant)";
 }

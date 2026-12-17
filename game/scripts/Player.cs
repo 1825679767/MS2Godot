@@ -247,7 +247,8 @@ public partial class Player : CharacterBody3D
     float jumpSavedSpeed = MoveConfig.RunSpeed;
     int jumpSub;                          // 0x21 Jump, 0x22 JumpSpecial, 0x23 Jump2, 0x24 JumpSpecial2
     static int jumpToggle;
-    static readonly Random rng = new();
+    // not readonly: the headless movement checks seed it, so both passes of a jump pick the same variant
+    static Random rng = new();
 
     // ladder (StateLadder)
     enum Ladder { Idle = 0x2a, Up = 0x2b, Down = 0x2c, UpLand = 0x2d, DownLand = 0x2e, TakeUp = 0x2f, TakeDown = 0x30, TakeAir = 0x31 }

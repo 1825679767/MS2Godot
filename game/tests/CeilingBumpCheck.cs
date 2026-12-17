@@ -18,7 +18,8 @@ namespace Ms2Godot.Tests;
 ///   about 0.28 s under the 145 ceiling);
 /// - on, it gets no higher, stays in the air no longer and moves no farther in the air than off (no reach or timing gain);
 /// - a jump with no ceiling gives the same per-frame positions on and off;
-/// - the option adds no managed allocation per frame.
+/// - the option adds no managed allocation per frame (both passes start from the same random jump variant: Player's rng
+///   seeded).
 /// Quits with 0 when all hold, else 1. Needs MS2_DATA.
 /// </summary>
 public partial class CeilingBumpCheck : Node3D
@@ -167,6 +168,7 @@ public partial class CeilingBumpCheck : Node3D
         Settings.CeilingBump = bump;
         trace.Clear();
         states.Clear();
+        SeedJumps();
         pc.Input2 = Vector2.Zero;
         pc.JumpHeld = false;
         pc.EnterIdleOrFall(true);
@@ -210,5 +212,22 @@ public partial class CeilingBumpCheck : Node3D
         var p0 = t[start - 1];
         var p1 = t[Math.Min(end, t.Count - 1)];
         return new Result(top - y0, stuck, end - start, new Vector2(p1.X - p0.X, p1.Z - p0.Z).Length());
+    }
+
+    static readonly FieldInfo RngField = typeof(Player).GetField("rng", BindingFlags.Static | BindingFlags.NonPublic);
+    static readonly FieldInfo JumpToggleField = typeof(Player).GetField("jumpToggle", BindingFlags.Static | BindingFlags.NonPublic);
+    const string SeedFail = "Player's jump rng cannot be seeded (both passes of a course must pick the same jump variant)";
+
+    /// <summary>StartJump picks the jump variant by Player's rng and alternates by jumpToggle; the variants allocate
+    /// differently, so every pass starts from the same seed.</summary>
+    void SeedJumps()
+    {
+        if (RngField == null || JumpToggleField == null || RngField.IsInitOnly)
+        {
+            if (!fails.Contains(SeedFail)) fails.Add(SeedFail);
+            return;
+        }
+        RngField.SetValue(null, new Random(1));
+        JumpToggleField.SetValue(null, 0);
     }
 }
