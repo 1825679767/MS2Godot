@@ -198,7 +198,7 @@ public partial class FieldCameraCheck : Node
             cutFrames++;
             if (cutFrames == 5) pullResets = field.PullInResets;
             if (cutFrames > 5) snapWait += (float)delta;
-            if (cutFrames > 5 && snapWait < 3f) return;
+            if (cutFrames <= 5 || snapWait < 3f) return;
             if (snapTeleport == 0)
             {
                 Check(field.PullInResets == pullResets, $"standing does not start the smooth collision's arm again ({field.PullInResets - pullResets} over {snapWait:F1} s)");
