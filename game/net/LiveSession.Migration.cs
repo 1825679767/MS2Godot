@@ -91,9 +91,9 @@ public partial class LiveSession
     /// bound) is the client's CGameSocket::OnClose -> uMsg 0x465 (gamesocket.cpp:219-230): the login scene and the disconnect box
     /// (<see cref="ShowDisconnect"/>); the client retries only a connect not made (scenestatemove.cpp:79-93).
     /// STILL-OPEN: the first attempt's chat line (Unk_SSGFormatMsg 0x2dd with the address and port) and the retry text on the
-    /// loading screen (UILoadingProgress::SetMoveChannelMessage, "s_reconnect_to_server" with the attempt number); after the
-    /// sixth attempt, RestoreServerAddress (kind 0x11 only: once more to the saved address, "s_reconnect_to_server_fail") and
-    /// else the 0x20f/7 message box and TerminateProcess (<see cref="GiveUp"/>). The restore of kind 0x11 is not done here.
+    /// loading screen (UILoadingProgress::SetMoveChannelMessage, "s_reconnect_to_server" with the attempt number and
+    /// "s_reconnect_to_server_fail" on kind 0x11 restore). After the sixth attempt, kind 0x11 restores the saved server address
+    /// once via <see cref="savedAddress"/> before giving up with the 0x20f/7 box (<see cref="GiveUp"/>).
     /// The move is <paramref name="ticket"/>: a return to the login scene, the session's exit or the next move cancels
     /// <paramref name="ct"/> and takes the next ticket, and from then this move takes nothing, loads nothing and shows nothing
     /// (a late entry's connection goes, a late failure is not this session's).

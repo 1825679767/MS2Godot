@@ -3213,12 +3213,12 @@ public partial class LiveSession : Node
     /// LoadMap returns at once when the field is still loading the same map (worldservice_1.cpp:3295, m_state 2 and the
     /// same map id): a repeat entry for the map in load changes the entry's values only; the load goes on with the first
     /// entry's portal, and its field-loaded sends and answer go out once (<see cref="Ms2.Net.FieldEntry.Enter"/>).
-    /// STILL-OPEN: DAT_143ab2890 = 0 (the free-roam test field flag),
-    /// FUN_140930ba0's group type (DAT_143ab2888; the room id is kept for the battle records' chaos test), CUIService FUN_141adc400 (uiservice.cpp:1574: each
-    /// registered dialog with m_158 set and m_15c clear is opened again, vfunc_61(0) then vfunc_65; this HUD is rebuilt with
-    /// the field scene, so its dialogs come back with it, but no dialog registry with those flags exists), and, after either
-    /// outcome, GFxSceneService FUN_1422ba0d0 have no port here (<see cref="EnterInstanceSubScene"/> does the SetSubScene(0x6200086) when the
-    /// instance type, DAT_143ab287c, the entry's second byte or the last good entry's after an error, is 0xd).
+    /// Persistent HUD dialogs kept across field moves (CUIService::FUN_141adc400, uiservice.cpp:1574) stay open via
+    /// <see cref="Ms2.Ui.UiController.ReopenedAtFieldEnter"/> (DialogGates.CloseClosable); GFxSceneService::FUN_1422ba0d0
+    /// (gfxsceneservice.cpp:147) only forwards vfunc_52 to UISceneEntity::vfunc_52 with no leaf override in UISceneGame.
+    /// STILL-OPEN: DAT_143ab2890 = 0 (the free-roam test field flag) and FUN_140930ba0's group type (DAT_143ab2888; the
+    /// room id is kept for the battle records' chaos test). <see cref="EnterInstanceSubScene"/> does SetSubScene(0x6200086)
+    /// when the instance type (DAT_143ab287c, the entry's second byte or the last good entry's after an error) is 0xd.
     /// </summary>
     void OnRequestFieldEnter(RequestFieldEnter f)
     {

@@ -2428,9 +2428,8 @@ public partial class HudScene : Node, IUiStageHost
     /// the toggle is not ported, so there is nothing to reset); m_b120 = 1 (a SetMode is deferred while it is set,
     /// uiservice.cpp:1375; no mode change is ported).</item>
     /// <item>UISceneGame::vfunc_56 (WorldUnLoadComplete, @0x141ac78f0, uiscenegame.cpp:300):
-    /// <see cref="WorldUnLoadComplete"/>, with the play scene's part. STILL-OPEN: the AS scene's WorldUnLoadComplete in the
-    /// UISceneEntity::vfunc_56 base call and, when the sub scene is not 0x620001d, SetSubSceneId(0x620001d) with UITalkManager::SendNpcTalkMode0 (:303-306), have no
-    /// counterpart; the NPC talk is likely covered by FieldContents.BeginMove's talk?.End().</item>
+    /// <see cref="WorldUnLoadComplete"/>, with the play scene's part and the non-0x620001d sub-scene reset +
+    /// UITalkManager::SendNpcTalkMode0 (:303-306).</item>
     /// </list>
     /// Then the new field's load complete runs vfunc_55 (<see cref="WorldLoadComplete"/>). The HUD's own hold on the old
     /// field (the own PC's name tag, HP bar and damage numbers, the minimap, the field facts) is dropped and found again in
@@ -2542,6 +2541,8 @@ public partial class HudScene : Node, IUiStageHost
         CloseClosableDialogs();
         UnloadFieldHudOverlays();
         massiveEvent?.FieldReloaded();      // FUN_141adad20 / FUN_141ada6f0: the pane's unload and reload, its root shown again
+        if (MovieLayerHost.Layers.ResetToField())
+            Ms2Godot.Net.LiveSession.Instance?.EndTalkMode0();   // UISceneGame::vfunc_56 (@0x141ac78f0, uiscenegame.cpp:303-306)
         if (screenMask != null) { screenMask.Host.Unload(); screenMaskLayer.QueueFree(); }
         screenMask = null; screenMaskLayer = null;
         if (systemText != null) { systemText.Host.Unload(); systemText.GetParent()?.RemoveChild(systemText); systemText.QueueFree(); }
