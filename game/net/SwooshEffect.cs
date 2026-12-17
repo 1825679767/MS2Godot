@@ -19,8 +19,11 @@ namespace Ms2Godot.Net;
 /// - The texture-path form's DECAL apply mode (SetApplyMode(1), :420) is drawn as modulate, as the client's: the standard
 ///   material's descriptor takes every apply mode but replace as APPLY_MODULATE (NiStandardMaterialDescriptor.cpp:921-930), so
 ///   with the white emissive vertex colour (SOURCE_EMISSIVE, LIGHTING_E, :425-427) the colour is the texture's.
-/// STILL-OPEN: the nif's texturing and material controllers (flip, uv, alpha; their first keys are applied, :379-386, and the
-/// mesh's own controllers moved over, :408-409) are not played: the swoosh's material is a shared cached one per texture.
+/// - The nif's texturing and material controllers loop from their begin key (:379-386) and the mesh's own move over
+///   (:408-409): of the data's walked meshes, none has a flip, alpha or own controller (EffectStripSweepTests).
+/// STILL-OPEN: 2 walked meshes (the soulbird ball trail, the ballet ground tail) scroll their maps by texture transform
+/// controllers, and both carry detail and glow maps too: the swoosh draws the base map alone, unmoved. Drawing them as the
+/// client needs the nif's multi-map material with its uv controllers on the strip.
 /// </summary>
 public sealed partial class SwooshEffect : MeshInstance3D
 {

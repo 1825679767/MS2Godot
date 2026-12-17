@@ -19,6 +19,13 @@ namespace Ms2.Formats.Tests;
 public class EffectStripSweepTests
 {
     static readonly string[] Types = { "swoosh", "ribbon", "lightning", "beam", "afterImage", "status" };
+    /// <summary>The swoosh nifs whose walked mesh scrolls its maps by texture transform controllers (KMS and GMS2 data): a glow
+    /// map scroll, and a base, detail and glow map scroll.</summary>
+    static readonly HashSet<string> SwooshUvMoved = new()
+    {
+        "ch/skill/soulbinder/eff_soulbinder_soulbird_ball_01_trail.nif",
+        "item/specialskin/ballet01/eff_ballet01_groundeffect_tail.nif",
+    };
 
     [Test, GameData]
     public void EveryStripPartReadsAsTheClientReadsIt()
@@ -204,6 +211,16 @@ public class EffectStripSweepTests
             foreach (var pi in n.Blocks[w.Block].TryGetValue("Properties", out var pv) && pv is long[] pl ? pl : Array.Empty<long>())
                 if (pi >= 0 && n.Blocks[(int)pi].Type == "NiMaterialProperty" && n.Blocks[(int)pi].IntOr("Controller", -1) >= 0)
                     bad.Add($"swoosh nif {nif}: walked mesh {w.Name} has a material controller");
+            // its NiTexturingProperty's controllers (flip, texture transform) loop from their begin key and the mesh's own move
+            // to the swoosh mesh (:379-386, :408-409). No walked mesh has a flip or alpha controller or a controller of its own;
+            // the texture transform ones are only on the 2 known multi-map meshes (SwooshUvMoved), which the swoosh's one-map
+            // material does not draw as the client (SwooshEffect's STILL-OPEN): a new one fails here
+            foreach (var pi in n.Blocks[w.Block].TryGetValue("Properties", out var pv2) && pv2 is long[] pl2 ? pl2 : Array.Empty<long>())
+                if (pi >= 0 && n.Blocks[(int)pi].Type == "NiTexturingProperty" && n.Blocks[(int)pi].IntOr("Controller", -1) >= 0 && !SwooshUvMoved.Contains(nif))
+                    bad.Add($"swoosh nif {nif}: walked mesh {w.Name} has a texturing controller");
+            if (n.Blocks[w.Block].IntOr("Controller", -1) >= 0) bad.Add($"swoosh nif {nif}: walked mesh {w.Name} has its own controller");
+            if (w.FlipSlot != null || w.AlphaAnim != null || (w.UvAnims.Count > 0 && !SwooshUvMoved.Contains(nif)))
+                bad.Add($"swoosh nif {nif}: walked mesh {w.Name} animates its material (flip {w.FlipSlot != null}, uv {w.UvAnims.Count}, alpha {w.AlphaAnim != null})");
             if (w.MaterialAlpha <= 0) { zeroAlpha++; TestContext.Out.WriteLine($"  swoosh nif {nif}: walked mesh {w.Name} has material alpha {w.MaterialAlpha} (drawn unseen, as the client)"); }
             if (sc.Meshes.Count == 0 || w.Block != sc.Meshes[0].Mesh.Block)
             {
