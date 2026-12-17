@@ -108,7 +108,8 @@ public readonly record struct MagicRaySegment(int Key, int Slot, string File, Ve
 /// Each record's bounce links (SkillTargetRecord m_spLinked) get their models for every record kind that has one, as the
 /// client makes a link CMagicModel for every link of a picked record (stateskill.cpp:1356-1367) and of a received root
 /// (scenestategame.cpp:5578-5592) without a record kind test.
-/// STILL-OPEN: CFunctionCubeService::SetTagArea and MyPC::FUN_14152e0c0 after a fill are not ported.
+/// The region fill's send is flagged in <see cref="SendFlush"/>: before it the host flushes the own state sync (MyPC::FUN_14152e0c0).
+/// STILL-OPEN: CFunctionCubeService::SetTagArea after a fill is not ported.
 /// </summary>
 public sealed class OwnTagMagics
 {
@@ -202,6 +203,12 @@ public sealed class OwnTagMagics
     /// <summary>The cast record of each hit send the tick added, in the sends' order ("Instant hit feedback": the send's skill,
     /// level and motion); the caller clears it with the sends. Null (the option off) keeps none.</summary>
     public List<TagIdentity> HitTags { get; set; }
+    /// <summary>For each hit send the tick added, in the sends' order: true for a region fill's. Before such a send
+    /// FUN_141464d00 (magicdata.cpp:1839-1845) flushes the reporter's state sync, the reporter being the owner or, for a ridee
+    /// owner (FUN_141468360, property 0x6200045), its rider, when that is the local player (DynamicCast MyPC):
+    /// MyPC::FUN_14152e0c0 (mypc.cpp:3641-3651), which for a rider runs the ridee's (Ridee::FUN_141706590, ridee.cpp:890-894).
+    /// The arrow fill (FUN_141465b30) flushes nothing. The caller clears it with the sends; null keeps none.</summary>
+    public List<bool> SendFlush { get; set; }
 
     /// <summary>The magics that may still fill or register.</summary>
     public int Count => live.Count;
@@ -1121,7 +1128,7 @@ public sealed class OwnTagMagics
         if (m.Filled || !owner.LocalPlayer) return;
         m.Filled = true;
         var req = Fill(m, owner, objects, record, rand, rayBlocked, pkMode, hitSounds);
-        if (req != null && sends != null) { sends.Add(req); HitTags?.Add(m.Tag?.Id ?? default); }
+        if (req != null && sends != null) { sends.Add(req); HitTags?.Add(m.Tag?.Id ?? default); SendFlush?.Add(true); }
         if (pass != null && Register(m, owner, pass)) registered++;
     }
 
@@ -1180,7 +1187,7 @@ public sealed class OwnTagMagics
             if (!m.Filled && m.ControlEnable != 2)
             {
                 var req = ArrowFill(m, nowMs, owner, objects, splashes, endEffects, hitSounds, rand, pkMode);
-                if (req != null && sends != null) { sends.Add(req); HitTags?.Add(m.Tag?.Id ?? default); }
+                if (req != null && sends != null) { sends.Add(req); HitTags?.Add(m.Tag?.Id ?? default); SendFlush?.Add(false); }
             }
             // FUN_141462490: the attack's nonTarget 1 or brokenOffence, the owner the local player; the box every tick
             var a = m.Attack;
@@ -1652,8 +1659,8 @@ public sealed class OwnTagMagics
     /// <item>the hits up to targetCount (CSkillSystem::FUN_141769410) go in the send, each then added to the point group;
     /// any hit runs the record's FUN_1417591b0 (<see cref="TagRecord.Hit"/>).</item>
     /// </list>
-    /// STILL-OPEN: FUN_141467100's hit point on a target (the target's position here), the all-anchors flag (m_n534 0 for the
-    /// own magics) and the owner's ridee rider.
+    /// The ray's end on another hit (:1788-1790) is its FUN_141467100 point (<see cref="PartPoint"/>, the own magics' m_n534
+    /// being 0: vfunc_27's parts), its position when it has no parts. The send's state sync flush: <see cref="SendFlush"/>.
     /// </summary>
     SkillHitRequest Fill(Magic m, in MagicOwner owner, ReadOnlySpan<HitCandidate> objects, CastRecord record, Func<int> rand,
         MagicRayBlocked rayBlocked, bool pkMode, List<MagicHitSound> hitSounds = null)
@@ -1678,7 +1685,7 @@ public sealed class OwnTagMagics
             foreach (int id in detected)
             {
                 if (id == ownerId) { kept.Add(id); continue; }
-                var delta = PositionOf(objects, id) - owner.Position;
+                var delta = FillHitPoint(m, objects, id) - owner.Position;
                 delta.Z = 0;
                 float len = delta.Length();
                 if (len > 0f && !(rayBlocked?.Invoke(owner.Position, delta / len, len) ?? false)) kept.Add(id);
@@ -1762,10 +1769,13 @@ public sealed class OwnTagMagics
         return -1;
     }
 
-    static Vector3 PositionOf(ReadOnlySpan<HitCandidate> objects, int id)
+    /// <summary>FUN_141464d00's ptHit (magicdata.cpp:1788-1790): FUN_141467100's nearest part when the hit has parts, else its
+    /// vf18 position (no extent, unlike a path segment's point).</summary>
+    static Vector3 FillHitPoint(Magic m, ReadOnlySpan<HitCandidate> objects, int id)
     {
         int k = IndexOf(objects, id);
-        return k >= 0 ? objects[k].Position : Vector3.Zero;
+        if (k < 0) return Vector3.Zero;
+        return objects[k].Parts ? PartPoint(m, objects[k]) : objects[k].Position;
     }
 
     /// <summary>FUN_141462490's registration, one attempt. In the exe an owner that is not the local player makes

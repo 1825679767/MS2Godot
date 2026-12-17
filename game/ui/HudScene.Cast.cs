@@ -2244,6 +2244,7 @@ public partial class HudScene
     readonly System.Collections.Generic.List<MagicHitSound> ownHitSounds = new();
     /// <summary>The cast record of each of <see cref="ownHitSends"/> ("Instant hit feedback" on; OwnTagMagics.HitTags).</summary>
     readonly System.Collections.Generic.List<Ms2.Ui.Hud.TagIdentity> ownHitTags = new();
+    readonly System.Collections.Generic.List<bool> ownHitFlush = new();
     Func<string, System.Numerics.Vector3> ownNodePosition;
     MagicRayBlocked ownRayBlocked;
     MagicRayCast ownRayCast;
@@ -2292,7 +2293,9 @@ public partial class HudScene
         ownEndEffects.Clear();
         ownHitSounds.Clear();
         ownHitTags.Clear();
+        ownHitFlush.Clear();
         ownTagMagics.HitTags = Settings.InstantHitFeedback ? ownHitTags : null;
+        ownTagMagics.SendFlush = ownHitFlush;
         ownTagMagics.Tick(now, lead, owner, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(hitObjects), live.OwnKept,
             live.TombTags, ownHitSends, crtRand, ownRayBlocked, (slotField?.PkMode ?? 0) != 0, ownRayCast, ownSplashSends, ownEndEffects,
             ownHitSounds);
@@ -2307,6 +2310,8 @@ public partial class HudScene
             Net.HitLatencyTrace.Row("fill", req.CastId, req.Attack, req.Targets.Count);
             if (Ms2Godot.Net.LiveSession.LiveCheck) GD.Print($"cast: sub1 hit attack {req.Attack} serial {req.Serial} targets {req.Targets.Count} [{string.Join(", ", req.Targets.Select(t => $"{t.Id}/{t.Hit}"))}]");
             // "Instant hit feedback": the sent hit's spark, flash and shake at once (its sound played above)
+            // a region fill's send: MyPC::FUN_14152e0c0 first (magicdata.cpp:1839-1845)
+            if (si < ownHitFlush.Count && ownHitFlush[si]) player.FlushStateSync();
             if (live.SendHit(req) && si < ownHitTags.Count) live.PredictOwnHit(req, ownHitTags[si]);
         }
         foreach (var req in ownSplashSends)
