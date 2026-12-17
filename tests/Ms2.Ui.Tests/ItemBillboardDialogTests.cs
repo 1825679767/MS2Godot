@@ -418,4 +418,27 @@ public class ItemBillboardDialogTests
         Assert.That(r.C.ActiveBillboardOwner, Is.EqualTo(0L));
         Assert.That(interacts.CanUse(bb1), Is.True, "usable again once dialog closed");
     }
+
+    /// <summary>FUN_1407d1d00 (uiitembillboarddialog.cpp:398): the billboard shutdown holds while a ShutdownBillboard event is held
+    /// (OnStart gameevent.cpp:5777 inserts, vfunc_6 :5781 erases); a relog clears the held events.</summary>
+    [Test]
+    public void AHeldShutdownBillboardEventStopsTheInstall()
+    {
+        static GameEventMessage M(byte kind, (int, string)[] names, params int[] removed) =>
+            new(kind, System.Array.Empty<ShutdownInteractObjectEvent>(), removed, false) { Names = names };
+        var events = new Ms2.Ui.GameEventStates();
+        Assert.That(BillboardInstallEnv.ShutdownFrom(events), Is.False);
+        events.Apply(M(0, new[] { (501, "ShutdownBillboard"), (502, "ShutdownUGCBanner") }));
+        Assert.That(BillboardInstallEnv.ShutdownFrom(events), Is.True);
+        var e = ClearEnv(); e.BillboardShutdown = BillboardInstallEnv.ShutdownFrom(events);
+        var notices = new List<string>();
+        Assert.That(ItemBillboardDialogController.CanInstallBillboard(e, null, notices.Add), Is.False);
+        Assert.That(notices[^1], Is.EqualTo("s_banner_billboard_shutdown"));
+        events.Apply(M(2, System.Array.Empty<(int, string)>(), 501));
+        Assert.That(BillboardInstallEnv.ShutdownFrom(events), Is.False, "the event's end erases it");
+        events.Apply(M(0, new[] { (501, "ShutdownBillboard") }));
+        events.Clear();
+        Assert.That(BillboardInstallEnv.ShutdownFrom(events), Is.False, "a session reset clears it");
+        Assert.That(BillboardInstallEnv.ShutdownFrom(null), Is.False);
+    }
 }
