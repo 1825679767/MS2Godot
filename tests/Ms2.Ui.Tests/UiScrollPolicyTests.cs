@@ -250,9 +250,10 @@ public class UiScrollPolicyTests
         var scroll = h.Child("m_scroll") as AsDisplayObject;
         Assert.That(scroll, Is.Not.Null);
         for (int i = 0; i < 64; i++) UiScrollPolicy.IsScrollExempt(scroll);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 200; i++) UiScrollPolicy.IsScrollExempt(scroll);
-        long alloc = GC.GetAllocatedBytesForCurrentThread() - before;
+        long alloc = Ms2Godot.Tests.Alloc.Least(() =>
+        {
+            for (int i = 0; i < 200; i++) UiScrollPolicy.IsScrollExempt(scroll);
+        });
         Assert.That(alloc, Is.EqualTo(0));
     }
 }

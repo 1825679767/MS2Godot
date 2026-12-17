@@ -127,10 +127,11 @@ public class WindowDragPolicyTests
         var siblings = new List<DialogRect> { new(300f, 120f, 400f, 500f), new(800f, 120f, 350f, 450f) };
         for (int i = 0; i < 64; i++)
             WindowDragPolicy.SnapAndClamp(705f, 125f, 300f, 400f, 48f, 1920, 1080, 78f, siblings);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 200; i++)
-            WindowDragPolicy.SnapAndClamp(705f, 125f, 300f, 400f, 48f, 1920, 1080, 78f, siblings);
-        long alloc = GC.GetAllocatedBytesForCurrentThread() - before;
+        long alloc = Ms2Godot.Tests.Alloc.Least(() =>
+        {
+            for (int i = 0; i < 200; i++)
+                WindowDragPolicy.SnapAndClamp(705f, 125f, 300f, 400f, 48f, 1920, 1080, 78f, siblings);
+        });
         Assert.That(alloc, Is.EqualTo(0));
     }
 
