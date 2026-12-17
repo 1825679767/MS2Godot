@@ -58,7 +58,7 @@ public partial class Player
     /// One frame of StateSwimDash: vfunc_8's tests first (stateswimdash.cpp:130-163), as the other move states here, then
     /// vfunc_3's EP check and move (:111-127). True when the state was left.
     /// </summary>
-    bool SwimDashUpdate(Vector3 dir, Vector2 input, bool upPressed, bool downPressed, bool hasInput, bool grounded, float dt)
+    bool SwimDashUpdate(Vector3 dir, Vector2 input, bool upPressed, bool downPressed, bool ropeHeld, bool hasInput, bool grounded, float dt)
     {
         // StateMoveSkill::vfunc_8 (statemanager.cpp:696-713) in mode 0: the attack key (0x49401) or the skill's key held
         // (StateSwimDash::vfunc_36), else the fallback StateSwim; StateSwimDash::vfunc_8 goes on with its own tests after it
@@ -68,6 +68,7 @@ public partial class Player
             if (input.Y > 0 && upPressed && (TryLadder(1) || TryRope(1))) return true;                    // :143-146
             if (input.Y < 0 && downPressed && TryLadder(2)) return true;                                  // :147-150
             if (grounded && JumpHeld) { StartJump(dir, hasInput, 0x25, dir * RatedSpeed(baseSpeed)); return true; }   // :151-153
+            if (ropeHeld && TryRope(1)) return true;                                                      // the held-Up rope option
             if (!hasInput) { Enter(MoveState.Idle); return true; }                                        // :155-157
         }
         else { Enter(MoveState.Idle); return true; }                                                        // :160-162

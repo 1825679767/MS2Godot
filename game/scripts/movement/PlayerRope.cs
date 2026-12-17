@@ -91,7 +91,8 @@ public partial class Player
         bool sidePressed = rawInput.X != 0 && prevRawInput.X != rawInput.X;
         if (sidePressed) ropeTurnT = 0;
         if (ropeTurnT >= 0) ropeTurnT += dt;
-        if (ropeTurnT >= TurnDelay(Settings.ResponsiveRope)) input.X = rawInput.X < 0 ? -1 : rawInput.X > 0 ? 1 : 0;
+        // no turn while the take moves the body onto the rope (0.2 s, under the client's 0.5 s hold): the turn snaps onto the rope
+        if (rsub != RopeSub.Take && ropeTurnT >= TurnDelay(Settings.ResponsiveRope)) input.X = rawInput.X < 0 ? -1 : rawInput.X > 0 ? 1 : 0;
         // m_pos98 on a rope is this gated key input itself, x -1 = left (StateRope::vfunc_8), not the camera move buffer's
         // x +1 = left: another client's rope state turns and climbs by it (statemanager.cpp:1297-1340)
         moveDir = new Vector3(input.X, input.Y, 0f);

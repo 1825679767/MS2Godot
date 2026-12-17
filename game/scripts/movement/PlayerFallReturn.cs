@@ -623,6 +623,7 @@ public partial class Player
         var oldGodot = GlobalPosition;
         var oldMs2 = new Vector3(oldGodot.X, -oldGodot.Z, oldGodot.Y);               // kOldPos (mypc.cpp:2741, :2779)
         PortalWarps++;
+        ropeUpLatch = false;                                                        // the held-Up rope option: no latch across a warp
         bool flyCamera = PortalFlyCamera;
         PortalFlyCamera = false;
         current = null; queued.Clear();                                             // ClearRecords / Ridee::ResetStateController

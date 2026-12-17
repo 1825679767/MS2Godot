@@ -19,6 +19,9 @@ namespace Ms2Godot.Tests;
 /// - Up pressed in the jump's first 50 ms and held: off no rope (the press is gone before StateJump reads it,
 ///   statejump.cpp:225); on the rope once the jump is past its apex (the held branch, as for a ladder).
 /// - jump off the rope with Up held for 1.5 s: never the rope again, on or off (the held key does not take it back).
+/// - Up and Jump held together at a grounded base: a jump, on or off (the held Up never takes the jump key's frame).
+/// - a side key held from the take's first frame: the body follows the same path onto the rope as with no key, on or off
+///   (the turn waits for the 0.2 s take; a turn in it would snap the body onto the rope).
 /// - the per-frame cost on the rope (Step, mean us) and the bytes allocated over 600 rope frames, off and on.
 /// Fields: MS2_ROPE_FIELDS (comma separated field ids) or the default list; up to 4 ropes a field. Needs MS2_DATA and
 /// MS2_NIFXML (or local.cfg). Quits with 0 when every check passes, else 1.
@@ -36,9 +39,9 @@ public partial class RopeResponsiveCheck : Node3D
     Player pc;
     MethodInfo takeRope;
     Action<double> step;
-    FieldInfo prevInput, ropeAngle;
+    FieldInfo prevInput, ropeAngle, ropeSub;
     int[] fields;
-    int fieldIndex, wait, ropes, built, jumped, hung;
+    int fieldIndex, wait, ropes, built, jumped, hung, bothJumped;
     Node3D world;
     FieldMap map;
     FlatLibrary flats;
@@ -67,6 +70,7 @@ public partial class RopeResponsiveCheck : Node3D
         takeRope = typeof(Player).GetMethod("TryRope", inst);
         prevInput = typeof(Player).GetField("prevInput", inst);
         ropeAngle = typeof(Player).GetField("ropeAngle", inst);
+        ropeSub = typeof(Player).GetField("rsub", inst);
         var env = System.Environment.GetEnvironmentVariable("MS2_ROPE_FIELDS");
         fields = string.IsNullOrEmpty(env) ? DefaultFields
             : Array.ConvertAll(env.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), int.Parse);
@@ -108,6 +112,7 @@ public partial class RopeResponsiveCheck : Node3D
         GD.Print($"rope responsive: {built} fields, {ropes} ropes ({jumped} jumped at from the ground, {hung} hung above another)");
         if (ropes == 0) fails.Add("no rope in the fields");
         if (jumped == 0) fails.Add("no rope with ground at its base");
+        if (bothJumped == 0) fails.Add("no Up and Jump check jumped from a rope's base");
         GD.Print($"rope responsive: {(fails.Count == 0 ? "ok" : "FAIL\n  " + string.Join("\n  ", fails))}");
         GetTree().Quit(fails.Count == 0 ? 0 : 1);
     }
@@ -201,6 +206,45 @@ public partial class RopeResponsiveCheck : Node3D
         return float.NaN;
     }
 
+    /// <summary>Up and Jump both held since before, standing at the base: the state after one frame (Jump or Rope); null
+    /// when the base has no ground to jump from.</summary>
+    Player.MoveState? HeldUpAndJump(Climbables.Climb l)
+    {
+        Place(l.Base, Vector2.Zero);
+        Steps(0.1f);   // settle on the ground
+        if (!pc.Grounded || pc.State != Player.MoveState.Idle) return null;
+        pc.Input2 = new Vector2(0, 1);
+        prevInput.SetValue(pc, pc.Input2);   // held since before: no press
+        pc.JumpHeld = true;
+        step(dt); pc.Anim.Advance(dt);
+        pc.JumpHeld = false;
+        var s = pc.State;
+        pc.Input2 = Vector2.Zero;
+        return s;
+    }
+
+    /// <summary>The body's path through the 0.2 s take with a side key held from its first frame, against the path with no key:
+    /// the largest gap between them while the take runs.</summary>
+    float TakeGap(Climbables.Climb l)
+    {
+        var path = new List<Vector3>();
+        float gap = 0;
+        for (int side = 0; side < 2; side++)
+        {
+            Place(l.Base, Vector2.Zero);
+            if (!(bool)takeRope.Invoke(pc, new object[] { 1 })) return float.NaN;
+            pc.Input2 = new Vector2(side, 0);
+            for (int i = 0; ropeSub.GetValue(pc).ToString() == "Take" && pc.State == Player.MoveState.Rope && i < 200; i++)
+            {
+                step(dt); pc.Anim.Advance(dt);
+                if (side == 0) path.Add(pc.GlobalPosition);
+                else if (i < path.Count) gap = Mathf.Max(gap, pc.GlobalPosition.DistanceTo(path[i]));
+            }
+            pc.Input2 = Vector2.Zero;
+        }
+        return gap;
+    }
+
     /// <summary>Jumps off the rope with Up held and keeps it held 1.5 s: true when the rope took the pc again.</summary>
     bool RegrabAfterJumpOff(string what, Climbables.Climb l)
     {
@@ -283,8 +327,15 @@ public partial class RopeResponsiveCheck : Node3D
                     else if (on == 1 && float.IsNaN(late)) fails.Add($"{what}: Up held through a jump at the rope did not take it");
                     // jump off with Up held
                     if (RegrabAfterJumpOff(what, l)) fails.Add($"{what}: the rope took the pc again after a jump off it with Up held");
+                    // Up and Jump held at a grounded base: the jump
+                    var both = HeldUpAndJump(l);
+                    if (both == Player.MoveState.Jump) bothJumped++;
+                    if (both == Player.MoveState.Rope) fails.Add($"{what}: Up and Jump held at the base took the rope, not the jump");
+                    // a side key held through the take
+                    float gap = TakeGap(l);
+                    if (!(gap <= 1e-3f)) fails.Add($"{what}: a side key held through the take moved the body {gap:0.###} off the take's path");
                     if (fps == 60) Cost(l, on);
-                    if (fps == 60) GD.Print($"rope responsive: {what}: first turn {first:0.###} s, {angle:0.###} rad in 1 s; held Up at base {atBase}; late Up in a jump {(float.IsPositiveInfinity(late) ? "no ground" : float.IsNaN(late) ? "no rope" : $"rope at {late:0.###} s")}");
+                    if (fps == 60) GD.Print($"rope responsive: {what}: first turn {first:0.###} s, {angle:0.###} rad in 1 s; held Up at base {atBase}; Up+Jump held {both}; take gap {gap:0.###}; late Up in a jump {(float.IsPositiveInfinity(late) ? "no ground" : float.IsNaN(late) ? "no rope" : $"rope at {late:0.###} s")}");
                 }
             }
         }
