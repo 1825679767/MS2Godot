@@ -111,7 +111,25 @@ public static class ScreenMode
         }
         var g = GameOptions.Current.GraphicOption;
         var desk = Desktop();
-        var req = Modes.Startup(g, GameOptions.FromDefault, desk.Width, desk.Height, out bool save);
+        int? benchQuality = null;
+        GraphicOptionTable qualityTable = null;
+        if (GameOptions.FromDefault && Settings.DataDir is { Length: > 0 } dataDir && Ms2.Formats.Pack.PackSet.ResolveFile(dataDir, "Xml.m2d") != null)
+        {
+            try
+            {
+                var packs = Ms2.Formats.Pack.PackSet.Shared(dataDir);
+                if (packs.Exists("Xml", "table/graphicoption.xml"))
+                    qualityTable = GraphicOptionTable.Parse(Ms2.Formats.Text.PackXml.Parse(packs.Read("Xml", "table/graphicoption.xml")));
+                if (packs.Exists("Xml", "table/benchmark.xml") && packs.Exists("Xml", "table/benchmarkoption.xml"))
+                {
+                    var benchXml = Ms2.Formats.Text.PackXml.Parse(packs.Read("Xml", "table/benchmark.xml"));
+                    var benchOptXml = Ms2.Formats.Text.PackXml.Parse(packs.Read("Xml", "table/benchmarkoption.xml"));
+                    benchQuality = GraphicsBenchmark.Evaluate(0, RenderingServer.GetVideoAdapterName(), benchXml, benchOptXml);
+                }
+            }
+            catch (Exception e) { GD.PushWarning("display benchmark: " + e.Message); }
+        }
+        var req = Modes.Startup(g, GameOptions.FromDefault, desk.Width, desk.Height, out bool save, benchQuality, qualityTable);
         bool embedded = Engine.IsEmbeddedInEditor();
         var winSize = PixelSize(Root);
         int targetW = embedded ? winSize.X : req.Width;

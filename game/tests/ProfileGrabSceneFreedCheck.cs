@@ -61,6 +61,28 @@ public partial class ProfileGrabSceneFreedCheck : Node
         Is(task2.IsCompleted && task2.Result is { Length: 1 } && taken == 1, "a page that stays gets its grab once");
         Is(main.CanvasCullMask == mask && rootLayer.Visible, "the UI is back after a finished grab");
 
+        // offscreen 3D grab: renders via SubViewport without ever hiding UI layers or touching CanvasCullMask
+        var page3 = new Node { Name = "Page3" };
+        var cam = new Camera3D { Name = "Cam3", Compositor = Ms2Bloom.GammaOut() };
+        page3.AddChild(cam);
+        AddChild(page3);
+        await Frames(1);
+        int offTaken = 0;
+        bool uiStayedVisible = true;
+        var task3 = CharacterCreateScene.Grab3DOffscreen(main, cam, page3, img =>
+        {
+            offTaken++;
+            if (main.CanvasCullMask != mask || !rootLayer.Visible) uiStayedVisible = false;
+            return img != null && img.GetWidth() > 0 && img.GetHeight() > 0 ? new byte[] { 2 } : null;
+        });
+        for (int i = 0; i < 12 && !task3.IsCompleted; i++)
+        {
+            if (main.CanvasCullMask != mask || !rootLayer.Visible) uiStayedVisible = false;
+            await Frames(1);
+        }
+        Is(uiStayedVisible, "offscreen grab never hides UI layers or changes cull mask");
+        Is(task3.IsCompleted && task3.Result is { Length: 1 } && offTaken == 1, "offscreen grab captures 3D image once");
+
         GD.Print($"profile grab scene freed: {(failures == 0 ? "ok" : failures + " failures")}");
         GetTree().Quit(failures == 0 ? 0 : 1);
     }
