@@ -21,9 +21,10 @@ namespace Ms2Godot.Net;
 /// The client's TextureLayerManager stacks the layers of a property by kind (0 the property's own, 1 a CTextureAnimation, 2
 /// this; LayerEntry::AddLayer @0x1414436a0, layer.cpp:51-77): a face frame (Look.FaceTexture) shown while the override is
 /// on goes under it (<see cref="Covers"/>) and is shown at its end; a face layer stopped meanwhile leaves the restore chain.
+/// Meshes added to the owner after the start (an equip change) get none, as in the client: vfunc_4 walks the nodes vfunc_3
+/// took once (FUN_14184bbb0), and a new item's properties carry no layer.
 /// STILL-OPEN: a dye change while the override is on stays under it in the client; here the last one to set the surface
-/// override shows, and meshes added to the owner after the start (an equip change) get none.
-/// Meshes not in a character material (the walk takes every NiTexturingProperty) are not changed.
+/// override shows. Meshes not in a character material (the walk takes every NiTexturingProperty) are not changed.
 /// </summary>
 public sealed partial class TextureOverrideEffect : Node3D
 {
