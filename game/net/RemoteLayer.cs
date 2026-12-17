@@ -24,6 +24,8 @@ public sealed partial class RemoteLayer : Node3D
         public RemotePc Pc; public Node3D Root, Visual;
         /// <summary>The slots its transparency gem hides (<see cref="GemEquip.TransparentSlots"/>); null without any.</summary>
         public HashSet<Ms2.Net.Packets.EquipSlot> GemHidden;
+        /// <summary>CostumeManager (costumemanager.cpp:46): active layer-4 costume set items from buff CostumeSetId.</summary>
+        public readonly Ms2.Ui.Skills.CostumeManager Costume = new();
         /// <summary>The body on the baked pose route (<see cref="RemoteBakes"/>) and the face texture it takes off and puts
         /// back around a move between the routes.</summary>
         public RemoteBakes.Slot Baked;
@@ -634,7 +636,7 @@ public sealed partial class RemoteLayer : Node3D
         int faceBefore = equip.FaceItem(r.Visual);
         // layer 5: the instrument state's preset item while it plays (StatePlayInstrument::vfunc_4's vfunc_127,
         // stateplayinstrumentdata.cpp:300-316), else the held object's weapon, which comes back at the state's end
-        equip.Reapply(r.Visual, Ms2.Ui.CraftGear.With(LookOf(r), r.Gear), force, r.Pc.InstrumentModels.Held ?? r.Held.WornEquip(LiveSession.WornLayer));
+        equip.Reapply(r.Visual, Ms2.Ui.CraftGear.With(Ms2.Ui.Skills.CostumeManager.With(LookOf(r), r.Costume.Items), r.Gear), force, r.Pc.InstrumentModels.Held ?? r.Held.WornEquip(LiveSession.WornLayer));
         r.Weapons = EquipApplier.RigOf(r.Visual);
         r.Pc.DyeCycles = EquipApplier.DyeCyclesOf(r.Visual);
         UpdateSetName(r);
@@ -1581,7 +1583,7 @@ public sealed partial class RemoteLayer : Node3D
         r.Held.Changed += () => Redress(r);
         if (r.Held.Held) Redress(r);
         r.GearDressed = true;
-        if (r.Gear.Count > 0 && !r.Held.Held) Redress(r);
+        if ((r.Gear.Count > 0 || r.Costume.Items.Count > 0) && !r.Held.Held) Redress(r);
         var dummies = Ms2.Formats.World.EffectDummyTable.Load(packs).Pc(u.User.Gender);
         EffectAttach.SetDummies(visual, dummies, md.RootName);
         var model = visual.GetNodeOrNull<Node3D>("Model");
@@ -1786,6 +1788,10 @@ public sealed partial class RemoteLayer : Node3D
     /// <summary>A PC's tails on this field's effect service, at the tail requests' kind (<see cref="PcTails.Kind"/>);
     /// Table/tailEffect.xml is read on the first.</summary>
     public PcTails NewTails() => new(this, tailTable ??= Ms2.Ui.Skills.TailEffectTable.Load(packs));
+    Ms2.Ui.Skills.CostumeSetTable costumeSets;
+    Ms2.Ui.Items.ItemDataTable costumeItems;
+    internal Ms2.Ui.Skills.CostumeSetTable CostumeSets() => costumeSets ??= Ms2.Ui.GameTables.Shared(packs, Ms2Godot.GameOptions.StringLanguage).CostumeSets;
+    internal bool CostumeItemExists(int itemId) => (costumeItems ??= Ms2.Ui.GameTables.Shared(packs, Ms2Godot.GameOptions.StringLanguage).Items).Get(itemId) != null;
     static readonly NodePath RegionSkillsName = "RegionSkills";
     static readonly NodePath FieldContentsPath = "FieldContents";
 

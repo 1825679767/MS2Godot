@@ -560,6 +560,8 @@ public partial class LiveSession : Node
     public Ms2.Ui.Skills.IBuffBody OwnBuffBody => ownBuffBody ??= new OwnBody(this);
     /// <summary>The own PC's tails (PC::m_mapTail1280), made with the first; they go with the field's PC (~PC).</summary>
     PcTails ownTails;
+    /// <summary>The own PC's costume manager (PC::m_costumeManager, costumemanager.cpp:46): layer-4 buff costume sets.</summary>
+    readonly Ms2.Ui.Skills.CostumeManager ownCostume = new();
     /// <summary>The field went: the next field's PC makes the held effects' tails again.</summary>
     bool ownTailsAgain;
     /// <summary>The own PC's tails (for the checks); null before the first.</summary>
@@ -585,6 +587,21 @@ public partial class LiveSession : Node
             s.ownTails?.Set.SetAlpha(alpha);   // PC::vfunc_42's tail loop (pc.cpp:4564-4568)
         }
         public void SetListHidden(bool hidden) { if (P is { } p) p.BuffHidden = hidden; }
+        public void ApplyCostumeSet(uint costumeSetId)
+        {
+            var tables = Ms2.Ui.GameTables.Shared(Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir), GameOptions.StringLanguage);
+            int gender = s.Me?.User?.Gender ?? 0;
+            if (s.ownCostume.Apply(costumeSetId, gender, tables.CostumeSets, id => tables.Items.Get(id) != null))
+                s.RedressOwn();
+        }
+        public void RemoveCostumeSet(uint costumeSetId)
+        {
+            if (s.ownCostume.Remove(costumeSetId)) s.RedressOwn();
+        }
+        public void ClearCostumeSet()
+        {
+            if (s.ownCostume.Clear()) s.RedressOwn();
+        }
         public void AddTail(uint additionalId, int tailId, int overlapCount)
         {
             if (s.ownTails == null)
@@ -1096,9 +1113,9 @@ public partial class LiveSession : Node
         return result;
     }
 
-    /// <summary>The own body's items: <see cref="OwnLook"/> with the craft's gear on top (worn on layer 5 like the held item;
-    /// the photo copies and the look of a character take <see cref="OwnLook"/>).</summary>
-    IEnumerable<EquipItem> OwnWornWithGear() => Ms2.Ui.CraftGear.With(OwnLook(), ownGear.Gear);
+    /// <summary>The own body's items: <see cref="OwnLook"/> with any active buff costume set on layer 4 and the craft's gear
+    /// on layer 5 (the photo copies and the look of a character take <see cref="OwnLook"/>).</summary>
+    IEnumerable<EquipItem> OwnWornWithGear() => Ms2.Ui.CraftGear.With(Ms2.Ui.Skills.CostumeManager.With(OwnLook(), ownCostume.Items), ownGear.Gear);
 
     /// <summary>A character on the field now: the own one (MyCharacter's user block and look) or another player's (the layer's record);
     /// null when it is not here. WorldService::FUN_141bd1530's answer, for the dungeon closing photo's copies.</summary>

@@ -158,6 +158,7 @@ public partial class LiveSession
         r.Register(nameof(SpawnGuarantees), () => SpawnGuarantees.Clear());
         r.Register(nameof(TaxiAction), () => { TaxiAction.Clear(); Ui.StubHudData.Instance.FoundTaxis.Clear(); });
         r.Register(nameof(ownGemHidden), () => ownGemHidden.Clear());
+        r.Register(nameof(ownCostume), () => ownCostume.Clear());
         r.Register(nameof(ownSetName), () => ownSetName.Reset());
         r.Register(nameof(CubeSelection), () => CubeSelection.Reset());
         r.Register(nameof(HeldItem), () => HeldItem.Release());

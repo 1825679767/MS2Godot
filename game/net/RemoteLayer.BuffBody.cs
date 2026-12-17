@@ -29,6 +29,21 @@ public sealed partial class RemoteLayer
         }
         /// <summary>PC::m_mapTail1280, made with the first tail.</summary>
         public PcTails Tails;
+        public void ApplyCostumeSet(uint costumeSetId)
+        {
+            if (r.Costume.Apply(costumeSetId, r.Gender, layer.CostumeSets(), layer.CostumeItemExists) && r.GearDressed)
+                layer.Redress(r);
+        }
+        public void RemoveCostumeSet(uint costumeSetId)
+        {
+            if (r.Costume.Remove(costumeSetId) && r.GearDressed)
+                layer.Redress(r);
+        }
+        public void ClearCostumeSet()
+        {
+            if (r.Costume.Clear() && r.GearDressed)
+                layer.Redress(r);
+        }
         public void AddTail(uint additionalId, int tailId, int overlapCount)
         {
             if (Tails == null)
