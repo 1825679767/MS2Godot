@@ -216,7 +216,14 @@ public partial class FieldCameraCheck : Node
             {
                 Check(portalCheckedMid, "portal fly-by observed mid-flight sample");
                 Check(field.TriggerCamera.ModeType == TriggerCamera.Target, $"portal fly-by end t={portalElapsed:F3}s: mode {field.TriggerCamera.ModeType}, want Target (2)");
-                Check(Mathf.Abs(dx - 1800f) < 25f, $"portal fly-by end eye dx={dx:F1}, want ~1800");
+                // smooth_camera_collision on: a wall stands between the player and the placed eye at this spot, so the drawn eye
+                // comes in along the arm; the fly-by still hands over to the placed follow eye, which is the one checked then
+                if (Settings.CameraSmoothCollision && field.CameraEye is { } placedEye)
+                {
+                    float pdx = placedEye.X - portalStartEye.X;
+                    Check(Mathf.Abs(pdx - 1800f) < 25f, $"portal fly-by end placed eye dx={pdx:F1}, want ~1800 (drawn dx={dx:F1}, arm {field.ShownArm:F1})");
+                }
+                else Check(Mathf.Abs(dx - 1800f) < 25f, $"portal fly-by end eye dx={dx:F1}, want ~1800");
                 // smooth_camera_cuts on: the kept fly-by ends on the follow camera, no cut blend after it
                 Check(field.CameraCutSeconds < 0f, $"portal fly-by end: no smooth cut blend after it ({field.CameraCutSeconds:F3} s)");
                 Settings.SmoothCameraCuts = false;
