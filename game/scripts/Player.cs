@@ -1173,9 +1173,10 @@ public partial class Player : CharacterBody3D
         // ours, not the client's (Settings.GroundSnap, "stick to stairs and slopes"): a walk on the ground that goes on down
         // stairs or a slope keeps its feet on them (NxController.SnapDown) instead of leaving the ground on most frames, so
         // the next frame's jump finds the ground. Only a walk that stood on the ground and moves along it by its own speed
-        // takes it: no jump, lift, force zone, ride carry or skill move, and only the frame's first move. A drop deeper than
-        // the step offset (the height a walk steps up) falls as before.
-        snapDown = Settings.GroundSnap && Grounded && State == MoveState.Walk && !jumping && !lift.Active && !lifted && !pushed
+        // takes it: no jump, lift, force zone, ride carry, skill move, mount or knockback push, and only the frame's first
+        // move. A drop deeper than the step offset (the height a walk steps up) falls as before.
+        snapDown = Settings.GroundSnap && Grounded && State == MoveState.Walk && Mount == null && !Push.Running
+                   && !jumping && !lift.Active && !lifted && !pushed
                    && !skillCast && skillMove == Vector3.Zero && (v.X != 0 || v.Z != 0) && delta.Y <= 0;
         // :1822: the controller moves only when the frame's move is not ZERO; a still frame keeps the last move's flags
         var firstHit = delta == Vector3.Zero ? nxHit : MoveStep(delta, dt, exclude);

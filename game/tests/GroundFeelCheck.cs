@@ -18,8 +18,8 @@ namespace Ms2Godot.Tests;
 ///   the frames with the option on (off: the controller's down pass leaves it in the air on most of them);
 /// - a 50 ms jump press on any frame of the way down starts a jump, as high as one on flat ground (off: lost presses);
 /// - it walks as far with the option on as off;
-/// - a ledge deeper than the step offset, a ramp steeper than the slope limit, flat ground and stairs up give the same
-///   per-frame positions on and off;
+/// - a ledge deeper than the step offset, a ramp steeper than the slope limit, flat ground, stairs up, a walk on a mount and a
+///   walk under a knockback push give the same per-frame positions on and off;
 /// - the option adds no managed allocation per frame.
 /// Quits with 0 when all hold with the option on, else 1. Needs MS2_DATA.
 /// </summary>
@@ -40,6 +40,7 @@ public partial class GroundFeelCheck : Node3D
     IEnumerator<int> build;
     int wait = 3;
     bool synthDone;
+    int rideId;
 
     enum Kind { StairsDown, RampDown, Ledge, Flat, StairsUp, Tria }
 
@@ -52,6 +53,7 @@ public partial class GroundFeelCheck : Node3D
         public float Secs;
         public float WinFrom, WinTo;   // the way down, as godot z (WinFrom > WinTo; Tria: field y, rising)
         public bool MustStick, MustMatch, Jumps;
+        public bool Mounted, Pushed;   // walked on a mount / with a push (knockback) running: the option must not touch it
     }
 
     readonly List<Course> courses = new();
@@ -71,6 +73,14 @@ public partial class GroundFeelCheck : Node3D
         pc.BoundsMin = new Vector3(-1e6f, -1e6f, -1e6f);
         pc.BoundsMax = new Vector3(1e6f, 1e6f, 1e6f);
         step = typeof(Player).GetMethod("Step", BindingFlags.Instance | BindingFlags.NonPublic).CreateDelegate<Action<double>>(pc);
+        // the first riding row that loads, for the mounted walk
+        foreach (var e in packs.List("Xml").Where(e => e.StartsWith("riding/", StringComparison.OrdinalIgnoreCase)).Order(StringComparer.Ordinal))
+        {
+            if (!int.TryParse(System.IO.Path.GetFileNameWithoutExtension(e), out int id)) continue;
+            try { var m = Mount.Load(packs, builder, id); m.Visual.Free(); rideId = id; break; }
+            catch (Exception) { }
+        }
+        if (rideId == 0) fails.Add("no riding row loads");
         BuildCourses();
     }
 
@@ -116,6 +126,11 @@ public partial class GroundFeelCheck : Node3D
         }
 
         Stairs(15, 30, 16, false);
+        // the same stairs on a mount and with a knockback push running: both walk exactly as without the option
+        var sd = courses[^1];
+        foreach (bool mounted in new[] { true, false })
+            courses.Add(new Course { Name = sd.Name + (mounted ? " mounted" : " pushed"), Kind = sd.Kind, Start = sd.Start, Input = sd.Input, Secs = sd.Secs,
+                                     WinFrom = sd.WinFrom, WinTo = sd.WinTo, MustMatch = true, Mounted = mounted, Pushed = !mounted });
         Stairs(25, 45, 10, false);
         Stairs(15, 30, 16, true);
         Ramp(20);
@@ -249,7 +264,18 @@ public partial class GroundFeelCheck : Node3D
         pc.EnterIdleOrFall(true);
         pc.GlobalPosition = c.Start + new Vector3(0, 2, 0);
         pc.ResetMotion();
+        if (c.Mounted && rideId != 0) pc.RideOn(Mount.Load(packs, builder, rideId));
         for (float t = 0; t < 0.4f; t += dt) { step(dt); pc.Anim.Advance(dt); }
+        if (c.Pushed)
+        {
+            // a linear push sideways across the lane (field +x = godot +x), 50 over 10 s, going on over ledges (pushFall)
+            pc.Push.Reset();
+            pc.Push.Dir = new System.Numerics.Vector3(1, 0, 0);
+            pc.Push.Speed = 0.5f;
+            pc.Push.Duration = 10f;
+            pc.Push.Curve = 0;
+            pc.Push.Fall = 1;
+        }
         pc.Input2 = c.Input;
         int frames = (int)MathF.Ceiling(c.Secs / dt), hold = Math.Max(1, (int)MathF.Round(0.05f / dt));
         stepTicks = 0;
@@ -264,6 +290,9 @@ public partial class GroundFeelCheck : Node3D
             trace.Add(new Frame(pc.GlobalPosition, pc.Grounded, pc.State));
         }
         long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        if (c.Pushed && !pc.Push.Running) fails.Add($"{c.Name}: the push stopped before the walk's end");
+        pc.Push.Reset();
+        if (c.Mounted) pc.RideOff();
         pc.Input2 = Vector2.Zero;
         pc.JumpHeld = false;
         return bytes;
