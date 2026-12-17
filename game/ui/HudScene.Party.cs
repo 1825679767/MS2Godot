@@ -93,6 +93,7 @@ public partial class HudScene
         book.Common = id => hudModel.Tables.Common(id) ?? "";
         book.LocalName = () => hudModel.HasLocalPlayer ? hudModel.Player.Name : "";
         book.BuffKnown = (id, level) => hudModel.Tables.ClubBuffs.FindByEffect(id, level) != null;   // clubcli.cpp:511 FindBuffByEffect
+        book.InviteNameCheck = name => ClubBook.CheckInviteName(name, book.LocalName(), CommunityChecker());   // CheckName @0x141276c80
         void Notice(string text) => SystemNoticeText(text);
         void Chat(string text, int channel) => ChatLog.AddSystemLine(text, channel);       // the channel is the log kind: 0xf is the notice "club" switch, 0x14 SystemNotice
         void Box(string text, Action<int> answer)

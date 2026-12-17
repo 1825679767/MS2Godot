@@ -17,12 +17,14 @@ namespace Ms2.Ui.Hud;
 /// OnClubMemberPopupMenu(x, y, name) right click is <see cref="MemberPopupRequested"/> (UIPopUpMenu::PopUpMenuFromClubMember
 /// @0x141a80210 on the 0x4e39 menu).</para>
 /// <para>The buff box opens on the club's buff, else the table's first (<see cref="BuffTable"/>, CClubDataTable); its OK answers
-/// with the clicked tag (FUN_141a02d50, MessageBoxClubBuff's m_extra: the picked row's index + 1, the table id).</para>
-/// <para>STILL-OPEN: vfunc_73's content-shutdown check (flag 0x31).</para>
+/// with the clicked tag (FUN_141a02d50, MessageBoxClubBuff's m_extra: the picked row's index + 1, the table id).
+/// <see cref="CanOpen"/> enforces vfunc_73's content-shutdown flag 0x31 (notice 0x2f7, uiclubdialog.cpp:151-158).</para>
 /// </summary>
 public sealed class ClubDialogController : UiController
 {
     public const int UiId = 0x4f25;
+    /// <summary>UIClubDialog::vfunc_73 (@0x140e0ab80, uiclubdialog.cpp:151-158): content-shutdown flag 0x31 and notice 0x2f7.</summary>
+    public const int ShutdownContent = 0x31, ShutdownNoticeId = 0x2f7;
 
     public override string Movie => "uiclubdialog";
     protected override string EntityMethod => "showData";
@@ -36,6 +38,21 @@ public sealed class ClubDialogController : UiController
 
     /// <summary>The club book (CClubClientManager).</summary>
     public ClubBook Book;
+    /// <summary>CContentShutdown::Get(content) for vfunc_73 (flag 0x31).</summary>
+    public Func<int, bool> IsShutdown = _ => false;
+    /// <summary>FUN_141275260(0x2f7, 1, 1): system notice shown when club content is shut down.</summary>
+    public Action<string> Notice = _ => { };
+
+    /// <summary>UIClubDialog::vfunc_73 (@0x140e0ab80, uiclubdialog.cpp:151-158): returns false with notice 0x2f7 when content 0x31 is shut down.</summary>
+    public bool CanOpen()
+    {
+        if (IsShutdown(ShutdownContent))
+        {
+            Notice(Common(ShutdownNoticeId));
+            return false;
+        }
+        return true;
+    }
     /// <summary>GetStringCommon.</summary>
     public Func<int, string> Common = _ => "";
     /// <summary>The string table's job name (FUN_141811980(6, job)) and map name (FUN_141811980(3, map)).</summary>
