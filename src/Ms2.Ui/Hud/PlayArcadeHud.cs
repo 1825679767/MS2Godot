@@ -8,8 +8,8 @@ public interface IPlayArcadeHudHost
     void SetMainPlayerInfoHide(uint mask, bool show);
     /// <summary>CUIService::FUN_141add0b0(0x4e3d) / FUN_141add040(0x4e3d) on UIUpperHpBar.</summary>
     void SetUpperHpBarLoaded(bool loaded);
-    /// <summary>CUIService::FUN_141add0b0(0x4e51) -> UIKillCount::vfunc_3 (@0x1419df1f0).</summary>
-    void ResetKillCount();
+    /// <summary>CUIService::FUN_141add0b0(0x4e51) / FUN_141add040(0x4e51) on UIKillCount (0x4e51).</summary>
+    void SetKillCountLoaded(bool loaded);
     /// <summary>CUIService::SetMovieLayerVisible (@0x141add1b0) on CommonDepth layer 8 (Damage).</summary>
     void SetMovieLayerVisible(int layer, bool visible);
     /// <summary>MyPC::vfunc_82 -> UIHudEntity::Entity::FUN_140f48dc0(0) + vfunc_3() (own name tag hidden).</summary>
@@ -36,8 +36,10 @@ public sealed class PlayArcadeHud
     /// <summary>PCBase::AddStateFlags / RemoveStateFlags bit for PlayArcade mode 14 (scenestategame.cpp:8298, 8302).</summary>
     public const uint InputLockStateFlag = 0x200;
 
-    /// <summary>True once mode 0 has hidden the HUD until restored on field exit/leave.</summary>
+    /// <summary>True once mode 0 has hidden the HUD until restored on field exit/leave/disconnect.</summary>
     public bool HudHidden { get; private set; }
+    /// <summary>True once mode 14 has locked own-PC input with flag 0x200 until unlocked or restored.</summary>
+    public bool InputLocked { get; private set; }
 
     /// <summary>Mode 0 (Start, scenestategame.cpp:8227-8247): hides main player info, upper HP bar, kill count,
     /// damage layer (8), and for the local player hides its name tag and refreshes its HP bar.</summary>
@@ -47,7 +49,7 @@ public sealed class PlayArcadeHud
         HudHidden = true;
         host.SetMainPlayerInfoHide(MainPlayerInfoHideMask, false);
         host.SetUpperHpBarLoaded(false);
-        host.ResetKillCount();
+        host.SetKillCountLoaded(false);
         host.SetMovieLayerVisible(HiddenMovieLayer, false);
         if (host.HasLocalPlayer)
         {
@@ -58,30 +60,40 @@ public sealed class PlayArcadeHud
 
     /// <summary>Mode 14 (Input, scenestategame.cpp:8291-8304): unlocks (removes 0x200) when <paramref name="on"/> is true,
     /// or zeroes motion and locks (adds 0x200) when false.</summary>
-    public static void OnInputMode(bool on, IPlayArcadeHudHost host)
+    public void OnInputMode(bool on, IPlayArcadeHudHost host)
     {
         if (host == null || !host.HasLocalPlayer) return;
         if (on)
         {
+            InputLocked = false;
             host.SetOwnStateFlags(InputLockStateFlag, false);
         }
         else
         {
+            InputLocked = true;
             host.ZeroOwnMotion();
             host.SetOwnStateFlags(InputLockStateFlag, true);
         }
     }
 
-    /// <summary>Restores the combat HUD elements hidden by mode 0 when leaving the arcade field or HUD scene
-    /// (matching CUIService field entry layer restoration, uiservice.cpp:829, and fresh MyPC teardown).</summary>
+    /// <summary>Restores any combat HUD elements hidden by mode 0 and clears mode 14 flag 0x200 on field leave,
+    /// disconnect, or scene unload (CUIService::FUN_141ada800, uiservice.cpp:805-829).</summary>
     public void Restore(IPlayArcadeHudHost host)
     {
-        if (!HudHidden || host == null) return;
-        HudHidden = false;
-        host.SetMainPlayerInfoHide(MainPlayerInfoHideMask, true);
-        host.SetUpperHpBarLoaded(true);
-        host.SetMovieLayerVisible(HiddenMovieLayer, true);
-        host.SetOwnNameTagHidden(false);
-        if (host.HasLocalPlayer) host.SetOwnStateFlags(InputLockStateFlag, false);
+        if (host == null) return;
+        if (HudHidden)
+        {
+            HudHidden = false;
+            host.SetMainPlayerInfoHide(MainPlayerInfoHideMask, true);
+            host.SetUpperHpBarLoaded(true);
+            host.SetKillCountLoaded(true);
+            host.SetMovieLayerVisible(HiddenMovieLayer, true);
+            host.SetOwnNameTagHidden(false);
+        }
+        if (InputLocked)
+        {
+            InputLocked = false;
+            if (host.HasLocalPlayer) host.SetOwnStateFlags(InputLockStateFlag, false);
+        }
     }
 }

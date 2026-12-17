@@ -1354,6 +1354,22 @@ public partial class HudScene : Node, IUiStageHost
         ui.AddChild(killCount);
     }
 
+    /// <summary>CUIService::FUN_141add0b0(0x4e51) / FUN_141add040(0x4e51) on UIKillCount (scenestategame.cpp:8231,
+    /// uiservice.cpp:809): unloading resets, hides, and detaches LiveSession.KillCount so kills during PlayArcade stay hidden.</summary>
+    void KillCountLoaded(bool loaded)
+    {
+        if (!loaded)
+        {
+            KillCount?.Reset();
+            if (Ms2Godot.Net.LiveSession.Instance is { } live && live.KillCount == KillCount) live.KillCount = null;
+        }
+        else if (Ms2Godot.Net.LiveSession.Instance is { } live && KillCount != null)
+        {
+            live.KillCount = KillCount;
+        }
+        if (killCount != null && IsInstanceValid(killCount)) killCount.Visible = loaded;
+    }
+
     /// <summary>
     /// The action key's tooltip (UIActionTooltip 0x4e5c, uiactiontooltip.cpp), run by its movie; kept across relayouts. It
     /// reads the action key poll's current action from the field and the live session; the field asks for the refresh.

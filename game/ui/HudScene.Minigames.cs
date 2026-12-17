@@ -87,6 +87,7 @@ public partial class HudScene
         Action handCubes = () => { if (GameMakerOpen) gameMaker.CubesUnsaved = true; };
         live.UgdReceived += ugd;
         live.OwnCubesEdited += handCubes;
+        live.GameLinkLost += RestorePlayArcadeHud;
         unwatchMinigames = () =>
         {
             live.PlayArcadeReceived -= arcade;
@@ -97,6 +98,7 @@ public partial class HudScene
             live.UgdReceived -= ugd;
             live.Notice -= labNotice;
             live.OwnCubesEdited -= handCubes;
+            live.GameLinkLost -= RestorePlayArcadeHud;
             arcadeMain?.RunUnload();
             arcadeMain?.DetachRankingSource?.Invoke();   // the dialog object goes with the HUD (the client's dtor waits for the worker)
             arcadeMain = null;
@@ -141,7 +143,7 @@ public partial class HudScene
                 break;
             }
             case PlayArcadeMessage.Input:
-                PlayArcadeHud.OnInputMode(m.On, playArcadeHudHost ??= new PlayArcadeHudHost(this));
+                playArcadeHud.OnInputMode(m.On, playArcadeHudHost ??= new PlayArcadeHudHost(this));
                 break;
         }
         EnsureArcadeMain().OnPlayArcade(m);
@@ -164,7 +166,7 @@ public partial class HudScene
         public bool HasLocalPlayer => OwnPlayer != null;
         public void SetMainPlayerInfoHide(uint mask, bool show) => hud.playerInfo?.SetHideReason(mask, show);
         public void SetUpperHpBarLoaded(bool loaded) => hud.UpperHpBarLoaded(loaded);
-        public void ResetKillCount() => hud.KillCount?.Reset();
+        public void SetKillCountLoaded(bool loaded) => hud.KillCountLoaded(loaded);
         public void SetMovieLayerVisible(int layer, bool visible) => MovieLayerHost.Layers.SetVisible(layer, visible);
         public void SetOwnNameTagHidden(bool hidden) => hud.playerNameTag?.SetArcadeHidden(hidden);
         public void RefreshOwnHpBar() => hud.playerBar?.RefreshForArcade();
