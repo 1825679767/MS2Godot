@@ -19,6 +19,8 @@ namespace Ms2Godot.Tests;
 /// bossSoundEndDistance, where nothing changes. B's entry is its own and not in range, A's goes at its body's expiry, and the
 /// world's update gives the field music back (worldservice_1.cpp:9717-9731). Keyed by the object id, B took A's entry with its
 /// in-range mark, the expiry kept it for B, and the boss music played on with no boss in range.
+/// Then the party spectate: with the camera on a pc far from boss C and the own player beside it, the field music stays; with
+/// the camera on a pc beside C and the own player far, the boss music plays (the distance is the camera target's).
 /// Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class BossMusicKeyCheck : Node3D
@@ -72,6 +74,25 @@ public partial class BossMusicKeyCheck : Node3D
         npcs.Remove(Obj, true);                   // B dies: its entry goes (CNpc::vfunc_125)
         Run(1f);
         Check(removed.Count == 2 && removed[1] == added[1] && !tracker.Tracks(added[1]), $"boss B's death: removes {string.Join(",", removed)}");
+        // the party spectate: the camera follows another pc (Field.CameraTarget), the music's distance goes from it
+        // (worldservice_1.cpp:9672-9700), not from the own player
+        const float Far = 100000f;
+        Vector3 own = new(Far - near, 0, 0), watched = Vector3.Zero;
+        npcs.Viewer = () => own;
+        npcs.CameraEye = () => new Vector3(0, 500, 500);
+        npcs.CameraTarget = () => watched;
+        npcs.Add(new NpcAddedEvent(0, new FieldAddNpc { ObjectId = Obj + 1, NpcId = row.Id, Position = new System.Numerics.Vector3(Far, 0, 0) }));
+        Run(0.5f);
+        Check(!tracker.IsBossBgmActive && music.CurrentCueId == Field.BgmId,
+            $"spectating a pc far from boss C, the own player beside it: boss music {tracker.IsBossBgmActive}, cue {music.CurrentCueId}");
+        watched = own;
+        own = Vector3.Zero;
+        Run(0.5f);
+        Check(tracker.IsBossBgmActive && music.CurrentCueId == Field.BossBgmId,
+            $"spectating a pc beside boss C, the own player far: no boss music (cue {music.CurrentCueId})");
+        npcs.Remove(Obj + 1, true);
+        Run(1f);
+
         GD.Print($"boss music key: npc {row.Id} (band {row.BossSoundDistance}-{row.BossSoundEndDistance}), adds {string.Join(",", added)}, " +
                  $"removes {string.Join(",", removed)}, cue {music.CurrentCueId}, {(fails.Count == 0 ? "ok" : $"{fails.Count} FAIL")}");
         Done(fails);
