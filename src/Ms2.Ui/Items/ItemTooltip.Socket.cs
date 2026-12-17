@@ -34,7 +34,7 @@ public sealed partial class ItemTooltip
             if ((Flags & 0x4000) == 0 || d.IsPetItem) return;
             if (socket.MaxSlot == 0)
             {
-                if (Tables.ItemSockets.GetMaxSocketCount(d, item.Rarity, model.IsFeatureEnabled) is not { } max) return;
+                uint max = Tables.ItemSockets.GetMaxSocketCount(d, item.Rarity, model.IsFeatureEnabled);
                 for (uint i = 0; i < max; i++) rows.Append(rowEmpty);
             }
             else

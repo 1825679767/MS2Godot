@@ -125,7 +125,7 @@ public class PetExtractionScrollDialogTests
         // CItemSocket::InitSlots(GetMaxSocketCount(socketDataId, rarity), 0): the badge's slots, none open (both data sets' badge has
         // no socketDataId, so 0 here)
         var badgeData = r.Model.Tables.Items.Get(badge.ItemId);
-        uint slots = r.Model.Tables.ItemSockets.GetMaxSocketCount(badgeData, badge.Rarity, r.Model.IsFeatureEnabled) ?? 0;
+        uint slots = r.Model.Tables.ItemSockets.GetMaxSocketCount(badgeData, badge.Rarity, r.Model.IsFeatureEnabled);
         TestContext.Out.WriteLine($"badge {badge.ItemId} rarity {badge.Rarity}: socketDataId {badgeData?.SocketDataId} {slots} socket slots");
         Assert.That(badge.Record.Socket.MaxSlot, Is.EqualTo((int)slots));
         Assert.That(Rt.ToBoolean(r.Host.Get(r.Clip("m_ok"), "enabled")), Is.True, "setData enables ok");

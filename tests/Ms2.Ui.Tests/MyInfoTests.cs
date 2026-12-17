@@ -685,8 +685,9 @@ public partial class MyInfoTests
             "<font color='#ffd200'>Enchantment Effects\n  • " + Ms2.Quest.ClientFormat.Format(t.Common("s_word_stat_increase_near_zero"), S(0x17)) + "\n  • " + V(0x1b, 10) + "\n</font>"));
         // level 10 is below its enchant limit: no gauge
         Assert.That(Tip(weapon).Data.ContainsKey("itemEnchantExpString"), Is.False);
-        // the compact block: 15000001 has no socketDataId (the Lua max count, STILL-OPEN), so no member
-        Assert.That(Status(Tip(weapon, 0x800)), Is.Null);
+        // the compact block: 15000001 has no socketDataId, so the Lua max count (calcItemSocketMaxCount) gives a weapon 0
+        // sockets and the block is the option count alone
+        Assert.That(Status(Tip(weapon, 0x800)), Is.EqualTo("<font color='#ffffff'>Random Attributes: 2</font>"));
 
         // a skin with socketDataId 1002 (max 2): 2 options less its own stat 0x14, no random option; flag 0x4000 hides the sockets.
         // GMS2 has no item 11300379; its CP skin 11300425 has the same socketDataId and no random option.

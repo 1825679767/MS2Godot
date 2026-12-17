@@ -63,8 +63,9 @@ public static class PetFormulas
     /// <summary>
     /// CItemOptionTable::CalcPetRemakeCost @0x1405f4bb0 (itemoptiondata_3.cpp:274) (remake count, rarity): the pet remake's cost by
     /// string tag, in its order: 0x5d five stones, 0x60 (uint)(100 x 1.15^n + 1e-5) meso and 0x5c n x 20 + 100, n being the remake
-    /// count up to 14; rarity 4 and up takes twice the stones, three times the meso and five times the last. STILL-OPEN:
-    /// CGameRule::ApplyPetCrystalSale on the meso (the rule is not kept, so the meso is as computed).
+    /// count up to 14; rarity 4 and up takes twice the stones, three times the meso and five times the last. The client
+    /// lowers the meso by CGameRule::ApplyPetCrystalSale ("SalePetCrystal" events); the server charges the full cost (it has no
+    /// such sale), so no sale is applied here and the cost shown is the one charged.
     /// </summary>
     public static IReadOnlyList<(int Tag, int Count)> PetRemakeCost(int remakeCount, int rarity)
     {

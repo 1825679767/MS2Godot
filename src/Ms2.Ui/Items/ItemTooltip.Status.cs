@@ -325,12 +325,11 @@ public sealed partial class ItemTooltip
             text.Append(ClientFormat.Format(white, count));
         }
         if (d.IsPetItem) { Data["itemStatus"] = text.ToString(); return; }          // :1559: a pet has no socket count row
-        uint? max = Tables.ItemSockets.GetMaxSocketCount(d, item.Rarity, model.IsFeatureEnabled);
-        if (max == null) return;                            // STILL-OPEN: the Lua socket max count
+        uint max = Tables.ItemSockets.GetMaxSocketCount(d, item.Rarity, model.IsFeatureEnabled);
         if (max > 0 && (Flags & 0x4000) == 0)
         {
             if (text.Length != 0) text.Append('\n');
-            text.Append(ClientFormat.Format(white, CommonF("s_itemsocketsystem_socket_maxcount", max.Value)));
+            text.Append(ClientFormat.Format(white, CommonF("s_itemsocketsystem_socket_maxcount", max)));
         }
         Data["itemStatus"] = text.ToString();
     }
