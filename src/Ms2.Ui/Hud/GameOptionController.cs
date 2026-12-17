@@ -46,6 +46,7 @@ public sealed class GameOptionController : UiController, IOptionTab
         ownChildrenByTab.Clear();
         builtExtraTabs.Clear();
         tightenedTabs.Clear();
+        hookedDropdowns.Clear();
         cachedTemplates = null;
         ownSliderDirty = false;
         initMovieTab = 0;
@@ -95,6 +96,7 @@ public sealed class GameOptionController : UiController, IOptionTab
             try
             {
                 if (tabIdx != ownIndex) EnsureTabExtras(tabIdx);
+                HookTabDropdowns(tabIdx);
                 return Dialog.Call(name, args);
             }
             finally
@@ -114,6 +116,8 @@ public sealed class GameOptionController : UiController, IOptionTab
     readonly Dictionary<int, Dictionary<string, object>> ownChildrenByTab = new();
     readonly HashSet<int> builtExtraTabs = new();
     readonly HashSet<int> tightenedTabs = new();
+    readonly HashSet<object> hookedDropdowns = new();
+    Func<object[], object> dropdownSelectOwn, dropdownSelectTab;
     TabTemplates? cachedTemplates;
     bool ownSliderDirty;
     Func<object[], object> sliderChanged;
@@ -136,7 +140,7 @@ public sealed class GameOptionController : UiController, IOptionTab
     public int AddOwnTab(IOwnOptionTab tab)
     {
         own = null; ownGroup = -1; ownIndex = 0; ownTab = null; ownChildrenByTab.Clear(); builtExtraTabs.Clear();
-        tightenedTabs.Clear(); cachedTemplates = null; ownSliderDirty = false; initMovieTab = 0;
+        tightenedTabs.Clear(); hookedDropdowns.Clear(); cachedTemplates = null; ownSliderDirty = false; initMovieTab = 0;
         if (Host?.Entity == null) return 0;
         var e = Host.Entity;
         var option = Host.Get(e, "m_option");
@@ -199,6 +203,66 @@ public sealed class GameOptionController : UiController, IOptionTab
     /// <summary>Opens dropdown menus upward when placed in the lower half of the tab so the list stays inside the
     /// viewport, and downward when placed in the upper half.</summary>
     internal static string DropdownMenuDirection(double rowY) => rowY > 300 ? "up" : "down";
+
+    static bool IsAnimationDropDown(AsObject o)
+    {
+        for (var cls = o?.Class; cls != null; cls = cls.Super)
+            if (string.Equals(cls.Name, "scaleform.ms2.controls.AnimationDropDownMenu", StringComparison.Ordinal))
+                return true;
+        return false;
+    }
+
+    object OnDropdownSelectOwn(object[] args) => HandleDropdownSelect(args, adjustDirection: true);
+    object OnDropdownSelectTab(object[] args) => HandleDropdownSelect(args, adjustDirection: false);
+
+    object HandleDropdownSelect(object[] args, bool adjustDirection)
+    {
+        if (Host?.Entity == null || args is not { Length: > 0 } || Rt.IsNullish(args[0])) return null;
+        var dd = Host.Get(args[0], "currentTarget");
+        if (Rt.IsNullish(dd) || !Rt.ToBoolean(Host.Get(dd, "selected"))) return null;
+        if (adjustDirection && Host.Get(dd, "parent") is { } tab && !Rt.IsNullish(tab))
+        {
+            double viewY = Rt.ToNumber(Host.Get(dd, "y")) + Rt.ToNumber(Host.Get(tab, "y"));
+            Host.Set(dd, "menuDirection", DropdownMenuDirection(viewY));
+        }
+        var ani = Host.Get(dd, "m_dropdownAni");
+        if (!Rt.IsNullish(ani) && Host.Get(ani, "parent") is { } parent && !Rt.IsNullish(parent))
+        {
+            int top = Rt.ToInt32(Host.Get(parent, "numChildren")) - 1;
+            if (top >= 0) Host.Invoke(parent, "setChildIndex", ani, top);
+        }
+        return null;
+    }
+
+    void HookDropdownRaise(object dd, bool own)
+    {
+        if (Rt.IsNullish(dd) || !hookedDropdowns.Add(dd)) return;
+        var listener = own
+            ? (dropdownSelectOwn ??= OnDropdownSelectOwn)
+            : (dropdownSelectTab ??= OnDropdownSelectTab);
+        Host.Invoke(dd, "addEventListener", "select", listener, false, 0, false);
+    }
+
+    /// <summary>Hooks every AnimationDropDownMenu on <paramref name="tabIndex"/> so opening any dropdown raises its
+    /// m_dropdownAni popup above every other row and control on that tab.</summary>
+    void HookTabDropdowns(int tabIndex)
+    {
+        if (Host?.Entity == null) return;
+        if (Host.Invoke(Host.Entity, "getTabComponent", tabIndex) is AsContainer tab)
+            HookTabDropdowns(tab);
+    }
+
+    void HookTabDropdowns(AsContainer container)
+    {
+        for (int i = 0, n = container.Children.Count; i < n; i++)
+        {
+            var child = container.Children[i];
+            if (IsAnimationDropDown(child))
+                HookDropdownRaise(child, own: false);
+            else if (child is AsContainer sub && sub.Children.Count > 0)
+                HookTabDropdowns(sub);
+        }
+    }
 
     // Port extension on the original Camera tab (GameOptionCamera): replaces m_enableVibrateEffect (y 46) with a
     // divider + 0-150% Camera Shake Strength slider matching the exact native spacing of the two sliders below it
@@ -580,7 +644,6 @@ public sealed class GameOptionController : UiController, IOptionTab
                         }
                         Host.Set(dd, "selectedIndex", 0);
                         Host.Invoke(tab, "addChild", dd);
-                        Host.Invoke(dd, "validateNow");
                     }
                     if (hasSecondary && input != null && NewMovieControl(input.Class.Name) is { } ti)
                     {
@@ -601,6 +664,14 @@ public sealed class GameOptionController : UiController, IOptionTab
                     y += NoteToCheck;
                     break;
             }
+        }
+        // Validate dropdowns after every row is added so AnimationDropDownMenu.configUI() appends each
+        // m_dropdownAni above every control on the tab, and hook select to keep the open list on top.
+        for (int r = 0; r < rowArr.Length; r++)
+        {
+            if (rowArr[r].Kind != OwnRowKind.Choice || !children.TryGetValue(rowArr[r].Name, out var ddObj)) continue;
+            Host.Invoke(ddObj, "validateNow");
+            HookDropdownRaise(ddObj, own: true);
         }
         return y;
     }
