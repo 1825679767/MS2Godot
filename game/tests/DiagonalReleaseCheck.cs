@@ -70,6 +70,7 @@ public partial class DiagonalReleaseCheck : Node3D
         foreach (bool crisp in new[] { false, true })
             foreach (int fps in new[] { 30, 60, 144, 400 })
                 One(crisp, fps);
+        AnalogMirrorDoesNotArm();
     }
 
     void Start(float dt)
@@ -116,6 +117,34 @@ public partial class DiagonalReleaseCheck : Node3D
         Steps(1, dt);
         pc.Input2 = Vector2.Zero;
         Steps((int)(1f / dt), dt);
+        float wantFacing = crisp ? 90f : 135f;
+        if (Mathf.Abs(Mathf.Wrap(pc.FacingRotZ - wantFacing, -180f, 180f)) > 1f)
+            fails.Add($"{what}: ending facing {pc.FacingRotZ:0.#} deg, want {wantFacing:0}");
         GD.Print($"diagonal release: {what}: diagonal kept {held} frames = {heldMs:0.#} ms; up let go one frame before right: facing {pc.FacingRotZ:0.#} deg");
+    }
+
+    /// <summary>With CrispDiagonalRelease off, a mirrored analog stick sweep across an axis ((127, 1) -> (127, -1) unit
+    /// vector, identical X and negated Y) must not arm the keyboard 50 ms diagonal hold.</summary>
+    void AnalogMirrorDoesNotArm()
+    {
+        float dt = 1f / 60f;
+        Settings.CrispDiagonalRelease = false;
+        pc.Input2 = Vector2.Zero;
+        pc.JumpHeld = false;
+        pc.GlobalPosition = new Vector3(0, 5, 0);
+        pc.ResetMotion();
+        Steps(30, dt);
+        float len = Mathf.Sqrt(127f * 127f + 1f);
+        var before = new Vector2(127f / len, 1f / len);
+        var after = new Vector2(127f / len, -1f / len);
+        pc.Input2 = before;
+        Steps(5, dt);
+        pc.Input2 = after;
+        Steps(1, dt);
+        float hold = (float)diagHold.GetValue(pc);
+        var applied = (Vector2)prevInput.GetValue(pc);
+        if (hold > 0f || applied != after)
+            fails.Add($"analog mirror across axis: diagHold={hold:0.###}, applied={applied}, want 0 and {after}");
+        GD.Print($"diagonal release: analog mirror across axis: diagHold={hold:0.###}, applied={applied}");
     }
 }

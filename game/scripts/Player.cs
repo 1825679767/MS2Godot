@@ -832,9 +832,10 @@ public partial class Player : CharacterBody3D
         // is in it while its time less the start frame's is under 50 ms, so the time left drops by this frame's delta
         // before the test and not on the start frame (CastAimDirection reads it the same way, before the frame's step)
         if (diagHold > 0) diagHold -= dt;
-        // armed by the raw key transition (last frame's keys, not this hold's own output), so it runs once for 50 ms
-        if (!Settings.CrispDiagonalRelease && prevRawInput.X != 0 && prevRawInput.Y != 0 && input != prevRawInput && input != Vector2.Zero &&
-            (input.X == prevRawInput.X || input.Y == prevRawInput.Y))
+        // armed by releasing one key of a diagonal (one axis becomes 0 while the other stays, Unk_PCMove::UpdateMoveDirection
+        // unit_141682f80.cpp:458-473), so a mirrored analog stick sweep across an axis ((x, +y) -> (x, -y)) never arms it
+        bool oneAxisReleased = (input.X == 0 && input.Y == prevRawInput.Y) || (input.Y == 0 && input.X == prevRawInput.X);
+        if (!Settings.CrispDiagonalRelease && prevRawInput.X != 0 && prevRawInput.Y != 0 && oneAxisReleased)
         {
             diagHold = MoveConfig.DiagonalHold;
             diagDir = prevRawInput;
