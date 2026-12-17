@@ -45,6 +45,8 @@ public partial class MouseCursorLayer : CanvasLayer
     public MouseCursorController Controller => controller;
     /// <summary>The cursor movie (for checks).</summary>
     public MovieDialog Movie => movie;
+    /// <summary>The layer's movie while it is made (the HUD restores it with its own, <see cref="HudScene.AddRootLayers"/>).</summary>
+    public static MovieDialog LayerMovie => instance != null && IsInstanceValid(instance) ? instance.movie : null;
 
     /// <summary>The cursor movie's controller once its cursor clip is known, else null.</summary>
     public static MouseCursorController Cursor =>
@@ -69,6 +71,7 @@ public partial class MouseCursorLayer : CanvasLayer
         controller = new MouseCursorController();
         controller.CursorReady += ApplySystemCursor;
         movie = new MovieDialog(assets, controller, new UiModel(GameTables.Shared(assets.Packs, assets.Language)), root.Size) { OwnMovie = true };
+        movie.LaidOut += MovieLaidOut;
         view = movie.View;
         view?.SetProcessUnhandledInput(false);      // no keys or clicks
         AddChild(movie);
@@ -86,6 +89,7 @@ public partial class MouseCursorLayer : CanvasLayer
     {
         sizeSource = GetViewport();
         sizeSource.SizeChanged += Relayout;
+        UiScale.Changed += Relayout;
         GetTree().NodeAdded += NodeAdded;
         foreach (var n in GetTree().Root.FindChildren("*", nameof(Window), true, false)) TrackWindow(n);
         Relayout();
@@ -121,6 +125,7 @@ public partial class MouseCursorLayer : CanvasLayer
     public override void _ExitTree()
     {
         if (sizeSource != null) { sizeSource.SizeChanged -= Relayout; sizeSource = null; }
+        UiScale.Changed -= Relayout;
         GetTree().NodeAdded -= NodeAdded;
         foreach (var (w, exiting) in windows)
             if (IsInstanceValid(w)) { w.VisibilityChanged -= ApplyMode; w.TreeExiting -= exiting; }
@@ -131,11 +136,19 @@ public partial class MouseCursorLayer : CanvasLayer
         Input.MouseMode = Input.MouseModeEnum.Visible;
     }
 
-    /// <summary>GFxManager::ResizeMovies covers this movie as the tooltip's (<see cref="TooltipLayer"/>).</summary>
+    /// <summary>GFxManager::ResizeMovies covers this movie as the tooltip's (<see cref="TooltipLayer"/>): under the HUD the
+    /// HUD's resize restores it with its own movies, after a window resize or a UI scale change; in another scene the layer
+    /// restores it alone, on either.</summary>
     void Relayout()
     {
         if (movie == null || MovieDialog.SceneResizes) return;
         MovieDialog.Restore(new[] { movie }, GetViewport().GetVisibleRect().Size);
+    }
+
+    /// <summary>The cursor movie was restored (by the layer or the HUD): with the system cursor option, its shapes are drawn
+    /// again when the screen scale changed (<see cref="ApplySystemCursor"/>).</summary>
+    void MovieLaidOut()
+    {
         if (Settings.SystemCursor) ApplySystemCursor();
     }
 
@@ -311,6 +324,9 @@ public partial class MouseCursorLayer : CanvasLayer
     public int CustomType => customType;
     /// <summary>The system cursor's drawing is running.</summary>
     public bool Drawing => drawing != null;
+    /// <summary>The screen scale the shapes were drawn at, and the shown cursor movie's now (for checks).</summary>
+    public float ShapesScale => shapesScale;
+    public float ShownScale => ScreenScale();
 
     /// <summary>vfunc_14 WM_MOUSEMOVE: the mouse in stage units; the event goes on to the rest of the UI. A left press and release
     /// play the cursor's down and up (main.gfx's DelegateMouseCursor, <see cref="MouseCursorController.MouseDown"/>), on a dialog
