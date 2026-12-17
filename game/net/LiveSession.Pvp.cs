@@ -462,7 +462,11 @@ public partial class LiveSession
     /// replays); else StatePvPWinLose's enter plays the team's MODEPVP_WIN / MODEPVP_DEAD entry and its end enters StateIdle
     /// (<see cref="Ms2.Ui.OwnStateExit.EnterPvpWinLose"/>). MyPC's NotifyStatusChanged(9, 0) after it reaches only the base
     /// UIStatusEventListener::vfunc_oa0_12, which is empty (unit_140a93d00_chromasdkclasses.cpp:2532).
-    /// STILL-OPEN: the ride state with a mount (PCBase::vfunc_59 hands the change to the mount) and the not-loaded queue.
+    /// A riding player hands the change to its mount there (PCBase::vfunc_59, pcbase.cpp:1107-1110), whose ChangeState takes
+    /// no 0x28 (Ridee's registered ids, ridee.cpp:365-374): nothing changes, as <see cref="Ms2.Net.Packets.CharacterInfo.EnterOwnState"/>
+    /// returns (<see cref="Ms2.Net.Replay.RideeState"/>). The queue of a not-loaded body (m_unk_b4 0, m_unk_c48 entered by
+    /// FUN_1416795e0 at the load, pcbase.cpp:3557-3567) only delays the same change; the own body here has its states from the
+    /// bind, so the change is entered at once.
     /// </summary>
     void EnterOwnPvpWinLose(bool win)
     {
