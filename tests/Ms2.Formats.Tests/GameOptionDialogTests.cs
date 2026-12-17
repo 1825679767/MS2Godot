@@ -275,7 +275,7 @@ public class GameOptionDialogTests
                     or "screenshot_png" or "original_hit_shake" or "quick_prop_fade" or "smooth_camera_switch" or "smooth_camera_cuts" or "mount_glide_camera" or "instant_hit_feedback" or "buff_expiring_pulse" or "damage_number_spread"
                     or "aoe_telegraph_projection"
                     or CombatOptions.QuickslotUnusableCuesKey or CombatOptions.InactiveBarCooldownsKey
-                    or MovementOptions.OppositeKeysLastWinsKey
+                    or MovementOptions.OppositeKeysLastWinsKey or MovementOptions.CrispDiagonalReleaseKey
                     or "discord_presence" or "discord_hide_map" => "Applies at once.",
                 var k when k.StartsWith("alert_", StringComparison.Ordinal) => "Applies at once.",
                 _ => "Applies on the next map.",
@@ -2353,6 +2353,7 @@ public class GameOptionDialogTests
             ["window_animation"] = OwnOptionTab.Interface,
             ["ui_scroll_speed"] = OwnOptionTab.Interface,
             [MovementOptions.OppositeKeysLastWinsKey] = OwnOptionTab.Interface,
+            [MovementOptions.CrispDiagonalReleaseKey] = OwnOptionTab.Interface,
             ["screenshot_png"] = OwnOptionTab.Interface,
             ["tts"] = OwnOptionTab.Interface,
             ["tts_notices"] = OwnOptionTab.Interface,

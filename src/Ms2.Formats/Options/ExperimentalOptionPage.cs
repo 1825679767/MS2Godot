@@ -876,6 +876,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         {
             B(MovementOptions.OppositeKeysLastWinsKey, "m_oppositeKeysLastWins", "Opposite keys: last pressed wins",
                 "Left+right or up+down: newest key moves. Applies at once."),
+            B(MovementOptions.CrispDiagonalReleaseKey, "m_crispDiagonalRelease", "Crisp diagonal release",
+                "Drops the 50 ms diagonal hold on key release. Applies at once."),
         }),
         (OwnOptionTab.Interface, "Screenshots", new[]
         {

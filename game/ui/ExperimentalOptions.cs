@@ -90,6 +90,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "chat_log_file" => Settings.ChatLogFile,
         "original_hit_shake" => Settings.OriginalHitShake,
         Ms2.Formats.Options.MovementOptions.OppositeKeysLastWinsKey => Settings.OppositeKeysLastWins,
+        Ms2.Formats.Options.MovementOptions.CrispDiagonalReleaseKey => Settings.CrispDiagonalRelease,
         "instant_hit_feedback" => Settings.InstantHitFeedback,
         "buff_expiring_pulse" => Settings.BuffExpiringPulse,
         "screenshot_png" => Settings.ScreenshotPng,
@@ -185,6 +186,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "chat_log_file": Settings.ChatLogFile = on; break;
             case "original_hit_shake": Settings.OriginalHitShake = on; break;
             case Ms2.Formats.Options.MovementOptions.OppositeKeysLastWinsKey: Settings.OppositeKeysLastWins = on; break;
+            case Ms2.Formats.Options.MovementOptions.CrispDiagonalReleaseKey: Settings.CrispDiagonalRelease = on; break;
             case "instant_hit_feedback": Settings.InstantHitFeedback = on; break;
             case "buff_expiring_pulse": Settings.BuffExpiringPulse = on; break;
             case "screenshot_png": Settings.ScreenshotPng = on; break;

@@ -823,7 +823,9 @@ public partial class Player : CharacterBody3D
         PoseRideBox();
     }
 
-    /// <summary>Unk_PCMove::UpdateMoveDirection: releasing one key of a diagonal keeps the diagonal for 50 ms.</summary>
+    /// <summary>Unk_PCMove::UpdateMoveDirection: releasing one key of a diagonal keeps the diagonal for 50 ms. The crisp
+    /// diagonal release option (<see cref="Settings.CrispDiagonalRelease"/>, not in the original) never starts the hold, so the
+    /// remaining key's direction moves at once; a hold already running when it is turned on runs out.</summary>
     Vector2 DiagonalHold(Vector2 input, float dt)
     {
         // the 50 ms timer (Timer::Start(0x32), unit_141682f80.cpp:454-490) runs from the frame that starts it: a frame
@@ -831,7 +833,7 @@ public partial class Player : CharacterBody3D
         // before the test and not on the start frame (CastAimDirection reads it the same way, before the frame's step)
         if (diagHold > 0) diagHold -= dt;
         // armed by the raw key transition (last frame's keys, not this hold's own output), so it runs once for 50 ms
-        if (prevRawInput.X != 0 && prevRawInput.Y != 0 && input != prevRawInput && input != Vector2.Zero &&
+        if (!Settings.CrispDiagonalRelease && prevRawInput.X != 0 && prevRawInput.Y != 0 && input != prevRawInput && input != Vector2.Zero &&
             (input.X == prevRawInput.X || input.Y == prevRawInput.Y))
         {
             diagHold = MoveConfig.DiagonalHold;

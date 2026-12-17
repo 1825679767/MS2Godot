@@ -1957,9 +1957,20 @@ public static class Settings
     }
     static bool? oppositeKeysLastWins;
 
+    /// <summary>Letting go of one key of a held diagonal: false (default) is the original's 50 ms diagonal hold
+    /// (Player.DiagonalHold); true, the hold never starts. [movement] crisp_diagonal_release in local.cfg or
+    /// user://settings.cfg.</summary>
+    public static bool CrispDiagonalRelease
+    {
+        get => crispDiagonalRelease ??= CfgBool("movement", Ms2.Formats.Options.MovementOptions.CrispDiagonalReleaseKey, false);
+        set => crispDiagonalRelease = value;
+    }
+    static bool? crispDiagonalRelease;
+
     /// <summary>Whether <paramref name="key"/> is a [movement] option on the Experimental page.</summary>
     public static bool IsMovementOption(string key) =>
-        key is Ms2.Formats.Options.MovementOptions.OppositeKeysLastWinsKey;
+        key is Ms2.Formats.Options.MovementOptions.OppositeKeysLastWinsKey
+            or Ms2.Formats.Options.MovementOptions.CrispDiagonalReleaseKey;
 
     /// <summary>Where a [movement] option comes from: LocalCfg when res://local.cfg sets it, else Player.</summary>
     public static Source SourceOfMovementOption(string key)
@@ -1973,5 +1984,6 @@ public static class Settings
     internal static void ReloadMovementOptions()
     {
         oppositeKeysLastWins = null;
+        crispDiagonalRelease = null;
     }
 }

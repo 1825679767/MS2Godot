@@ -11,4 +11,9 @@ public static class MovementOptions
     /// beats right and up beats down whatever the order (Unk_PCMove::GetMoveDirection @0x141683290, unit_141682f80.cpp:319-335);
     /// on, the key pressed last wins and letting it go returns to the one still held.</summary>
     public const string OppositeKeysLastWinsKey = "opposite_keys_last_wins";
+
+    /// <summary>Letting go of one key of a held diagonal: off (default) is the original, which keeps moving and facing the
+    /// diagonal for 50 ms more (Unk_PCMove::UpdateMoveDirection's Timer::Start(0x32), unit_141682f80.cpp:454-490) so two keys let
+    /// go a few frames apart still end facing the diagonal; on, the remaining key's direction takes over in the same frame.</summary>
+    public const string CrispDiagonalReleaseKey = "crisp_diagonal_release";
 }
