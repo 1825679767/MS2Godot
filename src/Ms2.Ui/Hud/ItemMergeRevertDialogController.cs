@@ -15,8 +15,7 @@ namespace Ms2.Ui.Hud;
 /// <see cref="CheckItem"/>, and onOk sends ItemMerge mode 6 (scroll uid, item uid). The server's mode 6 answer
 /// (<see cref="ShowReverted"/>) is a notice and the close.
 /// <para>STILL-OPEN: the revert price (CLua::CalcItemMergeRevertMeso is a game Lua function: <see cref="RevertMeso"/> is the
-/// host's), CItemData::FUN_14053d460's
-/// type 0x17 branch, the notice kind 3 look, the slot's drag-out (FUN_1422aeed0 unrecovered), the inventory slot redraws.</para>
+/// host's), the notice kind 3 look, the slot's drag-out (FUN_1422aeed0 unrecovered), the inventory slot redraws.</para>
 /// </summary>
 public sealed class ItemMergeRevertDialogController : UiController, IItemScrollSlotOwner
 {
@@ -43,6 +42,8 @@ public sealed class ItemMergeRevertDialogController : UiController, IItemScrollS
     public Action<string> Notice = _ => { }, DoneNotice = _ => { };
     /// <summary>CLua::CalcItemMergeRevertMeso(rarity, equip subtype) (@0x140679790, luautil.cpp:1343, uiitemmergerevertdialog.cpp:209).</summary>
     public Func<int, int, long> RevertMeso = CalcRevertMeso;
+    /// <summary>ItemModelData of a preset (the item model table), for FUN_14053d460's type 0x17 branch; null uses the model's tables.</summary>
+    public Func<int, ItemModelTable.Model> ModelOf;
 
     /// <summary>
     /// Port of precompiled Lua <c>calcItemMergeRevertMeso(rarity, equipSubtype)</c> (identical in KMS and GMS2 Precompiled.m2d;
@@ -114,7 +115,8 @@ public sealed class ItemMergeRevertDialogController : UiController, IItemScrollS
         if (scroll.Data == null) return CheckNoScroll;
         int kind = scroll.Data.FunctionArgInt(0, 0);
         if (kind == 0) return CheckNoScroll;
-        return kind != item.Data.MergeRevertKind ? CheckSlot : CheckOk;
+        var models = ModelOf == null ? Model?.Tables.ItemModels : null;
+        return kind != item.Data.MergeRevertKind(ModelOf ?? (models == null ? null : models.Get)) ? CheckSlot : CheckOk;
     }
 
     /// <summary>ShowErrorMessage: the notice of the code (4 is the material one; an unknown code shows nothing).</summary>

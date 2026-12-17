@@ -36,6 +36,7 @@ public partial class HudScene
             RevertMeso = ItemMergeRevertDialogController.CalcRevertMeso,
             Text = key => tables.Common(key) ?? key,
             ItemName = item => ItemTooltip.FormatName(tables, item),
+            ModelOf = tables.ItemModels.Get,
         };
         c.SetItemUid(scroll);
         c.Unloaded += () =>
