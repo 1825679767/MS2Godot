@@ -359,15 +359,20 @@ public partial class WorldMapTests
     }
 
     /// <summary>Every way a glide ends releases the hold, once, before anything else can draw: its end (settle), a notch
-    /// back to the scale it is at (cancel), the option turned off, the close, the locate button, the movie's own zoom()
-    /// (resetSelect), and a drag across it (the glide goes on under the drag and releases at its end; a drag alone never
-    /// holds).</summary>
+    /// back to the scale it is at (cancel), the option turned off, the close, the close a field change makes, the movie
+    /// unloaded without a close, the locate button, the movie's own zoom() (resetSelect, also before the glide's first
+    /// frame), the world drawn again (a packet's BuildWorldTiles), and a drag across it (the glide goes on under the drag
+    /// and releases at its end; a drag alone never holds).</summary>
     [TestCase("settle")]
     [TestCase("cancel")]
     [TestCase("option off")]
     [TestCase("close")]
+    [TestCase("field change")]
+    [TestCase("unload")]
     [TestCase("locate")]
     [TestCase("movie zoom")]
+    [TestCase("movie zoom first")]
+    [TestCase("world again")]
     [TestCase("drag")]
     [GameData]
     public void EveryWayAGlideEndsReleasesTheHold(string how)
@@ -401,25 +406,99 @@ public partial class WorldMapTests
         {
             z.StepBy(-1);
             Assert.That(log.On, Is.True);
-            if (how != "cancel") { advance(0.03); c.Process(); Assert.That(z.Gliding, Is.True); }
+            if (how is not ("cancel" or "movie zoom first")) { advance(0.03); c.Process(); Assert.That(z.Gliding, Is.True); }
             switch (how)
             {
                 case "settle": advance(1); c.Process(); break;
                 case "cancel": z.StepBy(1); break;
                 case "option off": c.ZoomGlide = false; break;
                 case "close": c.Close(); break;
+                case "field change": Assert.That(c.CloseAtSceneLeave(), Is.True); break;
+                case "unload": h.Unload(); break;
                 case "locate": c.LocateMe(); break;
-                case "movie zoom": h.Invoke("resetSelect"); p.Tick(); advance(0.02); c.Process(); break;
+                case "movie zoom":
+                case "movie zoom first": h.Invoke("resetSelect"); p.Tick(); advance(0.02); c.Process(); break;
+                case "world again": c.OnIconPacket(); break;
             }
         }
         Assert.That(z.Gliding, Is.False, how);
         Assert.That((log.On, log.Releases), Is.EqualTo((false, 1)), how + ": released once");
-        if (how != "close")
+        if (how is "movie zoom" or "movie zoom first") Assert.That(z.Scale, Is.EqualTo(1.0), how + ": the movie's zoom() view stands");
+        if (how is not ("close" or "field change" or "unload"))
         {
             for (int i = 0; i < 10; i++) { advance(1 / 60.0); c.Process(); }
             Assert.That(log.Releases, Is.EqualTo(1), how + ": nothing after");
             Assert.That(z.Scale, Is.EqualTo(WorldMapZoom.ScaleAt(z.Step)), how + ": on a step");
         }
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
+    /// <summary>The movie's zoom() (resetSelect) during a glide, then a settle (the locate button, the option off, a
+    /// world rebuild's focus): zoom()'s view stands, the glide does not put its step back over it.</summary>
+    [TestCase("settle")]
+    [TestCase("locate")]
+    [TestCase("option off")]
+    [GameData]
+    public void TheMovieZoomBeforeASettleStands(string how)
+    {
+        var (h, c, rt, advance, log) = LoadHeld();
+        var z = c.Zoom;
+        var p = h.Player;
+        z.StepBy(-1);
+        advance(0.03); c.Process();
+        Assert.That(z.Gliding, Is.True);
+        h.Invoke("resetSelect"); p.Tick();
+        double x = z.X, y = z.Y;
+        switch (how)
+        {
+            case "settle": z.Settle(); break;
+            case "locate": c.LocateMe(); break;
+            case "option off": c.ZoomGlide = false; break;
+        }
+        Assert.That(z.Gliding, Is.False, how);
+        Assert.That((log.On, log.Releases), Is.EqualTo((false, 1)), how + ": released once");
+        Assert.That(z.Scale, Is.EqualTo(1.0), how + ": zoom()'s scale, not the glide's step");
+        if (how != "locate")
+        {
+            Assert.That(z.X, Is.EqualTo(x), how);
+            Assert.That(z.Y, Is.EqualTo(y), how);
+        }
+        for (int i = 0; i < 10; i++) { advance(1 / 60.0); c.Process(); }
+        Assert.That(z.Scale, Is.EqualTo(1.0), how + ": still");
+        Assert.That(log.Releases, Is.EqualTo(1), how + ": nothing after");
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
+    /// <summary>A drag, a notch and a notch back before the glide drew a frame (the glide ends where it started): the drag
+    /// goes on from where the layers are, not from where it started.</summary>
+    [Test]
+    [GameData]
+    public void ANotchBackMidDragKeepsTheDragWhereTheLayersAre()
+    {
+        var (h, c, rt, advance) = LoadGliding();
+        var p = h.Player;
+        var z = c.Zoom;
+        z.StepTo(WorldMapZoom.Steps / 2, 649.5, 568.5);
+        advance(1); c.Process();
+        c.LocateMe();
+        var (tile, _) = TileAndCell(h, Tria);
+        var at = HitPoint(h, (AsDisplayObject)h.Get(tile, "m_hitarea"));
+        Assert.That(at, Is.Not.Null);
+        p.MouseMove(at.Value.X, at.Value.Y);
+        p.MouseButton(true); p.Tick();
+        p.MouseMove(at.Value.X + 30, at.Value.Y + 20); p.Tick();
+        Assert.That(z.Dragging, Is.True);
+        double x0 = z.X, y0 = z.Y, s0 = z.Scale;
+        int step = z.Step;
+        z.StepBy(1);
+        Assert.That(z.Gliding, Is.True);
+        z.StepBy(-1);
+        Assert.That(z.Gliding, Is.False, "back to the scale it is at");
+        Assert.That((z.Scale, z.Step), Is.EqualTo((s0, step)));
+        p.MouseMove(at.Value.X + 40, at.Value.Y + 25); p.Tick();
+        Assert.That(z.X, Is.EqualTo(x0 + 10).Within(1e-6), "the drag goes on from where the layers are");
+        Assert.That(z.Y, Is.EqualTo(y0 + 5).Within(1e-6));
+        p.MouseButton(false); p.Tick();
         Assert.That(rt.Errors, Is.Empty);
     }
 }

@@ -188,6 +188,16 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
         if (missionAttack) Host.Invoke("setMissionAttackMode", 1, RemainingMissionAttackCount());
     }
 
+    /// <summary>The movie is unloaded without a close (a field change that drops it): the zoom view lets go of its layers,
+    /// so a glide's text hold ends with it.</summary>
+    protected internal override void OnUnload()
+    {
+        zoom?.Detach();
+        zoom = null;
+        locateButton = null;
+        base.OnUnload();
+    }
+
     /// <summary>vfunc_67 (:298): the island indices are kept for the next open; the queue and the search are dropped.</summary>
     public override void Close()
     {

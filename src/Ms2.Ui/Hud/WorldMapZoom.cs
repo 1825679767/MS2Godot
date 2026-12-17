@@ -334,6 +334,8 @@ public sealed class WorldMapZoomView
             // back to the scale it is at: that is the step now
             SetGliding(false);
             Apply(s, X, Y, true);
+            // a drag goes on from here
+            if (dragFrom != null) { dragX = X; dragY = Y; dragMouseX = dragFrom.mouseX; dragMouseY = dragFrom.mouseY; }
             return;
         }
         if (!gliding)
@@ -371,11 +373,27 @@ public sealed class WorldMapZoomView
         if (dragFrom != null) { dragX = x; dragY = y; dragMouseX = dragFrom.mouseX; dragMouseY = dragFrom.mouseY; }
     }
 
-    /// <summary>Ends a glide at its step now (nothing when none runs).</summary>
+    /// <summary>Ends a glide at its step now (nothing when none runs). When the movie's own zoom() or zoomout() ran since
+    /// the last frame, its view stands and the glide just ends.</summary>
     public void Settle()
     {
-        if (gliding && layerCount > 0) Advance(true);
+        if (gliding && layerCount > 0 && !MovieZoomed(Scale)) { Advance(true); return; }
+        EndForMovie();
+    }
+
+    /// <summary>Whether the movie's own zoom() or zoomout() ran during a glide: the scale is not the one this view put,
+    /// or zoom() set the flag a glide clears at its start (zoom() from scale 1 leaves the scale as it was). Reads one
+    /// slot; allocates nothing.</summary>
+    bool MovieZoomed(double s) => s != setScale || (hasZoomFlag && Rt.ToBoolean(host.RT.GetProperty(entity, zoomFlag)));
+
+    /// <summary>The glide ends where the movie put the layers: its zoom also ran its updateIconTiles, so the tiles' flag is
+    /// its now.</summary>
+    void EndForMovie()
+    {
+        if (!gliding) return;
         SetGliding(false);
+        tilesFlag = null;
+        Remember();
     }
 
     /// <summary>
@@ -492,7 +510,7 @@ public sealed class WorldMapZoomView
         if (gliding)
         {
             // the movie's tracing moved the layers mid-glide: the glide goes on about the fortress's trace point
-            if (s != setScale || (X == setX && Y == setY)) return;
+            if ((X == setX && Y == setY) || MovieZoomed(s)) return;
             gax = WorldMapZoom.MaskWidth * 0.5; gux = fortress.x - 50;
             gay = WorldMapZoom.MaskHeight * 0.5; guy = fortress.y - 50;
             Advance(false);
@@ -571,9 +589,10 @@ public sealed class WorldMapZoomView
         double s = Scale, x = X, y = Y;
         if (gliding)
         {
-            if (s == setScale) { Advance(false); return; }
-            // the movie's own zoom() or zoomout() ran: its scale stands
-            SetGliding(false);
+            if (!MovieZoomed(s)) { Advance(false); return; }
+            // the movie's own zoom() or zoomout() ran: its view stands
+            EndForMovie();
+            return;
         }
         if (s == setScale && x == setX && y == setY) return;
         // the movie's own zoom()/zoomout() also ran its updateIconTiles: the tiles' flag is its now

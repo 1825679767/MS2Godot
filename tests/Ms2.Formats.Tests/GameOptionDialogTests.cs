@@ -2373,6 +2373,7 @@ public class GameOptionDialogTests
             "ScreenMode.SetMonitor(",
             "NotifyChatOptionsChanged();",
             "NotifyCombatOptionsChanged();",
+            "NotifyWorldMapZoomGlideChanged();",
             "DiscordPresence.ApplySettings();",
         };
         foreach (string call in requiredLiveApplies)
@@ -2384,6 +2385,7 @@ public class GameOptionDialogTests
         Assert.That(reloadBody, Does.Contain("windowEdgeSnap = null;"), "ReloadFromDisk clears cached window_edge_snap");
         Assert.That(reloadBody, Does.Contain("windowAnimation = null;"), "ReloadFromDisk clears cached window_animation");
         Assert.That(reloadBody, Does.Contain("uiScrollSpeed = null;"), "ReloadFromDisk clears cached ui_scroll_speed");
+        Assert.That(reloadBody, Does.Contain("worldMapZoomGlide = null;"), "ReloadFromDisk clears cached world_map_zoom_glide");
     }
 
     sealed class CountingStore : IExperimentalStore

@@ -748,6 +748,11 @@ public static class Settings
         return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("ui", "remember_utility_panels") ? Source.LocalCfg : Source.Player;
     }
 
+    /// <summary>Raised when <see cref="WorldMapZoomGlide"/> is read again from disk (a settings import), so the world map
+    /// follows at once: an open glide ends when it turns off, and the next open reads the new value.</summary>
+    public static event System.Action WorldMapZoomGlideChanged;
+    internal static void NotifyWorldMapZoomGlideChanged() => WorldMapZoomGlideChanged?.Invoke();
+
     /// <summary>Raised when a minimap QoL option changes so an open minimap updates live.</summary>
     public static event System.Action MinimapOptionsChanged;
     internal static void NotifyMinimapOptionsChanged() => MinimapOptionsChanged?.Invoke();
@@ -1543,6 +1548,7 @@ public static class Settings
         NotifyChatOptionsChanged();
         NotifyCombatOptionsChanged();
         NotifyMinimapOptionsChanged();
+        NotifyWorldMapZoomGlideChanged();
         global::Ms2Godot.DiscordPresence.ApplySettings();
     }
 

@@ -94,6 +94,8 @@ public partial class As3View : Node2D
                 retestMarks = Player.RT.DisplayMarks; retestOther = Player.RT.HitMarks; retestMoves = moves;
                 Player.MouseRetest(covered: true);
             }
+            // a hidden view holds no text: the held layers lay out once at the scale they have when it shows again
+            if (scaleHeld.Count > 0 || scaleDeferred.Count > 0) ReleaseScale();
         }
         else if (what == NotificationWMMouseExit)
         {
@@ -1289,6 +1291,9 @@ public partial class As3View : Node2D
         ClearOwnLinkHover();
         ReleaseHeldButtonsCovered();
         mouseGate.Reset();
+        // a view out of the tree holds no text (its next sync after a re-entry is a full one)
+        scaleHeld.Clear();
+        scaleDeferred.Clear();
         if (imeOwner != this) return;
         imeOwner = null;
         foreach (var v in inTree) { imeOwner = v; break; }

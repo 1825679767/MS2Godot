@@ -386,11 +386,66 @@ public partial class WorldMapZoomDriver : Node
                 if (step < notches) return;
                 CheckView("fast wheel end");
                 CheckReleased("fast wheel end");
-                View.Checks = As3View.SyncCheck;
                 if (Zoom.Step != WorldMapZoom.Steps) bad.Add($"fast wheel ended at step {Zoom.Step}");
                 PrintText("fast wheel");
                 if (TextNode.RescaleLayouts - mL > sweepLayouts) bad.Add($"the fast wheel laid labels out {TextNode.RescaleLayouts - mL} times, the instant sweep {sweepLayouts}");
                 GD.Print($"world map zoom: fast wheel {notches} notches in {wait} frames, ended at step {Zoom.Step} scale {Zoom.Scale}");
+                step = 0; wait = 0; stage = 22;
+                return;
+            }
+            case 22:
+            {
+                // hidden mid-glide: the view hidden (an ancestor or the view itself) holds nothing while it is not drawn,
+                // and the labels lay out again once it shows; the map's layer hidden (Hide UI, a cutscene) ends the glide
+                // at its step at once
+                wait++;
+                var dialog = Get(hud, "worldMap") as MovieDialog;
+                switch (step)
+                {
+                    case 0:
+                        Zoom.StepBy(-1);
+                        if (!Zoom.Gliding) bad.Add("hide: the glide did not start");
+                        step = 1;
+                        return;
+                    case 1:
+                        CheckHeld("hide: glide frame");
+                        View.Visible = false;
+                        if (View.ScaleHeld || View.ScaleDeferred != 0) bad.Add($"hide: the hidden view still holds ({View.ScaleDeferred} deferred)");
+                        step = 2;
+                        return;
+                    case 2:
+                        if (View.ScaleHeld) bad.Add("hide: a hidden view's glide frame held again");
+                        View.Visible = true;
+                        step = 3;
+                        return;
+                    case 3:
+                        if (Zoom.Gliding) { if (wait > 2000) { Finish(false, "hide: the glide did not end"); return; } return; }
+                        CheckView("hide: shown again, glide end");
+                        CheckReleased("hide: shown again, glide end");
+                        Zoom.StepBy(1);
+                        if (!Zoom.Gliding) bad.Add("layer hide: the glide did not start");
+                        step = 4;
+                        return;
+                    case 4:
+                        CheckHeld("layer hide: glide frame");
+                        MovieLayerHost.Layers.SetVisible(dialog.DepthLayer, false);
+                        if (Zoom.Gliding) bad.Add("layer hide: the glide goes on in a hidden layer");
+                        if (View.ScaleHeld || View.ScaleDeferred != 0) bad.Add("layer hide: the hidden view still holds");
+                        if (Zoom.Scale != WorldMapZoom.ScaleAt(Zoom.Step)) bad.Add($"layer hide: scale {Zoom.Scale} is not step {Zoom.Step}'s");
+                        step = 5;
+                        return;
+                    case 5:
+                        MovieLayerHost.Layers.SetVisible(dialog.DepthLayer, true);
+                        step = 6;
+                        return;
+                    case 6:
+                        CheckView("layer hide: shown again");
+                        CheckReleased("layer hide: shown again");
+                        if (Zoom.Step != WorldMapZoom.Steps) bad.Add($"hide checks ended at step {Zoom.Step}");
+                        GD.Print($"world map zoom: hide mid-glide ok in {wait} frames");
+                        break;
+                }
+                View.Checks = As3View.SyncCheck;
                 map.ZoomGlide = false;
                 Zoom.StepTo(WorldMapZoom.Steps / 2, 900, 600);
                 if (map.LocateButton is not { } button) { Finish(false, "no locate button"); return; }
