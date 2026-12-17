@@ -835,7 +835,210 @@ public partial class MovementSyncCheck : Node3D
         bool meshLand = MeshLandings();
         bool oneSided = OneSidedMeshes();
         bool walls = OneSidedWalls(floor);
-        bool ok = fallCell && dir && ride && syncRiding && cadence && camMode && runX && ridePush && spawn && land && alloc && restAlloc && meshLand && oneSided && walls;
+        bool graze = StartOverlapAndGrazing();
+        bool ok = fallCell && dir && ride && syncRiding && cadence && camMode && runX && ridePush && spawn && land && alloc && restAlloc && meshLand && oneSided && walls && graze;
         GetTree().Quit(ok ? 0 : 1);
+    }
+
+    // Synthetic checks for NxController start-overlap edge deflection (mesh & box, EndInside / TriangleContactNormal /
+    // BoxContactNormal) and CastMargin grazing safety (50 cm corridor, tiled box wall seams, two-sided mesh back-face,
+    // and falling along stacked box seams without fake mid-air Hit.Down).
+    bool StartOverlapAndGrazing()
+    {
+        bool ok = true;
+        var root = new Node3D();
+        AddChild(root);
+
+        // 1. Start-overlap edge deflection: mesh and box, capsule 5 cm inside lower segment (-X face at x=20),
+        // top hemisphere 4 cm under upper segment (y=150..300). Analytic single-step upward move (0, 7.5, 0):
+        // hits edge (20, 150) at d=4, stops at d-skin=3, normal (-0.8, -0.6), CollisionResponse unnormalized tangent
+        // (-0.48, 0.64) * 4.5 -> (-2.1600, +2.8800) -> total (-2.1600, +5.8800).
+        foreach (bool useMesh in new[] { true, false })
+        {
+            var at = new Vector3(0f, 500f, useMesh ? 14000f : 15000f);
+            var sb = new StaticBody3D { Position = at };
+            for (int seg = 0; seg < 2; seg++)
+            {
+                float cy = seg * 150f + 75f;
+                if (useMesh)
+                {
+                    var q = new List<(Vector3, Vector3, float)>();
+                    foreach (var n in new[] { Vector3.Up, Vector3.Down, Vector3.Left, Vector3.Right, Vector3.Forward, Vector3.Back })
+                        q.Add((new Vector3(95f, cy, 0f) + n * 75f, n, 75f));
+                    sb.AddChild(new CollisionShape3D { Shape = OneSided(q.ToArray()) });
+                }
+                else
+                {
+                    sb.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(150, 150, 150) }, Position = new Vector3(95f, cy, 0f) });
+                }
+            }
+            root.AddChild(sb);
+            var (b, nx) = Bodies(1, 0)[0];
+            b.GlobalPosition = at + new Vector3(0f, 51f, 0f);
+            nx.Move(new Vector3(0f, 7.5f, 0f));
+            var d = b.GlobalPosition - (at + new Vector3(0f, 51f, 0f));
+            bool okCase = Mathf.Abs(d.X + 2.16f) < 0.005f && Mathf.Abs(d.Y - 5.88f) < 0.005f;
+            ok &= okCase;
+            GD.Print($"movement sync check: start-overlap {(useMesh ? "mesh" : "box")} edge deflection d=({d.X:0.####}, {d.Y:0.####}): {(okCase ? "OK" : "FAIL")}");
+            b.QueueFree();
+        }
+
+        // 2. Tight 50.0000 cm corridor: left stacked boxes (inner face x=-25), right one-sided wall facing -X (x=+25).
+        // Upward grazing moves followed by +X presses must keep the capsule inside the corridor (never clip through x=+25).
+        {
+            var at = new Vector3(0f, 500f, 16000f);
+            var sb = new StaticBody3D { Position = at };
+            for (int seg = 0; seg < 3; seg++)
+                sb.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(150, 150, 300) }, Position = new Vector3(-100f, seg * 150f + 75f, 0f) });
+            sb.AddChild(new CollisionShape3D { Shape = OneSided((new Vector3(25f, 225f, 0f), Vector3.Left, 300f)) });
+            root.AddChild(sb);
+            var (b, nx) = Bodies(1, 0)[0];
+            b.GlobalPosition = at + new Vector3(0f, 69.5f, 0f);
+            for (int f = 0; f < 30; f++) nx.Move(new Vector3(0f, 7.5f, 0f));
+            float xUp = b.GlobalPosition.X - at.X;
+            for (int f = 0; f < 20; f++) nx.Move(new Vector3(4f, 0f, 0f));
+            float xPress = b.GlobalPosition.X - at.X;
+            bool okCase = Mathf.Abs(xUp) < 0.002f && Mathf.Abs(xPress) < 0.01f;
+            ok &= okCase;
+            GD.Print($"movement sync check: 50 cm corridor graze xUp={xUp:0.#####} xAfterPress={xPress:0.#####}: {(okCase ? "OK" : "FAIL")}");
+            b.QueueFree();
+        }
+
+        // 3. Tiled box wall seams walking straight parallel into a 90 deg corner (x = -25.00000 and -25.00005):
+        // zero spurious lateral step at the box seams and reaches the corner cleanly.
+        foreach (float xStart in new[] { -25.00000f, -25.00005f })
+        {
+            var at = new Vector3(0f, 500f, xStart == -25f ? 17000f : 19000f);
+            var sb = new StaticBody3D { Position = at };
+            sb.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(600, 100, 1200) }, Position = new Vector3(0f, -50f, 300f) });
+            for (int i = 0; i < 5; i++)
+                sb.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(150, 300, 150) }, Position = new Vector3(75f, 150f, i * 150f + 75f) });
+            sb.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(300, 300, 150) }, Position = new Vector3(-75f, 150f, 600f) });
+            root.AddChild(sb);
+            var (b, nx) = Bodies(1, 0)[0];
+            b.GlobalPosition = at + new Vector3(xStart, 1f, 0f);
+            float prevX = b.GlobalPosition.X, maxLat = 0f;
+            for (int f = 0; f < 140; f++)
+            {
+                nx.Move(new Vector3(0f, -2f, 4f));
+                float dx = Mathf.Abs(b.GlobalPosition.X - prevX);
+                if (f > 5 && dx > maxLat) maxLat = dx;
+                prevX = b.GlobalPosition.X;
+            }
+            float endZ = b.GlobalPosition.Z - at.Z;
+            bool okCase = maxLat < 1e-4f && endZ > 498f;
+            ok &= okCase;
+            GD.Print($"movement sync check: tiled box wall seam (x0={xStart:0.#####}) maxLatStep={maxLat:0.#####} endZ={endZ:0.##}: {(okCase ? "OK" : "FAIL")}");
+            b.QueueFree();
+        }
+
+        // 4. Grazing the back side of a two-sided mesh (BackfaceCollision=true): vertical wall at x=+25 with winding +X
+        // and horizontal seam face at y=150 (as on stacked box-shaped meshes); capsule rises along the -X back side
+        // at x=0. Grazing must not flip the outward normal (-X) to the inward FaceNormal (+X).
+        {
+            var at = new Vector3(0f, 500f, 21000f);
+            var sb = new StaticBody3D { Position = at };
+            var wall = OneSided(
+                (new Vector3(25f, 225f, 0f), Vector3.Right, 75f),
+                (new Vector3(25f, 375f, 0f), Vector3.Right, 75f),
+                (new Vector3(100f, 150f, 0f), Vector3.Up, 75f));
+            wall.BackfaceCollision = true;
+            sb.AddChild(new CollisionShape3D { Shape = wall });
+            root.AddChild(sb);
+            var (b, nx) = Bodies(1, 0)[0];
+            b.GlobalPosition = at + new Vector3(0f, 73.7f, 0f);
+            float y0 = b.GlobalPosition.Y;
+            for (int f = 0; f < 20; f++) nx.Move(new Vector3(0f, 7.5f, 0f));
+            float xUp = b.GlobalPosition.X - at.X, yUp = b.GlobalPosition.Y - y0;
+            for (int f = 0; f < 20; f++) nx.Move(new Vector3(4f, 0f, 0f));
+            float xPress = b.GlobalPosition.X - at.X;
+            bool okCase = Mathf.Abs(xUp) <= 0.002f && yUp >= 149f && Mathf.Abs(xPress) <= 0.01f;
+            ok &= okCase;
+            GD.Print($"movement sync check: two-sided back-face graze xUp={xUp:0.#####} yUp={yUp:0.##} xAfterPress={xPress:0.#####}: {(okCase ? "OK" : "FAIL")}");
+            b.QueueFree();
+        }
+
+        // 5. Falling straight down along stacked 150 cm box seams at x = -25.00000: must not trigger fake mid-air Hit.Down
+        // at horizontal seams and must reach the floor at y = 40 cleanly.
+        {
+            var at = new Vector3(0f, 500f, 22000f);
+            var sb = new StaticBody3D { Position = at };
+            sb.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(600, 80, 600) }, Position = new Vector3(0f, 0f, 0f) });
+            for (int seg = 0; seg < 3; seg++)
+                sb.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(150, 150, 300) }, Position = new Vector3(75f, seg * 150f + 75f, 0f) });
+            root.AddChild(sb);
+            var (b, nx) = Bodies(1, 0)[0];
+            b.GlobalPosition = at + new Vector3(-25f, 340f, 0f);
+            int midAirDown = 0;
+            for (int f = 0; f < 50; f++)
+            {
+                float yBefore = b.GlobalPosition.Y - at.Y;
+                var hit = nx.Move(new Vector3(0f, -7.5f, 0f));
+                if (yBefore > 50f && (hit & Movement.NxController.Hit.Down) != 0) midAirDown++;
+            }
+            float endY = b.GlobalPosition.Y - at.Y;
+            bool okCase = midAirDown == 0 && Mathf.Abs(endY - 40f) < 2f;
+            ok &= okCase;
+            GD.Print($"movement sync check: stacked box fall seam midAirDown={midAirDown} endY={endY:0.##}: {(okCase ? "OK" : "FAIL")}");
+            b.QueueFree();
+        }
+
+        // 6. Tight 50.0000 cm box+box corridor (stacked 50x150x600 boxes on both X=-25 and X=+25): up, down, forward,
+        // press right, press left must keep |x| < 0.01 throughout (never walk through either solid box wall).
+        {
+            var at = new Vector3(0f, 500f, 23500f);
+            var sb = new StaticBody3D { Position = at };
+            for (int seg = 0; seg < 3; seg++)
+            {
+                sb.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(50, 150, 600) }, Position = new Vector3(-50f, seg * 150f + 75f, 0f) });
+                sb.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(50, 150, 600) }, Position = new Vector3(50f, seg * 150f + 75f, 0f) });
+            }
+            root.AddChild(sb);
+            var (b, nx) = Bodies(1, 0)[0];
+            b.GlobalPosition = at + new Vector3(0f, 70f, 0f);
+            for (int f = 0; f < 20; f++) nx.Move(new Vector3(0f, 7.5f, 0f));
+            float xUp = b.GlobalPosition.X - at.X;
+            for (int f = 0; f < 20; f++) nx.Move(new Vector3(0f, -7.5f, 0f));
+            float xDown = b.GlobalPosition.X - at.X;
+            for (int f = 0; f < 20; f++) nx.Move(new Vector3(0f, 0f, 4f));
+            float xFwd = b.GlobalPosition.X - at.X;
+            for (int f = 0; f < 20; f++) nx.Move(new Vector3(4f, 0f, 0f));
+            float xR = b.GlobalPosition.X - at.X;
+            for (int f = 0; f < 20; f++) nx.Move(new Vector3(-4f, 0f, 0f));
+            float xL = b.GlobalPosition.X - at.X;
+            bool okCase = Mathf.Abs(xUp) < 0.01f && Mathf.Abs(xDown) < 0.01f && Mathf.Abs(xFwd) < 0.01f &&
+                          Mathf.Abs(xR) < 0.01f && Mathf.Abs(xL) < 0.01f;
+            ok &= okCase;
+            GD.Print($"movement sync check: 50 cm box+box corridor xUp={xUp:0.#####} xDown={xDown:0.#####} xFwd={xFwd:0.#####} xR={xR:0.#####} xL={xL:0.#####}: {(okCase ? "OK" : "FAIL")}");
+            b.QueueFree();
+        }
+
+        // 7. Proud-seam one-sided mesh walls (Wall 1 at X=+25 Z=0..150, Wall 2 proud inward at X=25-step Z=150..300):
+        // walking across the seam and pressing +X into Wall 2 must never let the grazing retry drive unshifted current
+        // into Wall 2 and walk through it.
+        float[] proudSteps = { 0.001f, 0.002f, 0.005f };
+        for (int si = 0; si < proudSteps.Length; si++)
+        {
+            float step = proudSteps[si];
+            var at = new Vector3(0f, 500f, 25000f + si * 1000f);
+            var sb = new StaticBody3D { Position = at };
+            sb.AddChild(new CollisionShape3D { Shape = OneSided(
+                (new Vector3(25f, 120f, 75f), Vector3.Left, 75f),
+                (new Vector3(25f - step, 120f, 225f), Vector3.Left, 75f)) });
+            root.AddChild(sb);
+            var (b, nx) = Bodies(1, 0)[0];
+            b.GlobalPosition = at + new Vector3(0f, 50f, 50f);
+            for (int f = 0; f < 40; f++) nx.Move(new Vector3(0f, 0f, 4f));
+            float xWalk = b.GlobalPosition.X - at.X;
+            for (int f = 0; f < 20; f++) nx.Move(new Vector3(4f, 0f, 0f));
+            float xPress = b.GlobalPosition.X - at.X;
+            bool okCase = xPress < 0.1f;
+            ok &= okCase;
+            GD.Print($"movement sync check: proud-seam one-sided wall (step={step:0.###}) xWalk={xWalk:0.#####} xPress={xPress:0.#####}: {(okCase ? "OK" : "FAIL")}");
+            b.QueueFree();
+        }
+
+        root.QueueFree();
+        return ok;
     }
 }

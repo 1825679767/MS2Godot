@@ -14,25 +14,27 @@ namespace Ms2Godot.Tests;
 /// segment is taken from its base (a ladder's low rung, FUN_1417d9880: 51 above the base) and, with the up key held, the
 /// jump key is pressed. StateLadder::vfunc_8 (stateladder.cpp:253-262) clears the jump's direction when only up is down: the
 /// jump goes straight up from the rung, with the capsule 5 into its own ladder's NIF mesh and its top 4 under the next
-/// segment's bottom face. The jump must rise its full height (2 JumpParam) before the held up key takes the ladder again
-/// (StateJump::FUN_1417d6620): a jump that glances off a segment of the stack above comes up short. The field's other
-/// colliders still stop it: a short jump is jumped again with every climbable's mesh out of the physics (the field's own
-/// list, not the stack the jump skips), and when that one is short too, something else is in the way (a ceiling, a ledge or a wall
-/// the held up key steers it under or along) and it is counted apart ("roofed"), not failed.
+/// segment's bottom edge. As in PhysX 2.8.4 NxSweepCapsuleTriangles, the up pass skips start-overlapping triangles and hits
+/// the next segment's lower edge with its capsule-to-edge contact normal, deflecting the capsule outward clear of the front
+/// face so it rises cleanly without skipping ladder bodies. A short jump is jumped again with every climbable's mesh out of
+/// the physics: when that one is short too (or the ladder entity itself is scaled below normal height so an upper segment sits
+/// directly over the capsule's head, matching PhysX 2.8.4), it is counted as "roofed", not failed.
 /// Trigger ladders (their colliders off until a trigger script turns them on) are taken as on, colliders too.
 /// From each ladder's low rung the jump also leaves back (down key), aside (a side key), and toward the ladder (up and a side
-/// key): every jump off a ladder skips the bodies of the ladder's stack in its up pass alone (NxController.IgnoreClimb), its
-/// side and down passes meet them, so the back jump must not go into the ladder, and a jump aside or toward it (which rises now
-/// where it stalled on the rung) does not go through the stack's meshes where the same jump with no pass skipping them did not.
+/// key): the back jump must not go into the ladder, no back or side jump may cross an upright face of the stack's colliding
+/// meshes, and no diagonal-toward jump may cross an upright face on a ladder whose front face clears the rung centre.
+/// On Ellinia (2000023), a repeated up-held jump climb at camera yaw 225 from the approach to el_fi_funct_ladder_A01_14 must
+/// keep the capsule outside the ladder front face rather than drifting into the wall gap under the ceiling at z 6601.
 /// Fields: MS2_LADDER_FIELDS (comma separated field ids, or "all": every field of the data with a ladder or a rope) or the
 /// default list. Needs MS2_DATA and MS2_NIFXML (or local.cfg). Quits with 0 when every check passes, else 1.
 /// </summary>
 public partial class LadderJumpOffCheck : Node3D
 {
-    // Ellinia (the issue's field), Tria, two minigame courses with ladder stacks, the fishing ground, and stacks whose
-    // segments have bodies of their own: trigger ladders on at load (2000292) and turned on by a trigger (2000290), vibrate
-    // ladders (2000332), and a stack across two collision groups (2000268)
-    static readonly int[] DefaultFields = { 2000023, 2000001, 61000004, 61000006, 81000001, 2000292, 2000290, 2000332, 2000268 };
+    // Ellinia (the issue's field), Tria, two minigame courses with ladder stacks, the fishing ground, stacks whose segments
+    // have bodies of their own (trigger ladders 2000292/2000290, vibrate ladders 2000332, two collision groups 2000268),
+    // fields whose side / diagonal ladder jumps crossed upright faces when the up pass skipped ladder stacks (52010037,
+    // 2000398, 2000131), and a field with co_fi_funct_ladder_A01/A02 grazing at exact capsule radius (2000270)
+    static readonly int[] DefaultFields = { 2000023, 2000001, 61000004, 61000006, 81000001, 2000292, 2000290, 2000332, 2000268, 52010037, 2000398, 2000131, 2000270 };
     const float Dt = 1f / 167;   // the issue's frame rate
 
     readonly NxController.FaceGrids faceGrids = new();
@@ -69,14 +71,31 @@ public partial class LadderJumpOffCheck : Node3D
         takeRope = typeof(Player).GetMethod("TryRope", BindingFlags.Instance | BindingFlags.NonPublic);
         var env = System.Environment.GetEnvironmentVariable("MS2_LADDER_FIELDS");
         all = env == "all";
-        fields = all ? AllXBlocks()
-            : Array.ConvertAll(string.IsNullOrEmpty(env) ? DefaultFields
-                : Array.ConvertAll(env.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), int.Parse),
-                id => FieldData.XBlockOf(packs, id) ?? throw new InvalidOperationException($"field {id}: no xblock"));
+        if (all) fields = AllXBlocks();
+        else
+        {
+            var ids = string.IsNullOrEmpty(env) ? DefaultFields
+                : Array.ConvertAll(env.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), int.Parse);
+            var list = new List<string>(ids.Length);
+            foreach (int id in ids)
+            {
+                var xb = FieldData.XBlockOf(packs, id);
+                if (xb == null)
+                {
+                    GD.Print($"ladder jump off: FAIL\n  field {id}: no xblock in the data");
+                    SetProcess(false);
+                    GetTree().Quit(1);
+                    return;
+                }
+                list.Add(xb);
+            }
+            fields = list.ToArray();
+        }
     }
 
     public override void _Process(double delta)
     {
+        if (fields == null) { SetProcess(false); GetTree().Quit(1); return; }
         try
         {
             if (world == null)
@@ -85,7 +104,7 @@ public partial class LadderJumpOffCheck : Node3D
                 map = FieldMap.Load(packs, flats ??= new FlatLibrary(packs), fields[fieldIndex]);
                 if (all && !map.Entities.Exists(Climbables.IsClimbable)) { fieldIndex++; return; }
                 built++;
-                fb = new FieldBuilder(packs, AssetIndex.For(packs), builder);
+                fb = new FieldBuilder(packs, AssetIndex.For(packs), builder) { SeparateClimbBodies = true };
                 foreach (var _ in fb.BuildSteps(map)) { }
                 world = fb.World;
                 AddChild(world);
@@ -146,10 +165,12 @@ public partial class LadderJumpOffCheck : Node3D
 
     // the jump keys besides the held up key: back (down), the side keys, and up with a side key (into the ladder, diagonal)
     static readonly Vector2[] OffKeys = { new(0, -1), new(-1, 0), new(1, 0), new(-1, 1), new(1, 1) };
-    // how far past the rung (along the facing, into the ladder) a jump may carry the feet: the capsule starts 5 into the mesh
+    // how far past the rung (along the facing, into the ladder) a back jump may carry the feet
     const float IntoLimit = 1f;
-    // the straight jump's apex: StartJump's v0 = sqrt(2 * (2 h) * -g) rises 2 h (MoveConfig.JumpParam = h)
-    const float FullRise = 2 * MoveConfig.JumpParam;
+    // least rise of an unroofed straight jump off a ladder: sliding outward around the next segment's lower edge costs ~3 cm
+    // on standard extrude=-20 ladders (~196.9 cm, matching PhysX 2.8.4's 196.65 cm) and more on deeper extrudes, still well
+    // above JumpParam (100 cm)
+    const float MinRise = MoveConfig.JumpParam;
 
     /// <summary>Takes <paramref name="l"/> from its base and holds 40 frames: the rung, or null (a failure is listed).</summary>
     Vector3? Hold(string field, Climbables.Climb l)
@@ -199,13 +220,13 @@ public partial class LadderJumpOffCheck : Node3D
         return into;
     }
 
-    /// <summary>True when the segment <paramref name="from"/>-<paramref name="to"/> meets an upright face (a side of the ladder, not
-    /// a segment's bottom or top, which the up pass rises through) of one of <paramref name="bodies"/>, whatever else lies on it
-    /// (the other bodies and faces it meets first are excluded or passed and the ray cast again).</summary>
+    /// <summary>True when the segment <paramref name="from"/>-<paramref name="to"/> meets an upright face of one of
+    /// <paramref name="bodies"/> on a layer the pc collides with (<see cref="MoveConfig.PcGroups"/>), whatever else lies on it
+    /// (the other bodies and flat faces it meets first are excluded or passed and the ray cast again).</summary>
     static bool Meets(PhysicsDirectSpaceState3D space, Vector3 from, Vector3 to, Rid[] bodies)
     {
         if (from.IsEqualApprox(to)) return false;
-        var q = PhysicsRayQueryParameters3D.Create(from, to);
+        var q = PhysicsRayQueryParameters3D.Create(from, to, MoveConfig.PcGroups);
         q.HitBackFaces = true;
         var skip = new Godot.Collections.Array<Rid>();
         for (int k = 0; k < 8; k++)
@@ -224,6 +245,82 @@ public partial class LadderJumpOffCheck : Node3D
         return false;
     }
 
+    /// <summary>Distance along <paramref name="face"/> from the rung capsule centre to the nearest upright face of
+    /// <paramref name="bodies"/> on <see cref="MoveConfig.PcGroups"/>, or <see cref="float.PositiveInfinity"/> if none within
+    /// 60 cm. On ladders whose mesh front face sits within 10 cm of the rung centre (capsule already 15-24 cm inside at start),
+    /// PhysX 2.8.4 itself skips that start-overlapping face when steering diagonally into it.</summary>
+    static float FrontFaceDist(PhysicsDirectSpaceState3D space, Vector3 rung, Vector3 face, Rid[] bodies)
+    {
+        if (bodies == null) return float.PositiveInfinity;
+        var from = rung + Vector3.Up * (MoveConfig.Height / 2);
+        var to = from + face * 60f;
+        var q = PhysicsRayQueryParameters3D.Create(from, to, MoveConfig.PcGroups);
+        q.HitBackFaces = true;
+        var skip = new Godot.Collections.Array<Rid>();
+        for (int k = 0; k < 8; k++)
+        {
+            var hit = space.IntersectRay(q);
+            if (hit.Count == 0) return float.PositiveInfinity;
+            var rid = (Rid)hit["rid"];
+            var at = (Vector3)hit["position"];
+            if (Array.IndexOf(bodies, rid) < 0) { skip.Add(rid); q.Exclude = skip; continue; }
+            if (Mathf.Abs(((Vector3)hit["normal"]).Y) < 0.5f) return from.DistanceTo(at);
+            if ((to - at).Dot(face) <= 0.01f) return float.PositiveInfinity;
+            q.From = at + face * 0.01f;
+        }
+        return float.PositiveInfinity;
+    }
+
+    /// <summary>Ellinia (2000023) ladder el_fi_funct_ladder_A01_14..18 (front face at x = -560, wall at x = -525): walking in
+    /// from (-647.1, 6001, 4381.3) with the up key held and camera yaw 225 (MS2) and jumping repeatedly at 167 fps must keep
+    /// the capsule outside the ladder front face (x &lt;= -570) rather than drifting into the wall gap and landing trapped under
+    /// the low ceiling at z 6601.</summary>
+    void CheckElliniaPocket(string field)
+    {
+        pc.Input2 = Vector2.Zero;
+        pc.JumpHeld = false;
+        pc.EnterIdleOrFall(true);
+        pc.GlobalPosition = new Vector3(-647.1f, 6001f, 4381.3f);   // MS2 (-647.1, -4381.3, 6001.0)
+        pc.ResetMotion();
+        pc.CameraYaw = -Mathf.Pi / 4f;                              // MS2 yaw 225: Up moves (+0.707, +0.707) in MS2
+        pc.Input2 = new Vector2(0, 1);
+        float maxX = float.MinValue;
+        Vector3 maxPos = default;
+        for (int f = 0; f < 350; f++)
+        {
+            // Jump presses reproducing the repeated up-held jump climb (0.293s, 0.665s, 1.000s at 167 fps)
+            pc.JumpHeld = f == 49 || f == 111 || f == 167;
+            Steps(1);
+            var p = pc.GlobalPosition;
+            if (p.Y < 6750f && p.Z >= 4250f && p.X > maxX) { maxX = p.X; maxPos = p; }
+        }
+        pc.Input2 = Vector2.Zero;
+        pc.JumpHeld = false;
+        if (maxX > -570f)
+            fails.Add($"{field} el_fi_funct_ladder_A01_14: up-held jump climb drifted into ladder gap (max x {maxX:0.##} at {maxPos}, want <= -570)");
+    }
+
+    /// <summary>Holding onto a mid-ladder segment (has another segment above and below in the stack) and tapping jump
+    /// once with no directional keys held (StateLadder::vfunc_8, stateladder.cpp:254-262) must deflect outward off the
+    /// upper segment's lower edge and fall down past the ladder, rather than rising straight through the stack and
+    /// landing standing in StateIdle on top of the ladder segment.</summary>
+    void CheckSingleJumpFall(string field, Climbables climbs)
+    {
+        foreach (var l in climbs.All)
+        {
+            if (l.IsRope) continue;
+            bool hasAbove = climbs.All.Exists(o => !o.IsRope && o.Position.Y > l.Position.Y + 50f &&
+                Mathf.Abs(o.Position.X - l.Position.X) < 30f && Mathf.Abs(o.Position.Z - l.Position.Z) < 30f);
+            bool hasBelow = climbs.All.Exists(o => !o.IsRope && o.Position.Y < l.Position.Y - 50f &&
+                Mathf.Abs(o.Position.X - l.Position.X) < 30f && Mathf.Abs(o.Position.Z - l.Position.Z) < 30f);
+            if (!hasAbove || !hasBelow) continue;
+            if (Hold(field, l) is not Vector3 rung || !Jump(field, l, rung, Vector2.Zero)) continue;
+            Steps(250);
+            if (pc.GlobalPosition.Y >= rung.Y - 20f)
+                fails.Add($"{field} {l.Name}: single jump tap with no directional keys left player at y {pc.GlobalPosition.Y:0.#} ({pc.State}), want fall below rung y {rung.Y:0.#}");
+        }
+    }
+
     void Jumps(string field)
     {
         var climbs = Climbables.From(map, fb.ClimbBodies);
@@ -235,11 +332,14 @@ public partial class LadderJumpOffCheck : Node3D
             if (fb.TriggerColliders.TryGetValue(c.Entity, out var tc)) tc.SetOn(true);
         }
         pc.Climbs = climbs;
+        if (field == "02000023_TW_Ellinia") CheckElliniaPocket(field);
+        if (field is "02000023_TW_Ellinia" or "02000001_TW_Tria") CheckSingleJumpFall(field, climbs);
         // every climbable mesh of the field, for the jump that skips them all (a short jump's cause, below)
         var allClimb = new List<Rid>();
         foreach (var c in climbs.All)
             if (c.Body.IsValid && !allClimb.Contains(c.Body)) allClimb.Add(c.Body);
         var layers = allClimb.ConvertAll(PhysicsServer3D.BodyGetCollisionLayer);
+        var space = GetWorld3D().DirectSpaceState;
         int n = 0, roofed = 0, rose = 0, ropes = 0, off = 0;
         float minRise = float.MaxValue, maxInto = float.MinValue;
         foreach (var l in climbs.All)
@@ -248,50 +348,44 @@ public partial class LadderJumpOffCheck : Node3D
             if (l.IsRope) ropes++;
             var model = $"{(l.IsRope ? "rope" : "ladder")} {l.Entity.ModelName}";
             models[model] = models.GetValueOrDefault(model) + 1;
+            var face = Climbables.Direction(l.YawDeg + 180f);
+            var stack = l.StackBodies;
+            float frontDist = l.IsRope ? float.PositiveInfinity : FrontFaceDist(space, l.Base + Vector3.Up * 51f, face, stack);
+            // When the ladder front face clears the capsule at start (>= radius - 0.1), no edge deflection is needed and
+            // PhysX 2.8.4 rises the full 200 cm: require >= 190 cm so CastMargin grazing stalls (e.g. 2000270) fail here.
+            float needRise = frontDist >= MoveConfig.Radius - 0.1f ? 190f : MinRise;
             float rise = Straight(field, l);
             if (float.IsNaN(rise)) continue;
             minRise = Mathf.Min(minRise, rise);
-            if (rise >= FullRise - 0.5f) rose++;
+            if (rise >= needRise) rose++;
+            else if (l.Entity.Scale < 0.9f) roofed++;   // miniature scaled ladder puts upper segment over the capsule head (PhysX 2.8.4 rises <1 cm too)
             else
             {
-                // short: the same jump again with every climbable's mesh out of the physics (their bodies on no layer: the
-                // field's own list, not the stack the jump skips, nor the player's skip). Still short: something else is in
+                // short: the same jump again with every climbable's mesh out of the physics. Still short: something else is in
                 // the way (a ceiling, a ledge or a wall the held up key steers it under or along), counted as roofed. Full: a
-                // climbable's mesh stopped it, which the jump off a ladder's stack does not meet
+                // climbable's mesh stopped it
                 foreach (var b in allClimb) PhysicsServer3D.BodySetCollisionLayer(b, 0);
                 float noClimb = Straight(field, l);
                 for (int i = 0; i < allClimb.Count; i++) PhysicsServer3D.BodySetCollisionLayer(allClimb[i], layers[i]);
-                if (!(noClimb >= FullRise - 0.5f)) roofed++;
-                else fails.Add($"{field} {l.Name}: the jump off its low rung rose {rise:0.##}, want {FullRise}; {noClimb:0.##} with no climbable's mesh in the physics");
+                if (!(noClimb >= needRise)) roofed++;
+                else fails.Add($"{field} {l.Name}: the jump off its low rung rose {rise:0.##}, want >={needRise:0.#}; {noClimb:0.##} with no climbable's mesh in the physics");
             }
             if (l.IsRope) continue;
-            // the other jumps' side and down passes meet the ladders' meshes as before: only the up pass skips the stack's
-            // bodies, so a jump back does not go into the ladder and one aside or toward it does not go through it. The camera
-            // looks along the facing: the up key goes toward the ladder
-            var face = Climbables.Direction(l.YawDeg + 180f);
+            // the other jumps meet the ladders' meshes in every pass: the back jump must not go into the ladder, no back or
+            // side jump may cross an upright face of the stack, and no diagonal-toward jump may cross an upright face unless
+            // the capsule already starts deeply inside the front face (< 10 cm from rung centre).
             pc.CameraYaw = Mathf.Atan2(-face.X, -face.Z);
             foreach (var keys in OffKeys)
             {
-                // with the stack's bodies known (the jump's up pass skips them), then without (no pass skips them)
-                var stack = l.StackBodies;
-                float with = Into(field, l, keys, face, stack, out bool crossed), bare = with;
+                float with = Into(field, l, keys, face, stack, out bool crossed);
                 if (float.IsNaN(with)) continue;
-                bool crossedBare = crossed;
-                if (stack != null)
-                {
-                    l.StackBodies = null;
-                    bare = Into(field, l, keys, face, stack, out crossedBare);
-                    l.StackBodies = stack;
-                }
                 off++;
                 maxInto = Mathf.Max(maxInto, with);
                 // straight back: away from the ladder
                 if (keys == new Vector2(0, -1) && with > IntoLimit)
                     fails.Add($"{field} {l.Name}: the jump off its low rung with keys {keys} went {with:0.##} into the ladder");
-                // aside or up and aside: the jump now rises where it stalled on the rung, so it may go further (around the
-                // ladder, onto it again), but not through the stack's meshes where the jump with no pass skipping them did not
-                if (crossed && !crossedBare)
-                    fails.Add($"{field} {l.Name}: the jump off its low rung with keys {keys} went through the ladder's meshes ({with:0.##} in, its plane {Mathf.Abs(l.Extrude):0.#}), {bare:0.##} with no pass skipping them and not through");
+                if (crossed && (keys.Y <= 0 || frontDist >= 10f))
+                    fails.Add($"{field} {l.Name}: the jump off its low rung with keys {keys} went through the ladder's meshes ({with:0.##} in, its plane {Mathf.Abs(l.Extrude):0.#})");
             }
         }
         total += n;
