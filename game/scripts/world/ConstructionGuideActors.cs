@@ -171,8 +171,7 @@ public sealed class ConstructionGuideActors
         }
         if (!GodotObject.IsInstanceValid(e.Mark) || e.Actor.Root.GetWorld3D() is not { } world) return;
         var from = e.Actor.Root.GlobalPosition + Vector3.Down * CubeCraftState.ConstructionGuide.CenterMarkRayDrop;
-        if (markRay.Nearest(world.DirectSpaceState, from, from + Vector3.Down * Movement.MoveConfig.UnlimitedRay, default,
-                Movement.MoveConfig.DownRayGroups) is not { } hit) return;
+        if (markRay.NearestDown(world.DirectSpaceState, from, 0f, default, Movement.MoveConfig.DownRayGroups) is not { } hit) return;
         float z = CubeCraftState.ConstructionGuide.CenterMarkZ(from.Y - hit.Position.Y);
         if (z == e.MarkZ) return;
         e.MarkZ = z;

@@ -2741,7 +2741,14 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         TriggerCamera?.ClearNpcTarget();
     }
 
-    readonly RayQuery beautyRay = RayQuery.CastRay(0x201);
+    const uint BeautyRayGroups = 0x201;
+    readonly RayQuery beautyRay = RayQuery.CastRay(BeautyRayGroups);
+
+    /// <summary>BeautyShopScene.ComputePlayerPosition's ground cast: 100,000 straight down from <paramref name="from"/> (MS2
+    /// axes) on groups 0x201, the body <paramref name="self"/> left out; the hit in MS2 axes, null on none. Split as
+    /// RayQuery.NearestDown does, so a mesh floor up to 1 below the point (the NPC's Z) is hit as the client's CastRay hits it.</summary>
+    static System.Numerics.Vector3? BeautyGround(RayQuery ray, PhysicsDirectSpaceState3D space, System.Numerics.Vector3 from, Rid self) =>
+        ray.NearestDown(space, new Vector3(from.X, from.Z, -from.Y), 100000f, self, BeautyRayGroups) is { } h ? ToMs2(h.Position) : null;
 
     World.CameraSetting? beautyHomeSaved;
 
@@ -2778,12 +2785,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         var camPosMs2 = new System.Numerics.Vector3(cur.Position.X, cur.Position.Y, cur.Position.Z);
         var space = GetWorld3D()?.DirectSpaceState;
         System.Numerics.Vector3? moved = space == null ? null : Ms2.Ui.Hud.BeautyShopScene.ComputePlayerPosition(
-            playerMs2, camPosMs2, portalPos, npcPos, from =>
-            {
-                var gFrom = new Vector3(from.X, from.Z, -from.Y);
-                var hit = RayQuery.CastPosition(space, beautyRay.Set(gFrom, gFrom + new Vector3(0, -100000f, 0), player.GetRid()));
-                return hit is { } h ? ToMs2(h) : null;
-            });
+            playerMs2, camPosMs2, portalPos, npcPos, from => BeautyGround(beautyRay, space, from, player.GetRid()));
         if (moved is { } dst)
         {
             player.GlobalPosition = new Vector3(dst.X, dst.Z, -dst.Y);

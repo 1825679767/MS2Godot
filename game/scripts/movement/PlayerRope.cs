@@ -145,7 +145,7 @@ public partial class Player
         float step = 0;
         if (!rope.Usable)
         {
-            if (Ray(pos, Vector3.Down, MoveConfig.UnlimitedRay, GroundGroups) != null) rsub = RopeSub.Drop;
+            if (RayDown(pos, 0f, GroundGroups) != null) rsub = RopeSub.Drop;
             return 0;
         }
         if (rsub is RopeSub.Up or RopeSub.Down && ropeStepT >= 0)

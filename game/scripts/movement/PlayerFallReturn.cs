@@ -580,7 +580,7 @@ public partial class Player
     int GroundFallReturnEntity()
     {
         var from = GlobalPosition;
-        return rayQ.Nearest(GetWorld3D().DirectSpaceState, from, from + Vector3.Down * MoveConfig.UnlimitedRay, GetRid(), GroundGroups) is { } hit
+        return rayQ.NearestDown(GetWorld3D().DirectSpaceState, from, 0f, GetRid(), GroundGroups) is { } hit
             ? ColliderTags.Of(GodotObject.InstanceFromId(hit.ColliderId), hit.Shape).FallReturn : -1;
     }
 

@@ -77,10 +77,9 @@ public sealed partial class LiveSession
         var world = player.GetWorld3D();
         if (world == null) return false;
         var o = Ms2.Ui.FishingState.FloatProbeOrigin(pos, dir, player.GlobalPosition.Y);
-        var q = floatProbeRay.Query;
-        q.From = new Vector3(o.X, o.Z, -o.Y);
-        q.To = q.From + new Vector3(0f, -100000f, 0f);   // m_maxDist 0: no limit
-        if (!RayQuery.Cast(world.DirectSpaceState, q, out var hit, out _))
+        // m_maxDist 0: no limit; NearestDown also hits a face near the origin, as the client's CastRay does
+        if (floatProbeRay.NearestDown(world.DirectSpaceState, new Vector3(o.X, o.Z, -o.Y), 100000f, default,
+                Ms2.Ui.FishingState.FloatProbeGroups) is not { } hit)
             return Fishing.FloatProbeAllows(pos, false, false, 0, default, out place);
         // the hit's entity (a shape with no entity has no tag ground) and its PropCollisionGroup (0xada5c5d2)
         var collider = GodotObject.InstanceFromId(hit.ColliderId);

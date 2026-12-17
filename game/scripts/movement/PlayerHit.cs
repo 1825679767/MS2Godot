@@ -271,7 +271,7 @@ public partial class Player : IHitBody, IPushBody
     public bool GroundBelow(System.Numerics.Vector3 from, float len, out float hitZ)
     {
         hitZ = 0f;
-        if (Ray(ToGodot(from), Vector3.Down, len == 0f ? MoveConfig.UnlimitedRay : len, GroundGroups) is not var (p, _)) return false;
+        if (RayDown(ToGodot(from), len, GroundGroups) is not var (p, _)) return false;
         hitZ = p.Y;
         return true;
     }

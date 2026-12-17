@@ -1088,7 +1088,7 @@ public partial class Player : CharacterBody3D
     void ProbeGround()
     {
         if (Grounded) { GroundDistance = 0; return; }
-        GroundDistance = Ray(GlobalPosition, Vector3.Down, MoveConfig.UnlimitedRay, GroundGroups) is var (p, _) ? GlobalPosition.Y - p.Y : float.MaxValue;
+        GroundDistance = RayDown(GlobalPosition, 0f, GroundGroups) is var (p, _) ? GlobalPosition.Y - p.Y : float.MaxValue;
     }
 
     /// <summary>
@@ -1540,7 +1540,7 @@ public partial class Player : CharacterBody3D
             StartJump(d, d != Vector3.Zero, 0x21);
             return;
         }
-        if (LadderOff && Ray(GlobalPosition, Vector3.Down, MoveConfig.UnlimitedRay, GroundGroups) != null) { Enter(MoveState.Fall); return; }
+        if (LadderOff && RayDown(GlobalPosition, 0f, GroundGroups) != null) { Enter(MoveState.Fall); return; }
         var pos = GlobalPosition;
         switch (lsub)
         {
@@ -1640,7 +1640,7 @@ public partial class Player : CharacterBody3D
                 // physxhelper.cpp:475-489). On a hit: the landing when this step reaches the hit, lifted to 1 above it only
                 // if the feet are already below; else a fall once the step passes the ladder's base. No hit: the landing
                 // only when the feet are at the base (IsNearlyEqual, 1e-6), and the climb goes on otherwise.
-                if (Ray(pos, Vector3.Down, MoveConfig.UnlimitedRay, GroundGroups) is var (hit, _))
+                if (RayDown(pos, 0f, GroundGroups) is var (hit, _))
                 {
                     if (pos.Y - move <= hit.Y)
                     {
@@ -1665,7 +1665,8 @@ public partial class Player : CharacterBody3D
     }
 
     // StateLadder::FUN_1417d99e0 (stateladder.cpp:580-597) casts on m_groups 0x201: groups 0 and 9
-    readonly RayQuery topRay = RayQuery.CastRay(0x201);
+    const uint TopGroups = 0x201;
+    readonly RayQuery topRay = RayQuery.CastRay(TopGroups);
     const uint CapsuleOverlapGroups = 0x389;
 
     /// <summary>What the top of the last segment does with the up key held (StateLadder::UpdateClimb, stateladder.cpp:389-423).</summary>
@@ -1694,7 +1695,7 @@ public partial class Player : CharacterBody3D
     Vector3? TopPoint(Vector3 feet)
     {
         var from = feet + Forward * MoveConfig.LadderTopProbe + new Vector3(0, 500, 0);
-        return RayQuery.CastPosition(GetWorld3D().DirectSpaceState, topRay.Set(from, from + new Vector3(0, -MoveConfig.UnlimitedRay, 0), GetRid()));
+        return topRay.NearestDown(GetWorld3D().DirectSpaceState, from, 0f, GetRid(), TopGroups)?.Position;
     }
 
     bool Overlaps(Vector3 feet)

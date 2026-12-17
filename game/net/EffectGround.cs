@@ -30,16 +30,18 @@ static class EffectGround
         var world = host.GetWorld3D();
         if (world == null) return false;
         var from = root + Vector3.Up * EffectOnGround.RayUp;
-        var to = from + Vector3.Down * MoveConfig.UnlimitedRay;
         Vector3 at; ulong id;
+        // unlimited, in RayQuery.CastDownSplit's stages: one ray of 1,000,000 misses a mesh face 50 to 60 above the root
         if (CastIn(host, world) is { } cast)
         {
-            if (!Nearest(cast, from, to, out at, out id)) return false;
+            var c = new NodeCast(cast);
+            if (!RayQuery.CastDownSplit(ref c, from, MoveConfig.UnlimitedRay, out var hit)) return false;
+            at = hit.Position; id = hit.ColliderId;
         }
         else
         {
             ray ??= RayQuery.CastRay(MoveConfig.DownRayGroups);
-            if (ray.Nearest(world.DirectSpaceState, from, to, default, MoveConfig.DownRayGroups) is not { } hit) return false;
+            if (ray.NearestDown(world.DirectSpaceState, from, 0f, default, MoveConfig.DownRayGroups) is not { } hit) return false;
             at = hit.Position; id = hit.ColliderId;
         }
         ground = at + Vector3.Up * EffectOnGround.Lift(ColliderGroups.Of(id));
@@ -80,6 +82,20 @@ static class EffectGround
         return null;
     }
     static readonly StringName PendingFor = "ms2_ground_world";
+
+    /// <summary>A <see cref="RayQuery.CastDownSplit"/> stage on the world's cast (<see cref="Nearest"/>).</summary>
+    readonly struct NodeCast : RayQuery.ISegmentCast
+    {
+        readonly RayCast3D cast;
+        public NodeCast(RayCast3D cast) => this.cast = cast;
+
+        public bool Cast(Vector3 from, Vector3 to, out RayQuery.Hit hit)
+        {
+            if (Nearest(cast, from, to, out var at, out ulong id)) { hit = new RayQuery.Hit(at, default, id, 0); return true; }
+            hit = default;
+            return false;
+        }
+    }
 
     /// <summary><see cref="RayQuery.Nearest"/> on the cast: the nearest hit on a collider whose group is in the down
     /// ray's groups, a hit of another group excluded and the ray cast again, up to 16 times.</summary>
