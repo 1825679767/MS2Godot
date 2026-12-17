@@ -1311,8 +1311,8 @@ public partial class Player : CharacterBody3D
     /// A marker with a point velocity under the body is rebuilt there first (:1804-1805, CBreakableObject::UpdateTimeScale,
     /// breakableobject.cpp:645-653): its box made again at m_ptPos once per game time. Update already put the box there
     /// (setGlobalPosition, breakableobject.cpp:435-444), as FieldBreakables moves this one at once, so the rebuild moves nothing.
-    /// STILL-OPEN: the rebuild also turns the box to the marker's present rotation z (rotZ, :690), which setGlobalPosition
-    /// leaves; a moving marker that also turns keeps its old box turn here while stood on.
+    /// The rebuild also turns the box to the marker's present rotation z (rotZ, :690), but a moving marker turns only by 180
+    /// degrees about z (move mode 2's way back, :411, :419), which leaves a box centred on its pose as it was: nothing to port.
     /// </summary>
     Vector3 Carry(ref bool pushed)
     {
