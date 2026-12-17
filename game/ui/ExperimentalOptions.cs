@@ -153,6 +153,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "anisotropic" => Settings.AnisotropicLevel,
         "screen_aa" => Settings.ScreenAaMode,
         "view_distance" => Settings.ViewDistance,
+        "tooltip_delay" => Settings.TooltipDelay,
         _ => throw new ArgumentException("no experimental int option " + key),
     };
 
@@ -321,6 +322,10 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 Settings.ViewDistance = value;
                 Field.Active?.ApplyViewDistance();
                 break;
+            case "tooltip_delay":
+                Settings.TooltipDelay = value;
+                Ms2.Ui.TooltipDelay.Mode = Settings.TooltipDelay;
+                break;
         }
     }
 
@@ -447,6 +452,15 @@ public sealed class ExperimentalOptions : IExperimentalStore
             return Settings.SourceOfUiScrollSpeed() switch
             {
                 Settings.Source.Environment => "Set by the environment (MS2_UI_SCROLL_SPEED).",
+                Settings.Source.LocalCfg => "Set in local.cfg.",
+                _ => null,
+            };
+        }
+        if (key == "tooltip_delay")
+        {
+            return Settings.SourceOfTooltipDelay() switch
+            {
+                Settings.Source.Environment => "Set by the environment (MS2_TOOLTIP_DELAY).",
                 Settings.Source.LocalCfg => "Set in local.cfg.",
                 _ => null,
             };

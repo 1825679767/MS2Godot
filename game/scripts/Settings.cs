@@ -837,6 +837,38 @@ public static class Settings
         return SourceOfCfgFlag("ui", "system_cursor");
     }
 
+    /// <summary>
+    /// The tooltip delay option (<see cref="Ms2.Ui.TooltipDelay"/>): 0 Classic (default, the original client's: labels
+    /// after 300 ms, items at once), 1 Instant, 2 Smooth (100 ms, then at once from slot to slot). <c>MS2_TOOLTIP_DELAY</c>,
+    /// or <c>[ui] tooltip_delay</c> in <c>res://local.cfg</c> or <c>user://settings.cfg</c>, as 0..2 or classic, instant,
+    /// smooth.
+    /// </summary>
+    public static int TooltipDelay
+    {
+        get => tooltipDelay ??= Text("MS2_TOOLTIP_DELAY", "ui", "tooltip_delay") is { Length: > 0 } v ? ParseTooltipDelay(v) : Ms2.Ui.TooltipDelay.Classic;
+        set => tooltipDelay = value is >= Ms2.Ui.TooltipDelay.Classic and <= Ms2.Ui.TooltipDelay.Smooth ? value : Ms2.Ui.TooltipDelay.Classic;
+    }
+    static int? tooltipDelay;
+
+    static int ParseTooltipDelay(string v)
+    {
+        int mode = v.ToLowerInvariant() switch
+        {
+            "0" or "classic" => Ms2.Ui.TooltipDelay.Classic,
+            "1" or "instant" => Ms2.Ui.TooltipDelay.Instant,
+            "2" or "smooth" => Ms2.Ui.TooltipDelay.Smooth,
+            _ => -1,
+        };
+        return mode >= 0 ? mode : Unknown("ui", "tooltip_delay", v, "classic, instant or smooth", "classic", Ms2.Ui.TooltipDelay.Classic);
+    }
+
+    /// <summary>Where <see cref="TooltipDelay"/> comes from: MS2_TOOLTIP_DELAY env, res://local.cfg [ui], or player.</summary>
+    public static Source SourceOfTooltipDelay()
+    {
+        if (!string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("MS2_TOOLTIP_DELAY"))) return Source.Environment;
+        return SourceOfCfgFlag("ui", "tooltip_delay");
+    }
+
     /// <summary>Where <see cref="RememberUtilityPanels"/> comes from: MS2_REMEMBER_UTILITY_PANELS env, res://local.cfg [ui], or player.</summary>
     public static Source SourceOfRememberUtilityPanels()
     {
@@ -1462,6 +1494,7 @@ public static class Settings
     public static string SectionOfKey(string key) => key switch
     {
         "camera_fov" or "camera_zoom_max" or "camera_smooth_collision" or "camera_smooth_follow" or "camera_zoom_no_stop" or "hud_max_aspect" => "game",
+        "tooltip_delay" => "ui",
         _ => "render",
     };
 
@@ -1640,6 +1673,7 @@ public static class Settings
         talkFast = null;
         talkSingleClick = null;
         systemCursor = null;
+        tooltipDelay = null;
         tts = null;
         ttsNotices = null;
         ttsChat = null;
@@ -1688,6 +1722,7 @@ public static class Settings
         Ui.UiScale.SetExtraScale(UiScale);
         Ui.UiScale.SetHudMaxAspect(HudMaxAspect);
         Ui.MouseCursorLayer.Instance?.ApplySystemCursor();
+        Ms2.Ui.TooltipDelay.Mode = TooltipDelay;
         Field.Active?.ApplyExperimentalCamera();
         Net.CameraShakes.SyncOption();
         World.VoidFallFadeLayer.Current?.ApplyOption();

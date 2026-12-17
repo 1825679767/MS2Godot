@@ -21,6 +21,8 @@ public sealed class TooltipController : UiController, ITooltipMovie
 
     AsObject root;                                  // m_90 (ASUIComponent of the root)
     readonly List<object> open = new();             // m_a0: the ids of the tooltips shown
+    double lastCloseMs = double.NegativeInfinity;   // the movie clock when the last tooltip closed (TooltipDelay.Smooth)
+    readonly Dictionary<AsDisplayObject, int> held = new();   // tooltips the delay option keeps hidden: their show timer
 
     /// <summary>The ids of the tooltips shown, oldest first.</summary>
     public IReadOnlyList<object> Open => open;
@@ -70,13 +72,48 @@ public sealed class TooltipController : UiController, ITooltipMovie
     /// <summary>CreateTooltip @0x1422f1150: the id joins the list if new, then the root's createTooltip.</summary>
     void CreateTooltip(object id, object data, object rect)
     {
+        var rt = Host.Player.RT;
+        bool another = open.Count > (Find(id) >= 0 ? 1 : 0);
+        double? wait = TooltipDelay.Wait(TooltipDelay.Mode, another ? 0 : rt.TimerMs - lastCloseMs);
+        // a text or world map tooltip hides itself for data.onDelay (setTimeout; 1 ms at least, a 0 would mean 300 to
+        // the sender's TooltipManager); every other kind ignores it
+        if (wait is { } w && !(Host.Get(data, "onDelay") is null or Undefined)) Host.Set(data, "onDelay", Math.Max(1, w));
         if (Find(id) < 0) open.Add(id);
         // the root makes the class data.tooltip names (getDefinitionByName); it takes the client's private method names first
         if (Host.Get(data, "tooltip") is string cls && cls.Length > 0 && Host.Player.RT.GetClass(cls) is { } c) ScaleformPrivateNames.Share(c);
         int before = (root as AsContainer)?.numChildren ?? 0;
         Host.Invoke(root, "createTooltip", id, data, rect);
         // the root adds the new tooltip as its last child (addChild, then the placement)
-        if (root is AsContainer r && r.numChildren > before) Place(r.getChildAt(r.numChildren - 1), rect);
+        if (root is AsContainer r && r.numChildren > before)
+        {
+            var tip = r.getChildAt(r.numChildren - 1);
+            Place(tip, rect);
+            if (wait is { } ms) Delay(tip, ms);
+        }
+    }
+
+    /// <summary>The tooltip delay option on a new tooltip (<see cref="TooltipDelay"/>): no wait shows one the movie hid for
+    /// its onDelay at once; a wait hides one the movie showed at once until a movie timer <paramref name="ms"/> later
+    /// (one hidden by the movie already waits <paramref name="ms"/> on its own timer).</summary>
+    void Delay(AsDisplayObject tip, double ms)
+    {
+        if (ms <= 0) { if (!tip.visible) tip.visible = true; return; }
+        if (!tip.visible) return;
+        tip.visible = false;
+        var rt = Host.Player.RT;
+        held[tip] = rt.AddTimeout(new AsPlainFunction(rt, new NativeMethod("tooltipDelay", (_, _) =>
+        {
+            held.Remove(tip);
+            tip.visible = true;
+            return null;
+        })), (uint)ms, Array.Empty<object>(), false);
+    }
+
+    /// <summary>A tooltip closes: its delay timer stops, and the movie clock is kept for <see cref="TooltipDelay.Smooth"/>.</summary>
+    void Closed(object id)
+    {
+        lastCloseMs = Host.Player.RT.TimerMs;
+        if (held.Count > 0 && TooltipById(id) is { } tip && held.Remove(tip, out int timer)) Host.Player.RT.ClearTimeout(timer);
     }
 
     /// <summary>The shown tooltip of <paramref name="id"/> (as the root's private getTooltipByID: the root's child whose
@@ -127,7 +164,9 @@ public sealed class TooltipController : UiController, ITooltipMovie
     {
         int i = Find(id);
         if (i >= 0) open.RemoveAt(i);
-        if (root != null) Host.Invoke(root, "destroyTooltip", id);
+        if (root == null) return;
+        Closed(id);
+        Host.Invoke(root, "destroyTooltip", id);
     }
 
     /// <summary>DestroyTooltips @0x1422f1020: every shown tooltip is destroyed.</summary>
@@ -135,7 +174,11 @@ public sealed class TooltipController : UiController, ITooltipMovie
     {
         if (open.Count == 0) return false;
         foreach (var id in open)
-            if (root != null) Host.Invoke(root, "destroyTooltip", id);
+            if (root != null)
+            {
+                Closed(id);
+                Host.Invoke(root, "destroyTooltip", id);
+            }
         open.Clear();
         return true;
     }

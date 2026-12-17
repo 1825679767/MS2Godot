@@ -1,0 +1,113 @@
+using Ms2.Avm2;
+using Ms2.Avm2.Flash;
+using NUnit.Framework;
+
+namespace Ms2.Ui.Tests;
+
+/// <summary>The tooltip delay option (<see cref="TooltipDelay"/>, applied by <see cref="TooltipController"/>): Classic keeps
+/// the movie's own delays (labels 300 ms, items at once), Instant shows every tooltip at once, Smooth waits 100 ms for the
+/// first and shows the next at once while the pointer moves on within 250 ms of the last one closing.</summary>
+[NonParallelizable]
+[DataFixture]
+public class TooltipDelayTests
+{
+    [TearDown]
+    public void Drop()
+    {
+        TooltipDelay.Mode = TooltipDelay.Classic;
+        UiHost.Tooltips = null;
+    }
+
+    [Test]
+    public void EachModesWait()
+    {
+        Assert.That(TooltipDelay.Wait(TooltipDelay.Classic, double.PositiveInfinity), Is.Null, "classic: the movie's own");
+        Assert.That(TooltipDelay.Wait(TooltipDelay.Classic, 10), Is.Null);
+        Assert.That(TooltipDelay.Wait(TooltipDelay.Instant, double.PositiveInfinity), Is.EqualTo(0));
+        Assert.That(TooltipDelay.Wait(TooltipDelay.Smooth, double.PositiveInfinity), Is.EqualTo(100), "smooth: the first");
+        Assert.That(TooltipDelay.Wait(TooltipDelay.Smooth, 0), Is.EqualTo(0), "smooth: closed this moment");
+        Assert.That(TooltipDelay.Wait(TooltipDelay.Smooth, 250), Is.EqualTo(0), "smooth: within the grace");
+        Assert.That(TooltipDelay.Wait(TooltipDelay.Smooth, 251), Is.EqualTo(100), "smooth: past the grace");
+    }
+
+    static Dictionary<string, object> Rect(double x, double y) => new() { ["x"] = x, ["y"] = y, ["width"] = 40.0, ["height"] = 20.0 };
+    static Dictionary<string, object> Label(string text) => new(AsTooltip.Text(text));
+
+    static bool Shown(TooltipPlacementTests.Movie m, int id)
+    {
+        var t = m.C.TooltipById(id);
+        Assert.That(t, Is.Not.Null, "tooltip " + id);
+        return t.visible;
+    }
+
+    static void Destroy(TooltipPlacementTests.Movie m, int id) => m.C.Call("destroyTooltip", new object[] { id });
+
+    [GameData]
+    [DataCase("MS2_DATA")]
+    [DataCase("MS2_GMS2_DATA")]
+    public void ClassicKeepsTheMoviesDelays(string env)
+    {
+        // TooltipLabel.setData: hidden, then shown after onDelay (300); an item tooltip has no delay and is drawn at create
+        var m = TooltipPlacementTests.Movie.Open(720);
+        m.Create(1, Label("Hello"), Rect(600, 300));
+        Assert.That(Shown(m, 1), Is.False, "a label: hidden at create");
+        m.P.AdvanceTime(250);
+        Assert.That(Shown(m, 1), Is.False, "a label: hidden at 250 ms");
+        m.P.AdvanceTime(60);
+        Assert.That(Shown(m, 1), Is.True, "a label: shown after 300 ms");
+        Destroy(m, 1);
+        m.Create(2, TooltipPlacementTests.ItemData(), Rect(600, 300));
+        Assert.That(Shown(m, 2), Is.True, "an item: shown at create, no frame needed");
+        Assert.That(m.Bounds(2).H, Is.GreaterThan(100), "an item: drawn at create");
+        Assert.That(m.Errors, Is.Empty, string.Join("; ", m.Errors));
+    }
+
+    [GameData]
+    [DataCase("MS2_DATA")]
+    [DataCase("MS2_GMS2_DATA")]
+    public void InstantShowsEveryTooltipAtOnce(string env)
+    {
+        TooltipDelay.Mode = TooltipDelay.Instant;
+        var m = TooltipPlacementTests.Movie.Open(720);
+        m.Create(1, Label("Hello"), Rect(600, 300));
+        Assert.That(Shown(m, 1), Is.True, "a label: shown at create");
+        m.P.AdvanceTime(500);
+        Assert.That(Shown(m, 1), Is.True, "a label: still shown");
+        m.Create(2, TooltipPlacementTests.ItemData(), Rect(600, 300));
+        Assert.That(Shown(m, 2), Is.True, "an item: shown at create");
+        Assert.That(m.Errors, Is.Empty, string.Join("; ", m.Errors));
+    }
+
+    [GameData]
+    [DataCase("MS2_DATA")]
+    [DataCase("MS2_GMS2_DATA")]
+    public void SmoothWaitsForTheFirstAndShowsTheNextAtOnce(string env)
+    {
+        TooltipDelay.Mode = TooltipDelay.Smooth;
+        var m = TooltipPlacementTests.Movie.Open(720);
+        var item = TooltipPlacementTests.ItemData();
+        m.Create(1, item, Rect(600, 300));
+        Assert.That(Shown(m, 1), Is.False, "the first item: hidden at create");
+        m.P.AdvanceTime(60);
+        Assert.That(Shown(m, 1), Is.False, "the first item: hidden at 60 ms");
+        m.P.AdvanceTime(50);
+        Assert.That(Shown(m, 1), Is.True, "the first item: shown after 100 ms");
+        Destroy(m, 1);
+        m.P.AdvanceTime(200);
+        m.Create(2, item, Rect(640, 300));
+        Assert.That(Shown(m, 2), Is.True, "the next slot within 250 ms: shown at create");
+        Destroy(m, 2);
+        m.P.AdvanceTime(400);
+        m.Create(3, Label("Hello"), Rect(600, 300));
+        Assert.That(Shown(m, 3), Is.False, "a label past the grace: hidden at create");
+        m.P.AdvanceTime(110);
+        Assert.That(Shown(m, 3), Is.True, "a label: shown after 100 ms, not the movie's 300");
+        Destroy(m, 3);
+        m.P.AdvanceTime(100);
+        m.Create(4, Label("Hello"), Rect(640, 300));
+        Assert.That(Shown(m, 4), Is.True, "a label within the grace: shown at create");
+        m.Create(5, item, Rect(700, 300));
+        Destroy(m, 5);
+        Assert.That(m.Errors, Is.Empty, string.Join("; ", m.Errors));
+    }
+}
