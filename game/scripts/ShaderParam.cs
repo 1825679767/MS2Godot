@@ -58,7 +58,7 @@ static class ShaderParam
         FresnelBoost = "fresnel_boost",
         FresnelExponent = "fresnel_exponent",
         GlossTex = "gloss_tex",
-        GlowTex = "glow_tex", GlowUv2 = "glow_uv2", GlowScale = "glow_scale",
+        GlowTex = "glow_tex", GlowUv2 = "glow_uv2", GlowUvCustom = "glow_uv_custom", GlowScale = "glow_scale",
         HairTex = "hair_tex",
         HasCtrl = "has_ctrl",
         HasDark = "has_dark",
