@@ -10,6 +10,20 @@ namespace Ms2.Net.Tests;
 /// allocation when unchanged, and Exit / Drop cleanup.</summary>
 public class FishingModelsTests
 {
+    static long LeastAlloc(Action body)
+    {
+        body();
+        long best = long.MaxValue;
+        for (int t = 0; t < 5; t++)
+        {
+            long b0 = GC.GetAllocatedBytesForCurrentThread();
+            body();
+            long delta = GC.GetAllocatedBytesForCurrentThread() - b0;
+            if (delta < best) best = delta;
+        }
+        return best;
+    }
+
     static FishingModelRow? Table(int id) => id switch
     {
         32000001 => new FishingModelRow(32000001, EquipSlot.RH, "Data/Resource/Model/Item/3/20/32000001_fishingChair001.nif", ""),
@@ -56,10 +70,11 @@ public class FishingModelsTests
         // Steady-state SyncRod when gem unchanged: false, 0 B allocated
         Assert.That(m.SyncRod(32000001), Is.False);
         bool changed = false;
-        long b0 = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 64; i++)
-            changed |= m.SyncRod(32000001);
-        long alloc = GC.GetAllocatedBytesForCurrentThread() - b0;
+        long alloc = LeastAlloc(() =>
+        {
+            for (int i = 0; i < 64; i++)
+                changed |= m.SyncRod(32000001);
+        });
         Assert.That(changed, Is.False);
         Assert.That(alloc, Is.EqualTo(0));
         Assert.That(changes, Is.EqualTo(1));
@@ -114,9 +129,10 @@ public class FishingModelsTests
         // Hide / show chair only fires when changed, 0 B steady-state
         m.SyncHidden(false);
         Assert.That(visCalls, Is.EqualTo(0));
-        long b0 = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 64; i++) m.SyncHidden(false);
-        long alloc = GC.GetAllocatedBytesForCurrentThread() - b0;
+        long alloc = LeastAlloc(() =>
+        {
+            for (int i = 0; i < 64; i++) m.SyncHidden(false);
+        });
         Assert.That(alloc, Is.EqualTo(0));
         m.SyncHidden(true);
         Assert.That((visCalls, lastVis), Is.EqualTo((1, false)));

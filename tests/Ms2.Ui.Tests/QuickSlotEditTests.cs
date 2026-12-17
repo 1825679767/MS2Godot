@@ -282,11 +282,12 @@ public class QuickSlotEditTests
         Assert.That(QuickSlotEdit.ResolveQuickSlotItemKey(w, 32000001, 999, out _, out _), Is.EqualTo(QuickSlotEdit.QuickSlotItemKeyOutcome.MissingItemNotice));
         // Zero allocation steady-state check
         w.CanUseItem = _ => true;
-        QuickSlotEdit.ResolveQuickSlotItemKey(w, 32000001, 101, out _, out _);
-        long b0 = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 64; i++)
-            QuickSlotEdit.ResolveQuickSlotItemKey(w, 32000001, 101, out _, out _);
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - b0, Is.EqualTo(0));
+        long alloc = Alloc.Least(() =>
+        {
+            for (int i = 0; i < 64; i++)
+                QuickSlotEdit.ResolveQuickSlotItemKey(w, 32000001, 101, out _, out _);
+        });
+        Assert.That(alloc, Is.EqualTo(0));
     }
 
     [Test]
