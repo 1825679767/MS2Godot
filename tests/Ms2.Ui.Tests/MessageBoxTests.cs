@@ -1690,6 +1690,59 @@ public class MessageBoxTests
         Assert.That(Rt.ToBoolean(h.Get(h.Entity, "m_closingMsgbox")), Is.False, "nothing left closing");
     }
 
+    /// <summary>A non-modal banner (the first-run scale banner) hides while a box shows and syncs only on
+    /// MessageBoxQueue.ShownChanged with MessageBoxQueue.IsIdle: the event comes when the box opens and again when it closes,
+    /// with the close fade off, with the fade on (the box goes idle into its tween, and the hide at OnEndClose), and on a fade
+    /// whose OnEndClose never comes (EndOverdueFade).</summary>
+    [Test]
+    [GameData]
+    public void ABannerHiddenByABoxComesBackAfterItsClose()
+    {
+        var (h, c) = Load();
+        long now = 1000;
+        c.NowMs = () => now;
+        bool banner = MessageBoxQueue.IsIdle;
+        void Sync() => banner = MessageBoxQueue.IsIdle;
+        MessageBoxQueue.ShownChanged += Sync;
+        try
+        {
+            Assert.That(banner, Is.True, "no box at the start");
+            void Open(string id)
+            {
+                MessageBoxQueue.Show(MessageBoxQueue.Create(1, id, new Listener { OnAnswer = MessageBoxQueue.Next }, id));
+                for (int i = 0; i < 10; i++) h.Player.Tick();
+                Assert.That(banner, Is.False, id + ": hidden while the box shows");
+            }
+
+            c.CloseFade = true;
+            Open("faded");
+            Press(h, "m_button0");
+            Assert.That((c.Fading, banner), Is.EqualTo((true, true)), "faded: back once the box is idle in its tween");
+            int ticks = 0;
+            while (c.Fading && ticks < 20) { h.Player.Tick(); ticks++; }
+            Assert.That((c.Fading, banner), Is.EqualTo((false, true)), "faded: still back after OnEndClose hides the layer");
+
+            c.CloseFade = false;
+            Open("off");
+            Press(h, "m_button0");
+            Assert.That((c.Fading, banner), Is.EqualTo((false, true)), "fade off: back in the close call");
+
+            c.CloseFade = true;
+            Open("overdue");
+            Press(h, "m_button0");
+            Assert.That(c.Fading, Is.True);
+            banner = false;    // only an event can bring it back from here
+            now += MessageBoxController.CloseFadeLimitMs;
+            c.EndOverdueFade();
+            Assert.That((c.Fading, banner), Is.EqualTo((false, true)), "overdue fade: back at the host's hide");
+        }
+        finally
+        {
+            MessageBoxQueue.ShownChanged -= Sync;
+        }
+        Assert.That(errors, Is.Empty);
+    }
+
     /// <summary>The key hints (MessageBoxController.KeyHints, this port's option, off by default) go on the button each key
     /// answers, as the movie's box classes do: Enter submits button 0 (MessageBoxBase.onEnterKey and every override; an
     /// input_textarea box keeps its Enter for the text), Escape submits 0 with one button, 1 with two and 2 with three

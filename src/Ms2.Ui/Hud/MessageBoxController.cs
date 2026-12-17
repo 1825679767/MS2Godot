@@ -73,7 +73,7 @@ public static class MessageBoxQueue
     /// <summary>FUN_14151f6e0: no box is shown (true without the layer).</summary>
     public static bool IsIdle => Layer?.IsIdle ?? true;
 
-    /// <summary>Raised when the message box layer shows or returns to idle so non-modal banners can hide without polling.</summary>
+    /// <summary>Raised when the message box layer shows, returns to idle (also into a close fade) or hides at the fade end, so non-modal banners can hide without polling.</summary>
     public static event Action ShownChanged;
 
     internal static void NotifyShownChanged() => ShownChanged?.Invoke();
@@ -417,6 +417,7 @@ public sealed class MessageBoxController : UiController
             UpdateDrawLayer();
         }
         FadingChanged?.Invoke(false);
+        if (hide) MessageBoxQueue.NotifyShownChanged();    // the layer hid: listeners that read Fading see it end
     }
 
     /// <summary>FUN_1419f8270: no box is shown.</summary>
@@ -704,6 +705,7 @@ public sealed class MessageBoxController : UiController
             fadeFromMs = NowMs();
             FadingChanged?.Invoke(true);
             Tweening?.Invoke(false);
+            MessageBoxQueue.NotifyShownChanged();    // idle now: a banner the box hid comes back over the tween
             return;
         }
         shownModal = false;
