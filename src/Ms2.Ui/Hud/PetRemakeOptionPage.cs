@@ -18,7 +18,6 @@ namespace Ms2.Ui.Hud;
 /// The GM debug buttons (OnDebug / OnClickCompareEnchant) send ChangeAttributes 7 with GM grade 0x32.
 /// Content 0x4d shutdown shows notice 0x2f7 on remake and debug sends (tabcontentspetremakeoption.cpp:945, 1017, 1044);
 /// UIPetSystemDialog::vfunc_3 forwards item removal to vfunc_10 (<see cref="OnItemRemoved"/>).
-/// STILL-OPEN: FUN_14151f200 before the locked confirm.
 /// </summary>
 public sealed class PetRemakeOptionPage : PetSystemTab
 {
@@ -531,7 +530,8 @@ public sealed class PetRemakeOptionPage : PetSystemTab
     /// bind box (0x11, "remakeOptionBindPet", answered by <see cref="PetSystemDialogController.AnswerBindPet{T}"/>). No lock
     /// picked: with a lock item s_pet_remake_ask_have_not_lock asks first, else the remake goes. Locks picked: with the lock item
     /// and a lock id, s_pet_remake_ask_lock_item_option (locked count, the item's lock count, the locked rows, its name, the count
-    /// again) asks first.
+    /// again) asks first; coming from the answered bind box (<paramref name="bindOk"/>), FUN_14151f200 first moves the box queue
+    /// on (the bind box closes) before that ask is queued.
     /// </summary>
     public void OnPetRemakeOption(bool bindOk)
     {
@@ -560,6 +560,7 @@ public sealed class PetRemakeOptionPage : PetSystemTab
         }
         if (c.FindItem(uidIngredient) is not { } lockItem) return;
         if (ItemRemakeOptionDialogController.LockItemId(item, Model.Tables.ItemModels) == 0) return;
+        if (bindOk) c.NextBox();                                                                          // FUN_14151f200 (:990-991)
         if (item.Record?.Options == null) return;
         int maxLock = MaxLockOf(lockItem);
         AskThenRemake(Fmt("s_pet_remake_ask_lock_item_option", (uint)locked.Count, (uint)maxLock, LockedOptionText(item, locked),
