@@ -87,9 +87,10 @@ public static class Settings
     {
         if (string.IsNullOrEmpty(dir)) return "No folder chosen.";
         if (!System.IO.Directory.Exists(dir)) return "The folder does not exist.";
-        if (!System.IO.File.Exists(System.IO.Path.Combine(dir, "Xml.m2d"))) return "Xml.m2d is not in this folder. Choose the client's Data folder.";
-        var model = System.IO.Path.Combine(dir, "Resource", "Model");
-        if (!System.IO.Directory.Exists(model) || System.IO.Directory.GetFiles(model, "*.m2d").Length == 0) return "Resource/Model has no .m2d packs.";
+        if (Ms2.Formats.Pack.PackSet.ResolveFile(dir, "Xml.m2d") == null) return "Xml.m2d is not in this folder. Choose the client's Data folder.";
+        var model = Ms2.Formats.Pack.PackSet.ResolveDirectory(dir, "Resource/Model");
+        if (model == null || System.IO.Directory.GetFiles(model, "*.m2d", new System.IO.EnumerationOptions { MatchCasing = System.IO.MatchCasing.CaseInsensitive }).Length == 0)
+            return "Resource/Model has no .m2d packs.";
         return null;
     }
 

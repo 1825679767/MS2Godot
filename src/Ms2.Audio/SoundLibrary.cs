@@ -166,10 +166,24 @@ public sealed class SoundLibrary
     static readonly Dictionary<string, FevProject> fevsByDir = new(StringComparer.Ordinal);
     static readonly Dictionary<(string Dir, int Voice), SoundLibrary> shared = new();
 
+    internal static string ResolveFev(string soundDir)
+    {
+        var direct = Path.Combine(soundDir, "MS2Sound.fev");
+        if (File.Exists(direct) || OperatingSystem.IsWindows() || !Directory.Exists(soundDir)) return direct;
+        string best = null, bestName = null;
+        foreach (var f in Directory.EnumerateFiles(soundDir))
+        {
+            var name = Path.GetFileName(f);
+            if (!string.Equals(name, "MS2Sound.fev", StringComparison.OrdinalIgnoreCase)) continue;
+            if (bestName == null || StringComparer.Ordinal.Compare(name, bestName) < 0) { best = f; bestName = name; }
+        }
+        return best ?? direct;
+    }
+
     static FevProject LoadSharedFev(string soundDir)
     {
         lock (shared)
-            return fevsByDir.TryGetValue(soundDir, out var f) ? f : fevsByDir[soundDir] = FevProject.Load(Path.Combine(soundDir, "MS2Sound.fev"));
+            return fevsByDir.TryGetValue(soundDir, out var f) ? f : fevsByDir[soundDir] = FevProject.Load(ResolveFev(soundDir));
     }
 
     /// <summary>
@@ -199,8 +213,17 @@ public sealed class SoundLibrary
     {
         var known = System.Threading.Volatile.Read(ref files);
         if (known != null) return known;
-        var made = Directory.GetFiles(dir, "*.fsb").ToDictionary(f => Path.GetFileName(f), f => f, StringComparer.OrdinalIgnoreCase);   // the data is Windows-cased
+        var made = ScanBankFiles(dir);
         return System.Threading.Interlocked.CompareExchange(ref files, made, null) ?? made;
+    }
+
+    internal static Dictionary<string, string> ScanBankFiles(string soundDir)
+    {
+        var entries = Directory.GetFiles(soundDir, "*.fsb", new EnumerationOptions { MatchCasing = MatchCasing.CaseInsensitive });
+        Array.Sort(entries, static (a, b) => StringComparer.Ordinal.Compare(Path.GetFileName(a), Path.GetFileName(b)));
+        var made = new Dictionary<string, string>(entries.Length, StringComparer.OrdinalIgnoreCase);
+        foreach (var f in entries) made.TryAdd(Path.GetFileName(f), f);   // the data is Windows-cased; deterministic on case-duplicate Linux files
+        return made;
     }
 
     /// <summary>True when the FSB file for <paramref name="name"/> in <paramref name="voiceLanguage"/> exists on disk.</summary>

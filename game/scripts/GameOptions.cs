@@ -104,7 +104,7 @@ public static class GameOptions
     }
 
     /// <summary>CFeatureManager::IsRegionCN: the data's locale is CN.</summary>
-    public static bool RegionCn() => Settings.DataDir is { } data && System.IO.File.Exists(System.IO.Path.Combine(data, "Xml.m2d"))
+    public static bool RegionCn() => Settings.DataDir is { } data && PackSet.ResolveFile(data, "Xml.m2d") != null
         && string.Equals(Ms2.Ui.LobbyFeatures.LocaleOf(PackSet.Shared(data)), "CN", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>CFeatureManager::IsFeatureEnabled(id) on the data's feature list.</summary>
@@ -194,7 +194,7 @@ public static class GameOptions
     {
         try
         {
-            if (Settings.DataDir is not { } data || !System.IO.File.Exists(System.IO.Path.Combine(data, "Xml.m2d"))) return null;
+            if (Settings.DataDir is not { } data || PackSet.ResolveFile(data, "Xml.m2d") == null) return null;
             var packs = PackSet.Shared(data);     // the session's archives, open once (not an index read per call)
             return packs.Exists("Xml", entry) ? Parse(packs.Read("Xml", entry)) : null;
         }
@@ -312,7 +312,7 @@ public static class GameOptions
         PackSet packs = null;
         try
         {
-            if (Settings.DataDir is { } data && System.IO.File.Exists(System.IO.Path.Combine(data, "Xml.m2d"))) packs = PackSet.Shared(data);
+            if (Settings.DataDir is { } data && PackSet.ResolveFile(data, "Xml.m2d") != null) packs = PackSet.Shared(data);
         }
         catch (Exception ex) { GD.PushWarning("options: " + ex.Message); }
         int regionIndex = packs == null ? 0 : Ms2.Ui.LobbyFeatures.RegionOf(packs);
@@ -347,17 +347,25 @@ public static class GameOptions
             lang = GameOptionLocale.LanguageByCode(code, 0);    // DAT_143ab0240 starts at 0 (KR)
             voice = GameOptionLocale.LanguageByCode(code, 0);
         }
-        // a saved language the data has no strings for (a GameOption.xml kept from a KMS2 run: languageIndex 0 is string/kr/, which
-        // the GMS2 data lacks) gives the region's own language and voice, as a fresh file would (FUN_14125f0c0, gameoptionstruct.cpp:2466:
-        // both set to the region index). The client applies the saved languageIndex unchecked and has no such case; this is ours for
-        // a data folder the file was not written for. The options dialog and the running voice then hold the same pick.
+        // a saved language outside this region's gameoptionlocale.xml list or without strings in this data (a KMS2 run's
+        // languageIndex 0 on GMS2 data, or a GMS2 run's languageIndex 2 on KMS2 data whose stale string/en/korflash.xml lacks
+        // KMS-only keys) gives the region's own language and voice, as a fresh file would (Unk_LgState reset
+        // gameoptionstruct.cpp:2466: both set to the region index; CLocaleLanguage::GetLocaleData @0x14064f070,
+        // localepath.cpp:223-235). The client applies the saved languageIndex unchecked and has no cross-region file; this is
+        // ours for a data folder the file was not written for. The options dialog and the running voice then hold the same pick.
         if (argument == null && packs != null)
         {
-            int picked = GameOptionLocale.LanguageWithStrings(lang, regionIndex, HasStrings(packs));
+            var localeRow = ReadLocaleRow(packs, regionIndex);
+            int picked = GameOptionLocale.LanguageWithStrings(lang, regionIndex, localeRow, HasStrings(packs));
             if (picked != lang)
             {
                 lang = o.LanguageOption.LanguageIndex = picked;
                 voice = o.LanguageOption.VoiceIndex = regionIndex;
+            }
+            else
+            {
+                int pickedVoice = GameOptionLocale.VoiceForRegion(voice, regionIndex, localeRow);
+                if (pickedVoice != voice) voice = o.LanguageOption.VoiceIndex = pickedVoice;
             }
         }
         Voice = voice;
@@ -368,6 +376,18 @@ public static class GameOptions
         current = o;
         var g = o.GraphicOption;
         GD.Print($"options: {(fromDefault ? "default" : "GameOption.xml")}, {g.Width}x{g.Height} mode {g.ScreenMode} row {g.ResolutionIndex}, music {o.SoundOption.CategoryVolume(2):F2}");
+    }
+
+    /// <summary>The region's row of table/gameoptionlocale.xml (CLocaleLanguage::GetLocaleData @0x14064f070), or null when absent.</summary>
+    static GameOptionLocale.Row ReadLocaleRow(PackSet packs, int regionIndex)
+    {
+        try
+        {
+            if (TablePath.Resolve(packs, "gameoptionlocale.xml") is { } entry)
+                return GameOptionLocale.Parse(Parse(packs.Read("Xml", entry))).GetLocaleData(regionIndex, debugMode: false);
+        }
+        catch (Exception) { }
+        return null;
     }
 
     /// <summary>Whether the data holds the UI string table (korflash.xml) of a language's folder.</summary>

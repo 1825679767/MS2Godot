@@ -52,9 +52,117 @@ public sealed class PackSet : IDisposable
 
     public PackSet(string dataDir)
     {
-        if (!Directory.Exists(Path.Combine(dataDir, "Resource")))
+        if (ResolveDirectory(dataDir, "Resource") == null)
             throw new DirectoryNotFoundException($"not a client Data folder (no Resource/ in it): {dataDir}");
         DataDir = dataDir;
+    }
+
+    /// <summary>
+    /// Resolves a relative file path under <paramref name="root"/>, trying the exact path first and falling back to a
+    /// cached, deterministic (ordinal-minimum) case-insensitive segment walk on case-sensitive file systems (the Windows
+    /// client's CFileSystem / CPackFile::Open @0x1406af680 opens archives and folders case-insensitively). Returns the
+    /// resolved path, or null when absent.
+    /// </summary>
+    public static string ResolveFile(string root, string relativePath) => ResolvePath(root, relativePath, directory: false, out _);
+
+    /// <summary>Same as <see cref="ResolveFile"/> for a directory.</summary>
+    public static string ResolveDirectory(string root, string relativePath) => ResolvePath(root, relativePath, directory: true, out _);
+
+    internal static string ResolveFile(string root, string relativePath, out bool scanned) =>
+        ResolvePath(root, relativePath, directory: false, out scanned);
+
+    internal static string ResolveDirectory(string root, string relativePath, out bool scanned) =>
+        ResolvePath(root, relativePath, directory: true, out scanned);
+
+    readonly record struct ResolvedEntry(string Path, string StampDir, long StampTicks);
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<(string Root, string Rel, bool Dir), ResolvedEntry> resolveCache = new();
+    const int MaxResolveCache = 4096;
+    const long MissFreshWindowTicks = TimeSpan.TicksPerMillisecond * 50;
+
+    static void CacheResolved((string Root, string Rel, bool Dir) key, ResolvedEntry entry)
+    {
+        if (resolveCache.Count >= MaxResolveCache) resolveCache.Clear();
+        resolveCache[key] = entry;
+    }
+
+    static string ResolvePath(string root, string relativePath, bool directory, out bool scanned)
+    {
+        scanned = false;
+        if (string.IsNullOrEmpty(root) || string.IsNullOrEmpty(relativePath)) return null;
+        var normalized = relativePath.Replace('\\', '/');
+        var direct = Path.Combine(root, normalized);
+        if (directory ? Directory.Exists(direct) : File.Exists(direct)) return direct;
+        if (OperatingSystem.IsWindows()) return null;
+
+        var key = (root, normalized, directory);
+        if (resolveCache.TryGetValue(key, out var cached))
+        {
+            if (cached.Path != null)
+            {
+                if (directory ? Directory.Exists(cached.Path) : File.Exists(cached.Path)) return cached.Path;
+            }
+            else if (cached.StampDir == null)
+            {
+                if (!Directory.Exists(root)) return null;
+            }
+            else if (Directory.Exists(cached.StampDir))
+            {
+                try
+                {
+                    long nowTicks = Directory.GetLastWriteTimeUtc(cached.StampDir).Ticks;
+                    if (nowTicks == cached.StampTicks && (DateTime.UtcNow.Ticks - nowTicks) >= MissFreshWindowTicks)
+                        return null;
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+        }
+
+        if (!Directory.Exists(root))
+        {
+            CacheResolved(key, new ResolvedEntry(null, null, 0));
+            return null;
+        }
+        var cur = root;
+        var parts = normalized.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 0) return directory ? root : null;
+        for (int i = 0; i < parts.Length; i++)
+        {
+            bool last = i == parts.Length - 1;
+            var seg = parts[i];
+            var exact = Path.Combine(cur, seg);
+            if ((last && !directory) ? File.Exists(exact) : Directory.Exists(exact))
+            {
+                cur = exact;
+                continue;
+            }
+            scanned = true;
+            string best = null, bestName = null;
+            try
+            {
+                var entries = (last && !directory) ? Directory.EnumerateFiles(cur) : Directory.EnumerateDirectories(cur);
+                foreach (var e in entries)
+                {
+                    var name = Path.GetFileName(e);
+                    if (!string.Equals(name, seg, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (bestName == null || StringComparer.Ordinal.Compare(name, bestName) < 0) { best = e; bestName = name; }
+                }
+            }
+            catch (IOException) { return null; }
+            catch (UnauthorizedAccessException) { return null; }
+            if (best == null)
+            {
+                long stamp = 0;
+                try { stamp = Directory.GetLastWriteTimeUtc(cur).Ticks; }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+                CacheResolved(key, new ResolvedEntry(null, cur, stamp));
+                return null;
+            }
+            cur = best;
+        }
+        CacheResolved(key, new ResolvedEntry(cur, null, 0));
+        return cur;
     }
 
     /// <param name="archive">archive path relative to the Data folder without extension, e.g. "Resource/Model/Character"</param>
@@ -71,8 +179,8 @@ public sealed class PackSet : IDisposable
         lock (mine)
         {
             lock (gate) if (open.TryGetValue(archive, out var done)) return done;
-            var path = Path.Combine(DataDir, archive.Replace('\\', '/') + ".m2d");
-            if (!File.Exists(path)) throw new FileNotFoundException("archive not found", path);
+            var rel = archive.Replace('\\', '/') + ".m2d";
+            var path = ResolveFile(DataDir, rel) ?? throw new FileNotFoundException("archive not found", Path.Combine(DataDir, rel));
             var entries = PackIndex.Load(this, archive, path);
             var a = new Archive
             {
@@ -403,7 +511,7 @@ public sealed class PackSet : IDisposable
         Interlocked.Increment(ref Fallbacks);
         lock (gate)
         {
-            a.Reader ??= new M2dReader(a.Path);
+            a.Reader ??= PackIndex.OpenReader(a.Path);
             return a.Reader.GetBytes(PackIndex.PackageEntry(a.Reader, e));
         }
     }

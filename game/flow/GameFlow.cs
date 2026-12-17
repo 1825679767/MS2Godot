@@ -407,9 +407,9 @@ public partial class GameFlow : Node
                 cue = loginBgBgm.GetBgm(pick).CueId;
                 loginDraws = draws;
             }
-            var dir = System.IO.Path.Combine(data, "Sound");
+            var dir = PackSet.ResolveDirectory(data, "Sound");
             int voice = GameOptions.Voice;
-            if (!System.IO.File.Exists(System.IO.Path.Combine(dir, "MS2Sound.fev"))) return;
+            if (dir == null || PackSet.ResolveFile(dir, "MS2Sound.fev") == null) return;
             long token = SoundLibrary.BeginReadAhead();   // before the pool work: a cue start before it runs leaves it nothing
             System.Threading.Tasks.Task.Run(() =>
             {

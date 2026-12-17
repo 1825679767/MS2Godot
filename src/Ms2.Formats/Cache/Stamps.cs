@@ -25,12 +25,31 @@ public sealed class Stamps
     /// on the next run).</summary>
     public static TimeSpan LockWait = TimeSpan.FromSeconds(10);
 
-    /// <summary>The path with every link resolved: the file whose bytes are read.</summary>
+    /// <summary>The path with every link resolved: the file whose bytes are read. On case-sensitive file systems, falls back
+    /// to case-insensitive segment matching from the deepest existing ancestor when the exact path does not exist.</summary>
     public static string Resolve(string path)
     {
         var full = Path.GetFullPath(path);
+        if (!File.Exists(full) && !OperatingSystem.IsWindows())
+            full = ResolveCaseInsensitive(full) ?? full;
         try { return File.ResolveLinkTarget(full, true)?.FullName ?? full; }
         catch (IOException) { return full; }
+    }
+
+    static string ResolveCaseInsensitive(string fullPath)
+    {
+        var cur = Path.GetDirectoryName(fullPath);
+        if (string.IsNullOrEmpty(cur)) return null;
+        var tail = new List<string> { Path.GetFileName(fullPath) };
+        while (!Directory.Exists(cur))
+        {
+            var parent = Path.GetDirectoryName(cur);
+            if (string.IsNullOrEmpty(parent) || parent == cur) return null;
+            tail.Add(Path.GetFileName(cur));
+            cur = parent;
+        }
+        tail.Reverse();
+        return Pack.PackSet.ResolveFile(cur, string.Join('/', tail));
     }
 
     /// <summary>The stamp of an existing file: size, write time, then its identity and change time where known.</summary>

@@ -187,6 +187,7 @@ public partial class ChainSwingCheck : Node3D
 
         await Pony(builder, packs, fails);
         await CrawlWind(fails, equip, at => Dressed(at));
+        await OtherPcShowPhysxGate(builder, packs, md, gender, worn, fails);
 
         // ---- the bench ----
         Engine.MaxFps = 0;
@@ -384,6 +385,66 @@ public partial class ChainSwingCheck : Node3D
         crawler.QueueFree();
         stander.QueueFree();
         await Frames(2);
+    }
+
+    /// <summary>
+    /// CEquipModel::FUN_141201780 (@0x141201780, equipmodel.cpp:852-872): other PCs omit ChainSwing (MS2EquipItemNoPhysX)
+    /// when GameOption.Optimizer.ShowPhysx is false (0 runs, 0 bytes/frame) and attach it when true, while own PC always
+    /// attaches ChainSwing even when ShowPhysx is false.
+    /// </summary>
+    async System.Threading.Tasks.Task OtherPcShowPhysxGate(ModelBuilder builder, PackSet packs, Ms2.Formats.Model.ModelData md, int gender, List<EquipItem> worn, List<string> fails)
+    {
+        int before = fails.Count;
+        var prev = EquipApplier.OtherPcPhysxShown;
+        Node3D otherOff = null, ownOff = null, otherOn = null;
+        try
+        {
+            EquipApplier.OtherPcPhysxShown = () => false;
+            var otherApplier = new EquipApplier(packs, builder) { OwnerKind = Ms2.Audio.SoundMusicEffectState.CasterOtherPc };
+            otherOff = builder.Build(md, "OtherPcPhysxOff");
+            AddChild(otherOff);
+            otherApplier.Apply(otherOff, md, gender, worn);
+            await Frames(3);
+            var swOff = new List<Look.ChainSwing>();
+            Collect(otherOff, swOff);
+            if (swOff.Count != 0)
+                fails.Add($"other pc ShowPhysx=false: expected 0 ChainSwing nodes, got {swOff.Count}");
+            long r0 = Look.ChainSwing.Runs, b0 = Look.ChainSwing.Bytes;
+            await Frames(5);
+            if (Look.ChainSwing.Runs != r0 || Look.ChainSwing.Bytes != b0)
+                fails.Add($"other pc ShowPhysx=false: ran {Look.ChainSwing.Runs - r0} swings / {Look.ChainSwing.Bytes - b0} B");
+
+            var ownApplier = new EquipApplier(packs, builder);
+            ownOff = builder.Build(md, "OwnPcPhysxOff");
+            AddChild(ownOff);
+            ownApplier.Apply(ownOff, md, gender, worn);
+            await Frames(2);
+            var swOwn = new List<Look.ChainSwing>();
+            Collect(ownOff, swOwn);
+            if (swOwn.Count == 0)
+                fails.Add("own pc ShowPhysx=false: expected >= 1 ChainSwing node, got 0");
+
+            EquipApplier.OtherPcPhysxShown = () => true;
+            otherOn = builder.Build(md, "OtherPcPhysxOn");
+            AddChild(otherOn);
+            otherApplier.Apply(otherOn, md, gender, worn);
+            await Frames(2);
+            var swOn = new List<Look.ChainSwing>();
+            Collect(otherOn, swOn);
+            if (swOn.Count == 0)
+                fails.Add("other pc ShowPhysx=true: expected >= 1 ChainSwing node, got 0");
+
+            if (fails.Count == before)
+                GD.Print($"chain swing: ShowPhysx gate ok (other off={swOff.Count}, own off={swOwn.Count}, other on={swOn.Count})");
+        }
+        finally
+        {
+            EquipApplier.OtherPcPhysxShown = prev;
+            otherOff?.QueueFree();
+            ownOff?.QueueFree();
+            otherOn?.QueueFree();
+            await Frames(2);
+        }
     }
 
     /// <summary>A bone's rest pose in the skeleton's space.</summary>

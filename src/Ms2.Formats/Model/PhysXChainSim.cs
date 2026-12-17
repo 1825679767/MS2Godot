@@ -39,6 +39,14 @@ public sealed class PhysXChainSim
     /// <summary>Substeps per call at most; a longer frame is cut to this many steps (a hitch does not explode the chain). The
     /// client's item scene takes MaxSubSteps 8 (flat ms2physxsceneforitem; PhysXSceneData::Simulate truncates past it).</summary>
     public const int MaxSteps = 8;
+    /// <summary>
+    /// CEquipModel::FUN_141201780 (@0x141201780, equipmodel.cpp:852-872): own PC and mannequins/avatars always get
+    /// PhysXProp (MS2EquipItem / MS2MannequinEquipItem); other PCs get MS2EquipItem only when GameOption.Optimizer.ShowPhysx
+    /// (+0x11, default false) is enabled, otherwise MS2EquipItemNoPhysX (no PhysXProp). Checked at CEquipModel entity
+    /// creation (kfmmodel.cpp:917; FUN_14125ef90, gameoptionstruct.cpp:2361-2381 does not push ShowPhysx to COptimizer).
+    /// </summary>
+    public static bool AllowChain(bool isOtherPc, bool showPhysx) => !isOtherPc || showPhysx;
+
     /// <summary>The item scene's gravity (units/s²) where a field sets none: MS2PhysXSceneForItem Gravity (0, 0, -9.8) m/s²
     /// (flat ms2physxsceneforitem), at the PhysX to world scale 100.</summary>
     public const float ItemSceneGravity = -980f;

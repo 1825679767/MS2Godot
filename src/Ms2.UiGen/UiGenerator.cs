@@ -39,7 +39,7 @@ public static class UiGenerator
     /// </summary>
     public static string Key(string dataDir, string stampFile)
     {
-        var gfx = Path.Combine(dataDir, "Resource", "Gfx.m2d");
+        var gfx = PackSet.ResolveFile(dataDir, "Resource/Gfx.m2d") ?? Path.Combine(dataDir, "Resource", "Gfx.m2d");
         var fi = new FileInfo(gfx);
         string stamp = $"{fi.Length} {fi.LastWriteTimeUtc.Ticks}";
         string hash = null;

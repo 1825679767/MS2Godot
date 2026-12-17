@@ -135,10 +135,53 @@ public static class PackIndex
         return BinaryPrimitives.ReadUInt64LittleEndian(head[(4 + list)..]) != 0;
     }
 
+    /// <summary>The sibling file sharing <paramref name="path"/>'s base name with <paramref name="extension"/>, matched
+    /// case-insensitively on case-sensitive file systems; null when absent.</summary>
+    internal static string CompanionPath(string path, string extension)
+    {
+        if (string.IsNullOrEmpty(path)) return null;
+        var direct = Path.ChangeExtension(path, extension);
+        if (File.Exists(direct)) return direct;
+        if (OperatingSystem.IsWindows()) return null;
+        var dir = Path.GetDirectoryName(direct);
+        var name = Path.GetFileName(direct);
+        return string.IsNullOrEmpty(dir) || string.IsNullOrEmpty(name) ? null : PackSet.ResolveFile(dir, name);
+    }
+
+    /// <summary>Opens <see cref="M2dReader"/> for <paramref name="m2d"/>, bridging differing .m2d/.m2h casing (and
+    /// non-lowercase .m2d extensions, which M2dReader treats as .m2h) on case-sensitive file systems via a short-lived
+    /// symlink pair.</summary>
+    internal static M2dReader OpenReader(string m2d, string m2h = null)
+    {
+        if (OperatingSystem.IsWindows())
+            return new M2dReader(m2d.EndsWith(".m2d", StringComparison.Ordinal) ? m2d : Path.ChangeExtension(m2d, ".m2d"));
+        m2h ??= CompanionPath(m2d, ".m2h");
+        if (m2h == null || (m2d.EndsWith(".m2d", StringComparison.Ordinal)
+            && string.Equals(m2h, Path.ChangeExtension(m2d, ".m2h"), StringComparison.Ordinal)))
+            return new M2dReader(m2d);
+        var tmp = Path.Combine(Path.GetTempPath(), "ms2-m2d-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tmp);
+        try
+        {
+            var linkM2d = Path.Combine(tmp, "archive.m2d");
+            var linkM2h = Path.Combine(tmp, "archive.m2h");
+            File.CreateSymbolicLink(linkM2d, Path.GetFullPath(m2d));
+            File.CreateSymbolicLink(linkM2h, Path.GetFullPath(m2h));
+            return new M2dReader(linkM2d);
+        }
+        finally
+        {
+            try { Directory.Delete(tmp, recursive: true); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+    }
+
     static Entry[] Parse(string m2d)
     {
-        if (!Opens(Path.ChangeExtension(m2d, ".m2h"))) return Array.Empty<Entry>();
-        using var r = new M2dReader(m2d);
+        var m2h = CompanionPath(m2d, ".m2h");
+        if (m2h == null || !Opens(m2h)) return Array.Empty<Entry>();
+        using var r = OpenReader(m2d, m2h);
         return FromReader(r);
     }
 
@@ -150,8 +193,8 @@ public static class PackIndex
         CultureInfo.CurrentCulture = new CultureInfo("en-US");
         var store = CacheStore.Of?.Invoke(packs);
         string m2hHash = null;
-        if (store != null && CacheStore.HashOf != null)
-            try { m2hHash = CacheStore.HashOf(Path.ChangeExtension(m2d, ".m2h")); }
+        if (store != null && CacheStore.HashOf != null && CompanionPath(m2d, ".m2h") is { } m2h)
+            try { m2hHash = CacheStore.HashOf(m2h); }
             catch (IOException) { }
         if (m2hHash == null) return Parse(m2d);
         var t = store.Get(Piece(archive), m2hHash, Build, () => Parse(m2d), Write, Read, Diff, out var outcome, onlyConfig: true);
@@ -162,7 +205,8 @@ public static class PackIndex
     /// <summary>Writes the index file of the archive when it is not there (the setup step); true when it was built.</summary>
     public static bool BuildCache(string archive, string m2d, CacheStore store)
     {
-        var m2hHash = CacheStore.HashOf?.Invoke(Path.ChangeExtension(m2d, ".m2h"));
+        var m2h = CompanionPath(m2d, ".m2h");
+        var m2hHash = m2h == null ? null : CacheStore.HashOf?.Invoke(m2h);
         if (m2hHash == null) return false;
         return store.Ensure(Piece(archive), m2hHash, Build, () => Parse(m2d), Write, onlyConfig: true);
     }
@@ -170,12 +214,22 @@ public static class PackIndex
     /// <summary>The archives of a data folder: each .m2d with its .m2h, as the folder-relative name without extension. A folder
     /// whose name starts with "!" (the GMS2 data's "!backup" holds an older Xml.m2d) is skipped by our pack naming (PackSet names
     /// its archives by their own path, "Xml", "Resource/Exported"; no KMS data has a "!" folder); it is not a rule of the client.</summary>
-    public static IEnumerable<string> Archives(string dataDir) =>
-        Directory.EnumerateFiles(dataDir, "*.m2h", new EnumerationOptions { RecurseSubdirectories = true, MatchCasing = MatchCasing.CaseInsensitive })
-            .Where(h => File.Exists(Path.ChangeExtension(h, ".m2d")))
+    public static IEnumerable<string> Archives(string dataDir)
+    {
+        var opts = new EnumerationOptions { RecurseSubdirectories = true, MatchCasing = MatchCasing.CaseInsensitive };
+        var m2ds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var d in Directory.EnumerateFiles(dataDir, "*.m2d", opts))
+            m2ds.Add(Path.GetRelativePath(dataDir, Path.ChangeExtension(d, null)).Replace('\\', '/'));
+        var m2hs = Directory.EnumerateFiles(dataDir, "*.m2h", opts)
             .Select(h => Path.GetRelativePath(dataDir, Path.ChangeExtension(h, null)).Replace('\\', '/'))
-            .Where(n => !n.Split('/').Any(part => part.StartsWith('!')))
+            .Where(n => !n.Split('/').Any(part => part.StartsWith('!')) && m2ds.Contains(n))
             .OrderBy(n => n, StringComparer.Ordinal);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var list = new List<string>();
+        foreach (var rel in m2hs)
+            if (seen.Add(rel)) list.Add(rel);
+        return list;
+    }
 
     static string Piece(string archive) => "index-" + archive.Replace('\\', '/').Replace('/', '_').ToLowerInvariant();
 
