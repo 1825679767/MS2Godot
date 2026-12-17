@@ -38,6 +38,7 @@ public partial class RtSunShadow : Node
     readonly float far, fadeStart;
     Rid shown;
     bool live;
+    bool enabled = true;
 
     public RtSunShadow() { }
 
@@ -56,7 +57,7 @@ public partial class RtSunShadow : Node
 
     public override void _Process(double delta)
     {
-        if (Pass == null) return;
+        if (Pass == null || !enabled) return;
         var vis = Pass.Visibility;
         if (vis.IsValid && vis != shown)
         {
@@ -72,15 +73,30 @@ public partial class RtSunShadow : Node
             RenderingServer.GlobalShaderParameterSet("ms2_sun_rt", 1f);
         }
         // Godot's directional shadow ends at the light's distance or the camera's far plane, the nearer
-        float zFar = GetViewport()?.GetCamera3D() is { } cam ? cam.Far : far;
-        Pass.SetSun(ToSun, Math.Min(far, zFar), fadeStart);
+        float maxDist = Far;
+        float zFar = GetViewport()?.GetCamera3D() is { } cam ? cam.Far : maxDist;
+        Pass.SetSun(ToSun, Math.Min(maxDist, zFar), fadeStart);
+    }
+
+    /// <summary>Enables or pauses the traced sun shadow live when the shadow option changes.</summary>
+    public void SetEnabled(bool on)
+    {
+        if (enabled == on) return;
+        enabled = on;
+        if (Pass != null) Pass.Enabled = on;
+        if (!on)
+        {
+            live = false;
+            RenderingServer.GlobalShaderParameterSet("ms2_sun_rt", 0f);
+        }
     }
 
     /// <summary>The direction toward the sun (the light shines along its -Z).</summary>
     public Vector3 ToSun => sun != null && IsInstanceValid(sun) ? sun.GlobalBasis.Z.Normalized() : Vector3.Up;
 
-    /// <summary>The sun's shadow distance: the traced shadow fades out toward it like the map and stops there.</summary>
-    public float Far => far;
+    /// <summary>The sun's shadow distance: follows <see cref="DirectionalLight3D.DirectionalShadowMaxDistance"/> live so
+    /// view-distance changes update traced sun shadows immediately.</summary>
+    public float Far => sun != null && IsInstanceValid(sun) ? sun.DirectionalShadowMaxDistance : far;
 
     /// <summary>Stops the shadow: field_lit reads the shadow map's term alone again and the pass frees its device objects.</summary>
     public void Release()

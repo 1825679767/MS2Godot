@@ -453,6 +453,10 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         RankingBoards = new World.FieldRankingBoards(fb.RankingBoardDecals);
         BannerPictures = new World.FieldBannerPictures(fb.BannerDecals);
         contents.Props.Entities.AddRange(fb.DrawnElsewhere);
+        fieldProps = contents.Props;
+        staticShadowNodes = fb.ShadowNodes;
+        deferredShadowGroups = fb.DeferredShadowGroups;
+        hasRtCasters = fb.RtCasters != null;
         contents.Props.NotReceiving.UnionWith(fb.NotReceivingElsewhere);
         foreach (var (e, off) in fb.LightOffElsewhere) contents.Props.LightOff[e] = off;
         contents.Props.Traced.UnionWith(fb.TracedEntities);   // a traced lamp drawn as a prop leaves its lit parts off the bounces
@@ -510,7 +514,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         // the lamps nearest the camera's target cast real shadows (LampShadows): only over the raster's own shadow casters,
         // with which a shadow map sees the walls and housings (none built: no map, as it would see nothing)
         if (lampGrid != null && fb.CastsShadows && fb.RtCasters == null && Settings.LampShadows > 0)
-            AddChild(new LampShadows(this, lampGrid, Settings.LampShadows) { Name = "LampShadows" });
+            AddChild(lampShadows = new LampShadows(this, lampGrid, Settings.LampShadows) { Name = "LampShadows" });
         StartDayNight();
         await Budget();
         Movement.MoveProof.Effects = (packs, builder);   // the scripted run's fx step
@@ -1193,7 +1197,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         float ambient = 0.8f, sunDim = 0.8f;
         ambientColor = Colors.White; sunColor = Colors.White; sunAmbient = Colors.Black; sunSpecular = Colors.White;
         var sunDir = new Vec3(0, 0, -1);
-        bool sunCasts = SunCasts(map), sunBackfaces = false;
+        bool sunCasts = this.sunCasts = SunCasts(map), sunBackfaces = false;
         foreach (var e in map.Entities)
         {
             if (e.ModelName.StartsWith("MS2AmbientLight"))
@@ -1548,6 +1552,72 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             sunFitFov = -1f;   // force FitSunBlur recalculation for new shadow distance
             FitSunBlur();
         }
+    }
+
+    bool sunCasts, hasRtCasters;
+    List<MultiMeshInstance3D> staticShadowNodes;
+    List<FieldBuilder.DeferredShadowGroup> deferredShadowGroups;
+    World.FieldProps fieldProps;
+    LampShadows lampShadows;
+
+    /// <summary>Whether the field's directional sun light currently casts shadows (tests).</summary>
+    public bool SunShadowEnabled => sunLight != null && IsInstanceValid(sunLight) && sunLight.ShadowEnabled;
+
+    /// <summary>Number of visible static shadow-caster MultiMesh cells in the field (tests).</summary>
+    public int VisibleStaticShadowCasters
+    {
+        get
+        {
+            if (staticShadowNodes == null) return 0;
+            int n = 0;
+            for (int i = 0; i < staticShadowNodes.Count; i++)
+                if (IsInstanceValid(staticShadowNodes[i]) && staticShadowNodes[i].Visible) n++;
+            return n;
+        }
+    }
+
+    /// <summary>
+    /// Applies a graphics shadow-level change live on the active field without a field change (CMainSystem::ApplyFrameLimit
+    /// @0x141474450 -> SetFrameLimit @0x141610410 -> FUN_141610490 @0x141610490): updates FieldShadows.Level, character/NPC/mount
+    /// simple blob shadows and real casters, static map shadow cells (building deferred cells once if the field loaded with
+    /// shadows off), animated props, placed cubes, sun shadow state, RT sun shadow pass and lamp shadows. Returns the elapsed
+    /// milliseconds of the apply (including any one-time deferred caster build).
+    /// </summary>
+    public double ApplyShadowLevel(int shadowLevel)
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        FieldShadows.ApplyLevel(packs, shadowLevel);
+        bool mapObjects = FieldShadows.MapObjects;
+        int built = 0;
+        if (mapObjects && deferredShadowGroups is { Count: > 0 } && staticShadowNodes != null)
+            built = FieldBuilder.BuildDeferredShadowCells(deferredShadowGroups, staticShadowNodes);
+        if (staticShadowNodes != null)
+            for (int i = 0; i < staticShadowNodes.Count; i++)
+                if (IsInstanceValid(staticShadowNodes[i])) staticShadowNodes[i].Visible = mapObjects;
+        fieldProps?.ApplyShadowLevel(mapObjects);
+        PlacedCubes?.ApplyShadowLevel(mapObjects);
+        bool wantSunShadow = sunCasts && mapObjects;
+        if (PathTraced)
+        {
+            pt?.SetRasterSunShadow(wantSunShadow);
+        }
+        else if (sunLight != null && IsInstanceValid(sunLight))
+        {
+            sunLight.ShadowEnabled = wantSunShadow;
+            RenderingServer.GlobalShaderParameterSet("ms2_sun_shadow", wantSunShadow ? 1f : 0f);
+            if (wantSunShadow) { sunFitFov = -1f; FitSunBlur(); }
+        }
+        rtShadow?.SetEnabled(wantSunShadow);
+        if (mapObjects && lampGrid != null && !hasRtCasters && Settings.LampShadows > 0 && lampShadows == null)
+            AddChild(lampShadows = new LampShadows(this, lampGrid, Settings.LampShadows) { Name = "LampShadows" });
+        else if (!mapObjects && lampShadows != null)
+        {
+            if (IsInstanceValid(lampShadows)) { RemoveChild(lampShadows); lampShadows.QueueFree(); }
+            lampShadows = null;
+        }
+        double ms = sw.Elapsed.TotalMilliseconds;
+        if (built > 0) GD.Print($"options: shadow level {FieldShadows.Level} built {built} deferred static casters in {ms:F1} ms");
+        return ms;
     }
 
     /// <summary>The follow camera's loose for the camera option's speed scale (m_n04 / 100): CameraFinalLoose,

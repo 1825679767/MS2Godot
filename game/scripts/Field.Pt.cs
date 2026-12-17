@@ -133,8 +133,9 @@ void sky() {
         readonly bool oldFog;
         readonly Sky oldSky;
         readonly Color oldSunColour;
-        readonly bool oldSunShadow;
+        bool oldSunShadow;
         readonly float oldSunAngle;
+        public void SetRasterSunShadow(bool on) => oldSunShadow = on;
         readonly uint oldSunMask;
         ShaderMaterial sky;
         Node3D lights;
