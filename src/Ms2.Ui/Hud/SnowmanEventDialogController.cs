@@ -11,7 +11,9 @@ namespace Ms2.Ui.Hud;
 /// FUN_140e954b0: per snowman the counts and limits, the first reward item and the first bonus item) and the event's title (thema). The 1 s tick
 /// (vfunc_72 @0x140e94f40) refreshes the counts when the day changed since the last update. The movie's OnDailyCompleteReward and
 /// OnAccumCompleteReward (vfunc_28 @0x140e94cb0) are the two EventReward requests; its getTooltipItem answers an item tooltip (vfunc_45 @0x140e94ba0).
-/// STILL-OPEN: the client reads the widget's alignment and offsets from the event's layout file (m_e0, FUN_140e96a90); the HUD docks it at a fixed place.
+/// Not ported (not visible on our servers, which never send a snowman event): GameEventSnowmanCli::OnStart (gameeventcli.cpp:937) reads the
+/// widget's alignment and offsets from the event's layout file (m_e0, FUN_140e96a90, uisnowmaneventdialog.cpp:512-535) and vfunc_43
+/// (:207-213) places it through CAlignmentInfo; the HUD docks it at a fixed place.
 /// </summary>
 public sealed class SnowmanEventDialogController : UiController
 {
