@@ -11,18 +11,21 @@ namespace Ms2.Ui;
 /// </summary>
 public sealed class OwnIdleSub
 {
-    public const int Stand = 1, Water = OwnPcState.WaterIdleSub, Stunt = 0xc;
+    public const int Stand = 1, Talk = 6, Water = OwnPcState.WaterIdleSub, Stunt = 0xc;
     public const int BoreFirst = 2, BoreLast = 5;
     public const int PoseCap = 0x4c, PoseBody = 0x4e, PoseGlove = 0x51, PoseMantle = 0x52, PoseShoes = 0x53;
 
     /// <summary>m_n10.</summary>
     public int Sub { get; private set; } = Stand;
 
-    // CTimer m_timerBore: the start (ms) and the period; period 0 is a reset timer (commonfiles/timer.cpp:55-172)
+    // CTimer m_timerBore / m_timerLeave: the start (ms) and the period; period 0 is a reset timer (commonfiles/timer.cpp:55-172)
     long boreStart;
     int borePeriod;
+    long leaveStart;
+    int leavePeriod;
 
     public bool IsBore => Sub is >= BoreFirst and <= BoreLast;
+    public bool IsTalk => Sub == Talk;
     public bool IsPose => IsPoseSub(Sub);
     public static bool IsPoseSub(int sub) => sub is PoseCap or PoseBody or PoseGlove or PoseMantle or PoseShoes;
 
@@ -34,7 +37,19 @@ public sealed class OwnIdleSub
     {
         Sub = runX ? Stunt : Stand;
         borePeriod = 0;
+        leavePeriod = 0;
         if (onWater) Sub = Water;
+    }
+
+    /// <summary>
+    /// StateIdle::vfunc_21 (@0x1417ce5b0, stateidle.cpp:484-490), called from PCBase::ShowChatBalloon -> MyPC::vfunc_94(0)
+    /// (mypc.cpp:2908-2937): starts m_timerLeave with ChatBalloonDuration (<paramref name="delayMs"/>) and switches to sub 6 (Talk).
+    /// </summary>
+    public void Speak(long nowMs, int delayMs)
+    {
+        leaveStart = nowMs;
+        leavePeriod = Math.Max(delayMs, 0);
+        Sub = Talk;
     }
 
     /// <summary>
@@ -59,22 +74,28 @@ public sealed class OwnIdleSub
     /// (<paramref name="looking"/>, CBoneRotateManager::IsLooking @0x140a35780, always 0 in the shipped client: its m_bEnabled
     /// is never set and no look action is ever started) picks a BORE entry
     /// (FUN_141679120(0x27) = rand() % count, -1 for none) as sub index + 2, clamped to 2..5, and resets the timer; a timer
-    /// not running then starts with BoreWaitingTick (m_delayBore +0xa00). Outside those the client's leave timer
-    /// (vfunc_21's talk sub 6) is the only other path, and the own PC never starts it (no MyPC caller of vfunc_21), so it
-    /// is left out.
+    /// not running then starts with BoreWaitingTick (m_delayBore +0xa00). In the else branch (sub != 1, battle, or busy),
+    /// an expired m_timerLeave (started by <see cref="Speak"/>, StateIdle::vfunc_21) returns sub to 1 (stateidle.cpp:667-670).
     /// </summary>
     public void UpdateTimers(long nowMs, bool battle, bool busy, bool looking, int delayMs, Func<int> randomIndex)
     {
         if (battle) borePeriod = 0;
-        if (Sub != Stand || battle || busy) return;
-        if (!looking && borePeriod != 0 && nowMs - boreStart >= borePeriod)
+        if (Sub == Stand && !battle && !busy)
         {
-            int n = randomIndex() + BoreFirst;
-            Sub = Math.Clamp(n, BoreFirst, BoreLast);
-            borePeriod = 0;
+            if (!looking && borePeriod != 0 && nowMs - boreStart >= borePeriod)
+            {
+                int n = randomIndex() + BoreFirst;
+                Sub = Math.Clamp(n, BoreFirst, BoreLast);
+                borePeriod = 0;
+            }
+            // IsRunning = a period and the time inside it; an expired timer is not running, so it starts again
+            if (borePeriod == 0 || nowMs - boreStart >= borePeriod) { boreStart = nowMs; borePeriod = Math.Max(delayMs, 0); }
         }
-        // IsRunning = a period and the time inside it; an expired timer is not running, so it starts again
-        if (borePeriod == 0 || nowMs - boreStart >= borePeriod) { boreStart = nowMs; borePeriod = Math.Max(delayMs, 0); }
+        else if (leavePeriod != 0 && nowMs - leaveStart >= leavePeriod)
+        {
+            Sub = Stand;
+            leavePeriod = 0;
+        }
     }
 
     /// <summary>

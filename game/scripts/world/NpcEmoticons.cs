@@ -280,6 +280,7 @@ public sealed partial class NpcEmoticons : CanvasLayer
             Status = () => GameOptions.Current.StatusOption,
             Common = tables.Common,
             ReplaceValueWords = t => tables.ReservedWords.ReplaceValueWords(t, Ms2Godot.Net.LiveSession.Instance?.Me.User?.Name),
+            SpeakerTurn = actor => { if (actor.IsMyPc && Viewer is Player p && IsInstanceValid(p)) p.OnChatSpeak(); },
             StreamerMode = static () => Settings.StreamerMode,
         };
         if (talk == null) return;
