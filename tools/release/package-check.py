@@ -28,6 +28,7 @@ does not (each finding is printed), 2 on a usage error.
 """
 import argparse
 import fnmatch
+import hashlib
 import io
 import json
 import os
@@ -51,6 +52,16 @@ LICENCES = ["LICENSE.txt", "THIRD-PARTY-NOTICES.txt", "README.txt"]
 DENOISER_SETUP = ["setup-denoiser.sh", "setup-denoiser.ps1", "sdk-pin.txt", "build.sh", "pt_denoiser_api.h",
                   "ngx/pt_denoiser_ngx.cpp", "ngx/LICENSE-EXCEPTION.txt"]
 DENOISER_DIR = "denoiser-setup"
+# the bundled niftools nif.xml (external/nifxml submodule, GPL-3.0, commit 970a6238218a106daaeb89a61bcda0eeaf9d08c4):
+# pinned by exact path and SHA-256 so no game XML can slip in under its name; a package carrying it must also carry
+# its GPL-3.0 LICENSE beside it and the entry in THIRD-PARTY-NOTICES.txt.
+NIFXML_DIR = "nifxml"
+NIFXML_FILES = ["nif.xml", "LICENSE"]
+NIFXML_FILE = f"{NIFXML_DIR}/nif.xml"
+NIFXML_LICENSE = f"{NIFXML_DIR}/LICENSE"
+NIFXML_SHA256 = "d6b76a83ea5fbadd21da5f06348b236a1c43da6bb76d108a2e8b749c22618dd6"
+NIFXML_NOTICE = ["https://github.com/niftools/nifxml", "970a6238218a106daaeb89a61bcda0eeaf9d08c4", "GPL-3.0"]
+NIFXML_LICENSE_TEXT = ["GNU GENERAL PUBLIC LICENSE", "Version 3, 29 June 2007"]
 # the optional in-client web pages of a Linux package (tools/release/package.py): the page renderer we build
 # (engine/webhost), the CEF build it was made for (cef-pin.txt) and the script that fetches that build on the player's
 # machine. Exactly these files when the folder is there (a package whose renderer build failed has none)
@@ -327,7 +338,14 @@ def check(path, platform, package, tracked):
             continue
         seen.add(e.path)
         head = e.head(64)
-        why = game_like(e.path, head)
+        if package and e.path == NIFXML_FILE:
+            digest = hashlib.sha256(e.data()).hexdigest()
+            if digest != NIFXML_SHA256:
+                bad.append(f"{e.path}: SHA-256 does not match the pinned nif.xml (got {digest[:12]}..., want {NIFXML_SHA256[:12]}...)")
+                continue
+            why = None
+        else:
+            why = game_like(e.path, head)
         if why:
             bad.append(f"{e.path}: {why}")
             continue
@@ -336,6 +354,8 @@ def check(path, platform, package, tracked):
         if len(parts) == 1:
             ok = name in ROOT[platform] or (package and name in LICENCES)
         elif package and parts[0] == DENOISER_DIR and "/".join(parts[1:]) in DENOISER_SETUP:
+            ok = True
+        elif package and parts[0] == NIFXML_DIR and len(parts) == 2 and name in NIFXML_FILES:
             ok = True
         elif package and platform == "linux" and parts[0] == WEBVIEW_DIR and len(parts) == 2 and name in WEBVIEW:
             ok = True
@@ -356,6 +376,10 @@ def check(path, platform, package, tracked):
             deps = e
         elif e.path == "THIRD-PARTY-NOTICES.txt":
             notices = e
+        elif e.path == NIFXML_LICENSE:
+            lic_text = " ".join(e.data().decode("utf-8", "replace").split())
+            if not all(" ".join(n.split()) in lic_text for n in NIFXML_LICENSE_TEXT):
+                bad.append(f"{e.path}: not the GPL-3.0 licence text")
         low = name.lower()
         if low.endswith((".dll", ".exe")) and not head.startswith(PE):
             bad.append(f"{e.path}: not a PE image")
@@ -394,6 +418,13 @@ def check(path, platform, package, tracked):
         text = " ".join(notices.data().decode("utf-8", "replace").split())
         if not all(" ".join(n.split()) in text for n in OFL_NOTICE):
             bad.append("THIRD-PARTY-NOTICES.txt: no SIL OFL 1.1 licence text (MS2Godot.pck ships Fira Sans Regular)")
+    nifxml = [f"{NIFXML_DIR}/{f}" for f in NIFXML_FILES]
+    if package and any(n in seen for n in nifxml):
+        need += nifxml
+        if notices is not None:
+            text = " ".join(notices.data().decode("utf-8", "replace").split())
+            if not all(" ".join(n.split()) in text for n in NIFXML_NOTICE):
+                bad.append("THIRD-PARTY-NOTICES.txt: no nifxml GPL-3.0 licence notice (nifxml/nif.xml is bundled)")
     bad += [f"{n}: missing" for n in need if n not in seen]
     # the compiler must run where the package runs: a Windows export made on Linux ships the Linux compiler
     other = f"{data_dir}/crossgen2/" + ("crossgen2" if platform == "windows" else "crossgen2.exe")
