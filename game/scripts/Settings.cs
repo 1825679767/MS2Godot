@@ -707,6 +707,44 @@ public static class Settings
         return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("ui", "remember_utility_panels") ? Source.LocalCfg : Source.Player;
     }
 
+    /// <summary>Raised when a minimap QoL option changes so an open minimap updates live.</summary>
+    public static event System.Action MinimapOptionsChanged;
+    internal static void NotifyMinimapOptionsChanged() => MinimapOptionsChanged?.Invoke();
+
+    /// <summary>Opt-in toggle mode for the Tab large minimap (press Tab to toggle, Esc or unfocus closes). Off by default
+    /// (retail hold mode); MS2_MINIMAP_TAB_TOGGLE=1 or [ui] minimap_tab_toggle=true turns it on.</summary>
+    public static bool MinimapTabToggle
+    {
+        get => minimapTabToggle ??= Flag("MS2_MINIMAP_TAB_TOGGLE", "ui", "minimap_tab_toggle", false);
+        set => minimapTabToggle = value;
+    }
+    static bool? minimapTabToggle;
+
+    /// <summary>Where <see cref="MinimapTabToggle"/> comes from: MS2_MINIMAP_TAB_TOGGLE env, res://local.cfg [ui], or player.</summary>
+    public static Source SourceOfMinimapTabToggle()
+    {
+        if (!string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("MS2_MINIMAP_TAB_TOGGLE"))) return Source.Environment;
+        var local = new ConfigFile();
+        return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("ui", "minimap_tab_toggle") ? Source.LocalCfg : Source.Player;
+    }
+
+    /// <summary>Opt-in mouse-wheel zoom on the minimap (0.25 steps across 0.5..2.0; Shift+Wheel resizes frame). Off by default
+    /// (retail frame resize); MS2_MINIMAP_WHEEL_ZOOM=1 or [ui] minimap_wheel_zoom=true turns it on.</summary>
+    public static bool MinimapWheelZoom
+    {
+        get => minimapWheelZoom ??= Flag("MS2_MINIMAP_WHEEL_ZOOM", "ui", "minimap_wheel_zoom", false);
+        set => minimapWheelZoom = value;
+    }
+    static bool? minimapWheelZoom;
+
+    /// <summary>Where <see cref="MinimapWheelZoom"/> comes from: MS2_MINIMAP_WHEEL_ZOOM env, res://local.cfg [ui], or player.</summary>
+    public static Source SourceOfMinimapWheelZoom()
+    {
+        if (!string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("MS2_MINIMAP_WHEEL_ZOOM"))) return Source.Environment;
+        var local = new ConfigFile();
+        return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("ui", "minimap_wheel_zoom") ? Source.LocalCfg : Source.Player;
+    }
+
     /// <summary>
     /// Classic system banners (uisystemtext): off by default (enhanced separate warning/quest timers, repeat xN,
     /// queued quest updates and backlog drain). Set [ui] classic_system_banners=true in local.cfg or settings.cfg
@@ -1288,6 +1326,8 @@ public static class Settings
         monitor = null;
         rememberUtilityPanels = null;
         classicSystemBanners = null;
+        minimapTabToggle = null;
+        minimapWheelZoom = null;
         tts = null;
         ttsNotices = null;
         ttsChat = null;
@@ -1339,6 +1379,7 @@ public static class Settings
         if (prevMonitor != nextMonitor) ScreenMode.SetMonitor(nextMonitor);
         NotifyChatOptionsChanged();
         NotifyCombatOptionsChanged();
+        NotifyMinimapOptionsChanged();
         global::Ms2Godot.DiscordPresence.ApplySettings();
     }
 

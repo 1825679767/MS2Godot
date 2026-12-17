@@ -473,6 +473,7 @@ public partial class HudScene : Node, IUiStageHost
         ChatLog.FileLogger = null;
         Settings.ChatOptionsChanged -= ApplyChatOptions;
         Settings.CombatOptionsChanged -= ApplyCombatOptions;
+        Settings.MinimapOptionsChanged -= ApplyMinimapOptions;
         unwatchCommunityPopup?.Invoke();
         unwatchCommunityPopup = null;
         unwatchNewItems?.Invoke();
@@ -1169,6 +1170,13 @@ public partial class HudScene : Node, IUiStageHost
         if (individualDps != null) { individualDps.RememberState = on; if (on) individualDps.SaveTransform(); }
         if (partyDps != null) { partyDps.RememberState = on; if (on) partyDps.SaveTransform(); }
         if (chaosDps != null) { chaosDps.RememberState = on; if (on) chaosDps.SaveTransform(); }
+    }
+
+    void ApplyMinimapOptions()
+    {
+        if (minimapSide == null) return;
+        minimapSide.TabToggleMode = Settings.MinimapTabToggle;
+        minimapSide.WheelZoom = Settings.MinimapWheelZoom;
     }
 
     Ms2.Ui.Hud.HouseVisitQuestion houseVisit;
@@ -1992,7 +2000,11 @@ public partial class HudScene : Node, IUiStageHost
             HomeAddress = () => Ms2Godot.Net.LiveSession.Instance is { } hl
                 ? AddressTable.HomeAddress(hl.Home, hl.UgcMaps(), id => hudModel.Tables.MapName(id)) : "",
             RememberState = Settings.RememberUtilityPanels,
+            TabToggleMode = Settings.MinimapTabToggle,
+            WheelZoom = Settings.MinimapWheelZoom,
         };
+        Settings.MinimapOptionsChanged -= ApplyMinimapOptions;
+        Settings.MinimapOptionsChanged += ApplyMinimapOptions;
         WireMinimapDungeons(c);
         c.DepthLayerSwapped += MinimapDepthLayer;
         c.WorldMap += ToggleWorldMap;       // OnWorldMap (uiminimapentity.cpp:1253): ToggleDialog(0x4e42)
@@ -3142,6 +3154,7 @@ public partial class HudScene : Node, IUiStageHost
         if (SceneGameHotkey(k)) return true;                  // UISceneGame::vfunc_13: left Ctrl+T / Ctrl+U / Ctrl+Alt+U / screenshot 0x493ef / photo mode
         if (k.Keycode == Key.Escape && ExitPhotoModeOnEscape()) return true;
         if (MovieLayerHost.Layers.CurrentSubScene == SubSceneId.UiHidden) return false;   // UISceneGameScreenShot::vfunc_13
+        if (k.Keycode == Key.Escape && !Ms2.Ui.InputBlock.TextFieldFocused() && minimapSide?.EscapeKey() == true) return true;
         if (field && PartyDpsKeys(k)) return true;
         if (ItemOptionCreateKeys(k, field)) return true;          // UIItemOptionCreateDialog::vfunc_13 Enter/Tab, HandleDebugHotkeys left Ctrl+O
         bool actions = Ms2.Ui.InputBlock.ActionKeys && !observerActionKeysDisabled;   // FUN_141431fc0

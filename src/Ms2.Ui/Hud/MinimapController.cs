@@ -829,6 +829,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         int initW = RememberState ? SavedWidth : 0;
         int initH = RememberState ? SavedHeight : 0;
         float initScale = RememberState ? SavedScale : 1.0f;
+        bool initFullMap = FullMap;
         int initBgAlpha = RememberState ? SavedBgAlpha : 30;
         int initMapAlpha = RememberState ? SavedMapAlpha : 100;
         initializingUi = true;
@@ -852,6 +853,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         finally { initializingUi = false; }
         uiInitialized = true;
         maxPanel = Host.Child("m_maxpanel") as AsObject;     // m_maxPanel = GetChild("m_maxpanel") (uiminimapentity.cpp:3471)
+        AttachWheelZoomAfterInit(initScale, initFullMap);
     }
 
     /// <summary>BuildShowAttributes' default entries (uiminimapentity.cpp:2190-2198): layer, default state, textKey.</summary>

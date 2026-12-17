@@ -15,12 +15,30 @@ public sealed partial class MinimapController
     bool tabHeld;            // m_1fa: the large map is shown for the held key
     bool tabGuideHeld;       // m_1fb: a guide action keeps the large map on (FUN_141a3ad80), the key's poll stays off
     bool padTabHeld;         // the current tabHeld came from a pad press (so pad disconnect/disable lets it go)
+    bool tabToggleMode;      // opt-in QoL: Tab toggles the large map instead of requiring hold (default false = retail hold)
+    bool hasPreTabZoom;      // fine zoom saved before onTabKeyDown so onTabKeyUp does not snap back to 0.5/1.0/1.5
+    double preTabZoom = 1.0;
+    bool preTabFullMap;
 
     /// <summary>m_1fa.</summary>
     public bool TabHeld => tabHeld;
 
     /// <summary>Whether the pad is holding the large map open (cleared on release, OnTabKeyUp, or pad disconnect).</summary>
     public bool PadTabHeld => padTabHeld;
+
+    /// <summary>Opt-in QoL: when true, pressing the minimap extend action toggles the large map open/closed (Escape and focus
+    /// loss also close it) instead of requiring the key to be held. Default false matches retail UIMinimapDialog::vfunc_13.</summary>
+    public bool TabToggleMode
+    {
+        get => tabToggleMode;
+        set
+        {
+            if (tabToggleMode == value) return;
+            tabToggleMode = value;
+            // Leaving toggle mode while the large map is toggled open dismisses it so it cannot stay stuck open.
+            if (!value && tabHeld && !tabGuideHeld) OnTabKeyUp();
+        }
+    }
 
     /// <summary>The window moved to another draw layer (FUN_1422dc260 = UISwfEntity::SwapDepthLayer, uiswfentity.cpp:268): the
     /// layer it is drawn in now. STILL-OPEN: OnTabKeyDown / OnTabKeyUp also move the entity between the manager's input lists
@@ -31,14 +49,32 @@ public sealed partial class MinimapController
     /// UIMinimapDialog::vfunc_13 @0x141a36f10 (uiminimapentity.cpp:1346-1366) past the base dialog's keys: no movie (m_30) or the
     /// guide's hold (m_1fb) does nothing; a held map with the window inactive (g_bAppActive 0) is let go; else a press of the
     /// action shows the large map unless a text field of the movie has the focus, and its release lets it go.
+    /// When <see cref="TabToggleMode"/> is enabled, a press toggles the large map open/closed and release is ignored.
     /// </summary>
     public void TabKeyPoll(bool pressed, bool released, bool textFieldFocused, bool appActive)
     {
         if (Host?.Entity == null) return;
         if (tabGuideHeld) return;
-        if (tabHeld && !appActive) OnTabKeyUp();
-        else if (pressed) { if (!textFieldFocused) OnTabKeyDown(); }
+        if (tabHeld && !appActive) { OnTabKeyUp(); return; }
+        if (tabToggleMode)
+        {
+            if (pressed && !textFieldFocused)
+            {
+                if (tabHeld) OnTabKeyUp();
+                else OnTabKeyDown();
+            }
+            return;
+        }
+        if (pressed) { if (!textFieldFocused) OnTabKeyDown(); }
         else if (released) OnTabKeyUp();
+    }
+
+    /// <summary>Dismisses a toggled large map on Escape; returns true when consumed. Does nothing in Hold mode or under a guide hold.</summary>
+    public override bool EscapeKey()
+    {
+        if (!tabToggleMode || !tabHeld || tabGuideHeld || Host?.Entity == null) return false;
+        OnTabKeyUp();
+        return true;
     }
 
     /// <summary>
@@ -46,8 +82,9 @@ public sealed partial class MinimapController
     /// (keytable.cpp:1079-1105) walk every key bound to the action, the pad keys too (WasKeyPressedGated / WasKeyReleasedGated
     /// read the pad, ms2inputservice), and DefaultXboxKey.xml and DefaultPSKey.xml bind d-pad up to it. A press counts only
     /// when <paramref name="canShow"/> (the same gates as the key's: in the field, no loading cover, no dialog that took the
-    /// key first); a release always lets go. If the pad disconnects or is disabled while holding the large map, the hold is let
-    /// go without disturbing a keyboard or guide hold. <paramref name="textFieldFocused"/> is read only on a press.
+    /// key first); a release always lets go in Hold mode (ignored in Toggle mode). If the pad disconnects or is disabled while
+    /// holding the large map, the hold is let go without disturbing a keyboard or guide hold. <paramref name="textFieldFocused"/>
+    /// is read only on a press.
     /// </summary>
     public void PadPoll(PadInput pad, bool canShow, Func<bool> textFieldFocused)
     {
@@ -56,7 +93,7 @@ public sealed partial class MinimapController
             if (padTabHeld)
             {
                 padTabHeld = false;
-                TabKeyPoll(false, true, false, true);
+                if (!tabGuideHeld) OnTabKeyUp();
             }
             return;
         }
@@ -67,7 +104,7 @@ public sealed partial class MinimapController
             bool was = tabHeld;
             TabKeyPoll(pressed && canShow, released, pressed && textFieldFocused(), true);
             if (pressed && !was && tabHeld) padTabHeld = true;
-            if (released) padTabHeld = false;
+            if ((released && !tabToggleMode) || !tabHeld) padTabHeld = false;
         }
     }
 
@@ -80,6 +117,12 @@ public sealed partial class MinimapController
         if (Host?.Entity == null) return;
         if (ForceMinimize) return;
         if (!fieldLoaded) return;
+        if (!tabHeld && wheelZoom)
+        {
+            preTabZoom = CurrentZoom;
+            preTabFullMap = FullMap;
+            hasPreTabZoom = true;
+        }
         Host.Invoke("onTabKeyDown");
         tabHeld = true;
         DepthLayerSwapped?.Invoke(TabDrawLayer);
@@ -94,6 +137,11 @@ public sealed partial class MinimapController
         Host.Invoke("onTabKeyUp");
         tabHeld = false;
         padTabHeld = false;
+        if (hasPreTabZoom)
+        {
+            hasPreTabZoom = false;
+            ApplyFineZoom(preTabZoom, preTabFullMap, notifySave: false);
+        }
         DepthLayerSwapped?.Invoke(LoadLayer);
     }
 
