@@ -13,7 +13,8 @@ namespace Ms2Godot.Tests;
 /// <summary>
 /// Headless check (res://tests/tooltip_reset.tscn, needs the game data): the ways the game ends a tooltip the Smooth delay
 /// option still holds hidden, in the tooltip layer's movie as the game runs it. The option changed while one waits (the
-/// settings reload: Instant and Classic show it at once). Quits with 0 when all hold, else 1.
+/// settings reload: Instant and Classic show it at once). The window losing focus (the application's and the window's
+/// own focus out): a waiting tooltip closes and never shows, one already shown stays. Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class TooltipResetCheck : Node
 {
@@ -91,11 +92,12 @@ public partial class TooltipResetCheck : Node
         await Frames(4);
 
         await Clean(); await OptionChanged();
+        await Clean(); await FocusLost();
 
         Option("");
         GD.Print($"tooltip reset: {checks} checks, {fails.Count} failed");
         foreach (var f in fails) GD.PrintErr("tooltip reset FAIL: " + f);
-        GetTree().Quit(fails.Count == 0 && checks >= 8 ? 0 : 1);
+        GetTree().Quit(fails.Count == 0 && checks >= 20 ? 0 : 1);
     }
 
     /// <summary>The option changed while a Smooth tooltip waits: Instant and Classic show it at once, no timer is left, and
@@ -126,5 +128,33 @@ public partial class TooltipResetCheck : Node
         await Frames(2);
     }
 
+    /// <summary>The window loses focus (the application's focus out, and the window's own): a waiting tooltip closes and
+    /// never shows, a shown one stays.</summary>
+    async System.Threading.Tasks.Task FocusLost()
+    {
+        foreach (var (what, name) in new[] { ((int)NotificationApplicationFocusOut, "application focus out"), ((int)NotificationWMWindowFocusOut, "window focus out") })
+        {
+            await Clean();
+            Option("smooth");
+            int waiting = Create();
+            var held = tips.TooltipById(waiting);
+            Is(held is { visible: false } && tips.Held == 1, $"{name}: a tooltip waits (held {tips.Held})");
+            layer._Notification(what);
+            Is(tips.Held == 0, $"{name}: the timer stopped (held {tips.Held})");
+            Is(!tips.Open.Contains(waiting), $"{name}: the waiting tooltip closed");
+            await Ms(250);
+            Is(held is { visible: false }, $"{name}: the waiting tooltip never shows");
+            layer._Notification((int)NotificationApplicationFocusIn);
+            int shown = Create();
+            await Ms(250);
+            Is(Visible(shown), $"{name}: the next tooltip shown after its wait");
+            layer._Notification(what);
+            Is(Visible(shown) && tips.Open.Contains(shown), $"{name}: a shown tooltip stays");
+            layer._Notification((int)NotificationApplicationFocusIn);
+            UiHost.Tooltips.Call("destroyTooltip", new object[] { shown });
+            await Frames(2);
+        }
+        Option("");
+    }
 }
 #endif

@@ -226,6 +226,17 @@ public sealed class TooltipController : UiController, ITooltipMovie
         held.Clear();
     }
 
+    /// <summary>The window lost its focus: every tooltip still waiting to show (held by the delay option, or a label on its
+    /// own onDelay) closes, and the Smooth grace ends; a shown one stays, as in the client. Classic keeps the movie's own.</summary>
+    public void DropWaiting()
+    {
+        if (TooltipDelay.Mode == TooltipDelay.Classic || root == null) return;
+        for (int i = open.Count - 1; i >= 0; i--)
+            if (TooltipById(open[i]) is not { visible: true }) DestroyTooltip(open[i]);
+        StopHeld();
+        lastCloseMs = double.NegativeInfinity;
+    }
+
     /// <summary>Every delay timer stops; the tooltips stay as they are.</summary>
     void StopHeld()
     {

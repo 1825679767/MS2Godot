@@ -66,6 +66,13 @@ public partial class TooltipLayer : CanvasLayer
         if (instance == this) instance = null;
     }
 
+    /// <summary>The window lost its focus (the application's, or the window's own): a tooltip the delay option still holds
+    /// closes rather than showing over another program (<see cref="TooltipController.DropWaiting"/>).</summary>
+    public override void _Notification(int what)
+    {
+        if (what is (int)NotificationApplicationFocusOut or (int)NotificationWMWindowFocusOut) controller?.DropWaiting();
+    }
+
     /// <summary>The layer's movie (CUIService's one tooltip movie), while it is made.</summary>
     public static MovieDialog LayerMovie => instance != null && IsInstanceValid(instance) ? instance.movie : null;
 
