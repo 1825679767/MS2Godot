@@ -28,9 +28,9 @@ public partial class HudScene : Ms2Godot.Net.IGuideHudState
     public int? MasteryMainTab => mastery?.MainTabIndex();
     public int? MasterySubTab => mastery?.SubTabIndex();
 
-    /// <summary>CGuideConditionMentoringPage::vfunc_3 (unit_1413a9df0_2.cpp:726-741): UIMentoringDialog (0x4f4b) open and showing page.</summary>
+    /// <summary>CGuideConditionMentoringPage::vfunc_3 (unit_1413a9df0_2.cpp:726-741): UIMentoringDialog (0x4f4b) open, visible and showing page.</summary>
     public bool MentoringPageShown(string page) =>
-        MentoringOpen && string.Equals(mentoring.Page, page, StringComparison.Ordinal);
+        MentoringOpen && mentoring.EntityShown && string.Equals(mentoring.Page, page, StringComparison.Ordinal);
 
     /// <summary>CGuideConditionPlayInstrumentHasSelectItem / TabIndex (unit_1413a9df0_2.cpp:614-641): UIPlayInstrumentDialog (0x4eec).</summary>
     public bool? InstrumentHasScore => instrumentDialog?.HasAnyScore;

@@ -1380,9 +1380,11 @@ void fragment() {
     public void Restart(float delay)
     {
         if (lodCulled != null) { Array.Clear(lodCulled); lodLevel = 0; ApplyLod(); }   // a new CNifEffect: the walk runs afresh
-        bool wasFading = fade.Active;
+        bool wasFading = fade.Active || externalAlpha != 1f;
         t = 0; Finished = false; Delay = delay; ParticlesEmitted = 0; haveZg = false; haveAxes = false;
         fade.Reset();
+        externalAlpha = 1f;
+        externalAlphaDirty = false;
         bird?.Reset();
         worldX = new Vector3(1, 0, 0); worldZ = new Vector3(0, 0, 1);
         if (!shown) { z.Visible = true; shown = true; }

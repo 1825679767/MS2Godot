@@ -552,6 +552,7 @@ public sealed class MeratHeldProducts
                     s.State = m.State;
                     s.SellKind = m.SaleKind;
                     s.SaleEnd = m.Time;
+                    UpdateEarliestSaleEnd(changed);          // OnProductSaleStateChanged (meratmarketman.cpp:2379)
                     StateChanged?.Invoke(changed);
                 }
                 break;

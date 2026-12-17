@@ -77,8 +77,8 @@ public class GuideWorld
     public virtual int? InventoryTab => null;
     /// <summary>The party dialog: IsObserveModeAvailable; null when there is none.</summary>
     public virtual bool? CanObserveMode => null;
-    /// <summary>The chat emoticon dialog (0x4f80): the flag the ChatEmoticon condition reads (Unk_GcNoPoint, STILL-OPEN
-    /// what it is); null when there is none.</summary>
+    /// <summary>The chat emoticon dialog (0x4f80): whether m_setNewGroups (+0x178, UIChatEmoticonDialog) is non-empty
+    /// (CGuideConditionChatEmoticon::vfunc_3, unit_1413a9df0_2.cpp:993-996); null when there is none.</summary>
     public virtual bool? ChatEmoticonFlag => null;
     /// <summary>The mastery dialog (0x4f1e): its main / sub tab index; null when there is none.</summary>
     public virtual int? MasteryMainTab => null;

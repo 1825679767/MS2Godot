@@ -107,6 +107,16 @@ public class GuideWorldLiveTests
         });
         Assert.That(held.EarliestSaleEnd, Is.EqualTo(700));
 
+        // Mode 0x15 (OnProductSaleStateChanged, meratmarketman.cpp:2379) moving an item into state 2 updates EarliestSaleEnd
+        held.Apply(new MeretMarketBrowse
+        {
+            Mode = 0x15,
+            Key = 1,
+            State = 2,
+            Time = 600,
+        });
+        Assert.That(held.EarliestSaleEnd, Is.EqualTo(600));
+
         held.Clear();
         Assert.That(held.EarliestSaleEnd, Is.EqualTo(0));
     }

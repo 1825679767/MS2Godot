@@ -35,8 +35,10 @@ namespace Ms2Godot.World;
 /// model's twin (FieldBuilder.ReactableElsewhere); the node is shown and hidden as the instances are.</item>
 /// <item>A spawned MS2InteractActor (InteractObject mode 9: the field chests) gets its entity and actor at its first state
 /// (<see cref="Spawn"/>), drawn under the field's actors (<see cref="SpawnWith"/>); its remove frees them.</item>
-/// STILL-OPEN: a reactable model played as an effect, or one whose entity's own model is, has no reactable draw
-/// (FieldBuilder.InteractReactableDraws), so that object keeps its own model; how the client's BGTransparencyMgr element
+/// Data census: 0 of 2,649 reactable MS2InteractMesh entities across 1,927 KMS xblocks and 0 of 2,531 across 1,869 GMS2
+/// xblocks carry the EffectMesh mixin required by <see cref="FieldEntity.PlaysAsEffect"/>, so no reactable interact mesh plays
+/// as an effect in KMS or GMS2 data.
+/// STILL-OPEN: how the client's BGTransparencyMgr element
 /// carries over a scene graph swap (here the fade is dropped and the next test fades the new model again); a
 /// spawned MS2InteractMesh (InteractObject mode 9 with "urn:gamebryo-scenegraph:" assets: the billboards the InstallBillBoard
 /// items place, 10 of the 12 such items; no field event sends one) has no drawn entity here; EnableHighlight / DisableDynamicUpdate (the scene graph's update list) have no draw effect.
@@ -211,6 +213,9 @@ public sealed class FieldInteractDraws
         }
         spawnedMeshes.Clear();
         spawnedMeshCache.Clear();
+        foreach (var ra in reactAniMeshes.Values)
+            if (ra.Node != null && GodotObject.IsInstanceValid(ra.Node)) ra.Node.QueueFree();
+        reactAniMeshes.Clear();
         foreach (var l in outlined.Values) Free(l);
         outlined.Clear();
         foreach (var l in outlinedCubes.Values) Free(l);

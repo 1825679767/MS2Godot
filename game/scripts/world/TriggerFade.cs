@@ -195,7 +195,7 @@ public sealed partial class TriggerFade : Node
     {
         var copy = CopyOf(id, mm, index);
         if (copy != null) { copy.Xf = xf; copy.Node.Multimesh.SetInstanceTransform(0, xf); }
-        InstanceRows.SetTransform(mm, index, t.Shown && copy == null ? xf : new Transform3D(Zero, xf.Origin));
+        InstanceRows.SetTransform(mm, index, t.Shown && !Fading(id) ? xf : new Transform3D(Zero, xf.Origin));
     }
 
     /// <summary>Where a running fade draws its copy of the instance (null: no fade copies it).</summary>
@@ -275,6 +275,22 @@ public sealed partial class TriggerFade : Node
         foreach (var p in run.Parts) p.Mat.SetShaderParameter(ShaderParam.FadeAlpha, p.Model.MaterialAlpha * run.Alpha);
         foreach (var fx in run.Target.Attached)
             if (fx is Net.EffectInstance ei && GodotObject.IsInstanceValid(ei)) ei.ExternalAlpha = run.Alpha;
+    }
+
+    public override void _ExitTree()
+    {
+        foreach (var run in showers.Values) CleanupRun(run);
+        foreach (var run in hiders.Values) CleanupRun(run);
+        showers.Clear();
+        hiders.Clear();
+        SetProcess(false);
+    }
+
+    static void CleanupRun(Run run)
+    {
+        foreach (var p in run.Parts) p.Free();
+        foreach (var fx in run.Target.Attached)
+            if (fx is Net.EffectInstance ei && GodotObject.IsInstanceValid(ei)) ei.ExternalAlpha = 1f;
     }
 
     public override void _Process(double delta)

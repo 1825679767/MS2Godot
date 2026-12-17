@@ -48,8 +48,9 @@ public partial class LiveSession : IHoldPcWorld
     /// refuses. A ridee never matches: Ridee::vfunc_119 (ridee.cpp:638) fills its rider's map, its own stays empty. Of equal
     /// distances the lowest object id wins (<see cref="RemoteLayer.Nearer"/>). HoldPCAction::vfunc_1 runs it from the action
     /// key poll (FieldContents' 100 ms action-key tick), not per key press.
-    /// The pets are not searched: no pet model carries a Hold_PointNN node (both vfunc_119 branches use those 50 names).
-    /// STILL-OPEN: guide objects and cube spawn objects (PCBase too, own vfunc_119) are not searched.
+    /// The pets, guide objects, and cube spawn objects are not searched: no pet, guide, or cube-spawn model carries a
+    /// Hold_PointNN node (data census: 0 of 100 KMS / 86 GMS2 guide NIFs, 0 of 434 KMS / 428 GMS2 object XMLs referencing
+    /// any of the 31 KMS / 30 GMS2 Hold_Point NPC NIFs, and 0 of 9,416 KMS / 9,381 GMS2 map NIFs).
     /// </summary>
     public int FindHoldTarget(float range, out string node)
     {

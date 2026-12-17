@@ -122,7 +122,11 @@ public partial class GameFlow : Node
         {
             if (Current == State.Login)
             {
-                if (GetTree().CurrentScene is Ui.LoginScene { Controller: not null } ls) ls.Scene.FailConnect();
+                if (GetTree().CurrentScene is Ui.LoginScene { Controller: not null } ls)
+                {
+                    Ms2.Ui.LoginConnectFailure.Run(ls.DialogOpen ? ls.Controller.ShowConnectFailure : null, ls.Scene.FailConnect);
+                    ls.ServerList?.FailConnect();
+                }
             }
             else Go(State.Login);
         };

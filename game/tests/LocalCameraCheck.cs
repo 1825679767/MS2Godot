@@ -11,7 +11,7 @@ namespace Ms2Godot.Tests;
 /// Headless check (res://tests/local_camera.tscn) of the local camera mode (0x10) through <see cref="TriggerCamera"/> over
 /// a field's local camera setups and its trigger boxes (<see cref="FieldTriggers.Contains"/>):
 /// - 52000066: the LocalCamera packet of id 700 enters its Operate 2 setup from the follow mode and ends at the setup's
-///   view; an unknown id or id 0 does nothing; from the lock mode the enter does nothing (STILL-OPEN in TriggerCamera);
+///   view; an unknown id or id 0 does nothing; re-entering LocalTarget without StartLocal runs SetMode;
 ///   the leave goes back to the follow mode, which takes the local mode's shown camera (vfunc_7) and is placed again at
 ///   its own kept distance (FUN_14183cc80(1) then SetTarget(player, 1)). Turning the local cameras off moves the camera
 ///   back and sets the follow mode pending, which the next Update sets.
