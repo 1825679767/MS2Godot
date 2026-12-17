@@ -83,6 +83,7 @@ public partial class GameFlow : Node
         Ms2.Formats.World.EffectLod.Set(GameOptions.Current.GraphicOption.EffectStep);   // CGameOption::FUN_141243860 sets the effect service's step (gameoption.cpp:1925)
         RendererSettings.ApplyAtStartup();   // and CreateRendererSized makes the renderer with its multisampling and vsync (:601-609)
         SoundBuses.ApplyAtStartup();   // the saved volumes (the same FUN_141243860), before the first screen's first sound
+        Session.Reset();       // before the login music's read ahead: no reset after it drops what the login screen takes
         ReadAheadLoginBgm();   // every start reaches the login screen: its music's first read overlaps the UI layers' load below
         Ui.MessageBoxLayer.Ensure(this);   // CUIService::CreateAllDialogs registers the one message box layer (uiservice.cpp:2345)
         Ui.TooltipLayer.Ensure(this);      // GFxManager's init loads the one tooltip movie (LoadTooltipMovie, gfxmanager.cpp:135)
@@ -90,7 +91,6 @@ public partial class GameFlow : Node
         Ui.StreamerModeBadge.Ensure(this); // corner badge when Streamer mode is on (Experimental options)
         Ui.FirstRunScaleBanner.Ensure(this); // one-time banner only when a fresh 1440p/4K install picked a readable UI scale
         UiAudio.Ensure(this);              // the UI sounds' players, which outlive every field (PlaySystemSound's FMOD channels)
-        Session.Reset();
         Session.GameScene = GameScene;
         UiBridge.ToHost += OnHost;
         CharacterCreateScene.CharacterCreated += OnCreated;

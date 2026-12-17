@@ -259,6 +259,18 @@ public class SessionLeaveSiteTests
         Assert.That(Block(Read("flow", "GameFlow.cs"), "public override void _ExitTree()"), Does.Contain("FieldAudio.ResetSession();"));
     }
 
+    /// <summary>The flow's start resets the session before it reads the login music ahead: a reset there never drops the
+    /// read ahead the login screen's cue start takes.</summary>
+    [Test]
+    public void TheLoginReadAheadStartsAfterTheSessionReset()
+    {
+        var ready = Block(File.ReadAllText(Path.Combine(GameDir(), "flow", "GameFlow.cs")), "public override void _Ready()");
+        int reset = ready.IndexOf("Session.Reset();", StringComparison.Ordinal);
+        int read = ready.IndexOf("ReadAheadLoginBgm();", StringComparison.Ordinal);
+        Assert.That(reset, Is.GreaterThanOrEqualTo(0), "the start resets the session");
+        Assert.That(read, Is.GreaterThan(reset), "the login read ahead starts after the session reset");
+    }
+
     /// <summary>The text from <paramref name="header"/> to the brace that closes the block it opens.</summary>
     static string Block(string text, string header)
     {
