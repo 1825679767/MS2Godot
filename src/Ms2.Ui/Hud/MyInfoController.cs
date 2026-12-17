@@ -95,10 +95,11 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     public Func<PcInfo> Record;
     /// <summary>MyPC::GetStatPointManager (vfunc_87 reads it for the local record).</summary>
     public StatPointBook StatPoints;
-    /// <summary>GetOffenseScore (@0x141334890, uipcinfodialog.cpp:1431-1494) without feature 0xdf: Lua CalcPcDamage (not
-    /// ported). With the feature the port's <see cref="CombatScore"/> is used. STILL-OPEN: the CLua side (CalcPcDamage and
-    /// FUN_1406747a0) is not decompiled; feature 0xdf (StatScore_01) is on in the KMS and GMS2 feature.xml, so the branch is
-    /// not reached with either data set.</summary>
+    /// <summary>GetOffenseScore (@0x141334890, uipcinfodialog.cpp:1431-1494). With feature 0xdf (StatScore_01) the port's
+    /// <see cref="CombatScore"/> is used. Without it the client asks CLua::CalcPcDamage (luautil.cpp:1506-1524, the call through
+    /// FUN_1406747a0 :528-543) for the Lua calc_pc_damage (s = p0 + p1 / 1.07 + p2 / 0.95; max(s * max(1 - p4, 0) + s * p4 * p3,
+    /// 1)); that branch is not ported because feature 0xdf is on in the KMS and GMS2 feature.xml, so neither data set reaches
+    /// it.</summary>
     public Func<PcInfo, long> OffenseScore;
     /// <summary>CLua::FUN_140674a70(value, 0, critical): the critical damage rate GetBasicStat(0x12) shows, by default
     /// <see cref="CombatScore.CriticalDamageRate"/>.</summary>

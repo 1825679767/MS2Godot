@@ -578,11 +578,13 @@ public partial class MyInfoTests
         Assert.That(Cell(2, 0, "m_statValue"), Is.EqualTo("41"), "defense");
     }
 
+    /// <summary>KMS only: GMS2 has no shield row (no s_pc_info_name_shield); <see cref="AdvancedShowsTheStatLabels"/> checks that
+    /// GMS2 row list instead.</summary>
     [Test]
-    [GameData]
+    [GameData("kms")]
     public void TheShieldRowShowsTheLocalPlayersShieldTotal()
     {
-        if (!UiDataRows.IsKr(Packs())) Assert.Ignore("GMS2 has no shield row (no s_pc_info_name_shield)");
+        Assert.That(UiDataRows.IsKr(Packs()), Is.True, "the KMS data has the shield row");
         long shield = 1234;
         var (h, c, _, errors) = Load(x => x.Shield = () => shield);
         h.Invoke(h.Entity, "onDetailInfo", new object[] { null });
