@@ -22,6 +22,7 @@ public partial class HudScene
     bool FieldShortcutKeyId(int key)
     {
         int id = FieldShortcuts.DialogOfKey(hudModel.Keys, key, hudModel.IsFeatureEnabled, out long action);
+        if (action != 0 && SpecialShortcutKey(action)) return true;
         if (id == 0)
         {
             if (FieldShortcuts.ArenaClosedBox(action, hudModel.IsFeatureEnabled))
@@ -58,6 +59,29 @@ public partial class HudScene
         if (id is FieldShortcuts.DungeonFinder or FieldShortcuts.DungeonSearch) { minimapSide?.DismissToggledTab(); ToggleDungeonSearch(); }
         else if (id == FieldShortcuts.DungeonRoom) { minimapSide?.DismissToggledTab(); ToggleDungeonRoom(); }
         else GameMenuToggle(id);
+        return true;
+    }
+
+    /// <summary>
+    /// ExecuteActionKey's rows that toggle no dialog (<see cref="FieldShortcuts.SpecialOfAction"/>): false for a plain dialog
+    /// toggle. A key the GM gate takes (uiscenegame.cpp:1421-1428) skips ExecuteActionKey and so its ride gate; the others pass
+    /// FUN_141432010 first (keytable.cpp:731-732).
+    /// </summary>
+    bool SpecialShortcutKey(long action)
+    {
+        var live = Net.LiveSession.Instance;
+        var special = FieldShortcuts.SpecialOfAction(action, hudModel.IsFeatureEnabled, c => live?.ContentShutdown.IsShutdown(c) == true,
+            ChatLog?.GmLevel() ?? 0, live != null && hudModel.HasLocalPlayer && !live.Me.Dead, learningQuest is { IsClosed: false });
+        if (special == FieldShortcuts.SpecialKey.None) return false;
+        if (special == FieldShortcuts.SpecialKey.Taken || RideRefusesKey((int)action)) return true;
+        switch (special)
+        {
+            case FieldShortcuts.SpecialKey.BeautyScene: EnterBeautySceneAlone(""); break;
+            case FieldShortcuts.SpecialKey.UgcDesign: ToggleUgcDesign(); break;
+            case FieldShortcuts.SpecialKey.CloseLearningQuest: learningQuest.Close(); break;
+            case FieldShortcuts.SpecialKey.OpenLearningQuest: OpenLearningQuest(); break;
+            case FieldShortcuts.SpecialKey.ShutdownNotice: SystemNoticeId(FieldShortcuts.LapenshardShutdownNotice); break;
+        }
         return true;
     }
 

@@ -114,4 +114,49 @@ public class FieldShortcutsTests
         Assert.That(FieldShortcuts.DialogOfKey(null, 1, AllFeatures, out _), Is.Zero);
         Assert.That(FieldShortcuts.DialogOfKey(KeyTable.CreateEmpty(), 1, AllFeatures, out _), Is.Zero);
     }
+
+    static FieldShortcuts.SpecialKey Special(long action, int gm = 0, bool alive = true, bool lqOpen = false, bool feature = true, bool shut = false) =>
+        FieldShortcuts.SpecialOfAction(action, _ => feature, c => shut && c == FieldShortcuts.LapenshardShutdownContent, gm, alive, lqOpen);
+
+    /// <summary>UISceneGame::vfunc_13 (uiscenegame.cpp:1421-1428) + ExecuteActionKey (keytable.cpp:753-775): the beauty keys are
+    /// GM keys from level 0x32 and taken below it; 400011 needs a living local player.</summary>
+    [Test]
+    public void TheBeautyKeysAreGmKeysAndAlwaysTaken()
+    {
+        Assert.That(Special(400011, gm: 0x31), Is.EqualTo(FieldShortcuts.SpecialKey.Taken));
+        Assert.That(Special(400011, gm: 0x32), Is.EqualTo(FieldShortcuts.SpecialKey.BeautyScene));
+        Assert.That(Special(400011, gm: 0x32, alive: false), Is.EqualTo(FieldShortcuts.SpecialKey.Taken));
+        Assert.That(Special(400010, gm: 0x32), Is.EqualTo(FieldShortcuts.SpecialKey.Taken));
+        Assert.That(FieldShortcuts.DialogOfAction(400011, _ => true), Is.Zero);
+    }
+
+    /// <summary>keytable.cpp:861-879: 400028 is the game menu's design entry; 400030 closes the open learning quest dialog,
+    /// else runs OpenLearningQuestDialog.</summary>
+    [Test]
+    public void TheGameMenuKeysRunItsEntries()
+    {
+        Assert.That(Special(400028), Is.EqualTo(FieldShortcuts.SpecialKey.UgcDesign));
+        Assert.That(Special(400030), Is.EqualTo(FieldShortcuts.SpecialKey.OpenLearningQuest));
+        Assert.That(Special(400030, lqOpen: true), Is.EqualTo(FieldShortcuts.SpecialKey.CloseLearningQuest));
+    }
+
+    /// <summary>keytable.cpp:831-840: with feature 0xd3, content 0x5b shut down shows notice 0x2f7 instead of the dialog;
+    /// without the shutdown, or without the feature, the dialog table decides.</summary>
+    [Test]
+    public void TheLapenshardKeyAsksTheContentShutdownFirst()
+    {
+        Assert.That(Special(400038, shut: true), Is.EqualTo(FieldShortcuts.SpecialKey.ShutdownNotice));
+        Assert.That(Special(400038), Is.EqualTo(FieldShortcuts.SpecialKey.None));
+        Assert.That(Special(400038, feature: false, shut: true), Is.EqualTo(FieldShortcuts.SpecialKey.None));
+        Assert.That(FieldShortcuts.LapenshardShutdownNotice, Is.EqualTo(0x2f7));
+    }
+
+    /// <summary>Plain dialog rows and unbound actions stay with <see cref="FieldShortcuts.DialogOfAction"/>; 300014 has no dispatch.</summary>
+    [Test]
+    public void OtherActionsAreNotSpecial()
+    {
+        foreach (long a in FieldShortcuts.DialogActions)
+            if (a != 400038) Assert.That(Special(a, gm: 99), Is.EqualTo(FieldShortcuts.SpecialKey.None), $"{a}");
+        Assert.That(Special(300014, gm: 99), Is.EqualTo(FieldShortcuts.SpecialKey.None));
+    }
 }

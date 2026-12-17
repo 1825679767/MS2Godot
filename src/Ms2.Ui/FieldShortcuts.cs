@@ -78,9 +78,7 @@ public static class FieldShortcuts
     /// or whose feature is off. 400018 picks the finder (0x4f84) with feature 0xf9, else the older search (0x4f1c); 400020
     /// (feature 0x4e), 400026 (0x4a), 400035 (0x8c) and 400038 (0xd3) only with their feature.
     /// 400020 with its feature off opens nothing here (<see cref="ArenaClosedBox"/> says when the key shows the closed-season box
-    /// instead). STILL-OPEN: 400038 asks the content shutdown flag 0x5b (FUN_14025e7b0) first and shows system message 0x2f7; 400010 / 400011 (the beauty shop sub scene 0x620001f,
-    /// from level 50, DAT_143ab2914), 400028 / 400030 (the game menu's own popups) and 300014 (the Trigger packet) are not
-    /// dialog toggles and are not in this table.
+    /// instead). The rows that toggle no dialog, and 400038's shutdown check, are <see cref="SpecialOfAction"/>'s, asked first.
     /// </summary>
     public static int DialogOfAction(long action, Func<int, bool> featureEnabled)
     {
@@ -94,6 +92,60 @@ public static class FieldShortcuts
             case 400035: return Feature(Feature8c) ? 0x4f38 : 0;
             case 400038: return Feature(LapenshardFeature) ? Lapenshard : 0;
             default: return 0;
+        }
+    }
+
+    /// <summary>What an action key does when it is not a plain dialog toggle (<see cref="SpecialOfAction"/>).</summary>
+    public enum SpecialKey
+    {
+        /// <summary>A plain dialog toggle, or no field action: <see cref="DialogOfAction"/> decides.</summary>
+        None,
+        /// <summary>The key is taken and does nothing.</summary>
+        Taken,
+        /// <summary>400011: the beauty shop sub scene 0x620001f alone (keytable.cpp:769-775).</summary>
+        BeautyScene,
+        /// <summary>400028: the game menu's design entry, UIGameMenuDialog::FUN_14193bbe0 (keytable.cpp:861-867).</summary>
+        UgcDesign,
+        /// <summary>400030 with the learning quest dialog 0x4f18 open: CloseDialog(0x4f18) (keytable.cpp:872-873).</summary>
+        CloseLearningQuest,
+        /// <summary>400030 otherwise: UIGameMenuDialog::OpenLearningQuestDialog (keytable.cpp:874-879).</summary>
+        OpenLearningQuest,
+        /// <summary>400038 with content 0x5b shut down: FUN_141275260(0x2f7, 1, 1) instead of the lapenshard dialog (keytable.cpp:831-840).</summary>
+        ShutdownNotice,
+    }
+
+    public const long BeautyDevAction = 400010, BeautySceneAction = 400011, UgcDesignAction = 400028, LearningQuestAction = 400030,
+        LapenshardAction = 400038;
+
+    /// <summary>UISceneGame::vfunc_13 (uiscenegame.cpp:1421-1428) runs 400010 / 400011 only from GM level 0x32 (DAT_143ab2914).</summary>
+    public const int GmKeyLevel = 0x32;
+
+    /// <summary>CContentShutdown content 0x5b, which ExecuteActionKey asks before the lapenshard dialog, and its notice's common id.</summary>
+    public const int LapenshardShutdownContent = 0x5b, LapenshardShutdownNotice = 0x2f7;
+
+    /// <summary>
+    /// ExecuteActionKey's (keytable.cpp:727-900) rows that toggle no dialog, from UISceneGame::vfunc_13's key walk:
+    /// 400010 / 400011 below GM level 0x32 are taken without a call (uiscenegame.cpp:1421-1428); 400011 enters the beauty shop
+    /// scene alone while the local player is alive; 400028 / 400030 are the game menu's design and learning quest entries;
+    /// 400038 with feature 0xd3 and content 0x5b shut down shows the notice. <paramref name="localAlive"/>: a local player that
+    /// is not dead (WorldService::GetLocalPlayer, IsDead). <paramref name="learningQuestOpen"/>: IsDialogOpen(0x4f18).
+    /// 400010 sets the scene's dialog mode 1 (keytable.cpp:753-768), which opens the developer beauty dialog 0x4e79
+    /// (UIBeautyShopDevDialog, uiscenegame.cpp:684); STILL-OPEN: that dialog is not ported, so the key is only taken.
+    /// 300014 (the Trigger packet with byte 4, keytable.cpp:776-781) has no dispatch: no key walk asks action 0x493ce.
+    /// </summary>
+    public static SpecialKey SpecialOfAction(long action, Func<int, bool> featureEnabled, Func<int, bool> shutdown, int gmLevel,
+        bool localAlive, bool learningQuestOpen)
+    {
+        switch (action)
+        {
+            case BeautyDevAction: return SpecialKey.Taken;
+            case BeautySceneAction: return gmLevel >= GmKeyLevel && localAlive ? SpecialKey.BeautyScene : SpecialKey.Taken;
+            case UgcDesignAction: return SpecialKey.UgcDesign;
+            case LearningQuestAction: return learningQuestOpen ? SpecialKey.CloseLearningQuest : SpecialKey.OpenLearningQuest;
+            case LapenshardAction:
+                return featureEnabled?.Invoke(LapenshardFeature) == true && shutdown?.Invoke(LapenshardShutdownContent) == true
+                    ? SpecialKey.ShutdownNotice : SpecialKey.None;
+            default: return SpecialKey.None;
         }
     }
 

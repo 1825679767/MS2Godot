@@ -30,6 +30,22 @@ public partial class HudScene
 
     bool BeautyOpen => beautyFlow.IsOpen;
 
+    /// <summary>
+    /// SetSubScene(0x620001f) with no dialog asked: the scene's own movie, whose OnExit goes back to the field. A cube's sub scene
+    /// (OpenCubeSubScene, functioncubeobject.cpp:1059-1070) sets its id first (<paramref name="cubeId"/>); the GM key 400011
+    /// (CKeyTable::ExecuteActionKey, keytable.cpp:769-775) enters it with none, so its leaving sends nothing.
+    /// </summary>
+    void EnterBeautySceneAlone(string cubeId)
+    {
+        if (beautyFlow.IsOpen || beautySceneMovie != null) return;   // the scene is up already
+        beautyScene.EnterFromCube(cubeId);
+        MovieLayerHost.Layers.EnterSubScene(Ms2.Ui.SubSceneId.BeautyShop);
+        MessageBoxQueue.Layer?.DrawOverPopupModal(beautyScene, true);
+        ShowBeautySceneMovie();   // no dialog: the scene's own movie, whose OnExit is LeaveToField
+        SetCameraEdit(true);
+        RefreshHomeMenuOnBeautyScene();
+    }
+
     /// <summary>Subscribes once per scene and unsubscribes with it (the LiveSession outlives a field reload's HUD).</summary>
     void WatchBeauty()
     {
@@ -83,16 +99,7 @@ public partial class HudScene
             Send = live.SendBeauty, EndTalk = () => live.EndTalk(),   // SendNpcTalkMode0
         };
         void OnRequested(BeautyReq req) => beautyFlow.OpenFor(req);
-        void OnCubeSubScene(string cubeId)   // OpenCubeSubScene (functioncubeobject.cpp:1059-1070): setCubeID, then SetSubScene(0x620001f)
-        {
-            if (beautyFlow.IsOpen || beautySceneMovie != null) return;   // the scene is up already
-            beautyScene.EnterFromCube(cubeId);
-            MovieLayerHost.Layers.EnterSubScene(Ms2.Ui.SubSceneId.BeautyShop);
-            MessageBoxQueue.Layer?.DrawOverPopupModal(beautyScene, true);
-            ShowBeautySceneMovie();   // no dialog: the scene's own movie, whose OnExit is LeaveToField
-            SetCameraEdit(true);
-            RefreshHomeMenuOnBeautyScene();
-        }
+        void OnCubeSubScene(string cubeId) => EnterBeautySceneAlone(cubeId);   // OpenCubeSubScene (functioncubeobject.cpp:1059-1070)
         void OnTalkMovePlayer(int portalId, uint npcId) => beautyScene.OnMessage("moveMyPC", portalId, npcId);
         beautyStyleFlow.CreateController = () => CreateBeautyStyle(live);
         beautyStyleFlow.Show = c => { EnterBeautyScene(0x4f03); c.Closed += LeaveBeautyScene; ShowBeautyStyle(c); };
