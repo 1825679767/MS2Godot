@@ -687,4 +687,39 @@ public partial class TalkCinematicTests
         Assert.That((r.Sent.Count, r.Ends), Is.EqualTo((0, ends)), how);
         Assert.That(r.Rt.Errors, Is.Empty);
     }
+
+    /// <summary>The per-frame and per-key talk work allocates nothing: the hold below its delay (fast talk on), the hold let go
+    /// (fast talk off: the host only calls ReleaseHold), the key test, and a number key on a page without choices.</summary>
+    [Test]
+    [GameData]
+    public void PerFrameHoldAndNumberKeyAllocateNothing()
+    {
+        var r = LoadAhead(predict: true);
+        bool on = true;
+        r.C.FastTalk = () => on;
+        void Frames()
+        {
+            for (int f = 0; f < 10; f++)
+            {
+                on = true;
+                r.C.Hold(TalkCinematicController.HoldKeyDown(true, true, false, false, keyDown: true), 1 / 30.0);
+                on = false;
+                r.C.ReleaseHold();
+                r.C.Hold(TalkCinematicController.HoldKeyDown(false, true, false, false, keyDown: true), 1 / 30.0);
+                r.C.ChoiceKey(1);
+            }
+        }
+        Frames();
+        // the least of three rounds: a round's first pass may meet the JIT's tier-up
+        long least = long.MaxValue;
+        for (int round = 0; round < 3; round++)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 100; i++) Frames();
+            least = Math.Min(least, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+        Assert.That(least, Is.EqualTo(0));
+        Assert.That(r.Sent, Is.Empty);
+        Assert.That(r.Rt.Errors, Is.Empty);
+    }
 }
