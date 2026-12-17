@@ -201,9 +201,8 @@ public sealed class GameOptionHost : IGameOptionDialogHost
     public ScreenModes Modes => ScreenMode.Modes;
     public string AdapterName => RenderingServer.GetVideoAdapterName();
 
-    /// <summary>CGameOption::GetBenchmarkLevel (gameoption.cpp:1943): video memory of 0x800 MB or less is level 0; the
-    /// rest needs the adapter's video memory and vendor, which are not read here, so 0.</summary>
-    public int BenchmarkLevel => 0;
+    /// <summary>Cached CGameOption::GetBenchmarkLevel (gameoption.cpp:1943) for Reset to Defaults and the 0x84d hardware warning.</summary>
+    public int BenchmarkLevel => ScreenMode.BenchmarkLevel(packs);
 
     public bool IsHdrSupported(int level) => table.IsHdrSupported(level);
     public bool IsShimmerSupported(int level) => table.IsShimmerSupported(level);

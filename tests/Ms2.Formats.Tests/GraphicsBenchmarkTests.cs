@@ -40,13 +40,23 @@ public class GraphicsBenchmarkTests
         Assert.That(GraphicsBenchmark.Evaluate(1024, "NVIDIA GeForce RTX 3080", BenchXml, BenchOptXml), Is.EqualTo(0));
         Assert.That(GraphicsBenchmark.Evaluate(2048, "NVIDIA GeForce RTX 3080", BenchXml, BenchOptXml), Is.EqualTo(0));
 
-        // NVIDIA prefix stripped and matched case-insensitively
+        // Software / CPU adapters force tier 0
+        Assert.That(GraphicsBenchmark.Evaluate(0, "llvmpipe (LLVM 17.0.6, 256 bits)", BenchXml, BenchOptXml, deviceKind: GpuDeviceKind.Cpu), Is.EqualTo(0));
+        Assert.That(GraphicsBenchmark.Evaluate(0, "Microsoft Basic Display Driver", BenchXml, BenchOptXml), Is.EqualTo(0));
+        Assert.That(GraphicsBenchmark.Evaluate(0, "AnyCpuDevice", BenchXml, BenchOptXml, deviceKind: GpuDeviceKind.Cpu), Is.EqualTo(0));
+
+        // NVIDIA prefix stripped and matched case-insensitively (including VRAM suffix normalization)
         Assert.That(GraphicsBenchmark.Evaluate(4096, "NVIDIA GeForce GT 730", BenchXml, BenchOptXml), Is.EqualTo(0));
         Assert.That(GraphicsBenchmark.Evaluate(6144, "NVIDIA GeForce GTX 1060", BenchXml, BenchOptXml), Is.EqualTo(2));
+        Assert.That(GraphicsBenchmark.Evaluate(6144, "NVIDIA GeForce GTX 1060 6GB", BenchXml, BenchOptXml), Is.EqualTo(2));
         Assert.That(GraphicsBenchmark.Evaluate(10240, "NVIDIA GeForce RTX 3080", BenchXml, BenchOptXml), Is.EqualTo(3));
 
-        // Unknown GPU defaults to tier 1 (gameoption.cpp:2033)
-        Assert.That(GraphicsBenchmark.Evaluate(8192, "Unknown Future GPU 9000", BenchXml, BenchOptXml), Is.EqualTo(1));
+        // Unlisted modern discrete GPUs get top tier; unknown integrated keeps client fallback tier 1 (gameoption.cpp:2033)
+        Assert.That(GraphicsBenchmark.Evaluate(0, "NVIDIA GeForce RTX 4090", BenchXml, BenchOptXml, deviceKind: GpuDeviceKind.Discrete), Is.EqualTo(3));
+        Assert.That(GraphicsBenchmark.Evaluate(0, "AMD Radeon RX 7900 XTX", BenchXml, BenchOptXml, deviceKind: GpuDeviceKind.Discrete), Is.EqualTo(3));
+        Assert.That(GraphicsBenchmark.Evaluate(0, "Unknown Future Discrete GPU", BenchXml, BenchOptXml, deviceKind: GpuDeviceKind.Discrete), Is.EqualTo(3));
+        Assert.That(GraphicsBenchmark.Evaluate(8192, "Unknown Integrated GPU", BenchXml, BenchOptXml, deviceKind: GpuDeviceKind.Integrated), Is.EqualTo(1));
+        Assert.That(GraphicsBenchmark.Evaluate(8192, "Unknown Adapter", BenchXml, BenchOptXml), Is.EqualTo(1));
 
         // Vendor 2 uses bandWidth table (gameoption.cpp:1952-1979)
         Assert.That(GraphicsBenchmark.Evaluate(8192, "Vendor2", BenchXml, BenchOptXml, isVendor2: true, bandwidth: 40), Is.EqualTo(0));
@@ -55,7 +65,7 @@ public class GraphicsBenchmarkTests
     }
 
     [Test]
-    public void StartupAppliesBenchmarkQualityOnlyWhenFresh()
+    public void StartupAppliesBenchmarkQualityOnlyWhenFreshAndNeverOverridesAfterSave()
     {
         var modes = new ScreenModes(new[] { new DisplayMode(1920, 1080, 32), new DisplayMode(1024, 768, 32) });
         var g = new GameOption.Graphic();
@@ -68,22 +78,57 @@ public class GraphicsBenchmarkTests
         modes.Startup(g, fresh: true, 1920, 1080, out save, benchmarkQuality: 3);
         Assert.That((g.Quality, g.ShadowLevel, g.EffectStep), Is.EqualTo((3, 3, 3)));
 
-        // Non-fresh install preserves user's saved quality
-        g.Quality = 2; g.ShadowLevel = 1; g.EffectStep = 2;
-        modes.Startup(g, fresh: false, 1920, 1080, out save, benchmarkQuality: 0);
+        // After user saves GameOption.xml (fresh becomes false), a second Startup call never overrides saved quality
+        var doc = new XDocument(new XElement("ms2"));
+        var opt = new GameOption(0);
+        opt.GraphicOption.Quality = 2;
+        opt.GraphicOption.ShadowLevel = 1;
+        opt.GraphicOption.EffectStep = 2;
+        opt.Save(doc);
+        Assert.That(GameOption.IsCurrent(doc), Is.True);
+
+        var reloaded = new GameOption(0);
+        reloaded.Load(doc, _ => false);
+        modes.Startup(reloaded.GraphicOption, fresh: false, 1920, 1080, out save, benchmarkQuality: 0);
         Assert.That(save, Is.False);
-        Assert.That((g.Quality, g.ShadowLevel, g.EffectStep), Is.EqualTo((2, 1, 2)));
+        Assert.That((reloaded.GraphicOption.Quality, reloaded.GraphicOption.ShadowLevel, reloaded.GraphicOption.EffectStep), Is.EqualTo((2, 1, 2)));
     }
 
     [Test, GameData]
-    public void RealDataBenchmarkTablesEvaluateWithoutError()
+    public void RealDataBenchmarkTablesEvaluateModernLegacyAndSoftwareAdapters()
     {
         using var packs = new PackSet(DataSets.Dir());
         if (!packs.Exists("Xml", "table/benchmark.xml") || !packs.Exists("Xml", "table/benchmarkoption.xml"))
             Assert.Fail("Expected table/benchmark.xml and table/benchmarkoption.xml in game data");
         var benchXml = PackXml.Parse(packs.Read("Xml", "table/benchmark.xml"));
         var benchOptXml = PackXml.Parse(packs.Read("Xml", "table/benchmarkoption.xml"));
-        int tier = GraphicsBenchmark.Evaluate(0, "NVIDIA GeForce GTX 1060", benchXml, benchOptXml);
-        Assert.That(tier, Is.InRange(0, 5));
+
+        // Modern discrete GPUs (including RTX 20/30/40, RX 6000/7000, and GTX 1060 6GB variant) get top tier (3)
+        Assert.That(GraphicsBenchmark.Evaluate(0, "NVIDIA GeForce RTX 2060", benchXml, benchOptXml, deviceKind: GpuDeviceKind.Discrete), Is.EqualTo(3));
+        Assert.That(GraphicsBenchmark.Evaluate(0, "NVIDIA GeForce RTX 3060", benchXml, benchOptXml, deviceKind: GpuDeviceKind.Discrete), Is.EqualTo(3));
+        Assert.That(GraphicsBenchmark.Evaluate(0, "NVIDIA GeForce RTX 3080", benchXml, benchOptXml, deviceKind: GpuDeviceKind.Discrete), Is.EqualTo(3));
+        Assert.That(GraphicsBenchmark.Evaluate(0, "NVIDIA GeForce RTX 4090", benchXml, benchOptXml, deviceKind: GpuDeviceKind.Discrete), Is.EqualTo(3));
+        Assert.That(GraphicsBenchmark.Evaluate(0, "AMD Radeon RX 6800 XT", benchXml, benchOptXml, deviceKind: GpuDeviceKind.Discrete), Is.EqualTo(3));
+        Assert.That(GraphicsBenchmark.Evaluate(0, "AMD Radeon RX 7900 XTX", benchXml, benchOptXml, deviceKind: GpuDeviceKind.Discrete), Is.EqualTo(3));
+        Assert.That(GraphicsBenchmark.Evaluate(0, "NVIDIA GeForce GTX 1060 6GB", benchXml, benchOptXml, deviceKind: GpuDeviceKind.Discrete), Is.EqualTo(3));
+        Assert.That(GraphicsBenchmark.Evaluate(0, "NVIDIA GeForce GTX 1060 6GB", benchXml, benchOptXml), Is.EqualTo(3));
+
+        // Legacy listed GPUs keep their table tiers
+        Assert.That(GraphicsBenchmark.Evaluate(0, "NVIDIA GeForce GTX 1080", benchXml, benchOptXml, deviceKind: GpuDeviceKind.Discrete), Is.EqualTo(3));
+        Assert.That(GraphicsBenchmark.Evaluate(0, "NVIDIA GeForce GTX 950", benchXml, benchOptXml, deviceKind: GpuDeviceKind.Discrete), Is.EqualTo(2));
+        Assert.That(GraphicsBenchmark.Evaluate(0, "NVIDIA GeForce GTX 960M", benchXml, benchOptXml, deviceKind: GpuDeviceKind.Discrete), Is.EqualTo(1));
+        Assert.That(GraphicsBenchmark.Evaluate(0, "NVIDIA GeForce GT 720", benchXml, benchOptXml, deviceKind: GpuDeviceKind.Discrete), Is.EqualTo(0));
+        Assert.That(GraphicsBenchmark.Evaluate(0, "Intel HD P530", benchXml, benchOptXml, deviceKind: GpuDeviceKind.Integrated), Is.EqualTo(0));
+
+        // Software / CPU adapters get tier 0; unknown integrated keeps tier 1 fallback
+        Assert.That(GraphicsBenchmark.Evaluate(0, "llvmpipe", benchXml, benchOptXml, deviceKind: GpuDeviceKind.Cpu), Is.EqualTo(0));
+        Assert.That(GraphicsBenchmark.Evaluate(0, "Microsoft Basic Display Driver", benchXml, benchOptXml), Is.EqualTo(0));
+        Assert.That(GraphicsBenchmark.Evaluate(0, "Intel UHD Graphics 999", benchXml, benchOptXml, deviceKind: GpuDeviceKind.Integrated), Is.EqualTo(1));
+
+        // AMD bandwidth path preserved (benchmarkOption.xml: 76/128/264/50000)
+        Assert.That(GraphicsBenchmark.Evaluate(0, "AMD Radeon", benchXml, benchOptXml, isVendor2: true, bandwidth: 64), Is.EqualTo(0));
+        Assert.That(GraphicsBenchmark.Evaluate(0, "AMD Radeon", benchXml, benchOptXml, isVendor2: true, bandwidth: 100), Is.EqualTo(1));
+        Assert.That(GraphicsBenchmark.Evaluate(0, "AMD Radeon", benchXml, benchOptXml, isVendor2: true, bandwidth: 200), Is.EqualTo(2));
+        Assert.That(GraphicsBenchmark.Evaluate(0, "AMD Radeon", benchXml, benchOptXml, isVendor2: true, bandwidth: 512), Is.EqualTo(3));
     }
 }

@@ -120,12 +120,7 @@ public static class ScreenMode
                 var packs = Ms2.Formats.Pack.PackSet.Shared(dataDir);
                 if (packs.Exists("Xml", "table/graphicoption.xml"))
                     qualityTable = GraphicOptionTable.Parse(Ms2.Formats.Text.PackXml.Parse(packs.Read("Xml", "table/graphicoption.xml")));
-                if (packs.Exists("Xml", "table/benchmark.xml") && packs.Exists("Xml", "table/benchmarkoption.xml"))
-                {
-                    var benchXml = Ms2.Formats.Text.PackXml.Parse(packs.Read("Xml", "table/benchmark.xml"));
-                    var benchOptXml = Ms2.Formats.Text.PackXml.Parse(packs.Read("Xml", "table/benchmarkoption.xml"));
-                    benchQuality = GraphicsBenchmark.Evaluate(0, RenderingServer.GetVideoAdapterName(), benchXml, benchOptXml);
-                }
+                benchQuality = ResolveBenchmarkLevel(packs);
             }
             catch (Exception e) { GD.PushWarning("display benchmark: " + e.Message); }
         }
@@ -142,6 +137,48 @@ public static class ScreenMode
         Apply(req);
         if (save) GameOptions.Save();
         else StartupDisplay.Write(g);   // a file saved by an older build has no startup window yet
+    }
+
+    static int? cachedBenchmarkLevel;
+
+    static GpuDeviceKind MapAdapterKind(RenderingDevice.DeviceType type) => type switch
+    {
+        RenderingDevice.DeviceType.IntegratedGpu => GpuDeviceKind.Integrated,
+        RenderingDevice.DeviceType.DiscreteGpu => GpuDeviceKind.Discrete,
+        RenderingDevice.DeviceType.VirtualGpu => GpuDeviceKind.Virtual,
+        RenderingDevice.DeviceType.Cpu => GpuDeviceKind.Cpu,
+        _ => GpuDeviceKind.Unknown,
+    };
+
+    static int? ResolveBenchmarkLevel(Ms2.Formats.Pack.PackSet packs)
+    {
+        if (cachedBenchmarkLevel is { } cached) return cached;
+        if (packs == null || !packs.Exists("Xml", "table/benchmark.xml") || !packs.Exists("Xml", "table/benchmarkoption.xml"))
+            return null;
+        var benchXml = Ms2.Formats.Text.PackXml.Parse(packs.Read("Xml", "table/benchmark.xml"));
+        var benchOptXml = Ms2.Formats.Text.PackXml.Parse(packs.Read("Xml", "table/benchmarkoption.xml"));
+        int level = GraphicsBenchmark.Evaluate(
+            0,
+            RenderingServer.GetVideoAdapterName(),
+            benchXml,
+            benchOptXml,
+            deviceKind: MapAdapterKind(RenderingServer.GetVideoAdapterType()));
+        cachedBenchmarkLevel = level;
+        return level;
+    }
+
+    /// <summary>Cached CGameOption::m_nBenchmark (gameoption.cpp:1945) for GameOptionHost (Reset to Defaults and 0x84d warning).</summary>
+    public static int BenchmarkLevel(Ms2.Formats.Pack.PackSet packs = null)
+    {
+        if (cachedBenchmarkLevel is { } cached) return cached;
+        try
+        {
+            if (packs == null && Settings.DataDir is { Length: > 0 } dataDir && Ms2.Formats.Pack.PackSet.ResolveFile(dataDir, "Xml.m2d") != null)
+                packs = Ms2.Formats.Pack.PackSet.Shared(dataDir);
+            if (ResolveBenchmarkLevel(packs) is { } level) return level;
+        }
+        catch (Exception e) { GD.PushWarning("display benchmark: " + e.Message); }
+        return 1;
     }
 
     /// <summary>The options dialog's switch (FUN_14125e910): false when neither the row nor 1024 x 768 can be used.</summary>

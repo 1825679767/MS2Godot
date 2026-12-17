@@ -412,7 +412,7 @@ public static class GameOptions
         finally { (g.ScreenMode, g.ResolutionIndex, g.Width, g.Height) = shown; }
         accountCommunity.Save(accountDoc);
         GameOption.SetOptionVersion(accountDoc);
-        try { GameOption.WriteFile(FilePath, doc); }
+        try { GameOption.WriteFile(FilePath, doc); FromDefault = false; }
         catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) { GD.PushWarning("options: " + ex.Message); }
         Write(accountPath, accountDoc);
         StartupDisplay.Write(g);
@@ -486,7 +486,7 @@ public static class GameOptions
     {
         GameOption.SetOptionVersion(doc);
         GameOption.SetOptionVersion(accountDoc);
-        try { GameOption.WriteFile(FilePath, doc); }
+        try { GameOption.WriteFile(FilePath, doc); FromDefault = false; }
         catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) { GD.PushWarning("options: " + ex.Message); }
         Write(accountPath, accountDoc);
     }

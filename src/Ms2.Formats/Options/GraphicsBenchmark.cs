@@ -5,25 +5,56 @@ using System.Xml.Linq;
 
 namespace Ms2.Formats.Options;
 
+/// <summary>Godot-free adapter device category (mirrors RenderingDevice.DeviceType).</summary>
+public enum GpuDeviceKind
+{
+    Unknown = 0,
+    Integrated = 1,
+    Discrete = 2,
+    Virtual = 3,
+    Cpu = 4,
+}
+
 /// <summary>
 /// CGameOption::GetBenchmarkLevel (@0x1412438f0, gameoption.cpp:1943-2035) and SetQuality (@0x14125e1f0,
 /// gameoptionstruct.cpp:2059-2076): picks the first-run graphics quality tier from video memory, adapter name,
-/// table/benchmark.xml and table/benchmarkOption.xml, and applies it to <see cref="GameOption.Graphic"/>.
+/// adapter kind, table/benchmark.xml and table/benchmarkOption.xml, and applies it to <see cref="GameOption.Graphic"/>.
 /// </summary>
 public static class GraphicsBenchmark
 {
     /// <summary>Low-VRAM threshold (0x800 = 2048 MB) that forces tier 0 (gameoption.cpp:1950).</summary>
     public const long LowVideoMemMb = 0x800;
 
+    static readonly string[] SoftwareAdapterTokens =
+    {
+        "llvmpipe", "lavapipe", "swiftshader", "microsoft basic display", "software rasterizer", "warp",
+    };
+
+    static readonly string[] ModernDiscreteTokens =
+    {
+        "rtx ", "gtx 16", "rx 5", "rx 6", "rx 7", "rx 9", "arc a", "arc b",
+        "radeon vii", "rx vega", "quadro rtx", "titan rtx", "titan v", "radeon pro w6", "radeon pro w7",
+    };
+
+    static readonly string[] VariantSuffixes =
+    {
+        " laptop gpu", " /pcie/sse2", " (r)", " (tm)",
+        " 24gb", " 20gb", " 16gb", " 12gb", " 11gb", " 10gb", " 8gb", " 6gb", " 4gb", " 3gb", " 2gb",
+    };
+
     /// <summary>
-    /// Evaluates the client's hardware tier (gameoption.cpp:1943-2035):
+    /// Evaluates the hardware tier (gameoption.cpp:1943-2035, extended for post-2016 GPUs not present in the 2016 table):
     /// <list type="bullet">
     /// <item><paramref name="videoMemMb"/> &gt; 0 and &lt;= 2048 MB: tier 0.</item>
-    /// <item><paramref name="isVendor2"/> (GPUManager::GetVendor() == 2): matches <paramref name="bandwidth"/> against
-    /// <c>benchmarkOption.xml</c> &lt;option level bandWidth/&gt; in ascending level order.</item>
-    /// <item>Otherwise: strips leading "NVIDIA ", lowercases, looks up &lt;vga name value/&gt; in <c>benchmark.xml</c>; if
-    /// found with non-zero value, matches &lt;option level value/&gt; in <c>benchmarkOption.xml</c> in ascending level order,
-    /// else returns default tier 1 (:2033).</item>
+    /// <item><paramref name="deviceKind"/> == <see cref="GpuDeviceKind.Cpu"/> or a software adapter: tier 0.</item>
+    /// <item><paramref name="isVendor2"/> with <paramref name="bandwidth"/> &gt; 0 (GPUManager::GetVendor() == 2): matches
+    /// <paramref name="bandwidth"/> against <c>benchmarkOption.xml</c> &lt;option level bandWidth/&gt; in ascending level order.</item>
+    /// <item>Otherwise: strips leading "NVIDIA " / "AMD ", lowercases, looks up &lt;vga name value/&gt; in
+    /// <c>benchmark.xml</c> (exact match first, then stripped of trailing VRAM/variant suffixes such as " 6gb"); if found
+    /// with non-zero value, matches &lt;option level value/&gt; in <c>benchmarkOption.xml</c>.</item>
+    /// <item>When unlisted: modern discrete GPUs (<see cref="GpuDeviceKind.Discrete"/> or post-2016 discrete families) receive
+    /// the table's top tier so modern hardware is never downgraded; unknown/integrated GPUs keep the client's tier 1 fallback
+    /// (:2033).</item>
     /// </list>
     /// </summary>
     public static int Evaluate(
@@ -32,11 +63,15 @@ public static class GraphicsBenchmark
         XDocument benchmarkXml,
         XDocument benchmarkOptionXml,
         bool isVendor2 = false,
-        ulong bandwidth = 0)
+        ulong bandwidth = 0,
+        GpuDeviceKind deviceKind = GpuDeviceKind.Unknown)
     {
         if (videoMemMb > 0 && videoMemMb <= LowVideoMemMb) return 0;
 
-        if (isVendor2)
+        string rawLower = (adapterName ?? "").Trim().ToLowerInvariant();
+        if (deviceKind == GpuDeviceKind.Cpu || IsSoftwareAdapter(rawLower)) return 0;
+
+        if (isVendor2 && bandwidth > 0)
         {
             var levels = ReadOptionThresholds(benchmarkOptionXml, "bandWidth");
             int tier = 0;
@@ -48,15 +83,26 @@ public static class GraphicsBenchmark
             return tier;
         }
 
-        string name = adapterName ?? "";
-        int nv = name.IndexOf("NVIDIA ", StringComparison.Ordinal);
-        if (nv >= 0) name = name[(nv + "NVIDIA ".Length)..];
-        name = name.ToLowerInvariant();
-
+        string name = StripVendorPrefix(adapterName ?? "").ToLowerInvariant();
         int vgaValue = FindVgaValue(benchmarkXml, name);
-        if (vgaValue == 0) return 1;
+        if (vgaValue == 0)
+        {
+            string normalized = StripVariantSuffixes(name);
+            if (normalized != name) vgaValue = FindVgaValue(benchmarkXml, normalized);
+        }
 
         var optLevels = ReadOptionThresholds(benchmarkOptionXml, "value");
+        if (vgaValue == 0)
+        {
+            if (deviceKind == GpuDeviceKind.Discrete || IsModernDiscreteGpu(rawLower))
+            {
+                int top = 3;
+                foreach (var level in optLevels.Keys) top = level;
+                return top;
+            }
+            return 1;
+        }
+
         int result = 0;
         foreach (var (level, threshold) in optLevels)
         {
@@ -64,6 +110,48 @@ public static class GraphicsBenchmark
             if (vgaValue <= threshold) break;
         }
         return result;
+    }
+
+    static string StripVendorPrefix(string adapterName)
+    {
+        string s = adapterName.Trim();
+        int nv = s.IndexOf("NVIDIA ", StringComparison.OrdinalIgnoreCase);
+        if (nv >= 0) s = s[(nv + "NVIDIA ".Length)..].TrimStart();
+        else if (s.StartsWith("AMD ", StringComparison.OrdinalIgnoreCase)) s = s["AMD ".Length..].TrimStart();
+        return s;
+    }
+
+    static string StripVariantSuffixes(string lowered)
+    {
+        string s = lowered.Trim();
+        bool changed = true;
+        while (changed)
+        {
+            changed = false;
+            foreach (var suffix in VariantSuffixes)
+            {
+                if (s.EndsWith(suffix, StringComparison.Ordinal))
+                {
+                    s = s[..^suffix.Length].TrimEnd();
+                    changed = true;
+                }
+            }
+        }
+        return s;
+    }
+
+    static bool IsSoftwareAdapter(string lowered)
+    {
+        foreach (var tok in SoftwareAdapterTokens)
+            if (lowered.Contains(tok, StringComparison.Ordinal)) return true;
+        return false;
+    }
+
+    static bool IsModernDiscreteGpu(string lowered)
+    {
+        foreach (var tok in ModernDiscreteTokens)
+            if (lowered.Contains(tok, StringComparison.Ordinal)) return true;
+        return false;
     }
 
     static int FindVgaValue(XDocument benchmarkXml, string loweredAdapterName)
