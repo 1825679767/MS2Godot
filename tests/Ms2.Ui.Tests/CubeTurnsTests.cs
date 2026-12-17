@@ -63,4 +63,80 @@ public class CubeTurnsTests
         Assert.That(seen, Is.EqualTo(180f));
         Assert.That(turns.Count, Is.EqualTo(0));
     }
+
+    [Test]
+    public void ZeroTo270TurnsClockwiseFrom360()
+    {
+        // Unk_CmRotate::Unk_CmRotate (@0x14115e2c0, cubemotionmanager.cpp:105-106):
+        // from ~0 to >180 wraps m_fFrom to 360 so 0 -> 270 turns clockwise (-90) instead of counterclockwise (+270).
+        var turns = new CubeTurns();
+        turns.Add(1, 0f, 270f, CubeCellMap.RotateMilliseconds);
+        Assert.That(turns.TryAt(1, out float start), Is.True);
+        Assert.That(start, Is.EqualTo(360f));
+
+        float prev = start;
+        for (int i = 0; i < 10; i++)
+        {
+            float seen = float.NaN;
+            turns.Update(20f, (_, d) => { seen = d; return true; });
+            Assert.That(seen, Is.LessThan(prev), $"step {i}: clockwise turn must decrease degrees");
+            Assert.That(seen, Is.GreaterThanOrEqualTo(270f).And.LessThanOrEqualTo(360f), $"step {i}: must stay in [270, 360]");
+            prev = seen;
+        }
+        Assert.That(prev, Is.EqualTo(270f));
+        Assert.That(turns.Count, Is.EqualTo(0));
+    }
+
+    [Test]
+    public void EightConsecutiveClockwiseRotatesAlwaysDecreaseYaw()
+    {
+        // Server clockwise steps: 0 -> 270 -> 180 -> 90 -> 0 -> 270 -> 180 -> 90 -> 0
+        var turns = new CubeTurns();
+        float cur = 0f;
+        float[] targets = { 270f, 180f, 90f, 0f, 270f, 180f, 90f, 0f };
+        for (int p = 0; p < targets.Length; p++)
+        {
+            float to = targets[p];
+            turns.Add(1, cur, to, CubeCellMap.RotateMilliseconds);
+            Assert.That(turns.TryAt(1, out float prev), Is.True);
+            Assert.That(prev - to, Is.EqualTo(90f).Within(1e-4f), $"press {p + 1} ({cur}->{to}): delta must be -90 deg");
+            for (int f = 0; f < 5; f++)
+            {
+                float seen = float.NaN;
+                turns.Update(40f, (_, d) => { seen = d; return true; });
+                Assert.That(seen, Is.LessThan(prev), $"press {p + 1} frame {f}: yaw must decrease (clockwise)");
+                prev = seen;
+            }
+            Assert.That(prev, Is.EqualTo(to));
+            Assert.That(turns.Count, Is.EqualTo(0));
+            cur = to;
+        }
+    }
+
+    [Test]
+    public void NearlyZeroAndHalfTurnBoundaryMatchClientRule()
+    {
+        // IsNearlyEqual (@0x14028d470): |from - 0| < 1e-6f; strict 180f < to - from
+        var turns = new CubeTurns();
+
+        // 0 -> 180 is NOT > 180: stays 0
+        turns.Add(1, 0f, 180f, 200);
+        Assert.That(turns.TryAt(1, out float a), Is.True);
+        Assert.That(a, Is.EqualTo(0f));
+
+        // 0 -> 180.1 IS > 180: wraps to 360
+        turns.Add(2, 0f, 180.1f, 200);
+        Assert.That(turns.TryAt(2, out float b), Is.True);
+        Assert.That(b, Is.EqualTo(360f));
+
+        // within 1e-6 of 0: wraps to 360
+        turns.Add(3, 5e-7f, 270f, 200);
+        Assert.That(turns.TryAt(3, out float c), Is.True);
+        Assert.That(c, Is.EqualTo(360f));
+
+        // outside 1e-6 of 0: does NOT wrap
+        turns.Add(4, 1e-5f, 270f, 200);
+        Assert.That(turns.TryAt(4, out float d), Is.True);
+        Assert.That(d, Is.EqualTo(1e-5f));
+    }
 }
