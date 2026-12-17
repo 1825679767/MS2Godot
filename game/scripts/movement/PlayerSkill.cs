@@ -216,17 +216,24 @@ public partial class Player : ISkillMotionOwner
     /// <summary>The frame's motion controller vfunc_5 result (<see cref="SkillMotion.Step"/>), m_bMoved's first term
     /// (stateskill.cpp:2859); false on a frame that took no controller step.</summary>
     bool skillMotionMoved;
+    /// <summary>The frame's second vfunc_68 of a moveType 2 / 3 skill (stateskill.cpp:2866-2874): it runs whenever the
+    /// skill takes input, a zero step (no key held) included, as the client calls it with kDir * speed * dt either way.</summary>
+    bool skillInputMoves;
+    /// <summary>That second move's step: the held move input at the rated speed (vfunc_95, :2870).</summary>
+    Vector3 skillInputStep;
 
     /// <summary>The own cast's motion for this frame (StateSkill::FUN_1417edc20, stateskill.cpp:2844-2878), in Godot units:
     /// the sequence's move keys passed since the last read (TextKeyEvent :958-977), then the controller's step and, for a
     /// moveType 2 / 3 skill with move time left, <paramref name="rawInput"/> (the held move or click input, as the walk
     /// state reads it) at the owner's speed. Zero without a playing cast or with magicControl (m_n10 0x3c).
-    /// STILL-OPEN: the client hands the two moves to vfunc_68 one after the other (each with its gravity step and
-    /// collision); here they are one sweep. With feature 0xca the running hit pause holds the move
-    /// (<see cref="SkillPauseHoldsMotion"/>, FUN_1417edc20 :2846-2853).</summary>
+    /// The client hands the two moves to vfunc_68 one after the other (:2862-2865, then :2866-2874), each with its own
+    /// controller step and collision: the result here is the motion's move and the input's step is left in
+    /// <see cref="skillInputStep"/> for the second <see cref="Integrate"/> (<see cref="skillInputMoves"/>). With feature 0xca
+    /// the running hit pause holds the move (<see cref="SkillPauseHoldsMotion"/>, FUN_1417edc20 :2846-2853).</summary>
     Vector3 SkillMotionMove(Vector2 rawInput, float dt)
     {
         skillMotionMoved = false;
+        skillInputMoves = false;
         if (!SkillSequencePlaying()) return Vector3.Zero;
         // the frame's text keys come before the state's move step (PCBase::vfunc_53, pcbase.cpp:3730-3732: the actor
         // update throws them, then m_spStateMgr->Update runs StateSkill::vfunc_3's FUN_1417edc20), so an attack point
@@ -246,7 +253,11 @@ public partial class Player : ISkillMotionOwner
         var d = FromMs2(skillMotion.Displacement);
         // vfunc_95 (stateskill.cpp:2870, RatedSpeed): the speed the last state set (m_unk_190.z; StateSkill sets none, so the
         // walk, run, ride or swim speed it came from) times vfunc_96 and m_f92c
-        if (input) d += dir * (RatedSpeed(baseSpeed) * dt);
+        if (input)
+        {
+            skillInputMoves = true;
+            skillInputStep = dir * (RatedSpeed(baseSpeed) * dt);
+        }
         return d;
     }
 

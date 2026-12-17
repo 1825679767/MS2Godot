@@ -111,7 +111,36 @@ public partial class SkillMoveVectorCheck : Node3D
         var early = pc.MoveVector;
         Expect(early == server, $"early sync: the server's move became {early} on the skill state's first steps");
         pc.CancelSkillSequence();
-        GD.Print($"skill move vector: moveType 0 kept {kept}, moveType 2 took {input}, chained {chained}, early sync {early}");
+        Steps(40, Vector2.Zero);
+
+        // a moveType 2 / 3 skill's input move is a second vfunc_68 (stateskill.cpp:2866-2874) with its own controller step,
+        // so a cast in the air falls by two gravity steps a frame, a zero input step included; moveType 0 by one. ShieldRush is
+        // a movingInMovekey skill, whose record has no time left here (no second step, :2867), so the cast drops that flag
+        CastMove AirMove(int skillMoveType) => new(m.MoveType, m.KeyMove, m.MoveDistance, m.MoveAngle, skillMoveType, false,
+            st.MagicControl, new System.Numerics.Vector3(1, 0, 0), m.IgnoreCollisionGroups);
+        float Drop(int moveType)
+        {
+            pc.GlobalPosition = new Vector3(0, 1000, 0);   // well inside the bounds (BoundsMax.Y 2000 clamps)
+            // the warp keeps the last ground hit, whose standing-still skip (pcbase.cpp:1778-1780) would hold the body: clear the
+            // controller's collision flags as a fall start does (ClearCollisionFlags)
+            var hit = typeof(Player).GetField("nxHit", BindingFlags.Instance | BindingFlags.NonPublic);
+            hit.SetValue(pc, System.Enum.ToObject(hit.FieldType, 0));
+            Steps(1, Vector2.Zero);
+            Expect(pc.PlaySkillSequence(Sequence, 1, AirMove(moveType), 0), $"{Sequence} (moveType {moveType} in the air) did not play");
+            float y0 = pc.GlobalPosition.Y;
+            Steps(5, Vector2.Zero);
+            float d = y0 - pc.GlobalPosition.Y;
+            pc.CancelSkillSequence();
+            Steps(60, Vector2.Zero);
+            return d;
+        }
+        float drop0 = Drop(0), drop2 = Drop(2);
+        // the second step adds at least g dt^2 / 2 a frame (FUN_1412407f0's fall step with the fall time at 0)
+        float least = 5 * 0.5f * -MoveConfig.SceneGravity * Dt * Dt * 0.9f;
+        Expect(drop2 - drop0 >= least, $"moveType 2 in the air: fell {drop2} vs moveType 0's {drop0}, not a second gravity step (>= {least} more)");
+        // both calls read the frame's one fall time (a timer, GetFallTime), so the second step is the first again: twice the drop
+        Expect(Mathf.Abs(drop2 - 2 * drop0) < 0.05f * drop0, $"moveType 2 in the air: fell {drop2}, not twice moveType 0's {drop0} (one fall time a frame)");
+        GD.Print($"skill move vector: moveType 0 kept {kept}, moveType 2 took {input}, chained {chained}, early sync {early}, air drop 0: {drop0} 2: {drop2}");
     }
 
     public override void _Process(double delta)
