@@ -24,12 +24,16 @@
 // light_form (ModelData.LightForm of the mesh's active material) picks one of three light forms:
 // - 0, the character light above: material types 1-3 (MS2StandardMaterial::Init, ms2standardmaterial.cpp:1816-1851,
 //   m_bCharacterLighting :1850).
-// - 1, MS2Light: material type 0 (MS2StandardMaterial and MS2AlphaBoostMaterial). HandleMS2Light (@0x1427503e0,
-//   ms2standardmaterial.cpp:858-1048) gives it the "MS2Light" node (ms2materialnodelibrary.cpp:20, 316-328: N.L, the
-//   light's ambient into the diffuse by 1 - N.L) with the light's own world direction, not gakCharacterLightDirection;
-//   binds no view vector (the node's default (0, 0, 0), so the half vector is the light vector), and no rim (FresnelBoost
-//   / FresnelExponent only for types 1-3). The colour boost (HandleColorBoost, :652-662) and the dye (HandleCustomMaps,
-//   :667-676) are types 1-3 only too.
+// - 1, MS2Light: material type 0 (MS2StandardMaterial, MS2AlphaBoostMaterial, and MS2GlassMaterial, whose ctor at
+//   @0x1427742c0, ms2glassmaterial.cpp:21-24 passes kTypeName "MS2StandardMaterial" to MS2StandardMaterial::Init, giving
+//   m_eMaterialType = 0 and m_bCharacterLighting = false). HandleMS2Light (@0x1427503e0, ms2standardmaterial.cpp:858-1048)
+//   gives it the "MS2Light" node (ms2materialnodelibrary.cpp:20, 316-328: N.L, the light's ambient into the diffuse by
+//   1 - N.L) with the light's own world direction, not gakCharacterLightDirection; binds no view vector (the node's
+//   default (0, 0, 0), so the half vector is the light vector), and no rim (FresnelBoost / FresnelExponent only for
+//   types 1-3). The colour boost (HandleColorBoost, :652-662) and the dye (HandleCustomMaps, :667-676) are types 1-3
+//   only too. MS2GlassMaterial adds the spherical environment map's gloss-modulated reflection to the specular and runs
+//   CalculateDiffuseOnlyAlpha (@0x14275c3e0, ms2materialnodelibrary.cpp:1457-1524; HandleMS2FinalPixelOutputs @0x142774510,
+//   ms2glassmaterial.cpp:48-82) to raise the opacity by the specular average before the alpha test.
 // - 2, NiStandardMaterial: a mesh naming no material draws with the renderer's default, an NiStandardMaterial
 //   (NiRenderer.cpp:49-54; NiGeometryConverter.cpp:599-606 and D3D11Renderer.cpp:4738-4740 apply it to a mesh with
 //   none). Its light fragment (NiStandardMaterialNodeLibrary.cpp:2135-2504) adds per light LightDiffuse * max(0, N.L) *
@@ -75,6 +79,7 @@ global uniform vec3 ms2_sun_specular;  // directional light specular colour * di
 global uniform vec3 ms2_sun_dir;       // world direction the light travels (the standard form's light, as field_lit)
 global uniform vec3 ms2_hfog_color;    // height fog colour (gamma space), as field_lit
 global uniform vec3 ms2_hfog;          // height fog: upper height, lower height, density (0 = none)
+global uniform vec3 ms2_env_tone;      // day/night cycle tone for untinted env reflections (1 with the option off), as field_lit
 
 // Godot gives every instance whose materials declare an instance uniform a block of the global shader-parameter buffer
 // (about 4096 blocks), set or not, and past the end applies none of its values. So only the INSTANCE_PARAMS form declares
@@ -180,6 +185,11 @@ uniform float spec_power = 1.0;
 uniform sampler2D glow_tex : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform bool has_glow = false;
 uniform float glow_scale = 1.0;
+uniform sampler2D env_tex : filter_linear_mipmap, repeat_disable;
+uniform bool has_env = false;
+uniform vec3 env_u = vec3(1.0, 0.0, 0.0);
+uniform vec3 env_v = vec3(0.0, 1.0, 0.0);
+uniform bool glass = false;   // MS2GlassMaterial (ms2glassmaterial.cpp:48-82, CalculateDiffuseOnlyAlpha)
 uniform bool alpha_test = false;
 uniform float mat_alpha = 1.0;   // the NiMaterialProperty alpha (1 without a material)
 // The MAP_UV form (ModelBuilder.CharacterForm: a mesh with a detail map, or a texture transform or running uv controller on
@@ -480,7 +490,7 @@ void fragment() {
 	// SetNodeAlpha (NodeFade) scales the material alpha of the meshes without an alpha controller (alphaanimation.cpp:478-545).
 	// A sequence's alpha (seq_alpha) goes through the same controller, so it takes the place of both.
 	float a = t.a * (vc_opacity ? COLOR.a : (seq_alpha >= 0.0 ? seq_alpha : alpha_anim_count > 0 ? alpha_anim() : mat_alpha * node_alpha));
-	if (alpha_test && (alpha_clip.x > 0.5 && a > alpha_ref || alpha_clip.y > 0.5 && a < alpha_ref || alpha_clip.z > 0.5 && a == alpha_ref)) {
+	if (!glass && alpha_test && (alpha_clip.x > 0.5 && a > alpha_ref || alpha_clip.y > 0.5 && a < alpha_ref || alpha_clip.z > 0.5 && a == alpha_ref)) {
 		discard;
 	}
 	if (has_ctrl && light_form == 0) {
@@ -618,10 +628,42 @@ void fragment() {
 	}
 #endif
 
-	vec3 spec = vec3(0.0);
-	if (specular_on) {
-		vec3 g = has_gloss ? texture(gloss_tex, gl_uv).rgb : vec3(1.0);
-		spec = spec_light * mat_specular * g;
+	// Sample Gloss once and reuse for both light specular and env reflection (NiStandardMaterial::HandleGlossMap,
+	// NiStandardMaterial.cpp:5602-5611; NiStandardMaterialDescriptor::SetGlossMapDescriptor, :789-794).
+	vec3 gloss = has_gloss && (specular_on || has_env) ? clamp(texture(gloss_tex, gl_uv).rgb, 0.0, 1.0) : vec3(1.0);
+	vec3 spec = specular_on ? spec_light * mat_specular * gloss : vec3(0.0);
+	// Spherical environment map reflection (MS2StandardMaterial::HandleMS2PostLightTextureApplication @0x142752f80,
+	// ms2standardmaterial.cpp:1502-1540, through NiStandardMaterial::HandleEnvMap): world reflection projected onto
+	// the NiTextureEffect's U/V axes (clamped), multiplied by the gloss map whenever present (even with specular_on
+	// false), and tinted by the first directional light's specular only when lighting ran in the pixel shader
+	// (character types 1-3 force per-pixel lighting; type 0 / MS2GlassMaterial light per pixel only with a normal map;
+	// NiStandardMaterial does not tint).
+	vec3 env_spec = vec3(0.0);
+	bool env_tinted = chr || (!nis && has_normal);
+	if (has_env) {
+		vec3 eu = normalize((MODEL_MATRIX * vec4(env_u, 0.0)).xyz);
+		vec3 ev = normalize((MODEL_MATRIX * vec4(env_v, 0.0)).xyz);
+		vec3 r = normalize(reflect(-v, n));
+		vec2 euv = vec2(0.5 * dot(eu, r) + 0.5, -0.5 * dot(ev, r) + 0.5);
+		env_spec = clamp(texture(env_tex, euv).rgb, 0.0, 1.0) * gloss;
+		if (env_tinted) {
+			env_spec *= sun_specular;
+		}
+		spec += env_spec;
+	}
+	// MS2GlassMaterial::HandleMS2FinalPixelOutputs (@0x142774510, ms2glassmaterial.cpp:48-82) runs
+	// CalculateDiffuseOnlyAlpha (@0x14275c3e0, ms2materialnodelibrary.cpp:1457-1524) on the opacity before the alpha
+	// test: OpacityOut = saturate(OpacityIn + (spec.r + spec.g + spec.b) / 3).
+	if (glass) {
+		a = clamp(a + (spec.r + spec.g + spec.b) / 3.0, 0.0, 1.0);
+		if (alpha_test && (alpha_clip.x > 0.5 && a > alpha_ref || alpha_clip.y > 0.5 && a < alpha_ref || alpha_clip.z > 0.5 && a == alpha_ref)) {
+			discard;
+		}
+	}
+	// Day/night cycle tone on untinted env reflections (after glass opacity, matching field_lit.gdshader:446-448, 574-581).
+	// Portrait/UI copies (own) skip the field cycle tone.
+	if (has_env && !env_tinted && !own) {
+		spec += env_spec * (ms2_env_tone - vec3(1.0));
 	}
 
 	// the vertex colour replaces the terms it stands in for; LIGHTING_E keeps the emissive alone (NiStandardMaterial.cpp:3719-3723)

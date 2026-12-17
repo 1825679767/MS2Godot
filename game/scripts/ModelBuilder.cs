@@ -1724,7 +1724,7 @@ public sealed class ModelBuilder
     /// (EffectUVDistortionMask*_HO) whose detail slot holds a UV-distortion or mask texture instead of a 2x diffuse tint.
     /// </summary>
     internal static bool HasStandardDetail(ModelMesh m) =>
-        m.Textures.ContainsKey("detail") && (ModelData.IsStandardMaterial(m.ActiveMaterial) || m.ActiveMaterial == null);
+        m.Textures.ContainsKey("detail") && (ModelData.IsStandardMaterial(m.ActiveMaterial) || m.ActiveMaterial is null or "MS2GlassMaterial");
 
     /// <summary>
     /// Whether a character-path mesh draws in character_lit's MAP_UV form: it has a standard detail map
@@ -2023,10 +2023,12 @@ public sealed class ModelBuilder
                 caster = MaterialCopy.Of(sm);
                 caster.Shader = CharacterShaderOf(CullMode(m), "");
                 // the shadow write tests the base map's alpha only (NiDirectionalShadowWriteMaterial.cpp:192-229, with ALPHATEST
-                // and BASEMAPCOUNT 1, :109-110, :437-438): no material alpha, alpha controller or vertex alpha in its opacity
+                // and BASEMAPCOUNT 1, :109-110, :437-438): no material alpha, alpha controller, vertex alpha or glass env alpha in its opacity
                 caster.SetShaderParameter(ShaderParam.MatAlpha, 1f);
                 caster.SetShaderParameter(ShaderParam.AlphaAnimCount, 0);
                 caster.SetShaderParameter(ShaderParam.VcOpacity, false);
+                caster.SetShaderParameter(ShaderParam.Glass, false);
+                caster.SetShaderParameter(ShaderParam.HasEnv, false);
                 casterMaterials.Add(mesh, caster);
             }
             mi.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
@@ -2136,6 +2138,15 @@ public sealed class ModelBuilder
         sm.SetShaderParameter(ShaderParam.Skin, active == "MS2CharacterSkinMaterial");
         sm.SetShaderParameter(ShaderParam.LightForm, LightForm(m));
         sm.SetShaderParameter(ShaderParam.AlphaBoost, m.AlphaBoost);
+        sm.SetShaderParameter(ShaderParam.Glass, active == "MS2GlassMaterial");
+        var env = m.EnvMap != null ? Texture(m.EnvMap) : null;
+        sm.SetShaderParameter(ShaderParam.HasEnv, env != null);
+        if (env != null)
+        {
+            sm.SetShaderParameter(ShaderParam.EnvTex, env);
+            sm.SetShaderParameter(ShaderParam.EnvU, new Vector3(m.EnvU[0], m.EnvU[1], m.EnvU[2]));
+            sm.SetShaderParameter(ShaderParam.EnvV, new Vector3(m.EnvV[0], m.EnvV[1], m.EnvV[2]));
+        }
         sm.SetShaderParameter(ShaderParam.NoFog, m.NoFog);
         // the engine's bAdditive: the mesh's own NiAlphaProperty with dest blend ONE, blending on or not
         // (NiStandardMaterial.cpp:690-692; NifModel reads only the mesh's own properties into AlphaFlags)
@@ -2154,12 +2165,12 @@ public sealed class ModelBuilder
         var hair = active == "MS2CharacterHairMaterial" && m.Tangents != null && m.Textures.TryGetValue("shader1", out var hn) ? Texture(hn) : null;
         sm.SetShaderParameter(ShaderParam.HasHair, hair != null);
         if (hair != null) sm.SetShaderParameter(ShaderParam.HairTex, hair);
-        // MS2StandardMaterial (and its alpha-boost name) adds the glow map's colour after lighting
+        // MS2StandardMaterial (its alpha-boost name and MS2GlassMaterial) adds the glow map's colour after lighting
         // (HandleMS2PostLightTextureApplication, ms2standardmaterial.cpp:1542-1555; NiStandardMaterial::HandleGlowMap:
         // TEXTURE_RGB_APPLY_ADD of the glow rgb), scaled by the GlowModifier attribute when the mesh has one (:252-257,
         // HandleGlowModifier :1353-1363). The renderer's default NiStandardMaterial (no material name) adds it unscaled
         // (NiStandardMaterial.cpp:4816-4824).
-        bool standardGlow = active is "MS2StandardMaterial" or "MS2AlphaBoostMaterial";
+        bool standardGlow = active is "MS2StandardMaterial" or "MS2AlphaBoostMaterial" or "MS2GlassMaterial";
         var glow = (standardGlow || active == null) && m.Textures.TryGetValue("glow", out var gwn) ? Texture(gwn) : null;
         sm.SetShaderParameter(ShaderParam.HasGlow, glow != null);
         if (glow != null)
@@ -2180,9 +2191,10 @@ public sealed class ModelBuilder
             if (detail != null)
             {
                 sm.SetShaderParameter(ShaderParam.DetailTex, detail);
-                // every MS2StandardMaterial type takes the detail alpha into the opacity (MS2StandardMaterial::HandleDetailMap,
-                // ms2standardmaterial.cpp:681-694); the renderer's NiStandardMaterial (no material name) only the colour
-                sm.SetShaderParameter(ShaderParam.DetailOpacity, ModelData.IsStandardMaterial(m.ActiveMaterial));
+                // every MS2StandardMaterial type (including MS2GlassMaterial) takes the detail alpha into the opacity
+                // (MS2StandardMaterial::HandleDetailMap, ms2standardmaterial.cpp:681-694); the renderer's NiStandardMaterial
+                // (no material name) only the colour
+                sm.SetShaderParameter(ShaderParam.DetailOpacity, ModelData.IsStandardMaterial(m.ActiveMaterial) || m.ActiveMaterial == "MS2GlassMaterial");
                 sm.SetShaderParameter(ShaderParam.DetailUv2, DetailOnUv2(m));
             }
         }
@@ -2197,7 +2209,7 @@ public sealed class ModelBuilder
     /// item meshes that name it) are lit as the field's meshes are, meshes with no material name by NiStandardMaterial,
     /// types 1-3 by the character light.
     /// STILL-OPEN: the _HO technique names (EffectUVDistortionMask*_HO on 49 actor meshes) and the other material classes
-    /// (MS2GlassMaterial, ...) keep the character form.
+    /// outside MS2StandardMaterial / MS2GlassMaterial keep the character form.
     /// </summary>
     public static int LightForm(ModelMesh m) => ModelData.LightForm(m.ActiveMaterial);
 

@@ -103,6 +103,7 @@ public class StandardLightFormTests
     {
         Assert.That(ModelData.LightForm("MS2StandardMaterial"), Is.EqualTo(ModelData.MS2LightForm));
         Assert.That(ModelData.LightForm("MS2AlphaBoostMaterial"), Is.EqualTo(ModelData.MS2LightForm));
+        Assert.That(ModelData.LightForm("MS2GlassMaterial"), Is.EqualTo(ModelData.MS2LightForm));
         foreach (var name in new[] { "MS2CharacterMaterial", "MS2CharacterSkinMaterial", "MS2CharacterHairMaterial", "MS2ChaosMaterial" })
             Assert.That(ModelData.LightForm(name), Is.EqualTo(ModelData.CharacterLightForm), name);
         Assert.That(ModelData.LightForm(null), Is.EqualTo(ModelData.NiStandardLightForm));
@@ -115,5 +116,71 @@ public class StandardLightFormTests
         Assert.That(ModelData.LightForm(hair.ActiveMaterial), Is.EqualTo(ModelData.MS2LightForm));
         var unnamed = new ModelMesh { AlphaBoost = true };
         Assert.That(ModelData.LightForm(unnamed.ActiveMaterial), Is.EqualTo(ModelData.MS2LightForm));
+    }
+
+    /// <summary>Every drop cube model (gradeNif, gradePetNif) and asset row with an env map on KMS and GMS2:
+    /// all 6 item drop cubes (10 MS2GlassMaterial meshes each) and all 4 pet drop cubes (16 MS2GlassMaterial meshes each)
+    /// light under MS2Light (m_eMaterialType = 0) and carry both a spherical env map and a gloss map.</summary>
+    [Test, GameData]
+    public void DropCubeModelsUseGlassWithEnvMapAndMs2Light()
+    {
+        var packs = PackSet.Shared(DataSets.Dir());
+        var spec = new NifSpec(NifEnv.NifXml());
+        var table = new Ms2.Formats.World.ItemDropTable(packs);
+        var archives = new[] { "Resource/Model/Item", "Resource/Model/Effect", "Resource/Model/Map" };
+        ModelData Load(string asset)
+        {
+            string file = asset + ".nif";
+            foreach (var arch in archives)
+            {
+                string entry = packs.Exists(arch, file.ToLowerInvariant()) ? file.ToLowerInvariant() : packs.FindByFileName(arch, file);
+                if (entry != null) return ModelData.Load(NifFile.Load(spec, packs.Read(arch, entry)));
+            }
+            return null;
+        }
+        bool HasTex(string name) => packs.FindByFileName("Resource/Model/Textures", name) != null;
+
+        var itemAssets = table.Grades.Select(table.GradeNif).Where(s => s.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var petAssets = table.Grades.Select(table.GradePetNif).Where(s => s.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        Assert.That(itemAssets.Count, Is.EqualTo(6), "6 distinct item drop cube models (grades 0-6)");
+        Assert.That(petAssets.Count, Is.EqualTo(4), "4 distinct pet drop cube models (grades 0-6)");
+
+        int itemGlass = 0, petGlass = 0;
+        foreach (var asset in itemAssets)
+        {
+            var md = Load(asset);
+            Assert.That(md, Is.Not.Null, asset);
+            var glass = md.Meshes.Where(m => m.ActiveMaterial == "MS2GlassMaterial").ToList();
+            Assert.That(glass.Count, Is.EqualTo(10), $"{asset}: 10 glass cube face meshes");
+            foreach (var m in glass)
+            {
+                Assert.That(ModelData.LightForm(m.ActiveMaterial), Is.EqualTo(ModelData.MS2LightForm), $"{asset}/{m.Name}");
+                Assert.That(m.Blend, Is.EqualTo(BlendForm.Mix), $"{asset}/{m.Name}");
+                Assert.That(m.EnvMap, Is.Not.Null.And.Not.Empty, $"{asset}/{m.Name} env map");
+                Assert.That(HasTex(m.EnvMap), Is.True, $"{asset}/{m.Name} env texture {m.EnvMap}");
+                Assert.That(m.Textures.TryGetValue("gloss", out var g) && HasTex(g), Is.True, $"{asset}/{m.Name} gloss texture");
+                itemGlass++;
+            }
+        }
+        foreach (var asset in petAssets)
+        {
+            var md = Load(asset);
+            Assert.That(md, Is.Not.Null, asset);
+            var glass = md.Meshes.Where(m => m.ActiveMaterial == "MS2GlassMaterial").ToList();
+            Assert.That(glass.Count, Is.EqualTo(16), $"{asset}: 16 glass cube meshes");
+            foreach (var m in glass)
+            {
+                Assert.That(ModelData.LightForm(m.ActiveMaterial), Is.EqualTo(ModelData.MS2LightForm), $"{asset}/{m.Name}");
+                Assert.That(m.Blend, Is.EqualTo(BlendForm.Mix), $"{asset}/{m.Name}");
+                Assert.That(m.EnvMap, Is.Not.Null.And.Not.Empty, $"{asset}/{m.Name} env map");
+                Assert.That(HasTex(m.EnvMap), Is.True, $"{asset}/{m.Name} env texture {m.EnvMap}");
+                Assert.That(m.Textures.TryGetValue("gloss", out var g) && HasTex(g), Is.True, $"{asset}/{m.Name} gloss texture");
+                petGlass++;
+            }
+        }
+        var coin = Load("90000001_Coin");
+        Assert.That(coin, Is.Not.Null);
+        Assert.That(coin.Meshes.Any(m => !string.IsNullOrEmpty(m.EnvMap) && HasTex(m.EnvMap)), Is.True, "90000001_Coin env map");
+        TestContext.WriteLine($"{DataSets.Var}: {itemAssets.Count} item cubes ({itemGlass} glass meshes), {petAssets.Count} pet cubes ({petGlass} glass meshes) all MS2Light + EnvMap + Gloss");
     }
 }
