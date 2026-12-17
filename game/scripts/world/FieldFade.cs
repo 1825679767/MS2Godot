@@ -76,6 +76,12 @@ public partial class FieldFade : Node
     /// <summary>GameTimeClock's m_maxDelta: the game clock moves at most 0.25 s per update (GameTimeClock.cpp:34, 108).</summary>
     const double MaxStepMs = 250;
     internal const float RayLow = 20f, RayHigh = 100f;
+    /// <summary>The own construction guide's ray heights: its m_fUnk110 / m_fUnk114 (FUN_140a17da0 / FUN_140a17dc0,
+    /// bgtransparencymgr.cpp:181-184) set in CConstructionGuideObject::CConstructionGuideObject (cubecraft_1.cpp:515-516).
+    /// The quick fade's mount reach does not apply to it.</summary>
+    internal const float GuideRayLow = -20f, GuideRayHigh = 50f;
+    /// <summary>The start points of the guide's two rays (bgtransparencymgr.cpp:393-437: ptPos + UNIT_Z * each height).</summary>
+    internal static (Vector3 Low, Vector3 High) GuideRayStarts(Vector3 at) => (at + Vector3.Up * GuideRayLow, at + Vector3.Up * GuideRayHigh);
     static readonly StringName ReceiveParam = "ms2_receive";
     static readonly StringName LightOffParam = "ms2_light_off";
 
@@ -180,7 +186,7 @@ public partial class FieldFade : Node
     /// <summary>The player's mount's collision height (0: on foot), for the quick fade's upper ray.</summary>
     public Func<float> MountHeight;
     /// <summary>The own construction guide's point while it is shown (the second object in m_set20), null otherwise. Its
-    /// rays rise 20 and 100 (m_fUnk110/m_fUnk114, FUN_140a17da0/FUN_140a17dc0); it rides no mount.</summary>
+    /// rays start 20 below and 50 above it (<see cref="GuideRayLow"/>, <see cref="GuideRayHigh"/>).</summary>
     public Func<Vector3?> Guide;
     public int Faded => fadeOut.Count;
     /// <summary>An entity's Transparency (0x9004569a) as set at run time (the vibrate objects' writes); null: the map's
@@ -683,7 +689,7 @@ public partial class FieldFade : Node
         Vector3 c = a, d = b, dc = da, dd = db;
         if (guide)
         {
-            c = g.Value + Vector3.Up * RayLow; d = g.Value + Vector3.Up * PropFadeTiming.UpperRay(Quick, 0f);
+            (c, d) = GuideRayStarts(g.Value);
             dc = (eye - c).Normalized(); dd = (eye - d).Normalized();
         }
         foreach (var t in targets)

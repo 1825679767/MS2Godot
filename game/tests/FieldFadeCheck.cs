@@ -590,9 +590,13 @@ public partial class FieldFadeCheck : Node
     }
 
     /// <summary>The own construction guide's rays (m_set20 holds it beside the player, cubecraft_1.cpp:787-790): with the
-    /// feet moved aside the aimed target is not faded; the shown guide at the old feet fades it; a hidden guide (null) does not.</summary>
+    /// feet moved aside the aimed target is not faded; the shown guide fades it where either of its rays (20 below and 50 above
+    /// it, cubecraft_1.cpp:515-516) starts at the feet's low ray; a hidden guide (null) does not.</summary>
     void GuideRays(Built b, FieldEntity aimed)
     {
+        var (gl, gh) = FieldFade.GuideRayStarts(Vector3.Zero);
+        if (gl != new Vector3(0, -20, 0) || gh != new Vector3(0, 50, 0))
+            fails.Add($"guide: its rays start at {gl.Y} and {gh.Y} above it (want -20 and 50)");
         if (aimed == null || feet is not { } at || b.Fade.TargetBound(aimed) is not { Radius: >= 0 } bound) { fails.Add("guide: no aimed target"); return; }
         void AllBack()
         {
@@ -607,9 +611,16 @@ public partial class FieldFadeCheck : Node
         b.Fade.TestNow();
         bool aside = b.Fade.Holds(aimed);
         AllBack();
-        b.Fade.Guide = () => at;
+        // the guide where its low ray, then its high ray, starts at the feet's low ray (the ray aimed at the target)
+        var lowAt = at + Vector3.Up * (FieldFade.RayLow - FieldFade.GuideRayLow);
+        var highAt = at + Vector3.Up * (FieldFade.RayLow - FieldFade.GuideRayHigh);
+        b.Fade.Guide = () => lowAt;
         b.Fade.TestNow();
         bool shown = b.Fade.Holds(aimed);
+        AllBack();
+        b.Fade.Guide = () => highAt;
+        b.Fade.TestNow();
+        shown &= b.Fade.Holds(aimed);
         AllBack();
         b.Fade.Guide = () => null;
         b.Fade.TestNow();
@@ -618,7 +629,7 @@ public partial class FieldFadeCheck : Node
         feet = at;
         GD.Print($"field fade check: guide: {aimed.Name} feet aside {aside}, guide shown {shown}, guide hidden {hidden}");
         if (aside || !shown || hidden)
-            fails.Add($"guide: {aimed.Name}: held with the feet aside {aside} (want False), with the shown guide where the feet were {shown} (want True), with the guide hidden {hidden} (want False)");
+            fails.Add($"guide: {aimed.Name}: held with the feet aside {aside} (want False), with the shown guide's low or high ray on the feet's low ray {shown} (want True), with the guide hidden {hidden} (want False)");
         AllBack();
     }
 
