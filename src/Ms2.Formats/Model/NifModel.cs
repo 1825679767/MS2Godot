@@ -1005,7 +1005,7 @@ public sealed class ModelData
     };
 
     /// <summary>NiNode and the node subclasses that only change how children are drawn (sorting, billboarding, switching).</summary>
-    static bool IsNode(string type) => type is "NiNode" or "NiSortAdjustNode" or "NiBillboardNode" or "NiSwitchNode" or "NiLODNode";
+    internal static bool IsNode(string type) => type is "NiNode" or "NiSortAdjustNode" or "NiBillboardNode" or "NiSwitchNode" or "NiLODNode";
 
     static readonly string[] SlotNames = { "base", "dark", "detail", "gloss", "glow", "bump", "normal", "parallax", "decal0" };
 
@@ -1442,6 +1442,14 @@ public sealed class ModelData
                 mesh.ExtraColors[name] = new[] { c.Float("r"), c.Float("g"), c.Float("b"), c.Float("a") };
             }
         }
+        ReadGlowWeight(nif, mesh);
+    }
+
+    /// <summary>The "GlowModifier" the loading service set on the block from the nif's glow weight file (GlowWeights,
+    /// NifFile.GlowModifiers), over the file's own (FUN_141047ac0 overwrites an extra data it finds).</summary>
+    public static void ReadGlowWeight(NifFile nif, ModelMesh mesh)
+    {
+        if (nif.GlowModifiers != null && nif.GlowModifiers.TryGetValue(mesh.Block, out var w)) mesh.ExtraFloats[GlowWeights.Key] = w;
     }
 
     /// <summary>

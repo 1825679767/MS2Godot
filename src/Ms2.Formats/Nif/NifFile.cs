@@ -17,6 +17,9 @@ public sealed class NifFile
     public List<string> BlockTypes = new();
     /// <summary>The file bytes and where each block lies in them (for diagnostics).</summary>
     public byte[] Raw; public List<(int start, int len)> BlockSpan = new();
+    /// <summary>The "GlowModifier" float extra data the loading service adds to this copy's objects by block, from the nif's
+    /// glow weight file (<see cref="Model.GlowWeights"/>); null when it has none. A value here overrides the file's own.</summary>
+    public Dictionary<int, float> GlowModifiers;
 
     static readonly Encoding Latin1 = Encoding.Latin1;
 

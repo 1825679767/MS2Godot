@@ -243,6 +243,14 @@ public sealed class EffectMesh
     /// name the block stores (ModelMesh.Material), or null for none.</summary>
     public string ActiveMaterial => AlphaBoost ? "MS2AlphaBoostMaterial" : Mesh?.Material;
 
+    /// <summary>The glow map's weight in the colour: MS2StandardMaterial (and its alpha-boost form, and MS2ShimmerMaterial,
+    /// which draws every shimmer mesh) adds the glow map times the block's "GlowModifier" float when it has one
+    /// (ms2standardmaterial.cpp:252-257, HandleGlowModifier :1352-1365; ms2shimmermaterial.cpp:38-54 builds on that
+    /// descriptor), which the nif's glow weight file sets (GlowWeights); any other material adds the whole map
+    /// (NiStandardMaterial::HandleGlowMap, NiStandardMaterial.cpp:4816-4824).</summary>
+    public float GlowScale => Mesh != null && (ActiveMaterial is "MS2StandardMaterial" or "MS2AlphaBoostMaterial" || Mesh.Shimmer)
+        ? Mesh.ExtraFloats.GetValueOrDefault(GlowWeights.Key, 1f) : 1f;
+
     /// <summary>The block draws through one of the two shipped effect files' techniques (HoTechnique), not a standard
     /// material: it names one and is not swapped for MS2AlphaBoostMaterial. A shimmer block (ModelMesh.Shimmer) never does:
     /// the scene list skips it (ms2renderlistprocessor.cpp:198, :693) and the shimmer pass swaps its material for
@@ -1468,6 +1476,8 @@ public sealed class EffectScene
         // too (CNifLoadingService::CreateCachedNif, nifeffectparam.cpp:2338), and its walk tests a particle system as any object;
         // LoadBinary has set its flag 0x400 (NiPSParticleSystem.cpp:1282), so the walk always finds it fog-off
         (_, mat.NoFog, mat.Shimmer, mat.NoOutline) = ModelData.SubtreeTags(n, parent, n.Roots[0], blk);
+        // a particle system is a leaf of SetWeights, so the glow weight file reaches it as a mesh (GlowWeights)
+        ModelData.ReadGlowWeight(n, mat);
         d.Material = new EffectMesh { Mesh = mat, Node = node, AlphaBoost = ModelData.AlphaBoost(n, blk) };
         // The quads' culled side comes down the scene graph as a mesh's does (ModelData.ReadDrawState): the client draws a
         // system through the same NiDX9RenderState::ApplyStencil as a mesh, and with no NiStencilProperty on it or above it
