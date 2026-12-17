@@ -1084,13 +1084,18 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
     /// and could miss the load-end frame, and the music waited out the field's first frame. On a pool thread: the cue from
     /// the fielddata entry (<see cref="FieldBgmCue"/>), the sound library, the bank open and the payload read. Nothing is
     /// read when the field has no cue or its cue is the one playing (PlayMusic goes on with the same cue: no cue start).
+    /// The read ahead's token is taken here, on the main thread, before the pool work is queued
+    /// (<see cref="SoundLibrary.BeginReadAhead"/>): a cue start or a later load's read ahead before the pool work ran leaves
+    /// it nothing to keep. Returns the token (0 for none), for <see cref="DropReadAhead"/> when the load ends without its
+    /// cue start.
     /// </summary>
-    public static void ReadAheadFieldBgm(string dataDir, PackSet packs, string fieldName)
+    public static long ReadAheadFieldBgm(string dataDir, PackSet packs, string fieldName)
     {
-        if (string.IsNullOrEmpty(dataDir) || packs == null || string.IsNullOrEmpty(fieldName)) return;
+        if (string.IsNullOrEmpty(dataDir) || packs == null || string.IsNullOrEmpty(fieldName)) return 0;
         var dir = System.IO.Path.Combine(dataDir, "Sound");
-        if (!System.IO.File.Exists(System.IO.Path.Combine(dir, "MS2Sound.fev"))) return;
+        if (!System.IO.File.Exists(System.IO.Path.Combine(dir, "MS2Sound.fev"))) return 0;
         int voice = GameOptions.Voice;
+        long token = SoundLibrary.BeginReadAhead();
         int playing = sessionMusic?.CurrentCueId ?? 0;   // the login music's or the last field's (Instance is null by now)
         System.Threading.Tasks.Task.Run(() =>
         {
@@ -1099,11 +1104,26 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
                 var sw = System.Diagnostics.Stopwatch.StartNew();
                 int cue = FieldBgmCue(packs, fieldName);
                 if (cue == 0 || cue == playing) return;
-                SoundLibrary.Shared(dir, voice).ReadAheadCueStart(cue);
+                SoundLibrary.Shared(dir, voice).ReadAheadCueStart(cue, token);
                 EngineCalls.Print($"audio: field music cue {cue} read ahead in {sw.ElapsedMilliseconds} ms");
             }
             catch (Exception ex) { EngineCalls.Warn("audio: field music read ahead: " + ex.Message); }   // the cue start reads it
         });
+        return token;
+    }
+
+    /// <summary>The session's end (LiveSession's session reset, the flow's exit): a music read ahead not taken yet is not
+    /// kept for the next login's cue start, which reads its own.</summary>
+    public static void ResetSession()
+    {
+        SoundLibrary.DropReadAhead();
+    }
+
+    /// <summary>Drops the music read ahead of <paramref name="token"/> (<see cref="ReadAheadFieldBgm"/>) when it was not
+    /// taken or replaced yet: a load that ended without its cue start (freed while it loaded, or failed).</summary>
+    public static void DropReadAhead(long token)
+    {
+        if (token != 0) SoundLibrary.DropReadAhead(token);
     }
 
     /// <summary>

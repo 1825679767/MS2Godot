@@ -49,17 +49,17 @@ public class PoolThreadEngineCallTests
         new("audio/AmbientSounds.cs", "started.Enqueue(() => Start(sound, key, pcm))", null,
             "bytes only (EventLoopPcm, Ms2.Audio: no engine); the stream is built and the buffer returned on the main thread, or " +
             "returned here (EventLoopPcm.Release, no engine) when the field left while it decoded"),
-        new("flow/GameFlow.cs", "SoundLibrary.Shared(dir, voice).ReadAheadCueStart(login)", null,
+        new("flow/GameFlow.cs", "SoundLibrary.Shared(dir, voice).ReadAheadCueStart(login, token)", null,
             "ReadAheadLoginBgm, the login music's first segment read ahead: the sound library (FevProject.Load, the table of " +
             "libraries under its lock), the bank open and the payload read (SoundLibrary, Fsb5, under the library's gate and the " +
             "clip's lock) are Ms2.Audio (no engine); without a table row the login field's cue (FieldAudio.FieldBgmById: " +
-            "FieldData and FieldBgmSpec, Ms2.Formats PackSet reads, no engine); the table cue and voice are read on the main " +
-            "thread first; the log lines go through EngineCalls"),
-        new("audio/FieldAudio.cs", "SoundLibrary.Shared(dir, voice).ReadAheadCueStart(cue)", null,
+            "FieldData and FieldBgmSpec, Ms2.Formats PackSet reads, no engine); the table cue, voice and read ahead's token are taken on " +
+            "the main thread first; the log lines go through EngineCalls"),
+        new("audio/FieldAudio.cs", "SoundLibrary.Shared(dir, voice).ReadAheadCueStart(cue, token)", null,
             "ReadAheadFieldBgm, a field's music cue's first segment read ahead at its load start: the cue (FieldBgmCue: " +
             "FieldData's shared index and FieldBgmSpec, Ms2.Formats PackSet reads, no engine), the sound library, the bank " +
-            "open and the payload read (Ms2.Audio, as ReadAheadLoginBgm's); the voice and the playing cue are read on the main " +
-            "thread first; the log lines go through EngineCalls"),
+            "open and the payload read (Ms2.Audio, as ReadAheadLoginBgm's); the voice, the playing cue and the read ahead's token are " +
+            "taken on the main thread first; the log lines go through EngineCalls"),
         new("scripts/SetupScreen.cs", "UiCode.Build(data, progress)", null,
             "the setup build: UiGenerator, crossgen2, src tables; the folders are read on the main thread first (UiCode.RootPath, " +
             "Precompiled.AssemblyDirs) and its log lines go through EngineCalls (DataCache, UiCode, Precompiled.Compile too)"),

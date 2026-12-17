@@ -283,13 +283,15 @@ public sealed class SoundLibrary
     public SoundClip ResolveCueStart(MusicCue cue, MusicSegment start)
     {
         SoundClip clip = null;
-        lock (gate)
+        lock (readAheadGate)
         {
             // a cue start ends the read ahead: its segment's clip is taken (its payload read, or the read in progress
-            // waited for), another segment's is dropped; a read ahead still resolving then keeps nothing
-            if (readAhead.Clip != null && start != null && readAhead.SegmentId == start.Id) clip = readAhead.Clip;
+            // waited for), another segment's (or another library's) is dropped; a read ahead still resolving then keeps
+            // nothing (its token is no longer current)
+            if (readAhead.Clip != null && start != null && readAhead.Library == this && readAhead.SegmentId == start.Id)
+                clip = readAhead.Clip;
             readAhead = default;
-            cueStarts++;
+            readAheadEpoch++;
         }
         clip ??= ResolveSegment(start);
         if (clip == null || cue == null) return clip;
@@ -314,31 +316,87 @@ public sealed class SoundLibrary
     /// a cue that starts in a frame that ends a load (the login screen's build, a field's load end), whose payload read (up
     /// to 4.3 MB) the pool thread making it ready did not finish before that frame's end; the next frame (the login screen's
     /// first draw, the field's first) is long, and the music waited for its end. Run on a pool thread while the load goes
-    /// on: the cue's start segment resolved (its bank opened) and its payload read once, kept for the next cue start only,
-    /// which takes it when it starts that segment and drops it otherwise. A cue start while this resolves keeps nothing
-    /// (that start read its own); a later read ahead replaces one not yet taken.
+    /// on, with the <paramref name="token"/> its caller took (<see cref="BeginReadAhead"/>) before it queued the work: the
+    /// cue's start segment resolved (its bank opened) and its payload read once, kept for the next cue start only, which
+    /// takes it when it starts that segment and drops it otherwise. A read ahead whose token is no longer current (a cue
+    /// start, a later read ahead, or a drop came after its token was taken) keeps nothing and reads no payload.
     /// </summary>
-    public void ReadAheadCueStart(int cueId)
+    public void ReadAheadCueStart(int cueId, long token)
     {
+        if (!ReadAheadCurrent(token)) return;
         var cue = Fev.GetMusicCue(cueId);
         if (cue == null || cue.Segments.Count == 0) return;
         var start = Fev.GetMusicSegment(cue.StartSegmentId) ?? cue.Segments[0];
-        int starts;
-        lock (gate) starts = cueStarts;
         var clip = ResolveSegment(start);
         if (clip == null) return;
-        lock (gate)
+        lock (readAheadGate)
         {
-            if (cueStarts != starts) return;
-            readAhead = (start.Id, clip);
+            if (readAheadEpoch != token) return;
+            readAhead = (this, start.Id, clip);
         }
+        // a drop or a cue start between the publish and here: the clip is no longer kept, so its payload is not read
+        if (!ReadAheadCurrent(token)) return;
         _ = clip.Mp3;
+        Interlocked.Increment(ref readAheadReads);
     }
 
-    /// <summary>The segment read ahead (<see cref="ReadAheadCueStart"/>) and its clip, until the next cue start.</summary>
-    (int SegmentId, SoundClip Clip) readAhead;
-    /// <summary>The cue starts so far (<see cref="ResolveCueStart"/>): a read ahead keeps its clip only if none came while it resolved.</summary>
-    int cueStarts;
+    /// <summary>The payloads read ahead so far (<see cref="ReadAheadCueStart(int, long)"/>), for the tests.</summary>
+    internal static long ReadAheadReads => Interlocked.Read(ref readAheadReads);
+    static long readAheadReads;
+
+    /// <summary><see cref="ReadAheadCueStart(int, long)"/> with a token taken now (a caller on the thread that would start
+    /// the cue).</summary>
+    public void ReadAheadCueStart(int cueId) => ReadAheadCueStart(cueId, BeginReadAhead());
+
+    /// <summary>
+    /// Takes the token for a read ahead (<see cref="ReadAheadCueStart(int, long)"/>), on the thread that starts cues, before
+    /// the read ahead is queued: a read ahead not yet taken is dropped, and every earlier token stops being current, so a
+    /// read ahead from an earlier load still resolving never replaces this one's.
+    /// </summary>
+    public static long BeginReadAhead()
+    {
+        lock (readAheadGate)
+        {
+            readAhead = default;
+            return ++readAheadEpoch;
+        }
+    }
+
+    /// <summary>No cue start, later read ahead or drop came since <paramref name="token"/> was taken.</summary>
+    public static bool ReadAheadCurrent(long token)
+    {
+        lock (readAheadGate) return readAheadEpoch == token;
+    }
+
+    /// <summary>Drops the read ahead of <paramref name="token"/> (a load that ended without its cue start): its clip, kept
+    /// or still resolving, is not kept. Nothing when a later read ahead or a cue start already replaced it.</summary>
+    public static void DropReadAhead(long token)
+    {
+        lock (readAheadGate)
+        {
+            if (readAheadEpoch != token) return;
+            readAhead = default;
+            readAheadEpoch++;
+        }
+    }
+
+    /// <summary>Drops any read ahead, kept or still resolving (a session's end: the next login reads its own).</summary>
+    public static void DropReadAhead()
+    {
+        lock (readAheadGate)
+        {
+            readAhead = default;
+            readAheadEpoch++;
+        }
+    }
+
+    /// <summary>The read ahead is process wide (one music plays at a time, from one library at a time).</summary>
+    static readonly object readAheadGate = new();
+    /// <summary>The segment read ahead (<see cref="ReadAheadCueStart(int, long)"/>), its library and its clip, until the
+    /// next cue start.</summary>
+    static (SoundLibrary Library, int SegmentId, SoundClip Clip) readAhead;
+    /// <summary>Bumped by every token taken, cue start and drop: a read ahead publishes only while its token is the epoch.</summary>
+    static long readAheadEpoch;
 
     /// <summary>The last <see cref="ResolveCueStart"/>'s bank opens (a completed task when there were none to open).</summary>
     public Task CueBanksOpening { get; private set; } = Task.CompletedTask;

@@ -163,4 +163,63 @@ public class MusicSegmentPayloadTests
         TestContext.Progress.WriteLine($"{DataSets.Var}: cue {cue.Id} segment {start.Id} {clip.Name} {sample.DataSize / 1048576.0:0.00} MB, " +
             $"read ahead (with the bank open) {readMs:0.0} ms, frame scan at the cue start {openMs:0.0} ms; next cue {other.Id} {next.Name}");
     }
+
+    /// <summary>
+    /// A read ahead's token (<see cref="SoundLibrary.BeginReadAhead"/>) is taken on the main thread before the pool work is
+    /// queued, so a read ahead that resolves late never keeps a clip a later start did not ask for: (a) a cue start after the
+    /// token (the cue started before the pool thread ran) leaves the read ahead nothing to keep and nothing to read; (b) an
+    /// earlier load's read ahead still resolving never replaces the next load's; (c) a load that ended without its cue
+    /// start drops its read ahead (<see cref="SoundLibrary.DropReadAhead(long)"/>), so the next cue start reads its own, and
+    /// a drop by a superseded token leaves the newer read ahead. Before, the pool work took its snapshot when it ran: (a)
+    /// kept and read the clip (up to 4.3 MB held until the next cue start), (b) replaced the newer clip, and (c) had no drop.
+    /// The two cues with the smallest start segments, on a fresh library.
+    /// </summary>
+    [Test, GameData]
+    public void AStaleReadAheadKeepsNothing()
+    {
+        var dir = Path.Combine(DataSets.Dir(), "Sound");
+        var shared = Library();
+        MusicSegment Start(MusicCue c) => shared.Fev.GetMusicSegment(c.StartSegmentId) ?? c.Segments.FirstOrDefault();
+        var cues = shared.Fev.CueIds.Select(id => shared.Fev.GetMusicCue(id))
+            .Where(c => c != null && Start(c) is { } s && shared.ResolveSegment(s) != null)
+            .OrderBy(c => shared.Bank(Start(c).Bank).Samples[Start(c).Index].DataSize).ThenBy(c => c.Id).ToList();
+        Assert.That(cues, Has.Count.GreaterThan(1));
+        var (cue, other) = (cues[0], cues.First(c => Start(c).Id != Start(cues[0]).Id));
+        var (start, otherStart) = (Start(cue), Start(other));
+        var lib = new SoundLibrary(dir);
+
+        // (a) the token, then a cue start, then the pool work: nothing kept, no payload read
+        long a = SoundLibrary.BeginReadAhead();
+        lib.ResolveCueStart(other, otherStart);
+        long reads = SoundLibrary.ReadAheadReads;
+        lib.ReadAheadCueStart(cue.Id, a);
+        Assert.That(SoundLibrary.ReadAheadReads, Is.EqualTo(reads), "a stale read ahead read its payload");
+        Assert.That(lib.ResolveCueStart(cue, start).PayloadRead, Is.False, "a stale read ahead kept its clip");
+
+        // (b) load A's read ahead, then load B's; A's pool work runs last and keeps nothing
+        long first = SoundLibrary.BeginReadAhead();
+        long second = SoundLibrary.BeginReadAhead();
+        lib.ReadAheadCueStart(cue.Id, second);
+        lib.ReadAheadCueStart(other.Id, first);
+        Assert.That(lib.ResolveCueStart(cue, start).PayloadRead, Is.True, "an earlier load's read ahead replaced the next load's");
+
+        // (c) a load dropped without its cue start: the next cue start reads its own
+        long dropped = SoundLibrary.BeginReadAhead();
+        lib.ReadAheadCueStart(cue.Id, dropped);
+        SoundLibrary.DropReadAhead(dropped);
+        Assert.That(lib.ResolveCueStart(cue, start).PayloadRead, Is.False, "a dropped read ahead was taken");
+        long old = SoundLibrary.BeginReadAhead();
+        long kept = SoundLibrary.BeginReadAhead();
+        lib.ReadAheadCueStart(cue.Id, kept);
+        SoundLibrary.DropReadAhead(old);
+        Assert.That(lib.ResolveCueStart(cue, start).PayloadRead, Is.True, "a superseded token's drop dropped the newer read ahead");
+        lib.ReadAheadCueStart(cue.Id);
+        SoundLibrary.DropReadAhead();
+        Assert.That(lib.ResolveCueStart(cue, start).PayloadRead, Is.False, "the session's drop left the read ahead");
+
+        // another library's read ahead is not this library's
+        new SoundLibrary(dir).ReadAheadCueStart(cue.Id);
+        Assert.That(lib.ResolveCueStart(cue, start).PayloadRead, Is.False, "another library's read ahead was taken");
+        TestContext.Progress.WriteLine($"{DataSets.Var}: cue {cue.Id} segment {start.Id}, other cue {other.Id} segment {otherStart.Id}");
+    }
 }

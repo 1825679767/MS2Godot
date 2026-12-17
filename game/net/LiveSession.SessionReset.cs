@@ -29,6 +29,7 @@ public partial class LiveSession
         // 1. In-flight moves, reconnect state, sockets, and timers
         r.Register("pendingMove", () => { CancelPendingMove(); Migrating = false; });
         r.Register("reconnect", ResetReconnect);
+        r.Register("musicReadAhead", FieldAudio.ResetSession);   // a read ahead of the left session's next cue is not kept
         r.Register(nameof(autoFind), () => AutoFindFieldLeave());
         r.Register(nameof(idleTimer), () => idleTimer?.Clear());
         r.Register(nameof(FieldTimer), () => FieldTimer.Clear());

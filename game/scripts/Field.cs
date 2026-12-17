@@ -211,6 +211,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             dropPrep = null;
             // a loading screen this load carried but never adopted would stay over the field, and its move would be taken by the next load
             World.FieldContents.AbandonLoad(this, loadMove);
+            FieldAudio.DropReadAhead(bgmReadAhead);   // nor its music's read ahead (the next cue start reads its own)
             DropUnbuiltPlayer();
             if (IsInstanceValid(this) && !IsLoaded) EndLoad();   // what was built is shown, as when the build ran in one frame
         }
@@ -267,7 +268,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         }
         BeginLoad();
         if (coverStarted) await NextFrame();         // the new loading screen enters the tree and is drawn before the build
-        FieldAudio.ReadAheadFieldBgm(data, packs, fieldName);   // its cue starts at the load's end (FieldAudio.Start)
+        bgmReadAhead = FieldAudio.ReadAheadFieldBgm(data, packs, fieldName);   // its cue starts at the load's end (FieldAudio.Start)
         AssetIndex.Prefetch(packs);
         packs.Prefetch("Resource/Exported", "Resource/Model/Map", "Resource/Model/Effect", "Resource/Model/Npc", "Resource/Model/Textures", "Resource/Image", "Resource/Model/Character", "Resource/Model/Item");   // every field's build opens these; their indexes open side by side
         World.FieldContents.Prefetch(packs);   // the npc and region spawn tables
@@ -904,7 +905,11 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         spawnedPortals = null;
         FieldLights.Clear(lightSet);
         LeaveDayNight();
-        if (began && !IsLoaded) World.FieldContents.AbandonLoad(this, loadMove);
+        if (began && !IsLoaded)
+        {
+            World.FieldContents.AbandonLoad(this, loadMove);
+            FieldAudio.DropReadAhead(bgmReadAhead);   // its cue never starts: the payload read ahead for it is not kept
+        }
         layers?.Stop();
         player?.Anims?.DropPrefetch();   // the own body's first-cast prefetch (LiveSession.PrefetchOwnCasts) leaves with it
         FaceGrids.Clear();  // a freed body's RID may be reused by the next field's
@@ -995,6 +1000,8 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     public readonly Movement.NxController.FaceGrids FaceGrids = new();
 
     bool began, restored;
+    /// <summary>The token of this load's music read ahead (<see cref="FieldAudio.ReadAheadFieldBgm"/>), 0 for none.</summary>
+    long bgmReadAhead;
     void Restore()
     {
         if (!began || restored) return;

@@ -248,6 +248,7 @@ public partial class GameFlow : Node
     {
         StopLoginAudio();
         MusicController.ResetShared();   // WorldService::OnShutdown (worldservice_1.cpp:10583) -> CSoundEventMgr::ResetMusicState
+        FieldAudio.ResetSession();   // and no music read ahead is kept
         SelectedLoginBgDay = null;
         DisplayNative.RestoreDisplayMode();
         NifCache.Clear();   // CNifLoadingService::OnShutdown: ClearTextureCache, ClearNifCache (@0x141555e90)
@@ -409,6 +410,7 @@ public partial class GameFlow : Node
             var dir = System.IO.Path.Combine(data, "Sound");
             int voice = GameOptions.Voice;
             if (!System.IO.File.Exists(System.IO.Path.Combine(dir, "MS2Sound.fev"))) return;
+            long token = SoundLibrary.BeginReadAhead();   // before the pool work: a cue start before it runs leaves it nothing
             System.Threading.Tasks.Task.Run(() =>
             {
                 try
@@ -417,7 +419,7 @@ public partial class GameFlow : Node
                     // no table row's cue (GMS2 data has no loginbgbgm table): the login field's own, as PlayLoginBgm falls back
                     int login = cue != 0 ? cue : FieldAudio.FieldBgmById(packs, 1).BgmId;
                     if (login == 0) return;
-                    SoundLibrary.Shared(dir, voice).ReadAheadCueStart(login);
+                    SoundLibrary.Shared(dir, voice).ReadAheadCueStart(login, token);
                     EngineCalls.Print($"audio: login music cue {login} read ahead in {sw.ElapsedMilliseconds} ms");
                 }
                 catch (Exception ex) { EngineCalls.Warn("audio: login music read ahead: " + ex.Message); }   // the cue start reads it
