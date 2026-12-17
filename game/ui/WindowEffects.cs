@@ -186,7 +186,7 @@ public sealed partial class WindowEffects : Node3D, ITailEffects
         return scenes[key] = NifCache.Model(packs, "scene:" + key, NifCache.CacheClass.DependTime, lease, () =>
         {
             if (!packs.Exists(archive, entry)) return null;
-            try { return EffectScene.Load(NifFile.Load(builder.Spec, packs.Read(archive, entry))); }
+            try { return EffectScene.Load(GlowWeights.Load(builder.Spec, packs, archive, entry)); }
             catch (Exception ex) { GD.PushWarning($"window model {archive}/{entry}: {ex.Message}"); return null; }
         });
     }

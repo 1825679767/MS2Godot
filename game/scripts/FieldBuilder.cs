@@ -1238,7 +1238,7 @@ public sealed partial class FieldBuilder
         try
         {
             // a model path that names a KFM reads the KFM's nif
-            var nif = NifFile.Load(spec, packs.Read(archive, KfmFile.ModelEntry(packs, archive, entry)));
+            var nif = GlowWeights.Load(spec, packs, archive, KfmFile.ModelEntry(packs, archive, entry));
             var md = ModelData.Load(nif);
             NightGlow.Mark(archive, entry, md, dayNight, bright);
             // ModelBuilder.Read's warnings, pushed by LoadAsset

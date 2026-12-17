@@ -8,7 +8,7 @@ namespace Ms2Godot.Net;
 /// <summary>The effect shader's parameter names, allocated once: a string literal passed to SetShaderParameter makes a new finalizable StringName on every call.</summary>
 static class FxParam
 {
-    public static readonly StringName HasTex = "has_tex", HeightFog = "height_fog", NoFog = "no_fog", Tex = "tex", HasGlow = "has_glow", GlowTex = "glow_tex", Tint = "tint",
+    public static readonly StringName HasTex = "has_tex", HeightFog = "height_fog", NoFog = "no_fog", Tex = "tex", HasGlow = "has_glow", GlowTex = "glow_tex", GlowScale = "glow_scale", Tint = "tint",
         Frames = "frames", Alpha = "alpha", BaseR0 = "base_r0", BaseR1 = "base_r1", GlowR0 = "glow_r0", GlowR1 = "glow_r1",
         BaseUv2 = "base_uv2", GlowUv2 = "glow_uv2", BaseClamp = "base_clamp", GlowClamp = "glow_clamp", BaseFilter = "base_filter", GlowFilter = "glow_filter", DetailFilter = "detail_filter",
         HasDetail = "has_detail", DetailOpacity = "detail_opacity", DetailTex = "detail_tex", DetailR0 = "detail_r0", DetailR1 = "detail_r1", DetailUv2 = "detail_uv2", DetailClamp = "detail_clamp",
@@ -360,6 +360,7 @@ uniform sampler2D tex : repeat_enable, filter_linear_mipmap;
 uniform bool has_tex = true;
 uniform sampler2D glow_tex : repeat_enable, filter_linear_mipmap;
 uniform bool has_glow = false;
+uniform float glow_scale = 1.0;
 uniform sampler2D detail_tex : repeat_enable, filter_linear_mipmap;
 uniform bool has_detail = false;
 uniform bool detail_opacity = false;
@@ -440,8 +441,8 @@ void fragment() {
     if (vc_dif) coef += COLOR.rgb * light_dif;
     if (vc_amb) coef += COLOR.rgb * light_amb;
     vec3 col = t.rgb * coef;
-    // a glow map adds its colour whatever the material colour is
-    if (has_glow) col += map_tex(glow_tex, map_uv(glow_uv2 ? UV2 : UV, glow_r0, glow_r1), glow_clamp, glow_filter).rgb;
+    // a glow map adds its colour whatever the material colour is, times its weight (glow_scale: EffectMesh.GlowScale)
+    if (has_glow) col += map_tex(glow_tex, map_uv(glow_uv2 ? UV2 : UV, glow_r0, glow_r1), glow_clamp, glow_filter).rgb * glow_scale;
     if (cb_danger && ms2_cb_mode != 0) col = ms2_cb_remap(col, ms2_cb_mode);
     // The opacity: an opacity above 1 (the 02020120 crystals' material alpha 1.2, their ring's controller peak 1.5) only
     // counts through MS2AlphaBoostMaterial; the target saturates the opacity the blend takes
@@ -478,6 +479,7 @@ uniform int detail_clamp = 0;
 uniform int detail_filter = 1;
 uniform sampler2D glow_tex : repeat_enable, filter_linear_mipmap;
 uniform bool has_glow = false;
+uniform float glow_scale = 1.0;
 uniform vec3 glow_r0 = vec3(1.0, 0.0, 0.0);
 uniform vec3 glow_r1 = vec3(0.0, 1.0, 0.0);
 uniform int glow_clamp = 0;
@@ -542,7 +544,7 @@ void fragment() {
     vec3 col = t.rgb * coef;
     // the glow map adds its colour after the lighting (NiStandardMaterial::HandlePostLightTextureApplication,
     // NiStandardMaterial.cpp:5617-5700, HandleGlowMap :4816-4824), as the mesh shader's
-    if (has_glow) col += map_tex(glow_tex, map_uv(uv, glow_r0, glow_r1), glow_clamp, glow_filter).rgb;
+    if (has_glow) col += map_tex(glow_tex, map_uv(uv, glow_r0, glow_r1), glow_clamp, glow_filter).rgb * glow_scale;
     if (cb_danger && ms2_cb_mode != 0) col = ms2_cb_remap(col, ms2_cb_mode);
     float a = max(t.a * tint.a * (vc_opacity ? COLOR.a : alpha), 0.0);
     float k = alpha_boost && a > 1.0 ? a : 1.0;     // MS2AlphaBoostMaterial, as the mesh shader's
@@ -1271,7 +1273,11 @@ void fragment() {
                 var glowMap = pm.Maps.GetValueOrDefault("glow");
                 var gtex = glowMap?.File != null ? mb.Texture(glowMap.File) : null;
                 if (gtex == null) glowMap = null;
-                else { mat.SetShaderParameter(FxParam.HasGlow, true); SetTexture(mat, FxParam.GlowTex, gtex); MapModes(mat, glowMap, FxParam.GlowClamp, FxParam.GlowFilter); }
+                else
+                {
+                    mat.SetShaderParameter(FxParam.HasGlow, true); SetTexture(mat, FxParam.GlowTex, gtex); MapModes(mat, glowMap, FxParam.GlowClamp, FxParam.GlowFilter);
+                    if (d.Material.GlowScale != 1f) mat.SetShaderParameter(FxParam.GlowScale, d.Material.GlowScale);
+                }
                 var dtex = detailMap?.File != null ? mb.Texture(detailMap.File) : null;
                 if (dtex == null) detailMap = null;
                 else { mat.SetShaderParameter(FxParam.HasDetail, true); SetTexture(mat, FxParam.DetailTex, dtex); if (d.DetailOpacity) mat.SetShaderParameter(FxParam.DetailOpacity, true); }
@@ -1433,6 +1439,7 @@ void fragment() {
             if (MapTexture(em, "glow") is { } gt)
             {
                 mat.SetShaderParameter(FxParam.HasGlow, true); SetTexture(mat, FxParam.GlowTex, gt);
+                if (em.GlowScale != 1f) mat.SetShaderParameter(FxParam.GlowScale, em.GlowScale);
                 ms.GlowMap = m.Maps.GetValueOrDefault("glow");
             }
             if (MapTexture(em, "detail") is { } dt)

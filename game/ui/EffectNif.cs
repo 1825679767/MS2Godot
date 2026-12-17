@@ -52,7 +52,7 @@ public static class EffectNif
         // name already found in an earlier archive resolves as before
         if (!builder.TextureArchives.Contains(EffectArchive)) builder.TextureArchives = builder.TextureArchives.Append(EffectArchive).ToArray();
         string entry = part.FilePath.Replace('\\', '/').ToLowerInvariant();
-        var nif = NifFile.Load(builder.Spec, packs.Read(EffectArchive, entry));
+        var nif = GlowWeights.Load(builder.Spec, packs, EffectArchive, entry);
         var md = ModelBuilder.Read(nif, EffectArchive + "/" + entry);
         // its texture names by the client's effect texture lookup (ModelBuilder.BuildEffect)
         var root = builder.BuildEffect(md, System.IO.Path.GetFileNameWithoutExtension(part.FilePath), entry);

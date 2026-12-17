@@ -352,7 +352,7 @@ hold 0.8
                 var (packs, mb) = Effects;
                 Next();
                 EffectScene scene;
-                try { scene = EffectScene.Load(NifFile.Load(mb.Spec, packs.Read("Resource/Model/Effect", s[1].ToLowerInvariant()))); }
+                try { scene = EffectScene.Load(GlowWeights.Load(mb.Spec, packs, "Resource/Model/Effect", s[1].ToLowerInvariant())); }
                 catch (Exception ex) { GD.PushWarning($"move script fx {s[1]}: {ex.Message}"); break; }
                 var at = player.GlobalPosition + FieldBuilder.ToGodotPoint(new Vec3(F(s[2]), F(s[3]), F(s[4])));
                 float yaw = s.Length > 5 ? Mathf.DegToRad(F(s[5])) : 0;
