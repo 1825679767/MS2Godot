@@ -177,14 +177,64 @@ public sealed partial class PortraitView : Node
         if (id == Ms2Godot.Net.LiveSession.Instance?.SelfObjectId) SetBattle(emotion != 0);
     }
 
-    public override void _EnterTree()
+    /// <summary>The items the copy is dressed in again, with the held layer-5 item: the own PC's shown items (CollectShownItems,
+    /// equipment.cpp:850, all six layers). Null: <see cref="Ms2Godot.Net.LiveSession.OwnShown"/>.</summary>
+    public Func<(IEnumerable<Ms2.Net.Packets.EquipItem> items, Ms2.Net.Packets.EquipItem held)> Source;
+
+    bool dirty;
+    Ms2Godot.Net.LiveSession subscribed;
+
+    /// <summary>The copies made since the view was built (<see cref="Recopy"/>).</summary>
+    public int Recopies { get; private set; }
+
+    /// <summary>
+    /// ClonePC::FUN_1410873b0 (clonepc.cpp:420), m_b12f8: the next frame copies the source PC's items again. The PortraitPC sets
+    /// it from its item event listeners (vfunc_21 / 22 / 24 / 25 / 30 / 31, portraitpc.cpp:275-309), the MyPC class event
+    /// (vfunc_33, :184-189) and NotifyChangeActiveMyCodiTab (FUN_14169a710); OnSetCraftMode (scenestategame.cpp:7848-7850) and
+    /// the beauty, dye and item edit pages' leave (uibeautyshopdialog.cpp:1797, uiitemcoloringdialog.cpp:672,
+    /// uiitemeditdialog.cpp:473) call vfunc_149 directly. Here every change of the own body's items
+    /// (<see cref="Ms2Godot.Net.LiveSession.OwnLookChanged"/>) marks it.
+    /// </summary>
+    public void MarkDirty() => dirty = true;
+
+    /// <summary>
+    /// PortraitPC::vfunc_149 (@0x141699d60, portraitpc.cpp:145-174) from vfunc_53 while m_b12f8 (:240-244): the source PC's shown
+    /// equips copied onto the portrait again (only the changed slots are rebuilt, <see cref="Look.PlayerLook.HoldOn"/>), the
+    /// gem equipment copied (the own gem transparency is in the shown items), m_b12f8 cleared. The new models take the own
+    /// lights, a changed face item its rest face, and in the battle stance the new weapons go to the hands with the stand of
+    /// the new prefix.
+    /// </summary>
+#if MS2_TESTHOOKS
+    /// <summary>The copy the view shows (the PortraitPC).</summary>
+    public Node3D CopyForTests => copy;
+#endif
+
+    void Recopy()
     {
-        if (Ms2Godot.Net.LiveSession.Instance is { } live) live.BattleStanceChanged += OnBattleStance;
+        dirty = false;
+        var (items, held) = Source != null ? Source() : Ms2Godot.Net.LiveSession.Instance?.OwnShown() ?? default;
+        if (items == null || !Look.PlayerLook.HoldOn(copy, items, held)) return;
+        Recopies++;
+        OwnLights(copy, PortraitLightDir);
+        faceRest?.Dress(Look.PlayerLook.FaceItemOn(copy));
+        if (InBattle) { InBattle = false; SetBattle(true); }
     }
 
-    public override void _ExitTree()
+    public override void _EnterTree() => Subscribe(Ms2Godot.Net.LiveSession.Instance);
+
+    public override void _ExitTree() => Subscribe(null);
+
+    /// <summary>Listens to <paramref name="live"/>'s own PC (null: to none). A new session (a relog) is a new MyPC, whose
+    /// OnAddUser makes the portrait anew (CreatePortraitPC): the copy is marked.</summary>
+    void Subscribe(Ms2Godot.Net.LiveSession live)
     {
-        if (Ms2Godot.Net.LiveSession.Instance is { } live) live.BattleStanceChanged -= OnBattleStance;
+        if (subscribed == live) return;
+        if (subscribed is { } old) { old.BattleStanceChanged -= OnBattleStance; old.OwnLookChanged -= MarkDirty; }
+        subscribed = live;
+        if (live == null) return;
+        live.BattleStanceChanged += OnBattleStance;
+        live.OwnLookChanged += MarkDirty;
+        dirty = true;
     }
 
     /// <summary>The world direction UIPortrait::vfunc_14's directional light travels (uiportrait.cpp:129-142): it sets no
@@ -239,6 +289,8 @@ public sealed partial class PortraitView : Node
     public override void _Process(double delta)
     {
         if (head < 0) return;
+        if (Ms2Godot.Net.LiveSession.Instance != subscribed) Subscribe(Ms2Godot.Net.LiveSession.Instance);
+        if (dirty) Recopy();
         FaceKeys();
         // UIPortrait::vfunc_2: target = head + (0, 0, 25), eye = target + forward * 130, looking at the target, Z up
         var target = (skeleton.GlobalTransform * skeleton.GetBoneGlobalPose(head)).Origin + new Vector3(0, HeadRaise, 0);
