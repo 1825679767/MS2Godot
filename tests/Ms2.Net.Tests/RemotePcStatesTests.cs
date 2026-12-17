@@ -4469,6 +4469,61 @@ public class RemotePcStatesTests {
         }
     }
 
+    [Test] public void HomemadeSubWait0x92AndInteractSubWait0x8dFollowRemotePcBadgeLoop() {
+        // StateHomemade sub 0x92 (SubHomemadeWait, statehomemade.cpp:274, :296-305) on a remote PC wearing the
+        // Auto-Gathering Badge: vfunc_4 plays "Breed_Idle_A" and drops any held item; vfunc_25 returns false (:284) so
+        // 0x90 -> 0x92 -> 0x8f re-enters each time; EndOfSequence (:268-280) always transitions to Idle because
+        // HasCubeInReach(0) checks State::FUN_1417b84b0() (null for another PC).
+        var (b, sm, _) = OnIdle();
+        int dropped = 0;
+        sm.HeldItemDropped = () => dropped++;
+        void SendHm(int sub) {
+            sm.Push(Rec(RemotePcStates.StateHomemade, sub, b.Position, Vector2.Zero, 0f));
+            sm.Update(1 / 60f);
+            sm.Update(1 / 60f);
+        }
+
+        SendHm(RemotePcStates.SubHomemadeHarvest);
+        SendHm(RemotePcStates.SubHomemadeEndA);
+        int dropsBeforeWait = dropped;
+        SendHm(RemotePcStates.SubHomemadeWait);
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateHomemade));
+        Assert.That(b.Sequences, Is.EqualTo(new[] { "Object_React_C", "Breed_End_A", "Breed_Idle_A" }));
+        Assert.That(dropped, Is.GreaterThan(dropsBeforeWait));
+
+        // EndOfSequence on sub 0x92 on a remote PC transitions to Idle (FUN_1417b84b0() == 0 -> HasCubeInReach(0) == 0)
+        sm.NamedSequenceEnded();
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateIdle));
+
+        // Remote PC re-enters 0x8f on next auto-harvest loop iteration
+        SendHm(RemotePcStates.SubHomemadeHarvest);
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateHomemade));
+        Assert.That(b.Sequences[^1], Is.EqualTo("Object_React_C"));
+
+        // StateInteraction sub 0x8d (SubInteractWait, stateinteractdata.cpp:257-318, :412-426) on a remote PC:
+        // vfunc_4 has no animation branch for 0x8d; EndOfSequence returns early on FUN_1417b8560() == 0; next 0x8a plays react.
+        var (bi, smi, _) = OnIdle();
+        smi.InteractAnimation = (row, sub) => row != 7 ? null : sub switch {
+            RemotePcStates.SubInteractReact => "Mining_A",
+            RemotePcStates.SubInteractSuccess => "Mining_End_A",
+            _ => "Mining_End_B",
+        };
+        void SendInt(int sub) {
+            smi.Push(Rec(RemotePcStates.StateInteraction, sub, bi.Position, Vector2.Zero, 0f, skill: 7));
+            smi.Update(1 / 60f);
+            smi.Update(1 / 60f);
+        }
+        SendInt(RemotePcStates.SubInteractReact);
+        SendInt(RemotePcStates.SubInteractSuccess);
+        SendInt(RemotePcStates.SubInteractWait);
+        Assert.That(smi.Cur, Is.EqualTo(RemotePcStates.StateInteraction));
+        Assert.That(bi.Sequences, Is.EqualTo(new[] { "Mining_A", "Mining_End_A" }), "0x8d plays no sequence in vfunc_4");
+        smi.NamedSequenceEnded();
+        Assert.That(smi.Cur, Is.EqualTo(RemotePcStates.StateInteraction), "EndOfSequence is MyPC-only");
+        SendInt(RemotePcStates.SubInteractReact);
+        Assert.That(bi.Sequences, Is.EqualTo(new[] { "Mining_A", "Mining_End_A", "Mining_A" }));
+    }
+
     [Test] public void HomeConvenientPlaysTheCallThenIdlesAndLeavesTheTickAfter() {
         // StateHomeConvenient::vfunc_4 (@0x140ddd120, statehomeconvenient.cpp:242-273): sub 0x88, the kind's animation, the end at
         // the duration + 100 ms, a held item dropped for any PC; vfunc_3 (@0x140ddd4c0, :305-322) moves by zero and at the end in

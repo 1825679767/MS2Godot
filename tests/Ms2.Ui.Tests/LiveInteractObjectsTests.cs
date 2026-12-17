@@ -59,6 +59,11 @@ public class LiveInteractObjectsTests
         /// <summary>The recipes whose FUN_140b6d470 is 0 (the gathering state effect shows).</summary>
         public readonly HashSet<int> GatherEffectRecipes = new();
         public bool CanShowGatheringEffect(int recipeId) => GatherEffectRecipes.Contains(recipeId);
+        public bool AutoGatherBadge { get; set; }
+        public bool HasAutoGatherBadge => AutoGatherBadge;
+        public Func<int, IReadOnlyDictionary<int, int>, int> LimitStateFn;
+        public int GatheringLimitState(int recipeId, IReadOnlyDictionary<int, int> gathered) =>
+            LimitStateFn != null ? LimitStateFn(recipeId, gathered) : 0;
 
         public readonly List<IOutPacket> Sent = new();
         public void Send(IOutPacket packet) => Sent.Add(packet);
@@ -1168,6 +1173,264 @@ public class LiveInteractObjectsTests
         Assert.That(live.GatheringCaption(), Is.SameAs(caption), "kept while the in-range objects stay");
         Assert.That(live.Poll(new Vec3(-250, 0, 0)), Is.True);
         Assert.That(live.GatheringCaption(), Is.EqualTo("Gather Ore x1"));
+    }
+
+    [Test]
+    [TestCase(false)]
+    [TestCase(true)]
+    public void AutoGatherBadgeFieldNodeLoopRestartsOnRespawnAndStopsOnEveryCondition(bool isGms2)
+    {
+        // StateInteraction::CanUseObject (@0x1417d2880, stateinteractdata.cpp:544-562; GMS2 @0x140c6fb00),
+        // EndOfSequence (@0x1417d1e00, :412-426), and vfunc_8 (@0x1417d18c0, :359-402).
+        var table = MakeTable(
+            new InteractObjectRow
+            {
+                Id = 1001, Type = InteractObjectMessage.KindGathering, ReactTimeMs = 500, ResetTimeMs = 2000,
+                InteractionDistance = 150, GatheringRecipeId = 30000001,
+                ReactAnis = new[] { "Mining_A" }, SuccessAni = "Mining_End_A", FailAni = "Mining_End_B",
+            },
+            new InteractObjectRow
+            {
+                Id = 1002, Type = InteractObjectMessage.KindMesh, ReactTimeMs = 500,
+                InteractionDistance = 150, ReactAnis = new[] { "Object_React_A" },
+            });
+        var recipes = new Ms2.Ui.Items.MasteryRecipeTable(System.Xml.Linq.XDocument.Parse(
+            "<ms2><receipe id='30000001' masteryType='3' requireMastery='0' highPropLimitCount='1' normalPropLimitCount='2'/></ms2>"));
+        var host = new Host { NowMs = 1000, AutoGatherBadge = false };
+        host.GatherEffectRecipes.Add(30000001);
+        host.LimitStateFn = (rid, g) => recipes.LimitState(rid, g);
+
+        var sharedCounts = new Dictionary<int, int>();
+        var io = new LiveInteractObjects(host, table, sharedGatherCounts: sharedCounts) { SingleNameInteract = isGms2 };
+        var pos = new Vec3(0, 0, 0);
+        io.Attach(new[]
+        {
+            XblockEntity("ore1", 1001, pos),
+            XblockEntity("chest1", 1002, new Vec3(20, 0, 0)),
+        });
+        io.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeState, Name = "ore1", Kind = InteractObjectMessage.KindGathering, State = 1 });
+        io.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeState, Name = "chest1", Kind = InteractObjectMessage.KindMesh, State = 1 });
+
+        // 1. Without badge: gather finishes -> 0x8b -> EndOwnResult -> Idle (OwnSub == 0), does NOT enter 0x8d
+        Assert.That(io.PollGatheringAction(pos), Is.True);
+        Assert.That(io.Use(pos), Is.True);
+        Assert.That(io.OwnSub, Is.EqualTo(LiveInteractObjects.SubInteractReact));
+        io.OnCastingFinished();
+        io.Tick(pos, playerMoved: false);
+        Assert.That(host.Sent.OfType<InteractObjectStartRequest>().Count(), Is.EqualTo(1));
+        Assert.That(host.Sent.OfType<InteractObjectCompleteRequest>().Count(), Is.EqualTo(1));
+
+        io.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeMessage, Name = "ore1", Kind = InteractObjectMessage.KindGathering, GatherType = 0, GatherCount = 1 });
+        Assert.That(io.OwnSub, Is.EqualTo(LiveInteractObjects.SubInteractSuccess));
+        Assert.That(sharedCounts[30000001], Is.EqualTo(1), "shared daily gather count incremented");
+        io.EndOwnResult();
+        Assert.That(io.OwnSub, Is.Zero, "without badge: stops after one harvest");
+
+        // 2. With badge worn: 0x8b -> EndOwnResult -> SubInteractWait (0x8d) -> waits until respawn -> restarts 0x8a!
+        sharedCounts.Clear();
+        host.AutoGatherBadge = true;
+        host.NowMs = 5000;
+        io.Tick(pos, playerMoved: false); // respawn ore1 -> State = 1
+        Assert.That(io.ByName("ore1").State, Is.EqualTo(1));
+
+        host.Sent.Clear();
+        Assert.That(io.PollGatheringAction(pos), Is.True);
+        Assert.That(io.Use(pos), Is.True);
+        io.OnCastingFinished();
+        io.Tick(pos, playerMoved: false);
+        Assert.That(host.Sent.OfType<InteractObjectStartRequest>().Count(), Is.EqualTo(1));
+        Assert.That(host.Sent.OfType<InteractObjectCompleteRequest>().Count(), Is.EqualTo(1));
+
+        io.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeMessage, Name = "ore1", Kind = InteractObjectMessage.KindGathering, GatherType = 0, GatherCount = 1 });
+        Assert.That(io.OwnSub, Is.EqualTo(LiveInteractObjects.SubInteractSuccess));
+        Assert.That(InteractKey.StateId(io, null, 1), Is.EqualTo(InteractKey.StateInteraction));
+        io.EndOwnResult();
+        Assert.That(io.OwnSub, Is.EqualTo(LiveInteractObjects.SubInteractWait), "with badge: enters 0x8d respawn wait");
+        Assert.That(InteractKey.StateId(io, null, 1), Is.EqualTo(InteractKey.StateInteraction), "0x8d reports StateInteraction");
+
+        // Before respawn (resetTime = 2000 -> respawn at 7000): stays in 0x8d, sends nothing
+        host.NowMs = 6500;
+        io.Tick(pos, playerMoved: false);
+        Assert.That(io.OwnSub, Is.EqualTo(LiveInteractObjects.SubInteractWait));
+        Assert.That(host.Sent.OfType<InteractObjectStartRequest>().Count(), Is.EqualTo(1));
+
+        // At respawn (7000): auto-restarts 0x8a with the exact same 0x0b packet (no extra packets)
+        host.NowMs = 7000;
+        io.Tick(pos, playerMoved: false);
+        Assert.That(io.OwnSub, Is.EqualTo(LiveInteractObjects.SubInteractReact));
+        Assert.That(io.IsCasting, Is.True);
+        Assert.That(host.Sent.OfType<InteractObjectStartRequest>().Count(), Is.EqualTo(2));
+        Assert.That(host.Sent.Count, Is.EqualTo(3), "only 0x0b, 0x0c, 0x0b — no extra packets");
+
+        // Fail result (0x8c) also transitions to 0x8d when CanUseAutoGatherObject holds
+        io.OnCastingFinished();
+        io.Tick(pos, playerMoved: false);
+        io.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeMessage, Name = "ore1", Kind = InteractObjectMessage.KindGathering, GatherType = 1, GatherCount = 0 });
+        Assert.That(io.OwnSub, Is.EqualTo(LiveInteractObjects.SubInteractFail));
+        io.EndOwnResult();
+        Assert.That(io.OwnSub, Is.EqualTo(LiveInteractObjects.SubInteractWait));
+
+        // 3. Stop path: move / jump input during 0x8d exits immediately and does not restart on respawn
+        io.Tick(pos, playerMoved: true);
+        Assert.That(io.OwnSub, Is.Zero);
+        host.NowMs = 10000;
+        int sendsBefore = host.Sent.Count;
+        io.Tick(pos, playerMoved: false);
+        Assert.That(host.Sent.Count, Is.EqualTo(sendsBefore));
+
+        // 4. Stop path: out of interaction range during 0x8d exits immediately
+        io.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeMessage, Name = "ore1", Kind = InteractObjectMessage.KindGathering, GatherType = 1, GatherCount = 0 });
+        io.EndOwnResult();
+        Assert.That(io.OwnSub, Is.EqualTo(LiveInteractObjects.SubInteractWait));
+        io.Tick(new Vec3(300, 0, 0), playerMoved: false);
+        Assert.That(io.OwnSub, Is.Zero);
+
+        // 5. Stop path: hit (LeaveForHit) and death/server state (LeaveForServerState) during 0x8d
+        io.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeMessage, Name = "ore1", Kind = InteractObjectMessage.KindGathering, GatherType = 1, GatherCount = 0 });
+        io.EndOwnResult();
+        Assert.That(InteractKey.LeaveForHit(io, null, null, null, null), Is.True);
+        Assert.That(io.OwnSub, Is.Zero);
+
+        io.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeMessage, Name = "ore1", Kind = InteractObjectMessage.KindGathering, GatherType = 1, GatherCount = 0 });
+        io.EndOwnResult();
+        InteractKey.LeaveForServerState(0xc, io, null, null, null); // Dead
+        Assert.That(io.OwnSub, Is.Zero);
+
+        // 6. Stop path: node removed during 0x8d
+        io.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeMessage, Name = "ore1", Kind = InteractObjectMessage.KindGathering, GatherType = 1, GatherCount = 0 });
+        io.EndOwnResult();
+        io.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeRemove, Name = "ore1" });
+        io.Tick(pos, playerMoved: false);
+        Assert.That(io.OwnSub, Is.Zero);
+
+        // Fresh field instance sharing daily gather counts (simulates field change: clears 0x8d, preserves sharedCounts)
+        var io2 = new LiveInteractObjects(host, table, sharedGatherCounts: sharedCounts) { SingleNameInteract = isGms2 };
+        io2.Attach(new[] { XblockEntity("ore2", 1001, pos) });
+        io2.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeState, Name = "ore2", Kind = InteractObjectMessage.KindGathering, State = 1 });
+
+        // 7. Stop path: badge removed before EndOwnResult
+        io2.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeMessage, Name = "ore2", Kind = InteractObjectMessage.KindGathering, GatherType = 1, GatherCount = 0 });
+        host.AutoGatherBadge = false;
+        io2.EndOwnResult();
+        Assert.That(io2.OwnSub, Is.Zero);
+        host.AutoGatherBadge = true;
+
+        // 8. Stop path: FUN_141402c90 (CanShowGatheringEffect) false
+        io2.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeMessage, Name = "ore2", Kind = InteractObjectMessage.KindGathering, GatherType = 1, GatherCount = 0 });
+        host.GatherEffectRecipes.Clear();
+        io2.EndOwnResult();
+        Assert.That(io2.OwnSub, Is.Zero);
+        host.GatherEffectRecipes.Add(30000001);
+
+        // 9. Stop path: daily gather limit reached (LimitState == 3)
+        int max = recipes.MaxGatherCount(30000001);
+        sharedCounts[30000001] = max;
+        io2.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeMessage, Name = "ore2", Kind = InteractObjectMessage.KindGathering, GatherType = 1, GatherCount = 0 });
+        io2.EndOwnResult();
+        Assert.That(io2.OwnSub, Is.Zero, "LimitState == 3 stops badge loop");
+
+        // 10. Non-gathering object never enters 0x8d (CInteractObject::vfunc_16 returns 0)
+        sharedCounts.Clear();
+        Assert.That(io2.CanUseAutoGatherObject(), Is.False);
+    }
+
+    [Test]
+    public void AutoGatherBadgeFieldNodeWaitTickAllocatesZeroBytes()
+    {
+        var table = MakeTable(new InteractObjectRow
+        {
+            Id = 1001, Type = InteractObjectMessage.KindGathering, ReactTimeMs = 500, ResetTimeMs = 999999,
+            InteractionDistance = 150, GatheringRecipeId = 30000001,
+            ReactAnis = new[] { "Mining_A" }, SuccessAni = "Mining_End_A", FailAni = "Mining_End_B",
+        });
+        var host = new Host { NowMs = 1000, AutoGatherBadge = true };
+        host.GatherEffectRecipes.Add(30000001);
+        var io = new LiveInteractObjects(host, table);
+        var pos = new Vec3(0, 0, 0);
+        io.Attach(new[] { XblockEntity("ore1", 1001, pos) });
+        io.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeState, Name = "ore1", Kind = InteractObjectMessage.KindGathering, State = 1 });
+        io.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeMessage, Name = "ore1", Kind = InteractObjectMessage.KindGathering, GatherType = 0, GatherCount = 1 });
+        io.EndOwnResult();
+        Assert.That(io.OwnSub, Is.EqualTo(LiveInteractObjects.SubInteractWait));
+
+        // Warm up
+        io.Tick(pos, playerMoved: false);
+        _ = io.CanUseAutoGatherObject();
+
+        long bytes = Alloc.Least(() =>
+        {
+            for (int i = 0; i < 500; i++)
+            {
+                io.Tick(pos, playerMoved: false);
+                if (io.OwnSub != LiveInteractObjects.SubInteractWait || !io.CanUseAutoGatherObject()) Assert.Fail();
+            }
+        });
+        Assert.That(bytes, Is.Zero, "per-frame StateInteraction 0x8d wait tick must allocate 0 bytes");
+    }
+
+    [Test]
+    [GameData]
+    public void EveryGatheringInteractObjectMatchesAutoGatherBadgeLoop()
+    {
+        var packs = TestData.Packs(DataSets.Dir());
+        var table = InteractObjectTable.Shared(packs);
+        var recipes = GameTables.Shared(packs, "en").MasteryRecipes;
+        int total = 0, mining = 0, foraging = 0;
+        var failures = new List<string>();
+        var pos = new Vec3(0, 0, 0);
+
+        foreach (var row in table.Rows)
+        {
+            if (row.Type != InteractObjectMessage.KindGathering) continue;
+            total++;
+            var rec = recipes.Find(row.GatheringRecipeId);
+            if (rec == null) continue; // event/retired gathering rows without a recipe naturally fail LimitState == 3
+            if (rec.Type == 3) mining++;
+            else if (rec.Type == 4) foraging++;
+
+            var gathered = new Dictionary<int, int>();
+            var host = new Host
+            {
+                NowMs = 1000,
+                AutoGatherBadge = true,
+                LimitStateFn = (rid, g) => recipes.LimitState(rid, g),
+            };
+            host.GatherEffectRecipes.Add(rec.Id);
+            var io = new LiveInteractObjects(host, table, sharedGatherCounts: gathered);
+            io.Attach(new[] { XblockEntity("node1", row.Id, pos) });
+            io.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeState, Name = "node1", Kind = InteractObjectMessage.KindGathering, State = 1 });
+
+            io.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeMessage, Name = "node1", Kind = InteractObjectMessage.KindGathering, GatherType = 0, GatherCount = 0 });
+            io.EndOwnResult();
+            if (io.OwnSub != LiveInteractObjects.SubInteractWait)
+                failures.Add($"row {row.Id} (recipe {rec.Id}, type {rec.Type}): failed to enter 0x8d");
+
+            // Advance past resetTime -> restarts 0x8a
+            host.NowMs = 1000L + row.ResetTimeMs + 1;
+            io.Tick(pos, playerMoved: false);
+            if (io.OwnSub != LiveInteractObjects.SubInteractReact)
+                failures.Add($"row {row.Id} (recipe {rec.Id}): failed to restart 0x8a after resetTime {row.ResetTimeMs}");
+
+            // At max gather count (LimitState == 3), loop stops
+            int max = recipes.MaxGatherCount(rec.Id);
+            if (max > 0)
+            {
+                io.CancelCast();
+                gathered[rec.Id] = max;
+                io.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeMessage, Name = "node1", Kind = InteractObjectMessage.KindGathering, GatherType = 1, GatherCount = 0 });
+                io.EndOwnResult();
+                if (io.OwnSub != 0)
+                    failures.Add($"row {row.Id} (recipe {rec.Id}): did not stop at LimitState == 3 (max {max})");
+            }
+        }
+
+        TestContext.Out.WriteLine($"{DataSets.Var}: gathering interact objects total={total}, with recipe: mining={mining}, foraging={foraging}");
+        Assert.Multiple(() =>
+        {
+            Assert.That(mining, Is.GreaterThan(0), "mining nodes present");
+            Assert.That(foraging, Is.GreaterThan(0), "foraging nodes present");
+            Assert.That(failures, Is.Empty, string.Join("\n", failures.Take(20)));
+        });
     }
 }
 
