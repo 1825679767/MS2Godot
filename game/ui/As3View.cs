@@ -100,6 +100,7 @@ public partial class As3View : Node2D
             }
             // a hidden view holds no text: the held layers lay out once at the scale they have when it shows again
             if (scaleHeld.Count > 0 || scaleDeferred.Count > 0) ReleaseScale();
+            Hidden?.Invoke();
         }
         else if (what == NotificationWMMouseExit)
         {
@@ -1148,6 +1149,9 @@ public partial class As3View : Node2D
     /// </summary>
     public bool MouseOverUi { get; private set; }
     ulong lastMouseTest;
+
+    /// <summary>The view stopped being visible in the tree (itself, or a parent hidden).</summary>
+    public event Action Hidden;
 
     /// <summary>GFxManager::FUN_1422aeed0(2): the UI movie's hit flag, here any view in the tree on the viewport that takes the
     /// mouse and had its shapes under the cursor at its last 50 ms sample (the client's dialogs are all in that one movie).

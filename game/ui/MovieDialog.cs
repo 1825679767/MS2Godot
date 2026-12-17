@@ -302,7 +302,12 @@ public partial class MovieDialog : Node2D
         if (Host?.Controller is { } c) Live.Add(c);        // CUIService's registry: in while the tree holds it
         view.Visible = MovieLayerHost.Layers.IsVisible(depthLayer);
         MovieLayerHost.Layers.Changed += LayerChanged;
+        view.Hidden += ViewHidden;
     }
+
+    /// <summary>The movie's view is hidden (the dialog, its layer or the view itself): the tooltips it opened close, as on
+    /// its close; one the delay option still holds would else show over nothing.</summary>
+    void ViewHidden() => Host?.DestroyOwnedTooltips();
 
     public override void _ExitTree()
     {
@@ -316,6 +321,7 @@ public partial class MovieDialog : Node2D
         if (Host?.Controller is { } c) Live.Remove(c);
         Host?.DestroyOwnedTooltips();
         MovieLayerHost.Layers.Changed -= LayerChanged;
+        view.Hidden -= ViewHidden;
     }
 
     UiStage stage;

@@ -14,9 +14,9 @@ namespace Ms2Godot.Tests;
 /// Headless check (res://tests/tooltip_reset.tscn, needs the game data): the ways the game ends a tooltip the Smooth delay
 /// option still holds hidden, in the tooltip layer's movie as the game runs it. The option changed while one waits (the
 /// settings reload: Instant and Classic show it at once). The window losing focus (the application's and the window's
-/// own focus out): a waiting tooltip closes and never shows, one already shown stays. The cursor movie's hover kind is
-/// cleared when the window loses focus or the mouse leaves it, so a release outside does not keep the interact cursor.
-/// Quits with 0 when all hold, else 1.
+/// own focus out): a waiting tooltip closes and never shows, one already shown stays. The owner's view hidden (its dialog,
+/// or the view alone): the owner's tooltips close. The cursor movie's hover kind is cleared when the window loses focus
+/// or the mouse leaves it, so a release outside does not keep the interact cursor. Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class TooltipResetCheck : Node
 {
@@ -95,12 +95,13 @@ public partial class TooltipResetCheck : Node
 
         await Clean(); await OptionChanged();
         await Clean(); await FocusLost();
+        await Clean(); await ViewHidden();
         await Clean(); await CursorLeft();
 
         Option("");
         GD.Print($"tooltip reset: {checks} checks, {fails.Count} failed");
         foreach (var f in fails) GD.PrintErr("tooltip reset FAIL: " + f);
-        GetTree().Quit(fails.Count == 0 && checks >= 25 ? 0 : 1);
+        GetTree().Quit(fails.Count == 0 && checks >= 33 ? 0 : 1);
     }
 
     /// <summary>The option changed while a Smooth tooltip waits: Instant and Classic show it at once, no timer is left, and
@@ -155,6 +156,34 @@ public partial class TooltipResetCheck : Node
             Is(Visible(shown) && tips.Open.Contains(shown), $"{name}: a shown tooltip stays");
             layer._Notification((int)NotificationApplicationFocusIn);
             UiHost.Tooltips.Call("destroyTooltip", new object[] { shown });
+            await Frames(2);
+        }
+        Option("");
+    }
+
+    /// <summary>The owner's view is hidden while its tooltip waits (its dialog hidden, or the view alone, as a layer change
+    /// does): the owner's tooltips close and never show.</summary>
+    async System.Threading.Tasks.Task ViewHidden()
+    {
+        foreach (bool dialogHidden in new[] { true, false })
+        {
+            await Clean();
+            Option("smooth");
+            string how = dialogHidden ? "dialog hidden" : "view hidden";
+            var canvas = new CanvasLayer { Layer = 3 };
+            AddChild(canvas);
+            var owner = new MovieDialog(assets, new MouseCursorController(), model, GetViewport().GetVisibleRect().Size) { OwnMovie = true };
+            canvas.AddChild(owner);
+            await Frames(2);   // a movie with no UI entity: its ExternalInterface calls still reach its host
+            owner.Host.Player.External("Tooltip", new object[] { "createTooltip", 1, item, Rect });
+            Is(tips.Held == 1 && tips.Open.Count == 1, $"{how}: the owner's tooltip waits (held {tips.Held}, open {tips.Open.Count})");
+            var tip = tips.Open.Count > 0 ? tips.TooltipById(tips.Open[0]) : null;
+            if (dialogHidden) owner.Visible = false; else owner.View.Visible = false;
+            Is(tips.Held == 0, $"{how}: the timer stopped (held {tips.Held})");
+            Is(tips.Open.Count == 0, $"{how}: the owner's tooltip closed (open {tips.Open.Count})");
+            await Ms(250);
+            Is(tip is { visible: false }, $"{how}: never shown");
+            canvas.QueueFree();
             await Frames(2);
         }
         Option("");
