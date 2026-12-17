@@ -95,6 +95,9 @@ public partial class LiveSession
         p.HomemadeExited += () => OnHomemadeExited(p);
     }
 
+    /// <summary>CStateManager::ChangeState (statemanager.cpp:297-301): any server state leaves StateHomemade (vfunc_25 returns false).</summary>
+    void LeaveHomemadeForServerState(int state) => player?.LeaveHomemade();
+
     /// <summary>Clears any in-progress homemade harvest state, highlights, and casting bar on field leave, disconnect, or relogin.</summary>
     internal void ResetHomemadeOnLeave()
     {

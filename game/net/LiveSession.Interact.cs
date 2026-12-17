@@ -34,6 +34,8 @@ public partial class LiveSession
         MasteryRecipesNow.CanGather(recipeId, MasteryExpOf, q => Quests.Get((int)q)?.State == 1);
 
     public LiveInteractObjects InteractObjects { get; private set; }
+    Func<bool> inInteractionStateFn;
+    bool InInteractionStateNow() => InteractObjects is { IsInInteraction: true };
     Ms2.Ui.InteractDisplayRanking displayRanking;
     /// <summary>The ranking boards' fill (CInteractDisplayImage::GetURLFromGameRanking -> ApplyRankEntry), per field.</summary>
     public Ms2.Ui.InteractDisplayRanking DisplayRanking => displayRanking ??= NewDisplayRanking();

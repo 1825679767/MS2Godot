@@ -319,6 +319,25 @@ public class SmartPushTests
     }
 
     [Test]
+    public void AutoInteractionPushSharesMasteryGatheringCounts()
+    {
+        var mastery = new MasteryData();
+        mastery.AddGathering(30000001, 2);
+        var masteryNotices = new List<string>();
+        var strings = new Dictionary<string, string> { ["s_mastery_autointeraction_result"] = "gain {0} {1}" };
+        var p = new SmartPushNotices(Table(), k => strings[k], (_, _) => "", sharedGatherCounts: mastery.Gathering)
+        {
+            RecipeOf = _ => 30000001,
+            RecipeName = _ => "Copper Vein",
+            MasteryNotice = masteryNotices.Add,
+        };
+        p.OnPositional(2, 3); // AutoMining +3
+        Assert.That(ReferenceEquals(p.GatherCounts, mastery.Gathering), Is.True, "SmartPushNotices shares MasteryData.Gathering");
+        Assert.That(mastery.Gathering[30000001], Is.EqualTo(5));
+        Assert.That(masteryNotices, Is.EqualTo(new[] { "gain 3 Copper Vein" }));
+    }
+
+    [Test]
     [GameData]
     public void TheClientsOwnTableMakesPushes()
     {

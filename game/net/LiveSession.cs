@@ -302,6 +302,7 @@ public partial class LiveSession : Node
         Me.StateEntered += st => InteractKey.LeaveForServerState(st, InteractObjects, InteractNpcs, reactState, summonCast);
         Me.StateEntered += LeaveRecallForServerState;
         Me.StateEntered += LeaveAutoInteractionForServerState;
+        Me.StateEntered += LeaveHomemadeForServerState;
         Me.StateEntered += EnterOwnStateExit;   // a server state the body has no move state for runs the client's own exit
         // PCBase::vfunc_59 (pcbase.cpp:1107-1110): a riding pc hands every state to its ridee and stays in StateRide
         Me.RidesRidee = () => player != null && IsInstanceValid(player) && player.Mount != null;
@@ -3575,6 +3576,7 @@ public partial class LiveSession : Node
         player.WalkRecordByAge = game?.Profile.IsGms2 ?? false;   // the recorded GMS2 client's walk cadence, see Player.WalkRecordByAge
         player.TaxiHold = TaxiHoldsMove;
         player.CallRuns = CallRuns;
+        player.InInteractionState = inInteractionStateFn ??= InInteractionStateNow;
         player.ServerStateHold = ServerStateHoldsBody;
         player.ServerStateRuns = ServerStateRuns;
         player.ServerState = () => ServerStateRuns() ? Me.State : 0;

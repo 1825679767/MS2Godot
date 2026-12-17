@@ -700,21 +700,24 @@ public sealed class LiveInteractObjects : ICastingEventListener
                 // CInteractGatheringObject::vfunc_2 (@0x141402490, interactobject.cpp:1450-1478)
                 SetState(obj, 0);
                 if (obj.Row != null) obj.RespawnTickMs = host.NowMs + obj.Row.ResetTimeMs;
-                if (host.HasPlayer && obj.Row != null)
-                {
-                    // StateInteraction::vfunc_4 sub 0x8b (successAni) when gatherType == 0, else 0x8c (failAni)
-                    // (stateinteractdata.cpp:299-318)
-                    string anim = m.GatherType == 0 ? obj.Row.SuccessAni : obj.Row.FailAni;
-                    if (!string.IsNullOrEmpty(anim)) host.PlayPlayerAnim(anim, loop: false);
-                    // CInteractGatheringObject::vfunc_2 (interactobject.cpp:1460-1469): StateInteractData carries
-                    // m_nObjectId, m_strObjectId = GetName(), m_nFlag = 1, and empty m_strAnim
-                    SetOwnState(m.GatherType == 0 ? SubInteractSuccess : SubInteractFail, obj.RowId, "", obj.Name, autoFlag: true);
-                }
                 int recipeId = obj.Row?.GatheringRecipeId ?? 0;
                 if (recipeId != 0 && m.GatherType == 0)
                 {
                     gatherCounts.TryGetValue(recipeId, out int have);
                     gatherCounts[recipeId] = have + m.GatherCount;
+                }
+                if (host.HasPlayer && obj.Row != null)
+                {
+                    // StateInteraction::vfunc_4 sub 0x8b (successAni) when gatherType == 0, else 0x8c (failAni)
+                    // (stateinteractdata.cpp:299-318)
+                    string anim = m.GatherType == 0 ? obj.Row.SuccessAni : obj.Row.FailAni;
+                    // CInteractGatheringObject::vfunc_2 (interactobject.cpp:1460-1469): StateInteractData carries
+                    // m_nObjectId, m_strObjectId = GetName(), m_nFlag = 1, and empty m_strAnim
+                    SetOwnState(m.GatherType == 0 ? SubInteractSuccess : SubInteractFail, obj.RowId, "", obj.Name, autoFlag: true);
+                    if (string.IsNullOrEmpty(anim))
+                        EndOwnResult();
+                    else
+                        host.PlayPlayerAnim(anim, loop: false);
                 }
                 break;
             }

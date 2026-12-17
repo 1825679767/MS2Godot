@@ -520,6 +520,7 @@ public sealed class HomemadeCubeActionTests
     public void GameWiringCoversAllHomemadeAndInteractBadgeResetPaths()
     {
         string root = Path.GetFullPath(Path.Combine(TestContext.CurrentContext.TestDirectory, "..", "..", "..", "..", ".."));
+        string player = File.ReadAllText(Path.Combine(root, "game", "scripts", "Player.cs"));
         string playerHomemade = File.ReadAllText(Path.Combine(root, "game", "scripts", "movement", "PlayerHomemade.cs"));
         string playerSkill = File.ReadAllText(Path.Combine(root, "game", "scripts", "movement", "PlayerSkill.cs"));
         string liveHomemade = File.ReadAllText(Path.Combine(root, "game", "net", "LiveSession.Homemade.cs"));
@@ -529,6 +530,7 @@ public sealed class HomemadeCubeActionTests
         string liveRide = File.ReadAllText(Path.Combine(root, "game", "net", "LiveSession.Ride.cs"));
         string liveReset = File.ReadAllText(Path.Combine(root, "game", "net", "LiveSession.SessionReset.cs"));
         string hudCast = File.ReadAllText(Path.Combine(root, "game", "ui", "HudScene.Cast.cs"));
+        string hudScene = File.ReadAllText(Path.Combine(root, "game", "ui", "HudScene.cs"));
 
         Assert.Multiple(() =>
         {
@@ -537,17 +539,26 @@ public sealed class HomemadeCubeActionTests
             Assert.That(playerHomemade, Does.Not.Contain("STILL-OPEN"), "badge loop STILL-OPEN resolved");
             Assert.That(playerSkill, Does.Contain("State != MoveState.Homemade"), "StateHomemade does not poll sequence skills");
             Assert.That(playerSkill, Does.Contain("State == MoveState.Homemade) Enter(MoveState.Idle)"), "skill cast exits StateHomemade");
+            Assert.That(player, Does.Contain("InInteractionState"), "Player Idle suppresses SwingJump/Ladder/Rope/Jump/Crawl while in StateInteraction");
+            Assert.That(player, Does.Contain("if (!inInteract && CrawlHeld"), "StateInteraction does not poll Crawl");
+            Assert.That(player, Does.Contain("if (!loop) InteractAnimEnded?.Invoke();"), "missing interact anim sequence ends non-loop sub state without stalling");
             Assert.That(liveHomemade, Does.Contain("HasOwnGem(GemEquip.AutoMasteryType)"), "slot 9 badge check");
             Assert.That(liveHomemade, Does.Contain("Mastery.AddGathering"), "shared daily gather counts");
+            Assert.That(liveHomemade, Does.Contain("LeaveHomemadeForServerState"), "server-set states leave StateHomemade");
             Assert.That(liveInteract, Does.Contain("sharedGatherCounts: Mastery.Gathering"), "unified daily gather counts");
             Assert.That(liveInteract, Does.Contain("HasAutoGatherBadge"), "StateInteraction slot 9 badge check");
-            Assert.That(liveCashCall, Does.Contain("io.CancelCast()"), "non-Idle move/jump cancels StateInteraction instead of calling EndOwnResult");
+            Assert.That(liveInteract, Does.Contain("InInteractionStateNow"), "cached zero-alloc InInteractionState delegate");
+            Assert.That(liveCashCall, Does.Contain("io.CancelCast()"), "non-Idle transitions (walk, fall, server-forced) cancel StateInteraction instead of calling EndOwnResult");
             Assert.That(hudCast, Does.Contain("CancelInteractForCast()"), "skill cast exits StateInteraction");
+            Assert.That(hudScene, Does.Contain("Mastery.Gathering"), "SmartPushNotices shares Mastery.Gathering daily counts");
             Assert.That(liveSession, Does.Contain("InteractObjects?.CancelCast()"), "disconnect and UserMoveByPortal cancel StateInteraction");
             Assert.That(liveSession, Does.Contain("player?.LeaveHomemade()"), "UserMoveByPortal cancels StateHomemade");
+            Assert.That(liveSession, Does.Contain("Me.StateEntered += LeaveHomemadeForServerState"), "server-set states (stun/freeze/dead) exit StateHomemade");
+            Assert.That(liveSession, Does.Contain("player.InInteractionState = inInteractionStateFn"), "BindPlayer wires InInteractionState");
             Assert.That(liveRide, Does.Contain("InteractObjects?.CancelCast()"), "OwnRideOn cancels StateInteraction");
             Assert.That(liveRide, Does.Contain("player.LeaveHomemade()"), "OwnRideOn cancels StateHomemade");
             Assert.That(liveReset, Does.Contain("homemadeLimitStateFn = null"), "SessionReset clears cached homemade delegates");
+            Assert.That(liveReset, Does.Contain("inInteractionStateFn = null"), "SessionReset clears cached interaction state delegate");
         });
     }
 }
