@@ -12,9 +12,13 @@ public partial class VoidFallFadeLayer : CanvasLayer
     /// <summary>Over the field and its world-anchored labels, under the HUD (10) and the screen mask (9) layers.</summary>
     public const int FadeLayer = 8;
 
+    /// <summary>The layer in the tree now (one field at a time), so the option's setter can wake or stop it.</summary>
+    public static VoidFallFadeLayer Current { get; private set; }
+
     readonly Player player;
     readonly Ms2.Ui.VoidFallFade fade = new();
     ColorRect rect;
+    bool rectShown;
 
     public VoidFallFadeLayer(Player player)
     {
@@ -26,11 +30,28 @@ public partial class VoidFallFadeLayer : CanvasLayer
     /// <summary>The dip's opacity now (0 clear), for the checks.</summary>
     public float Alpha => fade.Alpha;
 
+    public override void _EnterTree() => Current = this;
+
+    public override void _ExitTree()
+    {
+        if (Current == this) Current = null;
+    }
+
     public override void _Ready()
     {
         rect = new ColorRect { Color = new Color(0, 0, 0, 0), MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
         rect.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         AddChild(rect);
+        ApplyOption();
+    }
+
+    /// <summary>The option changed (or the layer is new): with it off the layer leaves the frame loop and its dip is
+    /// cleared, so an off option costs nothing per frame.</summary>
+    public void ApplyOption()
+    {
+        bool on = Settings.VoidFallFade;
+        if (!on) { fade.Reset(); Show(false); }
+        SetProcess(on);
     }
 
     public override void _Process(double delta) => Tick((float)delta);
@@ -41,13 +62,19 @@ public partial class VoidFallFadeLayer : CanvasLayer
         if (!Settings.VoidFallFade || player == null || !IsInstanceValid(player))
         {
             fade.Reset();   // cheap; the next turn-on starts from a clean fall
-            if (rect is { Visible: true }) rect.Visible = false;
+            Show(false);
             return;
         }
         float a = fade.Update(dt, player.FieldPosition.Z, player.BoundsMin.Z, player.FallsOverVoid, -player.Gravity, player.PortalWarps);
-        if (rect == null) return;
-        bool show = a > 0f;
-        if (rect.Visible != show) rect.Visible = show;
-        if (show) rect.Color = new Color(0, 0, 0, a);
+        Show(a > 0f);
+        if (rectShown) rect.Color = new Color(0, 0, 0, a);
+    }
+
+    // the rect's visibility kept on the C# side: the engine is called only when it changes
+    void Show(bool show)
+    {
+        if (rect == null || rectShown == show) return;
+        rectShown = show;
+        rect.Visible = show;
     }
 }

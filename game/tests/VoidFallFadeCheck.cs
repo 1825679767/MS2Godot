@@ -105,6 +105,9 @@ public partial class VoidFallFadeCheck : Node3D
     {
         float dt = 1f / fps;
         Settings.VoidFallFade = on;
+        // the option's setter starts or stops the layer's frame loop (off = no per-frame call at all); the check steps it
+        Check(layer.IsProcessing() == on, $"{fps} fps: the option {(on ? "on" : "off")} left the layer processing {layer.IsProcessing()}");
+        layer.SetProcess(false);
         // the start is a server move (MoveByPortal, field units): the warp's StateFall leaves the last landing's ground
         // contact behind; its frame runs before the count starts, the same off and on
         pc.ServerMoveByPortal(new Vector3(overVoid ? 3000 : 0, 0, 1000), 0f);

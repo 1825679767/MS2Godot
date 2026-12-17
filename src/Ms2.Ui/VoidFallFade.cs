@@ -52,15 +52,16 @@ public sealed class VoidFallFade
     {
         bool warped = warpCount != warps;
         warps = warpCount;
-        float speedDown = float.IsNaN(prevZ) || dt <= 0f ? 0f : (prevZ - feetZ) / dt;
-        prevZ = warped ? float.NaN : feetZ;   // the warp's new place is not a fall: the speed starts again
-        if (warped && (crossed || Alpha > 0f))
+        if (warped)
         {
-            // the warp moved the body: the frame at the new place stays dark, the dip clears from the next
-            crossed = gaveUp = false;
-            held = 0f;
+            // the warp moved the body: its new place is not a fall (the speed starts again from the next frame) and the
+            // warp frame never darkens; a dip already on screen stays for this frame and clears from the next
+            prevZ = float.NaN;
+            if (crossed || Alpha > 0f) { crossed = gaveUp = false; held = 0f; }
             return Alpha;
         }
+        float speedDown = float.IsNaN(prevZ) || dt <= 0f ? 0f : (prevZ - feetZ) / dt;
+        prevZ = feetZ;
         bool below = overVoid && feetZ < floorZ;
         if (!below) gaveUp = false;
         if (crossed)

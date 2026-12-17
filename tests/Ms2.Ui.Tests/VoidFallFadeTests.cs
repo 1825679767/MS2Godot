@@ -110,18 +110,40 @@ public class VoidFallFadeTests
     }
 
     [Test]
+    public void ADownwardWarpFrameDoesNotDarken()
+    {
+        // a server move (a portal, a /coord) to a lower place over the void: the jump between the two places is not a
+        // fall, so the warp frame must not read it as a speed and snap the dip dark
+        var fade = new VoidFallFade();
+        fade.Update(1f / 60f, 3000f, Floor, true, Gravity, 0);
+        fade.Update(1f / 60f, 3000f, Floor, true, Gravity, 0);
+        Assert.That(fade.Update(1f / 60f, Floor + 1500f, Floor, true, Gravity, 1), Is.EqualTo(0f), "the warp frame");
+        // the frame after it starts the fall from rest: 1500 above the floor is far from the crossing
+        Assert.That(fade.Update(1f / 60f, Floor + 1500f, Floor, true, Gravity, 1), Is.EqualTo(0f), "the frame after");
+    }
+
+    [Test]
     public void NoAllocation()
     {
+        // warmed up first, then the least of a few passes: a Release build's tiered JIT can allocate once mid-loop
         var fade = new VoidFallFade();
-        fade.Update(1f / 60f, 0f, Floor, true, Gravity, 0);
+        RunFrames(fade, 200);
+        long least = long.MaxValue;
+        for (int pass = 0; pass < 5 && least != 0; pass++)
+            least = System.Math.Min(least, RunFrames(fade, 10000));
+        Assert.That(least, Is.EqualTo(0));
+    }
+
+    static long RunFrames(VoidFallFade fade, int count)
+    {
         long before = System.GC.GetAllocatedBytesForCurrentThread();
         float z = 0f;
-        for (int i = 0; i < 100000; i++)
+        for (int i = 0; i < count; i++)
         {
             z -= 30f;
             if (z < Floor - 500f) z = 0f;
             fade.Update(1f / 60f, z, Floor, true, Gravity, i / 1000);
         }
-        Assert.That(System.GC.GetAllocatedBytesForCurrentThread() - before, Is.EqualTo(0));
+        return System.GC.GetAllocatedBytesForCurrentThread() - before;
     }
 }

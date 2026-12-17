@@ -1992,7 +1992,7 @@ public static class Settings
     public static bool VoidFallFade
     {
         get => voidFallFade ??= CfgBool("movement", "void_fall_fade", false);
-        set => voidFallFade = value;
+        set { voidFallFade = value; World.VoidFallFadeLayer.Current?.ApplyOption(); }
     }
     static bool? voidFallFade;
 
