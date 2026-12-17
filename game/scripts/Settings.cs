@@ -3,10 +3,10 @@ using Godot;
 namespace Ms2Godot;
 
 /// <summary>
-/// Local paths, never stored in the repo. Order: environment (MS2_DATA, MS2_NIFXML), then res://local.cfg,
-/// then user://settings.cfg (section [paths], keys data and nifxml). The first-run setup screen writes user://settings.cfg.
-/// When nothing names a nif.xml: the repo's external/nifxml submodule (a source checkout), then the shipped copy next to
-/// the executable (nifxml/nif.xml in release builds), then the copy an older install downloaded to user://nifxml/nif.xml.
+/// Local paths, never stored in the repo. DataDir order: environment (MS2_DATA), res://local.cfg, user://settings.cfg.
+/// NifXml order: environment (MS2_NIFXML), res://local.cfg, valid external/nifxml submodule (editor/source checkout),
+/// valid shipped nifxml/nif.xml next to the executable (release builds), valid user://settings.cfg path, then valid
+/// legacy downloaded user://nifxml/nif.xml. Cached once resolved and invalidated by <see cref="Save"/>.
 /// </summary>
 public static class Settings
 {
@@ -14,21 +14,36 @@ public static class Settings
     public const string DownloadedNifXml = "user://nifxml/nif.xml";
 
     public static string DataDir => Get("MS2_DATA", "data");
-    public static string NifXml => Ms2.Formats.Options.NifXmlLookup.Resolve(
-        System.Environment.GetEnvironmentVariable("MS2_NIFXML"),
-        CfgFileText("res://local.cfg", "paths", "nifxml"),
-        CfgFileText(UserConfig, "paths", "nifxml"),
-        NifProjectDir(),
-        NifExecutableDir(),
-        NifDownloadedPath()).Path;
+    public static string NifXml => nifXml ??= ResolveNifXml();
 
-    /// <summary>external/nifxml/nif.xml next to the Godot project (git submodule), or null when not checked out.</summary>
+    static string nifXml;
+    static int nifXmlLoads;
+
+    /// <summary>Number of times <see cref="ResolveNifXml"/> ran (for caching checks).</summary>
+    internal static int NifXmlLoads => nifXmlLoads;
+
+    /// <summary>Clears the cached <see cref="NifXml"/> path so the next read re-evaluates sources.</summary>
+    internal static void InvalidateNifXml() => nifXml = null;
+
+    static string ResolveNifXml()
+    {
+        nifXmlLoads++;
+        return Ms2.Formats.Options.NifXmlLookup.Resolve(
+            () => System.Environment.GetEnvironmentVariable("MS2_NIFXML"),
+            () => CfgFileText("res://local.cfg", "paths", "nifxml"),
+            () => CfgFileText(UserConfig, "paths", "nifxml"),
+            NifProjectDir,
+            NifExecutableDir,
+            NifDownloadedPath).Path;
+    }
+
+    /// <summary>Valid external/nifxml/nif.xml next to the Godot project (git submodule), or null when absent/invalid.</summary>
     public static string SubmoduleNifXml => Ms2.Formats.Options.NifXmlLookup.SubmodulePath(NifProjectDir());
 
-    /// <summary>nifxml/nif.xml shipped next to the game executable (release packages), or null when absent.</summary>
+    /// <summary>Valid nifxml/nif.xml shipped next to the game executable (release packages), or null when absent/invalid.</summary>
     public static string ShippedNifXml => Ms2.Formats.Options.NifXmlLookup.ShippedPath(NifExecutableDir());
 
-    /// <summary>The submodule or shipped nif.xml when either exists, else null.</summary>
+    /// <summary>The valid submodule or shipped nif.xml when either exists, else null.</summary>
     public static string BundledNifXml => SubmoduleNifXml ?? ShippedNifXml;
 
 #if MS2_TESTHOOKS
@@ -41,7 +56,9 @@ public static class Settings
 #if MS2_TESTHOOKS
         if (UseTestNifPaths) return TestProjectDir;
 #endif
-        return ProjectSettings.GlobalizePath("res://");
+        if (!OS.HasFeature("editor")) return null;
+        var res = ProjectSettings.GlobalizePath("res://");
+        return !string.IsNullOrEmpty(res) && System.IO.Path.IsPathRooted(res) ? res : null;
     }
 
     static string NifExecutableDir()
@@ -49,6 +66,7 @@ public static class Settings
 #if MS2_TESTHOOKS
         if (UseTestNifPaths) return TestExecutableDir;
 #endif
+        if (OS.HasFeature("editor")) return null;
         var exe = OS.GetExecutablePath();
         return string.IsNullOrEmpty(exe) ? null : System.IO.Path.GetDirectoryName(exe);
     }
@@ -79,10 +97,7 @@ public static class Settings
     {
         if (string.IsNullOrEmpty(file)) return "No nif.xml chosen.";
         if (!System.IO.File.Exists(file)) return "The file does not exist.";
-        using var r = new System.IO.StreamReader(file);
-        var head = new char[400];
-        int n = r.Read(head, 0, head.Length);
-        return new string(head, 0, n).Contains("<niftoolsxml") ? null : "This is not a niftools nif.xml.";
+        return Ms2.Formats.Options.NifXmlLookup.IsValidNifXml(file) ? null : "This is not a niftools nif.xml.";
     }
 
     /// <summary>Writes the given paths (null keeps the current value) to user://settings.cfg.</summary>
@@ -92,7 +107,9 @@ public static class Settings
         cfg.Load(UserConfig);
         if (data != null) cfg.SetValue("paths", "data", data);
         if (nifxml != null) cfg.SetValue("paths", "nifxml", nifxml);
-        return cfg.Save(UserConfig);
+        var err = cfg.Save(UserConfig);
+        nifXml = null;
+        return err;
     }
 
     /// <summary>

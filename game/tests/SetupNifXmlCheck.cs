@@ -6,9 +6,9 @@ using Godot;
 namespace Ms2Godot.Tests;
 
 /// <summary>
-/// Headless check (res://tests/setup_nifxml.tscn) of <see cref="Settings.NifXml"/> lookup order and
-/// <see cref="SetupScreen"/> with a shipped nif.xml present versus absent. Uses isolated temp folders and restores
-/// environment variables on exit. Quits 0 when every check passes, else 1.
+/// Headless check (res://tests/setup_nifxml.tscn) of <see cref="Settings.NifXml"/> lookup order, caching, and
+/// <see cref="SetupScreen"/> with a shipped nif.xml present, absent, corrupt, or overridden. Uses isolated temp folders
+/// and restores environment variables on exit. Quits 0 when every check passes, else 1.
 /// </summary>
 public partial class SetupNifXmlCheck : Node
 {
@@ -26,6 +26,7 @@ public partial class SetupNifXmlCheck : Node
             System.Environment.SetEnvironmentVariable("MS2_DATA", null);
             System.Environment.SetEnvironmentVariable("MS2_NIFXML", null);
             ClearUserSettings();
+            Settings.InvalidateNifXml();
 
             var fakeData = Path.Combine(tmp, "Data");
             Directory.CreateDirectory(Path.Combine(fakeData, "Resource", "Model"));
@@ -42,42 +43,80 @@ public partial class SetupNifXmlCheck : Node
             Directory.CreateDirectory(emptyExe);
             var shippedExe = Path.Combine(tmp, "release");
             var shippedNif = WriteFile(Path.Combine(shippedExe, "nifxml", "nif.xml"), ValidNif);
+            var corruptExe = Path.Combine(tmp, "corrupt-release");
+            WriteFile(Path.Combine(corruptExe, "nifxml", "nif.xml"), "");
 
             var downloadedNif = WriteFile(Path.Combine(tmp, "old-user", "nifxml", "nif.xml"), ValidNif);
+            var corruptDownloaded = WriteFile(Path.Combine(tmp, "corrupt-user", "nifxml", "nif.xml"), "not xml");
             var missingDownloaded = Path.Combine(tmp, "no-user", "nifxml", "nif.xml");
 
-            // 1. Settings.NifXml lookup order (env > settings.cfg > submodule > shipped > downloaded > null)
+            // 1. Settings.NifXml lookup order (env > local.cfg > valid submodule > valid shipped > valid settings.cfg > valid downloaded)
             Settings.UseTestNifPaths = true;
             Settings.TestProjectDir = emptyProj;
             Settings.TestExecutableDir = emptyExe;
             Settings.TestDownloadedNifXml = missingDownloaded;
+            Settings.InvalidateNifXml();
             Check(Settings.NifXml == null, "none present -> null, got " + Settings.NifXml);
 
             Settings.TestDownloadedNifXml = downloadedNif;
+            Settings.InvalidateNifXml();
             Check(Settings.NifXml == downloadedNif, "downloaded fallback -> " + downloadedNif + ", got " + Settings.NifXml);
-
-            Settings.TestExecutableDir = shippedExe;
-            Check(Settings.ShippedNifXml == shippedNif, "ShippedNifXml -> " + shippedNif);
-            Check(Settings.NifXml == shippedNif, "shipped beats downloaded -> " + shippedNif + ", got " + Settings.NifXml);
-            Check(File.Exists(downloadedNif), "old downloaded copy must stay on disk");
-
-            Settings.TestProjectDir = subProj;
-            Check(Settings.NifXml == subNif, "submodule beats shipped -> " + subNif + ", got " + Settings.NifXml);
 
             var cfgNif = WriteFile(Path.Combine(tmp, "cfg", "nif.xml"), ValidNif);
             Settings.Save(null, cfgNif);
-            Check(Settings.NifXml == cfgNif, "settings.cfg beats submodule/shipped -> " + cfgNif + ", got " + Settings.NifXml);
+            Check(Settings.NifXml == cfgNif, "valid settings.cfg beats downloaded when no bundled copy -> " + cfgNif + ", got " + Settings.NifXml);
 
+            // Valid shipped beats stale, corrupt, and old valid user://settings.cfg, and beats downloaded without deleting it
+            Settings.TestExecutableDir = shippedExe;
+            Settings.InvalidateNifXml();
+            Check(Settings.ShippedNifXml == shippedNif, "ShippedNifXml -> " + shippedNif);
+            Check(Settings.NifXml == shippedNif, "valid shipped beats old user://settings.cfg -> " + shippedNif + ", got " + Settings.NifXml);
+            Check(File.Exists(downloadedNif), "old downloaded copy must stay on disk");
+
+            var staleCfg = Path.Combine(tmp, "deleted", "nif.xml");
+            Settings.Save(null, staleCfg);
+            Check(Settings.NifXml == shippedNif, "valid shipped beats stale user://settings.cfg -> " + shippedNif + ", got " + Settings.NifXml);
+
+            var corruptCfg = WriteFile(Path.Combine(tmp, "corrupt-cfg", "nif.xml"), "corrupt");
+            Settings.Save(null, corruptCfg);
+            Settings.TestDownloadedNifXml = corruptDownloaded;
+            Settings.InvalidateNifXml();
+            Check(Settings.NifXml == shippedNif, "valid shipped beats corrupt user:// paths -> " + shippedNif + ", got " + Settings.NifXml);
+
+            // Valid submodule beats shipped
+            Settings.TestProjectDir = subProj;
+            Settings.InvalidateNifXml();
+            Check(Settings.NifXml == subNif, "submodule beats shipped -> " + subNif + ", got " + Settings.NifXml);
+
+            // MS2_NIFXML beats submodule and shipped
             var envNif = WriteFile(Path.Combine(tmp, "env", "nif.xml"), ValidNif);
             System.Environment.SetEnvironmentVariable("MS2_NIFXML", envNif);
-            Check(Settings.NifXml == envNif, "MS2_NIFXML beats settings.cfg -> " + envNif + ", got " + Settings.NifXml);
+            Settings.InvalidateNifXml();
+            Check(Settings.NifXml == envNif, "MS2_NIFXML beats submodule/shipped -> " + envNif + ", got " + Settings.NifXml);
             System.Environment.SetEnvironmentVariable("MS2_NIFXML", null);
             ClearUserSettings();
 
-            // 2. SetupScreen with shipped copy present (no submodule): nif.xml row is hidden
+            // 2. Caching: repeated Settings.NifXml reads do not re-run lookup/I/O; Save invalidates cache
             Settings.TestProjectDir = emptyProj;
             Settings.TestExecutableDir = shippedExe;
             Settings.TestDownloadedNifXml = missingDownloaded;
+            Settings.InvalidateNifXml();
+            int loadsBefore = Settings.NifXmlLoads;
+            for (int i = 0; i < 5; i++)
+                Check(Settings.NifXml == shippedNif, "cached read " + i);
+            Check(Settings.NifXmlLoads == loadsBefore + 1,
+                $"Settings.NifXml must cache after first load (loads before={loadsBefore}, after={Settings.NifXmlLoads})");
+            Settings.Save(fakeData, null);
+            _ = Settings.NifXml;
+            Check(Settings.NifXmlLoads == loadsBefore + 2,
+                $"Settings.Save must invalidate NifXml cache (loads={Settings.NifXmlLoads})");
+            ClearUserSettings();
+
+            // 3. SetupScreen with shipped copy present (+ stale user://settings.cfg): nif.xml row is hidden
+            Settings.TestProjectDir = emptyProj;
+            Settings.TestExecutableDir = shippedExe;
+            Settings.TestDownloadedNifXml = missingDownloaded;
+            Settings.Save(null, staleCfg);
             var sShipped = MountSetup();
             Check(HasButton(sShipped, "Choose folder..."), "shipped: Data folder button present");
             Check(!HasButtonPrefix(sShipped, "Download "), "shipped: Download button must be hidden");
@@ -90,20 +129,23 @@ public partial class SetupNifXmlCheck : Node
             dirDialog.EmitSignal(FileDialog.SignalName.DirSelected, fakeData);
             Check(!startShipped.Disabled, "shipped: Start enabled once valid Data folder is chosen");
             Unmount(sShipped);
+            ClearUserSettings();
 
-            // 3. SetupScreen with submodule present (no shipped copy): nif.xml row is hidden
+            // 4. SetupScreen with submodule present (no shipped copy): nif.xml row is hidden
             Settings.TestProjectDir = subProj;
             Settings.TestExecutableDir = emptyExe;
             Settings.TestDownloadedNifXml = missingDownloaded;
+            Settings.InvalidateNifXml();
             var sSub = MountSetup();
             Check(!HasButtonPrefix(sSub, "Download "), "submodule: Download button must be hidden");
             Check(!HasButton(sSub, "Choose local file..."), "submodule: Choose local file button must be hidden");
             Unmount(sSub);
 
-            // 4. SetupScreen with shipped copy absent (and no submodule): fallback nif.xml row is shown
+            // 5. SetupScreen with shipped copy absent (and no submodule): fallback nif.xml row is shown
             Settings.TestProjectDir = emptyProj;
             Settings.TestExecutableDir = emptyExe;
             Settings.TestDownloadedNifXml = missingDownloaded;
+            Settings.InvalidateNifXml();
             var sAbsent = MountSetup();
             Check(HasButton(sAbsent, "Choose folder..."), "absent: Data folder button present");
             Check(HasButtonPrefix(sAbsent, "Download "), "absent: Download button must be shown as fallback");
@@ -117,15 +159,39 @@ public partial class SetupNifXmlCheck : Node
             Check(!startAbsent.Disabled, "absent: Start enabled once both Data folder and nif.xml are chosen");
             Unmount(sAbsent);
 
-            // 5. SetupScreen with shipped copy present, but settings.cfg points to a missing nif.xml override: show row
+            // 6. Corrupt shipped copy + valid user:// fallback: falls through to downloaded and still shows setup row
             Settings.TestProjectDir = emptyProj;
-            Settings.TestExecutableDir = shippedExe;
-            Settings.Save(null, Path.Combine(tmp, "deleted", "nif.xml"));
-            var sBroken = MountSetup();
-            Check(HasButton(sBroken, "Choose local file..."), "broken override: nif.xml row shown so player can fix it");
-            Unmount(sBroken);
+            Settings.TestExecutableDir = corruptExe;
+            Settings.TestDownloadedNifXml = downloadedNif;
+            Settings.InvalidateNifXml();
+            Check(Settings.BundledNifXml == null, "corrupt shipped must not count as BundledNifXml");
+            Check(Settings.NifXml == downloadedNif, "corrupt shipped falls through to valid downloaded copy");
+            var sCorruptFallback = MountSetup();
+            Check(HasButton(sCorruptFallback, "Choose local file..."), "corrupt shipped + valid downloaded: nif.xml row shown");
+            Unmount(sCorruptFallback);
 
-            GD.Print("setup_nifxml: OK (lookup order + setup screen shipped/submodule/absent/broken-override)");
+            // 7. Corrupt shipped copy + valid MS2_NIFXML override: row must NOT hide since bundled copy is corrupt
+            System.Environment.SetEnvironmentVariable("MS2_NIFXML", envNif);
+            Settings.InvalidateNifXml();
+            var sCorruptEnv = MountSetup();
+            Check(HasButton(sCorruptEnv, "Choose local file..."), "corrupt shipped + valid MS2_NIFXML: nif.xml row shown");
+            Unmount(sCorruptEnv);
+
+            // 8. Valid shipped copy + invalid MS2_NIFXML env override: row shown so player sees the error
+            Settings.TestExecutableDir = shippedExe;
+            System.Environment.SetEnvironmentVariable("MS2_NIFXML", Path.Combine(tmp, "missing-env", "nif.xml"));
+            Settings.InvalidateNifXml();
+            var sBadEnv = MountSetup();
+            Check(HasButton(sBadEnv, "Choose local file..."), "invalid MS2_NIFXML: nif.xml row shown");
+            Unmount(sBadEnv);
+            System.Environment.SetEnvironmentVariable("MS2_NIFXML", null);
+
+            // 9. Editor/source guard (MED #3): under the editor binary, ShippedNifXml does not probe the editor binary dir
+            Settings.UseTestNifPaths = false;
+            Settings.InvalidateNifXml();
+            Check(Settings.ShippedNifXml == null, "editor binary must not probe ShippedNifXml");
+
+            GD.Print("setup_nifxml: OK (validity lookup order + caching + setup screen shipped/submodule/absent/corrupt/env)");
         }
         catch (Exception e)
         {
@@ -138,6 +204,7 @@ public partial class SetupNifXmlCheck : Node
             Settings.TestProjectDir = null;
             Settings.TestExecutableDir = null;
             Settings.TestDownloadedNifXml = null;
+            Settings.InvalidateNifXml();
             ClearUserSettings();
             System.Environment.SetEnvironmentVariable("MS2_DATA", prevData);
             System.Environment.SetEnvironmentVariable("MS2_NIFXML", prevNif);
