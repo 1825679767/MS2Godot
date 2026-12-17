@@ -891,6 +891,11 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             B("msgbox_key_hints", "m_msgboxKeyHints", "Message box key hints",
                 "Buttons show [Enter] or [Esc]. Applies at once."),
         }),
+        (OwnOptionTab.Interface, "NPC talk", new[]
+        {
+            B("talk_single_click", "m_talkSingleClick", "Single-click talk choices",
+                "One click picks a talk choice. Applies at once."),
+        }),
         (OwnOptionTab.Interface, "Movement", new[]
         {
             B(MovementOptions.OppositeKeysLastWinsKey, "m_oppositeKeysLastWins", "Opposite keys: last pressed wins",

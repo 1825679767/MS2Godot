@@ -247,6 +247,49 @@ public partial class TalkCinematicTests
         Assert.That(sent, Is.Empty);
     }
 
+    static void Click(UiHost h, int place, string type = "click") =>
+        h.Invoke(h.Invoke(h.GetSlot(Panel(h), "m_distGroup"), "getButtonAt", place), "dispatchEvent",
+                 h.RT.Construct(h.RT.GetClass("flash.events.MouseEvent"), new object[] { type }));
+
+    /// <summary>The client's choices: one click only focuses a choice, a double click picks it (handleDistractorClick,
+    /// handleDistractorDbClick); with the single-click option off this stays.</summary>
+    [Test]
+    [GameData]
+    public void OneClickOnAChoiceOnlyFocusesItByDefault()
+    {
+        var (h, c, _, rt) = Load(Choices(), 9);
+        var picks = new List<int>();
+        c.SendNext += picks.Add;
+        Click(h, 2);
+        Assert.That(picks, Is.Empty, "one click picks nothing");
+        Assert.That(Rt.ToInt32(h.GetSlot(Panel(h), "m_distractorIndex")), Is.EqualTo(2), "it focuses the choice");
+        Click(h, 2, "doubleClick");
+        Assert.That(picks, Is.EqualTo(new[] { 2 }), "the double click picks it");
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
+    /// <summary>With the single-click option on (SingleClickChoices), one click on a typed choice page picks that choice with the
+    /// next key's sound (sets 9, 5 and 19); the double click that a click can be part of sends nothing more.</summary>
+    [GameData]
+    [TestCase(9, 1)]
+    [TestCase(5, 1)]
+    [TestCase(19, 0)]
+    public void OneClickPicksAChoiceWithTheSingleClickOption(int set, int place)
+    {
+        var (h, c, _, rt) = Load(Choices(), set, x => { TalkFlags(x, set); x.SingleClickChoices = () => true; });
+        var picks = new List<int>(); var sounds = new List<string>();
+        c.SendNext += picks.Add;
+        c.SendCustomSelect += picks.Add;
+        c.PlaySystemSound += sounds.Add;
+        Click(h, place);
+        Assert.That(picks, Is.EqualTo(new[] { place }));
+        Assert.That(sounds, Is.EqualTo(new[] { NextKey }));
+        Click(h, place);
+        Click(h, place, "doubleClick");
+        Assert.That(picks, Is.EqualTo(new[] { place }), "one pick per page");
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
     [Test]
     [GameData]
     public void PagesAdvanceAndTheLastHasOnlyClose()

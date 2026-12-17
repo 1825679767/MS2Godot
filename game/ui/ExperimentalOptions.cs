@@ -92,6 +92,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "world_map_zoom_glide" => Settings.WorldMapZoomGlide,
         "msgbox_close_fade" => Settings.MsgBoxCloseFade,
         "msgbox_key_hints" => Settings.MsgBoxKeyHints,
+        "talk_single_click" => Settings.TalkSingleClick,
         "tts" => Settings.Tts,
         "tts_notices" => Settings.TtsNotices,
         "tts_chat" => Settings.TtsChat,
@@ -211,6 +212,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 Settings.WorldMapZoomGlide = on;
                 WorldMapZoomGlideChanged?.Invoke(on);
                 break;
+            case "talk_single_click": Settings.TalkSingleClick = on; break;
             case "tts": Settings.Tts = on; GameTts.ApplySettings(); break;
             case "tts_notices": Settings.TtsNotices = on; GameTts.ApplySettings(); break;
             case "tts_chat": Settings.TtsChat = on; GameTts.ApplySettings(); break;
@@ -312,6 +314,13 @@ public sealed class ExperimentalOptions : IExperimentalStore
         }
     }
 
+    /// <summary>The environment variable of an [ui] NPC talk flag, or null.</summary>
+    static string UiFlagEnv(string key) => key switch
+    {
+        "talk_single_click" => "MS2_TALK_SINGLE_CLICK",
+        _ => null,
+    };
+
     static bool IsChatKey(string key) => key is "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file";
     static bool IsAccessibilityKey(string key) => Settings.AccessibilityEnv(key) != null;
 
@@ -333,6 +342,15 @@ public sealed class ExperimentalOptions : IExperimentalStore
             return Settings.SourceOfMonitor() switch
             {
                 Settings.Source.Environment => "Set by the environment (MS2_MONITOR).",
+                Settings.Source.LocalCfg => "Set in local.cfg.",
+                _ => null,
+            };
+        }
+        if (UiFlagEnv(key) is { } uiEnv)
+        {
+            return Settings.SourceOfUiFlag(uiEnv, key) switch
+            {
+                Settings.Source.Environment => $"Set by the environment ({uiEnv}).",
                 Settings.Source.LocalCfg => "Set in local.cfg.",
                 _ => null,
             };
@@ -674,7 +692,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 // A row that stays checked is not written, so a mode the file names (performance...) is kept.
                 cfg.SetValue(Settings.SectionOfKey(key), key, on ? FsrScaling.Name(FsrScaling.Quality) : "off");
             }
-            else if (key is "remember_utility_panels" or "classic_system_banners" or "window_edge_snap" or "original_reward_toasts" or "world_map_zoom_glide" or "msgbox_close_fade" or "msgbox_key_hints") cfg.SetValue("ui", key, on);
+            else if (key is "remember_utility_panels" or "classic_system_banners" or "window_edge_snap" or "original_reward_toasts" or "world_map_zoom_glide" or "msgbox_close_fade" or "msgbox_key_hints" || UiFlagEnv(key) != null) cfg.SetValue("ui", key, on);
             else if (key is "minimap_tab_toggle" or "minimap_wheel_zoom") { cfg.SetValue("ui", key, on); minimapChanged = true; }
             else if (SectionOf(key) is var sec && sec != "render") cfg.SetValue(sec, key, on);
             else cfg.SetValue(Settings.SectionOfKey(key), key, on);

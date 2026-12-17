@@ -268,7 +268,7 @@ public class GameOptionDialogTests
             Assert.That(o.Note, Does.EndWith(o.Key switch
             {
                 "path_tracing" or "update_check" => "Applies after a restart.",
-                "fsr" or "hdr_output" or "remember_utility_panels" or "classic_system_banners" or "minimap_tab_toggle" or "minimap_wheel_zoom" or "window_edge_snap" or "original_reward_toasts" or "world_map_zoom_glide" or "msgbox_close_fade" or "msgbox_key_hints" or "streamer_mode"
+                "fsr" or "hdr_output" or "remember_utility_panels" or "classic_system_banners" or "minimap_tab_toggle" or "minimap_wheel_zoom" or "window_edge_snap" or "original_reward_toasts" or "world_map_zoom_glide" or "msgbox_close_fade" or "msgbox_key_hints" or "talk_single_click" or "streamer_mode"
                     or "bg_frame_limit_on"
                     or "tts" or "tts_notices" or "tts_chat" or "readable_font" or "reduce_flashing"
                     or "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file"
@@ -553,6 +553,30 @@ public class GameOptionDialogTests
         d.ResetPages(1);
         d.Call("OnSave");
         Assert.That(store.Saves, Is.EqualTo(new[] { "screenshot_png=False" }));
+    }
+
+    [TestCase("talk_single_click", "m_talkSingleClick")]
+    public void InterfaceTabNpcTalkOptionDefaultOffSavesAndResets(string key, string slot)
+    {
+        var store = new Store();
+        var (d, h, page, _) = OpenWithOwn(13, store);
+        var iface = d.ExtrasOf(OwnOptionTab.Interface);
+        d.Call("OnOpenTab", 2);
+        d.Call("OnTabInit", 2);
+        Assert.That(ExperimentalOptionPage.Sections.Any(s => s.Header == "NPC talk" && s.Options.Any(o => o.Key == key)), Is.True);
+        Assert.That(ExperimentalOptionPage.TabOf(key), Is.EqualTo(OwnOptionTab.Interface));
+        Assert.That(page.Has(key), Is.False, "an original tab's option, not the Experimental page's");
+        Assert.That(iface.Has(key), Is.True);
+        Assert.That(iface.Value(key), Is.False, "default off = the original talk");
+        Assert.That(h.T.Selected[slot], Is.False);
+        h.T.Selected[slot] = true;
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EqualTo(new[] { key + "=True" }));
+        Assert.That(iface.Value(key), Is.True);
+        store.Saves.Clear();
+        d.ResetPages(1);
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EqualTo(new[] { key + "=False" }));
     }
 
     [Test]
@@ -2527,6 +2551,7 @@ public class GameOptionDialogTests
             [MovementOptions.CrispDiagonalReleaseKey] = OwnOptionTab.Interface,
             [MovementOptions.OriginalStickDeadzoneKey] = OwnOptionTab.Interface,
             ["original_reward_toasts"] = OwnOptionTab.Interface,
+            ["talk_single_click"] = OwnOptionTab.Interface,
             ["responsive_rope"] = OwnOptionTab.Interface,
             ["msgbox_close_fade"] = OwnOptionTab.Interface,
             ["msgbox_key_hints"] = OwnOptionTab.Interface,

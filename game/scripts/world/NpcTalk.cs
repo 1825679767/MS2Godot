@@ -676,6 +676,7 @@ public sealed partial class NpcTalk : Node
         side = new TalkCinematicController
         {
             GambleDialogOpen = () => GambleDialogOpen(),
+            SingleClickChoices = () => Settings.TalkSingleClick,
             Talking = true,
             TalkNpcId = row.Id,
             Content = ContentOf(script.Contents[page]),

@@ -712,6 +712,25 @@ public static class Settings
     }
     static bool? originalRewardToasts;
 
+    /// <summary>
+    /// Single-click NPC talk choices: one click on a choice picks it (the client picks on a double click). Off by default.
+    /// <c>MS2_TALK_SINGLE_CLICK=1</c>, or <c>[ui] talk_single_click=true</c> in <c>res://local.cfg</c> or <c>user://settings.cfg</c>, turns it on.
+    /// </summary>
+    public static bool TalkSingleClick
+    {
+        get => talkSingleClick ??= Flag("MS2_TALK_SINGLE_CLICK", "ui", "talk_single_click", false);
+        set => talkSingleClick = value;
+    }
+    static bool? talkSingleClick;
+
+    /// <summary>Where an [ui] flag comes from: its environment variable, res://local.cfg [ui], or the player.</summary>
+    public static Source SourceOfUiFlag(string env, string key)
+    {
+        if (!string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable(env))) return Source.Environment;
+        var local = new ConfigFile();
+        return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("ui", key) ? Source.LocalCfg : Source.Player;
+    }
+
     /// <summary>Where <see cref="OriginalRewardToasts"/> comes from: MS2_ORIGINAL_REWARD_TOASTS env, res://local.cfg [ui], or player.</summary>
     public static Source SourceOfOriginalRewardToasts()
     {
@@ -1535,6 +1554,7 @@ public static class Settings
         worldMapZoomGlide = null;
         msgBoxCloseFade = null;
         msgBoxKeyHints = null;
+        talkSingleClick = null;
         tts = null;
         ttsNotices = null;
         ttsChat = null;

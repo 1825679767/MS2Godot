@@ -469,6 +469,7 @@ public sealed class TalkCinematicController : UiController
                 Message(0x493e2);
                 return true;
             case "onselect":
+                if (clickPicked) return true;
                 if (args.Length > 0)
                 {
                     int index = Rt.ToInt32(args[0]);
@@ -579,6 +580,45 @@ public sealed class TalkCinematicController : UiController
         Message(0x493e2);
     }
 
+    /// <summary>The shown page's choice went by a single click: the double click's own onSelect (handleDistractorDbClick) that
+    /// follows is dropped, as the custom pick (SendCustomSelect) has no pending guard of its own.</summary>
+    bool clickPicked;
+
+    /// <summary>Option "Single-click talk choices" ([ui] talk_single_click, off by default): when true, one click on a choice picks it.</summary>
+    public Func<bool> SingleClickChoices = () => false;
+
+    /// <summary>
+    /// DELIBERATE DEPARTURE (single-click choices, an option, off by default): the client picks a choice on a double click only
+    /// (TalkScript.appendDistractor adds handleDistractorClick, which only focuses, and handleDistractorDbClick, which calls onSelect).
+    /// With the option on, a click on a choice of the shown page, once the page is typed, picks it as the number key of its place
+    /// does (<see cref="PickChoice"/>): one pick per page, and the double click's own onSelect that follows sends nothing more
+    /// (<see cref="clickPicked"/>). Added after setScript, when appendDistractor has made the buttons.
+    /// </summary>
+    void HookSingleClickChoices(TalkContent page)
+    {
+        clickPicked = false;
+        if (component is not { IsChoice: true } || SingleClickChoices?.Invoke() != true) return;
+        var script = ScriptPanel();
+        var group = Host.GetSlot(script, "m_distGroup");
+        if (group == null) return;
+        int count = Rt.ToInt32(Host.Get(group, "length"));
+        for (int i = 0; i < count; i++)
+        {
+            int at = i;
+            var button = Host.Invoke(group, "getButtonAt", at);
+            if (button == null) continue;
+            Host.Invoke(button, "addEventListener", "click", (Func<object[], object>)(_ =>
+            {
+                if (ReferenceEquals(shown, page) && loaded && talkComplete && component is { IsChoice: true } && !clickPicked)
+                {
+                    PickChoice(script, group, at);
+                    clickPicked = true;
+                }
+                return null;
+            }), false, 0, false);
+        }
+    }
+
     /// <summary>
     /// DELIBERATE DEPARTURE (reward skip): a reward page's talk is complete only when its reward clip (TalkScriptReward:
     /// talk_movie_reward, the maid ones) reaches the frame that stops it and dispatches playButton (frame 59, about a second;
@@ -635,6 +675,7 @@ public sealed class TalkCinematicController : UiController
         try
         {
             Host.Invoke("setScript", page);
+            HookSingleClickChoices(content);
             if (!string.IsNullOrEmpty(content.Voice)) PlayVoice?.Invoke(content.Voice);
             PageTextShown?.Invoke(lastSpeaker, content.Script);
         }
