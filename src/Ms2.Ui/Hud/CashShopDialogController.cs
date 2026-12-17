@@ -24,9 +24,9 @@ namespace Ms2.Ui.Hud;
 /// item preview when <see cref="PreviewAction"/> is held (MS2DragSlot::vfunc_16, ms2dragslot.cpp:46-56); pickup yes sends
 /// Cash mode 7 and retraction confirms via box 0xa58 then sends Cash mode 4 (OnMessage, :485-527; FUN_141039da0, :1296-1309);
 /// each received gift not yet accepted gets an accept box that sends mode 6 (FUN_141037360 :929, FUN_141039d30 :1285).
-/// <para>STILL-OPEN: CanReceiveItem (@0x141037cd0: an inventory or character slot expansion already at its maximum, boxes
-/// 0xa5b / 0xa5c) is the <see cref="ReceiveBlock"/> hook and not wired by the HUD; the gift box's item slot
-/// (SetItemById on the box, :1182) is not shown.</para>
+/// CanReceiveItem (@0x141037cd0, :1003-1024) checks maxed inventory-tab expansions (0xa5b) and maxed character-slot
+/// expansions (0xa5c) via <see cref="CanReceiveItem"/> and <see cref="ReceiveBlock"/>; both gift accept and gift confirm
+/// boxes carry their item slot via <see cref="MessageBoxData.SetItemEntry"/>.
 /// </summary>
 public sealed class CashShopDialogController : UiController, IMessageBoxListener
 {
@@ -48,6 +48,8 @@ public sealed class CashShopDialogController : UiController, IMessageBoxListener
     public const int PickupBoxType = 0x1d;
     public const int GiftAcceptStringId = 0xa66;    // FUN_141037360's box text (uicashshopdialog.cpp:934)
     public const int GiftAcceptBoxType = 0x11;
+    public const int ReceiveExpandInvenMaxStringId = 0xa5b;   // CanReceiveItem (@0x141037cd0, uicashshopdialog.cpp:1015)
+    public const int ReceiveExpandCharSlotMaxStringId = 0xa5c; // CanReceiveItem (@0x141037cd0, uicashshopdialog.cpp:1020)
     public const int UseDoubleClickStringId = 0xa5d; // CashInventorySlot::vfunc_0's SetEnableUseDbClick (cashinventorybag.cpp:1030)
     /// <summary>CashInventorySlot::vfunc_8 (cashinventorybag.cpp:1040): ASSlot(2).FUN_1409c3860(item, player, 1).</summary>
     public const int InventoryIconType = 1;
@@ -694,6 +696,48 @@ public sealed class CashShopDialogController : UiController, IMessageBoxListener
 
     static long CashTotal(IReadOnlyDictionary<int, long> pay) =>
         pay != null && pay.TryGetValue(0, out long v) ? v : 0;     // FUN_141037ea0 (:1027): the pay type 0 sum
+
+    /// <summary>CItemTabNameTable::FindIndex / FUN_1402912d0 (commonfiles/commonutil.cpp:1278-1383): maps an inventory tab
+    /// name (English or localized alias from <c>CItemTabNameTable::Init</c>, ExpandInven arg 1) to its 0..14 tab index, or -1.</summary>
+    public static int InventoryTabByName(string name) => (name?.Trim().ToLowerInvariant()) switch
+    {
+        "game" or "equip" or "\uc7a5\ube44" => 0,                 // commonutil.cpp:1304 (equip)
+        "skin" or "\uc2a4\ud0a8" => 1,                            // :1305 (skin)
+        "summon" or "\uc18c\ud658" => 2,                          // :1306 (summon)
+        "material" or "\uc7ac\ub8cc" => 3,                        // :1307 (material)
+        "life" or "\uc0dd\ud65c" => 4,                            // :1308 (life)
+        "quest" or "\ud018\uc2a4\ud2b8" => 5,                     // :1309 (quest)
+        "gem" or "gemstone" or "\uc82c\uc2a4\ud1a4" => 6,         // :1311 (gemstone)
+        "misc" or "etc" or "\uae30\ud0c0" => 7,                   // :1313 (misc)
+        "mastery" or "\uc0dd\ud65c\uae30\uc220" => 8,             // :1314 (life skill / mastery)
+        "pet" or "\ud3ab" => 9,                                   // :1315 (pet)
+        "activeskill" or "\uc18c\ube44" => 10,                    // :1317 (consumable / activeskill)
+        "coin" or "\ud654\ud3d0" => 11,                           // :1318 (currency / coin)
+        "badge" or "\ubc30\uc9c0" => 12,                          // :1319 (badge)
+        "lapenshard" or "\ub77c\ud39c\uc0e4\ub4dc" => 13,         // :1316 (lapenshard)
+        "piece" or "\uc870\uac01" => 14,                          // :1320 (piece)
+        _ => -1,
+    };
+
+    /// <summary>UICashShopDialog::CanReceiveItem (@0x141037cd0, uicashshopdialog.cpp:1003-1024): returns (0xa5b, tab) when an
+    /// ExpandInven item targets an already maxed tab (IsExtraSlotsMaxed), (0xa5c, -1) when an ExpendCharacterSlot item is
+    /// bought while characterLimit &gt;= characterRows (DAT_1439f4a84 &gt;= DAT_1439f4a88), else (0, -1).</summary>
+    public static (int Reason, int Tab) CanReceiveItem(ItemData item, Func<int, bool> isExtraSlotsMaxed, int characterLimit, int characterRows)
+    {
+        if (item == null) return (0, -1);
+        if (string.Equals(item.FunctionName, "ExpandInven", StringComparison.Ordinal))
+        {
+            int tab = item.FunctionArgs.Count > 1 ? InventoryTabByName(item.FunctionArgs[1]) : -1;
+            if (tab >= 0 && isExtraSlotsMaxed != null && isExtraSlotsMaxed(tab))
+                return (ReceiveExpandInvenMaxStringId, tab);
+        }
+        else if (string.Equals(item.FunctionName, "ExpendCharacterSlot", StringComparison.Ordinal)
+            && characterRows > 0 && characterLimit >= characterRows)
+        {
+            return (ReceiveExpandCharSlotMaxStringId, -1);
+        }
+        return (0, -1);
+    }
 
     /// <summary>
     /// OnBuy (@0x1410382a0, uicashshopdialog.cpp:1058): too little cash asks to charge; a product the character cannot

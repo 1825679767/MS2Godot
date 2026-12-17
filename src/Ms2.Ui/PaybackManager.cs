@@ -4,20 +4,28 @@ namespace Ms2.Ui;
 
 /// <summary>
 /// PaybackManagerClient (client/ms2/paybackmanagerclient.cpp): the client side of the merat payback event: the player's payback level
-/// and merat (Payback packet kind 0), the product list sorted by start date (kind 1), the availability checks and the period text.
-/// The queries need feature 0x109 (<see cref="FeatureEnabled"/>). STILL-OPEN: IsEnabled's content shutdown 0x6f (CContentShutdown, no
-/// content shutdown list is kept) and FUN_140a8b490 (the market bill's bottom line, the bill is the shop's).
+/// and merat (Payback packet kind 0), the product list sorted by start date (kind 1), the availability checks (including
+/// content shutdown 0x6f), the market bill bottom line (<see cref="ApplyBillBottomLine"/>, FUN_140a8b490), and the period text.
+/// The queries need feature 0x109 (<see cref="FeatureEnabled"/>).
 /// </summary>
 public sealed class PaybackManager
 {
     /// <summary>The feature the payback needs (CFeatureManager id 0x109).</summary>
     public const int FeatureId = 0x109;
+    /// <summary>CContentShutdown::Content id checked in IsEnabled (0x6f, paybackmanagerclient.cpp:290).</summary>
+    public const int ShutdownContentId = 0x6f;
+    /// <summary>System notice common string id when content shutdown 0x6f blocks payback (0x2f7, paybackmanagerclient.cpp:293).</summary>
+    public const int ShutdownNoticeId = 0x2f7;
 
     public PaybackTable Table = PaybackTable.Empty;
     /// <summary>CFeatureManager::IsFeatureEnabled(0x109).</summary>
     public Func<bool> FeatureEnabled = () => true;
     /// <summary>GameEventManagerCli::IsEnabled(L"FinishPayback"): a FinishPayback event is held.</summary>
     public Func<bool> EventHeld = () => false;
+    /// <summary>CContentShutdown::Get(0x6f) (paybackmanagerclient.cpp:290).</summary>
+    public Func<bool> ContentShutdown = () => false;
+    /// <summary>FUN_141275260(0x2f7, 1, 1) when IsEnabled(notify: true) is blocked by content shutdown 0x6f.</summary>
+    public Action<int> NotifyShutdown;
     /// <summary>GetServerTime: unix seconds.</summary>
     public Func<long> ServerNow = () => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
     /// <summary>GetStringByKey.</summary>
@@ -68,11 +76,45 @@ public sealed class PaybackManager
         return now >= d.StartDate && now <= d.EndDate;
     }
 
-    /// <summary>IsEnabled @0x140a8be80: feature 0x109 and a held FinishPayback event.</summary>
-    public bool IsEnabled() => FeatureEnabled() && EventHeld();
+    /// <summary>IsEnabled @0x140a8be80 (paybackmanagerclient.cpp:284-297): feature 0x109, a held FinishPayback event, and
+    /// content shutdown 0x6f clear (notifying 0x2f7 when <paramref name="notify"/> is true).</summary>
+    public bool IsEnabled(bool notify = false)
+    {
+        if (!FeatureEnabled() || !EventHeld()) return false;
+        if (ContentShutdown())
+        {
+            if (notify) NotifyShutdown?.Invoke(ShutdownNoticeId);
+            return false;
+        }
+        return true;
+    }
 
     /// <summary>IsAvailable @0x140a8be20: enabled and the server time inside the payback period.</summary>
-    public bool IsAvailable() => IsEnabled() && Table.InPeriod(ServerNow());
+    public bool IsAvailable(bool notify = false) => IsEnabled(notify) && Table.InPeriod(ServerNow());
+
+    /// <summary>PaybackManagerClient::FUN_140a8b490 (@0x140a8b490, paybackmanagerclient.cpp:179-225): when payback is available
+    /// and a Merat Market buy bill row (<c>ASMeratMarketBuyBillData</c>) buys the first selling payback product with pay type 3
+    /// (merat), sets <see cref="Shop.MarketBillParam.Extra"/> to <c>s_payback_bill_bottom_detail_text</c>.</summary>
+    public void ApplyBillBottomLine(Ms2.Ui.Shop.MarketBillParam param)
+    {
+        if (!IsAvailable() || products.Count == 0 || param == null || param.Rows.Count == 0) return;
+        if (param.DialogId == Hud.CashShopDialogController.UiId) return;
+        var first = FirstSellingProduct();
+        if (first?.Premium == null) return;
+        int firstId = first.Premium.Id;
+        bool meratDialog = param.DialogId == Shop.MeratMarketDialogController.UiId;
+        foreach (var row in param.Rows)
+        {
+            if (row == null || row.PayType != 3) continue;
+            // PaybackManagerClient::FUN_140a8b490 (paybackmanagerclient.cpp:197-199): dynamic_cast<ASMeratMarketBuyBillData*>(spBill).
+            if (!meratDialog && row.MarketProduct == null && row.Premium == null) continue;
+            if (row.SerialId == firstId || row.MarketProduct?.Premium?.Id == firstId || row.Premium?.Id == firstId)
+            {
+                param.Extra = Text("s_payback_bill_bottom_detail_text") ?? "";
+                break;
+            }
+        }
+    }
 
     /// <summary>The reset window of the month's first minutes (PaybackTable::IsResetWindow).</summary>
     public bool IsResetWindow() => FeatureEnabled() && Table.IsResetWindow(ServerNow());

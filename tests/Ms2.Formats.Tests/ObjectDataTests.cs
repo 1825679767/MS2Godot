@@ -176,4 +176,47 @@ public class ObjectDataTests
             Is.EqualTo((3, 2, 1, 0, 7000, "Idle_A", "Dead_A")));
         Assert.That(ObjectData.Load(packs, 99999999), Is.Null, "no file, no data");
     }
+
+    [TestCase("255,220,190", 0xffffdcbeu)]
+    [TestCase("0,128,64", 0xff008040u)]
+    [TestCase("256,1,2", 0xff000102u)]       // & 0xff per channel
+    [TestCase(",10,,20,30,40", 0xff0a141eu)] // CString::Tokenize skips empty tokens, stops after 3rd
+    [TestCase("10,20", 0u)]                  // fewer than 3 tokens -> 0
+    [TestCase("", 0u)]
+    public void FittingDollSkinColorParsesRgbString(string text, uint expected)
+    {
+        Assert.That(ObjectData.ParseRgbColor(text), Is.EqualTo(expected));
+        var doll = P($"<ms2><FunctionCube><fittingdoll fittingdollSkinColor0=\"{text}\" fittingdollSkinColor1=\"1,2,3\" fittingdollSkinColor2=\"{text}\"/></FunctionCube></ms2>").Cube.Doll;
+        Assert.That(doll.SkinColors[0], Is.EqualTo(expected));
+        Assert.That(doll.SkinColors[1], Is.EqualTo(0xff010203u));
+        Assert.That(doll.SkinColors[2], Is.EqualTo(expected));
+    }
+
+    [Test, GameData]
+    public void EveryFittingDollSkinColorInDataParsesWhenPresent()
+    {
+        using var packs = new PackSet(DataSets.Dir());
+        var files = packs.List("Xml").Where(e => e.StartsWith("object/", StringComparison.Ordinal) && e.EndsWith(".xml", StringComparison.Ordinal)).ToList();
+        int dolls = 0, parsedColors = 0;
+        var bad = new List<string>();
+        foreach (var f in files)
+        {
+            uint id = uint.Parse(f.Substring(7, 8), CultureInfo.InvariantCulture);
+            var doll = ObjectData.Load(packs, id)?.Cube?.Doll;
+            if (doll == null) continue;
+            dolls++;
+            for (int i = 0; i < 3; i++)
+            {
+                if (string.IsNullOrEmpty(doll.SkinColorText[i])) continue;
+                if (doll.SkinColors[i] == 0)
+                    bad.Add($"{f}: fittingdollSkinColor{i}='{doll.SkinColorText[i]}' parsed to 0");
+                else
+                    parsedColors++;
+            }
+        }
+        TestContext.Progress.WriteLine($"{DataSets.Var}: {dolls} fitting dolls, {parsedColors} non-empty skin colors parsed");
+        Assert.That(dolls, Is.GreaterThan(0));
+        Assert.That(parsedColors, Is.GreaterThan(0));
+        Assert.That(bad, Is.Empty);
+    }
 }

@@ -17,6 +17,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     public override bool AlwaysOn => true;
     /// <summary>FUN_141ad9e50 reopens it after a field move (0x4e5f, when not bTab2).</summary>
     public override bool ReopenedAtFieldEnter => true;
+    public override bool IsReopenedAtFieldEnter(in FieldEnterReopenContext ctx) => !ctx.Tab2;
 
     /// <summary>GetTypeName @0x1419eea30 (uimainplayerinfo.cpp:415): "MainPlayerInfo". The guide's lookups find the
     /// panel by it (GuideUIByName2, uiguideeventarrow.cpp:679).</summary>
@@ -166,6 +167,8 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     public const uint RideHideReason = 4;
     /// <summary>The hide reason of StateObserver 0x3f (stateobserver.cpp:411, :431).</summary>
     public const uint ObserverHideReason = 8;
+    /// <summary>Hide reason for CUIService::FUN_141ad9e50 bTab2 (PlotMode == 2, uiservice.cpp:728,737-739).</summary>
+    public const uint Tab2HideReason = 16;
 
     /// <summary>Current hide-reason bitmask (m_nHideMask), for checks.</summary>
     public uint HideMask => hideMask;

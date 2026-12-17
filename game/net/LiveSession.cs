@@ -4797,7 +4797,7 @@ public partial class LiveSession : Node
                 MoveEventFieldReceived?.Invoke(m.Mode);
             }
             else if (game.Is(p, Inbound.BannerList))
-                AdBanners.Apply(Ms2.Net.Packets.BannerList.Read(p.Reader()));   // CAdBannerManagerCli::OnBannerList (adbannermanagercli.cpp:31): the list kept; the merat market reads it (its other consumers, the cash shop and the titles, are not ported)
+                AdBanners.Apply(Ms2.Net.Packets.BannerList.Read(p.Reader()));   // CAdBannerManagerCli::OnBannerList (adbannermanagercli.cpp:31): read by Merat Market, Cash Shop, AdPushLimited, and Title/BannerAdvertising
             else if (game.Is(p, Inbound.ServerList)) { }   // the server list sent again after the field entry: CSceneStateGame::OnPacket has no case for it (only CSceneStateLogin::OnPacket reads it, scenestatelogin.cpp:117), so the client drops it unread
             else if (game.Is(p, Inbound.World)) { }   // CSceneStateGame::OnWorld (scenestategame.cpp:3883) reads no field: it sets WorldService m_2bc = 1 (worldservice_1.cpp:459), which no port code reads
             else if (game.Is(p, Inbound.Wedding))
@@ -5090,8 +5090,8 @@ public partial class LiveSession : Node
     /// <summary>
     /// CUgcManager::OnItemLookChanged (@0x14188e5b0): only the local player's own item; modes 0x0d / 0x0f take the bag item
     /// (g_143ab2a90), mode 0x0e the furnishing storage item (DAT_143ab2e20, the warehouse item table, <see cref="Furnishing"/>);
-    /// then the rename box of an open 0x4e69. STILL-OPEN: the upload viewer's vfunc_12(uid) refresh (GetCurrentUpload's
-    /// m_spViewer, ugcmanager_4.cpp:3664-3666).
+    /// subscribers update the active upload viewer's item uid (m_spViewer->vfunc_12, ugcmanager_4.cpp:3663-3664) and show the
+    /// rename box of an open 0x4e69 (:3665-3667).
     /// </summary>
     void OnUgcItemLook(UgcItemLookChanged m)
     {

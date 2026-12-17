@@ -14,15 +14,11 @@ public static class PcBangEffect
     /// <summary>ClientConstants PCBangAdditionalEffectID (Define default 100000006, unit_1402ab440_constantsblocks.cpp:988).</summary>
     public const uint EffectId = 100000006;
 
-    /// <summary>The special ability type the effect's level data is asked for (HasSA((SAType)1)); the meso bonus (SAType 2) is STILL-OPEN.</summary>
+    /// <summary>The special ability type the exp helper asks for (HasSA((SAType)1)). The meso bonus (SAType 2) is handled
+    /// by <see cref="AdditionalBuffList.PcBangBonusFlags"/> and <see cref="MesoChatLine.Format"/>.</summary>
     public const int ExpSpecialAbility = 1;
 
     /// <summary>FUN_141658fa0() &amp; PCBangAdditionalEffectExp != 0 for the own effect list (null: no effects, no flag).</summary>
-    public static bool HasExpBonus(AdditionalBuffList own)
-    {
-        if (own == null) return false;
-        foreach (var b in own.Buffs)
-            if (b.Id == EffectId && b.LevelData?.SpecialAbilities is { } sa && sa.ContainsKey(ExpSpecialAbility)) return true;
-        return false;
-    }
+    public static bool HasExpBonus(AdditionalBuffList own) =>
+        own != null && (own.PcBangBonusFlags(EffectId, 1, 2) & 1) != 0;
 }

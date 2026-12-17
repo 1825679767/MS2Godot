@@ -62,7 +62,7 @@ public sealed class MarketBillParam
 /// are the movie's callbacks. Money is only summed here: the buy callback queues the packets.
 /// <para>STILL-OPEN: the blueprint, UGC map package and locked item warning boxes of OnClickBuy (FUN_140eaad30) and the gift
 /// confirm (FUN_140eab330), the buddy block test of a gift, the pool text of pay type 3 and the blueprint rows (FUN_140eabc00,
-/// FUN_140eabdc0), the payback manager (FUN_140a8b490), the basket mode's rows,
+/// FUN_140eabdc0), the basket mode's rows,
 /// tooltips (m_dgTooltip) and the map order of the sums (the client's CAtlMap order).</para>
 /// </summary>
 public sealed class MarketBillDialogController : ModalDialogController
@@ -87,6 +87,9 @@ public sealed class MarketBillDialogController : ModalDialogController
     /// <summary>FindBlockedAction(0x26) with ShowBlockNotice(block, 0x26, 0) (uimarketbilldialog.cpp:369): true when the buy
     /// is blocked (the host shows the box).</summary>
     public Func<bool> BuyBlocked = () => false;
+
+    /// <summary>PaybackManagerClient::FUN_140a8b490 (uimarketbilldialog.cpp:718): populates Param.Extra before initData.</summary>
+    public Action<MarketBillParam> ApplyPayback;
 
     public MarketBillParam Param { get; private set; }
     public int Mode { get; private set; }
@@ -166,6 +169,7 @@ public sealed class MarketBillDialogController : ModalDialogController
             else if (Param.DialogId == 0x4ebc) { notice = "$s_marketbill_notice_cashshop"; noticeGift = "$s_marketbill_notice_cashshop_gift"; }
             o.Add(("noticeKey", notice)); o.Add(("noticeGiftKey", noticeGift));
             o.Add(("gift", Param.Gift));
+            ApplyPayback?.Invoke(Param);
             if (Param.Extra.Length > 0) o.Add(("additionalInfoDescText", Param.Extra));
         }
         var dp = Host.RT.Construct(Host.RT.GetClass("scaleform.clik.data.DataProvider"), Array.Empty<object>());

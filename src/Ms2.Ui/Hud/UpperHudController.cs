@@ -29,6 +29,9 @@ public sealed class UpperHudController : UiController
     /// </summary>
     public string BuildCommit = "";
 
+    /// <summary>Client language index for <see cref="MailTexts.DateString"/> (FUN_14083bdc0, uiupperhuddialog.cpp:660).</summary>
+    public Func<int> Language = () => 0;
+
     int hour = -1, minute = -1;
 
     AsDisplayObject Root => Host.Entity as AsDisplayObject;
@@ -163,6 +166,33 @@ public sealed class UpperHudController : UiController
         if (Host?.Entity == null || !Model.IsFeatureEnabled(Feature.InputMode)) return;
         Host.SetVisible(Host.Child("m_keyboardMode"), !MouseMode);
         Host.SetVisible(Host.Child("m_mouseMode"), MouseMode);
+    }
+
+    /// <summary>Formats UIUpperHudDialog::SetVersionText (@0x141357640, uiupperhuddialog.cpp:657-665):
+    /// "{0}\n{1}\t{2:+#}" when feature 0xc9 is enabled, else "{0}\t{1:+#}".</summary>
+    public static string FormatVersionText(string header, long serverTime, long bonus, int lang, bool includeHeader)
+    {
+        string date = MailTexts.DateString(serverTime, lang);
+        return includeHeader
+            ? Ms2.Quest.ClientFormat.Format("{0}\n{1}\t{2:+#}", header ?? "", date, bonus)
+            : Ms2.Quest.ClientFormat.Format("{0}\t{1:+#}", date, bonus);
+    }
+
+    /// <summary>UIUpperHudDialog::SetVersionText (@0x141357640, uiupperhuddialog.cpp:650-666): updates m_version htmlText when visible.</summary>
+    public void SetVersionText(long serverTime, long bonus)
+    {
+        if (Host?.Entity == null || Host.Child("m_version") is not AsDisplayObject ver || !ver.visible) return;
+        bool watermark = Model.IsFeatureEnabled(Feature.VersionText);
+        Host.Set(ver, "htmlText", FormatVersionText(Model.Tables.Common("s_upper_hud_version"), serverTime, bonus, Language(), watermark));
+    }
+
+    /// <summary>UIUpperHudDialog::ToggleVersionText (@0x1413579d0, uiupperhuddialog.cpp:669-676): toggles m_version visibility and returns the new state.</summary>
+    public bool ToggleVersionText()
+    {
+        if (Host?.Entity == null || Host.Child("m_version") is not AsDisplayObject ver) return false;
+        bool next = !ver.visible;
+        Host.SetVisible(ver, next);
+        return next;
     }
 
     void Listen(object target, string type, Action a)

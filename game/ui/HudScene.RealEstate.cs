@@ -51,6 +51,7 @@ public partial class HudScene
             // the game menu's home entry reads the owner too (UpdateContractAndHomeMenu, uigamemenudialog.cpp:1162-1175): the menu
             // loads after LoadUgcMap in the client, here it is up already with the owner still 0 from the field reset
             gameMenu?.UpdateHomeMenu();
+            ApplyTab2HudVisibility();
             if (HomeMenuOpen) HomeMenuEntry.RefreshOnUgcMap(homeMenu);
         };
         live.HomeInfoApplied += onInfo;

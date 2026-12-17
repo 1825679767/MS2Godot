@@ -288,14 +288,22 @@ public partial class LiveSession
         GD.Print($"live: interact objects attached to xblock {xblock}{(same ? "" : $" (different xblock: no entities)")}: {InteractObjects.All.Count} registered, {Breakables.Count} breakables, {Liftables.Count} lifts, {LiftTargets.Count} lift targets, {LiftTargets.Guides.Count} target guides, {Vibrates.Count} vibrate objects");
     }
 
+    /// <summary>Live-check log line for an inbound InteractObject packet, or null for silent modes.</summary>
+    internal static string InteractObjectLogLine(InteractObjectMessage m)
+    {
+        if (m == null) return null;
+        if (m.Mode == InteractObjectMessage.ModeStates)
+            return $"live: InteractObject mode 8 ({m.Entries?.Count ?? 0} states)";
+        if (m.Mode is InteractObjectMessage.ModeState or InteractObjectMessage.ModeAdd or InteractObjectMessage.ModeRemove or InteractObjectMessage.ModeResult or InteractObjectMessage.ModeMessage)
+            return $"live: InteractObject mode {m.Mode} name '{m.Name}' kind {m.Kind} state {m.State} result {m.Result}";
+        return null;
+    }
+
     void OnInteractObject(InteractObjectMessage m)
     {
         if (InteractObjects == null) return;
         InteractObjects.Apply(m);
-        if (m.Mode == InteractObjectMessage.ModeStates)
-            if (LiveCheck) GD.Print($"live: InteractObject mode 8 ({m.Entries?.Count ?? 0} states)");
-        else if (m.Mode is InteractObjectMessage.ModeState or InteractObjectMessage.ModeAdd or InteractObjectMessage.ModeRemove or InteractObjectMessage.ModeResult or InteractObjectMessage.ModeMessage)
-            if (LiveCheck) GD.Print($"live: InteractObject mode {m.Mode} name '{m.Name}' kind {m.Kind} state {m.State} result {m.Result}");
+        if (LiveCheck && InteractObjectLogLine(m) is { } line) GD.Print(line);
     }
 
     /// <summary>

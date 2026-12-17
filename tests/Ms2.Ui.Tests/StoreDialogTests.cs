@@ -848,4 +848,32 @@ public class StoreDialogTests
         Assert.That(w.Boxes, Is.Empty, "unwired AccountHasCharacter must never open destroy_store_item");
         Assert.That(plainBoxes, Is.EqualTo(new[] { w.Model.Tables.Common(0xfc) }), "shows bound-to-alt box 0xfc");
     }
+
+    /// <summary>CStore::OnError code 0xf (store.cpp:895-897) invokes CUIService::FUN_141add1f0 (ShowLackMeratAsk, uiservice.cpp:1101)
+    /// without emitting a notice or fallback box; code 0xc suppresses chat log while other notices log.</summary>
+    [Test]
+    public void StorageErrorCode0xFDispatchesLackMeratAsk()
+    {
+        var notices = new List<(string Text, bool Log)>();
+        var boxes = new List<string>();
+        int lackMerat = 0;
+        StoreDialogController.DispatchError(
+            StorageBook.ErrorText(0xf),
+            id => $"#{id:x}",
+            (msg, log) => notices.Add((msg, log)),
+            boxes.Add,
+            () => lackMerat++);
+        Assert.That(lackMerat, Is.EqualTo(1));
+        Assert.That(notices, Is.Empty);
+        Assert.That(boxes, Is.Empty);
+
+        StoreDialogController.DispatchError(
+            StorageBook.ErrorText(0xc),
+            id => $"#{id:x}",
+            (msg, log) => notices.Add((msg, log)),
+            boxes.Add,
+            () => lackMerat++);
+        Assert.That(notices, Is.EqualTo(new[] { ("#f1", false) }));
+        Assert.That(lackMerat, Is.EqualTo(1));
+    }
 }

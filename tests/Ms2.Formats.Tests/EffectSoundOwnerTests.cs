@@ -32,6 +32,12 @@ public class EffectSoundOwnerTests
         var unknown = EffectOwner.OfKind(2);
         Assert.That(new EffectPart { Gender = 0 }.SkippedFor(unknown), Is.False, "an unknown gender is not tested");
         Assert.That(new EffectPart { JobCode = 40 }.SkippedFor(unknown), Is.False, "an unknown job is not tested");
+        var npc = EffectOwner.NonPc(5);
+        Assert.That((npc.Gender, npc.JobCode), Is.EqualTo((2, 2)));
+        Assert.That(new EffectPart().SkippedFor(npc), Is.False, "unfiltered part plays on NPC");
+        Assert.That(new EffectPart { Gender = 0 }.SkippedFor(npc), Is.True, "gender-filtered part skipped on NPC (GetOwnerGender returns 2)");
+        Assert.That(new EffectPart { Gender = 1 }.SkippedFor(npc), Is.True, "female-filtered part skipped on NPC");
+        Assert.That(new EffectPart { JobCode = 30 }.SkippedFor(npc), Is.True, "job-filtered part skipped on NPC (GetOwnerJobCode returns 2)");
     }
 
     [Test]

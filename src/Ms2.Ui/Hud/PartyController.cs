@@ -22,6 +22,7 @@ public sealed class PartyController : UiController
     public override bool AlwaysOn => true;
     /// <summary>FUN_141ad9e50 reopens it after a field move (0x4e45, in a party).</summary>
     public override bool ReopenedAtFieldEnter => true;
+    public override bool IsReopenedAtFieldEnter(in FieldEnterReopenContext ctx) => ctx.InParty;
     protected override string EntityMethod => "initMembers";
     public override string TypeName => "PartyDialog";      // GetTypeName @0x141a74d50 (:410)
     /// <summary>UIPartyDialog's ctor (@0x141a74b40, uipartydialog.cpp:397) has no SetTweenEnabled: m_c4 stays 0, so CloseDialog

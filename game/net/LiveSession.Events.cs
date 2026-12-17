@@ -132,6 +132,8 @@ public partial class LiveSession
             Table = tables.Payback,
             FeatureEnabled = PaybackFeature,
             EventHeld = () => FinishPaybacks.Current != null,
+            ContentShutdown = () => ContentShutdown.IsShutdown(PaybackManager.ShutdownContentId),
+            NotifyShutdown = id => SystemNoticeSink?.Invoke(tables.Common(id) ?? ""),
             ServerNow = () => ServerTime,
             Text = key => tables.Common(key) ?? key,
         };

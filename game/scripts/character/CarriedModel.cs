@@ -22,9 +22,7 @@ namespace Ms2Godot.Look;
 /// (@0x1410b0530, cubecraft_3.cpp:235) is NiNode::UpdateProperties + UpdateEffects + Update(0, true), a scene-graph refresh of the
 /// model just hung (it sets no alpha or draw flag; the alpha is vfunc_8, which this path does not call). Godot nodes carry their
 /// state live, so there is nothing to port for it.
-/// STILL-OPEN: the carried doll's object id is the owner's (CreateDoll(1, m_pOwner-&gt;GetObjectId(), item)) and its model the asset
-/// kfm, here the body nif (<see cref="Ms2Godot.Net.FittingDollLayer.BuildGuideDoll"/>), as for the field's dolls: that
-/// is the fitting doll's own gap (the kfm of InitFromItem), shared with the field dolls, not this call.
+/// The carried doll's model is built by <see cref="Ms2Godot.Net.FittingDollLayer.BuildGuideDoll"/> from the doll asset's kfm.
 /// </summary>
 public static class CarriedModel
 {

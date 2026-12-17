@@ -9,7 +9,7 @@ namespace Ms2Godot.Ui;
 /// <summary>
 /// The bank: CStore (the session's <see cref="StorageBook"/>, the StorageInventory packets 0x22) and its dialog
 /// UIStoreDialog (0x4e47, movie uistoredialog) with its C++ side as <see cref="StoreDialogController"/>. Live only: the
-/// server opens it (CStore::OnBegin / OnReset), and a bank npc's talk does (CNpc::OpenTalkUi, <see cref="NpcTalkUi.OpenStore"/>). STILL-OPEN: the sends (item 2) and the service error of code 0xf.
+/// server opens it (CStore::OnBegin / OnReset), and a bank npc's talk does (CNpc::OpenTalkUi, <see cref="NpcTalkUi.OpenStore"/>).
 /// </summary>
 public partial class HudScene
 {
@@ -69,31 +69,17 @@ public partial class HudScene
             DepositMax = hudModel.Tables.StoreDepositMax,
             WithdrawMax = hudModel.Tables.StoreWithdrawMax,
         };
-        storageSender.ServiceRequested += () => GD.Print("storage: the service purchase dialog is not ported");   // once per sender, not per window open
+        storageSender.ServiceRequested += () => SmartPushNotices.ShowLackMeratAsk();   // CUIService::FUN_141add1f0 = ShowLackMeratAsk (uiservice.cpp:1101)
     }
 
     /// <summary>CStore::OnError's texts (and the checks of the sends that share them).</summary>
     void ShowStorageText(StorageErrorText t)
     {
-        string text = hudModel.Tables.Common(t.StringId) ?? "";
-        switch (t.Kind)
-        {
-            case StorageErrorKind.Notice:
-                if (t.Number is long n0)
-                    text = t.StringId == 0xee ? ClientFormat.Format(text, 1, n0) : ClientFormat.Format(text, n0);   // 0xee: (kind 1, the number)
-                // CStore::OnError (@0x140de4360, store.cpp:885): case 0xc (0xf1) passes bLog = 0; store.cpp:888-920 & uistatuseventlistener.cpp:1026-1074 pass (1, 1)
-                SystemNoticeText(text, SystemTextController.Warning, t.StringId != 0xf1);
-                break;
-            case StorageErrorKind.Box:
-                MessageBoxQueue.ShowMessageBox(text, 0, null, "");
-                break;
-            case StorageErrorKind.BoxWithNumber:
-                MessageBoxQueue.ShowMessageBox(ClientFormat.Format(text, t.Number ?? 0), 0, null, "");
-                break;
-            default:
-                GD.Print("storage: the service error is not ported");
-                break;
-        }
+        StoreDialogController.DispatchError(t,
+            id => hudModel.Tables.Common(id) ?? "",
+            (msg, log) => SystemNoticeText(msg, SystemTextController.Warning, log),
+            msg => MessageBoxQueue.ShowMessageBox(msg, 0, null, ""),
+            () => SmartPushNotices.ShowLackMeratAsk());
     }
 
     /// <summary>UIStoreDialog::vfunc_15 once per frame.</summary>

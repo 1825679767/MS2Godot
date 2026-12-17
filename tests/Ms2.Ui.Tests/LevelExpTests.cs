@@ -105,6 +105,8 @@ public class LevelExpTests
         Assert.That(PcBangEffect.HasExpBonus(list), Is.False, "another effect with the same abilities");
         list.Apply(Add(2, PcBangEffect.EffectId));
         Assert.That(PcBangEffect.HasExpBonus(list), Is.True);
+        list.Apply(new BuffPacket(BuffPacket.Modify, 5, 2, 5, BuffPacket.ModifyState, new BuffState(0, 6000, PcBangEffect.EffectId, 1, 1, 0), 0));
+        Assert.That(PcBangEffect.HasExpBonus(list), Is.False, "disabled effect yields no exp bonus");
         list.Apply(new BuffPacket(BuffPacket.Remove, 5, 2, 5, 0, null, null));
         Assert.That(PcBangEffect.HasExpBonus(list), Is.False, "OnPCBangEffectRemoved");
     }

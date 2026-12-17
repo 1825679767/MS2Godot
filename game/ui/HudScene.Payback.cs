@@ -21,16 +21,20 @@ public partial class HudScene
     bool PaybackAvailable() => Ms2Godot.Net.LiveSession.Instance?.Payback.IsAvailable() == true;
 
     /// <summary>
-    /// UIGameMenuDialog::FUN_14193d700 (@0x14193d700, uigamemenudialog.cpp:2238): nothing without feature 0x109; the reset window closes
-    /// the window and shows box 0xd4f; a payback that is not available closes it and shows s_payback_error_uiopen_end_time; else
-    /// ToggleDialog(0x4f93). STILL-OPEN: the content shutdown 0x6f notice (0x2f7), no content shutdown list is kept.
+    /// UIGameMenuDialog::FUN_14193d700 (@0x14193d700, uigamemenudialog.cpp:2238-2253): nothing without feature 0x109;
+    /// content shutdown 0x6f shows notice 0x2f7; the reset window closes the window and shows box 0xd4f; a payback that is
+    /// not available closes it and shows s_payback_error_uiopen_end_time; else ToggleDialog(0x4f93).
     /// </summary>
     void PaybackMenu()
     {
         if (Ms2Godot.Net.LiveSession.Instance is not { } live) return;
         var manager = live.Payback;
         if (!manager.FeatureEnabled()) return;
-        if (manager.IsResetWindow())
+        if (manager.ContentShutdown())
+        {
+            SystemNoticeText(hudModel.Tables.Common(PaybackManager.ShutdownNoticeId) ?? "");
+        }
+        else if (manager.IsResetWindow())
         {
             if (PaybackOpen) payback.Close();
             ShowPaybackBox(hudModel.Tables.Common(0xd4f));

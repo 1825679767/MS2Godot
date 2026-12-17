@@ -482,7 +482,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             fieldWeather = weather;
             AddChild(weather);
         }
-        if (taxis.Count > 0) AddChild(World.TaxiStations.Start(packs, builder, taxis, taxiField));
+        if (taxis.Count > 0) AddChild(World.TaxiStations.Start(packs, builder, taxis, taxiField, fb.TaxiEnabledDraws, fb.TaxiDisabledDraws, Fade));
         var regionSkills = new World.RegionSkills(packs, builder) { Lease = models };   // WorldService's region skill objects (OnRegionSkill 0x4C)
         AddChild(regionSkills);
         effectService = regionSkills;   // and the click mark of click to move

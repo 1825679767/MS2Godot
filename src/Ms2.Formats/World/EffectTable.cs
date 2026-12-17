@@ -16,8 +16,14 @@ public readonly record struct EffectOwner(int Kind, int Gender, int JobCode, boo
 {
     /// <summary>The own PC's object kind (WorldService::GetObjectKind).</summary>
     public const int KindMyPc = 1;
+    /// <summary>NoticeMessage::GetOwnerGender (@0x140a53010) and GetOwnerJobCode (@0x140a53050,
+    /// unit_140a52ef0_noticemessageaccessors.cpp:29-45) return 2 when the bound owner is not a PC (NPC, prop or none).</summary>
+    public const int NonPcGender = 2, NonPcJobCode = 2;
     /// <summary>An owner of <paramref name="kind"/> whose gender and job code are not known.</summary>
     public static EffectOwner OfKind(int kind, bool targetIsMyPc = false) => new(kind, -1, 0, targetIsMyPc);
+    /// <summary>A non-PC bound owner (NPC, boss, prop, or unattached world position): gender 2 and job code 2.</summary>
+    public static EffectOwner NonPc(int kind, bool targetIsMyPc = false, int soundPitch = 0) =>
+        new(kind, NonPcGender, NonPcJobCode, targetIsMyPc, SoundPitch: soundPitch);
 }
 
 /// <summary>One effect entry of an effect xml (Xml pack effect/...): a nif model, or another kind (sound, particle file...) that is only recorded.</summary>

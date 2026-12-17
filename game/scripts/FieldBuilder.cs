@@ -369,6 +369,14 @@ public sealed partial class FieldBuilder
     public readonly Dictionary<FieldEntity, FieldEntity> ReactableElsewhere = new();
     /// <summary>The reactable twins made by the build, with the entity each stands for.</summary>
     readonly Dictionary<FieldEntity, FieldEntity> reactableOf = new();
+    /// <summary>The enabled (NifAsset) and disabled (DisabledAsset twin) MultiMesh draws of each swappable MS2TaxiStation,
+    /// switched in place by <see cref="World.TaxiStations"/> on field enter, OnTaxi, and OnResponseCube 0x14.</summary>
+    public readonly Dictionary<FieldEntity, List<(MultiMesh Mm, int Index)>> TaxiEnabledDraws = new();
+    public readonly Dictionary<FieldEntity, List<(MultiMesh Mm, int Index)>> TaxiDisabledDraws = new();
+    readonly Dictionary<FieldEntity, FieldEntity> taxiDisabledOf = new();
+
+    static bool IsTaxiSwappable(FieldEntity e) =>
+        e.HasMixin("MS2TaxiStation") && e.Get("DisabledAsset") is { Length: > 0 };
 
     /// <summary>The field's collider root (in the field's z-up space), where world/FieldInteractDraws adds an interact object's
     /// box.</summary>
@@ -385,7 +393,8 @@ public sealed partial class FieldBuilder
     /// lists (cube, reactable twin, interact mesh, vibrate, breakable, liftable, search, banner, trigger). Keep the two in step:
     /// the ray traced shadow leaves these copies to the shadow map, whose rows follow those lists.</summary>
     bool RuntimeDrawn(FieldEntity e) =>
-        cubeOf.ContainsKey(e) || reactableOf.ContainsKey(e) || e.HasMixin("MS2InteractMesh") || IsVibrate(e) || IsBreakable(e)
+        cubeOf.ContainsKey(e) || reactableOf.ContainsKey(e) || taxiDisabledOf.ContainsKey(e) || IsTaxiSwappable(e)
+        || e.HasMixin("MS2InteractMesh") || IsVibrate(e) || IsBreakable(e)
         || IsLiftable(e) || SearchIndexOf(e) != 0 || IsUgcBanner(e) || IsTriggerDrawn(e);
 
     void AddTriggerDraw(FieldEntity e, MultiMesh mm, int index, in Transform3D xf)
@@ -396,6 +405,17 @@ public sealed partial class FieldBuilder
             if (!InteractReactableDraws.TryGetValue(of, out var twin)) InteractReactableDraws[of] = twin = new List<(MultiMesh, int)>();
             twin.Add((mm, index));
             return;
+        }
+        if (taxiDisabledOf.TryGetValue(e, out var taxiOf))
+        {
+            if (!TaxiDisabledDraws.TryGetValue(taxiOf, out var twin)) TaxiDisabledDraws[taxiOf] = twin = new List<(MultiMesh, int)>();
+            twin.Add((mm, index));
+            return;
+        }
+        if (IsTaxiSwappable(e))
+        {
+            if (!TaxiEnabledDraws.TryGetValue(e, out var own)) TaxiEnabledDraws[e] = own = new List<(MultiMesh, int)>();
+            own.Add((mm, index));
         }
         if (e.HasMixin("MS2InteractMesh"))
         {
@@ -449,6 +469,15 @@ public sealed partial class FieldBuilder
             if (IsFadeTarget(of))
             {
                 if (!FadeDraws.TryGetValue(of, out var faded)) FadeDraws[of] = faded = new List<FadeDraw>();
+                faded.Add(new FadeDraw { Mm = mm, Index = index, Mesh = mesh, Parent = parent, NotReceiving = notReceiving, LightOff = lightOff });
+            }
+            return;
+        }
+        if (taxiDisabledOf.TryGetValue(e, out var taxiFadeOf))
+        {
+            if (IsFadeTarget(taxiFadeOf))
+            {
+                if (!FadeDraws.TryGetValue(taxiFadeOf, out var faded)) FadeDraws[taxiFadeOf] = faded = new List<FadeDraw>();
                 faded.Add(new FadeDraw { Mm = mm, Index = index, Mesh = mesh, Parent = parent, NotReceiving = notReceiving, LightOff = lightOff });
             }
             return;
@@ -1694,6 +1723,19 @@ public sealed partial class FieldBuilder
             Group(groups, llidB, twin, me, notReceiving.Contains(e), TracedEntities.Contains(e));
         }
 
+        // MS2TaxiStation DisabledAsset twins (TaxiDisabledDraws): built alongside the entity's own NifAsset (TaxiEnabledDraws)
+        // so CSceneStateGame::FUN_141739450 (world/TaxiStations) can swap between closed and open models in place on OnTaxi
+        // and OnResponseCube 0x14 without rebuilding the field.
+        foreach (var e in map.Entities)
+        {
+            if (!IsTaxiSwappable(e)) continue;
+            string disabledLlid = e.Get("DisabledAsset");
+            var twin = ReactableTwin(e, disabledLlid, playedAsEffect, out var me);
+            if (twin == null || me.Elsewhere) continue;
+            taxiDisabledOf[twin] = e;
+            Group(groups, disabledLlid, twin, me, notReceiving.Contains(e), TracedEntities.Contains(e));
+        }
+
         foreach (var (key, ents) in groups)
         {
             var me = models[key.Split('\n')[0]];
@@ -1864,8 +1906,9 @@ public sealed partial class FieldBuilder
                 foreach (var b in ownBlended) box = box.Merge(b.GetAabb());
                 foreach (var b in ownBlended) b.CustomAabb = box;
             }
-            int placed = ents.Count;                    // the group's entities are placed (a reactable twin is not one)
+            int placed = ents.Count;                    // the group's entities are placed (a reactable or taxi twin is not one)
             if (reactableOf.Count > 0) foreach (var x in ents) if (reactableOf.ContainsKey(x)) placed--;
+            if (taxiDisabledOf.Count > 0) foreach (var x in ents) if (taxiDisabledOf.ContainsKey(x)) placed--;
             Load?.Add(placed);
             yield return 0;
         }

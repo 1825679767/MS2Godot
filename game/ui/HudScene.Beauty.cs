@@ -488,6 +488,7 @@ public partial class HudScene
             SetPoseSub = sub => OwnPlayer()?.SetWaitingSelectSub(sub),
             PlayDyeAppliedEffect = () => live.PlayOwnCommonEffect(WaitingSelectState.CustomizingFinishEffectKey),
             ClockMs = () => (uint)Time.GetTicksMsec(),
+            CameraEnable = CameraEditEnable,              // m_2d8->SetEnableFlagIfHidden (vfunc_15 @0x1419ac940, uiitemcoloringdialog.cpp:359)
         };
         c.NoticeText += SystemNoticeText;
         c.Closed += () => { if (BillOpen) billDialog.Close(); };

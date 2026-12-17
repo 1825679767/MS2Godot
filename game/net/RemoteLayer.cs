@@ -1615,7 +1615,7 @@ public sealed partial class RemoteLayer : Node3D
         pc.States.DeadChanged = () => FeedHud(r);
         pc.HideChanged = () => FeedHud(r);
         FeedHud(r);
-        EffectOwners.Register(r.Buffs, r.Pc?.Body, r.Visual);   // an effect on this PC reads its sound pitch (EffectOwners.Of)
+        EffectOwners.Register(r.Buffs, r.Pc?.Body, r.Visual, r.Gender, r.Pc?.JobGroup ?? Ms2.Formats.World.EffectOwner.NonPcJobCode);   // an effect on this PC reads its gender, job code and sound pitch (EffectOwners.Of)
         r.Death.Revival.Apply(u);   // OnAddUser (scenestategame.cpp:11280-11281): the confirm end tick and count, the flag
         // OnAddUser (scenestategame.cpp:11189-11192): the new PC's PC::vfunc_135 before its model, after the dead flag (a dead
         // pc gets no mode); its StateFall is the spawn's own. PC::vfunc_12 (pc.cpp:844-855) on the model: the waiting craft is

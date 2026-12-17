@@ -203,7 +203,7 @@ public partial class TailLinksCheck : Node3D
             $"early buff at bind: OwnTails={ls.OwnTails != null}, count={ls.OwnTails?.Set.Of(10300262)?.Count}, links={ls.OwnTails?.LinkNodes}");
         // the own tail link's effects are for the own PC (the request's actor, taileffectobject.cpp:180): the target is the own PC,
         // and its gender / job code are the owner's at any kind (GetOwnerGender / GetOwnerJobCode read the bound actor,
-        // noticemessageaccessors.cpp:28-46, :193-194): the kind 0 link, a kind 3 request on the own PC; a bare node keeps -1 / 0
+        // noticemessageaccessors.cpp:28-46, :193-194): the kind 0 link, a kind 3 request on the own PC; a non-PC node gets 2 / 2
         var ownLink = ls.OwnTails?.LinkNode(1);
         var instance = typeof(LiveSession).GetProperty("Instance")!;
         var wasInstance = instance.GetValue(null);
@@ -220,7 +220,7 @@ public partial class TailLinksCheck : Node3D
         Check(ownLink != null && linkOwner.TargetIsMyPc && !bareOwner.TargetIsMyPc, $"own tail link owner: link={ownLink != null}, target mine={linkOwner.TargetIsMyPc}, a bare node mine={bareOwner.TargetIsMyPc}");
         Check(linkOwner.Gender == 1 && linkOwner.JobCode == 110, $"own tail link (kind {PcTails.Kind}) owner gender/job: {linkOwner.Gender}/{linkOwner.JobCode}, want 1/110");
         Check(otherOnMe.Gender == 1 && otherOnMe.JobCode == 110 && otherOnMe.TargetIsMyPc, $"kind 3 request on the own PC owner gender/job: {otherOnMe.Gender}/{otherOnMe.JobCode}, target mine={otherOnMe.TargetIsMyPc}, want 1/110");
-        Check(bareOwner.Gender == -1 && bareOwner.JobCode == 0, $"bare node (kind {PcTails.Kind}) owner gender/job: {bareOwner.Gender}/{bareOwner.JobCode}, want -1/0");
+        Check(bareOwner.Gender == Ms2.Formats.World.EffectOwner.NonPcGender && bareOwner.JobCode == Ms2.Formats.World.EffectOwner.NonPcJobCode, $"bare node (kind {PcTails.Kind}) owner gender/job: {bareOwner.Gender}/{bareOwner.JobCode}, want 2/2");
 
         // 3b. ClearAll() removes own tails so re-adding the same buff id takes the new overlap count
         list.ClearAll();

@@ -68,6 +68,16 @@ public class FittingDollDialogTests
         public bool ButtonEnabled() => Rt.ToBoolean(Host.Get(Host.Child("m_transform"), "enabled"));
     }
 
+    [Test]
+    public void FittingDollSkinColorUnpacksCommaRgb()
+    {
+        // FUN_14028c0d0 (commonutil.cpp:314) + FUN_141b6dea0 (fittingdollslot_1.cpp:280-281): "r,g,b" -> Rgba(B, G, R, 0xff)
+        var c = FittingDollStore.ParseSkinColor("255,220,190");
+        Assert.That((c.R, c.G, c.B, c.A), Is.EqualTo(((byte)255, (byte)220, (byte)190, (byte)255)));
+        Assert.That(FittingDollStore.ParseSkinColor("10,20"), Is.EqualTo(default(Rgba)));
+        Assert.That(FittingDollStore.ParseSkinColor(""), Is.EqualTo(default(Rgba)));
+    }
+
     [GameData]
     [Test]
     public void TheDollCanWearSendsTheTransformAndTheButtonWaits()
@@ -194,7 +204,7 @@ public class FittingDollDialogTests
         var store = new FittingDollStore
         {
             ResolveDollItem = id => id == 50100001
-                ? (1, true, new[] { 10200001 }, new SkinColor(new Rgba(0x33, 0x22, 0x11, 0), new Rgba(0x66, 0x55, 0x44, 0)))
+                ? (1, true, new[] { 10200001 }, new SkinColor(new Rgba(0x33, 0x22, 0x11, 0), new Rgba(0x66, 0x55, 0x44, 0)), "FittingDoll_F_Default01")
                 : null,
         };
         var events = new List<string>();

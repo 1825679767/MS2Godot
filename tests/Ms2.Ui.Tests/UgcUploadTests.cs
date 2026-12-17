@@ -982,4 +982,25 @@ public class UgcUploadTests
             if (Directory.Exists(dir)) Directory.Delete(dir, true);
         }
     }
+
+    [Test]
+    public void OnItemLookChangedUpdatesCurrentItemViewerUid()
+    {
+        // CUgcManager::OnItemLookChanged (@0x14188e5b0, ugcmanager_4.cpp:3663-3664) -> m_spViewer->vfunc_12(itemUid)
+        var (m, _) = Manager();
+        Assert.DoesNotThrow(() => m.OnItemLookChanged(12345));
+
+        Assert.That(m.OpenEquipUpload(), Is.True);
+        var viewer = new UgcItemViewer(m, 1, 11300001, 0);
+        m.Current.Viewer = viewer;
+        Assert.That(viewer.ItemUid, Is.EqualTo(0));
+
+        m.OnItemLookChanged(987654321L);
+        Assert.That(viewer.ItemUid, Is.EqualTo(987654321L));
+
+        // Reset path: ending upload clears Current so subsequent look changes do not mutate old viewers
+        m.CancelAll();
+        m.OnItemLookChanged(111L);
+        Assert.That(viewer.ItemUid, Is.EqualTo(987654321L));
+    }
 }

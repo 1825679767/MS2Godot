@@ -213,4 +213,36 @@ public static class DialogGates
         }
         return n;
     }
+
+    /// <summary>
+    /// Context-aware overload of <see cref="CloseClosable(IReadOnlyList{UiController})"/>: evaluates each dialog's
+    /// <see cref="UiController.IsReopenedAtFieldEnter"/> against <paramref name="ctx"/> (CUIService::FUN_141ad9e50,
+    /// uiservice.cpp:714-790) so dialogs whose reopen condition does not hold are closed on field unload.
+    /// </summary>
+    public static int CloseClosable(IReadOnlyList<UiController> dialogs, in FieldEnterReopenContext ctx)
+    {
+        int n = 0;
+        for (int i = dialogs.Count - 1; i >= 0; i--)
+        {
+            if (i >= dialogs.Count) continue;
+            var d = dialogs[i];
+            if (!d.IsDialogEntity || d.IsReopenedAtFieldEnter(in ctx)) continue;
+            if (d.CloseAtSceneLeave()) n++;
+        }
+        return n;
+    }
+
+    /// <summary>
+    /// Applies CUIService::FUN_141ad9e50's bTab2 gate (CubeMapInformationService::FUN_1410c3600(2) == 1, uiservice.cpp:728,
+    /// :737-740, :778-779) on field entry / OnLoadUgcMap to the three persistent HUD dialogs (0x4e28 GameMenu, 0x4e5f
+    /// MainPlayerInfo, 0x4f75 HighlightGameMenu): hides them in PlotMode == 2 and restores them when leaving PlotMode == 2,
+    /// avoiding destructive CloseClosable teardown of controllers that are not recreated on WorldLoadComplete.
+    /// </summary>
+    public static void ApplyTab2(bool tab2, GameMenuController gameMenu, MainPlayerInfoController playerInfo,
+        HighlightGameMenuController highlightMenu)
+    {
+        gameMenu?.SetTab2Hidden(tab2);
+        playerInfo?.SetHideReason(MainPlayerInfoController.Tab2HideReason, !tab2);
+        highlightMenu?.SetTab2Hidden(tab2);
+    }
 }
