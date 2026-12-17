@@ -1,11 +1,16 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Reflection;
+using System.Threading.Tasks;
 using Godot;
 using Ms2.Formats.Pack;
 using Ms2.Net.Packets;
+using Ms2.Ui;
+using Ms2.Ui.Hud;
 using Ms2Godot.Movement;
 using Ms2Godot.Net;
+using Ms2Godot.World;
 
 namespace Ms2Godot.Tests;
 
@@ -27,13 +32,39 @@ public partial class OwnRideFieldEnterCheck : Node3D
     readonly List<string> fails = new();
     void Check(bool ok, string what) { if (!ok) fails.Add(what); }
 
-    public override void _Ready()
+    public override async void _Ready()
     {
-        try { Run(); }
+        try { await Run(); }
         catch (Exception ex) { fails.Add("threw " + (ex.InnerException ?? ex)); }
         foreach (var f in fails) GD.PrintErr("own_ride_field_enter FAIL: " + f);
         GD.Print(fails.Count == 0 ? "own_ride_field_enter OK" : $"own_ride_field_enter {fails.Count} FAILED");
         GetTree().Quit(fails.Count == 0 ? 0 : 1);
+    }
+
+    static bool HasDecal(Material m, Texture2D want = null) =>
+        m is ShaderMaterial sm
+        && sm.GetShaderParameter(ShaderParam.HasDecal).AsBool()
+        && (want == null
+            ? sm.GetShaderParameter(ShaderParam.DecalTex).AsGodotObject() is Texture2D
+            : sm.GetShaderParameter(ShaderParam.DecalTex).AsGodotObject() == want);
+
+    static byte[] MakeValidM2u()
+    {
+        var pixels = new byte[4 * 16];
+        for (int b = 0; b < 4; b++)
+        {
+            int o = b * 16;
+            pixels[o] = 0xff; pixels[o + 1] = 0xff;
+            pixels[o + 8] = 0x00; pixels[o + 9] = 0xf8;
+            pixels[o + 10] = 0x00; pixels[o + 11] = 0xf8;
+        }
+        return UgcUploadFormat.CompressZlib(UgcUploadFormat.BuildDds(8, 8, 1, dxt5: true, pixels));
+    }
+
+    async Task WaitUntil(Func<bool> cond, int maxFrames = 120)
+    {
+        for (int i = 0; i < maxFrames && !cond(); i++)
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
     }
 
     static int PickLoadable(PackSet packs, ModelBuilder builder, Func<RideData, bool> match, params int[] preferred)
@@ -98,7 +129,7 @@ public partial class OwnRideFieldEnterCheck : Node3D
         return p;
     }
 
-    void Run()
+    async Task Run()
     {
         var packs = PackSet.Shared(Settings.DataDir);
         var builder = new ModelBuilder(ModelBuilder.SharedSpec(Settings.NifXml), packs);
@@ -287,6 +318,78 @@ public partial class OwnRideFieldEnterCheck : Node3D
             live.ResetSessionCaches();
             Check(pendingField.GetValue(live) == null && live.OwnRideAction == null && !live.OwnNoBoarding && live.OwnPassengers.Count == 0,
                 "ResetSessionCaches did not clear pendingOwnRide / OwnNoBoarding / OwnPassengers");
+        }
+
+        // 7. Type-1 FieldAddUser.Ride with UGC look: async decode on first field enter, then sync cached hit after DropOwnPc + second enter
+        {
+            const int ugcItemId = 50600045;
+            var items = GameTables.Shared(packs, GameOptions.StringLanguage).Items;
+            var ugcItem = items.Get(ugcItemId);
+            Check(ugcItem != null && ugcItem.Type == 9 && ugcItem.HasCubeTextureMesh && ugcItem.RideeId != 0,
+                $"designable mount item {ugcItemId} missing in data");
+            if (ugcItem != null && ugcItem.HasCubeTextureMesh && ugcItem.RideeId != 0)
+            {
+                string key = $"item/ms2/01/{ugcItemId}/{System.Environment.ProcessId}9551.m2u";
+                string file = CubeLooks.FileName(key);
+                string userFile = ProfileImageService.ItemDir + file;
+                string globalFile = ProjectSettings.GlobalizePath(userFile);
+                Player body1 = null, body2 = null;
+                try
+                {
+                    DirAccess.MakeDirRecursiveAbsolute(ProfileImageService.ItemDir);
+                    File.WriteAllBytes(globalFile, MakeValidM2u());
+                    ProfileImageService.Attach(live);
+                    ProfileImageService.ReleaseLooks();
+                    ProfileImageService.Looks.Host = "";
+
+                    var ugcAction = new RideOnAction(1, ugcItem.RideeId, 5501, false, ugcItemId, 9551, 0, 0,
+                        new UgcLook { Uid = 9551, Url = key, ItemName = "Portal UGC Mount" });
+
+                    // First field enter: async decode from ItemDir via PrepareOwnAddUserRide -> TryBindPlayer
+                    drop.Invoke(live, null);
+                    body1 = SpawnBody();
+                    var add1 = MakeAdd(205, ugcAction, hp: 100);
+                    selfObjectField.SetValue(live, add1.ObjectId);
+                    live.Me.Apply(add1);
+                    prep.Invoke(live, new object[] { add1 });
+                    bindPendingField.SetValue(live, true);
+                    tryBind.Invoke(live, null);
+                    Check(body1.Mount != null, "ugc field enter 1: Player.Mount is null");
+                    var target1 = body1.Mount != null ? CubeLookDraw.TargetIn(body1.Mount.Visual, body1.Mount.ModelData, ugcItem.UccMesh) : null;
+                    Check(target1 != null, "ugc field enter 1: look target mesh missing");
+                    await WaitUntil(() => target1 != null && HasDecal(target1.GetSurfaceOverrideMaterial(0)));
+                    var cachedTex = ProfileImageService.LookTexture(file);
+                    Check(cachedTex != null, "ugc field enter 1: ProfileImageService.LookTexture null after async decode");
+                    Check(target1 != null && HasDecal(target1.GetSurfaceOverrideMaterial(0), cachedTex),
+                        "ugc field enter 1: decoded UGC look texture not applied");
+
+                    // Portal / field change (DropOwnPc) + second enter: cached texture applies synchronously on same frame
+                    drop.Invoke(live, null);
+                    RemoveChild(body1);
+                    body1.Free();
+                    body1 = null;
+
+                    body2 = SpawnBody();
+                    var add2 = MakeAdd(206, ugcAction, hp: 100);
+                    selfObjectField.SetValue(live, add2.ObjectId);
+                    live.Me.Apply(add2);
+                    prep.Invoke(live, new object[] { add2 });
+                    bindPendingField.SetValue(live, true);
+                    tryBind.Invoke(live, null);
+                    Check(body2.Mount != null, "ugc field enter 2: Player.Mount is null");
+                    var target2 = body2.Mount != null ? CubeLookDraw.TargetIn(body2.Mount.Visual, body2.Mount.ModelData, ugcItem.UccMesh) : null;
+                    Check(target2 != null && HasDecal(target2.GetSurfaceOverrideMaterial(0), cachedTex),
+                        "ugc field enter 2: cached UGC look texture did not apply synchronously");
+                    drop.Invoke(live, null);
+                }
+                finally
+                {
+                    if (body1 != null && IsInstanceValid(body1)) { RemoveChild(body1); body1.Free(); }
+                    if (body2 != null && IsInstanceValid(body2)) { RemoveChild(body2); body2.Free(); }
+                    ProfileImageService.ReleaseLooks();
+                    if (File.Exists(globalFile)) File.Delete(globalFile);
+                }
+            }
         }
 
         GD.Print($"own_ride_field_enter: verified normal={normalId}, battle={battleId}, object={objectId}");

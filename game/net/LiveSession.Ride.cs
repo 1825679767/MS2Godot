@@ -165,7 +165,7 @@ public partial class LiveSession
     {
         var ride = pendingOwnRide;
         pendingOwnRide = null;
-        if (ride != null && player != null && IsInstanceValid(player) && player.Mount == null)
+        if (player != null && IsInstanceValid(player) && OwnRide.ForPending(ride, player.Mount != null) == OwnRide.Step.RideOn)
             OwnRideOn(ride);
     }
 
