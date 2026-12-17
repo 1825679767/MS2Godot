@@ -177,8 +177,9 @@ public partial class LiveSession
                 if (remote != null) remote.OwnRideeObjectId = 0;
                 OwnRideChanged?.Invoke(null);           // NotifyStatusChanged(0xc, 0) after PC::vfunc_121 (mypc.cpp:3365)
                 // PCBase::vfunc_121: the ride-off effect only when a ridee was released (the body returns before it
-                // otherwise), then an UnRideSkill's rideOffBySkillEffect (pcbase.cpp:3397-3401, :3423-3429). STILL-OPEN:
-                // the vfunc_25 test before the effects.
+                // otherwise), then an UnRideSkill's rideOffBySkillEffect (pcbase.cpp:3397-3401, :3423-3429). The ride-off
+                // effect's vfunc_25 test (:3416, GameObject m_unk_40) always passes for the own pc: MyPC's vfunc_24 clears
+                // it, the hide option being another player's (mypc.h:152 against PC::vfunc_24, pc.cpp:2735).
                 if (wasRiding) { PlayOwnCommonEffect(RideOffEffectKey); PlayOwnEffect(skillEffect); OwnPassengers.Clear(); }   // and ClearPassengers
                 RideOff.DispatchFollowUp(r.RideOff, UseSkillAfterRideOff, UseGlideAfterRideOff,
                     takeLrAfterRideOff ??= lr => { if (player != null && IsInstanceValid(player)) player.TryTakeLadderOrRope(lr.Value28, lr.Value2C); },
