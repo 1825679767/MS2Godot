@@ -952,8 +952,8 @@ public partial class LiveSession : Node
     public event Action<BossKillNotice> BossKillNoticed;
     /// <summary>AppendMessageAssistBonus (UIMessengerBrowser::FUN_141a22fc0): the field boss assist line for the chat log.</summary>
     public event Action<BossAssistNotice> BossAssistNoticed;
-    /// <summary>ItemUse mode 4 named a dialog to open (the item function's notifyDlg, e.g. "TimeRunEventDialog"); the dialog's own
-    /// show (FUN_141924680) is the subscriber's. STILL-OPEN: no subscriber yet.</summary>
+    /// <summary>ItemUse mode 4 named a dialog to open (the item function's notifyDlg, e.g. "TimeRunEventDialog"); the HUD
+    /// opens it by type name (Unk_GaGetUIByName&lt;UIDialog&gt;(notifyDlg)->FUN_141924680, scenestategame.cpp:8629-8630).</summary>
     public event Action<string> ItemNotifyDialog;
 
     /// <summary>CSceneStateGame::OnItemUse mode 4 (scenestategame.cpp:8627): the item's function notifyDlg names a dialog to open; else its notifyMsg

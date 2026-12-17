@@ -4443,8 +4443,10 @@ public partial class HudScene : Node, IUiStageHost
         Action<Ms2.Net.Packets.NewsNotification> onNews = news.Handle;
         Action<Ms2.Net.Packets.NoticeDialogMessage> onNotice = m => (notice?.Host.Controller as NoticeDialogController)?.OnNoticeDialog(m.Flag, (uint)Time.GetTicksMsec(), noticeOpenTicks);
         Action<Ms2.Net.Packets.WebOpenMessage> onWebOpen = m => WebOpen.Handle(m.Type, m.Url);
+        Action<string> onItemNotifyDialog = OpenGuideDialogByName;   // CSceneStateGame::OnItemUse mode 4 (scenestategame.cpp:8629-8630): Unk_GaGetUIByName(notifyDlg)->FUN_141924680()
         live.NewsNotificationReceived += onNews; live.NoticeDialogReceived += onNotice;
         live.WebOpenReceived += onWebOpen;
+        live.ItemNotifyDialog += onItemNotifyDialog;
         unwatchMeso = () =>
         {
             live.MesoChanged -= onMeso; live.ItemDropNoticed -= onDrop; live.BossKillNoticed -= onBossKill; live.BossAssistNoticed -= onBossAssist; live.Emotions.Learned -= onEmotion;
@@ -4452,6 +4454,7 @@ public partial class HudScene : Node, IUiStageHost
             live.SystemSoundReceived -= onSound; live.SmartPushReceived -= onPush;
             live.NewsNotificationReceived -= onNews; live.NoticeDialogReceived -= onNotice;
             live.WebOpenReceived -= onWebOpen;
+            live.ItemNotifyDialog -= onItemNotifyDialog;
         };
     }
 
