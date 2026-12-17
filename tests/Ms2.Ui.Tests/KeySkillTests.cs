@@ -122,6 +122,26 @@ public class KeySkillTests
         Assert.That(Alloc.Least(Window), Is.LessThan(512));
     }
 
+    [Test] public void AHeldPadComboKeyOfTheSkillHoldsIt()
+    {
+        // StateSkill::vfunc_8 (stateskill.cpp:651-660) walks every key CKeyTable::FUN_14142c6c0 lists, the combine keys
+        // (InitKeys :632-652, ids from MakeCombineKey) too
+        const int L1 = GamePadKeys.L1, South = GamePadKeys.South;
+        var names = new Dictionary<string, string> { [Key1.ToString()] = "k1", [L1.ToString()] = "l1", [South.ToString()] = "s",
+                                                     [Slot0.ToString()] = "a0" };
+        var t = new KeyTable(names);
+        int combo = KeyTable.MakeCombineKey(L1, South, 0xf0);
+        Assert.That(t.SetBinding(combo, 1, Slot0, 0, 0), Is.True, "bind the combo");
+        var s = Slots(0);
+        var down = new HashSet<int>();
+        Func<int, bool> isDown = down.Contains;
+        Assert.That(t.AnyKeyOfSkillDown(10200001, s, isDown), Is.False, "nothing held");
+        down.Add(combo);
+        Assert.That(t.AnyKeyOfSkillDown(10200001, s, isDown), Is.True, "the combo bound to the skill's slot is held");
+        Assert.That(t.AnyKeyOfSkillDown(10200011, s, isDown), Is.False, "another skill");
+        Assert.That(Alloc.Least(() => { for (int i = 0; i < 1000; i++) t.AnyKeyOfSkillDown(10200001, s, isDown); }), Is.LessThan(512));
+    }
+
     [Test] public void ASkillKeyIsAnyQuickSlotKeyWhileAnItemlessSlotHoldsTheSkill()
     {
         // CKeyTable::IsSkillKeyPressed / IsSkillKeyDown (keytable.cpp:1010-1074): a quick slot key asks

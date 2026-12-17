@@ -141,6 +141,38 @@ public class OwnMagicFillTests
     }
 
     [Test]
+    public void TheRayTestAimsAtAPartedTargetsNearestPart()
+    {
+        // FUN_141464d00 (magicdata.cpp:1788-1797): the ray's end is the FUN_141467100 point, the nearest posed part with z
+        // capped (m_n534 0: vfunc_27's parts), not the position; the ray is flat (z 0) from the owner
+        var r = Record("<attack point=\"Hit_01\" targetCount=\"5\">" + Box + "<arrow nonTarget=\"1\" rayPhysxTest=\"1\"/></attack>");
+        var mob = Mob(9, 0, -100);
+        mob.Parts = true;
+        mob.PartsPosed = true;
+        // the part box alone is detected (basecollision.cpp:259-276), so it sits inside the 100-wide box, off the position
+        mob.PartBoxes = new[] { new HitBox { Center = new Vector3(40, -100, 50), Extents = new Vector3(5, 5, 5),
+            AxisX = Vector3.UnitX, AxisY = Vector3.UnitY, AxisZ = Vector3.UnitZ, MinZ = 45, MaxZ = 55 } };
+        var rays = new List<(Vector3, Vector3, float)>();
+        var s = Run(r, Tags(0), new[] { Me(), mob }, (from, dir, len) => { rays.Add((from, dir, len)); return false; }).Single();
+        Assert.That(s.Targets, Is.EqualTo(new[] { new SkillHitTarget(9, 0) }));
+        var (_, d, l) = rays.Single();
+        Assert.That(Vector3.Distance(d, Vector3.Normalize(new Vector3(40, -100, 0))), Is.LessThan(1e-4f), $"dir {d}");
+        Assert.That(l, Is.EqualTo(MathF.Sqrt(40 * 40 + 100 * 100)).Within(1e-3f));
+    }
+
+    [Test]
+    public void ARegionFillsSendIsFlaggedForTheStateSyncFlush()
+    {
+        // FUN_141464d00 (magicdata.cpp:1839-1845): the local owner's state sync is flushed (MyPC::FUN_14152e0c0, or
+        // Ridee::FUN_141706590 for its rider) right before the region fill's send
+        var r = Record("<attack point=\"Hit_01\" targetCount=\"5\">" + Box + "<arrow nonTarget=\"1\"/></attack>");
+        var flush = new List<bool>();
+        var sends = Run(r, Tags(0), new[] { Me(), Mob(9, 0, -100) }, m: new OwnTagMagics { SendFlush = flush });
+        Assert.That(sends, Has.Count.EqualTo(1));
+        Assert.That(flush, Is.EqualTo(new[] { true }));
+    }
+
+    [Test]
     public void APointGroupSkipsTheTargetsItAlreadyHit()
     {
         var r = Record("<attack point=\"Hit_01\" targetCount=\"5\" pointGroupID=\"3\">" + Box + "<arrow nonTarget=\"1\"/></attack>");

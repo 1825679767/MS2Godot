@@ -23,6 +23,9 @@ public sealed class SwimEffects
     /// <summary>The scope the kept ids are numbered in (a new field numbers them again); an id of another scope is dropped
     /// unstopped, as the field that held it is gone. Null: one scope.</summary>
     public Func<object> Scope;
+    /// <summary>The states' owner is a PC. FUN_1417b8370 (state.cpp:789-792) is DynamicCast&lt;PC&gt;(m_pOwner), which a Ridee
+    /// (PCBase only, class id 0x6200045) is not, so a mount's own StateSwim, StateIdle and StateSwimDash start none of these.</summary>
+    public bool OwnerIsPc { get; init; } = true;
 
     int run, idle, dash;
     object runScope, idleScope, dashScope;
@@ -42,6 +45,7 @@ public sealed class SwimEffects
     public void StartRun()
     {
         StopRun();
+        if (!OwnerIsPc) return;
         runScope = Scope?.Invoke();
         run = Start?.Invoke(RunAction) ?? 0;
         Started++;
@@ -62,6 +66,7 @@ public sealed class SwimEffects
     public void StartIdle()
     {
         StopIdle();
+        if (!OwnerIsPc) return;
         idleScope = Scope?.Invoke();
         idle = Start?.Invoke(IdleAction) ?? 0;
         Started++;
@@ -82,6 +87,7 @@ public sealed class SwimEffects
     public void StartDash()
     {
         StopDash();
+        if (!OwnerIsPc) return;
         dashScope = Scope?.Invoke();
         dash = Start?.Invoke(DashAction) ?? 0;
         Started++;

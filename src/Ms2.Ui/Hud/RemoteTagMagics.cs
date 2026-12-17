@@ -226,8 +226,11 @@ public sealed class RemoteTagMagics
     /// packet makes magics, and they join no record. <paramref name="skill"/> and <paramref name="attack"/> are the packet's
     /// skill level and attack (CMagicModel::Init fails without them, for every record alike). The caller drops an absent
     /// owner (FUN_1414609e0 returns at once without it). Returns the number of magics made.
-    /// STILL-OPEN: a bServer packet's magics start at the local receipt time (<paramref name="nowMs"/>), not at the server
-    /// clock's time (Unk_ServerClock GetTimeByKind), so a late packet starts late.
+    /// A bServer packet's root tags start at the receipt time on the owner's clock (scenestategame.cpp:5532-5537, 5572:
+    /// CMainSystem::GetTimeByKind of the owner's kind, mainsystem.cpp:290), the clock the magic ticks on
+    /// (CMagic::FUN_141467440, magicdata.cpp:2375, the tag's m_nTimeMode being the same owner's kind, skillrecord.cpp:83).
+    /// A PC owner's kind is 1 or 3 (avatarpc.cpp:746, pcbase.cpp:1094; a ridee takes its rider's, ridee.cpp:543), the
+    /// game time, so <paramref name="nowMs"/> on the field clock is that start.
     /// </summary>
     public int OnDamage(SkillDamage d, SkillData skill, SkillAttackData attack, MagicPathTable paths, int nowMs,
         MagicRayCast rayCast, ReadOnlySpan<HitCandidate> objects)

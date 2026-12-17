@@ -113,6 +113,11 @@ public static class RideItemUse
         return true;
     }
 
+    /// <summary>MyPC::UseRideeItem's first test (mypc.cpp:4629-4633): a kept ride-on action (m_spB00) whose type is not 1
+    /// (UseItem) gives notice 0x655 and returns before the item, the riding row and CanUseItem are read; else 0.</summary>
+    public static int MountActionRefusal(bool hasMountAction, int mountActionType) =>
+        hasMountAction && mountActionType != 1 ? RefusedNotice : 0;
+
     /// <summary>
     /// A kept mount action that is not type 1: notice 0x655. No riding row: nothing. The same ridee: ride off. Not riding:
     /// CanUseItem, FUN_1415271e0, FUN_141527160(0x26) and FUN_141bcb210 all pass: the summon; else the first refusal of
@@ -121,9 +126,9 @@ public static class RideItemUse
     /// </summary>
     public static Outcome Decide(in RideItemFacts f, out int noticeId, out string noticeKey)
     {
-        noticeId = 0;
+        noticeId = MountActionRefusal(f.HasMountAction, f.MountActionType);
         noticeKey = null;
-        if (f.HasMountAction && f.MountActionType != 1) { noticeId = RefusedNotice; return Outcome.Notice; }
+        if (noticeId != 0) return Outcome.Notice;
         if (!f.RideeKnown) return Outcome.None;
         if (f.CurrentRideeId == f.ItemRideeId) return Outcome.RideOff;
         if (!f.Riding)

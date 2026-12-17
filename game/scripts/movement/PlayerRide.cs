@@ -439,21 +439,29 @@ public partial class Player
     AnimatableBody3D rideBox;
 
     // MyPC's own controller while the mount's runs: the game tick makes the mount's records instead (scenestategame.cpp:1362-1368,
-    // Ridee::FUN_141706650 or MyPC::FUN_141524a80), so the rider's unsent records wait here and go out after the ride off
-    SyncRecord footCurrent;
-    readonly System.Collections.Generic.List<SyncRecord> footQueued = new();
+    // Ridee::FUN_141706650 or MyPC::FUN_141524a80), so the rider's controller makes none until the ride off
     bool footFallMarked;
 
-    /// <summary>A new Ridee starts with an empty StateRideeController (ridee.cpp:1296) and m_nDE0 = 0, m_bDF8 = false (ridee.cpp:361, 384).</summary>
+    /// <summary>A new Ridee starts with an empty StateRideeController (ridee.cpp:1296) and m_nDE0 = 0, m_bDF8 = false (ridee.cpp:361, 384).
+    /// MyPC::vfunc_120 clears the rider's own records right after PC::vfunc_120 (ClearRecords, mypc.cpp:3298, state.cpp:403-407):
+    /// its unsent ones never go out, and after the ride off its controller starts with no current record.</summary>
     void MountSyncBegin()
     {
-        footCurrent = current; footQueued.Clear(); footQueued.AddRange(queued); footFallMarked = fallMarked;
-        current = null; queued.Clear(); fallMarked = false; ridePushed = false;
+        DropSyncRecords();
+        footFallMarked = fallMarked;
+        fallMarked = false; ridePushed = false;
     }
 
     /// <summary>The mount goes with its controller: its unsent records are dropped (~StateRideeController only runs the base
-    /// dtor, ridee.h:25), and the rider's own controller is back.</summary>
+    /// dtor, ridee.h:25), and the rider's own controller is back, empty since the ride on.</summary>
     void MountSyncEnd()
+    {
+        DropSyncRecords();
+        fallMarked = footFallMarked;
+    }
+
+    /// <summary>ClearRecords (state.cpp:403-407): no current record and none queued; the records go back to the pool.</summary>
+    void DropSyncRecords()
     {
         foreach (var q in queued)
         {
@@ -461,8 +469,7 @@ public partial class Player
             if (q != current) freeRecords.Push(q);
         }
         if (current != null) freeRecords.Push(current);
-        current = footCurrent; queued.Clear(); queued.AddRange(footQueued); fallMarked = footFallMarked;
-        footCurrent = null; footQueued.Clear();
+        current = null; queued.Clear();
     }
 
     /// <summary>RideOnAction: get on the mount (its visual takes the facing; the rider goes onto the seat).</summary>
@@ -504,6 +511,7 @@ public partial class Player
     public void RideOff()
     {
         if (Mount == null) return;
+        ClearSkillInputMove();       // a rider's moveType 2 / 3 cast leaves no second move for the body on foot
         // PCBase::vfunc_121 reads m_spB10->FUN_141671a30() first (pcbase.cpp:3395): m_spB10 is the mount, a Ridee with
         // no mount of its own, so it is its controller's IsOnGround (pcbase.cpp:2532-2540): the last move touched down,
         // and no jump or lift (gameobjectcontrollerphysxhelpers.cpp:487-490). Our mount moves the rider's one body.

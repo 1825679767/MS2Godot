@@ -565,7 +565,7 @@ public sealed class RemotePcStates
     /// <summary>The current state's m_n10.</summary>
     public int Sub => Cur == StateStun ? Stun.Sub : subs[Cur];
     /// <summary>StateSwim m_nEffect and StateIdle m_nSoundIdle, the kept swim effects (SwimEffects).</summary>
-    public SwimEffects SwimTubes { get; } = new();
+    public SwimEffects SwimTubes { get; }
     /// <summary>GameObject m_pos98: the move buffer direction (x left, y forward).</summary>
     public Vector2 MoveInput { get; private set; }
     /// <summary>PCBase m_posBF4 / m_unk_c00: the sender's camera Euler rotation and camera mode, for vfunc_67.</summary>
@@ -937,6 +937,7 @@ public sealed class RemotePcStates
         pc = owner;
         registered = ridee ? RideeRegistered : Registered;
         isRidee = ridee;
+        SwimTubes = new SwimEffects { OwnerIsPc = !ridee };   // a Ridee's states start no swim effect (state.cpp:789-792)
         rng = new Random(seed);
         Speed = owner.RunSpeed;                      // PCBase::vfunc_10: FUN_141671960(m_unk_180.m_z) (pcbase.cpp:916)
         TargetYaw = owner.RotationZ;                 // and SetTargetYaw(vfunc_20().z) (pcbase.cpp:915)

@@ -88,8 +88,10 @@ public sealed class PushControl
     /// </summary>
     /// <param name="me">The actor's position (vfunc_18).</param>
     /// <param name="recordPos">The record's m_ptPos (the packet's position).</param>
-    /// <param name="recordDir">The record's m_ptDir: the packet's direction for attackMethodType 1, else zero (the local aim,
-    /// FUN_14145e1a0, is STILL-OPEN); set to the push's direction.</param>
+    /// <param name="recordDir">The record's m_ptDir: the packet's direction for attackMethodType 1, else zero. The handler's
+    /// FUN_14145e1a0 aim goes to a local copy for the hit effect's transform only (scenestategame.cpp:5634-5648); m_ptDir
+    /// (+0x6c) keeps Init's DAT_143b01a60, efd::Point3::ZERO (skillrecord.cpp:481), so a kind 5 push takes the attacker's
+    /// forward. Set to the push's direction.</param>
     /// <param name="hitRotZ">The record's m_ptHit z: the packet's direction short, a rotation in degrees.</param>
     /// <param name="attacker">The owner's position and forward, when the owner is in the field.</param>
     public bool Start(SkillAttackDamage attack, int kind, Vector3 me, Vector3 recordPos, ref Vector3 recordDir, float hitRotZ,

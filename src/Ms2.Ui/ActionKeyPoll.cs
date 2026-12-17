@@ -48,6 +48,9 @@ public enum ActionKeyTarget
     FittingDoll,
     /// <summary>NurturingCubeAction (3, actionkeyobject.cpp:2685-2755): feed, play with, or claim gift from a nearby nurturing nest.</summary>
     Nurturing,
+    /// <summary>ReleasePCAction (0, actionkeyobject.cpp:2383-2456), the first key of the normal map: let go of another player's
+    /// mount seat.</summary>
+    ReleasePc,
 }
 
 /// <summary>
@@ -76,12 +79,14 @@ public struct ActionKeyPoll
         return true;
     }
 
-    /// <summary>The first action that applies, by key: function cube (1), homemade cube (2), nurturing (3), interact (4 / 0x11 / 0x12), fitting doll (0xe),
-    /// portal (0x13), talk (0x14), lift (0x15), billboard (0x18), banner (0x19), reactor (0x1a), hold pc (0x1b), tree watering (0x1c).</summary>
+    /// <summary>The first action that applies, by key: release pc (0), function cube (1), homemade cube (2), nurturing (3), interact (4 / 0x11 / 0x12),
+    /// fitting doll (0xe), portal (0x13), talk (0x14), lift (0x15), billboard (0x18), banner (0x19), reactor (0x1a), hold pc (0x1b),
+    /// tree watering (0x1c).</summary>
     public static ActionKeyTarget Pick(bool interact, bool portal, bool talk, bool lift, bool billBoard, bool reactor = false,
         bool holdPc = false, bool treeWatering = false, bool functionCube = false, bool fittingDoll = false, bool nurturing = false,
-        bool homemadeCube = false, bool banner = false) =>
-        functionCube ? ActionKeyTarget.FunctionCube
+        bool homemadeCube = false, bool banner = false, bool releasePc = false) =>
+        releasePc ? ActionKeyTarget.ReleasePc
+        : functionCube ? ActionKeyTarget.FunctionCube
         : homemadeCube ? ActionKeyTarget.HomemadeCube
         : nurturing ? ActionKeyTarget.Nurturing
         : interact ? ActionKeyTarget.Interact

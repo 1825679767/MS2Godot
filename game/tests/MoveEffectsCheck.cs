@@ -200,6 +200,23 @@ public partial class MoveEffectsCheck : Node3D
         Steps(0.5f);
         Expect(tubes.Count >= 2 && tubes[0] == $"stop {run}" && tubes[1] == "start 30", $"swim to water idle: {string.Join(", ", tubes)}");
 
+        // on a mount the rider is in StateRide and the ridee's StateIdle and StateSwim start nothing (state.cpp:789-792):
+        // the ride on stops the water idle effect, the mount's idle and runs on water start none, the ride off starts it again
+        tubes.Clear();
+        int waterIdle = pc.SwimTubes.IdleEffect;
+        pc.RideOn(new Mount { Data = new Movement.RideData { Id = 1, RunSpeed = 5 }, Visual = new Node3D() });
+        Steps(1f);
+        pc.Input2 = new Vector2(0, 1);
+        Steps(1f);
+        pc.Input2 = Vector2.Zero;
+        Steps(1f);
+        Expect(tubes.Count == 1 && tubes[0] == $"stop {waterIdle}" && pc.SwimTubes.IdleEffect == 0 && pc.SwimTubes.RunEffect == 0,
+            $"mounted on water: {string.Join(", ", tubes)}");
+        tubes.Clear();
+        pc.RideOff();
+        Steps(0.5f);
+        Expect(pc.OnWater && tubes.Count >= 1 && tubes[0] == "start 30", $"ride off on water: {string.Join(", ", tubes)}");
+
         // a step allocates nothing once its ground is read (no sound bank: the table and the effect file hand-off)
         steps.EffectFile = null;
         foreach (var a in new[] { "walk", "run0", "run1", "run5", "rundash1", "land" }) steps.Step(a);

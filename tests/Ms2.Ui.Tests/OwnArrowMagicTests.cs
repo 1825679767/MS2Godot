@@ -78,9 +78,12 @@ public class OwnArrowMagicTests
             objects: objects), Is.EqualTo(1));
         Assert.That(m.Flight(0).Target.X, Is.EqualTo(objects[1].Body.Center.X).Within(1e-3f), "aimed at the mob from the start");
         var sends = new List<SkillHitRequest>();
+        var flush = new List<bool>();
+        m.SendFlush = flush;
         for (int t = 0; t <= 400; t += 100)
             m.Tick(T + t, 0, Owner, objects, KeptCastRecords.Of(r), null, sends, () => 0, null);
         Assert.That(sends.Single().Targets, Is.EqualTo(new[] { new SkillHitTarget(9, 0) }));
+        Assert.That(flush, Is.EqualTo(new[] { false }), "FUN_141465b30's send flushes no state sync");
     }
 
     [Test]

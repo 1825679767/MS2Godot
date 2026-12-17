@@ -326,6 +326,7 @@ public partial class Player : CharacterBody3D
         Velocity = Vector3.Zero;
         airTime = 0;
         fallTimerRunning = false;
+        ClearSkillInputMove();
         fallStartY = float.NaN;
         rideOffClimbSentAt = double.NegativeInfinity;
         ropeUpLatch = false;
@@ -395,6 +396,10 @@ public partial class Player : CharacterBody3D
     /// <summary>PCBase::GetTargetYaw (m_f934, pcbase.cpp:1469): the yaw <see cref="TurnTo"/> set, in the
     /// <see cref="FacingRotZ"/> convention (MS2 Z rotation, degrees).</summary>
     public float TargetRotZ => targetYawDeg;
+
+    /// <summary>CFeatureManager::IsFeatureEnabled(0xca) (JobChange_01) on the data's feature list, read once; set to fix it.</summary>
+    public static bool? SkillFeature0xca;
+    static bool Feature0xca => SkillFeature0xca ??= GameOptions.FeatureEnabled(0xca);
 
     /// <summary><see cref="Face"/> by an MS2 Z rotation in degrees (the <see cref="FacingRotZ"/> convention): PCBase's
     /// SetTargetYaw with vfunc_21, the facing and the target yaw at once.</summary>
@@ -589,6 +594,16 @@ public partial class Player : CharacterBody3D
         {
             moveDir = skillMotion.ReadsMoveDirection ? MoveInputDir(skillInput) : skillMoveEnter ? Vector3.Zero : lastMoveDir;
             skillMoveEnter = false;
+            // MyPC::vfunc_53 (mypc.cpp:2955-2956) asks the state's vfunc_18 each frame and, when it says so, UpdateTargetYawFromLook
+            // (pcbase.cpp:1418-1427) turns the target yaw to m_pos98 (FUN_14166dad0 against the camera's flat forward: the walk's
+            // CalcMoveDirection yaw). StateSkill::vfunc_18 (stateskill.cpp:730-738) says no only for a moveType 2 skill with
+            // feature 0xca, so a moveType 3 skill (and 2 without the feature) turns the body to the held keys; the record's
+            // rotation, the cast's aim, stays (skillrecord.cpp:189)
+            if (moveDir != Vector3.Zero && !(skillMotion.Move.SkillMoveType == 2 && Feature0xca))
+            {
+                var look = WorldDir(new Vector2(-moveDir.X, moveDir.Y));
+                if (look != Vector3.Zero) targetYawDeg = Mathf.RadToDeg(Mathf.Atan2(look.X, look.Z));
+            }
         }
         bool hasInput = dir != Vector3.Zero;
         bool grounded = Grounded;
@@ -891,6 +906,8 @@ public partial class Player : CharacterBody3D
             bool glideMoves = State == MoveState.Glide && !skill;
             Integrate(dt, skill ? SkillMotionMove(skillInput, dt) : glideMoves ? glideMove : Vector3.Zero,
                 skill ? SkillIgnoreGroups : glideMoves ? GlideIgnoreGroups : 0);
+            // a moveType 2 / 3 skill's input move is a second vfunc_68 (stateskill.cpp:2866-2874, bNoVelocity 0)
+            if (skill && skillInputMoves) IntegrateStep(dt, skillInputStep, SkillIgnoreGroups, inputPass: true);
             if (State == MoveState.Dash) DashAfterMove(before, dt);
             else if (glideMoves) GlideAfterMove();
         }
@@ -1153,15 +1170,22 @@ public partial class Player : CharacterBody3D
         StateChangeOut?.Invoke(0, 6, new Vector3(GlobalPosition.X, -GlobalPosition.Z, GlobalPosition.Y));   // StateJump::vfunc_4 (statejump.cpp:134: SendStateChange(0, 6) with the position)
     }
 
-    /// <summary>The frame's controller move; <paramref name="skillMove"/> is the own cast's motion (<see cref="SkillMotionMove"/>),
-    /// added to the sweep, and <paramref name="exclude"/> the groups the move leaves out (vfunc_68's nFlags: the skill
-    /// motion's ignoreCollisionGroups, <see cref="SkillIgnoreGroups"/>).</summary>
     /// <summary>StateSkill's m_bMoved (stateskill.h:166): written only by a skill frame that reaches FUN_1417edc20's move
     /// (stateskill.cpp:2859-2873) and by the constructor (:321, false); the state is made once per PC (pc.cpp:682), so a
     /// magicControl frame (:2854) and the frames between casts keep the last written value.</summary>
     bool skillMoved;
 
-    void Integrate(float dt, Vector3 skillMove, uint exclude = 0)
+    /// <summary>The frame's controller move (PCBase::vfunc_68); <paramref name="skillMove"/> is the own cast's motion
+    /// (<see cref="SkillMotionMove"/>), added to the sweep, and <paramref name="exclude"/> the groups the move leaves out
+    /// (vfunc_68's nFlags: the skill motion's ignoreCollisionGroups, <see cref="SkillIgnoreGroups"/>). A moveType 2 / 3 skill's
+    /// second call (stateskill.cpp:2866-2874) is <see cref="IntegrateStep"/> with inputPass; this three-argument form stays
+    /// the one the headless checks bind by reflection.</summary>
+    void Integrate(float dt, Vector3 skillMove, uint exclude = 0) => IntegrateStep(dt, skillMove, exclude, inputPass: false);
+
+    /// <summary><see cref="Integrate"/>'s body; <paramref name="inputPass"/> is a moveType 2 / 3 skill's second vfunc_68
+    /// (stateskill.cpp:2866-2874): bNoVelocity 0 whatever the motion's type, so it runs its own controller step (gravity,
+    /// jump clock, drift in the air) and force push, and its bMoved joins the first's (m_bMoved |=, :2873).</summary>
+    void IntegrateStep(float dt, Vector3 skillMove, uint exclude, bool inputPass)
     {
         var v = new Vector3(kVel.X, 0, kVel.Z);
         if (State is MoveState.Idle or MoveState.Land or MoveState.Dead or MoveState.Hit or MoveState.FallDamage or MoveState.WaitingSelect) v = Vector3.Zero;
@@ -1182,11 +1206,11 @@ public partial class Player : CharacterBody3D
         // So a magicControl frame returns here: no force push (FUN_141bc8420 is inside vfunc_68, pcbase.cpp:1773), no
         // controller step, no ride carry (the ride's m_posAE8 baseline stays where the last vfunc_68 left it, :1797-1817, so
         // the first frame after the cast catches the whole lift move up), and m_bMoved keeps its last value.
-        // STILL-OPEN: a moveType 2 / 3 skill's second vfunc_68 (:2866-2874) runs the controller step a second time in the client
+        // a moveType 2 / 3 skill's second vfunc_68 (:2866-2874, inputPass) runs the controller step a second time, as the client's
         bool skillCast = SkillSequencePlaying();
         if (skillCast && skillMotion.NoMove) { Velocity = Vector3.Zero; return; }
         if (skillCast && !jumping) { v.X = 0; v.Z = 0; }
-        bool skillNoVelocity = skillCast && skillMotion.NoVelocity;
+        bool skillNoVelocity = skillCast && !inputPass && skillMotion.NoVelocity;
         var push = ForcePush(dt, out bool lifted, out bool pushed);
         // :1778-1780: on the ground (IsOnGround: Down, not jumping, not on a lift), the fall timer at 0, no collider change
         // this world update (FUN_141bc9a80), an entity in the hit report and no move of its own: the step is skipped, so a
@@ -1220,7 +1244,8 @@ public partial class Player : CharacterBody3D
             // ground and not touching down (pcbase.cpp:2544-2556). StopJump's timer reset holds a warp's first frames.
             if (State == MoveState.Fall && !InAirFor(MoveConfig.IdleFallDelay)) { v.X = 0; v.Z = 0; }
         }
-        Velocity = skillMove == Vector3.Zero ? v : v + skillMove / dt;
+        var frameVelocity = skillMove == Vector3.Zero ? v : v + skillMove / dt;
+        Velocity = inputPass ? Velocity + frameVelocity : frameVelocity;
 
         // GameObjectController::Move: the controller's up / side / down move by the frame's displacement
         var delta = v * dt + skillMove + push;
@@ -1237,10 +1262,21 @@ public partial class Player : CharacterBody3D
                    && !jumping && !lift.Active && !lifted && !pushed
                    && !skillCast && skillMove == Vector3.Zero && (v.X != 0 || v.Z != 0) && delta.Y <= 0;
         // :1822: the controller moves only when the frame's move is not ZERO; a still frame keeps the last move's flags
+        float airBefore = airTime;
+        if (!inputPass) skillFallHeld = false;
         var firstHit = delta == Vector3.Zero ? nxHit : MoveStep(delta, dt, exclude);
         snapDown = false;
+        // the fall time is a timer (GetFallTime): both calls of a moveType 2 / 3 frame read the same time, so the first does not
+        // advance it and the second advances it once (a landing in either still resets it). A second call that does not move
+        // (:1822, a rising zone's zero push with no key held) still lets the frame's time run, as the timer does
+        if (skillCast && !inputPass && skillInputMoves && airTime > airBefore) { airTime = airBefore; skillFallHeld = true; }
+        if (inputPass)
+        {
+            if (skillFallHeld && delta == Vector3.Zero && fallTimerRunning) airTime += dt;
+            skillFallHeld = false;
+        }
         // StateSkill's m_bMoved = the motion controller's vfunc_5 | vfunc_68's bMoved (stateskill.cpp:2859-2865, pcbase.cpp:1863)
-        if (skillCast) skillMoved = skillMotionMoved || GlobalPosition != before;
+        if (skillCast) skillMoved = (inputPass ? skillMoved : skillMotionMoved) || GlobalPosition != before;
         // vfunc_68: a zone (or the ride's carry) that acted, on a frame that moves, calls vfunc_110 (pcbase.cpp:1772-1775,
         // 1820-1823) of the body that moved: on a mount that is the ridee's own move, Ridee::vfunc_110's m_bDF8 (ridee.cpp:633)
         if (pushed && delta != Vector3.Zero)

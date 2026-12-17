@@ -17,7 +17,10 @@ namespace Ms2Godot.Tests;
 /// - A skill move's ignored groups (Move's nExcludeGroups) go on the body's mask when the skill starts and come off when it
 ///   ends: two mask writes for the whole move, not two around each move and its slide.
 /// - Riding: the game tick makes the mount's records (scenestategame.cpp:1362-1368), which go out as RideSync
-///   (StateRideeController::vfunc_0, state.cpp:537-562); the rider's own records wait for the ride off.
+///   (StateRideeController::vfunc_0, state.cpp:537-562); the rider's own records are cleared at the ride on (MyPC::vfunc_120,
+///   mypc.cpp:3298), so none of them goes out after the ride off.
+/// - The server's sync number (CNetworkService::OnSyncNumber) clears the body's records on foot; while riding it clears the
+///   rider's (empty), and the mount's records stay.
 /// - Pushed while riding: a force zone moving the mount in its own move sets the ridee's m_bDF8 (Ridee::vfunc_110,
 ///   ridee.cpp:631-633; pcbase.cpp:1771-1775, 1820-1822), which forces a RideSync record on every frame it moves; a hit's
 ///   push moves the mount with the rider's push control and then calls the rider's vfunc_110 (pcbase.cpp:3735-3741), MyPC's
@@ -127,14 +130,52 @@ public partial class MovementSyncCheck : Node3D
         int ride = 0, foot = 0;
         runner.RideSyncOut += list => ride += list.Count;
         runner.StateSyncOut += list => foot += list.Count;
+        Walk(new Vector2(0, 1));
+        bool heldBefore = RiderRecords(out _) > 0;
+        foot = 0;
         runner.RideOn(new Mount { Data = new Movement.RideData { Id = 1, RunSpeed = 5 }, Visual = new Node3D() });
         Walk(new Vector2(0, 1));
         int rideOn = ride, footOn = foot;
         runner.RideOff();
+        // MyPC::vfunc_120 clears the rider's own records at the ride on (ClearRecords, mypc.cpp:3298): none comes back
+        // with the ride off, and its first record on foot is a new one
+        int heldAfter = RiderRecords(out _);
         Walk(new Vector2(0, 1));
-        bool ok = rideOn > 0 && footOn == 0 && ride == rideOn && foot > 0;
-        GD.Print($"movement sync check: riding sent {rideOn} RideSync and {footOn} UserSync record(s); on foot again {ride - rideOn} and {foot}: {(ok ? "OK" : "FAIL")}");
+        bool ok = heldBefore && rideOn > 0 && footOn == 0 && heldAfter == 0 && ride == rideOn && foot > 0;
+        GD.Print($"movement sync check: riding sent {rideOn} RideSync and {footOn} UserSync record(s); rider records held"
+                 + $" before the ride {heldBefore}, after the ride off {heldAfter}; on foot again {ride - rideOn} and {foot}: {(ok ? "OK" : "FAIL")}");
         return ok;
+    }
+
+    // CNetworkService::OnSyncNumber clears MyPC's own controller's records (networkservice.cpp:803, MyPC::GetStateController
+    // mypc.cpp:1628): on foot the body's; while riding the rider's, empty since the ride on (MyPC::vfunc_120), so the mount's
+    // records it holds then stay
+    bool SyncNumberRiding()
+    {
+        Walk(new Vector2(0, 1));
+        int foot = RiderRecords(out _);
+        runner.OnSyncNumber();
+        int footAfter = RiderRecords(out _);
+        runner.RideOn(new Mount { Data = new Movement.RideData { Id = 1, RunSpeed = 5 }, Visual = new Node3D() });
+        Walk(new Vector2(0, 1));
+        int riding = RiderRecords(out _);
+        runner.OnSyncNumber();
+        int ridingAfter = RiderRecords(out _);
+        runner.RideOff();
+        int off = RiderRecords(out _);
+        bool ok = foot > 0 && footAfter == 0 && riding > 0 && ridingAfter == riding && off == 0;
+        GD.Print($"movement sync check: sync number on foot {foot} -> {footAfter} record(s), riding {riding} -> {ridingAfter},"
+                 + $" after the ride off {off}: {(ok ? "OK" : "FAIL")}");
+        return ok;
+    }
+
+    // the rider's controller's current record (1) and queued ones
+    int RiderRecords(out int queuedCount)
+    {
+        const System.Reflection.BindingFlags F = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var cur = typeof(Player).GetField("current", F).GetValue(runner);
+        queuedCount = ((System.Collections.ICollection)typeof(Player).GetField("queued", F).GetValue(runner)).Count;
+        return (cur != null ? 1 : 0) + queuedCount;
     }
 
     // a zone, then a hit's push, on a bare mount standing still, counting the RideSync records of their frames
@@ -184,10 +225,13 @@ public partial class MovementSyncCheck : Node3D
         runner.RideOff();
         Frames(1);
         bool offHeld = (bool)held.GetValue(runner);
-        bool ok = idle == 0 && zoneMoved > 100f && zone >= 25 && !zoneHeld && pushMoved > 1f && push == 0 && pushHeld && foot > 0 && !offHeld;
+        // the ride on cleared the rider's records (ClearRecords, mypc.cpp:3298), so the forced first record after the ride off is
+        // the controller's current one, unsent until the next record or the traffic limit (StateLocalController::vfunc_0, state.cpp:483-505)
+        var made = typeof(Player).GetField("current", Private).GetValue(runner);
+        bool ok = idle == 0 && zoneMoved > 100f && zone >= 25 && !zoneHeld && pushMoved > 1f && push == 0 && pushHeld && made != null && foot == 0 && !offHeld;
         GD.Print($"movement sync check: mount standing sent {idle} RideSync record(s) in 30 frames; a zone moved it {zoneMoved:0.#} with {zone}"
                  + $" (rider's flag {zoneHeld}); a hit's push moved it {pushMoved:0.#} with {push} (rider's flag {pushHeld}); on foot"
-                 + $" {foot} UserSync record(s) in the first frame (flag {offHeld}): {(ok ? "OK" : "FAIL")}");
+                 + $" the first frame made a record {made != null}, sent {foot} UserSync record(s) (flag {offHeld}): {(ok ? "OK" : "FAIL")}");
         return ok;
     }
 
@@ -776,6 +820,7 @@ public partial class MovementSyncCheck : Node3D
         bool dir = right == 8 && forward == 13;
         GD.Print($"movement sync check: camera a quarter turned, right key flags {right}, forward key flags {forward}: {(dir ? "OK" : "FAIL")}");
         bool ride = RideSync();
+        bool syncRiding = SyncNumberRiding();
         bool cadence = WalkCadence();
         bool camMode = CameraModeAtMake();
         bool runX = RunX();
@@ -790,7 +835,7 @@ public partial class MovementSyncCheck : Node3D
         bool meshLand = MeshLandings();
         bool oneSided = OneSidedMeshes();
         bool walls = OneSidedWalls(floor);
-        bool ok = fallCell && dir && ride && cadence && camMode && runX && ridePush && spawn && land && alloc && restAlloc && meshLand && oneSided && walls;
+        bool ok = fallCell && dir && ride && syncRiding && cadence && camMode && runX && ridePush && spawn && land && alloc && restAlloc && meshLand && oneSided && walls;
         GetTree().Quit(ok ? 0 : 1);
     }
 }

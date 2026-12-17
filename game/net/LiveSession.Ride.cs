@@ -171,14 +171,17 @@ public partial class LiveSession
                 // 3 (Taxi), 4 (CashCall), 6 (TakeLR), 7 (Hold), 8 (Recall), 9/10 (Pet), 0xb (HomeCall), 0x13 (CoupleEmotion).
                 // A react ride-off reads null (no case 20 in ReadRideOffAction, rideonaction.cpp:159), so it is a plain ride off.
                 bool wasRiding = player.Mount != null;
+                OwnRideAction = null;   // PCBase::vfunc_121's SetRideOnAction(0), ridden or not (pcbase.cpp:3353, :3406)
+                ReleasePc.Clear();
                 OwnSkillSetOff(player.Mount?.Data?.SkillSetId ?? 0);
                 string skillEffect = r.RideOff?.Type == RemoteLayer.UnRideSkillType ? player.Mount?.Data?.RideOffBySkillEffect : null;
                 player.RideOff();
                 if (remote != null) remote.OwnRideeObjectId = 0;
                 OwnRideChanged?.Invoke(null);           // NotifyStatusChanged(0xc, 0) after PC::vfunc_121 (mypc.cpp:3365)
                 // PCBase::vfunc_121: the ride-off effect only when a ridee was released (the body returns before it
-                // otherwise), then an UnRideSkill's rideOffBySkillEffect (pcbase.cpp:3397-3401, :3423-3429). STILL-OPEN:
-                // the vfunc_25 test before the effects.
+                // otherwise), then an UnRideSkill's rideOffBySkillEffect (pcbase.cpp:3397-3401, :3423-3429). The ride-off
+                // effect's vfunc_25 test (:3416, GameObject m_unk_40) always passes for the own pc: MyPC's vfunc_24 clears
+                // it, the hide option being another player's (mypc.h:152 against PC::vfunc_24, pc.cpp:2735).
                 if (wasRiding) { PlayOwnCommonEffect(RideOffEffectKey); PlayOwnEffect(skillEffect); OwnPassengers.Clear(); }   // and ClearPassengers
                 RideOff.DispatchFollowUp(r.RideOff, UseSkillAfterRideOff, UseGlideAfterRideOff,
                     takeLrAfterRideOff ??= lr => { if (player != null && IsInstanceValid(player)) player.TryTakeLadderOrRope(lr.Value28, lr.Value2C); },
@@ -199,23 +202,32 @@ public partial class LiveSession
         }
     }
 
+    /// <summary>The own PC's kept ride-on action (PCBase m_spB00, pcbase.h:521; SetRideOnAction / GetRideOnAction,
+    /// pcbase.cpp:3159-3168): set by the ride on, cleared by the ride off and with the own PC (<see cref="DropOwnPc"/>).</summary>
+    public RideOnAction OwnRideAction { get; private set; }
+
     /// <summary>PCBase::vfunc_120 (pcbase.cpp:3289) and MyPC::vfunc_120 (mypc.cpp:3295) of the own pc.</summary>
     void OwnRideOn(RideOnAction a)
     {
-        if (fieldBuilder == null) return;
+        // SetRideOnAction(spAction) (pcbase.cpp:3303 unloaded, :3315 after the ridee was made): kept for UseRideeItem
+        if (fieldBuilder == null) { OwnRideAction = a; return; }
         Mount m;
         // Ridee::FUN_1417043a0 (ridee.cpp:411) returns 0 for an unknown riding id: no ridee, no state change
         try { m = Mount.Load(PackSet.Shared(Settings.DataDir), fieldBuilder, a.RideId, Me?.User?.Gender ?? 1); }
         catch (Exception ex) { GD.PushWarning($"live: ride {a.RideId}: {ex.Message}"); return; }
         autoInteraction?.Cancel();   // PCBase::vfunc_120 enters StateRide (state change runs StateAutoInteraction::vfunc_5)
         player.RideOn(m);
+        OwnRideAction = a;
         if (remote != null) remote.OwnRideeObjectId = a.ObjectId;   // the ridee's id (pcbase.cpp:3308), a damage record's owner
         PlayOwnCommonEffect(RideOnEffectKey);
         OwnNoBoarding = a.Flag;           // PC::FUN_1416642c0(m_b28), pcbase.cpp:3341-3343
         OwnSkillSetOn(m.Data.SkillSetId);
         // Player.RideOn hides the rider of a hideRider row. MyPC::vfunc_120's window closes for hidePCInfo above 1 and its
-        // NotifyStatusChanged(0xc, 1) (mypc.cpp:3306-3317) are the HUD's (OwnRideChanged). STILL-OPEN: the RideeItemInfo of
-        // a type 1 action, the camera target; MyPC: ClearRecords.
+        // NotifyStatusChanged(0xc, 1) (mypc.cpp:3306-3317) are the HUD's (OwnRideChanged); its ClearRecords (:3298) is
+        // Player.RideOn's (MountSyncBegin). CameraMgr::SetTarget(the ridee, 0) (pcbase.cpp:3322-3323) runs no mode
+        // vfunc_24 without snap (camera.cpp:882-900), and the ridee is the rider's one body here, so the camera keeps its
+        // target. STILL-OPEN: a type 1 action's RideeItemInfo (pcbase.cpp:3296-3301), which only feeds the UGC mount look
+        // download (Ridee::FUN_1417072b0, ridee.cpp:1050-1062; CUgcManager::FUN_141887810, ugcmanager_4.cpp:2244-2256).
         OwnRideChanged?.Invoke(m.Data.UiRow);
     }
 

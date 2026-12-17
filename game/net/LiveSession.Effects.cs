@@ -143,7 +143,10 @@ public partial class LiveSession
     /// vfunc_42 (SetNodeAlpha on the own player's tree, <see cref="NodeFade"/>), then 1.0 forced at the end. The tree is walked
     /// every frame of the blink as FUN_1416616a0 (pc.cpp:3609-3624) calls vfunc_42 every frame, so a mesh shown mid-blink takes
     /// the factor on the next frame.
-    /// STILL-OPEN: vfunc_42's tails and random target (pc.cpp:4545) take no factor.</summary>
+    /// STILL-OPEN: vfunc_42 also hands the factor to the tails (CTailEffectObject::SetAlpha, taileffectobject.cpp:372-386:
+    /// SetNodeAlpha on each link node) and to the random target (FUN_140aab3c0 -> CRandomTargetEffect::SetScale,
+    /// randomtargeteffect.cpp:243-250, kept and applied by SetNodeAlpha only at its next Create, :175). Both land on effect
+    /// parts, which <see cref="NodeFade"/> does not mark (see <see cref="PcTails"/>), so they wait on effect-part alpha.</summary>
     void TickCombatEffects()
     {
         uint now = TickMs;

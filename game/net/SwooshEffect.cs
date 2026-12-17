@@ -16,8 +16,11 @@ namespace Ms2Godot.Net;
 ///   stops the trail (m_b2e false) with the client's log line.
 /// - The material: texturePath's texture with vertex colour white as emissive, fog off, both sides, no z write, blended by
 ///   alphaMode (:426-476); with a nifPath, the first mesh of that nif lends its base texture and its blend (:362-418).
-/// STILL-OPEN: the nif's texturing and material controllers (flip, uv, alpha) moved over by the client are not played; the
-/// texture's DECAL apply mode is drawn as the texture times the white vertex colour.
+/// - The texture-path form's DECAL apply mode (SetApplyMode(1), :420) is drawn as modulate, as the client's: the standard
+///   material's descriptor takes every apply mode but replace as APPLY_MODULATE (NiStandardMaterialDescriptor.cpp:921-930), so
+///   with the white emissive vertex colour (SOURCE_EMISSIVE, LIGHTING_E, :425-427) the colour is the texture's.
+/// STILL-OPEN: the nif's texturing and material controllers (flip, uv, alpha; their first keys are applied, :379-386, and the
+/// mesh's own controllers moved over, :408-409) are not played: the swoosh's material is a shared cached one per texture.
 /// </summary>
 public sealed partial class SwooshEffect : MeshInstance3D
 {

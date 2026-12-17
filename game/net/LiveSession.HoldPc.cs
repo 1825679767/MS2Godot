@@ -122,6 +122,29 @@ public partial class LiveSession : IHoldPcWorld
         }
     }
 
+    /// <summary>ReleasePCAction (action key 0, the normal map's first, actionkeyobject.cpp:528): the own pc held on to
+    /// another player's mount leaves it.</summary>
+    public readonly ReleasePcAction ReleasePc = new();
+
+    /// <summary>ReleasePCAction::vfunc_1 for the action key poll, the held actor being MyPC::FUN_14152e060.</summary>
+    public bool PollReleasePc() => player != null && IsInstanceValid(player) && ReleasePc.Poll(this, player.HoldTargetId, HoldRange);
+
+    /// <summary>ReleasePCAction::vfunc_2: SendRequestRideMode4 while a player is kept, else the jump that lets go.</summary>
+    public void UseReleasePc()
+    {
+        if (player == null || !IsInstanceValid(player)) return;
+        switch (ReleasePc.Use(this))
+        {
+            case ReleasePcAction.Press.RideLeave: player.HoldRideLeave(); break;
+            case ReleasePcAction.Press.LetGo: player.HoldLetGo(); break;
+        }
+    }
+
+    /// <summary>ReleasePCAction::vfunc_6 (@0x14095ceb0): s_action_hold_pc_end in StateHold while a player is kept.</summary>
+    string ReleasePcCaption() =>
+        player != null && IsInstanceValid(player) && ReleasePc.Label(((IHoldPcWorld)this).HoldPcState) is { } key
+            ? CaptionTables().Common(key) ?? "" : "";
+
     /// <summary>MyPC::SendRequestRideMode3 (@0x14152dee0). STILL-OPEN: content 0x57's shutdown (notice 0x2f7, no send).</summary>
     void SendRideBoard(int ownerId) => Send(new RideBoardRequest(ownerId));
 

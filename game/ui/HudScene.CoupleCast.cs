@@ -49,6 +49,7 @@ public partial class HudScene
             CoupleReady(live)?.EnterCouple(o.Start, CoupleEmotionState.Waiting);
             sent = live.SendBuddyEmote(o.Send);
         }
+        SkillCast.NotifyUse(Ms2.Ui.Guide.GuideManager.Current, r.Skill.Id);
         SkillCast.Casted(castWorld, r);
         SampleAbilityRate();
         CompactUsed(r);

@@ -2987,6 +2987,27 @@ public class RemotePcStatesTests {
         Assert.That((sm.SwimTubes.Started, sm.SwimTubes.Stopped), Is.EqualTo((8, 8)));
     }
 
+    [Test] public void AMountsSwimAndWaterIdleStartNoSwimEffect() {
+        // a riding PC's states are its Ridee's, whose StateIdle and StateSwim take their PC from FUN_1417b8370,
+        // DynamicCast<PC>(m_pOwner) (state.cpp:789-792): a Ridee is PCBase only, so StartIdleSound (stateidle.cpp:684-695)
+        // and FUN_1417fb440 (stateswim.cpp:323-335) start nothing on it
+        var b = new Body { WaterFromX = 50 };
+        var sm = new RemotePcStates(b, ridee: true);
+        var log = new List<string>();
+        sm.SwimTubes.Start = a => { log.Add($"start {a:x}"); return 1; };
+        sm.SwimTubes.Stop = id => log.Add($"stop #{id}");
+        b.Position = new Vector3(100, 0, 300);
+        sm.Push(Rec(2, 0x18, b.Position, new Vector2(0, 1), 0f, cam: new Vector3(57, 90, 0)));
+        for (int i = 0; i < 120; i++) sm.Update(1 / 60f);
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateIdle));
+        sm.ChangeState(RemotePcStates.StateSwim);
+        Run(sm, 0.2f);
+        sm.ChangeState(RemotePcStates.StateIdle);
+        Run(sm, 0.2f);
+        Assert.That(log, Is.Empty);
+        Assert.That((sm.SwimTubes.RunEffect, sm.SwimTubes.IdleEffect, sm.SwimTubes.Started), Is.EqualTo((0, 0, 0)));
+    }
+
     [Test] public void RemoteIdleOffTheWaterStopsTheWaterIdleEffect() {
         // StateIdle::vfunc_9 (stateidle.cpp:344-348): a sub other than 7 with the effect running stops it and ends the frame
         var b = new Body { WaterFromX = 50 };
