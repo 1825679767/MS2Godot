@@ -20,6 +20,8 @@ namespace Ms2Godot.Tests;
 /// - it walks as far with the option on as off;
 /// - a ledge deeper than the step offset, a ramp steeper than the slope limit, flat ground, stairs up, a walk on a mount and a
 ///   walk under a knockback push give the same per-frame positions on and off;
+/// - the snap never leaves the body inside a riser that leans out at its foot (a graze on its side goes on one skin off it;
+///   the body must then be clear where it lands, not only one skin off);
 /// - the option adds no managed allocation per frame.
 /// Quits with 0 when all hold with the option on, else 1. Needs MS2_DATA.
 /// </summary>
@@ -141,6 +143,44 @@ public partial class GroundFeelCheck : Node3D
         Ledge(60);
         Ledge(150);
         courses.Add(new Course { Name = "flat", Kind = Kind.Flat, Start = new Vector3(LaneX(), 0, 0), Input = new Vector2(0, 1), Secs = 1.5f, MustMatch = true });
+
+        // a riser 30 high leaning out at its foot (its face at x = 0.04 (30 - y) from the edge, normal 0.04 up: a side graze)
+        {
+            wedgeX = LaneX();
+            var b = new StaticBody3D { Position = new Vector3(wedgeX, 0, 0) };
+            var pts = new List<Vector3>();
+            foreach (float z in new[] { -200f, 200f })
+                pts.AddRange(new[] { new Vector3(-400, 0, z), new Vector3(-400, 30, z), new Vector3(0, 30, z), new Vector3(WedgeLean * 30, 0, z) });
+            b.AddChild(new CollisionShape3D { Shape = new ConvexPolygonShape3D { Points = pts.ToArray(), Margin = 0.001f } });
+            AddChild(b);
+        }
+    }
+
+    const float WedgeLean = 0.04f, WedgeGap = 0.02f;
+    float wedgeX;
+
+    /// <summary>The snap at a riser that leans out at its foot: the body just past its top edge (WedgeGap off it), feet 1 under
+    /// the tread (a frame's fall past the edge), snapped down by up to a step. The side graze goes on one skin out and finds
+    /// the floor; the body may stand there only if it is clear where it lands.</summary>
+    void WedgeSnap()
+    {
+        var nx = (NxController)typeof(Player).GetField("nx", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(pc);
+        Settings.GroundSnap = true;
+        pc.Input2 = Vector2.Zero;
+        pc.EnterIdleOrFall(true);
+        pc.ResetMotion();
+        nx.IgnoreGroups = 0;
+        var from = new Vector3(wedgeX + MoveConfig.Radius + WedgeGap, 29, 0);
+        pc.GlobalPosition = from;
+        bool clearBefore = !nx.Overlaps();
+        bool stood = nx.SnapDown(MoveConfig.StepOffset, 0f);
+        bool inside = nx.Overlaps();
+        var at = pc.GlobalPosition;
+        pc.GlobalPosition = from;
+        lines.Add($"leaning riser snap: clear at the start {clearBefore}; stood {stood} at feet {at.Y:F2} (x {at.X - wedgeX:F2} off the edge); inside geometry {inside}");
+        if (!clearBefore) fails.Add("leaning riser snap: the start overlaps (the case is built wrong)");
+        if (inside) fails.Add($"leaning riser snap: the snap left the body inside the riser (feet {at.Y:F2})");
+        pc.ResetMotion();
     }
 
     void Box(Vector3 centre, Vector3 size)
@@ -179,6 +219,7 @@ public partial class GroundFeelCheck : Node3D
             if (!synthDone)
             {
                 foreach (var c in courses) RunCourse(c);
+                WedgeSnap();
                 synthDone = true;
                 StartTria();
                 return;

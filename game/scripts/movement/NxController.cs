@@ -291,8 +291,11 @@ public sealed class NxController
         float touchY = from.Y - drop + MoveConfig.Radius * (1 - c.Normal.Y);   // the round bottom's touched point
         if (floorY < touchY - maxDrop - LedgeSlack) return false;
         if (drop > 0) body.GlobalPosition = from + Vector3.Down * drop;
-        // the body stays where the graze was, touching the riser it left; one skin off it must be clear (a real wall stays)
-        if (side && OverlapsAt(new Transform3D(Basis.Identity, body.GlobalPosition + away), uint.MaxValue))
+        // the body stays where the graze was, touching the riser it left; one skin off it must be clear (a real wall stays),
+        // and so must the body itself where it now stands, but for the touch: a tenth of a skin off the riser (a riser
+        // leaning out at its foot reaches under the graze and into the body)
+        if (side && (OverlapsAt(new Transform3D(Basis.Identity, body.GlobalPosition + away), uint.MaxValue)
+                     || OverlapsAt(new Transform3D(Basis.Identity, body.GlobalPosition + away * TouchSlack), body.CollisionMask)))
         {
             body.GlobalPosition = from;
             return false;
@@ -303,6 +306,10 @@ public sealed class NxController
 
     /// <summary>A snap contact whose normal rises no more than this is a side graze, not a floor.</summary>
     const float SideContact = 0.05f;
+
+    /// <summary>The share of a skin off a grazed riser at which the landed body must be clear: the graze leaves it touching
+    /// the riser, which an overlap test counts; a riser that reaches into the body does not clear there.</summary>
+    const float TouchSlack = 0.1f;
 
     /// <summary>The floor under the body may lie this much deeper than the step offset under the touched nose and still be a
     /// step: a step exactly the offset high (Tria's 30) with the skins and rounding. A ledge deeper than that falls.</summary>
