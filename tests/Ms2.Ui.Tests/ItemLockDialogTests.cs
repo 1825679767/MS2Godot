@@ -342,6 +342,21 @@ public class ItemLockDialogTests
         r.C.PlaceBesideInventory();
         Assert.That(requestedWindowPos, Is.EqualTo(ItemLockDialogController.UiId));
 
+        // vfunc_66 + vfunc_43 with an open inventory: PlaceBesideInventory is a no-op and Layout docks left of inventory
+        var openInv = new Rig();
+        openInv.Host.Set(openInv.Host.Entity, "x", 700d);
+        openInv.Host.Set(openInv.Host.Entity, "y", 120d);
+        r.C.OpenInventory = () => openInv.C;
+        requestedWindowPos = 0;
+        r.C.PlaceBesideInventory();
+        Assert.That(requestedWindowPos, Is.EqualTo(0), "open inventory must not raise openWindowPos");
+        r.C.Layout(1280, 720);
+        double lockWidth = Math.Ceiling(Rt.ToNumber(r.Host.Get(r.Host.Entity, "width")));
+        Assert.That(lockWidth, Is.GreaterThan(0d));
+        Assert.That((Rt.ToNumber(r.Host.Get(r.Host.Entity, "x")), Rt.ToNumber(r.Host.Get(r.Host.Entity, "y"))),
+            Is.EqualTo((700d - lockWidth, 120d)), "vfunc_43 docks left of open inventory");
+        r.C.OpenInventory = () => null;
+
         // vfunc_15: Tick sends mode 2 unlock for an item in the lock bag that disappeared from inventory
         r.Add(42);
         r.Put(42, 0);

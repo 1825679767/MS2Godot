@@ -145,5 +145,28 @@ public class QuestItemLinksTests
             }
         });
         Assert.That(alloc, Is.EqualTo(0), "direct QuestItemState must not allocate");
+
+        // Lightweight cached-delegate overload used by HudScene.ItemQuestMark (0 B even without IQuestContext)
+        Func<int, int?> stateReader = id => c.Records.TryGetValue(id, out var r) ? r.State : null;
+        Func<string, bool> tagReader = name => c.Tags.ContainsKey(name);
+        Assert.That(ItemTooltip.QuestItemState(t, stateReader, tagReader, c.JobGroup, item), Is.EqualTo(0));
+        c.Records[2] = new QuestRecord(2, 1, 0, 0, 0, false, false);
+        Assert.That(ItemTooltip.QuestItemState(t, stateReader, tagReader, c.JobGroup, item), Is.EqualTo(1));
+        Assert.That(ItemTooltip.QuestItemState(t, stateReader, tagReader, c.JobGroup, unrelated), Is.EqualTo(4));
+        Assert.That(ItemTooltip.QuestItemState(null, stateReader, tagReader, c.JobGroup, item), Is.EqualTo(4));
+        for (int i = 0; i < 8; i++)
+        {
+            ItemTooltip.QuestItemState(t, stateReader, tagReader, c.JobGroup, item);
+            ItemTooltip.QuestItemState(t, stateReader, tagReader, c.JobGroup, unrelated);
+        }
+        long readerAlloc = Alloc.Least(() =>
+        {
+            for (int i = 0; i < 100; i++)
+            {
+                ItemTooltip.QuestItemState(t, stateReader, tagReader, c.JobGroup, item);
+                ItemTooltip.QuestItemState(t, stateReader, tagReader, c.JobGroup, unrelated);
+            }
+        });
+        Assert.That(readerAlloc, Is.EqualTo(0), "delegate QuestItemState must not allocate");
     }
 }

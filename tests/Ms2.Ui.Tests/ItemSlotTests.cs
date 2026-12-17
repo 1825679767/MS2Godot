@@ -224,6 +224,35 @@ public class ItemSlotTests
         // Non-equipment has no equip slot -> ""
         var stack = Item.Create(tables.Items, 20300327, 0);
         Assert.That(Slot(model, stack, 0x80)["slotHint"], Is.EqualTo(""));
+
+        // Sweep across real equipment items: all unworn 0x1f/0x22 weapons yield "RH", and wearable gear across subtypes yields valid non-empty slot names
+        int oneHandChecked = 0, subtypesChecked = 0;
+        var seenSubtypes = new HashSet<int>();
+        foreach (int id in ItemFunctionSweepTests.ItemIds(Packs()))
+        {
+            var d = tables.Items.Get(id);
+            if (d == null || !d.IsEquip) continue;
+            if (d.EquipSubtype is 0x1f or 0x22)
+            {
+                var oh = Item.Create(d, 0);
+                Assert.That(ItemSlot.SlotHint(oh, model), Is.EqualTo("RH"), $"one-hand weapon {id} (subtype 0x{d.EquipSubtype:x})");
+                oneHandChecked++;
+            }
+            else if (seenSubtypes.Add(d.EquipSubtype))
+            {
+                int slotType = tables.ItemModels.Get(d.ItemPreset)?.FirstSlotType ?? 0;
+                if (slotType != 0)
+                {
+                    string hint = (string)Slot(model, Item.Create(d, 0), 0x80)["slotHint"];
+                    Assert.That(hint, Is.EqualTo(ItemModelTable.SlotName(slotType)), $"equip {id} (subtype 0x{d.EquipSubtype:x})");
+                    Assert.That(hint, Is.Not.Empty);
+                    subtypesChecked++;
+                }
+            }
+        }
+        Assert.That(oneHandChecked, Is.GreaterThan(0), "swept one-hand weapons (0x1f/0x22)");
+        Assert.That(subtypesChecked, Is.GreaterThan(5), "swept wearable gear subtypes");
+        TestContext.Out.WriteLine($"slotHint sweep: {oneHandChecked} one-hand weapons, {subtypesChecked} equip subtypes");
     }
 
     [Test]

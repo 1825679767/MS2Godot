@@ -3488,10 +3488,17 @@ public partial class HudScene : Node, IUiStageHost
         return Ms2.Ui.Items.ItemTooltip.QuestItemLinks(questTable, MakeItemQuestState(live), item);
     }
 
+    static bool HasRunningTermTag(string name) =>
+        Ms2.Net.Packets.TermTagStore.Instance.Loaded && Ms2.Net.Packets.TermTagStore.Instance.Running(name) != null;
+    static int? LiveQuestStateCode(int id) =>
+        Ms2Godot.Net.LiveSession.Instance?.Quests.Get(id)?.State;
+    static readonly Func<int, int?> LiveQuestStateReader = LiveQuestStateCode;
+    static readonly Func<string, bool> RunningTermTagReader = HasRunningTermTag;
+
     /// <summary>
     /// CQuestManager::FUN_1416ce6a0 (@0x1416ce6a0, questmanager_2.cpp:1280) for an item slot's quest mark
     /// (ASSlot::SetItemQuestMark, asitemslot.cpp:1175): 0 can start, 1 in progress, 2 complete, 4 none.
-    /// Returns 4 immediately without allocating when the item id has no quest links.
+    /// Zero allocations for both unlinked and quest-linked items.
     /// </summary>
     int ItemQuestMark(Ms2.Ui.Items.Item item)
     {
@@ -3501,7 +3508,7 @@ public partial class HudScene : Node, IUiStageHost
         if (questTable.QuestIdsByKey((uint)item.ItemId, 0).Count == 0 && questTable.QuestIdsByKey((uint)item.ItemId, 1).Count == 0)
             return 4;
         hudModel.Quests = questTable;
-        return Ms2.Ui.Items.ItemTooltip.QuestItemState(questTable, MakeItemQuestState(live), item);
+        return Ms2.Ui.Items.ItemTooltip.QuestItemState(questTable, LiveQuestStateReader, RunningTermTagReader, live.Me.User?.JobCode, item);
     }
 
     List<MovieDialog> eventWidgets;     // the event widgets opened at field entry, kept across a window relayout
