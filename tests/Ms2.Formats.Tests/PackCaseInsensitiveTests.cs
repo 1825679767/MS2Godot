@@ -1,3 +1,4 @@
+using Ms2.Formats.Cache;
 using Ms2.Formats.Pack;
 using Ms2.Formats.World;
 using NUnit.Framework;
@@ -33,6 +34,12 @@ public class PackCaseInsensitiveTests
             Assert.That(PackIndex.CompanionPath(xmlM2d, ".m2h"), Is.EqualTo(xmlM2h));
             Assert.That(PackIndex.CompanionPath(xmlM2h, ".m2d"), Is.EqualTo(xmlM2d));
             Assert.That(PackIndex.Archives(root).ToList(), Does.Contain("xml"));
+
+            var stampFile = Path.Combine(root, "stamps.txt");
+            var stamps = new Stamps(stampFile);
+            var hExact = stamps.Hash(gfxM2d);
+            var hMixed = stamps.Hash(Path.Combine(root, "Resource", "Gfx.m2d"));
+            Assert.That(hMixed, Is.EqualTo(hExact), "Stamps.Hash resolves Resource/Gfx.m2d case-insensitively");
         }
         finally
         {
