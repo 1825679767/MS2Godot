@@ -245,8 +245,7 @@ public partial class LiveSession
         npcPolled = false;
         taxiPolled = false;
         holdPolled = false;
-        userFindPolled = false;
-        questUserFind.Clear();
+        ClearQuestUserFind();
         ClearPullWeapon();
         TaxiAction.Attach(null);
         AttachTreeWateringField(null);
@@ -1636,21 +1635,30 @@ public partial class LiveSession
     /// user_find quest is active.</summary>
     bool PollQuestUserFind()
     {
-        if (remote == null || Me?.User is not { } me || player == null || !IsInstanceValid(player)) return false;
+        if (remote == null || Me?.User is not { } me || Me.Dead || player == null || !IsInstanceValid(player))
+        {
+            ClearQuestUserFind();
+            return false;
+        }
         Ms2.Quest.QuestTable table;
-        try { table = NpcTalk.ClientQuests(PackSet.Shared(Settings.DataDir)); } catch { return false; }
-        if (!QuestUserFindAction.HasActiveUserFindQuest(table, Quests)) return false;
+        try { table = NpcTalk.ClientQuests(PackSet.Shared(Settings.DataDir)); }
+        catch { ClearQuestUserFind(); return false; }
+        if (!QuestUserFindAction.HasActiveUserFindQuest(table, Quests))
+        {
+            ClearQuestUserFind();
+            return false;
+        }
         userFindRange ??= Constants()?.Float("InteractionDistance", 0f) ?? 0f;
         int mapType = CurrentFieldData()?.MapType ?? 0;
         remote.FillUserFindCandidates(userFindCandidates);
-        return questUserFind.Poll(mapType, me.CharacterId, me.Gender, pullFrom, userFindRange.Value, table, Quests, userFindCandidates);
+        return questUserFind.Poll(mapType, me.CharacterId, me.Gender, pullFrom, userFindRange.Value, table, Quests, userFindCandidates, localPlayerDead: Me.Dead);
     }
 
     /// <summary>QuestUserFindAction::vfunc_2 (@0x14095ff70, actionkeyobject.cpp:3033-3043): sends SendOp::Quest mode 0x1c
     /// with the polled quest id and target player's character id when the target is still in the field.</summary>
     public void UseQuestUserFind()
     {
-        if (remote == null) return;
+        if (remote == null || Me.Dead) return;
         var req = questUserFind.Use(remote.HasUserByCharacter);
         if (req == null) return;
         if (LiveCheck) GD.Print($"live: QuestUserFind quest {req.QuestId} target {req.CharacterId}");

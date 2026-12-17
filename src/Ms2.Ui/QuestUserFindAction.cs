@@ -113,14 +113,33 @@ public sealed class QuestUserFindAction
     }
 
     /// <summary>
+    /// CQuest::CheckUserFind (@0x1416c67e0, questmanager_1.cpp:181-189) -> CEquipment::CollectShownItemsInLayer
+    /// (equipment.cpp:866-876): collects every equipped item id from gear and outfit layers. The client only clears
+    /// m_bShown[nLayer] on unequip (equipment.cpp:2164, 2191); transparency badges and expired layer-2 outfits only add
+    /// render tags (equipment.cpp:1395-1400) and never exclude items here. Zero allocations.
+    /// </summary>
+    public static void CollectShownEquipIds(List<int> dst, IReadOnlyList<EquipItem> equips, IReadOnlyList<EquipItem> outfit2)
+    {
+        dst.Clear();
+        if (equips != null)
+            for (int i = 0; i < equips.Count; i++)
+                dst.Add(equips[i].Id);
+        if (outfit2 != null)
+            for (int i = 0; i < outfit2.Count; i++)
+                dst.Add(outfit2[i].Id);
+    }
+
+    /// <summary>
     /// QuestUserFindAction::vfunc_1 (@0x14095fe10, actionkeyobject.cpp:3010-3030) over
     /// CQuestManager::FindNearestQuestTarget (@0x1416d1e90, questmanager_2.cpp:2010-2065), reading active quests from
-    /// a live <see cref="QuestBook"/>. Zero allocations after warm-up.
+    /// a live <see cref="QuestBook"/>. Always clears any previously polled target first so a failed poll never leaves
+    /// stale target state. Zero allocations after warm-up.
     /// </summary>
     public bool Poll(int fieldMapType, long myCharacterId, int myGender, Vector3 myPosition, float interactionDistance,
-        QuestTable table, QuestBook book, IReadOnlyList<UserFindCandidate> candidates)
+        QuestTable table, QuestBook book, IReadOnlyList<UserFindCandidate> candidates, bool localPlayerDead = false)
     {
-        if (fieldMapType == SurvivalMapType) return false;
+        Clear();
+        if (localPlayerDead || fieldMapType == SurvivalMapType) return false;
         if (table == null || book == null || candidates == null || candidates.Count == 0) return false;
 
         activeUserFindIds.Clear();
@@ -142,11 +161,13 @@ public sealed class QuestUserFindAction
     /// CQuestManager::FindNearestQuestTarget (@0x1416d1e90, questmanager_2.cpp:2010-2065):
     /// picks the nearest matching alive non-hidden remote PC across active incomplete user_find quests (ascending
     /// quest id order, matching m_targets250) and succeeds iff its 3D distance is &lt;= <paramref name="interactionDistance"/>.
+    /// Always clears any previously polled target first so a failed poll never leaves stale target state.
     /// </summary>
     public bool Poll(int fieldMapType, long myCharacterId, int myGender, Vector3 myPosition, float interactionDistance,
-        QuestTable table, IQuestState quests, IReadOnlyList<UserFindCandidate> candidates)
+        QuestTable table, IQuestState quests, IReadOnlyList<UserFindCandidate> candidates, bool localPlayerDead = false)
     {
-        if (fieldMapType == SurvivalMapType) return false;
+        Clear();
+        if (localPlayerDead || fieldMapType == SurvivalMapType) return false;
         if (table == null || quests == null || candidates == null || candidates.Count == 0) return false;
 
         activeUserFindIds.Clear();

@@ -91,6 +91,7 @@ public partial class LiveSession : Node
     /// </summary>
     void OwnDeathState()
     {
+        if (Me.Dead || Me.State == 0xc) ClearQuestUserFind();
         if (player == null || !IsInstanceValid(player) || Me.State != 0xc) return;
         bool inPlace = false; int anim = 1;
         try
@@ -3256,6 +3257,7 @@ public partial class LiveSession : Node
         Cinematic.FieldUnloaded();
         FishingFieldLeft();     // FUN_141bbc580 (worldservice_1.cpp:10132) → FUN_140cdac20: fishing ends with the old field
         ClearUgcBanners();      // FUN_141bbc580 empties the banner map m_708 (worldservice_1.cpp:10084)
+        ClearQuestUserFind();   // drop polled user_find target, candidates, and caption on field leave / migration
         World.FieldContents.Current?.UgcBalls?.Manager.Clear();   // and the movers m_738, the home balls (:10082)
         EndTaxiCall();          // the call's state goes with the old field's own player (0x6a does not run on in the new field);
                                 // its vfunc_5 shows the body the 0x67 step hid, as the new field's MyPC is
@@ -3927,7 +3929,7 @@ public partial class LiveSession : Node
             {
                 var m = UserMoveByPortal.Read(p.Reader());
                 if (LiveCheck) GD.Print($"live: MoveByPortal object {m.ObjectId} pos {m.Position} rot {m.Rotation} portal {m.IsPortal}");
-                if (m.ObjectId == selfObject) { ServerMoves++; autoInteraction?.Cancel(); player?.ServerMoveByPortal(new Vector3(m.Position.X, m.Position.Y, m.Position.Z), m.Rotation.Z, m.IsPortal); }
+                if (m.ObjectId == selfObject) { ServerMoves++; autoInteraction?.Cancel(); ClearQuestUserFind(); player?.ServerMoveByPortal(new Vector3(m.Position.X, m.Position.Y, m.Position.Z), m.Rotation.Z, m.IsPortal); }
             }
             else if (game.Is(p, Inbound.NpcTalk))
             {
@@ -4326,7 +4328,7 @@ public partial class LiveSession : Node
                     guide?.QueueOccurrence(GuideOccurrence.Dead, 0);   // MyPC::vfunc_137 when dead (mypc.cpp:1349)
                 }
                 // MyPC::vfunc_137 (mypc.cpp:1346-1348): IsDead -> vfunc_59(0xc), StateDead::vfunc_4 (statedead.cpp:152)
-                if (d.ObjectId == selfObject && Me.Dead) { HeldItem.EnterState(HeldItemState.Dead, Send); OwnDeathState(); }
+                if (d.ObjectId == selfObject && Me.Dead) { ClearQuestUserFind(); HeldItem.EnterState(HeldItemState.Dead, Send); OwnDeathState(); }
             }
             else if (game.Is(p, Inbound.Revival))
             {

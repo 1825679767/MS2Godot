@@ -208,6 +208,183 @@ public class QuestUserFindActionTests
     }
 
     [Test]
+    public void FailedPollAndTeleportOutOfRangeClearStaleTarget()
+    {
+        var table = MakeTable(@"<ms2>
+            <quest id=""70001"">
+                <basic chapterID=""1"" questType=""2"" standardLevel=""10"" />
+                <condition type=""user_find"" target=""dict:{jobId:30}"" value=""1"" />
+            </quest>
+        </ms2>");
+        var state = new State();
+        state.List.Add(new Ms2.Quest.QuestRecord(70001, 1, 0, 0, 0, false, false));
+        var book = new QuestBook();
+        book.Apply(new QuestMessage.Start(70001, 0, false, new long[] { 0 }));
+        var candidates = new List<UserFindCandidate>
+        {
+            new() { CharacterId = 2004, Name = "TargetWiz", Position = new Vector3(100, 0, 0), Hp = 500, JobGroup = 30, Level = 40 },
+        };
+
+        // IQuestState overload: poll succeeds, then player teleports beyond interactionDistance -> target clears
+        var action = new QuestUserFindAction();
+        Assert.That(action.Poll(0, 1001, 0, Vector3.Zero, 150f, table, state, candidates), Is.True);
+        Assert.That(action.TargetCharacterId, Is.EqualTo(2004));
+        Assert.That(action.Poll(0, 1001, 0, new Vector3(600, 0, 0), 150f, table, state, candidates), Is.False);
+        Assert.That(action.TargetCharacterId, Is.EqualTo(0));
+        Assert.That(action.QuestId, Is.EqualTo(0));
+        Assert.That(action.Use(id => id == 2004), Is.Null);
+
+        // Survival map (mapType 9) clears any previously polled target
+        Assert.That(action.Poll(0, 1001, 0, Vector3.Zero, 150f, table, state, candidates), Is.True);
+        Assert.That(action.Poll(QuestUserFindAction.SurvivalMapType, 1001, 0, Vector3.Zero, 150f, table, state, candidates), Is.False);
+        Assert.That(action.TargetCharacterId, Is.EqualTo(0));
+        Assert.That(action.Use(id => id == 2004), Is.Null);
+
+        // QuestBook overload: poll succeeds, then teleport out of range clears target
+        Assert.That(action.Poll(0, 1001, 0, Vector3.Zero, 150f, table, book, candidates), Is.True);
+        Assert.That(action.TargetCharacterId, Is.EqualTo(2004));
+        Assert.That(action.Poll(0, 1001, 0, new Vector3(600, 0, 0), 150f, table, book, candidates), Is.False);
+        Assert.That(action.TargetCharacterId, Is.EqualTo(0));
+        Assert.That(action.QuestId, Is.EqualTo(0));
+        Assert.That(action.Use(id => id == 2004), Is.Null);
+
+        // Empty candidates list clears target
+        Assert.That(action.Poll(0, 1001, 0, Vector3.Zero, 150f, table, book, candidates), Is.True);
+        Assert.That(action.Poll(0, 1001, 0, Vector3.Zero, 150f, table, book, Array.Empty<UserFindCandidate>()), Is.False);
+        Assert.That(action.TargetCharacterId, Is.EqualTo(0));
+        Assert.That(action.Use(id => id == 2004), Is.Null);
+    }
+
+    [Test]
+    public void DeathClearsPolledTarget()
+    {
+        var table = MakeTable(@"<ms2>
+            <quest id=""70001"">
+                <basic chapterID=""1"" questType=""2"" standardLevel=""10"" />
+                <condition type=""user_find"" target=""dict:{jobId:30}"" value=""1"" />
+            </quest>
+        </ms2>");
+        var book = new QuestBook();
+        book.Apply(new QuestMessage.Start(70001, 0, false, new long[] { 0 }));
+        var alive = new List<UserFindCandidate>
+        {
+            new() { CharacterId = 2004, Name = "TargetWiz", Position = new Vector3(50, 0, 0), Hp = 500, JobGroup = 30, Level = 40 },
+        };
+        var deadTarget = new List<UserFindCandidate>
+        {
+            new() { CharacterId = 2004, Name = "TargetWiz", Position = new Vector3(50, 0, 0), Hp = 0, JobGroup = 30, Level = 40 },
+        };
+
+        var action = new QuestUserFindAction();
+
+        // Target death clears stale target
+        Assert.That(action.Poll(0, 1001, 0, Vector3.Zero, 150f, table, book, alive), Is.True);
+        Assert.That(action.Poll(0, 1001, 0, Vector3.Zero, 150f, table, book, deadTarget), Is.False);
+        Assert.That(action.TargetCharacterId, Is.EqualTo(0));
+        Assert.That(action.QuestId, Is.EqualTo(0));
+        Assert.That(action.Use(id => id == 2004), Is.Null);
+
+        // Local player death clears stale target
+        Assert.That(action.Poll(0, 1001, 0, Vector3.Zero, 150f, table, book, alive), Is.True);
+        Assert.That(action.Poll(0, 1001, 0, Vector3.Zero, 150f, table, book, alive, localPlayerDead: true), Is.False);
+        Assert.That(action.TargetCharacterId, Is.EqualTo(0));
+        Assert.That(action.QuestId, Is.EqualTo(0));
+        Assert.That(action.Use(id => id == 2004), Is.Null);
+    }
+
+    static string GameNetDir()
+    {
+        for (var dir = new DirectoryInfo(TestContext.CurrentContext.TestDirectory); dir != null; dir = dir.Parent)
+        {
+            string candidate = Path.Combine(dir.FullName, "game", "net");
+            if (Directory.Exists(candidate)) return candidate;
+        }
+        throw new DirectoryNotFoundException("Could not locate game/net directory");
+    }
+
+    [Test]
+    public void FieldLeaveAndSessionResetClearPolledTarget()
+    {
+        var table = MakeTable(@"<ms2>
+            <quest id=""70001"">
+                <basic chapterID=""1"" questType=""2"" standardLevel=""10"" />
+                <condition type=""user_find"" target=""dict:{jobId:30}"" value=""1"" />
+            </quest>
+        </ms2>");
+        var book = new QuestBook();
+        book.Apply(new QuestMessage.Start(70001, 0, false, new long[] { 0 }));
+        var candidates = new List<UserFindCandidate>
+        {
+            new() { CharacterId = 2004, Name = "TargetWiz", Position = new Vector3(50, 0, 0), Hp = 500, JobGroup = 30, Level = 40 },
+        };
+
+        var action = new QuestUserFindAction();
+        Assert.That(action.Poll(0, 1001, 0, Vector3.Zero, 150f, table, book, candidates), Is.True);
+        Assert.That(action.TargetCharacterId, Is.EqualTo(2004));
+        action.Clear();
+        Assert.That(action.TargetCharacterId, Is.EqualTo(0));
+        Assert.That(action.QuestId, Is.EqualTo(0));
+        Assert.That(action.Use(id => id == 2004), Is.Null);
+
+        // Verify LiveSession clears questUserFind on field leave, same-field teleport, own death, and session reset
+        string netDir = GameNetDir();
+        string liveSrc = File.ReadAllText(Path.Combine(netDir, "LiveSession.cs"));
+        string resetSrc = File.ReadAllText(Path.Combine(netDir, "LiveSession.SessionReset.cs"));
+        string interactSrc = File.ReadAllText(Path.Combine(netDir, "LiveSession.Interact.cs"));
+
+        Assert.That(resetSrc, Does.Contain("r.Register(nameof(questUserFind)"), "LiveSession.SessionReset.cs must register questUserFind");
+        Assert.That(resetSrc, Does.Contain("ClearQuestUserFind(clearSession: true)"), "session reset must clear userFindRange too");
+        Assert.That(liveSrc, Does.Contain("ClearQuestUserFind()"), "LiveSession.cs must clear questUserFind on field leave, teleport, and death");
+        Assert.That(interactSrc, Does.Contain("ClearQuestUserFind()"), "LiveSession.Interact.cs must clear questUserFind on field change and poll failure");
+    }
+
+    [Test]
+    public void CollectShownEquipIdsIncludesAllGearAndOutfit2Items()
+    {
+        // CQuest::CheckUserFind (questmanager_1.cpp:181-189) -> CEquipment::CollectShownItemsInLayer (equipment.cpp:866-876):
+        // transparency badges (GemHidden) and expired layer-2 outfits only add render tags (equipment.cpp:1395-1400) and
+        // never clear m_bShown[nLayer], so all gear and outfit-2 items remain matchable.
+        var gear = new List<EquipItem>
+        {
+            new() { Id = 11500001, Slot = EquipSlot.CL },
+            new() { Id = 11400002, Slot = EquipSlot.CP },
+        };
+        var outfit2 = new List<EquipItem>
+        {
+            new() { Id = 12000003, Slot = EquipSlot.CL },
+        };
+        var dst = new List<int> { 999999 };
+        QuestUserFindAction.CollectShownEquipIds(dst, gear, outfit2);
+        Assert.That(dst, Is.EqualTo(new[] { 11500001, 11400002, 12000003 }));
+
+        var table = MakeTable(@"<ms2>
+            <quest id=""70020"">
+                <basic chapterID=""1"" questType=""2"" standardLevel=""10"" />
+                <condition type=""user_find"" target=""dict:{equipItemIdsAnd:11500001 12000003}"" value=""1"" />
+            </quest>
+        </ms2>");
+        var book = new QuestBook();
+        book.Apply(new QuestMessage.Start(70020, 0, false, new long[] { 0 }));
+        var candidates = new List<UserFindCandidate>
+        {
+            new() { CharacterId = 3001, Name = "BadgeHidden", Position = new Vector3(40, 0, 0), Hp = 100, ShownEquipItemIds = dst },
+        };
+        var action = new QuestUserFindAction();
+        Assert.That(action.Poll(0, 1001, 0, Vector3.Zero, 150f, table, book, candidates), Is.True);
+        Assert.That(action.TargetCharacterId, Is.EqualTo(3001));
+
+        // Guard RemoteLayer.FillUserFindCandidates against re-introducing GemHidden / CodiShown filtering
+        string remoteSrc = File.ReadAllText(Path.Combine(GameNetDir(), "RemoteLayer.cs"));
+        int start = remoteSrc.IndexOf("public void FillUserFindCandidates(", StringComparison.Ordinal);
+        Assert.That(start, Is.GreaterThan(0));
+        int end = remoteSrc.IndexOf("outList.Add(", start, StringComparison.Ordinal);
+        string body = remoteSrc.Substring(start, end - start);
+        Assert.That(body, Does.Contain("CollectShownEquipIds"), "RemoteLayer.FillUserFindCandidates must use CollectShownEquipIds");
+        Assert.That(body, Does.Not.Contain("GemHidden"), "FillUserFindCandidates must not exclude GemHidden slots");
+        Assert.That(body, Does.Not.Contain("CodiShown"), "FillUserFindCandidates must not exclude !CodiShown outfit-2 items");
+    }
+
+    [Test]
     public void PollingAllocatesZeroBytesAfterWarmup()
     {
         var table = MakeTable(@"<ms2>
@@ -228,11 +405,64 @@ public class QuestUserFindActionTests
         for (int i = 0; i < 5; i++)
             Assert.That(action.Poll(0, 1001, 0, Vector3.Zero, 150f, table, state, candidates), Is.True);
 
+        _ = GC.GetAllocatedBytesForCurrentThread();
         long before = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < 100; i++)
             action.Poll(0, 1001, 0, Vector3.Zero, 150f, table, state, candidates);
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         Assert.That(allocated, Is.EqualTo(0L), $"Expected 0 B allocated across 100 polls, got {allocated} B");
+    }
+
+    [Test]
+    public void QuestBookPollingAllocatesZeroBytesAfterWarmup()
+    {
+        var table = MakeTable(@"<ms2>
+            <quest id=""70001"">
+                <basic chapterID=""1"" questType=""2"" standardLevel=""10"" />
+                <condition type=""user_find"" target=""dict:{jobId:30, level:20 60, equipItemIds:11500001}"" value=""1"" />
+            </quest>
+            <quest id=""70002"">
+                <basic chapterID=""1"" questType=""2"" standardLevel=""10"" />
+                <condition type=""npc"" code=""11000001"" value=""1"" />
+            </quest>
+        </ms2>");
+        var book = new QuestBook();
+        book.Apply(new QuestMessage.Start(70001, 0, false, new long[] { 0 }));
+        book.Apply(new QuestMessage.Start(70002, 0, false, new long[] { 0 }));
+        var emptyUserFindBook = new QuestBook();
+        emptyUserFindBook.Apply(new QuestMessage.Start(70002, 0, false, new long[] { 0 }));
+
+        var equips = new List<EquipItem> { new() { Id = 11500001, Slot = EquipSlot.CL } };
+        var outfit2 = new List<EquipItem> { new() { Id = 12000003, Slot = EquipSlot.CP } };
+        var equipScratch = new List<int>(4);
+        QuestUserFindAction.CollectShownEquipIds(equipScratch, equips, outfit2);
+
+        var candidates = new List<UserFindCandidate>
+        {
+            new() { CharacterId = 2004, Name = "TargetWiz", Position = new Vector3(100, 0, 0), Hp = 500, JobGroup = 30, Level = 40, ShownEquipItemIds = equipScratch },
+        };
+        var action = new QuestUserFindAction();
+
+        // Warm up dict cache, internal list capacity, and JIT
+        for (int i = 0; i < 10; i++)
+        {
+            QuestUserFindAction.CollectShownEquipIds(equipScratch, equips, outfit2);
+            Assert.That(QuestUserFindAction.HasActiveUserFindQuest(table, emptyUserFindBook), Is.False);
+            Assert.That(QuestUserFindAction.HasActiveUserFindQuest(table, book), Is.True);
+            Assert.That(action.Poll(0, 1001, 0, Vector3.Zero, 150f, table, book, candidates), Is.True);
+        }
+
+        _ = GC.GetAllocatedBytesForCurrentThread();
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 100; i++)
+        {
+            QuestUserFindAction.CollectShownEquipIds(equipScratch, equips, outfit2);
+            _ = QuestUserFindAction.HasActiveUserFindQuest(table, emptyUserFindBook);
+            if (QuestUserFindAction.HasActiveUserFindQuest(table, book))
+                action.Poll(0, 1001, 0, Vector3.Zero, 150f, table, book, candidates);
+        }
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.That(allocated, Is.EqualTo(0L), $"Expected 0 B allocated across 100 live QuestBook polls, got {allocated} B");
     }
 
     [Test]

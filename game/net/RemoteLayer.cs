@@ -387,26 +387,7 @@ public sealed partial class RemoteLayer : Node3D
             if (r.Root == null || !IsInstanceValid(r.Root) || r.Pc == null) continue;
             var posNode = r.Ridee is { Body: { } rb } && IsInstanceValid(rb) ? rb : r.Root;
             var g = posNode.GlobalPosition;
-            r.ShownEquipIds.Clear();
-            var hidden = r.GemHidden;
-            if (r.Equips != null)
-            {
-                for (int i = 0; i < r.Equips.Count; i++)
-                {
-                    var e = r.Equips[i];
-                    if (hidden is { Count: > 0 } && hidden.Contains(e.Slot)) continue;
-                    r.ShownEquipIds.Add(e.Id);
-                }
-            }
-            if (r.CodiShown && r.Outfit2 != null)
-            {
-                for (int i = 0; i < r.Outfit2.Count; i++)
-                {
-                    var e = r.Outfit2[i];
-                    if (hidden is { Count: > 0 } && hidden.Contains(e.Slot)) continue;
-                    r.ShownEquipIds.Add(e.Id);
-                }
-            }
+            Ms2.Ui.QuestUserFindAction.CollectShownEquipIds(r.ShownEquipIds, r.Equips, r.Outfit2);
             outList.Add(new Ms2.Ui.UserFindCandidate
             {
                 CharacterId = r.CharacterId,
