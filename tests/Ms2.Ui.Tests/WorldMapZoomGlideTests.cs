@@ -302,4 +302,124 @@ public partial class WorldMapTests
         Assert.That(idle, Is.Zero, "the idle pass after a glide allocates nothing");
         Assert.That(rt.Errors, Is.Empty);
     }
+
+    /// <summary>What the view the map is drawn in was told: the text hold (As3View.HoldScale / ReleaseScale).</summary>
+    sealed class HoldLog
+    {
+        public readonly List<AsDisplayObject> Held = new();
+        public int Holds, Releases;
+        public bool On => Held.Count > 0;
+        public void Wire(WorldMapController k)
+        {
+            k.ZoomHoldScale = o => { Holds++; Held.Add(o); };
+            k.ZoomReleaseScale = () => { Releases++; Held.Clear(); };
+        }
+    }
+
+    static (UiHost, WorldMapController, Runtime, Func<double, double>, HoldLog) LoadHeld(bool glide = true)
+    {
+        var log = new HoldLog();
+        var (h, c, rt) = Load(setup: k => { k.ZoomGlide = glide; log.Wire(k); });
+        double now = 1000;
+        c.Zoom.Clock = () => now;
+        return (h, c, rt, dt => now += dt, log);
+    }
+
+    /// <summary>A glide holds the map's text at its screen scale from its first frame to its end: the four layers are
+    /// held once when it starts, a notch mid-glide holds nothing more, the end releases once, and the next notch holds
+    /// again. An instant step (the option off) and the idle frames never hold.</summary>
+    [Test]
+    [GameData]
+    public void TheTextHoldRunsExactlyAsLongAsTheGlide()
+    {
+        var (h, c, rt, advance, log) = LoadHeld();
+        var z = c.Zoom;
+        for (int i = 0; i < 10; i++) { advance(1 / 60.0); c.Process(); }
+        Assert.That(log.Holds + log.Releases, Is.Zero, "idle: no hold");
+        z.StepBy(-1);
+        Assert.That(log.On, Is.True, "the glide's start holds");
+        Assert.That(log.Held, Is.EquivalentTo(ZoomLayers.Select(n => Layer(h, n))), "the four layers");
+        advance(0.03); c.Process();
+        z.StepBy(-1);
+        advance(0.03); c.Process();
+        Assert.That((log.Holds, log.Releases), Is.EqualTo((4, 0)), "a notch mid-glide keeps the one hold");
+        while (z.Gliding) { advance(1 / 60.0); c.Process(); }
+        Assert.That((log.On, log.Releases), Is.EqualTo((false, 1)), "the end releases once");
+        Assert.That(z.Scale, Is.EqualTo(WorldMapZoom.ScaleAt(WorldMapZoom.Steps - 2)), "released at the step's exact scale");
+        z.StepBy(1);
+        Assert.That((log.On, log.Holds), Is.EqualTo((true, 8)), "the next glide holds again");
+        advance(1); c.Process();
+        Assert.That((log.On, log.Releases), Is.EqualTo((false, 2)));
+
+        var (_, c2, _, advance2, log2) = LoadHeld(glide: false);
+        c2.Zoom.StepBy(-1); c2.Zoom.StepBy(-1); c2.Zoom.StepBy(1);
+        for (int i = 0; i < 10; i++) { advance2(1 / 60.0); c2.Process(); }
+        Assert.That(log2.Holds + log2.Releases, Is.Zero, "instant steps never hold");
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
+    /// <summary>Every way a glide ends releases the hold, once, before anything else can draw: its end (settle), a notch
+    /// back to the scale it is at (cancel), the option turned off, the close, the locate button, the movie's own zoom()
+    /// (resetSelect), and a drag across it (the glide goes on under the drag and releases at its end; a drag alone never
+    /// holds).</summary>
+    [TestCase("settle")]
+    [TestCase("cancel")]
+    [TestCase("option off")]
+    [TestCase("close")]
+    [TestCase("locate")]
+    [TestCase("movie zoom")]
+    [TestCase("drag")]
+    [GameData]
+    public void EveryWayAGlideEndsReleasesTheHold(string how)
+    {
+        var (h, c, rt, advance, log) = LoadHeld();
+        var z = c.Zoom;
+        var p = h.Player;
+        if (how == "drag")
+        {
+            z.StepTo(WorldMapZoom.Steps / 2, 649.5, 568.5);
+            advance(1); c.Process();
+            c.LocateMe();
+            log.Holds = log.Releases = 0;
+            var (tile, _) = TileAndCell(h, Tria);
+            var at = HitPoint(h, (AsDisplayObject)h.Get(tile, "m_hitarea"));
+            Assert.That(at, Is.Not.Null);
+            p.MouseMove(at.Value.X, at.Value.Y);
+            p.MouseButton(true); p.Tick();
+            p.MouseMove(at.Value.X + 30, at.Value.Y + 20); p.Tick();
+            Assert.That(z.Dragging, Is.True);
+            Assert.That(log.Holds, Is.Zero, "a drag alone does not hold");
+            z.StepBy(1);
+            Assert.That(log.On, Is.True);
+            advance(0.03); c.Process();
+            p.MouseMove(at.Value.X + 40, at.Value.Y + 25); p.Tick();
+            p.MouseButton(false); p.Tick();
+            Assert.That(z.Dragging, Is.False);
+            advance(1); c.Process();
+        }
+        else
+        {
+            z.StepBy(-1);
+            Assert.That(log.On, Is.True);
+            if (how != "cancel") { advance(0.03); c.Process(); Assert.That(z.Gliding, Is.True); }
+            switch (how)
+            {
+                case "settle": advance(1); c.Process(); break;
+                case "cancel": z.StepBy(1); break;
+                case "option off": c.ZoomGlide = false; break;
+                case "close": c.Close(); break;
+                case "locate": c.LocateMe(); break;
+                case "movie zoom": h.Invoke("resetSelect"); p.Tick(); advance(0.02); c.Process(); break;
+            }
+        }
+        Assert.That(z.Gliding, Is.False, how);
+        Assert.That((log.On, log.Releases), Is.EqualTo((false, 1)), how + ": released once");
+        if (how != "close")
+        {
+            for (int i = 0; i < 10; i++) { advance(1 / 60.0); c.Process(); }
+            Assert.That(log.Releases, Is.EqualTo(1), how + ": nothing after");
+            Assert.That(z.Scale, Is.EqualTo(WorldMapZoom.ScaleAt(z.Step)), how + ": on a step");
+        }
+        Assert.That(rt.Errors, Is.Empty);
+    }
 }

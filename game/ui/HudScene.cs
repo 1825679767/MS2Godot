@@ -3800,6 +3800,9 @@ public partial class HudScene : Node, IUiStageHost
                 Missions = fieldMissions,       // the quest tracker's, read when the HUD starts
                 MissionRewards = fieldMissionTable ??= WindowTables.Missions(assets.Packs),
                 ZoomGlide = Settings.WorldMapZoomGlide,
+                // a zoom glide's frames between two steps scale the map's labels by their transform; one layout at the end
+                ZoomHoldScale = o => worldMap?.View?.HoldScale(o),
+                ZoomReleaseScale = () => worldMap?.View?.ReleaseScale(),
             };
             WireTaxi(worldMapSide);
             WireWorldMapDungeons(worldMapSide);

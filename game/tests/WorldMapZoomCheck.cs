@@ -41,6 +41,9 @@ public partial class WorldMapZoomDriver : Node
     int glideFrames, glideMost, glideLeast = int.MaxValue, glides;
     double glideLast;
     int mC, mR, mL, mS;
+    // the instant sweep's label layouts: the glides lay their labels out no more often (the text hold)
+    int sweepLayouts;
+    long checkDiffs0;
     void MarkText() { mC = GlyphShadow.Created; mR = GlyphShadow.UpdateRedraws; mL = TextNode.RescaleLayouts; mS = TextNode.ShapedBuilds; }
     void PrintText(string what) => GD.Print($"world map zoom: {what} text churn: shadowCreated={GlyphShadow.Created - mC} shadowRedraws={GlyphShadow.UpdateRedraws - mR} labelLayouts={TextNode.RescaleLayouts - mL} shaped={TextNode.ShapedBuilds - mS}");
     double openX, openY;
@@ -79,6 +82,32 @@ public partial class WorldMapZoomDriver : Node
     }
 
     WorldMapZoomView Zoom => map.Zoom;
+    As3View View => (Get(hud, "worldMap") as MovieDialog)?.View;
+
+    // a glide's frame holds the map's text at its scale (As3View.HoldScale); no other view of the HUD is held
+    void CheckHeld(string when)
+    {
+        if (View is not { ScaleHeld: true }) bad.Add($"{when}: the text hold is off");
+        CheckOthersFree(when);
+    }
+
+    // after a glide's end the hold is released and the end frame's sync walked the held layers once: a full check sync
+    // (As3View.Check, the view's Checks) finds nothing the marked one left at a glide frame's scale
+    void CheckReleased(string when)
+    {
+        if (View is not { } v) { bad.Add($"{when}: no world map view"); return; }
+        if (v.ScaleHeld || v.ScaleDeferred != 0) bad.Add($"{when}: the text hold is still on ({v.ScaleDeferred} deferred)");
+        if (As3View.CheckDiffs != checkDiffs0) bad.Add($"{when}: the full check sync found {As3View.CheckDiffs - checkDiffs0} changes left by the hold");
+        checkDiffs0 = As3View.CheckDiffs;
+        CheckOthersFree(when);
+    }
+
+    void CheckOthersFree(string when)
+    {
+        var own = View;
+        foreach (var n in hud.FindChildren("*", nameof(As3View), true, false))
+            if (n is As3View o && o != own && (o.ScaleHeld || o.ScaleDeferred != 0)) { bad.Add($"{when}: another view ({o.Name}) is held"); return; }
+    }
     Ms2.Ui.UiHost Host => map.Host;
 
     // the layers on the zoom's scale and offset, the offset inside the scale's bounds
@@ -278,6 +307,10 @@ public partial class WorldMapZoomDriver : Node
                 }
                 if (step < 2 * WorldMapZoom.Steps) return;
                 if (Zoom.Step != WorldMapZoom.Steps) bad.Add($"back in to step {Zoom.Step}");
+                stage = 19;
+                return;
+            case 19:
+                // a frame later: the last step's sync is in the counts, as each glide's end sync is in the glides' counts
                 {
                     int shadowNew = GlyphShadow.Created - zoomShadowCreated0;
                     int shadowRedraws = GlyphShadow.UpdateRedraws - zoomShadowRedraws0;
@@ -292,8 +325,12 @@ public partial class WorldMapZoomDriver : Node
                     // On the return sweep every single-paragraph tile hits SharedText (bit-identical width & line spacing);
                     // only multi-line (\n) tile names re-shape at the ~2 ramp crossings (~147 vs ~785 before the fix).
                     if (shapedIn > 200) bad.Add($"return zoom sweep ran TextServer shaping {shapedIn} times instead of hitting SharedText");
+                    sweepLayouts = labelLayouts;
                 }
                 map.ZoomGlide = true;
+                // the glide stages check after each sync that nothing was left out (the hold's frames skip the check)
+                View.Checks = true;
+                checkDiffs0 = As3View.CheckDiffs;
                 MarkText();
                 step = 0; wait = 0; stage = 20;
                 return;
@@ -302,17 +339,20 @@ public partial class WorldMapZoomDriver : Node
                 if (Zoom.Gliding)
                 {
                     glideFrames++;
+                    CheckHeld($"glide {step} frame {glideFrames}");
                     CheckGlide($"glide {step} frame {glideFrames}", WorldMapZoom.ScaleAt(step <= WorldMapZoom.Steps ? WorldMapZoom.Steps - step + 1 : step - WorldMapZoom.Steps - 1),
                                WorldMapZoom.ScaleAt(Zoom.Step));
                     if (glideFrames > 2000) { Finish(false, $"glide {step} did not end"); return; }
                     return;
                 }
-                if (step > 0) { CheckView($"glide {step} end"); EndGlide(); }
+                if (step > 0) { CheckView($"glide {step} end"); CheckReleased($"glide {step} end"); EndGlide(); }
                 if (step == 2 * WorldMapZoom.Steps)
                 {
                     if (Zoom.Step != WorldMapZoom.Steps) bad.Add($"glided back in to step {Zoom.Step}");
                     GD.Print($"world map zoom: {glides} glides, {glideLeast}..{glideMost} frames each");
                     PrintText("20 single glides");
+                    // each glide's end lays its labels out once at the step's scale, as an instant step does
+                    if (TextNode.RescaleLayouts - mL > sweepLayouts) bad.Add($"20 glides laid labels out {TextNode.RescaleLayouts - mL} times, the instant sweep {sweepLayouts}");
                     MarkText();
                     step = 0; wait = 0; glideLast = Zoom.Scale; stage = 21;
                     return;
@@ -338,14 +378,18 @@ public partial class WorldMapZoomDriver : Node
                 {
                     // between notches the glide runs one way: out while the notches go out, then in
                     double from = glideLast, to = WorldMapZoom.ScaleAt(Zoom.Step);
+                    CheckHeld($"wheel notch {step} frame {wait}");
                     CheckGlide($"wheel notch {step} frame {wait}", from, to);
                     if (wait > 4000) { Finish(false, "the fast wheel's glide did not end"); return; }
                     return;
                 }
                 if (step < notches) return;
                 CheckView("fast wheel end");
+                CheckReleased("fast wheel end");
+                View.Checks = As3View.SyncCheck;
                 if (Zoom.Step != WorldMapZoom.Steps) bad.Add($"fast wheel ended at step {Zoom.Step}");
                 PrintText("fast wheel");
+                if (TextNode.RescaleLayouts - mL > sweepLayouts) bad.Add($"the fast wheel laid labels out {TextNode.RescaleLayouts - mL} times, the instant sweep {sweepLayouts}");
                 GD.Print($"world map zoom: fast wheel {notches} notches in {wait} frames, ended at step {Zoom.Step} scale {Zoom.Scale}");
                 map.ZoomGlide = false;
                 Zoom.StepTo(WorldMapZoom.Steps / 2, 900, 600);

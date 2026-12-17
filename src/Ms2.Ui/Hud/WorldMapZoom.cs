@@ -196,6 +196,28 @@ public sealed class WorldMapZoomView
     /// <summary>Whether a step is gliding now.</summary>
     public bool Gliding => gliding;
 
+    /// <summary>
+    /// The view the map is drawn in holds the text under a layer at its screen scale (As3View.HoldScale): called for each
+    /// layer when a glide starts, so the frames between two steps scale the labels by their transform only. Null: no hold.
+    /// </summary>
+    public Action<AsDisplayObject> HoldScale { get; set; }
+    /// <summary>Ends the hold (As3View.ReleaseScale): called whenever a glide ends, by its end, Settle (locate, the option off,
+    /// the controller), the movie's own zoom()/zoomout(), a notch back to the scale it is at, or the close (Detach). The text is
+    /// laid out once, at the scale the layers end at.</summary>
+    public Action ReleaseScale { get; set; }
+
+    /// <summary>Starts or ends a glide; the only writer of <see cref="gliding"/>, so the hold always ends with it.</summary>
+    void SetGliding(bool on)
+    {
+        if (gliding == on) return;
+        gliding = on;
+        if (on)
+        {
+            if (HoldScale is { } hold) for (int i = 0; i < layerCount; i++) hold(layers[i]);
+        }
+        else ReleaseScale?.Invoke();
+    }
+
     // the glide: to glideStep, scale g0 to g1 from time gt0; the map point (gux, guy) (layer units from the offset, at
     // the scale) stays on the dialog point (gax, gay); the map size and whether it pans, read at the glide's start
     bool gliding;
@@ -256,7 +278,7 @@ public sealed class WorldMapZoomView
             icons.removeEventListener("mouseWheel", wheel);
             icons.removeEventListener("mouseDown", down);
         }
-        gliding = false;
+        SetGliding(false);
         Array.Clear(layers);
         layerCount = 0;
         hasZoomFlag = false;
@@ -310,7 +332,7 @@ public sealed class WorldMapZoomView
         if (to == s)
         {
             // back to the scale it is at: that is the step now
-            gliding = false;
+            SetGliding(false);
             Apply(s, X, Y, true);
             return;
         }
@@ -321,7 +343,7 @@ public sealed class WorldMapZoomView
             // the frames between are below scale 1: zoom() (resetSelect) restores the open view from them, as from a step
             if (hasZoomFlag) host.RT.SetProperty(entity, zoomFlag, Rt.Box(false));
         }
-        gliding = true;
+        SetGliding(true);
         glideStep = step;
         g0 = s; g1 = to;
         gax = ax; gay = ay;
@@ -343,7 +365,7 @@ public sealed class WorldMapZoomView
             y = WorldMapZoom.Clamp(gay - guy * s, gh, WorldMapZoom.StartY, s);
         }
         if (e < 1) { Apply(s, x, y, false); return; }
-        gliding = false;
+        SetGliding(false);
         Apply(s, x, y, true);
         // a drag goes on from the step's view
         if (dragFrom != null) { dragX = x; dragY = y; dragMouseX = dragFrom.mouseX; dragMouseY = dragFrom.mouseY; }
@@ -353,7 +375,7 @@ public sealed class WorldMapZoomView
     public void Settle()
     {
         if (gliding && layerCount > 0) Advance(true);
-        gliding = false;
+        SetGliding(false);
     }
 
     /// <summary>
@@ -551,7 +573,7 @@ public sealed class WorldMapZoomView
         {
             if (s == setScale) { Advance(false); return; }
             // the movie's own zoom() or zoomout() ran: its scale stands
-            gliding = false;
+            SetGliding(false);
         }
         if (s == setScale && x == setX && y == setY) return;
         // the movie's own zoom()/zoomout() also ran its updateIconTiles: the tiles' flag is its now

@@ -173,7 +173,7 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
         ReadQuestDisplayOptions();      // vfunc_54: the display setting block
         // GitHub issue #177: the wheel steps through many scales and drags at each; a button shows the player's field.
         // Each open is a new movie (host, runtime, entity): the view is made for it.
-        zoom = new WorldMapZoomView(Host) { Glide = zoomGlide };
+        zoom = new WorldMapZoomView(Host) { Glide = zoomGlide, HoldScale = ZoomHoldScale, ReleaseScale = ZoomReleaseScale };
         zoom.Attach();
         field = GetFieldToShow();
         AddLocateButton();
@@ -1748,6 +1748,12 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
         set { zoomGlide = value; if (zoom != null) zoom.Glide = value; }
     }
     bool zoomGlide;
+
+    /// <summary>The view the map is drawn in: holds the text under a layer at its screen scale while a zoom step glides, and
+    /// ends the hold (see <see cref="WorldMapZoomView.HoldScale"/>). Read at each open.</summary>
+    public Action<AsDisplayObject> ZoomHoldScale { get; set; }
+    /// <summary>Ends <see cref="ZoomHoldScale"/>'s hold (see <see cref="WorldMapZoomView.ReleaseScale"/>).</summary>
+    public Action ZoomReleaseScale { get; set; }
 
     /// <summary>
     /// The tile the locate button shows: the one the open state focuses (GetCurrentTile without a search), the field the
