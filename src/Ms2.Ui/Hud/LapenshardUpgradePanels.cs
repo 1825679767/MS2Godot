@@ -12,7 +12,7 @@ namespace Ms2.Ui.Hud;
 /// LapenshardIngredientItemSlotBagPanel (the fodder of the source's group, bag "LapenshardIngredientItemSlotBag") and
 /// LapenshardUpgradeSlotPanel (the body frames, the source, result and ingredient slots, the success rate and the result).
 /// <para>STILL-OPEN: the names' auto size mode 2 (SetTextHTMLW); the debug key's OnFillIngredientDebug and m_fillIngredientDebug; the money icon's feature variant
-/// (FUN_14036d6d0); BindToCharacter of a worn lapenshard whose transfer type is 2 (FUN_140c60920); the item sounds on select;
+/// (FUN_14036d6d0); the item sounds on select;
 /// FUN_1422dd1d0 and vfunc_24(true) of the tile lists; the equip page's drag is not wired here.</para>
 /// </summary>
 public sealed partial class LapenshardUpgradeTabPage
@@ -89,7 +89,8 @@ public sealed partial class LapenshardUpgradeTabPage
                 if (w == null) continue;
                 w.IsEquipped = true;                  // InitWithCount(id, grade, 0, 1) through the worn list
                 // STILL-OPEN: the client lists the worn map (FUN_14152f960, mypc.cpp:4276) in hash order; here slot order
-                all.Add(w);                           // STILL-OPEN: BindToCharacter for transfer type 2
+                if (w.Data.TransferType == 2) w.MadeBinding = Owner.Me();   // FUN_140c60920: BindToCharacter(MyPC FUN_141656a80, vfunc_77)
+                all.Add(w);
             }
         }
         foreach (var it in all)

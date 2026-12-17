@@ -582,6 +582,23 @@ public partial class MyInfoTests
 
     [Test]
     [GameData]
+    public void AMadeItemBoundToTheCharacterShowsItsBinding()
+    {
+        // CItem::BindToCharacter on a made item (the lapenshard source bag's worn copies, FUN_140c60920) gives its transfer
+        // block the binding, so the trade lines name the character instead of the bind-on-get line
+        var m = NewModel();
+        var made = Item.Create(m.Tables.Items, 12200398, 1);
+        var tip = new ItemTooltip(m, 0x200) { Owner = (2, "Solo") };
+        Assert.That(tip.Fill(made), Is.True);
+        Assert.That((string)tip.Data["notExchange"], Does.Not.Contain("Bound to Solo"));
+        made.MadeBinding = (2, "Solo");
+        tip = new ItemTooltip(m, 0x200) { Owner = (2, "Solo") };
+        Assert.That(tip.Fill(made), Is.True);
+        Assert.That((string)tip.Data["notExchange"], Does.Contain("Bound to Solo"));
+    }
+
+    [Test]
+    [GameData]
     public void TradeLinesAreTheClientsForABoundOutfit()
     {
         // the Green Hood Uniform of outfits_hover_equipped_top.png: bound to Solo, transfer type 2, no shopSell, no

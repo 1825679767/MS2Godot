@@ -57,7 +57,7 @@ public class LapenshardUpgradePanelTests
         return it;
     }
 
-    static Rig Load(Func<GameTables, IEnumerable<Item>> inventory, Func<GameTables, (int, int)[]> worn = null)
+    static Rig Load(Func<GameTables, IEnumerable<Item>> inventory, Func<GameTables, (int, int)[]> worn = null, (long, string)? me = null)
     {
         var tables = GameTables.Shared(Packs(), "en");
         var model = new UiModel(tables) { FeatureEnabledByName = f => LobbyFeatures.IsEnabled(Packs(), f), HasLocalPlayer = true };
@@ -69,6 +69,7 @@ public class LapenshardUpgradePanelTests
             Text = k => k, Send = p => { r.Sent.Add(p); return true; }, ShowBox = _ => { },
             InventoryItems = cat => cat == 0xd ? r.Bag : Array.Empty<Item>(),
         };
+        if (me is { } who) c.Me = () => who;
         c.AddTab(new LapenshardEquipTabPage());
         r.Page = new LapenshardUpgradeTabPage { CountItems = (_, _) => 1000, CountByTag = _ => 1000 };
         c.AddTab(r.Page);
@@ -96,6 +97,27 @@ public class LapenshardUpgradePanelTests
         Assert.That(r.Page.GetBagSlotBindings(LapenshardUpgradeTabPage.SourceBag).Count(), Is.EqualTo(ids.Count));
         Assert.That(r.Page.GetBinding(LapenshardUpgradeTabPage.SourceBag + ".0"), Is.Not.Null);
         Assert.That(r.Page.GetBinding(LapenshardUpgradeTabPage.SourceBag + "." + ids.Count), Is.Null);
+    }
+
+    [Test]
+    [GameData]
+    public void AWornLapenshardOfTransferType2IsBoundToTheCharacter()
+    {
+        // FUN_140c60920: a worn lapenshard built for the source bag is bound to the local character (BindToCharacter with
+        // MyPC FUN_141656a80 and vfunc_77) when its transfer type is 2; others stay unbound
+        var t0 = GameTables.Shared(Packs(), "en");
+        int bound = 0, free = 0;
+        foreach (var id in t0.Lapenshards.ItemIds().OrderBy(i => i))
+        {
+            if (!t0.Lapenshards.HasUpgrade(id) || t0.Items.Get(id) is not { IsLapenshard: true } d) continue;
+            if (d.TransferType == 2) { if (bound == 0) bound = id; }
+            else if (free == 0 && t0.Lapenshards.Group(id) != t0.Lapenshards.Group(bound)) free = id;
+        }
+        if (bound == 0) Assert.Ignore("no upgradable lapenshard of transfer type 2");
+        var r = Load(_ => Array.Empty<Item>(), _ => free == 0 ? new[] { (1, bound) } : new[] { (1, bound), (2, free) }, (77, "Me"));
+        var worn = r.Page.SourceItems.Where(i => i.IsEquipped).ToList();
+        Assert.That(worn.Single(i => i.ItemId == bound).MadeBinding, Is.EqualTo(((long)77, "Me")));
+        if (free != 0 && worn.FirstOrDefault(i => i.ItemId == free) is { } other) Assert.That(other.MadeBinding, Is.Null);
     }
 
     [Test]

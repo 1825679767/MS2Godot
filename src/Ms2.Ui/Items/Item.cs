@@ -24,6 +24,10 @@ public sealed class Item
     /// <summary>CItem::SetTransferCount on a made item (item.cpp:1512, CItemTransfer::SetCount): the trade count its transfer block shows
     /// instead of InitFromItem's; null leaves InitFromItem's. An item with a record keeps the count in its record.</summary>
     public uint? MadeTransferCount;
+    /// <summary>CItem::BindToCharacter on a made item (item.cpp:2203, CItemTransfer::SetBinding itemsocketsystemutil.cpp:2830):
+    /// the character its transfer block is bound to; null leaves InitFromItem's unbound block. An item with a record keeps the
+    /// binding in its record.</summary>
+    public (long Id, string Name)? MadeBinding;
     /// <summary>The 3rd argument of CItem::FUN_14052b130 (item.cpp:2607) forwarded as nSeed to CItemStatus::GenerateOptions
     /// (itemsocketsystemutil.cpp:2031); 0 for client UI previews.</summary>
     public int MadeSeed;

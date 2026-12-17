@@ -4315,6 +4315,7 @@ public partial class HudScene : Node, IUiStageHost
         if (live != null)
         {
             c.InventoryItems = cat => LapenshardBagItems(live, cat);
+            c.Me = () => (live.CharacterId, live.Me.User?.Name ?? "");
             var use = new Ms2.Ui.Hud.PcItemUse.Pc { ServerTime = () => live.ServerTime };
             c.CanUseItem = Ms2.Ui.Hud.LapenshardSystemController.CanUseFrom(hudModel.Tables.Items, () =>
             {
