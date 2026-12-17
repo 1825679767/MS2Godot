@@ -90,6 +90,36 @@ public class QuizEventPacketTests
         Assert.That(r.Available, Is.EqualTo(0));
     }
 
+    /// <summary>The bodies FUN_140dff600 reads per sub type (unit_140dfef30_ugcoxevent.cpp:243-530), written as the server writes
+    /// them; the known ones end the packet, a byte more is a layout error, an unknown sub type is left unread.</summary>
+    static readonly (byte Sub, System.Action<ByteWriter> Body)[] UgcOxBodies =
+    {
+        (0, w => { w.WriteByte(2); w.WriteInt(100); w.WriteInt(500); }),
+        (1, w => { w.WriteByte(0); w.WriteInt(2); w.WriteInt(1000); w.WriteInt(5); w.WriteInt(2000); }),
+        (2, w => { w.WriteUnicodeString("host"); w.WriteLong(500); w.WriteInt(30); w.WriteInt(40); }),
+        (4, w => { w.WriteLong(500); w.WriteInt(1); w.WriteInt(30000); w.WriteInt(5); w.WriteInt(60000); }),
+        (5, w => { w.WriteInt(2000083); w.WriteInt(7); w.WriteLong(99); w.WriteUnicodeString("host"); w.WriteLong(500); w.WriteInt(30); w.WriteInt(40); }),
+        (0xc, w => { w.WriteByte(1); w.WriteByte(2); }),
+        (0xd, w => { w.WriteLong(55); w.WriteByte(10); w.WriteByte(1); w.WriteLong(1000); w.WriteLong(250); }),
+        (0xe, w => { w.WriteLong(55); w.WriteByte(11); w.WriteByte(2); w.WriteLong(1000); w.WriteLong(250); }),
+        (0xf, w => { w.WriteLong(55); w.WriteByte(0); w.WriteByte(3); w.WriteLong(1000); w.WriteLong(250); }),
+    };
+
+    [Test]
+    public void EveryKnownSubTypeEndsThePacket()
+    {
+        foreach (var (sub, body) in UgcOxBodies)
+        {
+            var r = R(w => { w.WriteByte(10); w.WriteByte(sub); body(w); });
+            Assert.That(HomeActionMessage.Read(r), Is.Not.InstanceOf<HomeActionOther>(), $"sub {sub}");
+            Assert.That(r.Available, Is.EqualTo(0), $"sub {sub}");
+            Assert.That(() => HomeActionMessage.Read(R(w => { w.WriteByte(10); w.WriteByte(sub); body(w); w.WriteByte(0); })),
+                Throws.Exception, $"sub {sub} with a byte more");
+        }
+        var other = R(w => { w.WriteByte(10); w.WriteByte(3); w.WriteInt(1); });
+        Assert.That(HomeActionMessage.Read(other), Is.EqualTo(new HomeActionOther(10, 3)));
+    }
+
     [Test]
     public void SubTwelveReadsTheHostState()
     {

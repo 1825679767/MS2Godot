@@ -140,4 +140,49 @@ public sealed class UgcOxHostCommands
         (showBox ?? MessageBoxQueue.Show)(box);
         return box;
     }
+
+    /// <summary>
+    /// HomeAction 10 sub 5, <c>FUN_140e00690</c> (<c>unit_140dfef30_ugcoxevent.cpp:501-530</c>): the event's own host moves to
+    /// the event map at once (RequestMoveField mode 0, map and portal) and gets no box; anyone else gets a type-<c>0x27</c>
+    /// preset-1 box with the rules (<c>FUN_140e011c0</c>) under the <c>s_ugcox_move_eventmap_confirm</c> title, the map, the
+    /// portal and the fee as args 0-2. Its OK (<c>FUN_140dff700</c>, <c>:273-295</c>) shows <c>s_ugcox_enter_fail_entry_fee_lack</c>
+    /// when the mesos are below the fee, else moves; without a local player nothing happens.
+    /// </summary>
+    public static MessageBoxData OnMove(
+        UgcOxMove m,
+        long ownAccountId,
+        Func<string, string> commonByKey,
+        Func<bool> hasLocalPlayer,
+        Func<long> mesos,
+        Action<string> showNotice,
+        Action<int, int> sendMoveFieldMode0,
+        Action<MessageBoxData> showBox = null)
+    {
+        if (m.HostAccount == ownAccountId)
+        {
+            if (hasLocalPlayer == null || hasLocalPlayer()) sendMoveFieldMode0?.Invoke(m.MapId, m.PortalId);
+            return null;
+        }
+        string body = UgcOxTexts.Rules(commonByKey?.Invoke(UgcOxTexts.RuleKey), m.Rules);
+        var box = MessageBoxQueue.CreateWithCallback(body, 0x27, (result, data) =>
+        {
+            if (hasLocalPlayer != null && !hasLocalPlayer()) return true;
+            if (result != 0) return true;
+            long fee = data.ArgLong(2, 0);
+            if ((mesos?.Invoke() ?? 0) < fee)
+            {
+                showNotice?.Invoke(commonByKey?.Invoke(UgcOxTexts.EntryFeeLackKey) ?? "");
+                return true;
+            }
+            sendMoveFieldMode0?.Invoke(data.ArgInt(0, 0), data.ArgInt(1, 0));
+            return true;
+        });
+        box.SetButtonPreset(1);
+        box.Title = commonByKey?.Invoke(UgcOxTexts.MoveConfirmKey) ?? "";
+        box.Append((uint)m.MapId);
+        box.Append((uint)m.PortalId);
+        box.Append(m.Rules.Fee);
+        (showBox ?? MessageBoxQueue.Show)(box);
+        return box;
+    }
 }

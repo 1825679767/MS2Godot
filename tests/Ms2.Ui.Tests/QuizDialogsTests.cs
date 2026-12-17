@@ -472,4 +472,59 @@ public class QuizDialogsTests
         Assert.That(moved, Is.EqualTo(new[] { 987654321L }));
         Assert.That(rt.Errors, Is.Empty);
     }
+
+    /// <summary>HomeAction 10 sub 5 (FUN_140e00690, unit_140dfef30_ugcoxevent.cpp:501-530; FUN_140dff700 :273-295) on the
+    /// data set's texts: the host moves at once, anyone else confirms, and the OK checks the mesos against the fee.</summary>
+    [Test, GameData]
+    public void TheMoveToAnEventMovesTheHostAndAsksTheOthersForTheFee()
+    {
+        Setup();
+        var rules = new UgcOxRules("QuizHost", 5000L, 30, 70);
+        var m = new UgcOxMove(62000001, 7, 987654321L, rules);
+        var moved = new List<(int Map, int Portal)>();
+        var notices = new List<string>();
+        var boxes = new List<MessageBoxData>();
+        long mesos = 4999;
+        bool player = true;
+        MessageBoxData Move(long own) => UgcOxHostCommands.OnMove(m, own, tables.Common, () => player, () => mesos,
+            notices.Add, (map, portal) => moved.Add((map, portal)), boxes.Add);
+
+        // the host: RequestMoveField mode 0 to the event's map and portal, no box
+        Assert.That(Move(987654321L), Is.Null);
+        Assert.That(moved, Is.EqualTo(new[] { (62000001, 7) }));
+        Assert.That(boxes, Is.Empty);
+        moved.Clear();
+
+        // anyone else: a 0x27 preset 1 box, the rules under the move title, map / portal / fee as args 0-2
+        var box = Move(1L);
+        Assert.That(boxes, Is.EqualTo(new[] { box }));
+        Assert.That(moved, Is.Empty);
+        Assert.That((box.Type, box.ArgInt(0, 0), box.ArgInt(1, 0), box.ArgLong(2, 0)), Is.EqualTo((0x27, 62000001, 7, 5000L)));
+        Assert.That(tables.Common(UgcOxTexts.MoveConfirmKey), Is.Not.Empty, "the title text is in the data set");
+        Assert.That(box.Title, Is.EqualTo(tables.Common(UgcOxTexts.MoveConfirmKey)));
+        Assert.That(box.Msg, Is.EqualTo(UgcOxTexts.Rules(tables.Common(UgcOxTexts.RuleKey), rules)));
+
+        // cancel: nothing
+        box.Callback(1, box);
+        Assert.That((moved.Count, notices.Count), Is.EqualTo((0, 0)));
+
+        // OK below the fee: the fee lack notice, no move
+        box.Callback(0, box);
+        Assert.That(tables.Common(UgcOxTexts.EntryFeeLackKey), Is.Not.Empty, "the notice text is in the data set");
+        Assert.That(notices, Is.EqualTo(new[] { tables.Common(UgcOxTexts.EntryFeeLackKey) }));
+        Assert.That(moved, Is.Empty);
+
+        // OK with the fee: the move
+        mesos = 5000;
+        box.Callback(0, box);
+        Assert.That(moved, Is.EqualTo(new[] { (62000001, 7) }));
+        Assert.That(notices, Has.Count.EqualTo(1));
+
+        // no local player: the OK does nothing, the host does not move
+        player = false;
+        moved.Clear();
+        box.Callback(0, box);
+        Assert.That(Move(987654321L), Is.Null);
+        Assert.That(moved, Is.Empty);
+    }
 }
