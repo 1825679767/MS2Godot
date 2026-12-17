@@ -235,9 +235,24 @@ public sealed class GameMenuController : UiController
         Host.Invoke("initPetInfo", up, a, auto);
     }
 
-    /// <summary>FUN_141939ec0 @0x141939ec0 (uigamemenudialog.cpp:1543-1555): the menu shows (vfunc_3) unless the own
-    /// mount's hidePCInfo is set; RefreshMenu and the riding status event (vfunc_oa0_20, :1127-1130) run it.</summary>
-    void RideVisibility() => Host.SetVisible(Host.Entity, RidingUi.PcInfoShown(Pc.Riding ? Pc.Ridee : null));
+    /// <summary>FUN_141939ec0 @0x141939ec0 (uigamemenudialog.cpp:1543-1555): the menu shows (vfunc_3) unless hidden by
+    /// CUIService bTab2 (PlotMode == 2, uiservice.cpp:737-738) or the own mount's hidePCInfo is set; RefreshMenu and the
+    /// riding status event (vfunc_oa0_20, :1127-1130) run it.</summary>
+    bool tab2Hidden;
+    public bool Tab2Hidden => tab2Hidden;
+
+    /// <summary>Hides or restores the menu for CUIService::FUN_141ad9e50 bTab2 (PlotMode == 2, uiservice.cpp:737-738).</summary>
+    public void SetTab2Hidden(bool hidden)
+    {
+        tab2Hidden = hidden;
+        RideVisibility();
+    }
+
+    void RideVisibility()
+    {
+        if (Host?.Entity != null)
+            Host.SetVisible(Host.Entity, !tab2Hidden && RidingUi.PcInfoShown(Pc.Riding ? Pc.Ridee : null));
+    }
 
     public override void OnStatus(StatusEvent e)
     {

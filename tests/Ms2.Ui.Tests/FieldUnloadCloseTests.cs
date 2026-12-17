@@ -144,3 +144,76 @@ public class FieldUnloadCloseTests
         Assert.That(condDlg.IsClosed, Is.True);
     }
 }
+
+/// <summary>
+/// CUIService::FUN_141ad9e50 bTab2 (CubeMapInformationService::FUN_1410c3600(2) == 1, uiservice.cpp:728,737-740,778-779):
+/// entering a PlotMode == 2 field hides GameMenu (0x4e28), MainPlayerInfo (0x4e5f), and HighlightGameMenu (0x4f75), and
+/// returning to PlotMode != 2 restores them without CloseClosable permanently destroying those persistent HUD controllers.
+/// </summary>
+[DataFixture]
+public class FieldTab2VisibilityTests
+{
+    [Test, GameData]
+    public void EnteringAndLeavingPlotMode2HidesAndRestoresBaseHudDialogs()
+    {
+        var packs = TestData.Packs(DataSets.Dir());
+        var src = TestData.Movies(packs);
+        var tables = GameTables.Shared(packs, "en");
+        var model = new UiModel(tables) { HasLocalPlayer = true };
+        model.Features.Add(HighlightGameMenuController.Feature);
+
+        var menu = new GameMenuController { Table = GameMenuTable.Load(packs, model.IsFeatureEnabled) };
+        var info = new MainPlayerInfoController();
+        var highlight = new HighlightGameMenuController { Level = () => 50, StatPointsLeft = () => 1 };
+
+        UiHost Open(UiController c)
+        {
+            var (rt, player) = src.Open(c.Movie, x => x.Budget = 40_000_000);
+            player.StageW = 1280; player.StageH = 720;
+            var h = new UiHost(player, c, model);
+            Assert.That(h.Load(), Is.True, $"{c.Movie}: " + string.Join("; ", rt.Errors));
+            return h;
+        }
+
+        var hMenu = Open(menu);
+        var hInfo = Open(info);
+        var hHigh = Open(highlight);
+        try
+        {
+            Assert.That(menu.EntityShown, Is.True);
+            Assert.That(info.EntityShown, Is.True);
+            Assert.That(highlight.EntityShown, Is.True);
+
+            // Field unload keeps persistent HUD controllers alive (Tab2 is applied on the new field, not destructively at unload)
+            var unloadCtx = new FieldEnterReopenContext(Tab2: false, HighlightGameMenuFeature: true);
+            Assert.That(DialogGates.CloseClosable(new UiController[] { menu, info, highlight }, in unloadCtx), Is.EqualTo(0));
+            Assert.That(menu.IsClosed || info.IsClosed || highlight.IsClosed, Is.False);
+
+            // Entering PlotMode == 2 (OnLoadUgcMap): hides all three; riding updates must not un-hide GameMenu
+            DialogGates.ApplyTab2(true, menu, info, highlight);
+            Assert.That(menu.EntityShown, Is.False, "GameMenu hidden in PlotMode == 2");
+            Assert.That(info.EntityShown, Is.False, "MainPlayerInfo hidden in PlotMode == 2");
+            Assert.That(info.HideMask & MainPlayerInfoController.Tab2HideReason, Is.Not.Zero);
+            Assert.That(highlight.EntityShown, Is.False, "HighlightGameMenu hidden in PlotMode == 2");
+            Assert.That(highlight.IsActive, Is.False, "hidden HighlightGameMenu reports inactive for alignment");
+            menu.OnStatus(StatusEvent.Riding);
+            Assert.That(menu.EntityShown, Is.False, "RideVisibility must keep GameMenu hidden during PlotMode == 2");
+
+            // Returning from PlotMode == 2 to PlotMode == 0: restores all three while preserving independent hide reasons
+            info.SetHideReason(MainPlayerInfoController.ArcadeHideReason, false);
+            DialogGates.ApplyTab2(false, menu, info, highlight);
+            Assert.That(menu.EntityShown, Is.True, "GameMenu restored when leaving PlotMode == 2");
+            Assert.That(highlight.EntityShown, Is.True, "HighlightGameMenu restored when leaving PlotMode == 2");
+            Assert.That(info.HideMask & MainPlayerInfoController.Tab2HideReason, Is.Zero, "Tab2HideReason cleared");
+            Assert.That(info.EntityShown, Is.False, "independent ArcadeHideReason still holds");
+            info.SetHideReason(MainPlayerInfoController.ArcadeHideReason, true);
+            Assert.That(info.EntityShown, Is.True, "MainPlayerInfo restored once no hide reasons remain");
+        }
+        finally
+        {
+            hHigh.Unload();
+            hInfo.Unload();
+            hMenu.Unload();
+        }
+    }
+}

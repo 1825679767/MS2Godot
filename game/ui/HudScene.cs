@@ -2595,15 +2595,25 @@ public partial class HudScene : Node, IUiStageHost
 
     FieldEnterReopenContext CurrentFieldEnterReopenContext()
     {
-        var live = Ms2Godot.Net.LiveSession.Instance;
+        // Tab2 (PlotMode == 2) is intentionally false at field unload: FieldEntry.Enter() already called CubeMap.Reset()
+        // before WorldUnLoadComplete(), and GameMenu / MainPlayerInfo / HighlightGameMenu are persistent HUD movies not
+        // recreated by WorldLoadComplete(). ApplyTab2HudVisibility() enforces PlotMode == 2 on WorldLoadComplete and OnLoadUgcMap.
         return new FieldEnterReopenContext(
-            Tab2: live?.CubeMap?.PlotMode == 2,
+            Tab2: false,
             InParty: partyBook?.IsInParty == true,
             ShowFps: GameOptions.Current.GraphicOption.ShowFrameRate,
             IndividualDamageMeterOn: IndividualMeterOn(),
             ChaosDamageMeterOn: ChaosMeterOn(),
             HasNoticeDialogUrl: assets != null && !string.IsNullOrEmpty(FeatureElements.Constants(assets.Packs).String("NoticeDialogUrl", "")),
             HighlightGameMenuFeature: hudModel?.IsFeatureEnabled(HighlightGameMenuController.Feature) == true);
+    }
+
+    /// <summary>CUIService::FUN_141ad9e50 bTab2 (uiservice.cpp:728,737-740,778-779): hides GameMenu (0x4e28), MainPlayerInfo
+    /// (0x4e5f), and HighlightGameMenu (0x4f75) when the new field is PlotMode == 2 and restores them otherwise.</summary>
+    void ApplyTab2HudVisibility()
+    {
+        bool tab2 = Ms2Godot.Net.LiveSession.Instance?.CubeMap?.PlotMode == 2;
+        DialogGates.ApplyTab2(tab2, gameMenu, playerInfo, highlightMenu);
     }
 
     /// <summary>CMeratMarketMan::CloseMarketAndClearAds (@0x140d5a290, meratmarketman.cpp:1615) for the live session.</summary>
@@ -2627,6 +2637,7 @@ public partial class HudScene : Node, IUiStageHost
         ScreenMask();
         if (systemText == null && SystemText != null && systemTextSlot != null && IsInstanceValid(systemTextSlot)) LoadSystemText();
         gameMenu?.RefreshMenu();      // UIGameMenuDialog::OnLoadComplete (uigamemenudialog.cpp:855): rebuild entries, notify counts, up marks, home/quest/sky-fortress enable after field load
+        ApplyTab2HudVisibility();     // CUIService::FUN_141ad9e50 bTab2 (uiservice.cpp:728,737-740,778-779): restore after leaving PlotMode == 2
         OpenGameMakerOnEntry();     // the Design Lab's console, our own feature (no retail caller)
         OpenHomeMenuOnEntry();
         OpenHomeInfoOnEntry();
@@ -7482,6 +7493,7 @@ public partial class HudScene : Node, IUiStageHost
         if (homeOpenListPending && hudModel.HasLocalPlayer)
         {
             homeOpenListPending = false;
+            ApplyTab2HudVisibility();
             OpenHomeResizeOnEntry();
             if (HomeMenuOpen) Ms2.Ui.Hud.HomeMenuEntry.RefreshOnUgcMap(homeMenu);
             else OpenHomeMenuOnEntry();

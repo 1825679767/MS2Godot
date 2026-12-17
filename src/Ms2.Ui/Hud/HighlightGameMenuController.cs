@@ -113,6 +113,7 @@ public sealed class HighlightGameMenuController : UiController
     long scrollItem, targetItem; // m_nScrollItem, m_nTargetItem
     int count;                   // m_nCount
     bool active;                 // m_bActive
+    bool tab2Hidden;             // CUIService::FUN_141ad9e50 bTab2 (PlotMode == 2, uiservice.cpp:778-779)
     ulong? lastTick;             // m_timer
     int shownMask = -1;          // the names last given to the movie (-1: none since the load)
     readonly object[][] namesByMask = new object[1 << 6][];
@@ -125,8 +126,17 @@ public sealed class HighlightGameMenuController : UiController
         Unloaded += () => shownMask = -1;
     }
 
-    /// <summary>IsActive (@0x140c22ce0): any kind shown at the last update.</summary>
-    public bool IsActive => active;
+    /// <summary>IsActive (@0x140c22ce0): any kind shown at the last update and not hidden by bTab2 (PlotMode == 2).</summary>
+    public bool IsActive => active && !tab2Hidden;
+    public bool Tab2Hidden => tab2Hidden;
+
+    /// <summary>Hides or restores the highlight menu for CUIService::FUN_141ad9e50 bTab2 (PlotMode == 2, uiservice.cpp:778-779).</summary>
+    public void SetTab2Hidden(bool hidden)
+    {
+        tab2Hidden = hidden;
+        if (Host?.Entity != null) Host.SetVisible(Host.Entity, !hidden);
+        AlignManager?.Restack();
+    }
     /// <summary>m_nCount: the kinds shown at the last update.</summary>
     public int Count => count;
     /// <summary>The kinds the last update gave the movie, as bits of <see cref="Kinds"/> (0 before any update).</summary>
@@ -142,6 +152,7 @@ public sealed class HighlightGameMenuController : UiController
     public override void OnLoadComplete()
     {
         base.OnLoadComplete();
+        if (tab2Hidden && Host?.Entity != null) Host.SetVisible(Host.Entity, false);
         shownMask = -1;
         UpdateMenu();
     }
