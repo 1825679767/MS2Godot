@@ -989,8 +989,8 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         ownBoreKeys = null;
         if (keys == null || EffectPreloader == null || player == null) return;
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
-        int waited = 0;
-        while (!keys.IsCompleted) { waited++; await Budget(); }
+        // behind the loading screen whole frames until the worker is done, else blocked on it (LoadWait: no spin on its state)
+        int waited = await LoadWait.ForTask(keys, staged, NextFrame);
         int before = EffectPreloader.OwnFiles.Count;
         if (keys.IsCompletedSuccessfully) EffectPreloader.AddOwnBodyKeys(keys.Result, player.FaceEmotion?.Group);
         GD.Print($"MS2Godot own bore effects: {EffectPreloader.OwnFiles.Count - before} files listed from {(keys.IsCompletedSuccessfully ? keys.Result.Count : 0)} keys, {waited} frames waited, {System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds:0.0} ms");
