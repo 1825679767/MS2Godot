@@ -3,8 +3,8 @@ using Ms2.Formats.Model;
 namespace Ms2.Ui;
 
 /// <summary>
-/// The interact part of the action key: GatheringAction (4), HoldAction (6), TaxiStationAction (8), InteractNpcAction (0x11) and
-/// InteractAction (0x12) polled in
+/// The interact part of the action key: GatheringAction (4), HoldAction (6), QuestUserFindAction (7),
+/// TaxiStationAction (8), PullObjectWeaponAction (0xd), InteractNpcAction (0x11) and InteractAction (0x12) polled in
 /// key order, and the client state the interaction gates read (MyPC::GetCurStateId) while one of their casts runs.
 /// </summary>
 public static class InteractKey
@@ -119,14 +119,24 @@ public static class InteractKey
     /// <summary>As the other overload, with PullObjectWeaponAction (key 0xd) polled between the taxi (8) and the interact npc
     /// (0x11); <paramref name="pull"/> is its vfunc_1 and runs only when gathering, hold and taxi don't apply.</summary>
     public static bool Poll(LiveInteractObjects objects, LiveInteractNpc npcs, Vec3 at, Vec3 npcAt, System.Func<bool> hold,
-                            System.Func<bool> taxi, System.Func<bool> pull, out bool npc, out bool onHold, out bool onTaxi, out bool onPull)
+                            System.Func<bool> taxi, System.Func<bool> pull, out bool npc, out bool onHold, out bool onTaxi, out bool onPull) =>
+        Poll(objects, npcs, at, npcAt, hold, null, taxi, pull, out npc, out onHold, out _, out onTaxi, out onPull);
+
+    /// <summary>As the other overload, with QuestUserFindAction (key 7, actionkeyobject.cpp:3006-3063) polled between
+    /// HoldAction (6) and TaxiStationAction (8); <paramref name="userFind"/> is its vfunc_1 and runs only when gathering
+    /// and hold don't apply. 0 B with cached delegates.</summary>
+    public static bool Poll(LiveInteractObjects objects, LiveInteractNpc npcs, Vec3 at, Vec3 npcAt, System.Func<bool> hold,
+                            System.Func<bool> userFind, System.Func<bool> taxi, System.Func<bool> pull,
+                            out bool npc, out bool onHold, out bool onUserFind, out bool onTaxi, out bool onPull)
     {
         npc = false;
         onHold = false;
+        onUserFind = false;
         onTaxi = false;
         onPull = false;
         if (objects != null && objects.PollGatheringAction(at)) return true;
         if (hold != null && hold()) { onHold = true; return true; }
+        if (userFind != null && userFind()) { onUserFind = true; return true; }
         if (taxi != null && taxi()) { onTaxi = true; return true; }
         if (pull != null && pull()) { onPull = true; return true; }
         if (npcs != null && npcs.Poll(npcAt)) { npc = true; return true; }

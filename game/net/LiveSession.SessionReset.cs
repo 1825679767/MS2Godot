@@ -121,6 +121,7 @@ public partial class LiveSession
         r.Register(nameof(Inventory), () => Inventory = null);
         r.Register(nameof(AutoEquip), () => AutoEquip.ResetAutoEquip());
         r.Register(nameof(Quests), () => Quests.Clear());
+        r.Register(nameof(questUserFind), () => ClearQuestUserFind(clearSession: true));
         r.Register(nameof(BattleRecords), () => BattleRecords.ClearAll());
         r.Register(nameof(OwnSkillSets), () => OwnSkillSets.Drop(null, KeyTable));
         r.Register(nameof(KeyTable), () => KeyTable.Reset());
@@ -305,6 +306,23 @@ public partial class LiveSession
         });
 
         return r;
+    }
+
+    /// <summary>
+    /// Clears transient QuestUserFindAction (key 7) target, candidate, and caption state (field leave/change,
+    /// same-field teleport, own death, poll failure, and session reset). Passing <paramref name="clearSession"/>
+    /// also drops the cached interaction range across relogs.
+    /// </summary>
+    void ClearQuestUserFind(bool clearSession = false)
+    {
+        userFindPolled = false;
+        questUserFind.Clear();
+        userFindCandidates.Clear();
+        userFindCaptionQuest = 0;
+        userFindCaptionChar = 0;
+        userFindCaptionName = null;
+        userFindCaption = null;
+        if (clearSession) userFindRange = null;
     }
 
     /// <summary>

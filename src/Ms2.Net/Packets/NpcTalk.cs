@@ -387,6 +387,13 @@ public sealed record QuestDispatchYesRequest(int Id, short Count) : IOutPacket {
     public void Write(ByteWriter w) { w.WriteByte(0x14); w.WriteInt(Id); w.WriteShort(Count); }
 }
 
+/// <summary>Outbound 0x29 mode 0x1c (QuestUserFindAction::vfunc_2 @0x14095ff70, actionkeyobject.cpp:3033-3043): u8 0x1c, i32 quest id,
+/// i64 target character id. Sent when activating the action key on a player matching a user_find (0x11f) quest condition.</summary>
+public sealed record QuestUserFindRequest(int QuestId, long CharacterId) : IOutPacket {
+    public Outbound Op => Outbound.Quest;
+    public void Write(ByteWriter w) { w.WriteByte(0x1c); w.WriteInt(QuestId); w.WriteLong(CharacterId); }
+}
+
 /// <summary>Outbound 0x48 mode 0 (TaxiStationAction::vfunc_1 @0x14095bca0, actionkeyobject.cpp:800-802): u8 0. Sent once per field
 /// (the requested list) when the player stands by a station the found-taxi list does not hold.</summary>
 public sealed record RequestTaxiRegister : IOutPacket {

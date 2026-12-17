@@ -207,15 +207,17 @@ public partial class HudScene
         catch (Exception ex) { GD.PushWarning("quest navigation beam: " + ex.Message); }
     }
 
-    /// <summary>CQuestNavigator::FUN_140c99ee0 (@0x140c99ee0, questnavigator.cpp:224-236): show/hide beam and pose at local player facing the trace yaw.</summary>
+    /// <summary>CQuestNavigator::FUN_140c99ee0 (@0x140c99ee0, questnavigator.cpp:224-236): show/hide beam and pose at local
+    /// player (or mount while riding, PCBase::vfunc_18, pcbase.cpp:940-945) facing the trace yaw.</summary>
     void UpdateQuestNavigationBeam()
     {
         if (questNavigationBeam == null || !IsInstanceValid(questNavigationBeam)) return;
-        bool show = questNavigator.BeamShown && player != null && IsInstanceValid(player);
+        var focus = QuestNavigationFocusGodot();
+        bool show = questNavigator.BeamShown && focus.HasValue;
         if (questNavigationBeam.Visible != show) questNavigationBeam.Visible = show;
         if (show)
         {
-            questNavigationBeam.GlobalPosition = player.GlobalPosition;
+            questNavigationBeam.GlobalPosition = focus.Value;
             questNavigationBeam.Rotation = new Vector3(0, Mathf.DegToRad((float)questNavigator.Result.BeamYawDeg), 0);
         }
     }
@@ -322,11 +324,20 @@ public partial class HudScene
         return true;
     }
 
-    (double X, double Y, double Z)? QuestNavigationPlayer()
+    /// <summary>WorldService::Update focus position (worldservice_1.cpp:9677-9683) and PCBase::vfunc_18 (pcbase.cpp:940-945):
+    /// the mount's world position while riding, else the player's.</summary>
+    Vector3? QuestNavigationFocusGodot()
     {
         if (player == null) player = FindPlayer(this);
-        if (player == null) return null;
-        var p = World.FieldPortals.ToMs2(player.GlobalPosition);
+        if (player == null || !IsInstanceValid(player)) return null;
+        var ridee = player.Mount?.Visual;
+        return ridee != null && IsInstanceValid(ridee) ? ridee.GlobalPosition : player.GlobalPosition;
+    }
+
+    (double X, double Y, double Z)? QuestNavigationPlayer()
+    {
+        if (QuestNavigationFocusGodot() is not { } g) return null;
+        var p = World.FieldPortals.ToMs2(g);
         return (p.X, p.Y, p.Z);
     }
 
@@ -348,9 +359,10 @@ public partial class HudScene
         return questNavigationProps.ContainsKey(name) ? true : null;
     }
 
-    /// <summary>WorldService::FindNearestNpcById over the quest's npc ids: the closest live npc of the field by the 3D distance
-    /// (GameObject +0xbc, FUN_14123daa0: (player - npc).Length(), gameobject.cpp:960-963), not the planar one of the other
-    /// searches. STILL-OPEN: the client measures from the mount when riding (worldservice_1.cpp:9679-9683).</summary>
+    /// <summary>WorldService::FindNearestNpcById (@0x141bd49d0, worldservice_1.cpp:7403-7431) over the quest's npc ids:
+    /// the closest live npc of the field by the 3D distance from the player's focus position (mount while riding,
+    /// worldservice_1.cpp:9679-9683; GameObject +0xbc, FUN_14123daa0, gameobject.cpp:960-963), not the planar distance of
+    /// the interact/liftable searches.</summary>
     (double X, double Y, double Z, float Dist)? QuestNavigationNearestNpc(HashSet<int> ids)
     {
         if (ids.Count == 0 || QuestNavigationPlayer() is not { } me) return null;
