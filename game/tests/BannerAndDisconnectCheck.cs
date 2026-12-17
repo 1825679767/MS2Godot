@@ -95,11 +95,8 @@ public partial class BannerAndDisconnectCheck : Node
             double stClassicFirst = OpenSystemTextMs(classic: true, out var stBefore, out var cBefore);
             await Frames(5);
             for (int i = 0; i < 5; i++)
-            {
                 cBefore.ShowMessage("Skill is on cooldown.", SystemTextController.Warning, 0);
-                await Frames(2);
-            }
-            await Frames(12);
+            await Frames(6);
             var warnBefore = stBefore.Host.Child("m_gameWarnMessage") as AsDisplayObject;
             Check(TextIn(stBefore.Host, warnBefore, "step1") == "Skill is on cooldown.", "classic warning shows plain text");
             await SaveShot("p8_before_classic.png");
