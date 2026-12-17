@@ -160,6 +160,12 @@ public partial class RandomTargetBodyHideCheck : Node3D
         Expect(layer.PcOf(Leaver) != null, "leaver: the layer made no pc");
         session.RandomTargetAlpha(Leaver, 0.5f);
         Expect(Math.Abs(host.AlphaOf(Leaver) - 0.5f) < 1e-4f, $"leaver's sight fade: its random target factor {host.AlphaOf(Leaver)}, want 0.5");
+        // a repeat add of the same object replaces the pc in place: the old one's ~PC drops the factor, the new pc starts at 1
+        layer.Tracker.Events.Enqueue(new UserAddedEvent(0, lu, false));
+        layer._Process(0);
+        Expect(layer.PcOf(Leaver) != null && host.AlphaOf(Leaver) == 1f,
+            $"leaver replaced by a repeat add: pc made {layer.PcOf(Leaver) != null}, its random target factor {host.AlphaOf(Leaver)}, want 1");
+        session.RandomTargetAlpha(Leaver, 0.5f);
         layer.Tracker.Events.Enqueue(new UserRemovedEvent(0, Leaver));
         layer._Process(0);
         Expect(layer.PcOf(Leaver) == null && host.AlphaOf(Leaver) == 1f && host.AlphaOf(Other) == 1f,
