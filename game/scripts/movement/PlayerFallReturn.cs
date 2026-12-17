@@ -206,11 +206,10 @@ public partial class Player
 
     /// <summary>CNetworkService::OnSyncNumber: the local controller's records are cleared (the number itself lives in the session).
     /// It is MyPC's own controller (MyPC::GetStateController, mypc.cpp:1628, not virtual; networkservice.cpp:803): while riding
-    /// that is the set put aside, and the mount's records stay.</summary>
+    /// that is the rider's, empty since the ride on cleared it (MyPC::vfunc_120), and the mount's records stay.</summary>
     public void OnSyncNumber()
     {
-        if (Mount != null) { footCurrent = null; footQueued.Clear(); }
-        else { current = null; queued.Clear(); }
+        if (Mount == null) { current = null; queued.Clear(); }
     }
 
     /// <summary>The server's last ground position (field units), for probes.</summary>

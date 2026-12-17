@@ -215,8 +215,11 @@ public partial class LiveSession
         OwnNoBoarding = a.Flag;           // PC::FUN_1416642c0(m_b28), pcbase.cpp:3341-3343
         OwnSkillSetOn(m.Data.SkillSetId);
         // Player.RideOn hides the rider of a hideRider row. MyPC::vfunc_120's window closes for hidePCInfo above 1 and its
-        // NotifyStatusChanged(0xc, 1) (mypc.cpp:3306-3317) are the HUD's (OwnRideChanged). STILL-OPEN: the RideeItemInfo of
-        // a type 1 action, the camera target; MyPC: ClearRecords.
+        // NotifyStatusChanged(0xc, 1) (mypc.cpp:3306-3317) are the HUD's (OwnRideChanged); its ClearRecords (:3298) is
+        // Player.RideOn's (MountSyncBegin). CameraMgr::SetTarget(the ridee, 0) (pcbase.cpp:3322-3323) runs no mode
+        // vfunc_24 without snap (camera.cpp:882-900), and the ridee is the rider's one body here, so the camera keeps its
+        // target. STILL-OPEN: a type 1 action's RideeItemInfo (pcbase.cpp:3296-3301), which only feeds the UGC mount look
+        // download (Ridee::FUN_1417072b0, ridee.cpp:1050-1062; CUgcManager::FUN_141887810, ugcmanager_4.cpp:2244-2256).
         OwnRideChanged?.Invoke(m.Data.UiRow);
     }
 

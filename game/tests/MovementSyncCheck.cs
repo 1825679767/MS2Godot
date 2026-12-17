@@ -17,7 +17,8 @@ namespace Ms2Godot.Tests;
 /// - A skill move's ignored groups (Move's nExcludeGroups) go on the body's mask when the skill starts and come off when it
 ///   ends: two mask writes for the whole move, not two around each move and its slide.
 /// - Riding: the game tick makes the mount's records (scenestategame.cpp:1362-1368), which go out as RideSync
-///   (StateRideeController::vfunc_0, state.cpp:537-562); the rider's own records wait for the ride off.
+///   (StateRideeController::vfunc_0, state.cpp:537-562); the rider's own records are cleared at the ride on (MyPC::vfunc_120,
+///   mypc.cpp:3298), so none of them goes out after the ride off.
 /// - Pushed while riding: a force zone moving the mount in its own move sets the ridee's m_bDF8 (Ridee::vfunc_110,
 ///   ridee.cpp:631-633; pcbase.cpp:1771-1775, 1820-1822), which forces a RideSync record on every frame it moves; a hit's
 ///   push moves the mount with the rider's push control and then calls the rider's vfunc_110 (pcbase.cpp:3735-3741), MyPC's
@@ -127,14 +128,30 @@ public partial class MovementSyncCheck : Node3D
         int ride = 0, foot = 0;
         runner.RideSyncOut += list => ride += list.Count;
         runner.StateSyncOut += list => foot += list.Count;
+        Walk(new Vector2(0, 1));
+        bool heldBefore = RiderRecords(out _) > 0;
+        foot = 0;
         runner.RideOn(new Mount { Data = new Movement.RideData { Id = 1, RunSpeed = 5 }, Visual = new Node3D() });
         Walk(new Vector2(0, 1));
         int rideOn = ride, footOn = foot;
         runner.RideOff();
+        // MyPC::vfunc_120 clears the rider's own records at the ride on (ClearRecords, mypc.cpp:3298): none comes back
+        // with the ride off, and its first record on foot is a new one
+        int heldAfter = RiderRecords(out _);
         Walk(new Vector2(0, 1));
-        bool ok = rideOn > 0 && footOn == 0 && ride == rideOn && foot > 0;
-        GD.Print($"movement sync check: riding sent {rideOn} RideSync and {footOn} UserSync record(s); on foot again {ride - rideOn} and {foot}: {(ok ? "OK" : "FAIL")}");
+        bool ok = heldBefore && rideOn > 0 && footOn == 0 && heldAfter == 0 && ride == rideOn && foot > 0;
+        GD.Print($"movement sync check: riding sent {rideOn} RideSync and {footOn} UserSync record(s); rider records held"
+                 + $" before the ride {heldBefore}, after the ride off {heldAfter}; on foot again {ride - rideOn} and {foot}: {(ok ? "OK" : "FAIL")}");
         return ok;
+    }
+
+    // the rider's controller's current record (1) and queued ones
+    int RiderRecords(out int queuedCount)
+    {
+        const System.Reflection.BindingFlags F = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var cur = typeof(Player).GetField("current", F).GetValue(runner);
+        queuedCount = ((System.Collections.ICollection)typeof(Player).GetField("queued", F).GetValue(runner)).Count;
+        return (cur != null ? 1 : 0) + queuedCount;
     }
 
     // a zone, then a hit's push, on a bare mount standing still, counting the RideSync records of their frames
