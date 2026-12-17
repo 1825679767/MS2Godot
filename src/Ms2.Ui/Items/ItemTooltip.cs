@@ -955,7 +955,7 @@ public sealed partial class ItemTooltip
     /// (FUN_14062d980, m_b41 = m_b42). The other blocks are the constructor's (no binding, no couple, a history enabled).
     /// m_b3A (CanRegisterMeratMarket) is not read by the tooltip.
     /// </summary>
-    Ms2.Net.Packets.EquipItem MadeRecord(Item item)
+    public Ms2.Net.Packets.EquipItem MadeRecord(Item item)
     {
         var d = item.Data;
         int rule = d.TransferType switch { 0 => 4, 1 => 0, 5 => 0x10, 2 => 8, 4 => 8, 3 => 0x18, _ => 0 };

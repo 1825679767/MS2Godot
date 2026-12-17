@@ -74,7 +74,8 @@ public sealed record LoadUgcMap(int Mode, int MapId, UgcMapHome Home)
 /// u8 n permissions, each u8 set (only 1 is set) and, when set, u8 its value; then, for the client's own account only,
 /// u8 n designs and u8 n blueprints, each i32 id, wstr name (ReadUnicodeStringA), i64 time.
 /// nE and nD go to CubeMapInformationService f1b8 / f1b4 (:2249-2250, :2295-2296), the pair its indoor admin-only check reads.
-/// STILL-OPEN: the other CubeMapInformationService setters (:2247-2280) and rule.Apply (housing).
+/// The other CubeMapInformationService setters (:2247-2280) are Ms2.Net.CubeMapInfo.Apply; rule.Apply (Unk_UhSetting::Apply,
+/// :2241) is the session's ApplyHomeSetting.
 /// </summary>
 public sealed record UgcMapHome(long Owner, string Name, string Message, byte HeadByte, int CurrentArchitectScore, int ArchitectScore,
     int PlotGroup, int PlotMap, byte PlotMode, byte Area, byte Height, byte Background, byte Lighting, byte Camera,

@@ -57,15 +57,41 @@ public sealed class FieldBannerDraws
             if (outlineDraws.TryGetValue(e, out var drawn)) b.Drawn = drawn;
             if (colliders.TryGetValue(e, out var tc)) { b.Collider = tc; b.DefaultGroup = tc.Group; }
             banners[id] = b;
-            // the load state: the registry's object when the session indexed the field already, else the entity's IsVisible
-            // (UgcBannerObject::Init reads it, ugcbannerobject.cpp:60-68)
-            bool shown = e.Bool("IsVisible", true);
-            if (registry != null)
-                foreach (var o in registry.All)
-                    if (string.Equals(o.EntityId, id, StringComparison.Ordinal)) { shown = o.Visible; break; }
-            if (!shown) Set(b, false);
+            if (!LoadShown(e, id)) Set(b, false);
         }
-        if (registry != null && banners.Count > 0) registry.VisibilityChanged += OnVisibility;
+        if (registry != null) registry.VisibilityChanged += OnVisibility;
+    }
+
+    // the load state: the registry's object when the session indexed the field already, else the entity's IsVisible
+    // (UgcBannerObject::Init reads it, ugcbannerobject.cpp:60-68)
+    bool LoadShown(FieldEntity e, string id)
+    {
+        bool shown = e.Bool("IsVisible", true);
+        if (registry != null)
+            foreach (var o in registry.All)
+                if (string.Equals(o.EntityId, id, StringComparison.Ordinal)) { shown = o.Visible; break; }
+        return shown;
+    }
+
+    /// <summary>
+    /// The banners whose model animates itself are drawn by <paramref name="props"/> (FieldBuilder.DrawnElsewhere,
+    /// co_fi_funct_board_e01/e02), not in a MultiMesh: SetVisible's FUN_140b60e10 sets the entity's IsVisible whatever draws
+    /// its scene graph, so each becomes a fade target on its prop (TriggerFade.Target.Props) and shows or hides the prop's
+    /// node. FieldBuilder builds them whatever their load IsVisible; one loaded hidden starts hidden here.
+    /// </summary>
+    public void UseProps(FieldProps props, IEnumerable<FieldEntity> drawnByProps)
+    {
+        foreach (var e in drawnByProps)
+        {
+            if (!FieldBuilder.IsUgcBanner(e)) continue;
+            string id = e.Raw?.Id;
+            if (string.IsNullOrEmpty(id)) continue;
+            if (!banners.TryGetValue(id, out var b))
+                banners[id] = b = new Banner { BannerId = (int)e.Number(UgcBannerObject.BannerIdProperty, 0), Target = new TriggerFade.Target() };
+            b.Target.Props = props;
+            b.Target.PropEntity = e;
+            if (!LoadShown(e, id)) Set(b, false);
+        }
     }
 
     /// <summary>Stops following the session's banner states (the field leaves).</summary>
@@ -165,7 +191,7 @@ public sealed class FieldBannerDraws
     // (FUN_140b60e40: PropCollisionGroup shown, 5 hidden)
     static void Set(Banner b, bool visible)
     {
-        if (b.Target.All.Count > 0) TriggerFade.Switch(b.Target, visible);
+        if (b.Target.All.Count > 0 || b.Target.Props != null) TriggerFade.Switch(b.Target, visible);
         else b.Target.Shown = visible;
         b.Collider?.SetGroup(visible ? b.DefaultGroup : UgcBannerObject.HiddenCollisionGroup);
     }

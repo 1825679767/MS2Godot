@@ -254,31 +254,9 @@ public partial class HudScene
 
     /// <summary>Sub 5 @0x140e00690: the host moves to the event map at once; the others get the rules and the move confirmation
     /// (FUN_140dff700: OK checks the meso balance against the fee, then moves).</summary>
-    void OnUgcOxMove(Net.LiveSession live, UgcOxMove m)
-    {
-        if (m.HostAccount == live.OwnAccountId)
-        {
-            if (hudModel.HasLocalPlayer) live.SendRequestMoveFieldMode0(m.MapId, m.PortalId);
-            return;
-        }
-        var box = UgcOxBox(UgcOxTexts.Rules(QuizCommon(UgcOxTexts.RuleKey), m.Rules), QuizCommon(UgcOxTexts.MoveConfirmKey), (button, data) =>
-        {
-            if (!hudModel.HasLocalPlayer) return true;
-            if (button != 0) return true;
-            long fee = data.ArgLong(2, 0);
-            if (hudModel.Player.Mesos < fee)
-            {
-                SystemNoticeText(QuizCommon(UgcOxTexts.EntryFeeLackKey));
-                return true;
-            }
-            live.SendRequestMoveFieldMode0(data.ArgInt(0, 0), data.ArgInt(1, 0));
-            return true;
-        });
-        box.Append((uint)m.MapId);
-        box.Append((uint)m.PortalId);
-        box.Append(m.Rules.Fee);
-        MessageBoxQueue.Show(box);
-    }
+    void OnUgcOxMove(Net.LiveSession live, UgcOxMove m) =>
+        UgcOxHostCommands.OnMove(m, live.OwnAccountId, QuizCommon, () => hudModel.HasLocalPlayer, () => hudModel.Player.Mesos,
+            msg => SystemNoticeText(msg), live.SendRequestMoveFieldMode0);
 
     /// <summary>Subs 0xd-0xf @0x140e00b40: the prize dialog opened and set (<see cref="OnUgcOxStage"/>), the host dialog's round, the
     /// entrants' massive event stage, then the host's or the entrants' view.</summary>

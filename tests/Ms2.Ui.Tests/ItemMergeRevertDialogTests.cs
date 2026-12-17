@@ -78,7 +78,7 @@ public class ItemMergeRevertDialogTests
             var item = Make(7, Ids[0], itemRarity, merged);
             var scroll = Make(9, Ids[2], 3, false);
             scroll.Data.FunctionArgs.Clear();
-            scroll.Data.FunctionArgs.Add((scrollKind < 0 ? item.Data.MergeRevertKind : scrollKind).ToString());
+            scroll.Data.FunctionArgs.Add((scrollKind < 0 ? item.Data.MergeRevertKind(Model.Tables.ItemModels.Get) : scrollKind).ToString());
             C.SetItemUid(scroll);
             return (scroll, item);
         }
@@ -193,6 +193,26 @@ public class ItemMergeRevertDialogTests
         Assert.That(r.C.Picked, Is.Null);
     }
 
+    /// <summary>NotifyDragSlot::SlotDragEnd (notifydragslot.cpp:113-118): a drag off the slot that ends on no slot keeps the item
+    /// over the UI (vfunc_12) and takes it out over the world (ItemScrollSlot::vfunc_17, itemscrollslot.cpp:104-110).</summary>
+    [GameData]
+    [Test]
+    public void ADragOffTheSlotTakesTheItemOutOnlyOverTheWorld()
+    {
+        var r = new Rig();
+        var (_, item) = r.Pair();
+        var reg = new BindingRegistry();
+        reg.Add(r.C);
+        r.C.UseFromInventory(item);
+        bool overUi = true;
+        r.C.CursorOverUi = () => overUi;
+        NotifyDragSlot.SlotDragEnd(reg, new object[] { r.C.TypeName, null });
+        Assert.That(r.C.Picked, Is.SameAs(item), "over the UI the item stays");
+        overUi = false;
+        NotifyDragSlot.SlotDragEnd(reg, new object[] { r.C.TypeName, "nowhere" });
+        Assert.That(r.C.Picked, Is.Null, "over the world the item is taken out");
+    }
+
     [GameData]
     [Test]
     public void ATierOptionShowsItsTierText()
@@ -220,7 +240,23 @@ public class ItemMergeRevertDialogTests
     public void MergeKindOfSubtypes()
     {
         var d = new ItemData();
-        Assert.That(d.MergeRevertKind, Is.EqualTo(1));
+        Assert.That(d.MergeRevertKind(null), Is.EqualTo(1));
+    }
+
+    /// <summary>FUN_14053e410 (itemdata.cpp:1348) with FUN_14053d460's type 0x17 branch (:893-921): a model holding group types 5 and 4 is kind 2.</summary>
+    [Test]
+    public void MergeKindOfATypeSeventeenItemFollowsItsModelsHands()
+    {
+        static ItemModelTable.Model M(params int[] types) => new(false, 0, new int[0], types);
+        var models = new Dictionary<int, ItemModelTable.Model> { [2] = M(5, 4), [3] = M(5), [4] = M(4) };
+        Func<int, ItemModelTable.Model> of = p => models.GetValueOrDefault(p);
+        Assert.That(new ItemData { Type = 0x17, ItemPreset = 2 }.MergeRevertKind(of), Is.EqualTo(2), "both hands");
+        Assert.That(new ItemData { Type = 0x17, ItemPreset = 3 }.MergeRevertKind(of), Is.EqualTo(1));
+        Assert.That(new ItemData { Type = 0x17, ItemPreset = 4 }.MergeRevertKind(of), Is.EqualTo(1));
+        Assert.That(new ItemData { Type = 0x17, ItemPreset = 9 }.MergeRevertKind(of), Is.EqualTo(1), "no model");
+        Assert.That(new ItemData { Type = 1, Subtype = 0x16 }.MergeRevertKind(of), Is.EqualTo(2));
+        Assert.That(new ItemData { Type = 1, Subtype = 0x33 }.MergeRevertKind(of), Is.EqualTo(2));
+        Assert.That(new ItemData { Type = 1, Subtype = 0x1e }.MergeRevertKind(of), Is.EqualTo(1));
     }
 
     [Test]

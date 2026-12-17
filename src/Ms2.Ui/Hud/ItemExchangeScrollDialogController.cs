@@ -14,8 +14,6 @@ namespace Ms2.Ui.Hud;
 /// itemExchangeScrollTable.xml: an exchange or trading row takes receipes, meso and ingredients for a count of the exchange item,
 /// an upgrade row takes an equip dropped on its slot (ItemExchangeSlot, the server answering with the ingredients). onOk sends
 /// the count; the server's result closes the window on success.
-/// <para>STILL-OPEN: the made items shown on the slots copy the target's enchant level, not its merge (group 4) options
-/// (CItemStatus::CopyGroup4From: a made item here has no option record to hold them).</para>
 /// </summary>
 public sealed class ItemExchangeScrollDialogController : UiController, IItemScrollSlotOwner
 {
@@ -421,7 +419,7 @@ public sealed class ItemExchangeScrollDialogController : UiController, IItemScro
         {
             countText = (mul * r.Count).ToString(CultureInfo.InvariantCulture);
             text = ColoredName(item);
-            if (cur != null) item.EnchantLevel = cur.EnchantLevel;
+            ItemExchangeScroll.TakeTargetStatus(item, cur, Tip.MadeRecord);
         }
         string bind;
         if ((flags & 8) != 0)

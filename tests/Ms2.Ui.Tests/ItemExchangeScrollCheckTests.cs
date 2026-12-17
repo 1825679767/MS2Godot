@@ -141,4 +141,72 @@ public class ItemExchangeScrollCheckTests
         Assert.That(t.ExchangeScroll(0), Is.Null);
         Assert.That(t.ExchangeScroll(-5), Is.Null);
     }
+
+    /// <summary>FUN_140f53c00 (uiitemexchangescrolldialog.cpp:282-292): the made exchange item shown for the target takes its
+    /// enchant level and its merge options (CItemStatus::CopyGroup4From, itemsocketsystemutil.cpp:2060: ids below 0x23 and
+    /// 0xcf, the merge id when the made one has none); the other groups stay the made item's own.</summary>
+    [Test]
+    [GameData]
+    public void TheMadeItemTakesTheTargetsMergeOptions()
+    {
+        var t = Tables();
+        var made = Item.Create(t.Items, 13100195, 5);
+        var target = Item.Create(t.Items, 13100195, 4);
+        Assert.That(made, Is.Not.Null);
+        target.EnchantLevel = 7;
+        target.Record = new EquipItem { Id = 13100195, Rarity = 4 };
+        target.Record.Options.MergeId = 30000900;
+        target.Record.Options.Stat[4][3] = 120;
+        target.Record.Options.Stat[4][0x23] = 5;
+        target.Record.Options.Special[4][0x11] = 40;
+        target.Record.Options.Stat[2][1] = 99;
+        var own = new EquipItem { Id = 13100195, Rarity = 5 };
+        own.Options.Stat[2][2] = 10;
+        ItemExchangeScroll.TakeTargetStatus(made, target, _ => own);
+        Assert.That(made.EnchantLevel, Is.EqualTo(7));
+        Assert.That(made.Record, Is.SameAs(own));
+        Assert.That(made.Record.Options.Stat[4], Is.EquivalentTo(new Dictionary<int, int> { [3] = 120 }), "id 0x23 is past the stat ids");
+        Assert.That(made.Record.Options.Special[4], Is.EquivalentTo(new Dictionary<int, int> { [0x11] = 40 }));
+        Assert.That(made.Record.Options.MergeId, Is.EqualTo(30000900));
+        Assert.That(made.Record.Options.Stat[2], Is.EquivalentTo(new Dictionary<int, int> { [2] = 10 }), "group 2 stays the made item's");
+        Assert.That(new ItemTooltip(new UiModel(t), 0).MergeOptionDescription(made), Is.Not.Empty, "the tooltip's merge rows show");
+
+        var plain = Item.Create(t.Items, 13100195, 5);
+        var bare = Item.Create(t.Items, 13100195, 4);
+        bare.EnchantLevel = 3; bare.Record = new EquipItem { Id = 13100195, Rarity = 4 };
+        ItemExchangeScroll.TakeTargetStatus(plain, bare, _ => throw new AssertionException("no status built without a merge option"));
+        Assert.That((plain.EnchantLevel, plain.Record), Is.EqualTo((3, (EquipItem)null)));
+        var kept = new ItemOptions { MergeId = 1 };
+        Assert.That(kept.CopyGroup4From(target.Record.Options), Is.True);
+        Assert.That(kept.MergeId, Is.EqualTo(1), "a set merge id is kept");
+        Assert.That(new ItemOptions().CopyGroup4From(null), Is.False);
+    }
+
+    /// <summary>The set is TrySetStatOption / TrySetSpecialOption (itemoptiondata_1.cpp:65-75), which refuse an option without a
+    /// value (HasValue, itemoptiondata_2.cpp:271): a zero entry is not copied. A GMS2 target's rates come along to a made
+    /// record that was built without rate sets (ItemTooltip's made record is a plain EquipItem).</summary>
+    [Test]
+    public void TheCopyTakesGms2RatesAndSkipsOptionsWithoutAValue()
+    {
+        var gms2 = ItemOptions.ForGms2();
+        gms2.MergeId = 30000900;
+        gms2.Stat[4][3] = 120; gms2.StatRate[4][3] = 0.05f;
+        gms2.Stat[4][4] = 0; gms2.StatRate[4][4] = 0.02f;
+        gms2.Special[4][0x11] = 0; gms2.SpecialRate[4][0x11] = 0.1f;
+        gms2.Stat[4][5] = 0;
+        var made = new EquipItem().Options;
+        Assert.That(made.CopyGroup4From(gms2), Is.True);
+        Assert.That(made.Stat[4], Is.EquivalentTo(new Dictionary<int, int> { [3] = 120, [4] = 0 }), "a rate-only option has a value; a bare zero does not");
+        Assert.That(made.StatRate, Has.Length.EqualTo(made.Stat.Length));
+        Assert.That(made.StatRate[4], Is.EquivalentTo(new Dictionary<int, float> { [3] = 0.05f, [4] = 0.02f }));
+        Assert.That(made.SpecialRate[4], Is.EquivalentTo(new Dictionary<int, float> { [0x11] = 0.1f }));
+        Assert.That(made.Special[4], Is.EquivalentTo(new Dictionary<int, int> { [0x11] = 0 }));
+
+        var kms = new ItemOptions { MergeId = 0 };
+        var from = new ItemOptions { MergeId = 7 };
+        from.Stat[4][3] = 0; from.Special[4][0x11] = 0;
+        Assert.That(kms.CopyGroup4From(from), Is.False, "zero-value options are refused");
+        Assert.That((kms.Stat[4].Count, kms.Special[4].Count, kms.MergeId), Is.EqualTo((0, 0, 0)));
+        Assert.That(kms.StatRate, Is.Empty, "no rate sets made for a KMS copy");
+    }
 }

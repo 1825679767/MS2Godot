@@ -59,9 +59,12 @@ public sealed class BillboardInstallEnv
     public int PlayerStateId = IdleStateId;
     /// <summary>GFxSceneService::GetSubSceneId() (must be 0x620001d = field).</summary>
     public int SubSceneId = FieldSubSceneId;
-    /// <summary>CShutdownEventBillboard active (CGameEventValueManager::ShutdownBillboard, FUN_1407d1d00). STILL-OPEN: no host sets it;
-    /// GameEventShutdownBillboard's body is not recovered (commonfiles/gameevent.cpp:409 only declares its create).</summary>
+    /// <summary>CShutdownEventBillboard active: FUN_1407d1d00 (uiitembillboarddialog.cpp:398) = its id set is not empty.
+    /// GameEventShutdownBillboard::OnStart inserts the event id (FUN_1407d1c30, gameevent.cpp:5777) and its vfunc_6 erases it
+    /// (FUN_1407d1ca0, :5781; shutdowneventvalue.cpp:307-330), so it is set while one such event is held: <see cref="ShutdownFrom"/>.</summary>
     public bool BillboardShutdown;
+    /// <summary>Whether a held game event of type ShutdownBillboard keeps <see cref="BillboardShutdown"/> set.</summary>
+    public static bool ShutdownFrom(GameEventStates events) => events != null && events.IsEnabled("ShutdownBillboard");
     /// <summary>Local player position in client MS2 coordinates.</summary>
     public System.Numerics.Vector3 PlayerPos;
     /// <summary>Positions of field interact objects (WorldService::GetInteractObjects).</summary>

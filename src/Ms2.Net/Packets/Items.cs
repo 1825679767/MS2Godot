@@ -103,6 +103,46 @@ public sealed class ItemOptions {
     public static ItemOptions ForGms2() => new(9);
     /// <summary>m_n2f0 (CItemOption::GetMergeId, itemoptiondata_1.cpp:89).</summary>
     public int MergeId;
+
+    /// <summary>CItemStatus::CopyGroup4From (@0x1406308a0, itemsocketsystemutil.cpp:2060): every group 4 (merge) stat option of
+    /// id below 0x23 and special option of id below 0xcf the other has is set here, and the merge id taken when this one has
+    /// none; true when one was copied. The set is CItemOption::TrySetStatOption / TrySetSpecialOption (itemoptiondata_1.cpp:65-75),
+    /// which refuse an option without a value (HasValue, itemoptiondata_2.cpp:271): an entry with no value and no rate is skipped.
+    /// A GMS2 source's rates come along even when this one was made without rate sets.</summary>
+    public bool CopyGroup4From(ItemOptions other)
+    {
+        if (other == null || other.Stat.Length <= 4 || Stat.Length <= 4) return false;
+        bool changed = false;
+        foreach (var (id, v) in other.Stat[4])
+        {
+            if ((uint)id >= 0x23) continue;
+            float r = other.StatRate.Length > 4 && other.StatRate[4].TryGetValue(id, out float rv) ? rv : 0f;
+            if (v == 0 && r == 0f) continue;
+            Stat[4][id] = v;
+            if (r != 0f) EnsureRates(ref StatRate, Stat.Length)[4][id] = r;
+            if (MergeId == 0) MergeId = other.MergeId;
+            changed = true;
+        }
+        foreach (var (id, v) in other.Special[4])
+        {
+            if ((uint)id >= 0xcf) continue;
+            float r = other.SpecialRate.Length > 4 && other.SpecialRate[4].TryGetValue(id, out float rv) ? rv : 0f;
+            if (v == 0 && r == 0f) continue;
+            Special[4][id] = v;
+            if (r != 0f) EnsureRates(ref SpecialRate, Special.Length)[4][id] = r;
+            if (MergeId == 0) MergeId = other.MergeId;
+            changed = true;
+        }
+        return changed;
+    }
+
+    static Dictionary<int, float>[] EnsureRates(ref Dictionary<int, float>[] rates, int len)
+    {
+        if (rates.Length > 4) return rates;
+        var grown = new Dictionary<int, float>[len];
+        for (int i = 0; i < len; i++) grown[i] = i < rates.Length ? rates[i] : new();
+        return rates = grown;
+    }
 }
 
 /// <summary>CItemEnchantInfo::Read (itemenchantinfo.cpp:194): level, charge, version, the history (Unk_EnchantHistory::Read
@@ -429,11 +469,13 @@ public static class ItemReader {
     }
 
     /// <summary>OnBadgeEquip mode 0 after the mode (scenestategame.cpp:11011-11022): i32 object id, i32 item id, i64 uid, i32
-    /// rarity, u8 slot (SetSlot: the gem's BadgeSlot), then CItem::ReadFromStream (a gem item: the gem block).</summary>
+    /// rarity, u8 slot (SetSlot: the gem's BadgeSlot), then CItem::ReadFromStream (a gem item: the gem block). FUN_140523c40
+    /// (item id, rarity) runs before ReadFromStream and an unknown id stops the read there: the item is null, no body read.</summary>
     public static (int ObjectId, EquipItem Item) ReadBadgeEquip(ByteReader r) {
         int obj = r.ReadInt();
         var it = new EquipItem { IsBadge = true, Id = r.ReadInt(), Uid = r.ReadLong(), Rarity = r.ReadInt() };
         it.BadgeSlot = r.ReadByte();
+        if (Known != null && !Known(it.Id)) return (obj, null);
         ReadBody(r, it, EquipSlot.Unknown, badge: true);
         return (obj, it);
     }
@@ -445,6 +487,7 @@ public static class ItemReader {
         int obj = r.ReadInt();
         var it = new EquipItem { IsBadge = true, Id = r.ReadInt(), Uid = r.ReadLong(), Rarity = r.ReadInt() };
         it.BadgeSlot = r.ReadByte();
+        if (Known != null && !Known(it.Id)) return (obj, null);
         ReadBody(r, it, EquipSlot.Unknown, badge: true, gms2: true);
         return (obj, it);
     }

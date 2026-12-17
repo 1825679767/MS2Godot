@@ -12,8 +12,11 @@ public struct HomeConvenientFacts
     public bool OwnsHome;
     /// <summary>IsDead; IsRiding.</summary>
     public bool Dead, Riding;
-    /// <summary>FUN_141527160(0x36): the player can enter StateHomeConvenient.</summary>
-    public bool CanEnter;
+    /// <summary>GetCurStateId() and the sub state (FUN_14166cc80, -1 when not known) MyPC::FUN_141527160(0x36) reads.</summary>
+    public int StateId, SubState;
+    /// <summary>MyPC::FUN_141527160(0x36) (mypc.cpp:1873-1882, called at :2224 and :2261): the player can enter StateHomeConvenient
+    /// only from idle 1, emotion 0xb, emotion idle 0xf, ride 0x21 and couple emotion 0x3a (<see cref="OwnPcState.CanEnterCall"/>).</summary>
+    public readonly bool CanEnter => OwnPcState.CanEnterCall(HomeConvenient.StateId, StateId, SubState);
 }
 
 /// <summary>

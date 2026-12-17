@@ -16,6 +16,23 @@ public sealed record ItemExchangeScrollData(int Id, int Type, int MaxGrade, int 
 /// <summary>The price and requirement rules of UIItemExchangeScrollDialog (uiitemexchangescrolldialog.cpp) over a row.</summary>
 public static class ItemExchangeScroll
 {
+    /// <summary>
+    /// A made slot item shown for the upgrade target (FUN_140f53c00's not-required branch, uiitemexchangescrolldialog.cpp:282-292):
+    /// the target's enchant level (SetEnchantLevel; FUN_14058c870 runs only on FUN_140527030, which is always 0) and its group 4
+    /// (merge) options (CItemStatus::CopyGroup4From). The made item's status is the one a made CItem has
+    /// (<paramref name="madeRecord"/>, <see cref="ItemTooltip.MadeRecord"/>); it is built only when there is an option to copy,
+    /// as a status without one shows the same.
+    /// </summary>
+    public static void TakeTargetStatus(Item made, Item target, Func<Item, Ms2.Net.Packets.EquipItem> madeRecord)
+    {
+        if (made == null || target == null) return;
+        made.EnchantLevel = target.EnchantLevel;
+        var from = target.Record?.Options;
+        if (from == null || from.Stat.Length <= 4 || (from.Stat[4].Count == 0 && from.Special[4].Count == 0)) return;
+        made.Record ??= madeRecord(made);
+        made.Record.Options.CopyGroup4From(from);
+    }
+
     /// <summary>The row types (Parse_14021a270).</summary>
     public const int TypeExchange = 1, TypeUpgrade = 2, TypeTrading = 3;
 

@@ -150,7 +150,7 @@ public sealed record BadgeEquipMessage(byte Mode, int ObjectId, EquipItem Item, 
     public static BadgeEquipMessage Read(ByteReader r, ProtocolProfile profile) {
         byte mode = r.ReadByte();
         switch (mode) {
-            case 0: { var (o, it) = ItemReader.ReadBadgeEquip(r, profile); return new BadgeEquipMessage(0, o, it, it.GemType, 0); }
+            case 0: { var (o, it) = ItemReader.ReadBadgeEquip(r, profile); return new BadgeEquipMessage(0, o, it, it?.GemType ?? 0, 0); }
             case 1: return new BadgeEquipMessage(1, r.ReadInt(), null, r.ReadByte(), 0);
             case 4: return new BadgeEquipMessage(4, 0, null, 0, r.ReadShort());
             default: return new BadgeEquipMessage(mode, 0, null, 0, 0);

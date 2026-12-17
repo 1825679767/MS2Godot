@@ -89,9 +89,9 @@ public partial class BannerPictureDrawCheck : Node
                 if (anim) animated++;
                 else if (!fb.BannerDecals.ContainsKey(e) && !e.Bool("IsVisible", true))
                 {
-                    // an animated banner loaded hidden is not built (FieldBuilder STILL-OPEN): no mesh to draw on
+                    // FieldBuilder builds a banner whatever its load IsVisible (an animated one too, hidden by FieldBannerDraws.UseProps)
                     hiddenAnimated++;
-                    GD.Print($"banner picture draw check: {fd.XBlock} banner {id} ({e.ModelName}) loaded hidden, not built");
+                    if (fails.Count < 60) fails.Add($"{fd.XBlock} banner {id} ({e.ModelName}) loaded hidden, not built");
                     continue;
                 }
                 banners.Add((id, e, anim));

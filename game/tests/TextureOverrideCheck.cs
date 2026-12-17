@@ -17,7 +17,11 @@ namespace Ms2Godot.Tests;
 /// - leaving the tree gives each surface back what it had; a chaos layer that went on meanwhile (the INSTANCE_PARAMS form)
 ///   gets the old material in that form; an override replaced by something else is left;
 /// - a part that lasts ends by itself and restores; a part with no owner makes none;
-/// - a region skill spawn of the freeze keep makes the part on the actor; 1000 frames of a running part allocate 0 B.
+/// - a region skill spawn of the freeze keep makes the part on the actor; 1000 frames of a running part allocate 0 B;
+/// - every textured mesh of the owner takes it, not only the character meshes (FUN_14184bbb0 walks every NiTexturingProperty):
+///   a mesh the chaos layer leaves out, a pass twin drawing with its own material (MaterialOverride) and the item's own
+///   unmarked meshes; an effect's mesh below the owner and the chaos glow twin are left;
+/// - a dye set while it is on (EquipApplier.SetColors, DyeCycleRig) stays under it and shows at its end (LayerEntry::RemoveLayer).
 /// Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class TextureOverrideCheck : Node3D
@@ -29,7 +33,30 @@ public partial class TextureOverrideCheck : Node3D
 
     public override void _Ready() => Run();
 
-    static Texture2D Base(MeshInstance3D mi, int i) => mi.GetActiveMaterial(i) is ShaderMaterial sm ? sm.GetShaderParameter(ShaderParam.BaseTex).As<Texture2D>() : null;
+    static Texture2D Base(MeshInstance3D mi, int i) => (i < 0 ? mi.MaterialOverride : mi.GetActiveMaterial(i)) is ShaderMaterial sm ? sm.GetShaderParameter(ShaderParam.BaseTex).As<Texture2D>() : null;
+    static Texture2D OtherBase(MeshInstance3D mi, int i) => Base(mi, i);
+    static Vector3 Color0(MeshInstance3D mi) => mi.GetActiveMaterial(0) is ShaderMaterial sm ? sm.GetShaderParameter(ShaderParam.Color0).AsVector3() : default;
+
+    /// <summary>The owner's textured surfaces other than the character meshes the chaos layer marks: an unmarked mesh's
+    /// surfaces, a pass twin's MaterialOverride (-1); an effect's nodes and the chaos glow twin are left.</summary>
+    static void Others(Node n, List<(MeshInstance3D Mi, int I, Material Before)> into, bool underMarked)
+    {
+        if (n is EffectInstance or EffectObjectNode or EffectDummyNode3D or ChaosLightEffect or TextureOverrideEffect) return;
+        if (n is MeshInstance3D mi && mi.Mesh != null)
+        {
+            if (underMarked && mi.Name.ToString().EndsWith(ChaosGlowSource.TwinSuffix)) return;
+            if (!mi.HasMeta(ChaosLayers.Meta))
+            {
+                if (mi.MaterialOverride is ShaderMaterial w) { if (w.GetShaderParameter(ShaderParam.HasTex).VariantType == Variant.Type.Bool) into.Add((mi, -1, w)); }
+                else
+                    for (int i = 0; i < mi.Mesh.GetSurfaceCount(); i++)
+                        if ((mi.GetSurfaceOverrideMaterial(i) ?? mi.Mesh.SurfaceGetMaterial(i)) is ShaderMaterial sm && sm.GetShaderParameter(ShaderParam.HasTex).VariantType == Variant.Type.Bool)
+                            into.Add((mi, i, mi.GetSurfaceOverrideMaterial(i)));
+            }
+        }
+        bool marked = n is MeshInstance3D m2 && m2.HasMeta(ChaosLayers.Meta);
+        for (int i = 0; i < n.GetChildCount(); i++) Others(n.GetChild(i), into, marked);
+    }
     static bool Ctrl(MeshInstance3D mi, int i) => mi.GetActiveMaterial(i) is ShaderMaterial sm && sm.GetShaderParameter(ShaderParam.HasCtrl).AsBool();
 
     async void Run()
@@ -65,6 +92,29 @@ public partial class TextureOverrideCheck : Node3D
                 if (mi.GetActiveMaterial(i) is ShaderMaterial sm && ModelBuilder.IsCharacterShader(sm.Shader))
                     own.Add((mi, i, mi.GetSurfaceOverrideMaterial(i), sm, Base(mi, i), Ctrl(mi, i)));
 
+        // the owner's other textured meshes: a mesh the chaos layer leaves out, a pass twin with its own material, an effect's
+        // mesh (left) and a chaos glow twin (left)
+        var dataOthers = new List<(MeshInstance3D Mi, int I, Material Before)>();
+        Others(actor, dataOthers, false);
+        GD.Print($"texture override: {own.Count} character surfaces, {dataOthers.Count} other textured surfaces and twins on the item");
+        var charMat = (ShaderMaterial)own[0].Active;
+        var plain = new MeshInstance3D { Name = "Plain", Mesh = own[0].Mi.Mesh };
+        for (int i = 0; i < plain.Mesh.GetSurfaceCount(); i++) plain.SetSurfaceOverrideMaterial(i, MaterialCopy.Of(charMat));
+        actor.AddChild(plain);
+        var twinMat = MaterialCopy.Of(charMat);
+        var twin = new MeshInstance3D { Name = "Twin", Mesh = own[0].Mi.Mesh, MaterialOverride = twinMat };
+        actor.AddChild(twin);
+        var fxHolder = new EffectDummyNode3D(actor, actor, Transform3D.Identity, false, false) { Name = "FxDummy" };
+        var fxMesh = new MeshInstance3D { Name = "FxMesh", Mesh = own[0].Mi.Mesh };
+        fxHolder.AddChild(fxMesh);
+        actor.AddChild(fxHolder);
+        var chaosTwin = new MeshInstance3D { Name = own[0].Mi.Name + ChaosGlowSource.TwinSuffix, Mesh = own[0].Mi.Mesh, MaterialOverride = MaterialCopy.Of(charMat) };
+        own[0].Mi.AddChild(chaosTwin);
+        var others = new List<(MeshInstance3D Mi, int I, Material Before)>();
+        Others(actor, others, false);
+        Check(others.Exists(o => o.Mi == plain) && others.Exists(o => o.Mi == twin && o.I == -1) && !others.Exists(o => o.Mi == fxMesh || o.Mi == chaosTwin),
+            "the census of the other meshes");
+
         var part = Part(effects, Freeze);
         Check(part != null && part.Loop && part.OverrideTexture == "Model/Effect/Textures/textureoverride_ice.dds", $"{Freeze}: the part");
         if (part == null) { Done(); return; }
@@ -75,7 +125,11 @@ public partial class TextureOverrideCheck : Node3D
         Check(fx != null && fx.Texture != null, "the freeze texture did not load");
         if (fx == null) { Done(); return; }
         actor.AddChild(fx);
-        Check(fx.Swapped == own.Count, $"{fx.Swapped} surfaces swapped for {own.Count}");
+        Check(fx.Swapped == own.Count + others.Count, $"{fx.Swapped} surfaces swapped for {own.Count} + {others.Count}");
+        foreach (var o in others)
+            Check(OtherBase(o.Mi, o.I) == fx.Texture, $"on: the other mesh {o.Mi.Name}/{o.I} base {OtherBase(o.Mi, o.I)?.ResourcePath}");
+        Check(fxMesh.GetSurfaceOverrideMaterial(0) == null && chaosTwin.MaterialOverride is ShaderMaterial ct && Base(chaosTwin, -1) != fx.Texture,
+            "on: an effect's mesh or the chaos glow twin took the texture");
         foreach (var o in own)
             Check(Base(o.Mi, o.I) == fx.Texture && !Ctrl(o.Mi, o.I) && o.Mi.Mesh.SurfaceGetMaterial(o.I) is ShaderMaterial sm0
                 && sm0.GetShaderParameter(ShaderParam.HasCtrl).AsBool() == (o.Over == null ? o.Ctrl : sm0.GetShaderParameter(ShaderParam.HasCtrl).AsBool()),
@@ -90,6 +144,43 @@ public partial class TextureOverrideCheck : Node3D
 
         // off: the old materials
         actor.RemoveChild(fx); fx.Free();
+        foreach (var o in others)
+            Check((o.I < 0 ? o.Mi.MaterialOverride : o.Mi.GetSurfaceOverrideMaterial(o.I)) == o.Before, $"off: the other mesh {o.Mi.Name}/{o.I} not restored");
+        actor.RemoveChild(plain); plain.Free();
+        actor.RemoveChild(twin); twin.Free();
+        actor.RemoveChild(fxHolder); fxHolder.Free();
+        own[0].Mi.RemoveChild(chaosTwin); chaosTwin.Free();
+        others.RemoveAll(o => !IsInstanceValid(o.Mi));
+
+        // a dye while it is on: the override stays, the dye shows at its end (SetColors and DyeCycleRig)
+        {
+            var d = own.Find(o => o.I == 0 && o.Mi.GetActiveMaterial(0) is ShaderMaterial dm && !dm.GetShaderParameter(ShaderParam.Skin).AsBool());
+            Check(d.Mi != null, "no dyeable surface 0");
+            if (d.Mi != null)
+            {
+                var fxD = TextureOverrideEffect.Make(part, actor, builder);
+                actor.AddChild(fxD);
+                var shown = d.Mi.GetSurfaceOverrideMaterial(0);
+                var keep = d.Over is ShaderMaterial km ? new[] { km.GetShaderParameter(ShaderParam.Color0), km.GetShaderParameter(ShaderParam.Color1), km.GetShaderParameter(ShaderParam.Color2) } : null;
+                var red = new Ms2.Net.Packets.Rgba(0, 0, 255, 255);
+                EquipApplier.SetColors(d.Mi, false, red, red, red);
+                Check(d.Mi.GetSurfaceOverrideMaterial(0) == shown && Base(d.Mi, 0) == fxD.Texture && !Ctrl(d.Mi, 0), "dye on: the override went away");
+                Check(!Color0(d.Mi).IsEqualApprox(new Vector3(1, 0, 0)), "dye on: the dye shows over the override");
+                var cycle = new Ms2.Ui.Items.ItemColorCycle(new[] { default(Ms2.Ui.Items.ItemColorCycle.Slot) with { DelayMs = 1 }, default(Ms2.Ui.Items.ItemColorCycle.Slot) with { DelayMs = 1 } }, 0);
+                var green = new Vector3(0, 1, 0);
+                var rig = new EquipApplier.DyeCycleRig(new[] { new EquipApplier.DyeCycleRig.Entry(default, cycle,
+                    new[] { new EquipApplier.DyeCycleRig.VecColors(green, green, green), new EquipApplier.DyeCycleRig.VecColors(green, green, green) }, new[] { d.Mi }) });
+                Check(rig.Tick(10) == 1 && d.Mi.GetSurfaceOverrideMaterial(0) == shown && !Color0(d.Mi).IsEqualApprox(green), "dye cycle on: the dye shows over the override");
+                actor.RemoveChild(fxD); fxD.Free();
+                Check(Color0(d.Mi).IsEqualApprox(green) && Ctrl(d.Mi, 0) == d.Ctrl && Base(d.Mi, 0) == d.Tex, $"dye off: color0 {Color0(d.Mi)}, not the dye set under the override");
+                d.Mi.SetSurfaceOverrideMaterial(0, d.Over);
+                if (keep != null)
+                {
+                    var km2 = (ShaderMaterial)d.Over;
+                    km2.SetShaderParameter(ShaderParam.Color0, keep[0]); km2.SetShaderParameter(ShaderParam.Color1, keep[1]); km2.SetShaderParameter(ShaderParam.Color2, keep[2]);
+                }
+            }
+        }
         foreach (var o in own)
             Check(o.Mi.GetSurfaceOverrideMaterial(o.I) == o.Over && Base(o.Mi, o.I) == o.Tex && Ctrl(o.Mi, o.I) == o.Ctrl, $"off: {o.Mi.Name}/{o.I} not restored");
 
@@ -226,7 +317,7 @@ public partial class TextureOverrideCheck : Node3D
             var p = new EffectPart { Type = "textureoverride", TypeId = EffectSkipTable.TypeTextureOverride, OverrideTexture = part.OverrideTexture, Duration = 0.1f };
             var fx4 = TextureOverrideEffect.Make(p, actor, builder);
             actor.AddChild(fx4);
-            Check(fx4.Swapped == own.Count, "lasting: not on");
+            Check(fx4.Swapped == own.Count + others.Count, "lasting: not on");
             ulong until = Time.GetTicksMsec() + 3000;
             while (IsInstanceValid(fx4) && Time.GetTicksMsec() < until) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             Check(!IsInstanceValid(fx4), "lasting: still there after its duration");

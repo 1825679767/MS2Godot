@@ -12,9 +12,9 @@ namespace Ms2.Ui.Hud;
 /// and the background's event tag (m_eventBg). The movie answers its clicks with onClickReward and onClickCompleteReward and asks for the
 /// tooltips of a stamp's quest (getTooltipQuest) and of a reward item (getTooltipItem). A rewarded stamp quest (an event mission of
 /// kind 2, <see cref="OnQuestEvent"/>) updates its stamp, the count and the rewards.
-/// STILL-OPEN: no event row with a stamp event in either data set (only injected events and the unit tests cover it); the server's answer
-/// to the reward requests is not handled by a recovered handler; m_eventBg's vfunc_13 (the event tag) is not a recovered member, so the
-/// tag is passed to the movie as the stamps' and rewards' eventTag only.
+/// The server's answer to the two reward requests is CSceneStateGame::OnEventReward (@0x141735dd0, scenestategame.cpp:9025-9060): modes 0
+/// and 1 show the reward notice and refresh this board (FUN_140ed7ea0), handled in the HUD's EventRewardGranted wiring.
+/// No event row with a stamp event in either data set and no stamp event sent by our servers: only injected events and the unit tests cover it.
 /// </summary>
 public sealed class StampEventDialogController : UiController
 {
@@ -55,6 +55,9 @@ public sealed class StampEventDialogController : UiController
         RefreshRewards(e);
         SetCompleteReward(e);
         RefreshCount();
+        // ASMovieClip::vfunc_13 @0x1422c2220 (asmovieclip.cpp:111) is GotoAndPlay(label); the label is GetEventTag (@0x140ed9560,
+        // uistampeventdialog.cpp:394-399), the event's title tag (uistampeventdialog.cpp:108-111).
+        if (Host.Child("m_eventBg") is { } bg) Host.Invoke(bg, "gotoAndPlay", e.Tag ?? "");
     }
 
     /// <summary>AddStamps (@0x140ed81a0): the stamp's text is its quest's name once the quest is active or rewarded, else the closed stamp text.</summary>

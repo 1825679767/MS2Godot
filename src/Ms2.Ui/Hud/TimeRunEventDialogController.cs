@@ -14,8 +14,10 @@ namespace Ms2.Ui.Hud;
 /// and the complete count of each day tab (setTabCount). The movie answers a click with onReceiveItem (Quest mode 0x1b), onClickReward and
 /// onClickFinalReward (EventReward modes 4 and 3), and asks for the tab tooltip (getTabTooltip) and the exp tooltip of a quest (getTooltip
 /// "guide"). A type 5 quest of event mission kind 3 (<see cref="OnQuestEvent"/>) refreshes the list, the rewards and the tab counts.
-/// STILL-OPEN: no time run event row in either data set (only injected events and the unit tests cover it); the server's answer to the
-/// reward requests is not handled by a recovered handler other than the EventReward grant.
+/// The server's answer to the reward requests is CSceneStateGame::OnEventReward (@0x141735dd0, scenestategame.cpp:9049-9060): modes 3 and 4
+/// show the reward notice and call OpenRewardDialog (@0x140ee4570, uitimeruneventdialog.cpp:372-378: UpdateRewardData, then the game menu's
+/// count), handled in the HUD's EventRewardGranted wiring through <see cref="Refresh"/>; no other mode reaches this dialog.
+/// No time run event row in either data set: only injected events and the unit tests cover it.
 /// </summary>
 public sealed class TimeRunEventDialogController : UiController
 {

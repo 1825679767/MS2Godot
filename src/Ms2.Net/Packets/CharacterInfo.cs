@@ -410,6 +410,12 @@ public sealed class MyCharacter {
     /// <summary>The item event hub's vfunc_22 (OnItemPutOnOrOff mode 5, scenestategame.cpp:2603) for the own PC: the worn
     /// item of the uid (CEquipment::FindItemByUid) after its move.</summary>
     public event Action<EquipItem> OwnWornItemMoved;
+    /// <summary>The item event hub's vfunc_29 (OnBadgeEquip mode 0, scenestategame.cpp:11036) for the own PC: the gem item put
+    /// on; the listeners' vfunc_30 (UICollectItemGroupEventDialog::vfunc_30 @0x140be8ad0 refreshes).</summary>
+    public event Action<EquipItem> OwnGemPutOn;
+    /// <summary>The item event hub's vfunc_30 (OnBadgeEquip mode 1, scenestategame.cpp:11052) for the own PC: the gem item
+    /// RemoveByGemType took off; the listeners' vfunc_31.</summary>
+    public event Action<EquipItem> OwnGemTakenOff;
 
     /// <summary>The own FieldAddUser: object id, user block, the title (PC::FUN_141661c00 = m_n10f4) and the architect score
     /// values after the ride block (scenestategame.cpp:11220-11224).</summary>
@@ -825,21 +831,27 @@ public sealed class MyCharacter {
     /// CSceneStateGame::OnBadgeEquip (scenestategame.cpp:11006) for the own object's PCGemEquip: mode 0 EquipItem
     /// (gemslot_2.cpp:270): a gem item (GetGem() != 0) goes in by its gem type (EquipByGemType), replacing the one of that
     /// type; mode 1 RemoveByGemType (:257) of the packet's u8. Returns whether the gems changed.
-    /// The damage-font gem load (scenestategame.cpp:11031-11039) is the field PCs' (NpcEmoticons.OnBadgeEquip).
-    /// STILL-OPEN: mode 0's FUN_140523c40 (the item made from its id and rarity; an unknown id stops it) is not checked;
-    /// the actor hooks (pPC->FUN_14166ccb0()->vfunc_29 / vfunc_30) and the own ItemEventDispatcher's vfunc_29 / vfunc_30;
-    /// other PCs' PCGemEquip (their packets are dropped here).
+    /// <paramref name="itemKnown"/> is mode 0's CItem::FUN_140523c40 (:11017): an item id without data stops the client before
+    /// anything; null takes every id as known. The own item event hub's vfunc_29 (:11036, <see cref="OwnGemPutOn"/>) follows
+    /// every known mode 0 gem of the own object, and its vfunc_30 (:11052, <see cref="OwnGemTakenOff"/>) a mode 1 that took a
+    /// gem off. The field PCs' PCGemEquip, the damage-font gem load (:11031-11039) and the state's vfunc_29 (a swim gem; the
+    /// base State::vfunc_30 is empty, state.cpp:959) are NpcEmoticons.OnBadgeEquip's.
     /// </summary>
-    public bool Apply(BadgeEquipMessage b) {
+    public bool Apply(BadgeEquipMessage b, Func<int, bool> itemKnown = null) {
         if (User == null || b.ObjectId != ObjectId) return false;
+        if (b.Mode == 0 && b.Item != null && itemKnown != null && !itemKnown(b.Item.Id)) return false;
         var gems = Gems ?? Array.Empty<EquipItem>();
+        EquipItem off = null;
+        bool changed = true;
         if (b.Mode == 0 && b.Item != null && b.Item.GemType != 0)
             Gems = gems.Where(g => g.GemType != b.Item.GemType).Append(b.Item).ToList();
-        else if (b.Mode == 1 && gems.Any(g => g.GemType == b.GemType))
+        else if (b.Mode == 1 && (off = gems.FirstOrDefault(g => g.GemType == b.GemType)) != null)
             Gems = gems.Where(g => g.GemType != b.GemType).ToList();
-        else return false;
-        Changed?.Invoke();
-        return true;
+        else changed = false;
+        if (changed) Changed?.Invoke();
+        if (b.Mode == 0 && b.Item != null) OwnGemPutOn?.Invoke(b.Item);
+        else if (off != null) OwnGemTakenOff?.Invoke(off);
+        return changed;
     }
 
     /// <summary>The own Stat (0x2E): the values of the stats it carries (PC's m_unk_1c0[0..2]).</summary>

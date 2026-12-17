@@ -1762,12 +1762,14 @@ public sealed partial class EquipApplier
     static Vector3 V(Rgba c) => new(c.R / 255f, c.G / 255f, c.B / 255f);
 
     /// <summary>Sets the dye colours of a mesh drawn with the character shader: skin=true for the skin material only, false for the rest.
-    /// Returns the tinted override ShaderMaterial, or null when the mesh is not tinted.</summary>
+    /// Returns the tinted override ShaderMaterial, or null when the mesh is not tinted. Under a running texture override the
+    /// colours go to the material it puts back (<see cref="TextureOverrideEffect.DyeUnder"/>): they sit below its layer.</summary>
     internal static ShaderMaterial SetColors(MeshInstance3D n, bool skin, Rgba? c0, Rgba? c1, Rgba? c2)
     {
         var over = n.GetSurfaceOverrideMaterial(0) as ShaderMaterial;
         var sm = over ?? n.GetActiveMaterial(0) as ShaderMaterial;
         if (sm == null || sm.GetShaderParameter(ShaderParam.Skin).AsBool() != skin) return null;
+        if (over != null && TextureOverrideEffect.DyeUnder(n, 0) is { } under) over = under;
         var copy = over ?? MaterialCopy.Of(sm);
         if (c0 is { } a) copy.SetShaderParameter(ShaderParam.Color0, V(a));
         if (c1 is { } b) copy.SetShaderParameter(ShaderParam.Color1, V(b));
@@ -2419,13 +2421,17 @@ public sealed partial class EquipApplier
                     var mi = meshes[j];
                     if (!GodotObject.IsInstanceValid(mi) || mi.IsQueuedForDeletion()) continue;
                     var m = mi.GetSurfaceOverrideMaterial(0) as ShaderMaterial;
+                    // under a running texture override: the material it puts back (TextureOverrideEffect.DyeUnder)
+                    if (m != null && TextureOverrideEffect.DyeUnder(mi, 0) is { } under) m = under;
                     if (m != null)
                     {
                         m.SetShaderParameter(ShaderParam.Color0, c.C0);
                         m.SetShaderParameter(ShaderParam.Color1, c.C1);
                         m.SetShaderParameter(ShaderParam.Color2, c.C2);
                     }
-                    if (mi.MaterialOverride is ShaderMaterial ov && ov != m && !ov.GetShaderParameter(ShaderParam.Skin).AsBool())
+                    var ov = mi.MaterialOverride as ShaderMaterial;
+                    if (ov != null && TextureOverrideEffect.DyeUnder(mi, TextureOverrideEffect.Whole) is { } underWhole) ov = underWhole;
+                    if (ov != null && ov != m && !ov.GetShaderParameter(ShaderParam.Skin).AsBool())
                     {
                         ov.SetShaderParameter(ShaderParam.Color0, c.C0);
                         ov.SetShaderParameter(ShaderParam.Color1, c.C1);
@@ -2855,10 +2861,11 @@ public sealed partial class EquipApplier
             }
             ps.AddChild(new Look.ChainSwing(chain, md, ps, item.Slot == EquipSlot.MT ? skel : null, partScale, part.Wind));
         }
-        // CKfmModel::vfunc_6 (kfmmodel.cpp:403-408) plays the model's Idle_A once it has loaded
-        // STILL-OPEN: the clip is built with no accum-root filter, so an Idle_A that keys a self bone would override the self
-        // bone pose placed above; the cap census does not test this (its one self-bone kfm cap, 11300709, wears its model by
-        // itemPreset, not capAttach).
+        // CKfmModel::vfunc_6 (kfmmodel.cpp:403-408) plays the model's Idle_A once it has loaded. No filter: its controllers stay
+        // bound to the self nodes moved under the attach node, so a key on one is that node's local there, which the clip's
+        // track writes as the self bone's pose while the placement is the identity. ItemKfmSelfBoneIdleSweepTests: Idle_A keys
+        // 250 self nodes in the restore data (224 GMS2); the 113 (112) on weapons hang on the stance carrier, which takes the
+        // dummy, and no other has a dummy or a body-mesh target, so every one plays at its client place (kfm_self_idle.tscn).
         string kfDir = kfmEntry[..(kfmEntry.LastIndexOf('/') + 1)];
         KfAnimation LoadKf(KfmFile.Sequence s)
         {

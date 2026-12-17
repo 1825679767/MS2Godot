@@ -40,12 +40,15 @@ public partial class HudScene
         live.Items.Added += onAdded;
         live.Items.Removed += onRemoved;
         live.Items.Changed += onChanged;
+        var me = live.Me;
+        me.OwnGemPutOn += onAdded;                                                        // vfunc_30: the hub's vfunc_29
         unwatchCollectItemGroup = () =>
         {
             unwatchCollectItemGroup = null;
             live.Items.Added -= onAdded;
             live.Items.Removed -= onRemoved;
             live.Items.Changed -= onChanged;
+            me.OwnGemPutOn -= onAdded;
             if (collectItemGroup == c && collectItemGroupMovie != null) c.CloseAtOnce();     // CloseClosableDialogs at the scene's leave
         };
         var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));

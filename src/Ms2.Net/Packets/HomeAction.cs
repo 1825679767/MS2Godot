@@ -25,12 +25,13 @@ public abstract record HomeActionMessage(byte Kind)
         return kind != UgcOxKind ? new HomeActionOther(kind, 0) : ReadUgcOx(r);
     }
 
-    /// <summary>Kind 10's body after the kind byte (FUN_140dff600): the u8 sub type, then the stage body for 0xd-0xf.</summary>
+    /// <summary>Kind 10's body after the kind byte (FUN_140dff600): the u8 sub type, then that sub type's body; a known sub type's
+    /// body is the whole packet (ExpectEnd), an unknown one is left unread as the client reads nothing for it.</summary>
     public static HomeActionMessage ReadUgcOx(ByteReader r)
     {
         const byte kind = UgcOxKind;
         byte sub = r.ReadByte();
-        return sub switch
+        HomeActionMessage m = sub switch
         {
             UgcOxFees.Sub => UgcOxFees.ReadBody(r),
             UgcOxCreated.Sub => UgcOxCreated.ReadBody(r),
@@ -41,6 +42,8 @@ public abstract record HomeActionMessage(byte Kind)
             >= UgcOxStage.First and <= UgcOxStage.Last => UgcOxStage.ReadBody(sub, r),
             _ => new HomeActionOther(kind, sub),
         };
+        if (m is not HomeActionOther) r.ExpectEnd($"HomeAction 10 sub {sub}");
+        return m;
     }
 }
 

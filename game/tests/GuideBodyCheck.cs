@@ -12,7 +12,7 @@ namespace Ms2Godot.Tests;
 /// PCBase::vfunc_10, pcbase.cpp:905-925) under StateSkillMagicControl::vfunc_3's steps (stateskillmagiccontrol.cpp:83-100):
 /// a wall stops it (the capsule's side at the wall), a 20 high step that the controller climbs leaves the create height
 /// and the step goes back, flat ground keeps it steering at its speed, a pc's and an npc's body do not stop it (groups 2
-/// and 4 are not in its 0x389), and its maxDistance holds; a freed body keeps its last feet. No game data. 0 B per step. Quits with 0 when all hold, else 1.
+/// and 4 are not in its 0x389), its maxDistance holds, and a force zone pushes a still guide; a freed body keeps its last feet. No game data. 0 B per step. Quits with 0 when all hold, else 1.
 /// Run from game/: godot-mono --headless --path . res://tests/guide_body.tscn
 /// </summary>
 public partial class GuideBodyCheck : Node3D
@@ -109,6 +109,17 @@ public partial class GuideBodyCheck : Node3D
         var d = Guide(System.Numerics.Vector3.Zero);
         Steer(d, south, 240);
         Check(-d.Position.Y < Range && -d.Position.Y > Range - Speed * Dt - 2f, $"range: held under {Range}, got {d.Position}");
+
+        // a force zone (an npc cast's push cylinder 100 west of it): with no key held the guide drifts east at VelH, as
+        // vfunc_3's zero step still runs vfunc_68 and its FUN_141bc8420 push (pcbase.cpp:1771-1776)
+        var f = Guide(new System.Numerics.Vector3(0, -800, 0));
+        var zones = new List<Ms2.Formats.World.ForceZone.Source>
+            { new(new System.Numerics.Vector3(-100, -800, 0), new Ms2.Formats.World.PushCylinder(300f, 0f, 500f, 0f, 300f)) };
+        ((GuideBody)f.Mover).ForceNpcs = zones;
+        Steer(f, System.Numerics.Vector3.Zero, 30);
+        Check(System.MathF.Abs(f.Position.X - 300f * 30 * Dt) < 2f && System.MathF.Abs(f.Position.Y + 800f) < 0.5f
+              && System.MathF.Abs(f.Position.Z) <= SkillMagicGuide.HeightSlack,
+            $"force zone: 0.5 s still in a 300/s push is x {300f * 30 * Dt}, got {f.Position}");
 
         // 0 B per step through the controller
         var e = Guide(new System.Numerics.Vector3(0, -400, 0));

@@ -22,6 +22,7 @@ public class HouseOptionTests
         public string Text(string key) => key;
         public string CommonText(string key) => key;
         public string InputText(MessageBoxData box) => Password;
+        public void HomeMenuPriority() => Log.Add("priority");
     }
 
     static (HouseVisitQuestion q, VisitHost h, List<MessageBoxData> shown, List<int> common) Make()
@@ -62,6 +63,30 @@ public class HouseOptionTests
             Assert.That(shown[0].Callback(button, shown[0]), Is.True);
             Assert.That(h.Log, Is.EqualTo(new[] { $"send {kind} '' True", "circle False" }));
             Assert.That(q.Answered, Is.True);
+        }
+    }
+
+    // FUN_141262650 (gameoptionstruct.cpp:3568-3592): after an answer, the next ResponseCube 0x14 opens the home priority once.
+    [Test] public void AfterAnAnswerTheHomeMenuPriorityOpensOnce()
+    {
+        var (q, h, shown, _) = Make(); q.Ask(); shown[0].Callback(0, shown[0]); h.Log.Clear();
+        q.AfterAnswer();
+        Assert.That(h.Log, Is.EqualTo(new[] { "priority" }));
+        Assert.That(q.Answered, Is.False, "m_bAnswered is used up");
+        q.AfterAnswer();
+        Assert.That(h.Log, Is.EqualTo(new[] { "priority" }), "a second home info does not open it again");
+    }
+
+    [Test] public void AfterAnswerNeedsAnAnswerAndTheChecks()
+    {
+        { var (q, h, _, _) = Make(); q.AfterAnswer(); Assert.That(h.Log, Is.Empty, "no answer yet"); }
+        foreach (var set in new Action<VisitHost>[] { x => x.HasTutorial = true, x => x.PersonalInfoFeature = false, x => x.HasLocalPlayer = false,
+                                                      x => x.HasNoHome = true, x => x.InMyHouse = false })
+        {
+            var (q, h, shown, _) = Make(); q.Ask(); shown[0].Callback(2, shown[0]); h.Log.Clear();
+            set(h); q.AfterAnswer();
+            Assert.That(h.Log, Is.Empty);
+            Assert.That(q.Answered, Is.True, "a refused check keeps the answer for a later home info");
         }
     }
 

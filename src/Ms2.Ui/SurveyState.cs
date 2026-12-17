@@ -9,8 +9,11 @@ namespace Ms2.Ui;
 /// takes HomeAction kind 5 packets whether open or not (HandlePacket @0x140eda1b0). Sub type 4 stores the survey (m_178 owner, m_180
 /// id, m_188 flag, m_190 question, m_198 answers) and opens the window; the other sub types print chat lines of common strings
 /// 0xc8d-0xc9a; sub type 6 (a result) also closes the window when it shows the same survey.
+/// The voting window has no time limit of its own: UISurveyDialog (uisurveydialog.cpp:34-245) has no tick and no time field, and the
+/// movie's SurveyDialog class keeps no timer (its only callbacks are OnVote and OnClose); the window stays until a vote, a close or a
+/// sub type 6 result.
 /// STILL-OPEN: FUN_141924740's exact meaning (the client closes the window with it before sub type 4 opens it again; here
-/// "it is open"), and the voting window's own time limit, which no source here shows.
+/// "it is open").
 /// </summary>
 public sealed class SurveyState
 {

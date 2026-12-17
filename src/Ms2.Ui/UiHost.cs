@@ -561,8 +561,15 @@ public sealed class UiHost
     public void Align(object target, int mode, int dx, int dy)
     {
         if (Rt.IsNullish(target)) return;
+        Align(target, mode, dx, dy, (int)Rt.ToNumber(Get(target, "width")), (int)Rt.ToNumber(Get(target, "height")));
+    }
+
+    /// <summary>ASDisplayObject::vfunc_1 (@0x1422bf8c0, asdisplayobject.cpp:51): <see cref="Align(object, int, int, int)"/> by the
+    /// given width and height.</summary>
+    public void Align(object target, int mode, int dx, int dy, int w, int h)
+    {
+        if (Rt.IsNullish(target)) return;
         int sw = (int)Player.StageW, sh = (int)Player.StageH;
-        int w = (int)Rt.ToNumber(Get(target, "width")), h = (int)Rt.ToNumber(Get(target, "height"));
         int cx = (int)((sw - w) * 0.5f), cy = (int)((sh - h) * 0.5f);
         (int x, int y) = mode switch
         {

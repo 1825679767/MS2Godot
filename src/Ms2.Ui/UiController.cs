@@ -78,6 +78,9 @@ public abstract class UiController
     /// <see cref="LayoutAndClear"/> clears it.</summary>
     protected void MarkRealign() => realign = true;
 
+    /// <summary>m_60 (UISwfEntity), for a subclass's own vfunc_43.</summary>
+    protected bool RealignMarked => realign;
+
     /// <summary>ASDisplayObject::SetPositionInt of m_30, for a subclass's own vfunc_43.</summary>
     protected void SetPositionInt(int x, int y) => SetPosition(x, y);
 
@@ -388,7 +391,7 @@ public abstract class UiController
     protected virtual bool HasDragBar => Host.Child("m_dragBar") != null;
 
     /// <summary>ASDisplayObject::GetPosition of m_30 (asdisplayobject.cpp:465).</summary>
-    (float X, float Y) Position() =>
+    protected (float X, float Y) Position() =>
         ((float)Rt.ToNumber(Host.Get(Host.Entity, "x")), (float)Rt.ToNumber(Host.Get(Host.Entity, "y")));
 
     /// <summary>ASDisplayObject::SetPositionFloat (asdisplayobject.cpp:195) of m_30.</summary>
@@ -496,7 +499,7 @@ public abstract class UiController
     /// <summary>Whether this dialog has a drag bar (public read for sibling snap collection).</summary>
     public bool IsDraggable => Host?.Entity != null && HasDragBar;
 
-    (double W, double H) StageSize()
+    protected (double W, double H) StageSize()
     {
         double w = Host.Player.StageW > 0 ? Host.Player.StageW : Host.ClientStageW;
         double h = Host.Player.StageH > 0 ? Host.Player.StageH : Host.ClientStageH;

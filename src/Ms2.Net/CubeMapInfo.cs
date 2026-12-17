@@ -8,9 +8,10 @@ namespace Ms2.Net;
 /// height 5, the house setting cleared, no permission and no layout. The field teardown (WorldService FUN_141bbc580,
 /// worldservice_1.cpp:10015, through FUN_1410b76a0 to the reset FUN_1410d0310, cubemapinformationservice_3.cpp:5428-5480)
 /// clears them on every new field load (<see cref="Reset"/>); LoadMap's same-map early return does not.
-/// STILL-OPEN: the map id setter's pass over the cubes (FUN_1410c3020, :1398-1410) and the plot bounds FUN_1410c3670
-/// (:4733, p300 / p30c from the area and height) are not ported, nor the setting's Apply on the read info
-/// (scenestategame.cpp:2241).
+/// The plot bounds FUN_1410c3670 (:4733, p300 / p30c) are Ms2.Ui.CubeCellMap.ApplyArea and the setting's Apply on the read
+/// info (scenestategame.cpp:2241) is the session's ApplyHomeSetting.
+/// STILL-OPEN: the map id setter's pass over the cubes (FUN_1410c3020, :1398-1410: each cube with field48 0 takes the map id
+/// in field54) is not ported; nothing drawn reads it.
 /// </summary>
 public sealed class CubeMapInfo
 {

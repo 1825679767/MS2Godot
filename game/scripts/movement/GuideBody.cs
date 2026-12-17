@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Godot;
 
 namespace Ms2Godot.Movement;
@@ -10,15 +11,23 @@ namespace Ms2Godot.Movement;
 /// bNoVelocity (StateSkillMagicControl::vfunc_3, stateskillmagiccontrol.cpp:94): no gravity or fall step, the controller's
 /// up / side / down move (<see cref="NxController.Move"/>), back to the old feet when the result is not finite, then the
 /// world box's slide. Game axes in and out (x, y ground, z up); no allocation per move.
-/// STILL-OPEN: the client's controller actor keeps the default collision group 0 (no SetCollisionGroup), which the pcs'
-/// 0x399 sweeps meet; this body is on no layer, so nothing else bumps into it.
-/// STILL-OPEN: vfunc_68's nFlags also take the owner's buff ignore groups (GetIgnoreCollisionGroups, pcbase.cpp:1771) and
-/// the force zones' push (FUN_141bc8420); neither is applied to the guide here.
+/// The client's guide controller is on the pcs' group 2 (PCBase::vfunc_10 calls vfunc_109(1), SetCollisionGroup(2),
+/// pcbase.cpp:2254-2260) and a fishing float on 5 (CFishingGuideObject::vfunc_11's vfunc_109(0), cubecraft_1.cpp:1053):
+/// the pcs' 0x399 and the down rays' 0x389 hold neither, only an npc controller's 0x38d holds 2, and no npc here sweeps,
+/// so this body stays on no layer. vfunc_68's nFlags take the guide's own buffs' ignore groups (GetIgnoreCollisionGroups,
+/// pcbase.cpp:1771: m_unk_748 of the guide, which no buff targets), so none.
+/// The force zones' push (FUN_141bc8420, :1772-1776) joins the step when <see cref="ForceRegions"/> / <see cref="ForceNpcs"/>
+/// are set (the magic guide's; the field's zones and the npcs' casts, as the own player's).
 /// </summary>
 public sealed class GuideBody : Ms2.Ui.Skills.IGuideMover
 {
     /// <summary>PCBase::vfunc_10's SetGroups(0x389): the groups the guide's moves meet.</summary>
     public const uint Groups = 0x389;
+
+    /// <summary>The field's region skill objects (FUN_141bc8420's first zones); null for none.</summary>
+    public Ms2.Formats.World.RegionSkillObjects ForceRegions;
+    /// <summary>The npcs' cast zones (FUN_141bc8420's next ones), refilled each frame by the field's npcs; null for none.</summary>
+    public IReadOnlyList<Ms2.Formats.World.ForceZone.Source> ForceNpcs;
 
     readonly CharacterBody3D body;
     readonly NxController nx;
@@ -61,16 +70,20 @@ public sealed class GuideBody : Ms2.Ui.Skills.IGuideMover
     public System.Numerics.Vector3 Feet => Alive ? ToGame(body.GlobalPosition) : last;
 
     /// <summary>
-    /// PCBase::vfunc_68 (pcbase.cpp:1820-1866) for the guide's step: the controller's move by <paramref name="step"/> when it
-    /// is not ZERO (:1822), back to the old feet when the result is not finite (:1825-1828), then the world box: feet outside
+    /// PCBase::vfunc_68 (pcbase.cpp:1820-1866) for the guide's step: <paramref name="step"/> plus the force zones' push over
+    /// <paramref name="dt"/> seconds (FUN_141bc8420 at the feet, :1771-1776; a guide is never dead; a rising zone's bNoVelocity
+    /// changes nothing as the guide passes 1), the controller's move by it when it is not ZERO (:1822), back to the old feet when the result is not finite (:1825-1828), then the world box: feet outside
     /// its x or y sides, or above its top, take the move back on those axes with one more controller move (FUN_141bd36f0,
     /// :1842-1862; the up / down part dropped while the move goes down). Returns the feet point; a freed body (the field
     /// already gone) does not move and returns its last feet.
     /// </summary>
-    public System.Numerics.Vector3 Move(System.Numerics.Vector3 step)
+    public System.Numerics.Vector3 Move(System.Numerics.Vector3 step, float dt = 0f)
     {
         if (!Alive) return last;
         var old = body.GlobalPosition;
+        if (dt > 0f && (ForceRegions != null && ForceRegions.Objects.Count > 0 || ForceNpcs is { Count: > 0 })
+            && Ms2.Formats.World.ForceZone.Step(ToGame(old), false, dt, ForceRegions, ForceNpcs, out var push, out _))
+            step += push;
         var delta = ToGodot(step);
         if (delta != Vector3.Zero) nx.Move(delta);
         var p = body.GlobalPosition;

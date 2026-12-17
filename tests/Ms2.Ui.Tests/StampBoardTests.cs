@@ -197,4 +197,25 @@ public class StampBoardTests
         Assert.That(r.Sent[1].Skip(2).ToArray(), Is.EqualTo(new byte[] { 1 }));
         Assert.That(rt.Errors, Is.Empty);
     }
+
+    /// <summary>OnLoadComplete (uistampeventdialog.cpp:108-111) plays the background clip m_eventBg at the event's title tag
+    /// (ASMovieClip::vfunc_13 = GotoAndPlay, asmovieclip.cpp:111): a "halloween" event shows the halloween background.</summary>
+    [Test]
+    [GameData]
+    public void TheBackgroundPlaysTheEventsTag()
+    {
+        var (packs, src) = SetData();
+        var r = Make(x => x.Ev = Event() with { Tag = "halloween" });
+        var model = new UiModel(GameTables.Shared(packs, "en")) { FeatureEnabledByName = f => LobbyFeatures.IsEnabled(packs, f), HasLocalPlayer = true };
+        var c = new StampEventDialogController(r.Board);
+        var (rt, p) = src.Open(c.Movie, x => x.Budget = 40_000_000);
+        p.StageW = 1280; p.StageH = 720;
+        var host = new UiHost(p, c, model);
+        Assert.That(host.Load(), Is.True, "load: " + string.Join("; ", rt.Errors));
+        for (int i = 0; i < 30; i++) p.Tick();
+        var bg = host.Child("m_eventBg");
+        Assert.That(bg, Is.Not.Null);
+        Assert.That(Rt.ToString(host.Get(bg, "currentLabel")), Is.EqualTo("halloween"));
+        Assert.That(rt.Errors, Is.Empty);
+    }
 }

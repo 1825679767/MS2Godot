@@ -11,8 +11,8 @@ namespace Ms2.Ui.Hud;
 /// uiitemlulluboxdialog): the Lullu box of an OpenItemBoxLullu / OpenItemBoxLulluSimple item (@0x140d22390 gives it the item id
 /// and opens it). The item's function xml names the key and box item tags, the box price, the drop boxes and the theme; the
 /// open buttons check the keys (and boxes, or the mesos of the auto pay) and send the key item's use with "single" / "multi"
-/// (plus "autoPay"); the server's ItemScript mode 0 shows the result.
-/// STILL-OPEN: PC::CanUseItem's skip in the tag count and find (as in the bag count).
+/// (plus "autoPay"); the server's ItemScript mode 0 shows the result. The tag count and find skip the items PC::CanUseItem
+/// refuses (inventory.cpp:835-865, through the host's bag count).
 /// </summary>
 public sealed class ItemLulluBoxDialogController : UiController
 {

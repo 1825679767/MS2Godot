@@ -36,7 +36,7 @@ public class HomeConvenientTests
         Assert.That(h.Log[1], Does.StartWith("cast "));
     }
 
-    static HomeConvenientFacts Ok => new() { OwnsHome = true, CanEnter = true };
+    static HomeConvenientFacts Ok => new() { OwnsHome = true, StateId = 1 };
 
     [Test]
     public void TheBankCallsGates()
@@ -51,15 +51,39 @@ public class HomeConvenientTests
         Assert.That(HomeConvenient.Bank(f, out box), Is.EqualTo(HomeConvenient.Outcome.Refused));
         Assert.That(box, Is.EqualTo(0x660));
         // a rider rides off before the state test
-        f = Ok; f.Riding = true; f.CanEnter = false;
+        f = Ok; f.Riding = true; f.StateId = 2;
         Assert.That(HomeConvenient.Bank(f, out box), Is.EqualTo(HomeConvenient.Outcome.RideOff));
         Assert.That(box, Is.Zero);
-        f = Ok; f.CanEnter = false;
+        f = Ok; f.StateId = 2;
         Assert.That(HomeConvenient.Bank(f, out box), Is.EqualTo(HomeConvenient.Outcome.Refused));
         Assert.That(box, Is.EqualTo(0x661));
         // the bank call does not ask for the own home
         f = Ok; f.OwnsHome = false;
         Assert.That(HomeConvenient.Bank(f, out _), Is.EqualTo(HomeConvenient.Outcome.Call));
+    }
+
+    [Test]
+    public void TheCallsEnterOnlyFromTheStatesMyPcLetsIntoTheHomeCall()
+    {
+        // MyPC::FUN_141527160(0x36), mypc.cpp:1873-1882: idle, emotion, emotion idle, ride (rides off first) and couple emotion
+        foreach (int state in new[] { 1, 0xb, 0xf, 0x3a })
+        {
+            var f = Ok; f.StateId = state;
+            Assert.That(HomeConvenient.Bank(f, out _), Is.EqualTo(HomeConvenient.Outcome.Call), $"bank from {state:x}");
+            Assert.That(HomeConvenient.Doctor(f, out _), Is.EqualTo(HomeConvenient.Outcome.Call), $"doctor from {state:x}");
+        }
+        // walk 2, fall 5, jump 6, skill 0x10, taxi call 0x25, cash call 0x2a, the home call 0x36 itself, outside the field -1
+        foreach (int state in new[] { 2, 5, 6, 0x10, 0x25, 0x2a, 0x36, -1 })
+        {
+            var f = Ok; f.StateId = state;
+            Assert.That(HomeConvenient.Bank(f, out int box), Is.EqualTo(HomeConvenient.Outcome.Refused), $"bank from {state:x}");
+            Assert.That(box, Is.EqualTo(0x661));
+            Assert.That(HomeConvenient.Doctor(f, out box), Is.EqualTo(HomeConvenient.Outcome.Refused), $"doctor from {state:x}");
+            Assert.That(box, Is.EqualTo(0x665));
+        }
+        // the sub state 7 only bars the taxi call 0x25, not 0x36
+        var s7 = Ok; s7.SubState = 7;
+        Assert.That(HomeConvenient.Bank(s7, out _), Is.EqualTo(HomeConvenient.Outcome.Call));
     }
 
     [Test]
@@ -74,7 +98,7 @@ public class HomeConvenientTests
         Assert.That(box, Is.EqualTo(0x664));
         f = Ok; f.Riding = true;
         Assert.That(HomeConvenient.Doctor(f, out _), Is.EqualTo(HomeConvenient.Outcome.RideOff));
-        f = Ok; f.CanEnter = false;
+        f = Ok; f.StateId = 2;
         Assert.That(HomeConvenient.Doctor(f, out box), Is.EqualTo(HomeConvenient.Outcome.Refused));
         Assert.That(box, Is.EqualTo(0x665));
         f = Ok; f.StoreOpen = true;

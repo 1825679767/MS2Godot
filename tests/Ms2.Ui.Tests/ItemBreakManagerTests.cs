@@ -106,6 +106,14 @@ public class ItemBreakManagerTests
         Assert.That(m.CanBreakItem(skin), Is.False);
         m.GachaBox = _ => true;
         Assert.That(m.CanBreakItem(skin), Is.True, "the gacha box path skips the rest");
+        // FUN_140531510 (itembreakmanager.cpp:285-288): with content 0x71 shut down the gacha path returns 0 and the normal checks decide.
+        m.Shutdown = c => c == 0x71;
+        Assert.That(m.CanBreakItem(skin), Is.False, "a shut down gacha box falls back to the reward checks");
+        m.HasIngredients = _ => true;
+        Assert.That(m.CanBreakItem(skin), Is.True, "and passes when those pass");
+        m.HasIngredients = _ => false;
+        m.Shutdown = c => c == 0x54;
+        Assert.That(m.CanBreakItem(skin), Is.True, "another content's shutdown leaves the gacha path");
     }
 
     /// <summary>

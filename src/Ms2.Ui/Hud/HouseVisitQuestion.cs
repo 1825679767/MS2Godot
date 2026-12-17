@@ -24,13 +24,15 @@ public interface IHouseVisitHost
     string CommonText(string key);
     /// <summary>The input text of the box the callback got (GetInputText).</summary>
     string InputText(MessageBoxData box);
+    /// <summary>GetHomeMenuDialog(0x4f7c) and, when the home menu exists, its FUN_140c29b70 (@0x140c29b70, uihomemenudialog.cpp:416): OnHomePriority.</summary>
+    void HomeMenuPriority();
 }
 
 /// <summary>
 /// The question the client asks in the player's own house until the house visit group is agreed: who may visit (public, password,
 /// private). FUN_141262180 asks, FUN_141262830 takes the answer, FUN_141262b70 the six digit password, FUN_141262f10 asks again after the error box.
 /// The live session calls <see cref="Ask"/> after ResponseCube 0x14 stored the home info and the player has a home (scenestategame.cpp:10231-10234, HudScene.OnHomeInfoApplied).
-/// STILL-OPEN: the other client callers (field entry, FUN_141262650's close of the 0x4f7c notice after an answer) are not ported.
+/// After it, the same tail always runs <see cref="AfterAnswer"/> (FUN_141262650). STILL-OPEN: the field entry caller is not ported.
 /// </summary>
 public sealed class HouseVisitQuestion
 {
@@ -66,6 +68,20 @@ public sealed class HouseVisitQuestion
                             host.CommonText("s_personal_infomaion_agreement_visit_myhome_btn_private"));
         box.Callback = OnAnswer;
         Show(box);
+    }
+
+    /// <summary>FUN_141262650 (@0x141262650, gameoptionstruct.cpp:3568-3592): in my own house, after an answer, the home menu's
+    /// OnHomePriority opens the home option dialog, and the answer is used up.</summary>
+    public void AfterAnswer()
+    {
+        if (host.HasTutorial) return;
+        if (!host.PersonalInfoFeature) return;
+        if (!host.HasLocalPlayer) return;
+        if (host.HasNoHome) return;
+        if (!host.InMyHouse) return;
+        if (!Answered) return;
+        host.HomeMenuPriority();
+        Answered = false;
     }
 
     /// <summary>FUN_141262830 (@0x141262830, :3608): 0 public, 1 asks for the password, else private.</summary>

@@ -111,12 +111,13 @@ public class SnowmanEventTests
     }
 
     /// <summary>Loads the widget on the data set; null when the GMS2 data has no such movie (pinned as a FileNotFoundException).</summary>
-    static Opened Open(string set, Rig r, bool localPlayer = true)
+    static Opened Open(string set, Rig r, bool localPlayer = true, string layout = null, ICharacterFolder folder = null)
     {
         var (packs, src) = SetData();
         var tables = GameTables.Shared(packs, "en");
         var model = new UiModel(tables) { FeatureEnabledByName = f => LobbyFeatures.IsEnabled(packs, f), HasLocalPlayer = localPlayer };
         var c = new SnowmanEventDialogController(r.Board);
+        if (layout != null) c.ReadLayout(layout);
         if (set == "gms2")
         {
             try { src.Open(c.Movie); }
@@ -124,13 +125,118 @@ public class SnowmanEventTests
         }
         var (rt, p) = src.Open(c.Movie, x => x.Budget = 40_000_000);
         p.StageW = 1280; p.StageH = 720;
-        var host = new UiHost(p, c, model);
+        var host = new UiHost(p, c, model) { Folder = folder, ClientStageW = 1280, ClientStageH = 720 };
         Assert.That(host.Load(), Is.True, "load: " + string.Join("; ", rt.Errors));
         for (int i = 0; i < 30; i++) p.Tick();
         return new Opened { C = c, Host = host, Rt = rt, P = p };
     }
 
     const string NoMovie = "the GMS2 data has no uisnowmaneventdialog movie";
+
+    // ---- the place: CAlignmentInfo and the event's layout (FUN_140e96a90, vfunc_43, vfunc_53, vfunc_54) ----
+
+    sealed class MemoryFolder : ICharacterFolder
+    {
+        public readonly Dictionary<string, string> Files = new();
+        public string Read(string file) => Files.TryGetValue(file, out var t) ? t : null;
+        public void Write(string file, string text) => Files[file] = text;
+    }
+
+    /// <summary>GetAlignFromName (gfxutilwrappers.cpp:490-509): the nine names without case; anything else is centre.</summary>
+    [Test]
+    public void TheNineAlignNamesGiveTheirAlignTypes()
+    {
+        var names = new[] { "topLeft", "topCenter", "topRight", "centerLeft", "center", "centerRight", "bottomLeft", "bottomCenter", "bottomRight" };
+        Assert.That(names.Select(AlignmentInfo.FromName), Is.EqualTo(new[] { 5, 1, 6, 3, 0, 4, 7, 2, 8 }));
+        Assert.That(AlignmentInfo.FromName("BOTTOMRIGHT"), Is.EqualTo(8));
+        Assert.That(AlignmentInfo.FromName("middle"), Is.EqualTo(0));
+        Assert.That(AlignmentInfo.FromName(""), Is.EqualTo(0));
+    }
+
+    /// <summary>FUN_140e96a90 (uisnowmaneventdialog.cpp:512-535): the root's first child element; a missing offset keeps the old one; a
+    /// layout that does not parse or has no child changes nothing and does not mark the widget.</summary>
+    [Test]
+    public void TheLayoutIsTheRootsFirstChildAndABadOneChangesNothing()
+    {
+        var c = new SnowmanEventDialogController(new Rig(Event()).Board);
+        Assert.That(c.LayoutAlign, Is.EqualTo((6, 0, 0)), "the ctor: top right, no offset");
+        c.ReadLayout("<ms2><dialog align=\"bottomLeft\" offsetX=\"12\" offsetY=\"-30\"/><other align=\"center\"/></ms2>");
+        Assert.That(c.LayoutAlign, Is.EqualTo((7, 12, -30)));
+        c.ReadLayout("<ms2><dialog align=\"topCenter\" offsetY=\"4\"/></ms2>");
+        Assert.That(c.LayoutAlign, Is.EqualTo((1, 12, 4)), "offsetX kept");
+        c.ReadLayout("<ms2><dialog offsetX=\"x\"/></ms2>");
+        Assert.That(c.LayoutAlign, Is.EqualTo((0, 12, 4)), "no align is centre, a bad number is kept");
+        foreach (var bad in new[] { "", null, "<ms2>", "<ms2/>", "<ms2>text</ms2>", "not xml" })
+        {
+            var d = new SnowmanEventDialogController(new Rig(Event()).Board);
+            d.ReadLayout(bad);
+            Assert.That(d.LayoutAlign, Is.EqualTo((6, 0, 0)), "unchanged by " + (bad ?? "null"));
+        }
+    }
+
+    /// <summary>CAlignmentInfo::FUN_141901880: the quarter of the stage and the offset from its corner; FUN_1419015e0 / FUN_141901660 the
+    /// three root attributes, false when one is missing.</summary>
+    [Test]
+    public void TheRecordIsTheQuarterOfTheStageAndRoundTripsThroughTheFile()
+    {
+        var a = new AlignmentInfo(6, 0, 0);
+        a.Classify(100, 50, 300, 200, 1280, 720);
+        Assert.That((a.Align, a.X, a.Y), Is.EqualTo((5, 100f, 50f)));
+        a.Classify(900, 50, 300, 200, 1280, 720);
+        Assert.That((a.Align, a.X, a.Y), Is.EqualTo((6, -80f, 50f)));
+        a.Classify(1100, 50, 300, 200, 1280, 720);
+        Assert.That((a.Align, a.X, a.Y), Is.EqualTo((6, 0f, 50f)), "top right offset is at most 0");
+        a.Classify(100, 600, 300, 200, 1280, 720);
+        Assert.That((a.Align, a.X, a.Y), Is.EqualTo((7, 100f, 80f)));
+        a.Classify(900, 400, 300, 200.5f, 1280, 720);
+        Assert.That((a.Align, a.X, a.Y), Is.EqualTo((8, -80f, -119f)));
+        var s = new DialogSettings("SnowmanEventDialog");
+        a.Save(s);
+        var b = new AlignmentInfo(6, 0, 0);
+        Assert.That(b.Load(DialogSettings.Parse("SnowmanEventDialog", s.ToString())), Is.True);
+        Assert.That((b.Align, b.X, b.Y), Is.EqualTo((8, -80f, -119f)));
+        var partial = new DialogSettings("SnowmanEventDialog");
+        partial.SetAttr("alignType", 7);
+        Assert.That(new AlignmentInfo(6, 0, 0).Load(partial), Is.False);
+        a.Reset();
+        Assert.That((a.Align, a.X, a.Y), Is.EqualTo((6, 0f, 0f)));
+    }
+
+    static (int X, int Y, int W, int H) Place(Opened o)
+    {
+        var e = o.Host.Entity;
+        int Win(string m) => (int)Math.Ceiling(Rt.ToNumber(o.Host.Invoke(e, m)));
+        return ((int)Rt.ToNumber(o.Host.Get(e, "x")), (int)Rt.ToNumber(o.Host.Get(e, "y")), Win("getWindowWidth"), Win("getWindowHeight"));
+    }
+
+    /// <summary>vfunc_43 (uisnowmaneventdialog.cpp:207-213) after the load: without a layout top right by its window size, with the event's
+    /// layout at its align and offsets, and with a saved record (vfunc_54) at the saved place.</summary>
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void TheWidgetIsPlacedByTheEventsLayout(string set)
+    {
+        var o = Open(set, new Rig(Event()));
+        if (o == null) { Assert.Pass(NoMovie); return; }
+        var p = Place(o);
+        Assert.That(p.W, Is.GreaterThan(0), "the movie answers getWindowWidth");
+        Assert.That((p.X, p.Y), Is.EqualTo((1280 - p.W, 0)), "no layout: top right");
+        o = Open(set, new Rig(Event()), layout: "<ms2><dialog align=\"bottomLeft\" offsetX=\"12\" offsetY=\"-30\"/></ms2>");
+        p = Place(o);
+        Assert.That((p.X, p.Y), Is.EqualTo((12, 720 - p.H - 30)), "bottom left, offset");
+        o = Open(set, new Rig(Event()), layout: "<ms2><dialog align=\"center\" offsetX=\"5\"/></ms2>");
+        p = Place(o);
+        Assert.That((p.X, p.Y), Is.EqualTo(((int)((1280 - p.W) * 0.5f) + 5, (int)((720 - p.H) * 0.5f))), "centre");
+        var saved = new DialogSettings("SnowmanEventDialog");
+        saved.SetAttr("offsetX", "-40");
+        saved.SetAttr("offsetY", "-20");
+        saved.SetAttr("alignType", 8);
+        var folder = new MemoryFolder();
+        folder.Files["SnowmanEventDialog.xml"] = saved.ToString();
+        o = Open(set, new Rig(Event()), folder: folder);
+        p = Place(o);
+        Assert.That((p.X, p.Y), Is.EqualTo((1280 - p.W - 40, 720 - p.H - 20)), "the saved record");
+        Assert.That(o.Rt.Errors, Is.Empty);
+    }
 
     [TestCaseSource(nameof(Sets))]
     [GameData]

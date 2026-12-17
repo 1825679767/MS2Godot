@@ -88,6 +88,7 @@ public partial class HudScene
             // FUN_140930b10() || !FUN_140930b70() || massiveEventField == 1 (uiitembillboarddialog.cpp:385-386)
             FieldDisallowsBillboard = live.CurrentFieldType != 0 || live.CurrentInstanceType != 0 || live.CurrentFieldIsMassiveEvent,
             PlayerStateId = p?.ClientStateId ?? 0,
+            BillboardShutdown = BillboardInstallEnv.ShutdownFrom(live.EventStates),
             SubSceneId = MovieLayerHost.Layers.CurrentSubScene,
             PlayerPos = new System.Numerics.Vector3((float)ms2Pos.X, (float)ms2Pos.Y, (float)ms2Pos.Z),
             InteractPositions = interactPositions,

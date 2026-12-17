@@ -12,9 +12,8 @@ namespace Ms2.Ui.Hud;
 /// "ItemEnchantTransformDialog", movie uiitemenchanttransformdialog). The target list holds the gear-tab items that
 /// <see cref="ItemEnchantTransformTable.CanTransform"/> accepts; a pick ("OnSelectTargetItem" index) shows the item, the row's
 /// fee and its output items, "OnSubmitTransform" sends TransferEnchant with the item's uid once the fee is held, and the
-/// server's empty TransferEnchant (0x104) turns the submit into the retry ("OnSubmitRetry"), which starts over.
-/// <para>STILL-OPEN: CContentShutdown is not kept by the session, so the shutdown notice 0x2f7 of content 0x54 never shows
-/// (<see cref="Shutdown"/>).</para>
+/// server's empty TransferEnchant (0x104) turns the submit into the retry ("OnSubmitRetry"), which starts over. Content 0x54
+/// shut down (<see cref="Shutdown"/>, the session's CContentShutdown) shows the notice 0x2f7 instead.
 /// </summary>
 public sealed class ItemEnchantTransformDialogController : UiController
 {
