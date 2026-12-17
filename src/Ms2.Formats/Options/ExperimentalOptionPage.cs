@@ -896,6 +896,11 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 "Boxes fade out as they close. Applies at once.", true),
             B("msgbox_key_hints", "m_msgboxKeyHints", "Message box key hints",
                 "Buttons show [Enter] or [Esc]. Applies at once."),
+            B("system_cursor", "m_systemCursor", "System cursor",
+                "OS draws the game cursor (no lag). Applies at once."),
+            Drop("tooltip_delay", "m_tooltipDelay", "Tooltip delay",
+                "How long tooltips wait to show. Applies at once.",
+                0, new[] { "Classic", "Instant", "Smooth" }, new[] { 0, 1, 2 }),
         }),
         (OwnOptionTab.Interface, "NPC talk", new[]
         {

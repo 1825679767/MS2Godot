@@ -27,6 +27,11 @@ public sealed class MouseCursorController : UiController, ITooltipMovie
     AsObject root;                  // m_90
     AsObject cursor;                // m_30, the ASMouseCursor
 
+    /// <summary>Counts the calls that can change the shown cursor (<see cref="Call"/>, <see cref="ChangeType"/>,
+    /// <see cref="Unlock"/>, <see cref="SetText"/>), so a reader of the type (the system cursor option,
+    /// <see cref="SystemCursorShapes"/>) asks the clip only after one came, not every frame.</summary>
+    public int Revision { get; private set; }
+
     /// <summary>The cursor clip is known (initializeClass came).</summary>
     public bool Ready => cursor != null;
 
@@ -54,6 +59,7 @@ public sealed class MouseCursorController : UiController, ITooltipMovie
     public void Call(string method, object[] args)
     {
         if (cursor == null || args.Length < 1) return;
+        Revision++;
         if (Is(method, "fireCursorEvent")) Host.Invoke(cursor, "fireCursorEvent", args[0]);
         else if (Is(method, "setText")) SetText(args[0] as string);
         else if (Is(method, "fireCursorMouseEvent") && args[0] is string label) Host.Invoke(cursor, "fireCursorMouseEvent", label);
@@ -72,20 +78,32 @@ public sealed class MouseCursorController : UiController, ITooltipMovie
     /// <summary>
     /// DelegateMouseCursor.handlerMouseUp: checkTargetUp, whose last branch, for a target none of its tests take (the stage, a
     /// plain clip), is fireCursorEvent(CURSOR_HAND): the hand again, whatever was shown. Then fireCursorMouseEvent("up"): the
-    /// hand's "up" label (frame 31). Over a mouse pick UpdateHover sets interact back at its next 100 ms check.
+    /// shown cursor's "up" label (the hand's frame 31). In the client, over a mouse pick UpdateHover sets interact back only
+    /// at its next 100 ms check, so the hand flickered for up to 100 ms after each click on an npc, portal or object; here
+    /// interact stays while the last hover check still found a pick under the mouse (<see cref="KeepOnRelease"/>).
     /// </summary>
     public void MouseUp()
     {
-        Call("fireCursorEvent", HandArgs);
+        if (HoverKind == 0 || !KeepOnRelease(GetCursorType(), HoverKind)) Call("fireCursorEvent", HandArgs);   // no pick: no type to ask
         Call("fireCursorMouseEvent", UpArgs);
     }
+
+    /// <summary>The kind of mouse pick under the mouse at the last hover check (CMouseController::UpdateHover's GetCursorKind,
+    /// every 100 ms; 0 = none or over the UI). The field's mouse control sets it.</summary>
+    public int HoverKind { get; set; }
+
+    /// <summary>A release keeps the shown type instead of the hand: only interact, while the last hover check still found a
+    /// pick (<paramref name="hoverKind"/> not 0), the type that check would set again (<see cref="HoverType"/>).</summary>
+    public static bool KeepOnRelease(int current, int hoverKind) => current == Interact && hoverKind != 0;
 
     static readonly object[] DownArgs = { "down" }, UpArgs = { "up" }, HandArgs = { (uint)Hand };
 
     /// <summary>ASMouseCursor::ChangeType @0x1422cee50 (asmousecursor.cpp:100-106): the clip's changeType(type).</summary>
     public void ChangeType(int type)
     {
-        if (cursor != null) Host.Invoke(cursor, "changeType", (uint)type);
+        if (cursor == null) return;
+        Revision++;
+        Host.Invoke(cursor, "changeType", (uint)type);
     }
 
     /// <summary>ItemPreviewMgr::SetHudMode cursor type (Unk_MouseCursorType(4), itempreview.cpp:939).</summary>
@@ -100,7 +118,9 @@ public sealed class MouseCursorController : UiController, ITooltipMovie
     /// <summary>ASMouseCursor::Unlock (@0x1422cee00, asmousecursor.cpp:91-96): unlocks the cursor type.</summary>
     public void Unlock()
     {
-        if (cursor != null) Host.Invoke(cursor, "unlock");
+        if (cursor == null) return;
+        Revision++;
+        Host.Invoke(cursor, "unlock");
     }
 
     /// <summary>Whether the cursor clip's embedded hint label/background is currently visible.</summary>
@@ -111,6 +131,7 @@ public sealed class MouseCursorController : UiController, ITooltipMovie
     public void SetText(string text)
     {
         if (cursor == null) return;
+        Revision++;
         bool show = !string.IsNullOrEmpty(text);
         SetHintVisible(cursor, show);
         if (show) Host.Invoke(cursor, "setText", text);

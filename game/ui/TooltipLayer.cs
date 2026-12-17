@@ -41,6 +41,7 @@ public partial class TooltipLayer : CanvasLayer
     {
         UiCode.Load(Settings.DataDir);
         controller = new TooltipController();
+        TooltipDelay.Mode = Settings.TooltipDelay;
         movie = new MovieDialog(assets, controller, new UiModel(GameTables.Shared(assets.Packs, assets.Language)), root.Size) { OwnMovie = true };
         view = movie.View;
         view?.SetProcessUnhandledInput(false);      // no keys; the mouse comes through _Input
@@ -63,6 +64,13 @@ public partial class TooltipLayer : CanvasLayer
         if (sizeSource != null) { sizeSource.SizeChanged -= Relayout; sizeSource = null; }
         if (UiHost.Tooltips == controller) UiHost.Tooltips = null;
         if (instance == this) instance = null;
+    }
+
+    /// <summary>The window lost its focus (the application's, or the window's own): a tooltip the delay option still holds
+    /// closes rather than showing over another program (<see cref="TooltipController.DropWaiting"/>).</summary>
+    public override void _Notification(int what)
+    {
+        if (what is (int)NotificationApplicationFocusOut or (int)NotificationWMWindowFocusOut) controller?.DropWaiting();
     }
 
     /// <summary>The layer's movie (CUIService's one tooltip movie), while it is made.</summary>

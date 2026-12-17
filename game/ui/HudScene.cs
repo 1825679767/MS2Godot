@@ -241,7 +241,7 @@ public partial class HudScene : Node, IUiStageHost
         Tests.GpuCensus.Init();     // MS2_CENSUS only (tools/perfgate/census.sh)
 #endif
         restoreScale = ScreenMode.UseWindowPixels(GetWindow());
-        MovieDialog.SceneResizer = this;    // the HUD resizes every movie, the message box and tooltip layers' too
+        MovieDialog.SceneResizer = this;    // the HUD resizes every movie, the message box, tooltip and cursor layers' too
         ScreenMode.AdoptWindow();       // started on its own: the options dialog shows this window (ScreenModes.Adopt)
         Ms2Godot.Net.ProfileImageService.Images.Ready += ProfileImageReady;
     }
@@ -630,8 +630,7 @@ public partial class HudScene : Node, IUiStageHost
         LayoutDungeonReviveCounter(u);
         resizing.Clear();
         CollectMovies(this, resizing);
-        foreach (var m in new[] { MessageBoxLayer.LayerMovie, TooltipLayer.LayerMovie })     // the root's message box and tooltip layers
-            if (m != null && m.IsInsideTree()) resizing.Add(m);
+        AddRootLayers(resizing);
         var before = new (double W, double H)[resizing.Count];
         for (int i = 0; i < resizing.Count; i++) before[i] = resizing[i].ResizeViewport(window);   // ResizeMovies
         optionDialog?.RefreshScaleRange();      // an open Interface tab: the UI scale slider's range follows the window
@@ -650,6 +649,20 @@ public partial class HudScene : Node, IUiStageHost
 
     readonly List<MovieDialog> resizing = new();
 
+    /// <summary>GFxManager::ResizeMovies covers every movie: the root's layers (the message box, tooltip and cursor movies,
+    /// <see cref="MovieDialog.SceneResizes"/>) are restored with the HUD's own.</summary>
+    public static void AddRootLayers(List<MovieDialog> into)
+    {
+        AddRootLayer(into, MessageBoxLayer.LayerMovie);
+        AddRootLayer(into, TooltipLayer.LayerMovie);
+        AddRootLayer(into, MouseCursorLayer.LayerMovie);
+    }
+
+    static void AddRootLayer(List<MovieDialog> into, MovieDialog m)
+    {
+        if (m != null && m.IsInsideTree()) into.Add(m);
+    }
+
     /// <summary>UISwfEntityManager::ResetLayout (@0x1422d21b0, uiswfentitymanager.cpp:384): calls each loaded movie's
     /// default layout pass (UISwfEntity::vfunc_19 -> vfunc_43) and realigns world UI layers.</summary>
     void ResetAllUiLayouts()
@@ -657,8 +670,7 @@ public partial class HudScene : Node, IUiStageHost
         if (!IsInsideTree()) return;
         resizing.Clear();
         CollectMovies(this, resizing);
-        foreach (var m in new[] { MessageBoxLayer.LayerMovie, TooltipLayer.LayerMovie })
-            if (m != null && m.IsInsideTree()) resizing.Add(m);
+        AddRootLayers(resizing);
         for (int i = 0; i < resizing.Count; i++) resizing[i].LayoutLoaded();
         resizing.Clear();
         var window = ScreenMode.PixelSize(GetWindow());

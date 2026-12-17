@@ -302,7 +302,12 @@ public partial class MovieDialog : Node2D
         if (Host?.Controller is { } c) Live.Add(c);        // CUIService's registry: in while the tree holds it
         view.Visible = MovieLayerHost.Layers.IsVisible(depthLayer);
         MovieLayerHost.Layers.Changed += LayerChanged;
+        view.Hidden += ViewHidden;
     }
+
+    /// <summary>The movie's view is hidden (the dialog, its layer or the view itself): the tooltips it opened close, as on
+    /// its close; one the delay option still holds would else show over nothing.</summary>
+    void ViewHidden() => Host?.DestroyOwnedTooltips();
 
     public override void _ExitTree()
     {
@@ -316,6 +321,7 @@ public partial class MovieDialog : Node2D
         if (Host?.Controller is { } c) Live.Remove(c);
         Host?.DestroyOwnedTooltips();
         MovieLayerHost.Layers.Changed -= LayerChanged;
+        view.Hidden -= ViewHidden;
     }
 
     UiStage stage;
@@ -440,7 +446,7 @@ public partial class MovieDialog : Node2D
 
     /// <summary>
     /// The scene that resizes every movie itself while it runs (the HUD, <see cref="Restore"/> over its movies and the
-    /// message box and tooltip layers'); the layers resize their own movie only while there is none.
+    /// message box, tooltip and cursor layers'); the layers resize their own movie only while there is none.
     /// </summary>
     public static Node SceneResizer;
 
@@ -468,7 +474,14 @@ public partial class MovieDialog : Node2D
 
     /// <summary>UISwfEntityManager::vfunc_1 (uiswfentitymanager.cpp:413), after every dialog's vfunc_17: each loaded entity's
     /// layout, FUN_1422dc450.</summary>
-    public void LayoutLoaded() => Host.Controller.LayoutAndClear(Player.StageW, Player.StageH);
+    public void LayoutLoaded()
+    {
+        Host.Controller.LayoutAndClear(Player.StageW, Player.StageH);
+        LaidOut?.Invoke();
+    }
+
+    /// <summary>The movie was laid out after a restore (<see cref="LayoutLoaded"/>), by whichever scene or layer ran it.</summary>
+    public event System.Action LaidOut;
 
     /// <summary>The view's <see cref="As3View.FrameSpeed"/>.</summary>
     public double FrameSpeed { get => view.FrameSpeed; set => view.FrameSpeed = value; }

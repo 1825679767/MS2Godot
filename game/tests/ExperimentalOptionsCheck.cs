@@ -72,6 +72,7 @@ public partial class ExperimentalOptionsDriver : Node
         ("anisotropic", 16, RenderFilterOptions.DefaultAnisotropic),
         ("screen_aa", RenderFilterOptions.ScreenAaSmaa, RenderFilterOptions.DefaultScreenAa),
         ("view_distance", 0, ViewDistanceOptions.DefaultPercent),
+        ("tooltip_delay", Ms2.Ui.TooltipDelay.Smooth, Ms2.Ui.TooltipDelay.Classic),
     };
     string shotDir;
     int failures;
@@ -163,6 +164,7 @@ public partial class ExperimentalOptionsDriver : Node
         "anisotropic" => Settings.AnisotropicLevel,
         "screen_aa" => Settings.ScreenAaMode,
         "view_distance" => Settings.ViewDistance,
+        "tooltip_delay" => Settings.TooltipDelay == Ms2.Ui.TooltipDelay.Mode ? Settings.TooltipDelay : -1,
         _ => 0,
     };
 
@@ -297,6 +299,7 @@ public partial class ExperimentalOptionsDriver : Node
         await Select(o, 0, 1);   // Interface
         c.SetValue(Control("ui_scale"), 150f);
         c.SetSelectedIndex(Control("hud_max_aspect"), 2);
+        c.SetSelectedIndex(Control("tooltip_delay"), 2);
     }
 
     async System.Threading.Tasks.Task CheckShownIntsAcrossTabs(string where, FrontEndOptions o, bool changed)
@@ -318,6 +321,7 @@ public partial class ExperimentalOptionsDriver : Node
         await Select(o, 0, 1);   // Interface
         Eq("ui_scale", (int?)System.MathF.Round(c.GetValue(Control("ui_scale")) ?? -1f), changed ? 150 : 100);
         Eq("hud_max_aspect", c.GetSelectedIndex(Control("hud_max_aspect")), changed ? 2 : 0);
+        Eq("tooltip_delay", c.GetSelectedIndex(Control("tooltip_delay")), changed ? 2 : 0);
     }
 
     async System.Threading.Tasks.Task CheckShownAcrossTabs(string where, FrontEndOptions o, IReadOnlyDictionary<string, bool> want)
@@ -436,6 +440,18 @@ public partial class ExperimentalOptionsDriver : Node
                     double rawY = Ms2.Avm2.Rt.ToNumber(h.Get(h.Invoke(h.Entity, "getTabChild", lastCtrl.Name, -1), "y"));
                     double visY = scrolledY + rawY;
                     if (visY < 0 || visY > 515) Fail($"{nav.Tab}: scrolling did not bring {lastCtrl.Name} into view (y={visY:F1})");
+                }
+                if (shotDir != null && nav.Tab == OwnOptionTab.Interface && slice.Has("tooltip_delay"))
+                {
+                    // the system cursor and tooltip delay rows in view; the scroll position runs 0 to the bottom one
+                    // (just set) over the tab's height past the 524 px view
+                    double rowY = Ms2.Avm2.Rt.ToNumber(h.Get(h.Invoke(h.Entity, "getTabChild", "m_tooltipDelay", -1), "y"));
+                    double bottom = Ms2.Avm2.Rt.ToNumber(h.Get(sb, "position"));
+                    double at = bottom * System.Math.Clamp((rowY - 300) / (tabH - 524), 0, 1);
+                    GD.Print($"experimental options: tooltip delay row y {rowY}, tab {tabH}, scroll {at:0.#} of {bottom}");
+                    h.Set(sb, "position", at);
+                    await Frames(5);
+                    Shot("tab_interface_tooltip_delay.png");
                 }
                 h.Set(sb, "position", 0.0);
                 await Frames(3);

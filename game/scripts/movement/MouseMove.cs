@@ -476,7 +476,7 @@ public partial class MouseMove : Node
         hoverT = 0;
         var vp = GetViewport();
         var mouse = vp.GetMousePosition();
-        if (!vp.GetVisibleRect().HasPoint(mouse)) return;
+        if (!vp.GetVisibleRect().HasPoint(mouse)) { Ui.MouseCursorLayer.MouseLeft(); return; }
         string hint = "";
         int kind = 0;
         if (!UiTakesMouse(vp) && IsInstanceValid(player)) kind = CursorKind(mouse, out hint);
@@ -486,6 +486,7 @@ public partial class MouseMove : Node
     static void ApplyCursor(int kind, string hint)
     {
         if (Ui.MouseCursorLayer.Cursor is not { } cursor) return;
+        cursor.HoverKind = kind;
         if (kind == 0 && Ms2.Ui.CursorDelegate.HoveredLink.Field != null) return;
         int current = cursor.GetCursorType();
         if (Ms2.Ui.MouseCursorController.HoverType(current, kind) is not { } wanted) return;

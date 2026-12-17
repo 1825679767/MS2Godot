@@ -40,6 +40,20 @@ public partial class SettingsBackupDriver : Node
     int failures;
 
     void Fail(string msg) { failures++; GD.Print("settings-backup-check: FAIL " + msg); }
+
+    /// <summary>The system cursor and tooltip delay options: the cached value follows settings.cfg and applies live (the
+    /// cursor layer draws or drops its shapes, the tooltip movie takes the delay).</summary>
+    void CheckUiOptions(string when, bool on)
+    {
+        var layer = MouseCursorLayer.Instance;
+        bool drawn = layer != null && (layer.Drawing || layer.Shapes != null);
+        int delay = on ? Ms2.Ui.TooltipDelay.Smooth : Ms2.Ui.TooltipDelay.Classic;
+        GD.Print($"settings-backup-check: {when} systemCursor={Settings.SystemCursor} drawn={drawn} layer={layer != null} tooltipDelay={Settings.TooltipDelay} live={Ms2.Ui.TooltipDelay.Mode}");
+        if (Settings.SystemCursor != on) Fail($"{when}: system cursor option {Settings.SystemCursor}, expected {on}");
+        if (layer != null && drawn != on) Fail($"{when}: system cursor shapes drawn={drawn}, expected {on}");
+        if (Settings.TooltipDelay != delay || Ms2.Ui.TooltipDelay.Mode != delay)
+            Fail($"{when}: tooltip delay {Settings.TooltipDelay} live {Ms2.Ui.TooltipDelay.Mode}, expected {delay}");
+    }
     async System.Threading.Tasks.Task Frames(int n) { for (int i = 0; i < n; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
     async System.Threading.Tasks.Task<bool> Until(Func<bool> cond, int maxFrames)
     {
@@ -146,6 +160,8 @@ public partial class SettingsBackupDriver : Node
         cfg.SetValue("alerts", "alert_desktop", true);
         cfg.SetValue("render", "day_night", true);
         cfg.SetValue("ui", "original_reward_toasts", true);
+        cfg.SetValue("ui", "system_cursor", true);
+        cfg.SetValue("ui", "tooltip_delay", Ms2.Ui.TooltipDelay.Smooth);
         cfg.Save(Settings.UserConfig);
         Settings.ReloadFromDisk();
         // the reward toasts keep the option they were made with until an import resets it
@@ -153,6 +169,7 @@ public partial class SettingsBackupDriver : Node
             System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).Invoke(hud, null);
         if (!Settings.OriginalRewardToasts || !toasts.OriginalToasts)
             Fail($"original_reward_toasts not on before export (setting={Settings.OriginalRewardToasts}, toasts={toasts.OriginalToasts})");
+        CheckUiOptions("after reload", true);
 
         // Write retail-compatible GameOption.xml
         GameOptions.Current.SoundOption.MainSoundStep = 3;
@@ -231,6 +248,7 @@ public partial class SettingsBackupDriver : Node
         if (Settings.AlertDesktop) Fail("AlertDesktop stayed true after wipe");
         if (Settings.OriginalRewardToasts || toasts.OriginalToasts)
             Fail($"original_reward_toasts stayed on after wipe (setting={Settings.OriginalRewardToasts}, toasts={toasts.OriginalToasts})");
+        CheckUiOptions("after wipe", false);
         if (KeyTable.Game.TryGetBinding(kbKey, out var kbWiped) && kbWiped.Code != 0) Fail("kbKey was not wiped");
         Shot("d_after_wipe.png");
 
@@ -248,6 +266,7 @@ public partial class SettingsBackupDriver : Node
             Fail($"settings.cfg not restored (desktop={Settings.AlertDesktop}, dayNight={Settings.DayNight})");
         if (!Settings.OriginalRewardToasts || !toasts.OriginalToasts)
             Fail($"original_reward_toasts not restored (setting={Settings.OriginalRewardToasts}, toasts={toasts.OriginalToasts})");
+        CheckUiOptions("after import", true);
         if (GameOptions.Current.SoundOption.MainSoundStep != 3)
             Fail($"GameOption.xml MainSoundStep not restored ({GameOptions.Current.SoundOption.MainSoundStep})");
         if (!KeyTable.Game.TryGetBinding(kbKey, out var kbRestored) || kbRestored.Code != kbAction)
