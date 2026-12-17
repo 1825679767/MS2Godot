@@ -1724,7 +1724,7 @@ public sealed class ModelBuilder
     /// (EffectUVDistortionMask*_HO) whose detail slot holds a UV-distortion or mask texture instead of a 2x diffuse tint.
     /// </summary>
     internal static bool HasStandardDetail(ModelMesh m) =>
-        m.Textures.ContainsKey("detail") && (ModelData.IsStandardMaterial(m.ActiveMaterial) || m.ActiveMaterial == null);
+        m.Textures.ContainsKey("detail") && (ModelData.IsStandardMaterial(m.ActiveMaterial) || m.ActiveMaterial is null or "MS2GlassMaterial");
 
     /// <summary>
     /// Whether a character-path mesh draws in character_lit's MAP_UV form: it has a standard detail map
@@ -2165,7 +2165,7 @@ public sealed class ModelBuilder
         var hair = active == "MS2CharacterHairMaterial" && m.Tangents != null && m.Textures.TryGetValue("shader1", out var hn) ? Texture(hn) : null;
         sm.SetShaderParameter(ShaderParam.HasHair, hair != null);
         if (hair != null) sm.SetShaderParameter(ShaderParam.HairTex, hair);
-        // MS2StandardMaterial (and its alpha-boost name) adds the glow map's colour after lighting
+        // MS2StandardMaterial (its alpha-boost name and MS2GlassMaterial) adds the glow map's colour after lighting
         // (HandleMS2PostLightTextureApplication, ms2standardmaterial.cpp:1542-1555; NiStandardMaterial::HandleGlowMap:
         // TEXTURE_RGB_APPLY_ADD of the glow rgb), scaled by the GlowModifier attribute when the mesh has one (:252-257,
         // HandleGlowModifier :1353-1363). The renderer's default NiStandardMaterial (no material name) adds it unscaled
@@ -2191,9 +2191,10 @@ public sealed class ModelBuilder
             if (detail != null)
             {
                 sm.SetShaderParameter(ShaderParam.DetailTex, detail);
-                // every MS2StandardMaterial type takes the detail alpha into the opacity (MS2StandardMaterial::HandleDetailMap,
-                // ms2standardmaterial.cpp:681-694); the renderer's NiStandardMaterial (no material name) only the colour
-                sm.SetShaderParameter(ShaderParam.DetailOpacity, ModelData.IsStandardMaterial(m.ActiveMaterial));
+                // every MS2StandardMaterial type (including MS2GlassMaterial) takes the detail alpha into the opacity
+                // (MS2StandardMaterial::HandleDetailMap, ms2standardmaterial.cpp:681-694); the renderer's NiStandardMaterial
+                // (no material name) only the colour
+                sm.SetShaderParameter(ShaderParam.DetailOpacity, ModelData.IsStandardMaterial(m.ActiveMaterial) || m.ActiveMaterial == "MS2GlassMaterial");
                 sm.SetShaderParameter(ShaderParam.DetailUv2, DetailOnUv2(m));
             }
         }

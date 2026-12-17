@@ -122,9 +122,15 @@ public partial class LightFormRenderCheck : Node
         var lowAlphaBase = SolidTex(new Color(0.8f, 0.8f, 0.8f, 0.1f));
         var zeroAlphaBase = SolidTex(new Color(0.8f, 0.8f, 0.8f, 0f));
         var envGrey = SolidTex(new Color(0.6f, 0.6f, 0.6f, 1f));
+        // 4x4 quadrant env texture: top-left red, top-right green, bottom-left blue, bottom-right yellow
+        var quadImg = Image.CreateEmpty(4, 4, false, Image.Format.Rgba8);
+        for (int y = 0; y < 4; y++)
+            for (int x = 0; x < 4; x++)
+                quadImg.SetPixel(x, y, y < 2 ? (x < 2 ? Colors.Red : Colors.Green) : (x < 2 ? Colors.Blue : Colors.Yellow));
         cache["low_alpha.dds"] = lowAlphaBase;
         cache["zero_alpha.dds"] = zeroAlphaBase;
         cache["env60.dds"] = envGrey;
+        cache["env_quad.dds"] = ImageTexture.CreateFromImage(quadImg);
         float baseRgb = lowAlphaBase.GetImage().GetPixel(0, 0).R;
         float baseA = lowAlphaBase.GetImage().GetPixel(0, 0).A;
         float envV = envGrey.GetImage().GetPixel(0, 0).R;
@@ -145,6 +151,7 @@ public partial class LightFormRenderCheck : Node
         // the depth fog for the fog-layer cases: near 0, far 20, the quad 10 away, so a share of 0.5 to black
         RenderingServer.GlobalShaderParameterSet("ms2_fog", new Vector4(0, 20, 0, 0));
         RenderingServer.GlobalShaderParameterSet("ms2_fog_color", Vector3.Zero);
+        RenderingServer.GlobalShaderParameterSet("ms2_env_tone", Vector3.One);
 
         // calibration: emissive 0.5 with no material ambient or diffuse, so no light term
         var calib = Quad("MS2CharacterMaterial", ambient: 0, emissive: 0.5f);
@@ -185,6 +192,25 @@ public partial class LightFormRenderCheck : Node
         chrEnv.EnvV = new float[] { 0, 0, 1 };
         chrEnv.Textures["gloss"] = "half.dds";
         Model("char_env_sun_tint", Grey(envV * tex * SunSpecular, "character material env reflection tinted by sun_specular"), chrEnv);
+        // spherical env UV orientation check: off-axis camera at (+10, -10, +10) looking at a +Z quad with env_u=(1,0,0),
+        // env_v=(0,0,1) (file Z -> Godot +Y). r = reflect(-v, +Z) = (-1, +1, +1)/sqrt(3) -> u = 0.211, v = 0.211 (top-left red).
+        // A flipped reflect sign, inverted v sign, or swapped env_u/env_v lands on yellow or blue instead of red.
+        var envQuad = Quad("MS2StandardMaterial", ambient: 0);
+        envQuad.Diffuse = new float[] { 0, 0, 0 };
+        envQuad.EnvMap = "env_quad.dds";
+        envQuad.EnvU = new float[] { 1, 0, 0 };
+        envQuad.EnvV = new float[] { 0, 0, 1 };
+        Model("env_uv_quadrant", c => Lin(c.R) > 0.9f && Lin(c.G) < 0.1f && Lin(c.B) < 0.1f ? null
+            : $"spherical env UV quadrant: got ({Lin(c.R):F3}, {Lin(c.G):F3}, {Lin(c.B):F3}), want red (1, 0, 0)",
+            envQuad, new Vector3(10, -10, 10));
+        // own-lights glass quad: untinted env_spec must ignore ms2_env_tone (portrait/UI copies skip the field day/night tone)
+        var ownGlassEnv = Quad("MS2GlassMaterial", ambient: 0);
+        ownGlassEnv.Diffuse = new float[] { 0, 0, 0 };
+        ownGlassEnv.EnvMap = "env60.dds";
+        ownGlassEnv.EnvU = new float[] { 1, 0, 0 };
+        ownGlassEnv.EnvV = new float[] { 0, 0, 1 };
+        ownGlassEnv.Textures["gloss"] = "half.dds";
+        PortraitView.OwnLights(Model("own_glass_env", Grey(glassSpec, "own-lights glass env reflection"), ownGlassEnv), -n);
         // NiStandardMaterial (no material): 0.6 * 0.5 + material ambient 1 * the light's ambient 0.4
         float nis = SunColor * Ndl + SunAmbient;
         Model("none_nistandard", Grey(nis, "a mesh with no material under NiStandardMaterial's light"), Quad(null));
@@ -311,6 +337,24 @@ public partial class LightFormRenderCheck : Node
         float want = Mathf.Min(ms2 * tex * 1.5f, 1f);
         GD.Print($"light_form_render: boost off {off:F3} on {on:F3} (want {want:F3})");
         if (Mathf.Abs(on - want) > 0.03f) fails.Add($"alpha boost: on {on:F3}, want {want:F3}");
+
+        // Day/night ms2_env_tone (0.5): untinted field env_spec (glass_env_opacity) dims its colour after CalculateDiffuseOnlyAlpha
+        // (opacity stays glassA), while sun_specular-tinted char_env_sun_tint and own-lights own_glass_env stay unchanged.
+        RenderingServer.GlobalShaderParameterSet("ms2_env_tone", new Vector3(0.5f, 0.5f, 0.5f));
+        for (int i = 0; i < 4; i++) await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        Color NightPx(string key) => cases.Find(c => c.Name == key).Vp.GetTexture().GetImage().GetPixel(Size / 2, Size / 2);
+        float nightGlass = G(NightPx("glass_env_opacity"));
+        float wantNightGlass = Mathf.Min(ms2 * baseRgb + glassSpec * 0.5f, 1f) * glassA;
+        GD.Print($"light_form_render: glass_env_tone_night {nightGlass:F3} (want {wantNightGlass:F3})");
+        if (Mathf.Abs(nightGlass - wantNightGlass) > 0.03f) fails.Add($"glass_env_tone_night: got {nightGlass:F3}, want {wantNightGlass:F3}");
+        float nightChar = G(NightPx("char_env_sun_tint"));
+        float wantNightChar = envV * tex * SunSpecular;
+        GD.Print($"light_form_render: char_env_tone_night {nightChar:F3} (want {wantNightChar:F3})");
+        if (Mathf.Abs(nightChar - wantNightChar) > 0.03f) fails.Add($"char_env_tone_night: got {nightChar:F3}, want {wantNightChar:F3}");
+        float nightOwn = G(NightPx("own_glass_env"));
+        GD.Print($"light_form_render: own_glass_env_tone_night {nightOwn:F3} (want {glassSpec:F3})");
+        if (Mathf.Abs(nightOwn - glassSpec) > 0.03f) fails.Add($"own_glass_env_tone_night: got {nightOwn:F3}, want {glassSpec:F3}");
+        RenderingServer.GlobalShaderParameterSet("ms2_env_tone", Vector3.One);
         foreach (var (name, vp, _) in cases)
         {
             bool own = false;

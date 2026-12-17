@@ -79,6 +79,7 @@ global uniform vec3 ms2_sun_specular;  // directional light specular colour * di
 global uniform vec3 ms2_sun_dir;       // world direction the light travels (the standard form's light, as field_lit)
 global uniform vec3 ms2_hfog_color;    // height fog colour (gamma space), as field_lit
 global uniform vec3 ms2_hfog;          // height fog: upper height, lower height, density (0 = none)
+global uniform vec3 ms2_env_tone;      // day/night cycle tone for untinted env reflections (1 with the option off), as field_lit
 
 // Godot gives every instance whose materials declare an instance uniform a block of the global shader-parameter buffer
 // (about 4096 blocks), set or not, and past the end applies none of its values. So only the INSTANCE_PARAMS form declares
@@ -627,27 +628,25 @@ void fragment() {
 	}
 #endif
 
-	vec3 spec = vec3(0.0);
-	if (specular_on) {
-		vec3 g = has_gloss ? texture(gloss_tex, gl_uv).rgb : vec3(1.0);
-		spec = spec_light * mat_specular * g;
-	}
+	// Sample Gloss once and reuse for both light specular and env reflection (NiStandardMaterial::HandleGlossMap,
+	// NiStandardMaterial.cpp:5602-5611; NiStandardMaterialDescriptor::SetGlossMapDescriptor, :789-794).
+	vec3 gloss = has_gloss && (specular_on || has_env) ? clamp(texture(gloss_tex, gl_uv).rgb, 0.0, 1.0) : vec3(1.0);
+	vec3 spec = specular_on ? spec_light * mat_specular * gloss : vec3(0.0);
 	// Spherical environment map reflection (MS2StandardMaterial::HandleMS2PostLightTextureApplication @0x142752f80,
 	// ms2standardmaterial.cpp:1502-1540, through NiStandardMaterial::HandleEnvMap): world reflection projected onto
 	// the NiTextureEffect's U/V axes (clamped), multiplied by the gloss map whenever present (even with specular_on
 	// false), and tinted by the first directional light's specular only when lighting ran in the pixel shader
 	// (character types 1-3 force per-pixel lighting; type 0 / MS2GlassMaterial light per pixel only with a normal map;
 	// NiStandardMaterial does not tint).
+	vec3 env_spec = vec3(0.0);
+	bool env_tinted = chr || (!nis && has_normal);
 	if (has_env) {
 		vec3 eu = normalize((MODEL_MATRIX * vec4(env_u, 0.0)).xyz);
 		vec3 ev = normalize((MODEL_MATRIX * vec4(env_v, 0.0)).xyz);
 		vec3 r = normalize(reflect(-v, n));
 		vec2 euv = vec2(0.5 * dot(eu, r) + 0.5, -0.5 * dot(ev, r) + 0.5);
-		vec3 env_spec = clamp(texture(env_tex, euv).rgb, 0.0, 1.0);
-		if (has_gloss) {
-			env_spec *= clamp(texture(gloss_tex, gl_uv).rgb, 0.0, 1.0);
-		}
-		if (chr || (!nis && has_normal)) {
+		env_spec = clamp(texture(env_tex, euv).rgb, 0.0, 1.0) * gloss;
+		if (env_tinted) {
 			env_spec *= sun_specular;
 		}
 		spec += env_spec;
@@ -660,6 +659,11 @@ void fragment() {
 		if (alpha_test && (alpha_clip.x > 0.5 && a > alpha_ref || alpha_clip.y > 0.5 && a < alpha_ref || alpha_clip.z > 0.5 && a == alpha_ref)) {
 			discard;
 		}
+	}
+	// Day/night cycle tone on untinted env reflections (after glass opacity, matching field_lit.gdshader:446-448, 574-581).
+	// Portrait/UI copies (own) skip the field cycle tone.
+	if (has_env && !env_tinted && !own) {
+		spec += env_spec * (ms2_env_tone - vec3(1.0));
 	}
 
 	// the vertex colour replaces the terms it stands in for; LIGHTING_E keeps the emissive alone (NiStandardMaterial.cpp:3719-3723)
