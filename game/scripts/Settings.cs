@@ -1460,6 +1460,7 @@ public static class Settings
         discordHideMap = null;
         discordLargeImage = null;
         ReloadCombatOptions();
+        ReloadMovementOptions();
         screenshotPng = null;
         photoModeRadius = null;
         damageTextScale = null;
@@ -1942,5 +1943,59 @@ public static class Settings
         partyEffectOpacity = null;
         otherEffectOpacity = null;
         keepPartySupportZones = null;
+    }
+
+    // ---- [movement] input feel options (Interface -> Movement, stored in user://settings.cfg under [movement]) -----
+
+    /// <summary>Holding both keys of an axis: false (default) is the original, left beats right and up beats down; true, the
+    /// key pressed last wins (<see cref="Ms2.Ui.OppositeMoveKeys"/>). [movement] opposite_keys_last_wins in local.cfg or
+    /// user://settings.cfg.</summary>
+    public static bool OppositeKeysLastWins
+    {
+        get => oppositeKeysLastWins ??= CfgBool("movement", Ms2.Formats.Options.MovementOptions.OppositeKeysLastWinsKey, false);
+        set => oppositeKeysLastWins = value;
+    }
+    static bool? oppositeKeysLastWins;
+
+    /// <summary>Letting go of one key of a held diagonal: false (default) is the original's 50 ms diagonal hold
+    /// (Player.DiagonalHold); true, the hold never starts. [movement] crisp_diagonal_release in local.cfg or
+    /// user://settings.cfg.</summary>
+    public static bool CrispDiagonalRelease
+    {
+        get => crispDiagonalRelease ??= CfgBool("movement", Ms2.Formats.Options.MovementOptions.CrispDiagonalReleaseKey, false);
+        set => crispDiagonalRelease = value;
+    }
+    static bool? crispDiagonalRelease;
+
+    /// <summary>The left stick's move dead zone: false (default) is the round one (PadInput.SetLeftStickRound); true, the
+    /// per-axis one with the move dropped a frame when an axis changes sign. [movement] original_stick_deadzone in local.cfg or
+    /// user://settings.cfg.</summary>
+    public static bool OriginalStickDeadzone
+    {
+        get => originalStickDeadzone ??= CfgBool("movement", Ms2.Formats.Options.MovementOptions.OriginalStickDeadzoneKey, false);
+        set => originalStickDeadzone = value;
+    }
+    static bool? originalStickDeadzone;
+
+    /// <summary>Whether <paramref name="key"/> is a [movement] option on the Interface tab.</summary>
+    public static bool IsMovementOption(string key) =>
+        key is Ms2.Formats.Options.MovementOptions.OppositeKeysLastWinsKey
+            or Ms2.Formats.Options.MovementOptions.CrispDiagonalReleaseKey
+            or Ms2.Formats.Options.MovementOptions.OriginalStickDeadzoneKey;
+
+    /// <summary>Where a [movement] option comes from: LocalCfg when res://local.cfg sets it, else Player.</summary>
+    public static Source SourceOfMovementOption(string key)
+    {
+        if (!IsMovementOption(key)) throw new System.ArgumentException("no [movement] option " + key);
+        var local = new ConfigFile();
+        return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("movement", key) ? Source.LocalCfg : Source.Player;
+    }
+
+    /// <summary>Clears cached [movement] values so the next read reloads from user://settings.cfg.</summary>
+    internal static void ReloadMovementOptions()
+    {
+        oppositeKeysLastWins = null;
+        crispDiagonalRelease = null;
+        originalStickDeadzone = null;
     }
 }

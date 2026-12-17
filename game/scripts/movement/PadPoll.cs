@@ -153,9 +153,10 @@ public static class PadPoll
         uint bits = 0;
         for (int key = GamePadKeys.DpadUp; key <= GamePadKeys.Select; key++)
             if (Down(dev, key)) bits |= PadInput.ButtonBit(key);
-        pad.Update(true, bits,
-            PadInput.AxisValue(Input.GetJoyAxis(dev, JoyAxis.LeftX)), PadInput.AxisValue(Input.GetJoyAxis(dev, JoyAxis.LeftY)),
+        float lx = Input.GetJoyAxis(dev, JoyAxis.LeftX), ly = Input.GetJoyAxis(dev, JoyAxis.LeftY);
+        pad.Update(true, bits, PadInput.AxisValue(lx), PadInput.AxisValue(ly),
             PadInput.AxisValue(Input.GetJoyAxis(dev, JoyAxis.RightX)), PadInput.AxisValue(Input.GetJoyAxis(dev, JoyAxis.RightY)));
+        pad.SetLeftStickRound(lx, ly);   // the move's round dead zone values (MoveInput: unless the original stick dead zone option)
         return pad;
     }
 

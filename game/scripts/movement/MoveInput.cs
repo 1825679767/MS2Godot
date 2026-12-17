@@ -31,10 +31,16 @@ public static class MoveInput
     /// <summary>The --gamepad switch: the pad is read as with the pad option (gamepad/bGamePadUse) on (<see cref="PadPoll"/>).</summary>
     public static bool GamePad;
 
+    static Func<long, bool?> actionKeyDown;
+
     /// <summary>Unk_PCMove::IsActionKeyDown: a key the key table binds to the action is down (CKeyTable::IsActionKeyDown over
     /// NiInputKeyboard::KeyIsDown). The HUD sets it to its model's key table: null (no HUD) or a null result (the HUD has
-    /// no key table yet) reads DefaultKey.xml's keys.</summary>
-    public static Func<long, bool?> ActionKeyDown;
+    /// no key table yet) reads DefaultKey.xml's keys. Replacing or clearing the reader drops any stored opposite-key order.</summary>
+    public static Func<long, bool?> ActionKeyDown
+    {
+        get => actionKeyDown;
+        set { actionKeyDown = value; keyOrder.Clear(); }
+    }
 
     static bool DefaultKeyDown(long action)
     {
@@ -52,8 +58,12 @@ public static class MoveInput
     static bool windowFocused = true;
 
     /// <summary>The window focus mirror for WM_ACTIVATE (windowservice.cpp:793-843, g_bAppActive): updated by HudScene on
-    /// ApplicationFocusIn/Out and WMWindowFocusIn/Out, combined with <see cref="Ms2.Formats.Options.SoundMix.AppActive"/>.</summary>
-    internal static bool WindowFocused { get => windowFocused; set => windowFocused = value; }
+    /// ApplicationFocusIn/Out and WMWindowFocusIn/Out, combined with <see cref="Ms2.Formats.Options.SoundMix.AppActive"/>.
+    /// Losing focus clears any stored opposite-key order immediately even if no <see cref="Read"/> runs while unfocused.</summary>
+    internal static bool WindowFocused { get => windowFocused; set { windowFocused = value; if (!value) keyOrder.Clear(); } }
+
+    /// <summary>Clears any stored opposite-key press order (called on key-preset swaps, focus loss, or pad handoff).</summary>
+    public static void ClearKeyOrder() => keyOrder.Clear();
 
     /// <summary>g_bAppActive: true while the application and main window have focus. MS2InputService::IsKeyDownGated,
     /// WasKeyPressedGated, WasKeyReleasedGated, IsMouseButtonDown and GetLeftStickMoveDir (ms2inputservice.cpp:236, :265,
@@ -117,12 +127,16 @@ public static class MoveInput
         return s;
     }
 
+    /// <summary>The opposite move keys' press order (<see cref="OppositeMoveKeys"/>), kept across reads.</summary>
+    static OppositeMoveKeys keyOrder;
+
     static State ReadKeys()
     {
         var s = new State();
-        if (!IsAppActive || Blocked()) return s;
-        if (PadPoll.Enabled && ReadPad(ref s)) return Hold(s);
-        var (x, y) = KeyTable.MoveDirection(ActionDown);   // Unk_PCMove::GetMoveDirection: left wins over right, up over down
+        if (!IsAppActive || Blocked()) { keyOrder.Clear(); return s; }
+        if (PadPoll.Enabled && ReadPad(ref s)) { keyOrder.Clear(); return Hold(s); }
+        // Unk_PCMove::GetMoveDirection: left wins over right, up over down; the option lets the newer key win instead
+        var (x, y) = KeyTable.MoveDirection(ActionDown, ref keyOrder, Settings.OppositeKeysLastWins);
         s.Move = new Vector2(x, y);
         s.Jump = ActionDown(JumpAction) || (PadPoll.Enabled && PadJump(PadInput.Shared));
         s.Walk = ActionDown(KeyTable.WalkAction);
@@ -150,7 +164,8 @@ public static class MoveInput
     {
         var pad = PadPoll.Poll();
         if (!pad.Present) return false;
-        bool kept = pad.StickKeptSign();
+        bool round = !Settings.OriginalStickDeadzone;   // the round dead zone (PadInput.SetLeftStickRound), not in the original
+        bool kept = pad.StickKept(round);
         bool keyJump = ActionDown(JumpAction);
         if (pad.CursorMode)
         {
@@ -158,9 +173,9 @@ public static class MoveInput
             s.Jump = keyJump || PadJump(pad);
             return true;
         }
-        if (!pad.LeftStickMoveDir(out float x, out float y)) return false;
+        if (!pad.LeftStickMoveDir(round, out float x, out float y)) return false;
         s.Move = kept ? new Vector2(x, y) : Vector2.Zero;
-        int pct = Mathf.Max(Mathf.Abs(pad.LeftStickXPercent), Mathf.Abs(pad.LeftStickYPercent));
+        int pct = pad.LeftStickPercent(round);
         s.Walk = (StickWalks && pct <= GameOptions.GamePad.LStick) || ActionDown(KeyTable.WalkAction);
         s.Jump = keyJump || PadJump(pad);
         return true;

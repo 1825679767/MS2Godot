@@ -275,6 +275,8 @@ public class GameOptionDialogTests
                     or "screenshot_png" or "original_hit_shake" or "quick_prop_fade" or "smooth_camera_switch" or "smooth_camera_cuts" or "mount_glide_camera" or "instant_hit_feedback" or "buff_expiring_pulse" or "damage_number_spread"
                     or "aoe_telegraph_projection"
                     or CombatOptions.QuickslotUnusableCuesKey or CombatOptions.InactiveBarCooldownsKey
+                    or MovementOptions.OppositeKeysLastWinsKey or MovementOptions.CrispDiagonalReleaseKey
+                    or MovementOptions.OriginalStickDeadzoneKey
                     or "discord_presence" or "discord_hide_map" => "Applies at once.",
                 var k when k.StartsWith("alert_", StringComparison.Ordinal) => "Applies at once.",
                 _ => "Applies on the next map.",
@@ -706,6 +708,48 @@ public class GameOptionDialogTests
         Assert.That(iface.Value("window_edge_snap"), Is.False);
         Assert.That(iface.ChoiceValue(WindowMotionOptions.Key), Is.EqualTo(0));
         Assert.That(iface.ChoiceValue(UiScrollOptions.Key), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void InterfaceTabIncludesMovementOptionsDefaultOff()
+    {
+        var store = new Store();
+        var (d, h, page, _) = OpenWithOwn(13, store);
+        var iface = d.ExtrasOf(OwnOptionTab.Interface);
+        d.Call("OnOpenTab", 2);
+        d.Call("OnTabInit", 2);
+        var keys = new[]
+        {
+            (MovementOptions.OppositeKeysLastWinsKey, "m_oppositeKeysLastWins"),
+            (MovementOptions.CrispDiagonalReleaseKey, "m_crispDiagonalRelease"),
+            (MovementOptions.OriginalStickDeadzoneKey, "m_originalStickDeadzone"),
+        };
+        foreach (var (key, ctrl) in keys)
+        {
+            Assert.That(ExperimentalOptionPage.Sections.Any(s => s.Header == "Movement" && s.Options.Any(o => o.Key == key)), Is.True, key);
+            Assert.That(ExperimentalOptionPage.TabOf(key), Is.EqualTo(OwnOptionTab.Interface), key);
+            Assert.That(page.Has(key), Is.False, $"{key} must not live on Experimental");
+            Assert.That(iface.Has(key), Is.True, $"{key} must live on Interface");
+            Assert.That(iface.Value(key), Is.False, $"{key} defaults off");
+            Assert.That(h.T.Selected[ctrl], Is.False, ctrl);
+            h.T.Selected[ctrl] = true;
+        }
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EquivalentTo(new[]
+        {
+            $"{MovementOptions.OppositeKeysLastWinsKey}=True",
+            $"{MovementOptions.CrispDiagonalReleaseKey}=True",
+            $"{MovementOptions.OriginalStickDeadzoneKey}=True",
+        }));
+        store.Saves.Clear();
+        d.ResetPages(1);
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EquivalentTo(new[]
+        {
+            $"{MovementOptions.OppositeKeysLastWinsKey}=False",
+            $"{MovementOptions.CrispDiagonalReleaseKey}=False",
+            $"{MovementOptions.OriginalStickDeadzoneKey}=False",
+        }));
     }
 
     [Test]
@@ -2351,6 +2395,9 @@ public class GameOptionDialogTests
             ["window_edge_snap"] = OwnOptionTab.Interface,
             ["window_animation"] = OwnOptionTab.Interface,
             ["ui_scroll_speed"] = OwnOptionTab.Interface,
+            [MovementOptions.OppositeKeysLastWinsKey] = OwnOptionTab.Interface,
+            [MovementOptions.CrispDiagonalReleaseKey] = OwnOptionTab.Interface,
+            [MovementOptions.OriginalStickDeadzoneKey] = OwnOptionTab.Interface,
             ["screenshot_png"] = OwnOptionTab.Interface,
             ["tts"] = OwnOptionTab.Interface,
             ["tts_notices"] = OwnOptionTab.Interface,
@@ -2430,7 +2477,7 @@ public class GameOptionDialogTests
         Assert.That(HeadersOf(OwnOptionTab.Graphics), Is.EqualTo(new[] { "Frame rate", "Performance", "Lighting", "HDR monitor", "Display", "Ray tracing" }));
         Assert.That(HeadersOf(OwnOptionTab.Sound), Is.EqualTo(new[] { "Background audio" }));
         Assert.That(HeadersOf(OwnOptionTab.Camera), Is.EqualTo(new[] { "Camera" }));
-        Assert.That(HeadersOf(OwnOptionTab.Interface), Is.EqualTo(new[] { "Display", "Interface", "Screenshots", "Accessibility", "Client" }));
+        Assert.That(HeadersOf(OwnOptionTab.Interface), Is.EqualTo(new[] { "Display", "Interface", "Movement", "Screenshots", "Accessibility", "Client" }));
         Assert.That(HeadersOf(OwnOptionTab.Battle), Is.EqualTo(new[] { "Combat", "Combat readability" }));
         Assert.That(HeadersOf(OwnOptionTab.Community), Is.EqualTo(new[] { "Chat", "Tab-out alerts", "Privacy", "Discord" }));
         Assert.That(HeadersOf(OwnOptionTab.Experimental), Is.EqualTo(new[] { "Ray tracing" }));

@@ -14,6 +14,9 @@ namespace Ms2Godot.Tests;
 /// switch, over DefaultXboxKey.xml (MS2InputService over NiInputGamePad, ms2inputservice.cpp; CKeyTable's gated reads):
 /// - the game scene's start with the pad on loads the pad file over a saved key table without pad rows (UISceneGamePlay::vfunc_11);
 /// - the left stick pushed up is a forward move of the own player (<see cref="MoveInput.Read"/>);
+/// - the stick's round dead zone (the default; the movement option "original stick dead zone" off) keeps a small sideways part
+///   near an axis and moves at a corner just past the dead zone, where the per-axis one (the option on) snaps and stays still,
+///   and a flick to the other side is still dropped for a frame;
 /// - the bottom face button reads down as its key id (the held casts' and camera's key read, HudScene.KeyIdDown);
 /// - GitHub issue #128: the pad row check logs its decision; a PlayStation pad over the Xbox rows with another pad key changed
 ///   gets the PlayStation face rows and keeps that change, and back (KeyTable.LoadDefaultPadKeysIfUnset);
@@ -58,6 +61,8 @@ public partial class PadInputDriver : Node
     readonly List<string> fails = new();
     HudScene hud;
     int ticks, step, wait;
+    int stickStep = -1;
+    bool prevOriginalStick;
     bool prevUse;
     LiveSession session;
     HudScene oldHud;
@@ -170,6 +175,7 @@ public partial class PadInputDriver : Node
         }
         if (wait > 0) { wait--; return; }
         wait = 3;   // the buffered input reaches Input's state in the next frame; the HUD's frame reads it after
+        if (stickStep >= 0) { StickDeadZone(); return; }
         switch (step++)
         {
             case 0:
@@ -196,8 +202,11 @@ public partial class PadInputDriver : Node
             case 1:
                 var s = MoveInput.Read();
                 Check(s.Move.Y > 0.5f && Mathf.Abs(s.Move.X) < 0.01f, $"left stick up: move {s.Move}, want forward");
-                Axis(JoyAxis.LeftY, 0f);
-                Button(JoyButton.A, true);
+                prevOriginalStick = Settings.OriginalStickDeadzone;
+                Settings.OriginalStickDeadzone = false;
+                Axis(JoyAxis.LeftX, 0.15f);   // mostly up, a little right
+                Axis(JoyAxis.LeftY, -0.9f);
+                stickStep = 0;
                 break;
             case 2:
                 Check(MoveInput.Read().Move == Vector2.Zero, "the stick let go still moves");
@@ -316,6 +325,75 @@ public partial class PadInputDriver : Node
                 OffPathAllocatesNothing();
                 Done();
                 break;
+        }
+    }
+
+    /// <summary>The round and per-axis stick dead zones through Godot's joypad axes (PadPoll, MoveInput.ReadPad); then the
+    /// stick let go and the bottom face button down, as step 1 leaves them for step 2.</summary>
+    void StickDeadZone()
+    {
+        Vector2 Read(bool original)
+        {
+            Settings.OriginalStickDeadzone = original;
+            var m = MoveInput.Read().Move;
+            Settings.OriginalStickDeadzone = false;
+            return m;
+        }
+        switch (stickStep++)
+        {
+            case 0:
+            {
+                Vector2 round = Read(false), axis = Read(true);
+                GD.Print($"pad input: stick (0.15, -0.9): round move {round}, per-axis move {axis}");
+                Check(Mathf.Abs(round.X - 0.164f) < 0.02f && round.Y > 0.98f, $"round dead zone near an axis: move {round}, want (0.164, 0.986)");
+                Check(axis == new Vector2(0, 1), $"per-axis dead zone near an axis: move {axis}, want (0, 1)");
+                Axis(JoyAxis.LeftX, 0.16f);   // a corner just past the round dead zone, each axis under the per-axis one
+                Axis(JoyAxis.LeftY, 0.16f);
+                break;
+            }
+            case 1:
+            {
+                Vector2 round = Read(false), axis = Read(true);
+                GD.Print($"pad input: stick (0.16, 0.16): round move {round}, per-axis move {axis}");
+                Check(Mathf.Abs(round.X - 0.7071f) < 0.01f && Mathf.Abs(round.Y + 0.7071f) < 0.01f,
+                    $"round dead zone at a corner: move {round}, want (0.707, -0.707)");
+                Check(axis == Vector2.Zero, $"per-axis dead zone at a corner: move {axis}, want none");
+                Axis(JoyAxis.LeftX, 1f);
+                Axis(JoyAxis.LeftY, 0f);
+                break;
+            }
+            case 2:
+                Check(Read(false).X > 0.99f, "stick right: no right move");
+                Axis(JoyAxis.LeftX, -1f);   // a flick to the left in one frame
+                Input.FlushBufferedEvents();
+                wait = 0;   // the next frame is the first the pad reads the stick left (PadPoll reads once a frame, this one is read)
+                break;
+            case 3:
+            {
+                var flickRound1 = Read(false);
+                var flickRound2 = Read(false);
+                var flickAxis1 = Read(true);
+                var flickAxis2 = Read(true);
+                GD.Print($"pad input: flick right to left: round {flickRound1}/{flickRound2}, per-axis {flickAxis1}/{flickAxis2}");
+                Check(flickRound1 == Vector2.Zero && flickRound2 == Vector2.Zero,
+                    $"round dead zone: repeated reads on flick frame moved {flickRound1} / {flickRound2}, want dropped");
+                Check(flickAxis1 == Vector2.Zero && flickAxis2 == Vector2.Zero,
+                    $"per-axis dead zone: repeated reads on flick frame moved {flickAxis1} / {flickAxis2}, want dropped");
+                break;
+            }
+            case 4:
+            {
+                var nextRound = Read(false);
+                var nextAxis = Read(true);
+                GD.Print($"pad input: flick right to left: later frame round {nextRound}, per-axis {nextAxis}");
+                Check(nextRound.X < -0.99f && nextAxis.X < -0.99f,
+                    $"after the flick moves round {nextRound} / per-axis {nextAxis}, want left");
+                Settings.OriginalStickDeadzone = prevOriginalStick;
+                Axis(JoyAxis.LeftX, 0f);
+                Button(JoyButton.A, true);
+                stickStep = -1;
+                break;
+            }
         }
     }
 

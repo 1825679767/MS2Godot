@@ -45,6 +45,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
     static string SectionOf(string key) => key switch
     {
         "streamer_mode" => "privacy",
+        var k when Settings.IsMovementOption(k) => "movement",
         "update_check" => "updates",
         "quick_prop_fade" or "smooth_camera_switch" or "smooth_camera_cuts" or "mount_glide_camera" => "camera",
         var k when k.StartsWith("alert_", StringComparison.Ordinal) => "alerts",
@@ -88,6 +89,9 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "chat_copy" => Settings.ChatCopy,
         "chat_log_file" => Settings.ChatLogFile,
         "original_hit_shake" => Settings.OriginalHitShake,
+        Ms2.Formats.Options.MovementOptions.OppositeKeysLastWinsKey => Settings.OppositeKeysLastWins,
+        Ms2.Formats.Options.MovementOptions.CrispDiagonalReleaseKey => Settings.CrispDiagonalRelease,
+        Ms2.Formats.Options.MovementOptions.OriginalStickDeadzoneKey => Settings.OriginalStickDeadzone,
         "instant_hit_feedback" => Settings.InstantHitFeedback,
         "buff_expiring_pulse" => Settings.BuffExpiringPulse,
         "screenshot_png" => Settings.ScreenshotPng,
@@ -182,6 +186,9 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "chat_copy": Settings.ChatCopy = on; break;
             case "chat_log_file": Settings.ChatLogFile = on; break;
             case "original_hit_shake": Settings.OriginalHitShake = on; break;
+            case Ms2.Formats.Options.MovementOptions.OppositeKeysLastWinsKey: Settings.OppositeKeysLastWins = on; break;
+            case Ms2.Formats.Options.MovementOptions.CrispDiagonalReleaseKey: Settings.CrispDiagonalRelease = on; break;
+            case Ms2.Formats.Options.MovementOptions.OriginalStickDeadzoneKey: Settings.OriginalStickDeadzone = on; break;
             case "instant_hit_feedback": Settings.InstantHitFeedback = on; break;
             case "buff_expiring_pulse": Settings.BuffExpiringPulse = on; break;
             case "screenshot_png": Settings.ScreenshotPng = on; break;
@@ -347,6 +354,8 @@ public sealed class ExperimentalOptions : IExperimentalStore
         }
         if (IsChatKey(key))
             return Settings.SourceOfChatOption(key) == Settings.Source.LocalCfg ? "Set in local.cfg." : null;
+        if (Settings.IsMovementOption(key))
+            return Settings.SourceOfMovementOption(key) == Settings.Source.LocalCfg ? "Set in local.cfg." : null;
         if (Settings.IsCombatOption(key))
         {
             return Settings.SourceOfCombatOption(key) switch
