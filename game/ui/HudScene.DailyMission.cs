@@ -55,6 +55,7 @@ public partial class HudScene
                 dailyMissionMovie?.Host.Unload();
                 dailyMissionMovie?.QueueFree();
                 dailyMissionMovie = null;
+                gameMenu?.OnDialogClosed(0x4f53);
             };
         }
         dailyMission.Table = questTable;
@@ -62,6 +63,7 @@ public partial class HudScene
         dailyMission.Opened();
         dailyMissionMovie = new MovieDialog(assets, dailyMission, hudModel, ScreenMode.PixelSize(GetWindow()));
         uiRoot.AddChild(dailyMissionMovie);
+        gameMenu?.OnDialogOpened(0x4f53);
     }
 
     /// <summary>The daily reset packet (0x10b): the window opens when it is closed, the player is not in a dungeon and it

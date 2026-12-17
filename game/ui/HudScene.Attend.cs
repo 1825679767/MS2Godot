@@ -11,7 +11,7 @@ namespace Ms2Godot.Ui;
 /// CGameMenuItem::IsVisible's attendGift filter (the dialog has active events, gameeventmanagercli.cpp:345-350) and whose badge is
 /// GetTotalUsablePoints (uigamemenudialog.cpp:1359-1363); and the Attendance packet's "select event" kind (the state's Open).
 /// Right-click item preview reads <see cref="itemPreviewHudOn"/> (ItemPreviewMgr::IsHudOn, uiattendgiftdialog.cpp:628).
-/// STILL-OPEN: the game menu's badge is read when the menu refreshes (its own trigger for this id is not recovered).
+/// Live badge updates come from the GameEventUserValueManager type-0x69 listener (FUN_14193b320, uigamemenudialog.cpp:1753-1757).
 /// </summary>
 public partial class HudScene
 {
@@ -36,7 +36,16 @@ public partial class HudScene
         var attend = live.Attend;
         attend.Started += AttendMenuDirty;
         attend.Ended += AttendMenuDirty;
-        unwatchAttend = () => { attend.Started -= AttendMenuDirty; attend.Ended -= AttendMenuDirty; state.DetachUi(); attendWatched = false; };
+        Action<Ms2.Net.Packets.GameEventVariable> onAttendValue = _ => gameMenu?.OnAttendUserValueChanged();   // FUN_14193b320 (uigamemenudialog.cpp:795, 1753-1757)
+        live.UserValues.RegisterListener(0x69, onAttendValue);
+        unwatchAttend = () =>
+        {
+            attend.Started -= AttendMenuDirty;
+            attend.Ended -= AttendMenuDirty;
+            live.UserValues.UnregisterListener(0x69, onAttendValue);
+            state.DetachUi();
+            attendWatched = false;
+        };
     }
 
     /// <summary>An attendance event's start or end: the game menu's attendGift entry reads again.</summary>
@@ -80,10 +89,12 @@ public partial class HudScene
             m.Host.Unload();
             m.QueueFree();
             if (attendGiftMovie == m) attendGiftMovie = null;
+            gameMenu?.OnDialogClosed(0x4eb8);
         };
         attendGift = c; attendGiftMovie = m;
         GD.Print($"attend gift: load={m.Loaded}");
         uiRoot.AddChild(m);
+        gameMenu?.OnDialogOpened(0x4eb8);
     }
 
     /// <summary>Scripted runs: the state of the window, for the log.</summary>

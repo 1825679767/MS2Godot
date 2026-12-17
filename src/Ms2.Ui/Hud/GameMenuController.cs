@@ -67,6 +67,12 @@ public sealed class GameMenuController : UiController
     public Func<GameMenuDef, bool> NewBy = _ => false;
     /// <summary>FUN_141938ae0's count for a dialog id (unread mail, claimable rewards, ...); 0 without the systems.</summary>
     public Func<int, int> NotifyCount = _ => 0;
+    /// <summary>FUN_1419391c0's count for menu 0x16 (home daily interior bonus: 1 when not claimed today and bonus points &gt; 0, else 0).</summary>
+    public Func<int> HomeNotifyCount = () => 0;
+    /// <summary>CStatPointManager::GetRemaining for vfunc_oa0_29 (menu 8 up mark).</summary>
+    public Func<int> StatPointsLeft = () => 0;
+    /// <summary>UIGameMenuDialog::UpdateSkillUpgradeNotify (menu 10 up mark): any skill passes UISkillBookTreeDialog::CanUpgrade.</summary>
+    public Func<bool> CanUpgradeAnySkill = () => false;
     /// <summary>DAT_143ab2900: the count OnAdventurerBar (scenestategame.cpp:4082) keeps; 0 until the first packet.</summary>
     public Func<int> AdventureBarCount = () => 0;
     /// <summary>CCharacterAbilityTable and CCharacterAbilityManager, for the character ability notify mark
@@ -112,11 +118,18 @@ public sealed class GameMenuController : UiController
         RefreshMenu();
     }
 
+    /// <summary>The dialog ids RefreshMenu passes to FUN_141938ae0 (uigamemenudialog.cpp:1479-1500), plus 0x4f1b (VIP,
+    /// which the client refreshes via SendPremiumClubMode1 -> UIVIPDialog).</summary>
+    static readonly int[] RefreshNotifyIdsBeforeAdv =
+    {
+        0x4e4d, 0x4e49, 0x4e73, 0x4f2d, 0x4efa, 0x4f53, 0x4f1e, 0x4f0c, 0x4f18, 0x4f2f, 0x4e4f, 0x4f1c,
+        0x4f43, 0x4f1b, 0x4eb8, 0x4eb9, 0x4f4b,
+    };
+
     /// <summary>
     /// RefreshMenu @0x141939910: clearMenu, the entries (FUN_14193a140), then each notify mark (the character ability's
-    /// count with 0), the character ability's mark (<see cref="UpdateCharacterAbilityNotify"/>). The marks whose state is
-    /// not here (skill upgrades, event popups, the pet buttons, the riding state) keep the movie's defaults, which is what
-    /// the client sends without that state; the quest button (<see cref="UpdateQuestMenu"/>, :1511) follows.
+    /// count with 0), the home interior bonus count (FUN_1419391c0), the red circles, the adventure bar count, the skill
+    /// upgrade, character ability and stat point up marks, the home menu enable and the quest button.
     /// </summary>
     public void RefreshMenu()
     {
@@ -124,17 +137,60 @@ public sealed class GameMenuController : UiController
         Host.Invoke("clearMenu");
         AddEntries();
         FitTags();
-        foreach (int ui in new[] { 0x4e4d, 0x4e49, 0x4e73, 0x4f2d, 0x4efa, 0x4f53, 0x4f1e, 0x4f0c, 0x4f18, 0x4f2f, 0x4e4f, 0x4f1c,
-                                   0x4f43, 0x4f1b, 0x4eb8, 0x4eb9, 0x4f4b, Feature(0xfb) ? 0x4f67 : 0x4f87, 0x4f33, 0x4f59 })
-            UpdateNotifyCount(ui);
+        for (int i = 0; i < RefreshNotifyIdsBeforeAdv.Length; i++) UpdateNotifyCount(RefreshNotifyIdsBeforeAdv[i]);
+        UpdateNotifyCount(Feature(0xfb) ? 0x4f67 : 0x4f87);
+        UpdateNotifyCount(0x4f33);
+        UpdateNotifyCount(0x4f59);
+        UpdateHomeNotifyCount();                         // FUN_1419391c0 (uigamemenudialog.cpp:1501)
         SetNotifyRedCircle(0x16, redCircleHome);
         SetNotifyRedCircle(7, redCircleOption);
         UpdateAdventureBarCount();
-        UpdateCharacterAbilityNotify();
-        UpdateHomeMenu();                                // UpdateContractAndHomeMenu (uigamemenudialog.cpp:1510)
+        UpdateSkillUpgradeNotify();                      // UpdateSkillUpgradeNotify (uigamemenudialog.cpp:1507)
+        UpdateCharacterAbilityNotify();                  // FUN_141938850 (uigamemenudialog.cpp:1508)
+        UpdateStatPointNotify();                         // vfunc_oa0_29 (uigamemenudialog.cpp:1509)
+        UpdateHomeMenu();                                // UpdateContractAndHomeMenu (uigamemenudialog.cpp:1162)
         UpdateQuestMenu();                               // uigamemenudialog.cpp:1511
+        UpdateSkyFortressMenu();                         // FUN_141938100 (uigamemenudialog.cpp:1512)
         if (OwnPetInfo?.Invoke() is { } pet) InitPetInfo(true, pet.AttackType, pet.Auto);   // uigamemenudialog.cpp:1513-1518
         RideVisibility();                                // FUN_141939ec0 (uigamemenudialog.cpp:1519)
+    }
+
+    /// <summary>vfunc_67 (@0x141936780, uigamemenudialog.cpp:831-832): clears the listed entry order and enable cache
+    /// when leaving a field so the next field's <see cref="RefreshMenu"/> rebuilds without spurious setNotifyNew marks
+    /// or stale enable state.</summary>
+    public void OnFieldUnloaded()
+    {
+        order.Clear();
+        enabled.Clear();
+    }
+
+    /// <summary>FUN_1419391c0 (@0x1419391c0, uigamemenudialog.cpp:1404-1410): 1 when today's interior reward has not been
+    /// taken (!FUN_1409301c0) and the cube stock reaches at least one bonus category (FUN_1410d4940 &gt; 0), else 0.</summary>
+    public static int HomeBonusNotifyCount(bool takenToday, ulong bonusPoints) => !takenToday && bonusPoints > 0 ? 1 : 0;
+
+    /// <summary>FUN_1419391c0 (@0x1419391c0, uigamemenudialog.cpp:1404-1414): setNotifyCount on menu 0x16 (home) with
+    /// <see cref="HomeNotifyCount"/>. Run by RefreshMenu (:1501) and OnResponseCube mode 0x27 (scenestategame.cpp:10585).</summary>
+    public void UpdateHomeNotifyCount()
+    {
+        if (Host?.Entity == null || Table == null) return;
+        if (MenuItem(MenuName(Table.FindTopId(0x16))) is { } b)
+            Host.Invoke(b, "setNotifyCount", MenuName(0x16), HomeNotifyCount());
+    }
+
+    /// <summary>vfunc_oa0_29 (@0x141937ca0, uigamemenudialog.cpp:1106-1116): with a local player, entry 8 (characterinfo)'s
+    /// up mark when CStatPointManager::GetRemaining is above 0.</summary>
+    public void UpdateStatPointNotify()
+    {
+        if (!Model.HasLocalPlayer || Host?.Entity == null || Table == null) return;
+        SetMenuNotifyUp(8, (uint)StatPointsLeft() > 0u);
+    }
+
+    /// <summary>UpdateSkillUpgradeNotify (@0x141938700, uigamemenudialog.cpp:1256-1275): with a local player, entry 10
+    /// (skillbook)'s up mark when any skill passes UISkillBookTreeDialog::CanUpgrade.</summary>
+    public void UpdateSkillUpgradeNotify()
+    {
+        if (!Model.HasLocalPlayer || Host?.Entity == null || Table == null) return;
+        SetMenuNotifyUp(10, CanUpgradeAnySkill());
     }
 
     /// <summary>UpdateContractAndHomeMenu's home part (uigamemenudialog.cpp:1162-1175): SetMenuEnable(0x16) from
@@ -146,6 +202,17 @@ public sealed class GameMenuController : UiController
 
     /// <summary>The home button's state (<see cref="HomeOptionRows.HomeReturnShown"/> of the current field); null keeps the movie's default.</summary>
     public Func<bool> HomeReturnShown;
+
+    /// <summary>FUN_141938100 (@0x141938100, uigamemenudialog.cpp:1179-1187): whether menu 0x2e (skyFortress) is enabled
+    /// in the current field; null keeps the movie's default.</summary>
+    public Func<bool> SkyFortressEnabled;
+
+    /// <summary>FUN_141938100 (@0x141938100, uigamemenudialog.cpp:1179-1187): SetMenuEnable(0x2e) from
+    /// <see cref="SkyFortressEnabled"/>. Run by RefreshMenu (:1512) and OnQuestRewarded (:1003).</summary>
+    public void UpdateSkyFortressMenu()
+    {
+        if (SkyFortressEnabled != null) SetMenuEnable(0x2e, SkyFortressEnabled());
+    }
 
     /// <summary>RefreshMenu's pet part (uigamemenudialog.cpp:1513-1518): with the local pc's pet object (FUN_141676a10), its
     /// row's m_nType == 1 and CPetManager::GetAuto; null without a pet.</summary>
@@ -328,17 +395,81 @@ public sealed class GameMenuController : UiController
         Host.Set(item, "layerName", on ? def.Name + "_event" : def.Name);
     }
 
-    /// <summary>FUN_141938ae0 (@0x141938ae0): nothing without a local player; else setNotifyCount(the entry's name, count) on
-    /// its top entry's button. The character ability's (0x4f0c) count is <paramref name="value"/> itself (it is not kept:
-    /// RefreshMenu sends 0).</summary>
+    /// <summary>The 23 dialog ids (22 menu entries; 0x4f67 and 0x4f87 share entry 51) handled by FUN_141938ae0
+    /// (uigamemenudialog.cpp:1321-1396); any other id returns early without invoking setNotifyCount (e.g. 0x4f1c or
+    /// closing an unrelated dialog via vfunc_dl_2).</summary>
+    public static bool IsNotifyCountUiId(int uiId) => uiId is
+        0x4e2d or 0x4e49 or 0x4e4d or 0x4e73 or 0x4f2d or 0x4efa or 0x4f53 or 0x4f1e or 0x4f18 or 0x4f0c or
+        0x4f2f or 0x4e4f or 0x4f43 or 0x4f1b or 0x4eb8 or 0x4eb9 or 0x4f4b or 0x4f59 or 0x4f5f or 0x4f87 or
+        0x4f71 or 0x4f33 or 0x4f67;
+
+    /// <summary>FUN_141938ae0 (@0x141938ae0): nothing without a local player or for an unhandled dialog id; else
+    /// setNotifyCount(the entry's name, count) on its top entry's button. The character ability's (0x4f0c) count is
+    /// <paramref name="value"/> itself (it is not kept: RefreshMenu sends 0).</summary>
     public void UpdateNotifyCount(int uiId, int value = 0)
     {
         if (!Model.HasLocalPlayer) return;              // pPc == NULL (uigamemenudialog.cpp:1317-1319)
+        if (!IsNotifyCountUiId(uiId)) return;           // else { return; } (uigamemenudialog.cpp:1394-1396)
         if (Host?.Entity == null || Table == null) return;
         int count = uiId == CharacterAbilityUiId ? value : NotifyCount(uiId);
         int id = Table.FindIdByUiId(uiId);
         if (MenuItem(MenuName(Table.FindTopId(id))) is { } b) Host.Invoke(b, "setNotifyCount", MenuName(id), count);
     }
+
+    /// <summary>SetMenuButtonFocused @0x14193ac40 (uigamemenudialog.cpp:1685-1698): when the menu table has an entry for
+    /// <paramref name="uiId"/> and it is a top-level entry in m_menus, sets its m_button focused and selected states.</summary>
+    public void SetMenuButtonFocused(bool focused, int uiId)
+    {
+        if (Host?.Entity == null || Table == null) return;
+        int id = Table.FindIdByUiId(uiId);
+        if (id == 0) return;
+        if (MenuItem(MenuName(id)) is not { } b) return;
+        Host.Set(b, "focused", focused ? 1 : 0);
+        if (!focused && Host.Player?.Stage is { } stage) Host.Set(stage, "focus", null);
+        Host.Set(b, "selected", focused);
+    }
+
+    /// <summary>vfunc_dl_1 (@0x141937430, uigamemenudialog.cpp:943-946): dialog opened — focus its top-level menu button.</summary>
+    public void OnDialogOpened(int uiId) => SetMenuButtonFocused(true, uiId);
+
+    /// <summary>vfunc_dl_2 (@0x141937470, uigamemenudialog.cpp:949-953): dialog closed — clear button focus and refresh
+    /// its notify count.</summary>
+    public void OnDialogClosed(int uiId)
+    {
+        SetMenuButtonFocused(false, uiId);
+        UpdateNotifyCount(uiId);
+    }
+
+    /// <summary>FUN_14193b320 (@0x14193b320, uigamemenudialog.cpp:1753-1757): GameEventUserValueManager listener for
+    /// type 0x69; refreshes attendance (0x4eb8) and cash attendance (0x4eb9) notify counts.</summary>
+    public void OnAttendUserValueChanged()
+    {
+        UpdateNotifyCount(0x4eb8);
+        UpdateNotifyCount(0x4eb9);
+    }
+
+    /// <summary>vfunc_o178_8 (@0x1419375a0, uigamemenudialog.cpp:979-987): type-3 quest updated; when IsComplete or
+    /// IsRewarded holds, refresh level guide (0x4efa) and daily mission (0x4f53) counts.</summary>
+    public void OnType3QuestChanged(bool complete, bool rewarded)
+    {
+        if (!complete && !rewarded) return;
+        UpdateNotifyCount(0x4efa);
+        UpdateNotifyCount(0x4f53);
+    }
+
+    /// <summary>vfunc_o178_10 (@0x141937770, uigamemenudialog.cpp:1013-1021): type-5 event quest updated.</summary>
+    public void OnType5QuestChanged()
+    {
+        UpdateNotifyCount(0x4f2f);
+        UpdateNotifyCount(0x4f43);
+        UpdateNotifyCount(0x4f59);
+        UpdateNotifyCount(0x4f5f);
+        UpdateNotifyCount(0x4f71);
+        UpdateNotifyCount(0x4f33);
+    }
+
+    /// <summary>vfunc_o178_11 (@0x141937830, uigamemenudialog.cpp:1024-1027): type-7 mentoring quest updated.</summary>
+    public void OnType7QuestChanged() => UpdateNotifyCount(0x4f4b);
 
     /// <summary>The character ability dialog's UI id.</summary>
     public const int CharacterAbilityUiId = 0x4f0c;
@@ -407,7 +538,8 @@ public sealed class GameMenuController : UiController
     /// <summary>
     /// vfunc_15 @0x141937980 (uigamemenudialog.cpp:1066), each frame: a dirty menu runs RefreshMenu once. Returns whether it ran.
     /// The vfunc_55 test (a closing dialog) never holds for this always-on dialog without a tween.
-    /// STILL-OPEN: the m_bPetUpdate step (its call of the merat market's mark, <see cref="SetEventMark"/>, is not ported).
+    /// STILL-OPEN: the m_bPetUpdate step (calling <see cref="SetEventMark"/> for the merat market mark depends on
+    /// CMeratMarketMan::HasBuyableAdProduct in MeratHeldProducts, which is not ported yet).
     /// </summary>
     public bool Update()
     {
@@ -429,12 +561,13 @@ public sealed class GameMenuController : UiController
     /// <summary>vfunc_o178_2 @0x1419376a0 (uigamemenudialog.cpp:996-1004), a rewarded quest (the quest event dispatcher's
     /// vfunc_2, OnQuest mode 4, for a quest whose type has no slot of its own): the learning quest count and, for the
     /// constant's quest (CharacterAbilityOpenQuestID), the character ability mark.
-    /// Then the quest button (UpdateQuestMenu). STILL-OPEN: FUN_141938100 is not ported.</summary>
+    /// Then the quest button (UpdateQuestMenu) and the sky fortress menu enable (FUN_141938100).</summary>
     public void OnQuestRewarded(int questId)
     {
         UpdateNotifyCount(0x4f18);
         if (questId == (int)Model.Tables.CharacterAbilityOpenQuestID) UpdateCharacterAbilityNotify();
         UpdateQuestMenu();
+        UpdateSkyFortressMenu();
     }
 
     /// <summary>vfunc_o178_5 @0x141937740, a removed quest (the quest event dispatcher's vfunc_5, OnQuest modes 6 and 7):

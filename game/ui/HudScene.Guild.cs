@@ -163,6 +163,7 @@ public partial class HudScene
         guildMovie = new MovieDialog(assets, guild, hudModel, ScreenMode.PixelSize(GetWindow()));
         GD.Print($"guild: load={guildMovie.Loaded} (in guild {book.InGuild})");
         uiRoot.AddChild(guildMovie);
+        gameMenu?.OnDialogOpened(0x4e4f);
     }
 
     /// <summary>UIGuildDialog's C++ side for the current guild book, made on first use and kept between opens (the client's dialog
@@ -224,7 +225,7 @@ public partial class HudScene
             c.PopupRequested += (x, y, masterId, name) =>   // OnSearchGuildMasterPopupMenu: FUN_141a7f090 on the 0x4e39 menu
                 EnsurePopupMenu().OpenForGuildMaster(x, y, masterId, name, hudModel.HasLocalPlayer ? hudModel.Player : null);
             c.UpgradePopupRequested += ToggleGuildHouseUpgrade;   // openUpgradePopup: CUIService::ToggleDialog(0x4f2e)
-            c.Unloaded += () => { guildMovie?.Host.Unload(); guildMovie?.QueueFree(); guildMovie = null; };
+            c.Unloaded += () => { guildMovie?.Host.Unload(); guildMovie?.QueueFree(); guildMovie = null; gameMenu?.OnDialogClosed(0x4e4f); };
             guild = c;
         }
         return guild;

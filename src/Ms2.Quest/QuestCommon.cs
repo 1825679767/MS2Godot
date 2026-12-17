@@ -54,6 +54,32 @@ public static class QuestCommon
     public static int ClubBuffTypeOf(int n) => n switch { 1 or 2 => 1, 8 => 2, 11 => 3, 5 => 4, _ => 0 };
 
     /// <summary>
+    /// CQuestManager::CountCompletedLevelGuideQuests (@0x1416cff70, questmanager_2.cpp:1555-1568): type-3 quests in m_quests50
+    /// whose IsComplete holds and whose guideType is 1 (level) or 2 (level_boost).
+    /// </summary>
+    public static int CountCompletedLevelGuideQuests(QuestTable table, IQuestState state)
+    {
+        if (table == null || state == null) return 0;
+        int count = 0;
+        foreach (var q in state.Records)
+            if (q.Complete && table.Quest(q.Id) is { Type: 3, GuideType: 1 or 2 }) count++;
+        return count;
+    }
+
+    /// <summary>
+    /// CQuestManager::CountCompletedDailyMissionQuests (@0x1416cfe20, questmanager_2.cpp:1538-1551): type-3 quests in
+    /// m_quests50 whose IsComplete holds and whose guideType is 3, 4 or 5.
+    /// </summary>
+    public static int CountCompletedDailyMissionQuests(QuestTable table, IQuestState state)
+    {
+        if (table == null || state == null) return 0;
+        int count = 0;
+        foreach (var q in state.Records)
+            if (q.Complete && table.Quest(q.Id) is { Type: 3, GuideType: 3 or 4 or 5 }) count++;
+        return count;
+    }
+
+    /// <summary>
     /// CQuestManager::AddQuest (questmanager_2.cpp:843): quest types 3 (daily missions, with the level-up package), 4, 5, 7 and 10 are
     /// kept in their own maps; every other record is in m_quests20, the map GetQuestsFiltered (:915) walks.
     /// </summary>

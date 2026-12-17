@@ -234,9 +234,11 @@ public partial class HudScene
             m.Host.Unload();
             m.QueueFree();
             if (meratMarketMovie == m) meratMarketMovie = null;
+            gameMenu?.OnDialogClosed(0x4ec1);
         };
         meratMarket = c; meratMarketMovie = m;
         uiRoot.AddChild(m);
+        gameMenu?.OnDialogOpened(0x4ec1);
         return c;
     }
 

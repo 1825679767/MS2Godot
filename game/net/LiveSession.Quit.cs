@@ -224,6 +224,8 @@ public partial class LiveSession
         GroupChats.Clear();
         clubs?.Clear();
         gameRanking?.ClearPersonal();
+        Furnishing.Clear();
+        StoredFurnishing.Clear();
     }
 
     /// <summary>The map OnGameToLogin's FUN_141bbc580 starts the loading screen for (networkservice.cpp:935).</summary>

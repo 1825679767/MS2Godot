@@ -620,46 +620,67 @@ public sealed class SkillBookTreeController : UiController, IDragSlotOwner
 
     /// <summary>CanUpgrade @0x140ecf630 (:1801): not learnt: CanLearn; else CanLevelUp. The check argument is the rank's
     /// remaining points (0 = no).</summary>
-    public bool CanUpgrade(JobSkill s, int check)
+    public bool CanUpgrade(JobSkill s, int check) => CanUpgrade(Jobs, T, Level, IsQuestRewarded, s, check);
+
+    /// <summary>
+    /// UISkillBookTreeDialog::CanUpgrade (@0x140ecf630, uiskillbookautodistributedialog.cpp:1801) over explicit player state
+    /// so <see cref="GameMenuController.UpdateSkillUpgradeNotify"/> can check without opening the skill book dialog.
+    /// </summary>
+    public static bool CanUpgrade(JobSystem jobs, SkillTables tables, int playerLevel, Func<uint, bool> isQuestRewarded, JobSkill s, int check)
     {
-        if (s == null) return false;
-        if (!s.Learned) return CanLearn(s.Id, s.Level, check);
-        return CanLevelUp(s.Id, s.Level, check);
+        if (s == null || jobs == null || tables == null) return false;
+        if (!s.Learned) return CanLearn(jobs, playerLevel, isQuestRewarded, s.Id, s.Level, check);
+        return CanLevelUp(jobs, tables, playerLevel, isQuestRewarded, s.Id, s.Level, check);
+    }
+
+    /// <summary>
+    /// UIGameMenuDialog::UpdateSkillUpgradeNotify (@0x141938700, uigamemenudialog.cpp:1256-1275): walks
+    /// JobSystem::GetSkills(false, true) and returns true on the first skill that passes <see cref="CanUpgrade"/> with its
+    /// rank's remaining skill points.
+    /// </summary>
+    public static bool HasUpgradableSkill(JobSystem jobs, SkillTables tables, int playerLevel,
+        Func<int, int> remainingSkillPoints, Func<uint, bool> isQuestRewarded)
+    {
+        if (jobs == null || tables == null || remainingSkillPoints == null) return false;
+        foreach (var s in jobs.GetSkills(false, true))
+            if (CanUpgrade(jobs, tables, playerLevel, isQuestRewarded, s, remainingSkillPoints(s.JobLevel)))
+                return true;
+        return false;
     }
 
     /// <summary>CanLevelUp @0x140ecf740 (:1813).</summary>
-    bool CanLevelUp(uint id, ushort level, int check)
+    static bool CanLevelUp(JobSystem jobs, SkillTables tables, int playerLevel, Func<uint, bool> isQuestRewarded, uint id, ushort level, int check)
     {
         if (check == 0) return false;
-        var d = T.GetSkillData(id);
-        if (d == null || T.MaxLevel(d) <= level) return false;
-        return CanReachLevel(id, (ushort)(level + 1), check);
+        var d = tables.GetSkillData(id);
+        if (d == null || tables.MaxLevel(d) <= level) return false;
+        return CanReachLevel(jobs, playerLevel, isQuestRewarded, id, (ushort)(level + 1), check);
     }
 
     /// <summary>CanLearn @0x140ecf840 (:1829).</summary>
-    bool CanLearn(uint id, ushort level, int check)
+    static bool CanLearn(JobSystem jobs, int playerLevel, Func<uint, bool> isQuestRewarded, uint id, ushort level, int check)
     {
-        if (level > 1 || Jobs == null) return false;
-        if (Jobs.IsLearned(id)) return false;
-        return CanReachLevel(id, level, check);
+        if (level > 1 || jobs == null) return false;
+        if (jobs.IsLearned(id)) return false;
+        return CanReachLevel(jobs, playerLevel, isQuestRewarded, id, level, check);
     }
 
     /// <summary>CanReachLevel @0x140ecf8d0 (:1842): against the player's book (not the preview): the level the skill level
     /// needs, a rank the player has, the required skills learnt at their levels, the required quest rewarded.</summary>
-    bool CanReachLevel(uint id, ushort level, int check)
+    static bool CanReachLevel(JobSystem jobs, int playerLevel, Func<uint, bool> isQuestRewarded, uint id, ushort level, int check)
     {
-        if (check == 0 || Jobs?.Job is not { } job) return false;
+        if (check == 0 || jobs?.Job is not { } job) return false;
         var data = job.FindSkill(id);
         if (data == null) return true;
-        if (data.GetRequireLevel(level) > Level) return false;
-        if (Jobs.FindSkill(id) is not { } s) return false;
-        if (s.JobLevel > JobTable.GetJobRank(Jobs.SubJob)) return false;
+        if (data.GetRequireLevel(level) > playerLevel) return false;
+        if (jobs.FindSkill(id) is not { } s) return false;
+        if (s.JobLevel > JobTable.GetJobRank(jobs.SubJob)) return false;
         for (int i = 0; i < data.RequireSkillIds.Count; i++)
         {
-            if (!Jobs.IsLearned(data.RequireSkillIds[i])) return false;
-            if (Jobs.SkillLevel(data.RequireSkillIds[i]) < data.RequireSkillLevel(i)) return false;
+            if (!jobs.IsLearned(data.RequireSkillIds[i])) return false;
+            if (jobs.SkillLevel(data.RequireSkillIds[i]) < data.RequireSkillLevel(i)) return false;
         }
-        return data.RequireQuestId == 0 || IsQuestRewarded(data.RequireQuestId);
+        return data.RequireQuestId == 0 || (isQuestRewarded != null && isQuestRewarded(data.RequireQuestId));
     }
 
     // ---- vfunc_45 / vfunc_28 ------------------------------------------------------------------------------------------

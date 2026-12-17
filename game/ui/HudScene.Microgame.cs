@@ -472,7 +472,11 @@ public partial class HudScene
             CloseBannerBox = () => ShowMicrogameBox(new MicrogameBox(MicrogameManager.BannerCloseTag, MicroText("s_microgame_couple_dance_close"), "", 0, 0L, 0, 0)),
             CountChanged = () => gameMenu?.UpdateNotifyCount(CoupleDanceEventDialogController.UiId),
         };
-        c.Unloaded += () => FreeMovie(ref coupleDanceEventMovie);
+        c.Unloaded += () =>
+        {
+            FreeMovie(ref coupleDanceEventMovie);
+            gameMenu?.OnDialogClosed(CoupleDanceEventDialogController.UiId);
+        };
         return coupleDanceEvent = c;
     }
 
@@ -491,7 +495,11 @@ public partial class HudScene
     public CoupleDanceEventDialogController OpenCoupleDanceEvent()
     {
         var c = EnsureCoupleDanceEvent();
-        if (coupleDanceEventMovie == null) OpenMovie(c, ref coupleDanceEventMovie);
+        if (coupleDanceEventMovie == null)
+        {
+            OpenMovie(c, ref coupleDanceEventMovie);
+            gameMenu?.OnDialogOpened(CoupleDanceEventDialogController.UiId);
+        }
         return c;
     }
 }

@@ -104,10 +104,12 @@ public partial class HudScene
             m.Host.Unload();
             m.QueueFree();
             if (galleryMovie == m) { galleryMovie = null; gallery = null; }
+            gameMenu?.OnDialogClosed(0x4f59);
         };
         gallery = c; galleryMovie = m;
         GD.Print($"gallery event: load={m.Loaded}");
         uiRoot.AddChild(m);
+        gameMenu?.OnDialogOpened(0x4f59);
     }
 
     /// <summary>Scripted runs: the state of the board, for the log.</summary>

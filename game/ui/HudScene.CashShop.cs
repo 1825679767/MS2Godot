@@ -130,10 +130,12 @@ public partial class HudScene
             m.Host.Unload();
             m.QueueFree();
             if (cashShopMovie == m) { cashShopMovie = null; cashShop = null; }
+            gameMenu?.OnDialogClosed(0x4ebc);
         };
         cashShop = c;
         cashShopMovie = m;
         GD.Print($"cash shop: load={m.Loaded}");
         uiRoot.AddChild(m);
+        gameMenu?.OnDialogOpened(0x4ebc);
     }
 }

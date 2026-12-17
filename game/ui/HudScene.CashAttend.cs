@@ -70,10 +70,12 @@ public partial class HudScene
             m.Host.Unload();
             m.QueueFree();
             if (cashAttendMovie == m) { cashAttendMovie = null; cashAttend = null; }
+            gameMenu?.OnDialogClosed(0x4eb9);
         };
         cashAttend = c; cashAttendMovie = m;
         GD.Print($"cash attend: load={m.Loaded}");
         uiRoot.AddChild(m);
+        gameMenu?.OnDialogOpened(0x4eb9);
     }
 
     /// <summary>UICashAttendDialog::vfunc_15 (the per frame scroll check of the rows).</summary>

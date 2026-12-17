@@ -216,13 +216,14 @@ public partial class HudScene
             c.VisitNotice = msg => SystemText?.ShowMessage(msg, SystemTextController.Warning, 0);
             c.Visit = NewHomeVisitMove();
             c.VipPageRequested += () => WebBrowser.Navigate(Ms2.Ui.FeatureElements.Constants(assets.Packs).String("TencentWebURL", ""));   // the constant at +0x8838
-            c.Unloaded += () => { communityMovie?.Host.Unload(); communityMovie?.QueueFree(); communityMovie = null; };
+            c.Unloaded += () => { communityMovie?.Host.Unload(); communityMovie?.QueueFree(); communityMovie = null; gameMenu?.OnDialogClosed(0x4e4d); };
             community = c;
         }
         var sw = System.Diagnostics.Stopwatch.StartNew();
         communityMovie = new MovieDialog(assets, community, hudModel, ScreenMode.PixelSize(GetWindow()));
         GD.Print($"community: load={communityMovie.Loaded} in {sw.ElapsedMilliseconds} ms ({book.Count} entries)");
         uiRoot.AddChild(communityMovie);
+        gameMenu?.OnDialogOpened(0x4e4d);
     }
 
     /// <summary>The query dialog's C++ side (made once; it opens itself through OpenRequested).</summary>

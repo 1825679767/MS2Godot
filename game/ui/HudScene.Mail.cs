@@ -165,13 +165,14 @@ public partial class HudScene
             c.ReplyRequested += m => OpenMailSend(m);
             c.SenderMenuRequested += (name, x, y) => EnsurePopupMenu().OpenForMailSender(x, y, name, hudModel.HasLocalPlayer ? hudModel.Player : null);
             c.OpenMarketBill += OpenMarketBill;
-            c.Unloaded += () => { mailMovie?.Host.Unload(); mailMovie?.QueueFree(); mailMovie = null; };
+            c.Unloaded += () => { mailMovie?.Host.Unload(); mailMovie?.QueueFree(); mailMovie = null; gameMenu?.OnDialogClosed(0x4e49); };
             mail = c;
         }
         var t = System.Diagnostics.Stopwatch.StartNew();
         mailMovie = new MovieDialog(assets, mail, hudModel, ScreenMode.PixelSize(GetWindow()));
         GD.Print($"mail: load={mailMovie.Loaded} in {t.ElapsedMilliseconds} ms ({book.Mails.Count} mails)");
         uiRoot.AddChild(mailMovie);
+        gameMenu?.OnDialogOpened(0x4e49);
     }
 
     /// <summary>The scripted live run's mail list: opened as the O key does (CUIService::ToggleDialog(0x4e49)); false when

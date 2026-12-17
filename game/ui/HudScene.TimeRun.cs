@@ -99,10 +99,12 @@ public partial class HudScene
             m.Host.Unload();
             m.QueueFree();
             if (timeRunMovie == m) { timeRunMovie = null; timeRun = null; }
+            gameMenu?.OnDialogClosed(0x4f43);
         };
         timeRun = c; timeRunMovie = m;
         GD.Print($"time run event: load={m.Loaded}");
         uiRoot.AddChild(m);
+        gameMenu?.OnDialogOpened(0x4f43);
     }
 
     /// <summary>vfunc_15, once per 1000 ms: the remaining time (and a close without an event).</summary>
