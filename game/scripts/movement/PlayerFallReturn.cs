@@ -407,6 +407,9 @@ public partial class Player
             case MoveState.PlayInstrument:
                 // StatePlayInstrument::vfunc_22 (@0x140ddfb10, stateplayinstrumentdata.cpp:464-471): another sub than the record's
                 return current != null && PlayInstrument.RecordDiffers(current.Sub);
+            case MoveState.Crawl:
+                // StateCrawl::vfunc_22 (@0x1417bf7f0, state.cpp:1747-1755): another sub than the record's (0x1c <-> 0x1b)
+                return current != null && current.Sub != (byte)crawlSub;
             case MoveState.Fishing:
                 // StateFishing::vfunc_22 (@0x140ddb4e0, statefishingdata.cpp:418-425): sub state changed
                 return current != null && current.Sub != (byte)FishingSub;

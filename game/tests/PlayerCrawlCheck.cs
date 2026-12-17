@@ -13,6 +13,8 @@ namespace Ms2Godot.Tests;
 /// - the crawl key (period, 0x493e5) held in the idle enters it (stateidle.cpp:281-284) and the state sync record says
 ///   state 3; with no move key held its first step takes the entry's crawl sub (0x1c) to the still one (0x1b,
 ///   state.cpp:1689-1692);
+/// - the still sub's record goes out at once, not after the one-second record: StateCrawl::vfunc_22 asks a new record for
+///   another sub than the current record's (@0x1417bf7f0, state.cpp:1747-1755);
 /// - with a move key held as well the crawl sequence plays and the body moves, slower than the run (0.807 / 0.84 m/s
 ///   against 3.5 m/s);
 /// - the move key let go leaves the crawl sub for the still one (0x1b, state.cpp:1689-1692) and the body stays put;
@@ -135,6 +137,30 @@ public partial class PlayerCrawlCheck : Node3D
         Expect(pc.State == Player.MoveState.Idle, $"both keys up: {pc.State}");
     }
 
+    void SyncsStillSub()
+    {
+        var sent = new List<(byte State, byte Sub)>();
+        System.Action<List<(Ms2.Net.Packets.StateSync Record, int Tick)>> grab = list => { foreach (var (r, _) in list) sent.Add((r.State, r.SubState)); };
+        Steps(30);
+        pc.Live = true;
+        pc.StateSyncOut += grab;
+        try
+        {
+            Key(Godot.Key.Period, true);
+            Steps(20);   // a third of a second: the one-second record is not due
+            Expect(pc.State == Player.MoveState.Crawl && pc.CrawlSub == Player.CrawlStillSub, $"crawling still: {pc.State} sub {pc.CrawlSub:x}");
+            Expect(sent.Contains((3, Player.CrawlStillSub)),
+                $"the still crawl's record within 20 steps: sent {string.Join(",", sent.Select(r => $"{r.State}/{r.Sub:x}"))}");
+            Key(Godot.Key.Period, false);
+            Steps(10);
+        }
+        finally
+        {
+            pc.StateSyncOut -= grab;
+            pc.Live = false;
+        }
+    }
+
     static readonly CastMove StandCast = new(0, 0, 0, 0, 0, false, false, default);
 
     void Casts()
@@ -193,7 +219,7 @@ public partial class PlayerCrawlCheck : Node3D
     public override void _Process(double delta)
     {
         if (++frames != 5) return;
-        try { FromIdle(); FromWalk(); Casts(); Mounted(); RideOnWhileCrawling(); }
+        try { FromIdle(); FromWalk(); SyncsStillSub(); Casts(); Mounted(); RideOnWhileCrawling(); }
         catch (System.Exception e) { fails.Add($"{e.InnerException ?? e}"); }
         Key(Godot.Key.Period, false);
         Key(Godot.Key.Up, false);
