@@ -16,7 +16,7 @@ public class TooltipPlacementTests
 
     static Dictionary<string, object> Rect(double x, double y, double w, double h) => new() { ["x"] = x, ["y"] = y, ["width"] = w, ["height"] = h };
 
-    sealed class Movie
+    internal sealed class Movie
     {
         public TooltipController C;
         public Player P;
@@ -70,7 +70,7 @@ public class TooltipPlacementTests
     }
 
     /// <summary>An item's tooltip (TooltipKindsItem, placed by the base Tooltip.calcInitPosition), aligned top-left.</summary>
-    static Dictionary<string, object> ItemData()
+    internal static Dictionary<string, object> ItemData()
     {
         var packs = TestData.Packs(DataSets.Dir());
         var m = new UiModel(GameTables.Shared(packs, "en")) { HasLocalPlayer = true };
@@ -120,5 +120,18 @@ public class TooltipPlacementTests
         TestContext.WriteLine($"{env}: tooltip at {b}");
         Assert.That(b.Y, Is.EqualTo(100), "below the owner (70 + 30)");
         Assert.That(b.X, Is.EqualTo(600), "x as the movie put it");
+    }
+
+    [GameData]
+    [DataCase("MS2_DATA")]
+    [DataCase("MS2_GMS2_DATA")]
+    public void FindingATooltipSkipsTheMoviesOtherClips(string env)
+    {
+        // the root also holds the movie's resource and job icon clips, which have no getTooltipID
+        var m = Movie.Open(720);
+        m.Create(1, ItemData(), Rect(600, 300, 40, 20));
+        Assert.That(m.C.TooltipById(1), Is.Not.Null, "the shown tooltip");
+        Assert.That(m.C.TooltipById(9), Is.Null, "no tooltip 9");
+        Assert.That(m.Errors, Is.Empty, string.Join("; ", m.Errors));
     }
 }

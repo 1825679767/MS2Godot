@@ -85,7 +85,7 @@ public sealed class TooltipController : UiController, ITooltipMovie
     {
         if (root is not AsContainer r) return null;
         for (int i = 0; i < r.numChildren; i++)
-            if (r.getChildAt(i) is { } c && Rt.ToNumber(Host.Invoke(c, "getTooltipID")) == Rt.ToNumber(id)) return c;
+            if (r.getChildAt(i) is { } c && Has(c, "getTooltipID") && Rt.ToNumber(Host.Invoke(c, "getTooltipID")) == Rt.ToNumber(id)) return c;
         return null;
     }
 
@@ -100,6 +100,16 @@ public sealed class TooltipController : UiController, ITooltipMovie
         if (double.IsNaN(x + y + w + h) || h <= 0) return;
         var (_, ny) = TooltipPlacement.Fix(x, y, w, h, owner, align, Host.Player.StageW, Host.Player.StageH);
         if (ny != y) Host.Set(tip, "y", ny);
+    }
+
+    /// <summary><paramref name="o"/>'s class has a method <paramref name="local"/> (the root also holds the movie's other
+    /// clips, which have no getTooltipID).</summary>
+    static bool Has(AsObject o, string local)
+    {
+        if (o.Traits != null)
+            foreach (var b in o.Traits.All)
+                if (b.Local == local && b.Kind == BindingKind.Method) return true;
+        return false;
     }
 
     /// <summary>The value of <paramref name="o"/>'s slot <paramref name="local"/> in whatever namespace the movie keeps it
