@@ -740,6 +740,44 @@ public static class Settings
         return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("ui", "world_map_zoom_glide") ? Source.LocalCfg : Source.Player;
     }
 
+    /// <summary>
+    /// A message box that closes with no box replacing it plays the movie's own close tween (100 ms, fade and drop) before
+    /// the layer hides. The client hides the layer at once, so the tween never shows there. On by default;
+    /// <c>MS2_MSGBOX_CLOSE_FADE=0</c>, or <c>[ui] msgbox_close_fade=false</c> in <c>res://local.cfg</c> or
+    /// <c>user://settings.cfg</c>, gives the client's instant hide.
+    /// </summary>
+    public static bool MsgBoxCloseFade
+    {
+        get => msgBoxCloseFade ??= Flag("MS2_MSGBOX_CLOSE_FADE", "ui", "msgbox_close_fade", true);
+        set => msgBoxCloseFade = value;
+    }
+    static bool? msgBoxCloseFade;
+
+    /// <summary>
+    /// Message box buttons show the key that presses them ("[Enter]", "[Esc]"), only where that key answers the box. The
+    /// client shows no hints; off by default. <c>MS2_MSGBOX_KEY_HINTS=1</c>, or <c>[ui] msgbox_key_hints=true</c> in
+    /// <c>res://local.cfg</c> or <c>user://settings.cfg</c>, turns them on.
+    /// </summary>
+    public static bool MsgBoxKeyHints
+    {
+        get => msgBoxKeyHints ??= Flag("MS2_MSGBOX_KEY_HINTS", "ui", "msgbox_key_hints", false);
+        set => msgBoxKeyHints = value;
+    }
+    static bool? msgBoxKeyHints;
+
+    /// <summary>Where <see cref="MsgBoxCloseFade"/> comes from: MS2_MSGBOX_CLOSE_FADE env, res://local.cfg [ui], or player.</summary>
+    public static Source SourceOfMsgBoxCloseFade() => SourceOfUiFlag("MS2_MSGBOX_CLOSE_FADE", "msgbox_close_fade");
+
+    /// <summary>Where <see cref="MsgBoxKeyHints"/> comes from: MS2_MSGBOX_KEY_HINTS env, res://local.cfg [ui], or player.</summary>
+    public static Source SourceOfMsgBoxKeyHints() => SourceOfUiFlag("MS2_MSGBOX_KEY_HINTS", "msgbox_key_hints");
+
+    static Source SourceOfUiFlag(string env, string key)
+    {
+        if (!string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable(env))) return Source.Environment;
+        var local = new ConfigFile();
+        return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("ui", key) ? Source.LocalCfg : Source.Player;
+    }
+
     /// <summary>Where <see cref="RememberUtilityPanels"/> comes from: MS2_REMEMBER_UTILITY_PANELS env, res://local.cfg [ui], or player.</summary>
     public static Source SourceOfRememberUtilityPanels()
     {
@@ -1495,6 +1533,8 @@ public static class Settings
         uiScrollSpeed = null;
         originalRewardToasts = null;
         worldMapZoomGlide = null;
+        msgBoxCloseFade = null;
+        msgBoxKeyHints = null;
         tts = null;
         ttsNotices = null;
         ttsChat = null;
@@ -1552,6 +1592,11 @@ public static class Settings
         NotifyCombatOptionsChanged();
         NotifyMinimapOptionsChanged();
         NotifyWorldMapZoomGlideChanged();
+        if (Ms2.Ui.Hud.MessageBoxQueue.Layer is { } messageBox)
+        {
+            messageBox.CloseFade = MsgBoxCloseFade;
+            messageBox.KeyHints = MsgBoxKeyHints;
+        }
         global::Ms2Godot.DiscordPresence.ApplySettings();
     }
 

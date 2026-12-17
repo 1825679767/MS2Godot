@@ -268,7 +268,7 @@ public class GameOptionDialogTests
             Assert.That(o.Note, Does.EndWith(o.Key switch
             {
                 "path_tracing" or "update_check" => "Applies after a restart.",
-                "fsr" or "hdr_output" or "remember_utility_panels" or "classic_system_banners" or "minimap_tab_toggle" or "minimap_wheel_zoom" or "window_edge_snap" or "original_reward_toasts" or "world_map_zoom_glide" or "streamer_mode"
+                "fsr" or "hdr_output" or "remember_utility_panels" or "classic_system_banners" or "minimap_tab_toggle" or "minimap_wheel_zoom" or "window_edge_snap" or "original_reward_toasts" or "world_map_zoom_glide" or "msgbox_close_fade" or "msgbox_key_hints" or "streamer_mode"
                     or "bg_frame_limit_on"
                     or "tts" or "tts_notices" or "tts_chat" or "readable_font" or "reduce_flashing"
                     or "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file"
@@ -2528,6 +2528,8 @@ public class GameOptionDialogTests
             [MovementOptions.OriginalStickDeadzoneKey] = OwnOptionTab.Interface,
             ["original_reward_toasts"] = OwnOptionTab.Interface,
             ["responsive_rope"] = OwnOptionTab.Interface,
+            ["msgbox_close_fade"] = OwnOptionTab.Interface,
+            ["msgbox_key_hints"] = OwnOptionTab.Interface,
             ["screenshot_png"] = OwnOptionTab.Interface,
             ["tts"] = OwnOptionTab.Interface,
             ["tts_notices"] = OwnOptionTab.Interface,

@@ -108,6 +108,12 @@ public partial class MessageBoxLayer : CanvasLayer
         // idle layer, the root's last child, lets every key by
         view = movie.View;
         if (view != null) view.TakesKeys = () => Drawn;
+        controller.CloseFade = Settings.MsgBoxCloseFade;
+        controller.KeyHints = Settings.MsgBoxKeyHints;
+        controller.FadingChanged += OnFadingChanged;
+        controller.Tweening += open => { if (view != null && IsInstanceValid(view)) view.StepTweensFor(TweenHz, open ? OpenTweenSeconds : CloseTweenSeconds); };
+        controller.Hidden += () => { if (view != null && IsInstanceValid(view)) view.StopTweens(); };
+        controller.PlayerInputNow = () => Engine.GetProcessFrames() - lastPlayerInputFrame <= 1;
         MessageBoxQueue.Layer = controller;
     }
 
@@ -220,6 +226,20 @@ public partial class MessageBoxLayer : CanvasLayer
 
     public bool Shown => controller?.IsIdle == false;
 
+    /// <summary>The rate the box's open and close tweens are stepped at (the movie runs at 30 fps); the open tween is
+    /// 160 + 80 ms and the close 100 ms (OpenCloseTween.startOpenAni / startCloseAni), each with a frame to spare.</summary>
+    const double TweenHz = 60, OpenTweenSeconds = 0.3, CloseTweenSeconds = 0.15;
+    ulong lastPlayerInputFrame = ulong.MaxValue - 8;   // the process frame of the player's last key, mouse or pad button
+
+    /// <summary>A closed box fades (MessageBoxController.CloseFade): the mouse passes the fading box by, to the scene and
+    /// the HUD, and the layer hides by MessageBoxController.CloseFadeLimitMs even if the movie's OnEndClose never comes.</summary>
+    void OnFadingChanged(bool fading)
+    {
+        if (view != null && IsInstanceValid(view)) view.SetProcessUnhandledInput(!fading);
+        if (fading && IsInsideTree())
+            GetTree().CreateTimer(MessageBoxController.CloseFadeLimitMs / 1000.0 + 0.05, true, false, true).Timeout += controller.EndOverdueFade;
+    }
+
     /// <summary>The shown box's clip (the movie's box the script holds, which carries m_button0..2 as properties and sits under no name in
     /// the display list); null while no box shows. The harness's uiclick path starts here for this movie.</summary>
     public Ms2.Avm2.Flash.AsDisplayObject BoxClip => Shown && movie?.Host != null && controller.MovieBox() as Ms2.Avm2.Flash.AsDisplayObject is { } d ? d : null;
@@ -243,6 +263,10 @@ public partial class MessageBoxLayer : CanvasLayer
     /// </summary>
     public override void _Input(InputEvent e)
     {
+        // the layer is the root's last child, so it sees every event first: a press or release of a key, mouse or pad
+        // button marks the player's own input for MessageBoxController.PlayerInputNow (motion and key repeats do not)
+        if (e is InputEventMouseButton or InputEventJoypadButton || e is InputEventKey { Echo: false })
+            lastPlayerInputFrame = Engine.GetProcessFrames();
         if (ConsumedInteract && e is InputEventKey { Pressed: false }
             && !Movement.MoveInput.ActionDown(KeyTable.InteractAction))
             ConsumedInteract = false;
@@ -253,6 +277,13 @@ public partial class MessageBoxLayer : CanvasLayer
         if (!Movement.MoveInput.IsAppActive || As3View.ImeComposing) return;
         bool textFocused = AnyTextFocused();
         string key = ResolveKey(k, textFocused);
+        if (controller.InputGuarded && (key == "enter" || k.Keycode is Key.Enter or Key.KpEnter || (!textFocused && k.Keycode == Key.Space)))
+        {
+            // the grace of a box that took over (MessageBoxController.InputGraceMs): Enter and Space go to neither the box nor the scene
+            if (Movement.MoveInput.ActionPressed(KeyTable.InteractAction, k)) ConsumedInteract = true;
+            GetViewport().SetInputAsHandled();
+            return;
+        }
         var vp = GetViewport();   // taken before the dispatch, which can change the scene
         var box = controller.CurrentBox;     // read before the key, which can close it
         if (key != null && controller.ProcessKey(key))
@@ -271,9 +302,10 @@ public partial class MessageBoxLayer : CanvasLayer
         if (!Movement.MoveInput.IsAppActive || As3View.ImeComposing) return false;
         var box = controller.CurrentBox;
         string key = controller.ActionKeyName(action, AnyTextFocused());
+        bool guarded = controller.InputGuarded;      // ProcessKey takes a guarded Enter and drops it
         if (key == null || !controller.ProcessKey(key)) return false;
         if (action == KeyTable.InteractAction) ConsumedInteract = true;
-        if (key == "enter") LogEnter(box);
+        if (key == "enter" && !guarded) LogEnter(box);
         return true;
     }
 
@@ -332,6 +364,13 @@ public partial class MessageBoxLayer : CanvasLayer
         if (view == null) return;
         if (!view.HitsShapesAt(at)) return;
         var vp = GetViewport();
+        if (e is InputEventMouseButton && controller.InputGuarded)
+        {
+            // the grace of a box that took over: a press or release on the box goes nowhere (the view's own
+            // _UnhandledInput does not see it either)
+            vp.SetInputAsHandled();
+            return;
+        }
         view._UnhandledInput(e);
         if (IsInstanceValid(vp)) vp.SetInputAsHandled();
     }

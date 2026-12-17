@@ -886,6 +886,10 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 "Full-length toasts, no repeat count. Applies at once."),
             B("world_map_zoom_glide", "m_worldMapZoomGlide", "World map zoom animation",
                 "Glide between world map zoom levels. Applies at once.", def: true),
+            B("msgbox_close_fade", "m_msgboxCloseFade", "Message box close fade",
+                "Boxes fade out as they close. Applies at once.", true),
+            B("msgbox_key_hints", "m_msgboxKeyHints", "Message box key hints",
+                "Buttons show [Enter] or [Esc]. Applies at once."),
         }),
         (OwnOptionTab.Interface, "Movement", new[]
         {
