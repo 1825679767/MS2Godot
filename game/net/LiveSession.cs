@@ -4546,7 +4546,7 @@ public partial class LiveSession : Node
             {
                 var o = ItemPutOnOrOff.Read(p.Reader());   // CSceneStateGame::OnItemPutOnOrOff (scenestategame.cpp:2575); no c2s answer
                 if (LiveCheck) GD.Print($"live: item put on/off {o}");
-                if (o is ItemPutOnOrOff.MoveWorn move) Me.Apply(move);   // mode 5: the hub's vfunc_22 for an own worn item
+                if (o is ItemPutOnOrOff.MoveWorn move && Me.Apply(move, WornLayer, out bool movedWorn) && movedWorn) RedressOwn();   // mode 5: FUN_1411e4150 + redress + hub vfunc_22
             }
             else if (game.Is(p, Inbound.KeyTable))
             {
