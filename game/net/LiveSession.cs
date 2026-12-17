@@ -2114,7 +2114,12 @@ public partial class LiveSession : Node
             string machinePath = ticket != null ? ProjectSettings.GlobalizePath("user://machine-id") : null;
             ServerListAnswer listed;
             using (var first = new TcpTransport())
-                listed = await new LoginClient(first) { Ticket = ticket, MachineIdPath = machinePath }.ServerListAsync(host, port, user + "KR", pass, machine);
+                listed = await new LoginClient(first)
+                {
+                    Ticket = ticket, MachineIdPath = machinePath,
+                    OnVersionResult = ShowVersionResultBox,
+                    OnWaitingTicketUpdate = n => ShowWaitingTicketBox(n, first),
+                }.ServerListAsync(host, port, user + "KR", pass, machine);
             if (listed.Refusal is { } refused) { GD.PushWarning($"live: login refused, state {refused.State} {refused.Message}"); LastLoginRefusal = refused; return null; }
             var list = keptList = listed.List;
             keptUser = user; keptPassword = pass;
@@ -2180,7 +2185,12 @@ public partial class LiveSession : Node
             gameRanking?.Clear();
             login?.Dispose();
             UseLogin(new TcpTransport());
-            var o = await new LoginClient(login) { Ticket = ticket, MachineIdPath = machinePath, Channel = (short)channel }.LoginAsync(serverHost, serverPort, user + "KR", pass, machine);
+            var o = await new LoginClient(login)
+            {
+                Ticket = ticket, MachineIdPath = machinePath, Channel = (short)channel,
+                OnVersionResult = ShowVersionResultBox,
+                OnWaitingTicketUpdate = n => ShowWaitingTicketBox(n, login),
+            }.LoginAsync(serverHost, serverPort, user + "KR", pass, machine);
             if (!o.Success) { GD.PushWarning($"live: login refused, state {o.Result.State} {o.Result.Message}"); LastLoginRefusal = o.Result; return false; }
             accountId = o.Result.AccountId;
             try
@@ -2821,8 +2831,8 @@ public partial class LiveSession : Node
         return on;
     }
 
-    /// <summary>WeddingManager::OnPacket (weddingmanager.cpp:198): read only with feature 0x104; the proxy modes set the state, the own ticket and the invitation tickets
-    /// (<see cref="Ms2.Ui.Hud.WeddingManagerState.OnPacket"/>); a mode it does not take is logged once as read, not applied.</summary>
+    /// <summary>WeddingManager::OnPacket (weddingmanager.cpp:198-235): read only with feature 0x104; handles all 22 client modes
+    /// (<see cref="Ms2.Ui.Hud.WeddingManagerState.OnPacket"/>); any mode outside the client's switch is logged once.</summary>
     void OnWeddingPacket(Ms2.Net.Wire.RawPacket p)
     {
         if (!WeddingFeature()) return;
@@ -3574,6 +3584,7 @@ public partial class LiveSession : Node
         // StateEmotion / StateEmotionIdle: CSkillSystem::IsEmotionLearned(id, 1) of the own pc, and the bore constants
         player.EmotionLearned = id => Emotions.IsLearned(id, 1, ServerTime);
         player.BoreWaitingTickMs = Constants()?.Int("BoreWaitingTick", 20000) ?? 20000;
+        player.ChatBalloonDurationMs = Constants()?.Int("ChatBalloonDuration", 5000) ?? 5000;
         player.EmotionBoreChance = Constants()?.Int("EmotionBoreAnimProbability", 100) ?? 100;
         // StateIdle::UpdateIdleTimers' cinematic hold: GFxSceneService::FUN_1422b9ea0 (sub scene 0x6200041 cutscene cinematic or
         // 0x620007f game cinematic) or GFxManager::FUN_1422ae940 (UICutSceneMovie's flag, uicutscenemovie.cpp:87/121)

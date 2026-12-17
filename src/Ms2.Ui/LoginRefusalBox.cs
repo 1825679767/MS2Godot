@@ -42,10 +42,11 @@ public static class LoginRefusalBox
 
     /// <summary>
     /// The box for a refused <paramref name="result"/>, not shown yet. <paramref name="start"/> and <paramref name="end"/> are
-    /// result 7's unix seconds, shown in the zone the packet sets (<paramref name="zoneSeconds"/>). <paramref name="founders"/>
-    /// is result 0x1a's callback (its button: 0 buy).
+    /// result 7's unix seconds, shown in the zone the packet sets via <see cref="Ms2.Net.MsTime.SetTimeZone"/>
+    /// (<paramref name="zoneSeconds"/> west of UTC, <paramref name="dstHours"/> DST hours; networkservice.cpp:995).
+    /// <paramref name="founders"/> is result 0x1a's callback (its button: 0 buy).
     /// </summary>
-    public static MessageBoxData Build(int result, int error, string message, long start = 0, long end = 0, int zoneSeconds = 0, Func<int, MessageBoxData, bool> founders = null)
+    public static MessageBoxData Build(int result, int error, string message, long start = 0, long end = 0, int zoneSeconds = 0, Func<int, MessageBoxData, bool> founders = null, int dstHours = 0)
     {
         string restrictTitle = MessageBoxData.Common(0x219);
         MessageBoxData Fixed(int id, string tag) { var d = MessageBoxQueue.Create(0, MessageBoxData.Common(id), null, tag); d.Title = restrictTitle; return d; }
@@ -53,9 +54,9 @@ public static class LoginRefusalBox
         {
             case 7:
             {
-                var zone = TimeSpan.FromSeconds(zoneSeconds);
-                var s = DateTimeOffset.FromUnixTimeSeconds(start).ToOffset(zone);
-                var e = DateTimeOffset.FromUnixTimeSeconds(end).ToOffset(zone);
+                Ms2.Net.MsTime.SetTimeZone(zoneSeconds, dstHours);
+                var s = Ms2.Net.MsTime.LocalTm(start);
+                var e = Ms2.Net.MsTime.LocalTm(end);
                 string text = Format(MessageBoxData.Common(0x21a), s.Year, s.Month, s.Day, s.Hour, s.Minute, s.Second,
                     e.Year, e.Month, e.Day, e.Hour, e.Minute, e.Second, message ?? "");
                 var d = MessageBoxQueue.Create(0x10, text, null, "");
