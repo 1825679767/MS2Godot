@@ -687,7 +687,7 @@ public partial class CharacterCreateScene : LobbyFieldScene
             int ty = Mathf.Clamp(Mathf.RoundToInt(r.Top * sy), 0, img.GetHeight() - 1);
             int rw = Mathf.Clamp(Mathf.RoundToInt((r.Right - r.Left) * sx), 1, img.GetWidth() - lx);
             int rh = Mathf.Clamp(Mathf.RoundToInt((r.Bottom - r.Top) * sy), 1, img.GetHeight() - ty);
-            var head = img.GetRegion(new Rect2I(lx, ty, rw, rh));
+            using var head = img.GetRegion(new Rect2I(lx, ty, rw, rh));
             head.Convert(Image.Format.Rgba8);
             head.Resize(ProfileImages.ThumbnailSize, ProfileImages.ThumbnailSize, Image.Interpolation.Trilinear);
             if (!ProfileImages.HasContent(head.GetData(), ProfileImages.ThumbnailSize, ProfileImages.ThumbnailSize)) return null;
@@ -704,10 +704,11 @@ public partial class CharacterCreateScene : LobbyFieldScene
     }
 
     /// <summary>
-    /// Captures the live 3D scene alone into a one-shot offscreen <see cref="SubViewport"/> sharing
-    /// <paramref name="main"/>'s <see cref="World3D"/> and matching <paramref name="cam"/>, so no UI
-    /// <see cref="CanvasLayer"/> is ever hidden or blinked out (GetScreenshotBuffer(1), textureutil.cpp:546).
-    /// Returns null if the scene frees or leaves the tree before the render finishes.
+    /// Captures the live 3D scene (including its canvas-mode sky/backdrop layers) into a one-shot offscreen
+    /// <see cref="SubViewport"/> sharing <paramref name="main"/>'s <see cref="World3D"/> and matching
+    /// <paramref name="cam"/>, so no UI <see cref="CanvasLayer"/> is ever hidden or blinked out
+    /// (GetScreenshotBuffer(1), textureutil.cpp:546). Returns null if the scene frees or leaves the tree before the
+    /// render finishes.
     /// </summary>
     public static async System.Threading.Tasks.Task<byte[]> Grab3DOffscreen(Viewport main, Camera3D cam, Node scene, System.Func<Image, byte[]> take)
     {
@@ -726,38 +727,53 @@ public partial class CharacterCreateScene : LobbyFieldScene
             Msaa3D = main.Msaa3D,
             ScreenSpaceAA = main.ScreenSpaceAA,
             UseTaa = main.UseTaa,
+            UseDebanding = main.UseDebanding,
+            AnisotropicFilteringLevel = main.AnisotropicFilteringLevel,
+            TextureMipmapBias = main.TextureMipmapBias,
+            Scaling3DMode = main.Scaling3DMode,
+            Scaling3DScale = main.Scaling3DScale,
+            PositionalShadowAtlasSize = main.PositionalShadowAtlasSize,
             RenderTargetUpdateMode = SubViewport.UpdateMode.Once,
             GuiDisableInput = true,
             HandleInputLocally = false,
         };
         var clone = new Camera3D
         {
-            Transform = cam.GlobalTransform,
             Projection = cam.Projection,
             Fov = cam.Fov,
             Size = cam.Size,
             Near = cam.Near,
             Far = cam.Far,
             KeepAspect = cam.KeepAspect,
+            HOffset = cam.HOffset,
+            VOffset = cam.VOffset,
             CullMask = cam.CullMask,
             Environment = cam.Environment,
             Attributes = cam.Attributes,
             Compositor = cam.Compositor,
-            Current = true,
         };
         sub.AddChild(clone);
+        // FieldBackdrop draws the sky on a low CanvasLayer referenced by WorldEnvironment (BGMode.Canvas);
+        // duplicate those background canvas layers into sub so the offscreen capture shows the same sky as the page.
+        if ((cam.Environment ?? main.World3D?.Environment) is { BackgroundMode: Godot.Environment.BGMode.Canvas } env)
+        {
+            var raw = main.FindChildren("*", nameof(CanvasLayer), true, false); // perf-ok: once per profile shot
+            using var own = (Godot.Collections.Array)raw;
+            for (int i = 0; i < raw.Count; i++)
+                if (raw[i] is CanvasLayer { Visible: true } bg && bg.Layer <= env.BackgroundCanvasMaxLayer && bg.GetViewport() == main)
+                    sub.AddChild(bg.Duplicate());
+        }
         tree.Root.AddChild(sub);
+        clone.GlobalTransform = cam.GlobalTransform;
+        clone.Current = true;
         try
         {
             byte[] png = null;
             for (int attempt = 0; attempt < 3 && png == null; attempt++)
             {
                 sub.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
-                for (int i = 0; i < 2; i++)
-                {
-                    await tree.ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-                    if (!GodotObject.IsInstanceValid(scene) || !scene.IsInsideTree() || !GodotObject.IsInstanceValid(sub)) return null;
-                }
+                bool drawn = await DrawnFrame.Next(tree);
+                if (!drawn || !GodotObject.IsInstanceValid(scene) || !scene.IsInsideTree() || !GodotObject.IsInstanceValid(sub) || !sub.IsInsideTree()) return null;
                 using var img = sub.GetTexture()?.GetImage();
                 if (img != null) png = take(img);
             }

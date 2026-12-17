@@ -83,6 +83,30 @@ public partial class ProfileGrabSceneFreedCheck : Node
         Is(uiStayedVisible, "offscreen grab never hides UI layers or changes cull mask");
         Is(task3.IsCompleted && task3.Result is { Length: 1 } && offTaken == 1, "offscreen grab captures 3D image once");
 
+        // mid-grab freed check for Grab3DOffscreen: freeing the page ends with null, keeps UI visible, and frees SubViewport
+        var page4 = new Node { Name = "Page4" };
+        var cam4 = new Camera3D { Name = "Cam4", Compositor = Ms2Bloom.GammaOut() };
+        page4.AddChild(cam4);
+        AddChild(page4);
+        await Frames(1);
+        bool uiStayedVisible4 = true;
+        var task4 = CharacterCreateScene.Grab3DOffscreen(main, cam4, page4, _ => null);
+        await Frames(1);
+        if (main.CanvasCullMask != mask || !rootLayer.Visible) uiStayedVisible4 = false;
+        page4.QueueFree();
+        for (int i = 0; i < 20 && !task4.IsCompleted; i++)
+        {
+            if (main.CanvasCullMask != mask || !rootLayer.Visible) uiStayedVisible4 = false;
+            await Frames(1);
+        }
+        await Frames(3);   // let QueueFree of the temporary SubViewport finish
+        int leakedSubViewports = 0;
+        for (int i = 0; i < root.GetChildCount(); i++)
+            if (root.GetChild(i) is SubViewport) leakedSubViewports++;
+        Is(uiStayedVisible4, "mid-grab freed offscreen grab never hides UI layers");
+        Is(task4.IsCompleted && task4.Result == null, "mid-grab freed offscreen grab returns null");
+        Is(leakedSubViewports == 0, $"no SubViewport left under root ({leakedSubViewports})");
+
         GD.Print($"profile grab scene freed: {(failures == 0 ? "ok" : failures + " failures")}");
         GetTree().Quit(failures == 0 ? 0 : 1);
     }
