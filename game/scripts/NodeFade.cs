@@ -19,8 +19,8 @@ namespace Ms2Godot;
 /// the factor (or -factor for the one EnsureAlphaProperties added), so the shadow map's culling process
 /// (ShadowCullingProcess::Process, unit_141753550.cpp:114-118, FUN_141753a00 :150-157: an own blending NiAlphaProperty
 /// without an own material alpha of 1) skips the root with everything under it. The fade's start takes the cast from each
-/// marked mesh and its shadow-only twin (ModelBuilder.Attached) and the restore gives it back, or to FieldShadows when the
-/// owner's shadow was disabled or the model's casters cleared meanwhile.
+/// marked mesh and its shadow-only twin (ModelBuilder.Attached) and the restore gives it back (FieldShadows.Take/Give: it
+/// comes back once the owner's shadow is enabled and the model's casters are not cleared for the level).
 /// A mesh without its own NiMaterialProperty (<see cref="Inherit"/>) draws with the one EnsureAlphaProperties attached to the
 /// root (alphaanimation.cpp:426-441), whose original alpha is -1: SetNodeAlpha gives it -factor (:503-515), which the
 /// NiDX9Renderer's fixed-point target clamps to 0, so the mesh is not seen until the restore detaches that property.
@@ -39,8 +39,6 @@ public static class NodeFade
     static readonly StringName Override = "node_fade";
     // a blended mesh under a fade: put in the instance form when its fade started (one UseInstanceParams a fade, not one a frame)
     static readonly StringName Fading = "node_fade_on";
-    // the cast setting a fade took from a mesh or its shadow-only twin, given back at the restore
-    static readonly StringName FadeCast = "node_fade_cast";
 
     /// <summary>A fade is on <paramref name="mi"/> (its instance form or its blended override): a body moving between the
     /// skeleton and the baked route takes it off first and puts it on again after (RemoteBakes).</summary>
@@ -163,29 +161,7 @@ public static class NodeFade
 
     static void Cast(GeometryInstance3D g, bool off)
     {
-        const GeometryInstance3D.ShadowCastingSetting ShadowOnly = GeometryInstance3D.ShadowCastingSetting.ShadowsOnly;
-        if (off)
-        {
-            // a cast FieldShadows holds (the owner's shadow disabled) is the fade's to give back now
-            if (g.HasMeta(FieldShadows.HeldCastMeta))
-            {
-                g.SetMeta(FadeCast, g.GetMeta(FieldShadows.HeldCastMeta));
-                g.RemoveMeta(FieldShadows.HeldCastMeta);
-                return;
-            }
-            var cast = g.CastShadow;
-            if (cast == ShadowOnly) { if (!g.Visible) return; g.Visible = false; }
-            else if (cast != GeometryInstance3D.ShadowCastingSetting.Off) g.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
-            else return;
-            g.SetMeta(FadeCast, (int)cast);
-            return;
-        }
-        if (!g.HasMeta(FadeCast)) return;
-        var back = (GeometryInstance3D.ShadowCastingSetting)g.GetMeta(FadeCast).AsInt32();
-        g.RemoveMeta(FadeCast);
-        if (FieldShadows.CastersClearedAbove(g)) return;
-        if (FieldShadows.ShadowDisabledAbove(g)) g.SetMeta(FieldShadows.HeldCastMeta, (int)back);
-        else if (back == ShadowOnly) g.Visible = true;
-        else g.CastShadow = back;
+        if (off) FieldShadows.Take(g, FieldShadows.CastHold.Fade);
+        else FieldShadows.Give(g, FieldShadows.CastHold.Fade);
     }
 }

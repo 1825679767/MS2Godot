@@ -116,7 +116,7 @@ public partial class FaceShadowTwinCheck : Node3D
             await Frame();
             var unfaded = Twins(fv);
             NodeFade.Set(fv, 0.5f, true);
-            int taken = fv.FindChildren("*", "GeometryInstance3D", true, false).Count(g => g.HasMeta("node_fade_cast"));
+            int taken = fv.FindChildren("*", "GeometryInstance3D", true, false).OfType<GeometryInstance3D>().Count(g => FieldShadows.Holds(g, FieldShadows.CastHold.Fade));
             fadeTaken += taken;
             if (taken == 0) fails.Add($"{dir}: the fade took no cast");
             Holds(fv, unfaded, $"{dir} faded face {firstFace}", fails);

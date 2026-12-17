@@ -161,7 +161,7 @@ public partial class NodeFadeCheck : Node
         NodeFade.Set(root, 0.5f, false);
         FieldShadows.SetShadowEnabled(root, false);
         NodeFade.Set(root, 1f, true);
-        Check(None() && o.HasMeta(FieldShadows.HeldCastMeta), $"the restore under a disabled shadow gave a cast back or kept none: {State()}");
+        Check(None() && FieldShadows.Holds(o, FieldShadows.CastHold.Disabled), $"the restore under a disabled shadow gave a cast back or kept none: {State()}");
         FieldShadows.SetShadowEnabled(root, true);
         Check(Back(), $"the shadow enabled after the fade did not give the casts back: {State()}");
 

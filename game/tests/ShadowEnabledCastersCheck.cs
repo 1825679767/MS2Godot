@@ -18,7 +18,10 @@ namespace Ms2Godot.Tests;
 /// - a fade (NodeFade) that ends while it is disabled leaves the mesh's own setting to come back with the enable;
 /// - with the live shadow level (<see cref="FieldShadows.ModelCasters"/> raising it, <see cref="FieldShadows.CastersOff"/>
 ///   below it): a level rise while disabled casts nothing, and an enable while off for the level leaves the setting for the
-///   level rise to give back.
+///   level rise to give back;
+/// - every order of the three holders' take and give (the level: CastersOff / ModelCasters; the disable; a fade, NodeFade):
+///   after each step the meshes cast nothing while any of them holds, and get their own setting back when none does;
+/// - a model built under an owner whose shadow is disabled and passed to ModelCasters at a casting level casts nothing.
 /// Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class ShadowEnabledCastersCheck : Node3D
@@ -32,6 +35,80 @@ public partial class ShadowEnabledCastersCheck : Node3D
         var m = new MeshInstance3D { Name = name, Mesh = new BoxMesh(), CastShadow = cast };
         parent.AddChild(m);
         return m;
+    }
+
+    static MeshInstance3D Faded(Node parent, string name, Cast cast)
+    {
+        var shader = new Shader { Code = "shader_type spatial;" };
+        var m = new MeshInstance3D { Name = name, Mesh = new BoxMesh { Material = new ShaderMaterial { Shader = shader } }, CastShadow = cast };
+        m.SetMeta(NodeFade.Meta, shader);
+        m.SetMeta(NodeFade.Swap, true);
+        parent.AddChild(m);
+        return m;
+    }
+
+    /// <summary>Every interleaving of the level (0), the disable (1) and the fade (2), each taken before it is given back
+    /// (90 orders), on a fresh owner each.</summary>
+    void EveryOrder(string kind)
+    {
+        int orders = 0, bad = 0;
+        var seq = new int[6];
+        var used = new int[3];   // 0 not yet, 1 taken, 2 given back
+        void Run()
+        {
+            orders++;
+            var owner = new Node3D { Name = "Order" };
+            AddChild(owner);
+            var model = new Node3D { Name = "Model" };
+            owner.AddChild(model);
+            var on = Faded(model, "On", Cast.On);
+            var both = Faded(model, "Both", Cast.DoubleSided);
+            var blended = Faded(model, "Blended", Cast.Off);
+            var twin = Mesh(blended, "Blended_shadow", Cast.ShadowsOnly);
+            var held = new bool[3];
+            var steps = new List<string>();
+            foreach (int ev in seq)
+            {
+                int h = ev >> 1; bool take = (ev & 1) == 0;
+                held[h] = take;
+                switch (h)
+                {
+                    case 0: if (take) FieldShadows.CastersOff(model); else FieldShadows.ModelCasters(model, kind); break;
+                    case 1: FieldShadows.SetShadowEnabled(owner, !take); break;
+                    default: NodeFade.Set(model, take ? 0.5f : 1f, false); break;
+                }
+                steps.Add((take ? "+" : "-") + (h == 0 ? "level" : h == 1 ? "disable" : "fade"));
+                bool any = held[0] || held[1] || held[2];
+                bool ok = any
+                    ? on.CastShadow == Cast.Off && both.CastShadow == Cast.Off && blended.CastShadow == Cast.Off && !twin.Visible
+                    : on.CastShadow == Cast.On && both.CastShadow == Cast.DoubleSided && blended.CastShadow == Cast.Off
+                      && twin.Visible && twin.CastShadow == Cast.ShadowsOnly;
+                if (!ok)
+                {
+                    if (bad++ < 4)
+                        fails.Add($"order {string.Join(" ", steps)}: on {on.CastShadow}, both {both.CastShadow}, twin {(twin.Visible ? "shown" : "hidden")} (want {(any ? "nothing cast" : "own settings")})");
+                    break;
+                }
+            }
+            RemoveChild(owner);
+            owner.Free();
+        }
+        void Next(int at)
+        {
+            if (at == seq.Length) { Run(); return; }
+            for (int h = 0; h < 3; h++)
+            {
+                if (used[h] == 2) continue;
+                seq[at] = h * 2 + used[h];
+                used[h]++;
+                Next(at + 1);
+                used[h]--;
+            }
+        }
+        Next(0);
+        GD.Print($"shadow enabled casters: {orders} orders of level, disable and fade, {bad} wrong");
+        Want($"only {orders} orders run (want 90)", orders == 90);
+        if (bad > 4) fails.Add($"... {bad - 4} more wrong orders");
     }
 
     public override void _Ready()
@@ -123,6 +200,21 @@ public partial class ShadowEnabledCastersCheck : Node3D
         FieldShadows.ModelCasters(model5, kind);
         Want($"the level rising after the enable lost the cast ({cast5.CastShadow}, twin {twin5.Visible})",
             cast5.CastShadow == Cast.DoubleSided && twin5.Visible);
+
+        EveryOrder(kind);
+
+        var owner6 = new Node3D { Name = "Owner6" };
+        AddChild(owner6);
+        FieldShadows.SetShadowEnabled(owner6, false);
+        var model6 = new Node3D { Name = "Model6" };
+        owner6.AddChild(model6);
+        var cast6 = Mesh(model6, "Cast6", Cast.On);
+        var twin6 = Mesh(Mesh(model6, "Blended6", Cast.Off), "Blended6_shadow", Cast.ShadowsOnly);
+        FieldShadows.ModelCasters(model6, kind);
+        Want($"a model built under a disabled owner casts ({cast6.CastShadow}, twin {twin6.Visible})", cast6.CastShadow == Cast.Off && !twin6.Visible);
+        FieldShadows.SetShadowEnabled(owner6, true);
+        Want($"a model built under a disabled owner lost its cast at the enable ({cast6.CastShadow}, twin {twin6.Visible})",
+            cast6.CastShadow == Cast.On && twin6.Visible);
 
         GD.Print($"shadow enabled casters: {(fails.Count == 0 ? "ok" : $"FAIL ({fails.Count})\n  " + string.Join("\n  ", fails))}");
         GetTree().Quit(fails.Count == 0 ? 0 : 1);

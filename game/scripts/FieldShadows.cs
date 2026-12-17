@@ -174,6 +174,7 @@ public static class FieldShadows
             if (entry != null) { entry.Model = model; entry.Kind = kind; entry.ForcedOff = false; }
             if (!RealShadow(kind)) Off(model);
             else if (model.HasMeta(CastersOffMeta)) On(model);
+            if (ShadowDisabledAbove(model)) Hold(model);   // a model built under an owner whose shadow is disabled casts nothing
         }
         RtAmbientOcclusion.AddBody(model);   // its capsule in the ray traced ambient occlusion (nothing with the option off)
     }
@@ -199,7 +200,7 @@ public static class FieldShadows
     {
         if (model == null) return;
         if (model.HasMeta(CastersOffMeta)) NoCasters(model);
-        else if (ShadowDisabledAbove(model)) Hold(model);
+        if (ShadowDisabledAbove(model)) Hold(model);
     }
 
     /// <summary>A node at or above <paramref name="n"/> had <see cref="SetShadowEnabled"/>(false).</summary>
@@ -207,15 +208,6 @@ public static class FieldShadows
     {
         for (; n != null; n = n.GetParent())
             if (n.HasMeta(ShadowOffMeta)) return true;
-        return false;
-    }
-
-    /// <summary>A model at or above <paramref name="n"/> had its casters cleared (<see cref="ModelCasters"/> below the level,
-    /// <see cref="CastersOff"/>).</summary>
-    internal static bool CastersClearedAbove(Node n)
-    {
-        for (; n != null; n = n.GetParent())
-            if (n.HasMeta(CastersOffMeta)) return true;
         return false;
     }
 
@@ -229,12 +221,54 @@ public static class FieldShadows
     {
         if (model.HasMeta(CastersOffMeta)) model.RemoveMeta(CastersOffMeta);
         RestoreCasters(model);
-        if (ShadowDisabledAbove(model)) Hold(model);   // its owner's shadow is disabled: still nothing cast
     }
 
     static readonly StringName CastersOffMeta = "casters_off";
-    static readonly StringName OrigCastMeta = "ms2_orig_cast_shadow";
-    static readonly StringName ShadowHiddenMeta = "ms2_shadow_twin_hidden";
+
+    /// <summary>What takes a mesh's sun-shadow cast away: its model's casters cleared for the level (<see cref="ModelCasters"/>
+    /// below it, <see cref="CastersOff"/>), its owner's shadow disabled (<see cref="SetShadowEnabled"/>), a fade on its tree
+    /// (NodeFade). Each is a bit on the mesh: the first one taken records the mesh's own setting, and that setting comes back
+    /// only when the last bit is given back, so no holder gives back a cast another still holds, in any order.</summary>
+    [System.Flags]
+    internal enum CastHold { Level = 1, Disabled = 2, Fade = 4 }
+    static readonly StringName OwnCastMeta = "ms2_own_cast";
+    static readonly StringName CastHoldMeta = "ms2_cast_hold";
+
+    /// <summary><paramref name="why"/> holds <paramref name="g"/>'s cast.</summary>
+    internal static bool Holds(GeometryInstance3D g, CastHold why) =>
+        g.HasMeta(CastHoldMeta) && (g.GetMeta(CastHoldMeta).AsInt32() & (int)why) != 0;
+
+    /// <summary><paramref name="why"/> takes <paramref name="g"/>'s cast: a casting mesh casts nothing, a shown shadow-only twin
+    /// is hidden (with its cast set Off it would draw in colour). A mesh that casts nothing already is left as it is.</summary>
+    internal static void Take(GeometryInstance3D g, CastHold why)
+    {
+        int held = g.HasMeta(CastHoldMeta) ? g.GetMeta(CastHoldMeta).AsInt32() : 0;
+        if ((held & (int)why) != 0) return;
+        if (held == 0)
+        {
+            var cast = g.CastShadow;
+            if (cast == GeometryInstance3D.ShadowCastingSetting.ShadowsOnly) { if (!g.Visible) return; g.Visible = false; }
+            else if (cast != GeometryInstance3D.ShadowCastingSetting.Off) g.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+            else return;
+            g.SetMeta(OwnCastMeta, (int)cast);
+        }
+        g.SetMeta(CastHoldMeta, held | (int)why);
+    }
+
+    /// <summary><paramref name="why"/> gives <paramref name="g"/>'s cast back: its own setting returns once nothing else holds it.</summary>
+    internal static void Give(GeometryInstance3D g, CastHold why)
+    {
+        if (!g.HasMeta(CastHoldMeta)) return;
+        int held = g.GetMeta(CastHoldMeta).AsInt32();
+        if ((held & (int)why) == 0) return;
+        held &= ~(int)why;
+        if (held != 0) { g.SetMeta(CastHoldMeta, held); return; }
+        var cast = (GeometryInstance3D.ShadowCastingSetting)g.GetMeta(OwnCastMeta).AsInt32();
+        g.RemoveMeta(CastHoldMeta);
+        g.RemoveMeta(OwnCastMeta);
+        if (cast == GeometryInstance3D.ShadowCastingSetting.ShadowsOnly) g.Visible = true;
+        else g.CastShadow = cast;
+    }
 
     /// <summary>The name <see cref="BlobShadow.Add"/> gives the shadow node under its owner.</summary>
     public const string ShadowNode = "Shadow";
@@ -262,7 +296,7 @@ public static class FieldShadows
         if (enabled)
         {
             owner.RemoveMeta(ShadowOffMeta);
-            Release(owner, false);
+            Release(owner);
         }
         else
         {
@@ -272,47 +306,19 @@ public static class FieldShadows
     }
 
     static readonly StringName ShadowOffMeta = "shadow_off";
-    /// <summary>A mesh's own cast setting, kept while its owner's shadow is disabled.</summary>
-    internal static readonly StringName HeldCastMeta = "held_cast";
 
-    /// <summary>The meshes under <paramref name="n"/> out of the sun's shadow for <see cref="SetShadowEnabled"/>(false), each
-    /// one's setting kept to give back (a shadow-only twin hidden, as in <see cref="NoCasters"/>).</summary>
+    /// <summary>The meshes under <paramref name="n"/> out of the sun's shadow for <see cref="SetShadowEnabled"/>(false).</summary>
     static void Hold(Node n)
     {
-        if (n is GeometryInstance3D g && !g.HasMeta(HeldCastMeta))
-        {
-            var cast = g.CastShadow;
-            if (cast == GeometryInstance3D.ShadowCastingSetting.ShadowsOnly)
-            {
-                if (g.Visible) { g.SetMeta(HeldCastMeta, (int)cast); g.Visible = false; }
-            }
-            else if (cast != GeometryInstance3D.ShadowCastingSetting.Off)
-            {
-                g.SetMeta(HeldCastMeta, (int)cast);
-                g.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
-            }
-        }
+        if (n is GeometryInstance3D g) Take(g, CastHold.Disabled);
         foreach (var c in n.Kids()) Hold(c);
     }
 
-    /// <summary>Gives back what <see cref="Hold"/> kept, except under a model whose casters are off for the level.</summary>
-    static void Release(Node n, bool levelOff)
+    /// <summary>Gives back what <see cref="Hold"/> took; a mesh another holder still holds stays out.</summary>
+    static void Release(Node n)
     {
-        levelOff |= n.HasMeta(CastersOffMeta);
-        if (n is GeometryInstance3D g && g.HasMeta(HeldCastMeta))
-        {
-            var cast = (GeometryInstance3D.ShadowCastingSetting)(int)g.GetMeta(HeldCastMeta);
-            g.RemoveMeta(HeldCastMeta);
-            if (!levelOff)
-            {
-                if (cast == GeometryInstance3D.ShadowCastingSetting.ShadowsOnly) g.Visible = true;
-                else g.CastShadow = cast;
-            }
-            // Off for the level: the level's own record takes it, so a live level rise (On) gives it back.
-            else if (cast == GeometryInstance3D.ShadowCastingSetting.ShadowsOnly) g.SetMeta(ShadowHiddenMeta, true);
-            else if (!g.HasMeta(OrigCastMeta)) g.SetMeta(OrigCastMeta, (int)cast);
-        }
-        foreach (var c in n.Kids()) Release(c, levelOff);
+        if (n is GeometryInstance3D g) Give(g, CastHold.Disabled);
+        foreach (var c in n.Kids()) Release(c);
     }
 
     /// <summary>An npc's row: CNpc::vfunc_49 (unit_14108e1e0_npcactorandvibrate.cpp:2240-2249) takes bossMonster when IsBoss
@@ -328,42 +334,14 @@ public static class FieldShadows
     /// meshes that never cast (NoShadow, glow twins, culled blended meshes).</summary>
     static void NoCasters(Node n)
     {
-        if (n is GeometryInstance3D g)
-        {
-            if (g.CastShadow == GeometryInstance3D.ShadowCastingSetting.ShadowsOnly)
-            {
-                if (g.Visible)
-                {
-                    g.Visible = false;
-                    g.SetMeta(ShadowHiddenMeta, true);
-                }
-            }
-            else if (g.CastShadow != GeometryInstance3D.ShadowCastingSetting.Off)
-            {
-                if (!g.HasMeta(OrigCastMeta)) g.SetMeta(OrigCastMeta, (int)g.CastShadow);
-                g.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
-            }
-        }
+        if (n is GeometryInstance3D g) Take(g, CastHold.Level);
         int count = n.GetChildCount();
         for (int i = 0; i < count; i++) NoCasters(n.GetChild(i));
     }
 
     static void RestoreCasters(Node n)
     {
-        if (n is GeometryInstance3D g)
-        {
-            if (g.HasMeta(ShadowHiddenMeta))
-            {
-                g.RemoveMeta(ShadowHiddenMeta);
-                if (g.CastShadow == GeometryInstance3D.ShadowCastingSetting.ShadowsOnly) g.Visible = true;
-            }
-            else if (g.HasMeta(OrigCastMeta))
-            {
-                var orig = (GeometryInstance3D.ShadowCastingSetting)g.GetMeta(OrigCastMeta).AsInt32();
-                g.RemoveMeta(OrigCastMeta);
-                g.CastShadow = orig;
-            }
-        }
+        if (n is GeometryInstance3D g) Give(g, CastHold.Level);
         int count = n.GetChildCount();
         for (int i = 0; i < count; i++) RestoreCasters(n.GetChild(i));
     }
