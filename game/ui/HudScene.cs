@@ -4538,10 +4538,8 @@ public partial class HudScene : Node, IUiStageHost
         SystemNotice = SystemNoticeText,
         // CSmartPushAutoInteraction::vfunc_4 (smartpush.cpp:1101): ShowSystemNotice(..., 3, 1)
         MasteryNotice = text => SystemNoticeText(text, Ms2.Ui.Hud.SystemTextController.Info),
-        GatherAdded = (recipe, count) =>
+        GatherAdded = (recipe, _) =>
         {
-            if (Ms2Godot.Net.LiveSession.Instance is { } live && !ReferenceEquals(smartPushNotices.GatherCounts, live.Mastery.Gathering))
-                live.Mastery.AddGathering(recipe, count);
             if (hudModel.Tables.MasteryRecipes.Find(recipe) is { } r)
                 mastery?.SetPendingSub(r.Type);
         },

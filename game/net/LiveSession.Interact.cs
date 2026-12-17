@@ -260,7 +260,7 @@ public partial class LiveSession
         InteractObjectTable tbl = null;
         try { tbl = InteractObjectTable.Shared(packs); }
         catch (Exception e) { GD.Print($"live: interact object table unavailable ({e.Message})"); }
-        InteractObjects = new LiveInteractObjects(new InteractHost(this, mapId), tbl, sharedGatherCounts: Mastery.Gathering) { Held = HeldItem, MasteryReduce = MasteryReduce, SingleNameInteract = game?.Profile.IsGms2 == true };
+        InteractObjects = new LiveInteractObjects(new InteractHost(this, mapId), tbl, sharedGatherCounts: Mastery.Gathering) { Held = HeldItem, MasteryReduce = MasteryReduce, SingleNameInteract = game?.Profile.IsGms2 == true, RecipeGathered = OnInteractGathered };
     }
 
     /// <summary>Binds the loaded field's xblock MS2InteractObject, MS2Breakable and MS2Liftable entities and applies any held
@@ -291,7 +291,6 @@ public partial class LiveSession
     void OnInteractObject(InteractObjectMessage m)
     {
         if (InteractObjects == null) return;
-        InteractObjects.RecipeGathered ??= OnInteractGathered;
         InteractObjects.Apply(m);
         if (m.Mode == InteractObjectMessage.ModeStates)
             if (LiveCheck) GD.Print($"live: InteractObject mode 8 ({m.Entries?.Count ?? 0} states)");
@@ -299,12 +298,10 @@ public partial class LiveSession
             if (LiveCheck) GD.Print($"live: InteractObject mode {m.Mode} name '{m.Name}' kind {m.Kind} state {m.State} result {m.Result}");
     }
 
-    /// <summary>CInteractGatheringObject::vfunc_2 (interactobject.cpp:1475-1476): keeps g_143ab3150 (Mastery.Gathering)
-    /// synced on field gather completions when LiveInteractObjects holds its own map, and notifies UIMasteryDialog.</summary>
+    /// <summary>CInteractGatheringObject::vfunc_2 (interactobject.cpp:1475-1476): LiveInteractObjects shares
+    /// Mastery.Gathering directly (g_143ab3150), so this callback only refreshes UIMasteryDialog without re-adding.</summary>
     void OnInteractGathered(int recipeId, int count)
     {
-        if (InteractObjects == null || !ReferenceEquals(InteractObjects.GatherCounts, Mastery.Gathering))
-            Mastery.AddGathering(recipeId, count);
         if (MasteryRecipesNow.Find(recipeId) is { } r)
             HomemadeMasteryPending?.Invoke(r.Type);
     }

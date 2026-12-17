@@ -60,6 +60,12 @@ public class GatherRateSyncTests
 
     sealed class StubInteractHost : IInteractHost
     {
+        public bool AutoGatherBadge;
+        public MasteryRecipeTable Recipes;
+        public bool HasAutoGatherBadge => AutoGatherBadge;
+        public bool CanShowGatheringEffect(int recipeId) => true;
+        public int GatheringLimitState(int recipeId, IReadOnlyDictionary<int, int> gathered) =>
+            Recipes != null ? Recipes.LimitState(recipeId, gathered) : 0;
         public bool HasPlayer => true;
         public bool IsRestricted(int kind) => false;
         public int FieldId => 2000001;
@@ -397,34 +403,38 @@ public class GatherRateSyncTests
             return new FieldEntity { Raw = raw, Flat = flat };
         }
 
-        // Field 1: LiveInteractObjects attaches a gathering node and receives ModeMessage (KindGathering)
-        var field1 = new LiveInteractObjects(new StubInteractHost(), interactTable);
-        field1.RecipeGathered = (rid, cnt) =>
+        // Field 1: LiveInteractObjects shares Mastery.Gathering directly (no duplicate count on RecipeGathered)
+        var notifiedField = new List<(int RecipeId, int Count)>();
+        var host1 = new StubInteractHost { AutoGatherBadge = true, Recipes = t.MasteryRecipes };
+        var field1 = new LiveInteractObjects(host1, interactTable, sharedGatherCounts: mastery.Gathering)
         {
-            if (!ReferenceEquals(field1.GatherCounts, mastery.Gathering))
-                mastery.AddGathering(rid, cnt);
+            RecipeGathered = (rid, cnt) => notifiedField.Add((rid, cnt)),
         };
+        Assert.That(ReferenceEquals(field1.GatherCounts, mastery.Gathering), Is.True, "LiveInteractObjects must share Mastery.Gathering");
         field1.Attach(new[] { MakeGatherEntity("ore_1", miningRow.Id) });
-        // Failed gather (GatherType != 0) must not increment
+        // Failed gather (GatherType != 0) must not increment or fire RecipeGathered
         field1.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeMessage, Name = "ore_1", Kind = InteractObjectMessage.KindGathering, GatherType = 1, GatherCount = 1 });
         Assert.That(mastery.Gathering[recipe.Id], Is.EqualTo(3), "failed gather must not increment count");
+        Assert.That(notifiedField, Is.Empty);
 
-        // Successful gather adds 2 -> total 5
+        // Successful gather adds 2 -> total 5 (counted once, never doubled by RecipeGathered)
         field1.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeMessage, Name = "ore_1", Kind = InteractObjectMessage.KindGathering, GatherType = 0, GatherCount = 2 });
-        Assert.That(mastery.Gathering[recipe.Id], Is.EqualTo(5));
+        Assert.That(mastery.Gathering[recipe.Id], Is.EqualTo(5), "shared gather count must increment exactly once");
+        Assert.That(notifiedField, Is.EqualTo(new[] { (recipe.Id, 2) }));
+        Assert.That(field1.CanUseAutoGatherObject(), Is.True, "auto-gather badge loop stays enabled below LimitState 3");
 
-        // Field transition creates a new LiveInteractObjects; session count in Mastery.Gathering must persist!
-        var field2 = new LiveInteractObjects(new StubInteractHost(), interactTable);
-        field2.RecipeGathered = (rid, cnt) =>
+        // Field transition creates a new LiveInteractObjects on the same Mastery.Gathering; count must persist!
+        var host2 = new StubInteractHost { AutoGatherBadge = true, Recipes = t.MasteryRecipes };
+        var field2 = new LiveInteractObjects(host2, interactTable, sharedGatherCounts: mastery.Gathering)
         {
-            if (!ReferenceEquals(field2.GatherCounts, mastery.Gathering))
-                mastery.AddGathering(rid, cnt);
+            RecipeGathered = (rid, cnt) => notifiedField.Add((rid, cnt)),
         };
+        Assert.That(ReferenceEquals(field2.GatherCounts, mastery.Gathering), Is.True);
         field2.Attach(new[] { MakeGatherEntity("ore_2", miningRow.Id) });
         field2.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeMessage, Name = "ore_2", Kind = InteractObjectMessage.KindGathering, GatherType = 0, GatherCount = 1 });
-        Assert.That(mastery.Gathering[recipe.Id], Is.EqualTo(6), "count must persist across field transitions");
+        Assert.That(mastery.Gathering[recipe.Id], Is.EqualTo(6), "count must persist across field transitions without doubling");
 
-        // SmartPush auto-interaction shares the same Mastery.Gathering dictionary
+        // SmartPush auto-interaction shares the same Mastery.Gathering dictionary (counted once, never doubled by GatherAdded)
         var autoPush = t.SmartPush.All.First(d => d.Content is "AutoMining" or "AutoGathering" or "AutoFarming" or "AutoBreeding");
         int notifiedRecipe = 0, notifiedCount = 0;
         var notices = new SmartPushNotices(t.SmartPush, k => t.Common(k) ?? "", (_, _) => "", sharedGatherCounts: mastery.Gathering)
@@ -433,14 +443,23 @@ public class GatherRateSyncTests
             RecipeName = _ => "ore",
             GatherAdded = (rid, cnt) => { notifiedRecipe = rid; notifiedCount = cnt; },
         };
+        Assert.That(ReferenceEquals(notices.GatherCounts, mastery.Gathering), Is.True);
         notices.OnPositional(autoPush.Id, 2);
-        Assert.That(mastery.Gathering[recipe.Id], Is.EqualTo(8), "SmartPush auto-interaction updates shared Mastery.Gathering");
+        Assert.That(mastery.Gathering[recipe.Id], Is.EqualTo(8), "SmartPush auto-interaction updates shared Mastery.Gathering once");
         Assert.That((notifiedRecipe, notifiedCount), Is.EqualTo((recipe.Id, 2)));
 
-        // Daily reset (UserEnv mode 8) clears the shared map for all readers
+        // Exhaust via unified store -> auto-gather badge loop sees LimitState == 3 and stops
+        int maxCount = MasteryRecipeTable.LuaGatheringMaxCount(recipe.HighPropLimit, recipe.NormalPropLimit);
+        mastery.AddGathering(recipe.Id, maxCount - 8);
+        Assert.That(mastery.Gathering[recipe.Id], Is.EqualTo(maxCount));
+        Assert.That(field2.CanUseAutoGatherObject(), Is.False, "auto-gather badge loop stops when unified store reaches LimitState 3");
+
+        // Daily reset (UserEnv mode 8) clears the single shared map for all readers (marks, dialog, SmartPush, badge loop)
         mastery.Apply(new UserEnvMessage.GatheringCounts(new Dictionary<int, int>()));
         Assert.That(mastery.Gathering, Is.Empty);
         Assert.That(notices.GatherCounts, Is.Empty);
+        Assert.That(field2.GatherCounts, Is.Empty);
+        Assert.That(field2.CanUseAutoGatherObject(), Is.True, "daily reset re-enables auto-gather badge loop via unified store");
 
         // Session reset clears the shared map
         mastery.AddGathering(recipe.Id, 4);
