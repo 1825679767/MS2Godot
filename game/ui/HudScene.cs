@@ -1169,6 +1169,7 @@ public partial class HudScene : Node, IUiStageHost
         {
             RememberUtilityPanelsChanged = ApplyRememberUtilityPanels,
             OriginalRewardToastsChanged = on => { if (rewardNotify != null) rewardNotify.OriginalToasts = on; },
+            WorldMapZoomGlideChanged = on => { if (worldMapSide != null) worldMapSide.ZoomGlide = on; },
         }));
     }
 
@@ -3798,6 +3799,7 @@ public partial class HudScene : Node, IUiStageHost
                 Rooms = hudModel.Tables.DungeonRooms,
                 Missions = fieldMissions,       // the quest tracker's, read when the HUD starts
                 MissionRewards = fieldMissionTable ??= WindowTables.Missions(assets.Packs),
+                ZoomGlide = Settings.WorldMapZoomGlide,
             };
             WireTaxi(worldMapSide);
             WireWorldMapDungeons(worldMapSide);

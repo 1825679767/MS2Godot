@@ -882,6 +882,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 "Windows snap to edges (Alt off). Applies at once."),
             B("original_reward_toasts", "m_originalRewardToasts", "Original reward toasts",
                 "Full-length toasts, no repeat count. Applies at once."),
+            B("world_map_zoom_glide", "m_worldMapZoomGlide", "World map zoom animation",
+                "Glide between world map zoom levels. Applies at once.", def: true),
         }),
         (OwnOptionTab.Interface, "Movement", new[]
         {

@@ -1,0 +1,305 @@
+using System.Diagnostics;
+using Ms2.Avm2;
+using Ms2.Avm2.Flash;
+using Ms2.Ui.Hud;
+using NUnit.Framework;
+
+namespace Ms2.Ui.Tests;
+
+/// <summary>The world map zoom animation's curve (GitHub issue #177): an ease-out that ends exactly on the step.</summary>
+public class WorldMapZoomGlideMathTests
+{
+    [Test]
+    public void TheEaseStartsAtZeroEndsAtOneAndSlowsDown()
+    {
+        Assert.That(WorldMapZoom.GlideEase(0), Is.EqualTo(0.0));
+        Assert.That(WorldMapZoom.GlideEase(-1), Is.EqualTo(0.0));
+        Assert.That(WorldMapZoom.GlideEase(double.NaN), Is.EqualTo(0.0));
+        Assert.That(WorldMapZoom.GlideEase(1), Is.EqualTo(1.0));
+        Assert.That(WorldMapZoom.GlideEase(5), Is.EqualTo(1.0));
+        double last = 0, lastStep = double.MaxValue;
+        for (int i = 1; i <= 100; i++)
+        {
+            double e = WorldMapZoom.GlideEase(i / 100.0);
+            Assert.That(e, Is.GreaterThan(last), "rises");
+            Assert.That(e - last, Is.LessThanOrEqualTo(lastStep + 1e-12), "ease-out: each share moves less than the last");
+            lastStep = e - last;
+            last = e;
+        }
+        Assert.That(WorldMapZoom.GlideEase(0.5), Is.EqualTo(0.875).Within(1e-12));
+    }
+
+    [Test]
+    public void TheScaleEndsExactlyOnTheStepAndMovesEvenlyInRatio()
+    {
+        for (int step = 0; step < WorldMapZoom.Steps; step++)
+        {
+            double a = WorldMapZoom.ScaleAt(step + 1), b = WorldMapZoom.ScaleAt(step);
+            Assert.That(WorldMapZoom.GlideScale(a, b, 1), Is.EqualTo(b), "out: the step's own scale");
+            Assert.That(WorldMapZoom.GlideScale(b, a, 1), Is.EqualTo(a), "in: the step's own scale");
+            Assert.That(WorldMapZoom.GlideScale(a, b, 0), Is.EqualTo(a));
+            // half way in ratio: the geometric mean, the same for a step in and out
+            Assert.That(WorldMapZoom.GlideScale(a, b, 0.5), Is.EqualTo(Math.Sqrt(a * b)).Within(1e-12));
+            Assert.That(WorldMapZoom.GlideScale(b, a, 0.5), Is.EqualTo(Math.Sqrt(a * b)).Within(1e-12));
+        }
+        Assert.That(WorldMapZoom.GlideSeconds, Is.InRange(0.1, 0.15), "about 100 to 150 ms");
+    }
+}
+
+public partial class WorldMapTests
+{
+    /// <summary>The map loaded with the zoom animation on and a clock the test moves.</summary>
+    static (UiHost, WorldMapController, Runtime, Func<double, double>) LoadGliding()
+    {
+        var (h, c, rt) = Load(setup: k => k.ZoomGlide = true);
+        double now = 1000;
+        c.Zoom.Clock = () => now;
+        Assert.That(c.Zoom.Glide, Is.True, "the controller hands the option to the view");
+        return (h, c, rt, dt => now += dt);
+    }
+
+    /// <summary>A wheel notch with the animation on: the scale goes from the step to the next over the glide, each frame
+    /// with the map point under the cursor still under it, and the last frame is the step's exact scale with the
+    /// movie's flag and the tooltip offsets of that step (as the instant step leaves them).</summary>
+    [Test]
+    [GameData]
+    public void AGlideKeepsTheCursorPointAndEndsOnTheStep()
+    {
+        var (h, c, rt, advance) = LoadGliding();
+        var p = h.Player;
+        var z = c.Zoom;
+        var e = (AsDisplayObject)h.Entity;
+        var l = Layer(h);
+        p.MouseMove(640, 400);
+        double mx = e.mouseX, my = e.mouseY;
+        double ux = (mx - l.x) / l.scaleX, uy = (my - l.y) / l.scaleY;
+        p.Wheel(-1); p.Tick();
+        Assert.That(z.Gliding, Is.True);
+        Assert.That(z.Step, Is.EqualTo(WorldMapZoom.Steps - 1), "the step is the glide's end");
+        Assert.That(l.scaleX, Is.EqualTo(1.0), "no frame yet: nothing moved");
+        double to = WorldMapZoom.ScaleAt(WorldMapZoom.Steps - 1), last = 1;
+        int frames = 0;
+        while (z.Gliding)
+        {
+            advance(1 / 60.0);
+            c.Process();
+            frames++;
+            Assert.That(l.scaleX, Is.LessThan(last).And.GreaterThanOrEqualTo(to), $"frame {frames} goes on toward the step");
+            last = l.scaleX;
+            Assert.That(l.x + ux * l.scaleX, Is.EqualTo(mx).Within(1e-6), $"frame {frames}: the cursor's map point stays (x)");
+            Assert.That(l.y + uy * l.scaleY, Is.EqualTo(my).Within(1e-6), $"frame {frames}: the cursor's map point stays (y)");
+            foreach (var n in ZoomLayers) Assert.That(Layer(h, n).mask.scaleX, Is.EqualTo(1 / l.scaleX).Within(1e-12), n + " mask");
+            Assert.That(frames, Is.LessThan(20));
+        }
+        Assert.That(frames, Is.InRange(7, 9), "about 120 ms at 60 frames a second");
+        Assert.That(l.scaleX, Is.EqualTo(to), "exactly the step's scale");
+        Assert.That(z.Step, Is.EqualTo(WorldMapZoom.Steps - 1));
+        // the step's tooltip offsets (the settle ran the tiles as the instant step does)
+        var (tile, _) = TileAndCell(h, Tria);
+        var hit = (AsDisplayObject)h.Get(tile, "m_hitarea");
+        Assert.That(Rt.ToNumber(h.Get(h.Get(hit, "_tooltipData"), "offsetX")), Is.EqualTo(WorldMapZoom.TooltipOffset(hit.width, to)));
+        double x = z.X;
+        for (int i = 0; i < 10; i++) { advance(1 / 60.0); c.Process(); }
+        Assert.That((z.Scale, z.X), Is.EqualTo((to, x)), "after the glide the view stays");
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
+    /// <summary>A notch mid-glide starts the next glide from where the layers are (no jump), the steps add up, and the
+    /// glide ends on the last notch's step; a notch back to the scale it is at is that step at once.</summary>
+    [Test]
+    [GameData]
+    public void ANotchMidGlideGoesOnFromWhereItIs()
+    {
+        var (h, c, rt, advance) = LoadGliding();
+        var z = c.Zoom;
+        var l = Layer(h);
+        z.StepBy(-1);
+        advance(0.04); c.Process();
+        double s1 = l.scaleX, x1 = l.x, y1 = l.y;
+        Assert.That(s1, Is.LessThan(1).And.GreaterThan(WorldMapZoom.ScaleAt(WorldMapZoom.Steps - 1)));
+        z.StepBy(-1);
+        Assert.That(z.Step, Is.EqualTo(WorldMapZoom.Steps - 2), "the second notch goes on from the first's step");
+        Assert.That((l.scaleX, l.x, l.y), Is.EqualTo((s1, x1, y1)), "the notch itself moves nothing");
+        c.Process();    // the same moment: the new glide's start is where the old one was
+        Assert.That(l.scaleX, Is.EqualTo(s1).Within(1e-12));
+        Assert.That(l.x, Is.EqualTo(x1).Within(1e-9));
+        Assert.That(l.y, Is.EqualTo(y1).Within(1e-9));
+        advance(0.02); c.Process();
+        Assert.That(l.scaleX, Is.LessThan(s1), "on toward the new step");
+        advance(WorldMapZoom.GlideSeconds); c.Process();
+        Assert.That(z.Gliding, Is.False);
+        Assert.That(l.scaleX, Is.EqualTo(WorldMapZoom.ScaleAt(WorldMapZoom.Steps - 2)));
+
+        // wheel many notches fast: the glide runs to the last one's step, the ends hold
+        for (int i = 0; i < 30; i++) { z.StepBy(-1); advance(0.01); c.Process(); }
+        Assert.That(z.Step, Is.EqualTo(0));
+        advance(1); c.Process();
+        Assert.That(l.scaleX, Is.EqualTo(WorldMapZoom.MinScale));
+
+        // a notch in and straight back out before a frame: back at the step it is at, no glide
+        z.StepBy(1);
+        Assert.That(z.Gliding, Is.True);
+        z.StepBy(-1);
+        Assert.That(z.Gliding, Is.False);
+        Assert.That((z.Step, l.scaleX), Is.EqualTo((0, WorldMapZoom.MinScale)));
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
+    /// <summary>The option off is the instant step (the layers at the step in the call); turned off mid-glide the glide
+    /// ends at its step.</summary>
+    [Test]
+    [GameData]
+    public void WithTheOptionOffAStepIsInstant()
+    {
+        var (h, c, rt, advance) = LoadGliding();
+        var z = c.Zoom;
+        var l = Layer(h);
+        z.StepBy(-1);
+        advance(0.03); c.Process();
+        Assert.That(z.Gliding, Is.True);
+        c.ZoomGlide = false;
+        Assert.That(z.Glide, Is.False, "the controller hands the change to the open view");
+        Assert.That(z.Gliding, Is.False);
+        Assert.That(l.scaleX, Is.EqualTo(WorldMapZoom.ScaleAt(WorldMapZoom.Steps - 1)), "ended at its step");
+        z.StepBy(-1);
+        Assert.That(z.Gliding, Is.False);
+        Assert.That(l.scaleX, Is.EqualTo(WorldMapZoom.ScaleAt(WorldMapZoom.Steps - 2)), "the step in the call");
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
+    /// <summary>resetSelect mid-glide (a world change): the movie's zoom() restores the open view and the glide stops
+    /// there.</summary>
+    [Test]
+    [GameData]
+    public void TheMoviesZoomMidGlideWins()
+    {
+        var (h, c, rt, advance) = LoadGliding();
+        var z = c.Zoom;
+        for (int i = 0; i < 3; i++) z.StepBy(-1);
+        advance(0.03); c.Process();
+        Assert.That(z.Scale, Is.LessThan(1));
+        h.Invoke("resetSelect");
+        h.Player.Tick();
+        advance(0.02); c.Process();
+        Assert.That(z.Gliding, Is.False, "the movie's scale stands");
+        for (int i = 0; i < 10; i++) { advance(0.02); c.Process(); }
+        foreach (var n in ZoomLayers)
+        {
+            var l = Layer(h, n);
+            Assert.That(l.scaleX, Is.EqualTo(1.0), n);
+            Assert.That(l.mask.scaleX, Is.EqualTo(1.0), n + " mask");
+        }
+        Assert.That(z.Step, Is.EqualTo(WorldMapZoom.Steps));
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
+    /// <summary>The locate button mid-glide: the glide ends at its step, then the field shows where the open state shows
+    /// it at that step (as after an instant step).</summary>
+    [Test]
+    [GameData]
+    public void LocateMidGlideEndsTheGlideFirst()
+    {
+        var (h, c, rt, advance) = LoadGliding();
+        var z = c.Zoom;
+        var l = Layer(h);
+        z.StepBy(-1); z.StepBy(-1);
+        advance(0.03); c.Process();
+        c.LocateMe();
+        Assert.That(z.Gliding, Is.False);
+        Assert.That(l.scaleX, Is.EqualTo(WorldMapZoom.ScaleAt(WorldMapZoom.Steps - 2)));
+        double x = l.x, y = l.y;
+
+        // the same through instant steps
+        var (h2, c2, _) = Load();
+        c2.Zoom.StepBy(-1); c2.Zoom.StepBy(-1);
+        c2.LocateMe();
+        Assert.That(Layer(h2).x, Is.EqualTo(x).Within(1e-9));
+        Assert.That(Layer(h2).y, Is.EqualTo(y).Within(1e-9));
+        advance(1); c.Process();
+        Assert.That((l.x, l.y), Is.EqualTo((x, y)), "nothing left of the glide");
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
+    /// <summary>A drag across a glide: the layers follow the cursor while the scale glides, and the drag goes on from the
+    /// step's view when the glide ends (no jump back to where the drag started).</summary>
+    [Test]
+    [GameData]
+    public void ADragAcrossAGlideFollowsTheCursor()
+    {
+        var (h, c, rt, advance) = LoadGliding();
+        var p = h.Player;
+        var z = c.Zoom;
+        z.StepTo(WorldMapZoom.Steps / 2, 649.5, 568.5);
+        advance(1); c.Process();
+        c.LocateMe();
+        var (tile, _) = TileAndCell(h, Tria);
+        var at = HitPoint(h, (AsDisplayObject)h.Get(tile, "m_hitarea"));
+        Assert.That(at, Is.Not.Null);
+        p.MouseMove(at.Value.X, at.Value.Y);
+        p.MouseButton(true); p.Tick();
+        Assert.That(z.Dragging, Is.True);
+        double s0 = z.Scale, x0 = z.X, y0 = z.Y;
+        const double cx = WorldMapZoom.MaskX + WorldMapZoom.MaskWidth * 0.5, cy = WorldMapZoom.MaskY + WorldMapZoom.MaskHeight * 0.5;
+        z.StepBy(1);
+        advance(0.03); c.Process();
+        p.MouseMove(at.Value.X + 30, at.Value.Y + 20); p.Tick();
+        advance(0.02); c.Process();
+        double s = z.Scale;
+        Assert.That(z.X, Is.EqualTo(cx + 30 - (cx - x0) / s0 * s).Within(1e-6), "mid-glide: the centre's map point, moved with the cursor");
+        Assert.That(z.Y, Is.EqualTo(cy + 20 - (cy - y0) / s0 * s).Within(1e-6));
+        advance(1); c.Process();
+        double s1 = WorldMapZoom.ScaleAt(WorldMapZoom.Steps / 2 + 1);
+        Assert.That(z.Scale, Is.EqualTo(s1));
+        double x1 = cx + 30 - (cx - x0) / s0 * s1, y1 = cy + 20 - (cy - y0) / s0 * s1;
+        Assert.That(z.X, Is.EqualTo(x1).Within(1e-6));
+        Assert.That(z.Y, Is.EqualTo(y1).Within(1e-6));
+        p.MouseMove(at.Value.X + 40, at.Value.Y + 25); p.Tick();
+        Assert.That(z.X, Is.EqualTo(x1 + 10).Within(1e-6), "the drag goes on from the step's view");
+        Assert.That(z.Y, Is.EqualTo(y1 + 5).Within(1e-6));
+        p.MouseButton(false); p.Tick();
+        Assert.That(z.Dragging, Is.False);
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
+    /// <summary>A glide's frames between set the layers' members only: they allocate nothing and cost far less than a
+    /// step (the icon tiles are set once, on the last frame); the idle pass after a glide allocates nothing.</summary>
+    [Test]
+    [GameData]
+    public void AGlideFrameAllocatesNothing()
+    {
+        var (h, c, rt, advance) = LoadGliding();
+        var z = c.Zoom;
+        z.StepTo(WorldMapZoom.Steps / 2, 649.5, 568.5);
+        advance(1); c.Process();
+        long bytes = 0;
+        int frames = 0;
+        var sw = new Stopwatch();
+        for (int run = 0; run < 40; run++)
+        {
+            z.StepBy(run % 2 == 0 ? -1 : 1);
+            for (int i = 0; i < 6; i++)
+            {
+                advance(0.015);
+                long b = GC.GetAllocatedBytesForCurrentThread();
+                sw.Start();
+                c.Process();
+                sw.Stop();
+                b = GC.GetAllocatedBytesForCurrentThread() - b;
+                Assert.That(z.Gliding, Is.True);
+                if (run >= 2) { bytes += b; frames++; }
+            }
+            advance(1); c.Process();
+            Assert.That(z.Gliding, Is.False);
+        }
+        TestContext.WriteLine($"glide frame: {sw.Elapsed.TotalMilliseconds * 1000 / (40 * 6):0.#} us, {bytes} bytes over {frames} frames");
+        Assert.That(bytes, Is.Zero, "a glide frame allocates nothing");
+        Assert.That(sw.Elapsed.TotalMilliseconds / (40 * 6), Is.LessThan(1), "a glide frame sets members only");
+
+        for (int i = 0; i < 50; i++) c.Process();
+        long idle = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 1000; i++) { advance(1 / 60.0); c.Process(); }
+        idle = GC.GetAllocatedBytesForCurrentThread() - idle;
+        Assert.That(idle, Is.Zero, "the idle pass after a glide allocates nothing");
+        Assert.That(rt.Errors, Is.Empty);
+    }
+}

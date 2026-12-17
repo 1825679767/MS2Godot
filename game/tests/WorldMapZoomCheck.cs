@@ -11,7 +11,9 @@ namespace Ms2Godot.Tests;
 /// Check scene (res://tests/world_map_zoom.tscn): the world map's smooth zoom in the running HUD (offline). Opens the
 /// map, steps from the open scale (the movie's zoom) to the smallest (its zoomout) and back one step at a time, each
 /// step on that scale's layers with the view inside its bounds; the locate button brings the view of the field back
-/// from a scale between; a click on the field's hit area selects it at the smallest, a middle and the open scale; the
+/// from a scale between; with the zoom animation on, ten glides out and ten in and then a fast wheel (a notch every
+/// other frame) keep every frame's layers on one scale between the step's two ends, masks on the view and offsets inside
+/// the bounds, and end on the step's exact scale; a click on the field's hit area selects it at the smallest, a middle and the open scale; the
 /// close and a repeat open start on the open scale again with the zoom on the new movie (a step moves its layers); on the
 /// sky fortress's world with tracing on, at the smallest, a middle and the open scale, every drawn frame (checked at the
 /// renderer's pre-draw) has the layers on this scale's offset inside its bounds, every mask on the view rectangle and the
@@ -35,6 +37,12 @@ public partial class WorldMapZoomDriver : Node
     WorldMapController map;
     int stage, wait, step, clicks;
     int zoomShadowCreated0, zoomRescaleLayouts0, zoomShapedOut0, zoomShapedIn0, zoomShadowRedraws0;
+    // the glide stages: frames of the glide running now, the most and least of all glides, the scale last frame
+    int glideFrames, glideMost, glideLeast = int.MaxValue, glides;
+    double glideLast;
+    int mC, mR, mL, mS;
+    void MarkText() { mC = GlyphShadow.Created; mR = GlyphShadow.UpdateRedraws; mL = TextNode.RescaleLayouts; mS = TextNode.ShapedBuilds; }
+    void PrintText(string what) => GD.Print($"world map zoom: {what} text churn: shadowCreated={GlyphShadow.Created - mC} shadowRedraws={GlyphShadow.UpdateRedraws - mR} labelLayouts={TextNode.RescaleLayouts - mL} shaped={TextNode.ShapedBuilds - mS}");
     double openX, openY;
     Rect2 openHit;
     uint field;
@@ -86,6 +94,35 @@ public partial class WorldMapZoomDriver : Node
         if (WorldMapZoom.Pans(w, h) && (x > 1e-9 || y > 1e-9 || x < WorldMapZoom.Clamp(-1e9, w, WorldMapZoom.StartX, s) - 1e-9
                                          || y < WorldMapZoom.Clamp(-1e9, h, WorldMapZoom.StartY, s) - 1e-9))
             bad.Add($"{when}: offset {x},{y} out of bounds at {s}");
+    }
+
+    // a glide's frame: the layers on one scale between the glide's ends (moving one way), each mask on the view
+    // rectangle, the offset inside that scale's bounds
+    void CheckGlide(string when, double from, double to)
+    {
+        var z = Zoom;
+        double s = z.Scale, x = z.X, y = z.Y;
+        double lo = System.Math.Min(from, to), hi = System.Math.Max(from, to);
+        if (s < lo - 1e-12 || s > hi + 1e-12) bad.Add($"{when}: scale {s} outside {from}..{to}");
+        if (to < from ? s > glideLast + 1e-12 : s < glideLast - 1e-12) bad.Add($"{when}: scale {s} went back from {glideLast}");
+        glideLast = s;
+        foreach (var name in new[] { "m_worldmap", "m_shadow", "m_iconmap", "m_cloud" })
+            if (Host.Get(Host.Entity, name) is AsDisplayObject l
+                && (l.scaleX != s || l.x != x || l.y != y || l.mask is not { } m
+                    || System.Math.Abs(m.scaleX - 1 / s) > 1e-12 || System.Math.Abs(m.x + x / s) > 1e-9 || System.Math.Abs(m.y + y / s) > 1e-9))
+                bad.Add($"{when}: {name} at {l.scaleX},{l.x},{l.y} or its mask off the view");
+        double w = Rt.ToNumber(Host.Get(Host.Entity, "m_mapWidth")), h = Rt.ToNumber(Host.Get(Host.Entity, "m_mapHeight"));
+        if (WorldMapZoom.Pans(w, h) && (x > 1e-9 || y > 1e-9 || x < WorldMapZoom.Clamp(-1e9, w, WorldMapZoom.StartX, s) - 1e-9
+                                         || y < WorldMapZoom.Clamp(-1e9, h, WorldMapZoom.StartY, s) - 1e-9))
+            bad.Add($"{when}: offset {x},{y} out of bounds at {s}");
+    }
+
+    void EndGlide()
+    {
+        glides++;
+        glideMost = System.Math.Max(glideMost, glideFrames);
+        glideLeast = System.Math.Min(glideLeast, glideFrames);
+        glideFrames = 0;
     }
 
     // the field's hit area on the icon layer
@@ -220,6 +257,8 @@ public partial class WorldMapZoomDriver : Node
                 openX = Zoom.X; openY = Zoom.Y;
                 if (FieldHit() is not { } openFieldHit) { Finish(false, $"no hit area for field {field}"); return; }
                 openHit = Bounds(openFieldHit);
+                // the instant steps first (the reopen's view takes the controller's setting too); the glide stages turn it on
+                map.ZoomGlide = false;
                 CheckView("open");
                 GD.Print($"world map zoom: open on field {field} at {openX},{openY}");
                 zoomShadowCreated0 = GlyphShadow.Created;
@@ -254,12 +293,68 @@ public partial class WorldMapZoomDriver : Node
                     // only multi-line (\n) tile names re-shape at the ~2 ramp crossings (~147 vs ~785 before the fix).
                     if (shapedIn > 200) bad.Add($"return zoom sweep ran TextServer shaping {shapedIn} times instead of hitting SharedText");
                 }
+                map.ZoomGlide = true;
+                MarkText();
+                step = 0; wait = 0; stage = 20;
+                return;
+            case 20:
+                // ten glides out and ten in about the view centre, each to its end before the next
+                if (Zoom.Gliding)
+                {
+                    glideFrames++;
+                    CheckGlide($"glide {step} frame {glideFrames}", WorldMapZoom.ScaleAt(step <= WorldMapZoom.Steps ? WorldMapZoom.Steps - step + 1 : step - WorldMapZoom.Steps - 1),
+                               WorldMapZoom.ScaleAt(Zoom.Step));
+                    if (glideFrames > 2000) { Finish(false, $"glide {step} did not end"); return; }
+                    return;
+                }
+                if (step > 0) { CheckView($"glide {step} end"); EndGlide(); }
+                if (step == 2 * WorldMapZoom.Steps)
+                {
+                    if (Zoom.Step != WorldMapZoom.Steps) bad.Add($"glided back in to step {Zoom.Step}");
+                    GD.Print($"world map zoom: {glides} glides, {glideLeast}..{glideMost} frames each");
+                    PrintText("20 single glides");
+                    MarkText();
+                    step = 0; wait = 0; glideLast = Zoom.Scale; stage = 21;
+                    return;
+                }
+                glideLast = Zoom.Scale;
+                Zoom.StepBy(step < WorldMapZoom.Steps ? -1 : 1);
+                if (!Zoom.Gliding) bad.Add($"glide {step + 1} did not start");
+                step++;
+                return;
+            case 21:
+            {
+                // a fast wheel: a notch every other frame, ten out then ten in, each turning the glide on from where it is
+                wait++;
+                int notches = 2 * WorldMapZoom.Steps;
+                if (step < notches && wait % 2 == 1)
+                {
+                    glideLast = Zoom.Scale;
+                    Zoom.StepBy(step < WorldMapZoom.Steps ? -1 : 1);
+                    step++;
+                    return;
+                }
+                if (Zoom.Gliding)
+                {
+                    // between notches the glide runs one way: out while the notches go out, then in
+                    double from = glideLast, to = WorldMapZoom.ScaleAt(Zoom.Step);
+                    CheckGlide($"wheel notch {step} frame {wait}", from, to);
+                    if (wait > 4000) { Finish(false, "the fast wheel's glide did not end"); return; }
+                    return;
+                }
+                if (step < notches) return;
+                CheckView("fast wheel end");
+                if (Zoom.Step != WorldMapZoom.Steps) bad.Add($"fast wheel ended at step {Zoom.Step}");
+                PrintText("fast wheel");
+                GD.Print($"world map zoom: fast wheel {notches} notches in {wait} frames, ended at step {Zoom.Step} scale {Zoom.Scale}");
+                map.ZoomGlide = false;
                 Zoom.StepTo(WorldMapZoom.Steps / 2, 900, 600);
                 if (map.LocateButton is not { } button) { Finish(false, "no locate button"); return; }
                 var r = button.GetBounds(null);
                 Host.Player.Click(r.X + r.W / 2, r.Y + r.H / 2);
                 stage = 3;
                 return;
+            }
             case 3:
                 // the field comes back where the open state shows it (its centre; the hit area itself is smaller)
                 CheckView("located");
@@ -347,7 +442,7 @@ public partial class WorldMapZoomDriver : Node
                 if (Zoom.Step == 0 && pointsAtBound == 0) bad.Add("sweep at step 0: no point reached the pan bound");
                 sweepAt = -1;
                 if (++traceAt < TraceSteps.Length) { StartTrace(); return; }
-                Finish(true, $"field {field}: {2 * WorldMapZoom.Steps} steps on their layers, locate, 3 clicks, reopen at {Zoom.Scale}, "
+                Finish(true, $"field {field}: {2 * WorldMapZoom.Steps} steps on their layers, {glides} glides and a fast wheel, locate, 3 clicks, reopen at {Zoom.Scale}, "
                              + $"sky fortress tracing at steps {string.Join(",", TraceSteps)}");
                 return;
         }

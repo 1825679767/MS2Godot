@@ -268,7 +268,7 @@ public class GameOptionDialogTests
             Assert.That(o.Note, Does.EndWith(o.Key switch
             {
                 "path_tracing" or "update_check" => "Applies after a restart.",
-                "fsr" or "hdr_output" or "remember_utility_panels" or "classic_system_banners" or "minimap_tab_toggle" or "minimap_wheel_zoom" or "window_edge_snap" or "original_reward_toasts" or "streamer_mode"
+                "fsr" or "hdr_output" or "remember_utility_panels" or "classic_system_banners" or "minimap_tab_toggle" or "minimap_wheel_zoom" or "window_edge_snap" or "original_reward_toasts" or "world_map_zoom_glide" or "streamer_mode"
                     or "bg_frame_limit_on"
                     or "tts" or "tts_notices" or "tts_chat" or "readable_font" or "reduce_flashing"
                     or "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file"
@@ -2519,6 +2519,7 @@ public class GameOptionDialogTests
             ["window_edge_snap"] = OwnOptionTab.Interface,
             ["window_animation"] = OwnOptionTab.Interface,
             ["ui_scroll_speed"] = OwnOptionTab.Interface,
+            ["world_map_zoom_glide"] = OwnOptionTab.Interface,
             [MovementOptions.OppositeKeysLastWinsKey] = OwnOptionTab.Interface,
             [MovementOptions.CrispDiagonalReleaseKey] = OwnOptionTab.Interface,
             [MovementOptions.OriginalStickDeadzoneKey] = OwnOptionTab.Interface,

@@ -173,7 +173,7 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
         ReadQuestDisplayOptions();      // vfunc_54: the display setting block
         // GitHub issue #177: the wheel steps through many scales and drags at each; a button shows the player's field.
         // Each open is a new movie (host, runtime, entity): the view is made for it.
-        zoom = new WorldMapZoomView(Host);
+        zoom = new WorldMapZoomView(Host) { Glide = zoomGlide };
         zoom.Attach();
         field = GetFieldToShow();
         AddLocateButton();
@@ -1740,6 +1740,14 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
 
     /// <summary>The map's zoom and pan (null before the first open).</summary>
     public WorldMapZoomView Zoom => zoom;
+
+    /// <summary>Whether a zoom step glides (the world map zoom animation option); an open map follows at once.</summary>
+    public bool ZoomGlide
+    {
+        get => zoomGlide;
+        set { zoomGlide = value; if (zoom != null) zoom.Glide = value; }
+    }
+    bool zoomGlide;
 
     /// <summary>
     /// The tile the locate button shows: the one the open state focuses (GetCurrentTile without a search), the field the
