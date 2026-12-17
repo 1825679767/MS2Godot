@@ -11,7 +11,9 @@ namespace Ms2Godot.Tests;
 /// Headless check (res://tests/audio_carry_lazy.tscn): initial field audio load creates neither
 /// <c>MusicVoices</c> (<c>FieldAudio.MusicCarrier</c>) nor <c>AmbientFadeOut</c> (<c>AmbientSounds.FadeOutHost</c>).
 /// Leaving a field with active BGM and ambient voices lazily creates both root hosts, carries the music voice into the
-/// next field's <see cref="FieldAudio"/> without cutting playback, and ramps the leaving ambient voices to silence.
+/// next field's <see cref="FieldAudio"/> without cutting playback, and ramps the leaving ambient voices to silence. The cue
+/// a next load's music read ahead counts as playing (<see cref="FieldAudio.PlayingCue"/>) is the playing or carried one, and
+/// none once the music stopped.
 /// Quits with 0 on PASS, 1 on FAIL.
 /// </summary>
 public partial class AudioCarryLazyCheck : Node
@@ -81,6 +83,8 @@ public partial class AudioCarryLazyCheck : Node
         foreach (var child in audio1.GetChildren())
             if (child is MusicVoice { Playing: true } mv) playingIds.Add(mv.GetInstanceId());
         int cue = audio1.BgmCue;
+        // the next field's load start reads its cue ahead unless this one plays on (FieldAudio.ReadAheadFieldBgm)
+        Check(FieldAudio.PlayingCue() == cue, $"the playing cue is field 1's ({FieldAudio.PlayingCue()} vs {cue})");
 
         // Leave field 1: both carriers must be created lazily and adopt the active voices
         RemoveChild(audio1);
@@ -92,6 +96,7 @@ public partial class AudioCarryLazyCheck : Node
         Check(musicVoices != null && musicVoices.IsInsideTree(), "leaving field lazily creates MusicVoices under root");
         Check(fadeHost != null && fadeHost.IsInsideTree(), "leaving field lazily creates AmbientFadeOut under root");
         Check(fadeHost != null && fadeHost.GetChildCount() > 0, $"AmbientFadeOut adopted playing ambient voices ({fadeHost?.GetChildCount()})");
+        Check(FieldAudio.PlayingCue() == cue, $"between the fields the carried cue plays on ({FieldAudio.PlayingCue()} vs {cue})");
 
         // Open field 2 on the same cue: must adopt the carried MusicVoice seamlessly
         var audio2 = new FieldAudio();
@@ -115,9 +120,15 @@ public partial class AudioCarryLazyCheck : Node
         }
         Check(fadedOut, "AmbientFadeOut finished ramping and freed carried ambient voices");
 
+        // stopped music (the launcher's StopLoginAudio, a field's StopMusic) plays no cue: the next load reads its cue ahead,
+        // though the session's music controller still names it
+        audio2.StopMusic();
+        await Frames(2);
+        Check(!audio2.MusicPlaying && FieldAudio.PlayingCue() == 0, $"stopped music leaves no playing cue ({FieldAudio.PlayingCue()})");
         audio2.QueueFree();
         await Frames(2);
         FieldAudio.DropCarriedMusic();
+        Check(FieldAudio.PlayingCue() == 0, $"no field audio and no carried music: no playing cue ({FieldAudio.PlayingCue()})");
         AmbientSounds.DropFading();
     }
 

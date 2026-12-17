@@ -20,9 +20,12 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
     /// plays nowhere instead of reaching the freed players.</summary>
     public static FieldAudio Instance { get; private set; }
 
-    /// <summary>The session's music controller (<see cref="MusicController.Shared"/>), kept past a field's leave: the next
-    /// field's load start reads its cue ahead only when it is not the one playing (<see cref="ReadAheadFieldBgm"/>).</summary>
-    static MusicController sessionMusic;
+    /// <summary>The music cue playing now, as a next field's load start sees it (<see cref="ReadAheadFieldBgm"/>): the
+    /// carried one between two fields' audio (<see cref="CarriedMusic"/>), else the open audio's while its music plays; 0 when
+    /// none plays. Stopped music (the launcher's, a field's StopMusic) leaves the session's music controller naming its last
+    /// cue, but that cue's next start reads its segment again. Main thread.</summary>
+    internal static int PlayingCue() =>
+        carriedMusic?.BgmCue ?? (Instance is { } i && IsInstanceValid(i) && i.MusicPlaying ? i.BgmCue : 0);
 
     public override void _EnterTree()
     {
@@ -316,7 +319,7 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
         MusicVolume = categoryMusicVolume;
         library = SoundLibrary.Shared(dir, GameOptions.Voice);
         // One MusicController for the session (CSoundEventMgr singleton; resets only at shutdown, worldservice_1.cpp:10583, soundeventmgr.cpp:1036).
-        MusicState = sessionMusic = MusicController.Shared(library.Fev);
+        MusicState = MusicController.Shared(library.Fev);
         // a random part's soundEvent children are made only when FMOD has their event (CSoundEventEffectParam::vfunc_2)
         var fev = library.Fev;
         Ms2.Formats.World.EffectRandom.SoundEventFound = p => EffectSoundParam.Made(fev, p.SoundGroup, p.SoundEvent, p.JobEvents?.Values);
@@ -1096,7 +1099,7 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
         if (!System.IO.File.Exists(System.IO.Path.Combine(dir, "MS2Sound.fev"))) return 0;
         int voice = GameOptions.Voice;
         long token = SoundLibrary.BeginReadAhead();
-        int playing = sessionMusic?.CurrentCueId ?? 0;   // the login music's or the last field's (Instance is null by now)
+        int playing = PlayingCue();   // the carried music's (the last field's, the login's) or the open audio's
         System.Threading.Tasks.Task.Run(() =>
         {
             try
