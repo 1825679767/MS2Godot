@@ -92,11 +92,23 @@ public sealed class GuideObjectNode : GuideNode
 {
     readonly UiHost host;
     readonly object obj;
+    readonly Ms2.Avm2.Flash.AsDisplayObject disp;
+    readonly bool nativeWidth;
+    readonly int clikWidthSlot = -1;
 
     public GuideObjectNode(UiHost host, object obj)
     {
         this.host = host;
         this.obj = obj;
+        if (obj is Ms2.Avm2.Flash.AsDisplayObject d)
+        {
+            disp = d;
+            var w = d.Traits?.FindPublic("width");
+            if (w == null || w.Getter is NativeMethod) nativeWidth = true;
+            else if (w.Getter?.Name == "scaleform.clik.core.UIComponent/width"
+                && d.Traits.FindAny("_width") is { Kind: BindingKind.Slot } ws)
+                clikWidthSlot = ws.Slot;
+        }
     }
 
     /// <summary>The AS object itself (a movie call the guide's arrows make on the clip it walks).</summary>
@@ -104,15 +116,26 @@ public sealed class GuideObjectNode : GuideNode
     /// <summary>The movie's host (the call's runtime).</summary>
     public UiHost Host => host;
 
-    public override bool Visible => Rt.ToBoolean(host.Get(obj, "visible"));
+    /// <summary>ASDisplayObject::GetVisible (@0x1422bfca0, asdisplayobject.cpp:114): reads DisplayInfo directly.</summary>
+    public override bool Visible => disp != null ? disp.visible : Rt.ToBoolean(host.Get(obj, "visible"));
     public override bool Selected => Rt.ToBoolean(host.Get(obj, "selected"));
 
-    /// <summary>ASDisplayObject's x, y and z.</summary>
+    /// <summary>ASDisplayObject::GetPosition / GetX / GetY / GetZ (@0x1422c0f60..@0x1422c1180, asdisplayobject.cpp:465-508): reads DisplayInfo directly.</summary>
     public override (double X, double Y, double Z) Position =>
-        (Rt.ToNumber(host.Get(obj, "x")), Rt.ToNumber(host.Get(obj, "y")), Rt.ToNumber(host.Get(obj, "z")));
+        disp != null ? (disp.x, disp.y, disp.z)
+        : (Rt.ToNumber(host.Get(obj, "x")), Rt.ToNumber(host.Get(obj, "y")), Rt.ToNumber(host.Get(obj, "z")));
 
-    /// <summary>ASDisplayObject::GetWidthCeil (asdisplayobject.cpp:539).</summary>
-    public override double WidthCeil => Math.Ceiling(Rt.ToNumber(host.Get(obj, "width")));
+    /// <summary>ASDisplayObject::GetWidthCeil (@0x1422c1340, asdisplayobject.cpp:539): GetMember("width"), reading the
+    /// native DisplayObject.width or CLIK UIComponent._width slot directly when not overridden by another AS3 getter.</summary>
+    public override double WidthCeil => Math.Ceiling(ReadWidth());
+
+    double ReadWidth()
+    {
+        if (nativeWidth) return disp.width;
+        if (clikWidthSlot >= 0 && disp.Slots is { } slots && (uint)clikWidthSlot < (uint)slots.Length)
+            return Rt.ToNumber(slots[clikWidthSlot]);
+        return Rt.ToNumber(host.Get(obj, "width"));
+    }
 
     /// <summary>
     /// GetChild&lt;ASDisplayObject&gt;(name): the child of the name. The movie names two kinds — instances the timeline
