@@ -1017,7 +1017,7 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             new ChoiceOption("monitor", "m_monitor", "Display monitor",
                 "Monitor for full screen and window. Applies at once.", null, MonitorChoice.Primary),
         }),
-        ("Interface", new[]
+        (OwnOptionTab.Interface, "Interface", new[]
         {
             new ChoiceOption(WindowMotionOptions.Key, "m_windowAnimation", "Window animation",
                 "Window open and close motion speed. Applies at once.", WindowMotionOptions.Labels),

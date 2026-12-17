@@ -71,9 +71,13 @@ public class UiMotionScrollOptionsTests
         Assert.That(choice.Key, Is.EqualTo(WindowMotionOptions.Key));
         Assert.That(choice.DefaultValue, Is.EqualTo(0));
         Assert.That(choice.Note.Length, Is.LessThanOrEqualTo(60));
-        var page = new ExperimentalOptionPage(new StubStore());
-        Assert.That(page.HasChoice(WindowMotionOptions.Key), Is.True);
-        Assert.That(page.ChoiceValue(WindowMotionOptions.Key), Is.EqualTo(0));
+        Assert.That(ExperimentalOptionPage.TabOf(WindowMotionOptions.Key), Is.EqualTo(OwnOptionTab.Interface));
+        var store = new StubStore();
+        var expPage = new ExperimentalOptionPage(store);
+        var ifaceSlice = new OwnOptionSlice(OwnOptionTab.Interface, store);
+        Assert.That(expPage.Has(WindowMotionOptions.Key), Is.False, "window_animation belongs on the Interface tab, not Experimental");
+        Assert.That(ifaceSlice.HasChoice(WindowMotionOptions.Key), Is.True);
+        Assert.That(ifaceSlice.ChoiceValue(WindowMotionOptions.Key), Is.EqualTo(0));
     }
 
     [Test]
@@ -104,8 +108,12 @@ public class UiMotionScrollOptionsTests
         Assert.That(choice.Key, Is.EqualTo(UiScrollOptions.Key));
         Assert.That(choice.DefaultValue, Is.EqualTo(0));
         Assert.That(choice.Note.Length, Is.LessThanOrEqualTo(60));
-        var page = new ExperimentalOptionPage(new StubStore());
-        Assert.That(page.HasChoice(UiScrollOptions.Key), Is.True);
-        Assert.That(page.ChoiceValue(UiScrollOptions.Key), Is.EqualTo(0));
+        Assert.That(ExperimentalOptionPage.TabOf(UiScrollOptions.Key), Is.EqualTo(OwnOptionTab.Interface));
+        var store = new StubStore();
+        var expPage = new ExperimentalOptionPage(store);
+        var ifaceSlice = new OwnOptionSlice(OwnOptionTab.Interface, store);
+        Assert.That(expPage.Has(UiScrollOptions.Key), Is.False, "ui_scroll_speed belongs on the Interface tab, not Experimental");
+        Assert.That(ifaceSlice.HasChoice(UiScrollOptions.Key), Is.True);
+        Assert.That(ifaceSlice.ChoiceValue(UiScrollOptions.Key), Is.EqualTo(0));
     }
 }

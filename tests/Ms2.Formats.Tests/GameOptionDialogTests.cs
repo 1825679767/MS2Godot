@@ -667,6 +667,48 @@ public class GameOptionDialogTests
     }
 
     [Test]
+    public void InterfaceTabIncludesWindowDragMotionAndScrollOptionsWithClassicDefaults()
+    {
+        var store = new Store();
+        var (d, h, page, _) = OpenWithOwn(13, store);
+        var iface = d.ExtrasOf(OwnOptionTab.Interface);
+        d.Call("OnOpenTab", 2);
+        d.Call("OnTabInit", 2);
+
+        Assert.That(ExperimentalOptionPage.TabOf("window_edge_snap"), Is.EqualTo(OwnOptionTab.Interface));
+        Assert.That(ExperimentalOptionPage.TabOf(WindowMotionOptions.Key), Is.EqualTo(OwnOptionTab.Interface));
+        Assert.That(ExperimentalOptionPage.TabOf(UiScrollOptions.Key), Is.EqualTo(OwnOptionTab.Interface));
+        Assert.That(page.Has("window_edge_snap"), Is.False);
+        Assert.That(page.Has(WindowMotionOptions.Key), Is.False);
+        Assert.That(page.Has(UiScrollOptions.Key), Is.False);
+        Assert.That(iface.Has("window_edge_snap"), Is.True);
+        Assert.That(iface.HasChoice(WindowMotionOptions.Key), Is.True);
+        Assert.That(iface.HasChoice(UiScrollOptions.Key), Is.True);
+        Assert.That(iface.Has("classic_system_banners"), Is.True);
+
+        Assert.That(iface.Value("window_edge_snap"), Is.False);
+        Assert.That(iface.ChoiceValue(WindowMotionOptions.Key), Is.EqualTo(0));
+        Assert.That(iface.ChoiceValue(UiScrollOptions.Key), Is.EqualTo(0));
+        Assert.That(h.T.Selected["m_windowEdgeSnap"], Is.False);
+        Assert.That(h.T.GetSelectedIndex("m_windowAnimation"), Is.EqualTo(0));
+        Assert.That(h.T.GetSelectedIndex("m_uiScrollSpeed"), Is.EqualTo(0));
+
+        h.T.Selected["m_windowEdgeSnap"] = true;
+        h.T.SetSelectedIndex("m_windowAnimation", 2);
+        h.T.SetSelectedIndex("m_uiScrollSpeed", 3);
+        d.Call("OnSave");
+        Assert.That(iface.Value("window_edge_snap"), Is.True);
+        Assert.That(iface.ChoiceValue(WindowMotionOptions.Key), Is.EqualTo(2));
+        Assert.That(iface.ChoiceValue(UiScrollOptions.Key), Is.EqualTo(3));
+
+        d.ResetPages(1);
+        d.Call("OnSave");
+        Assert.That(iface.Value("window_edge_snap"), Is.False);
+        Assert.That(iface.ChoiceValue(WindowMotionOptions.Key), Is.EqualTo(0));
+        Assert.That(iface.ChoiceValue(UiScrollOptions.Key), Is.EqualTo(0));
+    }
+
+    [Test]
     public void ExperimentalPageIncludesInstantHitFeedbackInCombatGroupDefaultOff()
     {
         var store = new Store();
@@ -2304,6 +2346,8 @@ public class GameOptionDialogTests
             ["minimap_tab_toggle"] = OwnOptionTab.Interface,
             ["minimap_wheel_zoom"] = OwnOptionTab.Interface,
             ["window_edge_snap"] = OwnOptionTab.Interface,
+            ["window_animation"] = OwnOptionTab.Interface,
+            ["ui_scroll_speed"] = OwnOptionTab.Interface,
             ["screenshot_png"] = OwnOptionTab.Interface,
             ["tts"] = OwnOptionTab.Interface,
             ["tts_notices"] = OwnOptionTab.Interface,

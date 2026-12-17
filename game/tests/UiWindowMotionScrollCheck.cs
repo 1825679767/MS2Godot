@@ -16,7 +16,7 @@ namespace Ms2Godot.Tests;
 /// <summary>
 /// Windowed/headless scene check (res://tests/ui_window_motion_scroll.tscn) covering window drag clamping &amp; edge
 /// snapping, window animation speed presets &amp; stopTweens close-tween cancellation, uniform UI scroll speed &amp; faster
-/// held scrollbar arrows, Experimental Interface controls, and UI open cost timing on the offline HUD.
+/// held scrollbar arrows, Interface tab controls, and UI open cost timing on the offline HUD.
 /// Args after `--`: `--ui-shots DIR` saves PNG screenshots; `--res WxH` sets window size (default 1280x720).
 /// </summary>
 public partial class UiWindowMotionScrollCheck : Node
@@ -302,29 +302,34 @@ public partial class UiWindowMotionScrollDriver : Node
                 await Frames(2);
             }
 
-            // ---- 5. Experimental Options tab visual check ----
-            Settings.WindowAnimation = WindowAnimationMode.Instant;
+            // ---- 5. Interface tab visual check (original Game -> Interface tab; not Experimental) ----
+            Settings.WindowAnimation = WindowAnimationMode.Classic;
             Invoke(hud, "OpenGameOption", 0);
-            await Frames(8);
+            await Frames(16);
             var optDialog = GetField(hud, "optionDialog") as GameOptionDialog;
             var optMovie = (MovieDialog)GetField(hud, "optionMovie");
             if (optMovie == null || !optMovie.Loaded || optDialog == null) Fail("Options: GameOptionDialog failed to open");
             else
             {
-                int entries = Rt.ToInt32(optMovie.Host.Get(optMovie.Host.Get(optMovie.Host.Get(optMovie.Host.Entity, "m_option"), "dataProvider"), "length"));
-                optMovie.Host.Set(optMovie.Host.Get(optMovie.Host.Entity, "m_option"), "selectedIndex", entries - 1);
+                // Open Game (option 0) -> Interface (category 1), where Interface port options live.
+                optMovie.Host.Set(optMovie.Host.Get(optMovie.Host.Entity, "m_option"), "selectedIndex", 0);
                 optMovie.Host.Invoke(optMovie.Host.Entity, "onOption", (object)null);
+                var catBar = optMovie.Host.Get(optMovie.Host.Entity, "m_category");
+                optMovie.Host.Set(catBar, "selectedIndex", 1);
+                optMovie.Host.Invoke(optMovie.Host.Entity, "onCategory", (object)null);
                 await Frames(12);
 
                 var cSnap = optMovie.Host.Invoke(optMovie.Host.Entity, "getTabChild", "m_windowEdgeSnap", -1) as AsDisplayObject;
                 if (cSnap == null)
-                    Fail("Options: m_windowEdgeSnap control missing on Experimental tab");
+                    Fail("Options: m_windowEdgeSnap control missing on Interface tab");
                 if (optMovie.Host.Invoke(optMovie.Host.Entity, "getTabChild", "m_windowAnimation", -1) == null)
-                    Fail("Options: m_windowAnimation control missing on Experimental tab");
+                    Fail("Options: m_windowAnimation control missing on Interface tab");
                 if (optMovie.Host.Invoke(optMovie.Host.Entity, "getTabChild", "m_uiScrollSpeed", -1) == null)
-                    Fail("Options: m_uiScrollSpeed control missing on Experimental tab");
+                    Fail("Options: m_uiScrollSpeed control missing on Interface tab");
+                if (optMovie.Host.Invoke(optMovie.Host.Entity, "getTabChild", "m_classicSystemBanners", -1) == null)
+                    Fail("Options: m_classicSystemBanners control missing on Interface tab");
 
-                // Scroll the Experimental tab so the Interface controls sit near the top of the visible pane.
+                // Scroll the Interface tab so the Interface section controls sit near the top of the visible pane.
                 if (cSnap != null && optMovie.Host.Get(optMovie.Host.Entity, "m_scrollBar") is AsDisplayObject optBar)
                 {
                     double containerTop = optMovie.Host.Get(optMovie.Host.Entity, "m_container") is AsDisplayObject ctr
@@ -339,13 +344,26 @@ public partial class UiWindowMotionScrollDriver : Node
                     double y1 = cSnap.GetBounds(null).Y;
                     double pxPerUnit = y0 - y1;
                     double targetPos = pxPerUnit > 0.5
-                        ? Math.Clamp((y0 - (containerTop + 80.0)) / pxPerUnit, 0.0, maxPos)
+                        ? Math.Clamp((y0 - (containerTop + 120.0)) / pxPerUnit, 0.0, maxPos)
                         : Math.Clamp(maxPos * 0.5, 0.0, maxPos);
                     optMovie.Host.Set(optBar, "position", Math.Round(targetPos));
                     optMovie.Player.Tick();
                 }
                 await Frames(4);
-                await Shot("options_experimental_interface");
+                await Shot("options_interface_tab");
+
+                // Confirm none of the 3 Interface controls appear on the Experimental tab.
+                int entries = Rt.ToInt32(optMovie.Host.Get(optMovie.Host.Get(optMovie.Host.Get(optMovie.Host.Entity, "m_option"), "dataProvider"), "length"));
+                optMovie.Host.Set(optMovie.Host.Get(optMovie.Host.Entity, "m_option"), "selectedIndex", entries - 1);
+                optMovie.Host.Invoke(optMovie.Host.Entity, "onOption", (object)null);
+                await Frames(12);
+                if (optMovie.Host.Invoke(optMovie.Host.Entity, "getTabChild", "m_windowEdgeSnap", -1) != null)
+                    Fail("Options: m_windowEdgeSnap unexpectedly appeared on Experimental tab");
+                if (optMovie.Host.Invoke(optMovie.Host.Entity, "getTabChild", "m_windowAnimation", -1) != null)
+                    Fail("Options: m_windowAnimation unexpectedly appeared on Experimental tab");
+                if (optMovie.Host.Invoke(optMovie.Host.Entity, "getTabChild", "m_uiScrollSpeed", -1) != null)
+                    Fail("Options: m_uiScrollSpeed unexpectedly appeared on Experimental tab");
+
                 optMovie.Host.Controller.CloseAtOnce();
                 await Frames(2);
             }
