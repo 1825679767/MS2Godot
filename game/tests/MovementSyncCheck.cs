@@ -19,6 +19,8 @@ namespace Ms2Godot.Tests;
 /// - Riding: the game tick makes the mount's records (scenestategame.cpp:1362-1368), which go out as RideSync
 ///   (StateRideeController::vfunc_0, state.cpp:537-562); the rider's own records are cleared at the ride on (MyPC::vfunc_120,
 ///   mypc.cpp:3298), so none of them goes out after the ride off.
+/// - The server's sync number (CNetworkService::OnSyncNumber) clears the body's records on foot; while riding it clears the
+///   rider's (empty), and the mount's records stay.
 /// - Pushed while riding: a force zone moving the mount in its own move sets the ridee's m_bDF8 (Ridee::vfunc_110,
 ///   ridee.cpp:631-633; pcbase.cpp:1771-1775, 1820-1822), which forces a RideSync record on every frame it moves; a hit's
 ///   push moves the mount with the rider's push control and then calls the rider's vfunc_110 (pcbase.cpp:3735-3741), MyPC's
@@ -142,6 +144,28 @@ public partial class MovementSyncCheck : Node3D
         bool ok = heldBefore && rideOn > 0 && footOn == 0 && heldAfter == 0 && ride == rideOn && foot > 0;
         GD.Print($"movement sync check: riding sent {rideOn} RideSync and {footOn} UserSync record(s); rider records held"
                  + $" before the ride {heldBefore}, after the ride off {heldAfter}; on foot again {ride - rideOn} and {foot}: {(ok ? "OK" : "FAIL")}");
+        return ok;
+    }
+
+    // CNetworkService::OnSyncNumber clears MyPC's own controller's records (networkservice.cpp:803, MyPC::GetStateController
+    // mypc.cpp:1628): on foot the body's; while riding the rider's, empty since the ride on (MyPC::vfunc_120), so the mount's
+    // records it holds then stay
+    bool SyncNumberRiding()
+    {
+        Walk(new Vector2(0, 1));
+        int foot = RiderRecords(out _);
+        runner.OnSyncNumber();
+        int footAfter = RiderRecords(out _);
+        runner.RideOn(new Mount { Data = new Movement.RideData { Id = 1, RunSpeed = 5 }, Visual = new Node3D() });
+        Walk(new Vector2(0, 1));
+        int riding = RiderRecords(out _);
+        runner.OnSyncNumber();
+        int ridingAfter = RiderRecords(out _);
+        runner.RideOff();
+        int off = RiderRecords(out _);
+        bool ok = foot > 0 && footAfter == 0 && riding > 0 && ridingAfter == riding && off == 0;
+        GD.Print($"movement sync check: sync number on foot {foot} -> {footAfter} record(s), riding {riding} -> {ridingAfter},"
+                 + $" after the ride off {off}: {(ok ? "OK" : "FAIL")}");
         return ok;
     }
 
@@ -796,6 +820,7 @@ public partial class MovementSyncCheck : Node3D
         bool dir = right == 8 && forward == 13;
         GD.Print($"movement sync check: camera a quarter turned, right key flags {right}, forward key flags {forward}: {(dir ? "OK" : "FAIL")}");
         bool ride = RideSync();
+        bool syncRiding = SyncNumberRiding();
         bool cadence = WalkCadence();
         bool camMode = CameraModeAtMake();
         bool runX = RunX();
@@ -810,7 +835,7 @@ public partial class MovementSyncCheck : Node3D
         bool meshLand = MeshLandings();
         bool oneSided = OneSidedMeshes();
         bool walls = OneSidedWalls(floor);
-        bool ok = fallCell && dir && ride && cadence && camMode && runX && ridePush && spawn && land && alloc && restAlloc && meshLand && oneSided && walls;
+        bool ok = fallCell && dir && ride && syncRiding && cadence && camMode && runX && ridePush && spawn && land && alloc && restAlloc && meshLand && oneSided && walls;
         GetTree().Quit(ok ? 0 : 1);
     }
 }
