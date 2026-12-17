@@ -1425,7 +1425,7 @@ public partial class Player : CharacterBody3D
     // ---- StateLadder ---------------------------------------------------------------------------------------------------
 
     /// <summary>StateFall::vfunc_9's side (statefall.cpp:201-203): 2 (the take down) when m_pos98's y is nearly -1 (the back
-    /// key alone, IsNearlyEqual 1e-6), else 3 (the take from the air).</summary>
+    /// key, with or without a side key: the direction is not normalized; IsNearlyEqual 1e-6), else 3 (the take from the air).</summary>
     int FallTouchSide => Mathf.Abs(moveDir.Y + 1f) < 1e-6f ? 2 : 3;
 
     bool TryLadder(int side)

@@ -202,6 +202,26 @@ public partial class PlayerLadderCheck : Node3D
             SetUsable(false);
             Steps(120);
         }
+        // the back key held at the touchdown: side 2 (statefall.cpp:201-203), the take from the top, finds a ladder going down
+        // from the floor (Godot space, its base 100 below) that side 3 (90 up) does not reach, and takes it in TakeDown
+        // (StateLadder sub 0x30)
+        pc.Climbs = new Climbables();
+        pc.Climbs.All.Add(new Climbables.Climb { Name = "ladder", IsRope = false, Position = new Vector3(0, -100, 0), YawDeg = 0, Extrude = 0, Usable = true });
+        pc.Input2 = new Vector2(0, -1);
+        pc.ResetMotion();
+        portal.Invoke(pc, new object[] { new Vector3(0, 0, 40), 0f });
+        var down = new HashSet<Player.MoveState>();
+        for (int i = 0; i < 60 && pc.State is not (Player.MoveState.Ladder or Player.MoveState.Idle); i++)
+        {
+            Steps(1);
+            down.Add(pc.State);
+        }
+        string downSub = pc.State == Player.MoveState.Ladder ? SubField.GetValue(pc).ToString() : "";
+        Expect(pc.State == Player.MoveState.Ladder && downSub == "TakeDown" && !down.Contains(Player.MoveState.Land),
+            $"fall touchdown with the back key over a ladder going down: {pc.State} {downSub} (went through {string.Join(",", down)}), want Ladder TakeDown with no landing");
+        pc.Input2 = Vector2.Zero;
+        SetUsable(false);
+        Steps(120);
         pc.Climbs = new Climbables();
         Steps(10);
     }
