@@ -348,7 +348,8 @@ public partial class LiveSession
         {
             // OnStateSkill @0x141718b80 (scenestategame.cpp:3476-3496): type 6 calls the PC's current state's vfunc_33(true),
             // which only StateHit overrides (statehit.cpp:350, its m_bC8): another player's hit takes records again.
-            // STILL-OPEN: the own pc's StateHit keeps no m_bC8 here, so for it the packet is logged only
+            // The own pc's m_bC8 is read only by CStateManager::FUN_1417dc4c0 (statemanager.cpp:624), which it reaches only
+            // through an own UserSync (scenestategame.cpp:2490-2502) the server never sends, so for it the packet is logged only
             var st = Ms2.Net.Packets.StateSkill.Read(p.Reader(), game.Profile);
             if (st.Type != 6) return false;
             if (selfObject >= 0 && st.ActorId == selfObject)
