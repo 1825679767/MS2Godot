@@ -384,8 +384,8 @@ public class PhysXChainTests
         Assert.That(PhysXChainSim.AllowChain(isOtherPc: true, showPhysx: true), Is.True, "other PC when ShowPhysx is on");
     }
 
-    /// <summary>Show PhysX survives a relog: the optimizer block's showphysx (GameOption.Optimizer, the character's option
-    /// file) is saved and read back, default off. The client reads it when it builds an equip (CEquipModel::FUN_141201780,
+    /// <summary>Show PhysX survives a relog: the optimizer block's showphysx (GameOption.Optimizer, in
+    /// GameOption.xml) is saved and read back, default off. The client reads it when it builds an equip (CEquipModel::FUN_141201780,
     /// equipmodel.cpp:852-872, from CKfmModel::CreateEntity, kfmmodel.cpp:913-918); its graphic tab apply
     /// (gameoption.cpp:1290-1345) builds no equip again, so a change shows on the next equip a player is dressed in.</summary>
     [Test]
