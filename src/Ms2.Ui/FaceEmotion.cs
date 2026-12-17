@@ -29,9 +29,9 @@ public interface IFaceTexture
 /// model is on (<see cref="SetGroup"/>).
 /// The emotion's effect files (&lt;effect file&gt;, CH/Emotion/Eff_AirTaxi.xml for AirTaxi_A) play on the pc when it plays
 /// with nA set and go when the next one plays (<see cref="EffectHost"/>).
-/// STILL-OPEN: the equip hide
-/// of PC::vfunc_71 / vfunc_72 (pc.cpp:1951-1962, FUN_141659770); FUN_141679fa0 (the FA_Skin floats the optimizer reads);
-/// other pcs; the emo_ text keys of an npc's body.
+/// Remote PCs (RemotePc.TickFace / FaceTextKey) and NPCs (NpcLayer.StepNpcFaceKeys / Face.Tick) both run this class;
+/// PC::FUN_141659770 (pc.cpp:1884, called by PC::vfunc_71/vfunc_72) is empty in the client binary.
+/// STILL-OPEN: FUN_141679fa0 (internal FA_Skin optimizer float helper).
 /// </summary>
 public sealed class FaceEmotion
 {

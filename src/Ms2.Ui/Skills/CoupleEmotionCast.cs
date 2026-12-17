@@ -1,4 +1,5 @@
 using System.Numerics;
+using Ms2.Formats.World;
 using Ms2.Net.Packets;
 
 namespace Ms2.Ui.Skills;
@@ -105,6 +106,22 @@ public static class CoupleEmotionCast
 
     /// <summary>FUN_140b83fa0 @0x140b83fa0 (:1207): |a - b| &lt;= (float)max.</summary>
     public static bool WithinDistance(Vector3 a, Vector3 b, int max) => !((a - b).Length() > (float)max);
+
+    /// <summary>
+    /// StateCoupleEmotion FUN_140b84dc0 (@0x140b84dc0, statecoupleemotion.cpp:1298-1309):
+    /// returns true when the ground entity refuses couple emotion placement:
+    /// CubeType (0x15014205) == "Fluid" (FUN_1408a01e0 == 0x40), flat models MS2Breakable (0xd3b04f05),
+    /// MS2Liftable (0x032767dd), or MS2InteractObject (0x72f49865), or a WorldService::m_5e8 vibrate entity
+    /// (FUN_141bcafa0, <see cref="FieldVibrates.Registers"/>).
+    /// </summary>
+    public static bool EntityRefusesPlacement(FieldEntity e)
+    {
+        if (e == null) return false;
+        if (string.Equals(e.Get("CubeType"), "Fluid", System.StringComparison.Ordinal)) return true;
+        if (e.HasMixin("MS2Breakable") || e.HasMixin("MS2Liftable") || e.HasMixin("MS2InteractObject")) return true;
+        if (FieldVibrates.Registers(e)) return true;
+        return false;
+    }
 
     /// <summary>
     /// FUN_140b84dc0 @0x140b84dc0 (statecoupleemotion.cpp:1282-1310): the point raised by 5 (the exe raises the caller's

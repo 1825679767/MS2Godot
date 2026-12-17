@@ -103,17 +103,19 @@ public partial class HudScene
             return hit.Count != 0;
         }
 
-        /// <summary>RayCastFixedDirection down, unlimited: every field collider stands for an entity (kHit.m_hitEntity);
-        /// another controller is none. STILL-OPEN: the entity's own refusals (its 0x15014205 tag giving type 0x40, the
-        /// models 0xd3b04f05 / 0x032767dd / 0x72f49865, a model name WorldService registered, statecoupleemotion.cpp:1298-1309)
-        /// are not on our colliders, so none refuses.</summary>
+        /// <summary>RayCastFixedDirection down, unlimited (statecoupleemotion.cpp:1291-1309): every field collider stands for
+        /// an entity (kHit.m_hitEntity); another controller is none. Sets <paramref name="blocked"/> from the shape tag's
+        /// <see cref="ShapeTag.CoupleBlocked"/> (CubeType 0x40 Fluid, MS2Breakable/MS2Liftable/MS2InteractObject, or
+        /// WorldService::m_5e8 MS2Vibrate).</summary>
         public bool EntityBelow(System.Numerics.Vector3 point, out bool blocked)
         {
             blocked = false;
             using var hit = Down(point, MoveConfig.UnlimitedRay);
             if (hit.Count == 0) return false;
             var col = hit[PhysicsKeys.Collider].AsGodotObject();
-            return !(col is CharacterBody3D || col is Node n && n.HasMeta(MoveConfig.ControllerMeta));
+            if (col is CharacterBody3D || col is Node n && n.HasMeta(MoveConfig.ControllerMeta)) return false;
+            blocked = ColliderTags.Of(col, (int)hit[PhysicsKeys.Shape]).CoupleBlocked;
+            return true;
         }
     }
 }

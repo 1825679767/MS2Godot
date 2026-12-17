@@ -32,6 +32,8 @@ public sealed partial class FieldBuilder
     /// <summary>Meta on a collision shape whose entity has a MapAttribute (0xde5dd580): the ground material that
     /// PCBase::UpdateGroundMaterial reads from the entity in the controller's hit report.</summary>
     public static readonly StringName GroundMeta = "ms2_ground";
+    /// <summary>Meta on a non-FieldBody collision shape whose entity refuses couple emotion placement (statecoupleemotion.cpp:1298-1309).</summary>
+    public static readonly StringName CoupleBlockedMeta = "ms2_couple_blocked";
     public const int GeneratedBoxGroup = 9;
 
     readonly PackSet packs;
@@ -1451,7 +1453,8 @@ public sealed partial class FieldBuilder
                         // ecrPhysX::PropService keeps it as the entity's prop (:237-238) like any other, so a touched
                         // whitebox is the hit report's entity
                         var whitebox = BoxOf(new Vector3((float)d.X, (float)d.Y, (float)d.Z));
-                        bodies.Add(Chunk(e.Position, (int)e.Number("PropCollisionGroup")), whitebox, xf, new ShapeTag(e.Get("MapAttribute") ?? "", Cell: CellOf(e)));
+                        bodies.Add(Chunk(e.Position, (int)e.Number("PropCollisionGroup")), whitebox, xf,
+                            new ShapeTag(e.Get("MapAttribute") ?? "", Cell: CellOf(e), CoupleBlocked: Ms2.Ui.Skills.CoupleEmotionCast.EntityRefusesPlacement(e)));
                         npcGround.Add(whitebox, xf);
                         Whiteboxes++;
                     }
@@ -1584,7 +1587,7 @@ public sealed partial class FieldBuilder
                 bool fallReturn = e.HasMixin("MS2CubeProp") && e.Bool("IsFallReturn") && (group == 9 || group == 8);
                 var material = e.Get("MapAttribute");
                 string breakableId = IsBreakable(e) ? e.Raw?.Id?.ToLowerInvariant() : null;
-                var tag = new ShapeTag(material ?? "", ShapeTag.NoKind, fallReturn ? entityIndex : -1, breakableId, CellOf(e));
+                var tag = new ShapeTag(material ?? "", ShapeTag.NoKind, fallReturn ? entityIndex : -1, breakableId, CellOf(e), Ms2.Ui.Skills.CoupleEmotionCast.EntityRefusesPlacement(e));
                 // PropService::HandleSceneGraphAddedMessage (PropService.cpp:460-465, exe 0x142062560) returns before
                 // AddPhysXPropToPropData for an entity whose GeneratePhysX (0x38141815) is set, whatever its model: such an
                 // entity gets no NIF PhysX prop, and its only collision is the generated box below
@@ -1902,7 +1905,7 @@ public sealed partial class FieldBuilder
         var tc = new TriggerCollider { Group = group, Overlap = twoSided };
         tc.Body = bodies.Create(0, 0, group);
         var xf = ModelBuilder.ToGodot(e.Transform);
-        var tag = new ShapeTag(e.Get("MapAttribute") ?? "", Cell: CellOf(e));
+        var tag = new ShapeTag(e.Get("MapAttribute") ?? "", Cell: CellOf(e), CoupleBlocked: Ms2.Ui.Skills.CoupleEmotionCast.EntityRefusesPlacement(e));
         for (int i = 0; i < me.Collision.Count; i++)
         {
             bodies.Add(tc.Body, me.Collision[i], xf, tag);
