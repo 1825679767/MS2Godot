@@ -200,9 +200,9 @@ public class StampBoardTests
 
     /// <summary>OnLoadComplete (uistampeventdialog.cpp:108-111) plays the background clip m_eventBg at the event's title tag
     /// (ASMovieClip::vfunc_13 = GotoAndPlay, asmovieclip.cpp:111): a "halloween" event shows the halloween background.</summary>
-    [TestCaseSource(nameof(Sets))]
+    [Test]
     [GameData]
-    public void TheBackgroundPlaysTheEventsTag(string set)
+    public void TheBackgroundPlaysTheEventsTag()
     {
         var (packs, src) = SetData();
         var r = Make(x => x.Ev = Event() with { Tag = "halloween" });
