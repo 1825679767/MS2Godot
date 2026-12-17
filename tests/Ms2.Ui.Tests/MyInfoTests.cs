@@ -1925,6 +1925,32 @@ public partial class MyInfoTests
         Assert.That(me.ToPcInfo(0).Gems.Select(g => g.Uid), Is.EqualTo(new[] { 953L }), "the character window's record has them too");
     }
 
+    /// <summary>OnBadgeEquip (scenestategame.cpp:11006-11055) for the own PC: a mode 0 gem whose id has no data
+    /// (FUN_140523c40) stops before the gems; a known one raises the hub's vfunc_29 (the collect item group window refreshes on
+    /// it, @0x140be8ad0), and a mode 1 that took a gem off raises vfunc_30 with that gem.</summary>
+    [Test]
+    public void OwnGemPacketsRaiseTheItemHubsGemEventsAndSkipUnknownIds()
+    {
+        var me = Ms2.Ui.UiFixture.Character();
+        var on = new List<long>(); var off = new List<long>();
+        me.OwnGemPutOn += g => on.Add(g.Uid);
+        me.OwnGemTakenOff += g => off.Add(g.Uid);
+        EquipItem Gem(int id, long uid, byte type) => new() { Id = id, Uid = uid, GemType = type, IsBadge = true, Amount = 1, Rarity = 1 };
+        Func<int, bool> known = id => id != 70209999;
+
+        Assert.That(me.Apply(new BadgeEquipMessage(0, 1, Gem(70209999, 961, 5), 5, 0), known), Is.False, "an unknown id");
+        Assert.That(me.Gems.Any(g => g.Uid == 961), Is.False);
+        Assert.That(on, Is.Empty);
+        Assert.That(me.Apply(new BadgeEquipMessage(0, 1, Gem(70200001, 962, 5), 5, 0), known), Is.True);
+        Assert.That(on, Is.EqualTo(new[] { 962L }));
+        Assert.That(me.Apply(new BadgeEquipMessage(0, 7, Gem(70200001, 963, 4), 4, 0), known), Is.False, "another PC");
+        Assert.That(on, Is.EqualTo(new[] { 962L }));
+        Assert.That(me.Apply(new BadgeEquipMessage(1, 1, null, 4, 0)), Is.False, "type 4 is not worn");
+        Assert.That(off, Is.Empty);
+        Assert.That(me.Apply(new BadgeEquipMessage(1, 1, null, 5, 0)), Is.True);
+        Assert.That(off, Is.EqualTo(new[] { 962L }));
+    }
+
     [Test]
     [GameData]
     public void TheGemErrorsAreTheirSystemNotices()
