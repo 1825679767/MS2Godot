@@ -102,6 +102,22 @@ public struct ViewMouseGate
         if ((uint)buttonIdx <= 2u) pressedButtons &= (byte)~(1 << buttonIdx);
     }
 
+    /// <summary>Returns the currently held button bitmask and clears all held bits (optionally marking covered).</summary>
+    public byte ClearHeldButtons(bool markCovered = false)
+    {
+        byte held = pressedButtons;
+        pressedButtons = 0;
+        if (markCovered) coveredRetested = true;
+        return held;
+    }
+
+    /// <summary>Resets all gate state when leaving the scene tree.</summary>
+    public void Reset()
+    {
+        pressedButtons = 0;
+        coveredRetested = false;
+    }
+
     /// <summary>Records that another view above this one sent a covered move here.</summary>
     public void MarkCovered() => coveredRetested = true;
 

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.Json.Nodes;
 using Ms2.Avm2;
 using Ms2.Avm2.Flash;
 using Ms2.Formats.Pack;
@@ -11,10 +12,11 @@ using NUnit.Framework;
 namespace Ms2.Ui.Tests;
 
 /// <summary>
-/// Tests for <see cref="ViewMouseGate"/> and its wiring in <c>game/ui/As3View.cs</c> (GitHub issue #196:
-/// clicking near hidden HUD elements while NPC dialogue or another full-screen/modal window hides the HUD
-/// must never roll over hidden widgets or flash tooltips; hiding or suppressing a view must immediately roll
-/// out any open tooltip; mid-click hides must clear held button state without creating tooltips).
+/// Tests for <see cref="ViewMouseGate"/>, <see cref="Player.MouseButton(bool, int, bool)"/> covered releases,
+/// and their wiring in <c>game/ui/As3View.cs</c> (GitHub issue #196: clicking near hidden HUD elements while NPC
+/// dialogue or another full-screen/modal window hides the HUD must never roll over hidden widgets or flash tooltips;
+/// hiding, focus loss, leaving the tree, modal blocks, or scene suppression must roll out hover and release held
+/// buttons with <c>covered = true</c>; unhiding must sync cursor position so no ghost tooltip appears).
 /// </summary>
 [DataFixture]
 [NonParallelizable]
@@ -61,6 +63,41 @@ public class ViewMouseGateTests
         Assert.That(dir, Is.Not.Null, "repo root");
         return dir!.FullName;
     }
+
+    static Player MakeSyntheticButtonPlayer(out AsSprite widget, out AsTextField linkField)
+    {
+        var rt = new Runtime();
+        var layout = new JsonObject
+        {
+            ["movie"] = "t", ["stage"] = new JsonObject { ["width"] = 800, ["height"] = 600 },
+            ["symbols"] = new JsonObject(), ["root"] = new JsonObject { ["frames"] = 1 },
+        };
+        var p = new Player(rt, layout);
+        Runtime.Current = rt;
+        Assert.That(p.Start(), Is.True);
+
+        widget = (AsSprite)rt.GetClass("flash.display.Sprite").Construct();
+        widget.buttonMode = true;
+        var g = (AsGraphics)rt.GetProperty(widget, Name.Public("graphics"));
+        g.beginFill(0xFFFFFF, 1.0);
+        g.drawRect(0, 0, 100, 40);
+        g.endFill();
+        widget.x = 50;
+        widget.y = 50;
+        p.Stage.addChild(widget);
+
+        linkField = (AsTextField)rt.GetClass("flash.text.TextField").Construct();
+        linkField.x = 50;
+        linkField.y = 120;
+        linkField.width = 200;
+        linkField.height = 30;
+        linkField.htmlText = "<a href=\"event:itemLink\">ClickMe</a>";
+        p.Stage.addChild(linkField);
+        return p;
+    }
+
+    static AsPlainFunction CountListener(Runtime rt, Action<object> onCall) =>
+        new(rt, new NativeMethod("count", (_, a) => { onCall(a.Length > 0 ? a[0] : null); return Rt.Undef; }));
 
     [Test]
     public void HiddenOutOfClipAndOccludedClicksAreIgnoredUnlessPressedWhileVisible()
@@ -120,8 +157,239 @@ public class ViewMouseGateTests
         Assert.That(gate.TryBeginSuppressedRollOut(mouseActivated: true, dragging: true), Is.False);
         Assert.That(gate.TryBeginSuppressedRollOut(mouseActivated: true, dragging: false), Is.True);
         Assert.That(gate.TryBeginSuppressedRollOut(mouseActivated: true, dragging: false), Is.False);
-        // Forced rollout (NotificationVisibilityChanged) fires even if CoveredRetested was already set
+        // Forced rollout (NotificationVisibilityChanged / FocusOut) fires even if CoveredRetested was already set
         Assert.That(gate.TryBeginSuppressedRollOut(mouseActivated: true, dragging: false, force: true), Is.True);
+    }
+
+    /// <summary>
+    /// HIGH-1: A covered release (Option A: Player.MouseButton(..., covered: true)) at the exact coordinates of a
+    /// previously pressed widget sends mouseUp only to Stage and never fires mouseUp, click, rightClick, or LinkClick
+    /// on the hidden/occluded widget (DisplayObjContainer::GetTopMostMouseEntity, sfr_gfx_06d.cpp:298-308).
+    /// </summary>
+    [Test]
+    public void CoveredReleaseHitsOnlyStageAndNeverFiresWidgetMouseUpRightClickOrLinkClick()
+    {
+        var p = MakeSyntheticButtonPlayer(out var widget, out var linkField);
+        int widgetUp = 0, widgetClick = 0, widgetRightUp = 0, widgetRightClick = 0, stageUp = 0, stageRightUp = 0, linkClicks = 0;
+
+        widget.addEventListener("mouseUp", CountListener(p.RT, _ => widgetUp++));
+        widget.addEventListener("click", CountListener(p.RT, _ => widgetClick++));
+        widget.addEventListener("rightMouseUp", CountListener(p.RT, _ => widgetRightUp++));
+        widget.addEventListener("rightClick", CountListener(p.RT, _ => widgetRightClick++));
+        p.Stage.addEventListener("mouseUp", CountListener(p.RT, e => { if (e is AsMouseEvent me && ReferenceEquals(me.target, p.Stage)) stageUp++; }));
+        p.Stage.addEventListener("rightMouseUp", CountListener(p.RT, e => { if (e is AsMouseEvent me && ReferenceEquals(me.target, p.Stage)) stageRightUp++; }));
+        linkField.addEventListener("link", CountListener(p.RT, _ => linkClicks++));
+
+        // 1. Right-button press on visible widget, then covered release at the exact same coordinates
+        p.MouseMove(80, 70);
+        p.MouseButton(true, Player.RightButton);
+        p.MouseMove(80, 70, covered: true);
+        p.MouseButton(false, Player.RightButton, covered: true);
+
+        Assert.That(widgetUp, Is.EqualTo(0), "hidden/covered right release must not fire mouseUp on widget");
+        Assert.That(widgetClick, Is.EqualTo(0), "hidden/covered right release must not fire click on widget");
+        Assert.That(widgetRightUp, Is.EqualTo(0), "hidden/covered right release must not fire rightMouseUp on widget");
+        Assert.That(widgetRightClick, Is.EqualTo(0), "hidden/covered right release must not fire rightClick on widget");
+        Assert.That(stageRightUp, Is.EqualTo(1), "Stage must still receive rightMouseUp on covered release");
+
+        // 2. Left-button press on clickable text link, then covered release at the exact same coordinates
+        p.MouseMove(70, 130);
+        p.MouseButton(true, Player.LeftButton);
+        Assert.That(p.MouseDown, Is.True);
+        p.MouseMove(70, 130, covered: true);
+        p.MouseButton(false, Player.LeftButton, covered: true);
+
+        Assert.That(p.MouseDown, Is.False, "covered left release must clear MouseDown");
+        Assert.That(linkClicks, Is.EqualTo(0), "hidden/covered left release must not trigger TextEvent.LINK");
+        Assert.That(stageUp, Is.EqualTo(1), "Stage must receive mouseUp on covered left release");
+    }
+
+    /// <summary>
+    /// HIGH-3: Dedicated tests for each reset path (hide, window focus loss, LeaveTree, FieldMoveCover teleport,
+    /// PhotoMode, and modal Blocked) verifying held button bits and covered rollout state reset cleanly.
+    /// </summary>
+    [Test]
+    public void ResetPath_HideRollsOutAndIgnoresSubsequentUnpressedRelease()
+    {
+        var p = MakeSyntheticButtonPlayer(out var widget, out _);
+        int rollOvers = 0, rollOuts = 0;
+        widget.addEventListener("rollOver", CountListener(p.RT, _ => rollOvers++));
+        widget.addEventListener("rollOut", CountListener(p.RT, _ => rollOuts++));
+
+        var gate = new ViewMouseGate();
+        Assert.That(gate.OnMotion(shown: true, inClip: true, occluded: false), Is.EqualTo(MouseMotionAction.MoveNormal));
+        p.MouseMove(80, 70);
+        Assert.That(rollOvers, Is.EqualTo(1));
+
+        // Hide rolls out hover immediately
+        Assert.That(gate.TryBeginSuppressedRollOut(p.MouseActivated, p.Dragging, force: true), Is.True);
+        p.MouseRetest(covered: true);
+        Assert.That(rollOuts, Is.EqualTo(1));
+
+        // Unpressed release while hidden is ignored
+        Assert.That(gate.OnButton(Player.LeftButton, false, shown: false, inClip: true, occluded: false), Is.EqualTo(MouseButtonAction.Ignore));
+        Assert.That(rollOvers, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void ResetPath_FocusLossClearsHeldButtonsAndRollsOutHover()
+    {
+        var p = MakeSyntheticButtonPlayer(out var widget, out _);
+        int rollOuts = 0, widgetClicks = 0;
+        widget.addEventListener("rollOut", CountListener(p.RT, _ => rollOuts++));
+        widget.addEventListener("click", CountListener(p.RT, _ => widgetClicks++));
+
+        var gate = new ViewMouseGate();
+        gate.OnMotion(shown: true, inClip: true, occluded: false);
+        p.MouseMove(80, 70);
+        gate.OnButton(Player.LeftButton, true, shown: true, inClip: true, occluded: false);
+        p.MouseButton(true, Player.LeftButton);
+        Assert.That(gate.PressedButtons, Is.EqualTo(1));
+        Assert.That(p.MouseDown, Is.True);
+
+        // Window focus loss: roll out hover + ClearHeldButtons + covered release
+        Assert.That(gate.TryBeginSuppressedRollOut(p.MouseActivated, p.Dragging, force: true), Is.True);
+        p.MouseRetest(covered: true);
+        byte held = gate.ClearHeldButtons(markCovered: true);
+        Assert.That(held, Is.EqualTo(1));
+        Assert.That(gate.PressedButtons, Is.EqualTo(0));
+        p.MouseButton(false, Player.LeftButton, covered: true);
+
+        Assert.That(rollOuts, Is.EqualTo(1));
+        Assert.That(p.MouseDown, Is.False);
+        Assert.That(widgetClicks, Is.EqualTo(0));
+        // Later release while still hidden is ignored (no duplicate covered release)
+        Assert.That(gate.OnButton(Player.LeftButton, false, shown: false, inClip: true, occluded: false), Is.EqualTo(MouseButtonAction.Ignore));
+    }
+
+    [Test]
+    public void ResetPath_LeaveTreeReleasesHeldButtonsAndResetsGate()
+    {
+        var p = MakeSyntheticButtonPlayer(out _, out _);
+        var gate = new ViewMouseGate();
+        gate.OnButton(Player.LeftButton, true, shown: true, inClip: true, occluded: false);
+        gate.OnButton(Player.RightButton, true, shown: true, inClip: true, occluded: false);
+        p.MouseMove(80, 70);
+        p.MouseButton(true, Player.LeftButton);
+        p.MouseButton(true, Player.RightButton);
+
+        byte held = gate.ClearHeldButtons(markCovered: true);
+        Assert.That(held, Is.EqualTo((1 << Player.LeftButton) | (1 << Player.RightButton)));
+        for (int b = 0; b <= 2; b++)
+            if ((held & (1 << b)) != 0) p.MouseButton(false, b, covered: true);
+        gate.Reset();
+
+        Assert.That(gate.PressedButtons, Is.EqualTo(0));
+        Assert.That(gate.CoveredRetested, Is.False, "LeaveTree Reset clears coveredRetested for re-entry/reparenting");
+        Assert.That(p.MouseDown, Is.False);
+    }
+
+    [Test]
+    public void ResetPath_FieldMoveCoverTeleportClearsHeldPressWithoutTooltip()
+    {
+        var p = MakeSyntheticButtonPlayer(out var widget, out _);
+        int widgetClicks = 0;
+        widget.addEventListener("click", CountListener(p.RT, _ => widgetClicks++));
+
+        var gate = new ViewMouseGate();
+        gate.OnButton(Player.LeftButton, true, shown: true, inClip: true, occluded: false);
+        p.MouseMove(80, 70);
+        p.MouseButton(true, Player.LeftButton);
+
+        // FieldMoveCover.Raise -> fastSuppressed clears held press with covered release
+        FieldMoveCover.Raise();
+        try
+        {
+            Assert.That(FieldMoveCover.Up, Is.True);
+            byte held = gate.ClearHeldButtons(markCovered: true);
+            Assert.That(held, Is.EqualTo(1));
+            p.MouseButton(false, Player.LeftButton, covered: true);
+            Assert.That(p.MouseDown, Is.False);
+            Assert.That(widgetClicks, Is.EqualTo(0));
+        }
+        finally
+        {
+            FieldMoveCover.Lower();
+        }
+    }
+
+    [Test]
+    public void ResetPath_PhotoModeSuppressionClearsHeldPressAndHover()
+    {
+        var p = MakeSyntheticButtonPlayer(out var widget, out _);
+        int rollOuts = 0;
+        widget.addEventListener("rollOut", CountListener(p.RT, _ => rollOuts++));
+
+        var gate = new ViewMouseGate();
+        gate.OnMotion(shown: true, inClip: true, occluded: false);
+        p.MouseMove(80, 70);
+        gate.OnButton(Player.LeftButton, true, shown: true, inClip: true, occluded: false);
+        p.MouseButton(true, Player.LeftButton);
+
+        var prevPhoto = InputBlock.PhotoMode;
+        InputBlock.PhotoMode = static () => true;
+        try
+        {
+            Assert.That(InputBlock.PhotoModeActive, Is.True);
+            Assert.That(gate.TryBeginSuppressedRollOut(p.MouseActivated, p.Dragging), Is.True);
+            p.MouseRetest(covered: true);
+            byte held = gate.ClearHeldButtons(markCovered: true);
+            Assert.That(held, Is.EqualTo(1));
+            p.MouseButton(false, Player.LeftButton, covered: true);
+            Assert.That(rollOuts, Is.EqualTo(1));
+            Assert.That(p.MouseDown, Is.False);
+        }
+        finally
+        {
+            InputBlock.PhotoMode = prevPhoto;
+        }
+    }
+
+    [Test]
+    public void ResetPath_ModalBlockedDeliversCoveredReleaseForHeldButton()
+    {
+        var p = MakeSyntheticButtonPlayer(out var widget, out _);
+        int widgetClicks = 0;
+        widget.addEventListener("click", CountListener(p.RT, _ => widgetClicks++));
+
+        var gate = new ViewMouseGate();
+        gate.OnButton(Player.LeftButton, true, shown: true, inClip: true, occluded: false);
+        p.MouseMove(80, 70);
+        p.MouseButton(true, Player.LeftButton);
+
+        // Modal dialog sets Blocked() == true before mouse release arrives in _UnhandledInput
+        var action = gate.OnButton(Player.LeftButton, false, shown: false, inClip: false, occluded: true);
+        Assert.That(action, Is.EqualTo(MouseButtonAction.DeliverCoveredRelease));
+        p.MouseMove(80, 70, covered: true);
+        p.MouseButton(false, Player.LeftButton, covered: true);
+        Assert.That(p.MouseDown, Is.False);
+        Assert.That(widgetClicks, Is.EqualTo(0));
+    }
+
+    /// <summary>
+    /// HIGH-2: Syncing Player.MouseX/MouseY before un-covering MouseRetest(false) prevents a ghost rollOver at stale
+    /// pre-hide coordinates when the cursor moved away while hidden.
+    /// </summary>
+    [Test]
+    public void UnhideAfterCursorMovedAwaySyncsMousePositionAndPreventsGhostHover()
+    {
+        var p = MakeSyntheticButtonPlayer(out var widget, out _);
+        int rollOvers = 0, rollOuts = 0;
+        widget.addEventListener("rollOver", CountListener(p.RT, _ => rollOvers++));
+        widget.addEventListener("rollOut", CountListener(p.RT, _ => rollOuts++));
+
+        p.MouseMove(80, 70);
+        Assert.That(rollOvers, Is.EqualTo(1));
+
+        // Hide rolls out hover; MouseX/Y remain at (80, 70)
+        p.MouseRetest(covered: true);
+        Assert.That(rollOuts, Is.EqualTo(1));
+
+        // Cursor moved to empty space (500, 400) while hidden; SampleMouseOver syncs MouseX/Y before un-covering
+        p.MouseX = 500;
+        p.MouseY = 400;
+        p.MouseRetest(covered: false);
+        Assert.That(rollOvers, Is.EqualTo(1), "syncing MouseX/Y before un-covering must prevent ghost rollOver at stale coordinates");
     }
 
     [Test]
@@ -141,6 +409,8 @@ public class ViewMouseGateTests
                 gate.AllowsWheel(false, true, false);
                 gate.TryBeginSuppressedRollOut(true, false);
                 gate.ClearButton(0);
+                gate.ClearHeldButtons(markCovered: true);
+                gate.Reset();
             }
         }
 
@@ -158,7 +428,7 @@ public class ViewMouseGateTests
     }
 
     [Test]
-    public void As3ViewWiresHiddenReleaseGateAndImmediateRollOut()
+    public void As3ViewWiresHiddenReleaseGateResetPathsStaleSyncAndCachedLayerOcclusion()
     {
         string as3View = File.ReadAllText(Path.Combine(RepoRoot(), "game", "ui", "As3View.cs"));
         Assert.That(as3View, Does.Contain("Ms2.Ui.ViewMouseGate mouseGate;"));
@@ -166,7 +436,16 @@ public class ViewMouseGateTests
         Assert.That(as3View, Does.Contain("mouseGate.OnButton("));
         Assert.That(as3View, Does.Contain("mouseGate.AllowsWheel("));
         Assert.That(as3View, Does.Contain("mouseGate.TryBeginSuppressedRollOut("));
-        Assert.That(as3View, Does.Contain("CoveredAt(vp,"));
+        Assert.That(as3View, Does.Contain("Player.MouseButton(false, btnIdx, covered: true);"));
+        Assert.That(as3View, Does.Contain("if (!covered && wasCovered) { Player.MouseX = p.X; Player.MouseY = p.Y; }"));
+        Assert.That(as3View, Does.Contain("ReleaseHeldButtonsCovered();"));
+        Assert.That(as3View, Does.Contain("ReleaseIfHeldCovered("));
+        Assert.That(as3View, Does.Contain("windowUnfocused = true;"));
+        Assert.That(as3View, Does.Contain("mouseGate.Reset();"));
+        Assert.That(as3View, Does.Contain("CanvasLayer canvasLayer;"));
+        Assert.That(as3View, Does.Contain("CachedCanvasLayer("));
+        Assert.That(as3View, Does.Contain("CoveredAt(vp, mm.Position, higherLayerOnly: true)"));
+        Assert.That(as3View, Does.Contain("CoveredAt(vp, mb.Position, higherLayerOnly: true)"));
         Assert.That(as3View, Does.Contain("NotificationVisibilityChanged && !ViewShown()"));
         Assert.That(as3View, Does.Contain("Player.MouseRetest(covered: true);"));
     }
@@ -209,11 +488,60 @@ public class ViewMouseGateTests
         return null;
     }
 
+    static void VerifyRealHudMovieHiddenRoute(UiHost host, TooltipSpy spy, AsDisplayObject searchRoot, string label)
+    {
+        var pt = FindHoverTooltipPoint(host, spy, searchRoot);
+        Assert.That(pt, Is.Not.Null, $"found a {label} point that opens a tooltip while visible");
+        var (qx, qy) = pt!.Value;
+        var player = host.Player;
+        var gate = new ViewMouseGate();
+
+        // 1. Hover while visible -> tooltip opens; hide -> TryBeginSuppressedRollOut closes it immediately
+        Assert.That(gate.OnMotion(shown: true, inClip: true, occluded: false), Is.EqualTo(MouseMotionAction.MoveNormal));
+        player.MouseMove(qx, qy);
+        player.Tick();
+        Assert.That(spy.Open.Count, Is.GreaterThan(0), $"{label}: baseline hover opens tooltip");
+
+        Assert.That(gate.TryBeginSuppressedRollOut(player.MouseActivated, player.Dragging, force: true), Is.True);
+        player.MouseRetest(covered: true);
+        player.Tick();
+        Assert.That(spy.Open, Is.Empty, $"{label}: hiding view rolls out open tooltip immediately");
+
+        // 2. Click (move, press, release) while hidden: 0 createTooltip calls
+        int createsBefore = spy.Creates;
+        Assert.That(gate.OnMotion(shown: false, inClip: true, occluded: false), Is.EqualTo(MouseMotionAction.Ignore));
+        Assert.That(gate.OnButton(0, pressed: true, shown: false, inClip: true, occluded: false), Is.EqualTo(MouseButtonAction.Ignore));
+        Assert.That(gate.OnButton(0, pressed: false, shown: false, inClip: true, occluded: false), Is.EqualTo(MouseButtonAction.Ignore));
+        player.Tick();
+        Assert.That(spy.Creates, Is.EqualTo(createsBefore), $"{label}: hidden click must not create any tooltip");
+
+        // 3. Mid-click hide: press while visible, hide mid-hold, release over widget with covered=true
+        Assert.That(gate.OnButton(0, pressed: true, shown: true, inClip: true, occluded: false), Is.EqualTo(MouseButtonAction.DeliverNormal));
+        player.MouseMove(1, 1);
+        player.MouseButton(true, Player.LeftButton);
+        Assert.That(player.MouseDown, Is.True);
+
+        var relAction = gate.OnButton(0, pressed: false, shown: false, inClip: true, occluded: false);
+        Assert.That(relAction, Is.EqualTo(MouseButtonAction.DeliverCoveredRelease));
+        player.MouseMove(qx, qy, covered: true);
+        player.MouseButton(false, Player.LeftButton, covered: true);
+        player.Tick();
+        Assert.That(player.MouseDown, Is.False, $"{label}: mid-click hide release clears MouseDown");
+        Assert.That(spy.Creates, Is.EqualTo(createsBefore), $"{label}: mid-click hide covered release must not create any tooltip");
+
+        // 4. Stale MouseX/Y unhide: sync to away point (1, 1) before MouseRetest(false) -> 0 ghost tooltips
+        player.MouseX = 1;
+        player.MouseY = 1;
+        player.MouseRetest(covered: false);
+        player.Tick();
+        Assert.That(spy.Creates, Is.EqualTo(createsBefore), $"{label}: unhide after cursor moved away must not create ghost tooltip");
+    }
+
     /// <summary>
     /// Runs the <see cref="ViewMouseGate"/> + <see cref="Player"/> input route against the real
-    /// <c>uimainplayerinfo</c> (skill quick slots) and <c>uiexpbar</c> movies on both KMS and GMS2 data:
-    /// verifies baseline tooltip creation when visible, immediate tooltip rollout on hide, zero tooltip flashes
-    /// on press+release clicks while hidden, and clean release with zero tooltip flashes on mid-click hide.
+    /// <c>uimainplayerinfo</c> (skill quick slots) and <c>uiexpbar</c> (exp bar) movies on both KMS and GMS2 data:
+    /// verifies baseline tooltip creation when visible, immediate tooltip rollout on hide, zero tooltip flashes on
+    /// press+release clicks while hidden, clean covered release on mid-click hide, and no ghost tooltip on unhide.
     /// </summary>
     [Test, GameData]
     public void RealHudQuickSlotAndExpBarNeverFlashTooltipsWhenHidden()
@@ -227,6 +555,8 @@ public class ViewMouseGateTests
             var model = new UiModel(GameTables.Shared(packs, "en")) { FeatureEnabledByName = f => LobbyFeatures.IsEnabled(packs, f) };
             UiFixture.Apply(model);
             model.ServerKeys = UiFixture.NewCharacterKeyTable();
+
+            // 1. uimainplayerinfo (skill quick slots)
             var info = new MainPlayerInfoController
             {
                 TooltipPlayer = () => new Skills.SkillTooltipPlayer { Level = 10 },
@@ -237,49 +567,22 @@ public class ViewMouseGateTests
             var host = new UiHost(player, info, model);
             Assert.That(host.Load(), Is.True, "MainPlayerInfo loaded");
             for (int i = 0; i < 5; i++) player.Tick();
-
             var slotRoot = info.Host.Child("m_slot") as AsDisplayObject;
             Assert.That(slotRoot, Is.Not.Null, "m_slot exists");
-            var pt = FindHoverTooltipPoint(host, spy, slotRoot!);
-            Assert.That(pt, Is.Not.Null, "found a quick slot point that opens a tooltip while visible");
-            var (qx, qy) = pt!.Value;
-
-            var gate = new ViewMouseGate();
-
-            // 1. Hover while visible -> tooltip opens; then hide -> TryBeginSuppressedRollOut closes it immediately
-            Assert.That(gate.OnMotion(shown: true, inClip: true, occluded: false), Is.EqualTo(MouseMotionAction.MoveNormal));
-            player.MouseMove(qx, qy);
-            player.Tick();
-            Assert.That(spy.Open.Count, Is.GreaterThan(0), "baseline hover opens quick-slot tooltip");
-
-            Assert.That(gate.TryBeginSuppressedRollOut(player.MouseActivated, player.Dragging, force: true), Is.True);
-            player.MouseRetest(covered: true);
-            player.Tick();
-            Assert.That(spy.Open, Is.Empty, "hiding view rolls out open quick-slot tooltip immediately");
-
-            // 2. Click (move, press, release) while hidden (NPC talk / cutscene): 0 createTooltip calls
-            int createsBefore = spy.Creates;
-            Assert.That(gate.OnMotion(shown: false, inClip: true, occluded: false), Is.EqualTo(MouseMotionAction.Ignore));
-            Assert.That(gate.OnButton(0, pressed: true, shown: false, inClip: true, occluded: false), Is.EqualTo(MouseButtonAction.Ignore));
-            Assert.That(gate.OnButton(0, pressed: false, shown: false, inClip: true, occluded: false), Is.EqualTo(MouseButtonAction.Ignore));
-            player.Tick();
-            Assert.That(spy.Creates, Is.EqualTo(createsBefore), "hidden click must not create any tooltip");
-
-            // 3. Mid-click hide: press while visible away from slot, hide mid-hold, release over quick slot
-            Assert.That(gate.OnButton(0, pressed: true, shown: true, inClip: true, occluded: false), Is.EqualTo(MouseButtonAction.DeliverNormal));
-            player.MouseMove(1, 1);
-            player.MouseButton(true, Player.LeftButton);
-            Assert.That(player.MouseDown, Is.True);
-
-            var relAction = gate.OnButton(0, pressed: false, shown: false, inClip: true, occluded: false);
-            Assert.That(relAction, Is.EqualTo(MouseButtonAction.DeliverCoveredRelease));
-            player.MouseMove(qx, qy, covered: true);
-            player.MouseButton(false, Player.LeftButton);
-            player.Tick();
-            Assert.That(player.MouseDown, Is.False, "mid-click hide release clears MouseDown");
-            Assert.That(spy.Creates, Is.EqualTo(createsBefore), "mid-click hide covered release must not create any tooltip");
-
+            VerifyRealHudMovieHiddenRoute(host, spy, slotRoot!, "quick_slot");
             host.Unload();
+
+            // 2. uiexpbar (exp bar)
+            var exp = new ExpBarController { ShowPoint = true };
+            var (_, expPlayer) = movies.Open(exp.Movie, r => r.Budget = 20_000_000, exp.Libraries);
+            expPlayer.StageW = 1280;
+            expPlayer.StageH = 720;
+            var expHost = new UiHost(expPlayer, exp, model);
+            Assert.That(expHost.Load(), Is.True, "ExpBar loaded");
+            exp.Layout(1280, 720);
+            for (int i = 0; i < 5; i++) expPlayer.Tick();
+            VerifyRealHudMovieHiddenRoute(expHost, spy, (AsDisplayObject)expHost.Entity, "exp_bar");
+            expHost.Unload();
         }
         finally
         {

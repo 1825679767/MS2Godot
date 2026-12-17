@@ -64,7 +64,7 @@ public class WiringGuardTests
         Assert.That(s, Does.Contain("if (frame != mouseFrame || vp != mouseViewport) { mousePosition = vp.GetMousePosition();"),
             "the position is asked again only in a new process frame or for another viewport");
         int sample = s.IndexOf("void SampleMouseOver()", StringComparison.Ordinal);
-        int next = s.IndexOf("bool Covered(", sample, StringComparison.Ordinal);
+        int next = s.IndexOf("bool CoveredAt(", sample, StringComparison.Ordinal);
         Assert.That(sample, Is.GreaterThan(-1));
         Assert.That(next, Is.GreaterThan(sample));
         string body = s.Substring(sample, next - sample);
@@ -127,15 +127,17 @@ public class WiringGuardTests
         Assert.That(s, Does.Not.Contain("Player.Wheel(-3)"), "UI wheel notch must be ±1, not -3");
         int wheelBranch = s.IndexOf("mb.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown", StringComparison.Ordinal);
         Assert.That(wheelBranch, Is.GreaterThan(0), "wheel branch handles WheelUp/WheelDown together");
-        int guard = s.IndexOf("if (!over)", wheelBranch, StringComparison.Ordinal);
-        Assert.That(guard, Is.GreaterThan(wheelBranch), "wheel branch must check !over");
+        int allows = s.IndexOf("if (!mouseGate.AllowsWheel(shown, inClip, occluded)) return;", wheelBranch, StringComparison.Ordinal);
+        Assert.That(allows, Is.GreaterThan(wheelBranch), "wheel branch gates on visibility, clip rect, and occlusion");
+        int guard = s.IndexOf("if (!overWheel)", allows, StringComparison.Ordinal);
+        Assert.That(guard, Is.GreaterThan(allows), "wheel branch must check !overWheel");
         int stageWheel = s.IndexOf("Player.WheelStage(", guard, StringComparison.Ordinal);
         Assert.That(stageWheel, Is.GreaterThan(guard), "outside wheel forwards stage-only wheel to stage listeners (PopupMenu, ServerListDialog)");
         int nonConsumeReturn = s.IndexOf("return;", stageWheel, StringComparison.Ordinal);
         int dispatch = s.IndexOf("Player.Wheel(", wheelBranch, StringComparison.Ordinal);
-        Assert.That(s.Substring(guard, nonConsumeReturn - guard), Does.Contain("mb.Pressed && IsVisibleInTree() && Player.Stage.hasEventListener(\"mouseWheel\")"),
+        Assert.That(s.Substring(guard, nonConsumeReturn - guard), Does.Contain("mb.Pressed && Player.Stage.hasEventListener(\"mouseWheel\")"),
             "stage wheel forwarding is gated on visible view with a stage mouseWheel listener");
-        Assert.That(dispatch, Is.GreaterThan(nonConsumeReturn), "Player.Wheel must run only when over, after the !over return");
+        Assert.That(dispatch, Is.GreaterThan(nonConsumeReturn), "Player.Wheel must run only when over, after the !overWheel return");
     }
 
     [Test]
@@ -151,18 +153,19 @@ public class WiringGuardTests
         Assert.That(motion, Is.GreaterThan(unhandled));
         Assert.That(button, Is.GreaterThan(motion));
         string block = s.Substring(motion, button - motion);
-        int visGuard = block.IndexOf("if (!IsVisibleInTree()) { hitResult = false; hitMarks = -1; return; }", StringComparison.Ordinal);
+        int visGuard = block.IndexOf("if (!shown) { hitResult = false; hitMarks = -1; return; }", StringComparison.Ordinal);
         int cachedHit = block.IndexOf("bool over = CachedHitShapes(p);", StringComparison.Ordinal);
         Assert.That(visGuard, Is.GreaterThan(-1), "hidden As3Views must not hit-test or occlude visible dialogs below");
+        Assert.That(block.Substring(0, visGuard), Does.Contain("bool shown = ViewShown();"), "visibility guard uses ViewShown()");
         Assert.That(cachedHit, Is.GreaterThan(visGuard), "visibility guard must run before CachedHitShapes(p)");
         Assert.That(block, Does.Contain("if (over) CoverBelow(mm);"), "CoverBelow uses immediate hit result");
         Assert.That(block, Does.Contain("if (!over) return;"), "input-handled gate uses immediate hit result");
         Assert.That(block, Does.Not.Contain("if (MouseOverUi)"), "motion occlusion must not depend on the 50 ms-stale MouseOverUi");
         Assert.That(block, Does.Not.Contain("if (!MouseOverUi)"), "motion handled gate must not depend on the 50 ms-stale MouseOverUi");
         Assert.That(s, Does.Contain("if (now - lastMouseTest <= 50) return;"), "50 ms cadence stays for MouseOverUi / AnyMouseOverUi");
-        Assert.That(s, Does.Contain("what == NotificationVisibilityChanged && !IsVisibleInTree()"), "hiding a view clears MouseOverUi and hitResult immediately");
-        Assert.That(s, Does.Contain("if (!IsInsideTree() || !IsVisibleInTree() || !InClip(viewport)) { hitResult = false; hitMarks = -1; return false; }"), "HitsShapesAt clears cached hitResult when hidden or outside ClipRect");
-        Assert.That(s, Does.Contain("v.CachedHitShapes(v.StagePoint(mp))"), "Covered refreshes the cached shape test rather than reading a 50 ms-stale hitResult");
+        Assert.That(s, Does.Contain("what == NotificationVisibilityChanged && !ViewShown()"), "hiding a view clears MouseOverUi and hitResult immediately");
+        Assert.That(s, Does.Contain("if (!ViewShown() || !InClip(viewport)) { hitResult = false; hitMarks = -1; return false; }"), "HitsShapesAt clears cached hitResult when hidden or outside ClipRect");
+        Assert.That(s, Does.Contain("v.CachedHitShapes(v.StagePoint(mp))"), "CoveredAt refreshes the cached shape test rather than reading a 50 ms-stale hitResult");
     }
 
     [Test]

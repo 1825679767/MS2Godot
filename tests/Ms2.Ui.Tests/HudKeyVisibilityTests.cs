@@ -63,7 +63,8 @@ public class HudKeyVisibilityTests
         string as3View = File.ReadAllText(Path.Combine(root, "game", "ui", "As3View.cs"));
         string viewShownFn = MethodBody(as3View, "bool ViewShown()");
         Assert.That(viewShownFn, Does.Contain("IsVisibleInTree()"));
-        Assert.That(viewShownFn, Does.Contain("GetCanvasLayerNode() is not { Visible: false }"));
+        Assert.That(viewShownFn, Does.Contain("canvasLayer.Visible"));
+        Assert.That(as3View, Does.Contain("canvasLayer = GetCanvasLayerNode();"));
         string unhandled = MethodBody(as3View, "public override void _UnhandledInput(InputEvent ev)");
         int mouseCase = unhandled.IndexOf("case InputEventMouseButton mb:", StringComparison.Ordinal);
         int keyCase = unhandled.IndexOf("case InputEventKey k:", StringComparison.Ordinal);

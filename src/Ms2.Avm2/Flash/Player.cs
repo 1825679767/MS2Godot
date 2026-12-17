@@ -2134,11 +2134,11 @@ namespace Ms2.Avm2.Flash
         /// Extensions.enabled), so GenerateMouseEvents checks 16 buttons, not 1 (checkCount, :7032). main.gfx's stage listeners turn the right button's events into the right* events
         /// (<see cref="ListenForRightButton"/>).
         /// </summary>
-        public void MouseButton(bool down, int button = LeftButton)
+        public void MouseButton(bool down, int button = LeftButton, bool covered = false)
         {
             if ((uint)button >= (uint)pressedBy.Length) return;
             if (button == LeftButton) MouseDown = down;
-            var t = MouseTarget(MouseX, MouseY);
+            var t = covered ? null : MouseTarget(MouseX, MouseY);
             if (button == LeftButton) EditorMouse(t, down);
             if (down)
             {
@@ -2164,8 +2164,10 @@ namespace Ms2.Avm2.Flash
                 var top = t ?? (AsInteractiveObject)Stage;
                 MouseEv(top, "mouseUp", button: button);
                 // the drag block (sfr_as3_17.cpp:7038-7069): with the left button held, a release whose top-most entity is
-                // not the active one (the mouse's last entity) clears IsMouseInsideEntityLast for this release
-                bool inside = mouseInsideEntityLast;
+                // not the active one (the mouse's last entity) clears IsMouseInsideEntityLast for this release; a covered
+                // release (DisplayObjContainer::GetTopMostMouseEntity returning TopMost_FoundNothing, sfr_gfx_06d.cpp:298-308)
+                // hits only Stage and never fires click/rightClick/LinkClick on hidden or occluded widgets.
+                bool inside = !covered && mouseInsideEntityLast;
                 if (pressedBy[LeftButton] != null && t != over) inside = false;
                 if (pressed != null && inside)      // the button was down (GetPrevButtonsState() & buttonMask)
                 {

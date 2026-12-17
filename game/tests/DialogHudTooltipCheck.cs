@@ -441,6 +441,140 @@ public partial class DialogHudTooltipDriver : Node
             else Pass("mid-click-hide: release cleared MouseDown cleanly with 0 tooltip flashes");
         }
 
+        // 7. Stale MouseX/Y on unhide: hover quick slot -> EnterTalk -> move cursor away while hidden -> LeaveTalk
+        // Wait >50 ms (8 frames) without moving the mouse: SampleMouseOver must sync MouseX/Y from the current cursor
+        // position so no ghost tooltip pops up at the stale quick-slot coordinates.
+        {
+            var qsProbe = probes[0];
+            await ClearHover();
+            Input.WarpMouse(qsProbe.Point);
+            SendMove(qsProbe.Point);
+            bool opened = await Until(() => OpenTooltipCount() > 0, 25);
+            if (!opened) Fail("stale-unhide: baseline quick slot tooltip did not open");
+            else
+            {
+                MovieLayerHost.Layers.EnterTalk();
+                await Frames(2);
+                int afterHide = OpenTooltipCount();
+                var away = new Vector2(640, 300);
+                Input.WarpMouse(away);
+                SendMove(away);
+                await Frames(2);
+                MovieLayerHost.Layers.LeaveTalk();
+                int ghostFrames = 0;
+                for (int f = 0; f < 10; f++)
+                {
+                    await Frames(1);
+                    if (OpenTooltipCount() > 0) ghostFrames++;
+                }
+                if (afterHide > 0) Fail($"stale-unhide: tooltip stayed open ({afterHide}) on EnterTalk");
+                else if (ghostFrames > 0) Fail($"stale-unhide: ghost tooltip appeared on {ghostFrames} frame(s) after LeaveTalk at stale coordinates");
+                else Pass("stale-unhide: 0 ghost tooltips after LeaveTalk when cursor moved away while hidden");
+            }
+        }
+
+        // 8. Reset paths: window focus loss (rolls out hover + releases held button) and mid-click FieldMoveCover.Raise
+        {
+            var qsProbe = probes[0];
+            await ClearHover();
+            Input.WarpMouse(qsProbe.Point);
+            SendMove(qsProbe.Point);
+            bool opened = await Until(() => OpenTooltipCount() > 0, 25);
+            SendButton(qsProbe.Point, MouseButton.Left, true);
+            await Frames(1);
+            bool downBeforeFocusOut = qsProbe.Movie.Player.MouseDown;
+            qsProbe.Movie.View.Notification((int)Node.NotificationApplicationFocusOut);
+            await Frames(5);
+            int tipsAfterFocusOut = OpenTooltipCount();
+            bool downAfterFocusOut = qsProbe.Movie.Player.MouseDown;
+            qsProbe.Movie.View.Notification((int)Node.NotificationApplicationFocusIn);
+            await Frames(1);
+            if (!opened) Fail("focus-loss: baseline quick slot tooltip did not open");
+            else if (!downBeforeFocusOut) Fail("focus-loss: press did not set MouseDown");
+            else if (tipsAfterFocusOut > 0 || downAfterFocusOut)
+                Fail($"focus-loss: lingering state after FocusOut (tooltips={tipsAfterFocusOut}, mouseDown={downAfterFocusOut})");
+            else Pass("focus-loss: FocusOut rolled out tooltip and cleared MouseDown");
+        }
+        {
+            var qsProbe = probes[0];
+            var bfProbe = probes[1];
+            await ClearHover();
+            Input.WarpMouse(bfProbe.Point);
+            SendMove(bfProbe.Point);
+            await Frames(2);
+            SendButton(bfProbe.Point, MouseButton.Left, true);
+            await Frames(1);
+            bool downBeforeCover = bfProbe.Movie.Player.MouseDown;
+            FieldMoveCover.Raise();
+            await Frames(3);
+            bool downUnderCover = bfProbe.Movie.Player.MouseDown;
+            int tipsUnderCover = OpenTooltipCount();
+            monitoredFrameIdx = 0;
+            monitoredTooltipFrames = 0;
+            monitoredPeakOpen = 0;
+            monitoredFirstFrame = -1;
+            monitoredLastFrame = -1;
+            monitorTooltips = true;
+            SendButton(qsProbe.Point, MouseButton.Left, false);
+            await Frames(10);
+            monitorTooltips = false;
+            FieldMoveCover.Lower();
+            await Frames(5);
+            if (!downBeforeCover) Fail("mid-click-loading: HUD view did not register press");
+            else if (downUnderCover || tipsUnderCover > 0)
+                Fail($"mid-click-loading: held state not cleared under FieldMoveCover (mouseDown={downUnderCover}, tooltips={tipsUnderCover})");
+            else if (monitoredTooltipFrames > 0)
+                Fail($"mid-click-loading: release under FieldMoveCover flashed tooltip on {monitoredTooltipFrames} frame(s)");
+            else Pass("mid-click-loading: FieldMoveCover.Raise cleared held press and tooltip cleanly");
+        }
+
+        // 9. Post-close regression: after all modals/overlays close, uncovered HUD tooltips and clicks still work cleanly
+        {
+            var qsProbe = probes[0];
+            await ClearHover();
+            Input.WarpMouse(qsProbe.Point);
+            SendMove(qsProbe.Point);
+            bool reopened = await Until(() => OpenTooltipCount() > 0, 25);
+            SendButton(qsProbe.Point, MouseButton.Left, true);
+            await Frames(1);
+            bool downPostClose = qsProbe.Movie.Player.MouseDown;
+            SendButton(qsProbe.Point, MouseButton.Left, false);
+            await Frames(1);
+            bool upPostClose = !qsProbe.Movie.Player.MouseDown;
+            await ClearHover();
+            bool closedPostClose = OpenTooltipCount() == 0;
+            if (!reopened || !downPostClose || !upPostClose || !closedPostClose)
+                Fail($"post-close: uncovered HUD interaction broken (reopened={reopened}, down={downPostClose}, up={upPostClose}, closed={closedPostClose})");
+            else Pass("post-close: uncovered HUD tooltip hover and click work cleanly after all windows close");
+        }
+
+        // 10. Per-mouse-move cost over open 3D viewport with visible HUD views (MED-1 measurement)
+        {
+            await ClearHover();
+            await Frames(2);
+            const int MoveCount = 500;
+            bool prevAccum = Input.UseAccumulatedInput;
+            Input.UseAccumulatedInput = false;
+            try
+            {
+                double mouseMs0 = As3View.MouseMs;
+                long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+                for (int i = 0; i < MoveCount; i++)
+                {
+                    var pt = new Vector2(520 + (i % 200), 220 + ((i / 200) * 40));
+                    SendMove(pt);
+                    Input.FlushBufferedEvents();
+                }
+                double wallMs = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
+                double viewMs = As3View.MouseMs - mouseMs0;
+                GD.Print($"dialog hud tooltip: move-perf {MoveCount} moves: wall={wallMs:F2} ms ({wallMs / MoveCount:F4} ms/move), As3View.MouseMs={viewMs:F2} ms ({viewMs / MoveCount:F4} ms/move)");
+            }
+            finally
+            {
+                Input.UseAccumulatedInput = prevAccum;
+            }
+        }
+
         Finish();
     }
 
