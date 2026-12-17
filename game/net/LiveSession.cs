@@ -3453,9 +3453,11 @@ public partial class LiveSession : Node
         var found = GetTree().Root.FindChild("Player", true, false) as Player;
         if (found == null || found.IsQueuedForDeletion()) return;
         bindPending = false;
+        bool again = found == player && player.Live;   // a repeat of the own FieldAddUser on the same field
+        if (again) SyncDeadFlag();   // its health first: the placement below must not run on the old body's flag
         PlaceAtAddUser(found);
         CubeCraft.ModelAttached();   // PC::vfunc_12 (pc.cpp:844-852): a craft that waited for the model is made
-        if (found == player && player.Live) return;   // a repeat of the own FieldAddUser on the same field
+        if (again) { player.EnterAddedAgain(); return; }
         BindPlayer(found);
         RefreshHomemadeCubeSounds();   // CHomemadeCubeObject::vfunc_4 once MyPC exists on the field
         ReplayOwnSetEffects();   // the new body: the set's effects, ground and name go on it
@@ -3538,8 +3540,6 @@ public partial class LiveSession : Node
         player.SetBattleStance(SelfInBattle);
         player.ServerTick = () => game?.Session.ServerTick ?? 0;
         player.CameraModeType = () => triggerField != null && IsInstanceValid(triggerField) ? triggerField.CameraModeId : 2;
-        SyncDeadFlag();   // an own FieldAddUser with no health: the flag (scenestategame.cpp:11185)
-        player.EnterAddedDead();   // and the load's queued fall past it (pcbase.cpp:922, :3557-3567)
         player.InteractAnimEnded += () => { reactState?.SequenceEnded(); InteractObjects?.EndOwnResult(); };   // StateInteraction::EndOfSequence (0x8b / 0x8c)
         player.StateSyncOut += records => SendSync(records, false);
         player.RideSyncOut += records => SendSync(records, true);   // StateRideeController::vfunc_0 (state.cpp:537-562)
@@ -3584,6 +3584,10 @@ public partial class LiveSession : Node
             if (LogPackets) GD.Print($"live: State sent, mode {mode} arg {arg}");
         };
         player.BodyShownSet = OwnBodyShown;
+        // an own FieldAddUser with no health: the flag (scenestategame.cpp:11185), then the load's queued fall past it
+        // (pcbase.cpp:922, :3557-3567), once the state hooks above see the state change
+        SyncDeadFlag();
+        player.EnterAddedDead();
         PrefetchOwnCasts(triggerFieldOf(this));   // the book listed before the body was built
         OwnPlayerBound?.Invoke();
     }

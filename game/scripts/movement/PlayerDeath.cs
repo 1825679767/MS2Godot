@@ -41,6 +41,19 @@ public partial class Player
         finally { loadEntry = false; }
     }
 
+    /// <summary>
+    /// A repeat of the own FieldAddUser on the same field, which keeps this body: OnAddUser makes a new MyPC for every
+    /// FieldAddUser (scenestategame.cpp:11115-11120), whose load enters its queued state past the dead flag (pcbase.cpp:922,
+    /// :3557-3567). Dead (the flag already synced from the packet): <see cref="EnterAddedDead"/>, the held fall; a body
+    /// already in StateDead or StateRevival keeps that state (the same death). Alive: the new body has no death, so a
+    /// StateDead or StateRevival left from before is left (<see cref="LeaveDeath"/>).
+    /// </summary>
+    public void EnterAddedAgain()
+    {
+        if (DeadFlag) EnterAddedDead();
+        else LeaveDeath();
+    }
+
     /// <summary>True in StateDead or StateRevival, or with <see cref="DeadFlag"/>: the move, jump and click-move input is not read.</summary>
     public bool DeathHoldsMove => DeadFlag || State is MoveState.Dead or MoveState.Revival;
 

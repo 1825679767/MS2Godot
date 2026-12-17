@@ -330,6 +330,33 @@ public partial class PlayerDeathCheck : Node3D
         int n = 0;
         while (pc.State == Player.MoveState.Revival && n < 600) { Steps(1); n++; }
         Expect(pc.State == Player.MoveState.Idle, $"added dead, after the revival: {pc.State}");
+
+        // the DeadUser after the load: StateDead from the held fall (vfunc_59(0xc) passes the dead gate)
+        pc.ResetMotion();
+        pc.GlobalPosition = new Vector3(0, 5, 0);
+        pc.DeadFlag = true;
+        pc.EnterAddedDead();
+        Steps(30);
+        pc.EnterDead(false, 1);
+        Expect(pc.State == Player.MoveState.Dead && !pc.Visual.Visible, $"added dead, then the death: {pc.State}, body shown {pc.Visual.Visible}");
+        pc.DeadFlag = false;
+        pc.LeaveDeath();
+
+        // the flag cleared without a revival (health back): the next touchdown's vfunc_59(4) is no longer refused, so the
+        // held fall lands and goes on to idle
+        pc.ResetMotion();
+        pc.GlobalPosition = new Vector3(0, 5, 0);
+        pc.DeadFlag = true;
+        pc.EnterAddedDead();
+        Steps(30);
+        var held = pc.State;
+        pc.DeadFlag = false;
+        bool landed = false;
+        n = 0;
+        while (pc.State != Player.MoveState.Idle && n < 300) { Steps(1); landed |= pc.State == Player.MoveState.Land; n++; }
+        Expect(held == Player.MoveState.Fall && landed && pc.State == Player.MoveState.Idle,
+            $"added dead, flag cleared: held {held}, landed {landed}, then {pc.State}");
+        pc.ResetMotion();
     }
 
     /// <summary>
