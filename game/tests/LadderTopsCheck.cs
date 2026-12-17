@@ -104,9 +104,8 @@ public partial class LadderTopsCheck : Node3D
     string ClassAt(Vector3 feet, Vector3 forward)
     {
         var from = feet + forward * MoveConfig.LadderTopProbe + new Vector3(0, 500, 0);
-        using var hit = GetWorld3D().DirectSpaceState.IntersectRay(ray.Set(from, from + new Vector3(0, -MoveConfig.UnlimitedRay, 0), pc.GetRid()));
-        if (hit.Count == 0) return "open";
-        var tp = (Vector3)hit[PhysicsKeys.Position] + new Vector3(0, 5, 0);
+        if (ray.NearestDown(GetWorld3D().DirectSpaceState, from, 0f, pc.GetRid(), 0x201) is not { } hit) return "open";
+        var tp = hit.Position + new Vector3(0, 5, 0);
         return (feet - tp).Length() > MoveConfig.LadderTopReach ? (tp.Y < feet.Y ? "far-below" : "far-above") : "near";
     }
 
