@@ -49,8 +49,8 @@ public partial class RewardToastsDriver : Node
     int stage, wait, itemA, itemB;
     ulong burstMs, drainedMs, itemShotMs, openStartMs, firstUpMs;
     int mesoShown, mesoStep, titles;
-    string itemName, itemTitle, lastTitle = "";
-    bool counted;
+    string itemName, itemTitle, lastTitle = "", otherName;
+    bool counted, otherCounted, otherMerged;
 
     /// <summary>Each frame: the shown toast's title; a new one is counted, and the repeated item's first showing is shot.</summary>
     void Watch()
@@ -61,6 +61,8 @@ public partial class RewardToastsDriver : Node
         if (t.Length == 0) return;
         titles++;
         GD.Print($"reward toasts: toast up at {Time.GetTicksMsec() - burstMs} ms: {StripTags(t)}");
+        if (otherName != null && t.Contains(otherName + " x2")) otherCounted = true;
+        if (otherName != null && t.Contains(otherName + " x3")) otherMerged = true;
         if (itemTitle == null && t.Contains(itemName))
         {
             itemTitle = StripTags(t);
@@ -146,6 +148,7 @@ public partial class RewardToastsDriver : Node
                 }
                 if (++wait < 20) return;
                 itemName = rn.Model.Tables.ItemName(itemA);
+                otherName = rn.Model.Tables.ItemName(itemB);
                 lastTitle = Title();         // the first toast (the other item): not one of the burst's; the burst may replace it at once
                 burstMs = Time.GetTicksMsec();
                 long bytes = System.GC.GetAllocatedBytesForCurrentThread();
@@ -190,6 +193,10 @@ public partial class RewardToastsDriver : Node
                          $"{titles} toasts seen, drained {drainedMs - burstMs} ms after the burst");
                 if (itemTitle == null) Fail("the repeated item's toast never came up");
                 if (!Classic && !counted) Fail("the repeated item toast never showed x5");
+                // the other item: shown first at grade 1, then twice at grade 3; the grades never add up into one toast
+                GD.Print($"reward toasts: other item {itemB} '{otherName}': grade 3 x2 shown {otherCounted}, merged with grade 1 (x3) {otherMerged}");
+                if (otherMerged) Fail("the other item's grade 1 and grade 3 toasts added up into one");
+                if (!Classic && !otherCounted) Fail("the other item's grade 3 repeat never showed x2");
                 Finish(Classic ? "classic run" : "repeats count as xN, the queue drains, the pickups show one sum");
                 return;
             }
