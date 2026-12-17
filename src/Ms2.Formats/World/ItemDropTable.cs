@@ -40,37 +40,59 @@ public sealed class ItemDropTable
         if (!packs.Exists("Xml", entry)) return;
         var root = GameStrings.Parse(packs.Read("Xml", entry)).Root;
         Load(root);
-        if (styles.Count == 0 && root?.Element("dropitem") != null) LoadGms2(root, id => ItemFile(packs, id));
+        if (styles.Count == 0 && root?.Element("dropitem") != null)
+        {
+            const string soundEntry = "table/itemsound.xml";
+            var itemSounds = packs.Exists("Xml", soundEntry) ? GameStrings.Parse(packs.Read("Xml", soundEntry)).Root : null;
+            LoadGms2(root, id => ItemFile(packs, id), itemSounds);
+        }
     }
 
     /// <summary>The GMS2 layout (<see cref="LoadGms2"/>) with the item files given by id; for tests.</summary>
-    public ItemDropTable(XElement root, Func<int, XElement> itemFile)
+    public ItemDropTable(XElement root, Func<int, XElement> itemFile, XElement itemSounds = null)
     {
         Load(root);
-        if (styles.Count == 0 && root?.Element("dropitem") != null) LoadGms2(root, itemFile);
+        if (styles.Count == 0 && root?.Element("dropitem") != null) LoadGms2(root, itemFile, itemSounds);
     }
 
     /// <summary>The ids whose dropItemAsset rows InitDrop reads: the meso (its rows serve all three meso ids) and the four special items.</summary>
     public static readonly int[] AssetItemIds = { 0x55d4a81, 0x55d4a88, 0x55d4a89, 0x55d4a8a, 0x55d4a93 };
 
     /// <summary>
-    /// The GMS2 data's layout of the same table. Its drop styles are &lt;dropitem name type ...&gt; rows with no sound ids, and
-    /// each item keeps its asset rows in its own file (item/a/bb/id.xml): property@xmlData holds &lt;v asset displayType
-    /// min|minRate/&gt;, the style by name. The KMS table is this data converted: style 1 has every value of the row
-    /// "equip_ItemBox"; rows 11-14, 51-54, 61-64, 71-74 are the xmlData rows of 90000001, 90000008, 90000009 and 90000010
-    /// as (displayType's values, asset); 90000008's minRate is its KMS min over 10000. Built the same way here: each xmlData
-    /// row becomes a style of its own, and styles 1 and 2 (InitDrop's item and pet styles) take "equip_ItemBox".
-    /// STILL-OPEN: the GMS2 data has no pet style (KMS style 2 is the box at scale 1.5 with no bounce) and no drop or get
-    /// sound ids, so a GMS2 drop plays none.
+    /// The GMS2 data's layout of the same table. Its drop styles are &lt;dropitem name type ...&gt; rows in table/itemdata.xml,
+    /// its drop and pickup sound ids live in table/itemsound.xml (&lt;itemSound type dropSoundID getSoundID/&gt;, GMS2 loader
+    /// @0x140aca800, GetDropSoundID @0x140acab40 called from CDropItem::InitDrop @0x14095e673, GetGetSoundID @0x140acaba0
+    /// called from CDropItem::OnPick @0x14095fb99, keyed by dropitem@type copied at @0x14095c56b), and each special item keeps
+    /// its asset rows in item/a/bb/id.xml property@xmlData (&lt;v asset displayType min|minRate/&gt;). Style 1 takes
+    /// "equip_ItemBox"; style 2 (pets, GMS2 CDropItem::InitDrop @0x14095c75b..0x14095c7a3) takes "equip_ItemBox" with
+    /// Scale = 1.5f (@0x14095c792) and BounceHeight = BouncePeriod = 0 (@0x14095c79c).
     /// </summary>
-    void LoadGms2(XElement root, Func<int, XElement> itemFile)
+    void LoadGms2(XElement root, Func<int, XElement> itemFile, XElement itemSounds)
     {
+        var soundsByType = new Dictionary<int, (string Drop, string Get)>();
+        if (itemSounds != null)
+            foreach (var s in itemSounds.Elements("itemSound"))
+                soundsByType[I(s, "type")] = (S(s, "dropSoundID"), S(s, "getSoundID"));
         var byName = new Dictionary<string, DropStyle>(StringComparer.OrdinalIgnoreCase);
-        foreach (var v in root.Elements("dropitem")) byName[S(v, "name")] = Row(v, I(v, "type"));
+        foreach (var v in root.Elements("dropitem"))
+        {
+            int type = I(v, "type");
+            var row = Row(v, type);
+            if (soundsByType.TryGetValue(type, out var snd))
+            {
+                if (row.DropSoundId.Length == 0) row.DropSoundId = snd.Drop;
+                if (row.GetSoundId.Length == 0) row.GetSoundId = snd.Get;
+            }
+            byName[S(v, "name")] = row;
+        }
         if (byName.TryGetValue("equip_ItemBox", out var box))
         {
             styles[ItemStyle] = Copy(box, ItemStyle, "");
-            styles[PetStyle] = Copy(box, PetStyle, "");
+            var pet = Copy(box, PetStyle, "");
+            pet.Scale = 1.5f;
+            pet.BounceHeight = 0f;
+            pet.BouncePeriod = 0f;
+            styles[PetStyle] = pet;
         }
         int next = 1000;
         foreach (int id in AssetItemIds)

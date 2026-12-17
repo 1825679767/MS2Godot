@@ -35,4 +35,29 @@ public class RcG17IndividualDropTests
         Assert.That(list.Select(e => e.ItemId), Does.Contain(30000063));
         Assert.That(list.Select(e => e.ItemId), Does.Contain(30000064));
     }
+
+    /// <summary>GMS2 PackageUIShowGrade populates ItemDropResult.Rank (KMS companion: <see cref="TheKmsDropBoxKeepsItsItems"/>).</summary>
+    [Test]
+    [GameData("gms2")]
+    public void TheGms2DropBoxesKeepPackageUiShowGradeAsRank()
+    {
+        var packs = TestData.Packs(DataSets.Dir());
+        var t = new IndividualDropTable(packs);
+        var ranks = new HashSet<int>();
+        int ranked = 0;
+        var list = new List<(ItemDropEntry Entry, bool ShowIconOnGachaUI)>();
+        foreach (int boxId in t.BoxIds)
+        {
+            list.Clear();
+            t.GetBoxItems(boxId, list);
+            foreach (var (e, _) in list)
+            {
+                if (e.Rank <= 0) continue;
+                ranked++;
+                ranks.Add(e.Rank);
+            }
+        }
+        Assert.That(ranked, Is.GreaterThan(10000), "GMS2 PackageUIShowGrade populates ItemDropResult.Rank (@0x140272db0 -> +0x28)");
+        Assert.That(ranks, Is.SupersetOf(new[] { 1, 2, 3, 4, 5, 6 }));
+    }
 }

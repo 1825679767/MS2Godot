@@ -71,11 +71,11 @@ public readonly record struct ClosingPhotoEntry(long CharacterId, int Rank, int 
 /// <summary>
 /// Inbound 0x1A (OnRoomDungeon, scenestategame.cpp:4531): the dungeon room records. u8 mode, then by <see cref="Kind"/> (see
 /// <see cref="RoomDungeonKind"/> for each body). The KMS client's modes are 5, 6, 7, 10, 11, 0x12, 0x13, 0x14 and 0x16. The GMS2
-/// server numbers the modes from 10 on one higher (0x0B, 0x14, 0x15, 0x17 are the recorded ones: closing photo, rank rewards, add
-/// reward, boost state); 5, 6 and 7 are the same. A mode the profile's table does not name, or the client has no case for, reads
-/// nothing more, as the client's switch does.
-/// <para>STILL-OPEN: the GMS2 numbers of OnOpenDialog (0x0C if the shift is uniform) and OnError (0x13 if uniform; the Maple2 server
-/// sends 0x12) are in no recording, so neither is read on GMS2.</para>
+/// client (DungeonRecordManagerCli::OnPacket @0x1405d3bf0, jump table @0x1405d4030) keeps 5, 6 and 7 and numbers the modes from
+/// 10 on one higher: 0x0B ClosingPhoto (@0x1405d3d71), 0x0C OpenDialog (@0x1405d3e0a, opens 0x4efc with no body), 0x13 Error
+/// (@0x1405d3ed4 -> OnError @0x1405d4840, two i32), 0x14 Rewards (@0x1405d3ee4), 0x15 AddReward (@0x1405d3fa0), and 0x17
+/// BoostState (@0x1405d3ff5). A mode the profile's table does not name, or the client has no case for, reads nothing more, as
+/// the client's switch does.
 /// </summary>
 public sealed record RoomDungeonReply(
     RoomDungeonKind Kind, byte Mode,
@@ -116,7 +116,8 @@ public sealed record RoomDungeonReply(
         _ => 0,
     };
 
-    /// <summary>What the number the profile sent means: KMS as is; on GMS2 only the recorded numbers (5, 6, 7, then the client's modes from 10 on, sent one higher).</summary>
+    /// <summary>What the number the profile sent means: KMS as is; GMS2 DungeonRecordManagerCli::OnPacket (@0x1405d3bf0, jump table
+    /// @0x1405d4030): 5, 6, 7 as is, then modes from 10 on shifted by +1 (0x0B..0x17).</summary>
     public static RoomDungeonKind KindOf(byte mode, ProtocolProfile profile)
     {
         if (profile.IsGms2)
@@ -126,6 +127,8 @@ public sealed record RoomDungeonReply(
                 6 => RoomDungeonKind.AddRecord,
                 7 => RoomDungeonKind.RewardNotice,
                 0x0B => RoomDungeonKind.ClosingPhoto,
+                0x0C => RoomDungeonKind.OpenDialog,
+                0x13 => RoomDungeonKind.Error,
                 0x14 => RoomDungeonKind.Rewards,
                 0x15 => RoomDungeonKind.AddReward,
                 0x17 => RoomDungeonKind.BoostState,

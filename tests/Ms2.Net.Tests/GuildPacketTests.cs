@@ -184,6 +184,26 @@ public class GuildPacketTests {
         Assert.That(kms.Records.Select(x => (x.Key, x.Text, x.Value)), Is.EqualTo(new[] { (1, "s/k/l/m/n/o", 7L), (2, "s/f/g/h/i/j", 6L) }));
     }
 
+    /// <summary>GMS2 CGuildInfo::Read (@0x1403118f0): the byte after creation time is PvpState (+0x130, @0x140311cde) and the 8th
+    /// i32 (@0x140311a30, Counters[6]) is the guild's own trophy count F358 (+0x358, @0x140311cf3), which GetTotalTrophy (@0x140314ddf) adds.</summary>
+    [Test]
+    public void Gms2InfoPacketReadsOwnTrophyCountAndPvpState() {
+        var gms2 = GuildInfo.Read(R(w => {
+            w.WriteLong(7); w.WriteUnicodeString("Gd"); w.WriteUnicodeString("mark"); w.WriteByte(50);
+            w.WriteUnicodeString("tag"); w.WriteUnicodeString("hello"); w.WriteLong(11); w.WriteLong(12); w.WriteUnicodeString("Ma"); w.WriteLong(1000);
+            w.WriteByte(2); w.WriteInt(1000);
+            for (int i = 0; i < 6; i++) w.WriteInt(i + 10);
+            w.WriteInt(42);
+            w.WriteByte(0); w.WriteInt(0); w.WriteInt(600); w.WriteInt(70); w.WriteBool(false); w.WriteInt(0);
+            w.WriteByte(0); w.WriteByte(0); w.WriteByte(0); w.WriteByte(0);
+            w.WriteInt(1); w.WriteInt(1); w.WriteInt(0);
+            w.WriteByte(0); w.WriteBool(false); w.WriteInt(0);
+            w.WriteInt(0); w.WriteUnicodeString(""); w.WriteLong(0); w.WriteLong(0); for (int i = 0; i < 7; i++) w.WriteInt(0);
+        }), ProtocolProfile.Gms2);
+        Assert.That(gms2.PvpState, Is.EqualTo(2));
+        Assert.That(gms2.F358, Is.EqualTo(42));
+    }
+
     [Test]
     public void TheMemberSendsWriteTheirModeAndFields() {
         // guildmanager.cpp FUN_1413b71c0 (u8 3), SendGuildMode8 (8), SendGuildMode10 (10, u8 grade), SendGuildMode63 (0x3f),

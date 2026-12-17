@@ -58,6 +58,13 @@ public sealed class SkillLevelData
     /// never in &lt;basic&gt;, and the level's own is taken, as <see cref="Combo"/> (GMS2 10200171 level 1 has no autoTargetUseMove,
     /// levels 2 on do). INFERRED for GMS2 likewise.</summary>
     public SkillAutoTargeting AutoTarget { get => autoTarget ?? Skill?.AutoTarget ?? SkillAutoTargeting.None; set => autoTarget = value; }
+    SkillCondition condition;
+    /// <summary>The condition block a cast of this level reads: the skill's &lt;basic&gt;&lt;condition&gt; on a KMS row
+    /// (<see cref="SkillData.Condition"/>), or the level's own &lt;beginCondition&gt; on a GMS2 row (GMS2
+    /// SkillLevelData::LoadBeginCondition @0x140460d10, allowBattleRidingState @0x140460e8e; e.g. 50101304 lv 3 and 50101315
+    /// lv 1 vs lv 2).</summary>
+    public SkillCondition Condition { get => condition ?? Skill?.Condition ?? EmptyCondition; set => condition = value; }
+    static readonly SkillCondition EmptyCondition = new();
 
     public float Cooldown => CooldownMs * 0.001f;
 
@@ -699,16 +706,39 @@ public sealed class SkillData
     }
 
     /// <summary>
-    /// The condition block of a GMS2 per-skill file, which has no &lt;basic&gt;&lt;condition&gt;: each level carries it as
-    /// &lt;beginCondition&gt; (the same flags, weapon rows, requireEffect, requireMapCodes and hasNotAdditionalEffectGroup children),
-    /// and the first level's is taken. INFERRED from the data, not from a client source (the GMS2 exe's skill reader is not in the
-    /// decompiled source): in all 9915 GMS2 skill files no file has basic/condition, every level has a beginCondition, and the
-    /// weapon rows and child lists are the same at every level of a skill; the flags are too except in two skills (50101304 and
-    /// 50101315, allowBattleRidingState 1 at one level only).
-    /// STILL-OPEN: the per-level beginCondition of those two skills (the port keeps one condition per skill, as SkillCondition is).
+    /// The condition block of a GMS2 per-skill file, which has no &lt;basic&gt;&lt;condition&gt;: GMS2 reads
+    /// &lt;beginCondition&gt; per level (@0x140460d10, allowBattleRidingState @0x140460e8e). The first level's block populates
+    /// <see cref="Condition"/> and <see cref="Weapons"/> as the skill default, and any level whose own &lt;beginCondition&gt;
+    /// differs keeps its own <see cref="SkillLevelData.Condition"/> (e.g. 50101304 lv 3 and 50101315 lv 1 vs lv 2).
     /// </summary>
     static XElement Gms2Condition(List<XElement> levels, bool gms2Row) =>
         gms2Row ? levels.Select(l => l.Element("beginCondition")).FirstOrDefault(b => b != null) : null;
+
+    static void LoadConditionInto(XElement cond, SkillCondition c, List<SkillWeapon> weapons = null)
+    {
+        c.UseCoolDownShowUI = Xml.Bool(cond, "useCoolDownShowUI");
+        c.OnlyShadowWorld = Xml.Bool(cond, "onlyShadowWorld");
+        c.OnlyFlyableMap = Xml.Bool(cond, "onlyFlyableMap");
+        c.AllowBattleRidingState = Xml.Bool(cond, "allowBattleRidingState");
+        c.OnlyBattleRidingState = Xml.Bool(cond, "onlyBattleRidingState");
+        c.Sp = Xml.Int(cond, "sp");
+        // the GMS2 per-skill files keep it as <beginCondition><stat sp>; the KMS attribute stays first
+        if (c.Sp == 0 && cond.Element("stat") is { } condStat) c.Sp = Xml.Int(condStat, "sp");
+        c.DefaultRechargingCooldownTime = Xml.Float(cond, "defaultRechargingCooldownTime");
+        foreach (var r in cond.Elements("requireEffect")) c.RequireEffect.Add(Xml.UInt(r, "code"));
+        foreach (var r in cond.Elements("requireMapCodes")) c.RequireMapCodes.Add(Xml.UInt(r, "code"));
+        foreach (var r in cond.Elements("hasNotAdditionalEffectGroup")) c.HasNotAdditionalEffectGroup.Add(Xml.Int(r, "id"));
+        if (weapons != null)
+            foreach (var w in cond.Elements("weapon")) weapons.Add(new SkillWeapon(Xml.Int(w, "lh"), Xml.Int(w, "rh")));
+    }
+
+    static bool SameCondition(SkillCondition a, SkillCondition b) =>
+        a.UseCoolDownShowUI == b.UseCoolDownShowUI && a.OnlyShadowWorld == b.OnlyShadowWorld
+        && a.OnlyFlyableMap == b.OnlyFlyableMap && a.AllowBattleRidingState == b.AllowBattleRidingState
+        && a.OnlyBattleRidingState == b.OnlyBattleRidingState && a.Sp == b.Sp
+        && a.DefaultRechargingCooldownTime == b.DefaultRechargingCooldownTime
+        && a.RequireEffect.SequenceEqual(b.RequireEffect) && a.RequireMapCodes.SequenceEqual(b.RequireMapCodes)
+        && a.HasNotAdditionalEffectGroup.SequenceEqual(b.HasNotAdditionalEffectGroup);
 
     /// <summary>
     /// SkillData::Load: id, originID; under &lt;basic&gt; mainType, &lt;ui&gt; icon / attackType / tooltip, &lt;kinds&gt; rangeType /
@@ -795,23 +825,9 @@ public sealed class SkillData
         }
         s.Change = SkillChange.Load(basic);
         var levelRows = collect(e, "level", "value");
+        bool hasBasicCondition = basic.Element("condition") != null;
         if ((basic.Element("condition") ?? Gms2Condition(levelRows, gms2Row)) is { } cond)
-        {
-            var c = s.Condition;
-            c.UseCoolDownShowUI = Xml.Bool(cond, "useCoolDownShowUI");
-            c.OnlyShadowWorld = Xml.Bool(cond, "onlyShadowWorld");
-            c.OnlyFlyableMap = Xml.Bool(cond, "onlyFlyableMap");
-            c.AllowBattleRidingState = Xml.Bool(cond, "allowBattleRidingState");
-            c.OnlyBattleRidingState = Xml.Bool(cond, "onlyBattleRidingState");
-            c.Sp = Xml.Int(cond, "sp");
-            // the GMS2 per-skill files keep it as <beginCondition><stat sp>; the KMS attribute stays first
-            if (c.Sp == 0 && cond.Element("stat") is { } condStat) c.Sp = Xml.Int(condStat, "sp");
-            c.DefaultRechargingCooldownTime = Xml.Float(cond, "defaultRechargingCooldownTime");
-            foreach (var r in cond.Elements("requireEffect")) c.RequireEffect.Add(Xml.UInt(r, "code"));
-            foreach (var r in cond.Elements("requireMapCodes")) c.RequireMapCodes.Add(Xml.UInt(r, "code"));
-            foreach (var r in cond.Elements("hasNotAdditionalEffectGroup")) c.HasNotAdditionalEffectGroup.Add(Xml.Int(r, "id"));
-            foreach (var w in cond.Elements("weapon")) s.Weapons.Add(new SkillWeapon(Xml.Int(w, "lh"), Xml.Int(w, "rh")));
-        }
+            LoadConditionInto(cond, s.Condition, s.Weapons);
         foreach (var l in levelRows)
         {
             var lv = new SkillLevelData
@@ -856,6 +872,12 @@ public sealed class SkillData
                 lv.Push = SkillPush.Load(pushFrom) ?? default;
             if (Ms2.Formats.World.SkillTable.BlockParent(e, l, "autoTargeting") is { } targetFrom && targetFrom != basic)
                 lv.AutoTarget = SkillAutoTargeting.Load(targetFrom);
+            if (!hasBasicCondition && gms2Row && l.Element("beginCondition") is { } lbc)
+            {
+                var lc = new SkillCondition();
+                LoadConditionInto(lbc, lc);
+                if (!SameCondition(lc, s.Condition)) lv.Condition = lc;
+            }
             if (s.OriginIdRaw == 0 && s.Gms2OriginSkill == 0)
                 s.Gms2OriginSkill = lv.Change.OriginSkill != 0 ? lv.Change.OriginSkill : lv.Combo.OriginSkill;
             if (lv.Level < 1) return s;
@@ -870,6 +892,8 @@ public sealed class SkillData
 
     /// <summary>GetLevelData @0x1407e90a0 (:805).</summary>
     public SkillLevelData GetLevelData(int level) => level is >= 0 and <= ushort.MaxValue && levels.TryGetValue((ushort)level, out var l) ? l : null;
+    /// <summary>The condition block for <paramref name="level"/> (GMS2 per-level &lt;beginCondition&gt; when present, else <see cref="Condition"/>).</summary>
+    public SkillCondition ConditionAt(ushort level) => levels.TryGetValue(level, out var l) ? l.Condition : Condition;
     /// <summary>
     /// GetOriginId @0x1407e9b50 (:947): originID, else the id. A GMS2 per-skill file has no root originID; its levels write
     /// &lt;changeSkill originSkillID&gt; and &lt;combo comboOriginSkill&gt; (<see cref="Gms2OriginSkill"/>), which stand for it.

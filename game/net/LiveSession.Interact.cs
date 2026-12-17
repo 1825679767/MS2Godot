@@ -253,7 +253,7 @@ public partial class LiveSession
         InteractObjectTable tbl = null;
         try { tbl = InteractObjectTable.Shared(packs); }
         catch (Exception e) { GD.Print($"live: interact object table unavailable ({e.Message})"); }
-        InteractObjects = new LiveInteractObjects(new InteractHost(this, mapId), tbl) { Held = HeldItem, MasteryReduce = MasteryReduce };
+        InteractObjects = new LiveInteractObjects(new InteractHost(this, mapId), tbl) { Held = HeldItem, MasteryReduce = MasteryReduce, SingleNameInteract = game?.Profile.IsGms2 == true };
     }
 
     /// <summary>Binds the loaded field's xblock MS2InteractObject, MS2Breakable and MS2Liftable entities and applies any held

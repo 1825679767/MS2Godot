@@ -15,12 +15,11 @@ namespace Ms2Godot.Tests;
 ///   copies on top of each other;
 /// - a pickup and then 16 other item events in the same frame: the pickup still plays (100 channels, a free one first),
 ///   not cut off by the 16th.
-/// Prints a play log (time, sound, voice, playing). The meso's get sound is its drop style's (by amount); the GMS2
-/// data's drop styles have no sound ids, so there the KMS meso event is played by name. Needs MS2_DATA. Quits with 0 when it holds, else 1.
+/// Prints a play log (time, sound, voice, playing). The meso's get sound is its drop style's (by amount, from
+/// table/itemdata.xml on KMS and table/itemsound.xml on GMS2). Needs MS2_DATA. Quits with 0 when it holds, else 1.
 /// </summary>
 public partial class PickupSoundCheck : Node
 {
-    const string GmsFallback = "09200002";
     static readonly int[] Amounts = { 1, 10, 100, 1000, 10000, 100000, 1000000, 10000000 };
     FieldAudio audio;
     readonly List<string> fails = new();
@@ -46,8 +45,8 @@ public partial class PickupSoundCheck : Node
         var mesoIds = Amounts.Select(a => table.Look(ItemDropTable.AssetItemIds[0], a, 1, false)?.Style?.GetSoundId)
             .Where(s => !string.IsNullOrEmpty(s)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         GD.Print($"pickup sound: meso get sounds over {Amounts.Length} amounts: {(mesoIds.Count > 0 ? string.Join(" ", mesoIds) : "none")}");
-        if (mesoIds.Count > 1) fails.Add($"the meso has {mesoIds.Count} get sounds; this check plays one");
-        string get = mesoIds.FirstOrDefault() ?? GmsFallback;
+        if (mesoIds.Count != 1) { fails.Add($"expected 1 meso get sound, got {mesoIds.Count}"); return; }
+        string get = mesoIds[0];
         string path = DropEffects.SoundGroup + "/" + get;
         var clip = audio.Library.ResolveEvent(path);
         if (clip?.Event == null) { fails.Add($"{path} has no event"); return; }

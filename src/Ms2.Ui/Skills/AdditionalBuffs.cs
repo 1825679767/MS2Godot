@@ -229,6 +229,14 @@ public interface IBuffBody
     /// <summary>PCBase::vfunc_52 (pcbase.cpp:1064-1081): the list's scale multiplier is the actor's m_fScaleA8, and the actor's
     /// scale eases to it over <paramref name="dt"/> (<see cref="BuffScale.Ease"/>); the Run_ rate (vfunc_97) follows the target.</summary>
     void SetScale(float multiplier, float dt);
+    /// <summary>CostumeManager::FUN_140b1d360 (@0x140b1d360, costumemanager.cpp:46): wears Table/CostumeSet.xml row
+    /// <paramref name="costumeSetId"/> on layer 4 (AdditionalCliList::Add, additionalcli_2.cpp:203-204). None by default.</summary>
+    void ApplyCostumeSet(uint costumeSetId) { }
+    /// <summary>CostumeManager::FUN_140b1d890 (@0x140b1d890, costumemanager.cpp:89): removes <paramref name="costumeSetId"/>
+    /// from layer 4 (AdditionalCliList::Remove, additionalcli_2.cpp:253-254). None by default.</summary>
+    void RemoveCostumeSet(uint costumeSetId) { }
+    /// <summary>Clears any active costume set overlay when the buff list is cleared.</summary>
+    void ClearCostumeSet() { }
     /// <summary>PC::AddAdditionalTailEffect @0x141663ef0 (pc.cpp:2422-2437): the PC's tail of Table/tailEffect.xml row
     /// <paramref name="tailId"/> for effect <paramref name="additionalId"/> at <paramref name="overlapCount"/> links (nothing
     /// when the id has one). None by default (an owner that is not a PC).</summary>
@@ -1061,6 +1069,7 @@ public sealed class AdditionalBuffList
         if (OwnerIsMyPc) StartStance(b);
         StartIfNotListed(b);
         AddBuffUI(b);
+        if (b.LevelData.CostumeSetId != 0 && Body is { IsPc: true } pcCostume) pcCostume.ApplyCostumeSet(b.LevelData.CostumeSetId);   // (additionalcli_2.cpp:203-204)
         if (b.LevelData.TailEffect != 0 && Body is { IsPc: true } pc) pc.AddTail(b.Id, b.LevelData.TailEffect, b.OverlapCount);   // (additionalcli_2.cpp:205-206)
         if (OwnerIsMyPc) OwnEffectAdded?.Invoke((int) b.Id, b.Level);   // CGuildManager FUN_1413bce40 (additionalcli_2.cpp:216)
         Strip?.QueueSlotRefresh(0xd);
@@ -1077,6 +1086,7 @@ public sealed class AdditionalBuffList
         map.Remove(key);
         Bump();
         RemoveBuffUI(b);
+        if (b.LevelData.CostumeSetId != 0 && Body is { IsPc: true } pcCostume) pcCostume.RemoveCostumeSet(b.LevelData.CostumeSetId);   // (additionalcli_2.cpp:253-254)
         if (b.LevelData.TailEffect != 0 && Body is { IsPc: true } pc) pc.RemoveTail(b.Id);   // (additionalcli_2.cpp:255-256)
         Strip?.QueueSlotRefresh(0xd);
         if (b.LevelData.ShieldUiType != 0 && ShieldBuff == b) ShieldBuff = null;     // (:269-273), after RemoveBuffUI
@@ -1169,7 +1179,7 @@ public sealed class AdditionalBuffList
             RemoveBuffUI(b);
         }
         map.Clear();
-        if (Body is { IsPc: true } pc) pc.ClearTails();
+        if (Body is { IsPc: true } pc) { pc.ClearCostumeSet(); pc.ClearTails(); }
         Bump();
         ShieldBuff = null;      // (:470)
         dirty = true;   // SetDirty (:471)
@@ -1184,7 +1194,10 @@ public sealed class AdditionalBuffList
     {
         if (Body is not { IsPc: true } pc) return;
         foreach (var b in map.Values)
+        {
+            if (b.LevelData?.CostumeSetId is uint cs && cs != 0) pc.ApplyCostumeSet(cs);
             if (b.LevelData?.TailEffect is int t && t != 0) pc.AddTail(b.Id, t, b.OverlapCount);
+        }
     }
 
     public void ForgetEffects()

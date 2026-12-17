@@ -624,6 +624,37 @@ public class LiveInteractObjectsTests
         Assert.That(live.OwnSub, Is.EqualTo(0));
     }
 
+    /// <summary>GMS2 multi-node gathering: StateInteraction::Enter (@0x140c6e910) sends 0x0b for the targeted node only, and
+    /// StateInteraction::Complete (@0x140c6f370, loop @0x140c6f400..0x140c6f4e7) sends one 0x0c per usable gathering node in reach.</summary>
+    [Test]
+    public void Gms2MultiNodeGatheringSendsTargetOnStartAndOneCompletePerNode()
+    {
+        var host = new Host { NowMs = 10_000, MasteryInteractionDistance = 300 };
+        var tbl = MakeTable(new InteractObjectRow { Id = 600, Type = InteractObjectMessage.KindGathering, InteractionDistance = 300, ReactTimeMs = 1000 });
+        var live = new LiveInteractObjects(host, tbl) { SingleNameInteract = true };
+        // ore-1 is first in list (distance 100), ore-2 is closer to player (distance 10) so ore-2 is the polled target
+        live.Attach(new[] { XblockEntity("ore-1", 600, new Vec3(100, 0, 0)), XblockEntity("ore-2", 600, new Vec3(10, 0, 0)) });
+        live.Apply(new InteractObjectMessage
+        {
+            Mode = InteractObjectMessage.ModeStates,
+            Entries = new List<InteractObjectMessage.StateEntry> { new("ore-1", 1, 6, 0), new("ore-2", 1, 6, 0) },
+        });
+        Assert.That(live.Poll(new Vec3(0, 0, 0)), Is.True);
+        Assert.That(live.Current.Name, Is.EqualTo("ore-2"));
+        Assert.That(live.Use(new Vec3(0, 0, 0)), Is.True);
+
+        var starts = host.Sent.OfType<InteractObjectStartRequest>().ToList();
+        Assert.That(starts, Has.Count.EqualTo(1));
+        Assert.That(starts[0].Names, Is.EqualTo(new[] { "ore-2" }), "GMS2 start sends only the targeted node");
+
+        live.OnCastingFinished();
+        live.Tick(new Vec3(0, 0, 0), playerMoved: false);
+        var completes = host.Sent.OfType<InteractObjectCompleteRequest>().ToList();
+        Assert.That(completes, Has.Count.EqualTo(2), "GMS2 complete sends one packet per usable gathering node in reach");
+        Assert.That(completes.SelectMany(c => c.Names), Is.EqualTo(new[] { "ore-1", "ore-2" }));
+        Assert.That(completes.All(c => c.Names.Count == 1), Is.True);
+    }
+
     [Test]
     public void GatheringMultiTargetSendRespawnAndSuccessFailAnims()
     {

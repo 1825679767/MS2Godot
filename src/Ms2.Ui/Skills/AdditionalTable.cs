@@ -14,8 +14,9 @@ public sealed class AdditionalLevelData
     /// <summary>&lt;Basic durationTick keepCondition&gt;.</summary>
     public uint DurationTick;
     public int KeepCondition;
-    /// <summary>&lt;Basic costumeSetID&gt; (m_nCostumeSetID, additionalactionadditional.cpp:1077; 0 without it): the costume set a PC
-    /// wears while the effect is on (AdditionalCliList::OnAdded, additionalcli_2.cpp:203). STILL-OPEN: the costume set table is not recovered.</summary>
+    /// <summary>&lt;Basic costumeSetID&gt; (m_nCostumeSetID, additionalactionadditional.cpp:1077; 0 without it): the
+    /// <see cref="CostumeSetTable"/> row a PC wears on layer 4 while the effect is on (<see cref="CostumeManager"/>,
+    /// AdditionalCliList::Add/Remove, additionalcli_2.cpp:203-204, :253-254).</summary>
     public uint CostumeSetId;
     /// <summary>&lt;Motion soundPitch&gt; (m_motion.m_nSoundPitch, additionalactionadditional.cpp:1106; 0 without it): see
     /// <see cref="AdditionalBuffList.SoundPitch"/>.</summary>
