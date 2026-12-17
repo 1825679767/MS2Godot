@@ -196,6 +196,7 @@ public partial class HudScene
             },
             PayText = (kind, amount) => Ms2.Ui.Shop.ShopController.FormatCurrencyPrice(tables, hudModel.IsFeatureEnabled(Feature.RedMerat),
                 kind == 3 && hudModel.IsFeatureEnabled(0x61) ? 10 : kind, amount),
+            RegionJp = () => GameOptions.RegionIndex == 1,
             ToggleConstructHelp = () => SetConstructHelp(!ConstructHelpOpen),
             ShopOpen = () => ShopOpen,
             CloseShop = () => shop.Close(),

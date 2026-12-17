@@ -1029,12 +1029,8 @@ public sealed class GameOption
             Xml.ReadBool(d, "etc", "informGuildArenaMatching", ref InformGuildArenaMatching);   // LoadGameOptionEtc :3268
             Xml.ReadBool(d, "etc", "informRankDuelMatchingObserve", ref InformRankDuelMatchingObserve);   // :3269
             Xml.ReadInt64(d, "etc", "lastCheckDontAskCubeBuy", ref LastCheckDontAskCubeBuy);   // :3272
-            ulong openBox = (ulong)LastCheckDontAskOpenBoxMessage;
-            Xml.ReadUInt64(d, "etc", "lastCheckDontAskOpenBoxMessage", ref openBox);            // :3273
-            LastCheckDontAskOpenBoxMessage = unchecked((long)openBox);
-            ulong overflow = (ulong)LastCheckDontAskCurrencyOverflow;
-            Xml.ReadUInt64(d, "etc", "lastCheckDontAskCurrencyOverflow", ref overflow);         // :3274
-            LastCheckDontAskCurrencyOverflow = unchecked((long)overflow);
+            Xml.ReadInt64(d, "etc", "lastCheckDontAskOpenBoxMessage", ref LastCheckDontAskOpenBoxMessage);   // :3273
+            Xml.ReadInt64(d, "etc", "lastCheckDontAskCurrencyOverflow", ref LastCheckDontAskCurrencyOverflow);   // :3274
             ulong v = TracingQuestId;
             Xml.ReadUInt64(d, "etc", "tracingQuestID", ref v);
             TracingQuestId = unchecked((uint)v);
