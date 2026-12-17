@@ -1390,6 +1390,7 @@ void fragment() {
         UpdateNormals(now);
         if (normals.Count == 0 && followers.Count == 0 && targets.Count > 0) PruneTargets();
         if (mesoSums.Count > 0 && clock - mesoSums.LastAt > MesoPickupSum.WindowMs) mesoSums.Clear();     // no sum can grow: let go of the pickers
+        else if (mesoSums.Count > 1) mesoSums.PruneExpired(clock);     // others still pick up: let go of the pickers past the window
     }
 
     /// <summary>The targets whose root is gone leave the map; the others keep their anchors for the next hit.</summary>

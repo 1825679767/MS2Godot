@@ -96,6 +96,9 @@ public class MesoPickupSumTests
         Assert.That(prev, Is.Null);
     }
 
+    /// <summary>Warm (the run back from the free stack, Add and SetShown run once), a pickup of a known picker allocates
+    /// nothing; the loop runs fully optimised and the least of up to five passes counts, as Release tiering and OSR may
+    /// allocate once in the first pass.</summary>
     [Test]
     public void APickupOfAKnownPickerAllocatesNothing()
     {
@@ -105,12 +108,66 @@ public class MesoPickupSumTests
         s.Clear();
         s.Add(Me, 1, 0, out _, out _);         // the run comes back from the free stack
         double t = 0;
+        MeasureKnownPicker(s, shown, ref t, 64);
+        long least = long.MaxValue;
+        for (int pass = 0; pass < 5 && least > 0; pass++) least = System.Math.Min(least, MeasureKnownPicker(s, shown, ref t, 1000));
+        Assert.That(least, Is.EqualTo(0));
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
+    static long MeasureKnownPicker(MesoPickupSum s, object shown, ref double t, int count)
+    {
         long before = System.GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 1000; i++)
+        for (int i = 0; i < count; i++) { s.Add(Me, 1, t += 10, out _, out _); s.SetShown(Me, shown, i); }
+        return System.GC.GetAllocatedBytesForCurrentThread() - before;
+    }
+
+    /// <summary>A picker whose last pickup is older than the window lets go of its run while others still pick up: a
+    /// player who left in a steady loot stream is not kept until the next lull.</summary>
+    [Test]
+    public void PruneLetsGoOfPickersPastTheWindowOnly()
+    {
+        var s = new MesoPickupSum();
+        object a = new(), b = new(), c = new();
+        s.Add(a, 10, 0, out _, out _);
+        s.Add(b, 10, 500, out _, out _);
+        s.Add(c, 10, 1000, out _, out _);
+        s.PruneExpired(MesoPickupSum.WindowMs);
+        Assert.That(s.Count, Is.EqualTo(3), "a run at the window's edge stays");
+        s.PruneExpired(MesoPickupSum.WindowMs + 300);
+        Assert.That(s.Count, Is.EqualTo(2), "a's run is past the window");
+        Assert.That(s.Add(b, 5, MesoPickupSum.WindowMs + 300, out _, out _), Is.EqualTo(15), "b still adds up");
+        Assert.That(s.Add(a, 5, MesoPickupSum.WindowMs + 300, out var prev, out _), Is.EqualTo(5), "a starts again");
+        Assert.That(prev, Is.Null);
+        s.PruneExpired(10_000);
+        Assert.That(s.Count, Is.EqualTo(0));
+    }
+
+    /// <summary>A prune that lets go of runs and one that finds nothing to let go allocate nothing.</summary>
+    [Test]
+    public void PruneAllocatesNothing()
+    {
+        var s = new MesoPickupSum();
+        object a = new(), b = new();
+        double t = 0;
+        MeasurePrune(s, a, b, ref t, 64);
+        long least = long.MaxValue;
+        for (int pass = 0; pass < 5 && least > 0; pass++) least = System.Math.Min(least, MeasurePrune(s, a, b, ref t, 500));
+        Assert.That(least, Is.EqualTo(0));
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveOptimization)]
+    static long MeasurePrune(MesoPickupSum s, object a, object b, ref double t, int count)
+    {
+        long before = System.GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < count; i++)
         {
-            s.Add(Me, 1, t += 10, out _, out _);
-            s.SetShown(Me, shown, i);
+            s.Add(a, 1, t, out _, out _);
+            s.Add(b, 1, t + MesoPickupSum.WindowMs, out _, out _);
+            s.PruneExpired(t + MesoPickupSum.WindowMs);         // nothing past the window
+            s.PruneExpired(t + MesoPickupSum.WindowMs + 1);     // a goes back to the free stack
+            t += 3 * MesoPickupSum.WindowMs;
         }
-        Assert.That(System.GC.GetAllocatedBytesForCurrentThread() - before, Is.EqualTo(0));
+        return System.GC.GetAllocatedBytesForCurrentThread() - before;
     }
 }

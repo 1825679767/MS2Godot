@@ -849,6 +849,24 @@ public sealed class MesoPickupSum
         if (runs.Remove(picker, out var r)) { r.Shown = null; free.Push(r); }
     }
 
+    /// <summary>
+    /// The pickers whose last pickup is more than <see cref="WindowMs"/> before <paramref name="nowMs"/> let go of their
+    /// runs (no sum of theirs can grow), so a picker that left while others keep picking up is not kept until the next
+    /// lull. Allocates nothing: removing the current entry while enumerating a Dictionary is allowed and the enumerator
+    /// is a struct.
+    /// </summary>
+    public void PruneExpired(double nowMs)
+    {
+        foreach (var kv in runs)
+        {
+            var r = kv.Value;
+            if (nowMs - r.At <= WindowMs) continue;
+            runs.Remove(kv.Key);
+            r.Shown = null;
+            free.Push(r);
+        }
+    }
+
     /// <summary>Every sum ends (field change, numbers cleared).</summary>
     public void Clear()
     {
