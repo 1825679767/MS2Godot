@@ -157,7 +157,9 @@ public sealed class IndividualDropTable
     /// the client's set lives in the call, so a second box of the preview may list it again), when showTooltip is 2, when the group applies
     /// the smart gender drop and the item's gender does not allow <paramref name="gender"/>, or when the group's smartDropRate is above 0
     /// and the item does not recommend <paramref name="job"/>. The first entry has count 1; an itemID2 adds a second one with the row's
-    /// count, and marks that id seen too. Both carry the row's rank, enchant, showTooltip and tradable flag.
+    /// count, and marks that id seen too. Both carry the row's rank, enchant, showTooltip and tradable flag. The client's first test,
+    /// ShutdownDropBox()->IsShutdown(box) (:1298), is left out: that list is only filled by CShutdownEventDropBox::AddShutdown
+    /// (@0x1407d0150), which no client code calls, so it never refuses a box.
     /// </summary>
     public bool GetUniqueBoxItems(ItemDataTable items, int boxId, int job, int gender, List<ItemDropEntry> output)
     {
