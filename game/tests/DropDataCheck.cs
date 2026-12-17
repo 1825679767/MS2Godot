@@ -58,6 +58,7 @@ public partial class DropDataCheck : Node
         var loaded = new Dictionary<string, Node3D>(StringComparer.OrdinalIgnoreCase);
         var billboards = new SortedDictionary<string, int>();
         var iconStats = new SortedDictionary<string, int>();
+        var glassStats = new SortedDictionary<string, int>();
         Node3D Load(string asset)
         {
             if (string.IsNullOrEmpty(asset)) return null;
@@ -68,7 +69,7 @@ public partial class DropDataCheck : Node
             {
                 string entry = packs.Exists(archive, file.ToLowerInvariant()) ? file.ToLowerInvariant() : packs.FindByFileName(archive, file);
                 if (entry == null) continue;
-                try { var md = builder.LoadModel(archive, entry); n = builder.Build(md, "DropItemNIF"); CheckBillboards(md, n, asset, fails, billboards); CheckIconMaterial(md, n, asset, fails, iconStats); break; }
+                try { var md = builder.LoadModel(archive, entry); n = builder.Build(md, "DropItemNIF"); CheckBillboards(md, n, asset, fails, billboards); CheckIconMaterial(md, n, asset, fails, iconStats); CheckGlassMaterials(md, n, asset, fails, glassStats); break; }
                 catch (Exception e) { fails.Add($"model {asset}: {e.Message}"); }
             }
             return loaded[asset] = n;
@@ -196,6 +197,7 @@ public partial class DropDataCheck : Node
         GD.Print($"  grade nifs {gradeOk}/{grades.Count} load, {iconMesh} with Item_Icon; pet grade nifs {petOk}/{petGrades.Count}");
         GD.Print($"  billboard meshes in the drop models (each turns to the camera, with the swept bounds): {string.Join(" ", billboards.Select(b => $"{b.Key}:{b.Value}"))}");
         GD.Print($"  item icon meshes (the base map swap keeps the mesh's own material): {string.Join(" ", iconStats.Select(b => $"{b.Key}:{b.Value}"))}");
+        GD.Print($"  glass cube meshes (MS2GlassMaterial with env_tex, gloss_tex and MS2Light): {string.Join(" ", glassStats.Select(b => $"{b.Key}:{b.Value}"))}");
         GD.Print($"  dropItemAsset rows {rowsOk}/{assetRows.Count} load; meso piles {string.Join(" ", mesoPiles)}");
         GD.Print($"  grade effects {gradeFx}/{gradeFxNamed} named; beEffects {beFx}/{beFxNamed}");
         GD.Print($"  item sounds {soundOk}/{soundIds.Count} ({string.Join(" ", soundIds)}); bag-full sound {(warnOk ? warn : "MISSING")}");
@@ -251,6 +253,45 @@ public partial class DropDataCheck : Node
                 fails.Add($"model {asset}: the icon does not draw with the mesh's own material and the icon as its base map");
             else counts["own-material"] = counts.GetValueOrDefault("own-material") + 1;
             mi.MaterialOverride = null;
+        }
+    }
+
+    /// <summary>Every MS2GlassMaterial mesh in a drop model (all 6 item rarity cubes and 4 pet cubes) binds glass=true,
+    /// light_form=1 (MS2Light), env_tex and gloss_tex on its character shader, while its shadow-only twin keeps glass=false.</summary>
+    static void CheckGlassMaterials(ModelData md, Node3D built, string asset, List<string> fails, SortedDictionary<string, int> counts)
+    {
+        for (int i = 0; i < md.Meshes.Count; i++)
+        {
+            var m = md.Meshes[i];
+            if (m.ActiveMaterial != "MS2GlassMaterial") continue;
+            var mi = FindMesh(built, i);
+            if (mi?.Mesh?.SurfaceGetMaterial(0) is not ShaderMaterial sm || !ModelBuilder.IsCharacterShader(sm.Shader))
+            {
+                fails.Add($"model {asset}: glass mesh {m.Name} has no character material");
+                continue;
+            }
+            counts["glass"] = counts.GetValueOrDefault("glass") + 1;
+            if (!sm.GetShaderParameter(ShaderParam.Glass).AsBool()) fails.Add($"model {asset}: glass mesh {m.Name} has glass=false");
+            if (sm.GetShaderParameter(ShaderParam.LightForm).AsInt32() != ModelData.MS2LightForm)
+                fails.Add($"model {asset}: glass mesh {m.Name} light_form is {sm.GetShaderParameter(ShaderParam.LightForm).AsInt32()}, want {ModelData.MS2LightForm}");
+            if (!string.IsNullOrEmpty(m.EnvMap))
+            {
+                if (!sm.GetShaderParameter(ShaderParam.HasEnv).AsBool() || sm.GetShaderParameter(ShaderParam.EnvTex).As<Texture2D>() == null)
+                    fails.Add($"model {asset}: glass mesh {m.Name} missing env_tex ({m.EnvMap})");
+                else counts["env"] = counts.GetValueOrDefault("env") + 1;
+            }
+            if (m.Textures.ContainsKey("gloss"))
+            {
+                if (!sm.GetShaderParameter(ShaderParam.HasGloss).AsBool() || sm.GetShaderParameter(ShaderParam.GlossTex).As<Texture2D>() == null)
+                    fails.Add($"model {asset}: glass mesh {m.Name} missing gloss_tex");
+                else counts["gloss"] = counts.GetValueOrDefault("gloss") + 1;
+            }
+            if (mi.GetNodeOrNull(mi.Name + "_shadow") is MeshInstance3D twin && twin.MaterialOverride is ShaderMaterial caster)
+            {
+                if (caster.GetShaderParameter(ShaderParam.Glass).AsBool() || caster.GetShaderParameter(ShaderParam.HasEnv).AsBool())
+                    fails.Add($"model {asset}: glass mesh {m.Name} shadow twin kept glass/env on");
+                else counts["shadow-clean"] = counts.GetValueOrDefault("shadow-clean") + 1;
+            }
         }
     }
 

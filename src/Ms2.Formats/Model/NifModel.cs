@@ -1323,13 +1323,17 @@ public sealed class ModelData
     public const int NiStandardLightForm = 2;
 
     /// <summary>How a character-path mesh is lit by the material it draws with (<see cref="ModelMesh.ActiveMaterial"/>):
-    /// types 1-3 by the character light, type 0 by MS2Light (<see cref="IsStandardLightMaterial"/>), and a mesh that names
-    /// no material by the renderer's default material, an NiStandardMaterial (NiRenderer::NiRenderer,
-    /// NiRenderer.cpp:49-54: m_spInitialDefaultMaterial; NiRenderObject::LoadBinary, NiRenderObject.cpp:389-412, applies
-    /// only the names the file stores). STILL-OPEN: a name no library builds (not one of
-    /// <see cref="StandardMaterialNames"/>) keeps the character light here.</summary>
+    /// types 1-3 by the character light, type 0 and MS2GlassMaterial by MS2Light (<see cref="IsStandardLightMaterial"/>;
+    /// MS2GlassMaterial::MS2GlassMaterial @0x1427742c0, ms2glassmaterial.cpp:21-24 passes kTypeName "MS2StandardMaterial"
+    /// into MS2StandardMaterial::MS2StandardMaterial @0x14274d6c0, ms2standardmaterial.cpp:40-46 -> Init, which sets
+    /// m_eMaterialType = 0 and m_bCharacterLighting = false), and a mesh that names no material by the renderer's default
+    /// material, an NiStandardMaterial (NiRenderer::NiRenderer, NiRenderer.cpp:49-54: m_spInitialDefaultMaterial;
+    /// NiRenderObject::LoadBinary, NiRenderObject.cpp:389-412, applies only the names the file stores). STILL-OPEN: a name
+    /// no library builds (not one of <see cref="StandardMaterialNames"/> or MS2GlassMaterial) keeps the character light here.</summary>
     public static int LightForm(string material) =>
-        material == null ? NiStandardLightForm : IsStandardLightMaterial(material) ? MS2LightForm : CharacterLightForm;
+        material == null ? NiStandardLightForm
+        : IsStandardLightMaterial(material) || material == "MS2GlassMaterial" ? MS2LightForm
+        : CharacterLightForm;
 
     /// <summary>The z-buffer and stencil state of the render object (a mesh or a particle system) at block
     /// <paramref name="block"/>: the nearest NiZBufferProperty and NiStencilProperty up the scene graph

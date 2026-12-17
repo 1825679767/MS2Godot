@@ -118,6 +118,16 @@ public partial class LightFormRenderCheck : Node
         var cache = (Dictionary<string, Texture2D>)typeof(ModelBuilder).GetField("textures", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(mb);
         cache["half.dds"] = ImageTexture.CreateFromImage(img);
         float tex = img.GetPixel(0, 0).R;   // 128 / 255
+        ImageTexture SolidTex(Color c) { var im = Image.CreateEmpty(4, 4, false, Image.Format.Rgba8); im.Fill(c); return ImageTexture.CreateFromImage(im); }
+        var lowAlphaBase = SolidTex(new Color(0.8f, 0.8f, 0.8f, 0.1f));
+        var zeroAlphaBase = SolidTex(new Color(0.8f, 0.8f, 0.8f, 0f));
+        var envGrey = SolidTex(new Color(0.6f, 0.6f, 0.6f, 1f));
+        cache["low_alpha.dds"] = lowAlphaBase;
+        cache["zero_alpha.dds"] = zeroAlphaBase;
+        cache["env60.dds"] = envGrey;
+        float baseRgb = lowAlphaBase.GetImage().GetPixel(0, 0).R;
+        float baseA = lowAlphaBase.GetImage().GetPixel(0, 0).A;
+        float envV = envGrey.GetImage().GetPixel(0, 0).R;
 
         // the field light travels down and back onto the quad: l = -dir = 0.5 * n + 0.866 * up
         var n = new Vector3(0, 0, 1);
@@ -144,6 +154,37 @@ public partial class LightFormRenderCheck : Node
         // MS2Light (type 0): 0.6 * 0.5 + 0.4 * (1 - 0.5)
         float ms2 = SunColor * Ndl + SunAmbient * (1 - Ndl);
         Model("type0_ms2light", Grey(ms2, "type 0 under MS2Light"), Quad("MS2StandardMaterial"));
+        // MS2GlassMaterial (ms2glassmaterial.cpp:21-24 passes kTypeName "MS2StandardMaterial" -> m_eMaterialType = 0):
+        // lights under MS2Light, adds gloss * env reflection (untinted by sun_specular without a normal map), and raises
+        // opacity by spec average via CalculateDiffuseOnlyAlpha before the alpha test (captures/02000002_-300_-150_1650_dropcube).
+        Model("glass_ms2light", Grey(ms2, "MS2GlassMaterial under MS2Light"), Quad("MS2GlassMaterial"));
+        var glassEnv = Quad("MS2GlassMaterial", tex: "low_alpha.dds");
+        glassEnv.AlphaFlags = 0x12ED;   // Mix + alpha test GREATER 0 (as Item_Box_A01)
+        glassEnv.EnvMap = "env60.dds";
+        glassEnv.EnvU = new float[] { 1, 0, 0 };
+        glassEnv.EnvV = new float[] { 0, 0, 1 };
+        glassEnv.Textures["gloss"] = "half.dds";
+        float glassSpec = envV * tex;
+        float glassRgb = Mathf.Min(ms2 * baseRgb + glassSpec, 1f);
+        float glassA = Mathf.Min(baseA + glassSpec, 1f);
+        Model("glass_env_opacity", Grey(glassRgb * glassA, "MS2GlassMaterial env reflection + CalculateDiffuseOnlyAlpha"), glassEnv);
+        // base alpha 0 with alpha test GREATER 0: CalculateDiffuseOnlyAlpha raises opacity above 0 before the alpha test
+        var glassZero = Quad("MS2GlassMaterial", ambient: 0, tex: "zero_alpha.dds");
+        glassZero.Diffuse = new float[] { 0, 0, 0 };
+        glassZero.AlphaFlags = 0x12ED;
+        glassZero.EnvMap = "env60.dds";
+        glassZero.EnvU = new float[] { 1, 0, 0 };
+        glassZero.EnvV = new float[] { 0, 0, 1 };
+        glassZero.Textures["gloss"] = "half.dds";
+        Model("glass_alpha_test_after_spec", Grey(glassSpec * glassSpec, "MS2GlassMaterial alpha test runs after CalculateDiffuseOnlyAlpha"), glassZero);
+        // character material (per-pixel lighting) tints spherical env reflection by sun_specular (ms2standardmaterial.cpp:1534-1538)
+        var chrEnv = Quad("MS2CharacterMaterial", ambient: 0);
+        chrEnv.Diffuse = new float[] { 0, 0, 0 };
+        chrEnv.EnvMap = "env60.dds";
+        chrEnv.EnvU = new float[] { 1, 0, 0 };
+        chrEnv.EnvV = new float[] { 0, 0, 1 };
+        chrEnv.Textures["gloss"] = "half.dds";
+        Model("char_env_sun_tint", Grey(envV * tex * SunSpecular, "character material env reflection tinted by sun_specular"), chrEnv);
         // NiStandardMaterial (no material): 0.6 * 0.5 + material ambient 1 * the light's ambient 0.4
         float nis = SunColor * Ndl + SunAmbient;
         Model("none_nistandard", Grey(nis, "a mesh with no material under NiStandardMaterial's light"), Quad(null));
