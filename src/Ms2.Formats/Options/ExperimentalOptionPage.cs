@@ -891,6 +891,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 "Skips 50 ms diagonal hold on release. Applies at once."),
             B(MovementOptions.OriginalStickDeadzoneKey, "m_originalStickDeadzone", "Per-axis stick dead zone",
                 "Original square stick dead zone. Applies at once."),
+            B("responsive_rope", "m_responsiveRope", "Responsive rope",
+                "Turn at once; held Up takes a rope. Applies at once."),
         }),
         (OwnOptionTab.Interface, "Screenshots", new[]
         {

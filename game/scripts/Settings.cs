@@ -1488,6 +1488,7 @@ public static class Settings
         damageTextScale = null;
         colourBlind = -1;
         originalHitShake = null;
+        responsiveRope = null;
         alertFlash = null;
         alertDesktop = null;
         alertWhisper = null;
@@ -1969,6 +1970,19 @@ public static class Settings
         get => inactiveBarCooldowns ??= CfgBool("combat", Ms2.Formats.Options.CombatOptions.InactiveBarCooldownsKey, false);
         set => inactiveBarCooldowns = value;
     }
+
+    // ---- [movement]: feel options on the Experimental page (off = the original client) -----------------------------
+
+    /// <summary>Responsive rope ([movement] responsive_rope in local.cfg or user://settings.cfg; off by default): on a rope
+    /// a side key turns at once instead of after the client's 500 ms hold (StateRope::vfunc_8, statemanager.cpp:1360), and
+    /// a held Up key takes a rope in reach like a fresh press does. Reach, climb speed and the 100 ms up/down key delay
+    /// stay the client's.</summary>
+    public static bool ResponsiveRope
+    {
+        get => responsiveRope ??= CfgBool("movement", "responsive_rope", false);
+        set => responsiveRope = value;
+    }
+    static bool? responsiveRope;
 
     /// <summary>Whether <paramref name="key"/> is a [combat] option on the Experimental page.</summary>
     public static bool IsCombatOption(string key) =>

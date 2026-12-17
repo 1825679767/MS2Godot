@@ -53,6 +53,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "ground_snap" => "movement",
         "ceiling_bump" => "movement",
         "stair_smooth" => "movement",
+        "responsive_rope" => "movement",
         var k when k.StartsWith("alert_", StringComparison.Ordinal) => "alerts",
         _ => "render",
     };
@@ -98,6 +99,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         Ms2.Formats.Options.MovementOptions.OppositeKeysLastWinsKey => Settings.OppositeKeysLastWins,
         Ms2.Formats.Options.MovementOptions.CrispDiagonalReleaseKey => Settings.CrispDiagonalRelease,
         Ms2.Formats.Options.MovementOptions.OriginalStickDeadzoneKey => Settings.OriginalStickDeadzone,
+        "responsive_rope" => Settings.ResponsiveRope,
         "instant_hit_feedback" => Settings.InstantHitFeedback,
         "ground_snap" => Settings.GroundSnap,
         "ceiling_bump" => Settings.CeilingBump,
@@ -203,6 +205,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case Ms2.Formats.Options.MovementOptions.OppositeKeysLastWinsKey: Settings.OppositeKeysLastWins = on; break;
             case Ms2.Formats.Options.MovementOptions.CrispDiagonalReleaseKey: Settings.CrispDiagonalRelease = on; break;
             case Ms2.Formats.Options.MovementOptions.OriginalStickDeadzoneKey: Settings.OriginalStickDeadzone = on; break;
+            case "responsive_rope": Settings.ResponsiveRope = on; break;
             case "instant_hit_feedback": Settings.InstantHitFeedback = on; break;
             case "ground_snap": Settings.GroundSnap = on; break;
             case "ceiling_bump": Settings.CeilingBump = on; break;

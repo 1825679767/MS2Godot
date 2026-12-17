@@ -17,6 +17,7 @@ public partial class Player
     float ropeTake, ropeTakeDur, ropeKeyT, ropeTurnT = -1;
     float ropeStepT = -1, ropeStepDur, ropeStepPrev;   // m_timerA0
     bool ropeBegan, ropeRestart, ropeEndDone;   // ropeEndDone: this playback's EndOfSequence has run
+    bool ropeUpLatch;                     // responsive rope: set on the rope; a held Up takes none until it is let go off it
 
     /// <summary>MyPC::TryUseChairOrBed (@0x1415248d0, mypc.cpp:1734-1759): takes a ladder (0xbadf0a13) or rope (0xc13e30c8),
     /// or either when type is 0 (called from MyPC::vfunc_121 case 6 RideOffActionTakeLR, mypc.cpp:3439-3445).</summary>
@@ -76,6 +77,11 @@ public partial class Player
         return new Vector3(ropeBase.X + o.X, y, ropeBase.Z + o.Z);
     }
 
+    /// <summary>How long a side key is held before the rope turn starts: the client's 500 ms (StateRope::vfunc_8
+    /// m_timerD8, statemanager.cpp:1360), none with the responsive rope option. The jump key is read before the turn,
+    /// so a jump on the press frame leaves the rope as before.</summary>
+    internal static float TurnDelay(bool responsive) => responsive ? 0f : MoveConfig.RopeTurnDelay;
+
     void RopeUpdate(Vector2 rawInput, bool jumpPressed, float dt)
     {
         // StateRope::vfunc_8: up / down after 100 ms; left / right once held 500 ms since the press
@@ -85,7 +91,7 @@ public partial class Player
         bool sidePressed = rawInput.X != 0 && prevRawInput.X != rawInput.X;
         if (sidePressed) ropeTurnT = 0;
         if (ropeTurnT >= 0) ropeTurnT += dt;
-        if (ropeTurnT >= MoveConfig.RopeTurnDelay) input.X = rawInput.X < 0 ? -1 : rawInput.X > 0 ? 1 : 0;
+        if (ropeTurnT >= TurnDelay(Settings.ResponsiveRope)) input.X = rawInput.X < 0 ? -1 : rawInput.X > 0 ? 1 : 0;
         // m_pos98 on a rope is this gated key input itself, x -1 = left (StateRope::vfunc_8), not the camera move buffer's
         // x +1 = left: another client's rope state turns and climbs by it (statemanager.cpp:1297-1340)
         moveDir = new Vector3(input.X, input.Y, 0f);
