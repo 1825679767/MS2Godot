@@ -61,15 +61,14 @@ public sealed class SmartPushNotices
     public Func<int, string> RecipeName;
     /// <summary>ShowSystemNotice(text, 3, 1) (smartpush.cpp:1101): the mastery result info line.</summary>
     public Action<string> MasteryNotice;
+    /// <summary>Raised after CSmartPushAutoInteraction::vfunc_4 (smartpush.cpp:1104-1105) adds to GatherCounts.</summary>
+    public Action<int, int> GatherAdded;
     /// <summary>CSmartPushAutoFishing::vfunc_4's tail: SendFishingMode9 when the fishing manager has a rod out, then the option
     /// saved. STILL-OPEN: the fishing manager and the character options are not wired.</summary>
     public Action AutoFishingResult;
 
     /// <summary>g_143ab3150: the gather count per recipe id, which AutoInteraction results add to.</summary>
     public Dictionary<int, int> GatherCounts { get; }
-
-    /// <summary>Raised after CSmartPushAutoInteraction::vfunc_4 (smartpush.cpp:1104-1105) adds to GatherCounts.</summary>
-    public Action<int, int> GatherAdded;
 
     /// <summary>FUN_140dd86a0 (smartpushmanager.cpp:133) then the push's vfunc_4. The push exists only when the content has a class
     /// (CreatePushes), and the class decides: the base (:309) says an additionalEffect row's effect, at level 1, is active
