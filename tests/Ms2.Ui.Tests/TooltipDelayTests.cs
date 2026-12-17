@@ -111,6 +111,60 @@ public class TooltipDelayTests
         Assert.That(m.Errors, Is.Empty, string.Join("; ", m.Errors));
     }
 
+    [GameData]
+    [DataCase("MS2_DATA")]
+    [DataCase("MS2_GMS2_DATA")]
+    public void ATooltipClosedBeforeItShowedStartsNoGrace(string env)
+    {
+        // a sweep over a bag: each slot's tooltip closes while it still waits, so the next slot waits its own 100 ms
+        TooltipDelay.Mode = TooltipDelay.Smooth;
+        var m = TooltipPlacementTests.Movie.Open(720);
+        var item = TooltipPlacementTests.ItemData();
+        m.Create(1, item, Rect(600, 300));
+        m.P.AdvanceTime(20);
+        Destroy(m, 1);
+        m.P.AdvanceTime(5);
+        m.Create(2, item, Rect(640, 300));
+        Assert.That(Shown(m, 2), Is.False, "the next slot: hidden at create");
+        m.P.AdvanceTime(60);
+        Assert.That(Shown(m, 2), Is.False, "the next slot: hidden at 60 ms");
+        m.P.AdvanceTime(50);
+        Assert.That(Shown(m, 2), Is.True, "the next slot: shown after 100 ms");
+        Destroy(m, 2);
+        m.P.AdvanceTime(400);
+        // a label closed while it waits on its own onDelay timer did not show either
+        m.Create(3, Label("Hello"), Rect(600, 300));
+        m.P.AdvanceTime(20);
+        Destroy(m, 3);
+        m.P.AdvanceTime(5);
+        m.Create(4, item, Rect(640, 300));
+        Assert.That(Shown(m, 4), Is.False, "after a label that never showed: hidden at create");
+        Destroy(m, 4);
+        Assert.That(m.Errors, Is.Empty, string.Join("; ", m.Errors));
+    }
+
+    [GameData]
+    [DataCase("MS2_DATA")]
+    [DataCase("MS2_GMS2_DATA")]
+    public void AWaitingTooltipIsNotAShownOne(string env)
+    {
+        // a second tooltip made while the first still waits: none shows yet, so the second waits as well
+        TooltipDelay.Mode = TooltipDelay.Smooth;
+        var m = TooltipPlacementTests.Movie.Open(720);
+        var item = TooltipPlacementTests.ItemData();
+        m.Create(1, item, Rect(600, 300));
+        m.P.AdvanceTime(20);
+        m.Create(2, item, Rect(640, 300));
+        Assert.That(Shown(m, 2), Is.False, "the second: hidden at create");
+        m.P.AdvanceTime(110);
+        Assert.That(Shown(m, 1), Is.True, "the first: shown after its 100 ms");
+        Assert.That(Shown(m, 2), Is.True, "the second: shown after its 100 ms");
+        m.Create(3, item, Rect(700, 300));
+        Assert.That(Shown(m, 3), Is.True, "made while another shows: shown at create");
+        m.C.DestroyTooltips();
+        Assert.That(m.Errors, Is.Empty, string.Join("; ", m.Errors));
+    }
+
     // every way a held tooltip ends: the timer never shows a tooltip the movie no longer holds, and no timer is left
 
     [GameData]

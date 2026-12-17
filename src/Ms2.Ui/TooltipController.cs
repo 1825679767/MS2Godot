@@ -79,7 +79,7 @@ public sealed class TooltipController : UiController, ITooltipMovie
         // Classic (the default) adds nothing to the open: no lookup, no timer
         int mode = TooltipDelay.Mode;
         double? wait = mode == TooltipDelay.Classic ? null
-            : TooltipDelay.Wait(mode, open.Count > (Find(id) >= 0 ? 1 : 0) ? 0 : rt.TimerMs - lastCloseMs);
+            : TooltipDelay.Wait(mode, AnotherShown(id) ? 0 : rt.TimerMs - lastCloseMs);
         // a text or world map tooltip hides itself for data.onDelay (setTimeout; 1 ms at least, a 0 would mean 300 to
         // the sender's TooltipManager); every other kind ignores it
         if (wait is { } w && !(Host.Get(data, "onDelay") is null or Undefined)) Host.Set(data, "onDelay", Math.Max(1, w));
@@ -115,13 +115,28 @@ public sealed class TooltipController : UiController, ITooltipMovie
         })), (uint)ms, Array.Empty<object>(), false);
     }
 
-    /// <summary>A tooltip closes: its delay timer stops, and the movie clock is kept for <see cref="TooltipDelay.Smooth"/>.
-    /// When the movie already took it off its root (no tooltip has the id now), every held one off the root stops.</summary>
+    /// <summary>Another tooltip than <paramref name="id"/>'s shows on the root now: one held by the delay option, or a label
+    /// still hidden for its onDelay, does not count.</summary>
+    bool AnotherShown(object id)
+    {
+        if (root is not AsContainer r) return false;
+        double own = Rt.ToNumber(id);
+        for (int i = 0; i < r.numChildren; i++)
+            if (r.getChildAt(i) is { visible: true } c && Has(c, "getTooltipID") && Rt.ToNumber(Host.Invoke(c, "getTooltipID")) != own) return true;
+        return false;
+    }
+
+    /// <summary>A tooltip closes: its delay timer stops, and when it showed, the movie clock is kept for
+    /// <see cref="TooltipDelay.Smooth"/> (one closed while it still waited, as on a sweep over a bag, starts no grace).
+    /// When the movie already took it off its root (no tooltip has the id now), every held one off the root stops.
+    /// Classic with nothing held does no lookup.</summary>
     void Closed(object id)
     {
-        lastCloseMs = Host.Player.RT.TimerMs;
+        if (TooltipDelay.Mode == TooltipDelay.Classic && held.Count == 0) return;
+        var shown = TooltipById(id);
+        if (shown is { visible: true }) lastCloseMs = Host.Player.RT.TimerMs;
         if (held.Count == 0) return;
-        if (TooltipById(id) is { } tip)
+        if (shown is { } tip)
         {
             if (held.Remove(tip, out int timer)) Host.Player.RT.ClearTimeout(timer);
             return;
