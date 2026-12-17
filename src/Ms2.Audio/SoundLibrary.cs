@@ -4,7 +4,7 @@ namespace Ms2.Audio;
 public sealed class SoundClip
 {
     public string Name;
-    byte[] mp3;
+    volatile byte[] mp3;   // the first read publishes it to the readers outside payloadLock (Mp3, PayloadRead)
     Fsb5 payloadBank;
     FsbSample payloadSample;
     /// <summary>The clip's mp3 frame stream. An event clip's (<see cref="SoundLibrary.ResolveEvent"/>,

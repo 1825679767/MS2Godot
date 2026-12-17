@@ -174,6 +174,17 @@ public class MusicSegmentPayloadTests
     /// kept and read the clip (up to 4.3 MB held until the next cue start), (b) replaced the newer clip, and (c) had no drop.
     /// The two cues with the smallest start segments, on a fresh library.
     /// </summary>
+    /// <summary>A clip's payload is read under its lock and read outside it (the double check of <see cref="SoundClip.Mp3"/>,
+    /// <see cref="SoundClip.PayloadRead"/>): the field is volatile, so a reader on another thread that sees the array sees
+    /// its bytes.</summary>
+    [Test]
+    public void TheReadPayloadIsPublishedToReadersOutsideItsLock()
+    {
+        var f = typeof(SoundClip).GetField("mp3", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+        Assert.That(f, Is.Not.Null, "SoundClip.mp3");
+        Assert.That(f!.GetRequiredCustomModifiers(), Does.Contain(typeof(System.Runtime.CompilerServices.IsVolatile)), "mp3 is volatile");
+    }
+
     [Test, GameData]
     public void AStaleReadAheadKeepsNothing()
     {
