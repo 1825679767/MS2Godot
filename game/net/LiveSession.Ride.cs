@@ -329,7 +329,6 @@ public partial class LiveSession
         if (a == null) return;   // PCBase::vfunc_120 (pcbase.cpp:3291)
         // SetRideOnAction(spAction) (pcbase.cpp:3303 unloaded, :3315 after the ridee was made): kept for UseRideeItem
         if (fieldBuilder == null || player == null || !IsInstanceValid(player)) { ClearOwnRideLook(); OwnRideAction = a; return; }
-        if (player.Mount != null) return;   // PCBase::vfunc_120 (pcbase.cpp:3293): m_spB10 already set
         Mount m;
         // Ridee::FUN_1417043a0 (ridee.cpp:411) returns 0 for an unknown riding id: no ridee, no state change
         try { m = Mount.Load(PackSet.Shared(Settings.DataDir), fieldBuilder, a.RideId, Me?.User?.Gender ?? 1); }
