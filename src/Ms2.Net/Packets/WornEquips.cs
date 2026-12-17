@@ -54,6 +54,58 @@ public static class WornEquips
         return item.Slot;
     }
 
+    /// <summary>
+    /// CEquipment::FUN_1411e4150 (@0x1411e4150, equipment.cpp:1246-1279), called by CSceneStateGame::OnItemPutOnOrOff mode 5
+    /// (scenestategame.cpp:2588-2603) with <c>nKind = FUN_140222f60(nType)</c> (unit_1402226b0_featureenumhelpers.cpp:244-252:
+    /// 0..2 as is, else 6). Moves the worn item of <paramref name="p"/>'s uid to <paramref name="p"/>'s slot when that slot
+    /// is in <c>m_slots</c> (0..19, equipment.cpp:539-543) and the layer index is within <c>CEquipmentSlot::m_items</c> (0..5,
+    /// equipment.cpp:390): when <c>nKind</c> is 0 the lookup layer is the item's own (<see cref="Layer"/>), else <c>nKind</c>
+    /// (:1256). If another item already occupies that target slot at that layer, the two items swap slots (:1258-1268);
+    /// otherwise only the moved item takes the target slot (:1269-1275). Both lists preserve layer order as remove+re-insert
+    /// (FUN_1411ebec0 / FUN_1411ec190). Returns whether a move was applied.
+    /// </summary>
+    public static bool MoveWorn(ref IReadOnlyList<EquipItem> equips, ref IReadOnlyList<EquipItem> outfit2,
+        ItemPutOnOrOff.MoveWorn p, Func<int, int?> wornLayer)
+    {
+        if (p.Slot >= 20) return false;
+        int kind = p.Type <= 2 ? p.Type : 6;    // FUN_140222f60 (unit_1402226b0_featureenumhelpers.cpp:244-252)
+        if (kind >= 6) return false;
+        var gear = new List<EquipItem>(equips ?? Array.Empty<EquipItem>());
+        var outfit = new List<EquipItem>(outfit2 ?? Array.Empty<EquipItem>());
+        EquipItem item = gear.FirstOrDefault(e => e.Uid == p.Uid) ?? outfit.FirstOrDefault(e => e.Uid == p.Uid);
+        if (item == null) return false;
+        int itemLayer = Layer(item, wornLayer);
+        int lookupLayer = kind == 0 ? itemLayer : kind;
+        if ((uint)lookupLayer >= 6) return false;
+        var targetSlot = (EquipSlot)p.Slot;
+        var oldSlot = item.Slot;
+        var targetList = lookupLayer == 2 ? outfit : gear;
+        EquipItem other = targetList.FirstOrDefault(e => e.Slot == targetSlot && Layer(e, wornLayer) == lookupLayer);
+        if (other != null && !ReferenceEquals(other, item))
+        {
+            gear.Remove(item); outfit.Remove(item);
+            gear.Remove(other); outfit.Remove(other);
+            item.Slot = targetSlot;
+            other.Slot = oldSlot;
+            InsertByLayer(gear, outfit, item, itemLayer, wornLayer);
+            InsertByLayer(gear, outfit, other, Layer(other, wornLayer), wornLayer);
+        }
+        else
+        {
+            gear.Remove(item); outfit.Remove(item);
+            item.Slot = targetSlot;
+            InsertByLayer(gear, outfit, item, itemLayer, wornLayer);
+        }
+        equips = gear; outfit2 = outfit;
+        return true;
+    }
+
+    static void InsertByLayer(List<EquipItem> gear, List<EquipItem> outfit, EquipItem item, int layer, Func<int, int?> wornLayer)
+    {
+        if (layer == 2) outfit.Add(item);
+        else gear.Insert(gear.FindLastIndex(e => Layer(e, wornLayer) <= layer) + 1, item);
+    }
+
     /// <summary>The worn item of a hand slot that PC::UpdateWeaponAction (pc.cpp:2838-2964) and GetNormalAttackSkillId read when
     /// no held item fills it: FUN_141655ee0(slot, 1), the layer 0 item of the slot. The gear list holds layers 0 and 1 (a
     /// layer 1 weapon skin sits after the weapon), so the first item of the slot whose layer is 0; null when there is none.

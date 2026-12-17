@@ -175,4 +175,47 @@ public class WornEquipsTests {
             It(18100005, 20, EquipSlot.RH)).ToList();
         Assert.That(WornEquips.Drawn(look, Groups, _ => true).Select(e => e.Uid), Is.EqualTo(new long[] { 20, 2 }));
     }
+
+    [Test] public void MoveWornMovesToEmptySlotAndSwapsWithOccupiedSlotAtMatchingLayer() {
+        // CEquipment::FUN_1411e4150 (equipment.cpp:1246-1279): move RH weapon to empty LH slot
+        IReadOnlyList<EquipItem> gear = new List<EquipItem> { It(13100001, 10, EquipSlot.RH), It(11400000, 20, EquipSlot.LH) };
+        IReadOnlyList<EquipItem> outfit = new List<EquipItem>();
+        Assert.That(WornEquips.MoveWorn(ref gear, ref outfit, new ItemPutOnOrOff.MoveWorn(1, 10, (byte)EquipSlot.LH, 0), DataLayer), Is.True);
+        Assert.That(gear.Single(e => e.Uid == 10).Slot, Is.EqualTo(EquipSlot.LH), "moved to empty LH on layer 0 without disturbing layer 1 skin");
+        Assert.That(gear.Single(e => e.Uid == 20).Slot, Is.EqualTo(EquipSlot.LH), "layer 1 skin stays in LH");
+        Assert.That(gear.Select(e => e.Uid), Is.EqualTo(new long[] { 10, 20 }), "layer 0 stays before layer 1");
+
+        // swap two weapons in RH and LH on layer 0
+        var rh = It(13100002, 11, EquipSlot.RH);
+        gear = new List<EquipItem> { gear.Single(e => e.Uid == 10), rh, gear.Single(e => e.Uid == 20) };
+        Assert.That(WornEquips.MoveWorn(ref gear, ref outfit, new ItemPutOnOrOff.MoveWorn(1, 10, (byte)EquipSlot.RH, 0), DataLayer), Is.True);
+        Assert.That(gear.Single(e => e.Uid == 10).Slot, Is.EqualTo(EquipSlot.RH));
+        Assert.That(gear.Single(e => e.Uid == 11).Slot, Is.EqualTo(EquipSlot.LH));
+        Assert.That(gear.Select(e => e.Uid), Is.EqualTo(new long[] { 10, 11, 20 }), "item then other re-inserted in layer 0 before layer 1");
+
+        // swap in outfit2 tab (type 2 -> layer 2)
+        var tabRh = It(13100000, 30, EquipSlot.RH); tabRh.Variant = 2;
+        var tabLh = It(13100000, 31, EquipSlot.LH); tabLh.Variant = 2;
+        outfit = new List<EquipItem> { tabRh, tabLh };
+        Assert.That(WornEquips.MoveWorn(ref gear, ref outfit, new ItemPutOnOrOff.MoveWorn(1, 30, (byte)EquipSlot.LH, 2), DataLayer), Is.True);
+        Assert.That(outfit.Single(e => e.Uid == 30).Slot, Is.EqualTo(EquipSlot.LH));
+        Assert.That(outfit.Single(e => e.Uid == 31).Slot, Is.EqualTo(EquipSlot.RH));
+
+        // out-of-range slot (>= 20) or invalid type (> 2 -> FUN_140222f60 returns 6) leaves lists unchanged
+        Assert.That(WornEquips.MoveWorn(ref gear, ref outfit, new ItemPutOnOrOff.MoveWorn(1, 10, 20, 0), DataLayer), Is.False);
+        Assert.That(WornEquips.MoveWorn(ref gear, ref outfit, new ItemPutOnOrOff.MoveWorn(1, 10, (byte)EquipSlot.LH, 3), DataLayer), Is.False);
+        Assert.That(gear.Single(e => e.Uid == 10).Slot, Is.EqualTo(EquipSlot.RH));
+    }
+
+    [Test] public void MoveWornRejectsOutOfRangeLookupLayer() {
+        // CEquipmentSlot::m_items has 6 entries (0..5, equipment.cpp:390): kind 0 with an out-of-range Variant must return false
+        var hi = It(13100001, 40, EquipSlot.RH); hi.Variant = 6;
+        var neg = It(13100002, 41, EquipSlot.RH); neg.Variant = -2;
+        IReadOnlyList<EquipItem> gear = new List<EquipItem> { hi, neg };
+        IReadOnlyList<EquipItem> outfit = new List<EquipItem>();
+        Assert.That(WornEquips.MoveWorn(ref gear, ref outfit, new ItemPutOnOrOff.MoveWorn(1, 40, (byte)EquipSlot.LH, 0), DataLayer), Is.False);
+        Assert.That(WornEquips.MoveWorn(ref gear, ref outfit, new ItemPutOnOrOff.MoveWorn(1, 41, (byte)EquipSlot.LH, 0), DataLayer), Is.False);
+        Assert.That(gear.Single(e => e.Uid == 40).Slot, Is.EqualTo(EquipSlot.RH));
+        Assert.That(gear.Single(e => e.Uid == 41).Slot, Is.EqualTo(EquipSlot.RH));
+    }
 }
