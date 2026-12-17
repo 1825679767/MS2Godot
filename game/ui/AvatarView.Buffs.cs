@@ -59,7 +59,9 @@ public sealed partial class AvatarView
 #endif
 
     /// <summary>The clone list's effects on the window's model: the field's FUN_1411a49c0 / InsertEffect on the owner's node, here
-    /// the avatar in the window's effect layer, as another PC's (the instrument effects' kind).</summary>
+    /// the avatar in the window's effect layer. The kind is the caster's (FUN_141bd19d0, additionalcli_1.cpp:346-424): only
+    /// self-cast effects are cloned (FUN_14096d6b0) and CloneFrom makes the avatar their caster (additionalcli_1.cpp:103-114),
+    /// so it is the AvatarPC's kind 1 (AvatarPC::vfunc_58, avatarpc.cpp:743-747).</summary>
     sealed class CloneEffects : IBuffMotionEffects
     {
         readonly AvatarView view;
@@ -68,14 +70,14 @@ public sealed partial class AvatarView
         public int Keep(string effect, int ownerId, int casterId)
         {
             if (view.copy == null) return 0;
-            try { return view.EffectLayer().SpawnOn(effect, view.copy, Ms2.Audio.SoundMusicEffectState.CasterOtherPc); }
+            try { return view.EffectLayer().SpawnOn(effect, view.copy, Ms2.Audio.SoundMusicEffectState.CasterMyPc); }
             catch (Exception ex) { GD.PushWarning($"avatar view: keep effect {effect}: {ex.Message}"); return 0; }
         }
 
         public void Insert(string effect, int ownerId, int casterId)
         {
             if (view.copy == null) return;
-            try { view.EffectLayer().InsertOn(effect, view.copy, Ms2.Audio.SoundMusicEffectState.CasterOtherPc); }
+            try { view.EffectLayer().InsertOn(effect, view.copy, Ms2.Audio.SoundMusicEffectState.CasterMyPc); }
             catch (Exception ex) { GD.PushWarning($"avatar view: effect {effect}: {ex.Message}"); }
         }
 

@@ -86,6 +86,8 @@ public class EffectCasterKindSiteTests
             "0: the window avatar's glide idle effect, StateGlide's request with kind 0 and the owner as the actor (stateglide.cpp:144-149), entered by AvatarPC::FUN_1409f42a0"),
         new("ui/AvatarView.cs", "EffectLayer().SpawnOn(path, copy, Ms2.Audio.SoundMusicEffectState.CasterOtherPc)", "CasterOtherPc",
             "3: the window avatar's instrument effects (the enter's START_MUSIC and FUN_140ddfc00's state and row effects): the actor is the preview avatar, not the own PC (FUN_1417b8560 = 0), so kind 3 (stateplayinstrumentdata.cpp:481-587)"),
+        new("ui/AvatarView.Buffs.cs", "return view.EffectLayer().SpawnOn(effect, view.copy, Ms2.Audio.SoundMusicEffectState.CasterMyPc)", "CasterMyPc",
+            "1: the window avatar's cloned keep effects (ClonePC::vfunc_151, clonepc.cpp:580-650): the caster's FUN_141bd19d0 (additionalcli_1.cpp:346), only self-cast effects are cloned and CloneFrom makes the avatar the caster (additionalcli_1.cpp:103-114; AvatarPC::vfunc_58 = 1, avatarpc.cpp:743-747)"),
         new("ui/AvatarView.Gems.cs", "chairEffect = fx.SpawnOn(rod.ChairEffect, copy,", "CasterMyPc",
             "1: the window avatar's fishing chair effect, StateFishing::EquipRod passes WorldService::GetObjectKind(m_pOwner) (statefishingdata.cpp:531-537; AvatarPC::vfunc_58 = 1, avatarpc.cpp:743-747)"),
         new("ui/AvatarView.Gems.cs", "swimEffect = EffectLayer().SpawnOn(SwimGems.EffectName(ActWaterSwim, swimGem, bodyDir == \"male\" ? 0 : 1), copy,", "CasterMyPc",
