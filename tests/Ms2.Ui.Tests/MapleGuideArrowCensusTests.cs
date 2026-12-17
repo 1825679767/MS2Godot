@@ -464,4 +464,83 @@ public class MapleGuideArrowCensusTests
         TestContext.WriteLine($"GuideEventController.Process x60 ({DataSets.Var}): {bytes} B");
         Assert.That(bytes, Is.EqualTo(0), "steady-state guide arrow push + balloon layout must allocate 0 B per frame");
     }
+
+    [Test]
+    [GameData]
+    public void GuideObjectNodeWidthCeilMatchesAsTextFieldWidth()
+    {
+        var (packs, src, _, model) = Env();
+        var pane = new GuideEventController { Strings = GuideStrings.Shared(packs, "en") };
+        var host = LoadMovie(src, pane, model);
+
+        var tf = (AsTextField)host.RT.GetClass("flash.text.TextField").Construct();
+        tf.width = 120.4;
+        tf.height = 40;
+        tf.rotation = 45;
+
+        double as3Width = Math.Ceiling(Rt.ToNumber(host.Get(tf, "width")));
+        double baseWidth = Math.Ceiling(((AsDisplayObject)tf).width);
+        Assert.That(as3Width, Is.Not.EqualTo(baseWidth), "rotated AsTextField must differentiate AsTextField.width from AsDisplayObject.width");
+
+        var node = new GuideObjectNode(host, tf);
+        Assert.That(node.WidthCeil, Is.EqualTo(as3Width), "GuideObjectNode.WidthCeil must read AsTextField.width");
+    }
+
+    [Test]
+    public void ItemBookAddRaisesAddedOnlyAndMutationsRaiseUpdated()
+    {
+        var book = new ItemBook();
+        int added = 0, removed = 0, updated = 0;
+        book.Added += _ => added++;
+        book.Removed += (_, _) => removed++;
+        book.Updated += _ => updated++;
+
+        var item = new EquipItem { Uid = 100, Id = 33000004, Amount = 10, InventorySlot = 0 };
+        book.Apply(new ItemMessage.Add(item));
+        Assert.That((added, removed, updated), Is.EqualTo((1, 0, 0)), "Add must raise Added only, not Updated");
+
+        book.Apply(new ItemMessage.Amount(100, 9));
+        Assert.That((added, removed, updated), Is.EqualTo((1, 0, 1)), "Amount must raise Updated");
+
+        book.Apply(new ItemMessage.Move(100, 1, 0, 0));
+        Assert.That((added, removed, updated), Is.EqualTo((1, 0, 2)), "Move must raise Updated");
+
+        book.Apply(new ItemMessage.Update(100, new EquipItem { Uid = 100, Id = 33000004, Amount = 8, InventorySlot = 1 }));
+        Assert.That((added, removed, updated), Is.EqualTo((1, 0, 3)), "Update must raise Updated");
+
+        book.Apply(new ItemMessage.NotifyNew(100, 1, "Hero"));
+        Assert.That((added, removed, updated), Is.EqualTo((1, 0, 4)), "NotifyNew must raise Updated");
+
+        book.Apply(new ItemMessage.Remove(100));
+        Assert.That((added, removed, updated), Is.EqualTo((1, 1, 4)), "Remove must raise Removed only, not Updated");
+    }
+
+    [Test]
+    public void LiveGuideItemValidityAndListenersMatchClient()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "MS2Godot.sln"))) dir = dir.Parent;
+        Assert.That(dir, Is.Not.Null);
+        var src = File.ReadAllText(Path.Combine(dir!.FullName, "game", "net", "LiveSession.Guide.cs"));
+        Assert.That(src, Does.Contain("InstrumentManager.IsValidRecord"), "GuideItemValid must use InstrumentManager.IsValidRecord for pet/maid/score rules");
+        Assert.That(src, Does.Contain("Items.Updated +="), "WireGuideItemListeners must subscribe Items.Updated");
+        Assert.That(src, Does.Not.Contain("Items.Changed +="), "WireGuideItemListeners must not double-fire on Add via Items.Changed");
+
+        // Pet / maid expired items stay valid; depleted non-empty music scores are invalid (CItem::FUN_140528980)
+        var expiredPet = new EquipItem { Uid = 1, Id = 60000001, ExpiryTime = 100 };
+        var petData = new Ms2.Ui.Items.ItemData { Id = 60000001, Type = 0xb };
+        Assert.That(InstrumentManager.IsValidRecord(expiredPet, petData, 200), Is.True);
+
+        var expiredMaid = new EquipItem { Uid = 4, Id = 50500001, ExpiryTime = 100 };
+        var maidData = new Ms2.Ui.Items.ItemData { Id = 50500001, Type = 6, Subtype = 7, Param2 = 1 };
+        Assert.That(InstrumentManager.IsValidRecord(expiredMaid, maidData, 200), Is.True);
+
+        var expiredNormal = new EquipItem { Uid = 2, Id = 33000004, ExpiryTime = 100 };
+        var normalData = new Ms2.Ui.Items.ItemData { Id = 33000004 };
+        Assert.That(InstrumentManager.IsValidRecord(expiredNormal, normalData, 200), Is.False);
+
+        var depletedScore = new EquipItem { Uid = 3, Id = 35000001, RemainUses = 0, HasMusic = true, MusicWriter = "Bard" };
+        var scoreData = new Ms2.Ui.Items.ItemData { Id = 35000001, Type = 0xc };
+        Assert.That(InstrumentManager.IsValidRecord(depletedScore, scoreData, 200), Is.False);
+    }
 }

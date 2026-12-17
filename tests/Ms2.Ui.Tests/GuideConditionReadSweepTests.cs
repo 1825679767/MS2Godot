@@ -37,7 +37,7 @@ public class GuideConditionReadSweepTests
         public override bool TextFocused { get { R("TextFocused"); return truthy; } }
         public override bool IsKeyDown(int key) { R("IsKeyDown"); return truthy; }
         public override bool IsActionKeyDown(int action) { R("IsActionKeyDown"); return truthy; }
-        public override int FindKeyByActionAndPriority(int action, int priority) { R("FindKeyByActionAndPriority"); return truthy ? 1 : 0; }
+        public override int FindKeyByActionAndPriority(int action, int priority) { R("FindKeyByActionAndPriority"); return 1; }
         public override bool GetPairKey(int key, out int pair) { R("GetPairKey"); pair = 0; return truthy; }
         public override int GamepadState { get { R("GamepadState"); return 0; } }
         public override int GuideMode { get { R("GuideMode"); return 0; } }

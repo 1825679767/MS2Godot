@@ -83,11 +83,12 @@ public partial class LiveSession
     int guideFieldId = int.MinValue;
     Ms2.Formats.World.FieldData guideField;
 
+    /// <summary>CItem::FUN_140528980 (@0x140528980, item.cpp:1717-1738): expiry check including pet, maid, and music score rules.</summary>
     bool GuideItemValid(EquipItem it)
     {
         if (it == null) return false;
         long now = GameSession?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        return !(it.ExpiryTime > 0 && it.ExpiryTime <= now);
+        return Ms2.Ui.Hud.InstrumentManager.IsValidRecord(it, GuideHud?.GuideItemData(it.Id) ?? ItemDataOf(it.Id), now);
     }
 
     /// <summary>CGuideManager's UIItemEventListener slots (vfunc_2 @0x14138e940, vfunc_3 @0x14138ea00, vfunc_4/5
@@ -96,7 +97,7 @@ public partial class LiveSession
     {
         Items.Added += it => guide?.OnItemAdded(it.Id, GuideItemValid(it));
         Items.Removed += (it, _) => guide?.OnItemRemoved(GuideItemValid(it));
-        Items.Changed += uid => { if (uid != 0 && Items.Get(uid) is { } it) guide?.OnItemChanged(GuideItemValid(it)); };
+        Items.Updated += it => guide?.OnItemChanged(GuideItemValid(it));
     }
 
     void StartGuide()

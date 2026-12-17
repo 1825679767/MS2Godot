@@ -297,6 +297,9 @@ public sealed class ItemBook {
     /// Mode 3 (:2913-2927) raises it with true, inside the move, for each entry with uid 0: the item at that slot of the inventory
     /// dialog's selected tab (<see cref="SelectedTab"/>), which is the moved item before it takes its new slot.</summary>
     public event Action<EquipItem, bool> Removed;
+    /// <summary>The item event hub's vfunc_3/4 (UIItemEventListener vfunc_4/5, guideentity_1b.cpp:1022-1042) for an
+    /// existing item whose amount, slot, data, or new-flag changed (Amount, Move, Update, NotifyNew; not Add or Remove).</summary>
+    public event Action<EquipItem> Updated;
     /// <summary>Mode 0xa: the expand done (OnItemInventory's FUN_140d73bc0(0x2a2), <see cref="ItemInventoryAnswer.ExpandDone"/>).</summary>
     public event Action ExpandCompleted;
     /// <summary>Mode 0xc after SetExtraSlots, with the client tab: the open inventory dialog plays its expand effect.</summary>
@@ -308,7 +311,7 @@ public sealed class ItemBook {
             case ItemMessage.Load x: foreach (var i in x.Items) { TryAdd(i); Added?.Invoke(i); } Changed?.Invoke(0); break;
             case ItemMessage.LoadTab x: foreach (var i in x.Items) { TryAdd(i); Added?.Invoke(i); } Changed?.Invoke(0); break;
             case ItemMessage.Remove x: if (items.Remove(x.Uid, out var gone)) { Changed?.Invoke(x.Uid); Removed?.Invoke(gone, false); } break;
-            case ItemMessage.Amount x: if (items.TryGetValue(x.Uid, out var a)) { a.Amount = Clamp(a.Id, x.Count); Changed?.Invoke(x.Uid); } break;
+            case ItemMessage.Amount x: if (items.TryGetValue(x.Uid, out var a)) { a.Amount = Clamp(a.Id, x.Count); Changed?.Invoke(x.Uid); Updated?.Invoke(a); } break;
             case ItemMessage.Move x: {
                 // scenestategame.cpp:2913-2935: entry by entry, an uid of 0 raises Removed(true) for the item at that slot of the
                 // inventory dialog's tab, else the item leaves the bag and takes its new slot; then both come back
@@ -316,16 +319,19 @@ public sealed class ItemBook {
                 if (x.UidA == 0) RaiseMovedFrom(x.SlotA, null); else if (a1 != null) a1.InventorySlot = x.SlotA;
                 var b1 = x.UidB != 0 ? Get(x.UidB) : null;
                 if (x.UidB == 0) RaiseMovedFrom(x.SlotB, a1); else if (b1 != null) b1.InventorySlot = x.SlotB;
-                Changed?.Invoke(0); break;
+                Changed?.Invoke(0);
+                if (a1 != null) Updated?.Invoke(a1);
+                if (b1 != null) Updated?.Invoke(b1);
+                break;
             }
-            case ItemMessage.Update x: if (x.Item != null) { items[x.Item.Uid] = x.Item; Changed?.Invoke(x.Uid); } break;
+            case ItemMessage.Update x: if (x.Item != null) { items[x.Item.Uid] = x.Item; Changed?.Invoke(x.Uid); Updated?.Invoke(x.Item); } break;
             case ItemMessage.Reset x:
                 // RemoveItemsInCategory: GetItemsInCategory (inventory.cpp:987) finds nothing for a tab outside the categories
                 if (TabOf != null && (uint) x.Tab < Tabs) foreach (var i in items.Values.Where(i => TabOf(i.Id) == x.Tab).ToList()) items.Remove(i.Uid);
                 Changed?.Invoke(0); break;
             case ItemMessage.ExpandCount x: SetExtraSlots(x.Tab, x.Count); Changed?.Invoke(0); ExtraSlotsSet?.Invoke(x.Tab); break;
             case ItemMessage.ExpandComplete: ExpandCompleted?.Invoke(); break;
-            case ItemMessage.NotifyNew x: if (items.TryGetValue(x.Uid, out var nw)) { nw.IsNew = true; if (!string.IsNullOrEmpty(x.Name)) nw.NotifiedName = x.Name; NotifiedNew?.Invoke(x.Uid, x.Arg); Changed?.Invoke(x.Uid); } break;
+            case ItemMessage.NotifyNew x: if (items.TryGetValue(x.Uid, out var nw)) { nw.IsNew = true; if (!string.IsNullOrEmpty(x.Name)) nw.NotifiedName = x.Name; NotifiedNew?.Invoke(x.Uid, x.Arg); Changed?.Invoke(x.Uid); Updated?.Invoke(nw); } break;
             case ItemMessage.Error x: ErrorReceived?.Invoke(x.Code, x.ItemId, x.Value); break;
         }
     }
