@@ -181,4 +181,32 @@ public class ItemExchangeScrollCheckTests
         Assert.That(kept.MergeId, Is.EqualTo(1), "a set merge id is kept");
         Assert.That(new ItemOptions().CopyGroup4From(null), Is.False);
     }
+
+    /// <summary>The set is TrySetStatOption / TrySetSpecialOption (itemoptiondata_1.cpp:65-75), which refuse an option without a
+    /// value (HasValue, itemoptiondata_2.cpp:271): a zero entry is not copied. A GMS2 target's rates come along to a made
+    /// record that was built without rate sets (ItemTooltip's made record is a plain EquipItem).</summary>
+    [Test]
+    public void TheCopyTakesGms2RatesAndSkipsOptionsWithoutAValue()
+    {
+        var gms2 = ItemOptions.ForGms2();
+        gms2.MergeId = 30000900;
+        gms2.Stat[4][3] = 120; gms2.StatRate[4][3] = 0.05f;
+        gms2.Stat[4][4] = 0; gms2.StatRate[4][4] = 0.02f;
+        gms2.Special[4][0x11] = 0; gms2.SpecialRate[4][0x11] = 0.1f;
+        gms2.Stat[4][5] = 0;
+        var made = new EquipItem().Options;
+        Assert.That(made.CopyGroup4From(gms2), Is.True);
+        Assert.That(made.Stat[4], Is.EquivalentTo(new Dictionary<int, int> { [3] = 120, [4] = 0 }), "a rate-only option has a value; a bare zero does not");
+        Assert.That(made.StatRate, Has.Length.EqualTo(made.Stat.Length));
+        Assert.That(made.StatRate[4], Is.EquivalentTo(new Dictionary<int, float> { [3] = 0.05f, [4] = 0.02f }));
+        Assert.That(made.SpecialRate[4], Is.EquivalentTo(new Dictionary<int, float> { [0x11] = 0.1f }));
+        Assert.That(made.Special[4], Is.EquivalentTo(new Dictionary<int, int> { [0x11] = 0 }));
+
+        var kms = new ItemOptions { MergeId = 0 };
+        var from = new ItemOptions { MergeId = 7 };
+        from.Stat[4][3] = 0; from.Special[4][0x11] = 0;
+        Assert.That(kms.CopyGroup4From(from), Is.False, "zero-value options are refused");
+        Assert.That((kms.Stat[4].Count, kms.Special[4].Count, kms.MergeId), Is.EqualTo((0, 0, 0)));
+        Assert.That(kms.StatRate, Is.Empty, "no rate sets made for a KMS copy");
+    }
 }

@@ -106,7 +106,9 @@ public sealed class ItemOptions {
 
     /// <summary>CItemStatus::CopyGroup4From (@0x1406308a0, itemsocketsystemutil.cpp:2060): every group 4 (merge) stat option of
     /// id below 0x23 and special option of id below 0xcf the other has is set here, and the merge id taken when this one has
-    /// none; true when one was copied.</summary>
+    /// none; true when one was copied. The set is CItemOption::TrySetStatOption / TrySetSpecialOption (itemoptiondata_1.cpp:65-75),
+    /// which refuse an option without a value (HasValue, itemoptiondata_2.cpp:271): an entry with no value and no rate is skipped.
+    /// A GMS2 source's rates come along even when this one was made without rate sets.</summary>
     public bool CopyGroup4From(ItemOptions other)
     {
         if (other == null || other.Stat.Length <= 4 || Stat.Length <= 4) return false;
@@ -114,20 +116,32 @@ public sealed class ItemOptions {
         foreach (var (id, v) in other.Stat[4])
         {
             if ((uint)id >= 0x23) continue;
+            float r = other.StatRate.Length > 4 && other.StatRate[4].TryGetValue(id, out float rv) ? rv : 0f;
+            if (v == 0 && r == 0f) continue;
             Stat[4][id] = v;
-            if (other.StatRate.Length > 4 && StatRate.Length > 4 && other.StatRate[4].TryGetValue(id, out float r)) StatRate[4][id] = r;
+            if (r != 0f) EnsureRates(ref StatRate, Stat.Length)[4][id] = r;
             if (MergeId == 0) MergeId = other.MergeId;
             changed = true;
         }
         foreach (var (id, v) in other.Special[4])
         {
             if ((uint)id >= 0xcf) continue;
+            float r = other.SpecialRate.Length > 4 && other.SpecialRate[4].TryGetValue(id, out float rv) ? rv : 0f;
+            if (v == 0 && r == 0f) continue;
             Special[4][id] = v;
-            if (other.SpecialRate.Length > 4 && SpecialRate.Length > 4 && other.SpecialRate[4].TryGetValue(id, out float r)) SpecialRate[4][id] = r;
+            if (r != 0f) EnsureRates(ref SpecialRate, Special.Length)[4][id] = r;
             if (MergeId == 0) MergeId = other.MergeId;
             changed = true;
         }
         return changed;
+    }
+
+    static Dictionary<int, float>[] EnsureRates(ref Dictionary<int, float>[] rates, int len)
+    {
+        if (rates.Length > 4) return rates;
+        var grown = new Dictionary<int, float>[len];
+        for (int i = 0; i < len; i++) grown[i] = i < rates.Length ? rates[i] : new();
+        return rates = grown;
     }
 }
 
