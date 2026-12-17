@@ -68,14 +68,14 @@ public class VoicePitchSiteTests
 
     /// <summary>
     /// Another PC's effect voices are pitched by that PC's own buff list: the remote layer registers the list of every PC it
-    /// spawns (AddUserBuffs), and EffectOwners.Of reads the registered list of the effect's actor.
+    /// spawns (AddUserBuffs), and EffectOwners.Of reads the registered list of the effect's actor (with its gender and job code).
     /// </summary>
     [Test]
     public void AnotherPcsEffectSoundPartTakesItsPitchFromItsBuffs()
     {
         var game = GameDir();
         var owners = Code(File.ReadAllText(Path.Combine(game, "net", "EffectOwners.cs")));
-        Assert.That(owners, Does.Match(@"remoteBuffs\.TryGetValue\(actor, out var \w+\) \? \w+\.SoundPitch"), "EffectOwners.Of reads no registered PC's pitch");
+        Assert.That(owners, Does.Match(@"remoteActors\.TryGetValue\(actor, out var (\w+)\)\)\s*return new EffectOwner\([^;]*SoundPitch: \1\.Buffs\?\.SoundPitch"), "EffectOwners.Of reads no registered PC's pitch");
         var remote = Code(File.ReadAllText(Path.Combine(game, "net", "RemoteLayer.cs")));
         Assert.That(remote, Does.Match(@"EffectOwners\.Register\(r\.Buffs,"), "the remote layer registers no PC's buff list");
     }
