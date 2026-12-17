@@ -623,6 +623,8 @@ public partial class ExperimentalOptionsDriver : Node
             cfg.SetValue("render", "view_distance", 200);
             cfg.SetValue("game", "hud_max_aspect", 16);
             cfg.SetValue("game", "camera_fov", 15);
+            cfg.SetValue("game", "camera_smooth_collision", true);
+            cfg.SetValue("game", "camera_smooth_follow", true);
             cfg.SetValue("accessibility", "tts", true);
             cfg.SetValue("combat", "party_effect_opacity", "50");
             cfg.Save(Settings.UserConfig);
@@ -634,6 +636,8 @@ public partial class ExperimentalOptionsDriver : Node
             if (Settings.HdrPeakNits != 1200f) Fail($"reload: HdrPeakNits is {Settings.HdrPeakNits}, want 1200");
             if (Settings.ViewDistance != 200) Fail($"reload: ViewDistance is {Settings.ViewDistance}, want 200");
             if (Settings.CameraFovOffset != 15) Fail($"reload: CameraFovOffset is {Settings.CameraFovOffset}, want 15");
+            if (!Settings.CameraSmoothCollision) Fail("reload: CameraSmoothCollision stayed false");
+            if (!Settings.CameraSmoothFollow) Fail("reload: CameraSmoothFollow stayed false");
             if (Settings.PartyEffectOpacity != 50) Fail($"reload: PartyEffectOpacity is {Settings.PartyEffectOpacity}, want 50");
 
             // Restore defaults via ReloadFromDisk and verify live hosts return to defaults immediately.
@@ -644,6 +648,8 @@ public partial class ExperimentalOptionsDriver : Node
             cfg.SetValue("render", "view_distance", ViewDistanceOptions.DefaultPercent);
             cfg.SetValue("game", "hud_max_aspect", 0);
             cfg.SetValue("game", "camera_fov", CameraOptions.DefaultExtraFovDeg);
+            cfg.SetValue("game", "camera_smooth_collision", false);
+            cfg.SetValue("game", "camera_smooth_follow", false);
             cfg.SetValue("accessibility", "tts", false);
             cfg.SetValue("combat", "party_effect_opacity", "100");
             cfg.Save(Settings.UserConfig);
@@ -652,6 +658,8 @@ public partial class ExperimentalOptionsDriver : Node
             if (SoundMix.Shared.BackgroundVolumePercent != FrameLimiter.DefaultBgVolume) Fail($"reload restore: BackgroundVolumePercent is {SoundMix.Shared.BackgroundVolumePercent}");
             if (UiScale.ExtraScalePercent != GameOption.Interface.DefaultExperimentalScale) Fail($"reload restore: UiScale.ExtraScalePercent is {UiScale.ExtraScalePercent}");
             if (UiScale.HudMaxAspect != 0) Fail($"reload restore: UiScale.HudMaxAspect is {UiScale.HudMaxAspect}");
+            if (Settings.CameraSmoothCollision) Fail("reload restore: CameraSmoothCollision stayed true");
+            if (Settings.CameraSmoothFollow) Fail("reload restore: CameraSmoothFollow stayed true");
         }
 
         Done(null);
