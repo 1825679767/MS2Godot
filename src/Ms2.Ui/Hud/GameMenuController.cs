@@ -24,6 +24,7 @@ public sealed class GameMenuController : UiController
     public override bool AlwaysOn => true;
     /// <summary>FUN_141ad9e50 reopens it after a field move (0x4e28, when not bTab2).</summary>
     public override bool ReopenedAtFieldEnter => true;
+    public override bool IsReopenedAtFieldEnter(in FieldEnterReopenContext ctx) => !ctx.Tab2;
 
     /// <summary>GetTypeName (@0x141936630, uigamemenudialog.cpp:809): the settings file's name and what the guide's
     /// dialog lookups match (CUIService::FindObjectByName compares it).</summary>

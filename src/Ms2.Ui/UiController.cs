@@ -3,6 +3,20 @@ using Ms2.Avm2;
 namespace Ms2.Ui;
 
 /// <summary>
+/// Runtime state checked by CUIService::FUN_141ad9e50 (@0x141ad9e50, uiservice.cpp:714-790) when reopening play-scene dialogs
+/// after a field move: <see cref="Tab2"/> (CubeMapInformationService::FUN_1410c3600(2) == 1), party membership, saved FPS /
+/// damage meter options, non-empty NoticeDialogUrl, and HighlightGameMenu feature 0xdd.
+/// </summary>
+public readonly record struct FieldEnterReopenContext(
+    bool Tab2 = false,
+    bool InParty = false,
+    bool ShowFps = false,
+    bool IndividualDamageMeterOn = false,
+    bool ChaosDamageMeterOn = false,
+    bool HasNoticeDialogUrl = false,
+    bool HighlightGameMenuFeature = true);
+
+/// <summary>
 /// One UI movie's game-side controller (the client's UISwfEntity / UIDialog subclass). Overrides mirror the client's
 /// virtuals: <see cref="OnLoadComplete"/>, <see cref="OnCallback"/> (vfunc_28), <see cref="GetUserData"/> (vfunc_45),
 /// <see cref="OnStatus"/> (UIStatusEventListener vfunc_oa0_3+N), <see cref="Layout"/> (vfunc_43).
@@ -174,11 +188,15 @@ public abstract class UiController
     /// WorldService::OnObjectCreated for the local player, worldservice_1.cpp:3126-3145), right after the old field's unload closed
     /// it (<see cref="CloseAtSceneLeave"/>), or it is no CUIService dialog (a messenger browser's window). The HUD keeps these open
     /// over the move instead of closing and opening them again. False for the rest, which the move closes.
-    /// STILL-OPEN: the list's conditions (bTab2 from CubeMapInformationService FUN_1410c3600(2) for the game menu and the player
-    /// info, the party for 0x4e45 / 0x4f23, the options for 0x4e7d / 0x4edf / 0x4f23, the notice URL for 0x4ee9) are not
-    /// checked here; a dialog the client would not reopen stays open.
+    /// Conditional reopen rules (bTab2, party, options, notice URL, feature 0xdd) are evaluated by <see cref="IsReopenedAtFieldEnter"/>.
     /// </summary>
     public virtual bool ReopenedAtFieldEnter => false;
+
+    /// <summary>
+    /// Evaluates whether this dialog would be reopened by CUIService::FUN_141ad9e50 (@0x141ad9e50, uiservice.cpp:714-790) under
+    /// <paramref name="ctx"/>. Defaults to <see cref="ReopenedAtFieldEnter"/>; dialogs with conditional reopen rules override it.
+    /// </summary>
+    public virtual bool IsReopenedAtFieldEnter(in FieldEnterReopenContext ctx) => ReopenedAtFieldEnter;
 
     /// <summary>
     /// One dialog's turn in CUIService::CloseClosableDialogs (@0x141adc050, uiservice.cpp:1496-1510): a dialog with flag 2 is skipped,

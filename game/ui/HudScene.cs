@@ -2589,8 +2589,21 @@ public partial class HudScene : Node, IUiStageHost
         SceneChange.FieldUnloaded();
         OnSceneLeft();
         CloseHomeMenuOnLeave();
-        DialogGates.CloseClosable(MovieDialog.Live);
+        DialogGates.CloseClosable(MovieDialog.Live, CurrentFieldEnterReopenContext());
         CloseMarketAndClearAds();
+    }
+
+    FieldEnterReopenContext CurrentFieldEnterReopenContext()
+    {
+        var live = Ms2Godot.Net.LiveSession.Instance;
+        return new FieldEnterReopenContext(
+            Tab2: live?.CubeMap?.PlotMode == 2,
+            InParty: partyBook?.IsInParty == true,
+            ShowFps: GameOptions.Current.GraphicOption.ShowFrameRate,
+            IndividualDamageMeterOn: IndividualMeterOn(),
+            ChaosDamageMeterOn: ChaosMeterOn(),
+            HasNoticeDialogUrl: assets != null && !string.IsNullOrEmpty(FeatureElements.Constants(assets.Packs).String("NoticeDialogUrl", "")),
+            HighlightGameMenuFeature: hudModel?.IsFeatureEnabled(HighlightGameMenuController.Feature) == true);
     }
 
     /// <summary>CMeratMarketMan::CloseMarketAndClearAds (@0x140d5a290, meratmarketman.cpp:1615) for the live session.</summary>

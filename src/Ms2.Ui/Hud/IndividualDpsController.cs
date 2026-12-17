@@ -30,6 +30,7 @@ public sealed class IndividualDpsController : UiController
     public override bool AlwaysOn => true;
     /// <summary>FUN_141ad9e50 reopens it after a field move (0x4edf, with the individual meter on).</summary>
     public override bool ReopenedAtFieldEnter => true;
+    public override bool IsReopenedAtFieldEnter(in FieldEnterReopenContext ctx) => ctx.IndividualDamageMeterOn;
 
     readonly BattleRecordManager records;
     ulong? lastTick;                                    // m_tick (Unk_IntervalTimer)

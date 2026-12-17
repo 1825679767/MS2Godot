@@ -21,6 +21,7 @@ public sealed class NoticeDialogController : UiController
     public override bool AlwaysOn => true;
     /// <summary>FUN_141ad9e50 reopens it after a field move (0x4ee9, when the notice URL is set).</summary>
     public override bool ReopenedAtFieldEnter => true;
+    public override bool IsReopenedAtFieldEnter(in FieldEnterReopenContext ctx) => ctx.HasNoticeDialogUrl;
     protected override string EntityMethod => "alignment";        // GameEntity's; the dialog is the movie's only GameEntity
     public override string TypeName => "NoticeDialog";            // GetTypeName (:96)
     public override bool KeysWhileTextFocused => true;   // FUN_1422dc3b0(1) in the ctor (uinoticedialog.cpp:85)

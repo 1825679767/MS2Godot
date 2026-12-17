@@ -41,8 +41,9 @@ public sealed class HighlightGameMenuController : UiController
     protected override string EntityMethod => "alignment";             // Dialog's
     public override string TypeName => "HighlightGameMenu";            // GetTypeName (@0x140c22690)
     public override bool AlwaysOn => true;                               // SetFlag(0, 1) in the ctor
-    /// <summary>FUN_141ad9e50 reopens it after a field move.</summary>
+    /// <summary>FUN_141ad9e50 reopens it after a field move (0x4f75, feature 0xdd &amp;&amp; !bTab2, uiservice.cpp:778-779).</summary>
     public override bool ReopenedAtFieldEnter => true;
+    public override bool IsReopenedAtFieldEnter(in FieldEnterReopenContext ctx) => ctx.HighlightGameMenuFeature && !ctx.Tab2;
 
     /// <summary>IsRegionNA (the ctor, :412): the "enchantscroll" kind is registered.</summary>
     public bool RegionNA;
