@@ -716,8 +716,8 @@ public sealed partial class RemoteLayer
     /// the records' attack damage is the packet's skill at motion 0, attack 0 (mode 6), or the region skill object's skill and
     /// level at motion 0 and the packet's attack (mode 5, nothing without the object). The region's own hit effect, which
     /// mode 5 plays first, plays when the packet is read (<see cref="Ms2Godot.World.RegionSkills.PlayHit"/>).
-    /// STILL-OPEN: the region is looked up when the queue is drained, so a region removed in the same read as its damage
-    /// gives no per-target effectHit here; the client reads both in order.
+    /// The region is looked up at the drain, in packet order: its removal waits in the same queue behind the damage read
+    /// before it (<see cref="Ms2.Net.Replay.RegionSkillRemovedEvent"/>), as the client's packet switch reads both in order.
     /// </summary>
     void OnSplashHitEffects(SkillDamage d)
     {
