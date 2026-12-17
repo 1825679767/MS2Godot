@@ -440,7 +440,7 @@ public partial class FieldContents : Node3D
         if (move.At is { } at)
         {
             var spot = FieldBuilder.ToGodotPoint(at) + new Vector3(0, 5, 0);
-            player.GlobalPosition = spot; player.SpawnPoint = spot; player.Velocity = Vector3.Zero;
+            player.GlobalPosition = spot; player.SpawnPoint = spot; player.ResetMotion();
             double a = move.RotZDeg * Math.PI / 180;
             player.Face(FieldBuilder.ToGodotPoint(new Vec3(Math.Sin(a), -Math.Cos(a), 0)));
             GD.Print($"arrived at the server's position, ms2 {at}");
@@ -451,7 +451,7 @@ public partial class FieldContents : Node3D
         var pos = FieldBuilder.ToGodotPoint(p.Position) + new Vector3(0, 5, 0);
         player.GlobalPosition = pos;
         player.SpawnPoint = pos;
-        player.Velocity = Vector3.Zero;
+        player.ResetMotion();
         double yaw = p.RotZDeg * Math.PI / 180;
         player.Face(FieldBuilder.ToGodotPoint(new Vec3(Math.Sin(yaw), -Math.Cos(yaw), 0)));
         GD.Print($"arrived at portal {p.Id} ({p.Entity.Name}) from field {move.FromFieldId}, ms2 {p.Position}");

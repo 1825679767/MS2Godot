@@ -3466,7 +3466,13 @@ public partial class LiveSession : Node
         selfAddAt = null;
         var g = new Vector3(add.Position.X, add.Position.Z, -add.Position.Y);
         var at = remote?.SpawnPoint(g) ?? g + Vector3.Up * 25f;
-        found.GlobalPosition = at; found.SpawnPoint = at; found.Velocity = Vector3.Zero;
+        found.GlobalPosition = at; found.SpawnPoint = at;
+        // OnAddUser makes a fresh MyPC / GameObjectController (scenestategame.cpp:11119, pcbase.cpp:914-916;
+        // m_nCollisionFlags = 0, empty hit report, unit_14123f5b0_gameobjectcontrollerphysxhelpers.cpp:36): clear any
+        // ground contact the pre-bind Player picked up during field load so PCBase::vfunc_68's still skip does not hold
+        // the body in mid-air when SpawnPoint's overlap test leaves it above the floor.
+        found.ResetMotion();
+        found.CameraSnap?.Invoke();
         double a = add.RotZ * Math.PI / 180;
         found.Face(new Vector3((float)Math.Sin(a), 0, (float)Math.Cos(a)));
         found.SetStandCell(add.StandCell);   // FUN_141678300 (scenestategame.cpp:11288)

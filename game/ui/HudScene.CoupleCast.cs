@@ -83,11 +83,11 @@ public partial class HudScene
             return hit.Count != 0;
         }
 
-        /// <summary>CheckCapsuleOverlap: the PC capsule standing at the point.</summary>
+        /// <summary>CPhysXHelper::CheckCapsuleOverlap (@0x14168a770, physxhelper.cpp:529-556): the PC capsule standing at the point on 0x289 (water group 8 excluded).</summary>
         public bool CapsuleOverlaps(System.Numerics.Vector3 point)
         {
             using var shape = new CapsuleShape3D { Radius = MoveConfig.Radius, Height = MoveConfig.Height };
-            using var sq = new PhysicsShapeQueryParameters3D { Shape = shape, CollisionMask = MoveConfig.DownRayGroups,
+            using var sq = new PhysicsShapeQueryParameters3D { Shape = shape, CollisionMask = MoveConfig.CheckCapsuleOverlapGroups,
                 Transform = new Transform3D(Basis.Identity, G(point) + Vector3.Up * (MoveConfig.Height / 2)) };
             using var over = (Godot.Collections.Array)space.IntersectShape(sq, 1);
             return over.Count != 0;

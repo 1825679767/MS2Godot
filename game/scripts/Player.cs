@@ -318,20 +318,28 @@ public partial class Player : CharacterBody3D
         AttachKeyInput();
     }
 
-    /// <summary>Back to StateIdle with no motion (after a teleport).</summary>
+    /// <summary>Back to StateIdle with no motion or ground contact (after a teleport or OnAddUser placement;
+    /// GameObjectController ctor @0x14123f2d0, unit_14123f5b0_gameobjectcontrollerphysxhelpers.cpp:31-52).</summary>
     public void ResetMotion()
     {
         jumping = false;
+        lift.End();
         kVel = Vector3.Zero;
         Velocity = Vector3.Zero;
         airTime = 0;
         fallTimerRunning = false;
+        wallHit = false;
+        fallMarked = false;
+        footFallMarked = false;
         ClearSkillInputMove();
         fallStartY = float.NaN;
         rideOffClimbSentAt = double.NegativeInfinity;
         ropeUpLatch = false;
+        nxHit = 0;                        // GameObjectController::ClearCollisionFlags (@0x141241070): no stale ground contact from before the move
         ClearHitReport();                 // FUN_1416629d0 clears the hit report after placing the PC
-        if (nx != null) nx.IgnoreClimb = null;   // a ladder jump's pass through the stack ends here too (Enter returns early when dead)
+        carry.Anchor(null, default);      // PCBase m_unk_ae0 / m_posAE8: no moving-platform carry from before the move
+        Push.Reset();
+        if (nx != null) { nx.IgnoreClimb = null; nx.IgnoreGroups = 0; }   // a ladder jump's pass through the stack ends here too (Enter returns early when dead)
         Enter(MoveState.Idle);
         ClearStairSmooth();
     }
@@ -1706,6 +1714,11 @@ public partial class Player : CharacterBody3D
         var t = new Transform3D(Basis.Identity, feet + new Vector3(0, 2, 0));
         return nx.OverlapsAt(t, CapsuleOverlapGroups);
     }
+
+    /// <summary>CPhysXHelper::CheckCapsuleOverlap (@0x14168a770, physxhelper.cpp:529-556): PC capsule at feet (center
+    /// feet + 52.5, no +2 offset) against 0x289 (groups 0, 3, 7 and 9, water group 8 excluded).</summary>
+    bool CheckCapsuleOverlap(Vector3 feet) =>
+        nx.OverlapsAt(new Transform3D(Basis.Identity, feet), MoveConfig.CheckCapsuleOverlapGroups);
 
     // ---- animation -----------------------------------------------------------------------------------------------------
 

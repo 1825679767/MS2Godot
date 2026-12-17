@@ -1805,20 +1805,22 @@ public sealed partial class RemoteLayer : Node3D
     /// </summary>
     internal Vector3 SpawnPoint(Vector3 packet)
     {
-        var at = packet + Vector3.Up * 25f;
+        var at = new Vector3(packet.X, Ms2.Formats.World.SpawnGroundSnap.RaisedZ(packet.Y), packet.Z);
         var space = GetWorld3D().DirectSpaceState;
         using var q = PhysicsRayQueryParameters3D.Create(at, at + Vector3.Down * MoveConfig.UnlimitedRay, MoveConfig.DownRayGroups);
         q.HitBackFaces = false;
         using var hit = space.IntersectRay(q);
         if (hit.Count == 0) return at;
-        var p = (Vector3)hit[PhysicsKeys.Position] + Vector3.Up * 25f;
-        // CPhysXHelper::CheckCapsuleOverlap: the PC capsule at the point on 0x389
+        var hitPos = (Vector3)hit[PhysicsKeys.Position];
+        var p = hitPos + Vector3.Up * Ms2.Formats.World.SpawnGroundSnap.Lift;
+        // CPhysXHelper::CheckCapsuleOverlap (@0x14168a770, physxhelper.cpp:529-556): the PC capsule at the point on 0x289
         using var shape = new CapsuleShape3D { Radius = MoveConfig.Radius, Height = MoveConfig.Height };
-        using var sq = new PhysicsShapeQueryParameters3D { Shape = shape, CollisionMask = MoveConfig.DownRayGroups,
+        using var sq = new PhysicsShapeQueryParameters3D { Shape = shape, CollisionMask = MoveConfig.CheckCapsuleOverlapGroups,
             Transform = new Transform3D(Basis.Identity, p + Vector3.Up * (MoveConfig.Height / 2)) };
         using var over = (Godot.Collections.Array)space.IntersectShape(sq, 1);
         // the overlap test has no sides: the field's one-sided mesh triangles count from behind too (NxController.Overlaps)
-        return over.Count == 0 && !TwoSidedSpace.Overlaps(GetWorld3D(), shape, sq.Transform, MoveConfig.DownRayGroups) ? p : at;
+        bool overlaps = over.Count != 0 || TwoSidedSpace.Overlaps(GetWorld3D(), shape, sq.Transform, MoveConfig.CheckCapsuleOverlapGroups);
+        return new Vector3(packet.X, Ms2.Formats.World.SpawnGroundSnap.ResolveZ(packet.Y, hitPos.Y, overlaps), packet.Z);
     }
 
     /// <summary>

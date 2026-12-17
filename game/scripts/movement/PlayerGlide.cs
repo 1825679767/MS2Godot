@@ -101,8 +101,8 @@ public partial class Player
         var p = GlobalPosition;
         if (glide.Start(row, GlideStartZ, fromGlide, p.Y, BoundsMax.Z)) GlideHeightNotice?.Invoke();
         StopJump();
-        // MyPC: CheckCapsuleOverlap at the feet (stateglide.cpp:134-139), else SendRequestCube and CPushControl::Reset
-        if (Overlaps(p)) { Enter(MoveState.Idle); return false; }
+        // MyPC: CPhysXHelper::CheckCapsuleOverlap at the feet (stateglide.cpp:134-139, physxhelper.cpp:529-556: 0x289, no +2 offset), else SendRequestCube and CPushControl::Reset
+        if (CheckCapsuleOverlap(p)) { Enter(MoveState.Idle); return false; }
         HeldStateEntered?.Invoke(Ms2.Ui.HeldItemState.Glide);
         Push.Reset();
         glideAnim = glideWant = 99;
