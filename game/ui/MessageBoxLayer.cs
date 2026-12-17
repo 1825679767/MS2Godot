@@ -108,6 +108,9 @@ public partial class MessageBoxLayer : CanvasLayer
         // idle layer, the root's last child, lets every key by
         view = movie.View;
         if (view != null) view.TakesKeys = () => Drawn;
+        controller.CloseFade = Settings.MsgBoxCloseFade;
+        controller.FadingChanged += OnFadingChanged;
+        controller.Tweening += open => { if (view != null && IsInstanceValid(view)) view.StepTweensFor(TweenHz, open ? OpenTweenSeconds : CloseTweenSeconds); };
         MessageBoxQueue.Layer = controller;
     }
 
@@ -219,6 +222,19 @@ public partial class MessageBoxLayer : CanvasLayer
     }
 
     public bool Shown => controller?.IsIdle == false;
+
+    /// <summary>The rate the box's open and close tweens are stepped at (the movie runs at 30 fps); the open tween is
+    /// 160 + 80 ms and the close 100 ms (OpenCloseTween.startOpenAni / startCloseAni), each with a frame to spare.</summary>
+    const double TweenHz = 60, OpenTweenSeconds = 0.3, CloseTweenSeconds = 0.15;
+
+    /// <summary>A closed box fades (MessageBoxController.CloseFade): the mouse passes the fading box by, to the scene and
+    /// the HUD, and the layer hides by MessageBoxController.CloseFadeLimitMs even if the movie's OnEndClose never comes.</summary>
+    void OnFadingChanged(bool fading)
+    {
+        if (view != null && IsInstanceValid(view)) view.SetProcessUnhandledInput(!fading);
+        if (fading && IsInsideTree())
+            GetTree().CreateTimer(MessageBoxController.CloseFadeLimitMs / 1000.0 + 0.05, true, false, true).Timeout += controller.EndOverdueFade;
+    }
 
     /// <summary>The shown box's clip (the movie's box the script holds, which carries m_button0..2 as properties and sits under no name in
     /// the display list); null while no box shows. The harness's uiclick path starts here for this movie.</summary>

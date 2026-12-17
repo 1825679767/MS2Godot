@@ -144,6 +144,13 @@ public class MessageBoxTests
         return n == 0 ? null : h.Get(a, (n - 1).ToString());
     }
 
+    /// <summary>A click on the box's button with no frame after it (Click runs 5, past the 100 ms close tween).</summary>
+    static void Press(UiHost h, string button)
+    {
+        var b = ((AsDisplayObject)h.Child(button, Box(h))).GetBounds(null);
+        h.Player.Click(b.X + b.W / 2, b.Y + b.H / 2);
+    }
+
     static void Click(UiHost h, string button)
     {
         var b = ((AsDisplayObject)h.Child(button, Box(h))).GetBounds(null);
@@ -1518,5 +1525,81 @@ public class MessageBoxTests
         for (int i = 0; i < 5; i++) h.Player.Tick();
         Assert.That(c.CurrentBox, Is.SameAs(followUp), "the answer opened the follow-up box");
         Assert.That(c.InputGuarded, Is.False, "a box the player's own Enter opened gets no grace");
+    }
+
+    /// <summary>MessageBoxController.CloseFade (an addition of this port; the client hides the layer in the close call): a box
+    /// closed with no box replacing it stays drawn through the movie's 100 ms close tween, with the layer idle and the
+    /// keys given back at once, and the layer hides at the movie's OnEndClose. A box that opens in the fade takes the
+    /// layer as it is; with CloseFade off the layer hides at once.</summary>
+    [Test]
+    [GameData]
+    public void AClosedBoxFadesOutBeforeTheLayerHides()
+    {
+        var (h, c) = Load();
+        c.CloseFade = true;
+        var fades = new List<bool>();
+        c.FadingChanged += f => fades.Add(f);
+        bool Visible() => Rt.ToBoolean(h.Get(h.Entity, "visible"));
+        var a = new Listener { OnAnswer = MessageBoxQueue.Next };
+        MessageBoxQueue.Show(MessageBoxQueue.Create(1, "a", a, "a"));
+        for (int i = 0; i < 10; i++) h.Player.Tick();
+        var clip = Box(h);
+        Assert.That(Rt.ToNumber(h.Get(clip, "alpha")), Is.EqualTo(1).Within(1e-6), "the open tween is over");
+        int drawLayer = c.DrawLayer;
+        Press(h, "m_button0");
+        Assert.That(a.Answers, Has.Count.EqualTo(1));
+        Assert.That((c.IsIdle, c.Fading, Visible()), Is.EqualTo((true, true, true)), "idle at once, still drawn for the tween");
+        Assert.That((KeyInput.Shared.MoveHeld, KeyInput.Shared.AttackHeld), Is.EqualTo((false, false)), "the keys are back at once");
+        Assert.That(c.DrawLayer, Is.EqualTo(drawLayer), "the draw layer stays until the hide");
+        h.Player.Tick();
+        double alpha = Rt.ToNumber(h.Get(clip, "alpha"));
+        Assert.That(alpha, Is.GreaterThan(0).And.LessThan(1), "the box fades");
+        int ticks = 1;
+        while (c.Fading && ticks < 20) { h.Player.Tick(); ticks++; }
+        Assert.That(ticks, Is.InRange(3, 5), "the 100 ms tween at 30 fps");
+        Assert.That(Visible(), Is.False, "OnEndClose hides the layer");
+        Assert.That(fades, Is.EqualTo(new[] { true, false }));
+
+        var b = new Listener { OnAnswer = MessageBoxQueue.Next };
+        MessageBoxQueue.Show(MessageBoxQueue.Create(1, "b", b, "b"));
+        for (int i = 0; i < 10; i++) h.Player.Tick();
+        Press(h, "m_button0");
+        Assert.That(c.Fading, Is.True);
+        var next = MessageBoxQueue.Create(1, "next", new Listener(), "next");
+        MessageBoxQueue.Show(next);
+        Assert.That((c.Fading, c.CurrentBox, Visible()), Is.EqualTo((false, next, true)), "a box opened in the fade takes the layer");
+        for (int i = 0; i < 10; i++) h.Player.Tick();
+        Assert.That((c.CurrentBox, Visible()), Is.EqualTo((next, true)), "the old box's tween end does not hide the new box");
+        MessageBoxQueue.Clear(0);
+        for (int i = 0; i < 10; i++) h.Player.Tick();
+        Assert.That((c.Fading, Visible()), Is.EqualTo((false, false)), "CloseAll closes at once (result 1: no tween)");
+
+        c.CloseFade = false;
+        MessageBoxQueue.Show(MessageBoxQueue.Create(1, "c", new Listener { OnAnswer = MessageBoxQueue.Next }, "c"));
+        for (int i = 0; i < 10; i++) h.Player.Tick();
+        Press(h, "m_button0");
+        Assert.That((c.IsIdle, c.Fading, Visible()), Is.EqualTo((true, false, false)), "off: hidden in the close call, as the client");
+        Assert.That(errors, Is.Empty);
+    }
+
+    /// <summary>A fade whose OnEndClose never comes hides at MessageBoxController.CloseFadeLimitMs (the host's timer).</summary>
+    [Test]
+    [GameData]
+    public void AFadeWithNoEndCloseHidesAtTheLimit()
+    {
+        var (h, c) = Load();
+        long now = 1000;
+        c.NowMs = () => now;
+        c.CloseFade = true;
+        MessageBoxQueue.Show(MessageBoxQueue.Create(1, "a", new Listener { OnAnswer = MessageBoxQueue.Next }, "a"));
+        for (int i = 0; i < 10; i++) h.Player.Tick();
+        Press(h, "m_button0");
+        Assert.That(c.Fading, Is.True);
+        now += MessageBoxController.CloseFadeLimitMs - 1;
+        c.EndOverdueFade();
+        Assert.That(c.Fading, Is.True, "not yet due");
+        now += 1;
+        c.EndOverdueFade();
+        Assert.That((c.Fading, Rt.ToBoolean(h.Get(h.Entity, "visible"))), Is.EqualTo((false, false)));
     }
 }

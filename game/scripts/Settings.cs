@@ -740,6 +740,19 @@ public static class Settings
         return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("ui", "world_map_zoom_glide") ? Source.LocalCfg : Source.Player;
     }
 
+    /// <summary>
+    /// A message box that closes with no box replacing it plays the movie's own close tween (100 ms, fade and drop) before
+    /// the layer hides. The client hides the layer at once, so the tween never shows there. On by default;
+    /// <c>MS2_MSGBOX_CLOSE_FADE=0</c>, or <c>[ui] msgbox_close_fade=false</c> in <c>res://local.cfg</c> or
+    /// <c>user://settings.cfg</c>, gives the client's instant hide.
+    /// </summary>
+    public static bool MsgBoxCloseFade
+    {
+        get => msgBoxCloseFade ??= Flag("MS2_MSGBOX_CLOSE_FADE", "ui", "msgbox_close_fade", true);
+        set => msgBoxCloseFade = value;
+    }
+    static bool? msgBoxCloseFade;
+
     /// <summary>Where <see cref="RememberUtilityPanels"/> comes from: MS2_REMEMBER_UTILITY_PANELS env, res://local.cfg [ui], or player.</summary>
     public static Source SourceOfRememberUtilityPanels()
     {
@@ -1495,6 +1508,7 @@ public static class Settings
         uiScrollSpeed = null;
         originalRewardToasts = null;
         worldMapZoomGlide = null;
+        msgBoxCloseFade = null;
         tts = null;
         ttsNotices = null;
         ttsChat = null;

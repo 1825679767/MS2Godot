@@ -316,6 +316,46 @@ public sealed class MessageBoxController : UiController
         graceFromMs = NowMs();
     }
 
+    /// <summary>When set, a box that closes with no box replacing it stays drawn through the movie's close tween
+    /// (OpenCloseTween.startCloseAni: 100 ms, alpha to 0 and a small drop) and the layer hides at its OnEndClose. The client
+    /// hides the layer in the same call (ResetAfterClose's vfunc_8(0), uimessagebox.cpp:773), so the tween never shows
+    /// there: an addition of this port, off by default (the host turns it on from its option). The layer is idle at once
+    /// (<see cref="IsIdle"/>), its keys go back at once, and the draw layer stays until the hide.</summary>
+    public bool CloseFade;
+    /// <summary>The longest wait for the movie's OnEndClose before <see cref="EndOverdueFade"/> hides the layer anyway.</summary>
+    public const int CloseFadeLimitMs = 400;
+    bool fading;            // the closed box's tween runs: the layer is drawn but idle
+    long fadeFromMs;
+    bool inCloseCall;       // the movie's closeCurrent runs (a box already hidden ends its close at once)
+    bool endCloseSeen;
+
+    /// <summary>The closed box's tween is drawn (<see cref="CloseFade"/>): the host lets the mouse pass the layer by.</summary>
+    public bool Fading => fading;
+    /// <summary><see cref="Fading"/> changed.</summary>
+    public event Action<bool> FadingChanged;
+    /// <summary>A box opened (true) or began its close tween (false): the host can step the movie's tweens finer for a while.</summary>
+    public event Action<bool> Tweening;
+
+    /// <summary>The host's fallback for a fade whose OnEndClose did not come (<see cref="CloseFadeLimitMs"/>).</summary>
+    public void EndOverdueFade()
+    {
+        if (fading && NowMs() - fadeFromMs >= CloseFadeLimitMs) EndFade(true);
+    }
+
+    /// <summary>The fade is over: hidden (<paramref name="hide"/>) or a new box took the layer; the draw layer follows.</summary>
+    void EndFade(bool hide)
+    {
+        if (!fading) return;
+        fading = false;
+        if (hide)
+        {
+            if (HasRoot) Host.SetVisible(Host.Entity, false);
+            shownModal = false;
+            UpdateDrawLayer();
+        }
+        FadingChanged?.Invoke(false);
+    }
+
     /// <summary>FUN_1419f8270: no box is shown.</summary>
     public bool IsIdle => count == 0;
 
@@ -538,6 +578,7 @@ public sealed class MessageBoxController : UiController
         count = 1;
         data = box;
         graceArmed = false;
+        EndFade(false);       // a box that opens in the fade takes the layer as it is (drawn)
         if (box.Sound.Length > 0) PlaySound(box.Sound);
         if (data == null) return;
         if (string.Equals(data.Extra, GameExitTag, StringComparison.Ordinal))
@@ -547,6 +588,7 @@ public sealed class MessageBoxController : UiController
         UpdateDrawLayer();
         Host.Invoke(Host.Entity, "open", data.FillObj(allModaless, RbMerat, Host.Model));
         SetShown(true);
+        Tweening?.Invoke(true);
     }
 
     /// <summary>UI id 0x4e48, vfunc_48: the layer this box takes in s_keyInput.</summary>
@@ -573,11 +615,14 @@ public sealed class MessageBoxController : UiController
     }
 
     /// <summary>ResetAfterClose @0x1419f9110: hides, releases the banner advertising ref for "gameexit" (uimessagebox.cpp:773-778), and resets.</summary>
-    void ResetAfterClose()
+    void ResetAfterClose(bool tweening = false)
     {
+        bool fade = false;
         if (!IsIdle)
         {
-            SetShown(false);
+            fade = tweening && CloseFade && HasRoot;
+            if (fade) KeyBlock(true);      // vfunc_8(0)'s key part now; the hide waits for the movie's OnEndClose
+            else SetShown(false);
             PlaySound("dialog_close");
         }
         if (data != null && string.Equals(data.Extra, GameExitTag, StringComparison.Ordinal))
@@ -586,6 +631,14 @@ public sealed class MessageBoxController : UiController
         data = null;
         count = 0;
         closing = false;
+        if (fade)
+        {
+            fading = true;
+            fadeFromMs = NowMs();
+            FadingChanged?.Invoke(true);
+            Tweening?.Invoke(false);
+            return;
+        }
         shownModal = false;
         UpdateDrawLayer();
         MessageBoxQueue.NotifyShownChanged();
@@ -595,10 +648,18 @@ public sealed class MessageBoxController : UiController
     /// (closeCurrent(id, result)), saves a modaless box's position (SaveModalessPosition), then the layer resets.</summary>
     void CloseCurrent(int result)
     {
+        bool tweening = false;
         if (HasRoot && data != null)
         {
             data.ReArm();                                  // FUN_141a03470: the countdown's seconds left keep running
-            var ret = Host.Invoke(Host.Entity, "closeCurrent", (long)data.Id, result);
+            endCloseSeen = false;
+            inCloseCall = true;
+            object ret;
+            try { ret = Host.Invoke(Host.Entity, "closeCurrent", (long)data.Id, result); }
+            finally { inCloseCall = false; }
+            // closeCurrent(id, 0) runs the box's close tween (closeTarget(box, true)); any other result, or a box that is
+            // not the movie's current one, closes it at once, and a box not drawn ends its close in the call (OnEndClose)
+            tweening = result == 0 && ret is Avm2.AsObject && !endCloseSeen;
             if (data.Modaless && ret is Avm2.AsObject boxClip)
                 MessageBoxData.SaveModalessPosition(
                     (float)Avm2.Rt.ToNumber(Host.Get(boxClip, "x")),
@@ -606,7 +667,7 @@ public sealed class MessageBoxController : UiController
                     (float)Host.Player.StageW,
                     (float)Host.Player.StageH);
         }
-        ResetAfterClose();
+        ResetAfterClose(tweening);
     }
 
     /// <summary>vfunc_28 @0x1419f7980: OnClick(button, sID, tag, box); OnTopMostLayer is the layer order (one layer here).
@@ -642,6 +703,14 @@ public sealed class MessageBoxController : UiController
             return true;
         }
         if (string.Equals(name, "OnTopMostLayer", StringComparison.OrdinalIgnoreCase)) return true;
+        if (string.Equals(name, "OnEndClose", StringComparison.OrdinalIgnoreCase))
+        {
+            // the closed box's tween is over (OpenCloseTween.onCloseComplete); the client takes no action on it here, as
+            // its layer is already hidden. With CloseFade the layer hides now.
+            if (inCloseCall) endCloseSeen = true;
+            else EndFade(true);
+            return true;
+        }
         if (string.Equals(name, "OnPopupTimerComplete", StringComparison.OrdinalIgnoreCase))
         {
             if (data == null) return false;
