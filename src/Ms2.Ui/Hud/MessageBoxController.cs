@@ -293,6 +293,10 @@ public sealed class MessageBoxController : UiController
     long graceFromMs;       // when the box that took over opened
     bool graceArmed;        // the box shown now took over another
     int playerInput;        // > 0 while the player's own key or click runs on the shown box
+    /// <summary>The host's word that the player's own key, click or pad button came in just now (this frame or the one
+    /// before), anywhere in the UI: a box that takes over then is the player's (a confirm from a dialog's button while an
+    /// invite is up) and gets no grace. Null: only a key or click on the box itself counts.</summary>
+    public Func<bool> PlayerInputNow;
 
     /// <summary>The shown box took over another less than <see cref="InputGraceMs"/> ago: Enter, Space and clicks on it
     /// are dropped (<see cref="ProcessKey"/>, and the host's mouse path).</summary>
@@ -311,7 +315,7 @@ public sealed class MessageBoxController : UiController
     /// grace starts, unless the player's own key or click on the old box opened it.</summary>
     internal void StartInputGrace()
     {
-        if (data == null || playerInput > 0) return;
+        if (data == null || playerInput > 0 || PlayerInputNow?.Invoke() == true) return;
         graceArmed = true;
         graceFromMs = NowMs();
     }
@@ -332,44 +336,40 @@ public sealed class MessageBoxController : UiController
     static string Hint(int button, MessageBoxData box) =>
         (button == box.EnterButton ? " [Enter]" : "") + (button == box.EscapeButton ? " [Esc]" : "");
 
-    /// <summary>Appends the hints to the open object's labels; returns the box's own labels (as the open shows them).</summary>
-    static string[] AddKeyHints(Dictionary<string, object> obj, MessageBoxData box)
+    static readonly string[] ButtonNames = { "m_button0", "m_button1", "m_button2" };
+    static readonly string[] BothHints = { " [Enter] [Esc]", " [Enter]" };
+
+    bool Fits(object field, string text, double lines)
     {
-        var own = new string[3];
-        for (int i = 0; i < 3; i++)
-        {
-            own[i] = obj.TryGetValue("btnLabel" + i, out var v) ? v as string ?? "" : "";
-            if (Hint(i, box) is { Length: > 0 } hint) obj["btnLabel" + i] = own[i] + hint;
-        }
-        return own;
+        Host.Set(field, "text", text);
+        return Avm2.Rt.ToNumber(Host.Get(field, "numLines")) <= lines;
     }
 
-    /// <summary>After the open: each hinted label that takes more lines of its button's text field than the box's own label
-    /// goes to the shorter hint, then to the own label.</summary>
-    void FitKeyHints(MessageBoxData box, string[] ownLabels)
+    /// <summary>After the open: each button a key answers gets its hint after the label the open drew (the box's own, or the
+    /// label the movie's symbol carries where setButton does nothing: itemlock_confirm and itemlock_notify). A hinted label
+    /// that takes more lines of the button's text field than the label alone goes to the shorter hint, then to the label.
+    /// A button with no label or not shown gets none.</summary>
+    void FitKeyHints(MessageBoxData box)
     {
         if (MovieBox() is not { } clip) return;
         for (int i = 0; i < 3; i++)
         {
             string hint = Hint(i, box);
-            if (hint.Length == 0 || Host.Child("m_button" + i, clip) is not { } button
+            if (hint.Length == 0 || Host.Child(ButtonNames[i], clip) is not { } button
+                || !Avm2.Rt.ToBoolean(Host.Get(button, "visible"))
                 || Host.Get(button, "textField") is not Avm2.AsObject field) continue;
-            string own = ownLabels[i];
-            Host.Set(field, "text", own);
+            string own = Avm2.Rt.ToString(Host.Get(field, "text")) ?? "";
+            if (own.Length == 0) continue;
             double lines = Avm2.Rt.ToNumber(Host.Get(field, "numLines"));
-            string label = own;
-            foreach (var h in hint == " [Enter] [Esc]" ? new[] { hint, " [Enter]" } : new[] { hint })
-            {
-                Host.Set(field, "text", own + h);
-                if (Avm2.Rt.ToNumber(Host.Get(field, "numLines")) <= lines) { label = own + h; break; }
-            }
+            string label = Fits(field, own + hint, lines) ? own + hint
+                : hint == BothHints[0] && Fits(field, own + BothHints[1], lines) ? own + BothHints[1] : own;
             Host.Set(field, "text", label);
-            Host.Set(button, "label", label);
+            if (label != own) Host.Set(button, "label", label);
         }
     }
 
     /// <summary>The longest wait for the movie's OnEndClose before <see cref="EndOverdueFade"/> hides the layer anyway.</summary>
-    public const int CloseFadeLimitMs = 400;
+    public const int CloseFadeLimitMs = 500;      // the longest close tween (MessageBoxAlphaTween) is 350 ms
     bool fading;            // the closed box's tween runs: the layer is drawn but idle
     long fadeFromMs;
     bool inCloseCall;       // the movie's closeCurrent runs (a box already hidden ends its close at once)
@@ -389,6 +389,21 @@ public sealed class MessageBoxController : UiController
         if (fading && NowMs() - fadeFromMs >= CloseFadeLimitMs) EndFade(true);
     }
 
+    /// <summary>The layer hides with no box after it: the boxes the movie still closes (MessageBoxFactory.m_closingMsgbox)
+    /// end now (endClosingAll pops each one and its modal backdrop off the stage). The movie puts the box clips and the
+    /// backdrop on stage canvases, not under the layer's root, so the root's hide alone leaves them drawn and the backdrop
+    /// taking the mouse; the client's hide of the whole movie takes them all.</summary>
+    void HideLayer()
+    {
+        if (!HasRoot) return;
+        Host.Invoke(Host.Entity, "endClosingAll");
+        Host.SetVisible(Host.Entity, false);
+        Hidden?.Invoke();
+    }
+
+    /// <summary>The layer hid with no box after it: the host ends any finer tween steps (<see cref="Tweening"/>).</summary>
+    public event Action Hidden;
+
     /// <summary>The fade is over: hidden (<paramref name="hide"/>) or a new box took the layer; the draw layer follows.</summary>
     void EndFade(bool hide)
     {
@@ -397,7 +412,7 @@ public sealed class MessageBoxController : UiController
         fadeClip = null;
         if (hide)
         {
-            if (HasRoot) Host.SetVisible(Host.Entity, false);
+            HideLayer();
             shownModal = false;
             UpdateDrawLayer();
         }
@@ -566,7 +581,7 @@ public sealed class MessageBoxController : UiController
         if (!HasRoot) return 0;
         if (IsSameBox(box)) return 0;
         closing = false;
-        if (!IsIdle) CloseCurrent(0);
+        if (!IsIdle) CloseCurrent(0, replacing: true);
         Open(box);
         return 1;
     }
@@ -592,7 +607,7 @@ public sealed class MessageBoxController : UiController
     public void ShowIfIdle(MessageBoxData box)
     {
         if (IsIdle) return;
-        CloseCurrent(0);
+        CloseCurrent(0, replacing: true);
         Open(box);
         StartInputGrace();
     }
@@ -635,9 +650,8 @@ public sealed class MessageBoxController : UiController
         shownModal = !(data.Modaless && allModaless);
         UpdateDrawLayer();
         var obj = data.FillObj(allModaless, RbMerat, Host.Model);
-        var ownLabels = KeyHints ? AddKeyHints(obj, data) : null;
         Host.Invoke(Host.Entity, "open", obj);
-        if (ownLabels != null) FitKeyHints(data, ownLabels);
+        if (KeyHints) FitKeyHints(data);
         SetShown(true);
         Tweening?.Invoke(true);
     }
@@ -646,10 +660,11 @@ public sealed class MessageBoxController : UiController
     public const int TypeId = 0x4e48;
 
     /// <summary>vfunc_8 (@0x1419f73d0): vfunc_47(visible == 0), then the root's visibility.</summary>
-    void SetShown(bool visible)
+    void SetShown(bool visible, bool replacing = false)
     {
         KeyBlock(!visible);
-        Host.SetVisible(Host.Entity, visible);
+        if (visible || replacing) Host.SetVisible(Host.Entity, visible);
+        else HideLayer();
         MessageBoxQueue.NotifyShownChanged();
     }
 
@@ -666,14 +681,14 @@ public sealed class MessageBoxController : UiController
     }
 
     /// <summary>ResetAfterClose @0x1419f9110: hides, releases the banner advertising ref for "gameexit" (uimessagebox.cpp:773-778), and resets.</summary>
-    void ResetAfterClose(bool tweening = false, object clip = null)
+    void ResetAfterClose(bool tweening = false, object clip = null, bool replacing = false)
     {
         bool fade = false;
         if (!IsIdle)
         {
-            fade = tweening && CloseFade && HasRoot;
+            fade = tweening && CloseFade && HasRoot && !replacing;
             if (fade) KeyBlock(true);      // vfunc_8(0)'s key part now; the hide waits for the movie's OnEndClose
-            else SetShown(false);
+            else SetShown(false, replacing);
             PlaySound("dialog_close");
         }
         if (data != null && string.Equals(data.Extra, GameExitTag, StringComparison.Ordinal))
@@ -697,8 +712,12 @@ public sealed class MessageBoxController : UiController
     }
 
     /// <summary>FUN_1419f9250 (@0x1419f9250, uimessagebox.cpp:787-801): the movie closes the current box
-    /// (closeCurrent(id, result)), saves a modaless box's position (SaveModalessPosition), then the layer resets.</summary>
-    void CloseCurrent(int result)
+    /// (closeCurrent(id, result)), saves a modaless box's position (SaveModalessPosition), then the layer resets.
+    /// A box that closes with no box replacing it (<paramref name="replacing"/> false) and no <see cref="CloseFade"/> closes
+    /// in the movie at once (closeCurrent(id, 1) takes its close tween out): the client's hide of the movie hides that tween,
+    /// and the box clip is not under the layer's root here. A replaced box starts its tween and the movie's open of the new box
+    /// ends it at once (MessageBoxFactory.open runs endClosingAll), as in the client; the layer stays shown.</summary>
+    void CloseCurrent(int result, bool replacing = false)
     {
         bool tweening = false;
         object clip = null;
@@ -708,11 +727,12 @@ public sealed class MessageBoxController : UiController
             endCloseSeen = false;
             inCloseCall = true;
             object ret;
-            try { ret = Host.Invoke(Host.Entity, "closeCurrent", (long)data.Id, result); }
+            int movieResult = result == 0 && !CloseFade && !replacing ? 1 : result;
+            try { ret = Host.Invoke(Host.Entity, "closeCurrent", (long)data.Id, movieResult); }
             finally { inCloseCall = false; }
             // closeCurrent(id, 0) runs the box's close tween (closeTarget(box, true)); any other result, or a box that is
             // not the movie's current one, closes it at once, and a box not drawn ends its close in the call (OnEndClose)
-            tweening = result == 0 && ret is Avm2.AsObject && !endCloseSeen;
+            tweening = movieResult == 0 && ret is Avm2.AsObject && !endCloseSeen;
             clip = ret;
             if (data.Modaless && ret is Avm2.AsObject boxClip)
                 MessageBoxData.SaveModalessPosition(
@@ -721,7 +741,7 @@ public sealed class MessageBoxController : UiController
                     (float)Host.Player.StageW,
                     (float)Host.Player.StageH);
         }
-        ResetAfterClose(tweening, clip);
+        ResetAfterClose(tweening, clip, replacing);
     }
 
     /// <summary>vfunc_28 @0x1419f7980: OnClick(button, sID, tag, box); OnTopMostLayer is the layer order (one layer here).
@@ -762,7 +782,7 @@ public sealed class MessageBoxController : UiController
             // the closed box's tween is over (OpenCloseTween.onCloseComplete); the client takes no action on it here, as
             // its layer is already hidden. With CloseFade the layer hides now. The call names no box, so one from a box closed
             // earlier comes while the fading box is still drawn. Every close tween of the movie (OpenCloseTween 100 ms,
-            // Window and MessageBoxRetraction 350 ms) ends at alpha 0 and its onComplete makes the call, so a call while the
+            // MessageBoxAlphaTween 350 ms) ends at alpha 0 and its onComplete makes the call, so a call while the
             // fading box's alpha is above 0 is not its own and is let go (CloseFadeLimitMs still ends the fade).
             if (inCloseCall) endCloseSeen = true;
             else if (!(fading && fadeClip != null && Avm2.Rt.ToNumber(Host.Get(fadeClip, "alpha")) > 0)) EndFade(true);

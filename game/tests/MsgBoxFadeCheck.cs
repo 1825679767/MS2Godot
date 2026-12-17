@@ -170,6 +170,7 @@ public partial class MsgBoxFadeDriver : Node
                     if (layer.Controller != null && MessageBoxLayer.LayerMovie?.View is { } v && v.IsProcessingUnhandledInput()) { Finish(false, "the fading box takes the mouse"); return; }
                 }
                 else if (ctl.Fading || LayerVisible(layer)) { Finish(false, "the box did not hide at once with the option off"); return; }
+                else if (closing?.OnStage == true) { Finish(false, "the box is still on the stage with the option off (its close tween would draw)"); return; }
                 states.Clear(); at = Now; shot = false; stage = 7;
                 Sample(layer);
                 return;
@@ -181,17 +182,18 @@ public partial class MsgBoxFadeDriver : Node
                     if (Now - at > MessageBoxController.CloseFadeLimitMs + 100) { Finish(false, "the fade outlived its limit"); return; }
                     return;
                 }
+                if (!Settings.MsgBoxCloseFade && closing?.OnStage == true) { Finish(false, "the box came back on the stage with the option off"); return; }
                 if (Now - at < 200) return;
                 if (!lateShot) { lateShot = true; Shot(Settings.MsgBoxCloseFade ? "close-fade-on-200ms" : "close-fade-off-200ms"); return; }
                 closeStates = states.Count;
                 if (LayerVisible(layer)) { Finish(false, "the layer is still drawn after the fade"); return; }
+                if (closing?.OnStage == true) { Finish(false, "the closed box is still on the stage after the fade"); return; }
                 bool ok = (MinOpen == 0 || reopenStates >= MinOpen) && (!Settings.MsgBoxCloseFade || MinClose == 0 || closeStates >= MinClose);
                 Finish(ok, $"grace held, fade={Settings.MsgBoxCloseFade} open tween states {openStates} first, {reopenStates} warm (asked {MinOpen}), close tween states {closeStates} (asked {MinClose}), labels {labels}, fps {Engine.GetFramesPerSecond()}");
                 return;
         }
     }
 
-    /// <summary>The box movie's root is drawn (MessageBoxController hides it with SetShown(false) or at the fade's end).</summary>
     /// <summary>Each button ends with the hints of the keys that answer it (MessageBoxData.EnterButton, EscapeButton).</summary>
     static bool HintsOn(string[] labels, MessageBoxData box)
     {
@@ -207,5 +209,7 @@ public partial class MsgBoxFadeDriver : Node
         return box.EnterButton >= 0;
     }
 
+    /// <summary>The box movie's root is drawn (MessageBoxController hides it with SetShown(false) or at the fade's end). The
+    /// box clips sit on the stage's popup canvases, not under it: <see cref="AsDisplayObject.OnStage"/> tells those.</summary>
     static bool LayerVisible(MessageBoxLayer layer) => MessageBoxLayer.LayerMovie?.Host?.Entity is AsDisplayObject d && d.visible;
 }

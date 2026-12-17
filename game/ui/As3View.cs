@@ -235,6 +235,13 @@ public partial class As3View : Node2D
         tweenHz = hz;
         tweenLeft = Math.Max(tweenLeft, seconds);
     }
+
+    /// <summary>Ends <see cref="StepTweensFor"/> early (the movie hid before its tween time ran out).</summary>
+    public void StopTweens()
+    {
+        tweenLeft = 0;
+        sinceEnterFrame = 0;
+    }
     double tweenHz, tweenLeft, sinceEnterFrame;
 
     public override void _Process(double delta)

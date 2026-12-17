@@ -62,13 +62,14 @@ public sealed class MessageBoxData
 
     /// <summary>The button Enter answers in the movie, for this port's key hints: MessageBoxBase.onEnterKey and every override
     /// submit 0. -1 when Enter does not answer (<see cref="EnterAllowed"/> off; an input_textarea box, 0xb, keeps its Enter
-    /// for the text) or button 0 has no label.</summary>
-    public int EnterButton => EnterAllowed && Type != 0xb && Btn0.Length > 0 ? 0 : -1;
+    /// for the text; imageYesNo, 0x17, extends MessageBox, whose onEnterKey does nothing) or button 0 has no label
+    /// (itemlock_confirm and itemlock_notify, 0x21 and 0x22, draw their buttons' own labels: setButton does nothing).</summary>
+    public int EnterButton => EnterAllowed && Type is not (0xb or 0x17) && (Btn0.Length > 0 || Type is 0x21 or 0x22) ? 0 : -1;
 
     /// <summary>The button Escape answers in the movie, for this port's key hints: MessageBoxBase.onEscapeKey submits 0 with no
     /// button 1, 1 with no button 2, else 2 (a button is made only for a label); imageYesNo (0x17), ugcterms (0x1e) and
     /// itemlock_confirm (0x21) submit 1, itemlock_notify (0x22) submits 0, vertical (0x18) and clubbuff (0x25) submit -1.
-    /// -1 when <see cref="NoEscape"/> is set or the button has no label.</summary>
+    /// -1 when <see cref="NoEscape"/> is set or the button has no label (0x21 and 0x22 draw their own labels).</summary>
     public int EscapeButton
     {
         get
@@ -81,6 +82,7 @@ public sealed class MessageBoxData
                 0x18 or 0x25 => -1,
                 _ => Btn1.Length == 0 ? 0 : Btn2.Length == 0 ? 1 : 2,
             };
+            if (Type is 0x21 or 0x22) return b;
             return b switch { 0 => Btn0.Length > 0 ? 0 : -1, 1 => Btn1.Length > 0 ? 1 : -1, 2 => 2, _ => -1 };
         }
     }

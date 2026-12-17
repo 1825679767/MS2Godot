@@ -1527,10 +1527,45 @@ public class MessageBoxTests
         Assert.That(c.InputGuarded, Is.False, "a box the player's own Enter opened gets no grace");
     }
 
+    /// <summary>A box that takes over while the player's own key or click came in just now anywhere in the UI (the host's
+    /// MessageBoxController.PlayerInputNow: a confirm from another dialog's button while an invite is up) is the player's
+    /// and gets no grace; one that takes over with no player input (a server's invite or notice) keeps it.</summary>
+    [Test]
+    [GameData]
+    public void ABoxThePlayersInputElsewhereOpenedGetsNoGrace()
+    {
+        var (h, c) = Load();
+        long now = 1000;
+        c.NowMs = () => now;
+        bool input = false;
+        c.PlayerInputNow = () => input;
+        var invite = MessageBoxQueue.Create(1, "invite", new Listener { OnAnswer = MessageBoxQueue.Next }, "invite");
+        invite.Modaless = true;
+        MessageBoxQueue.Show(invite);
+        h.Player.Tick();
+        input = true;
+        MessageBoxQueue.Show(MessageBoxQueue.Create(1, "revive?", new Listener { OnAnswer = MessageBoxQueue.Next }, "revive"));
+        h.Player.Tick();
+        Assert.That(c.InputGuarded, Is.False, "the player's own click opened the confirm: no grace");
+        MessageBoxQueue.Clear(0);
+
+        MessageBoxQueue.Show(MessageBoxQueue.Create(1, "shop", new Listener { OnAnswer = MessageBoxQueue.Next }, "shop"));
+        h.Player.Tick();
+        input = false;
+        MessageBoxQueue.Show(MessageBoxQueue.Create(1, "invite", new Listener { OnAnswer = MessageBoxQueue.Next }, "invite"));
+        h.Player.Tick();
+        Assert.That(c.InputGuarded, Is.True, "a box with no player input behind it keeps the grace");
+        MessageBoxQueue.Clear(0);
+        c.PlayerInputNow = null;
+        Assert.That(errors, Is.Empty);
+    }
+
     /// <summary>MessageBoxController.CloseFade (an addition of this port; the client hides the layer in the close call): a box
     /// closed with no box replacing it stays drawn through the movie's 100 ms close tween, with the layer idle and the
     /// keys given back at once, and the layer hides at the movie's OnEndClose. A box that opens in the fade takes the
-    /// layer as it is; with CloseFade off the layer hides at once.</summary>
+    /// layer as it is, and a replaced box leaves at the movie's open of the new one (endClosingAll) with no fade of the layer. With CloseFade off the
+    /// layer hides at once and the box leaves the stage in the close call (the movie puts the box clip on a stage canvas,
+    /// not under the layer's root, so the root's hide alone left its tween drawn).</summary>
     [Test]
     [GameData]
     public void AClosedBoxFadesOutBeforeTheLayerHides()
@@ -1570,15 +1605,29 @@ public class MessageBoxTests
         Assert.That((c.Fading, c.CurrentBox, Visible()), Is.EqualTo((false, next, true)), "a box opened in the fade takes the layer");
         for (int i = 0; i < 10; i++) h.Player.Tick();
         Assert.That((c.CurrentBox, Visible()), Is.EqualTo((next, true)), "the old box's tween end does not hide the new box");
+        fades.Clear();
+        var nextClip = Box(h);
+        var replacing = MessageBoxQueue.Create(1, "replacing", new Listener(), "replacing");
+        c.ShowMessage(replacing);
+        Assert.That(fades, Is.Empty, "a replaced box starts no fade of the layer");
+        Assert.That(((AsDisplayObject)nextClip).OnStage, Is.False, "the movie's open ends the replaced box's close tween (endClosingAll)");
+        Assert.That(Rt.ToBoolean(h.Get(h.Entity, "m_closingMsgbox")), Is.False, "no box left closing");
+        for (int i = 0; i < 10; i++) h.Player.Tick();
+        Assert.That((c.Fading, c.CurrentBox, Visible()), Is.EqualTo((false, replacing, true)));
         MessageBoxQueue.Clear(0);
         for (int i = 0; i < 10; i++) h.Player.Tick();
         Assert.That((c.Fading, Visible()), Is.EqualTo((false, false)), "CloseAll closes at once (result 1: no tween)");
 
         c.CloseFade = false;
+        fades.Clear();
         MessageBoxQueue.Show(MessageBoxQueue.Create(1, "c", new Listener { OnAnswer = MessageBoxQueue.Next }, "c"));
         for (int i = 0; i < 10; i++) h.Player.Tick();
+        var cClip = (AsDisplayObject)Box(h);
+        Assert.That(cClip.OnStage, Is.True);
         Press(h, "m_button0");
         Assert.That((c.IsIdle, c.Fading, Visible()), Is.EqualTo((true, false, false)), "off: hidden in the close call, as the client");
+        Assert.That(cClip.OnStage, Is.False, "off: the box leaves the stage in the close call, no tween is drawn");
+        Assert.That(fades, Is.Empty);
         Assert.That(errors, Is.Empty);
     }
 
@@ -1623,28 +1672,38 @@ public class MessageBoxTests
         long now = 1000;
         c.NowMs = () => now;
         c.CloseFade = true;
-        MessageBoxQueue.Show(MessageBoxQueue.Create(1, "a", new Listener { OnAnswer = MessageBoxQueue.Next }, "a"));
+        var modal = MessageBoxQueue.Create(1, "a", new Listener { OnAnswer = MessageBoxQueue.Next }, "a");
+        modal.Modaless = false;
+        MessageBoxQueue.Show(modal);
         for (int i = 0; i < 10; i++) h.Player.Tick();
+        var clip = (AsDisplayObject)Box(h);
         Press(h, "m_button0");
         Assert.That(c.Fading, Is.True);
+        Assert.That(clip.OnStage, Is.True, "the box is drawn for its tween (the host ticks no frame here: no OnEndClose)");
         now += MessageBoxController.CloseFadeLimitMs - 1;
         c.EndOverdueFade();
         Assert.That(c.Fading, Is.True, "not yet due");
         now += 1;
         c.EndOverdueFade();
         Assert.That((c.Fading, Rt.ToBoolean(h.Get(h.Entity, "visible"))), Is.EqualTo((false, false)));
+        Assert.That(clip.OnStage, Is.False, "the overdue hide ends the movie's close: the box and its modal backdrop leave the stage");
+        Assert.That(Rt.ToBoolean(h.Get(h.Entity, "m_closingMsgbox")), Is.False, "nothing left closing");
     }
 
     /// <summary>The key hints (MessageBoxController.KeyHints, this port's option, off by default) go on the button each key
     /// answers, as the movie's box classes do: Enter submits button 0 (MessageBoxBase.onEnterKey and every override; an
     /// input_textarea box keeps its Enter for the text), Escape submits 0 with one button, 1 with two and 2 with three
     /// (MessageBoxBase.onEscapeKey), button 1 on imageYesNo, itemlock_confirm and ugcterms, 0 on itemlock_notify, and none on
-    /// clubbuff and vertical (submit(-1)). A key the box refuses (EnterAllowed, NoEscape) gets no hint.</summary>
+    /// clubbuff and vertical (submit(-1)). imageYesNo extends MessageBox, whose onEnterKey does nothing: no Enter hint.
+    /// itemlock_confirm and itemlock_notify draw their symbols' own labels (setButton does nothing), so an empty label in the
+    /// box does not take their hints. A key the box refuses (EnterAllowed, NoEscape) gets no hint.</summary>
     [TestCase(1, "a", "b", "", true, false, 0, 1)]
     [TestCase(0, "a", "", "", true, false, 0, 0)]
     [TestCase(3, "a", "b", "c", true, false, 0, 2)]
-    [TestCase(0x17, "a", "b", "", true, false, 0, 1)]
+    [TestCase(0x17, "a", "b", "", true, false, -1, 1)]
     [TestCase(0x21, "a", "b", "", true, false, 0, 1)]
+    [TestCase(0x21, "OK", "", "", true, false, 0, 1)]
+    [TestCase(0x22, "", "", "", true, false, 0, 0)]
     [TestCase(0x1e, "a", "b", "", true, false, 0, 1)]
     [TestCase(0x22, "a", "b", "", true, false, 0, 0)]
     [TestCase(0x25, "a", "b", "", true, false, 0, -1)]
@@ -1728,5 +1787,49 @@ public class MessageBoxTests
                 Assert.That(c.IsIdle, Is.True);
             }
         }
+    }
+
+    /// <summary>The hints follow the movie's own box classes: imageYesNo (the game exit box) takes no Enter hint and Enter
+    /// leaves it open; itemlock_confirm and itemlock_notify keep the labels their symbols draw (setButton does nothing there)
+    /// and the hint goes after them, on the button Escape answers too.</summary>
+    [Test]
+    [GameData]
+    public void KeyHintsKeepTheMoviesOwnLabelsAndKeys()
+    {
+        var (h, c) = Load();
+        string Field(int i) => h.Child("m_button" + i, Box(h)) is { } b ? Rt.ToString(h.Get(h.Get(b, "textField"), "text")) : null;
+        string[] Open(int type, bool hints)
+        {
+            c.KeyHints = hints;
+            var box = MessageBoxQueue.Create(type, "x", new Listener { OnAnswer = MessageBoxQueue.Next }, "t");
+            MessageBoxQueue.Show(box);
+            for (int i = 0; i < 10; i++) h.Player.Tick();
+            return new[] { Field(0), Field(1) };
+        }
+        foreach (int type in new[] { 0x21, 0x22 })
+        {
+            var own = Open(type, false);
+            MessageBoxQueue.Clear(0);
+            Assert.That(own[0], Is.Not.Empty, $"type {type:x}: the symbol's own label");
+            var hinted = Open(type, true);
+            MessageBoxQueue.Clear(0);
+            string want0 = type == 0x22 ? " [Enter] [Esc]" : " [Enter]";
+            Assert.That(hinted[0], Is.AnyOf(own[0] + want0, own[0] + " [Enter]", own[0]), $"type {type:x}: button 0 keeps its own label");
+            Assert.That(hinted[0], Does.StartWith(own[0]));
+            if (type == 0x21) Assert.That(hinted[1], Is.AnyOf(own[1] + " [Esc]", own[1]), "itemlock_confirm: Escape's hint on button 1");
+            else Assert.That(hinted[1], Is.EqualTo(own[1]));
+        }
+        var l = new Listener { OnAnswer = MessageBoxQueue.Next };
+        c.KeyHints = true;
+        var exit = MessageBoxQueue.Create(0x17, "x", l, "t");
+        exit.Btn0 = "Yes"; exit.Btn1 = "No"; exit.Btn2 = "";
+        MessageBoxQueue.Show(exit);
+        for (int i = 0; i < 10; i++) h.Player.Tick();
+        Assert.That(Field(0), Does.Not.Contain("[Enter]"), "imageYesNo: Enter does not answer, no hint");
+        c.ProcessKey("enter");
+        for (int i = 0; i < 5; i++) h.Player.Tick();
+        Assert.That((l.Answers.Count, c.CurrentBox), Is.EqualTo((0, exit)), "Enter leaves imageYesNo open");
+        MessageBoxQueue.Clear(0);
+        Assert.That(errors, Is.Empty);
     }
 }
