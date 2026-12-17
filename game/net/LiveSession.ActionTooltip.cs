@@ -19,8 +19,9 @@ public partial class LiveSession
         ActionKeyTarget.FunctionCube => FunctionCubeActionState.ActionKey,
         ActionKeyTarget.HomemadeCube => HomemadeCubeActionState.ActionKey,
         ActionKeyTarget.Interact => InteractObjects is { IsGatheringCurrent: true } ? 4
-            : holdPolled ? 6 : taxiPolled ? 8 : pullPolled ? 0xd : npcPolled ? 0x11 : 0x12,
+            : holdPolled ? 6 : userFindPolled ? QuestUserFindAction.ActionKey : taxiPolled ? 8 : pullPolled ? 0xd : npcPolled ? 0x11 : 0x12,
         ActionKeyTarget.Hold => 6,
+        ActionKeyTarget.QuestUserFind => QuestUserFindAction.ActionKey,
         ActionKeyTarget.PullWeapon => 0xd,
         ActionKeyTarget.RegistUgc => RegistUgcActionState.ActionKey,
         ActionKeyTarget.PutDownLiftable => 0xc,
@@ -71,6 +72,7 @@ public partial class LiveSession
             case NurturingState.ActionKey: return NurturingCaption();
             case 4: return InteractObjects?.GatheringCaption() ?? "";
             case 6: return HoldCaption(CaptionTables());
+            case QuestUserFindAction.ActionKey: return QuestUserFindCaption();
             case 0x11:
                 var npc = InteractNpcs?.Current;
                 if (npc == null) return "";

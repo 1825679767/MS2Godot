@@ -28,8 +28,11 @@ public enum ActionKeyTarget
     /// <summary>HoldPCAction (0x1b, actionkeyobject.cpp:2298-2380), in the normal map only: board another player's mount.</summary>
     HoldPc,
     /// <summary>HoldAction (6, actionkeyobject.cpp:2196-2295), in the normal map only: hold on to an npc with hold nodes, or
-    /// let go. Polled inside the interact part, after gathering (4) and before the taxi (8).</summary>
+    /// let go. Polled inside the interact part, after gathering (4) and before quest user find (7).</summary>
     Hold,
+    /// <summary>QuestUserFindAction (7, actionkeyobject.cpp:3006-3063), in the normal map only: interact with a nearby player
+    /// matching an active user_find (0x11f) quest condition. Polled inside the interact part, after hold (6) and before taxi (8).</summary>
+    QuestUserFind,
     /// <summary>PullObjectWeaponAction (0xd, actionkeyobject.cpp:1809-1968), in the normal map only: pull the object weapon cube
     /// in front off its cell. Polled inside the interact part, after the taxi (8) and before the interact npc (0x11).</summary>
     PullWeapon,
@@ -98,9 +101,9 @@ public struct ActionKeyPoll
 
     /// <summary>
     /// Inserts RegistUgcAction (key 0x10, actionkeyobject.cpp:516) into a normal-map pick in the client's ascending key order:
-    /// 0x10 runs after FunctionCube (1), Gathering (4), Hold (6), Taxi (8), PullWeapon (0xd), and FittingDoll (0xe),
-    /// and ahead of InteractNpc (0x11), Interact (0x12), Portal (0x13), Talk (0x14), Lift (0x15), BillBoard (0x18),
-    /// Reactor (0x1a), HoldPc (0x1b), and TreeWatering (0x1c).
+    /// 0x10 runs after FunctionCube (1), Nurturing (3), Gathering (4), Hold (6), QuestUserFind (7), Taxi (8), PullWeapon (0xd),
+    /// and FittingDoll (0xe), and ahead of InteractNpc (0x11), Interact (0x12), Portal (0x13), Talk (0x14), Lift (0x15),
+    /// BillBoard (0x18), Reactor (0x1a), HoldPc (0x1b), and TreeWatering (0x1c).
     /// </summary>
     public static ActionKeyTarget ApplyRegistUgc(ActionKeyTarget picked, bool registUgc, int interactCode = 0) =>
         registUgc && RegistUgcReached(picked, interactCode) ? ActionKeyTarget.RegistUgc : picked;

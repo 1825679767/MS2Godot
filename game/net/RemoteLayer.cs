@@ -94,6 +94,10 @@ public sealed partial class RemoteLayer : Node3D
         public int AdventureLevel;
         /// <summary>The user block's job code (PC::GetSubJob), the popup menu header's job icon.</summary>
         public int Job;
+        /// <summary>PC::FUN_141661c50 (m_n10f4): equipped title id (FieldAddUser, then UserEnv mode 1).</summary>
+        public int Title;
+        /// <summary>Reused scratch of shown equip item ids (layers 0..2) for CQuest::CheckUserFind (questmanager_1.cpp:181-189).</summary>
+        public readonly List<int> ShownEquipIds = new();
         /// <summary>The PC's AdditionalCliList (FUN_1416749a0): FieldAddUser's list (DecodeListPacket, additionalcli_2.cpp:721,
         /// each one an add) and its OnBuff packets. Only what the target filter reads of it is used.</summary>
         public Ms2.Ui.Skills.AdditionalBuffList Buffs;
@@ -347,7 +351,77 @@ public sealed partial class RemoteLayer : Node3D
     public bool SetTitle(int objectId, int title)
     {
         CatchUp(objectId, npc: false);
-        return users.TryGetValue(objectId, out var r) && tags.SetTitle(r.Root, title);
+        if (!users.TryGetValue(objectId, out var r)) return false;
+        r.Title = title;
+        return tags.SetTitle(r.Root, title);
+    }
+
+    /// <summary>WorldService::FUN_141bd1530 (by character id): true when another live player with this character id is in the field.</summary>
+    public bool HasUserByCharacter(long characterId)
+    {
+        if (characterId == 0) return false;
+        foreach (var r in users.Values)
+            if (r.CharacterId == characterId && r.Root != null && IsInstanceValid(r.Root)) return true;
+        return false;
+    }
+
+    /// <summary>WorldService::FUN_141bd1530 -> PCBase::vfunc_77: name of another live player by character id, "" when absent.</summary>
+    public string UserNameByCharacter(long characterId)
+    {
+        if (characterId == 0) return "";
+        foreach (var r in users.Values)
+            if (r.CharacterId == characterId && r.Root != null && IsInstanceValid(r.Root)) return r.Name ?? "";
+        return "";
+    }
+
+    /// <summary>
+    /// Fills <paramref name="outList"/> with live remote PC snapshots for CQuestManager::FindNearestQuestTarget
+    /// (@0x1416d1e90, questmanager_2.cpp:2010-2065) and CQuest::CheckUserFind (@0x1416c67e0, questmanager_1.cpp:168-200).
+    /// Reuses each remote's ShownEquipIds list so polling allocates nothing.
+    /// </summary>
+    public void FillUserFindCandidates(List<Ms2.Ui.UserFindCandidate> outList)
+    {
+        outList.Clear();
+        foreach (var r in users.Values)
+        {
+            if (r.Root == null || !IsInstanceValid(r.Root) || r.Pc == null) continue;
+            var posNode = r.Ridee is { Body: { } rb } && IsInstanceValid(rb) ? rb : r.Root;
+            var g = posNode.GlobalPosition;
+            r.ShownEquipIds.Clear();
+            var hidden = r.GemHidden;
+            if (r.Equips != null)
+            {
+                for (int i = 0; i < r.Equips.Count; i++)
+                {
+                    var e = r.Equips[i];
+                    if (hidden is { Count: > 0 } && hidden.Contains(e.Slot)) continue;
+                    r.ShownEquipIds.Add(e.Id);
+                }
+            }
+            if (r.CodiShown && r.Outfit2 != null)
+            {
+                for (int i = 0; i < r.Outfit2.Count; i++)
+                {
+                    var e = r.Outfit2[i];
+                    if (hidden is { Count: > 0 } && hidden.Contains(e.Slot)) continue;
+                    r.ShownEquipIds.Add(e.Id);
+                }
+            }
+            outList.Add(new Ms2.Ui.UserFindCandidate
+            {
+                CharacterId = r.CharacterId,
+                Name = r.Name ?? "",
+                Position = new System.Numerics.Vector3(g.X, -g.Z, g.Y),
+                Hp = r.HpCur,
+                BuffHidden = r.Buffs?.IsHidden ?? false,
+                JobGroup = r.Pc.JobGroup,
+                Level = (ushort)r.Level,
+                Gender = r.Gender,
+                TitleId = r.Title,
+                RideeId = r.Ridee?.Mount?.Data?.Id ?? 0,
+                ShownEquipItemIds = r.ShownEquipIds,
+            });
+        }
     }
 
     /// <summary>
@@ -1511,6 +1585,7 @@ public sealed partial class RemoteLayer : Node3D
         r.ObjectId = u.ObjectId; r.CharacterId = u.User.CharacterId; r.GuildName = u.User.GuildName ?? ""; r.Picture = u.User.Picture ?? ""; r.Gems = u.Badges; r.Equips = u.Equips; r.Outfit2 = u.Outfit2; r.CodiStart = u.SkinTabStart; r.CodiEnd = u.SkinTabEnd;
         r.Gender = u.User.Gender; r.Skin = u.User.Skin;
         r.PremiumTime = u.PremiumTime; r.WeddingState = u.WeddingState; r.PcBangGrade = u.User.PcBangGrade; r.Level = u.User.Level; r.Job = u.User.Job;
+        r.Title = u.Title;
         r.AdventureLevel = u.User.PrestigeLevel;
         r.Pvp = new Ms2.Ui.Skills.PvpInfo(u.PvpPoint, u.PvpTeam, u.PvpMode);
         r.HpCur = u.Stats[2].Health; r.HpMax = u.Stats[0].Health; r.InBattle = u.InBattle; r.Emotion = u.InBattle ? 1 : 0;

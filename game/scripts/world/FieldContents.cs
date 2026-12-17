@@ -1010,9 +1010,12 @@ public partial class FieldContents : Node3D
                         && Ms2Godot.Net.LiveSession.Instance is { } tws && tws.PollTreeWatering(playerMs2);
                     var polled = Ms2.Ui.ActionKeyPoll.Pick(onInteract, onPortal, onTalk, onLift, onBoard, onReactor, onHoldPc, onTree,
                         functionCube: onFunctionCube, fittingDoll: onFittingDoll, nurturing: onNurturing, homemadeCube: onHomemadeCube, banner: onBanner);
-                    // the hold (6) is polled inside the interact part, between gathering (4) and the taxi (8)
+                    // the hold (6) is polled inside the interact part, between gathering (4) and quest user find (7)
                     if (onInteract && Ms2Godot.Net.LiveSession.Instance is { HoldPolled: true })
                         polled = Ms2.Ui.ActionKeyTarget.Hold;
+                    // QuestUserFindAction (7, actionkeyobject.cpp:3006-3063) sits between hold (6) and taxi (8)
+                    else if (onInteract && Ms2Godot.Net.LiveSession.Instance is { UserFindPolled: true })
+                        polled = Ms2.Ui.ActionKeyTarget.QuestUserFind;
                     // PullObjectWeaponAction (0xd) sits after the taxi (8) and before the interact npc (0x11)
                     else if (onInteract && Ms2Godot.Net.LiveSession.Instance is { PullPolled: true })
                         polled = Ms2.Ui.ActionKeyTarget.PullWeapon;
@@ -1107,6 +1110,7 @@ public partial class FieldContents : Node3D
             case Ms2.Ui.ActionKeyTarget.HoldPc: if (Ms2Godot.Net.LiveSession.Instance is { } hps) hps.UseHoldPc(); break;
             case Ms2.Ui.ActionKeyTarget.TreeWatering: if (Ms2Godot.Net.LiveSession.Instance is { } tus) tus.UseTreeWatering(); break;
             case Ms2.Ui.ActionKeyTarget.Hold: if (Ms2Godot.Net.LiveSession.Instance is { } hos) hos.UseHold(); break;
+            case Ms2.Ui.ActionKeyTarget.QuestUserFind: if (Ms2Godot.Net.LiveSession.Instance is { } ufs) ufs.UseQuestUserFind(); break;
             // PutDownLiftableAction::vfunc_2 (@0x14095ad50): the active craft's ConfirmPlacement, which sends
             // RequestCube 10 for a free cell (see CubeCraftState.ConfirmPlacement for what stays open).
             case Ms2.Ui.ActionKeyTarget.PutDownLiftable:

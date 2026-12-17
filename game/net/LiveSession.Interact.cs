@@ -245,6 +245,8 @@ public partial class LiveSession
         npcPolled = false;
         taxiPolled = false;
         holdPolled = false;
+        userFindPolled = false;
+        questUserFind.Clear();
         ClearPullWeapon();
         TaxiAction.Attach(null);
         AttachTreeWateringField(null);
@@ -1588,8 +1590,8 @@ public partial class LiveSession
 
     /// <summary>
     /// Per-frame action-key poll before the portal, by ascending action key: GatheringAction (4), HoldAction (6,
-    /// <see cref="PollHold"/>), TaxiStationAction (8,
-    /// <see cref="PollTaxi"/>), InteractNpcAction
+    /// <see cref="PollHold"/>), QuestUserFindAction (7, <see cref="PollQuestUserFind"/>), TaxiStationAction (8,
+    /// <see cref="PollTaxi"/>), PullObjectWeaponAction (0xd), InteractNpcAction
     /// (0x11, <see cref="LiveInteractNpc.Poll"/>), InteractAction (0x12). 0 B/frame.
     /// </summary>
     public bool PollInteract(Vec3 at) => PollInteract(at, at);
@@ -1610,9 +1612,67 @@ public partial class LiveSession
         pullCubes = cubes;
         taxiPoll ??= PollTaxi;
         holdPoll ??= PollHold;
+        userFindPoll ??= PollQuestUserFind;
         pullPoll ??= PollPullWeapon;
-        return InteractKey.Poll(InteractObjects, InteractNpcs, at, npcAt, holdPoll, taxiPoll, pullPoll, out npcPolled, out holdPolled,
-            out taxiPolled, out pullPolled);
+        return InteractKey.Poll(InteractObjects, InteractNpcs, at, npcAt, holdPoll, userFindPoll, taxiPoll, pullPoll,
+            out npcPolled, out holdPolled, out userFindPolled, out taxiPolled, out pullPolled);
+    }
+
+    readonly QuestUserFindAction questUserFind = new();
+    readonly System.Collections.Generic.List<UserFindCandidate> userFindCandidates = new();
+    bool userFindPolled;
+    Func<bool> userFindPoll;
+    float? userFindRange;
+    int userFindCaptionQuest;
+    long userFindCaptionChar;
+    string userFindCaptionName;
+    string userFindCaption;
+
+    /// <summary>True when QuestUserFindAction (key 7) won the last <see cref="PollInteract"/>.</summary>
+    public bool UserFindPolled => userFindPolled;
+
+    /// <summary>QuestUserFindAction::vfunc_1 (@0x14095fe10, actionkeyobject.cpp:3010-3030): checks active incomplete
+    /// user_find (0x11f) quests against live remote PCs within Client::Constants::InteractionDistance. 0 B when no
+    /// user_find quest is active.</summary>
+    bool PollQuestUserFind()
+    {
+        if (remote == null || Me?.User is not { } me || player == null || !IsInstanceValid(player)) return false;
+        Ms2.Quest.QuestTable table;
+        try { table = NpcTalk.ClientQuests(PackSet.Shared(Settings.DataDir)); } catch { return false; }
+        if (!QuestUserFindAction.HasActiveUserFindQuest(table, Quests)) return false;
+        userFindRange ??= Constants()?.Float("InteractionDistance", 0f) ?? 0f;
+        int mapType = CurrentFieldData()?.MapType ?? 0;
+        remote.FillUserFindCandidates(userFindCandidates);
+        return questUserFind.Poll(mapType, me.CharacterId, me.Gender, pullFrom, userFindRange.Value, table, Quests, userFindCandidates);
+    }
+
+    /// <summary>QuestUserFindAction::vfunc_2 (@0x14095ff70, actionkeyobject.cpp:3033-3043): sends SendOp::Quest mode 0x1c
+    /// with the polled quest id and target player's character id when the target is still in the field.</summary>
+    public void UseQuestUserFind()
+    {
+        if (remote == null) return;
+        var req = questUserFind.Use(remote.HasUserByCharacter);
+        if (req == null) return;
+        if (LiveCheck) GD.Print($"live: QuestUserFind quest {req.QuestId} target {req.CharacterId}");
+        Send(req);
+    }
+
+    /// <summary>QuestUserFindAction::vfunc_6 (@0x140960040, actionkeyobject.cpp:3046-3059): cached caption for the polled target.</summary>
+    string QuestUserFindCaption()
+    {
+        if (remote == null || questUserFind.TargetCharacterId == 0 || questUserFind.QuestId == 0) return "";
+        string name = remote.UserNameByCharacter(questUserFind.TargetCharacterId);
+        if (string.IsNullOrEmpty(name)) return "";
+        if (questUserFind.QuestId != userFindCaptionQuest || questUserFind.TargetCharacterId != userFindCaptionChar
+            || name != userFindCaptionName || userFindCaption == null)
+        {
+            userFindCaptionQuest = questUserFind.QuestId;
+            userFindCaptionChar = questUserFind.TargetCharacterId;
+            userFindCaptionName = name;
+            var t = CaptionTables();
+            userFindCaption = QuestUserFindAction.Caption(questUserFind.QuestId, name, t.Common);
+        }
+        return userFindCaption;
     }
 
     /// <summary>The billboard action's poll (key 0x18, after the portal; 0 B/frame).</summary>
