@@ -95,6 +95,9 @@ public partial class PetSystemDialogController : UiController, IPetEquipSlotOwne
     /// <summary>The evolution's follow-up (OnEvolutionSuccess @0x140ac9520): UIInventoryDialog::RefreshItemSlot of the pet, then
     /// PC::SetPetItem when the player's pet item is this pet.</summary>
     public Action<long> PetEvolved = _ => { };
+    /// <summary>The remade pet applied (TabContentsPetRemakeOption::ApplyRemadeItem, tabcontentspetremakeoption.cpp:1216-1220):
+    /// the own equipment's refresh flag (CEquipment::FUN_1411e7660, m_54) and the MyInfo dialog's (0x2711) MarkDirty.</summary>
+    public Action RemadeApplied = () => { };
     /// <summary>CInputKeyHandler::IsDebugMode (the evolution tab's debug buttons); off in the release client.</summary>
     public Func<bool> DebugMode = () => false;
     /// <summary>DAT_143ab2914, the account's GM grade: the remake tab's debug sends need 0x32.</summary>

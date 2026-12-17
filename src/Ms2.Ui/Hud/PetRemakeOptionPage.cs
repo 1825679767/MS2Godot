@@ -18,7 +18,7 @@ namespace Ms2.Ui.Hud;
 /// The GM debug buttons (OnDebug / OnClickCompareEnchant) send ChangeAttributes 7 with GM grade 0x32.
 /// Content 0x4d shutdown shows notice 0x2f7 on remake and debug sends (tabcontentspetremakeoption.cpp:945, 1017, 1044);
 /// UIPetSystemDialog::vfunc_3 forwards item removal to vfunc_10 (<see cref="OnItemRemoved"/>).
-/// STILL-OPEN: FUN_14151f200 before the locked confirm; the equipment refresh (FUN_1411e7660) and MyInfo 0x2711's MarkDirty after the roll is applied.
+/// STILL-OPEN: FUN_14151f200 before the locked confirm.
 /// </summary>
 public sealed class PetRemakeOptionPage : PetSystemTab
 {
@@ -662,8 +662,9 @@ public sealed class PetRemakeOptionPage : PetSystemTab
     }
 
     /// <summary>
-    /// ApplyRemadeItem: with the player and the pet held, the item is stored over it (FUN_1412a1650); the summoned pet takes it
-    /// again (PC::SetPetItem); it is the pick.
+    /// ApplyRemadeItem (@0x140b96960, tabcontentspetremakeoption.cpp:1199): with the player and the pet held, the item is stored
+    /// over it (FUN_1412a1650); the summoned pet takes it again (PC::SetPetItem); it is the pick; then the equipment's refresh
+    /// (FUN_1411e7660) and MyInfo 0x2711's MarkDirty (:1217-1220).
     /// </summary>
     void ApplyRemadeItem(Item item)
     {
@@ -671,6 +672,7 @@ public sealed class PetRemakeOptionPage : PetSystemTab
         c.Store(item);
         if (c.SummonUid() == item.Uid) c.PetEvolved(item.Uid);
         pet = item;
+        c.RemadeApplied();
     }
 
     // ---- the answers ------------------------------------------------------------------------------------------------------

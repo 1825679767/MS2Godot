@@ -223,6 +223,29 @@ public class PetRemakeOptionPageTests
     }
 
     [Test, GameData]
+    public void AnAppliedRollRefreshesTheEquipmentAndMarksMyInfo()
+    {
+        // ApplyRemadeItem (tabcontentspetremakeoption.cpp:1216-1220): CEquipment::FUN_1411e7660 and MyInfo 0x2711's MarkDirty
+        // after every applied item, summoned or not; a pick nobody holds stops before them.
+        foreach (long summon in new[] { 0L, PetUid })
+        {
+            var r = new Rig { Summon = summon };
+            int applied = 0;
+            r.C.RemadeApplied = () => applied++;
+            var page = r.Picked();
+            page.OnPetRemakeOption(false);
+            page.OnPacket(new ChangeAttributesPacket(1) { ApplyUid = PetUid, HasBody = true }, Rig.Body(3, 30));
+            Assert.That(applied, Is.Zero, "a roll shown is not applied");
+            page.OnPacket(new ChangeAttributesPacket(2) { ApplyUid = PetUid, HasBody = true }, Rig.Body(3, 31));
+            Assert.That(applied, Is.EqualTo(1), $"summoned {summon}");
+
+            r.Items.Remove(PetUid);
+            page.OnPacket(new ChangeAttributesPacket(2) { ApplyUid = PetUid, HasBody = true }, Rig.Body(3, 32));
+            Assert.That(applied, Is.EqualTo(1), "the pet is no longer held: nothing");
+        }
+    }
+
+    [Test, GameData]
     public void ARollLeftFromBeforeIsShownInStateFour()
     {
         var r = new Rig();
