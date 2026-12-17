@@ -5181,7 +5181,8 @@ public partial class LiveSession
                     cells.Changed -= OnTurn;
                     cells.TryRotation(key, out float r1);
                     GD.Print($"live: combat {step}: the turn from {turnFrom:0.#} to {r1}, drawn over {turnSeen.Count} frame(s): {string.Join(" ", turnSeen.ConvertAll(d => d.ToString("0.#")))}");
-                    Check($"{step}: the rotate answer starts the drawn cube's turn from {r0} (from {turnFrom:0.#})", turnStarted && turnFrom == r0);
+                    float expectFrom = Ms2.Ui.CubeTurns.StartDegrees(r0, r1);
+                    Check($"{step}: the rotate answer starts the drawn cube's turn from {expectFrom} (from {turnFrom:0.#})", turnStarted && turnFrom == expectFrom);
                     await frames(30);
                     Check($"{step}: rotate: {rs}, rotation {r0} -> {r1}, turn done {turnLayer?.TurningScripted(key, out _) == false}", r1 != r0 && turnLayer?.TurningScripted(key, out _) == false);
                     Shot("cubeedit_rotated.png");
@@ -5251,6 +5252,11 @@ public partial class LiveSession
                 Check($"{step}: cell 0x{cubeEditKey:x} holds item {(cells == null ? 0 : ItemAt(cells, cubeEditKey))} (left {cubeEditItem}) rotation {rot} (left {cubeEditRotation})",
                     cells != null && cubeEditKey != -1 && ItemAt(cells, cubeEditKey) == cubeEditItem && rot == cubeEditRotation);
                 Shot("cubepersist.png");
+                continue;
+            }
+            if (step.StartsWith("cuberotate:"))
+            {
+                await live.CubeRotateStep(step, hud, frames, until, Shot, Check, (k, id, rot) => { cubeEditKey = k; cubeEditItem = id; cubeEditRotation = rot; });
                 continue;
             }
             if (step.StartsWith("cubeuse"))      // cubeuse[:range]: a run to the nearest function cube, then the use of the nearest usable one (vfunc_8's request)

@@ -130,6 +130,10 @@ public sealed partial class FieldCubes : Node
     readonly CubeTurns turns = new();
     System.Func<int, float, bool> applyTurn;
 
+    /// <summary>CCubeMotionManager::FUN_14115b500 (@0x14115b500, cubemotionmanager.cpp:284-287): a rotation tween is in
+    /// flight for the cube at <paramref name="key"/>.</summary>
+    public bool IsTurning(int key) => turns.TryAt(key, out _);
+
     /// <summary>The placed cubes drawn or collided now.</summary>
     public int Count => placed.Count;
     /// <summary>Placed cubes not drawn, by cause: function cube, no item data, no model.</summary>

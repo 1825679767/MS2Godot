@@ -149,6 +149,27 @@ public partial class FieldCubesCheck : Node3D
             var b = cubes?.NodeAt(on)?.Transform.Basis ?? new Basis(Vector3.Up, 1f);
             Expect(b.X.X > 0.99f && Mathf.Abs(b.X.Y) < 0.01f, $"cube replaced mid-turn stands at rotation 0 (basis x {b.X})");
         }));
+        // Unk_CmRotate (@0x14115e2c0, cubemotionmanager.cpp:105-106): 0 -> 270 wraps from 0 to 360 so the drawn cube turns
+        // clockwise through ~300 deg (basis x.x > 0, x.y < 0) instead of counterclockwise through ~180 deg
+        Basis midClockwiseBasis = default;
+        bool turningAtStart = false, turningAfterEnd = true;
+        steps.Add(("rotate 0 to 270 clockwise", () =>
+        {
+            cells.Rotate(on, 270);
+            turningAtStart = cubes?.IsTurning(on) ?? false;
+            cubes?._Process(0.05);
+            midClockwiseBasis = cubes?.NodeAt(on)?.Transform.Basis ?? Basis.Identity;
+            cubes?._Process(0.20);
+            turningAfterEnd = cubes?.IsTurning(on) ?? true;
+        }, () =>
+        {
+            Expect(turningAtStart, "IsTurning is true right after 0 -> 270 rotate answer");
+            Expect(midClockwiseBasis.X.X > 0.2f && midClockwiseBasis.X.Y < -0.5f,
+                $"0 -> 270 mid-turn at 50 ms turns clockwise through ~300 deg (basis x {midClockwiseBasis.X})");
+            Expect(!turningAfterEnd, "IsTurning is false after 200 ms turn settles");
+            var b = cubes?.NodeAt(on)?.Transform.Basis ?? Basis.Identity;
+            Expect(Mathf.Abs(b.X.X) < 0.01f && b.X.Y < -0.99f, $"0 -> 270 settles at 270 deg (basis x {b.X})");
+        }));
         steps.Add(("nif", () => cells.Place(nif, Item(NifItem), Exists, 0), () =>
         {
             var body = cubes?.BodyAt(nif);
