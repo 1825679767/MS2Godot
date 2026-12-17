@@ -613,8 +613,7 @@ public partial class LiveSession : Node
                 // and local player bind, keep it pending and attach on bind (AddHeldTails).
                 if (s.remote == null || P is not { } p) { s.ownTailsAgain = true; return; }
                 s.ownTails = s.remote.NewTails();
-                s.ownTails.Set.SetVisible(p.Visual?.Visible ?? true);
-                p.BodyShownSet = on => s.ownTails?.Set.SetVisible(on);   // PC::vfunc_23's tail loop (pc.cpp:4647-4653)
+                s.ownTails.Set.SetVisible(p.Visual?.Visible ?? true);   // the bind's BodyShownSet keeps it (OwnBodyShown)
             }
             s.ownTails.Set.Add(additionalId, tailId, overlapCount);
         }
@@ -2690,6 +2689,19 @@ public partial class LiveSession : Node
     public readonly Ms2.Ui.RandomTargetEffectController RandomTargetEffects = new();
     RandomTargetEffectHost randomTargetHost;
 
+    /// <summary>PC::vfunc_23 (pc.cpp:4633-4660) for the own pc, past the body and its item effects: the tail loop
+    /// (pc.cpp:4647-4653) and m_spRandomTarget12c8's Hide/Show (CRandomTargetEffect, randomtargeteffect.cpp:222-240).</summary>
+    void OwnBodyShown(bool on)
+    {
+        ownTails?.Set.SetVisible(on);
+        RandomTargetShown(selfObject, on);
+    }
+
+    /// <summary>PC::vfunc_23's m_spRandomTarget12c8 Hide/Show (pc.cpp:4654-4660): the pc's random target effect, when
+    /// it has one, hides with the body. The controller's next toggle shows it again (CRandomTargetEffectController::Update),
+    /// as in the client.</summary>
+    public void RandomTargetShown(int objectId, bool on) => randomTargetHost?.SetVisible(objectId, on);
+
     /// <summary>
     /// Trigger (RecvOp 0x4E): CSceneStateGame::OnTrigger (@0x141721270, scenestategame.cpp:3653) hands it to
     /// CTriggerService::FUN_141861840; the object events of types 2 and 3 go to the field's trigger objects
@@ -3570,6 +3582,7 @@ public partial class LiveSession : Node
             Send(new StateChange(mode, arg, game.Session.ServerTick, new System.Numerics.Vector3(pos.X, pos.Y, pos.Z)));   // mypc.cpp:3661: GetServerTick
             if (LogPackets) GD.Print($"live: State sent, mode {mode} arg {arg}");
         };
+        player.BodyShownSet = OwnBodyShown;
         PrefetchOwnCasts(triggerFieldOf(this));   // the book listed before the body was built
         OwnPlayerBound?.Invoke();
     }

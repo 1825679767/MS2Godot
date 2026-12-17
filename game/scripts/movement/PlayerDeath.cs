@@ -40,7 +40,7 @@ public partial class Player
     /// field camera keeps following the player's position (Field.UpdateCamera) with the body hidden, and zoom and rotation
     /// stay live.
     /// Both cases turn the shadow off (vfunc_31(false)); leaving StateDead turns it on (StateDead::vfunc_5, statedead.cpp:182).
-    /// STILL-OPEN: vfunc_23's random target effect is not hidden (its tails are, <see cref="BodyShownSet"/>). The live session (LiveSession.OwnDeathState) raises the guide trigger for a revival-blocked death and plays the MyPC death effect:
+    /// vfunc_23's tails and random target effect hide with the body (<see cref="BodyShownSet"/>). The live session (LiveSession.OwnDeathState) raises the guide trigger for a revival-blocked death and plays the MyPC death effect:
     /// dead_Start_MyPC once at the body's place, dead_Start_MyPC_PvP (in place) kept on the body until <see cref="DeadExit"/>.
     /// </summary>
     public void EnterDead(bool reviveInPlace, int reviveAnim)
