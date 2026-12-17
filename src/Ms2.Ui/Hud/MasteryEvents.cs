@@ -17,6 +17,8 @@ public static class MasteryEvents
     {
         /// <summary>The field object kind whose state effects are redone after the dialog (WorldService::FUN_141bc5e20); 0 none.</summary>
         public int FieldObjects { get; init; }
+        /// <summary>True for breeding (5) and farming (6): refreshes homemade cube loop sounds (CFunctionCubeService::FUN_141232260, scenestategame.cpp:3987-3988).</summary>
+        public bool HomemadeCubeSounds { get; init; }
     }
 
     /// <summary>The field object kind a production mastery's change redoes: 6, the gathering objects (scenestategame.cpp:3998).</summary>
@@ -24,14 +26,19 @@ public static class MasteryEvents
 
     /// <summary>
     /// Mode 0 (the exp change): the mastery dialog's own types only — 1 (fishing), 2 (instrument) and 0xb (pet taming)
-    /// are other systems' and skip it; the tabs are redone only on a grade up and the game menu's count then too. A
-    /// production type (3 to 6, CMasteryManager::IsProductionType) then redoes the field's category 6 objects' state effects
-    /// (WorldService::FUN_141bc5e20(6), scenestategame.cpp:3998-3999, worldservice_1.cpp:4530). STILL-OPEN: types 5 and 6
-    /// first run CFunctionCubeService::FUN_141232260 (:3987-3988), see MasteryController.
+    /// are other systems' and skip it; the tabs are redone only on a grade up and the game menu's count then too. Types
+    /// 5 (breeding) and 6 (farming) refresh homemade cube loop sounds (CFunctionCubeService::FUN_141232260,
+    /// scenestategame.cpp:3987-3988), and a production type (3 to 6, CMasteryManager::IsProductionType) then redoes the
+    /// field's category 6 objects' state effects (WorldService::FUN_141bc5e20(6), scenestategame.cpp:3998-3999,
+    /// worldservice_1.cpp:4530).
     /// </summary>
     public static Update OnExpChanged(int type, bool gradeUp) =>
         type is 1 or 2 or 0xb ? default
-            : new(true, gradeUp, gradeUp, false) { FieldObjects = MasteryRecipeTable.IsProductionType(type) ? ProductionFieldObjects : 0 };
+            : new(true, gradeUp, gradeUp, false)
+            {
+                FieldObjects = MasteryRecipeTable.IsProductionType(type) ? ProductionFieldObjects : 0,
+                HomemadeCubeSounds = type is 5 or 6,
+            };
 
     /// <summary>Mode 1 (a grade reward): AddLevelGuide, then FUN_140eb4be0 (the tabs, no pending sub); the game menu's
     /// count is always redone.</summary>

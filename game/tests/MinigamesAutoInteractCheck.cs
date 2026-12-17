@@ -118,11 +118,13 @@ public partial class MinigamesAutoInteractDriver : Node
                 Shot("arcade_started.png");
                 var playerInfo = typeof(HudScene).GetField("playerInfo", Any)?.GetValue(hud) as MainPlayerInfoController;
                 var targetBar = typeof(HudScene).GetField("targetBar", Any)?.GetValue(hud) as Control;
+                var killCount = typeof(HudScene).GetField("killCount", Any)?.GetValue(hud) as Control;
                 var nameTag = typeof(HudScene).GetField("playerNameTag", Any)?.GetValue(hud) as PlayerNameTag;
                 bool nameTagArcadeHidden = (bool)(typeof(PlayerNameTag).GetField("arcadeHidden", Any)?.GetValue(nameTag) ?? false);
 
                 Check("PlayArcade mode 0 hides damage layer 8", !MovieLayerHost.Layers.IsVisible(CommonDepth.Damage));
                 Check("PlayArcade mode 0 hides upper HP bar (0x4e3d)", targetBar == null || !targetBar.Visible);
+                Check("PlayArcade mode 0 hides kill count (0x4e51)", killCount == null || !killCount.Visible);
                 Check("PlayArcade mode 0 sets UIMainPlayerInfo hide mask 2", playerInfo == null || (playerInfo.HideMask & MainPlayerInfoController.ArcadeHideReason) != 0);
                 Check("PlayArcade mode 0 hides own PC name tag", nameTag == null || nameTagArcadeHidden);
 
@@ -133,6 +135,8 @@ public partial class MinigamesAutoInteractDriver : Node
                 onArcade14?.Invoke(hud, new object[] { new PlayArcadeMessage(PlayArcadeMessage.Input, 0, 0, null, 0, 0, 0, 0, 0, 0, null, 0, true) });
                 Check("PlayArcade mode 14 true clears state flag 0x200", (player.StateFlags & PlayArcadeHud.InputLockStateFlag) == 0 && player.CanAct);
 
+                // Re-lock input via mode 14 and ensure RestorePlayArcadeHud clears both HUD hide and flag 0x200
+                onArcade14?.Invoke(hud, new object[] { new PlayArcadeMessage(PlayArcadeMessage.Input, 0, 0, null, 0, 0, 0, 0, 0, 0, null, 0, false) });
                 typeof(HudScene).GetMethod("RestorePlayArcadeHud", Any)?.Invoke(hud, null);
                 wait = 6;
                 stage = 3;
@@ -141,8 +145,11 @@ public partial class MinigamesAutoInteractDriver : Node
             case 3:
                 Shot("arcade_restored.png");
                 var playerInfoAfter = typeof(HudScene).GetField("playerInfo", Any)?.GetValue(hud) as MainPlayerInfoController;
+                var killCountAfter = typeof(HudScene).GetField("killCount", Any)?.GetValue(hud) as Control;
                 Check("PlayArcade restore re-enables damage layer 8", MovieLayerHost.Layers.IsVisible(CommonDepth.Damage));
                 Check("PlayArcade restore clears UIMainPlayerInfo hide mask 2", playerInfoAfter == null || (playerInfoAfter.HideMask & MainPlayerInfoController.ArcadeHideReason) == 0);
+                Check("PlayArcade restore shows kill count (0x4e51)", killCountAfter == null || killCountAfter.Visible);
+                Check("PlayArcade restore clears mode 14 state flag 0x200", (player.StateFlags & PlayArcadeHud.InputLockStateFlag) == 0 && player.CanAct);
                 Finish("all checks ran");
                 break;
         }
@@ -225,6 +232,7 @@ public partial class MinigamesAutoInteractDriver : Node
         var push = typeof(SmartPushManager).GetField("field", Any)?.GetValue(manager) as SmartPushField;
         Check("SmartPushField StartAutoInteraction wired", push?.StartAutoInteraction != null);
         Check("SmartPushField FindNearbyGatheringRecipe wired", push?.FindNearbyGatheringRecipe != null);
+        Check("SmartPushField FindNearbyFunctionCubeRecipe wired", push?.FindNearbyFunctionCubeRecipe != null);
         Check("SmartPushField RecipeMaxGatherCount wired", push?.RecipeMaxGatherCount != null);
         if (push?.StartAutoInteraction == null) return;
 
