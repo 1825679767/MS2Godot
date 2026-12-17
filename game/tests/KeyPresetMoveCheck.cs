@@ -15,7 +15,7 @@ namespace Ms2Godot.Tests;
 /// - the HUD gives <see cref="MoveInput.ActionKeyDown"/> on enter and takes it back on exit;
 /// - the key table the input-mode dialog's mouse button loads (DefaultMouseControlKey.xml) walks on W, A, S, D (the arrows do
 ///   nothing), jumps on Space only, reads the action key (0x493e2: interact, talk, portal) on F and not on Space; opposite keys held
-///   give left and up; with the opposite-keys option (Experimental -> Movement) on, the newer key of a held pair moves and letting
+///   give left and up; with the opposite-keys option (Interface -> Movement) on, the newer key of a held pair moves and letting
 ///   it go returns to the other, and with it off the order does not matter (left and up);
 /// - the keyboard button's table (DefaultKey.xml) walks on the arrows (W does nothing), jumps on C, and reads the action key on Space;
 /// - the NPC talk window's keys (Ms2Godot.World.NpcTalk.TalkKeyOf, UITalkCinematic::vfunc_13 @0x141b1a3b0): focus up and down are W and S in the

@@ -2023,7 +2023,7 @@ public partial class LiveSession
                 await frames(120);
                 continue;
             }
-            if (step == "movefeel")   // movefeel: the movement feel options, each off (the default) then on, through the keys and the pad's stick as a player presses them, with the player's moves and facing in the field (Experimental -> Movement)
+            if (step == "movefeel")   // movefeel: the movement feel options, each off (the default) then on, through the keys and the pad's stick as a player presses them, with the player's moves and facing in the field (Interface -> Movement)
             {
                 if (live.player == null || !GodotObject.IsInstanceValid(live.player)) continue;
                 hud.DriveEnd();

@@ -8,7 +8,7 @@ namespace Ms2Godot.Tests;
 
 /// <summary>
 /// Headless check (res://tests/diagonal_release.tscn) of the 50 ms diagonal hold (Unk_PCMove::UpdateMoveDirection,
-/// unit_141682f80.cpp:454-490, Player.DiagonalHold) and the crisp diagonal release option (Experimental -> Movement,
+/// unit_141682f80.cpp:454-490, Player.DiagonalHold) and the crisp diagonal release option (Interface -> Movement,
 /// <see cref="Settings.CrispDiagonalRelease"/>). The own pc runs on a flat floor holding up+right, then lets go of up; at
 /// 30, 60, 144 and 400 frames a second it counts how long the move stays diagonal:
 /// - option off (the original): the diagonal is kept for 50 ms (within one frame) at every rate;

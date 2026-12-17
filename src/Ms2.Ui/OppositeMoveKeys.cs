@@ -1,7 +1,7 @@
 namespace Ms2.Ui;
 
 /// <summary>
-/// The press order of the opposite move keys, for the "opposite keys: last pressed wins" option (Experimental -> Movement,
+/// The press order of the opposite move keys, for the "opposite keys: last pressed wins" option (Interface -> Movement,
 /// <see cref="Ms2.Formats.Options.MovementOptions.OppositeKeysLastWinsKey"/>). The original has no order: with left and right
 /// both held left wins, with up and down both held up wins (Unk_PCMove::GetMoveDirection @0x141683290,
 /// unit_141682f80.cpp:319-335). Here a key going down makes it the newer of its axis; with both held the newer one moves, and

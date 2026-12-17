@@ -1,7 +1,7 @@
 namespace Ms2.Formats.Options;
 
 /// <summary>
-/// Movement input feel options beyond the original client (Experimental -> Movement), stored in user://settings.cfg under
+/// Movement input feel options beyond the original client (Interface -> Movement), stored in user://settings.cfg under
 /// [movement], never in GameOption.xml. None of them moves the player farther, faster or sooner than the original: they
 /// only change which of the held inputs counts. The wire is unchanged (the move direction sent is one the original sends too).
 /// </summary>

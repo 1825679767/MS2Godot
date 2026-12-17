@@ -1945,7 +1945,7 @@ public static class Settings
         keepPartySupportZones = null;
     }
 
-    // ---- [movement] input feel options (Experimental -> Movement, stored in user://settings.cfg under [movement]) -----
+    // ---- [movement] input feel options (Interface -> Movement, stored in user://settings.cfg under [movement]) -----
 
     /// <summary>Holding both keys of an axis: false (default) is the original, left beats right and up beats down; true, the
     /// key pressed last wins (<see cref="Ms2.Ui.OppositeMoveKeys"/>). [movement] opposite_keys_last_wins in local.cfg or
@@ -1977,7 +1977,7 @@ public static class Settings
     }
     static bool? originalStickDeadzone;
 
-    /// <summary>Whether <paramref name="key"/> is a [movement] option on the Experimental page.</summary>
+    /// <summary>Whether <paramref name="key"/> is a [movement] option on the Interface tab.</summary>
     public static bool IsMovementOption(string key) =>
         key is Ms2.Formats.Options.MovementOptions.OppositeKeysLastWinsKey
             or Ms2.Formats.Options.MovementOptions.CrispDiagonalReleaseKey
