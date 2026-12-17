@@ -6,8 +6,11 @@ using Godot;
 using Ms2.Formats.Model;
 using Ms2.Formats.Pack;
 using Ms2.Formats.World;
+using Ms2.Ui;
+using Ms2.Ui.Skills;
 using Ms2Godot.Movement;
 using Ms2Godot.Net;
+using Ms2Godot.Ui;
 
 namespace Ms2Godot.Tests;
 
@@ -19,10 +22,14 @@ namespace Ms2Godot.Tests;
 ///   step), resets the stale ground contact (GameObjectController ctor m_nCollisionFlags = 0, empty hit report,
 ///   scenestategame.cpp:11119, pcbase.cpp:914-916), and lets the body fall immediately back onto the stairs (Y ~ 1766)
 ///   instead of freezing in mid-air at Y = 2000 / 1975.
-/// - Sample of other elevated + capsule-overlapped entries from the whole-list sweep (02000035_in SpawnPointPC0,
-///   02000371_bf Portal_entrance_PlayerFall100): none stays frozen in mid-air after PlaceAtAddUser.
-/// - RemoteLayer.SpawnPoint capsule overlap uses 0x289 (CPhysXHelper::CheckCapsuleOverlap @0x14168a770,
-///   physxhelper.cpp:554): a group-8 water volume does not block the snap down to a water surface, while group-0 solids do.
+/// - Representative table of 6 additional elevated + capsule-overlapped entries from the whole-list sweep (02000035_in,
+///   02000065_bf, 02000080_in, 02000207_bf portal 50, 02000218_bf, 02000371_bf portal 100): none stays frozen in mid-air.
+/// - All CPhysXHelper::CheckCapsuleOverlap ports (@0x14168a770, physxhelper.cpp:529-556, mask 0x289, water group 8
+///   excluded): RemoteLayer.SpawnPoint, HudScene.CoupleCast CouplePlaceProbe.CapsuleOverlaps, and Player.StartGlide
+///   (no +2 offset) ignore group-8 water volumes while rejecting group-0 solids; Player.Overlaps stays 0x389 for
+///   GameObjectController::IsCapsuleOverlapping.
+/// - Player.RideOn from MoveState.Crawl exits Crawl without clearing fallMarked (saved by MountSyncBegin and restored
+///   by MountSyncEnd on RideOff) or carry/hitBreakable (inherited by Ridee::vfunc_10, ridee.cpp:462-476).
 /// - Same-field UserMoveByPortal from a grounded state into mid-air clears pre-warp ground contact so frame 1 stays in
 ///   MoveState.Fall (does not enter MoveState.Land in mid-air) and falls to the floor.
 /// - Player.ResetMotion clears Grounded, hitOwner and breakable marker state cleanly.
@@ -30,17 +37,35 @@ namespace Ms2Godot.Tests;
 /// </summary>
 public partial class SpawnEntryFallCheck : Node3D
 {
+    readonly record struct SweptMapCase(string XBlock, string Label, System.Numerics.Vector3 Ms2Pos, float Tolerance);
+
+    static readonly SweptMapCase[] SweptCases =
+    {
+        new("02000035_in", "spawn", new(-450, 75, 900), 5f),
+        new("02000065_bf", "spawn", new(525, -750, 450), 5f),
+        new("02000080_in", "spawn", new(-300, -600, 600), 25f),
+        new("02000207_bf", "portal50", new(1950, -1650, 2200), 5f),
+        new("02000218_bf", "spawn", new(150, -900, 1650), 5f),
+        new("02000371_bf", "portal100", new(600, -1000, 2800), 5f),
+    };
+
     readonly List<string> fails = new();
     PackSet packs;
     ModelBuilder builder;
     FlatLibrary flats;
     AssetIndex assets;
+    int rideId;
     MethodInfo stepPlayer;
     MethodInfo placeAtAddUser;
+    MethodInfo overlapsMethod;
+    MethodInfo takeCrawlMethod;
     FieldInfo selfAddAtField;
     FieldInfo remoteField;
     FieldInfo hitOwnerField;
     FieldInfo hitBreakableField;
+    FieldInfo fallMarkedField;
+    FieldInfo footFallMarkedField;
+    FieldInfo carryField;
     int phase;
     int waitFrames;
 
@@ -62,10 +87,22 @@ public partial class SpawnEntryFallCheck : Node3D
 
         stepPlayer = typeof(Player).GetMethod("Step", BindingFlags.Instance | BindingFlags.NonPublic);
         placeAtAddUser = typeof(LiveSession).GetMethod("PlaceAtAddUser", BindingFlags.Instance | BindingFlags.NonPublic);
+        overlapsMethod = typeof(Player).GetMethod("Overlaps", BindingFlags.Instance | BindingFlags.NonPublic);
+        takeCrawlMethod = typeof(Player).GetMethod("TakeCrawl", BindingFlags.Instance | BindingFlags.NonPublic);
         selfAddAtField = typeof(LiveSession).GetField("selfAddAt", BindingFlags.Instance | BindingFlags.NonPublic);
         remoteField = typeof(LiveSession).GetField("remote", BindingFlags.Instance | BindingFlags.NonPublic);
         hitOwnerField = typeof(Player).GetField("hitOwner", BindingFlags.Instance | BindingFlags.NonPublic);
         hitBreakableField = typeof(Player).GetField("hitBreakable", BindingFlags.Instance | BindingFlags.NonPublic);
+        fallMarkedField = typeof(Player).GetField("fallMarked", BindingFlags.Instance | BindingFlags.NonPublic);
+        footFallMarkedField = typeof(Player).GetField("footFallMarked", BindingFlags.Instance | BindingFlags.NonPublic);
+        carryField = typeof(Player).GetField("carry", BindingFlags.Instance | BindingFlags.NonPublic);
+
+        foreach (var e in packs.List("Xml").Where(e => e.StartsWith("riding/", StringComparison.OrdinalIgnoreCase)).Order(StringComparer.Ordinal))
+        {
+            if (!int.TryParse(System.IO.Path.GetFileNameWithoutExtension(e), out int id)) continue;
+            try { var m = Mount.Load(packs, builder, id); m.Visual.Free(); rideId = id; break; }
+            catch (Exception) { }
+        }
 
         SetupStageForMap("02000208_IN");
     }
@@ -225,56 +262,96 @@ public partial class SpawnEntryFallCheck : Node3D
                     $"02000208 retail add stayed at y={pc.GlobalPosition.Y:0.#} (grounded={pc.Grounded}), want ~1766");
 
                 phase = 1;
-                SetupStageForMap("02000035_in");
+                SetupStageForMap(SweptCases[0].XBlock);
                 return;
             }
-            if (phase == 1)
+            if (phase >= 1 && phase <= SweptCases.Length)
             {
-                // 2. Elevated + stair-overlapped SpawnPointPC0 in 02000035_in (-450, 75, 900) above floor ~700
-                pc.GlobalPosition = new Vector3(-450, 905, -75);
-                StepPc(60);
-                Expect(pc.Grounded, $"02000035 pre-bind expected grounded, got y={pc.GlobalPosition.Y:0.#}");
+                var c = SweptCases[phase - 1];
+                pc.GlobalPosition = new Vector3(c.Ms2Pos.X, c.Ms2Pos.Z + 5f, -c.Ms2Pos.Y);
+                StepPc(75);
+                Expect(pc.Grounded, $"{c.XBlock} {c.Label} pre-bind expected grounded, got y={pc.GlobalPosition.Y:0.#}");
                 float floorY = pc.GlobalPosition.Y;
-                CallPlaceAtAddUser(new System.Numerics.Vector3(-450, 75, 900));
+                CallPlaceAtAddUser(c.Ms2Pos);
                 float placedY = pc.GlobalPosition.Y;
-                StepPc(60);
-                GD.Print($"spawn entry fall: 02000035 spawn <-450,75,900> placed y={placedY:0.#} -> landed y={pc.GlobalPosition.Y:0.#} (floor {floorY:0.#})");
-                Expect(pc.Grounded && Mathf.Abs(pc.GlobalPosition.Y - floorY) < 5f,
-                    $"02000035 spawn stayed at y={pc.GlobalPosition.Y:0.#}, want floor {floorY:0.#}");
+                StepPc(75);
+                GD.Print($"spawn entry fall: {c.XBlock} {c.Label} <{c.Ms2Pos.X:0},{c.Ms2Pos.Y:0},{c.Ms2Pos.Z:0}> placed y={placedY:0.#} -> landed y={pc.GlobalPosition.Y:0.#} (floor {floorY:0.#})");
+                Expect(pc.Grounded && Mathf.Abs(pc.GlobalPosition.Y - floorY) < c.Tolerance,
+                    $"{c.XBlock} {c.Label} stayed at y={pc.GlobalPosition.Y:0.#} (grounded={pc.Grounded}), want floor {floorY:0.#}");
 
-                phase = 2;
-                SetupStageForMap("02000371_bf");
+                phase++;
+                if (phase <= SweptCases.Length) SetupStageForMap(SweptCases[phase - 1].XBlock);
+                else SetupSyntheticStage();
                 return;
             }
-            if (phase == 2)
+            if (phase == SweptCases.Length + 1)
             {
-                // 3. Elevated + overlapped portal 100 in 02000371_bf (600, -1000, 2800) above floor ~2700
-                pc.GlobalPosition = new Vector3(600, 2805, 1000);
-                StepPc(60);
-                Expect(pc.Grounded, $"02000371 pre-bind expected grounded, got y={pc.GlobalPosition.Y:0.#}");
-                float floorY = pc.GlobalPosition.Y;
-                CallPlaceAtAddUser(new System.Numerics.Vector3(600, -1000, 2800));
-                float placedY = pc.GlobalPosition.Y;
-                StepPc(60);
-                GD.Print($"spawn entry fall: 02000371 portal100 <600,-1000,2800> placed y={placedY:0.#} -> landed y={pc.GlobalPosition.Y:0.#} (floor {floorY:0.#})");
-                Expect(pc.Grounded && Mathf.Abs(pc.GlobalPosition.Y - floorY) < 5f,
-                    $"02000371 portal100 stayed at y={pc.GlobalPosition.Y:0.#}, want floor {floorY:0.#}");
-
-                phase = 3;
-                SetupSyntheticStage();
-                return;
-            }
-            if (phase == 3)
-            {
-                // 4. RemoteLayer.SpawnPoint mask 0x289 (water group 8 does not block capsule overlap; group 0 solid does)
+                // 3. All CPhysXHelper::CheckCapsuleOverlap ports use 0x289 (water group 8 excluded; group 0 solid blocks)
                 var overWater = remote.SpawnPoint(new Vector3(2000, 200, 0));
                 var overSolid = remote.SpawnPoint(new Vector3(3000, 200, 0));
                 GD.Print($"spawn entry fall: water overlap snap y={overWater.Y:0.#} (want 25), solid overlap snap y={overSolid.Y:0.#} (want 225)");
                 Expect(Mathf.Abs(overWater.Y - 25f) < 1f, $"SpawnPoint over group-8 water volume gave y={overWater.Y:0.#}, want 25 (0x289 excludes water)");
                 Expect(Mathf.Abs(overSolid.Y - 225f) < 1f, $"SpawnPoint over group-0 solid volume gave y={overSolid.Y:0.#}, want 225");
 
+                // 3b. HudScene.CoupleCast CouplePlaceProbe.CapsuleOverlaps (0x289)
+                var probeType = typeof(HudScene).GetNestedType("CouplePlaceProbe", BindingFlags.NonPublic);
+                Expect(probeType != null, "CouplePlaceProbe nested type found");
+                if (probeType != null)
+                {
+                    var probe = (ICouplePlaceProbe)Activator.CreateInstance(probeType, GetWorld3D().DirectSpaceState);
+                    bool waterOv = probe.CapsuleOverlaps(new System.Numerics.Vector3(2000, 0, 25));
+                    bool solidOv = probe.CapsuleOverlaps(new System.Numerics.Vector3(3000, 0, 25));
+                    GD.Print($"spawn entry fall: CouplePlaceProbe water={waterOv} (want False), solid={solidOv} (want True)");
+                    Expect(!waterOv, "CouplePlaceProbe.CapsuleOverlaps must ignore group-8 water (0x289)");
+                    Expect(solidOv, "CouplePlaceProbe.CapsuleOverlaps must detect group-0 solid (0x289)");
+                }
+
+                // 3c. Player.StartGlide uses CheckCapsuleOverlap (0x289, no +2 offset), while Player.Overlaps stays 0x389
+                var glideRow = new GlideData { Id = 1, HeightLimit = 400 };
+                pc.GlobalPosition = new Vector3(2000, 25, 0);
+                bool overlaps389InWater = (bool)overlapsMethod.Invoke(pc, new object[] { pc.GlobalPosition });
+                bool glideInWater = pc.StartGlide(1, 1, glideRow);
+                GD.Print($"spawn entry fall: StartGlide in group-8 water={glideInWater} (want True), Overlaps(0x389)={overlaps389InWater} (want True)");
+                Expect(overlaps389InWater, "Player.Overlaps (GameObjectController::IsCapsuleOverlapping) must stay 0x389 and see group-8 water");
+                Expect(glideInWater && pc.State == Player.MoveState.Glide, "StartGlide must ignore group-8 water (CheckCapsuleOverlap 0x289)");
+                pc.ResetMotion();
+
+                pc.GlobalPosition = new Vector3(3000, 25, 0);
+                bool glideInSolid = pc.StartGlide(1, 1, glideRow);
+                GD.Print($"spawn entry fall: StartGlide in group-0 solid={glideInSolid} (want False)");
+                Expect(!glideInSolid && pc.State == Player.MoveState.Idle, "StartGlide must refuse overlap with group-0 solid");
+
+                // 4. PlayerRide.RideOn from Crawl exits Crawl without wiping fallMarked or carry/hitBreakable
+                pc.GlobalPosition = new Vector3(0, 5, 0);
+                pc.ResetMotion();
+                StepPc(20);
+                Expect(pc.Grounded, "synth floor expected grounded before Crawl -> RideOn");
+                bool crawled = (bool)takeCrawlMethod.Invoke(pc, null);
+                Expect(crawled && pc.State == Player.MoveState.Crawl, $"expected Crawl before RideOn, got {pc.State}");
+                fallMarkedField.SetValue(pc, true);
+                hitBreakableField.SetValue(pc, "platform_1");
+                var carry = (PlatformCarry)carryField.GetValue(pc);
+                carry.Anchor("platform_1", new Vec3(10, 20, 30));
+                Expect(rideId != 0, "found a mount row for RideOn check");
+                if (rideId != 0)
+                {
+                    var mount = Mount.Load(packs, builder, rideId);
+                    pc.RideOn(mount);
+                    bool footMarked = (bool)footFallMarkedField.GetValue(pc);
+                    string keptBreakable = (string)hitBreakableField.GetValue(pc);
+                    string keptCarry = carry.Id;
+                    GD.Print($"spawn entry fall: RideOn from Crawl footFallMarked={footMarked}, hitBreakable={keptBreakable}, carry={keptCarry}");
+                    Expect(footMarked, "RideOn from Crawl must keep fallMarked for MountSyncBegin (footFallMarked)");
+                    Expect(keptBreakable == "platform_1", $"RideOn from Crawl must keep hitBreakable (got {keptBreakable ?? "null"})");
+                    Expect(keptCarry == "platform_1", $"RideOn from Crawl must keep moving-platform carry (got {keptCarry ?? "null"})");
+                    pc.RideOff();
+                    bool restoredMarked = (bool)fallMarkedField.GetValue(pc);
+                    Expect(restoredMarked, "RideOff after RideOn from Crawl must restore fallMarked via MountSyncEnd");
+                }
+
                 // 5. ResetMotion clears Grounded, hitOwner, hitBreakable and lets mid-air placement fall immediately
                 pc.GlobalPosition = new Vector3(0, 5, 0);
+                pc.ResetMotion();
                 StepPc(20);
                 Expect(pc.Grounded && (ulong)hitOwnerField.GetValue(pc) != 0, "synth floor expected grounded before ResetMotion");
                 hitBreakableField.SetValue(pc, "dummy_breakable");

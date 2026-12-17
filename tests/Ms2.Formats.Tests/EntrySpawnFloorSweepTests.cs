@@ -11,21 +11,34 @@ using NUnit.Framework;
 namespace Ms2.Formats.Tests;
 
 /// <summary>
-/// Whole-list sweep of every SpawnPointPC and Portal across all xblock maps (KMS and GMS2):
-/// checks CSceneStateGame::OnAddUser's spawn ground probe (scenestategame.cpp:11138, 11174-11181) —
-/// RayCastFixedDirection down from pos.z + 25 on groups 0x389 (physxhelper.cpp:454), then
-/// CPhysXHelper::CheckCapsuleOverlap at hit.z + 25 on groups 0x289 (physxhelper.cpp:529-556, water group 8 excluded) —
-/// and classifies every entry that sits above its floor or whose capsule overlap leaves the body in mid-air to fall.
+/// Whole-list sweep of every SpawnPointPC and Portal across all xblock maps (KMS and GMS2) against
+/// <see cref="SpawnGroundSnap"/> (CSceneStateGame::OnAddUser, scenestategame.cpp:11138, 11174-11181;
+/// RayCastFixedDirection 0x389, physxhelper.cpp:454; CPhysXHelper::CheckCapsuleOverlap 0x289, physxhelper.cpp:529-556).
 /// </summary>
 [DataFixture]
 public class EntrySpawnFloorSweepTests
 {
-    const uint DownRayGroups = 0x389;
-    const uint SpawnOverlapGroups = 0x289;
-    const double CapsuleRadius = 25.0;
     const double CapsuleTouchEps = 0.05; // matches PhysX/Godot surface touch margin
 
-    readonly record struct MeshWithBounds(CollisionMesh Mesh, Vec3 Min, Vec3 Max);
+    readonly record struct MeshWithRadius(CollisionMesh Mesh, double MaxRadius);
+
+    [Test]
+    public void SpawnGroundSnapRulesMatchClient()
+    {
+        Assert.That(SpawnGroundSnap.Lift, Is.EqualTo(25f));
+        Assert.That(SpawnGroundSnap.CapsuleRadius, Is.EqualTo(25f));
+        Assert.That(SpawnGroundSnap.CapsuleHeight, Is.EqualTo(105f));
+        Assert.That(SpawnGroundSnap.CapsuleFootOffset, Is.EqualTo(52.5f));
+        Assert.That(SpawnGroundSnap.DownRayGroups, Is.EqualTo(0x389u));
+        Assert.That(SpawnGroundSnap.CheckCapsuleOverlapGroups, Is.EqualTo(0x289u));
+        Assert.That(SpawnGroundSnap.DownRayGroups & (1u << 8), Is.Not.EqualTo(0u), "down ray includes water group 8");
+        Assert.That(SpawnGroundSnap.CheckCapsuleOverlapGroups & (1u << 8), Is.EqualTo(0u), "CheckCapsuleOverlap excludes water group 8");
+
+        Assert.That(SpawnGroundSnap.RaisedZ(1950f), Is.EqualTo(1975f));
+        Assert.That(SpawnGroundSnap.ResolveZ(1950f, null, false), Is.EqualTo(1975f), "no ground hit keeps raised Z");
+        Assert.That(SpawnGroundSnap.ResolveZ(1950f, 1740f, false), Is.EqualTo(1765f), "clear capsule snaps to hit + 25");
+        Assert.That(SpawnGroundSnap.ResolveZ(1950f, 1740f, true), Is.EqualTo(1975f), "overlapped capsule keeps raised Z");
+    }
 
     static double RayTriDown(Vec3 o, Vec3 a, Vec3 b, Vec3 c)
     {
@@ -97,35 +110,37 @@ public class EntrySpawnFloorSweepTests
         var spec = new NifSpec(NifEnv.NifXml());
         var flats = new FlatLibrary(packs);
         var assets = new AssetIndex(packs);
-        var meshCache = new Dictionary<string, List<MeshWithBounds>>(StringComparer.OrdinalIgnoreCase);
+        var meshCache = new Dictionary<string, (List<MeshWithRadius> Meshes, double MaxRadius)>(StringComparer.OrdinalIgnoreCase);
 
-        List<MeshWithBounds> MeshesOf(string nifRef)
+        (List<MeshWithRadius> Meshes, double MaxRadius) MeshesOf(string nifRef)
         {
-            if (string.IsNullOrEmpty(nifRef)) return null;
+            if (string.IsNullOrEmpty(nifRef)) return (null, 0);
             if (meshCache.TryGetValue(nifRef, out var cached)) return cached;
             var (arch, entry) = assets.Resolve(nifRef);
-            if (entry == null) return meshCache[nifRef] = null;
+            if (entry == null) return meshCache[nifRef] = (null, 0);
             try
             {
                 var nif = NifFile.Load(spec, packs.Read(arch, entry));
                 var raw = PhysXCollision.Load(nif);
-                if (raw.Count == 0) return meshCache[nifRef] = null;
-                var list = new List<MeshWithBounds>(raw.Count);
+                if (raw.Count == 0) return meshCache[nifRef] = (null, 0);
+                var list = new List<MeshWithRadius>(raw.Count);
+                double allMax = 0;
                 foreach (var m in raw)
                 {
-                    double minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9, minZ = 1e9, maxZ = -1e9;
+                    double maxR2 = 0;
                     for (int i = 0; i < m.Vertices.Length; i += 3)
                     {
                         double x = m.Vertices[i], y = m.Vertices[i + 1], z = m.Vertices[i + 2];
-                        if (x < minX) minX = x; if (x > maxX) maxX = x;
-                        if (y < minY) minY = y; if (y > maxY) maxY = y;
-                        if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+                        double r2 = x * x + y * y + z * z;
+                        if (r2 > maxR2) maxR2 = r2;
                     }
-                    list.Add(new MeshWithBounds(m, new Vec3(minX, minY, minZ), new Vec3(maxX, maxY, maxZ)));
+                    double mr = Math.Sqrt(maxR2);
+                    if (mr > allMax) allMax = mr;
+                    list.Add(new MeshWithRadius(m, mr));
                 }
-                return meshCache[nifRef] = list;
+                return meshCache[nifRef] = (list, allMax);
             }
-            catch (Exception) { return meshCache[nifRef] = null; }
+            catch (Exception) { return meshCache[nifRef] = (null, 0); }
         }
 
         var xblocks = packs.List(XBlock.Archive)
@@ -139,6 +154,7 @@ public class EntrySpawnFloorSweepTests
         int spawnOverlap289 = 0, portalOverlap289 = 0;
         int spawnWaterOnlyOverlap = 0, portalWaterOnlyOverlap = 0;
         bool sawHideoutSpawn = false, sawHideoutPortal = false;
+        double pad = SpawnGroundSnap.CapsuleRadius + CapsuleTouchEps + 1.0;
 
         foreach (var xbPath in xblocks)
         {
@@ -158,41 +174,47 @@ public class EntrySpawnFloorSweepTests
             }
             if (entries.Count == 0) continue;
 
-            // Pre-collect colliding entities in this map once
-            var colliders = new List<(FieldEntity e, int grp, bool gen, Vec3 dim, List<MeshWithBounds> meshes)>();
+            // Pre-collect colliding entities in this map once with their rotation-invariant bounding radius
+            var colliders = new List<(FieldEntity e, int grp, bool gen, Vec3 dim, List<MeshWithRadius> meshes, double reach)>();
             foreach (var e in map.Entities)
             {
                 if (e.Bool("DisableCollision")) continue;
                 int grp = (int)e.Number("PropCollisionGroup");
-                if (((1u << grp) & DownRayGroups) == 0) continue;
+                if (((1u << grp) & SpawnGroundSnap.DownRayGroups) == 0) continue;
                 bool gen = e.Bool("GeneratePhysX");
                 if (gen)
                 {
                     var d = e.Vector("GeneratePhysXDimension");
                     if (d.X <= 0) d = new Vec3(150, 150, 150);
-                    colliders.Add((e, 9, true, d, null));
+                    double reach = Math.Max(d.X, d.Y) * 0.5 + pad;
+                    colliders.Add((e, 9, true, d, null, reach));
                 }
                 else
                 {
-                    var ms = MeshesOf(e.Get("NifAsset"));
-                    if (ms != null) colliders.Add((e, grp, false, default, ms));
+                    var (ms, maxR) = MeshesOf(e.Get("NifAsset"));
+                    if (ms != null)
+                    {
+                        double scale = Math.Abs(e.Number("Scale", 1.0));
+                        if (scale <= 0) scale = 1.0;
+                        colliders.Add((e, grp, false, default, ms, maxR * scale + pad));
+                    }
                 }
             }
 
             foreach (var (isSpawn, name, pos) in entries)
             {
                 if (isSpawn) spawnsTotal++; else portalsTotal++;
-                double rx = pos.X, ry = pos.Y, rz = pos.Z + 25.0; // OnAddUser kPos.z += 25
+                double rx = pos.X, ry = pos.Y, rz = SpawnGroundSnap.RaisedZ((float)pos.Z);
                 double bestZ = double.NegativeInfinity;
-                var near = new List<(FieldEntity e, int grp, bool gen, Vec3 dim, List<MeshWithBounds> meshes)>();
+                var near = new List<(FieldEntity e, int grp, bool gen, Vec3 dim, List<MeshWithRadius> meshes, double reach)>();
 
                 foreach (var c in colliders)
                 {
                     var ep = c.e.Position;
+                    if (Math.Abs(ep.X - rx) > c.reach || Math.Abs(ep.Y - ry) > c.reach) continue;
+                    near.Add(c);
                     if (c.gen)
                     {
-                        if (Math.Abs(ep.X - rx) > c.dim.X * 0.5 + 30 || Math.Abs(ep.Y - ry) > c.dim.Y * 0.5 + 30) continue;
-                        near.Add(c);
                         if (Math.Abs(rx - ep.X) <= c.dim.X * 0.5 && Math.Abs(ry - ep.Y) <= c.dim.Y * 0.5)
                         {
                             double top = ep.Z + c.dim.Z;
@@ -201,12 +223,10 @@ public class EntrySpawnFloorSweepTests
                     }
                     else
                     {
-                        if (Math.Abs(ep.X - rx) > 350 || Math.Abs(ep.Y - ry) > 350) continue;
-                        near.Add(c);
                         var xf = c.e.Transform;
-                        foreach (var mb in c.meshes)
+                        foreach (var mr in c.meshes)
                         {
-                            var m = mb.Mesh;
+                            var m = mr.Mesh;
                             for (int i = 0; i < m.Triangles.Length; i += 3)
                             {
                                 int i0 = m.Triangles[i] * 3, i1 = m.Triangles[i + 1] * 3, i2 = m.Triangles[i + 2] * 3;
@@ -223,6 +243,7 @@ public class EntrySpawnFloorSweepTests
                 if (double.IsNegativeInfinity(bestZ))
                 {
                     if (isSpawn) spawnNoHit++; else portalNoHit++;
+                    Assert.That(SpawnGroundSnap.ResolveZ((float)pos.Z, null, false), Is.EqualTo((float)rz));
                     continue;
                 }
 
@@ -232,10 +253,10 @@ public class EntrySpawnFloorSweepTests
                     if (isSpawn) spawnAbove50++; else portalAbove50++;
                 }
 
-                double pz = bestZ + 25.0; // OnAddUser kHit.z += 25
-                var p0 = new Vec3(rx, ry, pz + 25.0);
-                var p1 = new Vec3(rx, ry, pz + 80.0);
-                double r = CapsuleRadius + CapsuleTouchEps;
+                double pz = bestZ + SpawnGroundSnap.Lift;
+                var p0 = new Vec3(rx, ry, pz + SpawnGroundSnap.CapsuleRadius);
+                var p1 = new Vec3(rx, ry, pz + SpawnGroundSnap.CapsuleHeight - SpawnGroundSnap.CapsuleRadius);
+                double r = SpawnGroundSnap.CapsuleRadius + CapsuleTouchEps;
                 bool ov289 = false, ovWater = false;
 
                 foreach (var c in near)
@@ -257,9 +278,9 @@ public class EntrySpawnFloorSweepTests
                     else
                     {
                         var xf = c.e.Transform;
-                        foreach (var mb in c.meshes)
+                        foreach (var mr in c.meshes)
                         {
-                            var m = mb.Mesh;
+                            var m = mr.Mesh;
                             for (int i = 0; i < m.Triangles.Length && !hit; i += 3)
                             {
                                 int i0 = m.Triangles[i] * 3, i1 = m.Triangles[i + 1] * 3, i2 = m.Triangles[i + 2] * 3;
@@ -273,10 +294,14 @@ public class EntrySpawnFloorSweepTests
 
                     if (hit)
                     {
-                        if (((1u << c.grp) & SpawnOverlapGroups) != 0) ov289 = true;
+                        if (((1u << c.grp) & SpawnGroundSnap.CheckCapsuleOverlapGroups) != 0) ov289 = true;
                         else if (c.grp == 8) ovWater = true;
                     }
                 }
+
+                float resolved = SpawnGroundSnap.ResolveZ((float)pos.Z, (float)bestZ, ov289);
+                Assert.That(resolved, Is.EqualTo(ov289 ? (float)rz : (float)pz).Within(0.01f),
+                    $"{xbName} {name} SpawnGroundSnap.ResolveZ");
 
                 if (ov289 && above > 30.0)
                 {
@@ -295,6 +320,7 @@ public class EntrySpawnFloorSweepTests
                         Assert.That(pos.Z, Is.EqualTo(1950.0).Within(1.0), "02000208_IN SpawnPointPC0 Z");
                         Assert.That(bestZ, Is.EqualTo(1740.0).Within(1.0), "02000208_IN steel stair floor under SpawnPointPC0");
                         Assert.That(ov289, Is.True, "02000208_IN SpawnPointPC0 snapped capsule touches adjacent stair step");
+                        Assert.That(resolved, Is.EqualTo(1975f).Within(0.5f), "02000208_IN keeps raised spawn Z and relies on fall");
                     }
                     else if (!isSpawn && name == "01_to_02000166")
                     {
