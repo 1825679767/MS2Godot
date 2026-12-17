@@ -107,6 +107,7 @@ public sealed class OwnOptionSlice
     IReadOnlyList<(string Label, int Index)>[] choiceLists;
     OwnRow[] layout;
     bool loaded;
+    bool simpleMode;
 
     public OwnOptionSlice(OwnOptionTab tab, IExperimentalStore store)
     {
@@ -119,6 +120,22 @@ public sealed class OwnOptionSlice
         choices = meta.Choices;
         actions = meta.Actions;
     }
+
+    /// <summary>Updates lobby Simple Mode placement for Settings Export/Import: in lobby Simple Mode (where the native
+    /// Game tab is disabled by <c>setLobbyTab</c>), Export/Import move from Interface to Experimental so they stay
+    /// reachable without ever being shown on both tabs at once.</summary>
+    public void SetSimpleMode(bool simple)
+    {
+        if (simpleMode == simple) return;
+        simpleMode = simple;
+        if (Tab == OwnOptionTab.Interface || Tab == OwnOptionTab.Experimental)
+            layout = null;
+    }
+
+    ExperimentalOptionPage.ActionItem[] ActiveActions =>
+        Tab == OwnOptionTab.Interface ? (simpleMode ? Array.Empty<ExperimentalOptionPage.ActionItem>() : actions)
+        : Tab == OwnOptionTab.Experimental ? (simpleMode ? ExperimentalOptionPage.Actions : actions)
+        : actions;
 
     /// <summary>Builds this tab's row layout and queries <see cref="IExperimentalStore.Shown"/> and dynamic
     /// <see cref="IExperimentalStore.Choices"/> once on first use, so opening another tab never triggers layout or
@@ -160,9 +177,12 @@ public sealed class OwnOptionSlice
                 isDefault &= choiceShown[i] = store.Shown(c.Key);
             }
         }
-        layout = isDefault
+        bool customActions = simpleMode && (Tab == OwnOptionTab.Interface || Tab == OwnOptionTab.Experimental);
+        layout = isDefault && !customActions
             ? ExperimentalOptionPage.DefaultLayoutFor(Tab)
-            : ExperimentalOptionPage.BuildLayoutFor(Tab, shown, intShown, sliderShown, choiceShown);
+            : ExperimentalOptionPage.BuildLayoutFor(Tab, shown, intShown, sliderShown, choiceShown,
+                includeActions: !(simpleMode && Tab == OwnOptionTab.Interface),
+                lobbyBackupOnExperimental: simpleMode && Tab == OwnOptionTab.Experimental);
     }
 
     public IReadOnlyList<OwnRow> Rows { get { EnsureLayout(); return layout; } }
@@ -180,8 +200,9 @@ public sealed class OwnOptionSlice
         if (si >= 0) return sliderShown[si];
         int ci = FindChoice(key);
         if (ci >= 0) return choiceShown[ci];
-        for (int i = 0; i < actions.Length; i++)
-            if (actions[i].Key == key) return true;
+        var activeActions = ActiveActions;
+        for (int i = 0; i < activeActions.Length; i++)
+            if (activeActions[i].Key == key) return true;
         return false;
     }
 
@@ -525,11 +546,11 @@ public sealed class OwnOptionSlice
     {
         if (!loaded) return 0;
         for (int i = 0; i < bools.Length; i++)
-            if (values[i] != stored[i]) return 1;
+            if (shown[i] && values[i] != stored[i]) return 1;
         for (int i = 0; i < sliders.Length; i++)
-            if (sliderValues[i] != sliderStored[i]) return 1;
+            if (sliderShown[i] && sliderValues[i] != sliderStored[i]) return 1;
         for (int i = 0; i < ints.Length; i++)
-            if (intValues[i] != intStored[i]) return 1;
+            if (intShown[i] && intValues[i] != intStored[i]) return 1;
         for (int i = 0; i < choices.Length; i++)
         {
             if (!choiceShown[i]) continue;
@@ -552,16 +573,16 @@ public sealed class OwnOptionSlice
         Array.Copy(choiceStringStored, choiceStringValues, choiceStringValues.Length);
     }
 
-    /// <summary>Resets every unlocked row on this tab back to its default (without writing to the store until Save).</summary>
+    /// <summary>Resets every shown unlocked row on this tab back to its default (without writing to the store until Save).</summary>
     public void ResetToDefaults()
     {
         Load();
         for (int i = 0; i < bools.Length; i++)
-            if (locks[i] == null) values[i] = bools[i].Default;
+            if (shown[i] && locks[i] == null) values[i] = bools[i].Default;
         for (int i = 0; i < sliders.Length; i++)
-            if (sliderLocks[i] == null) sliderValues[i] = sliders[i].Default;
+            if (sliderShown[i] && sliderLocks[i] == null) sliderValues[i] = sliders[i].Default;
         for (int i = 0; i < ints.Length; i++)
-            if (intLocks[i] == null) intValues[i] = ints[i].Default;
+            if (intShown[i] && intLocks[i] == null) intValues[i] = ints[i].Default;
         for (int i = 0; i < choices.Length; i++)
         {
             if (!choiceShown[i] || choiceLocks[i] != null) continue;
@@ -578,16 +599,17 @@ public sealed class OwnOptionSlice
     /// <summary>Handles clicks on action buttons placed on this tab (<c>OnOwnAction</c>).</summary>
     public int OnMovieCall(string method, object[] args)
     {
-        if (actions.Length > 0 && string.Equals(method, "OnOwnAction", StringComparison.OrdinalIgnoreCase)
+        var activeActions = ActiveActions;
+        if (activeActions.Length > 0 && string.Equals(method, "OnOwnAction", StringComparison.OrdinalIgnoreCase)
             && args != null && args.Length > 0)
         {
             string name = args[0]?.ToString() ?? "";
-            for (int i = 0; i < actions.Length; i++)
+            for (int i = 0; i < activeActions.Length; i++)
             {
-                if (string.Equals(actions[i].Control, name, StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(actions[i].Key, name, StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(activeActions[i].Control, name, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(activeActions[i].Key, name, StringComparison.OrdinalIgnoreCase))
                 {
-                    store.InvokeAction(actions[i].Key);
+                    store.InvokeAction(activeActions[i].Key);
                     return 1;
                 }
             }
@@ -601,11 +623,11 @@ public sealed class OwnOptionSlice
         if (!loaded) return;
         List<KeyValuePair<string, bool>> changed = null;
         for (int i = 0; i < bools.Length; i++)
-            if (locks[i] == null && values[i] != stored[i])
+            if (shown[i] && locks[i] == null && values[i] != stored[i])
                 (changed ??= new()).Add(new(bools[i].Key, values[i]));
         List<KeyValuePair<string, int>> changedInts = null;
         for (int i = 0; i < ints.Length; i++)
-            if (intLocks[i] == null && intValues[i] != intStored[i])
+            if (intShown[i] && intLocks[i] == null && intValues[i] != intStored[i])
                 (changedInts ??= new()).Add(new(ints[i].Key, intValues[i]));
         if (changed != null)
         {
@@ -614,7 +636,7 @@ public sealed class OwnOptionSlice
         }
         List<KeyValuePair<string, float>> changedNumbers = null;
         for (int i = 0; i < sliders.Length; i++)
-            if (sliderLocks[i] == null && sliderValues[i] != sliderStored[i])
+            if (sliderShown[i] && sliderLocks[i] == null && sliderValues[i] != sliderStored[i])
                 (changedNumbers ??= new()).Add(new(sliders[i].Key, sliderValues[i]));
         if (changedNumbers != null)
         {
@@ -1205,7 +1227,7 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
     /// <summary>Builds the row list for <paramref name="tab"/> in section order. Sections with no shown options are
     /// omitted; a section line precedes every section after the first.</summary>
     internal static OwnRow[] BuildLayoutFor(OwnOptionTab tab, bool[] shown = null, bool[] shownInts = null,
-        bool[] sliderShown = null, bool[] choiceShown = null)
+        bool[] sliderShown = null, bool[] choiceShown = null, bool includeActions = true, bool lobbyBackupOnExperimental = false)
     {
         var meta = TabMetaOf(tab);
         var rows = new List<OwnRow>();
@@ -1239,7 +1261,7 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 var c = inlineChoices[j];
                 if (choiceShown == null ? !c.IsDynamicInt : choiceShown[TabChoiceIndexOf(meta.Choices, c.Key)]) count++;
             }
-            var acts = ActionsForSection(tab, header);
+            var acts = includeActions ? ActionsForSection(tab, header) : null;
             if (acts != null) count += acts.Length;
             if (count == 0) continue;
 
@@ -1288,6 +1310,17 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                     rows.Add(new OwnRow(OwnRowKind.Button, a.Control, a.Label));
                     rows.Add(new OwnRow(OwnRowKind.Note, NoteName(a.Control), a.Note));
                 }
+        }
+        if (lobbyBackupOnExperimental && Actions.Length > 0)
+        {
+            if (sec++ > 0) rows.Add(new OwnRow(OwnRowKind.Line, null, null));
+            rows.Add(new OwnRow(OwnRowKind.Header, null, "Settings backup"));
+            for (int j = 0; j < Actions.Length; j++)
+            {
+                var a = Actions[j];
+                rows.Add(new OwnRow(OwnRowKind.Button, a.Control, a.Label));
+                rows.Add(new OwnRow(OwnRowKind.Note, NoteName(a.Control), a.Note));
+            }
         }
         return rows.ToArray();
     }

@@ -535,6 +535,11 @@ public partial class ExperimentalOptionsDriver : Node
         await Select(o, 5);
         Shot("13_experimental_simple.png");
         if (o.Dialog.Tab != o.Dialog.OwnIndex || !o.Dialog.Pages.OfType<ExperimentalOptionPage>().First().Active) Fail($"simple: our tab did not open (tab {o.Dialog.Tab})");
+        if (Ms2.Avm2.Rt.IsNullish(h.Invoke(h.Entity, "getTabChild", "m_exportSettings", -1))
+            || Ms2.Avm2.Rt.IsNullish(h.Invoke(h.Entity, "getTabChild", "m_importSettings", -1)))
+            Fail("simple: settings backup buttons missing on Experimental tab in lobby mode");
+        if (o.Dialog.ExtrasOf(OwnOptionTab.Interface)?.Has("export_settings") != false)
+            Fail("simple: Interface slice should not also expose export_settings in lobby mode");
         await Close("simple", o);
 
         // a GPU without ray tracing, day and night set by the environment, empty Discord app_id: every locked row greyed on its tab

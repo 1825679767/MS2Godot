@@ -641,6 +641,7 @@ public sealed class GameOptionDialog
         foreach (var p in pages.Values)
         {
             p.Enabled = !Simple || p.Type == 6 || p.Type == 7 || p.Type == 0xe;
+            p.Extras?.SetSimpleMode(Simple);
             p.Open(0);
         }
         Host.Invoke("setTabComponent", Tab, Simple, false);

@@ -122,6 +122,7 @@ public sealed class GameOptionController : UiController, IOptionTab
     {
         public AsTextField Header;
         public AsDisplayObject Line, Check, Slider, Dropdown, Input, Button;
+        public string DropdownAniClass;
         public double GraphicWidth;
     }
 
@@ -350,10 +351,12 @@ public sealed class GameOptionController : UiController, IOptionTab
         if (header == null || line == null || check == null) { Host.RT.NoteMissing("options: graphics tab parts"); return false; }
         double gw = graphic != null ? Rt.ToNumber(Host.Get(graphic, "width")) : 490.0;
         if (double.IsNaN(gw) || gw < 490.0) gw = 490.0;
+        string ddAniClass = dropdown != null && Host.Get(dropdown, "m_dropdownAni") is AsObject ddAniObj
+            ? ddAniObj.Class?.Name : null;
         tpl = new TabTemplates
         {
             Header = header, Line = line, Check = check, Slider = slider,
-            Dropdown = dropdown, Input = input, Button = null, GraphicWidth = gw,
+            Dropdown = dropdown, Input = input, Button = null, DropdownAniClass = ddAniClass, GraphicWidth = gw,
         };
         cachedTemplates = tpl;
         return true;
@@ -384,10 +387,12 @@ public sealed class GameOptionController : UiController, IOptionTab
         endsWithLine = false;
         lastLineY = 0;
         double maxBottom = 0, maxNonLineBottom = 0, bestLineY = -1;
+        string ddAniClass = cachedTemplates?.DropdownAniClass;
         int n = Rt.ToInt32(Host.Get(tab, "numChildren"));
         for (int i = 0; i < n; i++)
         {
             if (Host.Invoke(tab, "getChildAt", (double)i) is not AsDisplayObject c) continue;
+            if (!string.IsNullOrEmpty(ddAniClass) && string.Equals(c.Class?.Name, ddAniClass, StringComparison.Ordinal)) continue;
             if (!Rt.ToBoolean(Host.Get(c, "visible"))) continue;
             double cy = Rt.ToNumber(Host.Get(c, "y"));
             if (double.IsNaN(cy)) continue;
@@ -634,6 +639,16 @@ public sealed class GameOptionController : UiController, IOptionTab
         if (!ownChildrenByTab.TryGetValue(tabIndex, out var children))
             ownChildrenByTab[tabIndex] = children = new Dictionary<string, object>();
         double endY = PopulateOwnRows(tab, children, rows, tpl, startY, excludeButtonsFromApply: true);
+        // Park each dropdown's m_dropdownAni clip past the appended rows rather than at y=0 so GameOptionInterface's
+        // post-OnTabInit alignmentFeatureControl() never treats an inactive animation clip as a hidden top control.
+        // AnimationDropDownMenu.showDropdown() repositions m_dropdownAni on open.
+        for (int i = 0; i < rows.Count; i++)
+        {
+            if (rows[i].Kind == OwnRowKind.Choice
+                && children.TryGetValue(rows[i].Name, out var ddObj)
+                && Host.Get(ddObj, "m_dropdownAni") is AsDisplayObject ddAni)
+                Host.Set(ddAni, "y", endY);
+        }
         double curW = Rt.ToNumber(Host.Get(tab, "width"));
         if (double.IsNaN(curW) || curW < tpl.GraphicWidth) curW = tpl.GraphicWidth;
         Host.Invoke(tab, "setSize", curW, endY);

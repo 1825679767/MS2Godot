@@ -631,6 +631,67 @@ public class GameOptionTests
         Assert.That(host.Dialog.Tab, Is.EqualTo(host.Dialog.OwnIndex));
         Assert.That(host.Movie.OwnTab, Is.Not.Null, "built on open");
         Assert.That(page.Active, Is.True);
+
+        // Lobby Simple Mode exposes Settings Export/Import on Experimental without enabling Apply.
+        var apply = h.Get(h.Entity, "m_apply");
+        h.Set(apply, "enabled", false);
+        var expBtn = h.Invoke(h.Entity, "getTabChild", "m_exportSettings", -1) as AsDisplayObject;
+        var impBtn = h.Invoke(h.Entity, "getTabChild", "m_importSettings", -1) as AsDisplayObject;
+        Assert.That(expBtn, Is.Not.Null, "lobby: m_exportSettings present on Experimental");
+        Assert.That(impBtn, Is.Not.Null, "lobby: m_importSettings present on Experimental");
+        var evCls = h.RT.GetClass("flash.events.Event");
+        h.Invoke(expBtn, "dispatchEvent", h.RT.Construct(evCls, new object[] { "buttonClick", false, false }));
+        h.Invoke(impBtn, "dispatchEvent", h.RT.Construct(evCls, new object[] { "buttonClick", false, false }));
+        Assert.That(store.Actions, Is.EqualTo(new[] { "export_settings", "import_settings" }));
+        Assert.That(Rt.ToBoolean(h.Get(apply, "enabled")), Is.False, "lobby backup buttons do not enable Apply");
+        Assert.That(host.Dialog.ExtrasOf(OwnOptionTab.Interface).Has("export_settings"), Is.False, "lobby: Interface does not duplicate export_settings");
+    }
+
+    /// <summary>Dropdown m_dropdownAni clips on enhanced tabs (especially Interface, which runs alignmentFeatureControl
+    /// after OnTabInit) are parked past the appended rows rather than at y=0, keeping native controls at delta 0 while
+    /// still opening dropdown menus normally.</summary>
+    [Test]
+    [GameData]
+    public void InterfaceDropdownAniParkedPastRowsAndNativeRowsStayAtNativeY()
+    {
+        var (hBase, _) = Load(0);
+        var catBase = hBase.Get(hBase.Entity, "m_category");
+        hBase.Set(catBase, "selectedIndex", 1);
+        hBase.Invoke(hBase.Entity, "onCategory", (object)null);
+        for (int i = 0; i < 5; i++) hBase.Player.Tick();
+        double baseCloseY = Rt.ToNumber(hBase.Invoke(hBase.Entity, "getTabChild", "m_closeDialogAll", -1) is { } bc ? hBase.Get(bc, "y") : null);
+        double baseResetY = Rt.ToNumber(hBase.Invoke(hBase.Entity, "getTabChild", "m_resetUILayout", -1) is { } br ? hBase.Get(br, "y") : null);
+
+        var store = new Store();
+        var (h, host) = Load(0, setup: x => x.Dialog.AddOwnPage(new ExperimentalOptionPage(store)));
+        var cat = h.Get(h.Entity, "m_category");
+        h.Set(cat, "selectedIndex", 1);   // Game -> Interface
+        h.Invoke(h.Entity, "onCategory", (object)null);
+        for (int i = 0; i < 5; i++) h.Player.Tick();
+
+        var closeBox = h.Invoke(h.Entity, "getTabChild", "m_closeDialogAll", -1);
+        var resetBtn = h.Invoke(h.Entity, "getTabChild", "m_resetUILayout", -1);
+        Assert.That(Rt.ToNumber(h.Get(closeBox, "y")), Is.EqualTo(baseCloseY), "m_closeDialogAll stays at native y=14 (delta 0)");
+        Assert.That(Rt.ToNumber(h.Get(resetBtn, "y")), Is.EqualTo(baseResetY), "m_resetUILayout stays at native y (delta 0)");
+
+        foreach (var ddName in new[] { "m_hudMaxAspect", "m_ttsVoice", "m_ttsRate", "m_textSize" })
+        {
+            var dd = h.Invoke(h.Entity, "getTabChild", ddName, -1);
+            Assert.That(dd, Is.Not.Null, $"{ddName} exists on Interface");
+            var ddAni = h.Get(dd, "m_dropdownAni");
+            Assert.That(ddAni, Is.Not.Null, $"{ddName} has m_dropdownAni");
+            double aniY = Rt.ToNumber(h.Get(ddAni, "y"));
+            double ddY = Rt.ToNumber(h.Get(dd, "y"));
+            Assert.That(aniY, Is.GreaterThan(ddY), $"{ddName}.m_dropdownAni parked below rows (not at y=0)");
+        }
+
+        // Opening a dropdown still repositions and shows its popup list cleanly.
+        var textSizeDd = h.Invoke(h.Entity, "getTabChild", "m_textSize", -1);
+        h.Invoke(textSizeDd, "open");
+        for (int i = 0; i < 3; i++) h.Player.Tick();
+        var openAni = h.Get(textSizeDd, "m_dropdownAni");
+        var dummy = h.Get(openAni, "m_dummy");
+        Assert.That(Rt.ToInt32(h.Get(dummy, "numChildren")), Is.EqualTo(1), "dropdown opens its popup list after parking");
     }
 
     /// <summary>Without our page the movie and the indices are the client's.</summary>

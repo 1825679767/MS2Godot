@@ -2136,8 +2136,11 @@ public class GameOptionDialogTests
         public readonly Dictionary<string, int> ChoiceInts = new();
         public readonly Dictionary<string, string> ChoiceStrings = new();
         public readonly Dictionary<string, string> Locks = new();
+        public readonly HashSet<string> Hidden = new();
         public readonly List<string> Saves = new();
         public readonly List<string> Actions = new();
+
+        public bool Shown(string key) => !Hidden.Contains(key);
 
         public bool Get(string key) => Bools.TryGetValue(key, out var v) ? v : ExperimentalOptionPage.DefaultOf(key);
         public int GetInt(string key) => Ints.TryGetValue(key, out var v) ? v : ExperimentalOptionPage.DefaultInt(key);
@@ -2351,5 +2354,88 @@ public class GameOptionDialogTests
         d.Call("OnSave");
         foreach (var s in tabSamples)
             Assert.That(s.IsChanged(), Is.False, $"ResetPages(0) restored {s.Tab} ({s.Key}) to default");
+    }
+
+    /// <summary>Hidden bools, float sliders, and int controls with non-zero defaults stay clean on Reset and never
+    /// write to the store on Save.</summary>
+    [Test]
+    public void HiddenSliderIntAndBoolStayCleanOnResetAndNeverSave()
+    {
+        var store = new FullTabStore();
+        store.Hidden.Add("hdr_peak_nits");     // float slider, default 1000f
+        store.Hidden.Add("camera_zoom_max");   // int slider, default 100
+        store.Hidden.Add("alert_whisper");     // bool, default true
+
+        var h = new FakeHost { OwnTabIndex = 13 };
+        var d = new GameOptionDialog(h);
+        d.AddOwnPage(new ExperimentalOptionPage(store));
+        d.OnLoadComplete();
+
+        var gfx = d.ExtrasOf(OwnOptionTab.Graphics);
+        var cam = d.ExtrasOf(OwnOptionTab.Camera);
+        var comm = d.ExtrasOf(OwnOptionTab.Community);
+
+        Assert.That(gfx.Has("hdr_peak_nits"), Is.False);
+        Assert.That(cam.Has("camera_zoom_max"), Is.False);
+        Assert.That(comm.Has("alert_whisper"), Is.False);
+
+        gfx.ResetToDefaults();
+        cam.ResetToDefaults();
+        comm.ResetToDefaults();
+
+        Assert.That(gfx.HasChanges(), Is.Zero, "hidden float slider with non-zero default must not mark Graphics dirty on Reset");
+        Assert.That(cam.HasChanges(), Is.Zero, "hidden int slider with non-zero default must not mark Camera dirty on Reset");
+        Assert.That(comm.HasChanges(), Is.Zero, "hidden bool with true default must not mark Community dirty on Reset");
+
+        gfx.Save();
+        cam.Save();
+        comm.Save();
+        Assert.That(store.Saves, Is.Empty, "hidden controls must never write to the store on Save");
+    }
+
+    /// <summary>Settings Export/Import live under Interface -> Client in game and move to Experimental in lobby
+    /// Simple Mode (Login / Character Select where the native Game tab is disabled), never shown on both tabs at once.</summary>
+    [TestCase(0x6200009)]
+    [TestCase(0x620000d)]
+    public void SettingsBackupButtonsMoveToExperimentalInLobbySimpleModeOnly(int lobbyScene)
+    {
+        // In-game (field mode): Interface has export/import; Experimental does not.
+        var gameStore = new FullTabStore();
+        var gameHost = new FakeHost { OwnTabIndex = 13, Scene = 0 };
+        var gameDlg = new GameOptionDialog(gameHost);
+        var gameExp = new ExperimentalOptionPage(gameStore);
+        gameDlg.AddOwnPage(gameExp);
+        gameDlg.OnLoadComplete();
+
+        Assert.That(gameDlg.Simple, Is.False);
+        var gameIface = gameDlg.ExtrasOf(OwnOptionTab.Interface);
+        Assert.That(gameIface.Has("export_settings"), Is.True, "in-game: Interface shows export_settings");
+        Assert.That(gameIface.Has("import_settings"), Is.True, "in-game: Interface shows import_settings");
+        Assert.That(gameExp.Has("export_settings"), Is.False, "in-game: Experimental hides export_settings");
+        Assert.That(gameExp.Has("import_settings"), Is.False, "in-game: Experimental hides import_settings");
+        Assert.That(gameExp.Rows.Any(r => r.Name == "m_exportSettings" || r.Name == "m_importSettings"), Is.False);
+
+        // Lobby (Simple Mode): Experimental shows export/import; Interface does not (never both visible).
+        var lobbyStore = new FullTabStore();
+        var lobbyHost = new FakeHost { OwnTabIndex = 13, Scene = lobbyScene };
+        var lobbyDlg = new GameOptionDialog(lobbyHost);
+        var lobbyExp = new ExperimentalOptionPage(lobbyStore);
+        lobbyDlg.AddOwnPage(lobbyExp);
+        lobbyDlg.OnLoadComplete();
+
+        Assert.That(lobbyDlg.Simple, Is.True);
+        var lobbyIface = lobbyDlg.ExtrasOf(OwnOptionTab.Interface);
+        Assert.That(lobbyIface.Has("export_settings"), Is.False, "lobby: Interface does not also show export_settings");
+        Assert.That(lobbyIface.Has("import_settings"), Is.False, "lobby: Interface does not also show import_settings");
+        Assert.That(lobbyIface.Rows.Any(r => r.Name == "m_exportSettings" || r.Name == "m_importSettings"), Is.False);
+        Assert.That(lobbyExp.Has("export_settings"), Is.True, "lobby: Experimental shows export_settings");
+        Assert.That(lobbyExp.Has("import_settings"), Is.True, "lobby: Experimental shows import_settings");
+        Assert.That(lobbyExp.Rows.Any(r => r.Kind == OwnRowKind.Button && r.Name == "m_exportSettings"), Is.True);
+        Assert.That(lobbyExp.Rows.Any(r => r.Kind == OwnRowKind.Button && r.Name == "m_importSettings"), Is.True);
+
+        lobbyDlg.Call("OnOpenTab", lobbyDlg.OwnIndex);
+        Assert.That(lobbyDlg.Call("OnOwnAction", "m_exportSettings"), Is.True);
+        Assert.That(lobbyDlg.Call("OnOwnAction", "m_importSettings"), Is.True);
+        Assert.That(lobbyStore.Actions, Is.EqualTo(new[] { "export_settings", "import_settings" }));
     }
 }
