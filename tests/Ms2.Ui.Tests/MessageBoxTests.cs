@@ -1582,6 +1582,38 @@ public class MessageBoxTests
         Assert.That(errors, Is.Empty);
     }
 
+    /// <summary>OnEndClose carries no box: the fade only ends when the box that fades has ended its own close tween, so a
+    /// box closed earlier whose tween ends late (its OnEndClose) cannot cut the next box's fade short.</summary>
+    [Test]
+    [GameData]
+    public void AnEarlierBoxsEndCloseDoesNotCutTheNextFade()
+    {
+        var (h, c) = Load();
+        c.CloseFade = true;
+        bool Visible() => Rt.ToBoolean(h.Get(h.Entity, "visible"));
+        MessageBoxQueue.Show(MessageBoxQueue.Create(1, "a", new Listener { OnAnswer = MessageBoxQueue.Next }, "a"));
+        for (int i = 0; i < 10; i++) h.Player.Tick();
+        var aClip = Box(h);
+        Press(h, "m_button0");
+        Assert.That(c.Fading, Is.True, "a fades");
+        h.Player.Tick();
+        MessageBoxQueue.Show(MessageBoxQueue.Create(1, "b", new Listener { OnAnswer = MessageBoxQueue.Next }, "b"));
+        for (int i = 0; i < 10; i++) h.Player.Tick();
+        var bClip = Box(h);
+        Press(h, "m_button0");
+        Assert.That(c.Fading, Is.True, "b fades");
+        // a's close tween, if the movie still runs one, or a late call: its OnEndClose comes while b's tween runs
+        c.OnCallback("OnEndClose", System.Array.Empty<object>());
+        Assert.That((c.Fading, Visible()), Is.EqualTo((true, true)), $"a stale OnEndClose keeps b's fade (same clip {ReferenceEquals(aClip, bClip)})");
+        h.Player.Tick();
+        Assert.That(Rt.ToNumber(h.Get(bClip, "alpha")), Is.GreaterThan(0).And.LessThan(1), "b's tween still runs");
+        int ticks = 0;
+        while (c.Fading && ticks < 20) { h.Player.Tick(); ticks++; }
+        Assert.That((c.Fading, Visible()), Is.EqualTo((false, false)), "b's own OnEndClose hides the layer");
+        Assert.That(Rt.ToNumber(h.Get(bClip, "alpha")), Is.EqualTo(0).Within(1e-6), "at b's tween end");
+        Assert.That(errors, Is.Empty);
+    }
+
     /// <summary>A fade whose OnEndClose never comes hides at MessageBoxController.CloseFadeLimitMs (the host's timer).</summary>
     [Test]
     [GameData]

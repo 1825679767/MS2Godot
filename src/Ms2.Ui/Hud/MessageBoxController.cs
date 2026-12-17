@@ -374,6 +374,7 @@ public sealed class MessageBoxController : UiController
     long fadeFromMs;
     bool inCloseCall;       // the movie's closeCurrent runs (a box already hidden ends its close at once)
     bool endCloseSeen;
+    object fadeClip;        // the box closeCurrent closed for the fading box's id: its own close tween is the one the fade waits for
 
     /// <summary>The closed box's tween is drawn (<see cref="CloseFade"/>): the host lets the mouse pass the layer by.</summary>
     public bool Fading => fading;
@@ -393,6 +394,7 @@ public sealed class MessageBoxController : UiController
     {
         if (!fading) return;
         fading = false;
+        fadeClip = null;
         if (hide)
         {
             if (HasRoot) Host.SetVisible(Host.Entity, false);
@@ -664,7 +666,7 @@ public sealed class MessageBoxController : UiController
     }
 
     /// <summary>ResetAfterClose @0x1419f9110: hides, releases the banner advertising ref for "gameexit" (uimessagebox.cpp:773-778), and resets.</summary>
-    void ResetAfterClose(bool tweening = false)
+    void ResetAfterClose(bool tweening = false, object clip = null)
     {
         bool fade = false;
         if (!IsIdle)
@@ -683,6 +685,7 @@ public sealed class MessageBoxController : UiController
         if (fade)
         {
             fading = true;
+            fadeClip = clip;
             fadeFromMs = NowMs();
             FadingChanged?.Invoke(true);
             Tweening?.Invoke(false);
@@ -698,6 +701,7 @@ public sealed class MessageBoxController : UiController
     void CloseCurrent(int result)
     {
         bool tweening = false;
+        object clip = null;
         if (HasRoot && data != null)
         {
             data.ReArm();                                  // FUN_141a03470: the countdown's seconds left keep running
@@ -709,6 +713,7 @@ public sealed class MessageBoxController : UiController
             // closeCurrent(id, 0) runs the box's close tween (closeTarget(box, true)); any other result, or a box that is
             // not the movie's current one, closes it at once, and a box not drawn ends its close in the call (OnEndClose)
             tweening = result == 0 && ret is Avm2.AsObject && !endCloseSeen;
+            clip = ret;
             if (data.Modaless && ret is Avm2.AsObject boxClip)
                 MessageBoxData.SaveModalessPosition(
                     (float)Avm2.Rt.ToNumber(Host.Get(boxClip, "x")),
@@ -716,7 +721,7 @@ public sealed class MessageBoxController : UiController
                     (float)Host.Player.StageW,
                     (float)Host.Player.StageH);
         }
-        ResetAfterClose(tweening);
+        ResetAfterClose(tweening, clip);
     }
 
     /// <summary>vfunc_28 @0x1419f7980: OnClick(button, sID, tag, box); OnTopMostLayer is the layer order (one layer here).
@@ -755,9 +760,12 @@ public sealed class MessageBoxController : UiController
         if (string.Equals(name, "OnEndClose", StringComparison.OrdinalIgnoreCase))
         {
             // the closed box's tween is over (OpenCloseTween.onCloseComplete); the client takes no action on it here, as
-            // its layer is already hidden. With CloseFade the layer hides now.
+            // its layer is already hidden. With CloseFade the layer hides now. The call names no box, so one from a box closed
+            // earlier comes while the fading box is still drawn. Every close tween of the movie (OpenCloseTween 100 ms,
+            // Window and MessageBoxRetraction 350 ms) ends at alpha 0 and its onComplete makes the call, so a call while the
+            // fading box's alpha is above 0 is not its own and is let go (CloseFadeLimitMs still ends the fade).
             if (inCloseCall) endCloseSeen = true;
-            else EndFade(true);
+            else if (!(fading && fadeClip != null && Avm2.Rt.ToNumber(Host.Get(fadeClip, "alpha")) > 0)) EndFade(true);
             return true;
         }
         if (string.Equals(name, "OnPopupTimerComplete", StringComparison.OrdinalIgnoreCase))
