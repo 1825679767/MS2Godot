@@ -171,6 +171,11 @@ public sealed class UiAssets
             // a duplicate shares the base's TTF bytes in the engine (a Data set from C# makes a new copy)
             var ff = (FontFile)b.Duplicate();
             if (readable) { ff.Hinting = TextServer.Hinting.Light; ff.Oversampling = oversampling; }
+            // Body text keeps a subpixel x (Scaleform draws its one cached raster at a fractional x) on a half raster pixel
+            // grid, about a third of a screen pixel at the ramp scale. The engine's default quarter grid rasterizes each
+            // glyph up to four times: at 16 px the HUD's own text then nearly fills the 256 px atlas page, a dialog's few
+            // more glyphs spill onto a second page, and text mixing two pages breaks the canvas batch at every switch.
+            else ff.SubpixelPositioning = TextServer.SubpixelPositioning.OneHalf;
             result = ff;
         }
         return set.Fonts[key] = result;
