@@ -22,9 +22,8 @@ public sealed class Climbables
         public FieldEntity Entity;
         public Rid Body;              // the body of its NIF meshes (FieldBuilder.ClimbBodies); none when it has no mesh
         // The bodies of its vertical stack (every climbable of its kind and yaw whose base lies within StackReach of its own,
-        // its own included), distinct: what a jump off it rises through (NxController.IgnoreClimb). One body for most
-        // stacks (the group's ClimbBody); a body per segment for trigger and vibrate ladders, two for a stack across two
-        // collision groups. Null when none has a mesh. Gathered at load; the up pass reads it with no allocation.
+        // its own included), distinct. One body for most stacks (the group's ClimbBody); a body per segment for trigger and
+        // vibrate ladders, two for a stack across two collision groups. Null when none has a mesh.
         public Rid[] StackBodies;
         public Vector3 Base => Position + Direction(YawDeg) * Extrude;
     }
@@ -65,13 +64,13 @@ public sealed class Climbables
                 Body = bodies != null && bodies.TryGetValue(e, out var b) ? b.Rid : default,
             });
         }
-        c.GatherStacks();
+        if (bodies != null) c.GatherStacks();
         return c;
     }
 
     /// <summary>
     /// Climb.StackBodies for every climbable. Retail ropes have no PhysX meshes (0 of 8266 on the KMS data, 0 of 8029 on
-    /// GMS2), so a rope's stack is null and a rope jump has nothing to pass through; ladders only set it (Player.LadderUpdate).
+    /// GMS2), so a rope's stack is null.
     /// </summary>
     void GatherStacks()
     {

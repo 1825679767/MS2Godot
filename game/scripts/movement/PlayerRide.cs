@@ -480,10 +480,7 @@ public partial class Player
         // RideSpeed() and ladder/rope/climb exit hooks run (state.cpp:1650-1656), without wiping fallMarked (saved next in
         // MountSyncBegin) or carry/hitBreakable (inherited by Ridee::vfunc_10, ridee.cpp:462-476).
         if (State is MoveState.Ladder or MoveState.Rope or MoveState.Climb or MoveState.Dash or MoveState.Crawl)
-        {
             Enter(MoveState.Idle);
-            if (nx != null) nx.IgnoreClimb = null;
-        }
         ClearStairSmooth();   // the rider's root leaves the smoothing before the mount's takes it
         Mount = m;
         MountSyncBegin();
