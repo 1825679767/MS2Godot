@@ -13,7 +13,9 @@ namespace Ms2Godot.Tests;
 /// <summary>
 /// Check scene (res://tests/minimap_and_scale.tscn): verifies minimap Tab toggle &amp; mouse-wheel zoom options, first-run
 /// 1440p/4K UI scale suggestion + one-time dismissible banner, and clickable text link hover cursor &amp; underline feedback
-/// in the running HUD (offline). Optionally saves before/after screenshots with --shot-dir DIR --tag TAG.
+/// (including real TextNode 0 B hit-testing and mouse-exit/focus-out restore) in the running HUD (offline).
+/// NOTE: Deletes <c>user://settings.cfg</c> to test fresh-install scale detection, so always run with an isolated
+/// <c>XDG_DATA_HOME</c>. Optionally saves before/after screenshots with --shot-dir DIR --tag TAG.
 /// Quits with 0 when all checks pass, else 1.
 /// </summary>
 public partial class MinimapAndScaleCheck : Node
@@ -253,12 +255,15 @@ public partial class MinimapAndScaleDriver : Node
             Fail("HoveredLink should be null over plain text");
         Shot("p15_link_before_plain");
 
-        // Find an exact hit point on the link using LinkRunHit (handles exact wrapped TextNode coordinates)
+        // Find an exact hit point on the link using TextFieldGlyphAt/LinkRunHit (handles exact wrapped TextNode coordinates)
         Vector2? vpLink = null;
+        double hitLx = 0, hitLy = 0;
+        int hitBegin = 0, hitEnd = 0;
         for (double y = 4; y < linkField.height && vpLink == null; y += 4)
             for (double x = 4; x < linkField.width && vpLink == null; x += 6)
-                if (CursorDelegate.TryEventLinkSpanAt(linkField, x, y, out _, out _))
+                if (CursorDelegate.TryEventLinkSpanAt(linkField, x, y, out hitBegin, out hitEnd))
                 {
+                    hitLx = x; hitLy = y;
                     var (gx, gy) = linkField.LocalToGlobal(x, y);
                     vpLink = movie.View.GetGlobalTransformWithCanvas() * new Vector2((float)gx, (float)gy);
                 }
@@ -269,11 +274,60 @@ public partial class MinimapAndScaleDriver : Node
         await Frames(5);
         if (cursor.GetCursorType() != (int)CursorDelegate.Interact)
             Fail($"link hover cursor expected Interact (11), got {cursor.GetCursorType()}");
+        if (cursor.HintVisible)
+            Fail("Interact cursor hint pill should be hidden on link hover");
         if (CursorDelegate.HoveredLink.Field != linkField)
             Fail("HoveredLink did not track chat link field");
         var tn = FindTextNodeWithHover(movie.View);
         if (tn == null) Fail("no TextNode received hover underline");
         Shot("p15_link_after_hover");
+
+        // HIGH-2: Window mouse-exit and focus-out must restore Hand cursor and clear hover underline
+        movie.View._Notification((int)Node.NotificationWMMouseExit);
+        await Frames(2);
+        if (cursor.GetCursorType() != (int)CursorDelegate.Hand || CursorDelegate.HoveredLink.Field != null || (tn != null && tn.HasHoverUnderline))
+            Fail("NotificationWMMouseExit did not restore Hand cursor and clear link hover");
+
+        SendMouseMove(vpLink.Value);
+        await Frames(4);
+        if (cursor.GetCursorType() != (int)CursorDelegate.Interact || tn?.HasHoverUnderline != true)
+            Fail("re-hovering link after mouse exit did not restore Interact/underline");
+        movie.View._Notification((int)Node.NotificationWMWindowFocusOut);
+        await Frames(2);
+        if (cursor.GetCursorType() != (int)CursorDelegate.Hand || CursorDelegate.HoveredLink.Field != null || (tn != null && tn.HasHoverUnderline))
+            Fail("NotificationWMWindowFocusOut did not restore Hand cursor and clear link hover");
+
+        // HIGH-3: Real TextNode 0 B allocation guard across 30+ link spans via real FieldText -> TextNode.GlyphUtf16At and RangeHit
+        if (tn != null && tn.Label != null)
+        {
+            var manySpans = new List<(int Begin, int End)>(40);
+            for (int k = 0; k < 40; k++) manySpans.Add((k * 10, k * 10 + 5));
+            manySpans.Add((hitBegin, hitEnd));
+            manySpans.Sort((a, b) => a.Begin.CompareTo(b.Begin));
+            long leastSpan = long.MaxValue;
+            for (int pass = 0; pass < 4; pass++)
+            {
+                long b0 = GC.GetAllocatedBytesForCurrentThread();
+                for (int i = 0; i < 100; i++)
+                    CursorDelegate.TryEventLinkSpanInList(linkField, manySpans, hitLx, hitLy, out _, out _);
+                leastSpan = Math.Min(leastSpan, GC.GetAllocatedBytesForCurrentThread() - b0);
+            }
+            if (leastSpan != 0)
+                Fail($"real TextNode TryEventLinkSpanInList allocated {leastSpan} B across 100 calls (expected 0 B)");
+
+            var labelPt = new Vector2((float)hitLx, (float)hitLy);
+            long leastRange = long.MaxValue;
+            for (int pass = 0; pass < 4; pass++)
+            {
+                long b0 = GC.GetAllocatedBytesForCurrentThread();
+                for (int i = 0; i < 100; i++)
+                    tn.RangeHit(labelPt, hitBegin, hitEnd);
+                leastRange = Math.Min(leastRange, GC.GetAllocatedBytesForCurrentThread() - b0);
+            }
+            if (leastRange != 0)
+                Fail($"real TextNode.RangeHit allocated {leastRange} B across 100 calls (expected 0 B)");
+            GD.Print($"minimap/scale check: real TextNode hit alloc span={leastSpan}B range={leastRange}B");
+        }
 
         // Move back to plain text -> Hand cursor + underline cleared
         SendMouseMove(vpPlain);
@@ -312,10 +366,36 @@ public partial class MinimapAndScaleDriver : Node
         var banner = FirstRunScaleBanner.Ensure(this);
         await Frames(8);
         if (banner == null || !banner.Shown) Fail("FirstRunScaleBanner did not show on fresh 4K suggestion");
+        // HIGH-1: banner layer must stay strictly below MessageBoxLayer (12) and MouseCursorLayer (100)
+        var msgLayer = MessageBoxLayer.Ensure(this);
+        var curLayer = MouseCursorLayer.Instance;
+        if (banner != null && banner.Layer >= (msgLayer?.Layer ?? 12))
+            Fail($"FirstRunScaleBanner layer ({banner.Layer}) must be below MessageBoxLayer ({msgLayer?.Layer ?? 12})");
+        if (banner != null && curLayer != null && banner.Layer >= curLayer.Layer)
+            Fail($"FirstRunScaleBanner layer ({banner.Layer}) must be below MouseCursorLayer ({curLayer.Layer})");
         Shot("p15_scale_after_150_banner");
 
-        // Second call now that settings.cfg exists must NOT alter scale
-        banner?.ClickUseClassic();
+        // LOW-3: ClickKeep dismisses banner, persists 150% in settings.cfg, and blocks re-suggestion
+        banner?.ClickKeep();
+        await Frames(4);
+        if (Settings.UiScale != 150 || UiScale.ExtraScalePercent != 150 || Settings.FirstRunUiScaleSuggested != 0)
+            Fail($"Keep button did not retain 150% (Settings={Settings.UiScale}, UiScale={UiScale.ExtraScalePercent})");
+        var checkCfg = new ConfigFile();
+        if (checkCfg.Load(Settings.UserConfig) != Error.Ok || (int)checkCfg.GetValue("render", "ui_scale", 0) != 150)
+            Fail("Keep did not persist ui_scale=150 in settings.cfg");
+        int afterKeep = Settings.ApplyFirstRunUiScale(3840, 2160, 1.0f, hasGameOptionFile: false, persist: true);
+        if (afterKeep != 0 || Settings.UiScale != 150)
+            Fail($"existing settings.cfg after Keep was altered on second run: {afterKeep}");
+
+        // Re-trigger fresh 4K to also verify Use 100% restores retail scale and blocks re-suggestion
+        if (System.IO.File.Exists(cfgPath)) System.IO.File.Delete(cfgPath);
+        Settings.UiScale = 100;
+        UiScale.SetExtraScale(100);
+        int fourK2 = Settings.ApplyFirstRunUiScale(3840, 2160, 1.0f, hasGameOptionFile: false, persist: true);
+        if (fourK2 != 150) Fail($"fresh 4K second pass expected 150%, got {fourK2}");
+        var banner2 = FirstRunScaleBanner.Ensure(this);
+        await Frames(6);
+        banner2?.ClickUseClassic();
         await Frames(6);
         if (Settings.UiScale != 100 || UiScale.ExtraScalePercent != 100)
             Fail($"Use 100% button failed (Settings={Settings.UiScale}, UiScale={UiScale.ExtraScalePercent})");
