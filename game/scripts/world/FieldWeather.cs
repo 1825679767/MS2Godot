@@ -43,7 +43,7 @@ public sealed partial class FieldWeather : Node3D
         try
         {
             if (!packs.Exists(EffectArchive, entry)) { GD.PushWarning($"weather {mapEffectId}: no {entry}"); return null; }
-            var scene = EffectScene.Load(NifFile.Load(builder.Spec, packs.Read(EffectArchive, entry)));
+            var scene = EffectScene.Load(GlowWeights.Load(builder.Spec, packs, EffectArchive, entry));
             var w = new FieldWeather { Name = "FieldWeather" };
             w.AddChild(new EffectInstance(scene, builder, 1e7f, 0, cycleLit: true) { Name = "Sky" });
             // SetSkyObject's SetRainEnabled(nIndex >= 3 && nIndex <= 4) (effectservice.cpp:1898)

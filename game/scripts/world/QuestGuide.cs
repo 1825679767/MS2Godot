@@ -45,7 +45,7 @@ public partial class QuestGuide : Node3D
         try
         {
             // the effect scene runtime plays the NIF's own controllers (animated alpha); the long duration keeps it looping while tracked
-            var scene = EffectScene.Load(NifFile.Load(builder.Spec, packs.Read(EffectArchive, BeamEntry)));
+            var scene = EffectScene.Load(GlowWeights.Load(builder.Spec, packs, EffectArchive, BeamEntry));
             g.beam = new EffectInstance(scene, builder, 1e7f, 1) { FileSpace = Transform3D.Identity };
             g.beam.Visible = false;
             g.AddChild(g.beam);

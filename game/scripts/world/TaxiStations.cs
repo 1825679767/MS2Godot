@@ -184,7 +184,7 @@ public partial class TaxiStations : Node3D
         string entry = nifPath.Replace('\\', '/').ToLowerInvariant();
         if (scenes.TryGetValue(entry, out var sc)) return sc;
         sc = null;
-        try { if (packs.Exists(EffectArchive, entry)) sc = EffectScene.Load(NifFile.Load(builder.Spec, packs.Read(EffectArchive, entry))); }
+        try { if (packs.Exists(EffectArchive, entry)) sc = EffectScene.Load(GlowWeights.Load(builder.Spec, packs, EffectArchive, entry)); }
         catch (Exception ex) { GD.PushWarning($"taxi effect {entry}: {ex.Message}"); }
         return scenes[entry] = sc;
     }

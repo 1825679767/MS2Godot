@@ -113,7 +113,7 @@ void fragment() {
         if (!packs.Exists(EffectArchive, entry)) { models[entry] = default; return null; }
         try
         {
-            var nif = NifFile.Load(mb.Spec, packs.Read(EffectArchive, entry));
+            var nif = GlowWeights.Load(mb.Spec, packs, EffectArchive, entry);
             bool particles = nif.Blocks.Any(b => b.Type.StartsWith("NiPS", StringComparison.Ordinal));
             m = (ModelBuilder.Read(nif, EffectArchive + "/" + entry), particles);
         }
@@ -400,7 +400,7 @@ void fragment() {
     internal static EffectScene ParseScene(PackSet packs, NifSpec spec, string entry, string what)
     {
         if (!packs.Exists(EffectArchive, entry)) return null;
-        try { return EffectScene.Load(NifFile.Load(spec, packs.Read(EffectArchive, entry))); }
+        try { return EffectScene.Load(GlowWeights.Load(spec, packs, EffectArchive, entry)); }
         catch (Exception ex) { EngineCalls.Warn($"{what} {entry}: {ex.Message}"); return null; }
     }
 

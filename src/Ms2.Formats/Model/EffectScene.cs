@@ -243,6 +243,26 @@ public sealed class EffectMesh
     /// name the block stores (ModelMesh.Material), or null for none.</summary>
     public string ActiveMaterial => AlphaBoost ? "MS2AlphaBoostMaterial" : Mesh?.Material;
 
+    /// <summary>The glow map's weight in the colour: MS2StandardMaterial adds the glow map times the block's "GlowModifier"
+    /// float when it has one (the descriptor bit, ms2standardmaterial.cpp:252-257 and :455-456; HandleMS2PostLightTextureApplication
+    /// :1542-1555 picks HandleGlowModifier :1352-1365 with no material-type test), which the nif's glow weight file sets
+    /// (GlowWeights). That covers every name MS2MaterialLibrary::CreateMaterial builds as an MS2StandardMaterial
+    /// (ms2materiallibrary.cpp:486-500) but the three chaos ones, which skip the glow map (m_bChaos, Init :1816-1851), and the
+    /// subclasses that keep its post-light stage (UsesGlowModifier). MS2ShimmerMaterial, which draws every shimmer mesh,
+    /// overrides only the pre-light stage (ms2shimmermaterial.cpp @0x142773d60). Any other material (none, SoftParticlesMaterial,
+    /// the HO techniques) adds the whole map (NiStandardMaterial::HandleGlowMap, NiStandardMaterial.cpp:4816-4824).</summary>
+    public float GlowScale => Mesh != null && (UsesGlowModifier(ActiveMaterial) || Mesh.Shimmer)
+        ? Mesh.ExtraFloats.GetValueOrDefault(GlowWeights.Key, 1f) : 1f;
+
+    /// <summary>The material names whose shader scales the glow map by "GlowModifier" (GlowScale): the MS2StandardMaterial
+    /// names of ms2materiallibrary.cpp:486-500 without the chaos ones, and the subclasses that keep
+    /// HandleMS2PostLightTextureApplication: MS2GlassMaterial (ms2glassmaterial.cpp:22), MS2UIMaterial (ms2uimaterial.cpp:18),
+    /// MS2DecorationMaterial (ms2decorationmaterial.cpp:27) and MS2OuterGlowCharacterMaterial (its own shade tree calls the
+    /// same stage, ms2outerglowcharactermaterial.cpp:139).</summary>
+    public static bool UsesGlowModifier(string material) => material is "MS2StandardMaterial" or "MS2AlphaBoostMaterial"
+        or "MS2CharacterMaterial" or "MS2CharacterSkinMaterial" or "MS2CharacterHairMaterial"
+        or "MS2GlassMaterial" or "MS2UIMaterial" or "MS2DecorationMaterial" or "MS2OuterGlowCharacterMaterial";
+
     /// <summary>The block draws through one of the two shipped effect files' techniques (HoTechnique), not a standard
     /// material: it names one and is not swapped for MS2AlphaBoostMaterial. A shimmer block (ModelMesh.Shimmer) never does:
     /// the scene list skips it (ms2renderlistprocessor.cpp:198, :693) and the shimmer pass swaps its material for
@@ -1468,6 +1488,8 @@ public sealed class EffectScene
         // too (CNifLoadingService::CreateCachedNif, nifeffectparam.cpp:2338), and its walk tests a particle system as any object;
         // LoadBinary has set its flag 0x400 (NiPSParticleSystem.cpp:1282), so the walk always finds it fog-off
         (_, mat.NoFog, mat.Shimmer, mat.NoOutline) = ModelData.SubtreeTags(n, parent, n.Roots[0], blk);
+        // a particle system is a leaf of SetWeights, so the glow weight file reaches it as a mesh (GlowWeights)
+        ModelData.ReadGlowWeight(n, mat);
         d.Material = new EffectMesh { Mesh = mat, Node = node, AlphaBoost = ModelData.AlphaBoost(n, blk) };
         // The quads' culled side comes down the scene graph as a mesh's does (ModelData.ReadDrawState): the client draws a
         // system through the same NiDX9RenderState::ApplyStencil as a mesh, and with no NiStencilProperty on it or above it

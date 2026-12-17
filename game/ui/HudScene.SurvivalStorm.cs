@@ -52,7 +52,7 @@ public partial class HudScene
                 if (!hud.assets.Packs.Exists(pack, entry)) { GD.PushWarning("storm: no " + nifPath); return null; }
                 // CNifLoadingService::Load gives a clone that runs from time 0 (B01: StartAnimations(0) and Update(0)); it stays
                 // until it is detached
-                var scene = EffectScene.Load(NifFile.Load(builder.Spec, hud.assets.Packs.Read(pack, entry)));
+                var scene = EffectScene.Load(GlowWeights.Load(builder.Spec, hud.assets.Packs, pack, entry));
                 var fx = new Net.EffectInstance(scene, builder, 1e7f, 1) { Name = shrink ? "SurvivalStormShrink" : "SurvivalStorm", FileSpace = Transform3D.Identity };
                 // readable: a zone re-added under its id comes before the old node is detached, and a clash would otherwise rename
                 // it to an @-name the checks do not see

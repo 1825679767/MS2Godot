@@ -282,7 +282,7 @@ public sealed class ModelBuilder
     /// <paramref name="warnings"/> for the main thread to push (<see cref="Adopt"/> makes the model the builder's).</summary>
     internal ModelData ReadModelOff(string archive, string entry, List<string> warnings)
     {
-        var nif = NifFile.Load(spec, packs.Read(archive, entry));
+        var nif = GlowWeights.Load(spec, packs, archive, entry);
         var md = ModelData.Load(nif);
         foreach (var w in md.Warnings) warnings.Add($"model {archive}/{entry}: {w}");
         for (int i = 0; i < nif.Blocks.Count; i++)

@@ -29,7 +29,7 @@ public static class FieldEffects
             try
             {
                 if (!scenes.TryGetValue(entry, out var scene))
-                    scenes[entry] = scene = EffectScene.Load(NifFile.Load(builder.Spec, packs.Read(archive, entry)));
+                    scenes[entry] = scene = EffectScene.Load(GlowWeights.Load(builder.Spec, packs, archive, entry));
                 // the entity's full rotation R = Rx * Ry * Rz and scale (FieldEntity.EffectSpace, XBlock.cs), as the field props
                 // take it; the position goes on the node
                 var fx = new EffectInstance(scene, builder, 1e7f, n, cycleLit: true) { Name = "Effect_" + n, Position = FieldBuilder.ToGodotPoint(e.Position), FileSpace = ModelBuilder.ToGodot(e.EffectSpace) };
@@ -64,7 +64,7 @@ public static class FieldEffects
             try
             {
                 if (!scenes.TryGetValue(entry, out var scene))
-                    scenes[entry] = scene = EffectScene.Load(NifFile.Load(builder.Spec, packs.Read(archive, entry)));
+                    scenes[entry] = scene = EffectScene.Load(GlowWeights.Load(builder.Spec, packs, archive, entry));
                 var fx = new EffectInstance(scene, builder, 1e7f, n, cycleLit: true)
                 {
                     Name = "Attached_" + n,
