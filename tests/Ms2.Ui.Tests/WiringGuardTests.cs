@@ -1,6 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Ms2.Avm2;
+using Ms2.Avm2.Flash;
+using Ms2.Formats.Options;
+using Ms2.Ui;
 using NUnit.Framework;
 
 namespace Ms2Godot.Tests;
@@ -134,10 +140,39 @@ public class WiringGuardTests
         int stageWheel = s.IndexOf("Player.WheelStage(", guard, StringComparison.Ordinal);
         Assert.That(stageWheel, Is.GreaterThan(guard), "outside wheel forwards stage-only wheel to stage listeners (PopupMenu, ServerListDialog)");
         int nonConsumeReturn = s.IndexOf("return;", stageWheel, StringComparison.Ordinal);
-        int dispatch = s.IndexOf("Player.Wheel(", wheelBranch, StringComparison.Ordinal);
+        int dispatch = s.IndexOf("Ms2.Ui.UiScrollPolicy.DispatchWheel(Player, mb.ButtonIndex == MouseButton.WheelUp ? 1 : -1, Settings.UiScrollSpeed);", wheelBranch, StringComparison.Ordinal);
         Assert.That(s.Substring(guard, nonConsumeReturn - guard), Does.Contain("mb.Pressed && Player.Stage.hasEventListener(\"mouseWheel\")"),
             "stage wheel forwarding is gated on visible view with a stage mouseWheel listener");
-        Assert.That(dispatch, Is.GreaterThan(nonConsumeReturn), "Player.Wheel must run only when over, after the !overWheel return");
+        Assert.That(dispatch, Is.GreaterThan(nonConsumeReturn),
+            "UiScrollPolicy.DispatchWheel must run only when over, after the !overWheel return, passing unit notch ±1 before the scroll-speed policy");
+
+        // Verify UiScrollPolicy itself preserves the client's ±1 unit delta at default scroll speed.
+        Assert.That(UiScrollOptions.DefaultStep, Is.EqualTo(1), "default UI scroll speed must stay at 1 line (unit delta)");
+        var policy = Source("src/Ms2.Ui/UiScrollPolicy.cs");
+        Assert.That(policy, Does.Not.Contain("player.Wheel(3)"));
+        Assert.That(policy, Does.Not.Contain("player.Wheel(-3)"));
+        Assert.That(policy, Does.Contain("int dir = sign > 0 ? 1 : -1;"));
+        Assert.That(policy, Does.Contain("int steps = linesPerNotch <= 1 ? 1 : EffectiveSteps(player, linesPerNotch);"));
+        Assert.That(policy, Does.Contain("player.Wheel(dir);"));
+
+        var rt = new Runtime();
+        var layout = new JsonObject
+        {
+            ["movie"] = "t", ["stage"] = new JsonObject { ["width"] = 800, ["height"] = 600 },
+            ["symbols"] = new JsonObject(), ["root"] = new JsonObject { ["frames"] = 1 },
+        };
+        var p = new Player(rt, layout);
+        Runtime.Current = rt;
+        Assert.That(p.Start(), Is.True);
+        var deltas = new List<int>();
+        p.Stage.addEventListener("mouseWheel", new AsPlainFunction(rt, new NativeMethod("wheel", (_, a) =>
+        {
+            if (a.Length > 0 && a[0] is AsMouseEvent me) deltas.Add(me.delta);
+            return Rt.Undef;
+        })));
+        Assert.That(UiScrollPolicy.DispatchWheel(p, 1, UiScrollOptions.DefaultStep), Is.EqualTo(1));
+        Assert.That(UiScrollPolicy.DispatchWheel(p, -1, UiScrollOptions.DefaultStep), Is.EqualTo(1));
+        Assert.That(deltas, Is.EqualTo(new[] { 1, -1 }), "UiScrollPolicy must deliver unit ±1 wheel delta at default speed");
     }
 
     [Test]
