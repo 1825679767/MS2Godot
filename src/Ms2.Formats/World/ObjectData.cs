@@ -16,8 +16,9 @@ namespace Ms2.Formats.World;
 /// <para>Attributes go through XmlGetAttr (xmlattr.h): a missing attribute leaves the field's default, an int reads like
 /// QueryIntAttribute's sscanf "%d", a float like "%f"; string reads (FUN_140188f50(attr, 0)) give "" for a missing one.
 /// Lists (XmlSplit / XmlTokenList) split with CString::Tokenize, which skips empty tokens, and atoi each one.</para>
-/// <para>STILL-OPEN: the fitting doll skin colours go through FUN_14028c0d0 (a colour string to int, not recovered); the raw
-/// strings are kept in <see cref="FittingDoll.SkinColorText"/>.</para>
+/// <para>The fitting doll skin colours go through <see cref="ParseRgbColor"/> (FUN_14028c0d0 @0x14028c0d0,
+/// commonfiles/commonutil.cpp:314-325: "r,g,b" -&gt; 0xffRRGGBB, 0 when fewer than 3 tokens), stored in
+/// <see cref="FittingDoll.SkinColors"/> alongside the raw strings in <see cref="FittingDoll.SkinColorText"/>.</para>
 /// </summary>
 public sealed class ObjectData
 {
@@ -76,6 +77,8 @@ public sealed class ObjectData
         public string Asset = "";
         public int[] DefaultItems = Array.Empty<int>();
         public readonly string[] SkinColorText = { "", "", "" };
+        /// <summary>m_anSkinColor[0..2] (objectdata.cpp:253-257): FUN_14028c0d0("r,g,b") -&gt; 0xffRRGGBB, or 0.</summary>
+        public readonly uint[] SkinColors = new uint[3];
     }
 
     public sealed class FirstPcAnimation
@@ -201,7 +204,12 @@ public sealed class ObjectData
             string asset = (string)fd.Attribute("fittingdollAsset") ?? "";
             doll.Asset = asset.Length != 0 ? asset : doll.Gender == 1 ? "FittingDoll_F_Default01" : "FittingDoll_M_Default01";
             doll.DefaultItems = Split(Str(fd, "fittingdollDefaultItem"), ',');
-            for (int i = 0; i < 3; i++) doll.SkinColorText[i] = (string)fd.Attribute("fittingdollSkinColor" + i) ?? "";
+            for (int i = 0; i < 3; i++)
+            {
+                string colorText = (string)fd.Attribute("fittingdollSkinColor" + i) ?? "";
+                doll.SkinColorText[i] = colorText;
+                doll.SkinColors[i] = ParseRgbColor(colorText);
+            }
         }
         if (f.Element("skillobject") is { } sk)
         {
@@ -313,4 +321,20 @@ public sealed class ObjectData
     /// <summary>XmlSplit into floats (XmlConvert&lt;float&gt;: atof each token).</summary>
     static float[] Floats(string s) =>
         s.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(t => (float)ArgumentFormat.Atof(t)).ToArray();
+
+    /// <summary>
+    /// FUN_14028c0d0 (@0x14028c0d0, commonfiles/commonutil.cpp:314-325): parses a comma-separated "r,g,b" string
+    /// (tokenized via FUN_14028c3e0 @0x14028c3e0 skipping empty tokens, requiring at least 3 tokens) into 0xffRRGGBB,
+    /// or 0 when fewer than 3 tokens exist.
+    /// </summary>
+    public static uint ParseRgbColor(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return 0;
+        var parts = text.Split(',', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length < 3) return 0;
+        uint r = (uint)(ReservedWords.Atoi(parts[0]) & 0xff);
+        uint g = (uint)(ReservedWords.Atoi(parts[1]) & 0xff);
+        uint b = (uint)(ReservedWords.Atoi(parts[2]) & 0xff);
+        return 0xff000000u | (r << 16) | (g << 8) | b;
+    }
 }

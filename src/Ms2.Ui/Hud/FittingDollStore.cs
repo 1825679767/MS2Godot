@@ -68,26 +68,12 @@ public sealed class FittingDollStore
     public FittingDollEntity Get(long uid) => byUid.GetValueOrDefault(uid);
     public FittingDollEntity GetByObjectId(int objectId) => byObjectId.GetValueOrDefault(objectId);
 
-    /// <summary>Parses a fittingdollSkinColor attribute (hex ARGB/RRGGBB or decimal) via FUN_141b6dea0.</summary>
+    /// <summary>Parses a fittingdollSkinColor "r,g,b" attribute via FUN_14028c0d0 (commonutil.cpp:314-325) and unpacks
+    /// 0xffRRGGBB via FUN_141b6dea0 (fittingdollslot_1.cpp:280-281).</summary>
     public static Rgba ParseSkinColor(string text)
     {
-        if (string.IsNullOrWhiteSpace(text)) return default;
-        text = text.Trim();
-        if (text.StartsWith('#'))
-        {
-            if (uint.TryParse(text.AsSpan(1), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out uint hex))
-                return UserSkinColor.UnpackRgb(unchecked((int)hex));
-        }
-        else if (text.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
-        {
-            if (uint.TryParse(text.AsSpan(2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out uint hex))
-                return UserSkinColor.UnpackRgb(unchecked((int)hex));
-        }
-        else if (uint.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out uint dec))
-        {
-            return UserSkinColor.UnpackRgb(unchecked((int)dec));
-        }
-        return default;
+        uint packed = Ms2.Formats.World.ObjectData.ParseRgbColor(text);
+        return packed != 0 ? UserSkinColor.UnpackRgb(unchecked((int)packed)) : default;
     }
 
     /// <summary>Reads FittingDoll metadata from <see cref="GameTables"/> (ItemData.InstallObjCode -> ObjectData.Cube.Doll;
@@ -98,8 +84,8 @@ public sealed class FittingDollStore
         if (item == null || item.InstallObjCode == 0) return null;
         var doll = tables.ObjectDataOf(item.InstallObjCode)?.Cube?.Doll;
         if (doll == null) return null;
-        var c0 = ParseSkinColor(doll.SkinColorText[0]);
-        var c1 = ParseSkinColor(doll.SkinColorText[2]);
+        var c0 = doll.SkinColors[0] != 0 ? UserSkinColor.UnpackRgb(unchecked((int)doll.SkinColors[0])) : default;
+        var c1 = doll.SkinColors[2] != 0 ? UserSkinColor.UnpackRgb(unchecked((int)doll.SkinColors[2])) : default;
         return (doll.Gender, doll.Type != 0, doll.DefaultItems ?? Array.Empty<int>(), new SkinColor(c0, c1));
     }
 
