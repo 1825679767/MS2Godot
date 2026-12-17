@@ -2509,6 +2509,7 @@ public class GameOptionDialogTests
             ["ground_snap"] = OwnOptionTab.Camera,
             ["ceiling_bump"] = OwnOptionTab.Camera,
             ["stair_smooth"] = OwnOptionTab.Camera,
+            ["void_fall_fade"] = OwnOptionTab.Camera,
             // Interface
             ["ui_scale"] = OwnOptionTab.Interface,
             ["hud_max_aspect"] = OwnOptionTab.Interface,
@@ -2523,6 +2524,7 @@ public class GameOptionDialogTests
             [MovementOptions.CrispDiagonalReleaseKey] = OwnOptionTab.Interface,
             [MovementOptions.OriginalStickDeadzoneKey] = OwnOptionTab.Interface,
             ["original_reward_toasts"] = OwnOptionTab.Interface,
+            ["responsive_rope"] = OwnOptionTab.Interface,
             ["screenshot_png"] = OwnOptionTab.Interface,
             ["tts"] = OwnOptionTab.Interface,
             ["tts_notices"] = OwnOptionTab.Interface,
