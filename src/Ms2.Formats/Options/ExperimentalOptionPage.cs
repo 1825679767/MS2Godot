@@ -841,7 +841,7 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             B("quick_prop_fade", "m_quickPropFade", "Quick see-through props",
                 "Props in front of you fade sooner. Applies at once.", def: true),
             B("smooth_camera_switch", "m_smoothCameraSwitch", "Smooth scene camera switches",
-                "Scene cameras blend, no edge flicker. Applies at once.", def: true),
+                "No edge flicker; boss framing blends. Applies at once.", def: true),
             B("smooth_camera_cuts", "m_smoothCameraCuts", "Ease out of scene cameras",
                 "Camera glides back behind you in 0.3 s. Applies at once."),
             B("mount_glide_camera", "m_mountGlideCamera", "Mount and glide framing",
