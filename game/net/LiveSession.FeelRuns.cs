@@ -133,8 +133,12 @@ public partial class LiveSession
         if (layer == null) return;
         KeyEv(Key.Up, true);   // held through the fall, the return, any stagger and the landing
         await frames(3);
+        // the placement is a server move too, and its warp (StateSync -> UserMoveByPortal) lands a frame after the packet:
+        // wait for it, so the return is the next warp after the crossing
+        int w0 = player.PortalWarps;
         bool placed = await PlaceAt(point, hud, until);
-        int warps = player.PortalWarps;   // the placement is a server move too: the return is the next one
+        await until(() => player.PortalWarps > w0, 60);
+        int warps = player.PortalWarps;
         ulong t0 = Time.GetTicksUsec(), last = t0;
         double Now() => (Time.GetTicksUsec() - t0) / 1e6;
         double cross = -1, warp = -1, land = -1, shows = -1, black = -1, clear = -1, walk = -1, held = -1, freed = -1, sum = 0, worst = 0;
@@ -152,7 +156,7 @@ public partial class LiveSession
             double t = Now();
             float alpha = layer.Alpha;
             if (cross < 0 && player.FieldPosition.Z < player.BoundsMin.Z) cross = t;
-            if (warp < 0 && player.PortalWarps != warps) warp = t;
+            if (cross >= 0 && warp < 0 && player.PortalWarps != warps) warp = t;
             if (shows < 0 && alpha > 0f) shows = t;
             if (black < 0 && alpha >= 1f) black = t;
             if (black >= 0 && warp < 0 && alpha < 1f) blackToWarp = false;
@@ -172,6 +176,7 @@ public partial class LiveSession
         GD.Print($"live: feel void {(on ? "on" : "off")}: field {FieldId} from {FieldPortals.ToMs2(point)}: placed {placed}; crossing {T(cross)}, return warp {T(warp)},"
             + $" landed {T(land)}; dip shows {T(shows)}, black {T(black)}, clear {T(clear)}; stagger/hold {(stagger ? $"{T(held)} to {T(freed)}" : "none")};"
             + $" held Up walks {T(walk)}; frame {sum / Math.Max(1, n):0.00} ms mean, {worst:0.0} ms worst over {n} frames");
+        check($"{step}: the return warp comes after the crossing", cross >= 0 && warp > cross);
         if (!on) check($"{step}: off shows no dip", shows < 0);
         else
         {
