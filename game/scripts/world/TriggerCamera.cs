@@ -134,7 +134,6 @@ public sealed class TriggerCamera
     Ms2.Ui.TargetLookCenterCamera lookCenter;
     System.Numerics.Vector3 move;   // m_138, the frame's camera move input (FUN_140a38d00)
     bool keepDistance;          // the follow mode's m_bc (FUN_14183cc80)
-    bool starting;              // StartLocal's SetMode, which a FUN_140aed1e0 (the setup's start) follows
     float keptDistance;         // g_143aef240
     Ms2.Formats.World.ActionCameraPath actionPath;   // m_effect camera path scene (FUN_140aefb20)
     float actionTime;           // CActionCameraMode::m_fTime
@@ -750,9 +749,7 @@ public sealed class TriggerCamera
     {
         flyBy = false;
         setting = Current;
-        starting = true;
         SetMode(LocalTarget, true);
-        starting = false;
         local?.Start(s, ActiveLocalTarget);
     }
 

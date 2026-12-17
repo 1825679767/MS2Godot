@@ -431,6 +431,10 @@ public sealed class MessageBoxController : UiController
 
     /// <summary>s_143af3ba8 (uimessagebox.cpp:62): opening / closing a "gameexit" box ref-counts UIBannerAdvertisingDialog (0x4eca).</summary>
     public const string GameExitTag = "gameexit";
+    /// <summary>s_143af3c20 / s_143af3c80 / s_143af3cf0 (uimessagebox.cpp:908, 963, 1033): plain tags.</summary>
+    public const string ForceLoginTag = "forcelogin", UnlockCashTag = "unlockcash", StudyBindPetTag = "studyBindPet";
+    /// <summary>s_143af3d98 / s_143af3da0 (uimessagebox.cpp:1165, 1177): two-token "dont ask" checkbox tags.</summary>
+    public const string UseFunctionItemAskTag = "use_function_item_ask", CurrencyOverflowAskTag = "currency_overflow_ask";
 
     /// <summary>UIBannerAdvertisingDialog::FUN_141031260 (AddRefShow, uimessagebox.cpp:747-749) when a "gameexit" box opens.</summary>
     public Action ShowBannerAdvertising;
@@ -439,6 +443,30 @@ public sealed class MessageBoxController : UiController
 
     /// <summary>HandleGameexitButton @0x1419fb480, button 0: SendRequestQuitAndDisconnect, then PostQuitMessage(0).</summary>
     public event Action GameExit;
+    /// <summary>HandleForceloginButton @0x1419fb3c0 (uimessagebox.cpp:1215-1220) outside lobby: switch to login scene (0x6200009),
+    /// or run UISceneLogin::FUN_141acf470 if already on the login scene.</summary>
+    public event Action ForceLoginReturn;
+    /// <summary>HandleUnlockcashButton @0x1419fb8e0 (uimessagebox.cpp:1313-1322), button 0: UICashShopDialog::FUN_1410356f0.</summary>
+    public Action UnlockCash;
+    /// <summary>HandleItemlockConfirmButton @0x1419fd0d0 (uimessagebox.cpp:1658-1665), button 0: CItemLockManager::SendRequestItemLockMode3.</summary>
+    public Action ItemLockConfirm;
+    /// <summary>HandleBannerCloseButton @0x1419ff7d0 (uimessagebox.cpp:2257-2269), button 0: return local player to idle (state 1).</summary>
+    public Action BannerClose;
+    /// <summary>HandleRpsGameRequestButton @0x1419ffb20 (uimessagebox.cpp:2304-2330): button (0 accepts, else declines) and arg 0 (requester name).</summary>
+    public Action<int, string> AnswerRpsRequest;
+    /// <summary>HandleCoupleDanceRequestButton @0x1419fff10 (uimessagebox.cpp:2353-2385): button (0 accepts, else declines), arg 0 (round) and arg 1 (requester id).</summary>
+    public Action<int, uint, long> AnswerCoupleDanceRequest;
+    /// <summary>FUN_1419fa910 (uimessagebox.cpp:1168-1173): saves CGameOption::GetEtc()->m_nFuncItemAsk = GetServerTime() and SaveCharacterSettings.</summary>
+    public Action SaveDontAskFuncItem;
+    /// <summary>FUN_1419fa910 (uimessagebox.cpp:1180-1185): saves CGameOption::GetEtc()->m_nCurrencyAsk = GetServerTime() and SaveCharacterSettings.</summary>
+    public Action SaveDontAskCurrencyOverflow;
+    /// <summary>FUN_1419fc810 (uimessagebox.cpp:1536-1558): opens the type 0x1a "currency_overflow_ask" box when use_function_item has arg 0 != 0
+    /// (item uid, arg 1 currency name, arg 2 overflow amount).</summary>
+    public Action<long, string, long> OpenCurrencyOverflowAsk;
+    /// <summary>CFeatureManager::IsFeatureEnabled (uimessagebox.cpp:1196): feature 0xd4 gates "destroy_doll_item".</summary>
+    public Func<int, bool> FeatureEnabled;
+    /// <summary>HandleDestroyDollItemButton @0x1419fc140 (uimessagebox.cpp:1416-1447): checked yes sends FittingDoll mode 9 and plays default UI material sound.</summary>
+    public Action<long> DestroyDollItem;
 
     /// <summary>HandleUseBindFuncItemButton's yes (uimessagebox.cpp:1868): the box's item uid used again with bConfirmed
     /// (UseItem(item, 1)); false when the inventory no longer has the item. Null: the item is not found.</summary>
@@ -880,14 +908,28 @@ public sealed class MessageBoxController : UiController
         return Avm2.Rt.IsNullish(row) ? "" : Host.Get(row, "label") as string ?? "";
     }
 
-    /// <summary>HandlePlainTag @0x1419f9ba0 (uimessagebox.cpp:899), its "gameexit", "useBindFuncItem", "useBindEquipItem",
-    /// "useBindGemEquipItem" (:1052-1064), "learn_emotion" (:983-987), "use_function_item" (:973-977) and "coupleEmotion" (:1067-1071) branches; FUN_1419fa910 ("tag,arg") and the other plain tags are reported as
-    /// unported, except on a box with a listener: its tags (the slot menu's "expelMember:name", "changeChief:name") are the
-    /// listener's, which OnClick has already called, and no plain tag handler takes them.</summary>
+    /// <summary>HandlePlainTag @0x1419f9ba0 (uimessagebox.cpp:899-1089): every plain tag of the retail client. Tags not
+    /// handled here (and carrying no "," token) raise <see cref="UnportedTag"/> unless the box has a listener (whose tags,
+    /// such as "expelMember:name" / "changeChief:name", OnClick already delivered). "studyBindPet" (s_143af3cf0, :1033-1036)
+    /// explicitly does nothing and returns false in the exe.</summary>
     internal bool HandlePlainTag(int button, string tag)
     {
+        if (tag == ForceLoginTag)                                           // s_143af3c20 (uimessagebox.cpp:908)
+            return HandleForceloginButton();
         if (tag == "gameexit")
             return HandleGameexitButton(button);
+        if (tag == UnlockCashTag)                                           // s_143af3c80 (uimessagebox.cpp:963)
+            return HandleUnlockcashButton(button);
+        if (tag == ItemLockDialogController.ConfirmTag)                     // s_143af3cb8 (uimessagebox.cpp:998)
+            return HandleItemlockConfirmButton(button);
+        if (tag == StudyBindPetTag)                                         // s_143af3cf0 (uimessagebox.cpp:1033-1036): exe does nothing
+            return false;
+        if (tag == MicrogameManager.BannerCloseTag)                         // s_143af3d30 (uimessagebox.cpp:1072)
+            return HandleBannerCloseButton(button);
+        if (tag == MicrogameManager.RpsRequestTag)                          // s_143af3d38 (uimessagebox.cpp:1077)
+            return HandleRpsGameRequestButton(button);
+        if (tag == MicrogameManager.DanceRequestTag)                        // s_143af3d40 (uimessagebox.cpp:1082)
+            return HandleCoupleDanceRequestButton(button);
         if (tag == "useBindFuncItem")
             return HandleUseBindFuncItemButton(button);
         if (tag == "useBindEquipItem")
@@ -952,8 +994,8 @@ public sealed class MessageBoxController : UiController
         return false;
     }
 
-    /// <summary>FUN_1419fa910 (uimessagebox.cpp:1092): a tag of exactly two tokens split by "," (FUN_14028cb70(tag, tokens,
-    /// L",", 2)); 0 otherwise. Of its tags "tradein", "drop", "sell", "sellconfirm" and "changeGuildName" are ported; the others are reported as unported.</summary>
+    /// <summary>FUN_1419fa910 @0x1419fa910 (uimessagebox.cpp:1092-1203): a tag of exactly two tokens split by ","
+    /// (FUN_14028cb70(tag, tokens, L",", 2)); false otherwise. All 16 two-token tags of the retail client are handled.</summary>
     internal bool HandleArgTag(int button, string tag)
     {
         var tokens = tag.Split(',');
@@ -971,9 +1013,27 @@ public sealed class MessageBoxController : UiController
         if (tokens[0] == InventoryController.ChangeGuildNameTag) return HandleChangeGuildNameButton(button, tokens[1]);
         if (tokens[0] == CharNameChange.Tag) return HandleChangeCharNameButton(button, tokens[1]);
         if (tokens[0] == InventoryController.OpenMassiveTag) return HandleOpenMassiveButton(button, tokens[1]);
+        if (tokens[0] == UseFunctionItemAskTag)                              // s_143af3d98 (uimessagebox.cpp:1165-1176)
+        {
+            if (ParseBoolToken(tokens[1]) && button == 0) SaveDontAskFuncItem?.Invoke();
+            return HandleUseFunctionItemButton(button);
+        }
+        if (tokens[0] == CurrencyOverflowAskTag)                             // s_143af3da0 (uimessagebox.cpp:1177-1188)
+        {
+            if (ParseBoolToken(tokens[1]) && button == 0) SaveDontAskCurrencyOverflow?.Invoke();
+            return HandleCurrencyOverflowAskButton(button);
+        }
+        if (tokens[0] == FittingDollDialogController.DestroyDollItemTag)     // s_143af3db0 (uimessagebox.cpp:1194-1200)
+        {
+            if (!(FeatureEnabled?.Invoke(0xd4) ?? false)) return false;
+            return HandleDestroyDollItemButton(button, tokens[1]);
+        }
         if (data?.Listener == null) UnportedTag?.Invoke(button, tag);
         return false;
     }
+
+    static bool ParseBoolToken(string token) =>
+        token.Equals("true", StringComparison.OrdinalIgnoreCase) || token == "1";
 
     /// <summary>HandlePartyinviteButton @0x1419fb930 (uimessagebox.cpp:1326): button 0 accepts (1); any other declines (9),
     /// 12 when the box's countdown pressed the button (GetTimer().m_nButton), 21 while CloseAll closes the boxes.</summary>
@@ -1085,8 +1145,16 @@ public sealed class MessageBoxController : UiController
     bool HandleDestroyStoreItemButton(int button, string checkedToken)
     {
         if (data == null) return true;
-        bool ok = checkedToken.Equals("true", StringComparison.OrdinalIgnoreCase) || checkedToken == "1";
-        if (ok && button == 0) DestroyStoreItem?.Invoke(data.ItemUid);
+        if (ParseBoolToken(checkedToken) && button == 0) DestroyStoreItem?.Invoke(data.ItemUid);
+        return true;
+    }
+
+    /// <summary>HandleDestroyDollItemButton @0x1419fc140 (uimessagebox.cpp:1416-1447): requires checked checkbox token ("true"/"1")
+    /// and button 0; deletes the worn doll item via FittingDoll mode 9 (host checks local player and plot ownership).</summary>
+    bool HandleDestroyDollItemButton(int button, string checkedToken)
+    {
+        if (data == null) return true;
+        if (ParseBoolToken(checkedToken) && button == 0) DestroyDollItem?.Invoke(data.ItemUid);
         return true;
     }
 
@@ -1204,6 +1272,71 @@ public sealed class MessageBoxController : UiController
     /// <summary>The externalBlock tags' OK: the page to open, and whether the client quits after it.</summary>
     public event Action<string, bool> ExternalBlock;
 
+    /// <summary>HandleForceloginButton @0x1419fb3c0 (uimessagebox.cpp:1206-1222): in character select (0x620000d), quits
+    /// the game and returns false; otherwise returns to the login scene (or runs UISceneLogin::FUN_141acf470 if already there)
+    /// and returns true.</summary>
+    bool HandleForceloginButton()
+    {
+        if ((SceneId?.Invoke() ?? 0) == QuitFlow.LobbySceneId)
+        {
+            GameExit?.Invoke();
+            return false;
+        }
+        ForceLoginReturn?.Invoke();
+        return true;
+    }
+
+    /// <summary>HandleUnlockcashButton @0x1419fb8e0 (uimessagebox.cpp:1313-1322): button 0 invokes <see cref="UnlockCash"/>; 1.</summary>
+    bool HandleUnlockcashButton(int button)
+    {
+        if (button == 0) UnlockCash?.Invoke();
+        return true;
+    }
+
+    /// <summary>HandleItemlockConfirmButton @0x1419fd0d0 (uimessagebox.cpp:1658-1665): no record, 1; button 0 sends
+    /// CItemLockManager::SendRequestItemLockMode3; 1.</summary>
+    bool HandleItemlockConfirmButton(int button)
+    {
+        if (data == null) return true;
+        if (button == 0) ItemLockConfirm?.Invoke();
+        return true;
+    }
+
+    /// <summary>HandleBannerCloseButton @0x1419ff7d0 (uimessagebox.cpp:2257-2269): button 0 puts the local player back into
+    /// idle state (vfunc_59(1, 0, 0, 0)); 1.</summary>
+    bool HandleBannerCloseButton(int button)
+    {
+        if (button == 0) BannerClose?.Invoke();
+        return true;
+    }
+
+    /// <summary>HandleRpsGameRequestButton @0x1419ffb20 (uimessagebox.cpp:2304-2330): no record, 1; passes button and
+    /// requester name (arg 0) to <see cref="AnswerRpsRequest"/>; 1.</summary>
+    bool HandleRpsGameRequestButton(int button)
+    {
+        if (data == null) return true;
+        AnswerRpsRequest?.Invoke(button, data.ArgString(0, ""));
+        return true;
+    }
+
+    /// <summary>HandleCoupleDanceRequestButton @0x1419fff10 (uimessagebox.cpp:2353-2385): no record, 1; passes button,
+    /// round (arg 0) and requester id (arg 1) to <see cref="AnswerCoupleDanceRequest"/>; 1.</summary>
+    bool HandleCoupleDanceRequestButton(int button)
+    {
+        if (data == null) return true;
+        AnswerCoupleDanceRequest?.Invoke(button, data.ArgUInt(0, 0), data.ArgLong(1, 0));
+        return true;
+    }
+
+    /// <summary>HandleCurrencyOverflowAskButton @0x1419ffe20 (uimessagebox.cpp:2334-2349): no record, 1; button 0 uses
+    /// the box's item via <see cref="UseFunctionItem"/>; 1.</summary>
+    bool HandleCurrencyOverflowAskButton(int button)
+    {
+        if (data == null) return true;
+        if (button == 0) UseFunctionItem?.Invoke(data.ItemUid);
+        return true;
+    }
+
     bool HandleGameexitButton(int button)
     {
         if (button == 0)
@@ -1214,14 +1347,19 @@ public sealed class MessageBoxController : UiController
         return true;
     }
 
-    /// <summary>UIMessageBox::FUN_1419fc810 @0x1419fc810 (uimessagebox.cpp:1527-1567), "use_function_item": no record, 1; the
-    /// yes (button 0) without the ask argument (arg 0) uses the box's item (<see cref="UseFunctionItem"/>); 1.
-    /// STILL-OPEN: the ask argument's count box (type 0x1a, string 0x2a7, tag s_143af3da0): no ported box sets it, so such a
-    /// box does nothing here.</summary>
+    /// <summary>UIMessageBox::FUN_1419fc810 @0x1419fc810 (uimessagebox.cpp:1527-1568), "use_function_item": no record, 1;
+    /// on button 0, when arg 0 != 0 opens the currency overflow confirmation box (type 0x1a, string 0x2a7, tag
+    /// "currency_overflow_ask"); otherwise uses the box's item (<see cref="UseFunctionItem"/>); 1.</summary>
     bool HandleUseFunctionItemButton(int button)
     {
         if (data == null) return true;
-        if (button == 0 && data.ArgInt(0, 0) == 0) UseFunctionItem?.Invoke(data.ItemUid);
+        if (button == 0)
+        {
+            if (data.ArgInt(0, 0) != 0)
+                OpenCurrencyOverflowAsk?.Invoke(data.ItemUid, data.ArgString(1, ""), data.ArgLong(2, 0));
+            else
+                UseFunctionItem?.Invoke(data.ItemUid);
+        }
         return true;
     }
 

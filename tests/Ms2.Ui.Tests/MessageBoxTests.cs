@@ -1885,4 +1885,199 @@ public class MessageBoxTests
         MessageBoxQueue.Clear(0);
         Assert.That(errors, Is.Empty);
     }
+
+    /// <summary>Covers the plain tags of UIMessageBox::HandlePlainTag (@0x1419f9ba0, uimessagebox.cpp:899-1089):
+    /// forcelogin (lobby quits + keeps box; other scenes return to login), unlockcash, itemlock_confirm, studyBindPet
+    /// (silent no-op matching exe), bannerClose, rpsGameRequest, and coupleDanceRequest.</summary>
+    [Test]
+    [GameData]
+    public void PlainTagsForceLoginUnlockCashItemLockBannerAndMicrogameRouteWithoutUnported()
+    {
+        var (h, c) = Load();
+        var unported = new List<(int, string)>();
+        c.UnportedTag += (b, t) => unported.Add((b, t));
+
+        int exits = 0, forceReturns = 0, unlockCash = 0, lockConfirms = 0, bannerCloses = 0;
+        var rps = new List<(int, string)>();
+        var dance = new List<(int, uint, long)>();
+        int sceneId = QuitFlow.LobbySceneId;
+        c.SceneId = () => sceneId;
+        c.GameExit += () => exits++;
+        c.ForceLoginReturn += () => forceReturns++;
+        c.UnlockCash = () => unlockCash++;
+        c.ItemLockConfirm = () => lockConfirms++;
+        c.BannerClose = () => bannerCloses++;
+        c.AnswerRpsRequest = (b, name) => rps.Add((b, name));
+        c.AnswerCoupleDanceRequest = (b, round, id) => dance.Add((b, round, id));
+
+        // forcelogin on character select (0x620000d): quits and returns false (keeps box on non-type-0, or HandlePlainTag false)
+        var box = MessageBoxQueue.Create(0, "version", null, MessageBoxController.ForceLoginTag);
+        MessageBoxQueue.Show(box);
+        h.Player.Tick();
+        Assert.That(c.HandlePlainTag(0, MessageBoxController.ForceLoginTag), Is.False);
+        Assert.That((exits, forceReturns), Is.EqualTo((1, 0)));
+        MessageBoxQueue.Next();
+
+        // forcelogin on login scene (0x6200009): invokes ForceLoginReturn and returns true
+        sceneId = QuitFlow.LoginSceneId;
+        box = MessageBoxQueue.Create(0, "version", null, MessageBoxController.ForceLoginTag);
+        MessageBoxQueue.Show(box);
+        h.Player.Tick();
+        c.OnClick(0, box.Id, MessageBoxController.ForceLoginTag, null);
+        Assert.That((exits, forceReturns, c.IsIdle), Is.EqualTo((1, 1, true)));
+
+        // unlockcash: button 0 invokes UnlockCash, button 1 does not
+        box = MessageBoxQueue.Create(1, "unlock", null, MessageBoxController.UnlockCashTag);
+        MessageBoxQueue.Show(box);
+        h.Player.Tick();
+        c.OnClick(1, box.Id, MessageBoxController.UnlockCashTag, null);
+        Assert.That((unlockCash, c.IsIdle), Is.EqualTo((0, true)));
+        box = MessageBoxQueue.Create(1, "unlock", null, MessageBoxController.UnlockCashTag);
+        MessageBoxQueue.Show(box);
+        h.Player.Tick();
+        c.OnClick(0, box.Id, MessageBoxController.UnlockCashTag, null);
+        Assert.That((unlockCash, c.IsIdle), Is.EqualTo((1, true)));
+
+        // itemlock_confirm: button 0 confirms, button 1 cancels
+        box = MessageBoxQueue.Create(ItemLockDialogController.ConfirmBoxType, "", null, ItemLockDialogController.ConfirmTag);
+        MessageBoxQueue.Show(box);
+        h.Player.Tick();
+        c.OnClick(1, box.Id, ItemLockDialogController.ConfirmTag, null);
+        Assert.That((lockConfirms, c.IsIdle), Is.EqualTo((0, true)));
+        box = MessageBoxQueue.Create(ItemLockDialogController.ConfirmBoxType, "", null, ItemLockDialogController.ConfirmTag);
+        MessageBoxQueue.Show(box);
+        h.Player.Tick();
+        c.OnClick(0, box.Id, ItemLockDialogController.ConfirmTag, null);
+        Assert.That((lockConfirms, c.IsIdle), Is.EqualTo((1, true)));
+
+        // studyBindPet: exe does nothing (returns false), and must not report UnportedTag
+        box = MessageBoxQueue.Create(1, "pet", null, MessageBoxController.StudyBindPetTag);
+        MessageBoxQueue.Show(box);
+        h.Player.Tick();
+        Assert.That(c.HandlePlainTag(0, MessageBoxController.StudyBindPetTag), Is.False);
+        MessageBoxQueue.Clear(0);
+
+        // bannerClose: button 0 closes banner, button 1 does not
+        box = MessageBoxQueue.Create(1, "close", null, MicrogameManager.BannerCloseTag);
+        MessageBoxQueue.Show(box);
+        h.Player.Tick();
+        c.OnClick(1, box.Id, MicrogameManager.BannerCloseTag, null);
+        Assert.That((bannerCloses, c.IsIdle), Is.EqualTo((0, true)));
+        box = MessageBoxQueue.Create(1, "close", null, MicrogameManager.BannerCloseTag);
+        MessageBoxQueue.Show(box);
+        h.Player.Tick();
+        c.OnClick(0, box.Id, MicrogameManager.BannerCloseTag, null);
+        Assert.That((bannerCloses, c.IsIdle), Is.EqualTo((1, true)));
+
+        // rpsGameRequest: forwards button and arg 0 (requester name)
+        box = MessageBoxQueue.Create(1, "rps", null, MicrogameManager.RpsRequestTag);
+        box.AddStringArg("Challenger");
+        MessageBoxQueue.Show(box);
+        h.Player.Tick();
+        c.OnClick(0, box.Id, MicrogameManager.RpsRequestTag, null);
+        Assert.That(rps, Is.EqualTo(new[] { (0, "Challenger") }));
+
+        // coupleDanceRequest: forwards button, arg 0 (round) and arg 1 (requester id)
+        box = MessageBoxQueue.Create(1, "dance", null, MicrogameManager.DanceRequestTag);
+        box.Append(3u);
+        box.Append(9876543210L);
+        MessageBoxQueue.Show(box);
+        h.Player.Tick();
+        c.OnClick(1, box.Id, MicrogameManager.DanceRequestTag, null);
+        Assert.That(dance, Is.EqualTo(new[] { (1, 3u, 9876543210L) }));
+
+        Assert.That(unported, Is.Empty, "none of the retail plain tags should raise UnportedTag");
+        Assert.That(errors, Is.Empty);
+    }
+
+    /// <summary>Covers the two-token tags of UIMessageBox::FUN_1419fa910 (@0x1419fa910, uimessagebox.cpp:1165-1200):
+    /// use_function_item_ask (including arg 0 != 0 overflow prompt), currency_overflow_ask, and destroy_doll_item
+    /// (gated by feature 0xd4 and checkbox token).</summary>
+    [Test]
+    [GameData]
+    public void TwoTokenTagsUseFunctionAskCurrencyOverflowAskAndDestroyDollItem()
+    {
+        var (h, c) = Load();
+        var unported = new List<(int, string)>();
+        c.UnportedTag += (b, t) => unported.Add((b, t));
+
+        int savedFuncAsk = 0, savedCurrencyAsk = 0;
+        var used = new List<long>();
+        var overflowPrompts = new List<(long, string, long)>();
+        var destroyedDolls = new List<long>();
+        bool featD4 = false;
+        c.SaveDontAskFuncItem = () => savedFuncAsk++;
+        c.SaveDontAskCurrencyOverflow = () => savedCurrencyAsk++;
+        c.UseFunctionItem = uid => used.Add(uid);
+        c.OpenCurrencyOverflowAsk = (uid, name, amt) => overflowPrompts.Add((uid, name, amt));
+        c.FeatureEnabled = id => id == 0xd4 && featD4;
+        c.DestroyDollItem = uid => destroyedDolls.Add(uid);
+
+        // use_function_item_ask,true button 0 with arg 0 == 0: saves dont-ask and uses item
+        var box = MessageBoxQueue.Create(0x1a, "open", null, MessageBoxController.UseFunctionItemAskTag);
+        box.ItemUid = 101L;
+        MessageBoxQueue.Show(box);
+        h.Player.Tick();
+        c.OnClick(0, box.Id, MessageBoxController.UseFunctionItemAskTag + ",true", null);
+        Assert.That((savedFuncAsk, used.Count, overflowPrompts.Count), Is.EqualTo((1, 1, 0)));
+        Assert.That(used[0], Is.EqualTo(101L));
+
+        // use_function_item_ask,true button 1 (cancel): does not save or use
+        box = MessageBoxQueue.Create(0x1a, "open", null, MessageBoxController.UseFunctionItemAskTag);
+        box.ItemUid = 102L;
+        MessageBoxQueue.Show(box);
+        h.Player.Tick();
+        c.OnClick(1, box.Id, MessageBoxController.UseFunctionItemAskTag + ",true", null);
+        Assert.That((savedFuncAsk, used.Count), Is.EqualTo((1, 1)));
+
+        // use_function_item_ask,false button 0 with arg 0 != 0: does not save dont-ask, opens currency overflow box
+        box = MessageBoxQueue.Create(0x1a, "open", null, MessageBoxController.UseFunctionItemAskTag);
+        box.ItemUid = 103L;
+        box.Append(1);
+        box.AddStringArg("Rue");
+        box.Append(500L);
+        MessageBoxQueue.Show(box);
+        h.Player.Tick();
+        c.OnClick(0, box.Id, MessageBoxController.UseFunctionItemAskTag + ",false", null);
+        Assert.That((savedFuncAsk, used.Count), Is.EqualTo((1, 1)));
+        Assert.That(overflowPrompts, Is.EqualTo(new[] { (103L, "Rue", 500L) }));
+
+        // currency_overflow_ask,1 button 0: saves currency dont-ask and uses item
+        box = MessageBoxQueue.Create(0x1a, "overflow", null, MessageBoxController.CurrencyOverflowAskTag);
+        box.ItemUid = 104L;
+        MessageBoxQueue.Show(box);
+        h.Player.Tick();
+        c.OnClick(0, box.Id, MessageBoxController.CurrencyOverflowAskTag + ",1", null);
+        Assert.That((savedCurrencyAsk, used.Count), Is.EqualTo((1, 2)));
+        Assert.That(used[1], Is.EqualTo(104L));
+
+        // destroy_doll_item,true with feature 0xd4 OFF: returns false, does not destroy
+        box = MessageBoxQueue.Create(0x1a, "doll", null, FittingDollDialogController.DestroyDollItemTag);
+        box.ItemUid = 201L;
+        MessageBoxQueue.Show(box);
+        h.Player.Tick();
+        Assert.That(c.HandleArgTag(0, FittingDollDialogController.DestroyDollItemTag + ",true"), Is.False);
+        Assert.That(destroyedDolls, Is.Empty);
+        MessageBoxQueue.Clear(0);
+
+        // destroy_doll_item,false with feature 0xd4 ON: checkbox unchecked, does not destroy
+        featD4 = true;
+        box = MessageBoxQueue.Create(0x1a, "doll", null, FittingDollDialogController.DestroyDollItemTag);
+        box.ItemUid = 202L;
+        MessageBoxQueue.Show(box);
+        h.Player.Tick();
+        c.OnClick(0, box.Id, FittingDollDialogController.DestroyDollItemTag + ",false", null);
+        Assert.That(destroyedDolls, Is.Empty);
+
+        // destroy_doll_item,true with feature 0xd4 ON and button 0: destroys doll item
+        box = MessageBoxQueue.Create(0x1a, "doll", null, FittingDollDialogController.DestroyDollItemTag);
+        box.ItemUid = 203L;
+        MessageBoxQueue.Show(box);
+        h.Player.Tick();
+        c.OnClick(0, box.Id, FittingDollDialogController.DestroyDollItemTag + ",true", null);
+        Assert.That(destroyedDolls, Is.EqualTo(new[] { 203L }));
+
+        Assert.That(unported, Is.Empty, "none of the retail two-token tags should raise UnportedTag");
+        Assert.That(errors, Is.Empty);
+    }
 }

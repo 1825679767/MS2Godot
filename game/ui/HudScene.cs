@@ -1937,7 +1937,9 @@ public partial class HudScene : Node, IUiStageHost
             MessageBox = (t, tag) => MessageBoxQueue.ShowMessageBox(t, 0, null, tag),
             SystemSound = Ms2.Ui.UiSound.PlayName,
             ForcedQuit = () => { live.SendRequestQuitAndDisconnect(); live.ReturnToLoginScene(); },
-            MaintenanceExit = () => GD.Print("notice: the maintenance exit call is not ported"),   // FUN_140d86260()->vfunc_58(0x289, 0)
+            // FUN_140d86260()->vfunc_58(0x289, 0) is an empty no-op in both CClientPlatformBase::vfunc_58
+            // (ms2clientplatformbase.cpp:425) and CClientPlatformTencent::vfunc_58 (ms2clientplatformtencent.cpp:352).
+            MaintenanceExit = () => { },
         };
     }
 
@@ -6154,6 +6156,34 @@ public partial class HudScene : Node, IUiStageHost
         boxes.LearnSkill = learnSkill;
         Action<long> useFunctionItem = uid => inventory?.ConfirmUseFunctionItem(uid);
         boxes.UseFunctionItem = useFunctionItem;
+        Action<long, string, long> openCurrencyOverflowAsk = (uid, name, _) => inventory?.ShowCurrencyOverflowAsk(uid, name);
+        boxes.OpenCurrencyOverflowAsk = openCurrencyOverflowAsk;
+        Action saveDontAskFuncItem = () =>
+        {
+            GameOptions.Etc.LastCheckDontAskOpenBoxMessage = Ms2Godot.Net.LiveSession.Instance?.GameSession?.ServerTime
+                ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            GameOptions.SaveCharacterSettings();
+        };
+        Action saveDontAskCurrencyOverflow = () =>
+        {
+            GameOptions.Etc.LastCheckDontAskCurrencyOverflow = Ms2Godot.Net.LiveSession.Instance?.GameSession?.ServerTime
+                ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            GameOptions.SaveCharacterSettings();
+        };
+        boxes.SaveDontAskFuncItem = saveDontAskFuncItem;
+        boxes.SaveDontAskCurrencyOverflow = saveDontAskCurrencyOverflow;
+        Action itemLockConfirm = () => Ms2Godot.Net.LiveSession.Instance?.LockBook.Confirm();
+        boxes.ItemLockConfirm = itemLockConfirm;
+        Action bannerClose = () => microgame?.ToIdle();
+        Action<int, string> answerRps = (b, _) => microgame?.RequestBoxResult(b);
+        Action<int, uint, long> answerDance = (b, _, _) => microgame?.RequestBoxResult(b);
+        boxes.BannerClose = bannerClose;
+        boxes.AnswerRpsRequest = answerRps;
+        boxes.AnswerCoupleDanceRequest = answerDance;
+        Func<int, bool> featureEnabled = id => hudModel.IsFeatureEnabled(id);
+        Action<long> destroyDollItem = ConfirmDestroyDollItem;
+        boxes.FeatureEnabled = featureEnabled;
+        boxes.DestroyDollItem = destroyDollItem;
         // HandleChangeGuildNameButton: CheckGuildName (CommonString GetChecker), ShowSystemNotice, the item used with the name
         Func<long, string, bool> useGuildName = (uid, name) => inventory?.ConfirmGuildName(uid, name) ?? false;
         Func<string, string> checkGuildName = name => CommunityChecker().CheckGuildName(name, hudModel.Tables.GuildNameLengthMin,
@@ -6200,6 +6230,15 @@ public partial class HudScene : Node, IUiStageHost
             if (boxes.LearnEmotion == learnEmotion) boxes.LearnEmotion = null;
             if (boxes.SummonBindPet == summonBindPet) boxes.SummonBindPet = null;
             if (boxes.UseFunctionItem == useFunctionItem) boxes.UseFunctionItem = null;
+            if (boxes.OpenCurrencyOverflowAsk == openCurrencyOverflowAsk) boxes.OpenCurrencyOverflowAsk = null;
+            if (boxes.SaveDontAskFuncItem == saveDontAskFuncItem) boxes.SaveDontAskFuncItem = null;
+            if (boxes.SaveDontAskCurrencyOverflow == saveDontAskCurrencyOverflow) boxes.SaveDontAskCurrencyOverflow = null;
+            if (boxes.ItemLockConfirm == itemLockConfirm) boxes.ItemLockConfirm = null;
+            if (boxes.BannerClose == bannerClose) boxes.BannerClose = null;
+            if (boxes.AnswerRpsRequest == answerRps) boxes.AnswerRpsRequest = null;
+            if (boxes.AnswerCoupleDanceRequest == answerDance) boxes.AnswerCoupleDanceRequest = null;
+            if (boxes.FeatureEnabled == featureEnabled) boxes.FeatureEnabled = null;
+            if (boxes.DestroyDollItem == destroyDollItem) boxes.DestroyDollItem = null;
             if (boxes.RequestTradeAnswer == tradeAnswer) boxes.RequestTradeAnswer = null;
             if (boxes.TradeIn == tradeIn) boxes.TradeIn = null;
             if (boxes.UseStoreIn == storeIn) boxes.UseStoreIn = null;
