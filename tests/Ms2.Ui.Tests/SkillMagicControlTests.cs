@@ -321,9 +321,12 @@ public class SkillMagicControlTests
     {
         public Vector3 Feet;
         public float WallX = float.MaxValue, Lift;
-        public int Places, Disposes;
-        public Vector3 Move(Vector3 step)
+        public int Places, Disposes, Moves;
+        public Vector3 Push;
+        public Vector3 Move(Vector3 step, float dt)
         {
+            Moves++;
+            step += Push;
             var next = Feet + step;
             if (next.X > WallX - 25f) next.X = MathF.Max(Feet.X, WallX - 25f);
             next.Z += Lift;
@@ -342,6 +345,26 @@ public class SkillMagicControlTests
         var mover = new FakeMover { Feet = At };
         g.Mover = mover;
         return (guides, g, mover);
+    }
+
+    [Test]
+    public void AStillGuideStillTakesTheForceZonesPush()
+    {
+        // StateSkillMagicControl::vfunc_3 (stateskillmagiccontrol.cpp:85-100) calls vfunc_68 every frame, a zero step too, and
+        // vfunc_68 adds FUN_141bc8420's push (pcbase.cpp:1771-1776): with no key held the guide drifts in a zone, and its
+        // maxDistance still puts it back
+        var (_, g, mover) = Moved();
+        mover.Push = new Vector3(5f, 0, 0);
+        Assert.That(g.Step(Vector3.Zero, default, 0.016f), Is.True, "a still guide moves by the push");
+        Assert.That((mover.Moves, g.Position), Is.EqualTo((1, At + new Vector3(5f, 0, 0))), "one controller move per frame");
+        var facing = g.Forward;
+        for (int i = 0; i < 400; i++) g.Step(Vector3.Zero, default, 0.016f);
+        Assert.That(g.Position.X - At.X, Is.LessThan(1200f), "the range holds against the push");
+        Assert.That(g.Forward, Is.EqualTo(facing), "no key, no turn");
+        mover.Push = Vector3.Zero;
+        var held = g.Position;
+        Assert.That(g.Step(Vector3.Zero, default, 0.016f), Is.False, "no zone, no key: nothing moves");
+        Assert.That(g.Position, Is.EqualTo(held));
     }
 
     [Test]

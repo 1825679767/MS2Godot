@@ -56,7 +56,12 @@ public sealed partial class LiveSession
                 // (Movement.GuideBody). Only the own guide that can move gets one here: another player's guide takes the
                 // syncs' points (no sweep), and one with maxDistance 0 never steps (vfunc_125 returns).
                 if (local && g.MaxDistance != 0f && player.GetParent() is Field field)
-                    g.Mover = Movement.GuideBody.Create(field, field.FaceGrids, player.BoundsMin, player.BoundsMax, at);
+                {
+                    var body = Movement.GuideBody.Create(field, field.FaceGrids, player.BoundsMin, player.BoundsMax, at);
+                    body.ForceRegions = player.ForceRegions;   // the guide's vfunc_68 meets the same zones (FUN_141bc8420)
+                    body.ForceNpcs = player.ForceNpcs;
+                    g.Mover = body;
+                }
                 if (local) guideSentId = 0;
                 else remote.OnMagicGuideCreate(c.OwnerUid, skill, c.Magic, at, dir, CaptionTables().MagicPaths);
                 if (LiveCheck) GD.Print($"live: magic guide create {c.GuideId} tag {c.Magic.TagId} skill {c.Magic.SkillId} {(local ? "own" : "other")} at ({at.X:F0},{at.Y:F0},{at.Z:F0}) speed {g.Speed} range {g.MaxDistance}{(released != null ? $", released {released.GuideId}" : "")}");

@@ -62,13 +62,19 @@ public sealed class SkillMagicGuide
     {
         if (MaxDistance == 0f || Released || !Local) return false;
         MoveInput = moveInput;
-        if (worldDir == Vector3.Zero) return false;
-        var dir = Vector3.Normalize(new Vector3(worldDir.X, worldDir.Y, 0f));
-        Forward = dir;
+        // vfunc_3 runs vfunc_68 every frame, a zero step too: the controller does not move (:1822) but a force zone's
+        // push (FUN_141bc8420, pcbase.cpp:1771-1776) still carries the guide
+        if (worldDir == Vector3.Zero && Mover == null) return false;
         var old = Position;
-        var step = dir * (MoveSpeed * dt);
+        var step = Vector3.Zero;
+        if (worldDir != Vector3.Zero)
+        {
+            var dir = Vector3.Normalize(new Vector3(worldDir.X, worldDir.Y, 0f));
+            Forward = dir;
+            step = dir * (MoveSpeed * dt);
+        }
         Vector3 next;
-        if (Mover != null) next = Mover.Move(step);
+        if (Mover != null) next = Mover.Move(step, dt);
         else { next = old + step; next.Z = old.Z; }
         Position = next;
         float dx = Origin.X - next.X, dy = Origin.Y - next.Y;
@@ -88,9 +94,10 @@ public sealed class SkillMagicGuide
 /// </summary>
 public interface IGuideMover : IDisposable
 {
-    /// <summary>PCBase::vfunc_68 (@0x14166e100, pcbase.cpp:1760-1872) with bNoVelocity: the controller's move by
-    /// <paramref name="step"/>, then the world box's slide; returns the feet point it ends at.</summary>
-    Vector3 Move(Vector3 step);
+    /// <summary>PCBase::vfunc_68 (@0x14166e100, pcbase.cpp:1760-1872) with bNoVelocity: <paramref name="step"/> plus the
+    /// force zones' push over <paramref name="dt"/> seconds (FUN_141bc8420, :1771-1776), the controller's move by it, then
+    /// the world box's slide; returns the feet point it ends at.</summary>
+    Vector3 Move(Vector3 step, float dt);
     /// <summary>PCBase::vfunc_19 (@0x14166bb10): the body at <paramref name="feet"/> with no sweep.</summary>
     void Place(Vector3 feet);
 }
