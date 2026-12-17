@@ -20,7 +20,9 @@ namespace Ms2Godot.Tests;
 /// blended mesh's shader, and a ONE / ONE mesh whose NiAlphaProperty also has the alpha test on (the blue luke foot and
 /// bcast effects, the lapenta light: flags 4609 / 12801, TEST_GREATER) discards where the test fails (alpha_pass) with the
 /// function and threshold on its material, as the client's ApplyAlpha sets the test from the same property
-/// (NiDX9RenderState.cpp:450-475); unweighted, its alpha-0 planes would otherwise add their full colour. Needs MS2_DATA and
+/// (NiDX9RenderState.cpp:450-475); unweighted, its alpha-0 planes would otherwise add their full colour. The weighted meshes
+/// carry the same test (ApplyAlpha sets it whatever the blend): the Henesys fountain's spray (blend_mix, GREATER 125, depth
+/// written) and the assassin's shuriken cast (blend_add, GREATER 1) drop what the test fails, colour and depth. Needs MS2_DATA and
 /// MS2_NIFXML (or local.cfg). Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class EffectOneOneBlendCheck : Node3D
@@ -32,6 +34,7 @@ public partial class EffectOneOneBlendCheck : Node3D
         "item/enchant/eff_bladeenchant_level3_type1.nif", "npc/skill/balrog/eff_balrog_attack_01_b.nif",
         "npc/skill/yetitwoheadgreen/eff_yetitwoheadgreen_attack_02_h.nif", "npc/skill/blueluke/eff_blueluke_attack_foot.nif",
         "npc/skill/blueluke/eff_blueluke_attack_bcast.nif", "bg/common/eff_co_lapentalight_01.nif",
+        "bg/henesys/eff_he_obj_fountaina_01.nif", "ch/skill/assassin/eff_assassin_shuricane_cast_02_a.nif",
     };
 
     public override void _Ready()
@@ -44,9 +47,11 @@ public partial class EffectOneOneBlendCheck : Node3D
         var meshesF = typeof(EffectInstance).GetField("meshes", BindingFlags.NonPublic | BindingFlags.Instance);
         var seen = new Dictionary<BlendForm, int>();
         var seenMesh = new Dictionary<BlendForm, int>();
-        int firework = 0, tested = 0;
+        int firework = 0, tested = 0, weightedTested = 0, absent = 0;
         foreach (var nif in Effects)
         {
+            // the blue luke effects are not in every data set (absent from the GMS2 data)
+            if (nif.Contains("blueluke") && !packs.Exists(Archive, nif)) { absent++; continue; }
             try
             {
                 var sc = EffectScene.Load(NifFile.Load(spec, packs.Read(Archive, nif)));
@@ -92,18 +97,19 @@ public partial class EffectOneOneBlendCheck : Node3D
                     bool ok = m.Blend switch
                     {
                         BlendForm.AddUnweighted => premul && zero && discard && !add && !mix,
-                        BlendForm.Add => add && !premul && !zero && !discard,
-                        _ => mix && !premul && !zero && !discard,
+                        BlendForm.Add => add && !premul && !zero && discard,
+                        _ => mix && !premul && !zero && discard,
                     };
                     if (!ok) fails.Add($"{nif}: mesh {m.Name} flags {m.AlphaFlags} ({m.Blend}) premul={premul} add={add} mix={mix} alpha0={zero} discard={discard}");
                     seenMesh[m.Blend] = seenMesh.GetValueOrDefault(m.Blend) + 1;
-                    if (m.Blend == BlendForm.AddUnweighted && (m.AlphaFlags & 0x200) != 0)
+                    if ((m.AlphaFlags & 0x200) != 0)
                     {
                         int want = (m.AlphaFlags >> 10) & 7, got = mat.GetShaderParameter("alpha_test").AsInt32();
                         float refv = mat.GetShaderParameter("alpha_ref").AsSingle();
                         if (got != want || Mathf.Abs(refv - m.AlphaThreshold / 255f) > 1e-6f)
                             fails.Add($"{nif}: mesh {m.Name} flags {m.AlphaFlags}: alpha_test {got} ref {refv}, want {want} ref {m.AlphaThreshold / 255f}");
-                        tested++;
+                        if (m.Blend == BlendForm.AddUnweighted) tested++;
+                        else if (m.AlphaThreshold > 0) weightedTested++;
                     }
                 }
                 fx.QueueFree();
@@ -112,7 +118,9 @@ public partial class EffectOneOneBlendCheck : Node3D
         }
         if (firework != 12) fails.Add($"{firework} firework systems read, not 12");
         if (seen.GetValueOrDefault(BlendForm.Add) + seen.GetValueOrDefault(BlendForm.Mix) == 0) fails.Add("no weighted system was read (the control)");
-        if (tested < 3) fails.Add($"{tested} ONE / ONE meshes with the alpha test read, want at least 3");
+        int wantTested = absent == 0 ? 3 : 1;
+        if (tested < wantTested) fails.Add($"{tested} ONE / ONE meshes with the alpha test read, want at least {wantTested}");
+        if (weightedTested < 2) fails.Add($"{weightedTested} weighted meshes with a test threshold above 0 read, want at least 2");
         if (seenMesh.GetValueOrDefault(BlendForm.Add) + seenMesh.GetValueOrDefault(BlendForm.Mix) == 0) fails.Add("no weighted mesh was read (the control)");
         GD.Print($"effect one one blend: {seen.GetValueOrDefault(BlendForm.AddUnweighted)} ONE / ONE, {seen.GetValueOrDefault(BlendForm.Add)} add, {seen.GetValueOrDefault(BlendForm.Mix)} mix systems read; meshes {seenMesh.GetValueOrDefault(BlendForm.AddUnweighted)} ONE / ONE ({tested} with the alpha test), {seenMesh.GetValueOrDefault(BlendForm.Add)} add, {seenMesh.GetValueOrDefault(BlendForm.Mix)} mix");
         foreach (var f in fails) GD.PrintErr("effect one one blend: FAIL " + f);

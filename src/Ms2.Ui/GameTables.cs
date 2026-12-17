@@ -149,6 +149,7 @@ public sealed partial class GameTables
         EnchantFailStackUsingMaxCount = k.Int("EnchantFailStackUsingMaxCount", EnchantFailStackUsingMaxCount);
         EnchantItemBindingRequireLevel = k.Int("EnchantItemBindingRequireLevel", EnchantItemBindingRequireLevel);
         MeratMarketHomeBannerShowTick = k.Int("MeratMarketHomeBannerShowTick", MeratMarketHomeBannerShowTick);
+        TooltipLabelMaxWidth = k.Int("TooltipLabelMaxWidth", TooltipLabelMaxWidth);
         MaxClosetTabNameLength = k.Int("MaxClosetTabNameLength", MaxClosetTabNameLength);
         UgcMapSetItemEffectCountLimit = k.Int("UGCMapSetItemEffectCountLimit", UgcMapSetItemEffectCountLimit);
         WeddingCoolingOffDay = k.Int("WeddingCoolingOffDay", WeddingCoolingOffDay);
@@ -832,6 +833,9 @@ public sealed partial class GameTables
     /// <summary>ClientConstants MeratMarketHomeBannerShowTick (Define default 6000, unit_1402ab440_constantsblocks.cpp:1499): the
     /// merat market home's banner turn (LoadTab of the home tab: homeBannerShowTick).</summary>
     public int MeratMarketHomeBannerShowTick = 6000;
+    /// <summary>Client::Constants TooltipLabelMaxWidth (+0xe540, Define default 0: unit_1402ab440_constantsblocks.cpp:1555):
+    /// the movies' Common.m_tooltipLabelMaxWidth (CUIService's common callback, uiservice.cpp:3205).</summary>
+    public int TooltipLabelMaxWidth;
 
     /// <summary>ClientConstants WeddingCoolingOffDay (Define default 7, unit_1402ab440_constantsblocks.cpp:1228): the days after the
     /// divorce request time that WeddingProxy::GetDivorceTime adds.</summary>

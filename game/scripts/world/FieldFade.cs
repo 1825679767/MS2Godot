@@ -59,8 +59,12 @@ namespace Ms2Godot.World;
 /// vibrate object, which has it off (entityvibrator.cpp:168-171), starts none until its return; a fade already running goes on.
 ///
 /// The camera option's background transparency switch is the user flags (<see cref="SetUserFlags"/>): off, the test stops
-/// and every faded entity goes back to fade-in. STILL-OPEN: vfunc_1's GameObject gate (FUN_14123c660 0 or class
-/// 0x6200004, bgtransparencymgr.cpp:390) is left out: it never stops the player.
+/// and every faded entity goes back to fade-in.
+/// The test set m_set20 (GameObject::SetKeepVisibleForBGTransparency, gameobject.cpp:556-565) holds the player (mypc.cpp:1001)
+/// and the own construction guide (CConstructionGuideObject::vfunc_10 while m_bLocal, cubecraft_1.cpp:787-790), so the guide
+/// casts the same two rays from its own point (<see cref="Guide"/>). vfunc_1's gate (FUN_14123c660 0 or class 0x6200004,
+/// bgtransparencymgr.cpp:390) always passes the player; the guide passes while shown (vfunc_23 with 1 app-culls its model,
+/// cubecraft_1.cpp:887-895), which is while its model is in the tree here.
 ///
 /// <see cref="Quick"/> (the [camera] quick_prop_fade option, on by default; not in the original) keeps all of the above but
 /// the timing (Ms2.Ui.PropFadeTiming): the test also runs 80 ms after the last one while the feet, the eye or the camera's
@@ -72,6 +76,12 @@ public partial class FieldFade : Node
     /// <summary>GameTimeClock's m_maxDelta: the game clock moves at most 0.25 s per update (GameTimeClock.cpp:34, 108).</summary>
     const double MaxStepMs = 250;
     internal const float RayLow = 20f, RayHigh = 100f;
+    /// <summary>The own construction guide's ray heights: its m_fUnk110 / m_fUnk114 (FUN_140a17da0 / FUN_140a17dc0,
+    /// bgtransparencymgr.cpp:181-184) set in CConstructionGuideObject::CConstructionGuideObject (cubecraft_1.cpp:515-516).
+    /// The quick fade's mount reach does not apply to it.</summary>
+    internal const float GuideRayLow = -20f, GuideRayHigh = 50f;
+    /// <summary>The start points of the guide's two rays (bgtransparencymgr.cpp:393-437: ptPos + UNIT_Z * each height).</summary>
+    internal static (Vector3 Low, Vector3 High) GuideRayStarts(Vector3 at) => (at + Vector3.Up * GuideRayLow, at + Vector3.Up * GuideRayHigh);
     static readonly StringName ReceiveParam = "ms2_receive";
     static readonly StringName LightOffParam = "ms2_light_off";
 
@@ -175,6 +185,9 @@ public partial class FieldFade : Node
     bool Quick => QuickOn?.Invoke() == true;
     /// <summary>The player's mount's collision height (0: on foot), for the quick fade's upper ray.</summary>
     public Func<float> MountHeight;
+    /// <summary>The own construction guide's point while it is shown (the second object in m_set20), null otherwise. Its
+    /// rays start 20 below and 50 above it (<see cref="GuideRayLow"/>, <see cref="GuideRayHigh"/>).</summary>
+    public Func<Vector3?> Guide;
     public int Faded => fadeOut.Count;
     /// <summary>An entity's Transparency (0x9004569a) as set at run time (the vibrate objects' writes); null: the map's
     /// value, which made it a target.</summary>
@@ -670,6 +683,15 @@ public partial class FieldFade : Node
         hit.Clear();
         Vector3 a = pos + Vector3.Up * RayLow, b = pos + Vector3.Up * PropFadeTiming.UpperRay(Quick, MountHeight?.Invoke() ?? 0f);
         Vector3 da = (eye - a).Normalized(), db = (eye - b).Normalized();
+        // the guide's rays (vfunc_1 loops m_set20, bgtransparencymgr.cpp:389-...); without a shown guide they repeat the player's
+        var g = Guide?.Invoke();
+        bool guide = g.HasValue;
+        Vector3 c = a, d = b, dc = da, dd = db;
+        if (guide)
+        {
+            (c, d) = GuideRayStarts(g.Value);
+            dc = (eye - c).Normalized(); dd = (eye - d).Normalized();
+        }
         foreach (var t in targets)
         {
             if (t.PropEntities != null && props != null && PropsBuilt(t))
@@ -685,12 +707,13 @@ public partial class FieldFade : Node
                 if (!t.OuterAll && AllInTree(t)) Outer(t);
                 if (t.OuterAll && !fadeOut.ContainsKey(t) && !fadeIn.ContainsKey(t)
                     && (t.OuterRadius < 0 || !InFrustum(frustum, np, t.OuterCentre, t.OuterRadius)
-                        || !NearSphere(a, da, t.OuterCentre, t.OuterRadius) && !NearSphere(b, db, t.OuterCentre, t.OuterRadius))) continue;
+                        || !NearSphere(a, da, t.OuterCentre, t.OuterRadius) && !NearSphere(b, db, t.OuterCentre, t.OuterRadius)
+                        && (!guide || !NearSphere(c, dc, t.OuterCentre, t.OuterRadius) && !NearSphere(d, dd, t.OuterCentre, t.OuterRadius)))) continue;
                 Refresh(t);
             }
             if (t.Radius < 0 || !InFrustum(frustum, np, t.Centre, t.Radius)) continue;
             // the second ray's test against the first hit only skips an insert the set already holds
-            if (RayHits(t, a, da) || RayHits(t, b, db)) Add(hit, t);
+            if (RayHits(t, a, da) || RayHits(t, b, db) || guide && (RayHits(t, c, dc) || RayHits(t, d, dd))) Add(hit, t);
         }
         Apply(hit, now);
         hit.Clear();

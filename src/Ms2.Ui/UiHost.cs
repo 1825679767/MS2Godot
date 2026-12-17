@@ -336,7 +336,8 @@ public sealed class UiHost
     /// GFxMovie::InvokeCommonCallback (gfxmovie.cpp:334) with the callback CUIService sets, FUN_141ade430
     /// (uiservice.cpp:3185): members of scaleform.ms2.common.Common: the feature list, and the meso and numeric text
     /// functions (GetMesoText / GetNumericText, uiservice.cpp:3147 / 3166: (obj, text) sets obj.text) and the stage margins
-    /// (uiservice.cpp:3196-3197, <see cref="StageMargins"/>). STILL-OPEN: the tooltip label width is not set yet.
+    /// (uiservice.cpp:3196-3197, <see cref="StageMargins"/>) and the tooltip label width (uiservice.cpp:3205,
+    /// <see cref="GameTables.TooltipLabelMaxWidth"/>).
     /// </summary>
     void CommonCallback()
     {
@@ -348,6 +349,7 @@ public sealed class UiHost
         bool adventure = Model.IsFeatureEnabled(StageMargins.AdventureLevelFeature);
         RT.SetProperty(common, Name.Public("m_bottomMarginOfStage"), (uint)StageMargins.BottomOfStage(adventure));
         RT.SetProperty(common, Name.Public("m_bottomMarginOfGamePlayScene"), (uint)StageMargins.BottomOfGamePlayScene(adventure));
+        RT.SetProperty(common, Name.Public("m_tooltipLabelMaxWidth"), (uint)Model.Tables.TooltipLabelMaxWidth);
         // GFxMovie::RegisterFormatFunction (gfxmovie.cpp:319) with CUIService's format callback (FUN_141addb30)
         Static(common, "m_getFormatFunction", FormatCallback);
         Static(common, "m_getMesoTextFunction", a => TextCallback(a, NumberText.MesoText));

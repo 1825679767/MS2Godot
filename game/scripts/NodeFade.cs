@@ -14,16 +14,19 @@ namespace Ms2Godot;
 /// A mesh that ModelBuilder.Attached marked (<see cref="Meta"/>, the blended form of its shader) takes the factor as the
 /// shader's node_alpha instance uniform, which only the shader's INSTANCE_PARAMS form declares (ModelBuilder.InstanceForm;
 /// a blended mesh takes that form when its first fade starts, ModelBuilder.UseInstanceParams); an opaque mesh draws in that blended form through a material override while the
-/// factor is below 1, and a shadow-only twin with its own material keeps its shadow (Godot casts none from a transparent
-/// material; the client's shadow write ignores the blend, NiDirectionalShadowWriteMaterial.cpp:405-409).
+/// factor is below 1.
+/// The faded tree casts no shadow while the factor is below 1: the root's alpha property blends and its material alpha is
+/// the factor (or -factor for the one EnsureAlphaProperties added), so the shadow map's culling process
+/// (ShadowCullingProcess::Process, unit_141753550.cpp:114-118, FUN_141753a00 :150-157: an own blending NiAlphaProperty
+/// without an own material alpha of 1) skips the root with everything under it. The fade's start takes the cast from each
+/// marked mesh and its shadow-only twin (ModelBuilder.Attached) and the restore gives it back (FieldShadows.Take/Give: it
+/// comes back once the owner's shadow is enabled and the model's casters are not cleared for the level).
 /// A mesh without its own NiMaterialProperty (<see cref="Inherit"/>) draws with the one EnsureAlphaProperties attached to the
 /// root (alphaanimation.cpp:426-441), whose original alpha is -1: SetNodeAlpha gives it -factor (:503-515), which the
 /// NiDX9Renderer's fixed-point target clamps to 0, so the mesh is not seen until the restore detaches that property.
 /// STILL-OPEN: the swapped meshes keep their CharacterAlphaSort place; the glow twins keep their alpha; a material on a node
-/// above the mesh (which it would inherit instead of the root's) is not read; a faded mesh with its own NiAlphaProperty
-/// blends with a material alpha below 1 (alphaanimation.cpp:478-536), so the client's shadow culling
-/// (ModelBuilder.ShadowCullingKeeps) drops it from the shadow map while the fade lasts, but here it keeps casting
-/// (its shadow-only twin below, or its own setting).
+/// above the mesh (which it would inherit instead of the root's) is not read; a mesh SetNodeAlpha's walk skips (an alpha
+/// controller, the particle flag: not marked) keeps casting while the tree fades.
 /// </summary>
 public static class NodeFade
 {
@@ -36,12 +39,6 @@ public static class NodeFade
     static readonly StringName Override = "node_fade";
     // a blended mesh under a fade: put in the instance form when its fade started (one UseInstanceParams a fade, not one a frame)
     static readonly StringName Fading = "node_fade_on";
-    const string ShadowName = "node_fade_shadow";
-
-    /// <summary>The <see cref="BakedPlayer"/> of the baked instance <paramref name="mesh"/> is drawn by, else null: a shadow twin
-    /// of a baked mesh draws the baked material, whose pose is in the instance's own values, so the player writes them to the
-    /// twin too (<see cref="BakedPlayer.TwinAdded"/>).</summary>
-    static BakedPlayer BakedOf(MeshInstance3D mesh) => BakedPlayer.Owners.TryGetValue(mesh, out var p) ? p : null;
 
     /// <summary>A fade is on <paramref name="mi"/> (its instance form or its blended override): a body moving between the
     /// skeleton and the baked route takes it off first and puts it on again after (RemoteBakes).</summary>
@@ -124,20 +121,15 @@ public static class NodeFade
             if (!mi.HasMeta(Fading) && !mi.HasMeta(Override)) return;
             mi.SetInstanceShaderParameter(ShaderParam.NodeAlpha, 1f);
             if (mi.HasMeta(Fading)) mi.RemoveMeta(Fading);
-            if (!mi.HasMeta(Override)) return;
-            mi.RemoveMeta(Override);
-            mi.MaterialOverride = null;
-            if (mi.GetNodeOrNull(ShadowName) is Node twin)
+            if (mi.HasMeta(Override))
             {
-                // a twin FieldShadows hid (the model's casters cleared while it faded) gives back no cast
-                mi.CastShadow = twin is GeometryInstance3D { Visible: false } ? GeometryInstance3D.ShadowCastingSetting.Off
-                    : (GeometryInstance3D.ShadowCastingSetting)twin.GetMeta(Override).AsInt32();
-                if (twin is MeshInstance3D gone) BakedOf(mi)?.TwinRemoved(gone);
-                mi.RemoveChild(twin);
-                twin.QueueFree();
+                mi.RemoveMeta(Override);
+                mi.MaterialOverride = null;
             }
+            Casts(mi, false);
             return;
         }
+        if (!mi.HasMeta(Override) && !mi.HasMeta(Fading)) Casts(mi, true);
         if (mi.HasMeta(Swap) && !mi.HasMeta(Override) && mi.Mesh?.SurfaceGetMaterial(0) is ShaderMaterial own)
         {
             var copy = MaterialCopy.Of(own);
@@ -145,19 +137,6 @@ public static class NodeFade
             ModelBuilder.InstanceMaterialMade(copy.Shader, true);
             mi.MaterialOverride = copy;
             mi.SetMeta(Override, true);
-            // STILL-OPEN: the client's shadow culling drops a mesh faded this way (blending, material alpha below 1;
-            // see the summary); the twin keeps its shadow
-            if (mi.CastShadow != GeometryInstance3D.ShadowCastingSetting.Off)
-            {
-                // the mesh's bound too: a baked mesh's (AnimBake.Apply) covers every pose, its own only the rest one
-                var twin = new MeshInstance3D { Name = ShadowName, Mesh = mi.Mesh, Skin = mi.Skin, MaterialOverride = own, CastShadow = GeometryInstance3D.ShadowCastingSetting.ShadowsOnly,
-                                                CustomAabb = mi.CustomAabb };
-                twin.SetMeta(Override, (int)mi.CastShadow);   // the setting to restore
-                mi.AddChild(twin);
-                BakedOf(mi)?.TwinAdded(mi.GetInstance(), twin);
-                if (mi.Skin != null && mi.GetNodeOrNull(mi.Skeleton) is Node skel) twin.Skeleton = twin.GetPathTo(skel);
-                mi.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
-            }
         }
         // a blended mesh keeps its own material: its instance form (the default form declares no node_alpha), kept after the
         // restore; put in it when the fade starts
@@ -168,5 +147,21 @@ public static class NodeFade
         }
         // the root's added material: -1 * factor, clamped to 0 by the target
         mi.SetInstanceShaderParameter(ShaderParam.NodeAlpha, mi.HasMeta(Inherit) ? Mathf.Max(-1f * alpha, 0f) : alpha);
+    }
+
+    /// <summary>The fade's start (<paramref name="off"/>) takes the cast from <paramref name="mi"/> and its shadow-only twin
+    /// children; the restore gives it back.</summary>
+    static void Casts(MeshInstance3D mi, bool off)
+    {
+        Cast(mi, off);
+        int count = mi.GetChildCount();
+        for (int i = 0; i < count; i++)
+            if (mi.GetChild(i) is GeometryInstance3D { CastShadow: GeometryInstance3D.ShadowCastingSetting.ShadowsOnly } twin) Cast(twin, off);
+    }
+
+    static void Cast(GeometryInstance3D g, bool off)
+    {
+        if (off) FieldShadows.Take(g, FieldShadows.CastHold.Fade);
+        else FieldShadows.Give(g, FieldShadows.CastHold.Fade);
     }
 }

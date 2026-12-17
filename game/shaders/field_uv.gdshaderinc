@@ -41,8 +41,11 @@ float key_segment(int type, float u, float p, float q, float dp, float dq) {
 uniform vec4 uv_tt[10];
 uniform int uv_tt_method[5];
 // Up to 12 NiTextureTransformControllers (NifModel UvAnim): uv_ctl_target[c] = map * 8 + operation (0 translate U,
-// 1 translate V, 2 rotate, 3 scale U, 4 scale V); uv_ctl_keys[c] = key count (1-4) * 4 + key type; uv_ctl_time[c] =
-// start, stop, frequency, phase; uv_ctl_t / _v / _in / _out[c][k] = key k's time, value and tangents.
+// 1 translate V, 2 rotate, 3 scale U, 4 scale V); uv_ctl_keys[c] = key count (1-4) * 4 + key type, + 32 for a
+// continuation slot; uv_ctl_time[c] = start, stop, frequency, phase; uv_ctl_t / _v / _in / _out[c][k] = key k's time,
+// value and tangents. A controller of more than 4 keys takes consecutive slots, each continuation starting at the key
+// the slot before it ends on: it replaces the earlier slot's value once the time is past that key, so the run of slots
+// is the controller's whole key curve (NiFloatKey::GenInterp, NiFloatKey.cpp:60-90, over every key).
 // 12 is the most one texturing property has in the data (KR: the eff_com_portal_e_* portals).
 const int UV_CTL_MAX = 12;
 uniform int uv_ctl_count = 0;
@@ -54,9 +57,8 @@ uniform vec4 uv_ctl_v[UV_CTL_MAX];
 uniform vec4 uv_ctl_in[UV_CTL_MAX];
 uniform vec4 uv_ctl_out[UV_CTL_MAX];
 
-float uv_ctl_value(int c) {
-	float t = loop_time(uv_ctl_time[c]);
-	int n = uv_ctl_keys[c] / 4, type = uv_ctl_keys[c] % 4;
+float uv_ctl_value(int c, float t) {
+	int n = (uv_ctl_keys[c] % 32) / 4, type = uv_ctl_keys[c] % 4;
 	vec4 kt = uv_ctl_t[c], kv = uv_ctl_v[c];
 	if (t <= kt.x) {
 		return kv.x;
@@ -93,7 +95,11 @@ vec2 map_uv(int m, vec2 uv) {
 		if (uv_ctl_target[c] / 8 != m) {
 			continue;
 		}
-		float v = uv_ctl_value(c);
+		float t = loop_time(uv_ctl_time[c]);
+		if (uv_ctl_keys[c] >= 32 && t <= uv_ctl_t[c].x) {
+			continue;
+		}
+		float v = uv_ctl_value(c, t);
 		int op = uv_ctl_target[c] % 8;
 		if (op == 0) {
 			tx = v;

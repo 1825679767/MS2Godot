@@ -181,6 +181,7 @@ public sealed class ModelMesh
     public bool SpecularOn;              // an NiSpecularProperty with its enable flag set
     public float[] Colors;                // rgba 0..1 per vertex, or null
     public float[] Uvs1;                  // second uv set (TEXCOORD1), or null
+    public float[] Uvs2, Uvs3;            // third and fourth uv sets (TEXCOORD2, TEXCOORD3), or null
     public int AlphaFlags = -1;           // NiAlphaProperty flags, -1 without one
     public int AlphaThreshold;            // NiAlphaProperty test threshold (0..255)
     public int VertexColorFlags = -1;     // NiVertexColorProperty flags, -1 without one (inherited from the scene root)
@@ -1764,6 +1765,8 @@ public sealed class ModelData
             mesh.Binormals = Unit((skinned ? Pick("BINORMAL_BP", "BINORMAL") : Pick("BINORMAL", "BINORMAL_BP")).v, nv);
             if (s.TryGetValue("TEXCOORD", out var uv)) mesh.Uvs = uv.v.Select(x => (float)x).ToArray();
             if (s.TryGetValue("TEXCOORD1", out var uv1)) mesh.Uvs1 = uv1.v.Select(x => (float)x).ToArray();
+            if (s.TryGetValue("TEXCOORD2", out var uv2)) mesh.Uvs2 = uv2.v.Select(x => (float)x).ToArray();
+            if (s.TryGetValue("TEXCOORD3", out var uv3)) mesh.Uvs3 = uv3.v.Select(x => (float)x).ToArray();
             if (s.TryGetValue("COLOR", out var col) && col.n >= 3)
             {
                 // byte colours come as 0..255; float colours as 0..1

@@ -1214,7 +1214,7 @@ public sealed class BakedPlayer
     int curLoop, prevLoop;
     AnimBake.Clip queued;
     static readonly StringName A = "bake_a", B = "bake_b", T = "bake_t";
-    // the shadow twins a fade (NodeFade) made on these meshes, allocated by the first one, and the values last pushed
+    // the copies drawn over these meshes (the interact outline, FieldInteractDraws), allocated by the first one, and the values last pushed
     List<MeshInstance3D> twins;
     Vector4 lastA, lastB, lastT;
     bool pushed;
@@ -1308,7 +1308,7 @@ public sealed class BakedPlayer
         lastA = a; lastB = b; lastT = t; pushed = true;
         foreach (var r in rids) Write(r, a, b, t);
         if (twins == null) return;
-        // a twin freed with its model (a fade the restore never reached) is dropped here
+        // a copy freed with its model (an outline whose end never came) is dropped here
         for (int i = twins.Count - 1; i >= 0; i--)
         {
             if (!GodotObject.IsInstanceValid(twins[i])) { twins.RemoveAt(i); continue; }
@@ -1327,7 +1327,7 @@ public sealed class BakedPlayer
     /// <summary>The instance each baked mesh belongs to (weak: it goes with the mesh).</summary>
     public static readonly System.Runtime.CompilerServices.ConditionalWeakTable<MeshInstance3D, BakedPlayer> Owners = new();
 
-    /// <summary>The shadow twin <paramref name="twin"/> a fade (NodeFade.Apply) made for <paramref name="mesh"/>, one of this
+    /// <summary>The copy <paramref name="twin"/> the interact outline (FieldInteractDraws) made for <paramref name="mesh"/>, one of this
     /// instance's meshes: it draws the baked material, whose pose is in the instance's own values, so it takes the pose last
     /// pushed at once and each push after. Nothing for a mesh of another instance.</summary>
     public void TwinAdded(Rid mesh, MeshInstance3D twin)
@@ -1338,10 +1338,10 @@ public sealed class BakedPlayer
         if (pushed) Write(twin.GetInstance(), lastA, lastB, lastT);
     }
 
-    /// <summary>The fade's restore drops <paramref name="twin"/> (NodeFade.Apply).</summary>
+    /// <summary>The outline's end drops <paramref name="twin"/> (FieldInteractDraws).</summary>
     public void TwinRemoved(MeshInstance3D twin) => twins?.Remove(twin);
 
-    /// <summary>The shadow twins held (for the checks).</summary>
+    /// <summary>The copies held (for the checks).</summary>
     public int TwinCount => twins?.Count ?? 0;
 
     /// <summary>The row pair and the fraction between them of clip <paramref name="c"/> at phase <paramref name="p"/> (frames

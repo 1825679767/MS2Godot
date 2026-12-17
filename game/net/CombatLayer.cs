@@ -324,9 +324,12 @@ void fragment() {
 
     /// <summary>An effect light waiting for its start delay or running (CLightEffect: it adds its light when it starts and the
     /// effect's end destroys it, FieldLightSet.StartEffect / EndEffect). The light entity is added at Init
-    /// (lighteffectparam.cpp:382, AddEntity) and attached only after m_fStartDelay (:384, :401-411); whether the added but
-    /// unattached entity already lights is STILL-OPEN, so here the light starts at the delay. On an actor it follows the
-    /// node it hangs under (<see cref="LightFollow"/>).</summary>
+    /// (lighteffectparam.cpp:382, AddEntity) and lights at once (the light service creates it on the add; MS2LightService
+    /// defers adds only while a world loads, ms2lightservice.cpp:238 / :564), but its light node is attached only after
+    /// m_fStartDelay (vfunc_4, :401-411). Each update during the delay (CLightEffect::vfunc_9, :389-397) moves the light to
+    /// the unattached node's world place (FUN_14144b0d0, :426-433), which no update has set: from the first update until the
+    /// delay it is at the map origin, not at the effect. So the light starts at the delay here; the light at the origin
+    /// during the delay is not ported. On an actor it follows the node it hangs under (<see cref="LightFollow"/>).</summary>
     sealed class LiveLight
     {
         public EffectLightParam Param; public Ms2.Formats.Model.Vec3 Pos; public float Born, Start, End; public FieldLight Light;

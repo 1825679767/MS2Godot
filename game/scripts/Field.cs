@@ -422,6 +422,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         Fade.QuickOn = static () => Settings.QuickPropFade;   // the quick fade, an option (not in the original)
         Fade.MountHeight = () => player?.Mount?.Data?.Height ?? 0f;
         if (Net.LiveSession.Instance?.Vibrates is { } liveVibrates) Fade.LiveTransparency = liveVibrates.TransparencyOf;
+        if (Net.LiveSession.Instance is { } liveSession) Fade.Guide = liveSession.OwnConstructionGuideAt;   // the own construction guide's rays
         AddChild(Fade);
         Triggers = new World.FieldTriggers(map.Entities, fb.TriggerMeshDraws, fb.TriggerColliders, fb.TriggerFadeDraws) { FieldName = fieldName };
         AddChild(Triggers.Fader);

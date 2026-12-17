@@ -552,6 +552,7 @@ public partial class FieldFadeCheck : Node
         GD.Print($"field fade check: user flags: off {off} fading, on {on} fading ({tried} targets aimed at)");
         if (off != 0 || on == 0) fails.Add($"user flags: the test faded {off} with the flags off and {on} with them on ({tried} targets aimed at)");
         Live(b, aimed);
+        GuideRays(b, aimed);
         feet = null;
         b.Fade.SetUserFlags(0);   // all back in and over, so the settle cases start from nothing held
         b.Fade.StepFrame(Past);
@@ -585,6 +586,50 @@ public partial class FieldFadeCheck : Node
         GD.Print($"field fade check: live: {aimed.Name} flag off {offHeld}, map value {mapHeld}, running then off {runningHeld}");
         if (offHeld || !mapHeld || !runningHeld)
             fails.Add($"live: {aimed.Name}: held with the flag off {offHeld} (want False), with the map value {mapHeld} (want True), a running fade after the flag went off {runningHeld} (want True)");
+        AllBack();
+    }
+
+    /// <summary>The own construction guide's rays (m_set20 holds it beside the player, cubecraft_1.cpp:787-790): with the
+    /// feet moved aside the aimed target is not faded; the shown guide fades it where either of its rays (20 below and 50 above
+    /// it, cubecraft_1.cpp:515-516) starts at the feet's low ray; a hidden guide (null) does not.</summary>
+    void GuideRays(Built b, FieldEntity aimed)
+    {
+        var (gl, gh) = FieldFade.GuideRayStarts(Vector3.Zero);
+        if (gl != new Vector3(0, -20, 0) || gh != new Vector3(0, 50, 0))
+            fails.Add($"guide: its rays start at {gl.Y} and {gh.Y} above it (want -20 and 50)");
+        if (aimed == null || feet is not { } at || b.Fade.TargetBound(aimed) is not { Radius: >= 0 } bound) { fails.Add("guide: no aimed target"); return; }
+        void AllBack()
+        {
+            b.Fade.SetUserFlags(0);
+            b.Fade.StepFrame(Past);
+            b.Fade.StepFrame(Past);
+            b.Fade.SetUserFlags(1);
+        }
+        AllBack();
+        feet = at + Vector3.Right * (bound.Radius + 3000);
+        b.Fade.Guide = null;
+        b.Fade.TestNow();
+        bool aside = b.Fade.Holds(aimed);
+        AllBack();
+        // the guide where its low ray, then its high ray, starts at the feet's low ray (the ray aimed at the target)
+        var lowAt = at + Vector3.Up * (FieldFade.RayLow - FieldFade.GuideRayLow);
+        var highAt = at + Vector3.Up * (FieldFade.RayLow - FieldFade.GuideRayHigh);
+        b.Fade.Guide = () => lowAt;
+        b.Fade.TestNow();
+        bool shown = b.Fade.Holds(aimed);
+        AllBack();
+        b.Fade.Guide = () => highAt;
+        b.Fade.TestNow();
+        shown &= b.Fade.Holds(aimed);
+        AllBack();
+        b.Fade.Guide = () => null;
+        b.Fade.TestNow();
+        bool hidden = b.Fade.Holds(aimed);
+        b.Fade.Guide = null;
+        feet = at;
+        GD.Print($"field fade check: guide: {aimed.Name} feet aside {aside}, guide shown {shown}, guide hidden {hidden}");
+        if (aside || !shown || hidden)
+            fails.Add($"guide: {aimed.Name}: held with the feet aside {aside} (want False), with the shown guide's low or high ray on the feet's low ray {shown} (want True), with the guide hidden {hidden} (want False)");
         AllBack();
     }
 
@@ -667,6 +712,17 @@ public partial class FieldFadeCheck : Node
         sw.Stop();
         bytes = GC.GetAllocatedBytesForCurrentThread() - bytes;
         GD.Print($"field fade check: cost {xblock}: test {sw.Elapsed.TotalMilliseconds * 1000 / n:0.0} us, {bytes / n} B per test, {b.Fade.Faded} fading");
+        // with the own construction guide shown beside the feet: its two rays per target on top
+        var guideAt = mid + Vector3.Right * 300f;
+        b.Fade.Guide = () => guideAt;
+        for (int i = 0; i < 20; i++) b.Fade.TestNow();
+        bytes = GC.GetAllocatedBytesForCurrentThread();
+        sw.Restart();
+        for (int i = 0; i < n; i++) b.Fade.TestNow();
+        sw.Stop();
+        bytes = GC.GetAllocatedBytesForCurrentThread() - bytes;
+        b.Fade.Guide = null;
+        GD.Print($"field fade check: cost {xblock} with a guide: test {sw.Elapsed.TotalMilliseconds * 1000 / n:0.0} us, {bytes / n} B per test, {b.Fade.Faded} fading");
         b.Fade.Release(null);
         feet = null;
     }

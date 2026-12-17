@@ -250,7 +250,7 @@ public partial class AnimBakeCheck : Node3D
         GetNode<Node3D>($"Npc{Away}").Position = new Vector3(6000, 0, 0);
         Body(layer);
         HungModel(BakedPlayer.Of(Skeleton(layer, Baked)).Bake);
-        FadeTwin(BakedPlayer.Of(Skeleton(layer, Baked)).Bake);
+        FadeCast(BakedPlayer.Of(Skeleton(layer, Baked)).Bake);
         npcs = layer;
         AddChild(new Step { Run = Session, ProcessPriority = -1 });
         AddChild(new Step { Run = Check, ProcessPriority = int.MaxValue });
@@ -363,10 +363,10 @@ public partial class AnimBakeCheck : Node3D
         body.QueueFree();
     }
 
-    /// <summary>A fade on a baked body (a death fade-out) gives an opaque mesh a shadow-only twin that draws the baked
-    /// material (NodeFade.Apply); its pose is in the instance's own values, so the twin takes the mesh's bake_a/b/t when it
-    /// is made and at each clip change after, and the restore drops it from the player.</summary>
-    void FadeTwin(AnimBake bake)
+    /// <summary>A fade on a baked body (a death fade-out): the faded tree casts no shadow while the factor is below 1
+    /// (SetNodeAlpha's blended root, which ShadowCullingProcess::Process skips with everything under it; NodeFade.Apply), so
+    /// an opaque baked mesh casts nothing and gets no child, and the restore gives its cast back.</summary>
+    void FadeCast(AnimBake bake)
     {
         var body = mb.Build(bake.Data, "FadeBody");
         AddChild(body);
@@ -375,31 +375,14 @@ public partial class AnimBakeCheck : Node3D
         bp.Play(clips[0], AnimClock.Now, fade: 0);
         var mi = body.FindChildren("*", nameof(MeshInstance3D), true, false).OfType<MeshInstance3D>()
             .FirstOrDefault(m => m.HasMeta(NodeFade.Swap) && m.CastShadow != GeometryInstance3D.ShadowCastingSetting.Off);
-        if (mi == null) { fails.Add("the baked body has no opaque shadow-casting mesh: the fade twin check cannot tell"); body.QueueFree(); return; }
+        if (mi == null) { fails.Add("the baked body has no opaque shadow-casting mesh: the fade cast check cannot tell"); body.QueueFree(); return; }
+        var cast = mi.CastShadow;
+        int children = mi.GetChildCount();
         NodeFade.Set(body, 0.5f, false);
-        var twin = mi.GetNodeOrNull<MeshInstance3D>("node_fade_shadow");
-        Variant Get(MeshInstance3D m, string n) => RenderingServer.InstanceGeometryGetShaderParameter(m.GetInstance(), n);
-        bool Same(string when)
-        {
-            foreach (var n in new[] { "bake_a", "bake_b", "bake_t" })
-                if (twin == null || !Get(twin, n).Equals(Get(mi, n)))
-                { fails.Add($"the fade's shadow twin {when}: {n} {(twin == null ? "(no twin)" : Get(twin, n).ToString())}, the mesh's {Get(mi, n)}"); return false; }
-            return true;
-        }
-        if (Same("when made") && clips.Count > 1)
-        {
-            bp.Play(clips[1], AnimClock.Now, fade: 0);
-            Same("after a clip change");
-        }
+        if (mi.CastShadow != GeometryInstance3D.ShadowCastingSetting.Off) fails.Add($"the faded baked mesh casts ({mi.CastShadow})");
+        if (mi.GetChildCount() != children) fails.Add($"the fade gave the baked mesh {mi.GetChildCount() - children} child(ren)");
         NodeFade.Set(body, 1f, true);
-        if (bp.TwinCount != 0) fails.Add($"the restore left {bp.TwinCount} shadow twin(s) with the baked player");
-        // a twin freed with its model with no restore (a fade that never ended) leaves the player at its next push
-        NodeFade.Set(body, 0.5f, false);
-        int made = bp.TwinCount;
-        if (made == 0) fails.Add("the second fade made no shadow twin");
-        mi.GetNodeOrNull("node_fade_shadow")?.Free();
-        bp.Play(clips[0], AnimClock.Now, fade: 0, restart: true);
-        if (bp.TwinCount != made - 1) fails.Add($"a freed shadow twin stayed with the baked player ({bp.TwinCount} of {made})");
+        if (mi.CastShadow != cast) fails.Add($"the restore gave the baked mesh {mi.CastShadow}, not its cast {cast}");
         body.QueueFree();
     }
 

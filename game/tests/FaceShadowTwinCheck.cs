@@ -19,7 +19,7 @@ namespace Ms2Godot.Tests;
 /// was drawn in colour instead, the face item's default face under the shown face layer (other eyes and brows over the face).
 /// For each face: put on (EquipApplier.Reapply), the casters cleared at the headless level (2, below every row's real-shadow
 /// level), then no twin is drawn and no shown mesh casts. Once per body a fade (NodeFade) runs before the casters are cleared
-/// and ends after: its twins are not drawn either, and the faded meshes get no cast back. Then, with the casters cleared,
+/// and ends after: the faded model casts nothing, before and after the clearing, and gets no cast back when the fade ends. Then, with the casters cleared,
 /// a cap is put on and taken off (Reapply builds the cap and the hair, ears and face of its model variant again): the parts
 /// built again stay out of the shadow and their twins are not drawn (FieldShadows.Recast).
 /// Needs MS2_DATA and MS2_NIFXML (or local.cfg). Prints the counts; quits with 0 when every look holds, else 1.
@@ -52,7 +52,7 @@ public partial class FaceShadowTwinCheck : Node3D
         }
         var faces = files.Models(103).Select(e => (int)e.Attribute("id")).Distinct().OrderBy(i => i).ToList();
         if (faces.Count == 0) fails.Add("no face in itemmodel 103");
-        int looks = 0, faceTwins = 0, twins = 0, fadeTwins = 0, capLooks = 0, capRebuilt = 0, capTwins = 0;
+        int looks = 0, faceTwins = 0, twins = 0, fadeTaken = 0, capLooks = 0, capRebuilt = 0, capTwins = 0;
         var missing = new SortedSet<int>();
 
         foreach (int gender in new[] { 0, 1 })
@@ -108,19 +108,20 @@ public partial class FaceShadowTwinCheck : Node3D
             v.QueueFree();
             await Frame();
 
-            // a fade over the casters clearing: the fade's twins (NodeFade) hidden with them, no cast back when it ends
+            // a fade over the casters clearing: the faded model casts nothing (NodeFade), no cast back when it ends
             if (firstFace == 0) continue;
             var fv = builder.Build(md, dir);
             AddChild(fv);
             new EquipApplier(packs, builder).Apply(fv, md, gender, start.Append(new EquipItem { Id = firstFace, Uid = 1001, Slot = EquipSlot.FA }).ToList());
             await Frame();
+            var unfaded = Twins(fv);
             NodeFade.Set(fv, 0.5f, true);
-            var faded = Twins(fv);
-            int made = faded.Count(t => t.Name == "node_fade_shadow");
-            fadeTwins += made;
-            if (made == 0) fails.Add($"{dir}: the fade made no shadow twin");
+            int taken = fv.FindChildren("*", "GeometryInstance3D", true, false).OfType<GeometryInstance3D>().Count(g => FieldShadows.Holds(g, FieldShadows.CastHold.Fade));
+            fadeTaken += taken;
+            if (taken == 0) fails.Add($"{dir}: the fade took no cast");
+            Holds(fv, unfaded, $"{dir} faded face {firstFace}", fails);
             FieldShadows.ModelCasters(fv, Kind);
-            Holds(fv, faded, $"{dir} faded face {firstFace}", fails);
+            Holds(fv, unfaded, $"{dir} faded face {firstFace} below the level", fails);
             NodeFade.Set(fv, 1f, true);
             await Frame();
             foreach (var g in Shown(fv))
@@ -129,7 +130,7 @@ public partial class FaceShadowTwinCheck : Node3D
             await Frame();
         }
         GD.Print($"face shadow twin: {looks} face looks, {twins} shadow-only twins ({faceTwins} of the face items' meshes), "
-            + $"{fadeTwins} fade twins, {capLooks} cap looks with {capRebuilt} slots built again and {capTwins} twins, {(DateTime.UtcNow - started).TotalSeconds:F0} s");
+            + $"{fadeTaken} casts taken by a fade, {capLooks} cap looks with {capRebuilt} slots built again and {capTwins} twins, {(DateTime.UtcNow - started).TotalSeconds:F0} s");
         GD.Print($"face shadow twin: {missing.Count} faces with no model file in the data: {string.Join(",", missing)}");
         if (looks == 0) fails.Add("no face look");
         if (faceTwins == 0) fails.Add("no face item mesh had a shadow twin");

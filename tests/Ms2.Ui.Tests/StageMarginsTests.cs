@@ -95,4 +95,17 @@ public class StageMarginsTests
         Assert.That(Rt.ToNumber(h.RT.GetProperty(common, Name.Public("m_bottomMarginOfStage"))), Is.EqualTo(38));
         Assert.That(Rt.ToNumber(h.RT.GetProperty(common, Name.Public("m_bottomMarginOfGamePlayScene"))), Is.EqualTo(38 + 193));
     }
+
+    /// <summary>The common callback's last member (uiservice.cpp:3205): Client::Constants TooltipLabelMaxWidth, from the data's
+    /// table/constants.xml (0 when the row is missing).</summary>
+    [Test]
+    [GameData]
+    public void TheMoviesAreToldTheTooltipLabelMaxWidth()
+    {
+        var (h, _) = ChatWindow(true);
+        var common = h.RT.GetClass("scaleform.ms2.common.Common");
+        int want = FeatureElements.Constants(packs).Int("TooltipLabelMaxWidth", 0);
+        TestContext.Out.WriteLine($"TooltipLabelMaxWidth {want}");
+        Assert.That(Rt.ToNumber(h.RT.GetProperty(common, Name.Public("m_tooltipLabelMaxWidth"))), Is.EqualTo(want));
+    }
 }

@@ -887,6 +887,7 @@ public sealed class ModelBuilder
             if (m.Colors != null) arrays[(int)Mesh.ArrayType.Custom0] = m.Colors;
             if (m.Morph != null)
                 for (int t = 0; t < m.Morph.Deltas.Length; t++) arrays[(int)Mesh.ArrayType.Custom1 + t] = m.Morph.Deltas[t];
+            else if (GlowHighUvs(m) is { } gu) arrays[(int)Mesh.ArrayType.Custom1] = gu;
             format |= FieldCustomFormat(m);
         }
         else if (effectMorph != null)
@@ -911,15 +912,25 @@ public sealed class ModelBuilder
         (int)Mesh.ArrayFormat.FormatCustom2Shift, (int)Mesh.ArrayFormat.FormatCustom3Shift,
     };
 
-    /// <summary>The custom array formats of a field mesh: rgba vertex colours in CUSTOM0, morph offsets (xyz) in CUSTOM1-3.</summary>
+    /// <summary>The custom array formats of a field mesh: rgba vertex colours in CUSTOM0, morph offsets (xyz) in CUSTOM1-3,
+    /// or else the glow map's uv set past the second (<see cref="GlowHighUvs"/>, uv) in CUSTOM1.</summary>
     public static ulong FieldCustomFormat(ModelMesh m)
     {
         ulong format = 0;
         if (m.Colors != null) format |= (ulong)Mesh.ArrayCustomFormat.RgbaFloat << CustomShift[0];
         if (m.Morph != null)
             for (int t = 0; t < m.Morph.Deltas.Length; t++) format |= (ulong)Mesh.ArrayCustomFormat.RgbFloat << CustomShift[t + 1];
+        else if (GlowHighUvs(m) != null) format |= (ulong)Mesh.ArrayCustomFormat.RgFloat << CustomShift[1];
         return format;
     }
+
+    /// <summary>The uv set a field mesh's glow map reads when that is the third or fourth (TEXCOORD2, TEXCOORD3: the lapenta
+    /// lamps' glow maps), which the field mesh carries in CUSTOM1 for field_glow (glow_uv_custom): the map reads the
+    /// texture index of its NiTexturingProperty map as its input uv set
+    /// (NiStandardMaterialDescriptor::SetTextureMapUVsDescriptor, NiStandardMaterialDescriptor.cpp:1003-1026). Null for a
+    /// glow map on the first two sets, or a mesh whose CUSTOM1 holds a morph target (none in the data has both).</summary>
+    internal static float[] GlowHighUvs(ModelMesh m) =>
+        m.Morph == null && m.Maps.TryGetValue("glow", out var map) ? map.UvSet switch { 2 => m.Uvs2, 3 => m.Uvs3, _ => null } : null;
 
     /// <summary>A morph target's weight range: its key values, each Bezier segment's extremes between them, or its fixed
     /// weight.</summary>
@@ -1103,8 +1114,14 @@ public sealed class ModelBuilder
 
     // the maps field_uv transforms, in its map order
     static readonly string[] UvMaps = { "base", "dark", "glow", "decal0", "detail" };
-    // field_uv's UV_CTL_MAX: the uv controllers one material takes
+    // field_uv's UV_CTL_MAX: the uv controller slots one material takes
     const int UvCtlMax = 12;
+    // field_uv's continuation flag in uv_ctl_keys: the slot carries on the controller of the slot before it
+    internal const int UvCtlContinuation = 32;
+
+    /// <summary>The field_uv slots a uv controller of <paramref name="keys"/> keys takes: 4 keys a slot, each slot after
+    /// the first starting on the last key of the one before.</summary>
+    internal static int UvCtlSlots(int keys) => keys <= 4 ? 1 : (keys + 1) / 3;
 
     /// <summary>A mesh under an NiBillboardNode (ModelMesh.Billboard): its face mode and its transform below that node, for
     /// field_billboard, which turns it to the camera in the vertex shader.</summary>
@@ -1122,9 +1139,11 @@ public sealed class ModelBuilder
     /// running uv controllers over it. A map a controller moves but that has no transform gets the controller's default
     /// one (NiTextureTransformController.cpp:146-151, TexTransform.ControllerDefault). A CLAMP controller (ModelMesh.UvHolds)
     /// holds its last key in the static transform: the field's app time is past its stop (ModelMesh.DrawnTransform).
-    /// STILL-OPEN: the shader takes at most UvCtlMax (12, the most one texturing property has in the KR data) controllers
-    /// of up to 4 keys each; others keep the static value (field scan: a 5-key translate, on a base map in one model and a
-    /// glow map in another: 2 models, 5 entities).
+    /// A controller of more than 4 keys (the bank, comic shelf and picture decal models: 5-7 Bezier keys) takes
+    /// UvCtlSlots consecutive shader slots of up to 4 keys, each continuation starting at the key the slot before ends on
+    /// (field_uv: a continuation replaces the value once its first key is past), so the whole key curve runs as
+    /// NiFloatKey::GenInterp evaluates it (NiFloatKey.cpp:60-90). The shader takes UvCtlMax slots (12, the most one
+    /// texturing property has in the KR data); a controller that no longer fits keeps the static value.
     /// </summary>
     static void SetUvTransforms(ShaderMaterial sm, ModelMesh m)
     {
@@ -1141,18 +1160,22 @@ public sealed class ModelBuilder
             bool moved = false;
             foreach (var ua in m.UvAnims)
             {
-                if (ua.Slot != UvMaps[map] || ua.Times.Length > 4 || n == UvCtlMax) continue;
+                int slots = UvCtlSlots(ua.Times.Length);
+                if (ua.Slot != UvMaps[map] || n + slots > UvCtlMax) continue;
                 moved = true;
-                target[n] = map * 8 + ua.Operation;
-                keys[n] = ua.Times.Length * 4 + ua.KeyType;
-                time[n] = new Vector4(ua.Start, ua.Stop, ua.Frequency, ua.Phase);
-                for (int k = 0; k < ua.Times.Length; k++)
+                for (int s = 0; s < slots; s++, n++)
                 {
-                    kt[n][k] = ua.Times[k];
-                    kv[n][k] = ua.Values[k];
-                    if (ua.InTans != null) { kin[n][k] = ua.InTans[k]; kout[n][k] = ua.OutTans[k]; }
+                    int first = 3 * s, count = Math.Min(4, ua.Times.Length - first);
+                    target[n] = map * 8 + ua.Operation;
+                    keys[n] = count * 4 + ua.KeyType + (s > 0 ? UvCtlContinuation : 0);
+                    time[n] = new Vector4(ua.Start, ua.Stop, ua.Frequency, ua.Phase);
+                    for (int k = 0; k < count; k++)
+                    {
+                        kt[n][k] = ua.Times[first + k];
+                        kv[n][k] = ua.Values[first + k];
+                        if (ua.InTans != null) { kin[n][k] = ua.InTans[first + k]; kout[n][k] = ua.OutTans[first + k]; }
+                    }
                 }
-                n++;
             }
             var t = m.DrawnTransform(UvMaps[map], moved);
             if (t == null) continue;
@@ -1192,7 +1215,7 @@ public sealed class ModelBuilder
     /// that blends other than SRCALPHA / INVSRCALPHA (FUN_141567260, unit_141567000.cpp:158-168). Particle systems, the
     /// predicate's other case, are not NiMesh and never reach here. A static entity's (frozenAt >= 0) holds its uv
     /// controllers at that time, as its field material does (<see cref="Freeze"/>).
-    /// STILL-OPEN: a map on uv set 2 or above reads UV (the meshes carry two uv sets).</summary>
+    /// A field mesh's glow map on its third or fourth uv set reads that set from CUSTOM1 (<see cref="GlowHighUvs"/>).</summary>
     /// <param name="uv2">the mesh carries its second uv set as UV2</param>
     /// <param name="field">a field mesh (vertex colours in CUSTOM0, field_lit's opacity rule) rather than a character mesh (COLOR)</param>
     /// <param name="chaos">the material under a chaos light layer, whose glow map is white (field_glow's chaos_glow): made for
@@ -1218,6 +1241,7 @@ public sealed class ModelBuilder
         if (chaos) sm.SetShaderParameter(ShaderParam.ChaosGlow, true);
         else SetSeqFlips(sm, m);
         sm.SetShaderParameter(ShaderParam.GlowUv2, OnUv2("glow"));
+        if (field && GlowHighUvs(m) != null) sm.SetShaderParameter(ShaderParam.GlowUvCustom, true);
         // with a detail map the glow is Detail.a * Glow.a (MS2GlowMaterial::HandleGlowColor @0x1427761b0)
         var detail = m.Textures.TryGetValue("detail", out var detailName) ? Texture(detailName) : null;
         sm.SetShaderParameter(ShaderParam.HasDetail, detail != null);

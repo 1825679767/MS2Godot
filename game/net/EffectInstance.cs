@@ -602,7 +602,7 @@ void fragment() {
     // The NiAlphaProperty alpha test (NiDX9RenderState::ApplyAlpha, NiDX9RenderState.cpp:450-475: ALPHATESTENABLE,
     // ALPHAFUNC, ALPHAREF from the same property as the blend): alpha_test is the function (TEST_ALWAYS 0 .. TEST_NEVER 7,
     // NiAlphaProperty.h:47-57; -1 off, AlphaTest) against alpha_ref, the threshold / 255, on the saturated opacity.
-    // HoCode carries it, and so does the mesh shader's ONE / ONE form (MeshShader).
+    // HoCode carries it, and so does every form of the mesh shader (MeshShader, WithAlphaTest).
     const string AlphaTestCode = @"uniform int alpha_test = -1;
 uniform float alpha_ref = 0.0;
 bool alpha_pass(float a) {
@@ -957,7 +957,7 @@ vec4 map_tex(sampler2D s, vec2 o, int cl, int fl) {
     static string MeshFormCode(string state, bool add, bool one, int morphTargets)
     {
         string code = WithMorph(WithFog(MeshCode), morphTargets).Replace("MESHSTATE", state);
-        return WithBlend(one ? WithAlphaTest(code) : code, add, one);
+        return WithBlend(WithAlphaTest(code), add, one);
     }
 
     // The colour tail the mesh and quad shaders end with, which a shimmer mesh (ModelMesh.Shimmer) replaces
@@ -1006,11 +1006,13 @@ vec4 map_tex(sampler2D s, vec2 o, int cl, int fl) {
     static bool Unweighted(int alphaFlags) => BlendForms.Of(alphaFlags) == BlendForm.AddUnweighted;
     const string AlphaOut = "    ALPHA = clamp(a, 0.0, 1.0);\n}";
     // The alpha test (AlphaTestCode) in a mesh or quad shader (its marks filled but BLEND): the fragment is discarded where
-    // the test fails on its opacity. Weighted by its opacity (blend_add, blend_mix) a fragment the test drops (alpha 0
-    // under GREATER 0) added nothing anyway; drawn unweighted (WithBlend's ONE / ONE form) it adds its full colour, so
-    // the ONE / ONE meshes with the test on (flags 4609 / 12801: Bg/Common/Eff_Co_LapentaLight_01.nif, the blue luke
-    // attack foot and bcast effects, material alpha 0 or texture alpha gates) drew planes the client leaves out.
-    // STILL-OPEN: the weighted forms' test (a threshold above 0, or the depth a mix block writes where it fails).
+    // the test fails on its opacity, in every blend form, as D3D runs the test from the same NiAlphaProperty whatever the
+    // blend (NiDX9RenderState::ApplyAlpha, NiDX9RenderState.cpp:450-475), and a dropped fragment writes neither colour nor
+    // depth. Drawn unweighted (WithBlend's ONE / ONE form) a fragment it drops would add its full colour: the ONE / ONE
+    // meshes with the test on (flags 4609 / 12801: Bg/Common/Eff_Co_LapentaLight_01.nif, the blue luke attack foot and
+    // bcast effects, material alpha 0 or texture alpha gates) drew planes the client leaves out. Weighted (blend_add,
+    // blend_mix) it drew its faint part under a threshold above 0 (the Henesys fountain's spray, GREATER 125; 20-60
+    // weighted blocks a data set), and a block writing depth (ZWrite) wrote it where nothing was drawn.
     static string WithAlphaTest(string code)
     {
         if (!code.Contains(AlphaOut) || !code.Contains("void fragment() {")) throw new InvalidOperationException("the effect shader lost its fragment or alpha out");
@@ -1511,8 +1513,8 @@ void fragment() {
             if (vcu.Ambient) mat.SetShaderParameter(FxParam.VcAmb, true);
             if (vcu.Opacity) mat.SetShaderParameter(FxParam.VcOpacity, true);
             if (em.AlphaBoost) mat.SetShaderParameter(FxParam.AlphaBoost, true);
-            // the ONE / ONE form's alpha test (MeshShader, WithAlphaTest), as HoSetup's
-            if (Unweighted(m.AlphaFlags) && AlphaTest(m.AlphaFlags) is var test and >= 0)
+            // the alpha test (MeshShader, WithAlphaTest), as HoSetup's
+            if (AlphaTest(m.AlphaFlags) is var test and >= 0)
             {
                 mat.SetShaderParameter(FxParam.AlphaTest, test); mat.SetShaderParameter(FxParam.AlphaRef, m.AlphaThreshold / 255f);
             }

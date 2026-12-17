@@ -2122,10 +2122,15 @@ public sealed partial class NpcLayer
     /// <summary>The field camera's eye, null with no camera (for the boss music's camera point).</summary>
     public Func<Vector3?> CameraEye;
 
+    /// <summary>The camera's target (CameraMgr::FUN_140a38d60: the own player, or the pc the party spectate watches), null
+    /// without one; unset, the own player (<see cref="Viewer"/>) stands in for it.</summary>
+    public Func<Vector3?> CameraTarget;
+
     Vector3 MusicPoint()
     {
         static System.Numerics.Vector3? N(Vector3? v) => v is { } x ? new(x.X, x.Y, x.Z) : null;
-        var p = Ms2.Audio.BossBgmTracker.MusicPoint(N(Viewer?.Invoke()), N(CameraEye?.Invoke()));
+        var target = CameraTarget != null ? CameraTarget() : Viewer?.Invoke();
+        var p = Ms2.Audio.BossBgmTracker.MusicPoint(N(target), N(CameraEye?.Invoke()));
         return new Vector3(p.X, p.Y, p.Z);
     }
 
@@ -3778,8 +3783,8 @@ public sealed partial class NpcLayer
             StepNpcFaceKeys(i, nowMs);                        // PCBase::TextKeyEvent (pcbase.cpp:1032-1039): emo_ text keys
             i.Face?.Tick(nowMs);                              // PCBase::vfunc_53 (pcbase.cpp:3729): the face first (FUN_14166f940)
             // CNpc::vfunc_53 (:2354-2359): a live boss's distance from the camera point (GameObject m_unk_c4,
-            // Ms2.Audio.BossBgmTracker.MusicPoint) against its bossSoundDistance / bossSoundEndDistance. The port's camera
-            // target is the own player (no entity camera on an npc, no observer); without one, the camera's eye.
+            // Ms2.Audio.BossBgmTracker.MusicPoint) against its bossSoundDistance / bossSoundEndDistance, measured from the
+            // camera's target (the own player or the watched pc, Field.CameraTarget); without one, the camera's eye.
             if (i.BossRow != null && !i.Dead)
             {
                 if (!viewerRead) { me = MusicPoint(); viewerRead = true; }

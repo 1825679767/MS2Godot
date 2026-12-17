@@ -199,6 +199,14 @@ namespace Ms2.Avm2.Flash
 
         // ---- construction ----------------------------------------------------------------------------------
 
+        /// <summary>The Common members Common.init clears that the game's common callback sets later (FUN_141ade430,
+        /// uiservice.cpp:3185-3205): held over the inits in <see cref="Start"/>.</summary>
+        static readonly string[] CommonInitHeld =
+        {
+            "m_getFormatFunction", "m_getMesoTextFunction", "m_getNumericFunction", "m_currentFeatureByString", "m_currentFeatures",
+            "m_bottomMarginOfStage", "m_bottomMarginOfGamePlayScene", "m_tooltipLabelMaxWidth",
+        };
+
         /// <summary>Constructs the document class (or a plain MovieClip) with the root timeline, on the stage. Returns false on an AS error.</summary>
         public bool Start()
         {
@@ -214,23 +222,30 @@ namespace Ms2.Avm2.Flash
                 // tooltips and modal canvases go into them)
                 if (InGame && RT.GetClass("scaleform.ms2.common.CommonDepth") is { } cd)
                     RT.CallProperty(cd, Name.Public("init"), new object[] { Stage });
-                // and the restrict sets the name boxes take (Main.addedToStage: CommonPath.flash = false, then CommonInit.init,
-                // which runs CommonTextField.init after CommonDepth.init). Common.init, first in CommonInit.init, has cleared
-                // Common.m_getFormatFunction, and main registers it only when its classMemberSendToClient call arrives later
-                // in addedToStage (GFxMovieMain::vfunc_4 @0x1422ef3c0, gfxmoviemain.cpp:106-114): initRestrictString reads ""
-                // for "$s_common_text_restrict" and leaves both sets null, so a name field takes any character. The host here
-                // has set the function already, so it is held back for the call. Not run, getCommonRestrictString hands out
-                // its initial "" and a name field given it takes none (an empty restrict lets no char in).
-                // STILL-OPEN: of CommonInit.init, Start runs only CommonDepth.init and CommonTextField.init; it still skips
-                // Common.init, CommonFinder, CommonAlign, CommonClass, CommonColor, CommonDef, CommonMath, CommonPath.init,
-                // CommonSlot, CommonShop, Align, EventString and IncludeFiles
-                if (InGame && RT.GetClass("scaleform.ms2.common.CommonTextField") is { } ctf)
+                // and the rest of CommonInit.init (Main.addedToStage: CommonPath.flash = false, then CommonInit.init). Common.init
+                // comes first: it sets SHOW_TOOLTIP_FOR_LONG_TEXT (a bool slot, false until then), which lets the drop-down
+                // menus and auto-complete inputs show a tooltip over an item whose text is cut (Common.registerDropDownForLongText),
+                // and clears the members main's classMemberSendToClient fills later in addedToStage (GFxMovieMain::vfunc_4
+                // @0x1422ef3c0, gfxmoviemain.cpp:106-114, the common callback FUN_141ade430, uiservice.cpp:3185-3205). The host
+                // here has filled them already, so they are held back over the inits and put back after, as that later call does.
+                // CommonTextField.init (the restrict sets the name boxes take) runs after Common.init: initRestrictString reads
+                // "" for "$s_common_text_restrict" through the cleared m_getFormatFunction and leaves both sets null, so a name
+                // field takes any character. Not run, getCommonRestrictString hands out its initial "" and a name field given it
+                // takes none (an empty restrict lets no char in).
+                // The other inits change nothing read anywhere: CommonAlign, CommonClass, CommonColor, CommonDef, CommonMath,
+                // CommonPath, CommonSlot, CommonShop, Align and EventString return at once, IncludeFiles.init only names classes
+                // (include_as returns at once), and CommonFinder.init keeps an instance in CommonFinder.ms_instance, which only
+                // that init reads.
+                if (InGame && RT.GetClass("scaleform.ms2.common.Common") is { } common)
                 {
-                    var common = RT.GetClass("scaleform.ms2.common.Common");
-                    var format = common == null ? null : RT.GetProperty(common, Name.Public("m_getFormatFunction"));
-                    if (common != null) RT.SetProperty(common, Name.Public("m_getFormatFunction"), null);
-                    try { RT.CallProperty(ctf, Name.Public("init"), Array.Empty<object>()); }
-                    finally { if (common != null) RT.SetProperty(common, Name.Public("m_getFormatFunction"), format); }
+                    var held = new object[CommonInitHeld.Length];
+                    for (int i = 0; i < held.Length; i++) held[i] = RT.GetProperty(common, Name.Public(CommonInitHeld[i]));
+                    try
+                    {
+                        RT.CallProperty(common, Name.Public("init"), Array.Empty<object>());
+                        if (RT.GetClass("scaleform.ms2.common.CommonTextField") is { } ctf) RT.CallProperty(ctf, Name.Public("init"), Array.Empty<object>());
+                    }
+                    finally { for (int i = 0; i < held.Length; i++) RT.SetProperty(common, Name.Public(CommonInitHeld[i]), held[i]); }
                 }
                 // and starts the tooltip manager on the stage (Main.addedToStage: TooltipManager.init(stage)), so the dialogs'
                 // items register their tooltips with it; started with CommonPath.flash already off it keeps the game's
@@ -893,13 +908,16 @@ namespace Ms2.Avm2.Flash
         /// <summary>
         /// MovieRoot::UnloadMovie (@0x1425305f0, sfr_as3_19.cpp:8453), for Loader::unload (dropAll false) and unloadAndStop
         /// (dropAll true, sfr_as3_07.cpp:5160): the content's loaderInfo hears "unload" first (8457-8460), the content leaves
-        /// the loader, and its movie definition loses a user. With dropAll the content is also stopped (its listeners and
-        /// queued frame actions go: ForceShutdown) and, when that was the definition's last user, the definition's timers
-        /// shut down (ShutdownTimersForMovieDef, 8544). Content that is not a movie (an icon's Bitmap, Icon.loadImage and
-        /// the other image loaders) has no definition here, so its unload stops no timer.
-        /// STILL-OPEN: the client runs ForceShutdown for dropAll false too (outside the dropAll test); plain unload keeps the
-        /// content's listeners here as before. The per-definition drops of listeners (RemoveListenersForMovieDef on the
-        /// stage), fonts and registered display objects are not ported.
+        /// the loader and is shut down either way (OnEventUnload and ForceShutdown, 8479-8480: Sprite::ForceShutdown,
+        /// sfr_gfx_05b.cpp:1256, empties its display list and takes it off the play list, so it runs no more frames; here
+        /// its listeners and queued frame actions go), and its movie definition loses a user. When that was the
+        /// definition's last user and dropAll is set, the stage drops the listeners the definition's code added to it
+        /// (EventDispatcher::RemoveListenersForMovieDef, 8543) and the definition's timers shut down
+        /// (ShutdownTimersForMovieDef, 8544). Content that is not a movie (an icon's Bitmap, Icon.loadImage and the other
+        /// image loaders) has no definition here, so its unload drops no stage listener and stops no timer.
+        /// The definition's fonts (UnregisterFonts, 8545) have no counterpart: Font.registerFont registers nothing here.
+        /// STILL-OPEN: the per-mouse rollover objects of the definition (the movie root's mouse states, 8546-8556) are kept
+        /// until the next mouse move, and the per-definition chains at movie root +0x150 (8505-8527) are not ported.
         /// </summary>
         internal void UnloadMovie(AsLoader loader, bool dropAll)
         {
@@ -910,11 +928,15 @@ namespace Ms2.Avm2.Flash
             {
                 loader.RemoveChildInternal(c, true);
                 AsDisplayObject.MarkUnloaded(c);
-                if (dropAll) StopContent(c);
+                StopContent(c);
                 if (movieRoots.Remove(c, out var key) && --movieUsers[key] == 0)
                 {
                     movieUsers.Remove(key);
-                    if (dropAll) ShutdownTimersForMovieDef(key);
+                    if (dropAll)
+                    {
+                        Stage?.RemoveListenersForMovieDef(key);
+                        ShutdownTimersForMovieDef(key);
+                    }
                 }
             }
         }
