@@ -75,10 +75,29 @@ public sealed class GameOptionLocale
         1 => "jp", 2 => "en", 3 => "cn", 4 => "fr", 5 => "de", 6 => "pt", 7 => "es", _ => "kr",
     };
 
+    /// <summary>Whether <paramref name="language"/> is one of the selectable languages in <paramref name="row"/>
+    /// (<c>table/gameoptionlocale.xml</c>, <see cref="Row.Languages"/>). A missing or empty row allows any language.</summary>
+    public static bool IsRegionLanguage(Row row, int language)
+    {
+        if (row == null || row.Languages.Length == 0) return true;
+        string want = LanguageCode(language);
+        if (want.Length == 0) return false;
+        foreach (var code in row.Languages)
+            if (string.Equals(code, want, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
     /// <summary>The language the strings are read in: <paramref name="language"/> when the data has its string folder, else the
     /// region's own language (a fresh file's pick, Unk_LgState reset gameoptionstruct.cpp:2466-2490). A saved index the data has
     /// no strings for (a KMS2 run's GameOption.xml on the GMS2 data) would otherwise leave every UI text unresolved.</summary>
     public static int LanguageWithStrings(int language, int region, Func<int, bool> hasStrings) => hasStrings(language) ? language : region;
+
+    /// <summary>The language the strings are read in, also checked against the region's <c>table/gameoptionlocale.xml</c> row
+    /// (<see cref="GetLocaleData"/>, CLocaleLanguage::GetLocaleData @0x14064f070 localepath.cpp:223-235): a saved index from
+    /// another region's data (such as a GMS2 run's EN index 2 carried to KMS data whose stale string/en/korflash.xml lacks
+    /// KMS-only keys and whose Languages tab offers only KR) falls back to <paramref name="region"/>.</summary>
+    public static int LanguageWithStrings(int language, int region, Row localeRow, Func<int, bool> hasStrings) =>
+        IsRegionLanguage(localeRow, language) && hasStrings(language) ? language : region;
 
     /// <summary>SetLanguageByCode @0x140650e70 (localepath.cpp:276-289): the code upper-cased against FUN_140652030's codes;
     /// an unknown code keeps <paramref name="current"/>.</summary>
