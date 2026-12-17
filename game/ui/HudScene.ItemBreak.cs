@@ -108,6 +108,7 @@ public partial class HudScene
         mgr.BlockAdd = item => item?.Record != null && ItemEnchantBook.NeedsRefund(item.Record);
         mgr.HighSaOption = item => ItemBreakManager.HighSaOptionText(item, hudModel);
         mgr.GachaBox = item => ItemBreakManager.IsGachaBoxBreakable(item, tables.GachaBoxes, tables.Items);
+        mgr.Shutdown = live.ContentShutdown.IsShutdown;
     }
 
     /// <summary>CUIService::ToggleDialog(0x4e8d / 0x4e8e): one of the two at a time (IsBreakDialogOpen).</summary>

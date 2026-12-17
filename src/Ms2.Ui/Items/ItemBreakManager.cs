@@ -8,7 +8,8 @@ namespace Ms2.Ui.Items;
 /// CItemBreakManager (client commonfiles/itembreakmanager.cpp): the item dismantle list (100 slots), the checks before each add or
 /// remove, the sends of SendOp ItemDismantle and OnItemDismantlePacket's changes. The dialogs (UIItemBreakDialog 0x4e8d, the
 /// donation dialog 0x4e8e) are the host's; they are reached through the events and <see cref="DialogOpen"/>.
-/// STILL-OPEN: content shutdown 0x71 and the JP socket rule.
+/// CanBreakItem's last rule (itembreakmanager.cpp:280, a cube texture skin with an open socket slot) runs only when
+/// CFeatureManager::IsRegionJP; KMS and GMS2 are never JP, so it is not here.
 /// </summary>
 public sealed class ItemBreakManager
 {
@@ -63,6 +64,10 @@ public sealed class ItemBreakManager
     public Func<Item, string> HighSaOption { get; set; } = _ => null;
     /// <summary>FUN_140531510 == 1: the item is a gacha box that can be dismantled for its coin (the path that skips the other tests).</summary>
     public Func<Item, bool> GachaBox { get; set; } = _ => false;
+    /// <summary>CContentShutdown flags (FUN_14025e7b0()->flags.Get): FUN_140531510 reads content 0x71.</summary>
+    public Func<int, bool> Shutdown { get; set; } = _ => false;
+    /// <summary>The CContentShutdown content FUN_140531510 reads: shut down, a gacha box takes the normal checks.</summary>
+    public const int GachaBreakContent = 0x71;
     /// <summary>The client's PC bang item, FUN_140635870: the item's lock owner refuses.</summary>
     public Func<Item, bool> TransferLocked { get; set; } = _ => false;
     /// <summary>IsBreakDialogOpen's dialog half: 0x4e8d or 0x4e8e exists.</summary>
@@ -183,7 +188,7 @@ public sealed class ItemBreakManager
     public bool CanBreakItem(Item it)
     {
         if (it == null || IsLocked(it)) return false;
-        if (GachaBox(it)) return true;
+        if (GachaBox(it) && !Shutdown(GachaBreakContent)) return true;    // FUN_140531510 (:285-288)
         long summon = SummonedPetUid();
         if (summon != 0 && summon == it.Uid) return false;
         if (!TransferCanBreak(it)) return false;
