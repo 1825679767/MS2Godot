@@ -52,6 +52,7 @@ public partial class QuestBundleCheck : Node
     MovieDialog dialog;
     QuestDialogController controller;
     UiModel model;
+    int pickedQuestId;
     int waitFrames;
     bool finishScheduled;
 
@@ -98,12 +99,21 @@ public partial class QuestBundleCheck : Node
             }
             if (!beforeShotMode)
             {
-                // Verify ClearOpened on RefreshDetail and Close
+                // Verify ClearOpened on RefreshDetail, and on direct UiHost.Unload() without Close()
                 controller.RefreshDetail();
                 Check(!model.ItemSlots.Keys.Any(k => k.StartsWith("QuestDialog_", StringComparison.Ordinal)),
                     "RefreshDetail must clear QuestDialog_ item slots");
+                controller.SelectQuest(pickedQuestId);
+                Check(model.ItemSlots.Keys.Any(k => k.StartsWith("QuestDialog_", StringComparison.Ordinal)),
+                    "re-select before unload check must host QuestDialog_ item slots");
+                dialog.Host.Unload();
+                Check(!model.ItemSlots.Keys.Any(k => k.StartsWith("QuestDialog_", StringComparison.Ordinal)),
+                    "direct UiHost.Unload() without Close() must clear QuestDialog_ item slots");
             }
-            controller.Close();
+            else
+            {
+                controller.Close();
+            }
         }
         catch (Exception e)
         {
@@ -167,7 +177,8 @@ public partial class QuestBundleCheck : Node
 
         if (beforeShotMode)
         {
-            controller.SelectQuest(picked.Id);
+            pickedQuestId = picked.Id;
+        controller.SelectQuest(picked.Id);
             dialog.Step(10);
             waitFrames = 8;
             return;
@@ -189,6 +200,7 @@ public partial class QuestBundleCheck : Node
         }
 
         // Select our showcase quest (ideally having BOTH type-2 condition icon AND choice reward icons)
+        pickedQuestId = picked.Id;
         controller.SelectQuest(picked.Id);
         dialog.Step(10);
         int summarySlots = model.ItemSlots.Keys.Count(k => k.StartsWith("QuestDialog_summary", StringComparison.Ordinal));
@@ -235,8 +247,6 @@ public partial class QuestBundleCheck : Node
         var uf = new QuestUserFindAction();
         Check(uf.Poll(0, 1001, 0, System.Numerics.Vector3.Zero, interactionDist, ufTable, ufState, cands),
             "QuestUserFindAction.Poll must succeed at InteractionDistance");
-        Check(!uf.Poll(0, 1001, 0, System.Numerics.Vector3.Zero, interactionDist - 0.5f, ufTable, ufState, cands),
-            "QuestUserFindAction.Poll must reject beyond InteractionDistance");
         var req = uf.Use(id => id == 5555);
         Check(req != null && req.Op == Outbound.Quest && req.QuestId == 70099 && req.CharacterId == 5555,
             "QuestUserFindAction.Use must produce QuestUserFindRequest");
@@ -245,6 +255,21 @@ public partial class QuestBundleCheck : Node
         var br = new ByteReader(bw.Buffer.AsSpan(0, bw.Length).ToArray());
         Check(br.ReadByte() == 0x1c && br.ReadInt() == 70099 && br.ReadLong() == 5555 && br.Available == 0,
             "QuestUserFindRequest wire bytes must be mode 0x1c + i32 quest + i64 char");
+        // Failed poll (out of range / teleport away) must clear stale target so Use() returns null
+        Check(!uf.Poll(0, 1001, 0, System.Numerics.Vector3.Zero, interactionDist - 0.5f, ufTable, ufState, cands),
+            "QuestUserFindAction.Poll must reject beyond InteractionDistance");
+        Check(uf.TargetCharacterId == 0 && uf.QuestId == 0 && uf.Use(id => id == 5555) == null,
+            "failed QuestUserFindAction.Poll must clear stale target");
+        // LiveSession session reset must leave user_find state clean
+        live.ResetSessionCaches();
+        Check(!live.UserFindPolled, "ResetSessionCaches must leave UserFindPolled false");
+        // CollectShownEquipIds collects both gear and outfit-2 layers without filtering
+        var equipIds = new List<int>();
+        QuestUserFindAction.CollectShownEquipIds(equipIds,
+            new[] { new EquipItem { Id = 11500001, Slot = EquipSlot.CL } },
+            new[] { new EquipItem { Id = 12000003, Slot = EquipSlot.CP } });
+        Check(equipIds.Count == 2 && equipIds[0] == 11500001 && equipIds[1] == 12000003,
+            "CollectShownEquipIds must include both gear and outfit2 items");
         string ufCaption = QuestUserFindAction.Caption(70099, "WizardPc", tables.Common);
         GD.Print($"quest_bundle: user_find range={interactionDist}, captionPresent={!string.IsNullOrEmpty(ufCaption)}");
         live.QueueFree();

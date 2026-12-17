@@ -302,12 +302,19 @@ public sealed class QuestDialogController : UiController
 
     /// <summary>ClearOpened (@0x141a9e7f0, uiquestdialog.cpp:1220-1225): destroys every reward and condition item info slot
     /// opened for the previous detail pane.</summary>
-    void ClearOpened()
+    public void ClearOpened()
     {
         if (Model != null)
             foreach (var name in openedSlots)
                 if (name.Length > 0) Model.ItemSlots.Remove(name);
         openedSlots.Clear();
+    }
+
+    /// <summary>Ensure hosted quest item info slots are released if the movie is unloaded directly without Close().</summary>
+    protected internal override void OnUnload()
+    {
+        ClearOpened();
+        base.OnUnload();
     }
 
     /// <summary>RewardIconName (@0x141a9cad0, uiquestdialog.cpp:980-992): creates an item (FUN_14052b130) with its clamped

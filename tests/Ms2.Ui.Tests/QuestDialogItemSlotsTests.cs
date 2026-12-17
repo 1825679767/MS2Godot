@@ -182,6 +182,34 @@ public class QuestDialogItemSlotsTests
     }
 
     [Test]
+    [GameData]
+    public void UnloadingHostWithoutCloseClearsOpenedSlots()
+    {
+        var packs = TestData.Packs(DataSets.Dir());
+        var tables = GameTables.Shared(packs, "en");
+        var quests = QuestTable.Load(packs, new[] { "en", "kr" }, LobbyFeatures.LocaleOf(packs),
+            f => LobbyFeatures.IsEnabled(packs, f));
+
+        QuestData picked = quests.Quests.FirstOrDefault(q =>
+            q.Complete.GuildCoin > 0
+            || q.Conditions.Any(c => c.Type == 2 && tables.Items.Get((int)c.Code.FirstValue) != null));
+        Assert.That(picked, Is.Not.Null);
+
+        var state = new State();
+        state.ById[picked.Id] = new QuestRecord(picked.Id, 1, 0, 0, 0, false, false);
+
+        var (h, c, model) = OpenDialog(quests, state, jobGroup: 10);
+        c.SelectQuest(picked.Id);
+        Assert.That(model.ItemSlots.Keys.Any(k => k.StartsWith("QuestDialog_", StringComparison.Ordinal)), Is.True,
+            "selecting quest should host at least one QuestDialog_ slot");
+
+        // Direct UiHost.Unload() without calling c.Close() must still release openedSlots via OnUnload()
+        h.Unload();
+        Assert.That(model.ItemSlots.Keys.Any(k => k.StartsWith("QuestDialog_", StringComparison.Ordinal)), Is.False,
+            "UiHost.Unload() without Close() must clear QuestDialog_ item slots");
+    }
+
+    [Test]
     public void QuestDetailBindsType2SummaryAndRewardsInOrder()
     {
         var t = new QuestTable("KR", _ => true);

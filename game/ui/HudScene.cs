@@ -3376,7 +3376,7 @@ public partial class HudScene : Node, IUiStageHost
     void OpenQuestLog(int focus = 0)
     {
         if (GuideRefusesOpen("QuestDialog")) return;
-        if (questLog != null) { questLog.Host.Unload(); questLog.QueueFree(); questLog = null; }
+        if (questLog != null) { questLogSide?.ClearOpened(); questLog.Host.Unload(); questLog.QueueFree(); questLog = null; }
         if (questLogSide == null)
         {
             if (!UiCode.Load(Settings.DataDir)) GD.PushWarning("UI code is not built for this data: the quest log runs interpreted");
