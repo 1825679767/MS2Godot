@@ -337,6 +337,9 @@ public partial class FieldContents : Node3D
             // the nurturing nests' pets and their slime event bars (CNurturingCubeObject, UISlimeEventBar)
             try { AddChild(new NurturingPetLayer(packs) { Viewer = player, Spawner = Actors, ActorParent = ActorParent }); }
             catch (Exception ex) { GD.PushWarning("live nurturing pets: " + ex.Message); }
+            // the breeding pens' spawned animals (CBreedingCubeObject::m_entPet, functioncubeobject.cpp:1463-1632)
+            try { AddChild(new BreedingAnimalLayer(packs) { Viewer = player, Spawner = Actors, ActorParent = ActorParent }); }
+            catch (Exception ex) { GD.PushWarning("live breeding animals: " + ex.Message); }
         }
         if (offline && fnpcs.Spawned.Count > 0)
         {
@@ -1126,6 +1129,7 @@ public partial class FieldContents : Node3D
         var ls = Ms2Godot.Net.LiveSession.Instance;
         if (was == Ms2.Ui.ActionKeyTarget.Portal && polled != was) ls?.LeavePortal();
         else if (was == Ms2.Ui.ActionKeyTarget.FunctionCube && polled != was) ls?.ClearFunctionCubePoll();
+        else if (was == Ms2.Ui.ActionKeyTarget.HomemadeCube && polled != was) ls?.ClearHomemadeCubePoll();
         else if (was == Ms2.Ui.ActionKeyTarget.RegistUgc && polled != was) ls?.LeaveUgcBanner();
         else if (leaveWasCode >= 0) ls?.LeaveActionKey(leaveWasCode, polled);
     }

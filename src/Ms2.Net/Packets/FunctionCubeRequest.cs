@@ -54,11 +54,13 @@ public sealed record FunctionCubeStoreCloseRequest(string Key) : IProfileOutPack
 }
 
 /// <summary>
-/// StateHomemade (actor state 0x37, statehomemade.cpp) for the own pc: its start sends SendFunctionCubeMode4 (@0x140ca53b0,
-/// :350-362), u8 4, i32 count and one use record (unicode id, u8 count 1, FUN_1401fc610) per homemade cube in reach; its end sends
-/// SendFunctionCubeMode5 (@0x140ca54f0, :367-386) with the same records for the cubes still usable (FUN_141229000(0)).
-/// <para>GMS2's start (0x1406b9061-0x1406b90ab) sends one FunctionCube packet per cube: u8 4 and one record (0x1401fcb70: unicode
-/// id, u8 1), no count; its end sends none (<see cref="SendBegin"/> / <see cref="SendEnd"/>).</para>
+/// StateHomemade (actor state 0x37, statehomemade.cpp) for the own pc: KMS start sends SendFunctionCubeMode4
+/// (@0x140ca53b0, :350-362), u8 4, i32 count and one use record (unicode id, u8 count 1, FUN_1401fc610) per homemade
+/// cube in reach; KMS end sends SendFunctionCubeMode5 (@0x140ca54f0, :367-386) with the same records for cubes still
+/// usable (FUN_141229000(0)).
+/// <para>GMS2 StateHomemade::vfunc_4 (0x1406b89e0-0x1406b8cc3) sends zero packets on enter; StateHomemade::vfunc_3
+/// (0x1406b8e00-0x1406b915e, 0x1406b9061-0x1406b90ab) sends one single-cube mode 4 packet per cube at cast completion:
+/// u8 4 and one record (0x1401fcb70: unicode id, u8 1), no count (<see cref="SendBegin"/> / <see cref="SendEnd"/>).</para>
 /// </summary>
 public sealed record FunctionCubeHomemadeRequest(byte Mode, IReadOnlyList<string> CubeIds) : IOutPacket
 {
@@ -67,24 +69,24 @@ public sealed record FunctionCubeHomemadeRequest(byte Mode, IReadOnlyList<string
     public Outbound Op => Outbound.FunctionCube;
 
     /// <summary>Sends StateHomemade's begin request for <paramref name="cubeIds"/> in the profile's wire shape:
-    /// one batched mode 4 packet on KMS; one single-cube mode 4 packet per cube on GMS2 (0x1406b9061-0x1406b90ab).</summary>
+    /// one batched mode 4 packet on KMS; nothing on GMS2 (GMS2 StateHomemade::vfunc_4 sends zero packets).</summary>
     public static void SendBegin(IReadOnlyList<string> cubeIds, ProtocolProfile profile, Action<IOutPacket> send)
     {
-        if (send == null || cubeIds == null || cubeIds.Count == 0) return;
+        if (send == null || profile.IsGms2 || cubeIds == null || cubeIds.Count == 0) return;
+        send(new FunctionCubeHomemadeRequest(Begin, new List<string>(cubeIds)));
+    }
+
+    /// <summary>Sends StateHomemade's end request for <paramref name="cubeIds"/> in the profile's wire shape:
+    /// one batched mode 5 packet on KMS; one single-cube mode 4 packet per cube on GMS2 (0x1406b9061-0x1406b90ab).</summary>
+    public static void SendEnd(IReadOnlyList<string> cubeIds, ProtocolProfile profile, Action<IOutPacket> send)
+    {
+        if (send == null || cubeIds == null) return;
         if (profile.IsGms2)
         {
             for (int i = 0; i < cubeIds.Count; i++)
                 send(new FunctionCubeUseRequest(cubeIds[i]));
             return;
         }
-        send(new FunctionCubeHomemadeRequest(Begin, new List<string>(cubeIds)));
-    }
-
-    /// <summary>Sends StateHomemade's end request for <paramref name="cubeIds"/> in the profile's wire shape:
-    /// one batched mode 5 packet on KMS; nothing on GMS2 (mode 4 already completed the harvest).</summary>
-    public static void SendEnd(IReadOnlyList<string> cubeIds, ProtocolProfile profile, Action<IOutPacket> send)
-    {
-        if (send == null || profile.IsGms2 || cubeIds == null) return;
         send(new FunctionCubeHomemadeRequest(End, new List<string>(cubeIds)));
     }
 

@@ -137,6 +137,8 @@ public partial class Player : ISkillMotionOwner
         else if (State == MoveState.UseFurniture) Enter(MoveState.Idle);
         // a forced/item cast in StateBanner runs StateBanner::vfunc_5 (@0x140b7f150), taking the banner down
         else if (State == MoveState.Banner) Enter(MoveState.Idle);
+        // a skill/item cast in StateHomemade runs StateHomemade::vfunc_5 (@0x140ca4930), cancelling the harvest bar and state
+        else if (State == MoveState.Homemade) Enter(MoveState.Idle);
         // FUN_1417f0940 (stateskill.cpp:2241-2250): bNoBlend from the state's last sequence (m_strSequence), then m_strSequence
         // takes this one; a forced play has no transition (SetTargetAnimation's Reset), so the motion's keys and its end come
         // from the start, not a blend's hold later (GitHub issue #143: an immediate dash's end 0.1 s late, so fewer dashes).

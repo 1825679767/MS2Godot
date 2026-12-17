@@ -83,8 +83,9 @@ public sealed class FunctionCubes
         public int MasteryType => Kind == 7 ? 5 : Kind == 8 ? 6 : 0;
         /// <summary>CHomemadeCubeObject m_n100 (pRow->m_n170, :1473, :1668): the breeding/farming mastery recipe id.</summary>
         public int RecipeId => Data?.RecipeId ?? 0;
-        /// <summary>FUN_140e5cc00: ForbidExceptOwner == 1.</summary>
-        public bool ForbidExceptOwner => Data != null && Data.ForbidExceptOwner == 1;
+        /// <summary>CHomemadeCubeObject::FUN_140e5cc00() (uimasteryobjectmark.cpp:538-541, functioncubeobject.cpp:518,
+        /// objectdata.h:174): m_spData-&gt;m_n84 (StateChangeActionPermissionType == 1).</summary>
+        public bool OwnerOnlyUse => Data != null && Data.StateChangePermission == 1;
         /// <summary>CHomemadeCubeObject::m_nB0 (FUN_141228fb0 @0x141228fb0, :1348): server time of the last harvest result.</summary>
         public long HarvestTime { get; internal set; }
         /// <summary>CFunctionCubeObject::m_bAlt (FUN_1412277d0 @0x1412277d0 :884-893; FUN_140967140): whether HomemadeCubeAction
@@ -166,6 +167,8 @@ public sealed class FunctionCubes
     readonly Dictionary<string, Cube> pending = new(StringComparer.Ordinal);
     /// <summary>The nests among <see cref="cubes"/>, so the per-frame near check walks only them.</summary>
     readonly List<Cube> nests = new();
+    /// <summary>Kind 7 (Breeding) and kind 8 (Farming) cubes among <see cref="cubes"/>, so CollectHomemade is O(homemade count).</summary>
+    readonly List<Cube> homemade = new();
 
     public int Count => cubes.Count;
     /// <summary>Bumped whenever a function cube is added or removed, for zero-alloc change detection.</summary>
@@ -263,9 +266,14 @@ public sealed class FunctionCubes
             SetState(c, old.State, false);
             if (c.Nurture != null && old.Nurture != null) TakeNurture(c, old.Nurture);
         }
-        if (cubes.TryGetValue(c.Id, out var was) && was.Nurture != null) nests.Remove(was);
+        if (cubes.TryGetValue(c.Id, out var was))
+        {
+            if (was.Nurture != null) nests.Remove(was);
+            if (was.IsHomemade) homemade.Remove(was);
+        }
         cubes[c.Id] = c;
         if (c.Nurture != null) nests.Add(c);
+        if (c.IsHomemade) homemade.Add(c);
         Version++;
         Added?.Invoke(c);
     }
@@ -344,7 +352,7 @@ public sealed class FunctionCubes
         {
             if (c.CellKey != cellKey) continue;
             c.Rotation = degrees;
-            if (c.Nurture?.Pet != null) Turned?.Invoke(c);
+            if (c.Nurture?.Pet != null || c.Kind == 7) Turned?.Invoke(c);
             return true;
         }
         return false;
@@ -359,6 +367,7 @@ public sealed class FunctionCubes
         if (!cubes.Remove(id, out var c)) return false;
         StopSound(c);                                                // the dtor (@0x141225270, :425-428)
         if (c.Nurture != null) nests.Remove(c);
+        if (c.IsHomemade) homemade.Remove(c);
         Version++;
         Removed?.Invoke(c);
         if (c.Nurture?.Pet is { } pet)
@@ -402,7 +411,7 @@ public sealed class FunctionCubes
             SetState(c, StillOf(state), false);
             return;
         }
-        c.Sequence = c.Data.UseKfm != 0 ? seq : "";
+        c.Sequence = c.Kind == 7 || c.Data.UseKfm != 0 ? seq : "";
         c.Sound = c.Data.Effects[state];
         PlaySound(c);
     }
@@ -696,7 +705,7 @@ public sealed class FunctionCubes
     /// <summary>
     /// FUN_141230f60 (@0x141230f60, functioncubeobject.cpp:2700-2720): the nearest usable cube (vfunc_15) within
     /// <paramref name="range"/> of <paramref name="point"/> (the 3D distance; a tie keeps the later one, `fDist &gt; fBest`),
-    /// skipping cubes with ForbidExceptOwner == 1 owned by another account (:2705).
+    /// skipping cubes with StateChangePermission == 1 (m_n84, FUN_140e5cc00) owned by another account (:2705).
     /// Uses Dictionary&lt;string, Cube&gt;.ValueCollection's struct enumerator (0 B allocated).
     /// </summary>
     public Cube NearestUsable(Vector3 point, float range, long accountId = 0)
@@ -705,7 +714,7 @@ public sealed class FunctionCubes
         Cube found = null;
         foreach (var c in cubes.Values)
         {
-            if (c.ForbidExceptOwner && c.Owner != accountId) continue;
+            if (c.OwnerOnlyUse && c.Owner != accountId) continue;
             if (!c.Usable) continue;
             float d = Vector3.Distance(point, c.Position);
             if (d > range || d > best) continue;
@@ -718,16 +727,16 @@ public sealed class FunctionCubes
     /// <summary>
     /// CFunctionCubeService::CollectHomemadeCubes (@0x141232660, functioncubeobject.cpp:2976-2992): fills
     /// <paramref name="into"/> with every kind 7 (Breeding) or 8 (Farming) cube not forbidden to
-    /// <paramref name="accountId"/> (ForbidExceptOwner == 1 &amp;&amp; Owner != accountId). Zero allocations when
-    /// <paramref name="into"/> is reused.
+    /// <paramref name="accountId"/> (StateChangePermission == 1 &amp;&amp; Owner != accountId). O(homemade count), O(1) when
+    /// empty, zero allocations when <paramref name="into"/> is reused.
     /// </summary>
     public void CollectHomemade(List<Cube> into, long accountId)
     {
         into.Clear();
-        foreach (var c in cubes.Values)
+        for (int i = 0; i < homemade.Count; i++)
         {
-            if (c.ForbidExceptOwner && c.Owner != accountId) continue;
-            if (!c.IsHomemade) continue;
+            var c = homemade[i];
+            if (c.OwnerOnlyUse && c.Owner != accountId) continue;
             into.Add(c);
         }
     }

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Godot;
 using Ms2.Formats.Model;
 using Ms2.Net.Packets;
@@ -50,23 +51,30 @@ public partial class LiveSession
         p.HomemadeExited += () => OnHomemadeExited(p);
     }
 
-    /// <summary>Clears any in-progress homemade harvest state and casting bar on field leave, disconnect, or relogin.</summary>
+    /// <summary>Clears any in-progress homemade harvest state, highlights, and casting bar on field leave, disconnect, or relogin.</summary>
     internal void ResetHomemadeOnLeave()
     {
-        homemadeCubeAction.Clear();
+        homemadeCubeAction.Clear(FunctionCubeHighlight);
         if (homemadePlayer != null && IsInstanceValid(homemadePlayer) && homemadePlayer.State == Player.MoveState.Homemade)
             homemadePlayer.LeaveHomemade();
         else if (homemadePlayer != null && IsInstanceValid(homemadePlayer) && homemadePlayer.Homemade.Active)
             OnHomemadeExited(homemadePlayer);
     }
 
+    /// <summary>Turns off active homemade cube highlights and clears cached poll state when preempted by another action,
+    /// Build Mode, Fishing, or Death.</summary>
+    public void ClearHomemadeCubePoll() => homemadeCubeAction.Clear(FunctionCubeHighlight);
+
     /// <summary>HomemadeCubeAction::vfunc_1 (@0x14095dd20, actionkeyobject.cpp:2604-2637): polls usable breeding (7)
     /// and farming (8) cubes within MasteryObjectInteractionDistance on the same cube Z layer. Zero allocations.</summary>
     public bool PollHomemadeCube(Vec3 playerMs2)
     {
-        if (selfObject < 0 || OwnPlayer == null || Me.Dead) return false;
         var cubes = FieldCubeCells()?.Functions;
-        if (cubes == null || cubes.Count == 0) return false;
+        if (selfObject < 0 || OwnPlayer == null || Me.Dead || cubes == null || cubes.Count == 0)
+        {
+            ClearHomemadeCubePoll();
+            return false;
+        }
         homemadeMasteryExpFn ??= MasteryExpOf;
         homemadeRequiredMasteryFn ??= RequiredMasteryForRecipe;
         var pos = new System.Numerics.Vector3((float)playerMs2.X, (float)playerMs2.Y, (float)playerMs2.Z);
@@ -74,12 +82,8 @@ public partial class LiveSession
             CubeMap?.PlotMode == 1, homemadeMasteryExpFn, homemadeRequiredMasteryFn, FunctionCubeHighlight);
     }
 
-    /// <summary>HomemadeCubeAction::vfunc_6 (@0x14095e110, actionkeyobject.cpp:2640-2661): tooltip caption.</summary>
-    string HomemadeCubeCaption()
-    {
-        var t = CaptionTables();
-        return homemadeCubeAction.Caption(t.Common, t.ItemName);
-    }
+    /// <summary>HomemadeCubeAction::vfunc_6 (@0x14095e110, actionkeyobject.cpp:2640-2661): tooltip caption (0 B on cache hit).</summary>
+    string HomemadeCubeCaption() => homemadeCubeAction.Caption(CaptionTables());
 
     /// <summary>HomemadeCubeAction::vfunc_2 -> CHomemadeCubeObject::vfunc_8 (@0x141228810, functioncubeobject.cpp:1265-1316):
     /// checks meso for state 0, dismounts via RideOffActionHomemade (16) if riding, or enters StateHomemade (0x37).</summary>
@@ -135,19 +139,35 @@ public partial class LiveSession
         p.Homemade.Enter(sub, pos, HomemadeInteractionDistance, OwnAccountId, cubes,
             c => CanUseHomemadeCube(c, watchCooldown: false), out var mode4Ids);
         if (sub != HomemadeState.SubHarvest) return;
+        if (CastingBar == null)
+        {
+            p.LeaveHomemade();
+            return;
+        }
         int durationMs = HomemadeState.HarvestDurationMs(HarvestBaseDurationMs, MasteryReduce);
         string label = CaptionTables().Common(HomemadeState.CastLabelKey) ?? "";
-        CastingBar?.StartCastingText(p.Homemade, label, durationMs, showTime: false, activeBar: true, endText: "");
+        CastingBar.StartCastingText(p.Homemade, label, durationMs, showTime: false, activeBar: true, endText: "");
         if (game != null && mode4Ids.Count > 0)
             FunctionCubeHomemadeRequest.SendBegin(mode4Ids, game.Profile, Send);
     }
 
     void OnHomemadeCompleted(Player p)
     {
-        if (!p.Homemade.TryComplete(c => CanUseHomemadeCube(c, watchCooldown: false), out var mode5Ids)) return;
+        IReadOnlyList<string> ids;
+        if (game?.Profile.IsGms2 == true)
+        {
+            var g = p.GlobalPosition;
+            var pos = new System.Numerics.Vector3(g.X, -g.Z, g.Y);
+            if (!p.Homemade.TryCompleteGms2(pos, HomemadeInteractionDistance, OwnAccountId, FieldCubeCells()?.Functions,
+                c => CanUseHomemadeCube(c, watchCooldown: true), out ids)) return;
+        }
+        else
+        {
+            if (!p.Homemade.TryComplete(c => CanUseHomemadeCube(c, watchCooldown: false), out ids)) return;
+        }
         CastingBar?.Cancel();
         if (game != null)
-            FunctionCubeHomemadeRequest.SendEnd(mode5Ids, game.Profile, Send);
+            FunctionCubeHomemadeRequest.SendEnd(ids, game.Profile, Send);
     }
 
     void OnHomemadeExited(Player p)

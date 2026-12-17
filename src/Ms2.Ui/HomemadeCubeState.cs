@@ -34,6 +34,7 @@ public sealed class HomemadeCubeActionState
     readonly List<FunctionCubes.Cube> scratch = new();
     readonly List<FunctionCubes.Cube> usable = new();
     readonly List<int> captionItems = new();
+    GameTables cachedCaptionTables;
     string cachedCaption;
 
     /// <summary>m_str18: id of the nearest usable homemade cube, "" when none.</summary>
@@ -89,15 +90,37 @@ public sealed class HomemadeCubeActionState
         return true;
     }
 
-    /// <summary>Clears cached poll state (used on field leave / disconnect).</summary>
-    public void Clear()
+    /// <summary>Clears cached poll state and turns off any active cube highlights (used when preempted by another
+    /// action, Build Mode, Fishing, Death, or field leave / disconnect).</summary>
+    public void Clear(Action<int, bool> highlight = null)
     {
+        for (int i = 0; i < usable.Count; i++)
+        {
+            var c = usable[i];
+            if (!c.Highlighted) continue;
+            c.Highlighted = false;
+            highlight?.Invoke(c.CellKey, false);
+        }
         scratch.Clear();
         usable.Clear();
         captionItems.Clear();
+        cachedCaptionTables = null;
         cachedCaption = null;
         CurrentId = "";
         Current = null;
+    }
+
+    /// <summary>
+    /// Zero-allocation tooltip caption overload taking <see cref="GameTables"/> directly (avoids allocating method-group
+    /// delegates on every 100 ms ActionTooltip refresh).
+    /// </summary>
+    public string Caption(GameTables tables)
+    {
+        if (usable.Count == 0) return "";
+        if (cachedCaption != null && ReferenceEquals(tables, cachedCaptionTables) && CaptionItemsMatch())
+            return cachedCaption;
+        cachedCaptionTables = tables;
+        return BuildCaption(tables != null ? tables.Common(CaptionPrefixId) : "", tables, null);
     }
 
     /// <summary>
@@ -108,11 +131,22 @@ public sealed class HomemadeCubeActionState
     public string Caption(Func<int, string> commonById, Func<int, string> itemName)
     {
         if (usable.Count == 0) return "";
-        bool same = cachedCaption != null && captionItems.Count == usable.Count;
-        for (int i = 0; same && i < usable.Count; i++)
-            same = captionItems[i] == usable[i].ItemId;
-        if (same) return cachedCaption;
+        if (cachedCaption != null && cachedCaptionTables == null && CaptionItemsMatch())
+            return cachedCaption;
+        cachedCaptionTables = null;
+        return BuildCaption(commonById?.Invoke(CaptionPrefixId) ?? "", null, itemName);
+    }
 
+    bool CaptionItemsMatch()
+    {
+        if (captionItems.Count != usable.Count) return false;
+        for (int i = 0; i < usable.Count; i++)
+            if (captionItems[i] != usable[i].ItemId) return false;
+        return true;
+    }
+
+    string BuildCaption(string prefix, GameTables tables, Func<int, string> itemName)
+    {
         captionItems.Clear();
         var names = new List<string>(usable.Count);
         var counts = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -120,7 +154,7 @@ public sealed class HomemadeCubeActionState
         {
             int itemId = usable[i].ItemId;
             captionItems.Add(itemId);
-            string name = itemName?.Invoke(itemId) ?? "";
+            string name = (tables != null ? tables.ItemName(itemId) : itemName?.Invoke(itemId)) ?? "";
             names.Add(name);
             counts[name] = counts.TryGetValue(name, out int n) ? n + 1 : 1;
         }
@@ -130,7 +164,7 @@ public sealed class HomemadeCubeActionState
             if (text.Length != 0) text.Append(", ");
             text.Append(ClientFormat.Format("{0} x{1}", name, counts[name]));
         }
-        return cachedCaption = ActionCaption.Of(commonById?.Invoke(CaptionPrefixId) ?? "", text.ToString());
+        return cachedCaption = ActionCaption.Of(prefix ?? "", text.ToString());
     }
 
     /// <summary>
@@ -194,6 +228,7 @@ public sealed class HomemadeState : ICastingEventListener
     public bool Active { get; private set; }
     public int Sub { get; private set; }
     public bool CastFinished { get; private set; }
+    public bool CastCancelled { get; private set; }
     public IReadOnlyList<FunctionCubes.Cube> ActiveCubes => activeCubes;
 
     /// <summary>StateHomemade::GetActionAnimation (@0x140ca4e50, statehomemade.cpp:296-305).</summary>
@@ -221,6 +256,7 @@ public sealed class HomemadeState : ICastingEventListener
         Active = true;
         Sub = sub;
         CastFinished = false;
+        CastCancelled = false;
         activeCubes.Clear();
         sendIds.Clear();
         if (sub == SubHarvest && cubes != null)
@@ -245,11 +281,14 @@ public sealed class HomemadeState : ICastingEventListener
         if (Active) CastFinished = true;
     }
 
-    public void OnCastingCancelled() { }
+    public void OnCastingCancelled()
+    {
+        if (Active) CastCancelled = true;
+    }
 
     /// <summary>
     /// StateHomemade::vfunc_3 (@0x140ca49d0, statehomemade.cpp:229-240) + SendFunctionCubeMode5 (@0x140ca54f0, :367-386):
-    /// when casting finished, fills <paramref name="mode5Ids"/> with cubes in <see cref="ActiveCubes"/> still passing
+    /// when casting finished on KMS, fills <paramref name="mode5Ids"/> with cubes in <see cref="ActiveCubes"/> still passing
     /// FUN_141229000(0) and returns true. Zero allocations.
     /// </summary>
     public bool TryComplete(Func<FunctionCubes.Cube, bool> canUseNoWatch, out IReadOnlyList<string> mode5Ids)
@@ -269,12 +308,44 @@ public sealed class HomemadeState : ICastingEventListener
         return true;
     }
 
+    /// <summary>
+    /// GMS2 StateHomemade::vfunc_3 (0x1406b8e00-0x1406b915e): at cast completion collects homemade cubes via
+    /// CollectHomemadeCubes (0x1409b0a90), filtering by <paramref name="canUseWatch"/> (0x1409a91e0, watchCooldown: true),
+    /// distance &lt;= <paramref name="interactionDistance"/> (0x1406b8fa0), and SameCubeLayer (0x1404b70f0), returning their
+    /// ids in a reused list (0 B allocated).
+    /// </summary>
+    public bool TryCompleteGms2(Vector3 playerPos, float interactionDistance, long accountId, FunctionCubes cubes,
+        Func<FunctionCubes.Cube, bool> canUseWatch, out IReadOnlyList<string> mode4Ids)
+    {
+        if (!Active || !CastFinished)
+        {
+            mode4Ids = null;
+            return false;
+        }
+        sendIds.Clear();
+        if (cubes != null)
+        {
+            cubes.CollectHomemade(scratch, accountId);
+            for (int i = 0; i < scratch.Count; i++)
+            {
+                var c = scratch[i];
+                if (canUseWatch != null && !canUseWatch(c)) continue;
+                if (Vector3.Distance(playerPos, c.Position) > interactionDistance) continue;
+                if (!FunctionCubes.SameCubeLayer(playerPos, c.Position)) continue;
+                sendIds.Add(c.Id);
+            }
+        }
+        mode4Ids = sendIds;
+        return true;
+    }
+
     /// <summary>StateHomemade::vfunc_5 (@0x140ca4930, statehomemade.cpp:204-219): resets state on exit.</summary>
     public void Exit()
     {
         Active = false;
         Sub = 0;
         CastFinished = false;
+        CastCancelled = false;
         activeCubes.Clear();
         sendIds.Clear();
     }

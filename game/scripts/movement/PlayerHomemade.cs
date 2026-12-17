@@ -33,7 +33,8 @@ public partial class Player
         StopInteractAnim();
         HeldStateEntered?.Invoke(HeldItemState.Homemade);        // StateHomemade::vfunc_4 (statehomemade.cpp:157-159)
         Enter(MoveState.Homemade);
-        PlayEmotion(HomemadeState.ActionAnimation(sub), false);
+        emotionLeft = -1;
+        PlayEmotion(HomemadeState.ActionAnimation(sub), true);
         HomemadeEntered?.Invoke(sub);
         if (Net.LiveSession.LiveCheck) GD.Print($"homemade: enter sub 0x{sub:x} anim {HomemadeState.ActionAnimation(sub)}");
         return true;
@@ -48,13 +49,15 @@ public partial class Player
     /// <summary>StateHomemade::vfunc_5 (@0x140ca4930): cancels casting bar and resets state.</summary>
     void HomemadeExit()
     {
+        emotionLeft = -1;
         HomemadeExited?.Invoke();
     }
 
     /// <summary>
     /// StateHomemade::vfunc_3 (@0x140ca49d0), vfunc_8 (@0x140ca4ad0), and EndOfSequence (@0x140ca4d50):
-    /// zero velocity; on casting finished, raises HomemadeCompleted and enters Idle; on move input, enters Walk;
-    /// when a non-0x8f sequence (0x90/0x91 finish anim) ends, enters Idle (STILL-OPEN: slot-9 auto-harvest badge -> 0x92).
+    /// zero velocity; on casting finished, raises HomemadeCompleted and enters Idle; on cast cancel, enters Idle;
+    /// on move input, enters Walk; when a non-0x8f sequence (0x90/0x91 finish anim) is absent or ends, enters Idle
+    /// (STILL-OPEN: slot-9 auto-harvest badge -> 0x92).
     /// </summary>
     void HomemadeUpdate(bool hasInput, float dt)
     {
@@ -65,12 +68,17 @@ public partial class Player
             Enter(MoveState.Idle);
             return;
         }
+        if (Homemade.CastCancelled)
+        {
+            Enter(MoveState.Idle);
+            return;
+        }
         if (hasInput)
         {
             Enter(MoveState.Walk);
             return;
         }
-        if (Homemade.Sub != HomemadeState.SubHarvest && EmotionSequenceEnded(dt))
+        if (Homemade.Sub != HomemadeState.SubHarvest && (emotionLeft < 0 || EmotionSequenceEnded(dt)))
             Enter(MoveState.Idle);
     }
 }

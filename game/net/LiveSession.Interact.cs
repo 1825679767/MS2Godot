@@ -991,7 +991,7 @@ public partial class LiveSession
         var cubes = FieldCubeCells()?.Functions;
         if (cubes == null || OwnPlayer == null || game == null) return null;
         var g = OwnPlayer.GlobalPosition;
-        var c = cubes.NearestUsable(new System.Numerics.Vector3(g.X, -g.Z, g.Y), range);
+        var c = cubes.NearestUsable(new System.Numerics.Vector3(g.X, -g.Z, g.Y), range, OwnAccountId);
         if (c != null) Send(new FunctionCubeUseRequest(c.Id));
         return c;
     }
