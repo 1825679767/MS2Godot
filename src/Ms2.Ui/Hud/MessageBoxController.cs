@@ -615,6 +615,7 @@ public sealed class MessageBoxController : UiController
         }
         bool close = closing;
         var box = data;
+        SyncCheckboxes(box, extra);
         if (box.HasCallback)
         {
             if (box.InvokeCallback(button, extra))
@@ -1186,6 +1187,18 @@ public sealed class MessageBoxController : UiController
         if (box?.MovieBox == null || Avm2.Rt.IsNullish(box.MovieBox)) return false;
         var check = Host.Get(box.MovieBox, n == 0 ? "m_checkbox0" : "m_checkbox1");
         return !Avm2.Rt.IsNullish(check) && Avm2.Rt.ToBoolean(Host.Get(check, "selected"));
+    }
+
+    /// <summary>Syncs the live movie's <c>m_checkbox0</c> / <c>m_checkbox1</c> selection into <see cref="MessageBoxData"/>
+    /// before a click callback runs so readers of <see cref="MessageBoxData.Check0Selected"/> and
+    /// <see cref="MessageBoxData.Check1Selected"/> see the user's choice rather than the initial open value.</summary>
+    void SyncCheckboxes(MessageBoxData box, object movieBox)
+    {
+        if (box == null || !HasRoot || movieBox == null || Avm2.Rt.IsNullish(movieBox)) return;
+        var c0 = Host.Get(movieBox, "m_checkbox0");
+        if (!Avm2.Rt.IsNullish(c0)) box.Check0Selected = Avm2.Rt.ToBoolean(Host.Get(c0, "selected"));
+        var c1 = Host.Get(movieBox, "m_checkbox1");
+        if (!Avm2.Rt.IsNullish(c1)) box.Check1Selected = Avm2.Rt.ToBoolean(Host.Get(c1, "selected"));
     }
 
     /// <summary>

@@ -86,6 +86,10 @@ public sealed class UgcCubePaletteDialogController : UiController
     /// <summary>MyPC::SendCraftModeOff: the request to leave the build mode.</summary>
     public Action CraftModeOff;
     public Action<MessageBoxData> ShowBox = MessageBoxQueue.Show;
+    /// <summary>CMsgBoxData::IsCheckbox0Checked @0x141a04aa0 (uimessageboxdata.cpp:289): reads the live movie's checkbox state
+    /// when the message box layer is loaded, falling back to <see cref="MessageBoxData.Check0Selected"/> without one.</summary>
+    public Func<MessageBoxData, int, bool> CheckboxChecked = (b, n) =>
+        MessageBoxQueue.Layer != null ? MessageBoxQueue.Layer.CheckboxChecked(b, n) : n == 0 ? b.Check0Selected : b.Check1Selected;
     public Func<int, string> Common;
     public Func<bool> AdventureLevel = () => false;
 
@@ -846,9 +850,9 @@ public sealed class UgcCubePaletteDialogController : UiController
         box.SetCheckbox0(CommonText(0x29f), false);
         box.Callback = (btn, b) =>
         {
-            // FUN_140eec410 (:1303-1316): yes with the check keeps the time, then the cube is placed
+            // FUN_140eec410 (@0x140eec410, uiugccubepalettedialog.cpp:1303-1316): yes with IsCheckbox0Checked keeps the time, then places the cube
             if (btn != 0) return true;
-            if (b.Check0Selected) SaveDontAskCubeBuy?.Invoke(ServerTime?.Invoke() ?? 0);
+            if (CheckboxChecked(b, 0)) SaveDontAskCubeBuy?.Invoke(ServerTime?.Invoke() ?? 0);
             Install();
             return true;
         };

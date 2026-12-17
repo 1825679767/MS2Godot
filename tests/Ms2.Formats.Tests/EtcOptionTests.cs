@@ -94,4 +94,27 @@ public class EtcOptionTests
             "written right after the rank duel observe flag (SaveGameOptionEtc :3290-3291)");
         Assert.That(Loaded(d.ToString()).LastCheckDontAskCubeBuy, Is.EqualTo(1765000123L));
     }
+
+    [Test]
+    public void OpenBoxAndCurrencyOverflowDontAskTimesReadLikeAtoi64AndRoundTrip()
+    {
+        // LoadGameOptionEtc (gameoptionstruct.cpp:3273-3274) reads both with ReadGameOptionInt64, matching lastCheckDontAskCubeBuy.
+        Assert.That(Loaded("<ms2/>").LastCheckDontAskOpenBoxMessage, Is.EqualTo(0L));
+        Assert.That(Loaded("<ms2/>").LastCheckDontAskCurrencyOverflow, Is.EqualTo(0L));
+        Assert.That(Loaded("<ms2><etc lastCheckDontAskOpenBoxMessage=\" -5x\" lastCheckDontAskCurrencyOverflow=\" -9y\"/></ms2>") is var neg
+            && (neg.LastCheckDontAskOpenBoxMessage, neg.LastCheckDontAskCurrencyOverflow) == (-5L, -9L), Is.True);
+        Assert.That(Loaded("<ms2><etc lastCheckDontAskOpenBoxMessage=\"99999999999999999999\" lastCheckDontAskCurrencyOverflow=\"99999999999999999999\"/></ms2>") is var sat
+            && (sat.LastCheckDontAskOpenBoxMessage, sat.LastCheckDontAskCurrencyOverflow) == (long.MaxValue, long.MaxValue), Is.True,
+            "ReadGameOptionInt64 saturates overflow to long.MaxValue");
+        var d = XDocument.Parse("<ms2/>");
+        new GameOption.Etc
+        {
+            LastCheckDontAskCubeBuy = 1765000100L,
+            LastCheckDontAskOpenBoxMessage = 1765000200L,
+            LastCheckDontAskCurrencyOverflow = 1765000300L,
+        }.Save(d);
+        var back = Loaded(d.ToString());
+        Assert.That((back.LastCheckDontAskCubeBuy, back.LastCheckDontAskOpenBoxMessage, back.LastCheckDontAskCurrencyOverflow),
+            Is.EqualTo((1765000100L, 1765000200L, 1765000300L)));
+    }
 }
