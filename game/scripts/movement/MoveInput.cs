@@ -154,7 +154,8 @@ public static class MoveInput
     {
         var pad = PadPoll.Poll();
         if (!pad.Present) return false;
-        bool kept = pad.StickKeptSign();
+        bool round = !Settings.OriginalStickDeadzone;   // the round dead zone (PadInput.SetLeftStickRound), not in the original
+        bool kept = pad.StickKept(round);
         bool keyJump = ActionDown(JumpAction);
         if (pad.CursorMode)
         {
@@ -162,9 +163,9 @@ public static class MoveInput
             s.Jump = keyJump || PadJump(pad);
             return true;
         }
-        if (!pad.LeftStickMoveDir(out float x, out float y)) return false;
+        if (!pad.LeftStickMoveDir(round, out float x, out float y)) return false;
         s.Move = kept ? new Vector2(x, y) : Vector2.Zero;
-        int pct = Mathf.Max(Mathf.Abs(pad.LeftStickXPercent), Mathf.Abs(pad.LeftStickYPercent));
+        int pct = pad.LeftStickPercent(round);
         s.Walk = (StickWalks && pct <= GameOptions.GamePad.LStick) || ActionDown(KeyTable.WalkAction);
         s.Jump = keyJump || PadJump(pad);
         return true;

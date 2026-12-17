@@ -44,6 +44,7 @@ public sealed class PadInput
 
     uint buttons, lastButtons;                       // bit (key - 0x92)
     int lh, lv, rh, rv, lastLh, lastLv, lastRh, lastRv;
+    int mh, mv, lastMh, lastMv;                      // the left stick's round dead zone values (SetLeftStickRound), the move's
     float flipX, flipY;                              // FUN_140d8c550's DAT_143ac30a8 / DAT_143ac30ac
     bool leftDown, rightDown;                        // m_nLeftDown / m_nRightDown
     bool releaseLeft, releaseRight;                  // a held click a Clear let go, its up not given yet
@@ -74,11 +75,27 @@ public sealed class PadInput
     /// With <paramref name="present"/> false (the pad pulled) the state is cleared as <see cref="Clear"/> does, the cursor mode kept.</summary>
     public void Update(bool present, uint pressedButtons, int leftH, int leftV, int rightH, int rightV)
     {
-        lastButtons = buttons; lastLh = lh; lastLv = lv; lastRh = rh; lastRv = rv;
+        lastButtons = buttons; lastLh = lh; lastLv = lv; lastRh = rh; lastRv = rv; lastMh = mh; lastMv = mv;
         if (!present) { Clear(keepCursorMode: true); return; }
         Present = true;
         buttons = pressedButtons;
         lh = leftH; lv = leftV; rh = rightH; rv = rightV;
+        mh = leftH; mv = leftV;   // until SetLeftStickRound gives the round values, the move's values are the axis values
+    }
+
+    /// <summary>
+    /// The left stick's move values with a round dead zone (not in the original; the movement option "original stick dead zone"
+    /// off): the Godot stick (-1..1) reads 0 only while its distance from the centre is inside <see cref="DeadZone"/>, so the
+    /// direction turns smoothly through the axes. The per-axis dead zone (<see cref="AxisValue"/>) zeroes the smaller axis below
+    /// <see cref="DeadZone"/>, which snaps every direction within about 11.5 degrees of an axis onto it. Call after
+    /// <see cref="Update"/> in the same frame; the axis values (stick keys, cursor, scroll, the sign flip test) stay per axis.
+    /// </summary>
+    public void SetLeftStickRound(float h, float v)
+    {
+        if (!Present) return;
+        if (!(h * h + v * v >= DeadZone * DeadZone)) { mh = mv = 0; return; }
+        mh = Math.Clamp((int)MathF.Round(h * 127f), -127, 127);
+        mv = Math.Clamp((int)MathF.Round(v * 127f), -127, 127);
     }
 
     /// <summary>Merges button bits latched before the first poll frame into the current frame's button mask so a press
@@ -101,6 +118,7 @@ public sealed class PadInput
         Present = false;
         buttons = lastButtons = 0;
         lh = lv = rh = rv = lastLh = lastLv = lastRh = lastRv = 0;
+        mh = mv = lastMh = lastMv = 0;
         flipX = flipY = 0;
         LetGoClicks();
         if (!keepCursorMode) CursorMode = false;
@@ -315,6 +333,30 @@ public sealed class PadInput
     public int LeftStickXPercent => Present ? (int)(lh / 127f * 100f) : 0;
     public int LeftStickYPercent => Present ? (int)(lv / 127f * 100f) : 0;
 
+    /// <summary>The walk test's stick percent (StateWalk with feature 0xd6: max(|x%|, |y%|)): of the axis values, or with
+    /// <paramref name="round"/> of the round dead zone values (<see cref="SetLeftStickRound"/>). The values are not rescaled,
+    /// so the walk and run threshold is at the same stick deflection in both.</summary>
+    public int LeftStickPercent(bool round)
+    {
+        if (!Present) return 0;
+        int h = round ? mh : lh, v = round ? mv : lv;
+        return Math.Max(Math.Abs((int)(h / 127f * 100f)), Math.Abs((int)(v / 127f * 100f)));
+    }
+
+    /// <summary>
+    /// Whether this frame's move keeps its direction: with <paramref name="round"/> false the original's test
+    /// (<see cref="StickKeptSign"/>: dropped in a frame an axis changed sign); with it true the move is dropped only when the
+    /// round dead zone direction turned back by more than a right angle since the last frame (a flick across, which the
+    /// original drops too), not when it crosses an axis while turning, which the round values do without passing 0.
+    /// <see cref="StickKeptSign"/> runs in both, so its state stays current when the option changes.
+    /// </summary>
+    public bool StickKept(bool round)
+    {
+        bool kept = StickKeptSign();
+        if (!round) return kept;
+        return Present && (long)lastMh * mh + (long)lastMv * mv >= 0;
+    }
+
     /// <summary>
     /// FUN_140d8c550 (@0x140d8c550, :831-850), with feature 0xb5: false when the left stick's H or V value changed sign since the
     /// last call (the move direction is dropped for that frame), true otherwise; the call keeps the values for the next one.
@@ -332,13 +374,18 @@ public sealed class PadInput
     /// vector, here in the movement's axes (x right, y forward: the client's x = -H with x+ left, y = -V with y+ up). False with
     /// the stick centred.
     /// </summary>
-    public bool LeftStickMoveDir(out float x, out float y)
+    public bool LeftStickMoveDir(out float x, out float y) => LeftStickMoveDir(false, out x, out y);
+
+    /// <summary><see cref="LeftStickMoveDir(out float, out float)"/> of the axis values, or with <paramref name="round"/> of
+    /// the round dead zone values (<see cref="SetLeftStickRound"/>).</summary>
+    public bool LeftStickMoveDir(bool round, out float x, out float y)
     {
         x = y = 0;
-        if (!Present || (lh == 0 && lv == 0)) return false;
-        float len = MathF.Sqrt((float)lh * lh + (float)lv * lv);
-        x = lh / len;
-        y = -lv / len;
+        int h = round ? mh : lh, v = round ? mv : lv;
+        if (!Present || (h == 0 && v == 0)) return false;
+        float len = MathF.Sqrt((float)h * h + (float)v * v);
+        x = h / len;
+        y = -v / len;
         return true;
     }
 

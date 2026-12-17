@@ -878,6 +878,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 "Left+right or up+down: newest key moves. Applies at once."),
             B(MovementOptions.CrispDiagonalReleaseKey, "m_crispDiagonalRelease", "Crisp diagonal release",
                 "Drops the 50 ms diagonal hold on key release. Applies at once."),
+            B(MovementOptions.OriginalStickDeadzoneKey, "m_originalStickDeadzone", "Per-axis stick dead zone",
+                "Old square stick dead zone: snaps near axes. Applies at once."),
         }),
         (OwnOptionTab.Interface, "Screenshots", new[]
         {

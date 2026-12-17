@@ -1967,10 +1967,21 @@ public static class Settings
     }
     static bool? crispDiagonalRelease;
 
+    /// <summary>The left stick's move dead zone: false (default) is the round one (PadInput.SetLeftStickRound); true, the
+    /// per-axis one with the move dropped a frame when an axis changes sign. [movement] original_stick_deadzone in local.cfg or
+    /// user://settings.cfg.</summary>
+    public static bool OriginalStickDeadzone
+    {
+        get => originalStickDeadzone ??= CfgBool("movement", Ms2.Formats.Options.MovementOptions.OriginalStickDeadzoneKey, false);
+        set => originalStickDeadzone = value;
+    }
+    static bool? originalStickDeadzone;
+
     /// <summary>Whether <paramref name="key"/> is a [movement] option on the Experimental page.</summary>
     public static bool IsMovementOption(string key) =>
         key is Ms2.Formats.Options.MovementOptions.OppositeKeysLastWinsKey
-            or Ms2.Formats.Options.MovementOptions.CrispDiagonalReleaseKey;
+            or Ms2.Formats.Options.MovementOptions.CrispDiagonalReleaseKey
+            or Ms2.Formats.Options.MovementOptions.OriginalStickDeadzoneKey;
 
     /// <summary>Where a [movement] option comes from: LocalCfg when res://local.cfg sets it, else Player.</summary>
     public static Source SourceOfMovementOption(string key)
@@ -1985,5 +1996,6 @@ public static class Settings
     {
         oppositeKeysLastWins = null;
         crispDiagonalRelease = null;
+        originalStickDeadzone = null;
     }
 }
