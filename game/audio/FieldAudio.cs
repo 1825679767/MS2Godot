@@ -304,8 +304,8 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
     {
         Instance = this;
         ui = UiAudio.Ensure(this);   // the flow's or the HUD's; this node's own only without either
-        var dir = System.IO.Path.Combine(dataDir, "Sound");
-        if (!System.IO.File.Exists(System.IO.Path.Combine(dir, "MS2Sound.fev")))
+        var dir = PackSet.ResolveDirectory(dataDir, "Sound");
+        if (dir == null || PackSet.ResolveFile(dir, "MS2Sound.fev") == null)
         {
             GD.PushWarning("audio: no Sound/MS2Sound.fev under " + dataDir);
             return false;

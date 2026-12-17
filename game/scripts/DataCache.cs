@@ -45,7 +45,7 @@ public static class DataCache
     }
 
     /// <summary>The client archives the tables are read from.</summary>
-    static IEnumerable<string> Inputs(string dataDir) => new[] { "Xml.m2d", "Xml.m2h" }.Select(f => System.IO.Path.Combine(dataDir, f));
+    static IEnumerable<string> Inputs(string dataDir) => new[] { "Xml.m2d", "Xml.m2h" }.Select(f => PackSet.ResolveFile(dataDir, f) ?? System.IO.Path.Combine(dataDir, f));
 
     /// <summary>The store of a data folder, or null when its archives can't be hashed (the tables are then parsed).</summary>
     public static CacheStore Store(string dataDir)

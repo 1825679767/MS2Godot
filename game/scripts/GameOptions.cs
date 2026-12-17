@@ -104,7 +104,7 @@ public static class GameOptions
     }
 
     /// <summary>CFeatureManager::IsRegionCN: the data's locale is CN.</summary>
-    public static bool RegionCn() => Settings.DataDir is { } data && System.IO.File.Exists(System.IO.Path.Combine(data, "Xml.m2d"))
+    public static bool RegionCn() => Settings.DataDir is { } data && PackSet.ResolveFile(data, "Xml.m2d") != null
         && string.Equals(Ms2.Ui.LobbyFeatures.LocaleOf(PackSet.Shared(data)), "CN", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>CFeatureManager::IsFeatureEnabled(id) on the data's feature list.</summary>
@@ -194,7 +194,7 @@ public static class GameOptions
     {
         try
         {
-            if (Settings.DataDir is not { } data || !System.IO.File.Exists(System.IO.Path.Combine(data, "Xml.m2d"))) return null;
+            if (Settings.DataDir is not { } data || PackSet.ResolveFile(data, "Xml.m2d") == null) return null;
             var packs = PackSet.Shared(data);     // the session's archives, open once (not an index read per call)
             return packs.Exists("Xml", entry) ? Parse(packs.Read("Xml", entry)) : null;
         }
@@ -312,7 +312,7 @@ public static class GameOptions
         PackSet packs = null;
         try
         {
-            if (Settings.DataDir is { } data && System.IO.File.Exists(System.IO.Path.Combine(data, "Xml.m2d"))) packs = PackSet.Shared(data);
+            if (Settings.DataDir is { } data && PackSet.ResolveFile(data, "Xml.m2d") != null) packs = PackSet.Shared(data);
         }
         catch (Exception ex) { GD.PushWarning("options: " + ex.Message); }
         int regionIndex = packs == null ? 0 : Ms2.Ui.LobbyFeatures.RegionOf(packs);

@@ -52,9 +52,46 @@ public sealed class PackSet : IDisposable
 
     public PackSet(string dataDir)
     {
-        if (!Directory.Exists(Path.Combine(dataDir, "Resource")))
+        if (ResolveDirectory(dataDir, "Resource") == null)
             throw new DirectoryNotFoundException($"not a client Data folder (no Resource/ in it): {dataDir}");
         DataDir = dataDir;
+    }
+
+    /// <summary>
+    /// Resolves a relative file path under <paramref name="root"/>, trying the exact path first and falling back to a
+    /// case-insensitive segment walk on case-sensitive file systems (the Windows client's CFileSystem / CPackFile::Open
+    /// @0x1406af680 opens archives and folders case-insensitively). Returns the resolved path, or null when absent.
+    /// </summary>
+    public static string ResolveFile(string root, string relativePath) => ResolvePath(root, relativePath, directory: false);
+
+    /// <summary>Same as <see cref="ResolveFile"/> for a directory.</summary>
+    public static string ResolveDirectory(string root, string relativePath) => ResolvePath(root, relativePath, directory: true);
+
+    static string ResolvePath(string root, string relativePath, bool directory)
+    {
+        if (string.IsNullOrEmpty(root) || string.IsNullOrEmpty(relativePath)) return null;
+        var normalized = relativePath.Replace('\\', '/');
+        var direct = Path.Combine(root, normalized);
+        if (directory ? Directory.Exists(direct) : File.Exists(direct)) return direct;
+        if (OperatingSystem.IsWindows() || !Directory.Exists(root)) return null;
+        var cur = root;
+        var parts = normalized.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        for (int i = 0; i < parts.Length; i++)
+        {
+            bool last = i == parts.Length - 1;
+            string hit = null;
+            try
+            {
+                var entries = (last && !directory) ? Directory.EnumerateFiles(cur) : Directory.EnumerateDirectories(cur);
+                foreach (var e in entries)
+                    if (string.Equals(Path.GetFileName(e), parts[i], StringComparison.OrdinalIgnoreCase)) { hit = e; break; }
+            }
+            catch (IOException) { return null; }
+            catch (UnauthorizedAccessException) { return null; }
+            if (hit == null) return null;
+            cur = hit;
+        }
+        return cur;
     }
 
     /// <param name="archive">archive path relative to the Data folder without extension, e.g. "Resource/Model/Character"</param>
@@ -71,8 +108,8 @@ public sealed class PackSet : IDisposable
         lock (mine)
         {
             lock (gate) if (open.TryGetValue(archive, out var done)) return done;
-            var path = Path.Combine(DataDir, archive.Replace('\\', '/') + ".m2d");
-            if (!File.Exists(path)) throw new FileNotFoundException("archive not found", path);
+            var rel = archive.Replace('\\', '/') + ".m2d";
+            var path = ResolveFile(DataDir, rel) ?? throw new FileNotFoundException("archive not found", Path.Combine(DataDir, rel));
             var entries = PackIndex.Load(this, archive, path);
             var a = new Archive
             {

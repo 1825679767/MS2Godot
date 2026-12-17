@@ -224,4 +224,50 @@ public class StringKeysTests
                 l + ": the other files add rows (" + files + " files)");
         }
     }
+
+    /// <summary>
+    /// Whole-list case-sensitivity sweep across all UI movies (and option movies specifically) and string tables: counts
+    /// keys that resolve on a case-insensitive pass but not on the case-sensitive one, on both KMS and GMS2 data.
+    /// The client's FontTranslator::Mappings (fontconfigparser.h:129, fontconfig.cpp:315-324) and NiGFxLocalizeManager::m_strings
+    /// (nigfxlocalizemanager.h:54) are case-sensitive, and the data holds 0 case-only mismatches.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void NoMovieOrStringTableKeyMismatchesOnlyByCase()
+    {
+        using var packs = Packs();
+        string locale = LobbyFeatures.LocaleOf(packs);
+        var movies = packs.List("Resource/Gfx").Where(e => e.EndsWith(".gfx", StringComparison.OrdinalIgnoreCase)).OrderBy(x => x).ToList();
+        var allTokens = new HashSet<string>(StringComparer.Ordinal);
+        var optionTokens = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var e in movies)
+        {
+            SwfMovie m;
+            try { m = SwfMovie.Parse(packs.Read("Resource/Gfx", e)); } catch { continue; }
+            bool isOption = e.Contains("option", StringComparison.OrdinalIgnoreCase);
+            foreach (var (tok, _) in Tokens(m))
+            {
+                allTokens.Add(tok);
+                if (isOption) optionTokens.Add(tok);
+            }
+        }
+        var langs = Languages(packs);
+        var caseOnlyHits = new List<string>();
+        foreach (var l in langs)
+        {
+            var flash = GameStrings.FlashTable(packs, l, locale);
+            var flashCi = new HashSet<string>(flash.Keys, StringComparer.OrdinalIgnoreCase);
+            int allCiOnly = 0, optCiOnly = 0;
+            foreach (var tok in allTokens)
+                if (!flash.ContainsKey(tok) && flashCi.Contains(tok))
+                {
+                    allCiOnly++;
+                    caseOnlyHits.Add($"{l} flash {tok}");
+                }
+            foreach (var tok in optionTokens)
+                if (!flash.ContainsKey(tok) && flashCi.Contains(tok)) optCiOnly++;
+            TestContext.Out.WriteLine($"{DataSets.Name} lang={l}: movies={movies.Count} tokens={allTokens.Count} optionTokens={optionTokens.Count} flash={flash.Count} allCiOnly={allCiOnly} optCiOnly={optCiOnly}");
+        }
+        Assert.That(caseOnlyHits, Is.Empty, $"{DataSets.Name}: keys resolving only case-insensitively");
+    }
 }

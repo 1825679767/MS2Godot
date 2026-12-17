@@ -166,10 +166,19 @@ public sealed class SoundLibrary
     static readonly Dictionary<string, FevProject> fevsByDir = new(StringComparer.Ordinal);
     static readonly Dictionary<(string Dir, int Voice), SoundLibrary> shared = new();
 
+    static string ResolveFev(string soundDir)
+    {
+        var direct = Path.Combine(soundDir, "MS2Sound.fev");
+        if (File.Exists(direct) || OperatingSystem.IsWindows() || !Directory.Exists(soundDir)) return direct;
+        foreach (var f in Directory.EnumerateFiles(soundDir))
+            if (string.Equals(Path.GetFileName(f), "MS2Sound.fev", StringComparison.OrdinalIgnoreCase)) return f;
+        return direct;
+    }
+
     static FevProject LoadSharedFev(string soundDir)
     {
         lock (shared)
-            return fevsByDir.TryGetValue(soundDir, out var f) ? f : fevsByDir[soundDir] = FevProject.Load(Path.Combine(soundDir, "MS2Sound.fev"));
+            return fevsByDir.TryGetValue(soundDir, out var f) ? f : fevsByDir[soundDir] = FevProject.Load(ResolveFev(soundDir));
     }
 
     /// <summary>
@@ -199,7 +208,8 @@ public sealed class SoundLibrary
     {
         var known = System.Threading.Volatile.Read(ref files);
         if (known != null) return known;
-        var made = Directory.GetFiles(dir, "*.fsb").ToDictionary(f => Path.GetFileName(f), f => f, StringComparer.OrdinalIgnoreCase);   // the data is Windows-cased
+        var made = Directory.GetFiles(dir, "*.fsb", new EnumerationOptions { MatchCasing = MatchCasing.CaseInsensitive })
+            .ToDictionary(f => Path.GetFileName(f), f => f, StringComparer.OrdinalIgnoreCase);   // the data is Windows-cased
         return System.Threading.Interlocked.CompareExchange(ref files, made, null) ?? made;
     }
 

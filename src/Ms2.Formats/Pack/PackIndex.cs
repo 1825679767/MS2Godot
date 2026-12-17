@@ -135,9 +135,31 @@ public static class PackIndex
         return BinaryPrimitives.ReadUInt64LittleEndian(head[(4 + list)..]) != 0;
     }
 
+    /// <summary>The sibling file sharing <paramref name="path"/>'s base name with <paramref name="extension"/>, matched
+    /// case-insensitively on case-sensitive file systems; null when absent.</summary>
+    internal static string CompanionPath(string path, string extension)
+    {
+        if (string.IsNullOrEmpty(path)) return null;
+        var direct = Path.ChangeExtension(path, extension);
+        if (File.Exists(direct)) return direct;
+        if (OperatingSystem.IsWindows()) return null;
+        var dir = Path.GetDirectoryName(direct);
+        var name = Path.GetFileName(direct);
+        if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return null;
+        try
+        {
+            foreach (var e in Directory.EnumerateFiles(dir))
+                if (string.Equals(Path.GetFileName(e), name, StringComparison.OrdinalIgnoreCase)) return e;
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        return null;
+    }
+
     static Entry[] Parse(string m2d)
     {
-        if (!Opens(Path.ChangeExtension(m2d, ".m2h"))) return Array.Empty<Entry>();
+        var m2h = CompanionPath(m2d, ".m2h");
+        if (m2h == null || !Opens(m2h)) return Array.Empty<Entry>();
         using var r = new M2dReader(m2d);
         return FromReader(r);
     }
@@ -150,8 +172,8 @@ public static class PackIndex
         CultureInfo.CurrentCulture = new CultureInfo("en-US");
         var store = CacheStore.Of?.Invoke(packs);
         string m2hHash = null;
-        if (store != null && CacheStore.HashOf != null)
-            try { m2hHash = CacheStore.HashOf(Path.ChangeExtension(m2d, ".m2h")); }
+        if (store != null && CacheStore.HashOf != null && CompanionPath(m2d, ".m2h") is { } m2h)
+            try { m2hHash = CacheStore.HashOf(m2h); }
             catch (IOException) { }
         if (m2hHash == null) return Parse(m2d);
         var t = store.Get(Piece(archive), m2hHash, Build, () => Parse(m2d), Write, Read, Diff, out var outcome, onlyConfig: true);
@@ -162,7 +184,8 @@ public static class PackIndex
     /// <summary>Writes the index file of the archive when it is not there (the setup step); true when it was built.</summary>
     public static bool BuildCache(string archive, string m2d, CacheStore store)
     {
-        var m2hHash = CacheStore.HashOf?.Invoke(Path.ChangeExtension(m2d, ".m2h"));
+        var m2h = CompanionPath(m2d, ".m2h");
+        var m2hHash = m2h == null ? null : CacheStore.HashOf?.Invoke(m2h);
         if (m2hHash == null) return false;
         return store.Ensure(Piece(archive), m2hHash, Build, () => Parse(m2d), Write, onlyConfig: true);
     }
@@ -172,7 +195,7 @@ public static class PackIndex
     /// its archives by their own path, "Xml", "Resource/Exported"; no KMS data has a "!" folder); it is not a rule of the client.</summary>
     public static IEnumerable<string> Archives(string dataDir) =>
         Directory.EnumerateFiles(dataDir, "*.m2h", new EnumerationOptions { RecurseSubdirectories = true, MatchCasing = MatchCasing.CaseInsensitive })
-            .Where(h => File.Exists(Path.ChangeExtension(h, ".m2d")))
+            .Where(h => CompanionPath(h, ".m2d") != null)
             .Select(h => Path.GetRelativePath(dataDir, Path.ChangeExtension(h, null)).Replace('\\', '/'))
             .Where(n => !n.Split('/').Any(part => part.StartsWith('!')))
             .OrderBy(n => n, StringComparer.Ordinal);
