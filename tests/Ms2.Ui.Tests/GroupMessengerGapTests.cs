@@ -72,25 +72,29 @@ public class GroupMessengerGapTests
             var host = OpenMovie(w, packs, model);
             Assert.That(host.Entity, Is.Not.Null);
 
-            // 1. Settings file save + load + delete (including alpha, minimize, name, userlist round-trip)
+            // 1. Settings file save + load + delete on the loaded controller (including alpha, minimize, name, userlist round-trip)
             string xmlPath = Path.Combine(tempDir, "GroupMessenger0.xml");
             File.WriteAllText(xmlPath, """<GroupMessenger offsetX="12" offsetY="34" alignType="1" scrollPosition="5" width="320" height="420" name="RaidChat" alpha="65" userlist="1" minimize="1" />""");
-            var wSeed = new GroupMessengerController(browser, 501, 0, deleteSave: false);
-            wSeed.LoadTransform();
-            Assert.That((wSeed.Name, wSeed.Alpha, wSeed.UserListShown, wSeed.Minimized), Is.EqualTo(("RaidChat", 65, true, true)));
-            wSeed.SaveTransform();
+            w.LoadTransform();
+            Assert.That((w.Name, w.Alpha, w.UserListShown, w.Minimized), Is.EqualTo(("RaidChat", 65, true, true)));
+
+            // Delete the seed file before SaveTransform so the test proves SaveTransform itself writes the XML from the loaded host
+            File.Delete(xmlPath);
+            Assert.That(File.Exists(xmlPath), Is.False);
+            w.SaveTransform();
             Assert.That(File.Exists(xmlPath), Is.True, "SaveTransform must write GroupMessenger0.xml");
 
             var w2 = new GroupMessengerController(browser, 501, 0, deleteSave: false);
             w2.LoadTransform();
             Assert.That((w2.Name, w2.Alpha, w2.UserListShown, w2.Minimized), Is.EqualTo(("RaidChat", 65, true, true)),
-                "LoadTransform must round-trip name, alpha, userlist, and minimize from GroupMessenger0.xml");
+                "LoadTransform must round-trip name, alpha, userlist, and minimize written by SaveTransform");
 
             w2.DeleteSave(true);
             Assert.That(File.Exists(xmlPath), Is.False, "DeleteSave must remove GroupMessenger0.xml");
             Assert.That(w2.Saves, Is.False);
 
-            // 2. Member list iconPath uses ProfileImagePath
+            // 2. Member list iconPath uses ProfileImagePath (restore from minimized first)
+            w.SetMinimized(false);
             w.OnCallback("OnShowUserList", Array.Empty<object>());
             w.OnCallback("OnBuildScrollingList", Array.Empty<object>());
             var userList = host.Child("m_userList") as Ms2.Avm2.AsObject;
