@@ -1328,7 +1328,7 @@ public partial class HudScene : Node, IUiStageHost
         model.Player.Mesos = data.Mesos;
         SeedWallet(model.Player);
         upperHudSide = new Ms2.Ui.Hud.UpperHudController { MouseMode = GameOptions.MouseControl.Value, GamePadMode = GameOptions.GamePad.Use,
-            BuildCommit = GatePath != null ? "" : ShortBuildCommit() };
+            Language = ClientLanguageIndex, BuildCommit = GatePath != null ? "" : ShortBuildCommit() };
         upperHudSide.GamePadClick += use => GameOptions.SetGamepadEnabled(GameOptions.GamePad, use, use);
         GameOptions.GamepadEnabledChanged -= OnGamepadEnabled;
         GameOptions.GamepadEnabledChanged += OnGamepadEnabled;
@@ -1774,11 +1774,13 @@ public partial class HudScene : Node, IUiStageHost
                 Ugc().OnBlueprintCreated(bp.Ok, bp.ItemUid, bp.BlueprintUid);
             Action<Ms2.Net.Packets.UgcMessage> onUgcBanner = m => Ugc().ApplyBannerPacket(m);
             Action<int, int> onOpenBanner = (bannerId, fieldId) => OpenUgcBanner(bannerId, fieldId);
+            Action<long, long> onVersionTime = (serverTime, bonus) => upperHudSide?.SetVersionText(serverTime, bonus);
             live.UgcUploadAnswer += onUgcAnswer;
             live.BlueprintUploadCreated += onBlueprintCreated;
             live.UgcBannerMessage += onUgcBanner;
             live.OpenUgcBannerRequested += onOpenBanner;
-            unwatchGemErrors = () => { live.GemEquipError -= onGemError; live.CharNameChecked -= onCharName; live.MagicCasterRemoved -= onCasterRemoved; live.UgcUploadAnswer -= onUgcAnswer; live.BlueprintUploadCreated -= onBlueprintCreated; live.UgcBannerMessage -= onUgcBanner; live.OpenUgcBannerRequested -= onOpenBanner; };
+            live.VersionTimeReceived += onVersionTime;
+            unwatchGemErrors = () => { live.GemEquipError -= onGemError; live.CharNameChecked -= onCharName; live.MagicCasterRemoved -= onCasterRemoved; live.UgcUploadAnswer -= onUgcAnswer; live.BlueprintUploadCreated -= onBlueprintCreated; live.UgcBannerMessage -= onUgcBanner; live.OpenUgcBannerRequested -= onOpenBanner; live.VersionTimeReceived -= onVersionTime; };
             Notices = NewNotices(live);
             Action<Ms2.Net.Packets.NoticeMessage> onNotice = Notices.OnNotice;
             live.Notice += onNotice;

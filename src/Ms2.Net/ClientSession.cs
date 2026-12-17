@@ -72,10 +72,12 @@ public sealed class ClientSession {
 
     /// <summary>
     /// The version time a command 4 time sync carried (UIUpperHudDialog::SetVersionText, networkservice.cpp:783). 0 until one arrives.
-    /// STILL-OPEN: the version text itself is not drawn.
     /// </summary>
     public long VersionTime => Interlocked.Read(ref versionTime);
     long versionTime;
+
+    /// <summary>Raised on a command 4 time sync with (ServerTime, bonus) for UIUpperHudDialog::SetVersionText (networkservice.cpp:783-787).</summary>
+    public event Action<long, long> VersionTimeReceived;
 
     /// <summary>
     /// CNetworkService::m_latency: the time sync round trips. Its average is the m_i74 that SetServerTickBase keeps
@@ -119,9 +121,12 @@ public sealed class ClientSession {
             case 3:
                 Interlocked.Exchange(ref setTime, r.ReadLong());
                 return false;
-            case 4:
-                Interlocked.Exchange(ref versionTime, r.ReadLong());
+            case 4: {
+                long bonus = r.ReadLong();
+                Interlocked.Exchange(ref versionTime, bonus);
+                VersionTimeReceived?.Invoke(ServerTime, bonus);
                 return false;
+            }
             default:
                 return false;
         }

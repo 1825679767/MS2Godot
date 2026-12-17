@@ -81,6 +81,22 @@ public class TimeSyncTests {
     }
 
     [Test]
+    public void Cmd4NotifiesVersionTimeWithServerTimeAndBonus() {
+        long now = 1_700_000_000;
+        var s = new ClientSession(new MapleChannel(new MemoryStream())) { UnixClock = () => now };
+        long gotServer = 0, gotBonus = 0;
+        int calls = 0;
+        s.VersionTimeReceived += (srv, bonus) => { calls++; gotServer = srv; gotBonus = bonus; };
+        var w = new ByteWriter();
+        w.WriteByte(4); w.WriteLong(3600);
+        Assert.That(s.ApplyTimeSync(new ByteReader(w.Buffer.AsSpan(0, w.Length).ToArray())), Is.False);
+        Assert.That(s.VersionTime, Is.EqualTo(3600L));
+        Assert.That(calls, Is.EqualTo(1));
+        Assert.That(gotServer, Is.EqualTo(now));
+        Assert.That(gotBonus, Is.EqualTo(3600L));
+    }
+
+    [Test]
     public void ProfileDecidesTheInboundName() {
         var ch = new MapleChannel(new MemoryStream());
         Assert.That(Handshake.ClientVersion(ch.Profile), Is.EqualTo(2525u));

@@ -22,6 +22,9 @@ public partial class LiveSession
 {
     WorldIdleTimer idleTimer;
 
+    /// <summary>CNetworkService::OnTimeSyncResponse case 4 (networkservice.cpp:783-787): (serverTime, bonus) for UIUpperHudDialog::SetVersionText.</summary>
+    public event Action<long, long> VersionTimeReceived;
+
     /// <summary>WorldService's idle timer (m_a70/m_a74/m_a78): the clock is GetTickCountMs2, the send is SendSyncWorld.</summary>
     internal WorldIdleTimer IdleTimer => idleTimer ??= new WorldIdleTimer(WorldIdleTimer.SystemTick, idle =>
     {
@@ -90,9 +93,13 @@ public partial class LiveSession
             // UIDTAttendPopup::OnPacket @0x140c04640 (uidtattendpopup.cpp:85): its handler of opcode 0x11 reads the command byte; command 3
             // (the time CMainSystem keeps, applied by the session) makes the popup read its visibility again. Packets arriving before the
             // HUD builds the popup are queued via QueueDtTimeSync so WatchDtAttend replays them.
-            byte cmd = p.Reader().ReadByte();
+            // Command 4 calls UIUpperHudDialog::SetVersionText(GetServerTime(), time) (networkservice.cpp:783-787).
+            var r = p.Reader();
+            byte cmd = r.ReadByte();
             if (dtAttendPopup != null) dtAttendPopup.OnTimeSync(cmd);
             else if (cmd == Ms2.Ui.DtAttendPopupState.TimeSyncCommand) pendingDtTimeSync = true;
+            if (cmd == 4 && r.Available >= 8)
+                VersionTimeReceived?.Invoke(ServerTime, r.ReadLong());
             return true;
         }
         // CNetworkService::OnPacket case RecvOp::Ah (networkservice.cpp:689) -> IClientPlatform::vfunc_32
