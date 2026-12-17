@@ -184,7 +184,6 @@ public partial class RemoteLayer
     /// StateStunData(stun), sub), :831): another player's through <see cref="RemotePcStates.BuffStun"/>, an npc's through
     /// <see cref="NpcLayer.BuffStun"/>, whose sync blocks then neither play their sequence nor change its state
     /// (<see cref="NpcLayer.Move"/>, CNpc @0x1410918e0 :953 and :1025).
-    /// STILL-OPEN: the own pc as another player's holder is not looked up (<see cref="HolderOf"/> finds other players only).
     /// </summary>
     void TickBuffEffects(float dt)
     {

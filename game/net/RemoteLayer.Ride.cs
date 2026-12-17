@@ -253,15 +253,21 @@ public sealed partial class RemoteLayer
     public RemotePc PcOf(int objectId) => users.TryGetValue(objectId, out var u) ? u.Pc : null;
 
     /// <summary>
-    /// PC::FUN_141660120's test of the own pc's holder (pc.cpp:2967-2988): FUN_141bd1200's actor of the id is a PC (class
-    /// 0x6200003 / 0x6200004, another player here), it rides (GetRidee) and its buffs have an enabled effect of event buff
-    /// type <paramref name="eventBuffType"/> (HasEnabledWithEventBuffType). All false for an id that is no player here; a
-    /// player held for its gear prep is here and rides as its add says, with no buff list yet.
+    /// PC::FUN_141660120's test of a PC's holder (pc.cpp:2967-2988): FUN_141bd1200's actor of the id is a PC (class
+    /// 0x6200003 / 0x6200004, either another player or the local player), it rides (GetRidee) and its buffs have an enabled
+    /// effect of event buff type <paramref name="eventBuffType"/> (HasEnabledWithEventBuffType). All false for an id that is
+    /// no player here; a player held for its gear prep is here and rides as its add says, with no buff list yet.
     /// </summary>
-    public (bool IsPc, bool Rides, bool EventBuff) HolderOf(int objectId, int eventBuffType) =>
-        users.TryGetValue(objectId, out var u)
-            ? (true, u.Ridee != null, u.Buffs?.HasEnabledWithEventBuffType(eventBuffType) == true)
-            : HeldAdd(objectId) is { } held ? (true, held.Ride != null, false) : (false, false, false);
+    public (bool IsPc, bool Rides, bool EventBuff) HolderOf(int objectId, int eventBuffType)
+    {
+        if (users.TryGetValue(objectId, out var u))
+            return (true, u.Ridee != null, u.Buffs?.HasEnabledWithEventBuffType(eventBuffType) == true);
+        if (HeldAdd(objectId) is { } held)
+            return (true, held.Ride != null, false);
+        if (objectId != 0 && LiveSession.Instance is { } live && objectId == live.SelfObjectId)
+            return (true, live.Me.RidesRidee?.Invoke() == true, live.OwnBuffList?.HasEnabledWithEventBuffType(eventBuffType) == true);
+        return (false, false, false);
+    }
 
     /// <summary>WorldService::FindNpcById's npc row: the field npc of the object id, null when none is here.</summary>
     public Ms2.Formats.World.NpcRow NpcRowOf(int objectId) => npcs.Placed(objectId)?.Row;
