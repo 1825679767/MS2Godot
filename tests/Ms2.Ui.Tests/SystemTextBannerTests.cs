@@ -289,4 +289,105 @@ public class SystemTextBannerTests
         }
         Assert.That(least, Is.EqualTo(0), "idle Process() must allocate 0 bytes/frame");
     }
+
+    [Test]
+    [GameData]
+    public void EmptyWarningDoesNotDoubleShiftNextWarning()
+    {
+        var (h, c, _, stepMs) = LoadMovie();
+        var warn = (AsMovieClip)h.Child("m_gameWarnMessage");
+
+        c.ShowMessage("", SystemTextController.Warning, 0);
+        c.ShowMessage("Second warning.", SystemTextController.Warning, 0);
+
+        Assert.That(h.RT.Errors, Is.Empty);
+        Assert.That(TextIn(h, warn, "step1"), Is.EqualTo("Second warning."), "next distinct warning must land in step1");
+        Assert.That(TextIn(h, warn, "step2"), Is.Empty, "must not be evicted immediately to step2");
+
+        // Still in step1 during its hold window.
+        stepMs(500);
+        Assert.That(TextIn(h, warn, "step1"), Is.EqualTo("Second warning."));
+    }
+
+    [Test]
+    [GameData]
+    public void HtmlRepeatWarningInsertsCountInsideClosingTagsAndStoresPlainTextInStep1Slot()
+    {
+        var (h, c, advance, _) = LoadMovie();
+        var warn = (AsMovieClip)h.Child("m_gameWarnMessage");
+
+        const string html = "<font color='#ff3333'><b>Cooldown</b></font>";
+        c.ShowMessage(html, SystemTextController.Warning, 0);
+        advance(2);
+        c.ShowMessage(html, SystemTextController.Warning, 0);
+        advance(2);
+        c.ShowMessage(html, SystemTextController.Warning, 0);
+        advance(2);
+
+        Assert.That(h.RT.Errors, Is.Empty);
+        var step1 = h.Child("step1", warn) as AsDisplayObject;
+        var tf1 = h.Child("textField", step1) as AsTextField;
+        Assert.That(tf1?.Text, Is.EqualTo("Cooldown x3"));
+        Assert.That(Rt.ToString(h.Get(tf1, "htmlText")), Does.Contain("Cooldown x3</b></font>").IgnoreCase);
+
+        var ent = h.Entity as AsObject;
+        var slotBinding = ent?.Traits?.FindAny("m_strWarningStep1");
+        Assert.That(slotBinding, Is.Not.Null);
+        string step1SlotVal = Rt.ToString(ent!.Slots[slotBinding!.Slot]);
+        Assert.That(step1SlotVal, Is.EqualTo("Cooldown x3"), "m_strWarningStep1 must store plain text, not raw HTML");
+    }
+
+    [Test]
+    [GameData]
+    public void RepeatedActiveWarningDoesNotStarveQueuedDistinctWarning()
+    {
+        var (h, c, _, stepMs) = LoadMovie();
+        var warn = (AsMovieClip)h.Child("m_gameWarnMessage");
+
+        c.ShowMessage("Skill on cooldown.", SystemTextController.Warning, 0);
+        c.ShowMessage("Inventory is full.", SystemTextController.Warning, 0);
+
+        // Keep mashing the active warning every 300 ms for 1.5 s: must NOT starve "Inventory is full."
+        for (int i = 0; i < 5; i++)
+        {
+            stepMs(300);
+            c.ShowMessage("Skill on cooldown.", SystemTextController.Warning, 0);
+        }
+
+        Assert.That(h.RT.Errors, Is.Empty);
+        Assert.That(TextIn(h, warn, "step1"), Is.EqualTo("Inventory is full."),
+            "queued distinct warning must advance even while the active warning keeps repeating");
+    }
+
+    [Test]
+    [GameData]
+    public void RapidQuestUpdatesWithDifferentDenominatorsAndDecreasingCountsStayAccurate()
+    {
+        var (h, c, advance, _) = LoadMovie();
+        var quest = (AsMovieClip)h.Child("m_questMessage");
+
+        c.ShowMessage("Slay Slimes (1/8)", SystemTextController.Quest, 0);
+        c.ShowMessage("Slay Slimes (4/8)", SystemTextController.Quest, 0);
+        c.ShowMessage("Slay Slimes (2/8)", SystemTextController.Quest, 0);   // decreasing count coalesces to latest (2/8)
+        c.ShowMessage("Slay Slimes (1/5)", SystemTextController.Quest, 0);   // different denominator stays distinct
+        c.ShowMessage("Talk to NPC Alpha", SystemTextController.Quest, 0);   // no counter -> distinct
+        c.ShowMessage("Talk to NPC Beta", SystemTextController.Quest, 0);    // no counter -> distinct
+
+        var seen = new List<string> { TextIn(h, quest, "step1") };
+        for (int i = 0; i < 120; i++)
+        {
+            advance(1);
+            string cur = TextIn(h, quest, "step1");
+            if (cur.Length > 0 && cur != seen[^1]) seen.Add(cur);
+        }
+
+        Assert.That(seen, Is.EqualTo(new[]
+        {
+            "Slay Slimes (1/8)",
+            "Slay Slimes (2/8)",
+            "Slay Slimes (1/5)",
+            "Talk to NPC Alpha",
+            "Talk to NPC Beta",
+        }));
+    }
 }
