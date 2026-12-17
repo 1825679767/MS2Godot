@@ -4,9 +4,9 @@ namespace Ms2Godot;
 
 /// <summary>
 /// Main scene. When the data folder and nif.xml are configured it hands over to the field scene; otherwise it asks for the
-/// client's Data folder and for nif.xml (download it from the niftools nifxml repository, or point to a local file) and
-/// saves the choice to user://settings.cfg. Then, when the UI code for this client's Gfx.m2d is not built yet, it builds it
-/// with a progress bar (<see cref="UiCode"/>), loads it and goes on.
+/// client's Data folder (and for nif.xml only when neither the submodule nor the shipped copy next to the executable is
+/// found, or an explicit override is invalid) and saves the choice to user://settings.cfg. Then, when the UI code for this
+/// client's Gfx.m2d is not built yet, it builds it with a progress bar (<see cref="UiCode"/>), loads it and goes on.
 /// </summary>
 public partial class SetupScreen : Control
 {
@@ -16,10 +16,11 @@ public partial class SetupScreen : Control
     const string NifLicenseUrl = "https://raw.githubusercontent.com/niftools/nifxml/" + NifXmlRef + "/LICENSE";
     const string NifNotice =
         "nif.xml is the niftools project's description of the NIF file format (https://github.com/niftools/nifxml). " +
-        "It is not part of MS2Godot. Downloading fetches it from that repository (commit " + NifXmlTag + ") together with the " +
-        "repository's LICENSE file; both are saved next to the game's user data, and their terms apply to that copy.";
+        "Downloading fetches commit " + NifXmlTag + " together with the repository's LICENSE file into the game's user " +
+        "folder, and their terms apply to that copy.";
 
     string dataDir, nifPath;
+    bool showNifRow;
     Label dataLabel, nifLabel, status;
     Button start, download;
     FileDialog dirDialog, fileDialog;
@@ -67,6 +68,7 @@ public partial class SetupScreen : Control
         }
         dataDir = Settings.DataDir;
         nifPath = Settings.NifXml;
+        showNifRow = Settings.BundledNifXml == null || Settings.NifProblem(nifPath) != null;
 
         backdrop = new StartupBackdrop(showProgress: false);
         AddChild(backdrop);
@@ -83,7 +85,9 @@ public partial class SetupScreen : Control
         box.AddChild(new Label { Text = "MS2Godot setup" });
         box.AddChild(new Label { Text = "MS2Godot contains no game data. Point it at your own MapleStory 2 client.", AutowrapMode = TextServer.AutowrapMode.WordSmart });
 
-        box.AddChild(new Label { Text = "1. The client's Data folder (the one holding Xml.m2d and Resource/Model):" });
+        box.AddChild(new Label { Text = showNifRow
+            ? "1. The client's Data folder (the one holding Xml.m2d and Resource/Model):"
+            : "The client's Data folder (the one holding Xml.m2d and Resource/Model):" });
         var row1 = new HBoxContainer();
         dataLabel = new Label { SizeFlagsHorizontal = SizeFlags.ExpandFill, ClipText = true };
         var b1 = new Button { Text = "Choose folder..." };
@@ -91,16 +95,19 @@ public partial class SetupScreen : Control
         row1.AddChild(dataLabel); row1.AddChild(b1);
         box.AddChild(row1);
 
-        box.AddChild(new Label { Text = "2. nif.xml (the NIF format description the model reader uses):" });
-        box.AddChild(new Label { Text = NifNotice, AutowrapMode = TextServer.AutowrapMode.WordSmart, Modulate = new Color(1, 1, 1, 0.75f) });
-        var row2 = new HBoxContainer();
-        nifLabel = new Label { SizeFlagsHorizontal = SizeFlags.ExpandFill, ClipText = true };
-        download = new Button { Text = "Download " + NifXmlTag };
-        download.Pressed += StartDownload;
-        var b2 = new Button { Text = "Choose local file..." };
-        b2.Pressed += () => fileDialog.PopupCenteredRatio(0.7f);
-        row2.AddChild(nifLabel); row2.AddChild(download); row2.AddChild(b2);
-        box.AddChild(row2);
+        if (showNifRow)
+        {
+            box.AddChild(new Label { Text = "2. nif.xml (the NIF format description the model reader uses):" });
+            box.AddChild(new Label { Text = NifNotice, AutowrapMode = TextServer.AutowrapMode.WordSmart, Modulate = new Color(1, 1, 1, 0.75f) });
+            var row2 = new HBoxContainer();
+            nifLabel = new Label { SizeFlagsHorizontal = SizeFlags.ExpandFill, ClipText = true };
+            download = new Button { Text = "Download " + NifXmlTag };
+            download.Pressed += StartDownload;
+            var b2 = new Button { Text = "Choose local file..." };
+            b2.Pressed += () => fileDialog.PopupCenteredRatio(0.7f);
+            row2.AddChild(nifLabel); row2.AddChild(download); row2.AddChild(b2);
+            box.AddChild(row2);
+        }
 
         status = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
         box.AddChild(status);
@@ -111,13 +118,16 @@ public partial class SetupScreen : Control
         // the platform's own file dialog where it has one, Godot's otherwise
         dirDialog = new FileDialog { FileMode = FileDialog.FileModeEnum.OpenDir, Access = FileDialog.AccessEnum.Filesystem, UseNativeDialog = true, Title = "Client Data folder" };
         dirDialog.DirSelected += d => { dataDir = d; Refresh(); };
-        fileDialog = new FileDialog { FileMode = FileDialog.FileModeEnum.OpenFile, Access = FileDialog.AccessEnum.Filesystem, UseNativeDialog = true, Title = "nif.xml", Filters = new[] { "*.xml ; XML" } };
-        fileDialog.FileSelected += f => { nifPath = f; Refresh(); };
         AddChild(dirDialog);
-        AddChild(fileDialog);
-        http = new HttpRequest();
-        AddChild(http);
-        http.RequestCompleted += OnHttp;
+        if (showNifRow)
+        {
+            fileDialog = new FileDialog { FileMode = FileDialog.FileModeEnum.OpenFile, Access = FileDialog.AccessEnum.Filesystem, UseNativeDialog = true, Title = "nif.xml", Filters = new[] { "*.xml ; XML" } };
+            fileDialog.FileSelected += f => { nifPath = f; Refresh(); };
+            AddChild(fileDialog);
+            http = new HttpRequest();
+            AddChild(http);
+            http.RequestCompleted += OnHttp;
+        }
         Refresh();
     }
 
@@ -126,10 +136,10 @@ public partial class SetupScreen : Control
         var dp = Settings.DataProblem(dataDir);
         var np = Settings.NifProblem(nifPath);
         dataLabel.Text = string.IsNullOrEmpty(dataDir) ? "(not set)" : dataDir;
-        nifLabel.Text = string.IsNullOrEmpty(nifPath) ? "(not set)" : nifPath;
+        if (nifLabel != null) nifLabel.Text = string.IsNullOrEmpty(nifPath) ? "(not set)" : nifPath;
         if (pending == null) status.Text = dp != null ? "Data folder: " + dp : np != null ? "nif.xml: " + np : "Ready.";
         start.Disabled = dp != null || np != null;
-        download.Disabled = pending != null;
+        if (download != null) download.Disabled = pending != null;
     }
 
     void StartDownload()
@@ -165,7 +175,7 @@ public partial class SetupScreen : Control
 
     void OnStart()
     {
-        var err = Settings.Save(dataDir, nifPath);
+        var err = Settings.Save(dataDir, showNifRow ? nifPath : null);
         if (err != Error.Ok) { status.Text = "Could not save the settings: " + err; return; }
         GameOptions.Load();
         // the environment overrides the file; nothing to do for it here

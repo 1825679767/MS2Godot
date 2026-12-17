@@ -5,8 +5,8 @@ namespace Ms2Godot;
 /// <summary>
 /// Local paths, never stored in the repo. Order: environment (MS2_DATA, MS2_NIFXML), then res://local.cfg,
 /// then user://settings.cfg (section [paths], keys data and nifxml). The first-run setup screen writes user://settings.cfg.
-/// When nothing names a nif.xml: the repo's external/nifxml submodule (a source checkout), then the copy the setup
-/// screen downloaded to user://nifxml/nif.xml (exported builds).
+/// When nothing names a nif.xml: the repo's external/nifxml submodule (a source checkout), then the shipped copy next to
+/// the executable (nifxml/nif.xml in release builds), then the copy an older install downloaded to user://nifxml/nif.xml.
 /// </summary>
 public static class Settings
 {
@@ -14,18 +14,51 @@ public static class Settings
     public const string DownloadedNifXml = "user://nifxml/nif.xml";
 
     public static string DataDir => Get("MS2_DATA", "data");
-    public static string NifXml => Get("MS2_NIFXML", "nifxml") ?? SubmoduleNifXml ?? (Godot.FileAccess.FileExists(DownloadedNifXml) ? ProjectSettings.GlobalizePath(DownloadedNifXml) : null);
+    public static string NifXml => Ms2.Formats.Options.NifXmlLookup.Resolve(
+        System.Environment.GetEnvironmentVariable("MS2_NIFXML"),
+        CfgFileText("res://local.cfg", "paths", "nifxml"),
+        CfgFileText(UserConfig, "paths", "nifxml"),
+        NifProjectDir(),
+        NifExecutableDir(),
+        NifDownloadedPath()).Path;
 
     /// <summary>external/nifxml/nif.xml next to the Godot project (git submodule), or null when not checked out.</summary>
-    public static string SubmoduleNifXml
+    public static string SubmoduleNifXml => Ms2.Formats.Options.NifXmlLookup.SubmodulePath(NifProjectDir());
+
+    /// <summary>nifxml/nif.xml shipped next to the game executable (release packages), or null when absent.</summary>
+    public static string ShippedNifXml => Ms2.Formats.Options.NifXmlLookup.ShippedPath(NifExecutableDir());
+
+    /// <summary>The submodule or shipped nif.xml when either exists, else null.</summary>
+    public static string BundledNifXml => SubmoduleNifXml ?? ShippedNifXml;
+
+#if MS2_TESTHOOKS
+    internal static bool UseTestNifPaths;
+    internal static string TestProjectDir, TestExecutableDir, TestDownloadedNifXml;
+#endif
+
+    static string NifProjectDir()
     {
-        get
-        {
-            var res = ProjectSettings.GlobalizePath("res://");
-            if (string.IsNullOrEmpty(res)) return null;
-            var f = System.IO.Path.GetFullPath(System.IO.Path.Combine(res, "..", "external", "nifxml", "nif.xml"));
-            return System.IO.File.Exists(f) ? f : null;
-        }
+#if MS2_TESTHOOKS
+        if (UseTestNifPaths) return TestProjectDir;
+#endif
+        return ProjectSettings.GlobalizePath("res://");
+    }
+
+    static string NifExecutableDir()
+    {
+#if MS2_TESTHOOKS
+        if (UseTestNifPaths) return TestExecutableDir;
+#endif
+        var exe = OS.GetExecutablePath();
+        return string.IsNullOrEmpty(exe) ? null : System.IO.Path.GetDirectoryName(exe);
+    }
+
+    static string NifDownloadedPath()
+    {
+#if MS2_TESTHOOKS
+        if (UseTestNifPaths) return TestDownloadedNifXml;
+#endif
+        return ProjectSettings.GlobalizePath(DownloadedNifXml);
     }
 
     /// <summary>Both paths are set and usable.</summary>
@@ -122,18 +155,18 @@ public static class Settings
         return null;
     }
 
-    /// <summary>The first non-empty [section] key text in res://local.cfg, then user://settings.cfg; else null.</summary>
-    static string CfgText(string section, string key)
+    /// <summary>The non-empty [section] key text in <paramref name="path"/>, else null.</summary>
+    static string CfgFileText(string path, string section, string key)
     {
-        foreach (var path in new[] { "res://local.cfg", UserConfig })
-        {
-            var cfg = new ConfigFile();
-            if (cfg.Load(path) != Error.Ok) continue;
-            var s = (string)cfg.GetValue(section, key, "");
-            if (!string.IsNullOrEmpty(s)) return s;
-        }
-        return null;
+        var cfg = new ConfigFile();
+        if (cfg.Load(path) != Error.Ok) return null;
+        var s = (string)cfg.GetValue(section, key, "");
+        return string.IsNullOrEmpty(s) ? null : s;
     }
+
+    /// <summary>The first non-empty [section] key text in res://local.cfg, then user://settings.cfg; else null.</summary>
+    static string CfgText(string section, string key) =>
+        CfgFileText("res://local.cfg", section, key) ?? CfgFileText(UserConfig, section, key);
 
     /// <summary>
     /// The ray traced ambient occlusion (<see cref="RtAmbientOcclusion"/>): contact darkening of the field's ambient light in

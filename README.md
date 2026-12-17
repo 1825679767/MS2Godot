@@ -95,8 +95,9 @@ Stock Godot 4.8 runs the game with its default render thread model. Our patched 
 `engine-4.8-stable-msN`) fixes the engine bugs in the separate render thread and runs the game on it: main-thread time per
 frame drops from about 21-23 ms to 1-2.5 ms in our measurements. See [docs/render-thread.md](docs/render-thread.md).
 
-On the first run the game shows a setup screen. Choose the client's `Data` folder, then give it `nif.xml` (download it,
-or choose a local file). Paths are kept in `user://settings.cfg`. More on this, on the window and on the options file:
+On the first run the game shows a setup screen. Choose the client's `Data` folder (release builds bundle `nif.xml`, and
+a recursive clone has it in `external/nifxml`; only a source checkout without the submodule asks for `nif.xml`). Paths
+are kept in `user://settings.cfg`. More on this, on the window and on the options file:
 [Settings and options](https://github.com/riyukuro/MS2Godot/wiki/Settings-and-Options).
 
 The generated UI code is built on your machine at first use and is never committed; see [UI runtime](https://github.com/riyukuro/MS2Godot/wiki/UI-Runtime).
