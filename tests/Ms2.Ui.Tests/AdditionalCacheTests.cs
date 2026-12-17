@@ -183,4 +183,32 @@ public class AdditionalCacheTests
             File.Delete(path);
         }
     }
+
+    [Test]
+    public void XmlKeyAndUiGeneratorKeyResolveLowercaseDataDir()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "ms2-lower-keys-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(root, "resource"));
+            var xmlBytes = "lowercase-xml-pack"u8.ToArray();
+            var gfxBytes = "lowercase-gfx-pack"u8.ToArray();
+            File.WriteAllBytes(Path.Combine(root, "xml.m2d"), xmlBytes);
+            File.WriteAllBytes(Path.Combine(root, "resource", "gfx.m2d"), gfxBytes);
+
+            var xmlSha = Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(xmlBytes)).ToLowerInvariant();
+            var gfxSha = Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(gfxBytes)).ToLowerInvariant();
+            var xmlStamp = Path.Combine(root, "xml.stamp");
+            var gfxStamp = Path.Combine(root, "gfx.stamp");
+
+            Assert.That(AdditionalCache.XmlKey(root, xmlStamp, hash: true), Is.EqualTo(xmlSha[..16]));
+            Assert.That(AdditionalCache.XmlKey(root, xmlStamp, hash: false), Is.EqualTo(xmlSha[..16]), "stamp hit without re-hashing");
+            Assert.That(Ms2.UiGen.UiGenerator.Key(root, gfxStamp), Is.EqualTo(Ms2.UiGen.UiGenerator.KeyOf(gfxSha)));
+            Assert.That(Ms2.UiGen.UiGenerator.Key(root, gfxStamp), Is.EqualTo(Ms2.UiGen.UiGenerator.KeyOf(gfxSha)), "stamp hit on repeat");
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
 }

@@ -242,10 +242,14 @@ public class SessionLeaveSiteTests
         Assert.That(fieldBgm.IndexOf("SoundLibrary.BeginReadAhead()", StringComparison.Ordinal),
             Is.InRange(0, fieldBgm.IndexOf("Task.Run(", StringComparison.Ordinal)), "the field's token is taken before the pool work");
         Assert.That(fieldBgm, Does.Contain("ReadAheadCueStart(cue, token)"));
+        Assert.That(fieldBgm, Does.Contain("PackSet.ResolveDirectory("), "field read-ahead resolves Sound/ case-insensitively");
+        Assert.That(fieldBgm, Does.Contain("PackSet.ResolveFile(dir, \"MS2Sound.fev\")"), "field read-ahead resolves MS2Sound.fev case-insensitively");
         var loginBgm = Block(Read("flow", "GameFlow.cs"), "void ReadAheadLoginBgm(");
         Assert.That(loginBgm.IndexOf("SoundLibrary.BeginReadAhead()", StringComparison.Ordinal),
             Is.InRange(0, loginBgm.IndexOf("Task.Run(", StringComparison.Ordinal)), "the login token is taken before the pool work");
         Assert.That(loginBgm, Does.Contain("ReadAheadCueStart(login, token)"));
+        Assert.That(loginBgm, Does.Contain("PackSet.ResolveDirectory("), "login read-ahead resolves Sound/ case-insensitively");
+        Assert.That(loginBgm, Does.Contain("PackSet.ResolveFile(dir, \"MS2Sound.fev\")"), "login read-ahead resolves MS2Sound.fev case-insensitively");
 
         var field = Read("scripts", "Field.cs");
         Assert.That(field, Does.Contain("bgmReadAhead = FieldAudio.ReadAheadFieldBgm("));

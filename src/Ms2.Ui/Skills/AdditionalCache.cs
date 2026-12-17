@@ -48,7 +48,8 @@ public sealed class AdditionalCache
     /// </summary>
     public static string XmlKey(string dataDir, string stampFile, bool hash)
     {
-        var xml = Path.Combine(dataDir, "Xml.m2d");
+        var xml = PackSet.ResolveFile(dataDir, "Xml.m2d");
+        if (xml == null) return null;
         var fi = new FileInfo(xml);
         if (!fi.Exists) return null;
         string stamp = $"{fi.Length} {fi.LastWriteTimeUtc.Ticks}";

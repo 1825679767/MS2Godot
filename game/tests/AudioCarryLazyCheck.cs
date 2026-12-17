@@ -130,6 +130,31 @@ public partial class AudioCarryLazyCheck : Node
         FieldAudio.DropCarriedMusic();
         Check(FieldAudio.PlayingCue() == 0, $"no field audio and no carried music: no playing cue ({FieldAudio.PlayingCue()})");
         AmbientSounds.DropFading();
+
+        // Lowercased Data tree (Linux case-sensitive FS): ReadAheadFieldBgm must resolve sound/ms2sound.fev and return a token.
+        var lowerRoot = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ms2-bgm-readahead-ci-" + Guid.NewGuid().ToString("N"));
+        long lowerToken = 0;
+        try
+        {
+            var realSound = PackSet.ResolveDirectory(Settings.DataDir, "Sound");
+            var realFev = realSound != null ? PackSet.ResolveFile(realSound, "MS2Sound.fev") : null;
+            if (realSound != null && realFev != null && !OperatingSystem.IsWindows())
+            {
+                var lowerSound = System.IO.Path.Combine(lowerRoot, "sound");
+                System.IO.Directory.CreateDirectory(lowerSound);
+                System.IO.File.CreateSymbolicLink(System.IO.Path.Combine(lowerSound, "ms2sound.fev"), realFev);
+                foreach (var fsb in System.IO.Directory.GetFiles(realSound, "*.fsb", new System.IO.EnumerationOptions { MatchCasing = System.IO.MatchCasing.CaseInsensitive }))
+                    System.IO.File.CreateSymbolicLink(System.IO.Path.Combine(lowerSound, System.IO.Path.GetFileName(fsb).ToLowerInvariant()), fsb);
+                lowerToken = FieldAudio.ReadAheadFieldBgm(lowerRoot, packs, xblock);
+                Check(lowerToken != 0, $"ReadAheadFieldBgm hit lowercased sound/ms2sound.fev (token {lowerToken})");
+                await Frames(10);
+            }
+        }
+        finally
+        {
+            if (lowerToken != 0) FieldAudio.DropReadAhead(lowerToken);
+            if (System.IO.Directory.Exists(lowerRoot)) System.IO.Directory.Delete(lowerRoot, recursive: true);
+        }
     }
 
     static bool HasPlayingAmbient(AmbientSounds amb)

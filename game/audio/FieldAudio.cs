@@ -1095,8 +1095,8 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
     public static long ReadAheadFieldBgm(string dataDir, PackSet packs, string fieldName)
     {
         if (string.IsNullOrEmpty(dataDir) || packs == null || string.IsNullOrEmpty(fieldName)) return 0;
-        var dir = System.IO.Path.Combine(dataDir, "Sound");
-        if (!System.IO.File.Exists(System.IO.Path.Combine(dir, "MS2Sound.fev"))) return 0;
+        var dir = PackSet.ResolveDirectory(dataDir, "Sound");
+        if (dir == null || PackSet.ResolveFile(dir, "MS2Sound.fev") == null) return 0;
         int voice = GameOptions.Voice;
         long token = SoundLibrary.BeginReadAhead();
         int playing = PlayingCue();   // the carried music's (the last field's, the login's) or the open audio's
