@@ -81,6 +81,17 @@ public partial class Player
         StartJump(Vector3.Zero, false, 0);
     }
 
+    /// <summary>ReleasePCAction::vfunc_2 with a player kept (actionkeyobject.cpp:2439-2442): MyPC::SendRequestRideMode4
+    /// (mypc.cpp:3621-3627), CameraMgr::SetTarget(the own pc, 1) then RequestRide mode 4; the camera is back, so the hold's
+    /// exit sends no second one.</summary>
+    public void HoldRideLeave()
+    {
+        if (State != MoveState.Hold) return;
+        holdCameraOnRidee = false;
+        HoldCameraOwn?.Invoke();
+        HoldLeft?.Invoke();
+    }
+
     /// <summary>ResponseRide modes 4 / 5 for the hold's owner (scenestategame.cpp:12099-12112): SetTarget(the own pc, 1) while
     /// the own pc holds on to that owner (MyPC::FUN_14152e060), so leaving the hold sends no mode 4.</summary>
     public void HoldCameraBack(int ownerId)

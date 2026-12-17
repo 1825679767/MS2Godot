@@ -36,6 +36,7 @@ public partial class LiveSession
         ActionKeyTarget.Fishing => 5,
         ActionKeyTarget.FittingDoll => 0xe,   // FittingDollAction::vfunc_5 (@0x14095ba40, actionkeyobject.cpp:2126)
         ActionKeyTarget.Nurturing => NurturingState.ActionKey,
+        ActionKeyTarget.ReleasePc => ReleasePcAction.Key,
         _ => Ms2.Ui.Hud.ActionTooltipController.NoAction,
     };
 
@@ -112,6 +113,7 @@ public partial class LiveSession
                 return liftCaption;
             // HoldPCAction::vfunc_6 (@0x14095cad0, :2373-2378): s_action_hold_pc while a player is kept (m_n18)
             case TreeWateringAction.ActionKey: return TreeWateringCaption();
+            case ReleasePcAction.Key: return ReleasePcCaption();
             case 0x1b: return HoldPc.Target != 0 ? CaptionTables().Common(HoldPcAction.LabelKey) ?? "" : "";
             case 0x1a:
                 var r = polledReactor != 0 ? reactors?.Get(polledReactor) : null;

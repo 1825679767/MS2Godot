@@ -118,3 +118,56 @@ public sealed class HoldPcAction
 
     public enum RideOffOutcome { None, Board, Hold }
 }
+
+/// <summary>
+/// ReleasePCAction (action key 0, actionkeyobject.cpp:2383-2456), the first key of the normal map: let go of another player's
+/// mount seat. The poll (vfunc_1) keeps the player held on (m_n18); the press (vfunc_2) sends RequestRide mode 4
+/// (MyPC::SendRequestRideMode4). StateHold's jump key does not leave a seat on a player with a ridee (MyPC::FUN_141527960,
+/// stateholddata.cpp:251-274), so this key is the way off.
+/// </summary>
+public sealed class ReleasePcAction
+{
+    /// <summary>vfunc_5 (@0x14095cea0): the action's key.</summary>
+    public const int Key = 0;
+    /// <summary>vfunc_6 (@0x14095ceb0): the label in StateHold while a player is kept.</summary>
+    public const string LabelKey = "s_action_hold_pc_end";
+
+    public enum Press { None, RideLeave, LetGo }
+
+    /// <summary>m_n18: the player the last poll kept.</summary>
+    public int Target { get; private set; }
+
+    /// <summary>
+    /// vfunc_1 (@0x14095cbd0, :2390-2423): 0 for no usable player (dead, the move gate FUN_141683ef0) or state 0x2b; the hold
+    /// target found within <paramref name="range"/> (FindHoldTargetRange); the own pc's id refuses; a target that is not a
+    /// player clears m_n18 and refuses; for a player the own pc must be in StateHold (0x20) on that player
+    /// (<paramref name="heldId"/>, MyPC::FUN_14152e060), else 0 with m_n18 kept; then m_n18 is the player.
+    /// </summary>
+    public bool Poll(IHoldPcWorld w, int heldId, float range = HoldPcAction.DefaultRange)
+    {
+        if (!w.HoldPcUsable) return false;
+        int state = w.HoldPcState;
+        if (state == HoldPcAction.StateRefused) return false;
+        int id = w.FindHoldTarget(range, out _);
+        if (id == 0) return false;
+        if (id == w.HoldPcSelfId) return false;
+        if (!w.IsPc(id)) { Target = 0; return false; }
+        if (state != HoldPcAction.StateHold) return false;
+        if (heldId != id) return false;
+        Target = id;
+        return true;
+    }
+
+    /// <summary>vfunc_2 (@0x14095cde0, :2428-2446): nothing for no usable player or state 0x2b; in StateHold, mode 4 when a
+    /// player is kept, else vfunc_59(6, 0, 0, 0) (the jump that lets go); nothing in any other state.</summary>
+    public Press Use(IHoldPcWorld w)
+    {
+        if (!w.HoldPcUsable) return Press.None;
+        int state = w.HoldPcState;
+        if (state != HoldPcAction.StateHold) return Press.None;     // 0x2b refuses, any state but 0x20 does nothing
+        return Target != 0 ? Press.RideLeave : Press.LetGo;
+    }
+
+    /// <summary>vfunc_6: the label key in StateHold while m_n18 is set, else none.</summary>
+    public string Label(int state) => state == HoldPcAction.StateHold && Target != 0 ? LabelKey : null;
+}

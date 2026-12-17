@@ -986,9 +986,15 @@ public partial class FieldContents : Node3D
                     // the fishing map (GetActiveActionMap): FishingAction (5) only
                     actionKeys.Update(Ms2.Ui.ActionKeyPoll.PickFishing(fls.PollFishingCast()), acceptPortal ??= LivePortalAccept, leaveOldAction ??= LeaveOldAction);
                 }
+                else if (Ms2Godot.Net.LiveSession.Instance is { } rpls && rpls.PollReleasePc())
+                {
+                    // key 0: ReleasePCAction (actionkeyobject.cpp:528, 2390-2423) is the normal map's first; the walk ends there
+                    actionKeys.Update(Ms2.Ui.ActionKeyPoll.Pick(false, false, false, false, false, releasePc: true),
+                        acceptPortal ??= LivePortalAccept, leaveOldAction ??= LeaveOldAction);
+                }
                 else
                 {
-                    // key 1: FunctionCubeAction (actionkeyobject.cpp:515, 2040) comes first in Unk_ActionKeyManager::m_actions,
+                    // key 1: FunctionCubeAction (actionkeyobject.cpp:515, 2040) comes next in Unk_ActionKeyManager::m_actions,
                     // then key 2: HomemadeCubeAction (:523, 2600), then key 3: NurturingCubeAction (:524, 2685)
                     bool onFunctionCube = LiveFunctionCubePoll(playerMs2);
                     bool onHomemadeCube = !onFunctionCube && Ms2Godot.Net.LiveSession.Instance is { } hmls && hmls.PollHomemadeCube(playerMs2);
@@ -1108,6 +1114,7 @@ public partial class FieldContents : Node3D
             case Ms2.Ui.ActionKeyTarget.PullWeapon: if (Ms2Godot.Net.LiveSession.Instance is { } pws) pws.UseWeaponPull(); break;
             case Ms2.Ui.ActionKeyTarget.Reactor: if (!moving && Ms2Godot.Net.LiveSession.Instance is { } rls) rls.UseReactor(); break;
             case Ms2.Ui.ActionKeyTarget.HoldPc: if (Ms2Godot.Net.LiveSession.Instance is { } hps) hps.UseHoldPc(); break;
+            case Ms2.Ui.ActionKeyTarget.ReleasePc: if (Ms2Godot.Net.LiveSession.Instance is { } rps) rps.UseReleasePc(); break;
             case Ms2.Ui.ActionKeyTarget.TreeWatering: if (Ms2Godot.Net.LiveSession.Instance is { } tus) tus.UseTreeWatering(); break;
             case Ms2.Ui.ActionKeyTarget.Hold: if (Ms2Godot.Net.LiveSession.Instance is { } hos) hos.UseHold(); break;
             case Ms2.Ui.ActionKeyTarget.QuestUserFind: if (Ms2Godot.Net.LiveSession.Instance is { } ufs) ufs.UseQuestUserFind(); break;
