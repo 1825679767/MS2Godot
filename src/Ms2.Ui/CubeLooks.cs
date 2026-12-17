@@ -30,6 +30,10 @@ public sealed class CubeLooks
     /// <summary>The download type of a cube look (CUgcDownloadParam m_nType 2).</summary>
     public const int DownloadKind = 2;
 
+    /// <summary>The download type of a mount look (CUgcDownloadParam m_nType 7, CUgcManager::DownloadRideeLook @0x141884830,
+    /// ugcmanager_4.cpp:1715-1744), which shares FUN_141027d30(2/7)'s folder <see cref="Folder"/>.</summary>
+    public const int RideeDownloadKind = 7;
+
     /// <summary>FUN_141027d30(2): the item download folder.</summary>
     public const string Folder = "./Custom/Download/Item";
 
@@ -57,6 +61,12 @@ public sealed class CubeLooks
     /// the url is not empty (DownloadCubeLook's m_strUrl check), else null.</summary>
     public static string KeyOf(CubeItemInfo item) =>
         item != null && item.HasUploadedLook && !string.IsNullOrEmpty(item.Look.Url) ? item.Look.Url : null;
+
+    /// <summary>The look key of a ride-on action: its look's url when <see cref="RideOnAction.HasUploadedLook"/>
+    /// (PCBase::vfunc_120, pcbase.cpp:3296-3301; RideeItemInfo::IsValid, ugcdef.cpp:2358-2364) and the url is not empty
+    /// (CUgcManager::DownloadRideeLook, ugcmanager_4.cpp:1715-1744), else null.</summary>
+    public static string KeyOf(RideOnAction action) =>
+        action != null && action.HasUploadedLook && !string.IsNullOrEmpty(action.Look.Url) ? action.Look.Url : null;
 
     /// <summary>GetDownloadFilePath(2, key)'s file name (FUN_141027490, <see cref="ProfileImages.FileName"/>), "" for a key
     /// that does not give one.</summary>

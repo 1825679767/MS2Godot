@@ -1978,6 +1978,8 @@ public partial class LiveSession : Node
         ProfileImageService.Images.Arrived -= PictureArrived;
         if (boardMarksReady != null) ProfileImageService.Marks.Ready -= boardMarksReady;     // static events: the boards' fill
         if (boardImagesReady != null) ProfileImageService.Images.Ready -= boardImagesReady;  // must not outlive the session
+        UnhookOwnRideLook();
+        ClearOwnRideLook();
         displayRanking?.Clear();
         exitCts.Cancel();
         CancelPendingMove();
@@ -1991,6 +1993,7 @@ public partial class LiveSession : Node
         ProfileImageService.CancelUploads();
         ProfileImageService.ReleaseProductIcons();
         ProfileImageService.ReleaseFieldBanners();
+        ProfileImageService.ReleaseLooks();
         BannerImageService.ReleaseAll();
         AdBanners.Clear();
         gameRanking?.Clear();
@@ -3231,6 +3234,7 @@ public partial class LiveSession : Node
     {
         DropOwnPcInvincible();
         OwnRideAction = null;   // ~PC: the new MyPC starts with m_spB00 null (pcbase.cpp:790)
+        ClearOwnRideLook();     // and m_spB18 (RideeItemInfo) null
         ReleasePc.Clear();      // and a new ReleasePCAction with m_n18 0 (actionkeyobject.cpp:2383)
         summonCast?.Cancel();
         recallCast?.Cancel();
@@ -5277,6 +5281,8 @@ public partial class LiveSession : Node
         ProfileImageService.CancelUploads();
         ProfileImageService.ReleaseProductIcons();
         ProfileImageService.ReleaseFieldBanners();
+        ClearOwnRideLook();
+        ProfileImageService.ReleaseLooks();
         BannerImageService.ReleaseAll();
         AdBanners.Clear();
         gameRanking?.Clear();
