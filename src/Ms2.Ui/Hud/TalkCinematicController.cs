@@ -808,7 +808,8 @@ public sealed class TalkCinematicController : UiController
         if (!down || !Talking || FastTalk?.Invoke() != true) { held = 0; return; }
         held += seconds;
         if (held < HoldDelay) return;
-        held -= HoldRepeat;
+        // one long frame (a hitch) sends one next, never a burst of them on the frames after
+        held = Math.Min(held - HoldRepeat, HoldDelay - HoldRepeat);
         if (HoldGoesOn()) Key(TalkKey.Next);
     }
 

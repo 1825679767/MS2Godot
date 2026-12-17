@@ -212,6 +212,8 @@ public sealed partial class NpcTalk : Node
         talkTts = null;
         liveTalking = null;                  // a field left with the talk open: the talk state goes with it
         if (window != null) { window = null; MovieLayerHost.Layers.LeaveTalk(); }   // a field left with the talk open
+        side?.ReleaseHold();                 // the talk's state goes with the field: no hold carries over
+        side = null;
         ClosePopupMovie();
         if (live == null) return;
         ReleaseTalkLoaded();                 // the field's talk window is gone: OpenOrQueueDialog lists again (FindTalkCinematic none)

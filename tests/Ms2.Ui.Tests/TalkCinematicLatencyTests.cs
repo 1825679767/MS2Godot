@@ -676,7 +676,7 @@ public partial class TalkCinematicTests
     /// while the key is held: the hold sends nothing more, however long it stays down.</summary>
     [Test]
     [GameData]
-    public void AClosedOrUnloadedTalkHoldsNothing([Values("end", "talkui", "unload")] string how)
+    public void AClosedOrUnloadedTalkHoldsNothing([Values("end", "talkui", "unload", "server_end")] string how)
     {
         var r = LoadAhead(predict: true);
         r.C.FastTalk = () => true;
@@ -685,11 +685,28 @@ public partial class TalkCinematicTests
         {
             case "end": r.C.Key(TalkCinematicController.TalkKey.End); break;
             case "talkui": r.C.HideForTalkUi(); break;
+            case "server_end": r.C.OnServerEnd(); break;   // the server's mode 0: a death, the npc leaving
             default: r.C.Host.Unload(); break;
         }
         int ends = r.Ends;
         for (int f = 0; f < 90; f++) { r.C.Hold(true, 1 / 30.0); if (how != "unload") r.P.Tick(); }
         Assert.That((r.Sent.Count, r.Ends), Is.EqualTo((0, ends)), how);
+        Assert.That(r.Rt.Errors, Is.Empty);
+    }
+
+    /// <summary>One long frame (a hitch of 2 s) while the key is held sends one next; the frame after it sends none, and the
+    /// repeat goes on <see cref="TalkCinematicController.HoldRepeat"/> later.</summary>
+    [Test]
+    [GameData]
+    public void AHitchSendsOneNextNotABurst()
+    {
+        var r = LoadAhead(predict: true);
+        r.C.FastTalk = () => true;
+        r.C.Hold(true, 2.0);
+        Assert.That(r.Sent.Count, Is.EqualTo(1), "the long frame sends one next");
+        r.P.Tick();
+        r.C.Hold(true, 1 / 30.0);
+        Assert.That(r.Sent.Count, Is.EqualTo(1), "the frame after the hitch sends none");
         Assert.That(r.Rt.Errors, Is.Empty);
     }
 
