@@ -123,17 +123,7 @@ public sealed class KeyTable : IKeyTable
         for (int k = 1; k < 0xd0; k++)
             if (names.TryGetValue(k.ToString(CultureInfo.InvariantCulture), out var n) && !string.IsNullOrEmpty(n))
                 AddKey(k, new Key { Name = n });
-        // InitKeys (keytable.cpp:632-652): 112 gamepad combine keys (4 modifiers 0x96..0x99 x 28 targets)
-        for (int first = 0x96; first <= 0x99; first++)
-        {
-            for (int second = 0x92; second < 0xa2; second++)
-            {
-                if (second >= 0x96 && second <= 0x99) continue;
-                AddCombineKey(first, second, 0xf0);
-            }
-            for (int second = 0xa3; second < 0xb3; second++)
-                AddCombineKey(first, second, 0xf1);
-        }
+        AddCombineKeys();
         if (packs.Exists("Xml", DefaultKeyPath)) defaultKeys = packs.Read("Xml", DefaultKeyPath);
         if (packs.Exists("Xml", DefaultMouseControlKeyPath)) defaultMouseKeys = packs.Read("Xml", DefaultMouseControlKeyPath);
         padRowsPs = padRowsXbox = null;
@@ -151,6 +141,22 @@ public sealed class KeyTable : IKeyTable
         ((mode & 0xff) << 16) | (((first - 0x91) & 0xff) << 8) | ((second - 0x91) & 0xff);
 
     void AddKey(int id, Key key) { keys[id] = key; byId[id] = key; }
+
+    /// <summary>InitKeys (keytable.cpp:632-652): 112 gamepad combine keys (4 modifiers 0x96..0x99 x 28 targets), each where both
+    /// of its keys are named.</summary>
+    void AddCombineKeys()
+    {
+        for (int first = 0x96; first <= 0x99; first++)
+        {
+            for (int second = 0x92; second < 0xa2; second++)
+            {
+                if (second >= 0x96 && second <= 0x99) continue;
+                AddCombineKey(first, second, 0xf0);
+            }
+            for (int second = 0xa3; second < 0xb3; second++)
+                AddCombineKey(first, second, 0xf1);
+        }
+    }
 
     /// <summary>CKeyTable::CreateCombineKeyString (@0x141430ee0, keytable.cpp:2352-2367) + InitKeys (:639-650).</summary>
     void AddCombineKey(int first, int second, int mode)
@@ -641,13 +647,15 @@ public sealed class KeyTable : IKeyTable
     /// <summary>GetQuickSlotAction (@0x14142cbe0): 0 past the end.</summary>
     public long GetQuickSlotAction(int index) => index < 0 || index >= QuickSlotActionCount ? 0 : FirstQuickSlotAction + index;
 
-    /// <summary>A table of only the given keys and names (string table 5: key ids and action codes), no DefaultKey.xml.</summary>
+    /// <summary>A table of only the given keys and names (string table 5: key ids and action codes) and the pad's combine keys
+    /// of named pad keys, no DefaultKey.xml.</summary>
     internal KeyTable(IReadOnlyDictionary<string, string> keyNames)
     {
         names = new Dictionary<string, string>(keyNames);
         for (int k = 1; k < 0xd0; k++)
             if (names.TryGetValue(k.ToString(CultureInfo.InvariantCulture), out var n) && !string.IsNullOrEmpty(n))
                 AddKey(k, new Key { Name = n });
+        AddCombineKeys();
     }
 
     bool IsPhotoModeKey(int key) =>
@@ -742,6 +750,18 @@ public sealed class KeyTable : IKeyTable
     {
         if (!byId.TryGetValue(key, out var k) || !IsKeyEntryValid(k, slots)) return false;
         return GetKeySkillId(key, slots, null, false) == skillId;
+    }
+
+    /// <summary>
+    /// CKeyTable::FUN_14142c6c0 @0x14142c6c0 (keytable.cpp:1125-1139) walked by StateSkill::vfunc_8 (stateskill.cpp:651-660): some
+    /// key of the table listed for the skill (<see cref="IsKeyOfSkill"/>) is down. The walk covers every key of the table, the
+    /// pad's combined keys (<see cref="MakeCombineKey"/>, ids above the single keys) too. No allocation.
+    /// </summary>
+    public bool AnyKeyOfSkillDown(int skillId, ServerKeyTable slots, Func<int, bool> isDown)
+    {
+        foreach (var kv in byId)
+            if (IsKeyEntryValid(kv.Value, slots) && GetKeySkillId(kv.Key, slots, null, false) == skillId && isDown(kv.Key)) return true;
+        return false;
     }
 
     /// <summary>

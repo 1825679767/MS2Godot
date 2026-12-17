@@ -2077,8 +2077,8 @@ public partial class HudScene
     /// Then the charging skill's release (:698-722, <see cref="SkillLoop.Release"/>): its cast key (the record's m_nA4,
     /// <see cref="CastKeyDown"/>) up outside m_bLoop skips the sequence to "charging_attack" (at 1/frequency, the kf's time
     /// here) and returns before the sync that frame.
-    /// STILL-OPEN: mouse and pad
-    /// bindings are not read; the record's rotation does not turn during the state (FUN_1417edc20).
+    /// The record's rotation stays the cast's (m_ptRot is set once, skillrecord.cpp:189): FUN_1417edc20 (stateskill.cpp:2865-2873)
+    /// moves a moveType 2/3 skill along the move keys without a turn (CalcMoveDirectionNoYaw, the target yaw put back).
     /// </summary>
     void TickOwnSync()
     {
@@ -2125,16 +2125,15 @@ public partial class HudScene
     /// for 0 (a clicked slot).</summary>
     bool CastKeyDown(int dik) => dik != 0 && OwnKeyDown(dik);
 
-    /// <summary>vfunc_8 :651-660: a keyboard key CKeyTable::FUN_14142c6c0 lists for the skill (<see cref="KeyTable.IsKeyOfSkill"/>)
-    /// is down (IsKeyDown, <see cref="OwnKeyDown"/>).</summary>
+    /// <summary>vfunc_8 :651-660: a key CKeyTable::FUN_14142c6c0 lists for the skill (keyboard, mouse, pad and the pad's combined
+    /// keys, <see cref="KeyTable.AnyKeyOfSkillDown"/>) is down (IsKeyDown, <see cref="OwnKeyDown"/>).</summary>
     bool OwnSkillKeyHeld(int originId)
     {
         if (Ms2.Ui.InputBlock.OwnKeysBlocked || hudModel?.Keys is not { } keys) return false;
-        var slots = hudModel.ServerKeys;
-        for (int dik = 1; dik < KeyIdEnd; dik++)
-            if (keys.IsKeyOfSkill(dik, originId, slots) && OwnKeyDown(dik)) return true;
-        return false;
+        return keys.AnyKeyOfSkillDown(originId, hudModel.ServerKeys, ownKeyDown);
     }
+
+    static readonly Func<int, bool> ownKeyDown = OwnKeyDown;
 
     /// <summary>
     /// Unk_PCMove::IsKeyDown (@0x141682f80; StateSkill reads it through its Unk_SsMove view of the owner's move): the key is
