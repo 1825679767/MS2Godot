@@ -1,4 +1,5 @@
 using System;
+using System.Reflection;
 using System.Text.Json.Nodes;
 using Godot;
 using Ms2.Avm2;
@@ -125,6 +126,107 @@ public partial class FieldTextFiltersCheck : Node
         before = b.Node;
         placed.PlaceFilters = (JsonArray)placed.PlaceFilters.DeepClone();
         Is(!b.Sync() && b.Node == before, "an equal placement list built the text again");
+
+        // parent-clip filter forwarding (MovieClipNode.Build): scale != ScreenScale keeps scale / RasterScale for shadow offset
+        const BindingFlags Priv = BindingFlags.Instance | BindingFlags.NonPublic;
+        var shadowBlurField = typeof(GlyphShadow).GetField("blur", Priv)!;
+        var shadowOffsetField = typeof(GlyphShadow).GetField("offset", Priv)!;
+        var def14 = new JsonObject { ["size"] = 14.0, ["initial"] = "Shadowed", ["color"] = "#ffffff" };
+        var box14 = new Rect2(0, 0, 120, 24);
+        var childNode = new TextNode(scope, def14, box14, "dynamicText", 0.5, 0.5);
+        AddChild(childNode);
+        var drop = new JsonArray(new JsonObject { ["type"] = "dropShadow", ["color"] = "#000000", ["blurX"] = 4.0, ["strength"] = 1.0, ["distance"] = 4.0, ["angle"] = 0.0 });
+        childNode.ApplyFilters(drop, 1.0f);   // parent scale 1.0 over a 0.5-scaled child clip (ScreenScale = 0.5)
+        float wantOff0 = 4.0f * 1.0f / childNode.RasterScale;
+        var gotOff0 = childNode.Shadow != null ? (Vector2)shadowOffsetField.GetValue(childNode.Shadow)! : Vector2.Zero;
+        Is(Mathf.Abs(gotOff0.X - wantOff0) < 1e-3f, $"parent filter shadow offset at scale!=ScreenScale was {gotOff0.X:F3}, want {wantOff0:F3}");
+        Is(childNode.RescaleBy(1.5), "child node with parent shadow failed RescaleBy");
+        float wantOff1 = 4.0f * 1.5f / childNode.RasterScale;
+        var gotOff1 = childNode.Shadow != null ? (Vector2)shadowOffsetField.GetValue(childNode.Shadow)! : Vector2.Zero;
+        Is(Mathf.Abs(gotOff1.X - wantOff1) < 1e-3f, $"parent filter shadow offset after RescaleBy was {gotOff1.X:F3}, want {wantOff1:F3}");
+
+        // non-shadow parent filter preserves an existing child shadow and its cached filter state across RescaleBy
+        var keptShadow = new TextNode(scope, def14, box14, "dynamicText", 1.0, 1.0);
+        AddChild(keptShadow);
+        keptShadow.ApplyFilters(drop, 1.0f);
+        keptShadow.ApplyFilters(new JsonArray(new JsonObject { ["type"] = "blur", ["blurX"] = 2.0 }), 0.5f);
+        Is(keptShadow.RescaleBy(1.5), "node after non-shadow ApplyFilters failed RescaleBy");
+        float gotBlur = keptShadow.Shadow != null ? (float)shadowBlurField.GetValue(keptShadow.Shadow)! : -1f;
+        Is(Mathf.Abs(gotBlur - 6.0f) < 1e-3f, $"non-shadow ApplyFilters clobbered child shadow across RescaleBy: blur={gotBlur:F3}, want 6.000");
+        Is(typeof(TextNode).GetField("appliedFilters", Priv) == null, "dead appliedFilters field still present on TextNode");
+
+        // skipped same-ramp rescale and shadow update read no LabelSettings properties on either blurred or hard shadows
+        var skipBlur = new TextNode(scope, def14, box14, "dynamicText", 1.0, 1.0);
+        AddChild(skipBlur);
+        skipBlur.ApplyFilters(drop, 1.0f);
+        var savedBlurLs = skipBlur.Label.LabelSettings;
+        int redraws0 = GlyphShadow.UpdateRedraws;
+        bool blurRescaled = false, blurChanged = true;
+        try
+        {
+            skipBlur.Label.LabelSettings = null;
+            blurRescaled = skipBlur.Rescale(0.96, 0.96, out blurChanged);
+            if (blurRescaled) skipBlur.RescaleFilters(0.96f);
+        }
+        catch (Exception ex) { fails.Add($"same-ramp blurred rescale touched LabelSettings: {ex.GetType().Name}"); }
+        finally { skipBlur.Label.LabelSettings = savedBlurLs; }
+        Is(blurRescaled && !blurChanged, $"same-ramp blurred rescale failed without LabelSettings (rescaled={blurRescaled}, changed={blurChanged})");
+        Is(GlyphShadow.UpdateRedraws == redraws0, $"same-ramp blurred shadow update redrew ({GlyphShadow.UpdateRedraws - redraws0})");
+
+        var skipHard = new TextNode(scope, def14, box14, "dynamicText", 1.0, 1.0);
+        AddChild(skipHard);
+        skipHard.ApplyFilters(new JsonArray(new JsonObject { ["type"] = "dropShadow", ["color"] = "#000000", ["blurX"] = 0.0, ["strength"] = 1.0, ["distance"] = 2.0, ["angle"] = 0.0 }), 1.0f);
+        var savedHardLs = skipHard.Label.LabelSettings;
+        bool hardRescaled = false, hardChanged = true;
+        try
+        {
+            skipHard.Label.LabelSettings = null;
+            hardRescaled = skipHard.Rescale(0.96, 0.96, out hardChanged);
+            if (hardRescaled) skipHard.RescaleFilters(0.96f);
+        }
+        catch (Exception ex) { fails.Add($"same-ramp hard-shadow rescale touched LabelSettings: {ex.GetType().Name}"); }
+        finally { skipHard.Label.LabelSettings = savedHardLs; }
+        Is(hardRescaled && !hardChanged, $"same-ramp hard-shadow rescale failed without LabelSettings (rescaled={hardRescaled}, changed={hardChanged})");
+
+        // ShrinkToFit still causes Rescale to return false so the caller rebuilds
+        var shrunkNode = new TextNode(scope, new JsonObject { ["size"] = 14.0, ["initial"] = "WWWWWWWWWWWWWW", ["color"] = "#ffffff" }, new Rect2(0, 0, 24, 24), "dynamicText", 1.0, 1.0);
+        AddChild(shrunkNode);
+        shrunkNode.ShrinkToFit();
+        Is(!shrunkNode.Rescale(0.96, 0.96, out _), "ShrinkToFit node unexpectedly succeeded Rescale");
+
+        // NpcPresence.SetLabel with an explicit font size keeps cached font size in sync and invalidates same-ramp Rescale
+        var tagNode = new TextNode(scope, def14, box14, "dynamicText", 1.0, 1.0);
+        var tagClip = new MovieClipNode(null, scope, null, null, 1.0, 1.0);
+        tagClip.Children.Add(new MovieClipNode.Child { Name = "textField", Node = tagNode });
+        tagClip.AddChild(tagNode);
+        AddChild(tagClip);
+        Ms2Godot.World.NpcPresence.SetLabel(tagClip, "Tag", 10, Colors.White);
+        Is(tagNode.LabelFontSize == 10, $"NpcPresence.SetLabel(size=10) left cached LabelFontSize={tagNode.LabelFontSize}, want 10");
+        Is(!tagNode.Rescale(0.96, 0.96, out _), "NpcPresence.SetLabel(size=10) unexpectedly succeeded same-ramp Rescale");
+
+        // rejected ramp-crossing Rescale leaves RasterScale and ScreenScale untouched (both FontSize mismatch and null LabelSettings)
+        var rejNode = new TextNode(scope, def14, box14, "dynamicText", 1.0, 1.0);
+        AddChild(rejNode);
+        float r0 = rejNode.RasterScale, s0 = rejNode.ScreenScale;
+        rejNode.Label.LabelSettings.FontSize = 10;
+        Is(!rejNode.Rescale(1.8, 1.8, out _), "externally resized node unexpectedly succeeded ramp-crossing Rescale");
+        Is(rejNode.RasterScale == r0 && rejNode.ScreenScale == s0,
+            $"rejected Rescale (FontSize mismatch) mutated scale state: RasterScale={rejNode.RasterScale:F4} (want {r0:F4}), ScreenScale={rejNode.ScreenScale:F4} (want {s0:F4})");
+
+        var nullLsNode = new TextNode(scope, def14, box14, "dynamicText", 1.0, 1.0);
+        AddChild(nullLsNode);
+        float nr0 = nullLsNode.RasterScale, ns0 = nullLsNode.ScreenScale;
+        var savedNullLs = nullLsNode.Label.LabelSettings;
+        bool nullRescaled = true;
+        try
+        {
+            nullLsNode.Label.LabelSettings = null;
+            nullRescaled = nullLsNode.Rescale(1.8, 1.8, out _);
+        }
+        finally { nullLsNode.Label.LabelSettings = savedNullLs; }
+        Is(!nullRescaled, "null LabelSettings node unexpectedly succeeded ramp-crossing Rescale");
+        Is(nullLsNode.RasterScale == nr0 && nullLsNode.ScreenScale == ns0,
+            $"rejected Rescale (null LabelSettings) mutated scale state: RasterScale={nullLsNode.RasterScale:F4} (want {nr0:F4}), ScreenScale={nullLsNode.ScreenScale:F4} (want {ns0:F4})");
 
         GD.Print($"field text filters: {(fails.Count == 0 ? "ok" : "FAIL " + string.Join("; ", fails))}");
         GetTree().Quit(fails.Count == 0 ? 0 : 1);

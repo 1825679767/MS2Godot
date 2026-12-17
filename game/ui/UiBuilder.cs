@@ -391,24 +391,27 @@ public partial class TextNode : Node2D
         var font = scope.Assets.FontFor((string)Def["fontClass"], Readable, Readable ? cached / ramp : 0);
         ScreenScale = asy;
         labelText = engineText = scope.Assets.Str((string)Def["initial"] ?? "");
+        var (lsx, lsy) = Ms2.Ui.TextRescale.LabelScale(size, ramp, asx, asy, Readable, RasterScale);
+        var labelScale = new Vector2(lsx, lsy);
         Label = new Label
         {
             Position = new Vector2(Bounds.Position.X * asx, Bounds.Position.Y * asy),
-            Size = new Vector2(Bounds.Size.X * asx, Bounds.Size.Y * asy) / RasterScale,
+            Size = new Vector2(Bounds.Size.X / lsx, Bounds.Size.Y / lsy),
             HorizontalAlignment = (string)Def["align"] switch { "center" => HorizontalAlignment.Center, "right" => HorizontalAlignment.Right, _ => HorizontalAlignment.Left },
             VerticalAlignment = VerticalAlignment.Top, ClipText = false, MouseFilter = Control.MouseFilterEnum.Ignore,
             AutowrapMode = (bool)(Def["wordWrap"] ?? false) ? TextServer.AutowrapMode.WordSmart : TextServer.AutowrapMode.Off,
             LabelSettings = new LabelSettings { Font = font, FontSize = (int)ramp, FontColor = UiBuilder.ParseColor((string)Def["color"], Colors.Black) },
-            Scale = new Vector2(RasterScale / asx, RasterScale / asy), Text = engineText,
+            Scale = labelScale, Text = engineText,
         };
         // label sits in unscaled units: position uses the scaled rect, the node scale cancels the accumulated scale
         // Scaleform puts the first baseline at the text rect top (field less its 2 px gutter) plus the line's font ascent
         // (DocView line format: BaseLineOffset = MaxFontAscent = font ascent * size / EM). Godot puts it at the label top plus
         // its line box: the line is as tall as the whole fallback chain and the primary font's line sits centred in it (whole
         // pixels of the label's raster size; measured on rendered labels). The label is moved by the difference.
-        BaselineShift = 2 + scope.Assets.AscentRatio((string)Def["fontClass"]) * size - GodotBaseline(font, (int)ramp) * RasterScale / asy;
+        BaselineShift = 2 + scope.Assets.AscentRatio((string)Def["fontClass"]) * size - GodotBaseline(font, (int)ramp) * lsy;
         placeScale = new Vector2(asx, asy);
-        builtRamp = (int)ramp;
+        builtRamp = labelFontSize = (int)ramp;
+        cachedLabelScale = labelScale;
         Place();
         Label.PivotOffset = Vector2.Zero;
         ApplyLineAdvance();
@@ -428,6 +431,15 @@ public partial class TextNode : Node2D
     public TextNode() { }
 
     Vector2 placeScale;
+    Vector2 cachedLabelScale;
+    int labelFontSize;
+    bool shrunk;
+
+    /// <summary>Cached label raster font size (pure C# field so same-ramp shadow checks read no Godot properties).</summary>
+    internal int LabelFontSize => labelFontSize;
+
+    /// <summary>How many rescaled fields actually changed their ramp or label scale and updated their Label (tests).</summary>
+    public static int RescaleLayouts;
 
     /// <summary>
     /// The field's accumulated scale changed and nothing else did (a clip's timeline scales its text in or out): the node is
@@ -438,24 +450,54 @@ public partial class TextNode : Node2D
     /// (readability text, sized runs or images, a font size lowered to fit); the caller builds it again then. The caller
     /// applies the filters again (their offset and blur are in label units).
     /// </summary>
-    public bool Rescale(double sx, double sy)
+    public bool Rescale(double sx, double sy) => Rescale(sx, sy, out _);
+
+    /// <summary>
+    /// Like <see cref="Rescale(double, double)"/>, reporting in <paramref name="layoutChanged"/> whether the ramp size or
+    /// label aspect ratio changed. Uniform scale changes within one ramp step leave the label's font size, scale, size,
+    /// baseline and line spacing untouched (zero Godot property reads or writes and zero layout invalidation).
+    /// </summary>
+    public bool Rescale(double sx, double sy, out bool layoutChanged)
     {
-        if (Readable || HasSizedRuns || HasImages || Label?.LabelSettings is not { } ls || ls.FontSize != builtRamp) return false;
-        float size = UiBuilder.F(Def["size"], 12), asx = (float)sx, asy = (float)sy;
+        layoutChanged = false;
+        if (Readable || HasSizedRuns || HasImages || Label == null || shrunk) return false;
+        float size = defSize, asx = (float)sx, asy = (float)sy;
         float screen = size * asy, ramp = CachedSize(screen, false);
-        RasterScale = screen / ramp;
+        float rasterScale = screen / ramp;
+        var (lsx, lsy) = Ms2.Ui.TextRescale.LabelScale(size, ramp, asx, asy, false, rasterScale);
+        var nextScale = new Vector2(lsx, lsy);
+        bool sameRamp = (int)ramp == builtRamp;
+        bool sameScale = nextScale == cachedLabelScale;
+        if (sameRamp && sameScale)
+        {
+            RasterScale = rasterScale;
+            ScreenScale = asy;
+            placeScale = new Vector2(asx, asy);
+            return true;
+        }
+        if (Label.LabelSettings is not { } ls) return false;
+        if (ls.FontSize != builtRamp) { labelFontSize = ls.FontSize; shrunk = true; return false; }
+        RasterScale = rasterScale;
         ScreenScale = asy;
-        if ((int)ramp != ls.FontSize) ls.FontSize = builtRamp = (int)ramp;
-        Label.Scale = new Vector2(RasterScale / asx, RasterScale / asy);
-        BaselineShift = 2 + AscentRatio * size - GodotBaseline(ls.Font, (int)ramp) * RasterScale / asy;
         placeScale = new Vector2(asx, asy);
+        if (!sameRamp) ls.FontSize = builtRamp = labelFontSize = (int)ramp;
+        if (!sameScale) Label.Scale = cachedLabelScale = nextScale;
+        BaselineShift = 2 + AscentRatio * size - GodotBaseline(ls.Font, (int)ramp) * lsy;
         Place();
         ApplyLineAdvance();
+        layoutChanged = true;
+        RescaleLayouts++;
         return true;
     }
 
-    JsonArray appliedFilters;
     float appliedFilterScale;
+    bool hasShadowFilter;
+    bool labelShadowCleared;
+    bool hardShadowApplied;
+    Color cachedHardShadowColor;
+    Vector2 cachedHardShadowOffset;
+    Color shadowFilterColor;
+    float shadowFilterBlur, shadowFilterStrength, shadowFilterDist, shadowFilterAngle;
 
     /// <summary>
     /// The viewport scale changed by <paramref name="factor"/> over the whole tree the field sits in: <see cref="Rescale"/> at the
@@ -467,8 +509,17 @@ public partial class TextNode : Node2D
     public bool RescaleBy(double factor)
     {
         if (!Rescale(placeScale.X * factor, placeScale.Y * factor)) return false;
-        if (appliedFilters != null) ApplyFilters(appliedFilters, (float)(appliedFilterScale * factor));
+        RescaleFilters((float)(appliedFilterScale * factor));
         return true;
+    }
+
+    /// <summary>Updates the already-applied shadow filter for a new accumulated Y scale without re-parsing JSON or
+    /// recreating the <see cref="GlyphShadow"/> node.</summary>
+    public void RescaleFilters(float scale)
+    {
+        if (!hasShadowFilter) return;
+        appliedFilterScale = scale;
+        ApplyShadow(scale);
     }
 
     /// <summary>
@@ -524,15 +575,16 @@ public partial class TextNode : Node2D
     /// </summary>
     void Place()
     {
-        float asx = placeScale.X, asy = placeScale.Y, lm = MarginLeft, rm = MarginRight;
+        float lm = MarginLeft, rm = MarginRight;
+        var sc = Label.Scale;
         scaledFrom = null;
         Label.Position = new Vector2(Bounds.Position.X + lm, Bounds.Position.Y + BaselineShift);
         if (Label.AutowrapMode != TextServer.AutowrapMode.Off || Label.HorizontalAlignment != HorizontalAlignment.Center)
         {
             Label.Position += new Vector2(2, 0);
-            PlaceSize(new Vector2(Math.Max(1, Bounds.Size.X - 4 - lm - rm) * asx, Bounds.Size.Y * asy) / RasterScale);
+            PlaceSize(new Vector2(Math.Max(1, Bounds.Size.X - 4 - lm - rm) / sc.X, Bounds.Size.Y / sc.Y));
         }
-        else PlaceSize(new Vector2(Math.Max(1, Bounds.Size.X - lm - rm) * asx, Bounds.Size.Y * asy) / RasterScale);
+        else PlaceSize(new Vector2(Math.Max(1, Bounds.Size.X - lm - rm) / sc.X, Bounds.Size.Y / sc.Y));
     }
 
     /// <summary>
@@ -1231,7 +1283,17 @@ public partial class TextNode : Node2D
     {
         var ls = Label.LabelSettings;
         float room = (Bounds.Size.X - 4 - MarginLeft - MarginRight) / Label.Scale.X;
+        int before = ls.FontSize;
         while (ls.FontSize > 1 && TextWidths.Of(ls.Font, LabelText, ls.FontSize) > room) ls.FontSize--;
+        if (ls.FontSize != before) { labelFontSize = ls.FontSize; shrunk = true; }
+    }
+
+    /// <summary>Overrides the label's raster font size, keeping cached rescale/shadow state in sync.</summary>
+    public void SetFontSize(int size)
+    {
+        if (Label?.LabelSettings is not { } ls) return;
+        ls.FontSize = labelFontSize = size;
+        shrunk = size != builtRamp;
     }
 
     /// <summary>
@@ -1243,7 +1305,6 @@ public partial class TextNode : Node2D
     public void ApplyFilters(JsonNode filters, float scale)
     {
         if (filters is not JsonArray fa) return;
-        appliedFilters = fa; appliedFilterScale = scale;
         JsonNode shadow = null;
         foreach (var f in fa)
         {
@@ -1251,25 +1312,53 @@ public partial class TextNode : Node2D
             if (shadow == null || UiBuilder.ParseColor((string)shadow["color"], Colors.Transparent).A == 0 || UiBuilder.F(shadow["distance"], 0) == 0) shadow = f;
         }
         if (shadow == null) return;
-        float blur = UiBuilder.F(shadow["blurX"], 0), strength = UiBuilder.F(shadow["strength"], 1);
-        float dist = UiBuilder.F(shadow["distance"], 0) * scale, angle = UiBuilder.F(shadow["angle"], 0);
-        var color = UiBuilder.ParseColor((string)shadow["color"], Colors.Black);
-        var offset = new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * dist / RasterScale;
-        var ls = Label.LabelSettings;       // the label's own (made with it, never shared): set in place
-        ls.ShadowSize = 0;
-        Shadow?.Remove();
-        Shadow = null;
-        if (blur > 0)
+        appliedFilterScale = scale;
+        hasShadowFilter = true;
+        shadowFilterBlur = UiBuilder.F(shadow["blurX"], 0);
+        shadowFilterStrength = UiBuilder.F(shadow["strength"], 1);
+        shadowFilterDist = UiBuilder.F(shadow["distance"], 0);
+        shadowFilterAngle = UiBuilder.F(shadow["angle"], 0);
+        shadowFilterColor = UiBuilder.ParseColor((string)shadow["color"], Colors.Black);
+        ApplyShadow(scale);
+    }
+
+    void ApplyShadow(float scale)
+    {
+        float factor = Ms2.Ui.TextRescale.ShadowDistanceFactor(
+            defSize, labelFontSize, builtRamp, Readable, scale, ScreenScale, RasterScale);
+        var offset = shadowFilterDist == 0 ? Vector2.Zero
+            : new Vector2(MathF.Cos(shadowFilterAngle), MathF.Sin(shadowFilterAngle)) * (shadowFilterDist * factor);
+        if (shadowFilterBlur > 0)
         {
-            ls.ShadowColor = Colors.Transparent;
-            ls.ShadowOffset = Vector2.Zero;
-            Shadow = new GlyphShadow(this, color, blur * scale, strength, offset);
-            Label.AddChild(Shadow);
+            if (!labelShadowCleared)
+            {
+                var ls = Label.LabelSettings;   // the label's own (made with it, never shared): set in place
+                if (ls.ShadowSize != 0) ls.ShadowSize = 0;
+                if (ls.ShadowColor != Colors.Transparent) ls.ShadowColor = Colors.Transparent;
+                if (ls.ShadowOffset != Vector2.Zero) ls.ShadowOffset = Vector2.Zero;
+                labelShadowCleared = true;
+                hardShadowApplied = false;
+            }
+            float scaledBlur = shadowFilterBlur * scale;
+            if (Shadow != null) Shadow.Update(shadowFilterColor, scaledBlur, shadowFilterStrength, offset);
+            else
+            {
+                Shadow = new GlyphShadow(this, shadowFilterColor, scaledBlur, shadowFilterStrength, offset);
+                Label.AddChild(Shadow);
+            }
         }
         else
         {
-            ls.ShadowColor = color;
-            ls.ShadowOffset = offset;
+            if (Shadow != null) { Shadow.Remove(); Shadow = null; }
+            if (hardShadowApplied && cachedHardShadowColor == shadowFilterColor && cachedHardShadowOffset == offset) return;
+            var ls = Label.LabelSettings;       // the label's own (made with it, never shared): set in place
+            if (ls.ShadowSize != 0) ls.ShadowSize = 0;
+            if (ls.ShadowColor != shadowFilterColor) ls.ShadowColor = shadowFilterColor;
+            if (ls.ShadowOffset != offset) ls.ShadowOffset = offset;
+            labelShadowCleared = false;
+            hardShadowApplied = true;
+            cachedHardShadowColor = shadowFilterColor;
+            cachedHardShadowOffset = offset;
         }
     }
 

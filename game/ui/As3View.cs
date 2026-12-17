@@ -2103,14 +2103,14 @@ public partial class FieldText : Node2D
             tf.type, tf.autoSizeMode, tf.MarginLeft, tf.MarginRight, Settings.UiFontRevision, textScale);
         bool rebuilt = !hasBuilt || key != built;
         bool moved = false;
-        // only the accumulated scale changed (a clip's timeline scales the field in or out): the node takes the new scale's
-        // raster and keeps its text and layout (TextNode.Rescale)
-        if (rebuilt && hasBuilt && node != null && key with { Sx = built.Sx, Sy = built.Sy } == built && node.Rescale(sx, sy))
+        // only the accumulated scale changed (a clip's timeline scales the field in or out, or the world map zooms): the node
+        // takes the new scale's raster and keeps its text and layout (TextNode.Rescale); within one ramp step the label is untouched
+        if (rebuilt && hasBuilt && node != null && key with { Sx = built.Sx, Sy = built.Sy } == built && node.Rescale(sx, sy, out bool layoutChanged))
         {
-            if (Filters() is { } filters) node.ApplyFilters(filters, sy);
+            node.RescaleFilters(sy);
             built = key;
             rebuilt = false;
-            moved = true;
+            if (layoutChanged) moved = true;
             Rescaled++;
         }
         if (rebuilt)
