@@ -2,5 +2,5 @@
 
 [ext_resource type="Script" path="res://tests/RandomTargetBodyHideCheck.cs" id="1"]
 
-[node name="RandomTargetBodyHideCheck" type="Node"]
+[node name="RandomTargetBodyHideCheck" type="Node3D"]
 script = ExtResource("1")
