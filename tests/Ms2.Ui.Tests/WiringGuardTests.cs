@@ -287,9 +287,9 @@ public class WiringGuardTests
         var f = Source("game/scripts/Field.cs");
         Assert.That(f, Does.Not.Contain("what the client's move input reads of the camera in the local mode"));
         Assert.That(f, Does.Contain("camera.GlobalTransform = s.Transform(); modeShown = camera.GlobalBasis;"));
-        Assert.That(f, Does.Contain("if (targetSubMode && modeShown is { } shownBasis)"));
+        Assert.That(f, Does.Contain("if (triggerCameraYaw && modeShown is { } shownBasis)"));
         Assert.That(f, Does.Contain("var f = -shownBasis.Z;"));
-        int read = f.IndexOf("if (targetSubMode && modeShown is { } shownBasis)");
+        int read = f.IndexOf("if (triggerCameraYaw && modeShown is { } shownBasis)");
         Assert.That(read, Is.GreaterThan(f.IndexOf("if (TriggerCamera?.MoveOn == true) MoveCamera((float)delta);")), "read after the path frame, from the basis kept before it");
         Assert.That(Source("game/scripts/Player.cs"), Does.Contain("ProcessPriority = -1;"), "the player steps before the field: the last frame's rotation");
     }
