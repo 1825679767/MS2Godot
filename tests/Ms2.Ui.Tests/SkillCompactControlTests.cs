@@ -457,4 +457,26 @@ public class SkillCompactControlTests
         for (int k = 0; k <= 0x20; k++)
             if (GamePadKeys.KeyOfButton(k) is var key and not 0) Assert.That(GamePadKeys.ButtonOfKey(key), Is.EqualTo(k));
     }
+
+    /// <summary>UISkillCompactControlDialog::FUN_140fa2180 (uiskillcompactcontroldialog.cpp:824-827) calls FUN_140d01340
+    /// (ASTextFieldEx::SetVerticalAlign, astextfieldex.cpp:16-65) on m_hotKey.textField: "top" (1) for keys &gt; 0x91 and
+    /// "center" (2) otherwise.</summary>
+    [Test]
+    [GameData]
+    public void ShowHotKeySetsVerticalAlignTopForKeysAbove0x91ElseCenter()
+    {
+        var w = Load();
+        w.Model.Keys.SetBinding(0x1e, 2, SkillCompactControlController.FirstTabKeyAction, 0, 0);
+        w.Model.Keys.SetBinding(GamePadKeys.South, 2, SkillCompactControlController.FirstTabKeyAction, 0, 2);
+
+        w.C.KeySet = 0;
+        w.C.OnSkillMacro(Tabs(new SkillMacroTab("a", SkillCompactControlController.FirstTabKeyAction, new[] { 1 })));
+        var tf = w.H.Get(w.H.Child("m_hotKey"), "textField") as Ms2.Avm2.Flash.AsTextField;
+        Assert.That(tf, Is.Not.Null, "m_hotKey exposes textField");
+        Assert.That(tf.VerticalAlign, Is.EqualTo("center"), "keyboard key <= 0x91 aligns center");
+
+        w.C.KeySet = 2;
+        w.C.OnSkillMacro(Tabs(new SkillMacroTab("a", SkillCompactControlController.FirstTabKeyAction, new[] { 1 })));
+        Assert.That(tf.VerticalAlign, Is.EqualTo("top"), "gamepad key > 0x91 aligns top");
+    }
 }

@@ -1,4 +1,5 @@
 using Ms2.Avm2;
+using Ms2.Avm2.Flash;
 using Ms2.Net.Packets;
 using Ms2.Ui.Skills;
 
@@ -12,8 +13,7 @@ namespace Ms2.Ui.Hud;
 /// <para>The skill system side: FUN_141767df0 (the hot key capture flag of CSkillSystem) is raised as
 /// <see cref="HotKeyCapture"/>, FUN_140fa1400 (CSkillSystem::SetCompactConfigs) as <see cref="ConfigsChanged"/>; the compact
 /// auto cast that takes them is <see cref="Skills.CompactCast"/>.</para>
-/// <para>STILL-OPEN: the
-/// platform check of a typed tab name (IClientPlatform::vfunc_37, taken as accepted) and the hot key's text colour (FUN_140d01340) are not ported.</para>
+/// <para>STILL-OPEN: the platform check of a typed tab name (IClientPlatform::vfunc_37, taken as accepted) is not ported.</para>
 /// </summary>
 public sealed class SkillCompactControlController : UiController, IMessageBoxListener
 {
@@ -289,13 +289,17 @@ public sealed class SkillCompactControlController : UiController, IMessageBoxLis
         return true;
     }
 
-    /// <summary>FUN_140fa2180: m_hotKey's label = the name of the key bound to the tab's action, unfocused.</summary>
+    /// <summary>FUN_140fa2180 (uiskillcompactcontroldialog.cpp:815-829): sets m_hotKey's label to the key name, unfocuses it,
+    /// and sets its textField's vertical alignment via FUN_140d01340 / ASTextFieldEx::SetVerticalAlign ("top" for keys &gt; 0x91,
+    /// "center" otherwise; astextfieldex.cpp:16-65).</summary>
     void ShowHotKey(string name)
     {
         int key = Keys.FindKeyByActionAndPriority(GetTabKeyId(name), KeySet);
         if (Host.Child("m_hotKey") is not { } hot) return;
         Host.Set(hot, "label", Keys.GetKeyName(key));       // FUN_1422cdfb0
         Host.Set(hot, "focused", 0);                         // SetFocused(0)
+        if (Host.Get(hot, "textField") is AsTextField tf)
+            tf.VerticalAlign = key > 0x91 ? "top" : "center";   // FUN_140d01340 -> ASTextFieldEx::SetVerticalAlign
     }
 
     /// <summary>DAT_143acbd08: the shoulder key held alone during the capture, taken when it is let go.</summary>
