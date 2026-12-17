@@ -54,4 +54,36 @@ public class ItemDropTableGms2Tests {
         Assert.That((t.GradeEffect(2), t.GradeNif(1), t.GradePetNif(1)), Is.EqualTo(("Item/Eff_DropEffect_Rare.xml", "Item_Box_A01", "Eff_PetDrop_normal")));
         Assert.That(t.Look(90000009, 1, 0, false), Is.Null, "a special item with no xmlData rows makes no drop");
     }
+
+    [Test] public void PetDropStyleUsesScaleOnePointFiveWithNoBounce() {
+        var look = Table().Look(20000001, 1, 1, true);
+        Assert.That(look, Is.Not.Null);
+        Assert.That((look.Style.Scale, look.Style.BounceHeight, look.Style.BouncePeriod), Is.EqualTo((1.5f, 0f, 0f)));
+    }
+
+    [Test] public void ItemSoundTableSuppliesDropAndGetSoundIdsByDropitemType() {
+        var sounds = XElement.Parse("""
+            <ms2>
+              <itemSound type="2" dropSoundID="09100001" getSoundID="09200001" />
+              <itemSound type="6" dropSoundID="09100002" getSoundID="09200002" />
+              <itemSound type="9" dropSoundID="09100002" getSoundID="09200002" />
+              <itemSound type="14" dropSoundID="09600097" getSoundID="09600098" />
+            </ms2>
+            """);
+        var t = new ItemDropTable(Root, id => id switch {
+            90000001 => Item("<v asset=\"90000002_CopperCoin\" displayType=\"equip_Money\" min=\"1\" />\n<v asset=\"90000003_Bill\" displayType=\"equip_Bill\" min=\"100\" />"),
+            90000008 => Item("<v asset=\"90000008_expBall_01\" displayType=\"equip_ExpSphere1\" minRate=\"0\" />"),
+            _ => null,
+        }, sounds);
+        var box = t.Look(20000001, 1, 1, false);
+        var pet = t.Look(20000001, 1, 1, true);
+        var coin = t.Look(90000001, 5, 0, false);
+        var bill = t.Look(90000003, 150, 0, false);
+        var exp = t.Look(90000008, 1, 0, false);
+        Assert.That((box.Style.DropSoundId, box.Style.GetSoundId), Is.EqualTo(("09100001", "09200001")));
+        Assert.That((pet.Style.DropSoundId, pet.Style.GetSoundId), Is.EqualTo(("09100001", "09200001")));
+        Assert.That((coin.Style.DropSoundId, coin.Style.GetSoundId), Is.EqualTo(("09100002", "09200002")));
+        Assert.That((bill.Style.DropSoundId, bill.Style.GetSoundId), Is.EqualTo(("09100002", "09200002")));
+        Assert.That((exp.Style.DropSoundId, exp.Style.GetSoundId), Is.EqualTo(("09600097", "09600098")));
+    }
 }
