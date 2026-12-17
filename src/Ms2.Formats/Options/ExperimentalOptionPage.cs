@@ -840,6 +840,10 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 CameraOptions.DefaultZoomMaxPercent, CameraOptions.MinZoomMaxPercent, CameraOptions.MaxZoomMaxPercent, 25, "%"),
             B("quick_prop_fade", "m_quickPropFade", "Quick see-through props",
                 "Trees and walls in front of you fade sooner; off = original. Applies at once.", def: true),
+            B("smooth_camera_switch", "m_smoothCameraSwitch", "Smooth scene camera switches",
+                "Scene cameras stop flickering at their edge and boss framing blends; off = original. Applies at once.", def: true),
+            B("smooth_camera_cuts", "m_smoothCameraCuts", "Ease out of scene cameras",
+                "Scene and reset cameras glide back behind you in 0.3 s instead of cutting. Applies at once."),
         }),
 
         // ---- Interface (InterfaceOptionPage) ----

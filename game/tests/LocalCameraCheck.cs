@@ -76,6 +76,7 @@ public partial class LocalCameraCheck : Node
         public FieldTriggers Triggers;
         public bool LocalCamerasOn => Camera.LocalCamerasOn;
         public bool BoxContains(int boxId, System.Numerics.Vector3 p) => Triggers.Contains(boxId, p);
+        public bool BoxContains(int boxId, System.Numerics.Vector3 p, float margin) => Triggers.Contains(boxId, p, margin);
     }
 
     PackSet packs;
@@ -122,6 +123,9 @@ public partial class LocalCameraCheck : Node
         Trigger();
         Box();
         Scope();
+        EdgeSteps(false);
+        EdgeSteps(true);
+        BoxMargin();
         EnableLocalCamera();
         Boss();
         PhotoStudioFreeCamera();
@@ -286,6 +290,57 @@ public partial class LocalCameraCheck : Node
         var (c2, _, _) = Field(2000064, at - new System.Numerics.Vector3(0, 20, 0));
         c2.Update(1 / 60f);
         Mode("02000064 460 from setup 101", c2, TriggerCamera.Target);
+    }
+
+    /// <summary>The smooth_camera_switch option (TriggerCamera.SoftSwitches, not in the original): a player stepping 5 units
+    /// out of and back into 02000064's Operate 1 setup 101 each frame. The original starts the move back at the first step
+    /// out (the same Scope both ways); with the option the steps hold the local camera, and a step 45 units out leaves.</summary>
+    void EdgeSteps(bool soft)
+    {
+        var at = new System.Numerics.Vector3(-3600, 7200 - 440, 2100);
+        var (c, _, p) = Field(2000064, at);
+        if (soft) c.SoftSwitches = static () => true;
+        c.Update(1 / 60f);
+        if (c.Local is not { } l) { fails.Add($"edge {soft}: no local mode"); return; }
+        var setupAt = l.Setup.Setting.Position;
+        var dir = System.Numerics.Vector3.Normalize(at - setupAt);
+        float scope = l.Setup.Scope;
+        Frames(c, l.Setup.InterpolationTime + 0.1f);
+        int leaves = 0;
+        bool was = false;
+        for (int i = 0; i < 120; i++)
+        {
+            p.Position = setupAt + dir * (scope + (i % 2 == 0 ? 5f : -5f));
+            c.Update(1 / 60f);
+            bool back = c.ModeType != TriggerCamera.LocalTarget || c.Local?.Returning == true;
+            if (back && !was) leaves++;
+            was = back;
+        }
+        string what = soft ? "smooth switch" : "original";
+        notes.Add($"edge steps ({what}): {leaves} leaves in 120 frames");
+        if (soft && leaves != 0) fails.Add($"edge steps (smooth switch): {leaves} leaves (want 0)");
+        if (!soft && leaves == 0) fails.Add("edge steps (original): the steps out never left (want the original's leave at the Scope)");
+        if (!soft) return;
+        p.Position = setupAt + dir * (scope + Ms2.Ui.CameraSwitchBlend.LocalExitMargin + 5f);
+        c.Update(1 / 60f);
+        if (c.Local?.Returning != true) fails.Add("edge steps (smooth switch): 45 past the Scope does not leave");
+    }
+
+    /// <summary>The field's trigger box with the option's margin (FieldTriggers.Contains): 02100004's box 101 holds a point
+    /// up to 40 units past its side, not 41.</summary>
+    void BoxMargin()
+    {
+        var box = new System.Numerics.Vector3(-2400, -2100, 2400);
+        var (_, _, p) = Field(2100004, box);
+        var t = p.Triggers;
+        if (!t.Contains(101, box)) { fails.Add("box margin: box 101 does not hold its centre"); return; }
+        float x = 0;
+        while (x < 20000 && t.Contains(101, box + new System.Numerics.Vector3(x + 1, 0, 0))) x += 1;
+        var edge = box + new System.Numerics.Vector3(x, 0, 0);
+        if (!t.Contains(101, edge + new System.Numerics.Vector3(39, 0, 0), Ms2.Ui.CameraSwitchBlend.LocalExitMargin)) fails.Add("box margin: 39 past the side is out");
+        if (t.Contains(101, edge + new System.Numerics.Vector3(42, 0, 0), Ms2.Ui.CameraSwitchBlend.LocalExitMargin)) fails.Add("box margin: 42 past the side is in");
+        if (t.Contains(101, edge + new System.Numerics.Vector3(2, 0, 0))) fails.Add("box margin: the original box holds 2 past its side");
+        notes.Add($"box 101 side at +{x}");
     }
 
     /// <summary>A local mode started from the boss target mode (0x12) ends into a new boss target mode, not the follow one

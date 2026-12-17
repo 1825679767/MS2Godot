@@ -46,7 +46,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
     {
         "streamer_mode" => "privacy",
         "update_check" => "updates",
-        "quick_prop_fade" => "camera",
+        "quick_prop_fade" or "smooth_camera_switch" or "smooth_camera_cuts" => "camera",
         var k when k.StartsWith("alert_", StringComparison.Ordinal) => "alerts",
         _ => "render",
     };
@@ -95,6 +95,8 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "discord_presence" => Settings.DiscordPresence,
         "discord_hide_map" => Settings.DiscordHideMap,
         "quick_prop_fade" => Settings.QuickPropFade,
+        "smooth_camera_switch" => Settings.SmoothCameraSwitch,
+        "smooth_camera_cuts" => Settings.SmoothCameraCuts,
         _ => throw new ArgumentException("no experimental option " + key),
     };
 
@@ -181,6 +183,8 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "discord_presence": Settings.DiscordPresence = on; break;
             case "discord_hide_map": Settings.DiscordHideMap = on; break;
             case "quick_prop_fade": Settings.QuickPropFade = on; break;
+            case "smooth_camera_switch": Settings.SmoothCameraSwitch = on; break;
+            case "smooth_camera_cuts": Settings.SmoothCameraCuts = on; break;
         }
     }
 

@@ -243,11 +243,15 @@ public sealed class FieldTriggers
     /// <summary>CTriggerService::ObjectContains (@0x141863100, triggerservice.cpp:784-792): the trigger object of that id
     /// (m_mapObjects) holds the point, which only a trigger box does (TriggerObject::Contains, triggeractioncli.cpp:400-427:
     /// <see cref="Ms2.Ui.LocalCameraSetup.BoxContains"/>). MS2 axes.</summary>
-    public bool Contains(int id, System.Numerics.Vector3 p)
+    public bool Contains(int id, System.Numerics.Vector3 p) => Contains(id, p, 0f);
+
+    /// <summary><see cref="Contains(int, System.Numerics.Vector3)"/> with the box's half sides grown by <paramref name="margin"/>
+    /// units: the leave test of an auto local camera under the [camera] smooth_camera_switch option (0: the original's box).</summary>
+    public bool Contains(int id, System.Numerics.Vector3 p, float margin)
     {
         if (!entities.TryGetValue(id, out var e) || !e.HasMixin("MS2TriggerBox")) return false;
         static System.Numerics.Vector3 V(Vec3 v) => new((float)v.X, (float)v.Y, (float)v.Z);
-        return Ms2.Ui.LocalCameraSetup.BoxContains(V(e.Position), V(e.Vector("ShapeDimensions")), (float)e.RotationDeg.Z, p);
+        return Ms2.Ui.LocalCameraSetup.BoxContains(V(e.Position), V(e.Vector("ShapeDimensions")), (float)e.RotationDeg.Z, p, margin);
     }
 
     /// <summary>Binds the rope / ladder objects to the field's climbables: the entry of each object's entity.</summary>

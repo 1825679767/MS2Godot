@@ -59,8 +59,48 @@ public partial class FieldCameraCheck : Node
             Check(cam != null && Mathf.IsEqualApprox(cam.Fov, 20f), $"lock mode fov {cam?.Fov}, want 20");
             if (cam != null)
                 Check(Mathf.Abs(cam.Size - Window(cam.Near, 20f)) < 1e-4f, $"lock mode window {cam.Size:F5}, want {Window(cam.Near, 20f):F5} (fov 20)");
-            field.TriggerCamera.SetMode(TriggerCamera.Target, false);
-            stage = 2;
+            stage = 13; cutT = 0; stillFrames = 0;
+            return;
+        }
+        // the player lands after the load first (a cut while it still falls ends on a moving follow camera)
+        if (stage == 13)
+        {
+            var feet = FindPlayer(field)?.GlobalPosition ?? default;
+            stillFrames = feet.DistanceTo(lastFeet) < 0.01f ? stillFrames + 1 : 0;
+            lastFeet = feet;
+            if (stillFrames < 30 && ++cutT < 1200) return;
+            CutBack(field, cam, smooth: false);
+            return;
+        }
+        // the lock mode's end back to the follow camera: the original cuts (the first frame that moves goes the whole way);
+        // the smooth_camera_cuts option (not in the original) moves there over 0.3 s
+        if (stage == 10 || stage == 12)
+        {
+            bool smooth = stage == 12;
+            cutT += (float)delta;
+            float moved = cam == null ? 0 : cam.GlobalPosition.DistanceTo(cutFrom);
+            if (cutFirst < 0 && moved > 0.01f) cutFirst = moved;
+            if (cutT < 0.6f) return;
+            float share = cutFirst > 0 && moved > 1e-3f ? cutFirst / moved : 0f;
+            string what = smooth ? "smooth cuts" : "original";
+            GD.Print($"field camera: cut back ({what}): the first frame went {share:P1} of the {moved:F1} units");
+            if (smooth) Check(share > 0f && share < 0.5f, $"cut back (smooth cuts): the first frame went {share:P1} of the way, want under half");
+            else Check(share > 0.99f, $"cut back (original): the first frame went {share:P1} of the way, want all of it");
+            Check(field.CameraAtPlacedView, $"cut back ({what}): the follow camera is shown 0.6 s after");
+            // the blend is drawn only: it ends on the original's follow camera (the zoom's near plane test never sees it)
+            var end = cam?.GlobalPosition ?? default;
+            if (smooth) Check(end.DistanceTo(cutEnd) < 0.5f, $"cut back (smooth cuts): ends at {end}, the original's at {cutEnd}");
+            else cutEnd = end;
+            if (smooth) { Settings.SmoothCameraCuts = false; stage = 2; return; }
+            field.TriggerCamera.SetSetting(lockSetting);
+            field.TriggerCamera.SetMode(TriggerCamera.Lock, false);
+            stage = 11; cutT = 0;
+            return;
+        }
+        if (stage == 11)
+        {
+            if ((cutT += 1) < 3) return;   // the lock mode is shown
+            CutBack(field, cam, smooth: true);
             return;
         }
         if (stage == 2)
@@ -164,9 +204,25 @@ public partial class FieldCameraCheck : Node
             setting.Position = new Vector3(p.X, -p.Z, p.Y);
             setting.Rotation = new Vector3(0, 45, 0);
         }
+        lockSetting = setting;
         field.TriggerCamera.SetSetting(setting);
         field.TriggerCamera.SetMode(TriggerCamera.Lock, false);
         stage = 1;
+    }
+
+    CameraSetting lockSetting;
+    Vector3 cutFrom, cutEnd, lastFeet;
+    int stillFrames;
+    float cutT, cutFirst;
+
+    void CutBack(Field field, Camera3D cam, bool smooth)
+    {
+        cutFrom = cam?.GlobalPosition ?? default;
+        Settings.SmoothCameraCuts = smooth;
+        field.TriggerCamera.SetMode(TriggerCamera.Target, false);
+        stage = smooth ? 12 : 10;
+        cutT = 0;
+        cutFirst = -1;
     }
 
     int stage, fails, shotWait, portalFrames;

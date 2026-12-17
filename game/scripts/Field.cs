@@ -679,6 +679,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         catch (Exception ex) { GD.PushWarning("local camera file: " + ex.Message); }
         TriggerCamera.Bind(this, this);
         TriggerCamera.LooseConstants = (looseFinalConst, looseNowConst, looseUpdateConst);
+        TriggerCamera.SoftSwitches = static () => Settings.SmoothCameraSwitch;   // an option, not in the original
         TriggerCamera.ObjectPosition = id => ObjectPosition?.Invoke(id);   // made once a field: the boss mode reads its boss per frame
         TriggerCamera.ObjectPose = id => ObjectPose?.Invoke(id);
         TriggerCamera.SetCameraOffOwnPlayer = on => cameraOffOwnPlayer = on;
@@ -2019,10 +2020,29 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         }
         var ideal = Transform3D.Identity.LookingAt(look - e, up);
         ideal.Origin = e;
-        var shown = EaseCamera(ideal, dt);
-        CameraAtPlacedView = shown == ideal;
+        var eased = EaseCamera(ideal, dt);
+        // the smooth_camera_cuts blend is drawn only: the near plane test (the zoom's pull in) takes the follow camera's own pose
+        var shown = cutting ? CutBlend(eased, dt) : eased;
+        CameraAtPlacedView = !cutting && shown == ideal;
         camera.GlobalTransform = shown;
-        return NearPlaneBlocked(shown, look);
+        return NearPlaneBlocked(eased, look);
+    }
+
+    // the smooth_camera_cuts option (not in the original): the camera shown before a cut back to the follow camera, and the
+    // seconds since it
+    bool cutting;
+    float cutElapsed;
+    Transform3D cutFrom;
+
+    /// <summary>The shown camera <see cref="Ms2.Ui.CameraSwitchBlend.CutWeight"/> of the way from the camera before the cut
+    /// to the follow camera's: its origin along the line, its turn along the shortest arc.</summary>
+    Transform3D CutBlend(Transform3D to, float dt)
+    {
+        cutElapsed += Mathf.Max(dt, 0f);
+        float w = Ms2.Ui.CameraSwitchBlend.CutWeight(cutElapsed);
+        if (w >= 1f) { cutting = false; return to; }
+        var q = cutFrom.Basis.GetRotationQuaternion().Slerp(to.Basis.GetRotationQuaternion(), w);
+        return new Transform3D(new Basis(q), cutFrom.Origin.Lerp(to.Origin, w));
     }
 
     /// <summary>The shown camera is the placed one, not on its way to it: the follow ease (vfunc_39's loose and its 3 s blend) has
@@ -2282,10 +2302,12 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         var p = shown.Position; var r = shown.Rotation;
         shownCam = new World.CameraSetting { Position = new Vector3(p.X, p.Y, p.Z), Rotation = new Vector3(r.X, r.Y, r.Z) }.Transform();
         zoom.HandOver();            // m_f8 = 1
+        cutting = false;            // the follow camera eases on from the local mode's shown camera itself
     }
 
     void World.ILocalCameraFollow.EnterFollow()
     {
+        cutting = false;            // a cut blend not yet ended stops; SoftenCut starts the next one
         if (!zoom.Enter()) return;  // m_f8: the local mode's hand-over keeps m_50 and the shown camera
         shownCam = null;            // m_f0 = 0: the next pass takes the placed camera
         camBlending = false;        // m_fc = 0: no near-settle blend
@@ -2295,8 +2317,20 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         SetLoose(looseScale);
     }
 
+    /// <summary>The smooth_camera_cuts option: a cut back to the follow camera (the shown camera dropped, m_f0 = 0) blends
+    /// from the camera shown now, and the follow ease starts at its final loose instead of the client's slow restart.</summary>
+    void World.ILocalCameraFollow.SoftenCut()
+    {
+        if (!Settings.SmoothCameraCuts || shownCam != null || camera == null || !camera.IsInsideTree()) return;
+        cutFrom = camera.GlobalTransform;
+        cutElapsed = 0;
+        cutting = true;
+        looseNow = looseFinal;
+    }
+
     void World.ILocalCameraFollow.Retarget(float? distance)
     {
+        cutting = false;            // a user's angle change (ChangeCameraAngle) stays a cut
         shownCam = null;            // m_f0 = 0: the next pass takes the placed camera
         camBlending = false;
         camYaw = 0;                 // m_68 = m_48, the field's yaw
@@ -2528,6 +2562,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     }
     bool Ms2.Ui.ILocalCameraTarget.LocalCamerasOn => TriggerCamera?.LocalCamerasOn ?? false;
     bool Ms2.Ui.ILocalCameraTarget.BoxContains(int boxId, System.Numerics.Vector3 p) => Triggers?.Contains(boxId, p) ?? false;
+    bool Ms2.Ui.ILocalCameraTarget.BoxContains(int boxId, System.Numerics.Vector3 p, float margin) => Triggers?.Contains(boxId, p, margin) ?? false;
 
     /// <summary>CTargetCameraMode m_6c: the camera's angle from the up axis in radians, as last placed.</summary>
     public float CameraPitch => zoom.PlacedPitch;

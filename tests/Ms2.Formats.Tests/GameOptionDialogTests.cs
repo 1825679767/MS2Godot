@@ -272,7 +272,7 @@ public class GameOptionDialogTests
                     or "bg_frame_limit_on"
                     or "tts" or "tts_notices" or "tts_chat" or "readable_font" or "reduce_flashing"
                     or "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file"
-                    or "screenshot_png" or "original_hit_shake" or "quick_prop_fade" or "instant_hit_feedback" or "buff_expiring_pulse" or "damage_number_spread"
+                    or "screenshot_png" or "original_hit_shake" or "quick_prop_fade" or "smooth_camera_switch" or "smooth_camera_cuts" or "instant_hit_feedback" or "buff_expiring_pulse" or "damage_number_spread"
                     or "aoe_telegraph_projection"
                     or CombatOptions.QuickslotUnusableCuesKey or CombatOptions.InactiveBarCooldownsKey
                     or "discord_presence" or "discord_hide_map" => "Applies at once.",
@@ -618,6 +618,31 @@ public class GameOptionDialogTests
         d.ResetPages(1);
         d.Call("OnSave");
         Assert.That(store.Saves, Is.EqualTo(new[] { "quick_prop_fade=True" }));
+    }
+
+    [Test]
+    public void CameraTabIncludesSmoothCameraSwitchOnAndSmoothCutsOff()
+    {
+        var store = new Store();
+        var (d, h, _, _) = OpenWithOwn(13, store);
+        var page = d.ExtrasOf(OwnOptionTab.Camera);
+        d.Call("OnOpenTab", 1);
+        d.Call("OnTabInit", 1);
+        var camera = ExperimentalOptionPage.Sections.Single(s => s.Header == "Camera");
+        Assert.That(camera.Options.Any(o => o.Key == "smooth_camera_switch"), Is.True);
+        Assert.That(camera.Options.Any(o => o.Key == "smooth_camera_cuts"), Is.True);
+        Assert.That(page.Value("smooth_camera_switch"), Is.True, "default on = no edge flicker and the boss blend; off = the original's switches");
+        Assert.That(page.Value("smooth_camera_cuts"), Is.False, "default off = the original's cut back to the follow camera");
+        Assert.That(h.T.Selected["m_smoothCameraSwitch"], Is.True);
+        Assert.That(h.T.Selected["m_smoothCameraCuts"], Is.False);
+        h.T.Selected["m_smoothCameraSwitch"] = false;
+        h.T.Selected["m_smoothCameraCuts"] = true;
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EquivalentTo(new[] { "smooth_camera_switch=False", "smooth_camera_cuts=True" }));
+        store.Saves.Clear();
+        d.ResetPages(1);
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EquivalentTo(new[] { "smooth_camera_switch=True", "smooth_camera_cuts=False" }));
     }
 
     [Test]
@@ -2247,6 +2272,8 @@ public class GameOptionDialogTests
             ["camera_fov"] = OwnOptionTab.Camera,
             ["camera_zoom_max"] = OwnOptionTab.Camera,
             ["quick_prop_fade"] = OwnOptionTab.Camera,
+            ["smooth_camera_switch"] = OwnOptionTab.Camera,
+            ["smooth_camera_cuts"] = OwnOptionTab.Camera,
             // Interface
             ["ui_scale"] = OwnOptionTab.Interface,
             ["hud_max_aspect"] = OwnOptionTab.Interface,

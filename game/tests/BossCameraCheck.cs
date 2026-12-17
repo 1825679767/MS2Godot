@@ -108,8 +108,44 @@ public partial class BossCameraCheck : Node
         MoveAndRetarget();
         TriggerFlyBy();
         NotBoss();
+        DetachSteps(false);
+        DetachSteps(true);
         Takeover();
         Allocation();
+    }
+
+    /// <summary>The smooth_camera_switch option (TriggerCamera.SoftSwitches, not in the original): 02000207's boss walking
+    /// away from the player 2 units a frame through detachDistance (gap = distance + distanceOffset 1500 against 3000). The
+    /// original's placed eye jumps over a thousand units in the frame the gap passes it; with the option no frame moves it more
+    /// than a few tens, and past the band the player is framed from zoomOut as in the original.</summary>
+    void DetachSteps(bool soft)
+    {
+        var data = Data(2000207);
+        var player = new V3(0, 0, 0);
+        var bossAt = new V3(1000, 0, 0);
+        var (c, _) = Camera(player);
+        if (soft) c.SoftSwitches = static () => true;
+        c.ObjectPosition = id => id == 77 ? bossAt : null;
+        c.ApplyMapCamera(data);
+        c.Update(1 / 60f);
+        c.SetBoss(77);
+        if (c.Boss is not { } b) { fails.Add("detach: no mode"); return; }
+        c.Update(1 / 60f);
+        var last = b.Placed.Position;
+        float worst = 0;
+        for (float x = 1000; x <= 2000; x += 2)
+        {
+            bossAt = new V3(x, 0, 0);
+            c.Update(1 / 60f);
+            worst = MathF.Max(worst, (b.Placed.Position - last).Length());
+            last = b.Placed.Position;
+        }
+        string what = soft ? "smooth switch" : "original";
+        notes.Add($"detach steps ({what}): worst placed eye step {worst:0.0} units a frame");
+        if (soft && worst > 40f) fails.Add($"detach steps (smooth switch): the eye jumps {worst:0.0} in a frame");
+        if (!soft && worst < 1000f) fails.Add($"detach steps (original): the eye's worst step {worst:0.0} (want the original's jump)");
+        var (far, _) = Placed(player + new V3(0, 0, data.ViewOffsetZ), data.ZoomOut, data.HAngleDeg, data.VAngleDeg);
+        Near($"detach steps ({what}) past the band", b.Placed.Position, far);
     }
 
     void Entry()

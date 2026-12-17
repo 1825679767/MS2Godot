@@ -1478,6 +1478,25 @@ public static class Settings
     }
     static bool? quickPropFade;
 
+    /// <summary>The softened trigger camera switches (Ms2.Ui.CameraSwitchBlend): an auto local camera is left 40 units past
+    /// the edge it starts at (no flicker on the edge), and the boss camera blends between the boss and the player across
+    /// its detach distance instead of jumping. On by default; off is the original. [camera] smooth_camera_switch.</summary>
+    public static bool SmoothCameraSwitch
+    {
+        get => smoothCameraSwitch ??= CfgBool("camera", "smooth_camera_switch", true);
+        set => smoothCameraSwitch = value;
+    }
+    static bool? smoothCameraSwitch;
+
+    /// <summary>A trigger, local or reset camera ending back to the follow camera moves there over 0.3 s instead of the
+    /// original's cut. Off by default (the original). [camera] smooth_camera_cuts.</summary>
+    public static bool SmoothCameraCuts
+    {
+        get => smoothCameraCuts ??= CfgBool("camera", "smooth_camera_cuts", false);
+        set => smoothCameraCuts = value;
+    }
+    static bool? smoothCameraCuts;
+
     // ---- [combat] quality-of-life options (saved in user://settings.cfg, live on next frame) ------------------------
 
     /// <summary>When true, hit NPCs use the original per-frame random jitter (CNpcVibrate::Update @0x14108e300); false

@@ -100,6 +100,11 @@ public sealed class BossTargetCamera
     /// <summary>m_setting: fov and depth of field from the mode before, position and rotation of the shown camera.</summary>
     public LocalCameraSetting Setting => setting;
 
+    /// <summary>The [camera] smooth_camera_switch option: the boss's share of the look point and distance blends over
+    /// <see cref="CameraSwitchBlend.BossBand"/> either side of detachDistance (<see cref="CameraSwitchBlend.BossWeight"/>);
+    /// false, the original, jumps from the boss to the player there.</summary>
+    public bool SoftDetach;
+
     /// <summary>
     /// FUN_140a38570 (@0x140a38570, :350-390): the look point. <paramref name="target"/> is the camera target's place
     /// (vfunc_25 then vfunc_18), <paramref name="boss"/> the boss's (FindObjectById(m_108), its property 0x6200028 entity's
@@ -115,15 +120,16 @@ public sealed class BossTargetCamera
         if (bossId == 0 || boss is not { } b) return ret;   // FindObjectById(0) finds nothing
         var other = b + lift;
         float gap = (other - ret).Length() + distanceOffset;
-        if (gap > detachDistance) return ret;
-        distance = gap;
+        float w = SoftDetach ? CameraSwitchBlend.BossWeight(gap, detachDistance) : gap > detachDistance ? 0f : 1f;
+        if (w <= 0f) return ret;
+        distance = w >= 1f ? gap : zoomOut + w * (gap - zoomOut);
         // Unitize then times the length: the whole vector, its z halved (:385-389)
         var dir = other - ret;
         float len = dir.Length();
         if (len > 1e-6f) dir /= len; else { dir = Vector3.Zero; len = 0; }   // NiPoint3::Unitize
         var half = dir * len;
         half.Z *= 0.5f;
-        return ret + half;
+        return w >= 1f ? ret + half : ret + w * half;
     }
 
     /// <summary>
