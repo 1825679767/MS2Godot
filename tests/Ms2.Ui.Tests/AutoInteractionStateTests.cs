@@ -333,9 +333,7 @@ public sealed class AutoInteractionStateTests
     public void ResetPath_FieldLeaveDropOwnPcCancelsAutoInteraction()
     {
         string live = File.ReadAllText(Path.Combine(RepoRoot(), "game", "net", "LiveSession.cs"));
-        int dropIdx = live.IndexOf("void DropOwnPc()", StringComparison.Ordinal);
-        Assert.That(dropIdx, Is.GreaterThan(0));
-        string dropBlock = live.Substring(dropIdx, Math.Min(600, live.Length - dropIdx));
+        string dropBlock = BraceBlock(live, "void DropOwnPc()");
         Assert.That(dropBlock, Does.Contain("autoInteraction?.Cancel();"));
     }
 
@@ -343,9 +341,7 @@ public sealed class AutoInteractionStateTests
     public void ResetPath_SameFieldTeleportCancelsAutoInteraction()
     {
         string live = File.ReadAllText(Path.Combine(RepoRoot(), "game", "net", "LiveSession.cs"));
-        int idx = live.IndexOf("Inbound.UserMoveByPortal", StringComparison.Ordinal);
-        Assert.That(idx, Is.GreaterThan(0));
-        string block = live.Substring(idx, Math.Min(400, live.Length - idx));
+        string block = BraceBlock(live, "Inbound.UserMoveByPortal");
         Assert.That(block, Does.Contain("autoInteraction?.Cancel();"));
     }
 
@@ -353,9 +349,7 @@ public sealed class AutoInteractionStateTests
     public void ResetPath_RideOnCancelsAutoInteraction()
     {
         string ride = File.ReadAllText(Path.Combine(RepoRoot(), "game", "net", "LiveSession.Ride.cs"));
-        int idx = ride.IndexOf("void OwnRideOn(", StringComparison.Ordinal);
-        Assert.That(idx, Is.GreaterThan(0));
-        string block = ride.Substring(idx, Math.Min(600, ride.Length - idx));
+        string block = BraceBlock(ride, "void OwnRideOn(");
         Assert.That(block, Does.Contain("autoInteraction?.Cancel();"));
     }
 
@@ -363,9 +357,7 @@ public sealed class AutoInteractionStateTests
     public void ResetPath_LocalSkillCastCancelsAutoInteraction()
     {
         string cast = File.ReadAllText(Path.Combine(RepoRoot(), "game", "ui", "HudScene.Cast.cs"));
-        int idx = cast.IndexOf("bool ExitOwnStateForCast(", StringComparison.Ordinal);
-        Assert.That(idx, Is.GreaterThan(0));
-        string block = cast.Substring(idx, Math.Min(350, cast.Length - idx));
+        string block = BraceBlock(cast, "bool ExitOwnStateForCast(");
         Assert.That(block, Does.Contain("CancelAutoInteraction()"));
     }
 
@@ -373,10 +365,115 @@ public sealed class AutoInteractionStateTests
     public void ResetPath_DisconnectCancelsAutoInteraction()
     {
         string live = File.ReadAllText(Path.Combine(RepoRoot(), "game", "net", "LiveSession.cs"));
-        int idx = live.IndexOf("if (game.IsClosed)", StringComparison.Ordinal);
-        Assert.That(idx, Is.GreaterThan(0));
-        string block = live.Substring(idx, Math.Min(300, live.Length - idx));
+        string block = BraceBlock(live, "if (game.IsClosed)");
         Assert.That(block, Does.Contain("autoInteraction?.Cancel();"));
+    }
+
+    /// <summary>
+    /// Slices <paramref name="src"/> from <paramref name="marker"/> through the matching closing brace of its
+    /// method or statement block, skipping C# comments and string/char literals so edits earlier in the method
+    /// cannot push a later call past a fixed character window.
+    /// </summary>
+    static string BraceBlock(string src, string marker)
+    {
+        int start = src.IndexOf(marker, StringComparison.Ordinal);
+        Assert.That(start, Is.GreaterThanOrEqualTo(0), $"marker not found: {marker}");
+        int depth = 0;
+        for (int i = start + marker.Length; i < src.Length; i++)
+        {
+            char c = src[i];
+            if (c == '/' && i + 1 < src.Length && src[i + 1] == '/')
+            {
+                while (i < src.Length && src[i] != '\n') i++;
+                continue;
+            }
+            if (c == '/' && i + 1 < src.Length && src[i + 1] == '*')
+            {
+                i += 2;
+                while (i + 1 < src.Length && !(src[i] == '*' && src[i + 1] == '/')) i++;
+                i++;
+                continue;
+            }
+            if (c == '\'')
+            {
+                i++;
+                while (i < src.Length)
+                {
+                    if (src[i] == '\\') i++;
+                    else if (src[i] == '\'') break;
+                    i++;
+                }
+                continue;
+            }
+            if (c == '"')
+            {
+                bool verbatim = (i > 0 && src[i - 1] == '@') || (i > 1 && src[i - 1] == '$' && src[i - 2] == '@');
+                bool interp = (i > 0 && src[i - 1] == '$') || (i > 1 && src[i - 1] == '@' && src[i - 2] == '$');
+                i = SkipString(src, i, verbatim, interp);
+                continue;
+            }
+            if (c == '{') depth++;
+            else if (c == '}' && depth > 0)
+            {
+                depth--;
+                if (depth == 0) return src.Substring(start, i - start + 1);
+            }
+        }
+        Assert.Fail($"unterminated brace block after: {marker}");
+        return "";
+    }
+
+    static int SkipString(string src, int quoteIdx, bool verbatim, bool interp)
+    {
+        int i = quoteIdx + 1;
+        while (i < src.Length)
+        {
+            char c = src[i];
+            if (interp && c == '{')
+            {
+                if (i + 1 < src.Length && src[i + 1] == '{') { i += 2; continue; }
+                int exprDepth = 1;
+                i++;
+                while (i < src.Length && exprDepth > 0)
+                {
+                    if (src[i] == '\'')
+                    {
+                        i++;
+                        while (i < src.Length)
+                        {
+                            if (src[i] == '\\') i++;
+                            else if (src[i] == '\'') break;
+                            i++;
+                        }
+                    }
+                    else if (src[i] == '"')
+                    {
+                        bool nv = (i > 0 && src[i - 1] == '@') || (i > 1 && src[i - 1] == '$' && src[i - 2] == '@');
+                        bool ni = (i > 0 && src[i - 1] == '$') || (i > 1 && src[i - 1] == '@' && src[i - 2] == '$');
+                        i = SkipString(src, i, nv, ni);
+                    }
+                    else if (src[i] == '{') exprDepth++;
+                    else if (src[i] == '}') exprDepth--;
+                    i++;
+                }
+                continue;
+            }
+            if (verbatim)
+            {
+                if (c == '"')
+                {
+                    if (i + 1 < src.Length && src[i + 1] == '"') { i += 2; continue; }
+                    return i;
+                }
+            }
+            else
+            {
+                if (c == '\\') { i += 2; continue; }
+                if (c == '"') return i;
+            }
+            i++;
+        }
+        return src.Length - 1;
     }
 
     [Test]
