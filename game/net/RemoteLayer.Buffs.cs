@@ -65,11 +65,11 @@ public partial class RemoteLayer
             if (LiveSession.Instance?.OwnPlayer is not { } p || !IsInstanceValid(p)) return null;
             var dummies = Dummies().Pc(p.Gender);
             return new(p, () => World.DummyAnchor.Point(dummies, "Eff_UI", p.Visual?.GetNodeOrNull<Node3D>(ModelPath), p.RootName) ?? p.GlobalPosition,
-                true, null);
+                true, () => p.HudState);
         }
         if (users.TryGetValue(objectId, out var r))
-            return r.Root != null && IsInstanceValid(r.Root) ? new(r.Root, r.Anchor, true, () => r.Pc?.States.Dead ?? false) : null;
-        return npcs.RootOf(objectId) is { } root ? new(root, npcs.AnchorOf(objectId), false, () => npcs.IsDead(objectId)) : null;
+            return r.Root != null && IsInstanceValid(r.Root) ? new(r.Root, r.Anchor, true, () => new(false, false, r.Pc?.States.Dead ?? false)) : null;
+        return npcs.RootOf(objectId) is { } root ? new(root, npcs.AnchorOf(objectId), false, () => new(false, false, npcs.IsDead(objectId))) : null;
     }
 
     static readonly NodePath ModelPath = "Model";
@@ -97,10 +97,11 @@ public partial class RemoteLayer
             if (LiveSession.Instance?.OwnPlayer is not { } p || !IsInstanceValid(p)) return null;
             var dummies = Dummies().Pc(p.Gender);
             return new(p, () => World.DummyAnchor.Point(dummies, "Eff_UI", p.Visual?.GetNodeOrNull<Node3D>(ModelPath), p.RootName) ?? p.GlobalPosition,
-                0, () => p.DeadFlag, () => bars.PcHpBarHeight(null) + p.HpBarOffset + (p.Mount?.Data?.HpBarOffsetY ?? 0));
+                0, () => p.HudState, () => bars.PcHpBarHeight(p.HpBarOffset, p.Mount?.Data));
         }
         if (users.TryGetValue(objectId, out var r) && r.Root != null && IsInstanceValid(r.Root))
-            return new(r.Root, r.Anchor, r.CharacterId, () => r.Pc?.States.Dead ?? false, () => bars.PcHpBarHeight(r.Root));
+            return new(r.Root, r.Anchor, r.CharacterId, () => new(false, false, r.Pc?.States.Dead ?? false),
+                () => bars.PcHpBarHeight(r.Pc?.HpBarExtra ?? 0, r.Ridee?.Mount?.Data));
         return null;
     }
 

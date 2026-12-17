@@ -19,19 +19,21 @@ namespace Ms2Godot.Net;
 /// player (GameObject m_unk_bc).</item>
 /// <item>Teardown (PCBase::vfunc_16, pcbase.cpp:893): an actor whose node is gone or replaced releases its balloon to the pool.</item>
 /// <item>Entity::vfunc_8's PC tests (action state 0x3f, the hidden flag, FUN_141674bc0, IsDead): another player's from
-/// <see cref="PcHudFeed"/> on each change; the local player's dead flag per frame.</item>
+/// <see cref="PcHudFeed"/> on each change; the local player's per frame from <see cref="Target.State"/> (its client state,
+/// hide flag, buff hide and IsDead, as its name tag reads them).</item>
 /// </list>
 /// STILL-OPEN: PC::vfunc_84's ProgressiveLoading test is not fed (a live player's model counts as added, as for the chat
-/// balloons); the local player's state 0x3f and hidden tests are not fed.
+/// balloons).
 /// </summary>
 public sealed partial class LiveBuffBalloons : CanvasLayer, IMovieLayer
 {
-    /// <summary>What the field gives for an object id: its node, its Eff_UI anchor, whether it is a player, and its IsDead.</summary>
-    public readonly record struct Target(Node3D Root, Func<Vector3> Anchor, bool Pc, Func<bool> Dead);
+    /// <summary>What the field gives for an object id: its node, its Eff_UI anchor, whether it is a player, and Entity::vfunc_8's
+    /// inputs read per frame while no <see cref="PcHudFeed"/> part feeds them (the local player, an npc: IsDead alone).</summary>
+    public readonly record struct Target(Node3D Root, Func<Vector3> Anchor, bool Pc, Func<PcHudState> State);
 
     sealed class Tracked
     {
-        public BuffBalloonController.Actor Actor; public Node3D Root; public Func<Vector3> Anchor; public Func<bool> Dead;
+        public BuffBalloonController.Actor Actor; public Node3D Root; public Func<Vector3> Anchor; public Func<PcHudState> State;
         public Action<PcHudState> Take;
     }
 
@@ -127,7 +129,7 @@ public sealed partial class LiveBuffBalloons : CanvasLayer, IMovieLayer
         t = new Tracked
         {
             Actor = new BuffBalloonController.Actor { ObjectId = objectId, Offset = target.Pc ? pcOffset : npcOffset },
-            Root = target.Root, Anchor = target.Anchor, Dead = target.Dead,
+            Root = target.Root, Anchor = target.Anchor, State = target.State,
         };
         if (target.Pc) FeedPc(objectId, t);
         actors[objectId] = t;
@@ -143,13 +145,16 @@ public sealed partial class LiveBuffBalloons : CanvasLayer, IMovieLayer
         if (t.Take != null) Feed?.Invoke()?.DetachPart(objectId, t.Take);
     }
 
+    /// <summary>Entity::vfunc_8's PC inputs of the actor (uihudentity.cpp:185-214).</summary>
+    static void Apply(BuffBalloonController.Actor a, PcHudState s) { a.StateHidden = s.StateHidden; a.Hidden = s.Hidden; a.Dead = s.Dead; }
+
     /// <summary>Another player's actor takes Entity::vfunc_8's PC inputs (state 0x3f, hidden, buff list, IsDead; uihudentity.cpp
     /// :185-214) from the field's feed on each change; the local player's and an npc's read their dead flag per frame.</summary>
     void FeedPc(int objectId, Tracked t)
     {
         if (objectId == SelfObjectId() || Feed?.Invoke() is not { } feed) return;
         var a = t.Actor;
-        t.Take = s => { a.StateHidden = s.StateHidden; a.Hidden = s.Hidden; a.Dead = s.Dead; };
+        t.Take = s => Apply(a, s);
         feed.AttachPart(objectId, t.Take);
     }
 
@@ -174,7 +179,7 @@ public sealed partial class LiveBuffBalloons : CanvasLayer, IMovieLayer
                 eye = viewer != null && IsInstanceValid(viewer) ? viewer.GlobalPosition : camera.GlobalPosition;
             }
             t.Actor.Distance = eye.DistanceTo(t.Root.GlobalPosition);
-            if (t.Take == null) t.Actor.Dead = t.Dead?.Invoke() ?? false;
+            if (t.Take == null && t.State != null) Apply(t.Actor, t.State());
         }
         if (gone.Count > 0) { foreach (var id in gone) Drop(id); gone.Clear(); }
         if (!any) return;

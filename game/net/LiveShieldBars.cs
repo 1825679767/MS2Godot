@@ -23,20 +23,19 @@ namespace Ms2Godot.Net;
 /// <item>Teardown (PCBase::vfunc_16, pcbase.cpp:890): an actor whose node is gone or replaced releases its bar to the pool.</item>
 /// </list>
 /// Entity::vfunc_8's PC tests (n 0, @0x140e85dd0: action state 0x3f, the hidden flag, FUN_141674bc0) take another player's
-/// <see cref="PcHudFeed"/> on each change.
-/// STILL-OPEN: PC::vfunc_81's optimizer test (FUN_1409f7ea0 / FUN_14123dbd0) is not ported (never gated by it); the local
-/// player's state 0x3f and hidden tests are not fed; another player's m_f174 and mount offset are read
-/// from its HP bar, so a player without one takes OffsetPcHpbar alone.
+/// <see cref="PcHudFeed"/> on each change, and the local player's per frame from <see cref="Target.State"/>.
+/// STILL-OPEN: PC::vfunc_81's optimizer test (FUN_1409f7ea0 / FUN_14123dbd0) is not ported (never gated by it).
 /// </summary>
 public sealed partial class LiveShieldBars : CanvasLayer, IMovieLayer
 {
     /// <summary>What the field gives for an object id: its node, its Eff_UI anchor, its character id (0 for the local
-    /// player), its IsDead and its FUN_141670390.</summary>
-    public readonly record struct Target(Node3D Root, Func<Vector3> Anchor, long CharacterId, Func<bool> Dead, Func<float> Height);
+    /// player), Entity::vfunc_8's inputs read per frame while no <see cref="PcHudFeed"/> part feeds them (the local player), and
+    /// its FUN_141670390.</summary>
+    public readonly record struct Target(Node3D Root, Func<Vector3> Anchor, long CharacterId, Func<PcHudState> State, Func<float> Height);
 
     sealed class Tracked
     {
-        public ShieldBarController.Actor Actor; public Node3D Root; public Func<Vector3> Anchor; public Func<bool> Dead;
+        public ShieldBarController.Actor Actor; public Node3D Root; public Func<Vector3> Anchor; public Func<PcHudState> State;
         public Func<float> Height; public long CharacterId; public bool Own;
         public Action<PcHudState> Take;
     }
@@ -146,7 +145,7 @@ public sealed partial class LiveShieldBars : CanvasLayer, IMovieLayer
         t = new Tracked
         {
             Actor = new ShieldBarController.Actor { ObjectId = objectId },
-            Root = target.Root, Anchor = target.Anchor, Dead = target.Dead, Height = target.Height,
+            Root = target.Root, Anchor = target.Anchor, State = target.State, Height = target.Height,
             CharacterId = target.CharacterId, Own = objectId == SelfObjectId(),
         };
         FeedPc(objectId, t);
@@ -163,13 +162,16 @@ public sealed partial class LiveShieldBars : CanvasLayer, IMovieLayer
         if (t.Take != null) Feed?.Invoke()?.DetachPart(objectId, t.Take);
     }
 
+    /// <summary>Entity::vfunc_8's PC inputs of the actor (uihudentity.cpp:185-214).</summary>
+    static void Apply(ShieldBarController.Actor a, PcHudState s) { a.StateHidden = s.StateHidden; a.Hidden = s.Hidden; a.Dead = s.Dead; }
+
     /// <summary>Another player's actor takes Entity::vfunc_8's PC inputs (state 0x3f, hidden, buff list, IsDead; uihudentity.cpp
     /// :185-214) from the field's feed on each change; the local player's and an npc's read their dead flag per frame.</summary>
     void FeedPc(int objectId, Tracked t)
     {
         if (objectId == SelfObjectId() || Feed?.Invoke() is not { } feed) return;
         var a = t.Actor;
-        t.Take = s => { a.StateHidden = s.StateHidden; a.Hidden = s.Hidden; a.Dead = s.Dead; };
+        t.Take = s => Apply(a, s);
         feed.AttachPart(objectId, t.Take);
     }
 
@@ -197,7 +199,7 @@ public sealed partial class LiveShieldBars : CanvasLayer, IMovieLayer
                 eye = viewer != null && IsInstanceValid(viewer) ? viewer.GlobalPosition : camera.GlobalPosition;
             }
             t.Actor.Distance = eye.DistanceTo(t.Root.GlobalPosition);
-            if (t.Take == null) t.Actor.Dead = t.Dead?.Invoke() ?? false;
+            if (t.Take == null && t.State != null) Apply(t.Actor, t.State());
             t.Actor.Offset = t.Height?.Invoke() ?? 0;
         }
         if (!any) return;
