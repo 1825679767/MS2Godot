@@ -1807,11 +1807,8 @@ public sealed partial class RemoteLayer : Node3D
     {
         var at = new Vector3(packet.X, Ms2.Formats.World.SpawnGroundSnap.RaisedZ(packet.Y), packet.Z);
         var space = GetWorld3D().DirectSpaceState;
-        using var q = PhysicsRayQueryParameters3D.Create(at, at + Vector3.Down * MoveConfig.UnlimitedRay, MoveConfig.DownRayGroups);
-        q.HitBackFaces = false;
-        using var hit = space.IntersectRay(q);
-        if (hit.Count == 0) return at;
-        var hitPos = (Vector3)hit[PhysicsKeys.Position];
+        if (RayQuery.CastDownUnlimited(space, at, MoveConfig.DownRayGroups) is not { } hit) return at;
+        var hitPos = hit.Position;
         var p = hitPos + Vector3.Up * Ms2.Formats.World.SpawnGroundSnap.Lift;
         // CPhysXHelper::CheckCapsuleOverlap (@0x14168a770, physxhelper.cpp:529-556): the PC capsule at the point on 0x289
         using var shape = new CapsuleShape3D { Radius = MoveConfig.Radius, Height = MoveConfig.Height };

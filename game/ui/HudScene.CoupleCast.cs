@@ -110,11 +110,10 @@ public partial class HudScene
         public bool EntityBelow(System.Numerics.Vector3 point, out bool blocked)
         {
             blocked = false;
-            using var hit = Down(point, MoveConfig.UnlimitedRay);
-            if (hit.Count == 0) return false;
-            var col = hit[PhysicsKeys.Collider].AsGodotObject();
+            if (RayQuery.CastDownUnlimited(space, G(point), MoveConfig.DownRayGroups) is not { } hit) return false;
+            var col = GodotObject.InstanceFromId(hit.ColliderId);
             if (col is CharacterBody3D || col is Node n && n.HasMeta(MoveConfig.ControllerMeta)) return false;
-            blocked = ColliderTags.Of(col, (int)hit[PhysicsKeys.Shape]).CoupleBlocked;
+            blocked = ColliderTags.Of(col, hit.Shape).CoupleBlocked;
             return true;
         }
     }

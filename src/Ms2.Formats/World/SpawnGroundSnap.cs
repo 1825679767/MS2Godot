@@ -18,8 +18,26 @@ public static class SpawnGroundSnap
     public const uint DownRayGroups = 0x389;
     public const uint CheckCapsuleOverlapGroups = 0x289;
 
+    /// <summary>
+    /// Two-stage downward ray parameters for porting CPhysXHelper::RayCastFixedDirection with unlimited length
+    /// (physxhelper.cpp:451-470 -> CastRay, physxhelper.cpp:187-234, NxScene::raycastAllShapes with fMaxDist = FLT_MAX).
+    /// GodotPhysics3D's Geometry3D::segment_intersects_triangle (via GodotFaceShape3D::intersect_segment) requires
+    /// t &gt; CMP_EPSILON (1e-5 of segment length), and GodotConcavePolygonShape3D::_cull_segment requires d &gt; 0, so a single
+    /// 1,000,000-unit ray misses ConcavePolygonShape3D faces within [0, 10] units of the origin (including coplanar faces
+    /// at t = 0, which PhysX hits). Casting a near ray of <see cref="NearRayLength"/> lifted by <see cref="SurfaceRayEps"/>
+    /// first (rejecting hits above origin + <see cref="CoplanarTol"/>) and falling back with <see cref="NearRayOverlap"/>
+    /// closes both the coplanar and near blind zones.
+    /// </summary>
+    public const float NearRayLength = 200f;
+    public const float NearRayOverlap = 50f;
+    public const float SurfaceRayEps = 0.05f;
+    public const float CoplanarTol = 0.005f;
+
     /// <summary>kPos.z += 25.0f (scenestategame.cpp:11138).</summary>
     public static float RaisedZ(float packetZ) => packetZ + Lift;
+
+    /// <summary>True when a downward ray hit lies at (coplanar, t = 0) or below the ray origin.</summary>
+    public static bool IsAtOrBelowOrigin(float originZ, float hitZ) => hitZ <= originZ + CoplanarTol;
 
     /// <summary>Final spawn Z: <c>groundHitZ + 25</c> when the down ray hit and the capsule at that point does not overlap
     /// <see cref="CheckCapsuleOverlapGroups"/>, else <c>packetZ + 25</c> (scenestategame.cpp:11174-11181).</summary>

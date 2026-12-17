@@ -93,6 +93,33 @@ sealed class RayQuery
         return d.Count == 0 ? null : (Vector3)d[PhysicsKeys.Position];
 #endif
     }
+
+    /// <summary>
+    /// Unlimited-length downward stand-in for CPhysXHelper::RayCastFixedDirection (physxhelper.cpp:451-470 -> CastRay,
+    /// physxhelper.cpp:187-234, NxScene::raycastAllShapes with fMaxDist = FLT_MAX).
+    /// Closes the GodotPhysics3D triangle-ray blind zone (Geometry3D::segment_intersects_triangle via
+    /// GodotFaceShape3D::intersect_segment requires t &gt; CMP_EPSILON = 1e-5 of segment length, 10 units on a 1,000,000-unit
+    /// ray, and GodotConcavePolygonShape3D::_cull_segment requires d &gt; 0, rejecting coplanar t = 0 hits) by casting a
+    /// lifted near ray first and falling back to the far ray with overlap.
+    /// Main thread only.
+    /// </summary>
+    public static Hit? CastDownUnlimited(PhysicsDirectSpaceState3D space, Vector3 from, uint groups)
+    {
+        using var q = new PhysicsRayQueryParameters3D { CollisionMask = groups, HitBackFaces = false };
+        q.From = from + Vector3.Up * Ms2.Formats.World.SpawnGroundSnap.SurfaceRayEps;
+        q.To = from + Vector3.Down * Ms2.Formats.World.SpawnGroundSnap.NearRayLength;
+        if (Cast(space, q, out var hit, out _))
+        {
+            if (Ms2.Formats.World.SpawnGroundSnap.IsAtOrBelowOrigin(from.Y, hit.Position.Y))
+                return hit;
+            q.From = from;
+            if (Cast(space, q, out hit, out _))
+                return hit;
+        }
+        q.From = from + Vector3.Down * (Ms2.Formats.World.SpawnGroundSnap.NearRayLength - Ms2.Formats.World.SpawnGroundSnap.NearRayOverlap);
+        q.To = from + Vector3.Down * Movement.MoveConfig.UnlimitedRay;
+        return Cast(space, q, out hit, out _) ? hit : null;
+    }
 }
 
 /// <summary>
