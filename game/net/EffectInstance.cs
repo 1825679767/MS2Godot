@@ -1271,7 +1271,8 @@ void fragment() {
                 if (tex != null) SetTexture(mat, FxParam.Tex, tex);
                 var detailMap = pm.Maps.GetValueOrDefault("detail");
                 var glowMap = pm.Maps.GetValueOrDefault("glow");
-                var gtex = glowMap?.File != null ? mb.Texture(glowMap.File) : null;
+                // A glow flipbook whose static texture is missing still binds its first frame, as on the mesh path.
+                var gtex = MapTexture(d.Material, "glow");
                 if (gtex == null) glowMap = null;
                 else
                 {
