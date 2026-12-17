@@ -69,6 +69,15 @@ public partial class LiveSession
         constructionGuides.End();
     }
 
+    /// <summary>The own construction guide's root point while its model is in the tree, else null (the guide that
+    /// CConstructionGuideObject::vfunc_10 puts in BGTransparencyMgr's test set while m_bLocal, cubecraft_1.cpp:787-790).</summary>
+    internal Godot.Vector3? OwnConstructionGuideAt()
+    {
+        if (constructionGuides == null || CubeCraft.Guide is not { } g || constructionGuides.RootOf(g) is not { } root
+            || !root.IsInsideTree() || !root.IsVisibleInTree()) return null;
+        return root.GlobalPosition;
+    }
+
     /// <summary>Another player's construction guide as shown here (the live check, <see cref="World.ConstructionGuideActors.Other"/>).</summary>
     internal bool OtherConstructionGuide(out System.Numerics.Vector3 at, out int itemId, out bool itemModel, out string sequence)
     {
