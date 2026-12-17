@@ -145,7 +145,20 @@ public sealed class UiAssets
         return set.ReadableBase;
     }
 
-    public Font FontFor(string fontClass, bool readable, float oversampling = 0)
+    /// <summary>
+    /// The largest raster size whose plain text keeps a subpixel x: the engine's Auto setting rounds advances and x to whole
+    /// pixels above it (one raster per glyph), and keeps a quarter (up to 16 px) or a half pixel grid below it.
+    /// </summary>
+    public const int HalfSubpixelMaxSize = 20;
+
+    /// <summary>Whether plain text rasterized at <paramref name="px"/> takes the half-pixel grid font
+    /// (<see cref="FontFor(string, bool, float, bool)"/> halfSubpixel).</summary>
+    public static bool HalfSubpixel(float px) => px <= HalfSubpixelMaxSize;
+
+    /// <paramref name="halfSubpixel"/>: plain text that only ever draws at a raster size of at most
+    /// <see cref="HalfSubpixelMaxSize"/> gets a font whose glyphs sit on a half raster pixel grid instead of the engine's
+    /// quarter grid; its advances are the Auto ones at those sizes. Larger sizes keep Auto (whole pixel advances).
+    public Font FontFor(string fontClass, bool readable, float oversampling = 0, bool halfSubpixel = false)
     {
         if (Settings.ReadableFont)
         {
@@ -163,7 +176,8 @@ public sealed class UiAssets
         }
         if (string.IsNullOrEmpty(fontClass)) return Fallback;
         var set = Fonts;
-        string key = readable ? fontClass + "#readable" + oversampling.ToString("R", System.Globalization.CultureInfo.InvariantCulture) : fontClass;
+        string key = readable ? fontClass + "#readable" + oversampling.ToString("R", System.Globalization.CultureInfo.InvariantCulture)
+            : halfSubpixel ? fontClass + "#half" : fontClass;
         if (set.Fonts.TryGetValue(key, out var f)) return f;
         Font result = Fallback;
         if (BaseFont(fontClass) is { } b)
@@ -171,11 +185,12 @@ public sealed class UiAssets
             // a duplicate shares the base's TTF bytes in the engine (a Data set from C# makes a new copy)
             var ff = (FontFile)b.Duplicate();
             if (readable) { ff.Hinting = TextServer.Hinting.Light; ff.Oversampling = oversampling; }
-            // Body text keeps a subpixel x (Scaleform draws its one cached raster at a fractional x) on a half raster pixel
-            // grid, about a third of a screen pixel at the ramp scale. The engine's default quarter grid rasterizes each
-            // glyph up to four times: at 16 px the HUD's own text then nearly fills the 256 px atlas page, a dialog's few
-            // more glyphs spill onto a second page, and text mixing two pages breaks the canvas batch at every switch.
-            else ff.SubpixelPositioning = TextServer.SubpixelPositioning.OneHalf;
+            // Body text up to 20 px keeps a subpixel x (Scaleform draws its one cached raster at a fractional x) on a half
+            // raster pixel grid, about a third of a screen pixel at the ramp scale. The engine's Auto quarter grid rasterizes
+            // each glyph up to four times: at 16 px the HUD's own text then nearly fills the 256 px atlas page, a dialog's
+            // few more glyphs spill onto a second page, and text mixing two pages breaks the canvas batch at every switch.
+            // Above 20 px Auto already draws one raster per glyph at whole pixel advances, which a half grid would double.
+            else if (halfSubpixel) ff.SubpixelPositioning = TextServer.SubpixelPositioning.OneHalf;
             result = ff;
         }
         return set.Fonts[key] = result;

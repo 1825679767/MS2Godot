@@ -40,8 +40,8 @@ public partial class NTextInput : Control
         if (Size == Vector2.Zero) Size = first.Size;
         var tf = first.Texts.FirstOrDefault(t => t.Name == TextField) ?? first.Texts.FirstOrDefault();
         var def = tf?.Def;
-        var font = NativeUi.Assets.FontFor((string)def?["fontClass"]);
         int size = (int)Math.Round(UiBuilder.F(def?["size"], 12));
+        var font = NativeUi.Assets.FontFor((string)def?["fontClass"], false, 0, UiAssets.HalfSubpixel(size));
         var color = UiBuilder.ParseColor((string)def?["color"], Colors.White);
         Edit = new LineEdit
         {

@@ -47,9 +47,10 @@ public static class NativeUi
     /// <summary>A Label formatted as a movie text field (font class, size, colour, alignment, wrap, glow/shadow filters).</summary>
     public static Label MakeLabel(JsonNode def, JsonNode filters = null)
     {
-        var font = Assets?.FontFor((string)def?["fontClass"]);
         float size = UiBuilder.F(def?["size"], 12);
-        var ls = new LabelSettings { Font = font, FontSize = Math.Max(1, (int)Math.Round(size)), FontColor = UiBuilder.ParseColor((string)def?["color"], Colors.Black) };
+        int px = Math.Max(1, (int)Math.Round(size));
+        var font = Assets?.FontFor((string)def?["fontClass"], false, 0, UiAssets.HalfSubpixel(px));
+        var ls = new LabelSettings { Font = font, FontSize = px, FontColor = UiBuilder.ParseColor((string)def?["color"], Colors.Black) };
         foreach (var f in filters as JsonArray ?? new JsonArray())
         {
             var type = (string)f["type"];
