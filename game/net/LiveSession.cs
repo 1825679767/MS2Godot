@@ -1138,10 +1138,17 @@ public partial class LiveSession : Node
         {
             if (player != null && GodotObject.IsInstanceValid(player)
                 && Look.PlayerLook.RefreshWorn(player, OwnWornWithGear(), OwnHeld(), OwnTagged()) > 0)
+            {
                 OwnBuffList?.ApplyAlphaBlending();
+                OwnVisualRedressed?.Invoke();
+            }
         }
         else Items.Apply(new ItemMessage.Update(item.Uid, item));
     }
+
+    /// <summary>Raised after the own player's 3D meshes are redressed (equip, costume, craft gear, held tool), so active
+    /// outline copies on the player silhouette rebuild.</summary>
+    public Action OwnVisualRedressed;
 
     /// <summary>The own body follows a change of its worn items (<see cref="Look.PlayerLook.Redress"/>): MyPC::vfunc_127 /
     /// vfunc_128 (mypc.cpp:4892-4915) for a put-on or put-off, the worn item's model update for an ItemUpdate read again, and
@@ -1151,6 +1158,7 @@ public partial class LiveSession : Node
         if (player == null || !GodotObject.IsInstanceValid(player)) return;
         Look.PlayerLook.Redress(player, OwnWornWithGear(), force, OwnHeld(), OwnTagged());
         OwnBuffList?.ApplyAlphaBlending();   // PC::vfunc_127 / vfunc_128's FUN_141656710 (pc.cpp:1410, :1425): the new models take the buff alpha
+        OwnVisualRedressed?.Invoke();
     }
 
     /// <summary>The item worn on layer 5: the instrument state's preset item while it plays (StatePlayInstrument::vfunc_4's

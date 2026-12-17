@@ -467,4 +467,15 @@ public class FieldReactorsTests
         neg.HasReactorNamed = n => n == $"Reactor_{negKey}";
         Assert.That(FieldReactors.CheckCreatePlacement(neg), Is.EqualTo(1));
     }
+
+    [Test]
+    public void CanPlayerReactMatchesFun140b7a5e0()
+    {
+        // FUN_140b7a5e0 (reactor.cpp:585-596): state == 1, not on water (FUN_141675ed0 == 0), sub-scene == 0x620001d
+        Assert.That(FieldReactors.CanPlayerReact(1, onWater: false, SubSceneId.Field), Is.True);
+        Assert.That(FieldReactors.CanPlayerReact(2, onWater: false, SubSceneId.Field), Is.False);
+        Assert.That(FieldReactors.CanPlayerReact(1, onWater: true, SubSceneId.Field), Is.False);
+        Assert.That(FieldReactors.CanPlayerReact(1, onWater: false, SubSceneId.BeautyShop), Is.False);
+        Assert.That(FieldReactors.CanPlayerReact(1, onWater: false, 0), Is.False);
+    }
 }

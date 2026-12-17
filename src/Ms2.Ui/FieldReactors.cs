@@ -81,6 +81,11 @@ public interface IReactorUser
 /// </summary>
 public sealed class FieldReactors
 {
+    /// <summary>FUN_140b7a5e0 (@0x140b7a5e0, reactor.cpp:585-596): player state is 1 (idle), PCBase::FUN_141675ed0 is 0
+    /// (not standing on a water entity), and GFxSceneService::GetSubSceneId is 0x620001d (the field sub-scene).</summary>
+    public static bool CanPlayerReact(int stateId, bool onWater, int subSceneId) =>
+        stateId == 1 && !onWater && subSceneId == SubSceneId.Field;
+
     /// <summary>One CReactor.</summary>
     public sealed class Reactor
     {

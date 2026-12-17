@@ -63,6 +63,7 @@ public sealed class FieldInteractDraws
     FieldBuilder meshBuilder;
     readonly Dictionary<LiveInteractObject, FieldNpcs.TriggerActor> spawnedActors = new();   // the mode 9 actor objects
     readonly Dictionary<LiveInteractObject, (Node3D NodeA, Node3D NodeB)> spawnedMeshes = new();   // the mode 9 mesh objects (e.g. billboards)
+    readonly Dictionary<LiveInteractObject, (string Ani, Node3D Node, bool Active)> reactAniMeshes = new();   // extra mesh assets set by PlayReactAni
     readonly Dictionary<ModelMesh, (Mesh Mesh, Material Glow)> spawnedMeshCache = new();
     readonly Dictionary<LiveInteractObject, List<Node>> outlined = new();   // the highlighted objects' outline copies
     readonly Dictionary<int, List<Node>> outlinedCubes = new();             // the highlighted map weapon cubes' (cell key)
@@ -243,9 +244,11 @@ public sealed class FieldInteractDraws
     /// <summary>The FieldProps twin drawing the entity's reactable model, or null.</summary>
     public FieldEntity ReactableProp(FieldEntity e) => e != null && props != null && reactableProps.TryGetValue(e, out var twin) ? twin : null;
 
-    /// <summary>Whether the object's entity is drawn: its mesh instances, spawned mesh, or its actor (null: neither is drawn here).</summary>
+    /// <summary>Whether the object's entity is drawn: its mesh instances, spawned mesh, react-ani mesh, or its actor (null: neither is drawn here).</summary>
     public bool? Drawn(LiveInteractObject o) =>
-        o?.Entity == null ? null : Shown(o.Entity) ?? (spawnedMeshes.TryGetValue(o, out var sm)
+        o?.Entity == null ? null
+        : reactAniMeshes.TryGetValue(o, out var ra) && ra.Active && GodotObject.IsInstanceValid(ra.Node) ? ra.Node.Visible
+        : Shown(o.Entity) ?? (spawnedMeshes.TryGetValue(o, out var sm)
             ? (sm.NodeA?.Visible == true || sm.NodeB?.Visible == true) : ActorOf(o, out var a) ? a.Visible : null);
 
     /// <summary>The object's actor: a placed interact actor of its entity, or the actor its add made; null when it has none.</summary>
@@ -268,6 +271,7 @@ public sealed class FieldInteractDraws
         if (spawnedNow) Spawn(o);
         if (LiveInteractObjects.MeshDraw(o, out bool visible, out string asset, out int collision))
         {
+            if (asset != null) DeactivateReactAniMesh(o);
             LiveInteractObjects.ApplyMeshAsset(o, asset);   // vfunc_3 sets IsVisible, then the asset: one draw switch here
             SetVisible(o, visible);
             SwapCollision(o);
@@ -282,6 +286,7 @@ public sealed class FieldInteractDraws
             else if (o.AssetType == 1)
             {
                 // the tower's FUN_1413ff690 alone: the entity keeps the load's IsVisible
+                DeactivateReactAniMesh(o);
                 LiveInteractObjects.ApplyMeshAsset(o, towerAsset);
                 SetVisible(o, o.Entity.Bool("IsVisible", true));
                 SwapCollision(o);
@@ -316,9 +321,9 @@ public sealed class FieldInteractDraws
         reactionHandle = effects.Spawn(effect, StateAt(at), false, 0);
     }
 
-    /// <summary>CInteractMeshObject::PlayReactAni (interactobject.cpp:936-937) through FUN_1413ff690 (:909-921): an actor plays the
-    /// sequence once; a mesh entity's NifAsset becomes the asset, which changes the drawn model only where it names the entity's
-    /// asset A or B (STILL-OPEN: an asset the entity does not carry has no loaded model to show here).</summary>
+    /// <summary>CInteractMeshObject::PlayReactAni (@0x1413ff840, interactobject.cpp:936-937) through FUN_1413ff690 (:909-921):
+    /// an actor plays the sequence once; a mesh entity's NifAsset becomes the asset, switching to A/B when it matches either
+    /// or spawning a dynamic mesh node for any other asset URN.</summary>
     public void ReactObjectAni(LiveInteractObject o, string ani)
     {
         if (model == null || o == null) return;
@@ -326,12 +331,51 @@ public sealed class FieldInteractDraws
         {
             if (ActorOf(o, out var actor)) actor.PlayAnimation(ani);
         }
-        else if (o.AssetType == 1 && (string.Equals(ani, o.AssetA, StringComparison.Ordinal) || string.Equals(ani, o.AssetB, StringComparison.Ordinal)))
+        else if (o.AssetType == 1)
         {
-            LiveInteractObjects.ApplyMeshAsset(o, ani);
-            SetVisible(o, o.State != 2);
-            SwapCollision(o);
+            if (string.Equals(ani, o.AssetA, StringComparison.Ordinal) || string.Equals(ani, o.AssetB, StringComparison.Ordinal))
+            {
+                DeactivateReactAniMesh(o);
+                LiveInteractObjects.ApplyMeshAsset(o, ani);
+                SetVisible(o, o.State != 2);
+                SwapCollision(o);
+            }
+            else if (!string.IsNullOrEmpty(ani) && o.Entity != null && EnsureReactAniMesh(o, ani))
+            {
+                SetVisible(o, o.State != 2);
+                SwapCollision(o);
+            }
         }
+    }
+
+    void DeactivateReactAniMesh(LiveInteractObject o)
+    {
+        if (reactAniMeshes.TryGetValue(o, out var ra) && ra.Active)
+        {
+            if (ra.Node != null && GodotObject.IsInstanceValid(ra.Node)) ra.Node.Visible = false;
+            reactAniMeshes[o] = (ra.Ani, ra.Node, false);
+        }
+    }
+
+    bool EnsureReactAniMesh(LiveInteractObject o, string ani)
+    {
+        if (reactAniMeshes.TryGetValue(o, out var existing) && string.Equals(existing.Ani, ani, StringComparison.Ordinal)
+            && existing.Node != null && GodotObject.IsInstanceValid(existing.Node))
+        {
+            reactAniMeshes[o] = (existing.Ani, existing.Node, true);
+            return true;
+        }
+        var parent = OutlineParent ?? spawnParent;
+        if (meshBuilder == null || parent == null || !GodotObject.IsInstanceValid(parent)) return false;
+        var me = meshBuilder.ScenegraphModel(ani);
+        if (me == null) return false;
+        if (existing.Node != null && GodotObject.IsInstanceValid(existing.Node)) existing.Node.QueueFree();
+        var xf = ModelBuilder.ToGodot(o.Entity.Transform);
+        var node = BuildSpawnedMeshNode(o.Name + "_React", me, xf);
+        node.Visible = false;
+        parent.AddChild(node);
+        reactAniMeshes[o] = (ani, node, true);
+        return true;
     }
 
     /// <summary>The object's remove (InteractObject mode 10): its entity goes (hidden here), its state effect is removed and its
@@ -351,6 +395,8 @@ public sealed class FieldInteractDraws
             if (sm.NodeA != null && GodotObject.IsInstanceValid(sm.NodeA)) sm.NodeA.QueueFree();
             if (sm.NodeB != null && GodotObject.IsInstanceValid(sm.NodeB)) sm.NodeB.QueueFree();
         }
+        if (reactAniMeshes.Remove(o, out var ra) && ra.Node != null && GodotObject.IsInstanceValid(ra.Node))
+            ra.Node.QueueFree();
     }
 
     /// <summary>
@@ -361,10 +407,10 @@ public sealed class FieldInteractDraws
     /// tagged geometry into the outline mask in that colour and the local player's in black (CollectOutlineTargets, :219-).
     /// Here each drawn part of the entity gets a copy on <see cref="OutlinePass.Layer"/> in a flat colour: its shown instances
     /// a mesh at the instance's place under <see cref="OutlineParent"/>, its FieldProps node or actor a child of each mesh
-    /// (which follows the node's pose and visibility); the player's meshes a black child each while anything is outlined.
-    /// Built only on a change (here, a draw switch while highlighted, the remove); nothing runs per frame.
-    /// STILL-OPEN: the copies draw unshaded, so a mesh's alpha test or vertex motion does not carry into the mask; the
-    /// player's copies are made when the first outline comes, so gear changed while one stays has none.
+    /// (which follows the node's pose and visibility); the player's meshes a black child each while anything is outlined
+    /// (rebuilt by <see cref="RefreshPlayerOutline"/> whenever the player is redressed).
+    /// Built only on a change (here, a draw switch while highlighted, redress, the remove); nothing runs per frame.
+    /// STILL-OPEN: the copies draw unshaded, so a mesh's alpha test or vertex motion does not carry into the mask.
     /// </summary>
     public void Highlight(LiveInteractObject o, bool on)
     {
@@ -498,6 +544,8 @@ public sealed class FieldInteractDraws
             if (sm.NodeA != null && GodotObject.IsInstanceValid(sm.NodeA) && sm.NodeA.Visible) CopyMeshes(sm.NodeA, outlineColour, copies);
             if (sm.NodeB != null && GodotObject.IsInstanceValid(sm.NodeB) && sm.NodeB.Visible) CopyMeshes(sm.NodeB, outlineColour, copies);
         }
+        if (reactAniMeshes.TryGetValue(o, out var ra) && ra.Active && ra.Node != null && GodotObject.IsInstanceValid(ra.Node) && ra.Node.Visible)
+            CopyMeshes(ra.Node, outlineColour, copies);
         if (ActorOf(o, out var a) && GodotObject.IsInstanceValid(a.Root) && a.Visible) CopyMeshes(a.Root, outlineColour, copies);
     }
 
@@ -577,16 +625,33 @@ public sealed class FieldInteractDraws
         copies.Clear();
     }
 
+    /// <summary>Rebuilds the local player's black outline copies after gear/costume/held-item redress while any outline is active.</summary>
+    public void RefreshPlayerOutline()
+    {
+        if (playerOutline.Count == 0 && !AnyOutlined()) return;
+        Free(playerOutline);
+        if (AnyOutlined())
+        {
+            outlineBlack ??= OutlineMaterial(new Color(0, 0, 0));
+            CopyMeshes(Player?.Invoke(), outlineBlack, playerOutline);
+        }
+    }
+
+    bool AnyOutlined()
+    {
+        foreach (var l in outlined.Values) if (l.Count > 0) return true;
+        foreach (var l in outlinedCubes.Values) if (l.Count > 0) return true;
+        foreach (var l in outlinedBanners.Values) if (l.Count > 0) return true;
+        foreach (var l in outlinedLifts.Values) if (l.Count > 0) return true;
+        foreach (var l in outlinedPlaced.Values) if (l.Count > 0) return true;
+        return false;
+    }
+
     /// <summary>SetStepActive(0x11, any outlined) (ms2outlinepreprocessor.cpp:139): the mask and the composite run only while a
     /// copy is drawn, and the player's black copies are there only then.</summary>
     void UpdateOutline()
     {
-        bool any = false;
-        foreach (var l in outlined.Values) if (l.Count > 0) { any = true; break; }
-        if (!any) foreach (var l in outlinedCubes.Values) if (l.Count > 0) { any = true; break; }
-        if (!any) foreach (var l in outlinedBanners.Values) if (l.Count > 0) { any = true; break; }
-        if (!any) foreach (var l in outlinedLifts.Values) if (l.Count > 0) { any = true; break; }
-        if (!any) foreach (var l in outlinedPlaced.Values) if (l.Count > 0) { any = true; break; }
+        bool any = AnyOutlined();
         if (any && playerOutline.Count == 0)
         {
             outlineBlack ??= OutlineMaterial(new Color(0, 0, 0));
@@ -710,12 +775,14 @@ public sealed class FieldInteractDraws
     void SetVisible(LiveInteractObject o, bool visible)
     {
         if (o.Entity == null) return;
+        bool hasExtra = reactAniMeshes.TryGetValue(o, out var ra) && ra.Active && ra.Node != null && GodotObject.IsInstanceValid(ra.Node);
+        bool showBase = visible && !hasExtra;
         bool hasA = meshes.TryGetValue(o.Entity, out var t);
         bool hasB = reactables.TryGetValue(o.Entity, out var b);
         bool propA = props != null && ownProps.Contains(o.Entity);
         var twin = ReactableProp(o.Entity);
         bool onB = (hasB || twin != null) && o.ShowsAssetB;
-        bool wantA = visible && !onB, wantB = visible && onB;
+        bool wantA = showBase && !onB, wantB = showBase && onB;
         bool change = hasA && (t.Target.Shown != wantA || Fader.Fading(t.Id)) || hasB && (b.Target.Shown != wantB || Fader.Fading(b.Id))
                       || propA && props.Shown(o.Entity) != wantA || twin != null && props.Shown(twin) != wantB;
         if (change)
@@ -729,10 +796,11 @@ public sealed class FieldInteractDraws
         if (spawnedMeshes.TryGetValue(o, out var sm))
         {
             bool useB = sm.NodeB != null && o.ShowsAssetB;
-            bool wantSpawnA = visible && !useB, wantSpawnB = visible && useB;
+            bool wantSpawnA = showBase && !useB, wantSpawnB = showBase && useB;
             if (sm.NodeA != null && GodotObject.IsInstanceValid(sm.NodeA) && sm.NodeA.Visible != wantSpawnA) { sm.NodeA.Visible = wantSpawnA; change = true; }
             if (sm.NodeB != null && GodotObject.IsInstanceValid(sm.NodeB) && sm.NodeB.Visible != wantSpawnB) { sm.NodeB.Visible = wantSpawnB; change = true; }
         }
+        if (hasExtra && ra.Node.Visible != visible) { ra.Node.Visible = visible; change = true; }
         if (ActorOf(o, out var a) && GodotObject.IsInstanceValid(a.Root) && a.Visible != visible)
         {
             a.Visible = visible;
