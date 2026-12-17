@@ -6941,8 +6941,9 @@ public partial class LiveSession : Node
                     // "feel:<x>:<y>:<z>:<tx>:<ty>:<secs>:<jumpMs>:<on>": the movement-feel options in <on> turned on (g stick to stairs
                     // and slopes, c bounce off low ceilings, s smooth stair steps; "-" none) and the rest off, the pc put at that field
                     // point (MS2 axes) and run toward (tx, ty) for secs (in place when the target is the start), the jump key held
-                    // 50 ms at jumpMs (-1 none); then the options as they were. Each frame goes to <MS2_LIVE_MOVE_SHOTS>/feel_<n>.tsv as
-                    // seconds, frame ms, the body's x y z (Godot axes), the drawn height (Player.ShownPosition), grounded, state
+                    // from jumpMs for 50 ms and at least one frame (-1 none); then the options as they were. Each frame goes to
+                    // <MS2_LIVE_MOVE_SHOTS>/feel_<n>.tsv as seconds, frame ms, the body's x y z (Godot axes), the drawn height
+                    // (Player.ShownPosition), grounded, state
                     var a = step[5..].Split(':');
                     var q = a[..7].Select(v => float.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
                     string optsOn = a.Length > 7 ? a[7] : "-";
@@ -6962,6 +6963,7 @@ public partial class LiveSession : Node
                     var rows = new System.Text.StringBuilder();
                     var clock = System.Diagnostics.Stopwatch.StartNew();
                     double last = 0;
+                    int pressFrames = 0;
                     while (clock.Elapsed.TotalSeconds < q[5])
                     {
                         double t = clock.Elapsed.TotalSeconds;
@@ -6969,7 +6971,9 @@ public partial class LiveSession : Node
                         w = move && w.LengthSquared() > 1e-6f ? w.Normalized() : Vector3.Zero;
                         float sy = Mathf.Sin(feel.CameraYaw), cy = Mathf.Cos(feel.CameraYaw);
                         feel.Input2 = new Vector2(w.X * cy - w.Z * sy, w.X * -sy + w.Z * -cy);
-                        feel.JumpHeld = q[6] >= 0 && t * 1000 >= q[6] && t * 1000 < q[6] + 50;
+                        // held from jumpMs for 50 ms and at least one frame, so a slow frame cannot skip the press
+                        feel.JumpHeld = q[6] >= 0 && t * 1000 >= q[6] && (t * 1000 < q[6] + 50 || pressFrames == 0);
+                        if (feel.JumpHeld) pressFrames++;
                         await Frames(1);
                         double now = clock.Elapsed.TotalSeconds;
                         var g = feel.GlobalPosition;
