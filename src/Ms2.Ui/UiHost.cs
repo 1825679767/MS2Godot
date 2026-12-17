@@ -512,6 +512,23 @@ public sealed class UiHost
             static s => s.Item1.RT.SetProperty(s.target, Name.Public(s.member), s.Item1.ToAs(s.value)));
     }
 
+    /// <summary>A variable the movie's class declares protected or private (a CutSceneCinematic or TalkCinematicScreenEffect
+    /// field the host lays out with). Get and Set name the public member, which misses such a slot, and on a dynamic MovieClip
+    /// Set then only adds a dynamic property the movie never reads. Null when the object declares no such variable. The name
+    /// must not be shadowed by a subclass (TraitTable.FindAny gives the first class's slot); the movie variables read here
+    /// are each declared once.</summary>
+    public object GetSlot(object target, string member) =>
+        target is AsObject o && o.Traits?.FindAny(member) is { Kind: BindingKind.Slot } b && o.Slots is { } slots
+            && (uint)b.Slot < (uint)slots.Length ? slots[b.Slot] : null;
+
+    /// <summary>Writes the variable <see cref="GetSlot"/> reads, coerced to its declared type; no-op when there is none.</summary>
+    public void SetSlot(object target, string member, object value)
+    {
+        if (target is not AsObject o || o.Traits?.FindAny(member) is not { Kind: BindingKind.Slot } b) return;
+        RT.Guard("set", member, (this, o, b, value),
+            static s => s.Item1.RT.SetProperty(s.o, new Name(s.b.Local, new[] { s.b.Ns }), s.Item1.ToAs(s.value)));
+    }
+
     /// <summary>ASDisplayObject::vfunc_3 / vfunc_4 (SetDisplayInfo visible).</summary>
     public void SetVisible(object target, bool visible) => Set(target, "visible", visible);
 

@@ -35,7 +35,8 @@ public partial class TalkCinematicTests
     };
 
     static (UiHost, TalkCinematicController, Player, Runtime) Load(TalkCinematicController.TalkContent first, int buttons,
-                                                                   Action<TalkCinematicController> setup = null, int jobGroup = 0)
+                                                                   Action<TalkCinematicController> setup = null, int jobGroup = 0,
+                                                                   bool open = true)
     {
         Packs();
         var c = new TalkCinematicController
@@ -55,10 +56,16 @@ public partial class TalkCinematicTests
         model.Player.JobGroup = jobGroup;
         var h = new UiHost(p, c, model);
         Assert.That(h.Load(), Is.True, "load: " + string.Join("; ", rt.Errors));
-        for (int i = 0; i < 60 && !c.IsLoaded; i++) p.Tick();
+        for (int i = 0; i < 60 && open && !c.IsLoaded; i++) p.Tick();
         foreach (var e in rt.Errors) TestContext.WriteLine("  error: " + e);
         return (h, c, p, rt);
     }
+
+    /// <summary>The talk type of a choice test's button set: the pick talk (set 5) lists the job and the talk choice (flags 1, 2, 8).</summary>
+    static void TalkFlags(TalkCinematicController x, int set) { if (set == 5) x.Flags = 1 | 2 | 8; }
+
+    /// <summary>The TalkScript itself (TalkCinematic.script), which holds the choice list.</summary>
+    static object Panel(UiHost h) => h.Get(h.Entity, "script");
 
     static object Script(UiHost h) => h.Invoke(h.Get(h.Entity, "m_container"), "getChildByName", "m_script");
 
@@ -193,6 +200,161 @@ public partial class TalkCinematicTests
         c.Key(TalkCinematicController.TalkKey.Down);
         c.Key(TalkCinematicController.TalkKey.Next);
         Assert.That(picked, Is.EqualTo(1), "Down then Next: onSelect calls back OnSelect(1), SendNpcTalkMode2(1)");
+    }
+
+    /// <summary>The number keys pick the choice of that place (TalkCinematicController.ChoiceKey) on the choice list (set 9), the pick
+    /// talk (set 5) and the custom pick (set 19), with the next key's sound, and focus it in the list; one pick per page.</summary>
+    [GameData]
+    [TestCase(9, 1)]
+    [TestCase(9, 3)]
+    [TestCase(5, 2)]
+    [TestCase(19, 3)]
+    public void ANumberKeyPicksTheChoiceOfThatPlace(int set, int number)
+    {
+        var (h, c, _, rt) = Load(Choices(), set, x => TalkFlags(x, set));
+        var picks = new List<int>(); var sounds = new List<string>();
+        c.SendNext += picks.Add;
+        c.SendCustomSelect += picks.Add;
+        c.PlaySystemSound += sounds.Add;
+        Assert.That(c.IsTalkComplete, Is.True);
+        Assert.That(c.ChoiceKey(number), Is.True, "a choice page takes the key");
+        Assert.That(picks, Is.EqualTo(new[] { number - 1 }));
+        Assert.That(sounds, Is.EqualTo(new[] { NextKey }));
+        Assert.That(Rt.ToInt32(h.Get(h.GetSlot(Panel(h), "m_distGroup"), "selectedIndex")), Is.EqualTo(number - 1), "the picked choice is the focused one");
+        Assert.That(c.ChoiceKey(1), Is.True);
+        c.Key(TalkCinematicController.TalkKey.Next);
+        Assert.That(picks, Is.EqualTo(new[] { number - 1 }), "one pick per page (m_nStarted)");
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
+    /// <summary>A number past the last choice, or 0, is taken but picks nothing; a page without choices does not take the key.</summary>
+    [Test]
+    [GameData]
+    public void ANumberKeyPastTheChoicesOrOffAChoicePagePicksNothing()
+    {
+        var (_, c, _, _) = Load(Choices(), 9);
+        var picks = new List<int>();
+        c.SendNext += picks.Add;
+        Assert.That(c.ChoiceKey(4), Is.True);
+        Assert.That(c.ChoiceKey(0), Is.True);
+        Assert.That(picks, Is.Empty);
+        c.Key(TalkCinematicController.TalkKey.Next);
+        Assert.That(picks, Is.EqualTo(new[] { 0 }), "the next key still picks the focused first choice");
+
+        var (_, plain, _, _) = Load(new() { Script = "Welcome to Tria." }, 1);
+        var sent = new List<int>();
+        plain.SendNext += sent.Add;
+        Assert.That(plain.ChoiceKey(1), Is.False, "a plain page leaves the key to the quick slots");
+        Assert.That(sent, Is.Empty);
+    }
+
+    /// <summary>A number key after the talk's close (the end key, a talk ui's hide) or its movie's unload (a field change, a relog:
+    /// the talk's teardown) is not taken: it goes to the quick slot of that key, and nothing is sent.</summary>
+    [GameData]
+    [TestCase("end")]
+    [TestCase("talkui")]
+    [TestCase("unload")]
+    public void ANumberKeyAfterTheTalkClosedIsNotTaken(string how)
+    {
+        var (h, c, _, rt) = Load(Choices(), 9);
+        var picks = new List<int>();
+        c.SendNext += picks.Add;
+        switch (how)
+        {
+            case "end": c.Key(TalkCinematicController.TalkKey.End); break;
+            case "talkui": c.HideForTalkUi(); break;
+            default: h.Unload(); break;
+        }
+        Assert.That(c.ChoiceKey(1), Is.False, how);
+        Assert.That(picks, Is.Empty);
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
+    static void Click(UiHost h, int place, string type = "click") =>
+        h.Invoke(h.Invoke(h.GetSlot(Panel(h), "m_distGroup"), "getButtonAt", place), "dispatchEvent",
+                 h.RT.Construct(h.RT.GetClass("flash.events.MouseEvent"), new object[] { type }));
+
+    /// <summary>The client's choices: one click only focuses a choice, a double click picks it (handleDistractorClick,
+    /// handleDistractorDbClick); with the single-click option off this stays.</summary>
+    [Test]
+    [GameData]
+    public void OneClickOnAChoiceOnlyFocusesItByDefault()
+    {
+        var (h, c, _, rt) = Load(Choices(), 9);
+        var picks = new List<int>();
+        c.SendNext += picks.Add;
+        Click(h, 2);
+        Assert.That(picks, Is.Empty, "one click picks nothing");
+        Assert.That(Rt.ToInt32(h.GetSlot(Panel(h), "m_distractorIndex")), Is.EqualTo(2), "it focuses the choice");
+        Click(h, 2, "doubleClick");
+        Assert.That(picks, Is.EqualTo(new[] { 2 }), "the double click picks it");
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
+    /// <summary>With the single-click option on (SingleClickChoices), one click on a typed choice page picks that choice with the
+    /// next key's sound (sets 9, 5 and 19); the double click that a click can be part of sends nothing more.</summary>
+    [GameData]
+    [TestCase(9, 1)]
+    [TestCase(5, 1)]
+    [TestCase(19, 0)]
+    public void OneClickPicksAChoiceWithTheSingleClickOption(int set, int place)
+    {
+        var (h, c, _, rt) = Load(Choices(), set, x => { TalkFlags(x, set); x.SingleClickChoices = () => true; });
+        var picks = new List<int>(); var sounds = new List<string>();
+        c.SendNext += picks.Add;
+        c.SendCustomSelect += picks.Add;
+        c.PlaySystemSound += sounds.Add;
+        Click(h, place);
+        Assert.That(picks, Is.EqualTo(new[] { place }));
+        Assert.That(sounds, Is.EqualTo(new[] { NextKey }));
+        Click(h, place);
+        Click(h, place, "doubleClick");
+        Assert.That(picks, Is.EqualTo(new[] { place }), "one pick per page");
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
+    /// <summary>A choice page in its screen fade (the entity's canNext false): a single click or a number key picks nothing (the
+    /// key leaves the focus where it was); once the fade is over the next click or number key picks as usual.</summary>
+    [GameData]
+    [TestCase("click")]
+    [TestCase("key")]
+    public void APickInTheFadeIsDroppedAndTheNextPickWorks(string how)
+    {
+        var page = Choices();
+        page.ScreenEffectMovie = "mask_black"; page.ScreenEffectAction = "fadeout"; page.ScreenEffectValue = 500;
+        var (h, c, p, rt) = Load(page, 9, x => x.SingleClickChoices = () => true);
+        var picks = new List<int>();
+        c.SendNext += picks.Add;
+        Assert.That(Rt.ToBoolean(h.Invoke("canNext")), Is.False, "the fade holds the next key");
+        void Pick() { if (how == "click") Click(h, 2); else c.ChoiceKey(3); }
+        Pick();
+        Assert.That(picks, Is.Empty, "nothing picked in the fade");
+        // a click focuses through the movie's own handleDistractorClick, as in the client; a number key moves nothing
+        if (how == "key") Assert.That(Rt.ToInt32(h.GetSlot(Panel(h), "m_distractorIndex")), Is.EqualTo(0), "the focus did not move");
+        for (int i = 0; i < 2000 && !Rt.ToBoolean(h.Invoke("canNext")); i++) p.Tick();
+        Assert.That(Rt.ToBoolean(h.Invoke("canNext")), Is.True, "the fade ended");
+        Pick();
+        Assert.That(picks, Is.EqualTo(new[] { 2 }), "the pick after the fade goes");
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
+    /// <summary>The single-click option turned off on an open choice page (an options change, a settings reload or import):
+    /// the next click only focuses again and the double click picks, as the client does.</summary>
+    [Test]
+    [GameData]
+    public void SingleClickTurnedOffOnAnOpenPageGivesTheDoubleClickBack()
+    {
+        bool on = true;
+        var (h, c, _, rt) = Load(Choices(), 9, x => x.SingleClickChoices = () => on);
+        var picks = new List<int>();
+        c.SendNext += picks.Add;
+        on = false;
+        Click(h, 2);
+        Assert.That(picks, Is.Empty, "one click picks nothing once the option is off");
+        Assert.That(Rt.ToInt32(h.GetSlot(Panel(h), "m_distractorIndex")), Is.EqualTo(2), "it focuses the choice");
+        Click(h, 2, "doubleClick");
+        Assert.That(picks, Is.EqualTo(new[] { 2 }), "the double click picks it");
+        Assert.That(rt.Errors, Is.Empty);
     }
 
     [Test]
@@ -626,6 +788,33 @@ public partial class TalkCinematicTests
         for (int i = 0; i < 120 && !c.IsTalkComplete; i++) p.Tick();      // the reward panel comes in after the typing
         c.Key(TalkCinematicController.TalkKey.Next);
         Assert.That(done, Is.EqualTo(new[] { (Quest, Guard, 0) }), "Quest mode 4 (quest, npc, choice 0)");
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
+    /// <summary>The next key during a reward page's reveal (talk_movie_reward plays about a second before playButton) runs the
+    /// reveal to its end: every reward item is in, the talk is complete, and nothing is sent; the next press completes the
+    /// quest.</summary>
+    [Test]
+    [GameData]
+    public void TheNextKeySkipsTheRewardReveal()
+    {
+        var (h, c, p, rt) = Load(new() { Script = "Well done.", QuestId = Quest }, 7, x =>
+        {
+            x.QuestOf = q => q == Quest ? new("A New Path", 10, "_epic") : null;
+            x.QuestRewardOf = q => q == Quest ? NewPathReward() : null;
+        });
+        var done = new List<(int, int, int)>();
+        c.SendQuestComplete += (q, n, ch) => done.Add((q, n, ch));
+        var reward = (AsMovieClip)h.Get(h.FindNamed("m_rewardItem1"), "parent");
+        Assert.That(c.IsTalkComplete, Is.False, "the reveal is playing");
+        Assert.That(reward.isPlaying, Is.True);
+        c.Key(TalkCinematicController.TalkKey.Next);
+        Assert.That(c.IsTalkComplete, Is.True, "the reveal ran to playButton");
+        Assert.That(reward.currentFrame, Is.EqualTo(59), "it stops where the movie stops it");
+        Assert.That(Rt.ToNumber(h.Get(h.FindNamed("m_rewardItem1"), "alpha")), Is.EqualTo(1), "frame 19's script ran");
+        Assert.That(done, Is.Empty, "the skip press sends nothing");
+        c.Key(TalkCinematicController.TalkKey.Next);
+        Assert.That(done, Is.EqualTo(new[] { (Quest, Guard, 0) }), "the next press completes");
         Assert.That(rt.Errors, Is.Empty);
     }
 

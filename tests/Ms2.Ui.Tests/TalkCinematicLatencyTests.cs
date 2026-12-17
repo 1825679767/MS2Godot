@@ -565,4 +565,193 @@ public partial class TalkCinematicTests
         Assert.That(c.Content.Script, Is.EqualTo("Page 2."));
         Assert.That(rt.Errors, Is.Empty);
     }
+
+    /// <summary>The talk's open (to OnLoadComplete) and close (to OnCloseComplete) in game frames of the movie's rate, the movie
+    /// played at the controller's <see cref="TalkCinematicController.FrameSpeed"/> as the game's view plays it: 29 and 15 frames
+    /// as the client plays them, half that with fast talk on; the pages keep the movie's rate.</summary>
+    [Test]
+    [GameData]
+    public void FastTalkOpensAndClosesAtTwiceTheRate([Values(false, true)] bool fast)
+    {
+        var (_, c, p, rt) = Load(Choices(), 9, x => x.FastTalk = () => fast, open: false);
+        int Frames(Func<bool> done)
+        {
+            double t = 0;
+            int n = 0;
+            for (; n < 200 && !done(); n++)
+                for (t += c.FrameSpeed; t >= 1; t--) p.Tick();
+            return n;
+        }
+        int open = Frames(() => c.IsLoaded);
+        Assert.That(c.FrameSpeed, Is.EqualTo(1), "the pages play at the movie's rate");
+        bool closed = false;
+        c.CloseComplete += () => closed = true;
+        c.HideForTalkUi();
+        int close = Frames(() => closed);
+        Assert.That((open, close), Is.EqualTo(fast ? (15, 8) : (29, 15)));
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
+    /// <summary>Fast talk on, the action key held (<see cref="TalkCinematicController.Hold"/>, 30 frames a second) goes through
+    /// the plain pages whose next page is plain (the host's prediction) and stops on the first page that is a choice, has a screen
+    /// fade, shows a reward or has no prediction (the server decides it): three nexts, no end, and holding on sends nothing more.</summary>
+    [Test]
+    [GameData]
+    public void HoldingTheKeyGoesThroughPlainPagesToTheNextStop([Values("choice", "fade", "reward", "unpredicted")] string stop)
+    {
+        var pages = new[]
+        {
+            Plain(0), Plain(1), Plain(2), stop switch
+            {
+                "choice" => Plain(3, 3),
+                "fade" => FadePage(),
+                "reward" => new() { Script = "Here you go.", OpenTalkReward = true },
+                _ => Plain(3),
+            },
+        };
+        var sent = new List<int>();
+        int ends = 0;
+        var (_, c, p, rt) = Load(pages[0], 4, x =>
+        {
+            x.Flags = 2; x.ScriptId = 7; x.Page = 0; x.FastTalk = () => true;
+            if (stop == "reward") x.OnRewardMeso(500);
+            x.PredictNext = (sid, pg) => sid == 7 && pg < 3
+                ? new TalkCinematicController.PagePrediction(pages[pg + 1], pg + 1 == 3 && stop == "choice" ? 9 : 4, 7, pg + 1, 2)
+                : null;
+        });
+        c.SendNext += sent.Add;
+        c.SendEnd += () => ends++;
+        for (int f = 0; f < 30 * 8; f++) { c.Hold(true, 1 / 30.0); p.Tick(); }
+        Assert.That(c.Content, Is.SameAs(pages[3]), $"{stop}: it went to the stop");
+        Assert.That((sent.Count, ends), Is.EqualTo((3, 0)), $"{stop}: three nexts, no end");
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
+    /// <summary>The held key goes nowhere with fast talk off (the client takes the press only), nor with it on when each hold is
+    /// shorter than <see cref="TalkCinematicController.HoldDelay"/>.</summary>
+    [Test]
+    [GameData]
+    public void HoldingTheKeyWithoutFastTalkOrBelowTheDelayGoesNowhere()
+    {
+        var r = LoadAhead(predict: true);
+        for (int f = 0; f < 90; f++) { r.C.Hold(true, 1 / 30.0); r.P.Tick(); }
+        Assert.That(r.Sent, Is.Empty, "fast talk off");
+        r.C.FastTalk = () => true;
+        for (int k = 0; k < 5; k++)
+        {
+            for (int f = 0; f < 11; f++) { r.C.Hold(true, 1 / 30.0); r.P.Tick(); }
+            r.C.Hold(false, 1 / 30.0);
+        }
+        Assert.That(r.Sent, Is.Empty, "holds of 11 frames");
+        Assert.That(r.Rt.Errors, Is.Empty);
+    }
+    /// <summary>Each path that lets the held key go starts <see cref="TalkCinematicController.HoldDelay"/> again: 11 frames held,
+    /// the reset, 11 frames held send nothing (22 frames held through send a next). Focus loss: the game window inactive reads
+    /// as not held, the pad's key too (<see cref="TalkCinematicController.HoldKeyDown"/>); the option off: the host lets go
+    /// (<see cref="TalkCinematicController.ReleaseHold"/>); a close or a talk ui: the hide lets go and a hidden talk holds nothing.</summary>
+    [Test]
+    [GameData]
+    public void EveryResetPathStartsTheHoldDelayAgain([Values("none", "focus", "option", "typing", "cover", "messagebox",
+        "messageboxkey", "hidden", "cutscene", "inputblock", "photo", "dead")] string reset)
+    {
+        var r = LoadAhead(predict: true);
+        r.C.FastTalk = () => true;
+        for (int f = 0; f < 22; f++)
+        {
+            bool at = f == 11;
+            bool open = TalkCinematicController.KeysOpen(viewShown: !(at && reset == "hidden"), inCutScene: at && reset == "cutscene",
+                messageBox: at && reset is "messagebox" or "messageboxkey", inputBlocked: at && reset == "inputblock",
+                photoMode: at && reset == "photo", dead: at && reset == "dead");
+            bool down = TalkCinematicController.HoldKeyDown(true, appActive: !(at && reset == "focus"), keysOpen: open,
+                typing: at && reset == "typing", coverUp: at && reset == "cover", keyDown: true);
+            if (f == 11 && reset == "option") r.C.ReleaseHold();
+            else r.C.Hold(down, 1 / 30.0);
+            r.P.Tick();
+        }
+        Assert.That(r.Sent.Count, reset == "none" ? Is.GreaterThan(0) : Is.EqualTo(0), reset);
+        Assert.That(r.Rt.Errors, Is.Empty);
+    }
+
+    /// <summary>The talk closed (the end key, a talk ui's hide) or its movie unloaded (a field change, a relog: the talk's teardown)
+    /// while the key is held: the hold sends nothing more, however long it stays down.</summary>
+    [Test]
+    [GameData]
+    public void AClosedOrUnloadedTalkHoldsNothing([Values("end", "talkui", "unload", "server_end")] string how)
+    {
+        var r = LoadAhead(predict: true);
+        r.C.FastTalk = () => true;
+        for (int f = 0; f < 11; f++) { r.C.Hold(true, 1 / 30.0); r.P.Tick(); }
+        switch (how)
+        {
+            case "end": r.C.Key(TalkCinematicController.TalkKey.End); break;
+            case "talkui": r.C.HideForTalkUi(); break;
+            case "server_end": r.C.OnServerEnd(); break;   // the server's mode 0: a death, the npc leaving
+            default: r.C.Host.Unload(); break;
+        }
+        int ends = r.Ends;
+        for (int f = 0; f < 90; f++) { r.C.Hold(true, 1 / 30.0); if (how != "unload") r.P.Tick(); }
+        Assert.That((r.Sent.Count, r.Ends), Is.EqualTo((0, ends)), how);
+        Assert.That(r.Rt.Errors, Is.Empty);
+    }
+
+    /// <summary>One long frame (a hitch of 2 s) while the key is held sends one next; the frame after it sends none, and the
+    /// repeat goes on <see cref="TalkCinematicController.HoldRepeat"/> later.</summary>
+    [Test]
+    [GameData]
+    public void AHitchSendsOneNextNotABurst()
+    {
+        var r = LoadAhead(predict: true);
+        r.C.FastTalk = () => true;
+        r.C.Hold(true, 2.0);
+        Assert.That(r.Sent.Count, Is.EqualTo(1), "the long frame sends one next");
+        r.P.Tick();
+        r.C.Hold(true, 1 / 30.0);
+        Assert.That(r.Sent.Count, Is.EqualTo(1), "the frame after the hitch sends none");
+        Assert.That(r.Rt.Errors, Is.Empty);
+    }
+
+    /// <summary>Each of the talk key gates alone closes the added keys (number keys, held key): a hidden window, a cutscene
+    /// over it, a modal message box, an input block, photo mode, death.</summary>
+    [Test]
+    public void EachTalkKeyGateAloneClosesTheKeys()
+    {
+        Assert.That(TalkCinematicController.KeysOpen(true, false, false, false, false, false), Is.True);
+        for (int i = 0; i < 6; i++)
+            Assert.That(TalkCinematicController.KeysOpen(i != 0, i == 1, i == 2, i == 3, i == 4, i == 5), Is.False, $"gate {i}");
+    }
+
+    /// <summary>The per-frame and per-key talk work allocates nothing: the hold below its delay (fast talk on), the hold let go
+    /// (fast talk off: the host only calls ReleaseHold), the key test, and a number key on a page without choices.</summary>
+    [Test]
+    [GameData]
+    public void PerFrameHoldAndNumberKeyAllocateNothing()
+    {
+        var r = LoadAhead(predict: true);
+        bool on = true;
+        r.C.FastTalk = () => on;
+        void Frames()
+        {
+            for (int f = 0; f < 10; f++)
+            {
+                on = true;
+                r.C.Hold(TalkCinematicController.HoldKeyDown(true, true, true, false, false, keyDown: true), 1 / 30.0);
+                on = false;
+                r.C.ReleaseHold();
+                r.C.Hold(TalkCinematicController.HoldKeyDown(false, true, true, false, false, keyDown: true), 1 / 30.0);
+                r.C.ChoiceKey(1);
+            }
+        }
+        Frames();
+        // the least of three rounds: a round's first pass may meet the JIT's tier-up
+        long least = long.MaxValue;
+        for (int round = 0; round < 3; round++)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 100; i++) Frames();
+            least = Math.Min(least, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+        Assert.That(least, Is.EqualTo(0));
+        Assert.That(r.Sent, Is.Empty);
+        Assert.That(r.Rt.Errors, Is.Empty);
+    }
 }

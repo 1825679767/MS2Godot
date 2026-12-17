@@ -1,4 +1,5 @@
 using Ms2.Avm2;
+using Ms2.Avm2.Flash;
 using Ms2.Formats.World;
 using Ms2.Ui.Items;
 
@@ -392,7 +393,53 @@ public sealed class TalkCinematicController : UiController
         if (Host.Entity == null) return;
         Host.Align(Host.Entity, 5, 0, 0);
         Host.Invoke("setStageSize", ClientWidth, ClientHeight, MovieScale);
+        FitLetterbox(stageW);
+        FitScreenEffect(stageW, stageH);
     }
+
+    /// <summary>
+    /// The page's screen fade (m_container.m_screenEffect, TalkCinematicScreenEffect) over the whole stage. Its setStageSize
+    /// moves it by -(movie x / movie scaleX) and sizes the next fade to stage / scaleX, but the movie's scaleX is the CLIK
+    /// getter (UIComponent: _width / _originalWidth), not the scale TalkCinematic.setStageSize just set; it also moves from
+    /// where the last layout left it. So a fade began 142 px down at 1920x1080 and lower on each resize, started 183 px in
+    /// at 4:3, and covered about half the stage at 2560x1080. Here it sits at the stage's top left with m_width / m_height
+    /// the stage in its own units, which every fade setData makes afterwards takes. An improvement over the original.
+    /// </summary>
+    void FitScreenEffect(double stageW, double stageH)
+    {
+        if (Host.Get(Host.Get(Host.Entity, "m_container"), "m_screenEffect") is not AsDisplayObject fx || fx.Parent is not { } parent) return;
+        var (x, y) = parent.GlobalToLocal(0, 0);
+        Host.Set(fx, "x", x);
+        Host.Set(fx, "y", y);
+        var m = fx.ToGlobalMatrix();
+        if (m.A == 0 || m.D == 0) return;
+        // protected in TalkCinematicScreenEffect: Host.Set would only add a dynamic property setData never reads
+        Host.SetSlot(fx, "m_width", stageW / m.A);
+        Host.SetSlot(fx, "m_height", stageH / m.D);
+    }
+
+    /// <summary>
+    /// The letterbox bars on a window 2:1 or wider. TalkCinematic.setStageSize's height branch (h/w &lt;= 0.5 with h*1.6 &lt; w)
+    /// moves the movie right by l8 = (w - h*1.6)/2*scale and gives the bars width w*scale at x -l8, both in the bars'
+    /// own units, which are the stage's divided by m_scale: at 2560x1080 (m_scale 0.9) the bars cover only 41..2347 of the
+    /// 2560 px, and at a larger m_scale they reach past the edges. Here the two bars are laid over the whole stage in their
+    /// own units. An improvement over the original (whose movie leaves the gaps); 16:9, 16:10 and 4:3 take the other
+    /// branch and are left as they are.
+    /// </summary>
+    void FitLetterbox(double stageW)
+    {
+        if (!(ClientHeight * 1.6 < ClientWidth && (double)ClientHeight / ClientWidth <= 0.5)) return;
+        var container = Host.Get(Host.Entity, "m_container");
+        foreach (var name in LetterboxBars)
+        {
+            if (Host.Get(Host.Get(container, name), "instance") is not AsDisplayObject bar || bar.Parent is not { } parent) continue;
+            var (left, _) = parent.GlobalToLocal(0, 0);
+            var (right, _) = parent.GlobalToLocal(stageW, 0);
+            Host.Set(bar, "x", left);
+            Host.Set(bar, "width", right - left);
+        }
+    }
+    static readonly string[] LetterboxBars = { "m_upperCut", "m_lowerCut" };
 
     /// <summary>vfunc_28 (:269).</summary>
     public override bool OnCallback(string name, object[] args)
@@ -405,6 +452,7 @@ public sealed class TalkCinematicController : UiController
                 LoadComplete?.Invoke();         // then OpenPendingDialogs (:276-279)
                 return true;
             case "onclosecomplete":
+                closing = false;
                 CloseComplete?.Invoke();
                 return true;
             case "ontalkcomplete":
@@ -422,6 +470,7 @@ public sealed class TalkCinematicController : UiController
                 Message(0x493e2);
                 return true;
             case "onselect":
+                if (clickPicked) return true;
                 if (args.Length > 0)
                 {
                     int index = Rt.ToInt32(args[0]);
@@ -485,6 +534,7 @@ public sealed class TalkCinematicController : UiController
             if (Host.Entity == null) return;             // SkipTalk (uitalkcinematic.cpp:501-502): nothing without the entity
             Host.Invoke("onSkip");
             PlaySystemSound?.Invoke(NextKeySound);       // SkipTalk (uitalkcinematic.cpp:504-505)
+            SkipRewardReveal();
             return;
         }
         if (Host.Entity == null) return;
@@ -495,6 +545,112 @@ public sealed class TalkCinematicController : UiController
             return;
         }
         component?.Message(msg);
+    }
+
+    /// <summary>
+    /// DELIBERATE DEPARTURE (choice keys): the number keys 1 to 9 pick the choice of that place on a choice page (CSelectableDistractor,
+    /// CCustomSelectableDistractor, CSelectableTalk; uitalkcinematic.cpp:711-714). The client reads only Esc, the next key and the
+    /// focus keys (vfunc_13, :243-270), so a choice took the arrows and Space, or a double click (TalkScript.handleDistractorDbClick).
+    /// The press focuses that choice in the list (m_distGroup.setSelectedButtonByIndex, m_distractorIndex, as onPressKeyDown does)
+    /// and then goes as a next key (<see cref="Message"/>): the same checks, sound and onSelect as the arrows and Space. Nothing
+    /// changes on the screen beyond what those keys show. True when the open page is a choice page (the key is taken, so the
+    /// quick slot of the same key does not also fire); a press while the page still types, or past the last choice, picks nothing.
+    /// </summary>
+    public bool ChoiceKey(int number)
+    {
+        if (!loaded || shown == null || Host.Entity == null || component is not { IsChoice: true }) return false;
+        if (!talkComplete || number < 1) return true;
+        var script = ScriptPanel();
+        var group = Host.GetSlot(script, "m_distGroup");
+        if (group == null || number > Rt.ToInt32(Host.Get(group, "length"))) return true;
+        PickChoice(script, group, number - 1);
+        return true;
+    }
+
+    /// <summary>The talk movie's script panel (TalkCinematic.script, m_container.m_script: the TalkScript), which holds the choice
+    /// list m_distGroup.</summary>
+    object ScriptPanel() => Host.Get(Host.Entity, "script");
+
+    /// <summary>Focuses the choice at place <paramref name="at"/> of the list as TalkScript.onPressKeyDown does (the group's
+    /// selection, m_distractorIndex = that button's m_index) and sends it as a next key (<see cref="Message"/>). Nothing, and
+    /// false, while the next key would be dropped (the entity's canNext false in a screen fade) or the shown page has already
+    /// sent its request (more requests out than pages shown ahead): the focus does not move to a choice that is not picked. On
+    /// a page shown ahead, with only the requests for the pages before it out, the pick is kept as a next key is.</summary>
+    bool PickChoice(object script, object group, int at)
+    {
+        if (Host.Entity == null || inFlight > predicted.Count || !Rt.ToBoolean(Host.Invoke("canNext"))) return false;
+        Host.Invoke(group, "setSelectedButtonByIndex", at);
+        var button = Host.Invoke(group, "getButtonAt", at);
+        Host.SetSlot(script, "m_distractorIndex", button != null ? Host.Get(button, "m_index") : at);
+        Message(0x493e2);
+        return true;
+    }
+
+    /// <summary>The shown page's choice went by a single click: the double click's own onSelect (handleDistractorDbClick) that
+    /// follows is dropped, as the custom pick (SendCustomSelect) has no pending guard of its own.</summary>
+    bool clickPicked;
+
+    /// <summary>Option "Single-click talk choices" ([ui] talk_single_click, off by default): when true, one click on a choice picks it.</summary>
+    public Func<bool> SingleClickChoices = () => false;
+
+    /// <summary>
+    /// DELIBERATE DEPARTURE (single-click choices, an option, off by default): the client picks a choice on a double click only
+    /// (TalkScript.appendDistractor adds handleDistractorClick, which only focuses, and handleDistractorDbClick, which calls onSelect).
+    /// With the option on, a click on a choice of the shown page, once the page is typed, picks it as the number key of its place
+    /// does (<see cref="PickChoice"/>): one pick per page, and the double click's own onSelect that follows sends nothing more
+    /// (<see cref="clickPicked"/>). Added after setScript, when appendDistractor has made the buttons. The option is read again
+    /// on each click, so turning it off on an open choice page gives the double click back at once; turning it on takes effect
+    /// on the next choice page (off adds no listener). A click the page cannot take (a fade, a request in flight) picks nothing
+    /// and leaves the page open to the next pick.
+    /// </summary>
+    void HookSingleClickChoices(TalkContent page)
+    {
+        clickPicked = false;
+        if (component is not { IsChoice: true } || SingleClickChoices?.Invoke() != true) return;
+        var script = ScriptPanel();
+        var group = Host.GetSlot(script, "m_distGroup");
+        if (group == null) return;
+        int count = Rt.ToInt32(Host.Get(group, "length"));
+        for (int i = 0; i < count; i++)
+        {
+            int at = i;
+            var button = Host.Invoke(group, "getButtonAt", at);
+            if (button == null) continue;
+            Host.Invoke(button, "addEventListener", "click", (Func<object[], object>)(_ =>
+            {
+                if (ReferenceEquals(shown, page) && loaded && talkComplete && SingleClickChoices?.Invoke() == true
+                    && component is { IsChoice: true } && !clickPicked && PickChoice(script, group, at))
+                    clickPicked = true;
+                return null;
+            }), false, 0, false);
+        }
+    }
+
+    /// <summary>
+    /// DELIBERATE DEPARTURE (reward skip): a reward page's talk is complete only when its reward clip (TalkScriptReward:
+    /// talk_movie_reward, the maid ones) reaches the frame that stops it and dispatches playButton (frame 59, about a second;
+    /// TalkScript.onButtonPlay then calls OnTalkComplete), and TalkCinematic.onSkip is empty, so the next key only played its
+    /// sound meanwhile. Here that press runs the clip to that frame: each frame on the way runs its script (the reward items
+    /// come in), and the talk completes; the next press acts on the page as before. A clip not yet started by
+    /// onScriptComplete is left alone.
+    /// </summary>
+    void SkipRewardReveal()
+    {
+        var script = Host.Invoke(Host.Get(Host.Entity, "m_container"), "getChildByName", "m_script");
+        if (Host.Get(script, "m_container") is not AsContainer box) return;
+        for (int i = 0; i < box.numChildren; i++)
+        {
+            if (box.getChildAt(i) is not AsMovieClip clip || !clip.isPlaying || !IsRewardClip(clip)) continue;
+            while (!talkComplete && clip.currentFrame < clip.totalFrames) clip.gotoAndStop(clip.currentFrame + 1);
+            return;
+        }
+    }
+
+    bool IsRewardClip(AsMovieClip clip)
+    {
+        for (var c = Host.RT.ClassOf(clip); c != null; c = c.Super)
+            if (c.LocalName == "TalkScriptReward") return true;
+        return false;
     }
 
     /// <summary>The page a next on the shown page leads to, when it can be shown ahead (<see cref="PredictNext"/>): a plain next page,
@@ -526,6 +682,7 @@ public sealed class TalkCinematicController : UiController
         try
         {
             Host.Invoke("setScript", page);
+            HookSingleClickChoices(content);
             if (!string.IsNullOrEmpty(content.Voice)) PlayVoice?.Invoke(content.Voice);
             PageTextShown?.Invoke(lastSpeaker, content.Script);
         }
@@ -616,6 +773,65 @@ public sealed class TalkCinematicController : UiController
         return true;
     }
 
+    /// <summary>Option "Fast talk" ([ui] talk_fast, off by default): <see cref="FrameSpeed"/> and <see cref="Hold"/>.</summary>
+    public Func<bool> FastTalk = () => false;
+
+    /// <summary>The "hide" label plays (<see cref="Hide"/> until OnCloseComplete).</summary>
+    bool closing;
+
+    /// <summary>How fast the open and the close play with the option on: twice the movie's rate.</summary>
+    public const double FastTalkSpeed = 2;
+
+    /// <summary>
+    /// DELIBERATE DEPARTURE (fast talk, an option, off by default): the movie's frame rate multiplier the host's view plays it at.
+    /// The client plays the open ("show", 29 frames to onShowScript's OnLoadComplete) and the close ("hide", 15 frames to
+    /// OnCloseComplete) at the movie's 30 fps; with the option on both play at <see cref="FastTalkSpeed"/> times that. The pages
+    /// themselves (typing, fades, the reward reveal) keep the movie's rate.
+    /// </summary>
+    public double FrameSpeed => Host?.Entity != null && (closing || !loaded) && FastTalk?.Invoke() == true ? FastTalkSpeed : 1;
+
+    /// <summary>How long the action key is held before the first page it moves on, and the time between pages after it.</summary>
+    public const double HoldDelay = 0.4, HoldRepeat = 0.25;
+
+    double held;
+
+    /// <summary>
+    /// DELIBERATE DEPARTURE (fast talk, an option, off by default): the action key held down, each frame with its state and the
+    /// frame's real time. The client takes a press only (UITalkCinematic::vfunc_13 on the key's press). With the option on, a key
+    /// held for <see cref="HoldDelay"/> presses next once every <see cref="HoldRepeat"/> while the shown page is a plain next
+    /// page whose next page is plain too (the host's <see cref="PredictNext"/>, the script's NextPageIsPlain): a press while it
+    /// types shows it out, a press on it shown out goes on. It stops on a choice, a reward, a page with a screen effect, the last
+    /// page and a page the server decides (no prediction); a release starts the delay again.
+    /// </summary>
+    public void Hold(bool down, double seconds)
+    {
+        if (!down || !Talking || FastTalk?.Invoke() != true) { held = 0; return; }
+        held += seconds;
+        if (held < HoldDelay) return;
+        // one long frame (a hitch) sends one next, never a burst of them on the frames after
+        held = Math.Min(held - HoldRepeat, HoldDelay - HoldRepeat);
+        if (HoldGoesOn()) Key(TalkKey.Next);
+    }
+
+    /// <summary>The held key let go without a key read: the option off (the host reads no key then), a close, a talk ui.</summary>
+    public void ReleaseHold() => held = 0;
+
+    /// <summary>Whether the host's action key counts as held for <see cref="Hold"/>: fast talk on, the game window active (a focus
+    /// loss lets go, the pad's key too), the talk's keys open (<see cref="KeysOpen"/>), no text typed and no field move cover up.</summary>
+    public static bool HoldKeyDown(bool fastTalk, bool appActive, bool keysOpen, bool typing, bool coverUp, bool keyDown) =>
+        fastTalk && appActive && keysOpen && !typing && !coverUp && keyDown;
+
+    /// <summary>Whether the added talk keys (the number keys, the held key of fast talk) reach the talk: as the client's key walk
+    /// (UISwfEntityManager::FUN_1422d1c20) gives a key to a visible entity only, after the message box layer, the talk window is
+    /// shown and no cutscene covers it, no modal message box is up (nor its key still down), no input block (typing game,
+    /// instrument ensemble, a text field, the field move cover) or photo mode holds the keys, and the player is alive.</summary>
+    public static bool KeysOpen(bool viewShown, bool inCutScene, bool messageBox, bool inputBlocked, bool photoMode, bool dead) =>
+        viewShown && !inCutScene && !messageBox && !inputBlocked && !photoMode && !dead;
+
+    bool HoldGoesOn() =>
+        Talking && loaded && shown is { OpenTalkReward: false, ScreenEffectMovie.Length: 0 } && component is { IsNext: true }
+        && (talkComplete ? Ahead() != null : PredictNext != null && PredictNext(ScriptId, Page) != null);
+
     /// <summary>FUN_141b1b8b0 (:477): the state reset and the entity's "hide" (gotoAndPlay, asmovieclip.cpp:111).</summary>
     void Hide()
     {
@@ -623,6 +839,8 @@ public sealed class TalkCinematicController : UiController
         talkComplete = true;
         loaded = false;
         SetComponent(null);
+        held = 0;
+        closing = Host?.Entity != null;
         if (Host?.Entity != null) Host.Invoke(Host.Entity, "gotoAndPlay", (object)"hide");
         else CloseComplete?.Invoke();
     }
@@ -1190,6 +1408,9 @@ public sealed class TalkCinematicController : UiController
 
         /// <summary>CNextCinematicComponent: a plain next, the only page a kept or ahead next goes on from.</summary>
         public bool IsNext => kind == Kind.Next;
+
+        /// <summary>A choice page: the components whose next picks the focused choice (CDistractor::vfunc_2, :497).</summary>
+        public bool IsChoice => kind is Kind.SelectableDistractor or Kind.CustomSelectable or Kind.SelectableTalk;
 
         /// <summary>
         /// vfunc_5. CCinematicComponent's (:297): "npc" (no speaker npc, myTalk or otherNpcTalk: FUN_1401aa6a0 of the talk
