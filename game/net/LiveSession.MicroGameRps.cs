@@ -12,6 +12,15 @@ public partial class LiveSession
     readonly BannerActionState bannerAction = new();
     int bannerCaptionType = -1;
     string bannerCaption;
+    int? microGameMaxDistance;
+
+    /// <summary>Clears cached BannerAction target, debounce, and caption on field leave/player drop (actionkeyobject.cpp:2757).</summary>
+    void ResetBannerAction()
+    {
+        bannerAction.Reset();
+        bannerCaptionType = -1;
+        bannerCaption = null;
+    }
 
     /// <summary>FUN_140b883c0 (@0x140b883c0): the rps event (CGameRule::GetRps) is held and the own count of its m_20 item, any
     /// rarity (Unk_Inventory::FUN_140a5f180(m_20, 0)), is above 0.</summary>
@@ -39,8 +48,8 @@ public partial class LiveSession
     /// state 0x3c or not here.</summary>
     public int RpsCardOf(int objectId) => remote?.RpsCardOf(objectId) ?? -1;
 
-    /// <summary>Client::Constants::MicroGameMaxDistance (unit_1402ab440_constantsblocks.cpp:895, default 300).</summary>
-    public int MicroGameMaxDistance() => Constants()?.Int("MicroGameMaxDistance", BannerActionState.DefaultMaxDistance)
+    /// <summary>Client::Constants::MicroGameMaxDistance (unit_1402ab440_constantsblocks.cpp:895, default 300), cached once.</summary>
+    public int MicroGameMaxDistance() => microGameMaxDistance ??= Constants()?.Int("MicroGameMaxDistance", BannerActionState.DefaultMaxDistance)
         ?? BannerActionState.DefaultMaxDistance;
 
     /// <summary>IsWithinMicroGameDistance (@0x140b88470, statemicrogame.cpp:622): 3D distance to the target character &lt;= MicroGameMaxDistance.</summary>
@@ -56,7 +65,7 @@ public partial class LiveSession
     {
         if (player == null || !IsInstanceValid(player)) return bannerAction.Poll(false, false, false, 0, false, 0);
         bool inCubeMode = CubeCraft.InCubeMode;
-        bool canJoin = BannerState.CanJoinMicroGame(player.ClientStateId, player.Craft.CubeMode1, player.OnWater,
+        bool canJoin = BannerState.CanJoinMicroGame(OwnCurStateIdNow, player.Craft.CubeMode1, player.OnWater,
             Ms2Godot.Ui.MovieLayerHost.Layers.CurrentSubScene == Ms2.Ui.SubSceneId.BeautyShop);
         int targetId = !inCubeMode && canJoin && remote != null ? remote.FindNearestBannerPc(playerMs2, MicroGameMaxDistance()) : 0;
         BannerController.Entity entity = null;

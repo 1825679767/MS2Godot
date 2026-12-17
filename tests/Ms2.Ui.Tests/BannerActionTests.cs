@@ -150,6 +150,70 @@ public sealed class BannerActionTests
     }
 
     [Test]
+    public void CanJoinMicroGameRejectsSessionStatesOutsideIdleRunJump()
+    {
+        // Only Idle (1), Run (2), Jump (4) pass (statemicrogame.cpp:604 / actionkeyobject.cpp:2769)
+        Assert.That(BannerState.CanJoinMicroGame(1, false, false, false), Is.True);
+        Assert.That(BannerState.CanJoinMicroGame(2, false, false, false), Is.True);
+        Assert.That(BannerState.CanJoinMicroGame(4, false, false, false), Is.True);
+
+        // Session-managed states that OwnCurStateIdNow reports (Ride 0x21, Skill 0x10, Interact 0x19,
+        // Recall 0x2c, AutoInteraction 0x39, Banner 0x3b) must be rejected
+        Assert.That(BannerState.CanJoinMicroGame(0x21, false, false, false), Is.False);
+        Assert.That(BannerState.CanJoinMicroGame(0x10, false, false, false), Is.False);
+        Assert.That(BannerState.CanJoinMicroGame(0x19, false, false, false), Is.False);
+        Assert.That(BannerState.CanJoinMicroGame(0x2c, false, false, false), Is.False);
+        Assert.That(BannerState.CanJoinMicroGame(AutoInteractionState.StateId, false, false, false), Is.False);
+        Assert.That(BannerState.CanJoinMicroGame(BannerState.StateId, false, false, false), Is.False);
+    }
+
+    [Test]
+    public void ResetClearsTargetBannerTypeAndDebounceTimer()
+    {
+        var state = new BannerActionState();
+        Assert.That(state.Poll(true, true, false, 42, true, BannerState.BannerRps), Is.True);
+        Assert.That(state.TryActivate(true, false, 42, true, 1000), Is.EqualTo(42));
+        Assert.That(state.TryActivate(true, false, 42, true, 1100), Is.EqualTo(0));
+
+        state.Reset();
+
+        Assert.That(state.TargetObjectId, Is.EqualTo(0));
+        Assert.That(state.BannerType, Is.EqualTo(0));
+        Assert.That(state.TryActivate(true, false, 42, true, 1100), Is.EqualTo(42));
+    }
+
+    [Test]
+    public void BannerActionUsesOwnCurStateIdNowAndResetsOnFieldLeaveDisconnectAndSessionReset()
+    {
+        var root = FindRepoRoot();
+        string rps = File.ReadAllText(Path.Combine(root, "game", "net", "LiveSession.MicroGameRps.cs"));
+        string hud = File.ReadAllText(Path.Combine(root, "game", "ui", "HudScene.Microgame.cs"));
+        string live = File.ReadAllText(Path.Combine(root, "game", "net", "LiveSession.cs"));
+        string reset = File.ReadAllText(Path.Combine(root, "game", "net", "LiveSession.SessionReset.cs"));
+
+        Assert.That(rps, Does.Contain("BannerState.CanJoinMicroGame(OwnCurStateIdNow,"));
+        Assert.That(rps, Does.Not.Contain("BannerState.CanJoinMicroGame(player.ClientStateId"));
+        Assert.That(rps, Does.Contain("microGameMaxDistance ??="));
+        Assert.That(hud, Does.Contain("BannerState.CanJoinMicroGame(live.OwnCurStateIdNow,"));
+        Assert.That(hud, Does.Not.Contain("BannerState.CanJoinMicroGame(player.ClientStateId"));
+
+        // Field leave (DropOwnPc) and disconnect (game.IsClosed) both reset BannerAction; SessionReset clears cache + state
+        Assert.That(live, Does.Contain("ResetBannerAction();"));
+        int resetBannerCalls = System.Text.RegularExpressions.Regex.Matches(live, @"ResetBannerAction\(\);").Count;
+        Assert.That(resetBannerCalls, Is.GreaterThanOrEqualTo(2));
+        Assert.That(reset, Does.Contain("microGameMaxDistance = null;"));
+        Assert.That(reset, Does.Contain("bannerAction.Reset();"));
+    }
+
+    static string FindRepoRoot()
+    {
+        for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)
+            if (File.Exists(Path.Combine(d.FullName, "MS2Godot.sln"))) return d.FullName;
+        Assert.Ignore("source tree not found");
+        return "";
+    }
+
+    [Test]
     [GameData]
     public void RealDataHasMicroGameMaxDistanceAndBannerCaptions()
     {

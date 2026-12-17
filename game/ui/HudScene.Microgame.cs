@@ -79,7 +79,7 @@ public partial class HudScene
             RpsCheckA = live.RpsTicket,
             TargetWithinDistance = live.IsWithinMicroGameDistanceOf,
             RequestsRefused = () => player != null && IsInstanceValid(player) && (player.Craft.CubeMode1 || MovieLayerHost.Layers.CurrentSubScene == Ms2.Ui.SubSceneId.BeautyShop),
-            StateOk = () => player == null || !IsInstanceValid(player) || BannerState.CanJoinMicroGame(player.ClientStateId, player.Craft.CubeMode1, player.OnWater, MovieLayerHost.Layers.CurrentSubScene == Ms2.Ui.SubSceneId.BeautyShop),
+            StateOk = () => player == null || !IsInstanceValid(player) || BannerState.CanJoinMicroGame(live.OwnCurStateIdNow, player.Craft.CubeMode1, player.OnWater, MovieLayerHost.Layers.CurrentSubScene == Ms2.Ui.SubSceneId.BeautyShop),
             BoxSeconds = assets?.Packs != null ? Ms2.Ui.FeatureElements.Constants(assets.Packs).Int("MicroGameRequestDuration", 20) : 20,
             ShowBox = ShowMicrogameBox,
             CloseBox = CloseMicrogameBox,

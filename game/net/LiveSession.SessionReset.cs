@@ -172,7 +172,7 @@ public partial class LiveSession
             OwnHideAndSeek = null;
         });
         r.Register(nameof(mapleSurvival), () => mapleSurvival = null);
-        r.Register(nameof(rpsGame), () => { rpsGame = null; bannerAction.Reset(); bannerCaptionType = -1; bannerCaption = null; });
+        r.Register(nameof(rpsGame), () => { rpsGame = null; microGameMaxDistance = null; bannerAction.Reset(); bannerCaptionType = -1; bannerCaption = null; });
 
         // 6. Events, attendance boards, and premium/shop state
         r.Register(nameof(ContentShutdown), () => ContentShutdown.Clear());
