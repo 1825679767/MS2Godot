@@ -470,6 +470,7 @@ public partial class Player
     {
         if (Mount != null) RideOff();
         if (State is MoveState.Ladder or MoveState.Rope or MoveState.Climb or MoveState.Dash) ResetMotion();
+        ClearStairSmooth();   // the rider's root leaves the smoothing before the mount's takes it
         Mount = m;
         MountSyncBegin();
         HeldStateEntered?.Invoke(Ms2.Ui.HeldItemState.Ride);   // StateRide::vfunc_4 (statemanager.cpp:1095): PC::SendRequestCube
@@ -518,6 +519,7 @@ public partial class Player
         ReleaseRideBox();
         // the body keeps its scale (a buff's, PC::vfunc_52), which the seat never changed
         Visual.Transform = new Transform3D(new Basis(Vector3.Up, Mathf.DegToRad(yawDeg)).Scaled(Visual.Scale), Vector3.Zero);
+        ClearStairSmooth();
         baseSpeed = MoveConfig.RunSpeed;
         // PCBase::vfunc_121 clears the jump, the controller velocity and the fall timer before the state change
         // (pcbase.cpp:3408)

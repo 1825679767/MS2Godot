@@ -5,6 +5,7 @@ using Godot;
 using Ms2.Formats.Model;
 using Ms2.Formats.Pack;
 using Ms2.Formats.World;
+using Ms2.Net.Replay;
 using Ms2.Ui;
 using Ms2Godot.Movement;
 
@@ -21,7 +22,10 @@ namespace Ms2Godot.Tests;
 ///   than a step's height off the body;
 /// - a ledge's fall and a jump draw the body's own curve: no offset is fed in the air (it only decays there), and a ledge
 ///   shows at most the roll-off over the edge (<see cref="MaxLedgeOffset"/>);
-/// - the option adds no managed allocation per frame.
+/// - the option adds no managed allocation per frame;
+/// - the offset is gone at once (body, drawn model and camera target at one height) on a reset of the motion, a short warp,
+///   death, and the ride on and off; a state that is not a walk on the ground (a hold, moved by its target) feeds no offset;
+/// - with the option off the drawn model's node is not written (no interop per frame).
 /// Both passes of a course start from the same random jump variant (Player's rng seeded), so their allocations compare.
 /// Quits with 0 when all hold, else 1. Needs MS2_DATA.
 /// </summary>
@@ -42,11 +46,12 @@ public partial class StairSmoothCheck : Node3D
     IEnumerator<int> build;
     int wait = 3;
     bool synthDone;
+    int rideId;
 
     sealed class Course
     {
         public string Name;
-        public Vector3 Start;
+        public Vector3 Start, Bottom;   // Bottom: on the floor past the last step, for a walk back up
         public float Secs, Rise;
         public bool Ledge, Tria;
         public int JumpAtMs = -1;
@@ -70,6 +75,13 @@ public partial class StairSmoothCheck : Node3D
         pc.BoundsMin = new Vector3(-1e6f, -1e6f, -1e6f);
         pc.BoundsMax = new Vector3(1e6f, 1e6f, 1e6f);
         step = typeof(Player).GetMethod("Step", BindingFlags.Instance | BindingFlags.NonPublic).CreateDelegate<Action<double>>(pc);
+        foreach (var e in packs.List("Xml").Where(e => e.StartsWith("riding/", StringComparison.OrdinalIgnoreCase)).Order(StringComparer.Ordinal))
+        {
+            if (!int.TryParse(System.IO.Path.GetFileNameWithoutExtension(e), out int id)) continue;
+            try { var m = Mount.Load(packs, builder, id); m.Visual.Free(); rideId = id; break; }
+            catch (Exception) { }
+        }
+        if (rideId == 0) fails.Add("no riding row loads");
         BuildCourses();
     }
 
@@ -90,6 +102,7 @@ public partial class StairSmoothCheck : Node3D
                 Box(new Vector3(x, top / 2, PlatEdge - tread * (i - 0.5f)), new Vector3(400, top, tread));
             }
             courses.Add(new Course { Name = $"stairs down {rise}/{tread}" + (jumpAtMs >= 0 ? " with a jump" : ""), Start = new Vector3(x, h, PlatEdge + 100),
+                                     Bottom = new Vector3(x, 0, PlatEdge - tread * (n - 1) - 100),
                                      Secs = (100 + tread * n + 250) / MoveConfig.RunSpeed, Rise = rise, JumpAtMs = jumpAtMs });
         }
         void Ledge(float h)
@@ -129,6 +142,8 @@ public partial class StairSmoothCheck : Node3D
             if (!synthDone)
             {
                 foreach (var c in courses) RunCourse(c);
+                Interrupts();
+                OffWritesNothing();
                 synthDone = true;
                 // Tria (02000001): the stairs south of the plaza the movement audit timed, walked north down to 3450
                 var map = FieldMap.Load(packs, new FlatLibrary(packs), FieldData.XBlockOf(packs, 2000001));
@@ -273,4 +288,151 @@ public partial class StairSmoothCheck : Node3D
         JumpToggleField.SetValue(null, 0);
     }
     const string SeedFail = "Player's jump rng cannot be seeded (both passes of a course must pick the same jump variant)";
+
+    // ---- the offset goes at once on a warp, a reset, death and the ride on and off; only a walk on the ground feeds it
+    void Interrupts()
+    {
+        var sd = courses[0];   // stairs down 15/30
+        var portal = typeof(Player).GetMethod("UserMoveByPortal", BindingFlags.Instance | BindingFlags.NonPublic);
+        foreach (float rate in Rates)
+        {
+            float dt = 1f / rate;
+            Interrupt(sd, dt, $"reset motion @{rate}", false, () => pc.ResetMotion(), 0.3f);
+            // a warp 150 along the same tread: the same height, so StairSmooth's own teleport test does not see it
+            Interrupt(sd, dt, $"short warp @{rate}", false, () =>
+            {
+                var p = pc.GlobalPosition;
+                portal.Invoke(pc, new object[] { new Vector3(p.X + 150, -p.Z, p.Y), 0f });
+            }, 0.3f);
+            Interrupt(sd, dt, $"death @{rate}", false, () => pc.EnterDead(false, 0), 0.5f);
+            Interrupt(sd, dt, $"death in place @{rate}", false, () => pc.EnterDead(true, 0), 0.5f);
+            if (rideId != 0)
+            {
+                Interrupt(sd, dt, $"ride on @{rate}", false, () => pc.RideOn(Mount.Load(packs, builder, rideId)), 0f);
+                Interrupt(sd, dt, $"ride off @{rate}", true, () => pc.RideOff(), 0f);
+            }
+            HoldMoves(sd, dt, $"hold moved by its target @{rate}");
+        }
+        pc.HoldLookup = null;
+    }
+
+    Node3D DrawnNode => pc.Mount?.Visual ?? pc.Visual;
+
+    /// <summary>Walks down the course with the option on until the drawn model is over 4 off the body on the ground, runs
+    /// <paramref name="act"/>, and checks the offset is 0 at once and stays under 0.01 for <paramref name="secs"/> standing.
+    /// Mounted, it walks back up from the bottom: the ground snap stays off on a mount, so a mounted walk down is a fall
+    /// off each step (no walk on the ground, no offset) while a step up stays on the ground.</summary>
+    void Interrupt(Course c, float dt, string tag, bool mounted, Action act, float secs)
+    {
+        Settings.StairSmooth = true;
+        SeedJumps();
+        pc.Input2 = Vector2.Zero;
+        pc.JumpHeld = false;
+        pc.EnterIdleOrFall(true);
+        pc.GlobalPosition = (mounted ? c.Bottom : c.Start) + new Vector3(0, 2, 0);
+        pc.ResetMotion();
+        if (mounted) pc.RideOn(Mount.Load(packs, builder, rideId));
+        for (float t = 0; t < 0.4f; t += dt) { step(dt); pc.Anim.Advance(dt); }
+        pc.Input2 = new Vector2(0, mounted ? -1 : 1);
+        int frames = (int)MathF.Ceiling(c.Secs / dt);
+        bool reached = false;
+        for (int f = 0; f < frames && !reached; f++)
+        {
+            step(dt);
+            pc.Anim.Advance(dt);
+            reached = pc.Grounded && Math.Abs(pc.StairOffset) > 4f;
+        }
+        pc.Input2 = Vector2.Zero;
+        if (!reached) { fails.Add($"{tag}: no offset over 4 on the walk to clear"); Cleanup(); return; }
+        float before = pc.StairOffset;
+        act();
+        float worst = Spread();
+        string line = $"{tag}: offset {before:F2} before, {worst:F3} right after";
+        if (worst > 1e-4f) fails.Add($"{tag}: the drawn model stayed {worst:F3} off the body right after it (offset {before:F2} before)");
+        float later = 0;
+        for (float t = 0; t < secs; t += dt)
+        {
+            step(dt);
+            pc.Anim.Advance(dt);
+            later = Math.Max(later, Spread());
+        }
+        if (secs > 0)
+        {
+            line += $", {later:F3} at most over {secs} s";
+            if (later > 0.01f) fails.Add($"{tag}: the drawn model went {later:F3} off the body in the {secs} s after it");
+        }
+        lines.Add(line);
+        Cleanup();
+    }
+
+    /// <summary>The largest of the offset, the camera target's and the drawn root's heights off the body (the mount's root
+    /// while riding; the rider's own node is on the seat then).</summary>
+    float Spread()
+    {
+        float y = pc.GlobalPosition.Y;
+        var node = DrawnNode;
+        float drawn = node != null && GodotObject.IsInstanceValid(node) ? Math.Abs(node.Position.Y) : 0;
+        return Math.Max(Math.Abs(pc.StairOffset), Math.Max(Math.Abs(pc.ShownPosition.Y - y), drawn));
+    }
+
+    void Cleanup()
+    {
+        pc.Input2 = Vector2.Zero;
+        if (pc.State is Player.MoveState.Dead or Player.MoveState.Revival) pc.LeaveDeath();
+        if (pc.Mount != null) pc.RideOff();
+        if (pc.State == Player.MoveState.Hold) pc.ResetMotion();
+    }
+
+    /// <summary>A hold (StateHold, no move of its own: the target's node places the body) keeps the last walk's ground
+    /// contact; its target carrying the body down 10 a frame must feed no offset.</summary>
+    void HoldMoves(Course c, float dt, string tag)
+    {
+        Settings.StairSmooth = true;
+        pc.Input2 = Vector2.Zero;
+        pc.EnterIdleOrFall(true);
+        pc.GlobalPosition = c.Start + new Vector3(0, 2, 0);
+        pc.ResetMotion();
+        for (float t = 0; t < 0.4f; t += dt) { step(dt); pc.Anim.Advance(dt); }
+        // a target the hold stays on with no placing of its own (a ridee): the test moves the body as its node would
+        pc.HoldLookup = (_, _) => new HoldTarget { Kind = HoldKind.Ridee, HasNode = true };
+        pc.HoldOn(1, "");
+        if (pc.State != Player.MoveState.Hold) { fails.Add($"{tag}: the hold did not start ({pc.State})"); Cleanup(); return; }
+        bool grounded = pc.Grounded;
+        float worst = 0;
+        for (int f = 0; f < 20; f++)
+        {
+            pc.GlobalPosition += Vector3.Down * 10f;
+            step(dt);
+            pc.Anim.Advance(dt);
+            worst = Math.Max(worst, Spread());
+        }
+        lines.Add($"{tag}: ground contact kept {grounded}; largest offset {worst:F3} over 20 frames of 10 down");
+        if (worst > 0.01f) fails.Add($"{tag}: the hold fed an offset of {worst:F3}");
+        Cleanup();
+    }
+
+    /// <summary>With the option off, a mount's swap of the drawn node writes nothing to it: a mark on the new node's
+    /// position stays.</summary>
+    void OffWritesNothing()
+    {
+        if (rideId == 0) return;
+        float dt = 1f / 60;
+        Settings.StairSmooth = false;
+        pc.Input2 = Vector2.Zero;
+        pc.EnterIdleOrFall(true);
+        pc.GlobalPosition = courses[0].Start + new Vector3(0, 2, 0);
+        pc.ResetMotion();
+        for (int f = 0; f < 10; f++) { step(dt); pc.Anim.Advance(dt); }
+        pc.RideOn(Mount.Load(packs, builder, rideId));
+        var mark = new Vector3(0, 0.5f, 0);
+        pc.Mount.Visual.Position = mark;
+        for (int f = 0; f < 5; f++) { step(dt); pc.Anim.Advance(dt); }
+        var got = pc.Mount.Visual.Position;
+        pc.Mount.Visual.Position = Vector3.Zero;
+        pc.RideOff();
+        for (int f = 0; f < 5; f++) { step(dt); pc.Anim.Advance(dt); }
+        lines.Add($"option off, ride on: the mount's drawn node at {got.Y:F2} after 5 frames (marked 0.50)");
+        if (got != mark) fails.Add($"option off: the drawn node was written ({got.Y:F2}, marked 0.50)");
+        Settings.StairSmooth = true;
+    }
 }

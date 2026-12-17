@@ -178,17 +178,22 @@ public partial class Player : CharacterBody3D
     /// <summary>The stair smoothing's height offset now (0 when off or settled).</summary>
     public float StairOffset => stairShown;
 
-    /// <summary>The stair smoothing's frame, after the step's move: the body's height change feeds the filter when it stood
-    /// on the ground before and after the frame; its offset moves the drawn root (the mount's while riding) and nothing else.
-    /// The root's local position is set only when the offset changed.</summary>
+    /// <summary>The stair smoothing's frame, after the step's move: the body's height change feeds the filter when it walked
+    /// or stood on the ground before and after the frame (<see cref="StairWalkGround"/>); its offset moves the drawn root (the
+    /// mount's while riding) and nothing else. The root's local position is set only when the offset changed. With the
+    /// option off nothing here touches the scene; dead, reviving or watching, the model is drawn at the body.</summary>
     void StairSmoothFrame(float dt)
     {
+        if (!Settings.StairSmooth || State is MoveState.Dead or MoveState.Revival or MoveState.Observer)
+        {
+            if (stairNode != null || stairShown != 0f) ClearStairSmooth();
+            return;
+        }
         var node = Mount?.Visual ?? Visual;
         float y = GlobalPosition.Y;
-        bool g = Grounded;
+        bool g = StairWalkGround();
         if (!ReferenceEquals(node, stairNode)) { stairSmooth.Reset(); stairNode = node; stairShown = float.NaN; }
-        else if (Settings.StairSmooth) stairSmooth.Step(y - stairLastY, dt, stairWasGrounded && g);
-        else stairSmooth.Reset();
+        else stairSmooth.Step(y - stairLastY, dt, stairWasGrounded && g);
         stairLastY = y;
         stairWasGrounded = g;
         // a settled offset snaps to 0 so a flat walk sets nothing
@@ -197,6 +202,25 @@ public partial class Player : CharacterBody3D
         if (off == stairShown) return;
         stairShown = off;
         node.Position = new Vector3(0, off, 0);
+    }
+
+    /// <summary>A walk or a stand on the ground by the body's own move: the states that skip the controller move (ladder,
+    /// rope, climb, hold, emotions, ...) keep the last move's ground contact and are left out, as are a jump, a lift and a
+    /// skill's sequence (its move is the skill's, not a step).</summary>
+    bool StairWalkGround() =>
+        Grounded && State is (MoveState.Walk or MoveState.Idle or MoveState.Land) && !jumping && !lift.Active && skillSequence == null;
+
+    /// <summary>The stair smoothing's offset goes at once: the drawn root back at the body (unless it is the rider's own node
+    /// on a mount's seat, which the seat places), the camera target at the body, the filter empty. On a reset of the motion,
+    /// a warp, death and revival, the ride on and off, and the option turned off.</summary>
+    void ClearStairSmooth()
+    {
+        stairSmooth.Reset();
+        stairShown = 0f;
+        stairWasGrounded = false;
+        if (stairNode != null && GodotObject.IsInstanceValid(stairNode) && !(ReferenceEquals(stairNode, Visual) && Mount != null))
+            stairNode.Position = Vector3.Zero;
+        stairNode = null;
     }
     /// <summary>The last landing's drop (the height the client sends in StateFallDamage; the server applies damage).</summary>
     public float LastFallHeight { get; private set; }
@@ -307,6 +331,7 @@ public partial class Player : CharacterBody3D
         ClearHitReport();                 // FUN_1416629d0 clears the hit report after placing the PC
         if (nx != null) nx.IgnoreClimb = null;   // a ladder jump's pass through the stack ends here too (Enter returns early when dead)
         Enter(MoveState.Idle);
+        ClearStairSmooth();
     }
 
     /// <summary>PCBase::vfunc_59 (pcbase.cpp:1098) with state 1 (StateIdle) or, with <paramref name="fall"/>, 5 (StateFall),
