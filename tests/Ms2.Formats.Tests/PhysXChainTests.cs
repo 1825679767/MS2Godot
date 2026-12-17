@@ -384,6 +384,28 @@ public class PhysXChainTests
         Assert.That(PhysXChainSim.AllowChain(isOtherPc: true, showPhysx: true), Is.True, "other PC when ShowPhysx is on");
     }
 
+    /// <summary>Show PhysX survives a relog: the optimizer block's showphysx (GameOption.Optimizer, the character's option
+    /// file) is saved and read back, default off. The client reads it when it builds an equip (CEquipModel::FUN_141201780,
+    /// equipmodel.cpp:852-872, from CKfmModel::CreateEntity, kfmmodel.cpp:913-918); its graphic tab apply
+    /// (gameoption.cpp:1290-1345) builds no equip again, so a change shows on the next equip a player is dressed in.</summary>
+    [Test]
+    public void ShowPhysxSurvivesSaveAndLoad()
+    {
+        Assert.That(new Ms2.Formats.Options.GameOption(0).OptimizerOption.ShowPhysx, Is.False, "default off");
+        foreach (bool on in new[] { true, false })
+        {
+            var o = new Ms2.Formats.Options.GameOption(0);
+            o.OptimizerOption.ShowPhysx = on;
+            var doc = new System.Xml.Linq.XDocument(new System.Xml.Linq.XElement("ms2"));
+            o.Save(doc);
+            var back = new Ms2.Formats.Options.GameOption(0);
+            back.OptimizerOption.ShowPhysx = !on;
+            back.Load(doc, _ => true);
+            Assert.That(back.OptimizerOption.ShowPhysx, Is.EqualTo(on), $"saved {on}");
+            Assert.That(PhysXChainSim.AllowChain(isOtherPc: true, back.OptimizerOption.ShowPhysx), Is.EqualTo(on), $"other PC chain after reload, saved {on}");
+        }
+    }
+
     /// <summary>A hanging chain on a root that starts running lags behind it and still swings ten seconds after the stop, its
     /// swing shrinking as the PhysX 2.8.4 SDK's does on the same chain and run (the last body's pivot: 12.9 units off its
     /// hanging place 3-4 s after the stop, 9.4 at 9-10 s; the SDK never puts it to sleep). A chain whose root stands still
