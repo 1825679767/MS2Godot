@@ -300,6 +300,7 @@ public partial class LiveSession : Node
         // the server's state change (a death included) leaves the running interaction, react or ride summon state
         Me.StateEntered += st => InteractKey.LeaveForServerState(st, InteractObjects, InteractNpcs, reactState, summonCast);
         Me.StateEntered += LeaveRecallForServerState;
+        Me.StateEntered += LeaveAutoInteractionForServerState;
         Me.StateEntered += EnterOwnStateExit;   // a server state the body has no move state for runs the client's own exit
         // PCBase::vfunc_59 (pcbase.cpp:1107-1110): a riding pc hands every state to its ridee and stays in StateRide
         Me.RidesRidee = () => player != null && IsInstanceValid(player) && player.Mount != null;
@@ -3131,6 +3132,7 @@ public partial class LiveSession : Node
         DropOwnPcInvincible();
         summonCast?.Cancel();
         recallCast?.Cancel();
+        autoInteraction?.Cancel();
         DropCashCall();
         DropHomeCall();
         DropTreeWatering();

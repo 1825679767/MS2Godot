@@ -334,6 +334,13 @@ public sealed class MasteryRecipeTable
         return r < 0 ? 0 : r;
     }
 
+    /// <summary>CLua::CalcGatheringObjectgMaxCount (luautil.cpp:1123; smartpush.cpp:1136): Lua calcGatheringObjectgMaxCount(high, normal).</summary>
+    public static int LuaGatheringMaxCount(uint high, uint normal) =>
+        (int)(Math.Floor(1.7780938833570414 * (normal * 10.0 / 3.0 - 5.0) / 10.0 / Math.Sqrt(1.0 / 0.7111) + high) + 1);
+
+    /// <summary>Daily max gather count of <paramref name="recipeId"/> (0 when the recipe is absent).</summary>
+    public int MaxGatherCount(int recipeId) => Find(recipeId) is { } r ? LuaGatheringMaxCount(r.HighPropLimit, r.NormalPropLimit) : 0;
+
     /// <summary>
     /// CIngredientContainer::FUN_14026b9d0 (commonstruct_wa.cpp:193): the text split on ',' must have exactly three parts;
     /// the first split on ':' gives the item id and the tag (GetTagByName of the part after the ':'), the third the count.
