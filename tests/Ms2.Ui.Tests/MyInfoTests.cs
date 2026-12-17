@@ -282,6 +282,44 @@ public partial class MyInfoTests
 
     [Test]
     [GameData]
+    public void AnOwnContinuousKeepEffectMarksTheAvatarWhenTheStatTimerRunsOut()
+    {
+        // FUN_141a5a640 (uimyinfodialog.cpp:670-682) sets m_210 for an own continuous keep effect; vfunc_15 (:340-366) marks the
+        // avatar (AvatarPC::FUN_1409f64a0) when m_218 runs out and clears m_210; Unload (:253-261) clears it too
+        Packs();
+        var (_, c, _, errors) = Load();
+        Assert.That(errors, Is.Empty);
+        int marks = 0;
+        c.AvatarBuffsDirty += () => marks++;
+        var aura = new Ms2.Ui.Skills.AdditionalLevelData { Level = 1, KeepEffect = "aura.xml" };
+        var timed = new Ms2.Ui.Skills.AdditionalLevelData { Level = 1, KeepEffect = "timed.xml", DurationTick = 5000 };
+        var buffs = new Ms2.Ui.Skills.AdditionalBuffList((id, _) => id == 100 ? aura : timed);
+        BuffPacket Add(int key, uint id, int caster) => new(BuffPacket.Add, 5, key, caster, 0, new BuffState(0, 0, id, 1, 1, 1), 0);
+        Assert.That(buffs.Add(Add(1, 100, 5)) && buffs.Add(Add(2, 101, 5)) && buffs.Add(Add(3, 100, 7)), Is.True);
+
+        c.OnBuffChanged(buffs.Find(2));                                // a duration: not continuous
+        c.OnBuffChanged(buffs.Find(3));                                // another caster's
+        c.MarkChanged(0); c.Process(0); c.Process(100);
+        Assert.That(marks, Is.EqualTo(0));
+
+        c.OnBuffChanged(buffs.Find(1));
+        c.MarkChanged(1000); c.Process(1000);
+        Assert.That(marks, Is.EqualTo(0), "only when the stat timer runs out");
+        c.Process(1100);
+        Assert.That(marks, Is.EqualTo(1));
+        c.MarkChanged(2000); c.Process(2100);
+        Assert.That(marks, Is.EqualTo(1), "m_210 cleared after the mark");
+
+        c.OnBuffChanged(buffs.Find(1));
+        var m210 = typeof(MyInfoController).GetField("avatarBuffsDirty",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        Assert.That(m210.GetValue(c), Is.True);
+        c.Close();                                                     // Unload clears m_210
+        Assert.That(m210.GetValue(c), Is.False);
+    }
+
+    [Test]
+    [GameData]
     public void OtherCharactersWindowShowsTheAnswersRecord()
     {
         // UIPCInfoDialog (0x4ec8): the same movie over the answer's record; its own bag names, the record's trophy count

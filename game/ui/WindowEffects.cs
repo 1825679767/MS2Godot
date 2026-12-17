@@ -64,6 +64,13 @@ public sealed partial class WindowEffects : Node3D, ITailEffects
         return h;
     }
 
+    /// <summary>InsertEffect on <paramref name="actor"/>: a one-shot effect on it, kept by nothing (its own life ends it).</summary>
+    public void InsertOn(string effect, Node3D actor, int casterKind)
+    {
+        if (string.IsNullOrEmpty(effect) || actor == null || !IsInstanceValid(actor) || !IsInsideTree()) return;
+        Play(effect, Xform.Identity, actor, casterKind);
+    }
+
     /// <summary>A model nif of the Effect archive (<paramref name="entry"/>, the archive's lower case entry) hung on
     /// <paramref name="actor"/>'s own root, kept (its handle, 0 when the file is missing) until <see cref="FadeOut"/>: the
     /// instrument row's asset of StatePlayInstrument (CNifLoadingService::Load of FUN_140cc2ba0("Effect", asset), AttachChild

@@ -45,9 +45,22 @@ public sealed class AdditionalBuff
     AdditionalLevelData levelData;
     /// <summary>m_nKeepEffect: the kept keep effect's id, 0 for none.</summary>
     public int KeepEffect { get; internal set; }
-    readonly AdditionalBuffList list;
+    AdditionalBuffList list;
 
     internal AdditionalBuff(AdditionalBuffList list) => this.list = list;
+
+    /// <summary>AdditionalCli::CloneFrom (additionalcli_1.cpp:103-115) without its RestartKeepEffect: a copy of every field on
+    /// <paramref name="to"/> for the owner <paramref name="ownerId"/>, the caster moved to it when the source's owner cast it, no
+    /// keep effect yet.</summary>
+    internal AdditionalBuff CloneFor(AdditionalBuffList to, int ownerId)
+    {
+        var c = (AdditionalBuff)MemberwiseClone();
+        c.list = to;
+        if (OwnerId == CasterId) c.CasterId = ownerId;
+        c.OwnerId = ownerId;
+        c.KeepEffect = 0;
+        return c;
+    }
 
     /// <summary>IsValid (:313): an owner and a level.</summary>
     public bool IsValid => LevelData != null;
@@ -95,7 +108,8 @@ public sealed class AdditionalBuff
 
     /// <summary>FUN_14096d6b0 (additionalcli_1.cpp:598): the keep effect is the own cast's to play: a level, not a hidden
     /// disabled keep condition 99, cast by the owner, with a keep effect, and neither a cool down time nor a duration.
-    /// Callers (not ported): clonepc.cpp:639, uimyinfodialog.cpp:679.</summary>
+    /// Callers: ClonePC::vfunc_151 (clonepc.cpp:639, <see cref="AdditionalBuffList.CloneKeepEffects"/>) and UIMyInfoDialog
+    /// FUN_141a5a640 (uimyinfodialog.cpp:679, <see cref="Hud.MyInfoController.OnBuffChanged"/>).</summary>
     public bool IsOwnContinuousKeepEffect =>
         LevelData != null
         && !(Enabled == 0 && LevelData.IsKeepCondition99)
@@ -1073,6 +1087,12 @@ public sealed class AdditionalBuffList
         b.ShieldMax = p.Shield ?? 0;
         b.FromList = p.FromList;
         b.LevelData = levelOf(b.Id, b.Level);
+        return Add(b);
+    }
+
+    /// <summary>AdditionalCliList::Add @0x14096f070 of a made effect (a packet's, or a clone's, <see cref="CloneKeepEffects"/>).</summary>
+    bool Add(AdditionalBuff b)
+    {
         if (!b.IsValid || map.ContainsKey(b.Key)) return false;
         map[b.Key] = b;
         Bump();
@@ -1194,6 +1214,42 @@ public sealed class AdditionalBuffList
         ShieldBuff = null;      // (:470)
         dirty = true;   // SetDirty (:471)
     }
+
+    /// <summary>
+    /// ClonePC::vfunc_151 (@0x141087d20, clonepc.cpp:580-650) for a clone with no effects of its own (the character window's
+    /// AvatarPC, built from the own PC, m_kClis empty): ClearAll; then the (id, level) pairs the clone's shown items grant
+    /// (vfunc_152's FUN_1411e3000(list, 4, 0, false): <paramref name="shown"/>; CItemData::HasAdditionalEffect with id and level
+    /// lists of one length, clonepc.cpp:604-626) and this list does not hold (FUN_140970020(id, level, 0, 1)); then each of the
+    /// source's effects (FUN_1409725f0, the map) that is an own continuous keep effect (FUN_14096d6b0) of a granted pair is cloned
+    /// onto <paramref name="ownerId"/> (CloneFrom: a copy that restarts its keep effect here) and added (Add, which plays its
+    /// start effect unless it came with the field's list). Run on a change only (the dialog's m_210, the avatar's build).
+    /// </summary>
+    public void CloneKeepEffects(AdditionalBuffList source, IEnumerable<Items.ItemData> shown, int ownerId)
+    {
+        ClearAll();
+        if (source == null || shown == null) return;
+        granted.Clear();
+        foreach (var d in shown)
+        {
+            if (d == null || !d.HasAdditionalEffect || d.AdditionalEffectIds.Count != d.AdditionalEffectLevels.Count) continue;
+            for (int i = 0; i < d.AdditionalEffectIds.Count; i++)
+            {
+                if (!uint.TryParse(d.AdditionalEffectIds[i], out uint id)) continue;
+                ushort level = d.AdditionalEffectLevels[i];
+                if (Has(id, level, 0, 1)) continue;
+                granted.Add((id, level));
+            }
+        }
+        if (granted.Count == 0) return;
+        foreach (var s in source.map.Values)
+        {
+            if (!s.IsOwnContinuousKeepEffect || !granted.Contains((s.Id, s.Level))) continue;
+            var c = s.CloneFor(this, ownerId);
+            if (c.IsValid) RestartKeepEffect(c);
+            Add(c);
+        }
+    }
+    readonly HashSet<(uint, ushort)> granted = new();
 
     /// <summary>The effects went with the field (the client's MyPC and its list are made anew in the next field, whose entry list
     /// plays no start effect): the keep effect ids are forgotten, not stopped, and the next update keeps them anew; the stun

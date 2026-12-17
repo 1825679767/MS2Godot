@@ -202,6 +202,7 @@ public sealed partial class AvatarView : Node
                 Turn();
                 if (currentPose != 0) ApplyPose(currentPose);
                 ReapplySkinPreview();
+                MarkBuffsDirty();   // the new model's items: ClonePC::vfunc_151 again (AvatarView.Buffs)
                 Refreshed?.Invoke();
             }
             catch (Exception ex) { GD.PushWarning("avatar view: refresh: " + ex.Message); }

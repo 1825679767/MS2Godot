@@ -5462,11 +5462,43 @@ public partial class HudScene : Node, IUiStageHost
             {
                 if (!url.StartsWith(avatar, StringComparison.OrdinalIgnoreCase) || c.Avatar == null) return null;
                 if (view == null && AvatarView.SizeOf(url) is { } size
-                    && (view = AvatarView.Create(assets.Packs, Settings.NifXml, size, c.Avatar)) != null) AddChild(view);
+                    && (view = AvatarView.Create(assets.Packs, Settings.NifXml, size, c.Avatar)) != null)
+                {
+                    AddChild(view);
+                    // the AvatarPC clones the own player's continuous keep effects of its shown items (ClonePC::vfunc_151)
+                    view.CloneBuffsFrom(() => ownBuffs, id => hudModel.Tables.Items?.Get(id));
+                }
                 return view?.Image;
             };
+        c.AvatarBuffsDirty += () => view?.MarkBuffsDirty();
         c.Unloaded += () => { view?.QueueFree(); view = null; };
         uiRoot.AddChild(m);
+    }
+
+    /// <summary>
+    /// CSceneStateGame::OnBuff (@0x141720480, scenestategame.cpp:7600-7672) for MyPC, to the character window (0x2711): an add the
+    /// list took, any remove and a modify of a held effect call FUN_141a5a560 (<see cref="MyInfoController.MarkChanged"/>); an add
+    /// or a remove of a found effect posts NotifyChangeBuff with that effect (<see cref="MyInfoController.OnBuffChanged"/>).
+    /// </summary>
+    void OwnBuffToMyInfo(Ms2.Net.Packets.BuffPacket b, Ms2.Ui.Skills.AdditionalBuff before, Ms2.Ui.Skills.AdditionalBuff after)
+    {
+        if (myInfo == null || myInfo.IsClosed) return;
+        long now = (long)Time.GetTicksMsec();
+        switch (b.Mode)
+        {
+            case Ms2.Net.Packets.BuffPacket.Add:
+                if (after == null || after == before) return;
+                myInfo.MarkChanged(now);
+                myInfo.OnBuffChanged(after);
+                break;
+            case Ms2.Net.Packets.BuffPacket.Remove:
+                myInfo.MarkChanged(now);
+                myInfo.OnBuffChanged(before);
+                break;
+            case Ms2.Net.Packets.BuffPacket.Modify:
+                if (after != null) myInfo.MarkChanged(now);
+                break;
+        }
     }
 
     /// <summary>
@@ -6638,7 +6670,12 @@ public partial class HudScene : Node, IUiStageHost
         {
             ownBuffs.UpperTargetId = live.UpperTargetId;
             if (b == null) ownBuffs.ClearAll();
-            else ownBuffs.Apply(b);
+            else
+            {
+                var before = ownBuffs.Find(b.Key);
+                ownBuffs.Apply(b);
+                OwnBuffToMyInfo(b, before, ownBuffs.Find(b.Key));
+            }
             // AdditionalCliList::FUN_140972a00 refreshes the equipment after each sum (CEquipment::FUN_1411e7660,
             // additionalcli_2.cpp:1111-1112): of the buffs' terms only the disabled item slot is in the kept worn sums
             if (ownBuffs.ItemSlotDisable != ownWornSlotDisable) { RefreshOwnWorn(); SampleAbilityRate(); }
