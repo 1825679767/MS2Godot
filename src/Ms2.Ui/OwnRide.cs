@@ -52,6 +52,28 @@ public static class OwnRide
     /// GetRideeData(rideeId) has a row.</summary>
     public static bool SummonsAfterRideOff(ResponseRide r, int selfObjectId) =>
         r != null && r.Mode == 2 && selfObjectId > 0 && r.ObjectId == selfObjectId;
+
+    /// <summary>
+    /// CSceneStateGame::OnAddUser (@0x14170fda0, scenestategame.cpp:11200-11214) -> PCBase::vfunc_10 (@0x14166b550,
+    /// pcbase.cpp:921) -> MyPC::vfunc_120 (@0x14152c460, mypc.cpp:3295): the own FieldAddUser's ride block (all
+    /// ReadRideOnAction types 0-3: base, item use, battle additional effect, hide-and-seek object) builds the mount
+    /// when the new PC is created and has no ridee yet.
+    /// </summary>
+    public static Step ForFieldAdd(FieldAddUser add, bool mounted) =>
+        add?.Ride != null && !mounted ? Step.RideOn : Step.None;
+
+    /// <summary>
+    /// OnAddUser's ride block (scenestategame.cpp:11200-11213) for the own pc before PCBase::vfunc_10 runs: clears the
+    /// passenger map (a new MyPC starts with m_mapB28 empty, pcbase.cpp:790), populates it when the packet carries a
+    /// ride block, and returns the ride-on action to hold for vfunc_120 (null without a ride block).
+    /// </summary>
+    public static RideOnAction PrepareFieldAdd(FieldAddUser add, IDictionary<int, int> passengers)
+    {
+        passengers?.Clear();
+        if (add?.Ride == null) return null;
+        if (passengers != null && add.Passengers != null) RidePassengers.Load(add.Passengers, passengers);
+        return add.Ride;
+    }
 }
 
 /// <summary>
@@ -83,6 +105,7 @@ public static class RidePassengers
     public static void Load(IReadOnlyList<(int Key, byte Value)> entries, IDictionary<int, int> passengers)
     {
         passengers.Clear();
-        foreach (var (k, v) in entries) passengers[k] = v;
+        if (entries == null) return;
+        for (int i = 0; i < entries.Count; i++) passengers[entries[i].Key] = entries[i].Value;
     }
 }

@@ -116,11 +116,12 @@ public class ReleasePcActionTests
         Assert.That(Between(live, "if (m.ObjectId == selfObject) { ServerMoves++", "\n", "server move"), Does.Contain(clear), "own server move");
         Assert.That(Between(live, "void OwnDeathState()", "\n    }\n", "death"), Does.Contain(clear), "own death");
         Assert.That(Between(live, "game.Is(p, Inbound.Revival)", "Inbound.RevivalConfirm", "revival"), Does.Contain(clear), "own revival");
-        Assert.That(Between(ride, "case OwnRide.Step.RideOff when own:", "break;", "ride off"), Does.Contain(clear), "ride off");
+        Assert.That(Between(ride, "case OwnRide.Step.RideOff:", "\n        }", "ride off"), Does.Contain(clear), "ride off");
+        Assert.That(Between(ride, "void ReapplyOwnRideOnAddedAgain()", "\n    }\n", "repeat add"), Does.Contain(clear), "repeat own FieldAddUser");
     }
 
     /// <summary>The kept ride-on action (m_spB00) is set by the ride on and dropped only by the ride off, the own pc's end
-    /// (DropOwnPc) and the session reset: a same-field move, death or revival keeps it while the pc still rides.</summary>
+    /// (DropOwnPc / repeat own FieldAddUser) and the session reset: a same-field move, death or revival keeps it while the pc still rides.</summary>
     [Test]
     public void TheKeptRideOnActionChangesOnlyAtRideOnRideOffAndTheOwnPcsEnd()
     {
@@ -131,10 +132,13 @@ public class ReleasePcActionTests
         var set = new Regex(@"\bOwnRideAction\s*=[^=]");
         Assert.That(set.Matches(live).Count, Is.EqualTo(1), "LiveSession.cs sets it once");
         Assert.That(set.IsMatch(Between(live, "void DropOwnPc()", "\n    }\n", "field change")), Is.True, "only in DropOwnPc");
-        Assert.That(set.Matches(Between(ride, "case OwnRide.Step.RideOff when own:", "break;", "ride off")).Count, Is.EqualTo(1), "ride off drops it");
+        Assert.That(set.Matches(Between(ride, "case OwnRide.Step.RideOff:", "\n        }", "ride off")).Count, Is.EqualTo(1), "ride off drops it");
+        Assert.That(set.Matches(Between(ride, "void ReapplyOwnRideOnAddedAgain()", "\n    }\n", "repeat add")).Count, Is.EqualTo(1), "repeat own FieldAddUser drops it before remounting");
         Assert.That(set.Matches(Between(ride, "void OwnRideOn(RideOnAction a)", "\n    }\n", "ride on")).Count, Is.EqualTo(2), "ride on keeps it, both paths");
-        Assert.That(set.Matches(ride).Count, Is.EqualTo(3), "LiveSession.Ride.cs sets it only at the ride on and off");
+        Assert.That(set.Matches(ride).Count, Is.EqualTo(4), "LiveSession.Ride.cs sets it only at ride on, ride off, and repeat add");
         Assert.That(reset, Does.Contain("r.Register(nameof(OwnRideAction), () => OwnRideAction = null)"), "session reset");
+        Assert.That(reset, Does.Contain("r.Register(nameof(pendingOwnRide), () => pendingOwnRide = null)"), "pendingOwnRide session reset");
+        Assert.That(reset, Does.Contain("r.Register(nameof(OwnNoBoarding), () => OwnNoBoarding = false)"), "OwnNoBoarding session reset");
         foreach (var f in Directory.GetFiles(net, "LiveSession*.cs").Where(f => !f.EndsWith("LiveSession.cs") && !f.EndsWith("LiveSession.Ride.cs") && !f.EndsWith("LiveSession.SessionReset.cs")))
             Assert.That(set.IsMatch(File.ReadAllText(f)), Is.False, Path.GetFileName(f) + " sets the kept ride-on action");
     }

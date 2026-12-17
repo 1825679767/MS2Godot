@@ -1,0 +1,294 @@
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using Godot;
+using Ms2.Formats.Pack;
+using Ms2.Net.Packets;
+using Ms2Godot.Movement;
+using Ms2Godot.Net;
+
+namespace Ms2Godot.Tests;
+
+/// <summary>
+/// Headless check (res://tests/own_ride_field_enter.tscn, KMS and GMS2 game data) that the own FieldAddUser ride block
+/// mounts the local Player on field entry (CSceneStateGame::OnAddUser @0x14170fda0, scenestategame.cpp:11200-11214 ->
+/// PCBase::vfunc_10 @0x14166b550, pcbase.cpp:921 -> MyPC::vfunc_120 @0x14152c460, mypc.cpp:3295):
+/// - all four ReadRideOnAction types (0 base, 1 UseItem, 2 AdditionalEffect battle mount with skillSetID, 3 HideAndSeek object);
+/// - multi-seat passengers (m_mapB28) and OwnNoBoarding (PC m_b1224);
+/// - deferred Player bind and pre-bind ResponseRide mode 1 (cancel) and mode 6 (flag update);
+/// - unmounted field enter (portal to no-ride field) and repeat own FieldAddUser on the same field;
+/// - dead own FieldAddUser while riding (Health == 0 -> DeadFlag + EnterAddedDead + mount preserved);
+/// - reset paths: DropOwnPc (portal / teleport / channel change) and ResetSessionCaches (relog).
+/// Quits with 0 when all hold, else 1.
+/// </summary>
+public partial class OwnRideFieldEnterCheck : Node3D
+{
+    const BindingFlags Any = BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance;
+    readonly List<string> fails = new();
+    void Check(bool ok, string what) { if (!ok) fails.Add(what); }
+
+    public override void _Ready()
+    {
+        try { Run(); }
+        catch (Exception ex) { fails.Add("threw " + (ex.InnerException ?? ex)); }
+        foreach (var f in fails) GD.PrintErr("own_ride_field_enter FAIL: " + f);
+        GD.Print(fails.Count == 0 ? "own_ride_field_enter OK" : $"own_ride_field_enter {fails.Count} FAILED");
+        GetTree().Quit(fails.Count == 0 ? 0 : 1);
+    }
+
+    static int PickLoadable(PackSet packs, ModelBuilder builder, Func<RideData, bool> match, params int[] preferred)
+    {
+        foreach (int id in preferred)
+        {
+            try
+            {
+                var d = RideData.Load(packs, id);
+                if (d == null || !match(d)) continue;
+                var m = Mount.Load(packs, builder, id, 1);
+                m.Visual.Free();
+                return id;
+            }
+            catch { }
+        }
+        foreach (var e in packs.List("Xml"))
+        {
+            if (!e.StartsWith("riding/", StringComparison.OrdinalIgnoreCase)) continue;
+            if (!int.TryParse(System.IO.Path.GetFileNameWithoutExtension(e), out int id)) continue;
+            try
+            {
+                var d = RideData.Load(packs, id);
+                if (d == null || !match(d)) continue;
+                var m = Mount.Load(packs, builder, id, 1);
+                m.Visual.Free();
+                return id;
+            }
+            catch { }
+        }
+        return 0;
+    }
+
+    static FieldAddUser MakeAdd(int objId, RideOnAction ride, long hp = 100, params (int Key, byte Value)[] passengers)
+    {
+        var u = new FieldAddUser
+        {
+            ObjectId = objId,
+            User = new UserBlock { CharacterId = 42, Name = "Self", Gender = 1, Level = 50 },
+            Position = new System.Numerics.Vector3(150, 150, 150),
+            Rotation = new System.Numerics.Vector3(0, 0, 90),
+            Ride = ride,
+            Passengers = passengers ?? Array.Empty<(int, byte)>(),
+        };
+        u.Stats[0].Health = 100;
+        u.Stats[1].Health = 100;
+        u.Stats[2].Health = hp;
+        return u;
+    }
+
+    Player SpawnBody()
+    {
+        var visual = new Node3D { Name = "Model" };
+        var anim = new AnimationPlayer { Name = "Anim" };
+        visual.AddChild(anim);
+        var p = Player.Create(visual, anim, new NxController.FaceGrids());
+        p.Name = "Player";
+        AddChild(p);
+        p.SetProcess(false);
+        p.SetPhysicsProcess(false);
+        p.ScriptDriven = true;
+        return p;
+    }
+
+    void Run()
+    {
+        var packs = PackSet.Shared(Settings.DataDir);
+        var builder = new ModelBuilder(ModelBuilder.SharedSpec(Settings.NifXml), packs);
+        var field = new FieldStub(packs);
+        AddChild(field);
+
+        int normalId = PickLoadable(packs, builder, d => d.Type == 0 && d.SkillSetId == 0, 21000021, 50600001);
+        int battleId = PickLoadable(packs, builder, d => d.Type == 1 && d.SkillSetId != 0);
+        int objectId = PickLoadable(packs, builder, d => d.Type == 2);
+        Check(normalId != 0, "no loadable normal mount row found in data");
+        Check(battleId != 0, "no loadable battle mount row with skillSetID found in data");
+        Check(objectId != 0, "no loadable object mount row found in data");
+        if (normalId == 0 || battleId == 0 || objectId == 0) return;
+
+        var live = new LiveSession();
+        AddChild(live);
+        ((System.Threading.CancellationTokenSource)typeof(LiveSession).GetField("exitCts", Any).GetValue(live)).Cancel();
+
+        var t = typeof(LiveSession);
+        var remote = new RemoteLayer(field, builder, 42);
+        t.GetField("fieldBuilder", Any).SetValue(live, builder);
+        t.GetField("remote", Any).SetValue(live, remote);
+
+        var prep = t.GetMethod("PrepareOwnAddUserRide", Any);
+        var tryBind = t.GetMethod("TryBindPlayer", Any);
+        var drop = t.GetMethod("DropOwnPc", Any);
+        var onRide = t.GetMethod("OnResponseRide", Any);
+        var bindPendingField = t.GetField("bindPending", Any);
+        var selfObjectField = t.GetField("selfObject", Any);
+        var pendingField = t.GetField("pendingOwnRide", Any);
+        Check(prep != null && tryBind != null && drop != null && onRide != null && pendingField != null, "LiveSession ride entry methods missing");
+        if (prep == null || tryBind == null || drop == null || onRide == null || pendingField == null) return;
+
+        var rideEvents = new List<Ms2.Ui.RideeRow>();
+        live.OwnRideChanged += r => rideEvents.Add(r);
+
+        // 1. All four RideOnAction types (0 base, 1 UseItem, 2 battle AdditionalEffect, 3 HideAndSeek object)
+        var cases = new (byte Type, int RideId, int MountObj, bool Flag, bool ExpectSkillSet)[]
+        {
+            (0, normalId, 5001, false, false),
+            (1, normalId, 5002, true, false),
+            (2, battleId, 5003, false, true),
+            (3, objectId, 5004, false, false),
+        };
+        foreach (var c in cases)
+        {
+            drop.Invoke(live, null);
+            var body = SpawnBody();
+            rideEvents.Clear();
+            var action = new RideOnAction(c.Type, c.RideId, c.MountObj, c.Flag, 50600001, 12345, 70000001, 1);
+            var add = MakeAdd(100 + c.Type, action, hp: 100, (801, 0), (802, 1));
+            selfObjectField.SetValue(live, add.ObjectId);
+            live.Me.Apply(add);
+            prep.Invoke(live, new object[] { add });
+            bindPendingField.SetValue(live, true);
+            tryBind.Invoke(live, null);
+
+            Check(body.Mount != null, $"type {c.Type}: Player.Mount is null after own FieldAddUser");
+            Check(live.OwnRidee?.Id == c.RideId, $"type {c.Type}: OwnRidee={live.OwnRidee?.Id}, expected {c.RideId}");
+            Check(ReferenceEquals(live.OwnRideAction, action), $"type {c.Type}: OwnRideAction mismatch");
+            Check(live.OwnNoBoarding == c.Flag, $"type {c.Type}: OwnNoBoarding={live.OwnNoBoarding}, expected {c.Flag}");
+            Check(remote.OwnRideeObjectId == c.MountObj, $"type {c.Type}: remote.OwnRideeObjectId={remote.OwnRideeObjectId}, expected {c.MountObj}");
+            Check(live.OwnPassengers.Count == 2 && live.OwnPassengers[801] == 0 && live.OwnPassengers[802] == 1,
+                $"type {c.Type}: OwnPassengers mismatch ({live.OwnPassengers.Count})");
+            Check(rideEvents.Count == 1 && rideEvents[0]?.Id == c.RideId, $"type {c.Type}: OwnRideChanged fired {rideEvents.Count} time(s)");
+            Check((live.OwnSkillSets.Current != null) == c.ExpectSkillSet,
+                $"type {c.Type}: OwnSkillSets.Current={(live.OwnSkillSets.Current?.Id.ToString() ?? "null")}, expected {(c.ExpectSkillSet ? "set" : "null")}");
+            Check(pendingField.GetValue(live) == null, $"type {c.Type}: pendingOwnRide not consumed");
+
+            drop.Invoke(live, null);
+            Check(live.OwnRideAction == null && pendingField.GetValue(live) == null && !live.OwnNoBoarding && live.OwnPassengers.Count == 0 && live.OwnSkillSets.Current == null,
+                $"type {c.Type}: DropOwnPc did not clear ride state");
+            RemoveChild(body);
+            body.Free();
+        }
+
+        // 2. Deferred bind + pre-bind ResponseRide mode 6 flag update
+        {
+            drop.Invoke(live, null);
+            rideEvents.Clear();
+            var action = new RideOnAction(1, normalId, 5100, false, 50600001, 55, 0, 0);
+            var add = MakeAdd(200, action, hp: 100);
+            selfObjectField.SetValue(live, add.ObjectId);
+            live.Me.Apply(add);
+            prep.Invoke(live, new object[] { add });
+            bindPendingField.SetValue(live, true);
+            tryBind.Invoke(live, null); // no Player node yet -> deferred
+            Check(pendingField.GetValue(live) != null, "deferred bind dropped pendingOwnRide before Player existed");
+            // mode 6 arrives before Player binds
+            onRide.Invoke(live, new object[] { new ResponseRide(6, add.ObjectId, null, null, 0, 0, 0, 0, true) });
+            var body = SpawnBody();
+            tryBind.Invoke(live, null);
+            Check(body.Mount != null && live.OwnRidee?.Id == normalId, "deferred bind did not mount Player");
+            Check(live.OwnNoBoarding, "pre-bind ResponseRide mode 6 flag lost on deferred bind");
+            drop.Invoke(live, null);
+            RemoveChild(body);
+            body.Free();
+        }
+
+        // 3. Deferred bind cancelled by pre-bind ResponseRide mode 1 (e.g. DisableField)
+        {
+            drop.Invoke(live, null);
+            var action = new RideOnAction(1, normalId, 5101, false, 50600001, 56, 0, 0);
+            var add = MakeAdd(201, action, hp: 100, (901, 0));
+            selfObjectField.SetValue(live, add.ObjectId);
+            live.Me.Apply(add);
+            prep.Invoke(live, new object[] { add });
+            bindPendingField.SetValue(live, true);
+            onRide.Invoke(live, new object[] { new ResponseRide(1, add.ObjectId, null, new RideOffAction(12, 0), 0, 0, 0, 0, false) });
+            Check(pendingField.GetValue(live) == null && live.OwnRideAction == null && live.OwnPassengers.Count == 0,
+                "pre-bind ResponseRide mode 1 did not clear pending ride");
+            var body = SpawnBody();
+            tryBind.Invoke(live, null);
+            Check(body.Mount == null && live.OwnRidee == null, "pre-bind ResponseRide mode 1 still mounted on bind");
+            drop.Invoke(live, null);
+            RemoveChild(body);
+            body.Free();
+        }
+
+        // 4. Repeat own FieldAddUser on the same field (mounted -> different mount, then mounted -> unmounted)
+        {
+            drop.Invoke(live, null);
+            var body = SpawnBody();
+            rideEvents.Clear();
+            var a1 = new RideOnAction(1, normalId, 5201, true, 50600001, 61, 0, 0);
+            var add1 = MakeAdd(202, a1, hp: 100, (910, 0));
+            selfObjectField.SetValue(live, add1.ObjectId);
+            live.Me.Apply(add1);
+            prep.Invoke(live, new object[] { add1 });
+            bindPendingField.SetValue(live, true);
+            tryBind.Invoke(live, null);
+            Check(body.Mount != null && live.OwnRidee?.Id == normalId, "repeat-add setup did not mount");
+
+            // Repeat add with battle mount replaces the normal mount
+            rideEvents.Clear();
+            var a2 = new RideOnAction(2, battleId, 5202, false, 0, 0, 70000001, 1);
+            var add2 = MakeAdd(202, a2, hp: 100);
+            live.Me.Apply(add2);
+            prep.Invoke(live, new object[] { add2 });
+            bindPendingField.SetValue(live, true);
+            tryBind.Invoke(live, null);
+            Check(body.Mount != null && live.OwnRidee?.Id == battleId, $"repeat-add swap left ridee={live.OwnRidee?.Id}, expected {battleId}");
+            Check(!live.OwnNoBoarding && live.OwnPassengers.Count == 0 && live.OwnSkillSets.Current != null, "repeat-add swap state mismatch");
+            Check(rideEvents.Count == 2 && rideEvents[0] == null && rideEvents[1]?.Id == battleId, "repeat-add swap did not emit off then on");
+
+            // Repeat add without ride dismounts cleanly
+            rideEvents.Clear();
+            var add3 = MakeAdd(202, null, hp: 100);
+            live.Me.Apply(add3);
+            prep.Invoke(live, new object[] { add3 });
+            bindPendingField.SetValue(live, true);
+            tryBind.Invoke(live, null);
+            Check(body.Mount == null && live.OwnRidee == null && live.OwnRideAction == null && live.OwnSkillSets.Current == null,
+                "repeat-add unmounted left stale mount");
+            Check(rideEvents.Count == 1 && rideEvents[0] == null, "repeat-add unmounted did not notify ride off");
+            drop.Invoke(live, null);
+            RemoveChild(body);
+            body.Free();
+        }
+
+        // 5. Dead own FieldAddUser while riding (Health == 0 + Ride != null)
+        {
+            drop.Invoke(live, null);
+            var body = SpawnBody();
+            var action = new RideOnAction(1, normalId, 5301, false, 50600001, 71, 0, 0);
+            var deadAdd = MakeAdd(203, action, hp: 0);
+            selfObjectField.SetValue(live, deadAdd.ObjectId);
+            live.Me.Apply(deadAdd);
+            prep.Invoke(live, new object[] { deadAdd });
+            bindPendingField.SetValue(live, true);
+            tryBind.Invoke(live, null);
+            Check(body.DeadFlag && body.State == Player.MoveState.Fall, $"dead-on-entry state={body.State}, deadFlag={body.DeadFlag}");
+            Check(body.Mount != null && live.OwnRidee?.Id == normalId && ReferenceEquals(live.OwnRideAction, action),
+                "dead-on-entry with ride did not mount");
+            drop.Invoke(live, null);
+            RemoveChild(body);
+            body.Free();
+        }
+
+        // 6. ResetSessionCaches clears pendingOwnRide and OwnNoBoarding
+        {
+            var action = new RideOnAction(1, normalId, 5401, true, 50600001, 81, 0, 0);
+            var add = MakeAdd(204, action, hp: 100, (920, 0));
+            prep.Invoke(live, new object[] { add });
+            onRide.Invoke(live, new object[] { new ResponseRide(6, add.ObjectId, null, null, 0, 0, 0, 0, true) });
+            live.ResetSessionCaches();
+            Check(pendingField.GetValue(live) == null && live.OwnRideAction == null && !live.OwnNoBoarding && live.OwnPassengers.Count == 0,
+                "ResetSessionCaches did not clear pendingOwnRide / OwnNoBoarding / OwnPassengers");
+        }
+
+        GD.Print($"own_ride_field_enter: verified normal={normalId}, battle={battleId}, object={objectId}");
+    }
+}
