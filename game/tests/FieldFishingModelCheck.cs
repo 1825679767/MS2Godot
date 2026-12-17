@@ -142,7 +142,35 @@ public partial class FieldFishingModelCheck : Node3D
         if (lastChairFx != 0 && fx.IsKept(lastChairFx))
             fails.Add("after exit: chairEffect still kept in RegionSkills");
 
-        GD.Print($"field fishing model: rods={checkedRods}, endPoints={endPointsFound}, forwardOk={forwardOk}, chairs={chairsOk}/{checkedRods}, chairFx={chairEffectsSpawned}/{chairEffectsWithRow}, wornRh={wornRh}->{afterRh}");
+        // Verify fishing tile preview square (FISHING_CURSOR_ENABLED / FISHING_CURSOR_DISABLED) loads and tracks guide
+        var fishingState = new FishingState();
+        int fishCell = CubeCell.Key(2, 0, 0);
+        fishingState.Apply(new FishingMessage.Cubes(false, new[] { new FishingMessage.Cube(fishCell, 20000001, 10, 10, 3) }));
+        fishingState.ApplyGuide(new GuideObjectMessage.Create(GuideObjectMessage.TypeFishing, 1, 99,
+            new System.Numerics.Vector3(310f, 10f, 155f), System.Numerics.Vector3.Zero, 0, null), 99, out _);
+        var visuals = new LiveFishingVisuals();
+        visuals.Sync(this, fishingState, 99, own, null, builder, 1000, out _, out _, out _);
+        await Frames(2);
+        var cursorRoot = GetNodeOrNull<Node3D>("FishingCursorGuide");
+        var enabledNode = cursorRoot?.GetNodeOrNull<EffectInstance>("FishingCursorEnabled");
+        if (cursorRoot == null || !cursorRoot.Visible || enabledNode == null || !enabledNode.Visible)
+            fails.Add("fishing cursor enabled NIF did not spawn/show");
+        // Move to empty cell -> slides and loads disabled NIF
+        fishingState.MoveOwnFloat(99, new System.Numerics.Vector3(10f, 10f, 155f));
+        visuals.Sync(this, fishingState, 99, own, null, builder, 1016, out bool snd, out _, out _);
+        if (!snd) fails.Add("fishing cursor did not trigger cursor sound on cell move");
+        visuals.Sync(this, fishingState, 99, own, null, builder, 1250, out _, out bool landed, out _);
+        await Frames(2);
+        var disabledNode = cursorRoot?.GetNodeOrNull<EffectInstance>("FishingCursorDisabled");
+        if (!landed || disabledNode == null || !disabledNode.Visible || enabledNode?.Visible == true)
+            fails.Add("fishing cursor did not swap to disabled NIF on landing");
+        // Remove guide -> hides cursor
+        fishingState.ApplyGuide(new GuideObjectMessage.Remove(1, 99), 99, out _);
+        visuals.Sync(this, fishingState, 99, own, null, builder, 1300, out _, out _, out _);
+        if (visuals.CursorVisible) fails.Add("fishing cursor stayed visible after guide removal");
+        visuals.Clear();
+
+        GD.Print($"field fishing model: rods={checkedRods}, endPoints={endPointsFound}, forwardOk={forwardOk}, chairs={chairsOk}/{checkedRods}, chairFx={chairEffectsSpawned}/{chairEffectsWithRow}, cursor=ok, wornRh={wornRh}->{afterRh}");
     }
 
     async System.Threading.Tasks.Task Frames(int n)

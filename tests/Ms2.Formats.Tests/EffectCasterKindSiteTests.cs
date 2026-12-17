@@ -214,6 +214,8 @@ public class EffectCasterKindSiteTests
             "0: CMouseController::SpawnClickEffect's one-shot, request m_nObject 0 (mousecontroller.cpp:469-483)"),
         new("net/LiveSession.Fishing.cs", "remote.SpawnKeptEffectAt(path,", "RegionSkills.Spawn: CasterSystem",
             "0: CFishingManager::AddCubeMark's kept fishing cube marker, m_nKind 0 (fishingmanager.cpp:1266)"),
+        new("net/LiveSession.Fishing.cs", "remote.SpawnKeptEffectAt(boundPath,", "RegionSkills.Spawn: CasterSystem",
+            "0: Unk_FishLine::FUN_140cd8740's kept fish size-class bound effect at cursor landing, m_nKind 0 (fishingmanager.cpp:416-420)"),
         new("net/RemoteLayer.cs", "combat.PlayEffectOn(fx, actor, self ?", "self ? Ms2.Audio.SoundMusicEffectState.CasterMyPc : Ms2.Audio.SoundMusicEffectState.CasterOtherPc",
             "the job change's PC: GetObjectKind, the own PC 1, another 3 (Job mode 2, scenestategame.cpp:7476-7481)"),
         // the taming miss: the query's kind set to 0
