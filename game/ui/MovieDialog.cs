@@ -363,10 +363,11 @@ public partial class MovieDialog : Node2D
     /// (<see cref="SpreadFree"/>), instead of all at the end of this frame (a bag of a full page is about 2100 nodes,
     /// about 8-11 ms to take out of the tree and delete). Out of the tree it is the engine's free at the frame's end.
     /// A caller holding the dialog as a <see cref="Node"/> gets the engine's free.
+    /// A host's pre-free of a movie its close already released (or the engine already freed) does nothing.
     /// </summary>
     public new void QueueFree()
     {
-        if (released || IsQueuedForDeletion()) return;
+        if (released || !IsInstanceValid(this) || IsQueuedForDeletion()) return;
         if (!IsInsideTree()) { base.QueueFree(); return; }
         bool wasShown = view.IsVisibleInTree();
         released = true;
