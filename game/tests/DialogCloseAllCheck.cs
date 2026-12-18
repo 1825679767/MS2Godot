@@ -94,7 +94,7 @@ public partial class DialogCloseAllDriver : Node
     readonly List<string> passed = new();
     readonly SortedDictionary<string, string> listed = new();        // window -> why it is not (fully) checked
     readonly SortedDictionary<string, string> routeOf = new();       // controller type -> the routes that open it
-    readonly List<string> noX = new(), escPasses = new(), notClosable = new(), keptByMove = new(), onCloseUnwired = new();
+    readonly List<string> noX = new(), escPasses = new(), notClosable = new(), keptByMove = new(), alwaysOn = new(), onCloseUnwired = new();
     string only;
 
     void Fail(string what) { failures++; if (c != null) failedTypes.Add(c.GetType().Name); GD.Print("dialog close all: FAIL " + what); }
@@ -148,9 +148,9 @@ public partial class DialogCloseAllDriver : Node
         return found;
     }
 
-    /// <summary>The open dialogs that count: a dialog entity, not closed, not always on.</summary>
-    static List<UiController> OpenDialogs() =>
-        MovieDialog.Live.Where(d => IsDialogEntity(d) && !d.IsClosed && !d.AlwaysOn).ToList();
+    /// <summary>The open dialogs that count: a dialog entity, not closed, not always on (or always on too, for a route's opens).</summary>
+    static List<UiController> OpenDialogs(bool alwaysOnToo = false) =>
+        MovieDialog.Live.Where(d => IsDialogEntity(d) && !d.IsClosed && (alwaysOnToo || !d.AlwaysOn)).ToList();
 
     /// <summary>The window's X: the close button BindCloseButton binds (m_close, m_btnClose, m_closeBtn), else the first shown
     /// display object of the movie named like a close button (a movie whose own script answers its X).</summary>
@@ -322,7 +322,7 @@ public partial class DialogCloseAllDriver : Node
         why = null;
         c = null; m = null;
         madeUnloaded = false; openFailed = false;
-        before = OpenDialogs().ToHashSet();
+        before = OpenDialogs(true).ToHashSet();
         try
         {
             if (k.Route != null) k.Route.Invoke(hud, null);
@@ -331,7 +331,6 @@ public partial class DialogCloseAllDriver : Node
                 var made = MakeForCase(k.Controller);
                 if (made == null) { why = "no constructor"; return false; }
                 if (string.IsNullOrEmpty(made.Movie)) { why = "no movie (not a window)"; return false; }
-                if (made.AlwaysOn) { why = "always on (flag 0: the HUD's built-in bars, never closed)"; return false; }
                 c = made;
                 made.Unloaded += () => madeUnloaded = true;   // a close seen (0/1 -> 2), not the made state (2)
                 m = new MovieDialog(assets, made, model, ScreenMode.PixelSize(GetWindow()));
@@ -355,7 +354,8 @@ public partial class DialogCloseAllDriver : Node
             if (c.IsClosed) { Fail($"{CaseName}: the open never opened it (closed with no close seen)"); openFailed = true; return false; }
             return true;
         }
-        var fresh = OpenDialogs().Where(d => !before.Contains(d) && d.EntityShown).ToList();
+        // a route's opens: the always-on ones too (after the others: a route's own window comes first)
+        var fresh = OpenDialogs(true).Where(d => !before.Contains(d) && d.EntityShown).OrderBy(d => d.AlwaysOn).ToList();
         if (k.Controller != null) fresh = fresh.Where(d => d.GetType() == k.Controller).ToList();
         if (fresh.Count == 0) { why = k.Controller == null ? "opened no dialog offline" : "did not open " + k.Controller.Name + " again"; return false; }
         c = fresh[0];
@@ -367,6 +367,13 @@ public partial class DialogCloseAllDriver : Node
     void PlanCloses(Case k)
     {
         k.Closes.Clear();
+        if (c.AlwaysOn)
+        {
+            // flag 0: no X and no Escape (the dialog walk and the close-all pass it, DialogGates), but the field move's
+            // CloseClosableDialogs closes every dialog it does not keep (uiservice.cpp:1496-1510)
+            k.Closes.Add(Close.FieldMove);
+            return;
+        }
         k.Closes.Add(Close.X);
         k.Closes.Add(Close.Escape);
         if (k.Route != null && k.Route.Name.StartsWith("Toggle", StringComparison.Ordinal)) k.Closes.Add(Close.Toggle);
@@ -539,6 +546,7 @@ public partial class DialogCloseAllDriver : Node
                     if (k.Route != null) routeOf[c.GetType().Name] = routeOf.TryGetValue(c.GetType().Name, out var r) ? r + ", " + k.Name : k.Name;
                     if (c.NotClosable) notClosable.Add(c.GetType().Name);
                     if (KeptByMove(c)) keptByMove.Add(c.GetType().Name);
+                    if (c.AlwaysOn) alwaysOn.Add(c.GetType().Name);
                     PlanCloses(k);
                     ki = 0;
                 }
@@ -685,6 +693,7 @@ public partial class DialogCloseAllDriver : Node
         Note($"closes that ask first (answered by the box) {askBoxes.Distinct().Count()} [{string.Join(", ", askBoxes.Distinct())}]");
         Note($"not closable (flag 1) {notClosable.Distinct().Count()} [{string.Join(", ", notClosable.Distinct())}]");
         Note($"kept by a field move {keptByMove.Distinct().Count()} [{string.Join(", ", keptByMove.Distinct())}]");
+        Note($"always on (flag 0): Escape passes it; the field move closes it (checked by the move only) {alwaysOn.Distinct().Count()} [{string.Join(", ", alwaysOn.Distinct())}]");
         Note($"listed, not checked {listed.Count}:");
         foreach (var kv in listed) Note($"  listed {kv.Key}: {kv.Value}");
         // the census: every controller with its client type name (the client's class is "UI" + the name) and what the sweep did with it
