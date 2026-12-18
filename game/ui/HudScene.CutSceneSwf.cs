@@ -35,6 +35,8 @@ public partial class HudScene
     string cutSceneSwfPath;
     AudioStreamPlayer cutSceneSwfSound;
     int cutSceneSwfSoundGeneration;
+    bool cutSceneSwfSoundWaits;          // built before the movie's first frame: it plays with that frame
+    float cutSceneSwfSoundSeconds, cutSceneSwfSoundLatency;
     readonly System.Collections.Concurrent.ConcurrentQueue<Action> cutSceneSwfSoundReady = new();
 
     /// <summary>Harness: the cut scene swf's stream sound plays now.</summary>
@@ -53,9 +55,15 @@ public partial class HudScene
             if (path != null) { FreeCutSceneSwf(); OpenCutSceneSwf(movie, path); }               // a new movie replaces the old at once
             cutSceneSwfPath = path;
         }
-        // the loaded swf at its own rate on the real clock (the UI's), following its stream sound
-        if (cutSceneSwfPane != null)
-            cutSceneSwfPane.StepSwf(realDelta, CutSceneSwfSoundPlaying ? cutSceneSwfSound.GetPlaybackPosition() + AudioServer.GetTimeSinceLastMix() : -1);
+        // the loaded swf at its own rate on the real clock (the UI's), synced to its stream sound: the picture catches up when the
+        // sound leads (StepSwf), the sound moves to the picture when the picture leads (SetPosition, sfr_gfx_08e.cpp:430-433)
+        if (cutSceneSwfPane == null) return;
+        bool playing = CutSceneSwfSoundPlaying;
+        double heard = playing ? Math.Max(0, cutSceneSwfSound.GetPlaybackPosition() + AudioServer.GetTimeSinceLastMix() - cutSceneSwfSoundLatency) : -1;
+        cutSceneSwfPane.StepSwf(realDelta, heard);
+        if (cutSceneSwfSoundWaits) { if (cutSceneSwfPane.SwfContentUp) PlayCutSceneSwfSound(); }
+        else if (playing && cutSceneSwfPane.SwfDriven && cutSceneSwfPane.SwfClock - heard > 0.1 && cutSceneSwfPane.SwfClock + cutSceneSwfSoundLatency < cutSceneSwfSoundSeconds)
+            cutSceneSwfSound.Seek((float)(cutSceneSwfPane.SwfClock + cutSceneSwfSoundLatency));     // heard = the picture's clock again
     }
 
     void OpenCutSceneSwf(Ms2.Ui.Hud.CutSceneMovie movie, string path)
@@ -83,14 +91,13 @@ public partial class HudScene
     }
 
     /// <summary>PlaySwf's volume (@0x141910110, :411-413) and the movie's own stream sound. The stream decodes on a pool thread
-    /// (an MP3 stream takes a fraction of a second) and starts at the movie's elapsed time when it is ready, so picture and sound stay
-    /// together.</summary>
+    /// (an MP3 stream takes a fraction of a second). It starts with the movie's first frame, or at the movie's own clock when it is
+    /// ready later, so picture and sound stay together.</summary>
     void StartCutSceneSwfSound(int cutSceneId, string path)
     {
         StopCutSceneSwfSound();
         int generation = ++cutSceneSwfSoundGeneration;
         float volume = GameOptions.Current.SoundOption.EffectiveMovieVolume;
-        ulong started = Time.GetTicksMsec();
         var packs = assets.Packs;
         bool live = Ms2Godot.Net.LiveSession.LiveCheck;
         Task.Run(() =>
@@ -112,13 +119,14 @@ public partial class HudScene
                 }
             }
             catch (Exception e) { note = $"cannot be decoded ({e.GetType().Name}: {e.Message})"; }
-            cutSceneSwfSoundReady.Enqueue(() => FinishCutSceneSwfSound(generation, cutSceneId, path, pcm, note, volume, started, live));
+            cutSceneSwfSoundReady.Enqueue(() => FinishCutSceneSwfSound(generation, cutSceneId, path, pcm, note, volume, live));
         });
     }
 
     /// <summary>The main-thread end of <see cref="StartCutSceneSwfSound"/>: builds the player from the decoded PCM and starts it at the
-    /// movie's elapsed time (volume 0 builds it without playing).</summary>
-    void FinishCutSceneSwfSound(int generation, int cutSceneId, string path, Ms2.Audio.Pcm16 pcm, string note, float volume, ulong started, bool live)
+    /// movie's own clock, or with the movie's first frame when that is not up yet (the client starts the stream with the content's
+    /// first frame, sfr_gfx_08e.cpp:404-411). Volume 0 builds it without playing.</summary>
+    void FinishCutSceneSwfSound(int generation, int cutSceneId, string path, Ms2.Audio.Pcm16 pcm, string note, float volume, bool live)
     {
         if (generation != cutSceneSwfSoundGeneration || cutSceneSwfPane == null) return;      // the movie stopped while it decoded
         if (pcm == null) { if (live) GD.Print($"cut scene movie {cutSceneId}: {path} sound: {note}"); return; }
@@ -129,11 +137,23 @@ public partial class HudScene
             VolumeDb = volume <= 0f ? -80f : Mathf.LinearToDb(volume),
         };
         AddChild(player);
-        // the picture's own clock once the movie shows (StepSwf), else the time since the play
-        float offset = cutSceneSwfPane.Loaded && cutSceneSwfPane.SwfClock > 0 ? (float)cutSceneSwfPane.SwfClock : (Time.GetTicksMsec() - started) / 1000f;
-        if (volume > 0f && offset < pcm.Seconds) player.Play(offset);
         cutSceneSwfSound = player;
-        if (live) GD.Print($"cut scene movie {cutSceneId}: {path} sound: {note}, volume {volume:F2} ({(volume > 0f ? $"plays from {offset:F2}s" : "silent")}), movie bus {SoundBuses.BusGain(SoundBuses.Movie):F2}, categories {(Ms2.Formats.Options.SoundMix.Shared.AppActive ? "on" : "muted")}");
+        cutSceneSwfSoundSeconds = (float)pcm.Seconds;
+        cutSceneSwfSoundLatency = (float)AudioServer.GetOutputLatency();     // once per open: the docs call it potentially costly
+        cutSceneSwfSoundWaits = volume > 0f;
+        string start = volume <= 0f ? "silent" : cutSceneSwfPane.SwfContentUp ? $"plays from {cutSceneSwfPane.SwfClock:F2}s" : "plays with the movie's first frame";
+        if (cutSceneSwfPane.SwfContentUp) PlayCutSceneSwfSound();
+        if (live) GD.Print($"cut scene movie {cutSceneId}: {path} sound: {note}, volume {volume:F2} ({start}), movie bus {SoundBuses.BusGain(SoundBuses.Movie):F2}, categories {(Ms2.Formats.Options.SoundMix.Shared.AppActive ? "on" : "muted")}");
+    }
+
+    /// <summary>The built stream sound starts at the picture's own clock (0 on the movie's first frame).</summary>
+    void PlayCutSceneSwfSound()
+    {
+        if (!cutSceneSwfSoundWaits) return;
+        cutSceneSwfSoundWaits = false;
+        float offset = (float)cutSceneSwfPane.SwfClock;
+        if (offset < cutSceneSwfSoundSeconds) cutSceneSwfSound.Play(offset);
+        if (Ms2Godot.Net.LiveSession.LiveCheck && offset == 0f) GD.Print($"cut scene movie {Ms2Godot.Net.LiveSession.Instance?.Movie?.CutSceneId}: {cutSceneSwfPath} sound plays with the movie's first frame");
     }
 
     /// <summary>Harness: the 0-based frame of the loaded cut scene swf's main timeline, or -1 without one (a before/after shot at the same frame).</summary>
@@ -189,6 +209,7 @@ public partial class HudScene
     void StopCutSceneSwfSound()
     {
         cutSceneSwfSoundGeneration++;
+        cutSceneSwfSoundWaits = false;
         if (cutSceneSwfSound != null && GodotObject.IsInstanceValid(cutSceneSwfSound))
         {
             cutSceneSwfSound.Stop();

@@ -77,6 +77,11 @@ public sealed class CutSceneMovieController : UiController
     public double SwfFrameRate { get; set; }
     /// <summary>The loaded swf's own clock: seconds since its first frame was shown.</summary>
     public double SwfClock { get; private set; }
+    /// <summary>The Loader's content is up and its clock runs (from the first step that sees it): the stream sound starts with it,
+    /// as the client's starts with the content's first frame (sfr_gfx_08e.cpp:404-411).</summary>
+    public bool SwfContentUp => swfContent != null;
+    /// <summary>The content's frame follows <see cref="SwfClock"/> (its own rate differs from the pane's), so the clock is the picture.</summary>
+    public bool SwfDriven => swfDriven;
 
     Ms2.Avm2.Flash.AsLoader swfLoader;
     Ms2.Avm2.Flash.AsMovieClip swfContent;
@@ -93,9 +98,12 @@ public sealed class CutSceneMovieController : UiController
     /// The end path is the client's: the last frame comes, the movie's onPlayEnterFrame stops it and calls onSwfStop, then Exit runs.
     /// It just comes at the own-rate length. A frame jumped over runs no script; the cut scene swfs have a script only on their
     /// last frame (stop()), which is never jumped over.
-    /// <paramref name="soundSeconds"/> is the stream sound's play position while it plays, else negative. The clock follows it when they
-    /// drift more than 0.1 s apart, as the client's AudioMaster sync does (GFxManager's Audio(pRenderer, 0.1f, 15, AudioMaster),
-    /// gfxmanager.cpp:1220; ProcessSwfFrame @0x1426d39d0). The picture never goes back. Called once per game frame; allocates nothing.
+    /// <paramref name="soundSeconds"/> is the stream sound's heard position while it plays, else negative. The sync is the client's
+    /// AudioMaster one (GFxManager's Audio(pRenderer, 0.1f, 15, AudioMaster), gfxmanager.cpp:1220; ProcessSwfFrame @0x1426d39d0,
+    /// sfr_gfx_08e.cpp:413-433). When the sound leads the clock by more than 0.1 s, the picture catches up (ForceFrameCatchUp, :418-427).
+    /// When the picture leads by more than 0.1 s, the sound is moved to the picture (SetPosition, :430-433). This step only does the
+    /// first; the host seeks its sound for the second, so the picture never waits and never goes back. The client checks every 15th
+    /// frame, this every frame: the check itself is two compares. Called once per game frame.
     /// </summary>
     public void StepSwf(double seconds, double soundSeconds = -1)
     {
@@ -112,7 +120,7 @@ public sealed class CutSceneMovieController : UiController
         }
         if (content == null) return;
         SwfClock += seconds;
-        if (soundSeconds >= 0 && Math.Abs(soundSeconds - SwfClock) > 0.1) SwfClock = soundSeconds;
+        if (soundSeconds >= 0 && soundSeconds - SwfClock > 0.1) SwfClock = soundSeconds;     // the sound leads: the picture catches up
         if (!swfDriven)
         {
             if (SwfFrameRate <= 0 || SwfFrameRate == Host.Player.FrameRate || !content.isPlaying || content.totalFrames < 2) return;
