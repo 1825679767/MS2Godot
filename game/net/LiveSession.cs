@@ -1173,9 +1173,9 @@ public partial class LiveSession : Node
     /// and the item held on layer 5. Items null before the own equips are in.</summary>
     public (IEnumerable<EquipItem> items, EquipItem held) OwnShown() => OwnLook() == null ? default : (OwnWornWithGear(), OwnHeld());
 
-    /// <summary>The item worn on layer 5: the instrument state's preset item while it plays (StatePlayInstrument::vfunc_4's
-    /// vfunc_127, stateplayinstrumentdata.cpp:300-316), else the held object's weapon, which comes back at the state's end.</summary>
-    EquipItem OwnHeld() => player?.InstrumentModels.Held ?? HeldItem.WornEquip(WornLayer);
+    /// <summary>The item worn on layer 5: the instrument or fishing state's held item while active (StatePlayInstrument::vfunc_4
+    /// / StateFishing::EquipRod's vfunc_127), else the held object's weapon, which comes back at the state's end.</summary>
+    EquipItem OwnHeld() => player?.InstrumentModels.Held ?? player?.FishingModels.Held ?? HeldItem.WornEquip(WornLayer);
 
     void RedressOwnFromPreview() => RedressOwn();
 
@@ -3250,6 +3250,7 @@ public partial class LiveSession : Node
             player.StateEffects.StopAll();   // ~State (@0x1417b7dc0, state.cpp:574-577): FUN_1417b9310, the kept state effects stop
             player.PlayInstrumentFx.Drop();   // the StatePlayInstrument kept effects too, without STOP_MUSIC (pcbase.cpp:855-866); Player._ExitTree repeats it as a fallback
             player.InstrumentModels.Drop();   // its models and held item too (vfunc_5 does not run)
+            player.FishingModels.Drop();      // StateFishing chair, effect and held rod too
             player.Live = false; player.DeadFlag = false;
         }
         // ~PC (pc.cpp:761) runs for the own PC too: its team PvP row goes offline (FUN_14101c0b0)
@@ -5278,6 +5279,7 @@ public partial class LiveSession : Node
             player.StateEffects.StopAll();
             player.PlayInstrumentFx.Drop();
             player.InstrumentModels.Drop();
+            player.FishingModels.Drop();
             player.Live = false; player.DeadFlag = false;
         }
         player = null;

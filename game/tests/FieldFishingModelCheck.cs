@@ -1,0 +1,248 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+using Ms2.Formats.Model;
+using Ms2.Formats.Pack;
+using Ms2.Net.Packets;
+using Ms2.Net.Replay;
+using Ms2.Ui;
+using Ms2Godot.Movement;
+using Ms2Godot.Net;
+
+namespace Ms2Godot.Tests;
+
+/// <summary>
+/// Headless check (res://tests/field_fishing_model.tscn) of StateFishing::EquipRod (@0x140ddb740,
+/// statefishingdata.cpp:464-539) on a field PC for every fishing rod in table/fishingrod.xml:
+/// verifies that the real kfm rod item is equipped on layer 5 (RH) with its "End_Point01" bone present and held out in
+/// front of the player during Fishing_Idle_A (not vertical inside the body), and that exiting StateFishing restores the
+/// worn weapon with nothing left behind. Needs MS2_DATA and MS2_NIFXML.
+/// </summary>
+public partial class FieldFishingModelCheck : Node3D
+{
+    static readonly StringName HandBone = "Weapon_Hand_R_Point";
+    static readonly StringName EndPoint = "End_Point01";
+    readonly NxController.FaceGrids faceGrids = new();
+    readonly List<string> fails = new();
+
+    public override async void _Ready()
+    {
+        try { await Run(); }
+        catch (Exception e) { fails.Add(e.ToString()); }
+        GD.Print($"field fishing model: {(fails.Count == 0 ? "ok" : $"FAIL ({fails.Count})\n  " + string.Join("\n  ", fails.Take(40)))}");
+        GetTree().Quit(fails.Count == 0 ? 0 : 1);
+    }
+
+    async System.Threading.Tasks.Task Run()
+    {
+        var packs = PackSet.Shared(Settings.DataDir);
+        var rods = FishingRods.Load(packs);
+        if (rods.Count == 0) { fails.Add("no fishing rods in table/fishingrod.xml"); return; }
+        var builder = new ModelBuilder(ModelBuilder.SharedSpec(Settings.NifXml), packs);
+        builder.TextureArchives = builder.TextureArchives.Prepend(ModelBuilder.ModelArchive).ToArray();
+        var (ownVisual, ownAnim, md, bodyDir) = Look.PlayerLook.Build(builder, packs);
+        var own = Player.Create(ownVisual, ownAnim, faceGrids);
+        own.Anims = ActionAnims.Load(packs, builder, md, ownAnim, bodyDir);
+        AddChild(own);
+        own.SetProcess(false); own.SetPhysicsProcess(false);
+        var fx = new World.RegionSkills(packs, builder);
+        AddChild(fx);
+        var ownWorn = Look.PlayerLook.OfflineWorn.ToList();
+        if (!Look.PlayerLook.Redress(own, ownWorn)) { fails.Add("own: Redress refused the body PlayerLook built"); return; }
+        FieldFishingModels.Wire(own.FishingModels, () => 0, () => own.Visual, () => fx,
+            () => (own.GlobalPosition, own.FacingRotZ), Ms2.Audio.SoundMusicEffectState.CasterMyPc,
+            () => Look.PlayerLook.Redress(own, ownWorn, null, own.FishingModels.Held));
+        own.FishingModels.Lookup = rodId => FieldFishingModels.Row(packs, rodId);
+        await Frames(2);
+        int wornRh = Look.PlayerLook.BuiltItem(own, EquipSlot.RH);
+
+        var bodySkel = ownVisual.GetNode<Skeleton3D>("Model/" + ModelBuilder.SkeletonName);
+        int handIdx = bodySkel.FindBone(HandBone);
+        if (handIdx < 0) { fails.Add($"body skeleton missing {HandBone}"); return; }
+
+        // Put player in Fishing_Idle_A facing forward (rotZ = 0 -> Godot +Z)
+        string idleSeq = own.Anims.Sequence("Fishing_Idle_A");
+        if (idleSeq == null) { fails.Add("body missing Fishing_Idle_A sequence"); return; }
+        own.PlaySequence(idleSeq, 1f, restart: true);
+        await Frames(2);
+
+        // Player forward direction in Godot when rotZ = 0 (MS2 forward (0, -1, 0) -> Godot (0, 0, +1))
+        var playerForward = ownVisual.GlobalBasis.Z.Normalized();
+        int checkedRods = 0, forwardOk = 0, endPointsFound = 0, chairsOk = 0, chairEffectsWithRow = 0, chairEffectsSpawned = 0;
+
+        foreach (var rod in rods.All.OrderBy(r => r.Code))
+        {
+            checkedRods++;
+            var row = FieldFishingModels.Row(packs, rod.Code);
+            if (row == null || row.Value.HeldItemId == 0) { fails.Add($"rod {rod.Code}: no held item"); continue; }
+            if (!own.FishingModels.Enter(rod.Code)) { fails.Add($"rod {rod.Code}: Enter returned false"); continue; }
+            own.PlaySequence(idleSeq, 1f, restart: true);
+            await Frames(2);
+
+            int builtRh = Look.PlayerLook.BuiltItem(own, EquipSlot.RH);
+            if (builtRh != row.Value.HeldItemId)
+                fails.Add($"rod {rod.Code}: built RH {builtRh}, expected {row.Value.HeldItemId}");
+
+            if (!string.IsNullOrEmpty(row.Value.Chair))
+            {
+                if (own.FishingModels.Chair == 0 || !fx.IsKept(own.FishingModels.Chair))
+                    fails.Add($"rod {rod.Code}: chair '{row.Value.Chair}' did not spawn in RegionSkills");
+                else
+                    chairsOk++;
+            }
+            if (!string.IsNullOrEmpty(row.Value.ChairEffect))
+            {
+                chairEffectsWithRow++;
+                if (own.FishingModels.ChairEffect != 0 && fx.IsKept(own.FishingModels.ChairEffect))
+                    chairEffectsSpawned++;
+                else
+                    fails.Add($"rod {rod.Code}: chairEffect '{row.Value.ChairEffect}' did not spawn in RegionSkills");
+            }
+
+            if (!EquipApplier.KfmWeaponBone(ownVisual, EquipSlot.RH, EndPoint, out var rodSkel, out int endIdx))
+            {
+                fails.Add($"rod {rod.Code}: KfmWeaponBone missed {EndPoint}");
+                continue;
+            }
+            endPointsFound++;
+            var handWorld = bodySkel.GlobalTransform * bodySkel.GetBoneGlobalPose(handIdx).Origin;
+            var tipWorld = rodSkel.GlobalTransform * rodSkel.GetBoneGlobalPose(endIdx).Origin;
+            var delta = tipWorld - handWorld;
+            float len = delta.Length();
+            float fwdDot = delta.Dot(playerForward);
+            float upDot = delta.Y;
+            if (checkedRods <= 3)
+                GD.Print($"  rod {rod.Code}: hand={handWorld} tip={tipWorld} delta={delta} len={len:F1} fwd={fwdDot:F1} up={upDot:F1} chair={own.FishingModels.Chair}");
+            // Retail rod extends ~180 units forward-and-up out over the water (not straight up inside body)
+            if (len < 80f) fails.Add($"rod {rod.Code}: tip too close to hand (len={len:F1})");
+            else if (fwdDot > 40f) forwardOk++;
+            else fails.Add($"rod {rod.Code}: not held out in front (delta={delta}, fwd={fwdDot:F1}, up={upDot:F1})");
+        }
+
+        // Verify chair rotation and hide/show on the last active chair before exit
+        int lastChair = own.FishingModels.Chair;
+        int lastChairFx = own.FishingModels.ChairEffect;
+        own.FishingModels.SetYaw(90f);
+        var chairNode = fx.GetChildren().OfType<EffectInstance>().LastOrDefault(n => n.Name.ToString().StartsWith("WorldModel_", StringComparison.Ordinal));
+        if (chairNode == null) fails.Add("chair node not found under RegionSkills");
+        else if (Mathf.Abs(Mathf.Wrap(chairNode.RotationDegrees.Y - 90f, -180f, 180f)) > 0.5f)
+            fails.Add($"chair rotation after SetYaw(90): {chairNode.RotationDegrees.Y:F1}");
+        own.FishingModels.SyncHidden(true);
+        if (chairNode != null && chairNode.Visible) fails.Add("chair stayed visible after SyncHidden(true)");
+        own.FishingModels.SyncHidden(false);
+        if (chairNode != null && !chairNode.Visible) fails.Add("chair stayed hidden after SyncHidden(false)");
+
+        own.FishingModels.Exit();
+        await Frames(2);
+        int afterRh = Look.PlayerLook.BuiltItem(own, EquipSlot.RH);
+        if (afterRh != wornRh) fails.Add($"after exit: RH is {afterRh}, expected worn {wornRh}");
+        if (EquipApplier.KfmWeaponBone(ownVisual, EquipSlot.RH, EndPoint, out _, out _))
+            fails.Add("after exit: rod End_Point01 still present");
+        if (lastChair != 0 && fx.IsKept(lastChair))
+            fails.Add("after exit: chair still kept in RegionSkills");
+        if (lastChairFx != 0 && fx.IsKept(lastChairFx))
+            fails.Add("after exit: chairEffect still kept in RegionSkills");
+
+        // Verify remote PC fishing lifecycle: CasterOtherPc chairEffect, gem swap via RemotePc.Tick -> SyncRod,
+        // and Drop() cleanup on despawn (StateFishing::vfunc_3 :268-273 / ~StateFishing)
+        var plainRod = rods.All.OrderBy(r => r.Code).FirstOrDefault(r => string.IsNullOrEmpty(r.ChairEffect));
+        var fxRod = rods.All.OrderBy(r => r.Code).FirstOrDefault(r => !string.IsNullOrEmpty(r.ChairEffect));
+        if (plainRod != null && fxRod != null)
+        {
+            var equip = new EquipApplier(packs, builder);
+            var (remoteWorn, _) = Look.StarterLook.Build(packs, 1, 10, new Dictionary<string, int>(), 0);
+            if (ownWorn.FirstOrDefault(i => i.Slot == EquipSlot.RH) is { } w)
+            {
+                remoteWorn.RemoveAll(i => i.Slot == EquipSlot.RH);
+                remoteWorn.Add(w.Clone());
+            }
+            for (int i = 0; i < remoteWorn.Count; i++) remoteWorn[i].Uid = 4001 + i;
+            var remoteVisual = builder.Build(md, "Female");
+            equip.Apply(remoteVisual, md, 1, remoteWorn);
+            var remoteAnim = remoteVisual.GetNode<AnimationPlayer>("Model/AnimationPlayer");
+            var remote = RemotePc.Create("RemoteFisher", remoteVisual, remoteAnim, ActionAnims.Load(packs, builder, md, remoteAnim, bodyDir),
+                MoveConfig.SceneGravity, new Vector3(150, 25, 0), 0, faceGrids);
+            AddChild(remote.Body);
+            int remoteGem = 0;
+            FieldFishingModels.Wire(remote.FishingModels, () => 0, () => remoteVisual, () => fx,
+                () => (remote.Body.GlobalPosition, remote.RotationZ), Ms2.Audio.SoundMusicEffectState.CasterOtherPc,
+                () => equip.Reapply(remoteVisual, remoteWorn, null, remote.FishingModels.Held));
+            remote.FishingModels.Lookup = rodId => FieldFishingModels.Row(packs, rodId);
+            remote.FishingModels.FishingGemId = () => remoteGem;
+            remote.States.FishingEntered = rodId => remote.FishingModels.Enter(rodId);
+            remote.States.FishingLeft = () => remote.FishingModels.Exit();
+            remote.Spawn();
+            await Frames(2);
+
+            remote.States.EnterFishingFromPacket(RemotePcStates.StateFishing, RemotePcStates.SubFishingIdle, plainRod.Code);
+            remote.Tick(1f / 60f);
+            await Frames(2);
+            int chair1 = remote.FishingModels.Chair;
+            if (!remote.FishingModels.Active || chair1 == 0 || !fx.IsKept(chair1))
+                fails.Add($"remote: rod {plainRod.Code} did not enter fishing with chair");
+            if (!EquipApplier.KfmWeaponBone(remoteVisual, EquipSlot.RH, EndPoint, out _, out _))
+                fails.Add($"remote: rod {plainRod.Code} missing {EndPoint}");
+
+            // Equip fishing gem with chairEffect -> RemotePc.Tick runs FishingModels.SyncRod(States.FishingRodId)
+            remoteGem = fxRod.Code;
+            remote.Tick(1f / 60f);
+            await Frames(2);
+            int chair2 = remote.FishingModels.Chair;
+            int chairFx2 = remote.FishingModels.ChairEffect;
+            var fxRow = FieldFishingModels.Row(packs, fxRod.Code);
+            if (remote.FishingModels.ActiveRodId != fxRod.Code || remote.FishingModels.Held?.Id != fxRow?.HeldItemId)
+                fails.Add($"remote: SyncRod did not switch to gem rod {fxRod.Code} (active {remote.FishingModels.ActiveRodId})");
+            if (fx.IsKept(chair1))
+                fails.Add("remote: old chair stayed kept after gem swap SyncRod");
+            if (chair2 == 0 || !fx.IsKept(chair2))
+                fails.Add($"remote: gem rod {fxRod.Code} chair did not spawn after SyncRod");
+            if (chairFx2 == 0 || !fx.IsKept(chairFx2))
+                fails.Add($"remote: gem rod {fxRod.Code} chairEffect did not spawn (CasterOtherPc)");
+
+            // Despawn while fishing -> RemotePc.Free calls FishingModels.Drop()
+            remote.Free();
+            remote.Body.QueueFree();
+            await Frames(2);
+            if (remote.FishingModels.Active || remote.FishingModels.Chair != 0 || remote.FishingModels.ChairEffect != 0 || remote.FishingModels.Held != null)
+                fails.Add("remote: FishingModels state not cleared on Free/Drop");
+            if (fx.IsKept(chair2) || fx.IsKept(chairFx2))
+                fails.Add("remote: chair or chairEffect leaked in RegionSkills after Free/Drop");
+        }
+
+        // Verify fishing tile preview square (FISHING_CURSOR_ENABLED / FISHING_CURSOR_DISABLED) loads and tracks guide
+        var fishingState = new FishingState();
+        int fishCell = CubeCell.Key(2, 0, 0);
+        fishingState.Apply(new FishingMessage.Cubes(false, new[] { new FishingMessage.Cube(fishCell, 20000001, 10, 10, 3) }));
+        fishingState.ApplyGuide(new GuideObjectMessage.Create(GuideObjectMessage.TypeFishing, 1, 99,
+            new System.Numerics.Vector3(310f, 10f, 155f), System.Numerics.Vector3.Zero, 0, null), 99, out _);
+        var visuals = new LiveFishingVisuals();
+        visuals.Sync(this, fishingState, 99, own, null, builder, 1000, out _, out _, out _);
+        await Frames(2);
+        var cursorRoot = GetNodeOrNull<Node3D>("FishingCursorGuide");
+        var enabledNode = cursorRoot?.GetNodeOrNull<EffectInstance>("FishingCursorEnabled");
+        if (cursorRoot == null || !cursorRoot.Visible || enabledNode == null || !enabledNode.Visible)
+            fails.Add("fishing cursor enabled NIF did not spawn/show");
+        // Move to empty cell -> slides and loads disabled NIF
+        fishingState.MoveOwnFloat(99, new System.Numerics.Vector3(10f, 10f, 155f));
+        visuals.Sync(this, fishingState, 99, own, null, builder, 1016, out bool snd, out _, out _);
+        if (!snd) fails.Add("fishing cursor did not trigger cursor sound on cell move");
+        visuals.Sync(this, fishingState, 99, own, null, builder, 1250, out _, out bool landed, out _);
+        await Frames(2);
+        var disabledNode = cursorRoot?.GetNodeOrNull<EffectInstance>("FishingCursorDisabled");
+        if (!landed || disabledNode == null || !disabledNode.Visible || enabledNode?.Visible == true)
+            fails.Add("fishing cursor did not swap to disabled NIF on landing");
+        // Remove guide -> hides cursor
+        fishingState.ApplyGuide(new GuideObjectMessage.Remove(1, 99), 99, out _);
+        visuals.Sync(this, fishingState, 99, own, null, builder, 1300, out _, out _, out _);
+        if (visuals.CursorVisible) fails.Add("fishing cursor stayed visible after guide removal");
+        visuals.Clear();
+
+        GD.Print($"field fishing model: rods={checkedRods}, endPoints={endPointsFound}, forwardOk={forwardOk}, chairs={chairsOk}/{checkedRods}, chairFx={chairEffectsSpawned}/{chairEffectsWithRow}, cursor=ok, wornRh={wornRh}->{afterRh}");
+    }
+
+    async System.Threading.Tasks.Task Frames(int n)
+    {
+        for (int i = 0; i < n; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+    }
+}

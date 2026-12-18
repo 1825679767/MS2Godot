@@ -402,6 +402,41 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
         return h;
     }
 
+    /// <summary>A model nif of any archive (<paramref name="archive"/>, its lower case <paramref name="entry"/>) placed
+    /// under the field's world effect root (CEffectService::GetLeastLoadedRoot) at <paramref name="worldPos"/> (Godot
+    /// world space) turned by <paramref name="yawDeg"/> (MS2 z-yaw in degrees), kept until <see cref="FadeOut"/>:
+    /// StateFishing::EquipRod's chair nif (statefishingdata.cpp:502-527).</summary>
+    public int SpawnWorldModel(string archive, string entry, Vector3 worldPos, float yawDeg)
+    {
+        if (string.IsNullOrEmpty(archive) || string.IsNullOrEmpty(entry) || !IsInsideTree()) return 0;
+        var sc = string.Equals(archive, EffectArchive, StringComparison.OrdinalIgnoreCase) ? Scene(entry) : ModelScene(archive, entry);
+        if (sc == null) return 0;
+        var fx = new EffectInstance(sc, builder, 1e7f, seed++)
+        {
+            FileSpace = Transform3D.Identity,
+            Transform = new Transform3D(new Basis(Vector3.Up, Mathf.DegToRad(yawDeg)), GlobalTransform.AffineInverse() * worldPos),
+        };
+        using (var fxName = new StringName("WorldModel_" + seed)) fx.Name = fxName;
+        AddChild(fx);
+        int h = nextHandle++;
+        kept[h] = new List<Node3D> { fx };
+        Spawned++;
+        return h;
+    }
+
+    /// <summary>Updates the yaw of a kept world model in place (StateFishing::vfunc_3 chair turn when facing the guide,
+    /// statefishingdata.cpp:290-295). Zero allocations.</summary>
+    public void SetKeptYaw(int handle, float yawDeg)
+    {
+        if (!kept.TryGetValue(handle, out var nodes)) return;
+        var basis = new Basis(Vector3.Up, Mathf.DegToRad(yawDeg));
+        for (int i = 0; i < nodes.Count; i++)
+        {
+            var n = nodes[i];
+            if (IsInstanceValid(n)) n.Transform = new Transform3D(basis, n.Transform.Origin);
+        }
+    }
+
     Node3D ITailEffects.LinkRoot => this;
     /// <summary><see cref="ITailEffects.SpawnOn"/>: the kept effect with no other request field.</summary>
     public int SpawnOn(string effect, Node3D actor, int casterKind) => SpawnOn(effect, actor, casterKind, noCull: false);
@@ -846,6 +881,20 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
 
     bool SwooshOutOfView(Ms2.Formats.World.EffectPart part, Node3D actor, int casterKind, System.Numerics.Vector3? eye) =>
         eye != null && !part.OffSkip && Skip.IsOutOfView(Ms2.Formats.World.EffectSkipTable.TypeSwoosh, casterKind, Ms2Godot.Net.EffectView.Client(actor.GlobalPosition), eye);
+
+    EffectScene ModelScene(string archive, string entry)
+    {
+        string key = archive.ToLowerInvariant() + "/" + entry;
+        if (scenes.TryGetValue(key, out var sc)) return sc;
+        if (Array.IndexOf(builder.TextureArchives, archive) < 0)
+            builder.TextureArchives = [.. builder.TextureArchives, archive];
+        return scenes[key] = NifCache.Model(packs, "scene:" + key, NifCache.CacheClass.DependTime, Lease, () =>
+        {
+            if (!packs.Exists(archive, entry)) return null;
+            try { return EffectScene.Load(GlowWeights.Load(builder.Spec, packs, archive, entry)); }
+            catch (Exception ex) { GD.PushWarning($"world model {archive}/{entry}: {ex.Message}"); return null; }
+        });
+    }
 
     EffectScene Scene(string nifPath)
     {

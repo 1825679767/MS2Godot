@@ -77,8 +77,6 @@ public partial class LiveSession
     void WirePlayerFishing(Player p)
     {
         p.FishingGuidePosition = () => Fishing.FloatPosition;
-        p.FishingEquipRod = rodId => fishingVisuals.EquipOwnRod(p, rodId);
-        p.FishingUnequipRod = fishingVisuals.UnequipOwnRod;
         p.FishingStateExited = OnPlayerFishingExited;
         p.FishingSequenceEnded = OnPlayerFishingSequenceEnded;
     }
@@ -250,7 +248,7 @@ public partial class LiveSession
                 }
                 else
                 {
-                    fishingVisuals.UnequipOwnRod();
+                    player?.FishingModels.Exit();
                 }
                 CastingBar?.Cancel();
                 FishingReelSound?.Invoke(false);   // FUN_140cdd030 :1333
@@ -381,11 +379,34 @@ public partial class LiveSession
         return outcome is Ms2.Ui.RideOff.Outcome.Sent or Ms2.Ui.RideOff.Outcome.NotRiding;
     }
 
-    /// <summary>Update (:928) once per frame, plus zero-allocation sync of fishing guides, lines, and auto-fishing bait.</summary>
+    /// <summary>Unk_FishLine::FUN_140cd8740 (@0x140cd8740, fishingmanager.cpp:392-423): replaces the active fish size
+    /// bound effect at <paramref name="cursorPos"/> - (0, 0, 75) with m_nKind 0 (CasterSystem).</summary>
+    void UpdateFishingBoundEffect(System.Numerics.Vector3 cursorPos)
+    {
+        fishingVisuals.StopBoundEffect();
+        if (remote == null) return;
+        var below = new System.Numerics.Vector3(cursorPos.X, cursorPos.Y, cursorPos.Z - Ms2.Ui.FishingState.FloatDrop);
+        if (!Fishing.Cubes.TryGetValue(Ms2.Ui.CubeCell.Key(below), out var cube) || cube.FishId == 0) return;
+        var fish = Ms2.Ui.GameTables.Shared(Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir), GameOptions.StringLanguage).Fish.Get((uint)cube.FishId);
+        if (fish == null) return;
+        string key = Ms2.Ui.FishingCursorPose.BoundEffectKey(fish.GetSizeClass((uint)cube.Size));
+        if (string.IsNullOrEmpty(key)) return;
+        string boundPath = CommonEffectPath(key);
+        if (string.IsNullOrEmpty(boundPath)) return;
+        int boundH = remote.SpawnKeptEffectAt(boundPath, below);
+        if (boundH != 0) fishingVisuals.SetBoundEffect(remote, boundH);
+    }
+
+    /// <summary>Update (:928) once per frame, plus zero-allocation sync of fishing guides, lines, tile preview cursor and auto-fishing bait.</summary>
     void TickFishing()
     {
-        if (Fishing.Guides.Count > 0 || fishingVisuals.ActiveVisualCount > 0)
-            fishingVisuals.Sync(triggerField, Fishing, CharacterId, player, remote);
+        if (Fishing.Guides.Count > 0 || fishingVisuals.ActiveVisualCount > 0 || fishingVisuals.CursorActive)
+        {
+            fishingVisuals.Sync(triggerField, Fishing, CharacterId, player, remote, fieldBuilder,
+                (long)Time.GetTicksMsec(), out bool playCursorSound, out bool landed, out var landedPos);
+            if (playCursorSound) FieldAudio.Instance?.PlayUi(Ms2.Ui.FishingCursorPose.CursorSound);
+            if (landed) UpdateFishingBoundEffect(landedPos);
+        }
         if (Fishing.Fishing && Fishing.AutoFishing && Fishing.BaitId != 0
             && Fishing.ShouldAutoUseBait(System.Environment.TickCount64, ref fishingBaitTick, false))
         {

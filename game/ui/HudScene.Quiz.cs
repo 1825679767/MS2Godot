@@ -317,22 +317,6 @@ public partial class HudScene
         playerInfo?.ReleaseSkillSet();
     }
 
-    /// <summary>CKeyTable::FUN_14142bb10 (keytable.cpp:991-996) -> FUN_140dffeb0 (unit_140dfef30_ugcoxevent.cpp:382-445):
-    /// executes a UGCMapOX host quick-slot item when the bound key is pressed and the item is not in the bag.</summary>
-    bool TryExecuteUgcOxQuickSlotKey(int dik)
-    {
-        if (hudModel?.Keys is not { } keys || playerInfo == null || hudModel.Tables == null) return false;
-        castSlotItemId ??= i => playerInfo?.ShownEntry(i).ItemId ?? 0;
-        int itemId = keys.GetQuickSlotItemIdByKey(dik, castSlotItemId);
-        if (itemId == 0 || hudModel.Tables.Items.Get(itemId) is not { IsUgcMapOX: true } data) return false;
-        castSlotItemUid ??= i => playerInfo?.SlotItemUid(i) ?? 0;
-        long itemUid = keys.GetQuickSlotItemUidByKey(dik, castSlotItemUid);
-        if (Net.LiveSession.Instance is { } live
-            && ((itemUid != 0 && live.Items.Get(itemUid) != null) || live.ItemCount(itemId, 0) > 0))
-            return false;
-        return ExecuteUgcOxSlotItem(data);
-    }
-
     /// <summary>Executes a UGCMapOX quick-slot item's command args through <see cref="UgcOxHostCommands"/>.</summary>
     bool ExecuteUgcOxSlotItem(Ms2.Ui.Items.ItemData data) =>
         ugcOxCommands.TryExecuteQuickSlotItem(

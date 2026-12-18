@@ -332,6 +332,8 @@ public partial class HudScene : Node, IUiStageHost
         blueMarble?.LeaveSceneAtHudExit();
         cardReverse?.LeaveSceneAtHudExit();
         questGuideSide?.SavePageIndex(persist: false);   // UIQuestGuideDialog::vfunc_67 (@0x141aa9cb0): persist tracker page per character; UnwatchSessionLeftovers owns SaveTransform
+        inventory = null;
+        itemUseInventory = null;
         CleanupAdPush();
         UnhookCubePalette();             // the build palette's movie goes with the scene; the session's hooks into it go here
         // the same for the world map's tile reads: a map still open here has no close to drop the ones no frame took, and the
@@ -6215,7 +6217,7 @@ public partial class HudScene : Node, IUiStageHost
     {
         if (MessageBoxLayer.Instance?.Controller is not { } boxes || unbindBoxAnswers != null && boundBoxes == boxes) return;
         unbindBoxAnswers?.Invoke();
-        Func<long, bool> use = uid => inventory?.ConfirmBindUse(uid) ?? false;
+        Func<long, bool> use = uid => ActiveInventory()?.ConfirmBindUse(uid) ?? false;
         // the bind-on-equip yes goes to the global inventory's request (liveEquip), the bag dialog's offline; its result and the
         // no go to the auto-equip's pending item (uimessagebox.cpp:1899)
         Func<long, uint, uint, int?> equip = (uid, slot, mode) => liveEquip != null ? liveEquip.ConfirmBindEquip(uid, slot, mode)
@@ -6242,9 +6244,9 @@ public partial class HudScene : Node, IUiStageHost
         boxes.SummonBindPet = summonBindPet;
         Action<long> learnSkill = uid => inventory?.ConfirmLearnSkill(uid);     // HandleLearnSkillButton
         boxes.LearnSkill = learnSkill;
-        Action<long> useFunctionItem = uid => inventory?.ConfirmUseFunctionItem(uid);
+        Action<long> useFunctionItem = uid => ActiveInventory()?.ConfirmUseFunctionItem(uid);
         boxes.UseFunctionItem = useFunctionItem;
-        Action<long, string, long> openCurrencyOverflowAsk = (uid, name, _) => inventory?.ShowCurrencyOverflowAsk(uid, name);
+        Action<long, string, long> openCurrencyOverflowAsk = (uid, name, _) => ActiveInventory()?.ShowCurrencyOverflowAsk(uid, name);
         boxes.OpenCurrencyOverflowAsk = openCurrencyOverflowAsk;
         Action saveDontAskFuncItem = () =>
         {
@@ -6273,13 +6275,13 @@ public partial class HudScene : Node, IUiStageHost
         boxes.FeatureEnabled = featureEnabled;
         boxes.DestroyDollItem = destroyDollItem;
         // HandleChangeGuildNameButton: CheckGuildName (CommonString GetChecker), ShowSystemNotice, the item used with the name
-        Func<long, string, bool> useGuildName = (uid, name) => inventory?.ConfirmGuildName(uid, name) ?? false;
+        Func<long, string, bool> useGuildName = (uid, name) => ActiveInventory()?.ConfirmGuildName(uid, name) ?? false;
         Func<string, string> checkGuildName = name => CommunityChecker().CheckGuildName(name, hudModel.Tables.GuildNameLengthMin,
             hudModel.Tables.GuildNameLengthMax, out var msg) == 0 ? null : msg ?? "";
         Action<string> boxNotice = SystemNoticeText;
-        boxes.UseOpenMassive = (uid, text) => inventory?.ConfirmOpenMassive(uid, text) ?? false;     // HandleOpenMassiveButton
+        boxes.UseOpenMassive = (uid, text) => ActiveInventory()?.ConfirmOpenMassive(uid, text) ?? false;     // HandleOpenMassiveButton
         boxes.UseGuildNameItem = useGuildName; boxes.CheckGuildName = checkGuildName; boxes.SystemNotice = boxNotice;
-        Action<long, string> useCharName = (uid, name) => inventory?.ConfirmCharName(uid, name);     // HandleConfirmChangeCharNameButton
+        Action<long, string> useCharName = (uid, name) => ActiveInventory()?.ConfirmCharName(uid, name);     // HandleConfirmChangeCharNameButton
         boxes.UseCharNameItem = useCharName;
         // HandleRequestTradeExButton -> FUN_14185b8e0 (the answer); HandleTradeInButton -> the inventory's count check and add
         Action<long, bool> tradeAnswer = (id, yes) => Trades?.SendAnswer(id, yes);
@@ -6359,6 +6361,36 @@ public partial class HudScene : Node, IUiStageHost
     /// enter) opens nothing. The sort is the client's (its request is sent live); the slot expansion, the bank call, item use
     /// and the dialogs the buttons open are only logged.
     /// </summary>
+    Ms2.Ui.Hud.InventoryController itemUseInventory;
+
+    /// <summary>The open inventory controller when one is shown and still bound to the current bag/model, else a
+    /// headless wired one for global UseItem callers (CKeyTable::FUN_14142bb10 quick-slot function items,
+    /// UIHighlightGameMenu).</summary>
+    Ms2.Ui.Hud.InventoryController ActiveInventory()
+    {
+        var live = Ms2Godot.Net.LiveSession.Instance;
+        var view = live != null ? live.Inventory : OfflineInventory();
+        if (inventory is { } open && open.IsOpenFor(view, hudModel))
+            return open;
+        return EnsureItemUseInventory(live, view);
+    }
+
+    /// <summary>Global UseItem(item, 0) (@0x140d1bd60, unit_140d1ae30_itemfunctiondispatch.cpp:490) callable before the
+    /// inventory window has been opened.</summary>
+    bool UseBagItem(Ms2.Ui.Items.Item item) => item != null && (ActiveInventory()?.Use(item) ?? false);
+
+    Ms2.Ui.Hud.InventoryController EnsureItemUseInventory(Ms2Godot.Net.LiveSession live, Ms2.Net.Packets.InventoryView view)
+    {
+        if (view == null || hudModel == null) return null;
+        if (itemUseInventory != null
+            && ReferenceEquals(itemUseInventory.View, view)
+            && ReferenceEquals(itemUseInventory.BoundModel, hudModel))
+            return itemUseInventory;
+        itemUseInventory = CreateInventoryController(live, view);
+        BindBoxAnswers();
+        return itemUseInventory;
+    }
+
     void OpenInventory()
     {
         if (GuideRefusesOpen("InventoryDialog")) return;
@@ -6366,11 +6398,29 @@ public partial class HudScene : Node, IUiStageHost
         var live = Ms2Godot.Net.LiveSession.Instance;
         var view = live != null ? live.Inventory : OfflineInventory();
         if (view == null) { GD.Print("inventory: the live session has no bag yet"); return; }
+        var c = CreateInventoryController(live, view);
+        BindBoxAnswers();
+        var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
+        c.Unloaded += () =>
+        {
+            m.Host.Unload();
+            m.QueueFree();
+            if (inventoryMovie == m) inventoryMovie = null;
+            gameMenu?.OnDialogClosed(0x4e2d);
+        };
+        inventory = c; inventoryMovie = m;
+        uiRoot.AddChild(m);
+        gameMenu?.OnDialogOpened(0x4e2d);
+    }
+
+    Ms2.Ui.Hud.InventoryController CreateInventoryController(Ms2Godot.Net.LiveSession live, Ms2.Net.Packets.InventoryView view)
+    {
         // the hover compares with the own character's equipment (MyPC); Shift is CUIService m_n128 (either Shift key)
         var me = live != null ? live.Me : OfflineMe();
         Func<long> now = () => live?.GameSession?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         var c = new Ms2.Ui.Hud.InventoryController
         {
+            BoundModel = hudModel,
             View = view,
             BaseSlots = Ms2Godot.Net.BagSlotTable.Load(assets.Packs),
             MaxSlots = Ms2Godot.Net.BagSlotTable.LoadMax(assets.Packs),
@@ -6551,18 +6601,7 @@ public partial class HudScene : Node, IUiStageHost
         c.WarningSound += key => FieldAudio.Instance?.PlayUi(key);     // PlaySystemSound(s_warningGender)
         c.MeratBalance = () => Ms2.Ui.Shop.CurrencyWallet.Merat(hudModel.Player);
         c.MeretPurchase = () => NotApplied.Print("inventory: the meret purchase dialog (CUIService::FUN_141add1f0) is not ported");
-        BindBoxAnswers();
-        var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
-        c.Unloaded += () =>
-        {
-            m.Host.Unload();
-            m.QueueFree();
-            if (inventoryMovie == m) inventoryMovie = null;
-            gameMenu?.OnDialogClosed(0x4e2d);
-        };
-        inventory = c; inventoryMovie = m;
-        uiRoot.AddChild(m);
-        gameMenu?.OnDialogOpened(0x4e2d);
+        return c;
     }
 
     Ms2.Ui.Skills.JobSystem slotJobs;

@@ -71,5 +71,6 @@ public partial class Player
         if (own == this) own = null;
         PlayInstrumentFx.Drop();   // the state's kept effects end with the node (a field change, a relogin)
         InstrumentModels.Drop();   // its hung model, held item and kfm entity too
+        FishingModels.Drop();      // StateFishing chair, effect and held rod too
     }
 }

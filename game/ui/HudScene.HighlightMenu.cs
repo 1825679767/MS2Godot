@@ -64,7 +64,7 @@ public partial class HudScene
                     else live?.Inventory?.SelectTab(tab);
                 },
                 OpenInventory = OpenInventory,
-                UseItem = item => inventory?.Use(item) ?? false,
+                UseItem = UseBagItem,
                 CommonByKey = key => t.Common(key) ?? "",
                 AlignManager = bottomAlign,
             };

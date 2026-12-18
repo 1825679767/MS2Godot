@@ -2,19 +2,23 @@ using System;
 using System.Collections.Generic;
 using Godot;
 using Ms2.Formats.Model;
+using Ms2.Formats.Nif;
+using Ms2.Formats.Pack;
+using Ms2.Net.Packets;
 using Ms2.Ui;
 
 namespace Ms2Godot.Net;
 
 /// <summary>
-/// Visuals for active fishing guides (local and remote PCs, CFishingGuideObject, cubecraft_1.cpp:922-1233) and the
-/// local player's equipped fishing rod (StateFishing::EquipRod @0x140ddb740, statefishingdata.cpp:464-539).
-/// All nodes, materials, meshes and per-guide records are created once on guide creation and reused in-place with zero
-/// per-frame heap allocations.
+/// Visuals for active fishing guides (local and remote PCs, CFishingGuideObject, cubecraft_1.cpp:922-1233): the float,
+/// the Catmull-Rom fishing line connecting the equipped fishing rod's "End_Point01" bone
+/// (CFishingGuideObject::FUN_1410a5690 @0x1410a5690, cubecraft_1.cpp:1206-1233) to the float, and the local player's
+/// fishing tile preview square (Unk_FishLine, fishingmanager.cpp:277-448, FISHING_CURSOR_ENABLED /
+/// FISHING_CURSOR_DISABLED). All nodes, materials, meshes, cursor NIFs, bone lookups and per-guide records are cached
+/// and reused in-place with zero per-frame heap allocations.
 /// </summary>
 public sealed class LiveFishingVisuals
 {
-    static readonly StringName RodAttachBone = "Weapon_Hand_R_Point";
     static readonly StringName EndPointDummy = "End_Point01";
     const int LineSegments = 12;
 
@@ -26,6 +30,9 @@ public sealed class LiveFishingVisuals
         public MeshInstance3D FloatMesh;
         public MeshInstance3D LineMesh;
         public ImmediateMesh Immediate;
+        public Node3D CachedOwnerVisual;
+        public Skeleton3D CachedRodSkeleton;
+        public int CachedEndBone = -1;
     }
 
     readonly Dictionary<long, Visual> visuals = new();
@@ -34,55 +41,33 @@ public sealed class LiveFishingVisuals
     StandardMaterial3D lineMaterial;
     StandardMaterial3D floatMaterial;
     SphereMesh sharedFloatSphere;
-    static CylinderMesh sharedRodMesh;
-    static StandardMaterial3D rodMaterial;
-    Node3D ownRodNode;
-    Node3D ownRodTip;
+
+    // Local player's fishing tile preview square (Unk_FishLine, CNifCubeGuide): loaded once per field, reused in-place.
+    Node3D cursorRoot;
+    Node3D cursorEnabled;
+    Node3D cursorDisabled;
+    bool cursorTriedEnabled;
+    bool cursorTriedDisabled;
+    FishingCursorPose cursorPose;
+    int boundEffectHandle;
+    RemoteLayer boundEffectRemote;
 
     public int ActiveVisualCount => visuals.Count;
-    public bool OwnRodAttached => ownRodNode != null && GodotObject.IsInstanceValid(ownRodNode);
+    public bool CursorActive => cursorPose.Active;
+    public bool CursorVisible => cursorRoot != null && GodotObject.IsInstanceValid(cursorRoot) && cursorRoot.Visible;
+    public bool CursorEnabled => cursorPose.Enabled;
 
-    /// <summary>Equips the fishing rod mesh on the local player's right hand bone (or Visual fallback).</summary>
-    public void EquipOwnRod(Player player, int rodItemId)
+    /// <summary>Synchronises float, line and local fishing tile preview cursor visuals with zero per-frame allocations.</summary>
+    public void Sync(Node3D root, FishingState fishing, long ownCharacterId, Player ownPlayer, RemoteLayer remote,
+        ModelBuilder builder, long nowMs, out bool playCursorSound, out bool landed, out System.Numerics.Vector3 landedPos)
     {
-        UnequipOwnRod();
-        if (player == null || !GodotObject.IsInstanceValid(player) || player.Visual == null || rodItemId <= 0) return;
-        ownRodNode = AttachRod(player.Visual, out ownRodTip);
-    }
-
-    /// <summary>The rod node on a pc body's hand bone (else on the body), with its tip dummy; shared mesh and material.</summary>
-    public static Node3D AttachRod(Node3D visual, out Node3D tip)
-    {
-        sharedRodMesh ??= new CylinderMesh { TopRadius = 1.5f, BottomRadius = 2.5f, Height = 160f, RadialSegments = 6, Rings = 1 };
-        rodMaterial ??= new StandardMaterial3D { AlbedoColor = new Color(0.55f, 0.38f, 0.22f), ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded };
-        Node3D holder = CreateRodHost(visual);
-        var rod = new MeshInstance3D
-        {
-            Name = "RodMesh",
-            Mesh = sharedRodMesh,
-            MaterialOverride = rodMaterial,
-            Position = new Vector3(0f, 80f, 0f),
-        };
-        holder.AddChild(rod);
-        tip = new Node3D { Name = EndPointDummy, Position = new Vector3(0f, 160f, 0f) };
-        holder.AddChild(tip);
-        return holder;
-    }
-
-    /// <summary>Detaches and frees the local player's fishing rod node (StateFishing::vfunc_5 @0x140dda770).</summary>
-    public void UnequipOwnRod()
-    {
-        if (ownRodNode != null && GodotObject.IsInstanceValid(ownRodNode))
-            ownRodNode.QueueFree();
-        ownRodNode = null;
-        ownRodTip = null;
-    }
-
-    /// <summary>Synchronises float and line visuals for every active guide (local and remote) with zero per-frame allocations.</summary>
-    public void Sync(Node3D root, FishingState fishing, long ownCharacterId, Player ownPlayer, RemoteLayer remote)
-    {
+        playCursorSound = false;
+        landed = false;
+        landedPos = default;
         if (root == null || !GodotObject.IsInstanceValid(root)) { Clear(); return; }
         if (parent != root) { Clear(); parent = root; }
+
+        SyncCursor(fishing, builder, nowMs, out playCursorSound, out landed, out landedPos);
 
         var guides = fishing.Guides;
         var guideValues = fishing.GuideValues;
@@ -113,13 +98,13 @@ public sealed class LiveFishingVisuals
             if (isOwn && ownPlayer != null && GodotObject.IsInstanceValid(ownPlayer))
             {
                 pcSub = ownPlayer.FishingSub;
-                rodTip = OwnRodTip(ownPlayer);
+                rodTip = RodTipOf(vis, ownPlayer.Visual, ownPlayer.GlobalPosition);
                 hasOwner = true;
             }
-            else if (!isOwn && remote != null && remote.TryFishingPc(g.OwnerUid, out var remoteRoot, out int rSub))
+            else if (!isOwn && remote != null && remote.TryFishingPc(g.OwnerUid, out var remoteRoot, out var remoteVisual, out int rSub))
             {
                 pcSub = rSub;
-                rodTip = remoteRoot.GlobalPosition + new Vector3(0f, 120f, 0f);
+                rodTip = RodTipOf(vis, remoteVisual, remoteRoot.GlobalPosition);
                 hasOwner = true;
             }
             else
@@ -161,13 +146,122 @@ public sealed class LiveFishingVisuals
         }
     }
 
-    Vector3 OwnRodTip(Player ownPlayer)
+    void SyncCursor(FishingState fishing, ModelBuilder builder, long nowMs,
+        out bool playCursorSound, out bool landed, out System.Numerics.Vector3 landedPos)
     {
-        if (ownRodTip != null && GodotObject.IsInstanceValid(ownRodTip) && ownRodTip.IsInsideTree())
-            return ownRodTip.GlobalPosition;
-        if (ownRodNode != null && GodotObject.IsInstanceValid(ownRodNode) && ownRodNode.IsInsideTree())
-            return ownRodNode.GlobalPosition;
-        return ownPlayer.GlobalPosition + new Vector3(0f, 120f, 0f);
+        var change = cursorPose.Step(fishing.FloatPosition, fishing, nowMs, out playCursorSound, out landed, out landedPos);
+        if (change == FishingCursorPose.Change.None) return;
+
+        if (!cursorPose.Active)
+        {
+            if (cursorRoot != null && GodotObject.IsInstanceValid(cursorRoot)) cursorRoot.Visible = false;
+            StopBoundEffect();
+            return;
+        }
+
+        if (cursorRoot == null || !GodotObject.IsInstanceValid(cursorRoot))
+        {
+            cursorRoot = new Node3D { Name = "FishingCursorGuide", Visible = false };
+            parent.AddChild(cursorRoot);
+            cursorEnabled = null;
+            cursorDisabled = null;
+            cursorTriedEnabled = false;
+            cursorTriedDisabled = false;
+        }
+
+        if ((change & FishingCursorPose.Change.Model) != 0)
+        {
+            var want = EnsureCursorModel(builder, cursorPose.Enabled);
+            if (cursorEnabled != null && GodotObject.IsInstanceValid(cursorEnabled)) cursorEnabled.Visible = cursorPose.Enabled;
+            if (cursorDisabled != null && GodotObject.IsInstanceValid(cursorDisabled)) cursorDisabled.Visible = !cursorPose.Enabled;
+            if (want != null && GodotObject.IsInstanceValid(want)) want.Visible = true;
+        }
+
+        if ((change & FishingCursorPose.Change.Move) != 0)
+            cursorRoot.Position = FieldBuilder.ToGodotPoint(new Vec3(cursorPose.At.X, cursorPose.At.Y, cursorPose.At.Z));
+
+        if ((change & FishingCursorPose.Change.Shown) != 0)
+            cursorRoot.Visible = true;
+    }
+
+    Node3D EnsureCursorModel(ModelBuilder builder, bool enabled)
+    {
+        if (enabled)
+        {
+            if (cursorTriedEnabled) return cursorEnabled;
+            cursorTriedEnabled = true;
+            cursorEnabled = LoadCursorNif(builder, FishingCursorPose.EnabledKey, "FishingCursorEnabled");
+            return cursorEnabled;
+        }
+        if (cursorTriedDisabled) return cursorDisabled;
+        cursorTriedDisabled = true;
+        cursorDisabled = LoadCursorNif(builder, FishingCursorPose.DisabledKey, "FishingCursorDisabled");
+        return cursorDisabled;
+    }
+
+    Node3D LoadCursorNif(ModelBuilder builder, string resourceKey, string nodeName)
+    {
+        if (builder == null || cursorRoot == null || !GodotObject.IsInstanceValid(cursorRoot)) return null;
+        try
+        {
+            var packs = PackSet.Shared(Settings.DataDir);
+            string path = GameTables.Shared(packs, GameOptions.StringLanguage).CommonResource(resourceKey);
+            string entry = CubeGuide.EffectEntry(path);
+            if (entry == null) { GD.PushWarning($"fishing cursor: {resourceKey} path '{path}'"); return null; }
+            if (Array.IndexOf(builder.TextureArchives, CubeGuide.Archive) < 0)
+                builder.TextureArchives = [.. builder.TextureArchives, CubeGuide.Archive];
+            var scene = EffectScene.Load(GlowWeights.Load(builder.Spec, packs, CubeGuide.Archive, entry));
+            // Unk_FishLine::CreateGuide (fishingmanager.cpp:277-293) attaches CNifCubeGuide without vfunc_8(0.5f) alpha
+            var fx = new EffectInstance(scene, builder, 1e7f, 1) { FileSpace = Transform3D.Identity, Name = nodeName, Visible = false };
+            cursorRoot.AddChild(fx);
+            return fx;
+        }
+        catch (Exception ex)
+        {
+            GD.PushWarning($"fishing cursor {resourceKey}: {ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>Replaces the active size-class bound effect handle (Unk_FishLine::FUN_140cd8740, fishingmanager.cpp:394-398).</summary>
+    public void SetBoundEffect(RemoteLayer remote, int handle)
+    {
+        StopBoundEffect();
+        boundEffectRemote = handle != 0 ? remote : null;
+        boundEffectHandle = handle;
+    }
+
+    /// <summary>Stops any active bound effect (Unk_FishLine::Destroy @0x140cd8080, fishingmanager.cpp:299-303).</summary>
+    public void StopBoundEffect()
+    {
+        if (boundEffectHandle != 0 && boundEffectRemote != null && GodotObject.IsInstanceValid(boundEffectRemote))
+            boundEffectRemote.StopKeptEffect(boundEffectHandle);
+        boundEffectHandle = 0;
+        boundEffectRemote = null;
+    }
+
+    /// <summary>Reads the world position of "End_Point01" on the PC's equipped kfm fishing rod (CFishingGuideObject::FUN_1410a5690,
+    /// cubecraft_1.cpp:1220), caching the skeleton and bone index for zero per-frame allocations.</summary>
+    static Vector3 RodTipOf(Visual vis, Node3D ownerVisual, Vector3 ownerFallbackPos)
+    {
+        if (vis.CachedOwnerVisual != ownerVisual
+            || vis.CachedRodSkeleton == null
+            || !GodotObject.IsInstanceValid(vis.CachedRodSkeleton)
+            || !vis.CachedRodSkeleton.IsInsideTree()
+            || vis.CachedEndBone < 0)
+        {
+            vis.CachedOwnerVisual = ownerVisual;
+            vis.CachedRodSkeleton = null;
+            vis.CachedEndBone = -1;
+            if (ownerVisual != null && EquipApplier.KfmWeaponBone(ownerVisual, EquipSlot.RH, EndPointDummy, out var skel, out int bone))
+            {
+                vis.CachedRodSkeleton = skel;
+                vis.CachedEndBone = bone;
+            }
+        }
+        if (vis.CachedRodSkeleton != null && vis.CachedEndBone >= 0)
+            return vis.CachedRodSkeleton.GlobalTransform * vis.CachedRodSkeleton.GetBoneGlobalPose(vis.CachedEndBone).Origin;
+        return ownerFallbackPos + new Vector3(0f, 120f, 0f);
     }
 
     void EnsureSharedResources()
@@ -204,35 +298,24 @@ public sealed class LiveFishingVisuals
         if (vis.LineMesh != null && GodotObject.IsInstanceValid(vis.LineMesh)) { vis.LineMesh.Mesh = null; vis.LineMesh.QueueFree(); }
         vis.Immediate?.Dispose();
         vis.Immediate = null;
+        vis.CachedOwnerVisual = null;
+        vis.CachedRodSkeleton = null;
+        vis.CachedEndBone = -1;
     }
 
-    /// <summary>Removes all float guides, lines, and the equipped rod (field change, relogin, disconnect).</summary>
+    /// <summary>Removes all float guides, lines, preview cursor and bound effect (field change, relogin, disconnect).</summary>
     public void Clear()
     {
+        StopBoundEffect();
+        if (cursorRoot != null && GodotObject.IsInstanceValid(cursorRoot)) cursorRoot.QueueFree();
+        cursorRoot = null;
+        cursorEnabled = null;
+        cursorDisabled = null;
+        cursorTriedEnabled = false;
+        cursorTriedDisabled = false;
+        cursorPose = default;
         foreach (var vis in visuals.Values) FreeVisual(vis);
         visuals.Clear();
-        UnequipOwnRod();
         parent = null;
-    }
-
-    static Node3D CreateRodHost(Node3D visual)
-    {
-        int count = visual.GetChildCount();
-        for (int i = 0; i < count; i++)
-        {
-            if (visual.GetChild(i) is Skeleton3D sk)
-            {
-                int bone = sk.FindBone(RodAttachBone);
-                if (bone >= 0)
-                {
-                    var att = new BoneAttachment3D { Name = "FishingRod", BoneName = RodAttachBone };
-                    sk.AddChild(att);
-                    return att;
-                }
-            }
-        }
-        var holder = new Node3D { Name = "FishingRod" };
-        visual.AddChild(holder);
-        return holder;
     }
 }

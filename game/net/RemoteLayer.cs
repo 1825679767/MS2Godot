@@ -30,8 +30,6 @@ public sealed partial class RemoteLayer : Node3D
         /// back around a move between the routes.</summary>
         public RemoteBakes.Slot Baked;
         public Look.FaceTexture FaceTex;
-        /// <summary>The fishing rod StateFishing put in its hand (a child of <see cref="Visual"/>, freed with it).</summary>
-        public Node3D FishingRod;
         /// <summary>The buff list's body (its tails).</summary>
         public PcBuffBody Body;
         public string Name, Motto;
@@ -692,9 +690,9 @@ public sealed partial class RemoteLayer : Node3D
     {
         r.Baked?.Unbake();
         int faceBefore = equip.FaceItem(r.Visual);
-        // layer 5: the instrument state's preset item while it plays (StatePlayInstrument::vfunc_4's vfunc_127,
-        // stateplayinstrumentdata.cpp:300-316), else the held object's weapon, which comes back at the state's end
-        equip.Reapply(r.Visual, Ms2.Ui.CraftGear.With(Ms2.Ui.Skills.CostumeManager.With(LookOf(r), r.Costume.Items), r.Gear), force, r.Pc.InstrumentModels.Held ?? r.Held.WornEquip(LiveSession.WornLayer));
+        // layer 5: the instrument or fishing state's held item while active, else the held object's weapon
+        equip.Reapply(r.Visual, Ms2.Ui.CraftGear.With(Ms2.Ui.Skills.CostumeManager.With(LookOf(r), r.Costume.Items), r.Gear), force,
+            r.Pc.InstrumentModels.Held ?? r.Pc.FishingModels.Held ?? r.Held.WornEquip(LiveSession.WornLayer));
         r.Weapons = EquipApplier.RigOf(r.Visual);
         r.Pc.DyeCycles = EquipApplier.DyeCyclesOf(r.Visual);
         UpdateSetName(r);
@@ -1775,6 +1773,8 @@ public sealed partial class RemoteLayer : Node3D
         FieldInstrumentModels.Wire(pc.InstrumentModels, () => visual, () => RegionFx,
             () => (new Ms2.Formats.Model.Vec3(pc.Position.X, pc.Position.Y, pc.Position.Z), pc.RotationZ),
             () => FieldInstrumentModels.Actors(IsInsideTree() ? GetTree() : null), () => Redress(r), "remote");
+        FieldFishingModels.Wire(pc.FishingModels, () => r.ObjectId, () => visual, () => RegionFx,
+            () => (pc.Body.GlobalPosition, pc.RotationZ), Ms2.Audio.SoundMusicEffectState.CasterOtherPc, () => Redress(r));
         pc.HookPlayInstrument();
         HookMagics(r);
         pc.Spawn();
@@ -2369,16 +2369,18 @@ public sealed partial class RemoteLayer : Node3D
     }
 
     /// <summary>Looks up a remote PC by character id for CFishingGuideObject line/visibility sync (zero allocation).</summary>
-    public bool TryFishingPc(long characterId, out Node3D root, out int fishingSub)
+    public bool TryFishingPc(long characterId, out Node3D root, out Node3D visual, out int fishingSub)
     {
         foreach (var r in users.Values)
         {
             if (r.CharacterId != characterId || r.Root == null || !IsInstanceValid(r.Root)) continue;
             root = r.Root;
+            visual = r.Visual;
             fishingSub = r.Pc.States.Cur == Ms2.Net.Replay.RemotePcStates.StateFishing ? r.Pc.States.Sub : 0;
             return true;
         }
         root = null;
+        visual = null;
         fishingSub = 0;
         return false;
     }
@@ -2390,18 +2392,16 @@ public sealed partial class RemoteLayer : Node3D
             r.Pc.States.EnterFishingFromPacket(state, sub, rodItemId);
     }
 
-    /// <summary>StateFishing::vfunc_4 (statefishingdata.cpp:201-222): the rod of the state data in the remote pc's hand.</summary>
+    /// <summary>StateFishing::EquipRod (@0x140ddb740, statefishingdata.cpp:464-492): equips the real rod item on layer 5.</summary>
     static void AttachFishingRod(Remote r, int rodItemId)
     {
-        DetachFishingRod(r);
         r.Baked?.Unbake();
-        if (rodItemId > 0 && r.Visual != null && IsInstanceValid(r.Visual)) r.FishingRod = LiveFishingVisuals.AttachRod(r.Visual, out _);
+        r.Pc?.FishingModels.Enter(rodItemId);
     }
 
-    /// <summary>StateFishing::vfunc_5 (statefishingdata.cpp:236-240): vfunc_128(rod, 0) takes it off.</summary>
+    /// <summary>StateFishing::vfunc_5 (@0x140dda770, statefishingdata.cpp:233-238): removes the held rod on layer 5.</summary>
     static void DetachFishingRod(Remote r)
     {
-        if (r.FishingRod != null && IsInstanceValid(r.FishingRod)) r.FishingRod.QueueFree();
-        r.FishingRod = null;
+        r.Pc?.FishingModels.Exit();
     }
 }

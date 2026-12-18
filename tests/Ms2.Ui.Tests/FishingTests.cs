@@ -632,4 +632,71 @@ public class FishingTests
         Assert.That(allowed, Is.GreaterThan(0));
         Assert.That(s.FindGuideByOwner(42).Position, Is.EqualTo(new Vector3(450f, 260f, 55f)));
     }
+
+    // Unk_FishLine (fishingmanager.cpp:277-448): initial spawn, cell snap, 200 ms ease-out slide, cursor sound, landing
+    // enabled/disabled swap, removal, and zero per-frame allocations
+    [Test]
+    public void FishingCursorSnapsSlidesSwapsEnabledAndAllocatesNothing()
+    {
+        var s = new FishingState();
+        // Water cube at cell (2, -1, 0) -> world top surface cell position (300, -150, 150)
+        int fishCellKey = CubeCell.Key(2, -1, 0);
+        s.Apply(new FishingMessage.Cubes(false, new[]
+        {
+            new FishingMessage.Cube(fishCellKey, 20000001, 33, 10, 3),
+        }));
+
+        // Cell snap math (FUN_1410b7ba0(pos, 0, 10, 0) + GetCellPosition), positive and negative axes
+        Assert.That(FishingCursorPose.CursorCellPosition(new Vector3(310f, -140f, 155f)), Is.EqualTo(new Vector3(300f, -150f, 150f)));
+        Assert.That(FishingCursorPose.CursorCellPosition(new Vector3(-10f, -10f, 145f)), Is.EqualTo(new Vector3(0f, 0f, 150f)));
+        Assert.That(FishingCursorPose.BoundEffectKey(0), Is.EqualTo("FISH_BOUND_EFFECT_SMALL"));
+        Assert.That(FishingCursorPose.BoundEffectKey(3), Is.EqualTo("FISH_BOUND_EFFECT_BIG_FISH"));
+        Assert.That(FishingCursorPose.BoundEffectKey(4), Is.Null);
+
+        FishingCursorPose pose = default;
+        // 1. Spawn over an empty tile (cell 1, -1, 0): disabled model
+        var startPos = new Vector3(160f, -140f, 155f);
+        var c0 = pose.Step(startPos, s, 1000, out bool snd, out bool landed, out _);
+        Assert.That(c0, Is.EqualTo(FishingCursorPose.Change.Shown | FishingCursorPose.Change.Model | FishingCursorPose.Change.Move));
+        Assert.That((pose.Active, pose.Enabled, pose.At, snd, landed), Is.EqualTo((true, false, startPos, false, false)));
+        Assert.That(pose.ResourceKey, Is.EqualTo(FishingCursorPose.DisabledKey));
+
+        // 2. Next frame snaps to (150, -150, 150) and starts 200 ms slide with cursor sound
+        var c1 = pose.Step(startPos, s, 1016, out snd, out landed, out _);
+        Assert.That((c1, pose.Flying, pose.Target, snd, landed),
+            Is.EqualTo((FishingCursorPose.Change.None, true, new Vector3(150f, -150f, 150f), true, false)));
+
+        // 3. Mid-slide at 100 ms uses Unk_EaseOut
+        var cMid = pose.Step(startPos, s, 1116, out snd, out landed, out _);
+        Assert.That((cMid, pose.Flying, snd, landed), Is.EqualTo((FishingCursorPose.Change.Move, true, false, false)));
+        Assert.That(pose.At.X, Is.InRange(150f, 160f));
+
+        // 4. Landing at >= 200 ms stops slide and emits landed
+        var cEnd = pose.Step(startPos, s, 1216, out snd, out landed, out var landedPos);
+        Assert.That((cEnd, pose.Flying, pose.At, pose.Enabled, landed, landedPos),
+            Is.EqualTo((FishingCursorPose.Change.Move, false, new Vector3(150f, -150f, 150f), false, true, new Vector3(150f, -150f, 150f))));
+
+        // 5. Move float onto the fish cell (2, -1, 0) -> slides and swaps to Enabled on landing
+        var fishFloatPos = new Vector3(310f, -140f, 155f);
+        pose.Step(fishFloatPos, s, 1300, out snd, out _, out _);
+        Assert.That((pose.Flying, pose.Target, snd), Is.EqualTo((true, new Vector3(300f, -150f, 150f), true)));
+        var cFish = pose.Step(fishFloatPos, s, 1500, out _, out landed, out landedPos);
+        Assert.That(cFish, Is.EqualTo(FishingCursorPose.Change.Move | FishingCursorPose.Change.Model));
+        Assert.That((pose.Enabled, landed, landedPos), Is.EqualTo((true, true, new Vector3(300f, -150f, 150f))));
+        Assert.That(pose.ResourceKey, Is.EqualTo(FishingCursorPose.EnabledKey));
+
+        // 6. Steady-state + slide loop allocates 0 bytes
+        long alloc = Alloc.Least(() =>
+        {
+            long t = 2000;
+            for (int i = 0; i < 64; i++, t += 16)
+                pose.Step(fishFloatPos, s, t, out _, out _, out _);
+        });
+        Assert.That(alloc, Is.EqualTo(0), "steady-state FishingCursorPose.Step must allocate 0 bytes");
+
+        // 7. Guide removed hides cursor and clears Flying
+        var cHide = pose.Step(null, s, 4000, out _, out _, out _);
+        Assert.That((cHide, pose.Active, pose.Flying), Is.EqualTo((FishingCursorPose.Change.Shown, false, false)));
+        Assert.That(pose.Step(null, s, 4016, out _, out _, out _), Is.EqualTo(FishingCursorPose.Change.None));
+    }
 }
