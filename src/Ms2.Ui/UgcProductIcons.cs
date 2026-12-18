@@ -144,6 +144,32 @@ public sealed class UgcProductIcons
         return "";
     }
 
+    /// <summary>The download kind and remote icon key of a look's local icon, by <see cref="LocalPath"/>'s cases (an "item/" url:
+    /// <c>0xc9</c>, a "blueprint/" url: <c>0xd1</c>); <c>(0, "")</c> when the look has none.</summary>
+    public static (int Kind, string Key) IconOf(UgcLook look)
+    {
+        if (look == null || look.Flag30 == 0 || string.IsNullOrEmpty(look.Url)) return (0, "");
+        int kind = look.Url.Contains("item/", StringComparison.Ordinal) || IsItemIconPath(look.Url) ? ItemIconKind
+            : look.Url.Contains("blueprint/", StringComparison.Ordinal) ? BlueprintIconKind : 0;
+        string key = kind == 0 ? "" : IconKey(kind, look.Url);
+        return key.Length == 0 ? (0, "") : (kind, key);
+    }
+
+    /// <summary>
+    /// Ours, for <c>Item.UgcIconOnDisk</c>: true when the look's local icon file (<see cref="LocalPath"/>) is on disk; else the
+    /// download is queued as CUgcManager::DownloadItemIcon does (<see cref="Request"/>: only for m_n30 1, deduplicated and
+    /// bounded) and false, so the slot keeps the item data's icon until <see cref="Ready"/>.
+    /// </summary>
+    public bool OnDisk(UgcLook look)
+    {
+        var (kind, key) = IconOf(look);
+        if (kind == 0) return false;
+        string name = ProfileImages.FileName(key);
+        if (name.Length > 0 && Exists(kind, name)) return true;
+        Request(look, kind, out _, out _);
+        return false;
+    }
+
     /// <summary>Extracts the safe file name and kind (<c>0xc9</c> or <c>0xd1</c>) from a movie path under
     /// <c>Custom/Download/Icon/</c> or <c>Custom/Download/Blueprint/</c>, else null.</summary>
     public static string FileOfPath(string path, out int kind)

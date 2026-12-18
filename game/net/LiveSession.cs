@@ -287,6 +287,21 @@ public partial class LiveSession : Node
         AutoEquip.FeatureEnabled = AutoEquipFeature;
         WireMe();
         WireGuideItemListeners();
+        Items.Added += RequestUgcItemIcon;
+        Items.Updated += RequestUgcItemIcon;
+    }
+
+    /// <summary>
+    /// CItem::ReadFromStream (item.cpp:2672-2686): an item read with a UGC look whose local path is set starts its downloads,
+    /// CUgcManager::DownloadItemLook (@0x141883df0) then the icon (FUN_1418841f0 -&gt; DownloadItemIcon kind 0xc9, a blueprint
+    /// item FUN_141885880 -&gt; kind 0xd1). Here the icon download (the look is EquipApplier's when worn); the icon then shows
+    /// through CItem::GetIconPath (<c>Item.GetIconPath</c>)
+    /// after the bag and quick slots refresh on <see cref="Ms2.Ui.UgcProductIcons.Ready"/> (HudScene).
+    /// </summary>
+    static void RequestUgcItemIcon(EquipItem it)
+    {
+        if (it is { HasUgc: true, Ugc: { Flag30: not 0 } look } && look.Uid != 1 && look.State != 1)
+            ProfileImageService.ProductIcons.OnDisk(look);
     }
 
     void WireMe()
