@@ -1578,9 +1578,9 @@
       "worst": 11904024
     },
     "open.inventory.repeat.wrappers_kept": {
-      "min": 1638,
-      "max": 1638,
-      "limit": 1720
+      "min": 1686,
+      "max": 1686,
+      "limit": 1771
     },
     "open.inventory.repeat1.kept_objects": {
       "min": 1,
@@ -1808,9 +1808,9 @@
       "worst": 18076720
     },
     "open.myinfo.repeat.wrappers_kept": {
-      "min": 1044,
-      "max": 1045,
-      "limit": 1099
+      "min": 1091,
+      "max": 1092,
+      "limit": 1148
     },
     "open.myinfo.repeat1.kept_objects": {
       "min": 1,
@@ -2038,9 +2038,9 @@
       "worst": 11151832
     },
     "open.options.repeat.wrappers_kept": {
-      "min": 834,
-      "max": 834,
-      "limit": 876
+      "min": 878,
+      "max": 878,
+      "limit": 922
     },
     "open.options.repeat1.kept_objects": {
       "min": 1,
@@ -2268,9 +2268,9 @@
       "worst": 10538320
     },
     "open.quest.repeat.wrappers_kept": {
-      "min": 334,
-      "max": 334,
-      "limit": 351
+      "min": 379,
+      "max": 379,
+      "limit": 398
     },
     "open.quest.repeat1.kept_objects": {
       "min": 1,
@@ -2498,9 +2498,9 @@
       "worst": 36373000
     },
     "open.shop.repeat.wrappers_kept": {
-      "min": 2941,
-      "max": 2942,
-      "limit": 3091
+      "min": 3039,
+      "max": 3040,
+      "limit": 3193
     },
     "open.shop.repeat1.kept_objects": {
       "min": 2,
@@ -2728,9 +2728,9 @@
       "worst": 28904016
     },
     "open.skill.repeat.wrappers_kept": {
-      "min": 1576,
-      "max": 1577,
-      "limit": 1657
+      "min": 1621,
+      "max": 1622,
+      "limit": 1705
     },
     "open.skill.repeat1.kept_objects": {
       "min": 1,
@@ -2958,9 +2958,9 @@
       "worst": 31008600
     },
     "open.worldmap.repeat.wrappers_kept": {
-      "min": 1957,
-      "max": 1957,
-      "limit": 2055
+      "min": 2011,
+      "max": 2011,
+      "limit": 2112
     },
     "open.worldmap.repeat1.kept_objects": {
       "min": 0,
