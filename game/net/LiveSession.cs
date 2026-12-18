@@ -801,9 +801,19 @@ public partial class LiveSession : Node
     /// <summary>Raised after a Mentoring packet (0x10A) went through the book, with its mode.</summary>
     public event Action<int> MentoringReceived;
     /// <summary>Outbound KeyTable (0x3A) mode 1: bind a single key (CKeyTable::SendKeyTableMode1, keytable.cpp:378).</summary>
-    public void SendKeyTableBind(KeyBinding binding) { if (game != null) Send(new KeyTableBindRequest(binding)); }
+    public void SendKeyTableBind(KeyBinding binding)
+    {
+        if (game == null) return;
+        GD.Print($"live: key table send mode 1 key {binding.Key} code {binding.Code} priority {binding.Priority}");
+        Send(new KeyTableBindRequest(binding));
+    }
     /// <summary>Outbound KeyTable (0x3A) mode 2: save all key bindings (CKeyTable::SendKeysToServer, keytable.cpp:399).</summary>
-    public void SendKeyTableSaveAll(IReadOnlyList<KeyBinding> bindings) { if (game != null) Send(new KeyTableSaveAllRequest(bindings)); }
+    public void SendKeyTableSaveAll(IReadOnlyList<KeyBinding> bindings)
+    {
+        if (game == null) return;
+        GD.Print($"live: key table send mode 2 ({bindings.Count} bindings)");
+        Send(new KeyTableSaveAllRequest(bindings));
+    }
     /// <summary>Outbound KeyTable (0x3A) mode 3: set a quick slot on a page (unit_14092f420_accountsessionstate.cpp:352).</summary>
     public void SendKeyTableSetQuickSlot(int page, int slot, QuickSlotEntry entry) { if (game != null) Send(new KeyTableSetQuickSlotRequest((short)page, entry.SkillId, entry.ItemId, entry.ItemUid, slot)); }
     /// <summary>Outbound KeyTable (0x3A) mode 4: add a quick slot on a page (unit_14092f420_accountsessionstate.cpp:418).</summary>
@@ -4562,7 +4572,9 @@ public partial class LiveSession : Node
             else if (game.Is(p, Inbound.KeyTable))
             {
                 int mode = KeyTable.Apply(p.Reader());   // CKeyTable::OnKeyTable (keytable.cpp:285); no ExpectEnd: the client ignores trailing bytes
-                GD.Print($"live: key table mode {mode} ({KeyTable.PageCount} pages, page {KeyTable.CurrentPage})");
+                // the bindings part names a stored table's size: a short one leaves actions unbound (blank guide key caps)
+                GD.Print($"live: key table mode {mode} ({KeyTable.PageCount} pages, page {KeyTable.CurrentPage}, "
+                    + $"{(KeyTable.UsesDefaultKeys ? "default keys" : KeyTable.Bindings.Count + " bindings")})");
                 KeyTableChanged?.Invoke(mode);
             }
             else if (game.Is(p, Inbound.GuideRecord))

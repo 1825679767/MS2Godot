@@ -211,6 +211,52 @@ public class GuideKeyPromptTests
         }
     }
 
+    /// <summary>
+    /// A stored table of one key (the server keeps a single mode 1 bind of a default-keys character and loads only that
+    /// on the next mode 0): KeyTable.Apply clears the rest, actionSlot6 is bound to no key and its cap draws blank, as the
+    /// client's GetActionKeyName would. The pane's log names the action and the table's size, so a game log shows it.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void ABlankCapFromAShortStoredKeyTableIsLogged()
+    {
+        Model();
+        var strings = GuideStrings.Shared(packs, "en");
+        uint id = strings.Ids.FirstOrDefault(i => strings.Text(i).Contains("[[keyAction:actionSlot6]]"));
+        if (id == 0) Assert.Ignore("this data set's guide table never names actionSlot6");
+        int slot6 = GuideNames.ActionId("actionSlot6");
+        var defaults = new KeyTable(packs, "en");
+        int slotKey = defaults.FindKeyByActionAndPriority(slot6, 0);
+        Assert.That(defaults.GetKeyName(slotKey), Is.Not.Empty, "the default table binds actionSlot6");
+        var one = defaults.SnapshotBindings().First(b => b.Code != 0 && b.Key != slotKey);
+        var stored = new Ms2.Net.Packets.ServerKeyTable();
+        stored.Apply(new Maple2.PacketLib.Tools.ByteReader(Ms2.Net.Packets.ServerKeyTable.Write(0, false, new[] { one }, 0,
+            Array.Empty<IReadOnlyList<(int, Ms2.Net.Packets.QuickSlotEntry)>>())));
+        var shortTable = new KeyTable(packs, "en");
+        shortTable.Apply(stored);
+        Assert.That(shortTable.BindingCount, Is.InRange(1, 2), "the stored key (and its left/right pair)");
+
+        var log = new List<string>();
+        var c = new GuideEventController { Strings = strings, Log = log.Add };
+        var (rt, p) = src.Open(c.Movie, r => r.Budget = 20_000_000);
+        p.StageW = 1920; p.StageH = 1080;
+        var h = new UiHost(p, c, new UiModel(tables) { Keys = shortTable });
+        Assert.That(h.Load(), Is.True, c.Movie + " load: " + string.Join("; ", rt.Errors));
+        for (int i = 0; i < 5; i++) p.Tick();
+        c.ShowSummary(300, (int)id);
+        var caps = KeyCaps(h, h.Child("guideSummary"));
+        Assert.That(caps.Select(k => Drawn(h, k)), Has.Some.Empty, "actionSlot6 has no key: its cap is blank");
+        Assert.That(log, Has.Some.StartsWith("guide: blank key cap keyAction:actionSlot6 action " + slot6 + " priority 0 key 0 ("),
+            "the log names the action and the table's size");
+
+        // the default table draws the key and logs nothing for it
+        var (dc, dh, _) = Open();
+        var quiet = new List<string>();
+        dc.Log = quiet.Add;
+        dc.ShowSummary(300, (int)id);
+        Assert.That(quiet.Where(l => l.Contains("actionSlot6")), Is.Empty, "a bound action logs no blank cap");
+    }
+
     [Test]
     [GameData]
     public void TheGuidePaneRunsOnTheHudModelWithTheKeyTable()

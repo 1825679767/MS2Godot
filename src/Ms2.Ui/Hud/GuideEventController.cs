@@ -126,6 +126,8 @@ public sealed class GuideEventController : UiController, IGuideEventPane
     /// <summary>GFxSceneService::FUN_1422b9ea0: a cinematic sub scene is up (0x6200041, the cut scene; 0x620007f, the
     /// cinematic play, is not ported). The host wires the movie layers' cut scene state.</summary>
     public Func<bool> SceneBusy = () => false;
+    /// <summary>The game log (not in the client): a key cap drawn blank names its action and the table's binding count.</summary>
+    public Action<string> Log = _ => { };
 
     /// <summary>vfunc_26 (@0x1419596e0, uiguideeventarrow.cpp:84): UIObject's, then m_summary, m_tutorial and m_hasArrow are
     /// dropped and the sound timer is reset (Init), so the next frame after a reload checks the sound at once.</summary>
@@ -722,7 +724,11 @@ public sealed class GuideEventController : UiController, IGuideEventPane
     {
         int action = GuideNames.ActionId(value);
         int priority = summary && gamepad ? 2 : name == "keyActionSub" ? 1 : 0;
-        return Model.Keys.GetKeyName(Model.Keys.FindKeyByActionAndPriority(action, priority));
+        int key = Model.Keys.FindKeyByActionAndPriority(action, priority);
+        string n = Model.Keys.GetKeyName(key);
+        if (string.IsNullOrEmpty(n))
+            Log($"guide: blank key cap {name}:{value} action {action} priority {priority} key {key} ({Model.Keys.BindingCount} keys bound)");
+        return n;
     }
 
     /// <summary>
