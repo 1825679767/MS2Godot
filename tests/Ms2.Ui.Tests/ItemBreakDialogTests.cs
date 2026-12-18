@@ -536,6 +536,7 @@ public class ItemBreakDialogTests
     [Test]
     public void HighRollSpecialAbilityShowsHighSaConfirmBoxWithoutSendingModeOne()
     {
+        DataSets.IgnoreWhenKmsSlotHoldsGms2Data("GMS2 data has no level 50+ item with a high-roll special ability for it");
         var r = new Rig();
         var opts = r.Model.Tables.ItemOptions;
         ItemData chosen = null;

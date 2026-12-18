@@ -134,6 +134,7 @@ public class WeddingHallReservationDialogTests
     [Test, GameData("kms")]
     public void ThePreOpenStepFindsThePlannerByTheNpcDataId()
     {
+        DataSets.IgnoreWhenKmsSlotHoldsGms2Data("GMS2 data has no wedding hall table");
         var halls = WeddingHallTable.Load(Packs());
         Assert.That(WeddingHallReservationDialogController.TryPrepare(halls, 11004707, "reservationCancel", out int package, out int mode), Is.True);
         Assert.That(package, Is.EqualTo(1));
@@ -431,6 +432,6 @@ public class WeddingHallReservationDialogTests
     {
         var t = WeddingHallTable.Load(Packs());
         TestContext.WriteLine($"{DataSets.Name}: {t.Count} halls");
-        Assert.That(t.Count, DataSets.Name == "gms2" ? Is.EqualTo(0) : Is.GreaterThan(0));
+        Assert.That(t.Count, DataSets.HoldsKmsData ? Is.GreaterThan(0) : Is.EqualTo(0));
     }
 }

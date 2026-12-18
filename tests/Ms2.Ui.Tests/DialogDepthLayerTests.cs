@@ -228,7 +228,7 @@ public class DialogDepthLayerTests
             if (string.IsNullOrEmpty(movie) || !c.IsDialogEntity) continue;
             Player p;
             try { (_, p) = src.Open(movie, r => r.Budget = 20_000_000); }
-            catch (System.IO.FileNotFoundException) when (DataSets.Name == "gms2") { continue; } // a KMS-only movie (e.g. uilongtermattendgiftdialog)
+            catch (System.IO.FileNotFoundException) when (!DataSets.HoldsKmsData) { continue; } // a KMS-only movie (e.g. uilongtermattendgiftdialog)
             p.StageW = 1280; p.StageH = 720;
             p.HostLayer = c.LoadLayer;
             var calls = new List<string>();

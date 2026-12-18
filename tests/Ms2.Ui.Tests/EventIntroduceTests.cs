@@ -73,7 +73,7 @@ public class EventIntroduceTests
             Assert.That(e.Children, Is.EqualTo(1), frame);
             Assert.That((e.Label(e.Part(e.Clip, "result")), e.Label(e.Part(e.Clip, "resultEff"))), Is.EqualTo((frame, frame)));
         }
-        Assert.That(named, Is.EqualTo(DataSets.Name != "gms2"), "only the GMS2 movie leaves the result parts unnamed");
+        Assert.That(named, Is.EqualTo(DataSets.HoldsKmsData), "only the GMS2 movie leaves the result parts unnamed");
     }
 
     /// <summary>onRound: below 10 the round's digit goes to digit10 (frame 10 - round) and digit1 hides; from 10 on the ones digit goes

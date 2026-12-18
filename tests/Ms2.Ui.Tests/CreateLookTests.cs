@@ -73,6 +73,7 @@ public class CreateLookTests
     [Test, GameData("kms")]
     public void KmsTheSkinOwnerIsTheAvatarColourItem()
     {
+        DataSets.IgnoreWhenKmsSlotHoldsGms2Data("GMS2 data has no avatar colour item 10100001, so no skin palette");
         var look = Made(0, out _);
         Assert.That(look.SkinOwner, Is.EqualTo(CreateLook.SkinItem));
         Assert.That(look.PaletteOwner(CreateLook.SkinItem), Is.EqualTo(CreateLook.SkinItem));

@@ -584,6 +584,7 @@ public partial class MyInfoTests
     [GameData("kms")]
     public void TheShieldRowShowsTheLocalPlayersShieldTotal()
     {
+        DataSets.IgnoreWhenKmsSlotHoldsGms2Data("GMS2 data has no shield row");
         Assert.That(UiDataRows.IsKr(Packs()), Is.True, "the KMS data has the shield row");
         long shield = 1234;
         var (h, c, _, errors) = Load(x => x.Shield = () => shield);

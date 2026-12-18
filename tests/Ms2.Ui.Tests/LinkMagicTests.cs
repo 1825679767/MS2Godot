@@ -89,7 +89,7 @@ public class LinkMagicTests
             $"{raw.Count} chain effects in the files: " + string.Join(", ", linkable.Select(x => $"{x.Skill.Id}/{x.Level.Level} {x.Data.ChainEffect}")));
         Assert.That(parsed.Select(x => x.Data.ChainEffect).Distinct().OrderBy(x => x, StringComparer.Ordinal), Is.EqualTo(raw),
             "every chain effect in the skill files is parsed");
-        if (DataSets.Name == "kms")
+        if (DataSets.HoldsKmsData)
             Assert.That(linkable.Select(x => x.Skill.Id).Distinct(), Is.EquivalentTo(new uint[] { 50003111, 50101700, 50101800 }));
 
         long tag = 1;

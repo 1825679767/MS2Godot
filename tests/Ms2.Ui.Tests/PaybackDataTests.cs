@@ -26,7 +26,7 @@ public class PaybackDataTests
     public void ThePaybackTableLoadsItsRowsWhereThereAreSome()
     {
         var table = Tables().Payback;
-        if (DataSets.Name == "kms")
+        if (DataSets.HoldsKmsData)
         {
             Assert.That(table.Levels, Is.Not.Empty, DataSets.Name);
             Assert.That(table.TotalWeight, Is.GreaterThan(0u));

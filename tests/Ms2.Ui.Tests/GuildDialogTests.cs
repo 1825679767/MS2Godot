@@ -1100,7 +1100,7 @@ public class GuildDialogTests
             if (!c.Host.Has(page, method)) missing.Add(field + "." + method);
         }
         // the GMS2 movie has no guild exp event bar: the KMS client's SetGuildExpEvent invoke is a no-op there
-        if (DataSets.Name == "gms2") missing.Remove("infoPage.setGuildExpEvent");
+        if (!DataSets.HoldsKmsData) missing.Remove("infoPage.setGuildExpEvent");
         Assert.That(missing, Is.Empty);
     }
 

@@ -17,6 +17,7 @@ public class ItemDataCacheTests
     [GameData]
     public void EveryCachedItemRowIsTheParsedRow(string env)
     {
+        if (env == "MS2_DATA") DataSets.IgnoreWhenKmsSlotHoldsGms2Data("the KMS data keeps its items in itemdata/<nnn>.xml, GMS2 data does not");
         using var packs = new PackSet(DataSets.DirOf(env));
         int files = 0, rows = 0;
         var bad = new List<string>();
