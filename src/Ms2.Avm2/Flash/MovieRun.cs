@@ -10,6 +10,8 @@ namespace Ms2.Avm2.Flash;
 /// One source may be shared by threads (the tests' fixtures run side by side on one source per data folder): each cache entry
 /// is built outside the lock and the first one stored is the one every caller gets; the builds are pure, so a second build
 /// of the same entry is only wasted work.
+/// With a <see cref="Budget"/> the movies opened (not the libraries) are let go least recently used first once they hold
+/// more than it; a movie let go is read again by its next open.
 /// </summary>
 public sealed class MovieSource
 {
@@ -36,9 +38,122 @@ public sealed class MovieSource
     public MovieSource Scoped() => new(libSource ?? this);
 
     // a movie read as an import: from the source that keeps the libraries
-    SwfMovie LibMovie(string key) => libSource != null ? libSource.Movie(key) : Movie(key);
-    List<(string Name, AbcFile Abc)> LibAbc(string key) => libSource != null ? libSource.Abc(key) : Abc(key);
+    SwfMovie LibMovie(string key) => libSource != null ? libSource.Movie(key) : Pin(key).Movie(key);
+    List<(string Name, AbcFile Abc)> LibAbc(string key) => libSource != null ? libSource.Abc(key) : Pin(key).Abc(key);
     SwfMovie LibFull(string key) => libSource != null ? libSource.Full(key) : Full(key);
+
+    // ---- the budget ----
+
+    /// <summary>
+    /// The bytes the movies opened here and no longer in use may hold (their parsed movie and ABC, and their own layout), 0
+    /// for no limit. Past it, after an open, the least recently used of them are let go. A movie is in use while a player
+    /// opened from it lives (its dialog open, or closed and not yet collected): letting it go would free nothing, and the
+    /// HUD's movies stay open all session. A movie read as a library (an import, a library of <see cref="Open"/>) is kept as
+    /// long as the source: every dialog reads the shared ones.
+    /// </summary>
+    public long Budget { get; set; }
+
+    /// <summary>Called with a movie's key once it is let go, so a cache that keeps it for this source (the parsed
+    /// movie, its layout) lets it go too.</summary>
+    public Action<string> Forget { get; set; }
+
+    // the movies read as libraries (never let go), and the others by last use, the most recent last; under its own lock
+    readonly HashSet<string> pinned = new(StringComparer.OrdinalIgnoreCase);
+    readonly LinkedList<string> used = new();
+    readonly Dictionary<string, LinkedListNode<string>> usedAt = new(StringComparer.OrdinalIgnoreCase);
+    // the players opened from each movie under the budget, held weakly (see Budget)
+    readonly Dictionary<string, List<WeakReference<Player>>> players = new(StringComparer.OrdinalIgnoreCase);
+
+    void Opened(string key, Player p)
+    {
+        if (Budget <= 0) return;
+        lock (used)
+        {
+            if (pinned.Contains(key)) return;
+            if (!players.TryGetValue(key, out var l)) players[key] = l = new List<WeakReference<Player>>(1);
+            l.RemoveAll(w => !w.TryGetTarget(out _));
+            l.Add(new WeakReference<Player>(p));
+        }
+    }
+
+    // under the lock
+    bool InUse(string key)
+    {
+        if (!players.TryGetValue(key, out var l)) return false;
+        l.RemoveAll(w => !w.TryGetTarget(out _));
+        if (l.Count > 0) return true;
+        players.Remove(key);
+        return false;
+    }
+
+    MovieSource Pin(string key)
+    {
+        key = Path.GetFileNameWithoutExtension(key);
+        lock (used)
+            if (pinned.Add(key) && usedAt.Remove(key, out var n)) { used.Remove(n); players.Remove(key); }
+        return this;
+    }
+
+    void Touch(string key)
+    {
+        if (Budget <= 0) return;
+        lock (used)
+        {
+            if (pinned.Contains(key)) return;
+            if (usedAt.TryGetValue(key, out var n)) used.Remove(n); else usedAt[key] = n = new LinkedListNode<string>(key);
+            used.AddLast(n);
+        }
+    }
+
+    /// <summary>About the bytes movie <paramref name="key"/> holds here: its parsed movie and ABC (~6 bytes per byte of ABC:
+    /// the 493 KMS movies light-parsed, their ABC parsed, 5.7-6.1 for 80% of them) and its own layout
+    /// (<see cref="LayoutCodec.Held"/>; a built one counts as its file would).</summary>
+    public long Held(string key)
+    {
+        key = Path.GetFileNameWithoutExtension(key);
+        SwfMovie m; JsonObject l;
+        lock (movies) movies.TryGetValue(key, out m);
+        lock (mains) mains.TryGetValue(key, out l);
+        return (m != null ? 6L * m.AbcBytes : 0) + (l == null ? 0 : LayoutCodec.Held(l) ?? builtHeld.GetValue(l, x => new(LayoutCodec.NodeBytesPerByte * (long)LayoutCodec.Write(x).Length)).Value);
+    }
+
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<JsonObject, System.Runtime.CompilerServices.StrongBox<long>> builtHeld = new();
+
+    /// <summary>The bytes the movies under the budget hold (<see cref="Held"/>) and how many there are: those not in use
+    /// (what the budget bounds), and those in use.</summary>
+    public (long Bytes, int Count, long InUseBytes, int InUse) Kept()
+    {
+        (string Key, bool InUse)[] keys;
+        lock (used) keys = used.Select(k => (k, InUse(k))).ToArray();
+        long b = 0, u = 0; int nu = 0;
+        foreach (var (k, inUse) in keys) { var h = Held(k); if (inUse) { u += h; nu++; } else b += h; }
+        return (b, keys.Length - nu, u, nu);
+    }
+
+    // after an open of `key`: lets go the least recently used movies not in use, other than it, until the rest fit the budget
+    void Trim(string key)
+    {
+        if (Budget <= 0) return;
+        string[] keys;
+        lock (used) keys = used.Where(k => !InUse(k)).ToArray();
+        var held = keys.Select(Held).ToArray();
+        long total = held.Sum();
+        for (int i = 0; i < keys.Length && total > Budget; i++)
+        {
+            if (string.Equals(keys[i], key, StringComparison.OrdinalIgnoreCase)) continue;
+            lock (used)
+            {
+                // read as a library, opened again or let go since the list was taken
+                if (pinned.Contains(keys[i]) || InUse(keys[i]) || !usedAt.TryGetValue(keys[i], out var n)) continue;
+                used.Remove(n); usedAt.Remove(keys[i]);
+            }
+            lock (movies) movies.Remove(keys[i]);
+            lock (abcs) abcs.Remove(keys[i]);
+            lock (mains) mains.Remove(keys[i]);
+            Forget?.Invoke(keys[i]);
+            total -= held[i];
+        }
+    }
 
     /// <summary>
     /// A source over movies already parsed elsewhere (a cache shared by every load: the parse is pure and nothing changes a
@@ -61,6 +176,7 @@ public sealed class MovieSource
     public SwfMovie Movie(string key)
     {
         key = Path.GetFileNameWithoutExtension(key);
+        Touch(key);
         return Cached(movies, key, () => parse(key));
     }
 
@@ -85,6 +201,7 @@ public sealed class MovieSource
     {
         if (libSource != null) return libSource.Layout(key);
         key = Path.GetFileNameWithoutExtension(key);
+        Pin(key);
         var k0 = key;
         return Cached(layouts, key, () => Movie(k0) == null ? null
             : Layouts != null ? Layouts(k0, false, () => LayoutJson.Build(Full(k0), k0, Full), () => LayoutJson.Build(Full(k0), k0, null))
@@ -176,8 +293,11 @@ public sealed class MovieSource
             var ck = Path.GetFileNameWithoutExtension(url.Replace('\\', '/'));
             if (Movie(ck) is not { } cm) { rt.NoteMissing("movie " + ck); return; }
             if (seen.Add(ck)) { Imports(Direct(cm)); foreach (var (n, abc) in Abc(ck)) rt.Load(abc, ck + ":" + n); }
+            Opened(ck, player);
             player.LoadMovie(l, ck, MainLayout(ck));
         };
+        Opened(key, player);
+        Trim(key);
         return (rt, player);
     }
 }

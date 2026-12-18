@@ -28,13 +28,17 @@ public sealed class LayoutSymbols : IEnumerable<KeyValuePair<string, JsonObject>
     readonly int[] starts;
     readonly Dictionary<string, int> index;
     readonly JsonObject[] decoded;
+    // where the last symbol's bytes end (each symbol's bytes run to the next one's start); and whether a symbol decoded
+    // here counts in the reader's DecodedBytes (a copy's do not: they are the copy's, not the read layout's)
+    readonly int end;
+    readonly bool counts;
     Name[] named;
 
     LayoutSymbols(JsonObject o) => obj = o;
 
-    internal LayoutSymbols(LayoutCodec.Reader r, string[] keys, int[] starts, Name[] named)
+    internal LayoutSymbols(LayoutCodec.Reader r, string[] keys, int[] starts, int end, Name[] named, bool counts = true)
     {
-        reader = r; this.keys = keys; this.starts = starts; this.named = named;
+        reader = r; this.keys = keys; this.starts = starts; this.end = end; this.named = named; this.counts = counts;
         index = new Dictionary<string, int>(keys.Length, StringComparer.Ordinal);
         for (int i = 0; i < keys.Length; i++) index.TryAdd(keys[i], i);
         decoded = new JsonObject[keys.Length];
@@ -53,6 +57,8 @@ public sealed class LayoutSymbols : IEnumerable<KeyValuePair<string, JsonObject>
     /// <summary>True over a stored layout (symbols decoded on demand).</summary>
     public bool Stored => reader != null;
 
+    internal LayoutCodec.Reader Reader => reader;
+
     public int Count => obj?.Count ?? keys.Length;
 
     public JsonObject Get(int id) => Get(id.ToString());
@@ -68,7 +74,10 @@ public sealed class LayoutSymbols : IEnumerable<KeyValuePair<string, JsonObject>
         var d = Volatile.Read(ref decoded[i]);
         if (d != null) return d;
         var fresh = reader.Symbol(starts[i]);
-        return Interlocked.CompareExchange(ref decoded[i], fresh, null) ?? fresh;
+        var won = Interlocked.CompareExchange(ref decoded[i], fresh, null);
+        if (won != null) return won;
+        if (counts) Interlocked.Add(ref reader.DecodedBytes, (i + 1 < starts.Length ? starts[i + 1] : end) - starts[i]);
+        return fresh;
     }
 
     /// <summary>The symbols with a class or an export name, in id order.</summary>
@@ -96,7 +105,7 @@ public sealed class LayoutSymbols : IEnumerable<KeyValuePair<string, JsonObject>
 
     /// <summary>A copy that shares nothing a caller can change: a built object is deep-cloned; a stored set decodes its
     /// symbols again (a fresh decode is the copy).</summary>
-    public LayoutSymbols Clone() => obj != null ? new LayoutSymbols((JsonObject)obj.DeepClone()) : new LayoutSymbols(reader, keys, starts, named);
+    public LayoutSymbols Clone() => obj != null ? new LayoutSymbols((JsonObject)obj.DeepClone()) : new LayoutSymbols(reader, keys, starts, end, named, counts: false);
 
     public IEnumerator<KeyValuePair<string, JsonObject>> GetEnumerator()
     {
@@ -323,7 +332,31 @@ public static class LayoutCodec
         int p = r.BodyStart;
         var top = r.TopObject(ref p, withLibrary);
         if (p != bytes.Length) throw new InvalidDataException("layout: trailing bytes");
+        r.DecodedBytes = p - r.BodyStart - r.Skipped;
         return top;
+    }
+
+    /// <summary>
+    /// About the bytes a read layout (<see cref="Read"/>) holds: its file (the reader keeps it, the symbols not yet asked
+    /// for decode from it) and the nodes decoded from it so far, ~16 bytes of nodes per byte of file decoded (the 493 KMS
+    /// movies' layouts read and every symbol decoded: 8.9-23.7, median 16.2). Null for a built layout (not read from a file).
+    /// </summary>
+    public static long? Held(JsonObject layout)
+    {
+        if (StoredReader(layout) is not { } r) return null;
+        return r.Length + NodeBytesPerByte * Interlocked.Read(ref r.DecodedBytes);
+    }
+
+    /// <summary>Bytes of nodes per byte of layout file decoded (see <see cref="Held"/>).</summary>
+    public const int NodeBytesPerByte = 16;
+
+    static Reader StoredReader(JsonObject layout)
+    {
+        if (LayoutSymbols.Of(layout?["symbols"]) is { Stored: true } s) return s.Reader;
+        if (layout?["library"] is JsonObject lib)
+            foreach (var (_, e) in lib)
+                if (e is JsonObject eo && LayoutSymbols.Of(eo["symbols"]) is { Stored: true } es) return es.Reader;
+        return null;
     }
 
     internal sealed class Reader
@@ -332,6 +365,11 @@ public static class LayoutCodec
         readonly int[] strStart, strLen;
         readonly string[] strs;
         public readonly int BodyStart;
+        public int Length => b.Length;
+        // bytes of the body decoded into nodes so far: what the read decoded at once, then each symbol as it is first asked
+        // for; and the bytes the read went past without decoding them (the symbols' own bytes, a library left out)
+        public long DecodedBytes;
+        public long Skipped;
 
         public Reader(byte[] bytes)
         {
@@ -411,6 +449,7 @@ public static class LayoutCodec
                     int end = p + len;
                     if (end > b.Length) throw new InvalidDataException("layout: short library");
                     if (withLibrary) { o.Add(k, Node(ref p)); if (p != end) throw new InvalidDataException("layout: bad library length"); }
+                    else Skipped += len;
                     p = end;
                     continue;
                 }
@@ -476,7 +515,9 @@ public static class LayoutCodec
                 starts[i] = p;
                 p += lens[i];
                 if (p > b.Length) throw new InvalidDataException("layout: short symbols");
+                Skipped += lens[i];
             }
+            int end = p;
             int m = Count(ref p);
             var named = new LayoutSymbols.Name[m];
             for (int i = 0; i < m; i++)
@@ -486,7 +527,7 @@ public static class LayoutCodec
                 uint c = VarU(ref p), x = VarU(ref p);
                 named[i] = new LayoutSymbols.Name(int.Parse(keys[e]), c == 0 ? null : Str(c - 1), x == 0 ? null : Str(x - 1));
             }
-            return new LayoutSymbols(this, keys, starts, named);
+            return new LayoutSymbols(this, keys, starts, end, named);
         }
     }
 

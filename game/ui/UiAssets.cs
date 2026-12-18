@@ -363,11 +363,28 @@ public sealed class UiAssets
     // The movie source every dialog opens from: the parsed movies above, with their ABC blocks and layouts built once per
     // pack set (GFx keeps a loaded movie's definition; each open still makes its own runtime, player and display list).
     // Opened on the main thread only.
+    // The dialogs' own movies, ABC and layouts are kept up to MovieBudget, the least recently opened let go past it (here
+    // and in the caches above that keep them for it); the libraries every dialog imports are kept as long as the pack set.
     static readonly PackCache<Ms2.Avm2.Flash.MovieSource> sources = new();
+
+    /// <summary>The bytes the dialogs' own movies may hold in <see cref="Movies"/> (Ms2.Avm2.Flash.MovieSource.Budget). A long
+    /// session opens most of the 493 movies once (~275 MB of movies and ABC unbounded, before their layouts); a dialog let
+    /// go reads its movie (light parse), ABC and layout file again on its next open.</summary>
+    public const long MovieBudget = 64L << 20;
 
     public Ms2.Avm2.Flash.MovieSource Movies => sources.GetValue(Packs, p => { var ui = new UiAssets(p); var s = Ms2.Avm2.Flash.MovieSource.FromParsed(ui.Dependency, ui.FullMovie);
         s.Layouts = (k, withLibrary, full, plain) => LayoutCache.Get(p, k, withLibrary, full, plain);
+        s.Budget = MovieBudget;
+        s.Forget = k => { ForgetDependency(p, k); LayoutCache.Forget(p, k); };
         return s; });
+
+    // a dialog movie the source let go: its light parse goes too (the cache is by the name as asked, so every case of it)
+    static void ForgetDependency(PackSet packs, string key)
+    {
+        var cache = dependencies.GetOrCreateValue(packs);
+        foreach (var k in cache.Keys)
+            if (string.Equals(k, key, StringComparison.OrdinalIgnoreCase)) cache.TryRemove(k, out _);
+    }
 
     /// <summary>
     /// Parses the shared dependency movies (<paramref name="keys"/>) on a worker thread while the field loads, then reads on
