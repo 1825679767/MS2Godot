@@ -106,4 +106,26 @@ public class DisplayRareStateTests
         Assert.That(((AsFrameLabel)a.Items[0]).name, Is.EqualTo("idle"), "a label read before keeps its values");
         Assert.That(typeof(AsFrameLabel).GetProperty("name")!.CanWrite || typeof(AsFrameLabel).GetProperty("frame")!.CanWrite, Is.False);
     }
+    [Test]
+    public void ClipsOfOneTimelineShareItsFrameLabelsAndAReadMakesOnlyTheArray()
+    {
+        var rt = Started();
+        var tl = new Timeline { Frames = 9, Labels = { (0, "idle"), (4, "over"), (8, "out") } };
+        AsMovieClip Clip() { var mc = (AsMovieClip)rt.GetClass("flash.display.MovieClip").Construct(); mc.TL = tl; return mc; }
+        var first = Clip().currentLabels;
+        var second = Clip();
+        _ = second.currentLabels;
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        var b = second.currentLabels;
+        long one = GC.GetAllocatedBytesForCurrentThread() - before;
+        var third = Clip();
+        before = GC.GetAllocatedBytesForCurrentThread();
+        var c = third.currentLabels;
+        long fresh = GC.GetAllocatedBytesForCurrentThread() - before;
+        TestContext.Out.WriteLine($"read of a clip that read before: {one} B, first read of another clip of the timeline: {fresh} B");
+        Assert.That(c, Is.Not.SameAs(b));
+        Assert.That(c.Items.Zip(first.Items).All(p => ReferenceEquals(p.First, p.Second)) && c.Items.Count == 3, Is.True, "the timeline's FrameLabels");
+        Assert.That(c.Items.Select(o => (((AsFrameLabel)o).name, ((AsFrameLabel)o).frame)), Is.EqualTo(new[] { ("idle", 1), ("over", 5), ("out", 9) }));
+        Assert.That(fresh, Is.LessThanOrEqualTo(one), "a new clip of a read timeline makes no FrameLabels of its own");
+    }
 }

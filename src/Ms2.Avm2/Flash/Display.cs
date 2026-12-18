@@ -735,12 +735,9 @@ public class AsMovieClip : AsSprite
     [As] public int framesLoaded => totalFrames;
     [As] public string currentLabel { get { string l = null; if (TL != null) foreach (var (f, n) in TL.Labels) if (f <= Frame) l = n; return l; } }
     [As] public string currentFrameLabel { get { if (TL != null) foreach (var (f, n) in TL.Labels) if (f == Frame) return n; return null; } }
-    // the FrameLabel objects of the timeline's labels, made on the first read and given out again by every later one (a
-    // FrameLabel is read-only, so a shared one shows each reader the same label); made again when the timeline changes
-    AsFrameLabel[] labelObjects;
-    Timeline labelObjectsOf;
-    /// <summary>A new array per read (AS code may change it), filled without an iterator or regrowth; its FrameLabels are
-    /// this clip's own, made once (CLIK reads the labels at every state change of a button).</summary>
+    /// <summary>A new array per read (AS code may change it), filled without an iterator or regrowth. Its FrameLabels are
+    /// the timeline's own, made once per movie (<see cref="Player.FrameLabels"/>): CLIK reads the labels at every state
+    /// change of a button and when each component is made.</summary>
     [As] public AsArray currentLabels
     {
         get
@@ -748,14 +745,15 @@ public class AsMovieClip : AsSprite
             var a = new AsArray(RT);
             if (TL?.Labels is { Count: > 0 } ls)
             {
-                if (!ReferenceEquals(labelObjectsOf, TL) || labelObjects.Length != ls.Count)
+                var p = RT.Player;
+                if (p == null || !p.FrameLabels.TryGetValue(TL, out var labels) || labels.Length != ls.Count)
                 {
-                    var made = new AsFrameLabel[ls.Count];
-                    for (int i = 0; i < made.Length; i++) made[i] = AsFrameLabel.New(RT, ls[i].Name, ls[i].Frame + 1);
-                    (labelObjects, labelObjectsOf) = (made, TL);
+                    labels = new AsFrameLabel[ls.Count];
+                    for (int i = 0; i < labels.Length; i++) labels[i] = AsFrameLabel.New(RT, ls[i].Name, ls[i].Frame + 1);
+                    if (p != null) p.FrameLabels[TL] = labels;
                 }
-                a.Items.Capacity = labelObjects.Length;
-                foreach (var l in labelObjects) a.Items.Add(l);
+                a.Items.Capacity = labels.Length;
+                foreach (var l in labels) a.Items.Add(l);
             }
             return a;
         }
@@ -1462,7 +1460,7 @@ public class AsFrameLabel : AsEventDispatcher
 {
     string labelName;
     int labelFrame;
-    /// <summary>Read-only, as in Flash (FrameLabel has no setters): a clip gives the same FrameLabels to every read of its labels.</summary>
+    /// <summary>Read-only, as in Flash (FrameLabel has no setters): every clip of a timeline gives the same FrameLabels to every read of its labels.</summary>
     [As] public string name => labelName;
     [As] public int frame => labelFrame;
     [AsCtor] void Ctor(object[] a) { labelName = a.Length > 0 ? Rt.ToString(a[0]) : null; labelFrame = a.Length > 1 ? Rt.ToInt32(a[1]) : 0; }

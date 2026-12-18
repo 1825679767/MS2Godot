@@ -67,6 +67,10 @@ namespace Ms2.Avm2.Flash
         /// <see cref="Start"/> turns it on for an in-game player.
         /// </summary>
         public bool NoInvisibleAdvance;
+        /// <summary>The FrameLabel objects of each labelled timeline whose labels were read (MovieClip.currentLabels), made at
+        /// the first read and given to every clip of that timeline. A FrameLabel is read-only and dispatches nothing here, so
+        /// a shared one shows each reader the same label. One entry per labelled symbol read, bounded by the movie's symbols.</summary>
+        internal readonly Dictionary<Timeline, AsFrameLabel[]> FrameLabels = new();
         public double StageW, StageH, FrameRate = 30;
         public double MouseX, MouseY;
         /// <summary>
