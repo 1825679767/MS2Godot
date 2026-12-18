@@ -241,6 +241,17 @@ public partial class FieldFishingModelCheck : Node3D
         fishingState.ApplyGuide(new GuideObjectMessage.Remove(1, 99), 99, out _);
         visuals.Sync(this, fishingState, 99, own, null, builder, 1300, out _, out _, out _);
         if (visuals.CursorVisible) fails.Add("fishing cursor stayed visible after guide removal");
+        // a guide that already has its model keeps it: a later Sync (past the retry gap) must not load another copy
+        fishingState.ApplyGuide(new GuideObjectMessage.Create(GuideObjectMessage.TypeFishing, 3, 99,
+            new System.Numerics.Vector3(310f, 10f, 155f), System.Numerics.Vector3.Zero, 0, null), 99, out _);
+        for (long t = 2000; t <= 4000; t += 600)
+        {
+            visuals.Sync(this, fishingState, 99, own, null, builder, t, out _, out _, out _);
+            await Frames(1);
+        }
+        var kept = GetNodeOrNull<Node3D>("FishingGuide_3");
+        int models = kept?.FindChildren("*", "AnimationPlayer", true, false).Count ?? 0;
+        if (models != 1) fails.Add($"float: a guide holds {models} float models after repeated syncs, not 1");
         visuals.Clear();
 
         GD.Print($"field fishing model: rods={checkedRods}, endPoints={endPointsFound}, forwardOk={forwardOk}, chairs={chairsOk}/{checkedRods}, chairFx={chairEffectsSpawned}/{chairEffectsWithRow}, cursor=ok, wornRh={wornRh}->{afterRh}");

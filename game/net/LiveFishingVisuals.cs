@@ -321,7 +321,7 @@ public sealed class LiveFishingVisuals
     /// most <see cref="MaxTries"/> times, then keeps none.</summary>
     void EnsureFloat(Visual vis, ModelBuilder builder, long nowMs)
     {
-        if (vis.FloatTries >= MaxTries || nowMs < vis.FloatRetryAt) return;
+        if (vis.FloatModel != null || vis.FloatTries >= MaxTries || nowMs < vis.FloatRetryAt) return;
         vis.FloatTries++;
         vis.FloatRetryAt = nowMs + RetryMs;
         var model = LoadFloat(vis.OwnerUid, builder);
