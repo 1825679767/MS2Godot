@@ -631,6 +631,10 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     }
     readonly HashSet<object> registered = new(ReferenceEqualityComparer.Instance);
 
+    /// <summary>vfunc_26 (UISwfEntity::Unload, uiswfentity.cpp:241): the components registered once each are the movie's and go
+    /// with it.</summary>
+    protected internal override void OnUnload() => registered.Clear();
+
     /// <summary>ASTooltipManager::RegisterMouseEvent (astooltipmanager.cpp:26): TooltipManager.registerMouseEvent(obj).</summary>
     void RegisterMouseEvent(object c)
     {

@@ -524,6 +524,10 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// <summary>Each bag slot's own AS object, the data its binding was made with (ASSlot's m_value18); null = not bound.</summary>
     object[] slotObjects = Array.Empty<object>();
 
+    /// <summary>vfunc_26 (UISwfEntity::Unload, uiswfentity.cpp:241): the slots' AS objects are the movie's and go with it (the next
+    /// load binds the new movie's slots again).</summary>
+    protected internal override void OnUnload() => slotObjects = Array.Empty<object>();
+
     /// <summary>InvenSlot's bind (invenslot.cpp:1334): the slot keeps its AS object, which the cooldown events call.</summary>
     public override void OnBindData(string name, object data)
     {
