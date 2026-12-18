@@ -170,8 +170,11 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
         public string Name; public int Kind;
         public int Id; public long Hp;
         public bool Visible;
-        public object Clip, Gauge, HpField, NameField, TypeField;
-        public double HpBaseX, HpBaseW, HpCurW;
+        public object Clip, Gauge, HpField, NameField, TypeField, TagField;
+        public double HpBaseX, HpBaseW, HpCurW, TypeBaseW, TypeCurW;
+        /// <summary>The numbers the last HP text was made from (<see cref="Values"/>), so <see cref="FitHpField"/> can make
+        /// a shorter text of the same value when the full one does not fit beside the name.</summary>
+        public long TextCur, TextMax; public bool TextPercent;
         public readonly Dictionary<int, Skills.AdditionalBuff> Pending = new();
         public readonly Dictionary<int, Strip> Buffs = new();
     }
@@ -259,11 +262,13 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
     /// client emits raw digits via <c>StringFormat(L"{0}", *cur)</c> at uiupperhpbar.cpp:67,79,84); for the
     /// accumulated-damage slot a tag-5 npc shows the damage past one bar (or what is left of the first) and its stage.
     /// </summary>
-    (int Stage, long Cur, long Max, string HpText, string Shield) Values(Actor a, bool accum)
+    (int Stage, long Cur, long Max, string HpText, string Shield) Values(Entity e, Actor a)
     {
+        bool accum = e.Kind == 0;
         // the same values as CurOf; the texts are made only here, when the bar is set or its HP changed
         // *max = FUN_141670a60(4) (uiupperhpbar.cpp:61): the HP before its last change, what setHP gets as "prev"
         long max = a.PrevHp, cur = a.Dead ? 0 : a.Hp;
+        e.TextCur = cur; e.TextMax = a.MaxHp; e.TextPercent = true;
         string hp = FormatHp(cur, a.MaxHp, showPercent: true), shield = "";
         int stage = 0;
         if (accum && a.IsNpc && a.Tag5)
@@ -275,12 +280,14 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
                 long over = total - unit;
                 cur = unit == 0 ? 0 : over % unit;
                 hp = FormatHp(over, unit, showPercent: false);
+                e.TextCur = over; e.TextMax = unit; e.TextPercent = false;
                 shield = Format("s_upper_hp_bar_accum_damage", AccumTag(a.NpcId));
             }
             else
             {
                 cur = unit - total;
                 hp = FormatHp(cur, unit, showPercent: true);
+                e.TextCur = cur; e.TextMax = unit;
                 shield = Format("s_upper_hp_bar_accum_damage_shield", AccumTag(a.NpcId));
             }
             max = cur;
@@ -302,41 +309,109 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
         {
             if (e.Clip == null || e.Id == 0 || !e.Visible) continue;
             if (FindActor(e.Id) is not { } a) continue;
-            var (stage, cur, _, hp, shield) = Values(a, e.Kind == 0);
+            var (stage, cur, _, hp, shield) = Values(e, a);
             Host.Invoke(e.Clip, "update", (double)cur, hp, stage, shield);
             FitHpField(e);
             e.Hp = cur;
         }
     }
 
-    /// <summary>Widens a right-aligned <c>m_hp</c> text field to the left (keeping its right edge fixed) whenever a
-    /// formatted HP string such as 13-digit <c>Commas + %</c> exceeds the movie's default box width, capped cleanly
-    /// clear of live <c>m_name</c>/<c>m_type</c> text so HP digits never paint over the target name or race label, and
-    /// restores the movie's original bounds when it fits. Runs only when HP text is written (0 cost when idle).</summary>
+    /// <summary>The space kept between the drawn end of the name / race / tag text and the drawn start of the HP text.</summary>
+    const double HpTextGap = 6;
+
+    /// <summary>The drawn HP width the race text is cut to leave when it would reach the HP box itself.</summary>
+    const double MinHpRoom = 48;
+
+    /// <summary>
+    /// Keeps the right-aligned <c>m_hp</c> text clear of the name, race and tag texts on its left. The movie places them
+    /// itself (UpperHPBarEntity.setNameAndType: <c>m_type.x = m_name.x + m_name.textWidth + 5</c>, the shrunk width of a
+    /// long name; setTagName puts
+    /// <c>m_name</c> after <c>m_tag</c>; <c>m_hp</c> and <c>m_name</c> are TEXTAUTOSZ_SHRINK in configUI) and never moves
+    /// <c>m_hp</c>, so a long name and race plus the wider text of <see cref="HpFormat"/> painted the HP over them.
+    /// Least deviation first: <see cref="BossHpFormat.Raw"/> keeps the movie's box exactly (retail) and only narrows it when
+    /// the digits would reach the name, so the movie's own shrink draws them smaller; the percent formats keep their full
+    /// text when it fits (the box widens to the left into free space for long values), else drop the "(P%)", then
+    /// (Commas + %) use the compact number, and only then narrow the box the same way. The right edge never moves. A race
+    /// text that reaches the HP box itself is cut to leave <see cref="MinHpRoom"/> (one GMS2 elite of the whole list). Runs
+    /// only when the HP text is written; a shorter text is made only when the full one does not fit.
+    /// </summary>
     void FitHpField(Entity e)
     {
         if (e.HpField == null || e.HpBaseW <= 0) return;
-        double tw = Ms2.Avm2.Rt.ToNumber(Host.Get(e.HpField, "textWidth"));
         double maxW = e.Kind switch
         {
-            0 => Math.Max(e.HpBaseW, 520),   // m_accumDamage (base 400 at x=344)
-            1 => Math.Max(e.HpBaseW, 460),   // m_boss (base 305.4 at x=412.6, right edge 718)
-            2 => Math.Max(e.HpBaseW, 280),   // m_elite (base 173 at x=318.25)
-            _ => Math.Max(e.HpBaseW, 240),   // m_normal (base 180 at x=166.25)
+            0 => Math.Max(e.HpBaseW, 520),   // m_accumDamage (base 400 at x=342)
+            1 => Math.Max(e.HpBaseW, 460),   // m_boss (base 305.4 at x=410.6, right edge 716)
+            2 => Math.Max(e.HpBaseW, 280),   // m_elite (base 173 at x=316.25)
+            _ => Math.Max(e.HpBaseW, 240),   // m_normal (base 180 at x=164.25)
         };
         double rightEdge = e.HpBaseX + e.HpBaseW;
-        double nameRight = 0;
-        if (e.NameField != null && !string.IsNullOrEmpty(Ms2.Avm2.Rt.ToString(Host.Get(e.NameField, "text"))))
-            nameRight = Math.Max(nameRight, Ms2.Avm2.Rt.ToNumber(Host.Get(e.NameField, "x")) + Ms2.Avm2.Rt.ToNumber(Host.Get(e.NameField, "textWidth")));
-        if (e.TypeField != null && !string.IsNullOrEmpty(Ms2.Avm2.Rt.ToString(Host.Get(e.TypeField, "text"))))
-            nameRight = Math.Max(nameRight, Ms2.Avm2.Rt.ToNumber(Host.Get(e.TypeField, "x")) + Ms2.Avm2.Rt.ToNumber(Host.Get(e.TypeField, "textWidth")));
-        double availW = nameRight > 0 ? Math.Max(e.HpBaseW, rightEdge - nameRight - 8) : maxW;
-        double cappedMax = Math.Min(maxW, availW);
-        double want = tw > e.HpBaseW - 6 ? Math.Min(cappedMax, Math.Ceiling(tw) + 12) : e.HpBaseW;
+        double leftEnd = LeftTextEnd(e);
+        // last resort, when the race text itself reaches the HP box (a name filling its box on a bar whose name starts far
+        // right): cut the race field so MinHpRoom is left; the field's own width again otherwise
+        if (e.TypeField != null && e.TypeBaseW > 0)
+        {
+            double typeX = Ms2.Avm2.Rt.ToNumber(Host.Get(e.TypeField, "x"));
+            double typeW = e.TypeBaseW, limit = rightEdge - 2 - HpTextGap - MinHpRoom;
+            if (e.TypeCurW != e.TypeBaseW) { Host.Set(e.TypeField, "width", e.TypeBaseW); leftEnd = LeftTextEnd(e); }
+            if (leftEnd > limit && DrawnTextEnd(e.TypeField) > limit) typeW = Math.Max(4, limit - typeX + 2);
+            if (typeW != e.TypeBaseW) { Host.Set(e.TypeField, "width", typeW); leftEnd = LeftTextEnd(e); }
+            e.TypeCurW = typeW;
+        }
+        // the widest drawn HP text whose start stays HpTextGap clear of leftEnd, right aligned at the right edge less the
+        // 2 px gutter
+        double room = maxW - 4;
+        if (leftEnd > 0) room = Math.Min(room, rightEdge - 2 - HpTextGap - leftEnd);
+        double tw = LaidOutWidth(e.HpField);
+        double want;
+        if (HpFormat == BossHpFormat.Raw)
+            want = Math.Min(tw, e.HpBaseW - 4) <= room ? e.HpBaseW : Math.Max(room + 4, 8);
+        else
+        {
+            if (tw > room && e.TextPercent)
+            {
+                Host.Set(e.HpField, "text", FormatHp(e.TextCur, e.TextMax, showPercent: false));
+                tw = LaidOutWidth(e.HpField);
+            }
+            if (tw > room && HpFormat == BossHpFormat.CommasPercent)
+            {
+                Host.Set(e.HpField, "text", CombatNumberOptions.FormatCompactHp(e.TextCur,
+                    NumberText.ThousandsSeparator(NumberLanguage), NumberText.DecimalSeparator(NumberLanguage)));
+                tw = LaidOutWidth(e.HpField);
+            }
+            if (tw <= room) want = tw > e.HpBaseW - 6 ? Math.Min(maxW, Math.Ceiling(tw) + 12) : e.HpBaseW;
+            else want = Math.Max(room + 4, 8);
+        }
         if (want == e.HpCurW) return;
         e.HpCurW = want;
         Host.Set(e.HpField, "width", want);
         Host.Set(e.HpField, "x", rightEdge - want);
+    }
+
+    double TextWidthOf(object field) => Ms2.Avm2.Rt.ToNumber(Host.Get(field, "textWidth"));
+
+    /// <summary>The text's width before the shrink auto size: the AS textWidth of a TEXTAUTOSZ_SHRINK field is the drawn
+    /// (shrunk) width, never more than its view, which cannot tell whether the text fits.</summary>
+    double LaidOutWidth(object field) => field is Ms2.Avm2.Flash.AsTextField t ? t.TextW() : TextWidthOf(field);
+
+    /// <summary>The drawn right end of the texts left of <c>m_hp</c>: <c>m_name</c> and <c>m_type</c> from their 2 px
+    /// gutter (a TEXTAUTOSZ_SHRINK name is drawn no wider than its view, a longer race is cut at its field), and a shown
+    /// <c>m_tag</c> label's box; 0 when none is shown.</summary>
+    double LeftTextEnd(Entity e)
+    {
+        double r = 0;
+        if (e.NameField != null) r = Math.Max(r, DrawnTextEnd(e.NameField));
+        if (e.TypeField != null) r = Math.Max(r, DrawnTextEnd(e.TypeField));
+        if (e.TagField != null && Host.Get(e.TagField, "visible") is true)
+            r = Math.Max(r, Ms2.Avm2.Rt.ToNumber(Host.Get(e.TagField, "x")) + Ms2.Avm2.Rt.ToNumber(Host.Get(e.TagField, "width")));
+        return r;
+    }
+
+    double DrawnTextEnd(object field)
+    {
+        if (string.IsNullOrEmpty(Ms2.Avm2.Rt.ToString(Host.Get(field, "text")))) return 0;
+        double x = Ms2.Avm2.Rt.ToNumber(Host.Get(field, "x")), w = Ms2.Avm2.Rt.ToNumber(Host.Get(field, "width"));
+        return x + 2 + Math.Min(TextWidthOf(field), Math.Max(0, w - 4));
     }
 
     /// <summary>GetHpBarValues' current value alone (no text), what UpdateHp compares with the slot's m_hp.</summary>
@@ -390,16 +465,18 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
                 e.HpField = e.Gauge != null ? Host.Get(e.Gauge, "m_hp") : null;
                 e.NameField = e.Gauge != null ? Host.Get(e.Gauge, "m_name") : null;
                 e.TypeField = e.Gauge != null ? Host.Get(e.Gauge, "m_type") : null;
+                e.TagField = e.Gauge != null ? Host.Get(e.Gauge, "m_tag") : null;
                 if (e.HpField != null)
                 {
                     e.HpBaseX = Ms2.Avm2.Rt.ToNumber(Host.Get(e.HpField, "x"));
                     e.HpBaseW = e.HpCurW = Ms2.Avm2.Rt.ToNumber(Host.Get(e.HpField, "width"));
                 }
+                if (e.TypeField != null) e.TypeBaseW = e.TypeCurW = Ms2.Avm2.Rt.ToNumber(Host.Get(e.TypeField, "width"));
                 foreach (var b in e.Pending.Values.ToList()) AddBuff(e, b);
                 e.Pending.Clear();
             }
         }
-        var (stage, cur, max, hp, shield) = Values(a, e.Kind == 0);
+        var (stage, cur, max, hp, shield) = Values(e, a);
         bool timer = !(a.IsNpc && a.Tag4);
         var args = Host.Obj(("id", IdText(a.ObjectId)), ("prev", (double)max), ("cur", (double)cur), ("max", (double)a.MaxHp),
             ("strName", a.Name), ("strType", TypeText(a)), ("level", a.Level), ("timer", timer), ("isShowTag", a.IsNpc),
@@ -518,7 +595,7 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
                 if (a.IsNpc && now > 0 && a.DelayHide) SetDelayHide(e.Clip);
                 continue;
             }
-            var (stage, cur, _, hp, shield) = Values(a, e.Kind == 0);
+            var (stage, cur, _, hp, shield) = Values(e, a);
             Host.Invoke(e.Clip, "update", (double)cur, hp, stage, shield);
             FitHpField(e);
             e.Hp = cur;
