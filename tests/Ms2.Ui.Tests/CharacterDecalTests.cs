@@ -59,6 +59,7 @@ public class CharacterDecalTests
     [DataCase("MS2_GMS2_DATA")]
     public void EveryMakeupModelHasADecalFileInTheTexturesArchive(string variable)
     {
+        if (variable == "MS2_DATA") DataSets.IgnoreWhenKmsSlotHoldsGms2Data("the KMS case wants every makeup decal in the archive, the GMS2 case lists the ones GMS2 lacks");
         var packs = TestData.Packs(DataSets.Dir());
         bool gms2 = variable == "MS2_GMS2_DATA";
         int models = 0, placed = 0;

@@ -355,18 +355,7 @@ public partial class GameFlow : Node
             loginDraws = null;
             int at = 0;
             Func<int, int> pick = shotDir != null ? _ => 0 : n => (int)((drawn != null && at < drawn.Count ? drawn[at++] : GD.Randi()) % (uint)n);
-            if (loginBgBgm != null)
-            {
-                loginBgBgm.SelectCurrent(LoginMonth(), pick);
-                SelectedLoginBgDay = loginBgBgm.GetBgDay();
-            }
-            if (string.IsNullOrEmpty(SelectedLoginBgDay))
-            {
-                // No table value (GMS2 data has no loginbgbgm.xml): the login field's own xblock names the backdrop.
-                var xblock = Ms2.Formats.World.FieldData.XBlockOf(packs, 1);
-                if (xblock != null && packs.Exists(Ms2.Formats.World.MapXBlock.Archive, Ms2.Formats.World.MapXBlock.Entry(xblock)))
-                    SelectedLoginBgDay = Ms2.Formats.World.MapXBlock.BgDay(Ms2.Formats.World.MapXBlock.Load(packs, xblock), pick);
-            }
+            SelectLoginBackdrop(packs, loginBgBgm, pick);
             if (loginAudio == null || !IsInstanceValid(loginAudio))
             {
                 loginAudio = new FieldAudio { Name = "LoginAudio" };
@@ -381,6 +370,27 @@ public partial class GameFlow : Node
             loginAudio.PlayLoginBgm(loginBgBgm, FieldAudio.FieldBgmById(packs, 1), pick);
         }
         catch (Exception ex) { GD.PushWarning("flow login bgm: " + ex.Message); }
+    }
+
+    /// <summary>
+    /// The login screen's backdrop movie for the month: the LoginBgBgmTable row's, else (GMS2 data has no loginbgbgm.xml) the
+    /// login field's own xblock's. Sets <see cref="SelectedLoginBgDay"/>; a scene that is started without the flow
+    /// (a check scene) calls it first, or a GMS2 start has no backdrop and the scene never opens its dialogs.
+    /// </summary>
+    public static void SelectLoginBackdrop(PackSet packs, LoginBgBgmTable table, Func<int, int> pick)
+    {
+        if (table != null)
+        {
+            table.SelectCurrent(LoginMonth(), pick);
+            SelectedLoginBgDay = table.GetBgDay();
+        }
+        if (string.IsNullOrEmpty(SelectedLoginBgDay))
+        {
+            // No table value (GMS2 data has no loginbgbgm.xml): the login field's own xblock names the backdrop.
+            var xblock = Ms2.Formats.World.FieldData.XBlockOf(packs, 1);
+            if (xblock != null && packs.Exists(Ms2.Formats.World.MapXBlock.Archive, Ms2.Formats.World.MapXBlock.Entry(xblock)))
+                SelectedLoginBgDay = Ms2.Formats.World.MapXBlock.BgDay(Ms2.Formats.World.MapXBlock.Load(packs, xblock), pick);
+        }
     }
 
     void LoadLoginBgBgm(PackSet packs)

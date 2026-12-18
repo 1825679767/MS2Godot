@@ -67,17 +67,32 @@ public static class DataSets
         return d;
     }
 
+    /// <summary>True in the "GMS2 env" some runs use: the KMS slot (MS2_DATA) names the same folder as the GMS2 slot (MS2_GMS2_DATA), so the
+    /// KMS build of a fixture reads GMS2 data. It compares the two paths only: when both variables name the KMS folder it is also true, and
+    /// the KMS asserts then skip with a GMS2 reason (a dev-only setup).</summary>
+    public static bool KmsSlotHoldsGms2Data
+    {
+        get
+        {
+            var kms = Environment.GetEnvironmentVariable(All[0].Var);
+            var gms2 = Environment.GetEnvironmentVariable(All[1].Var);
+            if (string.IsNullOrEmpty(kms) || string.IsNullOrEmpty(gms2)) return false;
+            static string Full(string d) => Path.GetFullPath(d).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            return string.Equals(Full(kms), Full(gms2), StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>True when the running data test reads KMS data: its set is the KMS one and the KMS slot does not hold the GMS2 data. The
+    /// condition for an assertion on KMS rows inside a test that runs on both sets.</summary>
+    public static bool HoldsKmsData => Name == All[0].Name && !KmsSlotHoldsGms2Data;
+
     /// <summary>For a test of what the KMS data holds: ignored when the KMS slot (MS2_DATA) names the same folder as the GMS2 slot
     /// (MS2_GMS2_DATA), the "GMS2 env" some runs use. Its expectations are KMS rows, tables or files that GMS2 data does not have, and the
     /// GMS2 build of the same fixture covers that data. A no-op in the GMS2 build and when the two slots differ.</summary>
     public static void IgnoreWhenKmsSlotHoldsGms2Data(string reason)
     {
         if (Name != All[0].Name) return;
-        var kms = Environment.GetEnvironmentVariable(All[0].Var);
-        var gms2 = Environment.GetEnvironmentVariable(All[1].Var);
-        if (string.IsNullOrEmpty(kms) || string.IsNullOrEmpty(gms2)) return;
-        static string Full(string d) => Path.GetFullPath(d).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        if (string.Equals(Full(kms), Full(gms2), StringComparison.Ordinal)) Assert.Ignore($"{reason} (MS2_DATA holds the GMS2 data)");
+        if (KmsSlotHoldsGms2Data) Assert.Ignore($"{reason} (MS2_DATA holds the GMS2 data)");
     }
 
     static readonly object readersLock = new();

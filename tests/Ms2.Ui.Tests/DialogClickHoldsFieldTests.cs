@@ -17,6 +17,8 @@ namespace Ms2.Ui.Tests;
 /// there: the sample is "over" and the click does not walk. A point where no dialog draws still walks.
 /// </summary>
 [DataFixture]
+// opens every dialog movie, so one at a time: next to the other whole-list fixtures a full run ran out of heap (OutOfMemoryException in the ABC read)
+[NonParallelizable]
 public class DialogClickHoldsFieldTests
 {
     static MovieSource src { get => srcBySet.Value; set => srcBySet.Value = value; }

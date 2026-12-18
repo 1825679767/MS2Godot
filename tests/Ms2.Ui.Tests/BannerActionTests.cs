@@ -246,7 +246,7 @@ public sealed class BannerActionTests
         var tables = new GameTables(packs, "en");
         Assert.That(tables.Common(BannerActionState.CaptionDefaultId), Is.Not.Null.And.Not.Empty);
         Assert.That(tables.Common(BannerActionState.CaptionRpsId), Is.Not.Null.And.Not.Empty);
-        if (DataSets.Name == "kms")
+        if (DataSets.HoldsKmsData)
             Assert.That(tables.Common(BannerActionState.CaptionCoupleDanceKey), Is.Not.Null.And.Not.Empty);
     }
 }

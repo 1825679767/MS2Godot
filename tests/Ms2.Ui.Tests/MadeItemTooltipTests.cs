@@ -54,6 +54,7 @@ public class MadeItemTooltipTests
     [GameData("kms")]
     public void CreateType3FeatherlightRunicBladeMatchesClientFormula()
     {
+        DataSets.IgnoreWhenKmsSlotHoldsGms2Data("the KMS item 15400068 (option level 30) and its constant option rows");
         var t = Tables();
         var model = new UiModel(t);
         var item = Item.Create(t.Items, 15400068, 4);
@@ -102,6 +103,7 @@ public class MadeItemTooltipTests
     [GameData("kms")]
     public void EveryPreviewedWeaponResolvesCreateType3ConstantAttack()
     {
+        DataSets.IgnoreWhenKmsSlotHoldsGms2Data("GMS2 createType 3 constant rows resolve 0 attack for some previewed weapons (item 13250290); KMS-only whole list");
         var t = Tables();
         var seen = new HashSet<int>();
         int checkedCount = 0;
@@ -132,6 +134,7 @@ public class MadeItemTooltipTests
     [GameData("kms")]
     public void EveryCreateType3ConstantItemResolvesWithoutNull()
     {
+        DataSets.IgnoreWhenKmsSlotHoldsGms2Data("GMS2 data has no table/itemoptionconstant.xml");
         var packs = TestData.Packs(DataSets.Dir());
         var root = GameStrings.Parse(packs.Read("Xml", "table/itemoptionconstant.xml")).Root;
         var ct3Codes = new HashSet<int>();
@@ -170,6 +173,7 @@ public class MadeItemTooltipTests
     [GameData("kms")]
     public void MadeItemTooltipIncludesRolledRandomOptions()
     {
+        DataSets.IgnoreWhenKmsSlotHoldsGms2Data("the KMS item 15400068's random option rows");
         var t = Tables();
         var model = new UiModel(t);
         var item = Item.Create(t.Items, 15400068, 4);
@@ -193,6 +197,7 @@ public class MadeItemTooltipTests
     [GameData("kms")]
     public void SeededRandomOptionRollMatchesClientUnkRandom()
     {
+        DataSets.IgnoreWhenKmsSlotHoldsGms2Data("the KMS item 15400068's random option rows");
         var t = Tables();
         var blade = t.Items.Get(15400068);
         Assert.That(blade, Is.Not.Null);

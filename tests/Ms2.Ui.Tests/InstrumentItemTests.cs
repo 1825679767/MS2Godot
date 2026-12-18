@@ -39,6 +39,7 @@ public class InstrumentItemTests
     public void The_gms2_function_parameter_names_the_kms_param1_category()
     {
         if (DataSets.Name != "gms2") Assert.Ignore("compares the two sets once, from the GMS2 build");
+        if (DataSets.KmsSlotHoldsGms2Data) Assert.Ignore("compares the GMS2 items with the KMS items, and MS2_DATA holds the GMS2 data");
         var kms = TestData.Packs(DataSets.DirOf("MS2_DATA"));
         var gms = TestData.Packs(DataSets.DirOf("MS2_GMS2_DATA"));
         var kt = GameTables.Shared(kms, "en");

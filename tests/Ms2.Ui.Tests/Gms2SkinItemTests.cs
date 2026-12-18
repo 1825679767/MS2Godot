@@ -14,6 +14,7 @@ public class Gms2SkinItemTests
     [Test, GameData("kms")]
     public void TheKmsFaceDecorationIsAnOutfit()
     {
+        DataSets.IgnoreWhenKmsSlotHoldsGms2Data("the KMS face decoration row has a skin type, GMS2's names it by its skin attribute");
         var d = FaceDecoration();
         Assert.That(d.SkinType, Is.Not.Zero);
         Assert.That(d.HasSkinType, Is.True);

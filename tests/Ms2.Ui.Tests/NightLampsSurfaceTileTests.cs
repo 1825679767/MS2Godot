@@ -39,6 +39,7 @@ public class NightLampsSurfaceTileTests
         "02000010_ad 02000022_bf 02000039_bf 02000044_bf 02000046_ad 02000086_bf 02000096_bf 02000162_bf 02000163_bf 02000267_bf 02000270_bf 02000377_bf 02020004_bf 02020009_bf 02020010_bf 02020017_bf 02020018_bf 02020035_bf 02020051_bf", 4923)]
     public void DayNightFieldsLeaveLavaAndFluidTilesOutOfTheRasterLamps(string variable, string tiles, string kept, string fields, int entities)
     {
+        if (variable == "MS2_DATA") DataSets.IgnoreWhenKmsSlotHoldsGms2Data("the KMS tile census (the GMS2 case holds its own)");
         using var packs = new PackSet(RcGap.Data(variable));
         var flats = new FlatLibrary(packs);
         var assets = AssetIndex.For(packs);

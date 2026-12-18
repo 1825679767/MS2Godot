@@ -152,6 +152,7 @@ public class ItemColorCycleTests
     [GameData("kms")]
     public void RealDataMultiColorModelsBuildAndCycle()
     {
+        DataSets.IgnoreWhenKmsSlotHoldsGms2Data("the KMS multi-colour item models (none in GMS2 data)");
         var packs = TestData.Packs(DataSets.Dir());
         var palettes = new ColorPaletteTable(packs);
         var items = new ItemDataTable(packs);

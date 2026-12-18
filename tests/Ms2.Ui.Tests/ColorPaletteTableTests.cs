@@ -81,6 +81,7 @@ public class ColorPaletteTableTests
     [Test, GameData("kms")]
     public void KmsKeepsItsOnePalettesFile()
     {
+        DataSets.IgnoreWhenKmsSlotHoldsGms2Data("the KMS palette file has no rows for palette 100000000, GMS2's has");
         var t = new ColorPaletteTable(TestData.Packs(DataSets.Dir()));
         Assert.That(t.Rows(1).Count, Is.EqualTo(20));
         Assert.That(t.Rows(10000).Count, Is.EqualTo(2));

@@ -71,6 +71,7 @@ public class NightLampsCensusTests
     [DataCase("MS2_GMS2_DATA", 89, "02000146 02000394 02000414 02000496 02000499 02020001 02020003 02020009 02020010 02020018 02020029 02020032 02020034 02020037 02020051")]
     public void DayNightFieldsLightFromEffectModelsOnTheRasterOnly(string variable, int entities, string fields)
     {
+        if (variable == "MS2_DATA") DataSets.IgnoreWhenKmsSlotHoldsGms2Data("the KMS field census (the GMS2 case holds its own)");
         using var packs = new PackSet(RcGap.Data(variable));
         var walk = new Walk(packs);
         var hit = new List<string>();

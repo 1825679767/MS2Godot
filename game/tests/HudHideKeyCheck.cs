@@ -221,6 +221,9 @@ public partial class HudHideKeyDriver : Node
         await Frames(5);
         if (!await Until(Settled, 3600)) Fail("move: the field did not load");
         await Frames(30);
+        // the loading screen's fade-in is a timeline of the movie, so it ends after a time, not a frame count: a headless run draws
+        // 30 frames in far less than the fade, and the field's keys stay off (FieldMoveCover) until the fade-in completes
+        if (!await Until(() => !Ms2.Ui.FieldMoveCover.Up, 3600)) Fail("move: the loading screen did not close");
         if (layers.HudHidden) Fail("move: the HUD is still hidden after the field move");
         if (layers.CurrentSubScene != SubSceneId.Field) Fail($"move: the sub scene is 0x{layers.CurrentSubScene:x}, not the field's");
         if (!layers.IsVisible(CommonDepth.HpBar) || !layers.IsVisible(CommonDepth.Dialog)) Fail("move: the field's layers are not visible");

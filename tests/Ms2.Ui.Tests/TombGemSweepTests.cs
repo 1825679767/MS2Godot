@@ -31,6 +31,7 @@ public class TombGemSweepTests
     [DataCase("MS2_GMS2_DATA", 26, 86)]
     public void EveryTombGemRowResolvesItsModelSequencesAndEffects(string variable, int expectedRows, int expectedDataGaps)
     {
+        if (variable == "MS2_DATA") DataSets.IgnoreWhenKmsSlotHoldsGms2Data("the KMS data gap count (the GMS2 case holds its own)");
         var packs = TestData.Packs(DataSets.Dir());
         var gems = TombGems.Load(packs);
         var effects = EffectTable.For(packs);

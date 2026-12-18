@@ -180,6 +180,7 @@ public class ItemIconResolutionTests
     [GameData("kms")]
     public void KmsCustomizeAndRegularItemsKeepSlotIcon()
     {
+        DataSets.IgnoreWhenKmsSlotHoldsGms2Data("the KMS slot icon paths (GMS2 customize items have their own icon files)");
         using var packs = new PackSet(DataSets.Dir());
         var tables = new GameTables(packs);
         var images = new HashSet<string>(packs.List("Resource/Image").Select(e => e.Replace('\\', '/')), StringComparer.OrdinalIgnoreCase);

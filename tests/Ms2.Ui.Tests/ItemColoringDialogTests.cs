@@ -434,6 +434,7 @@ public class ItemColoringDialogTests
     [Test]
     public void AvatarColorItemBuildsCurrentAndResetPayloadsWithoutWornItem()
     {
+        DataSets.IgnoreWhenKmsSlotHoldsGms2Data("GMS2 data has no avatar colour item 0x9a1d21");
         Packs();
         var tables = GameTables.Shared(packs, "en");
         var data = tables.Items.Get(Ms2.Ui.Items.WornEquipment.AvatarColorItemId);

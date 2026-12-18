@@ -35,6 +35,7 @@ public class CreatePaletteRowsTests
     [Test, GameData("kms")]
     public void KmsRowsKeepTheirIndex()
     {
+        DataSets.IgnoreWhenKmsSlotHoldsGms2Data("the KMS palette file has no rows for palette 100000000, GMS2's has");
         var p = new ColorPalettes(TestData.Packs(DataSets.Dir()));
         Assert.That(p.Rows(100000000), Is.Empty);
         for (int i = 0; i < p.Rows(1).Count; i++) Assert.That(p.Equip(1, i)?.Index, Is.EqualTo(i));

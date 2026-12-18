@@ -65,7 +65,7 @@ public class WeddingAffinityDialogTests
         }
         TestContext.WriteLine($"{DataSets.Name}: {found} s_wedding_dialog_exp_* strings");
         // the GMS2 string table has none of them: the client shows the empty text there too (data, not a client gap)
-        if (DataSets.Name == "kms") Assert.That(found, Is.GreaterThan(1), "the data names log entry types");
+        if (DataSets.HoldsKmsData) Assert.That(found, Is.GreaterThan(1), "the data names log entry types");
     }
 
     [Test]

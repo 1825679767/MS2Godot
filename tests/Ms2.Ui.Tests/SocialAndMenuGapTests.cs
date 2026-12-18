@@ -119,7 +119,7 @@ public class SocialAndMenuGapTests
         var host = OpenMovie(q, packs, model);
         Assert.That(host.Entity, Is.Not.Null);
         bool supportsMode5 = Ms2.Avm2.Rt.ToBoolean(host.Invoke(host.Entity, "isValidType", 5));
-        if (DataSets.Var == "MS2_DATA")
+        if (DataSets.HoldsKmsData)
             Assert.That(supportsMode5, Is.True, "KMS uicommunityquerydialog.swf defines frame 5 (editMemoHomeBlock)");
         if (supportsMode5)
         {

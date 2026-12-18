@@ -198,7 +198,7 @@ public class MentoringDialogTests
         var h = Load(c, new UiModel(tb) { HasLocalPlayer = true });
         Assert.That(c.MentorPage, Is.True);
         Assert.That(lines, Is.EqualTo(new[] { (Text(tb, InviteMentoringDialogController.SearchErrorKey), 20) }));
-        if (DataSets.Name == "kms")       // GMS2's stringcommon has no s_mentoring_* key: the line is then empty
+        if (DataSets.HoldsKmsData)       // GMS2's stringcommon has no s_mentoring_* key: the line is then empty
             Assert.That(Text(tb, InviteMentoringDialogController.SearchErrorKey), Is.Not.Empty);
         Assert.That(c.Mentors, Is.Empty, "no response kept: no rows");
         Assert.That(sent, Is.Empty, "the mentor frame asks the server nothing");

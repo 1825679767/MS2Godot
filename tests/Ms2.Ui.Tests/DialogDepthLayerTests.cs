@@ -16,6 +16,8 @@ namespace Ms2.Ui.Tests;
 /// (uidialog.cpp:809) moves the dialog to its entity list's tail, so Esc closes it first.
 /// </summary>
 [DataFixture]
+// opens every dialog movie, so one at a time: next to the other whole-list fixtures a full run ran out of heap (OutOfMemoryException in the ABC read)
+[NonParallelizable]
 public class DialogDepthLayerTests
 {
     static MovieSource src { get => srcBySet.Value; set => srcBySet.Value = value; }
@@ -228,7 +230,7 @@ public class DialogDepthLayerTests
             if (string.IsNullOrEmpty(movie) || !c.IsDialogEntity) continue;
             Player p;
             try { (_, p) = src.Open(movie, r => r.Budget = 20_000_000); }
-            catch (System.IO.FileNotFoundException) when (DataSets.Name == "gms2") { continue; } // a KMS-only movie (e.g. uilongtermattendgiftdialog)
+            catch (System.IO.FileNotFoundException) when (!DataSets.HoldsKmsData) { continue; } // a KMS-only movie (e.g. uilongtermattendgiftdialog)
             p.StageW = 1280; p.StageH = 720;
             p.HostLayer = c.LoadLayer;
             var calls = new List<string>();

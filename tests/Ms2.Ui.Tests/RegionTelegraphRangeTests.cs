@@ -160,7 +160,7 @@ public class RegionTelegraphRangeTests
         Assert.That(matchedRange, Is.GreaterThan(100), "expected >100 range-matched enemy onGround region skills");
         foreach (int req in requiredBoth)
             Assert.That(sampledBossIds, Does.Contain(req), $"missing required boss skill {req} in {DataSets.Var}");
-        if (DataSets.Var == "MS2_DATA")
+        if (DataSets.HoldsKmsData)
             Assert.That(sampledBossIds, Does.Contain(50003510), "missing Blue Rook ball attack cube skill 50003510 on KMS");
         Assert.That(mismatches, Is.Empty, string.Join("\n", mismatches.Take(20)));
     }
