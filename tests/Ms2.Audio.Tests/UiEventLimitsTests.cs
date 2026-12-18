@@ -98,6 +98,28 @@ public class UiEventLimitsTests
         Assert.That(limits.Sounding(b, 1.1), Is.True);
     }
 
+    [Test]
+    public void AnImmediateStopInvokesTheOwnersStopOnce()
+    {
+        var limits = new UiEventLimits();
+        var ev = new FevEvent { MaxPlaybacks = 3, MaxPlaybacksBehavior = EffectVoiceSlots.JustFail, Priority = 128 };
+        int stops = 0;
+        int a = limits.Admit(ev, 1, 5, false, 0);
+        limits.Bind(a, () => stops++);
+        Assert.That(limits.Stop(a, false, 1), Is.GreaterThanOrEqualTo(0), "the slot to stop");
+        Assert.That(stops, Is.EqualTo(1), "the owner's stop ran");
+        Assert.That(limits.Sounding(a, 1.1), Is.False);
+        Assert.That(limits.Stop(a, false, 1.1), Is.EqualTo(-1), "a second stop of the same ticket finds nothing");
+        Assert.That(stops, Is.EqualTo(1), "and does not stop again");
+        // a doNotStop stop stays bound until it is due, then runs once through StopDue
+        int b = limits.Admit(ev, 1, 50, false, 2);
+        limits.Bind(b, () => stops++);
+        Assert.That(limits.Stop(b, true, 2), Is.EqualTo(-1));
+        Assert.That(stops, Is.EqualTo(1));
+        limits.StopDue(2 + EffectVoiceSlots.DoNotStopSeconds + 0.1);
+        Assert.That(stops, Is.EqualTo(2));
+    }
+
     [DataCase("MS2_DATA", 0)]
     [DataCase("MS2_GMS2_DATA", 2)]
     [GameData]

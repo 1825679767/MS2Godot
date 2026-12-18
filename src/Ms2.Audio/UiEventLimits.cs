@@ -69,11 +69,17 @@ public sealed class UiEventLimits
     }
 
     /// <summary>The effect's stop of <paramref name="ticket"/> (<see cref="EffectVoiceSlots.Stop"/>): the slot to stop now, else
-    /// -1. The slot is free; the caller stops its sound.</summary>
+    /// -1. The slot is free and its owner's bound stop has been invoked (once), whichever audio node the caller is: a
+    /// doNotStop stop stays bound and <see cref="StopDue"/> invokes it.</summary>
     public int Stop(int ticket, bool doNotStop, double now)
     {
         int slot = slots.Stop(ticket, doNotStop, now);
-        if (slot >= 0) stops[slot] = null;
+        if (slot >= 0)
+        {
+            var stop = stops[slot];
+            stops[slot] = null;
+            stop?.Invoke();
+        }
         return slot;
     }
 

@@ -100,13 +100,19 @@ public partial class UiVoiceLimitCheck : Node
                 var roll = UiAudio.Instance.EventOf("System_Gotcha_Rolling_01");
                 long handle = audio.PlayUiHandle("System_Gotcha_Rolling_01");
                 if (roll == null || handle == 0) { fails.Add("the rolling sound did not play"); Finish(); return; }
-                int holds = limits.SoundingOf(roll, Now());
+                // and the same looping event as a 3D sound of the field: it takes an instance and a looping voice of the one pool
+                int voice = audio.PlayEventVoice(UiAudio.Instance.SoundPath("System_Gotcha_Rolling_01", ""), Vector3.Zero, 0, 1, null);
+                int holds = limits.SoundingOf(roll, Now()), looping = limits.Looping;
                 RemoveChild(field);
                 field.QueueFree();
-                int left = limits.SoundingOf(roll, Now());
-                GD.Print($"ui voice: rolling handle {handle}: {holds} of its event sounding, {left} after the field audio left");
-                if (holds != 1) fails.Add($"the rolling sound holds {holds} instances, not 1");
+                int left = limits.SoundingOf(roll, Now()), loopingLeft = limits.Looping;
+                GD.Print($"ui voice: rolling handle {handle}, 3d voice {voice}: {holds} of its event sounding and {looping} looping, " +
+                         $"{left} sounding and {loopingLeft} looping after the field audio left");
+                if (voice == 0) fails.Add("the rolling sound did not play as a 3D sound");
+                if (holds != 2) fails.Add($"the rolling sound holds {holds} instances, not 2 (a handle and a 3D sound)");
+                if (looping < 1) fails.Add($"{looping} looping voices while the 3D rolling sound plays");
                 if (left != 0) fails.Add($"{left} instances of the rolling sound stay after the field audio left");
+                if (loopingLeft != 0) fails.Add($"{loopingLeft} looping voices stay after the field audio left");
                 Finish();
                 break;
             }

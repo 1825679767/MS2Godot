@@ -1995,9 +1995,7 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
     /// </summary>
     public void StopEffectSound(int voice, bool doNotStop)
     {
-        if (ui == null) return;
-        int slot = ui.EventLimits.Stop(voice, doNotStop, ui.AudioClock);
-        if (slot >= 0) StopVoice(slot);
+        ui?.EventLimits.Stop(voice, doNotStop, ui.AudioClock);   // the owner's bound stop stops the voice
     }
 
     /// <summary>The shortest fade of <see cref="FadeOutEffectSound"/>: the event's own fade-out is a few ms, which would click.</summary>
@@ -2012,6 +2010,7 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
     {
         int slot = ui?.EventLimits.SlotOf(voice) ?? -1;
         if (slot < 0) return;
+        if (!Owns3d(slot)) { StopEffectSound(voice, false); return; }   // another audio node's voice (or a UI sound): its owner stops it
         if (Ms2Godot.Net.LiveSession.LiveCheck || LogVoices) GD.Print($"audio: voice {ui.AudioClock:F3} fade out slot {slot}");
         if (voices3d[slot] is not { } v || !IsInstanceValid(v) || !v.Playing) { StopEffectSound(voice, false); return; }
         double seconds = Math.Max(fadeOutMs3d[slot] / 1000.0, MinFadeOutSeconds);
