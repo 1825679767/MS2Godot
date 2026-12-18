@@ -72,6 +72,8 @@ public sealed class GuideEventController : UiController, IGuideEventPane
     int lastTip;                                    // m_lastTip
     uint expiry;                                    // m_expiry: the summary's end tick, 0 none
     object tutorial, summary;                       // m_tutorial / m_summary: the child scripts (found on load)
+    double tutorialLine, summaryLine;               // each pane's m_offsetX as its parts laid it out (FitLine scales from it)
+    double tutorialY = double.NaN, summaryY = double.NaN;   // each pane's m_text.container.y before FitLine moved it
     readonly Dictionary<int, PaneArrow> arrows = new();     // m_arrows: id -> the arrow, with its use count
     /// <summary>Live holds: entity id -> (the movie arrow id it uses in <see cref="arrows"/>, how many adds of this entity
     /// id are live). Every live entity id has an entry, the one that drew the arrow and the ones sharing it alike, so
@@ -92,7 +94,12 @@ public sealed class GuideEventController : UiController, IGuideEventPane
     }
 
     /// <summary>vfunc_43 (@0x141959750): the movie's alignment, which also aligns the children it shows.</summary>
-    public override void Layout(double stageW, double stageH) => Host.Invoke(Host.Entity, "alignment");
+    public override void Layout(double stageW, double stageH)
+    {
+        FitLine(tutorial, summary: false);
+        FitLine(summary, summary: true);
+        Host.Invoke(Host.Entity, "alignment");
+    }
 
     /// <summary>vfunc_28 (@0x1419598e0): the tip's close button (GuideTextTip.onTextTipClose).</summary>
     public override bool OnCallback(string name, object[] args)
@@ -119,6 +126,8 @@ public sealed class GuideEventController : UiController, IGuideEventPane
     /// <summary>GFxSceneService::FUN_1422b9ea0: a cinematic sub scene is up (0x6200041, the cut scene; 0x620007f, the
     /// cinematic play, is not ported). The host wires the movie layers' cut scene state.</summary>
     public Func<bool> SceneBusy = () => false;
+    /// <summary>The game log (not in the client): a key cap drawn blank names its action and the table's binding count.</summary>
+    public Action<string> Log = _ => { };
 
     /// <summary>vfunc_26 (@0x1419596e0, uiguideeventarrow.cpp:84): UIObject's, then m_summary, m_tutorial and m_hasArrow are
     /// dropped and the sound timer is reset (Init), so the next frame after a reload checks the sound at once.</summary>
@@ -127,6 +136,8 @@ public sealed class GuideEventController : UiController, IGuideEventPane
         tutorial = null;
         summary = null;
         arrowSoundTick = 0;
+        tutorialLine = summaryLine = 0;           // FitLine's state is the old movie instance's
+        tutorialY = summaryY = double.NaN;
     }
 
     /// <summary>
@@ -171,6 +182,7 @@ public sealed class GuideEventController : UiController, IGuideEventPane
         tipQueue.Clear();
         guide = 0;
         expiry = 0;
+        tutorialLine = summaryLine = 0;           // a Layout while hidden lays the emptied panes out unscaled
         if (loopEffect != 0)
         {
             StopLoopEffect?.Invoke(loopEffect);
@@ -187,6 +199,8 @@ public sealed class GuideEventController : UiController, IGuideEventPane
         if (!Loaded || summary == null) return;
         Host.Invoke(summary, "clearContents");
         FillText(summary, textId, summary: true);
+        summaryLine = Rt.ToNumber(Host.Get(summary, "m_offsetX"));
+        FitLine(summary, summary: true);
         Host.Invoke("showSummary");
         PlayVoice(textId);
         guide = entityId;
@@ -199,6 +213,7 @@ public sealed class GuideEventController : UiController, IGuideEventPane
         if (!Loaded) return;
         if (id != 0 && guide != id) return;
         Host.Invoke("hideSummary");
+        summaryLine = 0;
         guide = 0;
         expiry = 0;
     }
@@ -222,6 +237,8 @@ public sealed class GuideEventController : UiController, IGuideEventPane
         if (!Loaded || tutorial == null) return;
         Host.Invoke(tutorial, "clearContents");
         FillText(tutorial, textId, summary: false);
+        tutorialLine = Rt.ToNumber(Host.Get(tutorial, "m_offsetX"));
+        FitLine(tutorial, summary: false);
         PlayVoice(textId);
         if (first) Host.Invoke("showTutorial");
         else
@@ -238,11 +255,64 @@ public sealed class GuideEventController : UiController, IGuideEventPane
         if (!Loaded) return;
         if (id != 0 && guide != id) return;
         Host.Invoke("hideTutorial");
+        tutorialLine = 0;
         guide = 0;
     }
 
     /// <summary>IsTutorialShowing (@0x14195b760).</summary>
     public bool TutorialShowing => tutorial != null && Rt.ToBoolean(Host.Invoke(tutorial, "isShowing"));
+
+    /// <summary>Room the tutorial line keeps on each side of the skip button (beside the 12 px of its own alignment).</summary>
+    const double SkipGap = 36;
+    /// <summary>The summary panel's room to the stage edges: its 50 px of background (GuideSummary.alignment) and 20 px a side.</summary>
+    const double SummaryMargin = 90;
+
+    /// <summary>
+    /// Not in the client: GuideTutorial.addText / GuideSummary.addText lay a text as one line (46 px, autoSize "left", no
+    /// wrap) and alignment centers it, so a line wider than the stage ran past both screen edges and, on the tutorial,
+    /// under the Space SKIP button (a long English line; the client's lines were short Korean ones). Before the movie's
+    /// alignment runs, a line too wide scales its m_text.container down to fit: the tutorial inside its background band
+    /// (no wider than the stage) clear of the skip button on both sides, the summary panel inside the stage. m_offsetX
+    /// takes the scaled width so the movie's own alignment centers the line, and the line keeps its vertical centre.
+    /// A line that fits keeps scale 1 and the client's layout.
+    /// </summary>
+    void FitLine(object pane, bool summary)
+    {
+        if (pane == null || !Loaded) return;
+        var stage = Host.Get(pane, "stage");
+        var container = Host.Get(Host.Get(pane, "m_text"), "container");
+        if (Rt.IsNullish(stage) || Rt.IsNullish(container)) return;
+        ref double baseY = ref summary ? ref summaryY : ref tutorialY;
+        if (double.IsNaN(baseY)) baseY = Rt.ToNumber(Host.Get(container, "y"));
+        double line = summary ? summaryLine : tutorialLine;
+        Host.Set(container, "scaleX", 1.0);
+        Host.Set(container, "scaleY", 1.0);
+        Host.Set(container, "y", baseY);
+        double stageW = Rt.ToNumber(Host.Get(stage, "stageWidth"));
+        double s = 1, icon = 0;
+        if (summary)
+        {
+            double width = Rt.ToNumber(Host.Get(container, "width"));
+            double room = stageW - SummaryMargin;
+            if (width > room && width > 0) s = room / width;
+        }
+        else
+        {
+            icon = Rt.ToNumber(Host.Get(Host.Get(container, "icon"), "width"));
+            double band = Math.Min(Rt.ToNumber(Host.Get(Host.Get(pane, "m_bg"), "width")), stageW);
+            double skip = Rt.ToNumber(Host.Get(Host.Get(Host.Get(pane, "m_text"), "skipIcon"), "width"));
+            double room = band - 2 * (skip + 12 + SkipGap);
+            if (icon + line > room && room > 0) s = room / (icon + line);
+        }
+        // m_offsetX is an int in the movie's classes: rounded, not truncated, so the line is off centre by half a px at most
+        Host.Set(pane, "m_offsetX", Math.Round(summary ? line * s : (icon + line) * s - icon));
+        if (s >= 1) return;
+        var r = Host.Invoke(container, "getBounds", container);
+        double mid = Rt.ToNumber(Host.Get(r, "y")) + Rt.ToNumber(Host.Get(r, "height")) * 0.5;
+        Host.Set(container, "scaleX", s);
+        Host.Set(container, "scaleY", s);
+        Host.Set(container, "y", baseY + mid * (1 - s));
+    }
 
     // ---- the text tips --------------------------------------------------------------------------------------------
 
@@ -654,7 +724,11 @@ public sealed class GuideEventController : UiController, IGuideEventPane
     {
         int action = GuideNames.ActionId(value);
         int priority = summary && gamepad ? 2 : name == "keyActionSub" ? 1 : 0;
-        return Model.Keys.GetKeyName(Model.Keys.FindKeyByActionAndPriority(action, priority));
+        int key = Model.Keys.FindKeyByActionAndPriority(action, priority);
+        string n = Model.Keys.GetKeyName(key);
+        if (string.IsNullOrEmpty(n))
+            Log($"guide: blank key cap {name}:{value} action {action} priority {priority} key {key} ({Model.Keys.BindingCount} keys bound)");
+        return n;
     }
 
     /// <summary>

@@ -271,6 +271,17 @@ public sealed class KeyTable : IKeyTable
         return true;
     }
 
+    /// <summary>The keys bound to an action (code not 0), keyboard and pad; for the key table's log lines.</summary>
+    public int BindingCount
+    {
+        get
+        {
+            int n = 0;
+            foreach (var key in keys.Values) if (key.Code != 0) n++;
+            return n;
+        }
+    }
+
     /// <summary>All key bindings in m_keys key-code order (the payload of SendKeysToServer mode 2, keytable.cpp:410-422).</summary>
     public List<KeyBinding> SnapshotBindings()
     {

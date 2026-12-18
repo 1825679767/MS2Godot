@@ -1521,6 +1521,7 @@ public partial class HudScene : Node, IUiStageHost
             // the summary's keyAction tags name the pad's binding with the pad option on (uiguideeventarrow.cpp:483-500)
             GamepadState = static () => KeyTable.GamepadInUse ? 1 : 0,
             Strings = Ms2.Ui.Guide.GuideStrings.Shared(assets.Packs, assets.Language),
+            Log = s => GD.Print(s),
             // PlaySystemSound (table/systemsound.xml through the audio bank); the print is the no-bank fallback
             SystemSound = key => { if (FieldAudio.Instance?.PlayUi(key) != true) GD.Print($"guide: system sound {key} is not played"); },
             // the arrows' position sources (the client's singletons, uiguideeventarrow.cpp): the dialog registry, the

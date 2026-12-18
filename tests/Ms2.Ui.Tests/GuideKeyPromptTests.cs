@@ -125,6 +125,73 @@ public class GuideKeyPromptTests
         TestContext.WriteLine($"{tokens.Count} distinct key tokens; drawn blank (no binding): [{string.Join(", ", blank.Distinct())}]");
     }
 
+    static readonly Regex AnyTag = new(@"\[\[([A-Za-z]+):([^\]]*)\]\]", RegexOptions.Compiled);
+
+    /// <summary>
+    /// The whole list, on both panes: every text of the guide table with a tag, shown on the tutorial line (ShowTutorial
+    /// @0x14195a520) and in the summary panel (ShowSummary @0x14195ab40), keyboard state. The summary draws keyText, keyAction and
+    /// keyActionSub as a key cap and an icon tag as its icon; the tutorial also draws keyDirection's four arrow caps. Every cap
+    /// must draw the key its tag names; a blank cap is only allowed for an action the key table binds to no key, and those are
+    /// listed. On a game pad the summary writes a keyAction's pad key as plain text instead (FillText), not a cap.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void EveryTagOfEveryGuideTextDrawsItsKeyOnTheTutorialLineAndTheSummary()
+    {
+        Model();
+        var strings = GuideStrings.Shared(packs, "en");
+        var (c, h, tutorial) = Open();
+        var summaryPane = h.Child("guideSummary");
+        var kinds = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        var report = new List<string>();
+        foreach (bool summary in new[] { false, true })
+        {
+            int texts = 0, caps = 0, blank = 0;
+            var unbound = new SortedSet<string>(StringComparer.Ordinal);
+            var wrong = new List<string>();
+            foreach (uint id in strings.Ids)
+            {
+                var tags = AnyTag.Matches(strings.Text(id));
+                if (tags.Count == 0) continue;
+                texts++;
+                if (summary) c.ShowSummary(300, (int)id); else c.ShowTutorial(300, (int)id, true);
+                var drawn = KeyCaps(h, summary ? summaryPane : tutorial);
+                var want = new List<(string token, string expect, bool bound)>();
+                foreach (Match m in tags)
+                {
+                    string name = m.Groups[1].Value, value = m.Groups[2].Value;
+                    if (!summary) kinds[name] = kinds.GetValueOrDefault(name) + 1;
+                    if (name == "keyText") want.Add((name + ":" + value, value is "Up" or "Down" or "Left" or "Right" ? "arrow:" + value : value, true));
+                    else if (name == "keyDirection" && !summary) for (int i = 0; i < 4; i++) want.Add((name, "arrow:", true));
+                    else if (name is "keyAction" or "keyActionSub")
+                    {
+                        int key = keys.FindKeyByActionAndPriority(GuideNames.ActionId(value), name == "keyActionSub" ? 1 : 0);
+                        string n = keys.GetKeyName(key);
+                        want.Add((name + ":" + value, n is "Up" or "Down" or "Left" or "Right" ? "arrow:" + n : n, key != 0));
+                    }
+                }
+                if (drawn.Count != want.Count) { wrong.Add($"{id}: {drawn.Count} caps for {want.Count} key tags"); goto next; }
+                for (int i = 0; i < want.Count; i++)
+                {
+                    string got = Drawn(h, drawn[i]);
+                    caps++;
+                    if (got.Length == 0) { blank++; if (!want[i].bound) unbound.Add(want[i].token); }
+                    bool ok = want[i].expect == "arrow:" ? got.StartsWith("arrow:") : got == want[i].expect;
+                    if (!ok || got.Length == 0 && want[i].bound) wrong.Add($"{id} {want[i].token}: drew '{got}', the table names '{want[i].expect}'");
+                }
+            next:
+                if (summary) c.HideSummary(300); else c.HideTutorial(300);
+            }
+            string pane = summary ? "summary" : "tutorial";
+            TestContext.WriteLine($"{(DataSets.Dir().Contains("GMS2") ? "GMS2" : "KMS")} {pane}: {texts} texts with a tag, {caps} key caps, {blank} blank"
+                + $" (actions bound to no key: [{string.Join(", ", unbound)}])");
+            Assert.That(texts, Is.GreaterThan(5), $"{pane}: the guide table has tagged texts");
+            report.AddRange(wrong.Select(w => pane + " " + w));
+        }
+        TestContext.WriteLine("tag kinds (count): " + string.Join(", ", kinds.Select(k => $"{k.Key} {k.Value}")));
+        Assert.That(report, Is.Empty, "every cap draws the key its tag names; a blank cap only for an action bound to no key");
+    }
+
     [Test]
     [GameData]
     public void TheMoveInventoryAndActionKeysAreBoundAndDrawn()
@@ -142,6 +209,52 @@ public class GuideKeyPromptTests
             Assert.That(caps.Select(k => Drawn(h, k)), Has.All.Not.Empty, $"{token} (text {id}): every cap draws its key");
             c.HideTutorial(200);
         }
+    }
+
+    /// <summary>
+    /// A stored table of one key (the server keeps a single mode 1 bind of a default-keys character and loads only that
+    /// on the next mode 0): KeyTable.Apply clears the rest, actionSlot6 is bound to no key and its cap draws blank, as the
+    /// client's GetActionKeyName would. The pane's log names the action and the table's size, so a game log shows it.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void ABlankCapFromAShortStoredKeyTableIsLogged()
+    {
+        Model();
+        var strings = GuideStrings.Shared(packs, "en");
+        uint id = strings.Ids.FirstOrDefault(i => strings.Text(i).Contains("[[keyAction:actionSlot6]]"));
+        if (id == 0) Assert.Ignore("this data set's guide table never names actionSlot6");
+        int slot6 = GuideNames.ActionId("actionSlot6");
+        var defaults = new KeyTable(packs, "en");
+        int slotKey = defaults.FindKeyByActionAndPriority(slot6, 0);
+        Assert.That(defaults.GetKeyName(slotKey), Is.Not.Empty, "the default table binds actionSlot6");
+        var one = defaults.SnapshotBindings().First(b => b.Code != 0 && b.Key != slotKey);
+        var stored = new Ms2.Net.Packets.ServerKeyTable();
+        stored.Apply(new Maple2.PacketLib.Tools.ByteReader(Ms2.Net.Packets.ServerKeyTable.Write(0, false, new[] { one }, 0,
+            Array.Empty<IReadOnlyList<(int, Ms2.Net.Packets.QuickSlotEntry)>>())));
+        var shortTable = new KeyTable(packs, "en");
+        shortTable.Apply(stored);
+        Assert.That(shortTable.BindingCount, Is.InRange(1, 2), "the stored key (and its left/right pair)");
+
+        var log = new List<string>();
+        var c = new GuideEventController { Strings = strings, Log = log.Add };
+        var (rt, p) = src.Open(c.Movie, r => r.Budget = 20_000_000);
+        p.StageW = 1920; p.StageH = 1080;
+        var h = new UiHost(p, c, new UiModel(tables) { Keys = shortTable });
+        Assert.That(h.Load(), Is.True, c.Movie + " load: " + string.Join("; ", rt.Errors));
+        for (int i = 0; i < 5; i++) p.Tick();
+        c.ShowSummary(300, (int)id);
+        var caps = KeyCaps(h, h.Child("guideSummary"));
+        Assert.That(caps.Select(k => Drawn(h, k)), Has.Some.Empty, "actionSlot6 has no key: its cap is blank");
+        Assert.That(log, Has.Some.StartsWith("guide: blank key cap keyAction:actionSlot6 action " + slot6 + " priority 0 key 0 ("),
+            "the log names the action and the table's size");
+
+        // the default table draws the key and logs nothing for it
+        var (dc, dh, _) = Open();
+        var quiet = new List<string>();
+        dc.Log = quiet.Add;
+        dc.ShowSummary(300, (int)id);
+        Assert.That(quiet.Where(l => l.Contains("actionSlot6")), Is.Empty, "a bound action logs no blank cap");
     }
 
     [Test]
