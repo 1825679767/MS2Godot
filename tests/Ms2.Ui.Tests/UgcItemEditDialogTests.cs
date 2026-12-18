@@ -590,6 +590,24 @@ public class UgcItemEditDialogTests
         Assert.That(r.C.ItemId, Is.EqualTo(0));
     }
 
+    /// <summary>The picked image previews on the design item's meshes only; after the make's restart or a category change (no
+    /// design item) it goes on no mesh, so the player's own items are not painted over.</summary>
+    [GameData]
+    [Test] public void AClearedDesignPreviewsTheImageOnNoMesh() {
+        var r = new Rig();
+        r.Ready();
+        Assert.That(r.C.PreviewMesh(), Is.EqualTo(r.C.Model.Tables.Items.Get(11100001)?.UccMesh ?? ""), "the design item's mesh");
+        r.PickFile();
+        r.C.ShowRenameBox(r.MadeItem());
+        r.Boxes[0].InvokeCallback(0, null);
+        Assert.That(r.C.ItemId, Is.EqualTo(0));
+        Assert.That(r.C.PreviewMesh(), Is.Null, "after the make's restart");
+        r.Ready();
+        Assert.That(r.C.PreviewMesh(), Is.Not.Null);
+        r.C.OnCallback("onChangeIndexDropDownCategory", new object[] { new AsObject() });
+        Assert.That(r.C.PreviewMesh(), Is.Null, "after a category change");
+    }
+
     [GameData]
     [Test] public void TheImageTooltipIsTheRowText() {
         var r = new Rig();

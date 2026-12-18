@@ -211,7 +211,11 @@ public sealed partial class ProfileImageService : Node
         _ = Wedding;
         _ = ProductIcons;
         _ = Looks;
+        // CItem::GetIconPath's UGC local path shows once its file is in; until then the item data's icon (Item.UgcIconOnDisk)
+        Ms2.Ui.Items.Item.UgcIconOnDisk = UgcIconOnDisk;
     }
+
+    static bool UgcIconOnDisk(Ms2.Net.Packets.UgcLook look) => ProductIcons.OnDisk(look);
 
     /// <summary>Cancels in-flight product icon downloads, clears pending/failed state, and disposes cached icon GPU textures (logout / server switch / quit).</summary>
     public static void ReleaseProductIcons()
@@ -241,7 +245,7 @@ public sealed partial class ProfileImageService : Node
     /// </summary>
     public override void _ExitTree()
     {
-        if (instance == this) instance = null;
+        if (instance == this) { instance = null; Ms2.Ui.Items.Item.UgcIconOnDisk = null; }
         CancelAllRankings();
         CancelAllUploads();
         CancelAllDownloads();

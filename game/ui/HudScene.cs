@@ -244,6 +244,7 @@ public partial class HudScene : Node, IUiStageHost
         MovieDialog.SceneResizer = this;    // the HUD resizes every movie, the message box, tooltip and cursor layers' too
         ScreenMode.AdoptWindow();       // started on its own: the options dialog shows this window (ScreenModes.Adopt)
         Ms2Godot.Net.ProfileImageService.Images.Ready += ProfileImageReady;
+        Ms2Godot.Net.ProfileImageService.ProductIcons.Ready += UgcItemIconReady;
     }
 
     /// <summary>Feature 0xb5 (the game pad feature) from the data packs.</summary>
@@ -579,6 +580,7 @@ public partial class HudScene : Node, IUiStageHost
         UnwatchSessionLeftovers();
         UnwatchGameRanking();
         Ms2Godot.Net.ProfileImageService.Images.Ready -= ProfileImageReady;
+        Ms2Godot.Net.ProfileImageService.ProductIcons.Ready -= UgcItemIconReady;
         if (sizeSource != null) { sizeSource.SizeChanged -= QueueRelayout; sizeSource = null; }
         UiScale.Changed -= QueueRelayout;
         if (MovieDialog.SceneResizer == this) MovieDialog.SceneResizer = null;
@@ -5556,6 +5558,25 @@ public partial class HudScene : Node, IUiStageHost
         popupMenu?.OnProfileImage(characterId, images.ProfileImagePath(key, false));
         myInfo?.OnProfileImage(characterId, key);
         pcInfo?.OnProfileImage(characterId, key);
+    }
+
+    /// <summary>
+    /// UIUGCEventDispatcher::OnItemIcon (CUgcDownloadItemIcon::ProcessResult @0x141870840, ugcmanager_2.cpp:609-643): a UGC
+    /// item icon is in. InventorySlotBag::vfunc_ugc_2 (@0x14140f030, invenslot.cpp:2202) refreshes the bag slot of the item
+    /// and SkillSlotBag::vfunc_ugc_2 (@0x1417638f0, skillslot.cpp:1624) its quick slot; ours also refreshes the equip slots
+    /// of the open character windows. The client names one item per download; here every bag item whose look has this icon.
+    /// </summary>
+    void UgcItemIconReady(int kind, string iconKey, string moviePath)
+    {
+        if (Ms2Godot.Net.LiveSession.Instance is { } live)
+            foreach (var it in live.Items.Values)
+                if (it.HasUgc && Ms2.Ui.UgcProductIcons.IconOf(it.Ugc) == (kind, iconKey))
+                {
+                    inventory?.RefreshItemSlot(it.Uid);
+                    playerInfo?.RefreshItemSlot(it.Uid);
+                }
+        myInfo?.RefreshUgcIcon(kind, iconKey);
+        pcInfo?.RefreshUgcIcon(kind, iconKey);
     }
 
     // ---- the UGC uploads: CUgcManager and the image upload dialog (UIUGCImageUploadDialog, 0x4e56) --------------------

@@ -1086,6 +1086,21 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
         return Host.Obj(o.ToArray());
     }
 
+    /// <summary>
+    /// Ours: a UGC item icon arrived (UIUGCEventDispatcher::OnItemIcon, CUgcDownloadItemIcon::ProcessResult, ugcmanager_2.cpp:609).
+    /// The client's equip slots do not listen (the icon of an item is fetched when it is read, ahead of the window); here the
+    /// shown equip slot whose item's look has that icon (<see cref="UgcProductIcons.IconOf"/>) is pushed again, so CItem::GetIconPath
+    /// draws the design.
+    /// </summary>
+    public void RefreshUgcIcon(int kind, string iconKey)
+    {
+        var r = equipBagRecord;
+        if (r == null || IsClosed || Model == null || string.IsNullOrEmpty(iconKey)) return;
+        foreach (int s in SlotsOf(equipBagKind))
+            if (EquipSlotItem(r, equipBagKind, s)?.Record is { HasUgc: true } rec && UgcProductIcons.IconOf(rec.Ugc) == (kind, iconKey))
+                Host.Push(EquipBagName + "." + s.ToString(CultureInfo.InvariantCulture));
+    }
+
     /// <summary>CEquipmentSlotLayerInfo::IsActive (m_bActive = !FUN_1411df700, equipment.cpp:401): not active while the layer is
     /// featured (kind 2, feature 0x8e) and never started or ended.</summary>
     bool CodiLayerActive(PcInfo r)

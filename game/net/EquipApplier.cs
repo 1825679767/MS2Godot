@@ -61,6 +61,7 @@ public sealed partial class EquipApplier
         public Ms2.Formats.World.EnchantEffectTable Enchants;                          // table/itemdata.xml enchant rows
         public Ms2.Ui.Skills.WeaponActionTable WeaponActions;                          // table/weaponaction.xml
         public readonly HashSet<int> RowsRead = new();                                 // GMS2: items whose per-item file was read
+        public readonly Dictionary<int, string> UccMeshes = new();                     // item -> its <ucc mesh> (cubeTextureName)
         Ms2.Ui.Items.ItemFiles files;
         public Ms2.Ui.Items.ItemFiles Files(PackSet packs) => files ??= new Ms2.Ui.Items.ItemFiles(packs);
     }
@@ -145,6 +146,21 @@ public sealed partial class EquipApplier
                 idleNames[i] = names;
         }
         if (int.TryParse((string)effect?.Attribute("enchantShape"), out int shape) && shape != 1) shared.EnchantShapes[i] = shape;
+        // CItemData +0x208 (HasCubeTextureMesh): the <ucc mesh> of a designable item (ItemData.UccMesh)
+        if ((string)e.Descendants("ucc").FirstOrDefault()?.Attribute("mesh") is { Length: > 0 } ucc) shared.UccMeshes[i] = ucc;
+    }
+
+    /// <summary>The item's cubeTextureName (its &lt;ucc mesh&gt;, CItemData +0x208), "" for an item that is not designable.</summary>
+    public string UccMeshOf(int id)
+    {
+        if (shared.UccMeshes.TryGetValue(id, out var m)) return m;
+#if MS2_TESTHOOKS
+        UccRowReads++;
+#endif
+        FindItem(id);
+        // the miss is kept too: an item that is not designable reads its row once, not once per dress
+        if (!shared.UccMeshes.TryGetValue(id, out m)) shared.UccMeshes[id] = m = "";
+        return m;
     }
 
     /// <summary>The weapon kind of an item (its subtype; on GMS2 the id-group kind, not the file's 0 or 16).</summary>
@@ -331,6 +347,9 @@ public sealed partial class EquipApplier
         public float HairWeight0 = float.NaN, HairWeight1 = float.NaN;   // last part scales drawn on its "HR" morph meshes (NaN: the file's)
         public Dictionary<MeshInstance3D, ModelMesh> Morphed;   // the positions its "HR" morph meshes draw (the cap pick's triangles)
         public Ms2.Ui.Items.ItemColorCycle Cycle;           // CItemExtraData multi-slot colour cycle (null for single-colour items)
+        public List<ModelData> Models;                      // the files of its attached models (CEquipItem::GetModels), for the UGC meshes; null when not designable
+        public List<MeshInstance3D> UgcMeshes;              // CItemUgcMeshContainer m_meshes: the meshes the UGC look goes on; null until one is found
+        public string UgcKey;                               // the look key last put on UgcMeshes (null: the template's own texture)
         public string OwnName, WornName;                    // the first model's asset name, and the variant of it worn (VariantName)
         public readonly List<MeshInstance3D> CycleMeshes = new();      // meshes whose live override material is tinted on cycle ticks
         // the model's attach node (CreateAttachNode @0x141202ea0, equipmodel.cpp:1165-1210, m_spNode), which slot 0's idle
@@ -484,6 +503,7 @@ public sealed partial class EquipApplier
         look.Worn = items as List<EquipItem> ?? items.ToList();
         SaveRig(visual, look);
         ApplySkinDecal(look, list);
+        ApplyUgcLooks(look);
         PlayIdleEffects(visual, look, items);
         PlayEnchantGlows(visual, look, EnchantEffectShown());
         Ms2Godot.FieldShadows.Recast(visual);   // a body dressed again after its casters were cleared
@@ -527,6 +547,7 @@ public sealed partial class EquipApplier
             PlaceCap(look);
             SyncEnchantGlows(visual, look, EnchantEffectShown());
             ApplySkinDecal(look, list);     // a makeup item draws no model: its change lands here
+            ApplyUgcLooks(look);            // the kept item's look may have come or changed (ApplyUgcImage on OnItemUpdate)
             return true;
         }
         var model = visual.GetNodeOrNull<Node3D>("Model");
@@ -552,6 +573,7 @@ public sealed partial class EquipApplier
         }
         SaveRig(visual, look);
         ApplySkinDecal(look, list);
+        ApplyUgcLooks(look);
         look.Keys = now;
         look.Worn = items as List<EquipItem> ?? items.ToList();
         PlayEnchantGlows(visual, look, EnchantEffectShown());
@@ -942,6 +964,8 @@ public sealed partial class EquipApplier
         if (item.Slot == EquipSlot.SK || item.Slot == EquipSlot.FD) return;     // skin (the body) and face decals
         var im = FindItem(item.Id);
         var part = new Part { Item = item, Subtype = WeaponSubtype(item.Id), Wind = look.Wind };
+        string ucc = UccMeshOf(item.Id);
+        if (ucc.Length > 0) part.Models = new();   // only a designable item keeps its model files (no lists for the rest)
         look.Parts[item.Slot] = part;
         if (im == null) { NoModelEntry++; MissingIds.Add(item.Id); return; }
         part.Cycle = BuildCycle(item, im);
@@ -1048,6 +1072,7 @@ public sealed partial class EquipApplier
                 part.Meshes.AddRange(p);
             }
         }
+        CollectUgcMeshes(part, ucc);
     }
 
     /// <summary>The skin colour pair goes to every mesh drawn with the skin material (the client walks the whole character for it).</summary>
@@ -1134,6 +1159,203 @@ public sealed partial class EquipApplier
         if (over == null) mesh.SetSurfaceOverrideMaterial(0, copy);
     }
 
+    /// <summary>
+    /// CItemUgcMeshContainer::FUN_141426170 (@0x141426170, itemugcmesh.cpp:1140-1180), made by FUN_1411de030 when the item
+    /// HasCubeTextureMesh: for each part name (GetPartNames @0x141426750, :1201-1208: the &lt;ucc mesh&gt; split at ",", and
+    /// "SH_Ankle" added when the list is "SH", DAT_142f1106c) and each of the item's models (GetModels), the model's mesh of
+    /// the name (FUN_141426af0 -> FUN_141423120 -> FindMeshByName @0x141423480, :540-556, <see cref="Ms2.Ui.CubeLooks.MeshOf"/>).
+    /// Only a mesh with a texturing property is kept (FUN_141423120, :496-514): here a mesh drawn with a material of ours.
+    /// </summary>
+    static void CollectUgcMeshes(Part part, string ucc)
+    {
+        part.UgcMeshes?.Clear();
+        part.UgcKey = null;
+        if (string.IsNullOrEmpty(ucc) || part.Models is not { Count: > 0 }) return;
+        foreach (var name in UgcPartNames(ucc))
+            foreach (var md in part.Models)
+            {
+                var mesh = Ms2.Ui.CubeLooks.MeshOf(md, name);
+                if (mesh == null) continue;
+                foreach (var (node, m) in part.Picks)
+                    if (ReferenceEquals(m, mesh) && part.UgcMeshes?.Contains(node) != true) (part.UgcMeshes ??= new()).Add(node);
+            }
+    }
+
+    /// <summary>GetPartNames (@0x141426750, itemugcmesh.cpp:1201-1208): the cubeTextureName list split at "," (DAT_142f11044),
+    /// with "SH_Ankle" after it when the whole list is "SH" (DAT_142f1106c: shoes put the look on the ankle mesh too).</summary>
+    public static List<string> UgcPartNames(string ucc)
+    {
+        var names = new List<string>();
+        if (string.IsNullOrEmpty(ucc)) return names;
+        foreach (var n in ucc.Split(',')) if (n.Length > 0) names.Add(n);
+        if (ucc == "SH") names.Add("SH_Ankle");
+        return names;
+    }
+
+    /// <summary>The look key of a worn item: its UGC look's url when the item HasUgcId (CItem::HasUgcId @0x140525f60,
+    /// item.cpp:1350-1357, the look's id &gt; 0) and the url is not empty (FUN_141884300's m_strUrl); else null.</summary>
+    public static string UgcKeyOf(EquipItem item) =>
+        item is { HasUgc: true, Ugc: { Uid: > 0 } u } && !string.IsNullOrEmpty(u.Url) ? u.Url : null;
+
+    /// <summary>The decoded look of a key, null while it is not loaded (the kind-1 file of the item download folder,
+    /// FUN_141027d30(1) = ".\Custom\Download\Item", shared with the cube and mount looks).</summary>
+    public Func<string, Texture2D> UgcTexture { get; set; } =
+        key => ProfileImageService.LookTexture(Ms2.Ui.CubeLooks.FileName(key));
+
+    /// <summary>CUgcManager::FUN_141884300 (kind 1, the equip download, ugcmanager_4.cpp:1650-1679) for the key and the item uid.</summary>
+    public Action<string, long> UgcDownload { get; set; } = (key, uid) =>
+    {
+        HookUgcReady();
+        ProfileImageService.Looks.Download(key, uid);
+    };
+
+    // the keys this applier waits for (CEquipItem m_bUgcPending), and the appliers listening for finished loads; weak, so a
+    // fitting doll's applier is not kept alive by the session's look service
+    readonly HashSet<string> ugcWaiting = new(StringComparer.Ordinal);
+    static readonly List<WeakReference<EquipApplier>> ugcListeners = new();
+    static bool ugcHooked;
+
+    static void HookUgcReady()
+    {
+        if (ugcHooked) return;
+        ugcHooked = true;
+        ProfileImageService.Looks.Ready += (key, _) => UgcReadyAll(key);
+    }
+
+    // CUgcDownloadEquip::ProcessResult (@0x14186fc80, ugcmanager_2.cpp:473-493): every wearer of the key's item applies it
+    static void UgcReadyAll(string key)
+    {
+        for (int i = ugcListeners.Count - 1; i >= 0; i--)
+        {
+            if (!ugcListeners[i].TryGetTarget(out var a)) { ugcListeners.RemoveAt(i); continue; }
+            a.UgcLookReady(key);
+        }
+    }
+
+    /// <summary>A look file is in: every applied character of this applier wearing an item of the key gets it
+    /// (CEquipItem::Update @0x1411dd400 then ApplyUgcImage @0x1411ddae0, equipitem.cpp:520-545, :648-660).</summary>
+    public void UgcLookReady(string key)
+    {
+        if (key == null || !ugcWaiting.Remove(key)) return;
+        foreach (var (visual, look) in looks)
+        {
+            if (!GodotObject.IsInstanceValid(visual)) continue;
+            bool left = false;
+            foreach (var part in look.Parts.Values)
+            {
+                if (part.UgcMeshes is not { Count: > 0 } || UgcKeyOf(part.Item) != key) continue;
+                // another player on the baked pose route goes back to the skeleton before its materials change, as the
+                // effects that write them do (TextureOverrideEffect, ChaosLightEffect): Unbake would put back the materials
+                // saved at the swap, without the look, and the next swap would copy those
+                if (!left) { RemoteBakes.Leave(visual); left = true; }
+                ApplyUgcLook(part);
+            }
+        }
+    }
+
+    /// <summary>
+    /// CEquipItem::RequestUgcDownload (@0x1411dd9a0, equipitem.cpp:632-643) and ApplyUgcImage (:648-660) for each part of a
+    /// look: a designed item's texture as decal map 0 of its UGC meshes (CUgcManager::ApplyImageToPlayerItem @0x141886980,
+    /// ugcmanager_4.cpp:2098-2205: SetTextureOnMeshes -> FUN_1414232f0, itemugcmesh.cpp:518-536); a look not loaded yet
+    /// starts its download and lands when it is in (<see cref="UgcLookReady"/>); no look keeps the template's own texture.
+    /// </summary>
+    void ApplyUgcLooks(BuiltLook look)
+    {
+        foreach (var part in look.Parts.Values) ApplyUgcLook(part);
+    }
+
+    void ApplyUgcLook(Part part)
+    {
+        if (part.UgcMeshes is not { Count: > 0 }) return;
+        string key = UgcKeyOf(part.Item);
+        var tex = key == null ? null : UgcTexture?.Invoke(key);
+        if (key != null && tex == null)
+        {
+            // not in yet: what is drawn stays until the file is (CEquipItem::Update applies only once FUN_1411ddcb0 says so)
+            if (ugcWaiting.Add(key)) ListenUgc();
+            UgcDownload?.Invoke(key, part.Item.Uid);
+            return;
+        }
+        if (tex == null && part.UgcKey == null) return;   // no look and none drawn: the template's own texture
+        foreach (var n in part.UgcMeshes)
+            if (GodotObject.IsInstanceValid(n)) SetUgcDecal(n, tex);
+        part.UgcKey = tex == null ? null : key;
+    }
+
+    void ListenUgc()
+    {
+        foreach (var w in ugcListeners) if (w.TryGetTarget(out var a) && a == this) return;
+        ugcListeners.Add(new WeakReference<EquipApplier>(this));
+    }
+
+    /// <summary>FUN_1414232f0 on one mesh: each surface's material (its override when one is set: the dye's copy) takes the
+    /// texture as decal map 0, uv set 0 with no transform and no tint; null puts back the file's own decal stage
+    /// (CItemUgcMeshContainer::FUN_141426980, the kept m_spTexture).</summary>
+    static void SetUgcDecal(MeshInstance3D n, Texture2D tex)
+    {
+        if (n.Mesh == null) return;
+        int surfs = n.Mesh.GetSurfaceCount();
+        for (int s = 0; s < surfs; s++)
+        {
+            var own = n.Mesh.SurfaceGetMaterial(s) as ShaderMaterial;
+            var over = n.GetSurfaceOverrideMaterial(s) as ShaderMaterial;
+            var sm = over ?? own;
+            if (sm == null || !ModelBuilder.IsCharacterShader(sm.Shader)) continue;
+            if (tex == null)
+            {
+                if (over == null || own == null) continue;
+                WriteDecal(over, null, own);
+                continue;
+            }
+            var copy = over ?? MaterialCopy.Of(sm);
+            WriteDecal(copy, tex, null);
+            if (over == null) n.SetSurfaceOverrideMaterial(s, copy);
+        }
+        // a fade running on an opaque mesh draws its blended copy of the mesh's own material over every surface
+        // (NodeFade.SwapOverride): the look goes on that copy too, so it shows at once. The client's fade (SetNodeAlpha
+        // @0x14098b3e0, alphaanimation.cpp:478-545) only scales each NiMaterialProperty's alpha and leaves the texturing
+        // property, where ApplyUgcImage's decal map is, as it is
+        if (NodeFade.SwapOverride(n) is { } faded && n.Mesh.SurfaceGetMaterial(0) is ShaderMaterial first
+            && ModelBuilder.IsCharacterShader(first.Shader))
+            WriteDecal(faded, tex, first);
+    }
+
+    /// <summary>The look as decal map 0 (FUN_1414232f0, itemugcmesh.cpp:518-536: map 0, uv 0) on <paramref name="m"/>, or with
+    /// no look <paramref name="own"/>'s decal stage put back.</summary>
+    static void WriteDecal(ShaderMaterial m, Texture2D tex, ShaderMaterial own)
+    {
+        if (tex == null)
+        {
+            m.SetShaderParameter(ShaderParam.HasDecal, own.GetShaderParameter(ShaderParam.HasDecal));
+            m.SetShaderParameter(ShaderParam.DecalTex, own.GetShaderParameter(ShaderParam.DecalTex));
+            m.SetShaderParameter(ShaderParam.DecalTransform, own.GetShaderParameter(ShaderParam.DecalTransform));
+            m.SetShaderParameter(ShaderParam.DecalTint, own.GetShaderParameter(ShaderParam.DecalTint));
+            return;
+        }
+        m.SetShaderParameter(ShaderParam.HasDecal, true);
+        using (var v = Variant.From(tex)) m.SetShaderParameter(ShaderParam.DecalTex, v);
+        m.SetShaderParameter(ShaderParam.DecalTransform, new Vector4(0f, 0f, 0f, 1f));
+        m.SetShaderParameter(ShaderParam.DecalTint, false);
+    }
+
+#if MS2_TESTHOOKS
+    /// <summary>The meshes an applied character's slot puts its UGC look on (<see cref="CollectUgcMeshes"/>); for the checks.</summary>
+    public IReadOnlyList<MeshInstance3D> UgcMeshesOf(Node3D visual, EquipSlot slot) =>
+        looks.TryGetValue(visual, out var l) && l.Parts.TryGetValue(slot, out var p) && p.UgcMeshes != null ? p.UgcMeshes : Array.Empty<MeshInstance3D>();
+
+    /// <summary>Whether a slot of an applied character holds its model-file and UGC-mesh lists (both null for an item that
+    /// is not designable); for the checks.</summary>
+    public (bool Models, bool UgcMeshes) PartListsOf(Node3D visual, EquipSlot slot) =>
+        looks.TryGetValue(visual, out var l) && l.Parts.TryGetValue(slot, out var p) ? (p.Models != null, p.UgcMeshes != null) : (false, false);
+
+    /// <summary>The item row reads <see cref="UccMeshOf"/> asked for (an id not in the kept table yet); for the checks.</summary>
+    public int UccRowReads;
+
+    /// <summary>The mesh count a slot of an applied character hung (0 when the item drew nothing); for the checks.</summary>
+    public int PartMeshCount(Node3D visual, EquipSlot slot) =>
+        looks.TryGetValue(visual, out var l) && l.Parts.TryGetValue(slot, out var p) ? p.Meshes.Count : 0;
+#endif
+
     /// <summary>The face skin mesh's material (its override, else its own) of an applied character, the one
     /// <see cref="ApplySkinDecal"/> puts the decal on; null when the look shows no such mesh. For the checks.</summary>
     public ShaderMaterial SkinDecalMaterial(Node3D visual) =>
@@ -1180,6 +1402,7 @@ public sealed partial class EquipApplier
 
     static void NoteNodes(Part part, ModelData md)
     {
+        part.Models?.Add(md);
         foreach (var b in md.Bones) part.NodeNames.Add(b.FileName ?? b.Name);
         foreach (var m in md.Meshes) part.NodeNames.Add(m.FileName ?? m.Name);
     }

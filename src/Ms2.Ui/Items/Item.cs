@@ -76,13 +76,32 @@ public sealed class Item
     /// (type 11, @0x1405a9b20, itemgem.h:323) overrides it — returns CGemPetSkin::vfunc_10 (@0x1405a6c10,
     /// itemgem.cpp:895-905): CPetDataTable::Find(m_nPetId) -> GetItemId(1) -> CItemData::GetIconPath(), or "" when
     /// the pet or its item data is missing; otherwise returns Data.IconPath.
-    /// STILL-OPEN: m_strName, UGC look local path, and GetMusicIconPath (score instrument icon) are not ported here.
+    /// Before the gem, a UGC look whose m_n30 is set (CItemUgc::FUN_1406320e0, itemsocketsystemutil.cpp:1695) answers
+    /// (item.cpp:2323-2328): the item data's icon when CUgcItemLook::FUN_1408934f0 (ugcdef.cpp:1570: uid 1 or state 1), else
+    /// the look's local icon path, CUgcItemLook::GetLocalPath (@0x140892ec0, <see cref="UgcProductIcons.LocalPath"/>): the
+    /// "./Custom/Download/Icon/" file of the design's itemicon PNG (or the blueprint icon).
+    /// STILL-OPEN: m_strName and GetMusicIconPath (score instrument icon) are not ported here.
     /// </summary>
     public string GetIconPath(GameTables tables) => GetIconPath(Record, Data, tables);
+
+    /// <summary>
+    /// Ours: whether the downloaded icon of a UGC look is on disk; the game's answer also queues the download when it is not
+    /// (CUgcManager::DownloadItemIcon, ugcmanager_4.cpp:1973). The client returns the local path while the file is still on its
+    /// way and draws an empty slot; with this set, the slot shows the item data's icon until the file is in, and the changed
+    /// path makes the slot load the design icon on the icon-ready refresh. Null (tests, no service): the client's path as is.
+    /// </summary>
+    public static Func<Ms2.Net.Packets.UgcLook, bool> UgcIconOnDisk;
 
     /// <inheritdoc cref="GetIconPath(GameTables)"/>
     public static string GetIconPath(Ms2.Net.Packets.EquipItem record, ItemData data, GameTables tables)
     {
+        if (record is { HasUgc: true, Ugc: { Flag30: not 0 } look })
+        {
+            if (look.Uid == 1 || look.State == 1) return data?.IconPath ?? "";
+            string local = UgcProductIcons.LocalPath(look);
+            if (local.Length > 0 && UgcIconOnDisk is { } onDisk && !onDisk(look)) return data?.IconPath ?? "";
+            return local;
+        }
         if (record is { GemType: 11 })
         {
             if (tables?.Pets.Find((uint)record.GemPetId) is not { } pet) return "";

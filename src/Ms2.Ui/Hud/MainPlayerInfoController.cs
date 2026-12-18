@@ -928,6 +928,15 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         for (int i = 0; i < SlotCount; i++) Host.Push(SlotBag + "." + i);
     }
 
+    /// <summary>SkillSlotBag::vfunc_ugc_2 @0x1417638f0 (skillslot.cpp:1624): a bag item's UGC icon arrived; the slot holding that
+    /// item (FindSlotByItemUid, :1610: the first whose item uid is it) rebinds (vfunc_10), so its icon is CItem::GetIconPath's again.</summary>
+    public void RefreshItemSlot(long uid)
+    {
+        if (uid == 0) return;
+        for (int i = 0; i < SlotCount; i++)
+            if (Shown(i).ItemUid == uid) { Host.Push(SlotBindingNames[i]); return; }
+    }
+
     /// <summary>
     /// SkillSlot::vfunc_25 @0x14175fbf0 of slot <paramref name="i"/> (<see cref="Skills.SkillSlotState.Item"/>): the uid of the item
     /// the shown slot finds (by its uid, item id or skill), 0 when none; CKeyTable::GetQuickSlotItemUidByKey (keytable.cpp:1546)
