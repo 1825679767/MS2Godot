@@ -387,19 +387,20 @@ public sealed class UiAssets
     }
 
     /// <summary>
-    /// Parses the shared dependency movies (<paramref name="keys"/>) on a worker thread while the field loads, then reads on
-    /// the same worker what the dialogs that open on their own in play (<paramref name="dialogs"/>) read on their first open
-    /// (their movies, code and layouts; <see cref="Ms2.Avm2.Flash.MovieSource.Warm"/>), so that open makes only its runtime.
-    /// One worker for both: the dialogs' imports are the movies just parsed. Done once per pack set; a later call finds
-    /// everything cached.
+    /// Reads the shared library movies (<paramref name="keys"/>) on a worker thread while the field loads, as a dialog that
+    /// imports them reads them (their movies, code and library layouts; <see cref="Ms2.Avm2.Flash.MovieSource.WarmLibrary"/>),
+    /// then on the same worker what the dialogs that open on their own in play (<paramref name="dialogs"/>) read on their
+    /// first open (their movies, code and layouts; <see cref="Ms2.Avm2.Flash.MovieSource.Warm"/>), so that open makes only
+    /// its runtime. One worker for both: the dialogs' imports are the movies just read. Done once per pack set; a later call
+    /// finds everything cached.
     /// </summary>
     public static void Prefetch(PackSet packs, string[] keys, params string[] dialogs)
     {
         var ui = new UiAssets(packs);
-        var src = dialogs.Length > 0 ? ui.Movies : null;   // the dialogs' source, taken on the main thread
+        var src = ui.Movies;   // the dialogs' source, taken on the main thread
         System.Threading.Tasks.Task.Run(() =>
         {
-            foreach (var k in keys) try { ui.Dependency(k); } catch { }
+            foreach (var k in keys) try { src.WarmLibrary(k); } catch (Exception e) { EngineCalls.Warn($"UI prefetch {k}: {e.Message}"); }
             // the two text fonts' TTFs: each is built from a parse of that font alone (the kept library has no glyphs), so
             // the first dialog that shows one (inventory, mastery, the shared components) does not parse it on the main thread
             foreach (var f in FontCache.TextFonts) try { ui.PrefetchFont(f); } catch { }

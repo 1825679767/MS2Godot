@@ -216,6 +216,25 @@ public sealed class MovieSource
         () => Layouts != null ? Layouts(key, true, () => LayoutJson.Build(Full(key), key, LibFull), null) : LayoutJson.Build(Full(key), key, LibFull));
 
     /// <summary>
+    /// Reads what <see cref="Open"/> reads of <paramref name="key"/> when a movie imports it: the movie and its own imports,
+    /// their ABC blocks and their library layouts (<see cref="Layout"/>). Safe on another thread like <see cref="Warm"/>; a
+    /// library is kept as long as the source either way, so this only reads it earlier.
+    /// </summary>
+    public void WarmLibrary(string key)
+    {
+        key = Path.GetFileNameWithoutExtension(key);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        void Lib(string k)
+        {
+            if (!seen.Add(k) || LibMovie(k) is not { } m) return;
+            foreach (var g in m.Imports) Lib(Path.GetFileNameWithoutExtension(g.Url));
+            LibAbc(k);
+            Layout(k);
+        }
+        Lib(key);
+    }
+
+    /// <summary>
     /// Reads and parses what <see cref="Open"/> of <paramref name="key"/> reads before it makes the runtime: the movie and its
     /// imports, their ABC blocks and their layouts. Safe on another thread (the caches above), so a dialog that opens on
     /// its own in play (a level-up notice, the revival dialog) can have these ready before it opens; its open then makes

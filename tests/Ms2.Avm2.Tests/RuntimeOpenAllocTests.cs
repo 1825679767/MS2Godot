@@ -94,6 +94,32 @@ public class RuntimeOpenAllocTests
         Assert.That(first, Is.LessThan(second * 5 / 4), "the first open parsed what the warm should have");
     }
 
+    /// <summary>The libraries a dialog imports (the name tags, the shared components) are read on a worker thread while the
+    /// field loads, as an import reads them: the first open of a dialog that imports only those then reads its own movie
+    /// and builds no library layout on the opening thread.</summary>
+    [Test]
+    [GameData]
+    public void AWarmedLibraryIsNotReadOrBuiltByTheFirstOpen()
+    {
+        var packs = new PackSet(DataSets.Dir());
+        int reads = 0;
+        byte[] Read(string k) { Interlocked.Increment(ref reads); return packs.FindByFileName("Resource/Gfx", k + ".gfx") is { } e ? packs.Read("Resource/Gfx", e) : null; }
+        const string movie = "uimyinfodialog";
+        var m = Read(movie) is { } b ? Ms2.Swf.SwfMovie.ParseLight(b) : null;
+        if (m == null) Assert.Ignore("no " + movie);
+        var libs = m.Imports.Select(g => System.IO.Path.GetFileNameWithoutExtension(g.Url)).ToList();
+        var src = new MovieSource(Read);
+        System.Threading.Tasks.Task.Run(() => { foreach (var k in libs) src.WarmLibrary(k); }).Wait();
+        int warmed = reads;
+        long layouts = GC.GetAllocatedBytesForCurrentThread();
+        foreach (var k in libs) src.Layout(k);
+        layouts = GC.GetAllocatedBytesForCurrentThread() - layouts;
+        src.Open(movie, r => r.Budget = 20_000_000);
+        TestContext.WriteLine($"{movie}: imports {string.Join(",", libs)}, {warmed - 1} movies read by the warm, library layouts after it {layouts} B, open read {reads - warmed}");
+        Assert.That(layouts, Is.LessThan(16 * 1024), "a library layout was built after the warm");
+        Assert.That(reads - warmed, Is.EqualTo(1), "the open read a library the warm left out");
+    }
+
     [Test]
     public void ABlockLoadedTwiceIntoOneRuntimeHasItsOwnPrivateNamespaces()
     {
