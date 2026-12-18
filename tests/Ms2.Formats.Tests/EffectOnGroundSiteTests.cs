@@ -19,8 +19,9 @@ public class EffectOnGroundSiteTests
     static readonly Site[] Reviewed =
     {
         new("net/CombatLayer.cs", 1, true, "an effect xml's nif parts on an actor, a node of it or a place (TryScene)"),
-        new("scripts/world/RegionSkills.cs", 2, true, "a region skill's or a field effect xml's nif parts, on an actor, its node or a place; "
-            + "and HangModel's raw instrument nif attached to a PC visual (StatePlayInstrument::vfunc_4, stateplayinstrumentdata.cpp:282-298, no effect xml)"),
+        new("scripts/world/RegionSkills.cs", 3, true, "a region skill's or a field effect xml's nif parts, on an actor, its node or a place; "
+            + "HangModel's raw instrument nif attached to a PC visual (StatePlayInstrument::vfunc_4, stateplayinstrumentdata.cpp:282-298, no effect xml); "
+            + "and SpawnWorldModel's raw fishing chair nif at its world spot (StateFishing::EquipRod, statefishingdata.cpp:502-527, no effect xml)"),
         new("scripts/world/GroundEffects.cs", 1, true, "a ground action's effect xml (a step's, a land's) at the character's feet"),
         new("scripts/world/TaxiStations.cs", 1, true, "the taxi station's reveal and default effect xmls at the station"),
         new("ui/WindowEffects.cs", 2, true, "a window avatar's effect xml nif parts (the skin preview's tail links, glide and mount "
@@ -36,6 +37,8 @@ public class EffectOnGroundSiteTests
             "the shared particle systems of a switched static field instancing's nif, no effect xml"),
         new("scripts/world/ActorSeqEffects.cs", 1, false, "a KFM actor's own nif particle systems, driven by its sequences and "
             + "bound to its skeleton, no effect xml"),
+        new("net/LiveFishingVisuals.cs", 1, false, "the fishing cursor's cube guide nif under the cursor root (Unk_FishLine::CreateGuide, "
+            + "fishingmanager.cpp:277-293), no effect xml"),
         new("net/EffectPreload.cs", 1, false, "a field preload's warm-up of an effect xml's nif part: hidden and not processed, "
             + "freed after one camera frame, never played or shown, so it has no place to snap"),
     };
