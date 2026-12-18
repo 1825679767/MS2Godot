@@ -1957,8 +1957,9 @@ public partial class MaskShape : Node2D
         // mark's line mask had no outline while it grew and shrank
         double ratio = o is AsMorphShape mo ? mo.Ratio : 0;
         if (o.Symbol?["paths"] is JsonArray ps)
-            foreach (var p in ps)
+            for (int pi = 0; pi < ps.Count; pi++)   // by index: JsonArray's enumerator is a boxed object, every refresh
             {
+                var p = ps[pi];
                 if (p["pts"] is not JsonArray a || a.Count < 6) continue;
                 var d = Points(a);
                 var e = ratio != 0 && p["to"] is JsonArray ta && ta.Count == a.Count ? Points(ta) : null;

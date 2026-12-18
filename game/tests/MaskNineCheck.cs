@@ -18,7 +18,7 @@ namespace Ms2Godot.Tests;
 /// the bottom left corner; the dialog stretches it to every pane size from the minimum to 80% of the stage height. Its
 /// polygons ignored the grid, so the corner was stretched with the pane and the map was cut off there (GitHub issue #156).
 /// Checks the polygons at every pane size step of 4 stage heights, with the mask inside a scaled ancestor, under a plain
-/// container, and at unit scale, and that refreshing an unchanged stretched mask allocates no more than a plain one. Quits with 0 when all hold, else 1.
+/// container, and at unit scale, and that refreshing an unchanged mask, plain or stretched, allocates nothing. Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class MaskNineCheck : Node
 {
@@ -139,6 +139,9 @@ public partial class MaskNineCheck : Node
             }
             long plain = Alloc(SymW, SymH), stretched = Alloc(400, 300);
             Is(stretched <= plain, $"refresh of an unchanged scale-9 mask allocates {stretched} bytes in 100 calls, a plain one {plain}");
+            // a clip mask is refreshed every frame its dialog syncs: an unchanged one makes no object (its path list is
+            // walked by index, as a JsonArray's enumerator is boxed)
+            Is(plain == 0 && stretched == 0, $"refresh of an unchanged mask allocates: plain {plain}, scale-9 {stretched} bytes in 100 calls");
         }
 
         GD.Print($"mask nine: {(fails.Count == 0 ? $"ok ({sizes} pane sizes)" : "FAIL " + string.Join("; ", fails))}");
