@@ -28,6 +28,8 @@ namespace Ms2Godot.Tests;
 ///   under the EffectNode), on the single-map and the multi-map form alike, kept over an opacity group change; a swoosh form
 ///   never takes the ribbon's detail alpha; single-map swooshes of one texture and tint share a material; the texture-path
 ///   swoosh keeps 1.
+/// - The captured trail (the Moon Rabbit cape swoosh, D3D9 capture: VS c12 = g_MaterialEmissive) draws with that emissive as
+///   its tint and 0.4 as its opacity.
 /// Needs MS2_DATA and MS2_NIFXML (or local.cfg). Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class SwooshMultiMapCheck : Node3D
@@ -147,6 +149,23 @@ public partial class SwooshMultiMapCheck : Node3D
         return n;
     }
 
+    /// <summary>The captured trail (Moon Rabbit cape battle idle, D3D9 capture: VS <c>mov o1, c12</c>, c12 = g_MaterialEmissive =
+    /// 0.866667, 0.6, 0.137255, 0.4; PS alpha = base alpha * c12.w) draws with that emissive as its tint and 0.4 as its opacity.</summary>
+    void Captured()
+    {
+        const string nif = "item/cape/eff_mantle_moonrabbit_trail.nif";
+        if (!packs.Exists(Archive, nif)) { fails.Add($"{nif}: the captured trail is missing from the data"); return; }
+        var sw = Make(nif);
+        if (sw == null) { fails.Add($"{nif}: no swoosh"); return; }
+        var mat = (ShaderMaterial)MaterialOf(sw);
+        var tint = TintOf(mat);
+        Expect((tint - new Vector3(0.866667f, 0.6f, 0.137255f)).Length() < 1e-3f,
+            $"{nif}: tint {tint}, the capture draws c12 = 0.867, 0.6, 0.137");
+        float op = mat.GetShaderParameter("opacity").AsSingle();
+        Expect(Mathf.Abs(op - 0.4f) < 1e-3f, $"{nif}: opacity {op}, the capture draws alpha c12.w = 0.4");
+        sw.QueueFree();
+    }
+
     void Run()
     {
         packs = PackSet.Shared(Settings.DataDir);
@@ -239,6 +258,7 @@ public partial class SwooshMultiMapCheck : Node3D
                 || pm.Shader == ((ShaderMaterial)SwooshEffect.MaterialFor(null, EffectStripParam.AlphaAdd, 1f)).Shader), $"{Plain}: not on the single-map material");
         p?.QueueFree();
         int tinted = WholeList();
+        Captured();
         GD.Print($"swoosh multi map: {movedMaps} moved maps, {rowChecks} row checks, {tinted} swoosh nifs tinted");
     }
 }
