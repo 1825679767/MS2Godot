@@ -68,6 +68,20 @@ public class ItemUseLivePlayerTests
         Assert.That(male.Gender, Is.EqualTo(0));
     }
 
+    /// <summary>Before the own FieldAddUser arrives the HUD player is seeded from the character-list block (the chosen path of
+    /// <see cref="PlayerStateLive.Apply"/>), so the first bag draw already carries that character's gender.</summary>
+    [Test]
+    public void TheCharacterListBlockGivesTheGenderBeforeTheOwnUserBlock()
+    {
+        var p = new PlayerState { Gender = 0 };
+        p.Apply(new MyCharacter(), new UserBlock { Name = "Chosen", Level = PlayerLevel, Gender = 1, JobCode = 30, Job = 300 });
+        Assert.That((p.Gender, p.JobGroup, p.Level), Is.EqualTo((1, 30, PlayerLevel)));
+        // the own user block, once it arrives, wins over the character-list block
+        p.Apply(new MyCharacter { User = new UserBlock { Name = "Live", Level = PlayerLevel, Gender = 0, JobCode = 30, Job = 300 } },
+            new UserBlock { Name = "Chosen", Level = PlayerLevel, Gender = 1, JobCode = 30, Job = 300 });
+        Assert.That(p.Gender, Is.EqualTo(0));
+    }
+
     [Test]
     [GameData]
     public void EveryItemsMarkFollowsTheLivePlayersGenderJobAndLevel()
