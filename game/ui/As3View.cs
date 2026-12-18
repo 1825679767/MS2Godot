@@ -106,19 +106,9 @@ public partial class As3View : Node2D
         else if (what == NotificationEnterTree && !retired) { inTree.Add(this); canvasLayer = GetCanvasLayerNode(); layerFrame = ulong.MaxValue; imeOwner ??= this; }
         else if ((what == NotificationParented || what == NotificationEnterCanvas) && IsInsideTree()) { canvasLayer = GetCanvasLayerNode(); layerFrame = ulong.MaxValue; }
         else if (what == NotificationExitTree && !retired) LeaveTree();
-        else if (what == NotificationVisibilityChanged && !ViewShown())
-        {
-            MouseOverUi = false; hitResult = false; hitMarks = -1;
-            ClearOwnLinkHover();
-            if (IsInsideTree() && Player != null && mouseGate.TryBeginSuppressedRollOut(Player.MouseActivated, Player.Dragging, force: true))
-            {
-                retestMarks = Player.RT.DisplayMarks; retestOther = Player.RT.HitMarks; retestMoves = moves;
-                Player.MouseRetest(covered: true);
-            }
-            // a hidden view holds no text: the held layers lay out once at the scale they have when it shows again
-            if (scaleHeld.Count > 0 || scaleDeferred.Count > 0) ReleaseScale();
-            Hidden?.Invoke();
-        }
+        // a retired view was hidden once at its release (HideReleased); a later toggle of a parent or its layer while the
+        // release queue frees it is not a hide of a live view
+        else if (what == NotificationVisibilityChanged && !retired && !ViewShown()) HiddenNow();
         else if (what == NotificationWMMouseExit)
         {
             MouseOverUi = false; hitResult = false; hitMarks = -1;
@@ -1423,6 +1413,37 @@ public partial class As3View : Node2D
         if (IsInsideTree()) LeaveTree();
     }
 
+    /// <summary>True once its dialog was released (<see cref="Retire"/>): its nodes may still be in the tree and visible in
+    /// it, but the dialog's canvas item no longer draws them, so nothing of it is on screen.</summary>
+    internal bool Retired => retired;
+
+    /// <summary>
+    /// The view was hidden: the mouse leaves it (the AS rollOut of what it was over), its link hover and held text layout
+    /// go, and the tooltips it opened close (<see cref="Hidden"/>).
+    /// </summary>
+    void HiddenNow()
+    {
+        MouseOverUi = false; hitResult = false; hitMarks = -1;
+        ClearOwnLinkHover();
+        if (IsInsideTree() && Player != null && mouseGate.TryBeginSuppressedRollOut(Player.MouseActivated, Player.Dragging, force: true))
+        {
+            retestMarks = Player.RT.DisplayMarks; retestOther = Player.RT.HitMarks; retestMoves = moves;
+            Player.MouseRetest(covered: true);
+        }
+        // a hidden view holds no text: the held layers lay out once at the scale they have when it shows again
+        if (scaleHeld.Count > 0 || scaleDeferred.Count > 0) ReleaseScale();
+        Hidden?.Invoke();
+    }
+
+    /// <summary>
+    /// Its released dialog stopped drawing it on the server alone (<see cref="MovieDialog.QueueFree"/>), without the
+    /// node visibility walk: the view runs what its visibility notification ran when it was on screen until then.
+    /// </summary>
+    internal void HideReleased(bool wasShown)
+    {
+        if (wasShown) HiddenNow();
+    }
+
     void LeaveTree()
     {
         inTree.Remove(this);
@@ -1473,9 +1494,10 @@ public partial class As3View : Node2D
         return cachedLayer;
     }
 
-    /// <summary>Whether this view is drawn: in the tree, visible in its CanvasItem chain, and its enclosing
-    /// CanvasLayer (if any) is visible. CanvasItem.IsVisibleInTree() does not check CanvasLayer.Visible.</summary>
-    bool ViewShown() => IsInsideTree() && IsVisibleInTree() && (canvasLayer == null || !IsInstanceValid(canvasLayer) || canvasLayer.Visible);
+    /// <summary>Whether this view is drawn: not retired (its released dialog's canvas item is hidden on the server, which
+    /// the node chain does not show), in the tree, visible in its CanvasItem chain, and its enclosing CanvasLayer (if any)
+    /// is visible. CanvasItem.IsVisibleInTree() does not check CanvasLayer.Visible.</summary>
+    bool ViewShown() => !retired && IsInsideTree() && IsVisibleInTree() && (canvasLayer == null || !IsInstanceValid(canvasLayer) || canvasLayer.Visible);
 
     /// <summary>Whether this view sits under the current scene while a field-move loading screen or Photo Mode suppresses scene input.</summary>
     bool SceneInputSuppressed() =>
@@ -2299,7 +2321,9 @@ public partial class FieldNode : Node2D
     public string DrawnKey { get; private set; }
 
     /// <summary>A redraw of the field is its face's.</summary>
-    public override void _Draw() => face.QueueRedraw();
+    // the face (under the clip) goes before the field when a release frees the dialog: a redraw queued before the release
+    // then has no face to pass on to
+    public override void _Draw() { if (IsInstanceValid(face)) face.QueueRedraw(); }
 
     void DrawFace()
     {

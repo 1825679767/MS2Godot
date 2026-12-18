@@ -352,6 +352,7 @@ public partial class MovieDialog : Node2D
     {
         if (released || IsQueuedForDeletion()) return;
         if (!IsInsideTree()) { base.QueueFree(); return; }
+        bool wasShown = view.IsVisibleInTree();
         released = true;
         Leave();
         view.Retire();
@@ -374,9 +375,12 @@ public partial class MovieDialog : Node2D
             RemoveChild(c);
             c.QueueFree();
         }
-        // the node's visibility, not only its canvas item's: a node hidden only on the server still runs its queued redraws,
-        // and a label drawn after the spread freed its line face (its child) reads a freed node
-        Visible = false;
+        // hidden on the server alone: the node visibility walk (Visible = false) notified every canvas item below, about
+        // 0.5 us a node, most of a release's cost. The nodes stay visible in the tree, so a redraw queued before the release
+        // still runs while the queue frees them: the draws that reach a child guard against a freed one (TextNode.AlignLine,
+        // the text field's _Draw), and the view runs its hidden work here (HideReleased)
+        RenderingServer.CanvasItemSetVisible(GetCanvasItem(), false);
+        view.HideReleased(wasShown);
         SpreadFree.Add(this, 1 + (clip != null ? 1 : 0) + view.NodeCount());
     }
 
@@ -419,6 +423,9 @@ public partial class MovieDialog : Node2D
     {
         // added to a parent: it joins the end of its layer's run (msLoader.loadSwf adds the loader at its layer's end)
         if (what == NotificationParented && GetParent() is { } parent) DialogLayerOrder.Added(parent, this, LayerOf);
+        // a parent or its canvas layer shown again sets each canvas item's server visibility from its node's: a released
+        // dialog stays hidden while the queue frees it
+        else if (what == NotificationVisibilityChanged && released) RenderingServer.CanvasItemSetVisible(GetCanvasItem(), false);
     }
 
     /// <summary>
