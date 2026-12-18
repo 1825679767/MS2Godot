@@ -446,7 +446,9 @@ public partial class FieldFishingModelCheck : Node3D
         if (!(multi.Tint.Z > multi.Tint.X && multi.Tint.Z > multi.Tint.Y)) fails.Add("line colour: the ribbon is not blue");
         if (multi.Mat.GetShaderParameter("detail_alpha").AsBool() != true) fails.Add("line colour: the detail alpha is not applied");
         var swoosh = SwooshEffect.MultiMap.Of(multi.Mesh, multi.Builder, null, EffectStripParam.AlphaStandard, 1f, false, EffectOpacityGroup.Full);
-        if (swoosh != null && swoosh.Tint != Vector3.One) fails.Add("line colour: a swoosh form of the mesh took the ribbon's tint");
+        // a swoosh form of the same mesh takes the emissive too (SwooshEffect.EmissiveOf) but not the ribbon's detail alpha
+        if (swoosh != null && swoosh.Tint.DistanceTo(multi.Tint) > 1e-5f) fails.Add($"line colour: a swoosh form of the mesh has tint {swoosh.Tint}, not the emissive");
+        if (swoosh != null && (swoosh == multi || swoosh.Mat.GetShaderParameter("detail_alpha").AsBool())) fails.Add("line colour: a swoosh form of the mesh took the ribbon's detail alpha");
     }
 
     async System.Threading.Tasks.Task Frames(int n)
