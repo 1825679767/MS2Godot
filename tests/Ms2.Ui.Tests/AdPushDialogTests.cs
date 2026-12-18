@@ -148,6 +148,41 @@ public sealed class AdPushDialogTests
         Assert.That(limited.Title, Is.EqualTo("Promo"));
     }
 
+    /// <summary>The two callbacks the movie scan lists as unanswered are shared-class code the client never answers in these
+    /// dialogs and these movies cannot raise: UIAdPushDialog (unit_140e3efd0.h:124) has no vfunc_28 override and UIDialog::vfunc_28 (@0x141925a50,
+    /// uidialog.cpp:860-905) answers only OnCloseDialog, OnStartDrag, OnStopDrag, OnTopMostLayer and OnEndClose; UIAdPushLimitedDialog::vfunc_28
+    /// (uiadpushlimiteddialog.cpp:211-233, @0x140e02890) answers onClickBuy and onClickMinMax only. onClickMinMax in uiadpushdialog
+    /// comes from AdPushLimitedDialog.setMinMax, whose m_maxComp the movie never places (the bundle is an AdPushLimitedBundleDialog
+    /// badge stack, minimized through the clickMaximize event, AdPushEntityLimitedBundle::SetBadge :889-895). onClickRandomSalePick
+    /// in uiadpushlimiteddialog comes from MeratMarketLimitedItemRenderer.m_randomSalePick, a button the movie's limited renderer
+    /// symbol does not contain, so the listener is never added and the button is never shown. FindNamed sees the load-time tree; that
+    /// the movies' timelines place no later instance was checked in the ABC and the GfxLayout dump (AbcProbe, GfxLayout).</summary>
+    [Test, GameData]
+    public void UnansweredMovieCallbacks_AreNotRaisableByTheseMovies()
+    {
+        var m = HudTests.Model();
+
+        var push = new AdPushDialogController();
+        var pushHost = HudTests.Load(push, m);
+        Assert.That(pushHost.FindNamed("m_limitedBundle"), Is.Not.Null, "the walk finds the bundle stack");
+        Assert.That(pushHost.FindNamed("m_maxComp"), Is.Null, "no AdPushLimitedDialog max component, so setMinMax never runs");
+        Assert.That(push.OnCallback("onClickMinMax", new object[] { true }), Is.False, "the client answers nothing here");
+
+        var bundle = new AdPushEntityLimitedBundle(1, MakeProduct(55, name: "Promo"));
+        var limited = new AdPushLimitedDialogController();
+        limited.SetOwner(bundle);
+        var limitedHost = HudTests.Load(limited, m);
+        Assert.That(limitedHost.FindNamed("m_maxComp"), Is.Not.Null, "the limited movie does place its max component");
+        Assert.That(limitedHost.FindNamed("m_limitedRenderer"), Is.Not.Null, "the walk finds the limited renderer");
+        Assert.That(limitedHost.FindNamed("m_randomSalePick"), Is.Null, "no random sale button, so the click never fires");
+        bool bought = false;
+        limited.BuyRequested += _ => bought = true;
+        Assert.That(limited.OnCallback("onClickRandomSalePick", new object[] { limitedHost.Obj(("productOID", "P_55")) }), Is.False,
+            "the client answers nothing here");
+        Assert.That(bought, Is.False);
+        Assert.That(bundle.Minimized, Is.False);
+    }
+
     [Test]
     public void AdPushDialog_RejectsNonLimitedBundlesAndDropsBuyLimitSoldOutOnUpdate()
     {
