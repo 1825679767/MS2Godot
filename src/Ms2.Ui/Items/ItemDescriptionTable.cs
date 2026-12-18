@@ -121,6 +121,9 @@ public sealed class ItemDescriptionTable
         return new ItemDescriptionTable(Encode(built));
     }
 
+    /// <summary>A table of the given rows (per id the texts in <see cref="Tags"/> order, null for a missing tag), for the tests.</summary>
+    internal static ItemDescriptionTable Of(Dictionary<int, string[]> rows) => new(Encode(rows));
+
     static byte[] Encode(Dictionary<int, string[]> rows)
     {
         var ids = rows.Keys.ToArray();

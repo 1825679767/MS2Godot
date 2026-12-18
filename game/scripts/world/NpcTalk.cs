@@ -819,11 +819,8 @@ public sealed partial class NpcTalk : Node
         player.ScriptDriven = true;
         player.Input2 = Vector2.Zero;
         if (SpecialNpcTalk.SoundNpc(npc, packetNpc) is { } soundNpc) Sound(soundNpc.Row.SoundStart, soundNpc.Position);   // CNpc::PlayStartSound (FUN_141b1ff80, FUN_141b200d0: only with the npc found)
-        // the talk runs in a field, where WorldService::GetLocalPlayer is the MyPC: the reward slots' item tooltips
-        // (ItemInfoSlot's ITooltip::vfunc_0, @0x141415c90) are built only with a local player
-        var model = new UiModel(tables) { HasLocalPlayer = true };
-        model.Player.Level = PlayerLevel();
-        model.Player.JobGroup = PlayerStats().JobGroup;     // the complete talk's reward items (FUN_140748050)
+        // a local player with its name, level and job group: the reward slots' item tooltips and the complete talk's rewards
+        var model = TalkCinematicController.FieldModel(tables, PlayerName, PlayerLevel(), PlayerStats().JobGroup);
         window = new MovieDialog(ui, side, model, size);
         layer.AddChild(window);
         Talks++;

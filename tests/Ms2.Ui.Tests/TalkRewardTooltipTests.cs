@@ -100,6 +100,31 @@ public class TalkRewardTooltipTests
         Assert.That(silent, Is.Empty, "dialogs that give no tooltip for a registered item slot");
     }
 
+    /// <summary>
+    /// The talk's field model carries the player's name: a reward item whose tooltip text names the player ($MyPCName$, the
+    /// value word ReplaceValueWords fills from the local player) shows that name in the talk window's reward tooltip. Neither
+    /// data set has such an item text today, so the item's text is given here (tables of the test's own).
+    /// </summary>
+    [Test]
+    [GameData]
+    public void TalkRewardTooltipNamesThePlayer()
+    {
+        const int itemId = 20000028;
+        if (Tables().Items.Get(itemId) == null) { Assert.Ignore("no item 20000028 in this data"); return; }
+        var t = new GameTables(packs, "en");
+        var texts = new string[ItemDescriptionTable.Tags.Length];
+        texts[Array.IndexOf(ItemDescriptionTable.Tags, "tooltipDescription")] = "Made for $MyPCName$.";
+        t.UseItemDescriptions(ItemDescriptionTable.Of(new() { [itemId] = texts }));
+        const string me = "Rewardtester";
+        var model = TalkCinematicController.FieldModel(t, me, 30, 10);
+        var c = new TalkCinematicController();
+        _ = new UiHost(new Player(new Runtime(), new System.Text.Json.Nodes.JsonObject { ["movie"] = "test" }), c, model);
+        model.ItemSlots["TalkCinematic_0"] = new ItemInfoSlot("TalkCinematic_0", Item.Create(t.Items, itemId, 1), 0, 0x11, 0x800);
+        var tip = c.GetSlotTooltip("TalkCinematic_0");
+        Assert.That(tip, Is.Not.Null);
+        Assert.That(tip.TryGetValue("itemDescription", out var d) ? d as string : null, Is.EqualTo("Made for " + me + "."));
+    }
+
     /// <summary>GitHub issue #217: hovering a quest reward item on the talk window's complete page shows that item's tooltip.</summary>
     [Test]
     [GameData]

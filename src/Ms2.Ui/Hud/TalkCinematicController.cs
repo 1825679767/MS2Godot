@@ -24,6 +24,20 @@ public sealed class TalkCinematicController : UiController
     public override string TypeName => "TalkCinematic"; // GetTypeName (:186)
 
     /// <summary>
+    /// The model of a talk run in a field, where WorldService::GetLocalPlayer is the MyPC: the reward slots' item tooltips
+    /// (ItemInfoSlot's ITooltip::vfunc_0, @0x141415c90) are built only with a local player, its name fills $MyPCName in the
+    /// item text (ReplaceValueWords), and the level and job group pick the complete talk's reward items (FUN_140748050).
+    /// </summary>
+    public static UiModel FieldModel(GameTables tables, string playerName, int level, int jobGroup)
+    {
+        var model = new UiModel(tables) { HasLocalPlayer = true };
+        model.Player.Name = playerName ?? "";
+        model.Player.Level = level;
+        model.Player.JobGroup = jobGroup;
+        return model;
+    }
+
+    /// <summary>
     /// A page (CCinematicContent, made from a CScriptContent by GetCinematicContent, :890): the text (m_name) with its words
     /// replaced, the content's illust (m_unk28, CScriptContent "illust", scriptcontent.cpp:64) and voice (m_unk20, "voiceID"),
     /// the image plate and the choices of a &lt;distractor&gt; page (CCinematicDistractor: the text and whether it has a goto).
