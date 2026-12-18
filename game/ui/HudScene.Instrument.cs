@@ -38,16 +38,21 @@ public partial class HudScene
         instrumentWatched = true;
         var mgr = EnsureInstrumentManager(live);
         Action<InstrumentMessage> got = mgr.OnPacket;
+        // IWorldServiceCallback: vfunc_4 (map left) runs at the field's leave (FUN_141bcf8d0, worldservice_1.cpp:5757-5763),
+        // vfunc_1 (map entered) at its load complete (:6920), both before the field enter movie (:6942). The map left's volume
+        // reapply (instrumentmanager.cpp:283-291) so comes before the movie's sound fade out, not after it.
+        Action<Ms2.Net.Packets.RequestFieldEnter> leaving = _ => mgr.OnMapLeft();
         Action<int, long> entered = (_, _) =>
         {
             if (InstrumentOpen) instrumentDialog.Close();
             live.LeaveOwnPlayInstrument();
-            mgr.OnMapLeft();
             mgr.OnMapEntered();
         };
         Action<int> pcLeft = mgr.OnActorRemoved;
         Action<bool> mute = muted => { if (muted) mgr.Mute(); else mgr.Unmute(); };
+        FieldAudio.InstrumentPlaying = () => mgr.Refs > 0;   // the cut scene fade's saved volumes (FUN_14125fe20's instrument refs)
         live.InstrumentReceived += got;
+        live.FieldMoveStarted += leaving;
         live.FieldEntered += entered;
         live.FieldPcLeft += pcLeft;
         SoundBuses.InstrumentMuteChanged += mute;
@@ -55,7 +60,8 @@ public partial class HudScene
         unwatchInstrument = () =>
         {
             unhookBuddies();
-            live.InstrumentReceived -= got; live.FieldEntered -= entered; live.FieldPcLeft -= pcLeft; SoundBuses.InstrumentMuteChanged -= mute; instrumentWatched = false;
+            live.InstrumentReceived -= got; live.FieldMoveStarted -= leaving; live.FieldEntered -= entered; live.FieldPcLeft -= pcLeft; SoundBuses.InstrumentMuteChanged -= mute; instrumentWatched = false;
+            FieldAudio.InstrumentPlaying = static () => false;
             if (InstrumentOpen) instrumentDialog.Close();
             live.LeaveOwnPlayInstrument();
             mgr.OnMapLeft();

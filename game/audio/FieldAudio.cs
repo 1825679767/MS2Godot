@@ -182,9 +182,12 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
     /// sounds at once; SetCategoryVolume(2) also sets the music system's volume, applied to the playing cue here.</summary>
     public static void ApplyVolumes(Ms2.Formats.Options.SoundVolumes v)
     {
-        Fades.Cancel(1);
-        Fades.Cancel(2);
-        Ms2.Formats.Options.SoundMix.Shared.Apply(v);
+        Fades.Reapply(v);   // a running fade of 1 and 2 drops, unless a cut scene holds them out (SoundFades.HoldOut)
+        VolumesApplied();
+    }
+
+    static void VolumesApplied()
+    {
         SoundBuses.Sync();
         Instance?.ApplyMusicVolume();
         if (Ms2Godot.Net.LiveSession.LiveCheck) GD.Print($"audio: volumes {SoundBuses.Describe()} music volume {Ms2.Formats.Options.SoundMix.Shared.MusicVolume:F2}");
@@ -219,16 +222,30 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
     }
 
     /// <summary>UICutSceneMovie::SetSoundFade's body (@0x14190f270, uicutscenemovie.cpp:197-213): the sound options are applied
-    /// again (FUN_14125fe20 of the saved options), then categories 2 (bgm) and 1 (environment) fade out or in over 1000 ms.</summary>
+    /// again (FUN_14125fe20 of the saved options), then categories 2 (bgm) and 1 (environment) fade out or in over 1000 ms.
+    /// The fade out holds them out until the fade in (<see cref="Ms2.Formats.Options.SoundFades.HoldOut"/>): a bgm cue that
+    /// starts during the movie, or a volume reapply then, stays silent. Deviation: the client's reapply gives bgm back once the
+    /// 1 s fade is over (an instrument release, a map leave, the options apply); the hold keeps it out until the movie ends.
+    /// The saved volumes keep bgm out while a nearby instrument plays (FUN_14125fe20's instrument refs, <see cref="InstrumentPlaying"/>).</summary>
     public static void CutSceneSoundFade(bool fade)
     {
-        const int nFadeTime = 1000;
         var mix = Ms2.Formats.Options.SoundMix.Shared;
-        ApplyVolumes(Ms2.Formats.Options.SoundVolumes.From(GameOptions.Current.SoundOption, false, mix.AppActive));
-        if (fade) { Fades.StartFadeOut(2, nFadeTime); Fades.StartFadeOut(1, nFadeTime); }
-        else { Fades.StartFadeIn(2, nFadeTime); Fades.StartFadeIn(1, nFadeTime); }
+        Fades.CutSceneFade(fade, Ms2.Formats.Options.SoundVolumes.From(GameOptions.Current.SoundOption, InstrumentPlaying(), mix.AppActive));
+        VolumesApplied();
         if (Ms2Godot.Net.LiveSession.LiveCheck) GD.Print($"audio: cut scene sound fade {(fade ? "out" : "in")} started: {SoundBuses.Describe()}");
     }
+
+    /// <summary>A session that leaves with its movie's fade still out (no vfunc_53 ran) gives the categories back at once, so
+    /// the next session's bgm is not held silent.</summary>
+    public static void EndCutSceneHold()
+    {
+        if (Fades.EndCutSceneHold(Ms2.Formats.Options.SoundVolumes.From(GameOptions.Current.SoundOption, InstrumentPlaying(), Ms2.Formats.Options.SoundMix.Shared.AppActive)))
+            VolumesApplied();
+    }
+
+    /// <summary>CInstrumentManager's refs > 0 (FUN_14125fe20 keeps bgm at 0 while a nearby instrument plays and
+    /// OffBgmWhilePlayInstrument is on): set by the HUD's instrument watch, false without one.</summary>
+    public static System.Func<bool> InstrumentPlaying = static () => false;
 
     double fadeLogClock;
 
@@ -314,6 +331,7 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
         // the saved volumes, as the client applies them at startup (CGameOption::FUN_141243860, gameoption.cpp:1925)
         var mix = Ms2.Formats.Options.SoundMix.Shared;
         mix.Apply(Ms2.Formats.Options.SoundVolumes.From(GameOptions.Current.SoundOption, false, mix.AppActive));
+        Fades.ReassertHolds();   // a field build during a cut scene movie keeps its bgm and environment out (SoundFades.HoldOut)
         SoundBuses.Sync();
         categoryMusicVolume = mix.MusicVolume;
         MusicVolume = categoryMusicVolume;

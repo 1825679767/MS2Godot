@@ -1985,6 +1985,7 @@ public partial class LiveSession : Node
         exitCts.Cancel();
         CancelPendingMove();
         StopGuide();
+        Ms2Godot.FieldAudio.EndCutSceneHold();   // nor a cut scene's sound fade out
         Ms2.Ui.FieldMoveCover.Lower();        // no field move outlives the session
         Ms2.Net.Packets.TermTagStore.Instance.Clear();   // CSceneStateMulti::OnLeave (scenestatemulti.cpp:370)
         StopCombatEffects();                  // nor a time scale change

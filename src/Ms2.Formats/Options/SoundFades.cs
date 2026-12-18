@@ -10,6 +10,10 @@ namespace Ms2.Formats.Options;
 public sealed class SoundFades
 {
     public const int EnvironmentCategory = 1;
+    /// <summary>CSoundEventMgr's bgm category (the music system's volume, <see cref="SoundMix.MusicVolume"/>).</summary>
+    public const int BgmCategory = 2;
+    /// <summary>SetSoundFade's nFadeTime (uicutscenemovie.cpp:205-211).</summary>
+    public const int CutSceneFadeMs = 1000;
     /// <summary>CSoundEventMgr::FadeInEnvironmentSounds (@0x14177b900, soundeventmgr.cpp:1004-1009): StartFadeIn(1, 1000).</summary>
     public const int EnvironmentFadeInMs = 1000;
     /// <summary>Smooth linear exit tail for carried dying ambient voices on field leave (worldservice_1.cpp:10008, soundeventmgr.cpp:1014-1025).</summary>
@@ -30,6 +34,7 @@ public sealed class SoundFades
     readonly Func<long> clockMs;
     readonly Fade[] slots = new Fade[SoundMix.CategoryCount];
     int activeCount;
+    int heldOut;   // one bit per category: the cut scene pane's fade out holds it (see HoldOut)
 
     public SoundFades(SoundMix mix, Func<long> clockMs) { this.mix = mix; this.clockMs = clockMs; }
 
@@ -41,6 +46,7 @@ public sealed class SoundFades
     void SetSlot(int category, int mode, float volume, int ms)
     {
         if ((uint)category >= SoundMix.CategoryCount) return;
+        if (mode == FadeIn && HeldOut(category)) return;   // a held category stays out until the hold ends
         if (!slots[category].Active) activeCount++;
         slots[category] = new Fade { Active = true, Mode = mode, Volume = volume, StartMs = clockMs(), PeriodMs = ms };
     }
@@ -59,6 +65,7 @@ public sealed class SoundFades
     /// </summary>
     public void FadeInEnvironment(float targetVolume, int ms = EnvironmentFadeInMs)
     {
+        if (HeldOut(EnvironmentCategory)) return;   // a cut scene holds the environment out (HoldOut)
         float target = targetVolume < 0f ? 0f : targetVolume;
         SetSlot(EnvironmentCategory, FadeIn, target, ms);
         mix.SetCategoryVolume(EnvironmentCategory, ms > 0 ? 0f : target);
@@ -76,6 +83,75 @@ public sealed class SoundFades
         float t = elapsedSeconds <= 0f ? 0f : elapsedSeconds / durationSeconds;
         linear = startLinear * (1f - t);
         return linear > 1e-6f;
+    }
+
+    /// <summary>
+    /// The cut scene pane's fade out (m_bSoundFaded, UICutSceneMovie::SetSoundFade @0x14190f270, uicutscenemovie.cpp:197-213)
+    /// holds categories 2 and 1 out until the movie's end fades them back in (vfunc_53 @0x14190ed50, :113). The client's
+    /// FUN_14125fe20 reapply leaves a category alone only while its fade runs (the next UpdateFades overwrites it); after the
+    /// 1 s fade, an instrument Release (instrumentmanager.cpp:1412-1422), a map leave (:283-291), the options apply
+    /// (gameoptionstruct.cpp:647) or a sound device reload (soundservice.cpp:940) gives bgm and environment back mid-movie.
+    /// Deviation: the hold keeps them at 0 until vfunc_53 for every reapply here (<see cref="Reapply"/>, <see cref="ReassertHolds"/>):
+    /// an options save, an instrument player leaving, a field answer or a field build that comes during the movie.
+    /// While held, a fade in is ignored and a reapply leaves the category at its fade out's value (0 once the fade is over).
+    /// </summary>
+    public void HoldOut(int category, bool on)
+    {
+        if ((uint)category >= SoundMix.CategoryCount) return;
+        if (on) heldOut |= 1 << category;
+        else heldOut &= ~(1 << category);
+    }
+
+    public bool HeldOut(int category) => (uint)category < SoundMix.CategoryCount && (heldOut & (1 << category)) != 0;
+
+    /// <summary>
+    /// The sound options applied again (FUN_14125fe20, gameoptionstruct.cpp:2727-2752): a running fade of the environment (1)
+    /// or bgm (2) category is dropped so the saved volume stays, unless the category is held out (<see cref="HoldOut"/>):
+    /// then its fade goes on and, once the fade is over, it stays at 0. Zero allocations.
+    /// </summary>
+    public void Reapply(SoundVolumes v)
+    {
+        if (!HeldOut(EnvironmentCategory)) Cancel(EnvironmentCategory);
+        if (!HeldOut(BgmCategory)) Cancel(BgmCategory);
+        mix.Apply(v);
+        ReassertHolds();
+    }
+
+    /// <summary>After a volume apply that bypasses <see cref="Reapply"/> (the field audio's open on a field build): a held
+    /// category goes back to its fade out's value (0 once the fade is over). Nothing to do without a hold. Zero allocations.</summary>
+    public void ReassertHolds()
+    {
+        if (heldOut == 0) return;
+        Update();   // a held fade that still runs sets its value now, not one frame late
+        for (int cat = 0; cat < slots.Length; cat++)
+            if (HeldOut(cat) && !slots[cat].Active) mix.SetCategoryVolume(cat, 0f);
+    }
+
+    /// <summary>UICutSceneMovie::SetSoundFade's body (@0x14190f270, uicutscenemovie.cpp:197-213): the saved sound options are
+    /// applied again (FUN_14125fe20), then categories 2 (bgm) and 1 (environment) fade out or in over
+    /// <paramref name="ms"/>. The fade out holds them out (<see cref="HoldOut"/>) and the fade in ends the hold first.</summary>
+    public void CutSceneFade(bool fade, SoundVolumes saved, int ms = CutSceneFadeMs)
+    {
+        if (!fade) HoldCutScene(false);
+        Reapply(saved);
+        if (fade) { StartFadeOut(BgmCategory, ms); StartFadeOut(EnvironmentCategory, ms); HoldCutScene(true); }
+        else { StartFadeIn(BgmCategory, ms); StartFadeIn(EnvironmentCategory, ms); }
+    }
+
+    /// <summary>The hold ends with no fade (a session that leaves with its movie's fade still out): the saved volumes come back
+    /// at once. False when nothing was held.</summary>
+    public bool EndCutSceneHold(SoundVolumes saved)
+    {
+        if (!HeldOut(BgmCategory) && !HeldOut(EnvironmentCategory)) return false;
+        HoldCutScene(false);
+        Reapply(saved);
+        return true;
+    }
+
+    void HoldCutScene(bool on)
+    {
+        HoldOut(BgmCategory, on);
+        HoldOut(EnvironmentCategory, on);
     }
 
     /// <summary>Drops any active fade on <paramref name="category"/> so a subsequent <see cref="Update"/> does not overwrite an explicit volume restore.</summary>
