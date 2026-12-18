@@ -42,7 +42,32 @@ public class RuntimeOpenAllocTests
         for (int i = 0; i < 10; i++) Open();
         double ms = sw.Elapsed.TotalMilliseconds / 10;
         TestContext.WriteLine($"second open of uiquestdialog: {bytes} B, {ms:F3} ms");
-        Assert.That(bytes, Is.LessThan(2_650_000));   // 2589464 B (Release)
+        Assert.That(bytes, Is.LessThan(1_850_000));   // 1747648 B (Release); 2589464 B while every loaded script's traits were bound at load
+    }
+
+    /// <summary>A dialog's movie and its imports load hundreds of scripts and run a few dozen: a script's traits are bound
+    /// when it is first used (its definition looked up, or run as the entry script), never at load.</summary>
+    [Test]
+    [GameData]
+    public void OnlyUsedScriptsBindTheirTraits()
+    {
+        var packs = new PackSet(DataSets.Dir());
+        var src = new MovieSource(k => packs.FindByFileName("Resource/Gfx", k + ".gfx") is { } e ? packs.Read("Resource/Gfx", e) : null);
+        var (rt, player) = src.Open("uiquestdialog", r => r.Budget = 20_000_000);
+        player.External = (n, a) => null;
+        player.Start();
+        int loaded = 0, bound = 0, started = 0;
+        foreach (var ctx in rt.Abcs)
+            foreach (var so in ctx.Scripts)
+            {
+                loaded++;
+                if (so.Traits != null) bound++;
+                if (so.Started) started++;
+                Assert.That(so.Traits != null, Is.EqualTo(so.Started), $"{ctx.Label} script {ctx.Scripts.IndexOf(so)}");
+            }
+        TestContext.WriteLine($"uiquestdialog: {loaded} scripts loaded, {bound} bound, {started} started");
+        Assert.That(started, Is.GreaterThan(0));
+        Assert.That(bound, Is.LessThan(loaded / 4), "the scripts' traits were bound at load");
     }
 
     /// <summary>A dialog that opens on its own in play (the revival dialog) is warmed on a worker thread while the field

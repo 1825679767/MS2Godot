@@ -9,6 +9,17 @@ public sealed class ScriptObject : AsObject
     public ScriptInfo Info;
     public bool Started;
     public override bool IsDynamic => true;
+
+    /// <summary>Binds the script's traits (its definitions' slots, methods and accessors) the first time it is used. Only
+    /// the runtime hands a script out, and only after <see cref="Runtime"/>'s EnsureScript, so nothing reads them before;
+    /// most scripts a movie loads are never used.</summary>
+    internal void Bind()
+    {
+        if (Traits != null) return;
+        Traits = new TraitTable();
+        Ctx.ApplyTraits(Traits, Info.Traits, new Scope(this, false, null), null, isStatic: true);
+        Slots = Traits.NewSlots();
+    }
 }
 
 /// <summary>
@@ -129,6 +140,7 @@ public sealed partial class Runtime
     {
         if (so.Started) return;
         so.Started = true;
+        so.Bind();
         var init = so.Ctx.Method(so.Info.Init, new Scope(so, false, null), null);
         init.Invoke(so, Array.Empty<object>());
     }
@@ -140,10 +152,9 @@ public sealed partial class Runtime
         Abcs.Add(ctx);
         foreach (var si in abc.Scripts)
         {
-            var so = new ScriptObject { Ctx = ctx, Info = si, Traits = new TraitTable() };
-            ctx.ApplyTraits(so.Traits, si.Traits, new Scope(so, false, null), null, isStatic: true);
-            so.Slots = so.Traits.NewSlots();
-            so.Class = ObjectClass;
+            // the traits are bound when the script is first used (EnsureScript): a dialog's movie loads hundreds of scripts
+            // and runs a few dozen
+            var so = new ScriptObject { Ctx = ctx, Info = si, Class = ObjectClass };
             ctx.Scripts.Add(so);
             foreach (var t in si.Traits)
             {
