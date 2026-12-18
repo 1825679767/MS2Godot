@@ -237,6 +237,7 @@ public class CutSceneMovieSwfTests
     [GameData]
     public void TheOwnRateStepAllocatesNothingBeyondTheFramesItBuilds()
     {
+        Measure(true);   // the first run in a process pays a one-off 64 B (a lazy static of the step), so a lone run failed on it
         var (stepBytes, stepFrames, first, last, frames) = Measure(true);
         var (baseBytes, baseFrames, _, _, _) = Measure(false);
         TestContext.Out.WriteLine($"frames {first}..{last} of {frames}: the step {stepBytes} B on {stepFrames} frames, GotoFrame alone {baseBytes} B on {baseFrames} frames");
