@@ -94,6 +94,11 @@ public sealed class MovieSource
         return this;
     }
 
+    internal bool Pinned(string key)
+    {
+        lock (used) return pinned.Contains(Path.GetFileNameWithoutExtension(key));
+    }
+
     void Touch(string key)
     {
         if (Budget <= 0) return;
@@ -248,8 +253,15 @@ public sealed class MovieSource
     public void Warm(string key)
     {
         key = Path.GetFileNameWithoutExtension(key);
+        // pinned before the read, so a trim on another thread cannot let it go in between; a key with no movie is not kept
+        bool was;
+        lock (used) was = pinned.Contains(key);
         Pin(key);
-        if (Movie(key) is not { } m) return;
+        if (Movie(key) is not { } m)
+        {
+            if (!was) lock (used) pinned.Remove(key);
+            return;
+        }
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { key };
         void Imports(SwfMovie mm)
         {

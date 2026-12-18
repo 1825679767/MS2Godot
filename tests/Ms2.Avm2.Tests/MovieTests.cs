@@ -203,6 +203,14 @@ public class MovieTests
     static string DisplayListOnly(MovieSource source, string key) => DisplayList(source, key, out _);
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    [Test]
+    public void WarmingAKeyWithNoMovieKeepsNoPin()
+    {
+        var src = new MovieSource(_ => null) { Budget = 1 };
+        src.Warm("nomovie");
+        Assert.That(src.Pinned("nomovie"), Is.False, "a warmed key with no movie is not pinned");
+    }
+
     static void OpenAndClose(MovieSource source, string key)
     {
         OpenOnly(source, key);
