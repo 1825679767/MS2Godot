@@ -51,11 +51,13 @@ public sealed class CollectItemGroupEventDialogController : UiController
     /// <summary>The slots the last Refresh filled (m_slots: the condition slots, then the reward slot), for tests.</summary>
     public int SlotCount { get; private set; }
 
-    /// <summary>OnLoadComplete @0x140be7130: the three tab clicks, the three members, the receive click, the condition panel hidden,
-    /// RefreshEvents, SelectEvent(0) and the 0x898 listener.</summary>
+    /// <summary>OnLoadComplete @0x140be7130: the X (BindCloseButton("m_closeButton"), uicollectitemgroupeventdialog.cpp:141), the three
+    /// tab clicks, the three members, the receive click, the condition panel hidden, RefreshEvents, SelectEvent(0) and the 0x898
+    /// listener.</summary>
     public override void OnLoadComplete()
     {
         base.OnLoadComplete();
+        if (Host.Child("m_closeButton") is { } close) Listen(close, Close);
         selected = -1;
         for (int i = 0; i < ButtonCount; i++)
         {

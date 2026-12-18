@@ -235,4 +235,23 @@ public class CollectItemGroupEventTests
         Assert.That(c.SlotCount, Is.EqualTo(0));
         Assert.That(o.Rt.Errors, Is.Empty);
     }
+
+    /// <summary>OnLoadComplete's BindCloseButton("m_closeButton") (uicollectitemgroupeventdialog.cpp:141): a click on the X closes the
+    /// window with its tween (vfunc_67 = UIDialog's, :179-182) and the close unloads it.</summary>
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void TheXClosesTheWindow(string set)
+    {
+        var r = new Rig();
+        var o = Open(set, r);
+        if (o == null) { Assert.Pass(NoMovie); return; }
+        int unloads = 0;
+        o.C.Unloaded += () => unloads++;
+        var x = o.Host.Child("m_closeButton");
+        Assert.That(x, Is.Not.Null, "the movie's X");
+        o.Host.Invoke(x, "dispatchEvent", o.Host.RT.Construct(o.Host.RT.GetClass("flash.events.Event"), new object[] { "buttonClick" }));
+        for (int i = 0; i < 120 && !o.C.IsClosed; i++) o.P.Tick();
+        Assert.That((o.C.IsClosed, unloads), Is.EqualTo((true, 1)), "the X closes and unloads the window");
+        Assert.That(o.Rt.Errors, Is.Empty);
+    }
 }
