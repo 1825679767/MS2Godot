@@ -82,6 +82,24 @@ public class TradeDialogTests
         }
     }
 
+    /// <summary>vfunc_66 (@0x141b273b0, uitradedialogex.cpp:185) with the inventory closed sends "openWindowPos" once; the
+    /// inventory's answer (uiinventorydialog.cpp:813-824, :1569-1579) never asks the trade again, so an inventory that does not
+    /// open leaves the trade where it is.</summary>
+    [Test]
+    [GameData]
+    public void TheInventoryAnswerThatDidNotOpenTheInventoryDoesNotAskAgain()
+    {
+        Packs();
+        var (book, _) = NewBook();
+        var c = new TradeDialogController { Book = book, OwnedMeso = () => 5000, OpenInventory = () => null };
+        Load(c, NewModel());
+        int asks = 0;
+        c.InventoryWindowPos += id => { asks++; Assert.That(id, Is.EqualTo(TradeDialogController.UiId)); if (asks < 3) c.PlaceBesideOpenedInventory(); };
+        c.PlaceBesideInventory();
+        Assert.That(asks, Is.EqualTo(1), "one openWindowPos, the refused inventory's answer does not ask again");
+        c.Close();
+    }
+
     /// <summary>UIObject::vfunc_47 (uitradedialogex.cpp:240, :163): the load takes the own pc's move and skill channels, the close gives
     /// them back.</summary>
     [Test]

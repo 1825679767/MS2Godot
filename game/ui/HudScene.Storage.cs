@@ -136,7 +136,7 @@ public partial class HudScene
         c.InventoryWindowPos += _ =>
         {
             if (inventory == null || inventory.IsClosed) OpenInventory();
-            store?.PlaceBesideInventory();
+            store?.PlaceBesideOpenedInventory();
         };
         c.NoticeText += SystemNoticeText;
         c.Button += name => GD.Print($"storage: {name} is not ported");

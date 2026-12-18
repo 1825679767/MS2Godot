@@ -241,6 +241,16 @@ public class StoreDialogController : UiController, IStoreSlotOwner
         else InventoryWindowPos?.Invoke(DialogId);
     }
 
+    /// <summary>The inventory that "openWindowPos" opened places itself beside this dialog (UIInventoryDialog::OnMessage,
+    /// uiinventorydialog.cpp:813-824, then its vfunc_66 @0x14199c020, :1569-1579: FUN_141275c30 with the asker found by id).
+    /// The answer never comes back to this dialog's vfunc_66: an inventory that did not open (the guide refuses it, no bag yet)
+    /// leaves this dialog where it is.</summary>
+    public void PlaceBesideOpenedInventory()
+    {
+        if (Host?.Entity == null || OpenInventory() is not { } inv) return;
+        PlaceSideBySide(this, OpenPosition(), inv);
+    }
+
     /// <summary>vfunc_67 (@0x141b0f0c0): the listeners dropped and UIDialog's close; m_198 = 0, the search text cleared.
     /// SendNpcTalkMode0 first when a talk is open (:541), then CStore::RequestSort (:543).</summary>
     public override void Close()

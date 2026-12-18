@@ -82,7 +82,7 @@ public partial class HudScene
         c.InventoryWindowPos += _ =>
         {
             if (inventory == null || inventory.IsClosed) OpenInventory();
-            fittingDoll?.PlaceBesideInventory();
+            fittingDoll?.PlaceBesideOpenedInventory();
         };
         var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
         c.Unloaded += () =>
