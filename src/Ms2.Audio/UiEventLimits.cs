@@ -12,17 +12,27 @@ public sealed class UiEventLimits
     readonly EffectVoiceSlots slots = new(EffectVoiceSlots.ClientChannels);
     readonly Action[] stops = new Action[EffectVoiceSlots.ClientChannels];
 
+    /// <summary>Seconds a sound's instance is kept past the sound's length when its end never reaches <see cref="Release"/>.</summary>
+    public const double Backstop = EffectVoiceSlots.DoNotStopSeconds;
+
     /// <summary>Sounds the event limits dropped.</summary>
     public int Failed { get; private set; }
 
+    /// <summary>The instances of an event the field's effect sounds hold now (the client has one event system: its max playbacks
+    /// count a system sound's and an effect's instances together). Set by the field's audio while it is open.</summary>
+    public Func<FevEvent, int> Peer;
+
     /// <summary>The ticket of a new sound of <paramref name="ev"/> (the event's FEV record, null for a sound with no event) at
-    /// <paramref name="now"/> seconds, or 0 when the limit fails it. A sound it steals from is stopped here.</summary>
+    /// <paramref name="now"/> seconds, or 0 when the limit fails it. The sound holds its instance for <paramref name="seconds"/>
+    /// or until <see cref="Release"/> (the owner calls it when the sound really ends or is stopped; a looping one holds it until then). A sound it steals from is stopped here.</summary>
     public int Admit(FevEvent ev, float volume, double seconds, bool loops, double now)
     {
         int ticket = slots.Start(ev, ev?.MaxPlaybacks ?? 0, ev?.MaxPlaybacksBehavior ?? 0, ev?.Priority ?? 0, volume, now, now + seconds,
-            out bool stolen, loops);
+            out bool stolen, loops, ev != null && ev.MaxPlaybacks > 0 ? Peer?.Invoke(ev) ?? 0 : 0);
         if (ticket == 0) { Failed++; return 0; }
         int slot = slots.SlotOf(ticket);
+        // NOTE: the steal stops the older sound at once with no fade-out; FMOD's steal oldest fades it out by the event's own
+        // fade-out time. Only 32 events steal (24 with 1 instance, 7 with 5, 1 with 10) and none is a voice line, so it stays.
         if (stolen) stops[slot]?.Invoke();
         stops[slot] = null;
         return ticket;

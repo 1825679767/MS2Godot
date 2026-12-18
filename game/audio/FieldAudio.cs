@@ -44,6 +44,8 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
         CarryMusic();
         musicSink.Close();
         UnchainAll();
+        ReleaseUiHandles();
+        if (ui != null && ui.EventLimits.Peer == peerHeld) ui.EventLimits.Peer = null;
         if (Instance == this) Instance = null;
         // the field's voices free with it, looping ones too: none outlives its field
         int made = made3d;
@@ -114,6 +116,7 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
     float[] slotSegmentVolume = System.Linq.Enumerable.Repeat(1f, MusicCrossfade.SlotCount).ToArray();
     /// <summary>The session's UI players (<see cref="UiAudio"/>), bound to this field's bank in <see cref="Open"/>.</summary>
     UiAudio ui;
+    System.Func<Ms2.Audio.FevEvent, int> peerHeld;
     /// <summary>The UI players (<see cref="UiAudio.PlayerCount"/>).</summary>
     public const int UiPlayerCount = UiAudio.PlayerCount;
     /// <summary>UI player <paramref name="i"/> (null before <see cref="Open"/>), for the checks.</summary>
@@ -321,6 +324,8 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
     {
         Instance = this;
         ui = UiAudio.Ensure(this);   // the flow's or the HUD's; this node's own only without either
+        peerHeld ??= ev => voiceSlots.SoundingOf(ev, audioClock);
+        ui.EventLimits.Peer = peerHeld;   // a system sound's event counts this field's effect sounds of it
         var dir = PackSet.ResolveDirectory(dataDir, "Sound");
         if (dir == null || PackSet.ResolveFile(dir, "MS2Sound.fev") == null)
         {
@@ -1721,9 +1726,10 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
     {
         var clip = library?.ResolveEvent(eventName);
         if (clip == null || ui == null) return false;
-        ui.PlayClip(clip, keep: false);   // an item's own sound, of many: decoded for this play, as before the UI rows were kept
-        if (Ms2Godot.Net.LiveSession.LiveCheck) GD.Print($"audio: event {eventName} -> {clip.Name} volume {clip.Volume:F2}{(clip.Loops ? " loops" : "")}");
-        return true;
+        // an item's own sound, of many: decoded for this play, as before the UI rows were kept; false when its event's limit drops it
+        bool played = ui.PlayClip(clip, keep: false) != null;
+        if (Ms2Godot.Net.LiveSession.LiveCheck) GD.Print($"audio: event {eventName} -> {clip.Name} volume {clip.Volume:F2}{(clip.Loops ? " loops" : "")}{(played ? "" : " not played")}");
+        return played;
     }
 
     /// <summary>
@@ -2411,7 +2417,8 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
         double length = (clip.Seconds > 0 ? clip.Seconds : wav.GetLength()) / rate;
         bool loopsFull = clip.Loops && voiceSlots.Looping >= voiceSlots.MaxLooping;
         int ticket = voiceSlots.Start(ev, ev?.MaxPlaybacks ?? 0, ev?.MaxPlaybacksBehavior ?? 0, ev?.Priority ?? 0, audibility,
-            audioClock, audioClock + delay + length, out bool stolen, clip.Loops);
+            audioClock, audioClock + delay + length, out bool stolen, clip.Loops,
+            ev != null && ev.MaxPlaybacks > 0 && ui != null ? ui.EventLimits.SoundingOf(ev, Time.GetTicksUsec() / 1e6) : 0);   // the system sounds' instances count
         if (Ms2Godot.Net.LiveSession.LiveCheck || LogVoices)
             GD.Print($"audio: voice {audioClock:F3} {ev?.FullPath ?? clip.Name} max {ev?.MaxPlaybacks} behavior {ev?.MaxPlaybacksBehavior} "
                      + (ticket == 0 ? "failed" : $"slot {voiceSlots.SlotOf(ticket)}{(stolen ? " stolen" : "")}") + $" sounding {voiceSlots.SoundingCount(audioClock)} of the event {voiceSlots.SoundingOf(ev, audioClock)}");

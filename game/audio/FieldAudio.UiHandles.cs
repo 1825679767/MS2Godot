@@ -54,6 +54,18 @@ public partial class FieldAudio
         player.QueueFree();
     }
 
+    /// <summary>The field's audio leaves: the handle sounds stop with it (their players go with the node) and give their event
+    /// instances back, so a looping one does not hold its instance for the rest of the session; a handle of this audio stopped
+    /// later reaches nothing.</summary>
+    void ReleaseUiHandles()
+    {
+        foreach (var t in handleTickets.Values) ui?.EventLimits.Release(t);
+        handleTickets.Clear();
+        foreach (var h in uiHandles.Values)
+            if (IsInstanceValid(h.Player)) h.Player.Stop();
+        uiHandles.Clear();
+    }
+
     /// <summary>The UI sounds playing by handle (a check's count).</summary>
     public int UiHandlesPlaying => uiHandles.Count;
 }

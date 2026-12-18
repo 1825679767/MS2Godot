@@ -22,7 +22,7 @@ namespace Ms2Godot.Tests;
 /// - a field's sound asked ahead (the sale sign popup's) and played before its pool decode has landed takes that decode: the
 ///   wave is decoded once, not again at the play;
 /// - a field move: the dialog_close asked while the old field is freed (HudScene.SwapField: CloseClosableDialogs, then the
-///   field scene's RemoveChild and QueueFree) keeps playing after the field is gone, and a click between two fields plays,
+///   field scene's RemoveChild and QueueFree) keeps playing after the field is gone, and a sound between two fields plays,
 ///   since the UI players live on the session's node (<see cref="UiAudio"/>; this check stands in for the flow).
 /// The option is set in memory only and put back. Needs MS2_DATA. Quits with 0 when it holds, else 1.
 /// </summary>
@@ -105,11 +105,19 @@ public partial class UiSoundCheck : Node
         var players = UiAudio.Instance;
         int nodesBefore = audio.GetChildCount() + players.GetChildCount();
         ulong objectsBefore = (ulong)Performance.GetMonitor(Performance.Monitor.ObjectCount);
+        // the play path: a click takes an instance of its event (button_click: 5 at once, then a click fails until one ends), so
+        // up to 5 single clicks play, the least of their bytes is a play's
+        long playBytes = CheckAlloc.Least(() => UiSound.Play("button_click"));
+        GD.Print($"ui sound: one click that plays (least of up to 5): {playBytes} B");
+        if (playBytes > 256) fails.Add($"a click that plays: {playBytes} B");
+        // the burst after them fails at the event's limit (the 5 are still sounding): the failing path is what a click spam costs
+        int failedBefore = players.EventLimits.Failed;
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         long bytes = CheckAlloc.Least(() => { for (int i = 0; i < Burst; i++) UiSound.Play("button_click"); });
+        if (players.EventLimits.Failed - failedBefore < Burst) fails.Add($"burst: the event's limit dropped {players.EventLimits.Failed - failedBefore} of {Burst} clicks");
         double ms = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
         ulong objectsAfter = (ulong)Performance.GetMonitor(Performance.Monitor.ObjectCount);
-        GD.Print($"ui sound: burst of {Burst} clicks (least of up to 5): {bytes} B, {bytes / Burst} B per click; " +
+        GD.Print($"ui sound: burst of {Burst} clicks at the event's limit (least of up to 5): {bytes} B, {bytes / Burst} B per click; " +
                  $"{ms:F1} ms for up to {5 * Burst} clicks; decoded {audio.DecodedStreams - decodedBefore}, " +
                  $"nodes {audio.GetChildCount() + players.GetChildCount() - nodesBefore}, engine objects {(long)objectsAfter - (long)objectsBefore}");
         if (audio.DecodedStreams != decodedBefore) fails.Add($"burst decoded {audio.DecodedStreams - decodedBefore} waves");
@@ -166,9 +174,9 @@ public partial class UiSoundCheck : Node
         RemoveChild(field);
         field.QueueFree();
         if (FieldAudio.Instance != null) fails.Add("field move: the old field's audio is still the open one");
-        bool between = UiSound.Play("button_click");
-        GD.Print($"ui sound: field move: dialog_close on {closePlayer?.Name}, a click between fields played {between}");
-        if (!between) fails.Add("field move: a click between two fields played nothing");
+        bool between = UiSound.Play(UiController.OpenSound);   // an event no earlier step filled to its limit
+        GD.Print($"ui sound: field move: dialog_close on {closePlayer?.Name}, a sound between fields played {between}");
+        if (!between) fails.Add("field move: a sound between two fields played nothing");
     }
 
     public override void _Process(double delta)

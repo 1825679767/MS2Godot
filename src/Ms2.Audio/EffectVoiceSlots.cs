@@ -65,13 +65,16 @@ public sealed class EffectVoiceSlots
     /// important sound (the highest event priority number, +0x28, 0 the most important), the oldest of those, and fails
     /// when every sounding one is more important. <paramref name="audibility"/> is the new sound's volume at the listener.
     /// <paramref name="stolen"/> is set when the voice still held a sounding one, which the caller stops.
+    /// <paramref name="otherHeld"/> is the instances of the event another pool holds (the client has one event system, so the
+    /// UI's system sounds and the field's effect sounds share an event's max playbacks): they count against the event's limit,
+    /// and a steal takes only an instance of this pool, so an event the other pool holds up to its max fails here.
     /// A <paramref name="loops"/> sound sounds until stopped (<paramref name="end"/> is not used). The two limits combine in
     /// that order: the event's max playbacks first (its victim is one of its own instances), then the voice: a looping sound
     /// with <see cref="MaxLooping"/> voices looping takes the oldest looping voice (stolen); otherwise a free voice, else the
     /// least important of the voices no looping sound holds.
     /// </summary>
     public int Start(object ev, int maxPlaybacks, int behavior, int eventPriority, float audibility, double now, double end, out bool stolen,
-        bool loops = false)
+        bool loops = false, int otherHeld = 0)
     {
         if (loops) end = double.PositiveInfinity;
         stolen = false;
@@ -87,8 +90,9 @@ public sealed class EffectVoiceSlots
                 if (newest < 0 || tickets[i] >> SlotBits > tickets[newest] >> SlotBits) newest = i;
                 if (quietest < 0 || audible[i] < audible[quietest]) quietest = i;
             }
-            if (held >= maxPlaybacks)
+            if (held + otherHeld >= maxPlaybacks)
             {
+                if (held == 0) return 0;   // the other pool holds them all: nothing here to steal
                 slot = behavior switch
                 {
                     StealOldest => oldest,

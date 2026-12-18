@@ -1422,6 +1422,28 @@ public partial class LiveSession
                 Check($"trophy {id}'s reward is taken ({hud.AchieveStateScripted(id)})", (live.Achieves.Find(id)?.StartGrade ?? -1) != before);
                 continue;
             }
+            if (step.StartsWith("achieverewards:"))      // achieverewards:<id>+<id>+...+<last id> or achieverewards:auto:<n>: the reward buttons of all but the last pressed in one frame (a spam of claims), then, after the voice line has ended, the last one
+            {
+                // achieverewards:auto:<n>: the first n+1 trophies of the book whose reward waits
+                var ids = step[15..].StartsWith("auto:")
+                    ? live.Achieves.GetList(0, 0, false, true).Where(t => t.RewardCount > 0).Select(t => t.Id).Take(int.Parse(step[20..]) + 1).ToArray()
+                    : step[15..].Split('+').Select(int.Parse).ToArray();
+                GD.Print($"live: combat {step}: trophies {string.Join(" ", ids)}");
+                if (ids.Length < 2) { Check("two trophies with a reward waiting", false); continue; }
+                var burst = ids[..^1]; int last = ids[^1];
+                var before = burst.ToDictionary(i => i, i => live.Achieves.Find(i)?.StartGrade ?? -1);
+                int asked = 0;
+                foreach (int id in burst) if (hud.AchieveRewardScripted(id)) asked++;
+                Check($"{burst.Length} trophy rewards asked in one frame ({asked} accepted)", asked == burst.Length);
+                await until(() => burst.All(i => (live.Achieves.Find(i)?.StartGrade ?? -1) != before[i]), 60 * 10);
+                Check("the burst's rewards are taken", burst.All(i => (live.Achieves.Find(i)?.StartGrade ?? -1) != before[i]));
+                await frames(60 * 6);   // the voice line is over (a few seconds)
+                int lastBefore = live.Achieves.Find(last)?.StartGrade ?? -1;
+                Check($"trophy {last}'s reward is asked after the line ended ({hud.AchieveStateScripted(last)})", hud.AchieveRewardScripted(last));
+                await until(() => (live.Achieves.Find(last)?.StartGrade ?? -1) != lastBefore, 60 * 10); await frames(60);
+                Check($"trophy {last}'s reward is taken", (live.Achieves.Find(last)?.StartGrade ?? -1) != lastBefore);
+                continue;
+            }
             if (HarnessSteps.SkipScene(step) is var (maxChapters, nextWait))      // skipscene[:chapters[:wait secs]]: every cut scene chapter skipped as a player does: Esc, the box that asks, its Yes clicked; until none plays
             {
                 var cine = live.Cinematic;
