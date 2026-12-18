@@ -803,7 +803,17 @@ public sealed class ItemData
     /// GetSlotIcon (@0x140349740, r8d = 0), i.e. slotIcon, which is blank for customize items whose slotIcon file is absent.
     /// Deviation: we use the custom icon in every slot for GMS2 customize items so they are not blank.
     /// </summary>
-    public string EffectiveSlotIcon => IsCustomizeIconItem && HasCustomIcon(SlotIconCustom) ? SlotIconCustom : SlotIcon;
+    public string EffectiveSlotIcon => IsCustomizeIconItem && HasCustomIcon(SlotIconCustom) ? SlotIconCustom : NoPlaceholder(SlotIcon);
+
+    /// <summary>
+    /// GMS2 ItemProperty's constructor (@0x1403516a0, string at @0x1403516ec) fills slotIcon with "icon0.png" and the GMS2 item
+    /// files write it out for rows that name no icon (29 rows: 26 without a slot, 2 hair, 1 earring). That is "no icon", not a
+    /// file: wrapped into the item/icon/{0}.png pattern it names item/icon/icon0.png.png, which no pack holds. Treated as
+    /// empty it falls back to item/icon/{id}.png (27 of the 29 ship that file). KMS data never holds the value, and a KMS row
+    /// that does keeps the client's rule.
+    /// </summary>
+    string NoPlaceholder(string slotIcon) =>
+        gms2File != null && string.Equals(slotIcon, "icon0.png", StringComparison.OrdinalIgnoreCase) ? "" : slotIcon;
 
     /// <summary>
     /// GetIconPath (:2070): without a slot icon "./Data/Resource/Image/item/icon/{id}.png"; a slot icon not starting with

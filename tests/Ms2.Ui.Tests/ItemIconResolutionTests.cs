@@ -316,7 +316,66 @@ public class ItemIconResolutionTests
         {
             Assert.That(customizeFixed, Is.EqualTo(645), "645 of 677 GMS2 customize items resolve to existing icons");
             Assert.That(customOnlyExist, Is.EqualTo(140), "all 140 GMS2 starter outfit WriteItemInfo icons exist");
-            Assert.That(missing, Is.EqualTo(773), "GMS2 misses drop from 1418 to 773 (712 missing explicit + 32 missing customize + 29 icon0.png without custom)");
+            Assert.That(missing, Is.EqualTo(747), "GMS2 misses drop from 1418 to 773 (712 missing explicit + 32 missing customize + 29 icon0.png without custom), then to 747: 26 of the 29 placeholder rows fall back to item/icon/{id}.png, which the pack ships");
         }
+    }
+
+    /// <summary>
+    /// GMS2 item rows that name no icon carry slotIcon="icon0.png" (the ItemProperty constructor's default, @0x1403516a0): that is
+    /// "no icon", so the path falls back to item/icon/{id}.png instead of naming item/icon/icon0.png.png. A KMS row keeps the
+    /// client's rule (the value is a file name there).
+    /// </summary>
+    [Test]
+    public void Gms2PlaceholderSlotIconFallsBackToTheItemId()
+    {
+        var ring = ItemData.Load(10500001, MakeItemEnv(1, "ER", "icon0.png", "icon0.png"));
+        ring.FillGms2File();
+        Assert.That(ring.IconPath, Is.EqualTo("./Data/Resource/Image/item/icon/10500001.png"));
+        Assert.That(ring.CustomIconPath, Is.EqualTo(ring.IconPath));
+
+        var noSlot = ItemData.Load(10500002, MakeItemEnv(1, null, "ICON0.PNG"));
+        noSlot.FillGms2File();
+        Assert.That(noSlot.IconPath, Is.EqualTo("./Data/Resource/Image/item/icon/10500002.png"));
+
+        var kms = ItemData.Load(10500001, MakeItemEnv(1, "ER", "icon0.png"));
+        Assert.That(kms.IconPath, Is.EqualTo("./Data/Resource/Image/item/icon/icon0.png.png"));
+    }
+
+    /// <summary>
+    /// Whole list: every item of the data set (itemdata files and per-item files) through ItemData.IconPath. No path names the
+    /// placeholder; the paths missing from the Image pack are all rows whose named file the data does not ship. Counts go to
+    /// the test output; before the fix GMS2 had 29 placeholder paths (27 with an {id}.png in the pack).
+    /// </summary>
+    [Test]
+    [GameData]
+    public void NoItemIconNamesThePlaceholderFile()
+    {
+        using var packs = new PackSet(DataSets.Dir());
+        var table = new ItemDataTable(packs);
+        var files = packs.List("Xml").Where(n => n.StartsWith("itemdata/") && n.EndsWith(".xml")).Select(n => int.Parse(n.AsSpan(9, n.Length - 13))).ToList();
+        var ids = files.SelectMany(f => Enumerable.Range(f * 100000, 100000)).Concat(ItemDataTable.PerItemIndex(packs.List("Xml")).Keys).Distinct();
+        const string root = "./Data/Resource/Image/";
+        bool Has(string path)
+        {
+            var entry = path.StartsWith(root) ? path[root.Length..] : path;
+            return packs.Exists("Resource/Image", entry) || packs.FindByFileName("Resource/Image", System.IO.Path.GetFileName(entry)) != null;
+        }
+        int total = 0, missing = 0;
+        var placeholder = new List<int>();
+        var missingByDir = new SortedDictionary<string, int>();
+        foreach (var id in ids)
+        {
+            if (table.Get(id) is not { } d) continue;
+            total++;
+            var path = d.IconPath;
+            if (path.EndsWith("/icon0.png.png", StringComparison.OrdinalIgnoreCase) || path.EndsWith("/icon0.png", StringComparison.OrdinalIgnoreCase)) placeholder.Add(id);
+            if (Has(path)) continue;
+            missing++;
+            var dir = System.IO.Path.GetDirectoryName(path.Replace('\\', '/'));
+            missingByDir[dir] = missingByDir.GetValueOrDefault(dir) + 1;
+        }
+        TestContext.Out.WriteLine($"item icons {DataSets.Name}: items {total}, placeholder paths {placeholder.Count}, missing from the Image pack {missing} (file not shipped): "
+            + string.Join(", ", missingByDir.Select(k => $"{k.Key}={k.Value}")));
+        Assert.That(placeholder, Is.Empty, "items whose icon path names the placeholder file");
     }
 }
