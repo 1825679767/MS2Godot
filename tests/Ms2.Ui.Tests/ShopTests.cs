@@ -2357,6 +2357,31 @@ public class ShopTests
         Assert.That(notices, Is.EqualTo(new[] { model.Tables.Common(0xa17) }));
     }
 
+    /// <summary>The "openWindowPos" loop (uishopdialog.cpp:636-643): a shop that opens with the inventory closed asks the
+    /// inventory to open beside it once. When the inventory does not open (the guide refuses it, no bag yet), the answer
+    /// (UIInventoryDialog::OnMessage, uiinventorydialog.cpp:813-824) leaves the shop where it is and never asks again.</summary>
+    [Test]
+    [GameData]
+    public void TheInventoryAnswerThatDidNotOpenTheInventoryDoesNotAskAgain()
+    {
+        Packs();
+        var model = NewModel();
+        var c = new ShopController { Categories = new ShopCategoryTable(Packs()), Npcs = new Ms2.Formats.World.NpcTable(Packs()) };
+        var (rt, p) = src.Open(c.Movie, r => r.Budget = 20_000_000);
+        p.StageW = 1280; p.StageH = 720;
+        p.Translate = k => k.TrimStart('$');
+        var h = new UiHost(p, c, model);
+        c.ReadShopInfo(Header());
+        Assert.That(h.Load(), Is.True, "load: " + string.Join("; ", rt.Errors));
+        Assert.That(model.Tables.GachaBoxes.CoinItemIdByShopId(Header().ShopId), Is.Zero, "a shop without a gacha coin asks");
+        var inventory = new InventoryController();
+        Assert.That(inventory.IsClosed, Is.True);
+        int asks = 0;
+        c.InventoryWindowPos += id => { asks++; Assert.That(id, Is.EqualTo(ShopController.UiId)); if (asks < 3) c.PlaceBesideOpenedInventory(inventory); };
+        c.PlaceBesideInventory(inventory, false);
+        Assert.That(asks, Is.EqualTo(1), "one openWindowPos, the refused inventory's answer does not ask again");
+    }
+
     [Test]
     [GameData]
     public void OpenPositionSavesAlignedYBeforeStartOpenTweenShiftsIt()
