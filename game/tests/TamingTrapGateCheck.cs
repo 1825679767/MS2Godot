@@ -132,6 +132,21 @@ public partial class TamingTrapGateDriver : Node
         Check(fx is { Other: > 0, Max: 0 } && stopped.Count == 1 && stopped[0] == 2, $"below the maximum the max point effect stops ({fx})");
         bars.Remove(Pet2);
         Check(bars.TamingEffectsOf(Pet2) == null && stopped.Count == 2 && stopped[1] == 1, "a pet that leaves the field stops its trap area effect");
+
+        // CPet::vfunc_53 runs it every frame: a sync before the local player is there gets its effect once the player arrives
+        self = 0;
+        bars.Sync(Pet2, Self, 700);
+        bars._Process(0);
+        fx = bars.TamingEffectsOf(Pet2);
+        Check(fx is { Other: 0, Max: 0 } && spawned.Count == 2, $"with no local player a sync and a frame spawn nothing ({fx})");
+        self = Self;
+        bars._Process(0);
+        fx = bars.TamingEffectsOf(Pet2);
+        Check(fx is { Other: > 0 } && spawned.Count == 3 && spawned[2].Name == bars.Controller.TrapAreaEffectEasy,
+            $"the next frame after the local player arrives spawns the trap area effect ({fx}, {spawned.Count})");
+        bars._Process(0);
+        Check(spawned.Count == 3, "a later frame with the same local player spawns nothing more");
+        bars.Remove(Pet2);
         pet2.QueueFree();
 
         hud.RemoveChild(bars);

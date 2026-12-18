@@ -363,8 +363,8 @@ public sealed class TamingBarController : UiController
 
     /// <summary>
     /// CPet::UpdateTamingEffects, which CPet::vfunc_53 (@0x140b0fb90) runs every frame. Its inputs (the taming point, the
-    /// tamer, the owner, the grade and the local player) only change at a <see cref="SetKind"/> / <see cref="SetTamingPoint"/>,
-    /// so the field runs it after each sync.
+    /// tamer, the owner, the grade and the local player) only change at a <see cref="SetKind"/> / <see cref="SetTamingPoint"/>
+    /// or when the local player arrives or changes, so the field runs it after each sync and on a local player change.
     /// <list type="bullet">
     /// <item>At TamingPetMaxPoint with no max effect: PetTamingMaxPointEffect on the pet, only when the local player is the
     /// tamer. Below the maximum the max effect stops.</item>

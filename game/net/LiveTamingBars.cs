@@ -42,6 +42,7 @@ public sealed partial class LiveTamingBars : CanvasLayer, IMovieLayer
     Field field;
     float u = 1;
     bool layer;
+    int effectsSelf;   // the local player's object id the kept effects were last updated for
 
     /// <summary>The field's pet of an object id; null when there is none.</summary>
     public Func<int, Target?> Resolve;
@@ -204,6 +205,14 @@ public sealed partial class LiveTamingBars : CanvasLayer, IMovieLayer
             if (!IsInstanceValid(t.Root)) gone.Add(id);
         if (gone.Count > 0) { foreach (var id in gone) Drop(id); gone.Clear(); }
         if (actors.Count == 0) return;
+        // CPet::vfunc_53 runs UpdateTamingEffects every frame; besides a sync, only the local player's arrival or change moves
+        // its inputs (a sync before the player is in the field spawns nothing until then)
+        int self = SelfObjectId();
+        if (self != effectsSelf)
+        {
+            effectsSelf = self;
+            foreach (var t in actors.Values) controller.UpdateTamingEffects(t.Actor);
+        }
         camera ??= GetViewport().GetCamera3D();
         if (camera == null) return;
         field ??= GetTree().GetFirstNodeInGroup(Field.Group) as Field;
