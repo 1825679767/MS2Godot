@@ -62,6 +62,10 @@ public sealed class MasteryController : UiController, IMessageBoxListener, ICast
     /// <summary>CubeMapInformationService::FUN_1410d5640 (cubemapinformationservice_3.cpp:1186): a house map, the service's f330
     /// is not 1 and its owner is the own account.</summary>
     public Func<bool> MyHome = () => false;
+    /// <summary>The house is the own account's for the success rate (server MasteryManager.GatherSuccessRate:
+    /// homeField.OwnerId == session.AccountId, myHome 1); false only inside another player's house. Unlike
+    /// <see cref="MyHome"/> it ignores the f330 (PlotMode 1) test, which decides only the home word.</summary>
+    public Func<bool> RateMyHome = () => true;
     /// <summary>The habitat text's world map link (CMasteryReceipe::HabitatText).</summary>
     public Func<long, string, string> WorldMapLink = (_, name) => name;
     /// <summary>The debug mode flag (IsDebugMode) the page shows the debug button for.</summary>
@@ -915,10 +919,11 @@ public sealed class MasteryController : UiController, IMessageBoxListener, ICast
         if (MasteryRecipeTable.IsProduction(r))
         {
             // Server MasteryManager.GatherSuccessRate scales limits by 0.2x when homeField.OwnerId != session.AccountId
-            // (myHome = 0); original client CLua::CalcGatheringObjectgSuccessProp (luautil.cpp:1116) always passes 1.
-            // Use myHome for house recipes (breeding 5, farming 6) inside a house field so the dialog matches the server.
+            // (myHome = 0) for every recipe type; original client CLua::CalcGatheringObjectgSuccessProp (luautil.cpp:1116)
+            // always passes 1. The rate follows the owner test (RateMyHome), the same one the marks use, so the dialog
+            // shows the rate the server rolls; the home word below keeps the client's FUN_1410d5640 (MyHome).
             bool homeField = HomeField();
-            bool myHome = !homeField || r.Type is not (5 or 6) || MyHome();
+            bool myHome = !homeField || RateMyHome();
             string success = Table.SuccessDescription(r.Type, r.Id, true, Data.Gathering, Common, myHome);
             if (!homeField) return success;
             // uimasterydialog.cpp:1609-1615: in a house field the text is "{0} {1}", the home word empty for the other types

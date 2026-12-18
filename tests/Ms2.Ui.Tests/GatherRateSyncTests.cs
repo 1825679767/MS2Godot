@@ -801,11 +801,14 @@ public class GatherRateSyncTests
         Assert.That(mark.Prop, Is.EqualTo(propZero), "other player's home mark at the scaled last count is Impossible (matches server 0% rate)");
         Assert.That(mark.Enabled, Is.EqualTo(0));
 
-        // MasteryController.RecipeStateText: scales house recipes (5, 6) in other's house, leaves mining (3) unscaled
+        // MasteryController.RecipeStateText: one rule for every type (the server scales every recipe in a house field),
+        // keyed on the rate's owner test (RateMyHome); the home word alone follows the client's FUN_1410d5640 (MyHome)
         var mining = t.MasteryRecipes.Recipes(3).First(r => r.HighPropLimit is >= 10 and < 10000);
         mastery.Exp[mining.Type] = mining.RequireMastery;
-        mastery.AddGathering(mining.Id, 3);
-        bool homeField = true, mine = true;
+        int miningLast = Enumerable.Range(0, (int)mining.HighPropLimit + 1)
+            .First(n => MasteryRecipeTable.LuaGatheringSuccessProp((uint)n, mining.HighPropLimit, mining.NormalPropLimit, myHome: 0) == 0.0);
+        mastery.AddGathering(mining.Id, miningLast);
+        bool homeField = true, mine = true, rateMine = true;
         var dlg = new MasteryController
         {
             Table = t.MasteryRecipes,
@@ -813,6 +816,7 @@ public class GatherRateSyncTests
             World = () => markModel,
             HomeField = () => homeField,
             MyHome = () => mine,
+            RateMyHome = () => rateMine,
         };
         var (rt2, p2) = src.Open(dlg.Movie, r => r.Budget = 20_000_000, dlg.Libraries);
         var host2 = new UiHost(p2, dlg, markModel);
@@ -820,15 +824,75 @@ public class GatherRateSyncTests
         var stateMethod = typeof(MasteryController).GetMethod("RecipeStateText", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
         string DlgState(MasteryRecipeTable.Recipe r) => (string)stateMethod.Invoke(dlg, new object[] { r })!;
         string Common(string k) => t.Common(k) ?? "";
+        string Own(MasteryRecipeTable.Recipe r) => t.MasteryRecipes.SuccessDescription(r.Type, r.Id, true, mastery.Gathering, Common, myHome: true);
+        string Visitor(MasteryRecipeTable.Recipe r) => t.MasteryRecipes.SuccessDescription(r.Type, r.Id, true, mastery.Gathering, Common, myHome: false);
+        Assert.That(Own(rice), Is.Not.EqualTo(Visitor(rice)), "the scaled last count differs between own and visitor rates");
+        Assert.That(Own(mining), Is.Not.EqualTo(Visitor(mining)));
 
-        mine = true;
-        Assert.That(DlgState(rice), Does.Contain(t.MasteryRecipes.SuccessDescription(rice.Type, rice.Id, true, mastery.Gathering, Common, myHome: true)),
-            "dialog shows High in own house at the scaled last count");
-        mine = false;
-        Assert.That(DlgState(rice), Does.Contain(t.MasteryRecipes.SuccessDescription(rice.Type, rice.Id, true, mastery.Gathering, Common, myHome: false)),
-            "dialog shows Impossible in other player's house at the scaled last count");
-        Assert.That(DlgState(mining), Does.Contain(t.MasteryRecipes.SuccessDescription(mining.Type, mining.Id, true, mastery.Gathering, Common, myHome: true)),
-            "dialog keeps outdoor mining recipe unscaled even while visiting another player's house");
+        (mine, rateMine) = (true, true);
+        Assert.That(DlgState(rice), Does.Contain(Own(rice)), "dialog shows High in own house at the scaled last count");
+        (mine, rateMine) = (false, false);
+        Assert.That(DlgState(rice), Does.Contain(Visitor(rice)), "dialog shows Impossible in other player's house at the scaled last count");
+        Assert.That(DlgState(mining), Does.Contain(Visitor(mining)), "dialog scales every type in another player's house, like the marks and the server");
+        homeField = false;
+        Assert.That(DlgState(mining), Does.Contain(Own(mining)), "outside a house field nothing is scaled");
+    }
+
+    [Test]
+    [GameData]
+    public void OwnHouseInPlotModeOneShowsTheOwnRateInDialogAndMarks()
+    {
+        // Own house with the service's f330 == 1 (PlotMode 1): FUN_1410d5640 (CanChange) is false, so the client's home
+        // word says "other's home", but the server's owner test (OwnerId == AccountId) rolls the own rate. The dialog's
+        // rate must equal the mark's rate and the unscaled Lua value.
+        var t = Tables();
+        var rice = t.MasteryRecipes.Find(60000011)!;
+        int last = -1;
+        for (int n = 0; n <= (int)rice.HighPropLimit; n++)
+            if (MasteryRecipeTable.LuaGatheringSuccessProp((uint)n, rice.HighPropLimit, rice.NormalPropLimit, myHome: 0) == 0.0) { last = n; break; }
+        Assert.That(last, Is.GreaterThan(0));
+        const long own = 5001;
+        bool canChange = HomeOptionRows.CanChange(true, f330IsOne: true, own, own);
+        bool rateOwn = HomeOptionRows.GatheringMyHome(true, own, own);
+        Assert.That((canChange, rateOwn), Is.EqualTo((false, true)));
+
+        var mastery = new MasteryData();
+        mastery.Exp[rice.Type] = rice.RequireMastery;
+        mastery.AddGathering(rice.Id, last);
+        var markModel = new UiModel(t) { HasLocalPlayer = true };
+        var markCtrl = new MasteryObjectMarkController
+        {
+            Table = t.MasteryRecipes,
+            Data = mastery,
+            Gathered = () => mastery.Gathering,
+            IsMyHome = () => rateOwn,
+            PlayerPosition = () => (0, 0, 0),
+            ItemName = id => t.ItemName(id) ?? "",
+        };
+        var (rt, p) = src.Open(markCtrl.Movie, r => r.Budget = 20_000_000, markCtrl.Libraries);
+        Assert.That(new UiHost(p, markCtrl, markModel).Load(), Is.True, string.Join("; ", rt.Errors));
+        var mark = new MasteryObjectMarkController.Mark();
+        markCtrl.UpdateRecipeMarkTexts(rice.Id, mark);
+        Assert.That(mark.Prop, Is.EqualTo(t.Common("s_mastery_mark_success_prop_high") ?? ""), "mark shows the own (unscaled) rate");
+
+        var dlg = new MasteryController
+        {
+            Table = t.MasteryRecipes,
+            Data = mastery,
+            World = () => markModel,
+            HomeField = () => true,
+            MyHome = () => canChange,
+            RateMyHome = () => rateOwn,
+        };
+        var (rt2, p2) = src.Open(dlg.Movie, r => r.Budget = 20_000_000, dlg.Libraries);
+        Assert.That(new UiHost(p2, dlg, markModel).Load(), Is.True, string.Join("; ", rt2.Errors));
+        var stateMethod = typeof(MasteryController).GetMethod("RecipeStateText", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        string state = (string)stateMethod.Invoke(dlg, new object[] { rice })!;
+        string Common(string k) => t.Common(k) ?? "";
+        string unscaled = t.MasteryRecipes.SuccessDescription(rice.Type, rice.Id, true, mastery.Gathering, Common, myHome: true);
+        Assert.That(t.MasteryRecipes.LimitState(rice.Id, mastery.Gathering, myHome: true), Is.EqualTo(0), "own rate is High at this count");
+        Assert.That(state, Does.Contain(unscaled), "dialog rate == mark rate == unscaled Lua value");
+        Assert.That(state, Does.StartWith(Common("s_mastery_otherhome")), "the home word keeps the client's CanChange test");
     }
 
     [Test]
