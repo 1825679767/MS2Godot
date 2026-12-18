@@ -259,6 +259,11 @@ public partial class DialogCloseAllDriver : Node
         return (UiController)ctor.Invoke(args);
     }
 
+    /// <summary>A controller made for its case: the upload window gets the HUD's own UGC manager (its close reports to it,
+    /// UgcItemEditDialogController.Close, vfunc_67 @0x141b3cea0), every other one empty arguments.</summary>
+    UiController MakeForCase(Type t) =>
+        t == typeof(UgcItemEditDialogController) ? new UgcItemEditDialogController((UgcManager)Call("Ugc")) : Make(t);
+
     /// <summary>Open the case's window: run its route, or make its controller and put its movie under the dialog root.</summary>
     bool Open(Case k, out string why)
     {
@@ -270,7 +275,7 @@ public partial class DialogCloseAllDriver : Node
             if (k.Route != null) k.Route.Invoke(hud, null);
             else
             {
-                var made = Make(k.Controller);
+                var made = MakeForCase(k.Controller);
                 if (made == null) { why = "no constructor"; return false; }
                 if (string.IsNullOrEmpty(made.Movie)) { why = "no movie (not a window)"; return false; }
                 if (made.AlwaysOn) { why = "always on (flag 0: the HUD's built-in bars, never closed)"; return false; }
@@ -351,6 +356,22 @@ public partial class DialogCloseAllDriver : Node
                 return true;
         }
         return false;
+    }
+
+    /// <summary>DoClose; a close that throws fails the case (the window is dropped and the next case runs).</summary>
+    bool TryClose(Close how, out bool threw)
+    {
+        threw = false;
+        try { return DoClose(how); }
+        catch (Exception e)
+        {
+            var b = e.GetBaseException();
+            Fail($"{CaseName}: the {how} close threw: {b.GetType().Name} {b.Message}");
+            threw = true;
+            DropWindow();
+            NextCase();
+            return false;
+        }
     }
 
     /// <summary>Escape with the close-all option (InterfaceOption.EnableCloseAllDlg) set as given for the press. While a closable
@@ -464,13 +485,18 @@ public partial class DialogCloseAllDriver : Node
                 exceptionsAtClose = exceptions.Count;
                 escRetried = false;
                 asked = false;
-                if (!DoClose(k.Closes[ki]))
+                if (!TryClose(k.Closes[ki], out bool threw))
                 {
+                    if (threw) return;
                     // no X: the next way runs on this same open (dropping the window here would unload a movie whose close
                     // is still running, e.g. the roulette's hide, uirewardnotify.cpp:882-893, closed by its onHideComplete)
                     noX.Add(c.GetType().Name);
                     if (++ki >= k.Closes.Count) { DropWindow(); NextCase(); return; }
-                    if (!DoClose(k.Closes[ki])) { Fail($"{CaseName}: no close way applies"); DropWindow(); NextCase(); return; }
+                    if (!TryClose(k.Closes[ki], out threw))
+                    {
+                        if (!threw) { Fail($"{CaseName}: no close way applies"); DropWindow(); NextCase(); }
+                        return;
+                    }
                 }
                 closesDone++;
                 wait = 0; stage = 3;
