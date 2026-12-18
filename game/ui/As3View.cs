@@ -87,7 +87,9 @@ public partial class As3View : Node2D
             textPool.Clear();
             // the movie's display objects can outlive the view (a closed dialog's controller keeps its player): they let go
             // of their entries, so the freed nodes' wrappers and the textures they hold go at the next collection. A sync
-            // after the movie's unload drops them the same way; a released view (Retire) has no such sync.
+            // after the movie's unload drops them the same way; a released view (Retire) has no such sync. Kept, the entries
+            // held the last closed movie of each controller (22.6 MB of textures after the reopen check), the same amount
+            // after every reopen: a constant hold, not a growing leak.
             foreach (var e in entries)
                 if (ReferenceEquals(e.Obj.Tag, e)) e.Obj.Tag = null;
             entries.Clear();
@@ -1387,6 +1389,26 @@ public partial class As3View : Node2D
     bool retired;
 
     /// <summary>
+    /// The view's nodes as its entries know them, without walking the tree: the view, each entry's holder and mask node,
+    /// and its content with the content's nodes (a text field's clip, label and face as the field knows them, a shape's
+    /// bitmap sprites). The release queue paces the view's free by it (<see cref="SpreadFree.Add"/>).
+    /// </summary>
+    internal int NodeCount()
+    {
+        int n = 1 + byNode.Count;
+        foreach (var e in entries)
+            if (e.Content != null && IsInstanceValid(e.Content))
+                n += e.Content switch
+                {
+                    FieldText ft => ft.NodeCount(),
+                    FieldNode fn => fn.NodeCount(),
+                    TextNode tn => tn.NodeCount(),
+                    var c => 1 + c.GetChildCount(),   // a shape's bitmap sprites, a bitmap
+                };
+        return n;
+    }
+
+    /// <summary>
     /// The view's dialog was released (<see cref="MovieDialog.QueueFree"/>): it leaves the views in the tree now (the mouse,
     /// focus and IME walks), as it would on its exit, and no longer advances, syncs or takes input, while its nodes are
     /// freed over the next frames.
@@ -2269,6 +2291,9 @@ public partial class FieldNode : Node2D
 
     public FieldNode() { }
 
+    /// <summary>The field's nodes: itself, its clip, the clip's inner node and the face.</summary>
+    internal int NodeCount() => 4;
+
     /// <summary>MS2_PERF_SYNCCHECK: what the last draw drew (the sync check scene compares a view's history with a fresh build).</summary>
     public string DrawnKey { get; private set; }
 
@@ -2350,6 +2375,9 @@ public partial class FieldText : Node2D
 
     /// <summary>The text node the field is drawn with, null until it is built.</summary>
     public TextNode Node => node;
+
+    /// <summary>The field's nodes: itself and its text node's (<see cref="TextNode.NodeCount"/>).</summary>
+    internal int NodeCount() => 1 + (node != null && IsInstanceValid(node) && node.GetParent() == this ? node.NodeCount() : 0);
 
     /// <summary>Diagnostic summary of the field's box, flags and applied text scale (tests).</summary>
     internal string DebugScaleInfo() =>

@@ -654,6 +654,10 @@ public partial class TextNode : Node2D
     readonly Node2D snap = new();
     readonly TextClip clip = new();
 
+    /// <summary>The node's nodes: itself, its clip, the clip's inner node, the snap and line-shift nodes, the label and the
+    /// label's children (its face, a selection, a glow or shadow), without walking them.</summary>
+    internal int NodeCount() => 6 + (Label != null && IsInstanceValid(Label) ? Label.GetChildCount() : 0);
+
     /// <summary>A dynamic field (DefineEditText, not static text) that is not auto-sized: its glyphs are cut at its text rect
     /// when the text does not fit (<see cref="TextClip"/>).</summary>
     public bool Clips;

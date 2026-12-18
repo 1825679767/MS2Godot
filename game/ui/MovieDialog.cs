@@ -294,6 +294,7 @@ public partial class MovieDialog : Node2D
 
     public override void _EnterTree()
     {
+        if (released) return;            // a released dialog put back in the tree (its parent moved) joins nothing again
         left = false;
         Place(window);
         for (var n = GetParent(); n != null; n = n.GetParent())
@@ -354,13 +355,29 @@ public partial class MovieDialog : Node2D
         released = true;
         Leave();
         view.Retire();
-        // the parts beside the view (a video and its sound, an overlay) stop with it
-        foreach (var c in GetChildren())
-            if (c != view && c != clip) c.ProcessMode = ProcessModeEnum.Disabled;
+        // its own per-frame work ends too: a queued stage resize is not sent into the closed movie, the atlas and class
+        // reads are let go, and the open's first-frame line is not written for a dialog closed before its first frame
+        resizePending = false;
+        readAheadClasses = null;
+        readAssets = null;
+        UiAssets.DropAtlasReads(atlasReads);
+        atlasReads = null;
+        DropClassReads();
+        openPerf = null;
+        SetProcess(false);
+        // the parts beside the view (an avatar, a video and its sound, an overlay) are small: they leave the tree whole
+        // now, so their exit (their event handlers, the video's sound) runs at once, and go at this frame's end
+        for (int i = GetChildCount() - 1; i >= 0; i--)
+        {
+            var c = GetChild(i);
+            if (c == view || c == clip) continue;
+            RemoveChild(c);
+            c.QueueFree();
+        }
         // the node's visibility, not only its canvas item's: a node hidden only on the server still runs its queued redraws,
         // and a label drawn after the spread freed its line face (its child) reads a freed node
         Visible = false;
-        SpreadFree.Add(this);
+        SpreadFree.Add(this, 1 + (clip != null ? 1 : 0) + view.NodeCount());
     }
 
     UiStage stage;
@@ -464,6 +481,7 @@ public partial class MovieDialog : Node2D
     public (double W, double H) ResizeViewport(Vector2 window)
     {
         var before = (Player.StageW, Player.StageH);
+        if (released) return before;     // closed: no stage left to resize
         bool changed = window != this.window;      // SetViewport notifies only a changed viewport
         Resize(window);
         Place(window);
