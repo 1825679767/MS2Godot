@@ -940,11 +940,11 @@ public sealed class FieldInteractDraws
         var node = new Node3D { Name = name, Transform = xf };
         foreach (var (mesh, local) in me.Meshes)
         {
-            if (mesh.Shimmer) continue;
             if (!spawnedMeshCache.TryGetValue(mesh, out var built))
                 spawnedMeshCache[mesh] = built = (meshBuilder.BuildFieldMesh(mesh, traced: false), meshBuilder.GlowOf(mesh));   // a spawned entity is no traced lamp
-            var mi = new MeshInstance3D { Mesh = built.Mesh, Transform = local };
-            node.AddChild(mi);
+            // a shimmer mesh draws no colour (ms2renderlistprocessor.cpp:198, :693); its glow map's mask still joins the glow
+            // pass (ModelBuilder.HasGlowTwin). STILL-OPEN: a spawned mesh's heat shimmer itself is not drawn.
+            if (!mesh.Shimmer) node.AddChild(new MeshInstance3D { Mesh = built.Mesh, Transform = local });
             if (built.Glow != null)
                 node.AddChild(new MeshInstance3D { Mesh = built.Mesh, Transform = local, Layers = GlowPass.Bit, MaterialOverride = built.Glow, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         }

@@ -633,6 +633,26 @@ public partial class AlphaRenderCheck : Node
             Haze(Quad("h", 0.5f, 4), 0, 1), 1f, main, background: LeftHalf(Quad("bg", 0, 4)));
         shimmerView = null;
 
+        // A shimmer mesh with a glow map draws its glow mask into the glow target as any mesh does (GitHub issue #191): the
+        // glow click's swap processor runs with SetUseMS2List(0) (CreateGlowClick @0x1416a92e0, postprocessingservice.cpp:2834),
+        // so it walks the visible array through NiShaderSortProcessor (MS2MaterialSwapProcessor::PreRenderProcessList
+        // @0x1414cfc00, ms2materialswapprocessor.cpp:79-90) and only MS2RenderListProcessor skips shimmer objects
+        // (ms2renderlistprocessor.cpp:198, :693). The capture: Magic Armor's Sphere02 (shimmer, 10.dds glow) drawn into the
+        // glow target at call 2468207. Whatever the shimmer option: SetShimmer only switches click 6 and step 12
+        // (gameoptionstruct.cpp:2095-2108). A white glow map at material alpha 0.5 over the black glow target: 0.5.
+        {
+            var gh = Haze(Quad("q", 0), 0, 0.5f);
+            gh.Textures["glow"] = "glow.dds";
+            Effect("fx_shimmer_glow", Grey(0.5f, "effect: a shimmer mesh's glow map in the glow pass"), gh, 0.5f, glow);
+            var fh = Haze(Quad("q", 0), 0, 0.5f);
+            fh.Textures["glow"] = "glow.dds";
+            if (!ModelBuilder.HasGlowTwin(fh)) fails.Add("field: a shimmer mesh with a glow map gets no glow twin");
+            // and only through a glow map: a shimmer lamp part gets no night-glow twin (night glow is ours, the glow click needs a map)
+            var nh = Haze(Quad("q", 0), 0, 0.5f);
+            nh.NightGlow = Ms2.Formats.World.NightGlowForm.Whole;
+            if (ModelBuilder.HasGlowTwin(nh)) fails.Add("field: a shimmer mesh without a glow map gets a night-glow twin");
+        }
+
         // fog, then saturate, then blend (PS 0x42a9d9d0's depth-fog mad before the A8R8G8B8 write): a blended type-0 quad
         // 0.5 from the camera (a share of 0.5 under the same fog), emissive 3 at alpha 0.5 over black stores sat(1.5) * 0.5
         // = 0.5; the fog after the saturate, or none, gives 0.75

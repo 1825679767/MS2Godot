@@ -967,8 +967,8 @@ vec4 map_tex(sampler2D s, vec2 o, int cl, int fl) {
 }";
 
     /// <summary>A shimmer mesh's form of the mesh or quad shader (<paramref name="code"/>, its marks filled but MESHSTATE /
-    /// PARTCULL and BLEND): the client never draws these meshes as colour (ms2renderlistprocessor.cpp:198, :693); its
-    /// shimmer pass draws their colour (MS2ShimmerMaterial: the colour terms times the base map, the capture's height fog
+    /// PARTCULL and BLEND): the client never draws these meshes as colour (ms2renderlistprocessor.cpp:198, :693; a glow map's
+    /// mask still joins the glow pass, <see cref="GlowTwin"/>); its shimmer pass draws their colour (MS2ShimmerMaterial: the colour terms times the base map, the capture's height fog
     /// colour 0) and opacity into the offset texture, which the final pass reads (ms2_shimmer.gdshaderinc). So the fragment
     /// writes that colour and opacity into ShimmerPass's target (the only camera that draws the shimmer layer), and is left
     /// out when fastshimmer mode 1 leaves its object out or mode 0's scene is in front of it. Mode 1 tests a mesh's world
@@ -1152,7 +1152,13 @@ void fragment() {
 
     /// <summary>An effect mesh with a glow map joins the glow pass as a field mesh does (ModelBuilder.AddGlowTwin): a twin
     /// under its node on the glow layer, drawing the glow mask (MaskCode) with the colour pass's maps, transforms and opacity.
-    /// The meshes are the client's glow-click ones (EffectMesh.GlowMask). The particle systems never join: the client's
+    /// The meshes are the client's glow-click ones (EffectMesh.GlowMask), shimmer meshes too (GitHub issue #191): the glow click
+    /// walks the visible array through NiShaderSortProcessor (SetUseMS2List(0), CreateGlowClick @0x1416a92e0,
+    /// postprocessingservice.cpp:2834; MS2MaterialSwapProcessor::PreRenderProcessList @0x1414cfc00,
+    /// ms2materialswapprocessor.cpp:79-90), and only MS2RenderListProcessor leaves shimmer objects out
+    /// (ms2renderlistprocessor.cpp:198, :693). The capture draws Magic Armor's shimmer sphere into the glow target as it does
+    /// the hex sphere, with the same pixel shader; the shimmer option does not switch it (SetShimmer only switches click 6 and
+    /// step 12, gameoptionstruct.cpp:2095-2108). The particle systems never join: the client's
     /// NiPSParticleSystem::LoadBinary sets NiAVObject flag 0x400 on every system it streams (exe 0x141e9b64e), and the
     /// glow-click predicate turns 0x400 objects away first (FUN_1414cffc0 through FUN_14098dfc0,
     /// ms2materialswapprocessor.cpp:158-170). A mesh particle's clones do join: the swap runs on each object of the visible
@@ -1163,8 +1169,7 @@ void fragment() {
     ShaderMaterial GlowTwin(MeshState ms, ShaderMaterial shared = null)
     {
         var m = ms.Def.Mesh;
-        // a shimmer mesh only bends the scene (MeshShader): the client draws it in no other pass
-        if (!GlowPass.Wanted || !ms.Def.GlowMask || m.Shimmer || mb.Texture(m.Textures["glow"]) == null) return null;
+        if (!GlowPass.Wanted || !ms.Def.GlowMask || mb.Texture(m.Textures["glow"]) == null) return null;
         var gm = shared;
         if (gm == null)
         {
