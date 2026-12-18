@@ -241,16 +241,21 @@ public sealed class MasteryRecipeTable
     /// <summary>
     /// LimitState (:617): 3 without the recipe or when the Lua success chance of the times gathered today (g_143ab3150,
     /// <paramref name="gathered"/>) is 0; else 0 below highPropLimitCount, 1 below normalPropLimitCount, 2 otherwise.
+    /// When <paramref name="myHome"/> is false (another player's house), scales high and normal by 0.2 to match server
+    /// MasteryManager.GatherSuccessRate (homeField.OwnerId == session.AccountId ? 1 : 0); original client
+    /// CLua::CalcGatheringObjectgSuccessProp (luautil.cpp:1116) always passes 1.
     /// </summary>
-    public int LimitState(int id, IReadOnlyDictionary<int, int> gathered)
+    public int LimitState(int id, IReadOnlyDictionary<int, int> gathered, bool myHome = true)
     {
         var r = Find(id);
         if (r == null) return 3;
         int held = gathered != null && gathered.TryGetValue(id, out int h) ? h : 0;
-        double p = LuaGatheringSuccessProp((uint)held, r.HighPropLimit, r.NormalPropLimit);
+        double p = LuaGatheringSuccessProp((uint)held, r.HighPropLimit, r.NormalPropLimit, myHome ? 1 : 0);
         if (Math.Abs((float)p - 0.0f) < 1e-06f) return 3;              // IsNearlyEqual
-        if ((uint)held < r.HighPropLimit) return 0;
-        return (uint)held < r.NormalPropLimit ? 1 : 2;
+        double high = myHome ? r.HighPropLimit : r.HighPropLimit * 0.2;
+        double normal = myHome ? r.NormalPropLimit : r.NormalPropLimit * 0.2;
+        if (held < high) return 0;
+        return held < normal ? 1 : 2;
     }
 
     /// <summary>TypeName (:632): the common string of a mastery type 3..11, else empty.</summary>
@@ -278,12 +283,12 @@ public sealed class MasteryRecipeTable
     /// <summary>
     /// SuccessDescription (:660): by LimitState 0..3 the common string s_mastery_success_prop_high / _normal / _low / _zero
     /// formatted with TypeName; when coloured, that text formatted into s_mastery_success_prop_green (0), _yellow (1) or
-    /// _red (2, 3).
+    /// _red (2, 3). Passes <paramref name="myHome"/> through to <see cref="LimitState"/>.
     /// </summary>
-    public string SuccessDescription(int type, int id, bool colored, IReadOnlyDictionary<int, int> gathered, Func<string, string> common)
+    public string SuccessDescription(int type, int id, bool colored, IReadOnlyDictionary<int, int> gathered, Func<string, string> common, bool myHome = true)
     {
         string F(string key, string arg) => Ms2.Quest.ClientFormat.Format(common(key) ?? "", arg);
-        int state = LimitState(id, gathered);
+        int state = LimitState(id, gathered, myHome);
         string text = state switch
         {
             0 => F("s_mastery_success_prop_high", TypeName(type, common)),
@@ -314,14 +319,21 @@ public sealed class MasteryRecipeTable
 
     /// <summary>
     /// CLua::CalcGatheringObjectgSuccessProp (luautil.cpp:1104) calls Lua calcGatheringObjectgSuccessProp(held, high,
-    /// normal, 1): 100 below <paramref name="high"/>; 0 at floor(1.778093883357 * (normal * 10 / 3 - 5) / 10 /
+    /// normal, myHome): 100 below <paramref name="high"/>; 0 at floor(1.7780938833570414 * (normal * 10 / 3 - 5) / 10 /
     /// sqrt(1 / 0.7111) + high) + 1; else with k = (normal / 0.9 * 0.35 - 0.5) / 1.406, (1 - (held - high)^2 / (2.5k)^2 /
-    /// 0.7111) * 100, 0 when below 0. (The 4th argument 0 would scale high and normal by 0.2; the client passes 1.)
+    /// 0.7111) * 100, 0 when below 0. When <paramref name="myHome"/> is 0 (another player's house, matching server
+    /// MasteryManager.GatherSuccessRate / Lua.CalcGatheringObjectSuccessRate), high and normal are scaled by 0.2
+    /// without rounding; the original client unconditionally passes 1.
     /// </summary>
-    public static double LuaGatheringSuccessProp(uint held, uint high, uint normal)
+    public static double LuaGatheringSuccessProp(uint held, uint high, uint normal, int myHome = 1)
     {
         double cur = held, h = high, n = normal;
-        double last = Math.Floor(1.778093883357 * (n * 10 / 3 - 5) / 10 / Math.Sqrt(1 / 0.7111) + h) + 1;
+        if (myHome == 0)
+        {
+            h *= 0.2;
+            n *= 0.2;
+        }
+        double last = Math.Floor(1.7780938833570414 * (n * 10 / 3 - 5) / 10 / Math.Sqrt(1 / 0.7111) + h) + 1;
         double r;
         if (cur < h) r = 100;
         else if (cur == last) r = 0;

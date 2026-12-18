@@ -672,4 +672,106 @@ public class GatherRateSyncTests
             Ms2.Net.MsTime.Restore(saved);
         }
     }
+
+    [Test]
+    [GameData]
+    public void OtherPlayersHouseScalesLimitsByPointTwoForMarksAndDialog()
+    {
+        var t = Tables();
+        var rice = t.MasteryRecipes.Find(60000011)!; // Rice Paddy (KMS high=10 normal=13; GMS2 high=8)
+        Assert.That(rice.HighPropLimit, Is.GreaterThan(5u));
+
+        // Direct Lua formula + LimitState checks matching server MasteryManager.GatherSuccessRate (myHome = 1 vs 0):
+        // in another player's house the limits are 0.2x, so the count reaches 0% (Impossible) while the own house is High.
+        var gathered = new Dictionary<int, int>();
+        int otherLast = -1;
+        for (int n = 0; n <= (int)rice.HighPropLimit; n++)
+            if (MasteryRecipeTable.LuaGatheringSuccessProp((uint)n, rice.HighPropLimit, rice.NormalPropLimit, myHome: 0) == 0.0) { otherLast = n; break; }
+        Assert.That(otherLast, Is.GreaterThan(0).And.LessThan((int)rice.HighPropLimit), "other-house Rice Paddy hits 0% below the own-house high limit");
+        for (int n = 0; n <= otherLast; n++)
+        {
+            gathered[rice.Id] = n;
+            Assert.That(t.MasteryRecipes.LimitState(rice.Id, gathered, myHome: true), Is.EqualTo(0), $"own home Rice Paddy stays High at count {n}");
+            int other = t.MasteryRecipes.LimitState(rice.Id, gathered, myHome: false);
+            if (n == 0) Assert.That(other, Is.EqualTo(0), "other home starts High");
+            if (n == otherLast) Assert.That(other, Is.EqualTo(3), "other home Impossible at the scaled last count");
+        }
+        Assert.That(MasteryRecipeTable.LuaGatheringSuccessProp((uint)otherLast, rice.HighPropLimit, rice.NormalPropLimit, myHome: 1), Is.EqualTo(100.0));
+
+        // Higher-limit recipe also passes through Low (state 2) before Impossible (state 3) when myHome == false
+        var hiRecipe = t.MasteryRecipes.Recipes(6).FirstOrDefault(r => r.HighPropLimit is >= 15 and < 10000);
+        if (hiRecipe != null)
+        {
+            var seenOtherStates = new HashSet<int>();
+            // the scaled limits are 0.2x, and the last count reaches past both: walk up to high + normal
+            for (int n = 0; n <= (int)(hiRecipe.HighPropLimit + hiRecipe.NormalPropLimit); n++)
+            {
+                gathered[hiRecipe.Id] = n;
+                seenOtherStates.Add(t.MasteryRecipes.LimitState(hiRecipe.Id, gathered, myHome: false));
+            }
+            Assert.That(seenOtherStates, Does.Contain(0).And.Contain(1).And.Contain(2).And.Contain(3));
+        }
+
+        // MasteryObjectMarkController: same count = 3 shows High/Enabled=1 in own house, Impossible/Enabled=0 in other's house
+        var mastery = new MasteryData();
+        mastery.Exp[rice.Type] = rice.RequireMastery;
+        mastery.AddGathering(rice.Id, otherLast);
+        bool isMyHome = true;
+        var markCtrl = new MasteryObjectMarkController
+        {
+            Table = t.MasteryRecipes,
+            Data = mastery,
+            Gathered = () => mastery.Gathering,
+            IsMyHome = () => isMyHome,
+            PlayerPosition = () => (0, 0, 0),
+            ItemName = id => t.ItemName(id) ?? "",
+        };
+        var markModel = new UiModel(t) { HasLocalPlayer = true };
+        var (rt, p) = src.Open(markCtrl.Movie, r => r.Budget = 20_000_000, markCtrl.Libraries);
+        var host = new UiHost(p, markCtrl, markModel);
+        Assert.That(host.Load(), Is.True, string.Join("; ", rt.Errors));
+
+        var mark = new MasteryObjectMarkController.Mark();
+        string propHigh = t.Common("s_mastery_mark_success_prop_high") ?? "";
+        string propZero = t.Common("s_mastery_mark_success_prop_zero") ?? "";
+
+        isMyHome = true;
+        markCtrl.UpdateRecipeMarkTexts(rice.Id, mark);
+        Assert.That(mark.Prop, Is.EqualTo(propHigh), "own home mark at the scaled last count is High");
+        Assert.That(mark.Enabled, Is.EqualTo(1));
+
+        isMyHome = false;
+        markCtrl.UpdateRecipeMarkTexts(rice.Id, mark);
+        Assert.That(mark.Prop, Is.EqualTo(propZero), "other player's home mark at the scaled last count is Impossible (matches server 0% rate)");
+        Assert.That(mark.Enabled, Is.EqualTo(0));
+
+        // MasteryController.RecipeStateText: scales house recipes (5, 6) in other's house, leaves mining (3) unscaled
+        var mining = t.MasteryRecipes.Recipes(3).First(r => r.HighPropLimit is >= 10 and < 10000);
+        mastery.Exp[mining.Type] = mining.RequireMastery;
+        mastery.AddGathering(mining.Id, 3);
+        bool homeField = true, mine = true;
+        var dlg = new MasteryController
+        {
+            Table = t.MasteryRecipes,
+            Data = mastery,
+            World = () => markModel,
+            HomeField = () => homeField,
+            MyHome = () => mine,
+        };
+        var (rt2, p2) = src.Open(dlg.Movie, r => r.Budget = 20_000_000, dlg.Libraries);
+        var host2 = new UiHost(p2, dlg, markModel);
+        Assert.That(host2.Load(), Is.True, string.Join("; ", rt2.Errors));
+        var stateMethod = typeof(MasteryController).GetMethod("RecipeStateText", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        string DlgState(MasteryRecipeTable.Recipe r) => (string)stateMethod.Invoke(dlg, new object[] { r })!;
+        string Common(string k) => t.Common(k) ?? "";
+
+        mine = true;
+        Assert.That(DlgState(rice), Does.Contain(t.MasteryRecipes.SuccessDescription(rice.Type, rice.Id, true, mastery.Gathering, Common, myHome: true)),
+            "dialog shows High in own house at the scaled last count");
+        mine = false;
+        Assert.That(DlgState(rice), Does.Contain(t.MasteryRecipes.SuccessDescription(rice.Type, rice.Id, true, mastery.Gathering, Common, myHome: false)),
+            "dialog shows Impossible in other player's house at the scaled last count");
+        Assert.That(DlgState(mining), Does.Contain(t.MasteryRecipes.SuccessDescription(mining.Type, mining.Id, true, mastery.Gathering, Common, myHome: true)),
+            "dialog keeps outdoor mining recipe unscaled even while visiting another player's house");
+    }
 }

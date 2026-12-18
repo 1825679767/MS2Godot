@@ -914,8 +914,13 @@ public sealed class MasteryController : UiController, IMessageBoxListener, ICast
         if (err.Length > 0) return err;
         if (MasteryRecipeTable.IsProduction(r))
         {
-            string success = Table.SuccessDescription(r.Type, r.Id, true, Data.Gathering, Common);
-            if (!HomeField()) return success;
+            // Server MasteryManager.GatherSuccessRate scales limits by 0.2x when homeField.OwnerId != session.AccountId
+            // (myHome = 0); original client CLua::CalcGatheringObjectgSuccessProp (luautil.cpp:1116) always passes 1.
+            // Use myHome for house recipes (breeding 5, farming 6) inside a house field so the dialog matches the server.
+            bool homeField = HomeField();
+            bool myHome = !homeField || r.Type is not (5 or 6) || MyHome();
+            string success = Table.SuccessDescription(r.Type, r.Id, true, Data.Gathering, Common, myHome);
+            if (!homeField) return success;
             // uimasterydialog.cpp:1609-1615: in a house field the text is "{0} {1}", the home word empty for the other types
             string home = r.Type is 5 or 6 ? Common(MyHome() ? "s_mastery_myhome" : "s_mastery_otherhome") : "";
             return ClientFormat.Format("{0} {1}", home, success);

@@ -47,7 +47,13 @@ public partial class LiveSession
 
     bool CanUseHomemadeNoWatch(FunctionCubes.Cube c) => CanUseHomemadeCube(c, watchCooldown: false);
     bool CanUseHomemadeWatch(FunctionCubes.Cube c) => CanUseHomemadeCube(c, watchCooldown: true);
-    int HomemadeLimitState(int recipeId) => MasteryRecipesNow.LimitState(recipeId, Mastery.Gathering);
+
+    /// <summary>True outside a home field or inside the local account's own home; false inside another player's home.
+    /// Matches server MasteryManager.GatherSuccessRate (homeField.OwnerId == session.AccountId ? 1 : 0); the original
+    /// client's CLua::CalcGatheringObjectgSuccessProp always passes 1. Zero allocations (CurrentFieldData caches per FieldId).</summary>
+    public bool GatheringMyHome => CurrentFieldData()?.MapType != 3 || (OwnAccountId != 0 && CubeMap?.Owner == OwnAccountId);
+
+    int HomemadeLimitState(int recipeId) => MasteryRecipesNow.LimitState(recipeId, Mastery.Gathering, myHome: GatheringMyHome);
 
     bool CanPlayHomemadeLoopSound(FunctionCubes.Cube c) =>
         FunctionCubes.CanPlayHomemadeLoopSound(c, selfObject >= 0 && player != null && IsInstanceValid(player),

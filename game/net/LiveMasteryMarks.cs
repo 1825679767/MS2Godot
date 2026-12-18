@@ -71,6 +71,7 @@ public sealed partial class LiveMasteryMarks : CanvasLayer, IMovieLayer
                 ItemName = id => tables.ItemName(id) ?? "",
                 Insufficient = id => Insufficient(id),
                 Gathered = () => LiveSession.Instance?.Mastery.Gathering ?? Empty,
+                IsMyHome = () => LiveSession.Instance?.GatheringMyHome ?? true,
                 ObjectName = id => tables.ReservedWords.Lookup("stringinteractobjectaction", id),
             };
             if (live != null) c.Data = live.Mastery;
