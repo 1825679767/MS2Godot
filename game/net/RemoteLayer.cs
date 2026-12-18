@@ -992,6 +992,8 @@ public sealed partial class RemoteLayer : Node3D
             Viewer = () => LiveSession.Instance?.OwnPlayer,
             MaxNotice = TamingMaxNotice,
             Retag = npcs.RetagPet,
+            SpawnEffect = (name, node) => SpawnKeptEffect(name, node, Ms2.Ui.Hud.TamingBarController.EffectKind),
+            StopEffect = StopKeptEffect,
         });
         // UIMasteryObjectMark (0x4f3a): the tooltip over each gathering node near the player
         field.AddChild(new LiveMasteryMarks(packs));

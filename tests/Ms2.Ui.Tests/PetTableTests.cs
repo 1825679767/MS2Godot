@@ -174,6 +174,7 @@ public class PetTableTests
             Assert.That(tables.PetTrapAreaEffectNormal, Is.EqualTo(k.String("PetTrapAreaEffectNormal")));
             Assert.That(tables.PetTrapAreaEffectHard, Is.EqualTo(k.String("PetTrapAreaEffectHard")));
             Assert.That(tables.PetTrapAreaEffectOtherUser, Is.EqualTo(k.String("PetTrapAreaEffectOtherUser")));
+            Assert.That(tables.PetTamingMaxPointEffect, Is.EqualTo(k.String("PetTamingMaxPointEffect")));
         });
         // both data sets set these away from the client's built-in defaults (10, 150, 300)
         Assert.That(tables.DailyPetEnchantMaxCount, Is.EqualTo(24));

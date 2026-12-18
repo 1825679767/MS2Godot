@@ -80,7 +80,7 @@ public partial class TamingTrapGateDriver : Node
         {
             SelfObjectId = () => self,
             Viewer = () => viewer,
-            Resolve = id => id == Pet ? new LiveTamingBars.Target(pet, null, () => false, () => 0f, 50) : null,
+            Resolve = id => id == Pet ? new LiveTamingBars.Target(pet, null, () => false, () => 0f, 50, 0) : null,
         };
         hud.AddChild(bars);
         Check(LiveTamingBars.Live == bars && bars.Controller != null, "the field's taming layer is live with its movie");
