@@ -232,6 +232,27 @@ public partial class EquipUgcLookCheck : Node3D
         applier.UgcLookReady(late);   // a second ready for a key no longer waited on does nothing
         Expect(CheckMeshes(applier.UgcMeshesOf(w3, topSlot), null, lookTex) == null, "a repeated ready drew on a wearer with no look");
 
+        // 3b. a look that lands while a fade runs (the sight band's fade-in, a hide buff): an opaque mesh draws the fade's blended
+        //     copy over its surfaces (NodeFade.SwapOverride); the look must show on it at once, and go when the look goes
+        string fadeKey = $"item/ms2/01/{topId}/8051.m2u";
+        var w6 = Body(g);
+        applier.Apply(w6, bodies[g], g, new[] { Worn(topId, 8151, topSlot, fadeKey) });
+        NodeFade.Set(w6, 0.5f, true);
+        var fadeMeshes = applier.UgcMeshesOf(w6, topSlot).Where(n => NodeFade.SwapOverride(n) != null).ToList();
+        Expect(fadeMeshes.Count > 0, "fade: none of the top's ucc meshes draws a fade copy (no opaque mesh to check)");
+        cache[fadeKey] = texA;
+        applier.UgcLookReady(fadeKey);
+        foreach (var n in fadeMeshes)
+            if (DecalOf(n.MaterialOverride) != texA) Expect(false, $"fade: {n.Name}: the look that landed during the fade is not drawn until it ends");
+        applier.Reapply(w6, new[] { Worn(topId, 8151, topSlot, null) });
+        foreach (var n in fadeMeshes)
+            if (lookTex.Contains(DecalOf(n.MaterialOverride))) Expect(false, $"fade: {n.Name}: the look taken off during the fade is still drawn");
+        applier.Reapply(w6, new[] { Worn(topId, 8151, topSlot, fadeKey) });
+        NodeFade.Set(w6, 1f, true);
+        Expect(CheckMeshes(applier.UgcMeshesOf(w6, topSlot), texA, lookTex) == null, "fade: the look is not drawn after the fade ended");
+        GD.Print($"equip ugc look: fade: {fadeMeshes.Count} opaque ucc meshes draw the look on the fade copy");
+        w6.Free();
+
         // 4. the look changed (OnItemUpdate): Reapply with the item unchanged swaps it; a new item in the slot takes its own
         applier.Reapply(w1, new[] { Worn(topId, 8101, topSlot, other) });
         Expect(CheckMeshes(applier.UgcMeshesOf(w1, topSlot), texB, lookTex) == null, "a changed look did not replace the old one");

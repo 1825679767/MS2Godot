@@ -44,6 +44,10 @@ public static class NodeFade
     /// skeleton and the baked route takes it off first and puts it on again after (RemoteBakes).</summary>
     public static bool Active(MeshInstance3D mi) => mi.HasMeta(Fading) || mi.HasMeta(Override);
 
+    /// <summary>The blended copy a running fade draws an opaque mesh with (its material override over every surface), null
+    /// when none: a change to the mesh's own material that must show during the fade goes on it too.</summary>
+    public static ShaderMaterial SwapOverride(MeshInstance3D mi) => mi.HasMeta(Override) ? mi.MaterialOverride as ShaderMaterial : null;
+
     /// <summary>The fade's alpha on <paramref name="mi"/> (<see cref="Active"/>); null for a mesh that inherits it (its value is
     /// not the alpha).</summary>
     public static float? AlphaOf(MeshInstance3D mi) => mi.HasMeta(Inherit) ? null : mi.GetInstanceShaderParameter(ShaderParam.NodeAlpha).AsSingle();

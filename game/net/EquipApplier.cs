@@ -1304,19 +1304,38 @@ public sealed partial class EquipApplier
             if (tex == null)
             {
                 if (over == null || own == null) continue;
-                over.SetShaderParameter(ShaderParam.HasDecal, own.GetShaderParameter(ShaderParam.HasDecal));
-                over.SetShaderParameter(ShaderParam.DecalTex, own.GetShaderParameter(ShaderParam.DecalTex));
-                over.SetShaderParameter(ShaderParam.DecalTransform, own.GetShaderParameter(ShaderParam.DecalTransform));
-                over.SetShaderParameter(ShaderParam.DecalTint, own.GetShaderParameter(ShaderParam.DecalTint));
+                WriteDecal(over, null, own);
                 continue;
             }
             var copy = over ?? MaterialCopy.Of(sm);
-            copy.SetShaderParameter(ShaderParam.HasDecal, true);
-            using (var v = Variant.From(tex)) copy.SetShaderParameter(ShaderParam.DecalTex, v);
-            copy.SetShaderParameter(ShaderParam.DecalTransform, new Vector4(0f, 0f, 0f, 1f));
-            copy.SetShaderParameter(ShaderParam.DecalTint, false);
+            WriteDecal(copy, tex, null);
             if (over == null) n.SetSurfaceOverrideMaterial(s, copy);
         }
+        // a fade running on an opaque mesh draws its blended copy of the mesh's own material over every surface
+        // (NodeFade.SwapOverride): the look goes on that copy too, so it shows at once. The client's fade (SetNodeAlpha
+        // @0x14098b3e0, alphaanimation.cpp:478-545) only scales each NiMaterialProperty's alpha and leaves the texturing
+        // property, where ApplyUgcImage's decal map is, as it is
+        if (NodeFade.SwapOverride(n) is { } faded && n.Mesh.SurfaceGetMaterial(0) is ShaderMaterial first
+            && ModelBuilder.IsCharacterShader(first.Shader))
+            WriteDecal(faded, tex, first);
+    }
+
+    /// <summary>The look as decal map 0 (FUN_1414232f0, itemugcmesh.cpp:518-536: map 0, uv 0) on <paramref name="m"/>, or with
+    /// no look <paramref name="own"/>'s decal stage put back.</summary>
+    static void WriteDecal(ShaderMaterial m, Texture2D tex, ShaderMaterial own)
+    {
+        if (tex == null)
+        {
+            m.SetShaderParameter(ShaderParam.HasDecal, own.GetShaderParameter(ShaderParam.HasDecal));
+            m.SetShaderParameter(ShaderParam.DecalTex, own.GetShaderParameter(ShaderParam.DecalTex));
+            m.SetShaderParameter(ShaderParam.DecalTransform, own.GetShaderParameter(ShaderParam.DecalTransform));
+            m.SetShaderParameter(ShaderParam.DecalTint, own.GetShaderParameter(ShaderParam.DecalTint));
+            return;
+        }
+        m.SetShaderParameter(ShaderParam.HasDecal, true);
+        using (var v = Variant.From(tex)) m.SetShaderParameter(ShaderParam.DecalTex, v);
+        m.SetShaderParameter(ShaderParam.DecalTransform, new Vector4(0f, 0f, 0f, 1f));
+        m.SetShaderParameter(ShaderParam.DecalTint, false);
     }
 
 #if MS2_TESTHOOKS
