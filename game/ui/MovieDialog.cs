@@ -445,8 +445,10 @@ public partial class MovieDialog : Node2D
         // dialog stays hidden while the queue frees it
         else if (what == NotificationVisibilityChanged && released) RenderingServer.CanvasItemSetVisible(GetCanvasItem(), false);
         // freed: the closed movie goes (its player, runtime and view), while a handler or a kept controller that still holds
-        // this dialog or its host holds only them (the client keeps the dialog object with no swf, uiswfentity.cpp:248)
-        else if (what == NotificationPredelete) { Host?.Release(); Player = null; view = null; }
+        // this dialog or its host holds only them (the client keeps the dialog object with no swf, uiswfentity.cpp:248). A
+        // dialog freed while in the tree gets this before its exit (the script's predelete runs before the node leaves its
+        // parent), so it leaves the registries here, while it still has its movie.
+        else if (what == NotificationPredelete) { Leave(); Host?.Release(); Player = null; view = null; }
     }
 
     /// <summary>

@@ -18,6 +18,9 @@ namespace Ms2Godot.Tests;
 /// has freed the closed trees, a full collection runs and each closed movie's player, runtime and view must be gone. A host
 /// may stay as the host of a controller kept across the close (the UISwfEntity the client keeps, with m_30 = 0) and a freed
 /// dialog's wrapper as the handle a handler holds; both hold no part of the movie, so they are counted, not failed.
+/// Last, the first window that opened is opened again and freed by the engine while shown (a caller holding the dialog as a
+/// Node): its predelete runs before it leaves the tree, and its controller must be out of MovieDialog.Live after it. That
+/// window was never closed (the HUD still has it as open), so its movie is printed, not failed.
 /// Prints the managed heap after a full collection before the opens and after the closes, and the windows' controllers still
 /// alive (kept on purpose: not failed). MS2_RETENTION_HOLD=1 holds the game after the count (the pid is printed) until
 /// MS2_RETENTION_HOLD_FILE exists or 600 s pass, for a heap dump from outside. Quits with 0 when every closed movie is gone.
@@ -47,7 +50,9 @@ public partial class ClosedRetentionDriver : Node
 
     HudScene hud;
     int[] ids;
-    int at = -1, stage, wait, failures;
+    int at = -1, stage, wait, failures, engineFreeId = -1;
+    UiController engineFreed;
+    Closed engineEntry;
     HashSet<ulong> before;
     readonly List<WeakReference> opened = new();
     readonly List<Closed> closed = new();
@@ -114,6 +119,9 @@ public partial class ClosedRetentionDriver : Node
         if (currentClosed) Fail("the thread's current runtime is a closed movie's");
         GD.Print($"closed retention: managed heap after a full collection {heapBefore / 1048576.0:0.0} MB before the opens, "
                  + $"{heapAfter / 1048576.0:0.0} MB after the closes");
+        if (engineEntry is { } e)   // not closed: the HUD still has it as its open window, so it is shown, not failed
+            GD.Print($"closed retention: the window freed by the engine while shown (never closed): player {(e.Player.IsAlive ? "alive" : "gone")}, "
+                     + $"runtime {(e.Runtime.IsAlive ? "alive" : "gone")}, view {(e.View.IsAlive ? "alive" : "gone")} (not failed)");
         if (kept.Count > 0) Fail($"{kept.Count} closed movies are still reachable: {string.Join(", ", kept)}");
     }
 
@@ -126,7 +134,7 @@ public partial class ClosedRetentionDriver : Node
 
     public override void _Process(double delta)
     {
-        if (Time.GetTicksMsec() - startMs > 900_000 && stage < 5) { Fail($"timed out at id {at} stage {stage}"); Finish(); return; }
+        if (Time.GetTicksMsec() - startMs > 900_000 && stage != 5) { Fail($"timed out at id {at} stage {stage}"); Finish(); return; }
         switch (stage)
         {
             case 0:
@@ -159,6 +167,7 @@ public partial class ClosedRetentionDriver : Node
                     });
                 }
                 if (opened.Count == 0) { noWindow.Add($"0x{id:x}"); stage = 1; return; }
+                if (engineFreeId < 0) engineFreeId = id;
                 Toggle(id);
                 wait = 0; stage = 3;
                 return;
@@ -183,6 +192,36 @@ public partial class ClosedRetentionDriver : Node
                 if (SpreadFree.Pending > 0 && ++wait < 1200) return;
                 if (SpreadFree.Pending > 0) Fail($"the release queue still holds {SpreadFree.Pending} trees");
                 if (++wait < 10) return;
+                if (engineFreeId < 0) { Fail("no window to free while shown"); stage = 8; return; }
+                before = Shown().Select(m => m.GetInstanceId()).ToHashSet();
+                Toggle(engineFreeId);
+                wait = 0; stage = 6;
+                return;
+            case 6:   // a shown window freed by the engine (a caller holding the dialog as a Node): its predelete runs in the tree
+            {
+                if (++wait < OpenFrames) return;
+                var m = Shown().FirstOrDefault(m => !before.Contains(m.GetInstanceId()));
+                if (m == null) { Fail($"0x{engineFreeId:x}: no window on the second open"); stage = 8; return; }
+                engineFreed = m.Host.Controller;
+                engineEntry = new Closed
+                {
+                    Id = $"0x{engineFreeId:x} engine-freed", Movie = engineFreed.Movie,
+                    Player = new(m.Player), Runtime = new(m.Player.RT), Host = new(m.Host), View = new(m.View),
+                    Dialog = new(m), Controller = new(engineFreed),
+                };
+                ((Node)m).QueueFree();
+                wait = 0; stage = 7;
+                return;
+            }
+            case 7:
+                if (++wait < 10) return;
+                bool inLive = MovieDialog.Live.Contains(engineFreed);
+                GD.Print($"closed retention: a window freed by the engine while shown: its controller {(inLive ? "is still" : "is not")} in the live registry");
+                if (inLive) Fail("a window freed by the engine while shown left its controller in the live registry");
+                engineFreed = null;
+                stage = 8;
+                return;
+            case 8:
                 Count();
                 if (System.Environment.GetEnvironmentVariable("MS2_RETENTION_HOLD") == "1")
                 {
