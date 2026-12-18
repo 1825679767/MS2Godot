@@ -484,7 +484,8 @@ public class ViewMouseGateTests
         Assert.That(as3View, Does.Contain("CachedCanvasLayer("));
         Assert.That(as3View, Does.Contain("CoveredAt(vp, mm.Position, higherLayerOnly: true)"));
         Assert.That(as3View, Does.Contain("CoveredAt(vp, mb.Position, higherLayerOnly: true)"));
-        Assert.That(as3View, Does.Contain("NotificationVisibilityChanged && !ViewShown()"));
+        Assert.That(as3View, Does.Contain("NotificationVisibilityChanged && !retired && !ViewShown()) HiddenNow();"));
+        Assert.That(as3View, Does.Contain("mouseGate.TryBeginSuppressedRollOut(Player.MouseActivated, Player.Dragging, force: true)"));
         Assert.That(as3View, Does.Contain("Player.MouseRetest(covered: true);"));
 
         // FocusOut must call ReleaseHeldButtonsCovered() before TryBeginSuppressedRollOut so a drag ended by

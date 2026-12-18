@@ -198,7 +198,13 @@ public class WiringGuardTests
         Assert.That(block, Does.Not.Contain("if (MouseOverUi)"), "motion occlusion must not depend on the 50 ms-stale MouseOverUi");
         Assert.That(block, Does.Not.Contain("if (!MouseOverUi)"), "motion handled gate must not depend on the 50 ms-stale MouseOverUi");
         Assert.That(s, Does.Contain("if (now - lastMouseTest <= 50) return;"), "50 ms cadence stays for MouseOverUi / AnyMouseOverUi");
-        Assert.That(s, Does.Contain("what == NotificationVisibilityChanged && !ViewShown()"), "hiding a view clears MouseOverUi and hitResult immediately");
+        Assert.That(s, Does.Contain("what == NotificationVisibilityChanged && !retired && !ViewShown()) HiddenNow();"), "hiding a live view runs its hidden work at once; a retired view (hidden once at its release) is skipped");
+        int hiddenNow = s.IndexOf("void HiddenNow()", StringComparison.Ordinal);
+        int hideReleased = s.IndexOf("internal void HideReleased(bool wasShown)", hiddenNow + 1, StringComparison.Ordinal);
+        Assert.That(hiddenNow, Is.GreaterThan(-1));
+        Assert.That(hideReleased, Is.GreaterThan(hiddenNow));
+        Assert.That(s.Substring(hiddenNow, hideReleased - hiddenNow), Does.Contain("MouseOverUi = false; hitResult = false; hitMarks = -1;"), "the hidden work clears MouseOverUi and hitResult immediately");
+        Assert.That(s.Substring(hideReleased), Does.Contain("if (wasShown) HiddenNow();"), "a release of a shown view runs the hidden work once");
         Assert.That(s, Does.Contain("if (!ViewShown() || !InClip(viewport)) { hitResult = false; hitMarks = -1; return false; }"), "HitsShapesAt clears cached hitResult when hidden or outside ClipRect");
         Assert.That(s, Does.Contain("v.CachedHitShapes(v.StagePoint(mp))"), "CoveredAt refreshes the cached shape test rather than reading a 50 ms-stale hitResult");
     }
