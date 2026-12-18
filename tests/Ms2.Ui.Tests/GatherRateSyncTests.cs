@@ -632,4 +632,44 @@ public class GatherRateSyncTests
         Assert.That(mastery.Gathering, Is.Empty);
         Assert.That(ReferenceEquals(mastery.Gathering, gatherRef), Is.True, "Clear() must preserve shared dictionary identity");
     }
+
+    [Test]
+    [NonParallelizable]   // sets the process-wide CMsTime zone
+    public void CheckDailyRolloverClearsGatheringAcrossMidnightInServerTimeZone()
+    {
+        var saved = Ms2.Net.MsTime.Save();
+        try
+        {
+            // KST (UTC+9 -> zoneSeconds = -32400, dstHours = 0):
+            // 2026-06-15 23:59:59 KST == 2026-06-15 14:59:59 UTC (1781535599)
+            Ms2.Net.MsTime.SetTimeZone(-32400, 0);
+            long kst235958 = new DateTimeOffset(2026, 6, 15, 14, 59, 58, TimeSpan.Zero).ToUnixTimeSeconds();
+            long kst235959 = kst235958 + 1;
+            long kst000000 = kst235958 + 2;
+
+            var mastery = new MasteryData();
+            var gatherRef = mastery.Gathering;
+            mastery.AddGathering(60000011, 9);
+
+            Assert.That(mastery.CheckDailyRollover(0), Is.False, "non-positive time is ignored");
+            Assert.That(mastery.CheckDailyRollover(kst235958), Is.False, "first observation seeds timestamp without clearing");
+            Assert.That(mastery.CheckDailyRollover(kst235958), Is.False, "identical timestamp does not clear");
+            Assert.That(mastery.CheckDailyRollover(kst235959), Is.False, "same calendar day in server zone does not clear");
+            Assert.That(mastery.Gathering[60000011], Is.EqualTo(9));
+
+            Assert.That(mastery.CheckDailyRollover(kst000000), Is.True, "crossing KST midnight clears Gathering");
+            Assert.That(mastery.Gathering, Is.Empty);
+            Assert.That(ReferenceEquals(mastery.Gathering, gatherRef), Is.True, "midnight clear preserves shared dictionary reference");
+
+            // After Clear(), a later login's first tick seeds without clearing counts loaded from UserEnv 8
+            mastery.Clear();
+            mastery.AddGathering(60000011, 5);
+            Assert.That(mastery.CheckDailyRollover(kst000000 + 86400), Is.False, "Clear() resets lastGatherDayTime");
+            Assert.That(mastery.Gathering[60000011], Is.EqualTo(5));
+        }
+        finally
+        {
+            Ms2.Net.MsTime.Restore(saved);
+        }
+    }
 }
