@@ -18,7 +18,7 @@ namespace Ms2.UiGen;
 public static class UiGenerator
 {
     /// <summary>Raise when the translator's output changes, so the cached assemblies are built again.</summary>
-    public const int Version = 6;
+    public const int Version = 7;
     /// <summary>The file name of the built assembly.</summary>
     public const string DllName = "Ms2.UiCode.dll";
 

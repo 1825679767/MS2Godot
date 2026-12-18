@@ -235,6 +235,10 @@ public sealed class Translator
     bool typed;
     Kd[][] kin;
     bool[] dreg, dslot;
+    // the register each double slot was copied from by getlocal and still equals (-1: none), before each instruction,
+    // and the registers whose box is cached in b{r} (one box per store, however many generic reads follow)
+    int[][] alias;
+    bool[] cached;
 
     static Kd Join(Kd a, Kd b) => a == Kd.None ? b : b == Kd.None || a == b ? a : Kd.O;
     static bool IsNum(Kd k) => k is Kd.N or Kd.D;
@@ -394,14 +398,70 @@ public sealed class Translator
         }
     }
 
-    /// <summary>The boxing on the way from stack kinds <paramref name="from"/> to instruction <paramref name="t"/>: each
-    /// double that arrives where the kinds met as an object.</summary>
-    string EdgeBox(Kd[] from, int t)
+    /// <summary>The register stores and copies of an instruction for <see cref="alias"/>: the slots after
+    /// <paramref name="i"/> from those before (<paramref name="a"/>).</summary>
+    int[] AliasOut(Code c, int i, int[] a, int dout)
+    {
+        var x = c.Ins[i];
+        int d = a.Length, keep = Math.Min(d - Effect(x).Value.Pop, dout);
+        var o = new int[dout];
+        Array.Fill(o, -1);
+        Array.Copy(a, o, keep);
+        if (GetLocal(x.Op, out int g)) { int r = g < 0 ? x.A : g; if (dreg[r]) o[d] = r; }
+        else if (x.Op == 0x2A) { o[d - 1] = a[d - 1]; o[d] = a[d - 1]; }
+        else if (x.Op == 0x2B) { o[d - 2] = a[d - 1]; o[d - 1] = a[d - 2]; }
+        else if (x.Op == 0x75 && kin[i][d - 1] == Kd.D) o[d - 1] = a[d - 1];
+        int st = SetLocal(x.Op, out int w) ? (w < 0 ? x.A : w) : x.Op is 0x92 or 0x94 or 0xC2 or 0xC3 ? x.A : -1;
+        if (st >= 0 && dreg[st]) for (int j = 0; j < o.Length; j++) if (o[j] == st) o[j] = -1;
+        return o;
+    }
+
+    /// <summary>Fills <see cref="alias"/>: a slot keeps its register where every path in agrees; a handler starts with none.</summary>
+    void Aliases(Code c, int[] depth)
+    {
+        int n = c.Ins.Count;
+        alias = new int[n + 1][];
+        cached = new bool[regs];
+        var work = new Stack<int>();
+        void Reach(int t, int[] a)
+        {
+            if (t < 0 || t > n) return;
+            var cur = alias[t];
+            if (cur == null) { alias[t] = (int[])a.Clone(); work.Push(t); return; }
+            bool ch = false;
+            for (int j = 0; j < cur.Length; j++) if (cur[j] >= 0 && cur[j] != a[j]) { cur[j] = -1; ch = true; }
+            if (ch) work.Push(t);
+        }
+        Reach(0, Array.Empty<int>());
+        foreach (var h in c.Handlers) Reach(h.Target, new[] { -1 });
+        while (work.Count > 0)
+        {
+            int i = work.Pop();
+            if (i >= n || depth[i] < 0 || kin[i] == null || Effect(c.Ins[i]) == null) continue;
+            var e = Effect(c.Ins[i]).Value;
+            var o = AliasOut(c, i, alias[i], depth[i] - e.Pop + e.Push);
+            foreach (int t in Next(c, i)) Reach(t, o);
+        }
+    }
+
+    /// <summary>The box of double slot <paramref name="p"/> into s{p}: a copy of a typed register takes the register's
+    /// cached box (made at most once per store), any other double a new one.</summary>
+    string Box(int p, int[] a)
+    {
+        int r = a != null && p < a.Length ? a[p] : -1;
+        if (r < 0) return $"s{p} = Rt.Num(d{p}); ";
+        cached[r] = true;
+        return $"s{p} = (b{r} ??= Rt.Num(n{r})); ";
+    }
+
+    /// <summary>The boxing on the way from stack kinds <paramref name="from"/> (register copies <paramref name="a"/>) to
+    /// instruction <paramref name="t"/>: each double that arrives where the kinds met as an object.</summary>
+    string EdgeBox(Kd[] from, int[] a, int t)
     {
         var to = t < kin.Length ? kin[t] : null;
         if (to == null) return "";
         var sb = new StringBuilder();
-        for (int p = 0; p < from.Length; p++) if (from[p] == Kd.D && to[p] != Kd.D) sb.Append($"s{p} = Rt.Num(d{p}); ");
+        for (int p = 0; p < from.Length; p++) if (from[p] == Kd.D && to[p] != Kd.D) sb.Append(Box(p, a));
         return sb.ToString();
     }
 
@@ -453,6 +513,7 @@ public sealed class Translator
         }
         typed = false;
         if (v4 && V6) Typed(c, depth);
+        if (typed) Aliases(c, depth);
 
         var sb = new StringBuilder();
         string ind = "        ";
@@ -472,12 +533,13 @@ public sealed class Translator
         {
             if (labels.Contains(i)) sb.Append(ind).AppendLine($"L{i}: Gen.Tick(rt);");
             if (depth[i] < 0) continue;
-            if (eh) sb.Append(ind).Append($"P = {i}; ");
-            else sb.Append(ind);
-            sb.AppendLine(Insn(c, i, depth[i]));
-            if (typed && !Ends(ins[i].Op) && ins[i].Op is not (>= 0x0C and <= 0x1A) && labels.Contains(i + 1) && Effect(ins[i]) != null)
+            var text = Insn(c, i, depth[i]);
+            // a version 6 no-op (a convert_d of a double) has no line
+            if (text.Length > 0) sb.Append(ind).Append(eh ? $"P = {i}; " : "").AppendLine(text);
+            if (typed && kin[i] != null && alias[i] != null && !Ends(ins[i].Op) && labels.Contains(i + 1) && Effect(ins[i]) != null)
             {
-                var eb = EdgeBox(Out(c, i, kin[i]), i + 1);
+                var e = Effect(ins[i]).Value;
+                var eb = EdgeBox(Out(c, i, kin[i]), AliasOut(c, i, alias[i], depth[i] - e.Pop + e.Push), i + 1);
                 if (eb.Length > 0) sb.Append(ind).AppendLine(eb);
             }
         }
@@ -490,6 +552,8 @@ public sealed class Translator
             sb.AppendLine("        }");
         }
         sb.AppendLine("    }");
+        // the register stores clear a box cache only where some read takes it
+        if (typed) for (int r = 0; r < regs; r++) if (dreg[r] && !cached[r]) sb.Replace($" b{r} = null;", "");
 
         var head = new StringBuilder();
         head.AppendLine($"    public static object {NamePlaceholder}(AbcMethod m, object self, object[] args)");
@@ -509,6 +573,8 @@ public sealed class Translator
             if (sdepth.Max() > 0) head.AppendLine("        Gen.ScopeStack c = default;");
             if (typed && dreg.Contains(true))
                 head.AppendLine("        double " + string.Join(", ", Enumerable.Range(0, regs).Where(r => dreg[r]).Select(r => $"n{r} = 0")) + ";");
+            if (typed && cached.Contains(true))
+                head.AppendLine("        object " + string.Join(", ", Enumerable.Range(0, regs).Where(r => cached[r]).Select(r => $"b{r} = null")) + ";");
         }
         head.Append("        object ");
         for (int i = 0; i < maxDepth; i++) head.Append(i == 0 ? "" : ", ").Append($"s{i} = null");
@@ -544,21 +610,36 @@ public sealed class Translator
         if (!typed || Effect(c.Ins[i]) == null) return InsnObj(c, i, d);
         var x = c.Ins[i];
         var k = kin[i];
-        string edge = "";
+        var a = alias[i];
+        // the kinds pass reaches what the depth pass reaches, so this is only a guard: no kinds, no doubles
+        if (k == null || a == null) return InsnObj(c, i, d);
+        var text = TypedInsn(c, i, d, k);
+        if (text == null)
+        {
+            // an instruction that takes objects: its double operands boxed first
+            var box = new StringBuilder();
+            for (int p = d - Effect(x).Value.Pop; p < d; p++) if (k[p] == Kd.D) box.Append(Box(p, a));
+            text = box + InsnObj(c, i, d);
+        }
         if (x.Op is >= 0x0C and <= 0x1B)
         {
+            // the doubles left under a branch, boxed on the edge whose target holds them as objects: a jump or a
+            // switch boxes before it (a switch's boxing is shared by its cases), a conditional branch inside its taken
+            // edge; its fall-through edge is boxed after it, like any fall-through into a label
             var o = Out(c, i, k);
-            var sb = new StringBuilder();
-            for (int p = 0; p < o.Length; p++)
-                if (o[p] == Kd.D && Next(c, i).Any(t => t < kin.Length && kin[t] != null && kin[t][p] != Kd.D)) sb.Append($"s{p} = Rt.Num(d{p}); ");
-            edge = sb.ToString();
+            if (x.Op is 0x10 or 0x1B)
+            {
+                var sb = new StringBuilder();
+                for (int p = 0; p < o.Length; p++)
+                    if (o[p] == Kd.D && Next(c, i).Any(t => t < kin.Length && kin[t] != null && kin[t][p] != Kd.D)) sb.Append(Box(p, a));
+                return sb + text;
+            }
+            var eb = EdgeBox(o, a, c.Target[i]);
+            string go = $"goto L{c.Target[i]};";
+            if (eb.Length > 0)
+                text = text.EndsWith(go, StringComparison.Ordinal) ? text[..^go.Length] + "{ " + eb + go + " }" : eb + text;
         }
-        var text = TypedInsn(c, i, d, k);
-        if (text != null) return edge + text;
-        // an instruction that takes objects: its double operands boxed first
-        var box = new StringBuilder();
-        for (int p = d - Effect(x).Value.Pop; p < d; p++) if (k[p] == Kd.D) box.Append($"s{p} = Rt.Num(d{p}); ");
-        return edge + box + InsnObj(c, i, d);
+        return text;
     }
 
     /// <summary>The version 6 text of an instruction that reads or makes doubles; null for the object text.</summary>
@@ -582,12 +663,13 @@ public sealed class Translator
         bool Int1() => D(0);
         bool Int2() => D(0) || D(1);
         if (GetLocal(x.Op, out int g)) { int r = g < 0 ? a : g; return dreg[r] ? $"d{d} = n{r};" : null; }
-        if (SetLocal(x.Op, out int w)) { int r = w < 0 ? a : w; return !dreg[r] ? null : D(0) ? $"n{r} = {Dn(0)};" : $"n{r} = Rt.ToNumber({S(0)});"; }
+        // a store clears the register's box cache (the clear is dropped where no read takes the cache)
+        if (SetLocal(x.Op, out int w)) { int r = w < 0 ? a : w; return !dreg[r] ? null : D(0) ? $"n{r} = {Dn(0)}; b{r} = null;" : $"n{r} = Rt.ToNumber({S(0)}); b{r} = null;"; }
         switch (x.Op)
         {
             case 0x28: return $"d{d} = double.NaN;";
             case 0x2F: return $"d{d} = abc.Doubles[{ka}];";
-            case 0x75: return D(0) ? ";" : $"{Dn(0)} = Rt.ToNumber({S(0)});";
+            case 0x75: return D(0) ? "" : $"{Dn(0)} = Rt.ToNumber({S(0)});";
             case 0x90: return $"{Dn(0)} = -{NumX(0)};";
             case 0x91: return $"{Dn(0)} = {NumX(0)} + 1;";
             case 0x93: return $"{Dn(0)} = {NumX(0)} - 1;";
@@ -605,10 +687,10 @@ public sealed class Translator
                 string nlo = (D(0) ? "d" : "s") + (d - 2), nhi = (D(1) ? "d" : "s") + (d - 1);
                 return $"{{ var ta = {lo}; var tb = {hi}; {nlo} = tb; {nhi} = ta; }}";
             }
-            case 0x92: return dreg[a] ? $"n{a} += 1;" : null;
-            case 0x94: return dreg[a] ? $"n{a} -= 1;" : null;
-            case 0xC2: return dreg[a] ? $"n{a} = Rt.ToInt32(n{a}) + 1;" : null;
-            case 0xC3: return dreg[a] ? $"n{a} = Rt.ToInt32(n{a}) - 1;" : null;
+            case 0x92: return dreg[a] ? $"n{a} += 1; b{a} = null;" : null;
+            case 0x94: return dreg[a] ? $"n{a} -= 1; b{a} = null;" : null;
+            case 0xC2: return dreg[a] ? $"n{a} = Rt.ToInt32(n{a}) + 1; b{a} = null;" : null;
+            case 0xC3: return dreg[a] ? $"n{a} = Rt.ToInt32(n{a}) - 1; b{a} = null;" : null;
             case 0x11: return D(0) ? Cmp(Truthy(0)) : null;
             case 0x12: return D(0) ? Cmp("!" + Truthy(0)) : null;
             case 0x96: return D(0) ? $"{S(0)} = Rt.Box(!{Truthy(0)});" : null;
