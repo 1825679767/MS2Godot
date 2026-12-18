@@ -184,12 +184,21 @@ public partial class As3View : Node2D
         FlashPlayer.SharedClipboard = SystemClipboard.Instance;
         player.Translate ??= key => assets.Str(key);
         player.ImageSize ??= url => ResolveImage(url) is { } t ? ((int)t.GetSize().X, (int)t.GetSize().Y) : null;
-        // the runtime breaks lines and sizes fields with the advances of the game font the field draws in (unhinted, as
-        // FieldNode draws it), measured at 8x the size so the whole-pixel font sizes do not round the advances
-        TextMeasure.HeightRatio = font => assets.LineRatios(font).Height;
-        TextMeasure.AscentRatio = font => assets.AscentRatio(font);
+        InstallTextMeasure(assets);
         player.ExportedImageSize ??= (movie, name) =>
             assets.ExportedImageRegion(movie, player.Main.Key, name) is { } img && img.Region.Size.X > 0 ? (img.Region.Size.X, img.Region.Size.Y) : null;
+    }
+
+    /// <summary>
+    /// The runtime breaks lines and sizes fields with the advances of the game font the field draws in (unhinted, as
+    /// FieldNode draws it), measured at 8x the size so the whole-pixel font sizes do not round the advances. The measures
+    /// are static: made here they close over the assets only, not over the player and view the constructor's other
+    /// lambdas share a closure with (which held the last opened movie for as long as the measures stayed set).
+    /// </summary>
+    static void InstallTextMeasure(UiAssets assets)
+    {
+        TextMeasure.HeightRatio = font => assets.LineRatios(font).Height;
+        TextMeasure.AscentRatio = font => assets.AscentRatio(font);
         TextMeasure.Width = (font, size, s) =>
         {
             if (string.IsNullOrEmpty(s) || size <= 0) return 0;
