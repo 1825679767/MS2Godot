@@ -293,16 +293,12 @@ public partial class LiveSession : Node
 
     /// <summary>
     /// CItem::ReadFromStream (item.cpp:2672-2686): an item read with a UGC look whose local path is set starts its downloads,
-    /// CUgcManager::DownloadItemLook (@0x141883df0) then the icon (FUN_1418841f0 -&gt; DownloadItemIcon kind 0xc9, a blueprint
-    /// item FUN_141885880 -&gt; kind 0xd1). Here the icon download (the look is EquipApplier's when worn); the icon then shows
-    /// through CItem::GetIconPath (<c>Item.GetIconPath</c>)
-    /// after the bag and quick slots refresh on <see cref="Ms2.Ui.UgcProductIcons.Ready"/> (HudScene).
+    /// CUgcManager::DownloadItemLook (@0x141883df0) then the icon (<see cref="Ms2.Ui.UgcProductIcons.AskRead"/>). Here the
+    /// icon download (the look is EquipApplier's when worn); the icon then shows through CItem::GetIconPath
+    /// (<c>Item.GetIconPath</c>) after the bag and quick slots refresh on <see cref="Ms2.Ui.UgcProductIcons.Ready"/> (HudScene).
+    /// The worn lists are asked with the own field entry (<see cref="Ms2.Ui.UgcProductIcons.AskWorn"/>).
     /// </summary>
-    static void RequestUgcItemIcon(EquipItem it)
-    {
-        if (it is { HasUgc: true, Ugc: { Flag30: not 0 } look } && look.Uid != 1 && look.State != 1)
-            ProfileImageService.ProductIcons.OnDisk(look);
-    }
+    static void RequestUgcItemIcon(EquipItem it) => ProfileImageService.ProductIcons.AskRead(it);
 
     void WireMe()
     {
@@ -3778,7 +3774,7 @@ public partial class LiveSession : Node
                     OwnKept.Clear();              // its kept cast records (PCBase m_unk_8e8) start empty (:11119)
                     ResetOwnGems();               // and wears no gem effect yet (the transparency slots, the tag skin)
                     SeedHomeCooldowns(u.User.StorageCooldown, u.User.DoctorCooldown);   // PC m_n1184 / m_n1188 (scenestategame.cpp:11152-11153)
-                    selfObject = u.ObjectId; SelfInBattle = u.InBattle; selfEmotion = u.InBattle ? 1 : 0; Me.Apply(u); OwnMoveSpeed.Apply(Me.Stats2); player?.SetBattleStance(u.InBattle);
+                    selfObject = u.ObjectId; SelfInBattle = u.InBattle; selfEmotion = u.InBattle ? 1 : 0; Me.Apply(u); ProfileImageService.ProductIcons.AskWorn(Me); OwnMoveSpeed.Apply(Me.Stats2); player?.SetBattleStance(u.InBattle);
                     NewOwnSetName();   // the new MyPC's CEquipment, then its worn models load
                     // Record selfAddAt before CubeCraft.Set so pre-bind OnSetCraftMode and spawn-in-cube-mode reads see the
                     // unsnapped spawn position (client sets position at scenestategame.cpp:11146-11181 before vfunc_135 at

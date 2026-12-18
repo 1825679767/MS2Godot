@@ -148,6 +148,34 @@ public class ItemUgcIconTests
         Assert.That(it.GetIconPath(null), Is.EqualTo("./Custom/Download/Icon/ms201_11400607_50.png"));
     }
 
+    /// <summary>The own worn gear and outfit are read with the own field entry, each through CItem::ReadFromStream, which asks a
+    /// design's icon (item.cpp:2672-2686): every worn design is asked at load, a template look and a plain item ask nothing.</summary>
+    [Test]
+    public void TheWornGearAndOutfitAskTheirDesignIconsAtLoad()
+    {
+        var started = new List<string>();
+        var icons = new UgcProductIcons { Host = "http://ugc.example" };
+        icons.DownloadRequested += (_, key, _, _) => started.Add(key);
+        var me = new MyCharacter();
+        me.ReplaceWorn(
+            new[]
+            {
+                new EquipItem { Id = 11400607, Uid = 901, HasUgc = true, Ugc = Look(ItemUrl) },
+                new EquipItem { Id = 11400607, Uid = 902, HasUgc = true, Ugc = Look("item/ms2/01/11400607/1.m2u", uid: 1) },
+                new EquipItem { Id = 15000001, Uid = 903 },
+            },
+            new[]
+            {
+                new EquipItem { Id = 11400607, Uid = 904, HasUgc = true, Ugc = Look("item/ms2/01/11400607/60.m2u", uid: 60) },
+                new EquipItem { Id = 11400607, Uid = 905, HasUgc = true, Ugc = Look("item/ms2/01/11400607/61.m2u", uid: 61, state: 1) },
+            });
+        icons.AskWorn(me);
+        Assert.That(started, Is.EqualTo(new[] { "itemicon/ms2/01/11400607/48.png", "itemicon/ms2/01/11400607/60.png" }));
+        icons.AskWorn(me);
+        Assert.That(started, Has.Count.EqualTo(2), "asked again while pending");
+        icons.AskWorn(null);
+    }
+
     [Test]
     public void ClearDropsThePendingDownloadSoTheNextSessionAsksAgain()
     {

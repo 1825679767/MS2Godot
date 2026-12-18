@@ -170,6 +170,32 @@ public sealed class UgcProductIcons
         return false;
     }
 
+    /// <summary>
+    /// CItem::ReadFromStream (item.cpp:2672-2686): an item read with a design whose local path is set asks its icon
+    /// (CUgcManager::FUN_1418841f0 -&gt; DownloadItemIcon kind 0xc9, a blueprint item FUN_141885880 -&gt; kind 0xd1); a template
+    /// look (uid 1 or state 1, CUgcItemLook::FUN_1408934f0) keeps the data icon and asks nothing.
+    /// </summary>
+    public void AskRead(EquipItem it)
+    {
+        if (it is { HasUgc: true, Ugc: { Flag30: not 0 } look } && look.Uid != 1 && look.State != 1) OnDisk(look);
+    }
+
+    /// <summary>The own worn gear and outfit lists, each item read through CItem::ReadFromStream with the own field entry
+    /// (FieldAddUser's equip block, scenestategame.cpp:11263): <see cref="AskRead"/> for each, so a worn design's icon is
+    /// asked at load and not when its slot is first drawn.</summary>
+    public void AskWorn(MyCharacter me)
+    {
+        if (me == null) return;
+        AskEach(me.Equips);
+        AskEach(me.Outfit2);
+    }
+
+    void AskEach(IReadOnlyList<EquipItem> items)
+    {
+        if (items == null) return;
+        for (int i = 0; i < items.Count; i++) AskRead(items[i]);
+    }
+
     /// <summary>Extracts the safe file name and kind (<c>0xc9</c> or <c>0xd1</c>) from a movie path under
     /// <c>Custom/Download/Icon/</c> or <c>Custom/Download/Blueprint/</c>, else null.</summary>
     public static string FileOfPath(string path, out int kind)
