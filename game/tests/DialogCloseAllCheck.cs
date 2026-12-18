@@ -28,12 +28,13 @@ namespace Ms2Godot.Tests;
 /// HUD counts no closable dialog (FUN_141274ff0) and the next Escape is not taken by a dead window, so it opens the game menu
 /// (the menu is then closed by Escape); no script exception is logged by the close, and a close that throws fails. An always
 /// on window (flag 0, opened by a route or made) is passed by the X and Escape ways and closed by the field move. A made
-/// controller that is no dialog (IsDialog false) is listed; one that is closed after its open without a close seen fails. While a closable window is up, Escape never opens the game menu. A window whose
-/// vfunc_13 lets Escape pass (the enchant, the gamble, ...) closes by the field's Escape with the close-all option on and
-/// stays with it off. A not closable window (flag 1, uiservice.cpp:1001) is passed by Escape and by the close-all, and closed
-/// by the field move. A window the field move keeps (flag 2, or reopened at the next entry: uiservice.cpp:714-790, 1503) is
-/// listed for that case. A window whose movie does not load offline, whose open throws without its data, or a route that
-/// opens nothing offline (it needs a server answer or a field) is listed with the reason, not failed.
+/// controller that is no dialog (IsDialog false) is listed; one that is closed after its open without a close seen fails.
+/// While a closable window is up, Escape never opens the game menu. A window whose vfunc_13 lets Escape pass (the enchant,
+/// the gamble, ...) closes by the field's Escape with the close-all option on and stays with it off. A not closable window
+/// (flag 1, uiservice.cpp:1001) is passed by Escape and by the close-all, and closed by the field move. A window the field
+/// move keeps (flag 2, or reopened at the next entry: uiservice.cpp:714-790, 1503) is listed for that case. A window whose
+/// movie does not load offline, whose open throws without its data, or a route that opens nothing offline (it needs a server
+/// answer or a field) is listed with the reason, not failed.
 /// Quits with 0 when all hold, else 1. MS2_DIALOG_CLOSE_ONLY (comma list of route or controller names) limits the run.
 /// </summary>
 public partial class DialogCloseAllCheck : Node
