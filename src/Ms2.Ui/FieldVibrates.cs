@@ -164,6 +164,16 @@ public sealed class FieldVibrates
         static long Ms(float seconds) => (long)(seconds * 1000.0f);
 
         /// <summary>
+        /// The ms from <paramref name="from"/> to <paramref name="now"/> on the 32-bit tick, negative while
+        /// <paramref name="from"/> is still ahead. The original compares the ticks themselves as unsigned
+        /// (<c>now &gt; start + brokenTick + resetTimer</c>), so once the server tick is within brokenTick + resetTimer of
+        /// 2^32 the sum wraps and a broken object comes back 16 ms after its break. The server tick is the machine's uptime
+        /// in ms, so a wall with resetTimer 999999999 did that for 11.6 days of every 49.7. The elapsed time is the same
+        /// on both sides of the wrap; every return time in the data is under 2^31 ms (the longest 1814400000).
+        /// </summary>
+        internal static long Since(uint now, uint from) => unchecked((int)(now - from));
+
+        /// <summary>
         /// The cast ctor (@0x1411cb390, entityvibrator.cpp:153-224) after FUN_1411cd570: the start is the cast's tick (the
         /// record's m_nTick, the packet's serial). The object breaks when brokenTick is above 0 and the attack's brokenOffence is
         /// above the entity's brokenDefence (0xf5d61d2b); otherwise it shakes from now. A break runs MakePhysxActor: the entity's
@@ -247,7 +257,7 @@ public sealed class FieldVibrates
             bool slow = PhysXScene.Sleepy(pose.Velocity, Vector3.Transform(pose.Spin, Quaternion.Conjugate(pose.Turn)), debrisHalf);
             if (!slow) slowSince = null;
             else slowSince ??= now;
-            if (now - slowSince >= PhysXScene.WakeMs || now > made + 3000U)
+            if (now - slowSince >= PhysXScene.WakeMs || Since(now, made) > 3000)
             {
                 ReleaseDebris();
                 return;
@@ -322,12 +332,12 @@ public sealed class FieldVibrates
                 StepDebris(now);
                 if (!hiddenDone)
                 {
-                    hiddenDone = now > (uint)(start + brokenTick);
+                    hiddenDone = Since(now, start) > brokenTick;
                     if (hiddenDone && resetTimer > 0) owner.Faded?.Invoke(Entry, false, 0.1f);
                 }
                 if (!returned)
                 {
-                    returned = now > (uint)(start + brokenTick + resetTimer);
+                    returned = Since(now, start) > (long)brokenTick + resetTimer;
                     if (held) returned = false;
                     if (returned)
                     {
@@ -343,7 +353,7 @@ public sealed class FieldVibrates
                 }
                 if (returned)
                 {
-                    if (dropStart > now) dropStart = now;
+                    if (Since(now, dropStart) < 0) dropStart = now;
                     float drop = sizeZ * 3.0f;
                     float k = Math.Min(1.0f, (float)(now - dropStart) / 500);
                     SetOffset(new Vector3(0, 0, -drop + drop * k));
@@ -358,11 +368,11 @@ public sealed class FieldVibrates
                 }
                 return true;
             }
-            if (now < start) return true;
-            if (now < end)
+            if (Since(now, start) < 0) return true;
+            if (Since(now, end) < 0)
             {
                 float fade = 1.0f;
-                if (now >= dampStart) fade = 1.0f - (float)((now - dampStart) / (end - dampStart));
+                if (Since(now, dampStart) >= 0) fade = 1.0f - (float)((now - dampStart) / (end - dampStart));
                 float scale = (fade * (1.0f - damping) + damping) * amp;
                 float t = (float)(now - start) / (float)(end - start);
                 float off = MathF.Sin(t * frequency * 2.0f * 3.1415927f + phase) * scale;

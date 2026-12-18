@@ -90,6 +90,71 @@ public class FieldVibratesTests
         Assert.That(v.Running, Is.Zero);
     }
 
+    /// <summary>
+    /// A wall that stays broken (brokenTick 6000, resetTimer 999999999, as the cubes a trigger skill box breaks to open a
+    /// way) stays broken for two minutes after its break, whatever the server tick: below 2^31, and in the last
+    /// brokenTick + resetTimer ms before 2^32, where the unsigned sum start + brokenTick + resetTimer wraps (the server
+    /// tick is the machine's uptime, so that is 11.6 days of every 49.7). It hides once after brokenTick.
+    /// </summary>
+    [TestCase(643317000u)]
+    [TestCase(2147473647u)]
+    [TestCase(3294961297u)]
+    [TestCase(3794967296u)]
+    [TestCase(4294957296u)]
+    public void ALongBrokenWallStaysBrokenWhenTheServerTickIsNearTheWrap(uint serial)
+    {
+        var log = new Log();
+        var v = log.Field(Entity("wall", ("brokenDefence", "80"), ("brokenTick", "6000"), ("resetTimer", "999999999")));
+        Assert.That(v.Apply(Cast("wall", unchecked((int)serial)), 81, serial), Is.EqualTo(FieldVibrates.Outcome.Broke));
+        log.Lines.Clear();
+        for (uint t = 16; t <= 120000; t += 16) v.Update(unchecked(serial + t));
+        Assert.That(log.Lines, Is.EqualTo(new[] { "fade wall False 0.1" }), "hidden after brokenTick, never back in two minutes");
+        Assert.That(v.Running, Is.EqualTo(1));
+    }
+
+    /// <summary>A break whose return falls past the 32-bit wrap of the server tick hides and returns on time.</summary>
+    [Test]
+    public void ABreakAcrossTheTickWrapReturnsOnTime()
+    {
+        var log = new Log();
+        var v = log.Field(Entity("door"));
+        uint start = uint.MaxValue - 5000;   // the wrap 5001 ms after the break; brokenTick 4000, resetTimer 10000
+        Assert.That(v.Apply(Cast("door", unchecked((int)start)), 99, start), Is.EqualTo(FieldVibrates.Outcome.Broke));
+        log.Lines.Clear();
+        v.Update(unchecked(start + 16));
+        v.Update(unchecked(start + 4000));
+        Assert.That(log.Lines, Is.Empty, "not past start + brokenTick");
+        v.Update(unchecked(start + 4001));
+        Assert.That(log.Lines, Is.EqualTo(new[] { "fade door False 0.1" }));
+        log.Lines.Clear();
+        v.Update(unchecked(start + 14000));
+        Assert.That(log.Lines, Is.Empty, "past the wrap, not yet start + brokenTick + resetTimer");
+        v.Update(unchecked(start + 14001));
+        Assert.That(log.Lines, Is.EqualTo(new[] { "fade door True 0" }));
+        log.Lines.Clear();
+        v.Update(unchecked(start + 14501));
+        Assert.That(log.Lines, Is.EqualTo(new[] { "collide door True" }), "the drop's 500 ms done across the wrap");
+        Assert.That(v.Running, Is.Zero);
+    }
+
+    /// <summary>A shake that starts just before the 32-bit wrap of the server tick runs its whole duration.</summary>
+    [Test]
+    public void AShakeAcrossTheTickWrapRunsItsDuration()
+    {
+        var log = new Log { Random = 0.25f };
+        var v = log.Field(Entity("door"));
+        var e = v.Find("door");
+        uint start = uint.MaxValue - 300;   // duration 1 s: the end is past the wrap
+        Assert.That(v.Apply(Cast("door", unchecked((int)start)), 50, start), Is.EqualTo(FieldVibrates.Outcome.Shook));
+        v.Update(unchecked(start + 100));
+        Assert.That(e.Offset, Is.Not.EqualTo(Vector3.Zero), "shaking before the wrap");
+        v.Update(unchecked(start + 600));
+        Assert.That(v.Running, Is.EqualTo(1), "still shaking after the wrap");
+        v.Update(unchecked(start + 1000));
+        Assert.That(e.Offset, Is.EqualTo(Vector3.Zero));
+        Assert.That(v.Running, Is.Zero);
+    }
+
     [Test]
     public void AnOffenceAtTheDefenceShakesAndComesBackToRest()
     {
