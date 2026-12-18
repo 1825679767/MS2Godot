@@ -364,7 +364,8 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         int taxiField = fd?.Id ?? 0;
         var taxis = World.TaxiStations.BeforeBuild(map, World.TaxiStations.IsOpen(packs, taxiField));
         await Budget();
-        fb.IndexCubes = fd?.MapType == Ms2.Ui.Hud.HomeMenuEntry.HomeMapType;   // a house's map cubes leave and come back with placed cubes and the area
+        // a house's map cubes and a plot field's plot cubes leave and come back with placed cubes (and a house's with the area)
+        (fb.IndexCubes, fb.IndexPlotCubes) = MapCubeIndex(packs, fd);
         // workers read the field's models and decode their textures ahead of the build (FieldBuilder.Prep); the pixels
         // stay staged for the effects and props built after it, to the end of the load (DropPrep)
         fb.StartPrep(map);
@@ -1043,6 +1044,12 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     public PackSet Packs => packs;
     /// <summary>The field's cube map, the player's CubeGrid (null before the player is made).</summary>
     public Movement.CubeGrid Cubes => player?.Cubes;
+
+    /// <summary>Which map cubes the field's build keeps with their draws (<see cref="Ms2.Ui.CubeCellMap.KeepsMapCube"/>):
+    /// every one in a house (FieldBuilder.IndexCubes), the plots' ones in a field with plots (FieldBuilder.IndexPlotCubes).
+    /// The UGC map file is looked up, not parsed.</summary>
+    public static (bool House, bool Plots) MapCubeIndex(PackSet packs, FieldData fd) =>
+        fd == null ? (false, false) : (fd.MapType == Ms2.Ui.Hud.HomeMenuEntry.HomeMapType, UgcMapTable.HasFile(packs, fd.Id));
     /// <summary>The placed cubes' and the house area's layer (null without a local player).</summary>
     public World.FieldCubes PlacedCubes { get; private set; }
 

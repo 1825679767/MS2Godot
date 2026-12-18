@@ -32,8 +32,9 @@ namespace Ms2Godot.World;
 /// and 0x1b), a placed one or a map one, loses its draw and, unless it is a ground cube, its collision until it comes back
 /// (FUN_1410c9db0, :3639-3676), when a ground cube plays the common resource's regenerate_Cube effect at its entity
 /// (<see cref="Bind"/>). A cube away before the layer attached is hidden when it does. The map cubes FieldBuilder indexes
-/// are a house's and every field's object weapon cubes.
-/// STILL-OPEN: a cube that is neither placed nor indexed (a map cube that is not a weapon, on a field that is not a house)
+/// are a house's, a field with plots' plot cubes (its ground and sale post cubes, the ones with a group) and every field's
+/// object weapon cubes.
+/// STILL-OPEN: a cube that is neither placed nor indexed (a map cube that is not a weapon or a plot cube, on a field that is not a house)
 /// is away only in the cube map: no server we run lists one (the lift and the away list name weapon cubes), and indexing
 /// every cube of every field for it would be a load and memory cost on each field.</item>
 /// </list>

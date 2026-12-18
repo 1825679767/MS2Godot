@@ -52,6 +52,10 @@ public sealed class UgcMapTable
         }
     }
 
+    /// <summary>Whether the pack holds the map's UGC map file, without reading it (a field load asks this once; every file
+    /// in the data sets parses to a map, so this is <see cref="HasMap"/> there: PlotGroundCubeSweepTests).</summary>
+    public static bool HasFile(PackSet packs, int mapId) => packs != null && mapId >= 0 && packs.Exists("Xml", EntryOf(mapId));
+
     /// <summary>Whether the map has a UGC map file (GetUGCMap non-null).</summary>
     public bool HasMap(int mapId) => Map(mapId) != null;
 

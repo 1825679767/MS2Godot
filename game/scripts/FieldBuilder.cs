@@ -518,12 +518,16 @@ public sealed partial class FieldBuilder
     public readonly List<AlphaSort.Entry> AlphaEntries = new();
 
     /// <summary>
-    /// Index the map's cube props for the house layer (world/FieldCubes): set before the build for a house field (CFieldData
-    /// m_nMapType 3). Each cell's first MS2CubeProp entity, the one FUN_1410c1330 keeps in f2b8 (Movement.CubeGrid.From
+    /// Index the map's cube props for the cube layer (world/FieldCubes): set before the build for a house field (CFieldData
+    /// m_nMapType 3), <see cref="IndexPlotCubes"/> for a field with plots (<see cref="Ms2.Ui.CubeCellMap.KeepsMapCube"/>). Each cell's first MS2CubeProp entity, the one FUN_1410c1330 keeps in f2b8 (Movement.CubeGrid.From
     /// takes the same one), records its draws and collision shapes in <see cref="MapCubes"/>, so the cube at the cell can be
     /// hidden with its collision without touching the batches or the shape order.
     /// </summary>
     public bool IndexCubes;
+
+    /// <summary>Index only the map cubes with a CubeSalableGroup (a plot's ground and sale post) as <see cref="IndexCubes"/>
+    /// does every one: set before the build for a field with plots, whose owners' cubes take those cells.</summary>
+    public bool IndexPlotCubes;
 
     /// <summary>A map cube's static draws and shapes (<see cref="IndexCubes"/>).</summary>
     public sealed class MapCube
@@ -548,11 +552,17 @@ public sealed partial class FieldBuilder
     // the entity's MapCube when it is the first cube prop of its cell (Movement.CubeGrid.From / CubeCellMap.AddMapCube's rule)
     MapCube IndexCube(FieldEntity e)
     {
-        // a house indexes every map cube; any field indexes its object weapon cubes (the pull's highlight copies their draws)
-        if (!e.HasMixin("MS2CubeProp") || !(IndexCubes || e.Bool("IsObjectWeapon"))) return null;
+        // a house indexes every map cube, a field with plots its plots' cubes; any field indexes its object weapon cubes (the
+        // pull's highlight copies their draws)
+        if (!e.HasMixin("MS2CubeProp")) return null;
+        bool weapon = e.Bool("IsObjectWeapon");
+        if (!(IndexCubes || IndexPlotCubes || weapon)) return null;
         var p = e.Position;
         var cell = ((int)((float)p.X / Ms2.Ui.CubeCell.Size), (int)((float)p.Y / Ms2.Ui.CubeCell.Size), (int)((float)p.Z / Ms2.Ui.CubeCell.Size));
+        // first cube wins the cell, kept or not: a later cube of the cell is never the map cube (FUN_1410c1330)
         if (!cubeCells.Add(cell)) return null;
+        if (!weapon && !Ms2.Ui.CubeCellMap.KeepsMapCube(IndexCubes, IndexPlotCubes, IndexCubes ? 0 : Ms2.Ui.CubeCellMap.MapTraits(e.Get).Group))
+            return null;
         int key = Ms2.Ui.CubeCell.Key(cell.Item1, cell.Item2, cell.Item3);
         if (MapCubes.ContainsKey(key)) return null;
         var c = new MapCube { Entity = e };
