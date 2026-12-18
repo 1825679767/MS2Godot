@@ -15,7 +15,8 @@ namespace Ms2Godot.Net;
 ///   actor (GetObjectByName): its skeleton's bones and named nodes, then the effect nifs hanging from it. A node not found
 ///   stops the trail (m_b2e false) with the client's log line.
 /// - The material: texturePath's texture with vertex colour white as emissive, fog off, both sides, no z write, blended by
-///   alphaMode (:426-476); with a nifPath, the first mesh of that nif lends its base texture and its blend (:362-418).
+///   alphaMode (:426-476); with a nifPath, the first mesh of that nif lends its base texture, its blend and, through its own vertex colour
+///   and material properties, its material emissive as the texture's colour (:362-418, <see cref="EmissiveOf"/>).
 /// - The texture-path form's DECAL apply mode (SetApplyMode(1), :420) is drawn as modulate, as the client's: the standard
 ///   material's descriptor takes every apply mode but replace as APPLY_MODULATE (NiStandardMaterialDescriptor.cpp:921-930), so
 ///   with the white emissive vertex colour (SOURCE_EMISSIVE, LIGHTING_E, :425-427) the colour is the texture's.
@@ -40,6 +41,7 @@ public sealed partial class SwooshEffect : MeshInstance3D
     readonly int matAlphaMode;
     readonly float matAlpha;
     readonly bool matDanger;
+    readonly Vector3 matTint;
     EffectOpacityGroup opacityGroup;
     /// <summary>The opacity group currently bound to this swoosh's shared material.</summary>
     public EffectOpacityGroup Group => opacityGroup;
@@ -50,7 +52,7 @@ public sealed partial class SwooshEffect : MeshInstance3D
         opacityGroup = group;
         if (multi is { Shared: false }) multi.Mat.SetShaderParameter(OpacityGroup, (int)group);   // its own material: the parameter
         else if (multi != null) material = (multi = MultiMap.Of(multi.Mesh, multi.Builder, matTex, matAlphaMode, matAlpha, matDanger, group)).Mat;
-        else material = MaterialFor(matTex, matAlphaMode, matAlpha, matDanger, group);
+        else material = MaterialFor(matTex, matAlphaMode, matAlpha, matTint, matDanger, group);
     }
     /// <summary>The multi-map form's material and uv controllers, null for a swoosh on a single-map material.</summary>
     MultiMap multi;
@@ -72,10 +74,10 @@ public sealed partial class SwooshEffect : MeshInstance3D
     static readonly bool FxTrace = TestHooks.Env(Hook.LIVE_FX_TRACE) == "1";
 
     SwooshEffect(EffectStripParam param, SwooshTrail trail, Node3D actor, IReadOnlyList<Node3D> within, Material material,
-        Texture2D matTex, int matAlphaMode, float matAlpha, bool matDanger, EffectOpacityGroup opacityGroup, float delay, float life, MultiMap multi)
+        Texture2D matTex, int matAlphaMode, float matAlpha, Vector3 matTint, bool matDanger, EffectOpacityGroup opacityGroup, float delay, float life, MultiMap multi)
     {
         this.param = param; this.trail = trail; this.actor = actor; this.within = within; this.material = material; this.multi = multi;
-        this.matTex = matTex; this.matAlphaMode = matAlphaMode; this.matAlpha = matAlpha; this.matDanger = matDanger; this.opacityGroup = opacityGroup;
+        this.matTex = matTex; this.matAlphaMode = matAlphaMode; this.matAlpha = matAlpha; this.matTint = matTint; this.matDanger = matDanger; this.opacityGroup = opacityGroup;
         this.delay = delay; this.life = life;
         Name = NodeName;
         TopLevel = true;
@@ -100,6 +102,7 @@ public sealed partial class SwooshEffect : MeshInstance3D
         Texture2D matTex;
         int matAlphaMode;
         float matAlpha;
+        Vector3 matTint = Vector3.One;
         MultiMap multi = null;
         if (p.NifPath.Length > 0)
         {
@@ -117,8 +120,9 @@ public sealed partial class SwooshEffect : MeshInstance3D
                 _ => EffectStripParam.AlphaSwoosh,
             };
             matAlpha = m.MaterialAlpha;
+            matTint = EmissiveOf(m);
             multi = MultiMap.Of(m, mb, matTex, matAlphaMode, matAlpha, danger, opacityGroup);
-            mat = multi?.Mat ?? MaterialFor(matTex, matAlphaMode, matAlpha, danger, opacityGroup);
+            mat = multi?.Mat ?? MaterialFor(matTex, matAlphaMode, matAlpha, matTint, danger, opacityGroup);
         }
         else
         {
@@ -130,7 +134,7 @@ public sealed partial class SwooshEffect : MeshInstance3D
         float life = part.Loop ? float.MaxValue : part.Duration;
         Made++;
         return ScriptKeep.Hold(new SwooshEffect(p, new SwooshTrail(segments, curve, interval), actor, within, mat,
-            matTex, matAlphaMode, matAlpha, danger, opacityGroup, part.StartDelay, life, multi));
+            matTex, matAlphaMode, matAlpha, matTint, danger, opacityGroup, part.StartDelay, life, multi));
     }
 
     /// <summary>The graphic option's effect step (CEffectService m_unk_188, FUN_1411a8880 clamps it to 1..3; 3 from the service's
@@ -141,18 +145,23 @@ public sealed partial class SwooshEffect : MeshInstance3D
 
     // the materials of a texture, held as long as the texture is: the model builder's texture cache can drop a texture (a
     // strong key here would keep every swoosh texture ever drawn)
-    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Texture2D, Dictionary<(int, float, bool, int), Material>> byTexture = new();
-    static readonly Dictionary<(int, float, bool, int), Material> untextured = new();
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Texture2D, Dictionary<(int, float, bool, int, Vector3), Material>> byTexture = new();
+    static readonly Dictionary<(int, float, bool, int, Vector3), Material> untextured = new();
     static Shader add, mix, addMulti, mixMulti;
 
     /// <summary>The strip material of a texture (null: untextured) blended by <paramref name="alphaMode"/>, shared per texture,
     /// mode, alpha, enemy-danger flag and opacity group (at most 1 shared material per group, never per player or slider step);
     /// the lightning and beam parts take the same ones (<see cref="LightningEffect"/>, <see cref="BeamEffect"/>).</summary>
     internal static Material MaterialFor(Texture2D tex, int alphaMode, float alpha, bool danger = false, EffectOpacityGroup opacityGroup = EffectOpacityGroup.Full)
+        => MaterialFor(tex, alphaMode, alpha, Vector3.One, danger, opacityGroup);
+
+    /// <summary>As <see cref="MaterialFor(Texture2D, int, float, bool, EffectOpacityGroup)"/>, with the texture's colour times
+    /// <paramref name="tint"/> (a nif swoosh's material emissive, <see cref="EmissiveOf"/>); shared per tint too.</summary>
+    internal static Material MaterialFor(Texture2D tex, int alphaMode, float alpha, Vector3 tint, bool danger = false, EffectOpacityGroup opacityGroup = EffectOpacityGroup.Full)
     {
         var set = tex == null ? untextured : byTexture.GetValue(tex, static _ => new());
         int og = (int)opacityGroup;
-        if (set.TryGetValue((alphaMode, alpha, danger, og), out var m)) return m;
+        if (set.TryGetValue((alphaMode, alpha, danger, og, tint), out var m)) return m;
         // alphaMode 0: src alpha / one; 1: src alpha / inverse src alpha; 2: one / one (src alpha with an alpha of 1);
         // -1 (a nif mesh with no blending): drawn as 1
         bool isMix = alphaMode == EffectStripParam.AlphaStandard || alphaMode == -1;
@@ -163,10 +172,22 @@ public sealed partial class SwooshEffect : MeshInstance3D
         sm.SetShaderParameter(Unweighted, alphaMode == EffectStripParam.AlphaAdd);
         if (danger) sm.SetShaderParameter(CbDanger, true);
         if (og != 0) sm.SetShaderParameter(OpacityGroup, og);
-        return set[(alphaMode, alpha, danger, og)] = sm;
+        if (tint != Vector3.One) sm.SetShaderParameter(EmissiveTint, tint);
+        return set[(alphaMode, alpha, danger, og, tint)] = sm;
     }
 
-    static readonly StringName Tex = "tex", HasTex = "has_tex", Opacity = "opacity", Unweighted = "unweighted", CbDanger = "cb_danger", OpacityGroup = "fx_opacity_group";
+    /// <summary>The colour a nif swoosh's walked mesh lends the texture: its material emissive. The strip keeps the mesh's own
+    /// vertex colour property (every swoosh nif's is SOURCE_IGNORE, SwooshColorSweepTests) and material (vfunc_3,
+    /// swoosheffectparam.cpp:371-390), and hangs under an EffectNode(false, false) (effectservice.cpp:916), a
+    /// LightUnaffectedNode that passes no light down (lightunaffectednode.cpp:75), so of NiStandardMaterial's emissive +
+    /// ambient * ambient light + diffuse * lights (NiStandardMaterial.cpp:3290-3345, :3440) only the emissive is left
+    /// (the ambient constant is 0 with no ambient light, NiD3DShaderConstantMap.cpp:2334-2360). No material: white.
+    /// The client's draw confirms it: a nif trail's vertex shader writes the colour as <c>mov o1, c12</c>, where c12 is
+    /// g_MaterialEmissive and holds the nif material's emissive and alpha. The pixel shader writes base * detail * colour * 2,
+    /// with alpha = base alpha * material alpha.</summary>
+    internal static Vector3 EmissiveOf(ModelMesh m) => m.Emissive is { } e ? new Vector3(e[0], e[1], e[2]) : Vector3.One;
+
+    static readonly StringName Tex = "tex", HasTex = "has_tex", Opacity = "opacity", Unweighted = "unweighted", CbDanger = "cb_danger", OpacityGroup = "fx_opacity_group", EmissiveTint = "emissive_tint";
 
     // Textures are taken raw (no source_color): the colour buffer holds gamma values (field_lit.gdshader). The texturing
     // property's filter mode 0 (nearest) and clamp mode 0 (clamp both), :427-429.
@@ -186,9 +207,10 @@ public sealed partial class SwooshEffect : MeshInstance3D
     // holds the same (k / (n - 1), 0 or 1) (UpdateTrail, :571-617), so each map reads UV. Its colour is NiStandardMaterial's:
     // the base map, times twice the detail map's colour (the default material takes the detail colour alone,
     // NiStandardMaterial::HandleDetailMap, NiStandardMaterial.cpp:4765-4774), then the glow map's colour added whole
-    // (HandleGlowMap, :4816-4824). A ribbon's mesh also sets emissive_tint (the emissive over black vertex colours, as the
-    // base map's colour the strip is lit with) and detail_alpha (MS2StandardMaterial::HandleDetailMap @0x14274f8a0 keeps the
-    // detail map's alpha and multiplies it into the opacity, ms2standardmaterial.cpp:681-692); a swoosh leaves both at the default.
+    // (HandleGlowMap, :4816-4824). Both forms take emissive_tint, the walked mesh's material emissive as the base map's colour
+    // (a swoosh: EmissiveOf; a ribbon: the emissive over black vertex colours); the texture-path swoosh, the lightning and the
+    // beam keep 1. A ribbon also sets detail_alpha (MS2StandardMaterial::HandleDetailMap @0x14274f8a0 keeps the detail map's
+    // alpha and multiplies it into the opacity, ms2standardmaterial.cpp:681-692); a swoosh leaves it at the default.
     static string CodeFor(bool additive, bool multiMap = false) =>
         "shader_type spatial;\nrender_mode unshaded, cull_disabled, depth_draw_never, fog_disabled, " + (additive ? "blend_add" : "blend_mix") + @";
 global uniform int ms2_cb_mode;
@@ -202,7 +224,7 @@ float ms2_fx_owner_alpha() {
     if (fx_opacity_group == 4) return ms2_fx_opacity.w;
     return 1.0;
 }
-" + (multiMap ? MultiDecl : "uniform sampler2D tex : repeat_disable, filter_nearest;\n") + @"uniform bool has_tex = true;
+" + (multiMap ? MultiDecl : "uniform sampler2D tex : repeat_disable, filter_nearest;\nuniform vec3 emissive_tint = vec3(1.0);\n") + @"uniform bool has_tex = true;
 uniform float opacity = 1.0;
 uniform bool unweighted = false;
 vec3 ms2_cb_remap(vec3 c, int mode) {
@@ -215,7 +237,7 @@ vec3 ms2_cb_remap(vec3 c, int mode) {
 void fragment() {
     float fx_oa = ms2_fx_owner_alpha();
     if (fx_oa <= 0.001) discard;
-" + (multiMap ? MultiColour : "    vec4 c = has_tex ? texture(tex, UV) : vec4(1.0);\n    vec3 col = c.rgb;\n") + @"    if (cb_danger && ms2_cb_mode != 0) col = ms2_cb_remap(col, ms2_cb_mode);
+" + (multiMap ? MultiColour : "    vec4 c = has_tex ? texture(tex, UV) : vec4(1.0);\n    vec3 col = c.rgb * emissive_tint;\n") + @"    if (cb_danger && ms2_cb_mode != 0) col = ms2_cb_remap(col, ms2_cb_mode);
 " + (additive
         ? "    ALBEDO = col * fx_oa;\n    ALPHA = unweighted ? 1.0 : c.a * opacity;\n}"
         : "    ALBEDO = col;\n    ALPHA = (unweighted ? 1.0 : c.a * opacity) * fx_oa;\n}");
@@ -271,8 +293,8 @@ uniform bool detail_alpha = false;
         static readonly string[] Slots = { "base", "detail", "glow" };
         static readonly StringName[] R0 = { "base_r0", "detail_r0", "glow_r0" }, R1 = { "base_r1", "detail_r1", "glow_r1" };
         static readonly StringName[] Clamp = { "base_clamp", "detail_clamp", "glow_clamp" }, Filter = { "base_filter", "detail_filter", "glow_filter" };
-        static readonly StringName HasDetail = "has_detail", HasGlow = "has_glow", DetailTex = "detail_tex", GlowTex = "glow_tex", EmissiveTint = "emissive_tint", DetailAlpha = "detail_alpha";
-        /// <summary>The emissive tint the form was made with (1, 1, 1 for a swoosh), for the checks.</summary>
+        static readonly StringName HasDetail = "has_detail", HasGlow = "has_glow", DetailTex = "detail_tex", GlowTex = "glow_tex", DetailAlpha = "detail_alpha";
+        /// <summary>The emissive tint the form was made with (the walked mesh's emissive, 1, 1, 1 with none), for the checks.</summary>
         public Vector3 Tint { get; private set; } = Vector3.One;
         public readonly ShaderMaterial Mat;
         readonly UvAnim[] anims;
@@ -326,11 +348,9 @@ uniform bool detail_alpha = false;
             if (detail != null) { sm.SetShaderParameter(HasDetail, true); sm.SetShaderParameter(DetailTex, detail); }
             if (glow != null) { sm.SetShaderParameter(HasGlow, true); sm.SetShaderParameter(GlowTex, glow); }
             var mm = new MultiMap(m, mb, sm, list.ToArray(), mapOf.ToArray());
-            if (ribbon)
-            {
-                sm.SetShaderParameter(DetailAlpha, true);
-                if (m.Emissive is { } e) sm.SetShaderParameter(EmissiveTint, mm.Tint = new Vector3(e[0], e[1], e[2]));
-            }
+            // the walked mesh's emissive tints the base map of a swoosh (EmissiveOf) and a ribbon alike
+            if (m.Emissive is { } e) sm.SetShaderParameter(EmissiveTint, mm.Tint = new Vector3(e[0], e[1], e[2]));
+            if (ribbon) sm.SetShaderParameter(DetailAlpha, true);
             if (set != null) set[(danger, (int)group, ribbon)] = mm;
             foreach (var ua in list)
                 if (ua.Frequency > 0) mm.Period = System.Math.Max(mm.Period, (ua.Stop - ua.Start) / ua.Frequency);

@@ -23,6 +23,13 @@ namespace Ms2Godot.Tests;
 /// - A walked mesh with a detail and glow map and no controller (a mount trail) shares its form per opacity group: a group
 ///   change rebinds that swoosh alone.
 /// - A walked mesh with neither keeps the shared single-map material.
+/// - Every nif swoosh of the data (each effect xml's swoosh part with a nifPath) draws its base map times the walked mesh's
+///   material emissive (SwooshEffect.EmissiveOf: the nif's own SOURCE_IGNORE vertex colour property and material, no light
+///   under the EffectNode), on the single-map and the multi-map form alike, kept over an opacity group change; a swoosh form
+///   never takes the ribbon's detail alpha; single-map swooshes of one texture and tint share a material; the texture-path
+///   swoosh keeps 1.
+/// - The captured trail (the Moon Rabbit cape swoosh, D3D9 capture: VS c12 = g_MaterialEmissive) draws with that emissive as
+///   its tint and 0.4 as its opacity.
 /// Needs MS2_DATA and MS2_NIFXML (or local.cfg). Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class SwooshMultiMapCheck : Node3D
@@ -79,6 +86,85 @@ public partial class SwooshMultiMapCheck : Node3D
     }
 
     static bool Near(Vector3 a, Vector3 b) => (a - b).Length() < 1e-4f;
+
+    /// <summary>The emissive tint a strip material draws with (1, 1, 1 when the parameter is left at its default).</summary>
+    static Vector3 TintOf(Material m)
+    {
+        var v = ((ShaderMaterial)m).GetShaderParameter("emissive_tint");
+        return v.VariantType == Variant.Type.Nil ? Vector3.One : v.AsVector3();
+    }
+
+    /// <summary>Every nif swoosh of the data: its drawn material's tint is the walked mesh's emissive. Returns the nifs checked.</summary>
+    int WholeList()
+    {
+        var nifs = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var entry in packs.List("Xml"))
+        {
+            if (!entry.StartsWith("effect/", StringComparison.Ordinal) || !entry.EndsWith(".xml", StringComparison.Ordinal)) continue;
+            if (Ms2.Formats.World.EffectTable.For(packs).Get(entry.Substring("effect/".Length)) is not { } parts) continue;
+            foreach (var part in parts)
+                if (part.Strip != null && part.TypeId == EffectSkipTable.TypeSwoosh && part.Strip.NifPath.Length > 0)
+                {
+                    string nif = part.Strip.NifPath.Replace('\\', '/').ToLowerInvariant();
+                    if (packs.Exists(Archive, nif)) nifs.Add(nif);
+                }
+        }
+        int n = 0, coloured = 0, single = 0, multi = 0;
+        var shared = new Dictionary<(string, Vector3, BlendForm, float), Material>();
+        foreach (var nif in nifs)
+        {
+            var m = Scene(nif).WalkedMesh;
+            if (m == null) continue;
+            var sw = Make(nif);
+            if (sw == null) { fails.Add($"{nif}: no swoosh"); continue; }
+            n++;
+            var want = m.Emissive is { } e ? new Vector3(e[0], e[1], e[2]) : Vector3.One;
+            if (want != Vector3.One) coloured++;
+            var mat = MaterialOf(sw);
+            Expect(Near(TintOf(mat), want), $"{nif}: tint {TintOf(mat)}, want the emissive {want}");
+            if (sw.Multi != null)
+            {
+                multi++;
+                Expect(Near(sw.Multi.Tint, want), $"{nif}: multi form tint {sw.Multi.Tint}, want {want}");
+                Expect(!((ShaderMaterial)mat).GetShaderParameter("detail_alpha").AsBool(), $"{nif}: the swoosh took the ribbon's detail alpha");
+            }
+            else
+            {
+                single++;
+                var key = (m.Textures.GetValueOrDefault("base") ?? "", want, m.Blend, m.MaterialAlpha);
+                if (shared.TryGetValue(key, out var other)) Expect(other == mat, $"{nif}: a single-map swoosh of the same texture and tint has its own material");
+                else shared[key] = mat;
+            }
+            sw.SetOpacityGroup(EffectOpacityGroup.Party);
+            Expect(Near(TintOf(MaterialOf(sw)), want), $"{nif}: the party material lost the tint ({TintOf(MaterialOf(sw))})");
+            sw.QueueFree();
+        }
+        Expect(n >= 150 && coloured >= 100 && single > 0 && multi > 0, $"coverage: {n} swoosh nifs, {coloured} coloured, {single} single-map, {multi} multi-map");
+        // the texture-path swoosh: the texture's own colour (white emissive vertex colours, swoosheffectparam.cpp:425-427)
+        var tp = new EffectPart { Type = "swoosh", TypeId = EffectSkipTable.TypeSwoosh, Loop = true, Strip = new EffectStripParam { TexturePath = "x.dds", Node1 = "A", Node2 = "B" } };
+        var tsw = SwooshEffect.Make(new[] { tp }, tp, actor, 1, builder, Scene);
+        if (tsw != null) { Expect(TintOf(MaterialOf(tsw)) == Vector3.One, $"texture-path swoosh: tint {TintOf(MaterialOf(tsw))}"); tsw.Free(); }
+        else fails.Add("texture-path swoosh: none made");
+        GD.Print($"swoosh multi map: whole list {n} nifs ({coloured} coloured, {single} single-map, {multi} multi-map)");
+        return n;
+    }
+
+    /// <summary>The captured trail (Moon Rabbit cape battle idle, D3D9 capture: VS <c>mov o1, c12</c>, c12 = g_MaterialEmissive =
+    /// 0.866667, 0.6, 0.137255, 0.4; PS alpha = base alpha * c12.w) draws with that emissive as its tint and 0.4 as its opacity.</summary>
+    void Captured()
+    {
+        const string nif = "item/cape/eff_mantle_moonrabbit_trail.nif";
+        if (!packs.Exists(Archive, nif)) { fails.Add($"{nif}: the captured trail is missing from the data"); return; }
+        var sw = Make(nif);
+        if (sw == null) { fails.Add($"{nif}: no swoosh"); return; }
+        var mat = (ShaderMaterial)MaterialOf(sw);
+        var tint = TintOf(mat);
+        Expect((tint - new Vector3(0.866667f, 0.6f, 0.137255f)).Length() < 1e-3f,
+            $"{nif}: tint {tint}, the capture draws c12 = 0.867, 0.6, 0.137");
+        float op = mat.GetShaderParameter("opacity").AsSingle();
+        Expect(Mathf.Abs(op - 0.4f) < 1e-3f, $"{nif}: opacity {op}, the capture draws alpha c12.w = 0.4");
+        sw.QueueFree();
+    }
 
     void Run()
     {
@@ -171,6 +257,8 @@ public partial class SwooshMultiMapCheck : Node3D
             && (pm.Shader == ((ShaderMaterial)SwooshEffect.MaterialFor(null, EffectStripParam.AlphaStandard, 1f)).Shader
                 || pm.Shader == ((ShaderMaterial)SwooshEffect.MaterialFor(null, EffectStripParam.AlphaAdd, 1f)).Shader), $"{Plain}: not on the single-map material");
         p?.QueueFree();
-        GD.Print($"swoosh multi map: {movedMaps} moved maps, {rowChecks} row checks");
+        int tinted = WholeList();
+        Captured();
+        GD.Print($"swoosh multi map: {movedMaps} moved maps, {rowChecks} row checks, {tinted} swoosh nifs tinted");
     }
 }
