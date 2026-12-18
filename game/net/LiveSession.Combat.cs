@@ -1442,6 +1442,44 @@ public partial class LiveSession
                 Check($"trophy {id}'s reward is taken ({hud.AchieveStateScripted(id)})", (live.Achieves.Find(id)?.StartGrade ?? -1) != before);
                 continue;
             }
+            if (step.StartsWith("achieverewards:"))      // achieverewards:<id>+<id>+...+<last id> or achieverewards:auto:<n>: the reward buttons of all but the last pressed in one frame (a spam of claims), then, after the voice line has ended, the last one
+            {
+                // achieverewards:auto:<n>: the first n+1 trophies of the book whose reward waits
+                bool auto = step[15..].StartsWith("auto:");
+                int[] ids = null;
+                if (auto)
+                {
+                    if (int.TryParse(step[20..], out int count) && count >= 0)
+                        ids = live.Achieves.GetList(0, 0, false, true).Where(t => t.RewardCount > 0).Select(t => t.Id).Take(count + 1).ToArray();
+                }
+                else
+                {
+                    var parts = step[15..].Split('+');
+                    var parsed = new int[parts.Length];
+                    bool ok = true;
+                    for (int i = 0; i < parts.Length && ok; i++) ok = int.TryParse(parts[i], out parsed[i]);
+                    if (ok) ids = parsed;
+                }
+                if (ids == null) { Check($"{step}: a trophy id or a count is not a number", false); continue; }
+                GD.Print($"live: combat {step}: trophies {string.Join(" ", ids)}");
+                if (ids.Length < 2) { Check("two trophies with a reward waiting", false); continue; }
+                var burst = ids[..^1]; int last = ids[^1];
+                var before = burst.ToDictionary(i => i, i => live.Achieves.Find(i)?.StartGrade ?? -1);
+                int asked = 0;
+                foreach (int id in burst) if (hud.AchieveRewardScripted(id)) asked++;
+                Check($"{burst.Length} trophy rewards asked in one frame ({asked} accepted)", asked == burst.Length);
+                // Only a trophy whose reward is a title plays the character's PC_TitleGet line (the title toast); the claim's own
+                // System_TrophyReward_Get has its own event. A live run of 6 claims showed 4 title toasts and so 4 voice
+                // admissions (1 plays, 3 fail on the event's one instance); the other 2 trophies carry no title.
+                await until(() => burst.All(i => (live.Achieves.Find(i)?.StartGrade ?? -1) != before[i]), 60 * 10);
+                Check("the burst's rewards are taken", burst.All(i => (live.Achieves.Find(i)?.StartGrade ?? -1) != before[i]));
+                await frames(60 * 6);   // the voice line is over (a few seconds)
+                int lastBefore = live.Achieves.Find(last)?.StartGrade ?? -1;
+                Check($"trophy {last}'s reward is asked after the line ended ({hud.AchieveStateScripted(last)})", hud.AchieveRewardScripted(last));
+                await until(() => (live.Achieves.Find(last)?.StartGrade ?? -1) != lastBefore, 60 * 10); await frames(60);
+                Check($"trophy {last}'s reward is taken", (live.Achieves.Find(last)?.StartGrade ?? -1) != lastBefore);
+                continue;
+            }
             if (HarnessSteps.SkipScene(step) is var (maxChapters, nextWait))      // skipscene[:chapters[:wait secs]]: every cut scene chapter skipped as a player does: Esc, the box that asks, its Yes clicked; until none plays
             {
                 var cine = live.Cinematic;

@@ -157,7 +157,7 @@ public partial class FieldAudio
             // slot is freed too: FMOD releases the playback of an event that triggered no sound def, so the event's
             // MaxPlaybacks and the voice count do not hold it for the sound's length
             Played(slot);
-            voiceSlots.Free(slot);
+            ui.EventLimits.Free(slot);
             NotStartedByDistance++;
             if (Ms2Godot.Net.LiveSession.LiveCheck) GD.Print($"audio: not started 3d {clip.Name} at {d:F0}: it starts within {clip.StartsFrom:F0}..{clip.StartsTo:F0}");
             return;
