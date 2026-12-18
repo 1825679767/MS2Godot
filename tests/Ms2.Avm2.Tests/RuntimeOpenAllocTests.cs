@@ -120,6 +120,63 @@ public class RuntimeOpenAllocTests
         Assert.That(reads - warmed, Is.EqualTo(1), "the open read a library the warm left out");
     }
 
+    /// <summary>A method body is decoded the first time it runs in a process (each new movie source's blocks again): the
+    /// decode makes the arrays it keeps and nothing else, and reads every body of a dialog and its imports as the
+    /// instruction list does (targets, cases and handlers as instruction indexes).</summary>
+    [Test]
+    [GameData]
+    public void ABodysDecodeMakesOnlyTheArraysItKeeps()
+    {
+        var packs = new PackSet(DataSets.Dir());
+        var src = new MovieSource(k => packs.FindByFileName("Resource/Gfx", k + ".gfx") is { } e ? packs.Read("Resource/Gfx", e) : null);
+        var (rt, _) = src.Open("uimyinfodialog", r => r.Budget = 20_000_000);
+        var bodies = new List<(AbcContext Ctx, Ms2.Swf.Abc.MethodInfo M)>();
+        foreach (var ctx in rt.Abcs) foreach (var m in ctx.Abc.Methods) if (m.Body != null) bodies.Add((ctx, m));
+        var codes = new AbcContext.Code[bodies.Count];
+        long made = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < codes.Length; i++) codes[i] = bodies[i].Ctx.CodeFor(bodies[i].M);
+        made = GC.GetAllocatedBytesForCurrentThread() - made;
+        static long Arr(long n, int size) => 24 + (n * size + 7) / 8 * 8;
+        long kept = 0, ins = 0;
+        for (int i = 0; i < codes.Length; i++)
+        {
+            var c = codes[i]; int n = c.Op.Length; ins += n;
+            kept += 72 + Arr(n, 1) + 4 * Arr(n, 4) + Arr(n, 8) + Arr(c.Handlers.Length, 20);
+            foreach (var cs in c.Cases) if (cs != null) kept += Arr(cs.Length, 4);
+            var want = Reference(bodies[i].M);
+            string at = $"{bodies[i].Ctx.Label} method {bodies[i].M.Index}";
+            Assert.That(c.Op, Is.EqualTo(want.Op), at); Assert.That(c.A, Is.EqualTo(want.A), at); Assert.That(c.B, Is.EqualTo(want.B), at);
+            Assert.That(c.Target, Is.EqualTo(want.Target), at); Assert.That(c.Off, Is.EqualTo(want.Off), at);
+            Assert.That(c.Cases, Is.EqualTo(want.Cases), at); Assert.That(c.Handlers, Is.EqualTo(want.Handlers), at);
+        }
+        TestContext.WriteLine($"uimyinfodialog + imports: {codes.Length} bodies, {ins} instructions, decode made {made / 1024} KB, kept {kept / 1024} KB");
+        Assert.That(made, Is.LessThan(kept * 11 / 10), "the decode made more than the arrays it keeps");   // 1.00x; 4.7x while each body was read into an object per instruction, a list, an offset map and LINQ copies
+    }
+
+    /// <summary>The instruction-list decode the kept arrays must equal.</summary>
+    static AbcContext.Code Reference(Ms2.Swf.Abc.MethodInfo m)
+    {
+        var ins = Ms2.Swf.Abc.Disasm.Decode(m.Body.Code);
+        var at = new Dictionary<int, int>();
+        for (int i = 0; i < ins.Count; i++) at[ins[i].Off] = i;
+        at[m.Body.Code.Length] = ins.Count;
+        int Idx(int off)
+        {
+            if (at.TryGetValue(off, out var x)) return x;
+            int best = int.MaxValue, idx = at.Count;
+            foreach (var (o, i) in at) if (o >= off && o < best) { best = o; idx = i; }
+            return idx;
+        }
+        return new AbcContext.Code
+        {
+            Op = ins.Select(i => i.Op).ToArray(), A = ins.Select(i => i.A).ToArray(), B = ins.Select(i => i.B).ToArray(),
+            Target = ins.Select(i => i.Target >= 0 ? Idx(i.Target) : -1).ToArray(),
+            Cases = ins.Select(i => i.Cases?.Select(Idx).ToArray()).ToArray(),
+            Off = ins.Select(i => i.Off).ToArray(),
+            Handlers = m.Body.Exceptions.Select(e => (Idx(e.From), Idx(e.To), Idx(e.Target), e.ExcType, e.VarName)).ToArray(),
+        };
+    }
+
     [Test]
     public void ABlockLoadedTwiceIntoOneRuntimeHasItsOwnPrivateNamespaces()
     {
