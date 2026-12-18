@@ -685,7 +685,19 @@ public class AsMovieClip : AsSprite
     // a clip shown again goes back on the advance list from the frame it held; a hidden one leaves it on the next advance
     internal override void AdvanceStatusChanged() => TrackPlaying();
 
-    public Timeline TL { get => tl; set { tl = value; TrackPlaying(); } }
+    /// <summary>The clip's timeline: the player sets it once, before the first frame build. A clip given a timeline with
+    /// other placements forgets the objects placed by the old one (<see cref="Live"/> is by the old placement index): they
+    /// stay its children, and the new timeline places its own.</summary>
+    public Timeline TL
+    {
+        get => tl;
+        set
+        {
+            if (live != null && !ReferenceEquals(tl?.Placements, value?.Placements)) live = null;
+            tl = value;
+            TrackPlaying();
+        }
+    }
     public int Frame;                       // 0-based
     public bool Playing { get => playing; set { playing = value; TrackPlaying(); } }
     // made at the first addFrameScript: most clips of a built movie have none (a tooltip builds a few hundred clips per hover)

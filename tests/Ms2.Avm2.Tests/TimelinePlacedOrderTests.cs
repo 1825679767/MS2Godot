@@ -100,4 +100,25 @@ public class TimelinePlacedOrderTests
         for (int i = 0; i < 5; i++) p.Tick();
         Assert.That(Names(root), Is.EqualTo("b c a d"), "played round again: every placement, in depth order");
     }
+
+    /// <summary>A clip given another timeline (no runtime path does; tests and hand-made clips may) forgets the placed objects
+    /// of the old one: slot i of the old timeline is not placement i of the new one. Its next frame build makes the new
+    /// timeline's objects, and a backward goto with no timeline left does not reach for its placements.</summary>
+    [Test]
+    public void AClipGivenAnotherTimelineBuildsItsOwnPlacements()
+    {
+        var (_, root) = Clip();
+        root.gotoAndStop(6);
+        var scope = root.TL.Scope;
+        root.TL = Timeline.From(new JsonObject
+        {
+            ["frames"] = 6,
+            ["children"] = new JsonArray(new JsonObject { ["id"] = 2, ["depth"] = 9, ["first"] = 0, ["name"] = "z" }),
+        }, scope);
+        root.gotoAndStop(1);
+        root.gotoAndStop(2);
+        Assert.That(root.Children.Select(c => c.name), Does.Contain("z"), "placement 0 of the new timeline is made, not taken from the old slot 0");
+        root.TL = null;
+        Assert.DoesNotThrow(() => root.gotoAndStop(1), "a backward goto with no timeline");
+    }
 }
