@@ -52,6 +52,25 @@ public partial class LiveSession
         return InteractObjects.FindNearbyGatheringRecipe(FieldPortals.ToMs2(player.GlobalPosition), masteryKind, autoGatherRecipeType);
     }
 
+    /// <summary>CSmartPushAutoInteractObject::vfunc_14 (smartpush.cpp:1224-1255) and
+    /// CSmartPushAutoFunctionCubeObject::vfunc_14 (smartpush.cpp:1286-1320): nearby recipe for an AutoInteraction
+    /// SmartPush reply without vfunc_6 cooldown, home-change, or gathering-effect filters.</summary>
+    public int FindAutoInteractionRecipeForSmartPush(string content) => content switch
+    {
+        "AutoMining" or "AutoMiningBuff" => FindNearbyGatheringRecipeRaw(3),
+        "AutoGathering" or "AutoGatheringBuff" => FindNearbyGatheringRecipeRaw(4),
+        "AutoBreeding" or "AutoBreedingBuff" => FindNearestFunctionCubeRecipeRaw(5),
+        "AutoFarming" or "AutoFarmingBuff" => FindNearestFunctionCubeRecipeRaw(6),
+        _ => 0,
+    };
+
+    int FindNearbyGatheringRecipeRaw(int masteryKind)
+    {
+        if (InteractObjects == null || player == null || !IsInstanceValid(player)) return 0;
+        autoGatherRecipeType ??= id => MasteryRecipesNow.Find(id)?.Type ?? 0;
+        return InteractObjects.FindNearbyGatheringRecipe(FieldPortals.ToMs2(player.GlobalPosition), masteryKind, autoGatherRecipeType, checkEffect: false);
+    }
+
     /// <summary>CSmartPushAutoInteraction::vfunc_3 (smartpush.cpp:1144-1147): counts inventory items by tag when present, else by item id.</summary>
     public int CountInventoryItemForSmartPush(ItemDataTable itemTable, uint itemId, string tag)
     {

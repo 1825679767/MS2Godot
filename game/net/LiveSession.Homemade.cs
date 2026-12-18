@@ -83,6 +83,22 @@ public partial class LiveSession
         return c.RecipeId;
     }
 
+    /// <summary>CSmartPushAutoFunctionCubeObject::vfunc_14 / FUN_140dd4230 (@0x140dd41b0 / @0x140dd4230,
+    /// smartpush.cpp:1286-1320): nearest breeding (5 -> kind 7) or farming (6 -> kind 8) cube recipe within
+    /// FunctionCubeDistance without cooldown or home-change filters.</summary>
+    internal int FindNearestFunctionCubeRecipeRaw(int masteryKind)
+    {
+        if (selfObject < 0 || player == null || !IsInstanceValid(player)) return 0;
+        int cubeKind = masteryKind == 5 ? 7 : masteryKind == 6 ? 8 : 0;
+        if (cubeKind == 0) return 0;
+        var cubes = FieldCubeCells()?.Functions;
+        if (cubes == null || cubes.Count == 0) return 0;
+        var g = player.GlobalPosition;
+        var pos = new System.Numerics.Vector3(g.X, -g.Z, g.Y);
+        var c = cubes.FindNearestCubeOfKind(pos, FunctionCubeDistance, OwnAccountId, cubeKind);
+        return c?.RecipeId ?? 0;
+    }
+
     /// <summary>Hooks StateHomemade's enter, complete, sequence-end, wait-restart, and exit events onto the local player once per Player instance.</summary>
     void WireHomemadePlayer(Player p)
     {

@@ -61,9 +61,10 @@ public class GatherRateSyncTests
     sealed class StubInteractHost : IInteractHost
     {
         public bool AutoGatherBadge;
+        public bool ShowEffect = true;
         public MasteryRecipeTable Recipes;
         public bool HasAutoGatherBadge => AutoGatherBadge;
-        public bool CanShowGatheringEffect(int recipeId) => true;
+        public bool CanShowGatheringEffect(int recipeId) => ShowEffect;
         public int GatheringLimitState(int recipeId, IReadOnlyDictionary<int, int> gathered) =>
             Recipes != null ? Recipes.LimitState(recipeId, gathered) : 0;
         public bool HasPlayer => true;
@@ -543,5 +544,69 @@ public class GatherRateSyncTests
         m.AddGathering(60000011, 1);
         m.AddGathering(60000011, 2);
         Assert.That(m.Gathering[60000011], Is.EqualTo(3));
+    }
+
+    [Test]
+    [GameData]
+    public void SmartPushNoticesGuardsZeroRecipeAndNonPositiveValues()
+    {
+        var t = Tables();
+        var autoPush = t.SmartPush.All.First(d => d.Content is "AutoFarming" or "AutoMining" or "AutoGathering" or "AutoBreeding");
+        var mastery = new MasteryData();
+        int recipeToReturn = 0;
+        var noticesShown = new List<string>();
+        var added = new List<(int Recipe, int Count)>();
+        var notices = new SmartPushNotices(t.SmartPush, k => t.Common(k) ?? "", (_, _) => "", sharedGatherCounts: mastery.Gathering)
+        {
+            RecipeOf = _ => recipeToReturn,
+            RecipeName = id => t.MasteryRecipeName(id),
+            MasteryNotice = noticesShown.Add,
+            GatherAdded = (r, c) => added.Add((r, c)),
+        };
+
+        // Out of range / unknown recipe (recipe <= 0): silent, no GatherCounts[0] pollution
+        recipeToReturn = 0;
+        notices.OnPositional(autoPush.Id, 3);
+        recipeToReturn = -5;
+        notices.OnPositional(autoPush.Id, 2);
+        Assert.That(mastery.Gathering, Is.Empty, "recipe <= 0 must not pollute GatherCounts");
+        Assert.That(noticesShown, Is.Empty);
+        Assert.That(added, Is.Empty);
+
+        // Valid recipe with value <= 0: no count change and no GatherAdded
+        recipeToReturn = 60000011;
+        notices.OnPositional(autoPush.Id, 0);
+        notices.OnPositional(autoPush.Id, -1);
+        Assert.That(mastery.Gathering, Is.Empty, "value <= 0 must not increment GatherCounts");
+        Assert.That(added, Is.Empty);
+
+        // Positive value increments shared Mastery.Gathering once
+        notices.OnPositional(autoPush.Id, 4);
+        Assert.That(mastery.Gathering[60000011], Is.EqualTo(4));
+        Assert.That(added, Is.EqualTo(new[] { (60000011, 4) }));
+    }
+
+    [Test]
+    [GameData]
+    public void FindNearbyGatheringRecipeRawSkipsCanShowGatheringEffect()
+    {
+        var t = Tables();
+        var miningRow = interactTable.Rows.First(r => r.Type == InteractObjectMessage.KindGathering && t.MasteryRecipes.Find(r.GatheringRecipeId) is { Type: 3 });
+        var raw = new XEntity { Id = "ore_raw", ModelName = "MS2InteractObject", Name = "obj_ore_raw" };
+        raw.Props["interactID"] = miningRow.Id.ToString();
+        raw.Props["Position"] = "0, 0, 0";
+        raw.Props["Rotation"] = "0, 0, 0";
+        var flat = new FlatModel { Name = "MS2InteractMesh" };
+        flat.Mixins.Add("MS2InteractObject");
+
+        var host = new StubInteractHost { ShowEffect = false };
+        var objects = new LiveInteractObjects(host, interactTable);
+        objects.Attach(new[] { new FieldEntity { Raw = raw, Flat = flat } });
+
+        Func<int, int> typeOf = id => t.MasteryRecipes.Find(id)?.Type ?? 0;
+        Assert.That(objects.FindNearbyGatheringRecipe(default, 3, typeOf, checkEffect: true), Is.EqualTo(0),
+            "vfunc_6 (checkEffect: true) rejects node when CanShowGatheringEffect is false");
+        Assert.That(objects.FindNearbyGatheringRecipe(default, 3, typeOf, checkEffect: false), Is.EqualTo(miningRow.GatheringRecipeId),
+            "vfunc_14 (checkEffect: false) returns nearby recipe even when CanShowGatheringEffect is false");
     }
 }

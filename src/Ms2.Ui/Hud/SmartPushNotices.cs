@@ -54,8 +54,8 @@ public sealed class SmartPushNotices
         _ => PushClass.None,
     };
 
-    /// <summary>The mastery recipe id of the nearby object (CSmartPushAutoInteraction::vfunc_14, from the content). STILL-OPEN: the
-    /// field's nearby gathering / cube object and the best buff item are not asked here; null leaves AutoInteraction pushes silent.</summary>
+    /// <summary>The mastery recipe id of the nearby object (CSmartPushAutoInteraction::vfunc_14, from the content); null
+    /// leaves AutoInteraction pushes silent.</summary>
     public Func<string, int> RecipeOf;
     /// <summary>CStringTable::FUN_141811980(0x2f, recipe): the recipe's name.</summary>
     public Func<int, string> RecipeName;
@@ -86,10 +86,14 @@ public sealed class SmartPushNotices
             case PushClass.AutoInteraction:
                 if (RecipeOf == null) break;
                 int recipe = RecipeOf(d.Content);
+                if (recipe <= 0) break;
                 MasteryNotice?.Invoke(ClientFormat.Format(common("s_mastery_autointeraction_result"), value, RecipeName?.Invoke(recipe) ?? ""));
-                GatherCounts.TryGetValue(recipe, out int used);
-                GatherCounts[recipe] = used + value;
-                GatherAdded?.Invoke(recipe, value);
+                if (value > 0)
+                {
+                    GatherCounts.TryGetValue(recipe, out int used);
+                    GatherCounts[recipe] = used + value;
+                    GatherAdded?.Invoke(recipe, value);
+                }
                 break;
         }
     }
