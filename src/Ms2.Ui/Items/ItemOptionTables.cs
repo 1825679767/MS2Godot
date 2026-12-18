@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Xml.Linq;
 using Ms2.Formats.Cache;
 using Ms2.Formats.Pack;
@@ -50,10 +51,10 @@ public sealed class ItemOptionTables
     // field's prefetch reads some of them on a worker while a hover may ask on the main thread). One Lazy per table, so a
     // wait on one table never waits on another's read.
     readonly Lazy<Def[]> stats, specials;
-    readonly Lazy<Dictionary<int, Random>> randoms;
+    readonly Lazy<Rows<Random>> randoms;
     readonly Lazy<Dictionary<int, Variation>> variations;
     readonly Lazy<Dictionary<int, EnchantLimit>> limits;
-    readonly Lazy<Dictionary<int, List<Constant>>> constants;
+    readonly Lazy<Rows<List<Constant>>> constants;
     readonly Lazy<Dictionary<int, int>> singleGrades;
     readonly Lazy<HashSet<string>> exclusiveNames;
     // Set inside LoadRandoms() before randoms.Value is published by LazyThreadSafetyMode.ExecutionAndPublication.
@@ -67,23 +68,95 @@ public sealed class ItemOptionTables
     static string CacheBuild => CacheStore.Build(typeof(ItemOptionTables).Assembly, typeof(GameStrings).Assembly);
     static string CacheConfig(PackSet packs) => LobbyFeatures.Stamp(packs);
 
-    /// <summary>The random option rows and whether they are GMS2's per-kind rows (<see cref="Gms2Randoms"/>): one cache piece.</summary>
+    /// <summary>The random option rows and whether they are GMS2's per-kind rows (<see cref="Gms2Randoms"/>): the parse.</summary>
     sealed class RandomRows
     {
         public Dictionary<int, Random> Rows;
         public bool Gms2;
     }
 
-    T Cached<T>(string piece, Func<T> parse) where T : class =>
-        packs == null ? parse() : CacheStore.Load(packs, piece, CacheConfig(packs), CacheBuild, parse, _ => { });
+    /// <summary>The random option table's cache piece: each row's own snapshot (<see cref="Rows{T}"/>) and the GMS2 flag.</summary>
+    sealed class RandomIndex
+    {
+        public Dictionary<int, byte[]> Rows;
+        public bool Gms2;
+    }
+
+    /// <summary>
+    /// A table's rows by id: the parse, or the cache piece's snapshot of each row, read the first time that row is asked for.
+    /// A tooltip asks for one or two rows; reading the whole GMS2 random table (2.3 MB) took 46 ms of the first tooltip.
+    /// Rows are only read, so threads share them; two threads asking for an unread row may both read it, one is kept.
+    /// </summary>
+    sealed class Rows<T> where T : class
+    {
+        readonly Dictionary<int, T> parsed;
+        readonly Dictionary<int, byte[]> bytes;
+        readonly ConcurrentDictionary<int, T> read;
+
+        public Rows(Dictionary<int, T> parsed) => this.parsed = parsed;
+
+        public Rows(Dictionary<int, byte[]> bytes)
+        {
+            this.bytes = bytes;
+            read = new();
+        }
+
+        /// <summary>The piece form of <paramref name="rows"/>: each row's snapshot by id.</summary>
+        public static Dictionary<int, byte[]> Index(Dictionary<int, T> rows)
+        {
+            var ix = new Dictionary<int, byte[]>(rows.Count);
+            foreach (var (id, row) in rows) ix[id] = Snapshot.Write(row);
+            return ix;
+        }
+
+        /// <summary>How many rows are read (the tests): from the cache, only the rows asked for; the parse holds every row.</summary>
+        public int RowsRead => read?.Count ?? parsed.Count;
+
+        public bool TryGetValue(int id, out T row)
+        {
+            if (parsed != null) return parsed.TryGetValue(id, out row);
+            if (read.TryGetValue(id, out row)) return true;
+            if (!bytes.TryGetValue(id, out var b)) return false;
+            row = read.GetOrAdd(id, Snapshot.Read<T>(b));
+            return true;
+        }
+
+        /// <summary>Every row (the tests' check): reads the rows not yet read.</summary>
+        public Dictionary<int, T> All()
+        {
+            if (parsed != null) return parsed;
+            var all = new Dictionary<int, T>(bytes.Count);
+            foreach (int id in bytes.Keys)
+                if (TryGetValue(id, out var row)) all[id] = row;
+            return all;
+        }
+    }
+
+    // the store of the pack set, or null (no pack set, or no store: tests and tools parse the XML and keep the parse)
+    CacheStore StoreOf() => packs == null ? null : CacheStore.Of?.Invoke(packs);
+
+    T FromStore<T>(CacheStore store, string piece, Func<T> build) where T : class
+    {
+        var t = store.Get(piece, CacheConfig(packs), CacheBuild, build, _ => { }, out var outcome);
+        CacheStore.Logged?.Invoke(outcome);
+        return t;
+    }
+
+    RandomIndex IndexRandoms()
+    {
+        var r = ParseRandoms();
+        return new RandomIndex { Rows = Rows<Random>.Index(r.Rows), Gms2 = r.Gms2 };
+    }
+
+    Dictionary<int, byte[]> IndexConstants() => Rows<List<Constant>>.Index(ParseConstants());
 
     /// <summary>Writes the store's files of the constant and random option tables that are missing (the setup step); true
     /// when any was written. The rows resolve option names only, so the value texts are not needed.</summary>
     public static bool BuildCache(PackSet packs, CacheStore store)
     {
         var t = new ItemOptionTables(packs, new(), new());
-        bool built = store.Ensure(ConstantPiece, CacheConfig(packs), CacheBuild, t.ParseConstants);
-        return store.Ensure(RandomPiece, CacheConfig(packs), CacheBuild, t.ParseRandoms) | built;
+        bool built = store.Ensure(ConstantPiece, CacheConfig(packs), CacheBuild, t.IndexConstants);
+        return store.Ensure(RandomPiece, CacheConfig(packs), CacheBuild, t.IndexRandoms) | built;
     }
 
     /// <summary>The cached constant and random tables against a parse of the XML (the tests' check); null when they are the same.</summary>
@@ -91,8 +164,11 @@ public sealed class ItemOptionTables
     {
         var c = Snapshot.Read<Dictionary<int, List<Constant>>>(Snapshot.Write(ParseConstants()));
         var r = Snapshot.Read<RandomRows>(Snapshot.Write(ParseRandoms()));
-        return Snapshot.Diff(Constants(), c) ?? Snapshot.Diff(Randoms(), r.Rows) ?? (gms2Randoms == r.Gms2 ? null : "gms2Randoms");
+        return Snapshot.Diff(Constants().All(), c) ?? Snapshot.Diff(Randoms().All(), r.Rows) ?? (gms2Randoms == r.Gms2 ? null : "gms2Randoms");
     }
+
+    /// <summary>The random and constant rows read so far (the tests).</summary>
+    internal (int Randoms, int Constants) RowsRead => (randoms.IsValueCreated ? randoms.Value.RowsRead : 0, constants.IsValueCreated ? constants.Value.RowsRead : 0);
 
     /// <summary>The tables, for <see cref="Loads"/>.</summary>
     internal enum Table { Stats, Specials, Randoms, Variations, Limits, Constants, SingleGrades, ExclusiveNames }
@@ -276,13 +352,19 @@ public sealed class ItemOptionTables
     /// option's &lt;v&gt; children pass the same filter; a v without a name, or whose name is neither a stat nor a special
     /// ability, is dropped.
     /// </summary>
-    Dictionary<int, Random> Randoms() => randoms.Value;
+    Rows<Random> Randoms() => randoms.Value;
 
-    Dictionary<int, Random> LoadRandoms()
+    Rows<Random> LoadRandoms()
     {
-        var r = Cached(RandomPiece, ParseRandoms);
+        if (StoreOf() is not { } store)
+        {
+            var p = ParseRandoms();
+            gms2Randoms = p.Gms2;
+            return new(p.Rows);
+        }
+        var r = FromStore(store, RandomPiece, IndexRandoms);
         gms2Randoms = r.Gms2;
-        return r.Rows;
+        return new(r.Rows);
     }
 
     RandomRows ParseRandoms()
@@ -906,7 +988,7 @@ public sealed class ItemOptionTables
         return grades;
     }
 
-    Dictionary<int, List<Constant>> Constants() => constants.Value;
+    Rows<List<Constant>> Constants() => constants.Value;
 
     /// <summary>
     /// Reads now the option tables the first equipment tooltip reads: the stat and special ability names and the enchant
@@ -922,7 +1004,8 @@ public sealed class ItemOptionTables
         Limits();
     }
 
-    Dictionary<int, List<Constant>> LoadConstants() => Cached(ConstantPiece, ParseConstants);
+    Rows<List<Constant>> LoadConstants() =>
+        StoreOf() is { } store ? new(FromStore(store, ConstantPiece, IndexConstants)) : new(ParseConstants());
 
     Dictionary<int, List<Constant>> ParseConstants()
     {

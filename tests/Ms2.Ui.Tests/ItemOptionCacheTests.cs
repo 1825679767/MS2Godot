@@ -153,8 +153,8 @@ public class ItemOptionCacheTests
     }
 
     // the first tooltip's allocation (a GC landing in that fill is the in-game hitch's spread): with the field's prefetches done,
-    // the first fill allocates about 15 MB parsing the two tables from the XML and about 4 MB reading them from the cache (KMS;
-    // GMS2 126 MB and 41 MB)
+    // the first fill allocates about 15 MB parsing the two tables from the XML and about 1.3 MB reading the item's rows from the
+    // cache (KMS; GMS2 126 MB and 11 MB)
     static long FirstFillBytes(GameTables tables, int id)
     {
         // as in game: the field's prefetches (item data, tooltip tables) run before the first hover
@@ -169,7 +169,7 @@ public class ItemOptionCacheTests
 
     [Test]
     [GameData]
-    public void TheFirstTooltipFromTheCacheAllocatesLessThanHalfTheParse()
+    public void TheFirstTooltipReadsOnlyItsRowsFromTheCache()
     {
         var dataDir = DataSets.Dir();
         var parsedPacks = new PackSet(dataDir);
@@ -183,13 +183,18 @@ public class ItemOptionCacheTests
             CacheStore.Logged = _ => { };
             Assert.That(ItemOptionTables.BuildCache(cachedPacks, store), Is.True);
             var parsed = new GameTables(parsedPacks, "en");
-            int id = ItemsByKind(parsedPacks, parsed.Items)["consumable"].FirstOrDefault();
-            Assume.That(id, Is.Not.Zero, "a consumable in the data set's first rows");
+            int id = ItemsByKind(parsedPacks, parsed.Items)["equip"].FirstOrDefault();
+            Assume.That(id, Is.Not.Zero, "an equipment item in the data set's first rows");
             // the parsed side first: whatever process-wide state the first fill warms is paid there, not on the cached side
             long parse = FirstFillBytes(parsed, id);
-            long cache = FirstFillBytes(new GameTables(cachedPacks, "en"), id);
-            TestContext.Out.WriteLine($"{DataSets.Name} first fill {id}: parse {parse / 1024} KB, cache {cache / 1024} KB");
-            Assert.That(cache, Is.LessThan(parse / 2), "the first fill reads the option tables from the cache, not the XML");
+            var cachedTables = new GameTables(cachedPacks, "en");
+            long cache = FirstFillBytes(cachedTables, id);
+            var rows = cachedTables.ItemOptions.RowsRead;
+            TestContext.Out.WriteLine($"{DataSets.Name} first fill {id}: parse {parse / 1024} KB, cache {cache / 1024} KB, rows read {rows}");
+            Assert.That(cache, Is.LessThan(parse / 4), "the first fill reads the option tables from the cache, not the XML");
+            // the fill reads the item's own random and constant rows, not the whole tables (GMS2: 2.3 MB of rows)
+            Assert.That(rows.Randoms, Is.InRange(0, 2), "random rows read");
+            Assert.That(rows.Constants, Is.InRange(0, 2), "constant rows read");
         }
         finally
         {
