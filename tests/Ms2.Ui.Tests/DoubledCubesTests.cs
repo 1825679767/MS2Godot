@@ -243,6 +243,8 @@ public class DoubledCubesTests
     [DataCase("MS2_GMS2_DATA", 72, 474, 359, 35, 10, 44, "02000311_bf 8, 84000004_wd 1, 99999932 1")]
     public void EveryMapDrawsOneCubeOfEachSharedBox(string variable, int maps, int positions, int leftOut, int otherBox, int otherShape, int withBlend, string otherShapeMaps)
     {
+        // the KMS numbers are the KMS data's: a run whose KMS slot holds the GMS2 data counts the GMS2 maps in the GMS2 case below
+        if (variable == "MS2_DATA") DataSets.IgnoreWhenKmsSlotHoldsGms2Data("the KMS counts are not the GMS2 data's");
         using var packs = new PackSet(RcGap.Data(variable));
         var flats = new FlatLibrary(packs);
         var assets = AssetIndex.For(packs);
