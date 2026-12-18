@@ -28,7 +28,7 @@ public partial class TamingTrapGateCheck : Node
 public partial class TamingTrapGateDriver : Node
 {
     const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
-    const int Self = 42, Other = 43, Pet = 600;
+    const int Self = 42, Other = 43, Pet = 600, Pet2 = 601;
     HudScene hud;
     int wait;
     bool done;
@@ -108,6 +108,32 @@ public partial class TamingTrapGateDriver : Node
         Check(!PetNearby(live), "a pet that left the field is gone");
         bars.Sync(Pet, Self, 30);
         Check(PetNearby(live), "synced again, it is found again");
+
+        // CPet::UpdateTamingEffects on the layer's kept effects (TamingEffectsOf: m_nFxOther, m_nFxMax)
+        bars.Remove(Pet);
+        var spawned = new List<(string Name, Node3D On)>();
+        var stopped = new List<int>();
+        bars.SpawnEffect = (name, on) => { spawned.Add((name, on)); return spawned.Count; };
+        bars.StopEffect = stopped.Add;
+        var pet2 = new Node3D { Name = "TamingGatePet2" };
+        hud.AddChild(pet2);
+        bars.Resolve = id => id == Pet ? new LiveTamingBars.Target(pet, null, () => false, () => 0f, 50, 0)
+            : id == Pet2 ? new LiveTamingBars.Target(pet2, null, () => false, () => 0f, 50, 0) : null;
+        bars.Sync(Pet2, Self, 500);
+        var fx = bars.TamingEffectsOf(Pet2);
+        Check(fx is { Other: > 0, Max: 0 } && spawned.Count == 1 && spawned[0].Name == bars.Controller.TrapAreaEffectEasy
+            && spawned[0].Name != "" && spawned[0].On == pet2, $"a local-player sync puts the easy trap area effect on the pet ({fx}, {spawned.Count})");
+        bars.Sync(Pet2, Self, bars.Controller.MaxPoint);
+        fx = bars.TamingEffectsOf(Pet2);
+        Check(fx is { Other: > 0, Max: > 0 } && spawned.Count == 2 && spawned[1].Name == bars.Controller.MaxPointEffect,
+            $"at the maximum point the max point effect is added ({fx}, {spawned.Count})");
+        bars.Sync(Pet2, Self, 9000);
+        fx = bars.TamingEffectsOf(Pet2);
+        Check(fx is { Other: > 0, Max: 0 } && stopped.Count == 1 && stopped[0] == 2, $"below the maximum the max point effect stops ({fx})");
+        bars.Remove(Pet2);
+        Check(bars.TamingEffectsOf(Pet2) == null && stopped.Count == 2 && stopped[1] == 1, "a pet that leaves the field stops its trap area effect");
+        pet2.QueueFree();
+
         hud.RemoveChild(bars);
         Check(LiveTamingBars.Live == null && !PetNearby(live), "a left field (layer out of the tree) finds nothing");
         bars.QueueFree();
