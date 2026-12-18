@@ -11,6 +11,10 @@ namespace Ms2.Formats.Tests;
 /// lookup gap, listed per archive with the first nif that names it (MS2_TEXTURE_SWEEP_OUT: the file the list is written to).
 /// The retail data leaves a few names unresolved (effect sheets of a map prop, unreleased test models), so the map list is held
 /// to the known names and the npc and item lists to their known counts: a new gap fails the test.
+/// The gaps are the client's own: CFileSystem::FindTexturePath (filesystem.cpp:708, @0x14039a160) looks a name up beside the nif
+/// and then in one table chosen by the nif's folder (effect, map, or model textures, built by FUN_14039ee50 @0x14039ee50 from the
+/// archives' textures/ folders, filename alone as the key), and the sheets these nifs name sit in the effect table only
+/// (<see cref="ClientFinds"/> replays that lookup: no unresolved name is in the table of its nif).
 /// </summary>
 [DataFixture]
 public class ModelTextureResolveSweepTests
@@ -36,6 +40,23 @@ public class ModelTextureResolveSweepTests
                 && packs.FindByFileName(archive, Path.ChangeExtension(name, ".dds")) != null) return true;
         }
         return false;
+    }
+
+    /// <summary>The client's lookup of a nif's texture name (FindTexturePath), with the .dds swap given the name: beside the nif
+    /// (the nif's folder + the lowercased name), else the table of the nif's folder kind, keyed by file name: a map nif sees the
+    /// map archive's textures/ folder, any other nif (npc, item, character) the model textures archive; the effect table
+    /// (Resource/Model/Effect/textures) is only for nifs under the effect folder, so none of these nifs sees it.</summary>
+    static bool ClientFinds(PackSet packs, string archive, string entry, string name)
+    {
+        var names = new List<string> { name };
+        if (!name.EndsWith(".dds", StringComparison.OrdinalIgnoreCase)) names.Add(Path.ChangeExtension(name, ".dds"));
+        var slash = entry.LastIndexOf('/');
+        var folder = slash < 0 ? "" : entry[..(slash + 1)];
+        var table = archive.Equals("Resource/Model/Map", StringComparison.OrdinalIgnoreCase)
+            ? packs.List("Resource/Model/Map").Where(e => e.StartsWith("textures/", StringComparison.OrdinalIgnoreCase))
+            : packs.List(TextureArchive);
+        var keys = new HashSet<string>(table.Select(e => e[(e.LastIndexOf('/') + 1)..]), StringComparer.OrdinalIgnoreCase);
+        return names.Any(n => packs.Exists(archive, folder + n.ToLowerInvariant()) || keys.Contains(n));
     }
 
     [GameData]
@@ -79,6 +100,11 @@ public class ModelTextureResolveSweepTests
         if (Environment.GetEnvironmentVariable("MS2_TEXTURE_SWEEP_OUT") is { Length: > 0 } outFile)
             File.WriteAllText($"{outFile}.{env}", report + "\n");
         TestContext.Out.WriteLine(report.Length > 4000 ? report[..4000] : report);
+        var clientFinds = missing.Where(kv => { var i = kv.Value.IndexOf('/', "Resource/Model/".Length); var a = kv.Value[..i]; return ClientFinds(packs, a, kv.Value[(i + 1)..], kv.Key); }).ToList();
+        Assert.That(clientFinds, Is.Empty, "names the client's lookup finds that ours does not:\n" + string.Join("\n", clientFinds.Select(kv => $"{kv.Key}\t{kv.Value}")));
+        // the replay is not vacuous: the map table holds Crack009 (textures/effect/crack009.dds), a map prop finds it and an npc does not
+        Assert.That(ClientFinds(packs, "Resource/Model/Map", "common/field/x.nif", "Crack009.dds"), Is.True, "control: map table");
+        Assert.That(ClientFinds(packs, "Resource/Model/Npc", "11/11004870/x.nif", "Crack009.dds"), Is.False, "control: npc sees no map table");
         var newMapGaps = missing.Where(kv => kv.Value.StartsWith("Resource/Model/Map/", StringComparison.OrdinalIgnoreCase) && !KnownMapGaps.Contains(kv.Key)).ToList();
         Assert.That(newMapGaps, Is.Empty, "map texture names no archive holds:\n" + string.Join("\n", newMapGaps.Select(kv => $"{kv.Key}\t{kv.Value}")));
         var known = KnownCounts[env];
