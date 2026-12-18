@@ -508,25 +508,27 @@ public partial class LiveSession
                     var at = new Vector3(float.Parse(c[0]), float.Parse(c[2]), -float.Parse(c[1]));
                     int entered = 0; void Entered(int map, long ms) => entered++;
                     live.FieldEntered += Entered;
-                    float dist = hud.DriveTowardScripted(at, false);
-                    int n = 0;
-                    for (; n < 60 * 25 && dist > 40 && entered == 0 && !Gone(); n++)
+                    try
                     {
-                        dist = hud.DriveTowardScripted(at, false); await frames(1);
-                        if (n % 120 == 119 && !Gone()) GD.Print($"live: combat walkto {point}: distance {dist:F0}, at {FieldPortals.ToMs2(live.OwnPlayer.GlobalPosition)}, {MoveHolds(live.player)}");
+                        float dist = hud.DriveTowardScripted(at, false);
+                        int n = 0;
+                        for (; n < 60 * 25 && dist > 40 && entered == 0 && !Gone(); n++)
+                        {
+                            dist = hud.DriveTowardScripted(at, false); await frames(1);
+                            if (n % 120 == 119 && !Gone()) GD.Print($"live: combat walkto {point}: distance {dist:F0}, at {FieldPortals.ToMs2(live.OwnPlayer.GlobalPosition)}, {MoveHolds(live.player)}");
+                        }
+                        hud.DriveEnd();
+                        if (entered > 0 || Gone())
+                        {
+                            await until(() => entered > 0 && !Gone(), 60 * 90); await frames(240);
+                            if (flow.GetTree().CurrentScene is Ui.HudScene next) hud = next;
+                            GD.Print($"live: combat walkto {point}: the run left the field after {n} frames, now map {live.CurrentEntry?.MapId}" +
+                                     (Gone() ? ", no pc" : $" at {FieldPortals.ToMs2(live.OwnPlayer.GlobalPosition)}"));
+                            break;
+                        }
+                        GD.Print($"live: combat walkto {point}: distance {dist:F0} after {n} frames, at {FieldPortals.ToMs2(live.OwnPlayer.GlobalPosition)}");
                     }
-                    hud.DriveEnd();
-                    if (entered > 0 || Gone())
-                    {
-                        await until(() => entered > 0 && !Gone(), 60 * 90); await frames(240);
-                        live.FieldEntered -= Entered;
-                        if (flow.GetTree().CurrentScene is Ui.HudScene next) hud = next;
-                        GD.Print($"live: combat walkto {point}: the run left the field after {n} frames, now map {live.CurrentEntry?.MapId}" +
-                                 (Gone() ? ", no pc" : $" at {FieldPortals.ToMs2(live.OwnPlayer.GlobalPosition)}"));
-                        break;
-                    }
-                    live.FieldEntered -= Entered;
-                    GD.Print($"live: combat walkto {point}: distance {dist:F0} after {n} frames, at {FieldPortals.ToMs2(live.OwnPlayer.GlobalPosition)}");
+                    finally { live.FieldEntered -= Entered; }
                 }
                 await frames(60);
                 continue;
