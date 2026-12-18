@@ -8,6 +8,7 @@ namespace Ms2.Ui;
 /// <list type="bullet">
 /// <item>name and level: the own FieldAddUser's user block (CSceneStateGame::OnAddUser, scenestategame.cpp:11143-11144,
 /// vfunc_131 level and vfunc_76 name), the level then from LevelUp (OnLevelUp, :9511, vfunc_131);</item>
+/// <item>gender: the user block's gender (PC::GetGender, pc.cpp:1804, set at OnAddUser, scenestategame.cpp:11142);</item>
 /// <item>job: the user block's job group and sub job (PC::GetJobGroupId / GetSubJob, pc.cpp:1269-1277, the job system
 /// OnAddUser reads), as the character info record copies them (pc.cpp:4120-4121);</item>
 /// <item>HP, SP, stamina: the Stat attributes 4, 7 and 10, current = stat row 2 and total = row 0 (OnStat, :9424, with
@@ -63,6 +64,9 @@ public static class PlayerStateLive
         Set(ref p.Level, (int)(ushort)u.Level, StatusEvent.Level);
         Set(ref p.SubJob, u.Job, StatusEvent.Job);
         Set(ref p.JobGroup, u.JobCode, StatusEvent.Job);
+        // PC::GetGender (pc.cpp:1804), set from the user block at OnAddUser (SetGender(proxy.m_14), scenestategame.cpp:11142);
+        // no status event. GetItemRequirementError (inventory.cpp:1590) and every other gender check read it.
+        p.Gender = u.Gender;
         Set(ref p.AdventureLevel, u.PrestigeLevel, StatusEvent.AdventureLevel);
         me ??= new MyCharacter();
         bool stats = me.Stats0[Health] > 0;

@@ -727,6 +727,15 @@ public class StoreDialogController : UiController, IStoreSlotOwner
 
     // ---- the slots (StoreSlot) ---------------------------------------------------------------------------------------
 
+    /// <summary>The status listener: Level (vfunc_oa0_9 @0x141b10780, uistatuseventlistener.cpp:846) and Job (vfunc_oa0_7
+    /// @0x141b107e0, :858) re-push every slot of the StoreSlotBag (DragSlotBag::FUN_1422cca90), so the lock / disable marks
+    /// follow the new level or job. The object store does the same on its bag (uiobjectstoredialog.cpp:232/242).</summary>
+    public override void OnStatus(StatusEvent e)
+    {
+        if (e is not (StatusEvent.Level or StatusEvent.Job) || closing || Host?.Entity == null || Book == null) return;
+        for (int i = 0; i < Book.Capacity; i++) PushSlot(SlotOf(i));
+    }
+
     public override IEnumerable<string> GetBagSlotBindings(string bag)
     {
         if (bag != BagId || Book == null) return Array.Empty<string>();

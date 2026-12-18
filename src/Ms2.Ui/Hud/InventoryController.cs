@@ -176,9 +176,20 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// <summary>vfunc_15 @0x141997580: the pending new marks, expand label and tab rebuild (the view's flags).</summary>
     public void Process() => View?.Update();
 
+    /// <summary>The status listener: Meso redraws m_meso (vfunc_oa0_11); Level (vfunc_oa0_9 @0x141997800,
+    /// uiinventorydialog.cpp:626) and Job (vfunc_oa0_7 @0x141997880, :636) re-push every slot of the open bag
+    /// (DragSlotBag::FUN_1422cca90, dragslotbag.cpp:51), so GetItemUsableState re-runs and the lock / disable marks follow
+    /// the new level or job.</summary>
     public override void OnStatus(StatusEvent e)
     {
         if (e == StatusEvent.Meso) SetMesos(Pc.Mesos);
+        else if (e is StatusEvent.Level or StatusEvent.Job) PushAllSlots();
+    }
+
+    void PushAllSlots()
+    {
+        if (Host?.Entity == null) return;
+        for (int i = 0; i < slotCount; i++) Host.Push(SlotName(i));
     }
 
     /// <summary>vfunc_oa0_11 @0x1419976e0: m_meso's text, the amount with separators (FUN_1409404f0).</summary>
