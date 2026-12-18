@@ -1046,9 +1046,10 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     public Movement.CubeGrid Cubes => player?.Cubes;
 
     /// <summary>Which map cubes the field's build keeps with their draws (<see cref="Ms2.Ui.CubeCellMap.KeepsMapCube"/>):
-    /// every one in a house (FieldBuilder.IndexCubes), the plots' ones in a field with plots (FieldBuilder.IndexPlotCubes).</summary>
+    /// every one in a house (FieldBuilder.IndexCubes), the plots' ones in a field with plots (FieldBuilder.IndexPlotCubes).
+    /// The UGC map file is looked up, not parsed.</summary>
     public static (bool House, bool Plots) MapCubeIndex(PackSet packs, FieldData fd) =>
-        fd == null ? (false, false) : (fd.MapType == Ms2.Ui.Hud.HomeMenuEntry.HomeMapType, new UgcMapTable(packs).HasMap(fd.Id));
+        fd == null ? (false, false) : (fd.MapType == Ms2.Ui.Hud.HomeMenuEntry.HomeMapType, UgcMapTable.HasFile(packs, fd.Id));
     /// <summary>The placed cubes' and the house area's layer (null without a local player).</summary>
     public World.FieldCubes PlacedCubes { get; private set; }
 

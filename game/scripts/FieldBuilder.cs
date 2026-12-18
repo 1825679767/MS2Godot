@@ -557,6 +557,7 @@ public sealed partial class FieldBuilder
         if (!(IndexCubes || IndexPlotCubes || weapon)) return null;
         var p = e.Position;
         var cell = ((int)((float)p.X / Ms2.Ui.CubeCell.Size), (int)((float)p.Y / Ms2.Ui.CubeCell.Size), (int)((float)p.Z / Ms2.Ui.CubeCell.Size));
+        // first cube wins the cell, kept or not: a later cube of the cell is never the map cube (FUN_1410c1330)
         if (!cubeCells.Add(cell)) return null;
         if (!weapon && !Ms2.Ui.CubeCellMap.KeepsMapCube(IndexCubes, IndexPlotCubes, IndexCubes ? 0 : Ms2.Ui.CubeCellMap.MapTraits(e.Get).Group))
             return null;
