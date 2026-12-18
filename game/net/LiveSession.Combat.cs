@@ -3497,8 +3497,18 @@ public partial class LiveSession
                     float area = LiveTamingBars.Live?.TrapAreaOf(petId) ?? 150;
                     var pc = live.player.GlobalPosition;
                     var (sx, sz) = HarnessSteps.TrapStandoff(pet.Position.X, pet.Position.Z, pc.X, pc.Z, area, 150);
-                    live.player.GlobalPosition = new Vector3(sx, pc.Y + 20, sz);
-                    live.player.Velocity = Vector3.Zero;
+                    if (Env(Hook.LIVE_WALK_ONLY, "0") == "1")
+                    {      // as a player: walk to the standoff (no path finding, as kill:; a wall between stops the walk, the throw goes from there)
+                        float left = float.MaxValue;
+                        for (int walk = 0; walk < 60 * 10 && left > 30 && Alive(pet); walk++) { left = hud.DriveTowardScripted(new Vector3(sx, pc.Y, sz), false); await frames(1); }
+                        hud.DriveEnd();
+                        GD.Print($"live: combat {step}: walk-only: trap standoff by walk, {left:F0} short of it");
+                    }
+                    else
+                    {
+                        live.player.GlobalPosition = new Vector3(sx, pc.Y + 20, sz);
+                        live.player.Velocity = Vector3.Zero;
+                    }
                     await frames(20);
                     if (!Alive(pet)) break;
                     float dist = hud.FaceScripted(petAt = pet.Position);
