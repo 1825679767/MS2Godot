@@ -39,6 +39,10 @@ public partial class LoginTypingCheck : Node
             if (args[i] == "--size" && args[i + 1].Split('x') is [var w, var h]) driver.Size = new Vector2I(int.Parse(w), int.Parse(h));
         }
         if (driver.Size is { } s) ScreenMode.ApplyRequest(new WindowRequest(false, true, s.X, s.Y));
+        // GameFlow picks the backdrop on entering the login state; GMS2 data has no loginbgbgm.xml, so without it the scene
+        // has no backdrop, never reaches its full load progress and never opens the login dialog
+        var packs = Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir);
+        if (!packs.Exists("Xml", "table/loginbgbgm.xml")) Flow.GameFlow.SelectLoginBackdrop(packs, null, _ => 0);
         MessageBoxLayer.Ensure(this);   // as GameFlow._Ready: the run's layers, then the login scene
         TooltipLayer.Ensure(this);
         GetTree().Root.CallDeferred(Node.MethodName.AddChild, driver);
@@ -52,7 +56,8 @@ public partial class LoginTypingDriver : Node
     public string ShotDir;
     public Vector2I? Size;
     const string Id = "abc12", Password = "secret";
-    int frames, connects;
+    int frames, connects, waited;
+    bool dialogUp;
     bool typed, keypadKeptBox;
     string selection, unselected, relaid, outlined, dragged, dragLeft, firstPress;
     Vector2 pressAt, endAt;
@@ -116,7 +121,11 @@ public partial class LoginTypingDriver : Node
 
     /// <summary>
     /// What is wrong with the selected glyphs on the outlined label, null when they are right: the rendered picture inside
-    /// the selection's rect (2 pixels in from its sides, past the caret and the neighbours' outlines) holds white glyph pixels.
+    /// the selection's rect (2 pixels in from its sides, past the caret and the neighbours' outlines) holds light glyph pixels
+    /// (every channel above 0.6) over mostly black. A glyph face left in the field's dark colour, or the outline's red, has no
+    /// such pixel. The body font's strokes are about one screen pixel wide at the default window, and where a stroke falls
+    /// between two pixels (the half raster pixel grid) its edge pixels are light grey, so the count of pure white pixels varied
+    /// from 9 to 11 with the glyphs' subpixel position while the light count stays near 29.
     /// A headless run draws no picture: there the label must keep its face with the selection drawn over it
     /// (TextNode.SelectionOverFace, read by name).
     /// </summary>
@@ -138,7 +147,7 @@ public partial class LoginTypingDriver : Node
             for (int x = System.Math.Max(x0, 0); x < System.Math.Min(x1, image.GetWidth()); x++)
             {
                 var c = image.GetPixel(x, y);
-                if (c.R > 0.85f && c.G > 0.85f && c.B > 0.85f) white++;
+                if (c.R > 0.6f && c.G > 0.6f && c.B > 0.6f) white++;
                 else if (c.R < 0.15f && c.G < 0.15f && c.B < 0.15f) dark++;
             }
         string got = $"rect {r} in the picture: {white} white, {dark} black pixels";
@@ -203,6 +212,18 @@ public partial class LoginTypingDriver : Node
         {
             if (frames > 600) { GD.Print("login typing: FAIL no login scene"); GetTree().Quit(1); }
             return;
+        }
+        // the schedule starts when the dialog's movie is up (the scene opens it once its load progress is full, which takes
+        // longer on a data set with bigger pictures: a fixed frame count typed the id before the dialog had its fields)
+        if (!dialogUp)
+        {
+            if (login.Controller.Host?.Entity is { } entity && login.Controller.Host.Get(entity, "m_inputID") != null) dialogUp = true;
+            else
+            {
+                if (++waited > 3600) { GD.Print("login typing: FAIL the login dialog's movie did not load"); GetTree().Quit(1); }
+                frames = 0;
+                return;
+            }
         }
         // the game samples the mouse over each movie at most every 50 ms (CUIService, As3View.MouseOverUi) and a press goes
         // to the movie the sample found: after a move the schedule waits 120 ms of clock, whatever the frame rate
