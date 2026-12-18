@@ -93,16 +93,13 @@ public class AdventureLevelController : UiController
 
     /// <summary>
     /// The bound slots' ITooltip::vfunc_0 through NotifyDragSlot::GetSlotTooltip: a stat reward's text tooltip
-    /// (ItemInfoSlot vfunc_0 :314, align 4), an item's FUN_1409e0d40 with the slot's flags (0x800); null for a name this
-    /// dialog did not bind, an empty object when the slot gives none.
+    /// (ItemInfoSlot vfunc_0 :314, align 4), an item's FUN_1409e0d40 with the slot's flags (0x800); another name goes to the shared
+    /// binding table (the base), an empty object when the slot gives none.
     /// </summary>
     public override IDictionary<string, object> GetSlotTooltip(string name)
     {
-        if (!binds.Contains(name) || !Model.ItemSlots.TryGetValue(name, out var slot)) return null;
-        if (slot.Item == null) return slot.TextTooltip() ?? new AsTooltip();
-        if (!Model.HasLocalPlayer) return new AsTooltip();
-        var tip = new ItemTooltip(Model, slot.Flags);
-        return tip.Fill(slot.Item) ? tip.Data : new AsTooltip();
+        if (!binds.Contains(name) || !Model.ItemSlots.TryGetValue(name, out var slot)) return base.GetSlotTooltip(name);
+        return slot.Tooltip(Model);
     }
 
     /// <summary>

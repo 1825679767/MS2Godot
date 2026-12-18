@@ -69,15 +69,11 @@ public sealed class LevelUpPackageController : UiController
         return true;
     }
 
-    /// <summary>The bound slots' ITooltip::vfunc_0: an item's tooltip with the slot's flags; null for a name this dialog did not bind.</summary>
+    /// <summary>The bound slots' ITooltip::vfunc_0: an item's tooltip with the slot's flags; another name goes to the shared binding table (the base).</summary>
     public override IDictionary<string, object> GetSlotTooltip(string name)
     {
-        if (!rowSlots.Contains(name) && !name.StartsWith(TypeName + "_", StringComparison.Ordinal)) return null;
-        if (!Model.ItemSlots.TryGetValue(name, out var slot)) return null;
-        if (slot.Item == null) return slot.TextTooltip() ?? new AsTooltip();
-        if (!Model.HasLocalPlayer) return new AsTooltip();
-        var tip = new ItemTooltip(Model, slot.Flags);
-        return tip.Fill(slot.Item) ? tip.Data : new AsTooltip();
+        if (!rowSlots.Contains(name) && !name.StartsWith(TypeName + "_", StringComparison.Ordinal)) return base.GetSlotTooltip(name);
+        return Model.ItemSlots.TryGetValue(name, out var slot) ? slot.Tooltip(Model) : null;
     }
 
     /// <summary>vfunc_oa0_9 (@0x140ea49e0): while loaded, a level change sets the bar's level, then lists the rows again.</summary>

@@ -410,9 +410,7 @@ public sealed class BlueMarbleGameDialogController : UiController
     /// <summary>The bound slots' tooltip (ItemInfoSlot flags 0).</summary>
     public override IDictionary<string, object> GetSlotTooltip(string name)
     {
-        if (!boundIds.Contains(name) || !Model.ItemSlots.TryGetValue(name, out var slot) || slot.Item == null) return null;
-        if (!Model.HasLocalPlayer) return new AsTooltip();
-        var tip = new ItemTooltip(Model, slot.Flags);
-        return tip.Fill(slot.Item) ? tip.Data : new AsTooltip();
+        if (!boundIds.Contains(name) || !Model.ItemSlots.TryGetValue(name, out var slot)) return base.GetSlotTooltip(name);
+        return slot.Tooltip(Model);
     }
 }

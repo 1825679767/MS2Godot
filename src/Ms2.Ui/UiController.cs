@@ -1249,7 +1249,11 @@ public abstract class UiController
 
     /// <summary>The slot bound as <paramref name="name"/>'s tooltip (ITooltip::vfunc_0, which NotifyDragSlot::GetSlotTooltip
     /// calls); null when no slot is bound so; an empty tooltip when the slot has none.</summary>
-    public virtual IDictionary<string, object> GetSlotTooltip(string name) => null;
+    /// <remarks>NotifyDragSlot::GetSlotTooltip (@0x142302860, notifydragslot.cpp:127) looks the name up in the one binding
+    /// table every movie shares, so a registered <see cref="ItemInfoSlot"/> answers whichever movie asks (the npc talk
+    /// rewards, quest rewards and the like); a dialog with its own slots overrides this and falls back here.</remarks>
+    public virtual IDictionary<string, object> GetSlotTooltip(string name)
+        => Host?.Model is { } m && m.ItemSlots.TryGetValue(name, out var slot) ? slot.Tooltip(m) : null;
 
     protected static string Thousands(long n) => n.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
 }

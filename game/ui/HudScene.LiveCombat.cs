@@ -140,6 +140,20 @@ public partial class HudScene
         myInfoMovie?.Host.Entity is Ms2.Avm2.Flash.AsDisplayObject root && Descendant(myInfoMovie.Host, root, "m_mouseArea") is { } area
             ? WindowPoint(myInfoMovie, area) : null;
 
+    /// <summary>A window point on the slot bound to <paramref name="binding"/> in any hosted movie; null when none shows it.</summary>
+    public Vector2? SlotPointScripted(string binding) => SlotPoint(binding);
+
+    /// <summary>The tooltip the movie showing the slot <paramref name="binding"/> gets for it (GameDataModel.getSlotTooltip):
+    /// "none" when no movie shows it, "null" when the slot gives no tooltip, else the tooltip's item name and key count.</summary>
+    public string SlotTooltipScripted(string binding)
+    {
+        foreach (var movie in FindMovies(GetTree().Root))
+            if (Descendant(movie.Host, movie.Player.Stage, "binding=" + binding) is not null)
+                return movie.Host.Controller.GetSlotTooltip(binding) is { } t
+                    ? $"item name \"{(t.TryGetValue("itemName", out var n) ? n : "")}\" keys {t.Count}" : "null";
+        return "none";
+    }
+
     /// <summary><see cref="SendMouse"/> with the left or right button.</summary>
     public void SendMouseScripted(Vector2 at, bool? press, bool right) => SendMouse(at, press, right ? MouseButton.Right : MouseButton.Left);
 

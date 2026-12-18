@@ -291,9 +291,7 @@ public sealed class CardReverseGameDialogController : UiController
     /// <summary>The bound slots' tooltip (ItemInfoSlot flags 0).</summary>
     public override IDictionary<string, object> GetSlotTooltip(string name)
     {
-        if (!binds.Contains(name) || !Model.ItemSlots.TryGetValue(name, out var slot) || slot.Item == null) return null;
-        if (!Model.HasLocalPlayer) return new AsTooltip();
-        var tip = new ItemTooltip(Model, slot.Flags);
-        return tip.Fill(slot.Item) ? tip.Data : new AsTooltip();
+        if (!binds.Contains(name) || !Model.ItemSlots.TryGetValue(name, out var slot)) return base.GetSlotTooltip(name);
+        return slot.Tooltip(Model);
     }
 }

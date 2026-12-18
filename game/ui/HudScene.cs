@@ -63,7 +63,7 @@ public partial class HudScene : Node, IUiStageHost
     CanvasLayer guideEventLayer;            // CommonDepth.GuideEvent (35): over the dialogs, under the tooltip and the cursor
     CanvasLayer cartoonOverModalLayer;      // CommonDepth.PopupModal (34): a story book over a modal box, under the guide
     readonly Ms2.Ui.KeptEffectHandle guideLoopEffect = new();   // UIGuideEvent's m_sound with the field effect service it is of
-    /// <summary>The canvas layer of the guide movie: over the message box layer (12), under <see cref="TooltipLayer"/> (14).</summary>
+    /// <summary>The canvas layer of the guide movie: over the message box layer (12), under <see cref="TooltipLayer"/> (21).</summary>
     public const int GuideEventCanvasLayer = 13;
     /// <summary>UIGuideEvent's C++ side (0x4e53): the guide's tutorial balloon, summary panel, text tips and arrows.</summary>
     public Ms2.Ui.Hud.GuideEventController GuideEvent { get; private set; }

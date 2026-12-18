@@ -31,7 +31,9 @@ public partial class TooltipLayer : CanvasLayer
         if (instance != null && IsInstanceValid(instance)) return instance;
         var dataDir = Settings.DataDir;
         if (string.IsNullOrEmpty(dataDir)) return null;
-        instance = new TooltipLayer { Name = "TooltipLayer", Layer = 14, ProcessMode = ProcessModeEnum.Always };
+        // over every dialog layer, as the client's tooltip depth (37) is: the HUD and guide (13), the message box (12) and
+        // the npc talk (NpcTalk's layer 20, whose reward slots show item tooltips); under the cursor (100)
+        instance = new TooltipLayer { Name = "TooltipLayer", Layer = 21, ProcessMode = ProcessModeEnum.Always };
         instance.Build(UiAssets.Shared(PackSet.Shared(dataDir)), any.GetTree().Root);
         any.GetTree().Root.CallDeferred(Node.MethodName.AddChild, instance);
         return instance;

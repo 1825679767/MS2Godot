@@ -60,6 +60,35 @@ public sealed class ItemInfoSlot
     }
 
     /// <summary>
+    /// ITooltip::vfunc_0 (@0x141415c90, :313), which NotifyDragSlot::GetSlotTooltip calls for this slot's name: the text
+    /// tooltip of a slot without an item (<see cref="TextTooltip"/>); for an ItemExchangeScroll item the item it exchanges
+    /// for (its CItemExchangeScrollTable row, CItem FUN_14052b130 with the row's id and rank) with flags 0x800 beside the
+    /// scroll with 0x80 (FUN_1409e13f0), SetEnablePutonBoth("", common 0x75a) and SetItemEquipBoth(s_word_compose_result,
+    /// ""); else ASTooltip(the player, m_nFlags, 2).FUN_1409e0d40(item). The preview button (SetEnablePreview) only for an
+    /// enabled slot, and the item constructor (@0x141415640) leaves the slot disabled, so not here. An empty tooltip when
+    /// the slot gives none (GetSlotTooltip makes the object before asking the slot). m_fnCan / m_fnTip, which a few
+    /// dialogs set, are theirs to answer.
+    /// </summary>
+    public AsTooltip Tooltip(UiModel model)
+    {
+        if (Item == null) return TextTooltip() ?? new AsTooltip();
+        if (model == null || !model.HasLocalPlayer) return new AsTooltip();
+        if (Item.Data.FunctionName == "ItemExchangeScroll")
+        {
+            var row = model.Tables.ExchangeScroll(Item.ItemId);
+            var result = row == null ? null : Item.Create(model.Tables.Items, row.Exchange.Id, row.Exchange.Rank);
+            if (result == null) return new AsTooltip();
+            var cmp = new ItemTooltip(model, 0x800);
+            if (!cmp.FillCompare(result, Item, 0x800, 0x80)) return new AsTooltip();
+            cmp.SetEnablePutonBoth("", model.Tables.Common(0x75a));
+            cmp.SetItemEquipBoth(model.Tables.Common("s_word_compose_result") ?? "", "");
+            return cmp.Data;
+        }
+        var tip = new ItemTooltip(model, Flags);
+        return tip.Fill(Item) ? tip.Data : new AsTooltip();
+    }
+
+    /// <summary>
     /// vfunc_8 (:388): an ASSlot(2) object built by ASSlot::FUN_1409c3860 with the local player and the icon type, then the
     /// count text; null when the build fails. Without an item, a slot text gives FUN_1409c48b0 (:1472: the text as the
     /// icon path, SetIconPathString, and DisableDrag) and the count text.
@@ -121,14 +150,8 @@ public sealed class ItemSlotBinder
     /// FUN_1409e0d40 with the slot's flags, the slot's text tip for a slot without an item; null for a name this binder did not bind, an
     /// empty tooltip when the slot gives none.
     /// </summary>
-    public IDictionary<string, object> SlotTooltip(string name)
-    {
-        if (!slots.Contains(name) || !model.ItemSlots.TryGetValue(name, out var slot)) return null;
-        if (slot.Item == null) return slot.TextTooltip() ?? new AsTooltip();
-        if (!model.HasLocalPlayer) return new AsTooltip();
-        var tip = new ItemTooltip(model, slot.Flags);
-        return tip.Fill(slot.Item) ? tip.Data : new AsTooltip();
-    }
+    public IDictionary<string, object> SlotTooltip(string name) =>
+        slots.Contains(name) && model.ItemSlots.TryGetValue(name, out var slot) ? slot.Tooltip(model) : null;
 
     /// <summary>FUN_140d438f0 (:98): unbinds one of this binder's slots.</summary>
     public void Unbind(string name)

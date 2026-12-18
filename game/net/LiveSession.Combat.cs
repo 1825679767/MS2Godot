@@ -416,6 +416,17 @@ public partial class LiveSession
         if (stepsOverride == null) await frames(240);     // the settle after the field entry; the moves' own combat steps come after a move that waited
         int camShots = 0, partySteps = 0;
         var walkAnchor = default(Ms2.Formats.Model.Vec3);
+        string[] armedHover = null;     // a slothover step whose slot was not on screen yet: done on the next talk page that shows it
+        async Task<bool> HoverSlot(string[] a)
+        {
+            if (hud.SlotPointScripted(a[1]) is not Vector2 at) return false;
+            hud.SendMouseScripted(at - new Vector2(30, 0), null, false); await frames(4);
+            hud.SendMouseScripted(at, null, false); await frames(90);
+            GD.Print($"live: combat slothover {a[1]} at {at}: {hud.SlotTooltipScripted(a[1])}");
+            Shot((a.Length > 2 ? a[2] : "slothover") + ".png");
+            hud.SendMouseScripted(at - new Vector2(0, 200), null, false); await frames(4);
+            return true;
+        }
         foreach (var stepListed in steps.Split(','))
         {
             // @<map id> <step>: the step only while the pc is in that map (a dungeon chain whose next room the server picks at random)
@@ -885,6 +896,15 @@ public partial class LiveSession
             if (step.StartsWith("shot:"))      // shot:<name>: a shot of the frame as it is
             {
                 Shot(step[5..] + ".png");
+                continue;
+            }
+            // slothover:<binding>[:<shot name>]: the pointer moved onto the slot bound so through Godot's input, 90 frames, the
+            // tooltip it gives logged, then the shot; a slot not on screen yet is armed for the next talk step, which hovers it on
+            // the first page that shows it (before that page's next: a quest complete page's reward slots)
+            if (step.StartsWith("slothover:"))
+            {
+                var a = step.Split(':', 3);
+                if (!await HoverSlot(a)) { armedHover = a; GD.Print($"live: combat {step}: no slot bound {a[1]} yet, armed for the next talk"); }
                 continue;
             }
             if (step == "timerstate")      // the room timer, trigger timer, massive event and screen mask windows as the HUD holds them
@@ -2011,6 +2031,7 @@ public partial class LiveSession
                 for (int k = 0; k < focusDown && tfc.Talk.Open; k++) { tfc.Talk.FocusDown(); await frames(10); }
                 for (int k = 0; k < pages && !Gone() && tfc.Talk.Open; k++)
                 {
+                    if (armedHover != null && await HoverSlot(armedHover)) armedHover = null;
                     GD.Print($"live: combat {step} page {k + 1}: script {tfc.Talk.ScriptId} page {tfc.Talk.Page + 1}, quest page {tfc.Talk.OnQuestPage}, choices [{string.Join(" | ", tfc.Talk.ShownChoices)}], shop window {hud.ShopWindowOpen}");
                     // a next page with a screen effect: a shot before it, then the fade's
                     if (pageDowns.TryGetValue(k + 1, out int downs))
@@ -2036,6 +2057,8 @@ public partial class LiveSession
                 if (focusDown > 0) Shot($"talk{id}_picked.png");     // the picked choice's answer (a talk ui opened by it) before the talk ends
                 GD.Print($"live: combat {step}: after the pages: talk open {tfc.Talk.Open}, shop window {hud.ShopWindowOpen}");
                 if (hud.ShopWindowOpen) Shot($"talk{id}_{Math.Abs(step.GetHashCode()) % 1000}_shop.png");
+                if (armedHover != null && !Gone() && tfc.Talk.Open && await HoverSlot(armedHover)) armedHover = null;
+                if (armedHover != null) { Check($"slothover:{armedHover[1]}: a slot bound so on a talk page", false); armedHover = null; }
                 if (tfc.Talk.Open) { GD.Print($"live: combat {step}: still open after {pages} pages, ended"); tfc.Talk.End(); }
                 await frames(120);
                 continue;

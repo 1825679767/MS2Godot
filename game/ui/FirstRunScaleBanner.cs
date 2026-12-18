@@ -9,7 +9,7 @@ namespace Ms2Godot.Ui;
 /// One-time dismissible tip banner shown on a fresh 1440p/4K install when <see cref="Settings.ApplyFirstRunUiScale"/>
 /// initialized a readable UI scale. Offers one-click "Keep" or "Use 100%" (restoring the retail 100% scale live and
 /// saving it to <c>user://settings.cfg</c>). Renders at Layer 11 (above HUD 10 / Login 0, strictly below
-/// <see cref="MessageBoxLayer"/> 12, <see cref="TooltipLayer"/> 14, and <see cref="MouseCursorLayer"/> 100) and hides
+/// <see cref="MessageBoxLayer"/> 12, <see cref="TooltipLayer"/> 21, and <see cref="MouseCursorLayer"/> 100) and hides
 /// automatically whenever a modal message box or <see cref="ModalDialogController"/> is open (event-driven, zero polling).
 /// Creates no nodes and allocates nothing on normal launches.
 /// </summary>
