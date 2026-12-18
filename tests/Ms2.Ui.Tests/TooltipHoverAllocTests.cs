@@ -89,6 +89,9 @@ public class TooltipHoverAllocTests
     }
 
     /// <summary>Bytes per hover the tooltip movie may allocate: 792 KB before the fixes for GitHub issue #12, about 610 KB
-    /// after (two data sets). What is left is mostly the objects the movie builds (some 650 per hover).</summary>
-    const double Budget = 660 * 1024;
+    /// after. Then, measured on one base (two data sets): 597.8 / 602.5 KB, 571.2 / 576.1 KB once each clip kept its placed
+    /// children in an array by placement index instead of a dictionary of its own, 568.7 / 573.7 KB once a clip dropped
+    /// its two label-cache fields, and 562.0 / 566.9 KB once the clips of a symbol really shared its FrameLabels (keyed by
+    /// the symbol's label list). What is left is mostly the objects the movie builds (some 650 per hover).</summary>
+    const double Budget = 580 * 1024;
 }

@@ -106,4 +106,63 @@ public class DisplayRareStateTests
         Assert.That(((AsFrameLabel)a.Items[0]).name, Is.EqualTo("idle"), "a label read before keeps its values");
         Assert.That(typeof(AsFrameLabel).GetProperty("name")!.CanWrite || typeof(AsFrameLabel).GetProperty("frame")!.CanWrite, Is.False);
     }
+    /// <summary>The clips the Player makes of one labelled symbol (each has its own Timeline, sharing the symbol's label
+    /// list) give the same FrameLabels, and a clip made again (a backward goto and forward) makes no FrameLabels of its
+    /// own nor a new entry: the Player keeps one per labelled layout timeline.</summary>
+    [Test]
+    public void ThePlayersClipsOfOneSymbolShareItsFrameLabelsAndAReadMakesOnlyTheArray()
+    {
+        static JsonObject Place(string name, int depth, int first) =>
+            new() { ["id"] = 2, ["depth"] = depth, ["first"] = first, ["name"] = name };
+        var layout = new JsonObject
+        {
+            ["movie"] = "t", ["stage"] = new JsonObject { ["width"] = 800, ["height"] = 600 },
+            ["symbols"] = new JsonObject
+            {
+                ["2"] = new JsonObject
+                {
+                    ["kind"] = "sprite",
+                    ["timeline"] = new JsonObject
+                    {
+                        ["frames"] = 9,
+                        ["labels"] = new JsonArray(new JsonObject { ["frame"] = 0, ["name"] = "idle" },
+                            new JsonObject { ["frame"] = 4, ["name"] = "over" }, new JsonObject { ["frame"] = 8, ["name"] = "out" }),
+                    },
+                },
+            },
+            ["root"] = new JsonObject { ["frames"] = 2, ["children"] = new JsonArray(Place("a", 1, 0), Place("b", 2, 1)) },
+        };
+        var rt = new Runtime();
+        var p = new Player(rt, layout);
+        Runtime.Current = rt;
+        Assert.That(p.Start(), Is.True);
+        var root = (AsMovieClip)p.Root;
+        root.gotoAndStop(2);
+        var a = (AsMovieClip)root.Children[0];
+        var b = (AsMovieClip)root.Children[1];
+        Assert.That(a.TL, Is.Not.SameAs(b.TL), "each clip has its own Timeline");
+        var first = a.currentLabels;
+        var lb = b.currentLabels;
+        Assert.That(lb, Is.Not.SameAs(first));
+        Assert.That(lb.Items.Zip(first.Items).All(q => ReferenceEquals(q.First, q.Second)) && lb.Items.Count == 3, Is.True, "the symbol's FrameLabels");
+        Assert.That(lb.Items.Select(o => (((AsFrameLabel)o).name, ((AsFrameLabel)o).frame)), Is.EqualTo(new[] { ("idle", 1), ("over", 5), ("out", 9) }));
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        _ = b.currentLabels;
+        long one = GC.GetAllocatedBytesForCurrentThread() - before;
+        long fresh = 0;
+        for (int i = 0; i < 50; i++)
+        {
+            root.gotoAndStop(1);
+            root.gotoAndStop(2);
+            var again = (AsMovieClip)root.Children[1];
+            Assert.That(again, Is.Not.SameAs(b), "the backward goto removed b; forward made it again");
+            before = GC.GetAllocatedBytesForCurrentThread();
+            var c = again.currentLabels;
+            fresh = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.That(ReferenceEquals(c.Items[0], first.Items[0]), Is.True, "a clip made again: the symbol's FrameLabels");
+        }
+        TestContext.Out.WriteLine($"read of a clip that read before: {one} B, first read of a clip made again: {fresh} B, entries {p.FrameLabels.Count}");
+        Assert.That(fresh, Is.LessThanOrEqualTo(one), "a new clip of a read symbol makes no FrameLabels of its own");
+        Assert.That(p.FrameLabels.Count, Is.EqualTo(1), "one entry per labelled layout timeline, however many clips of it are made");
+    }
 }

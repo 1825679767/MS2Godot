@@ -685,7 +685,19 @@ public class AsMovieClip : AsSprite
     // a clip shown again goes back on the advance list from the frame it held; a hidden one leaves it on the next advance
     internal override void AdvanceStatusChanged() => TrackPlaying();
 
-    public Timeline TL { get => tl; set { tl = value; TrackPlaying(); } }
+    /// <summary>The clip's timeline: the player sets it once, before the first frame build. A clip given a timeline with
+    /// other placements forgets the objects placed by the old one (<see cref="Live"/> is by the old placement index): they
+    /// stay its children, and the new timeline places its own.</summary>
+    public Timeline TL
+    {
+        get => tl;
+        set
+        {
+            if (live != null && !ReferenceEquals(tl?.Placements, value?.Placements)) live = null;
+            tl = value;
+            TrackPlaying();
+        }
+    }
     public int Frame;                       // 0-based
     public bool Playing { get => playing; set { playing = value; TrackPlaying(); } }
     // made at the first addFrameScript: most clips of a built movie have none (a tooltip builds a few hundred clips per hover)
@@ -707,12 +719,19 @@ public class AsMovieClip : AsSprite
         if (!scriptLabels.TryGetValue(frame, out var s)) scriptLabels[frame] = s = $"{Class.Name}@{frame + 1}";
         return s;
     }
-    Dictionary<JsonObject, AsDisplayObject> live;
-    /// <summary>The timeline's placed objects by placement.</summary>
-    public Dictionary<JsonObject, AsDisplayObject> Live => live ??= new(ReferenceEqualityComparer.Instance);
-    /// <summary><see cref="Live"/>, made at the timeline's first frame build with room for all its <paramref name="placements"/>
-    /// (no regrowth while the frame places them).</summary>
-    internal Dictionary<JsonObject, AsDisplayObject> LiveFor(int placements) => live ??= new(placements, ReferenceEqualityComparer.Instance);
+    // the timeline's placed objects by placement index (TL.Placements order), null where none is placed: one slot per
+    // placement, made at the timeline's first frame build (a map by placement made a dictionary, its entries and its
+    // buckets per clip, some 4% of the bytes a tooltip open allocates)
+    AsDisplayObject[] live;
+    /// <summary>The timeline's placed objects by placement index, null when no frame was built.</summary>
+    internal AsDisplayObject[] Live => live;
+    /// <summary><see cref="Live"/> with a slot for each of the timeline's <paramref name="placements"/> (made at the first
+    /// frame build, no regrowth while a frame places them).</summary>
+    internal AsDisplayObject[] LiveFor(int placements)
+    {
+        if (live == null || live.Length < placements) Array.Resize(ref live, placements);
+        return live;
+    }
     /// <summary>
     /// The plain timeline shapes this clip's timeline removed that no script can hold (<see cref="AsDisplayObject.Seen"/>
     /// unset, no name, no drawing API used), by placement: when the timeline comes back to the placement the clip places the
@@ -728,12 +747,9 @@ public class AsMovieClip : AsSprite
     [As] public int framesLoaded => totalFrames;
     [As] public string currentLabel { get { string l = null; if (TL != null) foreach (var (f, n) in TL.Labels) if (f <= Frame) l = n; return l; } }
     [As] public string currentFrameLabel { get { if (TL != null) foreach (var (f, n) in TL.Labels) if (f == Frame) return n; return null; } }
-    // the FrameLabel objects of the timeline's labels, made on the first read and given out again by every later one (a
-    // FrameLabel is read-only, so a shared one shows each reader the same label); made again when the timeline changes
-    AsFrameLabel[] labelObjects;
-    Timeline labelObjectsOf;
-    /// <summary>A new array per read (AS code may change it), filled without an iterator or regrowth; its FrameLabels are
-    /// this clip's own, made once (CLIK reads the labels at every state change of a button).</summary>
+    /// <summary>A new array per read (AS code may change it), filled without an iterator or regrowth. Its FrameLabels are
+    /// the timeline's own, made once per movie and keyed by its shared label list (<see cref="Player.FrameLabels"/>):
+    /// CLIK reads the labels at every state change of a button and when each component is made.</summary>
     [As] public AsArray currentLabels
     {
         get
@@ -741,14 +757,15 @@ public class AsMovieClip : AsSprite
             var a = new AsArray(RT);
             if (TL?.Labels is { Count: > 0 } ls)
             {
-                if (!ReferenceEquals(labelObjectsOf, TL) || labelObjects.Length != ls.Count)
+                var p = RT.Player;
+                if (p == null || !p.FrameLabels.TryGetValue(ls, out var labels) || labels.Length != ls.Count)
                 {
-                    var made = new AsFrameLabel[ls.Count];
-                    for (int i = 0; i < made.Length; i++) made[i] = AsFrameLabel.New(RT, ls[i].Name, ls[i].Frame + 1);
-                    (labelObjects, labelObjectsOf) = (made, TL);
+                    labels = new AsFrameLabel[ls.Count];
+                    for (int i = 0; i < labels.Length; i++) labels[i] = AsFrameLabel.New(RT, ls[i].Name, ls[i].Frame + 1);
+                    if (p != null) p.FrameLabels[ls] = labels;
                 }
-                a.Items.Capacity = labelObjects.Length;
-                foreach (var l in labelObjects) a.Items.Add(l);
+                a.Items.Capacity = labels.Length;
+                foreach (var l in labels) a.Items.Add(l);
             }
             return a;
         }
@@ -1455,7 +1472,7 @@ public class AsFrameLabel : AsEventDispatcher
 {
     string labelName;
     int labelFrame;
-    /// <summary>Read-only, as in Flash (FrameLabel has no setters): a clip gives the same FrameLabels to every read of its labels.</summary>
+    /// <summary>Read-only, as in Flash (FrameLabel has no setters): every clip of a timeline gives the same FrameLabels to every read of its labels.</summary>
     [As] public string name => labelName;
     [As] public int frame => labelFrame;
     [AsCtor] void Ctor(object[] a) { labelName = a.Length > 0 ? Rt.ToString(a[0]) : null; labelFrame = a.Length > 1 ? Rt.ToInt32(a[1]) : 0; }
