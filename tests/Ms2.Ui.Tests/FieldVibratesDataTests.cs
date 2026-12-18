@@ -198,4 +198,66 @@ public class FieldVibratesDataTests
         Assert.That(maps, Is.GreaterThan(0));
         Assert.That(entries, Is.GreaterThan(0));
     }
+
+    /// <summary>
+    /// The whole list for the return of a broken object (entityvibrator.cpp:231-300): every map's registered vibrate object
+    /// that can break (brokenTick above 0), broken by a cast whose server tick is 1000 ms before the 32-bit wrap, so that
+    /// its return time is past the wrap. Each stays broken up to start + max(brokenTick, 3000) + resetTimer, is back right
+    /// after it, and has its collision again (unless DisableCollision) when the 500 ms drop is done. Every return time is
+    /// under 2^31 ms, the range the elapsed compare covers.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void EveryBreakableObjectReturnsOnTimeAcrossTheTickWrap()
+    {
+        var packs = Packs();
+        var flats = new FlatLibrary(packs);
+        const uint start = uint.MaxValue - 999;
+        int maps = 0, objects = 0, longWalls = 0;
+        long longest = 0;
+        string longestAt = "";
+        var bad = new List<string>();
+        foreach (var entry in packs.List(XBlock.Archive).Where(n => n.StartsWith("xblock/") && n.EndsWith(".xblock")).OrderBy(n => n, StringComparer.Ordinal))
+        {
+            string name = entry["xblock/".Length..^".xblock".Length];
+            FieldMap map;
+            try { map = FieldMap.Load(packs, flats, name); } catch (Exception) { continue; }
+            maps++;
+            foreach (var e in map.Entities.Where(FieldVibrates.Registers))
+            {
+                long brokenTick = (long)e.Number("brokenTick"), resetTimer = (long)e.Number("resetTimer");
+                long defence = (long)e.Number("brokenDefence");
+                if (brokenTick <= 0 || defence >= int.MaxValue) continue;
+                long total = Math.Max(brokenTick, 3000) + resetTimer;
+                string at = $"{name} {e.Raw.Id} (brokenTick {brokenTick}, resetTimer {resetTimer})";
+                objects++;
+                if (total >= 86400000) longWalls++;
+                if (total > longest) { longest = total; longestAt = at; }
+                if (total >= int.MaxValue) { bad.Add($"{at}: return time {total} ms past 2^31"); continue; }
+                int collided = 0, shown = 0;
+                var v = new FieldVibrates
+                {
+                    Random01 = () => 0.5f,
+                    RandomBit = () => 1,
+                    CollisionSet = (_, on) => { if (on) collided++; },
+                    Faded = (_, show, _) => { if (show) shown++; },
+                };
+                v.AttachField(new[] { e }, 0);
+                var cast = new Vibrate(1, e.Raw.Id.ToLowerInvariant(), 1, 70000066, 5, 0, 0, default, unchecked((int)start), "", "", 0);
+                if (v.Apply(cast, (int)defence + 1, start) != FieldVibrates.Outcome.Broke) { bad.Add($"{at}: did not break"); continue; }
+                collided = shown = 0;   // the break's own collision and effect calls
+                v.Update(unchecked(start + 16));
+                if (total > 17) v.Update(unchecked(start + (uint)(total - 1)));
+                if (v.Running != 1 || collided > 0 || shown > 0) { bad.Add($"{at}: back before its return time"); continue; }
+                v.Update(unchecked(start + (uint)(total + 1)));
+                if (resetTimer > 0 && shown != 1) { bad.Add($"{at}: not shown at its return time"); }
+                v.Update(unchecked(start + (uint)(total + 502)));
+                if (v.Running != 0 || (!e.Bool("DisableCollision") && collided == 0)) bad.Add($"{at}: no collision after the drop");
+            }
+        }
+        TestContext.Out.WriteLine($"{DataSets.Name}: {maps} maps, {objects} breakable vibrate objects ({longWalls} away a day or more), longest return {longest} ms ({longestAt})");
+        Assert.That(maps, Is.GreaterThan(0));
+        Assert.That(objects, Is.GreaterThan(0));
+        Assert.That(bad, Is.Empty, string.Join("\n", bad.Take(20)) + (bad.Count > 20 ? $"\n... {bad.Count} in all" : ""));
+    }
 }

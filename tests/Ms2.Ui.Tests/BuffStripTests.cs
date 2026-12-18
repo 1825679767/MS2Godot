@@ -93,6 +93,28 @@ public class BuffStripTests
     }
 
     [Test]
+    public void ABuffWhoseEndTickWrapsPastTheTickLimitKeepsItsRemainingTime()
+    {
+        // GetRemainTicks @0x14096d2e0 on the 32-bit server tick: a 10-minute buff cast 1000 ms before the wrap ends after it
+        uint now = uint.MaxValue - 999;
+        var list = new AdditionalBuffList(Level) { ServerTick = () => now };
+        var b = list.Custom(1, 1, unchecked(now + 600_000), 1, 5);
+        Assert.That(b.RemainTicks, Is.EqualTo(600_000u), "cast just before the wrap");
+        now = 1000;
+        Assert.That(b.RemainTicks, Is.EqualTo(598_000u), "after the wrap");
+        now = b.EndTick - 1;
+        Assert.That(b.RemainTicks, Is.EqualTo(1u), "the last ms");
+        now = b.EndTick;
+        Assert.That(b.RemainTicks, Is.EqualTo(0u), "at the end tick");
+        now = b.EndTick + 1;
+        Assert.That(b.RemainTicks, Is.EqualTo(0u), "past the end tick");
+        now = uint.MaxValue - 999;
+        var gone = list.Custom(2, 1, now - 1000, 1, 5);
+        now = 5;
+        Assert.That(gone.RemainTicks, Is.EqualTo(0u), "ended before the wrap");
+    }
+
+    [Test]
     public void EventBuffTypeNeedsAnEnabledEffectWithThatType()
     {
         // AdditionalCliList::HasEnabledWithEventBuffType (additionalcli_2.cpp:407)

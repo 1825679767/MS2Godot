@@ -500,19 +500,35 @@ public partial class LiveSession
             }
             if (step.StartsWith("walkto:"))      // walkto:x y z[/x y z...]: a run through the map points in turn, to within 40 of each
             {
+                // a run into a portal leaves the field: the pc is gone until the next field's; the walk ends there and the steps go on in it
+                bool Gone() => !GodotObject.IsInstanceValid(live.player);
                 foreach (string point in step[7..].Split('/'))
                 {
                     var c = point.Split(' ', StringSplitOptions.RemoveEmptyEntries);
                     var at = new Vector3(float.Parse(c[0]), float.Parse(c[2]), -float.Parse(c[1]));
-                    float dist = hud.DriveTowardScripted(at, false);
-                    int n = 0;
-                    for (; n < 60 * 25 && dist > 40; n++)
+                    int entered = 0; void Entered(int map, long ms) => entered++;
+                    live.FieldEntered += Entered;
+                    try
                     {
-                        dist = hud.DriveTowardScripted(at, false); await frames(1);
-                        if (n % 120 == 119) GD.Print($"live: combat walkto {point}: distance {dist:F0}, at {FieldPortals.ToMs2(live.OwnPlayer.GlobalPosition)}, {MoveHolds(live.player)}");
+                        float dist = hud.DriveTowardScripted(at, false);
+                        int n = 0;
+                        for (; n < 60 * 25 && dist > 40 && entered == 0 && !Gone(); n++)
+                        {
+                            dist = hud.DriveTowardScripted(at, false); await frames(1);
+                            if (n % 120 == 119 && !Gone()) GD.Print($"live: combat walkto {point}: distance {dist:F0}, at {FieldPortals.ToMs2(live.OwnPlayer.GlobalPosition)}, {MoveHolds(live.player)}");
+                        }
+                        hud.DriveEnd();
+                        if (entered > 0 || Gone())
+                        {
+                            await until(() => entered > 0 && !Gone(), 60 * 90); await frames(240);
+                            if (flow.GetTree().CurrentScene is Ui.HudScene next) hud = next;
+                            GD.Print($"live: combat walkto {point}: the run left the field after {n} frames, now map {live.CurrentEntry?.MapId}" +
+                                     (Gone() ? ", no pc" : $" at {FieldPortals.ToMs2(live.OwnPlayer.GlobalPosition)}"));
+                            break;
+                        }
+                        GD.Print($"live: combat walkto {point}: distance {dist:F0} after {n} frames, at {FieldPortals.ToMs2(live.OwnPlayer.GlobalPosition)}");
                     }
-                    hud.DriveEnd();
-                    GD.Print($"live: combat walkto {point}: distance {dist:F0} after {n} frames, at {FieldPortals.ToMs2(live.OwnPlayer.GlobalPosition)}");
+                    finally { live.FieldEntered -= Entered; }
                 }
                 await frames(60);
                 continue;
