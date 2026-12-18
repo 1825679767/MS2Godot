@@ -462,10 +462,77 @@ public sealed class UiAssets
 
     // The atlases of a pack set, shared by its UiAssets (the HUD's, each NPC dialog's, the message boxes'...): an atlas is
     // decoded and uploaded once while something draws it, and every open meanwhile takes that texture. The cache holds it
-    // weakly: the nodes that draw it hold it, and once none does (the login backdrop after login, a closed dialog's own
-    // atlases) a collection lets it go, as the client unloads a closed dialog's movie heap; the next open reads it again
-    // from the install's atlas cache, as its first open did (read ahead, ReadAtlases). A null entry: the file is missing.
+    // weakly: the nodes that draw it hold it, and the most recently asked atlases are kept besides, up to AtlasKeepBudget
+    // (a closed dialog opened again takes its atlases from there). Once neither does (the login backdrop after login, the
+    // atlases of dialogs closed long ago) a collection lets it go, as the client unloads a closed dialog's movie heap; the
+    // next open reads it again from the install's atlas cache, as its first open did (read ahead, ReadAtlases). A null
+    // entry: the file is missing.
     static readonly PackCache<Dictionary<string, WeakReference<Texture2D>>> atlases = new();
+
+    /// <summary>
+    /// The bytes of atlas textures the most recent <see cref="Atlas"/> calls of a pack set keep (32 MB of texture memory; the
+    /// bag, character, quest and item tooltip windows draw 10.3 MB): a dialog closed and opened again takes its atlases from
+    /// here, not from the cache file again (with the weak cache alone a collection between the close and the reopen took
+    /// them, and the reopen's frame read, decoded and uploaded them again: up to 12 ms, an atlas or two on most reopens).
+    /// Past it the least recently asked ones are let go to the weak cache (still shared while something draws them).
+    /// Settable for the checks.
+    /// </summary>
+    public static long AtlasKeepBudget = 32L << 20;
+
+    /// <summary>The atlases kept now and their bytes, over every pack set (MS2_PERF and the checks read them).</summary>
+    public static int AtlasKeptCount;
+    public static long AtlasKeptBytes;
+
+    // per pack set, under its atlases' lock: the atlases kept, by file, with their bytes and the last ask, and the bytes of
+    // every atlas made (one asked again after it left the keep, still drawn, joins it again)
+    sealed class AtlasKeep
+    {
+        public readonly Dictionary<string, (Texture2D Tex, long Bytes, long Asked)> Held = new(StringComparer.OrdinalIgnoreCase);
+        public readonly Dictionary<string, long> Sizes = new(StringComparer.OrdinalIgnoreCase);
+        public long Bytes, Clock;
+    }
+
+    static readonly PackCache<AtlasKeep> kept = new();
+
+    AtlasKeep Kept => kept.GetValue(Packs, static _ => new AtlasKeep());
+
+    // under the atlases' lock: tex was asked now (made now: its bytes); one not kept joins, and the least recently asked go
+    // past the budget
+    void Keep(string file, Texture2D tex, long made)
+    {
+        var k = Kept;
+        long now = ++k.Clock;
+        if (k.Held.TryGetValue(file, out var e) && ReferenceEquals(e.Tex, tex)) { k.Held[file] = (tex, e.Bytes, now); return; }
+        if (made > 0) k.Sizes[file] = made;
+        if (!k.Sizes.TryGetValue(file, out long bytes)) return;
+        if (k.Held.Remove(file, out e)) { k.Bytes -= e.Bytes; AtlasKeptBytes -= e.Bytes; AtlasKeptCount--; }
+        k.Held[file] = (tex, bytes, now);
+        k.Bytes += bytes; AtlasKeptBytes += bytes; AtlasKeptCount++;
+        TrimKept(k, file);
+    }
+
+    // under the atlases' lock: the least recently asked go until the budget holds (the one just asked, keep, stays)
+    static void TrimKept(AtlasKeep k, string keep)
+    {
+        while (k.Bytes > AtlasKeepBudget && k.Held.Count > (keep == null ? 0 : 1))
+        {
+            string oldest = null;
+            long at = long.MaxValue;
+            foreach (var (f, e) in k.Held)
+                if (e.Asked < at && !string.Equals(f, keep, StringComparison.OrdinalIgnoreCase)) { at = e.Asked; oldest = f; }
+            if (oldest == null) break;
+            k.Held.Remove(oldest, out var gone);
+            k.Bytes -= gone.Bytes; AtlasKeptBytes -= gone.Bytes; AtlasKeptCount--;
+        }
+    }
+
+    /// <summary>Lets go of the kept atlases of this pack set past <see cref="AtlasKeepBudget"/> now (the checks, after they
+    /// lower it); the ones something draws stay shared through the weak cache.</summary>
+    public void TrimKeptAtlases()
+    {
+        var shared = SharedAtlases;
+        lock (shared) TrimKept(Kept, null);
+    }
 
     Dictionary<string, WeakReference<Texture2D>> SharedAtlases => atlases.GetValue(Packs, static _ => new Dictionary<string, WeakReference<Texture2D>>(StringComparer.OrdinalIgnoreCase));
 
@@ -487,8 +554,9 @@ public sealed class UiAssets
         var shared = SharedAtlases;
         lock (shared)
         {
-            if (Known(shared, file, out var t)) return t;
+            if (Known(shared, file, out var t)) { if (t != null) Keep(file, t, 0); return t; }
             Texture2D tex = null;
+            long bytes = 0;
             try
             {
                 double waited = 0;
@@ -497,11 +565,12 @@ public sealed class UiAssets
                 if (ahead == null && entry != null) { AtlasMainReads++; if (!named) AtlasMainUnnamed++; }
                 // the texture holds its own copy: the image's pixels are let go now, not at a later collection
                 if (entry != null && AtlasCache.Load(Packs, entry, ahead, waited) is { } img)
-                    using (img) tex = ImageTexture.CreateFromImage(img);
+                    using (img) { bytes = img.GetDataSize(); tex = ImageTexture.CreateFromImage(img); }
             }
             catch (Exception e) { GD.PushWarning($"UI atlas {file}: {e.Message}"); }
             if (tex == null) GD.PushWarning($"UI atlas {file} not available");
             shared[file] = tex == null ? null : new WeakReference<Texture2D>(tex);
+            if (tex != null) Keep(file, tex, Math.Max(bytes, 1));
             return tex;
         }
     }

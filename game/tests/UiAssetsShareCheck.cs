@@ -13,8 +13,11 @@ namespace Ms2Godot.Tests;
 /// <item>the fonts: two UiAssets get the same font of a class, plain and readable; a readable font is the class's outlines
 /// with light hinting at the asked oversampling; the class's TTF bytes are let go once the engine holds them;</item>
 /// <item><see cref="UiAssets.Shared"/> is one object per pack set, and the string table is read once per language;</item>
-/// <item>the atlases: a texture something draws stays the one every UiAssets gets; once nothing holds it, a collection lets
-/// it go and the next <see cref="UiAssets.Atlas"/> makes it again, with the same pixels.</item>
+/// <item>the atlases: a texture something draws stays the one every UiAssets gets; one nothing draws any more stays kept
+/// through collections while the most recent atlases fit <see cref="UiAssets.AtlasKeepBudget"/> (a closed dialog opened
+/// again takes the same texture; the former shape made it again after any collection); past the budget the least recently
+/// asked one is let go, a collection takes it, and the next <see cref="UiAssets.Atlas"/> makes it again, with the same
+/// pixels.</item>
 /// </list>
 /// Needs MS2_DATA (or local.cfg). Quits with 0 when it holds, else 1.
 /// </summary>
@@ -64,15 +67,20 @@ public partial class UiAssetsShareCheck : Node
         Is(ReferenceEquals(UiAssets.Shared(packs), UiAssets.Shared(packs)), "UiAssets.Shared made two instances");
         Is(a.Str("$") == "" && a.Str("$") == b.Str("$"), "the string table's \"$\" entry");
 
-        string file = null;
+        string file = null, other = null;
         foreach (var m in new[] { "commonresource", "MessageBoxLayer", "Tooltip" })
         {
-            try { file = Files(a.LoadLayout(m)).FirstOrDefault(f => packs.FindByFileName("Resource/Gfx", f) != null); }
+            try
+            {
+                foreach (var f in Files(a.LoadLayout(m)).Where(f => packs.FindByFileName("Resource/Gfx", f) != null))
+                    if (file == null) file = f;
+                    else if (other == null && !string.Equals(f, file, StringComparison.OrdinalIgnoreCase)) other = f;
+            }
             catch (Exception) { }
-            if (file != null) break;
+            if (other != null) break;
         }
-        Is(file != null, "an atlas file of the common movies");
-        if (file != null)
+        Is(file != null && other != null, "two atlas files of the common movies");
+        if (file != null && other != null)
         {
             var sprite = new Sprite2D { Texture = a.Atlas(file) };
             AddChild(sprite);
@@ -83,15 +91,28 @@ public partial class UiAssetsShareCheck : Node
             for (int i = 0; i < 2; i++) { GC.Collect(); GC.WaitForPendingFinalizers(); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
             Is(b.Atlas(file)?.GetInstanceId() == held, "a drawn atlas was made again");
 
+            // nothing draws it any more (its dialog closed): kept while the recent atlases fit the budget
             sprite.Texture = null;
             sprite.QueueFree();
             sprite = null;
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             for (int i = 0; i < 3; i++) { GC.Collect(); GC.WaitForPendingFinalizers(); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
-            Is(!IsInstanceValid(InstanceFromId(held)), "an atlas nothing draws was kept");
+            Is(IsInstanceValid(InstanceFromId(held)) && b.Atlas(file)?.GetInstanceId() == held, "a closed dialog's atlas was let go within the keep budget");
+            Is(UiAssets.AtlasKeptBytes > 0 && UiAssets.AtlasKeptBytes <= UiAssets.AtlasKeepBudget, $"kept {UiAssets.AtlasKeptBytes} bytes, budget {UiAssets.AtlasKeepBudget}");
+
+            // a budget for one atlas: asking another lets the least recently asked one go, and a collection takes it
+            long budget = UiAssets.AtlasKeepBudget;
+            UiAssets.AtlasKeepBudget = 1;
+            a.TrimKeptAtlases();
+            var second = a.Atlas(other);
+            Is(second != null && UiAssets.AtlasKeptCount == 1, $"{other}: {UiAssets.AtlasKeptCount} atlases kept past a one-atlas budget");
+            for (int i = 0; i < 3; i++) { GC.Collect(); GC.WaitForPendingFinalizers(); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
+            Is(!IsInstanceValid(InstanceFromId(held)), "an atlas past the keep budget that nothing draws was kept");
             var again = b.Atlas(file);
             Is(again != null && again.GetInstanceId() != held && again.GetSize() == size, $"{file} made again after it was let go");
             Is(pixels != null && again?.GetImage()?.GetData() is { } p2 && p2.AsSpan().SequenceEqual(pixels), $"{file} made again with other pixels");
+            Is(UiAssets.AtlasKeptCount == 1, $"{UiAssets.AtlasKeptCount} atlases kept past a one-atlas budget");
+            UiAssets.AtlasKeepBudget = budget;
         }
 
         GD.Print($"ui assets share: {(fails.Count == 0 ? "ok" : "FAIL " + string.Join("; ", fails))}");
