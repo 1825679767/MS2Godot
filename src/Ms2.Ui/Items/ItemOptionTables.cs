@@ -1,4 +1,5 @@
 using System.Xml.Linq;
+using Ms2.Formats.Cache;
 using Ms2.Formats.Pack;
 using Ms2.Formats.World;
 
@@ -55,8 +56,43 @@ public sealed class ItemOptionTables
     readonly Lazy<Dictionary<int, List<Constant>>> constants;
     readonly Lazy<Dictionary<int, int>> singleGrades;
     readonly Lazy<HashSet<string>> exclusiveNames;
-    // Set inside Gms2Randoms() before randoms.Value is published by LazyThreadSafetyMode.ExecutionAndPublication.
+    // Set inside LoadRandoms() before randoms.Value is published by LazyThreadSafetyMode.ExecutionAndPublication.
     bool gms2Randoms;
+
+    // The per-install cache's pieces of the two option tables a made item's first tooltip reads (ItemTooltip.MadeRecord:
+    // ConstantOptions and RollRandomOptions). Their rows hold only data-set values and the stat and special ids the option
+    // names resolve to (no language text), so they are keyed by the feature levels the rows are picked by; BuildCache
+    // writes them at setup, so a first hover reads them from the store, not the XML.
+    const string ConstantPiece = "itemoptionconstant", RandomPiece = "itemoptionrandom";
+    static string CacheBuild => CacheStore.Build(typeof(ItemOptionTables).Assembly, typeof(GameStrings).Assembly);
+    static string CacheConfig(PackSet packs) => LobbyFeatures.Stamp(packs);
+
+    /// <summary>The random option rows and whether they are GMS2's per-kind rows (<see cref="Gms2Randoms"/>): one cache piece.</summary>
+    sealed class RandomRows
+    {
+        public Dictionary<int, Random> Rows;
+        public bool Gms2;
+    }
+
+    T Cached<T>(string piece, Func<T> parse) where T : class =>
+        packs == null ? parse() : CacheStore.Load(packs, piece, CacheConfig(packs), CacheBuild, parse, _ => { });
+
+    /// <summary>Writes the store's files of the constant and random option tables that are missing (the setup step); true
+    /// when any was written. The rows resolve option names only, so the value texts are not needed.</summary>
+    public static bool BuildCache(PackSet packs, CacheStore store)
+    {
+        var t = new ItemOptionTables(packs, new(), new());
+        bool built = store.Ensure(ConstantPiece, CacheConfig(packs), CacheBuild, t.ParseConstants);
+        return store.Ensure(RandomPiece, CacheConfig(packs), CacheBuild, t.ParseRandoms) | built;
+    }
+
+    /// <summary>The cached constant and random tables against a parse of the XML (the tests' check); null when they are the same.</summary>
+    internal string CheckCache()
+    {
+        var c = Snapshot.Read<Dictionary<int, List<Constant>>>(Snapshot.Write(ParseConstants()));
+        var r = Snapshot.Read<RandomRows>(Snapshot.Write(ParseRandoms()));
+        return Snapshot.Diff(Constants(), c) ?? Snapshot.Diff(Randoms(), r.Rows) ?? (gms2Randoms == r.Gms2 ? null : "gms2Randoms");
+    }
 
     /// <summary>The tables, for <see cref="Loads"/>.</summary>
     internal enum Table { Stats, Specials, Randoms, Variations, Limits, Constants, SingleGrades, ExclusiveNames }
@@ -244,9 +280,16 @@ public sealed class ItemOptionTables
 
     Dictionary<int, Random> LoadRandoms()
     {
+        var r = Cached(RandomPiece, ParseRandoms);
+        gms2Randoms = r.Gms2;
+        return r.Rows;
+    }
+
+    RandomRows ParseRandoms()
+    {
         var randoms = new Dictionary<int, Random>();
         var root = Root("table/itemoptionrandom.xml");
-        if (root == null) return Gms2Randoms(randoms);
+        if (root == null) return new RandomRows { Rows = Gms2Randoms(randoms), Gms2 = true };
         foreach (var e in root.Elements("option"))
         {
             if (!FeatureOn(e)) continue;
@@ -267,7 +310,7 @@ public sealed class ItemOptionTables
             }
             randoms[code] = new Random(Int(e, "pickCount"), Int(e, "isRarePickOne") != 0, values, StatGroup: Int(e, "statGroup"));
         }
-        return randoms;
+        return new RandomRows { Rows = randoms };
     }
 
     /// <summary>
@@ -282,7 +325,6 @@ public sealed class ItemOptionTables
     /// </summary>
     Dictionary<int, Random> Gms2Randoms(Dictionary<int, Random> into)
     {
-        gms2Randoms = true;
         foreach (var e in Gms2Rows("itemoption/option/random/"))
         {
             if (!FeatureOn(e)) continue;
@@ -868,9 +910,10 @@ public sealed class ItemOptionTables
 
     /// <summary>
     /// Reads now the option tables the first equipment tooltip reads: the stat and special ability names and the enchant
-    /// limits (the field's prefetch, GameTables.PrefetchItemTooltip). The constant options are not read: only a socket's gem
-    /// line reads them, not the first gear hover. The GMS2 single grades are read with the worn items' data
-    /// (GameTables.PrefetchItems), whose per-item files ask for them.
+    /// limits (the field's prefetch, GameTables.PrefetchItemTooltip). The constant and random options are not read here: a
+    /// made item's tooltip (ItemTooltip.MadeRecord) and a socket's gem line read them, from the per-install cache
+    /// (<see cref="BuildCache"/>). The GMS2 single grades are read with the worn items' data (GameTables.PrefetchItems),
+    /// whose per-item files ask for them.
     /// </summary>
     public void Prefetch()
     {
@@ -879,7 +922,9 @@ public sealed class ItemOptionTables
         Limits();
     }
 
-    Dictionary<int, List<Constant>> LoadConstants()
+    Dictionary<int, List<Constant>> LoadConstants() => Cached(ConstantPiece, ParseConstants);
+
+    Dictionary<int, List<Constant>> ParseConstants()
     {
         var constants = new Dictionary<int, List<Constant>>();
         var root = Root("table/itemoptionconstant.xml");

@@ -381,7 +381,9 @@ public sealed partial class GameTables
         var s = new GameStrings(packs, language);
         bool built = cache.Ensure(CachePiece, CacheConfig(packs, s.Languages), CacheBuild, () => Parse(packs, s));
         // the item descriptions: a file of their own, read by the first item tooltip (not with the tables above)
-        return Ms2.Ui.Items.ItemDescriptionTable.BuildCache(packs, s.Languages, cache) | built;
+        built |= Ms2.Ui.Items.ItemDescriptionTable.BuildCache(packs, s.Languages, cache);
+        // the constant and random option tables a made item's first tooltip reads (ItemTooltip.MadeRecord)
+        return Ms2.Ui.Items.ItemOptionTables.BuildCache(packs, cache) | built;
     }
 
     static ReadTables Parse(PackSet packs, GameStrings s)
