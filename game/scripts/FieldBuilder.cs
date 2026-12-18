@@ -41,7 +41,7 @@ public sealed partial class FieldBuilder
     readonly ModelBuilder builder;
 
     public int Instances, MultiMeshes, Boxes, Meshes, Whiteboxes, Missing, OwnShells, SplitObjects;
-    /// <summary>The map cubes not drawn because an earlier map cube took their position (<see cref="Ms2.Ui.DoubledCubes"/>).</summary>
+    /// <summary>The opaque map cubes not drawn because an earlier one at their position has their world box (<see cref="Ms2.Ui.DoubledCubes"/>).</summary>
     public int DoubledCubesLeftOut;
     /// <summary>The field's shimmer meshes (ModelMesh.Shimmer), each one draw on <see cref="Field.ShimmerLayer"/>.</summary>
     public int ShimmerDraws;
@@ -550,7 +550,7 @@ public sealed partial class FieldBuilder
     public readonly Dictionary<int, MapCube> MapCubes = new();
     readonly Dictionary<FieldEntity, MapCube> cubeOf = new();
     readonly HashSet<(int, int, int)> cubeCells = new();
-    // the positions of the plain map cubes drawn so far: a later one at a taken position is not drawn (GitHub issue #211)
+    // the world boxes of the plain opaque map cubes drawn so far, by position: a later one with a drawn box is not drawn (GitHub issue #211)
     readonly Ms2.Ui.DoubledCubes doubledCubes = new();
 
     // the entity's MapCube when it is the first cube prop of its cell (Movement.CubeGrid.From / CubeCellMap.AddMapCube's rule)
@@ -1512,10 +1512,6 @@ public sealed partial class FieldBuilder
                 }
 
                 var cube = IndexCube(e);
-                // a second map cube at the position of an earlier one: its top fights the first one's for each pixel, the
-                // client's picture is the first one's (Ms2.Ui.DoubledCubes); its collision stays
-                bool covered = doubledCubes.Covers(e);
-                if (covered) DoubledCubesLeftOut++;
                 if (SearchIndexOf(e) is var searchIdx and > 0) SearchIndexEntities[searchIdx] = e;
 
                 // the npc ground (NpcGroundSpace) takes the server's collider for the entity: a fluid mesh none, a
@@ -1576,7 +1572,21 @@ public sealed partial class FieldBuilder
                     // Ms2.Ui.Tests/TriggerHiddenParticlesCensusTests).
                     // One drawn as an animated prop (Elsewhere) is built there too, and world/FieldTriggers.UseProps hides
                     // the ones loaded hidden.
-                    if (covered) shown = false;
+                    // an opaque map cube with the world box of an earlier one at its position: the client draws both and
+                    // they z-fight; ours draws the first only, its collision stays (Ms2.Ui.DoubledCubes). A blended one, a
+                    // fluid or a model with an alpha blended mesh, neither hides nor is hidden
+                    if (shown && e.HasMixin("MS2CubeProp"))
+                    {
+                        bool blended = fluid;
+                        foreach (var (mesh, _) in me.Meshes) blended |= mesh.AlphaBlendOn;
+                        var box = xf * me.Bounds;
+                        var (lo, hi) = (box.Position, box.End);
+                        if (doubledCubes.Covers(e, new Vec3(lo.X, lo.Y, lo.Z), new Vec3(hi.X, hi.Y, hi.Z), blended))
+                        {
+                            DoubledCubesLeftOut++;
+                            shown = false;
+                        }
+                    }
                     bool built = shown || IsTriggerDrawn(e);
                     if (me.Particles != null && shown && !asEffect)
                     {

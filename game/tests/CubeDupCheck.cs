@@ -99,7 +99,7 @@ public partial class CubeDupCheck : Node3D
 
         AddChild(new DirectionalLight3D { RotationDegrees = new Vector3(-55, 35, 0), ShadowEnabled = false });
         AddChild(new WorldEnvironment { Environment = new Godot.Environment { AmbientLightSource = Godot.Environment.AmbientSource.Color, AmbientLightColor = new Color(0.6f, 0.6f, 0.6f) } });
-        AddChild(camera = new Camera3D { Current = true, Far = 20000f, Near = 10f, Fov = 40f });
+        AddChild(camera = new Camera3D { Current = true, Far = 20000f, Near = 10f, Fov = 40f, Compositor = Ms2Bloom.GammaOut() });   // the game's gamma conversion for views without bloom
         Place(0);
     }
 
