@@ -72,7 +72,12 @@ public sealed class AdditionalBuff
     /// <summary>When true, BuffEffect shows the countdown immediately on frame 0 without the 500 ms appear delay.</summary>
     public bool ImmediateTimer;
 
-    /// <summary>GetRemainTicks @0x14096d2e0: 0 without an end tick or past it, else the ticks left.</summary>
+    /// <summary>
+    /// GetRemainTicks @0x14096d2e0 (additionalcli_1.cpp:523): 0 without an end tick or past it, else the ticks left. The
+    /// original tests <c>m_nEndTick &lt; GetServerTick()</c> on the raw unsigned ticks, so a buff whose end tick wrapped past
+    /// 2^32 (cast within its duration of the server tick's wrap, every 49.7 days of server uptime) reads 0 left from its start.
+    /// Ours compares the signed elapsed time instead, a deliberate deviation from the original (a bug there).
+    /// </summary>
     public uint RemainTicks
     {
         get
@@ -80,7 +85,7 @@ public sealed class AdditionalBuff
             if (RemainOverride != null) return RemainOverride();
             if (EndTick == 0) return 0;
             uint now = list.ServerTick();
-            return EndTick < now ? 0 : EndTick - now;
+            return unchecked((int)(EndTick - now)) <= 0 ? 0 : EndTick - now;
         }
     }
 
