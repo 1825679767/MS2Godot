@@ -301,7 +301,7 @@ public partial class MovieDialog : Node2D
             if (n is IUiStageHost h && h.UiStage != null) { stage = h.UiStage; break; }
         if (stage != null) stage.Add(Host, view.StageMouse, DrawOrder, view.IsVisibleInTree, ToLayerFront);
         else if (!OwnMovie) OffStageTextFocus.Add(Host.Player, view.IsVisibleInTree);   // a layer outside the scene's stage (the message box)
-        if (Host?.Controller is { } c) Live.Add(c);        // CUIService's registry: in while the tree holds it
+        if (Host?.Controller is { } c) { Live.Add(c); c.Unloaded += ControllerUnloaded; }   // CUIService's registry: in while the tree holds it
         view.Visible = MovieLayerHost.Layers.IsVisible(depthLayer);
         MovieLayerHost.Layers.Changed += LayerChanged;
         view.Hidden += ViewHidden;
@@ -329,13 +329,29 @@ public partial class MovieDialog : Node2D
         stage?.Remove(Host);
         stage = null;
         OffStageTextFocus.Remove(Host.Player);
-        if (Host?.Controller is { } c) Live.Remove(c);
+        if (Host?.Controller is { } c) { Live.Remove(c); c.Unloaded -= ControllerUnloaded; }
         Host?.DestroyOwnedTooltips();
         MovieLayerHost.Layers.Changed -= LayerChanged;
         view.Hidden -= ViewHidden;
     }
 
     bool left = true, released;
+
+    /// <summary>
+    /// The dialog's close finished and its controller unloaded (<see cref="UiController.Unloaded"/>): the movie goes.
+    /// UIDialog::vfunc_67 (uidialog.cpp:607) unloads the movie at once with the tween off or Instant window animation
+    /// (FUN_1422dc080), else at the close tween's end (OnEndClose, uidialog.cpp:893); both are UISwfEntity::Unload, so a
+    /// closed dialog is never drawn or hit again and the Escape walk finds it gone. A host that drops its movie on Unloaded
+    /// itself is unchanged (its handler, or this one, runs first; the other finds the dialog released). A host with no
+    /// handler of its own (the enchant choice window, GitHub issue #209) left the closed movie on screen, its X and Escape
+    /// seemingly dead and Escape opening the game menu.
+    /// </summary>
+    void ControllerUnloaded()
+    {
+        if (released) return;
+        Host.Unload();
+        QueueFree();
+    }
 
     /// <summary>True once <see cref="QueueFree"/> took the dialog: it is out of every registry and no longer drawn, hit or
     /// advanced, while its nodes are freed over the next frames.</summary>
