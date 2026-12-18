@@ -18,7 +18,7 @@ namespace Ms2.UiGen;
 public static class UiGenerator
 {
     /// <summary>Raise when the translator's output changes, so the cached assemblies are built again.</summary>
-    public const int Version = 5;
+    public const int Version = 6;
     /// <summary>The file name of the built assembly.</summary>
     public const string DllName = "Ms2.UiCode.dll";
 
@@ -124,7 +124,7 @@ public static class UiGenerator
         foreach (var (hash, abc) in blocks)
         {
             progress("Translating the UI code", 0.3 + 0.2 * done++ / Math.Max(1, blocks.Count));
-            var t = new Translator(abc, v4: version >= 4, v5: version >= 5);
+            var t = new Translator(abc, v4: version >= 4, v5: version >= 5, v6: version >= 6);
             var ids = new int[abc.Methods.Length];
             for (int i = 0; i < ids.Length; i++)
             {
