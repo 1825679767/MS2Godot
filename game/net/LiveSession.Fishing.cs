@@ -397,9 +397,20 @@ public partial class LiveSession
         if (boundH != 0) fishingVisuals.SetBoundEffect(remote, boundH);
     }
 
+    /// <summary>PC::GetMasteryGrade(1) of a fishing guide's owner (CFishingGuideObject::vfunc_124, cubecraft_1.cpp:972): the own grade, or
+    /// the grade of the field user's mastery block (0 when the user is not in the field).</summary>
+    int FishingGradeOfOwner(long ownerUid)
+    {
+        if (ownerUid == CharacterId) return MasteryGradeOf(Ms2.Ui.FishingFloatModel.MasteryType);
+        var block = OtherUserInField(ownerUid)?.Mastery;
+        int type = Ms2.Ui.FishingFloatModel.MasteryType;
+        return block != null && (uint)type < (uint)block.Length ? MasteryRecipesNow.Grade(type, (uint)block[type]) : 0;
+    }
+
     /// <summary>Update (:928) once per frame, plus zero-allocation sync of fishing guides, lines, tile preview cursor and auto-fishing bait.</summary>
     void TickFishing()
     {
+        fishingVisuals.FishingGradeOf ??= FishingGradeOfOwner;
         if (Fishing.Guides.Count > 0 || fishingVisuals.ActiveVisualCount > 0 || fishingVisuals.CursorActive)
         {
             fishingVisuals.Sync(triggerField, Fishing, CharacterId, player, remote, fieldBuilder,

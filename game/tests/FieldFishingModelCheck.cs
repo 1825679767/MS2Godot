@@ -216,9 +216,13 @@ public partial class FieldFishingModelCheck : Node3D
         fishingState.Apply(new FishingMessage.Cubes(false, new[] { new FishingMessage.Cube(fishCell, 20000001, 10, 10, 3) }));
         fishingState.ApplyGuide(new GuideObjectMessage.Create(GuideObjectMessage.TypeFishing, 1, 99,
             new System.Numerics.Vector3(310f, 10f, 155f), System.Numerics.Vector3.Zero, 0, null), 99, out _);
-        var visuals = new LiveFishingVisuals();
+        var visuals = new LiveFishingVisuals { FishingGradeOf = uid => uid == 99 ? 5 : 0 };
+        // a second guide whose owner's grade names no model (cubecraft_1.cpp:975-990): it gets no body
+        fishingState.ApplyGuide(new GuideObjectMessage.Create(GuideObjectMessage.TypeFishing, 2, 98,
+            new System.Numerics.Vector3(310f, 10f, 155f), System.Numerics.Vector3.Zero, 0, null), 99, out _);
         visuals.Sync(this, fishingState, 99, own, null, builder, 1000, out _, out _, out _);
         await Frames(2);
+        CheckFloatModel(fails);
         var cursorRoot = GetNodeOrNull<Node3D>("FishingCursorGuide");
         var enabledNode = cursorRoot?.GetNodeOrNull<EffectInstance>("FishingCursorEnabled");
         if (cursorRoot == null || !cursorRoot.Visible || enabledNode == null || !enabledNode.Visible)
@@ -239,6 +243,26 @@ public partial class FieldFishingModelCheck : Node3D
         visuals.Clear();
 
         GD.Print($"field fishing model: rods={checkedRods}, endPoints={endPointsFound}, forwardOk={forwardOk}, chairs={chairsOk}/{checkedRods}, chairFx={chairEffectsSpawned}/{chairEffectsWithRow}, cursor=ok, wornRh={wornRh}->{afterRh}");
+    }
+
+    /// <summary>The float of a guide is the owner's grade's kfm model (grade 5: Eff_fishing_float_B01) with its "End_Point01" dummy,
+    /// playing float_Idle_A, and no placeholder mesh stands in for it; a grade with no model leaves the guide bodiless.</summary>
+    void CheckFloatModel(List<string> fails)
+    {
+        var withModel = GetNodeOrNull<Node3D>("FishingGuide_1");
+        if (withModel == null) { fails.Add("float: no guide node"); return; }
+        var anim = withModel.GetNodeOrNull<AnimationPlayer>("Mount/Model/AnimationPlayer");
+        var skeleton = withModel.GetNodeOrNull<Skeleton3D>("Mount/Model/" + ModelBuilder.SkeletonName);
+        if (anim == null || skeleton == null) fails.Add("float: the guide has no kfm model (animation player or skeleton)");
+        else
+        {
+            if (ModelBuilder.FindBone(skeleton, "End_Point01") < 0) fails.Add("float: the model has no End_Point01");
+            if (anim.CurrentAnimation != "float_idle_a") fails.Add($"float: playing '{anim.CurrentAnimation}', not float_idle_a");
+        }
+        foreach (var n in withModel.FindChildren("*", "MeshInstance3D", true, false))
+            if (n is MeshInstance3D { Mesh: SphereMesh }) fails.Add("float: a sphere stands in for the model");
+        var bodiless = GetNodeOrNull<Node3D>("FishingGuide_2");
+        if (bodiless == null || bodiless.GetChildCount() != 0) fails.Add("float: a grade with no model still got a body");
     }
 
     async System.Threading.Tasks.Task Frames(int n)
