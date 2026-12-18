@@ -30,10 +30,21 @@ public class DoubledCubesTests
 
     static (Vec3 Min, Vec3 Max) At((Vec3 Min, Vec3 Max) b, FieldEntity e) => (b.Min + e.Position, b.Max + e.Position);
 
-    static bool Covers(DoubledCubes d, FieldEntity e, (Vec3 Min, Vec3 Max) box, bool blended = false)
+    // a bevelled ground block (44 triangles, 0.98 of its box's surface) and a part slope (ca/tr/ic_deform_*: 32 triangles,
+    // 0.72 of it), areas in units squared
+    static readonly CubeShape FullBlock = new(44, 5.88 * 22500, true);
+    static readonly CubeShape Slope = new(32, 4.35 * 22500, false);
+
+    static bool Covers(DoubledCubes d, FieldEntity e, (Vec3 Min, Vec3 Max) box, bool blended = false, CubeShape? shape = null)
     {
         var w = At(box, e);
-        return d.Covers(e, w.Min, w.Max, blended);
+        return d.Covers(e, w.Min, w.Max, blended, shape ?? FullBlock);
+    }
+
+    static FieldEntity Turned(FieldEntity e, double z)
+    {
+        e.Raw.Props["Rotation"] = $"0, 0, {z}";
+        return e;
     }
 
     // Summer Leaf Hill's cell under the player (63000056_CS, cell 7, 4, 10): he_ground_grass_E05 first, el_ground_grass_A04
@@ -87,6 +98,42 @@ public class DoubledCubesTests
         const string wet = "150, 0, 0";
         Assert.That(Covers(d, Cube("water", wet), Block, blended: true), Is.False);
         Assert.That(Covers(d, Cube("block", wet), Block), Is.False, "a block under water takes no box from it: drawn");
+    }
+
+    // 02000311_bf at 600, -450, 4050: ic_deform_ice_A01 at Z 90 and ic_deform_snow_D01 at Z 270, one box, the slopes facing
+    // apart; each half of the cell is solid, so both draw. The same slope turned the same way draws nothing more
+    [Test]
+    public void TwoSlopesTurnedApartBothDraw()
+    {
+        const string at = "600, -450, 4050";
+        var d = new DoubledCubes();
+        Assert.That(Covers(d, Turned(Cube("ic_deform_ice_A01_", at), 90), Block, shape: Slope), Is.False);
+        Assert.That(Covers(d, Turned(Cube("ic_deform_snow_D01_", at), 270), Block, shape: Slope), Is.False, "turned 180 degrees: drawn");
+        Assert.That(Covers(d, Turned(Cube("ic_deform_snow_D01_", at), 90), Block, shape: Slope), Is.True, "turned as the first: not drawn");
+        Assert.That(Covers(d, Turned(Cube("tr_deform_brick_A01_", at), 90), Block, shape: new CubeShape(64, 5.34 * 22500, false)), Is.False,
+            "another shape with the box: drawn");
+    }
+
+    // 02200001_dg and 52100305_qd at 2700, 1500, 2100: ca_deform_brick_A01 first, the full ca_ground_rock_C05 second; the
+    // slope leaves the block's top wedge without a picture, so the block draws
+    [Test]
+    public void AFullBlockUnderASlopeFirstDraws()
+    {
+        const string at = "2700, 1500, 2100";
+        var d = new DoubledCubes();
+        Assert.That(Covers(d, Cube("ca_deform_brick_A01_", at), Block, shape: Slope), Is.False);
+        Assert.That(Covers(d, Cube("ca_ground_rock_C05_", at), Block, shape: FullBlock), Is.False, "the block: drawn");
+        Assert.That(Covers(d, Cube("ca_ground_rock_C05_", at), Block, shape: FullBlock), Is.True, "a second block: not drawn");
+    }
+
+    // a full block first holds whatever shares its box: the slope after it, turned any way, draws nothing more
+    [Test]
+    public void ASlopeInsideAFullBlockFirstIsNotDrawn()
+    {
+        const string at = "1050, 750, 1650";
+        var d = new DoubledCubes();
+        Assert.That(Covers(d, Cube("tr_floor_brick_C01_", at), Block, shape: FullBlock), Is.False);
+        Assert.That(Covers(d, Turned(Cube("tr_deform_brick_C01_", at), 270), Block, shape: Slope), Is.True, "the slope: not drawn");
     }
 
     // a cube something hides, moves or breaks after the load keeps its draw and takes no position
@@ -174,22 +221,27 @@ public class DoubledCubesTests
 
     /// <summary>
     /// Every xblock in the entity order the field builds them, each map cube with its NIF's world box: a cube left out has
-    /// the world box of a plain opaque cube drawn at its position, and no two plain opaque cubes drawn at one position share a
-    /// box. Pinned: the maps with a shared position, the shared positions, the cubes left out, the later plain opaque cubes
-    /// kept for another box and the plain blended cubes kept beside another plain cube. The cubes there that are not plain are the same 125 on both: 107
+    /// the world box of a plain opaque cube drawn at its position that hides it (DoubledCubes.Hides), and no plain opaque cube
+    /// is drawn at one position with a box and shape an earlier drawn one hides. Pinned: the maps with a shared position, the
+    /// shared positions, the cubes left out, the later plain opaque cubes kept for another box, those kept with the box of an
+    /// earlier one for another shape or turn (part slopes over a block, slopes turned apart) and the plain blended cubes kept
+    /// beside another plain cube, and the maps of those kept for shape or turn (02000311_bf: 8 ice and snow slopes turned
+    /// 180 degrees apart; the others a part slope first over a full block). The cubes there that are not plain are the same 125 on both: 107
     /// loaded hidden, 10 vibrate objects, 8 object weapons.
     /// </summary>
     [GameData]
-    [DataCase("MS2_DATA", 80, 547, 441, 35, 47)]
-    [DataCase("MS2_GMS2_DATA", 72, 474, 369, 35, 44)]
-    public void EveryMapDrawsOneCubeOfEachSharedBox(string variable, int maps, int positions, int leftOut, int otherShape, int withBlend)
+    [DataCase("MS2_DATA", 80, 547, 429, 35, 12, 47, "02000311_bf 8, 02200001_dg 1, 52100305_qd 1, 84000004_wd 1, 99999932 1")]
+    [DataCase("MS2_GMS2_DATA", 72, 474, 359, 35, 10, 44, "02000311_bf 8, 84000004_wd 1, 99999932 1")]
+    public void EveryMapDrawsOneCubeOfEachSharedBox(string variable, int maps, int positions, int leftOut, int otherBox, int otherShape, int withBlend, string otherShapeMaps)
     {
         using var packs = new PackSet(RcGap.Data(variable));
         var flats = new FlatLibrary(packs);
         var assets = AssetIndex.For(packs);
         var spec = Spec();
-        var boxes = new Dictionary<string, (Vec3 Min, Vec3 Max, bool Blend)?>(StringComparer.OrdinalIgnoreCase);
-        int hitMaps = 0, shared = 0, covered = 0, noModel = 0, kept = 0, keptBlend = 0;
+        var boxes = new Dictionary<string, (Vec3 Min, Vec3 Max, bool Blend, CubeShape Shape)?>(StringComparer.OrdinalIgnoreCase);
+        int hitMaps = 0, shared = 0, covered = 0, noModel = 0, kept = 0, keptBlend = 0, keptShape = 0;
+        var shapeRows = new List<string>();
+        var shapeMaps = new SortedDictionary<string, int>(StringComparer.Ordinal);
         var reasons = new SortedDictionary<string, int>(StringComparer.Ordinal);
         foreach (var x in packs.List(XBlock.Archive))
         {
@@ -197,7 +249,7 @@ public class DoubledCubesTests
             FieldMap map;
             try { map = FieldMap.Load(packs, flats, Path.GetFileNameWithoutExtension(x)); } catch (Exception) { continue; }
             var d = new DoubledCubes();
-            var drawn = new Dictionary<Vec3, List<(FieldEntity E, Vec3 Min, Vec3 Max, bool Blend)>>();
+            var drawn = new Dictionary<Vec3, List<(FieldEntity E, Vec3 Min, Vec3 Max, bool Blend, CubeShape Shape)>>();
             var all = new Dictionary<Vec3, int>();
             foreach (var e in map.Entities)
             {
@@ -212,7 +264,12 @@ public class DoubledCubesTests
                     try
                     {
                         var (archive, entry) = assets.Resolve(llid);
-                        if (entry != null && packs.Exists(archive, entry)) mb = ModelBox(ModelData.Load(NifFile.Load(spec, packs.Read(archive, entry))));
+                        if (entry != null && packs.Exists(archive, entry))
+                        {
+                            var md = ModelData.Load(NifFile.Load(spec, packs.Read(archive, entry)));
+                            var (bMin, bMax, bBlend) = ModelBox(md);
+                            mb = (bMin, bMax, bBlend, CubeShape.Of(md));
+                        }
                     }
                     catch (Exception) { mb = null; }
                     boxes[llid] = mb;
@@ -221,14 +278,15 @@ public class DoubledCubesTests
                 var (lo, hi) = WorldBox(e.Transform, b.Min, b.Max);
                 bool blend = b.Blend || (e.HasMixin("Mesh") && e.Get("CubeType") == "Fluid");
                 if (!drawn.TryGetValue(e.Position, out var l)) drawn[e.Position] = l = new();
-                if (d.Covers(e, lo, hi, blend))
+                if (d.Covers(e, lo, hi, blend, b.Shape))
                 {
                     covered++;
-                    Assert.That(l.Any(o => !o.Blend && DoubledCubes.Plain(o.E) && DoubledCubes.SameBox(lo, hi, o.Min, o.Max)), Is.True,
-                        $"{x} {e.Position} {e.ModelName}: left out under a drawn cube with its box");
+                    Assert.That(l.Any(o => !o.Blend && DoubledCubes.Plain(o.E) && DoubledCubes.SameBox(lo, hi, o.Min, o.Max)
+                        && DoubledCubes.Hides(o.Shape, o.E.Transform, b.Shape, e.Transform)), Is.True,
+                        $"{x} {e.Position} {e.ModelName}: left out under a drawn cube with its box and shape");
                     continue;
                 }
-                l.Add((e, lo, hi, blend));
+                l.Add((e, lo, hi, blend, b.Shape));
             }
             int here = 0;
             foreach (var (p, n) in all)
@@ -237,11 +295,21 @@ public class DoubledCubesTests
                 here++;
                 if (!drawn.TryGetValue(p, out var l)) continue;
                 var opaque = l.Where(o => !o.Blend && DoubledCubes.Plain(o.E)).ToList();
-                for (int i = 0; i < opaque.Count; i++)
-                    for (int j = i + 1; j < opaque.Count; j++)
-                        Assert.That(DoubledCubes.SameBox(opaque[i].Min, opaque[i].Max, opaque[j].Min, opaque[j].Max), Is.False,
-                            $"{x} {p}: {opaque[i].E.ModelName} and {opaque[j].E.ModelName} share a box, both drawn");
-                kept += Math.Max(0, opaque.Count - 1);
+                for (int j = 1; j < opaque.Count; j++)
+                {
+                    bool sameBox = false;
+                    for (int i = 0; i < j; i++)
+                    {
+                        if (!DoubledCubes.SameBox(opaque[i].Min, opaque[i].Max, opaque[j].Min, opaque[j].Max)) continue;
+                        if (!sameBox) shapeRows.Add($"{Path.GetFileNameWithoutExtension(x)} {p.X},{p.Y},{p.Z}: {opaque[i].E.ModelName}"
+                            + $" Z {opaque[i].E.RotationDeg.Z} ({opaque[i].Shape.Triangles}) then {opaque[j].E.ModelName} Z {opaque[j].E.RotationDeg.Z} ({opaque[j].Shape.Triangles})");
+                        sameBox = true;
+                        Assert.That(DoubledCubes.Hides(opaque[i].Shape, opaque[i].E.Transform, opaque[j].Shape, opaque[j].E.Transform), Is.False,
+                            $"{x} {p}: {opaque[j].E.ModelName} drawn under {opaque[i].E.ModelName}, which hides it");
+                    }
+                    if (sameBox) { keptShape++; shapeMaps[Path.GetFileNameWithoutExtension(x)] = shapeMaps.GetValueOrDefault(Path.GetFileNameWithoutExtension(x)) + 1; }
+                    else kept++;
+                }
                 if (l.Count(o => DoubledCubes.Plain(o.E)) > 1) keptBlend += l.Count(o => o.Blend && DoubledCubes.Plain(o.E));
                 foreach (var o in l)
                     if (!DoubledCubes.Plain(o.E)) reasons[Reason(o.E)] = reasons.GetValueOrDefault(Reason(o.E)) + 1;
@@ -251,8 +319,10 @@ public class DoubledCubesTests
             shared += here;
         }
         TestContext.Out.WriteLine($"{variable}: {hitMaps} maps, {shared} shared positions, {covered} cubes left out, {kept} later opaque cubes"
-            + $" kept for another box, {keptBlend} blended cubes kept beside another, {noModel} map cubes anywhere with no model; not plain there (kept as they are): "
+            + $" kept for another box, {keptShape} kept with a box before them for another shape or turn, {keptBlend} blended cubes kept beside another, {noModel} map cubes anywhere with no model; not plain there (kept as they are): "
             + string.Join(", ", reasons.Select(kv => $"{kv.Key} {kv.Value}")));
-        Assert.That((hitMaps, shared, covered, kept, keptBlend), Is.EqualTo((maps, positions, leftOut, otherShape, withBlend)));
+        foreach (var r in shapeRows) TestContext.Out.WriteLine("  kept for shape or turn: " + r);
+        Assert.That((hitMaps, shared, covered, kept, keptShape, keptBlend), Is.EqualTo((maps, positions, leftOut, otherBox, otherShape, withBlend)));
+        Assert.That(string.Join(", ", shapeMaps.Select(kv => $"{kv.Key} {kv.Value}")), Is.EqualTo(otherShapeMaps));
     }
 }
