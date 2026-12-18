@@ -41,6 +41,8 @@ public sealed partial class FieldBuilder
     readonly ModelBuilder builder;
 
     public int Instances, MultiMeshes, Boxes, Meshes, Whiteboxes, Missing, OwnShells, SplitObjects;
+    /// <summary>The map cubes not drawn because an earlier map cube took their position (<see cref="Ms2.Ui.DoubledCubes"/>).</summary>
+    public int DoubledCubesLeftOut;
     /// <summary>The field's shimmer meshes (ModelMesh.Shimmer), each one draw on <see cref="Field.ShimmerLayer"/>.</summary>
     public int ShimmerDraws;
     /// <summary>Of those, the ones with a glow map, each also one draw on the glow layer (GitHub issue #191).</summary>
@@ -548,6 +550,8 @@ public sealed partial class FieldBuilder
     public readonly Dictionary<int, MapCube> MapCubes = new();
     readonly Dictionary<FieldEntity, MapCube> cubeOf = new();
     readonly HashSet<(int, int, int)> cubeCells = new();
+    // the positions of the plain map cubes drawn so far: a later one at a taken position is not drawn (GitHub issue #211)
+    readonly Ms2.Ui.DoubledCubes doubledCubes = new();
 
     // the entity's MapCube when it is the first cube prop of its cell (Movement.CubeGrid.From / CubeCellMap.AddMapCube's rule)
     MapCube IndexCube(FieldEntity e)
@@ -1407,6 +1411,8 @@ public sealed partial class FieldBuilder
     {
         World = null;
         Load?.Begin(map.Entities.Count);
+        doubledCubes.Clear();
+        DoubledCubesLeftOut = 0;
         float freezeAt = FreezeAt = ModelBuilder.FreezeTimeNow();
         var world = new Node3D { Name = "World", Transform = ZupToYup };
         building = world;
@@ -1506,6 +1512,10 @@ public sealed partial class FieldBuilder
                 }
 
                 var cube = IndexCube(e);
+                // a second map cube at the position of an earlier one: its top fights the first one's for each pixel, the
+                // client's picture is the first one's (Ms2.Ui.DoubledCubes); its collision stays
+                bool covered = doubledCubes.Covers(e);
+                if (covered) DoubledCubesLeftOut++;
                 if (SearchIndexOf(e) is var searchIdx and > 0) SearchIndexEntities[searchIdx] = e;
 
                 // the npc ground (NpcGroundSpace) takes the server's collider for the entity: a fluid mesh none, a
@@ -1566,6 +1576,7 @@ public sealed partial class FieldBuilder
                     // Ms2.Ui.Tests/TriggerHiddenParticlesCensusTests).
                     // One drawn as an animated prop (Elsewhere) is built there too, and world/FieldTriggers.UseProps hides
                     // the ones loaded hidden.
+                    if (covered) shown = false;
                     bool built = shown || IsTriggerDrawn(e);
                     if (me.Particles != null && shown && !asEffect)
                     {

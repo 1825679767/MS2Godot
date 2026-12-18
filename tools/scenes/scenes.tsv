@@ -53,3 +53,4 @@ rt_shadow	-		--options-file @OPTS@ --dir @TMP@ --label off --rt off --shadow-lev
 field_steady	-		--options-file @OPTS@ --field 02020120_bf --no-npcs --object-growth 0 ;; --options-file @OPTS@ --object-growth 6 --slack 150 ;; --options-file @OPTS@ --field 02000551_bf --mobs 23000101,21000101x3 --object-growth 20 --slack 150 ;; --options-file @OPTS@ --field 02200001_dg --mobs 23000400x3 --cast-every 60 --object-growth 20 --slack 150	
 own_dash_cancel	-		--options-file @OPTS@ --no-npcs
 plot_cubes	-		--dir @TMP@ --frames 8	
+cube_dup	-		--dir @TMP@ --frames 40	
