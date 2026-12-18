@@ -124,6 +124,9 @@ public partial class HudTests
         c.OnGift("sender", ugc, 1, 1, $"item/ms2/01/{ugc}/9001.m2u", "Design Icon");
         Assert.That(h.Get((AsObject)c.LastArgs[0], "iconPath"), Is.EqualTo($"./Custom/Download/Icon/ms201_{ugc}_9001.png"),
             "CItem::GetIconPath (item.cpp:2323): the look's local path, GetDownloadFilePath(0xc9) of the item url (ugcimagepath.cpp:333)");
+        c.OnGift("sender", ugc, 1, 1, $"blueprint/ms2/01/{ugc}/9002.png", "Blueprint Design");
+        Assert.That(h.Get((AsObject)c.LastArgs[0], "iconPath"), Is.EqualTo($"./Custom/Download/Blueprint/ms201_{ugc}_9002_icon.png"),
+            "a blueprint url: GetLookLocalPath gives GetDownloadFilePath(0xd1) (ugcdef.cpp:1508), the url's _icon.png key (FUN_141027a20, ugcimagepath.cpp:223) in the blueprint folder (:362)");
         c.OnGift("sender", ugc, 1, 1, "item/ugc/abc.png", "My Design");
         slot = (AsObject)c.LastArgs[0];
         Assert.That(h.Get(slot, "iconPath"), Is.EqualTo(""),
