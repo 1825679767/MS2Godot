@@ -186,7 +186,9 @@ public sealed partial class SwooshEffect : MeshInstance3D
     // holds the same (k / (n - 1), 0 or 1) (UpdateTrail, :571-617), so each map reads UV. Its colour is NiStandardMaterial's:
     // the base map, times twice the detail map's colour (the default material takes the detail colour alone,
     // NiStandardMaterial::HandleDetailMap, NiStandardMaterial.cpp:4765-4774), then the glow map's colour added whole
-    // (HandleGlowMap, :4816-4824).
+    // (HandleGlowMap, :4816-4824). A ribbon's mesh also sets emissive_tint (the emissive over black vertex colours, as the
+    // base map's colour the strip is lit with) and detail_alpha (MS2StandardMaterial::HandleDetailMap @0x14274f8a0 keeps the
+    // detail map's alpha and multiplies it into the opacity, ms2standardmaterial.cpp:681-692); a swoosh leaves both at the default.
     static string CodeFor(bool additive, bool multiMap = false) =>
         "shader_type spatial;\nrender_mode unshaded, cull_disabled, depth_draw_never, fog_disabled, " + (additive ? "blend_add" : "blend_mix") + @";
 global uniform int ms2_cb_mode;
@@ -235,9 +237,17 @@ uniform int glow_clamp = 0;
 uniform int base_filter = 1;
 uniform int detail_filter = 1;
 uniform int glow_filter = 1;
+uniform vec3 emissive_tint = vec3(1.0);
+uniform bool detail_alpha = false;
 " + EffectInstance.MapDecl + "\n";
     const string MultiColour = @"    vec4 c = has_tex ? map_tex(tex, map_uv(UV, base_r0, base_r1), base_clamp, base_filter) : vec4(1.0);
-    if (has_detail) c.rgb *= map_tex(detail_tex, map_uv(UV, detail_r0, detail_r1), detail_clamp, detail_filter).rgb * 2.0;
+    c.rgb *= emissive_tint;
+    if (has_detail)
+    {
+        vec4 dt = map_tex(detail_tex, map_uv(UV, detail_r0, detail_r1), detail_clamp, detail_filter);
+        c.rgb *= dt.rgb * 2.0;
+        if (detail_alpha) c.a *= dt.a;
+    }
     vec3 col = c.rgb;
     if (has_glow) col += map_tex(glow_tex, map_uv(UV, glow_r0, glow_r1), glow_clamp, glow_filter).rgb;
 ";
@@ -253,7 +263,7 @@ uniform int glow_filter = 1;
     /// </summary>
     internal sealed class MultiMap
     {
-        static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ModelMesh, Dictionary<(bool, int), MultiMap>> shared = new();
+        static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ModelMesh, Dictionary<(bool, int, bool), MultiMap>> shared = new();
         public readonly ModelMesh Mesh;
         public readonly ModelBuilder Builder;
         /// <summary>No controller moves a map: the form is shared.</summary>
@@ -261,7 +271,9 @@ uniform int glow_filter = 1;
         static readonly string[] Slots = { "base", "detail", "glow" };
         static readonly StringName[] R0 = { "base_r0", "detail_r0", "glow_r0" }, R1 = { "base_r1", "detail_r1", "glow_r1" };
         static readonly StringName[] Clamp = { "base_clamp", "detail_clamp", "glow_clamp" }, Filter = { "base_filter", "detail_filter", "glow_filter" };
-        static readonly StringName HasDetail = "has_detail", HasGlow = "has_glow", DetailTex = "detail_tex", GlowTex = "glow_tex";
+        static readonly StringName HasDetail = "has_detail", HasGlow = "has_glow", DetailTex = "detail_tex", GlowTex = "glow_tex", EmissiveTint = "emissive_tint", DetailAlpha = "detail_alpha";
+        /// <summary>The emissive tint the form was made with (1, 1, 1 for a swoosh), for the checks.</summary>
+        public Vector3 Tint { get; private set; } = Vector3.One;
         public readonly ShaderMaterial Mat;
         readonly UvAnim[] anims;
         readonly int[] animMap;                                   // each controller's map: 0 base, 1 detail, 2 glow
@@ -282,7 +294,7 @@ uniform int glow_filter = 1;
 
         /// <summary>The form for walked mesh <paramref name="m"/>, null when it has no detail or glow map and no texture
         /// transform controller on a map the strip draws.</summary>
-        public static MultiMap Of(ModelMesh m, ModelBuilder mb, Texture2D baseTex, int alphaMode, float alpha, bool danger, EffectOpacityGroup group)
+        public static MultiMap Of(ModelMesh m, ModelBuilder mb, Texture2D baseTex, int alphaMode, float alpha, bool danger, EffectOpacityGroup group, bool ribbon = false)
         {
             var list = new List<UvAnim>();
             var mapOf = new List<int>();
@@ -296,11 +308,11 @@ uniform int glow_filter = 1;
             m.Textures.TryGetValue("detail", out var d);
             m.Textures.TryGetValue("glow", out var g);
             if (d == null && g == null && list.Count == 0) return null;
-            Dictionary<(bool, int), MultiMap> set = null;
+            Dictionary<(bool, int, bool), MultiMap> set = null;
             if (list.Count == 0)
             {
                 set = shared.GetValue(m, static _ => new());
-                if (set.TryGetValue((danger, (int)group), out var have)) return have;
+                if (set.TryGetValue((danger, (int)group, ribbon), out var have)) return have;
             }
             Texture2D detail = d != null ? mb.Texture(d) : null, glow = g != null ? mb.Texture(g) : null;
             bool isMix = alphaMode == EffectStripParam.AlphaStandard || alphaMode == -1;
@@ -314,7 +326,12 @@ uniform int glow_filter = 1;
             if (detail != null) { sm.SetShaderParameter(HasDetail, true); sm.SetShaderParameter(DetailTex, detail); }
             if (glow != null) { sm.SetShaderParameter(HasGlow, true); sm.SetShaderParameter(GlowTex, glow); }
             var mm = new MultiMap(m, mb, sm, list.ToArray(), mapOf.ToArray());
-            if (set != null) set[(danger, (int)group)] = mm;
+            if (ribbon)
+            {
+                sm.SetShaderParameter(DetailAlpha, true);
+                if (m.Emissive is { } e) sm.SetShaderParameter(EmissiveTint, mm.Tint = new Vector3(e[0], e[1], e[2]));
+            }
+            if (set != null) set[(danger, (int)group, ribbon)] = mm;
             foreach (var ua in list)
                 if (ua.Frequency > 0) mm.Period = System.Math.Max(mm.Period, (ua.Stop - ua.Start) / ua.Frequency);
             for (int k = 0; k < 3; k++)

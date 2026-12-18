@@ -453,8 +453,8 @@ public sealed partial class RemoteLayer
 
     /// <summary>A kept effect on an actor (FUN_1411a49c0, SetActor): its id, 0 when it did not spawn. <paramref name="noCull"/>
     /// is the target's m_b30 (<see cref="RegionSkills.SpawnOn"/>).</summary>
-    public int SpawnKeptEffect(string effect, Node3D actor, int casterKind, bool noCull = false, bool ownerHidden = false, bool danger = false, Ms2.Formats.Options.EffectOpacityGroup opacityGroup = Ms2.Formats.Options.EffectOpacityGroup.Full) =>
-        RegionFx?.SpawnOn(effect, actor, casterKind, noCull, ownerHidden: ownerHidden, danger: danger, opacityGroup: opacityGroup) ?? 0;
+    public int SpawnKeptEffect(string effect, Node3D actor, int casterKind, bool noCull = false, bool ownerHidden = false, bool danger = false, Ms2.Formats.Options.EffectOpacityGroup opacityGroup = Ms2.Formats.Options.EffectOpacityGroup.Full, RibbonPoints ribbon = null) =>
+        RegionFx?.SpawnOn(effect, actor, casterKind, noCull, ownerHidden: ownerHidden, danger: danger, opacityGroup: opacityGroup, ribbon: ribbon) ?? 0;
     /// <summary>FUN_1411a49c0 with no actor at a client space point (the identity rotation, scale 1), kept: its id, 0 when it
     /// did not spawn (the couple effect system's SpawnEffect).</summary>
     public int SpawnKeptEffectAt(string effect, System.Numerics.Vector3 at) =>
@@ -474,6 +474,8 @@ public sealed partial class RemoteLayer
     public object KeptEffectScope => RegionFx;
     /// <summary>Whether a kept effect of the field's effect layer is still in (for the live checks).</summary>
     public bool IsKeptEffect(int id) => RegionFx?.IsKept(id) == true;
+    /// <summary>Whether a kept effect still has a part that draws (<see cref="RegionSkills.IsKeptLive"/>).</summary>
+    public bool IsKeptEffectLive(int id) => RegionFx?.IsKeptLive(id) == true;
 
     /// <summary>
     /// CSceneStateGame::FUN_14171c1d0 (scenestategame.cpp:5511) for a mode 0: its skill level's attack, the objects now, then

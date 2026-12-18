@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.Linq;
 using Godot;
 using Ms2.Formats.Model;
+using Ms2.Formats.Options;
 using Ms2.Formats.Pack;
+using Ms2.Formats.World;
 using Ms2.Net.Packets;
 using Ms2.Net.Replay;
 using Ms2.Ui;
@@ -216,9 +218,14 @@ public partial class FieldFishingModelCheck : Node3D
         fishingState.Apply(new FishingMessage.Cubes(false, new[] { new FishingMessage.Cube(fishCell, 20000001, 10, 10, 3) }));
         fishingState.ApplyGuide(new GuideObjectMessage.Create(GuideObjectMessage.TypeFishing, 1, 99,
             new System.Numerics.Vector3(310f, 10f, 155f), System.Numerics.Vector3.Zero, 0, null), 99, out _);
-        var visuals = new LiveFishingVisuals();
+        var visuals = new LiveFishingVisuals { FishingGradeOf = uid => uid == 99 ? 5 : 0, CommonResource = Ms2.Ui.GameTables.Shared(packs, "en").CommonResource };
+        // a second guide whose owner's grade names no model (cubecraft_1.cpp:975-990): it gets no body
+        fishingState.ApplyGuide(new GuideObjectMessage.Create(GuideObjectMessage.TypeFishing, 2, 98,
+            new System.Numerics.Vector3(310f, 10f, 155f), System.Numerics.Vector3.Zero, 0, null), 99, out _);
         visuals.Sync(this, fishingState, 99, own, null, builder, 1000, out _, out _, out _);
         await Frames(2);
+        CheckFloatModel(fails);
+        await CheckLine(fails, packs, fx, own, visuals);
         var cursorRoot = GetNodeOrNull<Node3D>("FishingCursorGuide");
         var enabledNode = cursorRoot?.GetNodeOrNull<EffectInstance>("FishingCursorEnabled");
         if (cursorRoot == null || !cursorRoot.Visible || enabledNode == null || !enabledNode.Visible)
@@ -236,9 +243,210 @@ public partial class FieldFishingModelCheck : Node3D
         fishingState.ApplyGuide(new GuideObjectMessage.Remove(1, 99), 99, out _);
         visuals.Sync(this, fishingState, 99, own, null, builder, 1300, out _, out _, out _);
         if (visuals.CursorVisible) fails.Add("fishing cursor stayed visible after guide removal");
+        // a guide that already has its model keeps it: a later Sync (past the retry gap) must not load another copy
+        fishingState.ApplyGuide(new GuideObjectMessage.Create(GuideObjectMessage.TypeFishing, 3, 99,
+            new System.Numerics.Vector3(310f, 10f, 155f), System.Numerics.Vector3.Zero, 0, null), 99, out _);
+        for (long t = 2000; t <= 4000; t += 600)
+        {
+            visuals.Sync(this, fishingState, 99, own, null, builder, t, out _, out _, out _);
+            await Frames(1);
+        }
+        var kept = GetNodeOrNull<Node3D>("FishingGuide_3");
+        int models = kept?.FindChildren("*", "AnimationPlayer", true, false).Count ?? 0;
+        if (models != 1) fails.Add($"float: a guide holds {models} float models after repeated syncs, not 1");
         visuals.Clear();
+        await CheckLineSync(packs, builder, own, rods.All.OrderBy(r => r.Code).First().Code);
 
         GD.Print($"field fishing model: rods={checkedRods}, endPoints={endPointsFound}, forwardOk={forwardOk}, chairs={chairsOk}/{checkedRods}, chairFx={chairEffectsSpawned}/{chairEffectsWithRow}, cursor=ok, wornRh={wornRh}->{afterRh}");
+    }
+
+    /// <summary>The line through <see cref="LiveFishingVisuals.Sync"/> with a real effect layer: made with the guide and laid along its four
+    /// control points, empty while the owner is in 0x75, made again once the kept effect ended by itself, freed with the guide, and freed
+    /// by Clear; a guide whose owner is missing or whose grade names no model gets neither a float nor a line; and in steady state a live
+    /// line costs no managed allocation per frame (Sync plus the ribbon's own update).</summary>
+    async System.Threading.Tasks.Task CheckLineSync(PackSet packs, ModelBuilder builder, Player own, int rodId)
+    {
+        var tables = Ms2.Ui.GameTables.Shared(packs, "en");
+        string path = tables.CommonResource("FISHING_LINE_EFFECT");
+        var field = new FieldStub(packs);
+        AddChild(field);
+        var layerFx = new World.RegionSkills(packs, builder) { Name = "RegionSkills" };
+        field.AddChild(layerFx);
+        var layer = new RemoteLayer(field, builder, 1);
+        field.AddChild(layer);
+        var cam = new Camera3D { Current = true };
+        AddChild(cam);
+        var lv = new LiveFishingVisuals { FishingGradeOf = uid => uid == 99 ? 7 : 0, CommonResource = tables.CommonResource, LineEffect = path };
+        var state = new FishingState();
+        var at = new System.Numerics.Vector3(310f, 10f, 155f);
+        if (!own.EnterFishing(rodId)) { fails.Add($"line sync: the own player did not enter fishing with rod {rodId}"); return; }
+        own.SetFishingSub(FishingState.SubIdle);
+        state.ApplyGuide(new GuideObjectMessage.Create(GuideObjectMessage.TypeFishing, 10, 99, at, System.Numerics.Vector3.Zero, 0, null), 99, out _);
+        long now = 10000;
+        void Sync() { lv.Sync(this, state, 99, own, layer, builder, now, out _, out _, out _); }
+        Sync();
+        await Frames(2);
+        Sync();
+        int h1 = lv.LineHandleOf(10);
+        var pts = lv.LinePointsOf(10);
+        if (h1 == 0 || !layer.IsKeptEffectLive(h1)) fails.Add("line sync: a guide added through Sync made no live line effect");
+        if (pts == null || pts.Count != 4) fails.Add($"line sync: the line has {pts?.Count} control points, not 4");
+        RibbonEffect rb = FindRibbon(GetNodeOrNull<Node3D>("FishingGuide_10"));
+        if (rb == null) { fails.Add("line sync: the guide has no RibbonEffect"); }
+        else
+        {
+            // 0x75: the client's line is empty (FUN_1410a5690), the strip keeps its last lay
+            own.SetFishingSub(FishingState.SubStart);
+            now += 16; Sync();
+            if (pts.Count != 0) fails.Add($"line sync: the owner in 0x75 left {pts.Count} control points");
+            own.SetFishingSub(FishingState.SubIdle);
+            now += 16; Sync();
+            if (pts.Count != 4) fails.Add("line sync: the control points did not come back after 0x75");
+
+            // steady state: no managed allocation per frame for a live line (Sync and the ribbon's update)
+            for (int i = 0; i < 30; i++) { now += 16; Sync(); rb._Process(1.0 / 60.0); }
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 120; i++) { now += 16; Sync(); rb._Process(1.0 / 60.0); }
+            long delta = GC.GetAllocatedBytesForCurrentThread() - before;
+            GD.Print($"line sync: 120 frames of Sync + ribbon update allocate {delta} B (pairs {rb.Pairs})");
+            if (delta != 0) fails.Add($"line sync: a live line allocates {delta} B over 120 frames");
+
+            // the kept effect ended by itself: the handle stays in the table, the line is asked for again
+            rb.QueueFree();
+            await Frames(2);
+            if (layer.IsKeptEffectLive(h1)) fails.Add("line sync: an ended ribbon still counts as a live kept effect");
+            now += 600; Sync();
+            int h2 = lv.LineHandleOf(10);
+            if (h2 == 0 || h2 == h1 || !layer.IsKeptEffectLive(h2)) fails.Add("line sync: an ended line effect was not made again");
+            if (layer.IsKeptEffect(h1)) fails.Add("line sync: the ended effect's handle stayed in the table");
+            await Frames(2);
+            if (FindRibbon(GetNodeOrNull<Node3D>("FishingGuide_10")) == null) fails.Add("line sync: the made-again line has no ribbon");
+            h1 = h2;
+
+            // a line freed again and again (effect-layer clears) is still made again: only requests that made nothing count against the cap
+            for (int i = 0; i < LiveFishingVisuals.MaxTries + 3; i++)
+            {
+                var r = FindRibbon(GetNodeOrNull<Node3D>("FishingGuide_10"));
+                if (r == null) { fails.Add($"line sync: no ribbon to free on round {i}"); break; }
+                r.QueueFree();
+                await Frames(2);
+                now += LiveFishingVisuals.RetryMs + 100; Sync();
+                await Frames(2);
+                int hh = lv.LineHandleOf(10);
+                if (hh == 0 || !layer.IsKeptEffectLive(hh)) { fails.Add($"line sync: the line was not made again after {i + 1} frees"); break; }
+                h1 = hh;
+            }
+        }
+
+        // a guide whose owner is not in the field (no mastery either): no float model, no control points, no exception
+        state.ApplyGuide(new GuideObjectMessage.Create(GuideObjectMessage.TypeFishing, 11, 77, at, System.Numerics.Vector3.Zero, 0, null), 99, out _);
+        // a guide whose owner's grade names no model
+        state.ApplyGuide(new GuideObjectMessage.Create(GuideObjectMessage.TypeFishing, 12, 98, at, System.Numerics.Vector3.Zero, 0, null), 99, out _);
+        now += 600; Sync();
+        await Frames(2);
+        now += 600; Sync();
+        foreach (long id in new long[] { 11, 12 })
+        {
+            var g = GetNodeOrNull<Node3D>("FishingGuide_" + id);
+            if (g == null) { fails.Add($"line sync: no node for guide {id}"); continue; }
+            if (g.FindChildren("*", "AnimationPlayer", true, false).Count != 0) fails.Add($"line sync: guide {id} (no owner / grade 0) got a float model");
+            if (lv.LinePointsOf(id)?.Count != 0) fails.Add($"line sync: guide {id} (no owner / grade 0) has control points");
+        }
+
+        // the guide removed: its line effect, its ribbon and its node go
+        state.ApplyGuide(new GuideObjectMessage.Remove(10, 99), 99, out _);
+        now += 16; Sync();
+        await Frames(2);
+        if (lv.LineHandleOf(10) != 0 || layer.IsKeptEffect(h1)) fails.Add("line sync: the removed guide's line effect stayed");
+        if (GetNodeOrNull<Node3D>("FishingGuide_10") != null) fails.Add("line sync: the removed guide's node stayed");
+
+        // Clear (field leave): every guide and line freed
+        int handle11 = lv.LineHandleOf(11), handle12 = lv.LineHandleOf(12);
+        lv.Clear();
+        await Frames(2);
+        if (lv.ActiveVisualCount != 0) fails.Add($"line sync: Clear left {lv.ActiveVisualCount} visuals");
+        if (handle11 != 0 && layer.IsKeptEffect(handle11) || handle12 != 0 && layer.IsKeptEffect(handle12)) fails.Add("line sync: Clear left a line effect kept");
+        if (GetNodeOrNull<Node3D>("FishingGuide_11") != null || GetNodeOrNull<Node3D>("FishingGuide_12") != null) fails.Add("line sync: Clear left a guide node");
+        own.LeaveFishing();
+        cam.QueueFree();
+        field.QueueFree();
+    }
+
+    static RibbonEffect FindRibbon(Node3D guide)
+    {
+        if (guide == null) return null;
+        foreach (var n in guide.FindChildren("*", "MeshInstance3D", true, false)) if (n is RibbonEffect r) return r;
+        return null;
+    }
+
+    /// <summary>The float of a guide is the owner's grade's kfm model (grade 5: Eff_fishing_float_B01) with its "End_Point01" dummy,
+    /// playing float_Idle_A, and no placeholder mesh stands in for it; a grade with no model leaves the guide bodiless.</summary>
+    void CheckFloatModel(List<string> fails)
+    {
+        var withModel = GetNodeOrNull<Node3D>("FishingGuide_1");
+        if (withModel == null) { fails.Add("float: no guide node"); return; }
+        var anim = withModel.GetNodeOrNull<AnimationPlayer>("Mount/Model/AnimationPlayer");
+        var skeleton = withModel.GetNodeOrNull<Skeleton3D>("Mount/Model/" + ModelBuilder.SkeletonName);
+        if (anim == null || skeleton == null) fails.Add("float: the guide has no kfm model (animation player or skeleton)");
+        else
+        {
+            if (ModelBuilder.FindBone(skeleton, "End_Point01") < 0) fails.Add("float: the model has no End_Point01");
+            if (anim.CurrentAnimation != "float_idle_a") fails.Add($"float: playing '{anim.CurrentAnimation}', not float_idle_a");
+        }
+        foreach (var n in withModel.FindChildren("*", "MeshInstance3D", true, false))
+            if (n is MeshInstance3D { Mesh: SphereMesh }) fails.Add("float: a sphere stands in for the model");
+        var bodiless = GetNodeOrNull<Node3D>("FishingGuide_2");
+        if (bodiless == null || bodiless.GetChildCount() != 0) fails.Add("float: a grade with no model still got a body");
+    }
+
+    /// <summary>The line is the FISHING_LINE_EFFECT ribbon on the guide (CFishingGuideObject::vfunc_11 @0x1410a4a20, cubecraft_1.cpp:1034-1056),
+    /// laid along the guide's four control points (FUN_1410a5690) and emptied by none, with no immediate-mesh stand-in; the effect
+    /// asks the caster kind 0 (system).</summary>
+    async System.Threading.Tasks.Task CheckLine(List<string> fails, PackSet packs, World.RegionSkills fx, Node3D owner, LiveFishingVisuals visuals)
+    {
+        string path = Ms2.Ui.GameTables.Shared(packs, "en").CommonResource("FISHING_LINE_EFFECT");
+        if (string.IsNullOrEmpty(path)) { fails.Add("line: FISHING_LINE_EFFECT names no effect"); return; }
+        var guide = GetNodeOrNull<Node3D>("FishingGuide_1");
+        if (guide == null) { fails.Add("line: no guide node"); return; }
+        foreach (var n in guide.FindChildren("*", "MeshInstance3D", true, false))
+            if (n is MeshInstance3D { Mesh: ImmediateMesh }) fails.Add("line: an immediate mesh stands in for the ribbon");
+        // the strip's side is direction x camera direction, so a camera is needed for a width (the headless scene has none)
+        var cam = new Camera3D { Current = true };
+        AddChild(cam);
+        var pts = new RibbonPoints();
+        int h = fx.SpawnOn(path, guide, Ms2.Audio.SoundMusicEffectState.CasterSystem, ribbon: pts);
+        if (h == 0 || !fx.IsKept(h)) { fails.Add("line: the ribbon effect was not made on the guide"); return; }
+        RibbonEffect rb = null;
+        foreach (var n in guide.FindChildren("*", "MeshInstance3D", true, false)) if (n is RibbonEffect r) rb = r;
+        if (rb == null) { fails.Add("line: the guide has no RibbonEffect"); return; }
+        await Frames(2);
+        if (!rb.IsEmpty) fails.Add("line: a ribbon with no control points drew");
+        pts.Set(new System.Numerics.Vector3(0, 0, 0), new System.Numerics.Vector3(0, 0, 100), new System.Numerics.Vector3(50, 0, 100), new System.Numerics.Vector3(100, 0, 0));
+        await Frames(2);
+        if (rb.IsEmpty || rb.Pairs < 2) fails.Add("line: a ribbon with four control points laid nothing");
+        else if (rb.LaidVertex(0).DistanceTo(rb.LaidVertex(1)) < 0.01f) fails.Add("line: the ribbon has no width");
+        var keptAt = rb.LaidVertex(0);
+        pts.Count = 0;
+        await Frames(2);
+        if (rb.IsEmpty || rb.LaidVertex(0).DistanceTo(keptAt) > 0.0001f) fails.Add("line: the ribbon did not keep its last strip when its points emptied (UpdateMesh returns early)");
+        CheckLineColour(fails, packs, rb);
+        fx.Release(h);
+        cam.QueueFree();
+    }
+
+    /// <summary>The ribbon's material tint is the walked mesh's emissive and its detail alpha counts (the shader's emissive_tint and detail_alpha);
+    /// a swoosh form of the same mesh keeps the default tint.</summary>
+    void CheckLineColour(List<string> fails, PackSet packs, RibbonEffect rb)
+    {
+        var multi = rb.MultiForm;
+        if (multi == null) { fails.Add("line colour: the ribbon has no multi-map form"); return; }
+        var e = multi.Mesh.Emissive;
+        if (e == null) { fails.Add("line colour: the mesh has no emissive"); return; }
+        if (multi.Tint.DistanceTo(new Vector3(e[0], e[1], e[2])) > 1e-5f) fails.Add($"line colour: the ribbon tint is {multi.Tint}, not the emissive");
+        if (!(multi.Tint.Z > multi.Tint.X && multi.Tint.Z > multi.Tint.Y)) fails.Add("line colour: the ribbon is not blue");
+        if (multi.Mat.GetShaderParameter("detail_alpha").AsBool() != true) fails.Add("line colour: the detail alpha is not applied");
+        var swoosh = SwooshEffect.MultiMap.Of(multi.Mesh, multi.Builder, null, EffectStripParam.AlphaStandard, 1f, false, EffectOpacityGroup.Full);
+        if (swoosh != null && swoosh.Tint != Vector3.One) fails.Add("line colour: a swoosh form of the mesh took the ribbon's tint");
     }
 
     async System.Threading.Tasks.Task Frames(int n)
