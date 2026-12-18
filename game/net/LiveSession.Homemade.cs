@@ -50,8 +50,10 @@ public partial class LiveSession
 
     /// <summary>True outside a home field or inside the local account's own home; false inside another player's home.
     /// Matches server MasteryManager.GatherSuccessRate (homeField.OwnerId == session.AccountId ? 1 : 0); the original
-    /// client's CLua::CalcGatheringObjectgSuccessProp always passes 1. Zero allocations (CurrentFieldData caches per FieldId).</summary>
-    public bool GatheringMyHome => CurrentFieldData()?.MapType != 3 || (OwnAccountId != 0 && CubeMap?.Owner == OwnAccountId);
+    /// client's CLua::CalcGatheringObjectgSuccessProp always passes 1. An owner not known yet (no cube map, owner 0 right
+    /// after entering, or no own account id) counts as own, so entering the own house never flashes the visitor rate.
+    /// Zero allocations (CurrentFieldData caches per FieldId).</summary>
+    public bool GatheringMyHome => HomeOptionRows.GatheringMyHome(CurrentFieldData()?.MapType == 3, CubeMap?.Owner ?? 0, OwnAccountId);
 
     int HomemadeLimitState(int recipeId) => MasteryRecipesNow.LimitState(recipeId, Mastery.Gathering, myHome: GatheringMyHome);
 

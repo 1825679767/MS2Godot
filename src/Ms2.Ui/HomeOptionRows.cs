@@ -54,4 +54,13 @@ public sealed class HomeOptionRows
         if (f330IsOne) return false;
         return serviceOwner == ownAccount;
     }
+
+    /// <summary>
+    /// The gathering success rate's own-house test (server MasteryManager.GatherSuccessRate: myHome =
+    /// homeField.OwnerId == session.AccountId); true outside a house map. No f330 test: a PlotMode 1 own house still
+    /// rolls the own rate. An owner not known yet (0, or no own account id) counts as own, so entering the own house
+    /// never shows the visitor rate for a frame.
+    /// </summary>
+    public static bool GatheringMyHome(bool fieldIsHome, long serviceOwner, long ownAccount) =>
+        !fieldIsHome || serviceOwner == 0 || ownAccount == 0 || serviceOwner == ownAccount;
 }

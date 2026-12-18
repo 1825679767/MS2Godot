@@ -830,4 +830,14 @@ public class GatherRateSyncTests
         Assert.That(DlgState(mining), Does.Contain(t.MasteryRecipes.SuccessDescription(mining.Type, mining.Id, true, mastery.Gathering, Common, myHome: true)),
             "dialog keeps outdoor mining recipe unscaled even while visiting another player's house");
     }
+
+    [Test]
+    public void GatheringMyHomeCountsAnUnknownOwnerAsOwn()
+    {
+        Assert.That(HomeOptionRows.GatheringMyHome(false, 7, 9), Is.True, "outside a house");
+        Assert.That(HomeOptionRows.GatheringMyHome(true, 9, 9), Is.True, "own house");
+        Assert.That(HomeOptionRows.GatheringMyHome(true, 7, 9), Is.False, "another player's house");
+        Assert.That(HomeOptionRows.GatheringMyHome(true, 0, 9), Is.True, "owner not received yet");
+        Assert.That(HomeOptionRows.GatheringMyHome(true, 7, 0), Is.True, "own account not known yet");
+    }
 }
