@@ -6,7 +6,7 @@ namespace Ms2.Ui;
 
 /// <summary>
 /// The map cubes a field draws where its xblock has two or more MS2CubeProp entities at one position (Summer Leaf Hill,
-/// 63000056_CS, has three such cells; KMS has 547 such positions on 80 maps, GMS2 474 on 72, and of their cubes 429 on KMS and
+/// 63000056_CS, has three such cells; KMS has 546 such positions on 79 maps, GMS2 474 on 72, and of their cubes 428 on KMS and
 /// 359 on GMS2 have the world box and shape of a cube before them there; Ms2.Ui.Tests/DoubledCubesTests).
 /// The client's cube map keeps the first cube of a cell (FUN_1410c1330, cubemapinformationservice_3.cpp, which takes the cell
 /// through FUN_1408a1430 and its key through FUN_1408a03c0, and returns null for a cell already taken) and does nothing more

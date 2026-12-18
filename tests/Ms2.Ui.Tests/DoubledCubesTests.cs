@@ -226,11 +226,20 @@ public class DoubledCubesTests
     /// shared positions, the cubes left out, the later plain opaque cubes kept for another box, those kept with the box of an
     /// earlier one for another shape or turn (part slopes over a block, slopes turned apart) and the plain blended cubes kept
     /// beside another plain cube, and the maps of those kept for shape or turn (02000311_bf: 8 ice and snow slopes turned
-    /// 180 degrees apart; the others a part slope first over a full block). The cubes there that are not plain are the same 125 on both: 107
+    /// 180 degrees apart; the others a part slope first over a full block). The KMS pins hold on KMS2_DEV; a map only some
+    /// sets hold (InSomeSets) is checked on its own. The cubes there that are not plain are the same 125 on both: 107
     /// loaded hidden, 10 vibrate objects, 8 object weapons.
     /// </summary>
+    // xblocks that one KMS data set holds and another does not: 61000035_me_item (sw_fa_floor_marble_A02 twice at
+    // 150, 3150, 900, one left out) is in the restored set and not in KMS2_DEV. Its own row (shared positions, left out,
+    // kept for another box, for shape or turn, blended) is checked where it loads and kept out of the totals
+    static readonly Dictionary<string, (int, int, int, int, int)> InSomeSets = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["61000035_me_item"] = (1, 1, 0, 0, 0),
+    };
+
     [GameData]
-    [DataCase("MS2_DATA", 80, 547, 429, 35, 12, 47, "02000311_bf 8, 02200001_dg 1, 52100305_qd 1, 84000004_wd 1, 99999932 1")]
+    [DataCase("MS2_DATA", 79, 546, 428, 35, 12, 47, "02000311_bf 8, 02200001_dg 1, 52100305_qd 1, 84000004_wd 1, 99999932 1")]
     [DataCase("MS2_GMS2_DATA", 72, 474, 359, 35, 10, 44, "02000311_bf 8, 84000004_wd 1, 99999932 1")]
     public void EveryMapDrawsOneCubeOfEachSharedBox(string variable, int maps, int positions, int leftOut, int otherBox, int otherShape, int withBlend, string otherShapeMaps)
     {
@@ -249,6 +258,7 @@ public class DoubledCubesTests
             FieldMap map;
             try { map = FieldMap.Load(packs, flats, Path.GetFileNameWithoutExtension(x)); } catch (Exception) { continue; }
             var d = new DoubledCubes();
+            int c0 = covered, k0 = kept, s0 = keptShape, b0 = keptBlend;
             var drawn = new Dictionary<Vec3, List<(FieldEntity E, Vec3 Min, Vec3 Max, bool Blend, CubeShape Shape)>>();
             var all = new Dictionary<Vec3, int>();
             foreach (var e in map.Entities)
@@ -315,6 +325,15 @@ public class DoubledCubesTests
                     if (!DoubledCubes.Plain(o.E)) reasons[Reason(o.E)] = reasons.GetValueOrDefault(Reason(o.E)) + 1;
             }
             if (here == 0) continue;
+            var name = Path.GetFileNameWithoutExtension(x);
+            var row = (here, covered - c0, kept - k0, keptShape - s0, keptBlend - b0);
+            TestContext.Out.WriteLine($"  map {name}: {here} shared positions, {row.Item2} left out");
+            if (InSomeSets.TryGetValue(name, out var only))
+            {
+                Assert.That(row, Is.EqualTo(only), $"{name}: the xblock only some data sets hold");
+                (covered, kept, keptShape, keptBlend) = (c0, k0, s0, b0);
+                continue;
+            }
             hitMaps++;
             shared += here;
         }
