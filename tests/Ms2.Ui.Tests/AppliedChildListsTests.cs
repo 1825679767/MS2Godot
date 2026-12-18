@@ -28,6 +28,23 @@ public class AppliedChildListsTests
     }
 
     [Test]
+    public void ClearForgetsEveryParentAndTheSpareLists()
+    {
+        var lists = new AppliedChildLists<P, N>();
+        P p = new(), q = new(); N a = new();
+        var want = lists.Rent(); want.Add(a);
+        lists.Set(p, want);
+        lists.Set(q, want);
+        lists.Return(want);
+        lists.Clear();
+        var next = lists.Rent();
+        Assert.That(next, Is.Not.SameAs(want), "the spare lists go too (they may hold the freed nodes' order)");
+        next.Add(a);
+        Assert.That(lists.IsApplied(p, next), Is.False);
+        Assert.That(lists.IsApplied(q, next), Is.False);
+    }
+
+    [Test]
     public void TheKeptOrderIsACopyOfTheListThatIsReused()
     {
         var lists = new AppliedChildLists<P, N>();

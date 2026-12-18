@@ -14,7 +14,9 @@ namespace Ms2Godot.Ui;
 /// collections per frame, and the field effects' bytes per effect frame (<see cref="EffectInstance.Count"/>);</item>
 /// <item>each of <see cref="GateDialogs"/>: the first open this session, then <see cref="GateRepeats"/> repeat opens; each
 /// open's bytes, collections, JIT-compiled methods and time from just before its toggle to the end of the <see cref="GateOpenFrames"/>th
-/// frame after it, the engine objects it added, and the objects still there 35 frames after its close.</item>
+/// frame after it, the engine objects it added, and the objects still there 35 frames after its close, read once the
+/// closed dialog's nodes are all freed (<see cref="SpreadFree"/>, up to its <see cref="SpreadFree.MaxFrames"/> frames after
+/// the release): the gate holds its frame until then.</item>
 /// </list>
 /// MS2_PERF_GATE_CASE names the session ("install": the first after setup; "session": a later one; "gpu": the windowed
 /// session run.sh runs on its own display). MS2_PERF_GATE_GPU=1 (the gpu session) adds each window's render rows
@@ -62,6 +64,8 @@ public partial class HudScene
     }
 
     int gateFrame = -1;
+    int gateCloseHeld;                       // the frames the kept-object read waited for the release queue
+    const int GateCloseHoldMax = 600;
     readonly JsonObject gateOut = new();
     readonly JsonArray gateOpens = new();
     GateMark gateOpen, gateIdle;
@@ -239,10 +243,13 @@ public partial class HudScene
                 gateRender.Sample();
                 if (r == 49) gateOpens[^1]["gpu"] = GateGpu();
             }
-            if (r == 50) { PerfToggle(d, false); gateCloseTicks = System.Diagnostics.Stopwatch.GetTimestamp(); gateCloseFrames = -1; gateCloseMs = -1; }
+            if (r == 50) { PerfToggle(d, false); gateCloseTicks = System.Diagnostics.Stopwatch.GetTimestamp(); gateCloseFrames = -1; gateCloseMs = -1; gateCloseHeld = 0; }
             else if (r > 50 && r < 100 - GateQuiet) { if (gateCloseFrames < 0) GateCloseWatch(r - 50); }
             else if (r == 100 - GateQuiet)
             {
+                // the closed dialog's nodes still in the release queue would count as kept: the gate stays on this frame
+                // until they are freed (held_frames; the close window's wall time includes the wait)
+                if (SpreadFree.Pending > 0 && gateCloseHeld < GateCloseHoldMax) { gateCloseHeld++; gateFrame--; return; }
                 double closeWallMs = GateMark.Ms(gateCloseTicks, System.Diagnostics.Stopwatch.GetTimestamp());
                 GateCollect();
                 var o = (JsonObject)gateOpens[^1];
@@ -256,6 +263,7 @@ public partial class HudScene
                     ["wall_ms"] = Math.Round(gateCloseMs, 1),
                     ["window_wall_ms"] = Math.Round(closeWallMs, 1),
                     ["kept_nodes"] = (long)(Performance.GetMonitor(Performance.Monitor.ObjectNodeCount) - gateOpen.Nodes),
+                    ["held_frames"] = gateCloseHeld,
                 };
             }
             return;

@@ -732,7 +732,7 @@ public partial class HudScene : Node, IUiStageHost
         for (int i = 0, count = n.GetChildCount(); i < count; i++)
         {
             var c = n.GetChild(i);
-            if (c == fieldScene) continue;
+            if (c == fieldScene || c is MovieDialog { Released: true }) continue;     // a closed one still being freed
             if (c is MovieDialog m) into.Add(m);
             CollectMovies(c, into);
         }
@@ -8017,6 +8017,7 @@ public partial class HudScene : Node, IUiStageHost
 
     static IEnumerable<MovieDialog> FindMovies(Node n)
     {
+        if (n is MovieDialog { Released: true }) yield break;
         if (n is MovieDialog m) yield return m;
         foreach (var c in n.GetChildren())
             foreach (var x in FindMovies(c)) yield return x;
