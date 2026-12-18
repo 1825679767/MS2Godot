@@ -42,6 +42,7 @@ public partial class HudScene
             Open = OpenClosingPhoto,
             IsOpen = () => ClosingPhotoOpen,
             CloseWindow = CloseClosingPhoto,
+            CloseWindowAtOnce = CloseClosingPhotoAtOnce,
             OpenReward = () => RewardWindow().OnOpenRequested(),
             MassivePanel = (type, text, ms) =>
             {
@@ -129,15 +130,21 @@ public partial class HudScene
         closingPhotoViews.Clear();
     }
 
+    /// <summary>The timer's close, vfunc_67 (vfunc_72 :243): UIDialog's close with its tween; the movie's OnEndClose unloads it, and the
+    /// controller's Unloaded (<see cref="OpenClosingPhoto"/>) frees the views and the movie. The movie is not unloaded here: that cut
+    /// the tween and left the controller closing (vfunc_55 0) with no movie to end it. A movie that has not loaded closes at once.</summary>
     void CloseClosingPhoto()
     {
-        if (ClosingPhotoOpen) closingPhoto.Close();
-        FreeClosingPhotoViews();
-        if (closingPhotoMovie != null)
-        {
-            closingPhotoMovie.Host.Unload(); closingPhotoMovie.QueueFree(); closingPhotoMovie = null;
-        }
-        closingPhoto = null;
+        if (!ClosingPhotoOpen) return;
+        if (closingPhotoMovie is { Loaded: false }) closingPhoto.CloseAtOnce();
+        else closingPhoto.Close();
+    }
+
+    /// <summary>The scene leave and the field unload: CloseClosableDialogs' vfunc_68 (uiservice.cpp:1496-1510), the close at once; the
+    /// controller's Unloaded frees the views and the movie.</summary>
+    void CloseClosingPhotoAtOnce()
+    {
+        if (ClosingPhotoOpen) closingPhoto.CloseAtOnce();
     }
 
     /// <summary>vfunc_72 (@0x140e0e090), per frame, also while the photo is closed.</summary>

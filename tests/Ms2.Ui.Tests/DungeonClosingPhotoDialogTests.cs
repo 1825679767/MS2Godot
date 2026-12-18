@@ -69,6 +69,7 @@ public class DungeonClosingPhotoDialogTests
             W.Open = () => { Open = true; Opened++; return true; };
             W.IsOpen = () => Open;
             W.CloseWindow = () => { Open = false; C?.Close(); W.AfterClose(); };
+            W.CloseWindowAtOnce = () => { Open = false; C?.CloseAtOnce(); W.AfterClose(); };
             W.OpenReward = () => RewardOpened++;
             W.MassivePanel = (t, s, ms) => { if (!MassivePane) return false; Panels.Add((t, s, ms)); return true; };
             W.SystemSound = Sounds.Add;
@@ -424,6 +425,7 @@ public class DungeonClosingPhotoDialogTests
             Open = () => { open = true; return true; },
             IsOpen = () => open,
             CloseWindow = () => { open = false; w.AfterClose(); },
+            CloseWindowAtOnce = () => { open = false; w.AfterClose(); },
             OpenReward = () => rewards++,
         };
         var photo = new[] { new ClosingPhotoEntry(1, 1, 0, 0) };
@@ -452,8 +454,26 @@ public class DungeonClosingPhotoDialogTests
         e.Open = true;
         e.W.OnSceneLeft();
         Assert.That(e.Open, Is.False);
+        // CloseClosableDialogs' vfunc_68: closed and unloaded now, with no close tween left to run out (GitHub issue #209's sweep)
+        Assert.That(e.C.IsClosed, Is.True, "closed at once");
+        Assert.That(e.Unloads, Is.EqualTo(1), "unloaded at once");
+    }
+
+    /// <summary>The timer's close is vfunc_67 (vfunc_72 :243): the close tween runs, and OnEndClose unloads the movie.</summary>
+    [Test]
+    [GameData]
+    public void TheTimerClosesThePhotoWithItsTween()
+    {
+        var e = Opened(2);
+        e.Open = true;
+        e.Now += 60_000;
+        e.W.Tick();
+        Assert.That(e.Open, Is.False, "the timer closed it");
+        Assert.That(e.C.IsClosed, Is.False, "the close tween runs (vfunc_55 0)");
+        Assert.That(e.Unloads, Is.Zero);
         Settle(e);
         Assert.That(e.C.IsClosed, Is.True);
+        Assert.That(e.Unloads, Is.EqualTo(1), "OnEndClose unloaded the movie");
     }
 
     // ---- the buddy answer ----

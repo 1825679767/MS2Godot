@@ -73,6 +73,9 @@ public sealed class DungeonClosingPhotoWindow
     public Func<bool> IsOpen = () => false;
     /// <summary>vfunc_67's UIDialog::Close part: closes the open photo (its <see cref="AfterClose"/> follows).</summary>
     public Action CloseWindow = () => { };
+    /// <summary>vfunc_68 (UIDialog's close at once, CloseClosableDialogs' turn for a dialog without flag 2, uiservice.cpp:1496-1510):
+    /// closes the open photo now, without the close tween (its <see cref="AfterClose"/> follows).</summary>
+    public Action CloseWindowAtOnce = () => { };
     /// <summary>OpenDialog(0x4ef9): the reward window, with the state its own packet stored.</summary>
     public Action OpenReward = () => { };
     /// <summary>FindMassiveEvent(0x4e4c)'s panel (FUN_1419f6a70(type, text, duration)); false when the massive event pane is not up.</summary>
@@ -180,10 +183,11 @@ public sealed class DungeonClosingPhotoWindow
     /// <summary>vfunc_26 (the unload): the entries are cleared (ClearEntries).</summary>
     public void ClearEntries() => entries.Clear();
 
-    /// <summary>The scene leave and the field unload: CloseClosableDialogs closes the open photo (no flag 2, uidungeonclosingphotodialog.cpp ctor).</summary>
+    /// <summary>The scene leave and the field unload: CloseClosableDialogs closes the open photo at once (vfunc_68; the ctor sets flag 3
+    /// only, no flag 2: uidungeonclosingphotodialog.cpp:202-205).</summary>
     public void OnSceneLeft()
     {
-        if (IsOpen()) CloseWindow();
+        if (IsOpen()) CloseWindowAtOnce();
     }
 
     // ---- the add friend button ----
