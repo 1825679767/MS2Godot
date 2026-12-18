@@ -68,9 +68,11 @@ namespace Ms2.Avm2.Flash
         /// </summary>
         public bool NoInvisibleAdvance;
         /// <summary>The FrameLabel objects of each labelled timeline whose labels were read (MovieClip.currentLabels), made at
-        /// the first read and given to every clip of that timeline. A FrameLabel is read-only and dispatches nothing here, so
-        /// a shared one shows each reader the same label. One entry per labelled symbol read, bounded by the movie's symbols.</summary>
-        internal readonly Dictionary<Timeline, AsFrameLabel[]> FrameLabels = new();
+        /// the first read and given to every clip of that timeline. Keyed by the timeline's label list, which every clip of a
+        /// layout timeline shares (each clip has its own Timeline object). A FrameLabel is read-only and dispatches nothing
+        /// here, so a shared one shows each reader the same label. One entry per labelled layout timeline read, bounded by
+        /// the movie's symbols, however many clips of it are made.</summary>
+        internal readonly Dictionary<List<(int Frame, string Name)>, AsFrameLabel[]> FrameLabels = new(ReferenceEqualityComparer.Instance);
         public double StageW, StageH, FrameRate = 30;
         public double MouseX, MouseY;
         /// <summary>

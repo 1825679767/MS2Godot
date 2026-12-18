@@ -736,8 +736,8 @@ public class AsMovieClip : AsSprite
     [As] public string currentLabel { get { string l = null; if (TL != null) foreach (var (f, n) in TL.Labels) if (f <= Frame) l = n; return l; } }
     [As] public string currentFrameLabel { get { if (TL != null) foreach (var (f, n) in TL.Labels) if (f == Frame) return n; return null; } }
     /// <summary>A new array per read (AS code may change it), filled without an iterator or regrowth. Its FrameLabels are
-    /// the timeline's own, made once per movie (<see cref="Player.FrameLabels"/>): CLIK reads the labels at every state
-    /// change of a button and when each component is made.</summary>
+    /// the timeline's own, made once per movie and keyed by its shared label list (<see cref="Player.FrameLabels"/>):
+    /// CLIK reads the labels at every state change of a button and when each component is made.</summary>
     [As] public AsArray currentLabels
     {
         get
@@ -746,11 +746,11 @@ public class AsMovieClip : AsSprite
             if (TL?.Labels is { Count: > 0 } ls)
             {
                 var p = RT.Player;
-                if (p == null || !p.FrameLabels.TryGetValue(TL, out var labels) || labels.Length != ls.Count)
+                if (p == null || !p.FrameLabels.TryGetValue(ls, out var labels) || labels.Length != ls.Count)
                 {
                     labels = new AsFrameLabel[ls.Count];
                     for (int i = 0; i < labels.Length; i++) labels[i] = AsFrameLabel.New(RT, ls[i].Name, ls[i].Frame + 1);
-                    if (p != null) p.FrameLabels[TL] = labels;
+                    if (p != null) p.FrameLabels[ls] = labels;
                 }
                 a.Items.Capacity = labels.Length;
                 foreach (var l in labels) a.Items.Add(l);
