@@ -598,6 +598,13 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
         return true;
     }
 
+    /// <summary>
+    /// The meshes a previewed image goes on (UgcItemViewer.ShowOnAvatar): the design item's &lt;ucc mesh&gt; ("" for every mesh of
+    /// an item without one); null with no design item: SetItem(0) (FUN_141b3fb60, uiugcitemeditdialog.cpp:1066-1080, from ClearDesign
+    /// and Restart) dresses the PC model back in its own items, which carry no previewed image.
+    /// </summary>
+    public string PreviewMesh() => ItemId != 0 ? Model.Tables.Items.Get(ItemId)?.UccMesh ?? "" : null;
+
     /// <summary>SetContentKind (@0x141b41170): a kind that changed re-reads the folder and rebuilds the list (SelectKindAndImage(kind, -1)).</summary>
     void SetContentKind(int itemId)
     {

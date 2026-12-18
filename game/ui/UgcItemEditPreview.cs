@@ -153,7 +153,8 @@ public sealed partial class UgcItemEditPreview : Node
         var tex = UgcFileService.TextureOfPath(clientPath);
         if (tex == null) return false;
         ClearMaterialOverrides();
-        string targetMesh = controller.ItemId != 0 ? tables.Items.Get(controller.ItemId)?.UccMesh ?? "" : "";
+        string targetMesh = controller.PreviewMesh();
+        if (targetMesh == null) return true;   // no design item: the own items stay unpainted; the path stays for the next pick
         bool applied = ApplyTextureRecursive(roots[activeModel], tex, targetMesh, matchOnly: targetMesh.Length > 0);
         if (!applied && targetMesh.Length > 0) ApplyTextureRecursive(roots[activeModel], tex, "", matchOnly: false);
         return true;
