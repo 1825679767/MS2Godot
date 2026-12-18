@@ -118,6 +118,142 @@ public class SoundFadeTests
         Assert.That(mix.MusicVolume, Is.EqualTo(0.8f));
     }
 
+    static SoundVolumes Saved(float bgm = 0.8f, float environment = 0.4f, bool allMute = false)
+    {
+        var c = new float[SoundMix.CategoryCount];
+        for (int i = 0; i < c.Length; i++) c[i] = 0.5f;
+        c[SoundFades.BgmCategory] = bgm;
+        c[SoundFades.EnvironmentCategory] = environment;
+        return new SoundVolumes(c, allMute, false, 1f);
+    }
+
+    // A field enter movie fades bgm and environment out; about 150 ms later the field answer reapplies the sound options
+    // (the instrument manager's map left), then the field's bgm cue reads the music volume. The bgm must stay out for the
+    // whole movie and come back with the movie's end.
+    [Test]
+    public void ACutSceneFadeOutHoldsAgainstAReapplyAndALaterBgmCue()
+    {
+        fades.CutSceneFade(true, Saved());
+        now += 150;
+        fades.Update();
+        fades.Reapply(Saved());   // the volume reapply that came during the movie
+        Assert.That(mix.Volume(2), Is.EqualTo(0.8f * 0.85f).Within(1e-5f), "the fade goes on from where it was");
+        Assert.That(mix.Volume(1), Is.EqualTo(0.4f * 0.85f).Within(1e-5f));
+        now += 850;
+        fades.Update();
+        Assert.That(mix.MusicVolume, Is.Zero, "the fade out ends at 0");
+        fades.Reapply(Saved());   // an options save or an instrument player leaving during the movie
+        Assert.That(mix.MusicVolume, Is.Zero, "a bgm cue that starts now reads 0");
+        Assert.That(mix.Volume(1), Is.Zero);
+        Assert.That(mix.Volume(0), Is.EqualTo(0.5f), "the other categories take the reapply");
+        fades.StartFadeIn(2, 5000);   // the instrument duck's release
+        now += 2500;
+        fades.Update();
+        Assert.That(mix.MusicVolume, Is.Zero, "a fade in waits for the movie's end");
+        fades.FadeInEnvironment(0.4f, 0);
+        Assert.That(mix.Volume(1), Is.Zero, "the environment fade in waits too");
+
+        fades.CutSceneFade(false, Saved());   // vfunc_53: the movie ends
+        Assert.That(fades.HeldOut(2) || fades.HeldOut(1), Is.False);
+        now += 500;
+        fades.Update();
+        Assert.That(mix.MusicVolume, Is.EqualTo(0.4f).Within(1e-5f), "the fade in runs from 0 to the saved volume");
+        now += 500;
+        fades.Update();
+        Assert.That(mix.MusicVolume, Is.EqualTo(0.8f));
+        Assert.That(mix.Volume(1), Is.EqualTo(0.4f));
+        fades.Reapply(Saved());
+        Assert.That(mix.MusicVolume, Is.EqualTo(0.8f), "no hold after the end");
+    }
+
+    [Test]
+    public void WithoutAMovieAReapplyStillDropsAFadeSoAMidDuckMapLeaveRestoresBgm()
+    {
+        fades.StartFadeOut(2, 300);   // the instrument duck
+        now += 100;
+        fades.Update();
+        fades.Reapply(Saved());
+        now += 500;
+        Assert.That(fades.Update(), Is.False);
+        Assert.That(mix.MusicVolume, Is.EqualTo(0.8f));
+    }
+
+    // reset path: focus loss and regain during the movie mute and unmute the categories, the held volume stays 0
+    [Test]
+    public void AFocusLossDuringTheMovieKeepsTheHold()
+    {
+        var options = new Ms2.Formats.Options.GameOption.Sound { PlayAll = false };
+        fades.CutSceneFade(true, Saved());
+        now += 1000;
+        fades.Update();
+        mix.AppDeactivated(options);
+        fades.Reapply(Saved(allMute: true));
+        Assert.That(mix.Muted(2), Is.True);
+        mix.AppActivated(options);
+        fades.Reapply(Saved());
+        Assert.That(mix.Muted(2), Is.False);
+        Assert.That(mix.MusicVolume, Is.Zero, "focus back during the movie: the bgm stays out");
+        fades.CutSceneFade(false, Saved());
+        now += 1000;
+        fades.Update();
+        Assert.That(mix.MusicVolume, Is.EqualTo(0.8f));
+    }
+
+    // reset path: the session leaves while the movie's fade is out (no movie end ran): the volumes come back at once
+    [Test]
+    public void ASessionLeaveDuringTheMovieEndsTheHoldAtOnce()
+    {
+        Assert.That(fades.EndCutSceneHold(Saved()), Is.False, "nothing held");
+        fades.CutSceneFade(true, Saved());
+        now += 1000;
+        fades.Update();
+        Assert.That(fades.EndCutSceneHold(Saved()), Is.True);
+        Assert.That(mix.MusicVolume, Is.EqualTo(0.8f));
+        Assert.That(mix.Volume(1), Is.EqualTo(0.4f));
+        Assert.That(fades.Running, Is.False);
+    }
+
+    // reset path: a second movie (or a field move) while the first one's fade is held: the end of the last movie
+    // brings the sound back, and a fade start twice does not stack holds
+    [Test]
+    public void TheHoldEndsWithTheMovieEndWhateverCameBetween()
+    {
+        fades.CutSceneFade(true, Saved());
+        now += 400;
+        fades.Update();
+        fades.StartFadeOut(2, 300);   // the instrument duck during the movie
+        now += 300;
+        fades.Update();
+        Assert.That(mix.MusicVolume, Is.Zero);
+        fades.Reapply(Saved());   // the map left of a field move during the movie
+        now += 300;
+        fades.Update();
+        Assert.That(mix.MusicVolume, Is.Zero);
+        fades.CutSceneFade(false, Saved());
+        now += 1000;
+        fades.Update();
+        Assert.That(mix.MusicVolume, Is.EqualTo(0.8f));
+        Assert.That(mix.Volume(1), Is.EqualTo(0.4f));
+    }
+
+    [Test]
+    public void ReapplyAndAHeldUpdateAllocateZeroBytes()
+    {
+        var saved = Saved();
+        fades.CutSceneFade(true, saved);
+        fades.Reapply(saved);
+        now += 100;
+        fades.Update();
+        long before = System.GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 100; i++)
+        {
+            now += 5;
+            fades.Update();
+            fades.Reapply(saved);
+        }
+        Assert.That(System.GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+    }
+
     [Test]
     public void FadeInEnvironmentStartsAtZeroAndRampsMonotonicallyOverOneSecond()
     {
