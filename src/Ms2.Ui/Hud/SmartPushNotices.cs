@@ -54,9 +54,9 @@ public sealed class SmartPushNotices
         _ => PushClass.None,
     };
 
-    /// <summary>The mastery recipe id of the nearby object (CSmartPushAutoInteraction::vfunc_14, from the content); null
-    /// leaves AutoInteraction pushes silent.</summary>
-    public Func<string, int> RecipeOf;
+    /// <summary>The mastery recipe id of the nearby object for the row's m_nActionValue (the mastery kind: 3 mining,
+    /// 4 gathering, 5 breeding, 6 farming; CSmartPushAutoInteraction::vfunc_14); null leaves AutoInteraction pushes silent.</summary>
+    public Func<int, int> RecipeOf;
     /// <summary>CStringTable::FUN_141811980(0x2f, recipe): the recipe's name.</summary>
     public Func<int, string> RecipeName;
     /// <summary>ShowSystemNotice(text, 3, 1) (smartpush.cpp:1101): the mastery result info line.</summary>
@@ -85,7 +85,7 @@ public sealed class SmartPushNotices
             case PushClass.AutoFishing: BaseResult(d); AutoFishingResult?.Invoke(); break;
             case PushClass.AutoInteraction:
                 if (RecipeOf == null) break;
-                int recipe = RecipeOf(d.Content);
+                int recipe = RecipeOf(d.ActionValue);
                 if (recipe <= 0) break;
                 MasteryNotice?.Invoke(ClientFormat.Format(common("s_mastery_autointeraction_result"), value, RecipeName?.Invoke(recipe) ?? ""));
                 if (value > 0)

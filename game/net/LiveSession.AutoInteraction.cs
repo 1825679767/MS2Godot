@@ -54,13 +54,12 @@ public partial class LiveSession
 
     /// <summary>CSmartPushAutoInteractObject::vfunc_14 (smartpush.cpp:1224-1255) and
     /// CSmartPushAutoFunctionCubeObject::vfunc_14 (smartpush.cpp:1286-1320): nearby recipe for an AutoInteraction
-    /// SmartPush reply without vfunc_6 cooldown, home-change, or gathering-effect filters.</summary>
-    public int FindAutoInteractionRecipeForSmartPush(string content) => content switch
+    /// SmartPush reply without vfunc_6 cooldown, home-change, or gathering-effect filters. Keyed on the row's
+    /// m_nActionValue (the mastery kind) like vfunc_14: 3 mining and 4 gathering objects, 5 breeding and 6 farming cubes.</summary>
+    public int FindAutoInteractionRecipeForSmartPush(int actionValue) => actionValue switch
     {
-        "AutoMining" or "AutoMiningBuff" => FindNearbyGatheringRecipeRaw(3),
-        "AutoGathering" or "AutoGatheringBuff" => FindNearbyGatheringRecipeRaw(4),
-        "AutoBreeding" or "AutoBreedingBuff" => FindNearestFunctionCubeRecipeRaw(5),
-        "AutoFarming" or "AutoFarmingBuff" => FindNearestFunctionCubeRecipeRaw(6),
+        3 or 4 => FindNearbyGatheringRecipeRaw(actionValue),
+        5 or 6 => FindNearestFunctionCubeRecipeRaw(actionValue),
         _ => 0,
     };
 

@@ -548,6 +548,24 @@ public class GatherRateSyncTests
 
     [Test]
     [GameData]
+    public void EveryAutoInteractionRowCarriesItsMasteryKindInActionValue()
+    {
+        // RecipeOf is keyed on m_nActionValue (vfunc_14), not the content name: every AutoInteraction row's value is the
+        // mastery kind its content names (3 mining, 4 gathering, 5 breeding, 6 farming), on both data sets.
+        var rows = Tables().SmartPush.All.Where(d => SmartPushNotices.ClassOf(d.Content) == SmartPushNotices.PushClass.AutoInteraction).ToList();
+        Assert.That(rows, Is.Not.Empty);
+        foreach (var d in rows)
+        {
+            int kind = d.Content.Replace("Buff", "") switch
+            {
+                "AutoMining" => 3, "AutoGathering" => 4, "AutoBreeding" => 5, "AutoFarming" => 6, _ => 0,
+            };
+            Assert.That(d.ActionValue, Is.EqualTo(kind), $"smartpush row {d.Id} {d.Content}");
+        }
+    }
+
+    [Test]
+    [GameData]
     public void SmartPushNoticesGuardsZeroRecipeAndNonPositiveValues()
     {
         var t = Tables();
