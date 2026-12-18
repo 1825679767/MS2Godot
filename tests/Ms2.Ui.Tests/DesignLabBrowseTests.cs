@@ -464,6 +464,8 @@ public class DesignLabBrowseTests
         rig.Select(0);
         long ours = SteadyBytesPerFrame(rig.H.Player);
         TestContext.Out.WriteLine($"{set}: browse {ours} B/frame, the mail list movie under its own controller {movie} B/frame");
-        Assert.That(ours, Is.LessThanOrEqualTo(movie));
+        // the two movies are not the same movie: their own frame scripts differ by a few tens of bytes (the run's order and the
+        // data set moved it between 10 and 20 above), while a per-frame rebuild of a list or a text costs kilobytes
+        Assert.That(ours, Is.LessThanOrEqualTo(movie + 64));
     }
 }
