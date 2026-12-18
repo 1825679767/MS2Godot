@@ -153,6 +153,34 @@ public class RuntimeOpenAllocTests
         Assert.That(made, Is.LessThan(kept * 11 / 10), "the decode made more than the arrays it keeps");   // 1.00x; 4.7x while each body was read into an object per instruction, a list, an offset map and LINQ copies
     }
 
+    [Test]
+    [GameData]
+    public void ABodysPoolOperandsAreReadIntoOnlyTheArrayKept()
+    {
+        // generated UI code reads a body's pool operands at its first run (the game's path); the read must make the kept array only
+        var packs = new PackSet(DataSets.Dir());
+        var src = new MovieSource(k => packs.FindByFileName("Resource/Gfx", k + ".gfx") is { } e ? packs.Read("Resource/Gfx", e) : null);
+        var (rt, _) = src.Open("uimyinfodialog", r => r.Budget = 20_000_000);
+        var bodies = new List<Ms2.Swf.Abc.MethodInfo>();
+        foreach (var ctx in rt.Abcs) foreach (var m in ctx.Abc.Methods) if (m.Body != null) bodies.Add(m);
+        var got = new int[bodies.Count][];
+        long made = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < got.Length; i++) got[i] = Ms2.Swf.Abc.Translator.ConstOperands(bodies[i]);
+        made = GC.GetAllocatedBytesForCurrentThread() - made;
+        var pool = typeof(Ms2.Swf.Abc.Translator).GetMethod("PoolOperand", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
+            .CreateDelegate<Func<byte, bool>>();
+        long kept = 0, ops = 0;
+        for (int i = 0; i < got.Length; i++)
+        {
+            if (got[i].Length > 0) kept += 24 + (got[i].Length * 4L + 7) / 8 * 8;
+            ops += got[i].Length;
+            var want = Ms2.Swf.Abc.Disasm.Decode(bodies[i].Body.Code).Where(x => pool(x.Op)).Select(x => x.A).ToArray();
+            Assert.That(got[i], Is.EqualTo(want), $"method {bodies[i].Index}");
+        }
+        TestContext.WriteLine($"uimyinfodialog + imports: {got.Length} bodies, {ops} pool operands, read made {made / 1024} KB, kept {kept / 1024} KB");
+        Assert.That(made, Is.LessThan(kept * 11 / 10 + 1024), "the pool operand read made more than the arrays it keeps");
+    }
+
     /// <summary>The instruction-list decode the kept arrays must equal.</summary>
     static AbcContext.Code Reference(Ms2.Swf.Abc.MethodInfo m)
     {
