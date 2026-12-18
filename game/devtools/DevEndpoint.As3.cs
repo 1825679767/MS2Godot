@@ -41,7 +41,7 @@ public partial class DevEndpoint
         {
             var list = new JsonArray();
             foreach (var v in views)
-                list.Add(new JsonObject { ["view"] = v.GetPath().ToString(), ["movie"] = v.Player.Main?.Key, ["host"] = v.Player.HostId, ["visible"] = v.IsVisibleInTree() });
+                list.Add(new JsonObject { ["view"] = v.GetPath().ToString(), ["movie"] = v.Player.Main?.Key, ["host"] = v.Player.HostId, ["visible"] = v.IsVisibleInTree(), ["released"] = v.Retired });
             return new JsonObject { ["views"] = list };
         }
         var view = views.Find(v => v.Player.Main?.Key == movie || v.Player.HostId == movie)

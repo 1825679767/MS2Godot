@@ -129,7 +129,7 @@ public partial class WebHostNode : Node
     {
         point = default;
         inside = false;
-        if (textures[id] is not { } t || !pages.IsOpen(id) || t.Sprite() is not { } s || !s.IsVisibleInTree()) return false;
+        if (textures[id] is not { } t || !pages.IsOpen(id) || !t.Shown || t.Sprite() is not { } s) return false;
         var local = s.GetGlobalTransformWithCanvas().AffineInverse() * viewport;
         point = new Vector2I((int)MathF.Floor(local.X), (int)MathF.Floor(local.Y));
         inside = local.X >= 0 && local.Y >= 0 && local.X <= Math.Min(t.PageWidth, t.Width) && local.Y <= Math.Min(t.PageHeight, t.Height);
@@ -163,8 +163,9 @@ public partial class PageTexture : Texture2D
     public override int _GetHeight() => Height;
     public override bool _HasAlpha() => true;
 
-    /// <summary>Its sprite in the movie's view is on screen.</summary>
-    public bool Shown => Sprite() is { } s && s.IsVisibleInTree();
+    /// <summary>Its sprite in the movie's view is on screen (a released dialog's view is not, though its nodes still are
+    /// visible in the tree while the release queue frees them).</summary>
+    public bool Shown => IsInstanceValid(View) && !View.Retired && Sprite() is { } s && s.IsVisibleInTree();
 
     /// <summary>The view's sprite that draws this texture, found by a walk of the view and kept while it lives. While
     /// there is none the walk runs at most once a frame, however many input events ask.</summary>

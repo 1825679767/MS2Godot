@@ -746,7 +746,7 @@ public partial class TextNode : Node2D
     /// </summary>
     void SnapToPixel()
     {
-        if (!Readable || !IsInsideTree()) return;
+        if (!Readable || !IsInsideTree() || !GodotObject.IsInstanceValid(snap)) return;   // its nodes freed by a release
         var field = (GetParent() as FieldText ?? (Node2D)this).GetGlobalTransformWithCanvas();
         if (field.X.Y != 0 || field.Y.X != 0) { snap.Position = Vector2.Zero; return; }
         static float Round(float v) => MathF.Floor(v + (v < 0 ? -0.5f : 0.5f));
@@ -772,6 +772,9 @@ public partial class TextNode : Node2D
     /// </summary>
     void AlignLine()
     {
+        // a released dialog's label drawn from a redraw queued before its release, after the release queue freed a child of
+        // it (a label's children go first): the dialog is no longer drawn, so the label lays out nothing
+        if ((face != null && !GodotObject.IsInstanceValid(face)) || (selection != null && !GodotObject.IsInstanceValid(selection))) return;
         float dx = 0;
         var align = Label.HorizontalAlignment;
         var ls = Label.LabelSettings;

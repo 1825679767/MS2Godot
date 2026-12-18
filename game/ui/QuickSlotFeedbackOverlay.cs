@@ -141,7 +141,7 @@ public sealed partial class QuickSlotFeedbackOverlay : Node2D
     }
 
     bool MovieCurrentlyShown() =>
-        movie != null && IsInstanceValid(movie) && movie.View != null && movie.View.IsVisibleInTree()
+        movie != null && IsInstanceValid(movie) && !movie.Released && movie.View != null && movie.View.IsVisibleInTree()
         && movie.Host?.Entity != null && As3View.Shows(movie.Host.Entity);
 
     public override void _Process(double delta)

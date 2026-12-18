@@ -8041,7 +8041,7 @@ public partial class HudScene : Node, IUiStageHost
         var list = new List<string>();
         void Walk(Node n)
         {
-            if (n is As3View v) list.Add($"{v.Player.Main.Key}{(v.IsVisibleInTree() ? "" : " (hidden)")}");
+            if (n is As3View v) list.Add($"{v.Player.Main.Key}{(v.Retired ? " (released)" : v.IsVisibleInTree() ? "" : " (hidden)")}");
             foreach (var c in n.GetChildren()) Walk(c);
         }
         Walk(GetTree().Root);
