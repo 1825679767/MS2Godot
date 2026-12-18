@@ -465,9 +465,8 @@ public sealed class UiAssets
     // weakly: the nodes that draw it hold it, and the most recently asked atlases are kept besides, up to AtlasKeepBudget
     // (a closed dialog opened again takes its atlases from there; a scene that ends lets go of the ones it asked last,
     // ReleaseKeptAtlases). Once neither does (the login backdrop after login, the atlases of dialogs closed long ago) a
-    // collection lets it go, as the client unloads a closed dialog's movie heap; the
-    // next open reads it again from the install's atlas cache, as its first open did (read ahead, ReadAtlases). A null
-    // entry: the file is missing.
+    // collection lets it go, as the client unloads a closed dialog's movie heap; the next open reads it again from the
+    // install's atlas cache, as its first open did (read ahead, ReadAtlases). A null entry: the file is missing.
     static readonly PackCache<Dictionary<string, WeakReference<Texture2D>>> atlases = new();
 
     /// <summary>
@@ -486,11 +485,6 @@ public sealed class UiAssets
     /// skill book tree's 2-4 MB pages) would push them out, and is read again on its reopen. Settable for the checks.
     /// </summary>
     public static long AtlasKeepLargest = 1L << 20;
-
-    /// <summary>The atlases kept now and their bytes, over every pack set (a diagnostic; per pack set: <see cref="KeptAtlases"/>).
-    /// Updated under each pack set's own lock, so through Interlocked.</summary>
-    public static int AtlasKeptCount;
-    public static long AtlasKeptBytes;
 
     // per pack set, under its atlases' lock: the atlases kept, by file, with their bytes, the last ask and the UiAssets that
     // asked last (its serial), and the bytes of every atlas made (one asked again after it left the keep, still drawn, joins
@@ -522,7 +516,7 @@ public sealed class UiAssets
         if (k.Held.Remove(file, out e)) Unkept(k, e.Bytes);
         if (bytes > Math.Min(AtlasKeepLargest, AtlasKeepBudget)) return;
         k.Held[file] = (tex, bytes, now, serial);
-        k.Bytes += bytes; Interlocked.Add(ref AtlasKeptBytes, bytes); Interlocked.Increment(ref AtlasKeptCount);
+        k.Bytes += bytes;
         TrimKept(k, file);
     }
 
@@ -542,12 +536,7 @@ public sealed class UiAssets
     }
 
     // under the atlases' lock: one kept atlas of bytes left the keep
-    static void Unkept(AtlasKeep k, long bytes)
-    {
-        k.Bytes -= bytes;
-        Interlocked.Add(ref AtlasKeptBytes, -bytes);
-        Interlocked.Decrement(ref AtlasKeptCount);
-    }
+    static void Unkept(AtlasKeep k, long bytes) => k.Bytes -= bytes;
 
     /// <summary>
     /// Lets go of the kept atlases this UiAssets asked last (a scene that ends: the login, character list and create
