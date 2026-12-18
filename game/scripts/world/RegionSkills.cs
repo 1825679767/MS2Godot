@@ -372,11 +372,11 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     /// <paramref name="points"/> is the request's point list (m_pIds): only with one are lightning parts made
     /// (<see cref="LightningEffect"/>).
     /// Its light parts follow the node they hang under (<see cref="LightFollow"/>).</summary>
-    public int SpawnOn(string effect, Node3D actor, int casterKind, bool noCull = false, LightningPoints points = null, bool ownerHidden = false, bool danger = false, EffectOpacityGroup opacityGroup = EffectOpacityGroup.Full)
+    public int SpawnOn(string effect, Node3D actor, int casterKind, bool noCull = false, LightningPoints points = null, bool ownerHidden = false, bool danger = false, EffectOpacityGroup opacityGroup = EffectOpacityGroup.Full, RibbonPoints ribbon = null)
     {
         if (actor == null || !IsInstanceValid(actor)) return 0;
         int h = nextHandle;
-        var nodes = Play(effect, Identity, true, h, actor, casterKind, noCull: noCull, points: points, ownerHidden: ownerHidden, danger: danger, opacityGroup: opacityGroup);
+        var nodes = Play(effect, Identity, true, h, actor, casterKind, noCull: noCull, points: points, ownerHidden: ownerHidden, danger: danger, opacityGroup: opacityGroup, ribbon: ribbon);
         if (nodes == null) return 0;
         nextHandle++;
         kept[h] = nodes;
@@ -470,6 +470,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
             else if (n is SwooshEffect sw) sw.SetOpacityGroup(opacityGroup);
             else if (n is BeamEffect be) be.SetOpacityGroup(opacityGroup);
             else if (n is LightningEffect le) le.SetOpacityGroup(opacityGroup);
+            else if (n is RibbonEffect rb) rb.SetOpacityGroup(opacityGroup);
         }
     }
 
@@ -613,7 +614,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     List<Node3D> Play(string xml, Xform at, bool keep, int handle, Node3D actor = null,
         int casterKind = Ms2.Audio.SoundMusicEffectState.CasterSystem, uint randomIndex = 0, bool noCull = false,
         LightningPoints points = null, bool ownerHidden = false, bool danger = false, EffectOpacityGroup opacityGroup = EffectOpacityGroup.Full,
-        bool suppressOnGround = false)
+        bool suppressOnGround = false, RibbonPoints ribbon = null)
     {
         var all = table.Get(xml);
         if (all == null) return null;
@@ -645,6 +646,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
             if (part.TypeId == Ms2.Formats.World.EffectSkipTable.TypeSwoosh && (actor == null || SwooshOutOfView(part, actor, casterKind, eye))) continue;
             if (part.TypeId == Ms2.Formats.World.EffectSkipTable.TypeLightning && (actor == null || !LightningEffect.Makes(all, part, points))) continue;
             if (part.TypeId == Ms2.Formats.World.EffectSkipTable.TypeBeam && (actor == null || !BeamEffect.Makes(all, part, points))) continue;
+            if (part.TypeId == Ms2.Formats.World.EffectSkipTable.TypeRibbon && (actor == null || !RibbonEffect.Makes(all, part, ribbon))) continue;
             if (part.TypeId == Ms2.Formats.World.EffectSkipTable.TypeVibrate && !CameraShakes.Makes(all, part, owner)) continue;
             if (part.TypeId == Ms2.Formats.World.EffectSkipTable.TypeChaosLight && (actor == null || part.ChaosLight == null)) continue;
             if (part.TypeId == Ms2.Formats.World.EffectSkipTable.TypeTextureOverride && !Ms2.Formats.World.EffectTextureOverride.Makes(part, actor != null)) continue;
@@ -756,6 +758,16 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
                 if (actor == null || BeamEffect.Make(all, part, points, actor, builder, danger: isDanger, opacityGroup: opacityGroup) is not { } be) continue;
                 actor.AddChild(be);
                 if (keep) nodes.Add(be);
+                if (keep && part.Loop) looping.Add(handle);
+                Spawned++;
+                continue;
+            }
+            if (part.TypeId == Ms2.Formats.World.EffectSkipTable.TypeRibbon)
+            {
+                // the strip in the world on the request's point list (m_p28), hung under the actor; none without them
+                if (actor == null || RibbonEffect.Make(all, part, ribbon, builder, Scene, danger: isDanger, opacityGroup: opacityGroup) is not { } rb) continue;
+                actor.AddChild(rb);
+                if (keep) nodes.Add(rb);
                 if (keep && part.Loop) looping.Add(handle);
                 Spawned++;
                 continue;

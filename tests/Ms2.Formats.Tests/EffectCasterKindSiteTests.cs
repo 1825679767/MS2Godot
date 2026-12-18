@@ -216,6 +216,8 @@ public class EffectCasterKindSiteTests
             "0: CFishingManager::AddCubeMark's kept fishing cube marker, m_nKind 0 (fishingmanager.cpp:1266)"),
         new("net/LiveSession.Fishing.cs", "remote.SpawnKeptEffectAt(boundPath,", "RegionSkills.Spawn: CasterSystem",
             "0: Unk_FishLine::FUN_140cd8740's kept fish size-class bound effect at cursor landing, m_nKind 0 (fishingmanager.cpp:416-420)"),
+        new("net/LiveFishingVisuals.cs", "remote.SpawnKeptEffect(LineEffect, vis.FloatRoot, Ms2.Audio.SoundMusicEffectState.CasterSystem,", "CasterSystem",
+            "0: CFishingGuideObject::vfunc_11's effect A (FISHING_LINE_EFFECT) on the guide, or the owner PC for a guide player; the request sets no kind (cubecraft_1.cpp:1034-1056)"),
         new("net/RemoteLayer.cs", "combat.PlayEffectOn(fx, actor, self ?", "self ? Ms2.Audio.SoundMusicEffectState.CasterMyPc : Ms2.Audio.SoundMusicEffectState.CasterOtherPc",
             "the job change's PC: GetObjectKind, the own PC 1, another 3 (Job mode 2, scenestategame.cpp:7476-7481)"),
         // the taming miss: the query's kind set to 0
@@ -225,7 +227,7 @@ public class EffectCasterKindSiteTests
         new("net/LiveSession.Skills.cs", "=> remote?.PlayEffect(effect, at, yawRadians, casterKind)", "casterKind", PassThrough),
         new("net/LiveSession.Skills.cs", "=> remote?.PlayEffect(effect, at, rotation, casterKind)", "casterKind", PassThrough),
         new("net/LiveSession.Skills.cs", "=> remote?.SpawnKeptEffect(effect, actor, casterKind)", "casterKind", PassThrough),
-        new("net/RemoteLayer.Magics.cs", "RegionFx?.SpawnOn(effect, actor, casterKind, noCull, ownerHidden: ownerHidden, danger: danger, opacityGroup: opacityGroup)", "casterKind", PassThrough),
+        new("net/RemoteLayer.Magics.cs", "RegionFx?.SpawnOn(effect, actor, casterKind, noCull, ownerHidden: ownerHidden, danger: danger, opacityGroup: opacityGroup, ribbon: ribbon)", "casterKind", PassThrough),
         new("net/RemoteLayer.Magics.cs", "RegionFx?.Insert(effect, at, true, 0, casterKind)", "casterKind", PassThrough),
         new("net/RemoteLayer.Magics.cs", "combat.PlayEffectOn(xmlPath, node, casterKind, opacityGroup: opacityGroup)", "casterKind", PassThrough),
         new("net/RemoteLayer.cs", "=> combat.PlayEffect(effect, at, yawRadians, casterKind)", "casterKind", PassThrough),

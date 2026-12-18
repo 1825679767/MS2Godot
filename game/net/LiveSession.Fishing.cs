@@ -411,6 +411,7 @@ public partial class LiveSession
     void TickFishing()
     {
         fishingVisuals.FishingGradeOf ??= FishingGradeOfOwner;
+        fishingVisuals.LineEffect ??= CommonEffectPath("FISHING_LINE_EFFECT");
         if (Fishing.Guides.Count > 0 || fishingVisuals.ActiveVisualCount > 0 || fishingVisuals.CursorActive)
         {
             fishingVisuals.Sync(triggerField, Fishing, CharacterId, player, remote, fieldBuilder,

@@ -223,6 +223,7 @@ public partial class FieldFishingModelCheck : Node3D
         visuals.Sync(this, fishingState, 99, own, null, builder, 1000, out _, out _, out _);
         await Frames(2);
         CheckFloatModel(fails);
+        await CheckLine(fails, packs, fx, own, visuals);
         var cursorRoot = GetNodeOrNull<Node3D>("FishingCursorGuide");
         var enabledNode = cursorRoot?.GetNodeOrNull<EffectInstance>("FishingCursorEnabled");
         if (cursorRoot == null || !cursorRoot.Visible || enabledNode == null || !enabledNode.Visible)
@@ -263,6 +264,39 @@ public partial class FieldFishingModelCheck : Node3D
             if (n is MeshInstance3D { Mesh: SphereMesh }) fails.Add("float: a sphere stands in for the model");
         var bodiless = GetNodeOrNull<Node3D>("FishingGuide_2");
         if (bodiless == null || bodiless.GetChildCount() != 0) fails.Add("float: a grade with no model still got a body");
+    }
+
+    /// <summary>The line is the FISHING_LINE_EFFECT ribbon on the guide (CFishingGuideObject::vfunc_11 @0x1410a4a20, cubecraft_1.cpp:1034-1056),
+    /// laid along the guide's four control points (FUN_1410a5690) and emptied by none, with no immediate-mesh stand-in; the effect
+    /// asks the caster kind 0 (system).</summary>
+    async System.Threading.Tasks.Task CheckLine(List<string> fails, PackSet packs, World.RegionSkills fx, Node3D owner, LiveFishingVisuals visuals)
+    {
+        string path = Ms2.Ui.GameTables.Shared(packs, "en").CommonResource("FISHING_LINE_EFFECT");
+        if (string.IsNullOrEmpty(path)) { fails.Add("line: FISHING_LINE_EFFECT names no effect"); return; }
+        var guide = GetNodeOrNull<Node3D>("FishingGuide_1");
+        if (guide == null) { fails.Add("line: no guide node"); return; }
+        foreach (var n in guide.FindChildren("*", "MeshInstance3D", true, false))
+            if (n is MeshInstance3D { Mesh: ImmediateMesh }) fails.Add("line: an immediate mesh stands in for the ribbon");
+        // the strip's side is direction x camera direction, so a camera is needed for a width (the headless scene has none)
+        var cam = new Camera3D { Current = true };
+        AddChild(cam);
+        var pts = new RibbonPoints();
+        int h = fx.SpawnOn(path, guide, Ms2.Audio.SoundMusicEffectState.CasterSystem, ribbon: pts);
+        if (h == 0 || !fx.IsKept(h)) { fails.Add("line: the ribbon effect was not made on the guide"); return; }
+        RibbonEffect rb = null;
+        foreach (var n in guide.FindChildren("*", "MeshInstance3D", true, false)) if (n is RibbonEffect r) rb = r;
+        if (rb == null) { fails.Add("line: the guide has no RibbonEffect"); return; }
+        await Frames(2);
+        if (!rb.IsEmpty) fails.Add("line: a ribbon with no control points drew");
+        pts.Set(new System.Numerics.Vector3(0, 0, 0), new System.Numerics.Vector3(0, 0, 100), new System.Numerics.Vector3(50, 0, 100), new System.Numerics.Vector3(100, 0, 0));
+        await Frames(2);
+        if (rb.IsEmpty || rb.Pairs < 2) fails.Add("line: a ribbon with four control points laid nothing");
+        else if (rb.LaidVertex(0).DistanceTo(rb.LaidVertex(1)) < 0.01f) fails.Add("line: the ribbon has no width");
+        pts.Count = 0;
+        await Frames(2);
+        if (!rb.IsEmpty) fails.Add("line: the ribbon kept drawing after its points emptied");
+        fx.Release(h);
+        cam.QueueFree();
     }
 
     async System.Threading.Tasks.Task Frames(int n)
