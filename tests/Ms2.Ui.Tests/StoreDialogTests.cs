@@ -103,6 +103,36 @@ public class StoreDialogTests
         Assert.That(Rt.ToString(h.Get(h.Child("m_expand"), "text")), Is.EqualTo("1/42"));
     }
 
+    /// <summary>UIStoreDialog's Level (vfunc_oa0_9 @0x141b10780, uistatuseventlistener.cpp:846) and Job (vfunc_oa0_7
+    /// @0x141b107e0, :858) listeners re-push every StoreSlotBag slot, so its lock / disable marks follow a level-up or job
+    /// change while the window is open; the object store does the same (uiobjectstoredialog.cpp:232/242).</summary>
+    [Test]
+    [GameData]
+    public void ALevelOrJobChangeRedrawsEveryStoreSlot()
+    {
+        Packs();
+        var book = NewBook();
+        var c = new StoreDialogController { Book = book };
+        var model = NewModel();
+        Load(c, model);
+        book.Apply(new StorageMessage.Add(0, Item(20000001, 1, 0, 6)));
+        var pushed = new List<string>();
+        c.SlotPushed += pushed.Add;
+        model.Notify(StatusEvent.Hp);
+        Assert.That(pushed, Is.Empty, "an hp change redraws nothing");
+        foreach (var e in new[] { StatusEvent.Level, StatusEvent.Job })
+        {
+            pushed.Clear();
+            model.Notify(e);
+            Assert.That(pushed, Does.Contain(StoreDialogController.SlotName(0)), $"{e}: the held item's slot");
+            Assert.That(pushed, Has.Count.EqualTo(book.Capacity), $"{e}: every slot of the bag");
+        }
+        c.Close();
+        pushed.Clear();
+        model.Notify(StatusEvent.Level);
+        Assert.That(pushed, Is.Empty, "a closed window is not redrawn");
+    }
+
     [Test]
     [GameData]
     public void ASwapPushesTheSlotItLeftAsWellAsTheOneItReached()
