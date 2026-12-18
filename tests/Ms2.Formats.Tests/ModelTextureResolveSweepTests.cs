@@ -10,11 +10,14 @@ namespace Ms2.Formats.Tests;
 /// falls back to a missing or white material for want of its texture. A name no model of the list can resolve is a data or
 /// lookup gap, listed per archive with the first nif that names it (MS2_TEXTURE_SWEEP_OUT: the file the list is written to).
 /// The retail data leaves a few names unresolved (effect sheets of a map prop, unreleased test models), so the map list is held
-/// to the known names and the npc and item lists to their known counts: a new gap fails the test.
-/// The gaps are the client's own: CFileSystem::FindTexturePath (filesystem.cpp:708, @0x14039a160) looks a name up beside the nif
-/// and then in one table chosen by the nif's folder (effect, map, or model textures, built by FUN_14039ee50 @0x14039ee50 from the
-/// archives' textures/ folders, filename alone as the key), and the sheets these nifs name sit in the effect table only
-/// (<see cref="ClientFinds"/> replays that lookup: no unresolved name is in the table of its nif).
+/// to the known names and the npc and item lists to their exact known counts (a new gap fails the test, and a fixed one lowers
+/// the count here so slack cannot hide a later regression).
+/// CFileSystem::FindTexturePath (filesystem.cpp:708, @0x14039a160) finds none of the unresolved names: it looks a name up beside
+/// the nif and then in one table chosen by the nif's folder (effect, map, or model textures, built by FUN_14039ee50
+/// @0x14039ee50 from the archives' textures/ folders, filename alone as the key), and the sheets these nifs name sit in the
+/// effect table only (<see cref="ClientFinds"/> replays that lookup). Only that lookup is shown to miss them: whether the
+/// client's process-wide texture cache (MS2DefaultTexturePalette) hands a map nif a sheet an effect nif loaded first is
+/// Gamebryo behaviour not in the decomp and needs a retail capture, so these stay "unresolved by FindTexturePath".
 /// </summary>
 [DataFixture]
 public class ModelTextureResolveSweepTests
@@ -45,7 +48,9 @@ public class ModelTextureResolveSweepTests
     /// <summary>The client's lookup of a nif's texture name (FindTexturePath), with the .dds swap given the name: beside the nif
     /// (the nif's folder + the lowercased name), else the table of the nif's folder kind, keyed by file name: a map nif sees the
     /// map archive's textures/ folder, any other nif (npc, item, character) the model textures archive; the effect table
-    /// (Resource/Model/Effect/textures) is only for nifs under the effect folder, so none of these nifs sees it.</summary>
+    /// (Resource/Model/Effect/textures) is only for nifs under the effect folder, so none of these nifs sees it. The replay reads
+    /// the archives only (the client's tables come from its archives list, not the patch archives) and skips the "./" strip and
+    /// space trim of FindTexturePath and FUN_14039ee50: none of these names carries either.</summary>
     static bool ClientFinds(PackSet packs, string archive, string entry, string name)
     {
         var names = new List<string> { name };
@@ -108,8 +113,9 @@ public class ModelTextureResolveSweepTests
         var newMapGaps = missing.Where(kv => kv.Value.StartsWith("Resource/Model/Map/", StringComparison.OrdinalIgnoreCase) && !KnownMapGaps.Contains(kv.Key)).ToList();
         Assert.That(newMapGaps, Is.Empty, "map texture names no archive holds:\n" + string.Join("\n", newMapGaps.Select(kv => $"{kv.Key}\t{kv.Value}")));
         var known = KnownCounts[env];
-        Assert.That(missPerArchive["Resource/Model/Npc"], Is.LessThanOrEqualTo(known.Npc), "npc texture names no archive holds:\n" + report);
-        Assert.That(missPerArchive["Resource/Model/Item"], Is.LessThanOrEqualTo(known.Item), "item texture names no archive holds:\n" + report);
+        Assert.That(unreadable, Is.Zero, "nifs the reader could not open hide their texture names");
+        Assert.That(missPerArchive["Resource/Model/Npc"], Is.EqualTo(known.Npc), "npc texture names no archive holds:\n" + report);
+        Assert.That(missPerArchive["Resource/Model/Item"], Is.EqualTo(known.Item), "item texture names no archive holds:\n" + report);
         Assert.That(missPerArchive["Resource/Model/Character"], Is.EqualTo(0), "character texture names no archive holds:\n" + report);
     }
 }

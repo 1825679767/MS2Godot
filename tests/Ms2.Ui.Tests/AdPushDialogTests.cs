@@ -149,13 +149,14 @@ public sealed class AdPushDialogTests
     }
 
     /// <summary>The two callbacks the movie scan lists as unanswered are shared-class code the client never answers in these
-    /// dialogs and these movies cannot raise: UIAdPushDialog has no callback override and UIDialog::vfunc_28 (uidialog.cpp:878)
-    /// answers only OnCloseDialog, OnStartDrag, OnStopDrag, OnTopMostLayer and OnEndClose; UIAdPushLimitedDialog::vfunc_28
+    /// dialogs and these movies cannot raise: UIAdPushDialog (unit_140e3efd0.h:124) has no vfunc_28 override and UIDialog::vfunc_28 (@0x141925a50,
+    /// uidialog.cpp:860-905) answers only OnCloseDialog, OnStartDrag, OnStopDrag, OnTopMostLayer and OnEndClose; UIAdPushLimitedDialog::vfunc_28
     /// (uiadpushlimiteddialog.cpp:211-233, @0x140e02890) answers onClickBuy and onClickMinMax only. onClickMinMax in uiadpushdialog
     /// comes from AdPushLimitedDialog.setMinMax, whose m_maxComp the movie never places (the bundle is an AdPushLimitedBundleDialog
     /// badge stack, minimized through the clickMaximize event, AdPushEntityLimitedBundle::SetBadge :889-895). onClickRandomSalePick
     /// in uiadpushlimiteddialog comes from MeratMarketLimitedItemRenderer.m_randomSalePick, a button the movie's limited renderer
-    /// symbol does not contain, so the listener is never added and the button is never shown.</summary>
+    /// symbol does not contain, so the listener is never added and the button is never shown. FindNamed sees the load-time tree; that
+    /// the movies' timelines place no later instance was checked in the ABC and the GfxLayout dump (AbcProbe, GfxLayout).</summary>
     [Test, GameData]
     public void UnansweredMovieCallbacks_AreNotRaisableByTheseMovies()
     {
