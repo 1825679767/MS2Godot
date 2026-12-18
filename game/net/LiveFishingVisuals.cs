@@ -166,7 +166,8 @@ public sealed class LiveFishingVisuals
     /// asked again every <see cref="RetryMs"/>, at most <see cref="MaxTries"/> times; a new layer (a new field) asks again.</summary>
     void EnsureLine(Visual vis, FishingState.GuideEntry g, RemoteLayer remote, long nowMs)
     {
-        if (vis.LineHandle != 0 && vis.LineRemote == remote) return;
+        // a kept effect that ended by itself (its life ran out, or the effect layer freed it) is let go and asked for again
+        if (vis.LineHandle != 0 && vis.LineRemote == remote && remote.IsKeptEffectLive(vis.LineHandle)) return;
         if (vis.LineHandle != 0) StopLine(vis);
         if (string.IsNullOrEmpty(LineEffect) || remote == null || vis.LineTries >= MaxTries || nowMs < vis.LineRetryAt) return;
         vis.LineTries++;

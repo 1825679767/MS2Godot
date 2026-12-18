@@ -474,6 +474,8 @@ public sealed partial class RemoteLayer
     public object KeptEffectScope => RegionFx;
     /// <summary>Whether a kept effect of the field's effect layer is still in (for the live checks).</summary>
     public bool IsKeptEffect(int id) => RegionFx?.IsKept(id) == true;
+    /// <summary>Whether a kept effect still has a part that draws (<see cref="RegionSkills.IsKeptLive"/>).</summary>
+    public bool IsKeptEffectLive(int id) => RegionFx?.IsKeptLive(id) == true;
 
     /// <summary>
     /// CSceneStateGame::FUN_14171c1d0 (scenestategame.cpp:5511) for a mode 0: its skill level's attack, the objects now, then

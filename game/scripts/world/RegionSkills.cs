@@ -446,6 +446,16 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     /// <summary>Whether a kept effect's handle still names live parts (for the live checks).</summary>
     public bool IsKept(int handle) => kept.ContainsKey(handle);
 
+    /// <summary>Whether a kept effect's handle still has a part that draws: a part that ended by itself (its life ran out, or it was
+    /// freed with the effect layer) leaves its handle in the table, so <see cref="IsKept"/> stays true after it. No allocation.</summary>
+    public bool IsKeptLive(int handle)
+    {
+        if (!kept.TryGetValue(handle, out var nodes)) return false;
+        for (int i = 0; i < nodes.Count; i++)
+            if (IsInstanceValid(nodes[i]) && !nodes[i].IsQueuedForDeletion()) return true;
+        return false;
+    }
+
     /// <summary>Whether a kept effect's handle has a looping part (CEffect m_b2c), including 0%-skipped visual loops.</summary>
     internal bool IsLooping(int handle) => looping.Contains(handle);
 
