@@ -406,7 +406,11 @@ public partial class EquipUgcLookCheck : Node3D
             // the next swap onto the bake copies the materials as they are now: the look is on the baked ones too
             started = Time.GetTicksMsec();
             while (!slot.Baked && Time.GetTicksMsec() - started < 60_000) await Frames(1);
-            if (!slot.Baked) { GD.Print("equip ugc look: baked remote: not back on the bake within 60 s (re-bake not checked)"); return; }
+            if (!slot.Baked)
+            {
+                Expect(false, "baked remote: not back on the bake within 60 s (the look on the re-baked materials is not checked)");
+                return;
+            }
             int drawn = 0, surfaces = 0;
             foreach (var n in meshes)
                 if (GodotObject.IsInstanceValid(n) && n.Mesh != null)
