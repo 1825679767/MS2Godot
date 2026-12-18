@@ -692,6 +692,44 @@ public class GatherRateSyncTests
     }
 
     [Test]
+    [NonParallelizable]   // sets the process-wide CMsTime zone
+    public void CheckDailyRolloverAllocatesNothingPerTick()
+    {
+        // The session tick calls CheckDailyRollover(ServerTime) every frame: steady state (same second, new second, and a
+        // day change with counts to clear) must stay at 0 B.
+        var saved = Ms2.Net.MsTime.Save();
+        try
+        {
+            Ms2.Net.MsTime.SetTimeZone(-32400, 0);
+            var mastery = new MasteryData();
+            long now = new DateTimeOffset(2026, 6, 15, 0, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds();
+            mastery.AddGathering(60000011, 3);
+            mastery.CheckDailyRollover(now);          // seed + JIT warm-up
+            mastery.CheckDailyRollover(now + 86400);  // warm the clear path
+            now += 86400;
+            long least = long.MaxValue;
+            for (int run = 0; run < 3; run++)
+            {
+                mastery.Gathering[60000011] = 3;      // existing key: no dictionary growth
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                for (int i = 0; i < 4000; i++)
+                {
+                    mastery.CheckDailyRollover(now);                  // same second
+                    if ((i & 3) == 0) now++;                          // a new second
+                }
+                now += 86400;
+                mastery.CheckDailyRollover(now);                      // a day change that clears
+                least = Math.Min(least, GC.GetAllocatedBytesForCurrentThread() - before);
+            }
+            Assert.That(least, Is.EqualTo(0), "CheckDailyRollover must not allocate per tick");
+        }
+        finally
+        {
+            Ms2.Net.MsTime.Restore(saved);
+        }
+    }
+
+    [Test]
     [GameData]
     public void OtherPlayersHouseScalesLimitsByPointTwoForMarksAndDialog()
     {
