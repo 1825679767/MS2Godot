@@ -23,6 +23,14 @@ namespace Ms2Godot.Tests;
 /// the live list (CUIService's m_mapDlg), the views' list the input walks read, and the shown views, while its nodes are
 /// freed over the next frames (<see cref="SpreadFree"/>);</item>
 /// <item>when every window is closed, the release queue is empty and no released dialog is left in the tree;</item>
+/// <item>the release queue paces every tree in it: with the world map, the bag, the character and the quest log open, a
+/// close all frees no more nodes in a frame than its share of their total over <see cref="SpreadFree.MaxFrames"/> frames
+/// (the deadline's share alone, <see cref="SpreadFree.FrameShareMs"/> 0) and is done in those frames; the per-frame nodes
+/// and ms of that close all and of the world map alone are then printed at the real share;</item>
+/// <item>the bag opened twice in one frame, and in two frames running: one bag left, shown, its controller once in the
+/// live list, the released copies hidden and below it;</item>
+/// <item>a close all while the tree is paused: the queue still drains in its frames;</item>
+/// <item>a scene change while trees are queued: the queue lets them go;</item>
 /// <item>no script exception is logged meanwhile (a node of a released dialog drawn or called after the queue freed one it
 /// reads).</item>
 /// </list>
@@ -77,6 +85,94 @@ public partial class DialogReopenDriver : Node
     }
 
     Exceptions exceptions;
+
+    public override void _Ready() => ProcessMode = ProcessModeEnum.Always;    // it runs the paused case too
+
+    void Call(string method)
+    {
+        try { typeof(HudScene).GetMethod(method, Private, Type.EmptyTypes)!.Invoke(hud, null); }
+        catch (Exception e) { Fail($"{method} threw {e.GetBaseException().Message}"); }
+    }
+
+    static void CollectAll(Node n, List<MovieDialog> into)
+    {
+        if (n is MovieDialog m) into.Add(m);
+        for (int i = 0, c = n.GetChildCount(); i < c; i++) CollectAll(n.GetChild(i), into);
+    }
+
+    List<MovieDialog> Dialogs(string movie)
+    {
+        var all = new List<MovieDialog>();
+        CollectAll(GetTree().Root, all);
+        return all.Where(m => m.Host?.Controller?.Movie == movie).ToList();
+    }
+
+    // the release queue over the frames of one close: the nodes freed and the ms spent in each
+    long traceFreed;
+    double traceMs;
+    int traceFrames, traceTotal, traceWait;
+    long pausedAt = -1;
+    readonly List<(long Nodes, double Ms)> trace = new();
+
+    /// <summary>Starts a trace, at the close (the queue empty).</summary>
+    void TraceStart()
+    {
+        traceFreed = SpreadFree.Freed; traceMs = SpreadFree.SpentMs; traceFrames = traceWait = 0; trace.Clear();
+    }
+
+    /// <summary>The next frame of the trace; true once the queue is empty (or it never empties: a fail). A close runs its
+    /// tween first: the trace's first frame is the first the queue frees in.</summary>
+    bool TraceStep(string what)
+    {
+        long f = SpreadFree.Freed; double ms = SpreadFree.SpentMs;
+        if (traceFrames == 0 && f == traceFreed)
+        {
+            if (++traceWait > 300) { Fail($"{what}: nothing was freed in 300 frames"); return true; }
+            return false;
+        }
+        traceFrames++;
+        trace.Add((f - traceFreed, ms - traceMs));
+        traceFreed = f; traceMs = ms;
+        if (SpreadFree.Pending == 0) return true;
+        if (traceFrames > 600) { Fail($"{what}: the release queue still holds {SpreadFree.Pending} trees after 600 frames"); return true; }
+        return false;
+    }
+
+    string TraceLine() =>
+        $"{trace.Count} frames, {trace.Sum(x => x.Nodes)} nodes, {trace.Sum(x => x.Ms):0.0} ms; most in a frame {trace.Max(x => x.Nodes)} nodes, "
+        + $"{trace.Max(x => x.Ms):0.00} ms; per frame (nodes/ms) {string.Join(" ", trace.Select(x => $"{x.Nodes}/{x.Ms:0.0}"))}";
+
+    /// <summary>The nodes of each dialog the opens since <see cref="before"/> made, counted and as its view gives them to
+    /// the queue.</summary>
+    string Sizes()
+    {
+        var parts = new List<string>();
+        traceTotal = 0;
+        foreach (var m in Shown().Where(m => !before.Contains(m)))
+        {
+            int real = Count(m), given = 1 + m.View.NodeCount();
+            traceTotal += real;
+            parts.Add($"{m.Host.Controller.Movie} {real} (view count {given})");
+        }
+        return string.Join(", ", parts);
+    }
+
+    /// <summary>The bag after a quick reopen: one left, shown, once in the live list, the released ones hidden and below it.</summary>
+    void CheckOneBag(string at)
+    {
+        var bags = Dialogs("uiinventorydialog");
+        var live = bags.Where(m => !m.Released).ToList();
+        if (live.Count != 1) { Fail($"{at}: {live.Count} bags not released"); return; }
+        var bag = live[0];
+        if (!MovieDialog.IsViewShown(bag)) Fail($"{at}: the bag is not shown");
+        int inLive = MovieDialog.Live.Count(c => c == bag.Host.Controller);
+        if (inLive != 1) Fail($"{at}: the bag's controller is {inLive} times in the live list");
+        foreach (var r in bags.Where(m => m.Released))
+        {
+            if (r.Visible) Fail($"{at}: a released bag is visible");
+            if (r.GetParent() == bag.GetParent() && r.GetIndex() > bag.GetIndex()) Fail($"{at}: a released bag is above the bag");
+        }
+    }
 
     void Finish(string what)
     {
@@ -223,10 +319,124 @@ public partial class DialogReopenDriver : Node
                 GD.Print($"dialog reopen: no movie offline for {noWindow.Count} ids [{string.Join(" ", noWindow)}]");
                 GD.Print($"dialog reopen: reopens whose node count differs from the first open {nodeDiffs.Count} [{string.Join(", ", nodeDiffs)}]");
                 GD.Print($"dialog reopen: closed by the controller's Close (the toggle only opens) {closedByClose.Count} [{string.Join(" ", closedByClose)}]");
-                Finish($"{windows} windows from {ids.Length} ids opened, closed and reopened twice; nodes {nodesAtStart} at the start, "
-                       + $"{nodes} at the end; the release queue freed {SpreadFree.Freed - freedAtStart} nodes");
+                GD.Print($"dialog reopen: {windows} windows from {ids.Length} ids opened, closed and reopened twice; nodes {nodesAtStart} at the start, "
+                         + $"{nodes} at the end; the release queue freed {SpreadFree.Freed - freedAtStart} nodes");
+                wait = 0; stage = 10;
                 return;
             }
+            // the pacing, at the deadline's share alone, then measured at the real share: a close all of the world map, the
+            // bag, the character and the quest log (twice), then the world map alone
+            case 10: case 20:
+                before = Shown();
+                Call("ToggleWorldMap"); wait = 0; stage++;
+                return;
+            case 11: case 21:
+                if (++wait < 40) return;
+                Call("ToggleInventory"); Call("ToggleMyInfo"); Call("ToggleQuestLog"); wait = 0; stage++;
+                return;
+            case 12: case 22:
+            {
+                if (++wait < 60) return;
+                string sizes = Sizes();
+                bool paced = stage == 12;
+                GD.Print($"dialog reopen: close all {(paced ? "at the deadline's share alone" : "at the real share")}: {sizes}");
+                if (paced) SpreadFree.FrameShareMs = 0;
+                Call("CloseAllDialogs");
+                TraceStart(); stage++;
+                return;
+            }
+            case 13: case 23:
+            {
+                bool paced = stage == 13;
+                if (!TraceStep("close all")) return;
+                SpreadFree.FrameShareMs = 1.0;
+                GD.Print($"dialog reopen: close all {(paced ? "paced" : "measured")}: {TraceLine()}");
+                if (paced)
+                {
+                    int share = (traceTotal + SpreadFree.MaxFrames - 1) / SpreadFree.MaxFrames;
+                    // the views give their trees' counts, so the share is flat: a frame takes the share and a few more
+                    int most = share + 16;
+                    if (trace.Max(x => x.Nodes) > most)
+                        Fail($"close all: a frame freed {trace.Max(x => x.Nodes)} nodes, more than {most} ({traceTotal} nodes over {SpreadFree.MaxFrames} frames)");
+                    if (trace.Count > SpreadFree.MaxFrames + 1)
+                        Fail($"close all: the queue took {trace.Count} frames, more than {SpreadFree.MaxFrames + 1}");
+                }
+                GD.Print($"dialog reopen: counts made good while freeing {SpreadFree.Recounts}");
+                wait = 0; stage = paced ? 20 : 30;
+                return;
+            }
+            case 30:
+                before = Shown();
+                Call("ToggleWorldMap"); wait = 0; stage = 31;
+                return;
+            case 31:
+                if (++wait < 60) return;
+                GD.Print($"dialog reopen: world map alone: {Sizes()}");
+                Call("ToggleWorldMap"); TraceStart(); stage = 32;
+                return;
+            case 32:
+                if (!TraceStep("world map")) return;
+                GD.Print($"dialog reopen: world map measured: {TraceLine()}");
+                wait = 0; stage = 40;
+                return;
+            // the bag twice in one frame, then in two frames running
+            case 40:
+                Call("OpenInventory"); wait = 0; stage = 41;
+                return;
+            case 41:
+                if (++wait < 40) return;
+                Call("OpenInventory"); Call("OpenInventory");
+                CheckOneBag("two opens in one frame");
+                wait = 0; stage = 42;
+                return;
+            case 42:
+                ++wait;
+                if (wait == 1) CheckOneBag("two opens in one frame, the next frame");
+                else if (wait == 3) Call("OpenInventory");
+                else if (wait == 4) { CheckOneBag("an open in one frame"); Call("OpenInventory"); CheckOneBag("an open in the next frame"); }
+                else if (wait == 5) CheckOneBag("opens in two frames running, the next frame");
+                if (wait < 40) return;
+                CheckOneBag("quick opens, settled");
+                Call("CloseAllDialogs"); wait = 0; stage = 50;
+                return;
+            // paused: the queue still drains
+            case 50:
+                if (++wait < 40 || SpreadFree.Pending > 0) return;
+                Call("ToggleInventory"); wait = 0; stage = 51;
+                return;
+            case 51:   // the close runs a tween first, which a pause holds: the game pauses once the bag is released
+                if (++wait < 40) return;
+                Call("CloseAllDialogs"); TraceStart(); stage = 52;
+                return;
+            case 52:
+                if (SpreadFree.Pending > 0 && !GetTree().Paused) { GetTree().Paused = true; pausedAt = SpreadFree.Freed; }
+                if (!TraceStep("paused")) return;
+                if (pausedAt < 0 || SpreadFree.Freed == pausedAt) Fail("paused: the queue freed nothing while paused");
+                GetTree().Paused = false;
+                GD.Print($"dialog reopen: close all while paused: {TraceLine()}");
+                if (trace.Count > SpreadFree.MaxFrames + 1) Fail($"paused: the queue took {trace.Count} frames");
+                wait = 0; stage = 60;
+                return;
+            // a scene change while trees are queued
+            case 60:
+                Call("ToggleWorldMap"); Call("ToggleInventory"); wait = 0; stage = 61;
+                return;
+            case 61:
+                if (++wait < 60) return;
+                Call("CloseAllDialogs"); wait = 0; stage = 62;
+                return;
+            case 62:
+                if (SpreadFree.Pending == 0 && ++wait < 300) return;   // the closes' tweens first
+                if (SpreadFree.Pending == 0) Fail("scene change: nothing queued in 300 frames");
+                GD.Print($"dialog reopen: {SpreadFree.Pending} trees queued at the scene change");
+                GetTree().ChangeSceneToFile("res://ui/hud.tscn");
+                wait = 0; stage = 63;
+                return;
+            case 63:
+                if (SpreadFree.Pending > 0 && ++wait < 60) return;
+                if (SpreadFree.Pending > 0) Fail($"scene change: {SpreadFree.Pending} trees still queued 60 frames after it");
+                Finish("every window reopened; the release queue paced, the quick reopens, the paused close and the scene change held");
+                return;
         }
     }
 }
