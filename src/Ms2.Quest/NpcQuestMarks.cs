@@ -65,7 +65,8 @@ public sealed class NpcQuestMarks
     {
         var best = Mark.None;
         int bestScore = 0;
-        foreach (int id in Quests(npc))
+        if (!byNpc.TryGetValue(npc, out var ids)) return best;
+        foreach (int id in ids)   // the list itself, not the IReadOnlyList: no boxed enumerator for the every-second refresh
         {
             if (!all && !IsDisplayed(id)) continue;
             int score = Score(npc, id, ctx, rules, out int state);
