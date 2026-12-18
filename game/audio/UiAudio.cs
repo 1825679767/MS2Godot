@@ -24,6 +24,11 @@ public partial class UiAudio : Node
 
     readonly AudioStreamPlayer[] players = new AudioStreamPlayer[PlayerCount];
     readonly bool[] looping = new bool[PlayerCount];
+    /// <summary>The event limits of the UI sounds (<see cref="UiEventLimits"/>): the players below and the handle sounds of
+    /// <see cref="FieldAudio.PlayEventHandle"/> share them.</summary>
+    internal readonly UiEventLimits EventLimits = new();
+    /// <summary>The <see cref="EventLimits"/> ticket of each player's sound (0: none).</summary>
+    readonly int[] playerTicket = new int[PlayerCount];
     int next;
     SoundLibrary library;
     SystemSoundTable systemSounds;
@@ -252,6 +257,7 @@ public partial class UiAudio : Node
         if (!clips.TryGetValue(path, out var found)) clips[path] = found = library.ResolveEventClips(path);
         var clip = found == null ? null : found[library.PickWave(path)];
         if (clip == null) return false;
+        // a sound the event's limit fails plays nothing; the client's PlaySystemSound has made the effect by then, so it still returns its id
         PlayClip(clip, keep: KeepsStream(clip));
         if (Ms2Godot.Net.LiveSession.LiveCheck) GD.Print($"audio: event {path} -> {clip.Name} volume {clip.Volume:F2}{(clip.Loops ? " loops" : "")}");
         return true;
@@ -274,6 +280,8 @@ public partial class UiAudio : Node
     /// this play only. Returns the player it plays on, or null when nothing plays.</summary>
     internal AudioStreamPlayer PlayClip(SoundClip clip, bool keep)
     {
+        int ticket = AdmitEvent(clip);
+        if (ticket == 0) return null;
         AudioStreamWav wav;
         if (keep)
         {
@@ -290,10 +298,13 @@ public partial class UiAudio : Node
             var pcm = PlayDecodes.Decode(clip, "ui once");
             wav = pcm == null ? null : FieldAudio.EventStream(pcm, clip);
         }
-        if (wav == null) return null;
+        if (wav == null) { EventLimits.Release(ticket); return null; }
         int slot = Slot();
-        if (slot < 0) return null;
+        if (slot < 0) { EventLimits.Release(ticket); return null; }
         var player = players[slot];
+        EventLimits.Release(playerTicket[slot]);   // the sound this player was cut off from
+        playerTicket[slot] = ticket;
+        EventLimits.Bind(ticket, () => { if (IsInstanceValid(player)) player.Stop(); });
         looping[slot] = clip.Loops;   // a looping event plays until the next UI sound takes its player
         player.Stream = wav;
         player.VolumeDb = Mathf.LinearToDb(clip.Volume);
@@ -301,6 +312,18 @@ public partial class UiAudio : Node
         if (Ms2Godot.Net.LiveSession.LiveCheck) FieldAudio.LogGain("ui", clip, clip.Volume, player.Bus);
         player.Play();
         return player;
+    }
+
+    /// <summary>The <see cref="EventLimits"/> ticket of a new UI sound, 0 when its event's limit fails it.</summary>
+    internal int AdmitEvent(SoundClip clip)
+    {
+        var ev = clip.Event;
+        double now = Time.GetTicksUsec() / 1e6;
+        int ticket = EventLimits.Admit(ev, clip.Volume, clip.Seconds, clip.Loops, now);
+        if (Ms2Godot.Net.LiveSession.LiveCheck)
+            GD.Print($"audio: ui event {ev?.FullPath ?? clip.Name} max {ev?.MaxPlaybacks} behavior {ev?.MaxPlaybacksBehavior} "
+                     + (ticket == 0 ? "failed" : "plays") + $", {EventLimits.SoundingOf(ev, now)} of the event sounding");
+        return ticket;
     }
 
     /// <summary>The UI player the next sound takes: one holding a looping sound first, then a free one, then the oldest;

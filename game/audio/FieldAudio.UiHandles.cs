@@ -13,6 +13,8 @@ public partial class FieldAudio
 {
     readonly Dictionary<long, (AudioStreamPlayer Player, long StartMs)> uiHandles = new();
     long lastUiHandle;
+    /// <summary>Each handle sound's event instance (<see cref="UiAudio.AdmitEvent"/>).</summary>
+    readonly Dictionary<long, int> handleTickets = new();
 
     /// <summary>The sound of <paramref name="key"/> played, and its handle (0 when nothing plays).</summary>
     public long PlayUiHandle(string key, string arg = "") => UiSoundPath(key, arg) is { } path ? PlayEventHandle(path, key) : 0;
@@ -23,12 +25,15 @@ public partial class FieldAudio
     {
         key ??= path;
         if (library?.ResolveEvent(path) is not { } clip) return 0;
+        int ticket = ui?.AdmitEvent(clip) ?? 0;   // the event's max playbacks, as for every UI sound
+        if (ui != null && ticket == 0) return 0;
         var pcm = PlayDecodes.Decode(clip, "ui handle");
-        if (pcm == null) return 0;
+        if (pcm == null) { ui?.EventLimits.Release(ticket); return 0; }
         var player = new AudioStreamPlayer { Stream = EventStream(pcm, clip), VolumeDb = Mathf.LinearToDb(clip.Volume), Bus = SoundBuses.Of(clip.Category) };
         AddChild(player);
         long handle = ++lastUiHandle;
         uiHandles[handle] = (player, System.Environment.TickCount64);
+        if (ticket != 0) { handleTickets[handle] = ticket; ui.EventLimits.Bind(ticket, () => StopUi(handle)); }
         player.Finished += () => StopUi(handle);
         player.Play();
         if (Ms2Godot.Net.LiveSession.LiveCheck) GD.Print($"audio: ui sound {key} handle {handle} -> {clip.Name}{(clip.Loops ? " loops" : "")}");
@@ -39,6 +44,7 @@ public partial class FieldAudio
     public void StopUi(long handle)
     {
         if (handle == 0 || !uiHandles.Remove(handle, out var h)) return;
+        if (handleTickets.Remove(handle, out int ticket)) ui?.EventLimits.Release(ticket);
         var player = h.Player;
         if (!IsInstanceValid(player)) return;
         if (Ms2Godot.Net.LiveSession.LiveCheck)
