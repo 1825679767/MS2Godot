@@ -77,4 +77,44 @@ public class RuntimeReleaseTests
         }
         finally { Runtime.Current = prev; }
     }
+
+    static void OnOwnThread(Action a)
+    {
+        Exception error = null;
+        var t = new Thread(() => { try { Runtime.Current = null; a(); } catch (Exception e) { error = e; } });
+        t.Start();
+        t.Join();
+        if (error != null) throw error;
+    }
+
+    [Test]
+    public void AGuardDoesNotSetBackARuntimeReleasedInsideIt()
+    {
+        Runtime after = null;
+        bool ran = false;
+        OnOwnThread(() =>
+        {
+            var rt = new Runtime();
+            ran = rt.Guard("t", () => Runtime.Release(rt));   // a dialog freed from one of its own callbacks
+            after = Runtime.Current;
+        });
+        Assert.That(ran, Is.True);
+        Assert.That(after, Is.Null, "the Guard's end leaves no runtime current");
+    }
+
+    [Test]
+    public void AGuardDoesNotRestoreAReleasedRuntimeItFoundCurrent()
+    {
+        Runtime a = null, b = null, after = null;
+        OnOwnThread(() =>
+        {
+            a = new Runtime();
+            b = new Runtime();
+            a.Guard("a", () => { });                    // a is the thread's current one
+            b.Guard("b", () => Runtime.Release(a));     // a's movie goes while another movie's call runs
+            after = Runtime.Current;
+        });
+        Assert.That(after, Is.Not.SameAs(a), "the released runtime is not set back");
+        Assert.That(after, Is.SameAs(b), "the running one stays current, as a Guard leaves it");
+    }
 }
