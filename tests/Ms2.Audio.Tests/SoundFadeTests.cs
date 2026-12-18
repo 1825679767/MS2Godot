@@ -127,9 +127,6 @@ public class SoundFadeTests
         return new SoundVolumes(c, allMute, false, 1f);
     }
 
-    // A field enter movie fades bgm and environment out; about 150 ms later the field answer reapplies the sound options
-    // (the instrument manager's map left), then the field's bgm cue reads the music volume. The bgm must stay out for the
-    // whole movie and come back with the movie's end.
     // A field build during the movie (a trigger move while the cut scene plays): the field audio's open applies the saved
     // volumes to the mix directly, then reasserts the holds. Bgm and environment stay out; the movie's end brings them back.
     [Test]
@@ -165,6 +162,9 @@ public class SoundFadeTests
         Assert.That(mix.Volume(1), Is.EqualTo(0.4f));
     }
 
+    // A field enter movie fades bgm and environment out; about 150 ms later the field answer reapplies the sound options
+    // (the instrument manager's map left), then the field's bgm cue reads the music volume. The bgm must stay out for the
+    // whole movie and come back with the movie's end.
     [Test]
     public void ACutSceneFadeOutHoldsAgainstAReapplyAndALaterBgmCue()
     {
