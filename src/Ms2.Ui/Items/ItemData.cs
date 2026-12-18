@@ -807,10 +807,14 @@ public sealed class ItemData
 
     /// <summary>
     /// GMS2 ItemProperty's constructor (@0x1403516a0, string at @0x1403516ec) fills slotIcon with "icon0.png" and the GMS2 item
-    /// files write it out for rows that name no icon (29 rows: 26 without a slot, 2 hair, 1 earring). That is "no icon", not a
+    /// files write it out for rows that name no icon: 706 rows carry the value, 677 of them customize rows with a real
+    /// slotIconCustom, and 29 have no custom icon either (26 without a slot, 2 hair, 1 earring). That is "no icon", not a
     /// file: wrapped into the item/icon/{0}.png pattern it names item/icon/icon0.png.png, which no pack holds. Treated as
     /// empty it falls back to item/icon/{id}.png (27 of the 29 ship that file). KMS data never holds the value, and a KMS row
     /// that does keeps the client's rule.
+    /// Deviation: retail GMS2 wraps the value like any slotIcon (the only code reference to the string "icon0.png" is the
+    /// constructor @0x1403516a0, so no special case exists), i.e. item/icon/icon0.png.png and a blank icon; we show
+    /// item/icon/{id}.png where the pack ships it.
     /// </summary>
     string NoPlaceholder(string slotIcon) =>
         gms2File != null && string.Equals(slotIcon, "icon0.png", StringComparison.OrdinalIgnoreCase) ? "" : slotIcon;
