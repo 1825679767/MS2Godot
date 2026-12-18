@@ -466,6 +466,8 @@ public sealed class QuestRules
     /// of the next Friday) times the group id plus the seed, else 0. Null when the selector is unknown. The pick of a group
     /// and a random seed is kept (the npc quest marks ask it for each group quest of each npc every second): the list is
     /// shared, callers only read it.
+    /// Callers must not change the returned list: it is the kept pick every later ask gets (a List, not an IReadOnlyList,
+    /// so a foreach over it boxes no enumerator).
     /// </summary>
     public List<uint> Pick(int groupId, int seed)
     {
@@ -503,6 +505,7 @@ public sealed class QuestRules
         return picked;
     }
 
+    /// <summary>The pick of a group with no quests, shared by every such ask: callers must not change it.</summary>
     static readonly List<uint> NoPick = new();
     readonly Dictionary<int, (int Seed, List<uint> Picked)> picks = new();
 
