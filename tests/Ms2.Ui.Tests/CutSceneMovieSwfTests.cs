@@ -237,13 +237,24 @@ public class CutSceneMovieSwfTests
     [GameData]
     public void TheOwnRateStepAllocatesNothingBeyondTheFramesItBuilds()
     {
-        Measure(true);   // the first run in a process pays a one-off 64 B (a lazy static of the step), so a lone run failed on it
-        var (stepBytes, stepFrames, first, last, frames) = Measure(true);
-        var (baseBytes, baseFrames, _, _, _) = Measure(false);
+        // the thread's allocation counter also moves with a collection another test thread triggers in the middle of the 1000 frames
+        // (a one-off 64 B on the first run in a process, 41 KB in a full parallel run), and the drive's own code allocates nothing on
+        // any run: the lowest of five runs is the drive's cost without that noise
+        var (stepBytes, stepFrames, first, last, frames) = Lowest(true);
+        var (baseBytes, baseFrames, _, _, _) = Lowest(false);
         TestContext.Out.WriteLine($"frames {first}..{last} of {frames}: the step {stepBytes} B on {stepFrames} frames, GotoFrame alone {baseBytes} B on {baseFrames} frames");
         Assert.That(last - first, Is.InRange(999, 1001), "one frame per step");
-        Assert.That(stepBytes, Is.LessThanOrEqualTo(baseBytes));
+        // a few hundred bytes of the whole run move with the tiered JIT's timing (8072 and 8312 B were both seen for the same code); an
+        // allocation in the step would cost 24 B or more on each of the 1000 frames, and show in the allocating frame count too
+        Assert.That(stepBytes, Is.LessThanOrEqualTo(baseBytes + 512));
         Assert.That(stepFrames, Is.LessThanOrEqualTo(baseFrames));
+
+        static (long bytes, int allocating, int first, int last, int frames) Lowest(bool step)
+        {
+            var best = Measure(step);
+            for (int i = 0; i < 4; i++) { var m = Measure(step); if (m.bytes < best.bytes) best = m; }
+            return best;
+        }
 
         static (long bytes, int allocating, int first, int last, int frames) Measure(bool step)
         {
