@@ -49,7 +49,7 @@ public sealed class MovieSource
     /// for no limit. Past it, after an open, the least recently used of them are let go. A movie is in use while a player
     /// opened from it lives (its dialog open, or closed and not yet collected): letting it go would free nothing, and the
     /// HUD's movies stay open all session. A movie read as a library (an import, a library of <see cref="Open"/>) is kept as
-    /// long as the source: every dialog reads the shared ones.
+    /// long as the source: every dialog reads the shared ones. So is a movie warmed (<see cref="Warm"/>).
     /// </summary>
     public long Budget { get; set; }
 
@@ -57,7 +57,7 @@ public sealed class MovieSource
     /// movie, its layout) lets it go too.</summary>
     public Action<string> Forget { get; set; }
 
-    // the movies read as libraries (never let go), and the others by last use, the most recent last; under its own lock
+    // the movies read as libraries or warmed (never let go), and the others by last use, the most recent last; under its own lock
     readonly HashSet<string> pinned = new(StringComparer.OrdinalIgnoreCase);
     readonly LinkedList<string> used = new();
     readonly Dictionary<string, LinkedListNode<string>> usedAt = new(StringComparer.OrdinalIgnoreCase);
@@ -219,11 +219,13 @@ public sealed class MovieSource
     /// Reads and parses what <see cref="Open"/> of <paramref name="key"/> reads before it makes the runtime: the movie and its
     /// imports, their ABC blocks and their layouts. Safe on another thread (the caches above), so a dialog that opens on
     /// its own in play (a level-up notice, the revival dialog) can have these ready before it opens; its open then makes
-    /// only its runtime, player and display list.
+    /// only its runtime, player and display list. A warmed movie is kept as long as the source, like a library: under a
+    /// <see cref="Budget"/> it would be the least recently used one by the time it opens (a revival dialog at a death).
     /// </summary>
     public void Warm(string key)
     {
         key = Path.GetFileNameWithoutExtension(key);
+        Pin(key);
         if (Movie(key) is not { } m) return;
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { key };
         void Imports(SwfMovie mm)
