@@ -471,14 +471,21 @@ public sealed class UiAssets
     static readonly PackCache<Dictionary<string, WeakReference<Texture2D>>> atlases = new();
 
     /// <summary>
-    /// The bytes of atlas textures the most recent <see cref="Atlas"/> calls of a pack set keep (32 MB of texture memory; the
-    /// bag, character, quest and item tooltip windows draw 10.3 MB): a dialog closed and opened again takes its atlases from
-    /// here, not from the cache file again (with the weak cache alone a collection between the close and the reopen took
-    /// them, and the reopen's frame read, decoded and uploaded them again: up to 12 ms, an atlas or two on most reopens).
-    /// Past it the least recently asked ones are let go to the weak cache (still shared while something draws them).
-    /// Settable for the checks.
+    /// The bytes of atlas textures the most recent <see cref="Atlas"/> calls of a pack set keep (4 MB of texture memory, the
+    /// most the keep adds to it while the windows that asked them are closed): a dialog closed and opened again takes its
+    /// atlases from here, not from the cache file again (with the weak cache alone a collection between the close and the
+    /// reopen took them, and the reopen's frame read, decoded and uploaded them again: 0.1-0.9 ms for the item tooltip's and
+    /// the bag's, up to 22 ms on a loaded machine). Past it the least recently asked ones are let go to the weak cache
+    /// (still shared while something draws them). Settable for the checks.
     /// </summary>
-    public static long AtlasKeepBudget = 32L << 20;
+    public static long AtlasKeepBudget = 4L << 20;
+
+    /// <summary>
+    /// The largest atlas kept (1 MB): the small shared ones (the tooltip's, the bag's, the common components') stay together
+    /// within the budget; a bigger one (the name tags' 2 MB, the quest log's 2.9 MB, the character window's 3.4 MB, the
+    /// skill book tree's 2-4 MB pages) would push them out, and is read again on its reopen. Settable for the checks.
+    /// </summary>
+    public static long AtlasKeepLargest = 1L << 20;
 
     /// <summary>The atlases kept now and their bytes, over every pack set (a diagnostic; per pack set: <see cref="KeptAtlases"/>).
     /// Updated under each pack set's own lock, so through Interlocked.</summary>
@@ -513,6 +520,7 @@ public sealed class UiAssets
         if (made > 0) k.Sizes[file] = made;
         if (!k.Sizes.TryGetValue(file, out long bytes)) return;
         if (k.Held.Remove(file, out e)) Unkept(k, e.Bytes);
+        if (bytes > Math.Min(AtlasKeepLargest, AtlasKeepBudget)) return;
         k.Held[file] = (tex, bytes, now, serial);
         k.Bytes += bytes; Interlocked.Add(ref AtlasKeptBytes, bytes); Interlocked.Increment(ref AtlasKeptCount);
         TrimKept(k, file);

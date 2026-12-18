@@ -15,9 +15,9 @@ namespace Ms2Godot.Tests;
 /// <item><see cref="UiAssets.Shared"/> is one object per pack set, and the string table is read once per language;</item>
 /// <item>the atlases: a texture something draws stays the one every UiAssets gets; one nothing draws any more stays kept
 /// through collections while the most recent atlases fit <see cref="UiAssets.AtlasKeepBudget"/> (a closed dialog opened
-/// again takes the same texture; the former shape made it again after any collection); past the budget the least recently
-/// asked one is let go, a collection takes it, and the next <see cref="UiAssets.Atlas"/> makes it again, with the same
-/// pixels; a scene that ends (<see cref="UiAssets.ReleaseKeptAtlases"/>) lets go of the kept atlases it asked last, and not
+/// again takes the same texture; the former shape made it again after any collection); one past
+/// <see cref="UiAssets.AtlasKeepLargest"/> is not kept; past the budget the least recently asked one is let go, a
+/// collection takes it, and the next <see cref="UiAssets.Atlas"/> makes it again, with the same pixels; a scene that ends (<see cref="UiAssets.ReleaseKeptAtlases"/>) lets go of the kept atlases it asked last, and not
 /// of ones another UiAssets asked after it.</item>
 /// </list>
 /// Needs MS2_DATA (or local.cfg). Quits with 0 when it holds, else 1.
@@ -81,8 +81,13 @@ public partial class UiAssetsShareCheck : Node
             if (other != null) break;
         }
         Is(file != null && other != null, "two atlas files of the common movies");
+        // the common movies' atlases are past the default largest kept one (4 MB, 1 MB): the checks set their own
+        // budget and largest, from the atlases' own bytes
+        long budget = UiAssets.AtlasKeepBudget, largest = UiAssets.AtlasKeepLargest;
         if (file != null && other != null)
+        try
         {
+            UiAssets.AtlasKeepBudget = UiAssets.AtlasKeepLargest = 64L << 20;
             var sprite = new Sprite2D { Texture = a.Atlas(file) };
             AddChild(sprite);
             var size = sprite.Texture?.GetSize();
@@ -107,6 +112,7 @@ public partial class UiAssetsShareCheck : Node
             var c = new UiAssets(packs);
             ulong scene = c.Atlas(other)?.GetInstanceId() ?? 0;
             Is(scene != 0 && a.KeptAtlases.Count == kept.Count + 1, $"{other}: {a.KeptAtlases.Count} atlases kept after a scene's ask, {kept.Count} before");
+            long otherBytes = a.KeptAtlases.Bytes - kept.Bytes;
             c.ReleaseKeptAtlases();
             c = null;
             Is(a.KeptAtlases.Count == kept.Count && a.KeptAtlases.Bytes == kept.Bytes, $"{a.KeptAtlases.Count} atlases ({a.KeptAtlases.Bytes} bytes) kept after the scene released its own, {kept.Count} ({kept.Bytes}) before");
@@ -114,23 +120,28 @@ public partial class UiAssetsShareCheck : Node
             Is(!IsInstanceValid(InstanceFromId(scene)), $"{other}: a scene's atlas was kept after the scene released its own");
             Is(IsInstanceValid(InstanceFromId(held)) && b.Atlas(file)?.GetInstanceId() == held, $"{file}: an atlas another UiAssets asked last went with the scene's");
 
-            // a budget for one atlas: asking another lets the least recently asked one go, and a collection takes it
-            long budget = UiAssets.AtlasKeepBudget;
-            try
-            {
-                UiAssets.AtlasKeepBudget = 1;
-                a.TrimKeptAtlases();
-                var second = a.Atlas(other);
-                Is(second != null && a.KeptAtlases.Count == 1, $"{other}: {a.KeptAtlases.Count} atlases kept past a one-atlas budget");
-                for (int i = 0; i < 3; i++) { GC.Collect(); GC.WaitForPendingFinalizers(); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
-                Is(!IsInstanceValid(InstanceFromId(held)), "an atlas past the keep budget that nothing draws was kept");
-                var again = b.Atlas(file);
-                Is(again != null && again.GetInstanceId() != held && again.GetSize() == size, $"{file} made again after it was let go");
-                Is(pixels != null && again?.GetImage()?.GetData() is { } p2 && p2.AsSpan().SequenceEqual(pixels), $"{file} made again with other pixels");
-                Is(a.KeptAtlases.Count == 1, $"{a.KeptAtlases.Count} atlases kept past a one-atlas budget");
-            }
-            finally { UiAssets.AtlasKeepBudget = budget; }
+            // one past the largest kept is not kept: once nothing draws it, a collection takes it
+            UiAssets.AtlasKeepLargest = otherBytes - 1;
+            ulong big = a.Atlas(other)?.GetInstanceId() ?? 0;
+            Is(big != 0 && a.KeptAtlases.Count == kept.Count, $"{other}: {a.KeptAtlases.Count} atlases kept after asking one past the largest ({otherBytes} bytes), {kept.Count} before");
+            for (int i = 0; i < 3; i++) { GC.Collect(); GC.WaitForPendingFinalizers(); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
+            Is(!IsInstanceValid(InstanceFromId(big)), $"{other}: an atlas past the largest kept that nothing draws was kept");
+            UiAssets.AtlasKeepLargest = 64L << 20;
+
+            // a budget of other's bytes: asking it lets every other kept one go (the least recently asked first), and a
+            // collection takes file
+            UiAssets.AtlasKeepBudget = otherBytes;
+            a.TrimKeptAtlases();
+            var second = a.Atlas(other);
+            Is(second != null && a.KeptAtlases.Count == 1, $"{other}: {a.KeptAtlases.Count} atlases kept past a one-atlas budget");
+            for (int i = 0; i < 3; i++) { GC.Collect(); GC.WaitForPendingFinalizers(); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
+            Is(!IsInstanceValid(InstanceFromId(held)), "an atlas past the keep budget that nothing draws was kept");
+            var again = b.Atlas(file);
+            Is(again != null && again.GetInstanceId() != held && again.GetSize() == size, $"{file} made again after it was let go");
+            Is(pixels != null && again?.GetImage()?.GetData() is { } p2 && p2.AsSpan().SequenceEqual(pixels), $"{file} made again with other pixels");
+            Is(a.KeptAtlases.Count == 1 && a.KeptAtlases.Bytes <= otherBytes, $"{a.KeptAtlases.Count} atlases ({a.KeptAtlases.Bytes} bytes) kept past a one-atlas budget");
         }
+        finally { UiAssets.AtlasKeepBudget = budget; UiAssets.AtlasKeepLargest = largest; }
 
         GD.Print($"ui assets share: {(fails.Count == 0 ? "ok" : "FAIL " + string.Join("; ", fails))}");
         GetTree().Quit(fails.Count == 0 ? 0 : 1);
