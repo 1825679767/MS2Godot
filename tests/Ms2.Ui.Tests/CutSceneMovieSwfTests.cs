@@ -102,6 +102,169 @@ public class CutSceneMovieSwfTests
         Assert.That(bad, Is.Empty, string.Join("\n", bad));
     }
 
+    /// <summary>Whole list. Deviation from the client: the client's Scaleform runs every timeline of a movie on the one FrameTime of
+    /// its level-0 movie (MovieImpl::SetLevelMovie, sfr_gfx_01i.cpp:3177; Advance, :4061-4104), so a swf the pane's Loader loads plays
+    /// at the pane's 24 fps, 2.5 times its own 60, and its sound ends long before the picture. The pane's controller plays the loaded
+    /// swf at its own rate on the sound's clock (<see cref="CutSceneMovieController.StepSwf"/>), so the pane holds the swf's own length,
+    /// which is its sound's length within a third of a second (the Blackstar GMS2 sound is 0.30 s shorter than its frames). The end
+    /// path is the client's: the movie's onPlayEnterFrame at currentFrame == totalFrames calls onSwfStop, and Exit sends the one
+    /// Trigger request, on the host frame after the last own frame.</summary>
+    [Test]
+    [GameData]
+    public void EverySwfCutSceneHoldsItsOwnLengthAndStopsAtItsSoundEnd()
+    {
+        var (packs, src) = Open();
+        var bad = new List<string>();
+        int checkedCount = 0;
+        foreach (var path in SwfPaths(packs))
+        {
+            var entry = packs.FindByFileName("Resource/Gfx", Path.ChangeExtension(Path.GetFileName(path), ".gfx").ToLowerInvariant());
+            if (entry == null) continue;
+            var swf = Ms2.Swf.SwfMovie.Parse(packs.Read("Resource/Gfx", entry));
+            // the drive's precondition: only the main timeline moves (a sprite of more frames would stay at the pane's rate)
+            foreach (var ch in swf.Characters.Values)
+                if (ch.Kind == Ms2.Swf.CharKind.Sprite && (ch.Timeline?.FrameCount ?? 0) > 1) bad.Add($"{path}: sprite {ch.Id} has {ch.Timeline.FrameCount} frames");
+            var (c, state, rt, p, sent) = Pane(src, packs);
+            state.Start(path, 9);
+            c.Play(path);
+            c.SwfFrameRate = swf.FrameRate;
+            int ticks = 0;
+            double step = 1.0 / p.FrameRate;
+            for (; ticks < 20000 && c.SwfStops == 0; ticks++) { p.Tick(); c.StepSwf(step); }
+            double hold = ticks * step, own = swf.FrameCount / swf.FrameRate;
+            double sound = Ms2.Audio.SwfStreamDecoder.Decode(swf)?.Seconds ?? 0;
+            TestContext.Out.WriteLine($"{path}: {swf.FrameCount} frames at {swf.FrameRate} fps ({own:F2} s), sound {sound:F2} s, pane holds {hold:F2} s at {p.FrameRate} fps");
+            // the Loader's content arrives on the tick after playSwfMovie; the stop comes on the host frame after the last own frame
+            if (c.SwfStops != 1 || hold < own || hold > own + 3 * step) bad.Add($"{path}: stopped {c.SwfStops} after {hold:F3} s, expected {own:F3}..{own + 3 * step:F3}");
+            if (sound > 0 && Math.Abs(hold - sound) > 0.35 + 3 * step) bad.Add($"{path}: holds {hold:F2} s, its sound is {sound:F2} s");
+            if (sent.Count != 1 || sent[0] is not CutSceneExitTrigger { CutSceneId: 9 }) bad.Add($"{path}: {sent.Count} sends at the stop");
+            if (rt.Errors.Count > 0) bad.Add($"{path}: {rt.Errors.Count} errors, e.g. {rt.Errors[0]}");
+            // and only the last frame has a script: a frame the drive jumps over runs none
+            if ((c.Host.Get(c.Host.Entity, "m_swfLoader") as AsLoader)?.content is not AsMovieClip content) bad.Add($"{path}: no loaded content");
+            else foreach (int f in content.FrameScripts.Keys)
+                    if (f < content.totalFrames - 1) bad.Add($"{path}: a frame script on frame {f} of {content.totalFrames}");
+            checkedCount++;
+        }
+        Assert.That(checkedCount, Is.GreaterThan(0));
+        Assert.That(bad, Is.Empty, string.Join("\n", bad));
+    }
+
+    static (CutSceneMovieController c, CutSceneMovie state, Runtime rt, Player p, List<IOutPacket> sent, Ms2.Swf.SwfMovie swf) Blackstar()
+    {
+        var (packs, src) = Open();
+        var path = SwfPaths(packs).First(s => s.Contains("Blackstar", StringComparison.OrdinalIgnoreCase));
+        var entry = packs.FindByFileName("Resource/Gfx", Path.ChangeExtension(Path.GetFileName(path), ".gfx").ToLowerInvariant());
+        var swf = Ms2.Swf.SwfMovie.Parse(packs.Read("Resource/Gfx", entry));
+        var (c, state, rt, p, sent) = Pane(src, packs);
+        state.Start(path, 9);
+        c.Play(path);
+        c.SwfFrameRate = swf.FrameRate;
+        return (c, state, rt, p, sent, swf);
+    }
+
+    /// <summary>The skip still works on an own-rate swf: the box's yes (Exit) sends the Trigger request while the movie plays, the
+    /// server's stop hides the pane, and the movie's hide tween ends it (onHideComplete) with no swf stop of its own.</summary>
+    [Test]
+    [GameData]
+    public void AnOwnRateSwfCutSceneStillSkipsAndHides()
+    {
+        var (c, state, rt, p, sent, swf) = Blackstar();
+        double step = 1.0 / p.FrameRate;
+        for (int i = 0; i < 5 * p.FrameRate; i++) { p.Tick(); c.StepSwf(step); }
+        var content = (c.Host.Get(c.Host.Entity, "m_swfLoader") as AsLoader)?.content as AsMovieClip;
+        Assert.That(content, Is.Not.Null);
+        Assert.That(content.Frame, Is.InRange((int)(4.9 * swf.FrameRate), (int)(5.1 * swf.FrameRate)), "5 s in at the swf's own rate");
+        state.Exit();
+        Assert.That(sent, Has.Count.EqualTo(1));
+        Assert.That(sent[0], Is.InstanceOf<CutSceneExitTrigger>());
+        int hidden = 0;
+        c.HideComplete += () => hidden++;
+        state.Stop();
+        c.Stop();
+        Assert.That(c.Hiding, Is.True);
+        for (int i = 0; i < 10 * p.FrameRate && hidden == 0; i++) { p.Tick(); c.StepSwf(step); }
+        Assert.That(hidden, Is.EqualTo(1), "onHideComplete ends the pane");
+        Assert.That(c.SwfStops, Is.Zero);
+        Assert.That(sent, Has.Count.EqualTo(1));
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
+    /// <summary>The sound sync is the client's AudioMaster one (sfr_gfx_08e.cpp:413-433). A sound that leads by more than 0.1 s moves
+    /// the picture to it at once; a smaller drift does not. A picture that leads keeps its clock (the host moves the sound to it), so
+    /// the pane never waits. After the sound's end the clock runs on the real delta to the last frame.</summary>
+    [Test]
+    [GameData]
+    public void TheOwnRateClockCatchesUpALeadingSoundAndNeverWaitsForALateOne()
+    {
+        var (c, state, rt, p, sent, swf) = Blackstar();
+        double step = 1.0 / p.FrameRate;
+        for (int i = 0; i < 2 * p.FrameRate; i++) { p.Tick(); c.StepSwf(step); }
+        var content = (c.Host.Get(c.Host.Entity, "m_swfLoader") as AsLoader)?.content as AsMovieClip;
+        Assert.That(content, Is.Not.Null);
+        Assert.That(c.SwfDriven, Is.True);
+        // (a) the sound leads by 0.5 s: the clock and the frame jump to it
+        double clock = c.SwfClock;
+        p.Tick(); c.StepSwf(step, clock + 0.5);
+        Assert.That(c.SwfClock, Is.EqualTo(clock + 0.5).Within(1e-9));
+        Assert.That(content.Frame, Is.EqualTo((int)((clock + 0.5) * swf.FrameRate + 1e-6)), "the picture catches up at once");
+        // (b) a drift under 0.1 s either way: the clock runs on the real delta
+        foreach (double drift in new[] { 0.05, -0.05 })
+        {
+            clock = c.SwfClock;
+            p.Tick(); c.StepSwf(step, clock + drift);
+            Assert.That(c.SwfClock, Is.EqualTo(clock + step).Within(1e-9), $"drift {drift}");
+        }
+        // (c) the picture leads by 1 s (a late or stalled sound): the clock and the frame keep moving, nothing goes back
+        clock = c.SwfClock;
+        int frame = content.Frame;
+        for (int i = 0; i < 30; i++) { p.Tick(); c.StepSwf(step, clock - 1.0); }
+        Assert.That(c.SwfClock, Is.EqualTo(clock + 30 * step).Within(1e-6), "the picture does not wait for the sound");
+        Assert.That(content.Frame, Is.GreaterThanOrEqualTo(frame + 29));
+        // (d) the sound has ended: the real delta to the last frame, then the movie's own stop
+        double left = (swf.FrameCount - 1) / swf.FrameRate - c.SwfClock;
+        int ticks = 0;
+        for (; ticks < 20000 && c.SwfStops == 0; ticks++) { p.Tick(); c.StepSwf(step, -1); }
+        Assert.That(c.SwfStops, Is.EqualTo(1));
+        Assert.That(ticks * step, Is.InRange(left, left + 3 * step), "the last frame comes on the real clock");
+        Assert.That(sent, Has.Count.EqualTo(1));
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
+    /// <summary>The drive's own code allocates nothing. Over 1000 real frames of the movie (one GotoFrame per step), the steps cost what
+    /// the same 1000 GotoFrames cost alone: the frame build's new display objects on the few frames that place them, and 0 B on every
+    /// other frame.</summary>
+    [Test]
+    [GameData]
+    public void TheOwnRateStepAllocatesNothingBeyondTheFramesItBuilds()
+    {
+        var (stepBytes, stepFrames, first, last, frames) = Measure(true);
+        var (baseBytes, baseFrames, _, _, _) = Measure(false);
+        TestContext.Out.WriteLine($"frames {first}..{last} of {frames}: the step {stepBytes} B on {stepFrames} frames, GotoFrame alone {baseBytes} B on {baseFrames} frames");
+        Assert.That(last - first, Is.InRange(999, 1001), "one frame per step");
+        Assert.That(stepBytes, Is.LessThanOrEqualTo(baseBytes));
+        Assert.That(stepFrames, Is.LessThanOrEqualTo(baseFrames));
+
+        static (long bytes, int allocating, int first, int last, int frames) Measure(bool step)
+        {
+            var (c, state, rt, p, sent, swf) = Blackstar();
+            double dt = 1.0 / swf.FrameRate;
+            for (int i = 0; i < 30; i++) { p.Tick(); c.StepSwf(1.0 / p.FrameRate); }
+            var content = (c.Host.Get(c.Host.Entity, "m_swfLoader") as AsLoader)?.content as AsMovieClip;
+            for (int i = 0; i < 100; i++) c.StepSwf(dt);
+            int first = content.Frame, allocating = 0;
+            long bytes = 0;
+            for (int i = 0; i < 1000; i++)
+            {
+                long b0 = GC.GetAllocatedBytesForCurrentThread();
+                if (step) c.StepSwf(dt); else c.Host.Player.GotoFrame(content, content.Frame + 1);
+                long d = GC.GetAllocatedBytesForCurrentThread() - b0;
+                bytes += d;
+                if (d != 0) allocating++;
+            }
+            return (bytes, allocating, first, content.Frame, swf.FrameCount);
+        }
+    }
+
     /// <summary>Whole list (order D): every shipped swf cut scene has the stream sound the client's sound renderer plays: a
     /// SoundStreamHead (ADPCM or MP3) with one SoundStreamBlock per frame, and the decode is PCM as long as the blocks say, not silent.</summary>
     [Test]
