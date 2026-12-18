@@ -23,10 +23,10 @@ namespace Ms2Godot.World;
 /// lift stops blocking the way. Its own body (FieldBuilder.LiftableColliders) switches with one layer set per state, none
 /// per frame. A removed lift's entity goes, and its colliders with it.
 /// The action key's highlight (<see cref="LiftableObjects.HighlightSet"/>) outlines the lift's drawn instances
-/// (<see cref="DrawsOf"/>, world/FieldInteractDraws.HighlightLift).
+/// (<see cref="DrawsOf"/>, world/FieldInteractDraws.HighlightLift). A lift whose model animates itself is drawn by
+/// world/FieldProps (<see cref="UseProps"/>): its target is the props node, which the fade and the outline reach the same way.
 /// STILL-OPEN: the entity's shadow, which the fade drops with the instances here; a lift bound to a placed cube's entity (cubemapinformationservice_3.cpp:5689-5694),
-/// as the placed cubes have no entity here; a lift whose model is drawn as an animated prop (world/FieldProps, counted in
-/// the field load's "lifts" line) is not faded; a lift entity's attached nifs (AttachedObjects, which the client hangs under
+/// as the placed cubes have no entity here; a lift entity's attached nifs (AttachedObjects, which the client hangs under
 /// the entity's scene graph, so SetActive(0) hides them too) are not bound to its target: no MS2Liftable entity carries
 /// AttachedObjects on KMS or GMS2 (0 of the 22 entries, Ms2.Formats.Tests AttachedObjectsTests' carriers line).
 /// </summary>
@@ -35,7 +35,10 @@ public sealed class FieldLiftables
     readonly Dictionary<string, (int Id, TriggerFade.Target Target)> targets = new(System.StringComparer.Ordinal);
     readonly Dictionary<string, FieldBuilder.TriggerCollider> colliders = new(System.StringComparer.Ordinal);
     readonly Dictionary<string, List<(MultiMesh Mm, int Index, Transform3D Xf)>> drawn = new(System.StringComparer.Ordinal);
+    readonly Dictionary<string, FieldEntity> propEntities = new(System.StringComparer.Ordinal);
     readonly LiftableObjects lifts;
+    bool following;
+    int nextId;
 
     /// <summary>The node that runs the fades, in the tree with the field.</summary>
     public readonly TriggerFade Fader = new() { Name = "LiftableFade" };
@@ -67,9 +70,9 @@ public sealed class FieldLiftables
             targets[name.ToLowerInvariant()] = (id++, t);
             drawn[name.ToLowerInvariant()] = outline;
         }
+        nextId = id;
         if (lifts == null || targets.Count + colliders.Count == 0) return;
-        lifts.ActiveSet += OnActive;
-        lifts.Removed += OnRemoved;
+        Follow();
         // states the session applied before this field was drawn (its entities attach during the field load)
         foreach (var (name, (_, t)) in targets)
             if (lifts.Find(name) is { HasEntity: true, Active: false }) TriggerFade.Switch(t, false);
@@ -78,6 +81,40 @@ public sealed class FieldLiftables
         foreach (var (name, c) in colliders)
             if (lifts.Find(name) is { HasEntity: true, Active: false }) c.SetGroup(LiftedGroup);
     }
+
+    void Follow()
+    {
+        if (following) return;
+        following = true;
+        lifts.ActiveSet += OnActive;
+        lifts.Removed += OnRemoved;
+    }
+
+    /// <summary>
+    /// The lifts whose model animates itself, drawn by world/FieldProps (FieldBuilder.DrawnElsewhere): each one's target is
+    /// its props node, so SetActive(0) fades and hides that node as it does a lift's instances (TriggerFade's prop fade), and
+    /// <see cref="PropEntityOf"/> gives the action key's outline the node's entity. 14 of KMS's 481 map lifts.
+    /// </summary>
+    public void UseProps(FieldProps props, IEnumerable<FieldEntity> drawnByProps)
+    {
+        if (props == null || drawnByProps == null) return;
+        int added = 0;
+        foreach (var e in drawnByProps)
+        {
+            if (!FieldBuilder.IsLiftable(e) || string.IsNullOrEmpty(e.Raw?.Id)) continue;
+            string name = e.Raw.Id.ToLowerInvariant();
+            if (targets.ContainsKey(name)) continue;
+            var t = new TriggerFade.Target { Props = props, PropEntity = e };
+            targets[name] = (nextId++, t);
+            propEntities[name] = e;
+            added++;
+            if (lifts?.Find(name) is { HasEntity: true, Active: false }) TriggerFade.Switch(t, false);
+        }
+        if (added > 0 && lifts != null) Follow();
+    }
+
+    /// <summary>The entity of a lift drawn by world/FieldProps (<see cref="UseProps"/>); null for none.</summary>
+    public FieldEntity PropEntityOf(string name) => name != null && propEntities.TryGetValue(name, out var e) ? e : null;
 
     /// <summary>SetState's groups (liftableobject.cpp:298-305): states 0 and 2 put the entity in group 9, state 1 in group 5.</summary>
     public const int ActiveGroup = 9, LiftedGroup = 5;
@@ -97,8 +134,7 @@ public sealed class FieldLiftables
     public void Detach()
     {
         if (lifts == null) return;
-        lifts.ActiveSet -= OnActive;
-        lifts.Removed -= OnRemoved;
+        if (following) { lifts.ActiveSet -= OnActive; lifts.Removed -= OnRemoved; following = false; }
         lifts.QuestEffectSet -= OnQuestEffect;
     }
 
@@ -152,6 +188,7 @@ public sealed class FieldLiftables
         // the entity is destroyed (DestroyLiftByName, worldservice_1.cpp:4451-4456): its actors leave the scene
         if (colliders.Remove(name, out var c)) c.SetOn(false);
         drawn.Remove(name);
+        propEntities.Remove(name);
         if (!targets.Remove(name, out var t)) return;
         GD.Print($"live: lift {name} removed");
         Fader.Stop(t.Id, t.Target, false);

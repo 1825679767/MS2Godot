@@ -86,10 +86,14 @@ public sealed class FieldInteractDraws
     public Func<Node> Player { get; set; }
     /// <summary>A map cube's instances (FieldBuilder.MapCube.Draws) by cell key; null for none.</summary>
     public Func<int, IReadOnlyList<(MultiMesh Mm, int Index, Transform3D Xf)>> CubeDraws { get; set; }
+    /// <summary>A map cube's entity (FieldBuilder.MapCube.Entity) by cell key, for a cube drawn as an animated prop; null for none.</summary>
+    public Func<int, FieldEntity> CubeEntity { get; set; }
     /// <summary>A ugc banner entity's drawn instances (world/FieldBannerDraws.DrawsOf) by entity id; null for none.</summary>
     public Func<string, IReadOnlyList<(MultiMesh Mm, int Index, Transform3D Xf)>> BannerDraws { get; set; }
     /// <summary>A field lift's drawn instances (world/FieldLiftables.DrawsOf) by lift name; null for none.</summary>
     public Func<string, IReadOnlyList<(MultiMesh Mm, int Index, Transform3D Xf)>> LiftDraws { get; set; }
+    /// <summary>A field lift's entity when world/FieldProps draws it (world/FieldLiftables.PropEntityOf) by lift name; null for none.</summary>
+    public Func<string, FieldEntity> LiftEntity { get; set; }
     /// <summary>A placed cube's node (world/FieldCubes.NodeAt: its copies, its props model or its actor) by cell key; null for none.</summary>
     public Func<int, Node3D> PlacedNode { get; set; }
     /// <summary>The drawn instances of the interact objects that have no state draws (FieldBuilder.InteractOutlineDraws: telescopes,
@@ -437,13 +441,19 @@ public sealed class FieldInteractDraws
 
     /// <summary>
     /// SetEntityHighlight(entity id, on, 1, false) (util.cpp:1426-1435) on a map object weapon cube (PullObjectWeaponAction::vfunc_1,
-    /// actionkeyobject.cpp:1892-1910): the cube's drawn instances get the same outline copies as <see cref="Highlight"/>. Built
+    /// actionkeyobject.cpp:1892-1910): the cube's drawn instances get the same outline copies as <see cref="Highlight"/>, and a
+    /// cube whose model animates itself (the beach's lit drums, drawn by world/FieldProps) its props node's meshes. Built
     /// only on a change; nothing runs per frame.
     /// </summary>
     public void HighlightCube(int key, bool on)
     {
         if (outlinedCubes.Remove(key, out var old)) Free(old);
-        if (on) outlinedCubes[key] = InstanceOutline(CubeDraws?.Invoke(key));
+        if (on)
+        {
+            var copies = InstanceOutline(CubeDraws?.Invoke(key));
+            if (Outline != null && props != null && CubeEntity?.Invoke(key) is { } e && props.Drawn(e)) CopyMeshes(props.NodeOf(e), false, copies);
+            outlinedCubes[key] = copies;
+        }
         UpdateOutline();
     }
 
@@ -465,14 +475,19 @@ public sealed class FieldInteractDraws
     /// CLiftableObject::SetHighlight (@0x141447d50, liftableobject.cpp:348-353): SetEntityHighlight(entity id, on, 1, false)
     /// on the field lift the action key polled (LiftCubeAction::vfunc_1 switches it off on the old lift and on on the new one,
     /// actionkeyobject.cpp:1279-1294; vfunc_2 off as it sends the lift, :1297-1315). Its drawn instances get the same green
-    /// outline copies as <see cref="HighlightBanner"/>; built only on a change.
-    /// STILL-OPEN: a lift whose model is drawn as an animated prop (world/FieldProps) gets no outline.
+    /// outline copies as <see cref="HighlightBanner"/>, and a lift whose model animates itself (drawn by world/FieldProps) its
+    /// props node's meshes; built only on a change.
     /// </summary>
     public void HighlightLift(string name, bool on)
     {
         if (string.IsNullOrEmpty(name)) return;
         if (outlinedLifts.Remove(name, out var old)) Free(old);
-        if (on) outlinedLifts[name] = InstanceOutline(LiftDraws?.Invoke(name));
+        if (on)
+        {
+            var copies = InstanceOutline(LiftDraws?.Invoke(name));
+            if (Outline != null && props != null && LiftEntity?.Invoke(name) is { } e && props.Drawn(e)) CopyMeshes(props.NodeOf(e), false, copies);
+            outlinedLifts[name] = copies;
+        }
         UpdateOutline();
     }
 

@@ -37,6 +37,7 @@ public sealed class FieldProps
     float freezeAt;
     readonly Dictionary<FieldEntity, Node3D> nodes = new();
     readonly Dictionary<FieldEntity, bool> shown = new();
+    readonly HashSet<FieldEntity> away = new();
     /// <summary>The players of the running (not frozen) nodes, and when each hidden one was hidden (<see cref="Clock"/>).</summary>
     readonly Dictionary<FieldEntity, AnimationPlayer> players = new();
 
@@ -58,9 +59,8 @@ public sealed class FieldProps
     /// <summary>FieldBuilder hook: true when this model animates itself, so the entity is drawn here instead of in a MultiMesh.</summary>
     public bool TakesModel(string llid, ModelData md, KfAnimation anim)
     {
-        if (anim == null) return false;
         // only animations that move a node the model has (or a rigid mesh)
-        if (!anim.Channels.Keys.Any(n => md.BoneIndex(n) >= 0 || md.Meshes.Any(m => !m.Skinned && m.Name == n))) return false;
+        if (!SelfAnimation.MovesModel(anim, md)) return false;
         byLlid[llid] = (md, anim);
         return true;
     }
@@ -104,7 +104,7 @@ public sealed class FieldProps
             meshesOf[e] = list;
             node.Transform = ModelBuilder.ToGodot(e.Transform);
             nodes[e] = node;
-            if (shown.TryGetValue(e, out bool show) && !show) { Show(node, false); hiddenAt[e] = Clock(); }
+            if (!Drawn(e)) { Show(node, false); hiddenAt[e] = Clock(); }
             root.AddChild(node);
             Built++;
             var player = node.GetNode<AnimationPlayer>("Model/AnimationPlayer");
@@ -218,6 +218,7 @@ public sealed class FieldProps
         meshesOf.Remove(e);
         if (players.Remove(e, out var player)) Gate?.Remove(player);
         shown.Remove(e);
+        away.Remove(e);
         hiddenAt.Remove(e);
     }
 
@@ -235,18 +236,41 @@ public sealed class FieldProps
     public void SetShown(FieldEntity e, bool show)
     {
         if (e == null) return;
-        bool was = Shown(e);
+        bool was = Drawn(e);
         shown[e] = show;
+        Apply(e, was);
+    }
+
+    /// <summary>
+    /// A map weapon cube drawn here is away (picked up, world/FieldCubes.ShowMap) or back: its node is hidden while away, as
+    /// the static path folds its MultiMesh rows. Kept apart from <see cref="SetShown"/>, so a trigger's hide and the cube's
+    /// away compose (drawn = shown and not away). The client's away turns the cube's instance off
+    /// (CubeMapInformationService FUN_1410caf20 to FUN_1410c9db0, cubemapinformationservice_3.cpp:3135-3160, :3639-3676).
+    /// </summary>
+    public void SetAway(FieldEntity e, bool isAway)
+    {
+        if (e == null) return;
+        bool was = Drawn(e);
+        if (isAway ? !away.Add(e) : !away.Remove(e)) return;
+        Apply(e, was);
+    }
+
+    // shows or hides the built node for its drawn state; shown again, its player advances by the time it was hidden
+    void Apply(FieldEntity e, bool was)
+    {
         if (!nodes.TryGetValue(e, out var node) || !GodotObject.IsInstanceValid(node)) return;
-        Show(node, show);
-        if (show == was) return;
-        if (!show) hiddenAt[e] = Clock();
+        bool now = Drawn(e);
+        Show(node, now);
+        if (now == was) return;
+        if (!now) hiddenAt[e] = Clock();
         else if (hiddenAt.Remove(e, out double at) && players.TryGetValue(e, out var player) && GodotObject.IsInstanceValid(player))
             player.Advance(Math.Max(0, Clock() - at));
     }
 
     /// <summary>Whether the entity's node is shown (as set, or as built: shown).</summary>
     public bool Shown(FieldEntity e) => e == null || !shown.TryGetValue(e, out bool s) || s;
+    /// <summary>Whether the entity's node is drawn: <see cref="Shown"/> and not away (<see cref="SetAway"/>).</summary>
+    public bool Drawn(FieldEntity e) => Shown(e) && (e == null || !away.Contains(e));
 
     /// <summary>Updates shadow casting on all built animated/spawned/placed props when the shadow level changes live.</summary>
     public void ApplyShadowLevel(bool mapObjects)
