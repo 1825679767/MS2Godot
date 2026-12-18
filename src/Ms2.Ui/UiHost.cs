@@ -21,7 +21,9 @@ namespace Ms2.Ui;
 /// </summary>
 public sealed class UiHost
 {
-    public readonly Player Player;
+    /// <summary>The movie; null once <see cref="Release"/> let it go (the dialog's node was freed), when the controller the
+    /// client keeps holds this host without a movie (UISwfEntity with m_30 = 0) and the calls below do nothing.</summary>
+    public Player Player { get; private set; }
     public readonly UiController Controller;
     public readonly UiModel Model;
     /// <summary>The dialog id: the name of the Loader the movie sits in, which CommonDef.getID returns in every call.</summary>
@@ -51,7 +53,7 @@ public sealed class UiHost
     static int nextGlobalTooltipId = 1_000_000;
     Dictionary<int, int> tooltipIds;
 
-    public Runtime RT => Player.RT;
+    public Runtime RT => Player?.RT;
 
     /// <summary>The drag slots this movie's drag callbacks look up: its own controller's, or a shared stage's
     /// (<see cref="UiStage"/>), as the client's one binding map.</summary>
@@ -138,7 +140,7 @@ public sealed class UiHost
         return true;
     }
 
-    void OnStatus(StatusEvent e) => RT.Guard("status " + e, () => Controller.OnStatus(e));
+    void OnStatus(StatusEvent e) => RT?.Guard("status " + e, () => Controller.OnStatus(e));
 
     /// <summary>
     /// The dialog's movie is taken down, in UISwfEntity::Unload's order (uiswfentity.cpp:241): first the entity's listeners go
@@ -163,12 +165,31 @@ public sealed class UiHost
         Entity = null;
     }
 
+    /// <summary>
+    /// Lets the movie go once its dialog's node is freed, after <see cref="Unload"/>: the player (with its runtime and display
+    /// tree) and the data bindings, whose setters are the movie's functions. The client keeps the dialog object in CUIService's
+    /// m_mapDlg after OnEndClose unloaded its swf (uidialog.cpp:893, UISwfEntity::Unload, uiswfentity.cpp:241-248, m_30 = 0) and
+    /// loads a fresh one on the next open (vfunc_65, uidialog.cpp:563), so a controller kept across a close (a HUD field, a
+    /// handler) keeps this host but no part of the closed movie; the movie calls below are no-ops without one, as a call on an
+    /// empty GFx value is.
+    /// </summary>
+    public void Release()
+    {
+        if (Player == null) return;
+        Model.Changed -= OnStatus;   // a movie freed without an unload (a scene change) is still subscribed
+        Entity = null;
+        bindings.Clear();
+        tooltipIds?.Clear();
+        Runtime.Release(Player.RT);
+        Player = null;
+    }
+
     /// <summary>Destroys any tooltips this host created in the shared tooltip movie and clears its remap table.
     /// Called both from <see cref="Unload"/> and when a hosted movie leaves the scene tree without unloading (scene change).</summary>
     public void DestroyOwnedTooltips()
     {
         if (tooltipIds is not { Count: > 0 }) return;
-        if (Tooltips is { } t)
+        if (Tooltips is { } t && RT != null)
             foreach (int globalId in tooltipIds.Values)
                 RT.Guard("Tooltip unload", () => t.Call("destroyTooltip", new object[] { globalId }));
         tooltipIds.Clear();
@@ -451,19 +472,19 @@ public sealed class UiHost
     /// <summary>Value::Invoke on any AS object (a child component, a value object).</summary>
     public object Invoke(object target, string method, params object[] args)
     {
-        if (Rt.IsNullish(target)) return null;
+        if (Rt.IsNullish(target) || Player is not { } player) return null;
         // a fresh array: the callee owns it and may keep it
         var a = args.Length == 0 ? Array.Empty<object>() : new object[args.Length];
         for (int i = 0; i < a.Length; i++) a[i] = ToAs(args[i]);
         Invoked?.Invoke(target, method, a);
-        return Player.Call(target, method, a);
+        return player.Call(target, method, a);
     }
 
     /// <summary>True when the movie's object has the member (a method or property). The KMS2 movies carry members the
     /// GMS2 movies lack (e.g. the menu's red circle); the client only calls what its own movie declares.</summary>
     public bool Has(object target, string member)
     {
-        if (Rt.IsNullish(target)) return false;
+        if (Rt.IsNullish(target) || RT == null) return false;
         bool ok = RT.Guard("has", member, (this, target, member),
             static s => s.Item1.hasResult = s.Item1.RT.HasProperty(s.target, Name.Public(s.member)));
         bool v = ok && hasResult;
@@ -498,6 +519,7 @@ public sealed class UiHost
     // after this read itself finished.
     object Read(string what, object target, string member)
     {
+        if (RT == null) return null;
         bool ok = RT.Guard(what, member, (this, target, member),
             static s => s.Item1.readResult = s.Item1.RT.GetProperty(s.target, Name.Public(s.member)));
         var v = ok ? readResult : null;
@@ -509,7 +531,7 @@ public sealed class UiHost
     /// <summary>Value::SetMember.</summary>
     public void Set(object target, string member, object value)
     {
-        if (Rt.IsNullish(target)) return;
+        if (Rt.IsNullish(target) || RT == null) return;
         RT.Guard("set", member, (this, target, member, value),
             static s => s.Item1.RT.SetProperty(s.target, Name.Public(s.member), s.Item1.ToAs(s.value)));
     }
@@ -526,7 +548,7 @@ public sealed class UiHost
     /// <summary>Writes the variable <see cref="GetSlot"/> reads, coerced to its declared type; no-op when there is none.</summary>
     public void SetSlot(object target, string member, object value)
     {
-        if (target is not AsObject o || o.Traits?.FindAny(member) is not { Kind: BindingKind.Slot } b) return;
+        if (target is not AsObject o || o.Traits?.FindAny(member) is not { Kind: BindingKind.Slot } b || RT == null) return;
         RT.Guard("set", member, (this, o, b, value),
             static s => s.Item1.RT.SetProperty(s.o, new Name(s.b.Local, new[] { s.b.Ns }), s.Item1.ToAs(s.value)));
     }
@@ -570,7 +592,7 @@ public sealed class UiHost
     /// given width and height.</summary>
     public void Align(object target, int mode, int dx, int dy, int w, int h)
     {
-        if (Rt.IsNullish(target)) return;
+        if (Rt.IsNullish(target) || Player == null) return;
         int sw = (int)Player.StageW, sh = (int)Player.StageH;
         int cx = (int)((sw - w) * 0.5f), cy = (int)((sh - h) * 0.5f);
         (int x, int y) = mode switch
@@ -592,7 +614,7 @@ public sealed class UiHost
             if (o is AsContainer c) foreach (var k in c.Children) if (Walk(k) is { } r) return r;
             return null;
         }
-        from ??= Player.Root;
+        from ??= Player?.Root;
         if (from == null) return null;
         if (from is AsContainer root) foreach (var k in root.Children) if (Walk(k) is { } r) return r;
         return null;
@@ -638,7 +660,7 @@ public sealed class UiHost
     /// <summary>An ASObj value object with the given members.</summary>
     public AsObject Obj(params (string Key, object Value)[] members)
     {
-        var o = new AsObject(RT.ObjectClass);
+        var o = new AsObject(RT?.ObjectClass);
         foreach (var (k, v) in members) o.SetDynamic(k, ToAs(v));
         return o;
     }
@@ -670,13 +692,13 @@ public sealed class UiHost
 
     AsObject ObjOf(IDictionary<string, object> dict)
     {
-        var o = new AsObject(RT.ObjectClass);
+        var o = new AsObject(RT?.ObjectClass);
         o.ReserveDynamic(dict.Count);
         foreach (var kv in dict) o.SetDynamic(kv.Key, ToAs(kv.Value));
         return o;
     }
 
-    AsPlainFunction Function(Func<object[], object> fn) => new(RT, new NativeMethod("host function", (s, a) => ToAs(fn(a))));
+    AsPlainFunction Function(Func<object[], object> fn) => RT == null ? null : new(RT, new NativeMethod("host function", (s, a) => ToAs(fn(a))));
 
     AsArray ArrayOf(IEnumerable e)
     {
